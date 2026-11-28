@@ -127,13 +127,12 @@ jobs:
               exit "$status"
             fi
           fi
-      - name: Commit and push release atomically
+      - name: Commit and push release
         id: release
         run: |
           git add package.json package-lock.json MANIFEST.sha256
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "v$VERSION"
-          git tag "v$VERSION"
-          git push --atomic origin HEAD:refs/heads/master "refs/tags/v$VERSION"
+          git push origin HEAD:refs/heads/master
           sha=$(git rev-parse HEAD)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 

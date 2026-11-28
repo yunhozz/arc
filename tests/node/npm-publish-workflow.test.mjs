@@ -118,11 +118,12 @@ test('rehearsal never pushes or publishes', () => {
   assert.ok(rehearse.includes('[ "$(node -p \'require("./package.json").version\')" = "$REHEARSE_VERSION" ]'));
 });
 
-test('release order and atomic push', () => {
+test('release order and push without tags', () => {
   const release = job('release');
   assert.ok(release.includes('ref: ${{ github.sha }}'));
-  ordered(release, ['fetch-depth: 0', "node-version: '24'", 'git ls-remote origin refs/heads/master', 'node scripts/update-manifest.mjs --check', 'npm version "$BUMP" --no-git-tag-version --ignore-scripts', 'node scripts/update-manifest.mjs\n', 'npm run check:manifest', 'git status --porcelain', 'git ls-remote --exit-code --tags origin "refs/tags/v$VERSION"', 'git add package.json package-lock.json MANIFEST.sha256', 'commit -m "v$VERSION"', 'git tag "v$VERSION"', 'git push --atomic origin HEAD:refs/heads/master "refs/tags/v$VERSION"', 'sha=$(git rev-parse HEAD)']);
+  ordered(release, ['fetch-depth: 0', "node-version: '24'", 'git ls-remote origin refs/heads/master', 'node scripts/update-manifest.mjs --check', 'npm version "$BUMP" --no-git-tag-version --ignore-scripts', 'node scripts/update-manifest.mjs\n', 'npm run check:manifest', 'git status --porcelain', 'git ls-remote --exit-code --tags origin "refs/tags/v$VERSION"', 'git add package.json package-lock.json MANIFEST.sha256', 'commit -m "v$VERSION"', 'git push origin HEAD:refs/heads/master\n', 'sha=$(git rev-parse HEAD)']);
   assert.doesNotMatch(release, /--force|(?:^|\s)-f(?:\s|$)|npm ci|npm install/);
+  assert.doesNotMatch(release, /git tag\b|git push[^\n]*refs\/tags/);
   assert.ok(release.includes("user.name='github-actions[bot]'"));
   assert.ok(release.includes("user.email='41898282+github-actions[bot]@users.noreply.github.com'"));
   assert.ok(release.includes('sha: ${{ steps.release.outputs.sha }}'));
