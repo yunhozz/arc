@@ -10,7 +10,8 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = ('arc_scouter', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer')
+ROLES = ('arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer')
+LEGACY_ROLES = tuple(role for role in ROLES if role != 'arc_architect')
 PAIRS = json.loads((ROOT / 'tests/fixtures/qa-legacy-model-values.json').read_text())
 
 
@@ -25,10 +26,10 @@ def legacy_role(role):
 def model_case(platform, version, active):
     field = 'model_reasoning_effort' if platform == 'codex' else 'effort'
     expected = {role: {'model': PAIRS[platform][active][i][0], field: PAIRS[platform][active][i][1]}
-                for i, role in enumerate(ROLES)}
-    if version == 3:
-        source = 'version = 3\n' + ''.join(
-            f'\n[roles.{legacy_role(role)}]\nmodel = "{value["model"]}"\n{field} = "{value[field]}"\n'
+                for i, role in enumerate(LEGACY_ROLES)}
+    if version in (3, 4):
+        source = f'version = {version}\n' + ''.join(
+            f'\n[roles.{legacy_role(role) if version == 3 else role}]\nmodel = "{value["model"]}"\n{field} = "{value[field]}"\n'
             for role, value in expected.items())
     else:
         source = (ROOT / f'tests/fixtures/models-{platform}-v1.toml').read_text()
@@ -36,13 +37,14 @@ def model_case(platform, version, active):
         if active == 'custom':
             source += ''.join(f'\n[custom.{legacy_role(role)}]\nmodel = "{value["model"]}"\n{field} = "{value[field]}"\n'
                               for role, value in expected.items())
+    expected['arc_architect'] = expected['arc_planner']
     return source.encode(), expected
 
 
 def exercise_python_model_matrix(test, module, platform):
     """Catch skipped migration, wrong active selection, or CLI ignoring the loader."""
     field = 'model_reasoning_effort' if platform == 'codex' else 'effort'
-    for version in (1, 2, 3):
+    for version in (1, 2, 3, 4):
         for active in ('economy', 'balanced', 'smart', 'custom'):
             if version == 1 and active == 'custom':
                 continue  # Existing schema rejects this combination; clarification pending.
@@ -53,16 +55,16 @@ def exercise_python_model_matrix(test, module, platform):
                 original.write_bytes(source)
                 parsed = tomllib.loads(source.decode())
                 before = json.loads(json.dumps(parsed))
-                test.assertEqual(module.validate_config(parsed, original), {'version': 4, 'roles': expected})
+                test.assertEqual(module.validate_config(parsed, original), {'version': 5, 'roles': expected})
                 test.assertEqual(parsed, before)
                 test.assertEqual(module.load_settings(original), expected)
                 canonical = module.serialize_settings(parsed)
-                test.assertEqual(tomllib.loads(canonical.decode()), {'version': 4, 'roles': expected})
+                test.assertEqual(tomllib.loads(canonical.decode()), {'version': 5, 'roles': expected})
                 test.assertNotIn(b'preset', canonical)
                 output = root / 'canonical.toml'
                 output.write_bytes(canonical)
                 test.assertEqual(module.load_settings(output), expected)
-                # The CLI reads the old file and the serializer's actual v4 output.
+                # The CLI reads the old file and the serializer's actual v5 output.
                 for filename in (original, output):
                     agents = root / ('agents-' + filename.stem)
                     shutil.copytree(ROOT / platform / 'agents', agents)

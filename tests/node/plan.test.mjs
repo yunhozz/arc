@@ -5,7 +5,7 @@ import {openRoot} from '../../lib/safe-fs/index.mjs';import {loadNative} from '.
 import {agentsBlockBody,renderManagedBlock} from '../../lib/installer/global-config.mjs';
 const api=await import('../../lib/installer/plan.mjs').catch(()=>({}));const targets=await import('../../lib/installer/targets.mjs').catch(()=>({}));const native=loadNative({artifactDirectory:'build/native'});const safeFs={openRoot:p=>openRoot(p,{native})};
 function fixture(t){const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-plan-')));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));return home;}
-function payload(){const files=new Map(),modelInputs={};for(const platform of ['codex','claude']){const models=fs.readFileSync(new URL(`../../${platform}/skill/models.toml`,import.meta.url));const profiles=new Map();for(const role of ['scouter','planner','implementer','tester','reviewer']){const name=`arc-${role}.${platform==='codex'?'toml':'md'}`;profiles.set(name,fs.readFileSync(new URL(`../../${platform}/agents/${name}`,import.meta.url)));}files.set(`${platform}/skill/SKILL.md`,Buffer.from('ARC payload\n{{ARC_OUTPUT_LANGUAGE_POLICY}}\n\n{{ARC_RUN_MODE_POLICY}}'));files.set(`${platform}/skill/models.toml`,models);const commitPath=`${platform}/skill/references/commit.md`;files.set(commitPath,fs.readFileSync(new URL(`../../${commitPath}`,import.meta.url)));modelInputs[platform]={models,profiles};}files.set('shared/skill/runtime/git-query.mjs',fs.readFileSync(new URL('../../shared/skill/runtime/git-query.mjs',import.meta.url)));return{packageRoot:'/verified-package',files,modelInputs,agentRegistry:JSON.parse(fs.readFileSync(new URL('../../lib/prompts/agent-fragments.json',import.meta.url))),snapshot:new Map()};}
+function payload(){const files=new Map(),modelInputs={};for(const platform of ['codex','claude']){const models=fs.readFileSync(new URL(`../../${platform}/skill/models.toml`,import.meta.url));const profiles=new Map();for(const role of ['scouter','architect','planner','implementer','tester','reviewer']){const name=`arc-${role}.${platform==='codex'?'toml':'md'}`;profiles.set(name,fs.readFileSync(new URL(`../../${platform}/agents/${name}`,import.meta.url)));}files.set(`${platform}/skill/SKILL.md`,Buffer.from('ARC payload\n{{ARC_OUTPUT_LANGUAGE_POLICY}}\n\n{{ARC_RUN_MODE_POLICY}}'));files.set(`${platform}/skill/models.toml`,models);const commitPath=`${platform}/skill/references/commit.md`;files.set(commitPath,fs.readFileSync(new URL(`../../${commitPath}`,import.meta.url)));modelInputs[platform]={models,profiles};}files.set('shared/skill/runtime/git-query.mjs',fs.readFileSync(new URL('../../shared/skill/runtime/git-query.mjs',import.meta.url)));return{packageRoot:'/verified-package',files,modelInputs,agentRegistry:JSON.parse(fs.readFileSync(new URL('../../lib/prompts/agent-fragments.json',import.meta.url))),snapshot:new Map()};}
 function plan(home,platform='codex',extra={}){return api.buildInstallPlan({payload:payload(),target:targets.resolveTarget(platform,{userHome:home,env:extra.environment??{},cwd:home}),safeFs,...extra});}
 const supervisedPolicy="**Run mode:** Supervised. Every approval and choice gate in this skill and its references requires the user's explicit answer; Orchestrator does not auto-decide gates.";
 const supervisedSettings='version = 1\nlanguage = "en"\n';
@@ -83,7 +83,7 @@ test('plan rejects fragments that move model fields into a TOML table before wri
  assert.throws(()=>api.buildInstallPlan({payload:input,target:targets.resolveTarget('codex',{userHome:home,env:{},cwd:home}),safeFs}),{code:'ARC_PAYLOAD_VALIDATION',message:/Final profile model settings changed/});
  assert.deepEqual(fs.readdirSync(home),[]);
 });
-test('plan generates buffers and snapshots while optional external skills are absent',t=>{const home=fixture(t);assert.equal(typeof api.buildInstallPlan,'function');const p=plan(home);assert.equal(p.target.platform,'codex');assert.ok(p.generated.profiles instanceof Map);assert.match(p.generated.models.toString(),/version = 4/);assert.equal(p.globalChanges.length,2);assert.equal(p.externalPaths.length,0);assert.ok(p.snapshot instanceof Map);assert.deepEqual(fs.readdirSync(home),[]);});
+test('plan generates buffers and snapshots while optional external skills are absent',t=>{const home=fixture(t);assert.equal(typeof api.buildInstallPlan,'function');const p=plan(home);assert.equal(p.target.platform,'codex');assert.ok(p.generated.profiles instanceof Map);assert.match(p.generated.models.toString(),/version = 5/);assert.equal(p.globalChanges.length,2);assert.equal(p.externalPaths.length,0);assert.ok(p.snapshot instanceof Map);assert.deepEqual(fs.readdirSync(home),[]);});
 test('single-target plan never inspects another platform home',t=>{const home=fixture(t);fs.symlinkSync('/outside',`${home}/.claude`);assert.equal(plan(home).target.platform,'codex');fs.unlinkSync(`${home}/.claude`);fs.symlinkSync('/outside',`${home}/.codex`);assert.equal(plan(home,'claude').target.platform,'claude');});
 for(const label of ['symlink parent','special profile','global invalid UTF8'])test(`plan rejects ${label} before writes`,t=>{const home=fixture(t);fs.mkdirSync(`${home}/.codex/agents`,{recursive:true});if(label==='symlink parent'){fs.rmSync(`${home}/.codex/agents`,{recursive:true});fs.symlinkSync('/tmp',`${home}/.codex/agents`);}if(label==='special profile')assert.equal(cp.spawnSync('mkfifo',[`${home}/.codex/agents/arc-implementer.toml`]).status,0);if(label==='special external tree'){fs.mkdirSync(`${home}/.codex/skills/brainstorming`,{recursive:true});assert.equal(cp.spawnSync('mkfifo',[`${home}/.codex/skills/brainstorming/pipe`]).status,0);}if(label==='global invalid UTF8')fs.writeFileSync(`${home}/.codex/AGENTS.md`,Buffer.from([255]));assert.throws(()=>plan(home),{code:label==='global invalid UTF8'?'ARC_GLOBAL_CONFIGURATION':'ARC_TARGET_CONFIGURATION'});});
 test('skip-global does not read invalid global contents',t=>{const home=fixture(t);fs.mkdirSync(`${home}/.codex`);fs.writeFileSync(`${home}/.codex/AGENTS.md`,Buffer.from([255]));assert.deepEqual(plan(home,'codex',{skipGlobal:true}).globalChanges,[]);});
@@ -223,14 +223,14 @@ test('installation leaves unsupported profile paths unmanaged',t=>{
 // Capture public output bytes and iteration order; normalize only the temporary
 // HOME so the baseline is independent of the fixture.
 const renderingBaseline={
- 'codex:en:false':'b315f5d9b6f6ff7f8602f7a1d61415e5ce3d2e9a29c7577b2d76df4c9e1cff8d',
- 'codex:en:true':'e0f81791916889f5c6d4253de67d159fad34b23228a2f3121bf9d1dc3f2fe4c4',
- 'codex:ko:false':'75464972e2f04231d52a83789d85f50142c1afaa50184c988fb491c3ac8b07cb',
- 'codex:ko:true':'4e3745a187730ac4c362c29059a281226167055d99bc870adb488cad63860e64',
- 'claude:en:false':'5b281f139d99afb7b97aef8646a1ab5ba3ddae5e83a1f68d7c1c2c3ad52fdb7e',
- 'claude:en:true':'ce6374a5638eaf5065d9ff476486da043d283edf235daa9e2590f209ad7788ce',
- 'claude:ko:false':'9c74d502a3bcddc4db86953d7cd5817233376c0240c16a8cde1bb591431a55ea',
- 'claude:ko:true':'55a0eeeec4b853fb20e66bd76d210202859fb25c486f0d30acb307ad06156d9d',
+ 'codex:en:false':'1e378bbd3ed3e4555db88fa30b44e6d860b89c6e4cad209c513edd31e85c85b6',
+ 'codex:en:true':'0fb3fc0a95b78dc52ef45dda2f01cbfebf766b89411bd412c5239da605f6102f',
+ 'codex:ko:false':'6777f76033796b4d9373cb064c6a963d063dbe96ed400d77e87ced428939e795',
+ 'codex:ko:true':'fc3e3c0aa4fe5a3d05cf1c9e8def2bd4345c8295c853dc78a825e28ad82b60c6',
+ 'claude:en:false':'8282f801d050c16eb46a5aa75bdac5a495d8f39ab1136445f0fdea817ec8be1f',
+ 'claude:en:true':'544b3652a2f0df0231b5e25416dcbeebe74718b57ab952aa2e62ec42a86a734c',
+ 'claude:ko:false':'8dfbec077d3caa023a6f55cfd6c7c0ed655e08eebd728f522cd32d361635e7cf',
+ 'claude:ko:true':'8dbc23eaeb436875e17f0542837bfdbd0eb053cadd3774fa5150f838dbc75f75',
 };
 for(const platform of ['codex','claude'])for(const language of ['en','ko'])for(const skipGlobal of [false,true])test(`${platform} ${language} skipGlobal=${skipGlobal} preserves public rendering baseline`,t=>{
  const home=fixture(t),target=targets.resolveTarget(platform,{userHome:home,env:{}});
@@ -287,22 +287,22 @@ test('HSR: Claude planning preserves native user hooks without adding handlers',
 
 for(const platform of ['codex','claude'])test(platform+' install renders the selected Custom roles and rejects absent catalog pairs',t=>{
  const home=fixture(t),effort=platform==='codex'?'model_reasoning_effort':'effort';
- const customRoles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',[effort]:'high'}]));
+ const customRoles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',[effort]:'high'}]));
  const verifiedCatalog={platform,pairs:[{model:'fixture-model',effort:'high'}],unavailable:[]};
  const result=plan(home,platform,{roles:customRoles,verifiedCatalog});
- assert.match(result.generated.models.toString(),/^version = 4$/m);
+ assert.match(result.generated.models.toString(),/^version = 5$/m);
  for(const bytes of result.generated.profiles.values())assert.match(bytes.toString(),/fixture-model/);
  assert.throws(()=>plan(home,platform,{roles:customRoles,verifiedCatalog:{platform,pairs:[]}}),/catalog/i);
 });
 
 for(const platform of ['codex','claude'])test(platform+' install validates newly edited roles',t=>{
- const home=fixture(t),field=platform==='codex'?'model_reasoning_effort':'effort',roles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',[field]:'high'}])),catalog={platform,pairs:[{model:'fixture-model',effort:'high'}]};
+ const home=fixture(t),field=platform==='codex'?'model_reasoning_effort':'effort',roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',[field]:'high'}])),catalog={platform,pairs:[{model:'fixture-model',effort:'high'}]};
  assert.throws(()=>plan(home,platform,{roles,verifiedCatalog:{platform,pairs:[]}}),/catalog/i);
  const result=plan(home,platform,{roles,verifiedCatalog:catalog});assert.match(result.generated.models.toString(),/fixture-model/);
 });
 
 for(const platform of ['codex','claude'])test(platform+' Install preserves supplied active model config without catalog',t=>{
- const home=fixture(t),field=platform==='codex'?'model_reasoning_effort':'effort',roles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'saved-model',[field]:'high'}]));
- const result=plan(home,platform,{modelConfig:{platform,version:4,roles}});const parsed=result.generated.models.toString();assert.match(parsed,/^version = 4$/m);assert.match(parsed,/saved-model/);
+ const home=fixture(t),field=platform==='codex'?'model_reasoning_effort':'effort',roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'saved-model',[field]:'high'}]));
+ const result=plan(home,platform,{modelConfig:{platform,version:4,roles}});const parsed=result.generated.models.toString();assert.match(parsed,/^version = 5$/m);assert.match(parsed,/saved-model/);
 });
 for(const platform of ['codex','claude'])test(`${platform} install profiles contain expanded shared instructions`,t=>{const home=fixture(t),result=plan(home,platform);for(const bytes of result.generated.profiles.values()){assert.doesNotMatch(bytes.toString(),/ARC_AGENT_FRAGMENT/);assert.match(bytes.toString(),/Use the approval evidence and scope/);}});

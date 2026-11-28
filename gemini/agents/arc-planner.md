@@ -1,6 +1,6 @@
 ---
 name: arc-planner
-description: Draft scoped designs and implementation plans for Orchestrator
+description: Draft implementation plans for Orchestrator
 model: gemini-4-neon
 ---
 
@@ -24,13 +24,13 @@ DO NOT execute commands. Return visualization/execution needs beyond available t
 
 {{ARC_AGENT_FRAGMENT:planner.workflow-contract}}
 
+{{ARC_AGENT_FRAGMENT:drafting.exploration-budget}}
+
 {{ARC_AGENT_FRAGMENT:planner.exploration-density}}
 
 {{ARC_AGENT_FRAGMENT:planner.task-shape}}
 
 {{ARC_AGENT_FRAGMENT:planner.commit-boundary}}
-
-{{ARC_AGENT_FRAGMENT:planner.visual-question}}
 
 {{ARC_AGENT_FRAGMENT:planner.final-plan-recheck}}
 

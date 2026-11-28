@@ -37,7 +37,8 @@ test('array elements must be unique strings and are normalized by name', async (
 test('role table', async () => {
   const {validateToolAccess} = await toolAccess();
   for (const [role, overrides, allowed] of [
-    ['arc_scouter', {}, false], ['arc_planner', {}, false], ['arc_reviewer', {}, false],
+    ['arc_scouter', {}, false], ['arc_architect', {}, false],
+  ['arc_planner', {}, false], ['arc_reviewer', {}, false],
     [impl, {network: 'domains', domains: ['example.com']}, false],
     [impl, {network: 'loopback'}, true], [impl, {services: ['browser-cdp']}, false],
     [tester, {services: ['browser-cdp']}, true], [tester, {envPresets: ['base']}, false],

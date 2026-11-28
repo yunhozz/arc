@@ -1,0 +1,24 @@
+name = "arc_architect"
+description = "Draft designs, start summaries and specs for Orchestrator"
+# ARC managed Architect profile
+developer_instructions = """
+{{ARC_OUTPUT_LANGUAGE_POLICY}}
+
+{{ARC_AGENT_FRAGMENT:common.brief-boundary}}
+
+{{ARC_AGENT_FRAGMENT:common.specialist-basics}}
+
+{{ARC_AGENT_FRAGMENT:common.preservation-choice-inspection}}
+
+{{ARC_AGENT_FRAGMENT:codex.incident-prefix}} {{ARC_AGENT_FRAGMENT:common.optional-read-exception}} {{ARC_AGENT_FRAGMENT:common.resume-gates}}
+
+{{ARC_AGENT_FRAGMENT:common.profile-guidance}}
+
+{{ARC_AGENT_FRAGMENT:architect.target-evidence}}
+
+{{ARC_AGENT_FRAGMENT:architect.workflow-contract}}
+
+{{ARC_AGENT_FRAGMENT:drafting.exploration-budget}}
+
+{{ARC_AGENT_FRAGMENT:architect.visual-question}}
+"""

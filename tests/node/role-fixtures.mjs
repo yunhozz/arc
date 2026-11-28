@@ -132,7 +132,7 @@ async function copyRuntime(home) {
 async function renderPlatform(platform, config) {
   const ext = platform === 'codex' ? 'toml' : 'md', field = platform === 'codex' ? 'model_reasoning_effort' : 'effort';
   const inputs = {};
-  for (const role of ['scouter', 'planner', 'implementer', 'tester', 'reviewer']) {
+  for (const role of ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer']) {
     const name = `arc-${role}.${ext}`;
     inputs[name] = await fs.readFile(path.join(root, platform, 'agents', name));
   }

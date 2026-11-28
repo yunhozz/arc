@@ -9,7 +9,7 @@ function selection(target, scenario='smart'){
  const roles=loadModelConfig(text,platform).roles;if(scenario==='smart')roles.arc_implementer.model='custom-model';
  return {roles,verifiedCatalog:{platform,pairs:Object.values(roles).map(v=>({model:v.model,effort:v[field]}))}};
 }
-for(const platform of ['codex','claude'])test(`${platform} switches installed custom variant and preserves unrelated bytes`,async t=>{assert.equal(typeof api.buildPresetPlan,'function');const target=install(fixture(t),platform),before=fs.readFileSync(target.home+'/skills/arc/settings.toml');const plan=api.buildPresetPlan({target,...selection(target,'smart'),safeFs});const result=await api.switchPresetTargets([plan],{safeFs});assert.equal(result.results[0].status,'updated');assert.deepEqual(loadModelConfig(fs.readFileSync(target.home+'/skills/arc/models.toml'),platform).roles,selection(target).roles);const body=fs.readFileSync(target.home+'/agents/'+target.profileNames[2],'utf8');assert.match(body,/custom-model/);assert.match(body,/User body Korean policy/);assert.deepEqual(fs.readFileSync(target.home+'/skills/arc/settings.toml'),before);assert.equal(api.buildPresetPlan({target,...selection(target,'smart'),safeFs}).specs.length,0);});
+for(const platform of ['codex','claude'])test(`${platform} switches installed custom variant and preserves unrelated bytes`,async t=>{assert.equal(typeof api.buildPresetPlan,'function');const target=install(fixture(t),platform),before=fs.readFileSync(target.home+'/skills/arc/settings.toml');const plan=api.buildPresetPlan({target,...selection(target,'smart'),safeFs});const result=await api.switchPresetTargets([plan],{safeFs});assert.equal(result.results[0].status,'updated');assert.deepEqual(loadModelConfig(fs.readFileSync(target.home+'/skills/arc/models.toml'),platform).roles,selection(target).roles);const implementer=platform==='codex'?'arc-implementer.toml':'arc-implementer.md';const body=fs.readFileSync(target.home+'/agents/'+implementer,'utf8');assert.match(body,/custom-model/);assert.match(body,/User body Korean policy/);assert.deepEqual(fs.readFileSync(target.home+'/skills/arc/settings.toml'),before);assert.equal(api.buildPresetPlan({target,...selection(target,'smart'),safeFs}).specs.length,0);});
 test('all preflight blocks writes and second target failure preserves first success',async t=>{
  assert.equal(typeof api.buildPresetPlan,'function');
  const home=fixture(t),targets=['codex','claude'].map(p=>install(home,p));
@@ -62,7 +62,7 @@ test('rollback failure reports residual paths',async t=>{const target=install(fi
 test('missing profiles and invalid model inputs reject before writing',t=>{const target=install(fixture(t),'codex'),file=target.home+'/skills/arc/models.toml',before=fs.readFileSync(file);fs.unlinkSync(target.home+'/agents/'+target.profileNames[0]);assert.throws(()=>api.buildPresetPlan({target,...selection(target,'smart'),safeFs}),/missing/);fs.copyFileSync('codex/agents/'+target.profileNames[0],target.home+'/agents/'+target.profileNames[0]);fs.writeFileSync(file,before.toString().replace('model =','bad ='));assert.throws(()=>api.buildPresetPlan({target,...selection(target,'smart'),safeFs}));});
 
 test('same preset repairs active drift and exact noop performs no staging or writes',async t=>{
- const target=install(fixture(t),'claude'),file=target.home+'/agents/'+target.profileNames[2];
+ const target=install(fixture(t),'claude'),file=target.home+'/agents/arc-implementer.md';
  const original=fs.readFileSync(file,'utf8');
  const roles=loadModelConfig(fs.readFileSync(target.home+'/skills/arc/models.toml'),'claude').roles;
  const verifiedCatalog={platform:'claude',pairs:Object.values(roles).map(({model,effort})=>({model,effort}))};
@@ -88,7 +88,7 @@ test('cleanup failure retains published files and reports residual staging path'
 
 for(const platform of ['codex','claude'])test(platform+' persists changed Custom roles and treats identical roles as noop',async t=>{
  const target=install(fixture(t),platform),effort=platform==='codex'?'model_reasoning_effort':'effort';
- const customRoles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',[effort]:'high'}]));
+ const customRoles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',[effort]:'high'}]));
  const verifiedCatalog={platform,pairs:[{model:'fixture-model',effort:'high'},{model:'other-model',effort:'medium'}],unavailable:[]};
  let plan=api.buildPresetPlan({target,safeFs,roles:customRoles,verifiedCatalog});
  assert.equal((await api.switchPresetTargets([plan],{safeFs})).results[0].status,'updated');
@@ -102,7 +102,7 @@ for(const platform of ['codex','claude'])test(platform+' persists changed Custom
 });
 
 test('Custom transaction failure restores original model and profile bytes',async t=>{
- const target=install(fixture(t),'codex'),customRoles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',model_reasoning_effort:'high'}]));
+ const target=install(fixture(t),'codex'),customRoles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',model_reasoning_effort:'high'}]));
  const plan=api.buildPresetPlan({target,safeFs,roles:customRoles,verifiedCatalog:{platform:'codex',pairs:[{model:'fixture-model',effort:'high'}]}}),before=new Map(plan.managedPaths.map(name=>[name,fs.readFileSync(name)]));
  const result=await api.switchPresetTargets([plan],{safeFs,hooks:{fault(event){if(event.phase==='after-publish')throw Error('fixture failure');}}});
  assert.equal(result.results[0].status,'failed');assert.equal(result.results[0].rollback,'restored');for(const[name,bytes]of before)assert.deepEqual(fs.readFileSync(name),bytes);
@@ -120,5 +120,5 @@ test('Change Models rewrites a v2 file as v4 even when roles are unchanged',asyn
  fs.mkdirSync(target.home+'/skills/arc',{recursive:true});fs.mkdirSync(target.home+'/agents');fs.writeFileSync(target.home+'/skills/arc/models.toml',text);
  const config=loadModelConfig(text,'codex');for(const[name,bytes]of renderProfiles(new Map(target.profileNames.map(name=>[name,fs.readFileSync('codex/agents/'+name)])),resolveModelSettings(config)))fs.writeFileSync(target.home+'/agents/'+name,bytes);
  const plan=api.buildPresetPlan({target,safeFs});assert.equal(plan.specs.length,1);
- assert.equal((await api.switchPresetTargets([plan],{safeFs})).results[0].status,'updated');assert.match(fs.readFileSync(target.home+'/skills/arc/models.toml','utf8'),/^version = 4$/m);
+ assert.equal((await api.switchPresetTargets([plan],{safeFs})).results[0].status,'updated');assert.match(fs.readFileSync(target.home+'/skills/arc/models.toml','utf8'),/^version = 5$/m);
 });

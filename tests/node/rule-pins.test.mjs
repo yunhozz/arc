@@ -19,7 +19,7 @@ const categories = ['approval', 'prohibition', 'permission', 'git', 'external', 
 const docs = [
   'core', 'arc-visual-companion', 'commit', 'coordination', 'git-recovery', 'handoff',
   'handoff-prep', 'limits', 'planning', 'verification', 'worktree-creation',
-  'shared:handoff-worktree', 'agent:implementer', 'agent:planner', 'agent:reviewer',
+  'shared:handoff-worktree', 'agent:architect', 'agent:implementer', 'agent:planner', 'agent:reviewer',
   'agent:scouter', 'agent:tester', 'bootstrap',
 ];
 const j32Protected = {

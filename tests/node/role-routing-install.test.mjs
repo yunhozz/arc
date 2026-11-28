@@ -21,7 +21,7 @@ const EXT = {codex: 'toml', claude: 'md'};
 
 async function inputsFor(platform) {
   const inputs = {};
-  for (const role of ['scouter', 'planner', 'implementer', 'tester', 'reviewer']) {
+  for (const role of ROUTING_ROLES.map(role => role.slice(4))) {
     const name = `arc-${role}.${EXT[platform]}`;
     inputs[name] = await fs.readFile(path.join(root, platform, 'agents', name));
   }
@@ -101,4 +101,40 @@ test('rendered standalone profiles have no composite revision tag', {timeout: 60
     const settings = resolveModelSettings(s.modelConfigs[platform]), rendered = renderProfiles(s.profileInputs[platform], settings);
     for (const [name, bytes] of rendered) assert.ok(!bytes.toString('utf8').includes('[arc-routing rev'), name);
   }
+});
+
+async function lowerCompositeInventory(s, version) {
+  const active = JSON.parse(await fs.readFile(s.f.activePath, 'utf8'));
+  active.version = version;
+  if (version === 3) delete active.roles.arc_architect;
+  const bytes = Buffer.from(JSON.stringify(active, null, 2) + '\n');
+  await fs.writeFile(s.f.activePath, bytes);
+  for (const platform of ['codex', 'claude']) {
+    const filename = path.join(s.f.homes[platform], 'arc-role-platform-routing.prepared.json');
+    const marker = JSON.parse(await fs.readFile(filename, 'utf8'));
+    if (marker.profiles.arc_architect) await fs.rm(path.join(s.f.homes[platform], marker.profiles.arc_architect.path));
+    delete marker.profiles.arc_architect;
+    marker.configHash = digest(bytes);
+    await fs.writeFile(filename, JSON.stringify(marker, null, 2) + '\n');
+  }
+}
+
+test('composite upgrade accepts a five-role marker from a v3 routing config', {timeout: 60000}, async t => {
+  const s = await freshInstall(t, 'rev-before-upgrade', {arc_architect: 'claude'});
+  await install(s);
+  await lowerCompositeInventory(s, 3);
+  s.config.revision = 'rev-after-upgrade';
+  assert.equal((await install(s)).published, true);
+  const marker = JSON.parse(await fs.readFile(path.join(s.f.claudeHome, 'arc-role-platform-routing.prepared.json'), 'utf8'));
+  const entry = marker.profiles.arc_architect;
+  assert.ok(entry);
+  assert.equal(entry.hash, digest(await fs.readFile(path.join(s.f.claudeHome, entry.path))));
+});
+
+test('composite marker missing arc_architect under a v4 routing config is rejected', {timeout: 60000}, async t => {
+  const s = await freshInstall(t, 'rev-before-damage', {arc_architect: 'claude'});
+  await install(s);
+  await lowerCompositeInventory(s, 4);
+  s.config.revision = 'rev-after-damage';
+  await assert.rejects(() => install(s), /does not match configuration|Marker mismatch|Mixed routing configuration cannot be verified/);
 });

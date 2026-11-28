@@ -30,8 +30,9 @@ def tree_state(root: Path):
         state[path.relative_to(root).as_posix()] = (mode, value)
     return state
 
-FIVE_SETTINGS = {
+SIX_SETTINGS = {
     "arc_scouter": {"model": "gpt-6-luna", "model_reasoning_effort": "high"},
+    "arc_architect": {"model": "gpt-6.1-sol", "model_reasoning_effort": "medium"},
     "arc_planner": {"model": "gpt-6.1-sol", "model_reasoning_effort": "medium"},
     "arc_implementer": {"model": "gpt-6.1-sol", "model_reasoning_effort": "low"},
     "arc_tester": {"model": "gpt-6-luna", "model_reasoning_effort": "high"},
@@ -40,6 +41,7 @@ FIVE_SETTINGS = {
 
 BALANCED_SETTINGS = {
     "arc_scouter": {"model": "gpt-6-luna", "model_reasoning_effort": "high"},
+    "arc_architect": {"model": "gpt-6.1-sol", "model_reasoning_effort": "high"},
     "arc_planner": {"model": "gpt-6.1-sol", "model_reasoning_effort": "high"},
     "arc_implementer": {"model": "gpt-6.1-sol", "model_reasoning_effort": "medium"},
     "arc_tester": {"model": "gpt-6-luna", "model_reasoning_effort": "max"},
@@ -48,6 +50,7 @@ BALANCED_SETTINGS = {
 
 PACKAGE_DEFAULT_SETTINGS = {
     "arc_scouter": {"model": "gpt-6.2-sol", "model_reasoning_effort": "medium"},
+    "arc_architect": {"model": "gpt-6.2-sol", "model_reasoning_effort": "medium"},
     "arc_planner": {"model": "gpt-6.2-sol", "model_reasoning_effort": "medium"},
     "arc_implementer": {"model": "gpt-6.2-sol", "model_reasoning_effort": "medium"},
     "arc_tester": {"model": "gpt-6.2-sol", "model_reasoning_effort": "medium"},
@@ -77,25 +80,25 @@ class ModelSettingsTests(unittest.TestCase):
         self.config.write_bytes(settings_bytes(roles, version))
         return self.module.load_settings(self.config)
 
-    def test_v3_arc_qa_values_upgrade_to_v4_arc_tester(self):
-        roles = {role: values for role, values in FIVE_SETTINGS.items() if role != 'arc_tester'}
+    def test_v3_arc_qa_values_upgrade_to_v5_arc_tester(self):
+        roles = {role: values for role, values in SIX_SETTINGS.items() if role != 'arc_tester'}
         tester = {'model': 'm-x', 'model_reasoning_effort': 'high'}
         roles['arc_qa'] = tester
         self.config.write_bytes(settings_bytes(roles, 3, legacy=True))
         loaded = self.module.load_settings(self.config)
         self.assertEqual(loaded.get('arc_tester'), tester)
-        rewritten = self.module.serialize_settings({'version': 4, 'roles': loaded})
+        rewritten = self.module.serialize_settings({'version': 5, 'roles': loaded})
         self.assertEqual(tomllib.loads(rewritten.decode())['roles']['arc_tester'], tester)
-        self.assertIn(b'version = 4\n', rewritten)
+        self.assertIn(b'version = 5\n', rewritten)
         self.assertNotIn(b'arc_qa', rewritten)
 
     def test_v3_round_trip(self):
-        config = {"version": 4, "roles": FIVE_SETTINGS}
+        config = {"version": 5, "roles": SIX_SETTINGS}
         content = self.module.serialize_settings(config)
         self.assertEqual(tomllib.loads(content.decode()), config)
         self.assertNotIn(b'preset', content)
         self.config.write_bytes(content)
-        self.assertEqual(self.module.load_settings(self.config), FIVE_SETTINGS)
+        self.assertEqual(self.module.load_settings(self.config), SIX_SETTINGS)
 
     def test_legacy_v1_v2_convert_to_active_roles(self):
         import copy
@@ -105,27 +108,28 @@ class ModelSettingsTests(unittest.TestCase):
                 if version == 1 and preset == 'custom': continue
                 config = copy.deepcopy(legacy)
                 config.update(version=version, preset=preset)
-                if preset == 'custom': config['custom'] = FIVE_SETTINGS
-                expected = FIVE_SETTINGS if preset == 'custom' else {current_role(role): variants[preset] for role, variants in config['roles'].items()}
-                self.assertEqual(self.module.validate_config(config, self.config), {'version': 4, 'roles': expected})
+                if preset == 'custom': config['custom'] = SIX_SETTINGS
+                expected = SIX_SETTINGS if preset == 'custom' else {current_role(role): variants[preset] for role, variants in config['roles'].items()}
+                expected['arc_architect'] = expected['arc_planner']
+                self.assertEqual(self.module.validate_config(config, self.config), {'version': 5, 'roles': expected})
 
-    def test_model_standard_five_roles(self) -> None:
+    def test_model_standard_six_roles(self) -> None:
         try:
-            settings = self.load(FIVE_SETTINGS)
+            settings = self.load(SIX_SETTINGS)
         except self.module.ValidationError as exc:
-            self.fail(f"standard five-role settings must be accepted: {exc}")
-        self.assertEqual(settings, FIVE_SETTINGS)
-        self.assertEqual(set(self.module.ROLE_FILES), set(FIVE_SETTINGS))
+            self.fail(f"standard six-role settings must be accepted: {exc}")
+        self.assertEqual(settings, SIX_SETTINGS)
+        self.assertEqual(set(self.module.ROLE_FILES), set(SIX_SETTINGS))
         self.assertEqual(self.module.load_settings(REPO / "codex/skill/models.toml"), PACKAGE_DEFAULT_SETTINGS)
 
     def test_model_rejects_unknown_missing_or_invalid_version(self) -> None:
-        for roles in ({**FIVE_SETTINGS, "unknown": {"model": "x", "model_reasoning_effort": "low"}},
-                      {role: fields for role, fields in FIVE_SETTINGS.items() if role != "arc_implementer"}):
+        for roles in ({**SIX_SETTINGS, "unknown": {"model": "x", "model_reasoning_effort": "low"}},
+                      {role: fields for role, fields in SIX_SETTINGS.items() if role != "arc_implementer"}):
             with self.subTest(roles=roles), self.assertRaises(self.module.ValidationError):
                 self.load(roles)
-        for version in (3, 4, 5, True, "1"):
+        for version in (3, 4, 5, 6, True, "1"):
             with self.subTest(version=version), self.assertRaises(self.module.ValidationError):
-                self.load(FIVE_SETTINGS, version)
+                self.load(SIX_SETTINGS, version)
         for content in (b'version = 4\nroles = "invalid"\n', b'version = 4\n[roles', b'roles = {}\n'):
             self.config.write_bytes(content)
             with self.subTest(content=content), self.assertRaises(self.module.ValidationError):
@@ -136,9 +140,11 @@ class ModelSettingsTests(unittest.TestCase):
         for preset in ('economy', 'balanced', 'smart'):
             source['preset'] = preset
             self.config.write_bytes(self.module.serialize_settings(source))
-            self.assertEqual(self.module.load_settings(self.config), {current_role(role): variants[preset] for role, variants in source['roles'].items()})
-        for version in (1, 5):
-            self.config.write_bytes(settings_bytes(FIVE_SETTINGS, version, legacy=True))
+            expected = {current_role(role): variants[preset] for role, variants in source['roles'].items()}
+            expected['arc_architect'] = expected['arc_planner']
+            self.assertEqual(self.module.load_settings(self.config), expected)
+        for version in (1, 6):
+            self.config.write_bytes(settings_bytes(SIX_SETTINGS, version, legacy=True))
             with self.assertRaisesRegex(self.module.ValidationError, 'reinstall'):
                 self.module.load_settings(self.config)
         source['roles']['arc_implementer']['economy']['model'] = 5
@@ -148,14 +154,16 @@ class ModelSettingsTests(unittest.TestCase):
     def test_custom_roundtrip_and_validation(self):
         import copy
         source = tomllib.loads((REPO / 'tests/fixtures/models-codex-v1.toml').read_text())
-        self.assertEqual(self.module.validate_config(source, self.config)['version'], 4)
+        self.assertEqual(self.module.validate_config(source, self.config)['version'], 5)
         source['version'] = 2
         source['custom'] = {role: {'model': f'custom-{index}', 'model_reasoning_effort': 'low'}
-                            for index, role in enumerate(FIVE_SETTINGS)}
+                            for index, role in enumerate(SIX_SETTINGS)}
         before = copy.deepcopy(source)
         self.config.write_bytes(self.module.serialize_settings(source))
         self.assertEqual(self.module.load_settings(self.config), BALANCED_SETTINGS)
-        self.assertEqual(tomllib.loads(self.config.read_text())['roles'], {current_role(role): variants['balanced'] for role, variants in source['roles'].items()})
+        expected = {current_role(role): variants['balanced'] for role, variants in source['roles'].items()}
+        expected['arc_architect'] = expected['arc_planner']
+        self.assertEqual(tomllib.loads(self.config.read_text())['roles'], expected)
         source['preset'] = 'custom'
         self.config.write_bytes(self.module.serialize_settings(source))
         content = self.config.read_bytes()
@@ -176,29 +184,53 @@ class ModelSettingsTests(unittest.TestCase):
         legacy = copy.deepcopy(source); legacy['version'] = 1
         with self.assertRaises(self.module.ValidationError): self.module.validate_config(legacy, self.config)
 
-    def test_model_profile_sets_match_five_roles(self) -> None:
-        filenames = {f"{role.replace('_', '-')}.toml" for role in FIVE_SETTINGS}
+
+    def test_model_v5_and_missing_architect(self):
+        import copy
+        import tomllib
+        module, filename = self.module, self.config
+        sources = REPO / 'codex/skill/models.toml'
+        current = tomllib.loads(sources.read_text())
+        self.assertEqual(current['version'], 5)
+        self.assertEqual(module.validate_config(current, filename), current)
+        self.assertEqual(current['roles']['arc_architect'], current['roles']['arc_planner'])
+        missing = copy.deepcopy(current)
+        missing['roles'].pop('arc_architect')
+        with self.assertRaisesRegex(module.ValidationError, 'six ARC roles'):
+            module.validate_config(missing, filename)
+        for version in (3, 4):
+            prior = {**missing, 'version': version}
+            result = module.validate_config(prior, filename)
+            self.assertEqual(result, current)
+            self.assertNotIn('arc_architect', prior['roles'])
+        prior = copy.deepcopy(current)
+        prior['version'] = 4
+        prior['roles']['arc_architect']['model_reasoning_effort'] = 'high'
+        self.assertEqual(module.validate_config(prior, filename)['roles']['arc_architect'], prior['roles']['arc_architect'])
+
+    def test_model_profile_sets_match_six_roles(self) -> None:
+        filenames = {f"{role.replace('_', '-')}.toml" for role in SIX_SETTINGS}
         self.assertEqual(set(self.module.ROLE_FILES.values()), filenames)
         self.assertEqual(set(node_profile_files()), filenames)
         self.assertEqual({p.name for p in (REPO / "codex/agents").glob("*.toml")}, filenames)
 
     def test_naming_v5_settings_and_serialization(self) -> None:
         try:
-            loaded = self.load(FIVE_SETTINGS)
+            loaded = self.load(SIX_SETTINGS)
         except self.module.ValidationError as exc:
             self.fail(f"unified version 1 settings must be accepted: {exc}")
-        self.assertEqual(loaded, FIVE_SETTINGS)
+        self.assertEqual(loaded, SIX_SETTINGS)
         serialized = self.module.serialize_settings(tomllib.loads(self.config.read_text()))
-        self.assertEqual(tomllib.loads(serialized.decode())["version"], 4)
+        self.assertEqual(tomllib.loads(serialized.decode())["version"], 5)
         self.config.write_bytes(serialized)
-        self.assertEqual(self.module.load_settings(self.config), FIVE_SETTINGS)
+        self.assertEqual(self.module.load_settings(self.config), SIX_SETTINGS)
 
     def test_naming_rejects_old_versions_and_keys(self) -> None:
         legacy_prefix = "_".join(("yunho", "team"))
         legacy_roles = {legacy_prefix + role.removeprefix("arc"): fields
-                        for role, fields in FIVE_SETTINGS.items()}
-        for version, roles in ((5, FIVE_SETTINGS), (3, legacy_roles),
-                               (True, FIVE_SETTINGS), (4, legacy_roles)):
+                        for role, fields in SIX_SETTINGS.items()}
+        for version, roles in ((5, SIX_SETTINGS), (3, legacy_roles),
+                               (True, SIX_SETTINGS), (4, legacy_roles)):
             with self.subTest(version=version):
                 original = settings_bytes(roles, version)
                 self.config.write_bytes(original)
@@ -208,7 +240,7 @@ class ModelSettingsTests(unittest.TestCase):
 
     def test_model_rejects_old_role_ids_and_invalid_fields_without_writes(self) -> None:
         for old in ("arc_secretary", "arc_scout"):
-            roles = {key: dict(value) for key, value in FIVE_SETTINGS.items()}
+            roles = {key: dict(value) for key, value in SIX_SETTINGS.items()}
             roles[old] = roles.pop("arc_scouter")
             original = settings_bytes(roles)
             self.config.write_bytes(original)
@@ -219,19 +251,20 @@ class ModelSettingsTests(unittest.TestCase):
                       {"model": "x\n", "model_reasoning_effort": "low"},
                       {"model": " x", "model_reasoning_effort": "low"},
                       {"model": "x", "model_reasoning_effort": True}):
-            roles = {**FIVE_SETTINGS, "arc_scouter": value}
+            roles = {**SIX_SETTINGS, "arc_scouter": value}
             original = settings_bytes(roles)
             self.config.write_bytes(original)
             with self.assertRaises(self.module.ValidationError):
                 self.module.load_settings(self.config)
             self.assertEqual(self.config.read_bytes(), original)
         for version in (3, 4, 5):
-            with self.assertRaisesRegex(self.module.ValidationError, r"version [34] requires|update.*version 4"):
-                self.load(FIVE_SETTINGS, version)
+            with self.assertRaisesRegex(self.module.ValidationError, r"version [345] requires|update.*version 5"):
+                self.load(SIX_SETTINGS, version)
 
     def test_naming_profile_identity_and_mapping(self) -> None:
         expected = {
             "arc_scouter": "arc-scouter.toml",
+            "arc_architect": "arc-architect.toml",
             "arc_planner": "arc-planner.toml",
             "arc_implementer": "arc-implementer.toml",
             "arc_tester": "arc-tester.toml",
@@ -244,9 +277,9 @@ class ModelSettingsTests(unittest.TestCase):
             profile = tomllib.loads((REPO / "codex/agents" / filename).read_text())
             self.assertEqual(profile["name"], role)
             rendered = self.module.render_profile((REPO / "codex/agents" / filename).read_bytes(),
-                                                  role, FIVE_SETTINGS[role], REPO / "codex/agents" / filename)
+                                                  role, SIX_SETTINGS[role], REPO / "codex/agents" / filename)
             effective = tomllib.loads(rendered.decode())
-            self.assertEqual({key: effective[key] for key in FIVE_SETTINGS[role]}, FIVE_SETTINGS[role])
+            self.assertEqual({key: effective[key] for key in SIX_SETTINGS[role]}, SIX_SETTINGS[role])
 
     def test_naming_rejects_profile_name_mismatch(self) -> None:
         with self.assertRaises(self.module.ValidationError):
@@ -263,9 +296,9 @@ class ApplyModelsTests(unittest.TestCase):
         self.module = load_model_module()
 
     def fixture(self, matching=False) -> None:
-        roles = dict(FIVE_SETTINGS)
+        roles = dict(SIX_SETTINGS)
         self.config.write_bytes(settings_bytes(roles))
-        for role, settings in FIVE_SETTINGS.items():
+        for role, settings in SIX_SETTINGS.items():
             filename = role.replace("_", "-") + ".toml"
             fields = settings if matching else {"model": "old-model", "model_reasoning_effort": "low"}
             content = (f'name = "{role}"\n' + "".join(
@@ -284,7 +317,7 @@ class ApplyModelsTests(unittest.TestCase):
         before = tree_state(self.base)
         result = self.cli("--check")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("five", result.stdout)
+        self.assertIn("six", result.stdout)
         self.assertNotIn("seven", result.stdout)
         self.assertEqual(tree_state(self.base), before)
         self.fixture()
@@ -303,23 +336,23 @@ class ApplyModelsTests(unittest.TestCase):
         result = self.cli("--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(tree_state(self.base), before)
-        self.assertIn("five", result.stdout)
+        self.assertIn("six", result.stdout)
         self.assertNotIn("seven", result.stdout)
 
-    def test_apply_models_applies_five_profiles_without_mutating_config(self) -> None:
+    def test_apply_models_applies_six_profiles_without_mutating_config(self) -> None:
         self.fixture()
         config_before = self.config.read_bytes()
         result = self.cli()
         self.assertEqual(result.returncode, 0, result.stderr)
-        for role, settings in FIVE_SETTINGS.items():
+        for role, settings in SIX_SETTINGS.items():
             profile = tomllib.loads((self.agents / (role.replace("_", "-") + ".toml")).read_text())
             self.assertEqual({key: profile[key] for key in settings}, settings)
         self.assertEqual(self.config.read_bytes(), config_before)
-        self.assertIn("five", result.stdout)
+        self.assertIn("six", result.stdout)
         self.assertNotIn("seven", result.stdout)
         result = self.cli()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("five", result.stdout)
+        self.assertIn("six", result.stdout)
 
     def test_naming_apply_models_v5_contract(self) -> None:
         self.fixture(matching=True)
@@ -336,7 +369,7 @@ class ApplyModelsTests(unittest.TestCase):
         self.assertEqual(self.cli("--check").returncode, 0)
         self.assertEqual(self.config.read_bytes(), config_before)
         for version in (3, 4, 5):
-            self.config.write_bytes(settings_bytes(FIVE_SETTINGS, version))
+            self.config.write_bytes(settings_bytes(SIX_SETTINGS, version))
             before = tree_state(self.base)
             self.assertEqual(self.cli().returncode, 2)
             self.assertEqual(tree_state(self.base), before)
@@ -356,7 +389,7 @@ class ApplyModelsTests(unittest.TestCase):
             for role, variants in config['roles'].items():
                 profile = tomllib.loads((self.agents / (current_role(role).replace('_', '-') + '.toml')).read_text())
                 self.assertEqual({key: profile[key] for key in variants[preset]}, variants[preset])
-        for text in (settings_bytes(FIVE_SETTINGS, legacy=True).decode(), settings_bytes(FIVE_SETTINGS, 5, legacy=True).decode(),
+        for text in (settings_bytes(SIX_SETTINGS, legacy=True).decode(), settings_bytes(SIX_SETTINGS, 6, legacy=True).decode(),
                      source.replace('model = "gpt-6-luna"', 'model = 3', 1)):
             self.config.write_text(text)
             before = tree_state(self.base)

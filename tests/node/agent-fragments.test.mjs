@@ -36,9 +36,9 @@ test('expands all approved profile templates to their independently recorded ori
   }
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
   const fragments = new Map(registry.fragments.map(({id, text}) => [id, text]));
-  assert.equal(registry.fragments.length, 26);
-  assert.equal(registry.targets.length, 20);
-  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [8, 14, 10, 12, 11, 8, 14, 10, 12, 11, 6, 12, 8, 10, 9, 6, 12, 8, 10, 9]);
+  assert.equal(registry.fragments.length, 29);
+  assert.equal(registry.targets.length, 24);
+  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11, 6, 9, 12, 8, 10, 9, 6, 9, 12, 8, 10, 9]);
   for (const target of registry.targets) {
     const source = await read(target.path);
     const before = Buffer.from(source);
@@ -122,10 +122,10 @@ test('rendered planner profiles require a reviewed spec and one combined approva
   }
 });
 
-test('rendered planner profiles carry design conversation inventory and question classification', async () => {
+test('rendered architect profiles omit obsolete design-question wording', async () => {
   const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
-  const targets = registry.targets.filter(({ path }) => /\/agents\/arc-planner\.(?:md|toml)$/.test(path));
+  const targets = registry.targets.filter(({ path }) => /\/agents\/arc-architect\.(?:md|toml)$/.test(path));
   assert.equal(targets.length, 4);
   for (const { path } of targets) {
     const rendered = renderAgentProfile(path, await read(path), registry).toString();
@@ -159,4 +159,43 @@ test('implementer step 6 adds assigned-only build-error and unused-code rules af
     assert.ok(start >= end, `${id} missing or out of order`);
     end = start + pinText(id).length;
   }
+});
+
+const plannerFragments = ['planner.task-shape', 'planner.commit-boundary', 'planner.final-plan-recheck'];
+async function renderedSplitProfiles() {
+  const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  const rendered = {};
+  for (const role of ['architect', 'planner', 'scouter']) {
+    rendered[role] = [];
+    for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+      const path = `${platform}/agents/arc-${role}.${platform === 'codex' ? 'toml' : 'md'}`;
+      rendered[role].push(renderAgentProfile(path, await read(path), registry).toString());
+    }
+  }
+  return { registry, ...rendered };
+}
+
+test('Architect profile carries design, start summary, spec and decision record rules', async () => {
+  const { registry, architect } = await renderedSplitProfiles();
+  for (const text of architect) {
+    for (const pin of ['RP-824', 'RP-825', 'RP-826', 'RP-830']) assert.ok(text.includes(pinText(pin)), pin);
+    assert.ok(text.includes(fragmentText(registry, 'architect.visual-question')));
+    for (const id of plannerFragments) assert.ok(!text.includes(fragmentText(registry, id)), id);
+  }
+});
+
+test('Planner profile carries plan rules only', async () => {
+  const { registry, planner } = await renderedSplitProfiles();
+  for (const text of planner) {
+    for (const pin of ['RP-828', 'RP-829', 'RP-830']) assert.ok(text.includes(pinText(pin)), pin);
+    for (const id of plannerFragments) assert.ok(text.includes(fragmentText(registry, id)), id);
+    for (const pin of ['RP-824', 'RP-825', 'RP-826']) assert.ok(!text.includes(pinText(pin)), pin);
+    assert.ok(!text.includes(fragmentText(registry, 'architect.visual-question')));
+  }
+});
+
+test('scouter boundary names Architect and Planner owners', async () => {
+  const { scouter } = await renderedSplitProfiles();
+  for (const text of scouter) assert.ok(text.includes(pinText('RP-827')));
 });

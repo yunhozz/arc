@@ -10,8 +10,8 @@ import {loadStaticModelCatalog} from '../../lib/models/static-catalog.mjs';
 import {getPlatform} from '../../lib/runtime/platform-registry.mjs';
 import {buildPresetPlan, switchPresetTargets} from '../../lib/installer/preset.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
-const roles = ['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'];
-const legacyRole = role => role === 'arc_tester' ? 'arc_qa' : role;
+const roles = ['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'];
+const legacyRole = role => role === 'arc_tester' ? 'arc_qa' : role === 'arc_architect' ? 'arc_planner' : role;
 const defaults = {
  codex: roles.map(()=>['gpt-6.2-sol','medium']),
  claude: roles.map(()=>['opus','medium']),
@@ -20,11 +20,11 @@ const legacyV3 = () => fs.readFileSync(new URL('../../claude/skill/models.toml',
  .replace(/^version = \d+$/m, 'version = 3')
  .replace(/\[roles\.arc_(?:qa|tester)\][^[]*/, '[roles.arc_qa]\nmodel = "m-x"\neffort = "high"\n\n');
 
-test('v3 arc_qa values upgrade to v4 arc_tester', () => {
+test('v3 arc_qa values upgrade to v5 arc_tester', () => {
  const config = api.loadModelConfig(legacyV3(), 'claude');
  assert.deepEqual(config.roles.arc_tester, {model: 'm-x', effort: 'high'});
  const rewritten = api.serializeModelConfig(config);
- assert.match(rewritten, /^version = 4$/m);
+ assert.match(rewritten, /^version = 5$/m);
  assert.match(rewritten, /^\[roles\.arc_tester\]$/m);
  assert.doesNotMatch(rewritten, /arc_qa/);
  assert.throws(() => api.loadModelConfig(`${legacyV3()}\n[roles.arc_tester]\nmodel = "other"\neffort = "low"\n`, 'claude'), /both arc_qa and arc_tester/);
@@ -72,36 +72,36 @@ for (const platform of ['codex','claude']) {
  const field=platform==='codex'?'model_reasoning_effort':'effort';
  const legacy=fs.readFileSync(new URL(`../fixtures/models-${platform}-v1.toml`,import.meta.url),'utf8');
  const source=()=>fs.readFileSync(new URL(`../../${platform}/skill/models.toml`,import.meta.url),'utf8');
- test(`${platform} loadModelConfig converts v1 and v2 active presets and custom to v4 roles`,()=>{
+ test(`${platform} loadModelConfig converts v1 and v2 active presets and custom to v5 roles`,()=>{
   for(const version of [1,2]) for(const preset of ['economy','balanced','smart','custom']) {
    const custom=Object.fromEntries(roles.map(role=>[role,{model:platform==='codex'?'legacy-custom':'sonnet',[field]:'low'}]));
-   const text=legacy.replace('version = 1',`version = ${version}`).replace('preset = "balanced"',`preset = "${preset}"`)+(preset==='custom'?roles.map(role=>`\n[custom.${legacyRole(role)}]\nmodel = "${custom[role].model}"\n${field} = "low"\n`).join(''):'');
+   const text=legacy.replace('version = 1',`version = ${version}`).replace('preset = "balanced"',`preset = "${preset}"`)+(preset==='custom'?roles.filter(role=>role!=='arc_architect').map(role=>`\n[custom.${legacyRole(role)}]\nmodel = "${custom[role].model}"\n${field} = "low"\n`).join(''):'');
    if(version===1&&preset==='custom'){assert.throws(()=>api.loadModelConfig(text,platform));continue;}
    const parsed=configApi.parseToml(text), loaded=api.loadModelConfig(text,platform);
-   assert.equal(loaded.version,4);
+   assert.equal(loaded.version,5);
    assert.deepEqual(loaded.roles,preset==='custom'?custom:Object.fromEntries(roles.map(role=>[role,{...parsed.roles[legacyRole(role)][preset]}])));
    assert.deepEqual(api.loadModelConfig(api.serializeModelConfig(loaded),platform),loaded);
   }
  });
- test(`${platform} serializeModelConfig writes version 4 without preset`,()=>{
+ test(`${platform} serializeModelConfig writes version 5 without preset`,()=>{
   const config=api.loadModelConfig(source(),platform),text=api.serializeModelConfig(config);
-  assert.match(text,/^version = 4$/m);assert.doesNotMatch(text,/preset/);
-  assert.equal((text.match(/\[roles\.arc_/g)||[]).length,5);
+  assert.match(text,/^version = 5$/m);assert.doesNotMatch(text,/preset/);
+  assert.equal((text.match(/\[roles\.arc_/g)||[]).length,6);
   assert.deepEqual(api.loadModelConfig(text,platform),config);
  });
  test(`${platform} recommended package defaults exist in the static catalog`,async()=>{
   const config=api.loadModelConfig(source(),platform),catalog=await loadStaticModelCatalog(platform);
-  assert.equal(config.version,4);assert.equal(configApi.readModelFileVersion(source()),4);
+  assert.equal(config.version,5);assert.equal(configApi.readModelFileVersion(source()),5);
   assert.deepEqual(roles.map(role=>[config.roles[role].model,config.roles[role][field]]),defaults[platform]);
   for(const role of roles)assert.ok(catalog.catalog.pairs.some(p=>p.model===config.roles[role].model&&p.effort===config.roles[role][field]));
  });
- test(`${platform} v4 rejects exact schema violations and invalid inactive legacy values`,()=>{
+ test(`${platform} v5 rejects exact schema violations and invalid inactive legacy values`,()=>{
   const config=api.loadModelConfig(source(),platform);
-  for(const mutate of [c=>c.version=5,c=>c.preset='balanced',c=>delete c.roles.arc_tester,c=>c.roles.extra={},c=>c.roles.arc_tester.extra=true,c=>c.roles.arc_tester.model=' bad ',c=>c.roles.arc_tester[field]='']){
+  for(const mutate of [c=>c.version=6,c=>c.preset='balanced',c=>delete c.roles.arc_tester,c=>c.roles.extra={},c=>c.roles.arc_tester.extra=true,c=>c.roles.arc_tester.model=' bad ',c=>c.roles.arc_tester[field]='']){
    const invalid=structuredClone(config);mutate(invalid);assert.throws(()=>api.serializeModelConfig(invalid),{code:'ARC_MODEL_VALIDATION'});
   }
   assert.throws(()=>api.loadModelConfig(legacy.replace('model = "'+(platform==='codex'?'gpt-6-luna':'haiku')+'"','model = ""'),platform));
-  for(const text of ['version = [',source()+'\nversion = 4',source().replace(/version = 4/,'version = 4.0')])assert.throws(()=>api.loadModelConfig(text,platform));
+  for(const text of ['version = [',source()+'\nversion = 5',source().replace(/version = 5/,'version = 5.0')])assert.throws(()=>api.loadModelConfig(text,platform));
  });
  test(`${platform} withRoles clones and renders selected role values`,()=>{
   const config=api.loadModelConfig(source(),platform),before=structuredClone(config),selected=structuredClone(config.roles);
@@ -172,4 +172,57 @@ for (const platform of ['codex','claude']) test(`${platform} rejects unsupported
  assert.throws(()=>api.loadModelConfig(text.replaceAll('arc_implementer','arc_unknown'),platform),{code:'ARC_MODEL_VALIDATION'});
  assert.throws(()=>api.serializeModelConfig(invalid),{code:'ARC_MODEL_VALIDATION'});
  assert.deepEqual(config,before);
+});
+
+const freshModels = platform => fs.readFileSync(new URL(`../../${platform}/skill/models.toml`, import.meta.url), 'utf8');
+const preArchitectModels = () => freshModels('claude').replace(/\[roles\.arc_architect\][^[]*/, '');
+
+test('pre-v5 model configs gain arc_architect copied from arc_planner', () => {
+ for (const platform of ['claude', 'codex']) {
+  const fixture = fs.readFileSync(new URL(`../fixtures/models-${platform}-v1.toml`, import.meta.url), 'utf8');
+  const field = platform === 'codex' ? 'model_reasoning_effort' : 'effort';
+  const custom = roles.filter(role => role !== 'arc_architect').map(role =>
+   `[custom.${legacyRole(role)}]\nmodel = "legacy-model"\n${field} = "low"`).join('\n');
+  for (const source of [fixture, fixture.replace('version = 1', 'version = 2')
+    .replace('preset = "balanced"', 'preset = "custom"') + '\n' + custom]) {
+   const result = api.loadModelConfig(source, platform);
+   assert.equal(result.version, 5);
+   assert.deepEqual(result.roles.arc_architect, result.roles.arc_planner);
+  }
+ }
+ for (const version of [3, 4]) {
+  const result = api.loadModelConfig(preArchitectModels().replace(/^version = \d+$/m, `version = ${version}`), 'claude');
+  assert.equal(result.version, 5);
+  assert.deepEqual(result.roles.arc_architect, result.roles.arc_planner);
+ }
+});
+
+test('pre-v5 input keeps an existing arc_architect', () => {
+ const source = preArchitectModels().replace(/^version = \d+$/m, 'version = 4') +
+  '\n[roles.arc_architect]\nmodel = "custom-architect"\neffort = "low"\n';
+ const result = api.loadModelConfig(source, 'claude');
+ assert.equal(result.version, 5);
+ assert.deepEqual(result.roles.arc_architect, {model: 'custom-architect', effort: 'low'});
+});
+
+test('v5 model config requires arc_architect', () => {
+ assert.throws(() => api.loadModelConfig(preArchitectModels().replace(/^version = \d+$/m, 'version = 5'), 'claude'),
+  /roles must contain exactly/);
+});
+
+test('arc_qa stays rejected from version 4', () => {
+ for (const version of [4, 5]) {
+  const source = legacyV3().replace('version = 3', `version = ${version}`);
+  assert.throws(() => api.loadModelConfig(source, 'claude'), new RegExp(`version ${version} must not contain arc_qa`));
+ }
+});
+
+test('default models.toml files copy arc_planner into arc_architect', () => {
+ for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+  const source = freshModels(platform);
+  assert.match(source, /^version = 5$/m);
+  const {roles} = api.loadModelConfig(source, platform);
+  assert.ok(roles.arc_architect, platform);
+  assert.deepEqual(roles.arc_architect, roles.arc_planner, platform);
+ }
 });

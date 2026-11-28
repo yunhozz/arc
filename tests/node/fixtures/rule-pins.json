@@ -488,7 +488,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; NEVER draft a plan before or in parallel with the spec. The spec and plans receive one combined approval; Bounded work has no spec stage.",
+      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; Bounded plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs. The spec and plans receive one combined approval.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:98"
       ]
@@ -496,7 +496,7 @@
     {
       "id": "RP-038",
       "category": "approval",
-      "doc": "agent:planner",
+      "doc": "agent:architect",
       "platforms": [
         "claude",
         "codex",
@@ -526,14 +526,14 @@
     {
       "id": "RP-040",
       "category": "approval",
-      "doc": "agent:planner",
+      "doc": "agent:architect",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "Converse through Orchestrator under planning.md's design conversation: each response is exactly one of one question, 2–3 approaches with a recommendation and a selection question, one design section with a confirmation question, or the final design (on the Architectural path, the start summary) with context, Spike/Bounded/Architectural path, options, tradeoffs, criteria and assumptions. Split each response into a user message, which Orchestrator relays unchanged, and Orchestrator notes. Ask one question at a time only when the answer changes the outcome and is not already answered; otherwise state your judgment and reason. Ask an open question about the user's reason before offering options. For a clear request, the first response MAY be a short design for approval; when the user says to proceed, stop asking and list the remaining author judgments. Each call carries a new user answer, relayed verbatim with any Orchestrator interpretation marked, or new evidence; without progress, return the blocked criterion, observed facts and needed decision as a hold. The same design Planner continues while role, context and source remain valid; conversation responses use no correction opportunity, and only the final design receives Orchestrator's one consolidated correction. Before the final design or Architectural start summary, build a decision inventory classifying each item as user decision, author judgment or already answered, mark every file or contract change or no change (reason) without ambiguous scope wording, and attach the author-judgment list.",
+      "text": "Converse through Orchestrator under planning.md's design conversation: each response is exactly one of one question, 2–3 approaches with a recommendation and a selection question, one design section with a confirmation question, or the final design (on the Architectural path, the start summary) with context, Spike/Bounded/Architectural path, options, tradeoffs, criteria and assumptions. Split each response into a user message, which Orchestrator relays unchanged, and Orchestrator notes. Ask one question at a time only when the answer changes the outcome and is not already answered; otherwise state your judgment and reason. Ask an open question about the user's reason before offering options. For a clear request, the first response MAY be a short design for approval; when the user says to proceed, stop asking and list the remaining author judgments. Each call carries a new user answer, relayed verbatim with any Orchestrator interpretation marked, or new evidence; without progress, return the blocked criterion, observed facts and needed decision as a hold. The same Architect continues while role, context and source remain valid; conversation responses use no correction opportunity, and only the final design receives Orchestrator's one consolidated correction. Before the final design or Architectural start summary, build a decision inventory classifying each item as user decision, author judgment or already answered, mark every file or contract change or no change (reason) without ambiguous scope wording, and attach the author-judgment list.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:115"
       ]
@@ -548,7 +548,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- In spec and plan stages, classify each drafting question: answered by the design or confirmed start summary → follow it and cite the basis; minor, with no deliverable change → decide it as an author judgment and list it with ID, judgment and reason (not an open decision); genuinely new decision that changes the deliverable and is absent from the design or confirmed start summary → return it as an open decision with why the design review or start confirmation missed it. Mark every file or contract change or no change (reason).",
+      "text": "- In the plan stage, classify each drafting question: answered by the reviewed spec, design or confirmed start summary → follow it and cite the basis; minor, with no deliverable change → decide it as an author judgment and list it with ID, judgment and reason (not an open decision); genuinely new decision that changes the deliverable and is absent from the reviewed spec, design or confirmed start summary → return it as an open decision with why the design review, start confirmation or spec review missed it. Mark every file or contract change or no change (reason).",
       "origin": [
         "tests/node/agent-fragments.test.mjs:116"
       ]
@@ -571,14 +571,14 @@
     {
       "id": "RP-043",
       "category": "approval",
-      "doc": "agent:planner",
+      "doc": "agent:architect",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "On the Architectural path there is no design document or design approval: after Orchestrator relays the start confirmation in a spec-stage delta brief, continue as the spec Planner and return a complete spec and self-review;",
+      "text": "On the Architectural path there is no design document or design approval: after Orchestrator relays the start confirmation in a spec-stage delta brief, continue as the spec author and return a complete spec and self-review;",
       "origin": [
         "tests/node/agent-fragments.test.mjs:124"
       ]
@@ -9148,7 +9148,7 @@
     {
       "id": "RP-633",
       "category": "approval",
-      "doc": "agent:planner",
+      "doc": "agent:architect",
       "platforms": [
         "claude"
       ],
@@ -11908,6 +11908,111 @@
       "origin": [
         "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
       ]
+    },
+    {
+      "id": "RP-824",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Every Architectural spec includes a decision record section (`## 결정 기록` in Korean documents) covering user decisions and significant author judgments; each entry states the decision, the chosen option, rejected alternatives with reasons, and consequences.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-825",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Draft only designs, start summaries and specs for Orchestrator.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-826",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "NEVER draft a plan; a fresh Planner drafts every plan after the spec is saved and reviewed, or after Bounded design approval.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-827",
+      "doc": "agent:scouter",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Architect owns design/spec drafts; Planner owns plan drafts;",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-828",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Draft only plans for Orchestrator.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-829",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; Bounded plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-830",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "not a call-count limit for Architect or Planner",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
     }
   ]
 }

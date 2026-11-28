@@ -69,7 +69,7 @@ const profiles = (context, id) => homeBytes(path.join(home(context, id), 'agents
 function assertComposite(context, platforms, anchor) {
   assert.deepEqual(management.currentInstallState(context), {mode: 'composite', platforms, anchor});
   const config = JSON.parse(fs.readFileSync(activePath(context, anchor)));
-  assert.equal(config.version, 3);
+  assert.equal(config.version, 4);
   assert.deepEqual(config.platforms, platforms);
   for (const id of ids) {
     assert.equal(fs.existsSync(activePath(context, id)), id === anchor, id);
@@ -90,7 +90,7 @@ function assertComposite(context, platforms, anchor) {
   }
 }
 
-for (const platforms of sets) test(`AC-G8 publish ${platforms.join('+')} writes v3 and all home markers`, async t => {
+for (const platforms of sets) test(`AC-G8 publish ${platforms.join('+')} writes v4 and all home markers`, async t => {
   const context = await contextFor(t);
   const {prepared, result} = await publish(context, platforms);
   assert.equal(result.activation, 'published');

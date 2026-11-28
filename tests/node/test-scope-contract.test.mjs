@@ -23,7 +23,7 @@ const reviewerFindingsSentence = pinText('RP-584');
 const finalPlanRecheckSentence = pinText('RP-785');
 const finalPlanRecheckSequence = ['RP-786', 'RP-785', 'RP-787'].map(pinText).join(' ');
 const oldReviewerVerificationPhrase = 'Tester owns functional/test verification';
-const profileRoles = ['scouter', 'planner', 'implementer', 'tester', 'reviewer'];
+const profileRoles = ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer'];
 const wholePlanReviewerRule = pinText('RP-586');
 const retiredPhrases = [
   'Final verification is run by Orchestrator',
@@ -330,7 +330,7 @@ test('failure disposition steps keep their order in the canonical rule and its p
   for (const [platform, extension] of [['codex', 'toml'], ['claude', 'md']]) {
     const core = `${platform}/skill/SKILL.md`;
     sources.push([core, readAgent(core).toString()]);
-    for (const role of profileRoles) {
+    for (const role of profileRoles.filter(role => role !== 'architect')) {
       const profile = `${platform}/agents/arc-${role}.${extension}`;
       sources.push([profile, readAgent(profile).toString()]);
     }
@@ -369,6 +369,7 @@ for (const platform of platforms) {
 
   test(`${platform} planner render places the final-plan-recheck sentence exactly once`, () => {
     assertOccursOnce(renderAgent(profilePath('planner')), plannerFinalPlanRecheckSentence);
+    assert.ok(!renderAgent(profilePath('architect')).includes(plannerFinalPlanRecheckSentence));
   });
 
   test(`${platform} reviewer render places the final verification sentences exactly once`, () => {
@@ -389,7 +390,7 @@ for (const platform of platforms) {
   });
 
   const policySources = [
-    ...profileRoles.map(role => [profilePath(role)]),
+    ...profileRoles.filter(role => role !== 'architect').map(role => [profilePath(role)]),
     ...['planning', 'handoff', 'verification'].map(name => [`${platform}/skill/references/${name}.md`, name]),
   ];
   for (const [path, reference] of policySources) {

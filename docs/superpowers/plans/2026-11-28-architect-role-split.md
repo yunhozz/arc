@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-- 문서 버전: v1 (Planner 첫 초안과 delta 보정을 Orchestrator가 통합. SC1·SC2를 spec v3 J32·J33으로 확정하여 조건부 OD-1 제거)
+- 문서 버전: v2 (v1: Planner 첫 초안과 delta 보정을 Orchestrator가 통합. SC1·SC2를 spec v3 J32·J33으로 확정하여 조건부 OD-1 제거 / v2: T1 실행 중 발견한 버전·역할 수 고정 테스트 8개를 T1 변경 대상으로 옮기고, T1 임시 Architect 소유권 표식 제거를 T2에 배정(PJ25))
 
 **Goal:** Planner가 맡던 설계 대화·시작 요약·spec 첫 초안을 새 Architect 역할로 옮기고, Planner는 plan 첫 초안만 쓰게 합니다. 대상은 4개 플랫폼의 모델·라우팅·설치·정책·프롬프트·런타임·화면·문서 전체입니다(파트 2, AC2-01–AC2-11).
 
@@ -112,21 +112,25 @@
 - 라우팅·bridge
   - 변경: `role-routing-config`, `role-routing-dispatch`, `role-routing-install`, `role-bridge-args`, `role-dispatch-policy`(보조), `composite-instructions`(`:118`), `gemini-platform`, `grok-platform`
   - 실행 확인: `role-routing-anchor`, `role-routing-publish`, `role-bridge-run`, `role-bridge-resume`, `role-bridge-support`, `role-observe`, `dispatch-lease-v2`, `gemini-bridge`, `grok-bridge`, `gemini-composite`, `grok-composite`
-  - 변경 없음 기대: `anchor-flip`, `anchor-migration`, `capability-surfaces`, `hardcoding-residual`, `host-gemini-grok`, `composite-live`(ROUTING_ROLES를 가져다 쓰거나 arc_planner를 표본으로 씀)
+  - 변경 없음 기대: `anchor-migration`, `capability-surfaces`, `host-gemini-grok`, `composite-live`(ROUTING_ROLES를 가져다 쓰거나 arc_planner를 표본으로 씀)
+  - 변경(v2, PJ25, 기대값만): `anchor-flip`, `hardcoding-residual`, `gemini-composite`, `grok-composite`. 라우팅 v3·5역할 고정값을 v4·6역할로 바꿉니다.
 - TUI
   - 변경: `tui-setup`, `tui-app`, `tui-app-pty`(`:127`), `tui-render`, `tui-custom-preset`
 - 설치·업그레이드
   - 변경: `install-mode-n-platform`, `upgrade-harness`(`:119,:130,:135`), `upgrade-reapply`, `upgrade-state`(보조, J33), `management-operations`, `management-status`
-  - 실행 확인: `install-mode-publication`, `install-mode-review-followup`, `install-mode-switch`, `installed-layout-golden`(test 파일은 바꾸지 않음)
-- 보조 실행 확인(변경 없음 기대, 경로를 golden이나 ROLES에서 얻음): `all-targets`, `consumer`, `install`, `install-mode`, `install-mode-models-upgrade`, `install-mode-uninstall`, `uninstall`, `manifest`, `legacy-profile-cleanup`, `transaction`, `upgrade-snapshot-scope`, `gemini-install`, `grok-install`, `targets`, `role-dispatch-store`, `role-bridge-observe-wait`, `role-supervisor-descendants`, `grok-capability-evidence`, `tool-access-scratch`
+  - 실행 확인: `install-mode-review-followup`, `install-mode-switch`, `installed-layout-golden`(test 파일은 바꾸지 않음)
+  - 변경(v2, PJ25, 기대값만): `install-mode-publication`(composite 프로필 목록에 라우팅 Architect 경로), `install-mode-models-upgrade`(6프로필, 모델 v5), `grok-install`(기본 models.toml v5), `targets`(프로필 목록 6개)
+  - fixture `tests/node/fixtures/install-mode.mjs`: v2 5역할 입력은 유지하고 현행 6역할 게시 입력·설치 기대 목록을 분리(T1 hold 4 승인, test fixture만)
+- 보조 실행 확인(변경 없음 기대, 경로를 golden이나 ROLES에서 얻음): `all-targets`, `consumer`, `install`, `install-mode`, `install-mode-uninstall`, `uninstall`, `manifest`, `legacy-profile-cleanup`, `transaction`, `upgrade-snapshot-scope`, `gemini-install`, `role-dispatch-store`, `role-bridge-observe-wait`, `role-supervisor-descendants`, `grok-capability-evidence`, `tool-access-scratch`
   - 이 중 다른 이유로 실패하는 파일이 있으면 Implementer는 수정하기 전에 Orchestrator에 보고합니다.
+  - `install-mode`의 `isOwnedStandaloneProfile ... contract-less bytes` 1건은 T1 임시 Architect 소유권 표식 때문에 T1 수락 시점에 실패로 남는 것을 허용합니다. T2에서 해소합니다(PJ25).
 - Python
   - 변경: `tests/test_codex_models.py`, `tests/qa_model_cases.py`, `tests/test_claude_payload.py`, `tests/test_harness_contract.py`
   - 실행 확인: `tests/test_token_usage.py`
 
 **T2 소유**
 - 변경: `role-policy`(`:57,:99,:143`), `runtime-evaluate`(`:14`, 결속 테스트), `runtime-codex`, `runtime-claude`(`:19`), `runtime-cooperative`, `tests/test_arc_policy.py`
-- 실행 확인: `runtime-assignment`, `runtime-assets`, `runtime-store`, `runtime-target-preparation`, `installed-layout-golden`
+- 실행 확인: `runtime-assignment`, `runtime-assets`, `runtime-store`, `runtime-target-preparation`, `installed-layout-golden`, `install-mode`(v2: 임시 표식 제거 후 `contract-less bytes` 테스트 통과, PJ25)
 - `test-scope-contract`는 T1 소유입니다. T2는 그 파일의 `:317` 정책 역할 목록에 architect를 추가합니다.
 
 **T3 소유**
@@ -364,6 +368,7 @@
 
 **Files:**
 - Modify: `lib/policy/role-policy.json`, `lib/policy/render.mjs`, `lib/policy/placement.mjs`, `lib/runtime/operations.mjs`, `lib/runtime/evaluate.mjs`, `lib/runtime/identity.mjs`
+- Modify(v2, PJ25): T1 임시 Architect 소유권 표식 제거. `lib/models/profiles.mjs`의 `hasStandaloneOwnershipMarker` Architect 분기와 Architect 프로필 4개의 `ARC managed Architect profile` 줄을 지워, 소유권 판정을 정책 블록 시작줄 하나로 되돌립니다. 호출부 `lib/platforms/formats/{markdown,toml,gemini-markdown,grok-markdown}.mjs`는 함수를 그대로 쓰거나 T1 이전 검사로 되돌립니다.
 - Generated: Architect 프로필 4개(새 블록), Planner 프로필 4개(블록), `{platform}/skill/references/coordination.md` 4개와 `planning.md` 4개(블록), `shared/skill/runtime/{operations,evaluate,identity}.mjs`, `shared/skill/runtime/role-policy.json`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
 - Test: T2 소유 목록, `test-scope-contract.test.mjs:317`, rule-pins.json의 정책 항목
 
@@ -623,6 +628,7 @@
 | PJ22 | 새 단언 문구는 RP-824부터 빈 번호 없이 이어서 RP로 올리고 `pinText`·`fragmentText`로 참조 | C3-a, `rule-pins.test.mjs:128-168`, plan 1 helper 재사용 |
 | PJ23 | golden은 T1, T2, T4가 각자 `--diff`로 확인한 뒤 `--write`. T3은 차이 0건만 확인 | 해시와 내용이 task마다 바뀜, spec v2 §7.6의 재생성 방식 |
 | PJ24 | helper를 import할 수 없는 파일에서는 같은 의미의 지역 `pinText`를 둠 | plan 1 helper가 `agent-fragments.test.mjs` 안에 있음 |
+| PJ25 | (v2) 버전·역할 수 고정 테스트 8개는 T1에서 기대값만 갱신. T1 임시 Architect 소유권 표식은 T2가 정책 블록을 넣으며 제거 | spec §O-2 (a) "그 고정 테스트"가 역할 키 묶음에 포함, T1 실행 중 발견(사용자 "v2 개정 승인") |
 
 ## 열린 결정
 

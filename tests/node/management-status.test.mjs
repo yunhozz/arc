@@ -138,7 +138,7 @@ test('injected zeta status reads standalone and composite through its registry',
 test('composite static catalog validation accepts injected zeta and rejects missing pairs',async()=>{
  const {createTestRegistries}=await import('./fixtures/platforms/zeta.mjs');
  const {assertCompositeCatalogRoles}=await import('../../lib/models/static-catalog.mjs');
- const ctx=createTestRegistries(),roles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'zeta',model:'zeta-model',effort:'high'}]));
+ const ctx=createTestRegistries(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'zeta',model:'zeta-model',effort:'high'}]));
  const catalogs={zeta:{platform:'zeta',pairs:[{model:'zeta-model',effort:'high'}]}};
  assert.doesNotThrow(()=>assertCompositeCatalogRoles({...ctx,roles,catalogs}));
  assert.throws(()=>assertCompositeCatalogRoles({...ctx,roles:{...roles,arc_tester:{platform:'zeta',model:'other',effort:'high'}},catalogs}),/unavailable for arc_tester/);

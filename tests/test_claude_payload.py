@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = ROOT / 'claude'
 EXPECTED = {
     'scouter': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']),
+    'architect': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
     'planner': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
     'implementer': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit']),
     'tester': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash']),
@@ -25,6 +26,7 @@ EXPECTED = {
 # Package models.toml defaults applied by apply-models.
 BALANCED_PRESET = {
     'scouter': ('opus', 'medium'),
+    'architect': ('opus', 'medium'),
     'planner': ('opus', 'medium'),
     'implementer': ('opus', 'medium'),
     'tester': ('opus', 'medium'),
@@ -106,7 +108,7 @@ class ClaudePayloadTests(unittest.TestCase):
     def test_v3_round_trip(self):
         import tomllib
         module = self.module()
-        config = {'version': 4, 'roles': {f'arc_{role}': {'model': 'sonnet', 'effort': 'high'} for role in EXPECTED}}
+        config = {'version': 5, 'roles': {f'arc_{role}': {'model': 'sonnet', 'effort': 'high'} for role in EXPECTED}}
         content = module.serialize_settings(config)
         self.assertEqual(tomllib.loads(content.decode()), config)
         self.assertNotIn(b'preset', content)
@@ -125,7 +127,32 @@ class ClaudePayloadTests(unittest.TestCase):
                 config = copy.deepcopy(legacy); config.update(version=version, preset=preset)
                 if preset == 'custom': config['custom'] = {f'arc_{role}': {'model': 'opus', 'effort': 'low'} for role in EXPECTED}
                 expected = config['custom'] if preset == 'custom' else {current_role(role): variants[preset] for role, variants in config['roles'].items()}
-                self.assertEqual(module.validate_config(config, Path('models.toml')), {'version': 4, 'roles': expected})
+                expected['arc_architect'] = expected['arc_planner']
+                self.assertEqual(module.validate_config(config, Path('models.toml')), {'version': 5, 'roles': expected})
+
+
+    def test_model_v5_and_missing_architect(self):
+        import copy
+        import tomllib
+        module, filename = self.module(), Path('models.toml')
+        sources = PAYLOAD / 'skill/models.toml'
+        current = tomllib.loads(sources.read_text())
+        self.assertEqual(current['version'], 5)
+        self.assertEqual(module.validate_config(current, filename), current)
+        self.assertEqual(current['roles']['arc_architect'], current['roles']['arc_planner'])
+        missing = copy.deepcopy(current)
+        missing['roles'].pop('arc_architect')
+        with self.assertRaisesRegex(module.ValidationError, 'six ARC roles'):
+            module.validate_config(missing, filename)
+        for version in (3, 4):
+            prior = {**missing, 'version': version}
+            result = module.validate_config(prior, filename)
+            self.assertEqual(result, current)
+            self.assertNotIn('arc_architect', prior['roles'])
+        prior = copy.deepcopy(current)
+        prior['version'] = 4
+        prior['roles']['arc_architect']['effort'] = 'high'
+        self.assertEqual(module.validate_config(prior, filename)['roles']['arc_architect'], prior['roles']['arc_architect'])
 
     def fixture(self, root):
         target = root / '.claude'
@@ -382,8 +409,10 @@ class ClaudePayloadTests(unittest.TestCase):
         settings = module.load_settings(PAYLOAD / 'skill/models.toml')
         for role in EXPECTED:
             fields = module.parse_profile((PAYLOAD / f'agents/arc-{role}.md').read_bytes())
-            self.assertIn('`' + fields['name'] + '`', core)
-            self.assertIn('`arc_' + role + '`', core)
+            # The coordination inventory is updated in T4.
+            if role != 'architect':
+                self.assertIn('`' + fields['name'] + '`', core)
+                self.assertIn('`arc_' + role + '`', core)
             self.assertIn('arc_' + role, settings)
         links = set(re.findall(r'references/([a-z-]+)\.md', skill))
         self.assertEqual(links, {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'handoff-worktree'})

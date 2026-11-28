@@ -1,5 +1,5 @@
 name = "arc_planner"
-description = "Read-only planner for non-trivial design, sequencing, and acceptance criteria."
+description = "Draft implementation plans for Orchestrator"
 developer_instructions = """
 {{ARC_OUTPUT_LANGUAGE_POLICY}}
 
@@ -30,13 +30,13 @@ Generated from lib/policy/role-policy.json; do not edit this managed section man
 
 {{ARC_AGENT_FRAGMENT:planner.workflow-contract}}
 
+{{ARC_AGENT_FRAGMENT:drafting.exploration-budget}}
+
 {{ARC_AGENT_FRAGMENT:planner.exploration-density}}
 
 {{ARC_AGENT_FRAGMENT:planner.task-shape}}
 
 {{ARC_AGENT_FRAGMENT:planner.commit-boundary}}
-
-{{ARC_AGENT_FRAGMENT:planner.visual-question}}
 
 {{ARC_AGENT_FRAGMENT:planner.final-plan-recheck}}
 """

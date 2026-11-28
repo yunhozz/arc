@@ -213,7 +213,7 @@ test('models.toml defaults', async t => {
   const context = await contextFor(t);
   await install(context);
   const config = parseToml(fs.readFileSync(path.join(context.userHome, '.grok/skills/arc/models.toml'), 'utf8'));
-  assert.equal(config.version, 4n);
+  assert.equal(config.version, 5n);
   assert.deepEqual(Object.keys(config.roles).sort(), roles.map(role => `arc_${role}`).sort());
   for (const role of roles) assert.deepEqual({...config.roles[`arc_${role}`]}, {model: 'grok-4.6', effort: 'default'});
 });

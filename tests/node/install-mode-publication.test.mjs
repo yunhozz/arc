@@ -21,7 +21,7 @@ import {safeFs,roles,compositeContext,targets,agents,mixedConfig,standalone,publ
 
 test('composite install leaves no standalone profiles on either home',async t=>{
  const ctx=await compositeContext(t);await standalone(ctx);const result=await publish(ctx);assert.equal(result.code,0,JSON.stringify(result));
- assert.deepEqual(agents(ctx,'claude'),['arc-routing-planner.md','arc-routing-reviewer.md']);assert.deepEqual(agents(ctx,'codex'),['arc-routing-implementer.toml','arc-routing-scouter.toml','arc-routing-tester.toml']);
+ assert.deepEqual(agents(ctx,'claude'),['arc-routing-architect.md','arc-routing-planner.md','arc-routing-reviewer.md']);assert.deepEqual(agents(ctx,'codex'),['arc-routing-implementer.toml','arc-routing-scouter.toml','arc-routing-tester.toml']);
 });
 test('failed composite publication restores standalone profiles byte for byte',async t=>{
  const ctx=await compositeContext(t);await standalone(ctx);const before=profileFiles(ctx);ctx.hooks={fault:e=>{if(e.phase==='before-publish'&&e.path.endsWith('arc-role-platform-routing.json'))throw Error('fault');}};

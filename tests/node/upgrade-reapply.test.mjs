@@ -263,7 +263,7 @@ test('standalone reapply requests match unchanged Configure Apply',async t=>{
  for(const id of ids){
   const field=DEFAULT_INSTALLER_REGISTRY.getPlatform(id).runtime.models.effortField;
   const expected=await runInstallFlow({
-   ui:{menu:async()=>10},statuses,draft:{hosts:[id],roles:Object.fromEntries(Object.entries(loadRoleDefaults({context,statuses,target:id})).map(([role,value])=>[role,{platform:id,model:value.model,effort:value[field]}]))},
+   ui:{menu:async(_title,rows)=>rows.findIndex(row=>row.startsWith('Apply - '))},statuses,draft:{hosts:[id],roles:Object.fromEntries(Object.entries(loadRoleDefaults({context,statuses,target:id})).map(([role,value])=>[role,{platform:id,model:value.model,effort:value[field]}]))},
    installState,loadRoleDefaults:target=>loadRoleDefaults({context,statuses,target}),
    loadCatalog:loadStaticModelCatalog,prepare:request=>request,
   });

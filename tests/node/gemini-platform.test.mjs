@@ -197,6 +197,7 @@ test('Gemini catalog order and role defaults match the packaged recommendations'
   const settings = resolveModelSettings(loadModelConfig(fs.readFileSync(new URL('../../gemini/skill/models.toml', import.meta.url)), 'gemini'));
   assert.deepEqual(Object.fromEntries(Object.entries(settings.roles).map(([role, {model}]) => [role, model])), {
     arc_scouter: 'gemini-4-neon',
+    arc_architect: 'gemini-4-neon',
     arc_planner: 'gemini-4-neon',
     arc_implementer: 'gemini-4-neon',
     arc_tester: 'gemini-4-neon',
@@ -297,7 +298,7 @@ test('L4 operational Gemini standalone management installs owned profiles', asyn
   assert.equal(result.code, 0, JSON.stringify(result));
   assert.deepEqual(result.results.map(item => [item.platform, item.status]), [['gemini', 'installed']]);
   const home = path.join(context.userHome, '.gemini');
-  assert.deepEqual(fs.readdirSync(path.join(home, 'agents')).sort(), ['arc-implementer.md', 'arc-planner.md', 'arc-reviewer.md', 'arc-scouter.md', 'arc-tester.md']);
+  assert.deepEqual(fs.readdirSync(path.join(home, 'agents')).sort(), ['arc-architect.md', 'arc-implementer.md', 'arc-planner.md', 'arc-reviewer.md', 'arc-scouter.md', 'arc-tester.md']);
   assert.match(fs.readFileSync(path.join(home, 'GEMINI.md'), 'utf8'), /<!-- arc:begin -->[\s\S]*<!-- arc:end -->/);
   assert.equal((await collectStatus(context)).find(status => status.platform === 'gemini').state, 'installed');
 });

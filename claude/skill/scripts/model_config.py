@@ -1,6 +1,7 @@
 """Strict Claude ARC settings, frontmatter rendering and transactional updates."""
 from __future__ import annotations
 
+import copy
 import os
 from pathlib import Path
 import re
@@ -8,9 +9,10 @@ import stat
 import tempfile
 import tomllib
 
-ROLE_FILES = {f'arc_{role}': f'arc-{role}.md' for role in ('scouter', 'planner', 'implementer', 'tester', 'reviewer')}
+ROLE_FILES = {f'arc_{role}': f'arc-{role}.md' for role in ('scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer')}
 ROLE_TOOLS = {
     'scouter': ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'],
+    'architect': ['Read', 'Grep', 'Glob'],
     'planner': ['Read', 'Grep', 'Glob'],
     'implementer': ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'],
     'tester': ['Read', 'Grep', 'Glob', 'Bash'],
@@ -25,7 +27,7 @@ class ValidationError(ValueError):
 
 
 _LEGACY_PRESETS = ('economy', 'balanced', 'smart')
-_MODEL_SCHEMA_VERSION = 4
+_MODEL_SCHEMA_VERSION = 5
 
 
 def _normalize_legacy_roles(data: dict) -> dict:
@@ -34,11 +36,22 @@ def _normalize_legacy_roles(data: dict) -> dict:
         roles = data.get(field)
         if not isinstance(roles, dict) or 'arc_qa' not in roles:
             continue
-        if data['version'] == _MODEL_SCHEMA_VERSION:
-            raise ValidationError('version 4 must not contain arc_qa')
+        if data['version'] >= 4:
+            raise ValidationError(f"version {data['version']} must not contain arc_qa")
         if 'arc_tester' in roles:
             raise ValidationError(f'{field} must not contain both arc_qa and arc_tester')
         normalized[field] = {'arc_tester' if role == 'arc_qa' else role: values for role, values in roles.items()}
+    if data["version"] < _MODEL_SCHEMA_VERSION:
+        for field in ("roles", "custom"):
+            roles = normalized.get(field)
+            if not isinstance(roles, dict):
+                continue
+            roles = dict(roles)
+            if "arc_architect" not in roles and "arc_planner" in roles:
+                roles["arc_architect"] = copy.deepcopy(roles["arc_planner"])
+            ordered = [role for role in ROLE_FILES if role in roles]
+            ordered.extend(role for role in roles if role not in ROLE_FILES)
+            normalized[field] = {role: roles[role] for role in ordered}
     return normalized
 
 
@@ -54,22 +67,22 @@ def _validate_role(settings: dict, name: str) -> dict:
 
 
 def validate_settings(data: dict) -> dict:
-    if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] not in (1, 2, 3, _MODEL_SCHEMA_VERSION):
-        raise ValidationError('update to version 4 role settings; reinstall ARC or edit models.toml')
+    if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] not in (1, 2, 3, 4, _MODEL_SCHEMA_VERSION):
+        raise ValidationError('update to version 5 role settings; reinstall ARC or edit models.toml')
     data = _normalize_legacy_roles(data)
     if data['version'] >= 3:
         if set(data) != {'version', 'roles'} or not isinstance(data['roles'], dict) or set(data['roles']) != set(ROLE_FILES):
-            raise ValidationError(f"version {data['version']} requires exactly the five ARC roles")
+            raise ValidationError(f"version {data['version']} requires exactly the six ARC roles")
         return {role: _validate_role(values, role) for role, values in data['roles'].items()}
     has_custom = 'custom' in data
     allowed = {'version', 'preset', 'roles'} | ({'custom'} if data['version'] == 2 and has_custom else set())
     if set(data) != allowed:
-        raise ValidationError('update to version 4 role settings; reinstall ARC or edit models.toml')
+        raise ValidationError('update to version 5 role settings; reinstall ARC or edit models.toml')
     if not isinstance(data['preset'], str) or data['preset'] not in (*_LEGACY_PRESETS, 'custom') or (data['preset'] == 'custom' and not has_custom):
         raise ValidationError('preset must select an available preset')
     roles = data['roles']
     if not isinstance(roles, dict) or set(roles) != set(ROLE_FILES):
-        raise ValidationError('settings require exactly the five ARC roles')
+        raise ValidationError('settings require exactly the six ARC roles')
     result = {}
     for name, variants in roles.items():
         if not isinstance(variants, dict) or set(variants) != set(_LEGACY_PRESETS):
@@ -80,7 +93,7 @@ def validate_settings(data: dict) -> dict:
     if has_custom:
         custom = data['custom']
         if not isinstance(custom, dict) or set(custom) != set(ROLE_FILES):
-            raise ValidationError('custom requires exactly the five ARC roles')
+            raise ValidationError('custom requires exactly the six ARC roles')
         validated_custom = {name: _validate_role(settings, f'custom.{name}') for name, settings in custom.items()}
         if data['preset'] == 'custom':
             result = validated_custom
@@ -193,7 +206,7 @@ def render_profile(content: bytes, settings: dict) -> bytes:
 
 def apply_models(settings: dict, agents_dir: Path, *, check: bool = False, dry_run: bool = False) -> list[Path]:
     if not isinstance(settings, dict) or set(settings) != set(ROLE_FILES):
-        raise ValidationError('settings require exactly the five ARC roles')
+        raise ValidationError('settings require exactly the six ARC roles')
     settings = {role: _validate_role(values, role) for role, values in settings.items()}
     plans = []
     for role, filename in ROLE_FILES.items():

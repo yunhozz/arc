@@ -54,3 +54,18 @@ for(const platform of ['codex','claude'])test(`${platform} owned profile without
  const home=fixture(t),target=resolveTarget(platform,{userHome:home,env:{},cwd:home}),name=target.profileNames[0];fs.mkdirSync(target.home+'/agents',{recursive:true});fs.copyFileSync(platform+'/agents/'+name,target.home+'/agents/'+name);
  assert.throws(()=>api.collectInstalledState({safeFs,userHome:home,env:{},cwd:home}),/Incomplete ARC installation/);
 });
+
+test('standalone upgrade accepts five installed profiles', t => {
+ const home=fixture(t),target=seed(home,'codex'),architect=path.join(target.home,'agents','arc-architect.toml');
+ fs.rmSync(architect,{force:true});
+ const {targets}=api.collectInstalledState({safeFs,userHome:home,env:{},cwd:home});
+ assert.equal(targets.length,1);
+ assert.ok(targets[0].target.profileNames.includes(path.basename(architect)));
+});
+
+test('standalone upgrade still rejects another missing profile', t => {
+ const home=fixture(t),target=seed(home,'codex');
+ fs.unlinkSync(path.join(target.home,'agents','arc-planner.toml'));
+ assert.throws(()=>api.collectInstalledState({safeFs,userHome:home,env:{},cwd:home}),
+  /Incomplete ARC installation: missing profile/);
+});

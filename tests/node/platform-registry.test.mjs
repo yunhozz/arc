@@ -244,7 +244,11 @@ test('installer descriptors expose format and leaf-module behavior', async () =>
         const name = `${role.replace('_', '-')}.${ext}`, bytes = normalized[name];
         assert.deepEqual(p.profiles.render(bytes.toString(), role, setting), rendered.get(name));
         assert.equal(p.profiles.isOwnedStandalone(bytes, role), true);
-        assert.equal(p.profiles.isOwnedStandalone(Buffer.from(bytes.toString().replace('[ARC role policy: contract begin]', '')), role), false);
+        const ownershipMarker = role === 'arc_architect'
+          ? id === 'codex' ? '# ARC managed Architect profile' : '<!-- ARC managed Architect profile -->'
+          : '[ARC role policy: contract begin]';
+        assert.ok(bytes.toString().includes(ownershipMarker));
+        assert.equal(p.profiles.isOwnedStandalone(Buffer.from(bytes.toString().replace(ownershipMarker, '')), role), false);
       }
     }
     const source = id === 'codex' ? 'name = "arc_planner" # keep\r\ndescription = "Plan" # note\r\ndeveloper_instructions = "body"\r\n' : '---\r\nname: arc-planner\r\ndescription: Plan\r\n---\r\nbody\r\n';
@@ -286,6 +290,7 @@ test('effortField comes from runtime registry', async () => {
     assert.equal(installer.DEFAULT_INSTALLER_REGISTRY.getPlatform(id).models.effortField, getPlatform(id).models.effortField);
     assert.equal(effortField(id), field);
     assert.equal(platformOf({platform: id, version: 3}), id);
+    assert.equal(platformOf({platform: id, version: 5}), id);
   }
   const injected = fixtureRegistries.createTestRegistries(['claude', 'codex', 'zeta', 'eta']);
   for (const id of ['zeta', 'eta']) {
