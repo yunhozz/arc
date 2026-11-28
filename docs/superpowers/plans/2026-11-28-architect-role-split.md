@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-- 문서 버전: v2 (v1: Planner 첫 초안과 delta 보정을 Orchestrator가 통합. SC1·SC2를 spec v3 J32·J33으로 확정하여 조건부 OD-1 제거 / v2: T1 실행 중 발견한 버전·역할 수 고정 테스트 8개를 T1 변경 대상으로 옮기고, T1 임시 Architect 소유권 표식 제거를 T2에 배정(PJ25))
+- 문서 버전: v2 (v1: Planner 첫 초안과 delta 보정을 Orchestrator가 통합. SC1·SC2를 spec v3 J32·J33으로 확정하여 조건부 OD-1 제거 / v2: T1 실행 중 발견한 버전·역할 수 고정 테스트 8개를 T1 변경 대상으로 옮기고, T1 임시 Architect 소유권 표식 제거를 T2에 배정(PJ25) / v3: T2에 `plan.test.mjs` 렌더링 다이제스트 갱신과 plan·install-mode 실행 확인 추가(PJ26) / v4: T2 변경에 따른 기대값 고정 테스트 3개를 T2 변경 대상에 추가(PJ27))
 
 **Goal:** Planner가 맡던 설계 대화·시작 요약·spec 첫 초안을 새 Architect 역할로 옮기고, Planner는 plan 첫 초안만 쓰게 합니다. 대상은 4개 플랫폼의 모델·라우팅·설치·정책·프롬프트·런타임·화면·문서 전체입니다(파트 2, AC2-01–AC2-11).
 
@@ -370,7 +370,9 @@
 - Modify: `lib/policy/role-policy.json`, `lib/policy/render.mjs`, `lib/policy/placement.mjs`, `lib/runtime/operations.mjs`, `lib/runtime/evaluate.mjs`, `lib/runtime/identity.mjs`
 - Modify(v2, PJ25): T1 임시 Architect 소유권 표식 제거. `lib/models/profiles.mjs`의 `hasStandaloneOwnershipMarker` Architect 분기와 Architect 프로필 4개의 `ARC managed Architect profile` 줄을 지워, 소유권 판정을 정책 블록 시작줄 하나로 되돌립니다. 호출부 `lib/platforms/formats/{markdown,toml,gemini-markdown,grok-markdown}.mjs`는 함수를 그대로 쓰거나 T1 이전 검사로 되돌립니다.
 - Generated: Architect 프로필 4개(새 블록), Planner 프로필 4개(블록), `{platform}/skill/references/coordination.md` 4개와 `planning.md` 4개(블록), `shared/skill/runtime/{operations,evaluate,identity}.mjs`, `shared/skill/runtime/role-policy.json`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
-- Test: T2 소유 목록, `test-scope-contract.test.mjs:317`, rule-pins.json의 정책 항목
+- Modify(v3, PJ26): `tests/node/plan.test.mjs`의 `renderingBaseline` 다이제스트 8개(값만). 관리 블록과 표식 제거로 렌더링 프로필이 바뀝니다. 생성기와 golden `--write` 뒤 최종 상태에서 갱신합니다.
+- Modify(v4, PJ27, 기대값만): `tests/test_harness_contract.py`(`normal planner gate` → `normal drafting-role gate`, 치환 8), `tests/node/grok-platform.test.mjs`(정책 controls 항목 수 16 → 17), `tests/node/platform-registry.test.mjs`(T1 임시 Architect 표식 기대 → 정책 블록 시작줄)
+- Test: T2 소유 목록, 정책 역할 목록 고정 단언(`review.*`는 J17-b에 따라 바꾸지 않음), rule-pins.json의 정책 항목
 
 **Interfaces:**
 - Consumes: T1의 arc-architect 프로필 파일(POLICY_TARGETS가 `ROLES.slice(1)`로 경로를 만듦)
@@ -454,7 +456,7 @@
   - Expected: `git diff --name-only`가 Files 목록과 정확히 같습니다. SKILL.md, handoff, handoff-prep, commit, verification, 나머지 역할 프로필의 블록 바이트는 바뀌지 않습니다(AC2-06).
 
 - [ ] **Step 7: 통과 확인**
-  - Run: `node --test tests/node/{role-policy,runtime-evaluate,runtime-codex,runtime-claude,runtime-cooperative,runtime-assignment,runtime-assets,runtime-store,runtime-target-preparation,test-scope-contract,agent-fragments,profile-render,rule-pins,installed-layout-golden}.test.mjs`
+  - Run: `node --test tests/node/{role-policy,runtime-evaluate,runtime-codex,runtime-claude,runtime-cooperative,runtime-assignment,runtime-assets,runtime-store,runtime-target-preparation,test-scope-contract,agent-fragments,profile-render,rule-pins,installed-layout-golden,plan,install-mode}.test.mjs`(v3: `plan`, `install-mode` 추가, PJ26)
   - Run: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_arc_policy.py tests/test_harness_contract.py`
   - Run: `node scripts/update-runtime-assets.mjs --check && npm run check:manifest && npm run check:role-policy`
   - Expected: PASS. Python 실패는 `BASE` 기준선 집합과 같습니다.
@@ -629,6 +631,8 @@
 | PJ23 | golden은 T1, T2, T4가 각자 `--diff`로 확인한 뒤 `--write`. T3은 차이 0건만 확인 | 해시와 내용이 task마다 바뀜, spec v2 §7.6의 재생성 방식 |
 | PJ24 | helper를 import할 수 없는 파일에서는 같은 의미의 지역 `pinText`를 둠 | plan 1 helper가 `agent-fragments.test.mjs` 안에 있음 |
 | PJ25 | (v2) 버전·역할 수 고정 테스트 8개는 T1에서 기대값만 갱신. T1 임시 Architect 소유권 표식은 T2가 정책 블록을 넣으며 제거 | spec §O-2 (a) "그 고정 테스트"가 역할 키 묶음에 포함, T1 실행 중 발견(사용자 "v2 개정 승인") |
+| PJ26 | (v3) T2는 `plan.test.mjs` 렌더링 다이제스트 8개를 최종 상태에서 갱신하고, Step 7에서 `plan`·`install-mode`를 실행 | 관리 블록·표식 제거가 렌더링 프로필을 바꿈(plan 1 v2와 같은 원인), 사용자 "v3 개정 승인" |
+| PJ27 | (v4) T2 변경으로 깨지는 기대값 고정 테스트 3개(`test_harness_contract.py`, `grok-platform`, `platform-registry`)는 T2에서 기대값만 갱신 | 치환 8, 규칙 수 증가, PJ25 표식 제거의 직접 결과. T2 실행 중 발견(사용자 "v4 개정 승인") |
 
 ## 열린 결정
 

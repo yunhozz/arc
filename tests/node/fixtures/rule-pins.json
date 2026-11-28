@@ -12013,6 +12013,66 @@
         "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
       ],
       "category": "role-boundary"
+    },
+    {
+      "id": "RP-831",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Return design/brainstorming drafts, start summaries and complete first spec drafts with dependencies, criteria, holds and verification needs in the response.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-832",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Return complete first plan drafts with dependencies, criteria, holds and verification needs in the response.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-833",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Reuse the same Architect instance only within the design/brainstorming stage while its role, context and source remain valid, except that on the Architectural path that Architect continues as the spec author after start confirmation through a spec-stage delta brief; use a fresh Planner instance for each plan stage, reusing it only for a budget-hold delta within that stage, and a fresh Architect for an Architectural spec stage when that Architect is unavailable or its role, context or source is no longer valid; each fresh instance's initial brief contains every required field, saved document paths and approved versions (for the Architectural plan stage, the reviewed spec path, version and SHA-256).",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-834",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For Bounded work, Architect drafts the short design; obtain design approval before a fresh Planner drafts any required plan.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
+      ],
+      "category": "role-boundary"
     }
   ]
 }

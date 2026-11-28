@@ -476,7 +476,7 @@ class PolicyContractTests(unittest.TestCase):
         for pattern in (
             r"reviews the final design once with the fixed checklist.*one consolidated correction",
             r"orchestrator handles reformatting, re\-expression, save and patch errors without planner calls\.",
-            r"evaluate separate substantive work under the normal planner gate",
+            r"evaluate separate substantive work under the normal drafting-role gate",
         ):
             with self.subTest(artifact="planning", contract=pattern):
                 self.assertRegex(planning, pattern)

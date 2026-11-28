@@ -485,6 +485,15 @@ class TokenDisciplineTests(unittest.TestCase):
                 self.assertIn("developer_instructions", profile)
 
 class RolePolicyTests(unittest.TestCase):
+    def test_canonical_roles_and_architect_rule(self) -> None:
+        policy = json.loads((REPO / "lib/policy/role-policy.json").read_text())
+        roles = ["orchestrator", "scouter", "architect", "planner", "implementer", "tester", "reviewer"]
+        self.assertEqual([role["id"] for role in policy["roles"]], roles)
+        self.assertEqual(policy["runtime"]["roles"], roles)
+        rule = next(rule for rule in policy["rules"] if rule["id"] == "role.architect-draft-only")
+        self.assertEqual(rule["roles"], ["architect"])
+        self.assertTrue(rule["text"].startswith(W2_RULE_PINS["RP-831"]))
+
     # Approved package-consistency checks; these do not execute agent runtime behavior.
     def test_role_profiles_report_to_ceo_without_nested_delegation(self) -> None:
         for role in ("scouter", "planner", "implementer", "tester", "reviewer"):
@@ -999,8 +1008,8 @@ class ArchitecturalStartConfirmationTests(unittest.TestCase):
     INVENTORY_ANCHOR = b'<a id="decision-inventory"></a>'
     FULL_AUTO_GATE = "| Architectural start confirmation | auto |"
     MANAGED_RULES = (
-        "Reuse the same Planner instance only within the design/brainstorming stage while its role, context and source remain valid, except that on the Architectural path that Planner continues as the spec Planner after start confirmation through a spec-stage delta brief; use a fresh Planner instance for each plan stage, and for an Architectural spec stage when that Planner is unavailable or its role, context or source is no longer valid, whose initial brief contains every required field, "
-        + W2_RULE_PINS["RP-679"] + ".",
+        W2_RULE_PINS["RP-833"],
+        W2_RULE_PINS["RP-834"],
         "On the Architectural path the start summary receives no consolidated correction; Orchestrator checks its decision inventory and scope notation before presenting it, and the spec draft takes Orchestrator's review and direct revision.",
     )
     REMOVED_WORDING = (

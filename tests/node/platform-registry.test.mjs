@@ -244,9 +244,7 @@ test('installer descriptors expose format and leaf-module behavior', async () =>
         const name = `${role.replace('_', '-')}.${ext}`, bytes = normalized[name];
         assert.deepEqual(p.profiles.render(bytes.toString(), role, setting), rendered.get(name));
         assert.equal(p.profiles.isOwnedStandalone(bytes, role), true);
-        const ownershipMarker = role === 'arc_architect'
-          ? id === 'codex' ? '# ARC managed Architect profile' : '<!-- ARC managed Architect profile -->'
-          : '[ARC role policy: contract begin]';
+        const ownershipMarker = '[ARC role policy: contract begin]';
         assert.ok(bytes.toString().includes(ownershipMarker));
         assert.equal(p.profiles.isOwnedStandalone(Buffer.from(bytes.toString().replace(ownershipMarker, '')), role), false);
       }

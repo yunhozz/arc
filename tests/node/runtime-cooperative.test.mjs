@@ -20,6 +20,17 @@ async function fixture(t){
 const record=(id,revision,evidence={kind:'note',messageRef:'message:1',data:{text:'observed'}})=>({requestId:id,expectedRevision:revision,actor:{id:'operator'},evidence});
 async function start(t){const f=await fixture(t);assert.equal(typeof bootstrap.initializeCooperativeWorkflow,'function','bootstrap service must be implemented');await bootstrap.initializeCooperativeWorkflow(f.args);return f;}
 
+test('actor role architect validates',()=>{
+ const input=record('architect-note',0);
+ input.actor.role='architect';
+ assert.doesNotThrow(()=>schema.validateCooperativeCommand({command:'record',input}));
+});
+test('stored five-role state still validates',async t=>{
+ const f=await start(t);
+ const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ assert.equal(schema.validateCooperativeState(state),state);
+});
+
 test('bootstrapDoesNotOverwrite: preserves existing bytes and observes target without Git mutation',async t=>{
  const f=await fixture(t);assert.equal(typeof bootstrap.initializeCooperativeWorkflow,'function','bootstrap service must be implemented');
  const result=await bootstrap.initializeCooperativeWorkflow(f.args);assert.equal(result.persisted,true);assert.equal(result.revision,0);
