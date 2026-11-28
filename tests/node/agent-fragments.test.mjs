@@ -148,3 +148,15 @@ test('tester steps add failure evidence to step 3 and intermittent reporting aft
   order(step(3), ['RP-816', 'RP-817']);
   order(step(5), ['RP-488', 'RP-818', 'RP-819']);
 });
+
+test('implementer step 6 adds assigned-only build-error and unused-code rules after own-artifact cleanup', async () => {
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  const step6 = fragmentText(registry, 'implementer.execution-steps').split('\n').find((line) => line.startsWith('6. '));
+  let end = step6.indexOf('Clean up only artifacts you created.');
+  assert.ok(end > 0, 'own-artifact cleanup sentence missing');
+  for (const id of ['RP-820', 'RP-821', 'RP-822', 'RP-823']) {
+    const start = step6.indexOf(pinText(id), end);
+    assert.ok(start >= end, `${id} missing or out of order`);
+    end = start + pinText(id).length;
+  }
+});

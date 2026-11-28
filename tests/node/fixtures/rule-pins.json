@@ -11848,6 +11848,66 @@
       "origin": [
         "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T2, AC1-02)"
       ]
+    },
+    {
+      "id": "RP-820",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When assigned build, type or lint errors, apply only the minimal diff at the location each error points to; DO NOT rename, restructure, add features or fix unrelated warnings.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
+      ]
+    },
+    {
+      "id": "RP-821",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Record each error's cause and fix, and rerun that build or check right after the fix.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
+      ]
+    },
+    {
+      "id": "RP-822",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Remove unused code only when assigned: first search static references (imports/exports, string and dynamic references, tests, documents, public API, `bin` and package `files`), and report instead of deleting any item whose lack of references is uncertain.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
+      ]
+    },
+    {
+      "id": "RP-823",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Delete in small related batches, run each batch's related tests before the next batch and stop and report at the first failing batch.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
+      ]
     }
   ]
 }
