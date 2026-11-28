@@ -13,6 +13,8 @@
 
 **Tech Stack:** Node ≥22 ESM, `node:test`(TAP reporter), Python `unittest`(항상 `PYTHONDONTWRITEBYTECODE=1`), 저장소 생성 스크립트(`scripts/update-*.mjs`, `tests/node/fixtures/installed-layout.mjs`)
 
+- 개정: v2(2026-11-29 사용자 승인). T0 A1-0d 예외에 `role-observe.test.mjs:218`, `:413` 기대값의 `attributedPaths: []` 추가를 넣음.
+
 **Spec:** `docs/superpowers/specs/2026-11-29-harness-doc-refactor-4-design.md` (v2, SHA-256 `0a802bce2b5a6c50423b1fd5a83a747d3ababde8434841cdb5b3907dca873f45`, PM-1·PM-2·PM-5·PM-6 정정 반영)
 
 ## Global Constraints
@@ -308,7 +310,7 @@ allowedPaths: 위 파일 전부. `shared/skill/runtime/`의 5개 사본은 파�
 | Python 계약 테스트 | 영향 없음. 확인만 함(MANIFEST를 읽는 테스트는 mirror에서 통과해야 함) | R4 |
 | lease 디렉터리를 나열하는 테스트(R15) | **기대값 변경 없음으로 판단** | 직접 확인. 아래 R15 해소 |
 | reason 목록 고정 | 없음. 항목 추가는 기존 테스트를 깨지 않음 | s4 §4(`dispatch-lease-v2.test.mjs:173-175`, `status-labels.test.mjs:11-12`) |
-| `detectViolations` 전체 객체 deepEqual | 찾지 못함. 필드 단위로 단언함 | 직접 확인(`role-observe.test.mjs` 19곳, `deepEqual(... {`는 `:923` `headAdvance` 1건뿐) |
+| `detectViolations` 전체 객체 deepEqual | `role-observe.test.mjs:218`, `:413` 두 곳. 기대 객체에 `attributedPaths: []`만 더함(v2, 사용자 승인 2026-11-29) | T0 Implementer 보고. v1의 "찾지 못함"은 오조사 |
 | `toleratedRecord` 기대값(`role-bridge-run.test.mjs:1283-1298`) | 빈 `attributed`를 만들지 않으면(PJ1) 그대로 통과 | 직접 확인(`role-observe.mjs:685-693`) |
 
 **R15 해소(직접 확인)**
@@ -345,6 +347,7 @@ allowedPaths: 위 파일 전부. `shared/skill/runtime/`의 5개 사본은 파�
   - A1-0d: `git -C <ROOT> diff 00b39ec6 -- tests/node`에서 기존 단언 줄의 삭제나 변경은 다음만 허용합니다.
     - `runtime-versions.test.mjs:10-11`
     - (PM-2가 승인되면) `plan.test.mjs` `renderingBaseline`
+    - `role-observe.test.mjs:218`, `:413`의 기대 객체에 `attributedPaths: []`를 더하는 것(그 밖의 키와 값은 그대로, v2)
     - 그 밖의 변경은 추가 줄이어야 합니다.
   - A1-0e: E-9
   - A1-0g: 새로 추가한 테스트 줄에 `setTimeout`, `sleep`, `Date.now()`, `new Date()`(인자 없음)가 없습니다.

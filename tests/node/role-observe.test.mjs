@@ -215,7 +215,7 @@ test('detectViolations on a repo with pre-existing dirty and untracked files', a
   assert.match(snap.entries.get('untracked-before.txt'), /^\?\?:[a-f0-9]{64}$/);
 
   // Review Focus 3: pre-existing dirty files untouched by a read-only role are not violations
-  assert.deepEqual(await run('arc_reviewer', undefined, async () => {}), {reason: null, changedPaths: [], headChanged: false, refsChanged: false, controlChanged: [], toleratedRefs: [], toleratedControl: [], toleratedCommitPaths: []});
+  assert.deepEqual(await run('arc_reviewer', undefined, async () => {}), {reason: null, changedPaths: [], headChanged: false, refsChanged: false, controlChanged: [], toleratedRefs: [], toleratedControl: [], toleratedCommitPaths: [], attributedPaths: []});
   // read-only role edits a tracked file, an already-dirty file, or creates a file
   for (const change of [() => fs.writeFile(path.join(dir, 'src/a.txt'), 'changed\n'), () => fs.writeFile(path.join(dir, 'dirty.txt'), 'edited again\n'), () => fs.writeFile(path.join(dir, 'new.txt'), 'n\n'), () => fs.rm(path.join(dir, 'untracked-before.txt'))]) {
     const result = await run('arc_scouter', undefined, change);
@@ -410,7 +410,7 @@ test('snapshotWorktree records refs and detectViolations rejects unchecked-out b
   };
   const snap = await snapshotWorktree(dir);
   assert.ok(Object.keys(snap.refs).some(name => name.startsWith('refs/heads/')));
-  assert.deepEqual(await check('arc_reviewer', undefined, async () => {}), {reason: null, changedPaths: [], headChanged: false, refsChanged: false, controlChanged: [], toleratedRefs: [], toleratedControl: [], toleratedCommitPaths: []});
+  assert.deepEqual(await check('arc_reviewer', undefined, async () => {}), {reason: null, changedPaths: [], headChanged: false, refsChanged: false, controlChanged: [], toleratedRefs: [], toleratedControl: [], toleratedCommitPaths: [], attributedPaths: []});
   const branch = await check('arc_implementer', ['src/'], async () => gitHere('branch', 'side'));
   assert.equal(branch.refsChanged, true); assert.equal(branch.reason, 'permission_violation_observed'); assert.equal(branch.headChanged, false);
   const removed = await check('arc_tester', ['src/'], async () => gitHere('branch', '-D', 'side'));
@@ -1359,4 +1359,89 @@ test('allowedPathsCoverControl', () => {
     assert.equal(allowedPathsCoverControl([entry]), false, entry);
   }
   assert.equal(allowedPathsCoverControl([]), false);
+});
+
+test('pathsOverlap matches exact and directory-prefix entries symmetrically', () => {
+  for (const [a, b, expected] of [
+    [['src/'], ['src/a.js'], true],
+    [['src/'], ['src2/'], false],
+    [['src/a'], ['src/a/b'], false],
+    [['src/a/'], ['src/a/b'], true],
+    [['a.js'], ['a.js'], true],
+    [['./src/'], ['src/x'], false],
+    [[], ['src/'], false],
+  ]) {
+    assert.equal(roleObserve.pathsOverlap(a, b), expected);
+    assert.equal(roleObserve.pathsOverlap(b, a), expected);
+  }
+});
+
+const ownershipSnapshot = (files = [], control = []) => ({
+  ...syntheticBranchSnapshot('a'),
+  entries: new Map(files.map(file => [file, 'digest'])),
+  control: new Map(control),
+});
+const ownershipInput = {
+  role: 'arc_implementer',
+  allowedPaths: ['mine/'],
+  otherOwners: [
+    {dispatchId: 'C', allowedPaths: ['owned/y']},
+    {dispatchId: 'A', allowedPaths: ['owned/']},
+  ],
+};
+
+test("detectViolations attributes changes inside another owner's allowedPaths", () => {
+  const result = detectViolations({
+    ...ownershipInput, before: ownershipSnapshot(), after: ownershipSnapshot(['owned/z', 'mine/x', 'owned/y']),
+  });
+  assert.equal(result.reason, null);
+  assert.deepEqual(result.changedPaths, []);
+  assert.deepEqual(result.attributedPaths, [
+    {path: 'owned/y', owners: ['A', 'C']},
+    {path: 'owned/z', owners: ['A']},
+  ]);
+  const rename = detectViolations({
+    ...ownershipInput, before: ownershipSnapshot(['owned/a']), after: ownershipSnapshot(['mine/a']),
+  });
+  assert.equal(rename.reason, null);
+  assert.deepEqual(rename.attributedPaths, [{path: 'owned/a', owners: ['A']}]);
+});
+
+test('detectViolations keeps unowned, control and rejected-advance paths as violations', () => {
+  for (const [before, after, extra, changedPaths, controlChanged] of [
+    [ownershipSnapshot(), ownershipSnapshot(['stray/z']), {}, ['stray/z'], []],
+    [ownershipSnapshot(['stray/a']), ownershipSnapshot(['mine/a']), {}, ['stray/a'], []],
+    [ownershipSnapshot(), ownershipSnapshot([], [['git:config', 'new']]), {}, [], ['git:config']],
+    [ownershipSnapshot(), ownershipSnapshot(), {headAdvance: {state: 'rejected', outOfScopePaths: ['owned/q']}}, ['owned/q'], []],
+  ]) {
+    const result = detectViolations({...ownershipInput, before, after, ...extra});
+    assert.equal(result.reason, 'permission_violation_observed');
+    assert.deepEqual(result.changedPaths, changedPaths);
+    assert.deepEqual(result.controlChanged, controlChanged);
+  }
+  const reviewer = detectViolations({
+    ...ownershipInput, role: 'arc_reviewer', before: ownershipSnapshot(), after: ownershipSnapshot(['mine/x', 'owned/z']),
+  });
+  assert.equal(reviewer.reason, 'permission_violation_observed');
+  assert.deepEqual(reviewer.changedPaths, ['mine/x']);
+  assert.deepEqual(reviewer.attributedPaths, [{path: 'owned/z', owners: ['A']}]);
+});
+
+test('detectViolations without otherOwners only adds empty attributedPaths', () => {
+  const input = {role: 'arc_implementer', allowedPaths: ['mine/'], before: ownershipSnapshot(), after: ownershipSnapshot(['stray/z'])};
+  const result = detectViolations(input);
+  assert.deepEqual(result, detectViolations({...input, otherOwners: []}));
+  assert.deepEqual(result.attributedPaths, []);
+});
+
+test('toleratedRecord keeps the first 100 attributed paths and marks truncation', () => {
+  const paths = Array.from({length: 101}, (_, i) => ({path: `owned/${String(i).padStart(3, '0')}`, owners: ['A']}));
+  const record = roleObserve.toleratedRecord({
+    toleratedRefs: ['refs/remotes/origin/main'], toleratedControl: ['git:info/refs'],
+    toleratedCommitPaths: ['mine/x'], attributedPaths: [...paths].reverse(),
+  });
+  assert.deepEqual(record.attributed, paths.slice(0, 100));
+  assert.equal(record.truncated, true);
+  assert.deepEqual(Object.keys(record).filter(key => key !== 'truncated'), ['refs', 'control', 'commitPaths', 'attributed']);
+  assert.equal(roleObserve.toleratedRecord({attributedPaths: []}), null);
 });

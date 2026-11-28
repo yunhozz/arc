@@ -276,3 +276,18 @@ test('scan never creates or modifies files', async t => {
   assert.equal(absent.byId('d2'), null);
   assert.deepEqual(await homes.snapshot(), withLease);
 });
+
+test('worktree record files do not change the leases watch reads', async t => {
+  const homes = makeHomes(t);
+  const leaseFile = homes.writeLease({dispatchId: 'with-worktree'});
+  const storeDir = path.dirname(leaseFile);
+  const before = createDispatchIndex({storeDir});
+  await scan(before);
+  assert.deepEqual(before.list().map(ref => ref.dispatchId), ['with-worktree']);
+  fs.writeFileSync(path.join(storeDir, 'with-worktree.worktree'), JSON.stringify({
+    version: 1, dispatchId: 'with-worktree', segment: 0, worktree: homes.root,
+  }) + '\n', {mode: 0o600});
+  const after = createDispatchIndex({storeDir});
+  await scan(after);
+  assert.deepEqual(after.list(), before.list());
+});

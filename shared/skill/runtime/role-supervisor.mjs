@@ -11,7 +11,7 @@ import {GROK_CONTRACT, normalizeGrokStreamEvent, evaluateGrokObservation} from '
 import {GROK_SANDBOX_RELATIVE, grokSandboxProfileName, renderGrokSandboxProfile, grokProfileCovered, inspectGrokProfileSlot, checkGrokHome, createGrokSandboxProfile, verifyGrokSandboxProfile, removeGrokSandboxProfile, grokEventsBaseline, readGrokProfileApplied, grokConfigSecurityProjection} from './grok-sandbox.mjs';
 import {GEMINI_CONTRACT, normalizeGeminiStreamEvent, evaluateGeminiObservation} from './gemini-stream.mjs';
 import {CODEX_PROFILE_SANDBOX_TYPE, DEFAULT_POLICY, DESCENDANT_LIMIT, DESCENDANT_SAMPLE_MS, reason, bridgeGateReasons} from './role-dispatch-policy.mjs';
-import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES} from './role-dispatch-store.mjs';
+import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES, listLeases, readWorktreeRecord, worktreeWriters} from './role-dispatch-store.mjs';
 import {withRoutingLock, readActivation, resolveRuntimeHomes} from './role-routing.mjs';
 import {resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
 import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS} from './role-bridge-args.mjs';
@@ -743,6 +743,7 @@ export async function runSupervisor(options) {
       control: await snapshotControlFiles({gitCommonDir: target.gitCommonDir, gitDir: target.gitDir, worktree: target.realpath, extra}),
     });
     let before;
+    const sinceMs = Date.now();
     try { before = await snapshot(); } catch { return await failWithProfileCleanup('execution_failed'); }
 
     if (invocation.promptFile) {
@@ -925,9 +926,22 @@ export async function runSupervisor(options) {
     }
 
     let after = null;
+    const otherOwners = await locked(async () => {
+      const worktree = target.realpath;
+      const own = await readWorktreeRecord(codexHome, dispatchId);
+      if (own?.segment !== lease.segment || own.worktree !== worktree) return [];
+      const leases = await listLeases(codexHome, {runtimePlatforms});
+      const records = new Map();
+      for (const item of leases) {
+        if (item.dispatchId !== dispatchId && item.route === 'bridge' && (item.role === 'arc_implementer' || item.role === 'arc_tester')) {
+          records.set(item.dispatchId, await readWorktreeRecord(codexHome, item.dispatchId));
+        }
+      }
+      return worktreeWriters({leases, records, dispatchId, worktree, terminalSinceMs: sinceMs});
+    }).catch(() => []);
     try { after = await snapshot(); } catch { after = null; }
     const headAdvance = after ? await observeHeadAdvance(target.realpath, before, after, lease.role, lease.allowedPaths) : null;
-    const violations = after ? detectViolations({role: lease.role, allowedPaths: lease.allowedPaths, before, after, headAdvance}) : {reason: null, changedPaths: [], headChanged: false, refsChanged: false, controlChanged: [], toleratedRefs: [], toleratedControl: [], toleratedCommitPaths: []};
+    const violations = after ? detectViolations({role: lease.role, allowedPaths: lease.allowedPaths, before, after, headAdvance, otherOwners}) : {reason: null, changedPaths: [], headChanged: false, refsChanged: false, controlChanged: [], toleratedRefs: [], toleratedControl: [], toleratedCommitPaths: [], attributedPaths: []};
     const codes = [];
     if (state.mismatch) codes.push(state.mismatch);
     if (state.internal) codes.push(state.internal);

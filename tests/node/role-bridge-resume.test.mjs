@@ -7,6 +7,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {createLease, readWorktreeRecord, writeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
 import {readLease, writeLease, cancelRequested, listLeases, dispatchDirectory, pruneTerminalLeases} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, recordRoleObservation, resumeRoleDispatch, cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
@@ -739,4 +740,53 @@ test('cancel in starting: a live supervisor gets the marker and records cancelle
   assert.equal(held.decision, 'hold');
   assert.equal(held.routeStatus, 'starting');
   assert.equal((await readLease(f.claudeHome, orphan.dispatchId)).state, 'starting', 'a child that may have started cannot be proven absent');
+});
+
+async function completedWorktreeDispatch(t) {
+  const f = await setup(t, {roles: {arc_implementer: 'codex'}, limits: {total: 100, concurrent: 2}});
+  const scenario = codexOk(f, 25);
+  scenario.writes[0].content = scenario.writes[0].content.replace('read-only', 'workspace-write');
+  await f.codex.setScenario(scenario);
+  const prepared = await prepareRoleDispatch({
+    context: f.context(),
+    assignment: {role: 'arc_implementer', requestId: 'req-fixed-b', taskId: 'TB', allowedPaths: ['src/a.js']},
+    expectedRevision: f.revision,
+    policy: policyWith(),
+  });
+  assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
+  const {dispatchId} = prepared;
+  const startSupervisor = startInProcess();
+  assert.equal((await run(f, dispatchId, 'first segment', {startSupervisor})).routeStatus, 'starting');
+  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env});
+  const lease = await readLease(f.claudeHome, dispatchId);
+  assert.equal(lease.state, 'completed', JSON.stringify(lease.reasons));
+  assert.equal(lease.sessionId, THREAD(25));
+  return {f, lease, startSupervisor};
+}
+
+test('resume holds allowed_paths_overlap while an overlapping bridge writer is active', async t => {
+  const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
+  await createLease(f.claudeHome, {
+    ...lease, dispatchId: 'fixed-a', requestId: 'req-fixed-a', taskId: 'TA', state: 'running',
+    allowedPaths: ['src/'], updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+  await writeWorktreeRecord(f.claudeHome, 'fixed-a', {segment: 0, worktree: await fs.realpath(f.cwd)});
+  const starter = t.mock.fn(startSupervisor);
+  const result = await resume(f, lease.dispatchId, 'continue', {startSupervisor: starter});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['allowed_paths_overlap']);
+  assert.equal(starter.mock.callCount(), 0);
+  assert.deepEqual(await readLease(f.claudeHome, lease.dispatchId), lease);
+});
+
+test('resume rewrites the worktree record with the next segment', async t => {
+  const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
+  await writeWorktreeRecord(f.claudeHome, lease.dispatchId, {segment: lease.segment, worktree: '/previous-worktree'});
+  const started = await resume(f, lease.dispatchId, 'continue', {startSupervisor});
+  assert.equal(started.routeStatus, 'starting', JSON.stringify(started.reasons));
+  const resumed = await readLease(f.claudeHome, lease.dispatchId);
+  assert.equal(resumed.segment, lease.segment + 1);
+  assert.deepEqual(await readWorktreeRecord(f.claudeHome, lease.dispatchId), {
+    version: 1, dispatchId: lease.dispatchId, segment: resumed.segment, worktree: await fs.realpath(f.cwd),
+  });
 });
