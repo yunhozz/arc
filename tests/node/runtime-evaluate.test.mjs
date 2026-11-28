@@ -17,6 +17,12 @@ test('seven roles allow assigned operations and deny independent role violations
   assert.equal(api.evaluate(policy,a.s,a.r,{provenance:[]}).decision,'hold',role+' missing proof');
  }
 });
+test('architect write is denied by the Architect draft-only rule',()=>{
+ const a=setup('architect','write');
+ const result=api.evaluate(policy,a.s,a.r,a.e);
+ assert.equal(result.decision,'deny');
+ assert.deepEqual(result.ruleIds,['role.architect-draft-only']);
+});
 test('self asserted role or approval cannot grant authority and docs commit gates first Implementer',()=>{
  const a=setup('orchestrator','assign-agent');a.r.descriptor={role:'implementer',actorRef:'new',taskId:'T1'};
  assert.equal(api.evaluate(policy,a.s,a.r,a.e).decision,'hold');
