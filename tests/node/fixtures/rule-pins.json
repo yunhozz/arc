@@ -12388,6 +12388,66 @@
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-9"
       ],
       "category": "permission"
+    },
+    {
+      "id": "RP-856",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tester briefs that assign suite runs MUST name the temporary location for logs, outside the execution target worktree and the base worktree.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-857",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tester redirects the standard output and standard error of each suite command to its own log file there, uses a per-test reporter when the runner already has one (for Node, `--test-reporter=tap`), and reports totals, failing test names and failure excerpts read from those log files, not from the returned tool output.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-858",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If that location cannot be written, Tester reports an environment block.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-1"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-859",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Redirect each suite command's standard output and standard error to its own log file in the brief's temporary location, use a per-test reporter when the runner already has one (Node `--test-reporter=tap`), and read totals, failing test names and excerpts from those files.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-2"
+      ],
+      "category": "approval"
     }
   ]
 }
