@@ -12448,6 +12448,111 @@
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-2"
       ],
       "category": "approval"
+    },
+    {
+      "id": "RP-860",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before sending a brief, Orchestrator checks it against its sources: every cited path exists, or its parent directory exists when the role is to create it; every procedure reproduces the actual product flow and cites the code location that fixes its call order; every criterion is achievable by design; and the brief states a normalization rule for each value that changes on every run, such as a newly minted token, a timestamp or an absolute path stored in a copied home directory, together with the environment facts the role needs.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-861",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator corrects any gap before dispatch.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-862",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A failing test or check is a result, not a stop condition: Tester finishes every assigned check that does not depend on the failed one, then classifies and reports all failures together, and stops early only for a missing required input, an authority or target mismatch, or unknown state under `scope.non-escalation`.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-863",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A failing test or check is a result, not a stop condition: finish every assigned check that does not depend on it, then classify and report all failures; stop early only for a missing required input, an authority or target mismatch, or unknown state under `scope.non-escalation`.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-3"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-864",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For each task, also list the consumers that pin what it changes, such as tests, fixtures, golden files, manifests and generated outputs, citing the brief's lookup evidence; when that evidence is missing, return a Scouter lookup request.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-4"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-865",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Each task also lists the consumers that pin what it changes (tests, fixtures, golden files, manifests and generated outputs), citing lookup evidence.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-5"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-866",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When only the brief was defective, such as a wrong path, a missing environment fact or an omitted product step, and criteria, scope and method are unchanged, Orchestrator resumes the same dispatch with a delta brief that states the correction; a change to criteria, scope or method follows the existing approval and fresh-role rules.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-6"
+      ],
+      "category": "approval"
     }
   ]
 }

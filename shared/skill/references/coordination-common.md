@@ -66,6 +66,8 @@ Use this fixed brief order:
 7. Exact next objective: one bounded objective
 8. Return format: conclusion, evidence locations, unresolved points, next step
 
+Before sending a brief, Orchestrator checks it against its sources: every cited path exists, or its parent directory exists when the role is to create it; every procedure reproduces the actual product flow and cites the code location that fixes its call order; every criterion is achievable by design; and the brief states a normalization rule for each value that changes on every run, such as a newly minted token, a timestamp or an absolute path stored in a copied home directory, together with the environment facts the role needs. Orchestrator corrects any gap before dispatch.
+
 <a id="coordination-context-discipline-and-handoffs-2"></a>
 ## Context discipline and handoffs
 
