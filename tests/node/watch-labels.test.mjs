@@ -28,6 +28,9 @@ test('roleFromName accepts arc and arc_routing forms on both platforms', () => {
   for (const [name, role] of [['arc_tester','tester'], ['arc_routing_tester','tester'], ['arc-routing-planner','planner'], ['arc-implementer','implementer'], ['arc_scouter','scouter']]) assert.equal(roleFromName(name), role);
   for (const name of ['general-purpose','arc_orchestrator','',null]) assert.equal(roleFromName(name), null);
 });
+test('roleFromName recognizes Architect profile names', () => {
+  for (const name of ['arc-architect','arc_architect','arc-routing-architect']) assert.equal(roleFromName(name), 'architect', name);
+});
 test('topLabel builds kind#last4 for each origin', () => {
   for (const [input, want] of topCases) assert.equal(topLabel(input), want);
 });
