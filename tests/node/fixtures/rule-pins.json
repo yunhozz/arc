@@ -231,7 +231,7 @@
         "claude",
         "codex"
       ],
-      "text": "The nine fields are `task`, `instructions`, `target`, `authorization`, `scopeCriteria`, `riskDepth`, `tdd`, `verification`, and `refresh`; task records the task ID/path and selected path `fast-direct` or `full`, and verification includes criteria-specific checks and their evidence.",
+      "text": "The nine envelope fields are `task`, `instructions`, `target`, `authorization`, `scopeCriteria`, `riskDepth`, `tdd`, `verification`, and `refresh`; task records the task ID/path and selected path `fast-direct` or `full`, and verification includes criteria-specific checks and their evidence.",
       "origin": [
         "tests/node/instruction-layout.test.mjs:18",
         "tests/node/instruction-layout.test.mjs:65",
@@ -2137,7 +2137,7 @@
         "codex",
         "claude"
       ],
-      "text": "A specific existing request may authorize under [planning](planning.md#authorization-and-scope); otherwise obtain explicit approval.",
+      "text": "A specific existing request MAY authorize under [planning](planning.md#authorization-and-scope); otherwise obtain explicit approval.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:61",
         "tests/node/fixtures/instruction-contracts.json:173"

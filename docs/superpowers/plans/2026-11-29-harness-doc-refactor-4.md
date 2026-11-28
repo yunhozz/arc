@@ -13,7 +13,7 @@
 
 **Tech Stack:** Node ≥22 ESM, `node:test`(TAP reporter), Python `unittest`(항상 `PYTHONDONTWRITEBYTECODE=1`), 저장소 생성 스크립트(`scripts/update-*.mjs`, `tests/node/fixtures/installed-layout.mjs`)
 
-- 개정: v3(2026-11-29 사용자 승인). T1 P2-8 위치와 P2-9 문구를 spec v3에 맞춤. v2(2026-11-29 사용자 승인): T0 A1-0d 예외에 `role-observe.test.mjs:218`, `:413` 기대값의 `attributedPaths: []` 추가를 넣음.
+- 개정: v4(2026-11-29 사용자 승인). SL-2 결과(`.git/arc/workflows/harness-doc-refactor-4/inputs/s5-scouter.md`)에 따라 Part 2 범위를 확정함. T5·T6·T9는 대상 없음으로 변경 없이 ledger만 남기고 커밋하지 않음. T7은 J9(`handoff-common.md:123`, RP-018)와 `handoff-common.md:79` `may`→`MAY`(RP-153), T8은 `planning-common.md:19`, `:96` `may`→`MAY`(RP-197)만 바꿈. 그 밖의 후보는 최종 보고에 올림. v3(2026-11-29 사용자 승인). T1 P2-8 위치와 P2-9 문구를 spec v3에 맞춤. v2(2026-11-29 사용자 승인): T0 A1-0d 예외에 `role-observe.test.mjs:218`, `:413` 기대값의 `attributedPaths: []` 추가를 넣음.
 
 **Spec:** `docs/superpowers/specs/2026-11-29-harness-doc-refactor-4-design.md` (v2, SHA-256 `0a802bce2b5a6c50423b1fd5a83a747d3ababde8434841cdb5b3907dca873f45`, PM-1·PM-2·PM-5·PM-6 정정 반영)
 
