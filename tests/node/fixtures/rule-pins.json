@@ -2739,7 +2739,7 @@
         "codex",
         "claude"
       ],
-      "text": "After A's checks/acceptance/verified commit, B may start while D continues.",
+      "text": "After A's checks/acceptance/verified commit, B MAY start while D continues.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:82",
         "tests/node/fixtures/instruction-contracts.json:194"

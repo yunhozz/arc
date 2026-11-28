@@ -16,7 +16,7 @@ Hold affected work for material changes to scope, method or risk, and report the
 <a id="probe-scope"></a>
 ### Probe scope
 
-Probe-only work ends with approved-question findings/evidence/limits/uncertainty, including well-supported infeasibility. It authorizes neither product retention nor subsequent implementation. Record question/method/scope/criteria/constraints; a specific request may approve them. Match checks to purpose/risk, not product-proof claims.
+Probe-only work ends with approved-question findings/evidence/limits/uncertainty, including well-supported infeasibility. It authorizes neither product retention nor subsequent implementation. Record question/method/scope/criteria/constraints; a specific request MAY approve them. Match checks to purpose/risk, not product-proof claims.
 
 If explicitly requested probe+implementation is fully specified, classify the whole scope. Under Bounded conditions, probing is internal with no new report-time approval boundary. Unknown implementation is not blanket authorization. Materially changed scope/method/risk or new decisions hold implementation for reassessment and required design/spec/plan approvals. Probe-only remains separate.
 
@@ -93,7 +93,7 @@ Ready requires approvals/preparation, settled inputs/contracts, predecessor chec
 
 Update on reports/checks/acceptance/commit/slot return/conflicts. Completion alone releases no dependent. Immediately reassess newly ready tasks without waiting for unrelated batches. Failed/uncertain predecessors hold only their chains. Refresh handoff each dispatch; shared Git follows commit rules. This map cannot rewrite approved boundaries or waive approval.
 
-Example: with A → B → C, independent D and two slots, start A/D. After A's checks/acceptance/verified commit, B may start while D continues. A failure holds B/C, not unaffected D.
+Example: with A → B → C, independent D and two slots, start A/D. After A's checks/acceptance/verified commit, B MAY start while D continues. A failure holds B/C, not unaffected D.
 
 <a id="document-save-evidence-gates"></a>
 ## Document-save evidence gates
