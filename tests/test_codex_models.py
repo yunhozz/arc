@@ -2,6 +2,7 @@ from __future__ import annotations
 import hashlib, json, os, shutil, signal, subprocess, stat, sys, tempfile, tomllib, unittest
 from pathlib import Path
 from unittest.mock import patch
+from tests.codex_agent_source import load_source, source_path, source_toml_bytes
 from tests.qa_model_cases import current_role
 REPO = Path(__file__).resolve().parents[1]
 TMP_ROOT = os.path.realpath(tempfile.gettempdir())
@@ -212,7 +213,9 @@ class ModelSettingsTests(unittest.TestCase):
         filenames = {f"{role.replace('_', '-')}.toml" for role in SIX_SETTINGS}
         self.assertEqual(set(self.module.ROLE_FILES.values()), filenames)
         self.assertEqual(set(node_profile_files()), filenames)
-        self.assertEqual({p.name for p in (REPO / "codex/agents").glob("*.toml")}, filenames)
+        self.assertEqual({p.name for p in (REPO / "codex/agents").glob("*.md")},
+                         {f"{role.replace('_', '-')}.md" for role in SIX_SETTINGS})
+        self.assertFalse(list((REPO / "codex/agents").glob("*.toml")))
 
     def test_naming_v5_settings_and_serialization(self) -> None:
         try:
@@ -272,12 +275,15 @@ class ModelSettingsTests(unittest.TestCase):
         }
         self.assertEqual(self.module.ROLE_FILES, expected)
         self.assertEqual(set(node_profile_files()), set(expected.values()))
-        self.assertEqual({p.name for p in (REPO / "codex/agents").glob("*.toml")}, set(expected.values()))
-        for role, filename in expected.items():
-            profile = tomllib.loads((REPO / "codex/agents" / filename).read_text())
+        self.assertEqual({p.name for p in (REPO / "codex/agents").glob("*.md")},
+                         {Path(filename).with_suffix(".md").name for filename in expected.values()})
+        self.assertFalse(list((REPO / "codex/agents").glob("*.toml")))
+        for role in expected:
+            suffix = role.removeprefix("arc_")
+            profile = load_source(suffix)
             self.assertEqual(profile["name"], role)
-            rendered = self.module.render_profile((REPO / "codex/agents" / filename).read_bytes(),
-                                                  role, SIX_SETTINGS[role], REPO / "codex/agents" / filename)
+            rendered = self.module.render_profile(source_toml_bytes(suffix),
+                                                  role, SIX_SETTINGS[role], source_path(suffix))
             effective = tomllib.loads(rendered.decode())
             self.assertEqual({key: effective[key] for key in SIX_SETTINGS[role]}, SIX_SETTINGS[role])
 

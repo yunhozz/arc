@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readAgentTemplate } from './fixtures/agent-source.mjs';
 import pins from './fixtures/rule-pins.json' with { type: 'json' };
 
 const root = new URL('../../', import.meta.url);
@@ -11,6 +12,11 @@ const pinText = (id) => {
   return rule.text;
 };
 const fragmentText = (registry, id) => registry.fragments.find((f) => f.id === id).text;
+function installedTemplate(sourcePath) {
+  const [platform, , sourceName] = sourcePath.split('/');
+  const name = platform === 'codex' ? sourceName.replace(/\.md$/, '.toml') : sourceName;
+  return {path: `${platform}/agents/${name}`, bytes: readAgentTemplate(platform, name)};
+}
 
 test('reviewer review steps add evidence, zero-finding, severity, security and silent-failure bullets after the findings bullet', async () => {
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
@@ -40,10 +46,10 @@ test('expands all approved profile templates to their independently recorded ori
   assert.equal(registry.targets.length, 24);
   assert.deepEqual(registry.targets.map((target) => target.fragments.length), [8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11, 6, 9, 12, 8, 10, 9, 6, 9, 12, 8, 10, 9]);
   for (const target of registry.targets) {
-    const source = await read(target.path);
-    const before = Buffer.from(source);
-    const expanded = renderer.renderAgentProfile(target.path, source, registry).toString();
-    assert.deepEqual(source, before);
+    const installed = installedTemplate(target.path);
+    const before = Buffer.from(installed.bytes);
+    const expanded = renderer.renderAgentProfile(installed.path, installed.bytes, registry).toString();
+    assert.deepEqual(installed.bytes, before);
     assert.ok(!expanded.includes('{{ARC_AGENT_FRAGMENT:'), target.path);
     let end = 0;
     for (const id of target.fragments) {
@@ -101,23 +107,25 @@ test('rejects Codex markers hidden in a multiline description instead of root in
   const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
   const { parseToml } = await import('../../lib/models/config.mjs');
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
-  const target = registry.targets.find(item => item.path === 'codex/agents/arc-implementer.toml');
+  const target = registry.targets.find(item => item.path === 'codex/agents/arc-implementer.md');
+  const installed = installedTemplate(target.path);
   const markers = target.fragments.map(id => `{{ARC_AGENT_FRAGMENT:${id}}}`).join('\n');
-  const source = (await read(target.path)).toString().replace(/\{\{ARC_AGENT_FRAGMENT:[^}]+\}\}/g, '');
+  const source = installed.bytes.toString().replace(/\{\{ARC_AGENT_FRAGMENT:[^}]+\}\}/g, '');
   const fake = source.replace(/^description = .*$/m, `description = '''\ndeveloper_instructions = """\n${markers}\n"""\n'''`);
   assert.doesNotThrow(() => parseToml(fake));
-  assert.throws(() => renderAgentProfile(target.path, Buffer.from(fake), registry), /Invalid profile markers/);
+  assert.throws(() => renderAgentProfile(installed.path, Buffer.from(fake), registry), /Invalid profile markers/);
 });
 
 
 test('rendered planner profiles require a reviewed spec and one combined approval', async () => {
   const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
-  const targets = registry.targets.filter(({ path }) => /\/agents\/arc-planner\.(?:md|toml)$/.test(path));
+  const targets = registry.targets.filter(({ path }) => path.endsWith('/agents/arc-planner.md'));
   assert.equal(targets.length, 4);
   const removed = ['Required written-spec approval precedes', 'obtains written-spec approval', 'After written-spec approval'];
   for (const { path } of targets) {
-    const rendered = renderAgentProfile(path, await read(path), registry).toString();
+    const installed = installedTemplate(path);
+    const rendered = renderAgentProfile(installed.path, installed.bytes, registry).toString();
     for (const phrase of removed) assert.ok(!rendered.includes(phrase), `${path} still has: ${phrase}`);
   }
 });
@@ -125,10 +133,11 @@ test('rendered planner profiles require a reviewed spec and one combined approva
 test('rendered architect profiles omit obsolete design-question wording', async () => {
   const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
-  const targets = registry.targets.filter(({ path }) => /\/agents\/arc-architect\.(?:md|toml)$/.test(path));
+  const targets = registry.targets.filter(({ path }) => path.endsWith('/agents/arc-architect.md'));
   assert.equal(targets.length, 4);
   for (const { path } of targets) {
-    const rendered = renderAgentProfile(path, await read(path), registry).toString();
+    const installed = installedTemplate(path);
+    const rendered = renderAgentProfile(installed.path, installed.bytes, registry).toString();
     assert.ok(!rendered.includes('and focused questions'), `${path} retains obsolete design questions wording`);
   }
 });
@@ -169,8 +178,8 @@ async function renderedSplitProfiles() {
   for (const role of ['architect', 'planner', 'scouter']) {
     rendered[role] = [];
     for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
-      const path = `${platform}/agents/arc-${role}.${platform === 'codex' ? 'toml' : 'md'}`;
-      rendered[role].push(renderAgentProfile(path, await read(path), registry).toString());
+      const installed = installedTemplate(`${platform}/agents/arc-${role}.md`);
+      rendered[role].push(renderAgentProfile(installed.path, installed.bytes, registry).toString());
     }
   }
   return { registry, ...rendered };

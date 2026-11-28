@@ -2,6 +2,8 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import fs
 import {openRoot} from '../../lib/safe-fs/index.mjs'; import {loadNative} from '../../lib/safe-fs/native.mjs';
 import {buildInstallPlan} from '../../lib/installer/plan.mjs';import {resolveTarget} from '../../lib/installer/targets.mjs';
 import {flattenFixtureReferences,referencePaths} from './fixtures/static-references.mjs';
+import {createInstallerRegistry, DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
+import {DEFAULT_PLATFORM_REGISTRY} from '../../lib/runtime/platform-registry.mjs';
 const api=await import('../../lib/installer/manifest.mjs').catch(()=>({}));
 const native=loadNative({artifactDirectory:'build/native'}); const safeFs={openRoot:p=>openRoot(p,{native})};
 const source=new URL('../../',import.meta.url).pathname;
@@ -9,6 +11,21 @@ function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdi
 function refresh(root){const r=spawnSync(process.execPath,[`${source}/scripts/update-manifest.mjs`,'--root',root],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);}
 function verify(root){return api.verifyPayload({packageRoot:root,safeFs});}
 function compositionFixture(t){const root=fixture(t);fs.rmSync(`${root}/scripts/update-superpowers-local.sh`,{force:true});refresh(root);return root;}
+test('payload verification requires an agent template compiler for non-md profiles', t => {
+ const platforms = createInstallerRegistry({
+  runtime: DEFAULT_PLATFORM_REGISTRY,
+  descriptors: DEFAULT_INSTALLER_REGISTRY.byAnchorOrder().map(descriptor => {
+   if (descriptor.runtime.id !== 'codex') return descriptor;
+   const {agentTemplates, ...rest} = descriptor;
+   return rest;
+  }),
+ });
+ const packageRoot = compositionFixture(t);
+ assert.throws(() => api.verifyPayload({packageRoot, safeFs, platforms}), {
+  code: 'ARC_PAYLOAD_VALIDATION',
+  message: /Agent template compiler is missing: codex/,
+ });
+});
 function renderComposition(root,name,bytes){const payload=verify(root);payload.files.set('shared/skill/'+name,bytes);return buildInstallPlan({payload,target:resolveTarget('codex',{userHome:root,env:{},cwd:root}),safeFs,skipGlobal:true}).generated.skill;}
 test('payload rejects shared and platform duplicate skill path (C1)',t=>{
  const root=compositionFixture(t);assert.throws(()=>renderComposition(root,'references/limits.md',fs.readFileSync(`${root}/codex/skill/references/limits.md`)),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/Payload skill composition failed:.*C1/.test(error.message)&&error.message.includes('references/limits.md'));
@@ -87,7 +104,7 @@ for(const[label,change]of [['malformed',r=>fs.writeFileSync(r+'/.git','not a git
 test('source wrapper exception never allows a symlink',t=>{const root=fixture(t);fs.symlinkSync('/unused/private/shell',root+'/'+localUpdater);assert.throws(()=>api.verifyPayload({packageRoot:root,safeFs,payloadMode:'source'}),{code:'ARC_PAYLOAD_VALIDATION'});});
 for(const name of ['lib/policy/role-policy.json','lib/policy/render.mjs','scripts/update-role-policy.mjs'])test(`payload rejects missing policy asset even with refreshed manifest: ${name}`,t=>{const root=fixture(t);fs.unlinkSync(`${root}/${name}`);refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION' && error.message.includes(`Required runtime asset is missing: ${name}`));});
 test('payload rejects invalid shared policy after refreshed manifest',t=>{const root=fixture(t);fs.writeFileSync(`${root}/lib/policy/role-policy.json`,'{}');refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION' && /Role policy:/.test(error.message));});
-test('payload rejects stale generated policy even when hashes match',t=>{const root=fixture(t);const name=`${root}/codex/agents/arc-implementer.toml`;fs.writeFileSync(name,fs.readFileSync(name,'utf8').replace('Generated from lib/policy/role-policy.json','Stale source'));refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION' && /Stale role policy output/.test(error.message));});
+test('payload rejects stale generated policy even when hashes match',t=>{const root=fixture(t);const name=`${root}/codex/agents/arc-implementer.md`;fs.writeFileSync(name,fs.readFileSync(name,'utf8').replace('Generated from lib/policy/role-policy.json','Stale source'));refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION' && /Stale role policy output/.test(error.message));});
 
 test('payload rejects stale role policy output even after manifest refresh',t=>{const root=fixture(t),name=root+'/lib/policy/role-policy.json';const changed=JSON.parse(fs.readFileSync(name));changed.platforms.claude.notice+=' Changed notice.';fs.writeFileSync(name,JSON.stringify(changed));refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION' && /Stale role policy output/.test(error.message));});
 for(const platform of ['codex','claude']){

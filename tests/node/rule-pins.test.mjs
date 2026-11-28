@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -33,8 +34,8 @@ function targetText(platform, doc) {
   if (doc === 'shared:handoff-worktree') return read('shared/skill/references/handoff-worktree.md');
   if (doc.startsWith('agent:')) {
     const ext = platform === 'codex' ? 'toml' : 'md';
-    const target = `${platform}/agents/arc-${doc.slice('agent:'.length)}.${ext}`;
-    return renderAgentProfile(target, fs.readFileSync(path.join(root, target)), registry).toString();
+    const name = `arc-${doc.slice('agent:'.length)}.${ext}`;
+    return renderAgentProfile(`${platform}/agents/${name}`, readAgentTemplate(platform, name), registry).toString();
   }
   return effectiveText(platform, doc);
 }

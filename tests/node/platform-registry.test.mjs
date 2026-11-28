@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -236,7 +237,7 @@ test('installer descriptors expose format and leaf-module behavior', async () =>
     assert.equal(JSON.parse(fs.readFileSync(p.models.staticCatalog, 'utf8')).platform, id);
     assert.equal(typeof p.models.discover, 'function');
     const settings = resolveModelSettings(loadModelConfig(fs.readFileSync(new URL(`../../${id}/skill/models.toml`, import.meta.url)), id));
-    const inputs = Object.fromEntries(Object.keys(settings.roles).map(role => [`${role.replace('_', '-')}.${ext}`, fs.readFileSync(new URL(`../../${id}/agents/${role.replace('_', '-')}.${ext}`, import.meta.url))]));
+    const inputs = Object.fromEntries(Object.keys(settings.roles).map(role => [`${role.replace('_', '-')}.${ext}`, readAgentTemplate(id, `${role.replace('_', '-')}.${ext}`)]));
     for (const eol of ['\n', '\r\n']) {
       const normalized = Object.fromEntries(Object.entries(inputs).map(([name, bytes]) => [name, Buffer.from(bytes.toString().replace(/\r?\n/g, eol))]));
       const rendered = renderProfiles(normalized, settings);

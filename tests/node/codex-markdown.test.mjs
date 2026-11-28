@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readdirSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 import {parseToml} from '../../lib/models/config.mjs';
 import {agentTemplateFile} from '../../lib/platforms/agent-templates.mjs';
@@ -7,14 +8,46 @@ import {compile} from '../../lib/platforms/formats/codex-markdown.mjs';
 const role = 'arc_planner';
 const description = 'Draft implementation plans for Orchestrator';
 const body = '# Planner\n\nbody\n';
+const roles = ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer'];
+const repo = new URL('../../', import.meta.url);
 
 function source({name = role, summary = description, instructions = body} = {}) {
   return `---\nname: ${name}\ndescription: ${summary}\n---\n\n${instructions}`;
 }
 
 test('agentTemplateFile maps role ids to md names', () => {
-  for (const suffix of ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer']) {
+  for (const suffix of roles) {
     assert.equal(agentTemplateFile(`arc_${suffix}`), `arc-${suffix}.md`);
+  }
+});
+
+test('codex sources follow the md template shape', () => {
+  const sources = new URL('codex/agents/', repo);
+  assert.deepEqual(readdirSync(sources).sort(), roles.map(suffix => `arc-${suffix}.md`).sort());
+  for (const suffix of roles) {
+    const file = `arc-${suffix}.md`;
+    const text = readFileSync(new URL(file, sources), 'utf8');
+    const title = `# ${suffix[0].toUpperCase()}${suffix.slice(1)}`;
+    assert.match(text, new RegExp(`^---\\nname: arc_${suffix}\\ndescription: [^\\n]+\\n---\\n\\n`));
+    assert.ok(text.split('\n---\n\n')[1].startsWith(`${title}\n\n{{ARC_OUTPUT_LANGUAGE_POLICY}}`), file);
+    for (const platform of ['claude', 'gemini', 'grok']) {
+      const peer = readFileSync(new URL(`${platform}/agents/${file}`, repo), 'utf8');
+      assert.equal(peer.slice(peer.indexOf('\n---\n') + 5).match(/^# .*$/m)?.[0], title, `${platform}/${file}`);
+    }
+  }
+});
+
+test('codex sources compile and round-trip', () => {
+  for (const suffix of roles) {
+    const bytes = readFileSync(new URL(`codex/agents/arc-${suffix}.md`, repo));
+    const text = bytes.toString('utf8');
+    const [, name, summary] = text.split('\n', 3);
+    const instructions = text.slice(text.indexOf('\n---\n\n') + '\n---\n\n'.length);
+    assert.deepEqual({...parseToml(compile(bytes, `arc_${suffix}`).toString())}, {
+      name: name.slice('name: '.length),
+      description: summary.slice('description: '.length),
+      developer_instructions: instructions,
+    });
   }
 });
 

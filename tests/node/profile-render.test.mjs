@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import {parseToml} from '../../lib/models/config.mjs';
 import {DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
 const api = await import('../../lib/models/index.mjs').catch(() => ({}));
 const roles = ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer'];
-function profiles(platform, eol = '\n') { return Object.fromEntries(roles.map(role => { const name = `arc-${role}.${platform === 'codex' ? 'toml' : 'md'}`; return [name, Buffer.from(fs.readFileSync(new URL(`../../${platform}/agents/${name}`, import.meta.url), 'utf8').replace(/\r?\n/g, eol))]; })); }
+function profiles(platform, eol = '\n') { return Object.fromEntries(roles.map(role => { const name = `arc-${role}.${platform === 'codex' ? 'toml' : 'md'}`; return [name, Buffer.from(readAgentTemplate(platform, name).toString().replace(/\r?\n/g, eol))]; })); }
 function settings(platform) { return api.resolveModelSettings(api.loadModelConfig(fs.readFileSync(new URL(`../../${platform}/skill/models.toml`, import.meta.url), 'utf8'), platform)); }
 for (const platform of ['codex', 'claude']) for (const eol of ['\n','\r\n']) test(`${platform} renderer preserves non-model bytes with ${JSON.stringify(eol)}`, () => {
   const input = profiles(platform, eol); const config = settings(platform); const result = api.renderProfiles(input, config);

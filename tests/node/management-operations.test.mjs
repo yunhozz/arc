@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';import {loadNative} from '../../lib/safe-fs/native.mjs';import {referenceFixture} from './fixtures/fake-git.mjs';
 import {staticPackageFixture,refreshManifest,sourceRoot} from './fixtures/static-references.mjs';import {verifyPayload} from '../../lib/installer/manifest.mjs';
 import {compositeContext,mixedConfig,standalone} from './fixtures/install-mode.mjs';
@@ -75,7 +76,7 @@ test('uninstall prepared options normalize omitted CLI removal and preserve expl
 test('management prepares and applies Custom roles without exposing context secrets',async t=>{
  const userHome=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-custom-management-')));t.after(()=>fs.rmSync(userHome,{recursive:true,force:true}));
  const arc=userHome+'/.codex/skills/arc',agents=userHome+'/.codex/agents';fs.mkdirSync(arc,{recursive:true});fs.mkdirSync(agents,{recursive:true});fs.copyFileSync('codex/skill/models.toml',arc+'/models.toml');
- for(const role of ['scouter','architect','planner','implementer','tester','reviewer'])fs.copyFileSync('codex/agents/arc-'+role+'.toml',agents+'/arc-'+role+'.toml');
+ for(const role of ['scouter','architect','planner','implementer','tester','reviewer'])fs.writeFileSync(agents+'/arc-'+role+'.toml',readAgentTemplate('codex','arc-'+role+'.toml'));
  const secret='fixture-secret-token',ctx={userHome,cwd:userHome,env:{ANTHROPIC_API_KEY:secret},safeFs},customRoles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{model:'fixture-model',model_reasoning_effort:'high'}])),verifiedCatalog={platform:'codex',pairs:[{model:'fixture-model',effort:'high'}]};
  const prepared=await api.prepareOperation(ctx,{kind:'preset',target:'codex',roles:customRoles,verifiedCatalog});assert.doesNotMatch(JSON.stringify(prepared.options),/fixture-secret-token/);
  const result=await api.executeOperation(ctx,prepared);assert.equal(result.code,0);assert.doesNotMatch(JSON.stringify(result),/fixture-secret-token/);assert.match(fs.readFileSync(arc+'/models.toml','utf8'),/fixture-model/);for(const role of ['scouter','architect','planner','implementer','tester','reviewer'])assert.match(fs.readFileSync(agents+'/arc-'+role+'.toml','utf8'),/fixture-model/);

@@ -216,7 +216,7 @@
       ]
     },
     {
-      "path": "codex/agents/arc-implementer.toml",
+      "path": "codex/agents/arc-implementer.md",
       "fragments": [
         "common.brief-boundary",
         "common.specialist-basics",
@@ -229,7 +229,7 @@
       ]
     },
     {
-      "path": "codex/agents/arc-architect.toml",
+      "path": "codex/agents/arc-architect.md",
       "fragments": [
         "common.brief-boundary",
         "common.specialist-basics",
@@ -245,7 +245,7 @@
       ]
     },
     {
-      "path": "codex/agents/arc-planner.toml",
+      "path": "codex/agents/arc-planner.md",
       "fragments": [
         "common.brief-boundary",
         "common.specialist-basics",
@@ -264,7 +264,7 @@
       ]
     },
     {
-      "path": "codex/agents/arc-tester.toml",
+      "path": "codex/agents/arc-tester.md",
       "fragments": [
         "common.brief-boundary",
         "common.specialist-basics",
@@ -279,7 +279,7 @@
       ]
     },
     {
-      "path": "codex/agents/arc-reviewer.toml",
+      "path": "codex/agents/arc-reviewer.md",
       "fragments": [
         "common.brief-boundary",
         "common.specialist-basics",
@@ -296,7 +296,7 @@
       ]
     },
     {
-      "path": "codex/agents/arc-scouter.toml",
+      "path": "codex/agents/arc-scouter.md",
       "fragments": [
         "common.brief-boundary",
         "common.specialist-basics",

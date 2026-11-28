@@ -11,6 +11,7 @@ import {prepareCompositeFiles, publishCompositeFiles, renameCompositeProfile} fr
 import {ROUTING_ROLES} from '../../lib/runtime/role-routing-config.mjs';
 import {revisionTag} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {routingStatus} from '../../lib/runtime/role-routing.mjs';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import {createRoutingFixture} from './role-fixtures.mjs';
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -23,7 +24,7 @@ async function inputsFor(platform) {
   const inputs = {};
   for (const role of ROUTING_ROLES.map(role => role.slice(4))) {
     const name = `arc-${role}.${EXT[platform]}`;
-    inputs[name] = await fs.readFile(path.join(root, platform, 'agents', name));
+    inputs[name] = readAgentTemplate(platform, name);
   }
   const base = loadModelConfig(await fs.readFile(path.join(root, platform, 'skill/models.toml'), 'utf8'), platform);
   return {inputs, modelConfig: base};

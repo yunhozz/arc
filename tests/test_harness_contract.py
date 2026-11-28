@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
+from tests.codex_agent_source import load_source
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -261,7 +262,7 @@ POLICY_CONTRACTS = {
     for contract, (owner, patterns) in COMMON_CONTRACTS.items()
 }
 POLICY_CONTRACTS["ROLE_LOCAL"] = {
-    platform: (f"{platform}/agents/arc-implementer.{'toml' if platform == 'codex' else 'md'}", ROLE_LOCAL)
+    platform: (f"{platform}/agents/arc-implementer.md", ROLE_LOCAL)
     for platform in PLATFORMS
 }
 POLICY_CONTRACTS["NATIVE_ADAPTERS"] = {
@@ -394,11 +395,19 @@ def policy_contract_failures(texts: Mapping[str, str]) -> list[str]:
 def render_profile(path: str, template: str) -> str:
     # Use the same fragment validation and rendering as the installer.
     result = subprocess.run(
-        ["node", "--input-type=module", "-e", """
+        ["node", "--input-type=module", "-e", r"""
 import {readFileSync} from "node:fs";
+import {compile} from "./lib/platforms/formats/codex-markdown.mjs";
 import {renderAgentProfile} from "./lib/prompts/render.mjs";
 const registry = JSON.parse(readFileSync("./lib/prompts/agent-fragments.json", "utf8"));
-process.stdout.write(renderAgentProfile(process.argv[1], readFileSync(0), registry));
+let path = process.argv[1];
+let template = readFileSync(0);
+const source = /^codex\/agents\/arc-([a-z]+)\.md$/.exec(path);
+if (source) {
+  template = compile(template, `arc_${source[1]}`);
+  path = `codex/agents/arc-${source[1]}.toml`;
+}
+process.stdout.write(renderAgentProfile(path, template, registry));
 """, path],
         cwd=REPO, input=template, capture_output=True, encoding="utf-8",
     )
@@ -455,7 +464,7 @@ class PolicyContractTests(unittest.TestCase):
 
     def test_planner_progress_and_saved_approval_contract(self) -> None:
         # Approved written-contract checks; app visibility and runtime compliance are outside this test.
-        profile = " ".join((REPO / "codex/agents/arc-planner.toml").read_text().lower().split())
+        profile = " ".join(load_source("planner")["developer_instructions"].lower().split())
         planning = " ".join(self.texts["codex/skill/references/planning.md"].lower().split())
         coordination = " ".join((REPO / "codex/skill/references/coordination.md").read_text().lower().split())
         generated_progress = r"briefly state the stage, feedback being applied, actual blocker or next step"

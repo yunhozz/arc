@@ -9,6 +9,8 @@ import sys
 import tempfile
 import tomllib
 
+from tests.codex_agent_source import source_toml_bytes
+
 ROOT = Path(__file__).resolve().parents[1]
 ROLES = ('arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer')
 LEGACY_ROLES = tuple(role for role in ROLES if role != 'arc_architect')
@@ -44,6 +46,10 @@ def model_case(platform, version, active):
 def exercise_python_model_matrix(test, module, platform):
     """Catch skipped migration, wrong active selection, or CLI ignoring the loader."""
     field = 'model_reasoning_effort' if platform == 'codex' else 'effort'
+    codex_profiles = (
+        {f"arc-{role}.toml": source_toml_bytes(role) for role in (name.removeprefix('arc_') for name in ROLES)}
+        if platform == 'codex' else None
+    )
     for version in (1, 2, 3, 4):
         for active in ('economy', 'balanced', 'smart', 'custom'):
             if version == 1 and active == 'custom':
@@ -67,7 +73,12 @@ def exercise_python_model_matrix(test, module, platform):
                 # The CLI reads the old file and the serializer's actual v5 output.
                 for filename in (original, output):
                     agents = root / ('agents-' + filename.stem)
-                    shutil.copytree(ROOT / platform / 'agents', agents)
+                    if codex_profiles is None:
+                        shutil.copytree(ROOT / platform / 'agents', agents)
+                    else:
+                        agents.mkdir()
+                        for name, content in codex_profiles.items():
+                            (agents / name).write_bytes(content)
                     before_profiles = {path.name: path.read_bytes() for path in agents.iterdir()}
                     command = [sys.executable, '-B', str(ROOT / platform / 'skill/scripts/apply-models.py'),
                                '--config', str(filename), '--agents-dir', str(agents)]
