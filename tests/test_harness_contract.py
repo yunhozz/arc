@@ -46,7 +46,7 @@ COMMON_CONTRACTS = {
         r"v1[^.]*first revision[^.]*actual[^.]*initial approval time",
         # R-7/R-11: first eligible commit, sole closing exception, no rewrite/backdating.
         r"keep all approved spec/plan revisions pending for the accepted commit of the first top-level task[^.]*executed or reconfirmed[^.]*revised version",
-        r"only when no implementation work remains before overall completion may orchestrator make one standalone `docs\(plan\)` closing commit:[^.]*evidence canonically[^.]*all pending revisions/trailers and no implementation files",
+        r"only when no implementation work remains before overall completion may orchestrator make one standalone `docs\(plan\)` closing commit:[^.]*evidence canonically[^.]*all pending revisions and no implementation files",
         r"no separate[^.]*docs[^.]*fixup commit",
         r"actual approval[^.]*(?:time|chronology)[^.]*not[^.]*retroactive",
         r"never amend planning or implementation commits, reset, replay or rewrite their history",
@@ -65,10 +65,6 @@ COMMON_CONTRACTS = {
         r"include all pending revisions in the accepted commit of the first top-level task[^.]*executed or reconfirmed[^.]*revised version, otherwise a current task or final reviewer follow-up commit",
         r"standalone[^.]*docs\(plan\)[^.]*no implementation[^.]*canonical[^.]*evidence",
         r"exclude pending revision hunks from independent prior-version task commits; hold the commit if separation is unsafe",
-        # R-9: per-document and per-version ASCII trailers, preserving existing ones.
-        r"plan-revision: [^.]* -> ",
-        r"plan-approved-at:[^.]*iso 8601[^.]*plan-reason:",
-        r"per document[^.]*per version[^.]*repeat[^.]*preserve[^.]*trailers",
         # R-10: content bytes, all post-approval records and canonical expected hash.
         r"after commit verify the sha-256 of each committed document's content \(not the git blob oid\)[^.]*latest approved `contenthash`[^.]*no progress records have been committed since approval",
         r"otherwise compare against the latest approved copy[^.]*only classified progress records[^.]*this commit's task[^.]*committed for other tasks after approval[^.]*r-8 separation",

@@ -3935,7 +3935,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Verify staged content/paths include only this task, its own progress records, eligible plan-level progress records, eligible pending approved spec/plan revisions and final message; verify revision scope and required trailers.",
+      "text": "Verify staged content/paths include only this task, its own progress records, eligible plan-level progress records, eligible pending approved spec/plan revisions and final message; verify revision scope.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229",
@@ -11454,7 +11454,7 @@
       "platforms": [
         "codex"
       ],
-      "text": "{{ARC_COMMIT_LANGUAGE_POLICY}} Body/footer only when needed; preserve Git trailers.",
+      "text": "Add a footer only when needed; preserve Git trailers.",
       "origin": [
         "tests/test_arc_policy.py:166"
       ]
@@ -12553,6 +12553,21 @@
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-6"
       ],
       "category": "approval"
+    },
+    {
+      "id": "RP-867",
+      "doc": "commit",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The body of every implementation and follow-up commit is a short bullet list of the work, one line per item, with no plan revision history, approval times, review rounds, dispatch IDs or test logs; other commits add a body only when needed, in the same form.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T4 P4-6"
+      ],
+      "category": "git"
     }
   ]
 }

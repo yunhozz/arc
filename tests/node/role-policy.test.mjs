@@ -131,7 +131,7 @@ test('plan-revision rule replaces plan-amend with approved operations and eviden
   const revision = p.rules.find(rule => rule.id === 'planning.plan-revision');
   assert.ok(revision);
   assert.deepEqual(revision.operations, ['non-progress-spec-plan-content-update', 'pending-plan-revision-commit']);
-  assert.deepEqual(revision.evidence, ['non-progress-content-change-classification', 'actual-approval-chronology', 'approved-revision-content-hash', 'plan-revision-trailers']);
+  assert.deepEqual(revision.evidence, ['non-progress-content-change-classification', 'actual-approval-chronology', 'approved-revision-content-hash']);
   assert.deepEqual(revision.roles, ['orchestrator']);
   assert.equal(revision.effect, 'require');
   assert.equal(revision.authority, 'orchestrator');
@@ -167,7 +167,7 @@ test('plan-level progress records extend accept-commit and plan-revision text on
 
   const revision = rules.find(rule => rule.id === 'planning.plan-revision');
   assert.deepEqual(revision.operations, ['non-progress-spec-plan-content-update', 'pending-plan-revision-commit']);
-  assert.deepEqual(revision.evidence, ['non-progress-content-change-classification', 'actual-approval-chronology', 'approved-revision-content-hash', 'plan-revision-trailers']);
+  assert.deepEqual(revision.evidence, ['non-progress-content-change-classification', 'actual-approval-chronology', 'approved-revision-content-hash']);
   assert.deepEqual(revision.roles, ['orchestrator']);
   assert.equal(revision.effect, 'require');
   assert.equal(revision.authority, 'orchestrator');
