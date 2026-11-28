@@ -186,6 +186,10 @@ GK2 is `approval`.
 - Delegation: The dispatch record reports `unverifiedContracts.delegation` as `undetectable`.
 - Execution confirmation: Check the stream session ID against the recorded ID, the observed model and the terminal result. Effort stays `unverified`.
 
+**All platforms**
+
+- Snapshot attribution: A bridge dispatch compares Git-visible snapshots of its workspace taken before and after its run. A changed path outside the dispatch's own `allowedPaths` is excluded from that comparison only when it lies within the `allowedPaths` of another bridge `arc_implementer` or `arc_tester` dispatch in the same worktree whose run overlapped, and the runtime records each excluded path with the owning dispatch IDs under `tolerated.attributed`. Any other change in that worktree during the run, including one made by a native role or by Orchestrator, is attributed to the dispatch and fails it as `permission_violation_observed`; HEAD, branch, ref and control-file changes are judged without this exclusion. Bridge dispatches that share one worktree MAY run concurrently when their `allowedPaths` do not overlap, and an empty `allowedPaths` overlaps nothing; run and resume hold `allowed_paths_overlap` while a bridge dispatch in that worktree whose state is `starting`, `running` or `unknown` has overlapping `allowedPaths`, so overlapping dispatches run one at a time. While a native Implementer or Orchestrator writes in a worktree, no bridge dispatch uses that worktree as its workspace. While a bridge dispatch whose workspace is a worktree is `starting`, `running` or `unknown`, Orchestrator makes no commit, branch move or other ref change in that worktree. Dispatches whose workspace is a different checkout, such as the base worktree, MAY run in parallel.
+
 <a id="coordination-bridge-tool-access"></a>
 ### Bridge tool access
 

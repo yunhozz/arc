@@ -11,7 +11,7 @@ const anchorId = 'id="test-scope-and-result-comparison"';
 const anchor = `<a ${anchorId}></a>`;
 const heading = '## Test scope and result comparison';
 const riskAnchor = '<a id="risk-scaled-execution"></a>';
-const modeField = '`mode: task | final`';
+const modeField = '`mode: task | final | baseline`';
 const substituteHeading = '**Trigger substitute checks**';
 const undeterminableReport = 'item, cause, substitute checks run and remaining unverified scope';
 const runtimeCommandsAnchor = 'final-verification-runtime-commands';

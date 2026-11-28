@@ -13,7 +13,7 @@
 
 **Tech Stack:** Node ≥22 ESM, `node:test`(TAP reporter), Python `unittest`(항상 `PYTHONDONTWRITEBYTECODE=1`), 저장소 생성 스크립트(`scripts/update-*.mjs`, `tests/node/fixtures/installed-layout.mjs`)
 
-- 개정: v2(2026-11-29 사용자 승인). T0 A1-0d 예외에 `role-observe.test.mjs:218`, `:413` 기대값의 `attributedPaths: []` 추가를 넣음.
+- 개정: v3(2026-11-29 사용자 승인). T1 P2-8 위치와 P2-9 문구를 spec v3에 맞춤. v2(2026-11-29 사용자 승인): T0 A1-0d 예외에 `role-observe.test.mjs:218`, `:413` 기대값의 `attributedPaths: []` 추가를 넣음.
 
 **Spec:** `docs/superpowers/specs/2026-11-29-harness-doc-refactor-4-design.md` (v2, SHA-256 `0a802bce2b5a6c50423b1fd5a83a747d3ababde8434841cdb5b3907dca873f45`, PM-1·PM-2·PM-5·PM-6 정정 반영)
 
@@ -370,7 +370,7 @@ allowedPaths: 위 파일 전부. `shared/skill/runtime/`의 5개 사본은 파�
 - Modify: `{claude,codex,gemini,grok}/skill/references/handoff-prep.md:80`(P2-2)
 - Modify: `{claude,codex,gemini,grok}/skill/SKILL.md:20`(P2-3)
 - Modify: `lib/prompts/agent-fragments.json:94` tester step 1(P2-4)
-- Modify: `shared/skill/references/coordination-common.md:155` 뒤, `:156` 앞(P2-8 v2)
+- Modify: `shared/skill/references/coordination-common.md` `### Bridge target rules` 절 끝, Grok 블록 뒤와 `coordination-bridge-tool-access` anchor 앞(P2-8 v2, spec v3 위치, `**All platforms**` 라벨)
 - Modify: `shared/skill/references/planning-common.md:92`(P2-9 v2, **미결 PM-1이 정해진 뒤에만**)
 - Modify: `docs/harness-operation.md:93` 끝, `:97` 앞(P2-10)
 - Modify(수동): `tests/node/fixtures/rule-pins.json`, `tests/node/test-scope-contract.test.mjs:14`, `tests/node/plan.test.mjs:226-235`
@@ -387,6 +387,7 @@ allowedPaths: 위 파일 전부. `shared/skill/runtime/`의 5개 사본은 파�
   - 4플랫폼 파일은 같은 편집을 합니다.
   - P2-6에는 `.claude/worktrees/` 문구를 쓰지 않습니다(`test-scope-contract.test.mjs:463`).
   - P2-7은 앞뒤에 빈 줄을 둔 독립 문단입니다.
+  - P2-9는 `MAY run in parallel`을 씁니다. `MAY run concurrently`는 `test-scope-contract.test.mjs:43`의 폐기 문구입니다(spec v3).
   - P2-9 링크는 PM-1 결정을 따릅니다. 권고안은 `[coordination](coordination.md#bridge-target-rules)`입니다.
 - [ ] **Step 2: `test-scope-contract.test.mjs:14` `modeField`를 `` `mode: task | final | baseline` ``로 바꿉니다(S3).**
 - [ ] **Step 3: pin 갱신(이전→이후).** 각 `text`를 spec §5.1 New의 해당 문장으로 바꿉니다. `platforms`, `doc`, `category`, `origin`은 그대로입니다.
