@@ -19,12 +19,13 @@ The Orchestrator in your conversation assigns work to specialists and accepts th
 |---|---|
 | Orchestrator | Routes work and accepts results |
 | Scouter | Researches sources and explores the repository |
-| Planner | Drafts designs, specs, and plans |
+| Architect | Authors design and brainstorming drafts and first complete spec drafts |
+| Planner | Authors first complete plan drafts |
 | Implementer | Makes assigned changes |
 | Tester | Runs assigned verification |
 | Reviewer | Independently reviews changes |
 
-In **Standalone**, the Orchestrator and all five specialist roles run on the same platform.
+In **Standalone**, the Orchestrator and all six specialist roles run on the same platform.
 
 ![Standalone routing on one supported platform](docs/images/mode-standalone.svg)
 

@@ -12,13 +12,13 @@ Shared text for this section: [coordination-common.md#ownership](coordination-co
 
 Before the first specialist creation or assignment, check whether `arc-role-platform-routing.prepared.json` exists in the platform home that contains this skill (`../../arc-role-platform-routing.prepared.json` relative to this skill directory). If it exists, ARC runs in `Mixed routing` mode: follow [Composite Platform Role Dispatch](#composite-platform-role-dispatch) for every role, starting with `routing-status`, and use only the profile or bridge it returns. NEVER invoke `arc-<role>` or `arc_<role>` names in this mode, even if they are listed. Otherwise use the standalone names below.
 
-Standalone aliases: Scouter=`arc_scouter`, Planner=`arc_planner`, Implementer=`arc_implementer`, Tester=`arc_tester`, Reviewer=`arc_reviewer`.
+Standalone aliases: Scouter=`arc_scouter`, Architect=`arc_architect`, Planner=`arc_planner`, Implementer=`arc_implementer`, Tester=`arc_tester`, Reviewer=`arc_reviewer`.
 
 Composite native names (`Mixed routing`): Markdown-profile platforms use `arc-routing-<suffix>`; Codex uses `arc_routing_<suffix>`; the suffix is the role name. NEVER pass a model argument when spawning them.
 
 Shared text for this section: [coordination-common.md#coordination-execution-mode](coordination-common.md#coordination-execution-mode). It applies here exactly as if written in place.
 
-After each read-only role return (Scouter/Planner/Reviewer), compare `git status` with the pre-spawn snapshot. Unexpected changes stop under Preservation rule. Concurrent Implementer edits and ignored/out-of-repository paths cannot be attributed/detected. Read-only is prompt policy, not sandbox enforcement.
+After each read-only role return (Scouter/Architect/Planner/Reviewer), compare `git status` with the pre-spawn snapshot. Unexpected changes stop under Preservation rule. Concurrent Implementer edits and ignored/out-of-repository paths cannot be attributed/detected. Read-only is prompt policy, not sandbox enforcement.
 
 <a id="instruction-and-execution-adapter"></a>
 ## Instruction and execution adapter
@@ -49,7 +49,7 @@ Shared text for this section: [coordination-common.md#coordination-context-disci
 - `request_user_input` uses `title`/`options`, never `question`.
 - Write final base..HEAD diff/changed-file list to `<git-common-dir>/arc/review/<slug>.diff`, using handoff slug/approved base HEAD. Inline if small or write denied. Reviewer reads and states limits; follow verification.
 - Implementer briefs cite spec/plan task-section line ranges and needed excerpts/criteria/constraints; NEVER request whole-document reading.
-- Follow [Planner preparation/feedback](planning.md#planner-drafting-preparation-and-consolidated-feedback). Complete the initial brief and whole-draft checklist; directly revise the same spec or plan after Planner returns its complete first draft and self-review. Preserve the Planner path for design/brainstorming revisions.
+- Follow [Drafting preparation/feedback](planning.md#planner-drafting-preparation-and-consolidated-feedback). Complete the initial brief and whole-draft checklist; directly revise the same spec or plan after the drafting role returns its complete first draft and self-review. Preserve the Architect path for design/brainstorming revisions.
 - Before optional calls name the unresolved question/expected artifact. Skip questions already resolved by evidence/direct inspection.
 - Wait with maximum supported `wait_agent` timeout until completion; timeouts do not justify polling. Use `list_agents` only to resolve unknown names/state, never sleep/short-wait loops. Batch corrections in one complete brief per objective. Long commands use one wait at maximum yield.
 - Read needed file/output ranges only (`rg -n`, `sed -n`, `head`/`tail`) and cap output. DO NOT reread unchanged context material. Already-read unchanged mandatory references/SKILL.md need no follow-up reread; newly triggered mandatory reads remain required.
@@ -58,7 +58,7 @@ Shared text for this section: [coordination-common.md#coordination-context-disci
 
 Shared text for this section: [coordination-common.md#coordination-context-discipline-and-handoffs-2](coordination-common.md#coordination-context-discipline-and-handoffs-2). It applies here exactly as if written in place.
 
-## Planner dispatch efficiency
+## Drafting dispatch efficiency
 
 Shared text for this section: [coordination-common.md#coordination-planner-dispatch-efficiency](coordination-common.md#coordination-planner-dispatch-efficiency). It applies here exactly as if written in place.
 

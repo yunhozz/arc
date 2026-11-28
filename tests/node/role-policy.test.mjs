@@ -295,11 +295,14 @@ test('spec and plan revision ownership reaches both platform contracts', () => {
   }
 });
 
-test('platform role gates preserve Planner first drafts and Orchestrator spec/plan revisions', () => {
-  for (const platform of ['codex', 'claude']) {
+test('platform role gates preserve Architect and Planner authorship and Orchestrator revisions', () => {
+  for (const platform of ['codex', 'claude', 'gemini', 'grok']) {
     const skill = fs.readFileSync(new URL(`${platform}/skill/SKILL.md`, root), 'utf8');
     const gate = skill.match(/^\*\*Role gate:\*\*.*$/m)?.[0];
     assert.ok(gate, `${platform}: role gate`);
+    assert.ok(gate.includes(pinText('RP-836')), platform);
+    const boundary = skill.split('\n').find((line) => line.startsWith('- [role.orchestrator-boundary]'));
+    assert.ok(boundary?.includes(pinText('RP-837')), platform);
     assert.doesNotMatch(gate, /Orchestrator never authors them/i, platform);
   }
 });

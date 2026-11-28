@@ -465,7 +465,7 @@ class PolicyContractTests(unittest.TestCase):
             ("coordination", coordination, generated_progress),
         ):
             for pattern in (
-                r"(?:during initial drafting and revisions, report progress only to orchestrator|planner reports initial/revision progress only to orchestrator)",
+                r"(?:during initial drafting and revisions, report progress only to orchestrator|the drafting role \(architect or planner\) reports initial/revision progress only to orchestrator)",
                 progress,
                 r"(?:without draft prose or excerpts|never body/excerpts/incremental drafts)",
                 r"return the complete draft and self.review to orchestrator for review and correction",
@@ -475,7 +475,7 @@ class PolicyContractTests(unittest.TestCase):
                     self.assertRegex(text, pattern)
         for pattern in (
             r"reviews the final design once with the fixed checklist.*one consolidated correction",
-            r"orchestrator handles reformatting, re\-expression, save and patch errors without planner calls\.",
+            r"orchestrator handles reformatting, re\-expression, save and patch errors without calling either drafting role\.",
             r"evaluate separate substantive work under the normal drafting-role gate",
         ):
             with self.subTest(artifact="planning", contract=pattern):

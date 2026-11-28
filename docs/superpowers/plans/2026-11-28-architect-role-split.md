@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-- 문서 버전: v2 (v1: Planner 첫 초안과 delta 보정을 Orchestrator가 통합. SC1·SC2를 spec v3 J32·J33으로 확정하여 조건부 OD-1 제거 / v2: T1 실행 중 발견한 버전·역할 수 고정 테스트 8개를 T1 변경 대상으로 옮기고, T1 임시 Architect 소유권 표식 제거를 T2에 배정(PJ25) / v3: T2에 `plan.test.mjs` 렌더링 다이제스트 갱신과 plan·install-mode 실행 확인 추가(PJ26) / v4: T2 변경에 따른 기대값 고정 테스트 3개를 T2 변경 대상에 추가(PJ27))
+- 문서 버전: v2 (v1: Planner 첫 초안과 delta 보정을 Orchestrator가 통합. SC1·SC2를 spec v3 J32·J33으로 확정하여 조건부 OD-1 제거 / v2: T1 실행 중 발견한 버전·역할 수 고정 테스트 8개를 T1 변경 대상으로 옮기고, T1 임시 Architect 소유권 표식 제거를 T2에 배정(PJ25) / v3: T2에 `plan.test.mjs` 렌더링 다이제스트 갱신과 plan·install-mode 실행 확인 추가(PJ26) / v4: T2 변경에 따른 기대값 고정 테스트 3개를 T2 변경 대상에 추가(PJ27) / v5: spec v4에 따라 `role.orchestrator-boundary` 첫 문장 변경과 그 생성물·기대값 갱신을 T4에 추가(PJ28))
 
 **Goal:** Planner가 맡던 설계 대화·시작 요약·spec 첫 초안을 새 Architect 역할로 옮기고, Planner는 plan 첫 초안만 쓰게 합니다. 대상은 4개 플랫폼의 모델·라우팅·설치·정책·프롬프트·런타임·화면·문서 전체입니다(파트 2, AC2-01–AC2-11).
 
@@ -516,6 +516,7 @@
 
 **Files:**
 - Modify: 표의 T4 행 전체, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`(생성기)
+- Modify(v5, PJ28): `lib/policy/role-policy.json`의 `role.orchestrator-boundary` 첫 문장만 spec v4 문구로 바꿉니다. 생성물은 `npm run update:role-policy`와 `node scripts/update-runtime-assets.mjs`로 갱신합니다(SKILL.md 등 관리 블록, `shared/skill/runtime/role-policy.json`). 이 변경으로 깨지는 기대값만 갱신합니다: `tests/node/plan.test.mjs` 렌더링 다이제스트(값만), 이 문구를 고정한 rule-pins 항목, `tests/test_arc_policy.py`·`tests/test_harness_contract.py`·`tests/node/role-policy.test.mjs`의 해당 단언.
 - Test: `tests/node/global-config.test.mjs`, `tests/node/rule-pins.test.mjs`, `tests/node/fixtures/rule-pins.json`(스킬·전역 항목), `tests/node/fixtures/instruction-contracts.json`
 
 **Interfaces:**
@@ -553,9 +554,10 @@
   - `README.md`: 역할 목록에 Architect를 넣고, Planner 단독 작성 문구를 S-NEW와 같은 의미로 바꿉니다.
 - [ ] **Step 4: 생성기**
   - Run: `npm run check:role-policy`(본문 수정이 블록을 건드리지 않았는지 확인, 변경 없음), 그다음 `node scripts/update-manifest.mjs`
+  - (v5, PJ28) 정책 원본 변경 뒤에는 `npm run update:role-policy`, `node scripts/update-runtime-assets.mjs`를 먼저 실행합니다. golden 기대 차이에 관리 블록과 runtime `role-policy.json`이 추가됩니다.
   - Run: `node tests/node/fixtures/installed-layout.mjs --diff`. 기대 차이는 SKILL.md, references, 지침 파일, 전역 블록 중 golden에 들어 있는 것들입니다. 그 밖의 차이가 있으면 보고하고, 없으면 `--write`를 실행합니다.
 - [ ] **Step 5: 통과 확인**
-  - Run: `node --test tests/node/{global-config,rule-pins,instruction-language,composite-instructions,test-scope-contract,agent-fragments,installed-layout-golden}.test.mjs`
+  - Run: `node --test tests/node/{global-config,rule-pins,instruction-language,composite-instructions,test-scope-contract,agent-fragments,installed-layout-golden,role-policy,plan,runtime-assets}.test.mjs`(v5: `role-policy`, `plan`, `runtime-assets` 추가)
   - Run: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_harness_contract.py tests/test_arc_policy.py`
   - Run: `node scripts/update-runtime-assets.mjs --check && npm run check:manifest && npm run check:role-policy`
   - 수동 triage: `rg -n "Planner" {claude,codex,gemini,grok}/skill shared/skill/references gemini/GEMINI.md gemini/instructions.md grok/AGENTS.md grok/instructions.md README.md lib/installer/global-config.mjs`
@@ -633,6 +635,7 @@
 | PJ25 | (v2) 버전·역할 수 고정 테스트 8개는 T1에서 기대값만 갱신. T1 임시 Architect 소유권 표식은 T2가 정책 블록을 넣으며 제거 | spec §O-2 (a) "그 고정 테스트"가 역할 키 묶음에 포함, T1 실행 중 발견(사용자 "v2 개정 승인") |
 | PJ26 | (v3) T2는 `plan.test.mjs` 렌더링 다이제스트 8개를 최종 상태에서 갱신하고, Step 7에서 `plan`·`install-mode`를 실행 | 관리 블록·표식 제거가 렌더링 프로필을 바꿈(plan 1 v2와 같은 원인), 사용자 "v3 개정 승인" |
 | PJ27 | (v4) T2 변경으로 깨지는 기대값 고정 테스트 3개(`test_harness_contract.py`, `grok-platform`, `platform-registry`)는 T2에서 기대값만 갱신 | 치환 8, 규칙 수 증가, PJ25 표식 제거의 직접 결과. T2 실행 중 발견(사용자 "v4 개정 승인") |
+| PJ28 | (v5) `role.orchestrator-boundary` 첫 문장을 T4에서 바꾸고 생성물·기대값을 갱신 | spec v4. 규칙이 SKILL.md 관리 블록에 투영되어 본문 수정만으로는 AC2-08 불가. T4 실행 중 발견(사용자 "개정 승인") |
 
 ## 열린 결정
 

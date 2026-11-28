@@ -1,6 +1,6 @@
 # ECC 참고 ARC 역할 보강 명세
 
-- 문서 버전: v3 (v1: Planner 첫 초안 + Orchestrator 검토 수정 / v2: plan 1 작성 중 발견한 installed-layout golden fixture 누락을 §7.6·§10에 반영 / v3: plan 2 작성 중 발견한 Python 모델 스크립트·standalone 업그레이드·테스트 배정 누락을 §8.4·§8.9·§8.12·§8.13·§10·§12에 반영)
+- 문서 버전: v4 (v4: plan 2 T4 실행 중 발견한 `role.orchestrator-boundary` 첫 문장 누락을 §8 정책 변경 목록에 반영 / v1: Planner 첫 초안 + Orchestrator 검토 수정 / v2: plan 1 작성 중 발견한 installed-layout golden fixture 누락을 §7.6·§10에 반영 / v3: plan 2 작성 중 발견한 Python 모델 스크립트·standalone 업그레이드·테스트 배정 누락을 §8.4·§8.9·§8.12·§8.13·§10·§12에 반영)
 - 작성일: 2026-11-28
 - 기준 소스: `feat/ecc-role-reinforcement` @ `0ca7925576fb1c69f7f03d2a912db8124014745e` (master `c8abce4a`에 이 작업과 무관한 CI 커밋 1개가 더해진 상태)
 - 설계 경로, 깊이, 위험: Architectural, Architectural plan. 위험은 파트 1 보통, 파트 2 높음.
@@ -290,6 +290,7 @@ ECC(https://github.com/affaan-m/ECC)의 에이전트 구성을 참고해 ARC 역
   - 본문: 기존 `role.planner-draft-only` 본문에서 design/brainstorming, start summary, spec 부분을 가져옵니다.
 - `role.planner-draft-only`는 ID를 유지하고 본문을 plan 첫 초안으로 좁힙니다. evidence `approved-spec-before-dependent-plan`은 유지합니다(J8).
 - `review.*` 규칙의 roles에는 `architect`를 넣지 않습니다(J17-b, 결정 기록 DR7).
+- (v4) `role.orchestrator-boundary`는 ID와 나머지 본문을 유지하고 첫 문장만 바꿉니다. 기존 `Assign design/brainstorming drafts and first complete spec/plan drafts only to Planner and implementation/configuration/test edits to Implementer.` → `Assign design/brainstorming drafts and first complete spec drafts only to Architect, first complete plan drafts only to Planner, and implementation/configuration/test edits to Implementer.` 4개 플랫폼 SKILL.md 관리 블록에 투영되므로, 바꾸지 않으면 AC2-08을 충족할 수 없습니다(plan 2 T4, PJ28).
 - `planning.planner-brief`는 ID를 유지합니다. 본문의 설계, 시작 요약, spec 주체를 Architect로, plan 주체를 Planner로 바꿉니다.
 - runtime.roles에 `architect`를 추가합니다.
 - `lib/policy/render.mjs`
