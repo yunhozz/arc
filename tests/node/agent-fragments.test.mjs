@@ -132,3 +132,19 @@ test('rendered planner profiles carry design conversation inventory and question
     assert.ok(!rendered.includes('and focused questions'), `${path} retains obsolete design questions wording`);
   }
 });
+
+test('tester steps add failure evidence to step 3 and intermittent reporting after the isolated rerun rule', async () => {
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  const lines = fragmentText(registry, 'tester.verification-steps').split('\n');
+  const step = (n) => lines.find((line) => line.startsWith(`${n}. `));
+  const order = (line, ids) => {
+    let end = 0;
+    for (const id of ids) {
+      const start = line.indexOf(pinText(id), end);
+      assert.ok(start >= end, `${id} missing or out of order`);
+      end = start + pinText(id).length;
+    }
+  };
+  order(step(3), ['RP-816', 'RP-817']);
+  order(step(5), ['RP-488', 'RP-818', 'RP-819']);
+});
