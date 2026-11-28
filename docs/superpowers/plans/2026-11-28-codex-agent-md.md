@@ -47,9 +47,7 @@
 ## 시작 전 검증: V1 기준선 확보 (작업 아님, T1보다 먼저)
 
 - [ ] **V1-a (Orchestrator):** `cbf1f1ae`에 고정된 BASE worktree를 준비합니다(`build/` 복사, `node_modules` 심볼릭 링크). 경로, HEAD, 상태를 Tester brief에 넣습니다.
-- [ ] **V1-b (Tester, baseline):** BASE에서 다음을 실행하고, 실패 목록과 원인 분류를 scratch에 저장합니다. 이 목록이 A7 비교 기준입니다.
-  - `npm test`
-  - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_*.py`
+- [ ] **V1-b (Tester, mode: task):** BASE에서 다음 check 스크립트를 실행하고 결과를 scratch에 저장합니다. 전체 테스트(`npm test`, Python 전체)는 여기서 실행하지 않습니다. 테스트 실패의 기준선 여부는 실패가 관찰될 때 BASE에서 같은 테스트를 다시 실행해 가립니다(v2 개정).
   - `npm run check:manifest`
   - `npm run check:role-policy`
   - `node scripts/update-runtime-assets.mjs --check`
@@ -137,8 +135,7 @@ allowedPaths: `lib/platforms/agent-templates.mjs`, `lib/platforms/formats/codex-
   - `node --test tests/node/codex-markdown.test.mjs`: 새 기능
   - `node --test tests/node/manifest.test.mjs`: MANIFEST와 `verifyPayload`
   - `npm run check:manifest`
-  - `npm test`: 새 모듈이 기존 경로에 연결되지 않았는지 확인
-- 판정: 새 실패가 없어야 합니다(V1-b 기준선과 비교, A7 부분).
+- 판정: 관련 테스트에 새 실패가 없어야 합니다. 실패가 있으면 BASE worktree에서 같은 테스트를 다시 실행해 기준선 실패인지 가립니다(A7 부분). 새 모듈이 기존 경로에 연결되지 않았다는 것은 `git diff`로 확인합니다.
 - 근거: 명세 §4 J5·S4 규칙과 §5 escape·사후 검증 규칙을 모두 테스트하는지, 테스트 목록과 대조합니다.
 - 보류 조건: 없음
 
@@ -263,9 +260,9 @@ allowedPaths: `codex/agents/`, `lib/platforms/codex.mjs`, `lib/installer/manifes
     - MANIFEST: `.toml` 6줄이 `.md` 6줄로 바뀌고, 고친 `lib` 파일의 hash가 바뀝니다.
     - golden: `--diff`가 `codex/write/en`과 `codex/write/ko`의 `agents/arc-*.toml` hash 12개만 보여 줍니다(A5).
 
-- [ ] **Step 7: 전체 실행**
-  - Run: `npm test`, `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_*.py`
-  - Expected: V1-b 기준선과 비교해 새 실패가 없습니다.
+- [ ] **Step 7: 관련 테스트 실행**
+  - Run: 아래 "관련 테스트와 이유"의 Node 테스트 파일 전부(`node --test <files>`)와 `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_arc_policy.py tests/test_codex_models.py tests/test_harness_contract.py`
+  - Expected: 새 실패가 없습니다. 실패가 있으면 BASE에서 같은 테스트를 다시 실행해 기준선 실패인지 가립니다.
 
 - [ ] **Step 8: 커밋 (Orchestrator, 수락 후).** 메시지 예: `refactor(codex): 에이전트 원본을 md로 전환하고 설치 시 TOML로 변환`
 
@@ -285,7 +282,7 @@ allowedPaths: `codex/agents/`, `lib/platforms/codex.mjs`, `lib/installer/manifes
     - 결과 바이트가 현재 트리로 새로 설치한 결과와 같습니다.
 - A5: golden diff가 12개 값으로 한정됩니다. read-only `git diff`로 확인합니다.
 - A6: Step 6의 check 명령이 모두 통과하고, `node --test tests/node/manifest.test.mjs`(`verifyPayload`)가 통과합니다.
-- A7: `npm test`와 Python 전체 결과를 V1-b와 비교합니다. 기준선 실패와 환경 원인 실패는 근거와 함께 따로 분류합니다.
+- A7: 관련 테스트의 실패는 BASE에서 같은 테스트를 다시 실행해 분류합니다. 기준선 실패와 환경 원인 실패는 근거와 함께 따로 분류합니다. 전체 테스트 비교는 최종 검증에서 합니다.
 - A8: `git diff cbf1f1ae -- lib/runtime shared/skill/runtime`의 결과가 비어 있습니다. `instruction-contracts.json`의 protected 파일 29개에도 diff가 없습니다.
 - 관련 테스트와 이유
   - `codex-markdown`: 원본 형식과 왕복
@@ -311,7 +308,8 @@ allowedPaths: `codex/agents/`, `lib/platforms/codex.mjs`, `lib/installer/manifes
   - `npm run check:role-policy`
   - `node scripts/update-runtime-assets.mjs --check`
   - `node tests/node/fixtures/installed-layout.mjs --diff`: 변경 없음이어야 합니다.
-- 결과는 V1-b 기준선과 비교해 분류합니다.
+- 사용자가 승인한 전체 회귀(`npm test`, Python 전체)는 final-mode Tester의 후속 실행으로 한 번 돌립니다.
+- 실패한 테스트는 BASE worktree(`cbf1f1ae`)에서 같은 테스트를 단독으로 다시 실행해 기준선 실패, 새 실패, 환경 원인 실패, 간헐 후보로 분류합니다.
 
 **2. 겹치는 파일 재확인**
 - `MANIFEST.sha256`(T1, T2)와 `tests/node/codex-markdown.test.mjs`(T1, T2)
