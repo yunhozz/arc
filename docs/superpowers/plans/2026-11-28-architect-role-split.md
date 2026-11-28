@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-- 문서 버전: v2 (v1: Planner 첫 초안과 delta 보정을 Orchestrator가 통합. SC1·SC2를 spec v3 J32·J33으로 확정하여 조건부 OD-1 제거 / v2: T1 실행 중 발견한 버전·역할 수 고정 테스트 8개를 T1 변경 대상으로 옮기고, T1 임시 Architect 소유권 표식 제거를 T2에 배정(PJ25) / v3: T2에 `plan.test.mjs` 렌더링 다이제스트 갱신과 plan·install-mode 실행 확인 추가(PJ26) / v4: T2 변경에 따른 기대값 고정 테스트 3개를 T2 변경 대상에 추가(PJ27) / v5: spec v4에 따라 `role.orchestrator-boundary` 첫 문장 변경과 그 생성물·기대값 갱신을 T4에 추가(PJ28))
+- 문서 버전: v2 (v1: Planner 첫 초안과 delta 보정을 Orchestrator가 통합. SC1·SC2를 spec v3 J32·J33으로 확정하여 조건부 OD-1 제거 / v2: T1 실행 중 발견한 버전·역할 수 고정 테스트 8개를 T1 변경 대상으로 옮기고, T1 임시 Architect 소유권 표식 제거를 T2에 배정(PJ25) / v3: T2에 `plan.test.mjs` 렌더링 다이제스트 갱신과 plan·install-mode 실행 확인 추가(PJ26) / v4: T2 변경에 따른 기대값 고정 테스트 3개를 T2 변경 대상에 추가(PJ27) / v5: spec v4에 따라 `role.orchestrator-boundary` 첫 문장 변경과 그 생성물·기대값 갱신을 T4에 추가(PJ28) / v6: 최종 검증에서 발견한 `manifest.test.mjs` 프로필 수 기대값 갱신을 최종 검증 후속 수정에 추가(PJ29))
 
 **Goal:** Planner가 맡던 설계 대화·시작 요약·spec 첫 초안을 새 Architect 역할로 옮기고, Planner는 plan 첫 초안만 쓰게 합니다. 대상은 4개 플랫폼의 모델·라우팅·설치·정책·프롬프트·런타임·화면·문서 전체입니다(파트 2, AC2-01–AC2-11).
 
@@ -593,6 +593,7 @@
      - `{platform}/skill/references/{planning,coordination}.md`(T2 블록, T4 본문)
    - 전체 Node 회귀 `npm test`는 별도 사용자 승인을 받은 경우에만 실행합니다(PJ17). 승인하지 않으면 위 합집합에 T1 보조 실행 확인 목록 전체를 더한 것으로 대체합니다.
      - 권장 이유: 프로필 inventory 변경이 역할 grep에 걸리지 않는 설치 테스트까지 영향을 줍니다. 보조 grep에서 `agents/arc-`를 참조하는 파일이 20개 넘게 나왔습니다.
+   - (v6, PJ29) 최종 검증 후속 수정: `tests/node/manifest.test.mjs`의 `descriptor-verifies bytes and mutable model inputs` 프로필 수 기대값 5 → 6(값만), `tests/node/fixtures/instruction-contracts.json`의 `protected` 해시 8개(T4 파일). 수정 뒤 대상 테스트와 깨끗한 worktree의 `manifest.test.mjs`를 다시 확인하고 후속 커밋 1개로 만듭니다.
 2. **최종 Reviewer 1회**(J29, spec O-4)
    - 시점: plan 1과 plan 2의 모든 task가 수락되고, required Tester와 final-mode Tester가 끝난 뒤
    - 범위: 계획 문서 커밋부터 최종 HEAD까지의 전체 변경
@@ -636,6 +637,7 @@
 | PJ26 | (v3) T2는 `plan.test.mjs` 렌더링 다이제스트 8개를 최종 상태에서 갱신하고, Step 7에서 `plan`·`install-mode`를 실행 | 관리 블록·표식 제거가 렌더링 프로필을 바꿈(plan 1 v2와 같은 원인), 사용자 "v3 개정 승인" |
 | PJ27 | (v4) T2 변경으로 깨지는 기대값 고정 테스트 3개(`test_harness_contract.py`, `grok-platform`, `platform-registry`)는 T2에서 기대값만 갱신 | 치환 8, 규칙 수 증가, PJ25 표식 제거의 직접 결과. T2 실행 중 발견(사용자 "v4 개정 승인") |
 | PJ28 | (v5) `role.orchestrator-boundary` 첫 문장을 T4에서 바꾸고 생성물·기대값을 갱신 | spec v4. 규칙이 SKILL.md 관리 블록에 투영되어 본문 수정만으로는 AC2-08 불가. T4 실행 중 발견(사용자 "개정 승인") |
+| PJ29 | (v6) 최종 검증 후속 수정으로 `manifest.test.mjs` 프로필 수 기대값만 갱신 | 6프로필의 직접 결과. 사용자 checkout의 무시 파일 때문에 생긴 환경 실패가 이 실패를 가렸음(사용자 "v6 개정 승인") |
 
 ## 열린 결정
 
