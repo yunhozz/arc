@@ -11713,6 +11713,81 @@
       "origin": [
         "docs/superpowers/plans/2026-11-27-harness-doc-parity.md (T6, user-approved 2026-11-27)"
       ]
+    },
+    {
+      "id": "RP-811",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Report a finding only when you can give both a file:line or page/source reference and a concrete failure scenario: which input or condition yields which wrong result. Report an item lacking either as a question, outside the finding count; DO NOT state numeric confidence.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-812",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Zero substantive findings is a valid result; state it plainly and DO NOT pad findings with minor items. Style preference is not a finding; only violations of criteria or project rules are.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-813",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tag each finding with one severity: `critical` (data loss, security breach, approval/permission/policy-boundary bypass or an unmet core criterion), `high` (an unmet criterion or a common-path malfunction), `medium` (an edge-condition malfunction or a contract mismatch with maintenance risk) or `low` (a local correctness or clarity issue).",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-814",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Within the changed scope, check only applicable security items: shell, path, query or template injection and input validation; path escape and symlinks; secrets in logs, errors or stored output; authorization or permission bypass; unsafe deserialization or dynamic execution; new external request targets or dependencies.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-815",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Check for silent failures: empty catches or swallowed errors, ignored return values or unhandled promise rejections, errors replaced by defaults or empty results, failures reported as success, missing exit-code propagation and unreported partial completion.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
     }
   ]
 }

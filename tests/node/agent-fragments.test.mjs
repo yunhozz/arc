@@ -1,9 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import pins from './fixtures/rule-pins.json' with { type: 'json' };
 
 const root = new URL('../../', import.meta.url);
 const read = (path) => readFile(new URL(path, root));
+const pinText = (id) => {
+  const rule = pins.rules.find((r) => r.id === id);
+  assert.ok(rule, id);
+  return rule.text;
+};
+const fragmentText = (registry, id) => registry.fragments.find((f) => f.id === id).text;
+
+test('reviewer review steps add evidence, zero-finding, severity, security and silent-failure bullets after the findings bullet', async () => {
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  const lines = fragmentText(registry, 'reviewer.review-steps').split('\n');
+  const indexes = ['RP-811', 'RP-812', 'RP-813', 'RP-814', 'RP-815']
+    .map((id) => lines.findIndex((line) => line === `- ${pinText(id)}`));
+  assert.ok(indexes[0] > 0, 'RP-811 bullet missing');
+  assert.ok(lines[indexes[0] - 1].startsWith('- Return actionable findings'));
+  assert.deepEqual(indexes, indexes.map((_, i) => indexes[0] + i));
+});
+
+test('reviewer review steps carry no verdict wording or retired zero-findings sentence', async () => {
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  const text = fragmentText(registry, 'reviewer.review-steps');
+  assert.doesNotMatch(text, /\b(?:approve[sd]?|warn(?:s|ing)?|block(?:s|ed|ing)?|verdict)\b/i);
+  assert.ok(!text.includes('State when no substantive findings exist'));
+});
 
 test('expands all approved profile templates to their independently recorded original bytes', async () => {
   let renderer;

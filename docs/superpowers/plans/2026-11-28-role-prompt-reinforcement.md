@@ -2,7 +2,12 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-- 문서 버전: v1 (Planner 첫 초안 + Orchestrator 검토: spec 참조를 v2로 갱신)
+- 문서 버전: v2
+
+| 버전 | 내용 | 승인 |
+|---|---|---|
+| v1 | Planner 첫 초안 + Orchestrator 검토 | 2026-11-28 결합 승인 |
+| v2 | `tests/node/plan.test.mjs`의 `renderingBaseline` 해시 8개 갱신을 T1–T3 파일 범위와 단계에 추가(P1-T1 실행 중 발견한 누락, mechanical) | 2026-11-28 사용자 "v2 개정 승인" |
 
 **Goal:** `lib/prompts/agent-fragments.json`의 세 조각에 ECC 참고 지침을 넣어 4개 플랫폼의 Reviewer, Tester, Implementer 렌더링 프로필에 반영합니다. 세 조각은 `reviewer.review-steps`, `tester.verification-steps`, `implementer.execution-steps`입니다.
 
@@ -59,6 +64,7 @@
 | `tests/node/fixtures/rule-pins.json` | 변경(RP-811–RP-823 추가, 기존 항목 불변) | 새 문구 고정, C3 |
 | `tests/node/agent-fragments.test.mjs` | 변경(배치·금지어 테스트 추가) | AC1-01–AC1-03 배치와 금지 |
 | `tests/node/fixtures/installed-layout-golden.json` | 변경(생성기 재생성, 역할마다 8개 해시) | 렌더링 결과 해시(PJ5, spec v2 §10) |
+| `tests/node/plan.test.mjs` | 변경(`renderingBaseline` 해시 8개만, 각 task) | 설치 계획 전체 해시 고정값(`:225-246`)이 프로필 렌더링을 포함함(v2) |
 | `tests/node/rule-pins.test.mjs`, `test-scope-contract.test.mjs`, `manifest.test.mjs`, `installed-layout-golden.test.mjs` | 변경 없음 | 기존 검사가 새 고정값과 fixture를 그대로 읽음 |
 | `tests/test_harness_contract.py`, `tests/test_claude_payload.py` | 변경 없음 | 기존 계약이 새 문구와 충돌하지 않음. 실행만 함 |
 | `lib/prompts/render.mjs` | 변경 없음 | 조각 ID와 targets 불변 |
@@ -92,12 +98,13 @@
 
    - 기대값: 종료 코드 0
 3. `git diff --name-only 0ca7925576fb1c69f7f03d2a912db8124014745e`
-   - 기대값: 다음 5개만 나옵니다. 명세·계획 문서는 따로 셉니다.
+   - 기대값: 다음 6개만 나옵니다. 명세·계획 문서는 따로 셉니다.
      - `MANIFEST.sha256`
      - `lib/prompts/agent-fragments.json`
      - `tests/node/agent-fragments.test.mjs`
      - `tests/node/fixtures/installed-layout-golden.json`
      - `tests/node/fixtures/rule-pins.json`
+     - `tests/node/plan.test.mjs`
 
 ## 고정값 항목 형식(T1–T3 공통)
 
@@ -128,6 +135,7 @@
 - Modify: `tests/node/fixtures/rule-pins.json`(RP-811–RP-815 추가)
 - Modify: `tests/node/agent-fragments.test.mjs`(테스트 2개와 고정값 import 추가)
 - Modify(생성): `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+- Modify: `tests/node/plan.test.mjs`(`renderingBaseline` 해시 8개만, v2)
 - 변경 없음: Global Constraints와 파일 표의 "변경 없음" 항목
 
 **Predecessors:** 없음. 시작 HEAD는 계획 문서 커밋 뒤의 HEAD이고, 코드 기준은 `0ca79255`입니다.
@@ -215,18 +223,19 @@
   - 다른 줄이 있으면 `--write` 전에 멈추고 보고합니다.
   - 8줄만 나오면 `node tests/node/fixtures/installed-layout.mjs --write`를 실행합니다.
   - `build/native`가 없어 실행할 수 없으면 환경 차단으로 보고합니다.
+- [ ] **Step 5b: 설치 계획 해시 갱신(v2).** golden `--diff`가 기대한 8줄만 보였을 때에만, `node --test tests/node/plan.test.mjs`의 `preserves public rendering baseline` 8개 실패가 보고한 actual digest로 `tests/node/plan.test.mjs`의 `renderingBaseline` 값 8개만 바꿉니다. 키, 다른 줄, 다른 테스트는 바꾸지 않습니다. 다른 테스트가 새로 실패하거나 8개 외의 키가 바뀌면 멈추고 보고합니다.
 - [ ] **Step 6: 통과 확인.** "공통 관련 테스트"의 명령을 모두 실행합니다.
   - 기대값: Node 전부 PASS, `check:manifest` 통과
   - Python 실패 이름 집합은 Step 0과 같아야 합니다.
 - [ ] **Step 7: AC1-05 공통 확인.** 1–3을 실행합니다.
-  - 기대값: 종료 코드 0과 파일 5개 목록
+  - 기대값: 종료 코드 0과 파일 6개 목록
   - 추가로 문장 수를 보고합니다. 추가 7문장, 삭제 1문장이면 J17을 지킨 것입니다.
 - [ ] **Step 8: 보고.** 바뀐 파일, 각 명령의 결과, Step 0과의 비교, 제한(행동 준수는 검증하지 않음)을 보고합니다.
 - **Task 검증(수락 전 필수):** fresh Tester가 `mode: task`로 위 관련 테스트와 AC1-05 확인을 독립적으로 다시 실행하고, AC1-01·AC1-04(Reviewer)·AC1-05·AC1-06을 판정합니다. 보류 조건은 새 실패가 있거나 golden 변화 범위를 벗어난 경우입니다.
 - **커밋(Orchestrator, 수락 뒤):**
 
   ```bash
-  git add lib/prompts/agent-fragments.json MANIFEST.sha256 tests/node/agent-fragments.test.mjs tests/node/fixtures/rule-pins.json tests/node/fixtures/installed-layout-golden.json
+  git add lib/prompts/agent-fragments.json MANIFEST.sha256 tests/node/agent-fragments.test.mjs tests/node/fixtures/rule-pins.json tests/node/fixtures/installed-layout-golden.json tests/node/plan.test.mjs
   git commit -m "feat(prompts): Reviewer 지적 성립 조건과 심각도·점검표 추가"
   ```
 
@@ -241,8 +250,9 @@
 - Modify: `tests/node/fixtures/rule-pins.json`(RP-816–RP-819 추가)
 - Modify: `tests/node/agent-fragments.test.mjs`(테스트 1개 추가)
 - Modify(생성): `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+- Modify: `tests/node/plan.test.mjs`(`renderingBaseline` 해시 8개만, v2)
 
-**Predecessors:** T1 수락·커밋. 이유는 같은 파일 5개를 고치기 때문입니다(PJ1).
+**Predecessors:** T1 수락·커밋. 이유는 같은 파일 6개를 고치기 때문입니다(PJ1).
 
 **Acceptance criteria:**
 - AC1-02: RP-816–RP-819가 조각 안에 있습니다. 기존 고정값 RP-488, RP-490, RP-491이 계속 통과합니다(재실행 기본 3회 보존).
@@ -321,6 +331,7 @@
 - Modify: `tests/node/fixtures/rule-pins.json`(RP-820–RP-823 추가)
 - Modify: `tests/node/agent-fragments.test.mjs`(테스트 1개 추가)
 - Modify(생성): `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+- Modify: `tests/node/plan.test.mjs`(`renderingBaseline` 해시 8개만, v2)
 
 **Predecessors:** T2 수락·커밋(PJ1)
 
@@ -397,7 +408,7 @@ When assigned build, type or lint errors, apply only the minimal diff at the loc
   - `node scripts/update-runtime-assets.mjs --check`
   - 뒤의 두 개는 계획 1에서 바뀌지 않았다는 증거입니다.
 - **task 사이 파일 겹침:**
-  - T1–T3이 모두 같은 5개 파일을 고칩니다: `lib/prompts/agent-fragments.json`, `MANIFEST.sha256`, `tests/node/fixtures/rule-pins.json`, `tests/node/agent-fragments.test.mjs`, `tests/node/fixtures/installed-layout-golden.json`.
+  - T1–T3이 모두 같은 6개 파일을 고칩니다: `lib/prompts/agent-fragments.json`, `MANIFEST.sha256`, `tests/node/fixtures/rule-pins.json`, `tests/node/agent-fragments.test.mjs`, `tests/node/fixtures/installed-layout-golden.json`, `tests/node/plan.test.mjs`.
   - 각 task의 관련 테스트 명령이 앞 task의 고정값과 테스트를 포함하므로, task 안에서 자동으로 다시 확인됩니다.
   - 계획 2도 `agent-fragments.json`, `MANIFEST.sha256`과 golden fixture를 다시 고칠 가능성이 높습니다. 그러면 합산 final 검증에서 위 테스트를 다시 확인해야 합니다.
 - **trigger 판단:** 공유 계약 fixture(`rule-pins.json`, golden)가 여러 task에서 다시 바뀌므로, 이 fixture에 의존하는 테스트 재실행이 필요합니다. 최종 판정은 계획 2의 final 검증 brief에서 Orchestrator가 `verification.md` 기준으로 확정합니다.
@@ -406,7 +417,7 @@ When assigned build, type or lint errors, apply only the minimal diff at the loc
 
 | ID | 판단 | 이유 |
 |---|---|---|
-| PJ1 | task 3개(역할별), T1→T2→T3 순서 | 역할마다 독립적으로 거절할 수 있음. 같은 파일 5개를 고치므로 순서대로 진행 |
+| PJ1 | task 3개(역할별), T1→T2→T3 순서 | 역할마다 독립적으로 거절할 수 있음. 같은 파일 6개를 고치므로 순서대로 진행 |
 | PJ2 | 영어 문구 원문과 배치를 계획에서 확정(Reviewer는 두 번째 bullet 뒤 5개 bullet, Tester는 step 3·5 끝, Implementer는 step 6 끝), 번호 재부여 없음 | 고정값은 정확히 일치해야 함. 기존 고정값과 step 4 줄 시작 검사를 보호함 |
 | PJ3 | 새 문구의 단언은 `rule-pins.json` RP-811–RP-823으로 함 | C3. 다른 테스트 파일에 고정값 문구를 적지 못함(`rule-pins.test.mjs:128`). 4개 플랫폼 렌더링 검사(AC1-04)를 그대로 재사용 |
 | PJ4 | 배치·금지어 테스트는 `agent-fragments.test.mjs`에 두고 `pinText`로 참조 | 표식·순서 검사가 이미 이 파일에 있음. 문구 중복 금지 |
@@ -418,6 +429,7 @@ When assigned build, type or lint errors, apply only the minimal diff at the loc
 | PJ10 | 고정값 category는 `role-boundary`, origin은 `docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (Tn, AC1-0x)` | 기존 계획 출처 형식 |
 | PJ11 | 명세·계획 문서는 task 커밋에 넣지 않음 | Orchestrator의 문서 커밋 규칙 소관 |
 | PJ12 | 계획 1 끝에 final 모드 Tester를 따로 두지 않고 계획 2의 final 검증에 합침 | O-4, J29. 최종 Reviewer가 하나이므로 final 검증 시점도 하나 |
+| PJ14 | `plan.test.mjs` `renderingBaseline`은 golden `--diff` 확인 뒤 관찰된 digest로 갱신(v2) | 해시는 렌더링 결과에서 결정됨. golden diff가 변화 범위를 독립적으로 제한함 |
 | PJ13 | T2(증거 파일 위치)는 `temporary-write` 용어를 명세(J11) 그대로 인용 | 기존 권한 범위를 새로 정의하지 않음 |
 
 열린 결정: 없음.
