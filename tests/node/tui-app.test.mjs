@@ -374,7 +374,7 @@ test('all screen types use contextual compact hints while retaining existing nav
  const{createTuiInterface}=await load();const session=terminal([back,back,back,back,back]);const ui=createTuiInterface(session);
  for(const action of [()=>ui.menu('Configure',['Configure','Status']),()=>ui.text('Concurrent subagents','5'),()=>ui.page('Result',['Exit code: 0']),()=>ui.page('Operation unavailable',['fixture failure'])])await assert.rejects(action,{code:'ARC_TUI_HOME'});await ui.busy(async()=>({code:0}));
  const hints=Object.fromEntries(session.screens.map(screen=>[screen.title,screen.hint]));
- assert.equal(hints.Configure,'↑/↓: Select · Enter Continue · Esc Home');assert.equal(hints['Concurrent subagents'],'↑/↓: Select · Type/Paste Input · Backspace Delete · Enter Continue · Esc Home');assert.equal(hints.Result,'↑/↓: Scroll · Enter Back · Esc Home');assert.equal(hints['Operation unavailable'],'↑/↓: Scroll · Enter Back · Esc Home');assert.equal(hints.Working,'Ctrl+C Interrupt');
+ assert.equal(hints.Configure,'↑/↓ Select · Enter Continue · Esc Home');assert.equal(hints['Concurrent subagents'],'↑/↓ Select · Type/Paste Input · Backspace Delete · Enter Continue · Esc Home');assert.equal(hints.Result,'↑/↓ Scroll · Enter Back · Esc Home');assert.equal(hints['Operation unavailable'],'↑/↓ Scroll · Enter Back · Esc Home');assert.equal(hints.Working,'Ctrl+C Interrupt');
 });
 
 for(const ending of [enter,back])test('Status preserves ordered information and returns home without operations on '+ending.name,async()=>{
@@ -412,6 +412,11 @@ test('idle Escape reaches home from every nested lifecycle screen without execut
 
 test('common Back follows the last action without a spacer',async()=>{const{createTuiInterface}=await load();for(const events of [[...down(2),enter],[{name:'up'},enter]]){const session=terminal(events),rows=['One','Two'];assert.equal(await createTuiInterface(session).menu('Target',rows,{backRow:true}),null);assert.deepEqual(rows,['One','Two']);assert.deepEqual(session.screens.at(-1).rows,['One','Two','Back']);assert.ok(session.screens.every(s=>s.rows[s.selected]!==''));}const session=terminal([{name:'up'},{name:'up'},enter]);assert.equal(await createTuiInterface(session).menu('Target',['One','Two'],{backRow:true}),1);});
 test('interface exposes only menu text page busy and renderer has no confirmation contract',async()=>{const{createTuiInterface}=await load();assert.deepEqual(Object.keys(createTuiInterface(terminal([]))).sort(),['busy','menu','page','text']);});
+test('ordinary page renders its compact row position',async()=>{
+ const{createTuiInterface}=await load(),session=terminal([enter]);
+ assert.equal(await createTuiInterface(session).page('Result',['One','Two','Three']),true);
+ assert.equal(session.screens[0].position,'1-3/3');
+});
 test('ordinary page scrolls wraps escaped text and Enter returns without Back rows',async()=>{const{createTuiInterface}=await load();const session=terminal([...down(50),enter]);session.viewport=()=>({columns:24,rows:8});assert.equal(await createTuiInterface(session).page('Result',['note\x1b[2J',...Array.from({length:20},(_,i)=>'row'+i)]),true);assert.ok(session.screens.some(s=>s.rows.includes('row19')));assert.ok(session.screens.every(s=>!s.rows.includes('Back')));assert.ok(session.screens[0].rows.includes('note\\x1b[2J'));});
 
 for(const platform of [0,1])test('Settings target '+platform+' executes only settings once',async()=>{const{runTui}=await load();const session=terminal([...down(2),enter,...down(platform),enter,{name:'up'},enter,enter,back]);const prepared={kind:'uninstall'};let preparations=0,executions=0;await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async(c,o)=>{preparations++;assert.deepEqual(o,{kind:'uninstall',target:['claude','codex'][platform],removeCli:false});return prepared;},executeOperation:async(c,p)=>{executions++;assert.equal(p,prepared);return{code:0,results:[]};}}});assert.equal(preparations,1);assert.equal(executions,1);assert.deepEqual(session.screens.find(s=>s.title==='Uninstall').rows,['Claude','Codex','Gemini  (not installed)','Grok  (not installed)','Everything (incl. CLI)','Back']);assert.ok(session.screens.some(s=>s.rows[0]===`Remove ARC from ${['Claude','Codex'][platform]}?`&&s.rows.includes('Remove')));assert.ok(!session.screens.some(s=>s.rows.includes('Both targets')));});
@@ -422,7 +427,7 @@ test('concise lifecycle result rows preserve diagnostics without rollback',async
 test('custom editor keeps long model choices selectable at 40 columns',async()=>{
  const model='fixture-'+('x'.repeat(200)),catalog={platform:'codex',pairs:[{model,effort:'medium'}]};let calls=0;
  const result=await selectCatalogPair({roleName:'Scouter',current:{model,effort:'medium'},catalog,ui:{menu:async(title,rows,options)=>{
-  calls++;const state={selected:0,columns:40,rows:18},body=options.renderBody(state);assert.equal(renderScreen({title,rows:body.rows,notices:body.notices,selected:body.selected,compactFooter:body.compactFooter},{columns:40,rows:18}).selectionEnabled,true);let detail='';for(let page=0;page<body.detailPages;page++){const frame=options.renderBody(state);detail+=frame.notices.slice(0,frame.notices.findIndex(row=>row.startsWith('←/→: Details'))).join('');options.onHorizontal({...state,direction:'right'});}assert.ok(detail.includes(model));return 0;
+  calls++;const state={selected:0,columns:40,rows:18},body=options.renderBody(state);assert.equal(renderScreen({title,rows:body.rows,notices:body.notices,selected:body.selected,compactFooter:body.compactFooter},{columns:40,rows:18}).selectionEnabled,true);let detail='';for(let page=0;page<body.detailPages;page++){const frame=options.renderBody(state);detail+=frame.notices.slice(0,frame.notices.findIndex(row=>row.startsWith('←/→ Details'))).join('');options.onHorizontal({...state,direction:'right'});}assert.ok(detail.includes(model));return 0;
  },page:async()=>assert.fail('unexpected page')}});assert.deepEqual(result,{model,effort:'medium'});assert.equal(calls,2);
 });
 
@@ -587,7 +592,7 @@ test('app loads current composite config and prepares diagram snapshot under bus
 });
 
 test('menu uses the checklist navigation hint',async()=>{
- const{createTuiInterface}=await load(),session=terminal([enter]);assert.equal(await createTuiInterface(session).menu('Hosts',['Claude'],{hint:'checklist'}),0);assert.equal(session.screens[0].hint,'↑/↓: Select · Enter Toggle · Esc Home');
+ const{createTuiInterface}=await load(),session=terminal([enter]);assert.equal(await createTuiInterface(session).menu('Hosts',['Claude'],{hint:'checklist'}),0);assert.equal(session.screens[0].hint,'↑/↓ Select · Enter Toggle · Esc Home');
 });
 for(const wordmark of [false,true])test('menu frame ticks preserve an independent blink period with wordmark '+wordmark,async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const{createTuiInterface}=await load(),session=terminal([]),states=[];let resolveEvent;session.frameMs=80;session.motion=true;session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});

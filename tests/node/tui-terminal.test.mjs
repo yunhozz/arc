@@ -204,8 +204,8 @@ test('a menu without rowTones emits the exact 375b77c9 frame in every color mode
   io.session.dispose();
   const paint=(params,text)=>params?sgr(params)+text+reset:text;
   const hintLine=hint&&hint!==separator
-   ? sgr(hint)+'↑/↓: Select'+sgr(separator)+' · '+sgr(hint)+'Enter Con'+reset
-   : paint(hint,'↑/↓: Select · Enter Con');
+   ? sgr(hint)+'↑/↓ Select'+sgr(separator)+' · '+sgr(hint)+'Enter Cont'+reset
+   : paint(hint,'↑/↓ Select · Enter Cont');
   const selectedLine=selected?sgr(selected)+'> Watch'+sgr(pad)+' '.repeat(16)+reset:'> Watch'+' '.repeat(16);
   const rows=[paint(title,'Menu'),selectedLine,'  Other','  ','  '+paint(back,'Back'),'',paint(rule,'─'.repeat(23)),hintLine];
   const expected='\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?2026h'

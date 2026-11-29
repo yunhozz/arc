@@ -10,15 +10,15 @@ test('renderer escapes injected terminal controls in every user-visible field',(
 });
 test('shared hints exactly describe menu, page, input and busy controls',()=>{
  assert.equal(typeof api.navigationHint,'function');
- assert.equal(api.navigationHint('menu'),'↑/↓: Select · Enter Continue · Esc Home');
- assert.equal(api.navigationHint('menu',{backLabel:'exit'}),'↑/↓: Select · Enter Continue · Esc Exit');
- assert.equal(api.navigationHint('menu',{horizontal:true}),'↑/↓: Select · ←/→: Change · Enter Continue · Esc Home');
- assert.equal(api.navigationHint('menu',{horizontal:true,backLabel:'exit'}),'↑/↓: Select · ←/→: Change · Enter Continue · Esc Exit');
- assert.equal(api.navigationHint('page'),'↑/↓: Scroll · Enter Back · Esc Home');
- assert.equal(api.navigationHint('text'),'↑/↓: Select · Type/Paste Input · Backspace Delete · Enter Continue · Esc Home');
+ assert.equal(api.navigationHint('menu'),'↑/↓ Select · Enter Continue · Esc Home');
+ assert.equal(api.navigationHint('menu',{backLabel:'exit'}),'↑/↓ Select · Enter Continue · Esc Exit');
+ assert.equal(api.navigationHint('menu',{horizontal:true}),'↑/↓ Select · ←/→ Change · Enter Continue · Esc Home');
+ assert.equal(api.navigationHint('menu',{horizontal:true,backLabel:'exit'}),'↑/↓ Select · ←/→ Change · Enter Continue · Esc Exit');
+ assert.equal(api.navigationHint('page'),'↑/↓ Scroll · Enter Back · Esc Home');
+ assert.equal(api.navigationHint('text'),'↑/↓ Select · Type/Paste Input · Backspace Delete · Enter Continue · Esc Home');
  assert.equal(api.navigationHint('busy'),'Ctrl+C Interrupt');
- assert.equal(api.navigationHint('checklist'),'↑/↓: Select · Enter Toggle · Esc Home');
- assert.equal(api.navigationHint('checklist',{backLabel:'exit'}),'↑/↓: Select · Enter Toggle · Esc Exit');
+ assert.equal(api.navigationHint('checklist'),'↑/↓ Select · Enter Toggle · Esc Home');
+ assert.equal(api.navigationHint('checklist',{backLabel:'exit'}),'↑/↓ Select · Enter Toggle · Esc Exit');
 });
 test('detail wrapping preserves every escaped character without horizontal truncation',()=>{
  assert.equal(typeof api.wrapDetailRows,'function');const source='/tmp/'+('long/').repeat(30)+'END\x1b[2J\rnote';const lines=api.wrapDetailRows([source],24);
@@ -37,7 +37,7 @@ test('detail wrapping breaks words only when necessary and preserves hanging ind
 test('responsive footer remains outside selectable rows',()=>{for(const columns of [40,80,120]){const screen={title:'Menu',rows:['One','Two'],selected:1};const result=api.renderScreen(screen,{columns,rows:24});const lines=result.text.split('\n');assert.equal(lines.at(-3),'');assert.equal(lines.at(-2),'─'.repeat(columns-1));assert.equal(screen.rows.length,2);assert.equal(result.selectionEnabled,true);}});
 test('footer reserves space and blocks hidden selected actions',()=>{assert.equal(api.renderScreen({title:'Menu',rows:['Apply'],selected:0},{columns:80,rows:4}).selectionEnabled,false);});
 
-test('small viewport pins footer and blocks hidden actions',()=>{const result=api.renderScreen({title:'Menu',rows:['Required information','Apply'],selected:1},{columns:100,rows:4});assert.equal(result.selectionEnabled,false);assert.equal(result.text.split('\n').at(-1),'↑/↓: Select · Enter Continue · Esc Home');assert.equal(result.text.split('\n').at(-2),'─'.repeat(99));});
+test('small viewport pins footer and blocks hidden actions',()=>{const result=api.renderScreen({title:'Menu',rows:['Required information','Apply'],selected:1},{columns:100,rows:4});assert.equal(result.selectionEnabled,false);assert.equal(result.text.split('\n').at(-1),'↑/↓ Select · Enter Continue · Esc Home');assert.equal(result.text.split('\n').at(-2),'─'.repeat(99));});
 
 test('renderer returns selection safety without Review confirmation API or warning',()=>{const result=api.renderScreen({title:'Settings',rows:['Apply'],selected:0},{columns:80,rows:4});assert.equal('applyEnabled' in result,false);assert.equal(result.selectionEnabled,false);assert.doesNotMatch(result.text,/Resize terminal to review/);});
 
@@ -79,7 +79,7 @@ test('selected row is one contiguous run with a padded tail',()=>{
 });
 test('hint segments and separators are separate runs',()=>{
  const result=api.renderScreen({title:'Menu',position:'1-2/3'}),lines=result.text.split('\n'),runs=result.styles.find(style=>style.line===lines.length-1).runs;
- assert.deepEqual(runs.map(run=>[lines.at(-1).slice(run.from,run.to),run.role,run.fg]),[['↑/↓: Select','hint',[150,170,160]],[' · ','hintSep',[70,95,85]],['Enter Continue','hint',[150,170,160]],[' · ','hintSep',[70,95,85]],['Esc Home','hint',[150,170,160]]]);
+ assert.deepEqual(runs.map(run=>[lines.at(-1).slice(run.from,run.to),run.role,run.fg]),[['↑/↓ Select','hint',[150,170,160]],[' · ','hintSep',[70,95,85]],['Enter Continue','hint',[150,170,160]],[' · ','hintSep',[70,95,85]],['Esc Home','hint',[150,170,160]]]);
  assert.deepEqual(result.styles.find(style=>style.line===1).runs,[{from:0,to:5,role:'position',fg:[110,130,120]}]);
 });
 test('title uses a bold mint run on inner screens',()=>{
