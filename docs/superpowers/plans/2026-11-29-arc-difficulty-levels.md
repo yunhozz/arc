@@ -48,7 +48,7 @@
 ## 사전 조건
 
 - P-0 (완료, Orchestrator 조회 2026-11-29): 아래 "소비자 조회 결과" 참조.
-- P-1: HEAD `327996c81778c061605090278449b787cf92ef0a`에서 fresh Tester `mode: baseline`. 대상: T1 Node 집중 묶음, `tests/node/manifest.test.mjs`, `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests`. Python 실패 목록을 기록한다(의도된 기준선 약 36건).
+- P-1 (참고용, T1 선행 조건 아님): 원본 checkout(`master` `327996c8`)에서 fresh Tester `mode: baseline`이 T1 Node 집중 묶음, Python 전체, 전체 Node 회귀를 T1과 병렬로 측정한다(사용자 승인 2026-11-29). 결과는 참고 자료이며 실패 분류를 대신하지 않는다. 실패 분류는 verification의 **Baseline** 절차를 따른다: diff 정적 검사로 관련 여부를 판단하고, 관련 있거나 판단할 수 없는 실패만 `.git/arc/base/arc-difficulty-tiers` base worktree에서 그 테스트만 다시 돌린다.
 - P-2: worktree에 `build/native`가 없다(원본 checkout `/Users/yunho/Desktop/project/arc/build/native`에는 `darwin-arm64`, `index.json`이 있음). `build/`는 `.gitignore:4`로 무시된다. Orchestrator가 원본의 `build/native`를 worktree의 같은 경로로 복사한 뒤 P-1을 실행한다. 추적 파일은 바뀌지 않는다. `node_modules`도 없으므로, `smol-toml` 등에 의존하는 테스트가 baseline에서 환경 실패하면 기준선 실패로 기록하고 집중 묶음에서 제외 여부를 보고한다.
 
 ## 소비자 조회 결과 (P-0)
@@ -69,7 +69,7 @@
 
 **목표:** 단계 표, U1–U5, A1–A2, 분류 순서, 브리핑, Small 흐름, Full Auto 행을 공통 문서와 네 플랫폼에 반영하고, 같은 작업에서 고정 문자열·manifest·golden을 맞춘다. 문장이 바뀌면 고정 문자열·manifest·golden 검사가 바로 깨지므로 나눌 수 없다.
 
-**선행:** P-1, P-2
+**선행:** P-2
 
 **Files (변경):**
 
@@ -79,12 +79,12 @@
      - 단계 표 `| ID | Name | Entry conditions (all) | Flow |`: 위 요약 표 7행을 영어로 옮긴다. 뜻풀이는 브리핑 규칙에만 둔다.
      - Change unit: U1–U5와 "Ten locations meeting U1–U5 are one change; two locations needing different edits are two."
      - Architectural entry: A1, A2와 "Without A1/A2, high risk does not raise to L6; risk sets verification strength only."
-     - Classification order: 위 (1)–(5). (4)에는 F1–F8 판정 의미를 바꾸지 않는다는 문장과 `handoff.md#handoff-fast-gate` 링크를 넣는다.
+     - Classification order: 위 (1)–(5). (4)에는 F1–F8 판정 의미를 바꾸지 않는다는 문장과 `handoff.md#orchestrator-direct-path-for-small-tasks` 링크를 넣는다(`handoff-fast-gate` id는 `handoff-common.md`에만 있어 플랫폼 `handoff.md`에서 풀리지 않는다).
      - Briefing: Pre-action gate record 줄 바로 아래에 출력 언어로 쓴다. 항목은 Level(name and gloss, no L-number) / Basis / Why not the lower level / Why not the higher level(levels named by name) / Scope(files, criteria, checks; for Small, agreeing approves this scope). 설계 전 L4/L5 미확정이면 `Scoped–Planned` pending design. 단계가 바뀌면 새 브리핑. 한국어 출력 예시 블록: `난이도: Small (소규모 변경)` / `근거: …` / `아래 단계가 아닌 이유: 동작이 바뀜 (Direct는 위험이 낮은 경우만 허용)` / `위 단계가 아닌 이유: …` / `범위: … — 동의하면 이 범위로 승인`.
      - Records: `path` 값과 브리핑은 이름만 쓴다. 그 밖의 정식 기록은 ID+이름(J10). 올릴 때 충족하지 못한 조건 ID를 기록한다.
    - :37 → `Before dispatching a drafting role, evaluate F1–F8 direct-path eligibility, Small eligibility under [difficulty levels](#difficulty-levels) and Bounded plan-omission eligibility independently.`(뒷문장 유지)
    - :50 → `Bounded keeps its design approval; Spike, the direct path (F1–F8), Small and non-behavior paths are unchanged.`
-   - :62 끝 문장 → `Direct path uses scope record only; Small uses its agreed briefing scope only ([difficulty levels](#difficulty-levels)).`
+   - :62 끝 문장 → `Direct path uses scope record only. Small uses its agreed briefing scope only ([difficulty levels](#difficulty-levels)).`(`Direct path uses scope record only.`는 `rule-pins.json` RP-205가 마침표까지 고정하므로 그대로 둔다)
    - :64 → `Bounded skips only for one change unit (U1, U4 and U5 under [difficulty levels](#difficulty-levels)), no dependent stages/cross-component shared state/lifecycle/integration-order concerns and one verification path.`(뒷부분 유지)
    - :65 → `Record dependencies/depth reasons; also post the difficulty level, design path, depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.`(뒷부분 유지)
    - :66 끝에 `Small Implementer starts need the agreed briefing scope as their scope approval and the same gates.`
@@ -128,13 +128,13 @@
 - [ ] 4. `node scripts/update-manifest.mjs` 후 `node scripts/update-manifest.mjs --check` → PASS, `node --test tests/node/manifest.test.mjs` → PASS
 - [ ] 5. `node tests/node/fixtures/installed-layout.mjs --diff`: 16개 조합에서 `skills/arc/SKILL.md`, `skills/arc/references/{planning,handoff,planning-common,handoff-common,coordination-common,verification-common}.md`와 manifest 관련 항목만 바뀌어야 한다. 그 밖의 파일이 나오면 멈추고 보고한다. 확인 후 `--write`, `node --test tests/node/installed-layout-golden.test.mjs` → PASS
 - [ ] 6. `node scripts/update-role-policy.mjs --check` → PASS
-- [ ] 7. `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_arc_policy tests.test_claude_payload tests.test_harness_contract` → P-1 기준선 대비 새 실패 0건
+- [ ] 7. `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest tests.test_arc_policy tests.test_claude_payload tests.test_harness_contract` → 새 실패 0건(분류는 verification **Baseline** 절차)
 
 **완료 기준:**
 - C1: 단계 표 7행, U1–U5, A1–A2, 분류 순서 1–5, 브리핑 규칙(L번호 없음, `Scoped–Planned` 표기, `path`는 이름만)이 `planning-common.md#difficulty-levels`에 있다. 네 플랫폼 `planning.md`에 가리키는 문단과 Full Auto 행이 같은 문장으로 있다.
 - C2: SKILL.md, handoff.md, planning.md 편집 부분이 네 플랫폼에서 같은 바이트다(위치 차이만 허용).
 - C3: 관리 구역, 런타임, `role-policy.json`, `agent-fragments.json`이 바뀌지 않았다.
-- C4: 위 Node·Python 검사와 manifest·role-policy·golden 검사가 통과한다. Python은 기준선 대비 새 실패가 없다.
+- C4: 위 Node·Python 검사와 manifest·role-policy·golden 검사가 통과한다. Python은 새 실패가 없다(분류는 verification **Baseline** 절차).
 
 **필요한 검사와 증거:** fresh Tester `mode: task`가 3–7단계를 다시 돌리고, `git diff --stat`이 위 Files 목록 안에 있는지, 네 플랫폼 문장이 같은지, golden `--diff` 결과를 확인한다.
 
@@ -168,7 +168,7 @@
 
 ## 최종 검증
 
-- 집중 묶음: `node --test tests/node/rule-pins.test.mjs tests/node/run-mode-contract.test.mjs tests/node/composite-instructions.test.mjs tests/node/instruction-layout.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/test-scope-contract.test.mjs tests/node/manifest.test.mjs`, `node scripts/update-manifest.mjs --check`, `node scripts/update-role-policy.mjs --check`, `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests`(P-1 기준선 대비 새 실패 0건).
+- 집중 묶음: `node --test tests/node/rule-pins.test.mjs tests/node/run-mode-contract.test.mjs tests/node/composite-instructions.test.mjs tests/node/instruction-layout.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/test-scope-contract.test.mjs tests/node/manifest.test.mjs`, `node scripts/update-manifest.mjs --check`, `node scripts/update-role-policy.mjs --check`, `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests`(새 실패 0건, 분류는 verification **Baseline** 절차).
 - 겹치는 파일: 없음(T2는 manifest를 바꾸지 않음).
 - 최종 Tester: T1·T2 수락 뒤 fresh Tester `mode: final` 1회, 위 집중 묶음 전체.
 - 잠정 트리거 판단: 설치 바이트(manifest, golden)가 바뀌므로 전체 Node 회귀(`npm test`) 1회를 권한다. 전체 회귀는 사용자 승인 시에만 실행한다. 승인이 없으면 대체 검사로 위 집중 묶음과 `tests/node/install-mode-n-platform.test.mjs`, `tests/node/management-operations.test.mjs`, `tests/node/consumer.test.mjs`, `tests/node/native-loader.test.mjs`를 돌린다.
@@ -195,3 +195,11 @@
 - P-0 조회 결과를 반영했다: 추가 고정 `rule-pins.json:9290`, `:9695`는 유지되도록 삽입 위치를 정했다. T2의 manifest 조건부 항목을 "변경 없음"으로 확정했다.
 - P-2 해결 방법(원본 checkout의 무시된 `build/native` 복사)을 적었다.
 - 최종 검증 대체 검사 목록을 P-0 결과로 확정했다.
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-11-29 (user "1. 승인") | initial | T1, T2 | 최초 승인 |
+| v2 | 2026-11-29 (user "승인") | plan revision (R-1 문장부호, R-2 기준선 처리·선행 조건) | T1 | R-1: RP-205(`Direct path uses scope record only.`) 고정을 깨지 않도록 Small 문장을 별도 문장으로 분리. R-2: P-1을 참고용 병렬 측정으로 바꾸고 T1 선행에서 제외, 실패 분류는 verification Baseline 절차 |
+| v3 | 2026-11-29 (user "1. 승인") | plan revision (R-3 링크 앵커) | T1 | R-3: Classification order (4)의 링크를 플랫폼 `handoff.md`에서 풀리는 `#orchestrator-direct-path-for-small-tasks`로 교체(`tests/test_harness_contract.py` `test_maintained_local_links_resolve` 실패 원인) |

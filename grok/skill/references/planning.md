@@ -24,7 +24,7 @@ Shared text for this section: [planning-common.md#planner-drafting-preparation-a
 <a id="design-conversation"></a>
 ### Design conversation
 
-These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8) and non-behavior paths keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.
+These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8), Small and non-behavior paths keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.
 
 1. Response shape: each Architect response is exactly one of: one question; 2–3 approaches with a recommendation and a selection question; one design section with a confirmation question; or the final design (Architectural: the start summary). Architect splits each response into a user message and Orchestrator notes; Orchestrator relays the user message unchanged.
 2. When to ask: ask one question at a time, only when the answer changes the outcome and neither the sources nor the conversation already answer it. Otherwise state "my judgment" with its reason so the user can correct it.
@@ -49,6 +49,11 @@ Shared text for this section: [planning-common.md#architectural-start-confirmati
 4. Spec and plan questions: the Architect (spec author) and the Planner (plan author) each classify each question raised while drafting. Answered by the design (Architectural: the confirmed start summary): follow it and cite the basis. Minor: decide it as an author judgment and record it in the document's author-judgment list with ID, judgment and reason; it is not an open decision. Genuinely new decision (changes the deliverable and is absent from the design or confirmed start summary): return it as an open decision with why the design review or start confirmation missed it; Orchestrator routes it to the user.
 5. Approval attachments: the Architectural [combined approval](#architectural-combined-approval) request attaches the complete author-judgment lists of the spec and every plan, and the Bounded plan approval request attaches the author judgments made since design approval. The approval unit is unchanged.
 6. Full Auto: author judgments are not open decisions when [Full Auto](#full-auto-run-mode) counts zero open decisions.
+
+<a id="difficulty-levels"></a>
+## Difficulty levels
+
+Shared text for this section: [planning-common.md#difficulty-levels](planning-common.md#difficulty-levels). It applies here exactly as if written in place.
 
 <a id="design-and-planning"></a>
 <a id="design-path-and-plan-depth"></a>
@@ -154,6 +159,7 @@ Applies only when the installed SKILL.md contains `**Run mode:** Full Auto.` and
 | Spec/plan revision within the original scope | auto | Scope-expanding revisions → user |
 | Non-blocking final Reviewer finding disposition | auto | Fix or no-fix decision only: recommended disposition within approved scope; scope-expanding fixes → user; Reviewer recheck and acceptance stay unchanged |
 | Direct-path F1–F8 scope approval | auto | All F1–F8 still proven; otherwise user |
+| Small briefing scope approval | auto | All L3 Small conditions still proven; otherwise user |
 | `AskUserQuestion` | auto | Recommended option |
 | Visual companion offer | skipped | Not offered |
 | Visual interpretation approval ([verification](verification.md#visual-evidence-and-adjudication)) | user | Not an auto gate |

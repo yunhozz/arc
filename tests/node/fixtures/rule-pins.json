@@ -847,7 +847,7 @@
         "codex",
         "claude"
       ],
-      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (direct with all F1–F8 proven, Spike, Bounded or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read).",
+      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (difficulty level name under [difficulty levels](references/planning.md#difficulty-levels): Direct with all F1–F8 proven, Spike, Small, Scoped, Planned or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:14",
         "tests/node/fixtures/instruction-contracts.json:126"
@@ -2962,7 +2962,7 @@
         "codex",
         "claude"
       ],
-      "text": "Bounded skips only for one local change, no dependent stages/cross-component shared state/lifecycle/integration-order concerns and one verification path.",
+      "text": "Bounded skips only for one change unit (U1, U4 and U5 under [difficulty levels](#difficulty-levels)), no dependent stages/cross-component shared state/lifecycle/integration-order concerns and one verification path.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3008,7 +3008,7 @@
         "codex",
         "claude"
       ],
-      "text": "Record dependencies/depth reasons; also post the design path, depth and risk judgments in the SKILL.md Pre-action gate record.",
+      "text": "Record dependencies/depth reasons; also post the difficulty level, design path, depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -5266,7 +5266,7 @@
         "claude",
         "codex"
       ],
-      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (direct with all F1–F8 proven, Spike, Bounded or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read). A field that a later stage decides (for example `path` or `depth` before Architect design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action. Post a new line when a recorded fact changes. Feature, behavior and bug-fix implementation starts with Architect design unless the direct path is selected with all F1–F8 proven.",
+      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (difficulty level name under [difficulty levels](references/planning.md#difficulty-levels): Direct with all F1–F8 proven, Spike, Small, Scoped, Planned or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read). A field that a later stage decides (for example `path` or `depth` before Architect design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action. Post a new line when a recorded fact changes. Post the difficulty briefing right below the line. Feature, behavior and bug-fix implementation starts with Architect design unless the direct path is selected with all F1–F8 proven or Small is selected with all its conditions proven and its briefing scope agreed.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:33"
       ]
@@ -5279,7 +5279,7 @@
         "claude",
         "codex"
       ],
-      "text": "4. Record dependencies/depth reasons; also post the design path, depth and risk judgments in the SKILL.md Pre-action gate record.",
+      "text": "4. Record dependencies/depth reasons; also post the difficulty level, design path, depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:38"
       ]
@@ -5453,7 +5453,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Bounded keeps its design approval; Spike, the direct path (F1–F8) and non-behavior paths are unchanged.",
+      "text": "Bounded keeps its design approval; Spike, the direct path (F1–F8), Small and non-behavior paths are unchanged.",
       "origin": [
         "tests/test_arc_policy.py:1877",
         "tests/test_arc_policy.py:1931"
@@ -9512,7 +9512,7 @@
         "gemini",
         "grok"
       ],
-      "text": "These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8) and non-behavior paths keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.",
+      "text": "These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8), Small and non-behavior paths keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
