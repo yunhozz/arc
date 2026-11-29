@@ -12,13 +12,13 @@ async function drive(t,steps,{execute='return{code:0,results:[]};',plans='[]',ob
  const q=v=>"'"+v.replaceAll("'","'\\''")+"'";
  const command=`stty rows 40 cols 120; before=$(stty -g); ${q(process.execPath)} --input-type=module -e ${q(program)}; after=$(stty -g); test "$before" = "$after" && echo TERMIOS_RESTORED; stty -a`;
  // Drain completed frames between consecutive inputs so PTY output cannot block writes.
- steps=steps.replace(/expect -exact \{Total subagents\}\n/g,'expect -exact {Total subagents}\nexpect -exact {Type/Paste Input}\n').replace(/expect -exact \{Total subagents\}\n(?=send)/g,'expect -exact {Total subagents}\nexpect -re {Esc Home}\n').replace(/down\n(?=down)/g,'down\nexpect -re {Esc (Home|Exit)}\n').replace(/after 80\n(?=send|down|enter)/g,'after 80\nexpect -re {Esc Home}\n');
+ steps=steps.replace(/down\n(?=down)/g,'down\nexpect -re {Esc (Home|Exit)}\n').replace(/after 80\n(?=send|down|enter)/g,'after 80\nexpect -re {Esc Home}\n');
  const script=`set timeout 10\nexpect_before timeout {puts stderr {PTY expectation timed out}; exit 91}\nspawn -noecho /bin/sh -c {${command}}\nproc down {} {send -- "\\033\\\[B"; after 80}\nproc enter {} {send -- "\\r"; after 80}\nproc back {} {send -- "\\033"; after 80}\nexpect -exact {Esc Exit}\n${steps}\nexpect eof\nset result [wait]\nexit [lindex $result 3]`;
  const child=spawn('expect',['-c',script],{env});let output='';child.stdout.on('data',c=>output+=c);child.stderr.on('data',c=>output+=c);const timer=setTimeout(()=>child.kill('SIGKILL'),14000);t.after(()=>clearTimeout(timer));
  const status=await new Promise(resolve=>child.on('close',resolve));output=withoutSgr(output);assert.equal(status,0,output);assert.doesNotMatch(output,/Operation unavailable|Change\x20Models/);assert.match(output,/RESTORED=true/);assert.match(output,/TERMIOS_RESTORED/);assert.doesNotMatch(output,/-icanon/);return output;
 }
 
-const entry='enter\nexpect -exact {Configure}\nexpect -exact {┌─ > Scouter}\nexpect -exact {Apply - }\nexpect -exact {Esc Home}\n';
+const entry='enter\nexpect -exact {Configure}\nexpect -exact {┌─ > Scouter}\nexpect -exact {Apply — }\nexpect -exact {Esc Home}\n';
 const moves=n=>Array(n).fill('down\n').join('');
 const finish='expect -exact {Result}\nenter\nexpect -exact {Esc Exit}\nback';
 test('Status runs only grok --version through Status Configure and Uninstall in PTY',{skip:!available},async t=>{
@@ -29,9 +29,9 @@ test('Status runs only grok --version through Status Configure and Uninstall in 
  const output=await drive(t,'down\nenter\nexpect -exact {Status}\nexpect -exact {Esc Home}\nback\nexpect -exact {Esc Exit}\nsend -- "\\033\\[A"\nafter 80\nexpect -exact {Esc Exit}\n'+entry+'back\nexpect -exact {Esc Exit}\ndown\ndown\nenter\nexpect -exact {Grok  (not installed)}\nexpect -exact {Esc Home}\nback\nexpect -exact {Esc Exit}\nback',{observe,env:{...process.env,PATH:context.env.PATH}});
  assert.match(output,/Grok +Available · auth unverified/);assert.match(output,/Grok  \(not installed\)/);assert.match(output,/CODE=0 CALLS=0 PREPARES=1/);const lines=fs.readFileSync(marker,'utf8').trimEnd().split('\n');assert.ok(lines.length>=1);assert.ok(lines.every(line=>line==='--version'));
 });
-const input=entry+moves(9)+'expect -exact {> Total subagents}\nexpect -exact {Esc Home}\nenter\nexpect -exact {Type/Paste Input}\n';
-const clear='send -- "\\177"\nexpect -exact {Type/Paste Input}\nsend -- "\\177"\nexpect -exact {Type/Paste Input}\nsend -- "\\010"\nexpect -exact {Type/Paste Input}\n';
-const inputToApply=moves(2)+'expect -exact {> Apply}\nenter\n';
+const input=entry+moves(9)+'expect -exact {> Concurrent subagents}\nexpect -exact {Esc Home}\nenter\nexpect -exact {Type/Paste Input}\n';
+const clear='send -- "\\177"\nexpect -exact {Type/Paste Input}\n';
+const inputToApply=moves(1)+'expect -exact {> Apply}\nenter\n';
 const choosePair='down\nenter\nexpect -exact {Model — Scouter}\nexpect -exact {Esc Home}\nenter\nexpect -exact {Effort — Scouter}\nexpect -exact {Esc Home}\nenter\nexpect -exact {Scouter}\nexpect -exact {Esc Home}\ndown\ndown\nenter\nexpect -exact {Configure}\nexpect -exact {Esc Home}\n';
 test('actual app Status returns home and restores PTY with no execution',{skip:!available},async t=>{
  // Status spans contain SGR codes: synchronize on the footer and assert the stripped content below.
@@ -42,18 +42,18 @@ test('legacy Apply preview shows the move line in PTY',{skip:!available},async t
   installState:{mode:'composite',platforms:['claude','codex'],anchor:'codex',legacyAnchor:true},
   currentConfig:await mixedConfig('legacy-pty'),
  });
- assert.match(output,/Apply - Mixed \(Claude \+ Codex\)/);
+ assert.match(output,/Apply — Mixed \(Claude \+ Codex\)/);
  assert.match(output,/Mixed routing files will move to the Claude home\./);
  assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });
 test('install opens the diagram immediately with mode in Apply and platform order',{skip:!available},async t=>{
- const output=await drive(t,entry+'back\nexpect -exact {Esc Exit}\nback');assert.match(output,/┌─ > Scouter/);assert.match(output,/Apply - Claude/);assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
+ const output=await drive(t,entry+'back\nexpect -exact {Esc Exit}\nback');assert.match(output,/┌─ > Scouter/);assert.match(output,/Apply — Claude/);assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });
 test('queued Enter never reaches install Apply',{skip:!available},async t=>{
  const output=await drive(t,'send -- "\\r\\r\\r"\nexpect -exact {Configure}\nafter 100\nsend -- "\\003"');assert.match(output,/CODE=130 CALLS=0 PREPARES=0/);
 });
 test('install skips blank spacer and Apply runs once without review',{skip:!available},async t=>{
- const output=await drive(t,entry+moves(11)+'expect -exact {> Apply}\nsend -- "\\r\\r\\r"\n'+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.doesNotMatch(output,/Review Install|Confirm Install/);
+ const output=await drive(t,entry+moves(10)+'expect -exact {> Apply}\nsend -- "\\r\\r\\r"\n'+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.doesNotMatch(output,/Review Install|Confirm Install/);
 });
 test('role chooser edits draft without executing',{skip:!available},async t=>{
  const output=await drive(t,entry+'enter\nexpect -exact {Platform}\nexpect -exact {Esc Home}\n'+choosePair+'send -- "\\003"');assert.match(output,/CODE=130 CALLS=0 PREPARES=0/);
@@ -62,7 +62,7 @@ test('Back from role editor returns to diagram',{skip:!available},async t=>{
  const output=await drive(t,entry+'enter\nexpect -exact {Platform}\nexpect -exact {Esc Home}\nsend -- "\\033\\[A"\nafter 80\nexpect -exact {> Back}\nenter\nexpect -exact {┌─ > Scouter}\nexpect -exact {Esc Home}\nsend -- "\\003"');assert.match(output,/CODE=130 CALLS=0 PREPARES=0/);
 });
 test('edited role Apply needs its own Enter and runs once',{skip:!available},async t=>{
- const output=await drive(t,entry+'enter\nexpect -exact {Platform}\nexpect -exact {Esc Home}\n'+choosePair+moves(11)+'expect -exact {> Apply}\nenter\n'+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.doesNotMatch(output,/Are you sure/);
+ const output=await drive(t,entry+'enter\nexpect -exact {Platform}\nexpect -exact {Esc Home}\n'+choosePair+moves(10)+'expect -exact {> Apply}\nenter\n'+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.doesNotMatch(output,/Are you sure/);
 });
 test('Status exposes a real selected upgrade row and applies once',{skip:!available},async t=>{
  const output=await drive(t,'down\nenter\nexpect -exact {Version                1.9.0 → 1.10.0}\nexpect -exact {> Back}\nsend -- "\\033\\[A"\nafter 80\nexpect -exact {> Upgrade}\nenter\n'+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.match(output,/Result/);assert.match(output,/Upgraded to ARC 1\.10\.0\.[\s\S]*Restart ARC to check\./);assert.doesNotMatch(output,/Review Update|Confirm Update/);
@@ -100,16 +100,16 @@ test('Everything requires deliberate Remove and executes once despite queued Ent
 test('EOF restores the terminal without preparing or executing',{skip:!available},async t=>{const output=await drive(t,'send -- "\\004"');assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);});
 test('hidden Apply is blocked after each shrink and runs after the final resize',{skip:!available},async t=>{
  const observe=`import {spawnSync} from 'node:child_process';let resized=false;const original=process.stdout.write.bind(process.stdout);process.stdout.write=(chunk,...args)=>{const result=original(chunk,...args);if(!resized&&String(chunk).includes('> Apply')){resized=true;for(const [delay,rows,cols,marker] of [[100,'3','20','NARROW'],[450,'40','120','WIDE'],[750,'3','20','NARROW2'],[1050,'40','120','WIDE2']])setTimeout(()=>{spawnSync('stty',['rows',rows,'cols',cols],{stdio:['inherit','pipe','pipe']});process.kill(process.pid,'SIGWINCH');setTimeout(()=>original(marker+'\\n'),50);},delay);}return result;};`;
- const output=await drive(t,entry+moves(11)+'expect -exact {NARROW}\nenter\nexpect -exact {WIDE}\nexpect -exact {NARROW2}\nenter\nexpect -exact {WIDE2}\nenter\n'+finish,{observe});assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);
+ const output=await drive(t,entry+moves(10)+'expect -exact {NARROW}\nenter\nexpect -exact {WIDE}\nexpect -exact {NARROW2}\nenter\nexpect -exact {WIDE2}\nenter\n'+finish,{observe});assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);
 });
 test('input DEL and BS edit while Back discards text and keeps Configure values',{skip:!available},async t=>{
- const output=await drive(t,input+'send -- "\\177"\nafter 80\nsend -- "\\010"\nafter 80\nsend -- "7"\nafter 80\ndown\nexpect -exact {> Back}\nenter\nexpect -re {Total subagents +100}\nback\nexpect -exact {Esc Exit}\nback');assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
+ const output=await drive(t,input+'send -- "\\177"\nafter 80\nsend -- "\\010"\nafter 80\nsend -- "7"\nafter 80\ndown\nexpect -exact {> Back}\nenter\nexpect -re {Concurrent subagents +5}\nback\nexpect -exact {Esc Exit}\nback');assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });
 test('input paste Apply validates and executes once with lowercase settings',{skip:!available},async t=>{
- const output=await drive(t,input+clear+'send -- "\\033\\[200~42\\033\\[201~"\nexpect -exact {Type/Paste Input}\nenter\nexpect -re {Total subagents +42}\nexpect -exact {Esc Home}\n'+inputToApply+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.match(output,/"maxTotalSubagents":42/);assert.match(output,/"language":"en"/);
+ const output=await drive(t,input+clear+'send -- "\\033\\[200~42\\033\\[201~"\nexpect -exact {Type/Paste Input}\nenter\nexpect -re {Concurrent subagents +42}\nexpect -exact {Esc Home}\n'+inputToApply+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.match(output,/"maxConcurrentSubagents":42/);assert.match(output,/"language":"en"/);
 });
 test('invalid input Apply preserves editable text then correction executes once',{skip:!available},async t=>{
- const output=await drive(t,input+clear+'send -- "0"\nexpect -exact {Type/Paste Input}\nenter\nexpect -exact {Invalid limit}\nexpect -exact {Enter a positive whole number.}\nenter\nexpect -exact {Type/Paste Input}\nsend -- "\\010"\nexpect -exact {Type/Paste Input}\nsend -- "9"\nexpect -exact {Type/Paste Input}\nenter\nexpect -re {Total subagents +9}\nexpect -exact {Esc Home}\n'+inputToApply+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.match(output,/"maxTotalSubagents":9/);
+ const output=await drive(t,input+clear+'send -- "0"\nexpect -exact {Type/Paste Input}\nenter\nexpect -exact {Invalid limit}\nexpect -exact {Enter a positive whole number.}\nenter\nexpect -exact {Type/Paste Input}\nsend -- "\\010"\nexpect -exact {Type/Paste Input}\nsend -- "9"\nexpect -exact {Type/Paste Input}\nenter\nexpect -re {Concurrent subagents +9}\nexpect -exact {Esc Home}\n'+inputToApply+finish);assert.match(output,/CODE=0 CALLS=1 PREPARES=1/);assert.match(output,/"maxConcurrentSubagents":9/);
 });
 for(const screen of ['input','chooser','settings-target'])test('Escape from '+screen+' returns directly home in PTY',{skip:!available},async t=>{
  const steps=screen==='settings-target'?'down\ndown\nenter\nexpect -exact {> Claude}\nenter\nexpect -exact {Remove ARC from Claude?}':screen==='input'?input:entry+'enter\nexpect -exact {Platform}\nexpect -exact {Esc Home}\ndown\nenter\nexpect -exact {Model — Scouter}';
@@ -119,7 +119,7 @@ for(const [name,steps] of [['Configure',entry],['Uninstall','down\ndown\nenter\n
  const output=await drive(t,steps+'send -- "\\033\\[A"\nafter 80\nexpect -exact {> Back}\nenter\nexpect -exact {Esc Exit}\nback');assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });
 test('Configure Back preserves the edited language across reopening',{skip:!available},async t=>{
- const output=await drive(t,entry+moves(8)+'expect -re {> Language +< English >}\nexpect -exact {Esc Home}\nenter\nexpect -re {> Language +< Korean >}\nexpect -exact {Esc Home}\n'+moves(4)+'expect -exact {> Back}\nenter\nexpect -exact {Esc Exit}\n'+entry+moves(8)+'expect -re {> Language +< Korean >}\nback\nexpect -exact {Esc Exit}\nback',{env:{...process.env,TERM:'dumb'}});assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
+ const output=await drive(t,entry+moves(8)+'expect -re {> Language +< English >}\nexpect -exact {Esc Home}\nenter\nexpect -re {> Language +< Korean >}\nexpect -exact {Esc Home}\n'+moves(3)+'expect -exact {> Back}\nenter\nexpect -exact {Esc Exit}\n'+entry+moves(8)+'expect -re {> Language +< Korean >}\nback\nexpect -exact {Esc Exit}\nback',{env:{...process.env,TERM:'dumb'}});assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });
 test('role edits reach Run mode without triggering Apply',{skip:!available},async t=>{
  const catalog={status:'ready',catalog:{platform:'claude',pairs:[{model:'fixture-model',effort:'high'}],unavailable:[]}};
