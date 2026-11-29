@@ -13,7 +13,7 @@
 
 **Tech Stack:** Node ≥22 ESM, `node:test`(TAP reporter), Python `unittest`(항상 `PYTHONDONTWRITEBYTECODE=1`), 저장소 생성 스크립트(`scripts/update-*.mjs`, `tests/node/fixtures/installed-layout.mjs`)
 
-- 개정: v4(2026-11-29 사용자 승인). SL-2 결과(`.git/arc/workflows/harness-doc-refactor-4/inputs/s5-scouter.md`)에 따라 Part 2 범위를 확정함. T5·T6·T9는 대상 없음으로 변경 없이 ledger만 남기고 커밋하지 않음. T7은 J9(`handoff-common.md:123`, RP-018)와 `handoff-common.md:79` `may`→`MAY`(RP-153), T8은 `planning-common.md:19`, `:96` `may`→`MAY`(RP-197)만 바꿈. 그 밖의 후보는 최종 보고에 올림. v3(2026-11-29 사용자 승인). T1 P2-8 위치와 P2-9 문구를 spec v3에 맞춤. v2(2026-11-29 사용자 승인): T0 A1-0d 예외에 `role-observe.test.mjs:218`, `:413` 기대값의 `attributedPaths: []` 추가를 넣음.
+- 개정: v5(2026-11-29 사용자 승인). 최종 Reviewer 후속 커밋 1개를 둠: 귀속에서 `unknown` 제외(spec RJ5″), anchor 위조 한계 문서화(새 pin RP-868), `docs/harness-operation.md:97` 둘째 문장 주체 명확화. Implementer → Reviewer 재확인으로 처리함. v4(2026-11-29 사용자 승인). SL-2 결과(`.git/arc/workflows/harness-doc-refactor-4/inputs/s5-scouter.md`)에 따라 Part 2 범위를 확정함. T5·T6·T9는 대상 없음으로 변경 없이 ledger만 남기고 커밋하지 않음. T7은 J9(`handoff-common.md:123`, RP-018)와 `handoff-common.md:79` `may`→`MAY`(RP-153), T8은 `planning-common.md:19`, `:96` `may`→`MAY`(RP-197)만 바꿈. 그 밖의 후보는 최종 보고에 올림. v3(2026-11-29 사용자 승인). T1 P2-8 위치와 P2-9 문구를 spec v3에 맞춤. v2(2026-11-29 사용자 승인): T0 A1-0d 예외에 `role-observe.test.mjs:218`, `:413` 기대값의 `attributedPaths: []` 추가를 넣음.
 
 **Spec:** `docs/superpowers/specs/2026-11-29-harness-doc-refactor-4-design.md` (v2, SHA-256 `0a802bce2b5a6c50423b1fd5a83a747d3ababde8434841cdb5b3907dca873f45`, PM-1·PM-2·PM-5·PM-6 정정 반영)
 
@@ -145,7 +145,7 @@ allowedPaths: 위 파일 전부. `shared/skill/runtime/`의 5개 사본은 파�
     - 호출자는 routing lock을 잡고 있습니다.
   - `readWorktreeRecord(codexHome: string, dispatchId: string): Promise<{version:1, dispatchId:string, segment:number, worktree:string} | null>`
     - T0-1의 오류 목록에 해당하면 throw하지 않고 `null`을 반환합니다.
-  - `worktreeWriters({leases: Lease[], records: Map<string, Record|null>, dispatchId: string, worktree: string, terminalSinceMs: number|null}): Array<{dispatchId: string, allowedPaths: string[]}>`
+  - `worktreeWriters({leases: Lease[], records: Map<string, Record|null>, dispatchId: string, worktree: string, terminalSinceMs: number|null, excludeUnknown?: boolean}): Array<{dispatchId: string, allowedPaths: string[]}>`(v5: supervisor만 `excludeUnknown: true`)
     - 순수 함수입니다. 선택 조건은 T0-3의 1–5이고 결과는 `dispatchId` 순입니다.
 - Produces(`role-observe.mjs`):
   - `pathsOverlap(a: string[], b: string[]): boolean`

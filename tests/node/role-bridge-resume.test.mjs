@@ -790,3 +790,17 @@ test('resume rewrites the worktree record with the next segment', async t => {
     version: 1, dispatchId: lease.dispatchId, segment: resumed.segment, worktree: await fs.realpath(f.cwd),
   });
 });
+
+test('resume restores the previous worktree record when the supervisor fails to start', async t => {
+  const {f, lease} = await completedWorktreeDispatch(t);
+  const previous = {version: 1, dispatchId: lease.dispatchId, segment: lease.segment, worktree: '/previous-worktree'};
+  await writeWorktreeRecord(f.claudeHome, lease.dispatchId, previous);
+  const starter = t.mock.fn(async () => { throw Error('Supervisor start blocked'); });
+
+  const result = await resume(f, lease.dispatchId, 'continue', {startSupervisor: starter});
+
+  assert.equal(starter.mock.callCount(), 1);
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['host_sandbox_blocked']);
+  assert.deepEqual(await readWorktreeRecord(f.claudeHome, lease.dispatchId), previous);
+});

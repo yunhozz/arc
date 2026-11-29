@@ -937,7 +937,7 @@ export async function runSupervisor(options) {
           records.set(item.dispatchId, await readWorktreeRecord(codexHome, item.dispatchId));
         }
       }
-      return worktreeWriters({leases, records, dispatchId, worktree, terminalSinceMs: sinceMs});
+      return worktreeWriters({leases, records, dispatchId, worktree, terminalSinceMs: sinceMs, excludeUnknown: true});
     }).catch(() => []);
     try { after = await snapshot(); } catch { after = null; }
     const headAdvance = after ? await observeHeadAdvance(target.realpath, before, after, lease.role, lease.allowedPaths) : null;

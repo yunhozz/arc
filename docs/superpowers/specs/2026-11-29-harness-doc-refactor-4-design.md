@@ -1,6 +1,6 @@
 # 하네스 지침 리팩토링 4차: 동작 보완(Part 1)과 의미 보존 정비(Part 2) 명세
 
-- 버전: v3(2026-11-29 사용자 승인: P2-8 위치, P2-9 'MAY run in parallel'). v2는 v1과 Orchestrator 수정본을 개정함. 2026-11-29 사용자 승인, 승인 뒤 Orchestrator가 U16/P2-10을 반영함
+- 버전: v4(2026-11-29 사용자 승인, 최종 Reviewer 후속: 귀속 소유자에서 `unknown` 제외, anchor 위조 한계 문서화, `harness-operation.md:97` 주체 명확화. §3.5 RJ5″ 참조). v3(2026-11-29 사용자 승인: P2-8 위치, P2-9 'MAY run in parallel'). v2는 v1과 Orchestrator 수정본을 개정함. 2026-11-29 사용자 승인, 승인 뒤 Orchestrator가 U16/P2-10을 반영함
 - 날짜: 2026-11-29
 - workflow: `harness-doc-refactor-4`
 - 기준 브랜치: `feat/ecc-role-reinforcement`, 기준 HEAD: `00b39ec6`(시작 확인 C-2, 새 브랜치 없음)
@@ -152,6 +152,7 @@ RJ1–RJ9는 `planner-runtime-design-response.md` §2에 있다. 아래에서 "�
 | RJ3′ | **RJ3를 일부 바꿨다.** 겹침 검사는 start(`role-bridge.mjs:61` 뒤)와 resume(`:198` 뒤)에서 락 안에서 한다. 보류 사유는 새 코드 `allowed_paths_overlap`이다. resume은 현재 cwd의 worktree로 sidecar를 다시 쓴다. cwd가 이전 기록과 달라도 보류하지 않는다. | 지금은 resume이 `context.cwd`로 실행된다(`:198-209`). 불일치 보류는 요청 밖의 새 제한이다. 기록이 항상 실제 실행 worktree를 가리키면 귀속은 정확하다. |
 | RJ4′ | **RJ4를 일부 바꿨다.** 소유자 집합은 after snapshot **직전**에 락 안에서 한 번 읽는다. 소유 기간 조건은 RJ4와 같다. non-terminal(`starting`, `running`, `unknown`)이거나, terminal이면서 `updatedAt` ≥ before 직전 시각이어야 한다. | after 뒤에 읽으면 B의 after 이후에 시작한 A도 소유자로 잡혀 미소유 변경이 가려질 수 있다. 직전에 읽으면, 읽은 뒤 after 전에 시작한 A의 쓰기는 B의 위반이 된다. 이것은 안전 쪽 오탐이다. 기간 안에 끝난 A는 그대로 포함된다. |
 | RJ5 | 유지. `unknown`은 소유자로 보고, 겹치는 start를 보류한다. prune된 소유자의 경로는 소유자 없는 경로이므로 위반이 된다. | 실패 쪽으로 기울어 안전하다. 보존 기간은 30일이고 timeout은 최대 60분이다(`role-dispatch-policy.mjs:44,54`). |
+| RJ5″ | **v4, 최종 Reviewer 후속(사용자 결정 2026-11-29).** `unknown` lease는 start/resume 겹침 보류에서는 소유자로 남지만, supervisor 귀속(`worktreeWriters`를 supervisor가 부를 때)에서는 소유자가 아니다. 또 anchor home의 `arc-role-dispatch`에 쓸 수 있는 child는 worktree 기록을 위조할 수 있으므로, 이 한계를 coordination G5 행과 `docs/harness-operation.md` Post-run detection limits에 적는다. | 오래된 `unknown` lease가 실제로 겹치지 않은 다른 dispatch의 범위 밖 쓰기를 가린다(Reviewer important 1). 위조 위험은 조건부다(Reviewer important 2). |
 | RJ6′ | **RJ6를 고쳤다(RJ2′에 따름).** 현재 segment에 맞는 유효한 sidecar가 없는 lease는 아무 경로도 소유하지 않고, 겹침 검사 대상도 아니다. supervisor가 자기 sidecar를 확인하지 못하면 그 dispatch의 비교에서는 귀속을 하지 않는다(현재 동작). 업그레이드 전 terminal lease도 새 런타임에서 resume하면 sidecar를 얻는다. | 이전 lease와 기록 오류를 엄격한 현재 동작으로 되돌린다. |
 | RJ7 | 유지. 겹침 의미는 `allowedBy`(`role-observe.mjs:570`)와 같다. 문자열 그대로 비교하고 정규화하지 않는다. rename은 원본과 대상이 각각 판정된다. symlink 한계는 그대로다. control 파일은 귀속하지 않는다. | 판정 규칙과 소유 규칙이 일치한다. |
 | RJ8 → J13 | 아래 J13 | s4 §1 |
@@ -242,7 +243,7 @@ RJ1–RJ9는 `planner-runtime-design-response.md` §2에 있다. 아래에서 "�
   - 또는 `y`가 `/`로 끝나고 `x.startsWith(y)`
 - 정규화하지 않는다. 대소문자도 구분한다. 빈 배열은 어떤 것과도 겹치지 않는다.
 
-**T0-3 쓰기 소유자 선택 `worktreeWriters({leases, records, dispatchId, worktree, terminalSinceMs})`(순수 함수, export, 기존 모듈 안, J14)**
+**T0-3 쓰기 소유자 선택 `worktreeWriters({leases, records, dispatchId, worktree, terminalSinceMs, excludeUnknown = false})`(v4: `excludeUnknown: true`이면 `unknown` lease를 고르지 않는다. supervisor만 `true`로 부른다, RJ5″)(순수 함수, export, 기존 모듈 안, J14)**
 - 입력은 다음과 같다.
   - `leases`: 검증된 lease 배열
   - `records`: `dispatchId → worktree 기록 | null`
@@ -274,7 +275,7 @@ RJ1–RJ9는 `planner-runtime-design-response.md` §2에 있다. 아래에서 "�
 **T0-6 supervisor 귀속 비교, `role-supervisor.mjs`**
 - before snapshot(`:746`) 바로 앞에서 `sinceMs = Date.now()`를 기록한다.
 - after snapshot(`:928`) 바로 앞에서 `locked(...)` 안에서 다음을 읽는다(RJ4′).
-  - 자기 worktree 기록이 유효하고 `segment === lease.segment`, `worktree === target.realpath`이면 `otherOwners = worktreeWriters({leases: listLeases(...), records, dispatchId, worktree: target.realpath, terminalSinceMs: sinceMs})`다.
+  - 자기 worktree 기록이 유효하고 `segment === lease.segment`, `worktree === target.realpath`이면 `otherOwners = worktreeWriters({leases: listLeases(...), records, dispatchId, worktree: target.realpath, terminalSinceMs: sinceMs, excludeUnknown: true})`다.
   - 그렇지 않거나 읽기 중 오류가 나면 `otherOwners = []`다. 이 경우 현재와 같은 엄격한 판정이 된다(RJ6′).
 - `detectViolations({…, otherOwners})`(`:930`)로 전달한다. after가 `null`일 때의 fallback 객체에는 `attributedPaths: []`를 더한다.
 - `observeHeadAdvance`(`:929`) 호출과 인자는 그대로다.

@@ -146,6 +146,18 @@ test('worktree record round-trips with 0600 and rejects malformed records', asyn
   assert.equal(await dispatchStore.readWorktreeRecord(home, 'missing'), null);
 });
 
+test('removeWorktreeRecord removes only the sidecar and ignores a missing record', async t => {
+  const home = await tmp(t);
+  const item = await createLease(home, lease('d1'));
+  await dispatchStore.writeWorktreeRecord(home, item.dispatchId, {segment: 0, worktree: '/worktree'});
+
+  await dispatchStore.removeWorktreeRecord(home, item.dispatchId);
+
+  await assert.rejects(fs.stat(path.join(dispatchDirectory(home), 'd1.worktree')), {code: 'ENOENT'});
+  assert.deepEqual(await listLeases(home), [item]);
+  await dispatchStore.removeWorktreeRecord(home, item.dispatchId);
+});
+
 test('worktree record files are not listed as leases and are pruned with their lease', async t => {
   const home = await tmp(t);
   const old = await createLease(home, lease('old', {state: 'completed'}));
@@ -182,4 +194,19 @@ test('worktreeWriters selects active or recently terminal bridge writers in the 
   const expected = ['a-completed', 'b-starting', 'c-unknown', 'z-running'].map(dispatchId => ({dispatchId, allowedPaths: ['src/']}));
   assert.deepEqual(dispatchStore.worktreeWriters({...input, terminalSinceMs: Date.parse('2026-01-01T00:00:00.000Z')}), expected);
   assert.deepEqual(dispatchStore.worktreeWriters({...input, terminalSinceMs: null}), expected.slice(1));
+});
+
+test('worktreeWriters excludes unknown leases only when requested', () => {
+  const worktree = '/worktree';
+  const allowedPaths = ['src/'];
+  const leases = ['running', 'starting', 'unknown'].map(state => lease(state, {state, allowedPaths}));
+  const records = new Map(leases.map(({dispatchId}) => [dispatchId, {segment: 0, worktree}]));
+  const input = {leases, records, dispatchId: 'self', worktree, terminalSinceMs: null};
+  const active = [
+    {dispatchId: 'running', allowedPaths},
+    {dispatchId: 'starting', allowedPaths},
+  ];
+
+  assert.deepEqual(dispatchStore.worktreeWriters(input), [...active, {dispatchId: 'unknown', allowedPaths}]);
+  assert.deepEqual(dispatchStore.worktreeWriters({...input, excludeUnknown: true}), active);
 });

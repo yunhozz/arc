@@ -157,7 +157,7 @@ COMMON_CONTRACTS = {
     "OWNERSHIP": ("references/coordination.md", (
         r"\| (?i:Tester) \| verifies without editing \|",
         r"\| reviewer \| independently reviews the final full change \|",
-        r"all five specialists report directly at depth 2 without creating agents/delegating\.",
+        r"all six specialists report directly at depth 2 without creating agents/delegating\.",
         r"orchestrator.*acceptance.*completion",
     )),
     "DOCUMENT_ORDER": ("references/planning.md", (

@@ -12568,6 +12568,21 @@
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T4 P4-6"
       ],
       "category": "git"
+    },
+    {
+      "id": "RP-868",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A child that can write the anchor home's `arc-role-dispatch` directory can also forge worktree records, so its out-of-scope paths can be recorded under `tolerated.attributed` instead of failing the dispatch.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:final-review F2"
+      ],
+      "category": "role-boundary"
     }
   ]
 }

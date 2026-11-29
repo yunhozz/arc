@@ -1503,6 +1503,7 @@ test('supervisor attributes owned paths and fails on unowned paths', async t => 
     ['active writer and no stray path', {}, false, [], attributed],
     ['writer finished before observation', {state: 'completed', updatedAt: '2000-01-01T00:00:00.000Z'}, false, ['owned/y'], undefined],
     ['terminal writer in the observation window', {state: 'completed', updatedAt: '2999-01-01T00:00:00.000Z'}, false, [], attributed],
+    ['unknown writer', {state: 'unknown'}, false, ['owned/y'], undefined],
   ]) {
     await t.test(label, async subtest => {
       const f = await setup(subtest, {roles: {arc_implementer: 'codex'}});

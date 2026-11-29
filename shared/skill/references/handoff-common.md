@@ -36,7 +36,7 @@ Before the first direct edit, use approved scope records and the same gates. Any
 <a id="handoff-evidence"></a>
 ### Handoff evidence
 
-Give all five roles the same actual workspace/selected checkout, preparation evidence and absolute artifacts. Roles stay there and report missing/inaccessible/conflicting paths/unexpected branches before dependent work, NEVER create/switch workspaces/branches. Tell Implementer others share the repository and unrelated work MUST be preserved.
+Give all six roles the same actual workspace/selected checkout, preparation evidence and absolute artifacts. Roles stay there and report missing/inaccessible/conflicting paths/unexpected branches before dependent work, NEVER create/switch workspaces/branches. Tell Implementer others share the repository and unrelated work MUST be preserved.
 
 <a id="task-readiness-at-every-assignment"></a>
 ## Task readiness at every assignment

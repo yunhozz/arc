@@ -20,7 +20,7 @@ Orchestrator reads this before the first specialist creation or assignment and r
 | Tester | Verifies without editing |
 | Reviewer | Independently reviews the final full change |
 
-Orchestrator is depth 1. All five specialists report directly at depth 2 without creating agents/delegating. Reviewer stays independent.
+Orchestrator is depth 1. All six specialists report directly at depth 2 without creating agents/delegating. Reviewer stays independent.
 
 <a id="coordination-execution-mode"></a>
 ### Execution mode
@@ -167,7 +167,7 @@ GK2 is `approval`.
 **Codex**
 
 - Gate: G4 applies to every Codex bridge role. G4 `pass` permits dispatch; a failed G4 holds as `permission_scope_unverified`.
-- Writing roles: Codex `workspace-write` may reach beyond the worktree (G5): writes outside the worktree are outside post-run detection.
+- Writing roles: Codex `workspace-write` may reach beyond the worktree (G5): writes outside the worktree are outside post-run detection. A child that can write the anchor home's `arc-role-dispatch` directory can also forge worktree records, so its out-of-scope paths can be recorded under `tolerated.attributed` instead of failing the dispatch.
 - Permission claim: For a Codex bridge the `permissions` claim is at most `operator-attested` and notes `user-config-mcp-not-controlled`, because the child loads the user's Codex configuration (for example MCP servers), which ARC does not control; its `supportStatus` is therefore never `verified`.
 - Delegation: Codex rollout checks apply. The re-delegation of a Codex child is not blocked, and a spawn found afterwards in its rollout fails the dispatch as `delegation_observed` (G3).
 - Execution confirmation: Check the rollout for model, effort, sandbox mode and approval policy, and check the observed terminal result.
