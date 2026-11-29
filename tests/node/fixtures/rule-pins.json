@@ -2767,7 +2767,7 @@
         "codex",
         "claude"
       ],
-      "text": "Risk controls checks/review, not design paths/plan approval.",
+      "text": "Risk controls checks/review, not design paths/plan approval, except Direct's low-risk requirement (F4) and Small's excluded areas.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -12821,6 +12821,21 @@
       "text": "Serializing those shared-state tests is the only wait the baseline may impose on other checks; every other test runs without waiting for it.",
       "origin": [
         "arc-difficulty-tiers:R-5 M-4"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-885",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before drafting-role dispatch, evaluate F1–F8 direct-path eligibility, Small eligibility (difficulty levels) and Bounded plan-omission eligibility independently.",
+      "origin": [
+        "arc-difficulty-tiers:F-M2"
       ],
       "category": "role-boundary"
     }

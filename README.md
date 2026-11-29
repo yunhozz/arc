@@ -36,7 +36,7 @@ See [platform home requirements](docs/harness-operation.md#what-arc-installs).
 ![Standalone example with the Orchestrator assigning roles on one platform](docs/images/mode-standalone.svg)
 ![Mixed example with the Orchestrator assigning roles across four platforms](docs/images/mode-mixed.svg)
 
-See [workflow contracts](docs/harness-operation.md#workflow-contracts) for approval, handoff, and verification rules.
+Before work starts, the Orchestrator classifies each request into one of seven difficulty levels, from Lookup to Architectural, and briefs the level and its basis. See [workflow contracts](docs/harness-operation.md#workflow-contracts) for the levels and for approval, handoff, and verification rules.
 
 ## Manage ARC
 

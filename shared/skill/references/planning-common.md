@@ -84,7 +84,7 @@ Ten locations meeting U1–U5 are one change; two locations needing different ed
 - **A1**: Two or more separately implemented tasks must follow the same new contract (format, schema, interface or protocol), which must be defined before the first task.
 - **A2**: The work creates or changes a stored data/state format, a data migration or a public interface (CLI or runtime-checked schema).
 
-Without A1/A2, high risk does not raise to L6; risk sets verification strength only.
+Without A1/A2, high risk does not raise to L6; risk sets verification strength only, except Direct's low-risk requirement (F4) and Small's excluded areas.
 
 ### Classification order
 
@@ -113,7 +113,7 @@ Use the level name alone as the level identifier in the `path` value and the bri
 <a id="design-path-and-plan-depth"></a>
 ## Design path and plan depth
 
-Record depth separately from risk. Risk controls checks/review, not design paths/plan approval. Bounded/omission is not low risk; Architectural adds no Tester/Reviewer at every stage. Apply risk rules and specific obligations.
+Record depth separately from risk. Risk controls checks/review, not design paths/plan approval, except Direct's low-risk requirement (F4) and Small's excluded areas. Bounded/omission is not low risk; Architectural adds no Tester/Reviewer at every stage. Apply risk rules and specific obligations.
 
 1. Before feature/design/behavior work, assign brief/evidence/local `brainstorming` to Architect. Architect proposes context/path/options/tradeoffs/criteria/assumptions/questions; Orchestrator selects path, integrates, announces scope, routes revisions and obtains approval. NEVER run drafting skills itself. Direct path uses scope record only. Small uses its agreed briefing scope only ([difficulty levels](#difficulty-levels)).
 2. Spike distinguishes probe-only from specific combined scope. For Bounded work, Architect drafts the short design and Orchestrator obtains design approval before assigning a fresh Planner for any required plan or an Implementer for execution. Direct edits use an approved scope record. Architectural replaces design approval with one [start confirmation](planning.md#architectural-start-confirmation), then complete Architect spec/self-review and Orchestrator save/review/revision without a separate spec approval request; a fresh plan Planner then drafts from the reviewed spec, and the spec and every plan receive one [combined approval](planning.md#architectural-combined-approval). Both drafting roles are read-only and request no approval.
