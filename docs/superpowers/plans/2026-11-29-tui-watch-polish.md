@@ -811,6 +811,7 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
 - `shared/skill/runtime/role-policy.json`
 - `MANIFEST.sha256`
 - `tests/node/fixtures/rule-pins.json`
+- `tests/test_arc_policy.py` (Orchestrator 개정: 이동한 규칙을 플랫폼 원문에서 찾던 `test_author_judgments_not_open_decisions_under_full_auto`와 `test_document_omissions_and_implementer_gate_remain`을 공용 텍스트를 합친 문서 기준으로 바꿉니다. 갱신 pin에 RP-645(checklist 구절)와 RP-678(Full Auto 링크)을 더합니다.)
 
 **선행 task**: A2 이후 어느 시점이든 됩니다. 이 plan의 순서는 A9 다음입니다. `rule-pins.json`, `coordination-common.md`, MANIFEST를 순서대로 쓰기 위해서입니다.
 

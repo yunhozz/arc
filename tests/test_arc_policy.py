@@ -838,7 +838,7 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
             self.assertIn(field, worktree)
 
     def test_document_omissions_and_implementer_gate_remain(self):
-        text = self.text("planning")
+        text = " ".join(_effective("codex", "planning").lower().split())
         for path in ("spike", "bounded", "non-behavior"):
             self.assertIn(path, text)
         self.assertIn("## Implementer TDD and constraints", _effective("codex", "handoff").splitlines())
@@ -961,10 +961,10 @@ class DesignConversationPolicyTests(unittest.TestCase):
     def test_author_judgments_not_open_decisions_under_full_auto(self):
         for platform in self.PLATFORMS:
             with self.subTest(platform=platform):
-                lines = self.reference(platform, "planning").splitlines(keepends=True)
+                lines = _effective(platform, "planning").splitlines(keepends=True)
                 for rule in self.FULL_AUTO_RULES:
                     with self.subTest(rule=rule):
-                        self.assertIn(rule.encode() + b"\n", lines)
+                        self.assertIn(rule + "\n", lines)
 
     def test_design_stage_correction_wording_removed(self):
         removed = (
