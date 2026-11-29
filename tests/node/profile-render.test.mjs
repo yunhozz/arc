@@ -1,12 +1,15 @@
 import test from 'node:test';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
+import {parseToml} from '../../lib/models/config.mjs';
+import {DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
 const api = await import('../../lib/models/index.mjs').catch(() => ({}));
-const roles = ['scouter', 'planner', 'implementer', 'tester', 'reviewer'];
-function profiles(platform, eol = '\n') { return Object.fromEntries(roles.map(role => { const name = `arc-${role}.${platform === 'codex' ? 'toml' : 'md'}`; return [name, Buffer.from(fs.readFileSync(new URL(`../../${platform}/agents/${name}`, import.meta.url), 'utf8').replace(/\r?\n/g, eol))]; })); }
+const roles = ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer'];
+function profiles(platform, eol = '\n') { return Object.fromEntries(roles.map(role => { const name = `arc-${role}.${platform === 'codex' ? 'toml' : 'md'}`; return [name, Buffer.from(readAgentTemplate(platform, name).toString().replace(/\r?\n/g, eol))]; })); }
 function settings(platform) { return api.resolveModelSettings(api.loadModelConfig(fs.readFileSync(new URL(`../../${platform}/skill/models.toml`, import.meta.url), 'utf8'), platform)); }
 for (const platform of ['codex', 'claude']) for (const eol of ['\n','\r\n']) test(`${platform} renderer preserves non-model bytes with ${JSON.stringify(eol)}`, () => {
   const input = profiles(platform, eol); const config = settings(platform); const result = api.renderProfiles(input, config);
@@ -72,4 +75,30 @@ for(const eol of ['\n','\r\n'])test(`HSR: Claude hook-free profiles and optional
  const name='arc-implementer.md',optional=['hooks:','  FutureEvent:','    - matcher: Custom','      hooks:','        - type: command','          command: "echo custom"'].join(eol)+eol;
  input[name]=Buffer.from(input[name].toString().replace(eol+'---'+eol,eol+optional+'---'+eol));const result=api.renderProfiles(input,settings('claude'));
  const mask=bytes=>bytes.toString().replace(/^(model|effort):[^\r\n]*/gm,'$1: MASK');for(const [name,bytes]of result)assert.equal(mask(bytes),mask(input[name]));assert.ok(result.get(name).toString().includes(optional));
+});
+
+test('Architect renders with the native role name and the same model and effort as Planner', () => {
+  const description = ['Draft designs, start summaries', 'and specs for Orchestrator'].join(' ');
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+    const descriptor = DEFAULT_INSTALLER_REGISTRY.getPlatform(platform);
+    const ext = descriptor.runtime.profile.ext;
+    const output = api.renderProfiles(profiles(platform), settings(platform), {renderProfile: descriptor.profiles.render});
+    const profile = role => {
+      const text = output.get(`arc-${role}.${ext}`).toString();
+      if (platform === 'codex') return parseToml(text);
+      return Object.fromEntries(text.split('---')[1].split('\n').flatMap(line => {
+        const entry = /^([a-z_]+): (.+)$/.exec(line);
+        return entry ? [[entry[1], entry[2]]] : [];
+      }));
+    };
+    const architect = profile('architect'), planner = profile('planner');
+    assert.equal(architect.name, platform === 'codex' ? 'arc_architect' : 'arc-architect');
+    assert.equal(architect.description, description);
+    assert.ok(architect.model, platform);
+    assert.equal(architect.model, planner.model, platform);
+    const field = descriptor.models.effortField;
+    if (platform === 'claude' || platform === 'codex') assert.ok(architect[field], platform);
+    assert.equal(architect[field], planner[field], platform);
+    assert.equal(settings(platform).roles.arc_architect[field], settings(platform).roles.arc_planner[field], platform);
+  }
 });

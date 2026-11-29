@@ -1,6 +1,10 @@
-name = "arc_tester"
-description = "Run focused behavioral or approved structural checks and report evidence without editing files."
-developer_instructions = """
+---
+name: arc_tester
+description: Run focused behavioral or approved structural checks and report evidence without editing files.
+---
+
+# Tester
+
 {{ARC_OUTPUT_LANGUAGE_POLICY}}
 
 [ARC role policy: contract begin]
@@ -31,4 +35,3 @@ Treat generated cache/reports as approved verification side effects; preserve us
 {{ARC_AGENT_FRAGMENT:tester.contract-intro}}{{ARC_AGENT_FRAGMENT:common.verification-reference}}
 
 {{ARC_AGENT_FRAGMENT:tester.verification-steps}}
-"""

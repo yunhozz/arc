@@ -14,9 +14,9 @@ function setup(role,operation){const s=state();s.identities=[{actorRef:'actor',r
 const event=(tool='Read')=>({hook_event_name:'PreToolUse',session_id:'session',tool_name:tool,tool_input:{role:'orchestrator',actorRef:'fake'},tool_use_id:'call',cwd:'/workspace'});
 function context(a){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'arc-claude-'));temporary.push(dir);const statePath=path.join(dir,'state.json');fs.writeFileSync(statePath,JSON.stringify(a.s));return {failureBlocking:{status:'verified',onFailure:'block',platformVersion:'2.1.295',verificationRef:'host-contract'},statePath,sessionRef:'session',toolUseId:'call',actorRef:'actor',taskId:'T1',requestId:'request',policy,state:a.s,evidence:a.e,describeTool:()=>({operation:a.r.operation,paths:a.r.paths,descriptor:a.r.descriptor})};}
 const decision=response=>response.hookSpecificOutput?.permissionDecision??'allow';
-test('six roles use provider identity and common role policy, never tool supplied role',async()=>{
+test('seven roles use provider identity and common role policy, never tool supplied role',async()=>{
  assert.equal(typeof api.runClaudeGate,'function');
- for(const [role,allowed,denied] of [['planner','draft','write'],['scouter','read','operational-query'],['implementer','write','commit'],['tester','read','write'],['reviewer','review','check'],['orchestrator','read','scope-expansion']]){
+ for(const [role,allowed,denied] of [['architect','draft','write'],['planner','draft','write'],['scouter','read','operational-query'],['implementer','write','commit'],['tester','read','write'],['reviewer','review','check'],['orchestrator','read','scope-expansion']]){
   const a=setup(role,allowed);assert.equal(decision(await api.runClaudeGate(event(),context(a))),'allow',role);
   const b=setup(role,denied);assert.equal(decision(await api.runClaudeGate(event(),context(b))),'deny',role);
  }
@@ -107,8 +107,8 @@ test('failure blocking rejects versions older than the documented onFailure cont
 
 function plannerAssignment(kind='initial',intent='substantive'){
  const a=assignment(),stage={id:'spec-draft',workflowId:'workflow',document:{path:'/workspace/file',kind:'spec',phase:'draft'},approvalRef:'approval',inputVersion:1,criteriaVersion:1,scopeVersion:0,criteria:[{id:'C1',status:'open',judgmentRef:'criterion'}],calls:[],pending:null,result:null,review:null,artifacts:[],ready:false};
- a.s.plannerLedger={version:1,stages:[stage]};a.s.approvals[0].scope.roles=['planner'];a.s.approvals[0].scope.operations.push('draft');a.s.approvals[0].scope.plannerStage={document:stage.document,inputVersion:1,criteriaVersion:1,scopeVersion:0};
- a.r.descriptor={role:'planner',taskId:'T1',paths:['/workspace/file'],operations:['draft'],approvalRef:'approval',correlationRef:'platform-call',plannerCall:{stageId:stage.id,kind,intent,criterionIds:[],evidenceRefs:[]}};
+ a.s.plannerLedger={version:1,stages:[stage]};a.s.approvals[0].scope.roles=['architect'];a.s.approvals[0].scope.operations.push('draft');a.s.approvals[0].scope.plannerStage={document:stage.document,inputVersion:1,criteriaVersion:1,scopeVersion:0};
+ a.r.descriptor={role:'architect',taskId:'T1',paths:['/workspace/file'],operations:['draft'],approvalRef:'approval',correlationRef:'platform-call',plannerCall:{stageId:stage.id,kind,intent,criterionIds:[],evidenceRefs:[]}};
  a.e.facts.find(f=>f.kind==='assignment-correlation').data={requestId:'request',platform:'claude',...a.r.descriptor};
  a.e.facts.push({kind:'planner-call',workflowId:'workflow',revision:0,target:a.s.target,policyHash:a.s.versions.policyHash,sourceRef:'obs',data:{stageId:stage.id,inputVersion:1,criteriaVersion:1,scopeVersion:0,artifacts:[]}});return a;
 }

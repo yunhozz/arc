@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
+from tests.codex_agent_source import load_source
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -45,7 +46,7 @@ COMMON_CONTRACTS = {
         r"v1[^.]*first revision[^.]*actual[^.]*initial approval time",
         # R-7/R-11: first eligible commit, sole closing exception, no rewrite/backdating.
         r"keep all approved spec/plan revisions pending for the accepted commit of the first top-level task[^.]*executed or reconfirmed[^.]*revised version",
-        r"only when no implementation work remains before overall completion may orchestrator make one standalone `docs\(plan\)` closing commit:[^.]*evidence canonically[^.]*all pending revisions/trailers and no implementation files",
+        r"only when no implementation work remains before overall completion may orchestrator make one standalone `docs\(plan\)` closing commit:[^.]*evidence canonically[^.]*all pending revisions and no implementation files",
         r"no separate[^.]*docs[^.]*fixup commit",
         r"actual approval[^.]*(?:time|chronology)[^.]*not[^.]*retroactive",
         r"never amend planning or implementation commits, reset, replay or rewrite their history",
@@ -64,10 +65,6 @@ COMMON_CONTRACTS = {
         r"include all pending revisions in the accepted commit of the first top-level task[^.]*executed or reconfirmed[^.]*revised version, otherwise a current task or final reviewer follow-up commit",
         r"standalone[^.]*docs\(plan\)[^.]*no implementation[^.]*canonical[^.]*evidence",
         r"exclude pending revision hunks from independent prior-version task commits; hold the commit if separation is unsafe",
-        # R-9: per-document and per-version ASCII trailers, preserving existing ones.
-        r"plan-revision: [^.]* -> ",
-        r"plan-approved-at:[^.]*iso 8601[^.]*plan-reason:",
-        r"per document[^.]*per version[^.]*repeat[^.]*preserve[^.]*trailers",
         # R-10: content bytes, all post-approval records and canonical expected hash.
         r"after commit verify the sha-256 of each committed document's content \(not the git blob oid\)[^.]*latest approved `contenthash`[^.]*no progress records have been committed since approval",
         r"otherwise compare against the latest approved copy[^.]*only classified progress records[^.]*this commit's task[^.]*committed for other tasks after approval[^.]*r-8 separation",
@@ -160,7 +157,7 @@ COMMON_CONTRACTS = {
     "OWNERSHIP": ("references/coordination.md", (
         r"\| (?i:Tester) \| verifies without editing \|",
         r"\| reviewer \| independently reviews the final full change \|",
-        r"all five specialists report directly at depth 2 without creating agents/delegating\.",
+        r"all six specialists report directly at depth 2 without creating agents/delegating\.",
         r"orchestrator.*acceptance.*completion",
     )),
     "DOCUMENT_ORDER": ("references/planning.md", (
@@ -261,7 +258,7 @@ POLICY_CONTRACTS = {
     for contract, (owner, patterns) in COMMON_CONTRACTS.items()
 }
 POLICY_CONTRACTS["ROLE_LOCAL"] = {
-    platform: (f"{platform}/agents/arc-implementer.{'toml' if platform == 'codex' else 'md'}", ROLE_LOCAL)
+    platform: (f"{platform}/agents/arc-implementer.md", ROLE_LOCAL)
     for platform in PLATFORMS
 }
 POLICY_CONTRACTS["NATIVE_ADAPTERS"] = {
@@ -394,11 +391,19 @@ def policy_contract_failures(texts: Mapping[str, str]) -> list[str]:
 def render_profile(path: str, template: str) -> str:
     # Use the same fragment validation and rendering as the installer.
     result = subprocess.run(
-        ["node", "--input-type=module", "-e", """
+        ["node", "--input-type=module", "-e", r"""
 import {readFileSync} from "node:fs";
+import {compile} from "./lib/platforms/formats/codex-markdown.mjs";
 import {renderAgentProfile} from "./lib/prompts/render.mjs";
 const registry = JSON.parse(readFileSync("./lib/prompts/agent-fragments.json", "utf8"));
-process.stdout.write(renderAgentProfile(process.argv[1], readFileSync(0), registry));
+let path = process.argv[1];
+let template = readFileSync(0);
+const source = /^codex\/agents\/arc-([a-z]+)\.md$/.exec(path);
+if (source) {
+  template = compile(template, `arc_${source[1]}`);
+  path = `codex/agents/arc-${source[1]}.toml`;
+}
+process.stdout.write(renderAgentProfile(path, template, registry));
 """, path],
         cwd=REPO, input=template, capture_output=True, encoding="utf-8",
     )
@@ -455,7 +460,7 @@ class PolicyContractTests(unittest.TestCase):
 
     def test_planner_progress_and_saved_approval_contract(self) -> None:
         # Approved written-contract checks; app visibility and runtime compliance are outside this test.
-        profile = " ".join((REPO / "codex/agents/arc-planner.toml").read_text().lower().split())
+        profile = " ".join(load_source("planner")["developer_instructions"].lower().split())
         planning = " ".join(self.texts["codex/skill/references/planning.md"].lower().split())
         coordination = " ".join((REPO / "codex/skill/references/coordination.md").read_text().lower().split())
         generated_progress = r"briefly state the stage, feedback being applied, actual blocker or next step"
@@ -465,7 +470,7 @@ class PolicyContractTests(unittest.TestCase):
             ("coordination", coordination, generated_progress),
         ):
             for pattern in (
-                r"(?:during initial drafting and revisions, report progress only to orchestrator|planner reports initial/revision progress only to orchestrator)",
+                r"(?:during initial drafting and revisions, report progress only to orchestrator|the drafting role \(architect or planner\) reports initial/revision progress only to orchestrator)",
                 progress,
                 r"(?:without draft prose or excerpts|never body/excerpts/incremental drafts)",
                 r"return the complete draft and self.review to orchestrator for review and correction",
@@ -475,8 +480,8 @@ class PolicyContractTests(unittest.TestCase):
                     self.assertRegex(text, pattern)
         for pattern in (
             r"reviews the final design once with the fixed checklist.*one consolidated correction",
-            r"orchestrator handles reformatting, re\-expression, save and patch errors without planner calls\.",
-            r"evaluate separate substantive work under the normal planner gate",
+            r"orchestrator handles reformatting, re\-expression, save and patch errors without calling either drafting role\.",
+            r"evaluate separate substantive work under the normal drafting-role gate",
         ):
             with self.subTest(artifact="planning", contract=pattern):
                 self.assertRegex(planning, pattern)

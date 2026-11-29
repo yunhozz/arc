@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {openRoot} from '../../lib/safe-fs/index.mjs';import {loadNative} from '../../lib/safe-fs/native.mjs';import {referenceFixture} from './fixtures/fake-git.mjs';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 const api=await import('../../lib/management/status.mjs').catch(()=>({})),operations=await import('../../lib/management/operations.mjs').catch(()=>({}));const native=loadNative({artifactDirectory:'build/native'}),safeFs={openRoot:p=>openRoot(p,{native})};
 
 test('management status exposes runMode for v2 and v1 installed settings',async t=>{
@@ -85,7 +86,7 @@ test('management status refreshes by default and supports a local Codex recheck'
 
 for(const platform of ['codex','claude'])for(const kind of ['file','symlink','owned'])test(`${platform} ${kind} profile alone reports ${kind==='owned'?'incomplete':'absent with residual'}`,async t=>{
  const userHome=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-status-orphan-')));t.after(()=>fs.rmSync(userHome,{recursive:true,force:true}));const ext=platform==='codex'?'toml':'md',filename=userHome+'/.'+platform+'/agents/arc-tester.'+ext;fs.mkdirSync(path.dirname(filename),{recursive:true});
- if(kind==='file')fs.writeFileSync(filename,'user profile');else if(kind==='symlink')fs.symlinkSync(userHome+'/missing-user-target',filename);else fs.copyFileSync(platform+'/agents/arc-tester.'+ext,filename);
+ if(kind==='file')fs.writeFileSync(filename,'user profile');else if(kind==='symlink')fs.symlinkSync(userHome+'/missing-user-target',filename);else fs.writeFileSync(filename,readAgentTemplate(platform,'arc-tester.'+ext));
  const status=(await api.collectStatus({userHome,cwd:userHome,env:{},safeFs})).find(item=>item.platform===platform);assert.equal(status.state,kind==='owned'?'incomplete':'absent');
  if(kind!=='owned'){assert.deepEqual(status.residualPaths,[filename]);assert.deepEqual(status.diagnostics,[]);}else assert.match(status.diagnostics[0].message,/Incomplete ARC installation/);
 });
@@ -138,7 +139,7 @@ test('injected zeta status reads standalone and composite through its registry',
 test('composite static catalog validation accepts injected zeta and rejects missing pairs',async()=>{
  const {createTestRegistries}=await import('./fixtures/platforms/zeta.mjs');
  const {assertCompositeCatalogRoles}=await import('../../lib/models/static-catalog.mjs');
- const ctx=createTestRegistries(),roles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'zeta',model:'zeta-model',effort:'high'}]));
+ const ctx=createTestRegistries(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'zeta',model:'zeta-model',effort:'high'}]));
  const catalogs={zeta:{platform:'zeta',pairs:[{model:'zeta-model',effort:'high'}]}};
  assert.doesNotThrow(()=>assertCompositeCatalogRoles({...ctx,roles,catalogs}));
  assert.throws(()=>assertCompositeCatalogRoles({...ctx,roles:{...roles,arc_tester:{platform:'zeta',model:'other',effort:'high'}},catalogs}),/unavailable for arc_tester/);

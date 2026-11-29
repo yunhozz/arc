@@ -201,7 +201,8 @@ test('agent tags stay AGENT regardless of roles or label tails', () => {
   ]) assert.equal(kindTag({kind:'agent',...input}), 'AGENT');
   assert.equal(kindTag({kind:'command',role:'tester',exitCode:0}), 'CMD');
 });
-const arcRoles = [['scouter','SCOUTER','1;38;5;16;48;5;117'],['planner','PLANNER','1;38;5;231;48;5;98'],
+const arcRoles = [['scouter','SCOUTER','1;38;5;16;48;5;117'],['architect','ARCHITECT','1;38;5;231;48;5;30'],
+  ['planner','PLANNER','1;38;5;231;48;5;98'],
   ['implementer','IMPLEMENTER','1;38;5;16;48;5;214'],['tester','TESTER','1;38;5;16;48;5;228'],
   ['reviewer','REVIEWER','1;38;5;231;48;5;161'],['orchestrator','ORCHESTRATOR','1;38;5;16;48;5;255']];
 test('agent role badge sits alone on the first line', () => {

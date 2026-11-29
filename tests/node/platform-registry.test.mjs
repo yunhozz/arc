@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -236,7 +237,7 @@ test('installer descriptors expose format and leaf-module behavior', async () =>
     assert.equal(JSON.parse(fs.readFileSync(p.models.staticCatalog, 'utf8')).platform, id);
     assert.equal(typeof p.models.discover, 'function');
     const settings = resolveModelSettings(loadModelConfig(fs.readFileSync(new URL(`../../${id}/skill/models.toml`, import.meta.url)), id));
-    const inputs = Object.fromEntries(Object.keys(settings.roles).map(role => [`${role.replace('_', '-')}.${ext}`, fs.readFileSync(new URL(`../../${id}/agents/${role.replace('_', '-')}.${ext}`, import.meta.url))]));
+    const inputs = Object.fromEntries(Object.keys(settings.roles).map(role => [`${role.replace('_', '-')}.${ext}`, readAgentTemplate(id, `${role.replace('_', '-')}.${ext}`)]));
     for (const eol of ['\n', '\r\n']) {
       const normalized = Object.fromEntries(Object.entries(inputs).map(([name, bytes]) => [name, Buffer.from(bytes.toString().replace(/\r?\n/g, eol))]));
       const rendered = renderProfiles(normalized, settings);
@@ -244,7 +245,9 @@ test('installer descriptors expose format and leaf-module behavior', async () =>
         const name = `${role.replace('_', '-')}.${ext}`, bytes = normalized[name];
         assert.deepEqual(p.profiles.render(bytes.toString(), role, setting), rendered.get(name));
         assert.equal(p.profiles.isOwnedStandalone(bytes, role), true);
-        assert.equal(p.profiles.isOwnedStandalone(Buffer.from(bytes.toString().replace('[ARC role policy: contract begin]', '')), role), false);
+        const ownershipMarker = '[ARC role policy: contract begin]';
+        assert.ok(bytes.toString().includes(ownershipMarker));
+        assert.equal(p.profiles.isOwnedStandalone(Buffer.from(bytes.toString().replace(ownershipMarker, '')), role), false);
       }
     }
     const source = id === 'codex' ? 'name = "arc_planner" # keep\r\ndescription = "Plan" # note\r\ndeveloper_instructions = "body"\r\n' : '---\r\nname: arc-planner\r\ndescription: Plan\r\n---\r\nbody\r\n';
@@ -286,6 +289,7 @@ test('effortField comes from runtime registry', async () => {
     assert.equal(installer.DEFAULT_INSTALLER_REGISTRY.getPlatform(id).models.effortField, getPlatform(id).models.effortField);
     assert.equal(effortField(id), field);
     assert.equal(platformOf({platform: id, version: 3}), id);
+    assert.equal(platformOf({platform: id, version: 5}), id);
   }
   const injected = fixtureRegistries.createTestRegistries(['claude', 'codex', 'zeta', 'eta']);
   for (const id of ['zeta', 'eta']) {

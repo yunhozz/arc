@@ -7,14 +7,14 @@ This file holds text shared by every platform's arc-visual-companion.md. Each pa
 
 Read before offering or operating the companion. Design discussion is distinct from Tester UI acceptance under an approved test brief.
 
-Use visuals when they materially help design discussion or verification. Orchestrator determines actual capability/consent. Planner returns visualization needs only; DO NOT invent browser/shell access. Other depth-2 roles stay within their profile tool limits and cannot delegate visualization.
+Use visuals when they materially help design discussion or verification. Orchestrator determines actual capability/consent. Architect returns visualization needs only; DO NOT invent browser/shell access. Other depth-2 roles stay within their profile tool limits and cannot delegate visualization.
 
 - Verify actual browser/preview capability; NEVER assume platform preview support.
 - Use an available authorized local/browser flow only within Orchestrator scope.
 - Separate preview artifacts from user files, record side effects and preserve unrelated work. Report unavailable capability without claiming visual verification.
 - NEVER expose secrets or publish previews without authorization.
 
-1. Planner returns a useful visual question, reason, options, user decision and complete content draft; no screen writing, server/browser operation or approval request.
+1. Architect returns a useful visual question, reason, options, user decision and complete content draft; no screen writing, server/browser operation or approval request.
 2. Orchestrator offers in a separate message when visuals clarify the question, then waits for acceptance. After refusal, continue in text without reoffering unless the user raises it.
 3. After acceptance, decide per question. A UI topic or companion consent does not route every question to a browser.
 4. Orchestrator owns guide, server/browser, paths, live-session checks, complete keyed URL, screens/session state, feedback/events and cleanup. Clear stale screens when returning to text. Check the server before display. After replies, terminal text is primary and events supplemental.

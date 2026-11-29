@@ -32,8 +32,8 @@ test('operational Grok Status is Available with auth unverified without repeated
 const blockingNotice='Force finish marks the native/reserved entries cancelled. Native agents in other sessions are not stopped.';
 const blockingEntry={home:'/home/codex',dispatchId:'12345678-native',role:'arc_implementer',workflowId:'work',route:'native',state:'reserved',hostPlatform:'codex',updatedAt:'2026-11-17T00:00:00.000Z',forceFinishable:true};
 async function blockedTui({kind='composite',entries=[blockingEntry],events=[enter,enter,back],result,retryResult,forceResult={finished:[blockingEntry.dispatchId],skipped:[],residualPaths:[]},forceError,prepareError,uninstall=false,columns=120}={}){
- const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
- const session=terminal([...(uninstall?[...down(2),enter,enter,{name:'up'},enter]:[enter,...down(10),enter]),...events],{columns});
+ const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
+ const session=terminal([...(uninstall?[...down(2),enter,enter,{name:'up'},enter]:[enter,...down(11),enter]),...events],{columns});
  const requests=[],preparations=[],executions=[],forces=[],order=[];let busy=false;
  session.setBusy=value=>{busy=value;};
  const blocked=result??{code:1,results:[],error:Object.assign(Error('Active dispatches block this operation'),{blockingDispatches:entries})};
@@ -160,10 +160,10 @@ test('active dispatch summary handles singular eligible and plural ineligible en
  const escaped=await blockedTui({entries,events:[back,back]});assert.equal(escaped.session.screens.some(screen=>screen.title==='Result'),false);assert.equal(escaped.session.screens.at(-1).title,'ARC');
 });
 test('active dispatch roles use install display names and preserve unknown roles',async()=>{
- const roles=['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer','custom_role'];
+ const roles=['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer','custom_role'];
  const {session}=await blockedTui({entries:roles.map(role=>({...blockingEntry,role}))});
  const screen=session.screens.find(screen=>screen.title==='Active dispatches');
- assert.deepEqual(screen.rows.slice(3,9).map(row=>row.split(/ {2,}/)[1]),['Scouter','Planner','Implementer','Tester','Reviewer','custom_role']);
+ assert.deepEqual(screen.rows.slice(3,10).map(row=>row.split(/ {2,}/)[1]),['Scouter','Architect','Planner','Implementer','Tester','Reviewer','custom_role']);
 });
 test('narrow active dispatch table shortens workflow first and then truncates row ends by cell width',async t=>{
  const width=text=>[...escapeTerminalText(text)].reduce((sum,character)=>sum+cellWidth(character),0);
@@ -399,11 +399,11 @@ test('CLI uninstall status and error remain visible beside harness partial resul
 test('generic text Save returns edited string and Back returns null while editing selected actions',async()=>{const{createTuiInterface}=await load();const session=terminal([{name:'backspace'},{name:'paste',text:'€'},{name:'down'},{name:'text',text:'x'},{name:'backspace'},{name:'up'},enter]);assert.equal(await createTuiInterface(session).text('Input','12'),'1€');assert.deepEqual(session.screens[0].rows,['12','','Save','Back','']);assert.equal(session.screens[0].selected,2);assert.ok(session.screens.every(screen=>['Save','Back'].includes(screen.rows[screen.selected])));const cancel=terminal([{name:'down'},{name:'text',text:'discard'},enter]);assert.equal(await createTuiInterface(cancel).text('Input','old'),null);assert.equal(cancel.screens.at(-1).selected,3);assert.equal(cancel.screens.at(-1).rows[cancel.screens.at(-1).selected],'Back');});
 test('Backspace on menu and page never navigates',async()=>{const{createTuiInterface}=await load();for(const mode of ['menu','page']){const session=terminal([{name:'backspace'},enter]);assert.equal(await createTuiInterface(session)[mode]('Task',['One']),mode==='menu'?0:true);assert.equal(session.screens.length,2);}});
 test('viewport menu window follows selected action on resize without dropping required information',async()=>{const{createTuiInterface}=await load();const{renderScreen}=await import('../../lib/tui/render.mjs');const session=terminal([...down(11),enter]);session.viewport=()=>({columns:100,rows:9});session.render=s=>{session.screens.push(s);return renderScreen(s,session.viewport());};assert.equal(await createTuiInterface(session).menu('Menu',Array.from({length:12},(_,i)=>'Action '+i)),11);assert.equal(session.screens.at(-1).rows.at(-1),'Action 11');assert.ok(session.screens.at(-1).position);});
-test('input Save returns to Configure without preparing or executing an install',async()=>{const{runTui}=await load();const session=terminal([enter,...down(8),enter,{name:'backspace'},{name:'backspace'},{name:'backspace'},{name:'text',text:'42'},enter,back,back]);let prepares=0,executes=0;await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{prepares++;return{kind:'install'};},executeOperation:async()=>{executes++;return{code:0,results:[]};}}});assert.equal(prepares,0);assert.equal(executes,0);assert.ok(session.screens.some(s=>s.title==='Configure'&&s.rows.some(row=>/^Total subagents +42$/.test(row))));assert.equal(session.screens.filter(s=>s.title==='Working').length,0)});
+test('input Save returns to Configure without preparing or executing an install',async()=>{const{runTui}=await load();const session=terminal([enter,...down(9),enter,{name:'backspace'},{name:'backspace'},{name:'backspace'},{name:'text',text:'42'},enter,back,back]);let prepares=0,executes=0;await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{prepares++;return{kind:'install'};},executeOperation:async()=>{executes++;return{code:0,results:[]};}}});assert.equal(prepares,0);assert.equal(executes,0);assert.ok(session.screens.some(s=>s.title==='Configure'&&s.rows.some(row=>/^Total subagents +42$/.test(row))));assert.equal(session.screens.filter(s=>s.title==='Working').length,0)});
 
 test('idle Escape reaches home from every nested lifecycle screen without executing prepared actions',async()=>{
  const{runTui}=await load(),{fileURLToPath}=await import('node:url'),packageRoot=fileURLToPath(new URL('../../',import.meta.url));const scenarios=[
- ['diagram',[enter]],['Configure Run mode',[enter,...down(6),enter]],['chooser',[enter,enter,...down(1),enter]],['input',[enter,...down(8),enter]],
+ ['diagram',[enter]],['Configure Run mode',[enter,...down(7),enter]],['chooser',[enter,enter,...down(1),enter]],['input',[enter,...down(9),enter]],
  ['uninstall target',[...down(2),enter]],['global choice',[...down(2),enter,enter]],
  ['error',[...down(1),enter]],['Result',[...down(1),enter,{name:'up'},enter]]
  ];
@@ -427,12 +427,12 @@ test('custom editor keeps long model choices selectable at 40 columns',async()=>
 });
 
 test('TUI role selection prepares only role pairs and keeps environment secrets off screen',async()=>{
- const {runTui}=await load(),secret='fixture-sensitive-key',session=terminal([enter,...down(10),enter,enter,back]);let prepared;
+ const {runTui}=await load(),secret='fixture-sensitive-key',session=terminal([enter,...down(11),enter,enter,back]);let prepared;
  await runTui({session,context:{packageRoot:fileURLToPath(new URL('../../',import.meta.url)),env:{PATH:fixturePath,ANTHROPIC_API_KEY:secret}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async(_context,options)=>{prepared=options;return{kind:'install',plans:[]};},executeOperation:async()=>({code:0,results:[]})}});
- assert.equal(Object.keys(prepared.roles).length,5);assert.doesNotMatch(JSON.stringify(prepared),/fixture-sensitive-key/);assert.doesNotMatch(JSON.stringify(session.screens),/fixture-sensitive-key/);
+ assert.equal(Object.keys(prepared.roles).length,6);assert.doesNotMatch(JSON.stringify(prepared),/fixture-sensitive-key/);assert.doesNotMatch(JSON.stringify(session.screens),/fixture-sensitive-key/);
 });
 for(const firstCode of [0,1])test('role draft '+(firstCode?'survives failed execution':'is cleared after successful execution'),async()=>{
- const {runTui}=await load();const events=[enter,enter,...down(2),{name:'left'},...down(1),enter,...down(10),enter,enter,enter,...down(10),enter,enter,back];
+ const {runTui}=await load();const events=[enter,enter,...down(2),{name:'left'},...down(1),enter,...down(11),enter,enter,enter,...down(11),enter,enter,back];
  const session=terminal(events),prepared=[];let executed=0;
  const statuses=[{platform:'gemini',state:'absent',cliVersion:{reason:'cli_not_found'}}];
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>statuses,prepareOperation:async(_c,options)=>{prepared.push(structuredClone(options));return{kind:'install',plans:[]};},executeOperation:async()=>({code:executed++===0?firstCode:0,results:[]})}});
@@ -448,7 +448,7 @@ test('idle refresh redraws while retaining one pending input and stops after Ent
 test('diagram idle frames blink only the focused border while keeping its label',async()=>{
  const {createTuiInterface}=await load(),session=terminal([]),times=[];let resolveEvent;
  session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});session.render=screen=>{session.screens.push(screen);times.push(Date.now());return{selectionEnabled:true};};
- const roles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'model-a',effort:'high'}]));
+ const roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'model-a',effort:'high'}]));
  const editing=runInstallFlow({ui:createTuiInterface(session),statuses:[],draft:{roles,hosts:['codex']},installState:{mode:'standalone',platforms:[]},loadCatalog:async()=>({status:'ready',catalog:{platform:'codex',pairs:[{model:'model-a',effort:'high'}]}})});
  await new Promise(resolve=>setTimeout(resolve,700));resolveEvent(back);await assert.rejects(editing,{code:'ARC_TUI_HOME'});
  assert.ok(session.screens.length>=2);assert.ok(times[1]-times[0]>=550&&times[1]-times[0]<1000);
@@ -476,7 +476,7 @@ test('uninstall confirmation during composite adds the turn-off line and switch 
 });
 
 for(const lookup of ['default','missing','throws','unverified'])test('state lookup '+lookup+' keeps diagram usable and blocks unverified Apply',async()=>{
- const {runTui}=await load(),session=terminal([enter,...down(10),enter,back,...down(1),enter,back,back]);
+ const {runTui}=await load(),session=terminal([enter,...down(11),enter,back,...down(1),enter,back,back]);
  const services={collectStatus:async()=>[],prepareOperation:async(_context,request)=>{assert.deepEqual(request,{kind:'update'});return statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false});},executeOperation:async()=>assert.fail('unverified cannot execute')};
  if(lookup==='missing')services.currentInstallState=undefined;
  if(lookup==='throws')services.currentInstallState=async()=>{throw Error('state inspection failed');};
@@ -490,7 +490,7 @@ test('unverified Apply lists real management residual paths without preparing',a
  const context=await compositeContext(t),home=targets(context).codex.home;
  const residualPaths=['arc-role-platform-routing.prepared.json','agents/arc-routing-tester.toml'].map(name=>join(home,name));
  mkdirSync(join(home,'agents'),{recursive:true});for(const filename of residualPaths)writeFileSync(filename,'{}');
- const {runTui}=await load(),session=terminal([enter,...down(10),enter,back,back]);let preparations=0;
+ const {runTui}=await load(),session=terminal([enter,...down(11),enter,back,back]);let preparations=0;
  assert.equal(await runTui({session,context,services:{collectStatus:async()=>[],prepareOperation:async()=>{preparations++;assert.fail('unverified cannot prepare');},executeOperation:async()=>assert.fail('unverified cannot execute')}}),0);
  assert.equal(preparations,0);
  assert.ok(session.screens.some(screen=>screen.title==='Configure'));
@@ -579,8 +579,8 @@ test('Status uses injected registry labels and display order for four platforms'
  assert.deepEqual(session.screens.find(screen=>screen.title==='Status').rows,['Installed on   Mixed (Claude + Codex + Zeta + Eta)','','Claude         Available','Codex          Available','Zeta           Available · auth unverified','Eta            Not verified','','Version        1.0.0 · up to date','','Notes','• claude detail (Claude)','• codex detail (Codex)','• zeta detail (Zeta)','• eta detail (Eta)','','Back']);
 });
 test('app loads current composite config and prepares diagram snapshot under busy',async()=>{
- const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
- const session=terminal([enter,...down(10),enter,enter,back]),catalogLoads=[],prepared=[];let configLoads=0,busy=false;
+ const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
+ const session=terminal([enter,...down(11),enter,enter,back]),catalogLoads=[],prepared=[];let configLoads=0,busy=false;
  session.setBusy=value=>{busy=value;};
  const code=await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'composite',platforms:['claude','codex'],anchor:'claude'}),collectStatus:async()=>['codex','claude'].map(platform=>({platform,state:'installed',authentication:{authStatus:'authenticated'},cliVersion:{version:'1.0.0'}})),readCompositeConfig:async()=>{configLoads++;return {version:2,revision:'saved',platforms:['claude','codex'],roles};},loadCatalog:async platform=>{catalogLoads.push(platform);return {status:'ready',catalog:{platform,pairs:[{model:platform==='codex'?'gpt-6-luna':'sonnet',effort:'high'}]}};},prepareOperation:async(context,options)=>{assert.equal(busy,true);assert.ok(context.signal);prepared.push(options);return{kind:'composite',options};},executeOperation:async(_context,operation)=>{assert.equal(busy,true);assert.equal(operation.options,prepared[0]);return{code:0,results:[]};}}});
  assert.equal(code,0);assert.equal(configLoads,1);assert.deepEqual([...catalogLoads].sort(),['claude','codex']);assert.equal(prepared.length,1);assert.equal(prepared[0].target,'composite');assert.deepEqual(prepared[0].config.roles,roles);assert.deepEqual(prepared[0].platforms,['claude','codex']);

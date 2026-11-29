@@ -231,7 +231,7 @@
         "claude",
         "codex"
       ],
-      "text": "The nine fields are `task`, `instructions`, `target`, `authorization`, `scopeCriteria`, `riskDepth`, `tdd`, `verification`, and `refresh`; task records the task ID/path and selected path `fast-direct` or `full`, and verification includes criteria-specific checks and their evidence.",
+      "text": "The nine envelope fields are `task`, `instructions`, `target`, `authorization`, `scopeCriteria`, `riskDepth`, `tdd`, `verification`, and `refresh`; task records the task ID/path and selected path `fast-direct` or `full`, and verification includes criteria-specific checks and their evidence.",
       "origin": [
         "tests/node/instruction-layout.test.mjs:18",
         "tests/node/instruction-layout.test.mjs:65",
@@ -488,7 +488,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; NEVER draft a plan before or in parallel with the spec. The spec and plans receive one combined approval; Bounded work has no spec stage.",
+      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; Bounded plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs. The spec and plans receive one combined approval.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:98"
       ]
@@ -496,7 +496,7 @@
     {
       "id": "RP-038",
       "category": "approval",
-      "doc": "agent:planner",
+      "doc": "agent:architect",
       "platforms": [
         "claude",
         "codex",
@@ -526,14 +526,14 @@
     {
       "id": "RP-040",
       "category": "approval",
-      "doc": "agent:planner",
+      "doc": "agent:architect",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "Converse through Orchestrator under planning.md's design conversation: each response is exactly one of one question, 2–3 approaches with a recommendation and a selection question, one design section with a confirmation question, or the final design (on the Architectural path, the start summary) with context, Spike/Bounded/Architectural path, options, tradeoffs, criteria and assumptions. Split each response into a user message, which Orchestrator relays unchanged, and Orchestrator notes. Ask one question at a time only when the answer changes the outcome and is not already answered; otherwise state your judgment and reason. Ask an open question about the user's reason before offering options. For a clear request, the first response MAY be a short design for approval; when the user says to proceed, stop asking and list the remaining author judgments. Each call carries a new user answer, relayed verbatim with any Orchestrator interpretation marked, or new evidence; without progress, return the blocked criterion, observed facts and needed decision as a hold. The same design Planner continues while role, context and source remain valid; conversation responses use no correction opportunity, and only the final design receives Orchestrator's one consolidated correction. Before the final design or Architectural start summary, build a decision inventory classifying each item as user decision, author judgment or already answered, mark every file or contract change or no change (reason) without ambiguous scope wording, and attach the author-judgment list.",
+      "text": "Converse through Orchestrator under planning.md's design conversation: each response is exactly one of one question, 2–3 approaches with a recommendation and a selection question, one design section with a confirmation question, or the final design (on the Architectural path, the start summary) with context, Spike/Bounded/Architectural path, options, tradeoffs, criteria and assumptions. Split each response into a user message, which Orchestrator relays unchanged, and Orchestrator notes. Ask one question at a time only when the answer changes the outcome and is not already answered; otherwise state your judgment and reason. Ask an open question about the user's reason before offering options. For a clear request, the first response MAY be a short design for approval; when the user says to proceed, stop asking and list the remaining author judgments. Each call carries a new user answer, relayed verbatim with any Orchestrator interpretation marked, or new evidence; without progress, return the blocked criterion, observed facts and needed decision as a hold. The same Architect continues while role, context and source remain valid; conversation responses use no correction opportunity, and only the final design receives Orchestrator's one consolidated correction. Before the final design or Architectural start summary, build a decision inventory classifying each item as user decision, author judgment or already answered, mark every file or contract change or no change (reason) without ambiguous scope wording, and attach the author-judgment list.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:115"
       ]
@@ -548,7 +548,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- In spec and plan stages, classify each drafting question: answered by the design or confirmed start summary → follow it and cite the basis; minor, with no deliverable change → decide it as an author judgment and list it with ID, judgment and reason (not an open decision); genuinely new decision that changes the deliverable and is absent from the design or confirmed start summary → return it as an open decision with why the design review or start confirmation missed it. Mark every file or contract change or no change (reason).",
+      "text": "- In the plan stage, classify each drafting question: answered by the reviewed spec, design or confirmed start summary → follow it and cite the basis; minor, with no deliverable change → decide it as an author judgment and list it with ID, judgment and reason (not an open decision); genuinely new decision that changes the deliverable and is absent from the reviewed spec, design or confirmed start summary → return it as an open decision with why the design review, start confirmation or spec review missed it. Mark every file or contract change or no change (reason).",
       "origin": [
         "tests/node/agent-fragments.test.mjs:116"
       ]
@@ -571,14 +571,14 @@
     {
       "id": "RP-043",
       "category": "approval",
-      "doc": "agent:planner",
+      "doc": "agent:architect",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "On the Architectural path there is no design document or design approval: after Orchestrator relays the start confirmation in a spec-stage delta brief, continue as the spec Planner and return a complete spec and self-review;",
+      "text": "On the Architectural path there is no design document or design approval: after Orchestrator relays the start confirmation in a spec-stage delta brief, continue as the spec author and return a complete spec and self-review;",
       "origin": [
         "tests/node/agent-fragments.test.mjs:124"
       ]
@@ -591,7 +591,7 @@
         "claude",
         "codex"
       ],
-      "text": "**Role gate:** Only Planner authors design/brainstorming drafts and first complete spec/plan drafts.",
+      "text": "**Role gate:** Only Architect authors design/brainstorming drafts and first complete spec drafts; only Planner authors first complete plan drafts.",
       "origin": [
         "tests/node/role-policy.test.mjs:296",
         "tests/node/fixtures/instruction-contracts.json:14",
@@ -663,7 +663,7 @@
         "codex",
         "claude"
       ],
-      "text": "Design and brainstorming drafts and first complete spec and plan drafts are authored only by the Planner; route drafting skills to the Planner.",
+      "text": "Design and brainstorming drafts and first complete spec drafts are authored only by the Architect; first complete plan drafts only by the Planner; route brainstorming and design to the Architect and writing-plans to the Planner. Orchestrator reviews and directly revises the same spec or plan when needed;",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:13",
         "tests/node/fixtures/instruction-contracts.json:125"
@@ -847,7 +847,7 @@
         "codex",
         "claude"
       ],
-      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Planner design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (direct with all F1–F8 proven, Spike, Bounded or Architectural), `design` (Planner design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read).",
+      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (direct with all F1–F8 proven, Spike, Bounded or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:14",
         "tests/node/fixtures/instruction-contracts.json:126"
@@ -861,7 +861,7 @@
         "codex",
         "claude"
       ],
-      "text": "A field that a later stage decides (for example `path` or `depth` before Planner design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action.",
+      "text": "A field that a later stage decides (for example `path` or `depth` before Architect design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:14",
         "tests/node/fixtures/instruction-contracts.json:126"
@@ -908,7 +908,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Every Tester brief, including correction rechecks and resumed assignments, MUST state `mode: task` or `mode: final` under [verification](references/verification.md#test-scope-and-result-comparison).",
+      "text": "Every Tester brief, including correction rechecks and resumed assignments, MUST state `mode: task`, `mode: final` or `mode: baseline` under [verification](references/verification.md#test-scope-and-result-comparison).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:14",
         "tests/node/fixtures/instruction-contracts.json:126",
@@ -993,7 +993,7 @@
         "codex",
         "claude"
       ],
-      "text": "Assigns edits to Implementer; owns scope, planning, approval, integration (save/review/directly revise the same spec or plan after Planner first draft, route decisions and request approval), verification, acceptance and completion |",
+      "text": "Assigns edits to Implementer; owns scope, planning, approval, integration (save/review/directly revise the same spec or plan after the drafting role returns its first draft, route decisions and request approval), verification, acceptance and completion |",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:19",
         "tests/node/fixtures/instruction-contracts.json:131"
@@ -1095,7 +1095,7 @@
         "gemini",
         "grok"
       ],
-      "text": "After each read-only role return (Scouter/Planner/Reviewer), compare `git status` with the pre-spawn snapshot.",
+      "text": "After each read-only role return (Scouter/Architect/Planner/Reviewer), compare `git status` with the pre-spawn snapshot.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:19"
       ]
@@ -1202,7 +1202,7 @@
         "codex",
         "claude"
       ],
-      "text": "Adapt local `brainstorming` role/save/early-spec-commit instructions to Planner ownership and planning/handoff evidence gates, preserving upstream text.",
+      "text": "Adapt local `brainstorming` role/save/early-spec-commit instructions to Architect ownership and planning/handoff evidence gates, preserving upstream text.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:26",
         "tests/node/fixtures/instruction-contracts.json:138",
@@ -2137,7 +2137,7 @@
         "codex",
         "claude"
       ],
-      "text": "A specific existing request may authorize under [planning](planning.md#authorization-and-scope); otherwise obtain explicit approval.",
+      "text": "A specific existing request MAY authorize under [planning](planning.md#authorization-and-scope); otherwise obtain explicit approval.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:61",
         "tests/node/fixtures/instruction-contracts.json:173"
@@ -2381,7 +2381,7 @@
         "codex",
         "claude"
       ],
-      "text": "Follow [Planner preparation/feedback](planning.md#planner-drafting-preparation-and-consolidated-feedback).",
+      "text": "Follow [Drafting preparation/feedback](planning.md#planner-drafting-preparation-and-consolidated-feedback).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:68",
         "tests/node/fixtures/instruction-contracts.json:180"
@@ -2395,7 +2395,7 @@
         "codex",
         "claude"
       ],
-      "text": "Complete the initial brief and whole-draft checklist; directly revise the same spec or plan after Planner returns its complete first draft and self-review.",
+      "text": "Complete the initial brief and whole-draft checklist; directly revise the same spec or plan after the drafting role returns its complete first draft and self-review.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:68",
         "tests/node/fixtures/instruction-contracts.json:180"
@@ -2409,7 +2409,7 @@
         "codex",
         "claude"
       ],
-      "text": "Preserve the Planner path for design/brainstorming revisions.",
+      "text": "Preserve the Architect path for design/brainstorming revisions.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:68",
         "tests/node/fixtures/instruction-contracts.json:180"
@@ -2739,7 +2739,7 @@
         "codex",
         "claude"
       ],
-      "text": "After A's checks/acceptance/verified commit, B may start while D continues.",
+      "text": "After A's checks/acceptance/verified commit, B MAY start while D continues.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:82",
         "tests/node/fixtures/instruction-contracts.json:194"
@@ -2809,7 +2809,7 @@
         "codex",
         "claude"
       ],
-      "text": "Before feature/design/behavior work, assign brief/evidence/local `brainstorming` to Planner.",
+      "text": "Before feature/design/behavior work, assign brief/evidence/local `brainstorming` to Architect.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -2823,7 +2823,7 @@
         "codex",
         "claude"
       ],
-      "text": "Planner proposes context/path/options/tradeoffs/criteria/assumptions/questions; Orchestrator selects path, integrates, announces scope, routes revisions and obtains approval.",
+      "text": "Architect proposes context/path/options/tradeoffs/criteria/assumptions/questions; Orchestrator selects path, integrates, announces scope, routes revisions and obtains approval.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208",
@@ -2880,7 +2880,7 @@
         "codex",
         "claude"
       ],
-      "text": "Bounded approves short design before Implementer; direct edits use approved scope record.",
+      "text": "For Bounded work, Architect drafts the short design and Orchestrator obtains design approval before assigning a fresh Planner for any required plan or an Implementer for execution. Direct edits use an approved scope record.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -2896,7 +2896,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Architectural replaces design approval with one [start confirmation](planning.md#architectural-start-confirmation), then complete Planner spec/self-review and Orchestrator save/review/revision without a separate spec approval request; a fresh plan Planner then drafts from the reviewed spec, and the spec and every plan receive one [combined approval](planning.md#architectural-combined-approval).",
+      "text": "Architectural replaces design approval with one [start confirmation](planning.md#architectural-start-confirmation), then complete Architect spec/self-review and Orchestrator save/review/revision without a separate spec approval request; a fresh plan Planner then drafts from the reviewed spec, and the spec and every plan receive one [combined approval](planning.md#architectural-combined-approval).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208",
@@ -2912,7 +2912,7 @@
         "codex",
         "claude"
       ],
-      "text": "Planner is read-only and requests no approval.",
+      "text": "Both drafting roles are read-only and request no approval.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3110,7 +3110,7 @@
         "codex",
         "claude"
       ],
-      "text": "Only Planner authors the first complete spec or plan draft and self-review.",
+      "text": "Only Architect authors the first complete spec draft and self-review. Only Planner authors the first complete plan draft and self-review.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3152,7 +3152,7 @@
         "codex",
         "claude"
       ],
-      "text": "Sequential drafting (R0): Assign the fresh plan Planner only after the spec Planner returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, and the reviewed spec's path, version and SHA-256 are fixed and cited in the plan brief.",
+      "text": "Sequential drafting (R0): Assign the fresh plan Planner only after the Architect (spec author) returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, and the reviewed spec's path, version and SHA-256 are fixed and cited in the plan brief.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3166,7 +3166,7 @@
         "codex",
         "claude"
       ],
-      "text": "NEVER draft a plan early or dispatch spec and plan Planners in parallel.",
+      "text": "NEVER draft a plan early or dispatch the Architect for the spec and the Planner for the plan in parallel.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3646,7 +3646,7 @@
         "codex",
         "claude"
       ],
-      "text": "Implementer probes require handoff; read-only Orchestrator/Planner probes without Implementer do not trigger it |",
+      "text": "Implementer probes require handoff; read-only Orchestrator or drafting-role probes without Implementer do not trigger it |",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:103",
         "tests/node/fixtures/instruction-contracts.json:222"
@@ -3935,7 +3935,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Verify staged content/paths include only this task, its own progress records, eligible plan-level progress records, eligible pending approved spec/plan revisions and final message; verify revision scope and required trailers.",
+      "text": "Verify staged content/paths include only this task, its own progress records, eligible plan-level progress records, eligible pending approved spec/plan revisions and final message; verify revision scope.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229",
@@ -4264,7 +4264,7 @@
       "platforms": [
         "claude"
       ],
-      "text": "Scouter/Planner/Reviewer cannot edit, execute commands or save documents.",
+      "text": "Scouter/Architect/Planner/Reviewer cannot edit, execute commands or save documents.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:131"
       ]
@@ -4905,7 +4905,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Planner options and questions`, `AskUserQuestion`) answers only questions that none of them covers; otherwise ask the user.",
+      "text": "`user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Architect options and questions`, `AskUserQuestion`) answers only questions that none of them covers; otherwise ask the user.",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -4950,7 +4950,7 @@
         "gemini",
         "grok"
       ],
-      "text": "| Planner options and questions | auto | Recommended option; record assumptions in the brief |",
+      "text": "| Architect options and questions | auto | Recommended option; record assumptions in the brief |",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -5266,7 +5266,7 @@
         "claude",
         "codex"
       ],
-      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Planner design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (direct with all F1–F8 proven, Spike, Bounded or Architectural), `design` (Planner design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read). A field that a later stage decides (for example `path` or `depth` before Planner design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action. Post a new line when a recorded fact changes. Feature, behavior and bug-fix implementation starts with Planner design unless the direct path is selected with all F1–F8 proven.",
+      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (direct with all F1–F8 proven, Spike, Bounded or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read). A field that a later stage decides (for example `path` or `depth` before Architect design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action. Post a new line when a recorded fact changes. Feature, behavior and bug-fix implementation starts with Architect design unless the direct path is selected with all F1–F8 proven.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:33"
       ]
@@ -5325,7 +5325,7 @@
         "gemini",
         "grok"
       ],
-      "text": "1. Sequential drafting (R0): Assign the fresh plan Planner only after the spec Planner returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, and the reviewed spec's path, version and SHA-256 are fixed and cited in the plan brief. NEVER draft a plan early or dispatch spec and plan Planners in parallel. Request no approval between the spec and plan stages.",
+      "text": "1. Sequential drafting (R0): Assign the fresh plan Planner only after the Architect (spec author) returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, and the reviewed spec's path, version and SHA-256 are fixed and cited in the plan brief. NEVER draft a plan early or dispatch the Architect for the spec and the Planner for the plan in parallel. Request no approval between the spec and plan stages.",
       "origin": [
         "tests/test_arc_policy.py:1642",
         "tests/test_arc_policy.py:1677"
@@ -5469,7 +5469,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Start summary: when the [design conversation](planning.md#design-conversation) ends, the design Planner returns a short start summary instead of a final design: scope to change, user decisions, author judgments, already-answered items, open checks, path/depth/risk judgment, document set with planned relative paths, and every file or contract marked change or no change (reason).",
+      "text": "Start summary: when the [design conversation](planning.md#design-conversation) ends, the Architect returns a short start summary instead of a final design: scope to change, user decisions, author judgments, already-answered items, open checks, path/depth/risk judgment, document set with planned relative paths, and every file or contract marked change or no change (reason).",
       "origin": [
         "tests/test_arc_policy.py:1878",
         "tests/test_arc_policy.py:1931"
@@ -5549,7 +5549,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Continuation: Orchestrator sends the same Planner a spec-stage delta brief with verified source/branch/HEAD/ownership, the target choice, confirmed scope/depth, document set, planned paths and exploration budget; that Planner returns the complete first spec draft and self-review.",
+      "text": "Continuation: Orchestrator sends the same Architect a spec-stage delta brief with verified source/branch/HEAD/ownership, the target choice, confirmed scope/depth, document set, planned paths and exploration budget; that Architect returns the complete first spec draft and self-review.",
       "origin": [
         "tests/test_arc_policy.py:1880",
         "tests/test_arc_policy.py:1931"
@@ -5565,7 +5565,7 @@
         "gemini",
         "grok"
       ],
-      "text": "If that Planner is unavailable or its role, context or source is no longer valid, assign a fresh spec Planner with a complete initial brief.",
+      "text": "If that Architect is unavailable or its role, context or source is no longer valid, assign a fresh Architect with a complete initial brief.",
       "origin": [
         "tests/test_arc_policy.py:1880",
         "tests/test_arc_policy.py:1931"
@@ -5581,7 +5581,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Records: the spec records the conversation's user decisions and author judgments; later author judgments join the same list.",
+      "text": "Records: every Architectural spec includes a `Decision Record` section (its heading written in the document language) for user decisions and important Architect author judgments. Each entry records the decision, the chosen option, the alternatives rejected and why, and the result and impact.",
       "origin": [
         "tests/test_arc_policy.py:1881",
         "tests/test_arc_policy.py:1931"
@@ -6096,7 +6096,7 @@
         "gemini",
         "grok"
       ],
-      "text": "**Baseline:** No baseline run is recorded in advance, and no base worktree is prepared in advance.",
+      "text": "**Baseline:** No baseline run is recorded in advance, and no base worktree is prepared in advance, except for a plan-approved capture under **Baseline mode** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:28"
       ]
@@ -6501,7 +6501,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Tester briefs MUST include the required field `mode: task | final`.",
+      "text": "Tester briefs MUST include the required field `mode: task | final | baseline`.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30"
       ]
@@ -6922,7 +6922,7 @@
         "gemini",
         "grok"
       ],
-      "text": "1. Use the shared brief, criteria, Implementer summary and relevant prior findings. Require the field `mode: task | final` in the brief. One assignment performs one mode; the only exception is the approved full regression follow-up in final mode. In task mode, independently verify uncommitted work with related tests only: test files directly exercising changed modules, contract tests the change requires updating and matching check scripts; additions within these categories with reasons are authorized; report each selection and reason. In task mode, NEVER run full regression or substitute checks. In task mode, DO NOT search reverse dependencies. Recheck fixes as the current Tester for the same task. In final mode, run all contract tests, all check scripts, the brief's re-changed-file tests and substitute checks for applicable triggers at the verified HEAD. Independently check triggers (1), (3) and (4) from the base..HEAD diff and log and use the brief's integration history for trigger (2). Follow the impact procedure in installed ARC `references/verification.md`. Use approved structural/consistency checks for policy/configuration.",
+      "text": "1. Use the shared brief, criteria, Implementer summary and relevant prior findings. Require the field `mode: task | final | baseline` in the brief. One assignment performs one mode; the only exception is the approved full regression follow-up in final mode. In task mode, independently verify uncommitted work with related tests only: test files directly exercising changed modules, contract tests the change requires updating and matching check scripts; additions within these categories with reasons are authorized; report each selection and reason. In task mode, NEVER run full regression or substitute checks. In task mode, DO NOT search reverse dependencies. Recheck fixes as the current Tester for the same task. In final mode, run all contract tests, all check scripts, the brief's re-changed-file tests and substitute checks for applicable triggers at the verified HEAD. Independently check triggers (1), (3) and (4) from the base..HEAD diff and log and use the brief's integration history for trigger (2). Follow the impact procedure in installed ARC `references/verification.md`. Use approved structural/consistency checks for policy/configuration.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:118"
       ]
@@ -9148,7 +9148,7 @@
     {
       "id": "RP-633",
       "category": "approval",
-      "doc": "agent:planner",
+      "doc": "agent:architect",
       "platforms": [
         "claude"
       ],
@@ -9167,7 +9167,7 @@
         "gemini",
         "grok"
       ],
-      "text": "3. NEVER reuse a Planner instance across stages, except the Architectural continuation below.",
+      "text": "3. Reuse the same Architect only within the design/brainstorming stage while role, context and source remain valid.",
       "origin": [
         "tests/test_arc_policy.py:1940"
       ]
@@ -9182,7 +9182,7 @@
         "gemini",
         "grok"
       ],
-      "text": "; within a spec or plan stage, reuse that stage's Planner only for a budget-hold delta. On the Architectural path, the design Planner returns the start summary instead of a final design and, after [start confirmation](planning.md#architectural-start-confirmation), continues as the spec Planner through a spec-stage delta brief while role, context and source remain valid. Every plan stage, and an Architectural spec stage without that continuation, uses a fresh Planner; its initial brief contains",
+      "text": "On the Architectural path, the Architect returns the start summary instead of a final design and, after [start confirmation](planning.md#architectural-start-confirmation), continues as the spec author through a spec-stage delta brief while role, context and source remain valid. Assign a fresh Architect for the spec stage if the design Architect is unavailable or its role, context or source is no longer valid. Assign a fresh Planner for each plan stage and reuse it only for a budget-hold delta within that stage. Each fresh instance's initial brief contains",
       "origin": [
         "tests/test_arc_policy.py:1940"
       ]
@@ -9257,7 +9257,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Every plan stage, and an Architectural spec stage without that continuation, uses a fresh Planner whose brief contains",
+      "text": "Assign a fresh Planner for each plan stage and reuse it only for a budget-hold delta within that stage. Each fresh instance's initial brief contains",
       "origin": [
         "tests/test_arc_policy.py:1954"
       ]
@@ -9272,7 +9272,7 @@
         "gemini",
         "grok"
       ],
-      "text": "NEVER reuse a Planner across stages, except that on the Architectural path the design Planner continues as the spec Planner after [start confirmation](planning.md#architectural-start-confirmation) while role, context and source remain valid.",
+      "text": "Reuse the same Architect only in the design/brainstorming stage while role, context and source remain valid and for the Architectural continuation after [start confirmation](planning.md#architectural-start-confirmation), when the Architect continues as the spec author.",
       "origin": [
         "tests/test_arc_policy.py:1954"
       ]
@@ -9302,7 +9302,7 @@
         "gemini",
         "grok"
       ],
-      "text": "1. Decision inventory: before returning the final design or Architectural start summary, Planner lists what spec and plan drafting MUST decide, such as changed files, data formats, table notation, tests and generated artifacts, and classifies each item as a user decision (asked in the conversation; the answer is recorded in the design, or for Architectural in the start summary and then the spec), an author judgment (a minor item that does not change the deliverable; record \"my judgment\" and the reason) or already answered (cite the existing source or conversation). Bounded short designs carry a proportional inventory of a few lines; the per-file scope notation stays mandatory.",
+      "text": "1. Decision inventory: before returning the final design or Architectural start summary, Architect lists what spec and plan drafting MUST decide, such as changed files, data formats, table notation, tests and generated artifacts, and classifies each item as a user decision (asked in the conversation; the answer is recorded in the design, or for Architectural in the start summary and then the spec), an author judgment (a minor item that does not change the deliverable; record \"my judgment\" and the reason) or already answered (cite the existing source or conversation). Bounded short designs carry a proportional inventory of a few lines; the per-file scope notation stays mandatory.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9347,7 +9347,7 @@
         "gemini",
         "grok"
       ],
-      "text": "1. Response shape: each design Planner response is exactly one of: one question; 2–3 approaches with a recommendation and a selection question; one design section with a confirmation question; or the final design (Architectural: the start summary). Planner splits each response into a user message and Orchestrator notes; Orchestrator relays the user message unchanged.",
+      "text": "1. Response shape: each Architect response is exactly one of: one question; 2–3 approaches with a recommendation and a selection question; one design section with a confirmation question; or the final design (Architectural: the start summary). Architect splits each response into a user message and Orchestrator notes; Orchestrator relays the user message unchanged.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9407,7 +9407,7 @@
         "gemini",
         "grok"
       ],
-      "text": "5. Relay: Orchestrator relays each user answer verbatim to the same design Planner and marks any interpretation it adds separately.",
+      "text": "5. Relay: Orchestrator relays each user answer verbatim to the same Architect and marks any interpretation it adds separately.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9437,7 +9437,7 @@
         "gemini",
         "grok"
       ],
-      "text": "7. Reuse and correction: reuse the same design Planner while role, context and source remain valid. Conversation responses are expected returns, not missing or failed drafts, and use no correction opportunity. Orchestrator's fixed-checklist review and one consolidated correction apply to the final design.",
+      "text": "7. Reuse and correction: reuse the same Architect while role, context and source remain valid. Conversation responses are expected returns, not missing or failed drafts, and use no correction opportunity. Orchestrator's fixed-checklist review and one consolidated correction apply to the final design.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9512,7 +9512,7 @@
         "gemini",
         "grok"
       ],
-      "text": "These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8) and non-behavior paths keep their existing rules and need no conversation. Planner never talks to the user directly: Planner → Orchestrator → user → Orchestrator → the same design Planner.",
+      "text": "These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8) and non-behavior paths keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9527,7 +9527,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Within the design/brainstorming stage one Planner handles every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call;",
+      "text": "Within the design/brainstorming stage one Architect handles every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9542,7 +9542,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Within the design/brainstorming stage, reuse one Planner instance for every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call while role, context and source remain valid;",
+      "text": "Within the design/brainstorming stage, reuse one Architect instance for every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9572,7 +9572,7 @@
         "gemini",
         "grok"
       ],
-      "text": "4. Spec and plan questions: spec and plan Planners classify each question raised while drafting. Answered by the design (Architectural: the confirmed start summary): follow it and cite the basis. Minor: decide it as an author judgment and record it in the document's author-judgment list with ID, judgment and reason; it is not an open decision. Genuinely new decision (changes the deliverable and is absent from the design or confirmed start summary): return it as an open decision with why the design review or start confirmation missed it; Orchestrator routes it to the user.",
+      "text": "4. Spec and plan questions: the Architect (spec author) and the Planner (plan author) each classify each question raised while drafting. Answered by the design (Architectural: the confirmed start summary): follow it and cite the basis. Minor: decide it as an author judgment and record it in the document's author-judgment list with ID, judgment and reason; it is not an open decision. Genuinely new decision (changes the deliverable and is absent from the design or confirmed start summary): return it as an open decision with why the design review or start confirmation missed it; Orchestrator routes it to the user.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -10262,7 +10262,7 @@
         "gemini",
         "grok"
       ],
-      "text": "2. `prepare-dispatch` with `hostPlatform`, `executionEnvironment`, `role` (`arc_scouter`, `arc_planner`, `arc_implementer`, `arc_tester`, or `arc_reviewer`), `expectedRevision` (the revision from step 1), `requestId`, `taskId`, and `allowedPaths` (worktree-relative path array; required and non-empty for `arc_implementer`, optional for `arc_tester` where empty or omitted allows no writes, omitted for other roles).",
+      "text": "2. `prepare-dispatch` with `hostPlatform`, `executionEnvironment`, `role` (`arc_scouter`, `arc_architect`, `arc_planner`, `arc_implementer`, `arc_tester`, or `arc_reviewer`), `expectedRevision` (the revision from step 1), `requestId`, `taskId`, and `allowedPaths` (worktree-relative path array; required and non-empty for `arc_implementer`, optional for `arc_tester` where empty or omitted allows no writes, omitted for other roles).",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -10560,7 +10560,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Read roles are Scouter, Planner and Reviewer.",
+      "text": "Read roles are Scouter, Architect, Planner and Reviewer.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -10816,7 +10816,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Scouter, Planner and Reviewer remain supported.",
+      "text": "Scouter, Architect, Planner and Reviewer remain supported.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -10944,7 +10944,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Scouter, Planner and Reviewer cannot request `toolAccess`.",
+      "text": "Scouter, Architect, Planner and Reviewer cannot request `toolAccess`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -11454,7 +11454,7 @@
       "platforms": [
         "codex"
       ],
-      "text": "{{ARC_COMMIT_LANGUAGE_POLICY}} Body/footer only when needed; preserve Git trailers.",
+      "text": "Add a footer only when needed; preserve Git trailers.",
       "origin": [
         "tests/test_arc_policy.py:166"
       ]
@@ -11713,6 +11713,876 @@
       "origin": [
         "docs/superpowers/plans/2026-11-27-harness-doc-parity.md (T6, user-approved 2026-11-27)"
       ]
+    },
+    {
+      "id": "RP-811",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Report a finding only when you can give both a file:line or page/source reference and a concrete failure scenario: which input or condition yields which wrong result. Report an item lacking either as a question, outside the finding count; DO NOT state numeric confidence.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-812",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Zero substantive findings is a valid result; state it plainly and DO NOT pad findings with minor items. Style preference is not a finding; only violations of criteria or project rules are.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-813",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tag each finding with one severity: `critical` (data loss, security breach, approval/permission/policy-boundary bypass or an unmet core criterion), `high` (an unmet criterion or a common-path malfunction), `medium` (an edge-condition malfunction or a contract mismatch with maintenance risk) or `low` (a local correctness or clarity issue).",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-814",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Within the changed scope, check only applicable security items: shell, path, query or template injection and input validation; path escape and symlinks; secrets in logs, errors or stored output; authorization or permission bypass; unsafe deserialization or dynamic execution; new external request targets or dependencies.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-815",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Check for silent failures: empty catches or swallowed errors, ignored return values or unhandled promise rejections, errors replaced by defaults or empty results, failures reported as success, missing exit-code propagation and unreported partial completion.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T1, AC1-01)"
+      ]
+    },
+    {
+      "id": "RP-816",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For each failure or environment block, record the exact command and exit code, the key failure excerpt (test name, assertion and first stack frame) and absolute paths of generated logs, screenshots or trace files.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T2, AC1-02)"
+      ]
+    },
+    {
+      "id": "RP-817",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Save new evidence files only in the temporary location the brief permits under Tester `temporary-write` scope.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T2, AC1-02)"
+      ]
+    },
+    {
+      "id": "RP-818",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For each intermittent candidate, also report total reruns, pass and fail counts and clues to observed differences (execution order, timing, ports or shared state), using the existing terms new failure, new-failure candidate, intermittent candidate and environment block.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T2, AC1-02)"
+      ]
+    },
+    {
+      "id": "RP-819",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A pass in isolation never clears the original failure.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T2, AC1-02)"
+      ]
+    },
+    {
+      "id": "RP-820",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When assigned build, type or lint errors, apply only the minimal diff at the location each error points to; DO NOT rename, restructure, add features or fix unrelated warnings.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
+      ]
+    },
+    {
+      "id": "RP-821",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Record each error's cause and fix, and rerun that build or check right after the fix.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
+      ]
+    },
+    {
+      "id": "RP-822",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Remove unused code only when assigned: first search static references (imports/exports, string and dynamic references, tests, documents, public API, `bin` and package `files`), and report instead of deleting any item whose lack of references is uncertain.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
+      ]
+    },
+    {
+      "id": "RP-823",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Delete in small related batches, run each batch's related tests before the next batch and stop and report at the first failing batch.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
+      ]
+    },
+    {
+      "id": "RP-824",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Every Architectural spec includes a decision record section (`## 결정 기록` in Korean documents) covering user decisions and significant author judgments; each entry states the decision, the chosen option, rejected alternatives with reasons, and consequences.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-825",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Draft only designs, start summaries and specs for Orchestrator.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-826",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "NEVER draft a plan; a fresh Planner drafts every plan after the spec is saved and reviewed, or after Bounded design approval.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-827",
+      "doc": "agent:scouter",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Architect owns design/spec drafts; Planner owns plan drafts;",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-828",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Draft only plans for Orchestrator.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-829",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; Bounded plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-830",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "not a call-count limit for Architect or Planner",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-831",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Return design/brainstorming drafts, start summaries and complete first spec drafts with dependencies, criteria, holds and verification needs in the response.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-832",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Return complete first plan drafts with dependencies, criteria, holds and verification needs in the response.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-833",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Reuse the same Architect instance only within the design/brainstorming stage while its role, context and source remain valid, except that on the Architectural path that Architect continues as the spec author after start confirmation through a spec-stage delta brief; use a fresh Planner instance for each plan stage, reusing it only for a budget-hold delta within that stage, and a fresh Architect for an Architectural spec stage when that Architect is unavailable or its role, context or source is no longer valid; each fresh instance's initial brief contains every required field, saved document paths and approved versions (for the Architectural plan stage, the reviewed spec path, version and SHA-256).",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-834",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For Bounded work, Architect drafts the short design; obtain design approval before a fresh Planner drafts any required plan.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-835",
+      "doc": "bootstrap",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Design and brainstorming drafts and first complete spec drafts are authored only by the Architect; first complete plan drafts only by the Planner; route brainstorming and design to the Architect and writing-plans to the Planner.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T4 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-836",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Only Architect authors design/brainstorming drafts and first complete spec drafts; only Planner authors first complete plan drafts",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T4 Step 1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-837",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Assign design/brainstorming drafts and first complete spec drafts only to Architect, first complete plan drafts only to Planner, and implementation/configuration/test edits to Implementer.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-28-architect-role-split.md:PJ28"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-838",
+      "doc": "handoff-prep",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A `mode: baseline` brief also cites the plan step that approves the capture, its exact commands and expected outputs, and the temporary location for logs and captures.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-839",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In baseline mode, run only the plan-approved capture commands in the base worktree the brief supplies, write logs and captures only to the brief's temporary location, and report each capture's command, exit code and output path; classify no failure and edit nothing.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-4"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-840",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If the environment blocks running tests at that path, Orchestrator MAY instead prepare the same worktree at a path outside every repository working tree and every managed worktree directory, recording that path in the brief and in the canonical handoff record; the same reuse and removal rules apply.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-6"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-841",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A plan MAY name a pre-change capture, such as test results or rendered outputs at the approved base, as an approved plan step with its exact commands and expected outputs only when an acceptance criterion requires comparison against pre-change output and that output cannot be regenerated later from the base commit or generating it later would block task acceptance; the step states which of these conditions it meets.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-842",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Otherwise the plan names no capture and failures are classified under **Baseline** above.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-843",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator assigns that step to a fresh Tester with `mode: baseline` and, before the first Implementer of the dependent task starts, prepares the base worktree under **Baseline** above and cites its path and prerequisite state in the brief.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-844",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The baseline Tester runs only those commands in the base worktree; it runs a full suite only when the user separately approved full regression for that workflow, and plan approval alone does not authorize one; it records `git status --porcelain` there at start and end, writes logs and captures only to the brief's temporary location outside every worktree, edits nothing and reports each capture with its command, exit code and output path.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-845",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If the base worktree needs prerequisites or the environment blocks the run, it installs or generates nothing and reports an environment block.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-846",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A capture records base state only: it classifies no failure and replaces neither task-mode or final-mode checks nor the base check above.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-847",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Because the base worktree is a separate checkout, the baseline Tester MAY run while an Implementer writes in the execution target worktree.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-848",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A bridge dispatch compares Git-visible snapshots of its workspace taken before and after its run.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-8"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-849",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A changed path outside the dispatch's own `allowedPaths` is excluded from that comparison only when it lies within the `allowedPaths` of another bridge `arc_implementer` or `arc_tester` dispatch in the same worktree whose run overlapped, and the runtime records each excluded path with the owning dispatch IDs under `tolerated.attributed`.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-8"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-850",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Any other change in that worktree during the run, including one made by a native role or by Orchestrator, is attributed to the dispatch and fails it as `permission_violation_observed`; HEAD, branch, ref and control-file changes are judged without this exclusion.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-8"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-851",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Bridge dispatches that share one worktree MAY run concurrently when their `allowedPaths` do not overlap, and an empty `allowedPaths` overlaps nothing; run and resume hold `allowed_paths_overlap` while a bridge dispatch in that worktree whose state is `starting`, `running` or `unknown` has overlapping `allowedPaths`, so overlapping dispatches run one at a time.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-8"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-852",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "While a native Implementer or Orchestrator writes in a worktree, no bridge dispatch uses that worktree as its workspace.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-8"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-853",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "While a bridge dispatch whose workspace is a worktree is `starting`, `running` or `unknown`, Orchestrator makes no commit, branch move or other ref change in that worktree.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-8"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-854",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Dispatches whose workspace is a different checkout, such as the base worktree, MAY run in parallel.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-8"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-855",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On the bridge route, independent Implementers that share one checkout MAY run in parallel only when their `allowedPaths` do not overlap, and otherwise run one at a time; no bridge dispatch shares a checkout in which a native Implementer writes, under [coordination](coordination.md#bridge-target-rules).",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-9"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-856",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tester briefs that assign suite runs MUST name the temporary location for logs, outside the execution target worktree and the base worktree.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-857",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tester redirects the standard output and standard error of each suite command to its own log file there, uses a per-test reporter when the runner already has one (for Node, `--test-reporter=tap`), and reports totals, failing test names and failure excerpts read from those log files, not from the returned tool output.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-858",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If that location cannot be written, Tester reports an environment block.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-1"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-859",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Redirect each suite command's standard output and standard error to its own log file in the brief's temporary location, use a per-test reporter when the runner already has one (Node `--test-reporter=tap`), and read totals, failing test names and excerpts from those files.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-860",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before sending a brief, Orchestrator checks it against its sources: every cited path exists, or its parent directory exists when the role is to create it; every procedure reproduces the actual product flow and cites the code location that fixes its call order; every criterion is achievable by design; and the brief states a normalization rule for each value that changes on every run, such as a newly minted token, a timestamp or an absolute path stored in a copied home directory, together with the environment facts the role needs.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-861",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator corrects any gap before dispatch.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-862",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A failing test or check is a result, not a stop condition: Tester finishes every assigned check that does not depend on the failed one, then classifies and reports all failures together, and stops early only for a missing required input, an authority or target mismatch, or unknown state under `scope.non-escalation`.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-863",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A failing test or check is a result, not a stop condition: finish every assigned check that does not depend on it, then classify and report all failures; stop early only for a missing required input, an authority or target mismatch, or unknown state under `scope.non-escalation`.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-3"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-864",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For each task, also list the consumers that pin what it changes, such as tests, fixtures, golden files, manifests and generated outputs, citing the brief's lookup evidence; when that evidence is missing, return a Scouter lookup request.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-4"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-865",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Each task also lists the consumers that pin what it changes (tests, fixtures, golden files, manifests and generated outputs), citing lookup evidence.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-5"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-866",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When only the brief was defective, such as a wrong path, a missing environment fact or an omitted product step, and criteria, scope and method are unchanged, Orchestrator resumes the same dispatch with a delta brief that states the correction; a change to criteria, scope or method follows the existing approval and fresh-role rules.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T3 P3-6"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-867",
+      "doc": "commit",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The body of every implementation and follow-up commit is a short bullet list of the work, one line per item, with no plan revision history, approval times, review rounds, dispatch IDs or test logs; other commits add a body only when needed, in the same form.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T4 P4-6"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-868",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A child that can write the anchor home's `arc-role-dispatch` directory can also forge worktree records, so its out-of-scope paths can be recorded under `tolerated.attributed` instead of failing the dispatch.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:final-review F2"
+      ],
+      "category": "role-boundary"
     }
   ]
 }

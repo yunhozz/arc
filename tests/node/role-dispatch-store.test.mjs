@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {serializeLimits} from '../../lib/installer/limits.mjs';
+import * as dispatchStore from '../../lib/runtime/role-dispatch-store.mjs';
 import {createLease, ensureDispatchDirectory, dispatchDirectory, listLeases, pruneTerminalLeases, readHostLimits, readLease, validateLease, writeLease, NON_TERMINAL_STATES, TERMINAL_STATES} from '../../lib/runtime/role-dispatch-store.mjs';
 
 const DAY = 86400000;
@@ -122,4 +123,90 @@ test('a lease directory that is too open and owned by the current user is correc
   t.after(() => fs.rm(target, {recursive: true, force: true}));
   await fs.symlink(target, dispatchDirectory(other));
   await assert.rejects(createLease(other, lease('linked')), /directory/i);
+});
+
+test('worktree record round-trips with 0600 and rejects malformed records', async t => {
+  const home = await tmp(t);
+  await ensureDispatchDirectory(home);
+  const record = {version: 1, dispatchId: 'd1', segment: 0, worktree: '/worktree'};
+  const file = path.join(dispatchDirectory(home), 'd1.worktree');
+  await dispatchStore.writeWorktreeRecord(home, 'd1', record);
+  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  assert.equal(await fs.readFile(file, 'utf8'), JSON.stringify(record) + '\n');
+  assert.deepEqual(await dispatchStore.readWorktreeRecord(home, 'd1'), record);
+  for (const bytes of [
+    '{',
+    ...[
+      {extra: true}, {version: 2}, {dispatchId: 'wrong'}, {segment: 1.5}, {segment: -1}, {worktree: 'relative'},
+    ].map(change => JSON.stringify({...record, ...change})),
+  ]) {
+    await fs.writeFile(file, bytes);
+    assert.equal(await dispatchStore.readWorktreeRecord(home, 'd1'), null);
+  }
+  assert.equal(await dispatchStore.readWorktreeRecord(home, 'missing'), null);
+});
+
+test('removeWorktreeRecord removes only the sidecar and ignores a missing record', async t => {
+  const home = await tmp(t);
+  const item = await createLease(home, lease('d1'));
+  await dispatchStore.writeWorktreeRecord(home, item.dispatchId, {segment: 0, worktree: '/worktree'});
+
+  await dispatchStore.removeWorktreeRecord(home, item.dispatchId);
+
+  await assert.rejects(fs.stat(path.join(dispatchDirectory(home), 'd1.worktree')), {code: 'ENOENT'});
+  assert.deepEqual(await listLeases(home), [item]);
+  await dispatchStore.removeWorktreeRecord(home, item.dispatchId);
+});
+
+test('worktree record files are not listed as leases and are pruned with their lease', async t => {
+  const home = await tmp(t);
+  const old = await createLease(home, lease('old', {state: 'completed'}));
+  const active = await createLease(home, lease('active', {state: 'running'}));
+  for (const item of [old, active]) {
+    await dispatchStore.writeWorktreeRecord(home, item.dispatchId, {segment: 0, worktree: '/worktree'});
+  }
+  assert.deepEqual(await listLeases(home), [active, old]);
+  assert.deepEqual(await pruneTerminalLeases(home, {now: Date.parse(old.updatedAt) + 31 * DAY, retentionMs: 30 * DAY}), {removed: 1, errors: 0});
+  assert.deepEqual(await fs.readdir(dispatchDirectory(home)), ['active.json', 'active.worktree']);
+});
+
+test('worktreeWriters selects active or recently terminal bridge writers in the same worktree', () => {
+  const worktree = '/worktree';
+  const leases = [
+    ['z-running', {}],
+    ['c-unknown', {state: 'unknown'}],
+    ['b-starting', {state: 'starting'}],
+    ['a-completed', {state: 'completed'}],
+    ['old-completed', {state: 'completed', updatedAt: '2025-12-31T23:59:59.999Z'}],
+    ['reserved', {state: 'reserved'}],
+    ['native', {route: 'native'}],
+    ['self', {}],
+    ['read-only', {role: 'arc_reviewer'}],
+    ['empty', {allowedPaths: []}],
+    ['other-worktree', {}],
+    ['missing', {}],
+    ['old-segment', {segment: 1}],
+  ].map(([id, extra]) => lease(id, {state: 'running', allowedPaths: ['src/'], ...extra}));
+  const records = new Map(leases.map(item => [item.dispatchId, {segment: 0, worktree}]));
+  records.set('other-worktree', {segment: 0, worktree: '/other'});
+  records.set('missing', null);
+  const input = {leases, records, dispatchId: 'self', worktree};
+  const expected = ['a-completed', 'b-starting', 'c-unknown', 'z-running'].map(dispatchId => ({dispatchId, allowedPaths: ['src/']}));
+  assert.deepEqual(dispatchStore.worktreeWriters({...input, terminalSinceMs: Date.parse('2026-01-01T00:00:00.000Z')}), expected);
+  assert.deepEqual(dispatchStore.worktreeWriters({...input, terminalSinceMs: null}), expected.slice(1));
+});
+
+test('worktreeWriters excludes unknown leases only when requested', () => {
+  const worktree = '/worktree';
+  const allowedPaths = ['src/'];
+  const leases = ['running', 'starting', 'unknown'].map(state => lease(state, {state, allowedPaths}));
+  const records = new Map(leases.map(({dispatchId}) => [dispatchId, {segment: 0, worktree}]));
+  const input = {leases, records, dispatchId: 'self', worktree, terminalSinceMs: null};
+  const active = [
+    {dispatchId: 'running', allowedPaths},
+    {dispatchId: 'starting', allowedPaths},
+  ];
+
+  assert.deepEqual(dispatchStore.worktreeWriters(input), [...active, {dispatchId: 'unknown', allowedPaths}]);
+  assert.deepEqual(dispatchStore.worktreeWriters({...input, excludeUnknown: true}), active);
 });

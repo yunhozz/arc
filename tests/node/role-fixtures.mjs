@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {installPsStub, psAvailable, psStubPath, realPs} from './fixtures/ps-stub.mjs';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import {loadModelConfig, renderProfiles, resolveModelSettings} from '../../lib/models/index.mjs';
 import {renameCompositeProfile} from '../../lib/installer/role-routing.mjs';
 import {ROUTING_ROLES, serializeRoleRoutingConfig, validateRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
@@ -132,9 +133,9 @@ async function copyRuntime(home) {
 async function renderPlatform(platform, config) {
   const ext = platform === 'codex' ? 'toml' : 'md', field = platform === 'codex' ? 'model_reasoning_effort' : 'effort';
   const inputs = {};
-  for (const role of ['scouter', 'planner', 'implementer', 'tester', 'reviewer']) {
+  for (const role of ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer']) {
     const name = `arc-${role}.${ext}`;
-    inputs[name] = await fs.readFile(path.join(root, platform, 'agents', name));
+    inputs[name] = readAgentTemplate(platform, name);
   }
   const base = loadModelConfig(await fs.readFile(path.join(root, platform, 'skill/models.toml'), 'utf8'), platform);
   const settings = resolveModelSettings(base);

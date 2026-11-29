@@ -37,11 +37,11 @@ const instructionFiles = [
   'claude/skill/references/limits.md',
   'claude/skill/references/planning.md',
   'claude/skill/references/verification.md',
-  'codex/agents/arc-implementer.toml',
-  'codex/agents/arc-planner.toml',
-  'codex/agents/arc-tester.toml',
-  'codex/agents/arc-reviewer.toml',
-  'codex/agents/arc-scouter.toml',
+  'codex/agents/arc-implementer.md',
+  'codex/agents/arc-planner.md',
+  'codex/agents/arc-tester.md',
+  'codex/agents/arc-reviewer.md',
+  'codex/agents/arc-scouter.md',
   'claude/agents/arc-implementer.md',
   'claude/agents/arc-planner.md',
   'claude/agents/arc-tester.md',
@@ -52,7 +52,9 @@ const instructionFiles = [
 ];
 
 for (const file of instructionFiles) {
-  test(`${file} contains English guidance without Hangul`, () => {
+  // Preserve the test names used before the Codex template migration.
+  const label = file.startsWith('codex/agents/') ? file.replace(/\.md$/, '.toml') : file;
+  test(`${label} contains English guidance without Hangul`, () => {
     const text = fs.readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
     assert.match(text, /[A-Za-z]/, `${file}: expected nonempty English content`);
     const line = text.split('\n').findIndex(value => /\p{Script=Hangul}/u.test(value));

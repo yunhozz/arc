@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 290" width="1120" height="290" role="img" aria-labelledby="title description">
+  <title id="title">ARC files in a platform home</title>
+  <desc id="description">ARC installs its skill and settings under skills/arc, six specialist profiles under agents, and managed instructions and native settings where supported in the platform home.</desc>
+  <defs>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
+      .heading{font-size:30px;font-weight:700}
+      .label{font-size:24px;font-weight:700}
+      .detail{font-size:21px}
+      .card{fill:white;stroke:#b1c0c8;stroke-width:2}
+    </style>
+  </defs>
+  <rect width="1120" height="290" rx="24" fill="#f4f6f5"/>
+  <text x="40" y="53" class="heading">ARC files</text>
+  <rect x="40" y="76" width="1040" height="182" rx="16" fill="#e9f1f7" stroke="#b1c0c8" stroke-width="2"/>
+  <text x="64" y="115" class="detail">Platform home</text>
+  <g text-anchor="middle">
+    <rect x="64" y="136" width="304" height="92" rx="14" class="card"/>
+    <text x="216" y="173" class="label">skills/arc/</text>
+    <text x="216" y="201" class="detail">Skill, models, settings, limits</text>
+    <rect x="408" y="136" width="304" height="92" rx="14" class="card"/>
+    <text x="560" y="173" class="label">agents/</text>
+    <text x="560" y="201" class="detail">Six specialist profiles</text>
+    <rect x="752" y="136" width="304" height="92" rx="14" class="card"/>
+    <text x="904" y="173" class="label">Platform files</text>
+    <text x="904" y="201" class="detail">Instructions, native settings</text>
+  </g>
+</svg>

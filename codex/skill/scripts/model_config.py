@@ -13,7 +13,7 @@ from typing import TypedDict
 
 ROLE_FILES: dict[str, str] = {
     f"arc_{role}": f"arc-{role}.toml"
-    for role in ("scouter", "planner", "implementer", "tester", "reviewer")
+    for role in ("scouter", "architect", "planner", "implementer", "tester", "reviewer")
 }
 
 
@@ -72,7 +72,7 @@ def _parse_file(path: Path, label: str) -> tuple[bytes, str, dict]:
 
 
 _LEGACY_PRESETS = ("economy", "balanced", "smart")
-_MODEL_SCHEMA_VERSION = 4
+_MODEL_SCHEMA_VERSION = 5
 
 
 def _normalize_legacy_roles(data: dict, path: Path) -> dict:
@@ -81,31 +81,42 @@ def _normalize_legacy_roles(data: dict, path: Path) -> dict:
         roles = data.get(field)
         if not isinstance(roles, dict) or "arc_qa" not in roles:
             continue
-        if data["version"] == _MODEL_SCHEMA_VERSION:
-            raise _error(path, field, "version 4 must not contain arc_qa")
+        if data["version"] >= 4:
+            raise _error(path, field, f"version {data['version']} must not contain arc_qa")
         if "arc_tester" in roles:
             raise _error(path, field, "must not contain both arc_qa and arc_tester")
         normalized[field] = {"arc_tester" if role == "arc_qa" else role: values for role, values in roles.items()}
+    if data["version"] < _MODEL_SCHEMA_VERSION:
+        for field in ("roles", "custom"):
+            roles = normalized.get(field)
+            if not isinstance(roles, dict):
+                continue
+            roles = dict(roles)
+            if "arc_architect" not in roles and "arc_planner" in roles:
+                roles["arc_architect"] = copy.deepcopy(roles["arc_planner"])
+            ordered = [role for role in ROLE_FILES if role in roles]
+            ordered.extend(role for role in roles if role not in ROLE_FILES)
+            normalized[field] = {role: roles[role] for role in ordered}
     return normalized
 
 
 def validate_config(config: dict, path: Path) -> dict:
-    if not isinstance(config, dict) or type(config.get("version")) is not int or config["version"] not in (1, 2, 3, _MODEL_SCHEMA_VERSION):
-        raise _error(path, "settings", "update to version 4 role settings; reinstall ARC or edit models.toml")
+    if not isinstance(config, dict) or type(config.get("version")) is not int or config["version"] not in (1, 2, 3, 4, _MODEL_SCHEMA_VERSION):
+        raise _error(path, "settings", "update to version 5 role settings; reinstall ARC or edit models.toml")
     config = _normalize_legacy_roles(config, path)
     if config["version"] >= 3:
         if set(config) != {"version", "roles"} or not isinstance(config["roles"], dict) or set(config["roles"]) != set(ROLE_FILES):
-            raise _error(path, "settings", f"version {config['version']} requires exactly the five ARC roles")
+            raise _error(path, "settings", f"version {config['version']} requires exactly the six ARC roles")
         return {"version": _MODEL_SCHEMA_VERSION, "roles": {role: _settings_for_profile(values, role, path) for role, values in config["roles"].items()}}
     has_custom = "custom" in config
     allowed = {"version", "preset", "roles"} | ({"custom"} if config["version"] == 2 and has_custom else set())
     if set(config) != allowed:
-        raise _error(path, "settings", "update to version 4 role settings; reinstall ARC or edit models.toml")
+        raise _error(path, "settings", "update to version 5 role settings; reinstall ARC or edit models.toml")
     if not isinstance(config["preset"], str) or config["preset"] not in (*_LEGACY_PRESETS, "custom") or (config["preset"] == "custom" and not has_custom):
         raise _error(path, "preset", "must select an available preset")
     roles = config["roles"]
     if not isinstance(roles, dict) or set(roles) != set(ROLE_FILES):
-        raise _error(path, "roles", "must define exactly the five ARC roles")
+        raise _error(path, "roles", "must define exactly the six ARC roles")
     for role, variants in roles.items():
         if not isinstance(variants, dict) or set(variants) != set(_LEGACY_PRESETS):
             raise _error(path, f"roles.{role}", "must contain exactly economy, balanced and smart")
@@ -114,7 +125,7 @@ def validate_config(config: dict, path: Path) -> dict:
     if has_custom:
         custom = config["custom"]
         if not isinstance(custom, dict) or set(custom) != set(ROLE_FILES):
-            raise _error(path, "custom", "must define exactly the five ARC roles")
+            raise _error(path, "custom", "must define exactly the six ARC roles")
         for role, values in custom.items():
             _settings_for_profile(values, f"custom.{role}", path)
     active = config["custom"] if config["preset"] == "custom" else {role: variants[config["preset"]] for role, variants in roles.items()}
@@ -122,13 +133,13 @@ def validate_config(config: dict, path: Path) -> dict:
 
 
 def load_settings(config_path: Path) -> dict[str, RoleSettings]:
-    """Validate model settings versions 1 through 4 and return the active roles."""
+    """Validate model settings versions 1 through 5 and return the active roles."""
     _, _, config = _parse_file(config_path, "settings")
     return validate_config(config, config_path)["roles"]
 
 
 def serialize_settings(config: dict) -> bytes:
-    """Serialize active roles using schema v4."""
+    """Serialize active roles using schema v5."""
     config = validate_config(config, Path("models.toml"))
     lines = [f"version = {_MODEL_SCHEMA_VERSION}"]
     for role in ROLE_FILES:

@@ -775,13 +775,13 @@ test('Claude native reviewer handback-only transcript renders its role and masks
 test('Codex native arc_routing child threads render final agent messages with their roles', async t => {
   const s=setup(t);
   s.c('parent1234');
-  for (const role of ['scouter','planner','implementer','tester','reviewer']) {
+  for (const role of ['scouter','architect','planner','implementer','tester','reviewer']) {
     s.c(role,[msg(`${role} final report`,TIME,'AgentMessage'),{type:'event_msg',payload:{type:'task_complete'}}],{
       extra:{source:{subagent:{thread_spawn:{parent_thread_id:'parent1234',depth:1,agent_role:`arc_routing_${role}`}}}},
     });
   }
   const out=content(await s.w.start());
-  for (const [role,title] of [['scouter','SCOUTER'],['planner','PLANNER'],['implementer','IMPLEMENTER'],['tester','TESTER'],['reviewer','REVIEWER']]) {
+  for (const [role,title] of [['scouter','SCOUTER'],['architect','ARCHITECT'],['planner','PLANNER'],['implementer','IMPLEMENTER'],['tester','TESTER'],['reviewer','REVIEWER']]) {
     const report=out.find(e=>e.sessionId===role&&e.kind==='agent');
     assert.ok(report);
     assert.equal(report.label,`tui#1234/${role}`);

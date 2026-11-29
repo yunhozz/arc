@@ -568,6 +568,8 @@ function otherWorktreeBranches(before, after) {
 }
 
 const allowedBy = (allowedPaths, file) => allowedPaths.some(entry => entry.endsWith('/') ? file.startsWith(entry) : file === entry);
+export const pathsOverlap = (a, b) => a.some(file => allowedBy(b, file)) || b.some(file => allowedBy(a, file));
+const byPath = (a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 const hasBranchRefs = (before, after) => before.branchRef !== undefined && after.branchRef !== undefined;
 const branchChanged = (before, after) => hasBranchRefs(before, after)
   ? before.branchRef !== after.branchRef
@@ -638,7 +640,7 @@ export async function observeHeadAdvance(root, before, after, role, allowedPaths
  * commits. Ordinary worktree snapshots omit Git-ignored paths. Control files
  * are compared regardless of role and allowedPaths.
  */
-export function detectViolations({role, allowedPaths, before, after, headAdvance}) {
+export function detectViolations({role, allowedPaths, before, after, headAdvance, otherOwners = []}) {
   const branchSwitched = branchChanged(before, after);
   const headMoved = before.head !== after.head;
   const targetBranch = before.branchRef;
@@ -663,8 +665,12 @@ export function detectViolations({role, allowedPaths, before, after, headAdvance
   }
   const allowed = (role === 'arc_implementer' || role === 'arc_tester') && Array.isArray(allowedPaths) ? allowedPaths : [];
   const changed = new Set();
+  const attributedPaths = [];
   for (const file of new Set([...before.entries.keys(), ...after.entries.keys()])) {
-    if (before.entries.get(file) !== after.entries.get(file) && !allowedBy(allowed, file)) changed.add(file);
+    if (before.entries.get(file) === after.entries.get(file) || allowedBy(allowed, file)) continue;
+    const owners = otherOwners.filter(owner => allowedBy(owner.allowedPaths, file)).map(owner => owner.dispatchId).sort();
+    if (owners.length) attributedPaths.push({path: file, owners});
+    else changed.add(file);
   }
   if (headAdvance?.state === 'rejected') {
     for (const file of headAdvance.outOfScopePaths ?? []) changed.add(file);
@@ -679,15 +685,17 @@ export function detectViolations({role, allowedPaths, before, after, headAdvance
   }
   const reason = headChanged || refsChanged || changedPaths.length || controlChanged.length ? 'permission_violation_observed' : null;
   const toleratedCommitPaths = acceptedAdvance ? [...headAdvance.paths].sort() : [];
-  return {reason, changedPaths, headChanged, refsChanged, controlChanged: controlChanged.sort(), toleratedRefs: toleratedRefs.sort(), toleratedControl, toleratedCommitPaths};
+  return {reason, changedPaths, headChanged, refsChanged, controlChanged: controlChanged.sort(), toleratedRefs: toleratedRefs.sort(), toleratedControl, toleratedCommitPaths, attributedPaths: attributedPaths.sort(byPath)};
 }
 
-export function toleratedRecord({toleratedRefs = [], toleratedControl = [], toleratedCommitPaths = []} = {}) {
+export function toleratedRecord({toleratedRefs = [], toleratedControl = [], toleratedCommitPaths = [], attributedPaths = []} = {}) {
   const record = {};
   for (const [key, names] of [['refs', toleratedRefs], ['control', toleratedControl], ['commitPaths', toleratedCommitPaths]]) {
     if (!names.length) continue;
     record[key] = [...names].sort().slice(0, 100);
     if (names.length > 100) record.truncated = true;
   }
+  if (attributedPaths.length) record.attributed = [...attributedPaths].sort(byPath).slice(0, 100);
+  if (attributedPaths.length > 100) record.truncated = true;
   return Object.keys(record).length ? record : null;
 }

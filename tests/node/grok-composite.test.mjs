@@ -62,7 +62,7 @@ async function execute(context, prepared) {
 function assertPublished(context, platforms) {
   assert.deepEqual(management.currentInstallState(context), {mode: 'composite', platforms, anchor: 'claude'});
   const config = JSON.parse(fs.readFileSync(activePath(context, 'claude'), 'utf8'));
-  assert.equal(config.version, 3);
+  assert.equal(config.version, 4);
   assert.equal(config.revision, revision);
   assert.deepEqual(config.platforms, platforms);
   for (const id of ids) {

@@ -28,7 +28,7 @@ Shared text for this section: [git-recovery-common.md#handoff-record-write-denia
 
 If canonical-record writing is denied/unavailable, stop it and report path/error. NEVER change permissions or bypass sandbox. Use [handoff](handoff.md)'s inline fallback.
 
-Orchestrator inspects related processes/ACLs read-only itself or assigns Tester; Scouter/Planner/Reviewer cannot execute commands.
+Orchestrator inspects related processes/ACLs read-only itself or assigns Tester; Scouter/Architect/Planner/Reviewer cannot execute commands.
 
 <a id="worktree-failures-and-partial-completion"></a>
 ### Worktree failures and partial completion

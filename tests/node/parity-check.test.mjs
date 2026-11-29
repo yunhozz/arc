@@ -46,7 +46,7 @@ test('paired specialist payloads deliver the same bounded recovery and visual co
   const outputs = buildPolicyOutputs(inputs, policy);
   for (const role of ['scouter', 'planner', 'implementer', 'tester', 'reviewer']) {
     const contracts = ['codex', 'claude'].map(platform => {
-      const name = `${platform}/agents/arc-${role}.${platform === 'codex' ? 'toml' : 'md'}`;
+      const name = `${platform}/agents/arc-${role}.md`;
       const text = outputs.get(name).toString();
       assert.match(text, /optional read method/i);
       const body = text.split('[ARC role policy: contract begin]')[1].split('[ARC role policy: contract end]')[0];

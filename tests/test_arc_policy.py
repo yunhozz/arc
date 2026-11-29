@@ -1,7 +1,8 @@
 from __future__ import annotations
-import hashlib, json, os, re, shutil, signal, subprocess, stat, sys, tempfile, tomllib, unittest
+import hashlib, json, os, re, shutil, signal, subprocess, stat, sys, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
+from tests.codex_agent_source import load_source
 REPO = Path(__file__).resolve().parents[1]
 TMP_ROOT = os.path.realpath(tempfile.gettempdir())
 REFERENCE_NAMES = ("planning", "handoff", "handoff-prep", "handoff-worktree", "verification", "git-recovery",
@@ -85,7 +86,7 @@ class TaskCommitPolicyTests(unittest.TestCase):
 
     def test_planner_groups_inseparable_changes_and_defines_task_gates(self) -> None:
         self.assertIn("## top-level plan tasks", policy_text("planning"))
-        profile = tomllib.loads((REPO / "codex/agents/arc-planner.toml").read_text())
+        profile = load_source("planner")
         self.assertNotIn("sandbox_mode", profile)  # user decision H1: read-only is a prompt-level guard
         self.assertIn("## automatic commit after plan-task acceptance", policy_text("commit"))
 
@@ -155,7 +156,7 @@ class ConditionalReferenceTests(unittest.TestCase):
         self.assertTrue({"RP-600", "RP-681"} <= W2_RULE_PINS.keys())
 
     def test_implementer_trusts_ceo_verified_brief(self) -> None:
-        implementer = " ".join(tomllib.loads((REPO / "codex/agents/arc-implementer.toml").read_text())
+        implementer = " ".join(load_source("implementer")
                          ["developer_instructions"].lower().split())
         for absent in (r"independently verify", r"git common directory", r"every first start or restart",
                        r"fresh explicit choice", r"reuse the initial explicit choice", r"revalidates the full handoff gate"):
@@ -163,10 +164,10 @@ class ConditionalReferenceTests(unittest.TestCase):
                 self.assertNotRegex(implementer, absent)
 
     def test_implementer_profile_holds_handoff_contract_without_full_reference_read(self) -> None:
-        implementer = " ".join(tomllib.loads((REPO / "codex/agents/arc-implementer.toml").read_text())
+        implementer = " ".join(load_source("implementer")
                          ["developer_instructions"].lower().split())
         self.assertNotRegex(implementer, r"before every first start or restart, read")
-        paths = [*(REPO / "codex/skill").rglob("*.md"), *(REPO / "codex/agents").glob("*.toml"),
+        paths = [*(REPO / "codex/skill").rglob("*.md"), *(REPO / "codex/agents").glob("*.md"),
                  *(REPO / "shared/skill/references").glob("*-common.md")]
         texts = {path.name: " ".join(path.read_text().lower().split()) for path in paths}
         for name, text in texts.items():
@@ -193,8 +194,7 @@ class ConditionalReferenceTests(unittest.TestCase):
     def test_tester_and_reviewer_profiles_hold_contract_without_full_reference_read(self) -> None:
         for role in ("tester", "reviewer"):
             with self.subTest(role=role):
-                self.assertIn("developer_instructions", tomllib.loads(
-                    (REPO / f"codex/agents/arc-{role}.toml").read_text()))
+                self.assertIn("developer_instructions", load_source(role))
 
     def test_restart_choice_lifetime_and_evidence(self) -> None:
         path = REPO / "codex/skill/references/handoff.md"
@@ -210,7 +210,7 @@ class ReviewerOncePerPlanTests(unittest.TestCase):
                             for line in _effective("codex", "verification").lower().splitlines()))
 
     def test_no_per_task_reviewer_wording(self) -> None:
-        paths = [*(REPO / "codex/skill").rglob("*.md"), *(REPO / "codex/agents").glob("*.toml"),
+        paths = [*(REPO / "codex/skill").rglob("*.md"), *(REPO / "codex/agents").glob("*.md"),
                  *(REPO / "shared/skill/references").glob("*-common.md")]
         for path in paths:
             text = " ".join(path.read_text().lower().split())
@@ -302,14 +302,14 @@ class WholeSystemReviewFollowUpTests(unittest.TestCase):
                 self.assertIn(phrase, text)
 
     def test_reviewer_description_has_no_team_name(self) -> None:
-        description = tomllib.loads((REPO / "codex/agents/arc-reviewer.toml").read_text())["description"]
+        description = load_source("reviewer")["description"]
         self.assertNotIn("Yunho Team", description)
 
     def test_fallback_record_inline_and_slug(self) -> None:
         handoff = policy_text("handoff")
 
     def test_implementer_reads_record_for_unchanged_fields(self) -> None:
-        profile = tomllib.loads((REPO / "codex/agents/arc-implementer.toml").read_text())
+        profile = load_source("implementer")
         self.assertIn("developer_instructions", profile)
 
 
@@ -434,7 +434,7 @@ class ImplementerBriefAndReuseTests(unittest.TestCase):
         self.assertNotRegex(core, r"may reuse implementer while the approved scope")
 
     def test_implementer_briefs_cite_sections_instead_of_whole_documents(self) -> None:
-        profile = tomllib.loads((REPO / "codex/agents/arc-implementer.toml").read_text())
+        profile = load_source("implementer")
         self.assertIn("developer_instructions", profile)
 
     def test_loader_keeps_subagents_on_profiles(self) -> None:
@@ -446,7 +446,7 @@ class LongTaskTokenTests(unittest.TestCase):
         self.assertIn("## instruction and execution adapter", policy_text("coordination"))
 
     def test_long_running_commands_are_not_polled_with_sleep(self) -> None:
-        profile = tomllib.loads((REPO / "codex/agents/arc-implementer.toml").read_text())
+        profile = load_source("implementer")
         self.assertIn("developer_instructions", profile)
 
     def test_ceo_recommends_new_session_per_plan(self) -> None:
@@ -481,15 +481,24 @@ class TokenDisciplineTests(unittest.TestCase):
     def test_role_profiles_read_targeted_ranges(self) -> None:
         for role in ("scouter", "planner", "implementer", "tester", "reviewer"):
             with self.subTest(role=role):
-                profile = tomllib.loads((REPO / f"codex/agents/arc-{role}.toml").read_text())
+                profile = load_source(role)
                 self.assertIn("developer_instructions", profile)
 
 class RolePolicyTests(unittest.TestCase):
+    def test_canonical_roles_and_architect_rule(self) -> None:
+        policy = json.loads((REPO / "lib/policy/role-policy.json").read_text())
+        roles = ["orchestrator", "scouter", "architect", "planner", "implementer", "tester", "reviewer"]
+        self.assertEqual([role["id"] for role in policy["roles"]], roles)
+        self.assertEqual(policy["runtime"]["roles"], roles)
+        rule = next(rule for rule in policy["rules"] if rule["id"] == "role.architect-draft-only")
+        self.assertEqual(rule["roles"], ["architect"])
+        self.assertTrue(rule["text"].startswith(W2_RULE_PINS["RP-831"]))
+
     # Approved package-consistency checks; these do not execute agent runtime behavior.
     def test_role_profiles_report_to_ceo_without_nested_delegation(self) -> None:
         for role in ("scouter", "planner", "implementer", "tester", "reviewer"):
             with self.subTest(role=role):
-                profile = tomllib.loads((REPO / "codex/agents" / f"arc-{role}.toml").read_text())
+                profile = load_source(role)
                 self.assertEqual(profile["name"], f"arc_{role}")
     def test_role_policy_assigns_development_to_ceo(self) -> None:
         pins = json.loads((REPO / "tests/node/fixtures/rule-pins.json").read_text())
@@ -497,7 +506,7 @@ class RolePolicyTests(unittest.TestCase):
         self.assertTrue({"RP-611"} <= ids)
 
     def test_scouter_read_only_scope_and_reporting(self) -> None:
-        profile = tomllib.loads((REPO / "codex/agents/arc-scouter.toml").read_text())
+        profile = load_source("scouter")
         self.assertEqual(profile["name"], "arc_scouter")
         self.assertNotIn("sandbox_mode", profile)  # user decision H1: read-only is a prompt-level guard
 
@@ -513,18 +522,16 @@ class RolePolicyTests(unittest.TestCase):
                 self.assertNotIn(old, text)
 
     def test_tester_ui_browser_acceptance_contract(self) -> None:
-        tester = " ".join(tomllib.loads(
-            (REPO / "codex/agents/arc-tester.toml").read_text()
-        )["developer_instructions"].lower().split())
+        tester = " ".join(load_source("tester")["developer_instructions"].lower().split())
         for removed in ("viewport", "interaction steps", "clean up only"):
             self.assertNotIn(removed, tester)
 
     def test_tester_reporting_contract(self) -> None:
-        profile = tomllib.loads((REPO / "codex/agents/arc-tester.toml").read_text())
+        profile = load_source("tester")
         self.assertEqual(profile["name"], "arc_tester")
 
     def test_reviewer_finding_handoff(self) -> None:
-        profile = tomllib.loads((REPO / "codex/agents/arc-reviewer.toml").read_text())
+        profile = load_source("reviewer")
         self.assertEqual(profile["name"], "arc_reviewer")
 
     def _workspace_handoff_section(self, title: str) -> str:
@@ -662,7 +669,7 @@ class RolePolicyTests(unittest.TestCase):
     def test_distribution_manifest_matches_scouter_payload(self) -> None:
         node_verify_manifest()
         names = {line.split("  ", 1)[1] for line in (REPO / "MANIFEST.sha256").read_text().splitlines()}
-        self.assertIn("codex/agents/arc-scouter.toml", names)
+        self.assertIn("codex/agents/arc-scouter.md", names)
         self.assertNotIn("codex/agents/user-notes.toml", names)
         self.assertNotIn("codex/agents/user-research.toml", names)
         self.assertNotIn("codex/skill/models.toml", names)
@@ -690,7 +697,7 @@ def raw_policy_text(name: str) -> str:
     return " ".join(path.read_text().split())
 
 def profile_text(role: str) -> str:
-    return " ".join(tomllib.loads((REPO / f"codex/agents/arc-{role}.toml").read_text())
+    return " ".join(load_source(role)
                     ["developer_instructions"].lower().split())
 
 SHARED_TERMS = {
@@ -737,8 +744,7 @@ class CodexRoleHardeningTests(unittest.TestCase):
     def test_read_only_roles_drop_sandbox_mode_and_use_prompt_guards(self) -> None:
         for role in ("planner", "scouter", "reviewer"):
             with self.subTest(role=role):
-                path = REPO / f"codex/agents/arc-{role}.toml"
-                self.assertNotIn("sandbox_mode", tomllib.loads(path.read_text()))
+                self.assertNotIn("sandbox_mode", load_source(role))
 
     def test_dangling_references_removed_and_install_path_real(self) -> None:
         core = self.skill()
@@ -999,8 +1005,8 @@ class ArchitecturalStartConfirmationTests(unittest.TestCase):
     INVENTORY_ANCHOR = b'<a id="decision-inventory"></a>'
     FULL_AUTO_GATE = "| Architectural start confirmation | auto |"
     MANAGED_RULES = (
-        "Reuse the same Planner instance only within the design/brainstorming stage while its role, context and source remain valid, except that on the Architectural path that Planner continues as the spec Planner after start confirmation through a spec-stage delta brief; use a fresh Planner instance for each plan stage, and for an Architectural spec stage when that Planner is unavailable or its role, context or source is no longer valid, whose initial brief contains every required field, "
-        + W2_RULE_PINS["RP-679"] + ".",
+        W2_RULE_PINS["RP-833"],
+        W2_RULE_PINS["RP-834"],
         "On the Architectural path the start summary receives no consolidated correction; Orchestrator checks its decision inventory and scope notation before presenting it, and the spec draft takes Orchestrator's review and direct revision.",
     )
     REMOVED_WORDING = (

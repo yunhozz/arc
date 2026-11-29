@@ -41,7 +41,7 @@ export const effectiveClaudeSandboxSettings = policy => policy?.gates?.G1 === 'p
 export const CATALOG_MODEL_ALIASES = Object.freeze(['fable', 'opus', 'sonnet', 'haiku']);
 export const CODEX_DELEGATION_CALL_NAMES = Object.freeze(['spawn_agent', 'wait_agent']);
 export const DESKTOP_CHECKLIST_PASSED = Object.freeze({'claude-desktop': false, 'codex-desktop': false});
-export const ROLE_TIMEOUT_MINUTES = Object.freeze({arc_scouter: 20, arc_planner: 20, arc_implementer: 60, arc_tester: 60, arc_reviewer: 20});
+export const ROLE_TIMEOUT_MINUTES = Object.freeze({arc_scouter: 20, arc_architect: 20, arc_planner: 20, arc_implementer: 60, arc_tester: 60, arc_reviewer: 20});
 export const HEARTBEAT_MS = 5000;
 export const SUPERVISOR_LOST_MS = 30000;
 export const OBSERVE_MAX_WAIT_MS = 540000;
@@ -86,6 +86,7 @@ export const RELEASE_CONDITIONS = Object.freeze({
   environment_unverified: `Desktop hosts are held in this release. If this session is not running inside a Desktop app (for example a terminal or IDE terminal session), declare a CLI environment (${cliEnvironments}) instead; otherwise use a CLI host or a later ARC update that changes the support status.`,
   host_sandbox_blocked: 'Allow the host to write the anchor home and keep a detached supervisor alive, with explicit user approval.',
   capacity_exhausted: 'Finish or release active bridge executions, or raise the host limits.',
+  allowed_paths_overlap: 'Wait until the started bridge dispatch whose allowedPaths overlap in the same worktree reaches a terminal state, resolving it first when it is unknown, or prepare a new dispatch with non-overlapping allowedPaths; then run or resume again.',
   permission_scope_unverified: 'Update ARC and verify enforcement of the role permissions and approved scope before starting.',
   native_profile_reload_unverified: 'Verify that the host session loaded the requested profile revision.',
   revision_changed: 'Re-run routing-status and prepare a new dispatch under the current revision.',

@@ -9,13 +9,19 @@ const api=await import('../../lib/runtime/evaluate.mjs').catch(()=>({}));
 const identity=await import('../../lib/runtime/identity.mjs').catch(()=>({}));
 const policy=JSON.parse(fs.readFileSync(new URL('../../lib/policy/role-policy.json',import.meta.url)));
 function setup(role,operation){const s=state();s.identities=[{actorRef:'actor',role,taskId:'T1',observationRef:'obs'}];s.leases=[{actorRef:'actor',taskId:'T1',status:'active'}];s.assignments=[{actorRef:'actor',taskId:'T1',role,paths:['/workspace/file'],operations:[operation],approvalRef:'approval'}];s.approvals=[{id:'approval',source:'user-message',messageRef:'message',contentHash:'sha256:'+'a'.repeat(64),scope:{taskId:'T1',target:'/workspace',operations:[operation],paths:['/workspace/file']}}];return {s,r:{...request(),operation},e:{observedAt:'2026-10-20T00:00:00Z',target:s.target,revision:s.revision,versions:s.versions,resolvedPaths:[{path:'/workspace',realpath:'/workspace'},{path:'/workspace/file',realpath:'/workspace/file'}],provenance:[{id:'obs',source:'platform-event',eventRef:'event',actorRef:'actor',platform:'codex',verification:{status:'verified',verifierRef:'platform-provider',sourceRef:'event'}},{id:'approval',source:'user-message',messageRef:'message',contentHash:'sha256:'+'a'.repeat(64),verification:{status:'verified',verifierRef:'message-provider',sourceRef:'message'}}]}};}
-test('six roles allow assigned operations and deny independent role violations',()=>{
+test('seven roles allow assigned operations and deny independent role violations',()=>{
  assert.equal(typeof api.evaluate,'function');
- for(const [role,allowed,denied] of [['planner','draft','write'],['scouter','read','operational-query'],['implementer','write','commit'],['tester','check','write'],['reviewer','review','check'],['orchestrator','read','scope-expansion']]) {
+ for(const [role,allowed,denied] of [['architect','draft','write'],['planner','draft','write'],['scouter','read','operational-query'],['implementer','write','commit'],['tester','check','write'],['reviewer','review','check'],['orchestrator','read','scope-expansion']]) {
   const a=setup(role,allowed);if(allowed==='check'){a.s.assignments[0].checks=[{executable:'/bin/check',args:[],cwd:'/workspace',env:{},outputs:[]}];a.r.descriptor=a.s.assignments[0].checks[0];}assert.equal(api.evaluate(policy,a.s,a.r,a.e).decision,'allow',role);
   const d=setup(role,denied);assert.equal(api.evaluate(policy,d.s,d.r,d.e).decision,'deny',role);
   assert.equal(api.evaluate(policy,a.s,a.r,{provenance:[]}).decision,'hold',role+' missing proof');
  }
+});
+test('architect write is denied by the Architect draft-only rule',()=>{
+ const a=setup('architect','write');
+ const result=api.evaluate(policy,a.s,a.r,a.e);
+ assert.equal(result.decision,'deny');
+ assert.deepEqual(result.ruleIds,['role.architect-draft-only']);
 });
 test('self asserted role or approval cannot grant authority and docs commit gates first Implementer',()=>{
  const a=setup('orchestrator','assign-agent');a.r.descriptor={role:'implementer',actorRef:'new',taskId:'T1'};
@@ -143,14 +149,14 @@ test('documents commit accepts bounded plan-only set',()=>{
   if(kinds.length===2)assert.equal(result.reason,'exact approved documents required');
  }
 });
-function plannerAssignment(kind){
+function plannerAssignment(kind,role='planner'){
  const a=assign();
  const stage={id:kind,workflowId:a.s.workflowId,document:{path:'/workspace/file',kind,phase:'draft'},inputVersion:1,criteriaVersion:1,scopeVersion:0,approvalRef:'approval',criteria:[{id:'C1',status:'open',judgmentRef:'criterion'}],calls:[],pending:null,result:null,review:null};
  a.s.documents=[];a.s.plannerLedger={version:1,stages:[stage]};
  const scope=a.s.approvals[0].scope;
- scope.roles=['planner'];scope.operations.push('draft');
+ scope.roles=[role];scope.operations.push('draft');
  scope.plannerStage={document:stage.document,inputVersion:1,criteriaVersion:1,scopeVersion:0};
- Object.assign(a.r.descriptor,{role:'planner',operations:['draft'],plannerCall:{stageId:kind,kind:'initial',intent:'substantive',criterionIds:[],evidenceRefs:[]}});
+ Object.assign(a.r.descriptor,{role,operations:['draft'],plannerCall:{stageId:kind,kind:'initial',intent:'substantive',criterionIds:[],evidenceRefs:[]}});
  a.e.facts[1].data={requestId:a.r.requestId,platform:a.r.platform,...a.r.descriptor};
  a.e.facts.push({...a.e.facts[1],kind:'planner-call',data:{stageId:kind,inputVersion:1,criteriaVersion:1,scopeVersion:0,artifacts:[]}});
  return {a,stage};
@@ -172,6 +178,21 @@ test('plan Planner assignment accepts a ready reviewed spec stage without spec a
   assert.equal(held.reason,'Reviewed spec prerequisite required');
  }
 });
+test('architect binds spec stage',()=>{
+ const {a}=plannerAssignment('spec','architect');a.s.planningDepth='Architectural';
+ const allowed=api.evaluate(policy,a.s,a.r,a.e);
+ assert.equal(allowed.decision,'allow',allowed.reason);
+ assert.equal(allowed.proposedTransition.assignments.at(-1).plannerStageId,'spec');
+});
+for(const [role,kind] of [['planner','spec'],['architect','plan']]){
+ test(`${role} on ${kind} stage holds`,()=>{
+  const {a}=plannerAssignment(kind,role);a.s.planningDepth='Architectural';
+  const held=api.evaluate(policy,a.s,a.r,a.e);
+  assert.equal(held.decision,'hold');
+  assert.deepEqual(held.ruleIds,['runtime.planner-call']);
+  assert.deepEqual(held.requiredEvidence,['planner-stage-role']);
+ });
+}
 test('bounded spec Planner stage is held',()=>{
  const {a}=plannerAssignment('spec');a.s.planningDepth='Bounded';
  const held=api.evaluate(policy,a.s,a.r,a.e);

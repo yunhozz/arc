@@ -41,7 +41,7 @@ export async function recordPlannerAgentObservation({statePath,expectedRevision,
   lock=await fs.open(statePath+'.lock','wx',0o600);const stat=await fs.lstat(statePath);if(!stat.isFile()||stat.isSymbolicLink())throw Error('Observation state must be regular file');
   const state=validateWorkflowState(JSON.parse(await fs.readFile(statePath,'utf8')),{preserveStoredOperations:true}),eventHash=fingerprintRequest({input,observation:observation??null});
   if(state.plannerObservations?.some(o=>o.eventHash===eventHash))return {decision:'hold',reason:'Observation replay',proposedTransition:null,replayed:true};
-  const candidates=state.assignments.filter(a=>a.status==='pending'&&a.role==='planner');
+  const candidates=state.assignments.filter(a=>a.status==='pending'&&(a.role==='planner'||a.role==='architect'));
   let decision={decision:'hold',reason:'Raw event lacks verified assignment correlation',proposedTransition:null};
   if(state.revision!==expectedRevision)decision.reason='Stale provider context cannot bind identity';
   else if(observation?.actorRef===input.agent_id&&observation.platform===platform)decision=registerAgentObservation(state,observation);

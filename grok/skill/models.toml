@@ -1,8 +1,12 @@
 # Canonical source for every role model and effort.
 # ARC defaults only; Grok provider and native profile support are unverified.
-version = 4
+version = 5
 
 [roles.arc_scouter]
+model = "grok-4.6"
+effort = "default"
+
+[roles.arc_architect]
 model = "grok-4.6"
 effort = "default"
 

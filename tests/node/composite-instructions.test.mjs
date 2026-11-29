@@ -115,7 +115,7 @@ test('every coordination reference omits verify-* host rules', async () => {
 });
 
 test('coordination references document every host and target route from current policy', async () => {
-  const roles = ['arc_scouter', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer'];
+  const roles = ['arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer'];
   const environments = [...platforms.map(platform => `${platform}-cli`), 'claude-desktop', 'codex-desktop'];
   const documents = platforms.map(coordination);
   for (const [index, document] of documents.entries()) {

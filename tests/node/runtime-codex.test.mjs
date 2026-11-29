@@ -14,9 +14,9 @@ function setup(role,operation){const s=state();s.identities=[{actorRef:'actor',r
 const event=(tool='Read')=>({hook_event_name:'PreToolUse',session_id:'session',tool_name:tool,tool_input:{role:'orchestrator',actorRef:'fake'},tool_use_id:'call',cwd:'/workspace'});
 function context(a){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'arc-codex-'));temporary.push(dir);const statePath=path.join(dir,'state.json');fs.writeFileSync(statePath,JSON.stringify(a.s));return {statePath,sessionRef:'session',toolUseId:'call',actorRef:'actor',taskId:'T1',requestId:'request',policy,state:a.s,evidence:a.e,describeTool:()=>({operation:a.r.operation,paths:a.r.paths,descriptor:a.r.descriptor})};}
 const decision=response=>response.hookSpecificOutput.permissionDecision;
-test('six roles use provider identity and common role policy, never tool supplied role',async()=>{
+test('seven roles use provider identity and common role policy, never tool supplied role',async()=>{
  assert.equal(typeof api.runCodexGate,'function');
- for(const [role,allowed,denied] of [['planner','draft','write'],['scouter','read','operational-query'],['implementer','write','commit'],['tester','read','write'],['reviewer','review','check'],['orchestrator','read','scope-expansion']]){
+ for(const [role,allowed,denied] of [['architect','draft','write'],['planner','draft','write'],['scouter','read','operational-query'],['implementer','write','commit'],['tester','read','write'],['reviewer','review','check'],['orchestrator','read','scope-expansion']]){
   const a=setup(role,allowed);assert.equal(decision(await api.runCodexGate(event(),context(a))),'allow',role);
   const b=setup(role,denied);assert.equal(decision(await api.runCodexGate(event(),context(b))),'deny',role);
  }
@@ -91,8 +91,8 @@ test('native call correlation mismatch cannot reuse an approved request ID',asyn
 
 function plannerAssignment(kind='initial',intent='substantive'){
  const a=assignment(),stage={id:'spec-draft',workflowId:'workflow',document:{path:'/workspace/file',kind:'spec',phase:'draft'},approvalRef:'approval',inputVersion:1,criteriaVersion:1,scopeVersion:0,criteria:[{id:'C1',status:'open',judgmentRef:'criterion'}],calls:[],pending:null,result:null,review:null,artifacts:[],ready:false};
- a.s.plannerLedger={version:1,stages:[stage]};a.s.approvals[0].scope.roles=['planner'];a.s.approvals[0].scope.operations.push('draft');a.s.approvals[0].scope.plannerStage={document:stage.document,inputVersion:1,criteriaVersion:1,scopeVersion:0};
- a.r.descriptor={role:'planner',taskId:'T1',paths:['/workspace/file'],operations:['draft'],approvalRef:'approval',correlationRef:'platform-call',plannerCall:{stageId:stage.id,kind,intent,criterionIds:[],evidenceRefs:[]}};
+ a.s.plannerLedger={version:1,stages:[stage]};a.s.approvals[0].scope.roles=['architect'];a.s.approvals[0].scope.operations.push('draft');a.s.approvals[0].scope.plannerStage={document:stage.document,inputVersion:1,criteriaVersion:1,scopeVersion:0};
+ a.r.descriptor={role:'architect',taskId:'T1',paths:['/workspace/file'],operations:['draft'],approvalRef:'approval',correlationRef:'platform-call',plannerCall:{stageId:stage.id,kind,intent,criterionIds:[],evidenceRefs:[]}};
  a.e.facts.find(f=>f.kind==='assignment-correlation').data={requestId:'request',platform:'codex',...a.r.descriptor};
  a.e.facts.push({kind:'planner-call',workflowId:'workflow',revision:0,target:a.s.target,policyHash:a.s.versions.policyHash,sourceRef:'obs',data:{stageId:stage.id,inputVersion:1,criteriaVersion:1,scopeVersion:0,artifacts:[]}});return a;
 }
@@ -108,13 +108,25 @@ test('planner native spawn cannot bypass missing history, stale evidence or non-
 });
 test('planner observer correlates exact provider assignment while replay preserves the call reservation',async()=>{
  const a=plannerAssignment(),c=context(a);await api.runCodexGate(event('Agent'),c);c.state=JSON.parse(fs.readFileSync(c.statePath));
- const observation={actorRef:'child',taskId:'T1',role:'planner',platform:'codex',observationRef:'spawn-result',eventRef:'spawn-event',correlationRef:'platform-call',assignmentId:'request',paths:['/workspace/file'],operations:['draft'],approvalRef:'approval',provenance:{source:'platform-event',eventRef:'spawn-event',actorRef:'child',platform:'codex',correlationRef:'platform-call',verification:{status:'verified',verifierRef:'native-provider-fixture',sourceRef:'spawn-event'}}};
+ const observation={actorRef:'child',taskId:'T1',role:'architect',platform:'codex',observationRef:'spawn-result',eventRef:'spawn-event',correlationRef:'platform-call',assignmentId:'request',paths:['/workspace/file'],operations:['draft'],approvalRef:'approval',provenance:{source:'platform-event',eventRef:'spawn-event',actorRef:'child',platform:'codex',correlationRef:'platform-call',verification:{status:'verified',verifierRef:'native-provider-fixture',sourceRef:'spawn-event'}}};
  c.observeAgent=()=>observation;const input={hook_event_name:'SubagentStart',session_id:'session',agent_id:'child',agent_type:'orchestrator'};
- assert.deepEqual(await api.runCodexGate(input,c),{});const saved=JSON.parse(fs.readFileSync(c.statePath));assert.equal(saved.assignments.at(-1).status,'active');assert.equal(saved.plannerObservations[0].classification,'correlated');assert.equal(saved.identities.at(-1).role,'planner');assert.equal(saved.plannerLedger.stages[0].pending,'request');assert.equal(saved.plannerLedger.stages[0].ready,false);
+ assert.deepEqual(await api.runCodexGate(input,c),{});const saved=JSON.parse(fs.readFileSync(c.statePath));assert.equal(saved.assignments.at(-1).status,'active');assert.equal(saved.plannerObservations[0].classification,'correlated');assert.equal(saved.identities.at(-1).role,'architect');assert.equal(saved.plannerLedger.stages[0].pending,'request');assert.equal(saved.plannerLedger.stages[0].ready,false);
  assert.deepEqual(await api.runCodexGate(input,c),{});assert.equal(JSON.parse(fs.readFileSync(c.statePath)).plannerObservations.length,1);
 });
+test('SubagentStart lists pending architect assignment as stage candidate',async()=>{
+ const a=plannerAssignment(),c=context(a);c.env={};
+ assert.equal(decision(await api.runCodexGate(event('Agent'),c)),'allow');
+ c.state=JSON.parse(fs.readFileSync(c.statePath));
+ const assignment=c.state.assignments.at(-1);
+ assert.equal(assignment.role,'architect');
+ assert.equal(assignment.status,'pending');
+ assert.deepEqual(await api.runCodexGate({hook_event_name:'SubagentStart',session_id:'session',agent_id:'child'},c),{});
+ const saved=JSON.parse(fs.readFileSync(c.statePath));
+ const [observation]=saved.plannerObservations;
+ assert.equal(observation.stageCandidates[0]?.stageId,assignment.plannerStageId);
+});
 test('planner observer audits missing and forged correlation without inferring the only pending assignment',async()=>{
- for(const proof of [undefined,{actorRef:'child',role:'planner',platform:'codex',provenance:{source:'platform-event'}}]){
+ for(const proof of [undefined,{actorRef:'child',role:'architect',platform:'codex',provenance:{source:'platform-event'}}]){
   const a=plannerAssignment(),c=context(a);await api.runCodexGate(event('Agent'),c);c.state=JSON.parse(fs.readFileSync(c.statePath));c.observeAgent=()=>proof;
   assert.deepEqual(await api.runCodexGate({hook_event_name:'SubagentStart',session_id:'session',agent_id:'child',agent_type:'planner'},c),{});const saved=JSON.parse(fs.readFileSync(c.statePath));assert.equal(saved.assignments.at(-1).status,'pending');assert.equal(saved.plannerObservations[0].classification,'uncorrelated');assert.equal(saved.plannerObservations[0].identityVerified,false);assert.equal(saved.identities.length,1);
  }

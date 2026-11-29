@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {renderAgentProfile} from '../../lib/prompts/render.mjs';
+import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import {effectiveSection, effectiveText} from './fixtures/effective-doc.mjs';
 import rulePins from './fixtures/rule-pins.json' with { type: 'json' };
 
@@ -10,7 +11,7 @@ const anchorId = 'id="test-scope-and-result-comparison"';
 const anchor = `<a ${anchorId}></a>`;
 const heading = '## Test scope and result comparison';
 const riskAnchor = '<a id="risk-scaled-execution"></a>';
-const modeField = '`mode: task | final`';
+const modeField = '`mode: task | final | baseline`';
 const substituteHeading = '**Trigger substitute checks**';
 const undeterminableReport = 'item, cause, substitute checks run and remaining unverified scope';
 const runtimeCommandsAnchor = 'final-verification-runtime-commands';
@@ -23,7 +24,7 @@ const reviewerFindingsSentence = pinText('RP-584');
 const finalPlanRecheckSentence = pinText('RP-785');
 const finalPlanRecheckSequence = ['RP-786', 'RP-785', 'RP-787'].map(pinText).join(' ');
 const oldReviewerVerificationPhrase = 'Tester owns functional/test verification';
-const profileRoles = ['scouter', 'planner', 'implementer', 'tester', 'reviewer'];
+const profileRoles = ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer'];
 const wholePlanReviewerRule = pinText('RP-586');
 const retiredPhrases = [
   'Final verification is run by Orchestrator',
@@ -99,10 +100,17 @@ export function assertProfileTestScope(text, role) {
 const registrySource = readFileSync(new URL('../../lib/prompts/agent-fragments.json', import.meta.url), 'utf8');
 const registry = JSON.parse(registrySource);
 const readAgent = path => readFileSync(new URL(`../../${path}`, import.meta.url));
-const renderAgent = path => renderAgentProfile(path, readAgent(path), registry).toString();
+function renderAgent(path) {
+  const prefix = 'codex/agents/';
+  if (path.startsWith(prefix)) {
+    const installedName = path.slice(prefix.length).replace(/\.md$/, '.toml');
+    return renderAgentProfile(`${prefix}${installedName}`, readAgentTemplate('codex', installedName), registry).toString();
+  }
+  return renderAgentProfile(path, readAgent(path), registry).toString();
+}
 const readPlatformReference = effectiveText;
 const renderPlatformProfile = (platform, role) =>
-  renderAgent(`${platform}/agents/arc-${role}.${platform === 'codex' ? 'toml' : 'md'}`);
+  renderAgent(`${platform}/agents/arc-${role}.md`);
 const verification = platform => readPlatformReference(platform, 'verification');
 const testScope = platform => effectiveSection(platform, 'verification', heading);
 const findParagraph = (text, prefix) => text.split('\n\n').find(paragraph => paragraph.startsWith(prefix)) ?? '';
@@ -327,11 +335,11 @@ test('failure disposition steps keep their order in the canonical rule and its p
   const policy = JSON.parse(readAgent('lib/policy/role-policy.json'));
   const canonical = policy.rules.find(rule => rule.id === 'scope.non-escalation').text;
   const sources = [['canonical', canonical]];
-  for (const [platform, extension] of [['codex', 'toml'], ['claude', 'md']]) {
+  for (const platform of ['codex', 'claude']) {
     const core = `${platform}/skill/SKILL.md`;
     sources.push([core, readAgent(core).toString()]);
-    for (const role of profileRoles) {
-      const profile = `${platform}/agents/arc-${role}.${extension}`;
+    for (const role of profileRoles.filter(role => role !== 'architect')) {
+      const profile = `${platform}/agents/arc-${role}.md`;
       sources.push([profile, readAgent(profile).toString()]);
     }
   }
@@ -364,11 +372,11 @@ for (const platform of platforms) {
   const references = new URL(`../../${platform}/skill/references/`, import.meta.url);
   const readReference = name => readFileSync(new URL(name, references), 'utf8');
   const readEffectiveReference = name => effectiveText(platform, name.slice(0, -3));
-  const extension = platform === 'codex' ? 'toml' : 'md';
-  const profilePath = role => `${platform}/agents/arc-${role}.${extension}`;
+  const profilePath = role => `${platform}/agents/arc-${role}.md`;
 
   test(`${platform} planner render places the final-plan-recheck sentence exactly once`, () => {
     assertOccursOnce(renderAgent(profilePath('planner')), plannerFinalPlanRecheckSentence);
+    assert.ok(!renderAgent(profilePath('architect')).includes(plannerFinalPlanRecheckSentence));
   });
 
   test(`${platform} reviewer render places the final verification sentences exactly once`, () => {
@@ -389,11 +397,12 @@ for (const platform of platforms) {
   });
 
   const policySources = [
-    ...profileRoles.map(role => [profilePath(role)]),
+    ...profileRoles.filter(role => role !== 'architect').map(role => [profilePath(role)]),
     ...['planning', 'handoff', 'verification'].map(name => [`${platform}/skill/references/${name}.md`, name]),
   ];
   for (const [path, reference] of policySources) {
-    test(`${path} places the final-plan-recheck sentence in its managed rule exactly once`, () => {
+    const testPath = platform === 'codex' && !reference ? path.replace(/\.md$/, '.toml') : path;
+    test(`${testPath} places the final-plan-recheck sentence in its managed rule exactly once`, () => {
       const source = readAgent(path).toString();
       const effective = reference ? effectiveText(platform, reference) : source;
       assert.ok(!effective.includes(oldFinalPlanRecheckSentence));

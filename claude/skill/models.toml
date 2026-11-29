@@ -1,8 +1,12 @@
 # Canonical source for every role model and effort.
 # Use configured settings as specified. Report unavailable settings.
-version = 4
+version = 5
 
 [roles.arc_scouter]
+model = "opus"
+effort = "medium"
+
+[roles.arc_architect]
 model = "opus"
 effort = "medium"
 

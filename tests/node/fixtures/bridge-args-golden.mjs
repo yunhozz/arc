@@ -10,7 +10,7 @@ const profiles = {
   gemini: {model: 'm', instructions: 'I'},
   grok: {model: 'm', instructions: 'I'},
 };
-const readRoles = ['arc_scouter', 'arc_planner', 'arc_reviewer'];
+const readRoles = ['arc_scouter', 'arc_architect', 'arc_planner', 'arc_reviewer'];
 const writeRoles = ['arc_implementer', 'arc_tester'];
 const sessionId = '00000000-0000-4000-8000-000000000000';
 

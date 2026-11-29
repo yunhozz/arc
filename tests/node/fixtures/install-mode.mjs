@@ -18,7 +18,8 @@ import {verifyPayload} from '../../../lib/installer/manifest.mjs';
 import {prepareCompositeDeactivation} from '../../../lib/installer/role-routing.mjs';
 import {renderLanguagePolicy} from '../../../lib/installer/language.mjs';
 const native=loadNative({artifactDirectory:'build/native'}),safeFs={openRoot:p=>openRoot(p,{native})};
-const roles=['scouter','planner','implementer','tester','reviewer'];
+const legacyRoles=['scouter','planner','implementer','tester','reviewer'];
+const roles=['scouter','architect','planner','implementer','tester','reviewer'];
 async function compositeContext(t){
  const userHome=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-mode-')));t.after(()=>fs.rmSync(userHome,{recursive:true,force:true}));
  const context={packageRoot:staticPackageFixture(t),userHome,cwd:userHome,env:{PATH:userHome+'/bin:/usr/bin:/bin'},safeFs};
@@ -27,9 +28,14 @@ async function compositeContext(t){
 }
 const targets=ctx=>Object.fromEntries(['codex','claude'].map(p=>[p,resolveTarget(p,ctx)]));
 const agents=(ctx,p)=>fs.readdirSync(ctx.userHome+'/.'+p+'/agents').sort();
-async function mixedConfig(revision){
+async function legacyMixedConfig(revision){
  const {loadStaticModelCatalog}=await import('../../../lib/models/static-catalog.mjs');const pairs={};for(const p of ['codex','claude'])pairs[p]=(await loadStaticModelCatalog(p)).catalog.pairs[0];
- return{version:2,revision,platforms:['claude','codex'],roles:Object.fromEntries(roles.map(r=>{const platform=['planner','reviewer'].includes(r)?'claude':'codex';return['arc_'+r,{platform,...pairs[platform]}];}))};
+ return{version:2,revision,platforms:['claude','codex'],roles:Object.fromEntries(legacyRoles.map(r=>{const platform=['planner','reviewer'].includes(r)?'claude':'codex';return['arc_'+r,{platform,...pairs[platform]}];}))};
+}
+async function mixedConfig(revision){
+ const legacy=await legacyMixedConfig(revision);
+ const {arc_scouter,arc_planner,...rest}=legacy.roles;
+ return {...legacy,version:4,roles:{arc_scouter,arc_architect:{...arc_planner},arc_planner,...rest}};
 }
 async function standalone(ctx){assert.equal((await api.executeOperation(ctx,await api.prepareOperation(ctx,{kind:'install',target:'all',language:'en'}))).code,0);}
 async function publish(ctx,revision='mode-1',kind='install'){return api.executeOperation(ctx,await api.prepareCompositeOperation(ctx,{kind,config:await mixedConfig(revision)}));}
@@ -48,4 +54,4 @@ const standaloneNames=p=>roles.map(r=>'arc-'+r+(p==='codex'?'.toml':'.md')).sort
 
 async function switched(ctx,kind='install',extra={}){return api.executeOperation(ctx,await api.prepareOperation(ctx,{kind,target:'codex',language:'en',removeCli:false,switchFromComposite:true,...extra}));}
 function assertStandalone(ctx){assert.equal(readInstallMode({...ctx,targets:targets(ctx)}).mode,'standalone');for(const p of ['codex','claude'])assert.deepEqual(agents(ctx,p),standaloneNames(p));}
-export {safeFs,roles,compositeContext,targets,agents,mixedConfig,standalone,publish,profileFiles,standaloneNames,switched,assertStandalone};
+export {safeFs,roles,compositeContext,targets,agents,mixedConfig,legacyMixedConfig,standalone,publish,profileFiles,standaloneNames,switched,assertStandalone};

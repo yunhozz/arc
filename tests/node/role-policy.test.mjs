@@ -4,11 +4,61 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import pins from './fixtures/rule-pins.json' with {type:'json'};
 const api = await import('../../lib/policy/render.mjs').catch(() => ({}));
 const placement = await import('../../lib/policy/placement.mjs').catch(() => ({}));
 const root = new URL('../../', import.meta.url);
 const policy = () => JSON.parse(fs.readFileSync(new URL('lib/policy/role-policy.json', root)));
 const block = body => `[ARC role policy: contract begin]\n${body}\n[ARC role policy: contract end]`;
+function pinText(id) {
+  const pin = pins.rules.find(rule => rule.id === id);
+  assert.ok(pin, id);
+  return pin.text;
+}
+
+test('policy roles are seven in canonical order', () => {
+  const expected = ['orchestrator', 'scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer'];
+  const p = policy();
+  assert.deepEqual(p.roles.map(({id}) => id), expected);
+  assert.deepEqual(p.runtime.roles, expected);
+});
+
+test('six-role policy is rejected', () => {
+  const p = policy();
+  p.roles = p.roles.filter(({id}) => id !== 'architect');
+  assert.throws(() => api.validateRolePolicy(p), /expected seven known roles in canonical order/);
+});
+
+test('missing architect required rule is rejected', () => {
+  const p = policy();
+  p.rules = p.rules.filter(({id}) => id !== 'role.architect-draft-only');
+  assert.throws(() => api.validateRolePolicy(p), /missing required rule role\.architect-draft-only/);
+});
+
+test('architect contract block', () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+    const output = api.renderPolicySection(policy(), {platform, audience:'architect'});
+    const target = api.POLICY_TARGETS.find(target => target.platform === platform && target.audience === 'architect');
+    assert.ok(target, platform);
+    const shipped = fs.readFileSync(new URL(target.path, root), 'utf8');
+    assert.ok(shipped.includes(block(output)), platform);
+    for (const rule of ['role.architect-draft-only', 'scope.non-escalation', 'git.specialists-deny', 'external.explicit-user-authority', 'approval.run-mode']) {
+      assert.ok(output.includes(`[${rule}]`), `${platform}/${rule}`);
+    }
+    assert.ok(output.includes(pinText('RP-831')), platform);
+    assert.doesNotMatch(output, /\[(?:review\.|role\.planner-draft-only\])/);
+  }
+});
+
+test('planner draft rule is plan only', () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+    const output = api.renderPolicySection(policy(), {platform, audience:'planner'});
+    const line = output.split('\n').find(line => line.startsWith('- [role.planner-draft-only] '));
+    assert.ok(line?.includes(pinText('RP-832')), platform);
+    assert.doesNotMatch(line, /design\/brainstorming|first spec/);
+  }
+});
+
 test('approval.run-mode is required', () => {
   const p = policy();
   p.rules = p.rules.filter(({id}) => id !== 'approval.run-mode');
@@ -54,7 +104,7 @@ test('policy projections reject unknown duplicate and uncovered rules', () => {
 test('orchestrator projections preserve canonical text and order', () => {
   const expected = {
     core: ['scope.non-escalation', 'external.explicit-user-authority', 'approval.run-mode', 'role.orchestrator-boundary'],
-    assignment: ['git.specialists-deny', 'role.scouter-read-only', 'role.planner-draft-only', 'role.implementer-implementation', 'role.tester-verification', 'role.reviewer-independent'],
+    assignment: ['git.specialists-deny', 'role.scouter-read-only', 'role.architect-draft-only', 'role.planner-draft-only', 'role.implementer-implementation', 'role.tester-verification', 'role.reviewer-independent'],
     planning: ['git.orchestrator-accept-commit', 'approval.run-mode', 'review.significant-no-plan', 'review.significant-plan', 'review.final-plan-recheck', 'planning.plan-revision', 'planning.planner-brief'],
     handoff: ['git.specialists-deny', 'role.implementer-implementation', 'review.significant-no-plan', 'review.significant-plan', 'review.final-plan-recheck'],
     preparation: ['scope.non-escalation', 'git.specialists-deny', 'git.orchestrator-accept-commit', 'external.explicit-user-authority', 'planning.plan-revision'],
@@ -81,7 +131,7 @@ test('plan-revision rule replaces plan-amend with approved operations and eviden
   const revision = p.rules.find(rule => rule.id === 'planning.plan-revision');
   assert.ok(revision);
   assert.deepEqual(revision.operations, ['non-progress-spec-plan-content-update', 'pending-plan-revision-commit']);
-  assert.deepEqual(revision.evidence, ['non-progress-content-change-classification', 'actual-approval-chronology', 'approved-revision-content-hash', 'plan-revision-trailers']);
+  assert.deepEqual(revision.evidence, ['non-progress-content-change-classification', 'actual-approval-chronology', 'approved-revision-content-hash']);
   assert.deepEqual(revision.roles, ['orchestrator']);
   assert.equal(revision.effect, 'require');
   assert.equal(revision.authority, 'orchestrator');
@@ -96,6 +146,7 @@ test('plan-level progress records extend accept-commit and plan-revision text on
     'approval.run-mode',
     'role.orchestrator-boundary',
     'role.scouter-read-only',
+    'role.architect-draft-only',
     'role.planner-draft-only',
     'role.implementer-implementation',
     'role.tester-verification',
@@ -116,7 +167,7 @@ test('plan-level progress records extend accept-commit and plan-revision text on
 
   const revision = rules.find(rule => rule.id === 'planning.plan-revision');
   assert.deepEqual(revision.operations, ['non-progress-spec-plan-content-update', 'pending-plan-revision-commit']);
-  assert.deepEqual(revision.evidence, ['non-progress-content-change-classification', 'actual-approval-chronology', 'approved-revision-content-hash', 'plan-revision-trailers']);
+  assert.deepEqual(revision.evidence, ['non-progress-content-change-classification', 'actual-approval-chronology', 'approved-revision-content-hash']);
   assert.deepEqual(revision.roles, ['orchestrator']);
   assert.equal(revision.effect, 'require');
   assert.equal(revision.authority, 'orchestrator');
@@ -140,7 +191,7 @@ test('default policy rendering preserves complete existing contracts', () => {
 });
 // A caller must not accidentally replace a specialist's complete role contract with a subset.
 test('specialist rendering rejects partial projections', () => {
-  for (const platform of ['codex', 'claude']) for (const audience of ['scouter', 'planner', 'implementer', 'tester', 'reviewer']) for (const section of ['contract', 'global']) {
+  for (const platform of ['codex', 'claude']) for (const audience of ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer']) for (const section of ['contract', 'global']) {
     assert.throws(() => api.renderPolicySection(policy(), {platform, audience, section, projection:'core'}), /specialist.*projection/i);
   }
 });
@@ -227,6 +278,8 @@ test('plan update and Planner brief rules reach their owning contracts', () => {
     }
     const output = api.renderPolicySection(p, {platform, audience:'orchestrator', projection:'planning'});
     assert.match(output, /\[planning\.planner-brief\]/);
+    assert.ok(output.includes(pinText('RP-833')), platform);
+    assert.ok(output.includes(pinText('RP-834')), platform);
   }
 });
 
@@ -242,11 +295,14 @@ test('spec and plan revision ownership reaches both platform contracts', () => {
   }
 });
 
-test('platform role gates preserve Planner first drafts and Orchestrator spec/plan revisions', () => {
-  for (const platform of ['codex', 'claude']) {
+test('platform role gates preserve Architect and Planner authorship and Orchestrator revisions', () => {
+  for (const platform of ['codex', 'claude', 'gemini', 'grok']) {
     const skill = fs.readFileSync(new URL(`${platform}/skill/SKILL.md`, root), 'utf8');
     const gate = skill.match(/^\*\*Role gate:\*\*.*$/m)?.[0];
     assert.ok(gate, `${platform}: role gate`);
+    assert.ok(gate.includes(pinText('RP-836')), platform);
+    const boundary = skill.split('\n').find((line) => line.startsWith('- [role.orchestrator-boundary]'));
+    assert.ok(boundary?.includes(pinText('RP-837')), platform);
     assert.doesNotMatch(gate, /Orchestrator never authors them/i, platform);
   }
 });

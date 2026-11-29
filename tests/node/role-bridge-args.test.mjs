@@ -7,14 +7,16 @@ import {createRoutingFixture} from './role-fixtures.mjs';
 import * as dispatchPolicy from '../../lib/runtime/role-dispatch-policy.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {ROUTING_ROLES} from '../../lib/runtime/role-routing-config.mjs';
-import {parseCompositeProfile, ROLE_BRIDGE_PERMISSIONS, buildClaudeArgs, buildCodexArgs, buildGeminiArgs, buildGrokArgs, argsDigest} from '../../lib/runtime/role-bridge-args.mjs';
+import {buildBridgeArgs, parseCompositeProfile, ROLE_BRIDGE_PERMISSIONS, buildClaudeArgs, buildCodexArgs, buildGeminiArgs, buildGrokArgs, argsDigest} from '../../lib/runtime/role-bridge-args.mjs';
 import {profileName} from '../../lib/runtime/role-dispatch-policy.mjs';
 import * as codexArgs from '../../lib/runtime/role-bridge-args.mjs';
 import {buildToolContext, resolveForbidden} from '../../lib/runtime/tool-access.mjs';
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
 
+import {bridgeArgsCases} from './fixtures/bridge-args-golden.mjs';
+
 const CLAUDE_TOOLS = {
-  arc_scouter: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], arc_planner: ['Read', 'Grep', 'Glob'],
+  arc_scouter: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], arc_architect: ['Read', 'Grep', 'Glob'], arc_planner: ['Read', 'Grep', 'Glob'],
   arc_implementer: ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'], arc_tester: ['Read', 'Grep', 'Glob', 'Bash'], arc_reviewer: ['Read', 'Grep', 'Glob']
 };
 const SANDBOX = {sandbox: {enabled: true, failIfUnavailable: true}};
@@ -391,4 +393,11 @@ for (const role of ROUTING_ROLES) test(`Gemini bridge arguments isolate MCP and 
     '--approval-mode', writing ? 'auto_edit' : 'plan', '--policy', '/policy/role.toml', ...(writing ? ['--sandbox'] : []),
     '-e', 'none', '--allowed-mcp-server-names', '__arc_none__']);
   assert.equal(args.includes('--resume'), false);
+});
+
+test('arc_architect bridge args equal arc_planner per platform', () => {
+  for (const {key, platform, inputs} of bridgeArgsCases()) {
+    if (inputs.role !== 'arc_planner') continue;
+    assert.deepEqual(buildBridgeArgs(platform, {...inputs, role: 'arc_architect'}), buildBridgeArgs(platform, inputs), key);
+  }
 });

@@ -27,7 +27,7 @@ export function zetaPackageFixture(t) {
     } else if (stat.isFile()) files.set(relative, fs.readFileSync(filename));
     else throw Error(`Protected payload is not regular: ${relative}`);
   }
-  for (const name of ['README.md', 'install.command', 'package.json', 'native/binding.c', 'native/binding.gyp', 'bin', 'lib', 'scripts', 'vendor', 'prebuilds', 'shared/skill', ...platforms.byAnchorOrder().flatMap(({payloadPrefix}) => [`${payloadPrefix}/skill`, `${payloadPrefix}/agents`])]) visit(name);
+  for (const name of ['install.command', 'package.json', 'native/binding.c', 'native/binding.gyp', 'bin', 'lib', 'scripts', 'vendor', 'prebuilds', 'shared/skill', ...platforms.byAnchorOrder().flatMap(({payloadPrefix}) => [`${payloadPrefix}/skill`, `${payloadPrefix}/agents`])]) visit(name);
   fs.writeFileSync(path.join(root, 'MANIFEST.sha256'), renderManifest(files, {platforms}));
   return root;
 }

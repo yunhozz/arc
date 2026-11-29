@@ -321,9 +321,9 @@ test('gate results hold only the affected role, platform and host', async t => {
   await okClis(claudeHost);
   assert.equal((await prepare(claudeHost, request('arc_tester'), {policy: g2Policy})).decision, 'allow');
   // G4 fail: every Codex bridge role holds.
-  const g4 = await createRoutingFixture(t, {roles: Object.fromEntries(['arc_scouter', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer'].map(role => [role, 'codex']))});
+  const g4 = await createRoutingFixture(t, {roles: Object.fromEntries(['arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer'].map(role => [role, 'codex']))});
   await okClis(g4);
-  for (const role of ['arc_scouter', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer']) {
+  for (const role of ['arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer']) {
     const r = await prepare(g4, request(role), {policy: policyWith({gates: {G4: 'fail'}})});
     assert.equal(r.decision, 'hold', role); assert.deepEqual(codes(r), ['permission_scope_unverified'], role);
   }

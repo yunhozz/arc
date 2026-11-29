@@ -6,33 +6,100 @@ Role instructions govern scheduling and limits through prompt policy. Native set
 
 ## What ARC installs
 
+![One platform home contains the ARC skill and settings, specialist profiles, and managed platform instructions](images/install-layout.svg)
+
+ARC rejects symlinked platform homes and their parents. Install, routing publication and routing locks all use this check.
+
 | Component | Claude Code | Codex | Gemini CLI | Grok CLI |
 |---|---|---|---|---|
 | Home | `~/.claude`; conflicting `CLAUDE_CONFIG_DIR` rejected | `~/.codex` or `CODEX_HOME`, resolved relative to the CLI working directory if needed | `~/.gemini`; any `GEMINI_CLI_HOME` rejected | `~/.grok`; any `GROK_HOME` rejected |
 | Skill | `skills/arc/` | Same | Same | Same |
 | Models | `skills/arc/models.toml` | Same | Same | Same |
+| Run mode and language | `skills/arc/settings.toml` | Same | Same | Same |
 | Limits | `skills/arc/limits.toml` | Same | Same | Same |
-| Five specialist profiles | `agents/arc-*.md` | `agents/arc-*.toml` | `agents/arc-*.md` | `agents/arc-*.md` |
+| Six specialist profiles | `agents/arc-*.md` | `agents/arc-*.toml` | `agents/arc-*.md` | `agents/arc-*.md` |
 | Managed instructions | `CLAUDE.md` | `AGENTS.md` | `GEMINI.md` | `AGENTS.md` |
 | Native settings | `settings.json` | `config.toml` | Existing settings preserved | `config.toml`, ARC-managed `[compat.claude]` entries only |
 
-- `models.toml` schema v3 has five `[roles.<role>]` tables with `model` and one effort field: `effort` for Claude, `model_reasoning_effort` for Codex, and `effort` for Gemini and Grok. The Orchestrator uses the conversation model.
-- Valid v1/v2 settings convert to v3 on write. Catalog entries are candidates. Saved pairs missing from the catalog remain visible and require reselection before Apply.
+- `models.toml` schema v3 has six `[roles.<role>]` tables. Each contains `model` and one effort field. Codex uses `model_reasoning_effort`. Claude, Gemini and Grok use `effort`. The Orchestrator uses the conversation model.
+- Valid v1/v2 settings convert to v3 on write. Configure lists candidates from the packaged catalogs. Model access can vary by account. Response language changes apply to new sessions. Saved pairs missing from the catalog remain visible and require reselection before Apply.
 
-## Mixed routing
+## Routing modes
+
+| Mode | Selection |
+|---|---|
+| Standalone | The selected role platforms and hosts form one participant. The Orchestrator and all six specialists run on that platform. |
+| Mixed | Two or more platforms participate. A supported host routes each role to its assigned platform. |
+| Unverified | Apply is blocked. Inspect the reported paths. |
+
+### Mixed routing
 
 | Contract | Rule |
 |---|---|
-| Participants | S = role platforms ∪ hosts; one = standalone, two or more = `Mixed (…)` |
-| Anchor | Display and anchor order: Claude > Codex > Gemini > Grok |
+| Participants | `S = role platforms ∪ hosts`. One participant is Standalone. Two or more are displayed as `Mixed (…)`. |
+| Anchor | Display and anchor order is Claude → Codex → Gemini → Grok. The first participant in that order is the anchor. |
 | Active file | `<anchor home>/arc-role-platform-routing.json`; new schema v2 explicitly lists anchor-ordered platforms |
 | Lock and store | Routing lock and `arc-role-dispatch/` in the anchor home |
-| Participants | `arc-role-platform-routing.prepared.json` points to active file; `agents/arc-routing-*` for assigned roles; host-only marker has an empty profile map |
+| Participant files | `arc-role-platform-routing.prepared.json` points to active file; `agents/arc-routing-*` for assigned roles; host-only marker has an empty profile map |
 | Activation | Host marker discovers anchor; runtime revalidates active config/all markers under lock and requires matching installed bytes. Historical v1 is migration-only; markers prove no login/permissions/model/effort. Apply publishes; reload in a new session |
-| Paths | Symlinked homes/parents refused for install, publication, locks |
 
-- New v2 leases record the assigned role's `targetPlatform` within the participant set. Run, observe, resume and cancel use that target.
+- Both v2 and v3 leases record the assigned role's `targetPlatform` within the participant set. Run, observe, resume and cancel use that target.
 - Legacy v1 reads infer native = host and bridge = peer for Claude/Codex. Other v1 hosts hold as `activation_unverified`.
+
+### Bridge dispatch lifecycle
+
+![A bridge dispatch reserves a lease, starts a supervisor, reports status and a result path, and resumes the same session when eligible](images/bridge-dispatch.svg)
+
+Check `routing-status` for the active revision and assigned route. On either route, a successful `prepare-dispatch` reserves a lease. The non-terminal lease states are `reserved`, `starting`, `running`, and `unknown`.
+
+On a native route, verify the routing profile revision, launch the role with the host’s native agent tool, and record lifecycle events with `observe`. On a bridge route, `run-dispatch` starts the supervisor and `observe` returns the status and result path. An eligible `resume` continues the same session in a new segment. See the [composite dispatch procedure](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch) for inputs, states, and cancellation rules.
+
+## Install, update, remove
+
+Run `npm install --global @yunhozz/arc`, then `arc`, or launch ARC with `npx --yes @yunhozz/arc`. The supported environment is Node.js 22+, npm, Git, and network access on macOS 13+ or Linux with glibc 2.28+, on arm64 or x64.
+
+Management and watch require an interactive terminal for input and output, including when watch uses `--json`. `arc --help`, `arc --version` and `arc watch --help` work without a terminal.
+
+| Operation or mode | Action and confirmation |
+|---|---|
+| Settings | Configure defaults to Supervised, English, 100 total and 5 concurrent subagents. Edited mixed fields apply across participants. For the gates Full Auto can decide, see [Claude](../claude/skill/references/planning.md#full-auto-run-mode) · [Codex](../codex/skill/references/planning.md#full-auto-run-mode) · [Gemini](../gemini/skill/references/planning.md#full-auto-run-mode) · [Grok](../grok/skill/references/planning.md#full-auto-run-mode). |
+| Standalone | Apply updates the selected home. Switching out of Mixed requires confirmation and restores standalone profiles before the selected operation. |
+| New or same-participant Mixed | Install in anchor order, then publish at the anchor. Publication replaces owned standalone profiles with routing profiles. |
+| Changed Mixed participants | Preview the mode, install additions and restore departing homes to standalone. An anchor move locks both stores and holds on non-terminal leases. |
+| Update | Status revalidates the offered version. Global CLI replacement ends the session. An npx update leaves the global CLI in place. If the global CLI is broken, run `npx --yes @yunhozz/arc@latest`. Use Configure for a same-version refresh. |
+| Preservation and holds | Preserve unrelated settings, shared skills and content outside managed blocks. Invalid policy or config, unresolved routing and active bridges can block applicable operations. |
+| Global settings | Skipping global changes preserves existing instructions and settings. Claude Code writes the concurrency limit in `settings.json.env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Codex config supports wait and concurrency settings. |
+| Recovery | Check reported residual paths. A rollback label alone provides no evidence of cleanup or backup. |
+
+Apply distinguishes newly installed platforms from platforms whose settings were updated.
+
+```text
+✨ ARC installed for Claude.
+🔧 Settings applied to Codex.
+Restart ARC to check.
+```
+
+### Upgrade and downgrade
+
+Status → Upgrade automatically reapplies the current configuration. Use Configure → Apply if reapplication is held or interrupted, its state is unknown, or this is the first npx upgrade from 0.4.6 or earlier. If the state is unknown, inspect the reported paths before retrying.
+
+Automatic re-application uses the same path as manual Configure → Apply. It runs once for Mixed routing or once per installed standalone platform. On success, it applies the current ARC configuration to ARC-managed global instructions and native concurrency settings, overwriting edits within the managed scope. The native concurrency drift check holds automatic re-application only when the request omits a concurrency limit and an existing native value differs from that platform's saved ARC limit. For example, automatic re-application omits the limit when Mixed participants have different saved limits. If this check holds re-application, explicitly select the concurrency limit in Configure before choosing Apply.
+
+Before downgrading from Full Auto, switch Run mode to Supervised and Apply. Older CLIs read the v2 `settings.toml` as incomplete. After downgrading, run Configure in the older version to restore its composite layout.
+
+### Legacy migration
+
+Configure → Apply moves a consistent legacy Codex-home v1 Mixed installation to the Claude anchor. The transaction repoints markers and leaves dispatch history in the old store. Finish or cancel non-terminal leases before migration. Inspect lost supervisors, corrupt leases and uncertain exits manually. Legacy removal uses the old anchor.
+
+`cooperative.versions` holds in-flight plans when runtime or policy versions change. Finish or hand off before upgrade, or start a new workflow with fresh evidence and approvals.
+
+### Uninstall
+
+| Uninstall | Scope and boundaries |
+|---|---|
+| Platform row | Confirm Remove (default Back); absent rows disabled. Mixed participant first restores others to standalone. Remove selected skill/profiles/managed blocks including edited ARC files; preserve other skills/profiles, native concurrency/wait/workflow records, unselected homes/user files; unclear ownership preserved/reported |
+| Everything (incl. CLI) | Verified install/standalone platforms only; refused when a platform home cannot be resolved. Harness success required before verified global CLI removal, including npx; identity/context failure blocks harness writes; CLI failure preserves harness success; CLI removal ends session; preserve other packages/npx cache |
+| CLI only | `npm uninstall -g @yunhozz/arc`; harness remains |
 
 ## Status and authentication
 
@@ -53,6 +120,8 @@ Unknown Claude/Codex auth probe results block participation.
 
 ## Execution support
 
+Standalone is verified for Claude, Codex, Gemini and Grok. This matrix covers Mixed routing.
+
 | executionEnvironment | Claude target | Codex target | Gemini target | Grok target |
 |---|---|---|---|---|
 | `claude-cli` | Native, all roles | Bridge, all roles | Bridge, read roles only (GG1 `fail`; Implementer/Tester held as `permission_scope_unverified`) | Bridge, all roles |
@@ -62,7 +131,7 @@ Unknown Claude/Codex auth probe results block participation.
 | `claude-desktop` | Held (`environment_unverified`) | Held (`environment_unverified`) | Held (`environment_unverified`) | Held (`environment_unverified`) |
 | `codex-desktop` | Held (`environment_unverified`) | Held (`environment_unverified`) | Held (`environment_unverified`) | Held (`environment_unverified`) |
 
-Read roles are Scouter, Planner and Reviewer. The table shows which routes the recorded gates permit; apply the host rules and check each dispatch result.
+Read roles are Scouter, Architect, Planner and Reviewer. Write roles are Implementer and Tester. The table shows which routes the recorded gates permit; apply the host rules and check each dispatch result.
 
 | Host | Runtime approval and target home checks |
 |---|---|
@@ -71,14 +140,13 @@ Read roles are Scouter, Planner and Reviewer. The table shows which routes the r
 | Gemini | GG2 `fail` holds the CLI host pending live measurement. |
 | Grok | GK2 `approval` requires ask mode and per-call user approval. Start with `grok --permission-mode default`, keep the host sandbox off, and select `Allow once`. `Always allow` saves `permission_mode = "always-approve"` to the Grok config. A denied write holds as `host_sandbox_blocked`. ARC cannot detect whether the host sandbox is on. |
 
-The caller declares `executionEnvironment` from the session. Use the host's CLI value for a terminal, TUI or IDE terminal and when unsure. Use a Desktop value only for a confirmed Claude or Codex Desktop session. Both Desktop environments hold as `environment_unverified`. A future release would need to check CLI discovery, shared auth, a shared worktree, supervisor survival, per-call escalation and a matching native revision tag. Recording those checks releases nothing in this version.
+The caller declares `executionEnvironment` from the session itself. Paths and directory names provide no evidence of that environment. Use the host's CLI value for a terminal, TUI or IDE terminal and when unsure. Use a Desktop value only for a confirmed Claude or Codex Desktop session. Both Desktop environments hold as `environment_unverified`. A future release would need to check CLI discovery, shared auth, a shared worktree, supervisor survival, per-call escalation and a matching native revision tag. Recording those checks releases nothing in this version.
 
 | Bridge contract | Result and operational impact |
 |---|---|
 | G1 `pass` | Claude bridge write roles use the recorded sandbox and deny writes to `.git`. Unsafe or unreadable project settings hold as `permission_scope_unverified`. Live evidence covers Claude 2.1.327 on macOS. |
 | G3 `pass` | A Codex rollout with a detected child spawn fails as `delegation_observed`. |
 | G4 `pass` | Codex routes pass this gate. A failed G4 holds as `permission_scope_unverified`. |
-| G5 `wide` | Codex `workspace-write` may reach beyond the worktree, outside post-run detection. |
 | GG1 `fail` | Gemini bridge Implementer/Tester hold as `permission_scope_unverified`. Read roles remain supported. |
 | GK1 `pass` | Grok bridge write roles require a per-dispatch sandbox profile and a verified `ProfileApplied` event. Live evidence covers Grok 1.0.89 on macOS. Unlisted home paths, session files and temporary directories remain writable. Reads and network access are allowed. |
 | Claims | `supportStatus: verified` requires all five claims to be `runtime-observed`. User MCP configuration caps Codex permission evidence at `operator-attested`. |
@@ -88,23 +156,30 @@ The caller declares `executionEnvironment` from the session. Use the host's CLI 
 
 For bridge target rules and the control files they cover, see [Claude](../claude/skill/references/coordination.md#bridge-target-rules) · [Codex](../codex/skill/references/coordination.md#bridge-target-rules) · [Gemini](../gemini/skill/references/coordination.md#bridge-target-rules) · [Grok](../grok/skill/references/coordination.md#bridge-target-rules).
 
-### Post-run detection limits
+## Post-run detection limits
 
-The supervisor compares Git-visible paths, HEAD, branch, refs and the control files listed in the bridge target rules before and after the run. Detected violations leave files in place and report affected control-file labels in `controlFiles.changed`. Outside the selected control files, Git-ignored paths and external `core.hooksPath` directories are missed. Changes within a hooks or info tree that exceeds 1,000 entries may go undetected while both snapshots report `overflow`. A failed before snapshot stops execution as `execution_failed`. A failed after snapshot leaves permissions unverified and yields no comparison verdict. Check `tolerated.refs` with `git log` and `git reflog` before rebasing, merging or accepting because the comparison cannot identify who made those changes.
+The supervisor takes before and after snapshots of Git-visible paths, HEAD, branch, refs, and the control files named in the bridge target rules.
 
-### Working alongside a running bridge
+| Observation | Impact |
+|---|---|
+| Detected violation | Changes stay in place. `controlFiles.changed` names affected control files. |
+| Outside the selected control files | Git-ignored paths and external `core.hooksPath` directories are missed. |
+| Hooks or info tree over 1,000 entries | Changes can go undetected when both snapshots report `overflow`. |
+| Before snapshot fails | Execution stops as `execution_failed`. |
+| After snapshot fails | Permissions remain unverified and there is no comparison verdict. |
+| `tolerated.refs` | Check `git log` and `git reflog` before rebasing, merging, or accepting. The comparison cannot identify who made the ref changes. |
 
-In the dispatch worktree, make only fast-forward commits on its current branch, within `allowedPaths` for Implementer and for Tester with non-empty `allowedPaths`. Avoid amending, rebasing, resetting, switching branches or writing `.git/config` (including via `git push -u`).
-
-Avoid saving host permission rules in the dispatch checkout. Claude Code's “don't ask again” can change `.claude/settings.local.json` and fail the dispatch as `permission_violation_observed`. Use a linked worktree to isolate bridge work.
+A changed path outside the dispatch's own `allowedPaths` that lies within the `allowedPaths` of another bridge Implementer or Tester dispatch in the same worktree whose run overlapped is recorded with the owning dispatch IDs under `tolerated.attributed` instead of failing the dispatch. Attribution relies on the worktree records in the anchor home's `arc-role-dispatch` directory, and a child that can write there can forge them.
 
 ## Bridge tool access
 
-The Orchestrator requests only the minimum access verification needs for that bridge dispatch (D-a). Read roles are Scouter, Planner and Reviewer; write roles are Implementer and Tester. The baseline below shows each target platform's existing bridge behavior together with the scope where `toolAccess` applies.
+The Orchestrator requests only the minimum access verification needs for that bridge dispatch (D-a). Read roles are Scouter, Architect, Planner and Reviewer. Write roles are Implementer and Tester.
+
+### Platform defaults
 
 | Target | Read roles | Implementer | Tester |
 |---|---|---|---|
-| Claude | Scouter uses `--allowedTools WebFetch,WebSearch` (B12·MI-8). Planner and Reviewer have no Bash | D2′ sandbox with scratch and default presets. `Edit(./.git/**)` and sandbox `denyWrite` protect Git (MI-4). Loopback bind confirmed (MI-5) | Same baseline plus domain and service requests the role table and gates allow |
+| Claude | Scouter uses `--allowedTools WebFetch,WebSearch` (B12·MI-8). Architect, Planner and Reviewer have no Bash | D2′ sandbox with scratch and default presets. `Edit(./.git/**)` and sandbox `denyWrite` protect Git (MI-4). Loopback bind confirmed (MI-5) | Same baseline plus domain and service requests the role table and gates allow |
 | Codex | Existing arguments kept. Web lookup works as measured with `--search` (B12) | `workspace-write` with scratch and default presets. A permission profile applies when effective network access or registered paths or sockets are granted (MI-1·MI-3) | Same baseline plus domain and service requests the role table and gates allow |
 | Gemini | Existing read-role bridge kept | Bridge held because GG1 failed | Bridge held because GG1 failed |
 | Grok | Existing arguments kept. The built-in read-only mode is not guaranteed to be enforced | Existing GK1 per-dispatch sandbox. `toolAccess` unmeasured (B14) | Existing GK1 per-dispatch sandbox. `toolAccess` unmeasured (B14) |
@@ -137,8 +212,6 @@ The Orchestrator requests only the minimum access verification needs for that br
 | C20 | Read-role web lookup | ● / – / – | Claude Scouter web tools allowed. Existing Codex behavior kept. B12·MI-8 |
 | C21 | Read-role tool execution | ● / – / – | Existing role tool scope applies |
 
-Review a new tool in this order: repository writes, the never-granted list, env bypass, registered paths, the narrowest network scope, a host service that does not run repository code, and host only.
-
 ### Access mechanisms
 
 - **M1 scratch** — For each Claude or Codex bridge write role, the supervisor creates a 0700 directory with `tmp/`, `cache/`, `sock/` and `evidence/`. Claude uses `/private/tmp/claude-<uid>/arc-bridge-<id8>`, owned by the current user, and Codex uses `/private/tmp/arc-bridge-<id8>`. Roles keep temporary files in `ARC_SCRATCH_DIR` and files to keep in `ARC_EVIDENCE_DIR`. On exit, only regular files and directories are copied to the dispatch artifact's `evidence/`. Limits are 64 MiB total, 16 MiB per file, 256 entries and depth 8. Overflow is recorded as `truncated`. Both normal cleanup and recovery check the owner and dev/ino of scratch and hostDir, `rename` them to a quarantine location the role cannot write, check again and delete recursively. The first quarantine location is under the segment artifact. If the volumes differ and `EXDEV` occurs, `arc-role-dispatch/` in the anchor home is used. If moving fails at both locations, the files stay at the original path. If verification or deletion fails after the move, they stay under `.cleanup-*` in that quarantine location, and the warning persists even when recovery is retried.
@@ -148,6 +221,12 @@ Review a new tool in this order: repository writes, the never-granted list, env 
 - **M5 never granted** — `FORBIDDEN` prohibits granting writes to the worktree's `.git` and `.codex`, each platform's CLI home, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, shell startup files (`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents` and `~/Library/Keychains`. Forbidden sockets are `/var/run/docker.sock`, `~/.docker`, `~/.colima`, the path `$SSH_AUTH_SOCK` points to, and `~/.gnupg`. Scratch, registered paths and sockets, and host service directories are also checked for overlap with this list. Under `domains`, reads of 10 auth and config paths and the CLI home are blocked, and env variables matching credential patterns are cleared. Claude applies sandbox `denyRead` together with `Read` deny rules and sets those env variables to empty strings; Codex uses filesystem `"none"` and env `exclude`.
 - **M6 host services** — On a Tester request, the supervisor starts services after creating scratch and before launching the CLI, and stops and cleans them up on every terminal path. Host services do not run repository code or the worktree's `node_modules`. The role reads each service ID's endpoint from the `services.json` that `ARC_HOST_SERVICES_FILE` points to. CDP launches Chrome with an isolated profile and a temporary user data directory. The three Playwright services are currently held. Their design needs a host-global `playwright` or `playwright-core`, and MI-B could not measure the launcher and isolated profile. A service start failure is recorded as `execution_failed`, and a cleanup failure as a warning.
 - **M7 host only** — Covers inspecting other processes such as `ps` and `pgrep`, Docker, real CLI auth and config writes, dependency installs and the remote fetches they need, Git writes, Cypress, and keychain operations. When a bridge role cannot finish a check because of these limits, it reports "environment limit (host only)" and lists the blocked checks and unverified scope. The Orchestrator handles the host check within its existing permissions.
+
+### How to evaluate access
+
+![Review repository writes, restrictions and environment bypasses before choosing the narrowest path, network, service or host option](images/tool-access.svg)
+
+Review a new tool in order. Start with repository writes, the never-granted list, and environment bypasses. Then consider registered paths, the narrowest network scope, a host service that runs no repository code, and finally a host-only check.
 
 ### Request contract
 
@@ -200,7 +279,7 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 - **Loopback** cannot be limited by port. It can reach other local services on the same host, such as databases, and the Implementer can send write requests to local services. Tools that ignore the Codex proxy fail even when the target is in the `domains` allowlist (npm in B2). Domain format checks cannot detect DNS rebinding, where a name resolves to a private IP.
 - **Claude env** — Variables cleared under `domains` are set to `""` rather than removed. CLI auth persisted in MI-6, but auth can fail in environments whose credentials depend on those env variables. Claude Bash can set `TMPDIR` to its own path, so use `ARC_EVIDENCE_DIR` for evidence.
 - **Codex config** — If `permissions` and `arc_bridge` both appear, outside comments, in the user's or the worktree's `config.toml`, profile mode requests are held as `permission_scope_unverified`. For `domains` requests, the request is also held when `shell_environment_policy` and `exclude` both appear. R-6 confirmed that the CLI `exclude` argument replaces the existing list. Requests can be held even when the tokens are in different sections or strings. System and managed config layers are not checked (unmeasured).
-- **Post-run change detection** compares the worktree and the selected control files. Writes outside the repository beyond that scope cannot be detected. The scope limit of Codex `workspace-write` is recorded in G5.
+- **Post-run change detection** compares the worktree and the selected control files. Writes outside the repository beyond that scope cannot be detected. G5 `wide` records that Codex `workspace-write` may reach beyond the worktree, outside post-run detection.
 - **Evidence integrity** — Another write dispatch running at the same time can write to this dispatch's `evidence/` and hostDir. Evidence is material the role provides, and its integrity is not guaranteed.
 - **File watching and process inspection** — In B9, Node's recursive `fs.watch` failed with `EMFILE`. The `polling` preset applies only to tools that support it and does not change direct Node calls. Inspecting other processes such as `ps` and `pgrep` is host only (B8).
 - **Chrome CDP** — MI-A confirmed local pages and screenshots, and denied file reads in home and `~/Library`. `file:///etc/hosts` was readable. The sandbox limits outbound network traffic to localhost. In real Chrome, R-1 and N1 confirmed external connections are blocked in both the default context and a context with changed proxy settings. N1 measured Unix socket connections and DNS denial with a dummy socket and `getaddrinfo` under `sandbox-exec` with the same rules; Chrome's own DNS queries were not observed. Access to host sockets such as Docker is forbidden. WebRTC paths need separate measurement. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port. `--use-mock-keychain` avoids hangs on keychain access.
@@ -210,53 +289,70 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 
 Two observations about existing roles:
 
-- Claude Planner and Reviewer bridges have no Bash. Checks that need shell execution are reported as unverified in that role's result.
+- Claude Architect, Planner and Reviewer bridges have no Bash. Checks that need shell execution are reported as unverified in that role's result.
 - Grok bridge read roles do not get an enforced CLI built-in read-only mode. The read-only scope from the role instructions and the post-run change check apply.
 
-## Install, update, remove
+## Working alongside a running bridge
 
-Management and watch require an interactive terminal for input and output, including when watch uses `--json`. `arc --help`, `arc --version` and `arc watch --help` work without a terminal.
+ARC Orchestrator makes no commit, branch move or other ref change in a worktree while a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`. If you commit in the dispatch worktree yourself, make only fast-forward commits on its current branch, within `allowedPaths` for Implementer and for Tester with non-empty `allowedPaths`. Avoid amending, rebasing, resetting, switching branches or writing `.git/config` (including via `git push -u`).
 
-| Operation or mode | Action and confirmation |
-|---|---|
-| Settings | Configure defaults to Supervised, English, 100 total and 5 concurrent subagents. Edited mixed fields apply across participants. For the gates Full Auto can decide, see [Claude](../claude/skill/references/planning.md#full-auto-run-mode) · [Codex](../codex/skill/references/planning.md#full-auto-run-mode) · [Gemini](../gemini/skill/references/planning.md#full-auto-run-mode) · [Grok](../grok/skill/references/planning.md#full-auto-run-mode). |
-| Standalone | Apply updates the selected home. Switching out of Mixed requires confirmation and restores standalone profiles before the selected operation. |
-| New or same-participant Mixed | Install in anchor order, then publish at the anchor. Publication replaces owned standalone profiles with routing profiles. |
-| Changed Mixed participants | Preview the mode, install additions and restore departing homes to standalone. An anchor move locks both stores and holds on non-terminal leases. |
-| Update | Status revalidates the offered version. Global CLI replacement ends the session. An npx update leaves the global CLI in place. If the global CLI is broken, run `npx --yes @yunhozz/arc@latest`. Use Configure for a same-version refresh. |
-| Preservation and holds | Preserve unrelated settings, shared skills and content outside managed blocks. Invalid policy or config, unresolved routing and active bridges can block applicable operations. |
-| Global settings | Skipping global changes preserves existing instructions and settings. Claude Code writes the concurrency limit in `settings.json.env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Codex config supports wait and concurrency settings. |
-| Recovery | Check reported residual paths. A rollback label alone provides no evidence of cleanup or backup. |
-
-Automatic re-application uses the same path as manual Configure → Apply. It runs once for Mixed routing or once per installed standalone platform. On success, it applies the current ARC configuration to ARC-managed global instructions and native concurrency settings, overwriting edits within the managed scope. The native concurrency drift check holds automatic re-application only when the request omits a concurrency limit and an existing native value differs from that platform's saved ARC limit. For example, automatic re-application omits the limit when Mixed participants have different saved limits. If this check holds re-application, explicitly select the concurrency limit in Configure before choosing Apply. See [Upgrade](../README.md#upgrade) for the first npx upgrade from 0.4.6 or earlier and re-application recovery.
-
-### Legacy migration
-
-Configure → Apply moves a consistent legacy Codex-home v1 Mixed installation to the Claude anchor. The transaction repoints markers and leaves dispatch history in the old store.
-Finish or cancel non-terminal leases before migration. Inspect lost supervisors, corrupt leases and uncertain exits manually. Legacy removal uses the old anchor. After downgrade, run Configure in the older version.
-`cooperative.versions` holds in-flight plans when runtime or policy versions change. Finish or hand off before upgrade, or start a new workflow with fresh evidence and approvals.
-
-| Uninstall | Scope and boundaries |
-|---|---|
-| Platform row | Confirm Remove (default Back); absent rows disabled. Mixed participant first restores others to standalone. Remove selected skill/profiles/managed blocks including edited ARC files; preserve other skills/profiles, native concurrency/wait/workflow records, unselected homes/user files; unclear ownership preserved/reported |
-| Everything (incl. CLI) | Verified install/standalone platforms only; refused when a platform home cannot be resolved. Harness success required before verified global CLI removal, including npx; identity/context failure blocks harness writes; CLI failure preserves harness success; CLI removal ends session; preserve other packages/npx cache |
-| CLI only | `npm uninstall -g @yunhozz/arc`; harness remains |
+Avoid saving host permission rules in the dispatch checkout. Claude Code's “don't ask again” can change `.claude/settings.local.json` and fail the dispatch as `permission_violation_observed`. Use a linked worktree to isolate bridge work.
 
 ## Watch
 
-Run `arc watch --help` for history and output options.
+Run `arc watch` in an interactive terminal. Claude and Codex sessions are supported. Gemini and Grok appear as unavailable and do not count toward worktree activity. Run `arc watch --help` for history and output options.
 
 | Concern | Behavior and limits |
 |---|---|
 | Selection | Check the platforms to watch; all supported platforms are checked by default. Unsupported platforms are marked and cannot be checked. Confirming with no platform checked is refused. Back, Escape and EOF exit 0. Ctrl-C in the menu exits 130 |
+| Worktree picker | Rows show the path, branch or detached HEAD, and recent session activity. Worktrees with no recent activity can still be selected. Those rows are dimmed with color and labeled `(no recent activity)` without color. |
 | Sources | Supported platform transcripts and dispatch leases/artifacts. Codex Desktop sessions are excluded. |
 | Scope | Watch follows one selected Git worktree or the current directory outside Git. The picker lists linked worktrees regardless of location and selects the current worktree by default. Other worktrees are outside the selected scope. Events use the session working directory at the time of the event. Dispatches are matched by their workflow target or an in-scope session linked to the dispatch artifact |
 | Anchor | Marker active directory must match resolved registered home; one candidate selects store, none → legacy Codex, multiple → `dispatch store ambiguous` (other sources continue). No old-history merge |
-| Shown | Full USER, AGENT and PROMPT messages; role badge on its own line above the message when known; EDIT/CREATE/DELETE list all paths (two or more as `- ` items; a single path has no `- `); other events one line |
+| Shown | Messages, SKILL and PLUGIN lines, dispatch records, and file changes. USER, AGENT and PROMPT messages are shown in full, with the role badge on its own line above the message when known. EDIT/CREATE/DELETE list all paths. Two or more paths are shown as `•` items, and a single path has no bullet. Other events use one line. |
 | Hidden | Tool/command outputs, skill definitions/args, MCP args/results; reasoning only verbose; incomplete secret masking applies to JSON too |
 | Read-only | No network or CLI except restricted Git discovery/listing; no writes |
 | Display | TTY/width wraps messages/file lists; in a TTY, a bottom status block shows the watched path, with `working…` below it while a turn is in progress; JSON v1 preserves message lines/absolute paths; other text capped at 1000 code points. During watch, Ctrl-L clears the screen and Ctrl-C or a stop signal exits 0. `working…` ends after interrupt or 5 minutes idle |
+| Startup and history | After platform selection, the startup summary shows the scope, branch, platforms, and keys. Events appear below. Ctrl-H pages through earlier events in loaded history. |
 | Shell detection | Git file lists and metadata infer edits, including possible external edits or duplicates. Ignored paths, unchanged fingerprints and non-Git roots are missed. Watch disables shell detection above 20,000 files or after three consecutive listing failures. Inferred JSON events carry `inferred:true`. |
+
+Watch attributes shell file changes to the most recent eligible session in the same worktree. It checks sessions on unselected platforms without displaying them so their edits are not attributed to a selected session. Attribution is a best guess and can name the wrong session when sessions overlap.
+
+The picker shows current, detached, and locked worktrees as in these example rows.
+
+```text
+~/work/app                   main              here · ● 2m ago · 1 session · CODEX
+app/.claude/worktrees/brief  feat/brief        ● 4m ago · 2 sessions · CLAUDE, CODEX
+~/.codex/worktrees/7f3a/app  detached 1a2b3c4  18m ago · 1 session · CODEX
+~/work/app-hotfix            hotfix/login      locked · (no recent activity)
+app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
+```
+
+The startup summary appears above the live events.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ arc watch 0.5.0                                        │
+│ Scope      ~/work/app (main)                           │
+│ Platforms  CLAUDE · CODEX                              │
+│ Keys       Ctrl-C stop · Ctrl-H earlier · Ctrl-L clear │
+└────────────────────────────────────────────────────────┘
+11:58:00 CODEX  USER     Update the test guide.
+11:58:01 CODEX  SKILL    arc
+11:58:30 CODEX  EDIT     app/docs/testing.md
+11:58:31 CODEX  AGENT    Updated the test guide.
+```
+
+Ctrl-H lets you page through loaded history and then returns to the live stream.
+
+```text
+── earlier 2 events · start of loaded history ──
+11:57:40 CODEX  USER     Check the test commands.
+11:57:42 CODEX  AGENT    The quick check is npm test.
+── back to live ──
+```
+
+### Event kinds
 
 | KIND | Meaning |
 |---|---|
@@ -295,10 +391,10 @@ The Orchestrator owns routing, approvals, integration, acceptance, and commits. 
 | Design depth | Approval and preparation |
 |---|---|
 | Spike | Approve the question and method, explore, report findings, and reassess the implementation and documents. |
-| Bounded | Approve a short design. Add a spec if required and a plan if needed. Omission requires narrow eligibility. |
-| Architectural | Approve the design direction, written spec, and implementation plan in order. |
+| Bounded | Approve a short design, then approve a plan if needed. Plan omission requires narrow eligibility. |
+| Architectural | Confirm the start summary and execution target, then draft and review the spec before drafting the plan. Approve the spec and plan together. |
 
-The Planner drafts each applicable stage for user approval. Approved documents precede platform preparation and handoff. Verify the complete document set, the explicit execution target choice, the document commit, and actual workspace state. Execution targets include the current checkout, a new task branch, and a managed worktree on each platform.
+The Architect drafts the design and first complete spec. The Planner authors the first complete plan. Verify the source and explicit target choice before drafting the first required document, then prepare the target before saving it for review. Verify the approved document set, the document commit, and actual workspace state before implementation handoff. Execution targets include the current checkout, a new task branch, and a managed worktree on each platform.
 
 Assign a fresh Implementer to each ready top-level task after verifying ownership, inputs, accepted predecessors, and capacity. Reserve slots within the total, concurrent, and runtime limits, and avoid concurrent edits to the same file. All specialists report back to the Orchestrator. The Orchestrator releases dependent work after acceptance and reassesses readiness as work proceeds.
 
@@ -313,7 +409,7 @@ Repository commit descriptions are concise Korean.
 | Reinstall | Refreshes packaged files and replaces managed profiles. Valid model settings and omitted limits survive. Open new sessions to load the changes. |
 | Packaged references and runtime | Shared and platform sources compose into packaged references and a generated runtime. Published postinstall is informational. |
 | Explicit upstream refresh | Run the Updater in the checkout to refresh mapped references and the manifest together. Publication errors trigger rollback and may leave reported residual paths. If cleanup fails after publication, the published files remain in place. Install and upgrade use packaged references. |
-| Manifest | Update and check `MANIFEST.sha256`. Model settings are excluded. |
+| Manifest | Update and check `MANIFEST.sha256`. Model settings and the root README are excluded. |
 | Cleanup | Install removes valid legacy completion blocks. Status leaves shell files alone. Inspect residuals separately from agent Git recovery. |
 
 | Concern | Source |

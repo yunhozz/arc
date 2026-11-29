@@ -9,6 +9,7 @@ import childProcess, {spawn, spawnSync} from 'node:child_process';
 import {createRoutingFixture, FAKE_CODEX_APP_SERVER} from './role-fixtures.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {createLease, readWorktreeRecord, writeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
 import {readLease, writeLease, requestCancel, cancelRequested, readHeartbeat, writeHeartbeat, listLeases, dispatchDirectory, NON_TERMINAL_STATES as NON_TERMINAL} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, withRoutingLock} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation} from '../../lib/runtime/role-bridge.mjs';
@@ -1438,4 +1439,91 @@ test('routing commands are denied inside a bridge child (ARC_BRIDGE_CHILD set) a
     assert.match(json.message, /bridge child/i);
   }
   assert.deepEqual(await listLeases(f.claudeHome), []);
+});
+
+async function seedWorktreeWriter(f, dispatchId, {
+  allowedPaths = ['src/'],
+  state = 'running',
+  updatedAt = '2026-01-01T00:00:00.000Z',
+  worktree,
+} = {}) {
+  await createLease(f.claudeHome, {
+    ...await readLease(f.claudeHome, dispatchId),
+    dispatchId: 'fixed-a', requestId: 'req-fixed-a', taskId: 'TA', role: 'arc_implementer', state, allowedPaths, updatedAt,
+  });
+  if (worktree !== null) {
+    await writeWorktreeRecord(f.claudeHome, 'fixed-a', {segment: 0, worktree: worktree ?? await fs.realpath(f.cwd)});
+  }
+}
+
+test('run holds allowed_paths_overlap while an overlapping bridge writer is active in the same worktree', async t => {
+  const f = await setup(t, {roles: {arc_implementer: 'codex'}});
+  const {dispatchId} = await prepare(f, 'arc_implementer', {extra: {allowedPaths: ['src/a.js']}});
+  await seedWorktreeWriter(f, dispatchId);
+  const starter = t.mock.fn(startInProcess(f));
+  const result = await run(f, dispatchId, 'x', {startSupervisor: starter});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(result.reasons, [{
+    code: 'allowed_paths_overlap',
+    releaseCondition: 'Wait until the started bridge dispatch whose allowedPaths overlap in the same worktree reaches a terminal state, resolving it first when it is unknown, or prepare a new dispatch with non-overlapping allowedPaths; then run or resume again.',
+  }]);
+  assert.equal(starter.mock.callCount(), 0);
+  assert.equal((await readLease(f.claudeHome, dispatchId)).state, 'reserved');
+  assert.equal(await readWorktreeRecord(f.claudeHome, dispatchId), null);
+  await assert.rejects(fs.stat(dirOf(f, dispatchId)), {code: 'ENOENT'});
+});
+
+test('run starts and records the worktree when no active writer overlaps', async t => {
+  for (const [label, owner, role = 'arc_implementer'] of [
+    ['writer in a different worktree', {worktree: '/different-worktree'}],
+    ['disjoint allowedPaths', {allowedPaths: ['docs/']}],
+    ['completed writer', {state: 'completed'}],
+    ['missing writer record', {worktree: null}],
+    ['read-only dispatch', {}, 'arc_planner'],
+  ]) {
+    await t.test(label, async subtest => {
+      const f = await setup(subtest, {roles: {arc_implementer: 'codex', arc_planner: 'codex'}});
+      const {dispatchId} = await prepare(f, role);
+      await seedWorktreeWriter(f, dispatchId, owner);
+      const starter = subtest.mock.fn(startInProcess(f));
+      const result = await run(f, dispatchId, 'x', {startSupervisor: starter});
+      assert.equal(result.routeStatus, 'starting', JSON.stringify(result.reasons));
+      assert.equal(starter.mock.callCount(), 1);
+      assert.deepEqual(await readWorktreeRecord(f.claudeHome, dispatchId), {
+        version: 1, dispatchId, segment: 0, worktree: await fs.realpath(f.cwd),
+      });
+    });
+  }
+});
+
+test('supervisor attributes owned paths and fails on unowned paths', async t => {
+  const attributed = [{path: 'owned/y', owners: ['fixed-a']}];
+  for (const [label, owner, stray, changedPaths, expected] of [
+    ['active writer and stray path', {}, true, ['stray/z'], attributed],
+    ['active writer and no stray path', {}, false, [], attributed],
+    ['writer finished before observation', {state: 'completed', updatedAt: '2000-01-01T00:00:00.000Z'}, false, ['owned/y'], undefined],
+    ['terminal writer in the observation window', {state: 'completed', updatedAt: '2999-01-01T00:00:00.000Z'}, false, [], attributed],
+    ['unknown writer', {state: 'unknown'}, false, ['owned/y'], undefined],
+  ]) {
+    await t.test(label, async subtest => {
+      const f = await setup(subtest, {roles: {arc_implementer: 'codex'}});
+      const files = stray ? ['mine/x', 'owned/y', 'stray/z'] : ['mine/x', 'owned/y'];
+      const writes = files.map(file => ({path: path.join(f.cwd, file), content: 'fake child\n'}));
+      await f.codex.setScenario(codexOk(f, 94, {writes}, {sandbox: 'workspace-write'}));
+      const {dispatchId} = await prepare(f, 'arc_implementer', {extra: {allowedPaths: ['mine/']}});
+      await seedWorktreeWriter(f, dispatchId, {allowedPaths: ['owned/'], ...owner});
+      const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', dispatchId};
+      const started = await runCli(f, 'run-dispatch', {...base, brief: 'x'});
+      assert.equal(started.json.routeStatus, 'starting', started.stdout);
+      let observed;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        observed = await runCli(f, 'observe', {...base, waitMs: 2000});
+        if ([...TERMINAL, 'unknown'].includes(observed.json.routeStatus)) break;
+      }
+      assert.equal(observed.json.routeStatus, changedPaths.length ? 'failed' : 'completed', observed.stdout);
+      const record = await recordOf(f, dispatchId);
+      assert.deepEqual(record.violations?.changedPaths ?? [], changedPaths);
+      assert.deepEqual(record.tolerated?.attributed, expected);
+    });
+  }
 });

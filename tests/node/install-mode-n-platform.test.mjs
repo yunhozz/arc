@@ -147,7 +147,7 @@ test('zeta package passes verifyPayload with injected registry', t => {
   assert.deepEqual(Object.keys(payload.modelInputs), ['claude', 'codex', 'zeta']);
   const ordinary = staticPackageFixture(t);
   assert.deepEqual(Object.keys(verifyPayload({packageRoot: ordinary, safeFs}).modelInputs), ['claude', 'codex', 'gemini', 'grok']);
-  assert.throws(() => verifyPayload({packageRoot: root, safeFs}), {message: 'Payload verification failed: Duplicate, mutable or unexpected manifest entry: zeta/agents/arc-implementer.md'});
+  assert.throws(() => verifyPayload({packageRoot: root, safeFs}), {message: 'Payload verification failed: Duplicate, mutable or unexpected manifest entry: zeta/agents/arc-architect.md'});
 });
 test('installAll installs zeta standalone', async t => {
   const ctx = await zetaContext(t);
@@ -162,7 +162,7 @@ test('installAll installs zeta standalone', async t => {
   for (const id of ['claude', 'codex', 'zeta']) {
     const home = resolveTargets(ctx).targets[id].home;
     assert.ok(fs.readFileSync(path.join(home, 'skills/arc/SKILL.md')).length);
-    assert.equal(fs.readdirSync(path.join(home, 'agents')).length, 5);
+    assert.equal(fs.readdirSync(path.join(home, 'agents')).length, 6);
     for (const name of fs.readdirSync(path.join(home, 'agents'))) assert.ok(!fs.readFileSync(path.join(home, 'agents', name), 'utf8').includes('ARC_AGENT_FRAGMENT'));
   }
 });
@@ -230,7 +230,7 @@ test('F4 upgrade rewrites standalone profiles outside S', async t => {
   const plans = buildUpgradePlans({payload, state, safeFs, registry: context.platforms});
   for (const id of ['claude', 'codex']) assert.equal(plans.find(plan => plan.target.platform === id).profileWrites.size, 0);
   assert.deepEqual([...plans.find(plan => plan.target.platform === 'zeta').profileWrites.keys()].sort(), [
-    'arc-implementer.md', 'arc-planner.md', 'arc-reviewer.md', 'arc-scouter.md', 'arc-tester.md',
+    'arc-architect.md', 'arc-implementer.md', 'arc-planner.md', 'arc-reviewer.md', 'arc-scouter.md', 'arc-tester.md',
   ]);
   const result = await upgradeInstalledTargets({...context, state, registry: context.platforms});
   assert.deepEqual(result.results.map(item => [item.platform, item.status]), [['claude', 'installed'], ['codex', 'installed'], ['zeta', 'installed']]);
@@ -264,7 +264,7 @@ test('|S|=3 publish writes active only at anchor and markers in all homes', asyn
   assert.equal(result.published, true);
   const activeConfigPath = active(fixture.context, 'claude');
   const config = JSON.parse(fs.readFileSync(activeConfigPath));
-  assert.equal(config.version, 3);
+  assert.equal(config.version, 4);
   assert.deepEqual(config.platforms, ['claude', 'codex', 'zeta']);
   for (const id of fixture.platforms) {
     assert.equal(fs.existsSync(active(fixture.context, id)), id === 'claude');
@@ -404,7 +404,7 @@ test('D1-d republish keeps v3 bytes and claude lock/store', async t => {
   const ctx = await compositeContext(t); await managementPublish(ctx);
   const filename = active(ctx, 'claude'), before = fs.readFileSync(filename);
   assert.deepEqual(Object.keys(JSON.parse(before)), ['version', 'revision', 'platforms', 'roles']);
-  assert.equal(JSON.parse(before).version, 3);
+  assert.equal(JSON.parse(before).version, 4);
   assert.deepEqual(JSON.parse(before).platforms, ['claude', 'codex']);
   const store = path.join(targets(ctx).claude.home, 'arc-role-dispatch');
   fs.mkdirSync(store, {recursive: true}); fs.writeFileSync(path.join(store, 'history'), 'retained history');
@@ -694,7 +694,7 @@ test('anchor move codex→claude rewrites active, markers, old active removed', 
   const result = await management.executeCompositeOperation(ctx, prepared);
   assert.equal(result.code, 0, result.error?.stack);
   assert.deepEqual(management.currentInstallState(ctx), {mode: 'composite', platforms: ['claude', 'zeta'], anchor: 'claude'});
-  assert.equal(JSON.parse(fs.readFileSync(active(ctx, 'claude'))).version, 3);
+  assert.equal(JSON.parse(fs.readFileSync(active(ctx, 'claude'))).version, 4);
   for (const id of ['claude', 'zeta']) assert.equal(JSON.parse(fs.readFileSync(markerName(targets[id].home))).activeConfigPath, active(ctx, 'claude'));
   assert.equal(fs.existsSync(active(ctx, 'codex')), false);
   assert.equal(fs.existsSync(markerName(targets.codex.home)), false);
