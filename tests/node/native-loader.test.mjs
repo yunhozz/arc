@@ -59,10 +59,10 @@ test('valid host artifact loads without creating temporary files', t => {
 });
 import { spawnSync } from 'node:child_process';
 test('manifest checker detects protected payload drift', t => {
-  const p = fixture(t); fs.writeFileSync(`${p}/README.md`, 'original');
+  const p = fixture(t); fs.writeFileSync(`${p}/install.command`, 'original');
   const script = `${root}/scripts/update-manifest.mjs`;
   let run = spawnSync(process.execPath, [script, '--root', p], { encoding: 'utf8' }); assert.equal(run.status, 0, run.stderr);
-  fs.writeFileSync(`${p}/README.md`, 'changed'); run = spawnSync(process.execPath, [script, '--root', p, '--check'], { encoding: 'utf8' }); assert.equal(run.status, 1);
+  fs.writeFileSync(`${p}/install.command`, 'changed'); run = spawnSync(process.execPath, [script, '--root', p, '--check'], { encoding: 'utf8' }); assert.equal(run.status, 1);
 });
 test('parity checker detects removal of a legacy assertion', t => {
   const p = fixture(t); fs.mkdirSync(`${p}/tests`);

@@ -7,10 +7,26 @@ import {DEFAULT_PLATFORM_REGISTRY} from '../../lib/runtime/platform-registry.mjs
 const api=await import('../../lib/installer/manifest.mjs').catch(()=>({}));
 const native=loadNative({artifactDirectory:'build/native'}); const safeFs={openRoot:p=>openRoot(p,{native})};
 const source=new URL('../../',import.meta.url).pathname;
-function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-payload-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));for(const name of ['README.md','install.command','package.json','package-lock.json','bin','lib','scripts','vendor','shared','codex','claude','gemini','grok'])fs.cpSync(path.join(source,name),path.join(root,name),{recursive:true});flattenFixtureReferences(root);fs.mkdirSync(`${root}/prebuilds`);const artifacts={};for(const tuple of ['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu']){fs.mkdirSync(`${root}/prebuilds/${tuple}`);fs.writeFileSync(`${root}/prebuilds/${tuple}/arc_safe_fs.node`,'native fixture');artifacts[tuple]={napi:8};}fs.writeFileSync(`${root}/prebuilds/index.json`,JSON.stringify({artifacts}));refresh(root);return root;}
+function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-payload-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));for(const name of ['install.command','package.json','package-lock.json','bin','lib','scripts','vendor','shared','codex','claude','gemini','grok'])fs.cpSync(path.join(source,name),path.join(root,name),{recursive:true});flattenFixtureReferences(root);fs.mkdirSync(`${root}/prebuilds`);const artifacts={};for(const tuple of ['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu']){fs.mkdirSync(`${root}/prebuilds/${tuple}`);fs.writeFileSync(`${root}/prebuilds/${tuple}/arc_safe_fs.node`,'native fixture');artifacts[tuple]={napi:8};}fs.writeFileSync(`${root}/prebuilds/index.json`,JSON.stringify({artifacts}));refresh(root);return root;}
 function refresh(root){const r=spawnSync(process.execPath,[`${source}/scripts/update-manifest.mjs`,'--root',root],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);}
 function verify(root){return api.verifyPayload({packageRoot:root,safeFs});}
 function compositionFixture(t){const root=fixture(t);fs.rmSync(`${root}/scripts/update-superpowers-local.sh`,{force:true});refresh(root);return root;}
+test('payload ignores an unlisted root README.md and rejects a listed one', t => {
+ const root = compositionFixture(t);
+ const manifest = path.join(root, 'MANIFEST.sha256');
+ const readme = path.join(root, 'README.md');
+ fs.writeFileSync(readme, 'Unmeasured documentation\n');
+ const original = fs.readFileSync(manifest, 'utf8');
+ assert.doesNotMatch(original, /  README\.md$/m);
+ const payload = verify(root);
+ assert.equal(payload.files.has('README.md'), false);
+ assert.equal(payload.snapshot.has('README.md'), false);
+ fs.appendFileSync(manifest, `${'0'.repeat(64)}  README.md\n`);
+ assert.throws(() => verify(root), {
+  code: 'ARC_PAYLOAD_VALIDATION',
+  message: /unexpected manifest entry: README\.md/,
+ });
+});
 test('payload verification requires an agent template compiler for non-md profiles', t => {
  const platforms = createInstallerRegistry({
   runtime: DEFAULT_PLATFORM_REGISTRY,
@@ -55,23 +71,23 @@ test('descriptor-verifies bytes and mutable model inputs',t=>{const root=fixture
 for(const [label,change] of [
  ['escape',r=>fs.appendFileSync(`${r}/MANIFEST.sha256`,`${'0'.repeat(64)}  ../outside\n`)],
  ['duplicate',r=>fs.appendFileSync(`${r}/MANIFEST.sha256`,fs.readFileSync(`${r}/MANIFEST.sha256`,'utf8').split('\n')[0]+'\n')],
- ['missing',r=>fs.writeFileSync(`${r}/MANIFEST.sha256`,fs.readFileSync(`${r}/MANIFEST.sha256`,'utf8').split('\n').filter(l=>!l.endsWith('  README.md')).join('\n'))],
+ ['missing',r=>fs.writeFileSync(`${r}/MANIFEST.sha256`,fs.readFileSync(`${r}/MANIFEST.sha256`,'utf8').split('\n').filter(l=>!l.endsWith('  install.command')).join('\n'))],
  ['extra',r=>{fs.writeFileSync(`${r}/extra.txt`,'extra');fs.appendFileSync(`${r}/MANIFEST.sha256`,`${'0'.repeat(64)}  extra.txt\n`);}],
  ['unlisted payload',r=>fs.writeFileSync(`${r}/codex/skill/unlisted.txt`,'unlisted')],
- ['hash',r=>fs.appendFileSync(`${r}/README.md`,'changed')],
- ['symlink',r=>{fs.unlinkSync(`${r}/README.md`);fs.symlinkSync('/etc/passwd',`${r}/README.md`);}],
+ ['hash',r=>fs.appendFileSync(`${r}/install.command`,'changed')],
+ ['symlink',r=>{fs.unlinkSync(`${r}/install.command`);fs.symlinkSync('/etc/passwd',`${r}/install.command`);}],
  ['mutable model listed',r=>fs.appendFileSync(`${r}/MANIFEST.sha256`,`${'0'.repeat(64)}  codex/skill/models.toml\n`)],
  ['invalid mutable model',r=>fs.writeFileSync(`${r}/claude/skill/models.toml`,'version = 99')],
  ['unsafe mutable exception',r=>fs.writeFileSync(`${r}/MANIFEST.sha256`,fs.readFileSync(`${r}/MANIFEST.sha256`,'utf8').split('\n').filter(l=>!l.endsWith('  codex/skill/scripts/model_config.py')).join('\n'))],
  ['missing runtime asset',r=>{fs.unlinkSync(`${r}/bin/arc.mjs`);refresh(r);}],
  ['missing installer module',r=>{fs.unlinkSync(`${r}/lib/installer/plan.mjs`);refresh(r);} ],
- ['special payload file',r=>{fs.unlinkSync(`${r}/README.md`);assert.equal(spawnSync('mkfifo',[`${r}/README.md`]).status,0);}],
+ ['special payload file',r=>{fs.unlinkSync(`${r}/install.command`);assert.equal(spawnSync('mkfifo',[`${r}/install.command`]).status,0);}],
  ['DS_Store directory',r=>{fs.rmSync(`${r}/codex/skill/.DS_Store`,{force:true});fs.mkdirSync(`${r}/codex/skill/.DS_Store`);}],
 ])test(`payload rejects ${label}`,t=>{const root=fixture(t);change(root);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});});
 test('mutable models may change only within their validated schemas',t=>{const root=fixture(t);const file=`${root}/codex/skill/models.toml`;fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('gpt-6.2-sol','custom/model'));assert.match(verify(root).modelInputs.codex.models.toString(),/custom\/model/);});
 test('manifest reference coverage rejects missing entries and changed hashes',t=>{const root=fixture(t);const manifest=`${root}/MANIFEST.sha256`,originalManifest=fs.readFileSync(manifest);for(const base of ['codex/skill/references','shared/skill/references'])for(const name of fs.readdirSync(`${root}/${base}`).filter(n=>n.endsWith('.md'))){const relative=`${base}/${name}`,file=`${root}/${relative}`,original=fs.readFileSync(file);fs.writeFileSync(manifest,originalManifest.toString().split('\n').filter(line=>!line.endsWith('  '+relative)).join('\n'));assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});fs.writeFileSync(manifest,originalManifest);fs.appendFileSync(file,'changed');assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});fs.writeFileSync(file,original);}});
 test('payload leaf replacement cannot read an outside regular-file sentinel',t=>{const root=fixture(t),outside=`${root}-outside`;fs.writeFileSync(outside,'private sentinel');t.after(()=>fs.rmSync(outside,{force:true}));const identity=fs.statSync(outside,{bigint:true});let swapped=false,readOutside=false;
- function wrap(handle){return new Proxy(handle,{get(target,key){if(key==='openDir')return name=>wrap(target.openDir(name));if(key==='openFile')return(name,options)=>{if(name==='README.md'&&!swapped){swapped=true;fs.unlinkSync(`${root}/README.md`);fs.linkSync(outside,`${root}/README.md`);}return wrap(target.openFile(name,options));};if(key==='readAll')return()=>{const current=target.stat();if(current.dev===identity.dev&&current.ino===identity.ino)readOutside=true;return target.readAll();};const member=target[key];return typeof member==='function'?member.bind(target):member;}});}
+ function wrap(handle){return new Proxy(handle,{get(target,key){if(key==='openDir')return name=>wrap(target.openDir(name));if(key==='openFile')return(name,options)=>{if(name==='install.command'&&!swapped){swapped=true;fs.unlinkSync(`${root}/install.command`);fs.linkSync(outside,`${root}/install.command`);}return wrap(target.openFile(name,options));};if(key==='readAll')return()=>{const current=target.stat();if(current.dev===identity.dev&&current.ino===identity.ino)readOutside=true;return target.readAll();};const member=target[key];return typeof member==='function'?member.bind(target):member;}});}
  assert.throws(()=>api.verifyPayload({packageRoot:root,safeFs:{openRoot:p=>wrap(safeFs.openRoot(p))}}),{code:'ARC_PAYLOAD_VALIDATION'});assert.equal(swapped,true);assert.equal(readOutside,false);
 });
 test('current payload rejects legacy installer entries and every missing protected runtime file',t=>{const root=fixture(t),manifest=`${root}/MANIFEST.sha256`,original=fs.readFileSync(manifest);assert.ok(verify(root).files instanceof Map);fs.appendFileSync(manifest,`${'0'.repeat(64)}  install.py\n`);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});fs.writeFileSync(manifest,original);for(const line of original.toString().trim().split('\n')){const name=line.slice(66),file=`${root}/${name}`,bytes=fs.readFileSync(file);fs.unlinkSync(file);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'},name);fs.writeFileSync(file,bytes);}});
