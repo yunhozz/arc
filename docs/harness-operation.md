@@ -388,11 +388,17 @@ Use the installed skill and its references for role ownership, approvals, limits
 
 The Orchestrator owns routing, approvals, integration, acceptance, and commits. It answers simple questions directly and can ask a Scouter to research sources or explore the repository. Design depth and verification risk are separate decisions.
 
-| Design depth | Approval and preparation |
-|---|---|
-| Spike | Approve the question and method, explore, report findings, and reassess the implementation and documents. |
-| Bounded | Approve a short design, then approve a plan if needed. Plan omission requires narrow eligibility. |
-| Architectural | Confirm the start summary and execution target, then draft and review the spec before drafting the plan. Approve the spec and plan together. |
+| Level | When | Flow |
+|---|---|---|
+| L0 Lookup | Question or research only, with no file edits | Answer directly or route to Scouter |
+| L1 Spike | Feasibility or behavior probe with a definable question and method and no retained product changes | Approve the question and method → probe → report → reclassify any follow-up implementation |
+| L2 Direct | All F1–F8 proven, including one U1–U5 change unit (F2) and low risk (F4) | Orchestrator edits directly |
+| L3 Small | U1–U5 and one verification path, with no open decisions, dependent stages, cross-component shared state, lifecycle or integration-order concerns. Behavior changes are eligible. Security, permissions, public interfaces, data loss, and migration are excluded. | Approve scope through briefing agreement → fresh Implementer with TDD → fresh Tester. Add Reviewer if risk requires. |
+| L4 Scoped | An open decision is the only barrier to Small, and U1, U4, U5 and one verification path still hold after the decision | Architect drafts a short design → approve the design → Implementer |
+| L5 Planned | Dependent stages, cross-component integration, or multiple verification paths, with neither A1 nor A2 | Short design → plan → approve the plan |
+| L6 Architectural | A1 or A2 applies | Confirm the start → spec → plan → approve the spec and plan together |
+
+`Bounded` is the internal umbrella term for Scoped and Planned. The runtime depth value `Bounded` is used only with a plan document (L5).
 
 The Architect drafts the design and first complete spec. The Planner authors the first complete plan. Verify the source and explicit target choice before drafting the first required document, then prepare the target before saving it for review. Verify the approved document set, the document commit, and actual workspace state before implementation handoff. Execution targets include the current checkout, a new task branch, and a managed worktree on each platform.
 
