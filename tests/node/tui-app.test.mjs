@@ -598,7 +598,7 @@ for(const wordmark of [false,true])test('menu frame ticks preserve an independen
  t.mock.timers.enable({apis:['setTimeout']});const{createTuiInterface}=await load(),session=terminal([]),states=[];let resolveEvent;session.frameMs=80;session.motion=true;session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});
  const result=createTuiInterface(session).menu('Controls',['Language'],{wordmark,onHorizontal(){},refreshMs:200,renderBody:state=>{states.push(state);return{rows:['Language'],selected:0};}});
  for(let tick=0;tick<5;tick++){t.mock.timers.tick(80);await new Promise(resolve=>setImmediate(resolve));}
- resolveEvent(enter);assert.equal(await result,0);assert.deepEqual(states.map(({frame})=>frame),[0,1,2,3,4,5]);assert.deepEqual(states.map(({blink})=>blink),[true,true,true,false,false,true]);assert.deepEqual(states[0],{selected:0,blink:true,frame:0,columns:120,rows:40});
+ resolveEvent(enter);assert.equal(await result,0);assert.deepEqual(states.map(({frame})=>frame),[0,1,2,3,4,5]);assert.deepEqual(states.map(({blink})=>blink),[true,true,true,false,false,true]);assert.deepEqual(states[0],{selected:0,blink:true,frame:0,columns:120,rows:40,motion:true});
 });
 for(const motion of [undefined,false])test('horizontal controls stay static without motion '+motion,async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const{createTuiInterface}=await load(),session=terminal([]),states=[];let resolveEvent;session.frameMs=80;session.motion=motion;session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});

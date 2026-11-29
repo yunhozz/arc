@@ -126,6 +126,33 @@ test('BASIC maps action roles',()=>{
   assert.equal(api.formatLine('  Save',style,'256'),'  \x1b[0;'+(bold?'1;':'')+'38;5;'+index+'mSave\x1b[0m');
  }
 });
+test('formatLine uses the Codex strong code and RGB color at the corresponding depths',()=>{
+ const style={runs:[{from:0,to:1,role:'accentCodexStrong',fg:[94,196,214],bold:true}]};
+ assert.equal(api.formatLine('ab',style,'16'),'\x1b[0;1;96ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',style,'256'),'\x1b[0;1;38;5;116ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',style,'truecolor'),'\x1b[0;1;38;2;94;196;214ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',style,'none'),'ab');
+});
+test('formatLine uses the platform strong code for flowTail2 in 16 colors',()=>{
+ const run={from:0,to:1,role:'flowTail2',fg:[94,196,214],code16Role:'accentClaudeStrong'};
+ assert.equal(api.formatLine('ab',{runs:[run]},'16'),'\x1b[0;1;91ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',{runs:[{...run,code16Role:undefined}]},'16'),'\x1b[0;97ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',{runs:[run]},'truecolor'),'\x1b[0;38;2;94;196;214ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',{runs:[run]},'none'),'ab');
+});
+test('menu supplies session motion to renderBody and forwards its row spans',async()=>{
+ const rowSpans=[[{from:0,to:1,role:'accentCodex'}]];
+ let motion,screen;
+ const ui=createTuiInterface({
+  motion:true,
+  viewport:()=>({columns:80,rows:24}),
+  render(value){screen=value;return{selectionEnabled:true};},
+  nextEvent:async()=>({name:'enter'}),
+ });
+ assert.equal(await ui.menu('T',['ab'],{renderBody(context){motion=context.motion;return{rows:['ab'],rowSpans};}}),0);
+ assert.equal(motion,true);
+ assert.equal(screen.rowSpans,rowSpans);
+});
 test('formatLine clamps colors and ignores unknown roles',()=>{
  assert.equal(api.formatLine('ab',{line:0,runs:[{from:0,to:1,role:'logo',fg:[300,-5,12.6]},{from:1,to:2,role:'bogus',fg:[1,2,3]}]},'truecolor'),'\x1b[0;38;2;255;0;13ma\x1b[0mb');
  assert.equal(api.formatLine('😀x',{runs:[{from:0,to:1,role:'logo',fg:[1,2,3]}]},'truecolor'),'\x1b[0;38;2;1;2;3m😀\x1b[0mx');assert.equal(api.formatLine('plain',{runs:[{from:0,to:5,role:'title',bold:true}]},'none'),'plain');

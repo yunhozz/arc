@@ -1,7 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formatLine} from '../../lib/tui/terminal.mjs';
+import * as palette from '../../lib/color/palette.mjs';
 const api=await import('../../lib/tui/render.mjs').catch(()=>({}));
+
+test('row spans style the body after the two-column margin',()=>{
+ const rendered=api.renderScreen({title:'T',rows:['ab'],rowSpans:[[{from:0,to:1,role:'accentCodex',fg:[94,196,214],dim:true}]],showSelection:false});
+ assert.deepEqual(rendered.styles.find(style=>style.line===1)?.runs,[{from:2,to:3,role:'accentCodex',fg:[94,196,214],dim:true}]);
+});
+
+test('row spans follow their text when an action separator is inserted',()=>{
+ const spans=[[{from:0,to:1,role:'diagramMuted'}],[{from:0,to:1,role:'diagramLink'}]];
+ const rendered=api.renderScreen({title:'T',rows:['ab','cd'],rowKinds:[undefined,'confirm'],rowSpans:spans,showSelection:false});
+ assert.deepEqual(rendered.text.split('\n').slice(1,4),['  ab','  ','  cd']);
+ assert.deepEqual(rendered.styles.find(style=>style.line===3)?.runs,[{from:2,to:3,role:'diagramLink'}]);
+ assert.equal(rendered.styles.some(style=>style.line===2),false);
+ assert.equal(spans.length,2);
+});
+
+test('row spans preserve distinct dim and 16-color attributes on adjacent runs',()=>{
+ const rowSpans=[[{from:0,to:1,role:'flowTail2',dim:true,code16Role:'accentCodexStrong'},
+  {from:1,to:2,role:'flowTail2',code16Role:'accentCodexStrong'},
+  {from:2,to:3,role:'flowTail2',code16Role:'accentClaudeStrong'}]];
+ const rendered=api.renderScreen({title:'T',rows:['abc'],rowSpans,showSelection:false});
+ assert.deepEqual(rendered.styles.find(style=>style.line===1)?.runs,[
+  {from:2,to:3,role:'flowTail2',dim:true,code16Role:'accentCodexStrong'},
+  {from:3,to:4,role:'flowTail2',code16Role:'accentCodexStrong'},
+  {from:4,to:5,role:'flowTail2',code16Role:'accentClaudeStrong'},
+ ]);
+});
+
+test('unknown platform IDs use the other accent',()=>{
+ assert.equal(palette.platformAccent?.('nope')?.role,'accentOther');
+ assert.equal(palette.platformAccent?.('constructor')?.role,'accentOther');
+});
+
+test('mixColor interpolates and rounds each RGB channel',()=>{
+ assert.deepEqual(palette.mixColor?.([94,196,214],[255,255,255],0.5),[175,226,235]);
+});
 test('renderer escapes injected terminal controls in every user-visible field',()=>{
  assert.equal(typeof api.renderScreen,'function');
  const rendered=api.renderScreen({title:'Home\x1b]52;x\x07',rows:['a\rb\tc\n\x9bd'],hint:'Help\x1b[2J',selected:0},{columns:80,rows:24});

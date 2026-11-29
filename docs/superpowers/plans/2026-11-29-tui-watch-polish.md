@@ -452,6 +452,7 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
 - `MANIFEST.sha256`
 - `tests/node/tui-render.test.mjs`
 - `tests/node/tui-terminal.test.mjs`
+- `tests/node/tui-app.test.mjs` (Orchestrator 개정: `renderBody` 인자 객체 전체 비교 기대값에 `motion` 추가)
 
 **선행 task**: A4
 
