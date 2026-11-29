@@ -12698,7 +12698,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A task-mode or final-mode Tester whose failure needs a base run under **Baseline** above uses the full regression baseline result as that base run when the result is complete for that suite command and names the failing test: a failure under the same name is a baseline failure, and a pass or an absent test is a new failure.",
+      "text": "A task-mode or final-mode Tester whose failure needs a base run under **Baseline** above uses the full regression baseline result as that base run when the result is complete for the suite command that contains the failing test: a failure under the same name is a baseline failure, and a pass or an absent test is a new failure.",
       "origin": [
         "arc-difficulty-tiers:T3 K2"
       ],
