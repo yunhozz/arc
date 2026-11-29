@@ -40,7 +40,7 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
 - `lib/`, `shared/skill/`, 플랫폼 디렉터리(`claude/`, `codex/`, `gemini/`, `grok/`), `scripts/`를 고치는 task는 끝에 `node scripts/update-manifest.mjs`로 `MANIFEST.sha256`을 다시 만들고 `--check`로 확인합니다. MANIFEST 대상 목록에 `lib`과 `shared/skill`이 들어 있습니다(`scripts/update-manifest.mjs:20`).
 - `lib/runtime/*.mjs`나 `lib/policy/role-policy.json`을 고치면 `node scripts/update-runtime-assets.mjs`를 실행하고 `--check`로 확인합니다.
 - `lib/policy/role-policy.json`을 고치면 `node scripts/update-role-policy.mjs`를 실행하고 `--check`로 확인합니다.
-- Python은 `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p <file>`로 실행합니다. 결과는 T0 기준선 대조표와 비교합니다.
+- Python은 `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p <file>`로 실행합니다. 실패는 verification의 **Baseline** 규칙(정적 diff 검사 뒤 필요한 테스트 이름만 base worktree에서 재실행)으로 분류합니다.
 - 전체 회귀는 final Tester에서만 실행합니다.
 - 기존 테스트 이름은 바꾸지 않습니다. `tests/installer-parity.json`이 테스트 이름에 대응을 고정하고 있습니다(`scripts/check-installer-parity.mjs`).
 - `rule-pins.json` 규칙
@@ -162,23 +162,10 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
 
 ---
 
-## T0: 기준선 확인 (Tester baseline 모드, 커밋 없음)
+## T0: 삭제 (Orchestrator 실행 전 개정)
 
-- **목표**: HEAD `504d0eda`에서 앞으로 실패를 분류할 기준선을 기록합니다.
-- **수정 허용 경로**: 없음(읽기와 실행만)
-- **선행 task**: 없음
-- **실행**
-  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests`
-  - 이 plan이 건드리는 Node 테스트 파일 전체: `node --test <file>`
-    - `limits`, `role-dispatch-store`, `role-routing-dispatch`, `plan`, `management-status`, `upgrade-state`, `upgrade-reapply`, `install-mode-models-upgrade`, `consumer`, `npm-upgrade-consumer`, `upgrade-harness`
-    - `composite-instructions`, `rule-pins`, `role-policy`, `agent-fragments`, `runtime-assets`, `manifest`, `parity-check`
-    - `tui-render`, `tui-setup`, `tui-app`, `tui-app-pty`, `tui-terminal`
-    - `watch-render`, `watch-markdown`, `watch-cli`, `watch-watcher`, `watch-import-graph`
-  - `node scripts/update-manifest.mjs --check`
-  - `node scripts/update-runtime-assets.mjs --check`
-  - `node scripts/update-role-policy.mjs --check`
-- **증거**: 실패 테스트 ID와 메시지 대조표. Python은 기존 기준선(의도된 실패 36건)과 비교한 결과를 적습니다.
-- **보류 조건**: 이 plan과 관련된 파일에 기준선 실패가 있으면 Orchestrator에게 보고합니다. 그 파일을 쓰는 task는 분류가 끝날 때까지 보류합니다.
+- 사전 기준선 실행은 verification **Baseline mode**의 조건(나중에 base 커밋에서 다시 만들 수 없는 출력, 또는 나중 생성이 수용을 막는 경우)에 해당하지 않으므로 두지 않습니다.
+- 실패는 각 Tester가 **Baseline** 규칙으로 분류합니다. 승인 base는 `504d0eda`입니다. base 재실행이 필요하면 Orchestrator가 `<git-common-dir>/arc/base/tui-watch-polish`에 base worktree를 준비합니다.
 
 ---
 
@@ -220,7 +207,7 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
 - `tests/node/tui-app.test.mjs`
 - `tests/node/tui-app-pty.test.mjs`
 
-**선행 task**: T0
+**선행 task**: 없음
 
 **Interfaces**
 - Produces
@@ -355,7 +342,7 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
 - [ ] **재생성**: `node scripts/update-manifest.mjs`
 - [ ] **필수 검사**
   - `node --test tests/node/{rule-pins,composite-instructions,instruction-language,manifest}.test.mjs`
-  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p test_arc_policy.py` (기준선과 비교)
+  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p test_arc_policy.py` (실패는 **Baseline** 규칙으로 분류)
   - `node scripts/update-manifest.mjs --check`
   - `grep -rn "max_total_subagents" shared/skill claude/skill codex/skill gemini/skill grok/skill`: "ignored" 문장 1건만 남아야 합니다.
 - **관련 테스트와 이유**
@@ -363,7 +350,7 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
   - `composite-instructions`: limits 문서 needle
   - `instruction-language`: 공통 파일 언어 검사
   - `test_arc_policy`: 정책 문구와 부재 정규식
-- **Tester**: 필수(task 모드). Python 정책 테스트를 기준선과 비교해야 합니다.
+- **Tester**: 필수(task 모드). Python 정책 테스트 실패를 **Baseline** 규칙으로 분류해야 합니다.
 - **커밋**: `docs(limits): 정책 문서에서 총 개수 제한을 삭제`
 
 ### Task A3: Configure 컨트롤 정리 (Total 삭제, TP2, TP4)
@@ -913,7 +900,7 @@ Shared text for this section: [planning-common.md#builder-check](planning-common
   - `node scripts/update-manifest.mjs`
 - [ ] **필수 검사**
   - `node --test tests/node/{rule-pins,role-policy,agent-fragments,runtime-assets,manifest,parity-check,instruction-language,superpowers}.test.mjs`
-  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p test_arc_policy.py` (부재 정규식 회귀를 기준선과 비교)
+  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p test_arc_policy.py` (부재 정규식 회귀, 실패는 **Baseline** 규칙으로 분류)
   - `node scripts/update-role-policy.mjs --check`, `node scripts/update-runtime-assets.mjs --check`, `node scripts/update-manifest.mjs --check`
   - AC-G1 grep(J-T5 범위): `grep -rnE "clear enough|For a clear request" shared/skill claude/skill codex/skill gemini/skill grok/skill claude/agents codex/agents gemini/agents grok/agents lib/prompts lib/policy`가 0건이어야 합니다.
   - AC-G4 grep: builder check를 하위 에이전트에 배정하는 문구가 없는지 `grep -rniE "builder check.*(subagent|Planner|Scouter|Reviewer)"`로 보고 문맥을 확인합니다. "assigns no other role or subagent"만 남아야 합니다.
@@ -924,7 +911,7 @@ Shared text for this section: [planning-common.md#builder-check](planning-common
   - `shared/skill/runtime/role-policy.json`
   - MANIFEST
   - `role-policy.test.mjs` 286–296행(분할 구절 유지 확인)
-- **Tester**: 필수(task 모드). 정책 생성물과 Python 기준선 비교가 필요합니다.
+- **Tester**: 필수(task 모드). 정책 생성물 확인과 Python 실패 분류가 필요합니다.
 - **커밋**: `docs(planning): 설계 대화 순서와 필요할 때 하는 builder check를 지침에 추가`
 
 ### Task B2: visual companion 보강
@@ -973,7 +960,7 @@ Shared text for this section: [planning-common.md#builder-check](planning-common
 
 - **전체 회귀**
   - `npm test` (`node --test tests/node/*.test.mjs`)
-  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests` (T0 대조표와 비교)
+  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests` (실패는 **Baseline** 규칙으로 분류)
 - **계약 검사 스크립트**
   - `node scripts/update-manifest.mjs --check`
   - `node scripts/update-runtime-assets.mjs --check`

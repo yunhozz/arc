@@ -19,8 +19,8 @@ test('packed management uninstall handles every target and custom CODEX_HOME wit
 test('packed public root rejects removed installation commands and options without writes',t=>{const f=fixture(t),entry=path.join(f.root,'bin/arc.mjs');for(const args of [['--target','codex'],['install'],['preset','smart'],['uninstall'],['workflow'],['completion','zsh']]){const result=f.run('traps',args,{entry});assert.equal(result.status,2,result.stderr);assert.match(result.stderr,/Unsupported arguments/);assert.deepEqual(fs.readdirSync(result.home),[]);}assert.equal(fs.existsSync(path.join(f.base,'acquisition-audit')),false);});
 test('packed temporary-HOME limit install, reinstall, drift selection and uninstall preserve native keys',t=>{
  const f=fixture(t);let r=manage(f,'traps',{target:'all',language:'en',maxTotalSubagents:27,maxConcurrentSubagents:3});assert.equal(r.status,0,r.stderr);const home=r.home;
- for(const platform of ['codex','claude']){const policy=fs.readFileSync(`${home}/.${platform}/skills/arc/limits.toml`,'utf8');assert.match(policy,/max_total_subagents = 27/);assert.match(policy,/max_concurrent_subagents = 3/);}
- r=manage(f,'traps',{target:'all',language:'en'},{home});assert.equal(r.status,0,r.stderr);assert.match(fs.readFileSync(`${home}/.claude/skills/arc/limits.toml`,'utf8'),/max_total_subagents = 27/);
+ for(const platform of ['codex','claude']){const policy=fs.readFileSync(`${home}/.${platform}/skills/arc/limits.toml`,'utf8');assert.match(policy,/^version = 2$/m);assert.doesNotMatch(policy,/max_total_subagents/);assert.match(policy,/max_concurrent_subagents = 3/);}
+ r=manage(f,'traps',{target:'all',language:'en'},{home});assert.equal(r.status,0,r.stderr);assert.equal(fs.readFileSync(`${home}/.claude/skills/arc/limits.toml`,'utf8'),'version = 2\nmax_concurrent_subagents = 3\n');
  const settingsPath=`${home}/.claude/settings.json`,data=JSON.parse(fs.readFileSync(settingsPath));data.env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS='8';data.userSetting=true;fs.writeFileSync(settingsPath,JSON.stringify(data));
  r=manage(f,'traps',{target:'claude',language:'en'},{home});assert.equal(r.status,2,r.stderr);assert.match(r.stderr,/drift/);assert.equal(JSON.parse(fs.readFileSync(settingsPath)).env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS,'8');
  r=manage(f,'traps',{target:'claude',language:'en',maxConcurrentSubagents:4},{home});assert.equal(r.status,0,r.stderr);assert.equal(JSON.parse(fs.readFileSync(settingsPath)).userSetting,true);
@@ -45,8 +45,9 @@ test('packed all-target install preserves distinct omitted platform limits indep
  }
  const result=manage(f,'traps',{target:'all',language:'en'},{home});assert.equal(result.status,0,result.stderr);
  for(const[platform,limits]of Object.entries(expected)){
-  const policy=parseToml(fs.readFileSync(path.join(home,'.'+platform,'skills/arc/limits.toml'),'utf8'));
-  assert.equal(policy.max_total_subagents,BigInt(limits.total));assert.equal(policy.max_concurrent_subagents,BigInt(limits.concurrent));
+  const policy=fs.readFileSync(path.join(home,'.'+platform,'skills/arc/limits.toml'),'utf8');
+  assert.match(policy,/^version = 2$/m);assert.doesNotMatch(policy,/max_total_subagents/);
+  assert.equal(parseToml(policy).max_concurrent_subagents,BigInt(limits.concurrent));
  }
  const codex=parseToml(fs.readFileSync(path.join(home,'.codex/config.toml'),'utf8'));
  const claude=JSON.parse(fs.readFileSync(path.join(home,'.claude/settings.json'),'utf8'));

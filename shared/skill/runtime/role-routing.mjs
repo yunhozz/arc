@@ -276,7 +276,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
     let limits;try{limits=readHostLimits(resolveConfigHome(host,context));}catch{codes.add('activation_unverified');}
     if(limits){
      const bridges=leases.filter(lease=>lease.route==='bridge');
-     if(bridges.filter(lease=>NON_TERMINAL_STATES.includes(lease.state)).length>=limits.maxConcurrent||bridges.filter(lease=>lease.workflowId===context.workflowId).length>=limits.maxTotal)codes.add('capacity_exhausted');
+     if(bridges.filter(lease=>NON_TERMINAL_STATES.includes(lease.state)).length>=limits.maxConcurrent)codes.add('capacity_exhausted');
     }
     if(Object.hasOwn(HOST_SANDBOX_GATES,host)){
      const probe=await probeHomeWritable(homes[requested.platform]);

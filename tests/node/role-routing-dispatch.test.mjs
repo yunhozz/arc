@@ -363,19 +363,26 @@ test('bridge concurrency and workflow total come from host limits.toml and unkno
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, a.dispatchId)), state: 'completed'});
   assert.equal((await prepare(f, request('arc_tester'), {policy: policyWith()})).decision, 'allow');
 
-  const g = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_scouter: 'codex', arc_reviewer: 'codex'}, limits: {total: 3, concurrent: 5}});
-  await okClis(g);
-  for (const role of ['arc_scouter', 'arc_reviewer', 'arc_tester']) {
-    const r = await prepare(g, request(role), {policy: policyWith()}); assert.equal(r.decision, 'allow', role);
-    await writeLease(g.claudeHome, {...(await readLease(g.claudeHome, r.dispatchId)), state: 'completed'});
+  await fs.writeFile(path.join(f.claudeHome, 'skills/arc/limits.toml'), 'version = 2\n');
+  const broken = await prepare(f, request('arc_scouter'));
+  assert.deepEqual(codes(broken), ['activation_unverified']);
+});
+
+test('bridge creation per workflow is limited only by concurrency', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_scouter: 'codex'}, limits: {total: 5, concurrent: 2}});
+  await okClis(f);
+  for (let i = 0; i < 5; i++) {
+    const result = await prepare(f, request('arc_scouter'));
+    assert.equal(result.decision, 'allow');
+    await writeLease(f.claudeHome, {...await readLease(f.claudeHome, result.dispatchId), state: 'completed'});
   }
-  const over = await prepare(g, request('arc_scouter'), {policy: policyWith()});
+  const first = await prepare(f, request('arc_scouter'));
+  assert.equal(codes(first).includes('capacity_exhausted'), false);
+  assert.equal(first.decision, 'allow');
+  assert.equal((await prepare(f, request('arc_scouter'))).decision, 'allow');
+  const over = await prepare(f, request('arc_scouter'));
   assert.equal(over.decision, 'hold');
   assert.deepEqual(codes(over), ['capacity_exhausted']);
-  assert.equal((await prepare(g, request('arc_planner'), {policy: policyWith()})).decision, 'allow');
-  await fs.writeFile(path.join(g.claudeHome, 'skills/arc/limits.toml'), 'version = 2\n');
-  const broken = await prepare(g, request('arc_scouter'), {policy: policyWith()});
-  assert.deepEqual(codes(broken), ['activation_unverified']);
 });
 
 test('allowedPaths validation', async t => {

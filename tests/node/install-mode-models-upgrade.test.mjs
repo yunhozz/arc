@@ -39,7 +39,7 @@ test('all roles on one platform publish',async t=>{
 test('composite Install Settings are applied equally to both install plans',async t=>{
  const ctx=await compositeContext(t),settings={language:'ko',maxTotalSubagents:7,maxConcurrentSubagents:3,skipGlobal:true,concurrentSelected:true};
  const prepared=await api.prepareCompositeOperation(ctx,{kind:'install',config:await mixedConfig('settings'),settings});
- for(const plan of prepared.plans){assert.equal(plan.language,'ko');assert.equal(plan.skipGlobal,true);assert.deepEqual(plan.limits,{version:1,max_total_subagents:7,max_concurrent_subagents:3});assert.equal(plan.concurrentExplicit,true);assert.deepEqual(plan.globalChanges,[]);}
+ for(const plan of prepared.plans){assert.equal(plan.language,'ko');assert.equal(plan.skipGlobal,true);assert.deepEqual(plan.limits,{version:2,max_concurrent_subagents:3});assert.equal(plan.concurrentExplicit,true);assert.deepEqual(plan.globalChanges,[]);}
  assert.equal((await api.executeOperation(ctx,prepared)).code,0);
 });
 test('composite Change Models migrates legacy model files to v5 atomically',async t=>{

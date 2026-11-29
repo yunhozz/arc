@@ -719,14 +719,13 @@ test('status settings rows share the platform and Version value column',async()=
   'Installed on           Claude',
   'Run mode               Full Auto',
   'Language               Korean',
-  'Total subagents        100',
   'Concurrent subagents   5',
   '',
   'Claude                 Available',
   '',
   'Version                0.4.2 → 0.4.3'
  ]);
- assert.deepEqual(display.infoTones,[undefined,undefined,undefined,undefined,undefined,undefined,'platform-status',undefined,undefined]);
+ assert.deepEqual(display.infoTones,[undefined,undefined,undefined,undefined,undefined,'platform-status',undefined,undefined]);
 });
 test('status settings mark only differing values as mixed',async()=>{
  const {statusInfo}=await import('../../lib/tui/mode.mjs');
@@ -735,8 +734,8 @@ test('status settings mark only differing values as mixed',async()=>{
   {platform:'claude',state:'installed',settings:{runMode:'supervised',language:'en',limits:{max_total_subagents:100,max_concurrent_subagents:5}}},
   {platform:'codex',state:'installed',settings:{runMode:'full-auto',language:'en',limits:{max_total_subagents:80,max_concurrent_subagents:5}}}
  ];
- assert.deepEqual(statusInfo(state,statuses).info.slice(1,6),[
-  'Run mode               mixed','Language               English','Total subagents        mixed','Concurrent subagents   5',''
+ assert.deepEqual(statusInfo(state,statuses).info.slice(1,5),[
+  'Run mode               mixed','Language               English','Concurrent subagents   5',''
  ]);
 });
 test('status settings ignore incomplete and absent platforms',async()=>{
@@ -748,8 +747,8 @@ test('status settings ignore incomplete and absent platforms',async()=>{
   {platform:'codex',state:'incomplete',settings},
   {platform:'gemini',state:'absent',settings}
  ];
- assert.deepEqual(statusInfo(state,statuses).info.slice(1,6),[
-  'Run mode               Supervised','Language               English','Total subagents        100','Concurrent subagents   5',''
+ assert.deepEqual(statusInfo(state,statuses).info.slice(1,5),[
+  'Run mode               Supervised','Language               English','Concurrent subagents   5',''
  ]);
 });
 test('statusInfo aligns Version with platform labels',async()=>{

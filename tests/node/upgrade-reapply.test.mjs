@@ -71,7 +71,11 @@ test('composite child refreshes every activation marker and preserves roles and 
  const {context,config,homes,active}=fixture;
  const status=()=>routingStatus({context:{...context,hostPlatform:'claude',executionEnvironment:'claude-cli',workflowId:'reapply'}});
  const versions=await cooperativeVersions();
- const before=Object.values(homes).map(configBytes);
+ const v2=Buffer.from('version = 2\nmax_concurrent_subagents = 3\n');
+ const before=Object.values(homes).map(home=>{
+  fs.writeFileSync(path.join(home,'skills/arc/limits.toml'),'version = 1\nmax_total_subagents = 23\nmax_concurrent_subagents = 3\n');
+  return [...configBytes(home).slice(0,2),v2];
+ });
  for(const home of Object.values(homes)){
   const file=path.join(home,markerName),marker=json(file);
   marker.runtime.hash='sha256:'+'a'.repeat(64);
