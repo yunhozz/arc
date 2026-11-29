@@ -11,17 +11,17 @@ const body = (text, options) => render(text, options).split('\n').map((line, ind
   index ? line.slice(25) : line.slice(line.indexOf('AGENT\x1b[0m') + 'AGENT\x1b[0m    '.length));
 
 for (const [name, text, expected, styles] of [
-  ['heading', '### 제목', ['제목'], [/\x1b\[32;1;4m제목/]],
+  ['heading', '### 제목', ['제목'], [/\x1b\[97;1;4m제목/]],
   ['nested bullets', '- one\n  * two\n    + three', ['• one', '  • two', '    • three'], []],
   ['numbered', '  12. item', ['  12. item'], []],
   ['bold italic code', '**bold** *italic* `*literal*`', ['bold italic *literal*'],
-    [/\x1b\[(?:0;)?32;1mbold/, /\x1b\[(?:0;)?32;3mitalic/, /\x1b\[(?:0;)?32;38;5;180m\*literal\*/]],
-  ['bold before a Korean particle', '**굵게**와', ['굵게와'], [/\x1b\[32;1m굵게/]],
+    [/\x1b\[(?:0;)?97;1mbold/, /\x1b\[(?:0;)?97;3mitalic/, /\x1b\[(?:0;)?97;38;5;180m\*literal\*/]],
+  ['bold before a Korean particle', '**굵게**와', ['굵게와'], [/\x1b\[97;1m굵게/]],
   ['bold between letters', '이것은**중요**합니다 a**b**c', ['이것은중요합니다 abc'],
-    [/\x1b\[32m이것은\x1b\[0;32;1m중요\x1b\[0;32m합니다/, /\x1b\[0;32;1mb\x1b\[0;32mc/]],
-  ['italic before a Korean particle', '*기울임*은', ['기울임은'], [/\x1b\[32;3m기울임/]],
-  ['fenced code', '```js\n  **literal**\n\n```\nafter', ['    **literal**', '', 'after'], [/\x1b\[32;2m {4}\*\*literal\*\*/]],
-  ['quote', '> cited', ['│ cited'], [/\x1b\[32;2m│ cited/]],
+    [/\x1b\[97m이것은\x1b\[0;97;1m중요\x1b\[0;97m합니다/, /\x1b\[0;97;1mb\x1b\[0;97mc/]],
+  ['italic before a Korean particle', '*기울임*은', ['기울임은'], [/\x1b\[97;3m기울임/]],
+  ['fenced code', '```js\n  **literal**\n\n```\nafter', ['    **literal**', '', 'after'], [/\x1b\[97;2m {4}\*\*literal\*\*/]],
+  ['quote', '> cited', ['│ cited'], [/\x1b\[97;2m│ cited/]],
   ['rule', '---\n***\n___', Array(3).fill('─'.repeat(40)), []],
   ['link', '[site](https://example.com)', ['site (https://example.com)'], []],
   ['table without delimiter stays raw', '| **x** | *y* | `z` |', ['| **x** | *y* | `z` |'], []],
@@ -117,7 +117,7 @@ test('wrap respects CJK width and resets each line', () => {
     ' '.repeat(20), ' '.repeat(9) + '끝',
   ]);
   assert.ok(lines.every(line => line.startsWith('\x1b[') && line.endsWith('\x1b[0m') && displayWidth(plain(line)) <= 20));
-  assert.match(lines[1], /\x1b\[0;32;1m한/);
+  assert.match(lines[1], /\x1b\[0;97;1m한/);
 });
 
 test('markdown never emits input-originated escapes', () => {
@@ -140,12 +140,12 @@ test('markdown preserves the role badge and continuation indent', () => {
 
 test('markdown keeps empty visual lines free of indentation and SGR', () => {
   const text = '# 제목\n\n- 항목';
-  assert.deepEqual(renderMarkdown(text, {width:35, baseCode:'32'}), [
-    '\x1b[32;1;4m제목\x1b[0m', '', '\x1b[32m• 항목\x1b[0m',
+  assert.deepEqual(renderMarkdown(text, {width:35, baseCode:'97'}), [
+    '\x1b[97;1;4m제목\x1b[0m', '', '\x1b[97m• 항목\x1b[0m',
   ]);
   for (const kind of ['agent', 'prompt']) {
     const lines = renderHuman({...event, kind, text}, {width:60, color:true, wrap:true}).split('\n');
     assert.equal(lines[1], '');
-    assert.equal(lines[2], ' '.repeat(25) + (kind === 'agent' ? '\x1b[32m' : '\x1b[35m') + '• 항목\x1b[0m');
+    assert.equal(lines[2], ' '.repeat(25) + (kind === 'agent' ? '\x1b[97m' : '\x1b[35m') + '• 항목\x1b[0m');
   }
 });

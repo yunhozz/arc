@@ -249,7 +249,7 @@ test('user and prompt colors differ', async t => {
   const {result} = await s.start(['--tail','20']);
   s.controller.abort();
   assert.equal(await result,0);
-  assert.ok(s.output.text.includes('\x1b[1;97mUSER\x1b[0m     \x1b[97mtop input\x1b[0m'));
+  assert.ok(s.output.text.includes('\x1b[32mUSER\x1b[0m     \x1b[32mtop input\x1b[0m'));
   assert.ok(s.output.text.includes('\x1b[1;35mPROMPT\x1b[0m   \x1b[35mchild input\x1b[0m'));
 });
 
@@ -294,8 +294,8 @@ test('user stays raw while agent and prompt render', async t => {
   const {result} = await s.start(['--tail', '20']);
   s.controller.abort();
   assert.equal(await result, 0);
-  assert.ok(s.output.text.includes('\x1b[1;97mUSER\x1b[0m     \x1b[97m# 제목\x1b[0m'));
-  assert.ok(s.output.text.includes('\x1b[32mAGENT\x1b[0m    \x1b[32;1;4m제목\x1b[0m'));
+  assert.ok(s.output.text.includes('\x1b[32mUSER\x1b[0m     \x1b[32m# 제목\x1b[0m'));
+  assert.ok(s.output.text.includes('\x1b[1;97mAGENT\x1b[0m    \x1b[97;1;4m제목\x1b[0m'));
   assert.ok(s.output.text.includes('\x1b[1;35mPROMPT\x1b[0m   \x1b[35;1;4m제목\x1b[0m'));
 });
 
