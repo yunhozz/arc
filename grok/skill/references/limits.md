@@ -13,7 +13,7 @@ Shared text for this section: [limits-common.md#counting-and-reservations](limit
 
 Shared text for this section: [limits-common.md#continuation-and-exhaustion](limits-common.md#continuation-and-exhaustion). It applies here exactly as if written in place.
 
-Cumulative limits and scheduling are prompt policy, not hard runtime controls. Text tests prove package consistency, not live compliance/native support.
+Limits and scheduling are prompt policy, not hard runtime controls. Text tests prove package consistency, not live compliance/native support.
 Grok native concurrency controls are unverified. ARC preserves config.toml and uses its own policy ledger; this proves no native enforcement.
 Independent sessions/accounts/platforms do not share the ledger. Agent Teams and hosted APIs are outside this contract. Verify native application separately in a supported new session.
 

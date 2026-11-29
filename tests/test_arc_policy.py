@@ -298,7 +298,7 @@ class WholeSystemReviewFollowUpTests(unittest.TestCase):
         self.assertFalse((REPO / "codex/config.toml").exists())
         for platform in ("codex", "claude"):
             text = _effective(platform, "limits")
-            for phrase in ("max_total_subagents", "max_concurrent_subagents", "100", "5", "reservation", "ledger", "Tester", "Reviewer"):
+            for phrase in ("version = 2", "max_concurrent_subagents", "Total creation is unlimited", "5", "reservation", "ledger", "Tester", "Reviewer"):
                 self.assertIn(phrase, text)
 
     def test_reviewer_description_has_no_team_name(self) -> None:

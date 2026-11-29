@@ -22,7 +22,7 @@
         "claude",
         "codex"
       ],
-      "text": "Before the first specialist creation; capacity, reservations, cumulative ledger",
+      "text": "Before the first specialist creation; capacity, reservations, active ledger",
       "origin": [
         "tests/node/instruction-layout.test.mjs:13"
       ]
@@ -1065,7 +1065,7 @@
         "codex",
         "claude"
       ],
-      "text": "Read limits before first creation and maintain cumulative ledger/reservations.",
+      "text": "Read limits before first creation and maintain active ledger/reservations.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:19",
         "tests/node/fixtures/instruction-contracts.json:131"
@@ -7597,7 +7597,7 @@
         "claude",
         "codex"
       ],
-      "text": "ARC enforces the bridge limits at `prepare-dispatch`: active bridge dispatches (`reserved`, `starting`, `running`, `unknown`) MUST NOT exceed `max_concurrent_subagents` of the installed `limits.toml`, and the bridge dispatches created per workflow MUST NOT exceed `max_total_subagents`. `resume` rechecks only `max_concurrent_subagents`; it does not increase the cumulative count.",
+      "text": "ARC enforces the bridge limit at `prepare-dispatch`: active bridge dispatches (`reserved`, `starting`, `running`, `unknown`) MUST NOT exceed `max_concurrent_subagents` of the installed `limits.toml`. `resume` rechecks `max_concurrent_subagents`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:276"
       ]
@@ -12836,6 +12836,36 @@
       "text": "Before drafting-role dispatch, evaluate F1–F8 direct-path eligibility, Small eligibility (difficulty levels) and Bounded plan-omission eligibility independently.",
       "origin": [
         "arc-difficulty-tiers:F-M2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-886",
+      "doc": "limits",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Require `version = 2` and a positive safe-integer `max_concurrent_subagents`; a `version = 1` file with exactly `max_total_subagents` and `max_concurrent_subagents` is also valid, and its `max_total_subagents` is ignored. The installation default is `5`. Total creation is unlimited.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#A.7.4"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-887",
+      "doc": "limits",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- A follow-up or resume using the same instance needs no new reservation; fresh instances, new-instance retries and replacements each need a concurrency reservation.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#A.7.4"
       ],
       "category": "role-boundary"
     }

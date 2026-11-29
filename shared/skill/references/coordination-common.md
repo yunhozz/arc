@@ -25,7 +25,7 @@ Orchestrator is depth 1. All six specialists report directly at depth 2 without 
 <a id="coordination-execution-mode"></a>
 ### Execution mode
 
-Obey concurrency limits across the tree, including Scouter. No reserved role slots. Read limits before first creation and maintain cumulative ledger/reservations. Parallelize independent tasks only; dependent handoffs are sequential and edit scopes never overlap.
+Obey concurrency limits across the tree, including Scouter. No reserved role slots. Read limits before first creation and maintain active ledger/reservations. Parallelize independent tasks only; dependent handoffs are sequential and edit scopes never overlap.
 
 <a id="instruction-and-execution-adapter"></a>
 ## Instruction and execution adapter

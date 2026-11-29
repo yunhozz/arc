@@ -344,7 +344,7 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
   - `node --test tests/node/{rule-pins,composite-instructions,instruction-language,manifest}.test.mjs`
   - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -p test_arc_policy.py` (실패는 **Baseline** 규칙으로 분류)
   - `node scripts/update-manifest.mjs --check`
-  - `grep -rn "max_total_subagents" shared/skill claude/skill codex/skill gemini/skill grok/skill`: "ignored" 문장 1건만 남아야 합니다.
+  - `grep -rn --include="*.md" "max_total_subagents" shared/skill claude/skill codex/skill gemini/skill grok/skill`: "ignored" 문장 1건만 남아야 합니다. (Orchestrator 개정: 검사 대상은 정책 Markdown입니다. `shared/skill/runtime/role-dispatch-store.mjs`의 v1 호환 참조는 A1의 의도된 코드입니다.)
 - **관련 테스트와 이유**
   - `rule-pins`: 문구 고정
   - `composite-instructions`: limits 문서 needle

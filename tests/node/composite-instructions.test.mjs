@@ -202,7 +202,8 @@ test('limits and handoff references mention bridge counting, unknown slot retent
   for (const harness of Object.keys(harnesses)) {
     const limits = await read(harness, 'limits.md');
     assert.doesNotMatch(limits, /Current role routing is held before reservation/);
-    for (const needle of ['bridge dispatch', 'ledger', '`max_concurrent_subagents`', '`max_total_subagents`', '`unknown`', 'slot', '60 minutes', '20 minutes', '30 days']) assert.ok(limits.includes(needle), harness + ' limits ' + needle);
+    for (const needle of ['bridge dispatch', 'ledger', '`max_concurrent_subagents`', 'Total creation is unlimited', '`unknown`', 'slot', '60 minutes', '20 minutes', '30 days']) assert.ok(limits.includes(needle), harness + ' limits ' + needle);
+    assert.doesNotMatch(limits, /MUST NOT exceed `max_total_subagents`/);
     const handoff = await read(harness, 'handoff.md');
     assert.ok(handoff.includes('`resultPath`'), harness + ' handoff resultPath');
   }
