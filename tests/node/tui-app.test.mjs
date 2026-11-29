@@ -363,7 +363,7 @@ test('install goes straight to diagram',async()=>{
  const{runTui}=await load(),session=terminal([enter,back,back]);
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[]}});
  assert.deepEqual(session.screens.map(s=>s.title),['ARC','Configure','ARC']);
- assert.match(session.screens[1].rows.join('\n'),/┌─ > Scouter/);assert.ok(session.screens[1].rows.some(row=>row.startsWith('Apply — ')));assert.equal(session.closed,true);
+ assert.match(session.screens[1].rows.join('\n'),/┏━ > Scouter/);assert.ok(session.screens[1].rows.some(row=>row.startsWith('Apply — ')));assert.equal(session.closed,true);
 });
 
 test('idle Escape uses home control signal from all interface screens',async()=>{const{createTuiInterface}=await load();for(const mode of ['menu','text','page']){const ui=createTuiInterface(terminal([back]));await assert.rejects(()=>ui[mode]('Task',mode==='text'?'100':['One']),{code:'ARC_TUI_HOME'});}assert.equal(await createTuiInterface(terminal([back])).menu('ARC',['Exit'],{backLabel:'exit'}),null);});
@@ -457,12 +457,13 @@ test('diagram idle frames blink only the focused border while keeping its label'
  const editing=runInstallFlow({ui:createTuiInterface(session),statuses:[],draft:{roles,hosts:['codex']},installState:{mode:'standalone',platforms:[]},loadCatalog:async()=>({status:'ready',catalog:{platform:'codex',pairs:[{model:'model-a',effort:'high'}]}})});
  await new Promise(resolve=>setTimeout(resolve,700));resolveEvent(back);await assert.rejects(editing,{code:'ARC_TUI_HOME'});
  assert.ok(session.screens.length>=2);assert.ok(times[1]-times[0]>=550&&times[1]-times[0]<1000);
- const [first,second]=session.screens.map(screen=>screen.rows);assert.match(first[0],/Scouter/);assert.match(second[0],/Scouter/);assert.notEqual(first[0],second[0]);assert.deepEqual(first.slice(5),second.slice(5));for(let row=1;row<=3;row++){assert.equal(first[row].slice(1,22),second[row].slice(1,22));assert.equal(first[row].slice(24),second[row].slice(24));}
+ const [first,second]=session.screens.map(screen=>screen.rows);assert.match(first[0],/^┏━ > Scouter/);assert.deepEqual(first,second);
+ assert.deepEqual(session.screens[0].rowSpans,session.screens[1].rowSpans);
 });
 test('diagram role focus hides the outer selection line but remains selectable',async()=>{
  const {runTui}=await load(),session=terminal([enter,enter,back,back]);session.render=screen=>{session.screens.push(screen);return renderScreen(screen,session.viewport());};
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[]}});
- const screen=session.screens.find(item=>item.title==='Configure'),rendered=renderScreen(screen,session.viewport());assert.equal(rendered.selectionEnabled,true);assert.ok(!rendered.styles.some(style=>style.color==='selected'));assert.match(rendered.text,/┌─ > Scouter/);assert.doesNotMatch(rendered.text,/^> /m);assert.ok(session.screens.some(item=>item.title==='Scouter'));
+ const screen=session.screens.find(item=>item.title==='Configure'),rendered=renderScreen(screen,session.viewport());assert.equal(rendered.selectionEnabled,true);assert.ok(!rendered.styles.some(style=>style.color==='selected'));assert.match(rendered.text,/┏━ > Scouter/);assert.doesNotMatch(rendered.text,/^> /m);assert.ok(session.screens.some(item=>item.title==='Scouter'));
 });
 
 test('Status shows Available, Not Available and Unauthorized labels',async()=>{

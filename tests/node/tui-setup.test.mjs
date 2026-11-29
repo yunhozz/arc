@@ -147,7 +147,7 @@ test('Configure rows are in order on the first screen',async()=>{
  const loaded=[],steps=[['Configure',null,(rows,options)=>{
   assert.deepEqual(rows,[...names,'Hosts                 Claude','Run mode              Supervised','Language              English','Concurrent subagents  5','Apply — Claude']);
   assert.equal('editInstallSettings' in setup,false);assert.equal(options.backRow,true);assert.equal(options.refreshMs,600);
-  const body=installBody(options,0);assert.match(body.rows.join('\n'),/┌─ > Scouter/);assert.match(body.rows.join('\n'),/Orchestrator/);
+  const body=installBody(options,0);assert.match(body.rows.join('\n'),/┏━ > Scouter/);assert.match(body.rows.join('\n'),/Orchestrator/);
   assert.deepEqual(options.notice,[]);assert.ok(body.rows.includes('Hosts                 Claude'));assert.ok(body.rows.includes('Apply — Claude'));
  }]];
  assert.equal(await installFlow({ui:scripted(steps),loadCatalog:async p=>{loaded.push(p);return {status:'ready',catalog:catalogs[p]};}}),null);
@@ -232,17 +232,17 @@ test('adding an uninstalled Host displays and prepares the inherited composite s
 
 test('Configure updates the Full Auto notice within one menu on either arrow',async()=>{
  await installFlow({draft:installDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
-  const supervised=installBody(options,7,80,24);
+  const supervised=installBody(options,7,80,22);
   options.onHorizontal({selected:7,direction:'right'});
-  const fullAuto=installBody(options,7,80,24);
+  const fullAuto=installBody(options,7,80,22);
   const compact=installBody(options,11,40,16);
   options.onHorizontal({selected:7,direction:'left'});
-  const reverted=installBody(options,7,80,24);
+  const reverted=installBody(options,7,80,22);
 
   assert.deepEqual([supervised.notices,fullAuto.notices,reverted.notices],[[],[fullAutoNotice],[]]);
   assert.equal(wrapDetailRows([fullAutoNotice],80).length,1);
-  assert.match(supervised.rows[0],/^┌─ /);
-  assert.match(fullAuto.rows[0],/^Scouter: /);
+  assert.match(supervised.rows[0],/^╭─ /);
+  assert.match(fullAuto.rows[0],/^Scouter +Codex +/);
   assert.equal(compact.rows[compact.selected],'Back');
   assert.ok(compact.rows.length<11);
   assert.deepEqual(reverted,supervised);
@@ -251,11 +251,11 @@ test('Configure updates the Full Auto notice within one menu on either arrow',as
 
 test('Configure shows the full diagram at 25 rows for Supervised and 26 rows for Full Auto at 80 columns',async()=>{
  await installFlow({draft:installDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
-  assert.match(installBody(options,7,80,23).rows[0],/^Scouter: /);
-  assert.match(installBody(options,7,80,24).rows[0],/^┌/);
+  assert.match(installBody(options,7,80,21).rows[0],/^Scouter +Codex +/);
+  assert.match(installBody(options,7,80,22).rows[0],/^╭/);
   options.onHorizontal({selected:7,direction:'right'});
-  assert.match(installBody(options,7,80,24).rows[0],/^Scouter: /);
-  assert.match(installBody(options,7,80,25).rows[0],/^┌/);
+  assert.match(installBody(options,7,80,22).rows[0],/^Scouter +Codex +/);
+  assert.match(installBody(options,7,80,23).rows[0],/^╭/);
  }]])});
 });
 
@@ -335,10 +335,10 @@ test('initial platform is Claude when both standalone',async()=>{
 
 test('Configure compact and guard boundaries preserve access to the controls',async()=>{
  await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
-  for(const [columns,rows] of [[40,18],[60,20],[80,23]]){
-   const body=installBody(options,10,columns,rows);assert.match(body.rows[0],/^Scouter: Claude \/ /);assert.deepEqual(options.notice,[]);assert.deepEqual(body.rows.slice(-6),['Hosts                 Claude','Run mode              < Supervised >','Language              < English >','Concurrent subagents  5','Apply — Claude','Back']);assert.equal(body.rows[body.selected],'Apply — Claude');assert.ok(body.rows.length+5<=rows);
+  for(const [columns,rows] of [[40,18],[60,20],[80,21]]){
+   const body=installBody(options,10,columns,rows);assert.match(body.rows[0],/^Scouter +Claude +/);assert.deepEqual(options.notice,[]);assert.deepEqual(body.rows.slice(-6),['Hosts                 Claude','Run mode              < Supervised >','Language              < English >','Concurrent subagents  5','Apply — Claude','Back']);assert.equal(body.rows[body.selected],'Apply — Claude');assert.ok(body.rows.length+5<=rows);
   }
-  const full=installBody(options,0,80,24);assert.match(full.rows[0],/^┌─ > Scouter/);
+  const full=installBody(options,0,80,24);assert.match(full.rows[0],/^┏━ > Scouter/);
   const compact=installBody(options,11,40,16);assert.equal(compact.position,'2-12/12');assert.equal(compact.rows[compact.selected],'Back');
   for(const [columns,rows] of [[39,16],[40,15]]){
    const guard=installBody(options,0,columns,rows);assert.equal(guard.rows.join(' '),'Menu requires 40 columns and 16 rows.');assert.equal(guard.selected,undefined);
@@ -381,7 +381,7 @@ test('composite gates distinguish role and host usage and standalone ignores aut
  for(const hostOnly of [false,true]){
   const saved=installStatuses.map(status=>status.platform==='claude'?{...status,authentication:{authStatus:'unauthorized',reason:'fixture denial'}}:status),draft=installDraft('codex',['codex','claude']);
   if(!hostOnly)draft.roles.arc_reviewer={...installRoles('claude').arc_reviewer};
-  const steps=[['Configure',10,(_rows,options)=>{assert.ok(options.notice.includes(`! ${hostOnly?'Hosts':'Reviewer'}: Claude - Unavailable (unauthorized)`));const body=installBody(options,5,40,21);assert.equal(body.rows[5].startsWith('Reviewer !:'),!hostOnly);assert.ok(body.rows.includes('Back'));}],['Configure',null,(_rows,options)=>{const body=installBody(options);assert.match(body.notices.join(' '),/unauthorized/);assert.match(body.rows[body.selected],/^Apply/);}]];
+  const steps=[['Configure',10,(_rows,options)=>{assert.ok(options.notice.includes(`! ${hostOnly?'Hosts':'Reviewer'}: Claude - Unavailable (unauthorized)`));const body=installBody(options,5,40,21);assert.equal(body.rows[5].startsWith('Reviewer ! '),!hostOnly);assert.ok(body.rows.includes('Back'));}],['Configure',null,(_rows,options)=>{const body=installBody(options);assert.match(body.notices.join(' '),/unauthorized/);assert.match(body.rows[body.selected],/^Apply/);}]];
   await installFlow({statuses:saved,draft,ui:scripted(steps),prepare:()=>assert.fail('unavailable composite cannot prepare')});
  }
  const saved=installStatuses.map(status=>({...status,authentication:{authStatus:'unauthorized',reason:'cli_not_found'}}));
@@ -407,11 +407,11 @@ test('Configure cycles Run mode and Language and pulses only the selected row',a
  const draft=installDraft();
  const steps=[['Configure',7,(_rows,options)=>{
   const render=(selected,frame)=>options.renderBody({selected,frame,columns:80,rows:25}).rows;
-  assert.equal(render(7,0)[14],'Run mode              < Supervised >');
-  assert.equal(render(7,5)[14],'Run mode               <Supervised> ');
-  assert.equal(render(8,5)[14],'Run mode              < Supervised >');
-  assert.equal(render(8,5)[15],'Language               <English> ');
-  assert.equal(render(7,5)[15],'Language              < English >');
+  assert.equal(render(7,0)[12],'Run mode              < Supervised >');
+  assert.equal(render(7,5)[12],'Run mode               <Supervised> ');
+  assert.equal(render(8,5)[12],'Run mode              < Supervised >');
+  assert.equal(render(8,5)[13],'Language               <English> ');
+  assert.equal(render(7,5)[13],'Language              < English >');
   options.onHorizontal({selected:6,direction:'right'});
   assert.equal(draft.settings.touched.size,0);
   options.onHorizontal({selected:7,direction:'right'});
@@ -421,7 +421,7 @@ test('Configure cycles Run mode and Language and pulses only the selected row',a
  }],['Configure',8,(rows,options)=>{
   assert.equal(options.selected,7);assert.equal(rows[7],'Run mode              Supervised');
   options.onHorizontal({selected:8,direction:'left'});
-  assert.equal(options.renderBody({selected:8,frame:0,columns:80,rows:25}).rows[15],'Language              < Korean >');
+  assert.equal(options.renderBody({selected:8,frame:0,columns:80,rows:25}).rows[13],'Language              < Korean >');
   assert.equal(draft.settings.touched.has('language'),true);
  }],['Configure',null,(rows,options)=>{
   assert.equal(options.selected,8);assert.equal(rows[8],'Language              English');
@@ -554,6 +554,19 @@ test('Architect display name and first roles in each full diagram row', async ()
  assert.equal(setup.roleDisplayName('arc_architect'),'Architect');
  const {diagramRows}=await import('../../lib/tui/diagram.mjs');
  const values=names.map(role=>({role,platform:'claude',model:'opus',effort:'medium'}));
- assert.match(diagramRows(values,{selectedRole:1}).rows[0],/┌─ > Architect /);
- assert.match(diagramRows(values,{selectedRole:3}).rows[8],/^┌─ > Implementer /);
+ assert.match(diagramRows(values,{selectedRole:1}).rows[0],/┏━ > Architect /);
+ assert.match(diagramRows(values,{selectedRole:3}).rows[10],/^┗━ > Implementer /);
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  const full=installBody(options,5,80,24);
+  assert.equal(full.selected,10);assert.match(full.rows[full.selected],/┗━ > Reviewer /);
+  for(const [selected,columns,rows] of [[5,80,24],[5,40,16],[11,40,16],[0,39,16]]){
+   const body=installBody(options,selected,columns,rows);
+   assert.equal(body.rowSpans.length,body.rows.length);
+   if(columns===40&&selected===11){
+    assert.equal(body.rows[body.selected],'Back');
+    assert.ok(body.rowSpans[0].some(span=>span.role==='accentClaude'));
+    assert.equal(body.rowSpans[body.selected],undefined);
+   }
+  }
+ }]])});
 });

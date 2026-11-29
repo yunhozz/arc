@@ -528,6 +528,7 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
     - `w = max(20, cells(label)+6, cells(model), cells(platform+' · '+effort))`
     - 상한 `cap = floor((columns-3-4)/3)-4`, `w = min(w, cap)`
   - full 조건: `cap >= 18`, `columns-3 >= 3*(w+4)+4`, `11+footerRows+5 <= rows`를 모두 만족합니다.
+  - (Orchestrator 개정, spec A.4.2 보강) 모델이 아닌 필드도 상한 안에 들어가야 full입니다: 모든 카드에서 `cells(label)+6 <= cap`이고 `cells(platform+' · '+effort) <= cap`. 하나라도 넘으면 compact입니다. 자르기는 모델에만 적용합니다.
   - guard: `columns<40 || rows<16`
   - 그 밖은 compact입니다.
   - 상한에 걸리면 모델만 `…`로 자릅니다.
