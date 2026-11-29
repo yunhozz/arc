@@ -222,6 +222,7 @@ test('agent role header shows the model and optional effort', () => {
     [{}, ' - GPT 6.2 Sol (medium)'],
     [{headerEffort:undefined}, ' - GPT 6.2 Sol'],
     [{headerModel:undefined}, ''],
+    [{headerModel:'gpt-6.2-\x1b[31mso\x07l\x1b[0m'}, ' - GPT 6.2 Sol (medium)'],
   ]) {
     assert.equal(renderHuman({...modelHeader,...fields},options).slice(16), `AGENT    PLANNER${suffix}\n                         hi`);
   }

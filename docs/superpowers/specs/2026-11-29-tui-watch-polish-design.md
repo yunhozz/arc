@@ -507,7 +507,8 @@ effort는 원문 소문자를 괄호 안에 씁니다.
 - 업그레이드와 상태 경로 (`parseLimits`가 흡수)
 - `normalize-codex.mjs`, `normalize-claude.mjs` (이미 settings를 냄)
 - watch `bodyColor` (파생 규칙으로 충분)
-- routing JSON, models.toml, `--json`, watch `PLATFORM_COLORS`, README와 운영 문서 (total 언급 없음)
+- routing JSON, models.toml, `--json`, watch `PLATFORM_COLORS`, README (total 언급 없음)
+- (최종 리뷰 F1로 개정) 운영 문서 `docs/harness-operation.md`는 변경: 65행 Configure 기본값과 397행 예약 문장에 total이 남아 있어 삭제합니다.
 - CLI 인자 (lib에 total 플래그 없음. `cli.test.mjs:8`은 Planner 확인)
 - 터미널 타이머 주기, 패키지 버전
 

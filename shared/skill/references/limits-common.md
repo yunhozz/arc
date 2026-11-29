@@ -23,7 +23,7 @@ Reserve before each call. Confirmed creation becomes a created/active ID. Releas
 
 Preserve the ledger across continuation, resume and compaction, and reconcile actual IDs before dispatch. NEVER reset lost counters to zero. Incomplete reconstruction holds creation and reports unknown active capacity; use a conservative upper bound only when records support it.
 
-Confirmed completion or termination frees active capacity. Exhaustion holds creation and reports remaining work/budget; it never waives Tester/Reviewer, role freshness, approval, ownership, dependency or same-file edit gates.
+Confirmed completion or termination frees active capacity. Exhaustion holds creation and reports remaining work and active capacity; it never waives Tester/Reviewer, role freshness, approval, ownership, dependency or same-file edit gates.
 
 <a id="continuation-and-exhaustion-2"></a>
 ## Continuation and exhaustion
