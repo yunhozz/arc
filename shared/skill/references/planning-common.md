@@ -82,7 +82,7 @@ Apply Planner rules: ID/title, goal/scope/files, predecessors/dependencies, crit
 <a id="top-level-plan-tasks-2"></a>
 ## Top-level plan tasks
 
-Include the provisional trigger judgment with the substitute-check list and reasons in the plan's final verification section.
+Include the provisional trigger judgment with the substitute-check list and reasons in the plan's final verification section. A plan names a pre-change capture only under [Baseline mode](verification.md#test-scope-and-result-comparison), stating the condition it meets and the acceptance criterion that requires the comparison; a full regression approval, a generic step that records current failures or a wish to compare failures does not qualify, and a full regression baseline needs no plan step. Orchestrator's plan review returns a capture step that states neither condition.
 
 <a id="dependency-and-readiness-record"></a>
 ## Dependency and readiness record
