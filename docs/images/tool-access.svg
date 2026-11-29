@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 345" width="1120" height="345" role="img" aria-labelledby="title description">
+  <title id="title">How to evaluate bridge tool access</title>
+  <desc id="description">Review repository writes, never-granted access, and environment bypasses in order. Then consider registered paths, the narrowest network scope, a host service that runs no repository code, and finally a host-only check.</desc>
+  <defs>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
+      .heading{font-size:30px;font-weight:700}
+      .label{font-size:24px;font-weight:700}
+      .detail{font-size:21px}
+      .flow{fill:none;stroke:#526675;stroke-width:3}
+      .card{fill:white;stroke:#b1c0c8;stroke-width:2}
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#526675"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="345" rx="24" fill="#f4f6f5"/>
+  <text x="40" y="53" class="heading">Bridge tool access</text>
+  <g text-anchor="middle">
+    <rect x="40" y="76" width="1040" height="98" rx="16" fill="#e9f1f7" stroke="#b1c0c8" stroke-width="2"/>
+    <rect x="64" y="93" width="304" height="64" rx="14" class="card"/>
+    <text x="216" y="133" class="label">Repository writes</text>
+    <rect x="408" y="93" width="304" height="64" rx="14" class="card"/>
+    <text x="560" y="133" class="label">Never-granted access</text>
+    <rect x="752" y="93" width="304" height="64" rx="14" class="card"/>
+    <text x="904" y="133" class="label">Environment bypasses</text>
+    <rect x="40" y="223" width="245" height="87" rx="14" class="card"/>
+    <text x="162" y="273" class="label">Registered paths</text>
+    <rect x="305" y="223" width="245" height="87" rx="14" class="card"/>
+    <text x="427" y="262" class="label">Network</text>
+    <text x="427" y="288" class="detail">Narrowest scope</text>
+    <rect x="570" y="223" width="245" height="87" rx="14" class="card"/>
+    <text x="692" y="262" class="label">Host service</text>
+    <text x="692" y="288" class="detail">No repository code</text>
+    <rect x="835" y="223" width="245" height="87" rx="14" class="card"/>
+    <text x="957" y="273" class="label">Host-only check</text>
+  </g>
+  <path class="flow" marker-end="url(#arrow)" d="M368 125 H408"/>
+  <path class="flow" marker-end="url(#arrow)" d="M712 125 H752"/>
+  <path class="flow" marker-end="url(#arrow)" d="M904 157 V198 H162 V223"/>
+  <path class="flow" marker-end="url(#arrow)" d="M285 266 H305"/>
+  <path class="flow" marker-end="url(#arrow)" d="M550 266 H570"/>
+  <path class="flow" marker-end="url(#arrow)" d="M815 266 H835"/>
+</svg>
