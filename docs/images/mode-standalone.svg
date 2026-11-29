@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 350" width="1120" height="350" role="img" aria-labelledby="title description">
   <title id="title">Standalone routing</title>
-  <desc id="description">On any supported platform, the Orchestrator assigns work to Planner, Scouter, Implementer, Tester, and Reviewer on that same platform.</desc>
+  <desc id="description">On any supported platform, the Orchestrator assigns work to Scouter, Architect, Planner, Implementer, Tester, and Reviewer on that same platform.</desc>
   <defs>
     <style>
       text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
@@ -20,22 +20,25 @@
   <text x="64" y="115" class="detail">any supported platform</text>
   <rect x="420" y="104" width="280" height="62" rx="14" class="card"/>
   <text x="560" y="143" class="label" text-anchor="middle">Orchestrator</text>
-  <path class="flow" d="M560 166 V204 M152 204 H968"/>
-  <path class="flow" marker-end="url(#arrow)" d="M152 204 V224"/>
-  <path class="flow" marker-end="url(#arrow)" d="M356 204 V224"/>
-  <path class="flow" marker-end="url(#arrow)" d="M560 204 V224"/>
-  <path class="flow" marker-end="url(#arrow)" d="M764 204 V224"/>
-  <path class="flow" marker-end="url(#arrow)" d="M968 204 V224"/>
-  <g text-anchor="middle" class="label">
-    <rect x="64" y="224" width="176" height="64" rx="14" class="card"/>
-    <text x="152" y="264">Planner</text>
-    <rect x="268" y="224" width="176" height="64" rx="14" class="card"/>
-    <text x="356" y="264">Scouter</text>
-    <rect x="472" y="224" width="176" height="64" rx="14" class="card"/>
-    <text x="560" y="264">Implementer</text>
-    <rect x="676" y="224" width="176" height="64" rx="14" class="card"/>
-    <text x="764" y="264">Tester</text>
-    <rect x="880" y="224" width="176" height="64" rx="14" class="card"/>
-    <text x="968" y="264">Reviewer</text>
+  <path class="flow" d="M560 166 V204 M135 204 H985"/>
+  <path class="flow" marker-end="url(#arrow)" d="M135 204 V224"/>
+  <path class="flow" marker-end="url(#arrow)" d="M305 204 V224"/>
+  <path class="flow" marker-end="url(#arrow)" d="M475 204 V224"/>
+  <path class="flow" marker-end="url(#arrow)" d="M645 204 V224"/>
+  <path class="flow" marker-end="url(#arrow)" d="M815 204 V224"/>
+  <path class="flow" marker-end="url(#arrow)" d="M985 204 V224"/>
+  <g text-anchor="middle" class="label" style="font-size:22px">
+    <rect x="56" y="224" width="158" height="64" rx="14" class="card"/>
+    <text x="135" y="264">Scouter</text>
+    <rect x="226" y="224" width="158" height="64" rx="14" class="card"/>
+    <text x="305" y="264">Architect</text>
+    <rect x="396" y="224" width="158" height="64" rx="14" class="card"/>
+    <text x="475" y="264">Planner</text>
+    <rect x="566" y="224" width="158" height="64" rx="14" class="card"/>
+    <text x="645" y="264">Implementer</text>
+    <rect x="736" y="224" width="158" height="64" rx="14" class="card"/>
+    <text x="815" y="264">Tester</text>
+    <rect x="906" y="224" width="158" height="64" rx="14" class="card"/>
+    <text x="985" y="264">Reviewer</text>
   </g>
 </svg>
