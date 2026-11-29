@@ -63,7 +63,7 @@
     },
     {
       "id": "architect.visual-question",
-      "text": "For a useful visual question, return the reason, question/options, complete content draft and user decision point. DO NOT write screens, start servers or operate browsers. Use only supplied workspace/absolute paths. Report missing/inaccessible/conflicting paths before dependent work; NEVER create/switch workspaces."
+      "text": "At the first moment a screen, layout, flow or shape the user will see becomes a user decision, return a visual question in the response body with the reason, question/options, complete content draft and user decision point. DO NOT write screens or files, start servers or operate browsers. Use only supplied workspace/absolute paths. Report missing/inaccessible/conflicting paths before dependent work; NEVER create/switch workspaces."
     },
     {
       "id": "planner.final-plan-recheck",

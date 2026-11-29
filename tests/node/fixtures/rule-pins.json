@@ -13005,6 +13005,81 @@
         "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.6"
       ],
       "category": "role-boundary"
+    },
+    {
+      "id": "RP-897",
+      "doc": "arc-visual-companion",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "1. At the first moment a screen, layout, flow or shape the user will see becomes a user decision, Architect MUST return a visual question (just in time, not in advance) with reason, options, user decision and complete content draft; no screen writing, server/browser operation or approval request.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-898",
+      "doc": "arc-visual-companion",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- Preview location: pass `vc` under the host-provided session temporary directory as `--project-dir`; without one, use an OS temporary directory outside the repository and worktree, or run without `--project-dir`. Use a location inside the repository only when the user explicitly chooses it, then follow the upstream `.gitignore` guidance.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-899",
+      "doc": "arc-visual-companion",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- If bash or node cannot run, continue with text sketches and tell the user in one line; DO NOT change permissions or the sandbox.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-900",
+      "doc": "arc-visual-companion",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- NEVER commit mockup files; record decisions in the spec.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-901",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "At the first moment a screen, layout, flow or shape the user will see becomes a user decision, return a visual question in the response body with",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "role-boundary"
     }
   ]
 }
