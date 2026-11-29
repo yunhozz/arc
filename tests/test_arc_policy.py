@@ -421,7 +421,7 @@ class CeoDirectPathTests(unittest.TestCase):
         core = policy_text("core")
         ownership = policy_text("coordination").split("## ownership", 1)[1].split("## instruction", 1)[0]
         row = next(line for line in (REPO / "codex/skill/references/verification.md").read_text().lower().splitlines()
-                   if line.startswith("| small, low risk"))
+                   if line.startswith("| low risk, not the small level"))
         gate = policy_text("handoff").split("## common handoff gate", 1)[1].split("## implementer tdd", 1)[0]
         planning = policy_text("planning")
         handoff_row = next(line for line in (REPO / "codex/skill/SKILL.md").read_text().lower().splitlines()

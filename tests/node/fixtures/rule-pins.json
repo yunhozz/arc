@@ -847,7 +847,7 @@
         "codex",
         "claude"
       ],
-      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (direct with all F1–F8 proven, Spike, Bounded or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read).",
+      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (difficulty level name under [difficulty levels](references/planning.md#difficulty-levels): Direct with all F1–F8 proven, Spike, Small, Scoped, Planned or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:14",
         "tests/node/fixtures/instruction-contracts.json:126"
@@ -2767,7 +2767,7 @@
         "codex",
         "claude"
       ],
-      "text": "Risk controls checks/review, not design paths/plan approval.",
+      "text": "Risk controls checks/review, not design paths/plan approval, except Direct's low-risk requirement (F4) and Small's excluded areas.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -2962,7 +2962,7 @@
         "codex",
         "claude"
       ],
-      "text": "Bounded skips only for one local change, no dependent stages/cross-component shared state/lifecycle/integration-order concerns and one verification path.",
+      "text": "Bounded skips only for one change unit (U1, U4 and U5 under [difficulty levels](#difficulty-levels)), no dependent stages/cross-component shared state/lifecycle/integration-order concerns and one verification path.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3008,7 +3008,7 @@
         "codex",
         "claude"
       ],
-      "text": "Record dependencies/depth reasons; also post the design path, depth and risk judgments in the SKILL.md Pre-action gate record.",
+      "text": "Record dependencies/depth reasons; also post the difficulty level, design path, depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -5266,7 +5266,7 @@
         "claude",
         "codex"
       ],
-      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (direct with all F1–F8 proven, Spike, Bounded or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read). A field that a later stage decides (for example `path` or `depth` before Architect design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action. Post a new line when a recorded fact changes. Feature, behavior and bug-fix implementation starts with Architect design unless the direct path is selected with all F1–F8 proven.",
+      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (difficulty level name under [difficulty levels](references/planning.md#difficulty-levels): Direct with all F1–F8 proven, Spike, Small, Scoped, Planned or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read). A field that a later stage decides (for example `path` or `depth` before Architect design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action. Post a new line when a recorded fact changes. Post the difficulty briefing right below the line. Feature, behavior and bug-fix implementation starts with Architect design unless the direct path is selected with all F1–F8 proven or Small is selected with all its conditions proven and its briefing scope agreed.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:33"
       ]
@@ -5279,7 +5279,7 @@
         "claude",
         "codex"
       ],
-      "text": "4. Record dependencies/depth reasons; also post the design path, depth and risk judgments in the SKILL.md Pre-action gate record.",
+      "text": "4. Record dependencies/depth reasons; also post the difficulty level, design path, depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:38"
       ]
@@ -5453,7 +5453,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Bounded keeps its design approval; Spike, the direct path (F1–F8) and non-behavior paths are unchanged.",
+      "text": "Bounded keeps its design approval; Spike, the direct path (F1–F8), Small and non-behavior paths are unchanged.",
       "origin": [
         "tests/test_arc_policy.py:1877",
         "tests/test_arc_policy.py:1931"
@@ -6096,7 +6096,7 @@
         "gemini",
         "grok"
       ],
-      "text": "**Baseline:** No baseline run is recorded in advance, and no base worktree is prepared in advance, except for a plan-approved capture under **Baseline mode** below.",
+      "text": "**Baseline:** No baseline run is recorded in advance, and no base worktree is prepared in advance, except for a plan-approved capture under **Baseline mode** below and a run under **Full regression baseline** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:28"
       ]
@@ -6547,7 +6547,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A `mode: task` brief cites those inputs for uncommitted task work.",
+      "text": "A `mode: task` brief cites those inputs for uncommitted task work, plus the full regression baseline log paths and state when present.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30"
       ]
@@ -6562,7 +6562,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A `mode: final` brief also cites the provisional trigger judgment with reasons, integration history, reused evidence with its commit or tree hash, the full regression approval record when present, and the re-changed-file list.",
+      "text": "A `mode: final` brief also cites the provisional trigger judgment with reasons, integration history, reused evidence with its commit or tree hash, the full regression approval record when present, the full regression baseline dispatch, log paths and state when present, and the re-changed-file list.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30"
       ]
@@ -9512,7 +9512,7 @@
         "gemini",
         "grok"
       ],
-      "text": "These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8) and non-behavior paths keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.",
+      "text": "These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8), Small and non-behavior paths keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -12128,7 +12128,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A `mode: baseline` brief also cites the plan step that approves the capture, its exact commands and expected outputs, and the temporary location for logs and captures.",
+      "text": "A `mode: baseline` brief also cites either the plan step that approves the capture, with its exact commands and expected outputs, or the full regression approval record with the suite commands and any shard manifest, and the temporary location for logs and captures.",
       "origin": [
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-2"
       ],
@@ -12218,7 +12218,7 @@
         "gemini",
         "grok"
       ],
-      "text": "The baseline Tester runs only those commands in the base worktree; it runs a full suite only when the user separately approved full regression for that workflow, and plan approval alone does not authorize one; it records `git status --porcelain` there at start and end, writes logs and captures only to the brief's temporary location outside every worktree, edits nothing and reports each capture with its command, exit code and output path.",
+      "text": "The baseline Tester runs only those commands in the base worktree; it runs a full suite only when the plan step names that suite and the user separately approved full regression for that workflow, and plan approval alone does not authorize one; it records `git status --porcelain` there at start and end, writes logs and captures only to the brief's temporary location outside every worktree, edits nothing and reports each capture with its command, exit code and output path.",
       "origin": [
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
       ],
@@ -12581,6 +12581,261 @@
       "text": "A child that can write the anchor home's `arc-role-dispatch` directory can also forge worktree records, so its out-of-scope paths can be recorded under `tolerated.attributed` instead of failing the dispatch.",
       "origin": [
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:final-review F2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-869",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An approval given before final mode starts, for example during planning or execution, applies to the verified HEAD at which final mode starts; Orchestrator records that HEAD with the approval, and a HEAD change before the final Reviewer starts follows the expiry rule above.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-870",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "User approval of full regression meets neither condition; **Full regression baseline** below serves it, not a plan step.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-871",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "**Full regression baseline:** When the user approves full regression for a workflow, Orchestrator dispatches a fresh Tester with `mode: baseline` that runs the same suite commands as the approved full regression at the approved base revision, without asking the user again and without a plan step.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-872",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator prepares the base worktree under **Baseline** above, including prerequisites that a fresh checkout lacks, such as installed dependencies or native build artifacts, and cites its path and prerequisite state in the brief; the run happens only in that base worktree, never in the execution target worktree or the user's source checkout.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-873",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes during final mode, it dispatches it alongside the approved full regression follow-up; in neither case does it hold an Implementer, task checks or final-mode checks to wait for it.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-874",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The baseline Tester follows the run rules under **Baseline mode** above for `git status --porcelain`, logs, edits and environment blocks, and reports per-test-name results for each suite command with its exit code and log path.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-875",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If, from recorded prior run times, the run is likely to exceed one Tester's time limit for its route, Orchestrator splits it under **Full regression shards** above with `mode: baseline` and `shard: <id> of <n>` in each brief; when no slot is free, Orchestrator serializes the baseline shards and continues other work, and it does not let another Tester run tests known to share state, such as fixed ports, the git common directory or global configuration, while the baseline runs them.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-876",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A task-mode or final-mode Tester whose failure needs a base run under **Baseline** above uses the full regression baseline result as that base run when the result is complete for the suite command that contains the failing test: a failure under the same name is a baseline failure, and a pass or an absent test is a new failure.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-877",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If the result is still running, Orchestrator either waits for it or sends the failure to the isolated base run under **Baseline** above; an incomplete, blocked or failed-to-load result also leaves the failure to that isolated base run.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-878",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The static check under **Baseline** always runs first, and the baseline result never turns a new-failure candidate into a baseline failure.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-879",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator reuses an existing complete full regression baseline result instead of a new run only when it is for the same base commit or tree hash, the same suite commands and the same environment prerequisites, and records the source dispatch and log paths; a different base, a changed suite list or an incomplete result needs a new run.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-880",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A base revision change, such as a rebase onto a newer base, invalidates the result; a HEAD change does not.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-881",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The full regression baseline replaces neither the approved full regression nor task-mode or final-mode checks.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-882",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A plan names a pre-change capture only under [Baseline mode](verification.md#test-scope-and-result-comparison), stating the condition it meets and the acceptance criterion that requires the comparison; a full regression approval, a generic step that records current failures or a wish to compare failures does not qualify, and a full regression baseline needs no plan step.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-883",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator's plan review returns a capture step that states neither condition.",
+      "origin": [
+        "arc-difficulty-tiers:T3 K2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-884",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Serializing those shared-state tests is the only wait the baseline may impose on other checks; every other test runs without waiting for it.",
+      "origin": [
+        "arc-difficulty-tiers:R-5 M-4"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-885",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before drafting-role dispatch, evaluate F1–F8 direct-path eligibility, Small eligibility (difficulty levels) and Bounded plan-omission eligibility independently.",
+      "origin": [
+        "arc-difficulty-tiers:F-M2"
       ],
       "category": "role-boundary"
     }

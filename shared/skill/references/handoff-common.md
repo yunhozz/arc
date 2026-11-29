@@ -16,14 +16,14 @@ Before every Implementer start or restart, verify access to the supplied absolut
 
 The first required spec/plan draft follows choice and verified source evidence and precedes actual preparation; saving follows verified preparation. Initial design MAY precede choice. Preparation alone authorizes no Implementer. All approvals/full documents/verified batch or valid absence/final Git checks remain. Separate planned scope/paths, actual preparation and drafting/save/approval/commit, recording chronology/gaps.
 
-After initial design approval, or within the Architectural [start confirmation](planning.md#architectural-start-confirmation), record explicit selection: current checkout, new task branch from verified base there, or managed worktree/task branch. Without choice/valid reuse, wait. Reuse through unchanged-scope/target drafting/implementation. Authorized HEAD/dirty changes alone do not invalidate choice; verify preservation/ownership. Changed scope/target requires fresh choice before dependent drafting/preparation without waiting for full documents. NEVER fall back automatically.
+After initial design approval, or within the Architectural [start confirmation](planning.md#architectural-start-confirmation), record explicit selection: current checkout, new task branch from verified base there, or managed worktree/task branch. Without choice/valid reuse, wait. Reuse through unchanged-scope/target drafting/implementation. Authorized HEAD/dirty changes alone do not invalidate choice; verify preservation/ownership. Changed scope/target requires fresh choice before dependent drafting/preparation without waiting for full documents. NEVER fall back automatically. For Small, request this choice with the briefing; briefing agreement alone selects no target.
 
 <a id="implementer-handoff-gate"></a>
 ### Implementer handoff gate
 
 Orchestrator verifies all before start/restart:
 
-1. Applicable design/spec/plan approvals/artifacts or valid omissions; for Spike, approved question/method/scope/criteria/constraints. Verify full current document set/versions/dependencies/order and no unfinished applicable documents. Future implementation artifacts are outside probe approval.
+1. Applicable design/spec/plan approvals/artifacts or valid omissions; for Spike, approved question/method/scope/criteria/constraints; for Small, the agreed briefing scope (files/criteria/checks) and its recorded conditions. Verify full current document set/versions/dependencies/order and no unfinished applicable documents. Future implementation artifacts are outside probe approval.
 2. Explicit initial choice or verified valid reuse.
 3. Accessible intended absolute workspace/repository.
 4. Actual branch/detached HEAD/HEAD/change state/preservation/ownership. Preserve unrelated staged files; they block until preparation is resolved.
@@ -81,12 +81,14 @@ Before feature/bug/behavior edits use local `test-driven-development` except exp
 3. Follow Implementer TDD/recorded waivers; explicit TDD still requires local skill. Record files/checks/criterion evidence/gaps. Orchestrator is not independent; assign Tester for incomplete evidence.
 4. Failed checks/Tester findings route to Implementer/recheck, never self-correction. Scope/risk/condition changes stop edits, record work/reclassify and return subsequent edits to normal Architect/Planner/Implementer flow.
 
+For Small, record the briefing scope and evidence for each condition. Agreement to the briefing approves the scope. Record the explicit target choice separately in the handoff gate. A fresh Implementer follows local `test-driven-development` without a waiver, then a fresh Tester verifies the change (`mode: task`). Assign a Reviewer only when required by the risk rules. If a Small condition ceases to hold, stop edits, record the change and reclassify with a new briefing.
+
 Add no plans/automatic commits to omission paths; follow guidance/user requests.
 
 <a id="handoff-fast-gate"></a>
 ### Fast gate
 
-Security/permissions and public-interface changes are never eligible under the existing significant-risk exclusions. File count, LOC and apparent simplicity prove none of F2–F5. This gate does not replace the first direct edit gate, Implementer start/restart gate, target choice, TDD, independent Tester and Reviewer, acceptance or commit; existing triggers determine whether each gate applies. The fast path does not add untriggered role, Tester/Reviewer, acceptance or commit obligations. Preserve all existing platform restrictions.
+Security/permissions and public-interface changes are never eligible under the existing significant-risk exclusions. File count, LOC and apparent simplicity prove none of F2–F5. This gate does not replace the first direct edit gate, Implementer start/restart gate, target choice, TDD, independent Tester and Reviewer, acceptance or commit; existing triggers determine whether each gate applies. The fast path does not add untriggered role, Tester/Reviewer, acceptance or commit obligations. Preserve all existing platform restrictions. The change-unit criteria U1–U5 ([difficulty levels](planning.md#difficulty-levels)) are the observable evidence for F2's one change unit.
 
 <a id="handoff-instruction-fingerprint"></a>
 ### Instruction fingerprint

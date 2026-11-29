@@ -77,7 +77,7 @@ Waiver skips RED-GREEN only, preserving focused checks/risk-scaled Tester/Review
 <a id="orchestrator-direct-path-for-small-tasks"></a>
 ## Orchestrator direct path for small tasks
 
-Record target choice/reuse before first edit; scope approval alone selects no target. Direct edits without Architect/Planner/Implementer need every low-risk/plan-skip condition: one local change, no dependent stages/cross-component shared state/lifecycle/integration-order concerns, one check path and no significant trigger. Exclude Spike/Architectural, ordinary behavior/significant/high/unclear risk and active Implementer file overlaps. File count proves no eligibility.
+Record target choice/reuse before first edit; scope approval alone selects no target. Direct edits without Architect/Planner/Implementer need every low-risk/plan-skip condition: one change unit (U1–U5 under [difficulty levels](planning.md#difficulty-levels)), no dependent stages/cross-component shared state/lifecycle/integration-order concerns, one check path and no significant trigger. Exclude Spike/Architectural, ordinary behavior/significant/high/unclear risk and active Implementer file overlaps. File count proves no eligibility.
 
 Shared text for this section: [handoff-common.md#orchestrator-direct-path-for-small-tasks](handoff-common.md#orchestrator-direct-path-for-small-tasks). It applies here exactly as if written in place.
 
@@ -87,7 +87,7 @@ Shared text for this section: [handoff-common.md#orchestrator-direct-path-for-sm
 Select the existing direct path only when all eight conditions are `proven`. Record each as `proven`, `unmet`, or `unverified` with evidence; any `unmet`, `unverified`, missing or ambiguous condition requires full evaluation. Missing required inputs or operational failure also holds dependent work; full evaluation is no bypass.
 
 - **F1**: Scope authorization identifies outcome, scope, criteria and edit boundaries, with no unresolved material behavior, method or risk decision.
-- **F2**: One local, understood, reversible change with understood impact and outcome.
+- **F2**: One change unit (U1–U5), understood and reversible, with understood impact and outcome.
 - **F3**: No dependent stages, cross-component shared state, lifecycle or integration-order concerns.
 - **F4**: Meets [risk-scaled execution](verification.md#risk-scaled-execution) low-risk conditions and no existing direct-path exclusion applies.
 - **F5**: One focused verification path covers criteria and identifies required independent Tester/Reviewer.
