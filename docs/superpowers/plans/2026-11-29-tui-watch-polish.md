@@ -671,12 +671,12 @@ Part B로는 설계 대화 지침을 보강합니다. 순서를 고정하고, �
   - AC-D9: `flowElapsed:null`이면 접근 셀은 Strong이고 flow role span이 0개입니다.
 - [ ] **RED** `tui-setup.test.mjs` AC-D8
   - 가짜 ui의 renderBody를 `{selected:1,frame:9,motion:true}`, 이어서 `{selected:4,frame:9,motion:true}`로 호출합니다.
-  - 두 번째 결과의 head가 step 2 셀(아래 가운데 카드 기준 `(r7,38)`)이고 `flowHead`입니다.
+  - 두 번째 결과의 head가 step 2 셀(아래 가운데 카드 기준 궤도 첫 단계 `(r7,37)`·`(r7,39)`)이고 `flowHead`입니다. (Orchestrator 개정: 가운데 카드의 접근 구간은 `(r6,38)`·`(r7,38)` 두 셀이므로 step 2는 궤도 첫 단계입니다.)
   - `motion:false`이면 flow span이 없습니다.
   - Review Focus 3: 컨트롤 행(index 6)에서 카드로 돌아오면 p=0입니다. resize로 columns 72→80→100을 번갈아 써도 예외가 없습니다.
 - [ ] **RED** `tui-terminal.test.mjs`
   - `NO_COLOR`일 때 같은 screen을 연속 repaint하면 두 번째 출력이 쓰이지 않습니다.
-  - 무색 출력에 `\x1b[`가 0개입니다. (Review Focus 5)
+  - 무색 출력에 색 SGR(`/\x1b\[[0-9;]*m/`)이 0개입니다. (Review Focus 5) (Orchestrator 개정: 화면 동기화·줄 지우기 제어 시퀀스는 base부터 있는 동작이라 셈에서 뺍니다.)
 - [ ] **RED 확인**: 세 파일이 FAIL이어야 합니다.
 - [ ] **GREEN**: 위 Interfaces를 구현합니다.
 - [ ] **재생성**: `node scripts/update-manifest.mjs`

@@ -116,6 +116,28 @@ function installFlow(options){
 }
 const installBody=(options,selected=10,columns=120,rows=40)=>options.renderBody({selected,columns,rows,blink:true});
 
+test('Configure restarts diagram flow on card selection and uses the resized path',async()=>{
+ const draft=installDraft();
+ draft.roles.arc_tester.model='a'.repeat(24);
+ await installFlow({draft,ui:scripted([['Configure',null,(_rows,options)=>{
+  const render=(selected,frame,columns=80,motion=true)=>options.renderBody({selected,frame,columns,rows:24,motion});
+  const roleAt=(body,row,col)=>body.rowSpans[row].find(span=>span.from<=col&&col<span.to)?.role;
+  const flowSpans=body=>body.rowSpans.flatMap(spans=>spans??[]).filter(span=>span.role.startsWith('flow'));
+  assert.equal(roleAt(render(1,9),3,37),'flowHead');
+  const switched=render(4,9);
+  for(const col of [37,39])assert.equal(roleAt(switched,7,col),'flowHead');
+  for(const row of [6,7])assert.equal(roleAt(switched,row,38),'flowTail1');
+  assert.equal(roleAt(render(4,10),7,34),'flowHead');
+  assert.equal(flowSpans(render(4,10,80,false)).length,0);
+  assert.equal(flowSpans(render(6,19)).length,0);
+  assert.equal(roleAt(render(4,20),7,37),'flowHead');
+  assert.equal(flowSpans(render(4,34,72)).length,0);
+  assert.equal(roleAt(render(4,34,80),7,37),'flowHead');
+  assert.equal(flowSpans(render(4,34,100)).length,0);
+  assert.equal(roleAt(render(4,35,100),7,43),'flowHead');
+ }]])});
+});
+
 test('Hosts emits only the specified action kinds',async()=>{
  const {createTuiInterface}=await import('../../lib/tui/app.mjs');
  let screen;const ui=createTuiInterface({viewport:()=>({columns:120,rows:40}),render(value){screen=value;return {selectionEnabled:true};},nextEvent:async()=>({name:'escape'})});

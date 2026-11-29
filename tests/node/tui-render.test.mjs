@@ -223,12 +223,91 @@ test('full 80x24 hub cards match the approved mockup',()=>{
 test('diagram blink blanks only selected borders and keeps the role label',()=>{
  const still=renderDiagram(diagramRoles,{selectedRole:1,flowElapsed:null});
  for(const blink of [true,false])for(const flowElapsed of [null,0,7]){
-  assert.deepEqual(renderDiagram(diagramRoles,{selectedRole:1,blink,flowElapsed}),still);
+  const frame=renderDiagram(diagramRoles,{selectedRole:1,blink,flowElapsed});
+  assert.deepEqual(frame.rows,still.rows);
+  assert.deepEqual(frame.rowSpans,renderDiagram(diagramRoles,{selectedRole:1,flowElapsed}).rowSpans);
  }
  assert.match(still.rows[0],/┏━ > Architect /);
  assert.match(renderDiagram(diagramRoles,{selectedRole:5,blink:false}).rows[10],/┗━ > Reviewer /);
  assert.ok(still.rowSpans[4].some(span=>span.from===38&&span.to===39&&span.role==='accentCodexStrong'&&span.bold));
  assert.ok(still.rowSpans.flat().every(span=>!span.role.startsWith('flow')));
+});
+
+test('flow approaches all six cards and covers each selected perimeter in both directions',()=>{
+ assert.equal(typeof diagramApi.flowSteps,'function');
+ const geometry=diagramApi.cardGeometry(20);
+ const paths=Array.from({length:6},(_,index)=>diagramApi.flowSteps(geometry,index));
+ assert.deepEqual(paths.map(path=>path.length),[54,28,54,54,28,54]);
+ for(const [index,path] of paths.entries()){
+  const lower=index>=3,row=lower?6:4,jointRow=lower?7:3,outerRow=lower?10:0;
+  const target=[12,38,64][index%3],distance=Math.abs(target-38);
+  const approach=Array.from({length:distance+1},(_,step)=>[[row,38+Math.sign(target-38)*step]]);
+  assert.deepEqual(path.slice(0,distance+2),[...approach,[[jointRow,target]]]);
+  const orbit=path.slice(distance+2);
+  assert.deepEqual(orbit[0],[[jointRow,target-1],[jointRow,target+1]]);
+  assert.deepEqual(orbit.at(-1),[[outerRow,target-1]]);
+  const covered=orbit.flat().map(cell=>cell.join(','));
+  assert.equal(covered.length,51);
+  assert.equal(new Set(covered).size,51);
+  assert.ok(!covered.includes(jointRow+','+target));
+ }
+ assert.deepEqual(paths[0].slice(28).map(pair=>pair[0]),[
+  [3,11],[3,10],[3,9],[3,8],[3,7],[3,6],[3,5],[3,4],[3,3],[3,2],[3,1],[3,0],
+  [2,0],[1,0],[0,0],[0,1],[0,2],[0,3],[0,4],[0,5],[0,6],[0,7],[0,8],[0,9],[0,10],[0,11],
+ ]);
+ assert.deepEqual(paths[0].slice(28).map(pair=>pair.at(-1)),[
+  [3,13],[3,14],[3,15],[3,16],[3,17],[3,18],[3,19],[3,20],[3,21],[3,22],[3,23],
+  [2,23],[1,23],[0,23],[0,22],[0,21],[0,20],[0,19],[0,18],[0,17],[0,16],[0,15],[0,14],[0,13],[0,12],[0,11],
+ ]);
+});
+
+test('flow phase advances three steps, rests four frames and restarts',()=>{
+ assert.equal(typeof diagramApi.flowPhase,'function');
+ const phase=diagramApi.flowPhase;
+ assert.deepEqual(phase(54,0),{F:18,period:22,p:0,head:[2],tail1:[0,1],tail2:[],spark:true});
+ assert.deepEqual(phase(54,1),{F:18,period:22,p:1,head:[5],tail1:[3,4],tail2:[0,1,2],spark:true});
+ assert.equal(phase(54,2).spark,false);
+ assert.deepEqual(phase(54,17).head,[53]);
+ for(const p of [18,19,20,21])assert.deepEqual(phase(54,p),{F:18,period:22,p,head:[],tail1:[],tail2:[],spark:false});
+ assert.deepEqual(phase(54,22),phase(54,0));
+ assert.deepEqual(phase(28,9),{F:10,period:14,p:9,head:[27],tail1:[],tail2:[24,25,26],spark:false});
+});
+
+const diagramSpanAt=(result,row,col)=>result.rowSpans[row].find(span=>span.from<=col&&col<span.to);
+
+test('diagram flow colors leave all frame text and non-box glyphs intact',()=>{
+ const still=renderDiagram(diagramRoles,{selectedRole:1});
+ for(let flowElapsed=0;flowElapsed<=30;flowElapsed++){
+  const frame=renderDiagram(diagramRoles,{selectedRole:1,flowElapsed});
+  assert.deepEqual(frame.rows,still.rows);
+  assert.equal(diagramSpanAt(frame,5,31).role,flowElapsed%14<2?'flowHead':'sparkle');
+  for(const [row,spans] of frame.rowSpans.entries())for(const span of spans){
+   if(!span.role.startsWith('flow'))continue;
+   const glyphs=[...frame.rows[row]].slice(span.from,span.to).join('');
+   assert.match(glyphs,row===5?/^✦$/:/^[\u2500-\u257f]+$/u);
+  }
+ }
+ const wideRoles=diagramRoles.map((role,index)=>index===1?{...role,model:'a'.repeat(24)}:role);
+ const frame=renderDiagram(wideRoles,{selectedRole:1,columns:100,flowElapsed:7});
+ assert.equal(frame.rows[0][35],'A');
+ assert.equal(diagramSpanAt(frame,0,35).role,'accentCodexStrong');
+ assert.equal(diagramSpanAt(frame,0,56).role,'flowTail2');
+ for(const options of [{},{selectedRole:1,columns:72},{selectedRole:1,columns:39}]){
+  assert.ok(renderDiagram(diagramRoles,{...options,flowElapsed:0}).rowSpans.flat().every(span=>!span.role.startsWith('flow')));
+ }
+});
+
+test('blocked selected flow blends warning colors and retains the strong basic fallback',()=>{
+ const options={selectedRole:1,blocked:new Set([1])};
+ const still=renderDiagram(diagramRoles,options);
+ assert.equal(diagramSpanAt(still,4,38).role,'diagramWarnStrong');
+ const rest=renderDiagram(diagramRoles,{...options,flowElapsed:10});
+ assert.deepEqual(rest,still);
+ const moving=renderDiagram(diagramRoles,{...options,flowElapsed:1});
+ const head=diagramSpanAt(moving,3,34),tail1=diagramSpanAt(moving,3,35),tail2=diagramSpanAt(moving,4,38);
+ assert.deepEqual({role:head.role,fg:head.fg,bold:head.bold},{role:'flowHead',fg:[254,236,189],bold:true});
+ assert.deepEqual({role:tail1.role,fg:tail1.fg},{role:'flowTail1',fg:[253,217,124]});
+ assert.deepEqual({role:tail2.role,fg:tail2.fg,code16Role:tail2.code16Role},{role:'flowTail2',fg:[252,201,69],code16Role:'diagramWarnStrong'});
 });
 
 test('diagram blocked indices add an exclamation label in full and compact modes',()=>{

@@ -170,6 +170,19 @@ test('repaint keeps a pending lone Escape and split arrows',async t=>{
  io.send('\x1b[');io.session.repaint(screen);io.send('B');assert.equal((await io.session.nextEvent()).name,'down');
  io.send('x');io.session.repaint(screen);assert.equal((await io.session.nextEvent()).text,'x');
 });
+test('NO_COLOR emits no SGR for flow spans and skips an identical repaint',t=>{
+ const io=session(t,{env:{TERM:'xterm',NO_COLOR:''}});
+ const screen={title:'Configure',rows:['┼━'],rowSpans:[[
+  {from:0,to:1,role:'flowHead',fg:[207,237,243],bold:true},
+  {from:1,to:2,role:'flowTail2',fg:[118,205,220],code16Role:'accentCodexStrong'},
+ ]],showSelection:false};
+ io.session.render(screen);
+ const first=io.text();
+ assert.match(first,/┼━/);
+ assert.doesNotMatch(first,/\x1b\[[0-9;]*m/);
+ io.session.repaint(screen);
+ assert.equal(io.text(),first);
+});
 test('repaint skips identical frames and resize forces a redraw',t=>{
  const io=session(t),screen={wordmark:true,rows:['Exit'],selected:0};io.session.render(screen);const first=io.text().length;
  io.session.repaint(screen);assert.equal(io.text().length,first);io.session.repaint({...screen,frame:9});assert.ok(io.text().length>first);
