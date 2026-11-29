@@ -249,5 +249,7 @@ test('effort row fixed for single-effort platform after both arrow keys and diag
     return 3;
   }}});
   assert.equal(value.effort, 'default');
-  assert.match(diagramRows(ROUTING_ROLES.map(role => ({role, ...value})), {registry, columns: 180, rows: 50}).rows.join('\n'), /│ Zeta · default +│/);
+  const {rows} = diagramRows(ROUTING_ROLES.map(role => ({role, ...value})), {registry, columns: 180, rows: 50});
+  assert.match(rows[1], /│ Zeta +│/);
+  assert.match(rows[2], /│ zeta-model · default +│/);
 });

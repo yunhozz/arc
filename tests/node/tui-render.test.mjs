@@ -190,15 +190,15 @@ function renderDiagram(values=diagramRoles,options={}){
 }
 const hubMockup=[
  '╭─ Scouter ────────────╮  ┏━ > Architect ━━━━━━━━┓  ╭─ Planner ────────────╮',
- '│ gpt-5.5              │  ┃ gpt-6.2-sol          ┃  │ opus                 │',
- '│ Codex · low          │  ┃ Codex · high         ┃  │ Claude · high        │',
+ '│ Codex                │  ┃ Codex                ┃  │ Claude               │',
+ '│ gpt-5.5 · low        │  ┃ gpt-6.2-sol · high   ┃  │ opus · high          │',
  '╰───────────┬──────────╯  ┗━━━━━━━━━━━┯━━━━━━━━━━┛  ╰───────────┬──────────╯',
  '            ╰─────────────────────────┼─────────────────────────╯',
  '                               ✦ Orchestrator',
  '            ╭─────────────────────────┼─────────────────────────╮',
  '╭───────────┴──────────╮  ╭───────────┴──────────╮  ╭───────────┴──────────╮',
- '│ gpt-6.2-sol          │  │ gpt-6.2-sol          │  │ opus                 │',
- '│ Codex · medium       │  │ Codex · medium       │  │ Claude · high        │',
+ '│ Codex                │  │ Codex                │  │ Claude               │',
+ '│ gpt-6.2-sol · medium │  │ gpt-6.2-sol · medium │  │ opus · high          │',
  '╰─ Implementer ────────╯  ╰─ Tester ─────────────╯  ╰─ Reviewer ───────────╯',
 ];
 
@@ -229,7 +229,11 @@ test('diagram blink blanks only selected borders and keeps the role label',()=>{
  }
  assert.match(still.rows[0],/┏━ > Architect /);
  assert.match(renderDiagram(diagramRoles,{selectedRole:5,blink:false}).rows[10],/┗━ > Reviewer /);
- assert.ok(still.rowSpans[4].some(span=>span.from===38&&span.to===39&&span.role==='accentCodexStrong'&&span.bold));
+ assert.ok(still.rowSpans[4].some(span=>span.from===38&&span.to===39&&span.fg===undefined&&span.bold));
+ for(const depth of ['truecolor','256','16']){
+  const bus=still.rows[4];
+  assert.equal(formatLine(bus,{runs:still.rowSpans[4]},depth),bus.slice(0,38)+'\x1b[0;1m┼\x1b[0m'+bus.slice(39));
+ }
  assert.ok(still.rowSpans.flat().every(span=>!span.role.startsWith('flow')));
 });
 
@@ -273,6 +277,24 @@ test('flow phase advances three steps, rests four frames and restarts',()=>{
  assert.deepEqual(phase(28,9),{F:10,period:14,p:9,head:[27],tail1:[],tail2:[24,25,26],spark:false});
 });
 
+test('flow covers every cell of a three-line card perimeter once',()=>{
+ const geometry=diagramApi.cardGeometry(20,3);
+ const path=diagramApi.flowSteps(geometry,4);
+ assert.deepEqual(path.slice(0,2),[[[7,38]],[[8,38]]]);
+ const orbit=path.slice(2);
+ assert.equal(orbit.length,27);
+ assert.deepEqual(orbit.at(-1),[[12,37]]);
+ const expected=new Set();
+ for(let col=26;col<=49;col++){
+  if(col!==38)expected.add(`8,${col}`);
+  expected.add(`12,${col}`);
+ }
+ for(let row=9;row<=11;row++)for(const col of [26,49])expected.add(`${row},${col}`);
+ const covered=orbit.flat().map(cell=>cell.join(','));
+ assert.equal(covered.length,53);
+ assert.deepEqual(new Set(covered),expected);
+});
+
 const diagramSpanAt=(result,row,col)=>result.rowSpans[row].find(span=>span.from<=col&&col<span.to);
 
 test('diagram flow colors leave all frame text and non-box glyphs intact',()=>{
@@ -280,14 +302,16 @@ test('diagram flow colors leave all frame text and non-box glyphs intact',()=>{
  for(let flowElapsed=0;flowElapsed<=30;flowElapsed++){
   const frame=renderDiagram(diagramRoles,{selectedRole:1,flowElapsed});
   assert.deepEqual(frame.rows,still.rows);
-  assert.equal(diagramSpanAt(frame,5,31).role,flowElapsed%14<2?'flowHead':'sparkle');
+  const spark=diagramSpanAt(frame,5,31);
+  if(flowElapsed%14<2)assert.equal(spark.role,'flowHead');
+  else assert.deepEqual([spark.fg,spark.bold],[undefined,true]);
   for(const [row,spans] of frame.rowSpans.entries())for(const span of spans){
    if(!span.role.startsWith('flow'))continue;
    const glyphs=[...frame.rows[row]].slice(span.from,span.to).join('');
    assert.match(glyphs,row===5?/^✦$/:/^[\u2500-\u257f]+$/u);
   }
  }
- const wideRoles=diagramRoles.map((role,index)=>index===1?{...role,model:'a'.repeat(24)}:role);
+ const wideRoles=diagramRoles.map((role,index)=>index===1?{...role,model:'a'.repeat(17)}:role);
  const frame=renderDiagram(wideRoles,{selectedRole:1,columns:100,flowElapsed:7});
  assert.equal(frame.rows[0][35],'A');
  assert.equal(diagramSpanAt(frame,0,35).role,'accentCodexStrong');
@@ -352,17 +376,17 @@ test('diagram thresholds include box width, viewport height and footer space',()
 
 test('diagram resolves injected registry labels in full and compact modes',()=>{
  const {platforms:registry}=createTestRegistries(),values=diagramRoles.map(value=>({...value,platform:'zeta'}));
- assert.match(renderDiagram(values,{registry}).rows[2],/^│ Zeta · low +│/);
+ assert.match(renderDiagram(values,{registry}).rows[1],/^│ Zeta +│/);
  assert.equal(renderDiagram(values,{registry,columns:72}).rows[1],'Architect    Zeta  gpt-6.2-sol  high');
  const wideRegistry=diagramRegistry('플랫폼'.repeat(5));
- for(const columns of [108,109]){
+ for(const columns of [107,108]){
   const wide=renderDiagram(values,{registry:wideRegistry,columns});
   assert.equal(wide.mode,'compact');
   assert.match(wide.rows[1],/^Architect    플랫폼플랫폼플랫폼플랫폼플랫폼  gpt-6.2-sol  high$/);
  }
- const wide=renderDiagram(values,{registry:wideRegistry,columns:136});
- assert.equal(wide.mode,'full');assert.match(wide.rows[2],/플랫폼플랫폼플랫폼플랫폼플랫폼 · low/);
- for(const row of wide.rows.slice(0,4))assert.equal(diagramCells(row),133);
+ const wide=renderDiagram(values,{registry:wideRegistry,columns:109});
+ assert.equal(wide.mode,'full');assert.match(wide.rows[1],/^│ 플랫폼플랫폼플랫폼플랫폼플랫폼 +│/);
+ for(const row of wide.rows.slice(0,4))assert.equal(diagramCells(row),106);
 });
 
 test('diagram colors use platform IDs, with strong labels and muted effort',()=>{
@@ -373,41 +397,109 @@ test('diagram colors use platform IDs, with strong labels and muted effort',()=>
   [8,0,'accentGrok',[203,213,225]],[8,26,'accentOther',[150,170,160]],
  ])assert.deepEqual(spanAt(row,col),{from:col,to:col+1,role,fg,dim:true});
  assert.equal(spanAt(0,3).role,'accentCodexStrong');assert.equal(spanAt(0,3).bold,true);
- assert.equal(spanAt(2,2).role,'accentCodex');
- assert.equal(spanAt(2,8).role,'diagramMuted');assert.equal(spanAt(2,10).role,'diagramMuted');
- assert.equal(spanAt(4,38).role,'diagramLink');assert.equal(spanAt(5,31).role,'sparkle');
- assert.equal(spanAt(5,33).role,'hub');assert.equal(spanAt(5,33).bold,true);
- for(const depth of ['truecolor','256','16'])assert.match(formatLine(rows[1],{runs:rowSpans[1]},depth),/\x1b\[/);
+ for(const [row,col] of [[1,2],[2,2],[2,10],[2,12],[4,12],[4,13],[4,38],[6,38]]){
+  assert.equal(spanAt(row,col),undefined);
+ }
+ for(const [row,col] of [[5,31],[5,33]])assert.deepEqual([spanAt(row,col).fg,spanAt(row,col).bold],[undefined,true]);
+ for(const depth of ['truecolor','256','16']){
+  assert.match(formatLine(rows[1],{runs:rowSpans[1]},depth),/\x1b\[/);
+  assert.equal(formatLine(rows[4],{runs:rowSpans[4]},depth),rows[4]);
+  assert.equal(formatLine(rows[5],{runs:rowSpans[5]},depth),' '.repeat(31)+'\x1b[0;1m✦\x1b[0m \x1b[0;1mOrchestrator\x1b[0m');
+ }
  assert.equal(formatLine(rows[1],{runs:rowSpans[1]},'none'),rows[1]);
+});
+
+test('diagram connector cells keep the card border style until flow reaches them',()=>{
+ for(const [selectedRole,blocked] of [[1,new Set([0])],[4,new Set([4])]]){
+  const still=renderDiagram(diagramRoles,{selectedRole,blocked});
+  for(const [row,col,glyph,role,bold,dim] of [
+   [3,12,'┬',blocked.has(0)?'diagramWarn':'accentCodex',undefined,true],
+   [3,38,selectedRole===1?'┯':'┬',selectedRole===1?'accentCodexStrong':'accentCodex',selectedRole===1||undefined,selectedRole!==1||undefined],
+   [7,38,selectedRole===4?'┷':'┴',selectedRole===4?'diagramWarnStrong':'accentCodex',selectedRole===4||undefined,selectedRole!==4||undefined],
+  ]){
+   assert.equal(still.rows[row][col],glyph);
+   const connector=diagramSpanAt(still,row,col);
+   assert.deepEqual([connector.role,connector.bold,connector.dim],[role,bold,dim]);
+   assert.equal(connector.fg,diagramSpanAt(still,row,col-1).fg);
+  }
+  const moving=renderDiagram(diagramRoles,{selectedRole,blocked,flowElapsed:0});
+  assert.equal(diagramSpanAt(moving,selectedRole===1?3:7,38).role,'flowTail1');
+ }
 });
 
 test('diagram wide role labels and long models keep every box group aligned',()=>{
  const values=diagramRoles.map((value,index)=>({...value,role:index===0?'조사역할이름아주길게':value.role,model:'모델-아주-긴-이름-0123456789',effort:index===4?'매우높음':'medium'}));
  const full=renderDiagram(values,{columns:103,blocked:new Set([0]),selectedRole:0,blink:false});
  assert.equal(full.mode,'full');assert.match(full.rows[0],/조사역할이름아주길게 !/);
- for(const row of [...full.rows.slice(0,4),...full.rows.slice(7)])assert.equal(diagramCells(row),100);
+ for(const row of [...full.rows.slice(0,5),...full.rows.slice(8)])assert.equal(diagramCells(row),100);
  assert.equal(renderDiagram(values,{columns:102,blocked:new Set([0])}).mode,'compact');
- assert.match(full.rows[1],/모델-아주-긴-이름-0123456789/);
- const longModel=diagramRoles.map(value=>({...value,model:'a'.repeat(40)}));
- assert.match(renderDiagram(longModel).rows[1],/^│ a+… +│/);
+ assert.match(full.rows[2],/^┃ 모델-아주-긴-이름-0123456789 ┃/);
+ assert.match(full.rows[3],/^┃ · medium +┃/);
+});
+
+test('full 80x24 diagram wraps a 40-cell model and keeps every card the same height',()=>{
+ const first='abcdefghijklmnopqrst',last='uvwxyz0123456789ABCD',height=3;
+ const values=diagramRoles.map((value,index)=>index===0?{...value,model:first+last,effort:''}:value);
+ const full=renderDiagram(values,{selectedRole:4});
+ assert.equal(full.mode,'full');
+ assert.equal(full.rows.length,2*height+7);
+ assert.doesNotMatch(full.rows.join('\n'),/…/);
+ assert.match(full.rows[2],new RegExp(`^│ ${first} │`));
+ assert.match(full.rows[3],new RegExp(`^│ ${last} │  │ +│  │ +│$`));
+ assert.match(full.rows[11],/^│ +│  ┃ +┃  │ +│$/);
+ assert.match(full.rows[12],/┗━ > Tester /);
+ assert.equal(renderDiagram(values,{rows:23}).mode,'compact');
+ for(const [blink,flowElapsed] of [[true,0],[false,8],[true,14]]){
+  const frame=renderDiagram(values,{selectedRole:4,blink,flowElapsed});
+  assert.deepEqual(frame.rows,full.rows);
+  if(flowElapsed===0)assert.equal(diagramSpanAt(frame,6,31).role,'flowHead');
+  for(const [row,spans] of frame.rowSpans.entries())for(const span of spans){
+   if(span.role.startsWith('flow'))assert.match(frame.rows[row].slice(span.from,span.to),row===6?/^✦$/:/^[\u2500-\u257f]+$/u);
+  }
+ }
+});
+
+test('full diagram wraps after the last fitting model separator and places effort independently',()=>{
+ const withModel=(model,effort,options)=>renderDiagram(diagramRoles.map((value,index)=>index===0?{...value,model,effort}:value),options);
+ for(const separator of ['-','/','.','_',':']){
+  const result=withModel(`abc-defghijklmnopqr${separator}tail`,'high');
+  assert.equal(result.mode,'full');
+  assert.ok(result.rows[2].startsWith(`│ abc-defghijklmnopqr${separator} │`));
+  assert.match(result.rows[3],/^│ tail · high +│/);
+ }
+ const ownLine=withModel('claude-opus-5-5-20261101-preview','high',{rows:26});
+ assert.equal(ownLine.mode,'full');
+ assert.equal(ownLine.rows.length,15);
+ assert.match(ownLine.rows[2],/^│ claude-opus-5-5- +│/);
+ assert.match(ownLine.rows[3],/^│ 20261101-preview +│/);
+ assert.match(ownLine.rows[4],/^│ · high +│/);
+ assert.equal(withModel('claude-opus-5-5-20261101-preview','high',{rows:25}).mode,'compact');
 });
 
 test('diagram width formula includes long role labels and effort text',()=>{
- for(const [patch,columns,width] of [
-  [{role:'RoleNameLongerThanTwenty'},109,106],
-  [{effort:'effort-name-longer-than-twenty'},133,130],
+ for(const [patch,columns,width,lastCompact] of [
+  [{role:'RoleNameLongerThanTwenty'},109,106,108],
+  [{effort:'effort-name-longer-than-twenty'},124,121,114],
  ]){
   const values=diagramRoles.map((value,index)=>index===0?{...value,...patch}:value);
   const result=renderDiagram(values,{columns});assert.equal(result.mode,'full');
   for(const row of result.rows.slice(0,4))assert.equal(diagramCells(row),width);
-  assert.equal(renderDiagram(values,{columns:columns-1}).mode,'compact');
+  assert.equal(renderDiagram(values,{columns:lastCompact+1}).mode,'full');
+  assert.equal(renderDiagram(values,{columns:lastCompact}).mode,'compact');
  }
 });
 
 test('diagram falls back to compact when platform and effort exceed the full card cap',()=>{
  const values=diagramRoles.map((value,index)=>index===0?{...value,platform:'zeta',effort:'medium'}:value);
  const registry=diagramRegistry('플랫폼'.repeat(5));
- assert.equal(renderDiagram(values,{columns:109,registry}).mode,'compact');
+ assert.equal(renderDiagram(values,{columns:108,registry}).mode,'compact');
+ assert.equal(renderDiagram(values,{columns:109,registry}).mode,'full');
+ const withEffort=length=>diagramRoles.map((value,index)=>index===0?{...value,effort:'x'.repeat(length)}:value);
+ assert.equal(renderDiagram(withEffort(19)).mode,'compact');
+ const full=renderDiagram(withEffort(18));
+ assert.equal(full.mode,'full');
+ assert.match(full.rows[2],/^│ gpt-5\.5 +│/);
+ assert.match(full.rows[3],/^│ · x{18} │/);
 });
 
 test('diagram compact truncation preserves wide cells and the current effort split',()=>{
