@@ -33,7 +33,7 @@ const blockingNotice='Force finish marks the native/reserved entries cancelled. 
 const blockingEntry={home:'/home/codex',dispatchId:'12345678-native',role:'arc_implementer',workflowId:'work',route:'native',state:'reserved',hostPlatform:'codex',updatedAt:'2026-11-17T00:00:00.000Z',forceFinishable:true};
 async function blockedTui({kind='composite',entries=[blockingEntry],events=[enter,enter,back],result,retryResult,forceResult={finished:[blockingEntry.dispatchId],skipped:[],residualPaths:[]},forceError,prepareError,uninstall=false,columns=120}={}){
  const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
- const session=terminal([...(uninstall?[...down(2),enter,enter,{name:'up'},enter]:[enter,...down(11),enter]),...events],{columns});
+ const session=terminal([...(uninstall?[...down(2),enter,enter,{name:'up'},enter]:[enter,...down(10),enter]),...events],{columns});
  const requests=[],preparations=[],executions=[],forces=[],order=[];let busy=false;
  session.setBusy=value=>{busy=value;};
  const blocked=result??{code:1,results:[],error:Object.assign(Error('Active dispatches block this operation'),{blockingDispatches:entries})};
@@ -363,7 +363,7 @@ test('install goes straight to diagram',async()=>{
  const{runTui}=await load(),session=terminal([enter,back,back]);
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[]}});
  assert.deepEqual(session.screens.map(s=>s.title),['ARC','Configure','ARC']);
- assert.match(session.screens[1].rows.join('\n'),/┌─ > Scouter/);assert.ok(session.screens[1].rows.some(row=>row.startsWith('Apply - ')));assert.equal(session.closed,true);
+ assert.match(session.screens[1].rows.join('\n'),/┏━ > Scouter/);assert.ok(session.screens[1].rows.some(row=>row.startsWith('Apply — ')));assert.equal(session.closed,true);
 });
 
 test('idle Escape uses home control signal from all interface screens',async()=>{const{createTuiInterface}=await load();for(const mode of ['menu','text','page']){const ui=createTuiInterface(terminal([back]));await assert.rejects(()=>ui[mode]('Task',mode==='text'?'100':['One']),{code:'ARC_TUI_HOME'});}assert.equal(await createTuiInterface(terminal([back])).menu('ARC',['Exit'],{backLabel:'exit'}),null);});
@@ -372,9 +372,9 @@ test('Status preparation failure shows a note without exposing Apply or executin
 });
 test('all screen types use contextual compact hints while retaining existing navigation',async()=>{
  const{createTuiInterface}=await load();const session=terminal([back,back,back,back,back]);const ui=createTuiInterface(session);
- for(const action of [()=>ui.menu('Configure',['Configure','Status']),()=>ui.text('Maximum total subagents','100'),()=>ui.page('Result',['Exit code: 0']),()=>ui.page('Operation unavailable',['fixture failure'])])await assert.rejects(action,{code:'ARC_TUI_HOME'});await ui.busy(async()=>({code:0}));
+ for(const action of [()=>ui.menu('Configure',['Configure','Status']),()=>ui.text('Concurrent subagents','5'),()=>ui.page('Result',['Exit code: 0']),()=>ui.page('Operation unavailable',['fixture failure'])])await assert.rejects(action,{code:'ARC_TUI_HOME'});await ui.busy(async()=>({code:0}));
  const hints=Object.fromEntries(session.screens.map(screen=>[screen.title,screen.hint]));
- assert.equal(hints.Configure,'↑/↓: Select · Enter Continue · Esc Home');assert.equal(hints['Maximum total subagents'],'↑/↓: Select · Type/Paste Input · Backspace Delete · Enter Continue · Esc Home');assert.equal(hints.Result,'↑/↓: Scroll · Enter Back · Esc Home');assert.equal(hints['Operation unavailable'],'↑/↓: Scroll · Enter Back · Esc Home');assert.equal(hints.Working,'Ctrl+C Interrupt');
+ assert.equal(hints.Configure,'↑/↓ Select · Enter Continue · Esc Home');assert.equal(hints['Concurrent subagents'],'↑/↓ Select · Type/Paste Input · Backspace Delete · Enter Continue · Esc Home');assert.equal(hints.Result,'↑/↓ Scroll · Enter Back · Esc Home');assert.equal(hints['Operation unavailable'],'↑/↓ Scroll · Enter Back · Esc Home');assert.equal(hints.Working,'Ctrl+C Interrupt');
 });
 
 for(const ending of [enter,back])test('Status preserves ordered information and returns home without operations on '+ending.name,async()=>{
@@ -399,7 +399,7 @@ test('CLI uninstall status and error remain visible beside harness partial resul
 test('generic text Save returns edited string and Back returns null while editing selected actions',async()=>{const{createTuiInterface}=await load();const session=terminal([{name:'backspace'},{name:'paste',text:'€'},{name:'down'},{name:'text',text:'x'},{name:'backspace'},{name:'up'},enter]);assert.equal(await createTuiInterface(session).text('Input','12'),'1€');assert.deepEqual(session.screens[0].rows,['12','','Save','Back','']);assert.equal(session.screens[0].selected,2);assert.ok(session.screens.every(screen=>['Save','Back'].includes(screen.rows[screen.selected])));const cancel=terminal([{name:'down'},{name:'text',text:'discard'},enter]);assert.equal(await createTuiInterface(cancel).text('Input','old'),null);assert.equal(cancel.screens.at(-1).selected,3);assert.equal(cancel.screens.at(-1).rows[cancel.screens.at(-1).selected],'Back');});
 test('Backspace on menu and page never navigates',async()=>{const{createTuiInterface}=await load();for(const mode of ['menu','page']){const session=terminal([{name:'backspace'},enter]);assert.equal(await createTuiInterface(session)[mode]('Task',['One']),mode==='menu'?0:true);assert.equal(session.screens.length,2);}});
 test('viewport menu window follows selected action on resize without dropping required information',async()=>{const{createTuiInterface}=await load();const{renderScreen}=await import('../../lib/tui/render.mjs');const session=terminal([...down(11),enter]);session.viewport=()=>({columns:100,rows:9});session.render=s=>{session.screens.push(s);return renderScreen(s,session.viewport());};assert.equal(await createTuiInterface(session).menu('Menu',Array.from({length:12},(_,i)=>'Action '+i)),11);assert.equal(session.screens.at(-1).rows.at(-1),'Action 11');assert.ok(session.screens.at(-1).position);});
-test('input Save returns to Configure without preparing or executing an install',async()=>{const{runTui}=await load();const session=terminal([enter,...down(9),enter,{name:'backspace'},{name:'backspace'},{name:'backspace'},{name:'text',text:'42'},enter,back,back]);let prepares=0,executes=0;await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{prepares++;return{kind:'install'};},executeOperation:async()=>{executes++;return{code:0,results:[]};}}});assert.equal(prepares,0);assert.equal(executes,0);assert.ok(session.screens.some(s=>s.title==='Configure'&&s.rows.some(row=>/^Total subagents +42$/.test(row))));assert.equal(session.screens.filter(s=>s.title==='Working').length,0)});
+test('input Save returns to Configure without preparing or executing an install',async()=>{const{runTui}=await load();const session=terminal([enter,...down(9),enter,{name:'backspace'},{name:'text',text:'42'},enter,back,back]);let prepares=0,executes=0;await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{prepares++;return{kind:'install'};},executeOperation:async()=>{executes++;return{code:0,results:[]};}}});assert.equal(prepares,0);assert.equal(executes,0);assert.ok(session.screens.some(s=>s.title==='Configure'&&s.rows.some(row=>/^Concurrent subagents +42$/.test(row))));assert.equal(session.screens.filter(s=>s.title==='Working').length,0)});
 
 test('idle Escape reaches home from every nested lifecycle screen without executing prepared actions',async()=>{
  const{runTui}=await load(),{fileURLToPath}=await import('node:url'),packageRoot=fileURLToPath(new URL('../../',import.meta.url));const scenarios=[
@@ -412,6 +412,11 @@ test('idle Escape reaches home from every nested lifecycle screen without execut
 
 test('common Back follows the last action without a spacer',async()=>{const{createTuiInterface}=await load();for(const events of [[...down(2),enter],[{name:'up'},enter]]){const session=terminal(events),rows=['One','Two'];assert.equal(await createTuiInterface(session).menu('Target',rows,{backRow:true}),null);assert.deepEqual(rows,['One','Two']);assert.deepEqual(session.screens.at(-1).rows,['One','Two','Back']);assert.ok(session.screens.every(s=>s.rows[s.selected]!==''));}const session=terminal([{name:'up'},{name:'up'},enter]);assert.equal(await createTuiInterface(session).menu('Target',['One','Two'],{backRow:true}),1);});
 test('interface exposes only menu text page busy and renderer has no confirmation contract',async()=>{const{createTuiInterface}=await load();assert.deepEqual(Object.keys(createTuiInterface(terminal([]))).sort(),['busy','menu','page','text']);});
+test('ordinary page renders its compact row position',async()=>{
+ const{createTuiInterface}=await load(),session=terminal([enter]);
+ assert.equal(await createTuiInterface(session).page('Result',['One','Two','Three']),true);
+ assert.equal(session.screens[0].position,'1-3/3');
+});
 test('ordinary page scrolls wraps escaped text and Enter returns without Back rows',async()=>{const{createTuiInterface}=await load();const session=terminal([...down(50),enter]);session.viewport=()=>({columns:24,rows:8});assert.equal(await createTuiInterface(session).page('Result',['note\x1b[2J',...Array.from({length:20},(_,i)=>'row'+i)]),true);assert.ok(session.screens.some(s=>s.rows.includes('row19')));assert.ok(session.screens.every(s=>!s.rows.includes('Back')));assert.ok(session.screens[0].rows.includes('note\\x1b[2J'));});
 
 for(const platform of [0,1])test('Settings target '+platform+' executes only settings once',async()=>{const{runTui}=await load();const session=terminal([...down(2),enter,...down(platform),enter,{name:'up'},enter,enter,back]);const prepared={kind:'uninstall'};let preparations=0,executions=0;await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async(c,o)=>{preparations++;assert.deepEqual(o,{kind:'uninstall',target:['claude','codex'][platform],removeCli:false});return prepared;},executeOperation:async(c,p)=>{executions++;assert.equal(p,prepared);return{code:0,results:[]};}}});assert.equal(preparations,1);assert.equal(executions,1);assert.deepEqual(session.screens.find(s=>s.title==='Uninstall').rows,['Claude','Codex','Gemini  (not installed)','Grok  (not installed)','Everything (incl. CLI)','Back']);assert.ok(session.screens.some(s=>s.rows[0]===`Remove ARC from ${['Claude','Codex'][platform]}?`&&s.rows.includes('Remove')));assert.ok(!session.screens.some(s=>s.rows.includes('Both targets')));});
@@ -422,17 +427,17 @@ test('concise lifecycle result rows preserve diagnostics without rollback',async
 test('custom editor keeps long model choices selectable at 40 columns',async()=>{
  const model='fixture-'+('x'.repeat(200)),catalog={platform:'codex',pairs:[{model,effort:'medium'}]};let calls=0;
  const result=await selectCatalogPair({roleName:'Scouter',current:{model,effort:'medium'},catalog,ui:{menu:async(title,rows,options)=>{
-  calls++;const state={selected:0,columns:40,rows:18},body=options.renderBody(state);assert.equal(renderScreen({title,rows:body.rows,notices:body.notices,selected:body.selected,compactFooter:body.compactFooter},{columns:40,rows:18}).selectionEnabled,true);let detail='';for(let page=0;page<body.detailPages;page++){const frame=options.renderBody(state);detail+=frame.notices.slice(0,frame.notices.findIndex(row=>row.startsWith('←/→: Details'))).join('');options.onHorizontal({...state,direction:'right'});}assert.ok(detail.includes(model));return 0;
+  calls++;const state={selected:0,columns:40,rows:18},body=options.renderBody(state);assert.equal(renderScreen({title,rows:body.rows,notices:body.notices,selected:body.selected,compactFooter:body.compactFooter},{columns:40,rows:18}).selectionEnabled,true);let detail='';for(let page=0;page<body.detailPages;page++){const frame=options.renderBody(state);detail+=frame.notices.slice(0,frame.notices.findIndex(row=>row.startsWith('←/→ Details'))).join('');options.onHorizontal({...state,direction:'right'});}assert.ok(detail.includes(model));return 0;
  },page:async()=>assert.fail('unexpected page')}});assert.deepEqual(result,{model,effort:'medium'});assert.equal(calls,2);
 });
 
 test('TUI role selection prepares only role pairs and keeps environment secrets off screen',async()=>{
- const {runTui}=await load(),secret='fixture-sensitive-key',session=terminal([enter,...down(11),enter,enter,back]);let prepared;
+ const {runTui}=await load(),secret='fixture-sensitive-key',session=terminal([enter,...down(10),enter,enter,back]);let prepared;
  await runTui({session,context:{packageRoot:fileURLToPath(new URL('../../',import.meta.url)),env:{PATH:fixturePath,ANTHROPIC_API_KEY:secret}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async(_context,options)=>{prepared=options;return{kind:'install',plans:[]};},executeOperation:async()=>({code:0,results:[]})}});
  assert.equal(Object.keys(prepared.roles).length,6);assert.doesNotMatch(JSON.stringify(prepared),/fixture-sensitive-key/);assert.doesNotMatch(JSON.stringify(session.screens),/fixture-sensitive-key/);
 });
 for(const firstCode of [0,1])test('role draft '+(firstCode?'survives failed execution':'is cleared after successful execution'),async()=>{
- const {runTui}=await load();const events=[enter,enter,...down(2),{name:'left'},...down(1),enter,...down(11),enter,enter,enter,...down(11),enter,enter,back];
+ const {runTui}=await load();const events=[enter,enter,...down(2),{name:'left'},...down(1),enter,...down(10),enter,enter,enter,...down(10),enter,enter,back];
  const session=terminal(events),prepared=[];let executed=0;
  const statuses=[{platform:'gemini',state:'absent',cliVersion:{reason:'cli_not_found'}}];
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>statuses,prepareOperation:async(_c,options)=>{prepared.push(structuredClone(options));return{kind:'install',plans:[]};},executeOperation:async()=>({code:executed++===0?firstCode:0,results:[]})}});
@@ -452,12 +457,13 @@ test('diagram idle frames blink only the focused border while keeping its label'
  const editing=runInstallFlow({ui:createTuiInterface(session),statuses:[],draft:{roles,hosts:['codex']},installState:{mode:'standalone',platforms:[]},loadCatalog:async()=>({status:'ready',catalog:{platform:'codex',pairs:[{model:'model-a',effort:'high'}]}})});
  await new Promise(resolve=>setTimeout(resolve,700));resolveEvent(back);await assert.rejects(editing,{code:'ARC_TUI_HOME'});
  assert.ok(session.screens.length>=2);assert.ok(times[1]-times[0]>=550&&times[1]-times[0]<1000);
- const [first,second]=session.screens.map(screen=>screen.rows);assert.match(first[0],/Scouter/);assert.match(second[0],/Scouter/);assert.notEqual(first[0],second[0]);assert.deepEqual(first.slice(5),second.slice(5));for(let row=1;row<=3;row++){assert.equal(first[row].slice(1,22),second[row].slice(1,22));assert.equal(first[row].slice(24),second[row].slice(24));}
+ const [first,second]=session.screens.map(screen=>screen.rows);assert.match(first[0],/^┏━ > Scouter/);assert.deepEqual(first,second);
+ assert.deepEqual(session.screens[0].rowSpans,session.screens[1].rowSpans);
 });
 test('diagram role focus hides the outer selection line but remains selectable',async()=>{
  const {runTui}=await load(),session=terminal([enter,enter,back,back]);session.render=screen=>{session.screens.push(screen);return renderScreen(screen,session.viewport());};
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[]}});
- const screen=session.screens.find(item=>item.title==='Configure'),rendered=renderScreen(screen,session.viewport());assert.equal(rendered.selectionEnabled,true);assert.ok(!rendered.styles.some(style=>style.color==='selected'));assert.match(rendered.text,/┌─ > Scouter/);assert.doesNotMatch(rendered.text,/^> /m);assert.ok(session.screens.some(item=>item.title==='Scouter'));
+ const screen=session.screens.find(item=>item.title==='Configure'),rendered=renderScreen(screen,session.viewport());assert.equal(rendered.selectionEnabled,true);assert.ok(!rendered.styles.some(style=>style.color==='selected'));assert.match(rendered.text,/┏━ > Scouter/);assert.doesNotMatch(rendered.text,/^> /m);assert.ok(session.screens.some(item=>item.title==='Scouter'));
 });
 
 test('Status shows Available, Not Available and Unauthorized labels',async()=>{
@@ -476,7 +482,7 @@ test('uninstall confirmation during composite adds the turn-off line and switch 
 });
 
 for(const lookup of ['default','missing','throws','unverified'])test('state lookup '+lookup+' keeps diagram usable and blocks unverified Apply',async()=>{
- const {runTui}=await load(),session=terminal([enter,...down(11),enter,back,...down(1),enter,back,back]);
+ const {runTui}=await load(),session=terminal([enter,...down(10),enter,back,...down(1),enter,back,back]);
  const services={collectStatus:async()=>[],prepareOperation:async(_context,request)=>{assert.deepEqual(request,{kind:'update'});return statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false});},executeOperation:async()=>assert.fail('unverified cannot execute')};
  if(lookup==='missing')services.currentInstallState=undefined;
  if(lookup==='throws')services.currentInstallState=async()=>{throw Error('state inspection failed');};
@@ -490,7 +496,7 @@ test('unverified Apply lists real management residual paths without preparing',a
  const context=await compositeContext(t),home=targets(context).codex.home;
  const residualPaths=['arc-role-platform-routing.prepared.json','agents/arc-routing-tester.toml'].map(name=>join(home,name));
  mkdirSync(join(home,'agents'),{recursive:true});for(const filename of residualPaths)writeFileSync(filename,'{}');
- const {runTui}=await load(),session=terminal([enter,...down(11),enter,back,back]);let preparations=0;
+ const {runTui}=await load(),session=terminal([enter,...down(10),enter,back,back]);let preparations=0;
  assert.equal(await runTui({session,context,services:{collectStatus:async()=>[],prepareOperation:async()=>{preparations++;assert.fail('unverified cannot prepare');},executeOperation:async()=>assert.fail('unverified cannot execute')}}),0);
  assert.equal(preparations,0);
  assert.ok(session.screens.some(screen=>screen.title==='Configure'));
@@ -580,20 +586,20 @@ test('Status uses injected registry labels and display order for four platforms'
 });
 test('app loads current composite config and prepares diagram snapshot under busy',async()=>{
  const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
- const session=terminal([enter,...down(11),enter,enter,back]),catalogLoads=[],prepared=[];let configLoads=0,busy=false;
+ const session=terminal([enter,...down(10),enter,enter,back]),catalogLoads=[],prepared=[];let configLoads=0,busy=false;
  session.setBusy=value=>{busy=value;};
  const code=await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'composite',platforms:['claude','codex'],anchor:'claude'}),collectStatus:async()=>['codex','claude'].map(platform=>({platform,state:'installed',authentication:{authStatus:'authenticated'},cliVersion:{version:'1.0.0'}})),readCompositeConfig:async()=>{configLoads++;return {version:2,revision:'saved',platforms:['claude','codex'],roles};},loadCatalog:async platform=>{catalogLoads.push(platform);return {status:'ready',catalog:{platform,pairs:[{model:platform==='codex'?'gpt-6-luna':'sonnet',effort:'high'}]}};},prepareOperation:async(context,options)=>{assert.equal(busy,true);assert.ok(context.signal);prepared.push(options);return{kind:'composite',options};},executeOperation:async(_context,operation)=>{assert.equal(busy,true);assert.equal(operation.options,prepared[0]);return{code:0,results:[]};}}});
  assert.equal(code,0);assert.equal(configLoads,1);assert.deepEqual([...catalogLoads].sort(),['claude','codex']);assert.equal(prepared.length,1);assert.equal(prepared[0].target,'composite');assert.deepEqual(prepared[0].config.roles,roles);assert.deepEqual(prepared[0].platforms,['claude','codex']);
 });
 
 test('menu uses the checklist navigation hint',async()=>{
- const{createTuiInterface}=await load(),session=terminal([enter]);assert.equal(await createTuiInterface(session).menu('Hosts',['Claude'],{hint:'checklist'}),0);assert.equal(session.screens[0].hint,'↑/↓: Select · Enter Toggle · Esc Home');
+ const{createTuiInterface}=await load(),session=terminal([enter]);assert.equal(await createTuiInterface(session).menu('Hosts',['Claude'],{hint:'checklist'}),0);assert.equal(session.screens[0].hint,'↑/↓ Select · Enter Toggle · Esc Home');
 });
 for(const wordmark of [false,true])test('menu frame ticks preserve an independent blink period with wordmark '+wordmark,async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const{createTuiInterface}=await load(),session=terminal([]),states=[];let resolveEvent;session.frameMs=80;session.motion=true;session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});
  const result=createTuiInterface(session).menu('Controls',['Language'],{wordmark,onHorizontal(){},refreshMs:200,renderBody:state=>{states.push(state);return{rows:['Language'],selected:0};}});
  for(let tick=0;tick<5;tick++){t.mock.timers.tick(80);await new Promise(resolve=>setImmediate(resolve));}
- resolveEvent(enter);assert.equal(await result,0);assert.deepEqual(states.map(({frame})=>frame),[0,1,2,3,4,5]);assert.deepEqual(states.map(({blink})=>blink),[true,true,true,false,false,true]);assert.deepEqual(states[0],{selected:0,blink:true,frame:0,columns:120,rows:40});
+ resolveEvent(enter);assert.equal(await result,0);assert.deepEqual(states.map(({frame})=>frame),[0,1,2,3,4,5]);assert.deepEqual(states.map(({blink})=>blink),[true,true,true,false,false,true]);assert.deepEqual(states[0],{selected:0,blink:true,frame:0,columns:120,rows:40,motion:true});
 });
 for(const motion of [undefined,false])test('horizontal controls stay static without motion '+motion,async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const{createTuiInterface}=await load(),session=terminal([]),states=[];let resolveEvent;session.frameMs=80;session.motion=motion;session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});
@@ -719,14 +725,13 @@ test('status settings rows share the platform and Version value column',async()=
   'Installed on           Claude',
   'Run mode               Full Auto',
   'Language               Korean',
-  'Total subagents        100',
   'Concurrent subagents   5',
   '',
   'Claude                 Available',
   '',
   'Version                0.4.2 → 0.4.3'
  ]);
- assert.deepEqual(display.infoTones,[undefined,undefined,undefined,undefined,undefined,undefined,'platform-status',undefined,undefined]);
+ assert.deepEqual(display.infoTones,[undefined,undefined,undefined,undefined,undefined,'platform-status',undefined,undefined]);
 });
 test('status settings mark only differing values as mixed',async()=>{
  const {statusInfo}=await import('../../lib/tui/mode.mjs');
@@ -735,8 +740,8 @@ test('status settings mark only differing values as mixed',async()=>{
   {platform:'claude',state:'installed',settings:{runMode:'supervised',language:'en',limits:{max_total_subagents:100,max_concurrent_subagents:5}}},
   {platform:'codex',state:'installed',settings:{runMode:'full-auto',language:'en',limits:{max_total_subagents:80,max_concurrent_subagents:5}}}
  ];
- assert.deepEqual(statusInfo(state,statuses).info.slice(1,6),[
-  'Run mode               mixed','Language               English','Total subagents        mixed','Concurrent subagents   5',''
+ assert.deepEqual(statusInfo(state,statuses).info.slice(1,5),[
+  'Run mode               mixed','Language               English','Concurrent subagents   5',''
  ]);
 });
 test('status settings ignore incomplete and absent platforms',async()=>{
@@ -748,8 +753,8 @@ test('status settings ignore incomplete and absent platforms',async()=>{
   {platform:'codex',state:'incomplete',settings},
   {platform:'gemini',state:'absent',settings}
  ];
- assert.deepEqual(statusInfo(state,statuses).info.slice(1,6),[
-  'Run mode               Supervised','Language               English','Total subagents        100','Concurrent subagents   5',''
+ assert.deepEqual(statusInfo(state,statuses).info.slice(1,5),[
+  'Run mode               Supervised','Language               English','Concurrent subagents   5',''
  ]);
 });
 test('statusInfo aligns Version with platform labels',async()=>{

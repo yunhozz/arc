@@ -12,9 +12,12 @@ Use visuals when they materially help design discussion or verification. Orchest
 - Verify actual browser/preview capability; NEVER assume platform preview support.
 - Use an available authorized local/browser flow only within Orchestrator scope.
 - Separate preview artifacts from user files, record side effects and preserve unrelated work. Report unavailable capability without claiming visual verification.
+- Preview location: pass `vc` under the host-provided session temporary directory as `--project-dir`; without one, use an OS temporary directory outside the repository and worktree, or run without `--project-dir`. Use a location inside the repository only when the user explicitly chooses it, then follow the upstream `.gitignore` guidance.
+- If bash or node cannot run, continue with text sketches and tell the user in one line; DO NOT change permissions or the sandbox.
+- NEVER commit mockup files; record decisions in the spec.
 - NEVER expose secrets or publish previews without authorization.
 
-1. Architect returns a useful visual question, reason, options, user decision and complete content draft; no screen writing, server/browser operation or approval request.
+1. At the first moment a screen, layout, flow or shape the user will see becomes a user decision, Architect MUST return a visual question (just in time, not in advance) with reason, options, user decision and complete content draft; no screen writing, server/browser operation or approval request.
 2. Orchestrator offers in a separate message when visuals clarify the question, then waits for acceptance. After refusal, continue in text without reoffering unless the user raises it.
 3. After acceptance, decide per question. A UI topic or companion consent does not route every question to a browser.
 4. Orchestrator owns guide, server/browser, paths, live-session checks, complete keyed URL, screens/session state, feedback/events and cleanup. Clear stale screens when returning to text. Check the server before display. After replies, terminal text is primary and events supplemental.

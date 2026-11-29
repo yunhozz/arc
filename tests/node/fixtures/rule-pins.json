@@ -22,7 +22,7 @@
         "claude",
         "codex"
       ],
-      "text": "Before the first specialist creation; capacity, reservations, cumulative ledger",
+      "text": "Before the first specialist creation; capacity, reservations, active ledger",
       "origin": [
         "tests/node/instruction-layout.test.mjs:13"
       ]
@@ -533,7 +533,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Converse through Orchestrator under planning.md's design conversation: each response is exactly one of one question, 2–3 approaches with a recommendation and a selection question, one design section with a confirmation question, or the final design (on the Architectural path, the start summary) with context, Spike/Bounded/Architectural path, options, tradeoffs, criteria and assumptions. Split each response into a user message, which Orchestrator relays unchanged, and Orchestrator notes. Ask one question at a time only when the answer changes the outcome and is not already answered; otherwise state your judgment and reason. Ask an open question about the user's reason before offering options. For a clear request, the first response MAY be a short design for approval; when the user says to proceed, stop asking and list the remaining author judgments. Each call carries a new user answer, relayed verbatim with any Orchestrator interpretation marked, or new evidence; without progress, return the blocked criterion, observed facts and needed decision as a hold. The same Architect continues while role, context and source remain valid; conversation responses use no correction opportunity, and only the final design receives Orchestrator's one consolidated correction. Before the final design or Architectural start summary, build a decision inventory classifying each item as user decision, author judgment or already answered, mark every file or contract change or no change (reason) without ambiguous scope wording, and attach the author-judgment list.",
+      "text": "Converse through Orchestrator under planning.md's design conversation: each response is exactly one of one question, 2–3 approaches with a recommendation and a selection question, one design section with a confirmation question, or the final design (on the Architectural path, the start summary) with context, Spike/Bounded/Architectural path, options, tradeoffs, criteria and assumptions. Split each response into a user message, which Orchestrator relays unchanged, and Orchestrator notes. Ask one question at a time only when the answer changes the outcome and is not already answered; otherwise state your judgment and reason. Ask an open question about the user's reason before offering options. Only when no choice is open, one reasonable approach exists and the reason the others do not fit fits in one line, the first response MAY be a short design for approval (Architectural: a short start summary); when the user says to proceed, stop asking and list the remaining author judgments. Each call carries a new user answer, relayed verbatim with any Orchestrator interpretation marked, or new evidence; without progress, return the blocked criterion, observed facts and needed decision as a hold. The same Architect continues while role, context and source remain valid; conversation responses use no correction opportunity, and only the final design receives Orchestrator's one consolidated correction. Before the final design or Architectural start summary, build a decision inventory classifying each item as user decision, author judgment or already answered, mark every file or contract change or no change (reason) without ambiguous scope wording, and attach the author-judgment list.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:115"
       ]
@@ -1065,7 +1065,7 @@
         "codex",
         "claude"
       ],
-      "text": "Read limits before first creation and maintain cumulative ledger/reservations.",
+      "text": "Read limits before first creation and maintain active ledger/reservations.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:19",
         "tests/node/fixtures/instruction-contracts.json:131"
@@ -5469,7 +5469,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Start summary: when the [design conversation](planning.md#design-conversation) ends, the Architect returns a short start summary instead of a final design: scope to change, user decisions, author judgments, already-answered items, open checks, path/depth/risk judgment, document set with planned relative paths, and every file or contract marked change or no change (reason).",
+      "text": "Start summary: when the [design conversation](planning.md#design-conversation) ends, the Architect returns a short start summary instead of a final design: scope to change, user decisions, author judgments, already-answered items, open checks, path/depth/risk judgment, selected approach and the user's selection basis (or, on the short path, the one-line reason the others do not fit), document set with planned relative paths, and every file or contract marked change or no change (reason).",
       "origin": [
         "tests/test_arc_policy.py:1878",
         "tests/test_arc_policy.py:1931"
@@ -7597,7 +7597,7 @@
         "claude",
         "codex"
       ],
-      "text": "ARC enforces the bridge limits at `prepare-dispatch`: active bridge dispatches (`reserved`, `starting`, `running`, `unknown`) MUST NOT exceed `max_concurrent_subagents` of the installed `limits.toml`, and the bridge dispatches created per workflow MUST NOT exceed `max_total_subagents`. `resume` rechecks only `max_concurrent_subagents`; it does not increase the cumulative count.",
+      "text": "ARC enforces the bridge limit at `prepare-dispatch`: active bridge dispatches (`reserved`, `starting`, `running`, `unknown`) MUST NOT exceed `max_concurrent_subagents` of the installed `limits.toml`. `resume` rechecks `max_concurrent_subagents`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:276"
       ]
@@ -8703,10 +8703,12 @@
       "category": "approval",
       "doc": "planning",
       "platforms": [
+        "claude",
         "codex",
-        "claude"
+        "gemini",
+        "grok"
       ],
-      "text": "Orchestrator saves and reviews it against the fixed checklist: scope/evidence; targets/ownership/paths; policy/conflicts; task boundaries/dependencies/criteria; checks/evidence/holds; roles/approval/commit boundaries; completeness; inventory/scope notation (final design, Architectural start summary and Architectural spec: complete [decision inventory](planning.md#decision-inventory); every document: every file or contract marked change or no change (reason), no ambiguous scope wording).",
+      "text": "Orchestrator saves and reviews it against the fixed checklist: scope/evidence; targets/ownership/paths; policy/conflicts; task boundaries/dependencies/criteria; checks/evidence/holds; roles/approval/commit boundaries; completeness; builder check (Architectural spec: performed when needed under [builder check](planning.md#builder-check), or its skip reason recorded); inventory/scope notation (final design, Architectural start summary and Architectural spec: complete [decision inventory](planning.md#decision-inventory); every document: every file or contract marked change or no change (reason), no ambiguous scope wording).",
       "origin": [
         "tests/test_arc_policy.py:464"
       ]
@@ -9332,7 +9334,7 @@
         "gemini",
         "grok"
       ],
-      "text": "; roles/approval/commit boundaries; completeness; inventory/scope notation (final design, Architectural start summary and Architectural spec: complete [decision inventory](planning.md#decision-inventory); every document: every file or contract marked change or no change (reason), no ambiguous scope wording).",
+      "text": "; roles/approval/commit boundaries; completeness; builder check (Architectural spec: performed when needed under [builder check](planning.md#builder-check), or its skip reason recorded); inventory/scope notation (final design, Architectural start summary and Architectural spec: complete [decision inventory](planning.md#decision-inventory); every document: every file or contract marked change or no change (reason), no ambiguous scope wording).",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9392,7 +9394,7 @@
         "gemini",
         "grok"
       ],
-      "text": "4. Short path and opt-out: when the request is clear enough, the first response MAY carry a short design and ask for approval (Architectural: a short start summary and ask for start confirmation). When the user says to just proceed, stop asking, decide the remaining items as author judgments and list them in the final design or start summary.",
+      "text": "4. Short path and opt-out: only when no choice is open, one reasonable approach exists and the reason the others do not fit fits in one line, the first response MAY carry a short design and ask for approval (Architectural: a short start summary and ask for start confirmation). The short path is separate from difficulty levels. When the user says to just proceed, stop asking, decide the remaining items as author judgments and list them in the final design or start summary.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9661,7 +9663,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Design, spec and plan stages remain separately ordered: Architectural plan drafting starts only after the spec is saved, reviewed and revised and its reviewed path, version and SHA-256 are fixed; NEVER draft spec and plan concurrently.",
+      "text": "Design, spec and plan stages remain separately ordered: Architectural plan drafting starts only after the spec is saved, reviewed and revised, including Orchestrator's builder check when needed, and its reviewed path, version and SHA-256 are fixed; NEVER draft spec and plan concurrently.",
       "origin": [
         "tests/test_arc_policy.py:1677",
         "tests/test_arc_policy.py:467"
@@ -9806,7 +9808,7 @@
         "gemini",
         "grok"
       ],
-      "text": "8. Full Auto: under [Full Auto](#full-auto-run-mode), Orchestrator records answers decidable within the original request as auto-decisions and sends only questions that need a new decision to the user; [approval.run-mode] limits apply unchanged.",
+      "text": "8. Full Auto: under [Full Auto](planning.md#full-auto-run-mode), Orchestrator records answers decidable within the original request as auto-decisions and sends only questions that need a new decision to the user; [approval.run-mode] limits apply unchanged.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -12836,6 +12838,246 @@
       "text": "Before drafting-role dispatch, evaluate F1–F8 direct-path eligibility, Small eligibility (difficulty levels) and Bounded plan-omission eligibility independently.",
       "origin": [
         "arc-difficulty-tiers:F-M2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-886",
+      "doc": "limits",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Require `version = 2` and a positive safe-integer `max_concurrent_subagents`; a `version = 1` file with exactly `max_total_subagents` and `max_concurrent_subagents` is also valid, and its `max_total_subagents` is ignored. The installation default is `5`. Total creation is unlimited.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#A.7.4"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-887",
+      "doc": "limits",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- A follow-up or resume using the same instance needs no new reservation; fresh instances, new-instance retries and replacements each need a concurrency reservation.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#A.7.4"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-888",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Approach selection: when a choice is open, show 2–3 approaches in a separate response with a recommendation and a selection question. DO NOT write a document that assumes an approach before the user selects it.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-889",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For Architectural specs, Orchestrator's [builder check](planning.md#builder-check) during save and review when needed.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-890",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When an approach choice was open and no user selection is recorded, Orchestrator does not request start confirmation and first obtains the approach-selection response.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-891",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Otherwise skip it and record \"builder check skipped: <one-line reason>\" in the spec's decision record.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.4"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-892",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator performs it itself and assigns no other role or subagent.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.4"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-893",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The round happens once; DO NOT repeat the builder check.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.4"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-894",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "DO NOT send a drafting brief that requires a complete spec before the open approach selection and start confirmation (Bounded: design approval), a finished document containing the approach comparison, or a design that assumes an approach the user has not selected.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.3"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-895",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Architect receiving such a brief points out the order violation and returns the next design conversation response in order.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.3"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-896",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Mappings: builder check → Orchestrator rereads the saved spec as that builder during save and review when needed (upstream \"read the document as that builder yourself\"), [planning.md#builder-check](planning.md#builder-check); visual companion → [arc-visual-companion.md](arc-visual-companion.md); design conversation order → [planning.md#design-conversation](planning.md#design-conversation).",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-897",
+      "doc": "arc-visual-companion",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "1. At the first moment a screen, layout, flow or shape the user will see becomes a user decision, Architect MUST return a visual question (just in time, not in advance) with reason, options, user decision and complete content draft; no screen writing, server/browser operation or approval request.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-898",
+      "doc": "arc-visual-companion",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- Preview location: pass `vc` under the host-provided session temporary directory as `--project-dir`; without one, use an OS temporary directory outside the repository and worktree, or run without `--project-dir`. Use a location inside the repository only when the user explicitly chooses it, then follow the upstream `.gitignore` guidance.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-899",
+      "doc": "arc-visual-companion",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- If bash or node cannot run, continue with text sketches and tell the user in one line; DO NOT change permissions or the sandbox.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-900",
+      "doc": "arc-visual-companion",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- NEVER commit mockup files; record decisions in the spec.",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-901",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "At the first moment a screen, layout, flow or shape the user will see becomes a user decision, return a visual question in the response body with",
+      "origin": [
+        "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
       ],
       "category": "role-boundary"
     }

@@ -212,7 +212,43 @@ test('agent role badge sits alone on the first line', () => {
   assert.doesNotMatch(plain,/\x1b\[[0-9;]*m/);
   const lines = renderHuman(input,{...options,color:true}).split('\n');
   assert.ok(lines[0].endsWith('\x1b[1;38;5;231;48;5;98m PLANNER \x1b[0m'));
-  assert.equal(lines[1],' '.repeat(25) + '\x1b[32mhello\x1b[0m');
+  assert.equal(lines[1],' '.repeat(25) + '\x1b[97mhello\x1b[0m');
+});
+const modelHeader = {kind:'agent', role:'planner', platform:'codex',
+  headerModel:'gpt-6.2-sol', headerEffort:'medium', text:'hi'};
+
+test('agent role header shows the model and optional effort', () => {
+  for (const [fields, suffix] of [
+    [{}, ' - GPT 6.2 Sol (medium)'],
+    [{headerEffort:undefined}, ' - GPT 6.2 Sol'],
+    [{headerModel:undefined}, ''],
+    [{headerModel:'gpt-6.2-\x1b[31mso\x07l\x1b[0m'}, ' - GPT 6.2 Sol (medium)'],
+  ]) {
+    assert.equal(renderHuman({...modelHeader,...fields},options).slice(16), `AGENT    PLANNER${suffix}\n                         hi`);
+  }
+});
+
+test('agent header paints the model suffix dim after the badge', () => {
+  const header = renderHuman(modelHeader,{...options,color:true}).split('\n')[0];
+  assert.ok(header.endsWith('\x1b[1;38;5;231;48;5;98m PLANNER \x1b[0m\x1b[2m - GPT 6.2 Sol (medium)\x1b[0m'));
+});
+
+test('agent header clips the suffix to the remaining display columns', () => {
+  for (const [color, expected] of [[false,'PLANNER - GPT 6.2 S…'],[true,' PLANNER  - GPT 6.2…']]) {
+    const header = strip(renderHuman(modelHeader,{...options,color,width:45,wrap:true})).split('\n')[0];
+    assert.equal(header.slice(25),expected);
+  }
+});
+
+test('agent header omits the suffix below eight remaining columns', () => {
+  for (const [width, expected] of [[46,' ORCHESTRATOR '],[47,' ORCHESTRATOR  - GPT …']]) {
+    const header = strip(renderHuman({...modelHeader,role:'orchestrator'},{...options,color:true,width,wrap:true})).split('\n')[0];
+    assert.equal(header.slice(25),expected);
+  }
+});
+
+test('user header ignores model and effort fields', () => {
+  assert.equal(renderHuman({...modelHeader,kind:'user'},options).slice(16),'USER     hi');
 });
 test('ARC agent roles occupy only the first body line with a background badge', () => {
   for (const [role,name,badge] of arcRoles) for (const color of [false,true]) {
@@ -221,7 +257,7 @@ test('ARC agent roles occupy only the first body line with a background badge', 
     assert.equal(strip(out).slice(16,25), 'AGENT    ');
     if (color) {
       assert.ok(out.split('\n')[0].endsWith(`\x1b[${badge}m ${name} \x1b[0m`));
-      assert.ok(out.endsWith('\n' + ' '.repeat(25) + '\x1b[32ma\x1b[0m\n\n' + ' '.repeat(25) + '\x1b[32mb\x1b[0m'));
+      assert.ok(out.endsWith('\n' + ' '.repeat(25) + '\x1b[97ma\x1b[0m\n\n' + ' '.repeat(25) + '\x1b[97mb\x1b[0m'));
       assert.equal((out.match(/48;5;/g) ?? []).length,1);
     } else assert.doesNotMatch(out,/\x1b/);
   }
@@ -253,7 +289,7 @@ test('ARC agent role prefixes leave JSON role and message fields unchanged', () 
   }
 });
 test('tag colors follow the table and include the parenthesized part', () => {
-  const table = [[{kind:'user'},'1;97','USER'],[{kind:'prompt'},'1;35','PROMPT'],[{kind:'agent',role:'tester'},'32','AGENT'],
+  const table = [[{kind:'user'},'32','USER'],[{kind:'prompt'},'1;35','PROMPT'],[{kind:'agent',role:'tester'},'1;97','AGENT'],
     [{kind:'command'},'38;5;242','CMD'],[{kind:'command',exitCode:0},'38;5;242','CMD'],
     [{kind:'command',exitCode:1},'38;5;242','CMD'],[{kind:'command',exitCode:-1},'38;5;242','CMD'],
     [{kind:'file_change'},'33','EDIT'],[{kind:'file_create'},'38;5;69','CREATE'],[{kind:'file_delete'},'31','DELETE'],[{kind:'tool'},'38;5;101','TOOL'],[{kind:'spawn'},'38;5;141','SPAWN'],
@@ -279,7 +315,7 @@ test('gemini platform color', () => {
   assert.ok(renderHuman({...event,platform:'gemini'},{...options,color:true}).includes('\x1b[38;5;135mGEMINI\x1b[0m'));
 });
 test('body color matches tag color without attributes', () => {
-  const table = [[{kind:'user'},'97'],[{kind:'prompt'},'35'],[{kind:'agent'},'32'],
+  const table = [[{kind:'user'},'32'],[{kind:'prompt'},'35'],[{kind:'agent'},'97'],
     [{kind:'command'},'38;5;242'],[{kind:'command',exitCode:0},'38;5;242'],
     [{kind:'command',exitCode:1},'38;5;242'],[{kind:'command',exitCode:-1},'38;5;242'],
     [{kind:'file_change'},'33'],[{kind:'file_create'},'38;5;69'],[{kind:'file_delete'},'31'],[{kind:'tool'},'38;5;101'],[{kind:'spawn'},'38;5;141'],
@@ -314,9 +350,9 @@ test('message lines are colored per line with uncolored indentation', () => {
   }
   const lines = renderHuman({...event,kind:'agent',role:'implementer',text:'a\n\nb'}, {...options,color:true}).split('\n');
   const prefixLen = 25;
-  assert.equal(lines[1],' '.repeat(prefixLen) + '\x1b[32ma\x1b[0m');
+  assert.equal(lines[1],' '.repeat(prefixLen) + '\x1b[97ma\x1b[0m');
   assert.equal(lines[2],'');
-  assert.equal(lines[3],' '.repeat(prefixLen) + '\x1b[32mb\x1b[0m');
+  assert.equal(lines[3],' '.repeat(prefixLen) + '\x1b[97mb\x1b[0m');
   assert.equal(renderHuman(event,{...options,width:10,color:true}),renderHuman(event,{...options,width:10}));
 });
 

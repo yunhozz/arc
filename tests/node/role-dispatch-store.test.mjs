@@ -101,11 +101,27 @@ test('readHostLimits accepts serializeLimits output and comments, rejects unknow
   const home = await tmp(t), file = path.join(home, 'skills/arc/limits.toml');
   await fs.mkdir(path.dirname(file), {recursive: true});
   await fs.writeFile(file, serializeLimits({version: 1, max_total_subagents: 7, max_concurrent_subagents: 3}));
-  assert.deepEqual(readHostLimits(home), {maxTotal: 7, maxConcurrent: 3});
+  assert.deepEqual(readHostLimits(home), {maxConcurrent: 3});
   await fs.writeFile(file, '# header\n\nversion = 1\n# note\nmax_total_subagents = 9\nmax_concurrent_subagents = 2 # trailing\n');
-  assert.deepEqual(readHostLimits(home), {maxTotal: 9, maxConcurrent: 2});
-  for (const bad of ['version = 2\nmax_total_subagents = 9\nmax_concurrent_subagents = 2\n', 'version = 1\nmax_total_subagents = 9\nmax_concurrent_subagents = 2\nextra = 1\n', 'version = 1\nmax_total_subagents = 9\n', 'version = 1\nmax_total_subagents = 0\nmax_concurrent_subagents = 2\n', 'version = 1\nmax_total_subagents = x\nmax_concurrent_subagents = 2\n'])
-    { await fs.writeFile(file, bad); assert.throws(() => readHostLimits(home), bad); }
+  assert.deepEqual(readHostLimits(home), {maxConcurrent: 2});
+  await fs.writeFile(file, '# h\r\nversion = 1\r\nmax_total_subagents = 7\r\nmax_concurrent_subagents = 3\r\n');
+  assert.deepEqual(readHostLimits(home), {maxConcurrent: 3});
+  await fs.writeFile(file, '# h\r\nversion = 2\r\nmax_concurrent_subagents = 4\r\n');
+  assert.deepEqual(readHostLimits(home), {maxConcurrent: 4});
+  for (const bad of [
+    'version = 2\nmax_total_subagents = 9\nmax_concurrent_subagents = 2\n',
+    'version = 3\nmax_concurrent_subagents = 2\n',
+    'version = 1\nmax_concurrent_subagents = 2\n',
+    'version = 1\nmax_total_subagents = 0\nmax_concurrent_subagents = 2\n',
+    'version = 1\nmax_total_subagents = x\nmax_concurrent_subagents = 2\n',
+    'version = 2\nmax_concurrent_subagents = 2\nextra = 1\n',
+    'version = 2\nmax_concurrent_subagents = 2\nmax_concurrent_subagents = 3\n',
+    'version = 2\nmax_concurrent_subagents = 0\n',
+    'version = 2\nmax_concurrent_subagents = 9007199254740992\n',
+  ]) {
+    await fs.writeFile(file, bad);
+    assert.throws(() => readHostLimits(home), /Invalid limits file/, bad);
+  }
   await fs.rm(file); assert.throws(() => readHostLimits(home));
 });
 

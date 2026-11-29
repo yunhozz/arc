@@ -10,7 +10,8 @@ import {renderHuman, renderJson} from '../../lib/watch/render.mjs';
 import {readClaudeHead, createClaudeDiscovery} from '../../lib/watch/discover-claude.mjs';
 import {readCodexMeta} from '../../lib/watch/discover-codex.mjs';
 import {createDispatchIndex} from '../../lib/watch/dispatch.mjs';
-import {resolveDispatchStore} from '../../lib/watch/anchor-store.mjs';
+import * as anchorStore from '../../lib/watch/anchor-store.mjs';
+const {resolveDispatchStore} = anchorStore;
 import {GIT_ALLOWED} from '../../lib/watch/git.mjs';
 import {WATCH_KINDS} from '../../lib/watch/model.mjs';
 import {createPlatformRegistry, DEFAULT_PLATFORM_REGISTRY} from '../../lib/runtime/platform-registry.mjs';
@@ -50,7 +51,7 @@ test('watch ambiguous with two candidates', async t => {
 });
 
 function setup(t, options={}, kind='dir', dependencies={}) {
-  const {excluded=[],root,registry,extraHomes,...watchOptions}=options;
+  const {excluded=[],root,registry,extraHomes,modelSettings,...watchOptions}=options;
   const h = makeHomes(t), repo = path.join(h.root,'repo'), gcd=path.join(h.root,'git');
   fs.mkdirSync(repo);
   const cwd = fs.realpathSync(repo);
@@ -70,7 +71,7 @@ function setup(t, options={}, kind='dir', dependencies={}) {
     if (args[0]==='worktree') return roots.map(r=>`worktree ${r}\0\0`).join('');
     return args.includes('--show-toplevel')?(typeof gitTop==='function'?gitTop(dir):gitTop):gcd;
   };
-  const w=createWatcher({options:{platforms:['codex','claude'],tail:20,verbose:false,...watchOptions},homes:{codex:h.codexHome,claude:h.claudeHome,...extraHomes?.(h)},scope,git,now:()=>clock,registry,dependencies:{lstat,...dependencies}});
+  const w=createWatcher({options:{platforms:['codex','claude'],tail:20,verbose:false,...watchOptions},homes:{codex:h.codexHome,claude:h.claudeHome,...extraHomes?.(h)},scope,git,now:()=>clock,registry,modelSettings,dependencies:{lstat,...dependencies}});
   t.after(()=>w.close());
   const c=(id,lines=[msg('hello')],{origin='codex-tui',age=300000,cwd:dir=cwd,extra={},suffix=''}={})=>h.writeRollout(['2026','11','11'],`rollout-${id}.jsonl${suffix}`,[meta(id,dir,origin,extra),...lines],{mtime:clock-age});
   const cl=(id,lines,opts={})=>h.writeClaude(cwd.replace(/[^A-Za-z0-9]/g,'-'),id,lines??[cm(id,cwd)],{mtime:clock-300000,...opts});
@@ -89,6 +90,86 @@ function movingSetup(t,options={}) {
   return {...s,wt};
 }
 const move=(cwd,ts=TIME)=>({timestamp:iso(ts),type:'turn_context',payload:{cwd}});
+
+const testerChild = {parent_thread_id:'parent1234',depth:1,agent_role:'arc_tester'};
+const settings = (model, effort) => ({timestamp:iso(TIME),type:'event_msg',payload:{
+  type:'thread_settings_applied',thread_settings:{model,reasoning_effort:effort},
+}});
+const agentHeader = events => {
+  const agent = events.find(event=>event.kind==='agent');
+  assert.equal(agent?.role,'tester');
+  return [agent.headerModel, agent.headerEffort];
+};
+
+test('Codex agent headers prefer observed settings even without verbose output', async t => {
+  const s = setup(t, {modelSettings:{composite:{arc_tester:{platform:'codex',model:'fallback',effort:'low'}}}});
+  s.c('parent1234');
+  s.c('tester',[settings('gpt-6.2-sol','high'),msg('report',TIME,'AgentMessage')],{extra:testerChild});
+  const events = await s.w.start();
+  assert.equal(events.some(event=>event.kind==='settings'),false);
+  assert.deepEqual(agentHeader(events),['gpt-6.2-sol','high']);
+});
+
+for (const platform of ['codex','claude']) {
+  test(`agent header falls back to ${platform === 'codex' ? 'matching composite' : 'standalone for mismatched composite'} settings`, async t => {
+    const s = setup(t, {modelSettings:{
+      composite:{arc_tester:{platform,model:'composite-model',effort:'high'}},
+      standalone:{codex:{arc_tester:{model:'standalone-model',effort:'medium'}}},
+    }});
+    s.c('parent1234');
+    s.c('tester',[msg('report',TIME,'AgentMessage')],{extra:testerChild});
+    assert.deepEqual(agentHeader(await s.w.start()),platform === 'codex'
+      ? ['composite-model','high'] : ['standalone-model','medium']);
+  });
+}
+
+test('Claude agent headers combine its observed model with configured effort', async t => {
+  const s = setup(t, {modelSettings:{standalone:{claude:{arc_tester:{model:'sonnet',effort:'medium'}}}}});
+  s.cl('parent1234',undefined,{subagents:[{agentId:'tester',meta:{agentType:'arc-tester'},lines:[
+    {type:'assistant',timestamp:iso(TIME),message:{model:'claude-opus-5-5',content:[{type:'text',text:'report'}]}},
+  ]}]});
+  assert.deepEqual(agentHeader(await s.w.start()),['claude-opus-5-5','medium']);
+});
+
+test('settings observed outside the watched worktree still apply when the session returns', async t => {
+  const s = movingSetup(t, {verbose:true});
+  s.c('parent1234');
+  const file = s.c('tester',[],{extra:testerChild});
+  await s.w.start();
+  s.append(file,[move(s.wt),settings('gpt-6.2-sol','high')]);
+  assert.deepEqual(content(await s.w.tick()),[]);
+  s.append(file,[move(s.cwd),msg('report',TIME,'AgentMessage')]);
+  assert.deepEqual(agentHeader(await s.w.tick()),['gpt-6.2-sol','high']);
+});
+
+test('model settings load from the validated anchor and standalone homes', async t => {
+  const h = makeHomes(t), homes = {codex:h.codexHome,claude:h.claudeHome};
+  h.writeMarker('claude',h.claudeHome,h.codexHome);
+  const roles = ['scouter','architect','planner','implementer','tester','reviewer'].map(role=>`arc_${role}`);
+  const composite = {platform:'codex',model:'gpt-6.2-sol',effort:'high'};
+  fs.writeFileSync(path.join(h.codexHome,'arc-role-platform-routing.json'),JSON.stringify({
+    version:4,revision:'fixture',platforms:['claude','codex'],
+    roles:Object.fromEntries(roles.map(role=>[role,composite])),
+  }));
+  const skill = path.join(h.codexHome,'skills','arc');
+  fs.mkdirSync(skill,{recursive:true});
+  fs.writeFileSync(path.join(skill,'models.toml'),'version = 5\n' + roles.map(role=>
+    `[roles.${role}]\nmodel = "gpt-6.2-sol"\nmodel_reasoning_effort = "medium"\n`).join('\n'));
+  const loaded = await anchorStore.loadWatchModelSettings({homes});
+  assert.deepEqual(loaded.composite?.arc_tester,composite);
+  assert.deepEqual(loaded.standalone.codex?.arc_tester,{model:'gpt-6.2-sol',effort:'medium'});
+  assert.equal(loaded.standalone.claude,undefined);
+});
+
+test('malformed routing JSON and models TOML leave settings empty', async t => {
+  const h = makeHomes(t), homes = {codex:h.codexHome};
+  h.writeMarker('codex',h.codexHome);
+  fs.writeFileSync(path.join(h.codexHome,'arc-role-platform-routing.json'),'{broken');
+  const skill = path.join(h.codexHome,'skills','arc');
+  fs.mkdirSync(skill,{recursive:true});
+  fs.writeFileSync(path.join(skill,'models.toml'),'[broken');
+  assert.deepEqual(await anchorStore.loadWatchModelSettings({homes}),{composite:null,standalone:{}});
+});
 
 const claudeTool = (id,cwd,name,input) => ({timestamp:iso(TIME),type:'assistant',sessionId:id,cwd,
   message:{content:[{type:'tool_use',id:'call-'+name,name,input}]}});

@@ -63,8 +63,8 @@ test('effort detail resize guidance blocks Enter and preserves pending selection
 
 test('compact detail menu puts the pager below choices and keeps Back adjacent',async()=>{
  await selectCatalogPair({roleName:'Scouter',current:initial,catalog,ui:{menu:async(title,rows,options)=>{
-  assert.equal(title,'Model — Scouter');const body=options.renderBody({selected:0,columns:60,rows:20}),pagerRow=body.notices.find(row=>row.startsWith('←/→: Details '));
-  assert.ok(pagerRow);assert.equal(body.notices.at(-1),pagerRow);assert.equal(body.rows.includes(pagerRow),false);assert.equal(body.rows.at(-1),'Back');assert.notEqual(body.rows.at(-2),'');assert.equal(body.rows[body.selected],'model-a');
+  assert.equal(title,'Model — Scouter');const body=options.renderBody({selected:0,columns:60,rows:20}),pagerRow=body.notices.find(row=>row.startsWith('←/→ Details '));
+  assert.ok(pagerRow);assert.ok(body.notices.every(row=>!row.startsWith('←/→:')));assert.equal(body.notices.at(-1),pagerRow);assert.equal(body.rows.includes(pagerRow),false);assert.equal(body.rows.at(-1),'Back');assert.notEqual(body.rows.at(-2),'');assert.equal(body.rows[body.selected],'model-a');
   const back=options.renderBody({selected:rows.length,columns:60,rows:20});assert.equal(back.rows[back.selected],'Back');return null;
  },page:async()=>assert.fail('unexpected unavailable')}});
 });
@@ -265,7 +265,7 @@ for(const ending of ['escape','interrupt','eof','error'])test('role editor propa
  const {createTuiInterface}=await import('../../lib/tui/app.mjs'),before=structuredClone(editorCurrent),screens=[];
  const session={viewport:()=>({columns:100,rows:30}),render:screen=>{screens.push(screen);return{selectionEnabled:true};},nextEvent:async()=>ending==='error'?{name:'error',error:Error('terminal read failed')}:{name:ending}};
  await assert.rejects(runRoleEditor(createTuiInterface(session)),ending==='error'?/terminal read failed/:{code:ending==='escape'?'ARC_TUI_HOME':ending==='interrupt'?'ARC_CANCELLED':'ARC_TUI_EOF'});
- assert.deepEqual(editorCurrent,before);assert.match(screens[0].hint,/←\/→: Change/);
+ assert.deepEqual(editorCurrent,before);assert.match(screens[0].hint,/←\/→ Change/);
 });
 
 

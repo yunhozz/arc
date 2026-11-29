@@ -44,7 +44,7 @@ Orchestrator and assigned roles read applicable references before dependent deci
 | Reference | Required before and scope |
 |---|---|
 | [coordination](references/coordination.md) | Before the first specialist creation or assignment and related coordination decisions; roles, briefs, adapters, models, context discipline |
-| [limits](references/limits.md), installed `limits.toml` | Before the first specialist creation; capacity, reservations, cumulative ledger |
+| [limits](references/limits.md), installed `limits.toml` | Before the first specialist creation; capacity, reservations, active ledger |
 | [planning](references/planning.md) | Design/plan-depth judgments; spec/plan drafting, approval, first save; dependency/readiness decisions before assignment |
 | [handoff](references/handoff.md) | Every Implementer first start/restart; Orchestrator preparation and first direct edit. Implementer trusts verified brief and reads cited sections only |
 | [handoff-prep](references/handoff-prep.md) | Execution-target choice request; each preparation Git mutation (branch creation/switch, staging, commit) |

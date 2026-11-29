@@ -126,6 +126,33 @@ test('BASIC maps action roles',()=>{
   assert.equal(api.formatLine('  Save',style,'256'),'  \x1b[0;'+(bold?'1;':'')+'38;5;'+index+'mSave\x1b[0m');
  }
 });
+test('formatLine uses the Codex strong code and RGB color at the corresponding depths',()=>{
+ const style={runs:[{from:0,to:1,role:'accentCodexStrong',fg:[94,196,214],bold:true}]};
+ assert.equal(api.formatLine('ab',style,'16'),'\x1b[0;1;96ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',style,'256'),'\x1b[0;1;38;5;116ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',style,'truecolor'),'\x1b[0;1;38;2;94;196;214ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',style,'none'),'ab');
+});
+test('formatLine uses the platform strong code for flowTail2 in 16 colors',()=>{
+ const run={from:0,to:1,role:'flowTail2',fg:[94,196,214],code16Role:'accentClaudeStrong'};
+ assert.equal(api.formatLine('ab',{runs:[run]},'16'),'\x1b[0;1;91ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',{runs:[{...run,code16Role:undefined}]},'16'),'\x1b[0;97ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',{runs:[run]},'truecolor'),'\x1b[0;38;2;94;196;214ma\x1b[0mb');
+ assert.equal(api.formatLine('ab',{runs:[run]},'none'),'ab');
+});
+test('menu supplies session motion to renderBody and forwards its row spans',async()=>{
+ const rowSpans=[[{from:0,to:1,role:'accentCodex'}]];
+ let motion,screen;
+ const ui=createTuiInterface({
+  motion:true,
+  viewport:()=>({columns:80,rows:24}),
+  render(value){screen=value;return{selectionEnabled:true};},
+  nextEvent:async()=>({name:'enter'}),
+ });
+ assert.equal(await ui.menu('T',['ab'],{renderBody(context){motion=context.motion;return{rows:['ab'],rowSpans};}}),0);
+ assert.equal(motion,true);
+ assert.equal(screen.rowSpans,rowSpans);
+});
 test('formatLine clamps colors and ignores unknown roles',()=>{
  assert.equal(api.formatLine('ab',{line:0,runs:[{from:0,to:1,role:'logo',fg:[300,-5,12.6]},{from:1,to:2,role:'bogus',fg:[1,2,3]}]},'truecolor'),'\x1b[0;38;2;255;0;13ma\x1b[0mb');
  assert.equal(api.formatLine('😀x',{runs:[{from:0,to:1,role:'logo',fg:[1,2,3]}]},'truecolor'),'\x1b[0;38;2;1;2;3m😀\x1b[0mx');assert.equal(api.formatLine('plain',{runs:[{from:0,to:5,role:'title',bold:true}]},'none'),'plain');
@@ -142,6 +169,19 @@ test('repaint keeps a pending lone Escape and split arrows',async t=>{
  io.send('\x1b');io.session.repaint(screen);assert.equal((await io.session.nextEvent()).name,'escape');
  io.send('\x1b[');io.session.repaint(screen);io.send('B');assert.equal((await io.session.nextEvent()).name,'down');
  io.send('x');io.session.repaint(screen);assert.equal((await io.session.nextEvent()).text,'x');
+});
+test('NO_COLOR emits no SGR for flow spans and skips an identical repaint',t=>{
+ const io=session(t,{env:{TERM:'xterm',NO_COLOR:''}});
+ const screen={title:'Configure',rows:['┼━'],rowSpans:[[
+  {from:0,to:1,role:'flowHead',fg:[207,237,243],bold:true},
+  {from:1,to:2,role:'flowTail2',fg:[118,205,220],code16Role:'accentCodexStrong'},
+ ]],showSelection:false};
+ io.session.render(screen);
+ const first=io.text();
+ assert.match(first,/┼━/);
+ assert.doesNotMatch(first,/\x1b\[[0-9;]*m/);
+ io.session.repaint(screen);
+ assert.equal(io.text(),first);
 });
 test('repaint skips identical frames and resize forces a redraw',t=>{
  const io=session(t),screen={wordmark:true,rows:['Exit'],selected:0};io.session.render(screen);const first=io.text().length;
@@ -204,8 +244,8 @@ test('a menu without rowTones emits the exact 375b77c9 frame in every color mode
   io.session.dispose();
   const paint=(params,text)=>params?sgr(params)+text+reset:text;
   const hintLine=hint&&hint!==separator
-   ? sgr(hint)+'↑/↓: Select'+sgr(separator)+' · '+sgr(hint)+'Enter Con'+reset
-   : paint(hint,'↑/↓: Select · Enter Con');
+   ? sgr(hint)+'↑/↓ Select'+sgr(separator)+' · '+sgr(hint)+'Enter Cont'+reset
+   : paint(hint,'↑/↓ Select · Enter Cont');
   const selectedLine=selected?sgr(selected)+'> Watch'+sgr(pad)+' '.repeat(16)+reset:'> Watch'+' '.repeat(16);
   const rows=[paint(title,'Menu'),selectedLine,'  Other','  ','  '+paint(back,'Back'),'',paint(rule,'─'.repeat(23)),hintLine];
   const expected='\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?2026h'

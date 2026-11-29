@@ -249,7 +249,7 @@ test('user and prompt colors differ', async t => {
   const {result} = await s.start(['--tail','20']);
   s.controller.abort();
   assert.equal(await result,0);
-  assert.ok(s.output.text.includes('\x1b[1;97mUSER\x1b[0m     \x1b[97mtop input\x1b[0m'));
+  assert.ok(s.output.text.includes('\x1b[32mUSER\x1b[0m     \x1b[32mtop input\x1b[0m'));
   assert.ok(s.output.text.includes('\x1b[1;35mPROMPT\x1b[0m   \x1b[35mchild input\x1b[0m'));
 });
 
@@ -294,8 +294,8 @@ test('user stays raw while agent and prompt render', async t => {
   const {result} = await s.start(['--tail', '20']);
   s.controller.abort();
   assert.equal(await result, 0);
-  assert.ok(s.output.text.includes('\x1b[1;97mUSER\x1b[0m     \x1b[97m# 제목\x1b[0m'));
-  assert.ok(s.output.text.includes('\x1b[32mAGENT\x1b[0m    \x1b[32;1;4m제목\x1b[0m'));
+  assert.ok(s.output.text.includes('\x1b[32mUSER\x1b[0m     \x1b[32m# 제목\x1b[0m'));
+  assert.ok(s.output.text.includes('\x1b[1;97mAGENT\x1b[0m    \x1b[97;1;4m제목\x1b[0m'));
   assert.ok(s.output.text.includes('\x1b[1;35mPROMPT\x1b[0m   \x1b[35;1;4m제목\x1b[0m'));
 });
 
@@ -476,6 +476,35 @@ test('bridge and subagent AGENT lines show the role', async t => {
   const {result}=await s.start();s.controller.abort();assert.equal(await result,0);
   assert.match(s.output.text,/AGENT    PLANNER\n {25}bridge answer/);
   assert.match(s.output.text,/AGENT    TESTER\n {25}child answer/);
+});
+
+test('a configured agent header changes human output and preserves JSON bytes', async t => {
+  const s = setup(t), cwd = fs.realpathSync(s.cwd), ts = iso(TIME), agentTs = iso(TIME+1);
+  s.write('parent1234',cwd,[]);
+  s.h.writeRollout(['2026','11','11'],'rollout-child.jsonl',[
+    {timestamp:ts,type:'session_meta',payload:{id:'child',cwd,originator:'codex-tui',
+      source:{subagent:{thread_spawn:{parent_thread_id:'parent1234',depth:1,agent_role:'arc_implementer'}}}}},
+    {timestamp:agentTs,type:'event_msg',payload:{type:'item_completed',item:{type:'AgentMessage',content:[{type:'Text',text:'report'}]}}},
+  ],{mtime:TIME});
+  const skill = path.join(s.h.codexHome,'skills','arc');
+  fs.mkdirSync(skill,{recursive:true});
+  fs.writeFileSync(path.join(skill,'models.toml'),'version = 5\n' +
+    ['scouter','architect','planner','implementer','tester','reviewer'].map(role=>
+      `[roles.arc_${role}]\nmodel = "gpt-6.2-sol"\nmodel_reasoning_effort = "medium"\n`).join('\n'));
+  const {result} = await s.start(['--json','--tail','1'],['codex']);
+  s.controller.abort();
+  assert.equal(await result,0);
+  assert.equal(s.output.text,[
+    `{"v":1,"ts":"${ts}","observedAt":"${ts}","source":"watch","label":"watch","kind":"notice","text":"arc watch: scope ${cwd} · CODEX · Ctrl-C to stop"}`,
+    `{"v":1,"ts":"${agentTs}","observedAt":"${ts}","platform":"codex","source":"subagent","origin":"codex-tui","sessionId":"child","parentId":"parent1234","depth":1,"label":"tui#1234/implementer","role":"implementer","kind":"agent","text":"report","cwd":"${cwd}"}`,
+    `{"v":1,"ts":"${ts}","observedAt":"${ts}","source":"watch","label":"watch","kind":"notice","text":"live"}`,
+    '',
+  ].join('\n'));
+
+  const controller = new AbortController(), output = new Output();
+  assert.equal(await follow(['--tail','1'],{...s.io, output, signal:controller.signal,
+    setInterval(){controller.abort();return 17;}},['codex']),0);
+  assert.match(output.text,/AGENT    IMPLEMENTER - GPT 6\.2 Sol \(medium\)\n {25}report/);
 });
 
 
