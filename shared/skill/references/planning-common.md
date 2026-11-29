@@ -65,8 +65,8 @@ For design and brainstorming, converse under [design conversation](planning.md#d
 | L1 | Spike | Probe feasibility or behavior only; retain no product changes; question and method can be defined | Approve question and method → probe → report; reclassify follow-up implementation |
 | L2 | Direct | All F1–F8 proven; F2 requires one change unit (U1–U5); F4 requires low risk | Orchestrator edits directly |
 | L3 | Small | U1–U5; no open decisions, dependent stages, cross-component shared state, lifecycle or integration-order concerns; one verification path. Behavior changes are eligible; security/permissions, public interfaces and data loss/migration are excluded | Briefing agreement approves scope → fresh Implementer with TDD → fresh Tester; Reviewer if risk requires |
-| L4 | Scoped | An open decision is the only barrier to Small; U1, U4, U5 and one verification path still hold after the decision | Architect short design → design approval → Implementer |
-| L5 | Planned | At least one of dependent stages, cross-component integration or multiple verification paths; neither A1 nor A2 applies | Short design → plan → plan approval |
+| L4 | Scoped | Only open decisions or Small's excluded areas (security/permissions, data loss) bar Small; U1, U4, U5 and one verification path hold, after any decision; no L5 or L6 entry condition applies | Architect short design → design approval → Implementer |
+| L5 | Planned | At least one of dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or multiple verification paths; neither A1 nor A2 applies | Short design → plan → plan approval |
 | L6 | Architectural | A1 or A2 | Start confirmation → spec → plan → combined approval |
 
 ### Change unit
@@ -89,10 +89,10 @@ Without A1/A2, high risk does not raise to L6; risk sets verification strength o
 ### Classification order
 
 1. Start with the purpose: no edits → L0 Lookup; probe only → L1 Spike. Classify a combined probe and implementation request as a whole within L2–L6.
-2. For edit work, check levels in ascending order from L2 and select the first whose conditions all hold.
+2. For edit work, check levels in ascending order from L2 and select the first whose conditions all hold. If no level's conditions all hold, select L5 Planned and record the unmet condition IDs.
 3. Record the unmet condition IDs each time the level is raised.
 4. If a condition is unverified, quickly read a few files to verify it, then classify. An unverified condition alone does not raise the level. Preserve the F1–F8 verdict semantics in the [fast gate](handoff.md#orchestrator-direct-path-for-small-tasks).
-5. Keep F4's low-risk requirement for L2. Otherwise risk does not raise the level; only open decisions (U2 or U3 unmet) or L5/L6 entry conditions do.
+5. Keep F4's low-risk requirement for L2 and Small's excluded areas for L3. Otherwise risk does not raise the level; only open decisions (U2 or U3 unmet), Small's excluded areas or L5/L6 entry conditions do.
 
 ### Briefing and records
 

@@ -12808,6 +12808,21 @@
         "arc-difficulty-tiers:T3 K2"
       ],
       "category": "approval"
+    },
+    {
+      "id": "RP-884",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Serializing those shared-state tests is the only wait the baseline may impose on other checks; every other test runs without waiting for it.",
+      "origin": [
+        "arc-difficulty-tiers:R-5 M-4"
+      ],
+      "category": "role-boundary"
     }
   ]
 }

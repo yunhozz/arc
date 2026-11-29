@@ -385,11 +385,12 @@ The Orchestrator owns routing, approvals, integration, acceptance, and commits. 
 | L1 Spike | Feasibility or behavior probe with a definable question and method and no retained product changes | Approve the question and method → probe → report → reclassify any follow-up implementation |
 | L2 Direct | All F1–F8 proven, including one U1–U5 change unit (F2) and low risk (F4) | Orchestrator edits directly |
 | L3 Small | U1–U5 and one verification path, with no open decisions, dependent stages, cross-component shared state, lifecycle or integration-order concerns. Behavior changes are eligible. Security, permissions, public interfaces, data loss, and migration are excluded. | Approve scope through briefing agreement → fresh Implementer with TDD → fresh Tester. Add Reviewer if risk requires. |
-| L4 Scoped | An open decision is the only barrier to Small, and U1, U4, U5 and one verification path still hold after the decision | Architect drafts a short design → approve the design → Implementer |
-| L5 Planned | Dependent stages, cross-component integration, or multiple verification paths, with neither A1 nor A2 | Short design → plan → approve the plan |
+| L4 Scoped | Only open decisions or Small's excluded areas (security/permissions, data loss) bar Small; U1, U4, U5 and one verification path hold after any decision | Architect drafts a short design → approve the design → Implementer |
+| L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or multiple verification paths, with neither A1 nor A2 | Short design → plan → approve the plan |
 | L6 Architectural | A1 or A2 applies | Confirm the start → spec → plan → approve the spec and plan together |
 
 `Bounded` is the internal umbrella term for Scoped and Planned. The runtime depth value `Bounded` is used only with a plan document (L5).
+If no level's conditions all hold, the level is L5 Planned.
 
 The Architect drafts the design and first complete spec. The Planner authors the first complete plan. Verify the source and explicit target choice before drafting the first required document, then prepare the target before saving it for review. Verify the approved document set, the document commit, and actual workspace state before implementation handoff. Execution targets include the current checkout, a new task branch, and a managed worktree on each platform.
 

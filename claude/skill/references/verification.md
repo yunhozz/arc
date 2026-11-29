@@ -30,7 +30,7 @@ Edits belong to Implementer except the [small direct path](handoff.md#orchestrat
 
 | Risk | Minimum flow |
 |---|---|
-| Small, low risk | Implementer or direct edit → Orchestrator focused checks → acceptance |
+| Low risk, not the Small level | Implementer or direct edit → Orchestrator focused checks → acceptance |
 | Ordinary behavior | Implementer → independent Tester → acceptance |
 | Significant/high risk, no plan | Implementer → Tester/rechecks → final full-change Reviewer → acceptance |
 | Significant/high risk, plan | Per task Implementer → required fresh Tester → acceptance/commit; final independent whole-change Reviewer once after all accepted tasks/required checks/rechecks and concluded final-mode Tester work |
