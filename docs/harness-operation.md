@@ -313,7 +313,7 @@ Run `arc watch` in an interactive terminal. Claude and Codex sessions are suppor
 | Hidden | Tool/command outputs, skill definitions/args, MCP args/results; reasoning only verbose; incomplete secret masking applies to JSON too |
 | Read-only | No network or CLI except restricted Git discovery/listing; no writes |
 | Display | TTY/width wraps messages/file lists; in a TTY, a bottom status block shows the watched path, with `working…` below it while a turn is in progress; JSON v1 preserves message lines/absolute paths; other text capped at 1000 code points. During watch, Ctrl-L clears the screen and Ctrl-C or a stop signal exits 0. `working…` ends after interrupt or 5 minutes idle |
-| Startup and history | After platform selection, the startup summary shows the scope, branch, platforms, and keys. Events appear below. Ctrl-H pages through earlier events in loaded history. |
+| Startup and history | After platform selection, the startup summary shows the scope, branch, platforms, and keys. Events appear below. |
 | Shell detection | Git file lists and metadata infer edits, including possible external edits or duplicates. Ignored paths, unchanged fingerprints and non-Git roots are missed. Watch disables shell detection above 20,000 files or after three consecutive listing failures. Inferred JSON events carry `inferred:true`. |
 
 Watch attributes shell file changes to the most recent eligible session in the same worktree. It checks sessions on unselected platforms without displaying them so their edits are not attributed to a selected session. Attribution is a best guess and can name the wrong session when sessions overlap.
@@ -331,25 +331,16 @@ app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
 The startup summary appears above the live events.
 
 ```text
-┌────────────────────────────────────────────────────────┐
-│ arc watch 0.5.0                                        │
-│ Scope      ~/work/app (main)                           │
-│ Platforms  CLAUDE · CODEX                              │
-│ Keys       Ctrl-C stop · Ctrl-H earlier · Ctrl-L clear │
-└────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────┐
+│ arc watch 0.5.0                       │
+│ Scope      ~/work/app (main)          │
+│ Platforms  CLAUDE · CODEX             │
+│ Keys       Ctrl-C stop · Ctrl-L clear │
+└───────────────────────────────────────┘
 11:58:00 CODEX  USER     Update the test guide.
 11:58:01 CODEX  SKILL    arc
 11:58:30 CODEX  EDIT     app/docs/testing.md
 11:58:31 CODEX  AGENT    Updated the test guide.
-```
-
-Ctrl-H lets you page through loaded history and then returns to the live stream.
-
-```text
-── earlier 2 events · start of loaded history ──
-11:57:40 CODEX  USER     Check the test commands.
-11:57:42 CODEX  AGENT    The quick check is npm test.
-── back to live ──
 ```
 
 ### Event kinds

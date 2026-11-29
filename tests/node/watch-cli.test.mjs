@@ -130,7 +130,7 @@ test('watch help explains platform choice, worktree scope and event output',asyn
   assert.match(s.output.text,/each session's working directory at that point/);
   assert.match(s.output.text,/SKILL and PLUGIN lines/);
   assert.match(s.output.text,/A summary box at the start shows the scope, platforms and keys \(TTY only\)/);
-  assert.ok(s.output.text.endsWith('Press Ctrl-H to show earlier events from the history loaded at start, 20 at a time, Ctrl-L to clear the screen and Ctrl-C to stop. Ctrl-H and Ctrl-L work in a TTY only.\nTerminals that send ^H for Backspace also show earlier events on Backspace.\n'));
+  assert.ok(s.output.text.endsWith('Press Ctrl-L to clear the screen and Ctrl-C to stop. Ctrl-L works in a TTY only.\n'));
   assert.doesNotMatch(s.output.text,/--(?:cwd|all|session|platform)\b/);
   assert.equal(s.error.text,'');
 });
@@ -179,7 +179,7 @@ test('tty human output starts with the box and drops live', async t => {
   const version = JSON.parse(fs.readFileSync(path.join(root,'package.json'))).version;
   assert.ok(output.includes(`│ arc watch ${version}`));
   assert.match(output, /│ Platforms  CODEX +│/);
-  assert.match(output, /│ Keys +Ctrl-C stop · Ctrl-H earlier · Ctrl-L clear/);
+  assert.match(output, /│ Keys +Ctrl-C stop · Ctrl-L clear +│/);
   assert.doesNotMatch(output, /NOTICE +(?:arc watch:|live\b)/);
   const boxEnd = output.indexOf('┘');
   const disabled = output.indexOf('claude disabled:');
@@ -950,7 +950,7 @@ test('chosen worktree becomes the watch scope', async t => {
   assert.deepEqual(pickerTitles(timeline),['Which worktree to watch?','Which worktree to watch?','Which platforms to watch?']);
   assert.match(strip(s.output.text),/Scope.*~\/outside \(topic\)/);
   assert.match(strip(s.output.text),/outside recent/);
-  assert.match(strip(s.output.text),/outside history/);
+  assert.doesNotMatch(strip(s.output.text),/outside history/);
   assert.doesNotMatch(strip(s.output.text),/current history/);
 });
 
@@ -1014,33 +1014,27 @@ for (const [selection,keys,other] of [
   ['main',['\r','\r'],'nested'],
   ['nested',['\x1b[B','\r','\r'],'main'],
 ]) {
-  test(`selecting ${selection} keeps startup and Ctrl-H in its worktree`, async t => {
+  test(`selecting ${selection} keeps startup history in its worktree`, async t => {
     const s = setup(t), nested = path.join(s.cwd,'nested');
     fs.mkdirSync(nested);
     pickerRepo(s,[{root:s.cwd,branch:'main'},{root:nested,branch:'feature'}]);
     const recent = TIME+11*60*1000;
     s.advance(recent-TIME);
     for (const [name,dir] of [['main',s.cwd],['nested',nested]]) {
-      s.write(name+'-earlier',dir,[msg(name+' earlier history')]);
+      s.write(name+'-old',dir,[msg(name+' old history')]);
       const file = s.write(name+'-recent',dir,[{...msg(name+' recent history'),timestamp:iso(recent)}]);
       fs.utimesSync(file,new Date(recent),new Date(recent));
     }
     const timeline = menuTerminal(s,keys);
-    let startup, earlier;
     s.io.setInterval = () => {
-      startup = strip(s.output.text);
-      const offset = s.output.text.length;
-      s.io.input.emit('data',Buffer.from('\x08'));
-      earlier = strip(s.output.text.slice(offset));
       s.controller.abort();
       return 17;
     };
     assert.equal(await runWatch([],s.io),0,s.error.text);
     assert.deepEqual([...new Set(pickerTitles(timeline))],['Which worktree to watch?','Which platforms to watch?']);
+    const startup = strip(s.output.text);
     assert.ok(startup.includes(selection+' recent history'));
-    assert.ok(!startup.includes('earlier history'));
-    assert.ok(earlier.includes(selection+' earlier history'));
-    assert.ok(!earlier.includes(other+' earlier history'));
+    assert.ok(!startup.includes('old history'));
     assert.ok(!startup.includes(other+' recent history'));
   });
 }

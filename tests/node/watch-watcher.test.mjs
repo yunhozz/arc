@@ -1374,15 +1374,12 @@ for (const [selected, unselected] of [['codex','claude'],['claude','codex']]) {
     assert.ok(!notices(events).some(text=>text.includes('newest 64')));
   });
 
-  test(`R5 hides verbose diagnostics and earlier history for unselected sessions ${title}`,async t=>{
-    const s=setup(t,{platforms:[selected],verbose:true,earlier:true,tail:0});
+  test(`R5 hides verbose diagnostics for unselected sessions ${title}`,async t=>{
+    const s=setup(t,{platforms:[selected],verbose:true,tail:0});
     host.session(s,'selected-session');
     const workerFile=worker.session(s,'unselected-session');
     const out=await s.w.start();
     assert.ok(!out.some(e=>e.sessionId==='unselected-session'));
-    const earlier=s.w.earlier(20);
-    assert.ok(earlier.events.some(e=>e.sessionId==='selected-session'));
-    assert.ok(!earlier.events.some(e=>e.sessionId==='unselected-session'));
     s.advance(3000);fs.unlinkSync(workerFile);
     const live=await s.w.tick();
     assert.ok(!notices(live).some(text=>text.includes('unselect')));
