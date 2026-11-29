@@ -214,6 +214,41 @@ test('agent role badge sits alone on the first line', () => {
   assert.ok(lines[0].endsWith('\x1b[1;38;5;231;48;5;98m PLANNER \x1b[0m'));
   assert.equal(lines[1],' '.repeat(25) + '\x1b[32mhello\x1b[0m');
 });
+const modelHeader = {kind:'agent', role:'planner', platform:'codex',
+  headerModel:'gpt-6.2-sol', headerEffort:'medium', text:'hi'};
+
+test('agent role header shows the model and optional effort', () => {
+  for (const [fields, suffix] of [
+    [{}, ' - GPT 6.2 Sol (medium)'],
+    [{headerEffort:undefined}, ' - GPT 6.2 Sol'],
+    [{headerModel:undefined}, ''],
+  ]) {
+    assert.equal(renderHuman({...modelHeader,...fields},options).slice(16), `AGENT    PLANNER${suffix}\n                         hi`);
+  }
+});
+
+test('agent header paints the model suffix dim after the badge', () => {
+  const header = renderHuman(modelHeader,{...options,color:true}).split('\n')[0];
+  assert.ok(header.endsWith('\x1b[1;38;5;231;48;5;98m PLANNER \x1b[0m\x1b[2m - GPT 6.2 Sol (medium)\x1b[0m'));
+});
+
+test('agent header clips the suffix to the remaining display columns', () => {
+  for (const [color, expected] of [[false,'PLANNER - GPT 6.2 S…'],[true,' PLANNER  - GPT 6.2…']]) {
+    const header = strip(renderHuman(modelHeader,{...options,color,width:45,wrap:true})).split('\n')[0];
+    assert.equal(header.slice(25),expected);
+  }
+});
+
+test('agent header omits the suffix below eight remaining columns', () => {
+  for (const [width, expected] of [[46,' ORCHESTRATOR '],[47,' ORCHESTRATOR  - GPT …']]) {
+    const header = strip(renderHuman({...modelHeader,role:'orchestrator'},{...options,color:true,width,wrap:true})).split('\n')[0];
+    assert.equal(header.slice(25),expected);
+  }
+});
+
+test('user header ignores model and effort fields', () => {
+  assert.equal(renderHuman({...modelHeader,kind:'user'},options).slice(16),'USER     hi');
+});
 test('ARC agent roles occupy only the first body line with a background badge', () => {
   for (const [role,name,badge] of arcRoles) for (const color of [false,true]) {
     const out = renderHuman({...event,kind:'agent',role,text:'a\n\nb'}, {...options,color});
