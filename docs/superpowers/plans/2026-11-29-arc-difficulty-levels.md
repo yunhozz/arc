@@ -186,7 +186,7 @@
 - PJ-7: 설계 전 미확정이면 브리핑은 `Scoped–Planned`, `depth`는 기존대로 `pending`.
 - PJ-8: Full Auto 행 문장은 `All L3 Small conditions still proven; otherwise user`(규칙 표에서는 ID 사용).
 - PJ-9: 브리핑과 `path` 값 밖의 정식 기록은 ID+이름.
-- PJ-10: 공통 영어 문서에는 브리핑 항목을 영어로 정의하고, 한국어 예시는 예시로만 둔다.
+- PJ-10: 공통 영어 문서에는 브리핑 항목과 예시를 모두 영어로 쓴다(영어 전용 지침 파일은 `tests/node/instruction-language.test.mjs`가 한글을 금지). 사용자에게는 출력 언어로 쓴다는 규칙은 유지한다. (v4 R-4)
 - PJ-11: 작업은 T1 정책 묶음과 T2 운영 문서 둘로 나눈다.
 - PJ-12: 관리 구역 [planning.planner-brief] 문장은 그대로 둔다(편집 문장이 Small을 더할 뿐 충돌 없음).
 
@@ -203,3 +203,4 @@
 | v1 | 2026-11-29 (user "1. 승인") | initial | T1, T2 | 최초 승인 |
 | v2 | 2026-11-29 (user "승인") | plan revision (R-1 문장부호, R-2 기준선 처리·선행 조건) | T1 | R-1: RP-205(`Direct path uses scope record only.`) 고정을 깨지 않도록 Small 문장을 별도 문장으로 분리. R-2: P-1을 참고용 병렬 측정으로 바꾸고 T1 선행에서 제외, 실패 분류는 verification Baseline 절차 |
 | v3 | 2026-11-29 (user "1. 승인") | plan revision (R-3 링크 앵커) | T1 | R-3: Classification order (4)의 링크를 플랫폼 `handoff.md`에서 풀리는 `#orchestrator-direct-path-for-small-tasks`로 교체(`tests/test_harness_contract.py` `test_maintained_local_links_resolve` 실패 원인) |
+| v4 | 2026-11-29 (user "영어 예시로 교체") | plan revision (R-4 예시 언어) | T1 | R-4: `planning-common.md` Briefing and records의 한국어 예시 블록을 영어 예시로 교체(최종 `npm test`의 `instruction-language.test.mjs` 실패 원인), PJ-10 개정 |

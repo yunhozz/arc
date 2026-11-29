@@ -98,14 +98,14 @@ Without A1/A2, high risk does not raise to L6; risk sets verification strength o
 
 Post the briefing in the output language immediately below the Pre-action gate record. Include the level name and its gloss without an L-number, the basis, why the lower and higher levels do not apply (refer to levels by name), and the scope (files, criteria and checks). For Small, agreeing to the briefing approves that scope. If Scoped or Planned is undecided before design, use `Scoped–Planned` with a note that the level is pending design. Post a new briefing when the level changes.
 
-Example in Korean:
+Example:
 
 ```text
-난이도: Small (소규모 변경)
-근거: U1–U5 충족, 단계 간 의존 없음, 검증 경로 하나
-아래 단계가 아닌 이유: 동작이 바뀜 (Direct는 위험이 낮은 경우만 허용)
-위 단계가 아닌 이유: 열린 결정 없음 (U2·U3 충족)
-범위: 파일 목록 / 완료 기준 / 검사 — 동의하면 이 범위로 승인
+Level: Small (small change)
+Basis: U1–U5 met, no dependent stages, one verification path
+Why not the lower level: behavior changes (Direct allows only low-risk work)
+Why not the higher level: no open decisions (U2 and U3 met)
+Scope: file list / completion criteria / checks — agreeing approves this scope
 ```
 
 Use the level name alone as the level identifier in the `path` value and the briefing. For Lookup, use `n/a` in `path` and name Lookup in the reason. In other formal records, use the ID and name. Record the unmet condition IDs when raising the level.
