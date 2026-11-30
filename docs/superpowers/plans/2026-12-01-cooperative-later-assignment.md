@@ -480,7 +480,7 @@ tests/node/runtime-git.integration.test.mjs
 
 **Pinning consumers:** 없음. env로만 켜는 테스트이고, 다른 파일이 이 파일을 고정하지 않는다.
 
-- [ ] **Step 1: 테스트 작성**
+- [x] **Step 1: 테스트 작성**
 
   **(F1) `:97-134` 정비(spec 4.6)**
 
@@ -564,7 +564,7 @@ tests/node/runtime-git.integration.test.mjs
   - git env와 hook 차단은 `:140-148`과 같다.
   - `t.diagnostic`에 commit ID들을 남긴다.
 
-- [ ] **Step 2: 구문과 skip 확인(Implementer)**
+- [x] **Step 2: 구문과 skip 확인(Implementer)**
 
   Run: `node --test tests/node/runtime-git.integration.test.mjs` (env 없음)
 
@@ -575,11 +575,11 @@ tests/node/runtime-git.integration.test.mjs
   - F1은 기존 기준선 실패다(base 133c2165와 c53d4a8c 기록).
   - I1–I4는 T1 뒤에 쓰므로 실패를 먼저 볼 수 없다(PJ6). 실패 단계는 T1의 S·P·M 테스트가 맡는다.
 
-- [ ] **Step 3: Implementer 보고** — 바뀐 단언 목록, revision 대조표, 시나리오별 기대값. Git 쓰기는 하지 않는다.
+- [x] **Step 3: Implementer 보고** — 바뀐 단언 목록, revision 대조표, 시나리오별 기대값. Git 쓰기는 하지 않는다.
 
-- [ ] **Step 4: fresh Tester (mode: task)** — 아래 검사를 실행한다.
+- [x] **Step 4: fresh Tester (mode: task)** — 아래 검사를 실행한다.
 
-- [ ] **Step 5: Orchestrator 수용과 커밋** — 진행 기록을 함께 넣는다. 커밋 메시지: `test(runtime): cooperative 문서 검사 git 통합 테스트 정비`
+- [x] **Step 5: Orchestrator 수용과 커밋** — 진행 기록을 함께 넣는다. 커밋 메시지: `test(runtime): cooperative 문서 검사 git 통합 테스트 정비`
 
 **Criteria:** AC1(실제 git), AC3–AC5(실제 git), AC11, AC12, Review Focus 2
 
@@ -815,3 +815,4 @@ Orchestrator가 확인한 사항(spec 변경 불필요):
 | Task | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
 | T1 | 수용 | Codex bridge 484af415 (resume 2회: S6 무효화 변형만 T2 의존 제거 + 기존 task-stale 단언 추가 — Orchestrator 결정, 실행 helper 재사용 오류 1회) | Codex bridge 908c67b4 (mode: task) | 이 커밋 |
+| T2 | 수용 | Codex bridge 79317e7c (cooperative 배정 없이 composite dispatch; test는 기존 4 + 신규 2 = 6개, plan의 "5개"는 오기) | Codex bridge 12318d8d (mode: task) ARC_RUN_GIT_INTEGRATION=1 6/6 PASS 2회, 기존 기준선 실패 해소 | 이 커밋 |
