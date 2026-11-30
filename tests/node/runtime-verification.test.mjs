@@ -11,6 +11,38 @@ function fixture(scope='task',operation='check'){
  return {state,request,evidence};
 }
 function gate(f){assert.equal(typeof api.evaluateCooperativeVerification,'function','verification gate must exist');return api.evaluateCooperativeVerification(f);}
+function taskRecord(f,{approvalVersion,documentVersion}){
+ Object.assign(f.state.records[0].data,{approvalVersion,documentVersion});
+ const task={id:'T2',paths:['/workspace/a'],criteria:['works'],requiredChecks:[structuredClone(f.state.tasks[0].requiredChecks[0])],dependencies:[],approvalRef:'approved',approvalVersion,documentVersion,scopeVersion:0,targetVersion:1,status:'pending'};
+ f.request={requestId:'task',expectedRevision:1,actor:{id:'operator',role:'orchestrator'},operation:'verification-record',evidence:{kind:'acceptance-evidence',messageRef:'task:T2',data:{kind:'task',task}}};
+ return f;
+}
+test('task contract rejects non-positive or non-integer versions',async t=>{
+ for(const [approvalVersion,documentVersion] of [[0,1],[1,0],[-1,1],[1.5,1],['1',1],[1,'1']]){
+  await t.test(JSON.stringify([approvalVersion,documentVersion]),()=>{
+   const result=gate(taskRecord(fixture(),{approvalVersion,documentVersion}));
+   assert.equal(result.decision,'hold');
+   assert.deepEqual(result.ruleIds,['cooperative.task-contract']);
+   assert.equal(result.reason,'approvalVersion and documentVersion must be positive integers');
+  });
+ }
+});
+test('task contract with positive versions keeps existing path',()=>{
+ const result=gate(taskRecord(fixture(),{approvalVersion:1,documentVersion:1}));
+ assert.equal(result.decision,'allow',result.reason);
+ assert.deepEqual(result.ruleIds,['cooperative.verification']);
+});
+test('task contract without task data holds without throwing',()=>{
+ for(const omitted of ['task','approvalVersion','documentVersion']){
+  const f=taskRecord(fixture(),{approvalVersion:1,documentVersion:1});
+  const data=f.request.evidence.data;
+  if(omitted==='task')delete data.task;
+  else delete data.task[omitted];
+  const result=gate(f);
+  assert.equal(result.decision,'hold');
+  assert.deepEqual(result.ruleIds,['cooperative.task-contract']);
+ }
+});
 function prepared(f){const d=gate(f);assert.equal(d.decision,'allow',d.reason);f.state.intents.push(d.proposedTransition.intent);return d.proposedTransition.intent;}
 function result(f,intent,status='succeeded',verdict='proven'){
  return gate({...f,request:{...f.request,operation:'verification-result',intentId:intent.requestId,result:{status,messageRef:'result:1',data:{actor:intent.verificationActor,descriptor:intent.descriptor,scope:intent.scope,taskId:intent.taskId,changeFingerprint:hash,verdict}}}});

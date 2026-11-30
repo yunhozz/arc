@@ -8,7 +8,7 @@ import {runCooperativeCommand} from '../../lib/runtime/cooperative.mjs';
 import {workflowStatePath} from '../../lib/runtime/scope.mjs';
 const hash='sha256:'+'a'.repeat(64);
 const descriptors={push:{repository:'repo',destination:'origin',refspec:'main:main',sourceOid:'a'.repeat(40),expectedRemoteOid:'b'.repeat(40)},merge:{repository:'repo',changeRef:'change/1',targetRef:'main',expectedTargetOid:'b'.repeat(40)},deploy:{service:'host',project:'app',environment:'production',artifactId:'build-1',destination:'region-1'},publish:{service:'registry',namespace:'team',name:'app',version:'1.0',artifactHash:hash,destination:'registry'}};
-async function setup(t){const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-external-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));const cwd=path.join(root,'workspace'),common=path.join(root,'common');await fs.mkdir(cwd);await fs.mkdir(common);const target={realpath:cwd,gitCommonDir:common,gitDir:common,head:'a'.repeat(40),branch:'main'};const args={cwd,workflowId:'external',observe:async()=>target};const actor={id:'operator',role:'orchestrator'};await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'target',contentHash:hash}}});let revision=0;return {args,actor,target,file:await workflowStatePath(target,'external'),invoke:async(command,input)=>{const out=await runCooperativeCommand({...args,command,input:{requestId:'r'+revision,expectedRevision:revision,actor,...input}});revision=out.revision;return out;}};}
+async function setup(t,extraInput={}){const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-external-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));const cwd=path.join(root,'workspace'),common=path.join(root,'common');await fs.mkdir(cwd);await fs.mkdir(common);const target={realpath:cwd,gitCommonDir:common,gitDir:common,head:'a'.repeat(40),branch:'main'};const args={cwd,workflowId:'external',observe:async()=>target};const actor={id:'operator',role:'orchestrator'};await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'target',contentHash:hash},...extraInput}});let revision=0;return {args,actor,target,file:await workflowStatePath(target,'external'),invoke:async(command,input)=>{const out=await runCooperativeCommand({...args,command,input:{requestId:'r'+revision,expectedRevision:revision,actor,...input}});revision=out.revision;return out;}};}
 test('synthetic external interruption resume audit and resolution do not execute effects',async t=>{
  const f=await setup(t),scope=[f.args.cwd],operation='push',descriptor=descriptors.push;
  assert.equal((await f.invoke('record',{evidence:{kind:'external-approval',messageRef:'user:push',data:{operation,scope,descriptor}}})).decision,'allow');
@@ -36,6 +36,33 @@ test('external approval needs Orchestrator and stale or foreign actor results ca
  assert.equal((await f.invoke('result',{intentId:p.requestId,actor:{id:'implementer',role:'implementer'},result})).decision,'hold');
  let state=JSON.parse(await fs.readFile(f.file));assert.equal(state.intents[0].status,'mismatch');assert.equal(state.results[0].data.remoteVerified,false);assert.ok(state.requests[0].request,'audit must preserve original safe request');
  assert.equal((await f.invoke('reconcile',{expectedRevision:0,intentId:p.requestId,result})).decision,'hold');state=JSON.parse(await fs.readFile(f.file));assert.equal(state.intents[0].status,'mismatch');
+});
+async function preparePlanOnlyAssignment(f){
+ const {cwd}=f.args;
+ const documents=[{kind:'plan',path:path.join(cwd,'plan.md'),gitPath:'plan.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}];
+ f.args.readGit=async()=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:['plan.md'],documents}});
+ f.args.readChanges=async()=>({tasks:{T1:hash},final:hash});
+ const approval=await f.invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});
+ assert.equal(approval.decision,'allow',approval.reason);
+ const descriptor={executable:'/usr/bin/true',args:[],cwd,env:{},outputs:[]};
+ const task={id:'T1',paths:[path.join(cwd,'code.mjs')],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
+ const registered=await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task',data:{kind:'task',task}}});
+ assert.equal(registered.decision,'allow',registered.reason);
+ return f.invoke('prepare',{operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'synthetic:assignment'}});
+}
+test('declared bounded plan-only workflow reaches assignment through command path',async t=>{
+ const f=await setup(t,{planningDepth:'Bounded'});
+ const assigned=await preparePlanOnlyAssignment(f);
+ assert.equal(assigned.decision,'allow',assigned.reason);
+ assert.deepEqual(assigned.ruleIds,['cooperative.assignment-prepared']);
+ const status=await runCooperativeCommand({...f.args,command:'status'});
+ assert.equal(status.state.planningDepth,'Bounded');
+});
+test('undeclared plan-only workflow is held at documents',async t=>{
+ const f=await setup(t);
+ const assigned=await preparePlanOnlyAssignment(f);
+ assert.equal(assigned.decision,'hold');
+ assert.ok(assigned.ruleIds.includes('cooperative.documents'));
 });
 test('synthetic approved documents assignment Tester acceptance commit and external recovery share one audit',async t=>{
  const f=await setup(t),cwd=f.args.cwd,documents=['spec','plan'].map(kind=>({kind,path:path.join(cwd,kind+'.md'),gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}));

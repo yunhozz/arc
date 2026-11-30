@@ -13,6 +13,126 @@ function fixture(){
  return {state,request,observations};
 }
 const prepare=f=>{assert.equal(typeof api.prepareCooperativeAssignment,'function','assignment gate must exist');return api.prepareCooperativeAssignment(f);};
+const C1='d'.repeat(40),newHash='sha256:'+'c'.repeat(64);
+const progress={currentHash:newHash,headHash:newHash,touchingCommits:[C1],progressOnly:true};
+const uncommitted='Uncommitted approved document changes require a task commit or a plan revision';
+const outside='Approved document changed outside CLI-recorded task commits under the same approval';
+const beyond='Approved document changes beyond progress records require a revised approval';
+function laterFixture(){
+ const f=fixture(),{state,request,observations:{git}}=f;
+ const first=state.tasks[0];
+ Object.assign(first,{status:'committed',paths:['/workspace/code.mjs','/workspace/plan.md']});
+ state.tasks.push({...first,id:'T2',paths:['/workspace/other.mjs','/workspace/plan.md'],status:'pending',dependencies:['T1']});
+ state.commits=[{commit:C1,taskId:'T1',requestId:'commit1',acceptanceId:'accept1',paths:['code.mjs','plan.md'],observationSource:'local-git'}];
+ state.intents=[{operation:'commit',requestId:'commit1',taskId:'T1',status:'succeeded'}];
+ state.acceptances=[{id:'accept1',taskId:'T1',approval:structuredClone(state.records[0])}];
+ request.taskId='T2';
+ Object.assign(request.arguments,{paths:['/workspace/other.mjs'],correlation:'native:2'});
+ Object.assign(git,{stagedPaths:[],workingPaths:[],untrackedPaths:[]});
+ Object.assign(git.documents[1],structuredClone(progress));
+ return f;
+}
+function assertDocumentHold(f,reason){
+ const result=prepare(f);
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
+ assert.equal(result.reason,reason);
+}
+test('first assignment with approved current bytes needs no history observations',()=>{
+ const result=prepare(fixture());
+ assert.equal(result.decision,'allow',result.reason);
+ assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('changed document without touching commits is held',()=>{
+ const f=laterFixture();
+ f.observations.git.documents[1].touchingCommits=[];
+ assertDocumentHold(f,outside);
+});
+test('later task assigns after recorded progress-only commit',()=>{
+ const result=prepare(laterFixture());
+ assert.equal(result.decision,'allow',result.reason);
+ assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+ assert.equal(result.proposedTransition.intent.docsCommit,commit);
+});
+test('later task assigns when every approved document has progress-only commits',()=>{
+ const f=laterFixture();
+ Object.assign(f.observations.git.documents[0],structuredClone(progress));
+ f.state.commits[0].paths.push('spec.md');
+ const result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+});
+test('uncommitted approved document change is held',()=>{
+ for(const mutate of [
+  git=>git.stagedPaths=['plan.md'],
+  git=>git.workingPaths=['plan.md'],
+  git=>git.untrackedPaths=['plan.md'],
+  git=>git.documents[1].headHash='sha256:'+'e'.repeat(64),
+ ]){
+  const f=laterFixture();
+  mutate(f.observations.git);
+  assertDocumentHold(f,uncommitted);
+ }
+});
+test('unrelated dirty paths do not block later assignment',()=>{
+ const f=laterFixture();
+ Object.assign(f.observations.git,{stagedPaths:['notes.md'],workingPaths:['other.mjs'],untrackedPaths:['tmp.txt']});
+ const result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+});
+test('unrecorded touching commit is held',()=>{
+ for(const mutate of [
+  f=>f.observations.git.documents[1].touchingCommits=[C1,'e'.repeat(40)],
+  f=>f.state.commits[0].observationSource='operator',
+ ]){
+  const f=laterFixture();
+  mutate(f);
+  assertDocumentHold(f,outside);
+ }
+});
+test('touching commit under another approval is held',()=>{
+ for(const mutate of [
+  state=>state.acceptances[0].approval.messageRef='other',
+  state=>state.acceptances[0].approval.data.documents[1].contentHash='sha256:'+'f'.repeat(64),
+  state=>state.acceptances=[],
+ ]){
+  const f=laterFixture();
+  mutate(f.state);
+  assertDocumentHold(f,outside);
+ }
+});
+test('touching commit without completed task evidence is held',()=>{
+ for(const mutate of [
+  state=>state.intents[0].status='unknown',
+  state=>state.tasks[0].status='accepted',
+  state=>state.commits[0].paths=['code.mjs'],
+ ]){
+  const f=laterFixture();
+  mutate(f.state);
+  assertDocumentHold(f,outside);
+ }
+ const invalidated=laterFixture();
+ invalidated.state.tasks[0].invalidated=true;
+ const blocked=prepare(invalidated);
+ assert.equal(blocked.decision,'hold');
+ assert.deepEqual(blocked.ruleIds,['cooperative.task-stale']);
+ invalidated.state.tasks[1].dependencies=[];
+ assertDocumentHold(invalidated,outside);
+});
+test('recorded commit beyond progress records is held',()=>{
+ const f=laterFixture();
+ f.observations.git.documents[1].progressOnly=false;
+ assertDocumentHold(f,beyond);
+});
+test('first failing document condition decides the reason',()=>{
+ const dirty=laterFixture();
+ dirty.observations.git.workingPaths=['plan.md'];
+ dirty.observations.git.documents[1].progressOnly=false;
+ assertDocumentHold(dirty,uncommitted);
+ const first=laterFixture();
+ Object.assign(first.observations.git.documents[0],structuredClone(progress),{progressOnly:false});
+ first.state.commits[0].paths.push('spec.md');
+ assertDocumentHold(first,beyond);
+});
 function preparedDocumentSet(depth,kinds){
  const f=fixture();
  const git=f.observations.git,documents=f.request.arguments.documents;
@@ -23,6 +143,41 @@ function preparedDocumentSet(depth,kinds){
  }
  return f;
 }
+function declaredDocumentSet(depth,kinds){
+ const f=fixture();
+ if(depth!==undefined)f.state.planningDepth=depth;
+ if(kinds.length===1){
+  const git=f.observations.git;
+  f.request.arguments.documents.shift();
+  git.documents.shift();
+  git.docsCommit.paths.shift();
+ }
+ return f;
+}
+test('declared bounded plan-only set is assignable without target intent',()=>{
+ const result=prepare(declaredDocumentSet('Bounded',['plan']));
+ assert.equal(result.decision,'allow',result.reason);
+ assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('undeclared depth plan-only set is held',()=>{
+ const result=prepare(declaredDocumentSet(undefined,['plan']));
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
+ assert.equal(result.reason,'Exact committed planning documents for the declared depth plus current bytes must match approval');
+});
+test('declared architectural depth requires spec and plan',()=>{
+ const incomplete=prepare(declaredDocumentSet('Architectural',['plan']));
+ assert.equal(incomplete.decision,'hold');
+ assert.deepEqual(incomplete.ruleIds,['cooperative.documents']);
+ const complete=prepare(declaredDocumentSet('Architectural',['spec','plan']));
+ assert.equal(complete.decision,'allow',complete.reason);
+ assert.deepEqual(complete.ruleIds,['cooperative.assignment-prepared']);
+});
+test('declared bounded depth with spec and plan set is held',()=>{
+ const result=prepare(declaredDocumentSet('Bounded',['spec','plan']));
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
+});
 test('bounded plan-only committed set is assignable',()=>{
  const result=prepare(preparedDocumentSet('Bounded',['plan']));
  assert.equal(result.decision,'allow',result.reason);
