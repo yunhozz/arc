@@ -32,8 +32,12 @@ test('Codex model-looking text inside instructions is preserved', () => {
 });
 test('Codex existing root field edits preserve indentation, comments and nested fields', () => {
   const input = profiles('codex'); input['arc-implementer.toml'] = Buffer.from('name = "arc_implementer"\nmodel = "old" # keep\n\t"model_reasoning_effort" = \'low\'  # keep too\n[nested]\nmodel = "nested"\n');
-  const out = api.renderProfiles(input, settings('codex')).get('arc-implementer.toml').toString();
-  assert.ok(out.includes('model = "gpt-6-astra" # keep\n')); assert.ok(out.includes('\t"model_reasoning_effort" = "high"  # keep too\n')); assert.ok(out.endsWith('[nested]\nmodel = "nested"\n'));
+  const config = settings('codex');
+  const { model, model_reasoning_effort: effort } = config.roles.arc_implementer;
+  const out = api.renderProfiles(input, config).get('arc-implementer.toml').toString();
+  assert.ok(out.includes(`model = "${model}" # keep\n`));
+  assert.ok(out.includes(`\t"model_reasoning_effort" = "${effort}"  # keep too\n`));
+  assert.ok(out.endsWith('[nested]\nmodel = "nested"\n'));
 });
 for (const platform of ['codex','claude']) test(`${platform} invalid/missing profile set fails without output`, () => {
   const input = profiles(platform); const name = Object.keys(input)[0]; delete input[name]; assert.throws(() => api.renderProfiles(input, settings(platform)), { code: 'ARC_MODEL_VALIDATION' });
