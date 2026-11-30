@@ -188,7 +188,7 @@ tests/node/fixtures/installed-layout-golden.json
 - `readAssignmentGitEvidence`와 `currentHash`를 쓰는 테스트: `runtime-assignment.test.mjs`, `runtime-target-preparation.test.mjs`, `runtime-workflow.integration.test.mjs`
 - `plan.test.mjs`: 영향 없음(R-P1). 실행만 해서 확인한다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
   **(a) `tests/node/runtime-assignment.test.mjs` — S1–S7, Review Focus 1, 4, 5**
 
@@ -279,7 +279,7 @@ tests/node/fixtures/installed-layout-golden.json
   - `readiness resolves after a recorded progress-only commit`: `progressOnly:true`이면 `marker.resolvedBy==='record:task:current'`
   - `readiness holds after a recorded commit beyond progress records`: `progressOnly:false`이면 `marker.resolvedBy===undefined`
 
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
 
   Run: `node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-git-evidence.test.mjs tests/node/runtime-target-preparation.test.mjs`
 
@@ -292,7 +292,7 @@ tests/node/fixtures/installed-layout-golden.json
     - M1에서 `progressOnly:true`인데 해소되지 않는다.
   - 기존 테스트와 S1 첫 사례는 통과한다.
 
-- [ ] **Step 3: 구현** (spec 4.1–4.4)
+- [x] **Step 3: 구현** (spec 4.1–4.4)
 
   **`git-evidence.mjs` `progressRecordsOnly`**
 
@@ -368,7 +368,7 @@ tests/node/fixtures/installed-layout-golden.json
 
   바뀐 코드에 플랫폼 식별자 조건을 넣지 않는다(AC9).
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
   Run:
 
@@ -377,7 +377,7 @@ tests/node/fixtures/installed-layout-golden.json
 
   Expected: 전부 PASS. `runtime-git.integration.test.mjs`는 env가 없으면 skip된다. 이 단계에서는 실행하지 않는다.
 
-- [ ] **Step 5: 런타임 동반 갱신** (Step 4가 통과한 뒤, 순서대로)
+- [x] **Step 5: 런타임 동반 갱신** (Step 4가 통과한 뒤, 순서대로)
 
   1. runtime assets
      - `node scripts/update-runtime-assets.mjs`를 실행한다.
@@ -400,16 +400,16 @@ tests/node/fixtures/installed-layout-golden.json
      - golden diff는 `skills/arc/runtime/`의 3개 파일 해시 줄에만 있어야 한다.
   6. plan baseline: `node --test tests/node/plan.test.mjs`가 파일 변경 없이 PASS여야 한다(R-P1). 실패하면 멈추고 보고한다.
 
-- [ ] **Step 6: Implementer 보고**
+- [x] **Step 6: Implementer 보고**
   - 바뀐 파일 목록
   - 각 명령의 결과
   - 다시 고정한 값의 이전값과 새 값
   - `plan.test.mjs`가 변경 없이 통과했는지
   - Git 쓰기는 하지 않는다.
 
-- [ ] **Step 7: fresh Tester (mode: task)** — 아래 "T1 Tester 검사"를 실행한다.
+- [x] **Step 7: fresh Tester (mode: task)** — 아래 "T1 Tester 검사"를 실행한다.
 
-- [ ] **Step 8: Orchestrator 수용과 커밋** — 진행 기록을 함께 넣는다. 커밋 메시지: `fix(runtime): cooperative 후속 task 배정에서 진행 기록 문서 허용`
+- [x] **Step 8: Orchestrator 수용과 커밋** — 진행 기록을 함께 넣는다. 커밋 메시지: `fix(runtime): cooperative 후속 task 배정에서 진행 기록 문서 허용`
 
 **Criteria:**
 
@@ -814,3 +814,4 @@ Orchestrator가 확인한 사항(spec 변경 불필요):
 
 | Task | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
+| T1 | 수용 | Codex bridge 484af415 (resume 2회: S6 무효화 변형만 T2 의존 제거 + 기존 task-stale 단언 추가 — Orchestrator 결정, 실행 helper 재사용 오류 1회) | Codex bridge 908c67b4 (mode: task) | 이 커밋 |

@@ -559,6 +559,37 @@ test('readiness holds an architectural plan-only approval',async t=>{
  const marker=await readinessAfterPlanOnlyApproval(t,'Architectural');
  assert.equal(marker.resolvedBy,undefined);
 });
+async function readinessAfterProgressCommit(t,progressOnly){
+ const {f}=await preparedFirstDocument(t,'Bounded');
+ await f.send('scope',{paths:[f.cwd]},'new-scope');
+ const state=JSON.parse(await fs.readFile(f.statePath,'utf8')),commit=state.target.head;
+ const C1='d'.repeat(40),newHash='sha256:'+'c'.repeat(64);
+ const documents=[{kind:'plan',path:path.join(f.cwd,'plan.md'),gitPath:'plan.md',contentHash:'sha256:'+'a'.repeat(64),approvalRef:'docs:approved',commit}];
+ const approval={kind:'approval',messageRef:'docs:approved',actor:{id:'operator',role:'orchestrator'},source:'operator-attested',revision:++state.revision,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1,documents}};
+ state.records.push(approval);
+ const task={id:'T1',paths:[path.join(f.cwd,'code.mjs'),path.join(f.cwd,'plan.md')],criteria:['works'],requiredChecks:[{executable:'/bin/check',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
+ state.tasks.push({...task,status:'committed',messageRef:'task:previous'});
+ state.commits.push({commit:C1,paths:['code.mjs','plan.md'],observationSource:'local-git',requestId:'commit1',acceptanceId:'accept1',taskId:'T1',source:'operator-attested'});
+ state.intents.push({operation:'commit',requestId:'commit1',taskId:'T1',status:'succeeded',fingerprint:newHash,source:'operator-attested'});
+ state.acceptances.push({id:'accept1',taskId:'T1',approval:structuredClone(approval),source:'operator-attested'});
+ await fs.writeFile(f.statePath,JSON.stringify(state));
+ f.args.readGit=async()=>({
+  target:state.target,docsCommit:{commit,documents,paths:['plan.md']},
+  documents:documents.map(d=>({...d,observedHash:d.contentHash,currentHash:newHash,headHash:newHash,touchingCommits:[C1],progressOnly})),
+  stagedPaths:[],workingPaths:[],untrackedPaths:[],
+ });
+ const result=await f.send('acceptance-evidence',{kind:'task',task:{...task,id:'T2',paths:[path.join(f.cwd,'other.mjs')],dependencies:['T1']}},'task:current');
+ assert.equal(result.decision,'allow',result.reason);
+ return JSON.parse(await fs.readFile(f.statePath,'utf8')).unresolved.find(marker=>marker.kind==='scope-changed');
+}
+test('readiness resolves after a recorded progress-only commit',async t=>{
+ const marker=await readinessAfterProgressCommit(t,true);
+ assert.equal(marker.resolvedBy,'record:task:current');
+});
+test('readiness holds after a recorded commit beyond progress records',async t=>{
+ const marker=await readinessAfterProgressCommit(t,false);
+ assert.equal(marker.resolvedBy,undefined);
+});
 test('prepared destination review and approval bind observed file bytes without making source stage ready',async t=>{
  const {f,request,review,hash}=await preparedFirstDocument(t);
  const current=JSON.parse(await fs.readFile(f.statePath,'utf8'));

@@ -13,6 +13,26 @@ const treeBytes=Buffer.concat([Buffer.from('100644 plan.md\0'),Buffer.from(sha('
 const indexTree=crypto.createHash('sha1').update(Buffer.concat([Buffer.from(`tree ${treeBytes.length}\0`),treeBytes])).digest('hex');
 const target={realpath:'/workspace',gitCommonDir:'/repo/.git',branch:'work',head:sha('a')};
 const documents=['spec','plan'].map(kind=>({kind,path:`/workspace/${kind}.md`,gitPath:`${kind}.md`,contentHash:hash(kind),commit:sha('b'),approvalRef:kind}));
+test('progress record shape accepts only ticks and added lines',()=>{
+ assert.equal(typeof api.progressRecordsOnly,'function');
+ const B=s=>Buffer.from(s);
+ for(const [id,approved,current,expected] of [
+  ['P1',B('a\n- [ ] T1\n'),B('a\n- [ ] T1\n'),true],
+  ['P2',B('- [ ] T1\n  * [ ] sub\n+ [ ] x\n'),B('- [x] T1\n  * [X] sub\n+ [x] x\n'),true],
+  ['P3',B('a\nb\n'),B('a\nnew\nb\n| T1 | 수용 |\n'),true],
+  ['P4',B('- [x] T1\n'),B('- [ ] T1\n'),false],
+  ['P5 edit',B('a\nb\n'),B('a\nB\n'),false],
+  ['P5 deletion',B('a\nb\n'),B('a\n'),false],
+  ['P5 reorder',B('a\nb\n'),B('b\na\n'),false],
+  ['P5 table edit',B('| T1 | 대기 | — |\n'),B('| T1 | 수용 | — |\n'),false],
+  ['P5 tick and edit',B('- [ ] T1\n'),B('- [x] T1 done\n'),false],
+  ['P6 insert CRLF',B('a\r\nb\r\n'),B('a\r\nb\r\nc\r\n'),true],
+  ['P6 tick CRLF',B('- [ ] T1\r\n'),B('- [x] T1\r\n'),true],
+  ['P6 convert CRLF',B('a\r\n'),B('a\n'),false],
+  ['P7 invalid current',B('a\n'),Buffer.from([0x61,0x0a,0xff]),false],
+  ['P7 invalid approval',Buffer.from([0xff]),B('a\n'),false],
+ ])assert.equal(api.progressRecordsOnly(approved,current),expected,id);
+});
 // The injected transport receives an argument array, never shell text. Unexpected
 // commands fail so no missing/failed observation can silently become evidence.
 function runner(overrides={}){
