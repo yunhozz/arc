@@ -234,7 +234,12 @@
     - base에서는 같은 명령이 실패해야 한다(RED).
   - T5-C3: `createNpmSandbox`를 쓰는 테스트가 모두 통과한다: `npm-lifecycle.test.mjs`, `npm-lifecycle-pty.test.mjs`, `npm-upgrade-consumer.test.mjs`, `npm-uninstall-consumer.test.mjs`, `tui-package-consumer.test.mjs`.
   - T5-C4 (OC3): PATH 제한 때문에 막힌 도구가 있으면 보고한다.
-  - T5-C5 (OC6): tui-package-consumer가 npm-sandbox 수정만으로 해결되지 않으면 보류하고 보고한다.
+  - T5-C5 (OC6, v4): PATH 격리 뒤 `tests/node/tui-package-consumer.test.mjs:54`의 낡은 기대값이 드러났다.
+    - 기대값은 `'🔧 Settings applied to Claude, Codex.'`인데 실제로는 Gemini와 Grok도 표시된다.
+    - 사용자 결정에 따라 T5에서 이 기대 문구만 현재 동작에 맞춘다.
+    - 플랫폼 목록은 가능하면 T2처럼 `DEFAULT_INSTALLER_REGISTRY` 설치 순서에서 산출한다. 표시 이름은 `lib/tui/app.mjs:39`의 `label`과 같은 방식으로 만든다.
+    - 산출할 수 없으면 현재 문구 리터럴을 쓴다.
+    - 같은 줄의 다른 단언과 테스트 제목은 바꾸지 않는다.
 - **필수 검사:** T5-C1, T5-C2, T5-C3의 명령
 - **RED:** host에서 "bare arc opens English TUI and restores PTY after …" 3건과 "release consumer opens TUI only on explicit launch …"가 실패한다.
 - **커밋 제목:** `test(pty): 테스트 PATH에서 host 플랫폼 CLI 제거`
@@ -433,3 +438,4 @@
 | v1 | 2026-11-30 | Planner 초안. Orchestrator 검토에서 고정 소비자 목록(createNpmSandbox, installer-parity)과 파일 소유를 확정함 |
 | v2 | 2026-11-30 | 사용자 결정으로 F1을 `lib/installer/manifest.mjs`의 소스 전용 파일 예외로 바꿈(설계 v2). 바뀐 곳: T1 전체, 전체 제약과 파일 소유, T2의 `:15`/`:29`, TF의 A7–A10 확인 |
 | v3 | 2026-11-30 | T4 실행 중 `:17`/`:18` 실패 원인이 custom 모델의 카탈로그 거부임을 확인함. 사용자 결정으로 카탈로그 모델로 바꾸고 재적용 성공을 단언함. 바뀐 곳: T4 전체 |
+| v4 | 2026-11-30 | T5 실행 중 tui-package-consumer `:54`의 플랫폼 목록 기대값이 낡았음을 확인함. 사용자 결정으로 T5 범위에 넣음. 바뀐 곳: T5-C5 |
