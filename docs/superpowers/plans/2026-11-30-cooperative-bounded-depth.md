@@ -248,23 +248,23 @@ tests/node/plan.test.mjs
 
 **Pinning consumers (근거):** `instruction-language.test.mjs:17`(이 파일 대상), `MANIFEST.sha256`(`shared/skill` 포함), `installed-layout-golden.json`(`skills/arc/references/planning-common.md` 해시), `plan.test.mjs:243,247-248`(생성 skill 바이트)
 
-- [ ] **Step 1: 실패 확인(pin 기준)** — 문서 문장 추가라 새 단위 테스트는 만들지 않고, 문장을 넣은 직후 기존 pin이 실패하는 것을 TDD 실패 단계로 삼는다.
+- [x] **Step 1: 실패 확인(pin 기준)** — 문서 문장 추가라 새 단위 테스트는 만들지 않고, 문장을 넣은 직후 기존 pin이 실패하는 것을 TDD 실패 단계로 삼는다.
   - 의미 기준(spec 4.7): ``At `init`, plan-mode workflows declare `planningDepth`: `Bounded` for Planned (plan-only) work and `Architectural` for Architectural work. Omission remains valid and keeps the spec-and-plan requirement.``
   - Run: `node --test tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs`, `npm run check:manifest`
   - Expected: golden, plan baseline, manifest가 실패한다.
 
-- [ ] **Step 2: 동반 갱신** (순서대로)
+- [x] **Step 2: 동반 갱신** (순서대로)
   1. `node scripts/update-manifest.mjs` → `npm run check:manifest` verified. diff는 `planning-common.md` 한 줄에만.
   2. `node tests/node/fixtures/installed-layout.mjs --write` → `node --test tests/node/installed-layout-golden.test.mjs` PASS. diff는 `planning-common.md` 해시 줄에만.
   3. `node --test tests/node/plan.test.mjs`에서 실패한 key의 실제 digest로 `:227-236` 재고정 후 재실행 PASS.
 
-- [ ] **Step 3: 통과 확인** — `node --test tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/rule-pins.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs` 전부 PASS.
+- [x] **Step 3: 통과 확인** — `node --test tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/rule-pins.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs` 전부 PASS.
 
-- [ ] **Step 4: Implementer 보고** — 넣은 문장 원문, 재고정한 이전/새 값, 명령 결과.
+- [x] **Step 4: Implementer 보고** — 넣은 문장 원문, 재고정한 이전/새 값, 명령 결과.
 
-- [ ] **Step 5: fresh Tester (mode: task)** — 아래 검사 실행.
+- [x] **Step 5: fresh Tester (mode: task)** — 아래 검사 실행.
 
-- [ ] **Step 6: Orchestrator 수용과 커밋** — 이 task의 진행 기록을 함께 넣는다. 커밋 메시지: `docs(planning): cooperative init의 planningDepth 선언 안내 추가`
+- [x] **Step 6: Orchestrator 수용과 커밋** — 이 task의 진행 기록을 함께 넣는다. 커밋 메시지: `docs(planning): cooperative init의 planningDepth 선언 안내 추가`
 
 **Criteria:**
 
@@ -315,4 +315,4 @@ tests/node/plan.test.mjs
 | Task | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
 | T1 | 수용 (2026-11-30). Steps 1–6 완료, task Tester check-T1-0..2 proven, A1–A5 proven, AC1–AC9·AC11(runtime) proven. 기존 실패 1건: `cooperative CLI verifies exact approved document commit before durable assignment intent`(ARC_RUN_GIT_INTEGRATION=1, base 133c2165에서 같은 이유로 실패 → baseline) | Codex bridge dispatch 74c6f386 (resume 1회: npm PATH 보정) | Codex bridge dispatch 18fcc621 (mode: task, resume 2회) | 이 커밋 |
-| T2 | 대기 | — | — | — |
+| T2 | 수용 (2026-11-30). Steps 1–6 완료, Step 2.3은 변경 없음(rendering baseline이 planning-common.md를 다루지 않음, Orchestrator 처분). Tester C1–C3 proven, AC10·AC11(docs)·J7(나) proven. cooperative assign-agent는 plan 진행 기록 뒤 문서 해시 불일치로 hold → 사용자 결정으로 cooperative 배정 없이 진행 | Codex bridge dispatch 7b69dcca (resume 1회) | Codex bridge dispatch b0b43034 (mode: task) | 이 커밋 |

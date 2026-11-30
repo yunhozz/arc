@@ -265,6 +265,8 @@ Installed workflow connects plan-mode document commits to initial Implementer as
 
 Entry updates migrate no state/renew no approvals; drift requires current evidence. Scope is repository cooperative decisions/records, not native hook/provider/installer installation or blocking direct tools. `no-plan`/omission stays unsupported through Phases 2/3, implying neither policy violation nor new document duty.
 
+At `init`, plan-mode workflows declare `planningDepth`: `Bounded` for Planned (plan-only) work and `Architectural` for Architectural work. Omission remains valid and keeps the spec-and-plan requirement.
+
 Record approved planning-document SHA-256 (Architectural spec and plans; Bounded plans), shared docs-only commit and document/approval versions. CLI verifies exact Git-object paths/current bytes before assignment intent. New workflows/late commits prove no past compliance. Prior history/outside execution stays unverified. Approval/native results are `operator-attested`; agent IDs are not authenticated identity.
 
 <a id="full-auto-run-mode"></a>
