@@ -6156,7 +6156,7 @@
         "gemini",
         "grok"
       ],
-      "text": "If none changed, it is an unrelated failure: report it separately with that evidence; it is not a finding, and Orchestrator dispositions it.",
+      "text": "If none changed, it is an unrelated failure: report it separately with that evidence; it is not a finding, and Orchestrator records it as a known failure under **Result comparison** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:28"
       ]
@@ -6336,7 +6336,7 @@
         "gemini",
         "grok"
       ],
-      "text": "**Result comparison:** Compare failures by test name and normalized failure reason, which is the assertion message and first stack frame with paths, line numbers and timestamps removed; only new failures are findings, and unrelated failures and new-failure candidates need Orchestrator disposition.",
+      "text": "**Result comparison:** Compare failures by test name and normalized failure reason, which is the assertion message and first stack frame with paths, line numbers and timestamps removed; only new failures are findings, new-failure candidates need Orchestrator disposition, and unrelated failures are known failures for the user decision below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:29"
       ]
@@ -6366,7 +6366,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Identify tests by name from structured results such as JUnit XML, TAP or a declared line pattern; a failure without a test name, or in a command or file whose results are incomplete, is a new-failure candidate, never a baseline failure, and a command that stops at its first failure leaves the tests after the stop unverified, as a known failure leaves the assertions after its failing one unverified.",
+      "text": "Identify tests by name from structured results such as JUnit XML, TAP or a declared line pattern; a failure without a test name, or in a command or file whose results are incomplete, is a new-failure candidate, never a baseline failure.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:29"
       ]
@@ -6997,7 +6997,7 @@
         "gemini",
         "grok"
       ],
-      "text": "unresolved or unverified with evidence. Classify each HEAD failure first by read-only diff against the approved base (unrelated when its test, direct imports, fixtures and test configuration are unchanged), and report the rest as needing a base run; when Orchestrator supplies a base worktree, rerun only those by test name and classify them as baseline, new or new-failure candidate. Only new failures are findings; unrelated failures and candidates need Orchestrator disposition. Rerun a suspected intermittent test alone, up to the brief's limit (default three), as diagnosis rather than retry; report passes-in-isolation and rerun count.",
+      "text": "unresolved or unverified with evidence. Classify each HEAD failure first by read-only diff against the approved base (unrelated when its test, direct imports, fixtures and test configuration are unchanged), and report the rest as needing a base run; when Orchestrator supplies a base worktree, rerun only those by test name and classify them by test name and normalized failure reason as baseline, new or new-failure candidate. Only new failures are findings; unrelated failures and candidates need Orchestrator disposition. Rerun a suspected intermittent test alone, up to the brief's limit (default three), as diagnosis rather than retry; report passes-in-isolation and rerun count.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:125"
       ]
@@ -11891,7 +11891,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Remove unused code only when assigned. When renaming or deleting code, tests or files, first search the old name in static references (imports/exports, string and dynamic references, tests, fixtures, test-name ledgers or parity lists, documents, generated outputs, public API, `bin` and package `files`), update or report each reference, and report instead of deleting any item whose lack of references is uncertain.",
+      "text": "Remove unused code only when assigned. When renaming or deleting code, tests or files, first search the old name in static references (imports/exports, string and dynamic references, tests, fixtures, test-name ledgers or parity lists, documents, generated outputs, public API, `bin` and package `files`), update references in assigned files and report the rest, and report instead of deleting any item whose lack of references is uncertain.",
       "origin": [
         "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
       ]
@@ -13105,7 +13105,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Classify a failure as intermittent or environmental only with evidence: an isolated rerun with the same inputs that shows a different outcome, or an environment-resource error, such as permission denied, a missing executable or handle exhaustion, together with evidence that the same test passes in another environment or at base; otherwise it is a new-failure candidate.",
+      "text": "Classify a failure as intermittent or environmental only with evidence: an isolated rerun with the same inputs that shows a different outcome, or an environment-resource error, such as permission denied, a missing executable or handle exhaustion, together with evidence that the same test passes in another environment or at base; otherwise the failure keeps its classification above.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
       ],
@@ -13120,7 +13120,7 @@
         "gemini",
         "grok"
       ],
-      "text": "With that approval Orchestrator records the full regression command set, discovered read-only from project instruction files, package scripts, runner configuration, CI definitions and test files that no command collects, and the final report states each command as passed, failed, unverified or not run.",
+      "text": "With that approval Orchestrator records the full regression command set, discovered read-only from project instruction files, package scripts, runner configuration and CI definitions, lists test files that no command collects as not run, and the final report states each command as passed, failed, unverified or not run.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
       ],
@@ -13135,7 +13135,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Plan work without that approval states \"full regression not run\" in one line of the final report and asks the user nothing.",
+      "text": "Plan work without that approval states \"full regression not run\" in one line of the final report and adds no question; **Undeterminable scope** above still applies.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
       ],
@@ -13150,7 +13150,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A required check that the sandbox or environment keeps from finishing is unverified: Orchestrator shows the user each blocked command with its evidence, the user chooses a host run, CI results for the same commit under **CI substitution** below or a disposition as unverified, and work with an unverified required check is accepted only with that recorded user decision.",
+      "text": "A required check that the sandbox or environment keeps from finishing is unverified: Orchestrator shows the user each blocked command with its evidence, the user chooses a host run, results under **CI substitution** below, a new Tester for the items without complete results under **Full regression shards** below when a shard is blocked, or a disposition as unverified, and work with an unverified required check is accepted only with that recorded user decision.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
       ],
@@ -13183,6 +13183,36 @@
       "text": "Changing files that tests read as data, such as pinned strings, documentation or configuration read by tests, fixtures, golden files and manifests, is not low risk.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-909",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Fix now becomes a task with its Tester under plan revision, and a change made after the final Reviewer started also gets a Reviewer recheck; a follow-up task is recorded in the canonical handoff record.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-910",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tests after a command's first-failure stop and assertions after a known failure's failing one are unverified under **Undeterminable scope** above.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
       ],
       "category": "role-boundary"
     }

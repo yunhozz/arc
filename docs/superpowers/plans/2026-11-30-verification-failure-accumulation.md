@@ -21,7 +21,7 @@
 - 연속 RP 체인 유지: RP-445 → RP-446 RP-447 RP-448 → RP-449(TSC:427-430), RP-437 RP-438 RP-439(TSC:460-464), Final mode 끝 RP-415 RP-416 RP-417 RP-418(TSC:452-458), RP-820 → RP-821 → RP-822 → RP-823(agent-fragments.test.mjs:161-171).
 - 문단 순서 테스트 유지: Final mode → Command execution → Suite parallelism → Read-only reverse dependency search(TSC:189-211), Approved full regression → Full regression shards → CI substitution(TSC:281-291).
 - RP 본문을 rule-pins.json, installer-parity.json, installed-layout-golden.json 외의 테스트 파일에 복사하지 않는다(rule-pins.test.mjs:129-169).
-- `lib/policy/role-policy.json`, managed section, `shared/skill/runtime/*`, Tester fragment, planning 문서, SKILL.md, runtime/CLI는 바꾸지 않는다.
+- `lib/policy/role-policy.json`, managed section, `shared/skill/runtime/*`, planning 문서, SKILL.md, runtime/CLI(`lib/runtime/*`)는 바꾸지 않는다. Tester fragment는 v2에서 T3의 한 구만 바꾼다(사용자 결정, M5).
 - suite는 foreground로 실행하고 종료 코드까지 같은 세션에서 기다린다. 로그는 brief가 지정한 임시 위치(작업 worktree와 base worktree 밖)에 둔다. Node 테스트는 `--test-reporter=tap`.
 
 ## 파일 범위
@@ -180,7 +180,74 @@ T1은 문서 규칙과 J4, T2는 Implementer fragment다. 소비자가 분리돼
 
 ---
 
+### Task T3 (v2): final Reviewer 지적 반영과 Tester fragment 비교 키
+
+**Goal/Scope:** final Reviewer 1차 지적 M1, M2, M3, L1, L2, N1, N3, N4, N5와 사용자 결정 M5를 반영한다. M4는 사용자 결정으로 현행 유지, N2는 RP 체인 제약으로 유지, Q1은 AJ7 유지(final mode가 golden·plan 테스트를 포함한 계약 테스트 전체를 실행).
+
+**Predecessors:** T2 커밋(a73690cd), plan v2 승인.
+
+**Files:**
+- Modify: `shared/skill/references/verification-common.md`, `lib/prompts/agent-fragments.json`(Implementer step 6 한 구, Tester fragment 한 구)
+- Modify: `tests/node/fixtures/rule-pins.json`(바뀌는 RP 텍스트, 새 RP-909·RP-910)
+- Regenerate: `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`, `tests/node/plan.test.mjs` renderingBaseline(바뀌는 키만 측정값)
+- No change: 플랫폼 `verification.md`, `handoff-prep.md`, 그 밖의 테스트 본문(깨지는 pin이 나오면 고치지 말고 보고)
+
+**정확한 교체:**
+1. M1, `:50` **Baseline**: `it is not a finding, and Orchestrator dispositions it.` → `it is not a finding, and Orchestrator records it as a known failure under **Result comparison** below.`
+2. M1, RP-444 끝: `only new failures are findings, and unrelated failures and new-failure candidates need Orchestrator disposition.` → `only new failures are findings, new-failure candidates need Orchestrator disposition, and unrelated failures are known failures for the user decision below.`
+3. N1, RP-446 끝: `, and a command that stops at its first failure leaves the tests after the stop unverified, as a known failure leaves the assertions after its failing one unverified.` → `.`(문장에서 삭제). 같은 문단의 RP-903 바로 앞에 RP-910 추가: `Tests after a command's first-failure stop and assertions after a known failure's failing one are unverified under **Undeterminable scope** above.`
+4. N4, RP-903 끝: `; otherwise it is a new-failure candidate.` → `; otherwise the failure keeps its classification above.`
+5. M3, RP-902 바로 뒤에 RP-909 추가: `Fix now becomes a task with its Tester under plan revision, and a change made after the final Reviewer started also gets a Reviewer recheck; a follow-up task is recorded in the canonical handoff record.`
+6. L2, RP-904: `discovered read-only from project instruction files, package scripts, runner configuration, CI definitions and test files that no command collects, and the final report` → `discovered read-only from project instruction files, package scripts, runner configuration and CI definitions, lists test files that no command collects as not run, and the final report`
+7. M2, RP-905: `in one line of the final report and asks the user nothing.` → `in one line of the final report and adds no question; **Undeterminable scope** above still applies.`
+8. L1·N3, RP-906: `the user chooses a host run, CI results for the same commit under **CI substitution** below or a disposition as unverified,` → `the user chooses a host run, results under **CI substitution** below, a new Tester for the items without complete results under **Full regression shards** below when a shard is blocked, or a disposition as unverified,`
+9. N5, RP-822: `update or report each reference` → `update references in assigned files and report the rest`
+10. M5, Tester fragment(`agent-fragments.json` tester.verification-steps): `rerun only those by test name and classify them as baseline, new or new-failure candidate` → `rerun only those by test name and classify them by test name and normalized failure reason as baseline, new or new-failure candidate`
+
+**RP 갱신:** 위 문장을 고정한 RP 텍스트를 갱신하고(RP-432/433 등 :50 pin, RP-444, RP-446, RP-822, RP-902~906과 Tester fragment pin), 새 RP-909(approval)·RP-910(role-boundary)를 platforms 네 플랫폼, doc `verification`, origin `...plan.md#T3`로 추가한다. RP 체인(445-449, 437-439, 415-418, 820-823)과 문단 순서, retired 문자열 제약은 T1과 같다.
+
+**Steps:** T1의 1~7단계와 같은 순서(RED pin → 수정 → `--check` 무변경 → manifest → golden → renderingBaseline → check:manifest·--diff), `node scripts/vendor-toml.mjs --check` 포함.
+
+**Task-mode 검사:** T1과 T2의 Task-mode 검사 합집합(Node 관련 테스트, Python 3종, check scripts, `check-installer-parity --complete`).
+
+**Criteria:** C3-1 교체 1~10이 그대로 effective doc과 렌더 프로필에 있다. C3-2 pin·체인·순서·retired 검사 통과. C3-3 해시 fixture와 check scripts 통과. C3-4 범위 밖 파일 무변경.
+
+**제안 커밋:** `docs(verification): ...`
+
+---
+
+### Task T4 (v2): 환경 의존 테스트 결함 수정
+
+**Goal/Scope:** 전체 회귀에서 나온 실패 11건(sandbox 9건, host 간헐 2건 + sandbox 간헐 1건)의 원인인 테스트 결함을 고친다. 제품 코드는 바꾸지 않는다. 같은 원인이 있는 다른 플랫폼 테스트도 함께 고친다(사용자 결정: codex에 한정하지 않음).
+
+**Predecessors:** T3 커밋.
+
+**원인과 수정** (Scouter 조사, Orchestrator 확인):
+- A1 `tests/node/runtime-claude.test.mjs:15`, `tests/node/runtime-codex.test.mjs:15`: `context()`가 `env`를 지정하지 않아 어댑터(`lib/runtime/adapters/{claude,codex}.mjs`)가 `process.env.ARC_BRIDGE_CHILD`를 읽고, bridge 자식 안에서 실행하면 관측을 건너뛴다. 수정: 두 `context()`가 반환하는 객체에 기본 `env:{}`를 넣는다. `ARC_BRIDGE_CHILD` 전용 테스트(claude:145-151, codex:164-168)는 이미 `c.env`를 덮어써 영향이 없다. hook 어댑터는 claude와 codex뿐이라 gemini/grok 대응 대상은 없다.
+- A2 `tests/node/upgrade-process.test.mjs:28`: `fs.watch`가 sandbox에서 `EMFILE`로 uncaught 예외를 낸다. 수정: `fs.watch`를 10ms `setInterval` 폴링(`fs.existsSync(ready)` 시 abort)으로 바꾸고 `finally`에서 `clearInterval`한다. 5초 안전 타이머는 유지한다.
+- A3 `tests/node/runtime-acceptance.test.mjs:85`: 실제 저장소 HEAD를 읽어 HEAD가 merge 커밋이면 실패한다. 수정: host `GIT_*` 환경을 제거한 임시 git repo에서 단일 부모 커밋 2개를 만들고 그 HEAD로 검증한다(f81cdd81의 기존 helper를 재사용).
+- B `tests/node/codex-auth-probe.test.mjs:60,139,170`: fake app-server 기동 대기(`waitForStart`)가 probe timeout과 같은 짧은 bound를 써서 병렬 부하에서 실패한다. 수정: `waitForStart` 대기 bound를 probe timeout과 분리해 넉넉하게(기본 15000ms) 두고, `:170`은 `login-status` 기록을 같은 폴링 helper로 기다린 뒤 읽는다. 시간 단언 여유는 의미를 유지하는 범위에서만 조정한다.
+
+- 유사 bound 점검(사용자 결정: 점검만): `tests/node/role-bridge-run.test.mjs:314,329,1181`, `tests/node/role-supervisor-descendants.test.mjs:98,147,166,435`, `tests/node/model-catalog.test.mjs:144,192`, `tests/node/host-service.test.mjs:98`, `tests/node/grok-bridge.test.mjs:665`에서 자식 기동 대기와 timeout이 같은 짧은 bound를 쓰는지 확인한다. 같은 결함이면 B와 같은 방식으로 고치고 해당 파일을 Files에 더하며, 아니면 무변경으로 위치별 판정과 이유를 보고한다.
+
+**Files:** Modify `tests/node/runtime-claude.test.mjs`, `tests/node/runtime-codex.test.mjs`, `tests/node/upgrade-process.test.mjs`, `tests/node/runtime-acceptance.test.mjs`, `tests/node/codex-auth-probe.test.mjs`(필요하면 `tests/node/role-fixtures.mjs`), `MANIFEST.sha256`(대상이면). 테스트 이름은 바꾸지 않는다(installer-parity 무변경). No change: `lib/**`, `shared/**`.
+
+**RED/GREEN:**
+- A1 RED: `ARC_BRIDGE_CHILD=red node --test tests/node/runtime-claude.test.mjs tests/node/runtime-codex.test.mjs`에서 7건 실패 → GREEN: 같은 명령과 변수 없는 실행 모두 통과.
+- A3 RED: cwd를 base worktree(merge HEAD)로 두고 HEAD의 테스트 파일을 실행해 실패 → GREEN: 같은 실행 통과.
+- A2·B: host에서 결정적으로 재현할 수 없어 RED 예외로 기록한다. 검증은 Tester가 sandbox에서 A2를 실행하고, B는 해당 파일을 전체 병렬 suite와 함께 그리고 단독 5회 실행해 확인한다.
+
+**Task-mode 검사:** 위 5개 테스트 파일(+ 수정 시 role-fixtures를 쓰는 테스트), `npm run check:manifest`, sandbox에서 `ARC_BRIDGE_CHILD`가 설정된 상태의 A1 실행.
+
+**Criteria:** C4-1 A1 7건이 `ARC_BRIDGE_CHILD` 설정 여부와 무관하게 통과. C4-2 A2가 `fs.watch`를 쓰지 않고 통과. C4-3 A3가 merge HEAD에서도 통과. C4-4 B 3건이 병렬 부하에서 통과. C4-5 테스트 의미(단언 대상) 유지, 제품 코드 무변경.
+
+**제안 커밋:** `test: ...`
+
+---
+
 ## Final verification (모든 task 수락 후, fresh Tester `mode: final`, 검증된 HEAD)
+
+> v2: a73690cd에서 1차 final verification·full regression·final Reviewer가 끝났다. T3·T4 수락 뒤 새 HEAD에서 fresh final-mode Tester가 아래 1~4를 다시 실행하고(re-changed 파일은 a73690cd 이후 변경분), full regression은 새 HEAD에서 재승인 후 다시 실행한다. 이어서 같은 final Reviewer가 T3·T4 변경과 1차 지적 해소를 재확인한다.
 
 1. **All contract tests:** `tests/node/test-scope-contract.test.mjs`, `run-mode-contract.test.mjs`, `rule-pins.test.mjs`, `agent-fragments.test.mjs`, `role-policy.test.mjs`, `instruction-language.test.mjs`, `instruction-layout.test.mjs`, `installed-layout-golden.test.mjs`, `manifest.test.mjs`; `tests/test_harness_contract.py`, `tests/test_arc_policy.py`.
 2. **All check scripts:** `npm run check:manifest`, `npm run check:role-policy`, `node scripts/update-runtime-assets.mjs --check`, `node scripts/vendor-toml.mjs --check`, `node tests/node/fixtures/installed-layout.mjs --diff`, `node scripts/check-installer-parity.mjs --complete`.
@@ -240,3 +307,4 @@ T1은 문서 규칙과 J4, T2는 Implementer fragment다. 소비자가 분리돼
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | v1 | 2026-11-30 | Planner 초안. Orchestrator 검토 후 저장, 사용자 승인 |
+| v2 | 2026-11-30 | final Reviewer 1차 지적(M1–M3, L1–L2, N1, N3–N5)과 사용자 결정 M5(Tester fragment 비교 키)를 T3로, 전체 회귀 실패 11건의 테스트 결함 수정(사용자 결정: 지금 고침, codex에 한정하지 않음)을 T4로 추가. M4 현행 유지(사용자 결정), N2·Q1 유지. Global Constraints의 Tester fragment 제외를 T3 한 구로 완화. Final verification에 v2 재실행 절차 추가 |
