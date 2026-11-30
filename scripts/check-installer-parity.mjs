@@ -11,6 +11,10 @@ const complete=process.argv.includes('--complete');
 // Re-pinned after d98d7c7 translated seven assertion expressions to English (line IDs
 // and sourceSha256 still refer to the recorded source revision).
 const inventorySha='586d1055494a0d62ae726f67de43384ea210dbcf7b66403eef7ed8fa7af165dd';
+const approvedRetirements=new Map([
+ ['tests/test_install.py::PolicyWordBudgetTests::test_policy_text_stays_within_word_budget','docs/superpowers/plans/2026-10-17-arc-harness-refactor-plan.md'],
+ ['tests/test_install.py::ExternalSkillPreflightTests::test_acquisition_failure_leaves_targets_and_backup_unchanged','docs/superpowers/plans/2026-11-30-green-test-suites.md'],
+]);
 try{
  const ledger=JSON.parse(fs.readFileSync(path.join(root,'tests/installer-parity.json'),'utf8'));
  const inventory={tests:ledger.legacyInventory,helpers:ledger.legacyHelpers?.map(({id,assertions})=>({id,assertions}))};
@@ -28,7 +32,8 @@ try{
   if(seen.has(entry.legacy))throw Error(`Duplicate legacy assertion: ${entry.legacy}`);seen.add(entry.legacy);
   const before=original.get(entry.legacy);if(!before)throw Error(`Unknown original inventory ID: ${entry.legacy}`);
   if(entry.status==='retired'){
-   if(entry.legacy!=='tests/test_install.py::PolicyWordBudgetTests::test_policy_text_stays_within_word_budget'||entry.approvedPlan!=='docs/superpowers/plans/2026-10-17-arc-harness-refactor-plan.md'||!fs.existsSync(path.join(root,entry.approvedPlan))||typeof entry.retirementReason!=='string'||!entry.retirementReason.trim()||!Array.isArray(entry.destinations)||entry.destinations.length||Object.hasOwn(entry,'destination'))throw Error(`Invalid retired legacy assertion: ${entry.legacy}`);
+   const approvedPlan=approvedRetirements.get(entry.legacy);
+   if(!approvedPlan||entry.approvedPlan!==approvedPlan||!fs.existsSync(path.join(root,entry.approvedPlan))||typeof entry.retirementReason!=='string'||!entry.retirementReason.trim()||!Array.isArray(entry.destinations)||entry.destinations.length||Object.hasOwn(entry,'destination'))throw Error(`Invalid retired legacy assertion: ${entry.legacy}`);
    if(JSON.stringify(entry.assertionLines)!==JSON.stringify(before.assertions.map(a=>a.line)))throw Error(`Changed retired assertion coverage: ${entry.legacy}`);
    retiredIds++;retiredAssertions+=before.assertions.length;continue;
   }

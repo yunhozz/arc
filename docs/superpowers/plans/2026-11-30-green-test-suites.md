@@ -301,7 +301,26 @@
     - 이름 오류나 map 오류는 0건이어야 한다.
     - 아직 수락되지 않은 task가 소유한 테스트가 실패하면 그 task로 기록한다.
     - 최종 판정은 TF A3에서 한다.
-  - T7-C6: `scripts/check-installer-parity.mjs`의 diff가 없다.
+  - T7-C6 (v5): `scripts/check-installer-parity.mjs`는 아래 v5 변경만 한다.
+- **v5 추가 (사용자 결정 "검사기에 retired 목록 허용")**
+  - 배경: `--complete`가 낡은 이름을 고친 뒤에도 멈춘다.
+    - 원인 1: 이름이 바뀐 테스트 3개. v4→v5 arc_tester, consumer "and preset"→"with active roles", "acquisition-time drift"→"transaction preparation drift". 이름을 갱신하는 것은 T7-C5 범위다.
+    - 원인 2: c657dec3(acquired 기능 제거)에서 삭제된 테스트를 가리키는 매핑.
+  - 변경 `scripts/check-installer-parity.mjs`: 31행 하드코딩을 허용 목록으로 바꾼다.
+    - 목록은 `legacy ID → approvedPlan` Map이다.
+    - 기존 PolicyWordBudget 항목(2026-10-17 plan)은 그대로 유지한다.
+    - c657dec3에서 삭제된 테스트만 destination으로 가진 항목을 추가한다. approvedPlan은 이 plan이다.
+    - 나머지 retired 조건은 그대로 둔다: retirementReason 필수, destinations 빈 배열, `destination` 없음, assertionLines 불변.
+    - 60행 출력 문구는 바꾸지 않는다.
+  - 변경 `tests/installer-parity.json`: c657dec3에서 삭제된 테스트를 가리키는 destination 객체를 다음처럼 처리한다.
+    - 다른 destination이 남는 항목(legacyHelpers 포함): 그 객체만 지운다.
+    - 남는 destination이 없는 `entries` 항목:
+      - `status`를 `"retired"`로 바꾼다.
+      - `destination`을 지우고 `destinations: []`로 둔다.
+      - `retirementReason`과 `approvedPlan: "docs/superpowers/plans/2026-11-30-green-test-suites.md"`를 넣는다.
+  - 범위 밖: c657dec3 이외의 원인으로 삭제된 테스트가 나오면 멈추고 사용자에게 묻는다.
+  - 재생성 `MANIFEST.sha256` (`scripts/` 변경).
+  - 추가 검사: `node --test tests/node/parity-check.test.mjs tests/node/package.test.mjs tests/node/native-loader.test.mjs tests/node/release-artifact.test.mjs tests/node/installed-layout-golden.test.mjs`, `node scripts/update-manifest.mjs --check`.
 - **고정 소비자:**
   - `scripts/check-installer-parity.mjs`
   - `tests/node/parity-check.test.mjs`, `tests/node/package.test.mjs`, `tests/node/native-loader.test.mjs`, `tests/node/rule-pins.test.mjs`, `tests/node/release-artifact.test.mjs` (모두 `installer-parity`를 참조)
@@ -439,3 +458,4 @@
 | v2 | 2026-11-30 | 사용자 결정으로 F1을 `lib/installer/manifest.mjs`의 소스 전용 파일 예외로 바꿈(설계 v2). 바뀐 곳: T1 전체, 전체 제약과 파일 소유, T2의 `:15`/`:29`, TF의 A7–A10 확인 |
 | v3 | 2026-11-30 | T4 실행 중 `:17`/`:18` 실패 원인이 custom 모델의 카탈로그 거부임을 확인함. 사용자 결정으로 카탈로그 모델로 바꾸고 재적용 성공을 단언함. 바뀐 곳: T4 전체 |
 | v4 | 2026-11-30 | T5 실행 중 tui-package-consumer `:54`의 플랫폼 목록 기대값이 낡았음을 확인함. 사용자 결정으로 T5 범위에 넣음. 바뀐 곳: T5-C5 |
+| v5 | 2026-11-30 | T7 실행 중 `--complete`가 c657dec3에서 삭제된 테스트 매핑에서 멈춤. 사용자 결정으로 검사기의 retired 허용을 목록으로 바꾸고 해당 항목을 retired 처리함. 바뀐 곳: T7-C6, T7 v5 추가 |
