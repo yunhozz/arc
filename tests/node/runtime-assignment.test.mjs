@@ -23,6 +23,41 @@ function preparedDocumentSet(depth,kinds){
  }
  return f;
 }
+function declaredDocumentSet(depth,kinds){
+ const f=fixture();
+ if(depth!==undefined)f.state.planningDepth=depth;
+ if(kinds.length===1){
+  const git=f.observations.git;
+  f.request.arguments.documents.shift();
+  git.documents.shift();
+  git.docsCommit.paths.shift();
+ }
+ return f;
+}
+test('declared bounded plan-only set is assignable without target intent',()=>{
+ const result=prepare(declaredDocumentSet('Bounded',['plan']));
+ assert.equal(result.decision,'allow',result.reason);
+ assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('undeclared depth plan-only set is held',()=>{
+ const result=prepare(declaredDocumentSet(undefined,['plan']));
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
+ assert.equal(result.reason,'Exact committed planning documents for the declared depth plus current bytes must match approval');
+});
+test('declared architectural depth requires spec and plan',()=>{
+ const incomplete=prepare(declaredDocumentSet('Architectural',['plan']));
+ assert.equal(incomplete.decision,'hold');
+ assert.deepEqual(incomplete.ruleIds,['cooperative.documents']);
+ const complete=prepare(declaredDocumentSet('Architectural',['spec','plan']));
+ assert.equal(complete.decision,'allow',complete.reason);
+ assert.deepEqual(complete.ruleIds,['cooperative.assignment-prepared']);
+});
+test('declared bounded depth with spec and plan set is held',()=>{
+ const result=prepare(declaredDocumentSet('Bounded',['spec','plan']));
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
+});
 test('bounded plan-only committed set is assignable',()=>{
  const result=prepare(preparedDocumentSet('Bounded',['plan']));
  assert.equal(result.decision,'allow',result.reason);

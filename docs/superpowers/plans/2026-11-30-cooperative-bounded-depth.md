@@ -125,7 +125,7 @@ tests/node/plan.test.mjs
 - `plan.test.mjs:227-248`: `renderingBaseline`
 - init 상태를 읽는 기존 테스트(R1): `grep -l initializeCooperativeWorkflow tests/node`로 찾은 파일 전부
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
   (a) `tests/node/runtime-assignment.test.mjs` — T1, T2, T3, Review Focus 3. 기존 `fixture()`를 다시 쓰는 helper `declaredDocumentSet(depth, kinds)`를 추가한다. `depth`가 있으면 `f.state.planningDepth=depth`를 넣고 intent는 넣지 않는다. `kinds.length===1`이면 `preparedDocumentSet`(`:21-23`)과 같은 방식으로 spec을 제거한다.
 
@@ -164,13 +164,13 @@ tests/node/plan.test.mjs
   - `declared bounded plan-only workflow reaches assignment through command path`: `setup(t,{planningDepth:'Bounded'})`, documents는 plan만. 순서는 `:41-50`과 같다(readGit/readChanges 주입 → approval 기록 → task 계약 기록 → `prepare assign-agent`). `assigned.decision==='allow'`, 이어서 `status`의 `state.planningDepth==='Bounded'`.
   - 대조 `undeclared plan-only workflow is held at documents`: `setup(t)` + plan-only → `hold`, `ruleIds`에 `'cooperative.documents'`.
 
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
 
   Run: `node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-target-preparation.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-workflow.integration.test.mjs`
 
   Expected: 새 테스트가 실패한다(init이 `planningDepth`에 `unexpected input field`, Bounded 선언 상태가 `cooperative.documents` hold, reason 문구 다름, 버전 0 task 계약이 allow). 기존 테스트는 통과한다.
 
-- [ ] **Step 3: 구현** (spec 4.1–4.6)
+- [x] **Step 3: 구현** (spec 4.1–4.6)
   - `cooperative-schema.mjs`: init 허용 키를 `['mode','actor','selection','planningDepth']`로; init 분기 `return command` 앞에서 `input.planningDepth`가 `undefined`나 두 값 중 하나가 아니면 `fail('planning depth')`; `validateCooperativeState`에 같은 규칙으로 `state.planningDepth` 검사. 두 곳이 쓰는 지역 helper 하나로 만들어도 된다.
   - `bootstrap.mjs:33`: `input.planningDepth!==undefined`일 때만 `state.planningDepth=input.planningDepth`. 생략하면 바이트가 기존과 같아야 한다.
   - `schema.mjs:83`: intent가 없을 때 `planningDocumentKinds(state.planningDepth)`. intent가 있으면 intent 우선(J3).
@@ -179,13 +179,13 @@ tests/node/plan.test.mjs
   - `assignment.mjs:27`: reason 문자열만 새 문구로.
   - 바뀐 코드에 플랫폼 식별자 조건을 넣지 않는다(AC9).
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
   Run: Step 2 명령, 이어서 `node --test tests/node/runtime-schema.test.mjs tests/node/runtime-evaluate.test.mjs tests/node/runtime-target-preparation.integration.test.mjs tests/node/runtime-git.integration.test.mjs`
 
   Expected: 전부 PASS. 기존 `:7,17` 버전 제한과 `:72` 역할 검사 테스트도 그대로 통과(AC8).
 
-- [ ] **Step 5: 런타임 동반 갱신** (소스 테스트가 모두 통과한 뒤, 순서대로)
+- [x] **Step 5: 런타임 동반 갱신** (소스 테스트가 모두 통과한 뒤, 순서대로)
   1. `node scripts/update-runtime-assets.mjs` → `node scripts/update-runtime-assets.mjs --check`가 `Runtime payload verified`. 바뀐 파일은 `shared/skill/runtime`의 위 6개뿐이어야 한다.
   2. `node --test tests/node/runtime-versions.test.mjs`: 실패 출력의 실제 `expectedHash`로 `:11` `baselineHash` 재고정(lib·shared 값이 같음). `:9`, `:10`, `cooperative-9`는 그대로. 재실행 PASS.
   3. `shasum -a 256 lib/runtime/schema.mjs`의 hex(접두사 없음)로 `tests/node/fixtures/instruction-contracts.json:178,182` 재고정(두 줄 값 같음) → `node --test tests/node/instruction-layout.test.mjs` PASS.
@@ -193,11 +193,11 @@ tests/node/plan.test.mjs
   5. `node tests/node/fixtures/installed-layout.mjs --write` → `node --test tests/node/installed-layout-golden.test.mjs` PASS. golden diff는 `skills/arc/runtime/*` 해시 줄에만 생겨야 한다.
   6. `node --test tests/node/plan.test.mjs`: `preserves public rendering baseline`이 실패하면 실패한 key마다 실제 digest로 `:227-236` 재고정 후 재실행 PASS. 실패하지 않으면 바꾸지 않고 보고에 적는다.
 
-- [ ] **Step 6: Implementer 보고** — 바뀐 파일 목록, 각 명령 결과, 재고정한 이전/새 값, `plan.test.mjs` 변경 여부. Git 쓰기 없음.
+- [x] **Step 6: Implementer 보고** — 바뀐 파일 목록, 각 명령 결과, 재고정한 이전/새 값, `plan.test.mjs` 변경 여부. Git 쓰기 없음.
 
-- [ ] **Step 7: fresh Tester (mode: task)** — 아래 "T1 Tester 검사" 실행.
+- [x] **Step 7: fresh Tester (mode: task)** — 아래 "T1 Tester 검사" 실행.
 
-- [ ] **Step 8: Orchestrator 수용과 커밋** — 이 task의 진행 기록을 함께 넣는다. 커밋 메시지: `fix(runtime): cooperative init에서 planningDepth 선언 지원`
+- [x] **Step 8: Orchestrator 수용과 커밋** — 이 task의 진행 기록을 함께 넣는다. 커밋 메시지: `fix(runtime): cooperative init에서 planningDepth 선언 지원`
 
 **Criteria:**
 
@@ -314,5 +314,5 @@ tests/node/plan.test.mjs
 
 | Task | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
-| T1 | 대기 | — | — | — |
+| T1 | 수용 (2026-11-30). Steps 1–6 완료, task Tester check-T1-0..2 proven, A1–A5 proven, AC1–AC9·AC11(runtime) proven. 기존 실패 1건: `cooperative CLI verifies exact approved document commit before durable assignment intent`(ARC_RUN_GIT_INTEGRATION=1, base 133c2165에서 같은 이유로 실패 → baseline) | Codex bridge dispatch 74c6f386 (resume 1회: npm PATH 보정) | Codex bridge dispatch 18fcc621 (mode: task, resume 2회) | 이 커밋 |
 | T2 | 대기 | — | — | — |

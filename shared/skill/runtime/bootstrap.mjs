@@ -31,6 +31,7 @@ export async function initializeCooperativeWorkflow({cwd,workflowId,input,observ
  try{
   lock=await fs.open(lockPath,'wx',0o600);await inspectPath(statePath,{missing:true});
   const state={schemaVersion:1,workflowKind:'cooperative',contractVersion:1,workflowId,revision:0,mode:'plan',coverage:cooperativeCoverage(),versions:await cooperativeVersions(),target,targetVersion:1,scopeVersion:0};
+  if(input.planningDepth!==undefined)state.planningDepth=input.planningDepth;
   for(const key of ['actors','selections','assignments','identities','leases','scopes','approvals','documents','tasks','requests','intents','results','checks','findings','acceptances','commits','audit','unresolved','records','targetHistory'])state[key]=[];
   state.plannerLedger={version:1,stages:[]};
   state.actors.push({actor:input.actor,source:'operator-attested'});state.selections.push({...input.selection,actor:input.actor,source:'operator-attested',targetVersion:1});

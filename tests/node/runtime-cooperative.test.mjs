@@ -20,6 +20,49 @@ async function fixture(t){
 const record=(id,revision,evidence={kind:'note',messageRef:'message:1',data:{text:'observed'}})=>({requestId:id,expectedRevision:revision,actor:{id:'operator'},evidence});
 async function start(t){const f=await fixture(t);assert.equal(typeof bootstrap.initializeCooperativeWorkflow,'function','bootstrap service must be implemented');await bootstrap.initializeCooperativeWorkflow(f.args);return f;}
 
+const invalidPlanningDepths=['bounded','Small',1,null,''];
+test('init rejects invalid planningDepth before writing state',async t=>{
+ const f=await fixture(t);
+ for(const planningDepth of invalidPlanningDepths){
+  await assert.rejects(bootstrap.initializeCooperativeWorkflow({...f.args,input:{...f.input,planningDepth}}),/Cooperative schema: planning depth/);
+  await assert.rejects(fs.access(f.statePath),{code:'ENOENT'});
+ }
+});
+test('init without planningDepth stores no depth key',async t=>{
+ const f=await start(t);
+ const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ assert.equal(Object.hasOwn(state,'planningDepth'),false);
+});
+test('init stores declared planningDepth',async t=>{
+ for(const planningDepth of ['Bounded','Architectural']){
+  const f=await fixture(t);
+  await bootstrap.initializeCooperativeWorkflow({...f.args,input:{...f.input,planningDepth}});
+  const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+  assert.equal(state.planningDepth,planningDepth);
+ }
+});
+test('non-plan init with planningDepth stays unsupported',async t=>{
+ const f=await fixture(t),input={...f.input,mode:'no-plan',planningDepth:'Bounded'};
+ const result=await bootstrap.initializeCooperativeWorkflow({...f.args,input});
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.unsupported']);
+ await assert.rejects(fs.access(f.statePath),{code:'ENOENT'});
+ await assert.rejects(bootstrap.initializeCooperativeWorkflow({...f.args,input:{...input,planningDepth:'bounded'}}),/Cooperative schema: planning depth/);
+ await assert.rejects(fs.access(f.statePath),{code:'ENOENT'});
+});
+test('stored planningDepth must be a declared depth',async t=>{
+ const f=await start(t);
+ const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ assert.doesNotThrow(()=>schema.validateCooperativeState(state));
+ assert.deepEqual(provider.expectedCooperativePlanningKinds(state),['plan','spec']);
+ for(const planningDepth of ['Bounded','Architectural']){
+  assert.doesNotThrow(()=>schema.validateCooperativeState({...structuredClone(state),planningDepth}));
+ }
+ for(const planningDepth of invalidPlanningDepths){
+  assert.throws(()=>schema.validateCooperativeState({...structuredClone(state),planningDepth}),/Cooperative schema: planning depth/);
+ }
+});
+
 test('actor role architect validates',()=>{
  const input=record('architect-note',0);
  input.actor.role='architect';

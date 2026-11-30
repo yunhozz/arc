@@ -80,7 +80,7 @@ export function preparedTargetIntent(state){
 }
 export function expectedCooperativePlanningKinds(state){
  const intent=preparedTargetIntent(state);
- return intent?[...new Set(intent.documents.map(d=>d.kind))].sort():planningDocumentKinds();
+ return intent?[...new Set(intent.documents.map(d=>d.kind))].sort():planningDocumentKinds(state.planningDepth);
 }
 export function validateRequest(r){
  if(!object(r)||['requestId','actorRef','taskId','toolName'].some(k=>!text(r[k]))||!isPlatformId(r.platform)||!OPERATIONS.includes(r.operation)||!absolute(r.cwd)||!object(r.arguments)||!object(r.descriptor)||!strings(r.paths)||r.paths.some(p=>!absolute(p)))fail('request');

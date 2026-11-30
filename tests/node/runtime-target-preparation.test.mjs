@@ -116,6 +116,34 @@ async function fixture(t){
 }
 async function start(t){const f=await fixture(t);assert.equal(typeof bootstrap.initializeCooperativeWorkflow,'function','bootstrap service must be implemented');await bootstrap.initializeCooperativeWorkflow(f.args);return f;}
 
+async function startDeclared(t,planningDepth){
+ const f=await fixture(t);
+ f.args.input={...f.input,planningDepth};
+ await bootstrap.initializeCooperativeWorkflow(f.args);
+ return f;
+}
+for(const [name,planningDepth,depth,documents,decision,count] of [
+ ['declared bounded depth holds architectural target intent','Bounded','Architectural',[{kind:'spec',path:'spec.md'},{kind:'plan',path:'plan.md'}],'hold',0],
+ ['declared architectural depth holds bounded target intent','Architectural','Bounded',[{kind:'plan',path:'plan.md'}],'hold',0],
+ ['matching declared depth keeps target intent allowed','Bounded','Bounded',[{kind:'plan',path:'plan.md'}],'allow',1],
+]){
+ test(name,async t=>{
+  const f=await startDeclared(t,planningDepth),state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+  const send=async(messageRef,data)=>{const s=JSON.parse(await fs.readFile(f.statePath,'utf8'));return api.runCooperativeCommand({...f.args,command:'record',input:{requestId:messageRef,expectedRevision:s.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind:messageRef==='scope-approval'?'approval':'target-preparation',messageRef,data}}});};
+  const targetPreparation={depth,documents,selectionRef:'user:target',kind:'branch',candidate:'feature',base:f.target.head,workflowId:'workflow',firstStageId:'stage',sourceTarget:state.target,sourceTargetVersion:1};
+  const approval=await send('scope-approval',{targetPreparation});
+  assert.equal(approval.decision,'allow',approval.reason);
+  const result=await send('intent',{...targetPreparation,type:'intent',id:'intent',approvalRef:'scope-approval'});
+  assert.equal(result.decision,decision,result.reason);
+  if(decision==='hold'){
+   assert.deepEqual(result.ruleIds,['cooperative.target-preparation']);
+   assert.equal(result.reason,'Declared planning depth differs from target preparation depth');
+  }
+  const stored=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+  assert.equal((stored.targetIntents??[]).length,count);
+ });
+}
+
 test('intent without an approved document set cannot authorize a draft',async t=>{
  const f=await start(t),state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
  const intent={type:'intent',id:'unapproved',workflowId:'workflow',sourceTarget:state.target,sourceTargetVersion:1,selectionRef:'user:target',kind:'branch',candidate:'feature',base:f.target.head,firstStageId:'stage',documents:[{kind:'plan',path:'plan.md'}]};
