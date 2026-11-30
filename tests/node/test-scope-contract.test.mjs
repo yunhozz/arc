@@ -438,7 +438,7 @@ for (const platform of platforms) {
     const lines = readReference('verification.md').split('\n');
     const riskIndex = lines.indexOf(riskAnchor);
     assert.equal(lines[riskIndex - 1], '');
-    assert.ok(lines[riskIndex - 2]?.startsWith('**Result comparison:**'));
+    assert.ok(lines[riskIndex - 2]?.startsWith('Shared text for this section: [verification-common.md#test-scope-and-result-comparison]'));
   });
 
   test(`${platform} handoff-prep brief inputs cite the approved base`, () => {

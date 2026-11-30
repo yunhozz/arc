@@ -5660,7 +5660,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Task checks and rechecks verify uncommitted work and run only tests related to the change: test files that directly exercise a changed module, contract tests that the change requires updating, and the matching check scripts.",
+      "text": "Task checks and rechecks verify uncommitted work and run only tests related to the change: test files that directly exercise a changed module or read a changed file as data, contract tests that the change requires updating, and the matching check scripts.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:14"
       ]
@@ -5961,7 +5961,7 @@
         "gemini",
         "grok"
       ],
-      "text": "**Trigger substitute checks** run in final mode for each applicable trigger: (1) the change modifies a shared module; (2) changes made by others were integrated after the approved base, by merge, rebase onto a newer base or cherry-pick; (3) the change modifies dependency manifests or lockfiles, language or runtime versions, or build or test configuration; (4) the change removes, renames or changes the signature of a public interface such as an exported function, CLI option or configuration key.",
+      "text": "**Trigger substitute checks** run in final mode for each applicable trigger: (1) the change modifies a shared module; (2) changes made by others were integrated after the approved base, by merge, rebase onto a newer base or cherry-pick; (3) the change modifies dependency manifests or lockfiles, language or runtime versions, or build or test configuration; (4) the change removes, renames or changes the signature of a public interface such as an exported function, CLI option or configuration key, or renames or deletes a test or file that other files cite by name.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:22"
       ]
@@ -6156,7 +6156,7 @@
         "gemini",
         "grok"
       ],
-      "text": "If none changed, it is an unrelated failure: report it separately with that evidence; it is not a finding, and Orchestrator dispositions it.",
+      "text": "If none changed, it is an unrelated failure: report it separately with that evidence; it is not a finding, and Orchestrator records it as a known failure under **Result comparison** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:28"
       ]
@@ -6246,7 +6246,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A failure under the same name at base is a baseline failure; a pass at base, or a test or file absent at base, makes it a new failure; a base run that was not performed, was blocked by the environment, failed to load or lacks the name makes it a new-failure candidate.",
+      "text": "A failure under the same name and normalized failure reason at base is a baseline failure; a pass at base, or a test or file absent at base, makes it a new failure; a different failure reason at base, or a base run that was not performed, was blocked by the environment, failed to load or lacks the name makes it a new-failure candidate.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:28"
       ]
@@ -6336,7 +6336,7 @@
         "gemini",
         "grok"
       ],
-      "text": "**Result comparison:** Compare failures by test name; only new failures are findings, and unrelated failures and new-failure candidates need Orchestrator disposition.",
+      "text": "**Result comparison:** Compare failures by test name and normalized failure reason, which is the assertion message and first stack frame with paths, line numbers and timestamps removed; only new failures are findings, new-failure candidates need Orchestrator disposition, and unrelated failures are known failures for the user decision below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:29"
       ]
@@ -6351,7 +6351,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Report baseline and unrelated failures separately.",
+      "text": "Report baseline and unrelated failures separately; Orchestrator reports each one to the user with its test name and failure reason and records them in the canonical handoff record as the known failure list.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:29"
       ]
@@ -6532,7 +6532,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Implementer and Tester briefs that assign checks MUST include the approved base revision, the base worktree path and its prerequisite state when one already exists (prepared, or not prepared with the needed commands), the related-test list with reasons and the intermittent-failure isolated rerun limit under [verification](verification.md#test-scope-and-result-comparison).",
+      "text": "Implementer and Tester briefs that assign checks MUST include the approved base revision, the base worktree path and its prerequisite state when one already exists (prepared, or not prepared with the needed commands), the related-test list with reasons, the known failure list when one is recorded and the intermittent-failure isolated rerun limit under [verification](verification.md#test-scope-and-result-comparison).",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30"
       ]
@@ -6997,7 +6997,7 @@
         "gemini",
         "grok"
       ],
-      "text": "unresolved or unverified with evidence. Classify each HEAD failure first by read-only diff against the approved base (unrelated when its test, direct imports, fixtures and test configuration are unchanged), and report the rest as needing a base run; when Orchestrator supplies a base worktree, rerun only those by test name and classify them as baseline, new or new-failure candidate. Only new failures are findings; unrelated failures and candidates need Orchestrator disposition. Rerun a suspected intermittent test alone, up to the brief's limit (default three), as diagnosis rather than retry; report passes-in-isolation and rerun count.",
+      "text": "unresolved or unverified with evidence. Classify each HEAD failure first by read-only diff against the approved base (unrelated when its test, direct imports, fixtures and test configuration are unchanged), and report the rest as needing a base run; when Orchestrator supplies a base worktree, rerun only those by test name and classify them by test name and normalized failure reason as baseline, new or new-failure candidate. Only new failures are findings; baseline and unrelated failures are reported as known failures, and candidates need Orchestrator disposition. Rerun a suspected intermittent test alone, up to the brief's limit (default three), as diagnosis rather than retry; report passes-in-isolation and rerun count.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:125"
       ]
@@ -11891,7 +11891,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Remove unused code only when assigned: first search static references (imports/exports, string and dynamic references, tests, documents, public API, `bin` and package `files`), and report instead of deleting any item whose lack of references is uncertain.",
+      "text": "Remove unused code only when assigned. When renaming or deleting code, tests or files, first search the old name in static references (imports/exports, string and dynamic references, tests, fixtures, test-name ledgers or parity lists, documents, generated outputs, public API, `bin` and package `files`), update references in assigned files and report the rest, and report instead of deleting any item whose lack of references is uncertain.",
       "origin": [
         "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
       ]
@@ -12700,7 +12700,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A task-mode or final-mode Tester whose failure needs a base run under **Baseline** above uses the full regression baseline result as that base run when the result is complete for the suite command that contains the failing test: a failure under the same name is a baseline failure, and a pass or an absent test is a new failure.",
+      "text": "A task-mode or final-mode Tester whose failure needs a base run under **Baseline** above uses the full regression baseline result as that base run when the result is complete for the suite command that contains the failing test: a failure under the same name and normalized failure reason is a baseline failure, a different failure reason is a new-failure candidate, and a pass or an absent test is a new failure.",
       "origin": [
         "arc-difficulty-tiers:T3 K2"
       ],
@@ -13078,6 +13078,141 @@
       "text": "At the first moment a screen, layout, flow or shape the user will see becomes a user decision, return a visual question in the response body with",
       "origin": [
         "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.5"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-902",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The user decides each known failure, individually or in bulk, as fix now, follow-up task or accepted known failure; until all are decided final acceptance is held, but the final Reviewer and independent work are not, and Full Auto never auto-decides them.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-903",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Classify a failure as intermittent or environmental only with evidence: an isolated rerun with the same inputs that shows a different outcome, or an environment-resource error, such as permission denied, a missing executable or handle exhaustion, together with evidence that the same test passes in another environment or at base; otherwise the failure keeps its classification above.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-904",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "With that approval Orchestrator records the full regression command set, discovered read-only from project instruction files, package scripts, runner configuration and CI definitions, lists test files that no command collects as not run, and the final report states each command as passed, failed, unverified or not run.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-905",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Plan work without that approval states \"full regression not run\" in one line of the final report and adds no question; **Undeterminable scope** above still applies.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-906",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A required check that the sandbox or environment keeps from finishing is unverified: Orchestrator shows the user each blocked command with its evidence, the user chooses a host run, results under **CI substitution** below, a new Tester for the items without complete results under **Full regression shards** below when a shard is blocked, or a disposition as unverified, and work with an unverified required check is accepted only with that recorded user decision.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-907",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "**Undeterminable scope** requires Tester to report each item, cause, substitute checks run and remaining unverified scope; a final-mode check left unverified under **Command execution** above is also such an item, and the user's choice for it follows that paragraph.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-908",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Changing files that tests read as data, such as pinned strings, documentation or configuration read by tests, fixtures, golden files and manifests, is not low risk.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-909",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Fix now becomes a task with its Tester, under plan revision for plan work, and a change made after the final Reviewer started also gets a Reviewer recheck; a follow-up task is recorded in the canonical handoff record.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-910",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tests after a command's first-failure stop and assertions after a known failure's failing one are unverified; those of a known failure follow the user decision below, and other unverified tests in final mode follow **Undeterminable scope** above.",
+      "origin": [
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
       ],
       "category": "role-boundary"
     }

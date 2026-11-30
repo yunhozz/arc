@@ -19,21 +19,23 @@ async function probe(context, options) {
  assert.equal(JSON.stringify(value).includes('refresh token'),false);
  return value;
 }
-// Wait for the fake's synchronous startup record, rather than guessing its startup time.
-async function waitForStart(recordPath, {timeoutMs = 5000} = {}) {
- const deadline = Date.now() + timeoutMs;
+const appServerStartupTimeout = 'fake app-server never recorded startup before the probe timeout';
+
+// Give fixture record polling its own bound, independent of the probe deadline.
+async function waitForStart(recordPath, event = 'start', failureMessage = `fake Codex did not write the ${event} record within the bound`) {
+ const deadline = Date.now() + 15000;
  while (Date.now() < deadline) {
   let bytes;
   try { bytes = await fs.readFile(recordPath, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (bytes?.includes('\n')) {
    const record = JSON.parse(bytes.slice(0, bytes.indexOf('\n')));
-   assert.equal(record.event, 'start');
+   assert.equal(record.event, event);
    assert.ok(Number.isInteger(record.pid) && record.pid > 0);
    return record;
   }
   await new Promise(resolve => setTimeout(resolve, 10));
  }
- assert.fail('fake app-server did not record startup within the bound');
+ assert.fail(failureMessage);
 }
 test('reports authenticated for chatgpt and apikey tokens and sends initialize, initialized, getAuthStatus with includeToken and refreshToken true',async t=>{
  for(const mode of ['chatgpt-ok','apikey-ok']) {
@@ -59,11 +61,10 @@ test('never reports authenticated when the probe cannot decide',async t=>{
 });
 test('times out a hanging app-server within the bound and leaves no child',async t=>{
  const {context,recordPath}=await setup(t,'hang');
- const timeoutMs=1500,start=Date.now(),pending=probe(context,{timeoutMs});
- let pid;
- try { ({pid}=await waitForStart(recordPath,{timeoutMs})); } finally { await pending; }
- assert.deepEqual(await pending,result('unknown','timeout'));
+ const timeoutMs=5000,start=Date.now();
+ assert.deepEqual(await probe(context,{timeoutMs}),result('unknown','timeout'));
  assert.ok(Date.now()-start<timeoutMs+2000);
+ const {pid}=await waitForStart(recordPath,'start',appServerStartupTimeout);
  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
 });
 test('returns aborted for an aborted signal and invalid_context for an unknown context',async t=>{
@@ -141,11 +142,10 @@ test('kills a hanging app-server that ignores SIGTERM within the cleanup allowan
  const filename=path.join(f.binDir,'codex');
  await fs.writeFile(filename,(await fs.readFile(filename,'utf8')).replace("const args=process.argv.slice(2);","process.on('SIGTERM',()=>{});\nconst args=process.argv.slice(2);"));
  // Allow process startup under load while retaining the same timeout + 2000ms bound.
- const timeoutMs=3000,start=Date.now(),pending=probe(context,{timeoutMs});
- let pid;
- try { ({pid}=await waitForStart(recordPath,{timeoutMs})); } finally { await pending; }
- assert.deepEqual(await pending,result('unknown','timeout'));
+ const timeoutMs=5000,start=Date.now();
+ assert.deepEqual(await probe(context,{timeoutMs}),result('unknown','timeout'));
  assert.ok(Date.now()-start<timeoutMs+2000);
+ const {pid}=await waitForStart(recordPath,'start',appServerStartupTimeout);
  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
 });
 
@@ -174,7 +174,7 @@ test('local Codex login status bounds a hanging command and leaves no child',asy
  const timeoutMs=1500,start=Date.now();
  assert.deepEqual(await cli.probeCodexLoginStatus(context,{timeoutMs}),result('unknown','timeout'));
  assert.ok(Date.now()-start<timeoutMs+2000);
- const [{pid}]=(await fs.readFile(recordPath,'utf8')).trim().split('\n').map(JSON.parse);
+ const {pid}=await waitForStart(recordPath,'login-status');
  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
 });
 test('local Codex login status rejects invalid contexts and aborted signals',async t=>{
