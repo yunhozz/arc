@@ -18,7 +18,7 @@ const serialFiles = SERIAL.map(name => `tests/node/${name}`);
 const extra = process.argv.slice(2);
 const options = { cwd: root, stdio: 'inherit' };
 const parallel = spawnSync(process.execPath, ['--test', ...extra, ...parallelFiles], options);
-const serial = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...extra, ...serialFiles], options);
+const serial = spawnSync(process.execPath, ['--test', ...extra, '--test-concurrency=1', ...serialFiles], options);
 
 if ([parallel, serial].some(result => result.status !== 0 || result.signal || result.error)) {
   process.exitCode = 1;

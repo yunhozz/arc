@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync,spawn} from 'node:child_process';
-import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
+import {createTempGitRepo, isolatedGitEnv} from './fixtures/temp-git-repo.mjs';
 
 for(const platform of ['codex','claude'])test(`${platform} installed endpoint preserves workflow guards without package dependencies`,async t=>{
  const cwd=await createTempGitRepo(t,{files:{'README.md':'# Fixture\n'}});
@@ -13,7 +13,7 @@ for(const platform of ['codex','claude'])test(`${platform} installed endpoint pr
  const runtime=path.join(home,'skills/arc/runtime');await fs.mkdir(path.dirname(runtime),{recursive:true});await fs.cp('shared/skill/runtime',runtime,{recursive:true});
  const entry=path.join(runtime,'cli.mjs');assert.equal(await fs.stat(entry).then(s=>s.isFile()).catch(()=>false),true);
  const run=(args,input)=>spawnSync(process.execPath,[entry,...args],{cwd:home,input,encoding:'utf8'});
- const git=args=>{const r=spawnSync('git',args,{cwd,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ const git=args=>{const r=spawnSync('git',args,{cwd,env:isolatedGitEnv(),encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  const common=git(['rev-parse','--path-format=absolute','--git-common-dir']);
  const metadata=async()=>({head:git(['rev-parse','HEAD']),branch:git(['branch','--show-current']),index:await fs.readFile(path.join(common,'index'))});
  const before=await metadata(),workflow=`installed-${platform}-${process.pid}`;t.after(()=>fs.rm(path.join(common,'arc/workflows',workflow),{recursive:true,force:true}));

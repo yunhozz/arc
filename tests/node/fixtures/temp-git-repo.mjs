@@ -3,6 +3,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+export function isolatedGitEnv() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
+  return Object.assign(env, {GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'});
+}
+
 export async function createTempGitRepo(t, {files = {}} = {}) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-test-repo-'));
   t.after(() => fs.rm(cwd, {recursive: true, force: true}));
@@ -13,7 +18,7 @@ export async function createTempGitRepo(t, {files = {}} = {}) {
     await fs.writeFile(filename, content);
   }
 
-  const env = {...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
+  const env = isolatedGitEnv();
   const config = [
     '-c', 'user.name=arc-test',
     '-c', 'user.email=arc-test@example.invalid',

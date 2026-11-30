@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
+import {createTempGitRepo, isolatedGitEnv} from './fixtures/temp-git-repo.mjs';
 for(const entry of [['--input-type=module','-e',"import {runWorkflowCommand} from './lib/runtime/command.mjs';process.exitCode=await runWorkflowCommand(process.argv.slice(1));"],['lib/runtime/cli.mjs']]){
 const run=(args,input)=>spawnSync(process.execPath,[...entry,...args],{input,encoding:'utf8'});
 test('workflow CLI emits structured input errors with exit one',()=>{
@@ -18,7 +18,7 @@ test('workflow CLI unsupported no-plan emits hold exit three without document de
 test('workflow CLI initializes records queries and holds unsupported actions with Git metadata unchanged',async t=>{
  const fs=await import('node:fs/promises');const path=await import('node:path');
  const cwd=await createTempGitRepo(t);
- const git=args=>{const r=spawnSync('git',args,{cwd,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ const git=args=>{const r=spawnSync('git',args,{cwd,env:isolatedGitEnv(),encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  const common=git(['rev-parse','--path-format=absolute','--git-common-dir']);const before={head:git(['rev-parse','HEAD']),branch:git(['branch','--show-current']),index:await fs.readFile(path.join(common,'index'))};
  const workflow='cli-test-'+process.pid;const directory=path.join(common,'arc','workflows',workflow);t.after(()=>fs.rm(directory,{recursive:true,force:true}));
  const base=['--cwd',cwd,'--workflow',workflow],input={mode:'plan',actor:{id:'operator'},selection:{messageRef:'user:target',contentHash:'sha256:'+'a'.repeat(64)}};
@@ -34,7 +34,7 @@ test('workflow CLI initializes records queries and holds unsupported actions wit
 test('workflow CLI persists task check failure correction and fresh recheck; scope changes invalidate dependent evidence',async t=>{
  const fs=await import('node:fs/promises'),path=await import('node:path');
  const cwd=await createTempGitRepo(t,{files:{'bin/arc.mjs':'// Fixture\n'}});
- const common=spawnSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,encoding:'utf8'}).stdout.trim();
+ const common=spawnSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,env:isolatedGitEnv(),encoding:'utf8'}).stdout.trim();
  const workflow='verification-cli-'+process.pid;t.after(()=>fs.rm(path.join(common,'arc','workflows',workflow),{recursive:true,force:true}));
  const base=['--cwd',cwd,'--workflow',workflow],actor={id:'operator',role:'orchestrator'};let revision=0;
  const invoke=(command,input,want=0)=>{const r=run([command,...base,...(input?['--input','-']:[])],input?JSON.stringify(input):undefined);assert.equal(r.status,want,r.stdout);return JSON.parse(r.stdout);};
@@ -59,7 +59,7 @@ test('workflow CLI persists task check failure correction and fresh recheck; sco
 test('workflow CLI cannot accept a passing report without exact current task evidence and staged index',async t=>{
  const fs=await import('node:fs/promises'),path=await import('node:path');
  const cwd=await createTempGitRepo(t);
- const common=spawnSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,encoding:'utf8'}).stdout.trim();
+ const common=spawnSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,env:isolatedGitEnv(),encoding:'utf8'}).stdout.trim();
  const workflow='acceptance-cli-'+process.pid;t.after(()=>fs.rm(path.join(common,'arc','workflows',workflow),{recursive:true,force:true}));
  const base=['--cwd',cwd,'--workflow',workflow],actor={id:'operator',role:'orchestrator'};
  let r=run(['init',...base,'--input','-'],JSON.stringify({mode:'plan',actor,selection:{messageRef:'target',contentHash:'sha256:'+'a'.repeat(64)}}));assert.equal(r.status,0,r.stdout);
