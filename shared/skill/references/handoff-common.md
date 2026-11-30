@@ -152,6 +152,8 @@ Entry installation/update migrates no common-directory state or approvals. Prese
 5. Assign the Implementer with saved task/scope/correlation. Without `Mixed routing`, invoke native assignment. With `Mixed routing`, after step 4 run `prepare-dispatch` with `role: "arc_implementer"`, the same `taskId` and `allowedPaths` set to the worktree-relative form of saved `paths`, then follow the native or bridge route in [coordination](coordination.md#composite-platform-role-dispatch); the brief carries saved task/scope/correlation.
 6. Record `{requestId, expectedRevision, actor, intentId, result: {status, messageRef, data: {correlation, taskId, agentId}}}`. `intentId` is prepare requestId. Distinguish `succeeded`, `failed`, `unknown`, `mismatch`. Success needs the returned agent ID; on a bridge route it is the `dispatchId`, recorded after `run-dispatch` returns `allow`. A `prepare-dispatch` hold/deny is `failed` after `cancel` of any still-reserved lease. A `run-dispatch` hold/deny or error is `unknown`, because the bridge child may already have started; `cancel` any still-reserved lease and investigate before another assignment. unknown/mismatch holds duplicate assignment for investigation.
 
+Later tasks of the same workflow repeat steps 4–6 with the same approval `documents` after the preceding task commits are recorded through the CLI; the document conditions follow [planning](planning.md#approved-cooperative-execution-path-within-the-repository).
+
 Approval/assignment are `operator-attested`, not native identity/event authentication. CLI blocks no outside direct call; new workflow legitimizes no historical omission. Preserve trusted-adapter provenance.
 
 <a id="external-operations-and-recovery-in-the-cooperative-cli"></a>

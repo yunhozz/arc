@@ -661,7 +661,7 @@ tests/node/fixtures/installed-layout-golden.json
 - golden: 모든 조합의 `skills/arc/references/{planning,handoff,verification}-common.md`
 - `instruction-layout.test.mjs`
 
-- [ ] **Step 1: 문장 넣기와 실패 확인(pin 기준)**
+- [x] **Step 1: 문장 넣기와 실패 확인(pin 기준)**
 
   새 단위 테스트는 만들지 않는다. 문장을 넣은 직후 기존 pin이 실패하는 것을 TDD 실패 단계로 삼는다(선례 2026-11-30 T2).
 
@@ -673,7 +673,7 @@ tests/node/fixtures/installed-layout-golden.json
 
   Expected: 둘 다 실패한다.
 
-- [ ] **Step 2: 동반 갱신** (순서대로)
+- [x] **Step 2: 동반 갱신** (순서대로)
 
   1. MANIFEST
      - `node scripts/update-manifest.mjs`를 실행한다.
@@ -684,7 +684,7 @@ tests/node/fixtures/installed-layout-golden.json
      - `node --test tests/node/installed-layout-golden.test.mjs` PASS
      - diff는 references 3개 해시 줄에만 있어야 한다.
 
-- [ ] **Step 3: 통과 확인**
+- [x] **Step 3: 통과 확인**
 
   Run:
 
@@ -693,11 +693,11 @@ tests/node/fixtures/installed-layout-golden.json
 
   Expected: 전부 PASS
 
-- [ ] **Step 4: Implementer 보고** — 넣은 문장 원문 6개, 다시 고정한 값, 명령 결과
+- [x] **Step 4: Implementer 보고** — 넣은 문장 원문 6개, 다시 고정한 값, 명령 결과
 
-- [ ] **Step 5: fresh Tester (mode: task)** — 아래 검사를 실행한다.
+- [x] **Step 5: fresh Tester (mode: task)** — 아래 검사를 실행한다.
 
-- [ ] **Step 6: Orchestrator 수용과 커밋** — 진행 기록을 함께 넣는다. 커밋 메시지: `docs(references): cooperative 후속 배정·검증 명령·순차 실행 안내 추가`
+- [x] **Step 6: Orchestrator 수용과 커밋** — 진행 기록을 함께 넣는다. 커밋 메시지: `docs(references): cooperative 후속 배정·검증 명령·순차 실행 안내 추가`
 
 **Criteria:** AC10, AC13, AC14, AC15(문서 부분). 각 문장의 의미가 spec 인용문과 같아야 한다.
 
@@ -816,3 +816,4 @@ Orchestrator가 확인한 사항(spec 변경 불필요):
 |---|---|---|---|---|
 | T1 | 수용 | Codex bridge 484af415 (resume 2회: S6 무효화 변형만 T2 의존 제거 + 기존 task-stale 단언 추가 — Orchestrator 결정, 실행 helper 재사용 오류 1회) | Codex bridge 908c67b4 (mode: task) | 이 커밋 |
 | T2 | 수용 | Codex bridge 79317e7c (cooperative 배정 없이 composite dispatch; test는 기존 4 + 신규 2 = 6개, plan의 "5개"는 오기) | Codex bridge 12318d8d (mode: task) ARC_RUN_GIT_INTEGRATION=1 6/6 PASS 2회, 기존 기준선 실패 해소 | 이 커밋 |
+| T3 | 수용 | Codex bridge ef56df31 (cooperative 배정 없이 composite dispatch; 문장 6개 spec 인용문 그대로) | Codex bridge 08cdeeee (mode: task, resume 1회: 작업 공간 밖 임시 파일 허용 명확화) C1–C8 충족 | 이 커밋 |
