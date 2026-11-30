@@ -19,7 +19,7 @@ COMMIT_RULE_PATTERN = (
     r"one approved top\-level plan task becomes one focused implementation commit "
     r"after criteria, required checks and findings are satisfied\. orchestrator accepts, then"
 )
-PROFILE_WORKSPACE = r"(?:never|do not) create or switch.*(?:workspaces or branches|branches or workspaces)"
+PROFILE_WORKSPACE = r"do not create/switch workspaces or branches"
 PROFILE_FRAGMENT_PREFIX = "rendered:"
 
 # Each contract is evaluated at its owner independently for each platform.
@@ -114,9 +114,10 @@ COMMON_CONTRACTS = {
         r"plan-level progress records ride the plan's next commit or stay only in the canonical record",
     )),
     "PLANNER_COMPLETE_BRIEF": ("references/planning.md", (
-        r"original user requirements.*criteria ids.*approved decisions.*open decisions",
+        r"compact ledger of original requirements/ids, approved/open decisions, exclusions and scope deltas",
         r"current behavior and connected source/generated/runtime/installer/docs",
-        r"exact.*current.stage.*deliverable",
+        r"complete stage-specific initial brief",
+        r"policy conflicts/resolution direction and exact deliverable",
         r"consolidated.*changed fields.*unchanged",
         r"no fixed call cap",
     )),
@@ -124,7 +125,7 @@ COMMON_CONTRACTS = {
         r"an explicit execution request authorizes only sufficiently specified scope from that request or a description the user explicitly references\.",
         r"confirm intent/outcome/constraints/document depth/verification risk",
         r"no unresolved material.*(?:behavior|method|risk).*decision",
-        r"record.*authorization evidence.*scope.*acceptance criteria.*constraints.*depth",
+        r"record approval evidence, scope, criteria, constraints and depth",
     )),
     "AUTHORIZATION_HOLDS": ("references/planning.md", (
         r"silence, ambiguous assent, other\-work approval and vague blanket improvements are insufficient\.",
@@ -148,7 +149,7 @@ COMMON_CONTRACTS = {
     )),
     "AUTHORIZATION_REUSE": ("references/handoff.md", (
         r"reuse only for unchanged approved scope/workspace/repository/target with accessible valid evidence\.",
-        r"restart.*new role assignment.*not.*repeat approval",
+        r"reuse valid unchanged approvals across role restarts without duplicates",
         (
             r"every start/restart compares actual identity/branch/detached head/head/changes/preservation/ownership, approvals/artifacts, document sha/message/paths/content or absence and final state with the brief\.",
             r"reuse waives none of gates 1–7\.",
@@ -166,22 +167,22 @@ COMMON_CONTRACTS = {
         r"reassess the design path as architectural.*path-change approval",
     )),
     "AUTHORING_EXCLUSIVITY": ("references/planning.md", (
-        r"drafts are authored only by planner",
-        r"orchestrator must not substitute.*planner.s complete draft",
-        r"(?:return.*planner.*(?:omissions|completion)|return substantive omissions to planner)",
-        r"if planner fails or is unavailable, stop and report.*never draft instead",
+        r"only planner authors the first complete plan draft and self-review",
+        r"orchestrator reviews and directly revises the same document before approval",
+        r"orchestrator directly revises the same document, including substantive omissions",
+        r"an unavailable or failed drafting role stops first drafting rather than transferring authorship",
     )),
     "HANDOFF_GATE": ("references/handoff.md", (
-        r"before.*first start.*restart",
+        r"orchestrator verifies all before start/restart",
         r"explicit.*(?:execution-target|target) choice",
-        r"branch or detached head.*head.*staged/unstaged/untracked",
+        r"actual branch/detached head/head/change state/preservation/ownership",
         r"approved.*document|document approvals",
         r"canonical.*record",
         r"restart briefs send verified deltas and record\-relative `unchanged`; fresh implementer reads it and gets other fields fully\.",
         r"inaccessible.*(?:record|link).*evidence|inaccessible.*record.*block",
     )),
     "READINESS": ("references/planning.md", (
-        r"a task is ready only when.*approvals.*preparation.*inputs/contracts.*predecessors.*required evidence.*orchestrator acceptance.*verified focused commits.*accepted no-change",
+        r"ready requires approvals/preparation, settled inputs/contracts, predecessor checks/orchestrator acceptance/verified commits or accepted no-change",
         r"nonconflicting ownership/resources, available checks/(?i:Tester) and slots under both full\-tree arc and lower actual runtime limits\.",
         r"completion alone releases no dependent\.",
         r"same\-file concurrent implementers are forbidden even on different lines\.",
@@ -196,7 +197,7 @@ COMMON_CONTRACTS = {
         r"(?:one approved top-level task.*one focused implementation commit|commit one logical task promptly)",
         r"orchestrator verifies criteria, current checks and findings, accepts by judgment, then immediately commits locally without separate user commit approval\.",
         r"plan omission creates neither new plans nor automatic commits; follow applicable guidance/user requests\.",
-        r"no-change task.*no empty commit",
+        r"no-change tasks record acceptance/no change without empty commits",
         r"resume verifies/reuses the same task's sha/content/validity without duplication\.",
         r"task acceptance/commit differs from final plan acceptance",
     )),
@@ -208,8 +209,8 @@ COMMON_CONTRACTS = {
         r"(?:denial.*does not prove a stale lock|denial.*alone.*stale lock)",
     )),
     "EVIDENCE_LIMITS": ("references/verification.md", (
-        r"structural checks prove structur(?:e|al criteria) only",
-        r"policy, generated\-file and manifest checks prove structure, not role behavior, installed builds, claude code cli compliance or fidelity\.",
+        r"structure proves structure only",
+        r"policy, generated\-file and manifest checks prove structure, not role behavior, installed builds, platform cli compliance or fidelity\.",
         EVIDENCE_VERDICTS,
     )),
 }
@@ -234,11 +235,11 @@ NATIVE_ADAPTERS = {
         r"wait_agent",
         r"model_reasoning_effort",
         r"max_concurrent_threads_per_session.*integer",
-        r"prompt-level guards, not sandbox enforcement",
+        r"role restrictions are prompt-level contracts, not a filesystem sandbox",
     ),
     "claude": (
         r"scouter=`arc-scouter`.*planner=`arc-planner`.*implementer=`arc-implementer`",
-        r"foreground agent call.*background.*completion notification",
+        r"foreground agent results or background completion notifications",
         r"`effort`",
         r"claude_code_max_concurrent_subagents.*string",
         r"(?:not a filesystem sandbox|not sandbox enforcement)",
@@ -270,7 +271,7 @@ POLICY_CONTRACTS["NATIVE_ADAPTERS"].update({
     for platform in PLATFORMS
 })
 POLICY_CONTRACTS["OWNERSHIP"].update({
-    f"{platform}-role-gate": (f"{platform}/skill/SKILL.md", (r"drafts are authored only by planner",))
+    f"{platform}-role-gate": (f"{platform}/skill/SKILL.md", (r"only planner authors first complete plan drafts",))
     for platform in PLATFORMS
 })
 
@@ -282,12 +283,15 @@ POLICY_CONTRACTS["COMMIT_AUTHORITY"] = {
 }
 POLICY_CONTRACTS["COMMIT_AUTHORITY"]["canonical"] = (ROLE_POLICY, (COMMIT_RULE_PATTERN,))
 POLICY_CONTRACTS["COMMIT_AUTHORITY"]["claude-implementer"] = (
-    "claude/agents/arc-implementer.md", (r"implementer must not commit, even when explicitly assigned",)
+    "claude/agents/arc-implementer.md", (
+        r"specialists must not change git state during implementation or recovery: no stage, commit, push",
+        r"explicit orchestrator assignment cannot authorize these actions",
+    )
 )
 
 
-def contract_owner(contract: str, path: str, pattern: str | tuple[str, ...]) -> str:
-    if contract == "ROLE_LOCAL" and pattern != PROFILE_WORKSPACE:
+def contract_owner(contract: str, path: str) -> str:
+    if contract == "ROLE_LOCAL":
         return f"{PROFILE_FRAGMENT_PREFIX}{path}"
     return path
 
@@ -310,7 +314,7 @@ def policy_contract_failures(texts: Mapping[str, str]) -> list[str]:
             return
         owner_texts = {path: normalize_contract(texts[path])}
         for pattern in patterns:
-            owner = contract_owner(contract, path, pattern)
+            owner = contract_owner(contract, path)
             if owner not in texts:
                 failures.append(f"{contract}: {path}: missing rendered owner for {pattern}")
                 continue
@@ -379,7 +383,7 @@ def policy_contract_failures(texts: Mapping[str, str]) -> list[str]:
         require("HANDOFF_GATE", f"{root}/references/handoff.md", (
             r"before every start/restart verify approvals/artifacts or omissions, explicit target/reuse, accessible intended repository/workspace, actual git identity/state, preservation/ownership, docs commits or absence and no unresolved failure/partial completion\.",
             r"any failure/missing condition blocks handoff",
-            r"same conditions.*before an orchestrator direct edit",
+            r"before the first direct edit, use approved scope records and the same gates",
         ))
         require("COMMIT_BOUNDARY", f"{root}/references/commit.md", (r"\{\{arc_commit_language_policy\}\}",))
         require("COMMIT_BOUNDARY", f"{root}/references/handoff-prep.md", (
@@ -464,16 +468,17 @@ class PolicyContractTests(unittest.TestCase):
         planning = " ".join(self.texts["codex/skill/references/planning.md"].lower().split())
         coordination = " ".join((REPO / "codex/skill/references/coordination.md").read_text().lower().split())
         generated_progress = r"briefly state the stage, feedback being applied, actual blocker or next step"
-        for artifact, text, progress in (
-            ("profile", profile, generated_progress),
-            ("planning", planning, r"keep updates brief: stage, feedback being applied, actual blocker, or next step"),
-            ("coordination", coordination, generated_progress),
+        generated_return = r"return the complete first draft and self-review for orchestrator review"
+        for artifact, text, progress, draft_return in (
+            ("profile", profile, generated_progress, generated_return),
+            ("planning", planning, r"brief stage/feedback/blocker/next step", r"return complete draft/self-review"),
+            ("coordination", coordination, generated_progress, generated_return),
         ):
             for pattern in (
                 r"(?:during initial drafting and revisions, report progress only to orchestrator|the drafting role \(architect or planner\) reports initial/revision progress only to orchestrator)",
                 progress,
                 r"(?:without draft prose or excerpts|never body/excerpts/incremental drafts)",
-                r"return the complete draft and self.review to orchestrator for review and correction",
+                draft_return,
                 r"raw responses may appear in app/tool surfaces; prompt policy cannot hide them\.",
             ):
                 with self.subTest(artifact=artifact, contract=pattern):
@@ -485,7 +490,7 @@ class PolicyContractTests(unittest.TestCase):
         ):
             with self.subTest(artifact="planning", contract=pattern):
                 self.assertRegex(planning, pattern)
-        self.assertRegex(planning, r"orchestrator keeps user.facing progress brief and based on planner status.*do not relay draft content")
+        self.assertIn("user updates stay brief/status-based without draft content", planning)
         self.assertRegex(planning, r"at approval present integrated/saved/reviewed markdown without repeating its body in chat\.")
 
     def assert_contracts(self, *contracts: str) -> None:
@@ -520,7 +525,7 @@ class PolicyContractTests(unittest.TestCase):
                          "PLAN_UPDATE_CLASSIFICATION", "PLAN_REVISION_COMMIT", "PLAN_REVISION_EVIDENCE"):
             for path, patterns in POLICY_CONTRACTS[contract].values():
                 for pattern in patterns:
-                    owner = contract_owner(contract, path, pattern)
+                    owner = contract_owner(contract, path)
                     fixture = normalize_contract(self.texts[owner])
                     with self.subTest(contract=contract, path=path, pattern=pattern):
                         for part in pattern_parts(pattern):
@@ -701,7 +706,7 @@ class PolicyContractTests(unittest.TestCase):
         for platform in PLATFORMS:
             for contract, owner, old, new in (
                 ("READINESS", "planning.md", "Orchestrator acceptance", "Implementer completion"),
-                ("COMMIT_BOUNDARY", "commit.md", "no empty commit", "an empty commit"),
+                ("COMMIT_BOUNDARY", "commit.md", "without empty commits", "with empty commits"),
             ):
                 path = f"{platform}/skill/references/{owner}"
                 fixture = " ".join(self.texts[path].split())
@@ -792,30 +797,30 @@ class HarnessReliabilityDeliveryTests(unittest.TestCase):
     """H1-H5 structural evidence only; live observation remains separate."""
     def test_handoff_preserves_provenance_visual_and_resume_fields(self):
         for platform in PLATFORMS:
-            text = (REPO / platform / "skill/references/handoff.md").read_text()
+            text = _effective_section(platform, "handoff", "## Instruction sources, bounded read recovery, visual evidence and resumption")
             with self.subTest(platform=platform):
                 for pattern in (
                     r"Distinguish user instructions, discovered workspace instructions, installed references and inputs by source/applicability/version or approval/access\.",
-                    r"root AGENTS\.md.*absence.*not.*absence of instructions",
+                    r"missing root AGENTS\.md does not negate user instructions",
                     r"exact locator.*approved version.*purpose.*method.*preconditions.*evidence.*return conditions",
-                    r"approved visual source.*version.*approval.*access",
-                    r"criterion IDs.*properties.*comparison method",
+                    r"approved source/version/approval/access",
+                    r"criterion IDs/properties/method",
                     r"actual.output identity.*revision.*basis",
-                    r"resume brief.*completed work.*failure.*resolution.*valid.*invalid.*evidence.*next objective",
+                    r"Resume briefs.*completed work.*failure.*resolution.*valid.*invalid.*evidence.*next objective",
                 ):
                     self.assertRegex(" ".join(text.split()), pattern)
 
     def test_verification_and_visual_companion_keep_visual_gaps_visible(self):
         for platform in PLATFORMS:
-            for reference in ("verification", "visual-companion"):
-                reference_path = (REPO / "shared/skill/references/visual-companion.md"
-                                  if reference == "visual-companion"
-                                  else REPO / platform / f"skill/references/{reference}.md")
-                text = reference_path.read_text()
+            for reference, heading, mismatch in (
+                ("verification", "## Visual evidence and adjudication", r"Missing linkage is unverified; visible difference is mismatch"),
+                ("arc-visual-companion", "## Follow-up verification of approved visual sources",
+                 r"missing revision link is unverified; a visible difference is a mismatch"),
+            ):
+                text = " ".join(_effective_section(platform, reference, heading).split())
                 with self.subTest(platform=platform, reference=reference):
-                    for pattern in (r"pass.*mismatch.*unverified", r"fresh Tester.*actual comparison",
-                                    r"revision.*unverified.*visible.*mismatch"):
-                        self.assertRegex(" ".join(text.split()), pattern)
+                    for pattern in (r"pass/mismatch/unverified", r"does not replace fresh Tester", mismatch):
+                        self.assertRegex(text, pattern)
 
 
 class EnvelopeRefreshTests(unittest.TestCase):
