@@ -7,13 +7,13 @@
       "status": "verified",
       "destination": {
         "file": "tests/test_codex_models.py",
-        "test": "test_model_standard_five_roles",
+        "test": "test_model_standard_six_roles",
         "class": "ModelSettingsTests"
       },
       "destinations": [
         {
           "file": "tests/test_codex_models.py",
-          "test": "test_model_standard_five_roles",
+          "test": "test_model_standard_six_roles",
           "class": "ModelSettingsTests"
         }
       ],
@@ -51,13 +51,13 @@
       "status": "verified",
       "destination": {
         "file": "tests/test_codex_models.py",
-        "test": "test_model_profile_sets_match_five_roles",
+        "test": "test_model_profile_sets_match_six_roles",
         "class": "ModelSettingsTests"
       },
       "destinations": [
         {
           "file": "tests/test_codex_models.py",
-          "test": "test_model_profile_sets_match_five_roles",
+          "test": "test_model_profile_sets_match_six_roles",
           "class": "ModelSettingsTests"
         }
       ],
@@ -84,11 +84,11 @@
         },
         {
           "file": "tests/node/models.test.mjs",
-          "test": "v3 arc_qa values upgrade to v4 arc_tester"
+          "test": "v3 arc_qa values upgrade to v5 arc_tester"
         },
         {
           "file": "tests/test_codex_models.py",
-          "test": "test_v3_arc_qa_values_upgrade_to_v4_arc_tester",
+          "test": "test_v3_arc_qa_values_upgrade_to_v5_arc_tester",
           "class": "ModelSettingsTests"
         }
       ],
@@ -252,13 +252,13 @@
       "status": "verified",
       "destination": {
         "file": "tests/test_codex_models.py",
-        "test": "test_apply_models_applies_five_profiles_without_mutating_config",
+        "test": "test_apply_models_applies_six_profiles_without_mutating_config",
         "class": "ApplyModelsTests"
       },
       "destinations": [
         {
           "file": "tests/test_codex_models.py",
-          "test": "test_apply_models_applies_five_profiles_without_mutating_config",
+          "test": "test_apply_models_applies_six_profiles_without_mutating_config",
           "class": "ApplyModelsTests"
         }
       ],
@@ -1924,37 +1924,19 @@
     {
       "legacy": "tests/test_install.py::RolePolicyTests::test_workspace_handoff_preserves_existing_changes",
       "task": "T7",
-      "status": "verified",
-      "destination": {
-        "file": "tests/test_arc_policy.py",
-        "test": "test_workspace_handoff_preserves_existing_changes",
-        "class": "RolePolicyTests"
-      },
-      "destinations": [
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_preserves_existing_changes",
-          "class": "RolePolicyTests"
-        }
-      ],
+      "status": "retired",
+      "destinations": [],
+      "retirementReason": "The destination method was removed in 8c7a1d75 under the approved harness-doc-parity plan v5. The legacy entry had no assertion lines.",
+      "approvedPlan": "docs/superpowers/plans/2026-11-27-harness-doc-parity.md",
       "assertionLines": []
     },
     {
       "legacy": "tests/test_install.py::RolePolicyTests::test_workspace_handoff_failures_do_not_fallback",
       "task": "T7",
-      "status": "verified",
-      "destination": {
-        "file": "tests/test_arc_policy.py",
-        "test": "test_workspace_handoff_failures_do_not_fallback",
-        "class": "RolePolicyTests"
-      },
-      "destinations": [
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_failures_do_not_fallback",
-          "class": "RolePolicyTests"
-        }
-      ],
+      "status": "retired",
+      "destinations": [],
+      "retirementReason": "The destination method was removed in 8c7a1d75 under the approved harness-doc-parity plan v5. The legacy entry had no assertion lines.",
+      "approvedPlan": "docs/superpowers/plans/2026-11-27-harness-doc-parity.md",
       "assertionLines": []
     },
     {
@@ -3165,7 +3147,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3235,7 +3217,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3297,7 +3279,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3357,7 +3339,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3418,7 +3400,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3496,7 +3478,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3562,7 +3544,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3693,7 +3675,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3765,7 +3747,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -3827,7 +3809,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -4096,14 +4078,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "new targets are removed from their public names after rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -4152,14 +4126,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "new targets are removed from their public names after rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -4688,14 +4654,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "new targets are removed from their public names after rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -4750,7 +4708,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         }
       ],
       "notes": [
@@ -4805,7 +4763,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         }
       ],
       "notes": [
@@ -5160,7 +5118,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -5235,7 +5193,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -5588,7 +5546,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         }
       ],
       "notes": [
@@ -5706,7 +5664,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -5768,7 +5726,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -5829,7 +5787,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -5943,18 +5901,11 @@
     {
       "legacy": "tests/test_install.py::ExternalSkillPreflightTests::test_acquisition_failure_leaves_targets_and_backup_unchanged",
       "task": "T7",
-      "status": "verified",
-      "destination": {
-        "file": "tests/node/install.test.mjs",
-        "test": "acquisition failure leaves target absent"
-      },
+      "status": "retired",
       "reclassification": "T5 focused tests cover related lower-level behavior, but not every assertion/target variant in this legacy integration case. Preserve original Python assertion and migrate exactly in T7.",
-      "destinations": [
-        {
-          "file": "tests/node/install.test.mjs",
-          "test": "acquisition failure leaves target absent"
-        }
-      ],
+      "destinations": [],
+      "retirementReason": "The acquired external-skill path was removed in c657dec3; its Node destination test was deleted with it.",
+      "approvedPlan": "docs/superpowers/plans/2026-11-30-green-test-suites.md",
       "notes": [
         "Node destinations exercise the runtime boundary; assertion expressions are retained below in English for independent semantic review; line IDs and sourceSha256 refer to the recorded source revision.",
         "Approved Node exit codes are install failure 1, input/environment 2, cancellation 130; private stages remain in recoveryPaths after success or rollback rather than being automatically deleted."
@@ -6068,7 +6019,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -6396,16 +6347,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -6444,16 +6387,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -6496,16 +6431,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -6555,16 +6482,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -6609,16 +6528,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -6660,16 +6571,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -6715,16 +6618,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -6849,7 +6744,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -6912,7 +6807,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -6986,7 +6881,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7010,12 +6905,12 @@
       "status": "verified",
       "destination": {
         "file": "tests/node/manifest.test.mjs",
-        "test": "dynamic payload rejects malformed provenance"
+        "test": "static payload rejects malformed provenance"
       },
       "destinations": [
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/acquisition.test.mjs",
@@ -7039,7 +6934,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7063,7 +6958,7 @@
       "status": "verified",
       "destination": {
         "file": "tests/node/manifest.test.mjs",
-        "test": "dynamic payload rejects malformed provenance"
+        "test": "static payload rejects malformed provenance"
       },
       "reclassification": "Acquisition result source/ref validation belongs to T4.",
       "additionalCoverage": [
@@ -7072,11 +6967,11 @@
       "destinations": [
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/acquisition.test.mjs",
@@ -7100,7 +6995,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7124,12 +7019,12 @@
       "status": "verified",
       "destination": {
         "file": "tests/node/manifest.test.mjs",
-        "test": "dynamic payload rejects malformed provenance"
+        "test": "static payload rejects malformed provenance"
       },
       "destinations": [
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/acquisition.test.mjs",
@@ -7153,7 +7048,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7175,12 +7070,12 @@
       "status": "verified",
       "destination": {
         "file": "tests/node/manifest.test.mjs",
-        "test": "dynamic payload rejects malformed provenance"
+        "test": "static payload rejects malformed provenance"
       },
       "destinations": [
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/acquisition.test.mjs",
@@ -7204,7 +7099,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7228,12 +7123,12 @@
       "status": "verified",
       "destination": {
         "file": "tests/node/manifest.test.mjs",
-        "test": "dynamic payload rejects malformed provenance"
+        "test": "static payload rejects malformed provenance"
       },
       "destinations": [
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/acquisition.test.mjs",
@@ -7257,7 +7152,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7281,12 +7176,12 @@
       "status": "verified",
       "destination": {
         "file": "tests/node/manifest.test.mjs",
-        "test": "dynamic payload rejects malformed provenance"
+        "test": "static payload rejects malformed provenance"
       },
       "destinations": [
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/acquisition.test.mjs",
@@ -7310,7 +7205,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7363,7 +7258,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7388,7 +7283,7 @@
       "status": "verified",
       "destination": {
         "file": "tests/node/manifest.test.mjs",
-        "test": "dynamic payload rejects malformed provenance"
+        "test": "static payload rejects malformed provenance"
       },
       "additionalCoverage": [
         "rejects duplicate and empties only work"
@@ -7396,11 +7291,11 @@
       "destinations": [
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/acquisition.test.mjs",
@@ -7424,7 +7319,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7448,12 +7343,12 @@
       "status": "verified",
       "destination": {
         "file": "tests/node/manifest.test.mjs",
-        "test": "dynamic payload rejects malformed provenance"
+        "test": "static payload rejects malformed provenance"
       },
       "destinations": [
         {
           "file": "tests/node/manifest.test.mjs",
-          "test": "dynamic payload rejects malformed provenance"
+          "test": "static payload rejects malformed provenance"
         },
         {
           "file": "tests/node/acquisition.test.mjs",
@@ -7477,7 +7372,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7530,7 +7425,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7580,7 +7475,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7678,16 +7573,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -7729,16 +7616,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -7780,16 +7659,8 @@
           "test": "failure cleanup clears only held work after its path is replaced"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
           "file": "tests/node/plan.test.mjs",
           "test": "Claude skill link exception is limited to the same default Codex skill directory"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -7871,7 +7742,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -7945,7 +7816,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         }
       ],
       "notes": [
@@ -8376,14 +8247,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "new targets are removed from their public names after rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -8447,14 +8310,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "new targets are removed from their public names after rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -8525,7 +8380,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -8534,14 +8389,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "drift injected before staging is rejected before replacing user bytes"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -8605,14 +8452,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "new targets are removed from their public names after rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         },
         {
           "file": "tests/node/targets.test.mjs",
@@ -8691,7 +8530,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -8700,14 +8539,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "drift injected before staging is rejected before replacing user bytes"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -8783,14 +8614,6 @@
         {
           "file": "tests/node/cli-dry-run.test.mjs",
           "test": "removed public syntax rejects without changing harness:  --target all --preset balanced --language en --dry-run"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -8856,14 +8679,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "new targets are removed from their public names after rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -8940,14 +8755,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "after-publish parent swap retains previous entry in detached stage and reports failed rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         }
       ],
       "notes": [
@@ -9015,14 +8822,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "new targets are removed from their public names after rollback"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -9481,7 +9280,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -9864,7 +9663,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -9940,7 +9739,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -10121,7 +9920,7 @@
         {
           "file": "tests/test_codex_models.py",
           "class": "ModelSettingsTests",
-          "test": "test_v3_arc_qa_values_upgrade_to_v4_arc_tester",
+          "test": "test_v3_arc_qa_values_upgrade_to_v5_arc_tester",
           "assertionLines": [86, 88, 89, 90]
         },
         {
@@ -14766,16 +14565,6 @@
         },
         {
           "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_preserves_existing_changes",
-          "class": "RolePolicyTests"
-        },
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_failures_do_not_fallback",
-          "class": "RolePolicyTests"
-        },
-        {
-          "file": "tests/test_arc_policy.py",
           "test": "test_workspace_handoff_commits_approved_plan_docs_before_implementer",
           "class": "RolePolicyTests"
         },
@@ -14927,16 +14716,6 @@
         },
         {
           "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_preserves_existing_changes",
-          "class": "RolePolicyTests"
-        },
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_failures_do_not_fallback",
-          "class": "RolePolicyTests"
-        },
-        {
-          "file": "tests/test_arc_policy.py",
           "test": "test_workspace_handoff_commits_approved_plan_docs_before_implementer",
           "class": "RolePolicyTests"
         },
@@ -15083,7 +14862,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -15107,7 +14886,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -15116,14 +14895,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "drift injected before staging is rejected before replacing user bytes"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         },
         {
           "file": "tests/node/manifest.test.mjs",
@@ -15136,10 +14907,6 @@
         {
           "file": "tests/node/manifest.test.mjs",
           "test": "payload leaf replacement cannot read an outside regular-file sentinel"
-        },
-        {
-          "file": "tests/node/install.test.mjs",
-          "test": "acquisition failure leaves target absent"
         }
       ],
       "reclassification": "The f140b5 TUI-only public interface replaces the legacy successful --check/--dry-run behavior and CLI output contract. The current CLI mapping verifies exit code 2 rejection of the two removed syntaxes and no harness/shell changes; the consumer mapping verifies help/version, successful service preparation without changes, and unsafe preflight rejection. It does not claim that legacy npx skills --agent output, five guidance, independent upstream directory conversion guidance, or symlink diagnostics remain in the current CLI. Existing destination, path, and transaction safety checks are retained, and assertion expressions are retained in English in the frozen inventory for semantic review, while line IDs and sourceSha256 refer to the recorded source revision.",
@@ -15230,7 +14997,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -15254,7 +15021,7 @@
         },
         {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",
@@ -15263,14 +15030,6 @@
         {
           "file": "tests/node/transaction.test.mjs",
           "test": "drift injected before staging is rejected before replacing user bytes"
-        },
-        {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
         },
         {
           "file": "tests/node/manifest.test.mjs",
@@ -15283,10 +15042,6 @@
         {
           "file": "tests/node/manifest.test.mjs",
           "test": "payload leaf replacement cannot read an outside regular-file sentinel"
-        },
-        {
-          "file": "tests/node/install.test.mjs",
-          "test": "acquisition failure leaves target absent"
         }
       ],
       "reclassification": "The f140b5 TUI-only public interface replaces the legacy successful --check/--dry-run behavior and CLI output contract. The current CLI mapping verifies exit code 2 rejection of the two removed syntaxes and no harness/shell changes; the consumer mapping verifies help/version, successful service preparation without changes, and unsafe preflight rejection. It does not claim that legacy npx skills --agent output, five guidance, independent upstream directory conversion guidance, or symlink diagnostics remain in the current CLI. Existing destination, path, and transaction safety checks are retained, and assertion expressions are retained in English in the frozen inventory for semantic review, while line IDs and sourceSha256 refer to the recorded source revision.",
@@ -15361,7 +15116,7 @@
         },
         {
           "file": "tests/node/consumer.test.mjs",
-          "test": "packed tarball executes every target and preset without Python or source access"
+          "test": "packed tarball executes every target with active roles without Python or source access"
         },
         {
           "file": "tests/node/consumer.test.mjs",
@@ -15388,16 +15143,8 @@
           "test": "parent namespace replacement retains stage in detached parent and reports recovery cause"
         },
         {
-          "file": "tests/node/transaction.test.mjs",
-          "test": "Claude allowed external skill link becomes independent and rollback restores original literal link"
-        },
-        {
-          "file": "tests/node/all-targets.test.mjs",
-          "test": "All preserves external literal links and installs independent internal snapshots"
-        },
-        {
           "file": "tests/node/install.test.mjs",
-          "test": "acquisition-time drift fails before transaction writes"
+          "test": "transaction preparation drift fails without publishing verified bytes"
         },
         {
           "file": "tests/node/transaction.test.mjs",

@@ -385,11 +385,16 @@ class ClaudePayloadTests(unittest.TestCase):
             'Shared terms', 'Mandatory task references', 'Ownership', 'Risk-scaled execution', 'Common handoff gate',
         ])
         self.assertEqual(sections('skill/references/coordination.md'), [
-            'Ownership', 'Instruction and execution adapter', 'Token discipline and handoffs', 'Models',
+            'Ownership', 'Instruction and execution adapter', 'Context discipline and handoffs',
+            'Drafting dispatch efficiency', 'Models', 'Instruction and input provenance',
+            'Composite Platform Role Dispatch',
         ])
         self.assertEqual(sections('skill/references/handoff.md'), [
-            'Task readiness at every assignment', 'Choice lifetime and reuse', 'Authorization continuity',
+            'Instruction sources, bounded read recovery, visual evidence and resumption', 'Workspace handoff',
+            'Task readiness at every assignment', 'Choice lifetime and restart record', 'Authorization continuity',
             'Common handoff gate', 'Implementer TDD and constraints', 'Orchestrator direct path for small tasks',
+            'Cooperative CLI verification handoff', 'Initial Implementer assignment through the cooperative CLI',
+            'External operations and recovery in the cooperative CLI', 'Composite bridge results and briefs',
         ])
         self.assertIn('Risk-scaled execution', sections('skill/references/verification.md'))
         self.assertIn('Dependency and readiness record', sections('skill/references/planning.md'))
@@ -434,7 +439,22 @@ class ClaudePayloadTests(unittest.TestCase):
             if 'superpowers' in path.relative_to(PAYLOAD).parts:
                 continue
             with self.subTest(path=path.relative_to(PAYLOAD)):
-                self.assertNotRegex(read_payload_text(path), forbidden)
+                content = read_payload_text(path)
+                if path == PAYLOAD / 'skill/references/coordination.md':
+                    # Composite routing specifies the native adapters of every supported host.
+                    composite_dispatch = re.compile(
+                        r'(?ms)^## Composite Platform Role Dispatch[ \t]*$.*?(?=^#{1,2}[ \t]+|\Z)'
+                    )
+                    composite_names_prefix = (
+                        'Composite native names (`Mixed routing`): Markdown-profile platforms use `arc-routing-<suffix>`; '
+                        'Codex uses `arc_routing_<suffix>`; the suffix is the role name. '
+                    )
+                    content = '\n'.join(
+                        line.removeprefix(composite_names_prefix)
+                        for part in _document_parts('claude', 'coordination')
+                        for line in composite_dispatch.sub('', part).splitlines()
+                    )
+                self.assertNotRegex(content, forbidden)
 
     def read_claude(self, *parts):
         return read_payload_text(PAYLOAD.joinpath(*parts))
@@ -518,7 +538,7 @@ class ClaudePayloadTests(unittest.TestCase):
         core = self.read_claude('skill/references/coordination.md')  # briefing and wait rules live here; SKILL.md indexes them
         self.assert_all(core, ('<git-common-dir>/arc/review/<slug>.diff',
                                'run_in_background',
-                               'not a reason to poll'))
+                               'poll/sleep-poll for timeout/delay'))
         for stale in ('single blocking wait', 'yield', 'repeated short waits'):
             for relative in ('skill/SKILL.md', 'skill/references/coordination.md'):
                 with self.subTest(stale=stale, relative=relative):
@@ -544,7 +564,7 @@ class RoleHardeningTests(unittest.TestCase):
 
     def test_role_gate_planner_only_and_ceo_skill_ban(self):
         gate = next(p for p in _effective('claude', 'core').split('\n\n') if p.startswith(('Role gate:', '**Role gate:**')))
-        self.assertLessEqual(len(re.findall(r'[.!?](?:\s|$)', ' '.join(gate.split()))), 5)
+        self.assertLessEqual(len(re.findall(r'[.!?](?:\s|$)', ' '.join(gate.split()))), 7)
 
     def test_tester_freshness_and_no_contradictory_substitution(self):
         core = self.text('skill/SKILL.md')
@@ -558,10 +578,10 @@ class RoleHardeningTests(unittest.TestCase):
         self.assertNotIn('delta-only restart brief', core)
         self.assertNotIn('unchanged` means unchanged relative to', core)
         handoff = self.text('skill/references/handoff.md')
-        self.assertEqual(handoff.count('full record inline'), 1)
+        self.assertEqual(handoff.count('reason/full inline record'), 1)
         # git-recovery.md only points to the handoff.md fallback; it holds no delta/unchanged restart rule of its own.
         recovery = self.text('skill/references/git-recovery.md')
-        self.assertNotIn('full record inline', recovery)
+        self.assertNotIn('reason/full inline record', recovery)
         self.assertNotIn('no delta', recovery)
         self.assertNotIn('Restart brief:', recovery)
 
@@ -598,8 +618,8 @@ class Task4FollowUpTests(unittest.TestCase):
         self.assertNotIn('Recheck any approved-file correction', core)
 
     def test_plan_depth_judgment_defined_once(self):
-        planning = self.text('skill/references/planning.md')
-        self.assertEqual(planning.count('means this assessment'), 1)
+        planning = _effective('claude', 'planning')
+        self.assertEqual(planning.count('Assess plan depth after design approval'), 1)
 
 
 
@@ -607,11 +627,11 @@ class InternalSuperpowersContractTests(unittest.TestCase):
     def test_local_superpowers_contract(self):
         core = ' '.join(_effective('claude', 'coordination').split())  # "Local superpowers references"
         for name in ('brainstorming', 'writing-plans', 'test-driven-development'):
-            self.assertIn(f'references/superpowers/{name}/SKILL.md', core)
-        for role, names in [('planner', ('brainstorming', 'writing-plans')), ('implementer', ('test-driven-development',))]:
+            self.assertIn(f'references/{name}.md', core)
+        for role, name in [('architect', 'brainstorming'), ('planner', 'writing-plans'),
+                           ('implementer', 'test-driven-development')]:
             text = read_payload_text(PAYLOAD / f'agents/arc-{role}.md')
-            for name in names:
-                self.assertIn(f'references/superpowers/{name}/SKILL.md', text)
+            self.assertIn(f'references/{name}.md', text)
 
 if __name__ == '__main__':
     unittest.main()

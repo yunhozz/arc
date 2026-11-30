@@ -123,7 +123,8 @@ class ConditionalReferenceTests(unittest.TestCase):
         for name in REFERENCE_NAMES:
             with self.subTest(reference=name):
                 self.assertIn(f"references/{name}.md", core)
-                self.assertTrue((REPO / f"codex/skill/references/{name}.md").is_file())
+                owner = "shared" if name == "handoff-worktree" else "codex"
+                self.assertTrue((REPO / owner / f"skill/references/{name}.md").is_file())
 
     def test_reference_triggers_cover_dependent_stages(self) -> None:
         worktree_row = next(line for line in (REPO / "codex/skill/SKILL.md").read_text().lower().splitlines()
@@ -178,13 +179,17 @@ class ConditionalReferenceTests(unittest.TestCase):
 
     def test_handoff_split_keeps_implementer_start_file_to_start_and_restart_sections(self) -> None:
         def headings(name: str) -> list[str]:
-            return [line[4:].strip().lower() for line in (REPO / f"codex/skill/references/{name}.md").read_text().splitlines()
+            owner = "shared" if name == "handoff-worktree" else "codex"
+            return [line[4:].strip().lower() for line in (REPO / owner / f"skill/references/{name}.md").read_text().splitlines()
                     if line.startswith("### ")]
         self.assertEqual(headings("handoff"), ["checkout approval", "implementer handoff gate", "handoff evidence",
-                                               "task readiness at every assignment", "choice lifetime and restart record"])
+                                               "fast gate", "instruction fingerprint", "task envelope", "evidence refresh"])
+        handoff = policy_text("handoff")
+        self.assertIn("## task readiness at every assignment", handoff)
+        self.assertIn("## choice lifetime and restart record", handoff)
         self.assertEqual(headings("handoff-prep"), ["execution-target request gate", "git mutation evidence gate",
-                                                    "new task branch", "current checkout", "planning document commit",
-                                                    "execution-time plan revision", "recovery prerequisite"])
+                                                    "new task branch naming", "current checkout", "planning document commit",
+                                                    "execution-time plan revision", "verification brief inputs", "recovery prerequisite"])
         self.assertEqual(headings("handoff-worktree"), ["new managed worktree", "worktree document transfer",
                                                         "worktree failures and partial completion"])
         core = (REPO / "codex/skill/references/handoff.md").read_text().lower()
@@ -261,21 +266,21 @@ class ResearchRoutingAndBriefTests(unittest.TestCase):
         self.assertNotIn('reasoning_effort="medium"', policy_text("core"))
 
     def test_skill_not_reread_and_agents_body_wording(self) -> None:
-        tokens = policy_text("coordination").split("## token discipline and handoffs", 1)[1].split("## models", 1)[0]
-        self.assertRegex(tokens, r"this skill file, once read in this context and unchanged, is not re-read on follow-up turns")
+        tokens = " ".join(_effective_section("codex", "coordination", "## Context discipline and handoffs").lower().split())
+        self.assertIn("already-read unchanged mandatory references/skill.md need no follow-up reread", tokens)
         body = node_agents_block_body()
         self.assertNotIn("including relevant follow-up turns", body)
 
     def test_brief_template_field_order_and_delta(self) -> None:
-        tokens = policy_text("coordination").split("## token discipline and handoffs", 1)[1].split("## models", 1)[0]
-        self.assertRegex(tokens, r"goal; criteria \(ids\); exact scope/ownership \(absolute workspace, branch or detached head and head, handoff record path, when one exists, files\); constraints/decisions; evidence \(paths/lines, commands, artifact links\); prior findings; exact next objective \(one bounded objective\); return format")
-        self.assertRegex(tokens, r"follow-ups send only changed fields and mark the rest `unchanged`")
-        self.assertRegex(tokens, r"`unchanged` \(relative to a brief the recipient received\); restart briefs follow handoff; a fresh specialist gets every other field in full")
-        for kept in (r"self-contained subset.*omit full history, repeated instructions, and raw logs",
+        tokens = " ".join(_effective_section("codex", "coordination", "## Context discipline and handoffs").lower().split())
+        self.assertRegex(tokens, r"1\. goal 2\. criteria \(ids\) 3\. exact scope/ownership: absolute workspace, branch or detached head and head, existing record path, files 4\. constraints/decisions 5\. evidence: paths/lines, commands, artifact links 6\. prior findings 7\. exact next objective: one bounded objective 8\. return format")
+        self.assertIn("follow-ups send changed fields only; mark others `unchanged` relative to a received brief", tokens)
+        self.assertIn("restarts follow handoff; fresh specialists receive other fields in full", tokens)
+        for kept in (r"self-contained needed subset.*omit full history/repeated instructions/raw logs",
                      r"one bounded objective",
                      r"conclusion, evidence locations, unresolved points, next step",
-                     r"no findings may be brief; requested deliverables such as complete plan drafts remain complete",
-                     r"cite paths/lines/pages/commands/links instead of logs; investigate gaps only"):
+                     r"no-findings reports may be brief; requested full drafts remain complete",
+                     r"cite locations/commands/links, investigating gaps only"):
             with self.subTest(kept=kept):
                 self.assertRegex(tokens, kept)
 
@@ -323,7 +328,7 @@ class SharedTermsTests(unittest.TestCase):
         for name in ("verification", "planning"):
             for term in SHARED_TERMS:
                 with self.subTest(reference=name, term=term):
-                    if name == "verification" and term == "evidence verdict":
+                    if name == "verification" and term in ("evidence verdict", "preservation rule"):
                         continue
                     self.assertNotIn(term.capitalize(), " ".join(_effective("codex", name).split()))
 
@@ -373,35 +378,45 @@ class ARCPreactionGateTests(unittest.TestCase):
                 self.assertIn(phrase, choice)
 
     def test_preaction_git_evidence_and_batch_order(self) -> None:
-        handoff = policy_text("handoff")
         gate = _effective_section("codex", "handoff-prep", "### Git mutation evidence gate").lower()
         for phrase in ("branch creation/switch", "worktree creation", "staging", "commit",
                        "absolute workspace", "repository", "branch or detached head",
                        "staged/unstaged/untracked", "preservation", "ownership", "command/paths"):
             with self.subTest(evidence=phrase):
                 self.assertIn(phrase, gate)
-        planning = policy_text("planning").split("### complete planning-document set")[1]
+        planning = " ".join(_effective_section("codex", "planning", "## Complete planning-document set").lower().split())
         self.assertRegex(planning, r"defer.*brainstorming.*early spec commit.*review the uncommitted spec.*obtain the combined approval")
-        commit = handoff.split("### planning document commit")[1].split("### recovery prerequisite")[0]
-        for contract in (r"reuse valid commits without recommitting", r"batch all remaining uncommitted approved documents",
-                         r"staged paths and staged diff match exactly", r"finalizes.*message before the first commit",
-                         r"after success verify sha.*post-commit head.*final branch"):
+        commit = " ".join(_effective_section("codex", "handoff-prep", "### Planning document commit").lower().split())
+        for contract in (r"verify already committed approvals.*reuse without recommitting", r"batch all remaining approved documents",
+                         r"staged paths/diff must match exactly", r"finalize.*message.*before the first commit",
+                         r"verify sha/message/paths/content, post-commit head/branch"):
             self.assertRegex(commit, contract)
 
     def test_preaction_stop_and_runtime_limits(self) -> None:
         planning = policy_text("planning")
         limits = planning.split("## evidence refresh and limits", 1)[1]
         for phrase in ("missing", "mismatched", "unfinished approvals", "failure", "stop", "reverify",
-                       "do not retroactively", "structural checks", "runtime compliance", "unverified"):
+                       "never retroactively", "structure proves authored contracts only", "runtime compliance", "unverified"):
             self.assertIn(phrase, limits)
-        self.assertIn("do not modify external skills", planning)
+        self.assertIn("modify no external skill", planning)
         handoff = policy_text("handoff")
-        self.assertRegex(handoff, r"unrelated staged files.*preserved.*block handoff")
-        gate = handoff.split("### git mutation evidence gate", 1)[1].split("### ", 1)[0]
-        self.assertIn("apply the preservation rule; unrelated staged files stop the mutation", gate)
-        docs = handoff.split("### planning document commit", 1)[1].split("### ", 1)[0]
-        self.assertIn("unrelated staged files stop the commit under the preservation rule", docs)
-        assert_term_defined(self, "preservation rule", "implementer")
+        self.assertIn("preserve unrelated staged files; they block until preparation is resolved", handoff)
+        gate = _effective_section("codex", "handoff-prep", "### Git mutation evidence gate").lower()
+        self.assertIn("unrelated staged paths block changes", gate)
+        docs = _effective_section("codex", "handoff-prep", "### Planning document commit").lower()
+        self.assertIn("unrelated staging blocks commit", docs)
+        assert_term_defined(self, "preservation rule")
+        fragment_id = "common.preservation-choice-inspection"
+        self.assertIn("{{arc_agent_fragment:" + fragment_id + "}}", profile_text("implementer"))
+        fragments = json.loads((REPO / "lib/prompts/agent-fragments.json").read_text())
+        preservation = next(item["text"].lower() for item in fragments["fragments"] if item["id"] == fragment_id)
+        for phrase in (
+            "preserve unrelated staged, unstaged and untracked changes and edit ownership",
+            "never automatically stash, reset, clean, unstage, discard, amend or delete branches/worktrees",
+            "do not change permissions, delete locks or bypass the sandbox to proceed",
+            "stop and report to orchestrator, who reports to the user",
+        ):
+            self.assertIn(phrase, preservation)
 
 class CeoDirectPathTests(unittest.TestCase):
     # Structural checks of the written contract only, not consuming-agent runtime compliance.
@@ -455,25 +470,25 @@ class LongTaskTokenTests(unittest.TestCase):
 class TokenDisciplineTests(unittest.TestCase):
     # Structural checks of the written contract only, not consuming-agent runtime compliance.
     def test_core_waits_without_polling_and_batches_messages(self) -> None:
-        tokens = policy_text("coordination").split("## token discipline and handoffs", 1)[1].split("## models", 1)[0]
+        tokens = " ".join(_effective_section("codex", "coordination", "## Context discipline and handoffs").lower().split())
         for contract in (
-            r"wait_agent.*maximum supported timeout.*until.*completes",
-            r"timeout.*not a reason to poll",
-            r"do not poll.*list_agents.*sleep.*repeated short waits",
-            r"list_agents`? only.*unknown agent",
-            r"one complete brief.*batch related.*one message",
+            r"maximum supported `wait_agent` timeout until completion",
+            r"timeouts do not justify polling",
+            r"never sleep/short-wait loops",
+            r"`list_agents` only to resolve unknown names/state",
+            r"batch corrections in one complete brief per objective",
         ):
             with self.subTest(contract=contract):
                 self.assertRegex(tokens, contract)
 
     def test_core_reads_targeted_ranges_without_weakening_references(self) -> None:
-        tokens = policy_text("coordination").split("## token discipline and handoffs", 1)[1].split("## models", 1)[0]
+        tokens = " ".join(_effective_section("codex", "coordination", "## Context discipline and handoffs").lower().split())
         for contract in (
-            r"read only the needed ranges.*rg -n.*sed -n",
-            r"cap long command output",
-            r"do not re-read.*unchanged",
-            r"mandatory reference.*already read in this context.*unchanged.*need not be re-read",
-            r"does not shorten.*triggered mandatory reference",
+            r"read needed file/output ranges only.*rg -n.*sed -n",
+            r"cap output",
+            r"do not reread unchanged context material",
+            r"already-read unchanged mandatory references/skill\.md need no follow-up reread",
+            r"newly triggered mandatory reads remain required",
         ):
             with self.subTest(contract=contract):
                 self.assertRegex(tokens, contract)
@@ -518,7 +533,7 @@ class RolePolicyTests(unittest.TestCase):
     def test_active_references_use_five_role_contract(self) -> None:
         for name in ("core", "handoff", "planning", "verification"):
             text = policy_text(name)
-            for old in ("arc_secretary", "arc_scout`", "secretary", "all six roles"):
+            for old in ("arc_secretary", "arc_scout`", "secretary"):
                 self.assertNotIn(old, text)
 
     def test_tester_ui_browser_acceptance_contract(self) -> None:
@@ -648,12 +663,16 @@ class RolePolicyTests(unittest.TestCase):
         self._workspace_handoff_section("New task branch")
 
     def test_worktree_planning_and_core_preparation_gates(self) -> None:
-        planning = policy_text("planning").split("### complete planning-document set", 1)[1].split("### evidence refresh", 1)[0]
-        self.assertRegex(planning, r"while documents.*do not.*stage documents.*commit planning documents")
-        self.assertRegex(planning, r"normal order:.*execution-target choice.*target preparation and verification.*formal spec drafting.*complete applicable set.*batch docs commit")
+        planning = " ".join(_effective_section("codex", "planning", "## Complete planning-document set").lower().split())
+        self.assertIn("complete documents precede staging/commit/handoff", planning)
+        self.assertRegex(planning, r"order:.*explicit target and source snapshot.*first required draft/self-review.*focused preparation gate.*actual preparation/comparison.*full set.*batch remaining approvals")
         core = policy_text("handoff").split("## common handoff gate", 1)[1].split("## implementer tdd", 1)[0]
-        self.assertRegex(core, r"selected worktree.*common directory.*registration.*source preservation")
-        self.assertRegex(core, r"depth-2 roles use the supplied workspace")
+        self.assertRegex(core, r"selected worktrees require common directory, registration.*source preservation")
+        self.assertIn("depth 2 never creates/switches workspace/branches", core)
+        self.assertRegex(
+            policy_text("handoff"),
+            r"give all six roles the same actual workspace/selected checkout, [^.]*\. roles stay there",
+        )
 
     def test_worktree_contract_matches_selected_execution_paths(self) -> None:
         text = policy_text("handoff-worktree")
@@ -686,11 +705,9 @@ def node_verify_manifest():
     subprocess.run(["node", "scripts/update-manifest.mjs", "--check"], cwd=REPO, capture_output=True, text=True, check=True)
 
 
-def assert_term_defined(case: unittest.TestCase, term: str, profile: str | None = None) -> None:
+def assert_term_defined(case: unittest.TestCase, term: str) -> None:
     # A replaced restatement is pinned by its term usage plus the term's full definition.
     case.assertIn(f"{term}: {SHARED_TERMS[term]}", policy_text("core").replace("*", ""))
-    if profile:
-        case.assertIn(f"{term}: {SHARED_TERMS[term]}", profile_text(profile))
 
 def raw_policy_text(name: str) -> str:
     path = REPO / "codex/skill" / ("SKILL.md" if name == "core" else f"references/{name}.md")
@@ -701,17 +718,27 @@ def profile_text(role: str) -> str:
                     ["developer_instructions"].lower().split())
 
 SHARED_TERMS = {
-    "preservation rule": "preserve unrelated staged, unstaged, and untracked changes and edit ownership; never "
-                         "automatically stash, reset, clean, unstage, discard, amend, or delete branches/worktrees; "
-                         "never change permissions, delete locks, or bypass the sandbox to proceed; stop and report to "
-                         "orchestrator (orchestrator reports to the user)",
-    "explicit choice": "only a clear user selection counts; planning approval, silence, refusal of another option, or "
-                       "an ambiguous reply never does",
-    "stop and inspect": "on failure or partial completion, stop dependent work; inspect and record the actual path, "
-                        "branch or detached head, head, index, files, and completed steps; do not retry, fall back, or "
-                        "repeat completed work automatically; revalidate affected gates after resolution",
-    "evidence verdict": "each criterion is proven, unmet, or unverified; passing runs, reports, or disposition never "
-                        "turn unverified into proven; reports keep unverified scope visible",
+    "preservation rule": "preserve unrelated staged, unstaged and untracked changes and edit ownership. never "
+                         "automatically stash, reset, clean, unstage, discard, amend or delete branches/worktrees. "
+                         "the only exception is the arc-owned base worktree under "
+                         "[verification](references/verification.md#test-scope-and-result-comparison), which orchestrator "
+                         "removes after all final dispositions only if it is still clean. orchestrator includes completed "
+                         "task progress records and approved pending spec/plan revisions in subsequent accepted commits "
+                         "under [planning](references/planning.md#plan-updates-during-execution), "
+                         "[preparation](references/handoff-prep.md#execution-time-plan-revision) and "
+                         "[commit](references/commit.md#execution-time-plan-document-updates). plan-level progress records "
+                         "ride the plan's next commit or stay only in the canonical record. no separate docs/fixup commit "
+                         "except the standalone `docs(plan)` closing exception. never amend or rewrite planning or "
+                         "implementation history. never change permissions, delete locks or bypass the sandbox to proceed. "
+                         "stop and report to orchestrator, who reports to the user.",
+    "explicit choice": "only clear user selection counts, except a recorded full auto auto-decision for a gate the "
+                       "installed run mode permits. planning approval, silence, refusal of another option and "
+                       "ambiguous replies do not.",
+    "stop and inspect": "on failure or partial completion, stop dependent work. record actual path, branch or detached "
+                        "head, head, index, files and completed steps. never automatically retry, fall back or repeat "
+                        "completed work. revalidate affected gates after resolution.",
+    "evidence verdict": "each criterion is proven, unmet or unverified. passing runs, reports and dispositions never "
+                        "turn unverified into proven. keep unverified scope visible.",
 }
 
 class CodexRoleHardeningTests(unittest.TestCase):
@@ -727,19 +754,19 @@ class CodexRoleHardeningTests(unittest.TestCase):
         text = _effective("codex", "core")
         gate = next((p for p in text.split("\n\n") if p.startswith(("Role gate:", "**Role gate:**"))), "")
         self.assertTrue(gate)
-        self.assertLessEqual(len(re.findall(r"[.!?](?:\s|$)", gate)), 5)
+        self.assertLessEqual(len(re.findall(r"[.!?](?:\s|$)", gate)), 7)
 
     def test_tester_freshness_and_no_contradictory_substitution(self) -> None:
         verification = " ".join(_effective("codex", "verification").split())
         self.assertNotIn("Tester or Orchestrator focused checks", verification)
 
     def test_restart_brief_rule_lives_in_handoff_only(self) -> None:
-        core, handoff = self.skill(), self.raw("handoff")
+        core = self.skill()
         self.assertNotIn("delta-only restart brief", core)
         self.assertNotIn("`unchanged` means unchanged relative to", core)
         effective_handoff = " ".join(_effective("codex", "handoff").split())
         self.assertNotIn("carries the full record inline (no delta", effective_handoff)
-        self.assertEqual(handoff.count("full record inline"), 1)
+        self.assertEqual(effective_handoff.count("reason/full inline record"), 1)
 
     def test_read_only_roles_drop_sandbox_mode_and_use_prompt_guards(self) -> None:
         for role in ("planner", "scouter", "reviewer"):

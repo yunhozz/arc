@@ -1,4 +1,4 @@
-import {renderManifest,LOCAL_UPDATER_PATH} from '../lib/installer/manifest.mjs';
+import {renderManifest,SOURCE_ONLY_FILES} from '../lib/installer/manifest.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,11 @@ function visit(relative) {
   const filename = path.join(root, relative);
   let stat;try { stat = fs.lstatSync(filename); } catch (error) { if(error.code==='ENOENT')return;throw error; }
   if (stat.isSymbolicLink()) throw new Error(`Protected payload contains symlink: ${relative}`);
-  if(relative===LOCAL_UPDATER_PATH){if(!stat.isFile())throw new Error('Local updater wrapper must be a regular file');return;}
+  if (SOURCE_ONLY_FILES.has(relative)) {
+    const label = SOURCE_ONLY_FILES.get(relative);
+    if (!stat.isFile()) throw new Error(`${label} must be a regular file`);
+    return;
+  }
   if (stat.isDirectory()) {
     for (const name of fs.readdirSync(filename).sort()) if (!excluded.has(name)) visit(`${relative}/${name}`);
   } else if (stat.isFile() && !mutable.has(relative)) files.set(relative,fs.readFileSync(filename));
