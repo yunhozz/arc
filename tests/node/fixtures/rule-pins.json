@@ -6997,7 +6997,7 @@
         "gemini",
         "grok"
       ],
-      "text": "unresolved or unverified with evidence. Classify each HEAD failure first by read-only diff against the approved base (unrelated when its test, direct imports, fixtures and test configuration are unchanged), and report the rest as needing a base run; when Orchestrator supplies a base worktree, rerun only those by test name and classify them by test name and normalized failure reason as baseline, new or new-failure candidate. Only new failures are findings; unrelated failures and candidates need Orchestrator disposition. Rerun a suspected intermittent test alone, up to the brief's limit (default three), as diagnosis rather than retry; report passes-in-isolation and rerun count.",
+      "text": "unresolved or unverified with evidence. Classify each HEAD failure first by read-only diff against the approved base (unrelated when its test, direct imports, fixtures and test configuration are unchanged), and report the rest as needing a base run; when Orchestrator supplies a base worktree, rerun only those by test name and classify them by test name and normalized failure reason as baseline, new or new-failure candidate. Only new failures are findings; baseline and unrelated failures are reported as known failures, and candidates need Orchestrator disposition. Rerun a suspected intermittent test alone, up to the brief's limit (default three), as diagnosis rather than retry; report passes-in-isolation and rerun count.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:125"
       ]
@@ -13195,7 +13195,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Fix now becomes a task with its Tester under plan revision, and a change made after the final Reviewer started also gets a Reviewer recheck; a follow-up task is recorded in the canonical handoff record.",
+      "text": "Fix now becomes a task with its Tester, under plan revision for plan work, and a change made after the final Reviewer started also gets a Reviewer recheck; a follow-up task is recorded in the canonical handoff record.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
       ],
@@ -13210,7 +13210,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Tests after a command's first-failure stop and assertions after a known failure's failing one are unverified under **Undeterminable scope** above.",
+      "text": "Tests after a command's first-failure stop and assertions after a known failure's failing one are unverified; those of a known failure follow the user decision below, and other unverified tests in final mode follow **Undeterminable scope** above.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
       ],

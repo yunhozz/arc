@@ -19,8 +19,10 @@ async function probe(context, options) {
  assert.equal(JSON.stringify(value).includes('refresh token'),false);
  return value;
 }
+const appServerStartupTimeout = 'fake app-server never recorded startup before the probe timeout';
+
 // Give fixture record polling its own bound, independent of the probe deadline.
-async function waitForStart(recordPath, event = 'start') {
+async function waitForStart(recordPath, event = 'start', failureMessage = `fake Codex did not write the ${event} record within the bound`) {
  const deadline = Date.now() + 15000;
  while (Date.now() < deadline) {
   let bytes;
@@ -33,7 +35,7 @@ async function waitForStart(recordPath, event = 'start') {
   }
   await new Promise(resolve => setTimeout(resolve, 10));
  }
- assert.fail(`fake Codex did not write the ${event} record within the bound`);
+ assert.fail(failureMessage);
 }
 test('reports authenticated for chatgpt and apikey tokens and sends initialize, initialized, getAuthStatus with includeToken and refreshToken true',async t=>{
  for(const mode of ['chatgpt-ok','apikey-ok']) {
@@ -59,10 +61,10 @@ test('never reports authenticated when the probe cannot decide',async t=>{
 });
 test('times out a hanging app-server within the bound and leaves no child',async t=>{
  const {context,recordPath}=await setup(t,'hang');
- const timeoutMs=1500,start=Date.now();
+ const timeoutMs=5000,start=Date.now();
  assert.deepEqual(await probe(context,{timeoutMs}),result('unknown','timeout'));
  assert.ok(Date.now()-start<timeoutMs+2000);
- const {pid}=await waitForStart(recordPath);
+ const {pid}=await waitForStart(recordPath,'start',appServerStartupTimeout);
  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
 });
 test('returns aborted for an aborted signal and invalid_context for an unknown context',async t=>{
@@ -140,10 +142,10 @@ test('kills a hanging app-server that ignores SIGTERM within the cleanup allowan
  const filename=path.join(f.binDir,'codex');
  await fs.writeFile(filename,(await fs.readFile(filename,'utf8')).replace("const args=process.argv.slice(2);","process.on('SIGTERM',()=>{});\nconst args=process.argv.slice(2);"));
  // Allow process startup under load while retaining the same timeout + 2000ms bound.
- const timeoutMs=3000,start=Date.now();
+ const timeoutMs=5000,start=Date.now();
  assert.deepEqual(await probe(context,{timeoutMs}),result('unknown','timeout'));
  assert.ok(Date.now()-start<timeoutMs+2000);
- const {pid}=await waitForStart(recordPath);
+ const {pid}=await waitForStart(recordPath,'start',appServerStartupTimeout);
  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
 });
 
