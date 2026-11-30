@@ -403,7 +403,21 @@
   - T10-C2: `rg -n "codex_token_usage|test_token_usage" --glob '!docs/superpowers/**' .`의 결과가 0건이다.
   - T10-C3: `node scripts/update-manifest.mjs --check`가 통과한다.
   - T10-C4: `codex/tools/`가 비게 되면 보고한다.
-- **필수 검사:** T10-C1, T10-C2, T10-C3
+- **v6 추가 (사용자 결정 "retired 목록에 추가")**
+  - 배경: `tests/installer-parity.json`이 `tests/test_arc_policy.py`의 method 2개를 가리킨다.
+    - `test_workspace_handoff_preserves_existing_changes`
+    - `test_workspace_handoff_failures_do_not_fallback`
+    - 두 method는 승인된 `docs/superpowers/plans/2026-11-27-harness-doc-parity.md` v5(8c7a1d75)에서 지워졌다. 두 항목 모두 `assertionLines`가 `[]`다.
+  - 변경 `scripts/check-installer-parity.mjs`: `approvedRetirements`에 두 legacy ID를 추가한다. approvedPlan은 `docs/superpowers/plans/2026-11-27-harness-doc-parity.md`다.
+  - 변경 `tests/installer-parity.json`: 두 `entries` 항목을 T7과 같은 retired 형식으로 바꾼다.
+    - `status: "retired"`로 둔다.
+    - `destination`을 지우고 `destinations: []`로 둔다.
+    - `retirementReason`과 `approvedPlan`을 넣는다.
+    - `assertionLines`는 바꾸지 않는다.
+    - JSON 전체를 다시 쓰지 않는다. 텍스트만 직접 고친다.
+  - 재생성 `MANIFEST.sha256`
+  - T10-C5: `node scripts/check-installer-parity.mjs`가 통과한다. `node scripts/check-installer-parity.mjs --complete`가 exit 0으로 끝난다.
+- **필수 검사:** T10-C1, T10-C2, T10-C3, T10-C5
 - **RED:** `test_codex_models.ModelSettingsTests.test_custom_roundtrip_and_validation`가 실패한다.
 - **커밋 제목:** `test(models): BALANCED_SETTINGS 갱신과 고아 token usage 도구 삭제`
 
@@ -459,3 +473,4 @@
 | v3 | 2026-11-30 | T4 실행 중 `:17`/`:18` 실패 원인이 custom 모델의 카탈로그 거부임을 확인함. 사용자 결정으로 카탈로그 모델로 바꾸고 재적용 성공을 단언함. 바뀐 곳: T4 전체 |
 | v4 | 2026-11-30 | T5 실행 중 tui-package-consumer `:54`의 플랫폼 목록 기대값이 낡았음을 확인함. 사용자 결정으로 T5 범위에 넣음. 바뀐 곳: T5-C5 |
 | v5 | 2026-11-30 | T7 실행 중 `--complete`가 c657dec3에서 삭제된 테스트 매핑에서 멈춤. 사용자 결정으로 검사기의 retired 허용을 목록으로 바꾸고 해당 항목을 retired 처리함. 바뀐 곳: T7-C6, T7 v5 추가 |
+| v6 | 2026-11-30 | T9에서 parity가 8c7a1d75에서 지워진 method 2개를 참조하는 것을 확인함. 사용자 결정으로 retired 목록에 추가하고 T10에 포함함. 바뀐 곳: T10 v6 추가, T10-C5 |

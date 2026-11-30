@@ -7,13 +7,13 @@
       "status": "verified",
       "destination": {
         "file": "tests/test_codex_models.py",
-        "test": "test_model_standard_five_roles",
+        "test": "test_model_standard_six_roles",
         "class": "ModelSettingsTests"
       },
       "destinations": [
         {
           "file": "tests/test_codex_models.py",
-          "test": "test_model_standard_five_roles",
+          "test": "test_model_standard_six_roles",
           "class": "ModelSettingsTests"
         }
       ],
@@ -51,13 +51,13 @@
       "status": "verified",
       "destination": {
         "file": "tests/test_codex_models.py",
-        "test": "test_model_profile_sets_match_five_roles",
+        "test": "test_model_profile_sets_match_six_roles",
         "class": "ModelSettingsTests"
       },
       "destinations": [
         {
           "file": "tests/test_codex_models.py",
-          "test": "test_model_profile_sets_match_five_roles",
+          "test": "test_model_profile_sets_match_six_roles",
           "class": "ModelSettingsTests"
         }
       ],
@@ -88,7 +88,7 @@
         },
         {
           "file": "tests/test_codex_models.py",
-          "test": "test_v3_arc_qa_values_upgrade_to_v4_arc_tester",
+          "test": "test_v3_arc_qa_values_upgrade_to_v5_arc_tester",
           "class": "ModelSettingsTests"
         }
       ],
@@ -252,13 +252,13 @@
       "status": "verified",
       "destination": {
         "file": "tests/test_codex_models.py",
-        "test": "test_apply_models_applies_five_profiles_without_mutating_config",
+        "test": "test_apply_models_applies_six_profiles_without_mutating_config",
         "class": "ApplyModelsTests"
       },
       "destinations": [
         {
           "file": "tests/test_codex_models.py",
-          "test": "test_apply_models_applies_five_profiles_without_mutating_config",
+          "test": "test_apply_models_applies_six_profiles_without_mutating_config",
           "class": "ApplyModelsTests"
         }
       ],
@@ -1924,37 +1924,19 @@
     {
       "legacy": "tests/test_install.py::RolePolicyTests::test_workspace_handoff_preserves_existing_changes",
       "task": "T7",
-      "status": "verified",
-      "destination": {
-        "file": "tests/test_arc_policy.py",
-        "test": "test_workspace_handoff_preserves_existing_changes",
-        "class": "RolePolicyTests"
-      },
-      "destinations": [
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_preserves_existing_changes",
-          "class": "RolePolicyTests"
-        }
-      ],
+      "status": "retired",
+      "destinations": [],
+      "retirementReason": "The destination method was removed in 8c7a1d75 under the approved harness-doc-parity plan v5. The legacy entry had no assertion lines.",
+      "approvedPlan": "docs/superpowers/plans/2026-11-27-harness-doc-parity.md",
       "assertionLines": []
     },
     {
       "legacy": "tests/test_install.py::RolePolicyTests::test_workspace_handoff_failures_do_not_fallback",
       "task": "T7",
-      "status": "verified",
-      "destination": {
-        "file": "tests/test_arc_policy.py",
-        "test": "test_workspace_handoff_failures_do_not_fallback",
-        "class": "RolePolicyTests"
-      },
-      "destinations": [
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_failures_do_not_fallback",
-          "class": "RolePolicyTests"
-        }
-      ],
+      "status": "retired",
+      "destinations": [],
+      "retirementReason": "The destination method was removed in 8c7a1d75 under the approved harness-doc-parity plan v5. The legacy entry had no assertion lines.",
+      "approvedPlan": "docs/superpowers/plans/2026-11-27-harness-doc-parity.md",
       "assertionLines": []
     },
     {
@@ -9938,7 +9920,7 @@
         {
           "file": "tests/test_codex_models.py",
           "class": "ModelSettingsTests",
-          "test": "test_v3_arc_qa_values_upgrade_to_v4_arc_tester",
+          "test": "test_v3_arc_qa_values_upgrade_to_v5_arc_tester",
           "assertionLines": [86, 88, 89, 90]
         },
         {
@@ -14583,16 +14565,6 @@
         },
         {
           "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_preserves_existing_changes",
-          "class": "RolePolicyTests"
-        },
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_failures_do_not_fallback",
-          "class": "RolePolicyTests"
-        },
-        {
-          "file": "tests/test_arc_policy.py",
           "test": "test_workspace_handoff_commits_approved_plan_docs_before_implementer",
           "class": "RolePolicyTests"
         },
@@ -14740,16 +14712,6 @@
         {
           "file": "tests/test_arc_policy.py",
           "test": "test_managed_branch_selection_order_and_collision_reuse",
-          "class": "RolePolicyTests"
-        },
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_preserves_existing_changes",
-          "class": "RolePolicyTests"
-        },
-        {
-          "file": "tests/test_arc_policy.py",
-          "test": "test_workspace_handoff_failures_do_not_fallback",
           "class": "RolePolicyTests"
         },
         {

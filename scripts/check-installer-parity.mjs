@@ -14,6 +14,8 @@ const inventorySha='586d1055494a0d62ae726f67de43384ea210dbcf7b66403eef7ed8fa7af1
 const approvedRetirements=new Map([
  ['tests/test_install.py::PolicyWordBudgetTests::test_policy_text_stays_within_word_budget','docs/superpowers/plans/2026-10-17-arc-harness-refactor-plan.md'],
  ['tests/test_install.py::ExternalSkillPreflightTests::test_acquisition_failure_leaves_targets_and_backup_unchanged','docs/superpowers/plans/2026-11-30-green-test-suites.md'],
+ ['tests/test_install.py::RolePolicyTests::test_workspace_handoff_preserves_existing_changes','docs/superpowers/plans/2026-11-27-harness-doc-parity.md'],
+ ['tests/test_install.py::RolePolicyTests::test_workspace_handoff_failures_do_not_fallback','docs/superpowers/plans/2026-11-27-harness-doc-parity.md'],
 ]);
 try{
  const ledger=JSON.parse(fs.readFileSync(path.join(root,'tests/installer-parity.json'),'utf8'));

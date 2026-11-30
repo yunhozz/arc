@@ -42,10 +42,10 @@ SIX_SETTINGS = {
 
 BALANCED_SETTINGS = {
     "arc_scouter": {"model": "gpt-6-luna", "model_reasoning_effort": "high"},
-    "arc_architect": {"model": "gpt-6.1-sol", "model_reasoning_effort": "high"},
-    "arc_planner": {"model": "gpt-6.1-sol", "model_reasoning_effort": "high"},
+    "arc_architect": {"model": "gpt-6.1-sol", "model_reasoning_effort": "xhigh"},
+    "arc_planner": {"model": "gpt-6.1-sol", "model_reasoning_effort": "xhigh"},
     "arc_implementer": {"model": "gpt-6.1-sol", "model_reasoning_effort": "medium"},
-    "arc_tester": {"model": "gpt-6-luna", "model_reasoning_effort": "max"},
+    "arc_tester": {"model": "gpt-6.1-terra", "model_reasoning_effort": "high"},
     "arc_reviewer": {"model": "gpt-6.1-sol", "model_reasoning_effort": "high"},
 }
 
