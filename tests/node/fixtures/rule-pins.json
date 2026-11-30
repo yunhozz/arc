@@ -11891,7 +11891,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Remove unused code only when assigned: first search static references (imports/exports, string and dynamic references, tests, documents, public API, `bin` and package `files`), and report instead of deleting any item whose lack of references is uncertain.",
+      "text": "Remove unused code only when assigned. When renaming or deleting code, tests or files, first search the old name in static references (imports/exports, string and dynamic references, tests, fixtures, test-name ledgers or parity lists, documents, generated outputs, public API, `bin` and package `files`), update or report each reference, and report instead of deleting any item whose lack of references is uncertain.",
       "origin": [
         "docs/superpowers/plans/2026-11-28-role-prompt-reinforcement.md (T3, AC1-03)"
       ]

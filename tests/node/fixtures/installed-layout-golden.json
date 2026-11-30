@@ -163,7 +163,7 @@
     },
     "claude/write/en": {
       "agents/arc-architect.md": "9acf45358773b45d7e25c6121e7266925fe9a6ea10afbc0334aed84297725c43",
-      "agents/arc-implementer.md": "ecb1065819d7c30c11f45431f1f2cc39b60dde75bfa06ba20e74b225643b2bf2",
+      "agents/arc-implementer.md": "5333a6103d98240746793a0f6598a5907a424410b64c2bd43ce31687802a32ba",
       "agents/arc-planner.md": "02ff405f17d1a2a7036bb3abc7e9186b4f9634aa15b61a179f4526674106fd87",
       "agents/arc-reviewer.md": "d49eee7dec0bfce9e3f19bc156720bd3a36312a66f9c8074915834db116e90eb",
       "agents/arc-scouter.md": "7773b5e6e5db81d7dbd94cde33b590db47ef703930e8df0507f333f6d0da7af2",
@@ -249,7 +249,7 @@
     },
     "claude/write/ko": {
       "agents/arc-architect.md": "be08d2be779e7408dbb6768a3cb834402c12113030416cfb7c51bddb2ed62ae0",
-      "agents/arc-implementer.md": "5c0bb033e216edc70b5766712b10d170871c6c7b94dd7795a912712a71d00142",
+      "agents/arc-implementer.md": "f69f2eed0d4508e52be6dcc108ac46e5f4e0e403b8e5f229f2580aacf820fc3a",
       "agents/arc-planner.md": "aca9f4a8cd60a018ce64ec40caa20fefbd741b202730b5562efc6d0ad5fcebff",
       "agents/arc-reviewer.md": "68126100173c525f6c915f2a808a0a058d8a38ff36c5fd564c855edae31d47be",
       "agents/arc-scouter.md": "470a7a39163db4f5b7072e2e45110b7c35298bb175c8a339b5e960e6d7b9611c",
@@ -495,7 +495,7 @@
     },
     "codex/write/en": {
       "agents/arc-architect.toml": "6fa6a4ccf9f8db213a4f41d618b15e1ee6c608bef288e679b30d0c900f9bf64d",
-      "agents/arc-implementer.toml": "c6e7f32f956f5a44b7af6a56f68104d3eeb56d0dd15250574052fb252196d266",
+      "agents/arc-implementer.toml": "28ef72add7fc51c48ded18c2edb3fa3cedab6661ad5f0bd5e105794af5afd3f7",
       "agents/arc-planner.toml": "d570f8a420cc6ff121d262315b142a308e85aba8cb2b565858a34c9050ec75d7",
       "agents/arc-reviewer.toml": "447d3651b2c03173663630d9d9b9f5466e923b443a9d3037c249439f45ded6ec",
       "agents/arc-scouter.toml": "44ef15091a7b420d46875f595e76962e73b67c339254015600abe034f03ce458",
@@ -581,7 +581,7 @@
     },
     "codex/write/ko": {
       "agents/arc-architect.toml": "f72fe6c0cae273a1fe83c9718e35dd1ca385f2a163ae4f4d719120c7f6ad6a9e",
-      "agents/arc-implementer.toml": "a717927a0530469dcca0b47f80ba24d4ff59ad395e2c9e604459f44de772ee2a",
+      "agents/arc-implementer.toml": "4d4a8696893e642ce87cc38f5032b1f588ba8bcd6231f83bb4c9ddafaad0614c",
       "agents/arc-planner.toml": "59d3b82496b1cf8a229227ccdaee6bad3534044b5eebbab80563aa06d85ea8dd",
       "agents/arc-reviewer.toml": "d2ae2bbe1f777ccd18edc2da684024188d498d53e16154566e8199655e741792",
       "agents/arc-scouter.toml": "bbc35bf1eb07a9af555e360c40ea1cce8f5fcc6972474280440bcbe62aaf0ad5",
@@ -823,7 +823,7 @@
     },
     "gemini/write/en": {
       "agents/arc-architect.md": "36c16dfcb7540bc2eef9179276fb99fc3a0d8aa1ce7074c00c4bd33556780823",
-      "agents/arc-implementer.md": "9ce540f01b390403802e28381f2aecdcb8dbd3bb52dde50876e7225a8497b728",
+      "agents/arc-implementer.md": "247e83052b8abf4c95262f0f5048044d5580aea4a10cda502b9530643facac03",
       "agents/arc-planner.md": "d7e78c4eafd3c2f10455f6824c97dcea6e9f0490d74ed16f3a6b7a8abef7ced0",
       "agents/arc-reviewer.md": "7bf3a80d25db74a7004448fcaf8b52563c064221e7c240a728ea40e508fceae2",
       "agents/arc-scouter.md": "f18226be92fe37648204587cf5754a520ba71451a209294b53a107e470c3820c",
@@ -907,7 +907,7 @@
     },
     "gemini/write/ko": {
       "agents/arc-architect.md": "6c07d29c5fd0080e86ceb7c63619d2d38a57787f8536bf43ca82571f472405ea",
-      "agents/arc-implementer.md": "f8c2659789ad07d360b8b087ca2e0397ba6abebc980bc596fd487cf8ff655a33",
+      "agents/arc-implementer.md": "05cc3c82a12785498777ef52b0cd9ddf543097bd777788defd552d1de490e5ac",
       "agents/arc-planner.md": "5b36aefff81fef56253f932437d10881e855ab99578667bc7ed9f01ccc3afe24",
       "agents/arc-reviewer.md": "8f6214d94d697833f40b7ca86d5232128741095661c32061b12d202380ecfd15",
       "agents/arc-scouter.md": "4fc4e023c6f03b8adfc5df4d3d41a933b565146114188ad1244674ae91e294ad",
@@ -1147,7 +1147,7 @@
     },
     "grok/write/en": {
       "agents/arc-architect.md": "9fc6d0bbdb957dda0fece3ab02116f4a524a07532ab467a4640c78aa21340389",
-      "agents/arc-implementer.md": "4ed0e0909bdbec228b92ac90f3850adccf50afdabb30bebc4dcb2b7041927aa9",
+      "agents/arc-implementer.md": "2b9b2e9615d9187a2268160441d1ed052740463fbb0c1e6b253abdb3223841a7",
       "agents/arc-planner.md": "b82a5cf806dbfbeff8336f084bb1a22e3c46cb75d0bb3faa0aa349221220a47e",
       "agents/arc-reviewer.md": "f4c17b7526266da98b67cc73a1fc504a870661e950b9dd60476532ffb2913844",
       "agents/arc-scouter.md": "d74dadde9e44046c880c05925e2543d147528a29647a7fdcd90e808503ea9046",
@@ -1231,7 +1231,7 @@
     },
     "grok/write/ko": {
       "agents/arc-architect.md": "fc51acd3be62424e7c18dde53bedf66218e350538079243eee346fe1bad850c5",
-      "agents/arc-implementer.md": "ec3aa64b21b303b72f9c6f2137c93559e452b5403c73465f01226aef76d27091",
+      "agents/arc-implementer.md": "6583297af3780ba122654680d4dfa5064eb0cf68e4adf1845a24ea6d93c39bba",
       "agents/arc-planner.md": "b0b316263707bc52a0dc126449e69141a64993b539334b49bc88f998bcb54f85",
       "agents/arc-reviewer.md": "e9a5d60036dcd5bb1788e1cbc4823c3298f2aaee2dbf228e3a86b29aeb5274d4",
       "agents/arc-scouter.md": "f3cd62f867b33dd2a9271ea6334b6573b44061055456097d691c0bd532e06cd6",

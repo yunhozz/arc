@@ -160,10 +160,10 @@ T1은 문서 규칙과 J4, T2는 Implementer fragment다. 소비자가 분리돼
 - 신규 RP-822: `Remove unused code only when assigned. When renaming or deleting code, tests or files, first search the old name in static references (imports/exports, string and dynamic references, tests, fixtures, test-name ledgers or parity lists, documents, generated outputs, public API, `bin` and package `files`), update or report each reference, and report instead of deleting any item whose lack of references is uncertain.`
 
 **Steps:**
-- [ ] 1. RP-822 pin을 갱신하고 `node --test --test-reporter=tap tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs`로 RED 확인.
-- [ ] 2. fragment 수정.
-- [ ] 3. T1의 3~7단계를 같은 순서로 반복(`node scripts/vendor-toml.mjs --check` 추가).
-- [ ] 4. 아래 task-mode 검사.
+- [x] 1. RP-822 pin을 갱신하고 `node --test --test-reporter=tap tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs`로 RED 확인.
+- [x] 2. fragment 수정.
+- [x] 3. T1의 3~7단계를 같은 순서로 반복(`node scripts/vendor-toml.mjs --check` 추가).
+- [x] 4. 아래 task-mode 검사.
 
 **Task-mode 검사:**
 - `node --test --test-reporter=tap tests/node/agent-fragments.test.mjs tests/node/rule-pins.test.mjs tests/node/test-scope-contract.test.mjs tests/node/plan.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/manifest.test.mjs tests/node/package.test.mjs tests/node/upgrade-harness.test.mjs tests/node/role-policy.test.mjs`
