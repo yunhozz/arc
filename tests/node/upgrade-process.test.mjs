@@ -25,7 +25,7 @@ test('private child receives JSON through stdin and reports failures and cancell
 test('parent cancellation preserves completed target and final rollback residual output',async t=>{
  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc child cancellation ')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const entry=root+'/child.mjs',ready=root+'/ready';
  fs.writeFileSync(entry,"import fs from 'node:fs';const timer=setInterval(()=>{},1000);process.on('SIGTERM',()=>{process.stdout.write('claude: interrupted; rollback: restored\\n');process.stderr.write('Residual path: /recovery/claude-stage\\n');clearInterval(timer);process.exitCode=130;});process.stdout.write('codex: installed; rollback: not-needed\\n');fs.writeFileSync("+JSON.stringify(ready)+",'ready');");
- const controller=new AbortController(),watcher=fs.watch(root,()=>{if(fs.existsSync(ready))controller.abort();}),timer=setTimeout(()=>controller.abort(),5000);let result;
- try{result=await api.runUpgradeChild({entryPath:entry,request:{},cwd:root,env:process.env,signal:controller.signal});}finally{clearTimeout(timer);watcher.close();}
+ const controller=new AbortController(),poller=setInterval(()=>{if(fs.existsSync(ready))controller.abort();},10),timer=setTimeout(()=>controller.abort(),5000);let result;
+ try{result=await api.runUpgradeChild({entryPath:entry,request:{},cwd:root,env:process.env,signal:controller.signal});}finally{clearTimeout(timer);clearInterval(poller);}
  assert.equal(result.code,130);assert.equal(result.stdout,'codex: installed; rollback: not-needed\nclaude: interrupted; rollback: restored\n');assert.equal(result.stderr,'Residual path: /recovery/claude-stage\n');
 });

@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {createTempGitRepo,isolatedGitEnv} from './fixtures/temp-git-repo.mjs';
 const api=await import('../../lib/runtime/acceptance.mjs').catch(()=>({}));
 const oid=c=>c.repeat(40),hash=c=>'sha256:'+c.repeat(64);
 function fixture(){
@@ -82,11 +86,15 @@ test('store rejects a verified cooperative decision whose proposed commit was ch
  assert.equal(d.decision,'allow');d.proposedTransition.target.head=oid('f');
  assert.throws(()=>applyCooperativeCommitTransition({state:f.state,decision:d}),/verified/i);
 });
-test('commit observer reads exact real local commit objects and rejects caller object expressions',async()=>{
+test('commit observer reads exact real local commit objects and rejects caller object expressions',async t=>{
  const {readCooperativeCommitGitEvidence}=await import('../../lib/runtime/git-evidence.mjs'),{observeCooperativeTarget}=await import('../../lib/runtime/scope.mjs');
- const {execFileSync}=await import('node:child_process'),target=await observeCooperativeTarget(process.cwd());
+ const cwd=await createTempGitRepo(t,{files:{'fixture.txt':'first\n'}});
+ const git=(...args)=>execFileSync('git',args,{cwd,env:isolatedGitEnv(),encoding:'utf8'});
+ await writeFile(path.join(cwd,'fixture.txt'),'second\n');
+ git('-c','user.name=arc-test','-c','user.email=arc-test@example.invalid','-c','commit.gpgsign=false','commit','-qam','update fixture');
+ const target=await observeCooperativeTarget(cwd);
  const observed=await readCooperativeCommitGitEvidence({target,commit:target.head});
- const expected=execFileSync('git',['--no-replace-objects','show','--no-patch','--format=%H%n%P%n%T',target.head],{encoding:'utf8'}).trim().split('\n');
+ const expected=git('--no-replace-objects','show','--no-patch','--format=%H%n%P%n%T',target.head).trim().split('\n');
  assert.equal(observed.commit.commit,expected[0]);assert.equal(observed.commit.parent,expected[1]);assert.equal(observed.commit.tree,expected[2]);assert.equal(observed.commit.head,target.head);
  await assert.rejects(readCooperativeCommitGitEvidence({target,commit:'HEAD^{tree}'}),/object ID/);
 });
