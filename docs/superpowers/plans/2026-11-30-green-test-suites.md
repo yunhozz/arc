@@ -194,18 +194,29 @@
 - **커밋 제목:** `test: 병렬 부하에 약한 테스트 파일을 직렬 단계로 분리하는 러너 추가`
 
 ### T4: npm-upgrade-consumer를 현재 갱신·재적용 동작에 맞춤 (F4)
-- **파일:** 변경 `tests/node/npm-upgrade-consumer.test.mjs:17`
-  - `assert.doesNotMatch(result.stdout,/ARC harness updated to/)`를 아래 두 단언으로 바꾼다.
-    - (1) `assert.match(result.stdout,/ARC harness updated to 0\.1\.6\./)`
-    - (2) `result.stderr`에 대해 재적용 실패 문구를 단언한다. 문구는 `lib/management/update.mjs`의 `upgradeAndReapply` 재적용 분기에서 실제로 관찰된 상태가 쓰는 고정 리터럴이다(J12).
-  - code 1 단언과 나머지 단언은 그대로 둔다.
+- **배경 (v3):** T4 실행 중 확인한 사실이다.
+  - `:16`의 실패하는 `git` 스텁은 현재 update 경로에 영향을 주지 않는다.
+  - `:17`과 `:18`의 재적용 실패는 `:12`가 넣은 `custom-<platform>` 모델 때문이다. 이 모델이 카탈로그 검증(`lib/models/catalog.mjs:76`, cd293d5c)에 걸린다.
+  - 사용자는 카탈로그 모델로 바꾸는 방안을 골랐다.
+- **파일:** 변경 `tests/node/npm-upgrade-consumer.test.mjs:12,17`
+  - `:12`: `models.roles.arc_implementer.model='custom-'+platform`을 정적 카탈로그에 있는 값으로 바꾼다. 그 값은 기본값과 달라야 한다.
+    - codex: `gpt-6.2-astra` (`lib/models/codex-models.json`)
+    - claude: `sonnet` (`lib/models/claude-models.json`)
+    - effort는 기본값을 유지한다.
+  - `:17`:
+    - `assert.equal(result.code,1,…)`을 `0`으로 바꾼다.
+    - `assert.doesNotMatch(result.stdout,/ARC harness updated to/)`를 두 단언으로 바꾼다: `assert.match(result.stdout,/ARC harness updated to 0\.1\.6\./)`, `assert.match(result.stdout,/Configuration re-applied: /)`.
+    - 이 고정 리터럴은 `lib/management/update.mjs:55`에 있다.
+  - 나머지 단언, `git` 스텁 줄, 테스트 제목은 그대로 둔다. 제목을 바꾸면 parity 갱신이 필요하므로 바꾸지 않는다.
 - **선행:** 없음
 - **수락 기준**
   - T4-C1: 이 테스트 파일이 통과한다.
-  - T4-C2: (2)에서 고른 문구가 `update.mjs`에 실제로 있는 리터럴이다. 파일:행을 보고한다.
+  - T4-C2: `:12`의 두 모델·effort 쌍이 정적 카탈로그 JSON에 있다. 기본 `arc_implementer` 값과 다르다. 파일:행을 보고한다.
+  - T4-C3: 테스트 제목이 바뀌지 않는다. `git diff`의 변경은 `:12`와 `:17` 두 줄뿐이다.
 - **필수 검사:** `node --test tests/node/npm-upgrade-consumer.test.mjs`
 - **RED:** host에서 "generated global upgrade preserves settings, reports partial failure, …"가 실패한다.
-- **커밋 제목:** `test(upgrade): 하네스 갱신 성공 뒤 재적용 실패 동작에 맞춤`
+- **목록 R:** "부분 실패" 검사가 사라졌다. 남은 `git` 스텁은 효과가 없다. TF에서 보고한다.
+- **커밋 제목:** `test(upgrade): 카탈로그 모델로 갱신·재적용 성공 동작에 맞춤`
 
 ### T5: 테스트 PATH에서 host 플랫폼 CLI 제거 (F5)
 - **파일**
@@ -421,3 +432,4 @@
 |---|---|---|
 | v1 | 2026-11-30 | Planner 초안. Orchestrator 검토에서 고정 소비자 목록(createNpmSandbox, installer-parity)과 파일 소유를 확정함 |
 | v2 | 2026-11-30 | 사용자 결정으로 F1을 `lib/installer/manifest.mjs`의 소스 전용 파일 예외로 바꿈(설계 v2). 바뀐 곳: T1 전체, 전체 제약과 파일 소유, T2의 `:15`/`:29`, TF의 A7–A10 확인 |
+| v3 | 2026-11-30 | T4 실행 중 `:17`/`:18` 실패 원인이 custom 모델의 카탈로그 거부임을 확인함. 사용자 결정으로 카탈로그 모델로 바꾸고 재적용 성공을 단언함. 바뀐 곳: T4 전체 |
