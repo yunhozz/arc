@@ -1,0 +1,28 @@
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+export async function createTempGitRepo(t, {files = {}} = {}) {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-test-repo-'));
+  t.after(() => fs.rm(cwd, {recursive: true, force: true}));
+
+  for (const [name, content] of Object.entries(files)) {
+    const filename = path.join(cwd, name);
+    await fs.mkdir(path.dirname(filename), {recursive: true});
+    await fs.writeFile(filename, content);
+  }
+
+  const env = {...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'};
+  const config = [
+    '-c', 'user.name=arc-test',
+    '-c', 'user.email=arc-test@example.invalid',
+    '-c', 'commit.gpgsign=false',
+    '-c', 'init.defaultBranch=main',
+  ];
+  for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '--allow-empty', '-m', 'fixture']]) {
+    execFileSync('git', [...config, ...args], {cwd, env});
+  }
+
+  return fs.realpath(cwd);
+}

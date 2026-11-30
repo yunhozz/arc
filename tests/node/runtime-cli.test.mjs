@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 for(const entry of [['--input-type=module','-e',"import {runWorkflowCommand} from './lib/runtime/command.mjs';process.exitCode=await runWorkflowCommand(process.argv.slice(1));"],['lib/runtime/cli.mjs']]){
 const run=(args,input)=>spawnSync(process.execPath,[...entry,...args],{input,encoding:'utf8'});
 test('workflow CLI emits structured input errors with exit one',()=>{
@@ -16,10 +17,11 @@ test('workflow CLI unsupported no-plan emits hold exit three without document de
 
 test('workflow CLI initializes records queries and holds unsupported actions with Git metadata unchanged',async t=>{
  const fs=await import('node:fs/promises');const path=await import('node:path');
- const git=args=>{const r=spawnSync('git',args,{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ const cwd=await createTempGitRepo(t);
+ const git=args=>{const r=spawnSync('git',args,{cwd,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  const common=git(['rev-parse','--path-format=absolute','--git-common-dir']);const before={head:git(['rev-parse','HEAD']),branch:git(['branch','--show-current']),index:await fs.readFile(path.join(common,'index'))};
  const workflow='cli-test-'+process.pid;const directory=path.join(common,'arc','workflows',workflow);t.after(()=>fs.rm(directory,{recursive:true,force:true}));
- const base=['--cwd',process.cwd(),'--workflow',workflow],input={mode:'plan',actor:{id:'operator'},selection:{messageRef:'user:target',contentHash:'sha256:'+'a'.repeat(64)}};
+ const base=['--cwd',cwd,'--workflow',workflow],input={mode:'plan',actor:{id:'operator'},selection:{messageRef:'user:target',contentHash:'sha256:'+'a'.repeat(64)}};
  let r=run(['init',...base,'--input','-'],JSON.stringify(input));assert.equal(r.status,0,r.stdout);assert.equal(JSON.parse(r.stdout).persisted,true);
  r=run(['record',...base,'--input','-'],JSON.stringify({requestId:'record1',expectedRevision:0,actor:{id:'operator'},evidence:{kind:'note',messageRef:'note',data:{value:1}}}));assert.equal(r.status,0,r.stdout);assert.equal(JSON.parse(r.stdout).revision,1);
  r=run(['status',...base]);assert.equal(r.status,0,r.stdout);assert.ok(JSON.parse(r.stdout).state,'status must return stored state');assert.equal(JSON.parse(r.stdout).state.records[0].source,'operator-attested');
@@ -31,9 +33,10 @@ test('workflow CLI initializes records queries and holds unsupported actions wit
 
 test('workflow CLI persists task check failure correction and fresh recheck; scope changes invalidate dependent evidence',async t=>{
  const fs=await import('node:fs/promises'),path=await import('node:path');
- const common=spawnSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{encoding:'utf8'}).stdout.trim();
+ const cwd=await createTempGitRepo(t,{files:{'bin/arc.mjs':'// Fixture\n'}});
+ const common=spawnSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,encoding:'utf8'}).stdout.trim();
  const workflow='verification-cli-'+process.pid;t.after(()=>fs.rm(path.join(common,'arc','workflows',workflow),{recursive:true,force:true}));
- const cwd=await fs.realpath(process.cwd()),base=['--cwd',cwd,'--workflow',workflow],actor={id:'operator',role:'orchestrator'};let revision=0;
+ const base=['--cwd',cwd,'--workflow',workflow],actor={id:'operator',role:'orchestrator'};let revision=0;
  const invoke=(command,input,want=0)=>{const r=run([command,...base,...(input?['--input','-']:[])],input?JSON.stringify(input):undefined);assert.equal(r.status,want,r.stdout);return JSON.parse(r.stdout);};
  const mutate=(command,input,want=0)=>{const result=invoke(command,{requestId:'r'+revision,expectedRevision:revision,actor,...input},want);revision=result.revision;return result;};
  invoke('init',{mode:'plan',actor,selection:{messageRef:'target',contentHash:'sha256:'+'a'.repeat(64)}});
@@ -55,9 +58,10 @@ test('workflow CLI persists task check failure correction and fresh recheck; sco
 
 test('workflow CLI cannot accept a passing report without exact current task evidence and staged index',async t=>{
  const fs=await import('node:fs/promises'),path=await import('node:path');
- const common=spawnSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{encoding:'utf8'}).stdout.trim();
+ const cwd=await createTempGitRepo(t);
+ const common=spawnSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{cwd,encoding:'utf8'}).stdout.trim();
  const workflow='acceptance-cli-'+process.pid;t.after(()=>fs.rm(path.join(common,'arc','workflows',workflow),{recursive:true,force:true}));
- const cwd=await fs.realpath(process.cwd()),base=['--cwd',cwd,'--workflow',workflow],actor={id:'operator',role:'orchestrator'};
+ const base=['--cwd',cwd,'--workflow',workflow],actor={id:'operator',role:'orchestrator'};
  let r=run(['init',...base,'--input','-'],JSON.stringify({mode:'plan',actor,selection:{messageRef:'target',contentHash:'sha256:'+'a'.repeat(64)}}));assert.equal(r.status,0,r.stdout);
  r=run(['record',...base,'--input','-'],JSON.stringify({requestId:'report',expectedRevision:0,actor,evidence:{kind:'note',messageRef:'implementer:passed',data:{status:'passed'}}}));assert.equal(r.status,0,r.stdout);
  r=run(['prepare',...base,'--input','-'],JSON.stringify({requestId:'accept',expectedRevision:1,actor,operation:'accept',taskId:'T1',arguments:{messageRef:'accepted',criteria:['works'],checkIds:[],findingIds:[],changeFingerprint:'sha256:'+'a'.repeat(64)}}));assert.equal(r.status,3,r.stdout);
