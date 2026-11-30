@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createPlatformRegistry, DEFAULT_PLATFORM_REGISTRY} from '../../../lib/runtime/platform-registry.mjs';
 import {createInstallerRegistry, DEFAULT_INSTALLER_REGISTRY} from '../../../lib/platforms/index.mjs';
-import {verifyPayload} from '../../../lib/installer/manifest.mjs';
+import {SOURCE_ONLY_FILES, verifyPayload} from '../../../lib/installer/manifest.mjs';
 import {buildInstallPlan} from '../../../lib/installer/plan.mjs';
 import {resolveTarget} from '../../../lib/installer/targets.mjs';
 import {openRoot} from '../../../lib/safe-fs/index.mjs';
@@ -29,7 +29,7 @@ export function copyPackageSource(destination) {
       recursive: true,
       filter(source) {
         const relative = path.relative(sourceRoot, source).split(path.sep).join('/');
-        return relative !== 'scripts/update-superpowers-local.sh'
+        return !SOURCE_ONLY_FILES.has(relative)
           && !relative.split('/').some(name => name === '__pycache__' || name === '.DS_Store');
       },
     });

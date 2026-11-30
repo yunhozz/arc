@@ -10,12 +10,12 @@
 
 이를 위해 테스트를 현재 제품 동작과 문서에 맞추고, host 환경과 격리하고, 병렬 부하에 약한 파일만 직렬로 실행한다. 승인된 불필요 테스트와 도구는 삭제한다.
 
-**승인된 설계:** test-suite-cleanup 짧은 설계 v1, SHA-256 `b3e9dca6d18332fbd1260d91c86cac326550e03d26d07093ee59b33fb02b2766` (사용자 승인 2026-11-30). 설계 전문은 canonical handoff 기록에 보존한다.
+**승인된 설계:** test-suite-cleanup 짧은 설계 v2, SHA-256 `5e6e9a2fa594379f81a3afcc881c9896b153ba8dec43477d9d668602af1c921d`. v1은 2026-11-30에 승인되었고, v2는 사용자의 F1 방식 결정을 반영한다. 설계 전문은 canonical handoff 기록에 보존한다.
 
 **Workspace:** `.claude/worktrees/green-test-suites` (managed worktree), branch `test/green-test-suites`, base `3aa3e518b13f5074d27e0614e59486360da7a54f` (= master). 사전 준비(`npm ci --offline`, `npm run build:native`)는 끝났다.
 
 ## 전체 제약
-- 제품 동작은 바꾸지 않는다. 예외는 F1의 MANIFEST 제외(`scripts/update-manifest.mjs`) 하나다.
+- 제품 동작은 바꾸지 않는다. 예외는 F1 하나다. F1은 `lib/installer/manifest.mjs`에서 `scripts/deploy.sh`를 소스 전용 파일로 등록하고, `scripts/update-manifest.mjs`가 같은 목록을 쓰게 한다.
 - 테스트 이름을 바꾸지 않는다.
   - rule-pins가 보호하는 `tests/test_harness_contract.py::PolicyContractTests::test_commit_checker_preserves_hold_and_reuse_contracts`는 이름도 바꾸지 않고 삭제하지도 않는다.
 - 삭제 범위는 F7의 3개 테스트와 D1의 2개 파일뿐이다. 실패하는 단언을 이유 없이 지우지 않는다.
@@ -24,7 +24,7 @@
   - `tests/node/fixtures/installed-layout-golden.json`
   - `scripts/check-installer-parity.mjs`
   - runtime/role-policy 생성 자산
-  - `lib/`, `shared/skill/`, 플랫폼 디렉터리
+  - `lib/`(F1의 `lib/installer/manifest.mjs`는 예외), `shared/skill/`, 플랫폼 디렉터리, `lib/release/artifact.mjs`
   - 문서(README, docs, `docs/superpowers`의 기록)
 - 새로 쓰는 테스트 문자열이 `rule-pins.json`의 고정 문구와 같으면 안 된다.
 - `package.json`은 `scripts.test`만 바꾼다. `files`는 그대로 둔다.
@@ -36,7 +36,10 @@
 ## 파일 소유 (task 사이 겹침 없음)
 | 파일 | 변경 | 소유 task |
 |---|---|---|
+| `lib/installer/manifest.mjs` | 변경 | T1 |
 | `scripts/update-manifest.mjs` | 변경 | T1 |
+| `tests/node/manifest.test.mjs` | 변경 (R1–R3 추가) | T1 |
+| `tests/node/fixtures/static-references.mjs`, `tests/node/fixtures/installed-layout.mjs` | 변경 (복사 필터) | T1 |
 | `MANIFEST.sha256` | 재생성 | T1 다음 T3 (순서 고정) |
 | `tests/node/consumer.test.mjs` | 변경 | T2 |
 | `tests/node/run-suites.mjs` | 생성 | T3 |
@@ -77,47 +80,84 @@
 
 ---
 
-### T1: `scripts/deploy.sh`를 MANIFEST에서 제외 (F1)
-- **목표:** 유지보수 전용 publish 스크립트를 보호 payload manifest에서 뺀다.
+### T1: `scripts/deploy.sh`를 소스 전용 파일로 예외 등록 (F1)
+- **목표:** 유지보수 전용 publish 스크립트 `scripts/deploy.sh`를 기존 local updater wrapper(`LOCAL_UPDATER_PATH`)와 같은 소스 전용 파일로 다룬다.
+  - source payload: 허용하되 검증 대상과 설치 대상에서 뺀다.
+  - package payload: 금지한다.
+  - MANIFEST: 넣지 않는다.
 - **파일**
+  - 변경 `tests/node/manifest.test.mjs`: RED 테스트 R1–R3를 먼저 추가한다. 기존 wrapper 테스트(`:114-117`)의 `fixture`, `refresh`, `verify` 형식을 따른다.
+    - R1 `auto source mode excludes the maintainer deploy script`
+      - 준비: `.git` marker를 두고, `scripts/deploy.sh`를 쓴 뒤 `refresh`한다.
+      - 기대: verify가 성공한다. `payload.files.has('scripts/deploy.sh')===false`이고, 파일 바이트는 바뀌지 않는다.
+    - R2 `package rules reject the maintainer deploy script`
+      - 준비: marker 없이 같은 파일을 둔다.
+      - 기대: `/Maintainer deploy script is forbidden in package payload/`로 실패한다.
+    - R3 `manifest listing the maintainer deploy script is rejected`
+      - 준비: `MANIFEST.sha256`에 `scripts/deploy.sh` 행을 넣는다.
+      - 기대: `/unexpected manifest entry: scripts\/deploy\.sh/`로 실패한다.
+  - 변경 `lib/installer/manifest.mjs`
+    - 추가 `export const DEPLOY_SCRIPT_PATH='scripts/deploy.sh'`
+    - 추가 `export const SOURCE_ONLY_FILES=new Map([[LOCAL_UPDATER_PATH,'Local updater wrapper'],[DEPLOY_SCRIPT_PATH,'Maintainer deploy script']])`
+    - `LOCAL_UPDATER_PATH` export는 유지한다.
+    - 아래 세 곳의 `===LOCAL_UPDATER_PATH` 비교를 `SOURCE_ONLY_FILES.has()`로 바꾼다.
+      - `:17` renderManifest 필터
+      - `:33` listed 거부
+      - `:37` walk 분기
+    - walk 오류 메시지:
+      - `${label} is forbidden in package payload`
+      - `${label} must be a stable regular file`
+      - wrapper의 메시지 문자열은 지금과 정확히 같아야 한다.
   - 변경 `scripts/update-manifest.mjs`
-    - `mutable`(7행) 옆에 `const maintainerOnly=new Set(['scripts/deploy.sh']);`를 둔다.
-    - `visit()`에서 `relative`가 이 집합에 정확히 일치하면 건너뛴다. 경로 전체로 비교하고, 파일 이름으로 비교하지 않는다(J4).
-    - ENOENT/symlink 검사보다 앞에서 반환한다. 그래야 다른 동작이 바뀌지 않는다.
+    - T1 첫 시도에서 넣은 `maintainerOnly`(8행)를 지운다.
+    - `:16` 분기를 import한 `SOURCE_ONLY_FILES` 기준으로 바꾼다. 메시지는 `${label} must be a regular file`이다.
+  - 변경 `tests/node/fixtures/static-references.mjs`(`staticPackageFixture`, `:11` 부근), `tests/node/fixtures/installed-layout.mjs`(`:32` 부근)
+    - `scripts/` 복사 필터가 wrapper 이름만 거르던 것을 `SOURCE_ONLY_FILES` 기준으로 바꾼다.
   - 재생성 `MANIFEST.sha256`: `node scripts/update-manifest.mjs`
 - **선행:** 없음
 - **수락 기준**
   - T1-C1: `node scripts/update-manifest.mjs --check`가 0으로 끝난다.
-  - T1-C2: `grep -c 'scripts/deploy.sh' MANIFEST.sha256`의 결과가 0이다.
-  - T1-C3: MANIFEST diff에는 deploy.sh 행 제거와 `scripts/update-manifest.mjs` 해시 변경만 있다.
-  - T1-C4: consumer.test.mjs에서 "Manifest entry is missing: scripts/deploy.sh" 실패 8건이 사라진다. F2/F3 잔여 실패는 T2 몫으로 기록한다.
-  - T1-C5 (OC2): 아래 고정 소비자 테스트가 통과한다. golden을 바꿔야 한다면 보류하고 근거와 함께 보고한다.
+  - T1-C2: `grep -c 'scripts/deploy.sh' MANIFEST.sha256`가 0이다.
+  - T1-C3: MANIFEST diff에는 아래만 있다.
+    - deploy.sh 행 삭제
+    - `lib/installer/manifest.mjs`, `scripts/update-manifest.mjs`의 해시 변경
+  - T1-C4: `consumer.test.mjs`에서 "Manifest entry is missing: scripts/deploy.sh" 실패가 0건이다.
+    - 남은 실패는 T2 몫으로 기록한다: `:12`/`:58` version, `:13` preset, `:29` PreToolUse.
+  - T1-C5: 고정 소비자 테스트가 통과한다. 목록은 아래와 같다.
+    - golden을 바꿔야 하거나 다른 검증기가 deploy.sh를 거부하면 보류하고 보고한다.
+  - T1-C6 (A10): R1–R3이 구현 전에 실패하고 구현 후 통과한다. 실행 명령, 종료 코드, 핵심 행을 기록한다.
+  - T1-C7 (A9): `local-updater.test.mjs`를 포함한 기존 wrapper 테스트가 그대로 통과한다. wrapper 메시지가 그대로라는 증거다.
+  - T1-C8 (OC7): `scripts/`를 package 모드 루트로 통째로 복사하는 다른 fixture가 있으면 같은 필터를 적용하고 보고한다.
+    - 찾는 방법: `update-superpowers-local` 이름 필터나 `scripts` cpSync를 grep한다.
 - **고정 소비자:**
-  - `tests/node/manifest.test.mjs:11`
-  - `tests/node/installed-layout-golden.test.mjs:52`와 `fixtures/installed-layout.mjs:37`
+  - `tests/node/manifest.test.mjs`
+  - `tests/node/installed-layout-golden.test.mjs`(+`fixtures/installed-layout.mjs`)
   - `tests/node/release-artifact.test.mjs`, `tests/node/release-artifact-process.test.mjs`
-  - `tests/node/native-loader.test.mjs:63`
-  - `tests/node/profile-render.test.mjs:45`
-  - `fixtures/static-references.mjs:10`, `fixtures/npm-sandbox.mjs:37`
-  - `tests/test_arc_policy.py:686` (`--check`)
-  - `tests/node/package.test.mjs:23`
+  - `tests/node/native-loader.test.mjs`, `tests/node/profile-render.test.mjs`, `tests/node/package.test.mjs`
+  - `tests/node/local-updater.test.mjs`, `tests/node/management-operations.test.mjs`, `tests/node/upgrade-harness.test.mjs`
+  - `fixtures/static-references.mjs`, `fixtures/npm-sandbox.mjs`
+  - `tests/test_arc_policy.py:686`(`--check`)
 - **필수 검사**
   - `node scripts/update-manifest.mjs --check`
-  - `node --test tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/release-artifact.test.mjs tests/node/release-artifact-process.test.mjs tests/node/native-loader.test.mjs tests/node/package.test.mjs`
-  - `node --test tests/node/consumer.test.mjs`: deploy.sh 관련 실패가 0건이어야 한다.
-- **RED:** base에서 consumer 8건이 "Manifest entry is missing: scripts/deploy.sh"로 실패한다.
-- **커밋 제목:** `fix(manifest): 유지보수 전용 scripts/deploy.sh를 MANIFEST에서 제외`
+  - `node --test tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/release-artifact.test.mjs tests/node/release-artifact-process.test.mjs tests/node/native-loader.test.mjs tests/node/package.test.mjs tests/node/local-updater.test.mjs tests/node/management-operations.test.mjs tests/node/upgrade-harness.test.mjs tests/node/profile-render.test.mjs`
+    - `profile-render`의 F8 실패 1건은 T8 몫이다.
+  - `node --test tests/node/consumer.test.mjs`
+- **RED:** 두 가지다.
+  - base에서 consumer 8건이 "Manifest entry is missing: scripts/deploy.sh"로 실패한다.
+  - 새로 추가하는 R1–R3이 구현 전에 실패한다.
+- **커밋 제목:** `fix(manifest): 유지보수 전용 scripts/deploy.sh를 소스 전용 파일로 처리`
 
 ### T2: consumer 테스트의 preset 잔여 인자와 버전 기대값 (F2, F3)
 - **파일:** 변경 `tests/node/consumer.test.mjs`
   - F2: 13행 `manage(f,kind,{target:'all',preset,language:'en',validateOnly:true})`에서 `preset,`를 지운다. 다른 `'preset'` 문자열과 `kind:'preset'`은 그대로 둔다.
   - F3 (버전): 12행 `assert.equal(config.version,4)`와 58행 `…version,4)`의 `4`를 `MODEL_SCHEMA_VERSION`으로 바꾼다. 이 상수는 `lib/models/config.mjs:5`에서 export되며 값은 5다. import 경로는 `../../lib/models/config.mjs`다(J5).
-  - F3 (`:15`, "read-only packed modes never invoke Git and package metadata stays protected"): T1 뒤에도 실패할 때만 원인을 기록하고 테스트를 고친다. 원인이 제품에 있으면 보류하고 보고한다.
+  - F3 (`:15`): T1 첫 시도 뒤 통과가 확인되었으므로 고치지 않는다.
+  - F3 (`:29`, `Cannot read properties of undefined (reading 'PreToolUse')`): T1 뒤에 새로 드러난 실패다. 원인을 조사해 테스트 쪽 원인이면 고친다. 제품 쪽 원인이면 고치지 말고 보류하고 보고한다.
 - **선행:** T1
 - **수락 기준**
   - T2-C1: `node --test tests/node/consumer.test.mjs`에서 fail 0
   - T2-C2: 테스트 이름이 바뀌지 않는다.
-  - T2-C3: `:15`를 고쳤다면 원인과 근거를 보고한다.
+  - T2-C3: `:29`의 원인과 근거, 처리 결과(수정 또는 보류)를 보고한다.
 - **필수 검사:** `node --test tests/node/consumer.test.mjs`
 - **RED:** T1 뒤에도 남는 "preset is not defined"와 `config.version` 4≠5
 - **커밋 제목:** `test(consumer): 남은 preset 인자를 지우고 모델 스키마 버전 기대값 맞추기`
@@ -349,10 +389,11 @@
   - F-4 (A4): `node scripts/update-manifest.mjs --check && node scripts/update-role-policy.mjs --check && node scripts/update-runtime-assets.mjs --check`
   - F-5 (A6–A9)
     - 삭제된 파일 목록은 정확히 두 줄이다: `tests/test_token_usage.py`, `codex/tools/codex_token_usage.py`.
-    - rule-pins, golden, `check-installer-parity.mjs`에 diff가 없다.
+    - rule-pins, golden, `check-installer-parity.mjs`, `lib/release/artifact.mjs`에 diff가 없다.
     - `package.json`의 변경은 `scripts.test` 한 줄뿐이다.
-    - MANIFEST에 deploy.sh가 0건이다.
-    - 테스트 이름 변경은 없다. 바뀐 것은 삭제된 3건뿐이다.
+    - MANIFEST에 deploy.sh가 0건이다. 소스 verifyPayload 결과에도 deploy.sh가 없다. package payload의 deploy.sh는 거부된다(R1–R3). wrapper 메시지는 그대로다(A9).
+    - T1의 R1–R3 RED→GREEN 기록이 있다(A10).
+    - 기존 테스트 이름 변경은 없다. 삭제된 3건과 새로 추가된 R1–R3만 있다(A7).
     - T9 목록 R을 첨부한다.
   - F-6: `node --test tests/node/rule-pins.test.mjs`
 - **알려진 샌드박스 전용 실패:** 환경 제약으로 보고하고 실패로 판정하지 않는다.
@@ -379,3 +420,4 @@
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | v1 | 2026-11-30 | Planner 초안. Orchestrator 검토에서 고정 소비자 목록(createNpmSandbox, installer-parity)과 파일 소유를 확정함 |
+| v2 | 2026-11-30 | 사용자 결정으로 F1을 `lib/installer/manifest.mjs`의 소스 전용 파일 예외로 바꿈(설계 v2). 바뀐 곳: T1 전체, 전체 제약과 파일 소유, T2의 `:15`/`:29`, TF의 A7–A10 확인 |
