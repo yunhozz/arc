@@ -115,14 +115,14 @@ T1은 문서 규칙과 J4, T2는 Implementer fragment다. 소비자가 분리돼
 - TSC:421-431은 유지. effective doc의 `**Result comparison:**` 정확히 1회와 RP-445~449 체인을 계속 검사하므로, 플랫폼 문단이 남으면 2회가 되어 J4 회귀를 잡는다.
 
 **Steps**
-- [ ] 1. rule-pins.json RP를 갱신·추가하고 `node --test --test-reporter=tap tests/node/rule-pins.test.mjs`로 새/갱신 pin RED를 확인한다(로그는 brief 임시 위치).
-- [ ] 2. 문장 교체 1~11과 J4 삭제를 적용하고 TSC:441을 고친다.
-- [ ] 3. `npm run check:role-policy`, `node scripts/update-runtime-assets.mjs --check` — 둘 다 변경 없음.
-- [ ] 4. `node scripts/update-manifest.mjs`
-- [ ] 5. `node tests/node/fixtures/installed-layout.mjs --write`
-- [ ] 6. `node --test --test-reporter=tap tests/node/plan.test.mjs` 실패 로그에서 바뀐 키의 실제 digest를 `renderingBaseline`에 넣고 재실행해 통과를 확인한다. 바뀌지 않은 키는 건드리지 않는다.
-- [ ] 7. `npm run check:manifest`, `node tests/node/fixtures/installed-layout.mjs --diff`. 차이가 있으면 4~5단계를 같은 순서로 한 번만 반복하고, 그래도 차이가 있으면 멈추고 보고한다.
-- [ ] 8. 아래 task-mode 검사.
+- [x] 1. rule-pins.json RP를 갱신·추가하고 `node --test --test-reporter=tap tests/node/rule-pins.test.mjs`로 새/갱신 pin RED를 확인한다(로그는 brief 임시 위치).
+- [x] 2. 문장 교체 1~11과 J4 삭제를 적용하고 TSC:441을 고친다.
+- [x] 3. `npm run check:role-policy`, `node scripts/update-runtime-assets.mjs --check` — 둘 다 변경 없음.
+- [x] 4. `node scripts/update-manifest.mjs`
+- [x] 5. `node tests/node/fixtures/installed-layout.mjs --write`
+- [x] 6. `node --test --test-reporter=tap tests/node/plan.test.mjs` 실패 로그에서 바뀐 키의 실제 digest를 `renderingBaseline`에 넣고 재실행해 통과를 확인한다. 바뀌지 않은 키는 건드리지 않는다.
+- [x] 7. `npm run check:manifest`, `node tests/node/fixtures/installed-layout.mjs --diff`. 차이가 있으면 4~5단계를 같은 순서로 한 번만 반복하고, 그래도 차이가 있으면 멈추고 보고한다.
+- [x] 8. 아래 task-mode 검사.
 
 **Task-mode 검사 (fresh Tester, `mode: task`, 관련 테스트만)**
 - 변경 모듈을 직접 다루거나 변경 파일을 데이터로 읽는 테스트: `tests/node/rule-pins.test.mjs`, `tests/node/test-scope-contract.test.mjs`, `tests/node/instruction-language.test.mjs`, `tests/node/instruction-layout.test.mjs`, `tests/node/run-mode-contract.test.mjs`, `tests/node/installed-layout-golden.test.mjs`, `tests/node/plan.test.mjs`, `tests/node/manifest.test.mjs`, `tests/node/package.test.mjs`, `tests/node/upgrade-harness.test.mjs`, `tests/test_harness_contract.py`, `tests/test_claude_payload.py`, `tests/test_arc_policy.py`.
