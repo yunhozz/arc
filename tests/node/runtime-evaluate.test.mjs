@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {validateWorkflowState} from '../../lib/runtime/schema.mjs';
+import {planningDocumentKinds,validateWorkflowState} from '../../lib/runtime/schema.mjs';
+import * as operations from '../../lib/runtime/operations.mjs';
 const state = () => ({schemaVersion:1,workflowId:'workflow',revision:0,versions:{policy:'1',runtime:'1',adapter:'1',policyHash:'sha256:'+ 'a'.repeat(64),runtimeHash:'sha256:'+ 'b'.repeat(64),adapterHash:'sha256:'+ 'c'.repeat(64)},target:{realpath:'/workspace',repository:'repo',worktree:'wt',branch:'main',baseHead:'base',head:'head'},documents:[],approvals:[],tasks:[{id:'T1',status:'pending',paths:['/workspace/file'],dependencies:[],baseCommit:'head',criteria:['criterion'],requiredChecks:[]}],assignments:[],identities:[],leases:[],checks:[],findings:[],acceptances:[],commits:[],audit:[],capabilities:[],requests:[],mode:'plan'});
 const request = () => ({requestId:'request',platform:'codex',operation:'read',actorRef:'actor',taskId:'T1',cwd:'/workspace',toolName:'Read',arguments:{},paths:['/workspace/file'],descriptor:{}});
 
@@ -115,15 +116,15 @@ function planOnlyAssignment(){
  Object.assign(a.e.facts[0].data,{documents:a.s.documents,paths:['plan.md']});
  return a;
 }
-test('first Implementer accepts bounded plan-only set when planningDepth is Bounded',()=>{
- const a=planOnlyAssignment();a.s.planningDepth='Bounded';
+test('first Implementer accepts planned plan-only set when planningDepth is Planned',()=>{
+ const a=planOnlyAssignment();a.s.planningDepth='Planned';
  const allowed=api.evaluate(policy,a.s,a.r,a.e);
  assert.equal(allowed.decision,'allow',allowed.reason);
  a.e.facts.shift();
  const uncommitted=api.evaluate(policy,a.s,a.r,a.e);
  assert.equal(uncommitted.decision,'hold');
  assert.equal(uncommitted.reason,'Git object and approval verification required');
- const mixed=assign();mixed.s.planningDepth='Bounded';
+ const mixed=assign();mixed.s.planningDepth='Planned';
  const held=api.evaluate(policy,mixed.s,mixed.r,mixed.e);
  assert.equal(held.decision,'hold');
  assert.equal(held.reason,'approved complete planning-document set required');
@@ -136,9 +137,9 @@ test('missing planningDepth keeps requiring spec and plan',()=>{
   assert.equal(held.reason,'approved complete planning-document set required');
  }
 });
-test('documents commit accepts bounded plan-only set',()=>{
+test('documents commit accepts planned plan-only set',()=>{
  for(const kinds of [['plan'],['spec','plan']]){
-  const a=setup('orchestrator','commit');a.s.planningDepth='Bounded';
+  const a=setup('orchestrator','commit');a.s.planningDepth='Planned';
   a.s.documents=kinds.map(kind=>({kind,path:`/workspace/${kind}.md`,gitPath:`${kind}.md`,contentHash:'sha256:'+'a'.repeat(64),approvalRef:'approval'}));
   a.r.paths=a.s.documents.map(d=>d.path);a.s.assignments[0].paths=['/workspace'];a.s.approvals[0].scope.paths=['/workspace'];
   a.e.resolvedPaths.push(...a.r.paths.map(p=>({path:p,realpath:p})));
@@ -147,6 +148,22 @@ test('documents commit accepts bounded plan-only set',()=>{
   const result=api.evaluate(policy,a.s,a.r,a.e);
   assert.equal(result.decision,kinds.length===1?'allow':'hold',result.reason);
   if(kinds.length===2)assert.equal(result.reason,'exact approved documents required');
+ }
+});
+test('stored legacy Bounded depth accepts plan-only set like Planned',()=>{
+ for(const depth of ['Bounded','Planned']){
+  const a=planOnlyAssignment();a.s.planningDepth=depth;
+  const assigned=api.evaluate(policy,a.s,a.r,a.e);
+  assert.equal(assigned.decision,'allow',assigned.reason);
+  const commit=setup('orchestrator','commit');commit.s.planningDepth=depth;
+  commit.s.documents=a.s.documents;
+  commit.r.paths=commit.s.documents.map(d=>d.path);
+  commit.s.assignments[0].paths=['/workspace'];commit.s.approvals[0].scope.paths=['/workspace'];
+  commit.e.resolvedPaths.push(...commit.r.paths.map(p=>({path:p,realpath:p})));
+  commit.r.descriptor={kind:'documents',parent:'head',indexTree:'tree',fingerprint:'diff',paths:['plan.md']};
+  fact(commit,'git-index',commit.r.descriptor);
+  const committed=api.evaluate(policy,commit.s,commit.r,commit.e);
+  assert.equal(committed.decision,'allow',committed.reason);
  }
 });
 function plannerAssignment(kind,role='planner'){
@@ -193,18 +210,49 @@ for(const [role,kind] of [['planner','spec'],['architect','plan']]){
   assert.deepEqual(held.requiredEvidence,['planner-stage-role']);
  });
 }
-test('bounded spec Planner stage is held',()=>{
- const {a}=plannerAssignment('spec');a.s.planningDepth='Bounded';
+test('planned spec Planner stage is held',()=>{
+ const {a}=plannerAssignment('spec');a.s.planningDepth='Planned';
  const held=api.evaluate(policy,a.s,a.r,a.e);
  assert.equal(held.decision,'hold');
- assert.equal(held.reason,'Bounded depth has no spec stage');
- const plan=plannerAssignment('plan').a;plan.s.planningDepth='Bounded';
+ assert.equal(held.reason,'Planned depth has no spec stage');
+ const plan=plannerAssignment('plan').a;plan.s.planningDepth='Planned';
  const allowed=api.evaluate(policy,plan.s,plan.r,plan.e);
  assert.equal(allowed.decision,'allow',allowed.reason);
 });
 test('invalid planningDepth value is rejected',()=>{
  assert.doesNotThrow(()=>validateWorkflowState(state()));
  assert.throws(()=>validateWorkflowState({...state(),planningDepth:'bounded'}),/planning depth/);
+});
+test('canonicalPlanningDepth maps only own legacy keys',()=>{
+ assert.equal(operations.canonicalPlanningDepth('Bounded'),'Planned');
+ for(const depth of ['Planned','Architectural',undefined,'toString','__proto__','bounded']){
+  assert.equal(operations.canonicalPlanningDepth(depth),depth);
+ }
+});
+test('planningDocumentKinds reads legacy Bounded as Planned',()=>{
+ for(const depth of ['Bounded','Planned'])assert.deepEqual(planningDocumentKinds(depth),['plan']);
+ for(const depth of ['Architectural',undefined])assert.deepEqual(planningDocumentKinds(depth),['plan','spec']);
+});
+test('stored legacy Bounded workflow state validates',()=>{
+ assert.doesNotThrow(()=>validateWorkflowState({...state(),planningDepth:'Bounded'}));
+});
+test('workflow write rejects newly introduced Bounded depth',()=>{
+ const current=state(),legacy={...current,planningDepth:'Bounded'};
+ const writeOptions={allowLegacyOperations:false};
+ assert.throws(()=>validateWorkflowState(legacy,{...writeOptions,legacyOperationsFrom:current}),/planning depth/);
+ assert.throws(()=>validateWorkflowState(legacy,writeOptions),/planning depth/);
+ assert.doesNotThrow(()=>validateWorkflowState(legacy,{...writeOptions,legacyOperationsFrom:legacy}));
+ assert.doesNotThrow(()=>validateWorkflowState({...current,planningDepth:'Planned'},writeOptions));
+ assert.doesNotThrow(()=>validateWorkflowState(legacy));
+});
+test('stored legacy Bounded depth behaves as Planned for Planner stages',()=>{
+ const {a}=plannerAssignment('spec');a.s.planningDepth='Bounded';
+ const held=api.evaluate(policy,a.s,a.r,a.e);
+ assert.equal(held.decision,'hold');
+ assert.equal(held.reason,'Planned depth has no spec stage');
+ const plan=plannerAssignment('plan').a;plan.s.planningDepth='Bounded';
+ const allowed=api.evaluate(policy,plan.s,plan.r,plan.e);
+ assert.equal(allowed.decision,'allow',allowed.reason);
 });
 test('a canonical tester observation matches the original legacy identity and assignment',()=>{
  const a=assign();

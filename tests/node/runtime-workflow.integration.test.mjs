@@ -50,13 +50,13 @@ async function preparePlanOnlyAssignment(f){
  assert.equal(registered.decision,'allow',registered.reason);
  return f.invoke('prepare',{operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'synthetic:assignment'}});
 }
-test('declared bounded plan-only workflow reaches assignment through command path',async t=>{
- const f=await setup(t,{planningDepth:'Bounded'});
+test('declared planned plan-only workflow reaches assignment through command path',async t=>{
+ const f=await setup(t,{planningDepth:'Planned'});
  const assigned=await preparePlanOnlyAssignment(f);
  assert.equal(assigned.decision,'allow',assigned.reason);
  assert.deepEqual(assigned.ruleIds,['cooperative.assignment-prepared']);
  const status=await runCooperativeCommand({...f.args,command:'status'});
- assert.equal(status.state.planningDepth,'Bounded');
+ assert.equal(status.state.planningDepth,'Planned');
 });
 test('undeclared plan-only workflow is held at documents',async t=>{
  const f=await setup(t);

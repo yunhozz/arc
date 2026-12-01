@@ -20,6 +20,8 @@
 |---|---|---|
 | v1 | 2026-12-01 | 첫 완전 초안(Planner). spec reviewed draft 기준. 작성자 판단 PJ1–PJ8 |
 | v1.1 | 2026-12-01 | Orchestrator 검토 개정: `build:native` 조건부 실행(PJ3). spec의 재생성 명령·C2.3 문구 정정과 일치 |
+| v1.2 | 2026-12-01 | 실행 중 개정(Orchestrator): T1 허용 파일에 `tests/node/runtime-versions.test.mjs`(`baselineHash`), T2 허용 파일에 `tests/node/plan.test.mjs`(`renderingBaseline`) 추가. 둘 다 런타임 바이트·정책 문구 변경 시 갱신되는 기존 해시 pin이며 이전 작업에서 확인된 소비자. 새 규칙 없음. 사용자 결정 "T1·T2에 포함": base(3e2907f4)의 기존 실패 5건(219f92b4가 golden·`renderingBaseline`을 갱신하지 않음)도 T1 golden 갱신(런타임 외 항목 허용, 기준선 실패분에 한함)과 T2 `renderingBaseline` 갱신에서 함께 맞춤. native-readdir 2건은 호스트 SDK 링커 환경 문제로 범위 밖 |
+| v1.3 | 2026-12-01 | 실행 중 개정(Orchestrator): 호스트 전체 회귀에서 `instruction-layout.test.mjs`의 `protected` 해시 검사(런타임 파일 바이트 고정) 신규 실패 확인 → T1 허용 파일에 `tests/node/fixtures/instruction-contracts.json`(`protected` 런타임 해시 값만) 추가. 새 규칙 없음 |
 
 ## 실행 대상
 
@@ -118,6 +120,8 @@ T0는 커밋하지 않는 준비 단계입니다. T1과 함께 시작할 수 있
   - `shared/skill/runtime/{operations,schema,cooperative-schema,evaluate,target-preparation}.mjs`(재생성만)
   - `tests/node/runtime-assignment.test.mjs`, `tests/node/runtime-cooperative.test.mjs`, `tests/node/runtime-evaluate.test.mjs`, `tests/node/runtime-gate.test.mjs`, `tests/node/runtime-target-preparation.test.mjs`, `tests/node/runtime-workflow.integration.test.mjs`
   - `MANIFEST.sha256`(재생성), `tests/node/fixtures/installed-layout-golden.json`(해시만)
+  - `tests/node/runtime-versions.test.mjs`(`baselineHash` 값만, 런타임 바이트 변경의 기존 결과; v1.2)
+  - `tests/node/fixtures/instruction-contracts.json`(`protected` 맵의 런타임 파일 해시 값만; v1.3)
   - 조건부(PJ5): `tests/node/fixtures/rule-pins.json` 중 `sources`가 `lib/runtime/**`나 `shared/skill/runtime/**`만 가리키는 항목
   - 이 plan의 진행 기록
 - **변경하지 않는 파일:** 규칙 문구 파일 전체(T2), `lib/runtime/{gate,bootstrap,store,cooperative}.mjs`, `lib/policy/role-policy.json`
@@ -312,6 +316,7 @@ git status --porcelain
   - pin과 테스트
     - `tests/node/fixtures/rule-pins.json`, `tests/node/fixtures/instruction-contracts.json`, `tests/node/instruction-layout.test.mjs`
     - `tests/test_arc_policy.py`, `tests/test_claude_payload.py`, `tests/test_harness_contract.py`
+    - `tests/node/plan.test.mjs`(`renderingBaseline` 해시만, 정책 문구 변경 시; v1.2)
   - 이 plan의 진행 기록
 - **변경하지 않는 파일**
   - `lib/runtime/**`
@@ -484,8 +489,8 @@ git status --porcelain
 
 | 작업 | 상태 | Implementer | Tester(mode) | 판정 | 커밋 | 비고 |
 |---|---|---|---|---|---|---|
-| T0 기준선 | 대기 | — | (baseline) | — | — | — |
-| T1 | 대기 | — | — (task) | — | — | — |
+| T0 기준선 | 완료 | — | bridge(baseline): Python 218/218; Node 미완(샌드박스) → 호스트 @3e2907f4 3850건 중 7 실패 | 기록 | — | 기존 실패: golden 1, renderingBaseline 4(219f92b4), native-readdir 2(환경) |
+| T1 | 수락 | 572e02ec → c3915dbf(교체: resume로 허용 경로 확장 불가) | 88a95505 (task) 전 기준 proven, 재검 proven | 수락 | (이 커밋) | 호스트 전체: 신규 실패 1(protected 해시) 수정 후 해소, golden 기존 실패 해소 |
 | T2 | 대기 | — | — (task) | — | — | — |
 | 최종 Tester | 대기 | — | — (final) | — | — | — |
 | 최종 Reviewer | 대기 | — | — | — | — | — |
