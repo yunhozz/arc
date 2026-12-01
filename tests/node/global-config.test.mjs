@@ -46,6 +46,21 @@ function pinText(id) {
   return pin.text;
 }
 
+test('global task boundary follows the skill-read rule and matches platform copies', () => {
+  const expected = `without re-reading it unless it changed. ${pinText('RP-916')}`;
+  for (const platform of platforms) {
+    const body = api.agentsBlockBody(`/Users/u/.${platform}`, '/Users/u', 'en', platform);
+    assert.ok(body.split('\n').some((line) => line.startsWith('- For requests requiring ') &&
+      line.includes(expected)), platform);
+    for (const name of instructionFiles.filter((file) => file.startsWith(`${platform}/`))) {
+      const generated = name.endsWith('/instructions.md')
+        ? body
+        : api.renderManagedBlock(Buffer.alloc(0), body).content.toString();
+      assert.equal(read(name), generated, name);
+    }
+  }
+});
+
 test('global block uses S-NEW', () => {
   for (const platform of platforms) {
     const body = api.agentsBlockBody(`/Users/u/.${platform}`, '/Users/u', 'en', platform);

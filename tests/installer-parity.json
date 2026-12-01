@@ -929,6 +929,10 @@
           "file": "tests/test_arc_policy.py",
           "test": "test_skill_not_reread_and_agents_body_wording",
           "class": "ResearchRoutingAndBriefTests"
+        },
+        {
+          "file": "tests/node/global-config.test.mjs",
+          "test": "global task boundary follows the skill-read rule and matches platform copies"
         }
       ],
       "assertionLines": [

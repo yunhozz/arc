@@ -118,7 +118,7 @@ Accept from criterion verdicts/findings/rechecks/gaps, not overall run status. D
 <a id="completion-continuity"></a>
 ## Completion continuity
 
-Once approval/depth/target/handoff hold, continue execution/correction/reverification/required Tester-Reviewer/disposition/acceptance/report. Preserve timing without new task-level gates. Reports/probes/commands never complete remaining approved scope. DO NOT make authorized execution an optional offer awaiting response. Probe-only ends at question/evidence/limits; combined work follows planning. Omission changes neither risk nor acceptance. Hold only actual affected conditions and report resume requirements. Structure proves no live compliance.
+Once approval/depth/target/handoff hold, continue execution/correction/reverification/required Tester-Reviewer/disposition/acceptance/report. Preserve timing without new task-level gates. Reports/probes/commands never complete remaining approved scope. DO NOT make authorized execution an optional offer awaiting response. Probe-only ends at question/evidence/limits; combined work follows planning. Omission changes neither risk nor acceptance. Hold only actual affected conditions and report resume requirements. Structure proves no live compliance. The completion report of a request-level task under the SKILL.md Task boundary gate ends that task's gate validity and closes with one line telling the user that the next request starts a new task unless it is a qualifying follow-up fix under [planning](planning.md#authorization-and-scope); a plan task's acceptance or report within the same request does not end it.
 
 <a id="verification-lifecycle-in-the-cooperative-cli"></a>
 ## Verification lifecycle in the cooperative CLI

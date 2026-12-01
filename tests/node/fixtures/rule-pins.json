@@ -13215,6 +13215,201 @@
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
       ],
       "category": "role-boundary"
+    },
+    {
+      "id": "RP-911",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "**Task boundary gate:** Here a task means request-level work: all plans of one approved request, or one request without a plan. A task ends at its completion report (after acceptance and any commit) or at the user's explicit stop or closure. After that, a request that needs no edits, design or material research is answered as a simple question without gates. Any other request is a new task unless every follow-up-fix condition FU1–FU6 under [planning](references/planning.md#authorization-and-scope) is proven; an unverified condition makes it a new task. A new task starts from the entry gates as if in a new session: re-read this SKILL.md and the references its triggers require, run `routing-status` when the routing marker exists, post a new Pre-action gate record, classify difficulty from the start, request an explicit execution-target choice when the Execution-target gate triggers and assign fresh roles when assigned. It inherits none of the previous task's level, design path, plan depth, role order or instances, target choice, approvals or verification strength; the previous target MAY appear as one preparation option only.",
+      "origin": [
+        "task-boundary-gate implementer brief#T1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-912",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A request after a task's completion report stays in that task as a follow-up fix only when all of these are proven:",
+      "origin": [
+        "task-boundary-gate implementer brief#T2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-913",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "This reuse holds within one task only; a new task under the SKILL.md Task boundary gate re-reads SKILL.md and its triggered references.",
+      "origin": [
+        "task-boundary-gate implementer brief#T4"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-914",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The completion report of a request-level task under the SKILL.md Task boundary gate ends that task's gate validity and closes with one line telling the user that the next request starts a new task unless it is a qualifying follow-up fix under [planning](planning.md#authorization-and-scope); a plan task's acceptance or report within the same request does not end it.",
+      "origin": [
+        "task-boundary-gate implementer brief#T6"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-915",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A completed request-level task's target choice and approvals (SKILL.md Task boundary gate) do not carry to a new request-level task; the previous target MAY be presented as one preparation option. Plan tasks within the same request keep the existing reuse rules above. Only a follow-up fix under [planning](planning.md#authorization-and-scope) reuses them under this section, and only when its fix classifies as Direct or Small.",
+      "origin": [
+        "task-boundary-gate implementer brief#T7"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-916",
+      "doc": "bootstrap",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "After a task's completion report, a request is a new task unless the skill's Task boundary gate classifies it as a Direct or Small follow-up fix of that task; for a new task re-read the skill and apply its entry gates from the start.",
+      "origin": [
+        "task-boundary-gate implementer brief#T8"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-917",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- **FU1**: It concerns the most recently completed task in this session, and no other task has started since.",
+      "origin": [
+        "task-boundary-gate implementer brief#T2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-918",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- **FU4**: The fix stays within the paths the completed task changed, plus outputs regenerated by existing commands and tests for those paths, and the fix alone classifies under [Classification order](#difficulty-levels) as Direct (all F1–F8 proven) or Small (all Small conditions proven). Scoped or higher makes it a new task.",
+      "origin": [
+        "task-boundary-gate implementer brief#T2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-919",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "- **FU6**: The user has not framed it as new work.",
+      "origin": [
+        "task-boundary-gate implementer brief#T2"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-920",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "6. Classify every new task from item 1; never carry over a previous task's level, design path, plan depth or verification strength. A follow-up fix under [task boundary](#task-boundary) classifies the fix alone.",
+      "origin": [
+        "task-boundary-gate implementer brief#T3"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-921",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If the user continues in the same session instead, apply the SKILL.md Task boundary gate to the next request.",
+      "origin": [
+        "task-boundary-gate implementer brief#T5"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-922",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Small Implementer starts need the agreed briefing scope as their scope approval and the same gates; a follow-up fix under [task boundary](#task-boundary) uses its reused approval instead.",
+      "origin": [
+        "task-boundary-gate implementer brief#T9"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-923",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A qualifying follow-up fix under the Task boundary gate follows that gate instead.",
+      "origin": [
+        "task-boundary-gate implementer brief#A4"
+      ],
+      "category": "approval"
     }
   ]
 }
