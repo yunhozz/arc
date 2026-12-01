@@ -335,7 +335,7 @@ node scripts/update-manifest.mjs --check > <log-dir>/t2-manifest.log 2>&1
 
 | 작업 | 상태 | Implementer | Tester(mode) | 판정 | 커밋 | 비고 |
 |---|---|---|---|---|---|---|
-| T1 | 대기 | — | — | — | — | — |
+| T1 | 수락 | b731a44d (bridge) | 522cee49 (task) | AC1–AC8 proven (AC5 렌더링은 호스트 확인) | 이 커밋 | 419→483줄, 단어 6,960→6,827 |
 | T2 | 대기 | — | — | — | — | — |
 | 최종 Tester | 대기 | — | final | — | — | 기록은 정본 기록에 남긴다 |
 | 최종 Reviewer | 대기 | — | — | — | — | — |

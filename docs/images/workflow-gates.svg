@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 535" width="1120" height="535" role="img" aria-labelledby="title description">
+  <title id="title">Workflow gates</title>
+  <desc id="description">The Orchestrator classifies the request and obtains any approval required for the level. When implementation applies, assign a fresh Implementer per task and a fresh Tester for ordinary or significant work. Significant unplanned work gets Reviewer review before acceptance. Accept and make a focused commit for each planned task, or record no change. Significant planned work gets a whole-change Reviewer review after task acceptance. If verification fails, hold the affected work, inspect, resolve, and revalidate.</desc>
+  <defs>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
+      .heading{font-size:30px;font-weight:700}
+      .label{font-size:23px;font-weight:700}
+      .compact-label{font-size:19px}
+      .detail{font-size:19px}
+      .flow{fill:none;stroke:#526675;stroke-width:3;marker-end:url(#arrow)}
+      .recovery{stroke-dasharray:7 6}
+      .card{fill:white;stroke:#b1c0c8;stroke-width:2}
+      .approval{fill:#e9f1f7}
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#526675"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="535" rx="24" fill="#f4f6f5"/>
+  <text x="40" y="51" class="heading">Workflow gates</text>
+  <text x="1080" y="49" class="detail" text-anchor="end">◆ = approval</text>
+
+  <g text-anchor="middle">
+    <rect x="40" y="78" width="320" height="70" rx="14" class="card"/>
+    <text x="200" y="122" class="label">Request</text>
+    <rect x="400" y="78" width="320" height="70" rx="14" class="card"/>
+    <text x="560" y="121" class="label compact-label">Orchestrator classifies</text>
+    <rect x="760" y="78" width="320" height="70" rx="14" class="card approval"/>
+    <text x="920" y="110" class="label compact-label">◆ Documents for the level</text>
+    <text x="920" y="134" class="detail">As required</text>
+
+    <rect x="760" y="207" width="320" height="76" rx="14" class="card"/>
+    <text x="920" y="240" class="label">Fresh Implementer</text>
+    <text x="920" y="266" class="detail">Per task</text>
+    <rect x="400" y="207" width="320" height="76" rx="14" class="card"/>
+    <text x="560" y="240" class="label">Fresh Tester</text>
+    <text x="560" y="266" class="detail">Ordinary or significant work</text>
+    <rect x="40" y="207" width="320" height="76" rx="14" class="card"/>
+    <text x="200" y="240" class="label">Reviewer</text>
+    <text x="200" y="266" class="detail">Significant unplanned work</text>
+
+    <rect x="40" y="349" width="320" height="96" rx="14" class="card"/>
+    <text x="200" y="378" class="label compact-label">Accept + focused commit</text>
+    <text x="200" y="404" class="detail">Or record no change</text>
+    <text x="200" y="428" class="detail">for a planned task</text>
+    <rect x="400" y="349" width="320" height="96" rx="14" class="card"/>
+    <text x="560" y="378" class="label">Reviewer</text>
+    <text x="560" y="404" class="detail">Significant planned work</text>
+    <text x="560" y="428" class="detail">After all tasks are accepted</text>
+    <rect x="760" y="349" width="320" height="96" rx="14" class="card"/>
+    <text x="920" y="378" class="label">Verification fails</text>
+    <text x="920" y="404" class="detail">Hold, inspect,</text>
+    <text x="920" y="428" class="detail">resolve, revalidate</text>
+  </g>
+
+  <path class="flow" d="M360 113 H397"/>
+  <path class="flow" d="M720 113 H757"/>
+  <path class="flow" d="M920 148 V204"/>
+  <text x="903" y="183" class="detail" text-anchor="end">When implementation applies</text>
+  <path class="flow" d="M760 245 H723"/>
+  <path class="flow" d="M400 245 H363"/>
+  <path class="flow" d="M200 283 V346"/>
+  <path class="flow" d="M440 283 V324 H320 V346"/>
+  <path class="flow" d="M360 397 H397"/>
+  <path class="flow recovery" d="M645 283 V329 H865 V346"/>
+  <path class="flow recovery" d="M905 349 V305 H685 V286"/>
+  <text x="920" y="481" class="detail" text-anchor="middle">Recheck before proceeding</text>
+</svg>
