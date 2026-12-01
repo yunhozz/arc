@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1170 336" width="1170" height="336" role="img" aria-labelledby="title description">
+  <title id="title">Difficulty levels</title>
+  <desc id="description">Seven levels and their main steps. L0 Lookup: answer. L1 Spike: approve the question and method, then probe and report. L2 Direct: Orchestrator edit. L3 Small: approve scope, then Implementer and Tester. L4 Scoped: approve the short design. L5 Planned: short design, then approve the plan. L6 Architectural: confirm the start, then approve the spec and plan together.</desc>
+  <defs>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
+      .heading{font-size:30px;font-weight:700}
+      .label{font-size:16px;font-weight:700}
+      .chip-label{font-size:15px}
+      .legend{font-size:19px}
+      .card{fill:white;stroke:#b1c0c8;stroke-width:2}
+      .chip{fill:#f4f6f5;stroke:#b1c0c8;stroke-width:1}
+      .approval{fill:#e9f1f7}
+      .flow{fill:none;stroke:#526675;stroke-width:2}
+    </style>
+  </defs>
+  <rect width="1170" height="336" rx="24" fill="#f4f6f5"/>
+  <text x="30" y="51" class="heading">Difficulty levels</text>
+  <text x="1140" y="49" class="legend" text-anchor="end">◆ = approval</text>
+
+  <g text-anchor="middle">
+    <g transform="translate(30 78)">
+      <rect width="150" height="228" rx="14" class="card"/>
+      <text class="label">
+        <tspan x="75" y="25">L0</tspan>
+        <tspan x="75" y="46">Lookup</tspan>
+      </text>
+      <rect x="8" y="62" width="134" height="44" rx="8" class="chip"/>
+      <text x="75" y="89" class="chip-label">Answer</text>
+    </g>
+    <g transform="translate(190 78)">
+      <rect width="150" height="228" rx="14" class="card"/>
+      <text class="label">
+        <tspan x="75" y="25">L1</tspan>
+        <tspan x="75" y="46">Spike</tspan>
+      </text>
+      <path d="M75 106 V116 M75 160 V170" class="flow"/>
+      <rect x="8" y="62" width="134" height="44" rx="8" class="chip approval"/>
+      <text class="chip-label">
+        <tspan x="75" y="80">◆ Question</tspan>
+        <tspan x="75" y="98">+ method</tspan>
+      </text>
+      <rect x="8" y="116" width="134" height="44" rx="8" class="chip"/>
+      <text x="75" y="143" class="chip-label">Probe</text>
+      <rect x="8" y="170" width="134" height="44" rx="8" class="chip"/>
+      <text x="75" y="197" class="chip-label">Report</text>
+    </g>
+    <g transform="translate(350 78)">
+      <rect width="150" height="228" rx="14" class="card"/>
+      <text class="label">
+        <tspan x="75" y="25">L2</tspan>
+        <tspan x="75" y="46">Direct</tspan>
+      </text>
+      <rect x="8" y="62" width="134" height="44" rx="8" class="chip"/>
+      <text class="chip-label">
+        <tspan x="75" y="80">Orchestrator</tspan>
+        <tspan x="75" y="98">edit</tspan>
+      </text>
+    </g>
+    <g transform="translate(510 78)">
+      <rect width="150" height="228" rx="14" class="card"/>
+      <text class="label">
+        <tspan x="75" y="25">L3</tspan>
+        <tspan x="75" y="46">Small</tspan>
+      </text>
+      <path d="M75 106 V116 M75 160 V170" class="flow"/>
+      <rect x="8" y="62" width="134" height="44" rx="8" class="chip approval"/>
+      <text x="75" y="89" class="chip-label">◆ Scope</text>
+      <rect x="8" y="116" width="134" height="44" rx="8" class="chip"/>
+      <text x="75" y="143" class="chip-label">Implementer</text>
+      <rect x="8" y="170" width="134" height="44" rx="8" class="chip"/>
+      <text x="75" y="197" class="chip-label">Tester</text>
+    </g>
+    <g transform="translate(670 78)">
+      <rect width="150" height="228" rx="14" class="card"/>
+      <text class="label">
+        <tspan x="75" y="25">L4</tspan>
+        <tspan x="75" y="46">Scoped</tspan>
+      </text>
+      <rect x="8" y="62" width="134" height="44" rx="8" class="chip approval"/>
+      <text x="75" y="89" class="chip-label">◆ Short design</text>
+    </g>
+    <g transform="translate(830 78)">
+      <rect width="150" height="228" rx="14" class="card"/>
+      <text class="label">
+        <tspan x="75" y="25">L5</tspan>
+        <tspan x="75" y="46">Planned</tspan>
+      </text>
+      <path d="M75 106 V116" class="flow"/>
+      <rect x="8" y="62" width="134" height="44" rx="8" class="chip"/>
+      <text x="75" y="89" class="chip-label">Short design</text>
+      <rect x="8" y="116" width="134" height="44" rx="8" class="chip approval"/>
+      <text x="75" y="143" class="chip-label">◆ Plan</text>
+    </g>
+    <g transform="translate(990 78)">
+      <rect width="150" height="228" rx="14" class="card"/>
+      <text class="label">
+        <tspan x="75" y="25">L6</tspan>
+        <tspan x="75" y="46">Architectural</tspan>
+      </text>
+      <path d="M75 106 V116" class="flow"/>
+      <rect x="8" y="62" width="134" height="44" rx="8" class="chip"/>
+      <text x="75" y="89" class="chip-label">Start</text>
+      <rect x="8" y="116" width="134" height="44" rx="8" class="chip approval"/>
+      <text x="75" y="143" class="chip-label">◆ Spec + plan</text>
+    </g>
+  </g>
+</svg>

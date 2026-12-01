@@ -5,11 +5,18 @@ export const EXTERNAL_OPERATIONS = Object.freeze(['push','merge','deploy','publi
 export const OPERATIONS = Object.freeze(['read','draft','write','check','test','review','temporary-write','operational-query','install','prepare-target','request-approval','assign-agent','accept','transition','scope-expansion','indirect-bypass',...new Set([...GIT_OPERATIONS,...EXTERNAL_OPERATIONS])]);
 export const LEGACY_OPERATIONS = Object.freeze({qa: 'test'});
 export const LEGACY_COOPERATIVE_ROLES = Object.freeze({qa: 'tester'});
+export const PLANNING_DEPTHS = Object.freeze(['Planned','Architectural']);
+export const LEGACY_PLANNING_DEPTHS = Object.freeze({Bounded: 'Planned'});
 export const ROLE_OPERATIONS = Object.freeze({orchestrator:['read','write','check','prepare-target','request-approval','assign-agent','accept','transition','install',...GIT_OPERATIONS,...EXTERNAL_OPERATIONS],scouter:['read'],architect:['read','draft'],planner:['read','draft'],implementer:['read','write','check'],tester:['read','check','temporary-write'],reviewer:['read','review']});
 
 /** Compare a stored role without rewriting historical evidence. */
 export function canonicalCooperativeRole(role) {
  return typeof role === 'string' && Object.hasOwn(LEGACY_COOPERATIVE_ROLES, role) ? LEGACY_COOPERATIVE_ROLES[role] : role;
+}
+
+/** Compare a stored depth without rewriting historical evidence. */
+export function canonicalPlanningDepth(value) {
+ return typeof value === 'string' && Object.hasOwn(LEGACY_PLANNING_DEPTHS, value) ? LEGACY_PLANNING_DEPTHS[value] : value;
 }
 
 export const isLegacyOperation = operation => typeof operation === 'string' && Object.hasOwn(LEGACY_OPERATIONS, operation);

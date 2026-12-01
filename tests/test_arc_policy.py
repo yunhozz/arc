@@ -140,7 +140,7 @@ class ConditionalReferenceTests(unittest.TestCase):
     def test_references_preserve_policy_contracts(self) -> None:
         self.assertIn("## Complete planning-document set", _effective("codex", "planning").splitlines())
         contracts = {
-            "planning": ("one combined approval",),
+            "planning": ("plan approval (with any spec diff)",),
             "handoff": ("planning document commit",),
             "verification": ("criterion verdict", "ui browser acceptance checks"),
             "git-recovery": ("git metadata write denial", "partial completion"),
@@ -365,8 +365,8 @@ class ARCPreactionGateTests(unittest.TestCase):
             self.assertIn(field, gates)
         self.assertNotIn("required bounded spec", gates.lower())
         complete = _effective_section("codex", "planning", "## Complete planning-document set")
-        self.assertIn("| Bounded, plan required |", complete)
-        for row in ("Spike", "Bounded, plan skipped", "Non-behavior docs/config"):
+        self.assertIn("| L5 Planned |", complete)
+        for row in ("L1 Spike", "L4 Scoped", "Non-behavior docs/config"):
             with self.subTest(path=row):
                 self.assertIn(f"| {row} |", complete)
 
@@ -385,7 +385,7 @@ class ARCPreactionGateTests(unittest.TestCase):
             with self.subTest(evidence=phrase):
                 self.assertIn(phrase, gate)
         planning = " ".join(_effective_section("codex", "planning", "## Complete planning-document set").lower().split())
-        self.assertRegex(planning, r"defer.*brainstorming.*early spec commit.*review the uncommitted spec.*obtain the combined approval")
+        self.assertRegex(planning, r"defer.*brainstorming.*early spec commit.*review the uncommitted spec.*obtain the spec approval.*obtain the plan approval")
         commit = " ".join(_effective_section("codex", "handoff-prep", "### Planning document commit").lower().split())
         for contract in (r"verify already committed approvals.*reuse without recommitting", r"batch all remaining approved documents",
                          r"staged paths/diff must match exactly", r"finalize.*message.*before the first commit",
@@ -832,8 +832,8 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
         cursor = 0
         for marker in ("initial design approval", "explicit target and source snapshot", "first required draft/self-review",
                        "focused preparation gate", "actual preparation/comparison", "save/review/revision",
-                       "architectural: dependent plan drafting/save/review/revision", "spec↔plan consistency check",
-                       "one combined approval; bounded: plan approval", "full set",
+                       "architectural: spec approval → dependent plan drafting/save/review/revision", "spec↔plan consistency check",
+                       "plan approval (with any spec diff); planned: plan approval", "full set",
                        "verify existing commits/batch remaining approvals", "final git"):
             found = order.find(marker, cursor)
             self.assertGreaterEqual(found, cursor, marker)
@@ -866,7 +866,7 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
 
     def test_document_omissions_and_implementer_gate_remain(self):
         text = " ".join(_effective("codex", "planning").lower().split())
-        for path in ("spike", "bounded", "non-behavior"):
+        for path in ("spike", "scoped", "non-behavior"):
             self.assertIn(path, text)
         self.assertIn("## Implementer TDD and constraints", _effective("codex", "handoff").splitlines())
 
@@ -874,9 +874,9 @@ class SpecPlanApprovalMergeTests(unittest.TestCase):
     PLATFORMS = ("claude", "codex", "gemini", "grok")
     APPROVAL_RULES = (
         '<a id="architectural-combined-approval"></a>',
-        '## Architectural combined approval',
+        '## Architectural spec and plan approvals',
     )
-    FULL_AUTO_GATES = ("Architectural spec+plan combined approval", "Plan approval")
+    FULL_AUTO_GATES = ("Architectural spec approval", "Architectural plan approval (with any spec diff)", "Plan approval")
     REMOVED_WORDING = (
         'spec-required Bounded',
         'required Bounded spec',
@@ -891,6 +891,10 @@ class SpecPlanApprovalMergeTests(unittest.TestCase):
         'ordered written-spec/dependent-plan',
         '| Written spec approval |',
         'spec approval precedes dependent planning',
+        'one combined spec+plan approval',
+        'receive one combined approval',
+        'without a separate spec approval',
+        'Request no approval between the spec and plan stages',
     )
 
     def reference(self, platform, name):

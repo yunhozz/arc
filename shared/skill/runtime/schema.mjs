@@ -26,7 +26,7 @@ import {isPlatformId} from './platform-registry.mjs';
  * @property {Array<object>} [facts] Provider-confirmed facts tied to state and source references.
  */
 import path from 'node:path';
-import {ROLES, OPERATIONS, canonicalCooperativeRole, hasNewStoredOperationAliases, normalizeStoredOperations} from './operations.mjs';
+import {ROLES, OPERATIONS, PLANNING_DEPTHS, LEGACY_PLANNING_DEPTHS, canonicalCooperativeRole, canonicalPlanningDepth, hasNewStoredOperationAliases, normalizeStoredOperations} from './operations.mjs';
 const fail = message => {throw new Error(`Runtime schema: ${message}`);};
 export const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const text = value => typeof value === 'string' && value.length > 0;
@@ -43,10 +43,11 @@ export function validateWorkflowState(s,{allowLegacyOperations=true,preserveStor
  if(['policyHash','runtimeHash','adapterHash'].some(k=>!hash(s.versions[k])))fail('hash algorithm');
  if(!object(s.target)||!absolute(s.target.realpath)||['repository','worktree','baseHead','head'].some(k=>!text(s.target[k]))||!(s.target.branch===null||text(s.target.branch)))fail('target');
  if(!['plan','small-task','no-plan'].includes(s.mode))fail('mode');
- if(s.planningDepth!==undefined&&!['Architectural','Bounded'].includes(s.planningDepth))fail('planning depth');
+ if(s.planningDepth!==undefined&&![...PLANNING_DEPTHS,...Object.keys(LEGACY_PLANNING_DEPTHS)].includes(s.planningDepth))fail('planning depth');
  for(const k of ['documents','approvals','tasks','assignments','identities','leases','checks','findings','acceptances','commits','audit','capabilities','requests'])if(!Array.isArray(s[k]))fail(k);
  const stored=s,normalized=normalizeStoredOperations(s);
  if(!allowLegacyOperations&&normalized!==s&&(!legacyOperationsFrom||hasNewStoredOperationAliases(s,legacyOperationsFrom)))fail('legacy operation in new state');
+ if(!allowLegacyOperations&&s.planningDepth==='Bounded'&&legacyOperationsFrom?.planningDepth!=='Bounded')fail('planning depth');
  s=normalized;
  if(!unique(s.tasks,'id')||s.tasks.some(t=>!['pending','assigned','rework','verification','accepted','committed'].includes(t.status)||!strings(t.paths)||t.paths.some(p=>!absolute(p))||!strings(t.dependencies)||!text(t.baseCommit)||!strings(t.criteria)||!strings(t.requiredChecks)))fail('tasks');
  if(!unique(s.approvals,'id')||s.approvals.some(a=>!approval(a)))fail('approval provenance');
@@ -68,7 +69,7 @@ export function validateWorkflowState(s,{allowLegacyOperations=true,preserveStor
  return preserveStoredOperations?stored:s;
 }
 export function planningDocumentKinds(depth){
- return depth==='Bounded'?['plan']:['plan','spec'];
+ return canonicalPlanningDepth(depth)==='Planned'?['plan']:['plan','spec'];
 }
 export function hasExactPlanningKinds(documents,kinds){
  if(!Array.isArray(documents)||documents.length!==kinds.length)return false;

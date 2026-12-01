@@ -33,15 +33,15 @@ function planOnlyPreflight(){
  f.gitEvidence.documents.shift();
  return f;
 }
-test('docs-only preflight allows the bounded plan-only set',async()=>{
- const f=planOnlyPreflight();f.state.planningDepth='Bounded';
+test('docs-only preflight allows the planned plan-only set',async()=>{
+ const f=planOnlyPreflight();f.state.planningDepth='Planned';
  const result=await api.runGate(f);
  assert.equal(result.decision,'allow',result.reason);
 });
 test('docs-only preflight holds architectural plan-only set',async()=>{
- const legacy=planOnlyPreflight(),architectural=planOnlyPreflight(),bounded=fixture('documents');
- architectural.state.planningDepth='Architectural';bounded.state.planningDepth='Bounded';
- for(const f of [legacy,architectural,bounded]){
+ const legacy=planOnlyPreflight(),architectural=planOnlyPreflight(),planned=fixture('documents');
+ architectural.state.planningDepth='Architectural';planned.state.planningDepth='Planned';
+ for(const f of [legacy,architectural,planned]){
   const result=await api.runGate(f);
   assert.equal(result.decision,'hold');
   assert.equal(result.reason,'Complete exact approved planning-document set required');

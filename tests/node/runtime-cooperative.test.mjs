@@ -20,7 +20,7 @@ async function fixture(t){
 const record=(id,revision,evidence={kind:'note',messageRef:'message:1',data:{text:'observed'}})=>({requestId:id,expectedRevision:revision,actor:{id:'operator'},evidence});
 async function start(t){const f=await fixture(t);assert.equal(typeof bootstrap.initializeCooperativeWorkflow,'function','bootstrap service must be implemented');await bootstrap.initializeCooperativeWorkflow(f.args);return f;}
 
-const invalidPlanningDepths=['bounded','Small',1,null,''];
+const invalidPlanningDepths=['bounded','Small',1,null,'',['Bounded']];
 test('init rejects invalid planningDepth before writing state',async t=>{
  const f=await fixture(t);
  for(const planningDepth of invalidPlanningDepths){
@@ -34,7 +34,7 @@ test('init without planningDepth stores no depth key',async t=>{
  assert.equal(Object.hasOwn(state,'planningDepth'),false);
 });
 test('init stores declared planningDepth',async t=>{
- for(const planningDepth of ['Bounded','Architectural']){
+ for(const planningDepth of ['Planned','Architectural']){
   const f=await fixture(t);
   await bootstrap.initializeCooperativeWorkflow({...f.args,input:{...f.input,planningDepth}});
   const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
@@ -42,7 +42,7 @@ test('init stores declared planningDepth',async t=>{
  }
 });
 test('non-plan init with planningDepth stays unsupported',async t=>{
- const f=await fixture(t),input={...f.input,mode:'no-plan',planningDepth:'Bounded'};
+ const f=await fixture(t),input={...f.input,mode:'no-plan',planningDepth:'Planned'};
  const result=await bootstrap.initializeCooperativeWorkflow({...f.args,input});
  assert.equal(result.decision,'hold');
  assert.deepEqual(result.ruleIds,['cooperative.unsupported']);
@@ -55,12 +55,47 @@ test('stored planningDepth must be a declared depth',async t=>{
  const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
  assert.doesNotThrow(()=>schema.validateCooperativeState(state));
  assert.deepEqual(provider.expectedCooperativePlanningKinds(state),['plan','spec']);
- for(const planningDepth of ['Bounded','Architectural']){
+ for(const planningDepth of ['Planned','Architectural','Bounded']){
   assert.doesNotThrow(()=>schema.validateCooperativeState({...structuredClone(state),planningDepth}));
  }
  for(const planningDepth of invalidPlanningDepths){
   assert.throws(()=>schema.validateCooperativeState({...structuredClone(state),planningDepth}),/Cooperative schema: planning depth/);
  }
+});
+
+test('init rejects legacy Bounded planningDepth before writing state',async t=>{
+ const f=await fixture(t);
+ await assert.rejects(bootstrap.initializeCooperativeWorkflow({...f.args,input:{...f.input,planningDepth:'Bounded'}}),/Cooperative schema: planning depth/);
+ await assert.rejects(fs.access(f.statePath),{code:'ENOENT'});
+});
+test('approval record rejects only the legacy Bounded depth',async t=>{
+ const f=await start(t);
+ const before=await fs.readFile(f.statePath);
+ const send=(revision,data)=>api.runCooperativeCommand({...f.args,command:'record',input:record('approval:'+revision,revision,{kind:'approval',messageRef:'user:approved:'+revision,data})});
+ await assert.rejects(send(0,{targetPreparation:{depth:'Bounded'}}),/Cooperative schema: planning depth/);
+ assert.deepEqual(await fs.readFile(f.statePath),before);
+ const allowedData=['Planned','bounded','Small'].map(depth=>({targetPreparation:{depth}}));
+ allowedData.push({},{targetPreparation:null});
+ for(const [revision,data] of allowedData.entries()){
+  assert.equal((await send(revision,data)).decision,'allow');
+ }
+});
+test('stored legacy Bounded depth validates and reads as plan-only',async t=>{
+ const f=await start(t);
+ const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ state.planningDepth='Bounded';
+ assert.doesNotThrow(()=>schema.validateCooperativeState(state));
+ assert.deepEqual(provider.expectedCooperativePlanningKinds(state),['plan']);
+});
+test('status leaves stored legacy state byte-identical',async t=>{
+ const f=await start(t);
+ const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ state.planningDepth='Bounded';
+ const before=Buffer.from(JSON.stringify(state));
+ await fs.writeFile(f.statePath,before);
+ const result=await api.runCooperativeCommand({...f.args,command:'status',input:undefined});
+ assert.equal(result.state.planningDepth,'Bounded');
+ assert.ok(before.equals(await fs.readFile(f.statePath)));
 });
 
 test('actor role architect validates',()=>{

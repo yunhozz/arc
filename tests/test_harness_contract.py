@@ -21,6 +21,11 @@ COMMIT_RULE_PATTERN = (
 )
 PROFILE_WORKSPACE = r"do not create/switch workspaces or branches"
 PROFILE_FRAGMENT_PREFIX = "rendered:"
+RULE_PINS = {
+    rule["id"]: rule["text"] for rule in json.loads(
+        (REPO / "tests/node/fixtures/rule-pins.json").read_text(encoding="utf-8")
+    )["rules"]
+}
 
 # Each contract is evaluated at its owner independently for each platform.
 # Missing gates, acceptance boundaries, and adapter conflation are the breaks
@@ -144,7 +149,7 @@ COMMON_CONTRACTS = {
         r"probe-only.*findings.*evidence.*limits.*uncertainty",
         r"it authorizes neither product retention nor subsequent implementation\.",
         r"if explicitly requested probe\+implementation is fully specified, classify the whole scope\.",
-        r"under bounded conditions, probing is internal with no new report\-time approval boundary\.",
+        r"under scoped or planned conditions, probing is internal with no new report\-time approval boundary\.",
         r"unknown implementation.*not.*blanket authorization",
     )),
     "AUTHORIZATION_REUSE": ("references/handoff.md", (
@@ -162,9 +167,9 @@ COMMON_CONTRACTS = {
         r"orchestrator.*acceptance.*completion",
     )),
     "DOCUMENT_ORDER": ("references/planning.md", (
-        r"the reviewed architectural spec enters the document set before dependent planning; approval follows once for the full set",
-        r"bounded has no spec stage, spec approval or spec-necessity record\.",
-        r"reassess the design path as architectural.*path-change approval",
+        re.escape(RULE_PINS["RP-243"].lower().removesuffix(".")),
+        r"scoped and planned have no spec stage, spec approval or spec-necessity record\.",
+        r"reclassify the level as architectural.*level-change approval",
     )),
     "AUTHORING_EXCLUSIVITY": ("references/planning.md", (
         r"only planner authors the first complete plan draft and self-review",
@@ -364,8 +369,8 @@ def policy_contract_failures(texts: Mapping[str, str]) -> list[str]:
         sequence = (
             "initial design approval", "explicit target and source snapshot", "first required draft/self-review",
             "focused preparation gate", "actual preparation/comparison", "save/review/revision",
-            "architectural: dependent plan drafting/save/review/revision", "spec↔plan consistency check",
-            "one combined approval; bounded: plan approval", "full set",
+            "architectural: spec approval → dependent plan drafting/save/review/revision", "spec↔plan consistency check",
+            "plan approval (with any spec diff); planned: plan approval", "full set",
             "verify existing commits/batch remaining approvals", "final git", "implementer",
         )
         if not order or not re.search(".*".join(map(re.escape, sequence)), order.group(1)):
@@ -565,11 +570,10 @@ class PolicyContractTests(unittest.TestCase):
                 self.assertEqual(self.contract_failures_at("DOCUMENT_ORDER", path, self.texts[path]), [])
 
     def test_document_order_rejects_documents_before_target_choice(self) -> None:
+        _, approval_order = RULE_PINS["RP-252"].split(" → Architectural:", 1)
         reverse = ("Order: initial design approval → first required draft/self-review → save/review/revision → "
                    "explicit target and source snapshot → focused preparation gate → actual preparation/comparison → "
-                   "Architectural: dependent plan drafting/save/review/revision → spec↔plan consistency check → "
-                   "one combined approval; Bounded: plan approval → full set → verify existing commits/batch remaining approvals → "
-                   "final Git → Implementer.")
+                   "Architectural:" + approval_order)
         for platform in PLATFORMS:
             path = f"{platform}/skill/references/planning.md"
             fixture = re.sub(r"Order: initial design approval.*?→ Implementer\.", reverse, self.texts[path], flags=re.S)
@@ -584,7 +588,7 @@ class PolicyContractTests(unittest.TestCase):
             self.assertIsNotNone(match, f"{path}: missing Normal order gates")
             order = match.group()
             for gate in ("actual preparation/comparison", "save/review/revision", "spec↔plan consistency check",
-                         "one combined approval", "Bounded: plan approval", "full set",
+                         "plan approval (with any spec diff)", "Planned: plan approval", "full set",
                          "verify existing commits/batch remaining approvals", "final Git", "Implementer"):
                 with self.subTest(path=path, gate=gate):
                     self.assertIn(gate, order)

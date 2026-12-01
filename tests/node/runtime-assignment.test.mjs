@@ -136,7 +136,7 @@ test('first failing document condition decides the reason',()=>{
 function preparedDocumentSet(depth,kinds){
  const f=fixture();
  const git=f.observations.git,documents=f.request.arguments.documents;
- f.state.targetIntents=[{id:'intent',depth,documents:(depth==='Bounded'?['plan']:['spec','plan']).map(kind=>({kind,path:kind+'.md'}))}];
+ f.state.targetIntents=[{id:'intent',depth,documents:(depth==='Planned'?['plan']:['spec','plan']).map(kind=>({kind,path:kind+'.md'}))}];
  f.state.targetTransitions=[{intentId:'intent',targetVersion:f.state.targetVersion}];
  if(kinds.length===1){
   documents.shift();git.documents.shift();git.docsCommit.paths.shift();
@@ -154,8 +154,8 @@ function declaredDocumentSet(depth,kinds){
  }
  return f;
 }
-test('declared bounded plan-only set is assignable without target intent',()=>{
- const result=prepare(declaredDocumentSet('Bounded',['plan']));
+test('declared planned plan-only set is assignable without target intent',()=>{
+ const result=prepare(declaredDocumentSet('Planned',['plan']));
  assert.equal(result.decision,'allow',result.reason);
  assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
 });
@@ -173,13 +173,13 @@ test('declared architectural depth requires spec and plan',()=>{
  assert.equal(complete.decision,'allow',complete.reason);
  assert.deepEqual(complete.ruleIds,['cooperative.assignment-prepared']);
 });
-test('declared bounded depth with spec and plan set is held',()=>{
- const result=prepare(declaredDocumentSet('Bounded',['spec','plan']));
+test('declared planned depth with spec and plan set is held',()=>{
+ const result=prepare(declaredDocumentSet('Planned',['spec','plan']));
  assert.equal(result.decision,'hold');
  assert.deepEqual(result.ruleIds,['cooperative.documents']);
 });
-test('bounded plan-only committed set is assignable',()=>{
- const result=prepare(preparedDocumentSet('Bounded',['plan']));
+test('planned plan-only committed set is assignable',()=>{
+ const result=prepare(preparedDocumentSet('Planned',['plan']));
  assert.equal(result.decision,'allow',result.reason);
  assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
 });
@@ -188,8 +188,8 @@ test('architectural intent with plan-only set is held',()=>{
  assert.equal(result.decision,'hold');
  assert.deepEqual(result.ruleIds,['cooperative.documents']);
 });
-test('bounded intent with spec and plan set is held',()=>{
- const result=prepare(preparedDocumentSet('Bounded',['spec','plan']));
+test('planned intent with spec and plan set is held',()=>{
+ const result=prepare(preparedDocumentSet('Planned',['spec','plan']));
  assert.equal(result.decision,'hold');
  assert.deepEqual(result.ruleIds,['cooperative.documents']);
 });

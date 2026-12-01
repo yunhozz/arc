@@ -117,12 +117,12 @@ test('rejects Codex markers hidden in a multiline description instead of root in
 });
 
 
-test('rendered planner profiles require a reviewed spec and one combined approval', async () => {
+test('rendered planner profiles require an approved spec and separate spec and plan approvals', async () => {
   const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
   const targets = registry.targets.filter(({ path }) => path.endsWith('/agents/arc-planner.md'));
   assert.equal(targets.length, 4);
-  const removed = ['Required written-spec approval precedes', 'obtains written-spec approval', 'After written-spec approval'];
+  const removed = ['Required written-spec approval precedes', 'obtains written-spec approval', 'After written-spec approval', 'one combined approval'];
   for (const { path } of targets) {
     const installed = installedTemplate(path);
     const rendered = renderAgentProfile(installed.path, installed.bytes, registry).toString();
@@ -139,10 +139,11 @@ test('rendered architect profiles omit obsolete design-question wording', async 
     const installed = installedTemplate(path);
     const rendered = renderAgentProfile(installed.path, installed.bytes, registry).toString();
     assert.ok(!rendered.includes('and focused questions'), `${path} retains obsolete design questions wording`);
+    assert.ok(!rendered.includes('without a separate spec approval'), `${path} retains obsolete spec approval wording`);
   }
 });
 
-test('tester steps add failure evidence to step 3 and intermittent reporting after the isolated rerun rule', async () => {
+test('tester steps preserve run rules, failure evidence and intermittent reporting order', async () => {
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
   const lines = fragmentText(registry, 'tester.verification-steps').split('\n');
   const step = (n) => lines.find((line) => line.startsWith(`${n}. `));
@@ -154,6 +155,8 @@ test('tester steps add failure evidence to step 3 and intermittent reporting aft
       end = start + pinText(id).length;
     }
   };
+  order(step(1), ['RP-839', 'RP-944', 'RP-945']);
+  order(step(2), ['RP-540', 'RP-946', 'RP-949', 'RP-859', 'RP-947', 'RP-948']);
   order(step(3), ['RP-816', 'RP-817']);
   order(step(5), ['RP-488', 'RP-818', 'RP-819']);
 });

@@ -62,7 +62,7 @@
           "reader": "orchestrator"
         },
         {
-          "heading": "Design path and plan depth",
+          "heading": "Design flow and plan depth",
           "destination": "planning",
           "reader": "orchestrator"
         },
@@ -149,7 +149,7 @@
           "reader": "orchestrator"
         },
         {
-          "heading": "Design path and plan depth",
+          "heading": "Design flow and plan depth",
           "destination": "planning",
           "reader": "orchestrator"
         },
@@ -172,14 +172,14 @@
     }
   },
   "protected": {
-    "shared/skill/runtime/evaluate.mjs": "cc99832a6c57ef7030d288573f4e95f1ba99e3ed2d9c93fb27b9ceb26c2dfb8d",
+    "shared/skill/runtime/evaluate.mjs": "813aa7ed3c2311b99e9fb12c88fd716f5820641963e4aad04abc0161fd3994f1",
     "shared/skill/runtime/identity.mjs": "b6d70d3ef59fa55b27650f4549cdb63c63ffb5ace988947ae0537d20fb8a0728",
-    "shared/skill/runtime/operations.mjs": "fc812f69b6c626e474c23366bd8e8067201b3c1e8f078abe0d171281261489c3",
-    "shared/skill/runtime/schema.mjs": "cece68b75209ed5db379931689b2e702ee14be1bfce678313297715ec2a5fe00",
-    "lib/runtime/evaluate.mjs": "cc99832a6c57ef7030d288573f4e95f1ba99e3ed2d9c93fb27b9ceb26c2dfb8d",
+    "shared/skill/runtime/operations.mjs": "63ae1845c2f446e9122234ed1e7eb24a066e578f38ff509e97d11d0f934a1e76",
+    "shared/skill/runtime/schema.mjs": "edc3608d3d9a2c6911ec6da5436a4d7ba7e2eb2623b7170dfef7e1e50591363f",
+    "lib/runtime/evaluate.mjs": "813aa7ed3c2311b99e9fb12c88fd716f5820641963e4aad04abc0161fd3994f1",
     "lib/runtime/identity.mjs": "b6d70d3ef59fa55b27650f4549cdb63c63ffb5ace988947ae0537d20fb8a0728",
-    "lib/runtime/operations.mjs": "fc812f69b6c626e474c23366bd8e8067201b3c1e8f078abe0d171281261489c3",
-    "lib/runtime/schema.mjs": "cece68b75209ed5db379931689b2e702ee14be1bfce678313297715ec2a5fe00",
+    "lib/runtime/operations.mjs": "63ae1845c2f446e9122234ed1e7eb24a066e578f38ff509e97d11d0f934a1e76",
+    "lib/runtime/schema.mjs": "edc3608d3d9a2c6911ec6da5436a4d7ba7e2eb2623b7170dfef7e1e50591363f",
     "claude/skill/models.toml": "4c8745e4dfd626cc188a19b938db0d0bb2b519677a2a73aab293bf1153c8af24",
     "shared/skill/runtime/adapters/claude.mjs": "99a2edbbb4993307f99adc4a606fd965398eb312f01bbd49a616d2f232a7213e",
     "shared/skill/runtime/adapters/codex.mjs": "71e3bc40ab39cb6bf675e8c9d3fd172ae1206b03e69e47ff62a283b7c250e6f0",
@@ -187,12 +187,12 @@
     "shared/skill/runtime/gate.mjs": "4c62d2d2f527493d57c3a95311c940fda53213137ebb4a775f6c5c93b80b3465",
     "shared/skill/runtime/git-evidence.mjs": "2de888990180b689ac1877ad6bb212c072012d95ec3dc73d9cf3a4d7a757d074",
     "shared/skill/runtime/git-query.mjs": "494470cf70121ddac8d716586b0c05b1f0977f3eada8c0323ed34dc157b0db8e",
-    "shared/skill/runtime/role-policy.json": "f51be24b2e65c1cf8282babc89a91be0741cfbf6c4903c0b7efef620b6fc65db",
+    "shared/skill/runtime/role-policy.json": "2f606215ae17c23cc293d18a8dca199b87a7d776408503f49184d74867966037",
     "shared/skill/runtime/store.mjs": "4622d5be1be3da5f186bc1ee308c61293dd51078576024e164775dfb99f38c12",
     "codex/skill/models.toml": "06a8ebbf16409949a0055093a1b4df419b4b2b101b7659965f4750d51ec85731",
     "lib/cli/progress.mjs": "a575a94adc9461a7c5c051983b47d1a40a88fb8ee90fa469041cd99165cbb80f",
     "lib/cli/root.mjs": "bbae86550419539d65bd126ed56a65693d127f91c14124514f4113d3dc291cd2",
-    "lib/policy/role-policy.json": "f51be24b2e65c1cf8282babc89a91be0741cfbf6c4903c0b7efef620b6fc65db",
+    "lib/policy/role-policy.json": "2f606215ae17c23cc293d18a8dca199b87a7d776408503f49184d74867966037",
     "lib/runtime/adapters/claude.mjs": "99a2edbbb4993307f99adc4a606fd965398eb312f01bbd49a616d2f232a7213e",
     "lib/runtime/adapters/codex.mjs": "71e3bc40ab39cb6bf675e8c9d3fd172ae1206b03e69e47ff62a283b7c250e6f0",
     "lib/runtime/capabilities.mjs": "548e78bcfc01b6c3c46ba5698414f9faafcfcf73f9e9e0c24c41420343b40239",
