@@ -433,7 +433,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the plan approval that covers the approved spec and every plan, and spec approval alone permits none; after plan approval, record the spec and every plan in one planning-document commit. Planned work commits its approved plans in one planning-document commit. Plan-less paths commit their own approved document set.",
+      "text": "Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the plan approval that covers the current spec, including any attached spec diff, and every plan, and spec approval alone permits none; after plan approval, record the spec and every plan in one planning-document commit. Planned work commits its approved plans in one planning-document commit. Plan-less paths commit their own approved document set.",
       "origin": [
         "tests/node/instruction-layout.test.mjs:126",
         "tests/test_arc_policy.py:1721"
@@ -488,7 +488,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed and user-approved spec's path, version and SHA-256 and its spec approval reference; Planned plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs. The spec receives its own approval before plan drafting, and the plans receive a separate plan approval.",
+      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed and user-approved spec's path, version and SHA-256 and its spec approval reference (after a post-approval spec change, the current spec version and SHA-256 with its pending spec diff); Planned plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs. The spec receives its own approval before plan drafting, and the plans receive a separate plan approval.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:98"
       ]
@@ -3152,7 +3152,7 @@
         "codex",
         "claude"
       ],
-      "text": "Sequential drafting (R0): Assign the fresh plan Planner only after the Architect (spec author) returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, the user approved that spec under R1, and the approved spec's path, version and SHA-256 and its spec approval reference are fixed and cited in the plan brief.",
+      "text": "Sequential drafting (R0): Assign the fresh plan Planner only after the Architect (spec author) returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, the user approved that spec under R1, and the approved spec's path, version and SHA-256 and its spec approval reference are fixed and cited in the plan brief; a plan Planner assigned after a spec change under R3 also receives the current spec version and SHA-256 with its pending spec diff.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3320,7 +3320,7 @@
         "codex",
         "claude"
       ],
-      "text": "After plan approval, make one planning-document commit for the approved spec and every approved plan under [handoff-prep](handoff-prep.md#planning-document-commit).",
+      "text": "After plan approval, make one planning-document commit for the current spec and every approved plan under [handoff-prep](handoff-prep.md#planning-document-commit).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3411,7 +3411,7 @@
         "codex",
         "claude"
       ],
-      "text": "The reviewed Architectural spec takes its own approval before dependent planning; the plan approval then covers the approved spec, any attached spec diff and every plan.",
+      "text": "The reviewed Architectural spec takes its own approval before dependent planning; the plan approval then covers the current spec (its approved version plus any attached spec diff) and every plan.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:96",
         "tests/node/fixtures/instruction-contracts.json:215",
@@ -3470,7 +3470,7 @@
         "codex",
         "claude"
       ],
-      "text": "Complete means every required document written and approved (Architectural: spec approval, then plan approval covering the approved spec and every plan; Planned: plan approval) and no unresolved decision requiring another document.",
+      "text": "Complete means every required document written and approved (Architectural: spec approval, then plan approval covering the current spec, including any attached spec diff, and every plan; Planned: plan approval) and no unresolved decision requiring another document.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:103",
         "tests/node/fixtures/instruction-contracts.json:222"
@@ -5325,7 +5325,7 @@
         "gemini",
         "grok"
       ],
-      "text": "1. Sequential drafting (R0): Assign the fresh plan Planner only after the Architect (spec author) returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, the user approved that spec under R1, and the approved spec's path, version and SHA-256 and its spec approval reference are fixed and cited in the plan brief. NEVER draft a plan early or dispatch the Architect for the spec and the Planner for the plan in parallel. Request no other approval between the spec and plan stages.",
+      "text": "1. Sequential drafting (R0): Assign the fresh plan Planner only after the Architect (spec author) returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, the user approved that spec under R1, and the approved spec's path, version and SHA-256 and its spec approval reference are fixed and cited in the plan brief; a plan Planner assigned after a spec change under R3 also receives the current spec version and SHA-256 with its pending spec diff. NEVER draft a plan early or dispatch the Architect for the spec and the Planner for the plan in parallel. Request no other approval between the spec and plan stages.",
       "origin": [
         "tests/test_arc_policy.py:1642",
         "tests/test_arc_policy.py:1677"
@@ -5389,7 +5389,7 @@
         "gemini",
         "grok"
       ],
-      "text": "7. Commit and Implementer (R6): Before plan approval, commit no planning document and start no Implementer; spec approval alone authorizes neither. After plan approval, make one planning-document commit for the approved spec and every approved plan under [handoff-prep](handoff-prep.md#planning-document-commit).",
+      "text": "7. Commit and Implementer (R6): Before plan approval, commit no planning document and start no Implementer; spec approval alone authorizes neither. After plan approval, make one planning-document commit for the current spec and every approved plan under [handoff-prep](handoff-prep.md#planning-document-commit).",
       "origin": [
         "tests/test_arc_policy.py:1646",
         "tests/test_arc_policy.py:1677"
@@ -9559,7 +9559,7 @@
         "gemini",
         "grok"
       ],
-      "text": "plus saved document paths and approved versions (for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference),",
+      "text": "plus saved document paths and approved versions (for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference, and after a post-approval spec change under R3 also the current spec version and SHA-256 with its pending spec diff),",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9823,7 +9823,7 @@
         "gemini",
         "grok"
       ],
-      "text": "saved document paths and approved versions (for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference)",
+      "text": "saved document paths and approved versions (for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference, and after a post-approval spec change under R3 also the current spec version and SHA-256 with its pending spec diff)",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -11995,7 +11995,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed and user-approved spec's path, version and SHA-256 and its spec approval reference; Planned plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs.",
+      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed and user-approved spec's path, version and SHA-256 and its spec approval reference (after a post-approval spec change, the current spec version and SHA-256 with its pending spec diff); Planned plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs.",
       "origin": [
         "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
       ],
@@ -12055,7 +12055,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Reuse the same Architect instance only within the design/brainstorming stage while its role, context and source remain valid, except that on the Architectural path that Architect continues as the spec author after start confirmation through a spec-stage delta brief; use a fresh Planner instance for each plan stage, reusing it only for a budget-hold delta within that stage, and a fresh Architect for an Architectural spec stage when that Architect is unavailable or its role, context or source is no longer valid; each fresh instance's initial brief contains every required field, saved document paths and approved versions (for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference).",
+      "text": "Reuse the same Architect instance only within the design/brainstorming stage while its role, context and source remain valid, except that on the Architectural path that Architect continues as the spec author after start confirmation through a spec-stage delta brief; use a fresh Planner instance for each plan stage, reusing it only for a budget-hold delta within that stage, and a fresh Architect for an Architectural spec stage when that Architect is unavailable or its role, context or source is no longer valid; each fresh instance's initial brief contains every required field, saved document paths and approved versions (for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference, and after a post-approval spec change under R3 also the current spec version and SHA-256 with its pending spec diff).",
       "origin": [
         "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
       ],
@@ -13832,7 +13832,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Before requesting plan approval, verify spec↔plan consistency: every spec requirement and acceptance criterion maps to plan tasks or final verification, and the plan cites the approved spec version and SHA-256.",
+      "text": "Before requesting plan approval, verify spec↔plan consistency: every spec requirement and acceptance criterion maps to plan tasks or final verification, and the plan cites the current spec version and SHA-256, which is the approved version unless a spec diff under R3 is attached.",
       "origin": [
         "tests/node/rule-pins.test.mjs:70"
       ]

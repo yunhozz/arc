@@ -392,8 +392,64 @@ git status --porcelain
 | Step | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
 | T1 (Step 0–4) | 수락 | 8ad6196d (resume 3회: 보조 스크립트 오류, golden 범위 확인, RP-663·RP-829 pin 규칙 적용) | 94c6db78 (task, AC1–AC6 proven, Node 398/399 skip 1, Python 196) | 이 커밋 |
+| T2 (G1–G10) | 수락 | 25483a3a (G1–G8, resume 1회: 보조 스크립트 오류) → 95c38b58 (v1.2 개정으로 교체, G9–G10) | — (최종 Reviewer 수정 루프, Reviewer ba4b0b96 재확인 2회 승인) | 이 커밋 |
 
 ---
+
+## T2 최종 Reviewer F1 반영: spec 승인 뒤 변경 시 "현재 spec" 표현 통일 (v1.1)
+
+**선행 조건:** T1 커밋 `c208060a`, plan v1.1 승인. 최종 Reviewer 수정 루프이므로 Implementer → 같은 최종 Reviewer 재확인 순서로 진행합니다. Tester는 다시 배정하지 않습니다. 수정은 Reviewer 재확인이 끝날 때까지 커밋하지 않습니다.
+
+**목표:** 승인 뒤 spec이 바뀐 경우(R3, D2) plan이 인용하고 plan 승인이 덮는 대상을 "현재 spec(spec diff가 없으면 승인된 버전)"으로 통일합니다. 일반 흐름(approved = current)의 의미는 바뀌지 않습니다.
+
+**편집 허용 파일 (정확한 목록)**
+
+- `{claude,codex,gemini,grok}/skill/references/planning.md` (R1, R6, managed section은 생성기 결과)
+- `{claude,codex,gemini,grok}/skill/references/handoff-prep.md` (RP-033 문장만)
+- `shared/skill/references/planning-common.md` (L212, L214, L219만)
+- `lib/policy/role-policy.json`, `shared/skill/runtime/role-policy.json` (`[planning.planner-brief]` 한 구절만, shared는 생성기 결과)
+- `lib/prompts/agent-fragments.json` (L50 planner 문장만)
+- `tests/node/fixtures/rule-pins.json`, `tests/node/fixtures/instruction-contracts.json`(role-policy 해시 2개만), `tests/node/fixtures/installed-layout-golden.json`, `tests/node/plan.test.mjs`(`renderingBaseline`만)
+- `MANIFEST.sha256`
+
+**문구 변경표** (old는 현재 HEAD `c208060a`의 정확한 부분 문자열. 4개 플랫폼 사본은 각 파일에서 한 곳씩 일치해야 합니다.)
+
+| ID | 위치 | old | new | pin |
+|---|---|---|---|---|
+| G1 | 4개 `planning.md` R1 | `and the plan cites the approved spec version and SHA-256.` | `and the plan cites the current spec version and SHA-256, which is the approved version unless a spec diff under R3 is attached.` | RP-951 |
+| G2 | 4개 `planning.md` R6 | `make one planning-document commit for the approved spec and every approved plan` | `make one planning-document commit for the current spec and every approved plan` | RP-237, RP-382 |
+| G3 | `planning-common.md` L212 | `the approved spec path/version/SHA-256, its review evidence and spec approval reference;` | `the approved spec path/version/SHA-256 (after a spec change under R3, the current spec version with its pending spec diff), its review evidence and spec approval reference;` | 없음 |
+| G4 | `planning-common.md` L214 | `the plan approval then covers the approved spec, any attached spec diff and every plan.` | `the plan approval then covers the current spec (its approved version plus any attached spec diff) and every plan.` | RP-243 |
+| G5 | `planning-common.md` L219 | `then plan approval covering the approved spec and every plan;` | `then plan approval covering the current spec, including any attached spec diff, and every plan;` | RP-247 |
+| G6 | 4개 `handoff-prep.md` L60 | `before the plan approval that covers the approved spec and every plan,` | `before the plan approval that covers the current spec, including any attached spec diff, and every plan,` | RP-033 |
+| G7 | `agent-fragments.json` L50 | `user-approved spec's path, version and SHA-256 and its spec approval reference;` | `user-approved spec's path, version and SHA-256 and its spec approval reference (after a post-approval spec change, the current spec version and SHA-256 with its pending spec diff);` | RP-037, RP-829 |
+| G8 | `role-policy.json` `[planning.planner-brief]` | `then obtain a separate plan approval covering the approved spec and the plans.` | `then obtain a separate plan approval covering the current spec, including any spec diff made after its approval, and the plans.` | 해당 pin이 있으면 같은 규칙 |
+
+- pin 갱신 규칙은 T1 Step 0과 같습니다. 바꾼 old 문자열을 `text`에 포함한 pin은 ID를 유지하고 해당 부분만 고칩니다. 표 밖의 pin이 걸리면 갱신하고 ID를 보고합니다.
+- G8은 "For design and brainstorming" 뒤에 있는지 확인하고, 앞에 있으면 `role-policy.test.mjs:291-294` 금지 패턴이 생기지 않는지 확인합니다.
+- 재생성: T1 Global Constraints의 재생성 순서 1–6을 그대로 따릅니다. golden diff는 설치된 `planning.md`, `planning-common.md`, `handoff-prep.md`, `skills/arc/runtime/role-policy.json`, planner 프로필에만 나와야 합니다.
+
+**v1.2 추가 (최종 Reviewer 재확인 N1): spec 변경 뒤 Planner를 다시 배정할 때 brief 필수 항목**
+
+- 편집 허용 파일에 `shared/skill/references/coordination-common.md`(L79 괄호만)를 추가합니다. `planning-common.md`는 L52 괄호도 허용합니다.
+- 이미 적용된 G1–G8 미커밋 변경은 유지하고, 그 위에 아래 G9–G10을 적용합니다.
+
+| ID | 위치 | old | new | pin |
+|---|---|---|---|---|
+| G9 | `planning-common.md` L52, `coordination-common.md` L79, `role-policy.json` 두 사본 `[planning.planner-brief]` (4개 `planning.md` managed section은 생성기 결과) | `(for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference)` | `(for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference, and after a post-approval spec change under R3 also the current spec version and SHA-256 with its pending spec diff)` | RP-660, RP-679, RP-833 |
+| G10 | 4개 `planning.md` R0 | `the approved spec's path, version and SHA-256 and its spec approval reference are fixed and cited in the plan brief.` | `the approved spec's path, version and SHA-256 and its spec approval reference are fixed and cited in the plan brief; a plan Planner assigned after a spec change under R3 also receives the current spec version and SHA-256 with its pending spec diff.` | RP-225, RP-378 |
+
+- golden diff 허용 범위에 설치된 `coordination-common.md`를 추가합니다.
+
+**확인 (Implementer 실행)**
+
+- T1의 "Tester 명령" 목록 전체, `git diff --check`
+- 4개 플랫폼 승인 절 바이트 동일성
+- `git diff --stat -- lib/runtime shared/skill/runtime ':!shared/skill/runtime/role-policy.json'` 출력이 비어 있음
+
+**보류 조건:** T1과 같습니다. 그리고 변경표 밖의 문장을 바꿔야 하면 보류합니다.
+
+**커밋 메시지 (Reviewer 재확인 후):** `fix(skill): 승인 뒤 spec 변경 시 plan 승인 대상을 현재 spec으로 명시`
 
 ## 의존과 준비 기록
 
@@ -476,3 +532,5 @@ git status --porcelain
 | Version | Approval time | Classification | Affected tasks | Reason |
 |---|---|---|---|---|
 | v1 | 2026-12-01 16:33 +0900 | initial | T1 | 최초 승인 (approved sha256 e922ba5c5fb59a1856ba5505591537f4f76d19ba7332a9cd46f939d39301c80a; 이 행은 승인 기록) |
+| v1.1 | 2026-12-01 17:01 +0900 | contract (Reviewer correction) | T2 (new) | 최종 Reviewer F1 반영: spec 승인 뒤 변경 시 plan 인용·승인 대상을 현재 spec으로 통일 (approved sha256 9e9f53595694ffd087f7c2adc052db20b10795b56a1057ed577f626fd1ca1113) |
+| v1.2 | 2026-12-01 17:08 +0900 | contract (Reviewer correction) | T2 | 최종 Reviewer 재확인 N1 반영: spec 변경 뒤 Planner brief에 현재 spec 버전·diff 포함 (G9–G10, approved sha256 ac9a530cb31e408ff969cb7e3495f214802bb2d302fd2a97398aa19407ed9785) |
