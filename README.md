@@ -36,14 +36,32 @@ See [platform home requirements](docs/harness-operation.md#what-arc-installs).
 ![Standalone example with the Orchestrator assigning roles on one platform](docs/images/mode-standalone.svg)
 ![Mixed example with the Orchestrator assigning roles across four platforms](docs/images/mode-mixed.svg)
 
-Before work starts, the Orchestrator classifies each request into one of seven difficulty levels, from Lookup to Architectural, and briefs the level and its basis. See [workflow contracts](docs/harness-operation.md#workflow-contracts) for the levels and for approval, handoff, and verification rules.
+### Difficulty levels
+
+Before work starts, the Orchestrator classifies each request into one of
+seven levels and briefs the level and its basis.
+
+![Difficulty levels](docs/images/difficulty-levels.svg)
+
+| Level | Fits when | Flow |
+|---|---|---|
+| L0 Lookup | A question or research, with no file edits | Answer directly or route to a Scouter |
+| L1 Spike | A feasibility or behavior probe with a definable question and method; no product changes kept | Approve the question and method → probe → report; reclassify any follow-up implementation |
+| L2 Direct | One small, low-risk change that passes the direct-path checks | The Orchestrator edits directly |
+| L3 Small | One change unit and one verification path, with no open decisions, dependent stages, shared state or ordering concerns. Excludes security, permissions, public interfaces and data loss or migration | Briefing agreement approves scope → fresh Implementer with TDD → fresh Tester; Reviewer if risk requires |
+| L4 Scoped | Only open decisions, or Small's excluded security, permissions or data-loss concerns, rule out Small | Architect drafts a short design → design approval → Implementer |
+| L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or several verification paths | Short design → plan → plan approval |
+| L6 Architectural | Several tasks must share a new contract, or the work changes a stored data format, a migration or a public interface | Confirm the start → spec → plan → approve the spec and plan together |
+
+When no level's conditions all hold, the level is L5 Planned. See [workflow
+contracts](docs/harness-operation.md#workflow-contracts) for entry conditions and approval, handoff, and verification rules.
 
 ## Manage ARC
 
 | Command or menu | Action |
 |---|---|
 | `arc` → Configure | Set role platforms, models, efforts, hosts, Run mode, language, and subagent limits. Select Apply to publish. |
-| `arc` → Status | Check installed platforms, settings, diagnostics, and version. Select Upgrade when available. |
+| `arc` → Status | Check installed platforms, settings, diagnostics, and version. Select Upgrade to update and reapply the current configuration. See [upgrade and downgrade](docs/harness-operation.md#upgrade-and-downgrade) · [legacy migration](docs/harness-operation.md#legacy-migration). |
 | `arc` → Uninstall | Confirm removal of one platform or select Everything (incl. CLI). |
 
 ## Models and language
@@ -73,10 +91,6 @@ Run `arc watch` in an interactive terminal. Choose a Git worktree or watch the c
 Codex hosts ask for escalation approval on every runtime call, including native calls. Start Grok hosts with `grok --permission-mode default` and choose `Allow once` for each runtime call.
 
 See [execution support](docs/harness-operation.md#execution-support) for host approvals and Desktop holds, and [bridge tool access](docs/harness-operation.md#bridge-tool-access) for permissions and limits.
-
-## Upgrade
-
-Select Status → Upgrade to update and reapply the current configuration. See [upgrade and downgrade](docs/harness-operation.md#upgrade-and-downgrade) for recovery and [legacy migration](docs/harness-operation.md#legacy-migration) for older Mixed installations.
 
 ## Guides
 
