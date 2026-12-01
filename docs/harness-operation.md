@@ -51,7 +51,7 @@ Install, routing publication, and routing locks reject symlinked platform homes 
 
 ### Install, update, remove
 
-Run `npm install --global @yunhozz/arc` then `arc`, or use `npx --yes @yunhozz/arc`. See [Install](../README.md#install) for Node.js 22+, npm, Git, network, and OS support (macOS 13+ or Linux glibc 2.28+, arm64 or x64). Management and watch require interactive input and output, including watch with `--json`. `arc --help`, `arc --version`, and `arc watch --help` work without a terminal.
+Run `npm install --global @yunhozz/arc` then `arc`, or use `npx --yes @yunhozz/arc`. See [Install](../README.md#install) for requirements. Management and watch require interactive input and output, including watch with `--json`. `arc --help`, `arc --version`, and `arc watch --help` work without a terminal.
 
 | Operation or mode | Action and confirmation |
 |---|---|
@@ -64,6 +64,8 @@ Run `npm install --global @yunhozz/arc` then `arc`, or use `npx --yes @yunhozz/a
 | Global settings | Skipping global changes preserves existing instructions and settings. Claude Code writes the concurrency limit in `settings.json.env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Codex config supports wait and concurrency settings. |
 | Recovery | Check reported residual paths. A rollback label alone provides no evidence of cleanup or backup. |
 
+Apply distinguishes newly installed platforms from platforms whose settings were updated.
+
 ```text
 ✨ ARC installed for Claude.
 🔧 Settings applied to Codex.
@@ -74,7 +76,7 @@ Restart ARC to check.
 
 | Situation | Action |
 | --- | --- |
-| Upgrade | Status → Upgrade reapplies the current configuration through the Configure → Apply path, once for Mixed or once for each installed standalone platform. It overwrites edits to managed global instructions and native concurrency settings. |
+| Upgrade | Status → Upgrade reapplies the current configuration through the Configure → Apply path, once for Mixed or once for each installed standalone platform. On success, it applies the current ARC configuration to ARC-managed global instructions and native concurrency settings, overwriting edits within the managed scope. |
 | Reapplication held, interrupted, or unknown, or first npx upgrade from 0.4.6 or earlier | Use Configure → Apply. If the state is unknown, inspect the reported paths before retrying. |
 | Native concurrency drift | Automatic reapplication holds only when the request omits a concurrency limit and the existing native value differs from the platform's saved ARC limit. For example, it omits the limit when Mixed participants have different saved values. If held, select the limit explicitly in Configure before Apply. |
 | Downgrade from Full Auto | Switch to Supervised and Apply first. Older CLIs read v2 `settings.toml` as incomplete. After downgrading, run Configure in the older version to restore its composite layout. |
@@ -166,11 +168,11 @@ See [Bridge contracts](#bridge-contracts) for gate outcomes and target rules.
 
 ### Working alongside a running bridge
 
-Protect the active checkout and its refs while a bridge for that worktree is `starting`, `running`, or `unknown`.
+The Orchestrator makes no commit, branch move, or other ref change in a worktree while a bridge dispatch whose workspace is that worktree is `starting`, `running`, or `unknown`.
 
 | Allowed | Avoid |
 |---|---|
-| If you commit in the dispatch worktree yourself, make only fast-forward commits on its current branch, within `allowedPaths` for Implementer and for Tester with non-empty `allowedPaths`. | The Orchestrator makes no commit, branch move, or other ref change there. Avoid amending, rebasing, resetting, switching branches, or writing `.git/config`, including via `git push -u`. |
+| If you commit in the dispatch worktree yourself, make only fast-forward commits on its current branch, within `allowedPaths` for Implementer and for Tester with non-empty `allowedPaths`. | Avoid amending, rebasing, resetting, switching branches, or writing `.git/config`, including via `git push -u`. |
 | Use a linked worktree to isolate bridge work. | Avoid saving host permission rules in the dispatch checkout. Claude Code's “don't ask again” can change `.claude/settings.local.json` and fail the dispatch as `permission_violation_observed`. |
 
 ### Watch
@@ -229,6 +231,7 @@ Messages and turn lifecycle
 | TURN | Turn start |
 | THINK | Reasoning |
 | END | Turn end |
+| FAIL | Turn failure |
 
 Commands, file changes, and tools
 
@@ -250,7 +253,6 @@ Dispatch, decisions, and other events
 | SPAWN | Agent creation |
 | DISPATCH | Routing dispatch |
 | APPROVE | Approval |
-| FAIL | Turn failure |
 | ERROR | Error |
 | NOTICE | Notice |
 | SETTINGS | Settings |
@@ -449,20 +451,19 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 - **File watching** — Node's recursive `fs.watch` failed with `EMFILE` (B9). The `polling` preset leaves direct Node calls unaffected. For process inspection, see M7 and C12 (B8).
 - **Chrome CDP** — MI-A confirmed local pages and screenshots, and denied file reads in home and `~/Library`. `file:///etc/hosts` was readable. The sandbox limits outbound network traffic to localhost. In real Chrome, R-1 and N1 confirmed external connections are blocked in both the default context and a context with changed proxy settings. N1 measured Unix socket connections and DNS denial with a dummy socket and `getaddrinfo` under `sandbox-exec` with the same rules; Chrome's own DNS queries were not observed. Access to host sockets such as Docker is forbidden. WebRTC paths need separate measurement. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port. `--use-mock-keychain` avoids hangs on keychain access.
 
+- **Playwright** — Without a host-global package, MI-B could not verify per-browser isolation, `~/Library` reads or `file://` access. The Chromium, Firefox and WebKit services are all `held`. Connections can fail when the Playwright client and server versions differ.
+- **AC9 component live checks** — Claude and Codex Testers confirmed the `services.json` endpoint, CDP `/json/version`, localhost pages and screenshots, blocked external connections, and blocked reads of `~/.gitconfig`. The harness called scratch and host directory cleanup directly and also passed `ARC_*` to Claude as process env. A live check of a full supervisor dispatch follows merge and install, per the user's decision.
+- **Read-role reporting and scope** — Claude roles without Bash report shell-dependent checks as unverified. Grok read roles rely on role instructions and post-run change detection.
+
 **Host service recovery**
 
 | Step or condition | Behavior |
 |---|---|
-| `cancel` or `observe` transitions to `unknown` | Verify the records bound to the dispatch and segment. Before signaling, check the same process list again to confirm the supervisor is gone. |
+| `cancel`, or an `observe` transition to `unknown` | Verify the records bound to the dispatch and segment. Before signaling, check the same process list again to confirm the supervisor is gone. |
 | `EPERM` while waiting for the service group | Wait until the exit-confirmation deadline. |
 | Copying evidence | Check for quarantine residue first. If `evidence/` exists, copy to a separate `evidence-recovery-*`. A retry compares the recovery copy with current evidence. |
 | Role CLI group remains, quarantine residue exists, or copying or comparison cannot finish | Hold deletion of scratch and hostDir and return `hostServiceRecovery: "warning"`. |
 | Services ready but startup recovery record could not be written | Continue normal run and exit cleanup. The result's `toolAccess.hostServiceRecovery` records `"warning"`. |
-
-- **Playwright** — Without a host-global package, MI-B could not verify per-browser isolation, `~/Library` reads or `file://` access. The Chromium, Firefox and WebKit services are all `held`. Connections can fail when the Playwright client and server versions differ.
-- **AC9 component live checks** — Claude and Codex Testers confirmed the `services.json` endpoint, CDP `/json/version`, localhost pages and screenshots, blocked external connections, and blocked reads of `~/.gitconfig`. The harness called scratch and host directory cleanup directly and also passed `ARC_*` to Claude as process env. A live check of a full supervisor dispatch follows merge and install, per the user's decision.
-
-- **Read-role reporting and scope** — Claude roles without Bash report shell-dependent checks as unverified. Grok read roles rely on role instructions and post-run change detection.
 
 ### Maintenance and source map
 

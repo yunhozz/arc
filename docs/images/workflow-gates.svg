@@ -27,7 +27,7 @@
     <rect x="400" y="78" width="320" height="70" rx="14" class="card"/>
     <text x="560" y="121" class="label compact-label">Orchestrator classifies</text>
     <rect x="760" y="78" width="320" height="70" rx="14" class="card approval"/>
-    <text x="920" y="110" class="label compact-label">◆ Documents for the level</text>
+    <text x="920" y="110" class="label compact-label">◆ Approval for the level</text>
     <text x="920" y="134" class="detail">As required</text>
 
     <rect x="760" y="207" width="320" height="76" rx="14" class="card"/>

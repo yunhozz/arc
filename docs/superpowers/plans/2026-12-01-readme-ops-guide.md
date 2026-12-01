@@ -337,8 +337,8 @@ node scripts/update-manifest.mjs --check > <log-dir>/t2-manifest.log 2>&1
 |---|---|---|---|---|---|---|
 | T1 | 수락 | b731a44d (bridge) | 522cee49 (task) | AC1–AC8 proven (AC5 렌더링은 호스트 확인) | 이 커밋 | 419→483줄, 단어 6,960→6,827 |
 | T2 | 수락 | f7620719 (bridge) | 7a54e828 (task) | AC1–AC7 proven (AC4 렌더링은 호스트 확인, 그림 한 줄 배치 재작성) | 이 커밋 | 관련 테스트 154 pass |
-| 최종 Tester | 대기 | — | final | — | — | 기록은 정본 기록에 남긴다 |
-| 최종 Reviewer | 대기 | — | — | — | — | — |
+| 최종 Tester | 완료 | — | 67046d71 (final) | F1–F4 proven (contract 34 pass, manifest·role-policy·parity, S1–S5) | — | — |
+| 최종 Reviewer | 승인 가능 | 6e8f5f17 (수정) | — | F1–F4·N1–N4·Q1 해결 | 이 커밋 | 사용자 "전부 반영" |
 
 ## 작성자 판단
 

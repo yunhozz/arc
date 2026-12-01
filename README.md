@@ -53,7 +53,7 @@ seven levels and briefs the level and its basis.
 | L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or several verification paths | Short design → plan → plan approval |
 | L6 Architectural | Several tasks must share a new contract, or the work changes a stored data format, a migration or a public interface | Confirm the start → spec → plan → approve the spec and plan together |
 
-When no level's conditions all hold, the level is L5 Planned. See [workflow
+Choose the first level whose conditions all hold. When no level's conditions all hold, the level is L5 Planned. See [workflow
 contracts](docs/harness-operation.md#workflow-contracts) for entry conditions and approval, handoff, and verification rules.
 
 ## Manage ARC
