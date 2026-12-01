@@ -130,14 +130,14 @@ No other message is added or changed (J9).
 | 86 | Bounded keeps its design approval; Spike, the direct path (F1–F8), Small and non-behavior paths are unchanged. | Scoped and Planned keep their design approval; Spike, Direct (F1–F8), Small and non-behavior docs/config work are unchanged. |
 | 90 | The Bounded short design uses its Approaches section | The Scoped or Planned short design uses its Approaches section |
 | 96 | Bounded short designs, Spike, the direct path (F1–F8) and Small have no builder check. | Scoped and Planned short designs, Spike, Direct (F1–F8) and Small have no builder check. |
-| 109 | `Bounded` names no level; … only with a plan document (L5). | Rule text names levels. The runtime `planningDepth` value `Planned` marks L5 Planned and `Architectural` marks L6 Architectural; workflow state stored before this change with `Bounded` is read as `Planned`, and new input MUST NOT use `Bounded`. |
+| 109 | `Bounded` names no level; … only with a plan document (L5). | Rule text names levels. The runtime `planningDepth` value `Planned` marks L5 Planned and `Architectural` marks L6 Architectural; workflow state stored with the legacy value `Bounded` is read as `Planned`, and new input MUST NOT use `Bounded`. |
 | 145 | level, design path, plan depth or verification strength | level, plan depth or verification strength |
 | 164 | `## Design path and plan depth` | `## Design flow and plan depth` (anchor id `design-path-and-plan-depth` unchanged) |
 | 166 | not design paths/plan approval | not the level or plan approval |
 | 166 | Bounded/omission is not low risk | Scoped, Planned or plan omission is not low risk |
 | 168 | Architect proposes context/path/options/…; Orchestrator selects path, integrates | Architect proposes context/level/options/…; Orchestrator selects the level, integrates (SJ4) |
 | 169 | For Bounded work, Architect drafts the short design | For Scoped and Planned work, Architect drafts the short design |
-| 170 | separately from files/LOC/Bounded label | separately from files/LOC/Scoped–Planned label |
+| 170 | separately from files/LOC/Bounded label | separately from files/LOC/Scoped/Planned labels |
 | 170 | Bounded skips only for one change unit | Skip the plan (Scoped) only for one change unit |
 | 170 | Otherwise require a plan. | Otherwise require a plan (Planned). |
 | 171 | the difficulty level, design path, depth and risk judgments | the difficulty level, plan depth and risk judgments |
@@ -186,7 +186,7 @@ Platform files (the same edit in each of `claude`, `codex`, `gemini`, `grok`):
 | `skill/references/planning.md:42` | Bounded short designs carry | Scoped and Planned short designs carry |
 | `skill/references/planning.md:46` | the Bounded plan approval request | the Planned plan approval request |
 | `skill/references/planning.md:132` | managed role-policy section | regenerated from `role-policy.json` |
-| `skill/references/handoff-prep.md:60` | Bounded plan-required paths commit | Planned paths commit |
+| `skill/references/handoff-prep.md:60` | Bounded plan-required paths commit | Planned work commits |
 
 `lib/prompts/agent-fragments.json`:
 
@@ -215,7 +215,7 @@ Platform files (the same edit in each of `claude`, `codex`, `gemini`, `grok`):
 
 | Old | New |
 |---|---|
-| `` `Bounded` is the internal umbrella term for Scoped and Planned. The runtime depth value `Bounded` is used only with a plan document (L5). `` | `` The runtime `planningDepth` value is `Planned` (L5) or `Architectural` (L6); workflow state recorded before this change as `Bounded` is read as `Planned`. `` |
+| `` `Bounded` is the internal umbrella term for Scoped and Planned. The runtime depth value `Bounded` is used only with a plan document (L5). `` | `` The runtime `planningDepth` value is `Planned` (L5) or `Architectural` (L6); workflow state stored with the legacy value `Bounded` is read as `Planned`. `` |
 
 Completeness check: after T2, a search for `Bounded` outside `lib/runtime/**`, `shared/skill/runtime/**`, runtime tests, `docs/superpowers/**` and the negative-assertion list in `tests/test_arc_policy.py:881-885` finds only the legacy sentences (`planning-common.md:109`, `docs/harness-operation.md:279`). A search for `design path`, `Spike/Bounded` and `path-change approval` in rule text finds none.
 
@@ -345,3 +345,10 @@ Risk is significant (runtime public value): a fresh Tester per task, and a final
 | SJ7 | L4 omission phrase | "Scoped (plan-omission) eligibility" | "Scoped eligibility" (loses the omission meaning) | Three locations |
 
 Builder check (Orchestrator, during save and review; performed because this spec defines a value contract shared by several runtime modules and the rule text): every depth use point was rechecked against `lib/runtime` at `96ef4f8a` (`schema.mjs:39-49,71,83`, `cooperative-schema.mjs:9,32,59,76`, `evaluate.mjs:71,91,93,117,230`, `target-preparation.mjs:52-54`, `store.mjs:55`, `cooperative.mjs:221`, `bootstrap.mjs:34`, `gate.mjs:37`). The workflow-state write guard sits beside the existing legacy-operation check (`schema.mjs:49`) and uses the same `legacyOperationsFrom` argument already passed by `store.mjs:55`. Nothing important left.
+
+## Revision History
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-01 12:09 +09:00 (combined spec+plan approval, committed in 3e2907f4) | initial | T1, T2 | Initial reviewed spec (includes the Orchestrator correction of the `build:native` description before approval) |
+| v2 | 2026-12-01 14:23 +09:00 (user answer "전부 반영" to the final Reviewer findings) | wording correction (no rule meaning change) | T2 (final Reviewer follow-up) | F1: handoff-prep:60 New → "Planned work commits" ("Planned paths" also means planned relative paths elsewhere); N1: 170 New → "Scoped/Planned labels"; N2: legacy sentences drop "before this change"; N3: `['Bounded']` added to `invalidPlanningDepths` (C1.2/C1.5a test gap) |

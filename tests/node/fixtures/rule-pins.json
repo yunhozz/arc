@@ -433,7 +433,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the one combined spec+plan approval; after it, record the spec and every plan in one planning-document commit. Planned paths commit their approved plans in one planning-document commit. Plan-less paths commit their own approved document set.",
+      "text": "Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the one combined spec+plan approval; after it, record the spec and every plan in one planning-document commit. Planned work commits its approved plans in one planning-document commit. Plan-less paths commit their own approved document set.",
       "origin": [
         "tests/node/instruction-layout.test.mjs:126",
         "tests/test_arc_policy.py:1721"
@@ -2928,7 +2928,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Assess plan depth after design approval (Architectural: start confirmation) and before Implementer, separately from files/LOC/Scoped–Planned label.",
+      "text": "Assess plan depth after design approval (Architectural: start confirmation) and before Implementer, separately from files/LOC/Scoped/Planned labels.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208",
@@ -13421,7 +13421,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Rule text names levels. The runtime `planningDepth` value `Planned` marks L5 Planned and `Architectural` marks L6 Architectural; workflow state stored before this change with `Bounded` is read as `Planned`, and new input MUST NOT use `Bounded`.",
+      "text": "Rule text names levels. The runtime `planningDepth` value `Planned` marks L5 Planned and `Architectural` marks L6 Architectural; workflow state stored with the legacy value `Bounded` is read as `Planned`, and new input MUST NOT use `Bounded`.",
       "origin": [
         "shared/skill/references/planning-common.md:109"
       ]

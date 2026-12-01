@@ -20,7 +20,7 @@ async function fixture(t){
 const record=(id,revision,evidence={kind:'note',messageRef:'message:1',data:{text:'observed'}})=>({requestId:id,expectedRevision:revision,actor:{id:'operator'},evidence});
 async function start(t){const f=await fixture(t);assert.equal(typeof bootstrap.initializeCooperativeWorkflow,'function','bootstrap service must be implemented');await bootstrap.initializeCooperativeWorkflow(f.args);return f;}
 
-const invalidPlanningDepths=['bounded','Small',1,null,''];
+const invalidPlanningDepths=['bounded','Small',1,null,'',['Bounded']];
 test('init rejects invalid planningDepth before writing state',async t=>{
  const f=await fixture(t);
  for(const planningDepth of invalidPlanningDepths){

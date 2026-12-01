@@ -12,16 +12,7 @@
 
 **Tech Stack:** Node ≥22 ESM(`node:test`), Python `unittest`, JSON fixture, 생성 스크립트(`scripts/*.mjs`)
 
-**Spec:** `docs/superpowers/specs/2026-12-01-level-remnant-cleanup-design.md`(SHA-256 `c75b61aeab5c7ba869c804644ece62e86220a67425e25b1a6738f079389337ed`)
-
-## 개정 이력
-
-| 버전 | 일자 | 내용 |
-|---|---|---|
-| v1 | 2026-12-01 | 첫 완전 초안(Planner). spec reviewed draft 기준. 작성자 판단 PJ1–PJ8 |
-| v1.1 | 2026-12-01 | Orchestrator 검토 개정: `build:native` 조건부 실행(PJ3). spec의 재생성 명령·C2.3 문구 정정과 일치 |
-| v1.2 | 2026-12-01 | 실행 중 개정(Orchestrator): T1 허용 파일에 `tests/node/runtime-versions.test.mjs`(`baselineHash`), T2 허용 파일에 `tests/node/plan.test.mjs`(`renderingBaseline`) 추가. 둘 다 런타임 바이트·정책 문구 변경 시 갱신되는 기존 해시 pin이며 이전 작업에서 확인된 소비자. 새 규칙 없음. 사용자 결정 "T1·T2에 포함": base(3e2907f4)의 기존 실패 5건(219f92b4가 golden·`renderingBaseline`을 갱신하지 않음)도 T1 golden 갱신(런타임 외 항목 허용, 기준선 실패분에 한함)과 T2 `renderingBaseline` 갱신에서 함께 맞춤. native-readdir 2건은 호스트 SDK 링커 환경 문제로 범위 밖 |
-| v1.3 | 2026-12-01 | 실행 중 개정(Orchestrator): 호스트 전체 회귀에서 `instruction-layout.test.mjs`의 `protected` 해시 검사(런타임 파일 바이트 고정) 신규 실패 확인 → T1 허용 파일에 `tests/node/fixtures/instruction-contracts.json`(`protected` 런타임 해시 값만) 추가. 새 규칙 없음 |
+**Spec:** `docs/superpowers/specs/2026-12-01-level-remnant-cleanup-design.md` (current version: spec "Revision History")
 
 ## 실행 대상
 
@@ -492,8 +483,8 @@ git status --porcelain
 | T0 기준선 | 완료 | — | bridge(baseline): Python 218/218; Node 미완(샌드박스) → 호스트 @3e2907f4 3850건 중 7 실패 | 기록 | — | 기존 실패: golden 1, renderingBaseline 4(219f92b4), native-readdir 2(환경) |
 | T1 | 수락 | 572e02ec → c3915dbf(교체: resume로 허용 경로 확장 불가) | 88a95505 (task) 전 기준 proven, 재검 proven | 수락 | (이 커밋) | 호스트 전체: 신규 실패 1(protected 해시) 수정 후 해소, golden 기존 실패 해소 |
 | T2 | 수락 | 8aa17480 | 1e37d6ef (task) 전 기준 proven | 수락 | (이 커밋) | 호스트 전체: 3864건 중 실패 2(native-readdir 환경)뿐, renderingBaseline 기존 실패 해소 |
-| 최종 Tester | 대기 | — | — (final) | — | — | — |
-| 최종 Reviewer | 대기 | — | — | — | — | — |
+| 최종 Tester | 완료 | — | 3c4f2cb3 (final): F2–F4 proven, F1/F5 호스트 증거 보완 | 통과 | — | 샌드박스 skip 12건은 호스트 전체 실행으로 확인 |
+| 최종 Reviewer | 승인 가능 | 1645e437(수정) | — | approvable | (이 커밋) | 비차단 F1, N1–N5, R1, R2 반영(사용자 "전부 반영"), Q1 처리 |
 
 ## 작성자 판단
 
@@ -507,3 +498,12 @@ git status --porcelain
 | PJ6 | `canonicalPlanningDepth`와 `planningDocumentKinds` 단위 테스트는 `runtime-evaluate.test.mjs`에 둠 | 이미 schema와 operations 소비 테스트가 있는 파일. 새 테스트 파일을 만들지 않음 |
 | PJ7 | `invalidPlanningDepths` 목록에 `'Bounded'`를 넣지 않고 별도 테스트로 둠 | 그 목록은 저장 상태 거부 검사(61–63)에도 쓰이는데, 저장 `Bounded`는 허용해야 함 |
 | PJ8 | Python 명령은 `python3 -B -m unittest discover -s tests -p 'test_*.py' -v` | 저장소 선례(A4). 기본 패턴이 helper 모듈을 제외하도록 패턴을 명시함 |
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-01 12:09 +09:00 (spec+plan 결합 승인, 3e2907f4 커밋) | 최초 | T0, T1, T2 | Planner 첫 완전 초안(PJ1–PJ8)과 승인 전 Orchestrator 검토 개정(`build:native` 조건부 실행) |
+| v1.2 | 처리 방식: 2026-12-01 사용자 "T1·T2에 포함". 허용 파일 추가: 2026-12-01 14:31 +0900 사용자 "승인"(T1·T2 실행 후 승인) | 허용 파일 보강(해시 pin) | T1, T2 | T1에 `tests/node/runtime-versions.test.mjs`(`baselineHash`), T2에 `tests/node/plan.test.mjs`(`renderingBaseline`) 추가. 기존 실패 5건(219f92b4)을 T1 golden·T2 `renderingBaseline` 갱신에서 함께 해소. native-readdir 2건은 환경 문제로 범위 밖 |
+| v1.3 | 2026-12-01 14:31 +0900 사용자 "승인"(T1 커밋 77ff7239 이후 승인) | 허용 파일 보강(해시 pin) | T1 | 호스트 전체 회귀의 신규 실패(`protected` 런타임 해시) → T1에 `tests/node/fixtures/instruction-contracts.json`(`protected` 값만) 추가 |
+| v1.4 | 2026-12-01 14:31 +0900 사용자 "승인" | 기록 정정 | — | 개정 이력을 규정 형식으로 정리해 문서 끝으로 이동, spec SHA 고정 제거(spec v2 개정 반영), 최종 단계 진행 기록 |
