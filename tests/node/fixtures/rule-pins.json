@@ -418,7 +418,7 @@
         "claude",
         "codex"
       ],
-      "text": "Before classifying a small-task, plan-omission, or TDD exception, read the full conditions for the initial fast judgment: [handoff](references/handoff.md#orchestrator-direct-path-for-small-tasks) `Orchestrator direct path for small tasks`, [planning](references/planning.md#authorization-and-scope) `Authorization and scope` and [planning](references/planning.md#design-path-and-plan-depth) `Design path and plan depth`, and [verification](references/verification.md#risk-scaled-execution) `Risk-scaled execution`.",
+      "text": "Before classifying a small-task, plan-omission, or TDD exception, read the full conditions for the initial fast judgment: [handoff](references/handoff.md#orchestrator-direct-path-for-small-tasks) `Orchestrator direct path for small tasks`, [planning](references/planning.md#authorization-and-scope) `Authorization and scope` and [planning](references/planning.md#design-path-and-plan-depth) `Design flow and plan depth`, and [verification](references/verification.md#risk-scaled-execution) `Risk-scaled execution`.",
       "origin": [
         "tests/node/instruction-layout.test.mjs:95"
       ]
@@ -433,7 +433,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the one combined spec+plan approval; after it, record the spec and every plan in one planning-document commit. Bounded plan-required paths commit their approved plans in one planning-document commit. Plan-less paths commit their own approved document set.",
+      "text": "Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the one combined spec+plan approval; after it, record the spec and every plan in one planning-document commit. Planned paths commit their approved plans in one planning-document commit. Plan-less paths commit their own approved document set.",
       "origin": [
         "tests/node/instruction-layout.test.mjs:126",
         "tests/test_arc_policy.py:1721"
@@ -488,7 +488,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; Bounded plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs. The spec and plans receive one combined approval.",
+      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; Planned plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs. The spec and plans receive one combined approval.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:98"
       ]
@@ -533,7 +533,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Converse through Orchestrator under planning.md's design conversation: each response is exactly one of one question, 2–3 approaches with a recommendation and a selection question, one design section with a confirmation question, or the final design (on the Architectural path, the start summary) with context, Spike/Bounded/Architectural path, options, tradeoffs, criteria and assumptions. Split each response into a user message, which Orchestrator relays unchanged, and Orchestrator notes. Ask one question at a time only when the answer changes the outcome and is not already answered; otherwise state your judgment and reason. Ask an open question about the user's reason before offering options. Only when no choice is open, one reasonable approach exists and the reason the others do not fit fits in one line, the first response MAY be a short design for approval (Architectural: a short start summary); when the user says to proceed, stop asking and list the remaining author judgments. Each call carries a new user answer, relayed verbatim with any Orchestrator interpretation marked, or new evidence; without progress, return the blocked criterion, observed facts and needed decision as a hold. The same Architect continues while role, context and source remain valid; conversation responses use no correction opportunity, and only the final design receives Orchestrator's one consolidated correction. Before the final design or Architectural start summary, build a decision inventory classifying each item as user decision, author judgment or already answered, mark every file or contract change or no change (reason) without ambiguous scope wording, and attach the author-judgment list.",
+      "text": "Converse through Orchestrator under planning.md's design conversation: each response is exactly one of one question, 2–3 approaches with a recommendation and a selection question, one design section with a confirmation question, or the final design (on the Architectural path, the start summary) with context, difficulty level, options, tradeoffs, criteria and assumptions. Split each response into a user message, which Orchestrator relays unchanged, and Orchestrator notes. Ask one question at a time only when the answer changes the outcome and is not already answered; otherwise state your judgment and reason. Ask an open question about the user's reason before offering options. Only when no choice is open, one reasonable approach exists and the reason the others do not fit fits in one line, the first response MAY be a short design for approval (Architectural: a short start summary); when the user says to proceed, stop asking and list the remaining author judgments. Each call carries a new user answer, relayed verbatim with any Orchestrator interpretation marked, or new evidence; without progress, return the blocked criterion, observed facts and needed decision as a hold. The same Architect continues while role, context and source remain valid; conversation responses use no correction opportunity, and only the final design receives Orchestrator's one consolidated correction. Before the final design or Architectural start summary, build a decision inventory classifying each item as user decision, author judgment or already answered, mark every file or contract change or no change (reason) without ambiguous scope wording, and attach the author-judgment list.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:115"
       ]
@@ -2767,7 +2767,7 @@
         "codex",
         "claude"
       ],
-      "text": "Risk controls checks/review, not design paths/plan approval, except Direct's low-risk requirement (F4) and Small's excluded areas.",
+      "text": "Risk controls checks/review, not the level or plan approval, except Direct's low-risk requirement (F4) and Small's excluded areas.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -2781,7 +2781,7 @@
         "codex",
         "claude"
       ],
-      "text": "Bounded/omission is not low risk; Architectural adds no Tester/Reviewer at every stage.",
+      "text": "Scoped, Planned or plan omission is not low risk; Architectural adds no Tester/Reviewer at every stage.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -2823,7 +2823,7 @@
         "codex",
         "claude"
       ],
-      "text": "Architect proposes context/path/options/tradeoffs/criteria/assumptions/questions; Orchestrator selects path, integrates, announces scope, routes revisions and obtains approval.",
+      "text": "Architect proposes context/level/options/tradeoffs/criteria/assumptions/questions; Orchestrator selects the level, integrates, announces scope, routes revisions and obtains approval.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208",
@@ -2880,7 +2880,7 @@
         "codex",
         "claude"
       ],
-      "text": "For Bounded work, Architect drafts the short design and Orchestrator obtains design approval before assigning a fresh Planner for any required plan or an Implementer for execution. Direct edits use an approved scope record.",
+      "text": "For Scoped and Planned work, Architect drafts the short design and Orchestrator obtains design approval before assigning a fresh Planner for any required plan or an Implementer for execution. Direct edits use an approved scope record.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -2928,7 +2928,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Assess plan depth after design approval (Architectural: start confirmation) and before Implementer, separately from files/LOC/Bounded label.",
+      "text": "Assess plan depth after design approval (Architectural: start confirmation) and before Implementer, separately from files/LOC/Scoped–Planned label.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208",
@@ -2962,7 +2962,7 @@
         "codex",
         "claude"
       ],
-      "text": "Bounded skips only for one change unit (U1, U4 and U5 under [difficulty levels](#difficulty-levels)), no dependent stages/cross-component shared state/lifecycle/integration-order concerns and one verification path.",
+      "text": "Skip the plan (Scoped) only for one change unit (U1, U4 and U5 under [difficulty levels](#difficulty-levels)), no dependent stages/cross-component shared state/lifecycle/integration-order concerns and one verification path.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -2976,7 +2976,7 @@
         "codex",
         "claude"
       ],
-      "text": "Otherwise require a plan.",
+      "text": "Otherwise require a plan (Planned).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3008,7 +3008,7 @@
         "codex",
         "claude"
       ],
-      "text": "Record dependencies/depth reasons; also post the difficulty level, design path, depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.",
+      "text": "Record dependencies/depth reasons; also post the difficulty level, plan depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208"
@@ -3065,7 +3065,7 @@
         "codex",
         "claude"
       ],
-      "text": "Bounded has no spec stage, spec approval or spec-necessity record.",
+      "text": "Scoped and Planned have no spec stage, spec approval or spec-necessity record.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208",
@@ -3080,7 +3080,7 @@
         "codex",
         "claude"
       ],
-      "text": "If Bounded work appears to need a spec-level document, DO NOT write one inside Bounded: reassess the design path as Architectural, inform the user and obtain the path-change approval required by existing rules before dependent drafting.",
+      "text": "If Scoped or Planned work appears to need a spec-level document, DO NOT write one at that level: reclassify the level as Architectural, inform the user and obtain the level-change approval required by existing rules before dependent drafting.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:89",
         "tests/node/fixtures/instruction-contracts.json:208",
@@ -3470,7 +3470,7 @@
         "codex",
         "claude"
       ],
-      "text": "Complete means every required document written and approved (Architectural: one combined spec+plan approval; Bounded: plan approval) and no unresolved decision requiring another document.",
+      "text": "Complete means every required document written and approved (Architectural: one combined spec+plan approval; Planned: plan approval) and no unresolved decision requiring another document.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:103",
         "tests/node/fixtures/instruction-contracts.json:222"
@@ -3528,7 +3528,7 @@
         "codex",
         "claude"
       ],
-      "text": "Add no spec duty to Spike/plan-skip/non-behavior paths.",
+      "text": "Add no spec duty to Spike, Scoped or non-behavior docs/config work.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:103",
         "tests/node/fixtures/instruction-contracts.json:222",
@@ -3543,7 +3543,7 @@
         "codex",
         "claude"
       ],
-      "text": "Order: initial design approval → explicit target and source snapshot → first required draft/self-review → focused preparation gate → actual preparation/comparison → save/review/revision → Architectural: dependent plan drafting/save/review/revision → spec↔plan consistency check → one combined approval; Bounded: plan approval → full set → verify existing commits/batch remaining approvals → final Git → Implementer.",
+      "text": "Order: initial design approval → explicit target and source snapshot → first required draft/self-review → focused preparation gate → actual preparation/comparison → save/review/revision → Architectural: dependent plan drafting/save/review/revision → spec↔plan consistency check → one combined approval; Planned: plan approval → full set → verify existing commits/batch remaining approvals → final Git → Implementer.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:103",
         "tests/node/fixtures/instruction-contracts.json:222",
@@ -5279,7 +5279,7 @@
         "claude",
         "codex"
       ],
-      "text": "4. Record dependencies/depth reasons; also post the difficulty level, design path, depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.",
+      "text": "4. Record dependencies/depth reasons; also post the difficulty level, plan depth and risk judgments in the SKILL.md Pre-action gate record and the difficulty briefing below it.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:38"
       ]
@@ -5309,7 +5309,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Bounded has no spec stage, spec approval or spec-necessity record. If Bounded work appears to need a spec-level document, DO NOT write one inside Bounded: reassess the design path as Architectural, inform the user and obtain the path-change approval required by existing rules before dependent drafting. Required plans alone imply no written spec.",
+      "text": "Scoped and Planned have no spec stage, spec approval or spec-necessity record. If Scoped or Planned work appears to need a spec-level document, DO NOT write one at that level: reclassify the level as Architectural, inform the user and obtain the level-change approval required by existing rules before dependent drafting. Required plans alone imply no written spec.",
       "origin": [
         "tests/test_arc_policy.py:1634",
         "tests/test_arc_policy.py:1677"
@@ -5453,7 +5453,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Bounded keeps its design approval; Spike, the direct path (F1–F8), Small and non-behavior paths are unchanged.",
+      "text": "Scoped and Planned keep their design approval; Spike, Direct (F1–F8), Small and non-behavior docs/config work are unchanged.",
       "origin": [
         "tests/test_arc_policy.py:1877",
         "tests/test_arc_policy.py:1931"
@@ -9199,7 +9199,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Hold, obtain the applicable design approval (Bounded; Architectural records the new decision in the revised spec) and document approvals below",
+      "text": "Hold, obtain the applicable design approval (Scoped or Planned; Architectural records the new decision in the revised spec) and document approvals below",
       "origin": [
         "tests/test_arc_policy.py:1940"
       ]
@@ -9304,7 +9304,7 @@
         "gemini",
         "grok"
       ],
-      "text": "1. Decision inventory: before returning the final design or Architectural start summary, Architect lists what spec and plan drafting MUST decide, such as changed files, data formats, table notation, tests and generated artifacts, and classifies each item as a user decision (asked in the conversation; the answer is recorded in the design, or for Architectural in the start summary and then the spec), an author judgment (a minor item that does not change the deliverable; record \"my judgment\" and the reason) or already answered (cite the existing source or conversation). Bounded short designs carry a proportional inventory of a few lines; the per-file scope notation stays mandatory.",
+      "text": "1. Decision inventory: before returning the final design or Architectural start summary, Architect lists what spec and plan drafting MUST decide, such as changed files, data formats, table notation, tests and generated artifacts, and classifies each item as a user decision (asked in the conversation; the answer is recorded in the design, or for Architectural in the start summary and then the spec), an author judgment (a minor item that does not change the deliverable; record \"my judgment\" and the reason) or already answered (cite the existing source or conversation). Scoped and Planned short designs carry a proportional inventory of a few lines; the per-file scope notation stays mandatory.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9514,7 +9514,7 @@
         "gemini",
         "grok"
       ],
-      "text": "These rules apply to feature/design/behavior design and brainstorming. Spike, the direct path (F1–F8), Small and non-behavior paths keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.",
+      "text": "These rules apply to feature/design/behavior design and brainstorming. Spike, Direct (F1–F8), Small and non-behavior docs/config work keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9589,7 +9589,7 @@
         "gemini",
         "grok"
       ],
-      "text": "5. Approval attachments: the Architectural [combined approval](#architectural-combined-approval) request attaches the complete author-judgment lists of the spec and every plan, and the Bounded plan approval request attaches the author judgments made since design approval. The approval unit is unchanged.",
+      "text": "5. Approval attachments: the Architectural [combined approval](#architectural-combined-approval) request attaches the complete author-judgment lists of the spec and every plan, and the Planned plan approval request attaches the author judgments made since design approval. The approval unit is unchanged.",
       "origin": [
         "tests/test_arc_policy.py:1796"
       ]
@@ -9709,7 +9709,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Support is `plan` mode with the Architectural spec+plan or Bounded plan-only set, not no-plan/omission.",
+      "text": "Support is `plan` mode with the Architectural spec+plan or Planned plan-only set, not no-plan/omission.",
       "origin": [
         "tests/test_arc_policy.py:1735"
       ]
@@ -9724,7 +9724,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Verify the approved planning-document docs-only commit (Architectural spec/plan; Bounded plan)",
+      "text": "Verify the approved planning-document docs-only commit (Architectural spec/plan; Planned plan)",
       "origin": [
         "tests/test_arc_policy.py:1733"
       ]
@@ -9739,7 +9739,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`documents` is exactly the prepared document set (spec/plan for Architectural, plan for Bounded) with ",
+      "text": "`documents` is exactly the prepared document set (spec/plan for Architectural, plan for Planned) with ",
       "origin": [
         "tests/test_arc_policy.py:1734"
       ]
@@ -9754,7 +9754,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Document staging/commit also verifies the full set, applicable approvals (Architectural combined spec+plan approval; Bounded plan approval)/versions/dependencies and actual index.",
+      "text": "Document staging/commit also verifies the full set, applicable approvals (Architectural combined spec+plan approval; Planned plan approval)/versions/dependencies and actual index.",
       "origin": [
         "tests/test_arc_policy.py:1720"
       ]
@@ -11950,7 +11950,7 @@
         "gemini",
         "grok"
       ],
-      "text": "NEVER draft a plan; a fresh Planner drafts every plan after the spec is saved and reviewed, or after Bounded design approval.",
+      "text": "NEVER draft a plan; a fresh Planner drafts every plan after the spec is saved and reviewed, or after Planned design approval.",
       "origin": [
         "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
       ],
@@ -11995,7 +11995,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; Bounded plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs.",
+      "text": "Architectural plan drafting requires the saved, Orchestrator-reviewed spec's path, version and SHA-256; Planned plan drafting requires the approved design; NEVER draft a plan before or in parallel with the spec, and NEVER draft designs, start summaries or specs.",
       "origin": [
         "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T1 Step 6"
       ],
@@ -12070,7 +12070,7 @@
         "gemini",
         "grok"
       ],
-      "text": "For Bounded work, Architect drafts the short design; obtain design approval before a fresh Planner drafts any required plan.",
+      "text": "For Scoped and Planned work, Architect drafts the short design; obtain design approval before a fresh Planner drafts any required plan.",
       "origin": [
         "docs/superpowers/plans/2026-11-28-architect-role-split.md:Task T2 Step 1"
       ],
@@ -12835,7 +12835,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Before drafting-role dispatch, evaluate F1–F8 direct-path eligibility, Small eligibility (difficulty levels) and Bounded plan-omission eligibility independently.",
+      "text": "Before drafting-role dispatch, evaluate F1–F8 direct-path eligibility, Small eligibility (difficulty levels) and Scoped (plan-omission) eligibility independently.",
       "origin": [
         "arc-difficulty-tiers:F-M2"
       ],
@@ -12970,7 +12970,7 @@
         "gemini",
         "grok"
       ],
-      "text": "DO NOT send a drafting brief that requires a complete spec before the open approach selection and start confirmation (Bounded: design approval), a finished document containing the approach comparison, or a design that assumes an approach the user has not selected.",
+      "text": "DO NOT send a drafting brief that requires a complete spec before the open approach selection and start confirmation (Scoped and Planned: design approval), a finished document containing the approach comparison, or a design that assumes an approach the user has not selected.",
       "origin": [
         "docs/superpowers/specs/2026-11-29-tui-watch-polish-design.md#B.4.3"
       ],
@@ -13225,7 +13225,7 @@
         "gemini",
         "grok"
       ],
-      "text": "**Task boundary gate:** Here a task means request-level work: all plans of one approved request, or one request without a plan. A task ends at its completion report (after acceptance and any commit) or at the user's explicit stop or closure. After that, a request that needs no edits, design or material research is answered as a simple question without gates. Any other request is a new task unless every follow-up-fix condition FU1–FU6 under [planning](references/planning.md#authorization-and-scope) is proven; an unverified condition makes it a new task. A new task starts from the entry gates as if in a new session: re-read this SKILL.md and the references its triggers require, run `routing-status` when the routing marker exists, post a new Pre-action gate record, classify difficulty from the start, request an explicit execution-target choice when the Execution-target gate triggers and assign fresh roles when assigned. It inherits none of the previous task's level, design path, plan depth, role order or instances, target choice, approvals or verification strength; the previous target MAY appear as one preparation option only.",
+      "text": "**Task boundary gate:** Here a task means request-level work: all plans of one approved request, or one request without a plan. A task ends at its completion report (after acceptance and any commit) or at the user's explicit stop or closure. After that, a request that needs no edits, design or material research is answered as a simple question without gates. Any other request is a new task unless every follow-up-fix condition FU1–FU6 under [planning](references/planning.md#authorization-and-scope) is proven; an unverified condition makes it a new task. A new task starts from the entry gates as if in a new session: re-read this SKILL.md and the references its triggers require, run `routing-status` when the routing marker exists, post a new Pre-action gate record, classify difficulty from the start, request an explicit execution-target choice when the Execution-target gate triggers and assign fresh roles when assigned. It inherits none of the previous task's level, plan depth, role order or instances, target choice, approvals or verification strength; the previous target MAY appear as one preparation option only.",
       "origin": [
         "task-boundary-gate implementer brief#T1"
       ],
@@ -13360,7 +13360,7 @@
         "gemini",
         "grok"
       ],
-      "text": "6. Classify every new task from item 1; never carry over a previous task's level, design path, plan depth or verification strength. A follow-up fix under [task boundary](#task-boundary) classifies the fix alone.",
+      "text": "6. Classify every new task from item 1; never carry over a previous task's level, plan depth or verification strength. A follow-up fix under [task boundary](#task-boundary) classifies the fix alone.",
       "origin": [
         "task-boundary-gate implementer brief#T3"
       ],
@@ -13410,6 +13410,186 @@
         "task-boundary-gate implementer brief#A4"
       ],
       "category": "approval"
+    },
+    {
+      "id": "RP-924",
+      "category": "permission",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Rule text names levels. The runtime `planningDepth` value `Planned` marks L5 Planned and `Architectural` marks L6 Architectural; workflow state stored before this change with `Bounded` is read as `Planned`, and new input MUST NOT use `Bounded`.",
+      "origin": [
+        "shared/skill/references/planning-common.md:109"
+      ]
+    },
+    {
+      "id": "RP-925",
+      "category": "permission",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`Planned` for Planned (plan-only) work",
+      "origin": [
+        "shared/skill/references/planning-common.md:280"
+      ]
+    },
+    {
+      "id": "RP-926",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Planned plans",
+      "origin": [
+        "shared/skill/references/planning-common.md:282"
+      ]
+    },
+    {
+      "id": "RP-927",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| Level | Approval/preparation |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-928",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| L0 Lookup | No edits; no approval or preparation |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-929",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| L1 Spike | Approve question/method/scope/criteria/constraints; no forced unknown-implementation docs. Implementer probes require handoff; read-only Orchestrator or drafting-role probes without Implementer do not trigger it |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-930",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| L2 Direct | Approved scope record under the [direct path](handoff.md#orchestrator-direct-path-for-small-tasks) and the same first-edit gates |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-931",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| L3 Small | Briefing agreement approves scope; record U1–U5 and the other Small conditions; no design/plan/spec. Target choice, then handoff with TDD and fresh Tester |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-932",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| L4 Scoped | Approve short design; record omission conditions. Complete approvals, target choice, actual docs or valid absence, then handoff |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-933",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| L5 Planned | Approve design and all required plans; no spec. Draft the first required plan before target preparation; complete set before batch/handoff |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-934",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| L6 Architectural | Start confirmation → reviewed written spec → all `writing-plans` plans → one combined spec+plan approval. First spec draft before target preparation; full set before batch/final checks/handoff |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-935",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| Non-behavior docs/config | Record scope/criteria/inapplicability. Preserve target/Git/docs-or-absence/handoff |",
+      "origin": [
+        "shared/skill/references/planning-common.md:227–234"
+      ]
     }
   ]
 }

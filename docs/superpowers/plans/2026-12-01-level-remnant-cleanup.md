@@ -491,7 +491,7 @@ git status --porcelain
 |---|---|---|---|---|---|---|
 | T0 기준선 | 완료 | — | bridge(baseline): Python 218/218; Node 미완(샌드박스) → 호스트 @3e2907f4 3850건 중 7 실패 | 기록 | — | 기존 실패: golden 1, renderingBaseline 4(219f92b4), native-readdir 2(환경) |
 | T1 | 수락 | 572e02ec → c3915dbf(교체: resume로 허용 경로 확장 불가) | 88a95505 (task) 전 기준 proven, 재검 proven | 수락 | (이 커밋) | 호스트 전체: 신규 실패 1(protected 해시) 수정 후 해소, golden 기존 실패 해소 |
-| T2 | 대기 | — | — (task) | — | — | — |
+| T2 | 수락 | 8aa17480 | 1e37d6ef (task) 전 기준 proven | 수락 | (이 커밋) | 호스트 전체: 3864건 중 실패 2(native-readdir 환경)뿐, renderingBaseline 기존 실패 해소 |
 | 최종 Tester | 대기 | — | — (final) | — | — | — |
 | 최종 Reviewer | 대기 | — | — | — | — | — |
 

@@ -502,7 +502,7 @@ class ClaudePayloadTests(unittest.TestCase):
 
     def test_claude_planning_reference_ports_paths_and_gates(self):
         text = self.read_claude('skill/references/planning.md')
-        self.assert_all(text, ('Spike', 'Bounded', 'Architectural', 'plan depth',
+        self.assert_all(text, ('Spike', 'Planned', 'Architectural', 'plan depth',
                                'Complete planning-document set',
                                'current checkout', '## Top-level plan tasks'))
         self.assertRegex(text, r'(?m)^## Evidence refresh\b')
@@ -650,7 +650,7 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
         for marker in ("initial design approval", "explicit target and source snapshot", "first required draft/self-review",
                        "focused preparation gate", "actual preparation/comparison", "save/review/revision",
                        "architectural: dependent plan drafting/save/review/revision", "spec↔plan consistency check",
-                       "one combined approval; bounded: plan approval", "full set",
+                       "one combined approval; planned: plan approval", "full set",
                        "verify existing commits/batch remaining approvals", "final git"):
             found = order.find(marker, cursor)
             self.assertGreaterEqual(found, cursor, marker)
@@ -686,7 +686,7 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
 
     def test_document_omissions_and_implementer_gate_remain(self):
         text = self.text("planning")
-        for phrase in ("spike", "bounded", "non-behavior"):
+        for phrase in ("spike", "scoped", "non-behavior"):
             self.assertIn(phrase, text)
         self.assertIn("## Implementer TDD and constraints", _effective("claude", "handoff").splitlines())
 

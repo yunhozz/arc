@@ -35,7 +35,7 @@ for (const platform of ['codex','claude']) {
  });
  test(`${platform} fast judgment reads initial sections and retains action gates`,()=>{
   const core=effectiveText(platform,'core');
-  for(const heading of ['Orchestrator direct path for small tasks','Authorization and scope','Design path and plan depth','Risk-scaled execution','Implementer TDD and constraints']) assert.ok(core.includes(heading),heading);
+  for(const heading of ['Orchestrator direct path for small tasks','Authorization and scope','Design flow and plan depth','Risk-scaled execution','Implementer TDD and constraints']) assert.ok(core.includes(heading),heading);
  });
  test(`${platform} maps task envelope into fixed brief fields`,()=>{
   const coordination=effectiveSection(platform,'coordination','## Context discipline and handoffs');

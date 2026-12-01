@@ -365,8 +365,8 @@ class ARCPreactionGateTests(unittest.TestCase):
             self.assertIn(field, gates)
         self.assertNotIn("required bounded spec", gates.lower())
         complete = _effective_section("codex", "planning", "## Complete planning-document set")
-        self.assertIn("| Bounded, plan required |", complete)
-        for row in ("Spike", "Bounded, plan skipped", "Non-behavior docs/config"):
+        self.assertIn("| L5 Planned |", complete)
+        for row in ("L1 Spike", "L4 Scoped", "Non-behavior docs/config"):
             with self.subTest(path=row):
                 self.assertIn(f"| {row} |", complete)
 
@@ -833,7 +833,7 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
         for marker in ("initial design approval", "explicit target and source snapshot", "first required draft/self-review",
                        "focused preparation gate", "actual preparation/comparison", "save/review/revision",
                        "architectural: dependent plan drafting/save/review/revision", "spec↔plan consistency check",
-                       "one combined approval; bounded: plan approval", "full set",
+                       "one combined approval; planned: plan approval", "full set",
                        "verify existing commits/batch remaining approvals", "final git"):
             found = order.find(marker, cursor)
             self.assertGreaterEqual(found, cursor, marker)
@@ -866,7 +866,7 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
 
     def test_document_omissions_and_implementer_gate_remain(self):
         text = " ".join(_effective("codex", "planning").lower().split())
-        for path in ("spike", "bounded", "non-behavior"):
+        for path in ("spike", "scoped", "non-behavior"):
             self.assertIn(path, text)
         self.assertIn("## Implementer TDD and constraints", _effective("codex", "handoff").splitlines())
 
