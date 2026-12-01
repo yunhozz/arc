@@ -113,13 +113,22 @@
   ```
   git grep -n -F -e 'for any other reason' -e 'Report the slowest files' -e 'test-reporter=tap' -e 'cannot be run to completion' -e 'from recorded prior run times' -- tests/node/fixtures/rule-pins.json lib/prompts/agent-fragments.json shared/skill/references/verification-common.md
   ```
-  이미 알려진 항목은 L16의 "Briefs MUST NOT split …" pin(`rule-pins.json:6640`)입니다. 나머지 문장도 pin되어 있는지 이 grep으로 확인합니다.
-- [ ] 현재 가장 큰 `RP-` 번호를 확인합니다. 새 pin은 그 다음 번호부터 씁니다. 관측한 범위는 RP-935 이상입니다.
+  이 grep은 여러 줄과 일치하는 것이 정상입니다(v1.1). 기존 pin의 처리는 아래 표로 확정되어 있으며, 이 표와 다른 일치가 나올 때만 보류합니다.
+
+  | pin | 처리 |
+  |---|---|
+  | RP-464 (L16 "Briefs MUST NOT split …") | `text`를 새 문장으로 고침 |
+  | RP-857 (verification L14 reporter 문장) | `text`를 새 reporter 괄호로 고침 |
+  | RP-859 (tester fragment reporter 문장) | `text`를 새 reporter 괄호로 고침 |
+  | RP-448 (L56 "Report the slowest files …") | 변경 없음. N8은 그 뒤에 붙음 |
+  | RP-466, RP-875 ("from recorded prior run times") | 변경 없음. N7은 RP-466 문장 뒤에 붙음 |
+  | RP-540, RP-541, RP-542, RP-543 (foreground 대기 블록) | 변경 없음. 이 블록은 Implementer와 Tester 프로필에서 바이트 그대로 유지되어야 함(`test-scope-contract.test.mjs:158-177`) |
+- [ ] 현재 가장 큰 `RP-` 번호는 RP-935입니다. 새 pin은 RP-936부터 씁니다.
 
 ### Step 1: pin과 테스트 먼저 수정 (RED)
 
 - [ ] `rule-pins.json`
-  - 아래 N1–N8은 `doc: "verification"`으로, F1–F5는 `doc: "agent:tester"`로 추가합니다.
+  - 아래 N1–N8은 `doc: "verification"`으로, F1–F6은 `doc: "agent:tester"`로 추가합니다(F6은 v1.2에서 명시).
   - `platforms`는 4개 모두로 둡니다.
   - `category`는 `role-boundary`로 둡니다. 금지 문장은 `prohibition`으로 둡니다.
   - `origin`은 새 단언이 있는 테스트 줄로 둡니다.
@@ -133,9 +142,9 @@
     - `**Full regression shards:**`: N7
     - `**Result comparison:**`: N8
   - `**Suite parallelism:**` 문단에 `'for any other reason'`이 없는지 확인합니다(AC4).
-  - 플랫폼마다 `renderPlatformProfile(platform,'tester')`의 `1. ` 줄에 F1과 F2가, `2. ` 줄에 F3–F5가 각각 한 번씩 나오는지 확인합니다(AC8).
-  - Tester가 아닌 5개 역할 프로필에는 F2–F5가 없는지 확인합니다.
-- [ ] `agent-fragments.test.mjs`: 145-159행과 같은 형태로 `order(step(1), [F1, F2])`와 `order(step(2), [F3, F4, F5])`를 추가합니다.
+  - 플랫폼마다 `renderPlatformProfile(platform,'tester')`의 `1. ` 줄에 F1과 F2가, `2. ` 줄에 F3–F6이 각각 한 번씩 나오는지 확인합니다(AC8).
+  - Tester가 아닌 5개 역할 프로필에는 F2–F6이 없는지 확인합니다.
+- [ ] `agent-fragments.test.mjs`: 145-159행과 같은 형태로 `order(step(1), [F1, F2])`와 `order(step(2), [F3, F6, F4, F5])` 또는 실제 문장 순서에 맞춘 순서를 추가합니다.
 - [ ] RED를 확인합니다. 새 단언과 새 pin만 실패해야 합니다.
   ```
   node --test --test-reporter=tap tests/node/test-scope-contract.test.mjs tests/node/agent-fragments.test.mjs tests/node/rule-pins.test.mjs > <TMPDIR>/t1-red.tap 2>&1
@@ -170,14 +179,13 @@
     - N8: `For each suite run, Tester also reports per-file durations, and Orchestrator records them with the slowest files and tests in the canonical handoff record as recorded prior run times.`
 - [ ] `agent-fragments.json`의 `tester.verification-steps`
   - **step 1**
-    - "report each selection and reason." 뒤에 F1을 넣습니다. F1은 N1과 같은 문장입니다.
-    - 병렬 실행 문장("…and report the reason.") 뒤에 F2를 넣습니다.
+    - step 1 줄의 맨 끝, 즉 마지막 문장 "In baseline mode, … classify no failure and edit nothing."(RP-839) 뒤에 F1과 F2를 차례로 넣습니다(v1.2). F1은 N1과 같은 문장입니다. 이 위치는 기존 pin(RP-483, RP-493, RP-494 등) 범위를 끊지 않습니다.
       - F2: `Split a suite command only into the time-limit chunks the brief lists: verify that they do not overlap and that their union equals the inventory, then run each as its own foreground command; never split a suite on your own.`
   - **step 2**
-    - "DO NOT detach … or an equivalent." 뒤에 F3을 넣습니다.
+    - RP-540 foreground 대기 블록("Run each command in the foreground. … as an instruction conflict.")은 한 글자도 바꾸지 않습니다(v1.1).
+    - 그 블록 바로 뒤에 F3과 F6을 차례로 넣습니다.
       - F3: `Waiting on a tool-managed session through its completion notification or by reading its output with the longest supported wait until an exit code counts as foreground.`
-    - 기존 문장 "If a command cannot be run to completion, … partial output and what remains unverified."를 아래 문장으로 바꿉니다. 이 문장이 pin되어 있으면 pin도 함께 고칩니다.
-      - `If a suite command's log file has not grown for the brief's no-progress limit (default 10 minutes), a tool's per-command time limit ends it, or it cannot otherwise be run to completion, stop it, confirm it has exited, then report an environment block with the command, elapsed time, the last completed test name, completed files, incomplete and not-run files against the brief's inventory, the log path, partial output and what remains unverified.`
+      - F6: `A suite command whose log file has not grown for the brief's no-progress limit (default 10 minutes), or that a tool's per-command time limit ends, cannot be run to completion; its environment block also names the last completed test name, the completed files, the incomplete and not-run files against the brief's inventory, and the log path.`
     - reporter 괄호를 `(Node `--test-reporter=tap`, pytest `--junitxml=<path>`, Go `go test -json`)`로 바꿉니다.
     - reporter 문장 뒤에 F4와 F5를 넣습니다.
       - F4: `Set the per-test or per-file timeout option and value the brief names; a test it ends is a failure under its own name.`
@@ -207,14 +215,14 @@
 
 | AC | 확인할 내용 |
 |---|---|
-| AC1 | N3, 그리고 step 2의 정체 문장이 있습니다. |
-| AC2 | N4, 그리고 step 2의 보고 항목이 있습니다. |
+| AC1 | N3과 F6이 있습니다. |
+| AC2 | N4와 F6이 있습니다. |
 | AC3 | N5와 F4가 있고, 예시가 2개 이상의 언어입니다. |
 | AC4 | 바뀐 L16 문장과 N6이 있고, `for any other reason`이 없으며, N7과 모순되지 않습니다. |
 | AC5 | N8, F5, N7이 있습니다. |
 | AC6 | N1과 F1이 있습니다. |
 | AC7 | N2와 F3이 있고, 플랫폼 이름이 없습니다. |
-| AC8 | 렌더링된 Tester 프로필 4개에 F1–F5가 있습니다(새 테스트로 확인). |
+| AC8 | 렌더링된 Tester 프로필 4개에 F1–F6이 있고, RP-540 블록이 그대로 한 번 나옵니다(새 테스트와 기존 테스트로 확인). |
 | AC9 | pin, golden, `renderingBaseline`, MANIFEST가 갱신되었고, 아래 검사가 모두 통과합니다. |
 | 범위 | 변경된 파일이 모두 허용 목록 안에 있습니다(`git status --porcelain`). |
 
@@ -263,7 +271,7 @@ git status --porcelain
 
 | Step | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
-| T1 | 대기 | | | |
+| T1 | 수락 (2026-12-01) | 1247b8fd (앞선 eb9d7291·e6cf843c는 Step 0 보류 후 v1.1·v1.2 개정으로 교체) | 8c58aac9: AC1–AC9 proven, Node 382/383 (1 skip), Python 196 | 이 커밋 |
 
 ---
 
@@ -471,4 +479,6 @@ Run rules (verification-common.md @<HEAD>, RP-<N2..N8>):
 
 | Version | Approval time | Classification | Affected tasks | Reason |
 |---|---|---|---|---|
-| v1 | 2026-12-01 15:20 +0900 | 첫 승인 | T1, 최종 검증 | Planner 초안, Orchestrator 저장 |
+| v1 | 2026-12-01 15:09 +0900 | 첫 승인 | T1, 최종 검증 | Planner 초안, Orchestrator 저장 |
+| v1.1 | 2026-12-01 15:13 +0900 | 실행 중 개정 | T1 | Step 0 보류(검색어 다중 일치)를 받아 기존 pin 처리를 표로 확정. Tester fragment의 기존 문장 교체가 RP-540 블록 동일성 테스트를 깨므로, 교체 대신 블록 뒤에 F6을 추가하는 방식으로 바꿈. 의미는 v1과 같음 |
+| v1.2 | 2026-12-01 15:15 +0900 | 실행 중 개정 | T1 | 두 번째 Implementer의 Step 0 보류: F1·F2 삽입 위치가 기존 pin RP-483, RP-493, RP-494를 끊음. F1·F2를 step 1 줄 끝(RP-839 뒤)으로 옮기고, F6을 Step 1 pin 목록에 명시. 문장과 의미는 그대로 |

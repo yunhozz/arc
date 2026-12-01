@@ -145,6 +145,44 @@ test('task mode forbids full regression and reverse dependency search', () => {
   }
 });
 
+test('bridge-safe run rules sit in their paragraphs on every platform', () => {
+  const paragraphs = [
+    ['**Task mode**', ['RP-936']],
+    ['**Command execution:**', ['RP-937', 'RP-938', 'RP-939', 'RP-940', 'RP-857']],
+    ['**Suite parallelism:**', ['RP-464', 'RP-941']],
+    ['**Full regression shards:**', ['RP-942']],
+    ['**Result comparison:**', ['RP-943']],
+  ];
+  const steps = [
+    ['1. ', ['RP-944', 'RP-945']],
+    ['2. ', ['RP-946', 'RP-947', 'RP-948', 'RP-949']],
+  ];
+  for (const platform of platforms) {
+    const scope = testScope(platform);
+    for (const [prefix, ids] of paragraphs) {
+      assertPhrases(findParagraph(scope, prefix), ids.map(pinText), `${platform} ${prefix}`);
+    }
+    assert.ok(!findParagraph(scope, '**Suite parallelism:**').includes('for any other reason'), platform);
+
+    const tester = renderPlatformProfile(platform, 'tester');
+    const lines = tester.split('\n');
+    for (const [prefix, ids] of steps) {
+      const line = lines.find(line => line.startsWith(prefix)) ?? '';
+      for (const id of ids) {
+        const phrase = pinText(id);
+        assertOccursOnce(line, phrase);
+        assertOccursOnce(tester, phrase);
+      }
+    }
+    for (const role of profileRoles.filter(role => role !== 'tester')) {
+      const profile = renderPlatformProfile(platform, role);
+      for (const id of ['RP-945', ...steps[1][1]]) {
+        assert.ok(!profile.includes(pinText(id)), `${platform} ${role} must omit ${id}`);
+      }
+    }
+  }
+});
+
 test('final mode lists four categories and affected tool conditions', () => {
   const expectedStructure = scopeStructure(platforms[0]);
   for (const platform of platforms) {
@@ -427,7 +465,7 @@ for (const platform of platforms) {
     const structuredResults = ['RP-446', 'RP-447', 'RP-448'].map(pinText).join(' ');
     assertOccursOnce(verification, structuredResults);
     const resultComparison = findParagraph(verification, '**Result comparison:**');
-    assert.ok(resultComparison.includes([pinText('RP-445'), structuredResults, pinText('RP-449')].join(' ')));
+    assert.ok(resultComparison.includes([pinText('RP-445'), structuredResults, pinText('RP-943'), pinText('RP-449')].join(' ')));
   });
 
   test(`${platform} verification omits the runtime commands section`, () => {

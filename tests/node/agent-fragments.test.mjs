@@ -142,7 +142,7 @@ test('rendered architect profiles omit obsolete design-question wording', async 
   }
 });
 
-test('tester steps add failure evidence to step 3 and intermittent reporting after the isolated rerun rule', async () => {
+test('tester steps preserve run rules, failure evidence and intermittent reporting order', async () => {
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
   const lines = fragmentText(registry, 'tester.verification-steps').split('\n');
   const step = (n) => lines.find((line) => line.startsWith(`${n}. `));
@@ -154,6 +154,8 @@ test('tester steps add failure evidence to step 3 and intermittent reporting aft
       end = start + pinText(id).length;
     }
   };
+  order(step(1), ['RP-839', 'RP-944', 'RP-945']);
+  order(step(2), ['RP-540', 'RP-946', 'RP-949', 'RP-859', 'RP-947', 'RP-948']);
   order(step(3), ['RP-816', 'RP-817']);
   order(step(5), ['RP-488', 'RP-818', 'RP-819']);
 });

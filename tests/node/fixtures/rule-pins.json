@@ -6637,7 +6637,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Briefs MUST NOT split a suite into sequential groups for any other reason; splitting across Testers follows **Full regression shards** below.",
+      "text": "Briefs MUST NOT split a suite into sequential groups for any reason other than a time-limit chunk below; splitting across Testers follows **Full regression shards** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:46"
       ]
@@ -12415,7 +12415,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Tester redirects the standard output and standard error of each suite command to its own log file there, uses a per-test reporter when the runner already has one (for Node, `--test-reporter=tap`), and reports totals, failing test names and failure excerpts read from those log files, not from the returned tool output.",
+      "text": "Tester redirects the standard output and standard error of each suite command to its own log file there, uses a per-test reporter when the runner already has one (for example Node `--test-reporter=tap`, pytest `--junitxml=<path>` or Go `go test -json`), and reports totals, failing test names and failure excerpts read from those log files, not from the returned tool output.",
       "origin": [
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-1"
       ],
@@ -12445,7 +12445,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Redirect each suite command's standard output and standard error to its own log file in the brief's temporary location, use a per-test reporter when the runner already has one (Node `--test-reporter=tap`), and read totals, failing test names and excerpts from those files.",
+      "text": "Redirect each suite command's standard output and standard error to its own log file in the brief's temporary location, use a per-test reporter when the runner already has one (Node `--test-reporter=tap`, pytest `--junitxml=<path>`, Go `go test -json`), and read totals, failing test names and excerpts from those files.",
       "origin": [
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-2"
       ],
@@ -13589,6 +13589,222 @@
       "text": "| Non-behavior docs/config | Record scope/criteria/inapplicability. Preserve target/Git/docs-or-absence/handoff |",
       "origin": [
         "shared/skill/references/planning-common.md:227–234"
+      ]
+    },
+    {
+      "id": "RP-936",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A test that compares a file set containing a changed file, or outputs generated, rendered or installed from it, against a hash, snapshot, golden copy or baseline value reads that changed file as data.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:150"
+      ]
+    },
+    {
+      "id": "RP-937",
+      "category": "prohibition",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Waiting on a session that a platform tool manages until it reports an exit code, through the tool's completion notification or by reading that session's output with the longest supported wait, counts as foreground; shell-level detachment such as `&`, `nohup`, `setsid` or an equivalent stays forbidden.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:151"
+      ]
+    },
+    {
+      "id": "RP-938",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A suite command whose log file has not grown for the brief's no-progress limit (default 10 minutes) is stalled: Tester stops it, confirms that it has exited and reports an environment block; a command that a tool's per-command time limit ends is handled the same way.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:151"
+      ]
+    },
+    {
+      "id": "RP-939",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For each command that did not finish, Tester reports the command, elapsed time, the last completed test name, the completed files, the incomplete and not-run files against the brief's inventory or the runner's file list, and the log path.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:151"
+      ]
+    },
+    {
+      "id": "RP-940",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the runner has a built-in or already installed per-test or per-file timeout option, the brief sets that option and its value (for example Node `--test-timeout=<ms>`, Go `go test -timeout <duration>` or Jest `--testTimeout=<ms>`); an option that needs a package or plugin not already installed counts as none. Unless the brief sets another value, the timeout is ten times the slowest recorded duration of that test or file and at least 120 seconds, or 300 seconds without a record. A test that the timeout ends is a failure under its own name and is classified like any other failure.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:151"
+      ]
+    },
+    {
+      "id": "RP-941",
+      "category": "prohibition",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A time-limit chunk is allowed only when recorded prior run times predict that one suite command will exceed the tool's per-command time limit or the Tester's remaining lease: Orchestrator then sets the chunk list and the reason in the brief, and Tester never splits a suite on its own. Each chunk is a set of whole test files and runs as one foreground command with the runner's parallel mode; files the runner declares serial keep their separate command as above. Before running, Tester verifies that the chunks do not overlap and that their union equals the suite's file inventory under **Full regression shards** below. The same Tester runs every chunk, and chunking adds no run.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:152"
+      ]
+    },
+    {
+      "id": "RP-942",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Recorded prior run times are the per-file durations recorded under **Result comparison** below.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:153"
+      ]
+    },
+    {
+      "id": "RP-943",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For each suite run, Tester also reports per-file durations, and Orchestrator records them with the slowest files and tests in the canonical handoff record as recorded prior run times.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:154"
+      ]
+    },
+    {
+      "id": "RP-944",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A test that compares a file set containing a changed file, or outputs generated, rendered or installed from it, against a hash, snapshot, golden copy or baseline value reads that changed file as data.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:157",
+        "tests/node/agent-fragments.test.mjs:157"
+      ]
+    },
+    {
+      "id": "RP-945",
+      "category": "prohibition",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Split a suite command only into the time-limit chunks the brief lists: verify that they do not overlap and that their union equals the inventory, then run each as its own foreground command; never split a suite on your own.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:157",
+        "tests/node/agent-fragments.test.mjs:157"
+      ]
+    },
+    {
+      "id": "RP-946",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Waiting on a tool-managed session through its completion notification or by reading its output with the longest supported wait until an exit code counts as foreground.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:158",
+        "tests/node/agent-fragments.test.mjs:158"
+      ]
+    },
+    {
+      "id": "RP-947",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Set the per-test or per-file timeout option and value the brief names; a test it ends is a failure under its own name.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:158",
+        "tests/node/agent-fragments.test.mjs:158"
+      ]
+    },
+    {
+      "id": "RP-948",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Report per-file durations and the slowest files and tests for each suite run.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:158",
+        "tests/node/agent-fragments.test.mjs:158"
+      ]
+    },
+    {
+      "id": "RP-949",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A suite command whose log file has not grown for the brief's no-progress limit (default 10 minutes), or that a tool's per-command time limit ends, cannot be run to completion; its environment block also names the last completed test name, the completed files, the incomplete and not-run files against the brief's inventory, and the log path.",
+      "origin": [
+        "tests/node/test-scope-contract.test.mjs:158",
+        "tests/node/agent-fragments.test.mjs:158"
       ]
     }
   ]
