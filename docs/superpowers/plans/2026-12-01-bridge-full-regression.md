@@ -272,6 +272,43 @@ git status --porcelain
 | Step | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
 | T1 | 수락 (2026-12-01) | 1247b8fd (앞선 eb9d7291·e6cf843c는 Step 0 보류 후 v1.1·v1.2 개정으로 교체) | 8c58aac9: AC1–AC9 proven, Node 382/383 (1 skip), Python 196 | 이 커밋 |
+| T2 | 수락 (2026-12-01) | e9e44002 | (Tester 없음: 최종 Reviewer 정정 루프) 최종 Reviewer 재검토 9c1a2282 승인 가능, Node 382/383 (1 skip), Python 196 | 이 커밋 |
+
+---
+
+## T2 최종 Reviewer 지적 반영 (v1.3)
+
+**선행 조건:** T1 커밋 `f49647ae`, 최종 Reviewer 보고(F-1 blocking, F-2~F-6 non-blocking), 사용자 결정 "전부 반영"(2026-12-01), 이 개정의 승인
+
+**흐름:** fresh Implementer → 같은 최종 Reviewer 재검토를 지적이 해소될 때까지 반복합니다(Tester 재배정 없음, 규칙의 final plan Reviewer correction loop). 수정은 수락할 때까지 커밋하지 않고, 수락 후 follow-up 커밋 1개로 남깁니다. Implementer는 수정 후 아래 집중 검사를 직접 돌립니다.
+
+**편집 허용 파일:** T1과 같은 8개 파일
+
+**문구 변경** (RP 번호는 T1이 추가한 pin. 해당 pin의 `text`도 같이 고칩니다)
+
+| 지적 | 위치 | 변경 |
+|---|---|---|
+| F-1 | N8 (RP-943) | `For each suite run, Tester also reports the durations the runner or its log provides, per file where available, otherwise per test and each command's elapsed time, and states which were unavailable; Orchestrator records them with the slowest files and tests in the canonical handoff record as recorded prior run times.` |
+| F-1 | N7 (RP-942) | `Recorded prior run times are the durations recorded under **Result comparison** below, per file where available, otherwise per suite command.` |
+| F-1 | F5 (RP-948) | `Report per-file durations where the runner or its log provides them, otherwise per-test durations and each command's elapsed time, stating which were unavailable, and the slowest files and tests for each suite run.` |
+| F-2 | N6 (RP-941) | 첫 문장의 `will exceed the tool's per-command time limit or the Tester's remaining lease:`를 `will exceed the tool's per-command time limit:`로 바꾸고, N6 끝에 `A predicted overrun of the Tester's remaining lease is not a chunk reason; it follows **Full regression shards** below for an approved full regression and otherwise the unverified-check choice above.`를 붙입니다. |
+| F-3 | N5 (RP-940) 바로 뒤, 새 N9 | `When the brief sets a per-test or per-file timeout, it sets the no-progress limit longer than that timeout, and when the runner buffers output to a file, the brief names a streaming reporter or unbuffered output (for example Python `-u`) so that the log grows as tests finish.` |
+| F-4 | tester step 1 범주 목록 (RP-483 범위 안) | `test files directly exercising changed modules,`를 `test files directly exercising changed modules or reading a changed file as data,`로 바꾸고 RP-483 `text`를 고칩니다. |
+| F-5, F-6(b) | N5 (RP-940) | 괄호 예시를 `(for example Node `--test-timeout=<ms>`, Jest `--testTimeout=<ms>` or Go `go test -timeout <duration>`, which limits a whole package test binary, so that package's unfinished tests are reported as not run)`로 바꾸고, 기본값 문장을 `The brief sets the value to ten times the slowest recorded duration of that test or file and at least 120 seconds, or 300 seconds without a record, unless it records another reason.`로 바꿉니다. |
+| F-6(a) | F6 (RP-949) | `against the brief's inventory`를 `against the brief's inventory or the runner's file list`로 바꿉니다. |
+| Reviewer Q2 | N2 (RP-937), F3 (RP-946) | 각 문장 끝에 `, and the turn stays open until that exit code arrives`를 붙여, 완료 알림을 기다리는 동안에도 turn을 끝내지 않음을 분명히 합니다(기존 RP-540 "NEVER end the turn"과 같은 의미). |
+
+**테스트:** 새 N9를 RP-950으로 추가하고 `test-scope-contract.test.mjs`의 새 테스트에서 `**Command execution:**` 문단에 있는지 확인합니다. 바뀐 pin은 기존 단언을 그대로 통과해야 합니다. 금지 구절 검사와 RP-540 동일성 규칙은 T1과 같습니다.
+
+**재생성:** T1 Step 3과 같습니다(MANIFEST, golden, `renderingBaseline`).
+
+**집중 검사:** T1의 Tester 명령 목록 전체(Implementer가 실행). 로그 폴더는 먼저 `mkdir -p`로 만듭니다.
+
+**완료 기준:** 위 표의 문구가 반영되고, 최종 Reviewer 재검토에서 F-1~F-6이 해소되며, 집중 검사가 모두 통과합니다.
+
+**커밋 메시지:** `fix(skill): 최종 리뷰 지적 반영 — 실행 시간 보고 범위·chunk 사유·정체 한도 정리`
+
+**알려진 실패 처리 (사용자 결정 2026-12-01):** `install-mode-n-platform.test.mjs` sandbox 300초 시간 초과는 후속 과제, `native-readdir` 2건(호스트 SDK 링커)은 알려진 실패로 허용합니다.
 
 ---
 
@@ -482,3 +519,4 @@ Run rules (verification-common.md @<HEAD>, RP-<N2..N8>):
 | v1 | 2026-12-01 15:09 +0900 | 첫 승인 | T1, 최종 검증 | Planner 초안, Orchestrator 저장 |
 | v1.1 | 2026-12-01 15:13 +0900 | 실행 중 개정 | T1 | Step 0 보류(검색어 다중 일치)를 받아 기존 pin 처리를 표로 확정. Tester fragment의 기존 문장 교체가 RP-540 블록 동일성 테스트를 깨므로, 교체 대신 블록 뒤에 F6을 추가하는 방식으로 바꿈. 의미는 v1과 같음 |
 | v1.2 | 2026-12-01 15:15 +0900 | 실행 중 개정 | T1 | 두 번째 Implementer의 Step 0 보류: F1·F2 삽입 위치가 기존 pin RP-483, RP-493, RP-494를 끊음. F1·F2를 step 1 줄 끝(RP-839 뒤)으로 옮기고, F6을 Step 1 pin 목록에 명시. 문장과 의미는 그대로 |
+| v1.3 | 2026-12-01 15:58 +0900 | 실행 중 개정 | T2 (신규) | 최종 Reviewer 지적 F-1~F-6과 질문 Q2를 사용자 결정 "전부 반영"에 따라 T2로 반영. 알려진 실패 처리 결정 기록 |

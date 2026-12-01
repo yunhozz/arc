@@ -148,7 +148,7 @@ test('task mode forbids full regression and reverse dependency search', () => {
 test('bridge-safe run rules sit in their paragraphs on every platform', () => {
   const paragraphs = [
     ['**Task mode**', ['RP-936']],
-    ['**Command execution:**', ['RP-937', 'RP-938', 'RP-939', 'RP-940', 'RP-857']],
+    ['**Command execution:**', ['RP-937', 'RP-938', 'RP-939', 'RP-940', 'RP-950', 'RP-857']],
     ['**Suite parallelism:**', ['RP-464', 'RP-941']],
     ['**Full regression shards:**', ['RP-942']],
     ['**Result comparison:**', ['RP-943']],
