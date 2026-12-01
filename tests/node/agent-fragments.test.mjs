@@ -117,12 +117,12 @@ test('rejects Codex markers hidden in a multiline description instead of root in
 });
 
 
-test('rendered planner profiles require a reviewed spec and one combined approval', async () => {
+test('rendered planner profiles require an approved spec and separate spec and plan approvals', async () => {
   const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
   const targets = registry.targets.filter(({ path }) => path.endsWith('/agents/arc-planner.md'));
   assert.equal(targets.length, 4);
-  const removed = ['Required written-spec approval precedes', 'obtains written-spec approval', 'After written-spec approval'];
+  const removed = ['Required written-spec approval precedes', 'obtains written-spec approval', 'After written-spec approval', 'one combined approval'];
   for (const { path } of targets) {
     const installed = installedTemplate(path);
     const rendered = renderAgentProfile(installed.path, installed.bytes, registry).toString();
@@ -139,6 +139,7 @@ test('rendered architect profiles omit obsolete design-question wording', async 
     const installed = installedTemplate(path);
     const rendered = renderAgentProfile(installed.path, installed.bytes, registry).toString();
     assert.ok(!rendered.includes('and focused questions'), `${path} retains obsolete design questions wording`);
+    assert.ok(!rendered.includes('without a separate spec approval'), `${path} retains obsolete spec approval wording`);
   }
 });
 

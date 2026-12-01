@@ -17,7 +17,7 @@ Before branch/worktree preparation, obtain the complete first required draft and
 3. Staged/unstaged/untracked state, preservation and ownership.
 4. Exact command/paths/approved scope; no unresolved failure or partial completion.
 
-Missing or mismatched evidence blocks mutation. Initial preparation verifies planned scope/inputs without requiring complete approved documents. Document staging/commit also verifies the full set, applicable approvals (Architectural combined spec+plan approval; Planned plan approval)/versions/dependencies and actual index. Read-only Git remains allowed. External skills' early commits grant no authority.
+Missing or mismatched evidence blocks mutation. Initial preparation verifies planned scope/inputs without requiring complete approved documents. Document staging/commit also verifies the full set, applicable approvals (Architectural spec approval and plan approval; Planned plan approval)/versions/dependencies and actual index. Read-only Git remains allowed. External skills' early commits grant no authority.
 
 After branch/commit operations verify path/branch/HEAD/preservation/result before dependent action. After staging verify index paths/diff and finalized message. Unrelated staged paths block changes. Revalidate affected evidence after a change or failure; NEVER retroactively authorize pre-gate actions.
 

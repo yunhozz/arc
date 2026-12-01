@@ -391,6 +391,7 @@ git status --porcelain
 
 | Step | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
+| T1 (Step 0–4) | 수락 | 8ad6196d (resume 3회: 보조 스크립트 오류, golden 범위 확인, RP-663·RP-829 pin 규칙 적용) | 94c6db78 (task, AC1–AC6 proven, Node 398/399 skip 1, Python 196) | 이 커밋 |
 
 ---
 

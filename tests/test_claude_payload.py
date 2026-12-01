@@ -649,8 +649,8 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
         cursor = 0
         for marker in ("initial design approval", "explicit target and source snapshot", "first required draft/self-review",
                        "focused preparation gate", "actual preparation/comparison", "save/review/revision",
-                       "architectural: dependent plan drafting/save/review/revision", "spec↔plan consistency check",
-                       "one combined approval; planned: plan approval", "full set",
+                       "architectural: spec approval → dependent plan drafting/save/review/revision", "spec↔plan consistency check",
+                       "plan approval (with any spec diff); planned: plan approval", "full set",
                        "verify existing commits/batch remaining approvals", "final git"):
             found = order.find(marker, cursor)
             self.assertGreaterEqual(found, cursor, marker)
