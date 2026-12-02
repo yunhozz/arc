@@ -278,10 +278,10 @@ test('L6 operational prepare-dispatch reserves a v2 Gemini-target lease in Claud
   assert.equal(prepared.route, 'bridge');
   const leasePath = path.join(home(context, 'claude'), 'arc-role-dispatch', `${prepared.dispatchId}.json`);
   const raw = JSON.parse(fs.readFileSync(leasePath, 'utf8'));
-  assert.equal(raw.version, 2);
+  assert.equal(raw.version, 4);
   assert.equal(raw.targetPlatform, 'gemini');
   const lease = await readLease(home(context, 'claude'), prepared.dispatchId);
-  assert.equal(lease.version, 2);
+  assert.equal(lease.version, 4);
   assert.equal(lease.targetPlatform, 'gemini');
   assert.equal(lease.hostPlatform, 'claude');
   assert.equal(lease.role, 'arc_scouter');

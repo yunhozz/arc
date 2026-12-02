@@ -86,7 +86,14 @@ test('applies explicit directory and exclusive file modes without truncation', t
 test('OS errors expose stable errno codes', t => { const p = fixture(t); const d = api.openRoot(p); t.after(() => d.close()); assert.throws(() => d.openFile('missing'), { code: 'ENOENT' }); });
 import net from 'node:net';
 test('rejects Unix sockets without opening or reading their peer', async t => {
-  const p = fixture(t); const socket = net.createServer(); await new Promise((resolve, reject) => { socket.once('error', reject); socket.listen(`${p}/socket`, resolve); });
+  const p = fixture(t); const socket = net.createServer();
+  try {
+    await new Promise((resolve, reject) => { socket.once('error', reject); socket.listen(`${p}/socket`, resolve); });
+  } catch (error) {
+    if (error.code !== 'EPERM' || error.syscall !== 'listen') throw error;
+    t.skip('Unix socket listen is not permitted in this environment (EPERM)');
+    return;
+  }
   try { const d = api.openRoot(p); try { assert.throws(() => d.openFile('socket')); } finally { d.close(); } }
   finally { await new Promise(resolve => socket.close(resolve)); }
 });

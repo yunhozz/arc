@@ -921,6 +921,19 @@ test('force finish cancels blocking native leases and a re-prepared move succeed
   assert.equal(management.currentInstallState(ctx).anchor, 'claude');
 });
 
+test('force finish uses runtime cleanupEligibleLease', async t => {
+  const ctx = await zetaContext(t); await installAll(ctx, ['claude']);
+  const home = resolveTargets(ctx).targets.claude.home;
+  const lease = {...moveLease('finish-v4'), version: 4, targetPlatform: 'claude', toolAccess: null, gate: null};
+  await createLease(home, lease, ctx);
+  assert.deepEqual(await installerRouting.forceFinishDispatches({context: ctx, entries: [blockingEntry(home, lease)]}), {
+    finished: ['finish-v4'], skipped: [], residualPaths: [],
+  });
+  const finished = await readLease(home, 'finish-v4', ctx);
+  assert.equal(finished.state, 'cancelled');
+  assert.equal(finished.version, 4);
+});
+
 test('force finish skips a running bridge lease as not_eligible without writing', async t => {
   const ctx = await zetaContext(t); await installAll(ctx, ['claude']);
   const home = resolveTargets(ctx).targets.claude.home, lease = zetaLease('ineligible', 'running');

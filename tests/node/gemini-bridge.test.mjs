@@ -124,7 +124,7 @@ async function fixture(t, extraEnv = {}) {
   const record = path.join(base, 'child.json');
   const context = {cwd, userHome, hostPlatform: 'claude', executionEnvironment: 'claude-cli', workflowId: 'wf-t12', runtimePlatforms: registry,
     env: {PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), HOME: userHome, TMPDIR: process.env.TMPDIR, ARC_FAKE_GEMINI_RECORD: record, ARC_FAKE_GEMINI_FIXTURE: new URL('./fixtures/gemini/stream-ok.jsonl', import.meta.url).pathname, ...extraEnv}};
-  const prepare = async (role = 'arc_scouter') => prepareRoleDispatch({context, assignment: {role, taskId: crypto.randomUUID(), requestId: crypto.randomUUID(), ...(role === 'arc_implementer' ? {allowedPaths: ['src/']} : {})}, expectedRevision: 't12', policy});
+  const prepare = async (role = 'arc_scouter') => prepareRoleDispatch({context, assignment: {role, taskId: crypto.randomUUID(), requestId: crypto.randomUUID(), ...(role === 'arc_implementer' ? {allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {mode: 'task'} : {})}, expectedRevision: 't12', policy});
   const starter = async () => ({pid: process.pid, startTime: 'fixture-supervisor'});
   const supervise = (id, extra = {}) => supervisorApi.runSupervisor({codexHome: homes.claude, dispatchId: id, cwd, userHome, env: context.env, runtimePlatforms: registry, policy, ...extra});
   const observe = id => recordRoleObservation({context, dispatchId: id, policy});

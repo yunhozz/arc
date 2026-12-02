@@ -13,9 +13,47 @@ export const TERMINAL_STATES = Object.freeze(['completed', 'failed', 'cancelled'
 const KEYS = ['version', 'dispatchId', 'workflowId', 'taskId', 'requestId', 'role', 'route', 'hostPlatform', 'executionEnvironment', 'revision', 'profileHash', 'argsDigest', 'state', 'supervisor', 'child', 'sessionId', 'timeoutMinutes', 'claims', 'reasons', 'allowedPaths', 'resultPath', 'segment', 'nativeAgentId', 'createdAt', 'updatedAt'];
 const ID = /^[A-Za-z0-9._-]{1,128}$/;
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
+const hasExactKeys = (value, keys) => Boolean(isObject(value)) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const text = value => typeof value === 'string' && value.length > 0;
 const nullableText = value => value === null || text(value);
 const process_ = value => value === null || isObject(value) && Object.keys(value).length === 2 && Number.isInteger(value.pid) && value.pid > 0 && text(value.startTime);
+const textValue = value => typeof value === 'string' && /^[^\p{Cc}]{1,256}$/u.test(value);
+const validRelativePath = value => typeof value === 'string' && value.length > 0 && value.length <= 1024 &&
+  !value.includes('\0') && !value.startsWith('/') && !/^[A-Za-z]:/.test(value) &&
+  value.replace(/\/$/, '').split('/').every(part => part && part !== '..');
+const validHash = value => typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test(value);
+
+export function validLeaseGate(role, gate) {
+  if (role === 'arc_tester') {
+    return hasExactKeys(gate, ['kind', 'mode']) && gate.kind === 'tester' &&
+      ['task', 'final', 'baseline'].includes(gate.mode);
+  }
+  if (role !== 'arc_implementer') return gate === null;
+  if (gate?.kind === 'plan-omitted') {
+    return hasExactKeys(gate, ['kind', 'depth', 'omissionReason']) &&
+      ['Direct', 'Small', 'Scoped', 'Spike'].includes(gate.depth) && textValue(gate.omissionReason);
+  }
+  if (!hasExactKeys(gate, ['kind', 'depth', 'approvalRef', 'head', 'documents']) || gate.kind !== 'plan' ||
+      !['Planned', 'Architectural'].includes(gate.depth) || !textValue(gate.approvalRef) ||
+      typeof gate.head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(gate.head) ||
+      !Array.isArray(gate.documents) || gate.documents.length < 1 || gate.documents.length > 16) return false;
+
+  const paths = new Set(), kinds = new Set();
+  for (const document of gate.documents) {
+    if (!hasExactKeys(document, ['kind', 'path', 'approvedSha256', 'pendingSha256', 'status']) ||
+        !['plan', 'spec'].includes(document.kind) || !validRelativePath(document.path) || paths.has(document.path) ||
+        !validHash(document.approvedSha256) || (document.pendingSha256 !== null && !validHash(document.pendingSha256)) ||
+        document.pendingSha256 === document.approvedSha256 || !['ok', 'pending'].includes(document.status) ||
+        (document.status === 'pending' && document.pendingSha256 === null)) return false;
+    paths.add(document.path);
+    kinds.add(document.kind);
+  }
+  return kinds.has('plan') && kinds.has('spec') === (gate.depth === 'Architectural');
+}
+
+export const cleanupEligibleLease = lease =>
+  (lease.route === 'native' && NON_TERMINAL_STATES.includes(lease.state)) ||
+  (lease.route === 'bridge' && lease.state === 'reserved');
 
 export const dispatchDirectory = codexHome => path.join(codexHome, 'arc-role-dispatch');
 const leasePath = (codexHome, dispatchId) => {
@@ -23,17 +61,24 @@ const leasePath = (codexHome, dispatchId) => {
   return path.join(dispatchDirectory(codexHome), `${dispatchId}.json`);
 };
 export function validateLease(value, options) {
-  const keys = value?.version === 3 ? [...KEYS, 'targetPlatform', 'toolAccess'] : value?.version === 2 ? [...KEYS, 'targetPlatform'] : KEYS;
-  if (!isObject(value) || Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) throw Error('Invalid lease keys');
+  const version = value?.version;
+  const hasToolAccess = version === 3 || version === 4;
+  const keys = [...KEYS];
+  if (version === 2 || hasToolAccess) keys.push('targetPlatform');
+  if (hasToolAccess) keys.push('toolAccess');
+  if (version === 4) keys.push('gate');
+  if (!hasExactKeys(value, keys)) throw Error('Invalid lease keys');
   const registry = options?.registry ?? runtimeRegistryOf(options);
-  const normalized = value.version === 3 ? validateToolAccess(value.role, value.toolAccess) : null;
-  const ok = [1, 2, 3].includes(value.version) && typeof value.dispatchId === 'string' && ID.test(value.dispatchId) && !value.dispatchId.startsWith('.')
+  const needsToolAccessValidation = hasToolAccess && !(version === 4 && value.toolAccess === null);
+  const normalized = needsToolAccessValidation ? validateToolAccess(value.role, value.toolAccess) : null;
+  const ok = [1, 2, 3, 4].includes(version) && typeof value.dispatchId === 'string' && ID.test(value.dispatchId) && !value.dispatchId.startsWith('.')
     && ['workflowId', 'taskId', 'requestId', 'role', 'executionEnvironment', 'revision', 'createdAt', 'updatedAt'].every(key => text(value[key]))
     && ['native', 'bridge'].includes(value.route) && registry.isPlatformId(value.hostPlatform)
-    && (value.version === 1 || registry.isPlatformId(value.targetPlatform)
+    && (version === 1 || registry.isPlatformId(value.targetPlatform)
       && (value.route === 'native' ? value.targetPlatform === value.hostPlatform : value.targetPlatform !== value.hostPlatform)
       && (!options?.config || Object.values(options.config.roles).some(role => role.platform === value.targetPlatform)))
-    && (value.version !== 3 || normalized !== null && isDeepStrictEqual(normalized, value.toolAccess))
+    && (!needsToolAccessValidation || normalized !== null && isDeepStrictEqual(normalized, value.toolAccess))
+    && (version !== 4 || validLeaseGate(value.role, value.gate))
     && nullableText(value.profileHash) && nullableText(value.argsDigest) && nullableText(value.sessionId) && nullableText(value.resultPath) && nullableText(value.nativeAgentId)
     && [...NON_TERMINAL_STATES, ...TERMINAL_STATES].includes(value.state) && process_(value.supervisor) && process_(value.child)
     && Number.isInteger(value.timeoutMinutes) && value.timeoutMinutes > 0 && Number.isInteger(value.segment) && value.segment >= 0
@@ -87,6 +132,54 @@ export async function listLeases(codexHome, options) {
   for (const name of await leaseFiles(codexHome)) leases.push(validateLease(JSON.parse(await fsp.readFile(path.join(dispatchDirectory(codexHome), name), 'utf8')), options));
   return leases;
 }
+
+export function staleReservedLease(lease, now, staleMs) {
+  if (lease.state !== 'reserved') return false;
+  const unstarted = lease.route === 'native' ? lease.nativeAgentId === null : lease.supervisor === null && lease.child === null;
+  return unstarted && now - Date.parse(lease.updatedAt) >= staleMs;
+}
+
+/** The caller holds the routing lock. Read the complete store before changing any lease. */
+export async function autoCancelStaleReserved(codexHome, {now, staleMs, runtimePlatforms}) {
+  const cancelled = [], failed = [];
+  const leases = await listLeases(codexHome, {runtimePlatforms});
+  for (const candidate of leases) {
+    if (!staleReservedLease(candidate, now, staleMs)) continue;
+    const {dispatchId} = candidate;
+    try {
+      const lease = await readLease(codexHome, dispatchId, {runtimePlatforms});
+      if (!lease || !staleReservedLease(lease, now, staleMs)) continue;
+      const terminal = {level: 'runtime-observed', source: 'stale-reserved-auto-cancel', observed: 'cancelled'};
+      await writeLease(codexHome, {...lease, state: 'cancelled', reasons: [], claims: {...lease.claims, terminal}}, {now, runtimePlatforms});
+      const {role, route, workflowId, updatedAt} = lease;
+      cancelled.push({dispatchId, role: displayRoutingRole(role) ?? role, route, workflowId, updatedAt});
+    } catch {
+      failed.push(dispatchId);
+    }
+  }
+  return {cancelled, failed};
+}
+
+export function autoCancelFields({cancelled, failed}) {
+  const fields = {};
+  if (cancelled.length) fields.autoCancelled = cancelled.slice(0, 20);
+  if (cancelled.length > 20) fields.autoCancelledTotal = cancelled.length;
+  if (failed.length) fields.autoCancelFailed = failed;
+  return fields;
+}
+
+export function blockingDispatchesOf(live) {
+  const time = lease => {
+    const parsed = Date.parse(lease.updatedAt);
+    return Number.isFinite(parsed) ? parsed : Infinity;
+  };
+  const items = [...live].sort((a, b) => time(a) - time(b)).slice(0, 20).map(lease => {
+    const {dispatchId, role, route, state, workflowId, updatedAt} = lease;
+    return {dispatchId, role: displayRoutingRole(role) ?? role, route, state, workflowId, updatedAt, cleanupEligible: cleanupEligibleLease(lease)};
+  });
+  return {total: live.length, items};
+}
+
 /** Removes only terminal leases whose updatedAt is older than retentionMs. Failures are counted, never thrown. */
 export async function pruneTerminalLeases(codexHome, {now = Date.now(), retentionMs, runtimePlatforms}) {
   let removed = 0, errors = 0, names;

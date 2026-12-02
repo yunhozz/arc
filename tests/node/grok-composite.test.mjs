@@ -122,11 +122,11 @@ test('prepare arc_scouter targeting grok records lease v2', async t => {
   assert.equal(prepared.routeStatus, 'reserved');
   assert.equal(prepared.route, 'bridge');
   const raw = JSON.parse(fs.readFileSync(path.join(home(context, 'claude'), 'arc-role-dispatch', `${prepared.dispatchId}.json`), 'utf8'));
-  assert.equal(raw.version, 2);
+  assert.equal(raw.version, 4);
   assert.equal(raw.targetPlatform, 'grok');
   assert.match(raw.sessionId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
   const lease = await readLease(home(context, 'claude'), prepared.dispatchId, context);
-  assert.equal(lease.version, 2);
+  assert.equal(lease.version, 4);
   assert.equal(lease.targetPlatform, 'grok');
   assert.equal(lease.sessionId, raw.sessionId);
   assert.equal(lease.hostPlatform, 'claude');
@@ -140,7 +140,7 @@ test('prepare arc_tester targeting grok holds permission_scope_unverified withou
   const context = await contextFor(t);
   await execute(context, await preparePublication(context, ['claude', 'grok']));
   const prepared = await prepareRoleDispatch({context: {...context, hostPlatform: 'claude', executionEnvironment: 'claude-cli', workflowId: 't6-tester'},
-    expectedRevision: revision, assignment: {role: 'arc_tester', taskId: 'T6-tester', requestId: 't6-tester'},
+    expectedRevision: revision, assignment: {role: 'arc_tester', mode: 'task', taskId: 'T6-tester', requestId: 't6-tester'},
     policy: {...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, GK1: 'fail'}}});
   assert.equal(prepared.decision, 'hold');
   assert.equal(prepared.route, 'bridge');
@@ -155,7 +155,7 @@ test('default policy allows prepare of arc_tester targeting Grok', async t => {
   await execute(context, await preparePublication(context, ['claude', 'grok']));
   const prepared = await prepareRoleDispatch({
     context: {...context, hostPlatform: 'claude', executionEnvironment: 'claude-cli', workflowId: 't6-tester-default'},
-    expectedRevision: revision, assignment: {role: 'arc_tester', taskId: 'T6-tester-default', requestId: 't6-tester-default'},
+    expectedRevision: revision, assignment: {role: 'arc_tester', mode: 'task', taskId: 'T6-tester-default', requestId: 't6-tester-default'},
   });
   assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
   assert.equal(prepared.route, 'bridge');

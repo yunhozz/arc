@@ -45,6 +45,112 @@ test('lease create/read/write keeps 0600 file and 0700 directory and exact keys'
 const v2 = {version: 2, targetPlatform: 'codex'};
 const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: ['ci', 'polling']};
 const v3 = {...v2, version: 3, toolAccess};
+const testerGate = {kind: 'tester', mode: 'task'};
+const v4 = {...v2, version: 4, toolAccess: null, gate: testerGate};
+const approvedSha256 = 'sha256:' + '1'.repeat(64);
+const pendingSha256 = 'sha256:' + '2'.repeat(64);
+const planGate = {
+  kind: 'plan', depth: 'Architectural', approvalRef: 'spec-approval:x@v2', head: 'a'.repeat(40),
+  documents: [
+    {kind: 'spec', path: 'docs/s.md', approvedSha256, pendingSha256: null, status: 'ok'},
+    {kind: 'plan', path: 'docs/p.md', approvedSha256, pendingSha256, status: 'pending'},
+  ],
+};
+
+test('v4 lease with plan gate validates and round-trips', async t => {
+  const home = await tmp(t);
+  const value = lease('v4-plan', {...v4, role: 'arc_implementer', gate: planGate});
+  assert.deepEqual(await createLease(home, value), value);
+  assert.deepEqual(await readLease(home, value.dispatchId), value);
+});
+
+test('v4 rejects wrong keys or gate', async t => {
+  const valid = lease('v4-tester', v4);
+  const {gate, ...missingGate} = valid;
+  const planLease = gate => lease('v4-plan', {...v4, role: 'arc_implementer', gate: {...planGate, ...gate}});
+  const [specDoc, planDoc] = planGate.documents;
+  const cases = [
+    ['missing gate', missingGate, /Invalid lease keys/],
+    ['extra lease key', {...valid, extra: true}, /Invalid lease keys/],
+    ['tester with plan gate', {...valid, gate: planGate}],
+    ['planner with non-null gate', {...valid, role: 'arc_planner'}],
+    ['unsupported tester mode', {...valid, gate: {...gate, mode: 'full'}}],
+    ['Planned with spec', planLease({depth: 'Planned'})],
+    ['17 documents', planLease({documents: [specDoc, ...Array.from({length: 16}, (_, index) => ({...planDoc, path: `docs/p${index}.md`}))]})],
+    ['duplicate paths', planLease({documents: [specDoc, {...planDoc, path: specDoc.path}]})],
+    ['missing pending hash', planLease({documents: [specDoc, {...planDoc, pendingSha256: null}]})],
+    ['invalid OID', planLease({head: 'xyz'})],
+    ['invalid toolAccess', {...valid, toolAccess: {}}],
+    ['extra gate key', {...valid, gate: {...gate, extra: true}}],
+    ['extra document key', planLease({documents: [specDoc, {...planDoc, extra: true}]})],
+    ['invalid relative path', planLease({documents: [specDoc, {...planDoc, path: '../p.md'}]})],
+    ['equal approved and pending hashes', planLease({documents: [specDoc, {...planDoc, pendingSha256: approvedSha256}]})],
+  ];
+  for (const [name, value, error = /Invalid lease values/] of cases) {
+    await t.test(name, () => assert.throws(() => validateLease(value), error));
+  }
+});
+
+test('v1, v2, v3 and v4 coexist in listLeases', async t => {
+  const home = await tmp(t);
+  for (const fields of [{version: 1}, v2, v3, v4]) {
+    await createLease(home, lease(`v${fields.version}`, fields));
+  }
+  const leases = await listLeases(home);
+  assert.deepEqual(leases.map(value => value.version), [1, 2, 3, 4]);
+  for (const value of leases) {
+    await writeLease(home, {...value, state: 'running'}, {now: Date.parse(value.updatedAt)});
+    assert.deepEqual(await readLease(home, value.dispatchId), {...value, state: 'running'});
+  }
+});
+
+test('staleReservedLease boundaries', () => {
+  const value = lease('stale');
+  const now = Date.parse(value.updatedAt) + DAY;
+  assert.equal(dispatchStore.staleReservedLease(value, now, DAY), true);
+  assert.equal(dispatchStore.staleReservedLease(value, now - 1, DAY), false);
+  assert.equal(dispatchStore.staleReservedLease({...value, route: 'native'}, now, DAY), true);
+  for (const fields of [
+    {route: 'native', nativeAgentId: 'agent-1'},
+    {supervisor: {pid: 123, startTime: 'recorded'}},
+    {child: {pid: 456, startTime: 'recorded'}},
+    {state: 'running'},
+    {updatedAt: 'unparseable'},
+  ]) {
+    assert.equal(dispatchStore.staleReservedLease({...value, ...fields}, now, DAY), false, JSON.stringify(fields));
+  }
+});
+
+test('autoCancelStaleReserved cancels v1-v4 stale reservations and keeps version', async t => {
+  const home = await tmp(t);
+  const originals = [];
+  for (const fields of [{version: 1}, v2, v3, v4]) {
+    originals.push(await createLease(home, lease(`v${fields.version}`, fields)));
+  }
+  const now = Date.parse(originals[0].updatedAt) + DAY;
+  const result = await dispatchStore.autoCancelStaleReserved(home, {now, staleMs: DAY});
+  assert.deepEqual(result, {
+    cancelled: originals.map(({dispatchId, role, route, workflowId, updatedAt}) => ({dispatchId, role, route, workflowId, updatedAt})),
+    failed: [],
+  });
+  for (const original of originals) {
+    assert.deepEqual(await readLease(home, original.dispatchId), {
+      ...original, state: 'cancelled', updatedAt: new Date(now).toISOString(),
+      claims: {terminal: {level: 'runtime-observed', source: 'stale-reserved-auto-cancel', observed: 'cancelled'}},
+    });
+  }
+});
+
+test('cleanupEligibleLease matches the installer rule', () => {
+  const cases = [
+    ['reserved', true, true], ['starting', true, false], ['running', true, false], ['unknown', true, false],
+    ['completed', false, false], ['failed', false, false], ['cancelled', false, false],
+  ];
+  for (const [state, native, bridge] of cases) {
+    assert.equal(dispatchStore.cleanupEligibleLease({state, route: 'native'}), native, `native ${state}`);
+    assert.equal(dispatchStore.cleanupEligibleLease({state, route: 'bridge'}), bridge, `bridge ${state}`);
+  }
+});
 
 test('lease v1 v2 v3 round-trip', async t => {
   const home = await tmp(t);

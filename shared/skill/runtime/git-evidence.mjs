@@ -136,6 +136,93 @@ export function progressRecordsOnly(approved,current){
  return true;
 }
 
+function planTreeEntries(bytes){
+ const output=text(bytes);
+ if(!output)return [];
+ if(!output.endsWith('\0'))throw Error('Incomplete plan document tree');
+ return output.slice(0,-1).split('\0').map(entry=>{
+  const match=/^([0-7]{6}) (blob|tree|commit) ([a-f0-9]+)\t([\s\S]+)$/.exec(entry);
+  if(!match||!oid(match[3]))throw Error('Invalid plan document tree entry');
+  return {mode:match[1],type:match[2],path:match[4]};
+ });
+}
+
+/** Observe approved plan documents using read-only Git queries and raw file bytes. */
+export async function readPlanDocumentEvidence(options){
+ const {worktree,documents,gitRunner=defaultRunner}=options??{};
+ const input=Array.isArray(documents)?documents:[];
+ const results=input.map(document=>({path:document?.path,kind:document?.kind,status:'git_failed'}));
+ let head=null;
+ const run=async args=>{
+  const result=await gitRunner({args,cwd:worktree});
+  if(result?.status!==0||result.error||!Buffer.isBuffer(result.stdout))throw Error('Plan document Git query failed: '+args[0]);
+  return result.stdout;
+ };
+ const readHead=async()=>{
+  const output=text(await run(['rev-parse','HEAD']));
+  const object=output.slice(0,-1);
+  if(!output.endsWith('\n')||!oid(object))throw Error('Invalid plan document HEAD');
+  return object;
+ };
+ const readIndex=async()=>hash(await run(['diff','--cached','--binary','--no-ext-diff','--no-textconv','--']));
+ const observeDocument=async ({path:file,kind,approvedSha256,pendingSha256})=>{
+  const digest=/^sha256:[a-f0-9]{64}$/;
+  if(!['spec','plan'].includes(kind)||typeof file!=='string'||!file||file.length>1024||file.includes('\0')||file.startsWith('/')||/^[A-Za-z]:/.test(file)||file.replace(/\/$/,'').split('/').some(part=>!part||part==='..')||(path.sep==='\\'&&file.includes('\\')))throw Error('Invalid plan document path or kind');
+  if(typeof approvedSha256!=='string'||!digest.test(approvedSha256)||(pendingSha256!==undefined&&(typeof pendingSha256!=='string'||!digest.test(pendingSha256))))throw Error('Invalid plan document hash');
+  const treePath=path.posix.normalize(file).replace(/\/$/,'');
+  const entries=planTreeEntries(await run(['ls-tree','-z','HEAD','--',file]));
+  if(entries.length!==1)return 'not_committed';
+  const entry=entries[0];
+  if(entry.path!==treePath)throw Error('Unexpected plan document tree path');
+  if(!['100644','100755'].includes(entry.mode)||entry.type!=='blob')return 'not_committed';
+
+  const staged=text(await run(['diff','--cached','--name-only','-z','--',file]));
+  if(staged){
+   if(!staged.endsWith('\0')||staged.slice(0,-1).split('\0').some(name=>name!==treePath&&!name.startsWith(treePath+'/')))throw Error('Invalid staged plan document paths');
+   return 'staged';
+  }
+  const headBytes=await run(['show','HEAD:'+file]);
+  const headHash=hash(headBytes);
+  if(headHash!==approvedSha256){
+   const history=text(await run(['rev-list','--max-count=257','HEAD','--',file]));
+   const commits=history?history.slice(0,-1).split('\n'):[];
+   if(history&&(!history.endsWith('\n')||commits.some(commit=>!oid(commit)||commit.length!==head.length)))throw Error('Invalid plan document history');
+   if(commits.length>=257)return 'approved_not_found';
+   let approvedBytes;
+   for(const commit of commits){
+    const previous=planTreeEntries(await run(['ls-tree','-z',commit,'--',file]));
+    if(!previous.length)continue;
+    if(previous.length!==1||previous[0].path!==treePath)throw Error('Unexpected historical plan document tree');
+    const bytes=await run(['show',`${commit}:${file}`]);
+    if(hash(bytes)===approvedSha256){approvedBytes=bytes;break;}
+   }
+   if(approvedBytes===undefined)return 'approved_not_found';
+   if(!progressRecordsOnly(approvedBytes,headBytes))return 'not_progress_only';
+  }
+  let workingHash;
+  try{
+   const workingFile=path.join(worktree,file);
+   await inspectPath(workingFile);
+   workingHash=hash(await fs.readFile(workingFile));
+  }catch{return 'working_tree_changed';}
+  if(workingHash===headHash)return 'ok';
+  return workingHash===pendingSha256?'pending':'working_tree_changed';
+ };
+
+ try{
+  if(!absolute(worktree))throw Error('Invalid plan document worktree');
+  head=await readHead();
+  const index=await readIndex();
+  for(const [i,document] of input.entries())results[i].status=await observeDocument(document);
+  const finalHead=await readHead();
+  const finalIndex=await readIndex();
+  if(finalHead!==head||finalIndex!==index)throw Error('Git changed during plan document observation');
+ }catch{
+  for(const result of results)result.status='git_failed';
+ }
+ return {head,documents:results};
+}
+
 /** Assignment observation additionally compares regular current files to Git objects.
  * No Git facts or transport override are accepted from workflow command JSON. */
 export async function readAssignmentGitEvidence({target,documents}){

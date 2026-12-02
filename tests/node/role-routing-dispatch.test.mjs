@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import childProcess, {spawn} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
 import {BRIDGE_GATE_RESULTS, CLAUDE_SANDBOX_SETTINGS, DESKTOP_CHECKLIST_PASSED, DEFAULT_POLICY, bridgeGateReasons, reason} from '../../lib/runtime/role-dispatch-policy.mjs';
@@ -18,7 +19,7 @@ import {renderHuman} from '../../lib/watch/render.mjs';
 const DAY = 86400000;
 const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lockRetryMs: 300, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
 let counter = 0;
-const request = (role, extra = {}) => { counter += 1; return {role, requestId: `req-${counter}`, taskId: `T${counter}`, ...(role === 'arc_implementer' ? {allowedPaths: ['src/']} : {}), ...extra}; };
+const request = (role, extra = {}) => { counter += 1; return {role, requestId: `req-${counter}`, taskId: `T${counter}`, ...(role === 'arc_implementer' ? {allowedPaths: ['src/'], planRef: omittedPlan} : role === 'arc_tester' ? {mode: 'task'} : {}), ...extra}; };
 // policyWith defaults to a generous probe timeout so CPU load cannot cause a spurious hold; only the hang scenario overrides it.
 const prepare = (f, assignment, {policy = policyWith(), now, context} = {}) => prepareRoleDispatch({context: context ?? f.context(), assignment, expectedRevision: f.revision, now, policy});
 const cancel = (f, dispatchId) => cancelRoleDispatch({context: f.context(), dispatchId});
@@ -26,6 +27,189 @@ const codes = result => result.reasons.map(reason => reason.code);
 const leaseCount = async f => { try { return (await fs.readdir(dispatchDirectory(f.claudeHome))).length; } catch (error) { if (error.code === 'ENOENT') return 0; throw error; } };
 const okClis = async (f, claudeVersion = '2.1.322 (Claude Code)', codexVersion = 'codex-cli 0.167.0') => { await f.cli('claude', {version: claudeVersion}); await f.cli('codex', {version: codexVersion}); };
 const skipRoot = t => process.getuid?.() === 0 && t.skip('root ignores directory permissions');
+
+const planBytes = '- [ ] T3\n';
+const planHash = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+const approvedPlan = {kind: 'plan', path: 'plan.md', approvedSha256: planHash(planBytes)};
+const planRef = (documents = [approvedPlan], depth = 'Planned') => ({depth, approvalRef: 'approved-fixture', documents});
+const omittedPlan = {depth: 'Scoped', omissionReason: 'test fixture'};
+
+async function planFixture(t, options) {
+  const f = await createRoutingFixture(t, options);
+  await okClis(f);
+  const git = (...args) => childProcess.execFileSync('git', args, {cwd: f.cwd, encoding: 'utf8'}).trim();
+  const write = bytes => fs.writeFile(path.join(f.cwd, approvedPlan.path), bytes);
+  const stage = () => git('add', '--', approvedPlan.path);
+  const commit = async bytes => {
+    await write(bytes);
+    stage();
+    git('commit', '-qm', 'Update planning document');
+  };
+  const dispatch = (ref = planRef(), options) => prepare(f, request('arc_implementer', {planRef: ref}), options);
+  return {f, git, write, stage, commit, dispatch};
+}
+
+test('AC1 planRef and mode role rules', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const spec = {...approvedPlan, kind: 'spec'};
+  for (const [name, role, extra] of [
+    ['missing planRef', 'arc_implementer', {}],
+    ['implementer with mode', 'arc_implementer', {planRef: omittedPlan, mode: 'task'}],
+    ['missing mode', 'arc_tester', {}],
+    ['invalid mode', 'arc_tester', {mode: 'full'}],
+    ['tester with planRef', 'arc_tester', {mode: 'task', planRef: omittedPlan}],
+    ['planner with planRef', 'arc_planner', {planRef: omittedPlan}],
+    ['planner with mode', 'arc_planner', {mode: 'task'}],
+    ['Planned with spec', 'arc_implementer', {planRef: planRef([spec])}],
+    ['Architectural without plan', 'arc_implementer', {planRef: planRef([spec], 'Architectural')}],
+    ['17 documents', 'arc_implementer', {planRef: planRef(Array.from({length: 17}, (_, i) => ({...approvedPlan, path: `plan-${i}.md`})))}],
+    ['duplicate paths', 'arc_implementer', {planRef: planRef([approvedPlan, approvedPlan])}],
+    ['duplicate hashes', 'arc_implementer', {planRef: planRef([{...approvedPlan, pendingSha256: approvedPlan.approvedSha256}])}],
+    ['extra reference key', 'arc_implementer', {planRef: {...planRef(), extra: true}}],
+    ['extra document key', 'arc_implementer', {planRef: planRef([{...approvedPlan, extra: true}])}],
+    ['empty approvalRef', 'arc_implementer', {planRef: {...planRef(), approvalRef: ''}}],
+    ['control character in omissionReason', 'arc_implementer', {planRef: {...omittedPlan, omissionReason: 'test\nfixture'}}],
+    ['omitted Planned', 'arc_implementer', {planRef: {...omittedPlan, depth: 'Planned'}}],
+  ]) {
+    await t.test(name, async () => {
+      const assignment = {role, requestId: name, taskId: name, ...(role === 'arc_implementer' ? {allowedPaths: ['src/']} : {}), ...extra};
+      const before = await leaseCount(f);
+      const result = await prepare(f, assignment);
+      assert.equal(result.decision, 'deny');
+      assert.deepEqual(codes(result), ['invalid_request']);
+      assert.equal(await leaseCount(f), before);
+    });
+  }
+});
+
+async function assertPlanHold(repo, result, reason, status) {
+  assert.equal(result.decision, 'hold');
+  assert.ok(codes(result).includes(reason));
+  assert.deepEqual(result.planCheck.documents, [{path: 'plan.md', kind: 'plan', status}]);
+  assert.equal(await leaseCount(repo.f), 0);
+}
+
+test('AC2 uncommitted plan holds with not_committed', async t => {
+  const repo = await planFixture(t);
+  await repo.write(planBytes);
+  await assertPlanHold(repo, await repo.dispatch(), 'plan_documents_uncommitted', 'not_committed');
+});
+
+test('AC3 staged and working_tree_changed hold as uncommitted', async t => {
+  for (const status of ['staged', 'working_tree_changed']) {
+    await t.test(status, async t => {
+      const repo = await planFixture(t);
+      await repo.commit(planBytes);
+      await repo.write('- [x] T3\n');
+      if (status === 'staged') repo.stage();
+      await assertPlanHold(repo, await repo.dispatch(), 'plan_documents_uncommitted', status);
+    });
+  }
+});
+
+test('AC4 committed approved plan allows v4 plan gate', async t => {
+  const repo = await planFixture(t);
+  await repo.commit(planBytes);
+  const {f} = repo;
+  const {code, json, stderr} = await runCli(f, 'prepare-dispatch', {
+    hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
+    ...request('arc_implementer', {planRef: planRef()}),
+  });
+  assert.equal(code, 0, JSON.stringify(json) ?? stderr);
+  assert.equal(json.decision, 'allow');
+  const lease = await readLease(f.claudeHome, json.dispatchId);
+  const head = repo.git('rev-parse', 'HEAD');
+  assert.equal(lease.version, 4);
+  assert.deepEqual(lease.gate, {kind: 'plan', depth: 'Planned', approvalRef: 'approved-fixture', head,
+    documents: [{...approvedPlan, pendingSha256: null, status: 'ok'}]});
+  assert.deepEqual(json.gate, lease.gate);
+  assert.deepEqual(json.planCheck, {head, documents: [{path: 'plan.md', kind: 'plan', status: 'ok'}]});
+});
+
+test('AC5 progress-only allows; other change and missing hash hold unverified', async t => {
+  await t.test('progress-only', async t => {
+    const repo = await planFixture(t);
+    await repo.commit(planBytes);
+    await repo.commit('- [x] T3\nT3 accepted\n');
+    const result = await repo.dispatch();
+    assert.equal(result.decision, 'allow');
+    assert.equal(result.planCheck.documents[0].status, 'ok');
+  });
+  for (const status of ['not_progress_only', 'approved_not_found']) {
+    await t.test(status, async t => {
+      const repo = await planFixture(t);
+      if (status === 'not_progress_only') await repo.commit(planBytes);
+      await repo.commit('- [ ] Different task\n');
+      await assertPlanHold(repo, await repo.dispatch(), 'plan_documents_unverified', status);
+    });
+  }
+});
+
+test('AC6 pending revision allows with status pending', async t => {
+  const repo = await planFixture(t);
+  await repo.commit(planBytes);
+  const pending = 'Revised plan\n';
+  await repo.write(pending);
+  const document = {...approvedPlan, pendingSha256: planHash(pending)};
+  const result = await repo.dispatch(planRef([document]));
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.planCheck.documents[0].status, 'pending');
+  const lease = await readLease(repo.f.claudeHome, result.dispatchId);
+  assert.deepEqual(lease.gate.documents, [{...document, status: 'pending'}]);
+});
+
+test('AC7 git failure holds unverified', async t => {
+  const repo = await planFixture(t);
+  const result = await repo.dispatch(planRef(), {context: repo.f.context({cwd: repo.f.base})});
+  await assertPlanHold(repo, result, 'plan_documents_unverified', 'git_failed');
+  assert.equal(result.planCheck.head, null);
+});
+
+test('AC8 plan reason joins other hold reasons', async t => {
+  const repo = await planFixture(t);
+  const first = await prepare(repo.f, request('arc_planner', {requestId: 'duplicate-plan-request'}));
+  assert.equal(first.decision, 'allow');
+  const result = await prepare(repo.f, request('arc_implementer', {requestId: 'duplicate-plan-request', planRef: planRef()}));
+  assert.equal(result.decision, 'deny');
+  assert.deepEqual(new Set(codes(result)), new Set(['duplicate_dispatch', 'plan_documents_uncommitted']));
+  assert.equal(result.planCheck.documents[0].status, 'not_committed');
+  assert.equal(await leaseCount(repo.f), 1);
+});
+
+test('AC8b plan reason joins capacity_exhausted', async t => {
+  const repo = await planFixture(t, {limits: {total: 100, concurrent: 1}});
+  assert.equal((await prepare(repo.f, request('arc_planner'))).decision, 'allow');
+  const result = await repo.dispatch();
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(new Set(codes(result)), new Set(['plan_documents_uncommitted', 'capacity_exhausted']));
+  assert.equal(result.planCheck.documents[0].status, 'not_committed');
+});
+
+test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async t => {
+  const repo = await planFixture(t);
+  const omitted = await repo.dispatch(omittedPlan);
+  assert.equal(omitted.decision, 'allow');
+  const omittedGate = {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'test fixture'};
+  assert.deepEqual(omitted.gate, omittedGate);
+  assert.deepEqual((await readLease(repo.f.claudeHome, omitted.dispatchId)).gate, omittedGate);
+  assert.equal(Object.hasOwn(omitted, 'planCheck'), false);
+  await repo.commit(planBytes);
+  const bounded = await repo.dispatch(planRef([approvedPlan], 'Bounded'));
+  assert.equal(bounded.decision, 'allow');
+  assert.equal(bounded.gate.depth, 'Planned');
+});
+
+test('AC10 tester mode recorded in lease and result gate', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  for (const mode of ['task', 'final', 'baseline']) {
+    const result = await prepare(f, request('arc_tester', {mode}));
+    assert.equal(result.decision, 'allow');
+    assert.deepEqual(result.gate, {kind: 'tester', mode});
+    assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).gate, result.gate);
+  }
+});
 
 test('legacy dispatch observe cancel and watch label', async t => {
   const f = await legacyDispatchFixture(t);
@@ -335,20 +519,20 @@ test('gate results hold only the affected role, platform and host', async t => {
 test('duplicate requestId and duplicate non-terminal task-role are denied', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
-  const first = await prepare(f, {role: 'arc_tester', requestId: 'r-1', taskId: 'T-1'});
+  const first = await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-1', taskId: 'T-1'});
   assert.equal(first.decision, 'allow');
   const sameRequest = await prepare(f, {role: 'arc_planner', requestId: 'r-1', taskId: 'T-9'});
   assert.equal(sameRequest.decision, 'deny');
   assert.deepEqual(codes(sameRequest), ['duplicate_dispatch']);
-  const sameTaskRole = await prepare(f, {role: 'arc_tester', requestId: 'r-2', taskId: 'T-1'});
+  const sameTaskRole = await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-2', taskId: 'T-1'});
   assert.equal(sameTaskRole.decision, 'deny');
   assert.equal(sameTaskRole.dispatchId, null);
   assert.equal((await listLeases(f.claudeHome)).length, 1);
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, first.dispatchId)), state: 'completed'});
-  assert.equal((await prepare(f, {role: 'arc_tester', requestId: 'r-3', taskId: 'T-1'})).decision, 'allow');
+  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-3', taskId: 'T-1'})).decision, 'allow');
 });
 
-test('bridge concurrency and workflow total come from host limits.toml and unknown leases count', async t => {
+test('native and bridge concurrency comes from host limits.toml and unknown leases count', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_scouter: 'codex', arc_reviewer: 'codex'}, limits: {total: 100, concurrent: 2}});
   await okClis(f);
   const a = await prepare(f, request('arc_scouter'), {policy: policyWith()}), b = await prepare(f, request('arc_reviewer'), {policy: policyWith()});
@@ -359,13 +543,430 @@ test('bridge concurrency and workflow total come from host limits.toml and unkno
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, a.dispatchId)), state: 'unknown'});
   third = await prepare(f, request('arc_tester'), {policy: policyWith()});
   assert.deepEqual(codes(third), ['capacity_exhausted']);
-  assert.equal((await prepare(f, request('arc_planner'), {policy: policyWith()})).decision, 'allow');
+  const native = await prepare(f, request('arc_planner'), {policy: policyWith()});
+  assert.equal(native.decision, 'hold');
+  assert.deepEqual(codes(native), ['capacity_exhausted']);
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, a.dispatchId)), state: 'completed'});
   assert.equal((await prepare(f, request('arc_tester'), {policy: policyWith()})).decision, 'allow');
 
   await fs.writeFile(path.join(f.claudeHome, 'skills/arc/limits.toml'), 'version = 2\n');
   const broken = await prepare(f, request('arc_scouter'));
   assert.deepEqual(codes(broken), ['activation_unverified']);
+});
+
+const capacityNow = Date.parse('2026-06-30T00:00:00.000Z');
+const capacityTime = age => new Date(capacityNow - age).toISOString();
+
+async function capacityLease(f, dispatchId, extra = {}) {
+  return createLease(f.claudeHome, {
+    version: 1, dispatchId, workflowId: 'wf-other', taskId: dispatchId, requestId: `seed-${dispatchId}`,
+    role: 'arc_planner', route: 'native', hostPlatform: 'claude', executionEnvironment: 'claude-cli',
+    revision: f.revision, profileHash: null, argsDigest: null, state: 'reserved', supervisor: null,
+    child: null, sessionId: null, timeoutMinutes: 30, claims: null, reasons: [], allowedPaths: [],
+    resultPath: null, segment: 0, nativeAgentId: null, createdAt: capacityTime(2 * DAY),
+    updatedAt: capacityTime(DAY), ...extra,
+  });
+}
+
+const finalGateNow = Date.parse('2026-12-02T10:00:00.000Z');
+const gateTime = minutes => new Date(finalGateNow + minutes * 60000).toISOString();
+const planGate = {
+  kind: 'plan', depth: 'Planned', approvalRef: 'approved-fixture', head: 'a'.repeat(40),
+  documents: [{...approvedPlan, pendingSha256: null, status: 'ok'}],
+};
+const finalGate = {kind: 'tester', mode: 'final'};
+const planImplementer = {role: 'arc_implementer', gate: planGate};
+
+async function finalGateFixture(t, options) {
+  const f = await createRoutingFixture(t, {limits: {total: 100, concurrent: 50}, ...options});
+  await okClis(f);
+  const seedLease = ({dispatchId, role = 'arc_tester', route = 'native', state = 'completed', gate = finalGate,
+    createdAt = gateTime(-20), updatedAt = gateTime(-10), started = true, workflowId = 'wf-1', ...extra}) =>
+    capacityLease(f, dispatchId, {
+      role, route, state, workflowId, createdAt, updatedAt, targetPlatform: route === 'native' ? 'claude' : 'codex',
+      nativeAgentId: started && route === 'native' ? 'agent-x' : null,
+      supervisor: started && route === 'bridge' ? {pid: 1, startTime: 't'} : null,
+      ...(gate === 'legacy'
+        ? {version: 3, toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []}}
+        : {version: 4, toolAccess: null, gate}),
+      ...extra,
+    });
+  const review = extra => prepare(f, request('arc_reviewer', extra), {now: finalGateNow});
+  return {f, seedLease, review};
+}
+
+test('final gate AC-A1 reviewer mode stays invalid_request and reviewer without mode is accepted', async t => {
+  const {review} = await finalGateFixture(t);
+  const invalid = await review({mode: 'final'});
+  assert.equal(invalid.decision, 'deny');
+  assert.deepEqual(codes(invalid), ['invalid_request']);
+  assert.equal(Object.hasOwn(invalid, 'finalTesterCheck'), false);
+  assert.equal((await review()).decision, 'allow');
+});
+
+test('final gate AC-A2 other roles have no finalTesterCheck', async t => {
+  const {f, seedLease} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+  for (const role of ['arc_implementer', 'arc_tester', 'arc_planner']) {
+    const result = await prepare(f, request(role), {now: finalGateNow});
+    assert.equal(result.decision, 'allow', role);
+    assert.equal(Object.hasOwn(result, 'finalTesterCheck'), false, role);
+  }
+});
+
+test('final gate AC-A3 plan basis holds without a satisfying tester and allows with one', async t => {
+  const {f, seedLease, review} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+  const before = await leaseCount(f);
+  const held = await review();
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(codes(held), ['final_tester_required']);
+  assert.deepEqual(held.finalTesterCheck, {
+    required: true, basis: 'plan', lastImplementerAt: gateTime(-10), satisfiedBy: null,
+    correctionLoop: null, active: [], finalTesters: [],
+  });
+  assert.equal(await leaseCount(f), before);
+  await seedLease({dispatchId: 'on-boundary', createdAt: gateTime(-10), updatedAt: gateTime(-9)});
+  const allowed = await review();
+  assert.equal(allowed.decision, 'allow');
+  assert.equal(allowed.finalTesterCheck.satisfiedBy, 'on-boundary');
+});
+
+test('final gate AC-A4 non-satisfying testers', async t => {
+  for (const [name, options, isFinal] of [
+    ['completed after resume but created before L', {createdAt: gateTime(-11), updatedAt: gateTime(-2)}, true],
+    ['failed final', {state: 'failed'}, true],
+    ['cancelled final', {state: 'cancelled'}, true],
+    ['unknown final', {state: 'unknown'}, true],
+    ['task Tester', {gate: {kind: 'tester', mode: 'task'}}, false],
+    ['baseline Tester', {gate: {kind: 'tester', mode: 'baseline'}}, false],
+    ['v3 Tester', {gate: 'legacy'}, false],
+  ]) {
+    await t.test(name, async t => {
+      const {seedLease, review} = await finalGateFixture(t);
+      await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+      const {dispatchId, state, createdAt} = await seedLease({
+        dispatchId: 'candidate', createdAt: gateTime(-8), updatedAt: gateTime(-4), ...options,
+      });
+      const result = await review();
+      assert.equal(result.decision, 'hold');
+      assert.ok(codes(result).includes('final_tester_required'));
+      assert.equal(result.finalTesterCheck.satisfiedBy, null);
+      assert.deepEqual(result.finalTesterCheck.finalTesters, isFinal ? [{dispatchId, state, createdAt}] : []);
+    });
+  }
+});
+
+test('final gate AC-A4 failed final does not hold when another satisfying tester exists', async t => {
+  const {seedLease, review} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+  await seedLease({dispatchId: 'older-pass', createdAt: gateTime(-9), updatedAt: gateTime(-8)});
+  await seedLease({dispatchId: 'latest-pass', createdAt: gateTime(-7), updatedAt: gateTime(-6)});
+  await seedLease({dispatchId: 'failed', state: 'failed', createdAt: gateTime(-5), updatedAt: gateTime(-4)});
+  const result = await review();
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(codes(result), []);
+  assert.equal(result.finalTesterCheck.satisfiedBy, 'latest-pass');
+});
+
+test('final gate AC-A5 resumed implementer moves L; unstarted cancelled and auto-cancelled implementers are excluded', async t => {
+  const {f, seedLease, review} = await finalGateFixture(t);
+  const stale = await seedLease({
+    dispatchId: 'stale-reservation', ...planImplementer, started: false, state: 'reserved',
+    createdAt: gateTime(-1440), updatedAt: gateTime(-1440),
+  });
+  const cleaned = await review();
+  assert.equal(cleaned.decision, 'hold');
+  assert.deepEqual(cleaned.autoCancelled.map(item => item.dispatchId), [stale.dispatchId]);
+  assert.equal((await readLease(f.claudeHome, stale.dispatchId)).state, 'cancelled');
+  assert.equal(cleaned.finalTesterCheck.basis, 'plan');
+  assert.equal(cleaned.finalTesterCheck.lastImplementerAt, null);
+  assert.deepEqual(cleaned.finalTesterCheck.active, []);
+
+  const previous = await seedLease({dispatchId: 'resumed-impl', ...planImplementer, route: 'bridge'});
+  await seedLease({dispatchId: 'previous-final', createdAt: gateTime(-9), updatedAt: gateTime(-8)});
+  await seedLease({...planImplementer, dispatchId: 'never-started', state: 'cancelled', started: false, updatedAt: gateTime(-1)});
+  const allowed = await review();
+  assert.equal(allowed.decision, 'allow');
+  assert.equal(allowed.finalTesterCheck.lastImplementerAt, gateTime(-10));
+
+  // Model the lease left at the end of a resumed segment.
+  await writeLease(f.claudeHome, {...previous, segment: 1}, {now: Date.parse(gateTime(-2))});
+  const held = await review();
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(codes(held), ['final_tester_required']);
+  assert.equal(held.finalTesterCheck.lastImplementerAt, gateTime(-2));
+});
+
+test('final gate AC-A6 non-terminal implementer or tester holds final_review_dispatch_active', async t => {
+  const {seedLease, review} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+  await seedLease({dispatchId: 'passed', createdAt: gateTime(-8), updatedAt: gateTime(-7)});
+  await seedLease({dispatchId: 'running-shard', state: 'running', route: 'bridge', updatedAt: gateTime(-6)});
+  await seedLease({dispatchId: 'reserved-task', state: 'reserved', started: false, gate: {kind: 'tester', mode: 'task'}, updatedAt: gateTime(-5)});
+  const result = await review();
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['final_review_dispatch_active']);
+  const firstItems = [
+    {dispatchId: 'running-shard', role: 'arc_tester', state: 'running'},
+    {dispatchId: 'reserved-task', role: 'arc_tester', state: 'reserved'},
+  ];
+  assert.deepEqual(result.finalTesterCheck.active, firstItems);
+  for (let index = 0; index < 23; index += 1) {
+    await seedLease({dispatchId: `active-${index}`, ...planImplementer, state: 'running',
+      createdAt: gateTime(-4), updatedAt: new Date(Date.parse(gateTime(-4)) + index).toISOString()});
+  }
+  const capped = await review();
+  assert.equal(capped.finalTesterCheck.active.length, 20);
+  assert.deepEqual(capped.finalTesterCheck.active.slice(0, 2), firstItems);
+  assert.deepEqual(capped.finalTesterCheck.active.at(-1), {dispatchId: 'active-17', role: 'arc_implementer', state: 'running'});
+});
+
+test('final gate AC-A6 legacy arc_qa tester holds final_review_dispatch_active', async t => {
+  const {f, seedLease, review} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+  await seedLease({dispatchId: 'passed', createdAt: gateTime(-8), updatedAt: gateTime(-7)});
+  const legacy = await capacityLease(f, 'legacy-tester', {workflowId: 'wf-1', role: 'arc_tester', state: 'running', nativeAgentId: 'legacy-agent'});
+  await fs.writeFile(path.join(dispatchDirectory(f.claudeHome), 'legacy-tester.json'), JSON.stringify({...legacy, role: 'arc_qa'}));
+
+  const result = await review();
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['final_review_dispatch_active']);
+  assert.equal(result.finalTesterCheck.satisfiedBy, 'passed');
+  assert.deepEqual(result.finalTesterCheck.active, [{dispatchId: 'legacy-tester', role: 'arc_tester', state: 'running'}]);
+});
+
+test('final gate AC-A7 plan-omitted, legacy and no-implementer are not required', async t => {
+  for (const [basis, gate] of [['plan-omitted', {kind: 'plan-omitted', ...omittedPlan}], ['legacy', 'legacy'], ['no-implementer', null]]) {
+    await t.test(basis, async t => {
+      const {seedLease, review} = await finalGateFixture(t);
+      if (gate) await seedLease({dispatchId: 'impl', role: 'arc_implementer', gate, state: 'running'});
+      await seedLease({dispatchId: 'active-tester', state: 'running'});
+      const result = await review();
+      assert.equal(result.decision, 'allow');
+      assert.deepEqual(codes(result), []);
+      assert.deepEqual(result.finalTesterCheck, {required: false, basis});
+    });
+  }
+});
+
+test('final gate AC-A8 other workflows are ignored and native and bridge routes agree', async t => {
+  for (const [route, platform] of [['native', 'claude'], ['bridge', 'codex']]) {
+    await t.test(route, async t => {
+      const {seedLease, review} = await finalGateFixture(t, {roles: {arc_reviewer: platform}});
+      const workflowId = 'other';
+      await seedLease({dispatchId: 'foreign-impl', ...planImplementer, workflowId, updatedAt: gateTime(-1)});
+      await seedLease({dispatchId: 'foreign-active', workflowId, state: 'running'});
+      await seedLease({dispatchId: 'foreign-final', workflowId, createdAt: gateTime(-3), updatedAt: gateTime(-2)});
+      const empty = await review();
+      assert.equal(empty.route, route);
+      assert.equal(empty.decision, 'allow');
+      assert.deepEqual(empty.finalTesterCheck, {required: false, basis: 'no-implementer'});
+      await seedLease({dispatchId: 'local-impl', ...planImplementer});
+      const held = await review();
+      assert.equal(held.decision, 'hold');
+      assert.deepEqual(codes(held), ['final_tester_required']);
+      assert.equal(held.finalTesterCheck.lastImplementerAt, gateTime(-10));
+      assert.deepEqual(held.finalTesterCheck.finalTesters, []);
+      assert.deepEqual(held.finalTesterCheck.active, []);
+      await seedLease({dispatchId: 'local-final', createdAt: gateTime(-8), updatedAt: gateTime(-7)});
+      const allowed = await review();
+      assert.equal(allowed.decision, 'allow');
+      assert.equal(allowed.finalTesterCheck.satisfiedBy, 'local-final');
+    });
+  }
+});
+
+test('final gate AC-A9 joins capacity_exhausted and duplicate_dispatch; allowed reviewer lease is v4 with gate null', async t => {
+  const {f, seedLease, review} = await finalGateFixture(t, {limits: {total: 100, concurrent: 1}});
+  const reviewer = await review({requestId: 'existing-review'});
+  assert.equal(reviewer.decision, 'allow');
+  const lease = await readLease(f.claudeHome, reviewer.dispatchId);
+  assert.equal(lease.version, 4);
+  assert.equal(lease.gate, null);
+  await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+  const held = await review();
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(new Set(codes(held)), new Set(['capacity_exhausted', 'final_tester_required']));
+  const denied = await review({requestId: 'existing-review'});
+  assert.equal(denied.decision, 'deny');
+  assert.deepEqual(new Set(codes(denied)), new Set(['capacity_exhausted', 'final_tester_required', 'duplicate_dispatch']));
+  assert.deepEqual(denied.finalTesterCheck, held.finalTesterCheck);
+  assert.equal(await leaseCount(f), 2);
+});
+
+test('final gate AC-A10 correction loop', async t => {
+  for (const [name, reviewerMinute, started, activeFix, expectedCodes, correctionLoop] of [
+    ['started after the final completed', -9, true, false, [], true],
+    ['created before the final completed', -13, true, false, ['final_tester_required'], false],
+    ['cancelled before starting', -9, false, false, ['final_tester_required'], false],
+    ['started after the final completed with an active fix', -9, true, true, ['final_review_dispatch_active'], true],
+  ]) {
+    await t.test(name, async t => {
+      const {seedLease, review} = await finalGateFixture(t);
+      await seedLease({dispatchId: 'initial-impl', ...planImplementer, updatedAt: gateTime(-18)});
+      await seedLease({dispatchId: 'older-final', createdAt: gateTime(-17), updatedAt: gateTime(-12)});
+      await seedLease({dispatchId: 'basis-final', createdAt: gateTime(-16), updatedAt: gateTime(-10)});
+      if (correctionLoop) {
+        await seedLease({dispatchId: 'earlier-reviewer', role: 'arc_reviewer', gate: null, createdAt: gateTime(-12), updatedAt: gateTime(-8)});
+      }
+      await seedLease({dispatchId: 'reviewer', role: 'arc_reviewer', route: 'bridge', gate: null,
+        createdAt: gateTime(reviewerMinute), updatedAt: gateTime(-8), started, state: started ? 'completed' : 'cancelled'});
+      await seedLease({dispatchId: 'fix', ...planImplementer, createdAt: gateTime(-7), updatedAt: gateTime(-2)});
+      if (activeFix) await seedLease({dispatchId: 'active-fix', ...planImplementer, state: 'running', createdAt: gateTime(-1), updatedAt: gateTime(-1)});
+      const result = await review();
+      assert.equal(result.decision, expectedCodes.length === 0 ? 'allow' : 'hold');
+      assert.deepEqual(codes(result), expectedCodes);
+      assert.deepEqual(result.finalTesterCheck.correctionLoop, correctionLoop
+        ? {reviewerDispatchId: 'reviewer', finalTesterDispatchId: 'basis-final'} : null);
+      assert.equal(result.finalTesterCheck.satisfiedBy, null);
+    });
+  }
+});
+
+test('final gate L null accepts any completed final tester', async t => {
+  const {seedLease, review} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'unstarted-plan', ...planImplementer, state: 'cancelled', started: false});
+  await seedLease({dispatchId: 'older-final', createdAt: gateTime(-25), updatedAt: gateTime(-24)});
+  const result = await review();
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.finalTesterCheck.lastImplementerAt, null);
+  assert.equal(result.finalTesterCheck.satisfiedBy, 'older-final');
+});
+
+test('final gate finalTesters sorted by createdAt descending and capped at 20', async t => {
+  const {seedLease, review} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+  const expected = [];
+  for (let index = 0; index < 25; index += 1) {
+    const {dispatchId, state, createdAt} = await seedLease({
+      dispatchId: `final-${index}`, state: 'failed', createdAt: gateTime(-30 + index), updatedAt: gateTime(-4),
+    });
+    expected.unshift({dispatchId, state, createdAt});
+  }
+  const result = await review();
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(result.finalTesterCheck.finalTesters, expected.slice(0, 20));
+});
+
+test('AC11 native leases at limit hold native and bridge prepares with blockingDispatches', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_scouter: 'codex'}});
+  await okClis(f);
+  const items = [];
+  for (let index = 0; index < 25; index += 1) {
+    const {dispatchId, role, route, state, workflowId, updatedAt} = await capacityLease(f, `running-${index}`, {
+      state: 'running', updatedAt: capacityTime(index),
+    });
+    items.unshift({dispatchId, role, route, state, workflowId, updatedAt, cleanupEligible: true});
+    if (index !== 4 && index !== 24) continue;
+    for (const role of ['arc_planner', 'arc_scouter']) {
+      const result = await prepare(f, request(role), {now: capacityNow});
+      assert.equal(result.decision, 'hold', role);
+      assert.deepEqual(codes(result), ['capacity_exhausted']);
+      assert.deepEqual(result.blockingDispatches, {total: index + 1, items: items.slice(0, 20)});
+    }
+  }
+});
+
+test('AC11 unreadable limits hold native with activation_unverified', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  await fs.unlink(path.join(f.claudeHome, 'skills/arc/limits.toml'));
+  const result = await prepare(f, request('arc_planner'));
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['activation_unverified']);
+});
+
+test('AC16 stale reserved of other workflows are auto-cancelled before counting', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const native = await capacityLease(f, 'native-stale');
+  const bridge = await capacityLease(f, 'bridge-stale', {route: 'bridge'});
+  const kept = await Promise.all([
+    capacityLease(f, 'fresh', {updatedAt: capacityTime(DAY - 1)}),
+    capacityLease(f, 'started-native', {nativeAgentId: 'agent-1'}),
+    capacityLease(f, 'started-bridge', {route: 'bridge', child: {pid: 123, startTime: 'recorded'}}),
+    ...['starting', 'running', 'unknown'].map(state => capacityLease(f, state, {state})),
+  ]);
+  const result = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['capacity_exhausted']);
+  assert.equal(result.blockingDispatches.total, 6);
+  assert.deepEqual(result.autoCancelled, [bridge, native].map(({dispatchId, role, route, workflowId, updatedAt}) => ({
+    dispatchId, role, route, workflowId, updatedAt,
+  })));
+  for (const {dispatchId} of [bridge, native]) {
+    const value = await readLease(f.claudeHome, dispatchId);
+    assert.equal(value.state, 'cancelled');
+    assert.equal(value.claims.terminal.source, 'stale-reserved-auto-cancel');
+  }
+  for (const value of kept) assert.deepEqual(await readLease(f.claudeHome, value.dispatchId), value);
+});
+
+test('AC16 stale reservation no longer counts as duplicate', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  await capacityLease(f, 'duplicate-stale', {workflowId: f.context().workflowId, taskId: 'shared-task'});
+  const result = await prepare(f, request('arc_planner', {taskId: 'shared-task'}), {now: capacityNow});
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.autoCancelled.map(item => item.dispatchId), ['duplicate-stale']);
+});
+
+test('AC17 auto-cancel frees capacity in the same call', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_scouter: 'codex'}});
+  await okClis(f);
+  for (let index = 0; index < 5; index += 1) {
+    await capacityLease(f, `mixed-${index}`, {state: index < 2 ? 'reserved' : 'running'});
+  }
+  const result = await prepare(f, request('arc_scouter'), {now: capacityNow});
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.autoCancelled.map(item => item.dispatchId), ['mixed-0', 'mixed-1']);
+  assert.equal(result.blockingDispatches, undefined);
+});
+
+test('parallel prepares cancel a stale reservation exactly once', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  await capacityLease(f, 'parallel-stale');
+  const options = {now: capacityNow, policy: policyWith({lockRetryMs: 15000})};
+  const results = await Promise.all([prepare(f, request('arc_planner'), options), prepare(f, request('arc_planner'), options)]);
+  assert.ok(results.every(result => result.decision === 'allow' && result.autoCancelFailed === undefined));
+  assert.deepEqual(results.flatMap(result => result.autoCancelled ?? []).map(item => item.dispatchId), ['parallel-stale']);
+});
+
+test('auto-cancel aborts to activation_unverified on an unreadable lease', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const stale = await capacityLease(f, 'a-stale');
+  await capacityLease(f, 'v4', {version: 4, targetPlatform: 'claude', toolAccess: null, gate: null, state: 'running'});
+  const broken = path.join(dispatchDirectory(f.claudeHome), 'z-broken.json');
+  await fs.writeFile(broken, '{nope');
+  const result = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['activation_unverified']);
+  assert.equal(result.autoCancelled, undefined);
+  assert.deepEqual(await readLease(f.claudeHome, stale.dispatchId), stale);
+
+  await fs.unlink(broken);
+  const recovered = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.equal(recovered.decision, 'allow');
+  assert.deepEqual(recovered.autoCancelled.map(item => item.dispatchId), [stale.dispatchId]);
+});
+
+test('AC12 mixed v1-v3 leases are counted', async t => {
+  const f = await createRoutingFixture(t, {limits: {total: 100, concurrent: 3}});
+  await okClis(f);
+  await capacityLease(f, 'legacy-v1', {state: 'running'});
+  await capacityLease(f, 'legacy-v2', {version: 2, targetPlatform: 'codex', route: 'bridge', state: 'unknown'});
+  await capacityLease(f, 'legacy-v3', {version: 3, targetPlatform: 'claude', role: 'arc_tester', state: 'starting',
+    toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []}});
+  const result = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['capacity_exhausted']);
+  assert.equal(result.blockingDispatches.total, 3);
+  assert.deepEqual(result.blockingDispatches.items.map(item => [item.dispatchId, item.cleanupEligible]), [
+    ['legacy-v1', true], ['legacy-v2', false], ['legacy-v3', true],
+  ]);
 });
 
 test('bridge creation per workflow is limited only by concurrency', async t => {
@@ -389,14 +990,14 @@ test('allowedPaths validation', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_implementer: 'codex'}});
   await okClis(f);
   const deny = async assignment => { const r = await prepare(f, assignment); assert.equal(r.decision, 'deny', JSON.stringify(assignment)); assert.deepEqual(codes(r), ['invalid_request']); };
-  await deny({role: 'arc_implementer', requestId: 'a1', taskId: 'a1'});
-  for (const bad of [[], ['/abs/file'], ['../escape'], ['src/../../x'], [''], 'src/', [1]]) await deny({role: 'arc_implementer', requestId: 'a2', taskId: 'a2', allowedPaths: bad});
+  await deny({role: 'arc_implementer', planRef: omittedPlan, requestId: 'a1', taskId: 'a1'});
+  for (const bad of [[], ['/abs/file'], ['../escape'], ['src/../../x'], [''], 'src/', [1]]) await deny({role: 'arc_implementer', planRef: omittedPlan, requestId: 'a2', taskId: 'a2', allowedPaths: bad});
   await deny({role: 'arc_planner', requestId: 'a3', taskId: 'a3', allowedPaths: ['src/']});
   await deny({role: 'arc_scouter', requestId: 'a4', taskId: 'a4', allowedPaths: []});
   await deny({role: 'unknown_role', requestId: 'a5', taskId: 'a5'});
-  await deny({role: 'arc_tester', requestId: '', taskId: 'a6'});
-  assert.equal((await prepare(f, {role: 'arc_tester', requestId: 'ok1', taskId: 'ok1'})).decision, 'allow');
-  assert.equal((await prepare(f, {role: 'arc_tester', requestId: 'ok2', taskId: 'ok2', allowedPaths: ['tests/', 'lib/a.mjs']})).decision, 'allow');
+  await deny({role: 'arc_tester', mode: 'task', requestId: '', taskId: 'a6'});
+  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'ok1', taskId: 'ok1'})).decision, 'allow');
+  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'ok2', taskId: 'ok2', allowedPaths: ['tests/', 'lib/a.mjs']})).decision, 'allow');
   const bad = await prepareRoleDispatch({context: f.context({hostPlatform: 'claude', executionEnvironment: 'codex-cli'}), assignment: request('arc_planner'), expectedRevision: f.revision, policy: policyWith()});
   assert.equal(bad.decision, 'deny');
   assert.equal(await leaseCount(f), 2);
@@ -678,35 +1279,36 @@ test('Codex profile missing R1 protection holds dispatch before supervisor start
   assert.equal(lease.argsDigest, null);
 });
 
-test('prepare-dispatch accepts toolAccess and stores lease version 3 normalized', async t => {
+test('prepare with toolAccess writes v4 normalized', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const input = {
     hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
-    ...request('arc_tester', {toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})}),
+    ...request('arc_tester', {mode: 'task', toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})}),
   };
   const {code, json, stderr} = await runCli(f, 'prepare-dispatch', input);
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
   const stored = await readLease(f.claudeHome, json.dispatchId);
-  assert.equal(stored.version, 3);
+  assert.equal(stored.version, 4);
   assert.equal(stored.targetPlatform, 'codex');
   assert.deepEqual(stored.toolAccess, toolAccessRequest({network: 'loopback', envPresets: ['ci', 'polling']}));
 });
 
-test('prepare-dispatch without toolAccess still writes lease version 2', async t => {
+test('prepare without toolAccess writes v4 toolAccess null', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
-  const result = await prepare(f, request('arc_tester'));
+  const result = await prepare(f, request('arc_tester', {mode: 'task'}));
   assert.equal(result.decision, 'allow');
   assert.equal(Object.hasOwn(result, 'toolAccess'), false);
   const stored = await readLease(f.claudeHome, result.dispatchId);
-  assert.equal(stored.version, 2);
+  assert.equal(stored.version, 4);
+  assert.equal(stored.toolAccess, null);
   assert.deepEqual(Object.keys(stored), [
     'version', 'targetPlatform', 'dispatchId', 'workflowId', 'taskId', 'requestId', 'role', 'route',
     'hostPlatform', 'executionEnvironment', 'revision', 'profileHash', 'argsDigest', 'state', 'supervisor',
     'child', 'sessionId', 'timeoutMinutes', 'claims', 'reasons', 'allowedPaths', 'resultPath', 'segment',
-    'nativeAgentId', 'createdAt', 'updatedAt',
+    'nativeAgentId', 'createdAt', 'updatedAt', 'toolAccess', 'gate',
   ]);
 });
 
@@ -825,7 +1427,7 @@ test('Claude sandbox settings require both a passing G1 and a recorded object', 
   for (const role of ['arc_implementer', 'arc_tester']) assert.equal((await prepare(f, request(role), {policy: withJson})).decision, 'allow', role);
 });
 
-test('parallel prepare-dispatch calls create exactly one lease per duplicate key and never exceed bridge limits', async t => {
+test('parallel prepare-dispatch calls create one lease per duplicate key and share capacity across routes', async t => {
   const wide = policyWith({lockRetryMs: 15000});
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_scouter: 'codex'}, limits: {total: 100, concurrent: 2}});
   await okClis(f);
@@ -836,10 +1438,9 @@ test('parallel prepare-dispatch calls create exactly one lease per duplicate key
   const sameRequest = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: 'arc_planner', requestId: 'par-b', taskId: `T-b-${i}`}, {policy: wide})));
   assert.equal(sameRequest.filter(r => r.decision === 'allow').length, 1);
   assert.equal((await listLeases(f.claudeHome)).length, 2);
-  const bridges = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: i % 2 ? 'arc_tester' : 'arc_scouter', requestId: `par-c-${i}`, taskId: `T-c-${i}`}, {policy: wide})));
-  assert.equal(bridges.filter(r => r.decision === 'allow').length, 2);
-  assert.ok(bridges.filter(r => r.decision !== 'allow').every(r => r.decision === 'hold' && codes(r).includes('capacity_exhausted')));
-  assert.equal((await listLeases(f.claudeHome)).filter(lease => lease.route === 'bridge').length, 2);
+  const bridges = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: i % 2 ? 'arc_tester' : 'arc_scouter', ...(i % 2 ? {mode: 'task'} : {}), requestId: `par-c-${i}`, taskId: `T-c-${i}`}, {policy: wide})));
+  assert.ok(bridges.every(r => r.decision === 'hold' && codes(r).includes('capacity_exhausted')));
+  assert.equal((await listLeases(f.claudeHome)).filter(lease => lease.route === 'bridge').length, 0);
 });
 
 test('parallel child processes reserve the same requestId exactly once', async t => {

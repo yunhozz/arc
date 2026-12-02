@@ -73,7 +73,7 @@ for (const [role, route, target] of [['arc_scouter', 'native', 'claude'], ['arc_
     const f = await fixture(t), prepared = await f.prepare(role);
     assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
     const saved = await readLease(f.homes.claude, prepared.dispatchId, {runtimePlatforms: registry});
-    assert.equal(saved.version, 2);
+    assert.equal(saved.version, 4);
     assert.equal(saved.route, route);
     assert.equal(saved.targetPlatform, target);
   });

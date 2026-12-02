@@ -114,7 +114,7 @@ async function fixture(t, extraEnv = {}, hostBridge = false, dispatchPolicy = po
   const record = path.join(base, 'child.json');
   const context = {cwd, userHome, hostPlatform: 'claude', executionEnvironment: 'claude-cli', workflowId: 'wf-t12', runtimePlatforms: registry,
     env: {PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), HOME: userHome, TMPDIR: process.env.TMPDIR, ARC_FAKE_GROK_RECORD: record, ...extraEnv}};
-  const prepare = async (role = 'arc_scouter', allowedPaths = role === 'arc_implementer' ? ['src/'] : undefined) => prepareRoleDispatch({context, assignment: {role, taskId: crypto.randomUUID(), requestId: crypto.randomUUID(), allowedPaths}, expectedRevision: 't12', policy: dispatchPolicy});
+  const prepare = async (role = 'arc_scouter', allowedPaths = role === 'arc_implementer' ? ['src/'] : undefined) => prepareRoleDispatch({context, assignment: {role, taskId: crypto.randomUUID(), requestId: crypto.randomUUID(), allowedPaths, ...(role === 'arc_implementer' ? {planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {mode: 'task'} : {})}, expectedRevision: 't12', policy: dispatchPolicy});
   const starter = async () => ({pid: process.pid, startTime: 'fixture-supervisor'});
   const supervise = (id, extra = {}) => supervisorApi.runSupervisor({codexHome: homes.claude, dispatchId: id, cwd, userHome, env: context.env, runtimePlatforms: registry, policy: dispatchPolicy, ...extra});
   const observe = id => recordRoleObservation({context, dispatchId: id, policy: dispatchPolicy});
@@ -691,7 +691,7 @@ test('operational Grok Implementer and Tester hold without leases when GK1 fails
   const marker = path.join(f.base, 'version-commands');
   writeFakeGrokCli({bin: path.join(f.base, 'bin'), marker});
   for (const role of ['arc_implementer', 'arc_tester']) {
-    const result = await prepareRoleDispatch({context, assignment: {role, taskId: crypto.randomUUID(), requestId: crypto.randomUUID(), ...(role === 'arc_implementer' ? {allowedPaths: ['src/']} : {})}, expectedRevision: 't12', policy: failedWritingPolicy});
+    const result = await prepareRoleDispatch({context, assignment: {role, taskId: crypto.randomUUID(), requestId: crypto.randomUUID(), ...(role === 'arc_implementer' ? {allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : {mode: 'task'})}, expectedRevision: 't12', policy: failedWritingPolicy});
     assert.equal(result.decision, 'hold');
     assert.deepEqual(codes(result), ['permission_scope_unverified']);
     assert.equal(result.dispatchId, null);

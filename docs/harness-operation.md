@@ -136,6 +136,7 @@ Check `routing-status` for the active revision and route. Successful `prepare-di
 ![A bridge dispatch reserves a lease, starts a supervisor, reports status and a result path, and resumes the same session when eligible](images/bridge-dispatch.svg)
 
 For native routes, verify the profile revision, launch with the host's native agent tool, and record lifecycle events with `observe`. For bridges, `run-dispatch` starts the supervisor, `observe` reports status and result path, and eligible `resume` continues the session in a new segment. See [composite dispatch](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch) for inputs, states, and cancellation.
+If the supervisor started but its start could not be recorded, `run-dispatch` or `resume` stops that supervisor when its identity is confirmed, attempts to restore the worktree record, reports the actual results in `startCleanup` and holds with `dispatch_start_unrecorded`.
 
 ### Execution support
 
@@ -399,7 +400,7 @@ Review a new tool in order. Start with repository writes, the never-granted list
 
 #### Request contract
 
-When you use the optional `prepare-dispatch` key `toolAccess`, pass all six keys below. Arrays accept only unique strings and are normalized to name order when stored. A shape or role table violation is `invalid_request`. A request uses lease v3; omitting it uses v2. Passing a valid request on a native route holds as `permission_scope_unverified`.
+When you use the optional `prepare-dispatch` key `toolAccess`, pass all six keys below. Arrays accept only unique strings and are normalized to name order when stored. A shape or role table violation is `invalid_request`. New leases use v4. Passing a valid request on a native route holds as `permission_scope_unverified`.
 
 ```json
 {"network": "loopback", "domains": [], "unixSockets": [], "paths": [], "services": [], "envPresets": []}
@@ -418,6 +419,16 @@ When you use the optional `prepare-dispatch` key `toolAccess`, pass all six keys
 A domain must be a lowercase ASCII name with at least one dot. The total length is at most 253 characters and each label at most 63, and the top-level label is 2–63 letters or a valid `xn--` name. Wildcards, IP literals, `localhost` and its subdomains, names ending in `.local`, `.internal` or `.home.arpa`, schemes, ports, paths, trailing dots, uppercase letters and whitespace are refused.
 
 Even a validly shaped request is granted only when every applicable gate is `pass` or `conditional`. `held`, `unmeasured` or a failed required precheck is `permission_scope_unverified`. The scope of a conditional grant is recorded in the result's `toolAccess.conditions`. `network.full` and the Playwright service IDs are in the contract but are currently held by their gates.
+
+An Implementer must send `planRef` with `prepare-dispatch`. Use `{depth, approvalRef, documents}` for `Planned` or `Architectural`, with each document's `kind`, worktree-relative `path`, and committed approved content hash `approvedSha256`. Add `pendingSha256` when an approved pending revision exists. Use `{depth, omissionReason}` for `Direct`, `Small`, `Scoped`, or `Spike`. A Tester must send `mode` with one of `task`, `final`, or `baseline`. In a Planned or Architectural workflow, a Reviewer waits for a completed final-mode Tester created after the last Implementer finished, except a Reviewer requested during the final review correction loop. Omitting a required key or sending either key for a different role yields `invalid_request`. These inputs are required starting with the next Implementer or Tester dispatch in workflows already in progress at upgrade.
+
+Both `prepare-dispatch` and `resume` count non-terminal native and bridge dispatches across workflows. Before counting, they automatically cancel unstarted `reserved` leases whose `updatedAt` is at least 24 hours old and report the cancellations in `autoCancelled`. Existing v1–v3 leases remain readable and keep their original versions when cleaned up.
+
+#### Dispatch cleanup after upgrade
+
+Install the same ARC release on all participating platforms that share an anchor home. Runtimes through v0.6.6 cannot read v4 leases, so `prepare-dispatch` and `resume` can hold with `activation_unverified` and the older TUI force-finish can fail.
+
+If capacity is exhausted after the automatic cleanup, show the user the entries marked `cleanupEligible` in `blockingDispatches`. Check with the user which entries can be cleared, including whether any dispatch is still active in another session. After explicit user approval for the selected entries, run `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --workflow <id> --input -` with `hostPlatform`, `executionEnvironment`, `approvalRef` recording that approval, and `dispatches` containing 1–20 distinct entries with their observed `dispatchId`, `state`, and `updatedAt`. The workflow flag is required and the command can clear leases across workflows. It cancels matching non-terminal native leases and matching `reserved` bridge leases, returning `cleaned` and `skipped`. Use the dispatch's workflow to `cancel` a started bridge or use ARC TUI force-finish where eligible.
 
 #### Gates and measurement evidence
 
