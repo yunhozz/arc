@@ -176,6 +176,24 @@ test('first model becomes settings once', () => {
  assert.deepEqual(assistant([],state,{model:'model-b'}),[]);
  assert.deepEqual(assistant([] ,createClaudeState(),{model:'model-c'}),[{kind:'settings',model:'model-c'}]);
 });
+test('Claude API requests emit only settings when effort changes', () => {
+ const state=createClaudeState();
+ const request = effort => ({type:'api-request',params:{model:'claude-opus-5-5',output_config:{effort}}});
+ const timestamp='2026-12-01T23:57:06.749Z';
+ assert.deepEqual(normalizeClaudeLine({...request('medium'),timestamp},state),
+  [{kind:'settings',effort:'medium',ts:timestamp}]);
+ assert.deepEqual(assistant([],state,{model:'claude-opus-5-5'}),[{kind:'settings',model:'claude-opus-5-5'}]);
+ assert.deepEqual(normalizeClaudeLine(request('medium'),state),[]);
+ assert.deepEqual(normalizeClaudeLine(request('high'),state),[{kind:'settings',effort:'high'}]);
+ assert.deepEqual(normalizeClaudeLine(request('medium'),state),[{kind:'settings',effort:'medium'}]);
+});
+test('Claude API requests with missing or malformed effort emit nothing', () => {
+ const state=createClaudeState();
+ for (const fields of [{},{params:null},{params:[]},{params:{}},{params:{output_config:null}},
+  ...[{},[],{effort:''},{effort:42},{effort:null}].map(output_config=>({params:{output_config}}))]) {
+  assert.deepEqual(normalizeClaudeLine({type:'api-request',...fields},state),[]);
+ }
+});
 test('end_turn and system errors per spike findings', () => {
  assert.deepEqual(assistant([],undefined,{stop_reason:'end_turn'}),[{kind:'turn_end'}]);
  for(const subtype of ['error','api_error','other']) assert.deepEqual(normalizeClaudeLine({type:'system',subtype,message:'WATCH_MARKER_error'},createClaudeState()),[]);

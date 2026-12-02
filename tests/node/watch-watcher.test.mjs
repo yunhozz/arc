@@ -861,6 +861,29 @@ test('Claude Orchestrator badge starts at the exact ARC skill event in startup h
   assert.match(lines(live)[1],/AGENT    ORCHESTRATOR - Claude Sonnet 4\.6\n {25}next reply$/);
 });
 
+test('Claude role headers use the latest effort observed in each transcript', async t => {
+  const s=setup(t), id='claude-orchestrator', model='claude-opus-5-5';
+  const request = (effort,querySource) => ({type:'api-request',timestamp:iso(TIME),querySource,
+    params:{model,output_config:{effort}},
+  });
+  const reply = text => ({...claudeText(text),message:{model,content:[{type:'text',text}]}});
+  const file=s.cl(id,[cm(id,s.cwd),request('medium','repl_main_thread'),claudeSkill('arc'),reply('orchestrator reply')],{
+    subagents:[{agentId:'tester',meta:{agentType:'arc-tester'},lines:[
+      cm('tester',s.cwd),request('high','agent:custom:arc-tester'),reply('tester reply'),
+    ]}],
+  });
+  const history=content(await s.w.start());
+  for (const [role,effort] of [['orchestrator','medium'],['tester','high']]) {
+    const event=history.find(e=>e.text===`${role} reply`);
+    assert.ok(event);
+    assert.deepEqual([event.role,event.headerModel,event.headerEffort],[role,model,effort]);
+  }
+
+  s.append(file,[request('low','repl_main_thread'),reply('next reply')]);
+  const next=content(await s.w.tick()).find(e=>e.text==='next reply');
+  assert.match(renderHuman(next,{width:200,color:false}),/ORCHESTRATOR - Claude Opus 5\.5 \(low\)\n/);
+});
+
 const codexSkill = file => ({timestamp:iso(TIME),type:'event_msg',payload:{type:'item_completed',item:{
   type:'CommandExecution',exit_code:0,parsed_cmd:[{type:'read',path:file}],
 }}});
