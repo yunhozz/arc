@@ -41,6 +41,62 @@ test('Skill without input.skill stays plain', () => {
   assert.deepEqual(tool('Skill',input),[{kind:'tool',tool:'Skill'}]);
  }
 });
+test('Read of ARC SKILL.md emits one skill tool event without the path', () => {
+ for (const file_path of ['/a/.claude/skills/arc/SKILL.md','skills/arc/SKILL.md']) {
+  assert.deepEqual(tool('Read',{file_path}),[{kind:'tool',tool:'Read',skill:'arc'}]);
+ }
+});
+test('Read outside the ARC skill path keeps the ordinary tool event', () => {
+ for (const file_path of ['skills/other/SKILL.md','my-skills/arc/SKILL.md','skills/arc/SKILL.md.bak']) {
+  assert.deepEqual(tool('Read',{file_path}),[{kind:'tool',tool:'Read',text:file_path}]);
+ }
+ assert.deepEqual(tool('Read',{path:'skills/arc/SKILL.md'}),
+  [{kind:'tool',tool:'Read',text:'skills/arc/SKILL.md'}]);
+ assert.deepEqual(tool('Write',{file_path:'skills/arc/SKILL.md'}),[]);
+ assert.deepEqual(tool('Edit',{file_path:'skills/arc/SKILL.md'}),
+  [{kind:'file_change',paths:['skills/arc/SKILL.md']}]);
+});
+test('Bash ARC skill reads emit one skill tool event before the command', () => {
+ for (const command of [
+  'cat ~/.claude/skills/arc/SKILL.md',
+  'cat "$HOME/.claude/skills/arc/SKILL.md"',
+  'cd x && cat /a/.claude/skills/arc/SKILL.md',
+  "cat a; sed -n '1,80p' ~/.claude/skills/arc/SKILL.md",
+  'head -50 ~/.claude/skills/arc/SKILL.md | cut -c1-200',
+  'cat skills/arc/SKILL.md; head skills/arc/SKILL.md',
+ ]) {
+  assert.deepEqual(tool('Bash',{command}),[
+   {kind:'tool',tool:'Bash',skill:'arc'},{kind:'command',text:command},
+  ],command);
+ }
+});
+test('Bash ARC skill reads survive file descriptor and combined output redirects', () => {
+ for (const command of [
+  'cat ~/.claude/skills/arc/SKILL.md 2>&1',
+  'cat ~/.claude/skills/arc/SKILL.md 2>&1 | head',
+  'cat ~/.claude/skills/arc/SKILL.md &> /tmp/x',
+  '0<&3 cat ~/.claude/skills/arc/SKILL.md',
+ ]) {
+  assert.deepEqual(tool('Bash',{command}),[
+   {kind:'tool',tool:'Bash',skill:'arc'},{kind:'command',text:command},
+  ],command);
+ }
+});
+test('Bash mentions of ARC SKILL.md outside file operands stay command events', () => {
+ for (const command of [
+  'cat skills/other/SKILL.md','cat my-skills/arc/SKILL.md','cat skills/arc/SKILL.md.bak',
+  'cat > ~/.claude/skills/arc/SKILL.md <<EOF',
+  "sed -i 's/a/b/' skills/arc/SKILL.md",'grep a skills/arc/SKILL.md',
+  'ls skills/arc/SKILL.md','echo skills/arc/SKILL.md','wc skills/arc/SKILL.md',
+  'echo x >& skills/arc/SKILL.md','cat a >& skills/arc/SKILL.md','cat a &> skills/arc/SKILL.md',
+  'echo "cat ~/.claude/skills/arc/SKILL.md"',
+  'echo "text; cat ~/.claude/skills/arc/SKILL.md"',
+  "cat > note <<'EOF'\ncat ~/.claude/skills/arc/SKILL.md\nEOF",
+  "sed -n 'skills/arc/SKILL.md' other",'head -n skills/arc/SKILL.md',
+ ]) {
+  assert.deepEqual(tool('Bash',{command}),[{kind:'command',text:command}],command);
+ }
+});
 test('observed slash command yields one skill event', () => {
  const state=createClaudeState();
  const events=fixture('claude-slash-command').flatMap(line=>normalizeClaudeLine(line,state));
