@@ -163,6 +163,99 @@ function pendingFixture(){
  git.workingPaths=['plan.md'];
  return f;
 }
+function endFixture(){
+ const f=pendingFixture(),{state,request}=f;
+ const task=state.tasks[1],approval=state.records.at(-1);
+ const intent={requestId:'assign:T2',operation:'assign-agent',taskId:'T2',status:'succeeded',revision:3,
+  correlation:'native:2',paths:['/workspace/other.mjs'],documents:state.records[0].data.documents};
+ const assignment={intentId:intent.requestId,taskId:'T2',agentId:'impl-T2',status:'active',source:'operator-attested'};
+ state.intents.push(intent);
+ state.assignments.push(assignment);
+ Object.assign(task,{status:'held',invalidated:true});
+ approval.revision=6;
+ state.revision=6;
+ request.expectedRevision=6;
+ const endRequest={operation:'record',requestId:'end:T2',expectedRevision:6,actor:{id:'operator',role:'orchestrator'},
+  evidence:{kind:'assignment-end',messageRef:'operator:stopped',data:{intentId:'assign:T2',taskId:'T2',agentId:'impl-T2',approvalRef:'v2'}}};
+ return {...f,task,approval,intent,assignment,endRequest};
+}
+
+test('assignment end requires E1 to E4',()=>{
+ const evaluate=f=>api.evaluateAssignmentEnd?.({state:f.state,request:f.endRequest});
+ const allowed=evaluate(endFixture());
+ assert.equal(allowed?.decision,'allow');
+ assert.deepEqual(allowed.ruleIds,['cooperative.assignment']);
+ assert.deepEqual(allowed.proposedTransition,{assignmentEnd:{intentId:'assign:T2',agentId:'impl-T2',
+  ended:{requestId:'end:T2',messageRef:'operator:stopped',approvalRef:'v2',approvalRequestId:'approval:v2',revision:7}}});
+ for(const [reason,mutations] of [
+  ['Orchestrator records assignment end',[f=>{f.endRequest.actor.role='implementer';f.intent.status='unknown';}]],
+  ['Active succeeded assignment required',[
+   ...['prepared','unknown','mismatch'].map(status=>f=>{f.intent.status=status;}),
+   f=>{f.endRequest.evidence.data.agentId='other';},
+   f=>{f.endRequest.evidence.data.taskId='T9';},
+   f=>{f.assignment.status='ended';f.approval.revision=2;},
+  ]],
+  ['Later approved document revision affecting this task required',[
+   f=>{f.approval.data.affectedTaskIds=['T9'];},
+   f=>{f.approval.revision=2;},
+   f=>{f.approval.targetVersion=2;},
+   f=>{f.approval.data.documents[0].contentHash=V3;},
+   f=>{delete f.approval.data.documentRevision;f.task.status='accepted';},
+  ]],
+  ['Held or pending task without an unresolved commit required',[
+   f=>{f.task.status='accepted';},
+   ...['prepared','unknown','mismatch'].map(status=>f=>{f.state.intents.push({operation:'commit',taskId:'T2',status});}),
+  ]],
+ ]){
+  for(const mutate of mutations){
+   const f=endFixture();
+   mutate(f);
+   const result=evaluate(f);
+   assert.equal(result.decision,'hold');
+   assert.deepEqual(result.ruleIds,['cooperative.assignment']);
+   assert.equal(result.reason,reason);
+  }
+ }
+});
+
+test('ended assignment releases task and path ownership but not correlation',()=>{
+ const f=endFixture();
+ f.assignment.status='ended';
+ f.task.status='pending';
+ delete f.task.invalidated;
+ f.request.arguments.correlation='native:2b';
+ let result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+ f.request.arguments.correlation='native:2';
+ result=prepare(f);
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.assignment-active']);
+ f.state.tasks.push({...f.task,id:'T3'});
+ f.approval.data.affectedTaskIds.push('T3');
+ f.request.taskId='T3';
+ f.request.arguments.correlation='native:3';
+ f.assignment.status='active';
+ assert.deepEqual(prepare(f).ruleIds,['cooperative.assignment-active']);
+ f.assignment.status='ended';
+ result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+});
+
+test('late success from an ended Implementer is recorded as mismatch',()=>{
+ const {state,assignment,observations}=endFixture();
+ assignment.status='ended';
+ const intent={requestId:'assign:T2b',operation:'assign-agent',taskId:'T2',correlation:'native:2b',status:'prepared',target:state.target};
+ const record=agentId=>api.recordCooperativeAssignmentResult({state,intent,observations,
+  result:{status:'succeeded',messageRef:'native:reply',data:{correlation:'native:2b',taskId:'T2',agentId}}});
+ const late=record('impl-T2');
+ assert.equal(late.proposedTransition.result.status,'mismatch');
+ assert.equal(late.decision,'hold');
+ assert.deepEqual(late.ruleIds,['cooperative.assignment-mismatch']);
+ intent.status='mismatch';
+ const current=record('impl-T2b');
+ assert.equal(current.proposedTransition.result.status,'succeeded');
+ assert.equal(current.decision,'allow');
+});
 function committedFixture(){
  const f=pendingFixture(),{state,request,observations:{git}}=f,v2=state.records[1],task=state.tasks[1];
  v2.data.affectedTaskIds.push('T3');

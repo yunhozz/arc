@@ -918,7 +918,7 @@ MANIFEST.sha256
 
 **Pinning consumers:** `runtime-assignment`, `runtime-cooperative`, `runtime-evaluate`, `runtime-schema`, `runtime-verification`(독립성), `instruction-contracts.json:175,179`(`instruction-layout`)
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
   `runtime-assignment.test.mjs`. helper `endFixture()`:
 
@@ -943,21 +943,21 @@ MANIFEST.sha256
     - `records.at(-1).kind==='assignment-end'`
     - schema 오류(`data`에 추가 필드, 빈 문자열)는 `rejects /Cooperative schema/`
 
-- [ ] **Step 2: 실패 확인** — `node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-cooperative.test.mjs`
+- [x] **Step 2: 실패 확인** — `node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-cooperative.test.mjs`
 
-- [ ] **Step 3: 구현** — Interfaces대로 구현한다.
+- [x] **Step 3: 구현** — Interfaces대로 구현한다.
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
   Run: `node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-evaluate.test.mjs tests/node/runtime-schema.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-acceptance.test.mjs tests/node/runtime-workflow.integration.test.mjs tests/node/runtime-cli.test.mjs`
 
-- [ ] **Step 5: 동반 갱신** — Global Constraints 1~6. 3은 `evaluate.mjs` 두 줄이다.
+- [x] **Step 5: 동반 갱신** — Global Constraints 1~6. 3은 `evaluate.mjs` 두 줄이다.
 
-- [ ] **Step 6: Implementer 보고**
+- [x] **Step 6: Implementer 보고**
 
-- [ ] **Step 7: fresh Tester (mode: task)** — Step 4 명령, 고정 해시 소비자(`instruction-layout` 포함), check script
+- [x] **Step 7: fresh Tester (mode: task)** — Step 4 명령, 고정 해시 소비자(`instruction-layout` 포함), check script
 
-- [ ] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): 배정 종료 기록 추가`
+- [x] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): 배정 종료 기록 추가`
 
 **Criteria:** AC13. `prepared`/`unknown`/`mismatch` 배정은 종료할 수 없다.
 
@@ -1258,3 +1258,4 @@ spec 12절의 "변경" 파일은 모두 대응한다.
 | T4 | 수용 | 62f5f03c-53d2-4eb2-9937-c887200522da | 53770063-fcb2-4f2a-a7db-f5039a09a5d1 | 이 커밋. |
 | T5 | 수용 | 66107480-d6f0-4d05-b895-c7e731ba816d | 79f0b579-ebfe-4bd1-a003-f7b38373756c | 이 커밋. A2 빈 affectedTaskIds는 spec 6.2대로 closure가 비므로 테스트는 ['T2'] 입력으로 T3 누락 검증 |
 | T6 | 수용 | de681eb1-a5ca-4179-a363-451418aec026 | a933cd72-1a5e-417a-aac3-33d171c5c1b2 | 이 커밋. |
+| T7 | 수용 | 502f5224-cb9f-4368-9ca5-8c7f85dbb84d | a3957bf3-c81e-4e16-b1a9-8da018e22a0b | 이 커밋. |

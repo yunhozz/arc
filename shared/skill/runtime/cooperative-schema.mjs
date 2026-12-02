@@ -26,6 +26,16 @@ function validDocumentEvidence(documents,contentField){
   new Set(documents.map(doc=>doc.gitPath)).size===documents.length;
 }
 function fields(value,allowed){if(!object(value)||Object.keys(value).some(k=>!allowed.includes(k)))fail('unexpected input field');}
+function validateAssignmentEnd(data){
+ const keys=['intentId','taskId','agentId','approvalRef'];
+ fields(data,keys);
+ if(!keys.every(k=>text(data[k])))fail('assignment end');
+}
+function validateEndedAssignment(ended){
+ const refs=['requestId','messageRef','approvalRef','approvalRequestId'];
+ fields(ended,[...refs,'revision']);
+ if(!refs.every(k=>text(ended[k]))||!revision(ended.revision))fail('ended assignment');
+}
 function json(value){try{const encoded=JSON.stringify(value);if(encoded===undefined)fail('JSON input');}catch{fail('JSON input');}}
 export function legacyCooperativeRoleDenial(input){
  let ruleId;
@@ -52,8 +62,9 @@ export function validateCooperativeCommand(command){
  if(name==='record'){
   fields(input.evidence,['kind','messageRef','data']);
   if(input.evidence.kind==='approval'&&input.evidence.data?.documentRevision!==undefined)validateDocumentRevision(input.evidence.data);
+  if(input.evidence.kind==='assignment-end')validateAssignmentEnd(input.evidence.data);
   if(input.evidence?.data?.affectedTaskIds!==undefined&&(!Array.isArray(input.evidence.data.affectedTaskIds)||!input.evidence.data.affectedTaskIds.every(text)||new Set(input.evidence.data.affectedTaskIds).size!==input.evidence.data.affectedTaskIds.length))fail('affected task IDs');
-  if(!statement(input.evidence)||!['note','approval','external-approval','document','scope','check','finding','review','acceptance-evidence','planner-stage','planner-evidence','planner-result','planner-review','target-preparation'].includes(input.evidence.kind))fail('evidence');
+  if(!statement(input.evidence)||!['note','approval','external-approval','document','scope','check','finding','review','acceptance-evidence','planner-stage','planner-evidence','planner-result','planner-review','target-preparation','assignment-end'].includes(input.evidence.kind))fail('evidence');
   const depth=input.evidence.data?.targetPreparation?.depth;
   if(input.evidence.kind==='approval'&&typeof depth==='string'&&Object.hasOwn(LEGACY_PLANNING_DEPTHS,depth))fail('planning depth');
  }
@@ -72,6 +83,7 @@ export function validateCooperativeState(state,{allowLegacyOperations=true,prese
  if(!object(state.versions)||!text(state.versions.policy)||!text(state.versions.runtime)||!hash(state.versions.policyHash)||!hash(state.versions.runtimeHash))fail('versions');
  if(!object(state.coverage)||state.coverage.provenance!=='operator-attested'||state.coverage.nativeVerified!==false||state.coverage.enforcement!=='cooperative')fail('coverage');
  for(const key of ['actors','selections','assignments','identities','leases','scopes','approvals','documents','tasks','requests','intents','results','checks','findings','acceptances','commits','audit','unresolved','records','targetHistory'])if(!Array.isArray(state[key]))fail(key);
+ for(const assignment of state.assignments)if(assignment?.status==='ended'||assignment?.ended!==undefined)validateEndedAssignment(assignment.ended);
  if(state.tasks.some(t=>!object(t)||!text(t.id)||!Array.isArray(t.paths)||!Array.isArray(t.criteria)||!Array.isArray(t.requiredChecks)||!Array.isArray(t.dependencies))||new Set(state.tasks.map(t=>t.id)).size!==state.tasks.length)fail('task contracts');
  if(state.tasks.some(t=>(t.renewableBy!==undefined&&!text(t.renewableBy))||(t.renewalFloor!==undefined&&!revision(t.renewalFloor))))fail('task contracts');
  if(state.commitObservations!==undefined&&(!Array.isArray(state.commitObservations)||state.commitObservations.some(o=>!object(o)||o.source!=='local-git'||!text(o.intentId)||!revision(o.revision))))fail('commit observations');
@@ -82,7 +94,10 @@ export function validateCooperativeState(state,{allowLegacyOperations=true,prese
  if(state.acceptances.some(a=>a.documentEvidence!==undefined&&!validDocumentEvidence(a.documentEvidence,'stagedHash')))fail('acceptance document evidence');
  if(state.commits.some(c=>c.documents!==undefined&&!validDocumentEvidence(c.documents,'contentHash')))fail('commit documents');
  if(state.records.some(r=>!actor(r.actor)||r.source!=='operator-attested'||!text(r.kind)||!statement(r)))fail('records');
- for(const {data} of state.records)if(data.documentRevision!==undefined)validateDocumentRevision(data);
+ for(const {kind,data} of state.records){
+  if(data.documentRevision!==undefined)validateDocumentRevision(data);
+  if(kind==='assignment-end')validateAssignmentEnd(data);
+ }
  if(state.requests.some(r=>!text(r.requestId)||!hash(r.requestFingerprint)||!object(r.decision))||new Set(state.requests.map(r=>r.requestId)).size!==state.requests.length)fail('request replay');
  if(state.intents.some(i=>!text(i.requestId)||!['prepared','succeeded','failed','unknown','mismatch','cancelled'].includes(i.status)||!hash(i.fingerprint))||new Set(state.intents.map(i=>i.requestId)).size!==state.intents.length)fail('intents');
  if(state.results.some(r=>!text(r.requestId)||!['succeeded','failed','unknown','mismatch','cancelled'].includes(r.status)||r.source!=='operator-attested'||!object(r.data)))fail('results');

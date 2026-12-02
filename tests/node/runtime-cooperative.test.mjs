@@ -493,6 +493,39 @@ async function revisionWorkflow(t){
  return {...f,state,data,git,revise,status,copyPath,revisedHash,originalPlanHash};
 }
 
+test('assignment-end record keeps history and intent status',async t=>{
+ const f=await revisionWorkflow(t),{state}=f;
+ const intent={requestId:'assign:T2',operation:'assign-agent',taskId:'T2',status:'succeeded',revision:state.revision,
+  correlation:'native:2',paths:[path.join(f.cwd,'other.mjs')],documents:state.records[0].data.documents,
+  fingerprint:'sha256:'+'5'.repeat(64)};
+ const assignment={intentId:intent.requestId,taskId:'T2',agentId:'impl-T2',status:'active',source:'operator-attested',identityVerified:false};
+ state.intents.push(intent);
+ state.assignments.push(assignment);
+ await f.writeState(state);
+ const approval=await f.revise();
+ assert.equal(approval.decision,'allow',approval.reason);
+ const data={intentId:'assign:T2',taskId:'T2',agentId:'impl-T2',approvalRef:'a2'};
+ for(const invalid of [{...data,extra:'unexpected'},...Object.keys(data).map(key=>({...data,[key]:''}))]){
+  await assert.rejects(f.runRecord('assignment-end','operator:stopped',invalid),/Cooperative schema/);
+ }
+ const revision=(await f.readState()).revision;
+ const out=await f.runRecord('assignment-end','operator:stopped',data);
+ assert.equal(out.decision,'allow',out.reason);
+ assert.deepEqual(out.ruleIds,['cooperative.assignment']);
+ const stored=await f.readState(), end=stored.records.at(-1);
+ assert.deepEqual(stored.assignments,[{...assignment,status:'ended',ended:{
+  requestId:'assignment-end:operator:stopped:'+revision,messageRef:'operator:stopped',
+  approvalRef:'a2',approvalRequestId:'approval:a2',revision:revision+1,
+ }}]);
+ assert.deepEqual(stored.intents.at(-1),intent);
+ assert.equal(end.kind,'assignment-end');
+ assert.deepEqual(end.data,data);
+ assert.equal(end.source,'operator-attested');
+ assert.throws(()=>schema.validateCooperativeState({...stored,assignments:[{
+  ...stored.assignments[0],ended:{...stored.assignments[0].ended,revision:-1},
+ }]}),/Cooperative schema/);
+});
+
 test('document revision approval records and invalidates only affected tasks',async t=>{
  const f=await revisionWorkflow(t);
  let gitCalls=0;
