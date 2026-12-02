@@ -55,7 +55,7 @@ async function setup(t, {roles = {arc_planner: 'codex'}, hostPlatform = 'claude'
 }
 const claudeSetup = t => setup(t, {roles: {arc_scouter: 'claude'}, hostPlatform: 'codex'});
 const prepare = async (f, role, policy = policyWith()) => {
-  const result = await prepareRoleDispatch({context: f.context(), assignment: {role, requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy});
+  const result = await prepareRoleDispatch({context: f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_tester' ? {mode: 'task'} : {})}, expectedRevision: f.revision, policy});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
@@ -119,6 +119,30 @@ test('legacy dispatch resume holds with reason code', async t => {
       }
     });
   }
+});
+
+test('AC10 resume keeps tester gate', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const prepared = await prepareRoleDispatch({
+    context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId(), mode: 'final'},
+    expectedRevision: f.revision, policy: policyWith(),
+  });
+  assert.equal(prepared.decision, 'allow');
+  const {dispatchId} = prepared;
+  const scenario = codexOk(f, 25);
+  scenario.writes[0].content = scenario.writes[0].content.replace('read-only', 'workspace-write');
+  await f.codex.setScenario(scenario);
+  const startSupervisor = startInProcess();
+  assert.equal((await run(f, dispatchId, 'first segment', {startSupervisor})).decision, 'allow');
+  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env});
+  const completed = await readLease(f.claudeHome, dispatchId);
+  assert.equal(completed.state, 'completed');
+
+  assert.equal((await resume(f, dispatchId, 'second segment', {startSupervisor})).decision, 'allow');
+  const resumed = await readLease(f.claudeHome, dispatchId);
+  assert.equal(resumed.segment, 1);
+  assert.deepEqual(resumed.gate, {kind: 'tester', mode: 'final'});
+  assert.deepEqual(resumed.gate, completed.gate);
 });
 
 test('resume segment uses arc_tester 60 minute timeout', async t => {
@@ -458,7 +482,7 @@ test('cancel and observe recover recorded services before the role CLI starts', 
       const verifiedEvidence = mode.includes('verified recovery evidence');
       const retainedHost = mode.endsWith('before evidence');
       const prepared = await prepareRoleDispatch({context: f.context(), assignment: {
-        role: 'arc_tester', requestId: nextId(), taskId: nextId(),
+        role: 'arc_tester', mode: 'task', requestId: nextId(), taskId: nextId(),
         toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: ['browser-cdp'], envPresets: []},
       }, expectedRevision: f.revision, policy});
       assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
@@ -749,7 +773,7 @@ async function completedWorktreeDispatch(t) {
   await f.codex.setScenario(scenario);
   const prepared = await prepareRoleDispatch({
     context: f.context(),
-    assignment: {role: 'arc_implementer', requestId: 'req-fixed-b', taskId: 'TB', allowedPaths: ['src/a.js']},
+    assignment: {role: 'arc_implementer', planRef: {depth: 'Scoped', omissionReason: 'test fixture'}, requestId: 'req-fixed-b', taskId: 'TB', allowedPaths: ['src/a.js']},
     expectedRevision: f.revision,
     policy: policyWith(),
   });

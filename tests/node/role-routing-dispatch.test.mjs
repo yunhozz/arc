@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import childProcess, {spawn} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
 import {BRIDGE_GATE_RESULTS, CLAUDE_SANDBOX_SETTINGS, DESKTOP_CHECKLIST_PASSED, DEFAULT_POLICY, bridgeGateReasons, reason} from '../../lib/runtime/role-dispatch-policy.mjs';
@@ -18,7 +19,7 @@ import {renderHuman} from '../../lib/watch/render.mjs';
 const DAY = 86400000;
 const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lockRetryMs: 300, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
 let counter = 0;
-const request = (role, extra = {}) => { counter += 1; return {role, requestId: `req-${counter}`, taskId: `T${counter}`, ...(role === 'arc_implementer' ? {allowedPaths: ['src/']} : {}), ...extra}; };
+const request = (role, extra = {}) => { counter += 1; return {role, requestId: `req-${counter}`, taskId: `T${counter}`, ...(role === 'arc_implementer' ? {allowedPaths: ['src/'], planRef: omittedPlan} : role === 'arc_tester' ? {mode: 'task'} : {}), ...extra}; };
 // policyWith defaults to a generous probe timeout so CPU load cannot cause a spurious hold; only the hang scenario overrides it.
 const prepare = (f, assignment, {policy = policyWith(), now, context} = {}) => prepareRoleDispatch({context: context ?? f.context(), assignment, expectedRevision: f.revision, now, policy});
 const cancel = (f, dispatchId) => cancelRoleDispatch({context: f.context(), dispatchId});
@@ -26,6 +27,180 @@ const codes = result => result.reasons.map(reason => reason.code);
 const leaseCount = async f => { try { return (await fs.readdir(dispatchDirectory(f.claudeHome))).length; } catch (error) { if (error.code === 'ENOENT') return 0; throw error; } };
 const okClis = async (f, claudeVersion = '2.1.322 (Claude Code)', codexVersion = 'codex-cli 0.167.0') => { await f.cli('claude', {version: claudeVersion}); await f.cli('codex', {version: codexVersion}); };
 const skipRoot = t => process.getuid?.() === 0 && t.skip('root ignores directory permissions');
+
+const planBytes = '- [ ] T3\n';
+const planHash = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+const approvedPlan = {kind: 'plan', path: 'plan.md', approvedSha256: planHash(planBytes)};
+const planRef = (documents = [approvedPlan], depth = 'Planned') => ({depth, approvalRef: 'approved-fixture', documents});
+const omittedPlan = {depth: 'Scoped', omissionReason: 'test fixture'};
+
+async function planFixture(t) {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const git = (...args) => childProcess.execFileSync('git', args, {cwd: f.cwd, encoding: 'utf8'}).trim();
+  const write = bytes => fs.writeFile(path.join(f.cwd, approvedPlan.path), bytes);
+  const stage = () => git('add', '--', approvedPlan.path);
+  const commit = async bytes => {
+    await write(bytes);
+    stage();
+    git('commit', '-qm', 'Update planning document');
+  };
+  const dispatch = (ref = planRef(), options) => prepare(f, request('arc_implementer', {planRef: ref}), options);
+  return {f, git, write, stage, commit, dispatch};
+}
+
+test('AC1 planRef and mode role rules', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const spec = {...approvedPlan, kind: 'spec'};
+  for (const [name, role, extra] of [
+    ['missing planRef', 'arc_implementer', {}],
+    ['implementer with mode', 'arc_implementer', {planRef: omittedPlan, mode: 'task'}],
+    ['missing mode', 'arc_tester', {}],
+    ['invalid mode', 'arc_tester', {mode: 'full'}],
+    ['tester with planRef', 'arc_tester', {mode: 'task', planRef: omittedPlan}],
+    ['planner with planRef', 'arc_planner', {planRef: omittedPlan}],
+    ['planner with mode', 'arc_planner', {mode: 'task'}],
+    ['Planned with spec', 'arc_implementer', {planRef: planRef([spec])}],
+    ['Architectural without plan', 'arc_implementer', {planRef: planRef([spec], 'Architectural')}],
+    ['17 documents', 'arc_implementer', {planRef: planRef(Array.from({length: 17}, (_, i) => ({...approvedPlan, path: `plan-${i}.md`})))}],
+    ['duplicate paths', 'arc_implementer', {planRef: planRef([approvedPlan, approvedPlan])}],
+    ['duplicate hashes', 'arc_implementer', {planRef: planRef([{...approvedPlan, pendingSha256: approvedPlan.approvedSha256}])}],
+    ['extra reference key', 'arc_implementer', {planRef: {...planRef(), extra: true}}],
+    ['extra document key', 'arc_implementer', {planRef: planRef([{...approvedPlan, extra: true}])}],
+    ['empty approvalRef', 'arc_implementer', {planRef: {...planRef(), approvalRef: ''}}],
+    ['control character in omissionReason', 'arc_implementer', {planRef: {...omittedPlan, omissionReason: 'test\nfixture'}}],
+    ['omitted Planned', 'arc_implementer', {planRef: {...omittedPlan, depth: 'Planned'}}],
+  ]) {
+    await t.test(name, async () => {
+      const assignment = {role, requestId: name, taskId: name, ...(role === 'arc_implementer' ? {allowedPaths: ['src/']} : {}), ...extra};
+      const before = await leaseCount(f);
+      const result = await prepare(f, assignment);
+      assert.equal(result.decision, 'deny');
+      assert.deepEqual(codes(result), ['invalid_request']);
+      assert.equal(await leaseCount(f), before);
+    });
+  }
+});
+
+async function assertPlanHold(repo, result, reason, status) {
+  assert.equal(result.decision, 'hold');
+  assert.ok(codes(result).includes(reason));
+  assert.deepEqual(result.planCheck.documents, [{path: 'plan.md', kind: 'plan', status}]);
+  assert.equal(await leaseCount(repo.f), 0);
+}
+
+test('AC2 uncommitted plan holds with not_committed', async t => {
+  const repo = await planFixture(t);
+  await repo.write(planBytes);
+  await assertPlanHold(repo, await repo.dispatch(), 'plan_documents_uncommitted', 'not_committed');
+});
+
+test('AC3 staged and working_tree_changed hold as uncommitted', async t => {
+  for (const status of ['staged', 'working_tree_changed']) {
+    await t.test(status, async t => {
+      const repo = await planFixture(t);
+      await repo.commit(planBytes);
+      await repo.write('- [x] T3\n');
+      if (status === 'staged') repo.stage();
+      await assertPlanHold(repo, await repo.dispatch(), 'plan_documents_uncommitted', status);
+    });
+  }
+});
+
+test('AC4 committed approved plan allows v4 plan gate', async t => {
+  const repo = await planFixture(t);
+  await repo.commit(planBytes);
+  const {f} = repo;
+  const {code, json, stderr} = await runCli(f, 'prepare-dispatch', {
+    hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
+    ...request('arc_implementer', {planRef: planRef()}),
+  });
+  assert.equal(code, 0, JSON.stringify(json) ?? stderr);
+  assert.equal(json.decision, 'allow');
+  const lease = await readLease(f.claudeHome, json.dispatchId);
+  const head = repo.git('rev-parse', 'HEAD');
+  assert.equal(lease.version, 4);
+  assert.deepEqual(lease.gate, {kind: 'plan', depth: 'Planned', approvalRef: 'approved-fixture', head,
+    documents: [{...approvedPlan, pendingSha256: null, status: 'ok'}]});
+  assert.deepEqual(json.gate, lease.gate);
+  assert.deepEqual(json.planCheck, {head, documents: [{path: 'plan.md', kind: 'plan', status: 'ok'}]});
+});
+
+test('AC5 progress-only allows; other change and missing hash hold unverified', async t => {
+  await t.test('progress-only', async t => {
+    const repo = await planFixture(t);
+    await repo.commit(planBytes);
+    await repo.commit('- [x] T3\nT3 accepted\n');
+    const result = await repo.dispatch();
+    assert.equal(result.decision, 'allow');
+    assert.equal(result.planCheck.documents[0].status, 'ok');
+  });
+  for (const status of ['not_progress_only', 'approved_not_found']) {
+    await t.test(status, async t => {
+      const repo = await planFixture(t);
+      if (status === 'not_progress_only') await repo.commit(planBytes);
+      await repo.commit('- [ ] Different task\n');
+      await assertPlanHold(repo, await repo.dispatch(), 'plan_documents_unverified', status);
+    });
+  }
+});
+
+test('AC6 pending revision allows with status pending', async t => {
+  const repo = await planFixture(t);
+  await repo.commit(planBytes);
+  const pending = 'Revised plan\n';
+  await repo.write(pending);
+  const document = {...approvedPlan, pendingSha256: planHash(pending)};
+  const result = await repo.dispatch(planRef([document]));
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.planCheck.documents[0].status, 'pending');
+  const lease = await readLease(repo.f.claudeHome, result.dispatchId);
+  assert.deepEqual(lease.gate.documents, [{...document, status: 'pending'}]);
+});
+
+test('AC7 git failure holds unverified', async t => {
+  const repo = await planFixture(t);
+  const result = await repo.dispatch(planRef(), {context: repo.f.context({cwd: repo.f.base})});
+  await assertPlanHold(repo, result, 'plan_documents_unverified', 'git_failed');
+  assert.equal(result.planCheck.head, null);
+});
+
+test('AC8 plan reason joins other hold reasons', async t => {
+  const repo = await planFixture(t);
+  const first = await prepare(repo.f, request('arc_planner', {requestId: 'duplicate-plan-request'}));
+  assert.equal(first.decision, 'allow');
+  const result = await prepare(repo.f, request('arc_implementer', {requestId: 'duplicate-plan-request', planRef: planRef()}));
+  assert.equal(result.decision, 'deny');
+  assert.deepEqual(new Set(codes(result)), new Set(['duplicate_dispatch', 'plan_documents_uncommitted']));
+  assert.equal(result.planCheck.documents[0].status, 'not_committed');
+  assert.equal(await leaseCount(repo.f), 1);
+});
+
+test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async t => {
+  const repo = await planFixture(t);
+  const omitted = await repo.dispatch(omittedPlan);
+  assert.equal(omitted.decision, 'allow');
+  const omittedGate = {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'test fixture'};
+  assert.deepEqual(omitted.gate, omittedGate);
+  assert.deepEqual((await readLease(repo.f.claudeHome, omitted.dispatchId)).gate, omittedGate);
+  assert.equal(Object.hasOwn(omitted, 'planCheck'), false);
+  await repo.commit(planBytes);
+  const bounded = await repo.dispatch(planRef([approvedPlan], 'Bounded'));
+  assert.equal(bounded.decision, 'allow');
+  assert.equal(bounded.gate.depth, 'Planned');
+});
+
+test('AC10 tester mode recorded in lease and result gate', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  for (const mode of ['task', 'final', 'baseline']) {
+    const result = await prepare(f, request('arc_tester', {mode}));
+    assert.equal(result.decision, 'allow');
+    assert.deepEqual(result.gate, {kind: 'tester', mode});
+    assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).gate, result.gate);
+  }
+});
 
 test('legacy dispatch observe cancel and watch label', async t => {
   const f = await legacyDispatchFixture(t);
@@ -335,17 +510,17 @@ test('gate results hold only the affected role, platform and host', async t => {
 test('duplicate requestId and duplicate non-terminal task-role are denied', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
-  const first = await prepare(f, {role: 'arc_tester', requestId: 'r-1', taskId: 'T-1'});
+  const first = await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-1', taskId: 'T-1'});
   assert.equal(first.decision, 'allow');
   const sameRequest = await prepare(f, {role: 'arc_planner', requestId: 'r-1', taskId: 'T-9'});
   assert.equal(sameRequest.decision, 'deny');
   assert.deepEqual(codes(sameRequest), ['duplicate_dispatch']);
-  const sameTaskRole = await prepare(f, {role: 'arc_tester', requestId: 'r-2', taskId: 'T-1'});
+  const sameTaskRole = await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-2', taskId: 'T-1'});
   assert.equal(sameTaskRole.decision, 'deny');
   assert.equal(sameTaskRole.dispatchId, null);
   assert.equal((await listLeases(f.claudeHome)).length, 1);
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, first.dispatchId)), state: 'completed'});
-  assert.equal((await prepare(f, {role: 'arc_tester', requestId: 'r-3', taskId: 'T-1'})).decision, 'allow');
+  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-3', taskId: 'T-1'})).decision, 'allow');
 });
 
 test('bridge concurrency and workflow total come from host limits.toml and unknown leases count', async t => {
@@ -389,14 +564,14 @@ test('allowedPaths validation', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_implementer: 'codex'}});
   await okClis(f);
   const deny = async assignment => { const r = await prepare(f, assignment); assert.equal(r.decision, 'deny', JSON.stringify(assignment)); assert.deepEqual(codes(r), ['invalid_request']); };
-  await deny({role: 'arc_implementer', requestId: 'a1', taskId: 'a1'});
-  for (const bad of [[], ['/abs/file'], ['../escape'], ['src/../../x'], [''], 'src/', [1]]) await deny({role: 'arc_implementer', requestId: 'a2', taskId: 'a2', allowedPaths: bad});
+  await deny({role: 'arc_implementer', planRef: omittedPlan, requestId: 'a1', taskId: 'a1'});
+  for (const bad of [[], ['/abs/file'], ['../escape'], ['src/../../x'], [''], 'src/', [1]]) await deny({role: 'arc_implementer', planRef: omittedPlan, requestId: 'a2', taskId: 'a2', allowedPaths: bad});
   await deny({role: 'arc_planner', requestId: 'a3', taskId: 'a3', allowedPaths: ['src/']});
   await deny({role: 'arc_scouter', requestId: 'a4', taskId: 'a4', allowedPaths: []});
   await deny({role: 'unknown_role', requestId: 'a5', taskId: 'a5'});
-  await deny({role: 'arc_tester', requestId: '', taskId: 'a6'});
-  assert.equal((await prepare(f, {role: 'arc_tester', requestId: 'ok1', taskId: 'ok1'})).decision, 'allow');
-  assert.equal((await prepare(f, {role: 'arc_tester', requestId: 'ok2', taskId: 'ok2', allowedPaths: ['tests/', 'lib/a.mjs']})).decision, 'allow');
+  await deny({role: 'arc_tester', mode: 'task', requestId: '', taskId: 'a6'});
+  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'ok1', taskId: 'ok1'})).decision, 'allow');
+  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'ok2', taskId: 'ok2', allowedPaths: ['tests/', 'lib/a.mjs']})).decision, 'allow');
   const bad = await prepareRoleDispatch({context: f.context({hostPlatform: 'claude', executionEnvironment: 'codex-cli'}), assignment: request('arc_planner'), expectedRevision: f.revision, policy: policyWith()});
   assert.equal(bad.decision, 'deny');
   assert.equal(await leaseCount(f), 2);
@@ -678,35 +853,36 @@ test('Codex profile missing R1 protection holds dispatch before supervisor start
   assert.equal(lease.argsDigest, null);
 });
 
-test('prepare-dispatch accepts toolAccess and stores lease version 3 normalized', async t => {
+test('prepare with toolAccess writes v4 normalized', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const input = {
     hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
-    ...request('arc_tester', {toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})}),
+    ...request('arc_tester', {mode: 'task', toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})}),
   };
   const {code, json, stderr} = await runCli(f, 'prepare-dispatch', input);
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
   const stored = await readLease(f.claudeHome, json.dispatchId);
-  assert.equal(stored.version, 3);
+  assert.equal(stored.version, 4);
   assert.equal(stored.targetPlatform, 'codex');
   assert.deepEqual(stored.toolAccess, toolAccessRequest({network: 'loopback', envPresets: ['ci', 'polling']}));
 });
 
-test('prepare-dispatch without toolAccess still writes lease version 2', async t => {
+test('prepare without toolAccess writes v4 toolAccess null', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
-  const result = await prepare(f, request('arc_tester'));
+  const result = await prepare(f, request('arc_tester', {mode: 'task'}));
   assert.equal(result.decision, 'allow');
   assert.equal(Object.hasOwn(result, 'toolAccess'), false);
   const stored = await readLease(f.claudeHome, result.dispatchId);
-  assert.equal(stored.version, 2);
+  assert.equal(stored.version, 4);
+  assert.equal(stored.toolAccess, null);
   assert.deepEqual(Object.keys(stored), [
     'version', 'targetPlatform', 'dispatchId', 'workflowId', 'taskId', 'requestId', 'role', 'route',
     'hostPlatform', 'executionEnvironment', 'revision', 'profileHash', 'argsDigest', 'state', 'supervisor',
     'child', 'sessionId', 'timeoutMinutes', 'claims', 'reasons', 'allowedPaths', 'resultPath', 'segment',
-    'nativeAgentId', 'createdAt', 'updatedAt',
+    'nativeAgentId', 'createdAt', 'updatedAt', 'toolAccess', 'gate',
   ]);
 });
 
@@ -836,7 +1012,7 @@ test('parallel prepare-dispatch calls create exactly one lease per duplicate key
   const sameRequest = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: 'arc_planner', requestId: 'par-b', taskId: `T-b-${i}`}, {policy: wide})));
   assert.equal(sameRequest.filter(r => r.decision === 'allow').length, 1);
   assert.equal((await listLeases(f.claudeHome)).length, 2);
-  const bridges = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: i % 2 ? 'arc_tester' : 'arc_scouter', requestId: `par-c-${i}`, taskId: `T-c-${i}`}, {policy: wide})));
+  const bridges = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: i % 2 ? 'arc_tester' : 'arc_scouter', ...(i % 2 ? {mode: 'task'} : {}), requestId: `par-c-${i}`, taskId: `T-c-${i}`}, {policy: wide})));
   assert.equal(bridges.filter(r => r.decision === 'allow').length, 2);
   assert.ok(bridges.filter(r => r.decision !== 'allow').every(r => r.decision === 'hold' && codes(r).includes('capacity_exhausted')));
   assert.equal((await listLeases(f.claudeHome)).filter(lease => lease.route === 'bridge').length, 2);

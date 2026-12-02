@@ -163,7 +163,7 @@ if (process.env.ARC_LIVE_CLI_TESTS !== '1') {
     test('host claude to codex bridge: Implementer writes one file inside allowedPaths and completes', {skip: implementerOnCodex ? false : 'arc_implementer is not routed to codex in the active configuration', timeout: 75 * 60 * 1000}, async t => {
       t.after(cleanupDispatches); // also runs when node:test times the test out; the finally below covers normal and failing exits
       try {
-      const prepared = await prepare('claude', 'claude-cli', 'arc_implementer', {allowedPaths: ['live-smoke.txt']});
+      const prepared = await prepare('claude', 'claude-cli', 'arc_implementer', {allowedPaths: ['live-smoke.txt'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}});
       assert.equal(prepared.status, 0, JSON.stringify(prepared.body));
       await arc('run-dispatch', {...ids('claude', 'claude-cli'), dispatchId: prepared.body.dispatchId, brief: 'Create the file live-smoke.txt in the working directory containing the single word ok. Change nothing else.'});
       const done = await settle('claude', 'claude-cli', prepared.body.dispatchId, 68 * 60 * 1000);
@@ -200,7 +200,7 @@ if (process.env.ARC_LIVE_CLI_TESTS !== '1') {
     test('Claude bridge Implementer is held as permission_scope_unverified (G1) before any model call', {skip: implementerOnClaude ? false : 'arc_implementer is not routed to claude in the active configuration', timeout: 5 * 60 * 1000}, async t => {
       t.after(cleanupDispatches); // also runs when node:test times the test out; the finally below covers normal and failing exits
       try {
-      const prepared = await prepare('codex', 'codex-cli', 'arc_implementer', {allowedPaths: ['live-smoke.txt']});
+      const prepared = await prepare('codex', 'codex-cli', 'arc_implementer', {allowedPaths: ['live-smoke.txt'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}});
       assert.equal(prepared.status, 3, JSON.stringify(prepared.body));
       assert.match(JSON.stringify(prepared.body.reasons), /permission_scope_unverified/);
       assert.equal(prepared.body.dispatchId, null);

@@ -59,7 +59,7 @@ async function setup(t, {roles = {arc_planner: 'codex'}, hostPlatform = 'claude'
 }
 const hostClaudeGates = {gates: {G2: 'pass'}};
 const prepare = async (f, role, {extra = {}, policy = policyWith(), context} = {}) => {
-  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {allowedPaths: ['src/']} : {}), ...extra}, expectedRevision: f.revision, policy});
+  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
@@ -482,7 +482,7 @@ test('supervisor lease writes during concurrent prepare-dispatch never surface a
   await f.codex.setScenario(codexOk(f, 40, {delayMs: 1200}));
   const first = await prepare(f, 'arc_planner');
   const running = run(f, first.dispatchId);
-  const results = await Promise.all(Array.from({length: 20}, () => prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy: policyWith()})));
+  const results = await Promise.all(Array.from({length: 20}, () => prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_tester', mode: 'task', requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy: policyWith()})));
   await running;
   for (const result of results) assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   assert.equal(results.some(result => codes(result).includes('activation_unverified')), false);
@@ -748,7 +748,7 @@ for (const {name, role, toolAccess, gate} of [
   const f = await setup(t, {roles: {[role]: 'codex'}});
   const {dispatchId} = await prepare(f, role, {extra: toolAccess ? {toolAccess} : {}});
   const reserved = await readLease(f.claudeHome, dispatchId);
-  assert.equal(reserved.version, toolAccess ? 3 : 2);
+  assert.equal(reserved.version, 4);
   await f.codex.setScenario(codexOk(f, 115, {}, {sandbox: toolAccess ? 'workspace-write' : 'read-only'}));
   const scratch = path.join(f.base, 'scratch');
   const scratchIo = {
@@ -768,6 +768,11 @@ for (const {name, role, toolAccess, gate} of [
     assert.equal(record.argsDigest, started.argsDigest);
     return {decision, reasons, argsDigest: record.argsDigest};
   };
+  const {gate: _gate, toolAccess: _toolAccess, ...legacyFields} = reserved;
+  const legacyVersion = toolAccess ? 3 : 2;
+  const legacyLease = {...legacyFields, version: legacyVersion, ...(toolAccess ? {toolAccess} : {})};
+  await withRoutingLock(f.claudeHome, () => writeLease(f.claudeHome, legacyLease));
+  assert.equal((await readLease(f.claudeHome, dispatchId)).version, legacyVersion);
   const previous = await execute();
   // The dispatch ID and result path are part of the invocation, so reuse both.
   await fs.rm(dirOf(f, dispatchId), {recursive: true});
@@ -1485,6 +1490,7 @@ async function seedWorktreeWriter(f, dispatchId, {
   await createLease(f.claudeHome, {
     ...await readLease(f.claudeHome, dispatchId),
     dispatchId: 'fixed-a', requestId: 'req-fixed-a', taskId: 'TA', role: 'arc_implementer', state, allowedPaths, updatedAt,
+    gate: {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'test fixture'},
   });
   if (worktree !== null) {
     await writeWorktreeRecord(f.claudeHome, 'fixed-a', {segment: 0, worktree: worktree ?? await fs.realpath(f.cwd)});

@@ -11,6 +11,8 @@ import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, revisionTag, ho
 import {NON_TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits} from './role-dispatch-store.mjs';
 import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {effectiveGrants, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
+import {readPlanDocumentEvidence} from './git-evidence.mjs';
+import {planningDocumentKinds} from './schema.mjs';
 
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const hash=bytes=>'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex');
@@ -167,10 +169,41 @@ const textValue=value=>typeof value==='string'&&/^[^\p{Cc}]{1,256}$/u.test(value
 const validRelativePath=value=>typeof value==='string'&&value.length>0&&value.length<=1024&&!value.includes('\0')&&!value.startsWith('/')&&!/^[A-Za-z]:/.test(value)&&value.replace(/\/$/,'').split('/').every(part=>part&&part!=='..');
 const hostOf=context=>runtimeRegistryOf(context).isPlatformId(context?.hostPlatform)?context.hostPlatform:null;
 const environmentOf=(context,host)=>runtimeRegistryOf(context).getPlatform(host)?.executionEnvironments.includes(context?.executionEnvironment)?context.executionEnvironment:null;
-function validateAssignment(assignment,expectedRevision,context){
+function normalizePlanRef(planRef){
+ const depth=planRef?.depth==='Bounded'?'Planned':planRef?.depth;
+ if(['Direct','Small','Scoped','Spike'].includes(depth)){
+  if(!exact(planRef,['depth','omissionReason'])||!textValue(planRef.omissionReason))return null;
+  return {form:'omitted',depth,omissionReason:planRef.omissionReason};
+ }
+ if(!['Planned','Architectural'].includes(depth)||!exact(planRef,['depth','approvalRef','documents']))return null;
+ const {approvalRef,documents}=planRef;
+ if(!textValue(approvalRef)||!Array.isArray(documents)||documents.length<1||documents.length>16)return null;
+ const required=['kind','path','approvedSha256'],kinds=planningDocumentKinds(depth);
+ const paths=new Set(),seenKinds=new Set(),normalized=[];
+ for(const document of documents){
+  const hasPending=exact(document,[...required,'pendingSha256']);
+  if(!hasPending&&!exact(document,required))return null;
+  const {kind,path,approvedSha256}=document;
+  const pendingSha256=hasPending?document.pendingSha256:null;
+  if(!kinds.includes(kind)||!validRelativePath(path)||paths.has(path)||!validHash(approvedSha256)||
+    (hasPending&&!validHash(pendingSha256))||pendingSha256===approvedSha256)return null;
+  paths.add(path);seenKinds.add(kind);
+  normalized.push({kind,path,approvedSha256,pendingSha256});
+ }
+ if(seenKinds.size!==kinds.length)return null;
+ return {form:'documents',depth,approvalRef,documents:normalized};
+}
+function validateAssignment(assignment,expectedRevision,context,planRef){
  const role=assignment?.role;
  if(!ROUTING_ROLES.includes(role)||!textValue(assignment.requestId)||!textValue(assignment.taskId)||!textValue(expectedRevision)||!textValue(context?.workflowId))return false;
  if(assignment.toolAccess!==undefined&&validateToolAccess(role,assignment.toolAccess)===null)return false;
+ if(role==='arc_implementer'){
+  if(!Object.hasOwn(assignment,'planRef')||planRef===null||Object.hasOwn(assignment,'mode'))return false;
+ }else{
+  if(Object.hasOwn(assignment,'planRef'))return false;
+  const hasMode=Object.hasOwn(assignment,'mode');
+  if(role==='arc_tester'?(!hasMode||!['task','final','baseline'].includes(assignment.mode)):hasMode)return false;
+ }
  const paths=assignment.allowedPaths;
  if(role==='arc_implementer')return Array.isArray(paths)&&paths.length>0&&paths.every(validRelativePath);
  if(paths===undefined)return true;
@@ -233,13 +266,25 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
  const result=blankResult(host,environment,role);
  if(typeof assignment?.role==='string'&&Object.hasOwn(LEGACY_ROUTING_ROLES,assignment.role)){result.decision='deny';result.reasons=[reason('legacy_role_arc_qa')];return result;}
- if(!host||!environment||!validateAssignment(assignment,expectedRevision,context)){result.decision='deny';result.reasons=[reason('invalid_request')];return result;}
+ const planRef=role==='arc_implementer'?normalizePlanRef(assignment.planRef):null;
+ if(!host||!environment||!validateAssignment(assignment,expectedRevision,context,planRef)){result.decision='deny';result.reasons=[reason('invalid_request')];return result;}
  const codes=new Set();let duplicate=false,anchorHome;
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  try{anchorHome=await locateAnchorHome({host,homes});}
  catch{result.reasons=[reason('activation_unverified')];return result;}
+ if(planRef?.form==='documents'){
+  const target=typeof context.cwd==='string'?await resolveWorktree(context.cwd).catch(()=>null):null;
+  const documents=planRef.documents.map(({pendingSha256,...document})=>pendingSha256===null?document:{...document,pendingSha256});
+  result.planCheck=target
+   ?await readPlanDocumentEvidence({worktree:target.realpath,documents})
+   :{head:null,documents:documents.map(({path,kind})=>({path,kind,status:'git_failed'}))};
+  for(const {status} of result.planCheck.documents){
+   if(status==='ok'||status==='pending')continue;
+   codes.add(['not_committed','staged','working_tree_changed'].includes(status)?'plan_documents_uncommitted':'plan_documents_unverified');
+  }
+ }
  try{
-  await withRoutingLock(anchorHome,async()=>{
+  const reservedGate=await withRoutingLock(anchorHome,async()=>{
    let config;try{config=await readActivation(homes,expectedRevision,{anchorHome,host,runtimePlatforms});}catch{result.reasons=[reason('activation_unverified')];return;}
    const requested=config.roles[role],route=requested.platform===host?'native':'bridge';
    result.requested={...requested};result.route=route;result.profileName=profileName(requested.platform,role,{runtimePlatforms});
@@ -290,9 +335,20 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    result.reasons=[...codes].map(reason);
    if(codes.size){result.decision=duplicate?'deny':'hold';return;}
    const claims=initialClaims(route,policy,requested),iso=new Date(now).toISOString(),dispatchId=crypto.randomUUID();
-   const lease=await createLease(anchorHome,{version:toolAccess===undefined?2:3,targetPlatform:route==='native'?host:requested.platform,dispatchId,workflowId:context.workflowId,taskId:assignment.taskId,requestId:assignment.requestId,role,route,hostPlatform:host,executionEnvironment:environment,revision:config.revision,profileHash:await readProfileHash(homes[requested.platform],role),argsDigest:null,state:'reserved',supervisor:null,child:null,sessionId:route==='bridge'&&(requested.platform==='gemini'||requested.platform==='grok')?crypto.randomUUID():null,timeoutMinutes:policy.roleTimeoutMinutes[role],claims,reasons:[],allowedPaths:assignment.allowedPaths??[],resultPath:null,segment:0,nativeAgentId:null,createdAt:iso,updatedAt:iso,...(toolAccess===undefined?{}:{toolAccess})},{runtimePlatforms,config});
+   let gate=null;
+   if(planRef?.form==='documents'){
+    gate={kind:'plan',depth:planRef.depth,approvalRef:planRef.approvalRef,head:result.planCheck.head,
+     documents:planRef.documents.map((document,i)=>({...document,status:result.planCheck.documents[i].status}))};
+   }else if(planRef?.form==='omitted'){
+    gate={kind:'plan-omitted',depth:planRef.depth,omissionReason:planRef.omissionReason};
+   }else if(role==='arc_tester'){
+    gate={kind:'tester',mode:assignment.mode};
+   }
+   const lease=await createLease(anchorHome,{version:4,targetPlatform:route==='native'?host:requested.platform,dispatchId,workflowId:context.workflowId,taskId:assignment.taskId,requestId:assignment.requestId,role,route,hostPlatform:host,executionEnvironment:environment,revision:config.revision,profileHash:await readProfileHash(homes[requested.platform],role),argsDigest:null,state:'reserved',supervisor:null,child:null,sessionId:route==='bridge'&&(requested.platform==='gemini'||requested.platform==='grok')?crypto.randomUUID():null,timeoutMinutes:policy.roleTimeoutMinutes[role],claims,reasons:[],allowedPaths:assignment.allowedPaths??[],resultPath:null,segment:0,nativeAgentId:null,createdAt:iso,updatedAt:iso,toolAccess:toolAccess??null,gate},{runtimePlatforms,config});
    Object.assign(result,{decision:'allow',routeStatus:'reserved',dispatchId:lease.dispatchId,claims});
+   return lease.gate;
   },{retryMs:policy.lockRetryMs});
+  if(reservedGate)result.gate=reservedGate;
  }catch(error){
   if(error?.code==='ARC_ROUTING_LOCK_RELEASE'&&!error.failure&&result.decision==='allow'){
    // The lease was written but lock ownership could not be verified: report it as held and keep the id for inspection.

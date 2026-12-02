@@ -178,7 +178,7 @@ async function hostFixture(t, {host, anchor = 'claude', policy = approval, roleP
   });
   for (const cli of [claude, codex]) env[cli.envName] = cli.scenarioPath;
   const prepare = (role, selectedPolicy = policy, assignmentOptions = {}) => prepareRoleDispatch({context, policy: selectedPolicy, expectedRevision: revision,
-    assignment: {role, taskId: crypto.randomUUID(), requestId: crypto.randomUUID(), ...assignmentOptions}});
+    assignment: {role, taskId: crypto.randomUUID(), requestId: crypto.randomUUID(), ...(role === 'arc_implementer' ? {planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {mode: 'task'} : {}), ...assignmentOptions}});
   const input = (dispatchId, extra) => ({context, dispatchId, policy, ...extra});
   const run = (id, extra) => runBridgeDispatch(input(id, {brief: 'Run brief', startSupervisor: starter, ...extra}));
   const resume = (id, extra) => resumeRoleDispatch(input(id, {brief: 'Resume brief', startSupervisor: starter, ...extra}));
