@@ -305,7 +305,7 @@ MANIFEST.sha256
 - `handoff-record.mjs`: `runtime-handoff-record`
 - 고정 해시: `baselineHash`, MANIFEST 4줄, golden
 
-- [ ] **Step 1: 실패하는 테스트 작성** (`tests/node/runtime-handoff-record.test.mjs`, 기존 `linkedWorktree(t)` 사용)
+- [x] **Step 1: 실패하는 테스트 작성** (`tests/node/runtime-handoff-record.test.mjs`, 기존 `linkedWorktree(t)` 사용)
 
   | ID | 테스트 이름 | 단언 |
   |---|---|---|
@@ -316,22 +316,22 @@ MANIFEST.sha256
   | H5 | `save-revision holds a write failure without fallback` | `plan-revisions` 자리에 일반 파일을 만든다 → hold `handoff_write_failed`, `fallback` 없음 |
   | H6 | `cli parses handoff-record save-revision` | spawn으로 실행. allow 종료 0과 JSON 한 줄; invalid slug 2; `{"sourcePath":1}`, 추가 필드, `--input file`, 깨진 JSON은 1이고 출력에 `fallback` 없음; 해시 불일치 3. 기존 `write` CLI 테스트는 그대로 통과 |
 
-- [ ] **Step 2: 실패 확인** — `node --test tests/node/runtime-handoff-record.test.mjs`. H1~H6이 실패하고 기존 테스트는 PASS여야 한다.
+- [x] **Step 2: 실패 확인** — `node --test tests/node/runtime-handoff-record.test.mjs`. H1~H6이 실패하고 기존 테스트는 PASS여야 한다.
 
-- [ ] **Step 3: 구현** — Interfaces의 순서와 결과대로 구현한다.
+- [x] **Step 3: 구현** — Interfaces의 순서와 결과대로 구현한다.
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
   - `node --test tests/node/runtime-handoff-record.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-installed-entry.test.mjs tests/node/tui-package-consumer.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/role-dispatch-cleanup.test.mjs`
   - `node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs`(SERIAL, 따로 실행)
 
-- [ ] **Step 5: 동반 갱신** — Global Constraints 1, 2, 4, 5, 6. `instruction-contracts.json`은 해당 없다.
+- [x] **Step 5: 동반 갱신** — Global Constraints 1, 2, 4, 5, 6. `instruction-contracts.json`은 해당 없다.
 
-- [ ] **Step 6: Implementer 보고**
+- [x] **Step 6: Implementer 보고**
 
-- [ ] **Step 7: fresh Tester (mode: task)** — Step 4 두 명령, T1의 고정 해시 소비자 명령, check script 두 개. 읽기 전용으로 `writeHandoffRecord` 본문이 `990b002a`와 같은지 확인한다.
+- [x] **Step 7: fresh Tester (mode: task)** — Step 4 두 명령, T1의 고정 해시 소비자 명령, check script 두 개. 읽기 전용으로 `writeHandoffRecord` 본문이 `990b002a`와 같은지 확인한다.
 
-- [ ] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): handoff-record save-revision 명령 추가`
+- [x] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): handoff-record save-revision 명령 추가`
 
 **Criteria:** AC14 전부. 기존 `write` 테스트가 바뀌지 않고 통과한다.
 
@@ -1253,3 +1253,4 @@ spec 12절의 "변경" 파일은 모두 대응한다.
 | Task | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
 | T1 | 수용 | 001b886d-5044-4b02-a24c-69a608fad05b | 50b629dc-c44d-4ada-a82f-97a84f6325ca | 이 커밋. G1 이름 길이 경계는 spec 4.3 정규식 기준(253자 허용, 254자 거부) |
+| T2 | 수용 | e9ca10b2-5463-42f6-b38a-a99dad34633d | 2041aa41-8539-4cb9-b0d9-511cd87fdb6b | 이 커밋. tui-package-consumer 샌드박스 listen EPERM은 환경 문제(샌드박스 밖 통과) |
