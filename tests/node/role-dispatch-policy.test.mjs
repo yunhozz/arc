@@ -13,6 +13,11 @@ test('Codex profile argv uses the accepted exec form', () => {
   assert.equal(CODEX_PROFILE_ARGS_FORM, 'B');
 });
 
+test('dispatch_start_unrecorded release condition', () => {
+  assert.equal(reason('dispatch_start_unrecorded').releaseCondition,
+    'The supervisor start was not recorded in the lease; the started supervisor was stopped and the worktree record restored as reported in startCleanup. Make the dispatch store in the anchor home writable, then run run-dispatch or resume again for the same dispatch, or cancel it.');
+});
+
 test('new reasons and staleReservedMs', async t => {
   await t.test('uncommitted documents', () => {
     assert.equal(reason('plan_documents_uncommitted').releaseCondition,

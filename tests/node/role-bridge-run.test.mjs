@@ -9,7 +9,7 @@ import childProcess, {spawn, spawnSync} from 'node:child_process';
 import {createRoutingFixture, FAKE_CODEX_APP_SERVER} from './role-fixtures.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
-import {createLease, readWorktreeRecord, writeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
+import {createLease, readWorktreeRecord, writeWorktreeRecord, staleReservedLease, cleanupEligibleLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {readLease, writeLease, requestCancel, cancelRequested, readHeartbeat, writeHeartbeat, listLeases, dispatchDirectory, NON_TERMINAL_STATES as NON_TERMINAL} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, withRoutingLock} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation} from '../../lib/runtime/role-bridge.mjs';
@@ -97,6 +97,126 @@ const dirOf = (f, dispatchId) => path.join(f.cwd, '.git/arc/workflows/wf-1/dispa
 const gitIn = (f, ...args) => { const r = spawnSync('git', ['--no-optional-locks', ...args], {cwd: f.cwd, encoding: 'utf8'}); if (r.status !== 0) throw Error(r.stderr); return r.stdout; };
 const mode = async file => (await fs.stat(file)).mode & 0o777;
 const startInProcess = f => async () => ({pid: process.pid, startTime: processStartTime(process.pid)});
+
+for (const mismatch of [false, true]) {
+  const name = mismatch
+    ? 'AC-B1 run-dispatch unrecorded start with an identity mismatch reports not_running and sends no signal'
+    : 'AC-B1 run-dispatch unrecorded start kills a live supervisor and removes the record';
+  test(name, {skip: !psAvailable() && REAL_PS_SKIP}, async t => {
+    const f = await setup(t);
+    const {dispatchId} = await prepare(f, 'arc_planner');
+    const before = await readLease(f.claudeHome, dispatchId);
+
+    await withPath(ORIGINAL_PATH, async () => {
+      const {pid} = spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)'], {detached: true, stdio: 'ignore'});
+      assert.ok(pid > 0);
+      f.ctx.pids.push(pid);
+      const identity = {pid, startTime: processStartTime(pid)};
+      assert.ok(processAlive(identity));
+      const result = await run(f, dispatchId, 'start', {
+        startSupervisor: async () => ({...identity, ...(mismatch ? {startTime: 'different start time'} : {}), extra: 1}),
+      });
+
+      assert.equal(result.decision, 'hold');
+      assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+      assert.deepEqual(result.startCleanup, {supervisor: mismatch ? 'not_running' : 'killed', worktreeRecord: 'removed'});
+      assert.deepEqual(await readLease(f.claudeHome, dispatchId), before);
+      assert.equal(await readWorktreeRecord(f.claudeHome, dispatchId), null);
+      if (!mismatch) assert.ok(await waitDead(pid), 'supervisor exits within five seconds');
+      assert.equal(processAlive(identity), mismatch);
+    });
+  });
+}
+
+test('AC-B3 run-dispatch record removal failure reports failed without throwing', {skip: process.getuid?.() === 0}, async t => {
+  let directory;
+  const restore = () => directory && fs.chmod(directory, 0o700);
+  t.after(restore);
+  const f = await setup(t);
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  directory = dispatchDirectory(f.claudeHome);
+  const result = await run(f, dispatchId, 'start', {
+    startSupervisor: async () => {
+      await fs.chmod(directory, 0o500);
+      return {pid: 2147483000, startTime: 'absent'};
+    },
+  }).finally(restore);
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+  assert.deepEqual(result.startCleanup, {supervisor: 'not_running', worktreeRecord: 'failed'});
+});
+
+test('AC-B5 retry after an unrecorded start reaches starting and cleanup eligibility is unchanged', async t => {
+  const f = await setup(t);
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  const before = await readLease(f.claudeHome, dispatchId);
+  const result = await run(f, dispatchId, 'start', {
+    startSupervisor: async () => ({pid: 2147483000, startTime: 'absent', extra: 1}),
+  });
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+  assert.deepEqual(result.startCleanup, {supervisor: 'not_running', worktreeRecord: 'removed'});
+  const lease = await readLease(f.claudeHome, dispatchId);
+  assert.deepEqual(lease, before);
+  assert.equal(staleReservedLease(lease, Date.parse(lease.updatedAt) + DEFAULT_POLICY.staleReservedMs, DEFAULT_POLICY.staleReservedMs), true);
+  assert.equal(cleanupEligibleLease(lease), true);
+  const retried = await run(f, dispatchId, 'retry', {startSupervisor: startInProcess(f)});
+  assert.equal(retried.decision, 'allow');
+  assert.equal((await readLease(f.claudeHome, dispatchId)).state, 'starting');
+});
+
+test('AC-B6 a starter failure keeps host_sandbox_blocked', async t => {
+  const f = await setup(t);
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  const result = await run(f, dispatchId, 'start', {
+    startSupervisor: async () => { throw Error('Supervisor start blocked'); },
+  });
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['host_sandbox_blocked']);
+  assert.equal(Object.hasOwn(result, 'startCleanup'), false);
+});
+
+test('AC-B6 a worktree record write failure keeps activation_unverified', {skip: process.getuid?.() === 0}, async t => {
+  let directory;
+  const restore = () => directory && fs.chmod(directory, 0o700);
+  t.after(restore);
+  const f = await setup(t);
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  directory = dispatchDirectory(f.claudeHome);
+  const starter = t.mock.fn(startInProcess(f));
+  await fs.chmod(directory, 0o500);
+  const result = await run(f, dispatchId, 'start', {startSupervisor: starter}).finally(restore);
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['activation_unverified']);
+  assert.equal(Object.hasOwn(result, 'startCleanup'), false);
+  assert.equal(starter.mock.callCount(), 0);
+});
+
+for (const state of ['reserved', 'starting']) {
+  const scenario = state === 'reserved' ? 'a reserved lease' : 'a starting lease of another pid';
+  test(`INV-1 supervisor exits without spawning on ${scenario}`, async t => {
+    const f = await setup(t);
+    const {dispatchId} = await prepare(f, 'arc_planner');
+    const prepared = await readLease(f.claudeHome, dispatchId);
+    const before = state === 'reserved' ? prepared : await writeLease(f.claudeHome, {
+      ...prepared, state, supervisor: {pid: process.ppid, startTime: 'x'},
+    });
+    const create = t.mock.fn();
+
+    await runSupervisor({
+      codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env,
+      scratchIo: {create},
+    });
+
+    assert.equal(await readHeartbeat(f.claudeHome, dispatchId), null);
+    assert.equal(create.mock.callCount(), 0);
+    assert.deepEqual(await readLease(f.claudeHome, dispatchId), before);
+  });
+}
 
 test('startSupervisor kills the detached supervisor when ps cannot determine its start time', async t => {
   const f = await setup(t);

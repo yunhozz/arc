@@ -40,6 +40,22 @@ const residualOf=error=>Array.isArray(error?.residualPaths)?error.residualPaths:
 const hold=(context,dispatchId,code,error)=>{const result=blank(context,dispatchId,'hold',code);const residual=residualOf(error);if(residual)result.residualPaths=residual;return result;};
 const classifyLock=error=>{const code=error?.code==='ARC_ROUTING_LOCK_RELEASE'&&error.failure?error.failure.code:error?.code;return code==='ARC_HOST_SANDBOX'?'host_sandbox_blocked':'activation_unverified';};
 
+async function unrecordedStart({context,dispatchId,supervisor,restore,restoredLabel}){
+ let supervisorCleanup='unverified';
+ const pid=supervisor?.pid;
+ if(Number.isInteger(pid)&&pid>0){
+  try{
+   if(processAlive(supervisor)){
+    process.kill(pid,'SIGKILL');
+    supervisorCleanup='killed';
+   }else supervisorCleanup='not_running';
+  }catch{/* Identity or signal delivery could not be verified. */}
+ }
+ let worktreeRecord='failed';
+ try{await restore();worktreeRecord=restoredLabel;}catch{/* Report the failed restoration without retrying. */}
+ return {...blank(context,dispatchId,'hold','dispatch_start_unrecorded'),startCleanup:{supervisor:supervisorCleanup,worktreeRecord}};
+}
+
 async function overlapHold({anchorHome,lease,worktree,runtimePlatforms}){
  const leases=await listLeases(anchorHome,{runtimePlatforms});
  const records=new Map();
@@ -85,7 +101,12 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    await writeWorktreeRecord(anchorHome,dispatchId,{segment:lease.segment,worktree:target.realpath});
    try{supervisor=await starter({codexHome:anchorHome,dispatchId,cwd:target.realpath,userHome:context.userHome,env:context.env??process.env});}
    catch{result=blank(context,dispatchId,'hold','host_sandbox_blocked');return;}
-   const next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,argsDigest:invocation.argsDigest,resultPath},{now,runtimePlatforms});
+   let next;
+   try{next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,argsDigest:invocation.argsDigest,resultPath},{now,runtimePlatforms});}
+   catch{
+    result=await unrecordedStart({context,dispatchId,supervisor,restore:()=>removeWorktreeRecord(anchorHome,dispatchId),restoredLabel:'removed'});
+    return;
+   }
    result=view(next,'allow');
   },{retryMs:policy.lockRetryMs});
  }catch(error){
@@ -240,7 +261,14 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
     result=blank(context,dispatchId,'hold','host_sandbox_blocked');return;
    }
    const claims=lease.claims?{...lease.claims,terminal:{level:'unverified',source:'none'}}:null;
-   const next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,child:null,argsDigest:invocation.argsDigest,resultPath,segment,claims,reasons:[]},{now,runtimePlatforms});
+   let next;
+   try{next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,child:null,argsDigest:invocation.argsDigest,resultPath,segment,claims,reasons:[]},{now,runtimePlatforms});}
+   catch{
+    result=await unrecordedStart({context,dispatchId,supervisor,
+     restore:()=>previousRecord?writeWorktreeRecord(anchorHome,dispatchId,previousRecord):removeWorktreeRecord(anchorHome,dispatchId),
+     restoredLabel:previousRecord?'restored':'removed'});
+    return;
+   }
    result={...view(next,'allow'),segment};
   },{retryMs:policy.lockRetryMs});
  }catch(error){

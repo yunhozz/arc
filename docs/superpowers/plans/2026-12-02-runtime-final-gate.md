@@ -100,7 +100,7 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 - 종료 검증용 프로세스: `spawn(process.execPath, ['-e','setTimeout(()=>{},30000)'], {detached:true, stdio:'ignore'})`. identity는 `processStartTime(pid)`로 얻고, pid는 `f.ctx.pids`에 넣어 정리합니다. 실제 `ps`가 필요한 케이스는 `{skip: !psAvailable() && REAL_PS_SKIP}`로 둡니다(파일 상단 선례).
 
 **Steps**
-- [ ] Step 1: 실패하는 테스트 작성
+- [x] Step 1: 실패하는 테스트 작성
 - `role-bridge-run.test.mjs`
   - `AC-B1 run-dispatch unrecorded start kills a live supervisor and removes the record`(ps 필요)
     - 결과: `decision:'hold'`, codes `['dispatch_start_unrecorded']`, `startCleanup` deepEqual `{supervisor:'killed', worktreeRecord:'removed'}`
@@ -129,19 +129,19 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
   - `AC-B5 resume retry after an unrecorded start succeeds`
   - 각 케이스의 supervisor 판정은 AC-B1과 같습니다. 주입 identity로는 `'not_running'`, ps가 있는 kill 케이스 하나는 `'killed'`입니다.
 - `role-dispatch-policy.test.mjs`: `dispatch_start_unrecorded release condition`. `reason('dispatch_start_unrecorded').releaseCondition`이 spec 4.8 문구와 같습니다.
-- [ ] Step 2: RED 확인
+- [x] Step 2: RED 확인
 - 명령
   - `node --test --test-timeout=300000 --test-concurrency=1 --test-reporter=tap tests/node/role-bridge-run.test.mjs`
   - `node --test --test-timeout=300000 --test-reporter=tap tests/node/role-bridge-resume.test.mjs tests/node/role-dispatch-policy.test.mjs`
 - 기대 실패: 새 AC-B1, B2, B3, B5와 policy 케이스가 실패해야 합니다. 현재는 `activation_unverified`가 나오고 `startCleanup`이 없으며, `Unknown reason code`입니다. B3는 현재 예외가 lock 밖으로 나가 hold로 끝나므로, codes 단언에서 실패합니다.
 - INV-1 두 건과 AC-B6은 현재 동작을 고정하는 테스트이므로 RED 단계에서 이미 통과하는 것이 정상입니다. 증거에 "pre-pass(고정 테스트)"로 기록합니다.
-- [ ] Step 3: 구현(위 구현 요점)
-- [ ] Step 4: 생성물 갱신
+- [x] Step 3: 구현(위 구현 요점)
+- [x] Step 4: 생성물 갱신
 - `node scripts/update-runtime-assets.mjs`, 이어서 `node scripts/update-manifest.mjs`
 - `node --test --test-timeout=300000 tests/node/installed-layout-golden.test.mjs`의 실패 diff에서 두 runtime 항목만 실제값으로 바꿉니다.
 - `node --test --test-timeout=300000 tests/node/runtime-versions.test.mjs`가 실패하면 :11 `baselineHash`만 실제값으로 바꿉니다.
-- [ ] Step 5: GREEN 확인(Step 2 명령과 Required checks)
-- [ ] Step 6: Orchestrator 수용 후 커밋 `fix(runtime): bridge 시작 기록 실패 시 supervisor 정리와 전용 hold`
+- [x] Step 5: GREEN 확인(Step 2 명령과 Required checks)
+- [x] Step 6: Orchestrator 수용 후 커밋 `fix(runtime): bridge 시작 기록 실패 시 supervisor 정리와 전용 hold`
 
 **수용 기준:** AC-B1–B6, AC-C3(`dispatch_start_unrecorded`), AC-C1(이 작업 범위의 기존 테스트 통과), AC-C2 중 MANIFEST, golden, `baselineHash` 부분
 

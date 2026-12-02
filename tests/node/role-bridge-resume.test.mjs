@@ -7,7 +7,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
-import {createLease, readWorktreeRecord, writeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
+import {createLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
 import {readLease, writeLease, cancelRequested, listLeases, dispatchDirectory, pruneTerminalLeases} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, recordRoleObservation, resumeRoleDispatch, cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
@@ -831,6 +831,82 @@ async function completedWorktreeDispatch(t) {
   assert.equal(lease.sessionId, THREAD(25));
   return {f, lease, startSupervisor};
 }
+
+const invalidSupervisor = async () => ({pid: 2147483000, startTime: 'absent', extra: 1});
+
+test('AC-B2 resume unrecorded start restores the previous record and keeps the terminal lease', {skip: !psAvailable() && 'real ps unavailable (sandbox/PATH)'}, async t => {
+  const {f, lease} = await completedWorktreeDispatch(t);
+  const {dispatchId} = lease;
+  const previous = {version: 1, dispatchId, segment: lease.segment, worktree: '/previous-worktree'};
+  await writeWorktreeRecord(f.claudeHome, dispatchId, previous);
+
+  await withPath(ORIGINAL_PATH, async () => {
+    const {pid} = spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)'], {detached: true, stdio: 'ignore'});
+    assert.ok(pid > 0);
+    f.ctx.pids.push(pid);
+    const startTime = processStartTime(pid);
+    assert.ok(startTime);
+    const result = await resume(f, dispatchId, 'continue', {startSupervisor: async () => ({pid, startTime, extra: 1})});
+
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+    assert.deepEqual(result.startCleanup, {supervisor: 'killed', worktreeRecord: 'restored'});
+    assert.deepEqual(await readLease(f.claudeHome, dispatchId), lease);
+    assert.deepEqual(await readWorktreeRecord(f.claudeHome, dispatchId), previous);
+    assert.ok(await waitDead(pid), 'supervisor exits within five seconds');
+  });
+});
+
+test('AC-B2 resume unrecorded start without a previous record removes the record', async t => {
+  const {f, lease} = await completedWorktreeDispatch(t);
+  const {dispatchId} = lease;
+  await removeWorktreeRecord(f.claudeHome, dispatchId);
+  const result = await resume(f, dispatchId, 'continue', {startSupervisor: invalidSupervisor});
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+  assert.deepEqual(result.startCleanup, {supervisor: 'not_running', worktreeRecord: 'removed'});
+  assert.deepEqual(await readLease(f.claudeHome, dispatchId), lease);
+  assert.equal(await readWorktreeRecord(f.claudeHome, dispatchId), null);
+});
+
+test('AC-B3 resume record restore failure reports failed', {skip: process.getuid?.() === 0}, async t => {
+  let directory;
+  const restore = () => directory && fs.chmod(directory, 0o700);
+  t.after(restore);
+  const {f, lease} = await completedWorktreeDispatch(t);
+  const {dispatchId} = lease;
+  directory = dispatchDirectory(f.claudeHome);
+  const result = await resume(f, dispatchId, 'continue', {
+    startSupervisor: async () => {
+      await fs.chmod(directory, 0o500);
+      return {pid: 2147483000, startTime: 'absent'};
+    },
+  }).finally(restore);
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+  assert.deepEqual(result.startCleanup, {supervisor: 'not_running', worktreeRecord: 'failed'});
+  assert.deepEqual(await readLease(f.claudeHome, dispatchId), lease);
+});
+
+test('AC-B5 resume retry after an unrecorded start succeeds', async t => {
+  const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
+  const {dispatchId} = lease;
+  const previous = await readWorktreeRecord(f.claudeHome, dispatchId);
+  assert.ok(previous);
+  const result = await resume(f, dispatchId, 'continue', {startSupervisor: invalidSupervisor});
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+  assert.deepEqual(result.startCleanup, {supervisor: 'not_running', worktreeRecord: 'restored'});
+  assert.deepEqual(await readLease(f.claudeHome, dispatchId), lease);
+  assert.deepEqual(await readWorktreeRecord(f.claudeHome, dispatchId), previous);
+  const retried = await resume(f, dispatchId, 'retry', {startSupervisor});
+  assert.equal(retried.decision, 'allow');
+  assert.equal(retried.routeStatus, 'starting');
+  assert.equal(retried.segment, lease.segment + 1);
+});
 
 test('resume holds allowed_paths_overlap while an overlapping bridge writer is active', async t => {
   const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
