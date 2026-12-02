@@ -5,7 +5,7 @@ import {initializeCooperativeWorkflow,commandResult} from './bootstrap.mjs';
 import {runCooperativeCommand} from './cooperative.mjs';
 import {absolute,validateWorkflowId} from './scope.mjs';
 import {writeHandoffRecord} from './handoff-record.mjs';
-import {prepareRoleDispatch,routingStatus,invalidRoutingRequest} from './role-routing.mjs';
+import {prepareRoleDispatch,routingStatus,invalidRoutingRequest,cleanupDispatches} from './role-routing.mjs';
 import {runBridgeDispatch,recordRoleObservation,resumeRoleDispatch,cancelRoleDispatch,heldRoutingResult} from './role-bridge.mjs';
 async function runHandoffRecordCommand([command,...args],io,output){
  const options={};
@@ -36,7 +36,7 @@ export async function runWorkflowCommand(args,io={}){
  if(args[0]==='handoff-record')return runHandoffRecordCommand(args.slice(1),io,output);
  try{
   const [command,...rest]=args,options={};
-  isRouting=['routing-status','prepare-dispatch','run-dispatch','observe','resume','cancel'].includes(command);
+  isRouting=['routing-status','prepare-dispatch','run-dispatch','observe','resume','cancel','cleanup-dispatches'].includes(command);
   if(!['init','record','status','reconcile','prepare','result'].includes(command)&&!isRouting)throw Error('Expected workflow command');
   // A bridge child must not drive routing itself: the supervisor sets ARC_BRIDGE_CHILD for the child CLI process tree.
   if(isRouting&&(io.env??process.env).ARC_BRIDGE_CHILD){output.write(JSON.stringify({workflowId:null,...invalidRoutingRequest({}),message:'Routing commands are not available inside a bridge child.'})+'\n');return 2;}
@@ -46,13 +46,20 @@ export async function runWorkflowCommand(args,io={}){
   if(command==='status'?options['--input']!==undefined:options['--input']!=='-')throw Error('Mutations require --input -; status takes no input');
   // Check/review, commit and external intents are recorded for the operator.
   // Actual Git mutations remain Orchestrator actions; reconciliation observes their results.
-  const input=command==='status'?undefined:JSON.parse(io.input??fs.readFileSync(0,'utf8'));
+  let input;
+  if(command!=='status'){
+   const rawInput=io.input??fs.readFileSync(0,'utf8');
+   try{input=JSON.parse(rawInput);}catch(error){if(command!=='cleanup-dispatches'||!(error instanceof SyntaxError))throw error;}
+  }
   let result;
   if(isRouting){
-   if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Invalid routing input');
-   const context={cwd,userHome:os.homedir(),env:process.env,workflowId,hostPlatform:input.hostPlatform,executionEnvironment:input.executionEnvironment};
-   const keys=Object.keys(input),allowed={'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]]}[command];
-   if(allowed&&(allowed[0].some(key=>!Object.hasOwn(input,key))||keys.some(key=>!allowed[0].includes(key)&&!allowed[1].includes(key))))result=invalidRoutingRequest(context);
+   const objectInput=input&&typeof input==='object'&&!Array.isArray(input);
+   if(!objectInput&&command!=='cleanup-dispatches')throw Error('Invalid routing input');
+   const context={cwd,userHome:os.homedir(),env:process.env,workflowId,hostPlatform:input?.hostPlatform,executionEnvironment:input?.executionEnvironment};
+   const keys=Object.keys(input??{}),allowed={'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]],'cleanup-dispatches':[['hostPlatform','executionEnvironment','approvalRef','dispatches'],[]]}[command];
+   const validKeys=objectInput&&allowed[0].every(key=>Object.hasOwn(input,key))&&keys.every(key=>allowed[0].includes(key)||allowed[1].includes(key));
+   if(command==='cleanup-dispatches')result=await cleanupDispatches({context,input:validKeys?input:undefined});
+   else if(!validKeys)result=invalidRoutingRequest(context);
    else result=command==='routing-status'?await routingStatus({context}):command==='prepare-dispatch'?await prepareRoleDispatch({context,assignment:{role:input.role,requestId:input.requestId,taskId:input.taskId,...(Object.hasOwn(input,'allowedPaths')?{allowedPaths:input.allowedPaths}:{}),...(Object.hasOwn(input,'toolAccess')?{toolAccess:input.toolAccess}:{}),...(Object.hasOwn(input,'planRef')?{planRef:input.planRef}:{}),...(Object.hasOwn(input,'mode')?{mode:input.mode}:{})},expectedRevision:input.expectedRevision}):command==='run-dispatch'?await runBridgeDispatch({context,dispatchId:input.dispatchId,brief:input.brief}):command==='observe'?await recordRoleObservation({context,dispatchId:input.dispatchId,...(Object.hasOwn(input,'waitMs')?{waitMs:input.waitMs}:{}),...(Object.hasOwn(input,'event')?{event:input.event}:{}),...(Object.hasOwn(input,'nativeAgentId')?{nativeAgentId:input.nativeAgentId}:{})}):command==='resume'?await resumeRoleDispatch({context,dispatchId:input.dispatchId,brief:input.brief}):await cancelRoleDispatch({context,dispatchId:input.dispatchId});
    result={workflowId,...result};
   }else result=await(command==='init'?initializeCooperativeWorkflow({cwd,workflowId,input}):runCooperativeCommand({cwd,workflowId,command,input}));

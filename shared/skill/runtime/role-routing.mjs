@@ -8,7 +8,7 @@ import {inspectPath} from './scope.mjs';
 import {resolveConfigHome, resolveLocalCli, probePlatformAuth, probeCodexAuthStatus, probeCliVersion} from './local-cli.mjs';
 import {LEGACY_ROUTING_ROLES, ROUTING_ROLES, parseRoleRoutingConfig} from './role-routing-config.mjs';
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, revisionTag, hostGateReasons, bridgeGateReasons, environmentReasons, initialClaims, capabilityReasons} from './role-dispatch-policy.mjs';
-import {NON_TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf} from './role-dispatch-store.mjs';
+import {NON_TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, cleanupEligibleLease, readLease, writeLease} from './role-dispatch-store.mjs';
 import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {effectiveGrants, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
@@ -232,6 +232,55 @@ export async function readProfileHash(home,role){
  const hashValue=marker?.profiles?.[role]?.hash;if(!validHash(hashValue))throw Error('Invalid profile hash');return hashValue;
 }
 const residualOf=error=>Array.isArray(error?.residualPaths)?error.residualPaths:undefined;
+
+function validCleanupInput(input,host,environment){
+ if(!host||!environment||!exact(input,['hostPlatform','executionEnvironment','approvalRef','dispatches'])||
+    input.hostPlatform!==host||input.executionEnvironment!==environment||!textValue(input.approvalRef)||
+    !Array.isArray(input.dispatches)||input.dispatches.length<1||input.dispatches.length>20)return false;
+ const ids=new Set();
+ for(const item of input.dispatches){
+  if(!exact(item,['dispatchId','state','updatedAt']))return false;
+  const {dispatchId,state,updatedAt}=item;
+  if(typeof dispatchId!=='string'||!/^[A-Za-z0-9._-]{1,128}$/.test(dispatchId)||dispatchId.startsWith('.')||
+     ids.has(dispatchId)||!NON_TERMINAL_STATES.includes(state)||!textValue(updatedAt))return false;
+  ids.add(dispatchId);
+ }
+ return true;
+}
+
+/** Rechecks operator-selected leases under the routing lock before cancelling them across workflows. */
+export async function cleanupDispatches({context,input,now=Date.now(),policy=DEFAULT_POLICY}={}){
+ const host=hostOf(context),environment=environmentOf(context,host);
+ const result={decision:'hold',hostPlatform:host,executionEnvironment:environment,cleaned:[],skipped:[],reasons:[]};
+ if(!validCleanupInput(input,host,environment)){
+  result.decision='deny';result.reasons=[reason('invalid_request')];return result;
+ }
+ const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
+ try{
+  const anchorHome=await locateAnchorHome({host,homes});
+  await withRoutingLock(anchorHome,async()=>{
+   for(const {dispatchId,state,updatedAt} of input.dispatches){
+    const lease=await readLease(anchorHome,dispatchId,{runtimePlatforms});
+    if(!lease){
+     result.skipped.push({dispatchId,reason:'missing'});
+    }else if(!NON_TERMINAL_STATES.includes(lease.state)||lease.state!==state||lease.updatedAt!==updatedAt){
+     result.skipped.push({dispatchId,reason:'changed'});
+    }else if(!cleanupEligibleLease(lease)){
+     result.skipped.push({dispatchId,reason:'not_eligible'});
+    }else{
+     const terminal={level:'operator-attested',source:'runtime-cleanup',observed:'cancelled',approvalRef:input.approvalRef};
+     await writeLease(anchorHome,{...lease,state:'cancelled',reasons:[],claims:{...lease.claims,terminal}},{now,runtimePlatforms});
+     result.cleaned.push(dispatchId);
+    }
+   }
+  },{retryMs:policy.lockRetryMs});
+  result.decision='allow';
+ }catch(error){
+  result.reasons=[reason('activation_unverified')];
+  const residual=residualOf(error);if(residual)result.residualPaths=residual;
+ }
+ return result;
+}
 
 /** Reports the active revision, per-role routes, profile names, authentication and CLI versions. Never reserves a lease. */
 export async function routingStatus({context,now=Date.now(),policy=DEFAULT_POLICY}={}){
