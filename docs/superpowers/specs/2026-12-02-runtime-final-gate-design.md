@@ -1,6 +1,6 @@
 # 런타임 final 게이트 설계: final Reviewer 전 final Tester 요구, bridge 시작 기록 실패 정리
 
-- 상태: 승인 v3 (2026-12-02, 사용자 승인; v2 승인 후 사용자 지적으로 Reviewer `mode` 제거)
+- 상태: 승인 v4 (2026-12-02, 사용자 승인; 최종 Reviewer F-1·Q1 반영. v3: v2 승인 후 사용자 지적으로 Reviewer `mode` 제거)
 - 작성일: 2026-12-02
 - 깊이: Planned (설계 문서 승인 다음 plan 승인). v2까지는 Architectural이었으나 Reviewer 입력 schema 변경(A2)이 빠져 Planned로 내림(D-L)
 - 출처: `/Users/ma-24-007/Desktop/workspace/arc`, `feat/runtime-dispatch-checks` @ `8af546fe`
@@ -106,7 +106,7 @@ bridge 시작 경로에는 다른 문제가 있습니다. `run-dispatch`와 `res
 - L보다 먼저 만들어진 final Tester는 나중에 resume되어 완료되어도 인정되지 않습니다. fix 뒤에는 fresh `mode: final` Tester가 필요합니다.
 - `failed`, `cancelled`, `unknown`으로 끝난 final Tester는 충족 Tester가 아닙니다. 다만 충족 Tester가 따로 있으면 hold를 만들지 않습니다(J-A3).
 - gate가 없는 v1–v3 Tester는 충족 Tester가 될 수 없습니다.
-- **비종료 검사**: `required:true`일 때, workflow에 비종료(`reserved|starting|running|unknown`) Implementer 또는 Tester(mode 무관)가 있으면 `final_review_dispatch_active`입니다. final shard가 진행 중인 경우도 여기에 걸립니다.
+- **비종료 검사**: `required:true`일 때, workflow에 비종료(`reserved|starting|running|unknown`) Implementer 또는 Tester(mode 무관)가 있으면 `final_review_dispatch_active`입니다. final shard가 진행 중인 경우도 여기에 걸립니다. 이전 이름의 Tester lease(`displayRoutingRole(role)`이 `arc_tester`인 `arc_qa` 계열)도 Tester로 봅니다(v4, F-1). 충족 Tester 조건은 바뀌지 않습니다.
 - 두 reason은 함께 나올 수 있습니다.
 
 ### 4.3a correction loop 예외 (D-A4, v3)
@@ -155,7 +155,7 @@ Reviewer의 모든 `prepare-dispatch` 결과(allow, hold, deny)에 붙입니다.
 - starter가 성공한 뒤 `writeLease`가 예외를 던지면, 같은 routing lock 안에서 다음을 순서대로 실행하고 예외를 다시 던지지 않습니다.
 1. **supervisor 종료(best-effort, J-B2, J-B6)**: starter가 반환한 `{pid,startTime}`으로 `processAlive`를 확인합니다.
    - 참이면 `process.kill(pid,'SIGKILL')`을 보내고 `'killed'`로 기록합니다. 신호 전송이 실패하면 `'unverified'`입니다.
-   - 거짓이면 `'not_running'`입니다.
+   - 거짓이면 신호를 보내지 않고 시작 시각을 읽은 결과로 나눕니다(v4, Q1). 시작 시각을 읽었지만 다르면(pid 재사용) `'not_running'`입니다. 읽지 못했으면 `process.kill(pid,0)`으로 존재만 확인해 `ESRCH`이면 `'not_running'`, 그 밖에는(존재하거나 확인할 수 없음) `'unverified'`입니다.
    - 종료를 기다리지 않습니다. guard를 통과하기 전의 supervisor는 child, heartbeat, scratch를 만들지 않으므로 `SIGKILL`이 안전합니다.
 2. **worktree record 복원**
    - run 경로는 `removeWorktreeRecord`입니다.
@@ -256,7 +256,7 @@ Reviewer의 모든 `prepare-dispatch` 결과(allow, hold, deny)에 붙입니다.
 - AC-A3: workflow에 `plan` gate Implementer가 있고 충족 Tester가 없으면 `hold` + `final_tester_required`이고 lease는 생기지 않습니다. `createdAt >= L`인 completed `mode: final` Tester가 있으면 `allow`이고 `satisfiedBy`가 그 dispatchId입니다.
 - AC-A4: 다음 Tester는 충족하지 않습니다. L보다 먼저 만들어진 final Tester(나중에 resume되어 completed가 된 경우 포함), `failed`/`cancelled`/`unknown` final Tester, `task`/`baseline` Tester, v1–v3 Tester.
 - AC-A5: resume된 Implementer의 마지막 종료가 L을 갱신합니다. 한 번도 시작되지 않고 취소된 Implementer(자동 정리 포함)는 L에 들어가지 않습니다.
-- AC-A6: `required:true`이고 비종료 Implementer나 Tester가 있으면 `final_review_dispatch_active`이며 `active`에 나열됩니다.
+- AC-A6: `required:true`이고 비종료 Implementer나 Tester가 있으면 `final_review_dispatch_active`이며 `active`에 나열됩니다. 이전 이름의 비종료 Tester(`arc_qa` 계열)도 포함하고 `role`은 `arc_tester`로 표기합니다(v4).
 - AC-A7: `plan-omitted`, `legacy`, `no-implementer` basis이면 final 검사 hold가 없고 `finalTesterCheck`가 `{required:false,basis}`입니다.
 - AC-A8: 다른 workflowId의 lease는 basis, L, 충족 판정, active 어디에도 영향을 주지 않습니다. native와 bridge route는 같은 규칙을 따릅니다.
 - AC-A9: final 검사 reason은 다른 hold reason과 함께 보고되고, `duplicate_dispatch`가 있으면 `deny`입니다. allow로 예약된 Reviewer lease는 `version:4`, `gate:null`입니다.
@@ -265,7 +265,7 @@ Reviewer의 모든 `prepare-dispatch` 결과(allow, hold, deny)에 붙입니다.
 - AC-B1: `run-dispatch`에서 starter가 성공한 뒤 writeLease가 실패하면 다음을 모두 만족합니다.
 - 결과는 `hold` + `dispatch_start_unrecorded`입니다.
 - lease는 `reserved`, `supervisor:null`로 남고, worktree record는 없습니다.
-- starter가 반환한 identity가 살아 있으면 `SIGKILL`이 보내지고 `startCleanup.supervisor==='killed'`이며, 살아 있지 않으면 `'not_running'`입니다.
+- starter가 반환한 identity가 살아 있으면 `SIGKILL`이 보내지고 `startCleanup.supervisor==='killed'`이며, 살아 있지 않으면 `'not_running'`입니다. 시작 시각을 읽을 수 없고 pid가 있거나 확인할 수 없으면 신호 없이 `'unverified'`입니다(v4).
 - AC-B2: `resume`에서 같은 실패가 나면 lease는 원래 종료 상태와 segment로 남고, record는 `previousRecord`(없으면 제거)로 복원되며, supervisor 처리는 AC-B1과 같습니다.
 - AC-B3: record 복원에 실패해도 결과는 같은 hold이고 `startCleanup.worktreeRecord==='failed'`입니다. 예외가 호출자에게 나가지 않습니다.
 - AC-B4 (INV-1): lease가 `reserved`이거나 다른 pid로 `starting`일 때 `runSupervisor`는 child를 spawn하지 않고 끝납니다.
@@ -350,3 +350,4 @@ Reviewer의 모든 `prepare-dispatch` 결과(allow, hold, deny)에 붙입니다.
 - v1 (2026-12-02): 첫 완성 초안.
 - v2 (2026-12-02): D-Q1을 사용자 결정(recheck 범위만)으로 확정하고 승인 상태로 변경.
 - v3 (2026-12-02): 사용자 지적 반영. Reviewer `mode` 입력 제거(plan workflow의 모든 Reviewer에 적용), correction loop 예외(D-A4) 추가, 깊이를 Planned로 변경.
+- v4 (2026-12-02, 사용자 승인): 최종 Reviewer F-1(이전 이름 Tester도 비종료 검사에 포함)과 Q1(시작 시각을 읽지 못하면 `ESRCH`만 `not_running`, 그 밖에는 `unverified`)을 4.3, 4.6, AC-A6, AC-B1에 반영.

@@ -1,11 +1,11 @@
 # 런타임 final 게이트 구현 계획: final Reviewer 전 final Tester 요구, bridge 시작 기록 실패 정리
 
-- 상태: 승인 v2 (2026-12-02, 사용자 승인; Orchestrator가 L1 조회 결과 반영)
-- 전체 회귀: final 검증에서 실행하도록 사용자 승인(2026-12-02, 승인 시점 HEAD는 final mode 시작 HEAD로 기록)
+- 상태: 승인 v3 (2026-12-02, 사용자 승인; T4·T5와 2차 최종 검증 추가)
+- 전체 회귀: final 검증에서 실행하도록 사용자 승인(2026-12-02, 승인 시점 HEAD는 final mode 시작 HEAD로 기록). T4·T5 뒤 새 HEAD에서 다시 실행하도록 사용자 승인(v3)
 - 작성일: 2026-12-02
 - 깊이: Planned (설계 승인 v3 → plan 승인)
 - 대상: `/Users/ma-24-007/Desktop/workspace/arc`, `feat/runtime-dispatch-checks` @ `8af546fe`
-- 설계: `docs/superpowers/specs/2026-12-02-runtime-final-gate-design.md` 승인 v3, `sha256:9c2fcbe23c52b8cdf17cf6968ac154496794fcf6641bcd3665523735877c99f0`
+- 설계: `docs/superpowers/specs/2026-12-02-runtime-final-gate-design.md` 승인 v4, `sha256:5edf52f0069b6f2acd6c51a447308934350fc62f3745723ac8677cd65c2f2c41` (T1–T3은 v3 `sha256:9c2fcbe23c52b8cdf17cf6968ac154496794fcf6641bcd3665523735877c99f0` 기준)
 - workflow: `runtime-final-gate-20261202`
 
 **Goal:** plan workflow에서는 완료된 fresh `mode: final` Tester가 있어야 Reviewer를 예약하게 합니다(입력 계약은 바꾸지 않고 correction loop는 예외, Item A). bridge 시작 기록에 실패하면 supervisor를 종료하고 worktree record를 복원한 뒤 `dispatch_start_unrecorded`로 hold합니다(Item B). supervisor guard 불변식은 테스트와 문서로 고정합니다.
@@ -333,6 +333,66 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 
 ---
 
+### Task T4: final 게이트와 시작 기록 정리 보정 (F-1, Q1)
+
+**목표:** spec v4의 4.3, 4.6, AC-A6, AC-B1 변경을 구현합니다.
+
+**선행:** T3 커밋(bd71786e)
+
+**Files / allowedPaths(정확한 파일):**
+- `lib/runtime/role-routing.mjs`, `lib/runtime/role-bridge.mjs`
+- `shared/skill/runtime/role-routing.mjs`, `shared/skill/runtime/role-bridge.mjs` (생성)
+- `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`(두 runtime 항목만)
+- `tests/node/runtime-versions.test.mjs`(:11 `baselineHash`, 테스트가 실패할 때만)
+- `tests/node/role-routing-dispatch.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`
+
+**구현 요점:**
+- `finalTesterCheckOf`: 비종료 검사의 Tester는 `displayRoutingRole(lease.role)==='arc_tester'`로 고릅니다. `finals`와 충족 조건은 바꾸지 않습니다.
+- `unrecordedStart`: `processStartTime(pid)`를 한 번 읽습니다. 기록된 startTime과 같으면 `SIGKILL` 후 `killed`, 값이 있지만 다르면 `not_running`입니다. `null`이면 `process.kill(pid,0)`으로 존재만 확인해 `ESRCH`이면 `not_running`, 그 밖에는 `unverified`입니다. pid 검증(PJ3)과 신호 전송 실패 시 `unverified`는 유지합니다.
+- `role-supervisor.mjs`는 바꾸지 않습니다.
+
+**Steps**
+- [x] Step 1: 실패하는 테스트 작성: `final gate AC-A6 legacy arc_qa tester holds final_review_dispatch_active`(비종료 `arc_qa`가 `active`에 `arc_tester`로 나옴), `AC-B1 run-dispatch unrecorded start reports unverified when the start time cannot be read`(살아 있는 pid와 실패하는 ps, 신호 없음), 같은 조건의 resume 케이스
+- [x] Step 2: RED 확인
+- [x] Step 3: 구현
+- [x] Step 4: 생성물 갱신(T1 Step 4와 같은 방식, 대상은 위 두 runtime 파일)
+- [x] Step 5: GREEN 확인
+- [x] Step 6: Orchestrator 수용 후 커밋 `fix(runtime): final 게이트와 시작 기록 정리 보정`
+
+**수용 기준:** AC-A6, AC-B1, AC-B2(v4), AC-C1, AC-C2 중 MANIFEST, golden, `baselineHash` 부분
+
+**Required checks (fresh Tester, mode: task):** T1과 T2 Required checks의 합집합과 `role-fixtures-cleanup.test.mjs`(serial은 `role-bridge-run.test.mjs`, `role-routing-dispatch.test.mjs`), `--check`, `cmp` 2개(`role-routing.mjs`, `role-bridge.mjs`). 이유는 T1, T2와 같습니다.
+
+**고정 소비자:** `MANIFEST.sha256`, golden(runtime 2개 항목), `runtime-versions.test.mjs:11`
+
+---
+
+### Task T5: 기존 실패 2건의 테스트 정비
+
+**목표:** 이번 변경과 무관한 기존 실패 2건을 테스트에서 해소합니다(사용자 결정).
+
+**선행:** T3 커밋. T4와 파일이 겹치지 않아 구현과 Tester는 병렬로 진행할 수 있고, 커밋은 T4 다음입니다.
+
+**Files / allowedPaths(정확한 파일):** `tests/node/safe-fs.test.mjs`, `tests/node/local-updater.test.mjs`
+
+**구현 요점:**
+- `safe-fs.test.mjs` `rejects Unix sockets without opening or reading their peer`: socket `listen`이 `EPERM`일 때만 사유를 적고 skip합니다. 다른 오류는 그대로 실패합니다.
+- `local-updater.test.mjs`: wrapper가 형제 `update-manifest.mjs`를 인자 없이 먼저 실행하는 것을 선택적으로 허용합니다. 마지막 호출은 형제 `update-superpowers.mjs`에 전달 인자와 cwd를 그대로 넘겨야 하고, 그 밖의 node 호출은 실패입니다. 나머지 단언은 유지합니다. 로컬 wrapper 파일은 바꾸지 않습니다.
+
+**Steps**
+- [ ] Step 1: 현재 실패 확인(`local-updater`는 현재 실패, `safe-fs`는 sandbox에서 `EPERM`)
+- [ ] Step 2: 테스트 수정
+- [ ] Step 3: GREEN 확인. manifest 호출이 있는 wrapper와 없는 wrapper, 허용 밖 호출을 하는 wrapper를 임시 사본으로 확인합니다.
+- [ ] Step 4: Orchestrator 수용 후 커밋 `test: sandbox socket 제약과 로컬 updater wrapper 허용`
+
+**수용 기준:** K-1(`safe-fs`: `EPERM`만 skip, host에서는 실행되어 통과), K-2(`local-updater`: 위 허용 규칙과 거부 사례)
+
+**Required checks (fresh Tester, mode: task):** `safe-fs.test.mjs`, `local-updater.test.mjs`, `manifest.test.mjs`(local updater 경로 참조), `node scripts/update-manifest.mjs --check`
+
+**고정 소비자:** 없음(`MANIFEST.sha256`에 `tests/` 항목 없음)
+
+---
+
 ## 의존성과 준비 상태
 
 | 작업 | 선행 | 공유 자원 | 병렬 |
@@ -341,6 +401,8 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 | T1 | C0 | policy, MANIFEST, golden, `baselineHash`, `role-bridge-run.test.mjs` | — |
 | T2 | T1 커밋 | policy, MANIFEST, golden, `baselineHash`, Reviewer prepare 테스트 | 불가 |
 | T3 | T2 커밋 | MANIFEST, golden | 불가 |
+| T4 | T3 커밋 | MANIFEST, golden, `baselineHash`, runtime | T5와 가능 |
+| T5 | T3 커밋 | — | T4와 가능(커밋은 T4 다음) |
 
 첫 준비 배치는 T1 단독입니다. 모든 작업은 직렬입니다.
 
@@ -381,6 +443,8 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 5. **전체 회귀:** spec 9.2 근거로 `node tests/node/run-suites.mjs`를 실행합니다. 기준선은 `8af546fe`이고, 판정은 새 실패가 없는지입니다. 의심 항목은 단독으로 다시 실행합니다. `tests/node/install-mode-n-platform.test.mjs`의 전체 실행 timeout은 알려진 intermittent이므로 단독 재실행으로 분류합니다.
 6. **최종 Reviewer:** final-mode Tester 작업(새 실패 해결, 후보 처분, 전체 회귀)이 끝난 뒤 전체 변경을 한 번 검토합니다. 위험도는 높음입니다(배정 경로, 프로세스 종료). 지적은 Implementer → Reviewer로 처리하고, 수정은 recheck가 끝날 때까지 커밋하지 않습니다. 끝나면 수용하고 focused follow-up 커밋 하나를 만듭니다.
 
+**2차 최종 검증(v3, T4·T5 커밋 뒤, fresh Tester `mode: final`):** 계약 테스트와 check 스크립트 전체, 수정 파일 관련 테스트(T4, T5 Required checks), 재변경 파일 관련 테스트를 새 HEAD에서 실행하고, 같은 Tester가 전체 회귀 `node tests/node/run-suites.mjs`를 이어서 실행합니다. 기준선은 `8af546fe`입니다. `ps`로 skip되는 사례는 host에서 실행합니다(사용자 결정). 그 뒤 최종 Reviewer가 T4·T5 추가 변경을 재확인합니다.
+
 baseline 사전 캡처 단계는 두지 않습니다. 변경 전 출력과 비교하라는 AC가 없습니다.
 
 ## 커밋 계획
@@ -388,13 +452,15 @@ baseline 사전 캡처 단계는 두지 않습니다. 변경 전 출력과 비�
 - C1 T1 `fix(runtime): bridge 시작 기록 실패 시 supervisor 정리와 전용 hold`
 - C2 T2 `feat(runtime): plan workflow의 final Reviewer 전 final Tester 확인`
 - C3 T3 `docs(arc): final Reviewer 게이트와 시작 기록 실패 안내`
+- C4 T4 `fix(runtime): final 게이트와 시작 기록 정리 보정`(spec v4, plan v3 포함)
+- C5 T5 `test: sandbox socket 제약과 로컬 updater wrapper 허용`
 - 실행 중 plan이나 spec이 개정되면 별도 docs 커밋을 만들지 않습니다. 다음 작업 커밋에 `Plan-Revision` trailer를 달아 함께 넣습니다(Plan-Deviation 처리는 선례를 따릅니다).
 
 ## 작성자 판단 (PJ)
 - PJ1: 판정 함수는 `role-routing.mjs`의 export `finalTesterCheckOf`(순수 함수)로 둡니다. 이유: store를 "변경 없음"으로 유지하고, 생성 사본과 golden 변경을 파일 하나 줄이며, fixture 없이 단위 테스트할 수 있습니다(spec 5절이 Planner에게 맡김).
 - PJ2: writeLease 실패는 seam 없이 두 방법으로 유도합니다. (a) starter가 키 3개 identity를 반환해 검증에서 실패시키고, (b) dispatch 디렉터리를 0o500으로 만듭니다. 이유: 결과 계약과 런타임 시그니처가 바뀌지 않고, (b)는 실제 EACCES와 record 복원 실패를 함께 결정적으로 만듭니다.
 - PJ3: identity의 pid가 정수 >0이 아니면 신호를 보내지 않고 `'unverified'`로 둡니다. 이유: `process.kill(0|-1)`이 프로세스 그룹으로 전달되는 위험을 막습니다.
-- PJ4: `processAlive`가 throw하면 `'unverified'`입니다. 이유: 생존 여부를 확인할 수 없으므로 신호 실패와 같게 다룹니다.
+- PJ4: 시작 시각을 읽지 못했고 pid가 없다는 것(`ESRCH`)을 확인하지 못하면 `'unverified'`입니다(v3에서 확장, spec v4 4.6). `processAlive`가 throw하면 `'unverified'`입니다. 이유: 생존 여부를 확인할 수 없으므로 신호 실패와 같게 다룹니다.
 - PJ5: correction loop의 R*는 조건을 만족하는 R 가운데 `createdAt` 최댓값이고, F*는 `updatedAt <= R*.createdAt`인 completed final 가운데 `updatedAt` 최댓값입니다. 이유: spec 4.3a의 "가장 늦은 R과 그 기준 F"를 결정적으로 정의합니다.
 - PJ6: `active`는 `updatedAt` 오름차순 최대 20개입니다. 이유: `blockingDispatchesOf`의 정렬과 맞춥니다(spec은 상한만 정함).
 - PJ7: lock 예외로 끝나는 hold에서는 `finalTesterCheck`를 지웁니다. 이유: `blockingDispatches` 처리와 같고, 검사에 도달하지 못한 결과에는 붙이지 않는다는 spec 4.5 원칙에 맞습니다.
@@ -408,3 +474,4 @@ baseline 사전 캡처 단계는 두지 않습니다. 변경 전 출력과 비�
 |---|---|---|
 | v1 | 2026-12-02 | Planner 첫 초안 |
 | v2 | 2026-12-02 | Orchestrator가 L1 조회 결과 반영(추가 파일 없음) |
+| v3 | 2026-12-02 | 사용자 승인. 최종 Reviewer F-1과 Q1(T4), 기존 실패 2건(T5), 2차 최종 검증과 전체 회귀 재실행 추가. 분류: contract, 영향 작업: T4, T5 |

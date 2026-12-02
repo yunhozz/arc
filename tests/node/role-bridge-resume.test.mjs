@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
-import {ORIGINAL_PATH, psAvailable, realPs, withPath} from './fixtures/ps-stub.mjs';
+import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {createLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
 import {readLease, writeLease, cancelRequested, listLeases, dispatchDirectory, pruneTerminalLeases} from '../../lib/runtime/role-dispatch-store.mjs';
@@ -855,6 +855,35 @@ test('AC-B2 resume unrecorded start restores the previous record and keeps the t
     assert.deepEqual(await readWorktreeRecord(f.claudeHome, dispatchId), previous);
     assert.ok(await waitDead(pid), 'supervisor exits within five seconds');
   });
+});
+
+test('AC-B2 resume unrecorded start reports unverified when the start time cannot be read', async t => {
+  const {f, lease} = await completedWorktreeDispatch(t);
+  const {dispatchId} = lease;
+  const previous = {version: 1, dispatchId, segment: lease.segment, worktree: '/previous-worktree'};
+  await writeWorktreeRecord(f.claudeHome, dispatchId, previous);
+  const psDir = await fs.mkdtemp(path.join(f.base, 'failing-ps-'));
+  writeFailingPs(psDir, path.join(psDir, 'pid'));
+  const kill = process.kill;
+  const sent = [];
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid === process.pid && signal !== 0) {
+      sent.push(signal);
+      return true;
+    }
+    return kill(pid, signal);
+  });
+
+  const result = await withPath(`${psDir}${path.delimiter}${process.env.PATH}`, () => resume(f, dispatchId, 'continue', {
+    startSupervisor: async () => ({pid: process.pid, startTime: 'Tue Nov 24 17:24:34 2026', extra: 1}),
+  }));
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(result.startCleanup, {supervisor: 'unverified', worktreeRecord: 'restored'});
+  assert.deepEqual(await readLease(f.claudeHome, dispatchId), lease);
+  assert.deepEqual(await readWorktreeRecord(f.claudeHome, dispatchId), previous);
 });
 
 test('AC-B2 resume unrecorded start without a previous record removes the record', async t => {

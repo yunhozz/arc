@@ -128,6 +128,34 @@ for (const mismatch of [false, true]) {
   });
 }
 
+test('AC-B1 run-dispatch unrecorded start reports unverified when the start time cannot be read', async t => {
+  const f = await setup(t);
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  const before = await readLease(f.claudeHome, dispatchId);
+  const psDir = await fs.mkdtemp(path.join(f.base, 'failing-ps-'));
+  writeFailingPs(psDir, path.join(psDir, 'pid'));
+  const kill = process.kill;
+  const sent = [];
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid === process.pid && signal !== 0) {
+      sent.push(signal);
+      return true;
+    }
+    return kill(pid, signal);
+  });
+
+  const result = await withPath(`${psDir}${path.delimiter}${process.env.PATH}`, () => run(f, dispatchId, 'start', {
+    startSupervisor: async () => ({pid: process.pid, startTime: 'Tue Nov 24 17:24:34 2026', extra: 1}),
+  }));
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['dispatch_start_unrecorded']);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(result.startCleanup, {supervisor: 'unverified', worktreeRecord: 'removed'});
+  assert.deepEqual(await readLease(f.claudeHome, dispatchId), before);
+  assert.equal(await readWorktreeRecord(f.claudeHome, dispatchId), null);
+});
+
 test('AC-B3 run-dispatch record removal failure reports failed without throwing', {skip: process.getuid?.() === 0}, async t => {
   let directory;
   const restore = () => directory && fs.chmod(directory, 0o700);

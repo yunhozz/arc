@@ -8,7 +8,7 @@ import {displayRoutingRole} from './role-routing-config.mjs';
 import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, readHeartbeat, requestCancel, clearCancel, TERMINAL_STATES, validateLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord, worktreeWriters, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf} from './role-dispatch-store.mjs';
 import {pathsOverlap} from './role-observe.mjs';
 import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable} from './role-routing.mjs';
-import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
+import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
 
 export const heldRoutingResult=(code,releaseCondition)=>({decision:'hold',routeStatus:'held',supportStatus:'unverified',route:null,executionEnvironment:null,hostPlatform:null,role:null,requested:null,authentication:null,reasons:[{code,releaseCondition}]});
 
@@ -45,7 +45,10 @@ async function unrecordedStart({context,dispatchId,supervisor,restore,restoredLa
  const pid=supervisor?.pid;
  if(Number.isInteger(pid)&&pid>0){
   try{
-   if(processAlive(supervisor)){
+   const current=processStartTime(pid);
+   if(current===null){
+    try{process.kill(pid,0);}catch(error){if(error?.code==='ESRCH')supervisorCleanup='not_running';}
+   }else if(current===supervisor.startTime){
     process.kill(pid,'SIGKILL');
     supervisorCleanup='killed';
    }else supervisorCleanup='not_running';

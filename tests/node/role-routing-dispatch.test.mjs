@@ -722,6 +722,20 @@ test('final gate AC-A6 non-terminal implementer or tester holds final_review_dis
   assert.deepEqual(capped.finalTesterCheck.active.at(-1), {dispatchId: 'active-17', role: 'arc_implementer', state: 'running'});
 });
 
+test('final gate AC-A6 legacy arc_qa tester holds final_review_dispatch_active', async t => {
+  const {f, seedLease, review} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'plan-impl', ...planImplementer});
+  await seedLease({dispatchId: 'passed', createdAt: gateTime(-8), updatedAt: gateTime(-7)});
+  const legacy = await capacityLease(f, 'legacy-tester', {workflowId: 'wf-1', role: 'arc_tester', state: 'running', nativeAgentId: 'legacy-agent'});
+  await fs.writeFile(path.join(dispatchDirectory(f.claudeHome), 'legacy-tester.json'), JSON.stringify({...legacy, role: 'arc_qa'}));
+
+  const result = await review();
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['final_review_dispatch_active']);
+  assert.equal(result.finalTesterCheck.satisfiedBy, 'passed');
+  assert.deepEqual(result.finalTesterCheck.active, [{dispatchId: 'legacy-tester', role: 'arc_tester', state: 'running'}]);
+});
+
 test('final gate AC-A7 plan-omitted, legacy and no-implementer are not required', async t => {
   for (const [basis, gate] of [['plan-omitted', {kind: 'plan-omitted', ...omittedPlan}], ['legacy', 'legacy'], ['no-implementer', null]]) {
     await t.test(basis, async t => {
