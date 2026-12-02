@@ -7316,7 +7316,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- On a Codex host ask the user for escalation approval each time any runtime command (`routing-status`, `prepare-dispatch`, `run-dispatch`, `observe`, `resume`, `cancel`) runs, because each may write `CODEX_HOME`. The runtime does not check this approval; asking for it is an Orchestrator obligation. Without approval or on failure the result is `host_sandbox_blocked`.",
+      "text": "- On a Codex host ask the user for escalation approval each time any runtime command (`routing-status`, `prepare-dispatch`, `run-dispatch`, `observe`, `resume`, `cancel`, `cleanup-dispatches`) runs, because each may write `CODEX_HOME`. The runtime does not check this approval; asking for it is an Orchestrator obligation. Without approval or on failure the result is `host_sandbox_blocked`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:195",
         "tests/node/composite-instructions.test.mjs:200",
@@ -7334,7 +7334,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- On a Grok host start the session with `grok --permission-mode default` (ask), keep the platform-default sandbox off, and ask the user for approval each time any runtime command (`routing-status`, `prepare-dispatch`, `run-dispatch`, `observe`, `resume`, `cancel`) runs; NEVER use auto-review, `/auto`, `bypassPermissions`, `--always-approve` or `--yolo`, and DO NOT choose `Always allow`, which saves `permission_mode = \"always-approve\"` to the Grok config. Spawn with `spawn_subagent` only roles whose route is `native`; Grok can also list Claude `arc-routing-*` profiles, which remain bridge roles. The runtime does not check this approval; asking for it is an Orchestrator obligation. A denied write (for example by a host sandbox) is `host_sandbox_blocked`; ARC does not detect whether the host sandbox is on.",
+      "text": "- On a Grok host start the session with `grok --permission-mode default` (ask), keep the platform-default sandbox off, and ask the user for approval each time any runtime command (`routing-status`, `prepare-dispatch`, `run-dispatch`, `observe`, `resume`, `cancel`, `cleanup-dispatches`) runs; NEVER use auto-review, `/auto`, `bypassPermissions`, `--always-approve` or `--yolo`, and DO NOT choose `Always allow`, which saves `permission_mode = \"always-approve\"` to the Grok config. Spawn with `spawn_subagent` only roles whose route is `native`; Grok can also list Claude `arc-routing-*` profiles, which remain bridge roles. The runtime does not check this approval; asking for it is an Orchestrator obligation. A denied write (for example by a host sandbox) is `host_sandbox_blocked`; ARC does not detect whether the host sandbox is on.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:209",
         "tests/node/composite-instructions.test.mjs:215",
@@ -7417,7 +7417,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- On a Codex host ask the user for escalation approval each time any runtime command (`routing-status`, `prepare-dispatch`, `run-dispatch`, `observe`, `resume`, `cancel`) runs, because each may write `CODEX_HOME`.",
+      "text": "- On a Codex host ask the user for escalation approval each time any runtime command (`routing-status`, `prepare-dispatch`, `run-dispatch`, `observe`, `resume`, `cancel`, `cleanup-dispatches`) runs, because each may write `CODEX_HOME`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:87",
         "tests/node/composite-instructions.test.mjs:98",
@@ -7597,7 +7597,7 @@
         "claude",
         "codex"
       ],
-      "text": "ARC enforces the bridge limit at `prepare-dispatch`: active bridge dispatches (`reserved`, `starting`, `running`, `unknown`) MUST NOT exceed `max_concurrent_subagents` of the installed `limits.toml`. `resume` rechecks `max_concurrent_subagents`.",
+      "text": "At `prepare-dispatch` and `resume`, ARC enforces the installed `limits.toml` setting `max_concurrent_subagents` across all non-terminal native and bridge dispatches (`reserved`, `starting`, `running`, `unknown`).",
       "origin": [
         "tests/node/composite-instructions.test.mjs:276"
       ]

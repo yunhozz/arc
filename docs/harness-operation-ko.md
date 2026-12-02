@@ -399,7 +399,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 
 #### 요청 계약
 
-선택적 `prepare-dispatch` 키 `toolAccess`를 쓸 때는 아래 키 여섯 개를 모두 전달합니다. 배열은 고유한 문자열만 받으며, 저장할 때 이름 순으로 정규화됩니다. 형식이나 역할 표 위반은 `invalid_request`입니다. 요청이 있으면 lease v3를, 없으면 v2를 사용합니다. 네이티브 경로에 유효한 요청을 전달하면 `permission_scope_unverified`로 보류됩니다.
+선택적 `prepare-dispatch` 키 `toolAccess`를 쓸 때는 아래 키 여섯 개를 모두 전달합니다. 배열은 고유한 문자열만 받으며, 저장할 때 이름 순으로 정규화됩니다. 형식이나 역할 표 위반은 `invalid_request`입니다. 새 lease는 v4를 사용합니다. 네이티브 경로에 유효한 요청을 전달하면 `permission_scope_unverified`로 보류됩니다.
 
 ```json
 {"network": "loopback", "domains": [], "unixSockets": [], "paths": [], "services": [], "envPresets": []}
@@ -418,6 +418,16 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 도메인은 점이 하나 이상 있는 소문자 ASCII 이름이어야 합니다. 전체 길이는 최대 253자, 각 라벨은 최대 63자이며, 최상위 라벨은 2–63자의 영문자 또는 유효한 `xn--` 이름입니다. 와일드카드, IP 리터럴, `localhost`와 그 하위 도메인, `.local`·`.internal`·`.home.arpa`로 끝나는 이름, 스킴, 포트, 경로, 끝의 점, 대문자, 공백은 거부됩니다.
 
 형식이 유효한 요청이라도 해당하는 모든 게이트가 `pass` 또는 `conditional`일 때만 허용됩니다. `held`, `unmeasured`, 필수 사전 확인 실패는 `permission_scope_unverified`입니다. 조건부 허용의 범위는 결과의 `toolAccess.conditions`에 기록됩니다. `network.full`과 Playwright 서비스 ID는 계약에 있지만 현재 게이트에 의해 보류됩니다.
+
+Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Planned` 또는 `Architectural`에는 `{depth, approvalRef, documents}`를 쓰고, 문서마다 `kind`, worktree 상대 `path`, 커밋된 승인본 내용의 해시인 `approvedSha256`을 적습니다. 승인된 pending revision이 있으면 `pendingSha256`을 추가합니다. `Direct`, `Small`, `Scoped`, `Spike`에는 `{depth, omissionReason}`을 씁니다. Tester는 `mode`로 `task`, `final`, `baseline` 중 하나를 전달해야 합니다. 필수 키를 빠뜨리거나 두 키 중 하나를 지정된 역할 이외에 전달하면 `invalid_request`입니다. 업그레이드 시 이미 진행 중인 워크플로에서도 다음 Implementer 또는 Tester 배정부터 이 입력이 필요합니다.
+
+`prepare-dispatch`와 `resume`은 워크플로 전체의 비종료 native 및 bridge 배정을 합산합니다. 집계 전에 시작 기록이 없고 `updatedAt`이 24시간 이상 지난 `reserved` lease를 자동으로 취소하고, 취소 결과를 `autoCancelled`에 표시합니다. 기존 v1–v3 lease는 계속 읽을 수 있으며 정리할 때 원래 버전을 유지합니다.
+
+#### 업그레이드 후 배정 정리
+
+같은 anchor home을 공유하는 모든 참여 플랫폼에 동일한 ARC 릴리스를 설치하세요. v0.6.6까지의 런타임은 v4 lease를 읽을 수 없어 `prepare-dispatch`와 `resume`이 `activation_unverified`로 보류될 수 있고, 구버전 TUI 강제 종료도 실패할 수 있습니다.
+
+자동 정리 후에도 한도를 초과하면 `blockingDispatches`에서 `cleanupEligible`로 표시된 항목을 사용자에게 보여 줍니다. 다른 세션에서 여전히 실행 중인 배정이 있는지 포함해 어떤 항목을 정리할 수 있는지 사용자에게 확인합니다. 선택한 항목의 정리에 대해 명시적 사용자 승인을 받은 뒤 `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --workflow <id> --input -`를 실행합니다. 입력에는 `hostPlatform`, `executionEnvironment`, 승인 근거를 담은 `approvalRef`, 그리고 관찰한 `dispatchId`, `state`, `updatedAt`을 갖춘 서로 다른 항목 1–20개를 `dispatches`로 전달합니다. workflow 플래그는 필수이며 이 명령은 워크플로를 가로질러 lease를 정리할 수 있습니다. 관찰값이 일치하는 비종료 native lease와 `reserved` bridge lease를 취소하고 `cleaned`와 `skipped`를 반환합니다. 시작된 bridge는 해당 배정의 워크플로에서 `cancel`을 사용하거나, 대상에 해당하면 ARC TUI 강제 종료로 처리합니다.
 
 #### 게이트와 측정 근거
 
