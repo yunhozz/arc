@@ -455,3 +455,185 @@ for(const [field,historical]of [['policyHash','sha256:f68a446ab11ded981019d25dc2
  const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));state.versions[field]=historical;const bytes=JSON.stringify(state,null,2)+'\n';await fs.writeFile(f.statePath,bytes);
  const result=await plannerPrepare(f,'historical');assert.equal(result.decision,'hold');assert.deepEqual(result.ruleIds,['cooperative.versions']);const after=JSON.parse(await fs.readFile(f.statePath,'utf8'));assert.deepEqual(after.versions,state.versions);assert.deepEqual(after.plannerLedger,state.plannerLedger);
 });
+
+async function revisionWorkflow(t){
+ const f=await committedWorkflow(t);
+ const originalPlanHash='sha256:'+'1'.repeat(64), revisedHash='sha256:'+'2'.repeat(64);
+ const copyPath=path.join(f.target.gitCommonDir,'arc/handoff/workflow/plan-revisions/v2.md');
+ const state=await f.readState(), approval=state.records[0], commit=state.commits[0];
+ const originals=['spec','plan'].map(kind=>({
+  kind,path:path.join(f.cwd,kind+'.md'),gitPath:kind+'.md',commit:f.target.head,approvalRef:'a1',
+  contentHash:kind==='plan'?originalPlanHash:'sha256:'+'3'.repeat(64),
+ }));
+ const plan=originals[1];
+ const documents=originals.map(d=>({...d,approvalRef:'a2'}));
+ approval.data.documents=originals;
+ commit.paths.push(plan.gitPath);
+ Object.assign(commit,{acceptanceId:'acceptance:T1',postCommitFingerprint:'T1-current'});
+ Object.assign(state.acceptances[0],{id:commit.acceptanceId,approval:structuredClone(approval)});
+ state.intents.push({operation:'commit',requestId:commit.requestId,taskId:'T1',status:'succeeded',fingerprint:'sha256:'+'4'.repeat(64)});
+ state.tasks[0].paths.push(plan.path);
+ state.tasks[1].paths=[path.join(f.cwd,'other.mjs'),plan.path];
+ state.tasks.pop();
+ await f.writeState(state);
+ const data={approvalVersion:2,documentVersion:2,documents,affectedTaskIds:['T2'],
+  documentRevision:{documents:[{kind:'plan',gitPath:'plan.md',contentHash:revisedHash,copyPath}]}};
+ const git={
+  target:f.target,stagedPaths:[],workingPaths:[],untrackedPaths:[],
+  docsCommit:{commit:f.target.head,paths:['spec.md','plan.md'],documents},
+  documents:originals.map(d=>({...d,observedHash:d.contentHash,headHash:d.contentHash,
+   currentHash:d.kind==='plan'?revisedHash:d.contentHash,touchingCommits:d.kind==='plan'?[commit.commit]:[],copyValid:true})),
+ };
+ const args={...f.args,readChanges:async()=>({tasks:{T1:'T1-current'}}),readGit:async()=>git,readCopy:async()=>({ok:true})};
+ const revise=(options={})=>api.runCooperativeCommand({...args,...options.observers,command:'record',input:{
+  requestId:options.requestId??'approval:a2',expectedRevision:state.revision,actor:options.actor??approval.actor,
+  evidence:{kind:'approval',messageRef:options.messageRef??'a2',data:options.data??data},
+ }});
+ const status=(observers={})=>api.runCooperativeCommand({...args,...observers,command:'status',input:undefined});
+ return {...f,state,data,git,revise,status,copyPath,revisedHash,originalPlanHash};
+}
+
+test('document revision approval records and invalidates only affected tasks',async t=>{
+ const f=await revisionWorkflow(t);
+ let gitCalls=0;
+ const out=await f.revise({observers:{readGit:async({target,documents,revisions})=>{
+  gitCalls++;
+  assert.deepEqual(target,f.target);
+  assert.deepEqual(documents,f.data.documents);
+  assert.deepEqual(revisions,[{gitPath:'plan.md',contentHash:f.revisedHash,copyPath:f.copyPath}]);
+  return f.git;
+ }}});
+ assert.equal(out.decision,'allow',out.reason);
+ assert.equal(gitCalls,1);
+ const stored=await f.readState();
+ assert.deepEqual(stored.records.at(-1).data.documentRevision,f.data.documentRevision);
+ assert.equal(stored.tasks[1].status,'held');
+ assert.deepEqual(stored.tasks[0],f.state.tasks[0]);
+ for(const key of ['checks','acceptances','commits','intents'])assert.deepEqual(stored[key],f.state[key],key);
+});
+
+test('document revision schema errors are not stored',async t=>{
+ const f=await revisionWorkflow(t);
+ const cases={
+  'empty documents':d=>{d.documentRevision.documents=[];},
+  'extra revision field':d=>{d.documentRevision.extra=true;},
+  'extra document field':d=>{d.documentRevision.documents[0].extra=true;},
+  'unsupported kind':d=>{d.documentRevision.documents[0].kind='code';},
+  'duplicate gitPath':d=>{d.documentRevision.documents.push({...d.documentRevision.documents[0],kind:'spec'});},
+  'duplicate kind':d=>{d.documentRevision.documents.push({...d.documentRevision.documents[0],gitPath:'other.md'});},
+  'invalid hash':d=>{d.documentRevision.documents[0].contentHash='sha256:short';},
+  'relative copy path':d=>{d.documentRevision.documents[0].copyPath='copy.md';},
+  'non-normalized copy path':d=>{d.documentRevision.documents[0].copyPath=f.cwd+'/../copy.md';},
+  'missing affected IDs':d=>{delete d.affectedTaskIds;},
+  'missing originals':d=>{delete d.documents;},
+ };
+ for(const [name,mutate] of Object.entries(cases)){
+  await t.test(name,async t=>{
+   const f=await revisionWorkflow(t);
+   const bytes=await fs.readFile(f.statePath);
+   const data=structuredClone(f.data);
+   mutate(data);
+   await assert.rejects(f.revise({data}),/Cooperative schema: document revision/);
+   assert.deepEqual(await fs.readFile(f.statePath),bytes);
+  });
+ }
+ const saved=structuredClone(f.state);
+ saved.records[0].data.documentRevision={documents:[]};
+ assert.throws(()=>schema.validateCooperativeState(saved),/Cooperative schema: document revision/);
+});
+
+test('document revision holds preserve evidence',async t=>{
+ const r1='Document revision requires a new Orchestrator approval statement and higher versions';
+ const r2='Document revision requires the original documents of a prior approval';
+ const r3='Document revision must change documents of the approved set';
+ const cases=[
+  ['same message', 'cooperative.approval',r1,(f,o)=>{o.messageRef='a1';}],
+  ['same versions','cooperative.approval',r1,f=>{f.data.approvalVersion=f.data.documentVersion=1;}],
+  ['wrong actor','cooperative.approval',r1,(f,o)=>{o.actor={id:'worker',role:'implementer'};}],
+  ['different original commit','cooperative.documents',r2,f=>{f.data.documents[1].commit='d'.repeat(40);}],
+  ['approval ref mismatch','cooperative.documents',r2,f=>{f.data.documents[1].approvalRef='a1';}],
+  ['docs commit observation mismatch','cooperative.documents',r2,f=>{f.git.docsCommit.commit='d'.repeat(40);}],
+  ['Git exception','cooperative.documents','Git observation failed',(f,o)=>{o.observers={readGit:async()=>{throw Error('Git observation failed');}};}],
+  ['unchanged approved hash','cooperative.documents',r3,f=>{f.data.documentRevision.documents[0].contentHash=f.originalPlanHash;}],
+  ['unknown revision path','cooperative.documents',r3,f=>{f.data.documentRevision.documents[0].gitPath='x.md';}],
+  ['invalid copy','cooperative.documents','Approved revision copy is missing or does not match its approved hash',(f,o)=>{o.observers={readCopy:async()=>({ok:false})};}],
+  ['reused copy','cooperative.documents','Approved revision copies cannot be reused for different content',async f=>{
+   const previous=structuredClone(f.state.records[0]);
+   previous.messageRef='previous';
+   previous.requestId='approval:previous';
+   previous.data.affectedTaskIds=[];
+   previous.data.documents=previous.data.documents.map(d=>({...d,approvalRef:'previous'}));
+   previous.data.documentRevision={documents:[{...f.data.documentRevision.documents[0],contentHash:'sha256:'+'5'.repeat(64)}]};
+   f.state.records.unshift(previous);
+   await f.writeState(f.state);
+  }],
+  ['working bytes differ','cooperative.documents','Uncommitted approved document must match the approved revision exactly',f=>{f.git.documents[1].currentHash=f.originalPlanHash;}],
+  ['staged revision','cooperative.documents','Approved document revision must stay unstaged until its task commit',f=>{f.git.stagedPaths.push('plan.md');}],
+ ];
+ for(const [name,rule,reason,setup] of cases){
+  await t.test(name,async t=>{
+   const f=await revisionWorkflow(t),options={};
+   await setup(f,options);
+   const out=await f.revise(options);
+   assert.equal(out.decision,'hold');
+   assert.deepEqual(out.ruleIds,[rule]);
+   assert.equal(out.reason,reason);
+   const after=await f.readState();
+   for(const key of ['tasks','checks','acceptances','commits','records'])assert.deepEqual(after[key],f.state[key],key);
+   assert.equal(after.revision,f.state.revision+1);
+   assert.equal(after.audit.length,f.state.audit.length+1);
+  });
+ }
+});
+
+test('document revision checks run after committed-task and impact holds',async t=>{
+ const f=await revisionWorkflow(t);
+ f.state.tasks.push({...f.state.tasks[1],id:'T3',dependencies:['T2']});
+ await f.writeState(f.state);
+ for(const [ids,reason] of [
+  [['T1'],'Committed tasks cannot be affected; list affectedTaskIds explicitly and add a new task: T1'],
+  [['T2'],'affectedTaskIds must include dependent tasks: T3'],
+ ]){
+  const state=await f.readState();
+  f.state.revision=state.revision;
+  const out=await f.revise({requestId:'approval:'+ids[0],data:{...f.data,affectedTaskIds:ids},observers:{readGit:async()=>assert.fail('impact must precede Git observation')}});
+  assert.equal(out.decision,'hold');
+  assert.deepEqual(out.ruleIds,['cooperative.task-stale']);
+  assert.equal(out.reason,reason);
+ }
+});
+
+test('status reports pending revisions and holds until carried',async t=>{
+ const f=await revisionWorkflow(t);
+ assert.equal((await f.revise()).decision,'allow');
+ const stored=await f.readState();
+ stored.tasks[1]=f.state.tasks[1]; // Simulate renewed readiness so pending revisions supply the hold.
+ await f.writeState(stored);
+ const out=await f.status();
+ assert.deepEqual(out.pendingRevisions,[{kind:'plan',gitPath:'plan.md',contentHash:f.revisedHash,copyPath:f.copyPath,approvalRef:'a2',approvalRequestId:'approval:a2',affectedTaskIds:['T2']}]);
+ assert.equal(out.decision,'hold');
+ assert.deepEqual(out.ruleIds,['cooperative.unresolved']);
+ stored.commits[0].documents=[{gitPath:'plan.md',contentHash:f.revisedHash,approvedHash:f.revisedHash,approvalRequestId:'approval:a2'}];
+ await f.writeState(stored);
+ const carried=await f.status();
+ assert.deepEqual(carried.pendingRevisions,[]);
+ assert.equal(carried.decision,'allow');
+});
+
+test('status reports pending revisions when Git observation fails',async t=>{
+ const f=await revisionWorkflow(t);
+ assert.equal((await f.revise()).decision,'allow');
+ const out=await f.status({readGit:async()=>{throw Error('Git unavailable');}});
+ assert.equal(out.pendingRevisions.length,1);
+ assert.equal(out.pendingRevisions[0].approvalRequestId,'approval:a2');
+ assert.equal(out.decision,'hold');
+ assert.deepEqual(out.ruleIds,['cooperative.verification-stale']);
+});
+
+test('status without revisions adds no field or Git query',async t=>{
+ const f=await revisionWorkflow(t);
+ let calls=0;
+ const out=await f.status({readGit:async()=>{calls++;return f.git;}});
+ assert.equal(calls,0);
+ assert.equal(Object.hasOwn(out,'pendingRevisions'),false);
+});

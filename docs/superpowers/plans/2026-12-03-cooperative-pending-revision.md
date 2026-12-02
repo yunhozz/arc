@@ -701,7 +701,7 @@ MANIFEST.sha256
 
 **Pinning consumers:** `runtime-cooperative`(status 출력), `runtime-schema`, `runtime-cli`, `runtime-target-preparation`(approval 기록), `runtime-legacy-plan-amend`(status), `runtime-external`(status allow 단언)
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
   `runtime-verification.test.mjs`:
 
@@ -734,21 +734,21 @@ MANIFEST.sha256
 
   - AC17 `prepared target intent still holds a document revision approval`: target intent workflow에서 개정 승인 → hold `cooperative.target-preparation`
 
-- [ ] **Step 2: 실패 확인** — `node --test tests/node/runtime-cooperative.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-target-preparation.test.mjs`
+- [x] **Step 2: 실패 확인** — `node --test tests/node/runtime-cooperative.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-target-preparation.test.mjs`
 
-- [ ] **Step 3: 구현** — Interfaces대로 구현한다.
+- [x] **Step 3: 구현** — Interfaces대로 구현한다.
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
   Run: `node --test tests/node/runtime-cooperative.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-target-preparation.test.mjs tests/node/runtime-target-preparation.integration.test.mjs tests/node/runtime-schema.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-assignment.test.mjs tests/node/runtime-acceptance.test.mjs tests/node/runtime-external.test.mjs tests/node/runtime-legacy-plan-amend.test.mjs tests/node/runtime-workflow.integration.test.mjs tests/node/runtime-evaluate.test.mjs`
 
-- [ ] **Step 5: 동반 갱신** — Global Constraints 1, 2, 4, 5, 6
+- [x] **Step 5: 동반 갱신** — Global Constraints 1, 2, 4, 5, 6
 
-- [ ] **Step 6: Implementer 보고**
+- [x] **Step 6: Implementer 보고**
 
-- [ ] **Step 7: fresh Tester (mode: task)** — Step 4 명령, 고정 해시 소비자, check script, Orchestrator의 env 통합 실행(T4와 같은 명령)
+- [x] **Step 7: fresh Tester (mode: task)** — Step 4 명령, 고정 해시 소비자, check script, Orchestrator의 env 통합 실행(T4와 같은 명령)
 
-- [ ] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): 미커밋 개정 승인 기록과 status 표시`
+- [x] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): 미커밋 개정 승인 기록과 status 표시`
 
 **Criteria:** AC2, AC10, AC15(단위), AC17. 개정 없는 workflow의 `status` 출력은 그대로다.
 
@@ -1256,3 +1256,4 @@ spec 12절의 "변경" 파일은 모두 대응한다.
 | T2 | 수용 | e9ca10b2-5463-42f6-b38a-a99dad34633d | 2041aa41-8539-4cb9-b0d9-511cd87fdb6b | 이 커밋. tui-package-consumer 샌드박스 listen EPERM은 환경 문제(샌드박스 밖 통과) |
 | T3 | 수용 | 44f2c9c3-f6ce-42f4-b500-3b1d1ba857b9 | 0b545630-2aa0-4691-bd96-2192114d677c | 이 커밋. C3 a2→a3 재기록 기대값은 spec 6.3 기준 cooperative.task-contract |
 | T4 | 수용 | 62f5f03c-53d2-4eb2-9937-c887200522da | 53770063-fcb2-4f2a-a7db-f5039a09a5d1 | 이 커밋. |
+| T5 | 수용 | 66107480-d6f0-4d05-b895-c7e731ba816d | 79f0b579-ebfe-4bd1-a003-f7b38373756c | 이 커밋. A2 빈 affectedTaskIds는 spec 6.2대로 closure가 비므로 테스트는 ['T2'] 입력으로 T3 누락 검증 |

@@ -10,6 +10,16 @@ const validPlanningDepth=value=>value===undefined||PLANNING_DEPTHS.includes(valu
 const storedPlanningDepth=value=>validPlanningDepth(value)||(typeof value==='string'&&Object.hasOwn(LEGACY_PLANNING_DEPTHS,value));
 const actor=value=>object(value)&&text(value.id)&&Object.keys(value).every(k=>['id','role'].includes(k))&&(value.role===undefined||ROLES.includes(canonicalCooperativeRole(value.role)));
 const statement=value=>object(value)&&text(value.messageRef)&&object(value.data);
+function validateDocumentRevision(data){
+ const revision=data.documentRevision;
+ if(!object(revision)||Object.keys(revision).length!==1||!Array.isArray(revision.documents)||!revision.documents.length||
+   !Array.isArray(data.documents)||!Array.isArray(data.affectedTaskIds))fail('document revision');
+ const documents=revision.documents;
+ if(documents.some(doc=>!object(doc)||Object.keys(doc).length!==4||
+   !['spec','plan'].includes(doc.kind)||!text(doc.gitPath)||!hash(doc.contentHash)||!absolute(doc.copyPath))||
+   new Set(documents.map(doc=>doc.kind)).size!==documents.length||
+   new Set(documents.map(doc=>doc.gitPath)).size!==documents.length)fail('document revision');
+}
 function fields(value,allowed){if(!object(value)||Object.keys(value).some(k=>!allowed.includes(k)))fail('unexpected input field');}
 function json(value){try{const encoded=JSON.stringify(value);if(encoded===undefined)fail('JSON input');}catch{fail('JSON input');}}
 export function legacyCooperativeRoleDenial(input){
@@ -36,6 +46,7 @@ export function validateCooperativeCommand(command){
  if(!text(input.requestId)||input.requestId.length>128||!revision(input.expectedRevision))fail('request identity or revision');
  if(name==='record'){
   fields(input.evidence,['kind','messageRef','data']);
+  if(input.evidence.kind==='approval'&&input.evidence.data?.documentRevision!==undefined)validateDocumentRevision(input.evidence.data);
   if(input.evidence?.data?.affectedTaskIds!==undefined&&(!Array.isArray(input.evidence.data.affectedTaskIds)||!input.evidence.data.affectedTaskIds.every(text)||new Set(input.evidence.data.affectedTaskIds).size!==input.evidence.data.affectedTaskIds.length))fail('affected task IDs');
   if(!statement(input.evidence)||!['note','approval','external-approval','document','scope','check','finding','review','acceptance-evidence','planner-stage','planner-evidence','planner-result','planner-review','target-preparation'].includes(input.evidence.kind))fail('evidence');
   const depth=input.evidence.data?.targetPreparation?.depth;
@@ -64,6 +75,7 @@ export function validateCooperativeState(state,{allowLegacyOperations=true,prese
  if(state.actors.some(a=>!actor(a.actor)||a.source!=='operator-attested')||state.selections.some(s=>s.source!=='operator-attested'||!text(s.messageRef)))fail('attestations');
  for(const key of ['scopes','approvals','documents','checks','findings','acceptances','commits'])if(state[key].some(entry=>!object(entry)||entry.source!=='operator-attested'))fail('attestation source');
  if(state.records.some(r=>!actor(r.actor)||r.source!=='operator-attested'||!text(r.kind)||!statement(r)))fail('records');
+ for(const {data} of state.records)if(data.documentRevision!==undefined)validateDocumentRevision(data);
  if(state.requests.some(r=>!text(r.requestId)||!hash(r.requestFingerprint)||!object(r.decision))||new Set(state.requests.map(r=>r.requestId)).size!==state.requests.length)fail('request replay');
  if(state.intents.some(i=>!text(i.requestId)||!['prepared','succeeded','failed','unknown','mismatch','cancelled'].includes(i.status)||!hash(i.fingerprint))||new Set(state.intents.map(i=>i.requestId)).size!==state.intents.length)fail('intents');
  if(state.results.some(r=>!text(r.requestId)||!['succeeded','failed','unknown','mismatch','cancelled'].includes(r.status)||r.source!=='operator-attested'||!object(r.data)))fail('results');

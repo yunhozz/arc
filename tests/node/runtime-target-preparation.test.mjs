@@ -698,3 +698,15 @@ test('incomplete chat self-review and unknown calls cannot establish a checkpoin
   assert.equal(after.targetVersion,state.targetVersion);
  }
 });
+
+test('prepared target intent still holds a document revision approval',async t=>{
+ const {f}=await intentStart(t);
+ const originalHash='sha256:'+'a'.repeat(64);
+ const documents=architecturalDocuments.map(d=>({...d,path:path.join(f.cwd,d.path),gitPath:d.path,contentHash:originalHash,commit:f.target.head,approvalRef:'approval:v2'}));
+ const decision=await f.send('approval',{
+  approvalVersion:2,documentVersion:2,documents,affectedTaskIds:[],
+  documentRevision:{documents:[{kind:'plan',gitPath:'plan.md',contentHash:'sha256:'+'b'.repeat(64),copyPath:path.join(f.cwd,'copy.md')}]},
+ },'approval:v2');
+ assert.equal(decision.decision,'hold');
+ assert.deepEqual(decision.ruleIds,['cooperative.target-preparation']);
+});

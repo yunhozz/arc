@@ -12,9 +12,10 @@ const documentReason='Exact committed planning documents for the declared depth 
 const uncommittedReason='Uncommitted approved document changes require a task commit or a plan revision';
 const outsideReason='Approved document changed outside CLI-recorded task commits under the same approval';
 const beyondReason='Approved document changes beyond progress records require a revised approval';
+const copyReason='Approved revision copy is missing or does not match its approved hash';
 
 function originalDocumentSet(documents){
- return documents.map(d=>JSON.stringify([d.kind,d.path,d.gitPath,d.contentHash,d.commit])).sort();
+ return documents.map(d=>JSON.stringify([d?.kind,d?.path,d?.gitPath,d?.contentHash,d?.commit])).sort();
 }
 export function documentLineage({state,documents}){
  const originals=originalDocumentSet(documents);
@@ -85,10 +86,41 @@ export function approvedDocumentsCurrent({state,documents,git}){
   if(!knownHistory()||!touchingCommits.length&&(!revised||observed.headHash!==d.originalHash)){
    return {ok:false,reason:outsideReason};
   }
-  if(revised&&observed.copyValid!==true)return {ok:false,reason:'Approved revision copy is missing or does not match its approved hash'};
+  if(revised&&observed.copyValid!==true)return {ok:false,reason:copyReason};
   if(observed.progressOnly!==true)return {ok:false,reason:beyondReason};
  }
  return {ok:true};
+}
+function observedOriginalDocuments(documents,git,kinds){
+ return hasExactPlanningKinds(documents,kinds)&&!!git?.docsCommit&&
+  setEqual(git.docsCommit.paths,documents.map(d=>d.gitPath))&&same(git.docsCommit.documents,documents)&&
+  documents.every(d=>d.commit===git.docsCommit.commit)&&hasExactPlanningKinds(git.documents,kinds)&&
+  documents.every(d=>git.documents.some(o=>o.path===d.path&&o.gitPath===d.gitPath&&o.kind===d.kind&&o.observedHash===d.contentHash));
+}
+export function evaluateDocumentRevisionApproval({state,request,git,copies}){
+ const {data,messageRef}=request.evidence;
+ const {documents,documentRevision,approvalVersion,documentVersion}=data;
+ const kinds=expectedCooperativePlanningKinds(state);
+ const lineage=hasExactPlanningKinds(documents,kinds)?documentLineage({state,documents}):null;
+ if(request.actor.role!=='orchestrator'||!version(approvalVersion)||!version(documentVersion)||
+    lineage?.approvals.some(record=>record.messageRef===messageRef||record.data.approvalVersion>=approvalVersion||record.data.documentVersion>=documentVersion)){
+  return hold(state,'approval','Document revision requires a new Orchestrator approval statement and higher versions');
+ }
+ if(!lineage?.approvals.length||documents.some(doc=>doc.approvalRef!==messageRef)||!observedOriginalDocuments(documents,git,kinds)){
+  return hold(state,'documents','Document revision requires the original documents of a prior approval');
+ }
+ if(documentRevision.documents.some(revised=>!lineage.documents.some(doc=>doc.gitPath===revised.gitPath&&doc.kind===revised.kind&&doc.approvedHash!==revised.contentHash))){
+  return hold(state,'documents','Document revision must change documents of the approved set');
+ }
+ if(documentRevision.documents.some(doc=>!copies.some(copy=>copy.gitPath===doc.gitPath&&copy.ok===true)))return hold(state,'documents',copyReason);
+ const previousCopies=state.records.filter(record=>record.kind==='approval').flatMap(record=>record.data.documentRevision?.documents??[]);
+ if(documentRevision.documents.some(doc=>previousCopies.some(previous=>previous.copyPath===doc.copyPath&&previous.contentHash!==doc.contentHash))){
+  return hold(state,'documents','Approved revision copies cannot be reused for different content');
+ }
+ const entry={...request.evidence,actor:request.actor,source:'operator-attested',requestId:request.requestId,
+  revision:state.revision+1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
+ const current=approvedDocumentsCurrent({state:{...state,records:[...state.records,entry]},documents,git});
+ return current.ok?null:hold(state,'documents',current.reason);
 }
 /** Pure gate. observations are supplied by trusted local readers, never JSON input. */
 export function prepareCooperativeAssignment({policy,state,request,observations}={}){
@@ -106,7 +138,7 @@ export function prepareCooperativeAssignment({policy,state,request,observations}
  const scope=state.scopes?.findLast(s=>s.scopeVersion===state.scopeVersion&&(!s.data.affectedTaskIds||s.data.affectedTaskIds.includes(request.taskId)));
  if(!task||!task.paths?.length||args.paths.some(p=>!task.paths.some(base=>within(base,p)))||scope&&args.paths.some(p=>!scope.data.paths?.some(base=>within(base,p))))return hold(state,'assignment-scope','Assignment must stay inside approved task and recorded scope');
  const documents=args.documents,git=observations.git,kinds=expectedCooperativePlanningKinds(state);
- if(!hasExactPlanningKinds(documents,kinds)||!git.docsCommit||!setEqual(git.docsCommit.paths,documents.map(d=>d.gitPath))||!same(git.docsCommit.documents,documents)||documents.some(d=>d.commit!==git.docsCommit.commit)||!hasExactPlanningKinds(git.documents,kinds)||documents.some(d=>!git.documents.some(o=>o.path===d.path&&o.gitPath===d.gitPath&&o.kind===d.kind&&o.observedHash===d.contentHash)))return hold(state,'documents',documentReason);
+ if(!observedOriginalDocuments(documents,git,kinds))return hold(state,'documents',documentReason);
  const current=approvedDocumentsCurrent({state,documents,git});
  if(!current.ok)return hold(state,'documents',current.reason);
  const approval=state.records.filter(r=>r.kind==='approval'&&(!r.data.affectedTaskIds||r.data.affectedTaskIds.includes(request.taskId))).at(-1);

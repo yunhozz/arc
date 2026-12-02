@@ -269,3 +269,29 @@ test('unsupported finding correction role is held without changing its statement
  f.request={requestId:'resolve',expectedRevision:1,actor:{id:'operator',role:'orchestrator'},operation:'verification-record',evidence:{kind:'finding',messageRef:'implementer:fix',data:{action:'resolve',id:'F',actor:{id:'implementer1',role:'unknown'},changeFingerprint:hash}}};
  const before=structuredClone(f.request),d=gate(f);assert.equal(d.decision,'hold');assert.deepEqual(f.request,before);
 });
+
+test('revision impact requires dependents, resolved commits and accepted document owners',()=>{
+ const {state}=fixture();
+ const plan={kind:'plan',gitPath:'docs/plan.md',path:'/workspace/docs/plan.md'};
+ state.commits=[];
+ state.tasks.push(
+  {id:'T2',status:'pending',paths:['/workspace/b'],dependencies:[]},
+  {id:'T3',status:'pending',paths:['/workspace/c'],dependencies:['T2']},
+  {id:'T5',status:'accepted',paths:['/workspace/docs'],dependencies:[]},
+ );
+ const data={affectedTaskIds:['T2'],documents:[plan],documentRevision:{documents:[{kind:'plan',gitPath:plan.gitPath}]}};
+ const evaluate=()=>api.evaluateRevisionImpact({state,data});
+ assert.equal(typeof api.evaluateRevisionImpact,'function','revision impact gate must exist');
+ state.intents.push({operation:'commit',status:'unknown'});
+ assert.equal(evaluate().reason,'affectedTaskIds must include dependent tasks: T3');
+ data.affectedTaskIds.push('T3');
+ assert.deepEqual(evaluate().ruleIds,['cooperative.unresolved']);
+ assert.equal(evaluate().reason,'Record the unresolved commit result before a document revision');
+ state.intents[0].status='succeeded';
+ assert.equal(evaluate().reason,'Accepted tasks that own a revised document must be affected or committed first: T5');
+ data.affectedTaskIds.push('T5','future-task');
+ assert.equal(evaluate(),null);
+ state.tasks=[];
+ state.intents[0].status='unknown';
+ assert.equal(evaluate(),null);
+});
