@@ -1,108 +1,231 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1170 336" width="1170" height="336" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 774" width="1240" height="774" role="img" aria-labelledby="title description">
   <title id="title">Difficulty levels</title>
-  <desc id="description">Seven levels and their main steps. L0 Lookup: answer. L1 Spike: approve the question and method, then probe and report. L2 Direct: Orchestrator edit. L3 Small: approve scope, then Implementer and Tester. L4 Scoped: approve the short design. L5 Planned: short design, then approve the plan. L6 Architectural: confirm the start, then approve the spec and plan together.</desc>
+  <desc id="description">Seven difficulty levels, each card listing which role performs which step in order. L0 Lookup (Question or research): Orchestrator: Answer directly; Scouter: Research, explore repo (conditional). L1 Spike (Probe; keep no changes): user approval: Question + method; Specialist: Run the probe; Orchestrator: Report findings; Orchestrator: Reclassify follow-up. L2 Direct (Small, low-risk edit): Orchestrator: Prove F1–F8; Orchestrator: Edit directly; Orchestrator: Checks and accepts. L3 Small (One change unit): user approval: Agree to briefing scope; Implementer: Change with TDD; Tester: Fresh verification; Reviewer: Review if risk requires (conditional); Orchestrator: Accept. L4 Scoped (Open decisions): Architect: Draft short design; user approval: Approve design; Implementer: Make the change; Tester: Verify by risk (conditional); Reviewer: Review if risk requires (conditional); Orchestrator: Accept. L5 Planned (Dependent stages): Architect: Draft short design; user approval: Approve design; Planner: Draft plan; user approval: Approve plan; Implementer: Fresh one per task; Tester: Verify by risk (conditional); Orchestrator: Accept, commit task; Reviewer: Whole-change review (conditional). L6 Architectural (New shared contract): Architect: Draft start summary; user approval: Confirm start; Architect: Draft spec; user approval: Approve spec; Planner: Draft plan; user approval: Approve plan; Implementer: Fresh one per task; Tester: Verify by risk (conditional); Orchestrator: Accept, commit task; Reviewer: Whole-change review (conditional).</desc>
   <defs>
     <style>
       text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
       .heading{font-size:30px;font-weight:700}
-      .label{font-size:16px;font-weight:700}
-      .chip-label{font-size:15px}
-      .legend{font-size:19px}
-      .card{fill:white;stroke:#b1c0c8;stroke-width:2}
-      .chip{fill:#f4f6f5;stroke:#b1c0c8;stroke-width:1}
-      .approval{fill:#e9f1f7}
-      .flow{fill:none;stroke:#526675;stroke-width:2}
+      .legend{font-size:17px}
+      .lid{font-size:15px;font-weight:700;fill:#526675}
+      .name{font-size:20px;font-weight:700}
+      .gloss{font-size:13px;fill:#526675}
+      .pill{font-size:12px;font-weight:700}
+      .action{font-size:13.5px}
+      .cond{font-style:italic;fill:#526675}
+      .card{fill:#ffffff;stroke:#b1c0c8;stroke-width:2}
+      .legend-card{fill:#fbfcfc;stroke-dasharray:6 5}
+      .pill-approval{fill:#e9f1f7;stroke:#526675;stroke-width:1.4}
+      .rule{stroke:#dfe6ea;stroke-width:1.5}
+      .flow{fill:none;stroke:#b1c0c8;stroke-width:2}
     </style>
   </defs>
-  <rect width="1170" height="336" rx="24" fill="#f4f6f5"/>
+  <rect width="1240" height="774" rx="24" fill="#f4f6f5"/>
   <text x="30" y="51" class="heading">Difficulty levels</text>
-  <text x="1140" y="49" class="legend" text-anchor="end">◆ = approval</text>
-
-  <g text-anchor="middle">
-    <g transform="translate(30 78)">
-      <rect width="150" height="228" rx="14" class="card"/>
-      <text class="label">
-        <tspan x="75" y="25">L0</tspan>
-        <tspan x="75" y="46">Lookup</tspan>
-      </text>
-      <rect x="8" y="62" width="134" height="44" rx="8" class="chip"/>
-      <text x="75" y="89" class="chip-label">Answer</text>
-    </g>
-    <g transform="translate(190 78)">
-      <rect width="150" height="228" rx="14" class="card"/>
-      <text class="label">
-        <tspan x="75" y="25">L1</tspan>
-        <tspan x="75" y="46">Spike</tspan>
-      </text>
-      <path d="M75 106 V116 M75 160 V170" class="flow"/>
-      <rect x="8" y="62" width="134" height="44" rx="8" class="chip approval"/>
-      <text class="chip-label">
-        <tspan x="75" y="80">◆ Question</tspan>
-        <tspan x="75" y="98">+ method</tspan>
-      </text>
-      <rect x="8" y="116" width="134" height="44" rx="8" class="chip"/>
-      <text x="75" y="143" class="chip-label">Probe</text>
-      <rect x="8" y="170" width="134" height="44" rx="8" class="chip"/>
-      <text x="75" y="197" class="chip-label">Report</text>
-    </g>
-    <g transform="translate(350 78)">
-      <rect width="150" height="228" rx="14" class="card"/>
-      <text class="label">
-        <tspan x="75" y="25">L2</tspan>
-        <tspan x="75" y="46">Direct</tspan>
-      </text>
-      <rect x="8" y="62" width="134" height="44" rx="8" class="chip"/>
-      <text class="chip-label">
-        <tspan x="75" y="80">Orchestrator</tspan>
-        <tspan x="75" y="98">edit</tspan>
-      </text>
-    </g>
-    <g transform="translate(510 78)">
-      <rect width="150" height="228" rx="14" class="card"/>
-      <text class="label">
-        <tspan x="75" y="25">L3</tspan>
-        <tspan x="75" y="46">Small</tspan>
-      </text>
-      <path d="M75 106 V116 M75 160 V170" class="flow"/>
-      <rect x="8" y="62" width="134" height="44" rx="8" class="chip approval"/>
-      <text x="75" y="89" class="chip-label">◆ Scope</text>
-      <rect x="8" y="116" width="134" height="44" rx="8" class="chip"/>
-      <text x="75" y="143" class="chip-label">Implementer</text>
-      <rect x="8" y="170" width="134" height="44" rx="8" class="chip"/>
-      <text x="75" y="197" class="chip-label">Tester</text>
-    </g>
-    <g transform="translate(670 78)">
-      <rect width="150" height="228" rx="14" class="card"/>
-      <text class="label">
-        <tspan x="75" y="25">L4</tspan>
-        <tspan x="75" y="46">Scoped</tspan>
-      </text>
-      <rect x="8" y="62" width="134" height="44" rx="8" class="chip approval"/>
-      <text x="75" y="89" class="chip-label">◆ Short design</text>
-    </g>
-    <g transform="translate(830 78)">
-      <rect width="150" height="228" rx="14" class="card"/>
-      <text class="label">
-        <tspan x="75" y="25">L5</tspan>
-        <tspan x="75" y="46">Planned</tspan>
-      </text>
-      <path d="M75 106 V116" class="flow"/>
-      <rect x="8" y="62" width="134" height="44" rx="8" class="chip"/>
-      <text x="75" y="89" class="chip-label">Short design</text>
-      <rect x="8" y="116" width="134" height="44" rx="8" class="chip approval"/>
-      <text x="75" y="143" class="chip-label">◆ Plan</text>
-    </g>
-    <g transform="translate(990 78)">
-      <rect width="150" height="228" rx="14" class="card"/>
-      <text class="label">
-        <tspan x="75" y="25">L6</tspan>
-        <tspan x="75" y="46">Architectural</tspan>
-      </text>
-      <path d="M75 106 V116" class="flow"/>
-      <rect x="8" y="62" width="134" height="44" rx="8" class="chip"/>
-      <text x="75" y="89" class="chip-label">Start</text>
-      <rect x="8" y="116" width="134" height="44" rx="8" class="chip approval"/>
-      <text x="75" y="143" class="chip-label">◆ Spec + plan</text>
-    </g>
+  <text x="1210" y="49" class="legend" text-anchor="end">Steps run top to bottom · ◆ = your approval</text>
+  <g transform="translate(30 84)">
+  <rect width="280" height="240" rx="14" class="card"/>
+  <text x="16" y="28" class="lid">L0</text>
+  <text x="48" y="28" class="name">Lookup</text>
+  <text x="16" y="50" class="gloss">Question or research</text>
+  <path d="M14 58 H266" class="rule"/>
+  <path d="M64.0 77.0 V109.0" class="flow"/>
+  <rect x="14" y="66" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="81.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="81.5" class="action">Answer directly</text>
+  <rect x="14" y="98" width="100" height="22" rx="11" fill="#ffffff" stroke="#2f7d6d" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="113.5" class="pill" text-anchor="middle" style="fill:#2f7d6d">Scouter</text>
+  <text x="126" y="113.5" class="action cond">Research, explore repo</text>
+  </g>
+  <g transform="translate(330 84)">
+  <rect width="280" height="240" rx="14" class="card"/>
+  <text x="16" y="28" class="lid">L1</text>
+  <text x="48" y="28" class="name">Spike</text>
+  <text x="16" y="50" class="gloss">Probe; keep no changes</text>
+  <path d="M14 58 H266" class="rule"/>
+  <path d="M64.0 77.0 V173.0" class="flow"/>
+  <rect x="14" y="66" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="81.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="81.5" class="action">Question + method</text>
+  <rect x="14" y="98" width="100" height="22" rx="11" fill="#5f6f7a"/>
+  <text x="64.0" y="113.5" class="pill" text-anchor="middle" style="fill:#ffffff">Specialist</text>
+  <text x="126" y="113.5" class="action">Run the probe</text>
+  <rect x="14" y="130" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="145.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="145.5" class="action">Report findings</text>
+  <rect x="14" y="162" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="177.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="177.5" class="action">Reclassify follow-up</text>
+  </g>
+  <g transform="translate(630 84)">
+  <rect width="280" height="240" rx="14" class="card"/>
+  <text x="16" y="28" class="lid">L2</text>
+  <text x="48" y="28" class="name">Direct</text>
+  <text x="16" y="50" class="gloss">Small, low-risk edit</text>
+  <path d="M14 58 H266" class="rule"/>
+  <path d="M64.0 77.0 V141.0" class="flow"/>
+  <rect x="14" y="66" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="81.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="81.5" class="action">Prove F1–F8</text>
+  <rect x="14" y="98" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="113.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="113.5" class="action">Edit directly</text>
+  <rect x="14" y="130" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="145.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="145.5" class="action">Checks and accepts</text>
+  </g>
+  <g transform="translate(930 84)">
+  <rect width="280" height="240" rx="14" class="card"/>
+  <text x="16" y="28" class="lid">L3</text>
+  <text x="48" y="28" class="name">Small</text>
+  <text x="16" y="50" class="gloss">One change unit</text>
+  <path d="M14 58 H266" class="rule"/>
+  <path d="M64.0 77.0 V205.0" class="flow"/>
+  <rect x="14" y="66" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="81.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="81.5" class="action">Agree to briefing scope</text>
+  <rect x="14" y="98" width="100" height="22" rx="11" fill="#2463a8"/>
+  <text x="64.0" y="113.5" class="pill" text-anchor="middle" style="fill:#ffffff">Implementer</text>
+  <text x="126" y="113.5" class="action">Change with TDD</text>
+  <rect x="14" y="130" width="100" height="22" rx="11" fill="#2e7d3a"/>
+  <text x="64.0" y="145.5" class="pill" text-anchor="middle" style="fill:#ffffff">Tester</text>
+  <text x="126" y="145.5" class="action">Fresh verification</text>
+  <rect x="14" y="162" width="100" height="22" rx="11" fill="#ffffff" stroke="#b0365a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="177.5" class="pill" text-anchor="middle" style="fill:#b0365a">Reviewer</text>
+  <text x="126" y="177.5" class="action cond">Review if risk requires</text>
+  <rect x="14" y="194" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="209.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="209.5" class="action">Accept</text>
+  </g>
+  <g transform="translate(30 344)">
+  <rect width="280" height="400" rx="14" class="card"/>
+  <text x="16" y="28" class="lid">L4</text>
+  <text x="48" y="28" class="name">Scoped</text>
+  <text x="16" y="50" class="gloss">Open decisions</text>
+  <path d="M14 58 H266" class="rule"/>
+  <path d="M64.0 77.0 V237.0" class="flow"/>
+  <rect x="14" y="66" width="100" height="22" rx="11" fill="#7a4fa3"/>
+  <text x="64.0" y="81.5" class="pill" text-anchor="middle" style="fill:#ffffff">Architect</text>
+  <text x="126" y="81.5" class="action">Draft short design</text>
+  <rect x="14" y="98" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="113.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="113.5" class="action">Approve design</text>
+  <rect x="14" y="130" width="100" height="22" rx="11" fill="#2463a8"/>
+  <text x="64.0" y="145.5" class="pill" text-anchor="middle" style="fill:#ffffff">Implementer</text>
+  <text x="126" y="145.5" class="action">Make the change</text>
+  <rect x="14" y="162" width="100" height="22" rx="11" fill="#ffffff" stroke="#2e7d3a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="177.5" class="pill" text-anchor="middle" style="fill:#2e7d3a">Tester</text>
+  <text x="126" y="177.5" class="action cond">Verify by risk</text>
+  <rect x="14" y="194" width="100" height="22" rx="11" fill="#ffffff" stroke="#b0365a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="209.5" class="pill" text-anchor="middle" style="fill:#b0365a">Reviewer</text>
+  <text x="126" y="209.5" class="action cond">Review if risk requires</text>
+  <rect x="14" y="226" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="241.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="241.5" class="action">Accept</text>
+  </g>
+  <g transform="translate(330 344)">
+  <rect width="280" height="400" rx="14" class="card"/>
+  <text x="16" y="28" class="lid">L5</text>
+  <text x="48" y="28" class="name">Planned</text>
+  <text x="16" y="50" class="gloss">Dependent stages</text>
+  <path d="M14 58 H266" class="rule"/>
+  <path d="M64.0 77.0 V301.0" class="flow"/>
+  <rect x="14" y="66" width="100" height="22" rx="11" fill="#7a4fa3"/>
+  <text x="64.0" y="81.5" class="pill" text-anchor="middle" style="fill:#ffffff">Architect</text>
+  <text x="126" y="81.5" class="action">Draft short design</text>
+  <rect x="14" y="98" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="113.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="113.5" class="action">Approve design</text>
+  <rect x="14" y="130" width="100" height="22" rx="11" fill="#a85a1f"/>
+  <text x="64.0" y="145.5" class="pill" text-anchor="middle" style="fill:#ffffff">Planner</text>
+  <text x="126" y="145.5" class="action">Draft plan</text>
+  <rect x="14" y="162" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="177.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="177.5" class="action">Approve plan</text>
+  <rect x="14" y="194" width="100" height="22" rx="11" fill="#2463a8"/>
+  <text x="64.0" y="209.5" class="pill" text-anchor="middle" style="fill:#ffffff">Implementer</text>
+  <text x="126" y="209.5" class="action">Fresh one per task</text>
+  <rect x="14" y="226" width="100" height="22" rx="11" fill="#ffffff" stroke="#2e7d3a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="241.5" class="pill" text-anchor="middle" style="fill:#2e7d3a">Tester</text>
+  <text x="126" y="241.5" class="action cond">Verify by risk</text>
+  <rect x="14" y="258" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="273.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="273.5" class="action">Accept, commit task</text>
+  <rect x="14" y="290" width="100" height="22" rx="11" fill="#ffffff" stroke="#b0365a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="305.5" class="pill" text-anchor="middle" style="fill:#b0365a">Reviewer</text>
+  <text x="126" y="305.5" class="action cond">Whole-change review</text>
+  </g>
+  <g transform="translate(630 344)">
+  <rect width="280" height="400" rx="14" class="card"/>
+  <text x="16" y="28" class="lid">L6</text>
+  <text x="48" y="28" class="name">Architectural</text>
+  <text x="16" y="50" class="gloss">New shared contract</text>
+  <path d="M14 58 H266" class="rule"/>
+  <path d="M64.0 77.0 V365.0" class="flow"/>
+  <rect x="14" y="66" width="100" height="22" rx="11" fill="#7a4fa3"/>
+  <text x="64.0" y="81.5" class="pill" text-anchor="middle" style="fill:#ffffff">Architect</text>
+  <text x="126" y="81.5" class="action">Draft start summary</text>
+  <rect x="14" y="98" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="113.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="113.5" class="action">Confirm start</text>
+  <rect x="14" y="130" width="100" height="22" rx="11" fill="#7a4fa3"/>
+  <text x="64.0" y="145.5" class="pill" text-anchor="middle" style="fill:#ffffff">Architect</text>
+  <text x="126" y="145.5" class="action">Draft spec</text>
+  <rect x="14" y="162" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="177.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="177.5" class="action">Approve spec</text>
+  <rect x="14" y="194" width="100" height="22" rx="11" fill="#a85a1f"/>
+  <text x="64.0" y="209.5" class="pill" text-anchor="middle" style="fill:#ffffff">Planner</text>
+  <text x="126" y="209.5" class="action">Draft plan</text>
+  <rect x="14" y="226" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="241.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="241.5" class="action">Approve plan</text>
+  <rect x="14" y="258" width="100" height="22" rx="11" fill="#2463a8"/>
+  <text x="64.0" y="273.5" class="pill" text-anchor="middle" style="fill:#ffffff">Implementer</text>
+  <text x="126" y="273.5" class="action">Fresh one per task</text>
+  <rect x="14" y="290" width="100" height="22" rx="11" fill="#ffffff" stroke="#2e7d3a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="305.5" class="pill" text-anchor="middle" style="fill:#2e7d3a">Tester</text>
+  <text x="126" y="305.5" class="action cond">Verify by risk</text>
+  <rect x="14" y="322" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="337.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="337.5" class="action">Accept, commit task</text>
+  <rect x="14" y="354" width="100" height="22" rx="11" fill="#ffffff" stroke="#b0365a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="369.5" class="pill" text-anchor="middle" style="fill:#b0365a">Reviewer</text>
+  <text x="126" y="369.5" class="action cond">Whole-change review</text>
+  </g>
+  <g transform="translate(930 344)">
+  <rect width="280" height="400" rx="14" class="card legend-card"/>
+  <text x="16" y="28" class="name">Legend</text>
+  <text x="16" y="50" class="gloss">Orchestrator coordinates every level</text>
+  <path d="M14 58 H266" class="rule"/>
+  <rect x="14" y="66" width="100" height="22" rx="11" fill="#203442"/>
+  <text x="64.0" y="81.5" class="pill" text-anchor="middle" style="fill:#ffffff">Orchestrator</text>
+  <text x="126" y="81.5" class="action">Routes and accepts</text>
+  <rect x="14" y="98" width="100" height="22" rx="11" fill="#2f7d6d"/>
+  <text x="64.0" y="113.5" class="pill" text-anchor="middle" style="fill:#ffffff">Scouter</text>
+  <text x="126" y="113.5" class="action">Research</text>
+  <rect x="14" y="130" width="100" height="22" rx="11" fill="#7a4fa3"/>
+  <text x="64.0" y="145.5" class="pill" text-anchor="middle" style="fill:#ffffff">Architect</text>
+  <text x="126" y="145.5" class="action">Design and spec drafts</text>
+  <rect x="14" y="162" width="100" height="22" rx="11" fill="#a85a1f"/>
+  <text x="64.0" y="177.5" class="pill" text-anchor="middle" style="fill:#ffffff">Planner</text>
+  <text x="126" y="177.5" class="action">Plan drafts</text>
+  <rect x="14" y="194" width="100" height="22" rx="11" fill="#2463a8"/>
+  <text x="64.0" y="209.5" class="pill" text-anchor="middle" style="fill:#ffffff">Implementer</text>
+  <text x="126" y="209.5" class="action">Assigned changes</text>
+  <rect x="14" y="226" width="100" height="22" rx="11" fill="#2e7d3a"/>
+  <text x="64.0" y="241.5" class="pill" text-anchor="middle" style="fill:#ffffff">Tester</text>
+  <text x="126" y="241.5" class="action">Assigned verification</text>
+  <rect x="14" y="258" width="100" height="22" rx="11" fill="#b0365a"/>
+  <text x="64.0" y="273.5" class="pill" text-anchor="middle" style="fill:#ffffff">Reviewer</text>
+  <text x="126" y="273.5" class="action">Independent review</text>
+  <rect x="14" y="290" width="100" height="22" rx="11" fill="#5f6f7a"/>
+  <text x="64.0" y="305.5" class="pill" text-anchor="middle" style="fill:#ffffff">Specialist</text>
+  <text x="126" y="305.5" class="action">Role assigned to probe</text>
+  <rect x="14" y="322" width="100" height="22" rx="11" class="pill-approval"/>
+  <text x="64.0" y="337.5" class="pill" text-anchor="middle" style="fill:#203442">◆ User</text>
+  <text x="126" y="337.5" class="action">Your approval</text>
+  <rect x="14" y="354" width="100" height="22" rx="11" fill="#ffffff" stroke="#b0365a" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="64.0" y="369.5" class="pill" text-anchor="middle" style="fill:#b0365a">Reviewer</text>
+  <text x="126" y="369.5" class="action">Dashed: conditional</text>
   </g>
 </svg>
