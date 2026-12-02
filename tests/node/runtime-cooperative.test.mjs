@@ -20,6 +20,115 @@ async function fixture(t){
 const record=(id,revision,evidence={kind:'note',messageRef:'message:1',data:{text:'observed'}})=>({requestId:id,expectedRevision:revision,actor:{id:'operator'},evidence});
 async function start(t){const f=await fixture(t);assert.equal(typeof bootstrap.initializeCooperativeWorkflow,'function','bootstrap service must be implemented');await bootstrap.initializeCooperativeWorkflow(f.args);return f;}
 
+async function committedWorkflow(t){
+ const f=await start(t),actor={id:'operator',role:'orchestrator'};
+ const readState=async()=>JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ const writeState=state=>fs.writeFile(f.statePath,JSON.stringify(state));
+ const state=await readState(),code=path.join(f.cwd,'code.mjs');
+ const task=(id,dependencies,status)=>({id,paths:[code],criteria:['works'],requiredChecks:[{executable:'/usr/bin/true',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies,approvalRef:'a1',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:state.targetVersion,status});
+ state.revision=1;
+ state.records.push({kind:'approval',messageRef:'a1',requestId:'approval:a1',revision:1,actor,source:'operator-attested',scopeVersion:0,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1}});
+ state.tasks.push(task('T1',[],'committed'),task('T2',['T1'],'pending'),task('T3',['T2'],'pending'));
+ state.commits.push({taskId:'T1',commit:'c'.repeat(40),requestId:'commit1',observationSource:'local-git',source:'operator-attested',paths:['code.mjs']});
+ state.checks.push({taskId:'T1',scope:'task',source:'operator-attested'});
+ state.acceptances.push({taskId:'T1',scope:'task',source:'operator-attested'});
+ await writeState(state);
+ const runRecord=async(kind,messageRef,data)=>{
+  const {revision}=await readState();
+  return api.runCooperativeCommand({...f.args,readChanges:async()=>({}),command:'record',input:{requestId:kind+':'+messageRef+':'+revision,expectedRevision:revision,actor,evidence:{kind,messageRef,data}}});
+ };
+ return {...f,readState,writeState,runRecord};
+}
+
+test('committed task in an affected closure holds scope document and approval records',async t=>{
+ const f=await committedWorkflow(t);
+ const before=await f.readState(),paths=[f.cwd],versions={approvalVersion:2,documentVersion:2};
+ const cases=[
+  ['scope','explicit',{paths,affectedTaskIds:['T1']}],
+  ['scope','implicit',{paths}],
+  ['approval','explicit',{...versions,affectedTaskIds:['T1']}],
+  ['approval','implicit',versions],
+  ['document','explicit',{kind:'plan',path:path.join(f.cwd,'plan.md'),affectedTaskIds:['T1']}],
+  ['approval','transitive',{...versions,affectedTaskIds:['T0']}],
+  ['approval','commit ledger',{...versions,affectedTaskIds:['T1']}],
+ ];
+ for(const [kind,scenario,data] of cases){
+  await t.test(kind+' '+scenario,async()=>{
+   const state=structuredClone(before);
+   if(scenario==='transitive'){
+    state.tasks.push({...state.tasks[1],id:'T0',dependencies:[]});
+    state.tasks[0].dependencies=['T0'];
+   }
+   if(scenario==='commit ledger')state.tasks[0].status='pending';
+   await f.writeState(state);
+   const result=await f.runRecord(kind,scenario,data);
+   assert.equal(result.decision,'hold');
+   assert.deepEqual(result.ruleIds,['cooperative.task-stale']);
+   assert.equal(result.reason,'Committed tasks cannot be affected; list affectedTaskIds explicitly and add a new task: T1');
+   const stored=await f.readState();
+   for(const key of ['tasks','checks','acceptances','commits','scopeVersion'])assert.deepEqual(stored[key],state[key],key);
+   assert.equal(stored.revision,state.revision+1);
+  });
+ }
+});
+
+test('affected closure without committed tasks still records',async t=>{
+ const f=await committedWorkflow(t),before=await f.readState();
+ const result=await f.runRecord('approval','a2',{approvalVersion:2,documentVersion:2,affectedTaskIds:['T2']});
+ assert.equal(result.decision,'allow',result.reason);
+ const [t1,t2,t3]=(await f.readState()).tasks;
+ assert.deepEqual(t1,before.tasks[0]);
+ for(const task of [t2,t3]){
+  assert.equal(task.status,'held');
+  assert.equal(task.invalidated,true);
+ }
+});
+
+test('dependent can be re-recorded under the approval that renewed its predecessor',async t=>{
+ for(const scenario of ['same approval then newer approval','scope invalidation']){
+  await t.test(scenario,async()=>{
+   const f=await committedWorkflow(t),{tasks:[,t2,t3]}=await f.readState();
+   const approval=await f.runRecord('approval','a2',{approvalVersion:2,documentVersion:2,affectedTaskIds:['T2','T3']});
+   assert.equal(approval.decision,'allow',approval.reason);
+   const rerecord=(task,scopeVersion=0)=>f.runRecord('acceptance-evidence','contract:'+task.id,{
+    kind:'task',task:{...task,approvalRef:'a2',approvalVersion:2,documentVersion:2,scopeVersion},
+   });
+   const predecessor=await rerecord(t2);
+   assert.equal(predecessor.decision,'allow',predecessor.reason);
+   if(scenario==='same approval then newer approval'){
+    const dependent=await rerecord(t3);
+    assert.equal(dependent.decision,'allow',dependent.reason);
+    const newer=await f.runRecord('approval','a3',{approvalVersion:3,documentVersion:3,affectedTaskIds:['T3']});
+    assert.equal(newer.decision,'allow',newer.reason);
+   }else{
+    const renewed=(await f.readState()).tasks[2];
+    assert.equal(renewed.renewableBy,'approval:a2:1');
+    assert.equal(renewed.renewalFloor,2);
+    const scope=await f.runRecord('scope','scope:1',{paths:[f.cwd],affectedTaskIds:['T3']});
+    assert.equal(scope.decision,'allow',scope.reason);
+   }
+   const invalidated=(await f.readState()).tasks[2];
+   assert.equal(Object.hasOwn(invalidated,'renewableBy'),false);
+   assert.equal(Object.hasOwn(invalidated,'renewalFloor'),false);
+   const stale=await rerecord(t3,scenario==='scope invalidation'?1:0);
+   assert.equal(stale.decision,'hold');
+   assert.deepEqual(stale.ruleIds,[scenario==='scope invalidation'?'cooperative.task-approval-stale':'cooperative.task-contract']);
+  });
+ }
+});
+
+test('stored task renewal fields are optional and validate their values when present',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState(),task=state.tasks[2];
+ assert.equal(schema.validateCooperativeState(state),state);
+ Object.assign(task,{renewableBy:'approval:a2',renewalFloor:0});
+ assert.equal(schema.validateCooperativeState(state),state);
+ for(const [key,value] of [['renewableBy',''],['renewableBy',null],['renewalFloor',-1],['renewalFloor',1.5]]){
+  const invalid=structuredClone(state);
+  invalid.tasks[2][key]=value;
+  assert.throws(()=>schema.validateCooperativeState(invalid),/task contracts/);
+ }
+});
+
 const invalidPlanningDepths=['bounded','Small',1,null,'',['Bounded']];
 test('init rejects invalid planningDepth before writing state',async t=>{
  const f=await fixture(t);

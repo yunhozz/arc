@@ -17,6 +17,50 @@ function taskRecord(f,{approvalVersion,documentVersion}){
  f.request={requestId:'task',expectedRevision:1,actor:{id:'operator',role:'orchestrator'},operation:'verification-record',evidence:{kind:'acceptance-evidence',messageRef:'task:T2',data:{kind:'task',task}}};
  return f;
 }
+test('task re-record marks dependents renewable by the authorizing approval',()=>{
+ for(const [prior,renewalFloor] of [[{},0],[{invalidated:true,invalidatedAt:4},4],[{invalidated:true,invalidatedAt:4,renewalFloor:2},2]]){
+  const {state}=fixture();
+  state.tasks.push({id:'T2',dependencies:['T1']},{id:'T3',dependencies:['T2'],...prior});
+  const next=api.invalidateAffectedEvidence({state,changedVersions:{taskVersion:7},affectedTaskIds:['T2'],renewableBy:'approval:a2'});
+  const [t1,t2,t3]=next.tasks;
+  assert.deepEqual(t1,state.tasks[0]);
+  assert.equal(t3.renewableBy,'approval:a2');
+  assert.equal(t3.renewalFloor,renewalFloor);
+  assert.equal(Object.hasOwn(t2,'renewableBy'),false);
+  assert.equal(Object.hasOwn(t2,'renewalFloor'),false);
+ }
+});
+test('approval scope or document invalidation clears renewal fields',()=>{
+ for(const changedVersions of [{approvalVersion:8},{scopeVersion:1},{documentVersion:8}]){
+  const {state}=fixture();
+  state.tasks.push({id:'T2',dependencies:['T1']},{id:'T3',dependencies:['T2']});
+  const next=api.invalidateAffectedEvidence({state,changedVersions:{taskVersion:7},affectedTaskIds:['T2'],renewableBy:'approval:a2'});
+  const dependent=next.tasks[2];
+  assert.equal(dependent.renewableBy,'approval:a2');
+  assert.equal(dependent.renewalFloor,0);
+  const invalidated=api.invalidateAffectedEvidence({state:next,changedVersions,affectedTaskIds:['T2']}).tasks[2];
+  assert.equal(Object.hasOwn(invalidated,'renewableBy'),false);
+  assert.equal(Object.hasOwn(invalidated,'renewalFloor'),false);
+ }
+});
+test('dependent re-record accepts only the renewing approval',()=>{
+ for(const requestId of ['approval:a2','approval:a3',undefined]){
+  const f=taskRecord(fixture(),{approvalVersion:1,documentVersion:1});
+  const task=f.request.evidence.data.task;
+  task.id='T3';
+  f.state.tasks.push({...task,status:'held',invalidated:true,invalidatedAt:9,renewableBy:'approval:a2',renewalFloor:5});
+  Object.assign(f.state.records[0],{revision:5,...(requestId===undefined?{}:{requestId})});
+  const result=gate(f);
+  if(requestId==='approval:a2'){
+   assert.equal(result.decision,'allow',result.reason);
+   assert.equal(Object.hasOwn(result.proposedTransition.task,'renewableBy'),false);
+   assert.equal(Object.hasOwn(result.proposedTransition.task,'renewalFloor'),false);
+  }else{
+   assert.equal(result.decision,'hold');
+   assert.deepEqual(result.ruleIds,['cooperative.task-approval-stale']);
+  }
+ }
+});
 test('task contract rejects non-positive or non-integer versions',async t=>{
  for(const [approvalVersion,documentVersion] of [[0,1],[1,0],[-1,1],[1.5,1],['1',1],[1,'1']]){
   await t.test(JSON.stringify([approvalVersion,documentVersion]),()=>{

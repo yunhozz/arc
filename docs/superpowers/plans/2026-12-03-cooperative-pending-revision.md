@@ -397,7 +397,7 @@ MANIFEST.sha256
 
 **Pinning consumers:** `runtime-verification`, `runtime-cooperative`, `runtime-schema`, `runtime-workflow.integration`(scope marker 테스트 `:103-107`), `runtime-target-preparation`(scope 기록), `runtime-cli`(scope 기록 `:54`), 고정 해시
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
   `runtime-verification.test.mjs`(기존 `fixture()`, `taskRecord` 방식):
 
@@ -421,26 +421,26 @@ MANIFEST.sha256
   | C2 | `affected closure without committed tasks still records` | `approval{affectedTaskIds:['T2']}` → allow. T2와 T3이 `held`, `invalidated`이고 T1은 그대로 |
   | C3 | `dependent can be re-recorded under the approval that renewed its predecessor` (AC11, (iii)) | a2 `{affectedTaskIds:['T2','T3']}` 기록 → T2 재기록(a2) allow → T3 재기록(a2) allow. 이어서 a3 `{affectedTaskIds:['T3']}` 기록 뒤 T3를 a2로 재기록하면 hold `cooperative.task-approval-stale`. 다른 경로: T2 재기록 뒤 scope 기록으로 T3를 다시 무효화하면 T3의 두 필드가 사라지고 a2 재기록이 hold |
 
-- [ ] **Step 2: 실패 확인** — `node --test tests/node/runtime-verification.test.mjs tests/node/runtime-cooperative.test.mjs`. 새 테스트만 실패해야 한다.
+- [x] **Step 2: 실패 확인** — `node --test tests/node/runtime-verification.test.mjs tests/node/runtime-cooperative.test.mjs`. 새 테스트만 실패해야 한다.
 
-- [ ] **Step 3: 구현** — Interfaces대로 구현한다.
+- [x] **Step 3: 구현** — Interfaces대로 구현한다.
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
   Run: `node --test tests/node/runtime-verification.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-schema.test.mjs tests/node/runtime-workflow.integration.test.mjs tests/node/runtime-target-preparation.test.mjs tests/node/runtime-target-preparation.integration.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-assignment.test.mjs tests/node/runtime-acceptance.test.mjs`
 
-- [ ] **Step 5: 동반 갱신** — Global Constraints 1, 2, 4, 5, 6
+- [x] **Step 5: 동반 갱신** — Global Constraints 1, 2, 4, 5, 6
 
-- [ ] **Step 6: Implementer 보고**
+- [x] **Step 6: Implementer 보고**
 
-- [ ] **Step 7: fresh Tester (mode: task)**
+- [x] **Step 7: fresh Tester (mode: task)**
 
   - Step 4 명령
   - 고정 해시 소비자 명령(T1과 같은 목록)
   - check script 두 개
   - Orchestrator가 `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-git.integration.test.mjs tests/node/runtime-workflow.integration.test.mjs`를 따로 foreground로 실행해 기존 실제 Git 흐름 회귀가 없는지 기록한다. 수용 전 증거다.
 
-- [ ] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `fix(runtime): 커밋된 작업 영향 hold와 의존 작업 재기록 허용`
+- [x] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `fix(runtime): 커밋된 작업 영향 hold와 의존 작업 재기록 허용`
 
 **Criteria:** AC9, AC11, AC16(10.1 2~3만 바뀜). 개정 승인 경로는 아직 없다.
 
@@ -1254,3 +1254,4 @@ spec 12절의 "변경" 파일은 모두 대응한다.
 |---|---|---|---|---|
 | T1 | 수용 | 001b886d-5044-4b02-a24c-69a608fad05b | 50b629dc-c44d-4ada-a82f-97a84f6325ca | 이 커밋. G1 이름 길이 경계는 spec 4.3 정규식 기준(253자 허용, 254자 거부) |
 | T2 | 수용 | e9ca10b2-5463-42f6-b38a-a99dad34633d | 2041aa41-8539-4cb9-b0d9-511cd87fdb6b | 이 커밋. tui-package-consumer 샌드박스 listen EPERM은 환경 문제(샌드박스 밖 통과) |
+| T3 | 수용 | 44f2c9c3-f6ce-42f4-b500-3b1d1ba857b9 | 0b545630-2aa0-4691-bd96-2192114d677c | 이 커밋. C3 a2→a3 재기록 기대값은 spec 6.3 기준 cooperative.task-contract |

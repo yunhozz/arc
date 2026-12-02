@@ -1,6 +1,6 @@
 import {EXTERNAL_ACTIONS,reconcileCooperativeExternal,cooperativeSupport} from './external.mjs';
 import {reconcileCooperativeCommit} from './acceptance.mjs';
-import {evaluateCooperativeVerification,invalidateAffectedEvidence,readCooperativeChanges} from './verification.mjs';
+import {approval,evaluateCommittedImpact,evaluateCooperativeVerification,invalidateAffectedEvidence,readCooperativeChanges} from './verification.mjs';
 import {readAssignmentGitEvidence,readCooperativeCommitGitEvidence} from './git-evidence.mjs';
 import {approvedDocumentsCurrent,recordCooperativeAssignmentResult} from './assignment.mjs';
 import fs from 'node:fs/promises';
@@ -114,6 +114,9 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
     if(!valid)decision={decision:'hold',ruleIds:['cooperative.target-preparation'],reason:'Current reviewed bytes required for every approved document'};
    }
   }
+  if(command==='record'&&['scope','document','approval'].includes(input.evidence.kind)&&decision.decision==='allow'&&state.tasks.length){
+   decision=evaluateCommittedImpact({state,affectedTaskIds:input.evidence.data.affectedTaskIds})??decision;
+  }
   if(command==='record'&&input.evidence.kind==='target-preparation'){
    let observed;
    try{const intent=state.targetIntents?.find(i=>i.id===input.evidence.data.intentId);observed=await readTargetPreparationEvidence({state,targetIntent:intent,destination:input.evidence.data.destination,observe,readChanges});}catch{}
@@ -195,7 +198,13 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
     state.unresolved.push({kind:'scope-changed',revision:state.revision+1,scopeVersion:state.scopeVersion,affectedTaskIds:state.tasks.filter(t=>t.invalidatedBy?.scopeVersion===state.scopeVersion).map(t=>t.id)});
    }
    if(['document','approval'].includes(entry.kind)&&state.tasks.length)state=invalidateAffectedEvidence({state,changedVersions:{[entry.kind+'Version']:entry.revision},affectedTaskIds:entry.data.affectedTaskIds});
-   if(decision.proposedTransition?.task){const task=decision.proposedTransition.task,index=state.tasks.findIndex(t=>t.id===task.id);if(index>=0){state=invalidateAffectedEvidence({state,changedVersions:{taskVersion:entry.revision},affectedTaskIds:[task.id]});state.tasks[index]=task;}else state.tasks.push(task);}
+   if(decision.proposedTransition?.task){
+    const task=decision.proposedTransition.task,index=state.tasks.findIndex(t=>t.id===task.id);
+    if(index>=0){
+     state=invalidateAffectedEvidence({state,changedVersions:{taskVersion:entry.revision},affectedTaskIds:[task.id],renewableBy:approval(state,task.id)?.requestId});
+     state.tasks[index]=task;
+    }else state.tasks.push(task);
+   }
    if(decision.proposedTransition?.finding){const finding=decision.proposedTransition.finding,index=state.findings.findIndex(f=>f.id===finding.id);if(index<0)state.findings.push(finding);else state.findings[index]=finding;}
    state.records.push(entry);
    if(decision.proposedTransition?.task)for(const marker of state.unresolved.filter(u=>u.kind==='scope-changed'&&!u.resolvedBy&&u.scopeVersion<=state.scopeVersion)){
