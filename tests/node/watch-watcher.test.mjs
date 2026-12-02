@@ -834,6 +834,94 @@ test('claude child sessions keep their own version',async t=>{
 });
 
 test('Claude subagent labels from meta agentType with fallback',async t=>{const s=setup(t);s.cl('parent1234',undefined,{subagents:[{agentId:'tester',meta:{agentType:'arc-tester'},lines:[cm('child-tester',s.cwd)]},{agentId:'fallback',lines:[cm('child-fallback',s.cwd)]}]});const out=content(await s.w.start());assert.ok(out.some(e=>e.label==='main#1234/tester'&&e.parentId==='parent1234'));assert.ok(out.some(e=>e.label==='main#1234/agent'));});
+test('Claude Orchestrator badge starts at the exact ARC skill event in startup history', async t => {
+  const s=setup(t), id='claude-orchestrator';
+  const file=s.cl(id,[cm(id,s.cwd),{
+    type:'assistant',timestamp:iso(TIME),message:{model:'claude-sonnet-4-6',stop_reason:'end_turn',content:[
+      {type:'tool_use',id:'plugin',name:'Skill',input:{skill:'plugin:arc'}},
+      {type:'text',text:'before ARC'},
+      {type:'tool_use',id:'arc',name:'Skill',input:{skill:'arc'}},
+      {type:'text',text:'after ARC'},
+    ]},
+  }]);
+  const history=content(await s.w.start());
+  assert.deepEqual(history.filter(e=>e.kind==='agent').map(e=>[e.text,e.role,e.headerModel]),[
+    ['before ARC',undefined,undefined],['after ARC','orchestrator','claude-sonnet-4-6'],
+  ]);
+  assert.ok(history.filter(e=>e.kind!=='agent').every(e=>!Object.hasOwn(e,'role')));
+  assert.equal(JSON.parse(renderJson(history.find(e=>e.text==='after ARC'))).role,'orchestrator');
+
+  s.append(file,[cm(id,s.cwd,'next request'),{
+    type:'assistant',timestamp:iso(TIME),message:{content:[{type:'text',text:'next reply'}]},
+  }]);
+  const live=content(await s.w.tick());
+  assert.deepEqual(live.map(e=>[e.kind,e.text,e.role]),[
+    ['user','next request',undefined],['agent','next reply','orchestrator'],
+  ]);
+  assert.match(lines(live)[1],/AGENT    ORCHESTRATOR - Claude Sonnet 4\.6\n {25}next reply$/);
+});
+
+const codexSkill = file => ({timestamp:iso(TIME),type:'event_msg',payload:{type:'item_completed',item:{
+  type:'CommandExecution',exit_code:0,parsed_cmd:[{type:'read',path:file}],
+}}});
+
+test('Codex Orchestrator role starts on live ARC reads and uses only observed headers', async t => {
+  const s=setup(t,{modelSettings:{standalone:{codex:{arc_orchestrator:{model:'configured-model',effort:'low'}}}}});
+  const skill=codexSkill(path.join(s.h.codexHome,'skills','arc','SKILL.md'));
+  const plain=s.c('plain',[msg('plain reply',TIME,'AgentMessage')]);
+  const file=s.c('orchestrator',[msg('before read',TIME,'AgentMessage')]);
+  const observed=s.c('observed',[settings('gpt-6.2-sol','high'),skill]);
+  const history=content(await s.w.start());
+  assert.deepEqual(history.filter(e=>e.kind==='agent').map(e=>e.role),[undefined,undefined]);
+
+  s.append(file,[skill,msg('without settings',TIME,'AgentMessage'),msg('top-level user')]);
+  s.append(plain,[msg('still plain',TIME,'AgentMessage')]);
+  s.append(observed,[msg('with settings',TIME,'AgentMessage')]);
+  const live=content(await s.w.tick());
+  const unknown=live.find(e=>e.text==='without settings'), known=live.find(e=>e.text==='with settings');
+  assert.deepEqual([unknown.role,unknown.headerModel,unknown.headerEffort],['orchestrator',undefined,undefined]);
+  assert.deepEqual([known.role,known.headerModel,known.headerEffort],['orchestrator','gpt-6.2-sol','high']);
+  assert.equal(lines([unknown])[0].slice(25),'ORCHESTRATOR\n'+' '.repeat(25)+'without settings');
+  assert.match(lines([known])[0],/ORCHESTRATOR - GPT 6\.2 Sol \(high\)\n/);
+  assert.equal(JSON.parse(renderJson(known)).role,'orchestrator');
+  for (const e of live.filter(e=>e.kind!=='agent' || e.text==='still plain')) assert.ok(!Object.hasOwn(e,'role'));
+});
+
+test('an observed ARC invocation survives an idle detach and a later turn', async t => {
+  const s=setup(t,{verbose:true,tail:0});
+  const skill=codexSkill(path.join(s.h.codexHome,'skills','arc','SKILL.md'));
+  const file=s.c('resumed',[settings('gpt-6.2-sol','high'),skill,{type:'event_msg',payload:{type:'task_complete'}}]);
+  assert.deepEqual(content(await s.w.start()),[]);
+  s.advance(1800000);
+  assert.ok(notices(await s.w.tick()).includes('detached idle session resumed'));
+  s.append(file,[{type:'event_msg',payload:{type:'task_started'}},msg('resumed reply',TIME,'AgentMessage')]);
+  s.advance(2000);
+  const reply=content(await s.w.tick()).find(e=>e.text==='resumed reply');
+  assert.deepEqual([reply.role,reply.headerModel,reply.headerEffort],['orchestrator','gpt-6.2-sol','high']);
+});
+
+test('an ARC skill event does not override child, mapped or buffered bridge roles', async t => {
+  const s=setup(t,{},'repo');
+  const skill=codexSkill(path.join(s.h.codexHome,'skills','arc','SKILL.md'));
+  s.c('parent1234');
+  s.c('child',[skill,msg('child reply',TIME,'AgentMessage')],{extra:testerChild});
+  s.c('bridge',[skill,msg('bridge reply',TIME,'AgentMessage'),msg('bridge prompt')]);
+  s.art('mapped',{'record.json':{role:'arc_tester'},'events.jsonl':'{"kind":"thread","threadId":"bridge"}\n'});
+  const history=content(await s.w.start());
+  assert.deepEqual(history.filter(e=>e.kind==='agent' || e.kind==='prompt').map(e=>[e.source,e.kind,e.role]),[
+    ['bridge','agent','tester'],['bridge','prompt','tester'],['subagent','agent','tester'],
+  ]);
+
+  s.c('held',[settings('gpt-6.2-sol','high'),skill,msg('held reply',TIME,'AgentMessage')],{origin:'codex_exec',age:0});
+  s.advance(2000);
+  assert.ok(!(await s.w.tick()).some(e=>e.sessionId==='held'));
+  s.art('late',{'record.json':{role:'custom'},'events.jsonl':'{"kind":"thread","threadId":"held"}\n'});
+  s.advance(2000);
+  const held=content(await s.w.tick()).find(e=>e.text==='held reply');
+  assert.equal(held?.source,'bridge');
+  assert.ok(['role','headerModel','headerEffort'].every(key=>!Object.hasOwn(held,key)));
+});
+
 test('Claude native reviewer handback-only transcript renders its role and masks message secrets', async t => {
   const s=setup(t);
   s.cl('parent1234',undefined,{subagents:[{
