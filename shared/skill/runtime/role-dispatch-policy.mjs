@@ -99,6 +99,8 @@ export const RELEASE_CONDITIONS = Object.freeze({
   invalid_request: 'Provide a valid request with exactly the documented keys.',
   plan_documents_uncommitted: 'Commit the approved planning documents so HEAD contains each of them with no staged change, keep the working-tree content equal to HEAD or to the declared pendingSha256, then prepare again.',
   plan_documents_unverified: 'Declare the approved SHA-256 of the committed approved version of each document, obtain a revised approval when the committed content changed beyond progress records, or resolve the Git read failure, then prepare again.',
+  final_tester_required: 'Dispatch a fresh mode: final Tester after the last Implementer finished, let it complete (record the completed event for a native route), then prepare the final Reviewer again.',
+  final_review_dispatch_active: 'Finish the listed Implementer or Tester dispatches of this workflow with observe or cancel, then prepare the final Reviewer again.',
   permission_scope_mismatch: 'Inspect the recorded permission mismatch before dependent work.',
   model_effort_mismatch: 'Inspect the observed model and effort against the requested values.',
   auth_rejected: 'Authenticate the target platform CLI.',

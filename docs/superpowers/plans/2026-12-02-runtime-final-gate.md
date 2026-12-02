@@ -213,7 +213,7 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 - policy: spec 4.8 문구로 reason 2개를 추가합니다.
 
 **Steps**
-- [ ] Step 1: 실패하는 테스트 작성
+- [x] Step 1: 실패하는 테스트 작성
 - `role-routing-dispatch.test.mjs`. fixture lease는 `createLease`로 직접 씁니다.
   - helper `seedLease({role, route, state, gate, createdAt, updatedAt, started, workflowId})`를 둡니다. 시작 표시는 native에서 `nativeAgentId:'agent-x'`, bridge에서 `supervisor:{pid:1,startTime:'t'}`입니다. version 4는 gate 포함, version 3은 gate 없이 씁니다.
   - 시각은 prepare에 넘기는 `now` 근처(분 단위 간격)로 둡니다. 30일 prune과 24h 자동 정리를 피하기 위함입니다. 단 AC-A5 자동 정리 케이스는 예외입니다.
@@ -250,15 +250,15 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
     - loop 중 비종료 Implementer → `final_review_dispatch_active`만 나옵니다.
   - `final gate L null accepts any completed final tester`(J-S3), `finalTesters sorted by createdAt descending and capped at 20`(J-S6)
 - `role-dispatch-policy.test.mjs`: `final gate release conditions`. 두 문구가 spec 4.8과 같습니다.
-- [ ] Step 2: RED 확인
+- [x] Step 2: RED 확인
 - `node --test --test-timeout=300000 --test-concurrency=1 --test-reporter=tap tests/node/role-routing-dispatch.test.mjs`
 - `node --test --test-timeout=300000 --test-reporter=tap tests/node/role-dispatch-policy.test.mjs`
 - AC-A1과 AC-A2 일부(입력 불변, 키 없음)는 pre-pass 고정 테스트일 수 있습니다. 그 밖의 케이스는 실패해야 합니다.
-- [ ] Step 3: 구현
-- [ ] Step 4: (L1 결과 갱신 대상 없음) 기존 테스트가 `finalTesterCheck` 추가나 decision 변화로 실패하면 수정하지 말고 멈추고 보고합니다.
-- [ ] Step 5: 생성물 갱신(T1 Step 4와 같은 방식. 대상은 `role-routing.mjs`, `role-dispatch-policy.mjs`)
-- [ ] Step 6: GREEN 확인
-- [ ] Step 7: Orchestrator 수용 후 커밋 `feat(runtime): plan workflow의 final Reviewer 전 final Tester 확인`
+- [x] Step 3: 구현
+- [x] Step 4: (L1 결과 갱신 대상 없음) 기존 테스트가 `finalTesterCheck` 추가나 decision 변화로 실패하면 수정하지 말고 멈추고 보고합니다.
+- [x] Step 5: 생성물 갱신(T1 Step 4와 같은 방식. 대상은 `role-routing.mjs`, `role-dispatch-policy.mjs`)
+- [x] Step 6: GREEN 확인
+- [x] Step 7: Orchestrator 수용 후 커밋 `feat(runtime): plan workflow의 final Reviewer 전 final Tester 확인`
 
 **수용 기준:** AC-A1–A10, AC-C3(reason 2개), AC-C1, AC-C2 중 MANIFEST, golden, `baselineHash` 부분
 

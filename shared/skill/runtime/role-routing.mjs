@@ -6,9 +6,9 @@ import crypto from 'node:crypto';
 import {COOPERATIVE_RUNTIME_MODULES, cooperativeVersions} from './bootstrap.mjs';
 import {inspectPath} from './scope.mjs';
 import {resolveConfigHome, resolveLocalCli, probePlatformAuth, probeCodexAuthStatus, probeCliVersion} from './local-cli.mjs';
-import {LEGACY_ROUTING_ROLES, ROUTING_ROLES, parseRoleRoutingConfig} from './role-routing-config.mjs';
+import {LEGACY_ROUTING_ROLES, ROUTING_ROLES, displayRoutingRole, parseRoleRoutingConfig} from './role-routing-config.mjs';
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, revisionTag, hostGateReasons, bridgeGateReasons, environmentReasons, initialClaims, capabilityReasons} from './role-dispatch-policy.mjs';
-import {NON_TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, cleanupEligibleLease, readLease, writeLease} from './role-dispatch-store.mjs';
+import {NON_TERMINAL_STATES, TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, cleanupEligibleLease, readLease, writeLease} from './role-dispatch-store.mjs';
 import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {effectiveGrants, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
@@ -310,6 +310,66 @@ export async function routingStatus({context,now=Date.now(),policy=DEFAULT_POLIC
  return result;
 }
 
+const hasStarted = lease => lease.route === 'bridge'
+ ? lease.supervisor !== null || lease.child !== null
+ : lease.nativeAgentId !== null;
+
+/** Evaluates the Reviewer gate against the workflow's leases after stale reservations are cancelled. */
+export function finalTesterCheckOf({leases, workflowId}) {
+ const workflowLeases = leases.filter(lease => lease.workflowId === workflowId);
+ const implementers = workflowLeases.filter(lease => lease.role === 'arc_implementer');
+ const planRequired = implementers.some(lease => lease.gate?.kind === 'plan');
+ if (!planRequired) {
+  const basis = implementers.some(lease => lease.gate?.kind === 'plan-omitted')
+   ? 'plan-omitted'
+   : implementers.length ? 'legacy' : 'no-implementer';
+  return {check: {required: false, basis}, codes: []};
+ }
+
+ let lastImplementerTime = null;
+ for (const lease of implementers) {
+  if (hasStarted(lease) && TERMINAL_STATES.includes(lease.state)) {
+   lastImplementerTime = Math.max(lastImplementerTime ?? -Infinity, Date.parse(lease.updatedAt));
+  }
+ }
+ const testers = workflowLeases.filter(lease => lease.role === 'arc_tester');
+ const finals = testers.filter(lease => lease.gate?.kind === 'tester' && lease.gate.mode === 'final')
+  .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+ const completedFinals = finals.filter(lease => lease.state === 'completed');
+ const satisfying = completedFinals.find(lease =>
+  lastImplementerTime === null || Date.parse(lease.createdAt) >= lastImplementerTime);
+
+ // The latest started Reviewer can qualify with any final that an earlier Reviewer could use.
+ const latestReviewer = workflowLeases.filter(lease => lease.role === 'arc_reviewer' && hasStarted(lease) && Number.isFinite(Date.parse(lease.createdAt)))
+  .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+ const correctionFinal = latestReviewer && completedFinals
+  .filter(lease => Date.parse(lease.updatedAt) <= Date.parse(latestReviewer.createdAt))
+  .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+ const correctionLoop = correctionFinal
+  ? {reviewerDispatchId: latestReviewer.dispatchId, finalTesterDispatchId: correctionFinal.dispatchId}
+  : null;
+
+ const active = [...implementers, ...testers].filter(lease => NON_TERMINAL_STATES.includes(lease.state))
+  .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))
+  .slice(0, 20)
+  .map(({dispatchId, role, state}) => ({dispatchId, role: displayRoutingRole(role) ?? role, state}));
+ const codes = [];
+ if (!satisfying && !correctionLoop) codes.push('final_tester_required');
+ if (active.length) codes.push('final_review_dispatch_active');
+ return {
+  check: {
+   required: true,
+   basis: 'plan',
+   lastImplementerAt: lastImplementerTime === null ? null : new Date(lastImplementerTime).toISOString(),
+   satisfiedBy: satisfying?.dispatchId ?? null,
+   correctionLoop,
+   active,
+   finalTesters: finals.slice(0, 20).map(({dispatchId, state, createdAt}) => ({dispatchId, state, createdAt})),
+  },
+  codes,
+ };
+}
+
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
 export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY}={}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
@@ -366,6 +426,11 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    for(const code of environmentReasons(environment,policy))codes.add(code);
    const leases=await listLeases(anchorHome,{runtimePlatforms});
    const live=leases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state));
+   if(role==='arc_reviewer'){
+    const {check,codes:finalCodes}=finalTesterCheckOf({leases,workflowId:context.workflowId});
+    result.finalTesterCheck=check;
+    for(const code of finalCodes)codes.add(code);
+   }
    if(leases.some(lease=>lease.requestId===assignment.requestId)||live.some(lease=>lease.workflowId===context.workflowId&&lease.taskId===assignment.taskId&&lease.role===role)){duplicate=true;codes.add('duplicate_dispatch');}
    for(const code of hostGateReasons({hostPlatform:host,policy}))codes.add(code);
    let limits;try{limits=readHostLimits(resolveConfigHome(host,context));}catch{codes.add('activation_unverified');}
@@ -407,6 +472,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
   }else{
    Object.assign(result,{decision:'hold',routeStatus:'held',dispatchId:null,claims:null,reasons:[reason(classify(error))]});
    delete result.blockingDispatches;
+   delete result.finalTesterCheck;
   }
   const residual=residualOf(error);if(residual)result.residualPaths=[...(result.residualPaths??[]),...residual];
  }
