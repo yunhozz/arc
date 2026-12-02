@@ -1100,23 +1100,23 @@ tests/node/fixtures/installed-layout-golden.json
 
 **Pinning consumers (grep):** `instruction-language.test.mjs`, `rule-pins.test.mjs`, `test-scope-contract.test.mjs`, `instruction-layout.test.mjs`, `installed-layout-golden.test.mjs`, `plan.test.mjs`, `tests/test_harness_contract.py`, `tests/test_claude_payload.py`, MANIFEST의 references 5줄
 
-- [ ] **Step 1: 문장 넣기와 실패 확인**
+- [x] **Step 1: 문장 넣기와 실패 확인**
 
   - spec 11절의 영어 문장을 그대로 넣는다.
   - 새 단위 테스트는 만들지 않는다. 문장을 넣은 직후 pin이 실패하는 것을 TDD 실패 단계로 삼는다.
   - Run: `node --test tests/node/installed-layout-golden.test.mjs`, `node scripts/update-manifest.mjs --check`
   - Expected: 둘 다 실패한다.
 
-- [ ] **Step 2: 동반 갱신** — Global Constraints 4, 5. diff는 references 5개 해시 줄에만 있어야 한다.
+- [x] **Step 2: 동반 갱신** — Global Constraints 4, 5. diff는 references 5개 해시 줄에만 있어야 한다.
 
-- [ ] **Step 3: 통과 확인**
+- [x] **Step 3: 통과 확인**
 
   - `node --test tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/rule-pins.test.mjs tests/node/test-scope-contract.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/manifest.test.mjs`
   - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_harness_contract tests.test_claude_payload`
 
-- [ ] **Step 4: Implementer 보고** — 넣은 문장 원문 전부와 명령 결과
+- [x] **Step 4: Implementer 보고** — 넣은 문장 원문 전부와 명령 결과
 
-- [ ] **Step 5: fresh Tester (mode: task)**
+- [x] **Step 5: fresh Tester (mode: task)**
 
   - Step 3 명령, `node scripts/update-manifest.mjs --check`
   - 읽기 전용 확인
@@ -1125,7 +1125,7 @@ tests/node/fixtures/installed-layout-golden.json
     - 링크 anchor `approved-cooperative-execution-path-within-the-repository`가 네 플랫폼 `skill/references/planning.md`에 있는지(grep)
   - 의미 대조: `save-revision` 명령과 필드, `documentRevision` 필드, `assignment-end` 필드, A1 문장, 재기록 완화 문장이 T1~T7 코드와 같은지
 
-- [ ] **Step 6: Orchestrator 수용과 커밋** — 커밋 메시지: `docs(references): 미커밋 개정 cooperative 절차 안내`
+- [x] **Step 6: Orchestrator 수용과 커밋** — 커밋 메시지: `docs(references): 미커밋 개정 cooperative 절차 안내`
 
 **Criteria:** AC18(안내 부분), AC19(공통 규칙이 네 설치 결과에 반영), AC20
 
@@ -1260,3 +1260,4 @@ spec 12절의 "변경" 파일은 모두 대응한다.
 | T6 | 수용 | de681eb1-a5ca-4179-a363-451418aec026 | a933cd72-1a5e-417a-aac3-33d171c5c1b2 | 이 커밋. |
 | T7 | 수용 | 502f5224-cb9f-4368-9ca5-8c7f85dbb84d | a3957bf3-c81e-4e16-b1a9-8da018e22a0b | 이 커밋. |
 | T8 | 수용 | 6283d2a2-a2bc-42a4-ab02-b27a01bff6b4 | a97a527a-41eb-4a6c-ad14-df3a9f9201d7 | 이 커밋. Orchestrator ARC_RUN_GIT_INTEGRATION=1 실행 2회 모두 21 pass/0 fail. T2 reconcile 뒤 T1 비교는 기존 snapshotConnections·postCommitFingerprint 갱신을 제외 |
+| T9 | 수용 | f83095df-c496-48ba-af43-33e6839104d7 | bfbe18c6-db75-4354-82cb-02879de465cd | 이 커밋. Python 1건 실패(test_claude_skill_brief_requires_review_artifact_external_skills_and_waits, 'yield')는 master에도 있는 기준선 실패 |

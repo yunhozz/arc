@@ -12,4 +12,6 @@ Invalid names, creation/switch failures, lookup errors or unexpected branches re
 
 In a worktree session, use the ARC runtime command `node <runtime>/cli.mjs handoff-record write --cwd <abs> --slug <slug> --input -` instead of a file tool. Set `<runtime>` to the installed ARC skill runtime directory and send a JSON object with a nonempty `content` string containing the full Markdown record on stdin. Use the existing inline fallback if the command fails.
 
+Save an approved plan or spec revision with `node <runtime>/cli.mjs handoff-record save-revision --cwd <abs> --slug <slug> --input -` and a JSON object containing `sourcePath`, `contentHash` and `name`. It copies exact bytes to `<git-common-dir>/arc/handoff/<slug>/plan-revisions/<name>` and never overwrites different content. The inline fallback does not replace this copy: if saving fails, stop and inspect before recording the revision approval.
+
 Failed profile reapplication MUST restore replaced bytes/modes. If rollback fails, preserve recovery files/paths; NEVER claim clean state or remove recovery material.
