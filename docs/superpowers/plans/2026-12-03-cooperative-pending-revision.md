@@ -997,7 +997,7 @@ tests/node/runtime-git.integration.test.mjs
   - `approveRevision(id, n, {affected, revised: [{kind, bytes, copyPath}]})`도 돌려준다.
   - `recordTask`는 `approvalRef`와 버전 인자를 받도록 넓힌다. 기존 호출은 기본값 `'approved'`, 1이다.
 
-- [ ] **Step 1: 테스트 작성** (모두 `{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'}`, `t.diagnostic`에 커밋 ID)
+- [x] **Step 1: 테스트 작성** (모두 `{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'}`, `t.diagnostic`에 커밋 ID)
 
   **test 1 `cooperative CLI carries an approved pending plan revision in the next task commit`**
 
@@ -1024,7 +1024,7 @@ tests/node/runtime-git.integration.test.mjs
   - T1 커밋 → `scope{paths:[root], affectedTaskIds:['T2']}` → 같은 docs 재승인(`a2`, 버전 2, `affectedTaskIds:['T2']`) → T2 재기록
   - marker `resolvedBy`가 있고 T2 배정이 allow
 
-- [ ] **Step 2: 구문과 skip 확인(Implementer)**
+- [x] **Step 2: 구문과 skip 확인(Implementer)**
 
   Run: `node --test tests/node/runtime-git.integration.test.mjs` (env 없음)
 
@@ -1032,21 +1032,21 @@ tests/node/runtime-git.integration.test.mjs
 
   TDD 실패 근거: runtime 동작은 T1~T7의 단위 테스트가 먼저 실패를 확인했다. 이 task는 그 뒤에 쓰므로 실패를 먼저 볼 수 없다(PJ2).
 
-- [ ] **Step 3: Implementer 보고** — 시나리오별 기대값과 AC 대응
+- [x] **Step 3: Implementer 보고** — 시나리오별 기대값과 AC 대응
 
-- [ ] **Step 4: fresh Tester (mode: task)**
+- [x] **Step 4: fresh Tester (mode: task)**
 
   - env 없는 실행으로 skip과 구문을 확인한다.
   - 시나리오 표와 테스트 단언이 AC와 spec 9.2 사례에 맞는지 정적으로 대조한다.
   - `git diff --name-only`로 이 파일만 바뀌었는지 확인한다.
 
-- [ ] **Step 5: Orchestrator 실행(수용 전 필수 증거)**
+- [x] **Step 5: Orchestrator 실행(수용 전 필수 증거)**
 
   - `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-git.integration.test.mjs`를 foreground로 두 번 실행한다. 기존 test와 새 test 3개가 모두 PASS여야 한다.
   - 다른 명령과 병렬로 돌리지 않는다.
   - 결과는 진행 기록과 인계 기록에 남긴다.
 
-- [ ] **Step 6: Orchestrator 수용과 커밋** — 커밋 메시지: `test(runtime): 미커밋 개정 실제 Git 통합 테스트 추가`
+- [x] **Step 6: Orchestrator 수용과 커밋** — 커밋 메시지: `test(runtime): 미커밋 개정 실제 Git 통합 테스트 추가`
 
 **Criteria:** AC1, AC4, AC5, AC6, AC7, AC8, AC12, AC15. 각 시나리오의 실제 Git 증거가 있어야 한다.
 
@@ -1259,3 +1259,4 @@ spec 12절의 "변경" 파일은 모두 대응한다.
 | T5 | 수용 | 66107480-d6f0-4d05-b895-c7e731ba816d | 79f0b579-ebfe-4bd1-a003-f7b38373756c | 이 커밋. A2 빈 affectedTaskIds는 spec 6.2대로 closure가 비므로 테스트는 ['T2'] 입력으로 T3 누락 검증 |
 | T6 | 수용 | de681eb1-a5ca-4179-a363-451418aec026 | a933cd72-1a5e-417a-aac3-33d171c5c1b2 | 이 커밋. |
 | T7 | 수용 | 502f5224-cb9f-4368-9ca5-8c7f85dbb84d | a3957bf3-c81e-4e16-b1a9-8da018e22a0b | 이 커밋. |
+| T8 | 수용 | 6283d2a2-a2bc-42a4-ab02-b27a01bff6b4 | a97a527a-41eb-4a6c-ad14-df3a9f9201d7 | 이 커밋. Orchestrator ARC_RUN_GIT_INTEGRATION=1 실행 2회 모두 21 pass/0 fail. T2 reconcile 뒤 T1 비교는 기존 snapshotConnections·postCommitFingerprint 갱신을 제외 |
