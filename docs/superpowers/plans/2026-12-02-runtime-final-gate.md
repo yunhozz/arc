@@ -380,10 +380,10 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 - `local-updater.test.mjs`: wrapper가 형제 `update-manifest.mjs`를 인자 없이 먼저 실행하는 것을 선택적으로 허용합니다. 마지막 호출은 형제 `update-superpowers.mjs`에 전달 인자와 cwd를 그대로 넘겨야 하고, 그 밖의 node 호출은 실패입니다. 나머지 단언은 유지합니다. 로컬 wrapper 파일은 바꾸지 않습니다.
 
 **Steps**
-- [ ] Step 1: 현재 실패 확인(`local-updater`는 현재 실패, `safe-fs`는 sandbox에서 `EPERM`)
-- [ ] Step 2: 테스트 수정
-- [ ] Step 3: GREEN 확인. manifest 호출이 있는 wrapper와 없는 wrapper, 허용 밖 호출을 하는 wrapper를 임시 사본으로 확인합니다.
-- [ ] Step 4: Orchestrator 수용 후 커밋 `test: sandbox socket 제약과 로컬 updater wrapper 허용`
+- [x] Step 1: 현재 실패 확인(`local-updater`는 현재 실패, `safe-fs`는 sandbox에서 `EPERM`)
+- [x] Step 2: 테스트 수정
+- [x] Step 3: GREEN 확인. manifest 호출이 있는 wrapper와 없는 wrapper, 허용 밖 호출을 하는 wrapper를 임시 사본으로 확인합니다.
+- [x] Step 4: Orchestrator 수용 후 커밋 `test: sandbox socket 제약과 로컬 updater wrapper 허용`
 
 **수용 기준:** K-1(`safe-fs`: `EPERM`만 skip, host에서는 실행되어 통과), K-2(`local-updater`: 위 허용 규칙과 거부 사례)
 
