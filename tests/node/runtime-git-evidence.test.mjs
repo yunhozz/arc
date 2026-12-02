@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 const api=await import('../../lib/runtime/git-evidence.mjs').catch(()=>({}));
 const query=await import('../../lib/runtime/git-query.mjs').catch(()=>({}));
 const policy=JSON.parse(fs.readFileSync(new URL('../../lib/policy/role-policy.json',import.meta.url))).git;
@@ -143,4 +144,150 @@ process.stdout.write(answers[key]);
  const values=fs.readFileSync(record,'utf8').trim().split('\n').map(line=>JSON.parse(line));
  assert.ok(values.length>0);assert.equal(values[0],'1','canonical Git object reads must disable replace refs');
  assert.ok(values.every(value=>value==='1'));if(error)throw error;assert.equal(observed.target.head,target.head);
+});
+
+const approvedPlan='- [ ] T2\n';
+const planDocument={kind:'plan',path:'docs/plan.md',approvedSha256:hash(approvedPlan)};
+const realGit={skip:process.platform==='win32'};
+function planRepo(t){
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'arc-plan-evidence-'));
+ t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ const worktree=fs.realpathSync(temp);
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
+ Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'});
+ const git=(...args)=>execFileSync('git',args,{cwd:worktree,env,encoding:'utf8'});
+ git('init','-q');
+ git('config','user.name','ARC Test');
+ git('config','user.email','arc@example.test');
+ git('commit','-qm','initial','--allow-empty');
+ fs.mkdirSync(path.join(worktree,'docs'));
+ const file=path.join(worktree,planDocument.path);
+ const write=bytes=>fs.writeFileSync(file,bytes);
+ const commit=bytes=>{
+  write(bytes);
+  git('add','--',planDocument.path);
+  git('commit','-qm','update plan');
+ };
+ const observe=async (document=planDocument)=>{
+  assert.equal(typeof api.readPlanDocumentEvidence,'function');
+  return api.readPlanDocumentEvidence({worktree,documents:[document]});
+ };
+ return {worktree,file,git,write,commit,observe};
+}
+
+test('plan evidence: not committed',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.write(approvedPlan);
+ assert.equal((await repo.observe()).documents[0].status,'not_committed');
+});
+test('plan evidence: staged',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(approvedPlan);
+ repo.write('- [x] T2\n');
+ repo.git('add','--',planDocument.path);
+ assert.equal((await repo.observe()).documents[0].status,'staged');
+});
+test('plan evidence: ok when HEAD equals approved and tree clean',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(approvedPlan);
+ assert.deepEqual(await repo.observe(),{
+  head:repo.git('rev-parse','HEAD').trim(),
+  documents:[{path:planDocument.path,kind:'plan',status:'ok'}],
+ });
+});
+test('plan evidence: progress-only commits after approval',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(approvedPlan);
+ repo.commit('- [x] T2\n');
+ repo.commit('- [x] T2\nT2 accepted\n');
+ assert.equal((await repo.observe()).documents[0].status,'ok');
+});
+test('plan evidence: non-progress change',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(approvedPlan);
+ repo.commit('- [ ] T3\n');
+ assert.equal((await repo.observe()).documents[0].status,'not_progress_only');
+});
+test('plan evidence: approved hash absent',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit('- [x] T2\n');
+ assert.equal((await repo.observe()).documents[0].status,'approved_not_found');
+});
+test('plan evidence: pending revision',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(approvedPlan);
+ const pending='Revised plan\n';
+ const document={...planDocument,pendingSha256:hash(pending)};
+ repo.write(pending);
+ assert.equal((await repo.observe(document)).documents[0].status,'pending');
+ repo.write('Other revision\n');
+ assert.equal((await repo.observe(document)).documents[0].status,'working_tree_changed');
+});
+test('working tree with CRLF-only change is working_tree_changed',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(approvedPlan);
+ repo.write('- [ ] T2\r\n');
+ assert.equal((await repo.observe()).documents[0].status,'working_tree_changed');
+});
+test('symlink document is not_committed',realGit,async t=>{
+ const repo=planRepo(t);
+ fs.writeFileSync(path.join(repo.worktree,'approved.md'),approvedPlan);
+ fs.symlinkSync('../approved.md',repo.file);
+ repo.git('add','--',planDocument.path);
+ repo.git('commit','-qm','link plan');
+ assert.equal((await repo.observe()).documents[0].status,'not_committed');
+});
+test('directory at working-tree path is working_tree_changed',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(approvedPlan);
+ fs.unlinkSync(repo.file);
+ fs.mkdirSync(repo.file);
+ assert.equal((await repo.observe()).documents[0].status,'working_tree_changed');
+});
+
+const headQuery=['rev-parse','HEAD'];
+const indexQuery=['diff','--cached','--binary','--no-ext-diff','--no-textconv','--'];
+const startReads=[[headQuery,sha('a')+'\n'],[indexQuery,'']];
+async function observePlanReads(reads,docs){
+ const calls=[];
+ const worktree=path.resolve('unused-plan-worktree');
+ const gitRunner=async ({args,cwd})=>{
+  const reply=reads[calls.length]?.[1];
+  calls.push({args,cwd});
+  return reply===undefined?{status:1,stdout:Buffer.alloc(0)}:{status:0,stdout:Buffer.from(reply)};
+ };
+ assert.equal(typeof api.readPlanDocumentEvidence,'function');
+ const result=await api.readPlanDocumentEvidence({worktree,documents:docs,gitRunner});
+ assert.deepEqual(calls,reads.map(([args])=>({args,cwd:worktree})));
+ return result;
+}
+
+test('rev-list returning 257 commits is approved_not_found',async()=>{
+ const file=planDocument.path;
+ const history=Array.from({length:257},(_,i)=>i.toString(16).padStart(40,'0')).join('\n')+'\n';
+ const result=await observePlanReads([
+  ...startReads,
+  [['ls-tree','-z','HEAD','--',file],`100644 blob ${sha('b')}\t${file}\0`],
+  [['diff','--cached','--name-only','-z','--',file],''],
+  [['show',`HEAD:${file}`],'- [x] T2\n'],
+  [['rev-list','--max-count=257','HEAD','--',file],history],
+  ...startReads,
+ ],[planDocument]);
+ assert.equal(result.documents[0].status,'approved_not_found');
+});
+
+const planDocs=[planDocument,{kind:'spec',path:'docs/spec.md',approvedSha256:hash('spec')}];
+const uncommittedReads=planDocs.map(({path:file})=>[['ls-tree','-z','HEAD','--',file],'']);
+for(const [name,reads] of [
+ ['HEAD changes between start and end marks all git_failed',
+  [...startReads,...uncommittedReads,[headQuery,sha('b')+'\n'],[indexQuery,'']]],
+ ['index fingerprint change marks all git_failed',
+  [...startReads,...uncommittedReads,startReads[0],[indexQuery,'changed index']]],
+ ['non-zero git exit marks all git_failed',
+  [...startReads,uncommittedReads[0],[uncommittedReads[1][0]]]],
+])test(name,async()=>{
+ assert.deepEqual(await observePlanReads(reads,planDocs),{
+  head:sha('a'),
+  documents:planDocs.map(({path,kind})=>({path,kind,status:'git_failed'})),
+ });
 });

@@ -185,7 +185,7 @@
     "shared/skill/runtime/adapters/codex.mjs": "71e3bc40ab39cb6bf675e8c9d3fd172ae1206b03e69e47ff62a283b7c250e6f0",
     "shared/skill/runtime/capabilities.mjs": "548e78bcfc01b6c3c46ba5698414f9faafcfcf73f9e9e0c24c41420343b40239",
     "shared/skill/runtime/gate.mjs": "4c62d2d2f527493d57c3a95311c940fda53213137ebb4a775f6c5c93b80b3465",
-    "shared/skill/runtime/git-evidence.mjs": "2de888990180b689ac1877ad6bb212c072012d95ec3dc73d9cf3a4d7a757d074",
+    "shared/skill/runtime/git-evidence.mjs": "d25caad52093979e3227da5431229e3067830081bd2488f4823901fa50b914e2",
     "shared/skill/runtime/git-query.mjs": "494470cf70121ddac8d716586b0c05b1f0977f3eada8c0323ed34dc157b0db8e",
     "shared/skill/runtime/role-policy.json": "2f606215ae17c23cc293d18a8dca199b87a7d776408503f49184d74867966037",
     "shared/skill/runtime/store.mjs": "4622d5be1be3da5f186bc1ee308c61293dd51078576024e164775dfb99f38c12",
@@ -197,7 +197,7 @@
     "lib/runtime/adapters/codex.mjs": "71e3bc40ab39cb6bf675e8c9d3fd172ae1206b03e69e47ff62a283b7c250e6f0",
     "lib/runtime/capabilities.mjs": "548e78bcfc01b6c3c46ba5698414f9faafcfcf73f9e9e0c24c41420343b40239",
     "lib/runtime/gate.mjs": "4c62d2d2f527493d57c3a95311c940fda53213137ebb4a775f6c5c93b80b3465",
-    "lib/runtime/git-evidence.mjs": "2de888990180b689ac1877ad6bb212c072012d95ec3dc73d9cf3a4d7a757d074",
+    "lib/runtime/git-evidence.mjs": "d25caad52093979e3227da5431229e3067830081bd2488f4823901fa50b914e2",
     "lib/runtime/git-query.mjs": "494470cf70121ddac8d716586b0c05b1f0977f3eada8c0323ed34dc157b0db8e",
     "lib/runtime/store.mjs": "4622d5be1be3da5f186bc1ee308c61293dd51078576024e164775dfb99f38c12"
   }
