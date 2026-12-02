@@ -67,8 +67,15 @@ test('parseLeaseLenient preserves the execution platform from a v2 lease', () =>
     state:'running', sessionId:'session', nativeAgentId:'agent', createdAt:'created', updatedAt:'updated', reasons:['reason']};
   assert.deepEqual(parseLeaseLenient(JSON.stringify({version:2, targetPlatform:'zeta', ...lease})),
     {...lease,version:2,targetPlatform:'zeta'});
-  assert.deepEqual(parseLeaseLenient(JSON.stringify({version:1, ...lease})),{...lease,version:1});
+  assert.deepEqual(parseLeaseLenient(JSON.stringify({version:1, targetPlatform:'zeta', ...lease})),{...lease,version:1});
 });
+
+for (const version of [3, 4]) {
+  test(`parseLeaseLenient preserves the execution platform from a v${version} lease`, () => {
+    const lease = {version, dispatchId:`d-v${version}`, route:'bridge', hostPlatform:'codex', targetPlatform:'zeta'};
+    assert.deepEqual(parseLeaseLenient(JSON.stringify(lease)), {...lease, reasons:[]});
+  });
+}
 
 test('dispatch refs retain a v2 target independently of event inference', async t => {
   const homes = makeHomes(t), index = createDispatchIndex(homes), gcd = path.join(homes.root, 'git');
@@ -82,6 +89,13 @@ test('dispatch refs retain a v2 target independently of event inference', async 
   await scan(index, [gcd]);
   assert.equal(index.byId('d-v2').targetPlatform, undefined);
   assert.equal(index.byId('d-v2').childPlatform, 'claude');
+});
+
+test('dispatch refs retain the target from a v4 lease', async t => {
+  const homes = makeHomes(t), index = createDispatchIndex(homes);
+  homes.writeLease({version:4, dispatchId:'d-v4', hostPlatform:'alpha', targetPlatform:'zeta'});
+  await scan(index);
+  assert.equal(index.byId('d-v4').targetPlatform, 'zeta');
 });
 
 test('init infers Claude for legacy records but leaves a v2 lease without target unknown', async t => {
