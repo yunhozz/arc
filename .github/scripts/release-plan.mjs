@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync, appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
-export const RELEASE_LABELS = Object.freeze(['release:major', 'release:minor', 'release:skip']);
+export const RELEASE_LABELS = Object.freeze(['release:major', 'release:minor', 'release:patch']);
 const registryUrl = 'https://registry.npmjs.org/@yunhozz%2Farc';
 const skip = () => ({mode: 'skip', bump: '', version: '', pr: ''});
 const fail = message => { throw new Error(message); };
@@ -44,8 +44,8 @@ export function selectMergedPullRequest(pulls, sha) {
 export function decideBump(labels) {
   const selected = [...new Set(labels.filter(label => RELEASE_LABELS.includes(label)))];
   if (selected.length > 1) fail('Multiple release labels; fix labels and Re-run.');
-  if (selected[0] === 'release:skip') return {mode: 'skip'};
-  return {mode: 'bump', bump: selected[0]?.slice('release:'.length) ?? 'patch'};
+  if (!selected.length) return {mode: 'skip'};
+  return {mode: 'bump', bump: selected[0].slice('release:'.length)};
 }
 
 function validatePackage({pkg, lock}) {
