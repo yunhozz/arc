@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CODEX_PROFILE_ARGS_FORM, ROLE_TIMEOUT_MINUTES} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {CODEX_PROFILE_ARGS_FORM, DEFAULT_POLICY, reason, RELEASE_CONDITIONS, ROLE_TIMEOUT_MINUTES} from '../../lib/runtime/role-dispatch-policy.mjs';
 
 test('arc_tester timeout is 60 minutes', () => {
   assert.equal(ROLE_TIMEOUT_MINUTES.arc_tester, 60);
@@ -11,4 +11,22 @@ test('arc_tester timeout is 60 minutes', () => {
 test('Codex profile argv uses the accepted exec form', () => {
   // Codex 0.170.0, 2026-11-24, MI-1
   assert.equal(CODEX_PROFILE_ARGS_FORM, 'B');
+});
+
+test('new reasons and staleReservedMs', async t => {
+  await t.test('uncommitted documents', () => {
+    assert.equal(reason('plan_documents_uncommitted').releaseCondition,
+      'Commit the approved planning documents so HEAD contains each of them with no staged change, keep the working-tree content equal to HEAD or to the declared pendingSha256, then prepare again.');
+  });
+  await t.test('unverified documents', () => {
+    assert.equal(reason('plan_documents_unverified').releaseCondition,
+      'Declare the approved SHA-256 of the committed approved version of each document, obtain a revised approval when the committed content changed beyond progress records, or resolve the Git read failure, then prepare again.');
+  });
+  await t.test('capacity exhausted', () => {
+    assert.equal(RELEASE_CONDITIONS.capacity_exhausted,
+      'Close finished dispatches: record an observe completed, failed or cancelled event for native dispatches of this workflow, cancel reserved dispatches, run cleanup-dispatches with user approval for cleanupEligible dispatches of any workflow, use the ARC TUI force-finish, or raise max_concurrent_subagents. Started bridge and unknown dispatches keep their slots until the operator confirms termination.');
+  });
+  await t.test('stale reservation threshold', () => {
+    assert.equal(DEFAULT_POLICY.staleReservedMs, 86400000);
+  });
 });

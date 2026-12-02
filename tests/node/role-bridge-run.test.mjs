@@ -740,6 +740,41 @@ const runOrphanDispatch = async (f, extra = {}) => {
 };
 const recordOf = async (f, id, segment = 0) => JSON.parse(await fs.readFile(path.join(dirOf(f, id), ...(segment ? ['segments', String(segment)] : []), 'record.json'), 'utf8'));
 
+for (const {name, role, toolAccess, gate} of [
+  {name: 'v4 bridge lease with toolAccess null runs like a v2 lease', role: 'arc_planner', gate: null},
+  {name: 'v4 with toolAccess runs like v3', role: 'arc_tester', gate: {kind: 'tester', mode: 'task'},
+    toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: ['ci']}},
+]) test(name, async t => {
+  const f = await setup(t, {roles: {[role]: 'codex'}});
+  const {dispatchId} = await prepare(f, role, {extra: toolAccess ? {toolAccess} : {}});
+  const reserved = await readLease(f.claudeHome, dispatchId);
+  assert.equal(reserved.version, toolAccess ? 3 : 2);
+  await f.codex.setScenario(codexOk(f, 115, {}, {sandbox: toolAccess ? 'workspace-write' : 'read-only'}));
+  const scratch = path.join(f.base, 'scratch');
+  const scratchIo = {
+    create: input => scratchApi.createScratch({...input, scratch, parent: null}),
+    collect: input => scratchApi.collectEvidence({...input, scratch}),
+    remove: (_filename, options) => scratchApi.removeScratch(scratch, options),
+  };
+  const execute = async () => {
+    const {decision, reasons} = await run(f, dispatchId, 'version parity', {startSupervisor: startInProcess(f)});
+    assert.equal(decision, 'allow', JSON.stringify(reasons));
+    const started = await readLease(f.claudeHome, dispatchId);
+    await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env,
+      scratchIo, heartbeatMs: 50, graceMs: 100});
+    const record = await recordOf(f, dispatchId);
+    assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+    assert.match(record.argsDigest, /^sha256:[a-f0-9]{64}$/);
+    assert.equal(record.argsDigest, started.argsDigest);
+    return {decision, reasons, argsDigest: record.argsDigest};
+  };
+  const previous = await execute();
+  // The dispatch ID and result path are part of the invocation, so reuse both.
+  await fs.rm(dirOf(f, dispatchId), {recursive: true});
+  await withRoutingLock(f.claudeHome, () => writeLease(f.claudeHome, {...reserved, version: 4, toolAccess: toolAccess ?? null, gate}));
+  assert.deepEqual(await execute(), previous);
+});
+
 async function scratchDispatch(t, {role = 'arc_implementer', hang = false, snapshotFailure = false, removeFails = false, preExisting = false, toolAccess, observeToolContext} = {}) {
   const f = await setup(t, {roles: {[role]: 'codex'}});
   const {dispatchId} = await prepare(f, role, {extra: toolAccess ? {toolAccess} : {}});
