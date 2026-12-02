@@ -694,6 +694,50 @@ test('resume checks the bridge concurrency limit under the lock: others + 1 must
   assert.equal((await settle(g, only.dispatchId)).routeStatus, 'completed');
 });
 
+async function resumableCapacityFixture(t) {
+  const f = await setup(t, {limits: {total: 100, concurrent: 2}});
+  const prepared = await prepare(f, 'arc_planner');
+  const prior = await readLease(f.claudeHome, prepared.dispatchId);
+  await writeLease(f.claudeHome, {...prior, state: 'completed', sessionId: 'recorded-session'});
+  return {f, prior};
+}
+
+test('AC11 resume counts native leases', async t => {
+  const {f, prior} = await resumableCapacityFixture(t);
+  const items = [];
+  for (const updatedAt of ['2026-06-28T00:00:00.000Z', '2026-06-29T00:00:00.000Z']) {
+    const {dispatchId} = await prepare(f, 'arc_scouter');
+    const native = await readLease(f.claudeHome, dispatchId);
+    const {role, route, state, workflowId} = await writeLease(f.claudeHome, {...native, state: 'running'}, {now: Date.parse(updatedAt)});
+    items.push({dispatchId, role, route, state, workflowId, updatedAt, cleanupEligible: true});
+  }
+  const result = await resume(f, prior.dispatchId, 'continue', {startSupervisor: startInProcess()});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['capacity_exhausted']);
+  assert.deepEqual(result.blockingDispatches, {total: 2, items});
+  assert.equal((await readLease(f.claudeHome, prior.dispatchId)).state, 'completed');
+});
+
+test('AC16 resume auto-cancels stale reservations', async t => {
+  const {f, prior} = await resumableCapacityFixture(t);
+  const now = Date.parse('2026-06-30T00:00:00.000Z');
+  const updatedAt = '2026-06-29T00:00:00.000Z';
+  const expected = [];
+  for (const [route, role, targetPlatform] of [['bridge', 'arc_planner', 'codex'], ['native', 'arc_scouter', 'claude']]) {
+    const dispatchId = `${route}-stale`, workflowId = 'other-workflow';
+    await createLease(f.claudeHome, {...prior, dispatchId, requestId: dispatchId, role, route, targetPlatform, workflowId, updatedAt});
+    expected.push({dispatchId, role, route, workflowId, updatedAt});
+  }
+  const result = await resume(f, prior.dispatchId, 'continue', {now, startSupervisor: startInProcess()});
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.autoCancelled, expected);
+  for (const {dispatchId} of expected) {
+    const value = await readLease(f.claudeHome, dispatchId);
+    assert.equal(value.state, 'cancelled');
+    assert.equal(value.claims.terminal.source, 'stale-reserved-auto-cancel');
+  }
+});
+
 test('resume segment whose observed session id differs from the lease is unknown with execution_identity_unverified and keeps the recorded session', async t => {
   const {f, id} = await completedClaude(t);
   await f.claude.setScenario({events: [claudeInit(claudeTools(f), {session_id: 'sess-other'}), claudeResult('second')], writes: [transcript(f)]});

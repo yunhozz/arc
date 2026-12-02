@@ -6,6 +6,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import {createTestRuntimeRegistry} from './fixtures/platforms/zeta.mjs';
 import {createRoutingFixture, installFakeCli} from './role-fixtures.mjs';
+import {serializeLimits} from '../../lib/installer/limits.mjs';
 import {COOPERATIVE_RUNTIME_MODULES, cooperativeVersions} from '../../lib/runtime/bootstrap.mjs';
 import {ROUTING_ROLES} from '../../lib/runtime/role-routing-config.mjs';
 import * as routing from '../../lib/runtime/role-routing.mjs';
@@ -53,6 +54,7 @@ async function fixture(t) {
     const marker = {version: 1, revision: config.revision, platform: id, targetHome: home, activeConfigPath: activePath(homes.claude), configHash: hash(bytes), runtime: {version: versions.runtime, hash: versions.runtimeHash, policyHash: versions.policyHash}, profiles};
     await fs.writeFile(markerPath(home), JSON.stringify(marker));
   }
+  await fs.writeFile(path.join(homes.zeta, 'skills/arc/limits.toml'), serializeLimits({version: 1, max_total_subagents: 100, max_concurrent_subagents: 5}));
   return {homes, context, config};
 }
 

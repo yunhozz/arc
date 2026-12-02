@@ -8,7 +8,7 @@ import {inspectPath} from './scope.mjs';
 import {resolveConfigHome, resolveLocalCli, probePlatformAuth, probeCodexAuthStatus, probeCliVersion} from './local-cli.mjs';
 import {LEGACY_ROUTING_ROLES, ROUTING_ROLES, parseRoleRoutingConfig} from './role-routing-config.mjs';
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, revisionTag, hostGateReasons, bridgeGateReasons, environmentReasons, initialClaims, capabilityReasons} from './role-dispatch-policy.mjs';
-import {NON_TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits} from './role-dispatch-store.mjs';
+import {NON_TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf} from './role-dispatch-store.mjs';
 import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {effectiveGrants, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
@@ -306,6 +306,8 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    const capabilities=capabilityReasons({hostPlatform:host,targetPlatform:requested.platform,route,runtimePlatforms});
    if(capabilities.length){result.reasons=capabilities.map(reason);return;}
    await pruneTerminalLeases(anchorHome,{now,retentionMs:policy.leaseRetentionMs,runtimePlatforms});
+   const autoCancelled=await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms});
+   Object.assign(result,autoCancelFields(autoCancelled));
    const {cli,authentication}=await authenticate(requested.platform,context,policy);
    result.authentication=authentication;
    if(authentication.status!=='Available'&&!(runtimePlatforms.getPlatform(requested.platform).auth.kind==='none'&&authentication.authStatus==='unknown'&&authentication.reason==='auth_unverified'))codes.add(authentication.status??'Incomplete');
@@ -317,12 +319,12 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    const live=leases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state));
    if(leases.some(lease=>lease.requestId===assignment.requestId)||live.some(lease=>lease.workflowId===context.workflowId&&lease.taskId===assignment.taskId&&lease.role===role)){duplicate=true;codes.add('duplicate_dispatch');}
    for(const code of hostGateReasons({hostPlatform:host,policy}))codes.add(code);
+   let limits;try{limits=readHostLimits(resolveConfigHome(host,context));}catch{codes.add('activation_unverified');}
+   if(limits&&live.length>=limits.maxConcurrent){
+    codes.add('capacity_exhausted');
+    result.blockingDispatches=blockingDispatchesOf(live);
+   }
    if(route==='bridge'){
-    let limits;try{limits=readHostLimits(resolveConfigHome(host,context));}catch{codes.add('activation_unverified');}
-    if(limits){
-     const bridges=leases.filter(lease=>lease.route==='bridge');
-     if(bridges.filter(lease=>NON_TERMINAL_STATES.includes(lease.state)).length>=limits.maxConcurrent)codes.add('capacity_exhausted');
-    }
     if(Object.hasOwn(HOST_SANDBOX_GATES,host)){
      const probe=await probeHomeWritable(homes[requested.platform]);
      if(!probe.ok){
@@ -355,6 +357,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    {const base=reason('activation_unverified');Object.assign(result,{decision:'hold',routeStatus:'held',claims:null,reasons:[result.dispatchId?{...base,releaseCondition:`${base.releaseCondition} Reserved dispatch ${result.dispatchId} remains reserved and must be cleaned up with cancel (native or bridge route).`}:base]});}
   }else{
    Object.assign(result,{decision:'hold',routeStatus:'held',dispatchId:null,claims:null,reasons:[reason(classify(error))]});
+   delete result.blockingDispatches;
   }
   const residual=residualOf(error);if(residual)result.residualPaths=[...(result.residualPaths??[]),...residual];
  }

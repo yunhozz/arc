@@ -34,8 +34,8 @@ const approvedPlan = {kind: 'plan', path: 'plan.md', approvedSha256: planHash(pl
 const planRef = (documents = [approvedPlan], depth = 'Planned') => ({depth, approvalRef: 'approved-fixture', documents});
 const omittedPlan = {depth: 'Scoped', omissionReason: 'test fixture'};
 
-async function planFixture(t) {
-  const f = await createRoutingFixture(t);
+async function planFixture(t, options) {
+  const f = await createRoutingFixture(t, options);
   await okClis(f);
   const git = (...args) => childProcess.execFileSync('git', args, {cwd: f.cwd, encoding: 'utf8'}).trim();
   const write = bytes => fs.writeFile(path.join(f.cwd, approvedPlan.path), bytes);
@@ -175,6 +175,15 @@ test('AC8 plan reason joins other hold reasons', async t => {
   assert.deepEqual(new Set(codes(result)), new Set(['duplicate_dispatch', 'plan_documents_uncommitted']));
   assert.equal(result.planCheck.documents[0].status, 'not_committed');
   assert.equal(await leaseCount(repo.f), 1);
+});
+
+test('AC8b plan reason joins capacity_exhausted', async t => {
+  const repo = await planFixture(t, {limits: {total: 100, concurrent: 1}});
+  assert.equal((await prepare(repo.f, request('arc_planner'))).decision, 'allow');
+  const result = await repo.dispatch();
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(new Set(codes(result)), new Set(['plan_documents_uncommitted', 'capacity_exhausted']));
+  assert.equal(result.planCheck.documents[0].status, 'not_committed');
 });
 
 test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async t => {
@@ -523,7 +532,7 @@ test('duplicate requestId and duplicate non-terminal task-role are denied', asyn
   assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-3', taskId: 'T-1'})).decision, 'allow');
 });
 
-test('bridge concurrency and workflow total come from host limits.toml and unknown leases count', async t => {
+test('native and bridge concurrency comes from host limits.toml and unknown leases count', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_scouter: 'codex', arc_reviewer: 'codex'}, limits: {total: 100, concurrent: 2}});
   await okClis(f);
   const a = await prepare(f, request('arc_scouter'), {policy: policyWith()}), b = await prepare(f, request('arc_reviewer'), {policy: policyWith()});
@@ -534,13 +543,149 @@ test('bridge concurrency and workflow total come from host limits.toml and unkno
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, a.dispatchId)), state: 'unknown'});
   third = await prepare(f, request('arc_tester'), {policy: policyWith()});
   assert.deepEqual(codes(third), ['capacity_exhausted']);
-  assert.equal((await prepare(f, request('arc_planner'), {policy: policyWith()})).decision, 'allow');
+  const native = await prepare(f, request('arc_planner'), {policy: policyWith()});
+  assert.equal(native.decision, 'hold');
+  assert.deepEqual(codes(native), ['capacity_exhausted']);
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, a.dispatchId)), state: 'completed'});
   assert.equal((await prepare(f, request('arc_tester'), {policy: policyWith()})).decision, 'allow');
 
   await fs.writeFile(path.join(f.claudeHome, 'skills/arc/limits.toml'), 'version = 2\n');
   const broken = await prepare(f, request('arc_scouter'));
   assert.deepEqual(codes(broken), ['activation_unverified']);
+});
+
+const capacityNow = Date.parse('2026-06-30T00:00:00.000Z');
+const capacityTime = age => new Date(capacityNow - age).toISOString();
+
+async function capacityLease(f, dispatchId, extra = {}) {
+  return createLease(f.claudeHome, {
+    version: 1, dispatchId, workflowId: 'wf-other', taskId: dispatchId, requestId: `seed-${dispatchId}`,
+    role: 'arc_planner', route: 'native', hostPlatform: 'claude', executionEnvironment: 'claude-cli',
+    revision: f.revision, profileHash: null, argsDigest: null, state: 'reserved', supervisor: null,
+    child: null, sessionId: null, timeoutMinutes: 30, claims: null, reasons: [], allowedPaths: [],
+    resultPath: null, segment: 0, nativeAgentId: null, createdAt: capacityTime(2 * DAY),
+    updatedAt: capacityTime(DAY), ...extra,
+  });
+}
+
+test('AC11 native leases at limit hold native and bridge prepares with blockingDispatches', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_scouter: 'codex'}});
+  await okClis(f);
+  const items = [];
+  for (let index = 0; index < 25; index += 1) {
+    const {dispatchId, role, route, state, workflowId, updatedAt} = await capacityLease(f, `running-${index}`, {
+      state: 'running', updatedAt: capacityTime(index),
+    });
+    items.unshift({dispatchId, role, route, state, workflowId, updatedAt, cleanupEligible: true});
+    if (index !== 4 && index !== 24) continue;
+    for (const role of ['arc_planner', 'arc_scouter']) {
+      const result = await prepare(f, request(role), {now: capacityNow});
+      assert.equal(result.decision, 'hold', role);
+      assert.deepEqual(codes(result), ['capacity_exhausted']);
+      assert.deepEqual(result.blockingDispatches, {total: index + 1, items: items.slice(0, 20)});
+    }
+  }
+});
+
+test('AC11 unreadable limits hold native with activation_unverified', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  await fs.unlink(path.join(f.claudeHome, 'skills/arc/limits.toml'));
+  const result = await prepare(f, request('arc_planner'));
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['activation_unverified']);
+});
+
+test('AC16 stale reserved of other workflows are auto-cancelled before counting', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const native = await capacityLease(f, 'native-stale');
+  const bridge = await capacityLease(f, 'bridge-stale', {route: 'bridge'});
+  const kept = await Promise.all([
+    capacityLease(f, 'fresh', {updatedAt: capacityTime(DAY - 1)}),
+    capacityLease(f, 'started-native', {nativeAgentId: 'agent-1'}),
+    capacityLease(f, 'started-bridge', {route: 'bridge', child: {pid: 123, startTime: 'recorded'}}),
+    ...['starting', 'running', 'unknown'].map(state => capacityLease(f, state, {state})),
+  ]);
+  const result = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['capacity_exhausted']);
+  assert.equal(result.blockingDispatches.total, 6);
+  assert.deepEqual(result.autoCancelled, [bridge, native].map(({dispatchId, role, route, workflowId, updatedAt}) => ({
+    dispatchId, role, route, workflowId, updatedAt,
+  })));
+  for (const {dispatchId} of [bridge, native]) {
+    const value = await readLease(f.claudeHome, dispatchId);
+    assert.equal(value.state, 'cancelled');
+    assert.equal(value.claims.terminal.source, 'stale-reserved-auto-cancel');
+  }
+  for (const value of kept) assert.deepEqual(await readLease(f.claudeHome, value.dispatchId), value);
+});
+
+test('AC16 stale reservation no longer counts as duplicate', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  await capacityLease(f, 'duplicate-stale', {workflowId: f.context().workflowId, taskId: 'shared-task'});
+  const result = await prepare(f, request('arc_planner', {taskId: 'shared-task'}), {now: capacityNow});
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.autoCancelled.map(item => item.dispatchId), ['duplicate-stale']);
+});
+
+test('AC17 auto-cancel frees capacity in the same call', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_scouter: 'codex'}});
+  await okClis(f);
+  for (let index = 0; index < 5; index += 1) {
+    await capacityLease(f, `mixed-${index}`, {state: index < 2 ? 'reserved' : 'running'});
+  }
+  const result = await prepare(f, request('arc_scouter'), {now: capacityNow});
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.autoCancelled.map(item => item.dispatchId), ['mixed-0', 'mixed-1']);
+  assert.equal(result.blockingDispatches, undefined);
+});
+
+test('parallel prepares cancel a stale reservation exactly once', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  await capacityLease(f, 'parallel-stale');
+  const options = {now: capacityNow, policy: policyWith({lockRetryMs: 15000})};
+  const results = await Promise.all([prepare(f, request('arc_planner'), options), prepare(f, request('arc_planner'), options)]);
+  assert.ok(results.every(result => result.decision === 'allow' && result.autoCancelFailed === undefined));
+  assert.deepEqual(results.flatMap(result => result.autoCancelled ?? []).map(item => item.dispatchId), ['parallel-stale']);
+});
+
+test('auto-cancel aborts to activation_unverified on an unreadable lease', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const stale = await capacityLease(f, 'a-stale');
+  await capacityLease(f, 'v4', {version: 4, targetPlatform: 'claude', toolAccess: null, gate: null, state: 'running'});
+  const broken = path.join(dispatchDirectory(f.claudeHome), 'z-broken.json');
+  await fs.writeFile(broken, '{nope');
+  const result = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['activation_unverified']);
+  assert.equal(result.autoCancelled, undefined);
+  assert.deepEqual(await readLease(f.claudeHome, stale.dispatchId), stale);
+
+  await fs.unlink(broken);
+  const recovered = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.equal(recovered.decision, 'allow');
+  assert.deepEqual(recovered.autoCancelled.map(item => item.dispatchId), [stale.dispatchId]);
+});
+
+test('AC12 mixed v1-v3 leases are counted', async t => {
+  const f = await createRoutingFixture(t, {limits: {total: 100, concurrent: 3}});
+  await okClis(f);
+  await capacityLease(f, 'legacy-v1', {state: 'running'});
+  await capacityLease(f, 'legacy-v2', {version: 2, targetPlatform: 'codex', route: 'bridge', state: 'unknown'});
+  await capacityLease(f, 'legacy-v3', {version: 3, targetPlatform: 'claude', role: 'arc_tester', state: 'starting',
+    toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []}});
+  const result = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['capacity_exhausted']);
+  assert.equal(result.blockingDispatches.total, 3);
+  assert.deepEqual(result.blockingDispatches.items.map(item => [item.dispatchId, item.cleanupEligible]), [
+    ['legacy-v1', true], ['legacy-v2', false], ['legacy-v3', true],
+  ]);
 });
 
 test('bridge creation per workflow is limited only by concurrency', async t => {
@@ -1001,7 +1146,7 @@ test('Claude sandbox settings require both a passing G1 and a recorded object', 
   for (const role of ['arc_implementer', 'arc_tester']) assert.equal((await prepare(f, request(role), {policy: withJson})).decision, 'allow', role);
 });
 
-test('parallel prepare-dispatch calls create exactly one lease per duplicate key and never exceed bridge limits', async t => {
+test('parallel prepare-dispatch calls create one lease per duplicate key and share capacity across routes', async t => {
   const wide = policyWith({lockRetryMs: 15000});
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_scouter: 'codex'}, limits: {total: 100, concurrent: 2}});
   await okClis(f);
@@ -1013,9 +1158,8 @@ test('parallel prepare-dispatch calls create exactly one lease per duplicate key
   assert.equal(sameRequest.filter(r => r.decision === 'allow').length, 1);
   assert.equal((await listLeases(f.claudeHome)).length, 2);
   const bridges = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: i % 2 ? 'arc_tester' : 'arc_scouter', ...(i % 2 ? {mode: 'task'} : {}), requestId: `par-c-${i}`, taskId: `T-c-${i}`}, {policy: wide})));
-  assert.equal(bridges.filter(r => r.decision === 'allow').length, 2);
-  assert.ok(bridges.filter(r => r.decision !== 'allow').every(r => r.decision === 'hold' && codes(r).includes('capacity_exhausted')));
-  assert.equal((await listLeases(f.claudeHome)).filter(lease => lease.route === 'bridge').length, 2);
+  assert.ok(bridges.every(r => r.decision === 'hold' && codes(r).includes('capacity_exhausted')));
+  assert.equal((await listLeases(f.claudeHome)).filter(lease => lease.route === 'bridge').length, 0);
 });
 
 test('parallel child processes reserve the same requestId exactly once', async t => {

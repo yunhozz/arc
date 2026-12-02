@@ -104,6 +104,43 @@ test('v1, v2, v3 and v4 coexist in listLeases', async t => {
   }
 });
 
+test('staleReservedLease boundaries', () => {
+  const value = lease('stale');
+  const now = Date.parse(value.updatedAt) + DAY;
+  assert.equal(dispatchStore.staleReservedLease(value, now, DAY), true);
+  assert.equal(dispatchStore.staleReservedLease(value, now - 1, DAY), false);
+  assert.equal(dispatchStore.staleReservedLease({...value, route: 'native'}, now, DAY), true);
+  for (const fields of [
+    {route: 'native', nativeAgentId: 'agent-1'},
+    {supervisor: {pid: 123, startTime: 'recorded'}},
+    {child: {pid: 456, startTime: 'recorded'}},
+    {state: 'running'},
+    {updatedAt: 'unparseable'},
+  ]) {
+    assert.equal(dispatchStore.staleReservedLease({...value, ...fields}, now, DAY), false, JSON.stringify(fields));
+  }
+});
+
+test('autoCancelStaleReserved cancels v1-v4 stale reservations and keeps version', async t => {
+  const home = await tmp(t);
+  const originals = [];
+  for (const fields of [{version: 1}, v2, v3, v4]) {
+    originals.push(await createLease(home, lease(`v${fields.version}`, fields)));
+  }
+  const now = Date.parse(originals[0].updatedAt) + DAY;
+  const result = await dispatchStore.autoCancelStaleReserved(home, {now, staleMs: DAY});
+  assert.deepEqual(result, {
+    cancelled: originals.map(({dispatchId, role, route, workflowId, updatedAt}) => ({dispatchId, role, route, workflowId, updatedAt})),
+    failed: [],
+  });
+  for (const original of originals) {
+    assert.deepEqual(await readLease(home, original.dispatchId), {
+      ...original, state: 'cancelled', updatedAt: new Date(now).toISOString(),
+      claims: {terminal: {level: 'runtime-observed', source: 'stale-reserved-auto-cancel', observed: 'cancelled'}},
+    });
+  }
+});
+
 test('cleanupEligibleLease matches the installer rule', () => {
   const cases = [
     ['reserved', true, true], ['starting', true, false], ['running', true, false], ['unknown', true, false],
