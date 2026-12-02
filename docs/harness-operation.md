@@ -274,7 +274,7 @@ The conversation Orchestrator owns routing, approvals, integration, acceptance, 
 | L3 Small | U1–U5 and one verification path, with no open decisions, dependent stages, cross-component shared state, lifecycle or integration-order concerns. Behavior changes are eligible. Security, permissions, public interfaces, data loss, and migration are excluded. | Approve scope through briefing agreement → fresh Implementer with TDD → fresh Tester. Add Reviewer if risk requires. |
 | L4 Scoped | Only open decisions or Small's excluded areas (security/permissions, data loss) bar Small; U1, U4, U5 and one verification path hold after any decision; no L5 or L6 entry condition applies | Architect drafts a short design → approve the design → Implementer |
 | L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or multiple verification paths, with neither A1 nor A2 | Short design → plan → approve the plan |
-| L6 Architectural | A1 or A2 applies | Confirm the start → spec → plan → approve the spec and plan together |
+| L6 Architectural | A1 or A2 applies | Confirm the start → spec → approve the spec → plan → approve the plan |
 
 The runtime `planningDepth` value is `Planned` (L5) or `Architectural` (L6); workflow state stored with the legacy value `Bounded` is read as `Planned`.
 If no level's conditions all hold, the level is L5 Planned.
