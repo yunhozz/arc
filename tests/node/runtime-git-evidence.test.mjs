@@ -245,6 +245,173 @@ test('directory at working-tree path is working_tree_changed',realGit,async t=>{
  assert.equal((await repo.observe()).documents[0].status,'working_tree_changed');
 });
 
+const revisionV1='# plan\n- [ ] T1\n- [ ] T2\n';
+const revisionV2='# plan\n- [ ] T1\n- [ ] T2 revised\n- [ ] T3 new\n';
+const revisionProgress=revisionV2.replace('[ ] T1','[x] T1');
+const observedTarget=repo=>({
+ realpath:repo.worktree,
+ gitCommonDir:path.join(repo.worktree,'.git'),
+ head:repo.git('rev-parse','HEAD').trim(),
+ branch:repo.git('symbolic-ref','--short','HEAD').trim(),
+});
+function writeRevisionCopy(gitCommonDir,bytes){
+ const copyPath=path.join(gitCommonDir,'arc','handoff','s','plan-revisions','plan.md.v2.md');
+ fs.mkdirSync(path.dirname(copyPath),{recursive:true});
+ fs.writeFileSync(copyPath,bytes);
+ return copyPath;
+}
+
+test('revision copy path and name rules',()=>{
+ assert.equal(api.validRevisionName('plan.md.v2.md'),true);
+ assert.equal(api.validRevisionName('a'.repeat(250)+'.md'),true);
+ for(const name of ['../x.md','a..b.md','.x.md','x.txt','a/b.md','a'.repeat(251)+'.md']){
+  assert.equal(api.validRevisionName(name),false,name);
+ }
+ assert.equal(api.validRevisionSlug('2026-12-03-x'),true);
+ for(const slug of ['a/b','..'])assert.equal(api.validRevisionSlug(slug),false,slug);
+});
+
+test('approved copy reads only exact regular files inside plan-revisions',realGit,async t=>{
+ const repo=planRepo(t);
+ const {gitCommonDir}=observedTarget(repo);
+ const bytes=Buffer.from(revisionV2);
+ const copyPath=writeRevisionCopy(gitCommonDir,bytes);
+ const read=(file=copyPath,contentHash=hash(bytes))=>api.readApprovedCopy({gitCommonDir,copyPath:file,contentHash});
+ assert.deepEqual(await read(),{ok:true,bytes});
+ assert.deepEqual(await read(copyPath,hash(revisionV1)),{ok:false});
+ fs.unlinkSync(copyPath);
+ assert.deepEqual(await read(),{ok:false});
+
+ const directory=path.dirname(copyPath);
+ const shortPath=path.join(path.dirname(directory),'x.md');
+ const outsidePath=path.join(repo.worktree,'outside','arc','handoff','s','plan-revisions',path.basename(copyPath));
+ fs.writeFileSync(shortPath,bytes);
+ fs.mkdirSync(path.dirname(outsidePath),{recursive:true});
+ fs.writeFileSync(outsidePath,bytes);
+ assert.deepEqual(await read(shortPath),{ok:false});
+ assert.deepEqual(await read(outsidePath),{ok:false});
+ assert.deepEqual(await read(gitCommonDir+'/../'+path.relative(repo.worktree,outsidePath)),{ok:false});
+ assert.deepEqual(await read(directory+'/./'+path.basename(copyPath)),{ok:false});
+ fs.symlinkSync(shortPath,copyPath);
+ assert.deepEqual(await read(),{ok:false});
+ fs.unlinkSync(copyPath);
+ fs.rmdirSync(directory);
+ fs.symlinkSync(path.dirname(outsidePath),directory);
+ assert.deepEqual(await read(),{ok:false});
+ fs.unlinkSync(directory);
+ const invalid=Buffer.from([0xff]);
+ writeRevisionCopy(gitCommonDir,invalid);
+ assert.deepEqual(await read(copyPath,hash(invalid)),{ok:false});
+});
+
+test('assignment evidence observes revised documents regardless of current hash',realGit,async t=>{
+ const repo=planRepo(t);
+ const specPath=path.join(repo.worktree,'spec.md');
+ fs.writeFileSync(specPath,'spec');
+ repo.git('add','--','spec.md');
+ repo.commit(revisionV1);
+ const docsTarget=observedTarget(repo);
+ const docs=[
+  {kind:'plan',path:repo.file,gitPath:planDocument.path,contentHash:hash(revisionV1),commit:docsTarget.head,approvalRef:'plan'},
+  {kind:'spec',path:specPath,gitPath:'spec.md',contentHash:hash('spec'),commit:docsTarget.head,approvalRef:'spec'},
+ ];
+ const copyPath=writeRevisionCopy(docsTarget.gitCommonDir,revisionV2);
+ const revisions=[{gitPath:planDocument.path,contentHash:hash(revisionV2),copyPath}];
+ const observe=()=>api.readAssignmentGitEvidence({target:observedTarget(repo),documents:docs,revisions});
+ repo.write(revisionV2);
+ const [plan,spec]=(await observe()).documents;
+ assert.equal(plan.currentHash,hash(revisionV2));
+ assert.equal(plan.headHash,hash(revisionV1));
+ assert.deepEqual(plan.touchingCommits,[]);
+ assert.equal(plan.copyValid,true);
+ assert.equal(plan.progressOnly,true);
+ assert.equal(Object.hasOwn(spec,'copyValid'),false);
+
+ repo.commit(revisionProgress);
+ const committed=(await observe()).documents[0];
+ assert.deepEqual(committed.touchingCommits,[observedTarget(repo).head]);
+ assert.equal(committed.headHash,committed.currentHash);
+ assert.equal(committed.progressOnly,true);
+
+ repo.write(revisionV1);
+ const original=(await observe()).documents[0];
+ assert.equal(original.currentHash,hash(revisionV1));
+ assert.equal(original.headHash,hash(revisionProgress));
+ assert.equal(original.copyValid,true);
+ assert.equal(original.progressOnly,false);
+
+ fs.writeFileSync(copyPath,revisionV1);
+ repo.write(revisionProgress);
+ const tampered=(await observe()).documents[0];
+ assert.equal(tampered.copyValid,false);
+ assert.equal(tampered.progressOnly,false);
+});
+
+test('assignment evidence without revisions keeps the previous shape',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo);
+ const documents=[{kind:'plan',path:repo.file,gitPath:planDocument.path,contentHash:hash(revisionV1),commit:target.head,approvalRef:'plan'}];
+ const legacy=await api.readGitEvidence({target,documents});
+ const expected={...legacy,documents:[{...legacy.documents[0],currentHash:hash(revisionV1)}]};
+ assert.deepEqual(await api.readAssignmentGitEvidence({target,documents}),expected);
+ assert.deepEqual(await api.readAssignmentGitEvidence({target,documents,revisions:[]}),expected);
+});
+
+test('commit evidence reports staged and committed approved documents',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo);
+ const gitPath=planDocument.path;
+ const copyPath=writeRevisionCopy(target.gitCommonDir,revisionV2);
+ const documents=[{gitPath,commit:target.head,approvedHash:hash(revisionV2),copyPath}];
+ repo.write(revisionProgress);
+ repo.git('add','--',gitPath);
+ const legacy=await api.readGitEvidence({target});
+ assert.deepEqual(await api.readCooperativeCommitGitEvidence({target}),legacy);
+ assert.deepEqual(await api.readCooperativeCommitGitEvidence({target,documents:[]}),legacy);
+ const {indexDocuments}=await api.readCooperativeCommitGitEvidence({target,documents});
+ assert.deepEqual(indexDocuments,[{
+  gitPath,regular:true,stagedHash:hash(revisionProgress),headHash:hash(revisionV1),copyValid:true,progressOnly:true,
+ }]);
+ const original=[{...documents[0],approvedHash:hash(revisionV1),copyPath:null}];
+ const fromCommit=await api.readCooperativeCommitGitEvidence({target,documents:original});
+ assert.deepEqual(fromCommit.indexDocuments,[{...indexDocuments[0],progressOnly:false}]);
+ await assert.rejects(api.readCooperativeCommitGitEvidence({
+  target,documents:[{...original[0],approvedHash:hash(revisionV2)}],
+ }),{message:'Approved document hash mismatch'});
+
+ repo.git('commit','-qm','accept revision');
+ const advanced=observedTarget(repo);
+ const commit=advanced.head;
+ fs.unlinkSync(copyPath);
+ const committed=await api.readCooperativeCommitGitEvidence({target:advanced,commit,documents});
+ assert.deepEqual(committed.committedDocuments,[{gitPath,contentHash:hash(revisionProgress)}]);
+ assert.equal(Object.hasOwn(committed,'indexDocuments'),false);
+
+ repo.git('rm','--cached','--',gitPath);
+ const removed=await api.readCooperativeCommitGitEvidence({target:advanced,documents});
+ assert.deepEqual(removed.indexDocuments,[{
+  gitPath,regular:false,stagedHash:null,headHash:hash(revisionProgress),copyValid:false,progressOnly:false,
+ }]);
+});
+
+test('plan document evidence keeps the four R1 results',realGit,async t=>{
+ const repo=planRepo(t);
+ const status=async (approved,pending)=> (await repo.observe({
+  ...planDocument,approvedSha256:hash(approved),...(pending===undefined?{}:{pendingSha256:hash(pending)}),
+ })).documents[0].status;
+ repo.commit(revisionV1);
+ repo.write(revisionV2);
+ assert.equal(await status(revisionV1,revisionV2),'pending');
+ repo.commit(revisionProgress);
+ assert.equal(await status(revisionV2),'approved_not_found');
+ assert.equal(await status(revisionProgress),'ok');
+ assert.equal(await status(revisionV1),'not_progress_only');
+ repo.commit(revisionProgress.replace('[ ] T2','[x] T2'));
+ assert.equal(await status(revisionProgress),'ok');
+});
+
 const headQuery=['rev-parse','HEAD'];
 const indexQuery=['diff','--cached','--binary','--no-ext-diff','--no-textconv','--'];
 const startReads=[[headQuery,sha('a')+'\n'],[indexQuery,'']];

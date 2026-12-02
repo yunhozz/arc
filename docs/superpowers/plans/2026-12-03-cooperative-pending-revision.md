@@ -187,7 +187,7 @@ MANIFEST.sha256
 - `readAssignmentGitEvidence`를 쓰는 곳: `runtime-git.integration`(I3-merge 직접 호출), `cooperative.mjs:20` 기본값
 - 고정 해시: `instruction-contracts.json:188,200`(`instruction-layout.test.mjs:6`), `runtime-versions.test.mjs:11`, golden 모든 조합의 `skills/arc/runtime/git-evidence.mjs`, `MANIFEST.sha256` 2줄
 
-- [ ] **Step 1: 실패하는 테스트 작성** (`tests/node/runtime-git-evidence.test.mjs`)
+- [x] **Step 1: 실패하는 테스트 작성** (`tests/node/runtime-git-evidence.test.mjs`)
 
   실제 Git 테스트는 기존 `planRepo(t)` 방식(`realGit`, 임시 디렉터리)을 따른다. 사본은 임시 저장소의 `.git/arc/handoff/s/plan-revisions/` 아래에 쓴다.
 
@@ -200,30 +200,30 @@ MANIFEST.sha256
   | G4 | `commit evidence reports staged and committed approved documents` | index에 v2+진행 기록을 staged. `documents:[{gitPath:'plan.md',commit:docs,approvedHash:h(v2),copyPath}]`일 때 `indexDocuments[0]`이 `{gitPath:'plan.md',regular:true,stagedHash:h(staged),headHash:h(v1),copyValid:true,progressOnly:true}`. 커밋 뒤 `commit` 지정 시 `committedDocuments` deepEqual `[{gitPath:'plan.md',contentHash:h(staged)}]`이고 `indexDocuments` 키 없음. `git rm --cached plan.md` 뒤에는 `regular:false`, `stagedHash:null`. `documents` 없이 호출하면 두 키가 모두 없음 |
   | G5 | `plan document evidence keeps the four R1 results` | `scratchpad/r1.mjs` 시나리오: 미커밋 v2 + `pendingSha256`=v2 → `pending`; T1 진행 기록과 함께 커밋한 뒤 approved=v2 승인본 → `approved_not_found`; approved=커밋된 문서 → `ok`; approved=v1 → `not_progress_only`. 다음 진행 기록 커밋 뒤 approved=첫 개정 커밋 문서 → `ok` |
 
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
 
   Run: `node --test tests/node/runtime-git-evidence.test.mjs`
 
   Expected: G1~G4는 export나 필드가 없어 실패한다. G5와 기존 테스트는 PASS다(G5는 동작 고정용 회귀 테스트).
 
-- [ ] **Step 3: 구현** — Interfaces의 시그니처를 `lib/runtime/git-evidence.mjs`에 구현한다.
+- [x] **Step 3: 구현** — Interfaces의 시그니처를 `lib/runtime/git-evidence.mjs`에 구현한다.
 
   - `readApprovedCopy` 읽기 방식은 `verification.mjs:128`의 handle 방식을 따른다: lstat 비교와 읽는 동안 변경되지 않았는지 확인.
   - 질의는 기존 로컬 `run` helper를 쓴다. 실패하면 예외를 던진다.
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
   Run: `node --test tests/node/runtime-git-evidence.test.mjs tests/node/runtime-acceptance.test.mjs tests/node/runtime-assignment.test.mjs tests/node/runtime-target-preparation.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-workflow.integration.test.mjs`
 
   Expected: 전부 PASS
 
-- [ ] **Step 5: 동반 갱신** — Global Constraints 1~6. 3은 `git-evidence.mjs` 두 줄이다.
+- [x] **Step 5: 동반 갱신** — Global Constraints 1~6. 3은 `git-evidence.mjs` 두 줄이다.
 
-- [ ] **Step 6: Implementer 보고** — 바뀐 파일, 명령 결과, 다시 고정한 값의 이전값과 새 값. Git 쓰기는 하지 않는다.
+- [x] **Step 6: Implementer 보고** — 바뀐 파일, 명령 결과, 다시 고정한 값의 이전값과 새 값. Git 쓰기는 하지 않는다.
 
-- [ ] **Step 7: fresh Tester (mode: task)** — 아래 "T1 Tester 검사"
+- [x] **Step 7: fresh Tester (mode: task)** — 아래 "T1 Tester 검사"
 
-- [ ] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): 승인 개정 사본과 문서 index·커밋 관찰 추가`
+- [x] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): 승인 개정 사본과 문서 index·커밋 관찰 추가`
 
 **Criteria:**
 
@@ -1252,3 +1252,4 @@ spec 12절의 "변경" 파일은 모두 대응한다.
 
 | Task | 상태 | Implementer | Tester | 커밋 |
 |---|---|---|---|---|
+| T1 | 수용 | 001b886d-5044-4b02-a24c-69a608fad05b | 50b629dc-c44d-4ada-a82f-97a84f6325ca | 이 커밋. G1 이름 길이 경계는 spec 4.3 정규식 기준(253자 허용, 254자 거부) |
