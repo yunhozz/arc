@@ -1,6 +1,6 @@
 # 런타임 final 게이트 구현 계획: final Reviewer 전 final Tester 요구, bridge 시작 기록 실패 정리
 
-- 상태: 승인 v3 (2026-12-02, 사용자 승인; T4·T5와 2차 최종 검증 추가)
+- 상태: 승인 v4 (2026-12-03, 사용자 승인; 최종 Reviewer F-2 반영. v3: T4·T5와 2차 최종 검증 추가)
 - 전체 회귀: final 검증에서 실행하도록 사용자 승인(2026-12-02, 승인 시점 HEAD는 final mode 시작 HEAD로 기록). T4·T5 뒤 새 HEAD에서 다시 실행하도록 사용자 승인(v3)
 - 작성일: 2026-12-02
 - 깊이: Planned (설계 승인 v3 → plan 승인)
@@ -303,6 +303,9 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 - `docs/harness-operation.md:138` / `-ko.md:138`(bridge 개요 문단, `run-dispatch`/`resume` 설명) 끝에 다음 문장을 한 줄씩 넣습니다.
 - EN: "If the supervisor started but its start could not be recorded, `run-dispatch` or `resume` stops that supervisor, restores the worktree record and holds with `dispatch_start_unrecorded`."
 - KO: "supervisor는 시작했지만 시작 기록에 실패하면 `run-dispatch`나 `resume`은 그 supervisor를 종료하고 worktree record를 복원한 뒤 `dispatch_start_unrecorded`로 hold합니다."
+- v4(F-2, 최종 Reviewer 후속)에서 위 두 문장을 다음으로 바꿉니다. 수정 파일은 두 가이드의 :139뿐이고, Implementer → Reviewer로 처리합니다.
+  - EN: "If the supervisor started but its start could not be recorded, `run-dispatch` or `resume` stops that supervisor when its identity is confirmed, attempts to restore the worktree record, reports the actual results in `startCleanup` and holds with `dispatch_start_unrecorded`."
+  - KO: "supervisor는 시작했지만 시작 기록에 실패하면 `run-dispatch`나 `resume`은 그 supervisor의 identity가 확인되면 종료하고 worktree record 복원을 시도하며, 실제 결과를 `startCleanup`에 보고하고 `dispatch_start_unrecorded`로 hold합니다."
 - rule-pins
 - 위 세 pin(:5814, RP-416, RP-417)은 text를 교체하고 origin은 유지합니다.
 - 새 pin 3개를 추가합니다. 대상은 coordination 문장 1, coordination 문장 2, verification의 "A fix during final verification…"입니다.
@@ -447,6 +450,12 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 
 baseline 사전 캡처 단계는 두지 않습니다. 변경 전 출력과 비교하라는 AC가 없습니다.
 
+**최종 검증 기록(진행 기록, 2026-12-03):**
+- 2차 final Tester(HEAD faa95607): 실패 0. 전체 회귀: exit 1, 병렬 3871 pass/0 fail/26 skip/2 cancelled, 직렬 244 pass/0 fail/3 skip. 취소 2건은 기준선과 같은 300초 timeout이며 단독 71/71, 60/60 통과(간헐로 처분). 이 취소로 Tester는 spec 9.2와 AC-C1을 unverified로 남겼습니다.
+- host 실행(같은 HEAD): 102/102, 87/87, 16/16, skip 0.
+- 최종 Reviewer: approve. F-1과 Q1은 T4, F-2는 C6에서 해소. 두 관련 승인 문구(Q2)는 사용자 결정으로 유지.
+- 실행하지 않음: Python 테스트, opt-in Git 통합, composite-live.
+
 ## 커밋 계획
 - C0 `docs(plan): 런타임 final 게이트 설계와 구현 계획`(design v3 + 이 plan)
 - C1 T1 `fix(runtime): bridge 시작 기록 실패 시 supervisor 정리와 전용 hold`
@@ -454,6 +463,7 @@ baseline 사전 캡처 단계는 두지 않습니다. 변경 전 출력과 비�
 - C3 T3 `docs(arc): final Reviewer 게이트와 시작 기록 실패 안내`
 - C4 T4 `fix(runtime): final 게이트와 시작 기록 정리 보정`(spec v4, plan v3 포함)
 - C5 T5 `test: sandbox socket 제약과 로컬 updater wrapper 허용`
+- C6 최종 Reviewer 후속 `docs: 시작 기록 실패 안내에 startCleanup 결과 반영`(plan v4 포함)
 - 실행 중 plan이나 spec이 개정되면 별도 docs 커밋을 만들지 않습니다. 다음 작업 커밋에 `Plan-Revision` trailer를 달아 함께 넣습니다(Plan-Deviation 처리는 선례를 따릅니다).
 
 ## 작성자 판단 (PJ)
@@ -475,3 +485,4 @@ baseline 사전 캡처 단계는 두지 않습니다. 변경 전 출력과 비�
 | v1 | 2026-12-02 | Planner 첫 초안 |
 | v2 | 2026-12-02 | Orchestrator가 L1 조회 결과 반영(추가 파일 없음) |
 | v3 | 2026-12-02 | 사용자 승인. 최종 Reviewer F-1과 Q1(T4), 기존 실패 2건(T5), 2차 최종 검증과 전체 회귀 재실행 추가. 분류: contract, 영향 작업: T4, T5 |
+| v4 | 2026-12-03 | 사용자 승인. 최종 Reviewer F-2: 운영 가이드 EN/KO :139 문구를 실제 동작(`startCleanup`)에 맞춤. 전체 회귀는 다시 실행하지 않음. 분류: contract, 영향 작업: T3 문구(최종 Reviewer 후속) |

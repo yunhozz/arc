@@ -136,7 +136,7 @@ Check `routing-status` for the active revision and route. Successful `prepare-di
 ![A bridge dispatch reserves a lease, starts a supervisor, reports status and a result path, and resumes the same session when eligible](images/bridge-dispatch.svg)
 
 For native routes, verify the profile revision, launch with the host's native agent tool, and record lifecycle events with `observe`. For bridges, `run-dispatch` starts the supervisor, `observe` reports status and result path, and eligible `resume` continues the session in a new segment. See [composite dispatch](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch) for inputs, states, and cancellation.
-If the supervisor started but its start could not be recorded, `run-dispatch` or `resume` stops that supervisor, restores the worktree record and holds with `dispatch_start_unrecorded`.
+If the supervisor started but its start could not be recorded, `run-dispatch` or `resume` stops that supervisor when its identity is confirmed, attempts to restore the worktree record, reports the actual results in `startCleanup` and holds with `dispatch_start_unrecorded`.
 
 ### Execution support
 

@@ -136,7 +136,7 @@ Claude나 Codex 인증 확인 결과가 불명이면 참여가 막힙니다.
 ![bridge 디스패치가 lease를 예약하고, supervisor를 시작하고, 상태와 결과 경로를 보고하고, 가능하면 같은 세션을 재개함](images/bridge-dispatch.svg)
 
 네이티브 경로는 프로필 revision을 확인하고, 호스트의 네이티브 에이전트 도구로 실행하고, `observe`로 수명 주기 이벤트를 기록합니다. bridge는 `run-dispatch`가 supervisor를 시작하고, `observe`가 상태와 결과 경로를 보고하며, 조건을 만족하는 `resume`이 새 세그먼트에서 세션을 이어 갑니다. 입력, 상태, 취소는 [composite 디스패치](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch)를 참고하세요.
-supervisor는 시작했지만 시작 기록에 실패하면 `run-dispatch`나 `resume`은 그 supervisor를 종료하고 worktree record를 복원한 뒤 `dispatch_start_unrecorded`로 hold합니다.
+supervisor는 시작했지만 시작 기록에 실패하면 `run-dispatch`나 `resume`은 그 supervisor의 identity가 확인되면 종료하고 worktree record 복원을 시도하며, 실제 결과를 `startCleanup`에 보고하고 `dispatch_start_unrecorded`로 hold합니다.
 
 ### 실행 지원
 
