@@ -136,6 +136,7 @@ Claude나 Codex 인증 확인 결과가 불명이면 참여가 막힙니다.
 ![bridge 디스패치가 lease를 예약하고, supervisor를 시작하고, 상태와 결과 경로를 보고하고, 가능하면 같은 세션을 재개함](images/bridge-dispatch.svg)
 
 네이티브 경로는 프로필 revision을 확인하고, 호스트의 네이티브 에이전트 도구로 실행하고, `observe`로 수명 주기 이벤트를 기록합니다. bridge는 `run-dispatch`가 supervisor를 시작하고, `observe`가 상태와 결과 경로를 보고하며, 조건을 만족하는 `resume`이 새 세그먼트에서 세션을 이어 갑니다. 입력, 상태, 취소는 [composite 디스패치](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch)를 참고하세요.
+supervisor는 시작했지만 시작 기록에 실패하면 `run-dispatch`나 `resume`은 그 supervisor를 종료하고 worktree record를 복원한 뒤 `dispatch_start_unrecorded`로 hold합니다.
 
 ### 실행 지원
 
@@ -419,7 +420,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 
 형식이 유효한 요청이라도 해당하는 모든 게이트가 `pass` 또는 `conditional`일 때만 허용됩니다. `held`, `unmeasured`, 필수 사전 확인 실패는 `permission_scope_unverified`입니다. 조건부 허용의 범위는 결과의 `toolAccess.conditions`에 기록됩니다. `network.full`과 Playwright 서비스 ID는 계약에 있지만 현재 게이트에 의해 보류됩니다.
 
-Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Planned` 또는 `Architectural`에는 `{depth, approvalRef, documents}`를 쓰고, 문서마다 `kind`, worktree 상대 `path`, 커밋된 승인본 내용의 해시인 `approvedSha256`을 적습니다. 승인된 pending revision이 있으면 `pendingSha256`을 추가합니다. `Direct`, `Small`, `Scoped`, `Spike`에는 `{depth, omissionReason}`을 씁니다. Tester는 `mode`로 `task`, `final`, `baseline` 중 하나를 전달해야 합니다. 필수 키를 빠뜨리거나 두 키 중 하나를 지정된 역할 이외에 전달하면 `invalid_request`입니다. 업그레이드 시 이미 진행 중인 워크플로에서도 다음 Implementer 또는 Tester 배정부터 이 입력이 필요합니다.
+Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Planned` 또는 `Architectural`에는 `{depth, approvalRef, documents}`를 쓰고, 문서마다 `kind`, worktree 상대 `path`, 커밋된 승인본 내용의 해시인 `approvedSha256`을 적습니다. 승인된 pending revision이 있으면 `pendingSha256`을 추가합니다. `Direct`, `Small`, `Scoped`, `Spike`에는 `{depth, omissionReason}`을 씁니다. Tester는 `mode`로 `task`, `final`, `baseline` 중 하나를 전달해야 합니다. Planned 또는 Architectural 워크플로의 Reviewer는 마지막 Implementer가 끝난 뒤 만들어진 final 모드 Tester가 완료될 때까지 hold됩니다. 단, final 리뷰의 correction loop 중에 배정하는 Reviewer는 예외입니다. 필수 키를 빠뜨리거나 두 키 중 하나를 지정된 역할 이외에 전달하면 `invalid_request`입니다. 업그레이드 시 이미 진행 중인 워크플로에서도 다음 Implementer 또는 Tester 배정부터 이 입력이 필요합니다.
 
 `prepare-dispatch`와 `resume`은 워크플로 전체의 비종료 native 및 bridge 배정을 합산합니다. 집계 전에 시작 기록이 없고 `updatedAt`이 24시간 이상 지난 `reserved` lease를 자동으로 취소하고, 취소 결과를 `autoCancelled`에 표시합니다. 기존 v1–v3 lease는 계속 읽을 수 있으며 정리할 때 원래 버전을 유지합니다.
 

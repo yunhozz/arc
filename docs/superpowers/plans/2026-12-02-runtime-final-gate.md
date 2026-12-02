@@ -311,11 +311,11 @@ INV-1(AC-B4)은 테스트로 고정합니다. 정책 reason `dispatch_start_unre
 - 그 밖에 변경 문장을 고정하는 pin은 rule-pins 테스트 실패로 확인합니다.
 
 **Steps**
-- [ ] Step 1: RED. rule-pins 변경(교체 3, 신규 3)을 먼저 반영하고 `node --test --test-timeout=300000 --test-reporter=tap tests/node/rule-pins.test.mjs tests/node/test-scope-contract.test.mjs`가 실패하는지 확인합니다.
-- [ ] Step 2: 문서 수정(위 배치)
-- [ ] Step 3: `node scripts/update-manifest.mjs`, golden 실제값 반영(references 항목만)
-- [ ] Step 4: GREEN 확인
-- [ ] Step 5: Orchestrator 수용 후 커밋 `docs(arc): final Reviewer 게이트와 시작 기록 실패 안내`
+- [x] Step 1: RED. rule-pins 변경(교체 3, 신규 3)을 먼저 반영하고 `node --test --test-timeout=300000 --test-reporter=tap tests/node/rule-pins.test.mjs tests/node/test-scope-contract.test.mjs`가 실패하는지 확인합니다.
+- [x] Step 2: 문서 수정(위 배치)
+- [x] Step 3: `node scripts/update-manifest.mjs`, golden 실제값 반영(references 항목만)
+- [x] Step 4: GREEN 확인
+- [x] Step 5: Orchestrator 수용 후 커밋 `docs(arc): final Reviewer 게이트와 시작 기록 실패 안내`
 
 **수용 기준:** AC-C2(문서, EN/KO 동일 내용, rule-pins, golden, MANIFEST), spec 4.7 문서 고정 부분
 

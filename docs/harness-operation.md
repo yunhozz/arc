@@ -136,6 +136,7 @@ Check `routing-status` for the active revision and route. Successful `prepare-di
 ![A bridge dispatch reserves a lease, starts a supervisor, reports status and a result path, and resumes the same session when eligible](images/bridge-dispatch.svg)
 
 For native routes, verify the profile revision, launch with the host's native agent tool, and record lifecycle events with `observe`. For bridges, `run-dispatch` starts the supervisor, `observe` reports status and result path, and eligible `resume` continues the session in a new segment. See [composite dispatch](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch) for inputs, states, and cancellation.
+If the supervisor started but its start could not be recorded, `run-dispatch` or `resume` stops that supervisor, restores the worktree record and holds with `dispatch_start_unrecorded`.
 
 ### Execution support
 
@@ -419,7 +420,7 @@ A domain must be a lowercase ASCII name with at least one dot. The total length 
 
 Even a validly shaped request is granted only when every applicable gate is `pass` or `conditional`. `held`, `unmeasured` or a failed required precheck is `permission_scope_unverified`. The scope of a conditional grant is recorded in the result's `toolAccess.conditions`. `network.full` and the Playwright service IDs are in the contract but are currently held by their gates.
 
-An Implementer must send `planRef` with `prepare-dispatch`. Use `{depth, approvalRef, documents}` for `Planned` or `Architectural`, with each document's `kind`, worktree-relative `path`, and committed approved content hash `approvedSha256`. Add `pendingSha256` when an approved pending revision exists. Use `{depth, omissionReason}` for `Direct`, `Small`, `Scoped`, or `Spike`. A Tester must send `mode` with one of `task`, `final`, or `baseline`. Omitting a required key or sending either key for a different role yields `invalid_request`. These inputs are required starting with the next Implementer or Tester dispatch in workflows already in progress at upgrade.
+An Implementer must send `planRef` with `prepare-dispatch`. Use `{depth, approvalRef, documents}` for `Planned` or `Architectural`, with each document's `kind`, worktree-relative `path`, and committed approved content hash `approvedSha256`. Add `pendingSha256` when an approved pending revision exists. Use `{depth, omissionReason}` for `Direct`, `Small`, `Scoped`, or `Spike`. A Tester must send `mode` with one of `task`, `final`, or `baseline`. In a Planned or Architectural workflow, a Reviewer waits for a completed final-mode Tester created after the last Implementer finished, except a Reviewer requested during the final review correction loop. Omitting a required key or sending either key for a different role yields `invalid_request`. These inputs are required starting with the next Implementer or Tester dispatch in workflows already in progress at upgrade.
 
 Both `prepare-dispatch` and `resume` count non-terminal native and bridge dispatches across workflows. Before counting, they automatically cancel unstarted `reserved` leases whose `updatedAt` is at least 24 hours old and report the cancellations in `autoCancelled`. Existing v1–v3 leases remain readable and keep their original versions when cleaned up.
 
