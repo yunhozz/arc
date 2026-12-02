@@ -133,6 +133,162 @@ test('first failing document condition decides the reason',()=>{
  first.state.commits[0].paths.push('spec.md');
  assertDocumentHold(first,beyond);
 });
+const V2='sha256:'+'2'.repeat(64),V2P='sha256:'+'3'.repeat(64),V3='sha256:'+'4'.repeat(64);
+const C2='9'.repeat(40),COPY='/common/arc/handoff/s/plan-revisions/plan.md.v2.md';
+const exact='Uncommitted approved document must match the approved revision exactly';
+const unstaged='Approved document revision must stay unstaged until its task commit';
+const copyMissing='Approved revision copy is missing or does not match its approved hash';
+const pendingPaths='Affected task must include every pending approved document revision in its paths';
+function revisionRecord(id,n,{hash,affected,copy=COPY}){
+ const documents=fixture().request.arguments.documents.map(d=>({...d,approvalRef:id}));
+ return {kind:'approval',messageRef:id,requestId:'approval:'+id,revision:n*4,source:'operator-attested',actor:{id:'operator',role:'orchestrator'},targetVersion:1,scopeVersion:0,
+  data:{approvalVersion:n,documentVersion:n,documents,affectedTaskIds:affected,documentRevision:{documents:[{kind:'plan',gitPath:'plan.md',contentHash:hash,copyPath:copy}]}}};
+}
+function useApproval(f,approval){
+ const {state,request,observations:{git}}=f;
+ const {approvalVersion,documentVersion,documents}=approval.data;
+ const versions={approvalRef:approval.messageRef,approvalVersion,documentVersion};
+ Object.assign(state.tasks.find(t=>t.id===request.taskId),versions);
+ Object.assign(request.arguments,versions,{documents});
+ git.docsCommit.documents=documents;
+}
+function pendingFixture(){
+ const f=laterFixture(),{state,observations:{git}}=f;
+ Object.assign(state.records[0],{requestId:'approval:approved',revision:1});
+ state.acceptances[0].approval=structuredClone(state.records[0]);
+ const v2=revisionRecord('v2',2,{hash:V2,affected:['T2']});
+ state.records.push(v2);
+ useApproval(f,v2);
+ Object.assign(git.documents[1],{currentHash:V2,headHash:newHash,touchingCommits:[C1],copyValid:true,progressOnly:false});
+ git.workingPaths=['plan.md'];
+ return f;
+}
+function committedFixture(){
+ const f=pendingFixture(),{state,request,observations:{git}}=f,v2=state.records[1],task=state.tasks[1];
+ v2.data.affectedTaskIds.push('T3');
+ task.status='committed';
+ state.tasks.push({...task,id:'T3',status:'pending',dependencies:['T2']});
+ state.commits.push({commit:C2,taskId:'T2',requestId:'commit2',acceptanceId:'accept2',paths:['other.mjs','plan.md'],observationSource:'local-git',
+  documents:[{gitPath:'plan.md',contentHash:V2P,approvedHash:V2,approvalRequestId:'approval:v2'}]});
+ state.intents.push({operation:'commit',requestId:'commit2',taskId:'T2',status:'succeeded'});
+ state.acceptances.push({id:'accept2',taskId:'T2',approval:structuredClone(v2)});
+ request.taskId='T3';
+ Object.assign(git.documents[1],{currentHash:V2P,headHash:V2P,touchingCommits:[C1,C2],copyValid:true,progressOnly:true});
+ git.workingPaths=[];
+ return f;
+}
+test('re-approval of the same documents keeps recorded commits recognized',()=>{
+ const f=laterFixture(),r2=revisionRecord('r2',2,{hash:V2,affected:['T2']});
+ delete r2.data.documentRevision;
+ r2.data.documents.reverse();
+ f.state.records.push(r2);
+ useApproval(f,r2);
+ const result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+ f.state.acceptances[0].approval={...f.state.acceptances[0].approval,requestId:'never-recorded'};
+ assertDocumentHold(f,outside);
+});
+test('pending revision assigns the affected task',()=>{
+ const result=prepare(pendingFixture());
+ assert.equal(result.decision,'allow',result.reason);
+ assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('pending revision requires exact approved bytes',()=>{
+ const f=pendingFixture();
+ f.observations.git.documents[1].currentHash='sha256:'+'5'.repeat(64);
+ assertDocumentHold(f,exact);
+});
+test('pending revision must stay unstaged',()=>{
+ for(const paths of ['stagedPaths','untrackedPaths']){
+  const f=pendingFixture();
+  f.observations.git[paths]=['plan.md'];
+  assertDocumentHold(f,unstaged);
+ }
+});
+test('pending revision rejects unrecognized touching commits',()=>{
+ const f=pendingFixture();
+ f.observations.git.documents[1].touchingCommits.push('e'.repeat(40));
+ assertDocumentHold(f,outside);
+});
+test('affected task must own every pending revision path',()=>{
+ const f=pendingFixture(),v2=f.state.records[1];
+ v2.data.documentRevision.documents.push({kind:'spec',gitPath:'spec.md',contentHash:V2,copyPath:'/common/arc/handoff/s/spec-revisions/spec.md.v2.md'});
+ Object.assign(f.observations.git.documents[0],{currentHash:V2,headHash:hash,touchingCommits:[],copyValid:true,progressOnly:false});
+ assertDocumentHold(f,pendingPaths);
+ f.state.tasks[1].paths.push('/workspace/spec.md');
+ assert.equal(prepare(f).decision,'allow');
+});
+test('unaffected task assigns with prior approval while revision stays pending',()=>{
+ const f=pendingFixture();
+ f.state.records[1].data.affectedTaskIds=['T9'];
+ useApproval(f,f.state.records[0]);
+ f.state.tasks[1].paths=['/workspace/other.mjs'];
+ const result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+});
+test('committed revision allows progress records',()=>{
+ const result=prepare(committedFixture());
+ assert.equal(result.decision,'allow',result.reason);
+});
+test('committed revision requires a matching approved copy',()=>{
+ const f=committedFixture();
+ Object.assign(f.observations.git.documents[1],{copyValid:false,progressOnly:false});
+ assertDocumentHold(f,copyMissing);
+ Object.assign(f.observations.git.documents[1],{copyValid:true,progressOnly:true});
+ assert.equal(prepare(f).decision,'allow');
+});
+test('committed revision allows only progress records',()=>{
+ const f=committedFixture();
+ f.observations.git.documents[1].progressOnly=false;
+ assertDocumentHold(f,beyond);
+});
+test('committed revision must be clean',()=>{
+ const f=committedFixture();
+ f.observations.git.workingPaths=['plan.md'];
+ assertDocumentHold(f,uncommitted);
+});
+test('revision equal to HEAD counts as committed without a carrying record',()=>{
+ const f=committedFixture();
+ delete f.state.commits[1].documents;
+ Object.assign(f.observations.git.documents[1],{headHash:V2,currentHash:V2});
+ assert.equal(prepare(f).decision,'allow');
+ f.observations.git.documents[1].copyValid=false;
+ assertDocumentHold(f,copyMissing);
+});
+test('withdrawn pending revision back to the original bytes is current',()=>{
+ const f=laterFixture(),v3=revisionRecord('v3',3,{hash,affected:['T2']});
+ f.state.records.push(v3);
+ useApproval(f,v3);
+ Object.assign(f.observations.git.documents[1],{touchingCommits:[],headHash:hash,currentHash:hash,copyValid:true,progressOnly:true});
+ assert.equal(prepare(f).decision,'allow');
+ f.observations.git.documents[1].copyValid=false;
+ assertDocumentHold(f,copyMissing);
+});
+test('only the latest uncarried revision is pending',()=>{
+ const {state}=pendingFixture(),copy='/common/arc/handoff/s/plan-revisions/plan.md.v3.md';
+ const v3=revisionRecord('v3',3,{hash:V3,affected:['T4'],copy});
+ state.records.push(v3);
+ assert.equal(typeof api.documentLineage,'function');
+ assert.equal(typeof api.pendingDocumentRevisions,'function');
+ const lineage=api.documentLineage({state,documents:v3.data.documents});
+ const expected={kind:'plan',gitPath:'plan.md',contentHash:V3,copyPath:copy,approvalRef:'v3',approvalRequestId:'approval:v3'};
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage,headHashes:{'plan.md':newHash}}),[{...expected,affectedTaskIds:['T2','T4']}]);
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage}),[{...expected,affectedTaskIds:['T2','T4']}]);
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage,headHashes:{'plan.md':V3}}),[]);
+ state.commits[0].documents=[{gitPath:'plan.md',approvalRequestId:'approval:v2'}];
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage}),[{...expected,affectedTaskIds:['T4']}]);
+ state.commits[0].documents=[{gitPath:'plan.md',approvalRequestId:'approval:v3'}];
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage}),[]);
+});
+test('lineage ignores approvals of other documents',()=>{
+ const {state}=pendingFixture(),other=revisionRecord('other',3,{hash:V3,affected:['T2']});
+ other.data.documents[1].commit=C2;
+ state.records.push(other);
+ assert.equal(typeof api.documentLineage,'function');
+ const lineage=api.documentLineage({state,documents:state.records[1].data.documents});
+ assert.deepEqual(lineage.approvals,state.records.slice(0,2));
+ assert.deepEqual(api.lineageRevisions(lineage),[{gitPath:'plan.md',contentHash:V2,copyPath:COPY}]);
+});
 function preparedDocumentSet(depth,kinds){
  const f=fixture();
  const git=f.observations.git,documents=f.request.arguments.documents;

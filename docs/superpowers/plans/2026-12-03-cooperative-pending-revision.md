@@ -539,7 +539,7 @@ MANIFEST.sha256
 
 **Pinning consumers:** `approvedDocumentsCurrent` 호출자 `cooperative.mjs:208`; 테스트 `runtime-assignment`, `runtime-target-preparation`(M1 `readinessAfterProgressCommit`), `runtime-workflow.integration`(marker), `runtime-git.integration`(later-assignment, env), `runtime-verification:159-168`(prepare 직접 호출)
 
-- [ ] **Step 1: 실패하는 테스트 작성** (`tests/node/runtime-assignment.test.mjs`)
+- [x] **Step 1: 실패하는 테스트 작성** (`tests/node/runtime-assignment.test.mjs`)
 
   상수: `V2='sha256:'+'2'.repeat(64)`, `V2P='sha256:'+'3'.repeat(64)`, `V3='sha256:'+'4'.repeat(64)`, `C2='9'.repeat(40)`, `COPY='/common/arc/handoff/s/plan-revisions/plan.md.v2.md'`
 
@@ -592,26 +592,26 @@ MANIFEST.sha256
   - 대상이 committed T1뿐이면 풀리지 않는다.
   - 참고: scope 기록은 T3의 A1 때문에 closure에 T1이 없어야 하므로 명시 목록을 쓴다.
 
-- [ ] **Step 2: 실패 확인** — `node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-workflow.integration.test.mjs`. 새 테스트만 실패해야 한다.
+- [x] **Step 2: 실패 확인** — `node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-workflow.integration.test.mjs`. 새 테스트만 실패해야 한다.
 
-- [ ] **Step 3: 구현** — Interfaces대로 구현한다. N 경로(개정 없는 문서)는 기존 판정 순서와 문구를 그대로 둔다. 커밋 인정만 5.2로 바꾼다.
+- [x] **Step 3: 구현** — Interfaces대로 구현한다. N 경로(개정 없는 문서)는 기존 판정 순서와 문구를 그대로 둔다. 커밋 인정만 5.2로 바꾼다.
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
   Run: `node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-workflow.integration.test.mjs tests/node/runtime-target-preparation.test.mjs tests/node/runtime-target-preparation.integration.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-acceptance.test.mjs tests/node/runtime-evaluate.test.mjs tests/node/runtime-schema.test.mjs`
 
-- [ ] **Step 5: 동반 갱신** — Global Constraints 1, 2, 4, 5, 6
+- [x] **Step 5: 동반 갱신** — Global Constraints 1, 2, 4, 5, 6
 
-- [ ] **Step 6: Implementer 보고**
+- [x] **Step 6: Implementer 보고**
 
-- [ ] **Step 7: fresh Tester (mode: task)**
+- [x] **Step 7: fresh Tester (mode: task)**
 
   - Step 4 명령
   - 고정 해시 소비자 명령
   - check script
   - Orchestrator가 `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-git.integration.test.mjs tests/node/runtime-workflow.integration.test.mjs`를 실행한다. 기존 later-assignment, I1~I4, two-task 흐름이 그대로 PASS인지 기록한다(AC16 실제 Git).
 
-- [ ] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): 승인 줄기 기반 문서 판정과 배정 관문`
+- [x] **Step 8: Orchestrator 수용과 커밋** — 커밋 메시지: `feat(runtime): 승인 줄기 기반 문서 판정과 배정 관문`
 
 **Criteria:** AC1·AC5·AC6·AC12의 단위 부분, AC16(10.1 1, 4), AC19 코드 부분. 개정 없는 기존 단언은 바꾸지 않는다.
 
@@ -1255,3 +1255,4 @@ spec 12절의 "변경" 파일은 모두 대응한다.
 | T1 | 수용 | 001b886d-5044-4b02-a24c-69a608fad05b | 50b629dc-c44d-4ada-a82f-97a84f6325ca | 이 커밋. G1 이름 길이 경계는 spec 4.3 정규식 기준(253자 허용, 254자 거부) |
 | T2 | 수용 | e9ca10b2-5463-42f6-b38a-a99dad34633d | 2041aa41-8539-4cb9-b0d9-511cd87fdb6b | 이 커밋. tui-package-consumer 샌드박스 listen EPERM은 환경 문제(샌드박스 밖 통과) |
 | T3 | 수용 | 44f2c9c3-f6ce-42f4-b500-3b1d1ba857b9 | 0b545630-2aa0-4691-bd96-2192114d677c | 이 커밋. C3 a2→a3 재기록 기대값은 spec 6.3 기준 cooperative.task-contract |
+| T4 | 수용 | 62f5f03c-53d2-4eb2-9937-c887200522da | 53770063-fcb2-4f2a-a7db-f5039a09a5d1 | 이 커밋. |
