@@ -276,7 +276,7 @@ export async function cleanupDispatches({context,input,now=Date.now(),policy=DEF
   },{retryMs:policy.lockRetryMs});
   result.decision='allow';
  }catch(error){
-  result.reasons=[reason('activation_unverified')];
+  result.reasons=[reason(classify(error))];
   const residual=residualOf(error);if(residual)result.residualPaths=residual;
  }
  return result;

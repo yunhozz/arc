@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import {createRoutingFixture} from './role-fixtures.mjs';
 import {runWorkflowCommand} from '../../lib/runtime/command.mjs';
-import {createLease, readLease, writeLease} from '../../lib/runtime/role-dispatch-store.mjs';
+import {createLease, dispatchDirectory, readLease, writeLease} from '../../lib/runtime/role-dispatch-store.mjs';
 
 const updatedAt = '2026-01-01T00:00:00.000Z';
 const input = dispatches => ({
@@ -86,6 +87,37 @@ test('changed state or updatedAt is skipped as changed', async t => {
 test('missing lease is skipped as missing', async t => {
   const f = await setup(t);
   assertAllowed(await cleanup(f, input([selection({dispatchId: 'missing'})])), [], [{dispatchId: 'missing', reason: 'missing'}]);
+});
+
+test('denied lease write holds as host_sandbox_blocked with partial results', async t => {
+  const f = await setup(t);
+  const eligible = await seedLease(f, 'eligible');
+  const blocked = await seedLease(f, 'blocked');
+  const blockedPath = path.join(dispatchDirectory(f.claudeHome), 'blocked.json');
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === blockedPath) throw Object.assign(new Error('Operation not permitted'), {code: 'EPERM'});
+    return rename(from, to);
+  });
+
+  const {code, json} = await cleanup(f, input([selection(eligible), selection({dispatchId: 'missing'}), selection(blocked)]));
+  assert.equal(code, 3, JSON.stringify(json));
+  assert.equal(json.decision, 'hold');
+  assert.deepEqual(json.cleaned, ['eligible']);
+  assert.deepEqual(json.skipped, [{dispatchId: 'missing', reason: 'missing'}]);
+  assert.equal((await readLease(f.claudeHome, eligible.dispatchId)).state, 'cancelled');
+  assert.deepEqual(await readLease(f.claudeHome, blocked.dispatchId), blocked);
+  assert.deepEqual(json.reasons.map(reason => reason.code), ['host_sandbox_blocked']);
+});
+
+test('non-sandbox lease read failure holds as activation_unverified', async t => {
+  const f = await setup(t);
+  await fs.mkdir(path.join(dispatchDirectory(f.claudeHome), 'unreadable.json'), {recursive: true});
+
+  const {code, json} = await cleanup(f, input([selection({dispatchId: 'unreadable'})]));
+  assert.equal(code, 3, JSON.stringify(json));
+  assert.equal(json.decision, 'hold');
+  assert.deepEqual(json.reasons.map(reason => reason.code), ['activation_unverified']);
 });
 
 test('bridge starting, running and unknown are not_eligible', async t => {
