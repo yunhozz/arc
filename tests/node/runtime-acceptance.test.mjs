@@ -16,10 +16,102 @@ function fixture(){
  return {state,request,evidence:{changes:{tasks:{T1:hash('a')},final:hash('a')},git},gitEvidence:git};
 }
 function accept(f){assert.equal(typeof api.evaluateCooperativeAcceptance,'function','acceptance gate must exist');return api.evaluateCooperativeAcceptance(f);}
-function accepted(){const f=fixture(),d=accept(f);assert.equal(d.decision,'allow',d.reason);f.state.acceptances.push(d.proposedTransition.acceptance);f.state.tasks[0].status='accepted';f.request={requestId:'commit',expectedRevision:1,actor:f.request.actor,taskId:'T1',operation:'commit',arguments:{acceptanceId:'accept'}};return f;}
+function accepted(f=fixture()){const d=accept(f);assert.equal(d.decision,'allow',d.reason);f.state.acceptances.push(d.proposedTransition.acceptance);f.state.tasks[0].status='accepted';f.request={requestId:'commit',expectedRevision:f.state.revision,actor:f.request.actor,taskId:'T1',operation:'commit',arguments:{acceptanceId:'accept'}};return f;}
 function prepare(f){assert.equal(typeof api.prepareCooperativeCommit,'function','commit preflight must exist');return api.prepareCooperativeCommit(f);}
-function prepared(){const f=accepted(),d=prepare(f);assert.equal(d.decision,'allow',d.reason);f.intent=d.proposedTransition.intent;f.state.intents.push(f.intent);f.gitEvidence={...f.gitEvidence,target:{...f.state.target,head:oid('c')},indexTree:oid('b'),stagedPaths:[],workingPaths:[],untrackedPaths:[],commit:{commit:oid('c'),parent:oid('a'),tree:oid('b'),paths:['code.mjs'],head:oid('c')}};f.result={status:'succeeded',messageRef:'commit:observed',data:{commit:oid('c')}};return f;}
+function prepared(f=accepted()){const d=prepare(f);assert.equal(d.decision,'allow',d.reason);f.intent=d.proposedTransition.intent;f.state.intents.push(f.intent);f.gitEvidence={...f.gitEvidence,target:{...f.state.target,head:oid('c')},indexTree:oid('b'),stagedPaths:[],workingPaths:[],untrackedPaths:[],commit:{commit:oid('c'),parent:oid('a'),tree:oid('b'),paths:[...f.gitEvidence.stagedPaths],head:oid('c')}};f.result={status:'succeeded',messageRef:'commit:observed',data:{commit:oid('c')}};return f;}
 function reconcile(f){assert.equal(typeof api.reconcileCooperativeCommit,'function','commit reconciliation must exist');return api.reconcileCooperativeCommit(f);}
+const V1=hash('1'),V2=hash('2'),V2P=hash('3'),V3=hash('4');
+function revisedAcceptanceFixture(){
+ const f=fixture(),{state,request,gitEvidence}=f;
+ const original=state.records[0];
+ Object.assign(original,{requestId:'approval:v1',revision:1,messageRef:'v1'});
+ original.data.documents=[{kind:'plan',path:'/workspace/plan.md',gitPath:'plan.md',commit:oid('e'),contentHash:V1,approvalRef:'v1'}];
+ state.records.push({...structuredClone(original),requestId:'approval:v2',revision:4,messageRef:'v2',data:{
+  approvalVersion:2,documentVersion:2,documents:[{...original.data.documents[0],approvalRef:'v2'}],affectedTaskIds:['T1'],
+  documentRevision:{documents:[{kind:'plan',gitPath:'plan.md',contentHash:V2,copyPath:'/repo/.git/arc/v2.md'}]},
+ }});
+ state.revision=request.expectedRevision=4;
+ Object.assign(state.tasks[0],{approvalRef:'v2',approvalVersion:2,documentVersion:2,paths:['/workspace/code.mjs','/workspace/plan.md']});
+ gitEvidence.stagedPaths.push('plan.md');
+ gitEvidence.indexDocuments=[{gitPath:'plan.md',regular:true,stagedHash:V2P,headHash:V1,copyValid:true,progressOnly:true}];
+ return f;
+}
+function assertAcceptanceHold(d,reason){
+ assert.equal(d.decision,'hold');
+ assert.deepEqual(d.ruleIds,['cooperative.acceptance']);
+ assert.equal(d.reason,reason);
+}
+test('acceptance with all pending revisions records document evidence',()=>{
+ const d=accept(revisedAcceptanceFixture());
+ assert.equal(d.decision,'allow',d.reason);
+ assert.deepEqual(d.proposedTransition.acceptance.documentEvidence,[{gitPath:'plan.md',stagedHash:V2P,approvedHash:V2,approvalRequestId:'approval:v2'}]);
+});
+test('acceptance holds when affected task omits or splits pending revisions',async t=>{
+ await t.test('affected task with no pending document paths',()=>{
+  const f=revisedAcceptanceFixture();
+  f.state.tasks[0].paths.pop();
+  f.gitEvidence.stagedPaths.pop();
+  assertAcceptanceHold(accept(f),'Affected task must include every pending approved document revision in its paths');
+ });
+ for(const includeSpec of [false,true])await t.test(includeSpec?'all pending paths but only plan staged':'only plan in task paths',()=>{
+  const f=revisedAcceptanceFixture(),[v1,v2]=f.state.records;
+  for(const record of [v1,v2])record.data.documents.push({kind:'spec',path:'/workspace/spec.md',gitPath:'spec.md',commit:oid('e'),contentHash:V1,approvalRef:record.messageRef});
+  v2.data.documentRevision.documents.push({kind:'spec',gitPath:'spec.md',contentHash:V2,copyPath:'/repo/.git/arc/spec-v2.md'});
+  f.gitEvidence.indexDocuments.push({gitPath:'spec.md',regular:true,stagedHash:V1,headHash:V1,copyValid:true,progressOnly:false});
+  if(includeSpec)f.state.tasks[0].paths.push('/workspace/spec.md');
+  assertAcceptanceHold(accept(f),'Pending approved document revisions must be committed together');
+ });
+});
+test('staged approved documents must be regular, backed and progress-only',async t=>{
+ for(const [key,reason] of [
+  ['regular','Staged approved documents must be regular files'],
+  ['copyValid','Approved revision copy is missing or does not match its approved hash'],
+  ['progressOnly','Staged approved documents differ from the approved content beyond progress records'],
+ ])await t.test(key,()=>{
+  const f=revisedAcceptanceFixture();
+  f.gitEvidence.indexDocuments[0][key]=false;
+  assertAcceptanceHold(accept(f),reason);
+ });
+});
+test('unaffected task may be accepted without pending revisions',()=>{
+ const f=revisedAcceptanceFixture();
+ f.state.records[1].data.affectedTaskIds=['T9'];
+ Object.assign(f.state.tasks[0],{approvalRef:'v1',approvalVersion:1,documentVersion:1,paths:['/workspace/code.mjs']});
+ f.gitEvidence.stagedPaths.pop();
+ const d=accept(f);
+ assert.equal(d.decision,'allow',d.reason);
+ assert.equal(d.proposedTransition.acceptance.documentEvidence,undefined);
+});
+test('acceptance without revisions keeps the previous shape',()=>{
+ const d=accept(fixture());
+ assert.equal(d.decision,'allow',d.reason);
+ assert.equal(Object.hasOwn(d.proposedTransition.acceptance,'documentEvidence'),false);
+});
+test('commit preparation and reconciliation bind accepted document hashes',async t=>{
+ await t.test('prepare holds when the approved document changes',()=>{
+  const f=accepted(revisedAcceptanceFixture());
+  assert.equal(prepare(f).decision,'allow');
+  const next=structuredClone(f.state.records[1]);
+  Object.assign(next,{requestId:'approval:v3',revision:5,messageRef:'v3'});
+  Object.assign(next.data,{approvalVersion:3,documentVersion:3,affectedTaskIds:['T9']});
+  next.data.documents[0].approvalRef='v3';
+  Object.assign(next.data.documentRevision.documents[0],{contentHash:V3,copyPath:'/repo/.git/arc/v3.md'});
+  f.state.records.push(next);
+  assertAcceptanceHold(prepare(f),'Acceptance no longer matches the current approved documents');
+ });
+ await t.test('reconcile records the accepted hash and preserves a mismatch',()=>{
+  const f=prepared(accepted(revisedAcceptanceFixture()));
+  delete f.gitEvidence.indexDocuments;
+  f.gitEvidence.committedDocuments=[{gitPath:'plan.md',contentHash:V2P}];
+  const d=reconcile(f);
+  assert.equal(d.decision,'allow',d.reason);
+  assert.deepEqual(d.proposedTransition.commit.documents,[{gitPath:'plan.md',contentHash:V2P,approvedHash:V2,approvalRequestId:'approval:v2'}]);
+  f.gitEvidence.committedDocuments[0].contentHash=V2;
+  const mismatch=reconcile(f);
+  assertAcceptanceHold(mismatch,'Committed approved documents differ from the accepted content');
+  assert.equal(mismatch.proposedTransition.result.status,'mismatch');
+ });
+});
 test('acceptRequiresExactCriteriaChecksAndFindings',()=>{
  const f=fixture();assert.equal(accept(f).decision,'allow');assert.equal(f.state.tasks[0].status,'pending');
  for(const mutate of [f=>f.request.arguments.criteria=[],f=>f.request.arguments.checkIds=[],f=>f.state.checks[0].changeFingerprint=hash('d'),f=>f.state.checks[0].verificationActor.id='implementer',f=>f.state.findings.push({id:'F',scope:'task',taskId:'T1',status:'open'}),f=>f.state.records[0].messageRef='changed',f=>f.request.actor.role='implementer']){const f=fixture();mutate(f);assert.equal(accept(f).decision,'hold');}
@@ -45,22 +137,25 @@ test('commitResultMustMatchParentTreePathsHead',()=>{const f=prepared(),d=reconc
 test('failedReconcileKeepsActualHistory',()=>{const f=prepared();f.gitEvidence.commit.tree=oid('d');const before=structuredClone(f.state),d=reconcile(f);assert.equal(d.decision,'hold');assert.equal(d.proposedTransition.observation.commit.tree,oid('d'));assert.equal(d.proposedTransition.result.status,'mismatch');assert.deepEqual(f.state,before);});
 test('commitReplayNeverCreatesSecondEffect',()=>{const f=prepared();f.intent.status='succeeded';f.state.commits.push({taskId:'T1',commit:oid('c')});assert.equal(reconcile(f).decision,'hold');assert.equal(prepare(f).decision,'hold');});
 test('acceptance cannot be repeated and failed check history requires its successful current recheck',()=>{const f=accepted();f.request=fixture().request;assert.equal(accept(f).decision,'hold');const g=fixture();g.state.checks.unshift({...g.state.checks[0],id:'failed',status:'failed'});assert.equal(accept(g).decision,'allow');g.state.checks.push({...g.state.checks[0],id:'failed-again'});assert.equal(accept(g).decision,'hold');});
-test('durable acceptance and reconciliation update target only from verified observed Git result',async t=>{
+for(const revised of [false,true])test(revised?'durable commit observes the task approval lineage and stores its document hashes':'durable acceptance and reconciliation update target only from verified observed Git result',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');
  const {initializeCooperativeWorkflow}=await import('../../lib/runtime/bootstrap.mjs'),{runCooperativeCommand}=await import('../../lib/runtime/cooperative.mjs'),{workflowStatePath}=await import('../../lib/runtime/scope.mjs');
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-acceptance-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));const cwd=path.join(root,'workspace'),common=path.join(root,'common');await fs.mkdir(cwd);await fs.mkdir(common);
- let target={realpath:cwd,gitCommonDir:common,gitDir:common,head:oid('a'),branch:'main'};const f=fixture(),actor=f.request.actor;
+ let target={realpath:cwd,gitCommonDir:common,gitDir:common,head:oid('a'),branch:'main'};const f=revised?revisedAcceptanceFixture():fixture(),actor=f.request.actor;
  let git={...f.gitEvidence,target},changes=f.evidence.changes;
- const args={cwd,workflowId:'acceptance',observe:async()=>target,readCommitGit:async()=>git,readChanges:async()=>changes};
+ const observedDocuments=[];
+ const args={cwd,workflowId:'acceptance',observe:async()=>target,readCommitGit:async options=>{observedDocuments.push(options.documents);return git;},readChanges:async()=>changes};
  await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'target',contentHash:hash('a')}}});
  const file=await workflowStatePath(target,'acceptance'),state=JSON.parse(await fs.readFile(file));
- for(const key of ['tasks','records','assignments','checks'])state[key]=f.state[key];state.tasks[0].paths=[path.join(cwd,'code.mjs')];state.tasks[0].requiredChecks[0].cwd=cwd;state.checks[0].descriptor=state.tasks[0].requiredChecks[0];state.records[0].actor=actor;
+ for(const key of ['tasks','records','assignments','checks'])state[key]=f.state[key];state.tasks[0].paths=git.stagedPaths.map(file=>path.join(cwd,file));state.tasks[0].requiredChecks[0].cwd=cwd;state.checks[0].descriptor=state.tasks[0].requiredChecks[0];
+ for(const record of state.records){record.actor=actor;for(const doc of record.data.documents??[])doc.path=path.join(cwd,doc.gitPath);}
  await fs.writeFile(file,JSON.stringify(state));let revision=0;
  const invoke=async(command,input)=>{const out=await runCooperativeCommand({...args,command,input:{requestId:'r'+revision,expectedRevision:revision,actor,...input}});revision=out.revision;return out;};
  assert.equal((await invoke('prepare',{operation:'accept',taskId:'T1',arguments:f.request.arguments})).decision,'allow');
  let stored=JSON.parse(await fs.readFile(file));assert.equal(stored.tasks[0].status,'accepted');assert.equal(stored.intents.length,0);assert.equal(stored.commits.length,0);
  assert.equal((await invoke('prepare',{operation:'commit',taskId:'T1',arguments:{acceptanceId:'r0'}})).decision,'allow');
- target={...target,head:oid('c')};git={...git,target,indexTree:oid('b'),stagedPaths:[],commit:{commit:oid('c'),parent:oid('a'),tree:oid('b'),paths:['code.mjs'],head:oid('c')}};
+ target={...target,head:oid('c')};git={...git,target,indexTree:oid('b'),stagedPaths:[],commit:{commit:oid('c'),parent:oid('a'),tree:oid('b'),paths:git.stagedPaths,head:oid('c')}};
+ if(revised){delete git.indexDocuments;git.committedDocuments=[{gitPath:'plan.md',contentHash:V2P}];}
  const result={status:'succeeded',messageRef:'actual commit',data:{commit:oid('c')}};
  assert.equal((await invoke('reconcile',{intentId:'r1',actor:{id:'implementer',role:'implementer'},result})).decision,'hold');
  assert.equal(JSON.parse(await fs.readFile(file)).target.head,oid('a'));
@@ -69,8 +164,29 @@ test('durable acceptance and reconciliation update target only from verified obs
  assert.equal((await invoke('reconcile',{intentId:'r1',result})).decision,'allow');
  stored=JSON.parse(await fs.readFile(file));assert.equal(stored.target.head,oid('c'));assert.equal(stored.tasks[0].status,'committed');assert.equal(stored.commits.length,1);assert.equal(stored.commitObservations.length,3);assert.equal(stored.targetHistory.at(-1).target.head,oid('a'));
  assert.equal(stored.intents.find(i=>i.requestId==='r1').status,'succeeded');
- assert.equal((await runCooperativeCommand({...args,command:'status'})).decision,'allow');
+ const status=await runCooperativeCommand({...args,command:'status',readGit:async()=>({documents:[{gitPath:'plan.md',headHash:V2P}]})});
+ assert.equal(status.decision,'allow');
  assert.equal((await invoke('reconcile',{intentId:'r1',result})).decision,'hold');stored=JSON.parse(await fs.readFile(file));assert.equal(stored.commits.length,1);
+ assert.deepEqual(observedDocuments,Array(6).fill(revised?[{gitPath:'plan.md',commit:oid('e'),approvedHash:V2,copyPath:'/repo/.git/arc/v2.md'}]:undefined));
+ if(revised){
+  assert.deepEqual(stored.commits[0].documents,[{gitPath:'plan.md',contentHash:V2P,approvedHash:V2,approvalRequestId:'approval:v2'}]);
+  assert.deepEqual(status.pendingRevisions,[]);
+ }else{
+  const {validateCooperativeState}=await import('../../lib/runtime/cooperative-schema.mjs');
+  await t.test('stored document evidence fields validate their entries when present',()=>{
+   const valid={gitPath:'plan.md',approvedHash:V1,approvalRequestId:null};
+   const state=structuredClone(stored);
+   state.acceptances[0].documentEvidence=[{...valid,stagedHash:V2P}];
+   state.commits[0].documents=[{...valid,contentHash:V2P}];
+   assert.doesNotThrow(()=>validateCooperativeState(state));
+   const malformedAcceptance=structuredClone(state);
+   malformedAcceptance.acceptances[0].documentEvidence[0].stagedHash='invalid';
+   assert.throws(()=>validateCooperativeState(malformedAcceptance),/document evidence/);
+   const malformedCommit=structuredClone(state);
+   malformedCommit.commits[0].documents[0].approvalRequestId=42;
+   assert.throws(()=>validateCooperativeState(malformedCommit),/commit documents/);
+  });
+ }
 });
 test('historical Tester for an observed committed task does not become an active pending-task failure',async()=>{
  const {evaluateCooperative}=await import('../../lib/runtime/evaluate.mjs'),{cooperativeVersions}=await import('../../lib/runtime/bootstrap.mjs');

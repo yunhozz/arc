@@ -3,6 +3,7 @@ import {fingerprintRequest} from './store.mjs';
 import {validateGitPreflight,validateGitCommitResult} from './git-evidence.mjs';
 import {within} from './scope.mjs';
 import {canonicalCooperativeRole} from './operations.mjs';
+import {documentLineage,pendingDocumentRevisions} from './assignment.mjs';
 const reconciliations=new WeakMap();
 export function verifiedCooperativeReconciliation(decision,state){const proof=reconciliations.get(decision);return !!proof&&proof.before===fingerprintRequest(state)&&proof.after===fingerprintRequest(decision.proposedTransition);}
 const completed=(state,id)=>state.tasks?.some(t=>t.id===id&&t.status==='committed'&&!t.invalidated)&&state.commits?.some(c=>c.taskId===id&&c.observationSource==='local-git'&&state.intents.some(i=>i.operation==='commit'&&i.requestId===c.requestId&&i.taskId===id&&i.status==='succeeded'));
@@ -16,6 +17,10 @@ const base=state=>({expectedRevision:state?.revision??0,coverage:{enforcement:'c
 const hold=(state,reason)=>({...base(state),decision:'hold',ruleIds:['cooperative.acceptance'],reason});
 const allow=(state,transition)=>({...base(state),decision:'allow',ruleIds:['cooperative.acceptance'],proposedTransition:transition});
 const approval=(state,id)=>state.records.filter(r=>r.kind==='approval'&&(!r.data.affectedTaskIds||r.data.affectedTaskIds.includes(id))).at(-1);
+function taskDocumentLineage(state,task){
+ const documents=approval(state,task.id)?.data.documents;
+ return Array.isArray(documents)?documentLineage({state,documents}):null;
+}
 function authorized(state,task){const a=approval(state,task?.id);return state.mode==='plan'&&task&&!task.invalidated&&a?.source==='operator-attested'&&a.targetVersion===state.targetVersion&&task.targetVersion===state.targetVersion&&task.scopeVersion===a.scopeVersion&&task.approvalRef===a.messageRef&&task.approvalVersion===a.data.approvalVersion&&task.documentVersion===a.data.documentVersion;}
 function checkEvidence(state,task,a,changes){
  if(!same(a.criteria,task.criteria)||!task.criteria.length||!list(a.checkIds)||!list(a.findingIds)||a.changeFingerprint!==changes?.tasks?.[task.id])return false;
@@ -39,7 +44,23 @@ export function evaluateCooperativeAcceptance({state,request,evidence}={}){
  const descriptor={kind:'task',parent:state.target.head,indexTree:g?.indexTree,fingerprint:g?.stagedFingerprint,paths:g?.stagedPaths};
  const invalid=validateGitPreflight({target:state.target,descriptor,scope:task.paths,gitEvidence:g});
  if(invalid||dirtyOtherTask(state,task,g))return hold(state,invalid??'Index includes another task changes');
- return allow(state,{acceptance:{...structuredClone(a),id:request.requestId,taskId:task.id,actor:structuredClone(request.actor),source:'operator-attested',descriptor:structuredClone(descriptor),taskFingerprint:fingerprintRequest({...task,status:'pending'}),approval:structuredClone(approval(state,task.id)),target:structuredClone(state.target),versions:structuredClone(state.versions)}});
+ const acceptance={...structuredClone(a),id:request.requestId,taskId:task.id,actor:structuredClone(request.actor),source:'operator-attested',descriptor:structuredClone(descriptor),taskFingerprint:fingerprintRequest({...task,status:'pending'}),approval:structuredClone(approval(state,task.id)),target:structuredClone(state.target),versions:structuredClone(state.versions)};
+ const lineage=taskDocumentLineage(state,task);
+ if(lineage?.documents.some(d=>d.revisions.length)){
+  const index=new Map((g.indexDocuments??[]).map(d=>[d.gitPath,d]));
+  const headHashes=Object.fromEntries((g.indexDocuments??[]).map(d=>[d.gitPath,d.headHash]));
+  const pending=pendingDocumentRevisions({state,lineage,headHashes});
+  const pendingPaths=new Set(pending.map(d=>d.gitPath));
+  const owned=lineage.documents.filter(d=>pendingPaths.has(d.gitPath)&&task.paths.some(base=>within(base,d.path)));
+  if(!owned.length&&pending.some(d=>d.affectedTaskIds.includes(task.id)))return hold(state,'Affected task must include every pending approved document revision in its paths');
+  if(owned.length&&(owned.length!==pending.length||owned.some(d=>!g.stagedPaths.includes(d.gitPath))))return hold(state,'Pending approved document revisions must be committed together');
+  const staged=lineage.documents.filter(d=>g.stagedPaths.includes(d.gitPath));
+  if(staged.some(d=>index.get(d.gitPath)?.regular!==true))return hold(state,'Staged approved documents must be regular files');
+  if(staged.some(d=>index.get(d.gitPath).copyValid!==true))return hold(state,'Approved revision copy is missing or does not match its approved hash');
+  if(staged.some(d=>index.get(d.gitPath).progressOnly!==true))return hold(state,'Staged approved documents differ from the approved content beyond progress records');
+  if(staged.length)acceptance.documentEvidence=staged.map(({gitPath,approvedHash,approvalRequestId})=>({gitPath,stagedHash:index.get(gitPath).stagedHash,approvedHash,approvalRequestId}));
+ }
+ return allow(state,{acceptance});
 }
 /** Prepares a durable intent; never stages or executes a commit. */
 export function prepareCooperativeCommit({state,request,gitEvidence,evidence}={}){
@@ -47,6 +68,10 @@ export function prepareCooperativeCommit({state,request,gitEvidence,evidence}={}
  if(request?.expectedRevision!==state?.revision||request.actor?.role!=='orchestrator'||!fields(request.arguments,['acceptanceId'])||task?.status!=='accepted'||!freshAcceptance(state,task,a,evidence?.changes)||state.commits.some(c=>c.taskId===task.id)||state.intents.some(i=>i.operation==='commit'&&i.taskId===task.id&&['prepared','unknown','mismatch'].includes(i.status)))return hold(state,'Exact current acceptance and no prior task commit or unresolved commit required');
  const invalid=validateGitPreflight({target:state.target,descriptor:a.descriptor,scope:task.paths,gitEvidence});
  if(invalid||dirtyOtherTask(state,task,gitEvidence))return hold(state,invalid??'Index includes another task changes');
+ if(a.documentEvidence){
+  const lineage=taskDocumentLineage(state,task);
+  if(a.documentEvidence.some(e=>!lineage?.documents.some(d=>d.gitPath===e.gitPath&&d.approvedHash===e.approvedHash&&d.approvalRequestId===e.approvalRequestId)))return hold(state,'Acceptance no longer matches the current approved documents');
+ }
  const expected={parent:a.descriptor.parent,tree:a.descriptor.indexTree,paths:[...a.descriptor.paths],fingerprint:a.descriptor.fingerprint,remainingPaths:[...new Set([...gitEvidence.workingPaths,...gitEvidence.untrackedPaths])].sort()};
  return allow(state,{intent:{requestId:request.requestId,operation:'commit',taskId:task.id,status:'prepared',acceptanceId:a.id,acceptanceFingerprint:fingerprintRequest(a),expected,target:structuredClone(state.target),versions:structuredClone(state.versions),fingerprint:fingerprintRequest(request),source:'operator-attested'}});
 }
@@ -64,6 +89,8 @@ export function reconcileCooperativeCommit({state,intent,result,gitEvidence}={})
  const actual={...g.commit,target:g.target,remainingPaths:[...new Set([...g.workingPaths??[],...g.untrackedPaths??[]])].sort()};
  const invalid=validateGitCommitResult({target:state.target,expected:intent.expected,result:actual,scope:task.paths});
  if(invalid)return reject(invalid);
+ if(a.documentEvidence?.some(e=>!g.committedDocuments?.some(d=>d.gitPath===e.gitPath&&d.contentHash===e.stagedHash)))return reject('Committed approved documents differ from the accepted content');
  transition.result.status='succeeded';transition.commit={...actual,taskId:task.id,requestId:intent.requestId,acceptanceId:a.id,source:'operator-attested',observationSource:'local-git',fingerprint:a.changeFingerprint};transition.target=structuredClone(g.target);
+ if(a.documentEvidence)transition.commit.documents=a.documentEvidence.map(({gitPath,stagedHash,approvedHash,approvalRequestId})=>({gitPath,contentHash:stagedHash,approvedHash,approvalRequestId}));
  const decision=allow(state,transition);reconciliations.set(decision,{before:fingerprintRequest(state),after:fingerprintRequest(transition)});return decision;
 }
