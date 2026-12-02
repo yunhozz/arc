@@ -13,7 +13,7 @@ import {createDispatchIndex} from '../../lib/watch/dispatch.mjs';
 import * as anchorStore from '../../lib/watch/anchor-store.mjs';
 const {resolveDispatchStore} = anchorStore;
 import {GIT_ALLOWED} from '../../lib/watch/git.mjs';
-import {WATCH_KINDS} from '../../lib/watch/model.mjs';
+import {WATCH_KINDS, WATCH_LIMITS} from '../../lib/watch/model.mjs';
 import {createPlatformRegistry, DEFAULT_PLATFORM_REGISTRY} from '../../lib/runtime/platform-registry.mjs';
 import {ZETA_RUNTIME} from './fixtures/platforms/zeta.mjs';
 
@@ -864,6 +864,115 @@ test('Claude Orchestrator badge starts at the exact ARC skill event in startup h
 const codexSkill = file => ({timestamp:iso(TIME),type:'event_msg',payload:{type:'item_completed',item:{
   type:'CommandExecution',exit_code:0,parsed_cmd:[{type:'read',path:file}],
 }}});
+
+const historyPadding = {type:'padding',text:'x'.repeat(WATCH_LIMITS.historyBytes)};
+const claudeText = text => ({type:'assistant',timestamp:iso(TIME),message:{content:[{type:'text',text}]}});
+const claudeSkill = skill => ({type:'assistant',timestamp:iso(TIME),message:{content:[
+  {type:'tool_use',name:'Skill',input:{skill}},
+]}});
+
+test('Claude recovers a pre-window slash skill invocation for startup history and live output', async t => {
+  const s=setup(t,{verbose:true}), id='long-claude';
+  const file=s.cl(id,[cm(id,s.cwd),{...claudeText('old reply'),message:{...claudeText('old reply').message,model:'old-model'}},
+    cm(id,s.cwd,'<command-name>/arc</command-name>'),
+    {...cm(id,s.cwd,'Base directory for this skill:'),isMeta:true},historyPadding,claudeText('history reply'),
+  ]);
+  const history=content(await s.w.start());
+  assert.ok(!history.some(e=>e.text==='old reply' || e.skill==='arc' || e.kind==='settings'));
+  const reply=history.find(e=>e.text==='history reply');
+  assert.equal(reply?.role,'orchestrator');
+  assert.equal(reply.headerModel,undefined);
+  assert.match(lines([reply])[0],/AGENT    ORCHESTRATOR\n/);
+  s.append(file,[claudeText('live reply')]);
+  assert.equal(content(await s.w.tick()).find(e=>e.text==='live reply')?.role,'orchestrator');
+});
+
+test('Codex recovers a pre-window ARC read for startup history and live output', async t => {
+  const s=setup(t);
+  const roots={type:'world_state',payload:{state:{host_skills:{body:`r0 = ${s.h.root}`}}}};
+  const skill=codexSkill(path.join(s.h.root,'arc','SKILL.md'));
+  const file=s.c('long-codex',[roots,skill,historyPadding,msg('history reply',TIME,'AgentMessage')]);
+  const history=content(await s.w.start());
+  assert.ok(!history.some(e=>e.skill==='arc'));
+  assert.equal(history.find(e=>e.text==='history reply')?.role,'orchestrator');
+  s.append(file,[msg('live reply',TIME,'AgentMessage')]);
+  assert.equal(content(await s.w.tick()).find(e=>e.text==='live reply')?.role,'orchestrator');
+});
+
+function trackPreWindowReads(t, file, error) {
+  const start=fs.statSync(file).size-WATCH_LIMITS.historyBytes;
+  const reads=[], open=fsp.open;
+  t.mock.method(fsp,'open',async function(filePath,...args) {
+    const handle=await open.call(this,filePath,...args);
+    if (filePath!==file) return handle;
+    const read=handle.read.bind(handle);
+    let replayWindowRead=false;
+    t.mock.method(handle,'read',async (buffer,offset,length,position)=>{
+      // Only the attach handle reads the replay window before reading the prefix.
+      if (!replayWindowRead) {
+        replayWindowRead=position===start && length===WATCH_LIMITS.historyBytes;
+        return read(buffer,offset,length,position);
+      }
+      const entry={position,bytesRead:0};
+      reads.push(entry);
+      if (error) throw error;
+      const result=await read(buffer,offset,length,position);
+      entry.bytesRead=result.bytesRead;
+      return result;
+    });
+    return handle;
+  });
+  return {reads,start};
+}
+
+test('a coded pre-window read error is silent and the session still streams without an Orchestrator role', async t => {
+  const s=setup(t,{verbose:true}), id='scan';
+  const file=s.cl(id,[cm(id,s.cwd),claudeSkill('arc'),historyPadding,claudeText('history reply')]);
+  const {reads}=trackPreWindowReads(t,file,Object.assign(new Error('injected read failure'),{code:'EIO'}));
+  const history=await s.w.start();
+  assert.deepEqual(reads,[{position:0,bytesRead:0}]);
+  assert.ok(!notices(history).some(text=>text.includes('session file unreadable')));
+  assert.deepEqual(content(history).filter(e=>e.kind==='agent').map(e=>[e.text,e.role]),[['history reply',undefined]]);
+
+  s.append(file,[claudeText('live reply')]);
+  assert.deepEqual(content(await s.w.tick()).filter(e=>e.kind==='agent').map(e=>[e.text,e.role]),[['live reply',undefined]]);
+});
+
+test('a pre-window read error without a code reaches the verbose attach diagnostic', async t => {
+  const s=setup(t,{verbose:true}), id='scan';
+  const file=s.cl(id,[cm(id,s.cwd),claudeSkill('arc'),historyPadding,claudeText('history reply')]);
+  const {reads}=trackPreWindowReads(t,file,new Error('injected read failure'));
+  const history=await s.w.start();
+  assert.deepEqual(reads,[{position:0,bytesRead:0}]);
+  assert.ok(notices(history).includes('session file unreadable: scan (error)'));
+  assert.ok(!content(history).some(e=>e.sessionId===id));
+});
+
+test('pre-window recovery stops reading after the first ARC match', async t => {
+  const s=setup(t), id='scan';
+  const file=s.cl(id,[cm(id,s.cwd),claudeSkill('arc'),historyPadding,historyPadding,historyPadding,claudeText('history reply')]);
+  const {reads,start}=trackPreWindowReads(t,file);
+  const history=content(await s.w.start());
+  assert.equal(history.find(e=>e.text==='history reply')?.role,'orchestrator');
+  const bytesRead=reads.reduce((sum,entry)=>sum+entry.bytesRead,0);
+  assert.equal(reads[0]?.position,0);
+  assert.ok(bytesRead>0 && bytesRead<start,`read ${bytesRead} bytes before a ${start}-byte boundary`);
+});
+
+test('pre-window recovery ignores plugin, oversized and child skill records and stops before the replay window', async t => {
+  const s=setup(t), id='long-parent';
+  s.cl(id,[cm(id,s.cwd),claudeSkill('plugin:arc'),{...claudeSkill('arc'),padding:'x'.repeat(WATCH_LIMITS.maxLineBytes)},
+    historyPadding,claudeText('before replayed ARC'),claudeSkill('arc'),claudeText('after replayed ARC'),
+  ],{subagents:[{agentId:'child',meta:{agentType:'arc_tester'},lines:[
+    cm('child',s.cwd),claudeSkill('arc'),historyPadding,claudeText('child reply'),
+  ]}]});
+  const history=content(await s.w.start());
+  for (const [text,role] of [['before replayed ARC',undefined],['after replayed ARC','orchestrator'],['child reply','tester']]) {
+    const reply=history.find(e=>e.text===text);
+    assert.ok(reply,text);
+    assert.equal(reply.role,role,text);
+  }
+});
 
 test('Codex Orchestrator role starts on live ARC reads and uses only observed headers', async t => {
   const s=setup(t,{modelSettings:{standalone:{codex:{arc_orchestrator:{model:'configured-model',effort:'low'}}}}});
