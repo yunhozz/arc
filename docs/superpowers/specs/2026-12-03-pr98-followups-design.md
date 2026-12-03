@@ -1,7 +1,7 @@
 # PR #98 후속 조치와 실행 시간 오기재 방지 설계
 
 - 날짜: 2026-12-03
-- 상태: v1. Orchestrator 검토와 builder check 완료, spec 승인 대기.
+- 상태: v3 승인(`user:2026-12-03:revision-approval-v3`). 개정 내용은 문서 끝의 개정 이력을 본다.
 - 소스와 실행 대상: `/Users/yunho/Desktop/project/arc`, 브랜치 `feat/playwright-chromium-service`, HEAD `520b6a631438f3514803b57209f59ea79a4f32f3`. 현재 checkout의 현재 브랜치를 그대로 쓴다.
 - 경로·깊이: Architectural(A2), 위험 높음, spec 1개 + plan 1개, 각각 승인
 - 짝 plan: `docs/superpowers/plans/2026-12-03-pr98-followups.md`
@@ -642,3 +642,4 @@ RP-958의 text:
 |---|---|---|---|---|
 | v1 | 2026-12-03T19:12:39+09:00 | 최초 승인 | T1–T6 | 최초 승인본 |
 | v2 | 2026-12-03T20:27:13+09:00 | contract | T4, T5, T6 | T2와 T3가 바꾼 `evaluate.mjs`의 고정 해시 갱신이 파일 범위에서 빠져 있었다. R11의 `unresolved-intent` 문구를 동작 변경 없이 명확히 했다. |
+| v3 | 2026-12-03T21:28:17+09:00 | mechanical | 없음 | 최종 Reviewer nit: 머리말 상태 줄이 v1 승인 대기로 남아 개정 이력과 달랐다. 동작과 범위는 바뀌지 않는다. |

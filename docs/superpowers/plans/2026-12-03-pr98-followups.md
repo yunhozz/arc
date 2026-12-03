@@ -847,13 +847,13 @@ node --test --test-timeout=300000 tests/node/legacy-profile-cleanup.test.mjs
 
 ## 최종 검증 (T1–T6 수용·커밋 뒤)
 
-- [ ] **F1 (Orchestrator):** 호스트에서 저장소 관례상 Orchestrator용인 Git 통합 테스트를 실행하고 출력과 종료 코드를 F2 Tester에 전달한다. 임시 저장소만 쓰는지 출력과 `git status --short`로 확인한다.
+- [x] **F1 (Orchestrator):** 호스트에서 저장소 관례상 Orchestrator용인 Git 통합 테스트를 실행하고 출력과 종료 코드를 F2 Tester에 전달한다. 임시 저장소만 쓰는지 출력과 `git status --short`로 확인한다.
 
 ```text
 ARC_RUN_GIT_INTEGRATION=1 node --test --test-timeout=300000 tests/node/runtime-workflow.integration.test.mjs tests/node/runtime-git.integration.test.mjs tests/node/runtime-target-preparation.integration.test.mjs
 ```
 
-- [ ] **F2 (fresh Tester, `mode: final`):** 아래 F2-A–F2-F를 실행하고 AC1–AC20을 판정한다. Tester의 명령당 제한은 위 표를 따른다.
+- [x] **F2 (fresh Tester, `mode: final`):** 아래 F2-A–F2-F를 실행하고 AC1–AC20을 판정한다. Tester의 명령당 제한은 위 표를 따른다.
 
 **F2-A 모든 계약 테스트**
 
@@ -940,13 +940,14 @@ node --test --test-timeout=300000 --test-concurrency=1 tests/node/role-bridge-ru
 | `baselineHash`, 복제본 | T1–T3 | F2-A, F2-B |
 | golden, MANIFEST | T1–T4 | F2-A, F2-B |
 
-- [ ] **F3 (Implementer → Tester, 필요할 때):** F1·F2의 새 실패는 최종 Reviewer 시작 전에 Implementer가 고치고 Tester가 재확인한다. 기준 실패와 새 실패를 구분하고, 간헐 실패 후보와 판정 불가 범위를 모두 처리한다.
-- [ ] **F4 (native Reviewer, 1회):** final Tester 작업이 끝난 뒤 H0 문서 커밋 이후의 전체 변경을 독립 검토한다.
+- [x] **F3 (Implementer → Tester, 필요할 때):** F1·F2의 새 실패는 최종 Reviewer 시작 전에 Implementer가 고치고 Tester가 재확인한다. 기준 실패와 새 실패를 구분하고, 간헐 실패 후보와 판정 불가 범위를 모두 처리한다.
+- [x] **F4 (native Reviewer, 1회):** final Tester 작업이 끝난 뒤 H0 문서 커밋 이후의 전체 변경을 독립 검토한다.
   - 전환 뒤 낡은 검사나 수용이 살아남는 경로
   - 폐기로 독립성 검사를 피하는 경로
   - `invalidFields`와 새 응답의 정보 노출
   - 커밋된 증거와 F3의 보존
-- [ ] **F5 (필요할 때):** Reviewer 발견은 Implementer → Reviewer 재확인으로 해결하고 Tester를 다시 배정하지 않는다. 수정은 재확인까지 커밋하지 않고, 해결 뒤 후속 커밋 1개로 만든다.
+- [x] **F5 (필요할 때):** Reviewer 발견은 Implementer → Reviewer 재확인으로 해결하고 Tester를 다시 배정하지 않는다. 수정은 재확인까지 커밋하지 않고, 해결 뒤 후속 커밋 1개로 만든다.
+  - 진행 기록(2026-12-03): F1 host 55/0/0. F2 final Tester db2fd83c: AC1–AC20 proven, 새 실패 0, sandbox 차단 12개는 사용자 선택으로 host 실행해 통과, 간헐 후보 1건(role-bridge-run 인증 상태 확인 미완료, 격리 3회 통과). F3 불필요. F4 Reviewer APPROVE(finding 0, nit 1). F5 nit는 사용자 승인으로 spec v3(mechanical)에서 고침.
 - [ ] **F6 (Orchestrator):** 전체 수용을 판단한다. 설치본 갱신과 push를 하지 않았다는 점, 이 브랜치 런타임의 실제 디스패치와 AC9 Claude가 미검증이라는 점, R25 병렬 부하의 `unverified`를 보고한다.
 
 **최종 보류 조건:** 필수 검사, Tester 새 실패, Reviewer 발견 중 하나라도 해결되지 않으면 완료로 보고하지 않는다.
