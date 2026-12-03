@@ -1,6 +1,6 @@
 # routing 명령 `--workflow` 선택화와 옵션 오류 정확화 설계
 
-상태: 승인됨 (사용자 2026-12-03, 승인본 SHA-256 `71e8044e…c5c3`) · plan 단계 개정(R1: 설치 레이아웃 golden 추가), 개정 승인 대기
+상태: 승인됨 (사용자 2026-12-03, 승인본 SHA-256 `71e8044e…c5c3`) · plan 단계 개정 R1(설치 레이아웃 golden 추가, plan과 함께 승인됨) · 실행 중 개정 R2(런타임 해시 고정 테스트 추가, 사용자 승인 2026-12-03)
 수준: Architectural (A2: CLI 공개 인터페이스 변경)
 대상: `/Users/yunho/Desktop/project/arc`, 브랜치 `feat/playwright-chromium-service`, 기준 HEAD `ad4405f5`
 계획 문서: `docs/superpowers/plans/2026-12-03-routing-command-options.md` (Planner 작성 예정)
@@ -161,6 +161,7 @@ pin된 두 문장은 한 글자도 바꾸지 않습니다.
   - `shared/skill/references/coordination-common.md`(244행)
   - `shared/skill/runtime/command.mjs`(270행)
 - `tests/node/fixtures/installed-layout-golden.json`은 설치 레이아웃 16개마다 `skills/arc/runtime/command.mjs`와 `skills/arc/references/coordination-common.md`의 해시를 고정합니다. 그래서 `node tests/node/fixtures/installed-layout.mjs --diff`로 바뀐 줄이 두 파일 항목뿐인지 확인한 뒤 `--write`로 다시 생성합니다. 이 golden 파일은 `MANIFEST.sha256` 대상이 아닙니다.
+- `tests/node/runtime-versions.test.mjs:11`의 `baselineHash`는 협조 런타임 모듈 전체(`COOPERATIVE_RUNTIME_MODULES` 순서)를 이어 붙인 바이트의 SHA-256을 고정합니다. 따라서 `command.mjs`를 바꾸면 이 한 줄을 새 해시로 바꿉니다. `historicalRuntimeHash`, `previousRuntimeHash`, 런타임 라벨 `cooperative-9`는 바꾸지 않습니다(R2).
 
 ## 5. 파일·계약 변경/무변경
 
@@ -172,6 +173,7 @@ pin된 두 문장은 한 글자도 바꾸지 않습니다.
 | `shared/skill/runtime/command.mjs` | 생성 사본 재생성(4.7) |
 | `MANIFEST.sha256` | 해시 재생성(4.7) |
 | `tests/node/fixtures/installed-layout-golden.json` | 설치 레이아웃 해시 golden 재생성(4.7, R1) |
+| `tests/node/runtime-versions.test.mjs` | 11행 `baselineHash`를 새 런타임 해시로 변경(4.7, R2) |
 | `shared/skill/references/coordination-common.md` | 94행 단락과 100행에 문장 추가(4.6) |
 | `docs/harness-operation.md` | 134행 문장 추가, 431행 명령 예시와 문장 변경(4.6) |
 | `docs/harness-operation-ko.md` | 같은 위치의 한글판(4.6) |
@@ -383,5 +385,11 @@ pin된 두 문장은 한 글자도 바꾸지 않습니다.
 - 기각: 무변경. 이 golden은 바뀌는 두 파일의 해시를 고정하므로, 다시 생성하지 않으면 AC8의 `npm test`가 실패합니다.
 - 이유: Planner가 처음 찾아냈고 Orchestrator가 확인했습니다(각 16항목). 같은 확인에서 `plan.test.mjs`는 영향이 없음을 실험으로 밝혔습니다.
 - 영향: 4.7, 5절. 새 제품 결정은 아니며, 생성물 목록만 바뀝니다.
+
+**R2. 런타임 해시 고정 테스트 추가 (실행 중 개정, 사용자 승인 2026-12-03)**
+- 결정: `tests/node/runtime-versions.test.mjs`를 변경 목록과 4.7에 추가하고, 11행 `baselineHash`만 새 값으로 바꿉니다.
+- 기각: 무변경. 이 테스트는 런타임 모듈 전체의 해시를 고정하므로, 바꾸지 않으면 AC8의 `npm test`가 실패합니다. 최종 Tester가 `ad4405f5` 기준선과 비교해 이번 변경 때문에 생긴 실패 3건으로 확인했습니다.
+- 이유: spec 단계의 소비자 검토가 이 파일을 놓쳤습니다. 이전 런타임 변경(`c97fa710` 등)도 같은 줄만 바꿨습니다.
+- 영향: 4.7, 5절, plan 후속 task T3. 새 제품 결정은 아닙니다.
 
 builder check: 수행했습니다(2026-12-03, Orchestrator). 공유 CLI 계약과 문서가 여러 부분에 걸쳐 있기 때문입니다. 사용자 결정이 필요한 항목은 남지 않았고, BC1(문서 반영)과 BC2(minor)를 기록했습니다.

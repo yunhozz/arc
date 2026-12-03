@@ -16,6 +16,7 @@
 **Spec:** `docs/superpowers/specs/2026-12-03-routing-command-options-design.md`
 - 사용자가 2026-12-03에 SHA-256 `71e8044e21b3a96035392a7063f457ac915fb97dce3091467dbb2cd82bc5c5c3` 버전을 승인했습니다.
 - plan 단계에서 개정 R1(installed-layout golden 추가)이 생겼고, 이 개정은 plan 승인 요청에 함께 붙여 승인받습니다.
+- 실행 중 개정 R2(런타임 해시 고정 테스트 `runtime-versions.test.mjs` 추가, 후속 task T3)는 최종 Tester가 찾아냈고, 사용자가 2026-12-03에 승인했습니다.
 
 **대상:** `/Users/yunho/Desktop/project/arc`, 브랜치 `feat/playwright-chromium-service`, 기준 HEAD `ad4405f5`. 사용자가 "현재 checkout"을 명시적으로 선택했습니다.
 
@@ -397,12 +398,58 @@ docs(references): routing 명령의 --workflow 선택과 옵션 오류 안내 �
 
 ---
 
+### Task T3: 런타임 해시 고정 테스트 갱신 (실행 중 개정 R2)
+
+**목표와 범위:** spec 4.7의 R2 항목을 반영합니다. `tests/node/runtime-versions.test.mjs:11`의 `baselineHash`만 현재 런타임 해시로 바꿉니다.
+
+**Files:**
+- Modify: `tests/node/runtime-versions.test.mjs`(11행 한 줄)
+
+**Implementer allowedPaths(worktree 기준 상대경로):** `tests/node/runtime-versions.test.mjs`
+
+**선행 task:** T1, T2(둘 다 커밋 완료). 최종 Tester(mode: final) 첫 실행에서 나온 실패 3건을 해소하는 task입니다.
+
+**고정할 값**
+- 새 `baselineHash`는 `sha256:2df09f7c417ec517054df8047b0ca96383eed1f69a4ef286c6b287922a8267c8`입니다. 최종 Tester가 관찰한 실제 해시입니다.
+- Implementer는 이 값을 테스트 자신의 계산 결과로 다시 확인합니다. 값이 다르면 바꾸지 말고 멈춘 뒤 보고합니다.
+- `historicalRuntimeHash`, `previousRuntimeHash`, `'cooperative-9'`는 바꾸지 않습니다.
+
+- [x] **Step 1: 실패 확인**
+
+Run: `node --test tests/node/runtime-versions.test.mjs`
+
+Expected: 다음 3건이 해시 불일치로 FAIL합니다.
+- `lib/runtime/ freezes …`
+- `shared/skill/runtime/ freezes …`
+- `install-only inventory additions …`
+
+- [x] **Step 2: 11행 수정**
+
+- [x] **Step 3: 통과 확인**
+
+Run: `node --test tests/node/runtime-versions.test.mjs`, `node scripts/update-manifest.mjs --check`
+
+Expected: 모두 PASS. 이 테스트 파일은 `MANIFEST.sha256` 대상이 아닙니다.
+
+- [x] **Step 4: Orchestrator 수락 후 커밋**
+
+```
+test(runtime): routing 옵션 변경에 맞춰 런타임 기준 해시 갱신
+```
+
+이 커밋에는 개정된 spec과 plan(R2)도 함께 들어갑니다.
+
+**수용 기준:** AC8의 `npm test` 중 `runtime-versions` 부분
+
+**수락 전 필수 검증:** Tester(mode: task)가 새 세션에서 Step 3 명령을 다시 실행합니다.
+
 ## 의존성과 준비 기록
 
 | task | 선행 | 공유 자원 | 상태 |
 |---|---|---|---|
 | T1 | 없음 | `MANIFEST.sha256`, golden | plan 승인과 planning-document commit 뒤 ready |
 | T2 | T1 수락·커밋 | `MANIFEST.sha256`, golden | T1 완료 전에는 held(생성물 공유, 설명할 동작이 T1에 있음) |
+| T3 | T1·T2 커밋 | 없음 | R2 승인 뒤 ready |
 
 - 처음 실행할 ready batch는 T1 하나입니다. 병렬 실행은 없습니다.
 - 준비 확인: `node_modules/`와 `build/native/`가 현재 checkout에 있습니다(2026-12-03 확인). 추가 준비는 필요 없습니다.
@@ -412,6 +459,7 @@ docs(references): routing 명령의 --workflow 선택과 옵션 오류 안내 �
 1. planning-document commit: spec과 이 plan을 plan 승인 뒤에 커밋합니다. 메시지는 `docs(plan): routing 명령 옵션 정확화 spec과 plan 추가`입니다.
 2. T1 focused commit
 3. T2 focused commit
+4. T3 focused commit(개정된 spec·plan 포함)
 
 각 task의 진행 기록은 그 task의 커밋에 함께 넣습니다.
 
