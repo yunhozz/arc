@@ -518,6 +518,21 @@ test('cooperative CLI carries an approved pending plan revision in the next task
  }
 });
 
+test('cooperative CLI holds a staged plan that restores a line removed by an approved revision',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t);
+ const fixture=await pendingRevisionScenario(t,createFixture,'S-retired');
+ const {git,planPath,otherPath,recordTask}=fixture;
+ const removed='- [ ] T2\n';
+ await approveFixturePlan(fixture,'v2',2,planV2,['T2']);
+ await recordTask('T2',otherPath,['T1'],v2Approval);
+ await assignFixtureTask(fixture,'T2',otherPath,v2Approval);
+
+ await fs.writeFile(planPath,planV2+removed.replace('[ ]','[x]'));
+ await fs.writeFile(otherPath,'export const other=2;\n');
+ git('add','--','plan.md','other.mjs');
+ assertFixtureHold(await acceptFixtureTask(fixture,'T2',3),'cooperative.acceptance','Staged approved documents differ from the approved content beyond progress records');
+});
+
 test('cooperative CLI judges revision variants',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
  const createFixture=await laterAssignmentFixtures(t);
 

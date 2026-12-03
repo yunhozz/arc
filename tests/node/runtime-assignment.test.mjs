@@ -380,7 +380,16 @@ test('lineage ignores approvals of other documents',()=>{
  assert.equal(typeof api.documentLineage,'function');
  const lineage=api.documentLineage({state,documents:state.records[1].data.documents});
  assert.deepEqual(lineage.approvals,state.records.slice(0,2));
- assert.deepEqual(api.lineageRevisions(lineage),[{gitPath:'plan.md',contentHash:V2,copyPath:COPY}]);
+ assert.deepEqual(api.lineageRevisions(lineage),[{gitPath:'plan.md',contentHash:V2,copyPath:COPY,retiredCopies:[]}]);
+});
+test('lineage revisions list earlier copies as retired',()=>{
+ const {state}=pendingFixture(),COPY3='/common/arc/handoff/s/plan-revisions/plan.md.v3.md';
+ const v3=revisionRecord('v3',3,{hash:V3,affected:['T4'],copy:COPY3});
+ state.records.push(v3);
+ const lineage=api.documentLineage({state,documents:v3.data.documents});
+ assert.deepEqual(api.lineageRevisions(lineage),[{
+  gitPath:'plan.md',contentHash:V3,copyPath:COPY3,retiredCopies:[{copyPath:COPY,contentHash:V2}],
+ }]);
 });
 test('revision approval R1 precedes a Git observation error',()=>{
  const {state}=laterFixture();

@@ -577,7 +577,7 @@ test('document revision approval records and invalidates only affected tasks',as
   gitCalls++;
   assert.deepEqual(target,f.target);
   assert.deepEqual(documents,f.data.documents);
-  assert.deepEqual(revisions,[{gitPath:'plan.md',contentHash:f.revisedHash,copyPath:f.copyPath}]);
+  assert.deepEqual(revisions,[{gitPath:'plan.md',contentHash:f.revisedHash,copyPath:f.copyPath,retiredCopies:[]}]);
   return f.git;
  }}});
  assert.equal(out.decision,'allow',out.reason);
