@@ -986,9 +986,11 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const service = 'browser-cdp';
   const endpoint = {port: 41999, url: 'http://127.0.0.1:41999'};
+  const {PLAYWRIGHT_MEASURED_VERSION, PLAYWRIGHT_CHROMIUM_EXECUTABLE} = await import('../../lib/runtime/host-service.mjs');
   const access = fs.access;
   t.mock.method(fs, 'access', (filename, ...args) => {
-    if (filename === '/usr/bin/sandbox-exec' || filename === '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome') return Promise.resolve();
+    if (filename === '/usr/bin/sandbox-exec' || filename === '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ||
+        filename.endsWith(PLAYWRIGHT_CHROMIUM_EXECUTABLE)) return Promise.resolve();
     return access(filename, ...args);
   });
   let policy = policyWith();
@@ -1001,7 +1003,7 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
     policy = policyWith({toolAccessGates});
     const globalRoot = path.join(f.base, 'global-modules');
     await fs.mkdir(path.join(globalRoot, 'playwright'), {recursive: true});
-    await fs.writeFile(path.join(globalRoot, 'playwright', 'package.json'), '{"version":"1.2.3"}');
+    await fs.writeFile(path.join(globalRoot, 'playwright', 'package.json'), JSON.stringify({version: PLAYWRIGHT_MEASURED_VERSION}));
     const spawnSync = childProcess.spawnSync;
     t.mock.method(childProcess, 'spawnSync', (command, args, options) =>
       command === 'npm' && args.join(' ') === 'root -g'
@@ -1252,15 +1254,14 @@ test('multiple host services stop in reverse order before evidence and directory
 
 test('later host service start failure stops prior services in reverse order without spawning CLI', async t => {
   const {f, scratch, hostDir, events, record} = await serviceDispatch(t, {
-    fakeServices: ['browser-playwright-chromium', 'browser-playwright-firefox'], failedService: 'browser-playwright-firefox',
+    fakeServices: ['browser-playwright-chromium'], failedService: 'browser-playwright-chromium',
   });
   assert.equal(record.state, 'failed');
   assert.deepEqual(record.reasons, ['execution_failed']);
   assert.equal(record.spawned, false);
   assert.deepEqual(await records(f.codex), []);
   assert.deepEqual(events, [
-    'start service', 'start browser-playwright-chromium', 'start browser-playwright-firefox',
-    'stop browser-playwright-chromium', 'stop service', 'collect', 'remove scratch', 'remove host dir',
+    'start service', 'start browser-playwright-chromium', 'stop service', 'collect', 'remove scratch', 'remove host dir',
   ]);
   await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});

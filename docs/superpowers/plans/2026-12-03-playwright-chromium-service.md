@@ -37,25 +37,25 @@
 
 ### H0 (Orchestrator, 호스트): 기준선, 전역 설치, 버전 고정
 **선행:** 설계·plan 승인. bridge 실행 없음.
-- [ ] 1. `npm test`를 실행해 기준 실패 목록 `B0-host`와 `role-bridge-run.test.mjs` 결과를 기록한다.
-- [ ] 2. `npm install --global playwright@<X.Y.Z>`(측정 시점 안정판의 정확한 버전, `playwright-core` 아님)를 실행하고 `$(npm root -g)/playwright/package.json`의 version을 확인한다.
-- [ ] 3. 전역 바이너리로 `playwright install chromium`을 실행한다(기본 경로). `ls ~/Library/Caches/ms-playwright`로 리비전 디렉터리를 기록한다(W3).
-- [ ] 4. 기록: Playwright 버전, `node --version`, `process.execPath`와 그 설치 디렉터리가 홈 아래인지, `npm root -g` realpath, 번들 디렉터리 realpath. 이 값은 H1과 T1·T2 brief에 넣는다.
+- [x] 1. `npm test`를 실행해 기준 실패 목록 `B0-host`와 `role-bridge-run.test.mjs` 결과를 기록한다.
+- [x] 2. `npm install --global playwright@<X.Y.Z>`(측정 시점 안정판의 정확한 버전, `playwright-core` 아님)를 실행하고 `$(npm root -g)/playwright/package.json`의 version을 확인한다.
+- [x] 3. 전역 바이너리로 `playwright install chromium`을 실행한다(기본 경로). `ls ~/Library/Caches/ms-playwright`로 리비전 디렉터리를 기록한다(W3).
+- [x] 4. 기록: Playwright 버전, `node --version`, `process.execPath`와 그 설치 디렉터리가 홈 아래인지, `npm root -g` realpath, 번들 디렉터리 realpath. 이 값은 H1과 T1·T2 brief에 넣는다.
 
 **수용 기준:** 위 값이 모두 기록되어 있다. 설치 실패 시 멈추고 사용자에게 보고한다(재시도·대체 설치 없음).
 
 ### H1 (Orchestrator, 호스트): MI-B 측정 3회 (AC1, AC10 분기)
 **선행:** H0. 측정 스크립트는 scratchpad에 두고 저장소에는 두지 않는다.
-- [ ] 1. 측정용 launcher를 만든다. `node:module`·`node:path`·`node:fs`만 import하고 인자는 `<root> <name> chromium <dir>`이다. `createRequire(path.join(root,name,'package.json'))(name).chromium.launchServer({host:'127.0.0.1', port:0, headless:true, chromiumSandbox:false, proxy:{server:'127.0.0.1:9', bypass:'127.0.0.1,localhost'}})`를 호출하고 stdout 첫 줄에 `{"wsEndpoint","version"}`를 쓴다. SIGTERM 수신 시 `server.close()` 후 종료한다. 이 원문이 T1의 `PLAYWRIGHT_LAUNCHER_SOURCE` 기준본이다.
-- [ ] 2. 설계 5.2 시작 프로필로 `sandbox-exec -f <dir>/chromium.sb <execPath> <dir>/launch.mjs ...`를 `detached`, cwd=hostDir로 실행한다. `log stream`으로 거부 로그를 보며 허용을 최소화한다.
-- [ ] 3. 같은 형식으로 3회 반복하고 기준 1~5를 판정한다.
+- [x] 1. 측정용 launcher를 만든다. `node:module`·`node:path`·`node:fs`만 import하고 인자는 `<root> <name> chromium <dir>`이다. `createRequire(path.join(root,name,'package.json'))(name).chromium.launchServer({host:'127.0.0.1', port:0, headless:true, chromiumSandbox:false, proxy:{server:'127.0.0.1:9', bypass:'127.0.0.1,localhost'}})`를 호출하고 stdout 첫 줄에 `{"wsEndpoint","version"}`를 쓴다. SIGTERM 수신 시 `server.close()` 후 종료한다. 이 원문이 T1의 `PLAYWRIGHT_LAUNCHER_SOURCE` 기준본이다.
+- [x] 2. 설계 5.2 시작 프로필로 `sandbox-exec -f <dir>/chromium.sb <execPath> <dir>/launch.mjs ...`를 `detached`, cwd=hostDir로 실행한다. `log stream`으로 거부 로그를 보며 허용을 최소화한다.
+- [x] 3. 같은 형식으로 3회 반복하고 기준 1~5를 판정한다.
   1. 같은 버전의 전역 클라이언트로 `chromium.connect(wsEndpoint)`
   2. localhost 페이지와 스크린샷
   3. 기본 context와 `newContext({proxy:{server:'direct://'}})` 모두에서 example.com 실패
   4. `file://<홈 파일>`과 `~/Library` 아래 파일 실패(`/etc/hosts`는 기록만)
   5. stop(그룹 SIGTERM → `CANCEL_GRACE_MS` → SIGKILL) 뒤 launcher와 브라우저 프로세스 0개
-- [ ] 4. 확인 기록(W2, W3): 회차별 pgid 관계, 실제 실행 파일 경로, 시작 소요 시간(`probeTimeoutMs` 초과 시 범위 변경 보고), env 재정의 필요 여부(예: TMPDIR), 최종 프로필 전문, 추가한 홈 아래 허용(D-f).
-- [ ] 5. 분기
+- [x] 4. 확인 기록(W2, W3): 회차별 pgid 관계, 실제 실행 파일 경로, 시작 소요 시간(`probeTimeoutMs` 초과 시 범위 변경 보고), env 재정의 필요 여부(예: TMPDIR), 최종 프로필 전문, 추가한 홈 아래 허용(D-f).
+- [x] 5. 분기
   - **통과:** T1·T2 brief에 최종 프로필 전문, launch 옵션, `X.Y.Z`, Chromium rev, 번들 디렉터리 이름, 실행 파일 상대 경로(J3), launcher 원문, D-f 추가 허용 목록을 넣는다.
   - **기준 4가 홈 아래 추가 허용 없이는 실패:** 최소 허용을 유지하고 계속한다. 허용 목록을 T2 조건 문구에 넣는다(D-f).
   - **기준 1~3 또는 5 실패:** AC10. T1~T3과 이후 단계를 취소하고, 측정 기록을 이 plan의 `## MI-B 측정 기록` 절에 추가한 뒤 설계와 plan만 커밋한다. chromium은 `held`로 남는다.
@@ -72,7 +72,10 @@
 - `lib/runtime/host-service.mjs`
 - `shared/skill/runtime/host-service.mjs`(생성)
 - `tests/node/host-service.test.mjs`
-- `tests/node/role-bridge-run.test.mjs`(`serviceDispatch` fixture `:990-1010`만)
+- `tests/node/role-bridge-run.test.mjs`(`serviceDispatch` fixture `:990-1010`과 `later host service start failure…` 테스트 `:1255-1268`만, R1)
+- `lib/runtime/tool-access.mjs`(`checkHostServices` wiring만, R1)
+- `shared/skill/runtime/tool-access.mjs`(생성, R1)
+- `tests/node/tool-access.test.mjs`(userHome wiring 테스트 추가만, R1)
 - `tests/node/runtime-versions.test.mjs`(`baselineHash`만)
 - `MANIFEST.sha256`
 - `tests/node/fixtures/installed-layout-golden.json`
@@ -94,7 +97,7 @@
   - 시간 초과, 조기 종료, 파싱 실패, 형식 불일치, resolver null이면 기존 `stop()`(그룹 종료) 후 `execution_failed`.
   - stop 순서는 CDP와 같다. firefox/webkit은 spawn 없이 `execution_failed`.
 
-- [ ] **1 (RED):** `tests/node/host-service.test.mjs`에 추가·변경
+- [x] **1 (RED):** `tests/node/host-service.test.mjs`에 추가·변경
   - `chromium preflight holds unless sandbox-exec, global playwright, matching version and bundle executable are present`: resolver null → hold; `version:'9.9.0'` → hold; 같은 major.minor·patch만 다름 → `null`; `'x'` → hold; 번들 access ENOENT → hold; sandbox access 실패 → hold; userHome 없음 → hold; firefox/webkit은 모두 갖춰도 hold; access 호출 경로에 `path.join(home, 'Library/Caches/ms-playwright', PLAYWRIGHT_CHROMIUM_EXECUTABLE)` 포함. 기존 `:33-56` 테스트는 측정 버전과 access 주입으로 바꾸고 playwright-core 허용 단언은 유지.
   - `chromium profile matches the MI-B form`: 임시 realpath 디렉터리로 렌더링한 결과가 H1 전문과 문자열로 같다.
   - `chromium profile rejects unsafe paths and an empty bundle list`: home·data·bundle 경로에 `"`·`\`·개행 → throw, `bundleDirs:[]` → throw.
@@ -104,17 +107,20 @@
   - `chromium stop returns ok, and warning on non-ESRCH signal failure or removal failure`
   - `firefox and webkit start fail without spawning`(기존 `:178` 변경).
   - `launcher source imports only node builtins and the global package`(AC5): 모든 정적 import 지정자가 `/^node:/`; `import(`와 `'./'`·`'../'` 지정자 없음; `createRequire(path.join(root, name, 'package.json'))`와 `.chromium.launchServer(` 포함.
-- [ ] **2:** `node --test tests/node/host-service.test.mjs` → 새 테스트 FAIL 확인.
-- [ ] **3 (GREEN):** 인터페이스대로 구현. `:98` 주석 `// Playwright launches remain disabled ...`은 chromium만 허용한다는 뜻으로 고친다.
-- [ ] **4:** `tests/node/role-bridge-run.test.mjs` fixture: `package.json` version은 `PLAYWRIGHT_MEASURED_VERSION`을 import해 쓰고, `fs.access` mock은 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`로 끝나는 경로도 resolve. 실행은 Orchestrator가 호스트에서 한다.
-- [ ] **5 (생성):** `baselineHash` 갱신 → `node scripts/update-runtime-assets.mjs` 후 `--check` exit 0 → `node tests/node/fixtures/installed-layout.mjs --diff`에서 차이가 `host-service.mjs` 해시뿐이면 `--write` → `node scripts/update-manifest.mjs` 후 `--check` exit 0.
-- [ ] **6 (focused, sandbox):** 모두 PASS
+- [x] **2:** `node --test tests/node/host-service.test.mjs` → 새 테스트 FAIL 확인.
+- [x] **3 (GREEN):** 인터페이스대로 구현. `:98` 주석 `// Playwright launches remain disabled ...`은 chromium만 허용한다는 뜻으로 고친다.
+- [x] **4:** `tests/node/role-bridge-run.test.mjs` fixture: `package.json` version은 `PLAYWRIGHT_MEASURED_VERSION`을 import해 쓰고, `fs.access` mock은 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`로 끝나는 경로도 resolve. 실행은 Orchestrator가 호스트에서 한다.
+- [x] **4a (R1, RED → GREEN):** preflight `userHome` wiring을 T2에서 이 task로 옮긴다. `tests/node/tool-access.test.mjs`에 `host service preflight receives userHome for the chromium bundle check`를 추가한다: `toolAccessPreflight({platform:'codex', grants:{...services:['browser-playwright-chromium']}, userHome, io})`, io에 `access` 기록기와 측정 버전을 반환하는 `resolveGlobalPlaywright` 주입; access 경로에 userHome 기준 번들 실행 파일 포함, 결과 `[]`; 번들 없으면 `['permission_scope_unverified']`. FAIL 확인 후 `checkHostServices({grants, userHome, io})`가 `hostServicePreflight({services: grants.services ?? [], userHome, io})`를 호출하도록 고친다(`toolAccessPreflight` context에 이미 `userHome` 있음: `role-routing.mjs:407`, `role-supervisor.mjs:466`). gate 값·조건은 바꾸지 않는다(T2 범위).
+- [x] **4b (R1):** `tests/node/role-bridge-run.test.mjs`의 `later host service start failure stops prior services in reverse order without spawning CLI`(`:1255`)는 firefox가 이제 preflight에서 보류되어(설계 비목표, firefox `held`) 시작 단계에 도달하지 못한다. 테스트 의도("나중 서비스의 시작 실패가 앞 서비스를 역순으로 정리하고 CLI를 띄우지 않음")를 유지하되, 실패하는 나중 서비스를 `browser-playwright-chromium`으로 바꾼다: `fakeServices: ['browser-playwright-chromium'], failedService: 'browser-playwright-chromium'`, 기대 events `['start service', 'start browser-playwright-chromium', 'stop service', 'collect', 'remove scratch', 'remove host dir']`. 다른 단언은 유지한다. 실행은 Orchestrator가 호스트에서 한다.
+- [x] **5 (생성):** `baselineHash` 갱신 → `node scripts/update-runtime-assets.mjs` 후 `--check` exit 0 → `node tests/node/fixtures/installed-layout.mjs --diff`에서 차이가 `host-service.mjs`·`tool-access.mjs` 해시뿐이면 `--write`(R1) → `node scripts/update-manifest.mjs` 후 `--check` exit 0.
+- [x] **6 (focused, sandbox):** 모두 PASS
   ```
   node --test tests/node/host-service.test.mjs tests/node/tool-access.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs
   ```
-- [ ] **7 (Orchestrator 호스트):** `node --test tests/node/role-bridge-run.test.mjs`가 B0와 같고 서비스 테스트(`:1243-1263`) PASS. 변경 파일이 allowedPaths 안인지 확인.
-- [ ] **8 (Tester task mode, 수용 전 필수):** fresh Tester가 1~7 증거를 검토하고 경계 사례(시간 초과, 그룹 kill, 버전)를 재확인.
-- [ ] **9:** 수용·커밋 `feat(runtime): Playwright chromium 호스트 서비스 launcher와 격리 프로필 추가`
+- [x] **7 (Orchestrator 호스트):** `node --test tests/node/role-bridge-run.test.mjs`가 B0(102/102)와 같고 서비스 테스트(`:1243-1268`, 4b 변경 포함) PASS. 변경 파일이 allowedPaths 안인지 확인.
+- [x] **8 (Tester task mode, 수용 전 필수):** fresh Tester가 1~7(4a·4b 포함) 증거를 검토하고 경계 사례(시간 초과, 그룹 kill, 버전)를 재확인.
+- [x] **9:** 수용·커밋 `feat(runtime): Playwright chromium 호스트 서비스 launcher와 격리 프로필 추가`
+  - 진행 기록(2026-12-03): Implementer #1(d84769f2) 단계 1~6, 계획 v2(R1) 후 Implementer #2(9babb51c) 4a·4b·5·6. 필수 검사 303/303(Tester 91cf92a3 segment 2, verdict proven), 호스트 `role-bridge-run.test.mjs` 102/102. Tester 발견 사항(낮음): `playwrightVersionMatches`가 `1.65.2-beta`·`1.65.2garbage`를 허용 — W1 정규식과 일치, 최종 Reviewer에서 처리 여부 결정.
 
 **고정 소비자:** `tests/node/host-service.test.mjs:33-56,173-181`, `tests/node/role-bridge-run.test.mjs:990-1010`, `baselineHash`, `shared/skill/runtime/host-service.mjs`, `MANIFEST.sha256`, golden 해시.
 
@@ -144,16 +150,16 @@
 - 조건(`:110-116`): `playwrightCondition`을 두 개로 나눈다.
   - chromium: `'home and ~/Library reads denied except the Chromium bundle, global Playwright package and Node directories (MI-B)<D-f 추가 시: "; additional reads allowed: <목록> (D-f)">; files outside home such as /etc remain readable through file://; the browser can reach every host loopback port; the wsEndpoint has a GUID path but no authentication; client and server Playwright versions must match (major.minor mismatch holds at preflight)'`
   - firefox/webkit: `'not measured (chromium only scope)'`
-- `checkHostServices({grants, userHome, io})`가 `hostServicePreflight({services: grants.services ?? [], userHome, io})`를 호출한다(`toolAccessPreflight` context에 이미 `userHome` 있음: `role-routing.mjs:407`, `role-supervisor.mjs:466`).
+- (R1) `checkHostServices`의 `userHome` wiring은 T1 단계 4a로 옮겼다. T2에서는 바꾸지 않는다.
 - `coordination-common.md:201` 문장과 rule-pins `text`:
   `On Codex and Claude, the Chromium Playwright service gate has the value \`conditional\`, and the gates for full network access and the Firefox and WebKit Playwright services have the value \`held\`. On Gemini all of these gates are \`held\`; on Grok they are \`unmeasured\`.`
 
 - [ ] **1 (RED):** `tests/node/tool-access.test.mjs`
   - `:205-212` 루프 교체: chromium은 claude·codex `conditional`·조건 문구 정확 일치, gemini `held`, grok `unmeasured`; firefox/webkit은 claude·codex `held`·조건 `'not measured (chromium only scope)'`; `network.full`은 전 플랫폼 기존 값.
-  - 추가 `host service preflight receives userHome for the chromium bundle check`: `toolAccessPreflight({platform:'codex', grants:{...services:['browser-playwright-chromium']}, userHome, io})`, io에 `access` 기록기와 측정 버전을 반환하는 `resolveGlobalPlaywright` 주입; access 경로에 userHome 기준 번들 실행 파일 포함, 결과 `[]`; 번들 없으면 `['permission_scope_unverified']`.
+  - (R1) userHome wiring 테스트는 T1 단계 4a로 옮겼다.
 - [ ] **2 (RED):** `tests/node/role-routing-dispatch.test.mjs` `services preflight hold`(W4): `:1199` 유지. `:1200-1203`을 바꾼다 — 기본 gate chromium도 preflight hold, npm probe 2회; firefox 기본 gate 요청은 hold, probe 2회 그대로(gate에서 preflight 전 차단); `leaseCount` 0.
 - [ ] **3:** `node --test tests/node/tool-access.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/composite-instructions.test.mjs` → 새·변경 단언 FAIL 확인.
-- [ ] **4 (GREEN):** gate, 조건, wiring, coordination-common, rule-pins 변경.
+- [ ] **4 (GREEN):** gate, 조건, coordination-common, rule-pins 변경(wiring은 R1로 T1에서 완료).
 - [ ] **5 (생성):** T1 단계 5와 같음. golden `--diff`는 `tool-access.mjs`와 플랫폼별 `coordination-common.md`(및 이를 포함하는 생성 사본) 해시만 바뀌어야 `--write`. 다른 차이가 있으면 멈추고 보고.
 - [ ] **6 (focused, sandbox):**
   ```
@@ -204,7 +210,7 @@
 | P-J2 | 복제본·`baselineHash`·MANIFEST·golden 재생성을 T1·T2 각각에 넣음 | 각 커밋 단독 green, 저장소 관례 |
 | P-J3 | coordination-common 문장을 T2에 넣음 | gate 값과 같은 커밋으로 일관성 유지 |
 | P-J4 | `playwright-core`만 있어도 버전 규칙이 같으면 허용 | 기존 동작·테스트 유지. 설치 대상만 `playwright` |
-| P-J5 | preflight에 `userHome` 추가, wiring은 T2 | 번들이 userHome 기준 경로. T1 시점 gate held라 안전 |
+| P-J5 | preflight에 `userHome` 추가, wiring도 T1(R1로 T2에서 이동) | 번들이 userHome 기준 경로. wiring이 T2에 있으면 T1 커밋에서 `role-bridge-run.test.mjs:1244`가 실패해 커밋 단독 green이 깨짐 |
 | P-J6 | 조건·coordination·문서 문구를 위처럼 고정 | 설계는 요소만 정함 |
 | P-J7 | `role-routing-dispatch` 기본 gate 단언을 probe 2회 + firefox 비probe로 | held gate는 preflight 전에 막힌다는 원래 의도 유지 |
 | P-J8 | 문서 `:421`, `:467`도 고침 | AC8 일치 |
@@ -215,3 +221,39 @@
 
 ## MI-B 측정 기록
 (H1 이후 Orchestrator가 추가)
+
+(2026-12-03, Orchestrator 호스트 측정. 측정 스크립트는 저장소 밖 scratchpad에 둠)
+
+### H0 기록
+- 기준선 `B0-host`: 워크트리에 `npm ci`와 `npm run build:native`를 실행한 뒤(사용자 승인, 둘 다 git이 무시하는 로컬 산출물) `npm test`가 fail 0(pass 4089, skipped 22)이고, `node --test tests/node/role-bridge-run.test.mjs`가 102/102 pass. 준비 전 첫 실행의 50건 실패는 `node_modules`와 `build/native/index.json`이 없어서 생긴 환경 실패로, 기준선에서 제외함.
+- Playwright `1.65.2`(npm `latest`, 전역 `playwright`), Node `v22.21.0`, `process.execPath` = `/Users/ma-24-007/.nvm/versions/node/v22.21.0/bin/node`(홈 아래). `npm root -g` realpath = `/Users/ma-24-007/.nvm/versions/node/v22.21.0/lib/node_modules`.
+- 번들: `chromium-1255`, `chromium_headless_shell-1255`(Chrome Headless Shell 159.0.8154.6), `ffmpeg-1013`이 `~/Library/Caches/ms-playwright`에 있음. 실제 실행 파일은 `chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell`(W3).
+
+### H1 결과: 통과 (AC1)
+- 최종 형식(headless shell 번들만 허용)으로 3회 반복, 3회 모두 기준 1~5 통과. 시작 소요는 264~283ms(`PROBE_TIMEOUT_MS` 10000 이내). env 재정의는 필요 없었음.
+- 최종 프로필(사용자 경로는 측정 환경 값; 구현은 userHome·번들·전역 루트·Node 디렉터리의 realpath로 렌더링):
+  ```
+  (version 1)
+  (allow default)
+  (deny file-read* file-write* (subpath "<userHome>"))
+  (allow file-read* (subpath "<userHome>/Library/Caches/ms-playwright/chromium_headless_shell-1255"))
+  (allow file-read* (subpath "<globalRoot>/playwright"))
+  (allow file-read* (subpath "<nodeDir>"))            ; nodeDir가 홈 아래일 때만
+  (allow file-read-metadata (literal "<허용 경로의 홈 아래 상위 디렉터리 각각>"))
+  (allow file-read* file-write* (subpath "<serviceDir>"))
+  (deny network-outbound)
+  (allow network-outbound (remote ip "localhost:*"))
+  ```
+- launch 옵션: `{host:'127.0.0.1', port:0, headless:true, chromiumSandbox:false, proxy:{server:'127.0.0.1:9', bypass:'127.0.0.1,localhost'}}`. launcher 원문은 node 내장 모듈(`node:module`, `node:path`)만 import하고, stdout 첫 줄에 `{"wsEndpoint","version"}`을 쓰며, SIGTERM 수신 시 `server.close()` 후 종료함.
+- 기준 3 판정 보강: 설계의 `newContext({proxy:{server:'direct://'}})`는 브라우저 수준 프록시를 우회하지 못함(`ERR_PROXY_CONNECTION_FAILED`). 그래서 이 단언만으로는 프로필 차단을 증명하지 못함. 대신 프록시 없이 띄운 진단 실행으로 프로필 단독 차단을 확인함: example.com은 `ERR_NAME_NOT_RESOLVED`, `http(s)://1.1.1.1`은 `ERR_ACCESS_DENIED`. 같은 호스트에서 샌드박스 밖 `curl http://1.1.1.1/`은 301로 응답함.
+- 기준 4: `file://~/.zshrc`, `file://~/Library/Preferences/.GlobalPreferences.plist`는 `ERR_FILE_NOT_FOUND`. `/etc/hosts`는 읽힘(기록만).
+- W2(프로세스 그룹): 브라우저는 launcher와 다른 프로세스 그룹에서 실행됨(예: launcher pgid 1835, 브라우저 pgid 1836). 정상 stop(그룹 SIGTERM)에서는 launcher가 `server.close()`로 브라우저를 종료해 잔여 0개. 진단 실행에서 launcher 그룹에 SIGKILL만 보내도, `--remote-debugging-pipe`가 닫히면서 브라우저가 스스로 종료되어 잔여 0개. 그래서 `role-supervisor.mjs`의 회수 범위를 넓힐 필요는 없다고 판단함.
+- D-f 추가 허용(홈 아래): headless shell 번들 디렉터리, 전역 `playwright` 패키지, Node 설치 디렉터리 읽기(설계에 이미 있음). 여기에 더해 Node 모듈 해석의 `realpath`가 상위 디렉터리 `lstat`을 요구해서, 허용 경로의 홈 아래 상위 디렉터리마다 `file-read-metadata`(literal, 내용이 아닌 메타데이터만)를 허용함. Node 디렉터리 전체 읽기 허용 때문에 그 아래 다른 전역 npm 패키지도 읽힘. T2 조건 문구와 T3 위험에 기록함.
+- T1·T2 brief 값: `PLAYWRIGHT_MEASURED_VERSION='1.65.2'`, `PLAYWRIGHT_CHROMIUM_BUNDLES=['chromium_headless_shell-1255']`, `PLAYWRIGHT_CHROMIUM_EXECUTABLE='chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'`, Chromium rev `1255`(Chrome Headless Shell 159.0.8154.6).
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-03 (최초 승인) | 최초 승인 | — | 설계 개정(5.3·J5)과 함께 승인 |
+| v2 | 2026-12-03 (사용자 R1 선택) | 작업 경계·검사 범위 변경 | T1, T2 | T1 후 호스트 role-bridge-run.test.mjs 새 실패 2건: preflight userHome wiring이 T2에 있어 :1244 보류, firefox가 preflight에서 보류되어 :1255가 시작 실패 경로에 도달 못 함. wiring을 T1로 옮기고 :1255의 실패 서비스를 chromium으로 바꿈 |

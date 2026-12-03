@@ -126,6 +126,30 @@ test('Claude domains stays conditional with the measured read denials', async ()
   });
 });
 
+test('host service preflight receives userHome for the chromium bundle check', async () => {
+  const {toolAccessPreflight} = await toolAccess();
+  const {PLAYWRIGHT_CHROMIUM_EXECUTABLE, PLAYWRIGHT_MEASURED_VERSION} =
+    await import('../../lib/runtime/host-service.mjs');
+  const userHome = '/fixture/user-home';
+  const bundle = path.join(userHome, 'Library/Caches/ms-playwright', PLAYWRIGHT_CHROMIUM_EXECUTABLE);
+  const accessed = [];
+  const context = {
+    platform: 'codex',
+    grants: {mechanisms: [], services: ['browser-playwright-chromium']},
+    userHome,
+    io: {
+      access: async filename => { accessed.push(filename); },
+      resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION}),
+    },
+  };
+  assert.deepEqual(await toolAccessPreflight(context), []);
+  assert.ok(accessed.includes(bundle));
+  context.io.access = async filename => {
+    if (filename === bundle) throw Object.assign(Error('bundle is missing'), {code: 'ENOENT'});
+  };
+  assert.deepEqual(await toolAccessPreflight(context), ['permission_scope_unverified']);
+});
+
 test('Claude allowWrite preflight holds an unresolved path grant', async () => {
   const {toolAccessPreflight} = await toolAccess();
   const context = {platform: 'claude', role: tester, grants: {paths: ['missing']}};

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {once} from 'node:events';
+import {EventEmitter, once} from 'node:events';
 import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {PassThrough} from 'node:stream';
 import test from 'node:test';
 import {TOOL_ACCESS_SERVICES} from '../../lib/runtime/tool-access.mjs';
 
@@ -30,8 +31,8 @@ test('HOST_SERVICES keys equal TOOL_ACCESS_SERVICES', async () => {
   assert.deepEqual(Object.keys(HOST_SERVICES).sort(), [...TOOL_ACCESS_SERVICES].sort());
 });
 
-test('preflight holds when Chrome, sandbox-exec or global playwright is missing', async () => {
-  const {hostServicePreflight, resolveGlobalPlaywright} = await hostService();
+test('preflight holds when Chrome, sandbox-exec or global playwright is missing', async t => {
+  const {hostServicePreflight, resolveGlobalPlaywright, PLAYWRIGHT_MEASURED_VERSION} = await hostService();
   for (const missing of [chrome, sandbox]) {
     const io = {access: async filename => {
       if (filename === missing) throw Object.assign(Error('missing executable'), {code: 'ENOENT'});
@@ -40,22 +41,61 @@ test('preflight holds when Chrome, sandbox-exec or global playwright is missing'
     assert.equal(await hostServicePreflight({services: [cdp], io: {access: async () => {}}}), null);
   }
 
-  const root = await fs.mkdtemp(path.join(tmpdir(), 'arc-t5-global-'));
+  const root = await scratchDir(t);
   const run = (command, args, options) => {
     assert.equal(command, 'npm');
     assert.deepEqual(args, ['root', '-g']);
     assert.equal(options.timeout, 10000);
     return {status: 0, stdout: root + '\n', stderr: ''};
   };
-  const io = {resolveGlobalPlaywright: () => resolveGlobalPlaywright({run})};
-  assert.equal(await hostServicePreflight({services: [playwright], io}), hold);
+  const io = {access: async () => {}, resolveGlobalPlaywright: () => resolveGlobalPlaywright({run})};
+  const request = {services: [playwright], userHome: root, io};
+  assert.equal(await hostServicePreflight(request), hold);
   for (const name of ['playwright-core', 'playwright']) {
     await fs.mkdir(path.join(root, name));
-    await fs.writeFile(path.join(root, name, 'package.json'), JSON.stringify({name, version: '1.2.3'}));
-    assert.deepEqual(resolveGlobalPlaywright({run}), {root, name, version: '1.2.3'});
-    assert.equal(await hostServicePreflight({services: [playwright], io}), null);
+    await fs.writeFile(path.join(root, name, 'package.json'), JSON.stringify({name, version: PLAYWRIGHT_MEASURED_VERSION}));
+    assert.deepEqual(resolveGlobalPlaywright({run}), {root, name, version: '1.65.2'});
+    assert.equal(await hostServicePreflight(request), null);
   }
 });
+
+const otherBrowsers = ['firefox', 'webkit'];
+
+test('chromium preflight holds unless sandbox-exec, global playwright, matching version and bundle executable are present', async () => {
+  const {hostServicePreflight, PLAYWRIGHT_CHROMIUM_EXECUTABLE} = await hostService();
+  const home = '/test/home';
+  const requestedPaths = [];
+  const check = ({version = '1.65.3', missing, userHome = home, browser = 'chromium'} = {}) =>
+    hostServicePreflight({
+      services: ['browser-playwright-' + browser],
+      userHome,
+      io: {
+        resolveGlobalPlaywright: () => version === null ? null : {version},
+        access: async (filename, mode) => {
+          assert.equal(mode, fs.constants.X_OK);
+          requestedPaths.push(filename);
+          if (filename === missing) throw Object.assign(Error('missing executable'), {code: 'ENOENT'});
+        },
+      },
+    });
+  assert.equal(await check({version: null}), hold);
+  assert.equal(await check({version: '9.9.0'}), hold);
+  assert.equal(await check({version: 'x'}), hold);
+  assert.equal(await check(), null);
+  const executable = path.join(home, 'Library/Caches/ms-playwright', PLAYWRIGHT_CHROMIUM_EXECUTABLE);
+  assert.ok(requestedPaths.includes(executable));
+  assert.equal(await check({missing: executable}), hold);
+  assert.equal(await check({missing: sandbox}), hold);
+  assert.equal(await check({userHome: null}), hold);
+  assert.equal(await check({userHome: 'relative/home'}), hold);
+  for (const browser of otherBrowsers) assert.equal(await check({browser}), hold);
+});
+
+async function scratchDir(t) {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'arc-t1-playwright-')));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  return dir;
+}
 
 async function cdpFixture(t, {source, removeFails = false} = {}) {
   const {hostDirFor, startHostService} = await hostService();
@@ -170,14 +210,167 @@ test('renderSandboxProfile rejects quotes and newlines in paths', async () => {
   }
 });
 
-test('Playwright profile is unavailable while MI-B is unmeasured', async () => {
+test('chromium profile matches the MI-B form', async t => {
   const {renderSandboxProfile} = await hostService();
-  assert.throws(() => renderSandboxProfile({kind: 'playwright'}), {message: 'playwright sandbox profile unmeasured (MI-B)'});
+  const root = await scratchDir(t);
+  const userHome = path.join(root, 'home');
+  const dataDir = path.join(root, 'data');
+  const bundleDir = path.join(userHome, 'Library/Caches/ms-playwright/chromium_headless_shell-1255');
+  const globalPackage = path.join(userHome, 'node/lib/node_modules/playwright');
+  const nodeDir = path.join(userHome, 'node');
+  for (const dir of [dataDir, bundleDir, globalPackage]) await fs.mkdir(dir, {recursive: true});
+  const bundleDirs = [bundleDir, globalPackage, nodeDir];
+  assert.equal(renderSandboxProfile({kind: 'playwright', browser: 'chromium', userHome, dataDir, bundleDirs}), [
+    '(version 1)',
+    '(allow default)',
+    `(deny file-read* file-write* (subpath "${userHome}"))`,
+    `(allow file-read* (subpath "${bundleDir}"))`,
+    `(allow file-read* (subpath "${globalPackage}"))`,
+    `(allow file-read* (subpath "${nodeDir}"))`,
+    `(allow file-read-metadata (literal "${userHome}"))`,
+    `(allow file-read-metadata (literal "${userHome}/Library"))`,
+    `(allow file-read-metadata (literal "${userHome}/Library/Caches"))`,
+    `(allow file-read-metadata (literal "${userHome}/Library/Caches/ms-playwright"))`,
+    `(allow file-read-metadata (literal "${nodeDir}"))`,
+    `(allow file-read-metadata (literal "${nodeDir}/lib"))`,
+    `(allow file-read-metadata (literal "${nodeDir}/lib/node_modules"))`,
+    `(allow file-read* file-write* (subpath "${dataDir}"))`,
+    '(deny network-outbound)',
+    '(allow network-outbound (remote ip "localhost:*"))',
+    '',
+  ].join('\n'));
 });
 
-test('Playwright start fails without spawning while MI-B is unmeasured', async t => {
+test('chromium profile rejects unsafe paths and an empty bundle list', async t => {
+  const {renderSandboxProfile} = await hostService();
+  const root = await scratchDir(t);
+  const input = {kind: 'playwright', browser: 'chromium', userHome: root, dataDir: root, bundleDirs: [root]};
+  for (const character of ['"', '\\', '\n', '\r']) {
+    const bad = path.join(root, `bad${character}path`);
+    await fs.mkdir(bad);
+    for (const override of [{userHome: bad}, {dataDir: bad}, {bundleDirs: [bad]}]) {
+      assert.throws(() => renderSandboxProfile({...input, ...override}), /invalid sandbox profile path/);
+    }
+  }
+  assert.throws(() => renderSandboxProfile({...input, bundleDirs: []}));
+});
+
+test('firefox and webkit profiles remain unmeasured', async () => {
+  const {renderSandboxProfile} = await hostService();
+  for (const browser of otherBrowsers) {
+    assert.throws(() => renderSandboxProfile({kind: 'playwright', browser}), {message: 'playwright sandbox profile unmeasured (MI-B)'});
+  }
+});
+
+const playwrightEndpoint = {wsEndpoint: 'ws://127.0.0.1:41999/guid', version: '1.65.2'};
+const readyLine = JSON.stringify(playwrightEndpoint) + '\n';
+
+async function playwrightFixture(t, {respond = child => child.stdout.write(readyLine), signalFails, removeFails} = {}) {
+  const {hostDirFor, startHostService} = await hostService();
+  const dispatchId = randomUUID();
+  const hostDir = hostDirFor(dispatchId);
+  await fs.mkdir(hostDir, {mode: 0o700});
+  t.after(() => fs.rm(hostDir, {recursive: true, force: true}));
+  const userHome = await scratchDir(t);
+  const root = path.join(userHome, 'global');
+  const name = 'playwright';
+  await fs.mkdir(path.join(root, name), {recursive: true});
+  await fs.mkdir(path.join(userHome, 'Library/Caches/ms-playwright/chromium_headless_shell-1255'), {recursive: true});
+  const dir = path.join(hostDir, playwright);
+  const child = Object.assign(new EventEmitter(), {
+    pid: 12345, stdout: new PassThrough(), exitCode: null, signalCode: null,
+  });
+  t.after(() => child.stdout.destroy());
+  const signals = [];
+  const spawn = t.mock.fn(() => {
+    setImmediate(() => respond(child));
+    return child;
+  });
+  const start = (timeoutMs = 2000) => startHostService({
+    id: playwright, dispatchId, userHome, timeoutMs,
+    io: {
+      resolveGlobalPlaywright: () => ({root, name, version: playwrightEndpoint.version}),
+      spawn,
+      kill(pid, signal) {
+        signals.push([pid, signal]);
+        if (signalFails && signal === 'SIGTERM') throw Object.assign(Error('signal failed'), {code: 'EPERM'});
+      },
+      sleep: async () => {},
+      async removeDir(filename) {
+        if (removeFails) throw Object.assign(Error('removal failed'), {code: 'EACCES'});
+        await fs.rm(filename, {recursive: true});
+      },
+    },
+  });
+  return {start, hostDir, dir, spawn, signals, pid: child.pid, root, name};
+}
+
+test('chromium start spawns the sandboxed launcher and returns the first-line endpoint', async t => {
+  const {start, hostDir, dir, spawn, root, name} = await playwrightFixture(t, {respond(child) {
+    child.stdout.write(readyLine.slice(0, 10));
+    child.stdout.write(readyLine.slice(10) + 'ignored second line\n');
+  }});
+  const record = await start();
+  try {
+    assert.deepEqual(record.endpoint, playwrightEndpoint);
+    const profile = path.join(dir, 'chromium.sb');
+    const launcher = path.join(dir, 'launch.mjs');
+    assert.deepEqual(spawn.mock.calls.map(call => call.arguments), [[sandbox, [
+      '-f', profile, process.execPath, launcher, root, name, 'chromium', dir,
+    ], {cwd: hostDir, detached: true, stdio: ['ignore', 'pipe', 'ignore'], shell: false}]]);
+    for (const file of [launcher, profile]) assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  } finally {
+    await record.stop();
+  }
+});
+
+test('chromium start is execution_failed and kills the group on timeout, early exit, invalid JSON or a non-loopback endpoint', async t => {
+  for (const [label, respond] of [
+    ['timeout', () => {}],
+    ['early exit', child => child.emit('exit', 1, null)],
+    ['invalid JSON', child => child.stdout.write('invalid\n')],
+    ['non-loopback endpoint', child => child.stdout.write(readyLine.replace('127.0.0.1', '192.0.2.1'))],
+    ['empty version', child => child.stdout.write(readyLine.replace('1.65.2', ''))],
+  ]) {
+    await t.test(label, async t => {
+      const {start, signals, pid, dir} = await playwrightFixture(t, {respond});
+      await assert.rejects(start(label === 'timeout' ? 30 : 2000), {...startupFailure, cleanup: 'ok'});
+      assert.ok(signals.some(args => args[0] === -pid && args[1] === 'SIGTERM'));
+      assert.ok(signals.some(args => args[0] === -pid && args[1] === 'SIGKILL'));
+      await assert.rejects(fs.lstat(dir), {code: 'ENOENT'});
+    });
+  }
+});
+
+test('chromium stop returns ok, and warning on non-ESRCH signal failure or removal failure', async t => {
+  for (const [label, options, expected] of [
+    ['success', {}, 'ok'],
+    ['signal failure', {signalFails: true}, 'warning'],
+    ['removal failure', {removeFails: true}, 'warning'],
+  ]) {
+    await t.test(label, async t => {
+      const {start} = await playwrightFixture(t, options);
+      assert.equal(await (await start()).stop(), expected);
+    });
+  }
+});
+
+test('firefox and webkit start fail without spawning', async t => {
   const {startHostService} = await hostService();
   const spawn = t.mock.fn();
-  await assert.rejects(startHostService({id: playwright, dispatchId: randomUUID(), io: {spawn}}), startupFailure);
+  for (const browser of otherBrowsers) {
+    await assert.rejects(startHostService({id: 'browser-playwright-' + browser, dispatchId: randomUUID(), io: {spawn}}), startupFailure);
+  }
   assert.equal(spawn.mock.callCount(), 0);
+});
+
+test('launcher source imports only node builtins and the global package', async () => {
+  const {PLAYWRIGHT_LAUNCHER_SOURCE: source} = await hostService();
+  assert.equal(typeof source, 'string');
+  const imports = [...source.matchAll(/^\s*import\s+(?:[^'";\n]+\s+from\s+)?['"]([^'"]+)['"]/gm)];
+  assert.ok(imports.length > 0);
+  for (const [, specifier] of imports) assert.match(specifier, /^node:/);
+  assert.doesNotMatch(source, /\bimport\s*\(|['"]\.\.?\//);
+  assert.match(source, /createRequire\(path\.join\(root, name, (['"])package\.json\1\)\)/);
+  assert.match(source, /\.chromium\.launchServer\(/);
 });
