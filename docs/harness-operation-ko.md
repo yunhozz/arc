@@ -361,7 +361,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | C1 | 임시 파일 | – / ● / ● | M1 scratch. | SX3·SC0·SC2·MI-C |
 | C2 | 패키지·툴체인 캐시 | – / ● / ● | M2 `caches`, 필요하면 등록된 M3 경로 추가. npm, Python, uv 확인. Gradle, Go, Maven 미측정. | B4 |
 | C3 | 의존성 설치와 원격 fetch | – / ○ / – | M7 호스트 전용. | D-h |
-| C4 | 브라우저와 테스트 러너 | – / ○ / ● | M6 CDP. Playwright 호스트 연결은 성공, 샌드박스 내 실행은 실패, 호스트 격리는 미측정. Cypress는 M7. | SX4·SC3·MI-A(CDP), B10(연결), B11(실행), MI-B(격리) |
+| C4 | 브라우저와 테스트 러너 | – / ○ / ● | M6 CDP. Playwright 호스트 연결은 성공했고 샌드박스 내 실행은 실패했습니다. MI-B는 Chromium 호스트 서비스의 격리를 측정했습니다. Firefox와 WebKit은 측정 범위 밖이었습니다. Cypress는 M7. | SX4·SC3·MI-A(CDP), B10(연결), B11(실행), MI-B(Chromium 격리) |
 | C5 | 로컬 TCP 서비스 | – / ○ / ● | M4 `loopback`. | SX1·SC1 |
 | C6 | Unix 소켓 | – / ○ / ● | M4는 네트워크가 켜지면 scratch 소켓을 자동 허용. 등록 ID 0개. | SX4·SC3·B5 |
 | C7 | Docker, Colima, SSH agent, GPG agent | – / – / ○ | M5 절대 허용 안 함. Docker 소켓 거부 확인. | B5 |
@@ -389,7 +389,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | M3 등록 경로 | Claude `sandbox.filesystem.allowWrite` 또는 Codex 프로필 `"write"`로 기존 디렉터리에 쓰기 접근. | `paths`는 등록된 ID만 받습니다(등록 0개). 절대 realpath가 필요합니다. 심볼릭 링크, 홈 자체, CLI 홈이나 절대 허용 안 되는 경로와의 겹침은 거부합니다. B13. |
 | M4 네트워크와 Unix 소켓 | 서비스 요청에서 `network`가 `null`이면 `loopback`으로 적용됩니다. 실효 값이 `null`이 아니면 scratch `sock/`을 허용합니다. Claude는 샌드박스 `allowedDomains`, `allowLocalBinding`, `allowUnixSockets`를, Codex는 네트워크나 등록 경로·소켓에 `arc_bridge`를 사용합니다. | 추가 소켓은 등록 ID가 필요합니다(등록 0개). 새 Codex 실행과 resume은 `default_permissions`를 전달하고, 네트워크에는 `features.network_proxy`를 추가합니다(MI-1). 프로필은 worktree의 절대 `.git`과 `.codex` 경로를 읽기 전용으로 표시합니다(MI-1·MI-3). 사용자나 worktree 설정에 기존 `permissions.arc_bridge`가 있으면 병합 위험 때문에 요청을 보류합니다(MI-2). |
 | M5 절대 허용 안 함 | 민감한 쓰기와 소켓을 차단합니다. `domains`에서는 인증·설정 경로 10개와 CLI 홈의 읽기를 막고, 자격 증명 패턴과 일치하는 env 변수를 비웁니다. | `FORBIDDEN`은 worktree `.git`과 `.codex`, 각 플랫폼 CLI 홈, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, 셸 시작 파일(`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, `~/Library/Keychains`에 대한 쓰기를 포함합니다. 금지 소켓은 `/var/run/docker.sock`, `~/.docker`, `~/.colima`, `$SSH_AUTH_SOCK`의 대상, `~/.gnupg`입니다. scratch, 등록 경로·소켓, 호스트 서비스 디렉터리와의 겹침을 확인합니다. Claude는 샌드박스 `denyRead`, `Read` deny 규칙, 빈 env 값을, Codex는 파일 시스템 `"none"`과 env `exclude`를 사용합니다. |
-| M6 호스트 서비스 | Tester는 `ARC_HOST_SERVICES_FILE`의 `services.json`에서 ID로 서비스 엔드포인트를 읽습니다. CDP는 격리된 프로필과 임시 사용자 데이터 디렉터리로 Chrome을 실행합니다. | scratch 생성 후, CLI 실행 전에 시작합니다. 모든 종료 경로에서 중지하고 정리합니다. 서비스는 저장소 코드나 worktree `node_modules`를 실행하지 않습니다. Playwright 서비스 세 개는 모두 보류되며, 호스트 전역 `playwright` 또는 `playwright-core`가 필요합니다. 시작 실패는 `execution_failed`, 정리 실패는 경고로 기록합니다. MI-B는 Playwright 런처나 격리 프로필을 측정할 수 없었습니다. |
+| M6 호스트 서비스 | Tester는 `ARC_HOST_SERVICES_FILE`의 `services.json`에서 ID로 서비스 엔드포인트를 읽습니다. CDP는 격리된 프로필과 임시 사용자 데이터 디렉터리로 Chrome을 실행합니다. | scratch 생성 후, CLI 실행 전에 시작합니다. 모든 종료 경로에서 중지하고 정리합니다. 서비스는 저장소 코드나 worktree `node_modules`를 실행하지 않습니다. Chromium 서비스는 서비스 디렉터리에 작성한 런처를 `sandbox-exec` 안에서 실행합니다. 런처는 호스트 전역 `playwright` 패키지를 로드해 `chromium.launchServer`를 호출하고 `{"wsEndpoint","version"}`을 한 줄로 출력합니다. Playwright 클라이언트와 서버의 major.minor 버전이 같아야 하며, 다르면 preflight에서 요청을 보류합니다. Firefox와 WebKit은 계속 보류됩니다. 시작 실패는 `execution_failed`, 정리 실패는 경고로 기록합니다. MI-B는 macOS에서 Playwright 1.65.2와 Chromium 헤드리스 셸 1255로 Chromium 서비스의 격리를 측정했습니다(2026-12-03). |
 | M7 호스트 전용 | Orchestrator가 기존 권한 안에서 호스트 확인을 실행합니다. | 호스트 전용 범위는 다른 프로세스 조회(예: `ps`, `pgrep`), Docker, 실제 CLI 인증·설정 쓰기, 의존성 설치와 원격 fetch, Git 쓰기, Cypress, keychain 작업입니다. 막힌 bridge 역할은 막힌 확인과 미검증 범위와 함께 "environment limit (host only)"를 보고합니다. |
 
 #### 접근 평가 방법
@@ -418,7 +418,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 
 도메인은 점이 하나 이상 있는 소문자 ASCII 이름이어야 합니다. 전체 길이는 최대 253자, 각 라벨은 최대 63자이며, 최상위 라벨은 2–63자의 영문자 또는 유효한 `xn--` 이름입니다. 와일드카드, IP 리터럴, `localhost`와 그 하위 도메인, `.local`·`.internal`·`.home.arpa`로 끝나는 이름, 스킴, 포트, 경로, 끝의 점, 대문자, 공백은 거부됩니다.
 
-형식이 유효한 요청이라도 해당하는 모든 게이트가 `pass` 또는 `conditional`일 때만 허용됩니다. `held`, `unmeasured`, 필수 사전 확인 실패는 `permission_scope_unverified`입니다. 조건부 허용의 범위는 결과의 `toolAccess.conditions`에 기록됩니다. `network.full`과 Playwright 서비스 ID는 계약에 있지만 현재 게이트에 의해 보류됩니다.
+형식이 유효한 요청이라도 해당하는 모든 게이트가 `pass` 또는 `conditional`일 때만 허용됩니다. `held`, `unmeasured`, 필수 사전 확인 실패는 `permission_scope_unverified`입니다. 조건부 허용의 범위는 결과의 `toolAccess.conditions`에 기록됩니다. 현재 게이트는 `network.full`과 Playwright Firefox·WebKit 서비스를 보류합니다.
 
 Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Planned` 또는 `Architectural`에는 `{depth, approvalRef, documents}`를 쓰고, 문서마다 `kind`, worktree 상대 `path`, 커밋된 승인본 내용의 해시인 `approvedSha256`을 적습니다. `Planned` 문서는 `design`과 `plan`, `Architectural` 문서는 `spec`과 `plan`입니다. 승인된 pending revision이 있으면 `pendingSha256`을 추가합니다. `Direct`, `Small`, `Scoped`, `Spike`에는 `{depth, omissionReason}`을 씁니다. Tester는 `mode`로 `task`, `final`, `baseline` 중 하나를 전달해야 합니다. Planned 또는 Architectural 워크플로의 Reviewer는 마지막 Implementer가 끝난 뒤 만들어진 final 모드 Tester가 완료될 때까지 hold됩니다. 단, final 리뷰의 correction loop 중에 배정하는 Reviewer는 예외입니다. 필수 키를 빠뜨리거나 두 키 중 하나를 지정된 역할 이외에 전달하면 `invalid_request`입니다. 업그레이드 시 이미 진행 중인 워크플로에서도 다음 Implementer 또는 Tester 배정부터 이 입력이 필요합니다.
 
@@ -450,9 +450,9 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 | `network.domains` | conditional | conditional | held | unmeasured | B2·B6·B7·MI-6·MI-7·MI-9. 프록시를 무시하는 도구는 실패; Claude Read 도구와 디렉터리 읽기 제한, Codex 외부 읽기 제한 확인 |
 | `network.full` | held | held | held | unmeasured | SX1·D-d. 도메인을 좁힐 수 있는 Claude와 Codex에서 보류 |
 | `service.browser-cdp` | conditional | conditional | held | unmeasured | SX4·SC3·SX7·MI-A·R-1. 홈과 `~/Library` 읽기 거부. `/etc` 같은 홈 밖 파일은 `file://`로 접근 가능. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있음 |
-| `service.browser-playwright-chromium` | held | held | held | unmeasured | B10·B11·MI-B. 호스트 전역 Playwright가 없어 격리 미측정 |
-| `service.browser-playwright-firefox` | held | held | held | unmeasured | B10·B11·MI-B. 호스트 전역 Playwright가 없어 격리 미측정 |
-| `service.browser-playwright-webkit` | held | held | held | unmeasured | B10·B11·MI-B. 호스트 전역 Playwright가 없어 격리 미측정 |
+| `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | B10·B11·MI-B. Chromium 번들, 전역 Playwright 패키지, Node 디렉터리를 제외한 홈과 `~/Library` 읽기는 거부됩니다(MI-B). D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터만 읽는 것과 Node 디렉터리 아래 다른 전역 npm 패키지 읽기를 추가로 허용합니다. `/etc` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 클라이언트와 서버의 major.minor 버전이 같아야 하며, 다르면 preflight에서 요청을 보류합니다. |
+| `service.browser-playwright-firefox` | held | held | held | unmeasured | MI-B는 Chromium 전용 범위여서 미측정 |
+| `service.browser-playwright-webkit` | held | held | held | unmeasured | MI-B는 Chromium 전용 범위여서 미측정 |
 
 #### 운영 한계와 발견 사항
 
@@ -464,7 +464,7 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 - **파일 감시** — Node의 재귀 `fs.watch`는 `EMFILE`로 실패했습니다(B9). `polling` preset은 Node 직접 호출에는 영향을 주지 않습니다. 프로세스 조회는 M7과 C12(B8)를 참고하세요.
 - **Chrome CDP** — MI-A에서 로컬 페이지와 스크린샷을 확인했고, 홈과 `~/Library`의 파일 읽기는 거부되었습니다. `file:///etc/hosts`는 읽을 수 있었습니다. 샌드박스는 외부 네트워크 트래픽을 localhost로 제한합니다. 실제 Chrome에서 R-1과 N1은 기본 컨텍스트와 프록시 설정을 바꾼 컨텍스트 모두에서 외부 연결이 차단됨을 확인했습니다. N1은 같은 규칙의 `sandbox-exec` 아래에서 더미 소켓과 `getaddrinfo`로 Unix 소켓 연결과 DNS 거부를 측정했으며, Chrome 자체의 DNS 질의는 관찰하지 않았습니다. Docker 같은 호스트 소켓 접근은 금지됩니다. WebRTC 경로는 따로 측정해야 합니다. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있습니다. `--use-mock-keychain`은 keychain 접근 시 멈춤을 피합니다.
 
-- **Playwright** — 호스트 전역 패키지가 없어서 MI-B는 브라우저별 격리, `~/Library` 읽기, `file://` 접근을 검증할 수 없었습니다. Chromium, Firefox, WebKit 서비스는 모두 `held`입니다. Playwright 클라이언트와 서버 버전이 다르면 연결이 실패할 수 있습니다.
+- **Playwright Chromium** — macOS 전용 서비스입니다. `/etc/hosts` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 클라이언트와 서버의 major.minor 버전이 같아야 하며, 다르면 preflight에서 요청을 보류합니다. D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터만 읽는 것과 Node 디렉터리 아래 다른 전역 npm 패키지 읽기를 추가로 허용합니다.
 - **AC9 구성 요소 실측 확인** — Claude와 Codex Tester가 `services.json` 엔드포인트, CDP `/json/version`, localhost 페이지와 스크린샷, 외부 연결 차단, `~/.gitconfig` 읽기 차단을 확인했습니다. 하네스는 scratch와 호스트 디렉터리 정리를 직접 호출했고, Claude에는 `ARC_*`도 프로세스 env로 전달했습니다. 전체 supervisor 디스패치의 실측 확인은 사용자 결정에 따라 merge와 설치 이후에 진행합니다.
 - **읽기 역할 보고와 범위** — Bash가 없는 Claude 역할은 셸에 의존하는 확인을 미검증으로 보고합니다. Grok 읽기 역할은 역할 지침과 실행 후 변경 감지에 의존합니다.
 

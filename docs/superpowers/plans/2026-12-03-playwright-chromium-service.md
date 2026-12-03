@@ -177,15 +177,16 @@
 
 **allowedPaths:** `docs/harness-operation.md`, `docs/harness-operation-ko.md` (두 문서는 MANIFEST 대상이 아님을 Orchestrator가 확인함)
 
-- [ ] **1:** 두 문서의 같은 위치를 같은 의미로 고친다.
+- [x] **1:** 두 문서의 같은 위치를 같은 의미로 고친다.
   - C4 `:364`: chromium 호스트 서비스는 MI-B로 격리를 측정했고, firefox·webkit은 측정하지 않았다(chromium only scope).
   - M6 `:392`: chromium 서비스는 `sandbox-exec` 안에서 전역 `playwright`의 `chromium.launchServer`로 시작; endpoint는 `{"wsEndpoint","version"}`; client·server major.minor가 같아야 하고 다르면 preflight 보류; firefox/webkit 보류. "MI-B는 … 측정할 수 없었습니다" 문장은 측정 결과로 대체.
   - `:421`: "Playwright 서비스 ID는 … 보류" 문장을 firefox·webkit 서비스로 좁힌다.
   - gate 표 `:453-455`: chromium 행 `conditional | conditional | held | unmeasured | B10·B11·MI-B. <T2 조건 요약>`(열 순서는 기존 표 머리 기준); firefox·webkit 행은 값 유지, 근거를 "chromium 전용 범위로 미측정"으로.
   - 위험 `:467`: 홈 밖 `file://`, 모든 loopback 포트, 인증 없는 GUID endpoint, 버전 일치 필요, macOS 전용, D-f 추가 허용(있을 때).
-- [ ] **2:** `node scripts/update-manifest.mjs --check` exit 0, `node --test tests/node/manifest.test.mjs` PASS.
-- [ ] **3 (Orchestrator):** 한영 문서 대응 위치와 T2 조건 문구 일치를 대조. 문서 전용이라 Tester는 붙이지 않고 최종 Reviewer가 검토.
-- [ ] **4:** 수용·커밋 `docs(harness): Playwright chromium 서비스 개방 반영`
+- [x] **2:** `node scripts/update-manifest.mjs --check` exit 0, `node --test tests/node/manifest.test.mjs` PASS.
+- [x] **3 (Orchestrator):** 한영 문서 대응 위치와 T2 조건 문구 일치를 대조. 문서 전용이라 Tester는 붙이지 않고 최종 Reviewer가 검토.
+- [x] **4:** 수용·커밋 `docs(harness): Playwright chromium 서비스 개방 반영`
+  - 진행 기록(2026-12-03): Implementer 92a8427e가 한영 문서 `:364`·`:392`·`:421`·`:453-455`·`:467`을 수정. manifest `--check` exit 0, `manifest.test.mjs` 87/87. Orchestrator 대조: 한영 대응 위치·의미 일치, gate 표 열 순서(Claude·Codex·Gemini·Grok) 일치, chromium 근거가 T2 조건 문구(D-f 포함)와 일치.
 
 ---
 
