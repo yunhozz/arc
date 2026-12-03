@@ -131,7 +131,7 @@ Claude나 Codex 인증 확인 결과가 불명이면 참여가 막힙니다.
 
 #### Bridge 디스패치 수명 주기
 
-활성 revision과 경로는 `routing-status`로 확인합니다. `prepare-dispatch`가 성공하면 어느 경로든 lease를 예약합니다. 종료되지 않은 상태는 `reserved`, `starting`, `running`, `unknown`입니다.
+활성 revision과 경로는 `routing-status`로 확인합니다. `prepare-dispatch`가 성공하면 어느 경로든 lease를 예약합니다. 종료되지 않은 상태는 `reserved`, `starting`, `running`, `unknown`입니다. workflow가 아직 없을 때처럼 `--workflow` 없이도 `routing-status`를 실행할 수 있으며, 이때 결과의 `workflowId`는 `null`입니다.
 
 ![bridge 디스패치가 lease를 예약하고, supervisor를 시작하고, 상태와 결과 경로를 보고하고, 가능하면 같은 세션을 재개함](images/bridge-dispatch.svg)
 
@@ -428,7 +428,7 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 
 같은 anchor home을 공유하는 모든 참여 플랫폼에 동일한 ARC 릴리스를 설치하세요. v0.6.6까지의 런타임은 v4 lease를 읽을 수 없어 `prepare-dispatch`와 `resume`이 `activation_unverified`로 보류될 수 있고, 구버전 TUI 강제 종료도 실패할 수 있습니다.
 
-자동 정리 후에도 한도를 초과하면 `blockingDispatches`에서 `cleanupEligible`로 표시된 항목을 사용자에게 보여 줍니다. 다른 세션에서 여전히 실행 중인 배정이 있는지 포함해 어떤 항목을 정리할 수 있는지 사용자에게 확인합니다. 선택한 항목의 정리에 대해 명시적 사용자 승인을 받은 뒤 `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --workflow <id> --input -`를 실행합니다. 입력에는 `hostPlatform`, `executionEnvironment`, 승인 근거를 담은 `approvalRef`, 그리고 관찰한 `dispatchId`, `state`, `updatedAt`을 갖춘 서로 다른 항목 1–20개를 `dispatches`로 전달합니다. workflow 플래그는 필수이며 이 명령은 워크플로를 가로질러 lease를 정리할 수 있습니다. 관찰값이 일치하는 비종료 native lease와 `reserved` bridge lease를 취소하고 `cleaned`와 `skipped`를 반환합니다. 시작된 bridge는 해당 배정의 워크플로에서 `cancel`을 사용하거나, 대상에 해당하면 ARC TUI 강제 종료로 처리합니다.
+자동 정리 후에도 한도를 초과하면 `blockingDispatches`에서 `cleanupEligible`로 표시된 항목을 사용자에게 보여 줍니다. 다른 세션에서 여전히 실행 중인 배정이 있는지 포함해 어떤 항목을 정리할 수 있는지 사용자에게 확인합니다. 선택한 항목의 정리에 대해 명시적 사용자 승인을 받은 뒤 `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --input -`를 실행합니다. 입력에는 `hostPlatform`, `executionEnvironment`, 승인 근거를 담은 `approvalRef`, 그리고 관찰한 `dispatchId`, `state`, `updatedAt`을 갖춘 서로 다른 항목 1–20개를 `dispatches`로 전달합니다. 정리는 workflow를 가리지 않으므로 `--workflow`는 선택입니다. 관찰값이 일치하는 비종료 native lease와 `reserved` bridge lease를 취소하고 `cleaned`와 `skipped`를 반환합니다. 시작된 bridge는 해당 배정의 워크플로에서 `cancel`을 사용하거나, 대상에 해당하면 ARC TUI 강제 종료로 처리합니다.
 
 #### 게이트와 측정 근거
 

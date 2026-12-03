@@ -331,7 +331,7 @@ feat(runtime): routing 명령의 --workflow 선택화와 옵션 오류 invalid_r
 
 **Interfaces:** 코드 인터페이스는 없습니다. T1이 만든 CLI 계약(spec 4.1·4.3)을 문서로 설명합니다.
 
-- [ ] **Step 1: 실패 확인(문서 소비자 기준선)**
+- [x] **Step 1: 실패 확인(문서 소비자 기준선)**
 
 `coordination-common.md`만 편집한 상태에서 다음을 실행합니다.
 
@@ -339,11 +339,11 @@ Run: `npm run check:manifest`, `node --test --test-timeout=180000 tests/node/ins
 
 Expected: 둘 다 FAIL합니다. 원인은 `coordination-common.md` 해시 불일치입니다. 문서 task에서는 이 실패가 RED 단계입니다.
 
-- [ ] **Step 2: 문서 편집 완료**
+- [x] **Step 2: 문서 편집 완료**
 
 spec 4.6의 여섯 위치를 모두 반영합니다. pin 문장 두 개는 바꾸지 않습니다.
 
-- [ ] **Step 3: 생성물 재생성**
+- [x] **Step 3: 생성물 재생성**
 
 1. golden
    - `node tests/node/fixtures/installed-layout.mjs --diff`를 실행합니다.
@@ -353,7 +353,7 @@ spec 4.6의 여섯 위치를 모두 반영합니다. pin 문장 두 개는 바�
    - `node scripts/update-manifest.mjs`를 실행합니다.
    - MANIFEST diff는 `coordination-common.md` 한 줄이어야 합니다.
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
 Run:
 - `node --test tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/plan.test.mjs`
@@ -366,11 +366,13 @@ Expected: 모두 PASS
 추가 문구 확인:
 `grep -n "Every input is validated against an exact key set; a missing or unknown key is denied with \`invalid_request\`." shared/skill/references/coordination-common.md`의 결과가 1건이어야 합니다.
 
-- [ ] **Step 5: Orchestrator 수락 후 커밋**
+- [x] **Step 5: Orchestrator 수락 후 커밋**
 
 ```
 docs(references): routing 명령의 --workflow 선택과 옵션 오류 안내 반영
 ```
+
+진행 기록(2026-12-03, Orchestrator 수락 판단): `harness-operation*.md` 431행의 기존 문장 "The workflow flag is required…"(한글판 "workflow 플래그는 필수이며…")은 새 동작과 모순되므로, spec 4.6 문장을 그 뒤에 덧붙이지 않고 그 자리에 넣었습니다. "workflow를 가리지 않고 정리한다"는 원래 의미는 새 문장에 남아 있습니다.
 
 **수용 기준:** AC8 중 문서 일치(4.6)와 `check:manifest`, AC7 중 rule-pins 통과
 

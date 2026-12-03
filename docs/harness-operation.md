@@ -131,7 +131,7 @@ See [Mixed routing](#mixed-routing) for participants, anchor selection, and acti
 
 #### Bridge dispatch lifecycle
 
-Check `routing-status` for the active revision and route. Successful `prepare-dispatch` reserves a lease on either route. Non-terminal states are `reserved`, `starting`, `running`, and `unknown`.
+Check `routing-status` for the active revision and route. Successful `prepare-dispatch` reserves a lease on either route. Non-terminal states are `reserved`, `starting`, `running`, and `unknown`. `routing-status` also runs without `--workflow`, for example before a workflow exists; its result then reports `workflowId` as `null`.
 
 ![A bridge dispatch reserves a lease, starts a supervisor, reports status and a result path, and resumes the same session when eligible](images/bridge-dispatch.svg)
 
@@ -428,7 +428,7 @@ Both `prepare-dispatch` and `resume` count non-terminal native and bridge dispat
 
 Install the same ARC release on all participating platforms that share an anchor home. Runtimes through v0.6.6 cannot read v4 leases, so `prepare-dispatch` and `resume` can hold with `activation_unverified` and the older TUI force-finish can fail.
 
-If capacity is exhausted after the automatic cleanup, show the user the entries marked `cleanupEligible` in `blockingDispatches`. Check with the user which entries can be cleared, including whether any dispatch is still active in another session. After explicit user approval for the selected entries, run `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --workflow <id> --input -` with `hostPlatform`, `executionEnvironment`, `approvalRef` recording that approval, and `dispatches` containing 1–20 distinct entries with their observed `dispatchId`, `state`, and `updatedAt`. The workflow flag is required and the command can clear leases across workflows. It cancels matching non-terminal native leases and matching `reserved` bridge leases, returning `cleaned` and `skipped`. Use the dispatch's workflow to `cancel` a started bridge or use ARC TUI force-finish where eligible.
+If capacity is exhausted after the automatic cleanup, show the user the entries marked `cleanupEligible` in `blockingDispatches`. Check with the user which entries can be cleared, including whether any dispatch is still active in another session. After explicit user approval for the selected entries, run `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --input -` with `hostPlatform`, `executionEnvironment`, `approvalRef` recording that approval, and `dispatches` containing 1–20 distinct entries with their observed `dispatchId`, `state`, and `updatedAt`. `--workflow` is optional because cleanup spans workflows. It cancels matching non-terminal native leases and matching `reserved` bridge leases, returning `cleaned` and `skipped`. Use the dispatch's workflow to `cancel` a started bridge or use ARC TUI force-finish where eligible.
 
 #### Gates and measurement evidence
 
