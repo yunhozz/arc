@@ -271,7 +271,7 @@ PR #98 본문에는 하네스 오류 H1–H11, 비차단 nit, 미체크 계획 �
 | `planning-incomplete` | planner stage가 pending이거나 call이 `reserved`·`unknown`, `planner-call` intent가 미종결, 또는 `targetTransitions`가 없는 targetIntent가 있음 | stage ID, intent requestId, targetIntent ID | `start-new-workflow` |
 | `unresolved-commit` | 커밋 intent가 미종결 | requestId | `record-unexecuted-commit-failed`, `resolve-with-previous-version`(R15에 따라 하나를 고름) |
 | `unresolved-external` | 외부 작업 intent가 미종결 | requestId | `resolve-with-previous-version` |
-| `unresolved-intent` | `assign-agent`·`check`·`review`와 위 종류가 아닌 intent가 미종결 | requestId | `resolve-with-previous-version` |
+| `unresolved-intent` | `assign-agent`, `check`, `review`는 제외하고, 위 종류에도 속하지 않는 intent가 미종결 | requestId | `resolve-with-previous-version` |
 
 - 미종결은 `prepared`, `unknown`, `mismatch`다. `ids`는 조건을 적은 순서, 같은 조건 안에서는 상태 배열 순서이며 중복을 뺀다.
 - blocker가 없으면 `nextActions`는 `["record-version-transition"]`이다. 있으면 해당 nextAction을 중복 없이 표 순서로 적는다.
@@ -482,6 +482,7 @@ RP-958의 text:
 | `tests/node/fixtures/no-fsync.mjs`(신규), `tests/node/install-mode-n-platform.test.mjs`, `tests/node/legacy-profile-cleanup.test.mjs` | R25(두 테스트 파일은 import 한 줄만) |
 | `tests/node/runtime-versions.test.mjs` | `baselineHash` 값만 |
 | `tests/node/fixtures/rule-pins.json` | R24 |
+| `tests/node/fixtures/instruction-contracts.json` | `protected`의 `evaluate.mjs` 원본·복제본 해시 2개만 |
 | `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256` | 생성 명령으로 갱신 |
 
 ### 변경 없음
@@ -634,3 +635,10 @@ RP-958의 text:
 | J46 | 파일 분할 대신 두 파일에서만 디스크 동기화를 끈다. | 분할은 총 작업량을 줄이지 않는다. 측정에서 사례를 유지한 채 시간이 줄었다. |
 | J47 | 공유 fixture `install-mode.mjs`는 바꾸지 않는다. | 26개 파일이 import하므로 다른 테스트에도 영향을 준다. |
 | J48 | 소요 시간을 합격 조건으로 쓰지 않는다. | 장비 부하에 따라 달라져 불안정한 검사가 된다. |
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-03T19:12:39+09:00 | 최초 승인 | T1–T6 | 최초 승인본 |
+| v2 | 2026-12-03T20:27:13+09:00 | contract | T4, T5, T6 | T2와 T3가 바꾼 `evaluate.mjs`의 고정 해시 갱신이 파일 범위에서 빠져 있었다. R11의 `unresolved-intent` 문구를 동작 변경 없이 명확히 했다. |

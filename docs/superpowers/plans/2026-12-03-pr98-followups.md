@@ -8,7 +8,7 @@
 
 **기술 스택:** Node ESM, `node:test`, Markdown 참조 문서, JSON 고정 fixture
 
-**Spec:** `docs/superpowers/specs/2026-12-03-pr98-followups-design.md` v1, SHA-256 `83dd2b27ebc107685c12e3b8fea730748b22fd74d8c6e123eeca6172b5973541`, 승인 `user:2026-12-03:spec-approval-83dd2b27`. 실행자는 spec과 plan을 함께 읽는다. 표, 이유 문구, 문서 문구는 spec 원문을 그대로 쓴다.
+**Spec:** `docs/superpowers/specs/2026-12-03-pr98-followups-design.md` v2, SHA-256 `afa0eaf3db52f1866a0144be2afeb4a880bb5a19c6c219db3c475d2b3797d610`, 승인 `user:2026-12-03:revision-approval-v2`. 실행자는 spec과 plan을 함께 읽는다. 표, 이유 문구, 문서 문구는 spec 원문을 그대로 쓴다.
 
 **경로·깊이:** Architectural(A2), 위험 높음
 
@@ -719,20 +719,22 @@ node --test tests/node/runtime-verification.test.mjs tests/node/runtime-cooperat
 - `shared/skill/references/handoff-common.md:146,151,152,153,157`
 - `shared/skill/references/commit-common.md:19`
 - `tests/node/fixtures/rule-pins.json`
+- `tests/node/fixtures/instruction-contracts.json`(`protected`의 `lib/runtime/evaluate.mjs`와 `shared/skill/runtime/evaluate.mjs` 해시 2개만)
 - `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`(생성)
 
 **변경 없음:** `planning-common.md`, `limits-common.md`, `handoff-worktree.md`, 플랫폼별 `skill/`, 역할 프로필, `test-scope-contract.test.mjs`, `test_harness_contract.py`, `test_arc_policy.py`, `lib/runtime/`.
 
-- [ ] **1 (RED):** `rule-pins.json`의 RP-725 `text`를 spec R17의 새 문장으로 바꾼다. RP-957 뒤에 RP-958, RP-959, RP-960을 추가한다. `doc`, `category`, `text`는 spec R24 표와 인용문 그대로다. `platforms`는 `["claude","codex","gemini","grok"]`다. `origin`은 RP-958이 `["docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R17, R24)"]`, RP-959와 RP-960이 `["docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R19, R24)"]`다. RP-725의 `origin`은 유지한다.
-- [ ] **2:** `node --test tests/node/rule-pins.test.mjs`를 실행해 새 문장 4개가 문서에 없어서 FAIL인지 확인한다.
-- [ ] **3 (GREEN, coordination):** R17의 다섯 변경을 적용한다. `:105`의 추가 문장은 문단 끝에 둔다.
-- [ ] **4 (GREEN, verification):** R18의 세 변경을 적용한다. 시간 문장은 Command execution 문단 안에 두고 새 문단을 만들지 않는다.
-- [ ] **5 (GREEN, handoff):** R19의 네 문장과 세 문단을 적용한다. 세 문단의 순서는 폐기, 전환, 새 워크플로다.
-- [ ] **6 (GREEN, commit):** `:19` 문단 뒤에 R20의 두 문단을 더한다. `:8`, `:10`, `:30`, `:32`는 바꾸지 않는다.
-- [ ] **7:** GEN 3–5를 수행한다. golden 차이는 네 참조 문서에서 나온 플랫폼별 해시뿐이어야 한다.
-- [ ] **8:** Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
-- [ ] **9:** fresh Tester(`mode: task`)가 검사를 실행하고, spec R17–R20 문구와 diff를 문장별로 대조한다.
-- [ ] **10:** Orchestrator가 수용하고 커밋한다: `docs(references): 실행 시간 구분과 폐기·전환 절차 안내 추가`
+- [x] **1 (RED):** `rule-pins.json`의 RP-725 `text`를 spec R17의 새 문장으로 바꾼다. RP-957 뒤에 RP-958, RP-959, RP-960을 추가한다. `doc`, `category`, `text`는 spec R24 표와 인용문 그대로다. `platforms`는 `["claude","codex","gemini","grok"]`다. `origin`은 RP-958이 `["docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R17, R24)"]`, RP-959와 RP-960이 `["docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R19, R24)"]`다. RP-725의 `origin`은 유지한다.
+- [x] **2:** `node --test tests/node/rule-pins.test.mjs`를 실행해 새 문장 4개가 문서에 없어서 FAIL인지 확인한다.
+- [x] **3 (GREEN, coordination):** R17의 다섯 변경을 적용한다. `:105`의 추가 문장은 문단 끝에 둔다.
+- [x] **4 (GREEN, verification):** R18의 세 변경을 적용한다. 시간 문장은 Command execution 문단 안에 두고 새 문단을 만들지 않는다.
+- [x] **5 (GREEN, handoff):** R19의 네 문장과 세 문단을 적용한다. 세 문단의 순서는 폐기, 전환, 새 워크플로다.
+- [x] **6 (GREEN, commit):** `:19` 문단 뒤에 R20의 두 문단을 더한다. `:8`, `:10`, `:30`, `:32`는 바꾸지 않는다.
+- [x] **6a:** `instruction-layout.test.mjs`가 `evaluate.mjs` 해시 차이로 실패하는지 확인하고, 두 값을 현재 파일의 SHA-256으로 바꾼 뒤 통과를 확인한다. T2와 T3의 누락을 바로잡는 변경이다.
+- [x] **7:** GEN 3–5를 수행한다. golden 차이는 네 참조 문서에서 나온 플랫폼별 해시뿐이어야 한다.
+- [x] **8:** Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
+- [x] **9:** fresh Tester(`mode: task`)가 검사를 실행하고, spec R17–R20 문구와 diff를 문장별로 대조한다.
+- [x] **10:** Orchestrator가 수용하고 커밋한다: `docs(references): 실행 시간 구분과 폐기·전환 절차 안내 추가`
 
 **수용 기준:** AC15. 새 문장이 spec과 같고 고정 문장을 다른 테스트 파일에 복사하지 않았다.
 
@@ -997,3 +999,10 @@ node --test --test-timeout=300000 --test-concurrency=1 tests/node/role-bridge-ru
 ## 미결 결정
 
 - 없음.
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-03T19:22:59+09:00 | 최초 승인 | T1–T6 | 최초 승인본 |
+| v2 | 2026-12-03T20:27:13+09:00 | contract | T4, T5, T6 | T2와 T3가 바꾼 `evaluate.mjs`의 고정 해시 갱신이 파일 범위에서 빠져 있었다. |

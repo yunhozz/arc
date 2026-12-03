@@ -10434,7 +10434,7 @@
         "gemini",
         "grok"
       ],
-      "text": "With `waitMs`, `observe` returns only when the dispatch reaches `completed`, `failed`, `cancelled` or `unknown`, or when `waitMs` elapses; a transition such as `starting` to `running` does not end the wait.",
+      "text": "With `waitMs`, `observe` returns only when the dispatch reaches `completed`, `failed`, `cancelled` or `unknown`, or when the shorter of `waitMs` and 570000 ms elapses; a transition such as `starting` to `running` does not end the wait.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -13925,6 +13925,51 @@
       "text": "A fix during final verification adds one fresh final-mode recheck below.",
       "origin": [
         "docs/superpowers/plans/2026-12-02-runtime-final-gate.md (T3, AC-C2)"
+      ]
+    },
+    {
+      "id": "RP-958",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A `starting` or `running` result or a cut-off wait command is not a failure: call `observe` again for the same `dispatchId`; neither alone is a reason to report failure, cancel or assign another role.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R17, R24)"
+      ]
+    },
+    {
+      "id": "RP-959",
+      "category": "approval",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Every discard needs explicit user approval and evidence that the role ended or never started; Full Auto never decides it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R19, R24)"
+      ]
+    },
+    {
+      "id": "RP-960",
+      "category": "approval",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Each transition needs a new approval and moves only the same workflow in the same checkout at the recorded HEAD.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R19, R24)"
       ]
     }
   ]
