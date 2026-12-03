@@ -354,3 +354,4 @@
 | T1 | 수용 (Tester 121/0/0, H1–H3) | `fix(runtime): 개정 사본 저장 뒤 임시 파일 정리 실패 무시` |
 | T2 | 수용 (Tester 380/0/3; A5-1·C5-2는 기준선 통과 회귀 고정, RED는 A5-2·C5-1) | `fix(runtime): 문서 개정 승인에서 R1을 Git 관찰 예외보다 먼저 판정` |
 | T3 | 수용 (Tester 522/0/3, Orchestrator env 통합 51/0; R4–R8은 기준선 통과 회귀 고정) | `fix(runtime): 승인 개정이 지운 줄의 재추가 차단` |
+| T4 | 수용 (Tester 162/0/0) | `docs(references): 승인 문서 커밋 인정 기준 문장 정리` |
