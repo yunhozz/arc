@@ -130,7 +130,7 @@ export async function saveRevisionCopy({cwd, slug, sourcePath, contentHash, name
       }
       return {decision: 'allow', path: filename, contentHash, created};
     } finally {
-      await fs.rm(temporaryFile, {force: true});
+      await fs.rm(temporaryFile, {force: true}).catch(() => {});
     }
   } catch (error) {
     if (gitCommonDir && error.symlinkPath && within(gitCommonDir, error.symlinkPath)) {

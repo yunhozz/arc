@@ -189,6 +189,12 @@ function assertRevisionFailure(result, decision, reasonCode) {
   assert.equal(Object.hasOwn(result, 'fallback'), false);
 }
 
+function failTemporaryRevisionCleanup(t) {
+  const rm = fs.rm;
+  return t.mock.method(fs, 'rm', async (file, ...args) =>
+    path.basename(String(file)).startsWith('.revision-') ? Promise.reject(Error('cleanup failed')) : rm(file, ...args));
+}
+
 test('save-revision copies exact bytes from a linked worktree', async t => {
   const {saveRevisionCopy} = await loadWriter();
   const {cwd, bytes, input, destination} = await revisionSource(t);
@@ -259,6 +265,52 @@ test('save-revision holds a write failure without fallback', async t => {
   await fs.writeFile(directory, 'existing file');
   assertRevisionFailure(await saveRevisionCopy({cwd, slug: 's', ...input}), 'hold', 'handoff_write_failed');
   assert.equal(await fs.readFile(directory, 'utf8'), 'existing file');
+});
+
+test('save-revision keeps an allowed copy when temporary cleanup fails', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, bytes, input, destination} = await revisionSource(t);
+  const options = {cwd, slug: 's', ...input};
+  const stub = failTemporaryRevisionCleanup(t);
+  const first = await saveRevisionCopy(options);
+  const second = await saveRevisionCopy(options);
+  stub.mock.restore();
+
+  const expected = {decision: 'allow', path: destination, contentHash: input.contentHash, created: true};
+  assert.deepEqual(first, expected);
+  assert.ok((await fs.readFile(destination)).equals(bytes));
+  assert.deepEqual(second, {...expected, created: false});
+});
+
+test('save-revision keeps revision_exists when temporary cleanup fails', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, bytes, input, destination} = await revisionSource(t);
+  const options = {cwd, slug: 's', ...input};
+  assert.equal((await saveRevisionCopy(options)).created, true);
+  const changed = Buffer.from('# revised\n');
+  await fs.writeFile(input.sourcePath, changed);
+  const stub = failTemporaryRevisionCleanup(t);
+  const result = await saveRevisionCopy({...options, contentHash: revisionHash(changed)});
+  stub.mock.restore();
+
+  assertRevisionFailure(result, 'deny', 'revision_exists');
+  assert.ok((await fs.readFile(destination)).equals(bytes));
+});
+
+test('save-revision keeps the write failure when temporary cleanup fails', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, input} = await revisionSource(t);
+  const stub = failTemporaryRevisionCleanup(t);
+  const link = t.mock.method(fs, 'link', async () => {
+    throw Object.assign(Error('link failed'), {code: 'EPERM'});
+  });
+  const result = await saveRevisionCopy({cwd, slug: 's', ...input});
+  stub.mock.restore();
+  link.mock.restore();
+
+  assertRevisionFailure(result, 'hold', 'handoff_write_failed');
+  assert.match(result.message, /link failed/);
+  assert.doesNotMatch(result.message, /cleanup failed/);
 });
 
 test('cli parses handoff-record save-revision', async t => {
