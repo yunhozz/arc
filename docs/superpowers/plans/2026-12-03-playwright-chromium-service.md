@@ -154,20 +154,21 @@
 - `coordination-common.md:201` 문장과 rule-pins `text`:
   `On Codex and Claude, the Chromium Playwright service gate has the value \`conditional\`, and the gates for full network access and the Firefox and WebKit Playwright services have the value \`held\`. On Gemini all of these gates are \`held\`; on Grok they are \`unmeasured\`.`
 
-- [ ] **1 (RED):** `tests/node/tool-access.test.mjs`
+- [x] **1 (RED):** `tests/node/tool-access.test.mjs`
   - `:205-212` 루프 교체: chromium은 claude·codex `conditional`·조건 문구 정확 일치, gemini `held`, grok `unmeasured`; firefox/webkit은 claude·codex `held`·조건 `'not measured (chromium only scope)'`; `network.full`은 전 플랫폼 기존 값.
   - (R1) userHome wiring 테스트는 T1 단계 4a로 옮겼다.
-- [ ] **2 (RED):** `tests/node/role-routing-dispatch.test.mjs` `services preflight hold`(W4): `:1199` 유지. `:1200-1203`을 바꾼다 — 기본 gate chromium도 preflight hold, npm probe 2회; firefox 기본 gate 요청은 hold, probe 2회 그대로(gate에서 preflight 전 차단); `leaseCount` 0.
-- [ ] **3:** `node --test tests/node/tool-access.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/composite-instructions.test.mjs` → 새·변경 단언 FAIL 확인.
-- [ ] **4 (GREEN):** gate, 조건, coordination-common, rule-pins 변경(wiring은 R1로 T1에서 완료).
-- [ ] **5 (생성):** T1 단계 5와 같음. golden `--diff`는 `tool-access.mjs`와 플랫폼별 `coordination-common.md`(및 이를 포함하는 생성 사본) 해시만 바뀌어야 `--write`. 다른 차이가 있으면 멈추고 보고.
-- [ ] **6 (focused, sandbox):**
+- [x] **2 (RED):** `tests/node/role-routing-dispatch.test.mjs` `services preflight hold`(W4): `:1199` 유지. `:1200-1203`을 바꾼다 — 기본 gate chromium도 preflight hold, npm probe 2회; firefox 기본 gate 요청은 hold, probe 2회 그대로(gate에서 preflight 전 차단); `leaseCount` 0.
+- [x] **3:** `node --test tests/node/tool-access.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/composite-instructions.test.mjs` → 새·변경 단언 FAIL 확인.
+- [x] **4 (GREEN):** gate, 조건, coordination-common, rule-pins 변경(wiring은 R1로 T1에서 완료).
+- [x] **5 (생성):** T1 단계 5와 같음. golden `--diff`는 `tool-access.mjs`와 플랫폼별 `coordination-common.md`(및 이를 포함하는 생성 사본) 해시만 바뀌어야 `--write`. 다른 차이가 있으면 멈추고 보고.
+- [x] **6 (focused, sandbox):**
   ```
   node --test tests/node/tool-access.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/host-service.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/role-bridge-args.test.mjs tests/node/bridge-args-golden.test.mjs tests/node/composite-instructions.test.mjs tests/node/instruction-language.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs
   ```
-- [ ] **7 (Orchestrator 호스트):** `role-bridge-run.test.mjs`가 B0와 같음. allowedPaths 확인.
-- [ ] **8 (Tester task mode, 수용 전 필수):** 권한 경계 변경이므로 fresh Tester가 확인 — 다른 플랫폼·메커니즘 값 불변(AC2), 조건 문구, preflight wiring.
-- [ ] **9:** 수용·커밋 `feat(runtime): Claude·Codex Playwright chromium gate를 조건부로 개방`
+- [x] **7 (Orchestrator 호스트):** `role-bridge-run.test.mjs`가 B0와 같음. allowedPaths 확인.
+- [x] **8 (Tester task mode, 수용 전 필수):** 권한 경계 변경이므로 fresh Tester가 확인 — 다른 플랫폼·메커니즘 값 불변(AC2), 조건 문구, preflight wiring.
+- [x] **9:** 수용·커밋 `feat(runtime): Claude·Codex Playwright chromium gate를 조건부로 개방`
+  - 진행 기록(2026-12-03): Implementer ab3495e1 단계 1~6(RED 2건 → GREEN 423/423; 계획의 `tool-access.test.mjs:205-212` 인용은 실제 `:232-236` 루프를 가리킴). chromium 조건에 D-f 추가 허용(홈 상위 디렉터리 메타데이터 읽기, Node 디렉터리 아래 다른 전역 npm 패키지 읽기) 반영. 호스트 `role-bridge-run.test.mjs` 102/102. Tester e953735b 필수 검사 423/423, 기준 1~7 proven.
 
 **고정 소비자:** `tool-access.test.mjs:209-211`, `role-routing-dispatch.test.mjs:1182-1203`, `role-bridge-run.test.mjs:996-1000`(codex gate override로 기본값 변경과 무관함 확인), `rule-pins.json:10997`, golden 플랫폼별 `coordination-common.md` 해시, MANIFEST.
 

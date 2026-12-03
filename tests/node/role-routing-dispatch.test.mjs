@@ -1200,7 +1200,13 @@ test('services preflight hold', async t => {
   const defaultGate = await prepare(f, assignment());
   assert.equal(defaultGate.decision, 'hold');
   assert.deepEqual(codes(defaultGate), ['permission_scope_unverified']);
-  assert.equal(probe.mock.calls.filter(call => call.arguments[0] === 'npm').length, 1);
+  assert.equal(probe.mock.calls.filter(call => call.arguments[0] === 'npm').length, 2);
+  const firefox = await prepare(f, request('arc_tester', {
+    toolAccess: toolAccessRequest({services: ['browser-playwright-firefox']}),
+  }));
+  assert.equal(firefox.decision, 'hold');
+  assert.deepEqual(codes(firefox), ['permission_scope_unverified']);
+  assert.equal(probe.mock.calls.filter(call => call.arguments[0] === 'npm').length, 2);
   assert.equal(await leaseCount(f), 0);
 });
 

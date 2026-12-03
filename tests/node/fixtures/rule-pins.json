@@ -10994,7 +10994,7 @@
         "gemini",
         "grok"
       ],
-      "text": "On Codex, Claude and Gemini, the gates for full network access and all three Playwright services have the value `held`; on Grok they are `unmeasured`.",
+      "text": "On Codex and Claude, the Chromium Playwright service gate has the value `conditional`, and the gates for full network access and the Firefox and WebKit Playwright services have the value `held`. On Gemini all of these gates are `held`; on Grok they are `unmeasured`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"

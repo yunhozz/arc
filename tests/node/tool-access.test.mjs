@@ -225,14 +225,22 @@ test('new modules contain no platform name branches', async () => {
 
 test('measured host service gates expose the MI-A and MI-B conditions', async () => {
   const {TOOL_ACCESS_GATES, TOOL_ACCESS_CONDITIONS} = await toolAccess();
+  assert.deepEqual(TOOL_ACCESS_GATES['network.full'], {
+    codex: 'held', claude: 'held', gemini: 'held', grok: 'unmeasured',
+  });
+  assert.deepEqual(TOOL_ACCESS_GATES['service.browser-playwright-chromium'], {
+    codex: 'conditional', claude: 'conditional', gemini: 'held', grok: 'unmeasured',
+  });
   for (const platform of ['codex', 'claude']) {
     assert.equal(TOOL_ACCESS_GATES['service.browser-cdp'][platform], 'conditional');
     assert.equal(TOOL_ACCESS_CONDITIONS['service.browser-cdp'][platform],
       'home and ~/Library reads denied (MI-A); files outside home such as /etc remain readable through file://; concurrent loopback dispatches can connect to the unauthenticated CDP port (R-1)');
-    for (const engine of ['chromium', 'firefox', 'webkit']) {
+    assert.equal(TOOL_ACCESS_CONDITIONS['service.browser-playwright-chromium'][platform],
+      'home and ~/Library reads denied except the Chromium bundle, global Playwright package and Node directories (MI-B); additional reads allowed: metadata-only reads of home ancestor directories of allowed paths, and other global npm packages under the Node directory (D-f); files outside home such as /etc remain readable through file://; the browser can reach every host loopback port; the wsEndpoint has a GUID path but no authentication; client and server Playwright versions must match (major.minor mismatch holds at preflight)');
+    for (const engine of ['firefox', 'webkit']) {
       const mechanism = `service.browser-playwright-${engine}`;
       assert.equal(TOOL_ACCESS_GATES[mechanism][platform], 'held');
-      assert.equal(TOOL_ACCESS_CONDITIONS[mechanism][platform], 'no host-global Playwright install; isolation unmeasured (MI-B)');
+      assert.equal(TOOL_ACCESS_CONDITIONS[mechanism][platform], 'not measured (chromium only scope)');
     }
   }
 });
