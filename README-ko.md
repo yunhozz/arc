@@ -51,7 +51,7 @@ ARC는 Claude Code, Codex, Gemini CLI, Grok CLI에서 전문 역할 배정, 인�
 | L2 Direct | 직접 경로 확인을 통과하는 작고 위험이 낮은 변경 하나 | Orchestrator가 직접 수정 |
 | L3 Small | 변경 단위 하나와 검증 경로 하나이며, 열린 결정·의존 단계·공유 상태·순서 문제가 없음. 보안, 권한, 공개 인터페이스, 데이터 손실·마이그레이션은 제외 | 브리핑 동의로 범위 승인 → 새 Implementer가 TDD로 수행 → 새 Tester. 위험도에 따라 Reviewer 추가 |
 | L4 Scoped | 열린 결정이나 Small에서 제외되는 보안·권한·데이터 손실 문제만이 Small을 막음 | Architect가 짧은 설계 작성 → 설계 승인 → Implementer |
-| L5 Planned | 의존 단계, 컴포넌트 간 통합이나 공유 상태, 수명 주기·통합 순서 문제, 또는 여러 검증 경로 | 짧은 설계 → plan → plan 승인 |
+| L5 Planned | 의존 단계, 컴포넌트 간 통합이나 공유 상태, 수명 주기·통합 순서 문제, 또는 여러 검증 경로 | 짧은 설계 → plan → plan 승인, 설계를 plan과 함께 커밋 |
 | L6 Architectural | 여러 작업이 새 계약을 공유해야 하거나, 저장 데이터 형식·마이그레이션·공개 인터페이스가 바뀜 | 시작 확인 → spec → spec 승인 → plan → plan 승인 |
 
 조건을 모두 만족하는 첫 난이도를 고릅니다. 모든 조건을 만족하는 난이도가 없으면 L5 Planned입니다. 진입 조건과 승인·인계·검증 규칙은 [워크플로 계약](docs/harness-operation-ko.md#워크플로-계약)을 참고하세요.

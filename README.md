@@ -52,7 +52,7 @@ seven levels and briefs the level and its basis.
 | L2 Direct | One small, low-risk change that passes the direct-path checks | The Orchestrator edits directly |
 | L3 Small | One change unit and one verification path, with no open decisions, dependent stages, shared state or ordering concerns. Excludes security, permissions, public interfaces and data loss or migration | Briefing agreement approves scope → fresh Implementer with TDD → fresh Tester; Reviewer if risk requires |
 | L4 Scoped | Only open decisions, or Small's excluded security, permissions or data-loss concerns, rule out Small | Architect drafts a short design → design approval → Implementer |
-| L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or several verification paths | Short design → plan → plan approval |
+| L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or several verification paths | Short design → plan → plan approval; commit the design with the plan |
 | L6 Architectural | Several tasks must share a new contract, or the work changes a stored data format, a migration or a public interface | Confirm the start → spec → approve the spec → plan → approve the plan |
 
 Choose the first level whose conditions all hold. When no level's conditions all hold, the level is L5 Planned. See [workflow
