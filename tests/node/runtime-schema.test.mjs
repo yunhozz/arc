@@ -103,3 +103,39 @@ test('discarded state validation',async t=>{
   assert.throws(()=>validateCooperativeState(invalid),/discarded assignment/);
  }
 });
+
+test('version history validation',async t=>{
+ const {stored}=await legacyCheckState(t);
+ assert.doesNotThrow(()=>validateCooperativeState(stored));
+ const from={...stored.versions,policyHash:'sha256:'+'1'.repeat(64)};
+ const middle={...stored.versions,runtimeHash:'sha256:'+'2'.repeat(64)};
+ const next={...stored.versions};
+ const entry=(from,to,n)=>({from:{...from},to:{...to},requestId:'transition:'+n,messageRef:'operator:'+n,approvalRef:'user:'+n,revision:n,source:'operator-attested'});
+ const recordData={from,to:middle,approvalRef:'user:1'};
+ stored.versionHistory=[entry(from,middle,1),entry(middle,next,2)];
+ stored.records.push({kind:'version-transition',actor:{id:'operator',role:'orchestrator'},messageRef:'operator:1',
+  source:'operator-attested',data:recordData});
+ assert.doesNotThrow(()=>validateCooperativeState(stored));
+ for(const mutate of [
+  s=>{s.versionHistory={};},
+  ...Object.keys(stored.versionHistory[0]).map(key=>s=>{delete s.versionHistory[0][key];}),
+  s=>{s.versionHistory[0].extra=true;},
+  s=>{s.versionHistory[0].from.policyHash='invalid';},
+  s=>{s.versionHistory[0].source='local-git';},
+  s=>{s.versionHistory[0].to.policyHash='sha256:'+'3'.repeat(64);},
+  s=>{s.versionHistory[1].to.policyHash='sha256:'+'3'.repeat(64);},
+ ]){
+  const invalid=structuredClone(stored);
+  mutate(invalid);
+  assert.throws(()=>validateCooperativeState(invalid),/version history/);
+ }
+ for(const mutate of [
+  data=>{data.extra=true;},
+  data=>{delete data.from.runtime;},
+  data=>{data.approvalRef='';},
+ ]){
+  const invalid=structuredClone(stored);
+  mutate(invalid.records.at(-1).data);
+  assert.throws(()=>validateCooperativeState(invalid),/version transition/);
+ }
+});

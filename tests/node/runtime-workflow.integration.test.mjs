@@ -215,3 +215,72 @@ for(const drift of ['runtime','policy'])test(`actual isolated ${drift} bytes hol
  const afterVersions=await bootstrap.cooperativeVersions();assert.notEqual(afterVersions[drift==='runtime'?'runtimeHash':'policyHash'],versions[drift==='runtime'?'runtimeHash':'policyHash']);
  const out=await cooperative.runCooperativeCommand({...args,command:'status'});assert.equal(out.decision,'hold');assert.deepEqual(out.ruleIds,['cooperative.versions']);assert.deepEqual(await fs.readFile(file),before);
 });
+
+test('version transition keeps a committed task and renews an accepted task through final review',async t=>{
+ const f=await setup(t),cwd=f.args.cwd;
+ const documents=['spec','plan'].map(kind=>({kind,path:path.join(cwd,kind+'.md'),gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}));
+ let target=f.target;
+ f.args.observe=async()=>target;
+ f.args.readGit=async()=>({target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:documents.map(d=>d.gitPath),documents}});
+ f.args.readChanges=async()=>({tasks:{T1:hash,T2:hash},final:hash});
+ let git={target,indexTree:'b'.repeat(40),stagedFingerprint:hash,stagedPaths:['code.mjs'],workingPaths:[],untrackedPaths:[]};
+ f.args.readCommitGit=async()=>git;
+ const allow=async(command,input)=>{
+  const result=await f.invoke(command,input);
+  assert.equal(result.decision,'allow',result.reason);
+  return result;
+ };
+ const descriptor={executable:'/usr/bin/true',args:[],cwd,env:{},outputs:[]};
+ const tasks=[['T1','code.mjs',[]],['T2','other.mjs',['T1']]].map(([id,file,dependencies])=>({
+  id,paths:[path.join(cwd,file)],criteria:['works'],requiredChecks:[descriptor],dependencies,
+  approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,
+ }));
+ await allow('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});
+ for(const task of tasks)await allow('record',{evidence:{kind:'acceptance-evidence',messageRef:'task:'+task.id,data:{kind:'task',task}}});
+ const assign=async task=>{
+  const taskId=task.id,correlation='synthetic:'+taskId;
+  const assigned=await allow('prepare',{operation:'assign-agent',taskId,arguments:{
+   role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation,
+  }});
+  await allow('reconcile',{intentId:assigned.requestId,result:{status:'succeeded',messageRef:'implementer:'+taskId,data:{correlation,taskId,agentId:'impl:'+taskId}}});
+ };
+ const checkAndAccept=async task=>{
+  const taskId=task.id,actor={id:'tester:'+taskId,role:'tester'},scope='task',changeFingerprint=hash;
+  const check=await allow('prepare',{operation:'check',taskId,arguments:{scope,actor,descriptor,changeFingerprint}});
+  await allow('result',{intentId:check.requestId,result:{status:'succeeded',messageRef:'tester:'+taskId,data:{actor,scope,taskId,descriptor,changeFingerprint,verdict:'proven'}}});
+  return (await allow('prepare',{operation:'accept',taskId,arguments:{messageRef:'accepted:'+taskId,criteria:task.criteria,checkIds:[check.requestId],findingIds:[],changeFingerprint}})).requestId;
+ };
+ const commit=async(taskId,acceptanceId,nextHead)=>{
+  const intent=await allow('prepare',{operation:'commit',taskId,arguments:{acceptanceId}});
+  const parent=target.head,paths=git.stagedPaths;
+  target={...target,head:nextHead};
+  git={...git,target,stagedPaths:[],commit:{commit:target.head,parent,tree:git.indexTree,paths,head:target.head}};
+  await allow('reconcile',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'commit:'+taskId,data:{commit:target.head}}});
+ };
+ await assign(tasks[0]);
+ await commit('T1',await checkAndAccept(tasks[0]),'c'.repeat(40));
+ git={...git,indexTree:'e'.repeat(40),stagedPaths:['other.mjs']};
+ await assign(tasks[1]);
+ const oldAcceptance=await checkAndAccept(tasks[1]);
+ const before=JSON.parse(await fs.readFile(f.file));
+ const {cooperativeVersions}=await import('../../lib/runtime/bootstrap.mjs');
+ const to=await cooperativeVersions(),from={...to,runtimeHash:'sha256:'+'1'.repeat(64)};
+ await fs.writeFile(f.file,JSON.stringify(before).replaceAll(to.runtimeHash,from.runtimeHash));
+ const held=await runCooperativeCommand({...f.args,command:'status'});
+ assert.deepEqual(held.ruleIds,['cooperative.versions']);
+ assert.deepEqual(held.versionChange,{from,to,blockers:[]});
+ assert.deepEqual(held.nextActions,['record-version-transition']);
+ const drifted=held.state;
+ const moved=await f.invoke('record',{evidence:{kind:'version-transition',messageRef:'operator:transition',data:{from,to,approvalRef:'user:versions'}}});
+ assert.equal(moved.decision,'allow',moved.reason);
+ const after=JSON.parse(await fs.readFile(f.file));
+ assert.deepEqual(after.tasks.map(task=>task.status),['committed','pending']);
+ assert.deepEqual(after.commits,drifted.commits);
+ for(const key of ['checks','acceptances'])assert.deepEqual(after[key].filter(e=>e.taskId==='T1'),drifted[key].filter(e=>e.taskId==='T1'),key);
+ assert.equal((await f.invoke('prepare',{operation:'commit',taskId:'T2',arguments:{acceptanceId:oldAcceptance}})).decision,'hold');
+ await commit('T2',await checkAndAccept(tasks[1]),'d'.repeat(40));
+ const reviewer={id:'reviewer',role:'reviewer'},reviewDescriptor={kind:'source-review',paths:[cwd]},scope='final',changeFingerprint=hash;
+ const review=await allow('prepare',{operation:'review',arguments:{scope,actor:reviewer,descriptor:reviewDescriptor,changeFingerprint}});
+ await allow('result',{intentId:review.requestId,result:{status:'succeeded',messageRef:'review:passed',data:{actor:reviewer,descriptor:reviewDescriptor,scope,changeFingerprint,verdict:'proven'}}});
+ assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,'allow');
+});

@@ -545,7 +545,7 @@ export function evaluateVersionTransition({state, request, versions})
 export function applyVersionTransition({state, transition}) // 입력을 바꾸지 않고 새 state 반환
 ```
 
-- [ ] **1 (RED, blocker와 판정):** `runtime-verification.test.mjs`에 추가한다.
+- [x] **1 (RED, blocker와 판정):** `runtime-verification.test.mjs`에 추가한다.
 
 ```js
 const oldVersions={policy:'1',runtime:'cooperative-9',policyHash:hash,runtimeHash:hash};
@@ -607,7 +607,7 @@ test('version transition evaluation',()=>{
 });
 ```
 
-- [ ] **2 (RED, 효과):** 같은 파일에 `version transition effects`를 추가한다. 상태에는 커밋된 T1, `accepted` T2, `held`+`invalidated` T3를 둔다. T1·T2·final의 검사, T1·T2의 수용, T1·T2 check intent, final review intent, `mismatch` 배정 intent, 배정 1개, finding 1개, `versions-changed`와 `target-changed` 항목을 둔다. `applyVersionTransition({state,transition})` 뒤 다음을 단언한다.
+- [x] **2 (RED, 효과):** 같은 파일에 `version transition effects`를 추가한다. 상태에는 커밋된 T1, `accepted` T2, `held`+`invalidated` T3를 둔다. T1·T2·final의 검사, T1·T2의 수용, T1·T2 check intent, final review intent, `mismatch` 배정 intent, 배정 1개, finding 1개, `versions-changed`와 `target-changed` 항목을 둔다. `applyVersionTransition({state,transition})` 뒤 다음을 단언한다.
 
 ```js
 assert.deepEqual(next.versions,newVersions);
@@ -627,7 +627,7 @@ assert.equal(next.unresolved.find(u=>u.kind==='target-changed').resolvedBy,undef
 assert.deepEqual(state.versions,oldVersions);
 ```
 
-- [ ] **3 (RED, 명령 경로):** `runtime-cooperative.test.mjs`에 다음 helper와 테스트를 추가한다.
+- [x] **3 (RED, 명령 경로):** `runtime-cooperative.test.mjs`에 다음 helper와 테스트를 추가한다.
 
 ```js
 async function driftVersions(f,keys){
@@ -650,9 +650,9 @@ async function driftVersions(f,keys){
   - `a mismatched assignment can succeed after the transition`: T2의 `assign-agent` intent(`mismatch`, 현재 target과 correlation 포함)를 둔다. 전환 뒤 `reconcile` 성공은 `allow`이고 intent는 `succeeded`다.
   - `late result of a pre-transition check stays stale`: T2의 검사를 현재 버전에서 준비하고 drift와 전환을 수행한다. 기존 검사의 성공 결과를 기록하면 검사는 `stale:true`이고 `status`는 `passed`가 아니다. 그 뒤 새 검사를 준비하고 통과시키면 마지막 검사는 `passed`다.
 
-- [ ] **4 (RED, schema):** `runtime-schema.test.mjs`에 `version history validation`을 추가한다. 필드 없음, 연속된 2개 항목은 통과한다. 배열이 아닌 값, 일곱 키 중 누락, 추가 키, 잘못된 해시, `source` 차이, 끊긴 `to`→`from`, 마지막 `to`와 `state.versions` 차이는 throw한다. 저장된 `version-transition` record의 추가 키, `from` 키 누락, 빈 `approvalRef`도 throw한다.
+- [x] **4 (RED, schema):** `runtime-schema.test.mjs`에 `version history validation`을 추가한다. 필드 없음, 연속된 2개 항목은 통과한다. 배열이 아닌 값, 일곱 키 중 누락, 추가 키, 잘못된 해시, `source` 차이, 끊긴 `to`→`from`, 마지막 `to`와 `state.versions` 차이는 throw한다. 저장된 `version-transition` record의 추가 키, `from` 키 누락, 빈 `approvalRef`도 throw한다.
 
-- [ ] **5 (RED, 전체 흐름):** `runtime-workflow.integration.test.mjs`에 환경 변수 없이 실행되는 테스트를 추가한다. 기존 `:73-97`의 `setup`, 문서, `readGit`, `readCommitGit`, 커밋 관찰 방식을 쓴다.
+- [x] **5 (RED, 전체 흐름):** `runtime-workflow.integration.test.mjs`에 환경 변수 없이 실행되는 테스트를 추가한다. 기존 `:73-97`의 `setup`, 문서, `readGit`, `readCommitGit`, 커밋 관찰 방식을 쓴다.
 
 ```js
 test('version transition keeps a committed task and renews an accepted task through final review',async t=>{
@@ -681,19 +681,19 @@ test('version transition keeps a committed task and renews an accepted task thro
 
   주석의 단계는 기존 `:83-90`과 `:166`의 명령 형식으로 작성하고, 각 `decision`이 `allow`인지 단언한다. `oldAcceptance`는 전환 전 T2 수용의 `requestId`다.
 
-- [ ] **6:** 실패를 확인한다. 원인은 새 함수, `versionChange`, 새 kind의 부재여야 한다.
+- [x] **6:** 실패를 확인한다. 원인은 새 함수, `versionChange`, 새 kind의 부재여야 한다.
 
 ```text
 node --test tests/node/runtime-verification.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-schema.test.mjs tests/node/runtime-workflow.integration.test.mjs
 ```
 
-- [ ] **7 (GREEN, 판정):** R11과 R12의 표 순서로 구현한다. 비교와 복사는 `policy`, `runtime`, `policyHash`, `runtimeHash` 네 필드만 쓴다. `planner-call`은 `planning-incomplete`에만 넣고 `unresolved-intent`에는 넣지 않는다. `evaluate.mjs`에서 target 검사 뒤에 호출하고, `cooperative.versions` 보류에 `describeVersionChange` 결과를 더한다.
-- [ ] **8 (GREEN, 적용):** R13 표만 적용한다. `invalidateAffectedEvidence`를 호출하지 않는다. `cooperative.mjs`의 허용된 record 분기에서 `state.records.push(entry)` 앞에 호출한다.
-- [ ] **9 (GREEN, schema):** R12 입력과 R14 상태를 검사한다. 오류 문구는 입력에 `version transition`, 상태에 `version history`를 쓴다.
-- [ ] **10:** GEN을 수행한다. golden 차이는 위 런타임 4개 파일의 해시뿐이어야 한다. 라벨이 `cooperative-9`인지 확인한다.
-- [ ] **11:** Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
-- [ ] **12:** fresh Tester(`mode: task`)가 AC10–AC14와 AC8의 `versionHistory`를 판정한다.
-- [ ] **13:** Orchestrator가 수용하고 커밋한다: `feat(runtime): 승인 기록으로 같은 워크플로의 버전 전환 지원`
+- [x] **7 (GREEN, 판정):** R11과 R12의 표 순서로 구현한다. 비교와 복사는 `policy`, `runtime`, `policyHash`, `runtimeHash` 네 필드만 쓴다. `planner-call`은 `planning-incomplete`에만 넣고 `unresolved-intent`에는 넣지 않는다. `evaluate.mjs`에서 target 검사 뒤에 호출하고, `cooperative.versions` 보류에 `describeVersionChange` 결과를 더한다.
+- [x] **8 (GREEN, 적용):** R13 표만 적용한다. `invalidateAffectedEvidence`를 호출하지 않는다. `cooperative.mjs`의 허용된 record 분기에서 `state.records.push(entry)` 앞에 호출한다.
+- [x] **9 (GREEN, schema):** R12 입력과 R14 상태를 검사한다. 오류 문구는 입력에 `version transition`, 상태에 `version history`를 쓴다.
+- [x] **10:** GEN을 수행한다. golden 차이는 위 런타임 4개 파일의 해시뿐이어야 한다. 라벨이 `cooperative-9`인지 확인한다.
+- [x] **11:** Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
+- [x] **12:** fresh Tester(`mode: task`)가 AC10–AC14와 AC8의 `versionHistory`를 판정한다.
+- [x] **13:** Orchestrator가 수용하고 커밋한다: `feat(runtime): 승인 기록으로 같은 워크플로의 버전 전환 지원`
 
 **수용 기준:** 위 AC와 R16의 여섯 근거를 만족한다. 전환이 task를 수용하거나 커밋하지 않는다.
 

@@ -777,3 +777,144 @@ test('status without revisions adds no field or Git query',async t=>{
  assert.equal(calls,0);
  assert.equal(Object.hasOwn(out,'pendingRevisions'),false);
 });
+
+async function driftVersions(f,keys){
+ const current=await bootstrap.cooperativeVersions();
+ let bytes=await fs.readFile(f.statePath,'utf8');
+ const from={...current};
+ for(const [index,key] of keys.entries()){
+  from[key]='sha256:'+String(index+1).repeat(64);
+  bytes=bytes.replaceAll(current[key],from[key]);
+ }
+ await fs.writeFile(f.statePath,bytes);
+ return {from,to:current};
+}
+
+const versionStatus=(f,observe=f.observe)=>api.runCooperativeCommand({cwd:f.cwd,workflowId:f.args.workflowId,observe,readChanges:async()=>({}),command:'status'});
+const recordVersion=(f,data,approvalRef='user:versions')=>f.runRecord('version-transition','operator:transition',{...data,approvalRef});
+async function versionCommand(f,command,input,options={}){
+ const {revision}=await f.readState();
+ return api.runCooperativeCommand({...f.args,readChanges:async()=>({}),...options,command,input:{
+  requestId:'versions:'+revision,expectedRevision:revision,actor:{id:'operator',role:'orchestrator'},...input,
+ }});
+}
+
+test('version transition accepts changed policy and runtime hashes',async t=>{
+ for(const keys of [['policyHash'],['runtimeHash'],['policyHash','runtimeHash']]){
+  const f=await committedWorkflow(t),versions=await driftVersions(f,keys),before=await f.readState();
+  const status=await versionStatus(f);
+  assert.equal(status.decision,'hold');
+  assert.deepEqual(status.ruleIds,['cooperative.versions']);
+  assert.deepEqual(status.versionChange,{...versions,blockers:[]});
+  assert.deepEqual(status.nextActions,['record-version-transition']);
+  const note=await f.runRecord('note','operator:note',{text:'observed'});
+  assert.equal(note.decision,'hold');
+  assert.deepEqual(note.ruleIds,['cooperative.versions']);
+  const result=await recordVersion(f,versions);
+  assert.equal(result.decision,'allow',result.reason);
+  const stored=await f.readState();
+  assert.deepEqual(stored.versions,versions.to);
+  assert.deepEqual(stored.tasks[0],before.tasks[0]);
+  for(const key of ['checks','acceptances','commits'])assert.deepEqual(stored[key],before[key],key);
+ }
+});
+
+test('target drift holds before the version transition',async t=>{
+ const f=await committedWorkflow(t),versions=await driftVersions(f,['runtimeHash']);
+ const transition={evidence:{kind:'version-transition',messageRef:'operator:transition',data:{...versions,approvalRef:'user:versions'}}};
+ const drifted=await versionStatus(f,async()=>({...f.target,head:'c'.repeat(40)}));
+ assert.deepEqual(drifted.ruleIds,['cooperative.target']);
+ const result=await versionCommand(f,'record',transition,{observe:async()=>({...f.target,head:'c'.repeat(40)})});
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.target']);
+ assert.deepEqual((await f.readState()).versions,versions.from);
+ const wrong=await recordVersion(f,{...versions,from:versions.to});
+ assert.equal(wrong.decision,'hold');
+ assert.equal(wrong.reason,'Exact recorded and observed versions required');
+ assert.deepEqual((await f.readState()).versions,versions.from);
+ const state=await f.readState();
+ state.versions.runtime='cooperative-8';
+ await f.writeState(state);
+ const incompatible=await recordVersion(f,{...versions,from:state.versions});
+ assert.equal(incompatible.decision,'hold');
+ assert.deepEqual(incompatible.versionChange.blockers,[{code:'incompatible-version',ids:[]}]);
+ assert.deepEqual((await f.readState()).versions,state.versions);
+});
+
+test('second transition needs a new approval',async t=>{
+ const f=await committedWorkflow(t),versions=await driftVersions(f,['policyHash']);
+ const first=await recordVersion(f,versions);
+ assert.equal(first.decision,'allow',first.reason);
+ const state=await f.readState(),hash='sha256:'+'2'.repeat(64);
+ state.versions.runtimeHash=hash;
+ state.versionHistory.at(-1).to.runtimeHash=hash;
+ await f.writeState(state);
+ const second={from:state.versions,to:versions.to};
+ const reused=await recordVersion(f,second);
+ assert.equal(reused.decision,'hold');
+ assert.equal(reused.reason,'A new user approval is required for each version transition');
+ const approved=await recordVersion(f,second,'user:versions:second');
+ assert.equal(approved.decision,'allow',approved.reason);
+ const stored=await f.readState();
+ assert.equal(stored.versionHistory.length,2);
+ assert.deepEqual(stored.versionHistory[0].to,stored.versionHistory[1].from);
+ assert.deepEqual(stored.versionHistory[1].to,stored.versions);
+});
+
+test('an unexecuted commit recorded as failed unblocks the transition',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ state.tasks[1].status='accepted';
+ state.intents.push({requestId:'commit:T2',operation:'commit',taskId:'T2',status:'prepared',fingerprint:'sha256:'+'a'.repeat(64)});
+ await f.writeState(state);
+ const versions=await driftVersions(f,['runtimeHash']);
+ const held=await recordVersion(f,versions);
+ assert.equal(held.decision,'hold');
+ assert.deepEqual(held.versionChange.blockers,[{code:'unresolved-commit',ids:['commit:T2']}]);
+ const failed=await versionCommand(f,'result',{intentId:'commit:T2',result:{status:'failed',messageRef:'operator:not-executed',data:{}}},
+  {readCommitGit:async()=>({target:f.target})});
+ assert.equal(failed.decision,'hold');
+ assert.equal((await f.readState()).intents.at(-1).status,'failed');
+ const moved=await recordVersion(f,versions);
+ assert.equal(moved.decision,'allow',moved.reason);
+ const stored=await f.readState();
+ assert.equal(stored.tasks[1].status,'pending');
+ assert.equal(stored.unresolved.find(u=>u.kind==='versions-changed').resolvedBy,moved.requestId);
+});
+
+test('a mismatched assignment can succeed after the transition',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ state.intents.push({requestId:'assign:T2',operation:'assign-agent',taskId:'T2',status:'mismatch',
+  fingerprint:'sha256:'+'a'.repeat(64),correlation:'c1',paths:state.tasks[1].paths,target:state.target});
+ await f.writeState(state);
+ const moved=await recordVersion(f,await driftVersions(f,['runtimeHash']));
+ assert.equal(moved.decision,'allow',moved.reason);
+ const result=await versionCommand(f,'reconcile',{intentId:'assign:T2',result:{
+  status:'succeeded',messageRef:'operator:assigned',data:{correlation:'c1',taskId:'T2',agentId:'impl-2'},
+ }});
+ assert.equal(result.decision,'allow',result.reason);
+ assert.equal((await f.readState()).intents.at(-1).status,'succeeded');
+});
+
+test('late result of a pre-transition check stays stale',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState(),taskId='T2';
+ const descriptor=state.tasks[1].requiredChecks[0],changeFingerprint='sha256:'+'a'.repeat(64);
+ const actor={id:'tester2',role:'tester'},scope='task';
+ const options={readChanges:async()=>({tasks:{T1:changeFingerprint,T2:changeFingerprint},final:changeFingerprint})};
+ const prepare=()=>versionCommand(f,'prepare',{operation:'check',taskId,arguments:{scope,actor,descriptor,changeFingerprint}},options);
+ const complete=intentId=>versionCommand(f,'result',{intentId,result:{status:'succeeded',messageRef:'tester:passed',
+  data:{scope,taskId,actor,descriptor,changeFingerprint,verdict:'proven'},
+ }},options);
+ const check=await prepare();
+ assert.equal(check.decision,'allow',check.reason);
+ const moved=await recordVersion(f,await driftVersions(f,['runtimeHash']));
+ assert.equal(moved.decision,'allow',moved.reason);
+ await complete(check.requestId);
+ const stale=(await f.readState()).checks.at(-1);
+ assert.equal(stale.stale,true);
+ assert.notEqual(stale.status,'passed');
+ const fresh=await prepare();
+ assert.equal(fresh.decision,'allow',fresh.reason);
+ const passed=await complete(fresh.requestId);
+ assert.equal(passed.decision,'allow',passed.reason);
+ assert.equal((await f.readState()).checks.at(-1).status,'passed');
+});

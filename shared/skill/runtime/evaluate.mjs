@@ -1,7 +1,7 @@
 import {evaluateCooperativeExternal,reconcileCooperativeExternal,EXTERNAL_ACTIONS,unresolvedExternal} from './external.mjs';
 export {evaluateCooperativeExternal,reconcileCooperativeExternal};
 import {evaluateCooperativeAcceptance,prepareCooperativeCommit} from './acceptance.mjs';
-import {evaluateCooperativeVerification} from './verification.mjs';
+import {describeVersionChange,evaluateCooperativeVerification,evaluateVersionTransition} from './verification.mjs';
 import {evaluateAssignmentDiscard,evaluateAssignmentEnd,prepareCooperativeAssignment} from './assignment.mjs';
 /**
  * @typedef {object} GateDecision
@@ -14,7 +14,7 @@ import {evaluateAssignmentDiscard,evaluateAssignmentEnd,prepareCooperativeAssign
  * @property {object} coverage
  */
 import path from 'node:path';
-import {legacyCooperativeRoleDenial,validateCooperativeState,validateCooperativeCommand} from './cooperative-schema.mjs';
+import {legacyCooperativeRoleDenial,sameCooperativeVersions,validateCooperativeState,validateCooperativeCommand} from './cooperative-schema.mjs';
 import {validateWorkflowState, validateRequest, validateEvidence,validatePlannerStage,hasExactPlanningKinds,planningDocumentKinds} from './schema.mjs';
 import {ROLES, ROLE_OPERATIONS, GIT_OPERATIONS, EXTERNAL_OPERATIONS, canonicalCooperativeRole, canonicalPlanningDepth} from './operations.mjs';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -137,7 +137,8 @@ export function evaluateCooperative({policy,state,request,evidence}={}){
  if(policy!==undefined&&policy.workflowKind!=='cooperative')return hold('cooperative.contract','Explicit cooperative policy required');
  if(state.mode!=='plan'||request.command==='result')return hold('cooperative.unsupported','Operation is not supported in this CLI phase');
  if(!evidence||!same(evidence.target,state.target))return hold('cooperative.target','Observed target changed');
- if(!same(evidence.versions,state.versions))return hold('cooperative.versions','Policy or runtime changed');
+ if(request.command==='record'&&request.input.evidence.kind==='version-transition')return evaluateVersionTransition({state,request:request.input,versions:evidence.versions});
+ if(!sameCooperativeVersions(evidence.versions,state.versions))return {...hold('cooperative.versions','Policy or runtime changed'),...describeVersionChange({state,versions:evidence.versions})};
  if(request.input&&request.input.expectedRevision!==state.revision)return hold('cooperative.revision','Stale revision');
  if(request.command==='record'&&request.input.evidence.kind==='assignment-end')return evaluateAssignmentEnd({state,request:request.input});
  if(request.command==='record'&&request.input.evidence.kind==='assignment-discard')return evaluateAssignmentDiscard({state,request:request.input});
