@@ -25,6 +25,7 @@ const SECRET = 'sk-test-SECRET-0123456789abcdef';
 const REAL_PS_SKIP = 'real ps unavailable (sandbox/PATH): identity tests use tests/fixtures/bin/ps stub';
 const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 1000, lockRetryMs: 30000, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
 const codes = result => result.reasons.map(reason => reason.code);
+const invalidOf = result => (result.invalidFields ?? []).map(({field, problem, expected}) => [field, problem, expected]);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let counter = 0;
 const nextId = () => { counter += 1; return `r${counter}`; };
@@ -539,6 +540,115 @@ test('PID reuse: alive pid with different start time is treated as dead', async 
 });
 
 const listFiles = async dir => { const out = []; for (const entry of await fs.readdir(dir, {withFileTypes: true})) { const full = path.join(dir, entry.name); if (entry.isDirectory()) out.push(...await listFiles(full)); else out.push(full); } return out; };
+const storeFiles = f => listFiles(dispatchDirectory(f.claudeHome)).catch(error => {
+  if (error.code === 'ENOENT') return [];
+  throw error;
+});
+
+async function invokeRouting(args, {input = '{}', env = {}} = {}) {
+  let out = '', reads = 0;
+  const code = await runWorkflowCommand(args, {
+    get input() {
+      reads++;
+      if (input instanceof Error) throw input;
+      return input;
+    },
+    output: {write: chunk => { out += chunk; }},
+    env,
+  });
+  return {code, json: JSON.parse(out), reads};
+}
+
+test('run-dispatch/observe/resume/cancel require --workflow (AC3)', async t => {
+  const f = await createRoutingFixture(t);
+  const before = await storeFiles(f);
+  for (const command of ['run-dispatch', 'observe', 'resume', 'cancel']) {
+    const {code, json, reads} = await invokeRouting([command, '--cwd', f.cwd, '--input', '-']);
+    assert.equal(code, 2, command);
+    assert.equal(json.decision, 'deny', command);
+    assert.deepEqual(codes(json), ['invalid_request'], command);
+    assert.deepEqual(invalidOf(json), [['workflow', 'missing', 'workflow ID']], command);
+    assert.equal(json.workflowId, null, command);
+    assert.equal(reads, 0, command);
+    assert.deepEqual(await storeFiles(f), before, command);
+  }
+});
+
+test('routing option errors are all reported without reading stdin (AC4)', async () => {
+  const {code, json, reads} = await invokeRouting(['cancel', '--foo', 'v', '--cwd', 'rel', '--input', 'file']);
+  assert.equal(code, 2);
+  assert.deepEqual(codes(json), ['invalid_request']);
+  assert.equal(reads, 0);
+  assert.deepEqual(invalidOf(json), [
+    ['foo', 'not_allowed', 'option not accepted by this command'],
+    ['cwd', 'invalid_value', 'absolute normalized path'],
+    ['workflow', 'missing', 'workflow ID'],
+    ['input', 'invalid_value', '-'],
+  ]);
+});
+
+test('paired option parsing stays deterministic (AC4, Review Focus 3)', async t => {
+  const f = await createRoutingFixture(t);
+  const unknown = ['<unrecognized option>', 'not_allowed', 'option not accepted by this command'];
+  const paired = await invokeRouting(['routing-status', '--cwd', '--input', '-']);
+  assert.equal(paired.code, 2);
+  assert.deepEqual(invalidOf(paired.json), [
+    unknown,
+    ['cwd', 'invalid_value', 'absolute normalized path'],
+    ['input', 'missing', '-'],
+  ]);
+  const malformed = await invokeRouting(['routing-status', '--=x', 'v', '--cwd', f.cwd, '--input', '-']);
+  assert.equal(malformed.code, 2);
+  assert.deepEqual(invalidOf(malformed.json), [unknown]);
+});
+
+test('duplicate --workflow keeps the first valid value (Review Focus 4)', async t => {
+  const f = await createRoutingFixture(t);
+  const {code, json} = await invokeRouting(['observe', '--cwd', f.cwd, '--workflow', 'wf-1', '--workflow', '../x', '--input', '-']);
+  assert.equal(code, 2);
+  assert.deepEqual(invalidOf(json), [['workflow', 'invalid_value', 'specified once']]);
+  assert.equal(json.workflowId, 'wf-1');
+});
+
+test('non-object stdin is invalid_request (AC5)', async t => {
+  const f = await createRoutingFixture(t);
+  for (const input of ['{', '[]', '1', 'null', '']) {
+    const {code, json} = await invokeRouting(['observe', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {input});
+    const label = JSON.stringify(input);
+    assert.equal(code, 2, label);
+    assert.deepEqual(codes(json), ['invalid_request'], label);
+    assert.deepEqual(invalidOf(json), [['input', 'invalid_value', 'one JSON object on stdin']], label);
+    assert.equal(json.workflowId, 'wf-1', label);
+    assert.equal(json.hostPlatform, null, label);
+  }
+});
+
+test('stdin read failure stays activation_unverified (AC6)', async t => {
+  const f = await createRoutingFixture(t);
+  const input = new Error('boom');
+  for (const [command, options, workflowId] of [
+    ['resume', ['--workflow', 'wf-1'], 'wf-1'],
+    ['routing-status', [], null],
+  ]) {
+    const {code, json, reads} = await invokeRouting([command, '--cwd', f.cwd, ...options, '--input', '-'], {input});
+    assert.equal(code, 1, command);
+    assert.equal(json.decision, 'hold', command);
+    assert.deepEqual(json.reasons, [{
+      code: 'activation_unverified', releaseCondition: 'Verify the active configuration and installed markers.',
+    }], command);
+    assert.equal(json.workflowId, workflowId, command);
+    assert.equal(reads, 1, command);
+  }
+});
+
+test('bridge child check precedes option errors (AC7, Review Focus 1)', async () => {
+  const {code, json, reads} = await invokeRouting(['cancel', '--cwd', 'rel'], {env: {ARC_BRIDGE_CHILD: 'x'}});
+  assert.equal(code, 2);
+  assert.equal(Object.hasOwn(json, 'invalidFields'), false);
+  assert.equal(reads, 0);
+  assert.equal(json.message, 'Routing commands are not available inside a bridge child.');
+});
+
 const runCli = (f, command, input) => new Promise((resolve, reject) => {
   const child = spawn(process.execPath, [path.join(f.codexHome, 'skills/arc/runtime/cli.mjs'), command, '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {env: f.env, stdio: ['pipe', 'pipe', 'pipe']});
   let stdout = '', stderr = ''; const timer = setTimeout(() => child.kill('SIGKILL'), 40000);

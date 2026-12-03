@@ -21,10 +21,10 @@ async function setup(t) {
   return fixture;
 }
 
-async function cleanup(f, request, env = {}) {
+async function cleanup(f, request, env = {}, options = ['--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-']) {
   let output = '';
   const code = await runWorkflowCommand(
-    ['cleanup-dispatches', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'],
+    ['cleanup-dispatches', ...options],
     {input: JSON.stringify(request), output: {write: chunk => { output += chunk; }}, env},
   );
   return {code, json: JSON.parse(output)};
@@ -46,6 +46,53 @@ function assertAllowed({code, json}, cleaned, skipped) {
   assert.deepEqual(json.cleaned, cleaned);
   assert.deepEqual(json.skipped, skipped);
 }
+
+test('cleanup without --workflow matches cleanup with it (AC2)', async t => {
+  const f = await setup(t);
+  const lease = await seedLease(f, 'optional-workflow');
+  const request = input([selection(lease)]);
+  const withWorkflow = await cleanup(f, request);
+  assertAllowed(withWorkflow, [lease.dispatchId], []);
+  assert.equal(withWorkflow.json.workflowId, 'wf-1');
+
+  await fs.unlink(path.join(dispatchDirectory(f.claudeHome), lease.dispatchId + '.json'));
+  await seedLease(f, lease.dispatchId);
+  const withoutWorkflow = await cleanup(f, request, {}, ['--cwd', f.cwd, '--input', '-']);
+  assert.equal(withoutWorkflow.code, withWorkflow.code);
+  assert.equal(withoutWorkflow.json.decision, withWorkflow.json.decision);
+  assert.deepEqual(withoutWorkflow.json.cleaned, withWorkflow.json.cleaned);
+  assert.deepEqual(withoutWorkflow.json.skipped, withWorkflow.json.skipped);
+  assert.ok(Object.hasOwn(withoutWorkflow.json, 'workflowId'));
+  assert.equal(withoutWorkflow.json.workflowId, null);
+});
+
+test('cleanup option errors (AC4)', async t => {
+  const f = await setup(t);
+  const cases = [
+    [['--cwd', 'rel', '--input', '-'], ['cwd', 'invalid_value', 'absolute normalized path']],
+    [['--cwd', f.cwd, '--workflow', '../x', '--input', '-'], ['workflow', 'invalid_value', 'workflow ID']],
+    [['--cwd', f.cwd, '--input', '-', '--bogus', 'v'], ['bogus', 'not_allowed', 'option not accepted by this command']],
+  ];
+  for (const [options, expected] of cases) {
+    const {code, json} = await cleanup(f, input([]), {}, options);
+    assert.equal(code, 2, options.join(' '));
+    assert.deepEqual(json.reasons.map(reason => reason.code), ['invalid_request']);
+    assert.deepEqual(json.invalidFields.map(({field, problem, expected}) => [field, problem, expected]), [expected]);
+  }
+});
+
+test('cleanup JSON error keeps invalid_request without invalidFields (AC5)', async t => {
+  const f = await setup(t);
+  let output = '';
+  const code = await runWorkflowCommand(
+    ['cleanup-dispatches', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'],
+    {input: '{', output: {write: chunk => { output += chunk; }}, env: {}},
+  );
+  const json = JSON.parse(output);
+  assert.equal(code, 2);
+  assert.deepEqual(json.reasons.map(reason => reason.code), ['invalid_request']);
+  assert.equal(Object.hasOwn(json, 'invalidFields'), false);
+});
 
 test('AC18 cleans eligible leases of any workflow and records approvalRef', async t => {
   const f = await setup(t);

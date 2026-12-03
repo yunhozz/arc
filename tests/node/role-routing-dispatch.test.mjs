@@ -1101,8 +1101,8 @@ test('existing dirty and untracked worktree files never affect pre-start decisio
   assert.equal(await fs.readFile(path.join(f.cwd, 'tracked.txt'), 'utf8'), 'two\n');
 });
 
-const runCli = (f, command, input, extraEnv = {}) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [path.join(f.codexHome, 'skills/arc/runtime/cli.mjs'), command, '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {env: {...f.env, ...extraEnv}, stdio: ['pipe', 'pipe', 'pipe']});
+const runCli = (f, command, input, extraEnv = {}, options = ['--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-']) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [path.join(f.codexHome, 'skills/arc/runtime/cli.mjs'), command, ...options], {env: {...f.env, ...extraEnv}, stdio: ['pipe', 'pipe', 'pipe']});
   let stdout = '', stderr = ''; const timer = setTimeout(() => child.kill('SIGKILL'), 30000);
   child.stdout.on('data', c => { stdout += c; }); child.stderr.on('data', c => { stderr += c; });
   child.on('error', reject);
@@ -1230,6 +1230,65 @@ test('installed cli.mjs maps allow/hold/deny to exit 0/3/2', async t => {
   const staleRevision = await runCli(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: 'other', requestId: 'c4', taskId: 'c4'});
   assert.equal(staleRevision.code, 3);
   assert.deepEqual(codes(staleRevision.json), ['activation_unverified']);
+});
+
+test('routing-status runs without --workflow (AC1)', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
+  const {code, json, stderr} = await runCli(f, 'routing-status', base, {}, ['--cwd', f.cwd, '--input', '-']);
+  assert.equal(code, 0, stderr);
+  assert.equal(json.decision, 'allow');
+  assert.ok(Object.hasOwn(json, 'workflowId'));
+  assert.equal(json.workflowId, null);
+  assert.equal(json.revision, f.revision);
+  assert.equal(await leaseCount(f), 0);
+});
+
+test('prepare-dispatch requires --workflow (AC3)', async t => {
+  const f = await createRoutingFixture(t);
+  const request = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_planner',
+    expectedRevision: f.revision, requestId: 'missing-workflow', taskId: 'prepare'};
+  const {code, json} = await runCli(f, 'prepare-dispatch', request, {}, ['--cwd', f.cwd, '--input', '-']);
+  assert.equal(code, 2);
+  assert.equal(json.decision, 'deny');
+  assert.deepEqual(codes(json), ['invalid_request']);
+  assert.deepEqual(invalidOf(json), [['workflow', 'missing', 'workflow ID']]);
+  assert.equal(json.workflowId, null);
+  assert.equal(await leaseCount(f), 0);
+});
+
+test('malformed --workflow is rejected for every routing command (AC3)', async t => {
+  const f = await createRoutingFixture(t);
+  for (const command of ['routing-status', 'cleanup-dispatches', 'prepare-dispatch', 'run-dispatch', 'observe', 'resume', 'cancel']) {
+    const {code, json} = await runCli(f, command, {}, {}, ['--cwd', f.cwd, '--workflow', '../x', '--input', '-']);
+    assert.equal(code, 2, command);
+    assert.equal(json.decision, 'deny', command);
+    assert.deepEqual(codes(json), ['invalid_request'], command);
+    assert.deepEqual(invalidOf(json), [['workflow', 'invalid_value', 'workflow ID']], command);
+    assert.equal(json.workflowId, null, command);
+  }
+});
+
+test('routing-status option errors (AC4)', async t => {
+  const f = await createRoutingFixture(t);
+  const cwd = ['--cwd', f.cwd], stdin = ['--input', '-'];
+  const cases = [
+    [['--cwd', 'rel', ...stdin], ['cwd', 'invalid_value', 'absolute normalized path']],
+    [stdin, ['cwd', 'missing', 'absolute normalized path']],
+    [[...cwd, ...stdin, '--foo', 'v'], ['foo', 'not_allowed', 'option not accepted by this command']],
+    [[...cwd, ...stdin, 'bar', 'v'], ['<unrecognized option>', 'not_allowed', 'option not accepted by this command']],
+    [[...cwd, ...cwd, ...stdin], ['cwd', 'invalid_value', 'specified once']],
+    [[...cwd, '--input'], ['input', 'missing', 'option value']],
+    [[...cwd, '--input', 'file'], ['input', 'invalid_value', '-']],
+  ];
+  for (const [options, expected] of cases) {
+    const label = options.join(' ');
+    const {code, json} = await runCli(f, 'routing-status', {}, {}, options);
+    assert.equal(code, 2, label);
+    assert.deepEqual(codes(json), ['invalid_request'], label);
+    assert.deepEqual(invalidOf(json), [expected], label);
+  }
 });
 
 const toolAccessRequest = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});

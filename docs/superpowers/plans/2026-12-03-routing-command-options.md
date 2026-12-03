@@ -130,7 +130,7 @@ task는 두 개로 나눕니다.
 - **stdin 형식 오류:** cleanup이 아닌 명령에서 stdin 파싱이 실패하거나 결과가 객체가 아니면(배열, 원시값, `null`) `[{field:'input', problem:'invalid_value', expected:'one JSON object on stdin'}]`로 거부하고 exit 2를 돌려줍니다. cleanup의 SyntaxError 처리는 바꾸지 않습니다.
 - **routing catch:** `{workflowId: W, ...heldRoutingResult('activation_unverified', 'Verify the active configuration and installed markers.')}`, exit 1
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
 **helper** (각 파일 안에 정의합니다. 공유 모듈은 만들지 않습니다.)
 - `role-routing-dispatch.test.mjs`
@@ -227,7 +227,7 @@ task는 두 개로 나눕니다.
   - 호출: `runWorkflowCommand`를 직접 호출하고 `io.input='{'`
   - 단언: `code===2`, `codes===['invalid_request']`, `Object.hasOwn(json,'invalidFields')===false`
 
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
 
 Run: `node --test tests/node/role-routing-dispatch.test.mjs tests/node/role-bridge-run.test.mjs tests/node/role-dispatch-cleanup.test.mjs`
 
@@ -235,13 +235,13 @@ Expected:
 - 새 테스트는 FAIL합니다. 대표적인 실패는 exit 1 대 2, `activation_unverified` 대 `invalid_request` 차이입니다.
 - 기존 테스트는 PASS합니다.
 
-- [ ] **Step 3: `lib/runtime/command.mjs`의 `runWorkflowCommand` 구현**
+- [x] **Step 3: `lib/runtime/command.mjs`의 `runWorkflowCommand` 구현**
 
 - 위의 "구현 시 고정할 값"을 그대로 따릅니다.
 - routing 분기 안의 키 검증과 명령 실행 코드(현재 70–101행)는 바꾸지 않습니다. 단, `workflowId` 대신 W를 씁니다.
 - 69행의 `throw Error('Invalid routing input')`은 stdin 형식 거부로 바꿉니다.
 
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
 
 Run: `node --test tests/node/role-routing-dispatch.test.mjs tests/node/role-bridge-run.test.mjs tests/node/role-dispatch-cleanup.test.mjs tests/node/runtime-cli.test.mjs tests/node/role-bridge-resume.test.mjs`
 
@@ -251,7 +251,7 @@ Expected:
 
 BC2 처리: 옛 오분류를 단언하던 기존 테스트가 실패하면 새 계약에 맞게 고치고, 고친 파일과 행을 보고합니다. 그 테스트가 allowedPaths 밖에 있으면 고치지 말고 멈춘 뒤 보고합니다.
 
-- [ ] **Step 5: 생성물 재생성**
+- [x] **Step 5: 생성물 재생성**
 
 1. 생성 사본
    - `node scripts/update-runtime-assets.mjs`를 실행합니다.
@@ -266,7 +266,7 @@ BC2 처리: 옛 오분류를 단언하던 기존 테스트가 실패하면 새 �
    - 이어서 `npm run check:manifest`를 실행하고 PASS를 확인합니다.
    - MANIFEST diff는 `lib/runtime/command.mjs`와 `shared/skill/runtime/command.mjs` 두 줄이어야 합니다. 그 밖의 줄이 바뀌면 보고합니다.
 
-- [ ] **Step 6: task 검증**
+- [x] **Step 6: task 검증**
 
 Run:
 - `node --test tests/node/role-routing-dispatch.test.mjs tests/node/role-bridge-run.test.mjs tests/node/role-dispatch-cleanup.test.mjs tests/node/runtime-cli.test.mjs tests/node/role-bridge-resume.test.mjs`
@@ -276,7 +276,7 @@ Run:
 
 Expected: 모두 PASS
 
-- [ ] **Step 7: Orchestrator 수락 후 커밋**
+- [x] **Step 7: Orchestrator 수락 후 커밋**
 
 ```
 feat(runtime): routing 명령의 --workflow 선택화와 옵션 오류 invalid_request 보고
