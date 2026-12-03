@@ -233,7 +233,8 @@
 - [x] **8 (Reviewer 재확인):** F4 Reviewer가 발견 1~4와 nit 처리 결과를 재확인. 새 발견은 Implementer → Reviewer.
 - [x] **9:** 수용·커밋(릴리스 런타임으로 되돌린 기존 워크플로에서 기록) `fix(runtime): Playwright chromium 프로필의 Node 허용 축소와 버전 검사 강화`
   - 진행 기록(2026-12-03): Implementer 83092b08 RED 9건 → GREEN 병렬 282/282·직렬 148/148. 호스트 `role-bridge-run` 102/102, `npm test` 실패 0(4112 pass). Tester 545cc57b R2-1~R2-4 proven. Reviewer 재확인 APPROVE(발견 4건·nit 해결). 비차단 후속: 한글 문서 오타 1글자는 Orchestrator가 수정, spawn 인자가 realpath가 아닌 `process.execPath`인 점은 홈 아래 symlink node에서 안전하게 실패하는 경우로 기록만 함.
-- [ ] **10 (live, 커밋 뒤 사용자 설치 갱신):** 설치본을 이 브랜치로 갱신한 뒤 Codex Tester bridge 디스패치 1회(F3와 같은 확인 + `file://`로 전역 npm 다른 패키지 읽기 거부). 실패하면 멈추고 보고, 수정은 후속 task.
+- [x] **10 (live, 커밋 뒤 사용자 설치 갱신):** 설치본을 이 브랜치로 갱신한 뒤 Codex Tester bridge 디스패치 1회(F3와 같은 확인 + `file://`로 전역 npm 다른 패키지 읽기 거부). 실패하면 멈추고 보고, 수정은 후속 task.
+  - 진행 기록(2026-12-03): PR #98 본문 기준, 520b6a63 설치본으로 Codex Tester bridge 실제 디스패치 통과. 이 PC에는 실행 기록이 없어 새로 측정하지 않음.
 
 **task 간 파일 겹침:** `runtime-versions.test.mjs` `baselineHash`(T1, T2), `MANIFEST.sha256`(T1, T2), `installed-layout-golden.json`(T1, T2), `role-bridge-run.test.mjs`(T1 fixture를 F1에서 재확인).
 

@@ -87,7 +87,7 @@ Restart ARC to check.
 
 Configure → Apply moves a consistent legacy Codex-home v1 Mixed installation to the Claude anchor. The transaction repoints markers and leaves dispatch history in the old store. Finish or cancel non-terminal leases before migration. Inspect lost supervisors, corrupt leases and uncertain exits manually. Legacy removal uses the old anchor.
 
-`cooperative.versions` holds in-flight plans when runtime or policy versions change. Finish or hand off before upgrade, or start a new workflow with fresh evidence and approvals.
+`cooperative.versions` holds in-flight plans when runtime or policy versions change. Finishing the work before an upgrade is simplest. If a workflow is already held, confirm that its running roles have ended, show the user the old and new versions in `versionChange`, and record `version-transition` after approval. Committed tasks and document approvals stay; verification and acceptance of uncommitted tasks and the final review run again. An unresolved commit or external operation blocks the transition: record an unexecuted commit as failed, and record any other result with the previous ARC version first. Start a new workflow when planning is incomplete or the `cooperative-N` label differs. A new workflow cannot take over committed tasks of the previous workflow, so approve and commit a new plan that covers only the remaining work. Raise the label only for a contract change that existing workflows cannot continue under.
 
 #### Uninstall
 
@@ -465,6 +465,7 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 - **Chrome CDP** — MI-A confirmed local pages and screenshots, and denied file reads in home and `~/Library`. `file:///etc/hosts` was readable. The sandbox limits outbound network traffic to localhost. In real Chrome, R-1 and N1 confirmed external connections are blocked in both the default context and a context with changed proxy settings. N1 measured Unix socket connections and DNS denial with a dummy socket and `getaddrinfo` under `sandbox-exec` with the same rules; Chrome's own DNS queries were not observed. Access to host sockets such as Docker is forbidden. WebRTC paths need separate measurement. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port. `--use-mock-keychain` avoids hangs on keychain access.
 - **Playwright Chromium** — The service is macOS (Apple Silicon) only. Files outside home, such as `/etc/hosts`, remain readable through `file://`. The browser can reach every host loopback port. The `wsEndpoint` has a GUID path and no authentication. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. D-f allows metadata-only reads of home ancestor directories of allowed paths.
 - **AC9 component live checks** — Claude and Codex Testers confirmed the `services.json` endpoint, CDP `/json/version`, localhost pages and screenshots, blocked external connections, and blocked reads of `~/.gitconfig`. The harness called scratch and host directory cleanup directly and also passed `ARC_*` to Claude as process env. A live check of a full supervisor dispatch follows merge and install, per the user's decision.
+- **Playwright Chromium AC9 live check** — According to the PR #98 record, a full supervisor dispatch passed for the Codex target. The Claude target is unverified. On a Claude host the Claude Tester runs natively, so the check needs a session on another host that routes Tester to Claude.
 - **Read-role reporting and scope** — Claude roles without Bash report shell-dependent checks as unverified. Grok read roles rely on role instructions and post-run change detection.
 
 **Host service recovery**
@@ -486,6 +487,7 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 | Explicit upstream refresh | Run the Updater in the checkout to refresh mapped references and the manifest together. Publication errors trigger rollback and may leave reported residual paths. If cleanup fails after publication, the published files remain in place. Install and upgrade use packaged references. |
 | Manifest | Update and check `MANIFEST.sha256`. Model settings and the root README are excluded. |
 | Cleanup | Install removes valid legacy completion blocks. Status leaves shell files alone. Inspect residuals separately from agent Git recovery. |
+| Runtime checks during development | A worktree runtime differs in bytes from the installed copy, so a live dispatch holds with `activation_unverified`. Run only tests in the worktree. For a live dispatch, update the installed copy to that build with user approval, apply Configure, and use a new session when profiles changed. Workflows in progress need a version transition. |
 
 | Concern | Source |
 |---|---|

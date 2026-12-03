@@ -773,17 +773,17 @@ node scripts/update-manifest.mjs --check
 
 **변경 없음:** 이전 계획의 F3와 나머지 줄, README와 번역본, MANIFEST.
 
-- [ ] **1 (RED):** 아래 구조 검사를 실행해 FAIL인지 확인한다. 이 명령은 Tester 검사 `DOC`이다.
+- [x] **1 (RED):** 아래 구조 검사를 실행해 FAIL인지 확인한다. 이 명령은 Tester 검사 `DOC`이다.
 
 ```text
 node --input-type=module -e "import fs from 'node:fs';import assert from 'node:assert/strict';const read=f=>fs.readFileSync(f,'utf8');for(const [f,words] of [['docs/harness-operation.md',['version-transition','versionChange','Runtime checks during development','Playwright Chromium AC9 live check']],['docs/harness-operation-ko.md',['version-transition','versionChange','개발 중 런타임 확인','Playwright Chromium AC9 실측 확인']]])for(const word of words)assert.ok(read(f).includes(word),f+': '+word);const lines=read('docs/superpowers/plans/2026-12-03-playwright-chromium-service.md').split('\n');const ten=lines.findIndex(l=>l.startsWith('- [x] **10'));assert.ok(ten>=0);assert.ok(lines[ten+1].startsWith('  - 진행 기록(2026-12-03): PR #98 본문 기준, 520b6a63'));assert.ok(lines.some(l=>l.startsWith('- [ ] **F3')));"
 ```
 
-- [ ] **2 (GREEN):** R21의 네 변경을 두 언어에 적용한다. `:90` 교체, 유지보수 표의 행, `:467` 뒤의 항목은 spec 문구를 그대로 쓴다. `:467` 항목은 바꾸지 않는다.
-- [ ] **3 (GREEN):** R22의 체크 1개와 진행 기록 1줄을 적용한다. F3는 체크하지 않는다.
-- [ ] **4:** Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
-- [ ] **5:** fresh Tester(`mode: task`)가 검사를 실행하고 `git diff`로 두 언어의 대응과 이전 계획의 두 줄 차이를 확인한다.
-- [ ] **6:** Orchestrator가 수용하고 커밋한다: `docs(harness): 버전 전환과 개발 중 런타임 확인 절차 반영`
+- [x] **2 (GREEN):** R21의 네 변경을 두 언어에 적용한다. `:90` 교체, 유지보수 표의 행, `:467` 뒤의 항목은 spec 문구를 그대로 쓴다. `:467` 항목은 바꾸지 않는다.
+- [x] **3 (GREEN):** R22의 체크 1개와 진행 기록 1줄을 적용한다. F3는 체크하지 않는다.
+- [x] **4:** Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
+- [x] **5:** fresh Tester(`mode: task`)가 검사를 실행하고 `git diff`로 두 언어의 대응과 이전 계획의 두 줄 차이를 확인한다.
+- [x] **6:** Orchestrator가 수용하고 커밋한다: `docs(harness): 버전 전환과 개발 중 런타임 확인 절차 반영`
 
 **수용 기준:** AC16. 이전 계획의 diff는 교체 1줄과 추가 1줄이다.
 

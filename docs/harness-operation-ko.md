@@ -87,7 +87,7 @@ Restart ARC to check.
 
 Configure → Apply는 일관된 레거시 Codex 홈 v1 Mixed 설치를 Claude anchor로 옮깁니다. 이 트랜잭션은 marker를 다시 가리키게 하고, 디스패치 기록은 이전 저장소에 남겨 둡니다. 마이그레이션 전에 종료되지 않은 lease를 끝내거나 취소하세요. 잃어버린 supervisor, 손상된 lease, 불확실한 종료는 직접 확인하세요. 레거시 제거는 이전 anchor를 사용합니다.
 
-`cooperative.versions`는 런타임이나 정책 버전이 바뀌면 진행 중인 plan을 보류합니다. 업그레이드 전에 작업을 끝내거나 인계하거나, 새 증거와 승인으로 새 워크플로를 시작하세요.
+`cooperative.versions`는 런타임이나 정책 버전이 바뀌면 진행 중인 plan을 보류합니다. 업그레이드 전에 작업을 끝내는 것이 가장 간단합니다. 이미 멈췄다면 실행 중인 역할이 끝났는지 확인하고, `versionChange`의 이전·새 버전을 사용자에게 보여 준 뒤 승인받아 `version-transition`을 기록합니다. 커밋된 작업과 문서 승인은 유지되고, 커밋 전 작업의 검증·수용과 최종 리뷰는 다시 수행합니다. 미종결 커밋이나 외부 작업이 있으면 전환할 수 없습니다. 실행하지 않은 커밋은 실패로 기록하고, 나머지는 이전 ARC 버전에서 결과를 먼저 기록합니다. 계획 단계가 끝나지 않았거나 `cooperative-N` 라벨이 다르면 새 워크플로를 시작합니다. 새 워크플로는 이전 워크플로의 커밋된 작업을 이어받지 못하므로 남은 작업만 담은 새 plan을 승인받아 커밋합니다. 라벨은 기존 워크플로를 이어갈 수 없는 계약 변경에서만 올립니다.
 
 #### 제거
 
@@ -465,6 +465,7 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 - **Chrome CDP** — MI-A에서 로컬 페이지와 스크린샷을 확인했고, 홈과 `~/Library`의 파일 읽기는 거부되었습니다. `file:///etc/hosts`는 읽을 수 있었습니다. 샌드박스는 외부 네트워크 트래픽을 localhost로 제한합니다. 실제 Chrome에서 R-1과 N1은 기본 컨텍스트와 프록시 설정을 바꾼 컨텍스트 모두에서 외부 연결이 차단됨을 확인했습니다. N1은 같은 규칙의 `sandbox-exec` 아래에서 더미 소켓과 `getaddrinfo`로 Unix 소켓 연결과 DNS 거부를 측정했으며, Chrome 자체의 DNS 질의는 관찰하지 않았습니다. Docker 같은 호스트 소켓 접근은 금지됩니다. WebRTC 경로는 따로 측정해야 합니다. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있습니다. `--use-mock-keychain`은 keychain 접근 시 멈춤을 피합니다.
 - **Playwright Chromium** — macOS(Apple Silicon) 전용 서비스입니다. `/etc/hosts` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다.
 - **AC9 구성 요소 실측 확인** — Claude와 Codex Tester가 `services.json` 엔드포인트, CDP `/json/version`, localhost 페이지와 스크린샷, 외부 연결 차단, `~/.gitconfig` 읽기 차단을 확인했습니다. 하네스는 scratch와 호스트 디렉터리 정리를 직접 호출했고, Claude에는 `ARC_*`도 프로세스 env로 전달했습니다. 전체 supervisor 디스패치의 실측 확인은 사용자 결정에 따라 merge와 설치 이후에 진행합니다.
+- **Playwright Chromium AC9 실측 확인** — 전체 supervisor 디스패치는 PR #98 기록상 Codex 대상에서 통과했습니다. Claude 대상은 미검증입니다. Claude 호스트에서는 Claude Tester가 native로 실행되므로 Tester를 Claude로 지정한 다른 호스트 세션에서 확인해야 합니다.
 - **읽기 역할 보고와 범위** — Bash가 없는 Claude 역할은 셸에 의존하는 확인을 미검증으로 보고합니다. Grok 읽기 역할은 역할 지침과 실행 후 변경 감지에 의존합니다.
 
 **호스트 서비스 복구**
@@ -486,6 +487,7 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 | 명시적 upstream 새로 고침 | 체크아웃에서 Updater를 실행해 매핑된 참조와 manifest를 함께 새로 고칩니다. 게시 오류는 롤백을 일으키며 잔여 경로를 보고할 수 있습니다. 게시 후 정리에 실패하면 게시된 파일은 그대로 남습니다. 설치와 업그레이드는 패키지 참조를 사용합니다. |
 | Manifest | `MANIFEST.sha256`을 업데이트하고 확인합니다. 모델 설정과 루트 README는 제외됩니다. |
 | 정리 | 설치는 유효한 레거시 completion 블록을 제거합니다. Status는 셸 파일을 건드리지 않습니다. 잔여물은 에이전트 Git 복구와 별개로 확인하세요. |
+| 개발 중 런타임 확인 | 워크트리의 런타임은 설치본과 바이트가 달라 실제 디스패치가 `activation_unverified`로 보류됩니다. 워크트리에서는 테스트만 실행하세요. 실제 디스패치는 사용자 승인을 받아 설치본을 그 빌드로 갱신하고 Configure를 적용한 뒤, 프로필이 바뀌었으면 새 세션에서 확인합니다. 진행 중인 워크플로에는 버전 전환이 필요합니다. |
 
 | 항목 | 소스 |
 |---|---|
