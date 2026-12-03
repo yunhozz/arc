@@ -49,7 +49,7 @@
 - 줄 수 유지(spec §3.2, J0-15): runtime 변경은 모두 그 줄 안에서 한다. `planning-common.md`도 줄을 더하거나 빼지 않는다.
 - 바꾸지 않는 것(spec §9):
   - `schema.mjs:106`, `target-preparation.mjs:52,75`
-  - `role-routing.mjs`, `gate.mjs`, `assignment.mjs`, `acceptance.mjs`, `operations.mjs`, `handoff-record.mjs`. `cooperative.mjs`는 `:121`, `:134` 두 줄만 바꾼다
+  - `role-routing.mjs`, `gate.mjs`, `assignment.mjs`, `acceptance.mjs`, `operations.mjs`, `handoff-record.mjs`. `cooperative.mjs`는 `:121`, `:135` 두 줄만 바꾼다
   - `commit-common.md`, 플랫폼 `planning.md`·`SKILL.md`·역할 프로필, `lib/policy/role-policy.json`
   - `docs/images/*.svg`, 기존 spec과 plan
   - `tests/test_harness_contract.py`, `tests/test_arc_policy.py`
@@ -110,7 +110,7 @@
 | `lib/runtime/evaluate.mjs:231` | `…&&targetIntent.firstStageId===data.id&&hasExactPlanningKinds(targetIntent.documents,planningDocumentKinds('Planned'));` (두 helper는 `:18`에서 이미 import됨) |
 | `lib/runtime/cooperative-schema.mjs:19` | `!['spec','plan','design'].includes(doc.kind)` |
 | `lib/runtime/cooperative.mjs:121` | hold 조건의 `stage?.scopeVersion!==state.scopeVersion` 항목과 `!review` 항목을 `data.kind!=='design'&&(stage?.scopeVersion!==state.scopeVersion\|\|!review)`로 묶는다. 경로, destination 바이트, target, versions, actor 검사는 그대로 둔다(OD-1) |
-| `lib/runtime/cooperative.mjs:134` | `if(doc.kind!=='design'&&(!review\|\|stage?.scopeVersion!==state.scopeVersion)){valid=false;break;}`. `:136-137`의 destination 바이트 검사는 그대로 둔다(OD-1) |
+| `lib/runtime/cooperative.mjs:135` | `if(!entry\|\|(doc.kind!=='design'&&(!review\|\|stage?.scopeVersion!==state.scopeVersion))){valid=false;break;}`. `:137-138`의 destination 바이트 검사는 그대로 둔다(OD-1) |
 | `lib/runtime/git-evidence.mjs:52` | `documentInput`의 kind에 `'design'` 추가 |
 | `lib/runtime/git-evidence.mjs:206` | `readPlanDocumentEvidence`의 `observeDocument`에서 kind에 `'design'` 추가. 오류 문구는 그대로 |
 | `lib/runtime/role-dispatch-store.mjs:44` | `!['plan', 'spec', 'design'].includes(document.kind)` |
@@ -172,7 +172,7 @@
   |---|---|---|
   | C1 (AC4) | `:192`를 `stored legacy Bounded depth validates and reads as design and plan`로 | `expectedCooperativePlanningKinds(state)` deepEqual `['design','plan']` |
   | C2 (AC2) | 신규 `revision copy schema accepts design kind`. `:542` 테스트가 저장한 state를 복제해 씀 | `records.at(-1).data.documentRevision.documents[0].kind='design'`이면 `schema.validateCooperativeState` `doesNotThrow`. `'code'`는 `throws` |
-  | C3 (AC14, OD-1) | 신규 `prepared planned design approval needs current bytes but no planner review`. 기존 target 준비 승인 테스트(`:117`·`:124` 경로를 쓰는 fixture)를 Planned design+plan intent로 복제 | (a) design 단일 승인: planner-review 없이 destination 바이트가 같으면 `allow`, 다르면 `hold` DEST. (b) design+plan 세트 승인: plan review가 있으면 `allow`. design 바이트가 다르면 `hold` SETBYTES. plan review가 없으면 `hold` SETBYTES. (c) 같은 경로로 plan 단일 승인을 review 없이 하면 `hold` DEST |
+  | C3 (AC14, OD-1) | 신규 `prepared planned design approval needs current bytes but no planner review`. 기존 target 준비 승인 테스트(`:117`·`:124` 경로를 쓰는 fixture)를 Planned design+plan intent로 복제 | (a) design 단일 승인: planner-review 없이 destination 바이트가 같으면 `allow`, 다르면 `hold` DEST. (b) design+plan 세트 승인: plan review가 있으면 `allow`. design 바이트가 다르면 `hold` SETBYTES. plan review가 없으면 `hold` SETBYTES. (c) 같은 경로로 plan 단일 승인을 review 없이 하면 `hold` DEST. (d) 세트 승인에서 design 경로가 intent와 다르면(`entry` 없음) 예외 없이 `hold` SETBYTES |
 
   `runtime-assignment.test.mjs`
 
@@ -221,7 +221,7 @@
 
   | ID | 이름 | 단언 |
   |---|---|---|
-  | GE1 (AC9) | 신규 `plan evidence observes design documents like plans` | `repo.observe({...planDocument,kind:'design'})`로 확인한다. 쓰기만 하면 `not_committed`. 커밋 뒤에는 `{head, documents:[{path:planDocument.path,kind:'design',status:'ok'}]}`. 바이트를 바꾸고 `pendingSha256`를 주면 `pending`. `kind:'code'`는 `rejects(/Invalid plan document path or kind/)` |
+  | GE1 (AC9) | 신규 `plan evidence observes design documents like plans` | `repo.observe({...planDocument,kind:'design'})`로 확인한다. 쓰기만 하면 `not_committed`. 커밋 뒤에는 `{head, documents:[{path:planDocument.path,kind:'design',status:'ok'}]}`. 바이트를 바꾸고 `pendingSha256`를 주면 `pending`. `kind:'code'`는 resolve하고 그 문서의 `status:'git_failed'`(기존 반환 계약, `git-evidence.mjs:189,252`) |
   | GE2 (AC2) | 신규 `approved document input accepts design kind` | `readGitEvidence({target,documents:[{...documents[0],kind:'design'},documents[1]],gitRunner:runner().gitRunner})`가 resolve하고 `docsCommit.documents`가 입력과 같다. `kind:'code'`는 `rejects(/Invalid approved document/)`이고 runner 호출 0회 |
 
   `runtime-workflow.integration.test.mjs` (env 없이 도는 test)
@@ -387,3 +387,21 @@
 
 | Task | 상태 | 커밋 |
 |---|---|---|
+| T1 | 수용 (Tester 718/0/6) | 1ef83687 |
+| T2 | 수용 (Node 162/0, Python 150/0) | aca023bc |
+| T3 | 수용 (93/0) | fcac8a1d |
+
+### 최종 검증 (plan-level)
+
+- final-mode Tester: runtime 591/0/6, 생성물·규칙 181/0, Python 150/0, manifest·runtime-assets verified, AC10·AC11·보존 확인 통과.
+- Orchestrator `ARC_RUN_GIT_INTEGRATION=1` 통합 테스트: 53/0/0.
+- 최종 Reviewer 1회차: APPROVE, finding 0건. nit 처리: (1) harness-operation `:282` 문구 단정 → R5로 수정(사용자 결정), (2) design destination 기록 nit → 변경 없음(spec §9와 일치), (3) spec `:136-137` 줄 번호 → R4로 정정(사용자 결정).
+- 이 커밋은 최종 Reviewer 후속 커밋이다. 설치된 runtime이 미커밋 개정을 지원하지 않고 spec이 task 범위 밖이어서 cooperative CLI 밖에서 만들었다(사용자 결정 2026-12-03).
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-03 (plan 승인) | 최초 승인 | 전체 | 최초 plan |
+| v2 | 2026-12-03 (R1·R2·R3 각 사용자 승인) | 방법·검사 정정 | T1 | R1 세트 승인 가드에 `!entry` 추가와 C3 (d), R2 GE1 `kind:'code'` 기대값을 기존 계약 `git_failed`로, R3 가드 위치 `:134`→`:135` |
+| v3 | 2026-12-03 (R4·R5 사용자 승인) | 설명·문구 정정 | T3(후속) | R4 바이트 검사 줄 `:136-137`→`:137-138`, R5 harness-operation `:282` plan-only workflow 안내를 "hold될 수 있음"으로 |

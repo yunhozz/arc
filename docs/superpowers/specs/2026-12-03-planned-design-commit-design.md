@@ -73,7 +73,7 @@ Planned 작업은 승인된 짧은 설계 문서를 plan과 같은 planning-docu
 | `git-evidence.mjs:206` | plan 문서 관찰 kind ∈ `['spec','plan']` | `design` 추가. 오류 문구는 그대로 |
 | `role-dispatch-store.mjs:44` | lease gate 문서 kind ∈ `['plan','spec']` | `design` 추가 |
 | `cooperative.mjs:121` | stage scope·`review`가 없으면 hold `Current reviewed destination bytes required for approval` | `stage?.scopeVersion!==state.scopeVersion\|\|…\|\|!review` 두 조건을 `data.kind!=='design'&&(…)`로 감쌈. 경로·destination 바이트·target·versions·actor 검사는 그대로(OD-1) |
-| `cooperative.mjs:134` | `if(!review\|\|stage?.scopeVersion!==state.scopeVersion)` | `if(doc.kind!=='design'&&(!review\|\|stage?.scopeVersion!==state.scopeVersion))`. 이어지는 destination 바이트 검사(:136-137)는 그대로(OD-1) |
+| `cooperative.mjs:135` | `if(!review\|\|stage?.scopeVersion!==state.scopeVersion)` | `if(!entry\|\|(doc.kind!=='design'&&(!review\|\|stage?.scopeVersion!==state.scopeVersion)))`. 이어지는 destination 바이트 검사(:137-138)는 그대로(OD-1) |
 | `role-dispatch-store.mjs:51` | `kinds.has('plan') && kinds.has('spec') === (depth==='Architectural')` | 위 조건 `&& (!kinds.has('design') \|\| depth==='Planned')`. 레거시 plan-only Planned gate는 계속 읽힌다(J0-13) |
 
 helper를 거쳐 자동으로 반영되고 코드는 바뀌지 않는 곳:
@@ -136,10 +136,10 @@ helper를 거쳐 자동으로 반영되고 코드는 바뀌지 않는 곳:
 | `README.md:55` | Flow `Short design → plan → plan approval` → `Short design → plan → plan approval; commit the design with the plan` |
 | `README-ko.md:54` | `짧은 설계 → plan → plan 승인` → `짧은 설계 → plan → plan 승인, 설계를 plan과 함께 커밋` |
 | `docs/harness-operation.md:279` | `Short design → plan → approve the plan` → `Short design → plan → approve the plan; commit the design with the plan` |
-| `docs/harness-operation.md:282` | 줄 끝에 덧붙임: ` A `Planned` docs commit holds the approved design and plan; a workflow stored with a plan-only `Planned` document set holds after upgrade, so start a new workflow.` |
+| `docs/harness-operation.md:282` | 줄 끝에 덧붙임: ` A `Planned` docs commit holds the approved design and plan; a workflow stored with a plan-only `Planned` document set may hold after upgrade (bridge `planRef` and new planning stages require the design and plan), so start a new workflow.` |
 | `docs/harness-operation.md:423` | "…committed approved content hash `approvedSha256`." 뒤에 삽입: `` `Planned` documents carry `design` and `plan`; `Architectural` documents carry `spec` and `plan`. `` |
 | `docs/harness-operation-ko.md:279` | README-ko와 같은 문구 |
-| `docs/harness-operation-ko.md:282` | 줄 끝에 덧붙임: `` `Planned` 문서 커밋에는 승인된 설계와 plan이 함께 들어갑니다. plan만 있는 `Planned` 문서 세트로 저장된 워크플로는 업그레이드 후 hold되므로 새 워크플로를 시작합니다. `` |
+| `docs/harness-operation-ko.md:282` | 줄 끝에 덧붙임: `` `Planned` 문서 커밋에는 승인된 설계와 plan이 함께 들어갑니다. plan만 있는 `Planned` 문서 세트로 저장된 워크플로는 업그레이드 후 hold될 수 있으므로(bridge `planRef`와 새 planning 단계는 설계와 plan을 요구) 새 워크플로를 시작합니다. `` |
 | `docs/harness-operation-ko.md:423` | "…`approvedSha256`을 적습니다." 뒤에 삽입: `` `Planned` 문서는 `design`과 `plan`, `Architectural` 문서는 `spec`과 `plan`입니다. `` |
 | README의 L4 Scoped 행(`README.md:54`, `README-ko.md:53`, 두 harness-operation의 :278) | 변경 없음 (U4) |
 | `docs/harness-operation*.md:285` ("문서 커밋" 일반 서술) | 변경 없음 (kind를 말하지 않음) |
@@ -202,7 +202,7 @@ SVG를 바꾸지 않으므로 `qlmanage` 렌더 확인은 필요 없다. 두 SVG
 - AC10: 새 hold rule ID, reason 문구, 입력 필드가 없다.
 - AC11: §4의 규칙 문장이 반영되고, 네 플랫폼 `handoff-prep.md` 문장이 같으며, 바뀐 pin이 갱신되어 `rule-pins` 테스트가 통과한다. `planning-common.md`와 `git-evidence.mjs`는 줄 수가 변하지 않는다.
 - AC12: §5의 공개 문서 문구가 반영되고 영문과 한국어가 같은 내용이다. SVG는 바뀌지 않는다.
-- AC14 (OD-1): prepared target intent가 있는 Planned workflow에서 `design` 문서 승인 기록(단일 문서 `:121`, 세트 `:134`)은 `planner-review` 없이, destination 현재 바이트가 승인 해시와 같으면 허용된다. 바이트가 다르면 기존 reason으로 hold된다. `plan`·`spec` 문서는 계속 review를 요구한다.
+- AC14 (OD-1): prepared target intent가 있는 Planned workflow에서 `design` 문서 승인 기록(단일 문서 `:121`, 세트 `:135`)은 `planner-review` 없이, destination 현재 바이트가 승인 해시와 같으면 허용된다. 바이트가 다르면 기존 reason으로 hold된다. `plan`·`spec` 문서는 계속 review를 요구한다.
 - AC13: 생성물(`shared/skill/runtime`, golden, manifest, `instruction-contracts.json`, `baselineHash`)이 일관되고 `update-manifest.mjs --check`가 통과한다. 관련 Node 테스트와 Python 계약 테스트에 새 실패가 없다.
 
 ## 8. 테스트 계획
@@ -262,7 +262,7 @@ SVG를 바꾸지 않으므로 `qlmanage` 렌더 확인은 필요 없다. 두 SVG
 | `lib/runtime/git-evidence.mjs` | 변경 | :52, :206 (줄 안에서만) |
 | `lib/runtime/role-dispatch-store.mjs` | 변경 | :44, :51 (J0-13) |
 | `lib/runtime/role-routing.mjs` | 변경 없음 | :181이 helper로 자동 반영, :173 Bounded 별칭 그대로 |
-| `lib/runtime/cooperative.mjs` | 변경 | :121, :134 (줄 안에서만, OD-1) |
+| `lib/runtime/cooperative.mjs` | 변경 | :121, :135 (줄 안에서만, OD-1) |
 | `lib/runtime/gate.mjs`, `assignment.mjs`, `acceptance.mjs`, `operations.mjs`, `handoff-record.mjs` | 변경 없음 | helper를 거치거나 kind와 무관하게 동작 |
 | `lib/runtime/`의 나머지(watch·TUI 포함) | 변경 없음 | 문서 kind를 참조하지 않음(검색 0건) |
 | `shared/skill/runtime/`의 사본 | 변경(재생성) | 직접 편집 금지 |
@@ -338,7 +338,7 @@ node scripts/update-manifest.mjs --check
 | J0-1 | `design` kind | 새 kind `design` | `spec` 재사용: "Planned에 spec 없음" 검사 4곳(`evaluate.mjs:91,229`, `target-preparation.mjs:52`, 규칙 :174)의 의미가 뒤섞임 | 허용 kind 열거 7곳 수정 |
 | J0-4 | 저장된 plan-only Planned workflow | 엄격(기존 reason으로 hold, 새 workflow로 복구) | plan-only 허용 경로 유지: "필수"가 약해지고, 12-01 이후 'Planned' 상태를 구별할 표식이 없음 | 업그레이드 문구(§5 :282) |
 | J0-9 | 문서 세트 | T0은 새 spec+plan, T1–T4는 20465beb 재사용 | T0–T4를 한 spec·plan으로 묶음: 바뀌지 않은 T1–T4를 다시 승인받아야 함 | 이력 재작성 없음. OC1 확인됨 |
-| OD-1 | target 준비 경로의 design 승인 | design은 Planner review 면제, destination 현재 바이트 검사 유지(사용자 결정 2026-12-03) | hold로 둠: target 준비를 쓰는 Planned 흐름이 회귀함 | `cooperative.mjs:121,134`, AC14 |
+| OD-1 | target 준비 경로의 design 승인 | design은 Planner review 면제, destination 현재 바이트 검사 유지(사용자 결정 2026-12-03) | hold로 둠: target 준비를 쓰는 Planned 흐름이 회귀함 | `cooperative.mjs:121,135`, AC14 |
 | J0-13 | 저장된 lease | 레거시 plan-only Planned gate 읽기 허용 | 엄격 검증: 종료된 lease까지 읽을 수 없게 됨. 새 dispatch는 `planRef`에서 이미 막힘 | `role-dispatch-store.mjs:51` |
 | J0-14 | Planned 승인 범위 | Planned plan 승인이 현재 설계와 모든 plan을 덮고, 승인 기록 하나로 기록 | 설계·plan 승인 기록 분리: cooperative는 세트당 승인 기록 하나를 요구(`cooperative.mjs:267`) | R4. 승인 단위는 그대로(설계 승인 → plan 승인) |
 | J0-15 | 편집 방식 | `planning-common.md`·`git-evidence.mjs`는 줄 안에서만 바꿈 | 줄 추가: T1–T4 문서의 줄 참조가 어긋남 | AC11 |
@@ -361,3 +361,11 @@ node scripts/update-manifest.mjs --check
 - OC-E: `instruction-contracts.json`에서 영향받는 정확한 항목. Planner가 확정한다.
 - OC9 (해결, Orchestrator): 2026-12-03 plan 승인 요청이 설계 v2(`1fc90510…`)와 plan(`d04a3374…`)을 함께 명시했고 사용자가 승인했다. T1–T4 승인 기록은 그 승인 하나로 두 문서를 덮는다.
 - OC-F (해결, Orchestrator): 이 세션의 cooperative CLI와 bridge 호출은 설치된 runtime(`~/.claude/skills/arc/runtime/cli.mjs`)을 쓴다. T0 편집은 재설치 전까지 T0 workflow에 영향을 주지 않는다.
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-03 (spec 승인) | 최초 승인 | 전체 | 최초 spec |
+| v2 | 2026-12-03 (plan 승인과 함께) | 사용자 결정 반영 | T1 | OD-1: target 준비 경로의 design은 Planner review 면제 |
+| v3 | 2026-12-03 (R1·R3·R4·R5 사용자 승인) | 방법 정정·설명 정정 | T1, T3(후속) | R1 세트 가드 `!entry`, R3 `:134`→`:135`, R4 `:136-137`→`:137-138`, R5 §5 `:282` 문구 "hold될 수 있음" |

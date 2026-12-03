@@ -279,7 +279,7 @@ The conversation Orchestrator owns routing, approvals, integration, acceptance, 
 | L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or multiple verification paths, with neither A1 nor A2 | Short design → plan → approve the plan; commit the design with the plan |
 | L6 Architectural | A1 or A2 applies | Confirm the start → spec → approve the spec → plan → approve the plan |
 
-The runtime `planningDepth` value is `Planned` (L5) or `Architectural` (L6); workflow state stored with the legacy value `Bounded` is read as `Planned`. A `Planned` docs commit holds the approved design and plan; a workflow stored with a plan-only `Planned` document set holds after upgrade, so start a new workflow.
+The runtime `planningDepth` value is `Planned` (L5) or `Architectural` (L6); workflow state stored with the legacy value `Bounded` is read as `Planned`. A `Planned` docs commit holds the approved design and plan; a workflow stored with a plan-only `Planned` document set may hold after upgrade (bridge `planRef` and new planning stages require the design and plan), so start a new workflow.
 If no level's conditions all hold, the level is L5 Planned.
 
 The Architect drafts the design and first complete spec. The Planner drafts the first complete plan. Verify the source and explicit target choice before drafting the first required document. Prepare the target before saving it for review. Before implementation handoff, verify the approved documents, document commit, and actual workspace. Targets include the current checkout, a new task branch, and a managed worktree on each platform.
