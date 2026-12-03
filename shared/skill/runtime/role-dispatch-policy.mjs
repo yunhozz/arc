@@ -44,7 +44,8 @@ export const DESKTOP_CHECKLIST_PASSED = Object.freeze({'claude-desktop': false, 
 export const ROLE_TIMEOUT_MINUTES = Object.freeze({arc_scouter: 20, arc_architect: 20, arc_planner: 20, arc_implementer: 60, arc_tester: 60, arc_reviewer: 20});
 export const HEARTBEAT_MS = 5000;
 export const SUPERVISOR_LOST_MS = 30000;
-export const OBSERVE_MAX_WAIT_MS = 540000;
+export const OBSERVE_MAX_WAIT_MS = 600000;
+export const OBSERVE_WAIT_CAP_MS = 570000;
 export const BRIEF_MAX_BYTES = 262144;
 export const EVENTS_MAX_BYTES = 4194304;
 export const CANCEL_GRACE_MS = 10000;
@@ -66,6 +67,7 @@ export const DEFAULT_POLICY = Object.freeze({
   heartbeatMs: HEARTBEAT_MS,
   supervisorLostMs: SUPERVISOR_LOST_MS,
   observeMaxWaitMs: OBSERVE_MAX_WAIT_MS,
+  observeWaitCapMs: OBSERVE_WAIT_CAP_MS,
   briefMaxBytes: BRIEF_MAX_BYTES,
   eventsMaxBytes: EVENTS_MAX_BYTES,
   cancelGraceMs: CANCEL_GRACE_MS,

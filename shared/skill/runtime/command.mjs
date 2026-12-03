@@ -5,8 +5,8 @@ import {initializeCooperativeWorkflow,commandResult} from './bootstrap.mjs';
 import {runCooperativeCommand} from './cooperative.mjs';
 import {absolute,validateWorkflowId} from './scope.mjs';
 import {saveRevisionCopy,writeHandoffRecord} from './handoff-record.mjs';
-import {prepareRoleDispatch,routingStatus,invalidRoutingRequest,cleanupDispatches} from './role-routing.mjs';
-import {runBridgeDispatch,recordRoleObservation,resumeRoleDispatch,cancelRoleDispatch,heldRoutingResult} from './role-bridge.mjs';
+import {prepareRoleDispatch,routingStatus,invalidRoutingRequest,cleanupDispatches,assignmentProblems} from './role-routing.mjs';
+import {runBridgeDispatch,recordRoleObservation,resumeRoleDispatch,cancelRoleDispatch,heldRoutingResult,observationProblems} from './role-bridge.mjs';
 async function runHandoffRecordCommand([command,...args],io,output){
  const options={};
  const saveRevision=command==='save-revision';
@@ -69,10 +69,35 @@ export async function runWorkflowCommand(args,io={}){
    if(!objectInput&&command!=='cleanup-dispatches')throw Error('Invalid routing input');
    const context={cwd,userHome:os.homedir(),env:process.env,workflowId,hostPlatform:input?.hostPlatform,executionEnvironment:input?.executionEnvironment};
    const keys=Object.keys(input??{}),allowed={'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]],'cleanup-dispatches':[['hostPlatform','executionEnvironment','approvalRef','dispatches'],[]]}[command];
-   const validKeys=objectInput&&allowed[0].every(key=>Object.hasOwn(input,key))&&keys.every(key=>allowed[0].includes(key)||allowed[1].includes(key));
+   const missing=objectInput?allowed[0].filter(key=>!Object.hasOwn(input,key)):[];
+   const unknown=keys.filter(key=>!allowed[0].includes(key)&&!allowed[1].includes(key));
+   const validKeys=objectInput&&!missing.length&&!unknown.length;
+   const assignment=command==='prepare-dispatch'?{
+    role:input.role,requestId:input.requestId,taskId:input.taskId,
+    ...(Object.hasOwn(input,'allowedPaths')?{allowedPaths:input.allowedPaths}:{}),
+    ...(Object.hasOwn(input,'toolAccess')?{toolAccess:input.toolAccess}:{}),
+    ...(Object.hasOwn(input,'planRef')?{planRef:input.planRef}:{}),
+    ...(Object.hasOwn(input,'mode')?{mode:input.mode}:{}),
+   }:null;
+   const observation=command==='observe'?{context,dispatchId:input.dispatchId,waitMs:input.waitMs,event:input.event,nativeAgentId:input.nativeAgentId}:null;
    if(command==='cleanup-dispatches')result=await cleanupDispatches({context,input:validKeys?input:undefined});
-   else if(!validKeys)result=invalidRoutingRequest(context);
-   else result=command==='routing-status'?await routingStatus({context}):command==='prepare-dispatch'?await prepareRoleDispatch({context,assignment:{role:input.role,requestId:input.requestId,taskId:input.taskId,...(Object.hasOwn(input,'allowedPaths')?{allowedPaths:input.allowedPaths}:{}),...(Object.hasOwn(input,'toolAccess')?{toolAccess:input.toolAccess}:{}),...(Object.hasOwn(input,'planRef')?{planRef:input.planRef}:{}),...(Object.hasOwn(input,'mode')?{mode:input.mode}:{})},expectedRevision:input.expectedRevision}):command==='run-dispatch'?await runBridgeDispatch({context,dispatchId:input.dispatchId,brief:input.brief}):command==='observe'?await recordRoleObservation({context,dispatchId:input.dispatchId,...(Object.hasOwn(input,'waitMs')?{waitMs:input.waitMs}:{}),...(Object.hasOwn(input,'event')?{event:input.event}:{}),...(Object.hasOwn(input,'nativeAgentId')?{nativeAgentId:input.nativeAgentId}:{})}):command==='resume'?await resumeRoleDispatch({context,dispatchId:input.dispatchId,brief:input.brief}):await cancelRoleDispatch({context,dispatchId:input.dispatchId});
+   else if(!validKeys){
+    const invalidFields=missing.map(field=>({field,problem:'missing',expected:'required key'}));
+    for(const key of unknown){
+     const field=/^[A-Za-z][A-Za-z0-9_.]{0,63}$/.test(key)?key:'<unrecognized key>';
+     invalidFields.push({field,problem:'not_allowed',expected:'key not accepted by this command'});
+    }
+    if(assignment)invalidFields.push(...assignmentProblems({context,assignment,expectedRevision:input.expectedRevision}));
+    if(observation)invalidFields.push(...observationProblems({...observation,denied:true}));
+    result=invalidRoutingRequest(context,invalidFields);
+   }else{
+    result=command==='routing-status'?await routingStatus({context})
+     :assignment?await prepareRoleDispatch({context,assignment,expectedRevision:input.expectedRevision})
+     :command==='run-dispatch'?await runBridgeDispatch({context,dispatchId:input.dispatchId,brief:input.brief})
+     :observation?await recordRoleObservation(observation)
+     :command==='resume'?await resumeRoleDispatch({context,dispatchId:input.dispatchId,brief:input.brief})
+     :await cancelRoleDispatch({context,dispatchId:input.dispatchId});
+   }
    result={workflowId,...result};
   }else result=await(command==='init'?initializeCooperativeWorkflow({cwd,workflowId,input}):runCooperativeCommand({cwd,workflowId,command,input}));
   output.write(JSON.stringify(result)+'\n');return result.decision==='deny'?2:result.decision==='hold'?3:0;

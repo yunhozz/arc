@@ -1119,6 +1119,63 @@ async function snapshotTree(directory) {
   return snapshot;
 }
 
+const invalidOf = result => (result.invalidFields ?? []).map(({field, problem, expected}) => [field, problem, expected]);
+const textRule = '1 to 256 characters without control characters';
+const docsRule = 'complete document set or omission for the depth', hashRule = 'sha256:<64 lowercase hex>';
+const pathRule = 'non-empty list of worktree-relative paths', modeRule = 'task, final, baseline';
+
+test('prepare-dispatch reports each invalid value', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_planner: 'codex'}});
+  await okClis(f);
+  const without = (role, key) => { const value = request(role); delete value[key]; return value; };
+  const badHash = extra => ({planRef: planRef([{...approvedDesign, ...extra}, approvedPlan])});
+  for (const [assignment, expected] of [
+    [{...request('arc_planner'), role: 'bogus', toolAccess: 1}, [['role', 'invalid_value', 'arc_scouter, arc_architect, arc_planner, arc_implementer, arc_tester, arc_reviewer']]],
+    [request('arc_planner', {requestId: ''}), [['requestId', 'invalid_value', textRule]]],
+    [request('arc_planner', {taskId: ''}), [['taskId', 'invalid_value', textRule]]],
+    [request('arc_planner', {toolAccess: 1}), [['toolAccess', 'invalid_value', 'toolAccess request allowed for this role']]],
+    [without('arc_implementer', 'planRef'), [['planRef', 'missing', 'required for arc_implementer']]],
+    [request('arc_implementer', badHash({approvedSha256: 'a'.repeat(64)})), [['planRef.documents[0].approvedSha256', 'invalid_value', hashRule]]],
+    [request('arc_implementer', badHash({pendingSha256: 'x'})), [['planRef.documents[0].pendingSha256', 'invalid_value', hashRule]]],
+    ...[null, 1, {depth: 'Planned', approvalRef: 'a', documents: 1}, {depth: 'Planned', approvalRef: 'a', documents: [null]}]
+      .map(value => [request('arc_implementer', {planRef: value}), [['planRef', 'invalid_value', docsRule]]]),
+    [request('arc_planner', {planRef: omittedPlan}), [['planRef', 'not_allowed', 'arc_implementer only']]],
+    [without('arc_tester', 'mode'), [['mode', 'missing', modeRule]]],
+    [request('arc_tester', {mode: 'x'}), [['mode', 'invalid_value', modeRule]]],
+    [request('arc_reviewer', {mode: 'final'}), [['mode', 'not_allowed', 'arc_tester only']]],
+    [without('arc_implementer', 'allowedPaths'), [['allowedPaths', 'missing', pathRule]]],
+    [request('arc_implementer', {allowedPaths: []}), [['allowedPaths', 'invalid_value', pathRule]]],
+    [request('arc_tester', {allowedPaths: ['/abs']}), [['allowedPaths', 'invalid_value', 'list of worktree-relative paths']]],
+    [request('arc_planner', {allowedPaths: []}), [['allowedPaths', 'not_allowed', 'arc_implementer or arc_tester only']]],
+  ]) {
+    const result = await prepare(f, assignment);
+    assert.deepEqual(codes(result), ['invalid_request']);
+    assert.deepEqual(invalidOf(result), expected, JSON.stringify(assignment));
+  }
+  for (const [overrides, expected] of [
+    [{context: f.context({hostPlatform: 'bogus'})}, ['hostPlatform', 'invalid_value', 'registered host platform ID']],
+    [{context: f.context({executionEnvironment: 'codex-cli'})}, ['executionEnvironment', 'invalid_value', 'execution environment of hostPlatform']],
+    [{context: f.context({workflowId: ''})}, ['workflow', 'invalid_value', 'workflow ID']],
+    [{expectedRevision: ''}, ['expectedRevision', 'invalid_value', textRule]],
+  ]) {
+    const result = await prepareRoleDispatch({context: f.context(), assignment: request('arc_planner'), expectedRevision: f.revision, ...overrides});
+    assert.deepEqual(codes(result), ['invalid_request']);
+    assert.deepEqual(invalidOf(result), [expected]);
+  }
+  const {code, json} = await runCli(f, 'prepare-dispatch', {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_implementer', nope: 1});
+  assert.equal(code, 2);
+  assert.deepEqual(codes(json), ['invalid_request']);
+  assert.deepEqual(invalidOf(json), [
+    ['expectedRevision', 'missing', 'required key'],
+    ['requestId', 'missing', 'required key'],
+    ['taskId', 'missing', 'required key'],
+    ['nope', 'not_allowed', 'key not accepted by this command'],
+    ['planRef', 'missing', 'required for arc_implementer'],
+    ['allowedPaths', 'missing', pathRule],
+  ]);
+  assert.equal(await leaseCount(f), 0);
+});
+
 test('prepare-dispatch rejects arc_qa without writes', async t => {
   const f = await legacyDispatchFixture(t);
   const {gitCommonDir} = await resolveWorktree(f.cwd);
@@ -1139,6 +1196,7 @@ test('prepare-dispatch rejects arc_qa without writes', async t => {
       assert.equal(json.decision, 'deny');
       assert.equal(json.dispatchId, null);
       assert.deepEqual(codes(json), ['legacy_role_arc_qa']);
+      assert.equal(Object.hasOwn(json, 'invalidFields'), false);
     });
   }
   const dispatchId = 'legacy-store';

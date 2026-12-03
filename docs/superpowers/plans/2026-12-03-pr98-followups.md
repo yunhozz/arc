@@ -84,10 +84,10 @@
 
 **선행:** 이 plan의 사용자 승인.
 
-- [ ] **1:** workspace, 브랜치, HEAD가 실행 대상과 같고 다른 소유자의 변경이 없는지 확인한다. 다르면 멈춘다.
-- [ ] **2:** spec과 plan만 한 커밋으로 만든다: `docs(plan): PR #98 후속 조치 설계와 계획`
-- [ ] **3:** `node`와 `python3`의 절대 경로를 기록하고 requiredChecks에 쓴다.
-- [ ] **4:** 설치본 런타임의 cooperative 워크플로에 승인과 T1–T6 계약을 등록한다. 설치본은 갱신하지 않는다.
+- [x] **1:** workspace, 브랜치, HEAD가 실행 대상과 같고 다른 소유자의 변경이 없는지 확인한다. 다르면 멈춘다.
+- [x] **2:** spec과 plan만 한 커밋으로 만든다: `docs(plan): PR #98 후속 조치 설계와 계획`
+- [x] **3:** `node`와 `python3`의 절대 경로를 기록하고 requiredChecks에 쓴다.
+- [x] **4:** 설치본 런타임의 cooperative 워크플로에 승인과 T1–T6 계약을 등록한다. 설치본은 갱신하지 않는다.
 
 **보류 조건:** 문서 해시나 승인 근거가 다르면 Implementer를 시작하지 않는다.
 
@@ -134,7 +134,7 @@ export function observationProblems({context, dispatchId, waitMs, event, nativeA
 // lease === undefined: 1단계. lease === null 또는 객체: 2단계. 반환: Problem[]
 ```
 
-- [ ] **1 (RED, 대기):** `role-bridge-observe-wait.test.mjs`에 추가한다. `DEFAULT_POLICY`를 import한다.
+- [x] **1 (RED, 대기):** `role-bridge-observe-wait.test.mjs`에 추가한다. `DEFAULT_POLICY`를 import한다.
 
 ```js
 test('default observe limits are 600000 input and 570000 wait cap', () => {
@@ -166,7 +166,7 @@ test('observe accepts 590000 and 600000 and returns a terminal lease at once', a
 });
 ```
 
-- [ ] **2 (RED, observe 값):** `role-bridge-run.test.mjs:668`의 `540001`을 `600001`로 바꾸고 다음 테스트를 추가한다.
+- [x] **2 (RED, observe 값):** `role-bridge-run.test.mjs:668`의 `540001`을 `600001`로 바꾸고 다음 테스트를 추가한다.
 
 ```js
 const problems = result => (result.invalidFields ?? []).map(({field, problem, expected}) => [field, problem, expected]);
@@ -206,7 +206,7 @@ test('observe reports each rejected value without echoing inputs', async t => {
 
   같은 테스트에 `hostPlatform`, `executionEnvironment`, `workflow`, `cwd`의 1단계 행을 추가한다. 잘못된 host만 주면 `hostPlatform`만 나오고 `executionEnvironment`는 나오지 않는다. `event:'cancelled'`의 상태 거부 문구는 `lease state: running, reserved`다.
 
-- [ ] **3 (RED, 키):** `role-bridge-run.test.mjs`의 `installed cli maps run-dispatch…`(`:690`) 뒤에 추가한다.
+- [x] **3 (RED, 키):** `role-bridge-run.test.mjs`의 `installed cli maps run-dispatch…`(`:690`) 뒤에 추가한다.
 
 ```js
 test('routing commands report missing keys, unknown keys and values in one response', async t => {
@@ -232,7 +232,7 @@ test('routing commands report missing keys, unknown keys and values in one respo
 });
 ```
 
-- [ ] **4 (RED, prepare):** `role-routing-dispatch.test.mjs`에 `prepare-dispatch reports each invalid value`를 추가한다. spec R5 표의 행마다 사례를 하나 이상 둔다. 다음 값은 그대로 포함한다.
+- [x] **4 (RED, prepare):** `role-routing-dispatch.test.mjs`에 `prepare-dispatch reports each invalid value`를 추가한다. spec R5 표의 행마다 사례를 하나 이상 둔다. 다음 값은 그대로 포함한다.
 
 ```js
 const invalidOf = result => (result.invalidFields ?? []).map(({field, problem, expected}) => [field, problem, expected]);
@@ -272,30 +272,30 @@ test('prepare-dispatch reports each invalid value', async t => {
 
   `taskId`, `expectedRevision`, 잘못된 `hostPlatform`·`executionEnvironment`·`workflow` 행도 같은 테스트에 둔다. CLI 사례 하나를 더한다. 입력은 `{hostPlatform:'claude', executionEnvironment:'claude-cli', role:'arc_implementer', nope:1}`이다. 항목은 순서대로 `expectedRevision`·`requestId`·`taskId`(`missing`, `required key`), `nope`(`not_allowed`), `planRef`·`allowedPaths`(`missing`)다. 기존 `prepare-dispatch rejects arc_qa without writes`(`:1122`)에는 응답에 `invalidFields`가 없다는 단언을 더한다.
 
-- [ ] **5 (RED, Node):** `host-service.test.mjs:348`의 `process.execPath`를 `await fs.realpath(process.execPath)`로 바꾼다. `:358` 테스트는 fixture에서 `spawn`도 받고 시작 뒤 `assert.equal(spawn.mock.calls[0].arguments[1][2], nodeFile)`를 단언한다. 기존 프로필 단언은 유지한다.
+- [x] **5 (RED, Node):** `host-service.test.mjs:348`의 `process.execPath`를 `await fs.realpath(process.execPath)`로 바꾼다. `:358` 테스트는 fixture에서 `spawn`도 받고 시작 뒤 `assert.equal(spawn.mock.calls[0].arguments[1][2], nodeFile)`를 단언한다. 기존 프로필 단언은 유지한다.
 
-- [ ] **6:** 실패를 확인한다. 기본값, 590000 거부, `invalidFields` 없음, symlink 경로가 원인이어야 한다.
+- [x] **6:** 실패를 확인한다. 기본값, 590000 거부, `invalidFields` 없음, symlink 경로가 원인이어야 한다.
 
 ```text
 node --test tests/node/role-bridge-observe-wait.test.mjs tests/node/host-service.test.mjs
 node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/role-routing-dispatch.test.mjs
 ```
 
-- [ ] **7 (GREEN, 정책·observe):** R1의 상수와 종료 시각 식을 적용한다. `recordRoleObservation`과 `recordNativeEvent`의 기존 거부 조건과 순서는 유지하고, 거부 응답에만 `...compactInvalidFields(observationProblems(...))`를 더한다.
+- [x] **7 (GREEN, 정책·observe):** R1의 상수와 종료 시각 식을 적용한다. `recordRoleObservation`과 `recordNativeEvent`의 기존 거부 조건과 순서는 유지하고, 거부 응답에만 `...compactInvalidFields(observationProblems(...))`를 더한다.
   - `:175-178` 거부는 `{lease: undefined, denied: true}`, `:183` 이후 거부는 읽은 lease(없으면 `null`)로 만든다.
   - 1단계 표에 조합 행을 더하는 때는 `denied`가 true이거나 1단계 항목이 하나 이상일 때다. `event`가 알 수 없는 값이어도 조합 행의 조건을 그대로 적용한다.
   - 2단계에서 lease가 없거나 workflow·host가 다르면 `dispatchId` 항목 하나만 반환한다.
   - `observe`의 `workflow` 조건은 기존 `validContext`와 같은 비어 있지 않은 문자열이다.
   - lock 안의 재검사도 lock 안에서 읽은 lease로 목록을 만든다.
-- [ ] **8 (GREEN, prepare·키):** `assignmentProblems`를 R5 표 순서로 구현하고 `validateAssignment`를 이 함수로 대체해 삭제한다. 조건은 `host`·`environment` 검사와 `validateAssignment`의 합과 같아야 한다.
+- [x] **8 (GREEN, prepare·키):** `assignmentProblems`를 R5 표 순서로 구현하고 `validateAssignment`를 이 함수로 대체해 삭제한다. 조건은 `host`·`environment` 검사와 `validateAssignment`의 합과 같아야 한다.
   - 해시 항목은 `planRef === null`이고 `documents`가 배열일 때 앞 16개에서 찾는다. 자기 속성이 있고 해시 형식이 아니면 항목을 만든다. 해시 항목이 없으면 `planRef` 항목을 만든다.
   - `command.mjs`는 누락 키, 허용되지 않은 키 순서로 목록을 만든다. `prepare-dispatch`와 `observe`는 값 문제를 뒤에 잇고 `invalidRoutingRequest`로 넘긴다. `observe`에는 `denied: true`를 넘기며 lease는 읽지 않는다.
   - `invalidRoutingRequest`는 `...compactInvalidFields(invalidFields)`를 더한다.
-- [ ] **9 (GREEN, Node):** `host-service.mjs:251`의 실행 인자를 `execPath`로 바꾼다. `readFiles` 계산은 바꾸지 않는다.
-- [ ] **10:** GEN을 수행한다. golden 차이는 위 런타임 5개 파일의 해시뿐이어야 한다.
-- [ ] **11:** 아래 Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
-- [ ] **12:** fresh Tester(`mode: task`)가 검사를 실행하고 AC1–AC5, AC17을 판정한다.
-- [ ] **13:** Orchestrator가 수용하고 커밋한다: `feat(runtime): bridge 대기값 통일과 라우팅 거부 상세 추가`
+- [x] **9 (GREEN, Node):** `host-service.mjs:251`의 실행 인자를 `execPath`로 바꾼다. `readFiles` 계산은 바꾸지 않는다.
+- [x] **10:** GEN을 수행한다. golden 차이는 위 런타임 5개 파일의 해시뿐이어야 한다.
+- [x] **11:** 아래 Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
+- [x] **12:** fresh Tester(`mode: task`)가 검사를 실행하고 AC1–AC5, AC17을 판정한다.
+- [x] **13:** Orchestrator가 수용하고 커밋한다: `feat(runtime): bridge 대기값 통일과 라우팅 거부 상세 추가`
 
 **수용 기준:** AC1–AC5와 AC17을 만족한다. `reasons`, `decision`, 종료 코드, lease 형식이 같다. GEN 검사가 통과한다.
 

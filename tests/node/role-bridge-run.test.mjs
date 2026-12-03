@@ -665,8 +665,50 @@ test('native observe started→completed records operator-attested claims; inval
   assert.equal(cancelled.routeStatus, 'cancelled');
   const bridge = await prepare(f, 'arc_planner');
   assert.equal((await recordRoleObservation({context: f.context(), dispatchId: bridge.dispatchId, event: 'started', nativeAgentId: 'x', policy: policyWith()})).decision, 'deny', 'bridge takes no native event');
-  for (const waitMs of [-1, 540001, 1.5, '5']) assert.equal((await recordRoleObservation({context: f.context(), dispatchId: bridge.dispatchId, waitMs, policy: policyWith()})).decision, 'deny', String(waitMs));
+  for (const waitMs of [-1, 600001, 1.5, '5']) assert.equal((await recordRoleObservation({context: f.context(), dispatchId: bridge.dispatchId, waitMs, policy: policyWith()})).decision, 'deny', String(waitMs));
   assert.equal((await recordRoleObservation({context: f.context({workflowId: 'other-wf'}), dispatchId: bridge.dispatchId, policy: policyWith()})).decision, 'deny', 'another workflow cannot observe it');
+});
+
+const problems = result => (result.invalidFields ?? []).map(({field, problem, expected}) => [field, problem, expected]);
+
+test('observe reports each rejected value without echoing inputs', async t => {
+  const f = await setup(t, {roles: {arc_planner: 'codex'}});
+  const native = await prepare(f, 'arc_scouter'), bridge = await prepare(f, 'arc_planner');
+  const observe = (dispatchId, extra = {}, context = f.context()) => recordRoleObservation({context, dispatchId, policy: policyWith(), ...extra});
+  const wait = 'integer from 0 to 600000', agent = '1 to 256 characters without control characters';
+  for (const [id, extra, expected] of [
+    [bridge.dispatchId, {context: f.context({hostPlatform: 'bogus'})}, [['hostPlatform', 'invalid_value', 'registered host platform ID']]],
+    [bridge.dispatchId, {context: f.context({executionEnvironment: 'codex-cli'})}, [['executionEnvironment', 'invalid_value', 'execution environment of hostPlatform']]],
+    [bridge.dispatchId, {context: f.context({workflowId: ''})}, [['workflow', 'invalid_value', 'workflow ID']]],
+    [bridge.dispatchId, {context: f.context({cwd: null})}, [['cwd', 'invalid_value', 'absolute workspace path']]],
+    [bridge.dispatchId, {waitMs: 600001}, [['waitMs', 'out_of_range', wait]]],
+    [bridge.dispatchId, {waitMs: -1}, [['waitMs', 'out_of_range', wait]]],
+    [bridge.dispatchId, {waitMs: 1.5}, [['waitMs', 'invalid_value', wait]]],
+    ['.hidden', {}, [['dispatchId', 'invalid_value', 'dispatch ID']]],
+    [native.dispatchId, {event: 'bogus'}, [['event', 'invalid_value', 'started, completed, failed, cancelled']]],
+    [native.dispatchId, {event: 'started', nativeAgentId: ''}, [['nativeAgentId', 'invalid_value', agent]]],
+    [bridge.dispatchId, {waitMs: 600001, event: 'completed', nativeAgentId: 'a'}, [['waitMs', 'out_of_range', wait], ['nativeAgentId', 'not_allowed', 'only with event started']]],
+    [native.dispatchId, {waitMs: 1}, [['waitMs', 'not_allowed', 'bridge dispatches only'], ['event', 'missing', 'required for native dispatches']]],
+    [bridge.dispatchId, {event: 'started', nativeAgentId: 'a'}, [['event', 'not_allowed', 'native dispatches only'], ['nativeAgentId', 'not_allowed', 'native dispatches only']]],
+    [native.dispatchId, {event: 'completed'}, [['event', 'invalid_state', 'lease state: running']]],
+    [native.dispatchId, {event: 'cancelled', nativeAgentId: 'a'}, [['nativeAgentId', 'not_allowed', 'only with event started']]],
+    [native.dispatchId, {event: 'started'}, [['nativeAgentId', 'missing', 'required with event started']]],
+  ]) {
+    const result = await observe(id, extra);
+    assert.deepEqual(codes(result), ['invalid_request']);
+    assert.deepEqual(problems(result), expected, JSON.stringify(extra));
+  }
+  assert.equal((await observe(native.dispatchId, {event: 'cancelled'})).routeStatus, 'cancelled');
+  const cancelled = await observe(native.dispatchId, {event: 'cancelled'});
+  assert.deepEqual(codes(cancelled), ['invalid_request']);
+  assert.deepEqual(problems(cancelled), [['event', 'invalid_state', 'lease state: running, reserved']]);
+  const missing = await observe('no-such-dispatch');
+  const foreign = await observe(bridge.dispatchId, {}, f.context({workflowId: 'other-wf'}));
+  assert.deepEqual(problems(missing), [['dispatchId', 'not_matched', 'dispatch of this workflow and host']]);
+  assert.deepEqual({...missing, dispatchId: null}, {...foreign, dispatchId: null});
+  const marker = 'INPUT-MARKER';
+  const echoed = await observe(bridge.dispatchId, {waitMs: marker, event: marker, nativeAgentId: marker + '\n'});
+  assert.equal(JSON.stringify(echoed).includes(marker), false);
 });
 
 test('cwd in a subdirectory uses the worktree root for -C and snapshots', async t => {
@@ -714,6 +756,28 @@ test('installed cli maps run-dispatch and observe results to exit codes and vali
   for (const end = Date.now() + 40000; ;) { observed = await runCli(f, 'observe', {...base, dispatchId: second.dispatchId, waitMs: 2000}); if (TERMINAL.includes(observed.json.routeStatus) || Date.now() > end) break; }
   assert.equal(observed.json.routeStatus, 'failed');
   assert.equal(observed.code, 3);
+});
+
+test('routing commands report missing keys, unknown keys and values in one response', async t => {
+  const f = await setup(t, {roles: {arc_planner: 'codex'}});
+  const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
+  const combined = await runCli(f, 'observe', {...base, nope: 1, 'bad key\n': 2, 'other bad': 3, waitMs: 600001});
+  assert.equal(combined.code, 2);
+  assert.deepEqual(problems(combined.json), [
+    ['dispatchId', 'missing', 'required key'],
+    ['nope', 'not_allowed', 'key not accepted by this command'],
+    ['<unrecognized key>', 'not_allowed', 'key not accepted by this command'],
+    ['waitMs', 'out_of_range', 'integer from 0 to 600000'],
+  ]);
+  const many = await runCli(f, 'observe', {...base, ...Object.fromEntries(Array.from({length: 40}, (_, i) => [`k${i}`, i]))});
+  assert.equal(many.json.invalidFields.length, 32);
+  for (const command of ['routing-status', 'run-dispatch', 'resume', 'cancel']) {
+    const result = await runCli(f, command, {...base, nope: 1});
+    assert.deepEqual(codes(result.json), ['invalid_request']);
+    assert.ok(problems(result.json).some(([field, problem]) => field === 'nope' && problem === 'not_allowed'), command);
+  }
+  const cleanup = await runCli(f, 'cleanup-dispatches', {...base, nope: 1});
+  assert.equal(Object.hasOwn(cleanup.json, 'invalidFields'), false);
 });
 
 test('store heartbeat and cancel marker files stay out of lease listings and are written without the lock', async t => {

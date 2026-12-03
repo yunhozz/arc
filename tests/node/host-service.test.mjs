@@ -345,7 +345,7 @@ test('chromium start spawns the sandboxed launcher and returns the first-line en
     const profile = path.join(dir, 'chromium.sb');
     const launcher = path.join(dir, 'launch.mjs');
     assert.deepEqual(spawn.mock.calls.map(call => call.arguments), [[sandbox, [
-      '-f', profile, process.execPath, launcher, root, name, 'chromium', dir,
+      '-f', profile, await fs.realpath(process.execPath), launcher, root, name, 'chromium', dir,
     ], {cwd: hostDir, detached: true, stdio: ['ignore', 'pipe', 'ignore'], shell: false,
       env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'PLAYWRIGHT_BROWSERS_PATH')),
     }]]);
@@ -358,7 +358,7 @@ test('chromium start spawns the sandboxed launcher and returns the first-line en
 test('chromium start allows only the real Node executable when it is inside home', async t => {
   for (const scenario of ['inside home', 'outside home', 'symlinked home']) {
     await t.test(scenario, async t => {
-      const {start, dir, userHome} = await playwrightFixture(t);
+      const {start, dir, userHome, spawn} = await playwrightFixture(t);
       const scratch = await scratchDir(t);
       const outsideHome = scenario === 'outside home';
       const nodeDir = path.join(outsideHome ? scratch : userHome, 'node');
@@ -377,6 +377,7 @@ test('chromium start allows only the real Node executable when it is inside home
       try {
         const record = await start(2000, home);
         try {
+          assert.equal(spawn.mock.calls[0].arguments[1][2], nodeFile);
           const rules = (await fs.readFile(path.join(dir, 'chromium.sb'), 'utf8')).split('\n');
           assert.ok(!rules.includes(`(allow file-read* (subpath "${nodeDir}"))`));
           assert.equal(rules.includes(`(allow file-read* (literal "${nodeFile}"))`), !outsideHome);

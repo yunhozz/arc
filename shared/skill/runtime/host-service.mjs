@@ -248,7 +248,7 @@ export async function startHostService({id, dispatchId, userHome, timeoutMs = PR
       delete env.PLAYWRIGHT_BROWSERS_PATH;
       await fsp.writeFile(launcher, PLAYWRIGHT_LAUNCHER_SOURCE, fileOptions);
       await fsp.writeFile(profile, renderSandboxProfile({kind, browser, userHome, dataDir: dir, bundleDirs, readFiles}), fileOptions);
-      child = spawn(SANDBOX_EXEC, ['-f', profile, process.execPath, launcher, root, name, browser, dir],
+      child = spawn(SANDBOX_EXEC, ['-f', profile, execPath, launcher, root, name, browser, dir],
         {...options, stdio: ['ignore', 'pipe', 'ignore'], env});
     } else {
       dataDir = path.join(dir, 'udd');
