@@ -817,16 +817,16 @@ node scripts/update-manifest.mjs --check
 
 **인터페이스 (Produces):** `no-fsync.mjs`는 export가 없는 부수 효과 모듈이다. `FileHandle.prototype.sync`와 `DirectoryHandle.prototype.sync`를 `this.stat()`만 호출하는 일반 함수로 바꾼다.
 
-- [ ] **1 (RED):** 아래 명령이 `ERR_MODULE_NOT_FOUND`로 실패하는지 확인한다. 이 명령은 Tester 검사 `SYNC`다.
+- [x] **1 (RED):** 아래 명령이 `ERR_MODULE_NOT_FOUND`로 실패하는지 확인한다. 이 명령은 Tester 검사 `SYNC`다.
 
 ```text
 node --input-type=module -e "import fs from 'node:fs';import assert from 'node:assert/strict';import './tests/node/fixtures/no-fsync.mjs';import {openRoot} from './lib/safe-fs/index.mjs';let calls=0;fs.fsyncSync=()=>{calls++;};const dir=openRoot(process.cwd()),file=dir.openFile('package.json');for(const handle of [file,dir]){handle.sync();handle.close();assert.throws(()=>handle.sync(),/Filesystem handle is closed/);}assert.equal(calls,0);"
 ```
 
-- [ ] **2 (GREEN):** fixture를 만들고 두 테스트 파일에 `import './fixtures/no-fsync.mjs';` 한 줄씩 더한다.
-- [ ] **3:** `SYNC`와 두 설치 테스트를 실행해 PASS를 확인한다.
-- [ ] **4:** fresh Tester(`mode: task`)가 검사를 실행하고 통과 수, 사례 수, 소요 시간을 보고한다.
-- [ ] **5:** Orchestrator가 수용하고 커밋한다: `test(installer): 느린 설치 테스트 2개의 디스크 동기화 제거`
+- [x] **2 (GREEN):** fixture를 만들고 두 테스트 파일에 `import './fixtures/no-fsync.mjs';` 한 줄씩 더한다.
+- [x] **3:** `SYNC`와 두 설치 테스트를 실행해 PASS를 확인한다.
+- [x] **4:** fresh Tester(`mode: task`)가 검사를 실행하고 통과 수, 사례 수, 소요 시간을 보고한다.
+- [x] **5:** Orchestrator가 수용하고 커밋한다: `test(installer): 느린 설치 테스트 2개의 디스크 동기화 제거`
 
 **수용 기준:** AC20. `install-mode-n-platform`은 71개, `legacy-profile-cleanup`은 60개이고 모두 통과한다. 두 파일의 diff는 각각 import 한 줄이다. 소요 시간은 보고만 한다.
 

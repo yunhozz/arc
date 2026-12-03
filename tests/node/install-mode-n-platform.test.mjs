@@ -23,6 +23,7 @@ import {collectStatus} from '../../lib/management/status.mjs';
 import {buildUpgradePlans, upgradeInstalledTargets} from '../../lib/installer/upgrade.mjs';
 import {prepareUpdate, runChild} from '../../lib/management/update.mjs';
 import {resultRows} from '../../lib/tui/app.mjs';
+import './fixtures/no-fsync.mjs';
 
 async function composite(t) {
   const ctx = await compositeContext(t);
