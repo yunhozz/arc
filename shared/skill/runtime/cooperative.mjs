@@ -2,7 +2,7 @@ import {EXTERNAL_ACTIONS,reconcileCooperativeExternal,cooperativeSupport} from '
 import {reconcileCooperativeCommit} from './acceptance.mjs';
 import {approval,evaluateCommittedImpact,evaluateCooperativeVerification,evaluateRevisionImpact,invalidateAffectedEvidence,readCooperativeChanges} from './verification.mjs';
 import {readApprovedCopy,readAssignmentGitEvidence,readCooperativeCommitGitEvidence} from './git-evidence.mjs';
-import {approvedDocumentsCurrent,completedTask,documentLineage,evaluateDocumentRevisionApproval,lineageRevisions,pendingDocumentRevisions,recordCooperativeAssignmentResult} from './assignment.mjs';
+import {applyAssignmentDiscard,approvedDocumentsCurrent,completedTask,documentLineage,evaluateDocumentRevisionApproval,lineageRevisions,pendingDocumentRevisions,recordCooperativeAssignmentResult} from './assignment.mjs';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
@@ -257,6 +257,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
     const assignment=state.assignments.find(a=>a.intentId===intentId&&a.agentId===agentId&&a.status==='active');
     Object.assign(assignment,{status:'ended',ended});
    }
+   if(decision.proposedTransition?.assignmentDiscard)state=applyAssignmentDiscard({state,transition:decision.proposedTransition.assignmentDiscard});
    state.records.push(entry);
    if(decision.proposedTransition?.task)for(const marker of state.unresolved.filter(u=>u.kind==='scope-changed'&&!u.resolvedBy&&u.scopeVersion<=state.scopeVersion)){
     const ids=(marker.affectedTaskIds?.length?marker.affectedTaskIds:state.tasks.map(t=>t.id)).filter(id=>!completedTask(state,id)),proof=[];let ready=ids.length>0;

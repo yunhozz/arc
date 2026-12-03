@@ -168,6 +168,20 @@ test('prepare check accepts tester and rejects qa',async t=>{
 });
 test('reviewerIsNotPerTaskGate',()=>{const f=fixture();assert.equal(gate(f).decision,'allow');f.request.operation='review';f.request.arguments.actor={id:'reviewer1',role:'reviewer'};assert.equal(gate(f).decision,'hold');});
 test('finalReviewWaitsForAcceptedTasks',()=>{const f=fixture('final','review');assert.equal(gate(f).decision,'hold');f.state.tasks[0].status='accepted';f.state.checks.push({id:'tester',scope:'task',taskId:'T1',operation:'check',status:'passed',descriptor:f.state.tasks[0].requiredChecks[0],changeFingerprint:hash,verificationActor:{id:'qa1',role:'tester'},resultRef:'tester:passed',verdict:'proven',source:'operator-attested'});assert.equal(gate(f).decision,'allow');});
+test('discarded agents cannot verify',()=>{
+ const task=fixture(),final=fixture('final','review');
+ final.state.tasks[0].status='accepted';
+ final.state.checks.push({id:'tester',scope:'task',taskId:'T1',operation:'check',status:'passed',
+  descriptor:final.state.tasks[0].requiredChecks[0],changeFingerprint:hash,verificationActor:{id:'qa1',role:'tester'},
+  resultRef:'tester:passed',verdict:'proven',source:'operator-attested'});
+ for(const f of [task,final]){
+  assert.equal(gate(f).decision,'allow');
+  f.state.assignments.push({taskId:'T1',agentId:f.request.arguments.actor.id,status:'discarded',source:'operator-attested'});
+  const denied=gate(f);
+  assert.equal(denied.decision,'hold');
+  assert.deepEqual(denied.ruleIds,['cooperative.verification-independence']);
+ }
+});
 test('final scope still allows review only',()=>{
  const f=fixture('final','review');
  f.state.tasks[0].status='accepted';

@@ -76,3 +76,30 @@ test('runtime hash drift still holds',async t=>{
  assert.deepEqual(status.ruleIds,['cooperative.versions']);
  assert.deepEqual(await fs.readFile(file),before);
 });
+
+test('discarded state validation',async t=>{
+ const {stored}=await legacyCheckState(t);
+ assert.doesNotThrow(()=>validateCooperativeState(stored));
+ const discarded={requestId:'discard:T1',messageRef:'user-approved',endedRef:'ended',approvalRef:'user:discard',revision:2};
+ stored.intents.push({requestId:'assign:T1',operation:'assign-agent',status:'cancelled',fingerprint:'sha256:'+'a'.repeat(64),discarded});
+ stored.assignments.push({intentId:'assign:T1',taskId:'T1',agentId:'impl-1',status:'discarded',source:'operator-attested',identityVerified:false,discarded:{...discarded}});
+ stored.records.push({kind:'assignment-discard',actor:{id:'operator',role:'orchestrator'},messageRef:discarded.messageRef,
+  source:'operator-attested',data:{intentId:'assign:T1',taskId:'T1',agentId:'impl-1',endedRef:'ended',approvalRef:'user:discard'}});
+ assert.doesNotThrow(()=>validateCooperativeState(stored));
+ for(const mutate of [
+  s=>{delete s.intents[0].discarded.endedRef;},
+  s=>{s.intents[0].discarded.extra=true;},
+  s=>{s.intents[0].discarded.revision=-1;},
+  s=>{s.intents[0].status='prepared';},
+  s=>{s.intents[0].operation='check';},
+  s=>{delete s.assignments[0].discarded;},
+  s=>{delete s.assignments[0].status;},
+  s=>{s.records.at(-1).data.agentId='';},
+  s=>{delete s.records.at(-1).data.agentId;},
+  s=>{s.records.at(-1).data.extra=true;},
+ ]){
+  const invalid=structuredClone(stored);
+  mutate(invalid);
+  assert.throws(()=>validateCooperativeState(invalid),/discarded assignment/);
+ }
+});

@@ -36,6 +36,16 @@ function validateEndedAssignment(ended){
  fields(ended,[...refs,'revision']);
  if(!refs.every(k=>text(ended[k]))||!revision(ended.revision))fail('ended assignment');
 }
+function validateAssignmentDiscard(data,message){
+ const keys=object(data)?Object.keys(data):[];
+ if(keys.length!==5||!['intentId','taskId','endedRef','approvalRef'].every(k=>keys.includes(k)&&text(data[k]))||
+  !keys.includes('agentId')||!(data.agentId===null||text(data.agentId)))fail(message);
+}
+function validateDiscardedAssignment(discarded){
+ const keys=object(discarded)?Object.keys(discarded):[];
+ if(keys.length!==5||!['requestId','messageRef','endedRef','approvalRef'].every(k=>keys.includes(k)&&text(discarded[k]))||
+  !keys.includes('revision')||!revision(discarded.revision))fail('discarded assignment');
+}
 function json(value){try{const encoded=JSON.stringify(value);if(encoded===undefined)fail('JSON input');}catch{fail('JSON input');}}
 export function legacyCooperativeRoleDenial(input){
  let ruleId;
@@ -63,8 +73,9 @@ export function validateCooperativeCommand(command){
   fields(input.evidence,['kind','messageRef','data']);
   if(input.evidence.kind==='approval'&&input.evidence.data?.documentRevision!==undefined)validateDocumentRevision(input.evidence.data);
   if(input.evidence.kind==='assignment-end')validateAssignmentEnd(input.evidence.data);
+  if(input.evidence.kind==='assignment-discard')validateAssignmentDiscard(input.evidence.data,'assignment discard');
   if(input.evidence?.data?.affectedTaskIds!==undefined&&(!Array.isArray(input.evidence.data.affectedTaskIds)||!input.evidence.data.affectedTaskIds.every(text)||new Set(input.evidence.data.affectedTaskIds).size!==input.evidence.data.affectedTaskIds.length))fail('affected task IDs');
-  if(!statement(input.evidence)||!['note','approval','external-approval','document','scope','check','finding','review','acceptance-evidence','planner-stage','planner-evidence','planner-result','planner-review','target-preparation','assignment-end'].includes(input.evidence.kind))fail('evidence');
+  if(!statement(input.evidence)||!['note','approval','external-approval','document','scope','check','finding','review','acceptance-evidence','planner-stage','planner-evidence','planner-result','planner-review','target-preparation','assignment-end','assignment-discard'].includes(input.evidence.kind))fail('evidence');
   const depth=input.evidence.data?.targetPreparation?.depth;
   if(input.evidence.kind==='approval'&&typeof depth==='string'&&Object.hasOwn(LEGACY_PLANNING_DEPTHS,depth))fail('planning depth');
  }
@@ -84,6 +95,10 @@ export function validateCooperativeState(state,{allowLegacyOperations=true,prese
  if(!object(state.coverage)||state.coverage.provenance!=='operator-attested'||state.coverage.nativeVerified!==false||state.coverage.enforcement!=='cooperative')fail('coverage');
  for(const key of ['actors','selections','assignments','identities','leases','scopes','approvals','documents','tasks','requests','intents','results','checks','findings','acceptances','commits','audit','unresolved','records','targetHistory'])if(!Array.isArray(state[key]))fail(key);
  for(const assignment of state.assignments)if(assignment?.status==='ended'||assignment?.ended!==undefined)validateEndedAssignment(assignment.ended);
+ for(const assignment of state.assignments)if(assignment?.status==='discarded'||assignment?.discarded!==undefined){
+  if(assignment.status!=='discarded')fail('discarded assignment');
+  validateDiscardedAssignment(assignment.discarded);
+ }
  if(state.tasks.some(t=>!object(t)||!text(t.id)||!Array.isArray(t.paths)||!Array.isArray(t.criteria)||!Array.isArray(t.requiredChecks)||!Array.isArray(t.dependencies))||new Set(state.tasks.map(t=>t.id)).size!==state.tasks.length)fail('task contracts');
  if(state.tasks.some(t=>(t.renewableBy!==undefined&&!text(t.renewableBy))||(t.renewalFloor!==undefined&&!revision(t.renewalFloor))))fail('task contracts');
  if(state.commitObservations!==undefined&&(!Array.isArray(state.commitObservations)||state.commitObservations.some(o=>!object(o)||o.source!=='local-git'||!text(o.intentId)||!revision(o.revision))))fail('commit observations');
@@ -97,6 +112,11 @@ export function validateCooperativeState(state,{allowLegacyOperations=true,prese
  for(const {kind,data} of state.records){
   if(data.documentRevision!==undefined)validateDocumentRevision(data);
   if(kind==='assignment-end')validateAssignmentEnd(data);
+  if(kind==='assignment-discard')validateAssignmentDiscard(data,'discarded assignment');
+ }
+ for(const intent of state.intents)if(intent?.discarded!==undefined){
+  if(intent.status!=='cancelled'||intent.operation!=='assign-agent')fail('discarded assignment');
+  validateDiscardedAssignment(intent.discarded);
  }
  if(state.requests.some(r=>!text(r.requestId)||!hash(r.requestFingerprint)||!object(r.decision))||new Set(state.requests.map(r=>r.requestId)).size!==state.requests.length)fail('request replay');
  if(state.intents.some(i=>!text(i.requestId)||!['prepared','succeeded','failed','unknown','mismatch','cancelled'].includes(i.status)||!hash(i.fingerprint))||new Set(state.intents.map(i=>i.requestId)).size!==state.intents.length)fail('intents');

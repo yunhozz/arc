@@ -359,7 +359,7 @@ export function applyAssignmentDiscard({state, transition}) // 입력을 바꾸�
 // transition은 위 assignmentDiscard 객체다.
 ```
 
-- [ ] **1 (RED, 판정):** `runtime-assignment.test.mjs`의 `endFixture` 테스트 뒤에 추가한다.
+- [x] **1 (RED, 판정):** `runtime-assignment.test.mjs`의 `endFixture` 테스트 뒤에 추가한다.
 
 ```js
 function discardFixture(status='mismatch'){
@@ -420,7 +420,7 @@ test('discarded intent releases the task and path and stays terminal',()=>{
 });
 ```
 
-- [ ] **2 (RED, 충돌):** 같은 파일에 `assignment conflicts name their cause and next actions`를 추가한다. 다음 값을 단언한다.
+- [x] **2 (RED, 충돌):** 같은 파일에 `assignment conflicts name their cause and next actions`를 추가한다. 다음 값을 단언한다.
 
 ```js
 test('assignment conflicts name their cause and next actions',()=>{
@@ -455,7 +455,7 @@ test('assignment conflicts name their cause and next actions',()=>{
 
   두 intent가 함께 충돌할 때 `conflicts`가 `state.intents` 순서인지도 단언한다.
 
-- [ ] **3 (RED, 명령 경로):** `runtime-cooperative.test.mjs`에 `assignment-discard changes only the intent, its assignments and its unresolved entries`를 추가한다. `committedWorkflow(t)`의 상태에 다음 값을 넣는다.
+- [x] **3 (RED, 명령 경로):** `runtime-cooperative.test.mjs`에 `assignment-discard changes only the intent, its assignments and its unresolved entries`를 추가한다. `committedWorkflow(t)`의 상태에 다음 값을 넣는다.
 
 ```js
 const hash='sha256:'+'a'.repeat(64);
@@ -469,24 +469,24 @@ state.unresolved.push({kind:'stale-result',requestId:'r1',intentId:'assign1',rev
 
   `runRecord('assignment-discard','user-approved',{intentId:'assign1',taskId:'T2',agentId:'impl-1',endedRef:'ended',approvalRef:'user:discard'})`가 `allow`여야 한다. 저장 상태에서 앞 세 `unresolved`만 `resolvedBy`가 그 `requestId`이고 나머지 셋에는 없다. `tasks`, `checks`, `acceptances`, `commits`, `results`는 전후가 `deepEqual`이다. 이어서 `readChanges`가 모든 task와 final에 `hash`를 반환하게 하고, T2의 `check`를 Tester ID `impl-1`로 준비하면 `cooperative.verification-independence`로 보류된다. 별도 사례로 T1(커밋됨)의 `unknown` 배정도 폐기되고 T1의 task와 commit이 그대로인지 확인한다.
 
-- [ ] **4 (RED·회귀 고정):**
+- [x] **4 (RED·회귀 고정):**
   - `runtime-schema.test.mjs`에 `discarded state validation`을 추가한다. `legacyCheckState`의 원래 상태는 통과한다. 올바른 `discarded`도 통과한다. 다음은 각각 throw한다: intent의 키 누락, 키 추가, `revision:-1`, `status:'prepared'`, `operation:'check'`; 배정의 `status:'discarded'`만 있음, `discarded`만 있음; 저장된 `assignment-discard` record의 `agentId:''`, `agentId` 누락, 추가 키.
   - `runtime-verification.test.mjs`에 `discarded agents cannot verify`를 추가한다. `fixture()`와 `fixture('final','review')`의 `assignments`에 `{taskId:'T1',agentId:<actor ID>,status:'discarded',source:'operator-attested'}`를 넣으면 `cooperative.verification-independence`로 보류된다. final 사례의 앞 조건은 기존 `finalReviewWaitsForAcceptedTasks`(`:170`)와 같은 상태로 만족시킨다. 이 테스트는 기존 동작의 고정이므로 처음부터 통과해도 된다.
 
-- [ ] **5:** 실패를 확인한다. 원인은 새 함수, `conflicts`, 새 kind의 부재여야 한다.
+- [x] **5:** 실패를 확인한다. 원인은 새 함수, `conflicts`, 새 kind의 부재여야 한다.
 
 ```text
 node --test tests/node/runtime-assignment.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-schema.test.mjs tests/node/runtime-verification.test.mjs
 ```
 
-- [ ] **6 (GREEN, 판정):** R7 표 순서로 `evaluateAssignmentDiscard`를 구현한다. `agentIds`는 기록된 ID(결과 순서), 입력 ID 순서이며 중복을 뺀다. 순수 fixture를 위해 `state.results ?? []`로 읽는다. `evaluate.mjs:142` 바로 뒤에서 호출한다.
-- [ ] **7 (GREEN, 적용):** R8 표현 그대로 `applyAssignmentDiscard`를 구현한다. `cooperative.mjs`의 허용된 record 분기에서 `state.records.push(entry)` 앞에 호출하고 반환값으로 `state`를 바꾼다. `unresolved`와 `audit`이 없는 순수 fixture는 빈 배열로 다룬다.
-- [ ] **8 (GREEN, 충돌):** `conflictingAssignment`의 `some`을 원인 목록으로 바꾼다. 보류 여부의 조건은 바꾸지 않는다. 충돌이 있으면 R10의 문구와 `conflicts`를 반환한다.
-- [ ] **9 (GREEN, schema):** evidence kind를 추가하고 R7·R9의 입력, record, intent, 배정을 검사한다. 오류 문구는 입력에 `assignment discard`, 저장 상태에 `discarded assignment`를 쓴다.
-- [ ] **10:** GEN을 수행한다. golden 차이는 위 런타임 4개 파일의 해시뿐이어야 한다.
-- [ ] **11:** Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
-- [ ] **12:** fresh Tester(`mode: task`)가 AC6, AC7, AC9와 AC8의 `discarded`를 판정한다.
-- [ ] **13:** Orchestrator가 수용하고 커밋한다: `feat(runtime): 미종결 배정 폐기와 충돌 배정 표시 추가`
+- [x] **6 (GREEN, 판정):** R7 표 순서로 `evaluateAssignmentDiscard`를 구현한다. `agentIds`는 기록된 ID(결과 순서), 입력 ID 순서이며 중복을 뺀다. 순수 fixture를 위해 `state.results ?? []`로 읽는다. `evaluate.mjs:142` 바로 뒤에서 호출한다.
+- [x] **7 (GREEN, 적용):** R8 표현 그대로 `applyAssignmentDiscard`를 구현한다. `cooperative.mjs`의 허용된 record 분기에서 `state.records.push(entry)` 앞에 호출하고 반환값으로 `state`를 바꾼다. `unresolved`와 `audit`이 없는 순수 fixture는 빈 배열로 다룬다.
+- [x] **8 (GREEN, 충돌):** `conflictingAssignment`의 `some`을 원인 목록으로 바꾼다. 보류 여부의 조건은 바꾸지 않는다. 충돌이 있으면 R10의 문구와 `conflicts`를 반환한다.
+- [x] **9 (GREEN, schema):** evidence kind를 추가하고 R7·R9의 입력, record, intent, 배정을 검사한다. 오류 문구는 입력에 `assignment discard`, 저장 상태에 `discarded assignment`를 쓴다.
+- [x] **10:** GEN을 수행한다. golden 차이는 위 런타임 4개 파일의 해시뿐이어야 한다.
+- [x] **11:** Tester 검사 명령을 Implementer가 먼저 실행해 모두 PASS인지 확인한다.
+- [x] **12:** fresh Tester(`mode: task`)가 AC6, AC7, AC9와 AC8의 `discarded`를 판정한다.
+- [x] **13:** Orchestrator가 수용하고 커밋한다: `feat(runtime): 미종결 배정 폐기와 충돌 배정 표시 추가`
 
 **수용 기준:** 위 AC를 만족한다. 폐기가 task, 검사, 수용, 커밋, 결과, 작업 파일을 바꾸지 않는다.
 

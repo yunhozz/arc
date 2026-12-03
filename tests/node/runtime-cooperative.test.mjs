@@ -40,6 +40,48 @@ async function committedWorkflow(t){
  return {...f,readState,writeState,runRecord};
 }
 
+test('assignment-discard changes only the intent, its assignments and its unresolved entries',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState(),code=path.join(f.cwd,'code.mjs');
+ await fs.writeFile(code,'original bytes');
+ const hash='sha256:'+'a'.repeat(64);
+ state.revision=6;
+ state.intents.push({requestId:'assign1',operation:'assign-agent',taskId:'T2',status:'mismatch',fingerprint:hash,correlation:'c1',paths:[code],target:state.target});
+ state.results.push({requestId:'assign1',status:'mismatch',messageRef:'reply',data:{agentId:'impl-1'},source:'operator-attested'});
+ state.audit.push({revision:4,intentId:'assign1'},{revision:5,intentId:'other'});
+ state.unresolved.push({kind:'stale-result',requestId:'r1',intentId:'assign1',revision:3},{kind:'target-changed',revision:4},{kind:'unmatched-result',requestId:'assign1',revision:4},
+  {kind:'versions-changed',revision:4},{kind:'target-changed',revision:5},{kind:'stale-result',requestId:'r2',intentId:'other',revision:5});
+ await f.writeState(state);
+ const data={intentId:'assign1',taskId:'T2',agentId:'impl-1',endedRef:'ended',approvalRef:'user:discard'};
+ const result=await f.runRecord('assignment-discard','user-approved',data);
+ assert.equal(result.decision,'allow',result.reason);
+ const stored=await f.readState(),entry=stored.records.at(-1);
+ assert.deepEqual(stored.unresolved,state.unresolved.map((item,index)=>index<3?{...item,resolvedBy:entry.requestId}:item));
+ for(const key of ['tasks','checks','acceptances','commits','results'])assert.deepEqual(stored[key],state[key],key);
+ assert.equal(await fs.readFile(code,'utf8'),'original bytes');
+ const readChanges=async()=>({tasks:{T1:hash,T2:hash,T3:hash},final:hash});
+ const check=await api.runCooperativeCommand({...f.args,readChanges,command:'prepare',input:{
+  requestId:'test:T2',expectedRevision:stored.revision,actor:{id:'operator',role:'orchestrator'},operation:'check',taskId:'T2',
+  arguments:{scope:'task',actor:{id:'impl-1',role:'tester'},descriptor:stored.tasks[1].requiredChecks[0],changeFingerprint:hash},
+ }});
+ assert.deepEqual(check.ruleIds,['cooperative.verification-independence']);
+});
+
+test('assignment-discard preserves a committed task and its commit',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ const intent={requestId:'assign:T1',operation:'assign-agent',taskId:'T1',status:'unknown',
+  fingerprint:'sha256:'+'a'.repeat(64),correlation:'c1',paths:state.tasks[0].paths,target:state.target};
+ state.intents.push(intent);
+ await f.writeState(state);
+ const result=await f.runRecord('assignment-discard','user-approved',{
+  intentId:intent.requestId,taskId:'T1',agentId:null,endedRef:'never-started',approvalRef:'user:discard',
+ });
+ assert.equal(result.decision,'allow',result.reason);
+ const stored=await f.readState();
+ assert.equal(stored.intents.at(-1).status,'cancelled');
+ assert.deepEqual(stored.tasks[0],state.tasks[0]);
+ assert.deepEqual(stored.commits,state.commits);
+});
+
 test('committed task in an affected closure holds scope document and approval records',async t=>{
  const f=await committedWorkflow(t);
  const before=await f.readState(),paths=[f.cwd],versions={approvalVersion:2,documentVersion:2};

@@ -218,6 +218,99 @@ test('assignment end requires E1 to E4',()=>{
  }
 });
 
+function discardFixture(status='mismatch'){
+ const f=endFixture();
+ f.intent.status=status;
+ f.state.assignments=[];
+ f.state.results=[];
+ f.discardRequest={requestId:'discard:T2',expectedRevision:6,actor:{id:'operator',role:'orchestrator'},
+  evidence:{kind:'assignment-discard',messageRef:'operator:discard',data:{intentId:'assign:T2',taskId:'T2',agentId:'impl-T2',endedRef:'native:ended',approvalRef:'user:discard'}}};
+ return f;
+}
+const discard=f=>api.evaluateAssignmentDiscard({state:f.state,request:f.discardRequest});
+const discarded={requestId:'discard:T2',messageRef:'operator:discard',endedRef:'native:ended',approvalRef:'user:discard',revision:7};
+
+test('discard evaluation',()=>{
+ for(const status of ['prepared','unknown','mismatch']){
+  const result=discard(discardFixture(status));
+  assert.equal(result.decision,'allow',result.reason);
+  assert.deepEqual(result.ruleIds,['cooperative.assignment-discard']);
+  assert.deepEqual(result.proposedTransition,{assignmentDiscard:{intentId:'assign:T2',taskId:'T2',agentIds:['impl-T2'],discarded}});
+ }
+ const several=discardFixture();
+ several.state.results=['impl-a','impl-T2'].map(agentId=>({requestId:'assign:T2',data:{agentId}}));
+ assert.deepEqual(discard(several).proposedTransition.assignmentDiscard.agentIds,['impl-a','impl-T2']);
+ const never=discardFixture('prepared');
+ never.discardRequest.evidence.data.agentId=null;
+ assert.deepEqual(discard(never).proposedTransition.assignmentDiscard.agentIds,[]);
+ for(const [reason,mutate] of [
+  ['Orchestrator records assignment discard',f=>{f.discardRequest.actor.role='implementer';}],
+  ...['succeeded','failed','cancelled'].map(status=>['Unresolved assignment intent required',f=>{f.intent.status=status;}]),
+  ['Unresolved assignment intent required',f=>{f.discardRequest.evidence.data.taskId='T9';}],
+  ['Recorded agent ID required',f=>{f.state.results=[{requestId:'assign:T2',data:{agentId:'other'}}];}],
+  ['Recorded agent ID required',f=>{f.state.results=[{requestId:'assign:T2',data:{agentId:'other'}}];f.discardRequest.evidence.data.agentId=null;}],
+  ...['prepared','unknown','mismatch'].map(status=>['Record the unresolved commit result before discarding the assignment',f=>{f.state.intents.push({operation:'commit',taskId:'T2',status});}]),
+ ]){
+  const f=discardFixture();
+  mutate(f);
+  const result=discard(f);
+  assert.equal(result.decision,'hold');
+  assert.deepEqual(result.ruleIds,['cooperative.assignment-discard']);
+  assert.equal(result.reason,reason);
+ }
+});
+
+test('discarded intent releases the task and path and stays terminal',()=>{
+ const f=discardFixture();
+ Object.assign(f.task,{status:'pending'});
+ delete f.task.invalidated;
+ f.request.arguments.correlation='native:2b';
+ assert.equal(prepare(f).decision,'hold');
+ f.state=api.applyAssignmentDiscard({state:f.state,transition:discard(f).proposedTransition.assignmentDiscard});
+ assert.equal(prepare(f).decision,'allow');
+ const intent=f.state.intents.find(i=>i.requestId==='assign:T2');
+ assert.deepEqual([intent.status,intent.discarded],['cancelled',discarded]);
+ assert.deepEqual(f.state.assignments,[{intentId:'assign:T2',taskId:'T2',agentId:'impl-T2',status:'discarded',source:'operator-attested',identityVerified:false,discarded}]);
+ const late=api.recordCooperativeAssignmentResult({state:f.state,intent,observations:f.observations,result:{status:'succeeded',messageRef:'late',data:{correlation:'native:2',taskId:'T2',agentId:'impl-T2'}}});
+ assert.deepEqual(late.ruleIds,['cooperative.assignment-terminal']);
+});
+
+test('assignment conflicts name their cause and next actions',()=>{
+ const own={requestId:'old',operation:'assign-agent',taskId:'T0',correlation:'old',paths:['/workspace/none.mjs']};
+ const conflict=(intent,{completed=false,ended=false,taskId='T1',extraIntent}={})=>{
+  const f=fixture();
+  f.state.intents.push({...own,...intent});
+  if(extraIntent)f.state.intents.push(extraIntent);
+  if(completed){
+   f.state.tasks.push({...f.state.tasks[0],id:'T0',status:'committed'});
+   f.state.commits=[{taskId:'T0',requestId:'commit0',observationSource:'local-git'}];
+   f.state.intents.push({operation:'commit',requestId:'commit0',taskId:'T0',status:'succeeded'});
+  }
+  if(ended)f.state.assignments.push({intentId:'old',taskId:'T0',agentId:'a0',status:'ended',source:'operator-attested'});
+  f.request.taskId=taskId;
+  const result=prepare(f);
+  assert.deepEqual(result.ruleIds,['cooperative.assignment-active']);
+  assert.equal(result.reason,'Resolve the conflicting assignments before preparing another');
+  return result.conflicts;
+ };
+ const open=['record-result','assignment-discard'],close=['commit-task','assignment-end'];
+ for(const status of ['prepared','unknown','mismatch']){
+  assert.deepEqual(conflict({status,paths:['/workspace/code.mjs']}),[{intentId:'old',taskId:'T0',status,cause:'paths',nextActions:open}]);
+ }
+ assert.deepEqual(conflict({status:'succeeded',taskId:'T1'})[0].nextActions,close);
+ assert.equal(conflict({status:'succeeded',taskId:'T1'})[0].cause,'task');
+ assert.deepEqual(conflict({status:'succeeded'},{completed:true,taskId:'T0'})[0].nextActions,['add-new-task']);
+ for(const option of [{completed:true},{ended:true}]){
+  assert.deepEqual(conflict({status:'succeeded',correlation:'native:1'},option),[{intentId:'old',taskId:'T0',status:'succeeded',cause:'correlation',nextActions:['use-new-correlation']}]);
+ }
+ assert.deepEqual(conflict({status:'mismatch',paths:['/workspace/code.mjs']},{extraIntent:{
+  ...own,requestId:'later',taskId:'T1',status:'unknown',correlation:'native:1',
+ }}),[
+  {intentId:'old',taskId:'T0',status:'mismatch',cause:'paths',nextActions:open},
+  {intentId:'later',taskId:'T1',status:'unknown',cause:'correlation',nextActions:open},
+ ]);
+});
+
 test('ended assignment releases task and path ownership but not correlation',()=>{
  const f=endFixture();
  f.assignment.status='ended';
