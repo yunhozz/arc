@@ -437,11 +437,13 @@ test('TUI role selection prepares only role pairs and keeps environment secrets 
  assert.equal(Object.keys(prepared.roles).length,6);assert.doesNotMatch(JSON.stringify(prepared),/fixture-sensitive-key/);assert.doesNotMatch(JSON.stringify(session.screens),/fixture-sensitive-key/);
 });
 for(const firstCode of [0,1])test('role draft '+(firstCode?'survives failed execution':'is cleared after successful execution'),async()=>{
- const {runTui}=await load();const events=[enter,enter,...down(2),{name:'left'},...down(1),enter,...down(10),enter,enter,enter,...down(10),enter,enter,back];
+ const {runTui}=await load();const events=[enter,enter,...down(1),{name:'left'},...down(2),enter,...down(10),enter,enter,enter,...down(10),enter,enter,back];
  const session=terminal(events),prepared=[];let executed=0;
  const statuses=[{platform:'gemini',state:'absent',cliVersion:{reason:'cli_not_found'}}];
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>statuses,prepareOperation:async(_c,options)=>{prepared.push(structuredClone(options));return{kind:'install',plans:[]};},executeOperation:async()=>({code:executed++===0?firstCode:0,results:[]})}});
- assert.equal(prepared.length,2);assert.equal(prepared[0].roles.arc_scouter.model,'opus');assert.equal(prepared[0].roles.arc_scouter.effort,'low');assert.equal(prepared[1].roles.arc_scouter.effort,firstCode?'low':'medium');
+ assert.deepEqual(prepared.map(options=>options.target),['grok','grok']);
+ assert.deepEqual(prepared[0].roles.arc_scouter,{model:'grok-4.5',effort:'default'});
+ assert.deepEqual(prepared[1].roles.arc_scouter,{model:firstCode?'grok-4.5':'grok-4.6',effort:'default'});
 });
 
 test('idle refresh redraws while retaining one pending input and stops after Enter',async()=>{
