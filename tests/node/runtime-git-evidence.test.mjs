@@ -412,6 +412,28 @@ test('assignment evidence rejects restoring a line removed by the revision',real
  });
 });
 
+test('G-R3: assignment evidence rejects restoring a line from a valid earlier revision copy',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo),gitPath=planDocument.path;
+ const documents=[{kind:'plan',path:repo.file,gitPath,contentHash:hash(revisionV1),commit:target.head,approvalRef:'plan'}];
+ const copyPath=writeRevisionCopy(target.gitCommonDir,revisionV2);
+ const retiredLine='- [ ] Intermediate task\n';
+ const earlierRevision=revisionV1+retiredLine;
+ const earlierPath=writeRevisionCopy(target.gitCommonDir,earlierRevision,'plan.md.v1x.md');
+ const retiredCopies=[{copyPath:earlierPath,contentHash:hash(earlierRevision)}];
+ const revision={gitPath,contentHash:hash(revisionV2),copyPath};
+ const observe=async approved=> (await api.readAssignmentGitEvidence({target,documents,revisions:[approved]})).documents[0];
+
+ repo.write(revisionProgress+retiredLine);
+ assert.equal((await observe(revision)).progressOnly,true);
+ const restored=await observe({...revision,retiredCopies});
+ assert.equal(restored.copyValid,true);
+ assert.equal(restored.progressOnly,false);
+ repo.write(revisionProgress+'note\n');
+ assert.equal((await observe({...revision,retiredCopies})).progressOnly,true);
+});
+
 test('assignment evidence without revisions keeps the previous shape',realGit,async t=>{
  const repo=planRepo(t);
  repo.commit(revisionV1);
@@ -484,6 +506,29 @@ test('commit evidence rejects a staged line removed by the revision',realGit,asy
   assert.equal(staged.progressOnly,true);
   await assert.rejects(observe(revisionProgress,{...document,retiredCopies,originalHash:hash('wrong')}),{message:'Approved document hash mismatch'});
  });
+});
+
+test('C-R3: commit evidence rejects a staged line from a valid earlier revision copy',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo),gitPath=planDocument.path;
+ const copyPath=writeRevisionCopy(target.gitCommonDir,revisionV2);
+ const retiredLine='- [ ] Intermediate task\n';
+ const earlierRevision=revisionV1+retiredLine;
+ const earlierPath=writeRevisionCopy(target.gitCommonDir,earlierRevision,'plan.md.v1x.md');
+ const retiredCopies=[{copyPath:earlierPath,contentHash:hash(earlierRevision)}];
+ const document={gitPath,commit:target.head,approvedHash:hash(revisionV2),copyPath,originalHash:hash(revisionV1)};
+ const observe=async approved=> (await api.readCooperativeCommitGitEvidence({target,documents:[approved]})).indexDocuments[0];
+
+ repo.write(revisionProgress+retiredLine);
+ repo.git('add','--',gitPath);
+ assert.equal((await observe(document)).progressOnly,true);
+ const restored=await observe({...document,retiredCopies});
+ assert.equal(restored.copyValid,true);
+ assert.equal(restored.progressOnly,false);
+ repo.write(revisionProgress+'note\n');
+ repo.git('add','--',gitPath);
+ assert.equal((await observe({...document,retiredCopies})).progressOnly,true);
 });
 
 test('plan document evidence keeps the four R1 results',realGit,async t=>{

@@ -212,7 +212,7 @@
   - `copyPath!==null`이면 `show <commit>:<file>` blob 해시를 `originalHash`와 비교하고, 다르면 `throw Error('Approved document hash mismatch')`
   - `retiredCopies`(기본값 `[]`)는 위와 같이 읽고 읽지 못한 사본은 버린다. 같은 `copyValid`/`progressOnly` 규칙을 적용한다. `progressOnly`에는 `regular`도 필요하다(기존).
 - `cooperative.mjs:83`: 매핑 결과에 `originalHash`와 `retiredCopies: revisions.slice(0,-1).map(({copyPath,contentHash})=>({copyPath,contentHash}))`를 더한다(lineage 문서의 `originalHash`, `revisions` 필드).
-- `planning-common.md:284` 추가 문장(영어): "afterwards it compares the document with the approved copy and allows only progress records" 바로 뒤에 `Added lines cannot restore a line that an earlier approved version of the same original documents contained and the latest approved copy removed; checkbox state is ignored, lines without letters or digits are exempt, and an earlier revision copy that cannot be read is left out of this check.`
+- `planning-common.md:284` 추가 문장(영어): "afterwards it compares the document with the approved copy and allows only progress records" 바로 뒤에 `Added lines cannot restore a line that an earlier approved version of the same original documents contained and the latest approved copy removed; checkbox state is ignored, lines without letters or digits are exempt, and an earlier revision copy that cannot be read or verified is left out of this check.`
 
 **Pinning consumers (근거: grep/read):**
 
@@ -328,6 +328,25 @@
 
 ---
 
+### Task F1: 최종 Reviewer nit 후속 (유효한 이전 사본 경로 테스트, 문구 정확화)
+
+**Goal/Scope:** 최종 Reviewer 1회차 nit ①②를 처리한다(사용자 결정 2026-12-03). ③(오류 판정 형태 일관성)은 후속 후보로만 남긴다.
+- ① `readRetiredCopies`(`git-evidence.mjs:272-279`)의 성공 분기를 고정한다. `runtime-git-evidence.test.mjs`의 G 계열(배정, `readAssignmentGitEvidence`)과 C 계열(수용 staged, `readCooperativeCommitGitEvidence`)에 테스트를 하나씩 추가한다. 유효한 중간 개정 사본(`writeRevisionCopy`로 실제 저장하고 해시가 일치)에만 있는 줄을 다시 넣으면 `progressOnly===false`, 같은 상황에서 일반 진행 기록 줄 추가는 `true`.
+- ② `planning-common.md:284` T3 문장의 `cannot be read`를 `cannot be read or verified`로 바꾼다(코드는 해시가 다른 사본도 뺌, 설계 §3 :115).
+- runtime 코드는 바꾸지 않는다. 새 reason·rule ID·입력 필드 없음.
+
+**Files:** `tests/node/runtime-git-evidence.test.mjs`, `shared/skill/references/planning-common.md`, 재생성 `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`, 이 plan(진행 기록)
+
+- [ ] **Step 1: 테스트 추가** — 위 두 테스트. 현재 코드에서 PASS해야 한다(회귀 고정). 확인을 위해 `readRetiredCopies`가 항상 사본을 건너뛰도록 임시로 바꾸면 두 테스트가 FAIL하는지 로컬에서 보고 되돌린다(커밋하지 않음).
+- [ ] **Step 2: 문구 수정** — `grep -c "cannot be read or verified" shared/skill/references/planning-common.md` = 1
+- [ ] **Step 3: 동반 갱신** — Global Constraints 4, 5
+- [ ] **Step 4: 통과 확인** — `node --test tests/node/runtime-git-evidence.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/manifest.test.mjs` + `node scripts/update-manifest.mjs --check`
+- [ ] **Step 5: Implementer 보고 → Reviewer 재확인(최종 Reviewer 후속 경로) → Orchestrator 수용과 커밋** — `test(runtime): 유효한 이전 개정 사본의 은퇴 줄 검사 고정`
+
+**Criteria:** F1-2를 배정·수용 경로 증거로 고정, `planning-common.md` 문구가 D1 동작(읽지 못하거나 검증되지 않은 사본 제외)과 일치
+
+---
+
 ## 최종 검증 (모든 task 수용 뒤)
 
 1. **final-mode Tester** — 설계 §7 묶음 전체와 MANIFEST 검사:
@@ -355,3 +374,17 @@
 | T2 | 수용 (Tester 380/0/3; A5-1·C5-2는 기준선 통과 회귀 고정, RED는 A5-2·C5-1) | `fix(runtime): 문서 개정 승인에서 R1을 Git 관찰 예외보다 먼저 판정` |
 | T3 | 수용 (Tester 522/0/3, Orchestrator env 통합 51/0; R4–R8은 기준선 통과 회귀 고정) | `fix(runtime): 승인 개정이 지운 줄의 재추가 차단` |
 | T4 | 수용 (Tester 162/0/0) | `docs(references): 승인 문서 커밋 인정 기준 문장 정리` |
+| F1 | 수용 (Tester 238/0/0, Reviewer 재확인 APPROVE) | `test(runtime): 유효한 이전 개정 사본의 은퇴 줄 검사 고정` |
+
+### 최종 검증 (plan-level)
+
+- final-mode Tester: runtime 342/0, 생성물·문서 175/0, manifest·runtime-assets verified. 판정 기준선은 T0 종료 67913bf4.
+- Orchestrator `ARC_RUN_GIT_INTEGRATION=1` runtime-git·runtime-workflow: 51/0/0 (HEAD 892e48a6).
+- 최종 Reviewer 1회차: APPROVE, finding 0건. nit ①② → F1(사용자 결정), nit ③(오류 판정 형태 일관성) → 후속 후보.
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-03 (plan 승인) | 최초 승인 | 전체 | 최초 plan |
+| v2 | 2026-12-03 (최종 Reviewer nit ①② 사용자 결정) | contract | F1 | 후속 task F1 추가, T3 문장 인용을 "cannot be read or verified"로 |
