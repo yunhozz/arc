@@ -861,6 +861,29 @@ test('Claude Orchestrator badge starts at the exact ARC skill event in startup h
   assert.match(lines(live)[1],/AGENT    ORCHESTRATOR - Claude Sonnet 4\.6\n {25}next reply$/);
 });
 
+test('Claude Bash ARC skill reads start the Orchestrator badge only in the top-level session', async t => {
+  const s=setup(t,{},'repo'), id='parent';
+  const read={type:'assistant',timestamp:iso(TIME),message:{content:[
+    {type:'tool_use',id:'read',name:'Bash',input:{command:'cat ~/.claude/skills/arc/SKILL.md'}},
+  ]}};
+  const file=s.cl(id,[cm(id,s.cwd),claudeText('before Bash read')],{subagents:[{
+    agentId:'child',meta:{agentType:'arc-reviewer'},lines:[cm('child',s.cwd),read,claudeText('child reply')],
+  }]});
+  s.cl('bridge',[cm('bridge',s.cwd,'bridge prompt','sdk-cli'),read,claudeText('bridge reply')]);
+  s.lease('d123');
+  s.art('d123',{'events.jsonl':'{"kind":"init","sessionId":"bridge"}\n'});
+  const history=content(await s.w.start());
+  for (const [text,role] of [['before Bash read',undefined],['child reply','reviewer'],['bridge reply','tester']]) {
+    const reply=history.find(e=>e.kind==='agent' && e.text===text);
+    assert.ok(reply,text);
+    assert.equal(reply.role,role,text);
+  }
+  s.append(file,[read,claudeText('after Bash read')]);
+  const reply=content(await s.w.tick()).find(e=>e.kind==='agent' && e.text==='after Bash read');
+  assert.equal(reply?.role,'orchestrator');
+  assert.match(lines([reply])[0],/AGENT    ORCHESTRATOR\n/);
+});
+
 test('Claude role headers use the latest effort observed in each transcript', async t => {
   const s=setup(t), id='claude-orchestrator', model='claude-opus-5-5';
   const request = (effort,querySource) => ({type:'api-request',timestamp:iso(TIME),querySource,

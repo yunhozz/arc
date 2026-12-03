@@ -123,10 +123,13 @@ async function startDeclared(t,planningDepth){
  await bootstrap.initializeCooperativeWorkflow(f.args);
  return f;
 }
+const architecturalDocuments=[{kind:'spec',path:'spec.md'},{kind:'plan',path:'plan.md'}];
+const plannedDocuments=[{kind:'design',path:'design.md'},{kind:'plan',path:'plan.md'}];
+
 for(const [name,planningDepth,depth,documents,decision,count] of [
  ['declared planned depth holds architectural target intent','Planned','Architectural',[{kind:'spec',path:'spec.md'},{kind:'plan',path:'plan.md'}],'hold',0],
- ['declared architectural depth holds planned target intent','Architectural','Planned',[{kind:'plan',path:'plan.md'}],'hold',0],
- ['matching declared depth keeps target intent allowed','Planned','Planned',[{kind:'plan',path:'plan.md'}],'allow',1],
+ ['declared architectural depth holds planned target intent','Architectural','Planned',plannedDocuments,'hold',0],
+ ['matching declared depth keeps target intent allowed','Planned','Planned',plannedDocuments,'allow',1],
 ]){
  test(name,async t=>{
   const f=await startDeclared(t,planningDepth),state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
@@ -174,7 +177,7 @@ test('architectural approval cannot omit the required spec',async t=>{
 
 test('intent cannot change the approved branch candidate',async t=>{
  const f=await start(t),state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
- const documents=[{kind:'plan',path:'plan.md'}];
+ const documents=plannedDocuments;
  const send=async(kind,messageRef,data)=>{const s=JSON.parse(await fs.readFile(f.statePath,'utf8'));return api.runCooperativeCommand({...f.args,command:'record',input:{requestId:messageRef,expectedRevision:s.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind,messageRef,data}}});};
  await send('approval','scope-approval',{targetPreparation:{depth:'Planned',documents,selectionRef:'user:target',kind:'branch',candidate:'approved',base:f.target.head,workflowId:'workflow',firstStageId:'stage',sourceTarget:state.target,sourceTargetVersion:1}});
  const intent={type:'intent',id:'intent',workflowId:'workflow',sourceTarget:state.target,sourceTargetVersion:1,selectionRef:'user:target',approvalRef:'scope-approval',depth:'Planned',kind:'branch',candidate:'different',base:f.target.head,firstStageId:'stage',documents};
@@ -183,17 +186,17 @@ test('intent cannot change the approved branch candidate',async t=>{
 
 test('intent cannot use approval for a different source target version',async t=>{
  const f=await start(t),state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
- const documents=[{kind:'plan',path:'plan.md'}];
+ const documents=plannedDocuments;
  const send=async(kind,messageRef,data)=>{const s=JSON.parse(await fs.readFile(f.statePath,'utf8'));return api.runCooperativeCommand({...f.args,command:'record',input:{requestId:messageRef,expectedRevision:s.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind,messageRef,data}}});};
  await send('approval','scope-approval',{targetPreparation:{depth:'Planned',documents,selectionRef:'user:target',kind:'branch',candidate:'feature',base:f.target.head,workflowId:'workflow',firstStageId:'stage',sourceTarget:state.target,sourceTargetVersion:2}});
  const intent={type:'intent',id:'intent',workflowId:'workflow',sourceTarget:state.target,sourceTargetVersion:1,selectionRef:'user:target',approvalRef:'scope-approval',depth:'Planned',kind:'branch',candidate:'feature',base:f.target.head,firstStageId:'stage',documents};
  assert.equal((await send('target-preparation','intent',intent)).decision,'hold');
 });
 
-test('approved planned plan-only first stage does not require an omitted spec',async t=>{
+test('approved planned design and plan first stage does not require an omitted spec',async t=>{
  const f=await start(t),state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
  const send=async(kind,messageRef,data)=>{const s=JSON.parse(await fs.readFile(f.statePath,'utf8'));return api.runCooperativeCommand({...f.args,command:'record',input:{requestId:messageRef,expectedRevision:s.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind,messageRef,data}}});};
- const documents=[{kind:'plan',path:'plan.md'}];
+ const documents=plannedDocuments;
  await send('approval','scope-approval',{targetPreparation:{depth:'Planned',documents,selectionRef:'user:target',kind:'branch',candidate:'feature',base:f.target.head,workflowId:'workflow',firstStageId:'stage',sourceTarget:state.target,sourceTargetVersion:1}});
  const intent={type:'intent',id:'intent',workflowId:'workflow',sourceTarget:state.target,sourceTargetVersion:1,selectionRef:'user:target',approvalRef:'scope-approval',depth:'Planned',kind:'branch',candidate:'feature',base:f.target.head,firstStageId:'stage',documents};
  assert.equal((await send('target-preparation','intent',intent)).decision,'allow');
@@ -215,9 +218,9 @@ test('a required spec must be the first source draft before a plan',async t=>{
  assert.equal((await send('planner-stage','stage',{id:'stage',...contract,approvalRef:'stage-approval',criteria:[{id:'C1',status:'open',judgmentRef:'criterion'}]})).decision,'hold');
 });
 
-const architecturalDocuments=[{kind:'spec',path:'spec.md'},{kind:'plan',path:'plan.md'}];
 
-async function approvedDepthIntent(t,{approvalDepth='Planned',depth='Planned',documents=[architecturalDocuments[1]]}={}){
+
+async function approvedDepthIntent(t,{approvalDepth='Planned',depth='Planned',documents=plannedDocuments}={}){
  const f=await startDeclared(t,'Planned');
  const read=async()=>JSON.parse(await fs.readFile(f.statePath,'utf8'));
  const state=await read();
@@ -261,7 +264,7 @@ test('stored legacy depth still holds a different declared depth',async t=>{
  assert.equal(result.decision,'hold',result.reason);
  assert.equal(result.reason,'Declared planning depth differs from target preparation depth');
 });
-test('stored legacy Bounded intent keeps plan-only omission',async t=>{
+test('stored legacy Bounded intent keeps design and plan omission',async t=>{
  const {f,read,send,intent}=await approvedDepthIntent(t);
  const admitted=await send('target-preparation','intent',intent);
  assert.equal(admitted.decision,'allow',admitted.reason);
@@ -275,19 +278,56 @@ test('stored legacy Bounded intent keeps plan-only omission',async t=>{
  assert.equal(result.decision,'allow',result.reason);
 });
 
-test('planned intent with a spec document is held',async t=>{
- const f=await start(t);
- const send=async(kind,messageRef,data)=>{
-  const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
-  return api.runCooperativeCommand({...f.args,command:'record',input:{requestId:messageRef,expectedRevision:state.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind,messageRef,data}}});
- };
- for(const [id,documents] of [['both',architecturalDocuments],['spec',[architecturalDocuments[0]]],['plan',[architecturalDocuments[1]]]]){
-  const scope={depth:'Planned',documents,selectionRef:'user:target',kind:'branch',candidate:'feature',base:f.target.head,workflowId:'workflow',firstStageId:'stage',sourceTarget:f.target,sourceTargetVersion:1};
-  await send('approval','approval:'+id,{targetPreparation:scope});
-  const result=await send('target-preparation',id,{...scope,type:'intent',id,approvalRef:'approval:'+id});
-  assert.equal(result.decision,id==='plan'?'allow':'hold',result.reason);
-  if(id!=='plan')assert.equal(result.reason,'Planned depth has no spec stage');
+test('stored legacy plan-only planned intent loses the omission',async t=>{
+ const {f,read,send,intent}=await approvedDepthIntent(t);
+ const admitted=await send('target-preparation','intent',intent);
+ assert.equal(admitted.decision,'allow',admitted.reason);
+ const stored=await read(),documents=[plannedDocuments[1]];
+ stored.targetIntents[0].documents=documents;
+ stored.records.find(r=>r.messageRef==='scope-approval').data.targetPreparation.documents=documents;
+ await fs.writeFile(f.statePath,JSON.stringify(stored));
+ const contract={document:{path:path.join(f.cwd,'plan.md'),kind:'plan',phase:'draft'},inputVersion:1,criteriaVersion:1,scopeVersion:0,targetIntentId:'intent'};
+ await send('approval','stage-approval',{plannerStage:contract});
+ const result=await send('planner-stage','stage',{id:'stage',...contract,approvalRef:'stage-approval',criteria:[{id:'C1',status:'open',judgmentRef:'criterion'}]});
+ assert.equal(result.decision,'hold');
+ assert.match(result.reason,/spec prerequisite/);
+});
+
+test('planned intent requires exactly design and plan',async t=>{
+ const [design,plan]=plannedDocuments,[spec]=architecturalDocuments;
+ const incomplete='Approved depth requires its complete document set',noSpec='Planned depth has no spec stage';
+ for(const [id,documents,expected] of [
+  ['design-plan',plannedDocuments,'allow'],
+  ['plan',[plan],incomplete],
+  ['design',[design],incomplete],
+  ['both',architecturalDocuments,noSpec],
+  ['spec',[spec],noSpec],
+  ['spec-design-plan',[spec,design,plan],noSpec],
+ ]){
+  await t.test(id,async t=>{
+   const {send,intent}=await approvedDepthIntent(t,{documents});
+   const result=await send('target-preparation','intent',intent);
+   assert.equal(result.decision,expected==='allow'?'allow':'hold',result.reason);
+   if(expected!=='allow')assert.equal(result.reason,expected);
+  });
  }
+});
+
+test('architectural intent with a design document is held',async t=>{
+ const {send,intent}=await approvedDepthIntent(t,{depth:'Architectural',documents:[...architecturalDocuments,plannedDocuments[0]]});
+ const held=await send('target-preparation','intent',intent);
+ assert.equal(held.decision,'hold');
+ assert.equal(held.reason,'Approved depth requires its complete document set');
+ const {f}=await intentStart(t);
+ const stored=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ assert.deepEqual(stored.targetIntents[0].documents,architecturalDocuments);
+});
+
+test('intent record validation accepts design and rejects unknown kinds',async t=>{
+ const {intent}=await approvedDepthIntent(t);
+ assert.doesNotThrow(()=>preparation.validateTargetPreparationRecord('intent',intent));
+ const documents=[{...plannedDocuments[0],kind:'code'},plannedDocuments[1]];
+ assert.throws(()=>preparation.validateTargetPreparationRecord('intent',{...intent,documents}),/Invalid target preparation intent/);
 });
 
 async function intentStart(t,documents=architecturalDocuments,depth='Architectural'){
@@ -333,7 +373,7 @@ test('persisted preparation records reject malformed arrays and dangling referen
  }
 });
 test('persisted intent must retain its exact orchestrator-approved scope',async t=>{
- const {f}=await intentStart(t,[architecturalDocuments[1]],'Planned'),state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ const {f}=await intentStart(t,plannedDocuments,'Planned'),state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
  const {validateCooperativeState}=await import('../../lib/runtime/cooperative-schema.mjs');
  for(const mutate of [s=>s.targetIntents[0].candidate='other',s=>s.targetIntents[0].documents[0].path='other.md',s=>s.targetIntents[0].depth='Architectural',s=>s.records.find(r=>r.messageRef==='approved:scope').actor.role='planner',s=>s.records.find(r=>r.messageRef==='approved:scope').scopeVersion++]){
   const invalid=structuredClone(state);mutate(invalid);assert.throws(()=>validateCooperativeState(invalid));
@@ -465,7 +505,7 @@ test('source draft cannot be recorded as an approved destination document before
 });
 
 async function preparedFirstDocument(t,depth='Architectural'){
- const f=await plannerStart(t,depth==='Planned'?[architecturalDocuments[1]]:architecturalDocuments,depth);await plannerPrepare(f,'first');
+ const f=await plannerStart(t,depth==='Planned'?plannedDocuments:architecturalDocuments,depth);await plannerPrepare(f,'first');
  const document=f.stage.document.kind+'.md';
  await f.send('planner-result',{stageId:'stage',callRequestId:'first',status:'succeeded',chatDraft:{intentId:'intent-1',draftRef:'chat:draft',selfReviewRef:'chat:review',complete:true}},'chat:result');
  await f.send('target-preparation',{type:'checkpoint',intentId:'intent-1',stageId:'stage',resultRef:'chat:result',selfReviewRef:'chat:review'},'checkpoint:1');
@@ -595,27 +635,27 @@ test('combined approval with a partial document set is held',async t=>{
  assert.equal(before.decision,'hold');
  assert.equal(before.reason,'Prepared target transition required before document records');
 });
-async function readinessAfterPlanOnlyApproval(t,depth){
+async function readinessAfterApproval(t,depth){
  const {f}=await preparedFirstDocument(t,depth);
  await f.send('scope',{paths:[f.cwd]},'new-scope');
  const state=JSON.parse(await fs.readFile(f.statePath,'utf8')),commit=state.target.head;
- const documents=[{kind:'plan',path:path.join(f.cwd,'plan.md'),gitPath:'plan.md',contentHash:'sha256:'+'a'.repeat(64),approvalRef:'docs:approved',commit}];
+ const documents=(depth==='Planned'?['design','plan']:['plan']).map(kind=>({kind,path:path.join(f.cwd,kind+'.md'),gitPath:kind+'.md',contentHash:'sha256:'+'a'.repeat(64),approvalRef:'docs:approved',commit}));
  // An already recorded approval isolates the readiness check from the approval record gate.
  state.records.push({kind:'approval',messageRef:'docs:approved',actor:{id:'operator',role:'orchestrator'},source:'operator-attested',revision:++state.revision,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1,documents}});
  await fs.writeFile(f.statePath,JSON.stringify(state));
- f.args.readGit=async()=>({target:state.target,docsCommit:{commit,documents,paths:['plan.md']},documents:documents.map(d=>({...d,observedHash:d.contentHash,currentHash:d.contentHash}))});
+ f.args.readGit=async()=>({target:state.target,docsCommit:{commit,documents,paths:documents.map(d=>d.gitPath)},documents:documents.map(d=>({...d,observedHash:d.contentHash,currentHash:d.contentHash}))});
  const task={id:'T1',paths:[path.join(f.cwd,'code.mjs')],criteria:['works'],requiredChecks:[{executable:'/bin/check',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
  const result=await f.send('acceptance-evidence',{kind:'task',task},'task:current');
  assert.equal(result.decision,'allow',result.reason);
  return JSON.parse(await fs.readFile(f.statePath,'utf8')).unresolved.find(marker=>marker.kind==='scope-changed');
 }
-test('readiness resolves for a planned plan-only approval',async t=>{
- const marker=await readinessAfterPlanOnlyApproval(t,'Planned');
+test('readiness resolves for a planned design and plan approval',async t=>{
+ const marker=await readinessAfterApproval(t,'Planned');
  assert.equal(marker.resolvedBy,'record:task:current');
- assert.equal(marker.resolutionEvidence.contracts[0].documents.length,1);
+ assert.equal(marker.resolutionEvidence.contracts[0].documents.length,2);
 });
 test('readiness holds an architectural plan-only approval',async t=>{
- const marker=await readinessAfterPlanOnlyApproval(t,'Architectural');
+ const marker=await readinessAfterApproval(t,'Architectural');
  assert.equal(marker.resolvedBy,undefined);
 });
 async function readinessAfterProgressCommit(t,progressOnly){
@@ -623,7 +663,7 @@ async function readinessAfterProgressCommit(t,progressOnly){
  await f.send('scope',{paths:[f.cwd]},'new-scope');
  const state=JSON.parse(await fs.readFile(f.statePath,'utf8')),commit=state.target.head;
  const C1='d'.repeat(40),newHash='sha256:'+'c'.repeat(64);
- const documents=[{kind:'plan',path:path.join(f.cwd,'plan.md'),gitPath:'plan.md',contentHash:'sha256:'+'a'.repeat(64),approvalRef:'docs:approved',commit}];
+ const documents=['design','plan'].map(kind=>({kind,path:path.join(f.cwd,kind+'.md'),gitPath:kind+'.md',contentHash:'sha256:'+'a'.repeat(64),approvalRef:'docs:approved',commit}));
  const approval={kind:'approval',messageRef:'docs:approved',actor:{id:'operator',role:'orchestrator'},source:'operator-attested',revision:++state.revision,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1,documents}};
  state.records.push(approval);
  const task={id:'T1',paths:[path.join(f.cwd,'code.mjs'),path.join(f.cwd,'plan.md')],criteria:['works'],requiredChecks:[{executable:'/bin/check',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
@@ -633,8 +673,8 @@ async function readinessAfterProgressCommit(t,progressOnly){
  state.acceptances.push({id:'accept1',taskId:'T1',approval:structuredClone(approval),source:'operator-attested'});
  await fs.writeFile(f.statePath,JSON.stringify(state));
  f.args.readGit=async()=>({
-  target:state.target,docsCommit:{commit,documents,paths:['plan.md']},
-  documents:documents.map(d=>({...d,observedHash:d.contentHash,currentHash:newHash,headHash:newHash,touchingCommits:[C1],progressOnly})),
+  target:state.target,docsCommit:{commit,documents,paths:documents.map(d=>d.gitPath)},
+  documents:documents.map(d=>d.kind==='plan'?{...d,observedHash:d.contentHash,currentHash:newHash,headHash:newHash,touchingCommits:[C1],progressOnly}:{...d,observedHash:d.contentHash,currentHash:d.contentHash}),
   stagedPaths:[],workingPaths:[],untrackedPaths:[],
  });
  const result=await f.send('acceptance-evidence',{kind:'task',task:{...task,id:'T2',paths:[path.join(f.cwd,'other.mjs')],dependencies:['T1']}},'task:current');
@@ -697,4 +737,16 @@ test('incomplete chat self-review and unknown calls cannot establish a checkpoin
   assert.equal(after.plannerLedger.stages[0].ready,false);
   assert.equal(after.targetVersion,state.targetVersion);
  }
+});
+
+test('prepared target intent still holds a document revision approval',async t=>{
+ const {f}=await intentStart(t);
+ const originalHash='sha256:'+'a'.repeat(64);
+ const documents=architecturalDocuments.map(d=>({...d,path:path.join(f.cwd,d.path),gitPath:d.path,contentHash:originalHash,commit:f.target.head,approvalRef:'approval:v2'}));
+ const decision=await f.send('approval',{
+  approvalVersion:2,documentVersion:2,documents,affectedTaskIds:[],
+  documentRevision:{documents:[{kind:'plan',gitPath:'plan.md',contentHash:'sha256:'+'b'.repeat(64),copyPath:path.join(f.cwd,'copy.md')}]},
+ },'approval:v2');
+ assert.equal(decision.decision,'hold');
+ assert.deepEqual(decision.ruleIds,['cooperative.target-preparation']);
 });

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync, spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
 const cli = fileURLToPath(new URL('../../lib/runtime/cli.mjs', import.meta.url));
@@ -163,4 +164,185 @@ test('cli parses handoff-record write options', async t => {
   assert.equal(hold.reasonCode, 'handoff_write_failed');
   assert.equal(hold.fallback, 'inline');
   assert.equal(await fs.readFile(record, 'utf8'), '# CLI record\n');
+});
+
+const revisionHash = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+
+async function revisionSource(t, bytes = Buffer.from('# plan\r\n- [ ] T1\r\n')) {
+  const workspace = await linkedWorktree(t);
+  const {cwd, handoff} = workspace;
+  const name = 'plan.md.v2.md';
+  const sourcePath = path.join(cwd, 'plan.md');
+  await fs.writeFile(sourcePath, bytes);
+  return {
+    ...workspace,
+    bytes,
+    input: {sourcePath, contentHash: revisionHash(bytes), name},
+    destination: path.join(handoff, 's', 'plan-revisions', name),
+  };
+}
+
+function assertRevisionFailure(result, decision, reasonCode) {
+  assert.equal(result.decision, decision);
+  assert.equal(result.reasonCode, reasonCode);
+  assert.ok(result.message);
+  assert.equal(Object.hasOwn(result, 'fallback'), false);
+}
+
+function failTemporaryRevisionCleanup(t) {
+  const rm = fs.rm;
+  return t.mock.method(fs, 'rm', async (file, ...args) =>
+    path.basename(String(file)).startsWith('.revision-') ? Promise.reject(Error('cleanup failed')) : rm(file, ...args));
+}
+
+test('save-revision copies exact bytes from a linked worktree', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, bytes, input, destination} = await revisionSource(t);
+  assert.deepEqual(await saveRevisionCopy({cwd, slug: 's', ...input}), {
+    decision: 'allow', path: destination, contentHash: input.contentHash, created: true,
+  });
+  assert.ok((await fs.readFile(destination)).equals(bytes));
+  const directory = path.dirname(destination);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(directory)).mode & 0o777, 0o700);
+  assert.deepEqual(await fs.readdir(directory), [input.name]);
+});
+
+test('save-revision is idempotent for the same bytes and never overwrites', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, bytes, input, destination} = await revisionSource(t);
+  const options = {cwd, slug: 's', ...input};
+  assert.equal((await saveRevisionCopy(options)).created, true);
+  assert.deepEqual(await saveRevisionCopy(options), {
+    decision: 'allow', path: destination, contentHash: input.contentHash, created: false,
+  });
+  const changed = Buffer.from('# revised\n');
+  await fs.writeFile(input.sourcePath, changed);
+  assertRevisionFailure(await saveRevisionCopy({...options, contentHash: revisionHash(changed)}),
+    'deny', 'revision_exists');
+  assert.ok((await fs.readFile(destination)).equals(bytes));
+  assert.deepEqual(await fs.readdir(path.dirname(destination)), [input.name]);
+});
+
+test('save-revision rejects invalid slug, name and source location', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {directory, cwd, bytes, input, destination} = await revisionSource(t);
+  const options = {cwd, slug: 's', ...input};
+  assertRevisionFailure(await saveRevisionCopy({...options, slug: '../x'}), 'deny', 'invalid_slug');
+  for (const name of ['x.txt', '../x.md']) {
+    assertRevisionFailure(await saveRevisionCopy({...options, name}), 'deny', 'invalid_revision_name');
+  }
+  const outside = path.join(directory, 'outside.md');
+  const link = path.join(cwd, 'linked.md');
+  await fs.writeFile(outside, bytes);
+  await fs.symlink(input.sourcePath, link, 'file');
+  for (const sourcePath of [outside, link, 'plan.md', `${cwd}${path.sep}.${path.sep}plan.md`, cwd]) {
+    assertRevisionFailure(await saveRevisionCopy({...options, sourcePath}), 'deny', 'source_outside_workspace');
+  }
+  const copyDirectory = path.dirname(destination);
+  const outsideDirectory = path.join(directory, 'outside');
+  await fs.mkdir(outsideDirectory);
+  await fs.mkdir(path.dirname(copyDirectory), {recursive: true});
+  await fs.symlink(outsideDirectory, copyDirectory, 'junction');
+  assertRevisionFailure(await saveRevisionCopy(options), 'deny', 'path_outside_common_dir');
+  assert.deepEqual(await fs.readdir(outsideDirectory), []);
+});
+
+test('save-revision holds hash and UTF-8 failures', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, input, destination} = await revisionSource(t, Buffer.from([0xff]));
+  const options = {cwd, slug: 's', ...input};
+  assertRevisionFailure(await saveRevisionCopy({...options, contentHash: revisionHash('wrong')}),
+    'hold', 'revision_source_mismatch');
+  assertRevisionFailure(await saveRevisionCopy(options), 'hold', 'revision_not_utf8');
+  await assert.rejects(fs.lstat(destination), {code: 'ENOENT'});
+});
+
+test('save-revision holds a write failure without fallback', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, input, destination} = await revisionSource(t);
+  const directory = path.dirname(destination);
+  await fs.mkdir(path.dirname(directory), {recursive: true});
+  await fs.writeFile(directory, 'existing file');
+  assertRevisionFailure(await saveRevisionCopy({cwd, slug: 's', ...input}), 'hold', 'handoff_write_failed');
+  assert.equal(await fs.readFile(directory, 'utf8'), 'existing file');
+});
+
+test('save-revision keeps an allowed copy when temporary cleanup fails', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, bytes, input, destination} = await revisionSource(t);
+  const options = {cwd, slug: 's', ...input};
+  const stub = failTemporaryRevisionCleanup(t);
+  const first = await saveRevisionCopy(options);
+  const second = await saveRevisionCopy(options);
+  stub.mock.restore();
+
+  const expected = {decision: 'allow', path: destination, contentHash: input.contentHash, created: true};
+  assert.deepEqual(first, expected);
+  assert.ok((await fs.readFile(destination)).equals(bytes));
+  assert.deepEqual(second, {...expected, created: false});
+});
+
+test('save-revision keeps revision_exists when temporary cleanup fails', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, bytes, input, destination} = await revisionSource(t);
+  const options = {cwd, slug: 's', ...input};
+  assert.equal((await saveRevisionCopy(options)).created, true);
+  const changed = Buffer.from('# revised\n');
+  await fs.writeFile(input.sourcePath, changed);
+  const stub = failTemporaryRevisionCleanup(t);
+  const result = await saveRevisionCopy({...options, contentHash: revisionHash(changed)});
+  stub.mock.restore();
+
+  assertRevisionFailure(result, 'deny', 'revision_exists');
+  assert.ok((await fs.readFile(destination)).equals(bytes));
+});
+
+test('save-revision keeps the write failure when temporary cleanup fails', async t => {
+  const {saveRevisionCopy} = await loadWriter();
+  const {cwd, input} = await revisionSource(t);
+  const stub = failTemporaryRevisionCleanup(t);
+  const link = t.mock.method(fs, 'link', async () => {
+    throw Object.assign(Error('link failed'), {code: 'EPERM'});
+  });
+  const result = await saveRevisionCopy({cwd, slug: 's', ...input});
+  stub.mock.restore();
+  link.mock.restore();
+
+  assertRevisionFailure(result, 'hold', 'handoff_write_failed');
+  assert.match(result.message, /link failed/);
+  assert.doesNotMatch(result.message, /cleanup failed/);
+});
+
+test('cli parses handoff-record save-revision', async t => {
+  const {cwd, input, destination} = await revisionSource(t);
+  const run = (slug, body, inputOption = '-') => {
+    const result = spawnSync(process.execPath,
+      [cli, 'handoff-record', 'save-revision', '--cwd', cwd, '--slug', slug, '--input', inputOption],
+      {input: body, encoding: 'utf8'});
+    assert.ifError(result.error);
+    assert.equal(result.stderr, '');
+    assert.match(result.stdout, /^[^\n]+\n$/);
+    return [result.status, JSON.parse(result.stdout)];
+  };
+  const body = JSON.stringify(input);
+  assert.deepEqual(run('s', body), [0, {
+    decision: 'allow', path: destination, contentHash: input.contentHash, created: true,
+  }]);
+  const [denied, denial] = run('../s', body);
+  assert.equal(denied, 2);
+  assertRevisionFailure(denial, 'deny', 'invalid_slug');
+  for (const args of [
+    ['{"sourcePath":1}'],
+    [JSON.stringify({...input, sourcePath: 1})],
+    [JSON.stringify({...input, extra: true})],
+    [body, 'file'],
+    ['{'],
+  ]) {
+    const [failed, failure] = run('s', ...args);
+    assert.equal(failed, 1);
+    assertRevisionFailure(failure, 'hold', 'handoff_write_failed');
+  }
+  const [held, failure] = run('s', JSON.stringify({...input, contentHash: revisionHash('wrong')}));
+  assert.equal(held, 3);
+  assertRevisionFailure(failure, 'hold', 'revision_source_mismatch');
 });

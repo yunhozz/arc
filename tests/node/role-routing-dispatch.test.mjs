@@ -31,13 +31,19 @@ const skipRoot = t => process.getuid?.() === 0 && t.skip('root ignores directory
 const planBytes = '- [ ] T3\n';
 const planHash = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 const approvedPlan = {kind: 'plan', path: 'plan.md', approvedSha256: planHash(planBytes)};
-const planRef = (documents = [approvedPlan], depth = 'Planned') => ({depth, approvalRef: 'approved-fixture', documents});
+const designBytes = '# design\n';
+const approvedDesign = {kind: 'design', path: 'design.md', approvedSha256: planHash(designBytes)};
+const designGateDocument = {...approvedDesign, pendingSha256: null, status: 'ok'};
+const planRef = (documents = [approvedDesign, approvedPlan], depth = 'Planned') => ({depth, approvalRef: 'approved-fixture', documents});
 const omittedPlan = {depth: 'Scoped', omissionReason: 'test fixture'};
 
 async function planFixture(t, options) {
   const f = await createRoutingFixture(t, options);
   await okClis(f);
   const git = (...args) => childProcess.execFileSync('git', args, {cwd: f.cwd, encoding: 'utf8'}).trim();
+  await fs.writeFile(path.join(f.cwd, approvedDesign.path), designBytes);
+  git('add', '--', approvedDesign.path);
+  git('commit', '-qm', 'Add approved design');
   const write = bytes => fs.writeFile(path.join(f.cwd, approvedPlan.path), bytes);
   const stage = () => git('add', '--', approvedPlan.path);
   const commit = async bytes => {
@@ -61,13 +67,16 @@ test('AC1 planRef and mode role rules', async t => {
     ['tester with planRef', 'arc_tester', {mode: 'task', planRef: omittedPlan}],
     ['planner with planRef', 'arc_planner', {planRef: omittedPlan}],
     ['planner with mode', 'arc_planner', {mode: 'task'}],
-    ['Planned with spec', 'arc_implementer', {planRef: planRef([spec])}],
+    ['Planned with spec', 'arc_implementer', {planRef: planRef([approvedDesign, {...spec, path: 'spec.md'}, approvedPlan])}],
+    ['Planned plan only', 'arc_implementer', {planRef: planRef([approvedPlan])}],
+    ['Planned design only', 'arc_implementer', {planRef: planRef([approvedDesign])}],
+    ['Architectural with design', 'arc_implementer', {planRef: planRef([{...spec, path: 'spec.md'}, approvedPlan, approvedDesign], 'Architectural')}],
     ['Architectural without plan', 'arc_implementer', {planRef: planRef([spec], 'Architectural')}],
-    ['17 documents', 'arc_implementer', {planRef: planRef(Array.from({length: 17}, (_, i) => ({...approvedPlan, path: `plan-${i}.md`})))}],
-    ['duplicate paths', 'arc_implementer', {planRef: planRef([approvedPlan, approvedPlan])}],
-    ['duplicate hashes', 'arc_implementer', {planRef: planRef([{...approvedPlan, pendingSha256: approvedPlan.approvedSha256}])}],
+    ['17 documents', 'arc_implementer', {planRef: planRef([approvedDesign, ...Array.from({length: 16}, (_, i) => ({...approvedPlan, path: `plan-${i}.md`}))])}],
+    ['duplicate paths', 'arc_implementer', {planRef: planRef([approvedDesign, approvedPlan, approvedPlan])}],
+    ['duplicate hashes', 'arc_implementer', {planRef: planRef([approvedDesign, {...approvedPlan, pendingSha256: approvedPlan.approvedSha256}])}],
     ['extra reference key', 'arc_implementer', {planRef: {...planRef(), extra: true}}],
-    ['extra document key', 'arc_implementer', {planRef: planRef([{...approvedPlan, extra: true}])}],
+    ['extra document key', 'arc_implementer', {planRef: planRef([approvedDesign, {...approvedPlan, extra: true}])}],
     ['empty approvalRef', 'arc_implementer', {planRef: {...planRef(), approvalRef: ''}}],
     ['control character in omissionReason', 'arc_implementer', {planRef: {...omittedPlan, omissionReason: 'test\nfixture'}}],
     ['omitted Planned', 'arc_implementer', {planRef: {...omittedPlan, depth: 'Planned'}}],
@@ -83,10 +92,13 @@ test('AC1 planRef and mode role rules', async t => {
   }
 });
 
-async function assertPlanHold(repo, result, reason, status) {
+async function assertPlanHold(repo, result, reason, status, designStatus = 'ok') {
   assert.equal(result.decision, 'hold');
   assert.ok(codes(result).includes(reason));
-  assert.deepEqual(result.planCheck.documents, [{path: 'plan.md', kind: 'plan', status}]);
+  assert.deepEqual(result.planCheck.documents, [
+    {path: 'design.md', kind: 'design', status: designStatus},
+    {path: 'plan.md', kind: 'plan', status},
+  ]);
   assert.equal(await leaseCount(repo.f), 0);
 }
 
@@ -122,9 +134,9 @@ test('AC4 committed approved plan allows v4 plan gate', async t => {
   const head = repo.git('rev-parse', 'HEAD');
   assert.equal(lease.version, 4);
   assert.deepEqual(lease.gate, {kind: 'plan', depth: 'Planned', approvalRef: 'approved-fixture', head,
-    documents: [{...approvedPlan, pendingSha256: null, status: 'ok'}]});
+    documents: [designGateDocument, {...approvedPlan, pendingSha256: null, status: 'ok'}]});
   assert.deepEqual(json.gate, lease.gate);
-  assert.deepEqual(json.planCheck, {head, documents: [{path: 'plan.md', kind: 'plan', status: 'ok'}]});
+  assert.deepEqual(json.planCheck, {head, documents: [{path: 'design.md', kind: 'design', status: 'ok'}, {path: 'plan.md', kind: 'plan', status: 'ok'}]});
 });
 
 test('AC5 progress-only allows; other change and missing hash hold unverified', async t => {
@@ -134,7 +146,7 @@ test('AC5 progress-only allows; other change and missing hash hold unverified', 
     await repo.commit('- [x] T3\nT3 accepted\n');
     const result = await repo.dispatch();
     assert.equal(result.decision, 'allow');
-    assert.equal(result.planCheck.documents[0].status, 'ok');
+    assert.equal(result.planCheck.documents[1].status, 'ok');
   });
   for (const status of ['not_progress_only', 'approved_not_found']) {
     await t.test(status, async t => {
@@ -152,17 +164,17 @@ test('AC6 pending revision allows with status pending', async t => {
   const pending = 'Revised plan\n';
   await repo.write(pending);
   const document = {...approvedPlan, pendingSha256: planHash(pending)};
-  const result = await repo.dispatch(planRef([document]));
+  const result = await repo.dispatch(planRef([approvedDesign, document]));
   assert.equal(result.decision, 'allow');
-  assert.equal(result.planCheck.documents[0].status, 'pending');
+  assert.equal(result.planCheck.documents[1].status, 'pending');
   const lease = await readLease(repo.f.claudeHome, result.dispatchId);
-  assert.deepEqual(lease.gate.documents, [{...document, status: 'pending'}]);
+  assert.deepEqual(lease.gate.documents, [designGateDocument, {...document, status: 'pending'}]);
 });
 
 test('AC7 git failure holds unverified', async t => {
   const repo = await planFixture(t);
   const result = await repo.dispatch(planRef(), {context: repo.f.context({cwd: repo.f.base})});
-  await assertPlanHold(repo, result, 'plan_documents_unverified', 'git_failed');
+  await assertPlanHold(repo, result, 'plan_documents_unverified', 'git_failed', 'git_failed');
   assert.equal(result.planCheck.head, null);
 });
 
@@ -173,7 +185,7 @@ test('AC8 plan reason joins other hold reasons', async t => {
   const result = await prepare(repo.f, request('arc_implementer', {requestId: 'duplicate-plan-request', planRef: planRef()}));
   assert.equal(result.decision, 'deny');
   assert.deepEqual(new Set(codes(result)), new Set(['duplicate_dispatch', 'plan_documents_uncommitted']));
-  assert.equal(result.planCheck.documents[0].status, 'not_committed');
+  assert.equal(result.planCheck.documents[1].status, 'not_committed');
   assert.equal(await leaseCount(repo.f), 1);
 });
 
@@ -183,7 +195,7 @@ test('AC8b plan reason joins capacity_exhausted', async t => {
   const result = await repo.dispatch();
   assert.equal(result.decision, 'hold');
   assert.deepEqual(new Set(codes(result)), new Set(['plan_documents_uncommitted', 'capacity_exhausted']));
-  assert.equal(result.planCheck.documents[0].status, 'not_committed');
+  assert.equal(result.planCheck.documents[1].status, 'not_committed');
 });
 
 test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async t => {
@@ -195,9 +207,10 @@ test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async 
   assert.deepEqual((await readLease(repo.f.claudeHome, omitted.dispatchId)).gate, omittedGate);
   assert.equal(Object.hasOwn(omitted, 'planCheck'), false);
   await repo.commit(planBytes);
-  const bounded = await repo.dispatch(planRef([approvedPlan], 'Bounded'));
+  const bounded = await repo.dispatch(planRef([approvedDesign, approvedPlan], 'Bounded'));
   assert.equal(bounded.decision, 'allow');
   assert.equal(bounded.gate.depth, 'Planned');
+  assert.equal(bounded.gate.documents.length, 2);
 });
 
 test('AC10 tester mode recorded in lease and result gate', async t => {
@@ -572,7 +585,7 @@ const finalGateNow = Date.parse('2026-12-02T10:00:00.000Z');
 const gateTime = minutes => new Date(finalGateNow + minutes * 60000).toISOString();
 const planGate = {
   kind: 'plan', depth: 'Planned', approvalRef: 'approved-fixture', head: 'a'.repeat(40),
-  documents: [{...approvedPlan, pendingSha256: null, status: 'ok'}],
+  documents: [designGateDocument, {...approvedPlan, pendingSha256: null, status: 'ok'}],
 };
 const finalGate = {kind: 'tester', mode: 'final'};
 const planImplementer = {role: 'arc_implementer', gate: planGate};

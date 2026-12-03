@@ -4,13 +4,14 @@ import os from 'node:os';
 import {initializeCooperativeWorkflow,commandResult} from './bootstrap.mjs';
 import {runCooperativeCommand} from './cooperative.mjs';
 import {absolute,validateWorkflowId} from './scope.mjs';
-import {writeHandoffRecord} from './handoff-record.mjs';
+import {saveRevisionCopy,writeHandoffRecord} from './handoff-record.mjs';
 import {prepareRoleDispatch,routingStatus,invalidRoutingRequest,cleanupDispatches} from './role-routing.mjs';
 import {runBridgeDispatch,recordRoleObservation,resumeRoleDispatch,cancelRoleDispatch,heldRoutingResult} from './role-bridge.mjs';
 async function runHandoffRecordCommand([command,...args],io,output){
  const options={};
+ const saveRevision=command==='save-revision';
  try{
-  if(command!=='write')throw Error('Expected handoff-record write');
+  if(!saveRevision&&command!=='write')throw Error('Expected handoff-record write');
   for(let i=0;i<args.length;i+=2){
    const key=args[i];
    if(!['--cwd','--slug','--input'].includes(key)||options[key]!==undefined||typeof args[i+1]!=='string')throw Error('Invalid handoff-record option');
@@ -18,16 +19,27 @@ async function runHandoffRecordCommand([command,...args],io,output){
   }
   const cwd=options['--cwd'],slug=options['--slug'];
   if(!absolute(cwd))throw Error('Absolute workspace required');
-  if(slug===undefined||options['--input']!=='-')throw Error('Handoff record write requires --slug and --input -');
+  if(slug===undefined||options['--input']!=='-')throw Error(`Handoff record ${command} requires --slug and --input -`);
   const rawInput=io.input??fs.readFileSync(0,'utf8');
   let input;
   try{input=JSON.parse(rawInput);}catch{throw Error('Expected JSON handoff input');}
-  if(typeof input?.content!=='string'||!input.content.length)throw Error('Expected nonempty handoff content');
-  const result=await writeHandoffRecord({cwd,slug,content:input.content});
+  let result;
+  if(saveRevision){
+   const keys=['sourcePath','contentHash','name'];
+   if(!input||typeof input!=='object'||Object.keys(input).length!==keys.length||
+      !keys.every(key=>Object.hasOwn(input,key)&&typeof input[key]==='string'))throw Error('Expected sourcePath, contentHash and name strings');
+   const {sourcePath,contentHash,name}=input;
+   result=await saveRevisionCopy({cwd,slug,sourcePath,contentHash,name});
+  }else{
+   if(typeof input?.content!=='string'||!input.content.length)throw Error('Expected nonempty handoff content');
+   result=await writeHandoffRecord({cwd,slug,content:input.content});
+  }
   output.write(JSON.stringify(result)+'\n');
   return result.decision==='deny'?2:result.decision==='hold'?3:0;
  }catch(error){
-  output.write(JSON.stringify({decision:'hold',reasonCode:'handoff_write_failed',message:error.message,fallback:'inline'})+'\n');
+  const failure={decision:'hold',reasonCode:'handoff_write_failed',message:error.message};
+  if(!saveRevision)failure.fallback='inline';
+  output.write(JSON.stringify(failure)+'\n');
   return 1;
  }
 }

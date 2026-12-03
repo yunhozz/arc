@@ -133,31 +133,318 @@ test('first failing document condition decides the reason',()=>{
  first.state.commits[0].paths.push('spec.md');
  assertDocumentHold(first,beyond);
 });
-function preparedDocumentSet(depth,kinds){
- const f=fixture();
- const git=f.observations.git,documents=f.request.arguments.documents;
- f.state.targetIntents=[{id:'intent',depth,documents:(depth==='Planned'?['plan']:['spec','plan']).map(kind=>({kind,path:kind+'.md'}))}];
- f.state.targetTransitions=[{intentId:'intent',targetVersion:f.state.targetVersion}];
- if(kinds.length===1){
-  documents.shift();git.documents.shift();git.docsCommit.paths.shift();
- }
+const V2='sha256:'+'2'.repeat(64),V2P='sha256:'+'3'.repeat(64),V3='sha256:'+'4'.repeat(64);
+const C2='9'.repeat(40),COPY='/common/arc/handoff/s/plan-revisions/plan.md.v2.md';
+const exact='Uncommitted approved document must match the approved revision exactly';
+const unstaged='Approved document revision must stay unstaged until its task commit';
+const copyMissing='Approved revision copy is missing or does not match its approved hash';
+const pendingPaths='Affected task must include every pending approved document revision in its paths';
+function revisionRecord(id,n,{hash,affected,copy=COPY}){
+ const documents=fixture().request.arguments.documents.map(d=>({...d,approvalRef:id}));
+ return {kind:'approval',messageRef:id,requestId:'approval:'+id,revision:n*4,source:'operator-attested',actor:{id:'operator',role:'orchestrator'},targetVersion:1,scopeVersion:0,
+  data:{approvalVersion:n,documentVersion:n,documents,affectedTaskIds:affected,documentRevision:{documents:[{kind:'plan',gitPath:'plan.md',contentHash:hash,copyPath:copy}]}}};
+}
+function useApproval(f,approval){
+ const {state,request,observations:{git}}=f;
+ const {approvalVersion,documentVersion,documents}=approval.data;
+ const versions={approvalRef:approval.messageRef,approvalVersion,documentVersion};
+ Object.assign(state.tasks.find(t=>t.id===request.taskId),versions);
+ Object.assign(request.arguments,versions,{documents});
+ git.docsCommit.documents=documents;
+}
+function pendingFixture(){
+ const f=laterFixture(),{state,observations:{git}}=f;
+ Object.assign(state.records[0],{requestId:'approval:approved',revision:1});
+ state.acceptances[0].approval=structuredClone(state.records[0]);
+ const v2=revisionRecord('v2',2,{hash:V2,affected:['T2']});
+ state.records.push(v2);
+ useApproval(f,v2);
+ Object.assign(git.documents[1],{currentHash:V2,headHash:newHash,touchingCommits:[C1],copyValid:true,progressOnly:false});
+ git.workingPaths=['plan.md'];
  return f;
 }
+function endFixture(){
+ const f=pendingFixture(),{state,request}=f;
+ const task=state.tasks[1],approval=state.records.at(-1);
+ const intent={requestId:'assign:T2',operation:'assign-agent',taskId:'T2',status:'succeeded',revision:3,
+  correlation:'native:2',paths:['/workspace/other.mjs'],documents:state.records[0].data.documents};
+ const assignment={intentId:intent.requestId,taskId:'T2',agentId:'impl-T2',status:'active',source:'operator-attested'};
+ state.intents.push(intent);
+ state.assignments.push(assignment);
+ Object.assign(task,{status:'held',invalidated:true});
+ approval.revision=6;
+ state.revision=6;
+ request.expectedRevision=6;
+ const endRequest={operation:'record',requestId:'end:T2',expectedRevision:6,actor:{id:'operator',role:'orchestrator'},
+  evidence:{kind:'assignment-end',messageRef:'operator:stopped',data:{intentId:'assign:T2',taskId:'T2',agentId:'impl-T2',approvalRef:'v2'}}};
+ return {...f,task,approval,intent,assignment,endRequest};
+}
+
+test('assignment end requires E1 to E4',()=>{
+ const evaluate=f=>api.evaluateAssignmentEnd?.({state:f.state,request:f.endRequest});
+ const allowed=evaluate(endFixture());
+ assert.equal(allowed?.decision,'allow');
+ assert.deepEqual(allowed.ruleIds,['cooperative.assignment']);
+ assert.deepEqual(allowed.proposedTransition,{assignmentEnd:{intentId:'assign:T2',agentId:'impl-T2',
+  ended:{requestId:'end:T2',messageRef:'operator:stopped',approvalRef:'v2',approvalRequestId:'approval:v2',revision:7}}});
+ for(const [reason,mutations] of [
+  ['Orchestrator records assignment end',[f=>{f.endRequest.actor.role='implementer';f.intent.status='unknown';}]],
+  ['Active succeeded assignment required',[
+   ...['prepared','unknown','mismatch'].map(status=>f=>{f.intent.status=status;}),
+   f=>{f.endRequest.evidence.data.agentId='other';},
+   f=>{f.endRequest.evidence.data.taskId='T9';},
+   f=>{f.assignment.status='ended';f.approval.revision=2;},
+  ]],
+  ['Later approved document revision affecting this task required',[
+   f=>{f.approval.data.affectedTaskIds=['T9'];},
+   f=>{f.approval.revision=2;},
+   f=>{f.approval.targetVersion=2;},
+   f=>{f.approval.data.documents[0].contentHash=V3;},
+   f=>{delete f.approval.data.documentRevision;f.task.status='accepted';},
+  ]],
+  ['Held or pending task without an unresolved commit required',[
+   f=>{f.task.status='accepted';},
+   ...['prepared','unknown','mismatch'].map(status=>f=>{f.state.intents.push({operation:'commit',taskId:'T2',status});}),
+  ]],
+ ]){
+  for(const mutate of mutations){
+   const f=endFixture();
+   mutate(f);
+   const result=evaluate(f);
+   assert.equal(result.decision,'hold');
+   assert.deepEqual(result.ruleIds,['cooperative.assignment']);
+   assert.equal(result.reason,reason);
+  }
+ }
+});
+
+test('ended assignment releases task and path ownership but not correlation',()=>{
+ const f=endFixture();
+ f.assignment.status='ended';
+ f.task.status='pending';
+ delete f.task.invalidated;
+ f.request.arguments.correlation='native:2b';
+ let result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+ f.request.arguments.correlation='native:2';
+ result=prepare(f);
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.assignment-active']);
+ f.state.tasks.push({...f.task,id:'T3'});
+ f.approval.data.affectedTaskIds.push('T3');
+ f.request.taskId='T3';
+ f.request.arguments.correlation='native:3';
+ f.assignment.status='active';
+ assert.deepEqual(prepare(f).ruleIds,['cooperative.assignment-active']);
+ f.assignment.status='ended';
+ result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+});
+
+test('late success from an ended Implementer is recorded as mismatch',()=>{
+ const {state,assignment,observations}=endFixture();
+ assignment.status='ended';
+ const intent={requestId:'assign:T2b',operation:'assign-agent',taskId:'T2',correlation:'native:2b',status:'prepared',target:state.target};
+ const record=agentId=>api.recordCooperativeAssignmentResult({state,intent,observations,
+  result:{status:'succeeded',messageRef:'native:reply',data:{correlation:'native:2b',taskId:'T2',agentId}}});
+ const late=record('impl-T2');
+ assert.equal(late.proposedTransition.result.status,'mismatch');
+ assert.equal(late.decision,'hold');
+ assert.deepEqual(late.ruleIds,['cooperative.assignment-mismatch']);
+ intent.status='mismatch';
+ const current=record('impl-T2b');
+ assert.equal(current.proposedTransition.result.status,'succeeded');
+ assert.equal(current.decision,'allow');
+});
+function committedFixture(){
+ const f=pendingFixture(),{state,request,observations:{git}}=f,v2=state.records[1],task=state.tasks[1];
+ v2.data.affectedTaskIds.push('T3');
+ task.status='committed';
+ state.tasks.push({...task,id:'T3',status:'pending',dependencies:['T2']});
+ state.commits.push({commit:C2,taskId:'T2',requestId:'commit2',acceptanceId:'accept2',paths:['other.mjs','plan.md'],observationSource:'local-git',
+  documents:[{gitPath:'plan.md',contentHash:V2P,approvedHash:V2,approvalRequestId:'approval:v2'}]});
+ state.intents.push({operation:'commit',requestId:'commit2',taskId:'T2',status:'succeeded'});
+ state.acceptances.push({id:'accept2',taskId:'T2',approval:structuredClone(v2)});
+ request.taskId='T3';
+ Object.assign(git.documents[1],{currentHash:V2P,headHash:V2P,touchingCommits:[C1,C2],copyValid:true,progressOnly:true});
+ git.workingPaths=[];
+ return f;
+}
+test('re-approval of the same documents keeps recorded commits recognized',()=>{
+ const f=laterFixture(),r2=revisionRecord('r2',2,{hash:V2,affected:['T2']});
+ delete r2.data.documentRevision;
+ r2.data.documents.reverse();
+ f.state.records.push(r2);
+ useApproval(f,r2);
+ const result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+ f.state.acceptances[0].approval={...f.state.acceptances[0].approval,requestId:'never-recorded'};
+ assertDocumentHold(f,outside);
+});
+test('pending revision assigns the affected task',()=>{
+ const result=prepare(pendingFixture());
+ assert.equal(result.decision,'allow',result.reason);
+ assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('pending revision requires exact approved bytes',()=>{
+ const f=pendingFixture();
+ f.observations.git.documents[1].currentHash='sha256:'+'5'.repeat(64);
+ assertDocumentHold(f,exact);
+});
+test('pending revision must stay unstaged',()=>{
+ for(const paths of ['stagedPaths','untrackedPaths']){
+  const f=pendingFixture();
+  f.observations.git[paths]=['plan.md'];
+  assertDocumentHold(f,unstaged);
+ }
+});
+test('pending revision rejects unrecognized touching commits',()=>{
+ const f=pendingFixture();
+ f.observations.git.documents[1].touchingCommits.push('e'.repeat(40));
+ assertDocumentHold(f,outside);
+});
+test('affected task must own every pending revision path',()=>{
+ const f=pendingFixture(),v2=f.state.records[1];
+ v2.data.documentRevision.documents.push({kind:'spec',gitPath:'spec.md',contentHash:V2,copyPath:'/common/arc/handoff/s/spec-revisions/spec.md.v2.md'});
+ Object.assign(f.observations.git.documents[0],{currentHash:V2,headHash:hash,touchingCommits:[],copyValid:true,progressOnly:false});
+ assertDocumentHold(f,pendingPaths);
+ f.state.tasks[1].paths.push('/workspace/spec.md');
+ assert.equal(prepare(f).decision,'allow');
+});
+test('unaffected task assigns with prior approval while revision stays pending',()=>{
+ const f=pendingFixture();
+ f.state.records[1].data.affectedTaskIds=['T9'];
+ useApproval(f,f.state.records[0]);
+ f.state.tasks[1].paths=['/workspace/other.mjs'];
+ const result=prepare(f);
+ assert.equal(result.decision,'allow',result.reason);
+});
+test('committed revision allows progress records',()=>{
+ const result=prepare(committedFixture());
+ assert.equal(result.decision,'allow',result.reason);
+});
+test('committed revision requires a matching approved copy',()=>{
+ const f=committedFixture();
+ Object.assign(f.observations.git.documents[1],{copyValid:false,progressOnly:false});
+ assertDocumentHold(f,copyMissing);
+ Object.assign(f.observations.git.documents[1],{copyValid:true,progressOnly:true});
+ assert.equal(prepare(f).decision,'allow');
+});
+test('committed revision allows only progress records',()=>{
+ const f=committedFixture();
+ f.observations.git.documents[1].progressOnly=false;
+ assertDocumentHold(f,beyond);
+});
+test('committed revision must be clean',()=>{
+ const f=committedFixture();
+ f.observations.git.workingPaths=['plan.md'];
+ assertDocumentHold(f,uncommitted);
+});
+test('revision equal to HEAD counts as committed without a carrying record',()=>{
+ const f=committedFixture();
+ delete f.state.commits[1].documents;
+ Object.assign(f.observations.git.documents[1],{headHash:V2,currentHash:V2});
+ assert.equal(prepare(f).decision,'allow');
+ f.observations.git.documents[1].copyValid=false;
+ assertDocumentHold(f,copyMissing);
+});
+test('withdrawn pending revision back to the original bytes is current',()=>{
+ const f=laterFixture(),v3=revisionRecord('v3',3,{hash,affected:['T2']});
+ f.state.records.push(v3);
+ useApproval(f,v3);
+ Object.assign(f.observations.git.documents[1],{touchingCommits:[],headHash:hash,currentHash:hash,copyValid:true,progressOnly:true});
+ assert.equal(prepare(f).decision,'allow');
+ f.observations.git.documents[1].copyValid=false;
+ assertDocumentHold(f,copyMissing);
+});
+test('only the latest uncarried revision is pending',()=>{
+ const {state}=pendingFixture(),copy='/common/arc/handoff/s/plan-revisions/plan.md.v3.md';
+ const v3=revisionRecord('v3',3,{hash:V3,affected:['T4'],copy});
+ state.records.push(v3);
+ assert.equal(typeof api.documentLineage,'function');
+ assert.equal(typeof api.pendingDocumentRevisions,'function');
+ const lineage=api.documentLineage({state,documents:v3.data.documents});
+ const expected={kind:'plan',gitPath:'plan.md',contentHash:V3,copyPath:copy,approvalRef:'v3',approvalRequestId:'approval:v3'};
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage,headHashes:{'plan.md':newHash}}),[{...expected,affectedTaskIds:['T2','T4']}]);
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage}),[{...expected,affectedTaskIds:['T2','T4']}]);
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage,headHashes:{'plan.md':V3}}),[]);
+ state.commits[0].documents=[{gitPath:'plan.md',approvalRequestId:'approval:v2'}];
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage}),[{...expected,affectedTaskIds:['T4']}]);
+ state.commits[0].documents=[{gitPath:'plan.md',approvalRequestId:'approval:v3'}];
+ assert.deepEqual(api.pendingDocumentRevisions({state,lineage}),[]);
+});
+test('lineage ignores approvals of other documents',()=>{
+ const {state}=pendingFixture(),other=revisionRecord('other',3,{hash:V3,affected:['T2']});
+ other.data.documents[1].commit=C2;
+ state.records.push(other);
+ assert.equal(typeof api.documentLineage,'function');
+ const lineage=api.documentLineage({state,documents:state.records[1].data.documents});
+ assert.deepEqual(lineage.approvals,state.records.slice(0,2));
+ assert.deepEqual(api.lineageRevisions(lineage),[{gitPath:'plan.md',contentHash:V2,copyPath:COPY,retiredCopies:[]}]);
+});
+test('lineage revisions list earlier copies as retired',()=>{
+ const {state}=pendingFixture(),COPY3='/common/arc/handoff/s/plan-revisions/plan.md.v3.md';
+ const v3=revisionRecord('v3',3,{hash:V3,affected:['T4'],copy:COPY3});
+ state.records.push(v3);
+ const lineage=api.documentLineage({state,documents:v3.data.documents});
+ assert.deepEqual(api.lineageRevisions(lineage),[{
+  gitPath:'plan.md',contentHash:V3,copyPath:COPY3,retiredCopies:[{copyPath:COPY,contentHash:V2}],
+ }]);
+});
+test('revision approval R1 precedes a Git observation error',()=>{
+ const {state}=laterFixture();
+ const evidence=revisionRecord('r2',2,{hash:V2,affected:['T2']});
+ const request={actor:{id:'worker',role:'implementer'},evidence};
+ const result=api.evaluateDocumentRevisionApproval({state,request,git:undefined,gitError:'Git observation failed',copies:[]});
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.approval']);
+ assert.equal(result.reason,'Document revision requires a new Orchestrator approval statement and higher versions');
+});
+test('Git observation error holds documents after R1 passes',()=>{
+ const {state}=laterFixture();
+ const evidence=revisionRecord('r2',2,{hash:V2,affected:['T2']});
+ const request={actor:evidence.actor,evidence};
+ const evaluate=()=>api.evaluateDocumentRevisionApproval({state,request,git:undefined,gitError:'Git observation failed',copies:[]});
+ for(const approvalRef of [evidence.messageRef,'approved']){
+  evidence.data.documents[0].approvalRef=approvalRef;
+  const result=evaluate();
+  assert.equal(result.decision,'hold');
+  assert.deepEqual(result.ruleIds,['cooperative.documents']);
+  assert.equal(result.reason,'Git observation failed');
+ }
+});
 function declaredDocumentSet(depth,kinds){
  const f=fixture();
  if(depth!==undefined)f.state.planningDepth=depth;
- if(kinds.length===1){
-  const git=f.observations.git;
-  f.request.arguments.documents.shift();
-  git.documents.shift();
-  git.docsCommit.paths.shift();
- }
+ const git=f.observations.git;
+ const pick=documents=>kinds.map(kind=>{
+  const original=documents.find(d=>d.kind===(kind==='design'?'spec':kind));
+  return kind==='design'?{...original,kind,path:'/workspace/design.md',gitPath:'design.md'}:original;
+ });
+ const documents=pick(f.request.arguments.documents);
+ f.request.arguments.documents=documents;
+ f.state.records[0].data.documents=documents;
+ git.documents=pick(git.documents);
+ git.docsCommit.documents=documents;
+ git.docsCommit.paths=documents.map(d=>d.gitPath);
  return f;
 }
-test('declared planned plan-only set is assignable without target intent',()=>{
- const result=prepare(declaredDocumentSet('Planned',['plan']));
+function preparedDocumentSet(depth,kinds){
+ const f=declaredDocumentSet(undefined,kinds);
+ f.state.targetIntents=[{id:'intent',depth,documents:(depth==='Planned'?['design','plan']:['spec','plan']).map(kind=>({kind,path:kind+'.md'}))}];
+ f.state.targetTransitions=[{intentId:'intent',targetVersion:f.state.targetVersion}];
+ return f;
+}
+test('declared planned design and plan set is assignable without target intent',()=>{
+ const result=prepare(declaredDocumentSet('Planned',['design','plan']));
  assert.equal(result.decision,'allow',result.reason);
  assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('declared planned plan-only set is held',()=>{
+ const result=prepare(declaredDocumentSet('Planned',['plan']));
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
+ assert.equal(result.reason,'Exact committed planning documents for the declared depth plus current bytes must match approval');
 });
 test('undeclared depth plan-only set is held',()=>{
  const result=prepare(declaredDocumentSet(undefined,['plan']));
@@ -178,10 +465,15 @@ test('declared planned depth with spec and plan set is held',()=>{
  assert.equal(result.decision,'hold');
  assert.deepEqual(result.ruleIds,['cooperative.documents']);
 });
-test('planned plan-only committed set is assignable',()=>{
- const result=prepare(preparedDocumentSet('Planned',['plan']));
+test('planned design and plan committed set is assignable',()=>{
+ const result=prepare(preparedDocumentSet('Planned',['design','plan']));
  assert.equal(result.decision,'allow',result.reason);
  assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('planned intent with plan-only set is held',()=>{
+ const result=prepare(preparedDocumentSet('Planned',['plan']));
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
 });
 test('architectural intent with plan-only set is held',()=>{
  const result=prepare(preparedDocumentSet('Architectural',['plan']));

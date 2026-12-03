@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {constants} from 'node:fs';
 import {inspectPath} from './scope.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -48,7 +49,7 @@ function indexTree(bytes,objectLength){
 function documentInput(documents,target){
  if(!Array.isArray(documents))throw Error('Documents must be an array');
  for(const d of documents){
-  if(!d||!['spec','plan'].includes(d.kind)||!gitPath(d.gitPath)||!absolute(d.path)||d.path!==path.join(target.realpath,...d.gitPath.split('/'))||!/^sha256:[a-f0-9]{64}$/.test(d.contentHash)||typeof d.approvalRef!=='string'||!d.approvalRef||(d.commit!==undefined&&!oid(d.commit)))throw Error('Invalid approved document');
+  if(!d||!['spec','plan','design'].includes(d.kind)||!gitPath(d.gitPath)||!absolute(d.path)||d.path!==path.join(target.realpath,...d.gitPath.split('/'))||!/^sha256:[a-f0-9]{64}$/.test(d.contentHash)||typeof d.approvalRef!=='string'||!d.approvalRef||(d.commit!==undefined&&!oid(d.commit)))throw Error('Invalid approved document');
  }
  if(!unique(documents.map(d=>d.gitPath))||!unique(documents.map(d=>d.kind)))throw Error('Duplicate document');
  const commits=new Set(documents.map(d=>d.commit));if(commits.size>1)throw Error('Documents must share a single commit');
@@ -115,12 +116,21 @@ function pathsForTree(bytes){
  return output.slice(0,-1).split('\0').map(entry=>{const match=/^(\d+) (blob|tree|commit) ([a-f0-9]+)\t([\s\S]+)$/.exec(entry);if(!match||!oid(match[3])||!gitPath(match[4]))throw Error('Invalid document tree entry');return {mode:match[1],type:match[2],object:match[3],path:match[4]};});
 }
 
-export function progressRecordsOnly(approved,current){
+export function progressRecordsOnly(approved,current,{retired=[]}={}){
  let approvedLines,currentLines;
+ const key=line=>line.trim().replace(/^([-*+] )\[[ xX]\]/,'$1[ ]');
+ const retiredKeys=new Set();
  try{
   approvedLines=text(approved).split('\n');
   currentLines=text(current).split('\n');
+  for(const bytes of retired){
+   for(const line of text(bytes).split('\n')){
+    const normalized=key(line);
+    if(/[\p{L}\p{N}]/u.test(normalized))retiredKeys.add(normalized);
+   }
+  }
  }catch{return false;}
+ if(retiredKeys.size)for(const line of approvedLines)retiredKeys.delete(key(line));
  let index=0;
  for(const line of approvedLines){
   const checkbox=/^(\s*[-*+] )\[ \](.*)$/s.exec(line);
@@ -130,10 +140,46 @@ export function progressRecordsOnly(approved,current){
    if(candidate===line||checkbox&&(candidate===checkbox[1]+'[x]'+checkbox[2]||candidate===checkbox[1]+'[X]'+checkbox[2])){
     matched=true;break;
    }
+   if(retiredKeys.size&&retiredKeys.has(key(candidate)))return false;
   }
   if(!matched)return false;
  }
- return true;
+ return !retiredKeys.size||!currentLines.slice(index).some(line=>retiredKeys.has(key(line)));
+}
+
+export function validRevisionSlug(value){
+ return typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)&&!value.includes('..');
+}
+
+export function validRevisionName(value){
+ return typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,249}\.md$/.test(value)&&!value.includes('..');
+}
+
+const sameFile=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.mode===b.mode&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
+
+export async function readApprovedCopy(options){
+ try{
+  const {gitCommonDir,copyPath,contentHash}=options;
+  if(!absolute(gitCommonDir)||!absolute(copyPath))return {ok:false};
+  const relative=path.relative(gitCommonDir,copyPath);
+  const [arc,handoff,slug,revisions,name,...extra]=relative.split(path.sep);
+  if(arc!=='arc'||handoff!=='handoff'||!validRevisionSlug(slug)||revisions!=='plan-revisions'||!validRevisionName(name)||extra.length)return {ok:false};
+
+  await inspectPath(copyPath);
+  const named=await fs.lstat(copyPath);
+  if(!named.isFile())return {ok:false};
+  const handle=await fs.open(copyPath,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{
+   const before=await handle.stat();
+   if(!sameFile(named,before))return {ok:false};
+   const bytes=await handle.readFile();
+   if(!sameFile(before,await handle.stat()))return {ok:false};
+   await inspectPath(copyPath);
+   if(!sameFile(before,await fs.lstat(copyPath))||hash(bytes)!==contentHash)return {ok:false};
+   text(bytes);
+   return {ok:true,bytes};
+  }finally{await handle.close();}
+ }catch{return {ok:false};}
 }
 
 function planTreeEntries(bytes){
@@ -167,7 +213,7 @@ export async function readPlanDocumentEvidence(options){
  const readIndex=async()=>hash(await run(['diff','--cached','--binary','--no-ext-diff','--no-textconv','--']));
  const observeDocument=async ({path:file,kind,approvedSha256,pendingSha256})=>{
   const digest=/^sha256:[a-f0-9]{64}$/;
-  if(!['spec','plan'].includes(kind)||typeof file!=='string'||!file||file.length>1024||file.includes('\0')||file.startsWith('/')||/^[A-Za-z]:/.test(file)||file.replace(/\/$/,'').split('/').some(part=>!part||part==='..')||(path.sep==='\\'&&file.includes('\\')))throw Error('Invalid plan document path or kind');
+  if(!['spec','plan','design'].includes(kind)||typeof file!=='string'||!file||file.length>1024||file.includes('\0')||file.startsWith('/')||/^[A-Za-z]:/.test(file)||file.replace(/\/$/,'').split('/').some(part=>!part||part==='..')||(path.sep==='\\'&&file.includes('\\')))throw Error('Invalid plan document path or kind');
   if(typeof approvedSha256!=='string'||!digest.test(approvedSha256)||(pendingSha256!==undefined&&(typeof pendingSha256!=='string'||!digest.test(pendingSha256))))throw Error('Invalid plan document hash');
   const treePath=path.posix.normalize(file).replace(/\/$/,'');
   const entries=planTreeEntries(await run(['ls-tree','-z','HEAD','--',file]));
@@ -223,16 +269,27 @@ export async function readPlanDocumentEvidence(options){
  return {head,documents:results};
 }
 
+async function readRetiredCopies(gitCommonDir,copies){
+ const retired=[];
+ for(const {copyPath,contentHash} of copies){
+  const {ok,bytes}=await readApprovedCopy({gitCommonDir,copyPath,contentHash});
+  if(ok)retired.push(bytes);
+ }
+ return retired;
+}
+
 /** Assignment observation additionally compares regular current files to Git objects.
  * No Git facts or transport override are accepted from workflow command JSON. */
-export async function readAssignmentGitEvidence({target,documents}){
+export async function readAssignmentGitEvidence({target,documents,revisions=[]}){
  const evidence=await readGitEvidence({target,documents});
  const baseline=structuredClone(evidence),changed=[];
+ const byPath=new Map(revisions.map(revision=>[revision.gitPath,revision]));
  for(const document of evidence.documents){
   await inspectPath(document.path);
   const bytes=await fs.readFile(document.path);
   document.currentHash=hash(bytes);
-  if(evidence.docsCommit&&document.currentHash!==document.contentHash)changed.push({document,bytes});
+  const revision=byPath.get(document.gitPath);
+  if(revision||evidence.docsCommit&&document.currentHash!==document.contentHash)changed.push({document,bytes,revision});
  }
  if(!changed.length)return evidence;
 
@@ -256,13 +313,23 @@ export async function readAssignmentGitEvidence({target,documents}){
   if(rows.some(row=>!selectedPaths.includes(row.path))||!unique(rows.map(row=>row.path)))throw Error('Invalid document tree paths');
   trees.set(object,new Map(rows.map(({path,mode,type,object})=>[path,`${mode} ${type} ${object}`])));
  }
- for(const {document,bytes} of changed){
+ for(const {document,bytes,revision} of changed){
   const file=document.gitPath;
   document.touchingCommits=commits.filter(([object,...parents])=>{
    const entry=trees.get(object).get(file);
    return parents.length?parents.some(parent=>trees.get(parent).get(file)!==entry):entry!==undefined;
   }).map(([object])=>object);
   document.headHash=trees.get(target.head).has(file)?hash(await run(['show',target.head+':'+file])):null;
+  if(revision){
+   const {copyPath,contentHash,retiredCopies=[]}=revision;
+   const blob=await run(['show',commit+':'+file]);
+   if(hash(blob)!==document.contentHash)throw Error('Approved document hash mismatch');
+   const {ok,bytes:approved}=await readApprovedCopy({gitCommonDir:target.gitCommonDir,copyPath,contentHash});
+   const retired=[blob,...await readRetiredCopies(target.gitCommonDir,retiredCopies)];
+   document.copyValid=ok;
+   document.progressOnly=ok&&progressRecordsOnly(approved,bytes,{retired});
+   continue;
+  }
   const approved=await run(['show',commit+':'+file]);
   if(hash(approved)!==document.contentHash)throw Error('Approved document hash mismatch');
   document.progressOnly=progressRecordsOnly(approved,bytes);
@@ -272,18 +339,69 @@ export async function readAssignmentGitEvidence({target,documents}){
 }
 
 /** Cooperative observations come only from local read-only Git queries. */
-export async function readCooperativeCommitGitEvidence({target,commit,gitRunner=defaultRunner}){
+export async function readCooperativeCommitGitEvidence({target,commit,gitRunner=defaultRunner,documents=[]}){
  if(commit!==undefined&&!oid(commit))throw Error('Invalid commit object ID');
  const evidence=await readGitEvidence({target,gitRunner});
- if(commit===undefined)return evidence;
+ if(commit===undefined&&!documents.length)return evidence;
  const run=async args=>{const r=await gitRunner({args,cwd:target.realpath});if(r?.status!==0||r.error||!(Buffer.isBuffer(r.stdout)||typeof r.stdout==='string'))throw Error('Commit evidence query failed');return Buffer.from(r.stdout);};
- const metadata=text(await run(['show','--no-patch','--format=%H%n%P%n%T',commit])).trimEnd().split('\n');
- if(metadata.length!==3||metadata[0]!==commit||!metadata.every(oid))throw Error('Expected exact single-parent commit');
- const committedPaths=paths(await run(['diff-tree','--no-commit-id','--name-only','-r','-z',commit,'--']));
- // Reobserve both HEAD and index after metadata so a concurrent mutation holds.
+ const objectHash=async (object,file)=>{
+  const output=await run(['ls-tree','-z',object,'--',file]);
+  if(!output.length)return null;
+  const rows=pathsForTree(output);
+  if(rows.length!==1||rows[0].path!==file)throw Error('Invalid document tree paths');
+  return hash(await run(['show',object+':'+file]));
+ };
+ const observations={};
+ if(!documents.every(document=>gitPath(document?.gitPath)))throw Error('Invalid approved document path');
+ if(commit===undefined){
+  const index=await run(['ls-files','--stage','-z']);
+  if(indexTree(index,target.head.length)!==evidence.indexTree)throw Error('Git changed during commit observation');
+  const modes=new Map(text(index).split('\0').filter(Boolean).map(entry=>{
+   const tab=entry.indexOf('\t');
+   return [entry.slice(tab+1),entry.slice(0,6)];
+  }));
+  observations.indexDocuments=[];
+  for(const document of documents){
+   const {gitPath:file,copyPath,approvedHash}=document;
+   const mode=modes.get(file);
+   const regular=mode==='100644'||mode==='100755';
+   const staged=mode===undefined?null:await run(['show',':'+file]);
+   const headHash=await objectHash(target.head,file);
+   let original,progressOptions;
+   if(copyPath!==null){
+    if(!oid(document.commit))throw Error('Invalid document commit');
+    const blob=await run(['show',document.commit+':'+file]);
+    if(hash(blob)!==document.originalHash)throw Error('Approved document hash mismatch');
+    original=await readApprovedCopy({gitCommonDir:target.gitCommonDir,copyPath,contentHash:approvedHash});
+    const retiredCopies=await readRetiredCopies(target.gitCommonDir,document.retiredCopies??[]);
+    progressOptions={retired:[blob,...retiredCopies]};
+   }else{
+    if(!oid(document.commit))throw Error('Invalid document commit');
+    const bytes=await run(['show',document.commit+':'+file]);
+    if(hash(bytes)!==approvedHash)throw Error('Approved document hash mismatch');
+    original={ok:true,bytes};
+   }
+   observations.indexDocuments.push({
+    gitPath:file,regular,stagedHash:staged===null?null:hash(staged),headHash,
+    copyValid:original.ok,progressOnly:original.ok&&regular&&progressRecordsOnly(original.bytes,staged,progressOptions),
+   });
+  }
+ }else{
+  const metadata=text(await run(['show','--no-patch','--format=%H%n%P%n%T',commit])).trimEnd().split('\n');
+  if(metadata.length!==3||metadata[0]!==commit||!metadata.every(oid))throw Error('Expected exact single-parent commit');
+  const committedPaths=paths(await run(['diff-tree','--no-commit-id','--name-only','-r','-z',commit,'--']));
+  observations.commit={commit,parent:metadata[1],tree:metadata[2],paths:committedPaths,head:target.head};
+  if(documents.length){
+   observations.committedDocuments=[];
+   for(const {gitPath:file} of documents){
+    observations.committedDocuments.push({gitPath:file,contentHash:await objectHash(commit,file)});
+   }
+  }
+ }
+ // Reobserve both HEAD and index after the extra queries.
  const after=await readGitEvidence({target,gitRunner});
  if(!equal(evidence,after))throw Error('Git changed during commit observation');
- return {...evidence,commit:{commit,parent:metadata[1],tree:metadata[2],paths:committedPaths,head:target.head}};
+ return {...evidence,...observations};
 }
 
 const validGitPaths=values=>Array.isArray(values)&&values.every(gitPath)&&unique(values);

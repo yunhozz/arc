@@ -214,8 +214,9 @@ async function laterAssignmentFixtures(t){
  return async function createFixture(name){
   const root=path.join(retainedRoot,name);
   await fs.mkdir(root);
-  const git=(...args)=>{const r=spawnSync('git',args,{cwd:root,env,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
-  const codePath=path.join(root,'code.mjs'),otherPath=path.join(root,'other.mjs'),planPath=path.join(root,'plan.md');
+  const gitBytes=(...args)=>{const r=spawnSync('git',args,{cwd:root,env});assert.equal(r.status,0,r.stderr.toString());return r.stdout;};
+  const git=(...args)=>gitBytes(...args).toString('utf8').trim();
+  const codePath=path.join(root,'code.mjs'),otherPath=path.join(root,'other.mjs'),planPath=path.join(root,'plan.md'),specPath=path.join(root,'spec.md');
   git('init','--initial-branch=fixture');git('config','core.hooksPath',path.join(root,'no-hooks'));git('config','commit.gpgsign','false');
   await fs.writeFile(codePath,'export const value=1;\n');
   await fs.writeFile(otherPath,'export const other=1;\n');
@@ -244,10 +245,30 @@ async function laterAssignmentFixtures(t){
    await cli('init',{mode:'plan',actor,selection:{messageRef:'target:explicit',contentHash:hash('target')}},0);
    await mutate('record','approval',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});
   };
-  const recordTask=(id,file,dependencies)=>mutate('record','task:'+id,{evidence:{kind:'acceptance-evidence',messageRef:'task:'+id,data:{kind:'task',task:{id,paths:[file,planPath],criteria:['works'],requiredChecks:[descriptor],dependencies,approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1}}}});
-  const assign=(taskId,file,want=0)=>mutate('prepare','assign:'+taskId,{operation:'assign-agent',taskId,arguments:{role:'implementer',paths:[file],operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'native:'+taskId}},want);
+  const approvedDocuments=approvalRef=>documents.map(doc=>({...doc,approvalRef}));
+  const saveRevision=async(name,bytes,kind='plan')=>{
+   const sourcePath=kind==='plan'?planPath:specPath;
+   await fs.writeFile(sourcePath,bytes);
+   let output='';
+   const code=await runCli(['handoff-record','save-revision','--cwd',root,'--slug','fixture','--input','-'],{
+    input:JSON.stringify({sourcePath,contentHash:hash(bytes),name}),output:{write:s=>output+=s},
+   });
+   assert.equal(code,0,output);
+   const result=JSON.parse(output);
+   assert.equal(result.decision,'allow',output);
+   return result.path;
+  };
+  const approveRevision=(id,n,{affected,revised=[]})=>mutate('record','approval:'+id,{evidence:{kind:'approval',messageRef:id,data:{
+   approvalVersion:n,documentVersion:n,documents:approvedDocuments(id),affectedTaskIds:affected,
+   ...(revised.length?{documentRevision:{documents:revised.map(({kind,bytes,copyPath})=>({kind,gitPath:kind+'.md',contentHash:hash(bytes),copyPath}))}}:{}),
+  }}});
+  const recordTask=(id,file,dependencies,{approvalRef='approved',version=1,scopeVersion=0,paths=[file,planPath]}={})=>{
+   const requestId='task:'+id+(version===1?'':':v'+version);
+   return mutate('record',requestId,{evidence:{kind:'acceptance-evidence',messageRef:requestId,data:{kind:'task',task:{id,paths,criteria:['works'],requiredChecks:[descriptor],dependencies,approvalRef,approvalVersion:version,documentVersion:version,scopeVersion,targetVersion:1}}}});
+  };
+  const assign=(taskId,file,want=0,{approvalRef='approved',version=1,attempt=''}={})=>mutate('prepare','assign:'+taskId+attempt,{operation:'assign-agent',taskId,arguments:{role:'implementer',paths:[file],operations:['edit'],documents:approvedDocuments(approvalRef),approvalRef,approvalVersion:version,documentVersion:version,correlation:'native:'+taskId+attempt}},want);
   const status=()=>cli('status');
-  return {root,git,base,gitCommonDir,docsCommit,documents,codePath,otherPath,planPath,descriptor,init,recordTask,assign,mutate,status};
+  return {root,git,gitBytes,base,gitCommonDir,docsCommit,documents,codePath,otherPath,planPath,specPath,descriptor,init,saveRevision,approveRevision,recordTask,assign,mutate,status};
  };
 }
 
@@ -343,4 +364,308 @@ test('cooperative CLI holds approved documents changed outside recorded task com
   assert.ok(outside.ruleIds.includes('cooperative.documents'));
   assert.equal(outside.reason,'Approved document changed outside CLI-recorded task commits under the same approval');
  }
+});
+
+const planV2=progressPlan.replace('- [ ] T2','- [ ] T2 revised');
+const planV3=planV2.replace('T2 revised','T2 revised again');
+const specV2='spec v2\n';
+
+async function approveFixturePlan(fixture,id,version,bytes,affected){
+ const copyPath=await fixture.saveRevision('plan.'+id+'.md',bytes);
+ await fixture.approveRevision(id,version,{affected,revised:[{kind:'plan',bytes,copyPath}]});
+ return copyPath;
+}
+
+async function assignFixtureTask(fixture,taskId,file,approval={}){
+ const prepared=await fixture.assign(taskId,file,0,approval);
+ assert.equal(prepared.decision,'allow');
+ await fixture.mutate('result','assign-result:'+taskId,{intentId:'assign:'+taskId,result:{
+  status:'succeeded',messageRef:'native:'+taskId,data:{taskId,correlation:'native:'+taskId,agentId:'impl-'+taskId},
+ }});
+}
+
+async function acceptFixtureTask(fixture,taskId,want=0){
+ const {root,descriptor,mutate,status}=fixture;
+ const changeFingerprint=(await status()).changeFingerprints.tasks[taskId];
+ const tester={id:'tester-'+taskId,role:'tester'},checkId='check:'+taskId;
+ await mutate('prepare',checkId,{operation:'check',taskId,arguments:{scope:'task',actor:tester,descriptor,changeFingerprint}});
+ const check=spawnSync(descriptor.executable,descriptor.args,{cwd:root,env:descriptor.env,encoding:'utf8'});
+ assert.equal(check.status,0,check.stderr);
+ await mutate('result','check-result:'+taskId,{intentId:checkId,result:{
+  status:'succeeded',messageRef:'tester:actual-node-version',data:{actor:tester,descriptor,scope:'task',taskId,changeFingerprint,verdict:'proven'},
+ }});
+ return mutate('prepare','accept:'+taskId,{operation:'accept',taskId,arguments:{
+  messageRef:'operator:criterion-evidence',criteria:['works'],checkIds:[checkId],findingIds:[],changeFingerprint,
+ }},want);
+}
+
+async function commitFixtureTask(t,fixture,taskId,beforeCommit){
+ const {git,mutate,status,docsCommit}=fixture;
+ await acceptFixtureTask(fixture,taskId);
+ const intentId='commit:'+taskId;
+ await mutate('prepare',intentId,{operation:'commit',taskId,arguments:{acceptanceId:'accept:'+taskId}});
+ await beforeCommit?.();
+ git('commit','-m',taskId);
+ const commit=git('rev-parse','HEAD');
+ t.diagnostic(JSON.stringify({taskId,docsCommit,commit,parent:git('rev-parse','HEAD^')}));
+ const reconciled=await mutate('reconcile','commit-result:'+taskId,{intentId,result:{
+  status:'succeeded',messageRef:'operator:actual-commit',data:{commit},
+ }});
+ assert.equal(reconciled.decision,'allow');
+ assert.equal((await status()).state.commits.at(-1).commit,commit);
+ return commit;
+}
+
+async function pendingRevisionScenario(t,createFixture,name,{commitT1=true}={}){
+ const fixture=await createFixture(name);
+ const {git,codePath,otherPath,planPath,docsCommit,init,recordTask}=fixture;
+ await init();
+ await recordTask('T1',codePath,[]);
+ await recordTask('T2',otherPath,['T1']);
+ if(commitT1){
+  await assignFixtureTask(fixture,'T1',codePath);
+  await fs.writeFile(codePath,'export const value=2;\n');
+  await fs.writeFile(planPath,progressPlan);
+  git('add','--','code.mjs','plan.md');
+  await commitFixtureTask(t,fixture,'T1');
+ }else{
+  t.diagnostic(JSON.stringify({docsCommit}));
+ }
+ return fixture;
+}
+
+function assertFixtureHold(result,ruleId,reason){
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,[ruleId]);
+ assert.equal(result.reason,reason);
+}
+
+const uncommittedRevisionReason='Uncommitted approved document changes require a task commit or a plan revision';
+const missingCopyReason='Approved revision copy is missing or does not match its approved hash';
+const v2Approval={approvalRef:'v2',version:2};
+
+test('cooperative CLI carries an approved pending plan revision in the next task commit',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t);
+ for(const scenario of ['S-B','S-C']){
+  await t.test(scenario,async t=>{
+   const {planPath,otherPath,approveRevision,recordTask,assign}=await pendingRevisionScenario(t,createFixture,scenario);
+   await fs.writeFile(planPath,planV2);
+   const approval={};
+   if(scenario==='S-C'){
+    await approveRevision('a2',2,{affected:['T2']});
+    Object.assign(approval,{approvalRef:'a2',version:2});
+    await recordTask('T2',otherPath,['T1'],approval);
+   }
+   assertFixtureHold(await assign('T2',otherPath,3,approval),'cooperative.documents',uncommittedRevisionReason);
+  });
+ }
+
+ for(const scenario of ['S-A and S-copy','S-reapprove']){
+  await t.test(scenario,async t=>{
+   const fixture=await pendingRevisionScenario(t,createFixture,scenario.replaceAll(' ','-'));
+   const {git,gitBytes,codePath,otherPath,planPath,recordTask,assign,status}=fixture;
+   const t1Evidence=({tasks,checks,acceptances,commits})=>({
+    task:tasks.find(task=>task.id==='T1'),checks:checks.filter(check=>check.taskId==='T1'),
+    acceptances:acceptances.filter(acceptance=>acceptance.taskId==='T1'),commit:commits[0],
+   });
+   const beforeStatus=await status();
+   assert.equal(Object.hasOwn(beforeStatus,'pendingRevisions'),false);
+   const before=t1Evidence(beforeStatus.state);
+   const copyPath=await approveFixturePlan(fixture,'v2',2,planV2,['T2']);
+   assert.deepEqual(t1Evidence((await status()).state),before);
+   await recordTask('T2',otherPath,['T1'],v2Approval);
+   await assignFixtureTask(fixture,'T2',otherPath,v2Approval);
+
+   const progressV2=planV2.replace('- [ ] T2','- [x] T2')+'| T2 | 수용 |\n';
+   await fs.writeFile(planPath,progressV2);
+   await fs.writeFile(otherPath,'export const other=2;\n');
+   git('add','--','plan.md','other.mjs');
+   assert.equal((await status()).pendingRevisions.length,1);
+   const commit=await commitFixtureTask(t,fixture,'T2',()=>fs.unlink(copyPath));
+   const after=await status();
+   assert.deepEqual(after.state.commits[1].documents,[{
+    gitPath:'plan.md',contentHash:hash(gitBytes('cat-file','blob',commit+':plan.md')),
+    approvedHash:hash(planV2),approvalRequestId:'approval:v2',
+   }]);
+   assert.deepEqual(after.pendingRevisions,[]);
+   // Reconciling T2 connects its shared plan snapshot to the prior T1 commit.
+   const withoutSnapshotUpdates=({commit:{snapshotConnections,postCommitFingerprint,...commit},...evidence})=>({
+    ...evidence,commit,
+   });
+   assert.deepEqual(withoutSnapshotUpdates(t1Evidence(after.state)),withoutSnapshotUpdates(before));
+
+   await recordTask('T3',codePath,['T2']);
+   assertFixtureHold(await assign('T3',codePath,3),'cooperative.documents',missingCopyReason);
+   await assert.rejects(fs.access(copyPath),{code:'ENOENT'});
+   if(scenario==='S-reapprove'){
+    const headBytes=gitBytes('cat-file','blob',commit+':plan.md');
+    await approveFixturePlan(fixture,'v3',3,headBytes,['T3']);
+    const approval={approvalRef:'v3',version:3};
+    await recordTask('T3',codePath,['T2'],approval);
+    assert.deepEqual((await status()).pendingRevisions,[]);
+    assert.equal((await assign('T3',codePath,0,{...approval,attempt:':reapproved'})).decision,'allow');
+    assert.equal(git('rev-parse','HEAD'),commit);
+   }else{
+    await fs.writeFile(copyPath,planV2);
+    assert.equal((await assign('T3',codePath,0,{attempt:':restored'})).decision,'allow');
+    await recordTask('T4',otherPath,['T2']);
+    const tampered='different approved copy\n';
+    await fs.writeFile(copyPath,tampered);
+    assertFixtureHold(await assign('T4',otherPath,3),'cooperative.documents',missingCopyReason);
+    assert.equal(await fs.readFile(copyPath,'utf8'),tampered);
+   }
+  });
+ }
+});
+
+test('cooperative CLI holds a staged plan that restores a line removed by an approved revision',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t);
+ const fixture=await pendingRevisionScenario(t,createFixture,'S-retired');
+ const {git,planPath,otherPath,recordTask}=fixture;
+ const removed='- [ ] T2\n';
+ await approveFixturePlan(fixture,'v2',2,planV2,['T2']);
+ await recordTask('T2',otherPath,['T1'],v2Approval);
+ await assignFixtureTask(fixture,'T2',otherPath,v2Approval);
+
+ await fs.writeFile(planPath,planV2+removed.replace('[ ]','[x]'));
+ await fs.writeFile(otherPath,'export const other=2;\n');
+ git('add','--','plan.md','other.mjs');
+ assertFixtureHold(await acceptFixtureTask(fixture,'T2',3),'cooperative.acceptance','Staged approved documents differ from the approved content beyond progress records');
+});
+
+test('cooperative CLI judges revision variants',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t);
+
+ await t.test('S-v3',async t=>{
+  const fixture=await pendingRevisionScenario(t,createFixture,'S-v3');
+  const {git,otherPath,recordTask,status}=fixture;
+  const v2Copy=await approveFixturePlan(fixture,'v2',2,planV2,['T2']);
+  const copyPath=await approveFixturePlan(fixture,'v3',3,planV3,['T3']);
+  await fs.unlink(v2Copy);
+  assert.deepEqual((await status()).pendingRevisions,[{
+   kind:'plan',gitPath:'plan.md',contentHash:hash(planV3),copyPath,
+   approvalRef:'v3',approvalRequestId:'approval:v3',affectedTaskIds:['T2','T3'],
+  }]);
+  await recordTask('T2',otherPath,['T1'],v2Approval);
+  await assignFixtureTask(fixture,'T2',otherPath,v2Approval);
+  git('add','--','plan.md');
+  await commitFixtureTask(t,fixture,'T2');
+  const {state,pendingRevisions}=await status();
+  assert.equal(state.commits[1].documents[0].approvalRequestId,'approval:v3');
+  assert.deepEqual(pendingRevisions,[]);
+ });
+
+ for(const commitT1 of [false,true]){
+  const scenario=commitT1?'S-withdraw-after-T1':'S-withdraw-before-T1';
+  await t.test(scenario,async t=>{
+   const fixture=await pendingRevisionScenario(t,createFixture,scenario,{commitT1});
+   const {git,gitBytes,codePath,otherPath,recordTask,assign,status}=fixture;
+   const taskId=commitT1?'T2':'T1',file=commitT1?otherPath:codePath;
+   await approveFixturePlan(fixture,'v2',2,commitT1?planV2:approvedPlan.replace('- [ ] T1','- [ ] T1 revised'),commitT1?['T2']:['T1','T2']);
+   assert.equal((await status()).pendingRevisions.length,1);
+   const head=git('rev-parse','HEAD'),headBytes=gitBytes('cat-file','blob',head+':plan.md');
+   await approveFixturePlan(fixture,'v3',3,headBytes,commitT1?['T2']:['T1','T2']);
+   const approval={approvalRef:'v3',version:3};
+   await recordTask(taskId,file,commitT1?['T1']:[],approval);
+   assert.deepEqual((await status()).pendingRevisions,[]);
+   assert.equal((await assign(taskId,file,0,approval)).decision,'allow');
+   assert.equal(git('rev-parse','HEAD'),head);
+  });
+ }
+
+ await t.test('S-spec',async t=>{
+  const fixture=await pendingRevisionScenario(t,createFixture,'S-spec');
+  const {git,specPath,otherPath,recordTask,saveRevision,approveRevision,status}=fixture;
+  const copyPath=await saveRevision('spec.v2.md',specV2,'spec');
+  await approveRevision('v2',2,{affected:['T2'],revised:[{kind:'spec',bytes:specV2,copyPath}]});
+  await recordTask('T2',otherPath,['T1'],{...v2Approval,paths:[otherPath,specPath]});
+  await assignFixtureTask(fixture,'T2',otherPath,v2Approval);
+  git('add','--','spec.md');
+  await commitFixtureTask(t,fixture,'T2');
+  const {state,pendingRevisions}=await status();
+  assert.deepEqual(state.commits[1].documents,[{
+   gitPath:'spec.md',contentHash:hash(specV2),approvedHash:hash(specV2),approvalRequestId:'approval:v2',
+  }]);
+  assert.deepEqual(pendingRevisions,[]);
+ });
+
+ await t.test('S-plan and S-later',async t=>{
+  const fixture=await pendingRevisionScenario(t,createFixture,'S-plan-later');
+  const {git,planPath,codePath,otherPath,recordTask,assign,status}=fixture;
+  await approveFixturePlan(fixture,'v2',2,planV2,['T2']);
+  await recordTask('T2',otherPath,['T1'],v2Approval);
+  await assignFixtureTask(fixture,'T2',otherPath,v2Approval);
+  git('add','--','plan.md');
+  await commitFixtureTask(t,fixture,'T2');
+  const {state,pendingRevisions}=await status();
+  assert.deepEqual(state.commits[1].documents,[{
+   gitPath:'plan.md',contentHash:hash(planV2),approvedHash:hash(planV2),approvalRequestId:'approval:v2',
+  }]);
+  assert.deepEqual(pendingRevisions,[]);
+
+  await recordTask('T3',codePath,['T2']);
+  await assignFixtureTask(fixture,'T3',codePath);
+  await fs.writeFile(planPath,planV2+'| T3 | 수용 |\n');
+  git('add','--','plan.md');
+  await commitFixtureTask(t,fixture,'T3');
+  await recordTask('T4',otherPath,['T3']);
+  assert.equal((await assign('T4',otherPath)).decision,'allow');
+ });
+
+ await t.test('S-spec and S-plan: only the plan is staged',async t=>{
+  const fixture=await pendingRevisionScenario(t,createFixture,'S-partial');
+  const {git,otherPath,saveRevision,approveRevision,status}=fixture;
+  const specCopy=await saveRevision('spec.v2.md',specV2,'spec');
+  const planCopy=await saveRevision('plan.v2.md',planV2);
+  // T2 owns the plan. Its unstaged-path check leaves the spec for the document guard.
+  await approveRevision('v2',2,{affected:['T3'],revised:[
+   {kind:'spec',bytes:specV2,copyPath:specCopy},{kind:'plan',bytes:planV2,copyPath:planCopy},
+  ]});
+  await assignFixtureTask(fixture,'T2',otherPath);
+  assert.equal((await status()).pendingRevisions.length,2);
+  git('add','--','plan.md');
+  assertFixtureHold(await acceptFixtureTask(fixture,'T2',3),'cooperative.acceptance','Pending approved document revisions must be committed together');
+ });
+
+ await t.test('S-unaffected',async t=>{
+  const fixture=await pendingRevisionScenario(t,createFixture,'S-unaffected');
+  const {git,codePath,otherPath,recordTask,assign,status}=fixture;
+  const planWithT4=progressPlan+'\n### Task T4\n- [ ] T4\n';
+  await approveFixturePlan(fixture,'v2',2,planWithT4,['T4']);
+  await recordTask('T4',codePath,['T2'],v2Approval);
+  await assignFixtureTask(fixture,'T2',otherPath);
+  git('add','--','plan.md');
+  await commitFixtureTask(t,fixture,'T2');
+  const {state,pendingRevisions}=await status();
+  assert.equal(state.tasks.find(task=>task.id==='T2').approvalRef,'approved');
+  assert.equal(state.commits[1].documents[0].approvalRequestId,'approval:v2');
+  assert.deepEqual(pendingRevisions,[]);
+  assert.equal((await assign('T4',codePath,0,v2Approval)).decision,'allow');
+ });
+
+ await t.test('S-exact',async t=>{
+  const fixture=await pendingRevisionScenario(t,createFixture,'S-exact');
+  const {planPath,otherPath,recordTask,assign,status}=fixture;
+  await approveFixturePlan(fixture,'v2',2,planV2,['T2']);
+  await recordTask('T2',otherPath,['T1'],v2Approval);
+  await fs.writeFile(planPath,planV2.replace('revised','revisEd'));
+  const {state:before}=await status();
+  assertFixtureHold(await assign('T2',otherPath,3,v2Approval),'cooperative.documents','Uncommitted approved document must match the approved revision exactly');
+  const {state:after}=await status();
+  for(const key of ['tasks','checks','acceptances','commits'])assert.deepEqual(after[key],before[key]);
+ });
+});
+
+test('cooperative CLI recognizes prior commits after re-approval and resolves the scope marker',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t);
+ const {root,otherPath,mutate,approveRevision,recordTask,assign,status}=await pendingRevisionScenario(t,createFixture,'D');
+ const scopeMarker=async()=>(await status()).state.unresolved.find(marker=>marker.kind==='scope-changed');
+ await mutate('record','scope',{evidence:{kind:'scope',messageRef:'scope:T2',data:{paths:[root],affectedTaskIds:['T2']}}});
+ assert.deepEqual((await scopeMarker()).affectedTaskIds,['T2']);
+ assert.equal((await scopeMarker()).resolvedBy,undefined);
+ await approveRevision('a2',2,{affected:['T2']});
+ const approval={approvalRef:'a2',version:2};
+ await recordTask('T2',otherPath,['T1'],{...approval,scopeVersion:1});
+ assert.equal((await scopeMarker()).resolvedBy,'task:T2:v2');
+ assert.equal((await assign('T2',otherPath,0,approval)).decision,'allow');
 });

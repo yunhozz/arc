@@ -2,7 +2,7 @@ import {evaluateCooperativeExternal,reconcileCooperativeExternal,EXTERNAL_ACTION
 export {evaluateCooperativeExternal,reconcileCooperativeExternal};
 import {evaluateCooperativeAcceptance,prepareCooperativeCommit} from './acceptance.mjs';
 import {evaluateCooperativeVerification} from './verification.mjs';
-import {prepareCooperativeAssignment} from './assignment.mjs';
+import {evaluateAssignmentEnd,prepareCooperativeAssignment} from './assignment.mjs';
 /**
  * @typedef {object} GateDecision
  * @property {'allow'|'deny'|'hold'} decision
@@ -139,6 +139,7 @@ export function evaluateCooperative({policy,state,request,evidence}={}){
  if(!evidence||!same(evidence.target,state.target))return hold('cooperative.target','Observed target changed');
  if(!same(evidence.versions,state.versions))return hold('cooperative.versions','Policy or runtime changed');
  if(request.input&&request.input.expectedRevision!==state.revision)return hold('cooperative.revision','Stale revision');
+ if(request.command==='record'&&request.input.evidence.kind==='assignment-end')return evaluateAssignmentEnd({state,request:request.input});
  if(request.command==='record'&&request.input.evidence.kind==='external-approval'&&request.input.actor.role!=='orchestrator')return hold('cooperative.external-approval','Orchestrator records explicit external approval');
  if(request.command==='record'&&request.input.evidence.kind.startsWith('planner-')||request.command==='prepare'&&request.input.operation==='planner-call')return evaluateCooperativePlanner({state,request,evidence});
  if(request.command==='prepare'){
@@ -227,7 +228,7 @@ export function evaluateCooperativePlanner({state,request,evidence}={}){
   if(preparedIntent&&data.document.kind==='plan'&&!preparedIntent.documents.some(d=>d.kind==='plan'&&path.join(state.target.realpath,d.path)===data.document.path))return result('hold','Plan path must match the prepared target intent');
   if(data.targetIntentId){const intent=state.targetIntents?.find(i=>i.id===data.targetIntentId);if(!intent||intent.firstStageId!==data.id||intent.sourceTargetVersion!==state.targetVersion||intent.documents.some(d=>d.kind==='spec')&&data.document.kind!=='spec'||!intent.documents.some(d=>d.kind===data.document.kind&&path.join(state.target.realpath,d.path)===data.document.path))return result('hold','Current target intent and matching first document required');}
   const targetIntent=state.targetIntents?.find(i=>i.id===data.targetIntentId);
-  const approvedOmission=canonicalPlanningDepth(targetIntent?.depth)==='Planned'&&targetIntent.firstStageId===data.id&&targetIntent.documents.length===1&&targetIntent.documents[0].kind==='plan';
+  const approvedOmission=canonicalPlanningDepth(targetIntent?.depth)==='Planned'&&targetIntent.firstStageId===data.id&&hasExactPlanningKinds(targetIntent.documents,planningDocumentKinds('Planned'));
   if(data.document.kind==='plan'&&!approvedOmission){
    const refs=approval.data.prerequisiteRefs;
    const current=r=>r.source==='operator-attested'&&r.scopeVersion===state.scopeVersion&&r.targetVersion===state.targetVersion;

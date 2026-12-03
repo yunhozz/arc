@@ -34,6 +34,25 @@ test('progress record shape accepts only ticks and added lines',()=>{
   ['P7 invalid approval',Buffer.from([0xff]),B('a\n'),false],
  ])assert.equal(api.progressRecordsOnly(approved,current),expected,id);
 });
+test('progress record shape rejects restored retired lines',async t=>{
+ const B=s=>Buffer.from(s);
+ const structural='a\n\n---\n```\n|---|\n';
+ for(const [id,approved,current,retired,expected] of [
+  ['R1','a\nc\n','a\nb\nc\n',['a\nb\nc\n'],false],
+  ['R2','- [ ] T1\n','- [ ] T1\n- [x] T3\n',['- [ ] T1\n- [ ] T3\n'],false],
+  ['R2b','a\nc\n','a\n  b\nc\n',['a\nb\nc\n'],false],
+  ['R3','a\n','a\nx\n',['a\n','a\nx\n'],false],
+  ['R4','- [ ] T1\n','- [x] T1\n',['- [ ] T1\n- [ ] T3\n'],true],
+  ['R5','- [ ] T1\n','- [ ] T1\nnote\n',['- [ ] T1\n- [ ] T3\n'],true],
+  ['R6','a\n',structural,[structural],true],
+  ['R7','step\nx\n','step\nx\nstep\n',['step\nx\nstep\n'],true],
+  ['R8','a\nc\n','a\nb\nc\n',[],true],
+  ['R9','a\n','a\nb\n',[B([0xff])],false],
+ ])await t.test(id,()=>{
+  assert.equal(api.progressRecordsOnly(B(approved),B(current),{retired:retired.map(B)}),expected);
+  if(id==='R8')assert.equal(api.progressRecordsOnly(B(approved),B(current)),expected);
+ });
+});
 // The injected transport receives an argument array, never shell text. Unexpected
 // commands fail so no missing/failed observation can silently become evidence.
 function runner(overrides={}){
@@ -72,6 +91,15 @@ test('reads actual target, index, document blobs and commit parent/tree using fi
  assert.equal(result.docsCommit.commit,sha('b'));assert.equal(result.docsCommit.parent,sha('d'));assert.equal(result.docsCommit.tree,sha('e'));
  assert.deepEqual(result.docsCommit.paths,['spec.md','plan.md']);assert.deepEqual(result.docsCommit.documents,documents);
  assert.ok(r.calls.length>0);assert.ok(r.calls.every(c=>!c.env||!Object.keys(c.env).some(k=>k.startsWith('GIT_'))));
+});
+test('approved document input accepts design kind',async()=>{
+ const approved=[{...documents[0],kind:'design'},documents[1]];
+ const {gitRunner}=runner();
+ const result=await api.readGitEvidence({target,documents:approved,gitRunner});
+ assert.deepEqual(result.docsCommit.documents,approved);
+ const invalid=runner();
+ await assert.rejects(api.readGitEvidence({target,documents:[{...approved[0],kind:'code'},approved[1]],gitRunner:invalid.gitRunner}),/Invalid approved document/);
+ assert.equal(invalid.calls.length,0);
 });
 for(const [name,overrides] of [
  ['missing document',{[`["show","${sha('b')}:spec.md"]`]:new Error('missing blob')}],
@@ -223,6 +251,20 @@ test('plan evidence: pending revision',realGit,async t=>{
  repo.write('Other revision\n');
  assert.equal((await repo.observe(document)).documents[0].status,'working_tree_changed');
 });
+test('plan evidence observes design documents like plans',realGit,async t=>{
+ const repo=planRepo(t);
+ const design={...planDocument,kind:'design'};
+ repo.write(approvedPlan);
+ assert.deepEqual((await repo.observe(design)).documents,[{path:design.path,kind:'design',status:'not_committed'}]);
+ repo.commit(approvedPlan);
+ const head=repo.git('rev-parse','HEAD').trim();
+ assert.deepEqual(await repo.observe(design),{head,documents:[{path:design.path,kind:'design',status:'ok'}]});
+ const pending='Revised design\n';
+ repo.write(pending);
+ assert.deepEqual((await repo.observe({...design,pendingSha256:hash(pending)})).documents,[{path:design.path,kind:'design',status:'pending'}]);
+ const invalid=await repo.observe({...design,kind:'code'});
+ assert.deepEqual(invalid.documents,[{path:design.path,kind:'code',status:'git_failed'}]);
+});
 test('working tree with CRLF-only change is working_tree_changed',realGit,async t=>{
  const repo=planRepo(t);
  repo.commit(approvedPlan);
@@ -243,6 +285,266 @@ test('directory at working-tree path is working_tree_changed',realGit,async t=>{
  fs.unlinkSync(repo.file);
  fs.mkdirSync(repo.file);
  assert.equal((await repo.observe()).documents[0].status,'working_tree_changed');
+});
+
+const revisionV1='# plan\n- [ ] T1\n- [ ] T2\n';
+const revisionV2='# plan\n- [ ] T1\n- [ ] T2 revised\n- [ ] T3 new\n';
+const revisionProgress=revisionV2.replace('[ ] T1','[x] T1');
+const observedTarget=repo=>({
+ realpath:repo.worktree,
+ gitCommonDir:path.join(repo.worktree,'.git'),
+ head:repo.git('rev-parse','HEAD').trim(),
+ branch:repo.git('symbolic-ref','--short','HEAD').trim(),
+});
+function writeRevisionCopy(gitCommonDir,bytes,name='plan.md.v2.md'){
+ const copyPath=path.join(gitCommonDir,'arc','handoff','s','plan-revisions',name);
+ fs.mkdirSync(path.dirname(copyPath),{recursive:true});
+ fs.writeFileSync(copyPath,bytes);
+ return copyPath;
+}
+
+test('revision copy path and name rules',()=>{
+ assert.equal(api.validRevisionName('plan.md.v2.md'),true);
+ assert.equal(api.validRevisionName('a'.repeat(250)+'.md'),true);
+ for(const name of ['../x.md','a..b.md','.x.md','x.txt','a/b.md','a'.repeat(251)+'.md']){
+  assert.equal(api.validRevisionName(name),false,name);
+ }
+ assert.equal(api.validRevisionSlug('2026-12-03-x'),true);
+ for(const slug of ['a/b','..'])assert.equal(api.validRevisionSlug(slug),false,slug);
+});
+
+test('approved copy reads only exact regular files inside plan-revisions',realGit,async t=>{
+ const repo=planRepo(t);
+ const {gitCommonDir}=observedTarget(repo);
+ const bytes=Buffer.from(revisionV2);
+ const copyPath=writeRevisionCopy(gitCommonDir,bytes);
+ const read=(file=copyPath,contentHash=hash(bytes))=>api.readApprovedCopy({gitCommonDir,copyPath:file,contentHash});
+ assert.deepEqual(await read(),{ok:true,bytes});
+ assert.deepEqual(await read(copyPath,hash(revisionV1)),{ok:false});
+ fs.unlinkSync(copyPath);
+ assert.deepEqual(await read(),{ok:false});
+
+ const directory=path.dirname(copyPath);
+ const shortPath=path.join(path.dirname(directory),'x.md');
+ const outsidePath=path.join(repo.worktree,'outside','arc','handoff','s','plan-revisions',path.basename(copyPath));
+ fs.writeFileSync(shortPath,bytes);
+ fs.mkdirSync(path.dirname(outsidePath),{recursive:true});
+ fs.writeFileSync(outsidePath,bytes);
+ assert.deepEqual(await read(shortPath),{ok:false});
+ assert.deepEqual(await read(outsidePath),{ok:false});
+ assert.deepEqual(await read(gitCommonDir+'/../'+path.relative(repo.worktree,outsidePath)),{ok:false});
+ assert.deepEqual(await read(directory+'/./'+path.basename(copyPath)),{ok:false});
+ fs.symlinkSync(shortPath,copyPath);
+ assert.deepEqual(await read(),{ok:false});
+ fs.unlinkSync(copyPath);
+ fs.rmdirSync(directory);
+ fs.symlinkSync(path.dirname(outsidePath),directory);
+ assert.deepEqual(await read(),{ok:false});
+ fs.unlinkSync(directory);
+ const invalid=Buffer.from([0xff]);
+ writeRevisionCopy(gitCommonDir,invalid);
+ assert.deepEqual(await read(copyPath,hash(invalid)),{ok:false});
+});
+
+test('assignment evidence observes revised documents regardless of current hash',realGit,async t=>{
+ const repo=planRepo(t);
+ const specPath=path.join(repo.worktree,'spec.md');
+ fs.writeFileSync(specPath,'spec');
+ repo.git('add','--','spec.md');
+ repo.commit(revisionV1);
+ const docsTarget=observedTarget(repo);
+ const docs=[
+  {kind:'plan',path:repo.file,gitPath:planDocument.path,contentHash:hash(revisionV1),commit:docsTarget.head,approvalRef:'plan'},
+  {kind:'spec',path:specPath,gitPath:'spec.md',contentHash:hash('spec'),commit:docsTarget.head,approvalRef:'spec'},
+ ];
+ const copyPath=writeRevisionCopy(docsTarget.gitCommonDir,revisionV2);
+ const revisions=[{gitPath:planDocument.path,contentHash:hash(revisionV2),copyPath}];
+ const observe=()=>api.readAssignmentGitEvidence({target:observedTarget(repo),documents:docs,revisions});
+ repo.write(revisionV2);
+ const [plan,spec]=(await observe()).documents;
+ assert.equal(plan.currentHash,hash(revisionV2));
+ assert.equal(plan.headHash,hash(revisionV1));
+ assert.deepEqual(plan.touchingCommits,[]);
+ assert.equal(plan.copyValid,true);
+ assert.equal(plan.progressOnly,true);
+ assert.equal(Object.hasOwn(spec,'copyValid'),false);
+
+ repo.commit(revisionProgress);
+ const committed=(await observe()).documents[0];
+ assert.deepEqual(committed.touchingCommits,[observedTarget(repo).head]);
+ assert.equal(committed.headHash,committed.currentHash);
+ assert.equal(committed.progressOnly,true);
+
+ repo.write(revisionV1);
+ const original=(await observe()).documents[0];
+ assert.equal(original.currentHash,hash(revisionV1));
+ assert.equal(original.headHash,hash(revisionProgress));
+ assert.equal(original.copyValid,true);
+ assert.equal(original.progressOnly,false);
+
+ fs.writeFileSync(copyPath,revisionV1);
+ repo.write(revisionProgress);
+ const tampered=(await observe()).documents[0];
+ assert.equal(tampered.copyValid,false);
+ assert.equal(tampered.progressOnly,false);
+});
+
+test('assignment evidence rejects restoring a line removed by the revision',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo),gitPath=planDocument.path;
+ const documents=[{kind:'plan',path:repo.file,gitPath,contentHash:hash(revisionV1),commit:target.head,approvalRef:'plan'}];
+ const copyPath=writeRevisionCopy(target.gitCommonDir,revisionV2);
+ const earlierPath=path.join(path.dirname(copyPath),'plan.md.v1x.md');
+ for(const [id,retiredCopies] of [
+  ['G-R1',[]],
+  ['G-R2',[{copyPath:earlierPath,contentHash:hash('x')}]],
+ ])await t.test(id,async()=>{
+  const revisions=[{gitPath,contentHash:hash(revisionV2),copyPath,retiredCopies}];
+  const observe=async bytes=>{
+   repo.write(bytes);
+   return (await api.readAssignmentGitEvidence({target,documents,revisions})).documents[0];
+  };
+  const restored=await observe(revisionProgress+'- [x] T2\n');
+  assert.equal(restored.copyValid,true);
+  assert.equal((await observe(revisionProgress+'note\n')).progressOnly,true);
+  assert.equal(restored.progressOnly,false);
+ });
+});
+
+test('G-R3: assignment evidence rejects restoring a line from a valid earlier revision copy',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo),gitPath=planDocument.path;
+ const documents=[{kind:'plan',path:repo.file,gitPath,contentHash:hash(revisionV1),commit:target.head,approvalRef:'plan'}];
+ const copyPath=writeRevisionCopy(target.gitCommonDir,revisionV2);
+ const retiredLine='- [ ] Intermediate task\n';
+ const earlierRevision=revisionV1+retiredLine;
+ const earlierPath=writeRevisionCopy(target.gitCommonDir,earlierRevision,'plan.md.v1x.md');
+ const retiredCopies=[{copyPath:earlierPath,contentHash:hash(earlierRevision)}];
+ const revision={gitPath,contentHash:hash(revisionV2),copyPath};
+ const observe=async approved=> (await api.readAssignmentGitEvidence({target,documents,revisions:[approved]})).documents[0];
+
+ repo.write(revisionProgress+retiredLine);
+ assert.equal((await observe(revision)).progressOnly,true);
+ const restored=await observe({...revision,retiredCopies});
+ assert.equal(restored.copyValid,true);
+ assert.equal(restored.progressOnly,false);
+ repo.write(revisionProgress+'note\n');
+ assert.equal((await observe({...revision,retiredCopies})).progressOnly,true);
+});
+
+test('assignment evidence without revisions keeps the previous shape',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo);
+ const documents=[{kind:'plan',path:repo.file,gitPath:planDocument.path,contentHash:hash(revisionV1),commit:target.head,approvalRef:'plan'}];
+ const legacy=await api.readGitEvidence({target,documents});
+ const expected={...legacy,documents:[{...legacy.documents[0],currentHash:hash(revisionV1)}]};
+ assert.deepEqual(await api.readAssignmentGitEvidence({target,documents}),expected);
+ assert.deepEqual(await api.readAssignmentGitEvidence({target,documents,revisions:[]}),expected);
+});
+
+test('commit evidence reports staged and committed approved documents',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo);
+ const gitPath=planDocument.path;
+ const copyPath=writeRevisionCopy(target.gitCommonDir,revisionV2);
+ const documents=[{gitPath,commit:target.head,approvedHash:hash(revisionV2),copyPath,originalHash:hash(revisionV1)}];
+ repo.write(revisionProgress);
+ repo.git('add','--',gitPath);
+ const legacy=await api.readGitEvidence({target});
+ assert.deepEqual(await api.readCooperativeCommitGitEvidence({target}),legacy);
+ assert.deepEqual(await api.readCooperativeCommitGitEvidence({target,documents:[]}),legacy);
+ const {indexDocuments}=await api.readCooperativeCommitGitEvidence({target,documents});
+ assert.deepEqual(indexDocuments,[{
+  gitPath,regular:true,stagedHash:hash(revisionProgress),headHash:hash(revisionV1),copyValid:true,progressOnly:true,
+ }]);
+ const original=[{...documents[0],approvedHash:hash(revisionV1),copyPath:null}];
+ const fromCommit=await api.readCooperativeCommitGitEvidence({target,documents:original});
+ assert.deepEqual(fromCommit.indexDocuments,[{...indexDocuments[0],progressOnly:false}]);
+ await assert.rejects(api.readCooperativeCommitGitEvidence({
+  target,documents:[{...original[0],approvedHash:hash(revisionV2)}],
+ }),{message:'Approved document hash mismatch'});
+
+ repo.git('commit','-qm','accept revision');
+ const advanced=observedTarget(repo);
+ const commit=advanced.head;
+ fs.unlinkSync(copyPath);
+ const committed=await api.readCooperativeCommitGitEvidence({target:advanced,commit,documents});
+ assert.deepEqual(committed.committedDocuments,[{gitPath,contentHash:hash(revisionProgress)}]);
+ assert.equal(Object.hasOwn(committed,'indexDocuments'),false);
+
+ repo.git('rm','--cached','--',gitPath);
+ const removed=await api.readCooperativeCommitGitEvidence({target:advanced,documents});
+ assert.deepEqual(removed.indexDocuments,[{
+  gitPath,regular:false,stagedHash:null,headHash:hash(revisionProgress),copyValid:false,progressOnly:false,
+ }]);
+});
+
+test('commit evidence rejects a staged line removed by the revision',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo),gitPath=planDocument.path;
+ const copyPath=writeRevisionCopy(target.gitCommonDir,revisionV2);
+ const document={gitPath,commit:target.head,approvedHash:hash(revisionV2),copyPath,originalHash:hash(revisionV1),retiredCopies:[]};
+ const observe=async (bytes,approved)=>{
+  repo.write(bytes);
+  repo.git('add','--',gitPath);
+  return (await api.readCooperativeCommitGitEvidence({target,documents:[approved]})).indexDocuments[0];
+ };
+ await t.test('C-R1',async()=>{
+  const staged=await observe(revisionV2+'- [ ] T2\n',document);
+  assert.equal(staged.copyValid,true);
+  assert.equal(staged.progressOnly,false);
+ });
+ await t.test('C-R2',async()=>{
+  const retiredCopies=[{copyPath:path.join(path.dirname(copyPath),'plan.md.v1x.md'),contentHash:hash('x')}];
+  const staged=await observe(revisionProgress,{...document,retiredCopies});
+  assert.equal(staged.copyValid,true);
+  assert.equal(staged.progressOnly,true);
+  await assert.rejects(observe(revisionProgress,{...document,retiredCopies,originalHash:hash('wrong')}),{message:'Approved document hash mismatch'});
+ });
+});
+
+test('C-R3: commit evidence rejects a staged line from a valid earlier revision copy',realGit,async t=>{
+ const repo=planRepo(t);
+ repo.commit(revisionV1);
+ const target=observedTarget(repo),gitPath=planDocument.path;
+ const copyPath=writeRevisionCopy(target.gitCommonDir,revisionV2);
+ const retiredLine='- [ ] Intermediate task\n';
+ const earlierRevision=revisionV1+retiredLine;
+ const earlierPath=writeRevisionCopy(target.gitCommonDir,earlierRevision,'plan.md.v1x.md');
+ const retiredCopies=[{copyPath:earlierPath,contentHash:hash(earlierRevision)}];
+ const document={gitPath,commit:target.head,approvedHash:hash(revisionV2),copyPath,originalHash:hash(revisionV1)};
+ const observe=async approved=> (await api.readCooperativeCommitGitEvidence({target,documents:[approved]})).indexDocuments[0];
+
+ repo.write(revisionProgress+retiredLine);
+ repo.git('add','--',gitPath);
+ assert.equal((await observe(document)).progressOnly,true);
+ const restored=await observe({...document,retiredCopies});
+ assert.equal(restored.copyValid,true);
+ assert.equal(restored.progressOnly,false);
+ repo.write(revisionProgress+'note\n');
+ repo.git('add','--',gitPath);
+ assert.equal((await observe({...document,retiredCopies})).progressOnly,true);
+});
+
+test('plan document evidence keeps the four R1 results',realGit,async t=>{
+ const repo=planRepo(t);
+ const status=async (approved,pending)=> (await repo.observe({
+  ...planDocument,approvedSha256:hash(approved),...(pending===undefined?{}:{pendingSha256:hash(pending)}),
+ })).documents[0].status;
+ repo.commit(revisionV1);
+ repo.write(revisionV2);
+ assert.equal(await status(revisionV1,revisionV2),'pending');
+ repo.commit(revisionProgress);
+ assert.equal(await status(revisionV2),'approved_not_found');
+ assert.equal(await status(revisionProgress),'ok');
+ assert.equal(await status(revisionV1),'not_progress_only');
+ repo.commit(revisionProgress.replace('[ ] T2','[x] T2'));
+ assert.equal(await status(revisionProgress),'ok');
 });
 
 const headQuery=['rev-parse','HEAD'];

@@ -37,10 +37,10 @@ test('external approval needs Orchestrator and stale or foreign actor results ca
  let state=JSON.parse(await fs.readFile(f.file));assert.equal(state.intents[0].status,'mismatch');assert.equal(state.results[0].data.remoteVerified,false);assert.ok(state.requests[0].request,'audit must preserve original safe request');
  assert.equal((await f.invoke('reconcile',{expectedRevision:0,intentId:p.requestId,result})).decision,'hold');state=JSON.parse(await fs.readFile(f.file));assert.equal(state.intents[0].status,'mismatch');
 });
-async function preparePlanOnlyAssignment(f){
+async function prepareDocumentAssignment(f,kinds){
  const {cwd}=f.args;
- const documents=[{kind:'plan',path:path.join(cwd,'plan.md'),gitPath:'plan.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}];
- f.args.readGit=async()=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:['plan.md'],documents}});
+ const documents=kinds.map(kind=>({kind,path:path.join(cwd,kind+'.md'),gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}));
+ f.args.readGit=async()=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:documents.map(d=>d.gitPath),documents}});
  f.args.readChanges=async()=>({tasks:{T1:hash},final:hash});
  const approval=await f.invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});
  assert.equal(approval.decision,'allow',approval.reason);
@@ -50,17 +50,23 @@ async function preparePlanOnlyAssignment(f){
  assert.equal(registered.decision,'allow',registered.reason);
  return f.invoke('prepare',{operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'synthetic:assignment'}});
 }
-test('declared planned plan-only workflow reaches assignment through command path',async t=>{
+test('declared planned design and plan workflow reaches assignment through command path',async t=>{
  const f=await setup(t,{planningDepth:'Planned'});
- const assigned=await preparePlanOnlyAssignment(f);
+ const assigned=await prepareDocumentAssignment(f,['design','plan']);
  assert.equal(assigned.decision,'allow',assigned.reason);
  assert.deepEqual(assigned.ruleIds,['cooperative.assignment-prepared']);
  const status=await runCooperativeCommand({...f.args,command:'status'});
  assert.equal(status.state.planningDepth,'Planned');
 });
+test('declared planned plan-only workflow is held at documents',async t=>{
+ const f=await setup(t,{planningDepth:'Planned'});
+ const assigned=await prepareDocumentAssignment(f,['plan']);
+ assert.equal(assigned.decision,'hold');
+ assert.deepEqual(assigned.ruleIds,['cooperative.documents']);
+});
 test('undeclared plan-only workflow is held at documents',async t=>{
  const f=await setup(t);
- const assigned=await preparePlanOnlyAssignment(f);
+ const assigned=await prepareDocumentAssignment(f,['plan']);
  assert.equal(assigned.decision,'hold');
  assert.ok(assigned.ruleIds.includes('cooperative.documents'));
 });
@@ -104,6 +110,40 @@ for(const count of [1,2])test(`scope change resolves only with renewed approval 
  const f=await setup(t),cwd=f.args.cwd,descriptor={executable:'/usr/bin/true',args:[],cwd,env:{},outputs:[]};f.args.readChanges=async()=>({tasks:{T1:hash},final:hash});
  const documents=['spec','plan'].map(kind=>({kind,path:path.join(cwd,kind+'.md'),gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}));f.args.readGit=async()=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:documents.map(d=>d.gitPath),documents}});
  const approve=()=>f.invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});const task={id:'T1',paths:[path.join(cwd,'app')],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};const contract=()=>f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task',data:{kind:'task',task}}});await approve();await contract();await f.invoke('record',{evidence:{kind:'scope',messageRef:'expanded',data:{paths:[cwd],affectedTaskIds:['T1']}}});assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,'hold');if(count===2)await f.invoke('record',{evidence:{kind:'scope',messageRef:'expanded-again',data:{paths:[cwd],affectedTaskIds:['T1']}}});task.scopeVersion=count;assert.equal((await contract()).decision,'hold');await approve();assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,'hold');assert.equal((await contract()).decision,'allow');const status=await runCooperativeCommand({...f.args,command:'status'});assert.equal(status.decision,'allow');const marker=status.state.unresolved.find(u=>u.kind==='scope-changed');assert.ok(marker.resolvedBy);assert.deepEqual(marker.resolutionEvidence.taskIds,['T1']);
+});
+
+test('scope change marker skips completed tasks for empty and new-ID lists',async t=>{
+ for(const affectedTaskIds of [['T2'],[],['T1']]){
+  const f=await setup(t),cwd=f.args.cwd,descriptor={executable:'/usr/bin/true',args:[],cwd,env:{},outputs:[]};
+  f.args.readChanges=async()=>({tasks:{T1:hash,T2:hash},final:hash});
+  const documents=['spec','plan'].map(kind=>({kind,path:path.join(cwd,kind+'.md'),gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}));
+  f.args.readGit=async({documents})=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:documents.map(d=>d.gitPath),documents}});
+  const approve=(messageRef,n,affectedTaskIds)=>f.invoke('record',{evidence:{kind:'approval',messageRef,data:{approvalVersion:n,documentVersion:n,affectedTaskIds,documents:documents.map(d=>({...d,approvalRef:messageRef}))}}});
+  const task={id:'T1',paths:[path.join(cwd,'app')],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
+  const contract=task=>f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task:'+task.id,data:{kind:'task',task}}});
+  assert.equal((await approve('approved',1,['T1'])).decision,'allow');
+  assert.equal((await contract(task)).decision,'allow');
+  let state=JSON.parse(await fs.readFile(f.file));
+  state.tasks[0].status='committed';
+  state.commits.push({commit:'d'.repeat(40),paths:['app'],observationSource:'local-git',requestId:'commit1',acceptanceId:'accept1',taskId:'T1',postCommitFingerprint:hash,source:'operator-attested'});
+  state.intents.push({operation:'commit',requestId:'commit1',taskId:'T1',status:'succeeded',fingerprint:hash,source:'operator-attested'});
+  state.acceptances.push({id:'accept1',taskId:'T1',approval:structuredClone(state.records.find(r=>r.kind==='approval')),source:'operator-attested'});
+  await fs.writeFile(f.file,JSON.stringify(state));
+  const scope=await f.invoke('record',{evidence:{kind:'scope',messageRef:'expanded',data:{paths:[cwd],affectedTaskIds:['T2']}}});
+  assert.equal(scope.decision,'allow',scope.reason);
+  if(affectedTaskIds[0]!=='T2'){
+   state=JSON.parse(await fs.readFile(f.file));
+   state.unresolved.find(u=>u.kind==='scope-changed').affectedTaskIds=affectedTaskIds;
+   await fs.writeFile(f.file,JSON.stringify(state));
+  }
+  assert.equal((await approve('renewed',2,['T2'])).decision,'allow');
+  const result=await contract({...task,id:'T2',approvalRef:'renewed',approvalVersion:2,documentVersion:2,scopeVersion:1});
+  assert.equal(result.decision,'allow',result.reason);
+  state=JSON.parse(await fs.readFile(f.file));
+  const marker=state.unresolved.find(u=>u.kind==='scope-changed');
+  assert.equal(marker.resolvedBy,affectedTaskIds[0]==='T1'?undefined:result.requestId,JSON.stringify(affectedTaskIds));
+  if(marker.resolvedBy)assert.deepEqual(marker.resolutionEvidence.taskIds,['T2']);
+ }
 });
 
 test('external result observes checkout HEAD and branch drift before recording success',async t=>{

@@ -276,10 +276,10 @@ TTY에서 색상이 켜져 있으면 watch는 AGENT와 PROMPT 메시지의 Markd
 | L2 Direct | F1–F8이 모두 입증됨. U1–U5 변경 단위 하나(F2)와 낮은 위험(F4) 포함 | Orchestrator가 직접 수정 |
 | L3 Small | U1–U5와 검증 경로 하나이며, 열린 결정, 의존 단계, 컴포넌트 간 공유 상태, 수명 주기·통합 순서 문제가 없음. 동작 변경도 해당될 수 있음. 보안, 권한, 공개 인터페이스, 데이터 손실, 마이그레이션은 제외 | 브리핑 동의로 범위 승인 → 새 Implementer가 TDD로 수행 → 새 Tester. 위험도에 따라 Reviewer 추가 |
 | L4 Scoped | 열린 결정이나 Small에서 제외되는 영역(보안·권한, 데이터 손실)만이 Small을 막음. 결정 후 U1, U4, U5와 검증 경로 하나가 성립하고, L5·L6 진입 조건이 해당되지 않음 | Architect가 짧은 설계 작성 → 설계 승인 → Implementer |
-| L5 Planned | 의존 단계, 컴포넌트 간 통합이나 공유 상태, 수명 주기·통합 순서 문제, 또는 여러 검증 경로가 있고, A1·A2 모두 해당되지 않음 | 짧은 설계 → plan → plan 승인 |
+| L5 Planned | 의존 단계, 컴포넌트 간 통합이나 공유 상태, 수명 주기·통합 순서 문제, 또는 여러 검증 경로가 있고, A1·A2 모두 해당되지 않음 | 짧은 설계 → plan → plan 승인, 설계를 plan과 함께 커밋 |
 | L6 Architectural | A1 또는 A2 해당 | 시작 확인 → spec → spec 승인 → plan → plan 승인 |
 
-런타임 `planningDepth` 값은 `Planned`(L5) 또는 `Architectural`(L6)입니다. 레거시 값 `Bounded`로 저장된 워크플로 상태는 `Planned`로 읽습니다.
+런타임 `planningDepth` 값은 `Planned`(L5) 또는 `Architectural`(L6)입니다. 레거시 값 `Bounded`로 저장된 워크플로 상태는 `Planned`로 읽습니다. `Planned` 문서 커밋에는 승인된 설계와 plan이 함께 들어갑니다. plan만 있는 `Planned` 문서 세트로 저장된 워크플로는 업그레이드 후 hold될 수 있으므로(bridge `planRef`와 새 planning 단계는 설계와 plan을 요구) 새 워크플로를 시작합니다.
 모든 조건을 만족하는 난이도가 없으면 L5 Planned입니다.
 
 Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성 plan을 작성합니다. 첫 필수 문서를 작성하기 전에 소스와 명시적인 대상 선택을 확인합니다. 리뷰를 위해 저장하기 전에 대상을 준비합니다. 구현을 인계하기 전에 승인된 문서, 문서 커밋, 실제 작업 공간을 확인합니다. 대상에는 현재 체크아웃, 새 작업 브랜치, 각 플랫폼의 관리 worktree가 있습니다.
@@ -420,7 +420,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 
 형식이 유효한 요청이라도 해당하는 모든 게이트가 `pass` 또는 `conditional`일 때만 허용됩니다. `held`, `unmeasured`, 필수 사전 확인 실패는 `permission_scope_unverified`입니다. 조건부 허용의 범위는 결과의 `toolAccess.conditions`에 기록됩니다. `network.full`과 Playwright 서비스 ID는 계약에 있지만 현재 게이트에 의해 보류됩니다.
 
-Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Planned` 또는 `Architectural`에는 `{depth, approvalRef, documents}`를 쓰고, 문서마다 `kind`, worktree 상대 `path`, 커밋된 승인본 내용의 해시인 `approvedSha256`을 적습니다. 승인된 pending revision이 있으면 `pendingSha256`을 추가합니다. `Direct`, `Small`, `Scoped`, `Spike`에는 `{depth, omissionReason}`을 씁니다. Tester는 `mode`로 `task`, `final`, `baseline` 중 하나를 전달해야 합니다. Planned 또는 Architectural 워크플로의 Reviewer는 마지막 Implementer가 끝난 뒤 만들어진 final 모드 Tester가 완료될 때까지 hold됩니다. 단, final 리뷰의 correction loop 중에 배정하는 Reviewer는 예외입니다. 필수 키를 빠뜨리거나 두 키 중 하나를 지정된 역할 이외에 전달하면 `invalid_request`입니다. 업그레이드 시 이미 진행 중인 워크플로에서도 다음 Implementer 또는 Tester 배정부터 이 입력이 필요합니다.
+Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Planned` 또는 `Architectural`에는 `{depth, approvalRef, documents}`를 쓰고, 문서마다 `kind`, worktree 상대 `path`, 커밋된 승인본 내용의 해시인 `approvedSha256`을 적습니다. `Planned` 문서는 `design`과 `plan`, `Architectural` 문서는 `spec`과 `plan`입니다. 승인된 pending revision이 있으면 `pendingSha256`을 추가합니다. `Direct`, `Small`, `Scoped`, `Spike`에는 `{depth, omissionReason}`을 씁니다. Tester는 `mode`로 `task`, `final`, `baseline` 중 하나를 전달해야 합니다. Planned 또는 Architectural 워크플로의 Reviewer는 마지막 Implementer가 끝난 뒤 만들어진 final 모드 Tester가 완료될 때까지 hold됩니다. 단, final 리뷰의 correction loop 중에 배정하는 Reviewer는 예외입니다. 필수 키를 빠뜨리거나 두 키 중 하나를 지정된 역할 이외에 전달하면 `invalid_request`입니다. 업그레이드 시 이미 진행 중인 워크플로에서도 다음 Implementer 또는 Tester 배정부터 이 입력이 필요합니다.
 
 `prepare-dispatch`와 `resume`은 워크플로 전체의 비종료 native 및 bridge 배정을 합산합니다. 집계 전에 시작 기록이 없고 `updatedAt`이 24시간 이상 지난 `reserved` lease를 자동으로 취소하고, 취소 결과를 `autoCancelled`에 표시합니다. 기존 v1–v3 lease는 계속 읽을 수 있으며 정리할 때 원래 버전을 유지합니다.
 

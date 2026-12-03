@@ -17,7 +17,7 @@ function packages(version = '0.4.1') {
   return {pkg, lock: {...pkg, packages: {'': {...pkg}}}};
 }
 function pull(overrides = {}) {
-  return {number: 70, merged_at: '2026-11-17T00:00:00Z', base: {ref: 'master'}, merge_commit_sha: sha, labels: [], ...overrides};
+  return {number: 70, merged_at: '2026-11-17T00:00:00Z', base: {ref: 'master'}, merge_commit_sha: sha, labels: [{name: 'release:patch'}], ...overrides};
 }
 function fixture({version = '0.4.1', previous = '0.4.1', pulls = [pull()], metadata = registry(), registryStatus = 200, pullsStatus = 200} = {}) {
   const calls = [];
@@ -58,12 +58,14 @@ test('nextVersion increments only the selected component', () => {
   for (const [current, kind, expected] of [['0.4.1', 'patch', '0.4.2'], ['0.4.1', 'minor', '0.5.0'], ['0.4.1', 'major', '1.0.0'], ['1.2.3', 'major', '2.0.0']]) assert.equal(api.nextVersion(current, kind), expected);
   assert.throws(() => api.nextVersion('0.4.1', 'prerelease'));
 });
+test('release labels are the frozen major, minor and patch list', () => {
+  assert.deepEqual(api.RELEASE_LABELS, ['release:major', 'release:minor', 'release:patch']);
+  assert.ok(Object.isFrozen(api.RELEASE_LABELS));
+});
 test('release labels select patch, minor, major or skip without exposing arbitrary labels', () => {
   ready('decideBump');
-  for (const [labels, expected] of [[[], {mode: 'bump', bump: 'patch'}], [['bug'], {mode: 'bump', bump: 'patch'}], [['release:minor'], {mode: 'bump', bump: 'minor'}], [['release:major'], {mode: 'bump', bump: 'major'}], [['release:skip'], {mode: 'skip'}], [['release:minor', 'release:minor'], {mode: 'bump', bump: 'minor'}]]) assert.deepEqual(api.decideBump(labels), expected);
-  for (const labels of [['release:minor', 'release:major'], ['release:skip', 'release:minor']]) assert.throws(() => api.decideBump(labels), error => {
-    assert.match(error.message, /Multiple release labels/); assert.match(error.message, /fix labels and Re-run/); return true;
-  });
+  for (const [labels, expected] of [[[], {mode: 'skip'}], [['bug'], {mode: 'skip'}], [['release:skip'], {mode: 'skip'}], [['release:patch'], {mode: 'bump', bump: 'patch'}], [['release:minor'], {mode: 'bump', bump: 'minor'}], [['release:major'], {mode: 'bump', bump: 'major'}], [['release:skip', 'release:patch'], {mode: 'bump', bump: 'patch'}], [['release:minor', 'release:minor'], {mode: 'bump', bump: 'minor'}]]) assert.deepEqual(api.decideBump(labels), expected);
+  for (const labels of [['release:minor', 'release:major'], ['release:patch', 'release:minor']]) assert.throws(() => api.decideBump(labels), {message: 'Multiple release labels; fix labels and Re-run.'});
 });
 test('only a bot author and an exact version message suppress recursive release', () => {
   ready('isReleaseCommit');
@@ -94,15 +96,18 @@ test('unchanged version without a matching PR skips without registry requests', 
   ready('planRelease'); const f = fixture({pulls: []});
   assert.deepEqual(await api.planRelease(f.ctx), skip); assert.deepEqual(f.calls.map(call => call.url), [pullsUrl]);
 });
-test('eligible PR without release labels defaults to a patch bump with authenticated lookup', async () => {
+test('eligible PR without a release label skips without a registry request', async () => {
+  ready('planRelease'); const f = fixture({pulls: [pull({labels: []})]});
+  assert.deepEqual(await api.planRelease(f.ctx), skip); assert.deepEqual(f.calls.map(call => call.url), [pullsUrl]);
+});
+test('eligible PR with a patch label plans a patch bump with authenticated lookup', async () => {
   ready('planRelease'); const f = fixture(); assert.deepEqual(await api.planRelease(f.ctx), bump);
   assert.deepEqual(f.calls.map(call => call.url), [pullsUrl, registryUrl]);
   assert.deepEqual(f.calls[0].options.headers, {Authorization: 'Bearer test-token', Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'});
   for (const call of f.calls) assert.ok(call.options.signal instanceof AbortSignal);
 });
-test('skip label avoids registry lookup and major bump promotes 0.x to 1.0.0', async () => {
-  ready('planRelease'); const f = fixture({pulls: [pull({labels: [{name: 'release:skip'}]})]});
-  assert.deepEqual(await api.planRelease(f.ctx), skip); assert.deepEqual(f.calls.map(call => call.url), [pullsUrl]);
+test('major bump promotes 0.x to 1.0.0', async () => {
+  ready('planRelease');
   assert.deepEqual(await api.planRelease(fixture({pulls: [pull({labels: [{name: 'release:major'}]})]}).ctx), {...bump, bump: 'major', version: '1.0.0'});
 });
 for (const [name, setup, message] of [
@@ -280,8 +285,8 @@ test('direct-pushed merge commits with no eligible PR skip without waiting or re
   assert.deepEqual(f.waits, []);
   assert.deepEqual(f.calls.map(call => call.url), [pullsUrl]);
 });
-test('merge PR lookup retries when results contain only ineligible PRs', async () => {
-  const f = delayedPullFixture([[pull({merge_commit_sha: before})], [pull({merged_at: null})], [pull({base: {ref: 'develop'}})], [pull({labels: [{name: 'release:skip'}]})]]);
+test('merge PR lookup retries past ineligible PRs and skips an eligible PR without a release label', async () => {
+  const f = delayedPullFixture([[pull({merge_commit_sha: before})], [pull({merged_at: null})], [pull({base: {ref: 'develop'}})], [pull({labels: []})]]);
   assert.deepEqual(await api.planRelease(f.ctx), skip);
   assert.deepEqual(f.waits, [5000, 10000, 20000]);
   assert.deepEqual(f.calls.map(call => call.url), Array(4).fill(pullsUrl));
@@ -460,7 +465,7 @@ test('main rejects unsupported events without reads or outputs', async () => {
 });
 
 for (const [name, options, env, expected] of [
-  ['push bump', {pulls: [pull({title: 'UNTRUSTED_TITLE\nmode=manual', labels: [{name: 'UNTRUSTED_LABEL\nversion=9.9.9'}]})]}, {}, 'mode=bump\nbump=patch\nversion=0.4.2\npr=70\n'],
+  ['push bump', {pulls: [pull({title: 'UNTRUSTED_TITLE\nmode=manual', labels: [{name: 'release:patch'}, {name: 'UNTRUSTED_LABEL\nversion=9.9.9'}]})]}, {}, 'mode=bump\nbump=patch\nversion=0.4.2\npr=70\n'],
   ['push manual', {version: '0.4.2'}, {}, 'mode=manual\nbump=\nversion=0.4.2\npr=\n'],
   ['push skip', {pulls: []}, {}, 'mode=skip\nbump=\nversion=\npr=\n'],
   ['master publish-current', {version: '0.4.2'}, {GITHUB_EVENT_NAME: 'workflow_dispatch', RELEASE_ACTION: 'publish-current'}, 'mode=publish-current\nbump=\nversion=0.4.2\npr=\n'],

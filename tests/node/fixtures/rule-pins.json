@@ -433,7 +433,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the plan approval that covers the current spec, including any attached spec diff, and every plan, and spec approval alone permits none; after plan approval, record the spec and every plan in one planning-document commit. Planned work commits its approved plans in one planning-document commit. Plan-less paths commit their own approved document set.",
+      "text": "Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the plan approval that covers the current spec, including any attached spec diff, and every plan, and spec approval alone permits none; after plan approval, record the spec and every plan in one planning-document commit. Planned work commits its approved short design and plans in one planning-document commit. Plan-less paths commit their own approved document set.",
       "origin": [
         "tests/node/instruction-layout.test.mjs:126",
         "tests/test_arc_policy.py:1721"
@@ -3470,7 +3470,7 @@
         "codex",
         "claude"
       ],
-      "text": "Complete means every required document written and approved (Architectural: spec approval, then plan approval covering the current spec, including any attached spec diff, and every plan; Planned: plan approval) and no unresolved decision requiring another document.",
+      "text": "Complete means every required document written and approved (Architectural: spec approval, then plan approval covering the current spec, including any attached spec diff, and every plan; Planned: design approval, then plan approval covering the current design and every plan) and no unresolved decision requiring another document.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:103",
         "tests/node/fixtures/instruction-contracts.json:222"
@@ -9647,7 +9647,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Approve design and all required plans; no spec. Draft the first required plan before target preparation; complete set before batch/handoff",
+      "text": "Approve design and all required plans; no spec; commit the design with the plans. Draft the first required plan before target preparation; complete set before batch/handoff",
       "origin": [
         "tests/test_arc_policy.py:1677",
         "tests/test_arc_policy.py:694"
@@ -9709,7 +9709,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Support is `plan` mode with the Architectural spec+plan or Planned plan-only set, not no-plan/omission.",
+      "text": "Support is `plan` mode with the Architectural spec+plan or Planned design+plan set, not no-plan/omission.",
       "origin": [
         "tests/test_arc_policy.py:1735"
       ]
@@ -9724,7 +9724,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Verify the approved planning-document docs-only commit (Architectural spec/plan; Planned plan)",
+      "text": "Verify the approved planning-document docs-only commit (Architectural spec/plan; Planned design/plan)",
       "origin": [
         "tests/test_arc_policy.py:1733"
       ]
@@ -9739,7 +9739,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`documents` is exactly the prepared document set (spec/plan for Architectural, plan for Planned) with ",
+      "text": "`documents` is exactly the prepared document set (spec/plan for Architectural, design/plan for Planned) with ",
       "origin": [
         "tests/test_arc_policy.py:1734"
       ]
@@ -9754,7 +9754,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Document staging/commit also verifies the full set, applicable approvals (Architectural spec approval and plan approval; Planned plan approval)/versions/dependencies and actual index.",
+      "text": "Document staging/commit also verifies the full set, applicable approvals (Architectural spec approval and plan approval; Planned design approval and plan approval)/versions/dependencies and actual index.",
       "origin": [
         "tests/test_arc_policy.py:1720"
       ]
@@ -13436,7 +13436,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`Planned` for Planned (plan-only) work",
+      "text": "`Planned` for Planned (design and plan) work",
       "origin": [
         "shared/skill/references/planning-common.md:280"
       ]
@@ -13451,7 +13451,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Planned plans",
+      "text": "Planned design and plans",
       "origin": [
         "shared/skill/references/planning-common.md:282"
       ]
@@ -13541,7 +13541,7 @@
         "gemini",
         "grok"
       ],
-      "text": "| L4 Scoped | Approve short design; record omission conditions. Complete approvals, target choice, actual docs or valid absence, then handoff |",
+      "text": "| L4 Scoped | Approve short design; no plan; record plan-omission conditions. Complete approvals, target choice, actual docs or valid absence, then handoff |",
       "origin": [
         "shared/skill/references/planning-common.md:227–234"
       ]
@@ -13556,7 +13556,7 @@
         "gemini",
         "grok"
       ],
-      "text": "| L5 Planned | Approve design and all required plans; no spec. Draft the first required plan before target preparation; complete set before batch/handoff |",
+      "text": "| L5 Planned | Approve design and all required plans; no spec; commit the design with the plans. Draft the first required plan before target preparation; complete set before batch/handoff |",
       "origin": [
         "shared/skill/references/planning-common.md:227–234"
       ]
