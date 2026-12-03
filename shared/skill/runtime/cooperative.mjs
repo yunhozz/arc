@@ -147,19 +147,17 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
    const {data}=input.evidence,{documents,documentRevision}=data;
    decision=evaluateRevisionImpact({state,data})??decision;
    if(decision.decision==='allow'){
-    let revisionGit;
+    let revisionGit,revisionGitError;
     try{
      const next={...state,records:[...state.records,{...input.evidence,requestId:input.requestId,revision:state.revision+1,targetVersion:state.targetVersion}]};
      const revisions=hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state))?lineageRevisions(documentLineage({state:next,documents})):[];
      revisionGit=await readGit({target:currentTarget,documents,revisions});
-    }catch(error){decision={decision:'hold',ruleIds:['cooperative.documents'],reason:error.message};}
-    if(decision.decision==='allow'){
-     const copies=await Promise.all(documentRevision.documents.map(async({gitPath,copyPath,contentHash})=>{
-      const {ok}=await readCopy({gitCommonDir:currentTarget.gitCommonDir,copyPath,contentHash});
-      return {gitPath,ok};
-     }));
-     decision=evaluateDocumentRevisionApproval({state,request:input,git:revisionGit,copies})??decision;
-    }
+    }catch(error){revisionGitError=error.message;}
+    const copies=revisionGitError===undefined?await Promise.all(documentRevision.documents.map(async({gitPath,copyPath,contentHash})=>{
+     const {ok}=await readCopy({gitCommonDir:currentTarget.gitCommonDir,copyPath,contentHash});
+     return {gitPath,ok};
+    })):[];
+    decision=evaluateDocumentRevisionApproval({state,request:input,git:revisionGit,gitError:revisionGitError,copies})??decision;
    }
   }
   if(command==='record'&&input.evidence.kind==='target-preparation'){

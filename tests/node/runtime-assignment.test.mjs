@@ -382,6 +382,28 @@ test('lineage ignores approvals of other documents',()=>{
  assert.deepEqual(lineage.approvals,state.records.slice(0,2));
  assert.deepEqual(api.lineageRevisions(lineage),[{gitPath:'plan.md',contentHash:V2,copyPath:COPY}]);
 });
+test('revision approval R1 precedes a Git observation error',()=>{
+ const {state}=laterFixture();
+ const evidence=revisionRecord('r2',2,{hash:V2,affected:['T2']});
+ const request={actor:{id:'worker',role:'implementer'},evidence};
+ const result=api.evaluateDocumentRevisionApproval({state,request,git:undefined,gitError:'Git observation failed',copies:[]});
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.approval']);
+ assert.equal(result.reason,'Document revision requires a new Orchestrator approval statement and higher versions');
+});
+test('Git observation error holds documents after R1 passes',()=>{
+ const {state}=laterFixture();
+ const evidence=revisionRecord('r2',2,{hash:V2,affected:['T2']});
+ const request={actor:evidence.actor,evidence};
+ const evaluate=()=>api.evaluateDocumentRevisionApproval({state,request,git:undefined,gitError:'Git observation failed',copies:[]});
+ for(const approvalRef of [evidence.messageRef,'approved']){
+  evidence.data.documents[0].approvalRef=approvalRef;
+  const result=evaluate();
+  assert.equal(result.decision,'hold');
+  assert.deepEqual(result.ruleIds,['cooperative.documents']);
+  assert.equal(result.reason,'Git observation failed');
+ }
+});
 function declaredDocumentSet(depth,kinds){
  const f=fixture();
  if(depth!==undefined)f.state.planningDepth=depth;

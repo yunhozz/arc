@@ -635,6 +635,13 @@ test('document revision holds preserve evidence',async t=>{
  const r1='Document revision requires a new Orchestrator approval statement and higher versions';
  const r2='Document revision requires the original documents of a prior approval';
  const r3='Document revision must change documents of the approved set';
+ const gitException=(_,options)=>{
+  options.copyCalls=0;
+  options.observers={
+   readGit:async()=>{throw Error('Git observation failed');},
+   readCopy:async()=>{options.copyCalls++;return {ok:true};},
+  };
+ };
  const cases=[
   ['same message', 'cooperative.approval',r1,(f,o)=>{o.messageRef='a1';}],
   ['same versions','cooperative.approval',r1,f=>{f.data.approvalVersion=f.data.documentVersion=1;}],
@@ -642,7 +649,8 @@ test('document revision holds preserve evidence',async t=>{
   ['different original commit','cooperative.documents',r2,f=>{f.data.documents[1].commit='d'.repeat(40);}],
   ['approval ref mismatch','cooperative.documents',r2,f=>{f.data.documents[1].approvalRef='a1';}],
   ['docs commit observation mismatch','cooperative.documents',r2,f=>{f.git.docsCommit.commit='d'.repeat(40);}],
-  ['Git exception','cooperative.documents','Git observation failed',(f,o)=>{o.observers={readGit:async()=>{throw Error('Git observation failed');}};}],
+  ['Git exception before R1','cooperative.approval',r1,(f,o)=>{o.messageRef='a1';gitException(f,o);}],
+  ['Git exception','cooperative.documents','Git observation failed',gitException],
   ['unchanged approved hash','cooperative.documents',r3,f=>{f.data.documentRevision.documents[0].contentHash=f.originalPlanHash;}],
   ['unknown revision path','cooperative.documents',r3,f=>{f.data.documentRevision.documents[0].gitPath='x.md';}],
   ['invalid copy','cooperative.documents','Approved revision copy is missing or does not match its approved hash',(f,o)=>{o.observers={readCopy:async()=>({ok:false})};}],
@@ -671,6 +679,7 @@ test('document revision holds preserve evidence',async t=>{
    for(const key of ['tasks','checks','acceptances','commits','records'])assert.deepEqual(after[key],f.state[key],key);
    assert.equal(after.revision,f.state.revision+1);
    assert.equal(after.audit.length,f.state.audit.length+1);
+   if(options.copyCalls!==undefined)assert.equal(options.copyCalls,0);
   });
  }
 });
