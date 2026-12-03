@@ -56,6 +56,9 @@ const planGate = {
     {kind: 'plan', path: 'docs/p.md', approvedSha256, pendingSha256, status: 'pending'},
   ],
 };
+const [specDoc, planDoc] = planGate.documents;
+const designDoc = {...specDoc, kind: 'design', path: 'docs/d.md'};
+const planLease = gate => lease('v4-plan', {...v4, role: 'arc_implementer', gate: {...planGate, ...gate}});
 
 test('v4 lease with plan gate validates and round-trips', async t => {
   const home = await tmp(t);
@@ -64,11 +67,25 @@ test('v4 lease with plan gate validates and round-trips', async t => {
   assert.deepEqual(await readLease(home, value.dispatchId), value);
 });
 
+test('v4 Planned design and plan gate validates and round-trips', async t => {
+  const home = await tmp(t);
+  const value = planLease({depth: 'Planned', documents: [designDoc, planDoc]});
+  assert.deepEqual(await createLease(home, value), value);
+  assert.deepEqual(await readLease(home, value.dispatchId), value);
+  assert.doesNotThrow(() => validateLease(planLease({depth: 'Planned', documents: [designDoc, planDoc, {...planDoc, path: 'docs/p2.md'}]})));
+});
+
+test('legacy Planned plan-only gate still validates', async t => {
+  const home = await tmp(t);
+  const value = planLease({depth: 'Planned', documents: [planDoc]});
+  assert.doesNotThrow(() => validateLease(value));
+  assert.deepEqual(await createLease(home, value), value);
+  assert.deepEqual(await readLease(home, value.dispatchId), value);
+});
+
 test('v4 rejects wrong keys or gate', async t => {
   const valid = lease('v4-tester', v4);
   const {gate, ...missingGate} = valid;
-  const planLease = gate => lease('v4-plan', {...v4, role: 'arc_implementer', gate: {...planGate, ...gate}});
-  const [specDoc, planDoc] = planGate.documents;
   const cases = [
     ['missing gate', missingGate, /Invalid lease keys/],
     ['extra lease key', {...valid, extra: true}, /Invalid lease keys/],
@@ -76,6 +93,8 @@ test('v4 rejects wrong keys or gate', async t => {
     ['planner with non-null gate', {...valid, role: 'arc_planner'}],
     ['unsupported tester mode', {...valid, gate: {...gate, mode: 'full'}}],
     ['Planned with spec', planLease({depth: 'Planned'})],
+    ['Architectural with design', planLease({documents: [specDoc, planDoc, designDoc]})],
+    ['Planned design only', planLease({depth: 'Planned', documents: [designDoc]})],
     ['17 documents', planLease({documents: [specDoc, ...Array.from({length: 16}, (_, index) => ({...planDoc, path: `docs/p${index}.md`}))]})],
     ['duplicate paths', planLease({documents: [specDoc, {...planDoc, path: specDoc.path}]})],
     ['missing pending hash', planLease({documents: [specDoc, {...planDoc, pendingSha256: null}]})],

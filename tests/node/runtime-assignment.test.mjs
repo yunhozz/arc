@@ -382,31 +382,38 @@ test('lineage ignores approvals of other documents',()=>{
  assert.deepEqual(lineage.approvals,state.records.slice(0,2));
  assert.deepEqual(api.lineageRevisions(lineage),[{gitPath:'plan.md',contentHash:V2,copyPath:COPY}]);
 });
-function preparedDocumentSet(depth,kinds){
- const f=fixture();
- const git=f.observations.git,documents=f.request.arguments.documents;
- f.state.targetIntents=[{id:'intent',depth,documents:(depth==='Planned'?['plan']:['spec','plan']).map(kind=>({kind,path:kind+'.md'}))}];
- f.state.targetTransitions=[{intentId:'intent',targetVersion:f.state.targetVersion}];
- if(kinds.length===1){
-  documents.shift();git.documents.shift();git.docsCommit.paths.shift();
- }
- return f;
-}
 function declaredDocumentSet(depth,kinds){
  const f=fixture();
  if(depth!==undefined)f.state.planningDepth=depth;
- if(kinds.length===1){
-  const git=f.observations.git;
-  f.request.arguments.documents.shift();
-  git.documents.shift();
-  git.docsCommit.paths.shift();
- }
+ const git=f.observations.git;
+ const pick=documents=>kinds.map(kind=>{
+  const original=documents.find(d=>d.kind===(kind==='design'?'spec':kind));
+  return kind==='design'?{...original,kind,path:'/workspace/design.md',gitPath:'design.md'}:original;
+ });
+ const documents=pick(f.request.arguments.documents);
+ f.request.arguments.documents=documents;
+ f.state.records[0].data.documents=documents;
+ git.documents=pick(git.documents);
+ git.docsCommit.documents=documents;
+ git.docsCommit.paths=documents.map(d=>d.gitPath);
  return f;
 }
-test('declared planned plan-only set is assignable without target intent',()=>{
- const result=prepare(declaredDocumentSet('Planned',['plan']));
+function preparedDocumentSet(depth,kinds){
+ const f=declaredDocumentSet(undefined,kinds);
+ f.state.targetIntents=[{id:'intent',depth,documents:(depth==='Planned'?['design','plan']:['spec','plan']).map(kind=>({kind,path:kind+'.md'}))}];
+ f.state.targetTransitions=[{intentId:'intent',targetVersion:f.state.targetVersion}];
+ return f;
+}
+test('declared planned design and plan set is assignable without target intent',()=>{
+ const result=prepare(declaredDocumentSet('Planned',['design','plan']));
  assert.equal(result.decision,'allow',result.reason);
  assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('declared planned plan-only set is held',()=>{
+ const result=prepare(declaredDocumentSet('Planned',['plan']));
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
+ assert.equal(result.reason,'Exact committed planning documents for the declared depth plus current bytes must match approval');
 });
 test('undeclared depth plan-only set is held',()=>{
  const result=prepare(declaredDocumentSet(undefined,['plan']));
@@ -427,10 +434,15 @@ test('declared planned depth with spec and plan set is held',()=>{
  assert.equal(result.decision,'hold');
  assert.deepEqual(result.ruleIds,['cooperative.documents']);
 });
-test('planned plan-only committed set is assignable',()=>{
- const result=prepare(preparedDocumentSet('Planned',['plan']));
+test('planned design and plan committed set is assignable',()=>{
+ const result=prepare(preparedDocumentSet('Planned',['design','plan']));
  assert.equal(result.decision,'allow',result.reason);
  assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('planned intent with plan-only set is held',()=>{
+ const result=prepare(preparedDocumentSet('Planned',['plan']));
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.documents']);
 });
 test('architectural intent with plan-only set is held',()=>{
  const result=prepare(preparedDocumentSet('Architectural',['plan']));

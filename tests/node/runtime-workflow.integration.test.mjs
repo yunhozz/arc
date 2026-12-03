@@ -37,10 +37,10 @@ test('external approval needs Orchestrator and stale or foreign actor results ca
  let state=JSON.parse(await fs.readFile(f.file));assert.equal(state.intents[0].status,'mismatch');assert.equal(state.results[0].data.remoteVerified,false);assert.ok(state.requests[0].request,'audit must preserve original safe request');
  assert.equal((await f.invoke('reconcile',{expectedRevision:0,intentId:p.requestId,result})).decision,'hold');state=JSON.parse(await fs.readFile(f.file));assert.equal(state.intents[0].status,'mismatch');
 });
-async function preparePlanOnlyAssignment(f){
+async function prepareDocumentAssignment(f,kinds){
  const {cwd}=f.args;
- const documents=[{kind:'plan',path:path.join(cwd,'plan.md'),gitPath:'plan.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}];
- f.args.readGit=async()=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:['plan.md'],documents}});
+ const documents=kinds.map(kind=>({kind,path:path.join(cwd,kind+'.md'),gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}));
+ f.args.readGit=async()=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:documents.map(d=>d.gitPath),documents}});
  f.args.readChanges=async()=>({tasks:{T1:hash},final:hash});
  const approval=await f.invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});
  assert.equal(approval.decision,'allow',approval.reason);
@@ -50,17 +50,23 @@ async function preparePlanOnlyAssignment(f){
  assert.equal(registered.decision,'allow',registered.reason);
  return f.invoke('prepare',{operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'synthetic:assignment'}});
 }
-test('declared planned plan-only workflow reaches assignment through command path',async t=>{
+test('declared planned design and plan workflow reaches assignment through command path',async t=>{
  const f=await setup(t,{planningDepth:'Planned'});
- const assigned=await preparePlanOnlyAssignment(f);
+ const assigned=await prepareDocumentAssignment(f,['design','plan']);
  assert.equal(assigned.decision,'allow',assigned.reason);
  assert.deepEqual(assigned.ruleIds,['cooperative.assignment-prepared']);
  const status=await runCooperativeCommand({...f.args,command:'status'});
  assert.equal(status.state.planningDepth,'Planned');
 });
+test('declared planned plan-only workflow is held at documents',async t=>{
+ const f=await setup(t,{planningDepth:'Planned'});
+ const assigned=await prepareDocumentAssignment(f,['plan']);
+ assert.equal(assigned.decision,'hold');
+ assert.deepEqual(assigned.ruleIds,['cooperative.documents']);
+});
 test('undeclared plan-only workflow is held at documents',async t=>{
  const f=await setup(t);
- const assigned=await preparePlanOnlyAssignment(f);
+ const assigned=await prepareDocumentAssignment(f,['plan']);
  assert.equal(assigned.decision,'hold');
  assert.ok(assigned.ruleIds.includes('cooperative.documents'));
 });

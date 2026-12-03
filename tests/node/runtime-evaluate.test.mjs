@@ -116,18 +116,26 @@ function planOnlyAssignment(){
  Object.assign(a.e.facts[0].data,{documents:a.s.documents,paths:['plan.md']});
  return a;
 }
-test('first Implementer accepts planned plan-only set when planningDepth is Planned',()=>{
- const a=planOnlyAssignment();a.s.planningDepth='Planned';
+function designAssignment(){
+ const a=assign();
+ a.s.documents[0]={...a.s.documents[0],kind:'design',path:'/workspace/design.md',gitPath:'design.md'};
+ a.e.facts[0].data.paths[0]='design.md';
+ return a;
+}
+test('first Implementer accepts planned design and plan set',()=>{
+ const a=designAssignment();a.s.planningDepth='Planned';
  const allowed=api.evaluate(policy,a.s,a.r,a.e);
  assert.equal(allowed.decision,'allow',allowed.reason);
  a.e.facts.shift();
  const uncommitted=api.evaluate(policy,a.s,a.r,a.e);
  assert.equal(uncommitted.decision,'hold');
  assert.equal(uncommitted.reason,'Git object and approval verification required');
- const mixed=assign();mixed.s.planningDepth='Planned';
- const held=api.evaluate(policy,mixed.s,mixed.r,mixed.e);
- assert.equal(held.decision,'hold');
- assert.equal(held.reason,'approved complete planning-document set required');
+ for(const incomplete of [planOnlyAssignment(),assign()]){
+  incomplete.s.planningDepth='Planned';
+  const held=api.evaluate(policy,incomplete.s,incomplete.r,incomplete.e);
+  assert.equal(held.decision,'hold');
+  assert.equal(held.reason,'approved complete planning-document set required');
+ }
 });
 test('missing planningDepth keeps requiring spec and plan',()=>{
  for(const depth of [undefined,'Architectural']){
@@ -137,8 +145,8 @@ test('missing planningDepth keeps requiring spec and plan',()=>{
   assert.equal(held.reason,'approved complete planning-document set required');
  }
 });
-test('documents commit accepts planned plan-only set',()=>{
- for(const kinds of [['plan'],['spec','plan']]){
+test('documents commit accepts planned design and plan set',()=>{
+ for(const kinds of [['design','plan'],['plan'],['spec','plan']]){
   const a=setup('orchestrator','commit');a.s.planningDepth='Planned';
   a.s.documents=kinds.map(kind=>({kind,path:`/workspace/${kind}.md`,gitPath:`${kind}.md`,contentHash:'sha256:'+'a'.repeat(64),approvalRef:'approval'}));
   a.r.paths=a.s.documents.map(d=>d.path);a.s.assignments[0].paths=['/workspace'];a.s.approvals[0].scope.paths=['/workspace'];
@@ -146,21 +154,25 @@ test('documents commit accepts planned plan-only set',()=>{
   a.r.descriptor={kind:'documents',parent:'head',indexTree:'tree',fingerprint:'diff',paths:a.s.documents.map(d=>d.gitPath)};
   fact(a,'git-index',a.r.descriptor);
   const result=api.evaluate(policy,a.s,a.r,a.e);
-  assert.equal(result.decision,kinds.length===1?'allow':'hold',result.reason);
-  if(kinds.length===2)assert.equal(result.reason,'exact approved documents required');
+  assert.equal(result.decision,kinds[0]==='design'?'allow':'hold',result.reason);
+  if(kinds[0]!=='design')assert.equal(result.reason,'exact approved documents required');
  }
 });
-test('stored legacy Bounded depth accepts plan-only set like Planned',()=>{
+test('stored legacy Bounded depth accepts design and plan like Planned',()=>{
  for(const depth of ['Bounded','Planned']){
-  const a=planOnlyAssignment();a.s.planningDepth=depth;
+  const a=designAssignment();a.s.planningDepth=depth;
   const assigned=api.evaluate(policy,a.s,a.r,a.e);
   assert.equal(assigned.decision,'allow',assigned.reason);
+  const incomplete=planOnlyAssignment();incomplete.s.planningDepth=depth;
+  const held=api.evaluate(policy,incomplete.s,incomplete.r,incomplete.e);
+  assert.equal(held.decision,'hold');
+  assert.equal(held.reason,'approved complete planning-document set required');
   const commit=setup('orchestrator','commit');commit.s.planningDepth=depth;
   commit.s.documents=a.s.documents;
   commit.r.paths=commit.s.documents.map(d=>d.path);
   commit.s.assignments[0].paths=['/workspace'];commit.s.approvals[0].scope.paths=['/workspace'];
   commit.e.resolvedPaths.push(...commit.r.paths.map(p=>({path:p,realpath:p})));
-  commit.r.descriptor={kind:'documents',parent:'head',indexTree:'tree',fingerprint:'diff',paths:['plan.md']};
+  commit.r.descriptor={kind:'documents',parent:'head',indexTree:'tree',fingerprint:'diff',paths:['design.md','plan.md']};
   fact(commit,'git-index',commit.r.descriptor);
   const committed=api.evaluate(policy,commit.s,commit.r,commit.e);
   assert.equal(committed.decision,'allow',committed.reason);
@@ -230,8 +242,14 @@ test('canonicalPlanningDepth maps only own legacy keys',()=>{
  }
 });
 test('planningDocumentKinds reads legacy Bounded as Planned',()=>{
- for(const depth of ['Bounded','Planned'])assert.deepEqual(planningDocumentKinds(depth),['plan']);
+ for(const depth of ['Bounded','Planned'])assert.deepEqual(planningDocumentKinds(depth),['design','plan']);
  for(const depth of ['Architectural',undefined])assert.deepEqual(planningDocumentKinds(depth),['plan','spec']);
+});
+test('workflow state accepts design documents only as a known kind',()=>{
+ const {s}=designAssignment();
+ assert.doesNotThrow(()=>validateWorkflowState(s));
+ s.documents[0].kind='code';
+ assert.throws(()=>validateWorkflowState(s),/document/);
 });
 test('stored legacy Bounded workflow state validates',()=>{
  assert.doesNotThrow(()=>validateWorkflowState({...state(),planningDepth:'Bounded'}));

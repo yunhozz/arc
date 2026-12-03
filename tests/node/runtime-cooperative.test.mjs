@@ -189,12 +189,56 @@ test('approval record rejects only the legacy Bounded depth',async t=>{
   assert.equal((await send(revision,data)).decision,'allow');
  }
 });
-test('stored legacy Bounded depth validates and reads as plan-only',async t=>{
+test('stored legacy Bounded depth validates and reads as design and plan',async t=>{
  const f=await start(t);
  const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
  state.planningDepth='Bounded';
  assert.doesNotThrow(()=>schema.validateCooperativeState(state));
- assert.deepEqual(provider.expectedCooperativePlanningKinds(state),['plan']);
+ assert.deepEqual(provider.expectedCooperativePlanningKinds(state),['design','plan']);
+});
+test('prepared planned design approval needs current bytes but no planner review',async t=>{
+ const f=await fixture(t),actor={id:'operator',role:'orchestrator'};
+ const readChanges=async()=>({final:'sha256:'+'c'.repeat(64),tasks:{},transitionSnapshot:{index:[],files:[]}});
+ const args={...f.args,readChanges};
+ await bootstrap.initializeCooperativeWorkflow({...args,input:{...f.input,planningDepth:'Planned'}});
+ const read=async()=>JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ const call=async(command,input)=>api.runCooperativeCommand({...args,command,input:{actor,expectedRevision:(await read()).revision,...input}});
+ const send=(kind,messageRef,data)=>call('record',{requestId:messageRef,evidence:{kind,messageRef,data}});
+ const allow=async operation=>{const result=await operation;assert.equal(result.decision,'allow',result.reason);};
+ const hold=async(operation,reason)=>{const result=await operation;assert.equal(result.decision,'hold');assert.equal(result.reason,reason);};
+ const state=await read();
+ const scope={depth:'Planned',documents:[{kind:'design',path:'design.md'},{kind:'plan',path:'plan.md'}],
+  selectionRef:'user:target',kind:'branch',candidate:'feature',base:f.target.head,workflowId:'workflow',
+  firstStageId:'stage',sourceTarget:state.target,sourceTargetVersion:1};
+ await allow(send('approval','approved:scope',{targetPreparation:scope}));
+ await allow(send('target-preparation','intent:recorded',{...scope,type:'intent',id:'intent',approvalRef:'approved:scope'}));
+ const stage={document:{path:path.join(f.cwd,'plan.md'),kind:'plan',phase:'draft'},inputVersion:1,criteriaVersion:1,scopeVersion:0,targetIntentId:'intent'};
+ await allow(send('approval','approved:stage',{plannerStage:stage}));
+ await allow(send('planner-stage','stage:recorded',{...stage,id:'stage',approvalRef:'approved:stage',criteria:[{id:'C1',status:'open',judgmentRef:'criterion'}]}));
+ await allow(call('prepare',{requestId:'first',operation:'planner-call',arguments:{stageId:'stage',kind:'initial',intent:'substantive',criterionIds:[],evidenceRefs:[]}}));
+ await allow(send('planner-result','chat:result',{stageId:'stage',callRequestId:'first',status:'succeeded',
+  chatDraft:{intentId:'intent',draftRef:'chat:draft',selfReviewRef:'chat:review',complete:true}}));
+ await allow(send('target-preparation','checkpoint:1',{type:'checkpoint',intentId:'intent',stageId:'stage',resultRef:'chat:result',selfReviewRef:'chat:review'}));
+ args.observe=async()=>({...f.target,branch:'feature'});
+ await allow(send('target-preparation','transition:1',{type:'transition',intentId:'intent',checkpointRef:'checkpoint:1',
+  expectedRevision:(await read()).revision,destination:{realpath:f.cwd}}));
+ const contentHash='sha256:7743ce348d9284d677a185f33295b92266cc435a5b5f775029b300066d26693a';
+ const [design,plan]=scope.documents.map(document=>({...document,contentHash}));
+ const designFile=path.join(f.cwd,design.path);
+ await fs.writeFile(designFile,'draft');
+ await fs.writeFile(path.join(f.cwd,plan.path),'draft');
+ const singleReason='Current reviewed destination bytes required for approval';
+ const setReason='Current reviewed bytes required for every approved document';
+ await allow(send('approval','design:approved',design));
+ await hold(send('approval','plan:no-review',plan),singleReason);
+ await hold(send('approval','set:no-review',{documents:[design,plan]}),setReason);
+ await allow(send('planner-review','review:plan',{stageId:'stage',resultRef:'chat:result',full:true,complete:true,
+  hash:contentHash,criteria:[{id:'C1',status:'resolved',judgmentRef:'judgment'}]}));
+ await allow(send('approval','set:approved',{documents:[design,plan]}));
+ await hold(send('approval','set:wrong-path',{documents:[{...design,path:'other-design.md'},plan]}),setReason);
+ await fs.writeFile(designFile,'changed');
+ await hold(send('approval','design:changed',design),singleReason);
+ await hold(send('approval','set:changed',{documents:[design,plan]}),setReason);
 });
 test('status leaves stored legacy state byte-identical',async t=>{
  const f=await start(t);
@@ -543,6 +587,18 @@ test('document revision approval records and invalidates only affected tasks',as
  assert.equal(stored.tasks[1].status,'held');
  assert.deepEqual(stored.tasks[0],f.state.tasks[0]);
  for(const key of ['checks','acceptances','commits','intents'])assert.deepEqual(stored[key],f.state[key],key);
+});
+
+test('revision copy schema accepts design kind',async t=>{
+ const f=await revisionWorkflow(t);
+ const result=await f.revise();
+ assert.equal(result.decision,'allow',result.reason);
+ const stored=structuredClone(await f.readState());
+ const [document]=stored.records.at(-1).data.documentRevision.documents;
+ document.kind='design';
+ assert.doesNotThrow(()=>schema.validateCooperativeState(stored));
+ document.kind='code';
+ assert.throws(()=>schema.validateCooperativeState(stored),/Cooperative schema: document revision/);
 });
 
 test('document revision schema errors are not stored',async t=>{

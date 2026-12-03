@@ -33,15 +33,26 @@ function planOnlyPreflight(){
  f.gitEvidence.documents.shift();
  return f;
 }
-test('docs-only preflight allows the planned plan-only set',async()=>{
- const f=planOnlyPreflight();f.state.planningDepth='Planned';
+function designPreflight(){
+ const f=fixture('documents');
+ const design={kind:'design',path:'/workspace/design.md',gitPath:'design.md',contentHash:hash('design'),approvalRef:'design'};
+ f.state.documents[0]=design;
+ f.state.approvals[0]={id:'design',source:'user-message',messageRef:'design',contentHash:design.contentHash};
+ f.request.paths[0]=design.path;
+ f.request.descriptor.paths[0]=design.gitPath;
+ f.gitEvidence.documents[0]={...design,observedHash:design.contentHash};
+ return f;
+}
+test('docs-only preflight allows the planned design and plan set',async()=>{
+ const f=designPreflight();f.state.planningDepth='Planned';
  const result=await api.runGate(f);
  assert.equal(result.decision,'allow',result.reason);
 });
-test('docs-only preflight holds architectural plan-only set',async()=>{
+test('docs-only preflight holds incompatible document sets',async()=>{
  const legacy=planOnlyPreflight(),architectural=planOnlyPreflight(),planned=fixture('documents');
  architectural.state.planningDepth='Architectural';planned.state.planningDepth='Planned';
- for(const f of [legacy,architectural,planned]){
+ const plannedIncomplete=planOnlyPreflight();plannedIncomplete.state.planningDepth='Planned';
+ for(const f of [legacy,architectural,planned,plannedIncomplete]){
   const result=await api.runGate(f);
   assert.equal(result.decision,'hold');
   assert.equal(result.reason,'Complete exact approved planning-document set required');

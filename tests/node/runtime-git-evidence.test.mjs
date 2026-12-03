@@ -73,6 +73,15 @@ test('reads actual target, index, document blobs and commit parent/tree using fi
  assert.deepEqual(result.docsCommit.paths,['spec.md','plan.md']);assert.deepEqual(result.docsCommit.documents,documents);
  assert.ok(r.calls.length>0);assert.ok(r.calls.every(c=>!c.env||!Object.keys(c.env).some(k=>k.startsWith('GIT_'))));
 });
+test('approved document input accepts design kind',async()=>{
+ const approved=[{...documents[0],kind:'design'},documents[1]];
+ const {gitRunner}=runner();
+ const result=await api.readGitEvidence({target,documents:approved,gitRunner});
+ assert.deepEqual(result.docsCommit.documents,approved);
+ const invalid=runner();
+ await assert.rejects(api.readGitEvidence({target,documents:[{...approved[0],kind:'code'},approved[1]],gitRunner:invalid.gitRunner}),/Invalid approved document/);
+ assert.equal(invalid.calls.length,0);
+});
 for(const [name,overrides] of [
  ['missing document',{[`["show","${sha('b')}:spec.md"]`]:new Error('missing blob')}],
  ['changed approved document',{[`["show","${sha('b')}:plan.md"]`]:'tampered'}],
@@ -222,6 +231,20 @@ test('plan evidence: pending revision',realGit,async t=>{
  assert.equal((await repo.observe(document)).documents[0].status,'pending');
  repo.write('Other revision\n');
  assert.equal((await repo.observe(document)).documents[0].status,'working_tree_changed');
+});
+test('plan evidence observes design documents like plans',realGit,async t=>{
+ const repo=planRepo(t);
+ const design={...planDocument,kind:'design'};
+ repo.write(approvedPlan);
+ assert.deepEqual((await repo.observe(design)).documents,[{path:design.path,kind:'design',status:'not_committed'}]);
+ repo.commit(approvedPlan);
+ const head=repo.git('rev-parse','HEAD').trim();
+ assert.deepEqual(await repo.observe(design),{head,documents:[{path:design.path,kind:'design',status:'ok'}]});
+ const pending='Revised design\n';
+ repo.write(pending);
+ assert.deepEqual((await repo.observe({...design,pendingSha256:hash(pending)})).documents,[{path:design.path,kind:'design',status:'pending'}]);
+ const invalid=await repo.observe({...design,kind:'code'});
+ assert.deepEqual(invalid.documents,[{path:design.path,kind:'code',status:'git_failed'}]);
 });
 test('working tree with CRLF-only change is working_tree_changed',realGit,async t=>{
  const repo=planRepo(t);
