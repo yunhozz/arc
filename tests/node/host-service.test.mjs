@@ -61,6 +61,14 @@ test('preflight holds when Chrome, sandbox-exec or global playwright is missing'
 
 const otherBrowsers = ['firefox', 'webkit'];
 
+test('playwrightVersionMatches requires a complete numeric version', async () => {
+  const {playwrightVersionMatches} = await hostService();
+  for (const version of ['1.65.2-beta', '1.65.2garbage', '1.65']) {
+    assert.equal(playwrightVersionMatches(version), false, version);
+  }
+  assert.equal(playwrightVersionMatches('1.65.3'), true);
+});
+
 test('chromium preflight holds unless sandbox-exec, global playwright, matching version and bundle executable are present', async () => {
   const {hostServicePreflight, PLAYWRIGHT_CHROMIUM_EXECUTABLE} = await hostService();
   const home = '/test/home';
@@ -218,20 +226,26 @@ test('chromium profile matches the MI-B form', async t => {
   const bundleDir = path.join(userHome, 'Library/Caches/ms-playwright/chromium_headless_shell-1255');
   const globalPackage = path.join(userHome, 'node/lib/node_modules/playwright');
   const nodeDir = path.join(userHome, 'node');
-  for (const dir of [dataDir, bundleDir, globalPackage]) await fs.mkdir(dir, {recursive: true});
-  const bundleDirs = [bundleDir, globalPackage, nodeDir];
-  assert.equal(renderSandboxProfile({kind: 'playwright', browser: 'chromium', userHome, dataDir, bundleDirs}), [
+  const nodeBin = path.join(nodeDir, 'bin');
+  const nodeFile = path.join(nodeBin, 'node');
+  const nodeLink = path.join(root, 'node-link');
+  for (const dir of [dataDir, bundleDir, globalPackage, nodeBin]) await fs.mkdir(dir, {recursive: true});
+  await fs.writeFile(nodeFile, '');
+  await fs.symlink(nodeFile, nodeLink);
+  const bundleDirs = [bundleDir, globalPackage];
+  assert.equal(renderSandboxProfile({kind: 'playwright', browser: 'chromium', userHome, dataDir, bundleDirs, readFiles: [nodeLink]}), [
     '(version 1)',
     '(allow default)',
     `(deny file-read* file-write* (subpath "${userHome}"))`,
     `(allow file-read* (subpath "${bundleDir}"))`,
     `(allow file-read* (subpath "${globalPackage}"))`,
-    `(allow file-read* (subpath "${nodeDir}"))`,
+    `(allow file-read* (literal "${nodeFile}"))`,
     `(allow file-read-metadata (literal "${userHome}"))`,
     `(allow file-read-metadata (literal "${userHome}/Library"))`,
     `(allow file-read-metadata (literal "${userHome}/Library/Caches"))`,
     `(allow file-read-metadata (literal "${userHome}/Library/Caches/ms-playwright"))`,
     `(allow file-read-metadata (literal "${nodeDir}"))`,
+    `(allow file-read-metadata (literal "${nodeBin}"))`,
     `(allow file-read-metadata (literal "${nodeDir}/lib"))`,
     `(allow file-read-metadata (literal "${nodeDir}/lib/node_modules"))`,
     `(allow file-read* file-write* (subpath "${dataDir}"))`,
@@ -253,6 +267,21 @@ test('chromium profile rejects unsafe paths and an empty bundle list', async t =
     }
   }
   assert.throws(() => renderSandboxProfile({...input, bundleDirs: []}));
+});
+
+test('chromium profile rejects unsafe readFiles paths and symlink targets', async t => {
+  const {renderSandboxProfile} = await hostService();
+  const root = await scratchDir(t);
+  const input = {kind: 'playwright', browser: 'chromium', userHome: root, dataDir: root, bundleDirs: [root]};
+  for (const [index, character] of ['"', '\\', '\n', '\r'].entries()) {
+    const bad = path.join(root, `bad${character}file`);
+    const link = path.join(root, `link-${index}`);
+    await fs.writeFile(bad, '');
+    await fs.symlink(bad, link);
+    for (const filename of [bad, link]) {
+      assert.throws(() => renderSandboxProfile({...input, readFiles: [filename]}), /invalid sandbox profile path/);
+    }
+  }
 });
 
 test('firefox and webkit profiles remain unmeasured', async () => {
@@ -286,8 +315,8 @@ async function playwrightFixture(t, {respond = child => child.stdout.write(ready
     setImmediate(() => respond(child));
     return child;
   });
-  const start = (timeoutMs = 2000) => startHostService({
-    id: playwright, dispatchId, userHome, timeoutMs,
+  const start = (timeoutMs = 2000, home = userHome) => startHostService({
+    id: playwright, dispatchId, userHome: home, timeoutMs,
     io: {
       resolveGlobalPlaywright: () => ({root, name, version: playwrightEndpoint.version}),
       spawn,
@@ -302,7 +331,7 @@ async function playwrightFixture(t, {respond = child => child.stdout.write(ready
       },
     },
   });
-  return {start, hostDir, dir, spawn, signals, pid: child.pid, root, name};
+  return {start, hostDir, dir, spawn, signals, pid: child.pid, root, name, userHome};
 }
 
 test('chromium start spawns the sandboxed launcher and returns the first-line endpoint', async t => {
@@ -317,10 +346,69 @@ test('chromium start spawns the sandboxed launcher and returns the first-line en
     const launcher = path.join(dir, 'launch.mjs');
     assert.deepEqual(spawn.mock.calls.map(call => call.arguments), [[sandbox, [
       '-f', profile, process.execPath, launcher, root, name, 'chromium', dir,
-    ], {cwd: hostDir, detached: true, stdio: ['ignore', 'pipe', 'ignore'], shell: false}]]);
+    ], {cwd: hostDir, detached: true, stdio: ['ignore', 'pipe', 'ignore'], shell: false,
+      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'PLAYWRIGHT_BROWSERS_PATH')),
+    }]]);
     for (const file of [launcher, profile]) assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   } finally {
     await record.stop();
+  }
+});
+
+test('chromium start allows only the real Node executable when it is inside home', async t => {
+  for (const scenario of ['inside home', 'outside home', 'symlinked home']) {
+    await t.test(scenario, async t => {
+      const {start, dir, userHome} = await playwrightFixture(t);
+      const scratch = await scratchDir(t);
+      const outsideHome = scenario === 'outside home';
+      const nodeDir = path.join(outsideHome ? scratch : userHome, 'node');
+      const nodeBin = path.join(nodeDir, 'bin');
+      const nodeFile = path.join(nodeBin, 'node');
+      await fs.mkdir(nodeBin, {recursive: true});
+      await fs.writeFile(nodeFile, '');
+      const nodeLink = path.join(scratch, 'node-link');
+      await fs.symlink(nodeFile, nodeLink);
+      const home = scenario === 'symlinked home' ? path.join(scratch, 'home-link') : userHome;
+      if (home !== userHome) await fs.symlink(userHome, home, 'dir');
+
+      const originalExecPath = process.execPath;
+      if (scenario === 'inside home') process.execPath = nodeFile;
+      else process.execPath = nodeLink;
+      try {
+        const record = await start(2000, home);
+        try {
+          const rules = (await fs.readFile(path.join(dir, 'chromium.sb'), 'utf8')).split('\n');
+          assert.ok(!rules.includes(`(allow file-read* (subpath "${nodeDir}"))`));
+          assert.equal(rules.includes(`(allow file-read* (literal "${nodeFile}"))`), !outsideHome);
+          assert.equal(rules.includes(`(allow file-read-metadata (literal "${nodeBin}"))`), !outsideHome);
+        } finally {
+          await record.stop();
+        }
+      } finally {
+        process.execPath = originalExecPath;
+      }
+    });
+  }
+});
+
+test('chromium start removes PLAYWRIGHT_BROWSERS_PATH from only the launcher environment', async t => {
+  const {start, spawn, userHome} = await playwrightFixture(t);
+  const override = path.join(userHome, 'other-browsers');
+  const previous = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  process.env.PLAYWRIGHT_BROWSERS_PATH = override;
+  try {
+    const record = await start();
+    try {
+      const {env} = spawn.mock.calls[0].arguments[2];
+      assert.ok(env);
+      assert.equal(Object.hasOwn(env, 'PLAYWRIGHT_BROWSERS_PATH'), false);
+      assert.equal(process.env.PLAYWRIGHT_BROWSERS_PATH, override);
+    } finally {
+      await record.stop();
+    }
+  } finally {
+    if (previous === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+    else process.env.PLAYWRIGHT_BROWSERS_PATH = previous;
   }
 });
 

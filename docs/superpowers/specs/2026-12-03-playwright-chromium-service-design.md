@@ -79,6 +79,15 @@ bridge Tester가 Playwright 프로토콜로 Chromium UI를 검증할 수 있게 
 - firefox와 webkit의 조건 문구는 `'not measured (chromium only scope)'` 형태로 바꾸고 값은 `held` 유지.
 - `network.full`, Gemini, Grok 값은 바꾸지 않는다.
 
+### 5.5 F4 후속 수정 (개정 v2, 2026-12-03)
+최종 Reviewer(F4) 발견 사항 4건을 고친다. 아래 항목은 5.1-4, 5.2의 Node 디렉터리 허용, 5.3, 5.4의 해당 문구보다 우선한다.
+- R2-1 Node 허용 축소(발견 1·4): `startHostService`는 Node 설치 디렉터리 전체(`dirname(dirname(execPath))`) 대신 `realpath(process.execPath)` 파일 하나만 허용한다. 홈 아래일 때만 추가하고, 홈 비교는 realpath끼리 한다. `renderSandboxProfile`은 `readFiles`(파일 목록)를 받아 `(allow file-read* (literal "<file>"))`로 렌더링하고, 홈 아래 상위 디렉터리 metadata literal을 이 파일에도 적용한다.
+  - 측정(Orchestrator 호스트, 2026-12-03, 같은 형식 3회): 시작, 같은 버전 클라이언트 connect, localhost 페이지 로드 성공. 전역 npm의 다른 패키지(`lib/node_modules/npm/package.json`), Node `include` 파일, `~/.zshrc` 읽기는 `ERR_FILE_NOT_FOUND`로 거부. `/etc/hosts`는 읽힘(기록만). 종료 뒤 잔여 프로세스 0개.
+- R2-2 버전 형식(발견 3): `playwrightVersionMatches`는 `^(\d+)\.(\d+)\.(\d+)$` 형식만 받고 major.minor를 비교한다. 접미사가 있으면 preflight 보류.
+- R2-3 조건·문서 문구(발견 2): preflight는 서버(전역 Playwright)만 검사한다. 버전 항목은 "서버는 측정 major.minor와 같아야 함(다르면 preflight 보류), 클라이언트도 같은 major.minor를 써야 함(다르면 connect 실패)"으로 고친다. D-f 항목은 R2-1에 맞춰 "허용 경로의 홈 아래 상위 디렉터리 metadata 읽기"만 남긴다. 운영 문서는 "macOS 전용"을 "macOS(Apple Silicon) 전용"으로 고치고(실행 파일 경로가 `mac-arm64`), `:466`의 빈 줄을 없앤다.
+- R2-4 번들 위치 고정(Reviewer 질문): Playwright launcher 자식 env에서 `PLAYWRIGHT_BROWSERS_PATH`를 지워, preflight가 확인한 기본 번들 위치만 쓰게 한다(J2와 일관).
+- AC11: R2-1~R2-4가 단위 테스트(literal 렌더링, start 수준 execPath 분기, 접미사 거부, env 제거, 조건 문구)로 확인되고, 호스트 `role-bridge-run.test.mjs` 기준선 유지, Reviewer 재확인, 설치본 갱신 뒤 Codex live 재확인을 통과한다.
+
 ## 6. 파일·계약 변경
 | 파일 | 변경 |
 |---|---|
@@ -136,6 +145,7 @@ bridge Tester가 Playwright 프로토콜로 Chromium UI를 검증할 수 있게 
 
 ## 10. 결정 기록
 - 사용자 결정(2026-12-03): 분리 진행(B), chromium만, 전역 설치 허용(이전 Q1 대체), 전용 서비스(A) 채택, 버전 불일치 시 preflight 보류, `network.full` 유지, Gemini/Grok 제외.
+- 사용자 결정(2026-12-03, 개정 v2): 최종 Reviewer 발견 4건을 모두 후속 수정한다(5.5).
 - 기존 승인 재사용: MI-B 실패 시 `held` 유지(spec `:442`, plan `:754`).
 - 작성자 판단:
   - J1: gate 값은 `pass`가 아니라 `conditional`(`file://`·loopback 한계, CDP와 일관).

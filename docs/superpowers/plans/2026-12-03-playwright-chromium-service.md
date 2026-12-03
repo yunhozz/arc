@@ -191,15 +191,49 @@
 ---
 
 ## 최종 검증 (모든 task 수용 후)
-- [ ] **F1 (Orchestrator 호스트):** 전체 `npm test`가 `B0-host` 대비 새 실패 0건. `role-bridge-run.test.mjs`·`role-bridge-resume.test.mjs` 실행. 출력은 Tester에 전달.
-- [ ] **F2 (Tester, final mode):** 계약 테스트와 검사 스크립트 전체를 실행하고 F1 출력을 판정. 새 실패는 Implementer → Tester 재확인으로 해결(최종 Reviewer 시작 전).
+- [x] **F1 (Orchestrator 호스트):** 전체 `npm test`가 `B0-host` 대비 새 실패 0건. `role-bridge-run.test.mjs`·`role-bridge-resume.test.mjs` 실행. 출력은 Tester에 전달.
+- [x] **F2 (Tester, final mode):** 계약 테스트와 검사 스크립트 전체를 실행하고 F1 출력을 판정. 새 실패는 Implementer → Tester 재확인으로 해결(최종 Reviewer 시작 전).
+  - 진행 기록(2026-12-03): F1 호스트 `npm test` exit 0(4105 pass/0 fail/22 skip + 250/250), bridge 161/161. F2 Tester c0031e1f segment 2: 계약 병렬 275/275 + 직렬 `role-routing-dispatch` 148/148, 검사 스크립트·복제본 일치, AC1~AC8 proven.
   - 계약 테스트: `host-service`, `tool-access`, `tool-access-scratch`, `role-routing-dispatch`, `role-bridge-args`, `bridge-args-golden`, `composite-instructions`, `instruction-language`, `runtime-versions`, `runtime-assets`, `manifest`, `installed-layout-golden`, (호스트) `role-bridge-run`, `role-bridge-resume`
   - 검사 스크립트: `node scripts/update-runtime-assets.mjs --check`, `node scripts/update-manifest.mjs --check`, `node tests/node/fixtures/installed-layout.mjs --diff`(차이 0)
   - 복제본 동일 바이트: `shared/skill/runtime/{host-service,tool-access}.mjs`(AC7)
 - [ ] **F3 (Orchestrator 호스트, live AC9, F2 이후):** Claude와 Codex에서 Tester bridge 디스패치 1회씩(`toolAccess.services:['browser-playwright-chromium']`). 확인: `services.json` wsEndpoint에 같은 버전 클라이언트로 `connect`; localhost 페이지 로드·스크린샷이 `evidence/`에서 artifactDir로 복사; `toolAccess.hostServices[].cleanup === 'ok'`; 종료 뒤 hostDir·scratch 없음; `ps` 기준 잔여 launcher·브라우저 0개.
+  - 진행 기록(2026-12-03): 사용자가 브랜치 빌드를 설치한 뒤 Codex Tester bridge edb13469 통과(1.65.2 connect, localhost 제목·스크린샷, cleanup ok, scratch·hostDir 삭제, 잔여 프로세스 0). Claude 대상은 Claude 호스트에서 Tester가 native로 배정되어 `toolAccess`를 쓸 수 없어 미검증(AC9 Claude 미검증).
   - 보류 조건: 실행 경로가 worktree 코드를 실제로 쓰는지 사전 확인(기존 plan O3 방식). 설치본 갱신이 필요하면 호스트 작업 범위를 사용자에게 확인.
   - 실패 처리: 멈추고 보고. 수정은 Implementer → Tester(최종 Reviewer 이전), gate를 `held`로 되돌릴지는 사용자 결정.
-- [ ] **F4 (Reviewer, 1회):** F2·F3 이후 전체 변경(T1~T3) 독립 검토. 중점: 프로필 우회 경로, 그룹 종료 누락, 저장소 코드 import 여부, 조건 문구·문서 일치. 발견 사항은 Implementer → Reviewer 재확인(Tester 재배정 없음). 수정은 미커밋으로 두고 해결 뒤 후속 커밋 1개.
+- [x] **F4 (Reviewer, 1회):** F2·F3 이후 전체 변경(T1~T3) 독립 검토. 중점: 프로필 우회 경로, 그룹 종료 누락, 저장소 코드 import 여부, 조건 문구·문서 일치. 발견 사항은 Implementer → Reviewer 재확인(Tester 재배정 없음). 수정은 미커밋으로 두고 해결 뒤 후속 커밋 1개.
+  - 진행 기록(2026-12-03): Reviewer APPROVE, 발견 4건(Node 디렉터리 허용 상한 없음 중간, 클라이언트 버전 문구·버전 접미사·execPath realpath 낮음)과 nit. 사용자 결정으로 모두 T4(개정 v3)에서 수정.
+
+### T4 (Implementer, TDD): F4 후속 수정 (개정 v3, 설계 5.5 R2-1~R2-4, AC11)
+**선행:** F4 판정(APPROVE, 발견 4건)과 사용자 결정(4건 모두 수정). R2-1 축소 프로필은 Orchestrator가 호스트에서 3회 측정함(설계 5.5).
+
+**allowedPaths:**
+- `lib/runtime/host-service.mjs`, `shared/skill/runtime/host-service.mjs`(생성)
+- `lib/runtime/tool-access.mjs`(chromium 조건 문구만), `shared/skill/runtime/tool-access.mjs`(생성)
+- `tests/node/host-service.test.mjs`, `tests/node/tool-access.test.mjs`(조건 문구 단언만)
+- `tests/node/role-bridge-run.test.mjs`(fixture가 Node 디렉터리 허용에 의존하면 그 부분만)
+- `tests/node/runtime-versions.test.mjs`(`baselineHash`만), `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+- `docs/harness-operation.md`, `docs/harness-operation-ko.md`(`:392`, `:453`, `:466-467`)
+
+**변경 값:**
+- chromium 조건 문구(정확히):
+  `home and ~/Library reads denied except the Chromium bundle and global Playwright package directories and the Node executable file (MI-B); additional reads allowed: metadata-only reads of home ancestor directories of allowed paths (D-f); files outside home such as /etc remain readable through file://; the browser can reach every host loopback port; the wsEndpoint has a GUID path but no authentication; the server Playwright version must match the measured major.minor (mismatch holds at preflight) and the client must use the same major.minor (a client mismatch fails at connect)`
+- `renderSandboxProfile({..., bundleDirs, readFiles})`: `readFiles` 항목은 `profilePath`로 realpath 검증 후 `(allow file-read* (literal "<file>"))`로, 번들 subpath 규칙 바로 뒤에 렌더링. 상위 디렉터리 metadata literal 계산 대상에 포함. `readFiles`는 선택 인자(기본 빈 목록).
+- `startHostService` chromium 분기: `nodeDir` subpath 추가를 없애고, `realpathSync(process.execPath)`가 realpath 홈 안이면 `readFiles`에 넣는다. spawn env는 `process.env` 복사본에서 `PLAYWRIGHT_BROWSERS_PATH`를 지운 값.
+- `playwrightVersionMatches`: `/^(\d+)\.(\d+)\.(\d+)$/`로 검사하고 major.minor 비교.
+- 운영 문서(한영 같은 의미): M6 `:392`와 gate 표 `:453`의 버전·D-f 문구를 위 조건과 맞추고, 위험 `:467`의 "macOS 전용"을 "macOS(Apple Silicon) 전용"으로, D-f를 metadata 읽기만으로, 버전 문장을 서버 preflight·클라이언트 connect 실패로 고친다. `:466` 빈 줄 제거.
+
+- [x] **1 (RED):** `host-service.test.mjs`: `readFiles` literal 렌더링과 상위 metadata, `readFiles`의 위험 경로 거부, start 수준에서 홈 안 execPath는 `readFiles`로 들어가고 Node 디렉터리 subpath는 없음, 홈 밖 execPath는 추가 없음, 홈 경로가 심볼릭 링크일 때 realpath 비교, spawn env에 `PLAYWRIGHT_BROWSERS_PATH` 없음, `playwrightVersionMatches('1.65.2-beta')`·`('1.65.2garbage')`·`('1.65')` false. `tool-access.test.mjs`: 새 조건 문구 정확 일치.
+- [x] **2:** `node --test tests/node/host-service.test.mjs tests/node/tool-access.test.mjs` → 새 단언 FAIL 확인.
+- [x] **3 (GREEN):** 구현과 문서 수정.
+- [x] **4 (생성):** T1 단계 5와 같음. golden `--diff`는 `host-service.mjs`·`tool-access.mjs` 해시만 바뀌어야 `--write`.
+- [x] **5 (focused, sandbox):** T2 단계 6 명령을 병렬 명령과 `role-routing-dispatch.test.mjs` 직렬 명령(`--test-concurrency=1`)으로 나눠 실행, 모두 PASS.
+- [x] **6 (Orchestrator 호스트):** `node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs` 102/102와 전체 `npm test` 새 실패 0건.
+- [x] **7 (Tester task mode, 수용 전 필수):** fresh Tester가 1~5와 AC11 단위 범위를 확인(권한 경계 변경이고, 런타임 수용 기록이 Tester 검사를 요구함).
+- [x] **8 (Reviewer 재확인):** F4 Reviewer가 발견 1~4와 nit 처리 결과를 재확인. 새 발견은 Implementer → Reviewer.
+- [x] **9:** 수용·커밋(릴리스 런타임으로 되돌린 기존 워크플로에서 기록) `fix(runtime): Playwright chromium 프로필의 Node 허용 축소와 버전 검사 강화`
+  - 진행 기록(2026-12-03): Implementer 83092b08 RED 9건 → GREEN 병렬 282/282·직렬 148/148. 호스트 `role-bridge-run` 102/102, `npm test` 실패 0(4112 pass). Tester 545cc57b R2-1~R2-4 proven. Reviewer 재확인 APPROVE(발견 4건·nit 해결). 비차단 후속: 한글 문서 오타 1글자는 Orchestrator가 수정, spawn 인자가 realpath가 아닌 `process.execPath`인 점은 홈 아래 symlink node에서 안전하게 실패하는 경우로 기록만 함.
+- [ ] **10 (live, 커밋 뒤 사용자 설치 갱신):** 설치본을 이 브랜치로 갱신한 뒤 Codex Tester bridge 디스패치 1회(F3와 같은 확인 + `file://`로 전역 npm 다른 패키지 읽기 거부). 실패하면 멈추고 보고, 수정은 후속 task.
 
 **task 간 파일 겹침:** `runtime-versions.test.mjs` `baselineHash`(T1, T2), `MANIFEST.sha256`(T1, T2), `installed-layout-golden.json`(T1, T2), `role-bridge-run.test.mjs`(T1 fixture를 F1에서 재확인).
 
@@ -259,3 +293,4 @@
 |---|---|---|---|---|
 | v1 | 2026-12-03 (최초 승인) | 최초 승인 | — | 설계 개정(5.3·J5)과 함께 승인 |
 | v2 | 2026-12-03 (사용자 R1 선택) | 작업 경계·검사 범위 변경 | T1, T2 | T1 후 호스트 role-bridge-run.test.mjs 새 실패 2건: preflight userHome wiring이 T2에 있어 :1244 보류, firefox가 preflight에서 보류되어 :1255가 시작 실패 경로에 도달 못 함. wiring을 T1로 옮기고 :1255의 실패 서비스를 chromium으로 바꿈 |
+| v3 | 2026-12-03 (사용자: F4 발견 4건 모두 후속 수정) | 후속 task 추가 | T4 | F4 Reviewer 발견: Node 디렉터리 허용 상한 없음(중간), 클라이언트 버전 preflight 문구 불일치, 버전 접미사 허용, execPath realpath 미비교(낮음). 설계 5.5(R2-1~R2-4)와 T4 추가. R2-1 축소 프로필은 호스트 3회 측정. 기존 워크플로가 런타임 해시에 묶여 있어 커밋을 live 확인보다 앞에 둠(사용자 결정) |

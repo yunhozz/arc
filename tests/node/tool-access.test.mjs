@@ -236,7 +236,7 @@ test('measured host service gates expose the MI-A and MI-B conditions', async ()
     assert.equal(TOOL_ACCESS_CONDITIONS['service.browser-cdp'][platform],
       'home and ~/Library reads denied (MI-A); files outside home such as /etc remain readable through file://; concurrent loopback dispatches can connect to the unauthenticated CDP port (R-1)');
     assert.equal(TOOL_ACCESS_CONDITIONS['service.browser-playwright-chromium'][platform],
-      'home and ~/Library reads denied except the Chromium bundle, global Playwright package and Node directories (MI-B); additional reads allowed: metadata-only reads of home ancestor directories of allowed paths, and other global npm packages under the Node directory (D-f); files outside home such as /etc remain readable through file://; the browser can reach every host loopback port; the wsEndpoint has a GUID path but no authentication; client and server Playwright versions must match (major.minor mismatch holds at preflight)');
+      'home and ~/Library reads denied except the Chromium bundle and global Playwright package directories and the Node executable file (MI-B); additional reads allowed: metadata-only reads of home ancestor directories of allowed paths (D-f); files outside home such as /etc remain readable through file://; the browser can reach every host loopback port; the wsEndpoint has a GUID path but no authentication; the server Playwright version must match the measured major.minor (mismatch holds at preflight) and the client must use the same major.minor (a client mismatch fails at connect)');
     for (const engine of ['firefox', 'webkit']) {
       const mechanism = `service.browser-playwright-${engine}`;
       assert.equal(TOOL_ACCESS_GATES[mechanism][platform], 'held');
