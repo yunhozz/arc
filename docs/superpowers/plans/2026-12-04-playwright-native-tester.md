@@ -568,12 +568,12 @@ export async function stopNativeHostServices(anchorHome, lease, {graceMs = DEFAU
 
 **단계:**
 
-- [ ] **1 (RED, 정지 함수):** `tests/node/native-host-service.test.mjs`를 만들고 다음 테스트를 추가한다. io로 호출 순서를 기록한다.
+- [x] **1 (RED, 정지 함수):** `tests/node/native-host-service.test.mjs`를 만들고 다음 테스트를 추가한다. io로 호출 순서를 기록한다.
   - `stop runs reap, collect, remove, record.json in order`: 순서 배열과 `record.json` 내용이 반환값에 endpoint를 더한 것과 같다.
   - `stop returns null without a record directory or with record.json`
   - `stop warning still writes record.json with hostServiceRecovery`
   - `stop reaps a real detached group`: 실제 `sleep` 그룹과 `processStartTime`을 쓴다. `{skip: psAvailable() ? false : REAL_PS_SKIP}` 패턴이며 호스트 전용 후보다.
-- [ ] **2 (RED, 명령):** 같은 파일에 다음 테스트를 추가한다. anchor home·lease fixture는 `role-dispatch-cleanup.test.mjs`의 기존 방식을 재사용한다. `runWorkflowCommand`에 `io.input`, `io.output`, `io.env`를 준다.
+- [x] **2 (RED, 명령):** 같은 파일에 다음 테스트를 추가한다. anchor home·lease fixture는 `role-dispatch-cleanup.test.mjs`의 기존 방식을 재사용한다. `runWorkflowCommand`에 `io.input`, `io.output`, `io.env`를 준다.
   - `start-host-service accepts exactly hostPlatform, executionEnvironment and dispatchId`: 누락 키와 추가 키는 deny이고 출력 키 집합이 정확하다.
   - `start-host-service denies every precondition failure`: 판정 표의 deny 행마다 1건
   - `start-host-service denies a terminal or already started dispatch`: 성공 뒤 재호출, cancelled lease
@@ -590,18 +590,18 @@ export async function stopNativeHostServices(anchorHome, lease, {graceMs = DEFAU
   - `start failure after spawn stops through stopNativeHostServices`: `execution_failed`, `cleanup`
   - `start-host-service reports host_sandbox_blocked when the anchor home is not writable`: `{skip: process.getuid?.() === 0}`
   - `start-host-service output keys are exact for every decision`: allow, deny, hold, bridge child, 옵션 오류, 예외 경로를 모두 `Object.keys(...).sort()`로 비교한다. deny에만 `invalidFields`, 실패에만 `cleanup`이 있다. 모든 비허용 출력의 JSON에 userHome이 없다.
-- [ ] **3 (RED, 기존 테스트):** 세 곳을 고친다. 아직 GREEN 전이므로 FAIL이 나야 한다.
+- [x] **3 (RED, 기존 테스트):** 세 곳을 고친다. 아직 GREEN 전이므로 FAIL이 나야 한다.
   - `role-routing-dispatch.test.mjs:1263` 루프에 `'start-host-service'`를 추가한다(`ARC_BRIDGE_CHILD` 거부).
   - `runtime-assets.test.mjs:12-13` 목록에 `lib/runtime/native-host-service.mjs`를 알파벳 순서로 넣는다.
   - `runtime-versions.test.mjs:24`에 `'native-host-service.mjs'`를 넣는다(P-J3, `bootstrap.mjs:11`과 같은 위치).
-- [ ] **4:** RT-CORE(+ `native-host-service`)와 RT-SERIAL에서 FAIL을 확인한다.
-- [ ] **5 (GREEN):** supervisor 공통 함수를 분리한다. bridge 테스트는 그대로 PASS해야 한다.
-- [ ] **6 (GREEN):** 모듈, 명령, `RUNTIME_MODULE_PATHS`, `COOPERATIVE_RUNTIME_MODULES`를 구현한다(`bootstrap.mjs:11` 끝에 `'native-host-service.mjs'`).
-- [ ] **7:** CYCLE을 실행한다. 세 명령이 모두 exit 0이어야 한다. native 모듈은 `role-routing`과 `role-supervisor`를 import한다. 이 import는 함수 안에서만 써야 한다(P-J13).
-- [ ] **8:** GEN 1–6. golden 차이는 바뀐 파일 해시와 새 모듈 항목뿐이어야 한다.
-- [ ] **9:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
-- [ ] **10:** fresh Tester(`mode: task`)가 AC3, AC6(함수부)을 판정한다. 호스트 전용 후보(`stop reaps a real detached group`)는 H-run 규칙을 따른다.
-- [ ] **11:** Orchestrator가 수용하고 커밋한다: `feat(runtime): start-host-service 명령과 native 서비스 정지 추가`
+- [x] **4:** RT-CORE(+ `native-host-service`)와 RT-SERIAL에서 FAIL을 확인한다.
+- [x] **5 (GREEN):** supervisor 공통 함수를 분리한다. bridge 테스트는 그대로 PASS해야 한다.
+- [x] **6 (GREEN):** 모듈, 명령, `RUNTIME_MODULE_PATHS`, `COOPERATIVE_RUNTIME_MODULES`를 구현한다(`bootstrap.mjs:11` 끝에 `'native-host-service.mjs'`).
+- [x] **7:** CYCLE을 실행한다. 세 명령이 모두 exit 0이어야 한다. native 모듈은 `role-routing`과 `role-supervisor`를 import한다. 이 import는 함수 안에서만 써야 한다(P-J13).
+- [x] **8:** GEN 1–6. golden 차이는 바뀐 파일 해시와 새 모듈 항목뿐이어야 한다.
+- [x] **9:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
+- [x] **10:** fresh Tester(`mode: task`)가 AC3, AC6(함수부)을 판정한다. 호스트 전용 후보(`stop reaps a real detached group`)는 H-run 규칙을 따른다.
+- [x] **11:** Orchestrator가 수용하고 커밋한다: `feat(runtime): start-host-service 명령과 native 서비스 정지 추가`
 
 **수용 기준:**
 - AC3(단위). Codex 승격 문서 부분은 T7에서 다룬다.

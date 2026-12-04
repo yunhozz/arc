@@ -277,7 +277,7 @@ const hasKeys = (value, keys) => value && typeof value === 'object' && !Array.is
 const validDirIdentity = value => hasKeys(value, ['dev', 'ino']) && Number.isSafeInteger(value.dev)
   && Number.isSafeInteger(value.ino) && value.ino > 0;
 
-function writeHostServicesSnapshot(artifactDir, snapshot) {
+export function writeHostServicesSnapshot(artifactDir, snapshot) {
   const filename = path.join(artifactDir, HOST_SERVICES_FILE);
   const temporary = `${filename}.${crypto.randomUUID()}.tmp`;
   try {
@@ -361,56 +361,64 @@ const quarantineOptions = (artifactDir, anchorHome, lease) => ({
   artifactDir, fallbackDir: dispatchDirectory(anchorHome), quarantineKey: `${lease.dispatchId}-${lease.segment ?? 0}`,
 });
 
-export async function reapRecordedHostServices(artifactDir, lease, {anchorHome, graceMs = DEFAULT_POLICY.cancelGraceMs} = {}) {
-  let file;
+export async function reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs}) {
+  let file, evidence = null;
+  const warning = () => ({cleanup: 'warning', evidence});
   try {
     const requested = lease.toolAccess.services;
-    const adapter = TOOL_ACCESS_ADAPTERS[lease.targetPlatform];
-    const uid = process.geteuid(), id8 = lease.dispatchId.replaceAll('-', '').slice(0, 8);
-    const scratch = adapter?.scratchRoot?.({id8, uid});
-    if (!scratch) return 'warning';
+    const uid = process.geteuid();
     const hostDir = hostDirFor(lease.dispatchId);
     file = await fsp.open(path.join(artifactDir, HOST_SERVICES_FILE), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const stat = await file.stat();
-    if (!stat.isFile() || stat.uid !== uid || stat.size > HOST_SERVICES_MAX_BYTES) return 'warning';
+    if (!stat.isFile() || stat.uid !== uid || stat.size > HOST_SERVICES_MAX_BYTES) return warning();
     const bytes = Buffer.alloc(HOST_SERVICES_MAX_BYTES + 1);
     const {bytesRead} = await file.read(bytes, 0, bytes.length, 0);
-    if (bytesRead !== stat.size) return 'warning';
+    if (bytesRead !== stat.size) return warning();
     const snapshot = JSON.parse(bytes.toString('utf8', 0, bytesRead));
     if (!hasKeys(snapshot, ['version', 'dispatchId', 'segment', 'hostDir', 'scratch', 'services', 'pending'])
       || snapshot.version !== 1 || snapshot.dispatchId !== lease.dispatchId || snapshot.segment !== (lease.segment ?? 0)
       || !validDirIdentity(snapshot.hostDir) || !validDirIdentity(snapshot.scratch)
       || (snapshot.pending !== null && !requested.includes(snapshot.pending))
       || !Array.isArray(snapshot.services) || snapshot.services.length > requested.length
-      || (!snapshot.services.length && snapshot.pending === null)) return 'warning';
+      || (!snapshot.services.length && snapshot.pending === null)) return warning();
     const ids = new Set(), pids = new Set();
     for (const entry of snapshot.services) {
       if (!hasKeys(entry, ['id', 'pid', 'pgid', 'startTime']) || !requested.includes(entry.id) || ids.has(entry.id) || entry.id === snapshot.pending
         || !validPid(entry.pid) || entry.pid <= 1 || entry.pgid !== entry.pid || pids.has(entry.pid)
-        || typeof entry.startTime !== 'string' || !DESCENDANT_START.test(entry.startTime)) return 'warning';
+        || typeof entry.startTime !== 'string' || !DESCENDANT_START.test(entry.startTime)) return warning();
       ids.add(entry.id);
       pids.add(entry.pid);
     }
     for (const entry of snapshot.services.reverse()) {
-      if (!await reapHostServiceGroup(entry, graceMs, lease.supervisor)) return 'warning';
+      if (!await reapHostServiceGroup(entry, graceMs, lease.supervisor)) return warning();
     }
-    if (snapshot.pending !== null || snapshot.services.length !== requested.length) return 'warning';
-    if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return 'warning';
-    const parent = adapter.scratchParent?.({uid});
-    if (parent) {
-      const parentStat = await fsp.lstat(parent);
-      if (!parentStat.isDirectory() || parentStat.uid !== uid) return 'warning';
+    if (snapshot.pending !== null || snapshot.services.length !== requested.length) return warning();
+    if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return warning();
+    if (scratchParent) {
+      const parentStat = await fsp.lstat(scratchParent);
+      if (!parentStat.isDirectory() || parentStat.uid !== uid) return warning();
     }
     const cleanup = {...quarantineOptions(artifactDir, anchorHome, lease), missingOk: true};
-    if (await hasRetainedCleanup(scratch, cleanup) || await hasRetainedCleanup(hostDir, cleanup)) return 'warning';
-    await collectEvidence({scratch, artifactDir, identity: snapshot.scratch, recovery: true});
+    if (await hasRetainedCleanup(scratch, cleanup) || await hasRetainedCleanup(hostDir, cleanup)) return warning();
+    evidence = await collectEvidence({scratch, artifactDir, identity: snapshot.scratch, recovery: true});
     await recoveryProcessTable(lease.supervisor);
-    if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return 'warning';
+    if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return warning();
     const scratchRemoved = await removeScratch(scratch, {...cleanup, identity: snapshot.scratch});
     const hostRemoved = await removeScratch(hostDir, {...cleanup, identity: snapshot.hostDir});
-    return hostRemoved && scratchRemoved ? 'ok' : 'warning';
-  } catch { return 'warning'; }
+    return {cleanup: hostRemoved && scratchRemoved ? 'ok' : 'warning', evidence};
+  } catch { return warning(); }
   finally { await file?.close().catch(() => {}); }
+}
+
+export async function reapRecordedHostServices(artifactDir, lease, {anchorHome, graceMs = DEFAULT_POLICY.cancelGraceMs} = {}) {
+  try {
+    const adapter = TOOL_ACCESS_ADAPTERS[lease.targetPlatform];
+    const uid = process.geteuid(), id8 = lease.dispatchId.replaceAll('-', '').slice(0, 8);
+    const scratch = adapter?.scratchRoot?.({id8, uid});
+    if (!scratch) return 'warning';
+    const scratchParent = adapter.scratchParent?.({uid});
+    return (await reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs})).cleanup;
+  } catch { return 'warning'; }
 }
 
 export {resolveWorktree};

@@ -1263,7 +1263,7 @@ test('prepare-dispatch requires --workflow (AC3)', async t => {
 
 test('malformed --workflow is rejected for every routing command (AC3)', async t => {
   const f = await createRoutingFixture(t);
-  for (const command of ['routing-status', 'cleanup-dispatches', 'prepare-dispatch', 'run-dispatch', 'observe', 'resume', 'cancel']) {
+  for (const command of ['routing-status', 'cleanup-dispatches', 'prepare-dispatch', 'run-dispatch', 'observe', 'resume', 'cancel', 'start-host-service']) {
     const {code, json} = await runCli(f, command, {}, {}, ['--cwd', f.cwd, '--workflow', '../x', '--input', '-']);
     assert.equal(code, 2, command);
     assert.equal(json.decision, 'deny', command);
