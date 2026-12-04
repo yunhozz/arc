@@ -880,7 +880,7 @@ node scripts/update-manifest.mjs --check
 
 ## 최종 검증 (T1–T8 수용·커밋 뒤)
 
-- [ ] **F1 (Orchestrator, 호스트):** 아래를 호스트에서 실행하고 출력과 종료 코드를 F2 Tester에 전달한다.
+- [x] **F1 (Orchestrator, 호스트):** 아래를 호스트에서 실행하고 출력과 종료 코드를 F2 Tester에 전달한다.
   - 전체 회귀
   - Git 통합 테스트
   - T4의 `stop reaps a real detached group`처럼 Tester sandbox에서 skip된 테스트의 결과
@@ -891,7 +891,7 @@ node scripts/update-manifest.mjs --check
   ARC_RUN_GIT_INTEGRATION=1 node --test --test-timeout=300000 tests/node/runtime-workflow.integration.test.mjs tests/node/runtime-git.integration.test.mjs tests/node/runtime-target-preparation.integration.test.mjs
   ```
 
-- [ ] **F2 (fresh Tester, `mode: final`):** F2-A–F2-F를 실행하고 AC1–AC10, AC14를 판정한다. AC11–AC13은 L 단계 결과로 판정한다.
+- [x] **F2 (fresh Tester, `mode: final`):** F2-A–F2-F를 실행하고 AC1–AC10, AC14를 판정한다. AC11–AC13은 L 단계 결과로 판정한다.
 
 **F2-A 전체 회귀와 Python**
 
@@ -961,7 +961,7 @@ node --test --test-timeout=300000
 | `baselineHash`, 복제본 | T1–T5 | F2-B, F2-C |
 | golden, MANIFEST | T1–T5, T7 | F2-B, F2-C |
 
-- [ ] **F3 (Implementer → Tester, 필요할 때):** F1·F2의 새 실패는 L 단계와 최종 Reviewer 전에 해결한다. Implementer가 고치고 Tester가 재확인한다. 다음을 모두 처리한다: 기준 실패와 새 실패 구분, 간헐 실패 후보, 판정 불가 범위.
+- [x] **F3 (Implementer → Tester, 필요할 때):** F1·F2의 새 실패는 L 단계와 최종 Reviewer 전에 해결한다. Implementer가 고치고 Tester가 재확인한다. 다음을 모두 처리한다: 기준 실패와 새 실패 구분, 간헐 실패 후보, 판정 불가 범위.
 
 ## live 확인 (F3 완료 뒤, 최종 Reviewer 전)
 
@@ -975,30 +975,30 @@ node --test --test-timeout=300000
 
 결과는 plan 진행 기록에 한 줄씩 남긴다.
 
-- [ ] **L0 (Orchestrator):** 활성 bridge dispatch가 없는지 `routing-status`로 확인한다. 각 호스트에 전역 `playwright@1.65.x`와 chromium 번들이 있는지 확인한다. Codex 호스트가 별도 머신이면 사용자에게 확인을 요청한다.
-- [ ] **L1 (Orchestrator, 별도 사용자 승인):** 설치본을 이 브랜치 빌드로 갱신하고 Configure를 적용한다.
+- [x] **L0 (Orchestrator):** 활성 bridge dispatch가 없는지 `routing-status`로 확인한다. 각 호스트에 전역 `playwright@1.65.x`와 chromium 번들이 있는지 확인한다. Codex 호스트가 별도 머신이면 사용자에게 확인을 요청한다.
+- [x] **L1 (Orchestrator, 별도 사용자 승인):** 설치본을 이 브랜치 빌드로 갱신하고 Configure를 적용한다.
   - 진행 중인 워크플로는 `version-transition` 절차로 이어 간다.
   - 프로필이 바뀌었으면 새 세션을 쓴다.
   - `routing-status`의 revision과 runtime 일치를 기록한다.
   - 승인이 없으면 L 단계 전체와 최종 수용을 보류한다.
-- [ ] **L2 (사용자 Codex 세션, 현재 구성 rev `db95891d`, `arc_tester`=codex): live ②.** Orchestrator가 명령 순서, stdin JSON, Tester brief 틀을 사용자에게 준다.
+- [x] **L2 (사용자 Codex 세션, 현재 구성 rev `db95891d`, `arc_tester`=codex): live ②.** Orchestrator가 명령 순서, stdin JSON, Tester brief 틀을 사용자에게 준다.
   - 순서: `prepare-dispatch`(services만) → `start-host-service` → native Tester → `observe started` → 검증 → `observe completed`
   - runtime 명령마다 승격 승인을 받는다.
   - 기록: Tester가 브라우저 명령마다 승인을 요청할 수 있었는지. 요청할 수 없었다면 host-only 보고와 Orchestrator 호스트 검증의 스크린샷·정리 증거를 남긴다.
   - AC12 판정 근거다.
-- [ ] **L3 (Orchestrator, 별도 사용자 승인):** 활성 bridge dispatch가 없을 때 Configure로 `arc_tester`를 `claude`로 바꾼다.
+- [x] **L3 (Orchestrator, 별도 사용자 승인):** 활성 bridge dispatch가 없을 때 Configure로 `arc_tester`를 `claude`로 바꾼다.
   - 새 revision으로 `routing-status`를 확인한다.
   - native 프로필 revision tag가 다르면 새 세션에서 진행한다.
-- [ ] **L4 (Orchestrator, Claude 호스트): live ①.**
+- [x] **L4 (Orchestrator, Claude 호스트): live ①.**
   - 순서: `prepare-dispatch` → `start-host-service`(CLI가 종료된 뒤 서비스가 살아 있는지 AC4 확인) → native Tester 생성(brief에 `servicesFile`, `client`, `evidenceDir`, localhost URL) → `observe started` → connect, goto, 스크린샷 → `observe completed`
   - 반환된 `toolAccess.hostServices[].cleanup`과 잔여 프로세스를 기록한다.
   - AC4(live), AC11 판정 근거다.
-- [ ] **L5 (사용자 Codex 세션, `arc_tester`=claude): live ③.**
+- [x] **L5 (사용자 Codex 세션, `arc_tester`=claude): live ③.**
   - 순서: `prepare-dispatch`(승격, services) → `run-dispatch` → `observe`
   - 보류되면 `toolAccess.unavailable`을 기록한다.
   - Q2 결론을 기록한다: 재현 여부, 후보 4(`claudeProjectSettingsWidenScope`)인지 5(승격 누락이나 sandbox 중첩)인지, 둘 다 아닌지.
   - AC13 판정 근거다.
-- [ ] **L6 (Orchestrator):** 원래 구성(`arc_tester`=codex)으로 되돌릴지 사용자에게 확인한다. 승인되면 되돌리고 `routing-status`의 revision을 기록한다. 거부되면 현재 구성을 기록한다.
+- [x] **L6 (Orchestrator):** 원래 구성(`arc_tester`=codex)으로 되돌릴지 사용자에게 확인한다. 승인되면 되돌리고 `routing-status`의 revision을 기록한다. 거부되면 현재 구성을 기록한다.
 
 **L 보류 조건:**
 - live가 실패해 코드 수정이 필요하면 F3 경로(Implementer → Tester)로 고친다. 설치본을 다시 갱신(L1 재승인)하고 실패한 live를 다시 한다.
@@ -1006,15 +1006,15 @@ node --test --test-timeout=300000
 
 ## 최종 리뷰와 수용
 
-- [ ] **F4 (Claude native Reviewer, 1회):** F2·F3·L이 끝난 뒤 H0 문서 커밋 이후의 전체 변경과 L 증거를 독립 검토한다. 중점은 다음과 같다.
+- [x] **F4 (Claude native Reviewer, 1회):** F2·F3·L이 끝난 뒤 H0 문서 커밋 이후의 전체 변경과 L 증거를 독립 검토한다. 중점은 다음과 같다.
   - native 서비스가 terminal 이후 남는 경로, lock 밖 정지
   - `start-host-service` 재호출과 부분 실패
   - 보류·거부 출력의 경로와 버전 노출
   - bridge 동작 불변
   - 모듈 cycle
   - 문서의 비격리 명시
-- [ ] **F5 (필요할 때):** Reviewer 발견은 Implementer → Reviewer 재확인으로 해결하고 Tester를 다시 배정하지 않는다. 수정은 재확인까지 커밋하지 않고, 해결 뒤 후속 커밋 1개로 만든다. 수정이 `lib/runtime/` 바이트를 바꾸면 L 재실행 범위(최소 L4)를 Orchestrator가 사용자와 정한다.
-- [ ] **F6 (Orchestrator):** plan 진행 기록을 갱신하고 커밋한다: `docs(plan): Playwright native Tester 진행 기록`. 전체 수용을 판단한다. 보고 항목은 다음과 같다.
+- [x] **F5 (필요할 때):** Reviewer 발견은 Implementer → Reviewer 재확인으로 해결하고 Tester를 다시 배정하지 않는다. 수정은 재확인까지 커밋하지 않고, 해결 뒤 후속 커밋 1개로 만든다. 수정이 `lib/runtime/` 바이트를 바꾸면 L 재실행 범위(최소 L4)를 Orchestrator가 사용자와 정한다.
+- [x] **F6 (Orchestrator):** plan 진행 기록을 갱신하고 커밋한다: `docs(plan): Playwright native Tester 진행 기록`. 전체 수용을 판단한다. 보고 항목은 다음과 같다.
   - push와 PR 갱신을 하지 않았다는 점(별도 승인 필요)
   - 라우팅 구성의 최종 상태
   - spec 13장의 남은 미확인: EPIPE 실경로, J14 지연
