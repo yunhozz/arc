@@ -13971,6 +13971,96 @@
       "origin": [
         "docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R19, R24)"
       ]
+    },
+    {
+      "id": "RP-961",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When a native dispatch has services started with `start-host-service`, its terminal `observe` event (`completed`, `failed` or `cancelled`) first stops them and returns `toolAccess` with `hostServices`, `evidence`, `artifactDir` and, if recovery was incomplete, `hostServiceRecovery: \"warning\"`; the lease is recorded as terminal either way.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-962",
+      "category": "approval",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`start-host-service` needs the same approval each time it runs.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-963",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A native route may request only the `toolAccess` `{\"network\": null, \"domains\": [], \"unixSockets\": [], \"paths\": [], \"services\": [\"browser-playwright-chromium\"], \"envPresets\": []}`; any other native request is `permission_scope_unverified`. After an `allow`, start the service with `start-host-service` (stdin `hostPlatform`, `executionEnvironment`, `dispatchId`) before creating the native Tester. Once a call has tried to start the service, later calls for the same dispatch are denied; a `hold` returned before that may be retried after its cause is fixed. Close a failed dispatch with `cancel` or an `observe` `failed` event and prepare a new one.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-964",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Load the client from the `services.json` entry with `createRequire(client.packageJson)(client.name)` and call `chromium.connect(wsEndpoint)`. On a native route only the browser process is isolated and the Tester client runs on the host. If the host sandbox blocks the connection, the Tester asks for escalation approval for each browser command; if it cannot ask or approval is refused, it reports the blocked checks and unverified scope as an environment constraint (host only), and the Orchestrator performs the host verification.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-965",
+      "category": "role-boundary",
+      "doc": "limits",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A native host service ends no later than its dispatch's role time limit (`timeoutMinutes`).",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-966",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For `browser-playwright-chromium` checks, load the client and write evidence as described in [Bridge tool access](coordination-common.md#coordination-bridge-tool-access).",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
     }
   ]
 }

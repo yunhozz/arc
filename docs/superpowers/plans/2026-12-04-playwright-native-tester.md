@@ -791,18 +791,18 @@ node --test --test-timeout=300000 --test-concurrency=1 tests/node/role-bridge-ru
 
 **단계:**
 
-- [ ] **1 (RED):** `rule-pins.json`의 현재 최대 RP 번호 다음부터 N1–N6을 추가한다.
+- [x] **1 (RED):** `rule-pins.json`의 현재 최대 RP 번호 다음부터 N1–N6을 추가한다.
   - `doc`: `coordination`, `coordination`, `coordination`, `coordination`, `limits`, `verification`. 실제 doc 키는 파일 안의 기존 항목에서 확인한다.
   - `category`: 기존 같은 문단 pin의 값
   - `platforms`: `["claude","codex","gemini","grok"]`
   - `origin`: `["docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"]`
   - N3이 교체하는 문장이 이미 pin되어 있으면 그 pin의 `text`만 새 문장으로 바꾸고 `origin`은 유지한다.
-- [ ] **2:** `node --test tests/node/rule-pins.test.mjs`를 실행해 새 문장이 없어서 FAIL인지 확인한다.
-- [ ] **3 (GREEN):** N1–N6을 적용한다.
-- [ ] **4:** GEN 3–5. golden 차이는 세 참조 문서에서 나온 플랫폼별 해시뿐이어야 한다.
-- [ ] **5:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
-- [ ] **6:** fresh Tester(`mode: task`)가 spec 6.8 항목과 diff를 문장별로 대조한다.
-- [ ] **7:** Orchestrator가 수용하고 커밋한다: `docs(references): native Playwright 서비스 사용 안내와 규칙 고정`
+- [x] **2:** `node --test tests/node/rule-pins.test.mjs`를 실행해 새 문장이 없어서 FAIL인지 확인한다.
+- [x] **3 (GREEN):** N1–N6을 적용한다.
+- [x] **4:** GEN 3–5. golden 차이는 세 참조 문서에서 나온 플랫폼별 해시뿐이어야 한다.
+- [x] **5:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
+- [x] **6:** fresh Tester(`mode: task`)가 spec 6.8 항목과 diff를 문장별로 대조한다.
+- [x] **7:** Orchestrator가 수용하고 커밋한다: `docs(references): native Playwright 서비스 사용 안내와 규칙 고정`
 
 **수용 기준:**
 - 6.8의 참조 문서 4개 항목이 모두 반영됐다.
