@@ -6,9 +6,11 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import childProcess, {spawn} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
+import {prepareCooperativeAssignmentFixture} from './fixtures/cooperative-assignment.mjs';
 import {BRIDGE_GATE_RESULTS, CLAUDE_SANDBOX_SETTINGS, DESKTOP_CHECKLIST_PASSED, DEFAULT_POLICY, bridgeGateReasons, reason} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {dispatchDirectory, listLeases, readLease, writeLease, createLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, routingStatus} from '../../lib/runtime/role-routing.mjs';
+import {workflowStatePath} from '../../lib/runtime/scope.mjs';
 import {cancelRoleDispatch, recordRoleObservation, runBridgeDispatch} from '../../lib/runtime/role-bridge.mjs';
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
 import {resolveWorktree} from '../../lib/runtime/role-observe.mjs';
@@ -40,13 +42,13 @@ const designGateDocument = {...approvedDesign, pendingSha256: null, status: 'ok'
 const planRef = (documents = [approvedDesign, approvedPlan], depth = 'Planned') => ({depth, approvalRef: 'approved-fixture', documents});
 const omittedPlan = {depth: 'Scoped', omissionReason: 'test fixture'};
 
-async function planFixture(t, options) {
+async function planFixture(t, {combinedDocs = false, ...options} = {}) {
   const f = await createRoutingFixture(t, options);
   await okClis(f);
   const git = (...args) => childProcess.execFileSync('git', args, {cwd: f.cwd, encoding: 'utf8'}).trim();
   await fs.writeFile(path.join(f.cwd, approvedDesign.path), designBytes);
   git('add', '--', approvedDesign.path);
-  git('commit', '-qm', 'Add approved design');
+  if (!combinedDocs) git('commit', '-qm', 'Add approved design');
   const write = bytes => fs.writeFile(path.join(f.cwd, approvedPlan.path), bytes);
   const stage = () => git('add', '--', approvedPlan.path);
   const commit = async bytes => {
@@ -55,7 +57,10 @@ async function planFixture(t, options) {
     git('commit', '-qm', 'Update planning document');
   };
   const dispatch = (ref = planRef(), options) => prepare(f, request('arc_implementer', {planRef: ref}), options);
-  return {f, git, write, stage, commit, dispatch};
+  const prepareAssignment = (assignment, workflowId = f.context().workflowId) => prepareCooperativeAssignmentFixture({
+    cwd: f.cwd, workflowId, assignment, commit: git('rev-parse', 'HEAD'),
+  });
+  return {f, git, write, stage, commit, dispatch, prepareAssignment};
 }
 
 test('AC1 planRef and mode role rules', async t => {
@@ -123,13 +128,61 @@ test('AC3 staged and working_tree_changed hold as uncommitted', async t => {
   }
 });
 
-test('AC4 committed approved plan allows v4 plan gate', async t => {
+test('T9 documented plan holds without cooperative workflow state', async t => {
   const repo = await planFixture(t);
   await repo.commit(planBytes);
+
+  const result = await repo.dispatch();
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['cooperative_assignment_missing']);
+  assert.deepEqual(result.planCheck.documents.map(doc => doc.status), ['ok', 'ok']);
+  assert.equal(await leaseCount(repo.f), 0);
+  await assert.rejects(fs.stat(path.join(repo.f.cwd, '.git', 'arc', 'workflows')), {code: 'ENOENT'});
+});
+
+test('T9 documented plan requires this workflow, task and path set', async t => {
+  const repo = await planFixture(t, {combinedDocs: true});
+  await repo.commit(planBytes);
   const {f} = repo;
+  const assignment = request('arc_implementer', {planRef: planRef(), allowedPaths: ['src/a.js', 'src/b.js']});
+  await repo.prepareAssignment(assignment);
+  const statePath = await workflowStatePath(await resolveWorktree(f.cwd), f.context().workflowId);
+  const before = await fs.readFile(statePath);
+
+  const holds = async (candidate, options) => {
+    const result = await prepare(f, candidate, options);
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(codes(result), ['cooperative_assignment_missing']);
+    assert.equal(await leaseCount(f), 0);
+  };
+  await holds(assignment, {context: f.context({workflowId: 'other-workflow'})});
+  await holds({...assignment, taskId: 'other-task'});
+  await holds({...assignment, allowedPaths: ['src/a.js']});
+  await holds({...assignment, allowedPaths: ['src/a.js', 'src/c.js']});
+  assert.deepEqual(await fs.readFile(statePath), before);
+
+  const result = await prepare(f, {...assignment, allowedPaths: ['src/b.js', 'src/a.js']});
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(await fs.readFile(statePath), before);
+  await assert.rejects(fs.stat(`${statePath}.lock`), {code: 'ENOENT'});
+  await cancel(f, result.dispatchId);
+
+  await fs.truncate(statePath, 1);
+  const damaged = await prepare(f, {...assignment, requestId: 'damaged-state'});
+  assert.equal(damaged.decision, 'hold');
+  assert.deepEqual(codes(damaged), ['cooperative_assignment_missing']);
+});
+
+test('AC4 committed approved plan allows v4 plan gate', async t => {
+  const repo = await planFixture(t, {combinedDocs: true});
+  await repo.commit(planBytes);
+  const {f} = repo;
+  const assignment = request('arc_implementer', {planRef: planRef()});
+  await repo.prepareAssignment(assignment);
   const {code, json, stderr} = await runCli(f, 'prepare-dispatch', {
     hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
-    ...request('arc_implementer', {planRef: planRef()}),
+    ...assignment,
   });
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
@@ -144,10 +197,12 @@ test('AC4 committed approved plan allows v4 plan gate', async t => {
 
 test('AC5 progress-only allows; other change and missing hash hold unverified', async t => {
   await t.test('progress-only', async t => {
-    const repo = await planFixture(t);
+    const repo = await planFixture(t, {combinedDocs: true});
     await repo.commit(planBytes);
+    const assignment = request('arc_implementer', {planRef: planRef()});
+    await repo.prepareAssignment(assignment);
     await repo.commit('- [x] T3\nT3 accepted\n');
-    const result = await repo.dispatch();
+    const result = await prepare(repo.f, assignment);
     assert.equal(result.decision, 'allow');
     assert.equal(result.planCheck.documents[1].status, 'ok');
   });
@@ -162,12 +217,14 @@ test('AC5 progress-only allows; other change and missing hash hold unverified', 
 });
 
 test('AC6 pending revision allows with status pending', async t => {
-  const repo = await planFixture(t);
+  const repo = await planFixture(t, {combinedDocs: true});
   await repo.commit(planBytes);
+  const assignment = request('arc_implementer', {planRef: planRef()});
+  await repo.prepareAssignment(assignment);
   const pending = 'Revised plan\n';
   await repo.write(pending);
   const document = {...approvedPlan, pendingSha256: planHash(pending)};
-  const result = await repo.dispatch(planRef([approvedDesign, document]));
+  const result = await prepare(repo.f, {...assignment, planRef: planRef([approvedDesign, document])});
   assert.equal(result.decision, 'allow');
   assert.equal(result.planCheck.documents[1].status, 'pending');
   const lease = await readLease(repo.f.claudeHome, result.dispatchId);
@@ -202,7 +259,7 @@ test('AC8b plan reason joins capacity_exhausted', async t => {
 });
 
 test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async t => {
-  const repo = await planFixture(t);
+  const repo = await planFixture(t, {combinedDocs: true});
   const omitted = await repo.dispatch(omittedPlan);
   assert.equal(omitted.decision, 'allow');
   const omittedGate = {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'test fixture'};
@@ -210,7 +267,9 @@ test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async 
   assert.deepEqual((await readLease(repo.f.claudeHome, omitted.dispatchId)).gate, omittedGate);
   assert.equal(Object.hasOwn(omitted, 'planCheck'), false);
   await repo.commit(planBytes);
-  const bounded = await repo.dispatch(planRef([approvedDesign, approvedPlan], 'Bounded'));
+  const assignment = request('arc_implementer', {planRef: planRef([approvedDesign, approvedPlan], 'Bounded')});
+  await repo.prepareAssignment(assignment);
+  const bounded = await prepare(repo.f, assignment);
   assert.equal(bounded.decision, 'allow');
   assert.equal(bounded.gate.depth, 'Planned');
   assert.equal(bounded.gate.documents.length, 2);

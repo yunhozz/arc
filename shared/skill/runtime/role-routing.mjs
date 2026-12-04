@@ -4,7 +4,8 @@ import {constants} from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {COOPERATIVE_RUNTIME_MODULES, cooperativeVersions} from './bootstrap.mjs';
-import {inspectPath} from './scope.mjs';
+import {inspectPath, within, workflowStatePath} from './scope.mjs';
+import {validateCooperativeState} from './cooperative-schema.mjs';
 import {resolveConfigHome, resolveLocalCli, probePlatformAuth, probeCodexAuthStatus, probeCliVersion} from './local-cli.mjs';
 import {LEGACY_ROUTING_ROLES, ROUTING_ROLES, displayRoutingRole, parseRoleRoutingConfig} from './role-routing-config.mjs';
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, revisionTag, hostGateReasons, bridgeGateReasons, environmentReasons, initialClaims, capabilityReasons} from './role-dispatch-policy.mjs';
@@ -418,6 +419,20 @@ export function finalTesterCheckOf({leases, workflowId}) {
  };
 }
 
+async function hasPreparedCooperativeAssignment(target,workflowId,{taskId,allowedPaths}){
+ try{
+  const filename=await workflowStatePath(target,workflowId);
+  const state=validateCooperativeState(JSON.parse(await fs.readFile(filename,{encoding:'utf8',flag:constants.O_RDONLY|constants.O_NOFOLLOW})));
+  if(state.workflowId!==workflowId)return false;
+  const allowed=new Set(allowedPaths.map(relative=>path.relative(target.realpath,path.resolve(target.realpath,relative))));
+  return state.intents.some(intent=>{
+   if(intent.operation!=='assign-agent'||intent.taskId!==taskId||intent.status!=='prepared'||!Array.isArray(intent.paths)||!intent.paths.every(file=>within(target.realpath,file)))return false;
+   const assigned=new Set(intent.paths.map(file=>path.relative(target.realpath,file)));
+   return assigned.size===allowed.size&&[...assigned].every(relative=>allowed.has(relative));
+  });
+ }catch{return false;}
+}
+
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
 export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY}={}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
@@ -439,6 +454,9 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
   for(const {status} of result.planCheck.documents){
    if(status==='ok'||status==='pending')continue;
    codes.add(['not_committed','staged','working_tree_changed'].includes(status)?'plan_documents_uncommitted':'plan_documents_unverified');
+  }
+  if(!codes.size&&!await hasPreparedCooperativeAssignment(target,context.workflowId,assignment)){
+   result.reasons=[reason('cooperative_assignment_missing')];return result;
   }
  }
  try{

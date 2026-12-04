@@ -14061,6 +14061,36 @@
       "origin": [
         "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
       ]
+    },
+    {
+      "id": "RP-967",
+      "category": "role-boundary",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For Planned or Architectural work with approved documents, complete the cooperative `init`, approval `record` and assignment `prepare` in [handoff](references/handoff.md#initial-implementer-assignment-through-the-cooperative-cli) before the first Implementer `prepare-dispatch`; otherwise the runtime holds it with `cooperative_assignment_missing`.",
+      "origin": [
+        "handoff record FU-1/T9 (user-approved design memo 2026-12-04)"
+      ]
+    },
+    {
+      "id": "RP-968",
+      "category": "role-boundary",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For documented plans `prepare-dispatch` holds with `cooperative_assignment_missing` unless the workflow has this task's `prepared` `assign-agent` intent with the same paths.",
+      "origin": [
+        "handoff record FU-1/T9 (user-approved design memo 2026-12-04)"
+      ]
     }
   ]
 }
