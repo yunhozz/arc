@@ -6,6 +6,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {createRoutingFixture} from './role-fixtures.mjs';
 import {prepareRoleDispatch, withRoutingLock} from '../../lib/runtime/role-routing.mjs';
 import {readLease, writeLease} from '../../lib/runtime/role-dispatch-store.mjs';
+import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {recordRoleObservation} from '../../lib/runtime/role-bridge.mjs';
 
 async function setup(t, state) {
@@ -96,4 +97,32 @@ test('a terminal lease returns at once even with a long waitMs', async t => {
   const result = await observe(f);
   assert.equal(result.routeStatus, 'completed');
   assert.ok(Date.now() - begin < 1000);
+});
+
+test('default observe limits are 600000 input and 570000 wait cap', () => {
+  assert.equal(DEFAULT_POLICY.observeMaxWaitMs, 600000);
+  assert.equal(DEFAULT_POLICY.observeWaitCapMs, 570000);
+});
+
+test('observe returns running at the earlier of waitMs and the wait cap without touching the lease', async t => {
+  const f = await setup(t, 'running');
+  const before = await readLease(f.claudeHome, f.dispatchId);
+  for (const [waitMs, observeWaitCapMs] of [[5000, 400], [400, 5000]]) {
+    const begin = Date.now();
+    const result = await observe(f, {waitMs, policy: {...DEFAULT_POLICY, observeWaitCapMs}});
+    const elapsed = Date.now() - begin;
+    assert.equal(result.routeStatus, 'running');
+    assert.ok(elapsed >= 350 && elapsed < 3000, `elapsed: ${elapsed}ms`);
+  }
+  assert.deepEqual(await readLease(f.claudeHome, f.dispatchId), before);
+  assert.doesNotThrow(() => process.kill(before.supervisor.pid, 0));
+});
+
+test('observe accepts 590000 and 600000 and returns a terminal lease at once', async t => {
+  const f = await setup(t, 'completed');
+  for (const waitMs of [590000, 600000]) {
+    const begin = Date.now();
+    assert.equal((await observe(f, {waitMs})).routeStatus, 'completed');
+    assert.ok(Date.now() - begin < 1000);
+  }
 });

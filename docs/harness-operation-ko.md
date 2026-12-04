@@ -87,7 +87,7 @@ Restart ARC to check.
 
 Configure → Apply는 일관된 레거시 Codex 홈 v1 Mixed 설치를 Claude anchor로 옮깁니다. 이 트랜잭션은 marker를 다시 가리키게 하고, 디스패치 기록은 이전 저장소에 남겨 둡니다. 마이그레이션 전에 종료되지 않은 lease를 끝내거나 취소하세요. 잃어버린 supervisor, 손상된 lease, 불확실한 종료는 직접 확인하세요. 레거시 제거는 이전 anchor를 사용합니다.
 
-`cooperative.versions`는 런타임이나 정책 버전이 바뀌면 진행 중인 plan을 보류합니다. 업그레이드 전에 작업을 끝내거나 인계하거나, 새 증거와 승인으로 새 워크플로를 시작하세요.
+`cooperative.versions`는 런타임이나 정책 버전이 바뀌면 진행 중인 plan을 보류합니다. 업그레이드 전에 작업을 끝내는 것이 가장 간단합니다. 이미 멈췄다면 실행 중인 역할이 끝났는지 확인하고, `versionChange`의 이전·새 버전을 사용자에게 보여 준 뒤 승인받아 `version-transition`을 기록합니다. 커밋된 작업과 문서 승인은 유지되고, 커밋 전 작업의 검증·수용과 최종 리뷰는 다시 수행합니다. 미종결 커밋이나 외부 작업이 있으면 전환할 수 없습니다. 실행하지 않은 커밋은 실패로 기록하고, 나머지는 이전 ARC 버전에서 결과를 먼저 기록합니다. 계획 단계가 끝나지 않았거나 `cooperative-N` 라벨이 다르면 새 워크플로를 시작합니다. 새 워크플로는 이전 워크플로의 커밋된 작업을 이어받지 못하므로 남은 작업만 담은 새 plan을 승인받아 커밋합니다. 라벨은 기존 워크플로를 이어갈 수 없는 계약 변경에서만 올립니다.
 
 #### 제거
 
@@ -131,7 +131,7 @@ Claude나 Codex 인증 확인 결과가 불명이면 참여가 막힙니다.
 
 #### Bridge 디스패치 수명 주기
 
-활성 revision과 경로는 `routing-status`로 확인합니다. `prepare-dispatch`가 성공하면 어느 경로든 lease를 예약합니다. 종료되지 않은 상태는 `reserved`, `starting`, `running`, `unknown`입니다.
+활성 revision과 경로는 `routing-status`로 확인합니다. `prepare-dispatch`가 성공하면 어느 경로든 lease를 예약합니다. 종료되지 않은 상태는 `reserved`, `starting`, `running`, `unknown`입니다. workflow가 아직 없을 때처럼 `--workflow` 없이도 `routing-status`를 실행할 수 있으며, 이때 결과의 `workflowId`는 `null`입니다.
 
 ![bridge 디스패치가 lease를 예약하고, supervisor를 시작하고, 상태와 결과 경로를 보고하고, 가능하면 같은 세션을 재개함](images/bridge-dispatch.svg)
 
@@ -361,7 +361,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | C1 | 임시 파일 | – / ● / ● | M1 scratch. | SX3·SC0·SC2·MI-C |
 | C2 | 패키지·툴체인 캐시 | – / ● / ● | M2 `caches`, 필요하면 등록된 M3 경로 추가. npm, Python, uv 확인. Gradle, Go, Maven 미측정. | B4 |
 | C3 | 의존성 설치와 원격 fetch | – / ○ / – | M7 호스트 전용. | D-h |
-| C4 | 브라우저와 테스트 러너 | – / ○ / ● | M6 CDP. Playwright 호스트 연결은 성공, 샌드박스 내 실행은 실패, 호스트 격리는 미측정. Cypress는 M7. | SX4·SC3·MI-A(CDP), B10(연결), B11(실행), MI-B(격리) |
+| C4 | 브라우저와 테스트 러너 | – / ○ / ● | M6 CDP. Playwright 호스트 연결은 성공했고 샌드박스 내 실행은 실패했습니다. MI-B는 Chromium 호스트 서비스의 격리를 측정했습니다. Firefox와 WebKit은 측정 범위 밖이었습니다. Cypress는 M7. | SX4·SC3·MI-A(CDP), B10(연결), B11(실행), MI-B(Chromium 격리) |
 | C5 | 로컬 TCP 서비스 | – / ○ / ● | M4 `loopback`. | SX1·SC1 |
 | C6 | Unix 소켓 | – / ○ / ● | M4는 네트워크가 켜지면 scratch 소켓을 자동 허용. 등록 ID 0개. | SX4·SC3·B5 |
 | C7 | Docker, Colima, SSH agent, GPG agent | – / – / ○ | M5 절대 허용 안 함. Docker 소켓 거부 확인. | B5 |
@@ -389,7 +389,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | M3 등록 경로 | Claude `sandbox.filesystem.allowWrite` 또는 Codex 프로필 `"write"`로 기존 디렉터리에 쓰기 접근. | `paths`는 등록된 ID만 받습니다(등록 0개). 절대 realpath가 필요합니다. 심볼릭 링크, 홈 자체, CLI 홈이나 절대 허용 안 되는 경로와의 겹침은 거부합니다. B13. |
 | M4 네트워크와 Unix 소켓 | 서비스 요청에서 `network`가 `null`이면 `loopback`으로 적용됩니다. 실효 값이 `null`이 아니면 scratch `sock/`을 허용합니다. Claude는 샌드박스 `allowedDomains`, `allowLocalBinding`, `allowUnixSockets`를, Codex는 네트워크나 등록 경로·소켓에 `arc_bridge`를 사용합니다. | 추가 소켓은 등록 ID가 필요합니다(등록 0개). 새 Codex 실행과 resume은 `default_permissions`를 전달하고, 네트워크에는 `features.network_proxy`를 추가합니다(MI-1). 프로필은 worktree의 절대 `.git`과 `.codex` 경로를 읽기 전용으로 표시합니다(MI-1·MI-3). 사용자나 worktree 설정에 기존 `permissions.arc_bridge`가 있으면 병합 위험 때문에 요청을 보류합니다(MI-2). |
 | M5 절대 허용 안 함 | 민감한 쓰기와 소켓을 차단합니다. `domains`에서는 인증·설정 경로 10개와 CLI 홈의 읽기를 막고, 자격 증명 패턴과 일치하는 env 변수를 비웁니다. | `FORBIDDEN`은 worktree `.git`과 `.codex`, 각 플랫폼 CLI 홈, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, 셸 시작 파일(`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, `~/Library/Keychains`에 대한 쓰기를 포함합니다. 금지 소켓은 `/var/run/docker.sock`, `~/.docker`, `~/.colima`, `$SSH_AUTH_SOCK`의 대상, `~/.gnupg`입니다. scratch, 등록 경로·소켓, 호스트 서비스 디렉터리와의 겹침을 확인합니다. Claude는 샌드박스 `denyRead`, `Read` deny 규칙, 빈 env 값을, Codex는 파일 시스템 `"none"`과 env `exclude`를 사용합니다. |
-| M6 호스트 서비스 | Tester는 `ARC_HOST_SERVICES_FILE`의 `services.json`에서 ID로 서비스 엔드포인트를 읽습니다. CDP는 격리된 프로필과 임시 사용자 데이터 디렉터리로 Chrome을 실행합니다. | scratch 생성 후, CLI 실행 전에 시작합니다. 모든 종료 경로에서 중지하고 정리합니다. 서비스는 저장소 코드나 worktree `node_modules`를 실행하지 않습니다. Playwright 서비스 세 개는 모두 보류되며, 호스트 전역 `playwright` 또는 `playwright-core`가 필요합니다. 시작 실패는 `execution_failed`, 정리 실패는 경고로 기록합니다. MI-B는 Playwright 런처나 격리 프로필을 측정할 수 없었습니다. |
+| M6 호스트 서비스 | Tester는 `ARC_HOST_SERVICES_FILE`의 `services.json`에서 ID로 서비스 엔드포인트를 읽습니다. CDP는 격리된 프로필과 임시 사용자 데이터 디렉터리로 Chrome을 실행합니다. | scratch 생성 후, CLI 실행 전에 시작합니다. 모든 종료 경로에서 중지하고 정리합니다. 서비스는 저장소 코드나 worktree `node_modules`를 실행하지 않습니다. Chromium 서비스는 서비스 디렉터리에 작성한 런처를 `sandbox-exec` 안에서 실행합니다. 런처는 호스트 전역 `playwright` 패키지를 로드해 `chromium.launchServer`를 호출하고 `{"wsEndpoint","version"}`을 한 줄로 출력합니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다. Firefox와 WebKit은 계속 보류됩니다. 시작 실패는 `execution_failed`, 정리 실패는 경고로 기록합니다. MI-B는 macOS에서 Playwright 1.65.2와 Chromium 헤드리스 셸 1255로 Chromium 서비스의 격리를 측정했습니다(2026-12-03). |
 | M7 호스트 전용 | Orchestrator가 기존 권한 안에서 호스트 확인을 실행합니다. | 호스트 전용 범위는 다른 프로세스 조회(예: `ps`, `pgrep`), Docker, 실제 CLI 인증·설정 쓰기, 의존성 설치와 원격 fetch, Git 쓰기, Cypress, keychain 작업입니다. 막힌 bridge 역할은 막힌 확인과 미검증 범위와 함께 "environment limit (host only)"를 보고합니다. |
 
 #### 접근 평가 방법
@@ -418,7 +418,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 
 도메인은 점이 하나 이상 있는 소문자 ASCII 이름이어야 합니다. 전체 길이는 최대 253자, 각 라벨은 최대 63자이며, 최상위 라벨은 2–63자의 영문자 또는 유효한 `xn--` 이름입니다. 와일드카드, IP 리터럴, `localhost`와 그 하위 도메인, `.local`·`.internal`·`.home.arpa`로 끝나는 이름, 스킴, 포트, 경로, 끝의 점, 대문자, 공백은 거부됩니다.
 
-형식이 유효한 요청이라도 해당하는 모든 게이트가 `pass` 또는 `conditional`일 때만 허용됩니다. `held`, `unmeasured`, 필수 사전 확인 실패는 `permission_scope_unverified`입니다. 조건부 허용의 범위는 결과의 `toolAccess.conditions`에 기록됩니다. `network.full`과 Playwright 서비스 ID는 계약에 있지만 현재 게이트에 의해 보류됩니다.
+형식이 유효한 요청이라도 해당하는 모든 게이트가 `pass` 또는 `conditional`일 때만 허용됩니다. `held`, `unmeasured`, 필수 사전 확인 실패는 `permission_scope_unverified`입니다. 조건부 허용의 범위는 결과의 `toolAccess.conditions`에 기록됩니다. 현재 게이트는 `network.full`과 Playwright Firefox·WebKit 서비스를 보류합니다.
 
 Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Planned` 또는 `Architectural`에는 `{depth, approvalRef, documents}`를 쓰고, 문서마다 `kind`, worktree 상대 `path`, 커밋된 승인본 내용의 해시인 `approvedSha256`을 적습니다. `Planned` 문서는 `design`과 `plan`, `Architectural` 문서는 `spec`과 `plan`입니다. 승인된 pending revision이 있으면 `pendingSha256`을 추가합니다. `Direct`, `Small`, `Scoped`, `Spike`에는 `{depth, omissionReason}`을 씁니다. Tester는 `mode`로 `task`, `final`, `baseline` 중 하나를 전달해야 합니다. Planned 또는 Architectural 워크플로의 Reviewer는 마지막 Implementer가 끝난 뒤 만들어진 final 모드 Tester가 완료될 때까지 hold됩니다. 단, final 리뷰의 correction loop 중에 배정하는 Reviewer는 예외입니다. 필수 키를 빠뜨리거나 두 키 중 하나를 지정된 역할 이외에 전달하면 `invalid_request`입니다. 업그레이드 시 이미 진행 중인 워크플로에서도 다음 Implementer 또는 Tester 배정부터 이 입력이 필요합니다.
 
@@ -428,7 +428,7 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 
 같은 anchor home을 공유하는 모든 참여 플랫폼에 동일한 ARC 릴리스를 설치하세요. v0.6.6까지의 런타임은 v4 lease를 읽을 수 없어 `prepare-dispatch`와 `resume`이 `activation_unverified`로 보류될 수 있고, 구버전 TUI 강제 종료도 실패할 수 있습니다.
 
-자동 정리 후에도 한도를 초과하면 `blockingDispatches`에서 `cleanupEligible`로 표시된 항목을 사용자에게 보여 줍니다. 다른 세션에서 여전히 실행 중인 배정이 있는지 포함해 어떤 항목을 정리할 수 있는지 사용자에게 확인합니다. 선택한 항목의 정리에 대해 명시적 사용자 승인을 받은 뒤 `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --workflow <id> --input -`를 실행합니다. 입력에는 `hostPlatform`, `executionEnvironment`, 승인 근거를 담은 `approvalRef`, 그리고 관찰한 `dispatchId`, `state`, `updatedAt`을 갖춘 서로 다른 항목 1–20개를 `dispatches`로 전달합니다. workflow 플래그는 필수이며 이 명령은 워크플로를 가로질러 lease를 정리할 수 있습니다. 관찰값이 일치하는 비종료 native lease와 `reserved` bridge lease를 취소하고 `cleaned`와 `skipped`를 반환합니다. 시작된 bridge는 해당 배정의 워크플로에서 `cancel`을 사용하거나, 대상에 해당하면 ARC TUI 강제 종료로 처리합니다.
+자동 정리 후에도 한도를 초과하면 `blockingDispatches`에서 `cleanupEligible`로 표시된 항목을 사용자에게 보여 줍니다. 다른 세션에서 여전히 실행 중인 배정이 있는지 포함해 어떤 항목을 정리할 수 있는지 사용자에게 확인합니다. 선택한 항목의 정리에 대해 명시적 사용자 승인을 받은 뒤 `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --input -`를 실행합니다. 입력에는 `hostPlatform`, `executionEnvironment`, 승인 근거를 담은 `approvalRef`, 그리고 관찰한 `dispatchId`, `state`, `updatedAt`을 갖춘 서로 다른 항목 1–20개를 `dispatches`로 전달합니다. 정리는 workflow를 가리지 않으므로 `--workflow`는 선택입니다. 관찰값이 일치하는 비종료 native lease와 `reserved` bridge lease를 취소하고 `cleaned`와 `skipped`를 반환합니다. 시작된 bridge는 해당 배정의 워크플로에서 `cancel`을 사용하거나, 대상에 해당하면 ARC TUI 강제 종료로 처리합니다.
 
 #### 게이트와 측정 근거
 
@@ -450,9 +450,9 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 | `network.domains` | conditional | conditional | held | unmeasured | B2·B6·B7·MI-6·MI-7·MI-9. 프록시를 무시하는 도구는 실패; Claude Read 도구와 디렉터리 읽기 제한, Codex 외부 읽기 제한 확인 |
 | `network.full` | held | held | held | unmeasured | SX1·D-d. 도메인을 좁힐 수 있는 Claude와 Codex에서 보류 |
 | `service.browser-cdp` | conditional | conditional | held | unmeasured | SX4·SC3·SX7·MI-A·R-1. 홈과 `~/Library` 읽기 거부. `/etc` 같은 홈 밖 파일은 `file://`로 접근 가능. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있음 |
-| `service.browser-playwright-chromium` | held | held | held | unmeasured | B10·B11·MI-B. 호스트 전역 Playwright가 없어 격리 미측정 |
-| `service.browser-playwright-firefox` | held | held | held | unmeasured | B10·B11·MI-B. 호스트 전역 Playwright가 없어 격리 미측정 |
-| `service.browser-playwright-webkit` | held | held | held | unmeasured | B10·B11·MI-B. 호스트 전역 Playwright가 없어 격리 미측정 |
+| `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | B10·B11·MI-B. Chromium 번들과 전역 Playwright 패키지 디렉터리, Node 실행 파일을 제외한 홈과 `~/Library` 읽기는 거부됩니다(MI-B). D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다. `/etc` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. native Tester의 `toolAccess`에는 `services`만 채우고 `start-host-service`를 사용합니다. 브라우저 프로세스만 격리됩니다. |
+| `service.browser-playwright-firefox` | held | held | held | unmeasured | MI-B는 Chromium 전용 범위여서 미측정 |
+| `service.browser-playwright-webkit` | held | held | held | unmeasured | MI-B는 Chromium 전용 범위여서 미측정 |
 
 #### 운영 한계와 발견 사항
 
@@ -463,10 +463,60 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 - **증거 무결성** — 동시에 실행되는 쓰기 디스패치가 이 디스패치의 `evidence/`와 hostDir에 쓸 수 있습니다. 역할이 제공한 증거에는 무결성 보장이 없습니다.
 - **파일 감시** — Node의 재귀 `fs.watch`는 `EMFILE`로 실패했습니다(B9). `polling` preset은 Node 직접 호출에는 영향을 주지 않습니다. 프로세스 조회는 M7과 C12(B8)를 참고하세요.
 - **Chrome CDP** — MI-A에서 로컬 페이지와 스크린샷을 확인했고, 홈과 `~/Library`의 파일 읽기는 거부되었습니다. `file:///etc/hosts`는 읽을 수 있었습니다. 샌드박스는 외부 네트워크 트래픽을 localhost로 제한합니다. 실제 Chrome에서 R-1과 N1은 기본 컨텍스트와 프록시 설정을 바꾼 컨텍스트 모두에서 외부 연결이 차단됨을 확인했습니다. N1은 같은 규칙의 `sandbox-exec` 아래에서 더미 소켓과 `getaddrinfo`로 Unix 소켓 연결과 DNS 거부를 측정했으며, Chrome 자체의 DNS 질의는 관찰하지 않았습니다. Docker 같은 호스트 소켓 접근은 금지됩니다. WebRTC 경로는 따로 측정해야 합니다. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있습니다. `--use-mock-keychain`은 keychain 접근 시 멈춤을 피합니다.
-
-- **Playwright** — 호스트 전역 패키지가 없어서 MI-B는 브라우저별 격리, `~/Library` 읽기, `file://` 접근을 검증할 수 없었습니다. Chromium, Firefox, WebKit 서비스는 모두 `held`입니다. Playwright 클라이언트와 서버 버전이 다르면 연결이 실패할 수 있습니다.
+- **Playwright Chromium** — macOS(Apple Silicon) 전용 서비스입니다. `/etc/hosts` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다.
 - **AC9 구성 요소 실측 확인** — Claude와 Codex Tester가 `services.json` 엔드포인트, CDP `/json/version`, localhost 페이지와 스크린샷, 외부 연결 차단, `~/.gitconfig` 읽기 차단을 확인했습니다. 하네스는 scratch와 호스트 디렉터리 정리를 직접 호출했고, Claude에는 `ARC_*`도 프로세스 env로 전달했습니다. 전체 supervisor 디스패치의 실측 확인은 사용자 결정에 따라 merge와 설치 이후에 진행합니다.
+- **Playwright Chromium AC9 실측 확인** — 전체 supervisor 디스패치는 PR #98 기록상 Codex 대상에서 통과했습니다. Claude 대상은 미검증입니다. Claude 호스트에서는 Claude Tester가 native로 실행되므로 Tester를 Claude로 지정한 다른 호스트 세션에서 확인해야 합니다.
 - **읽기 역할 보고와 범위** — Bash가 없는 Claude 역할은 셸에 의존하는 확인을 미검증으로 보고합니다. Grok 읽기 역할은 역할 지침과 실행 후 변경 감지에 의존합니다.
+
+**native Playwright Chromium**
+
+1. `toolAccess.services`는 `["browser-playwright-chromium"]`, `toolAccess.network`는 `null`, `domains`, `unixSockets`, `paths`, `envPresets`는 각각 `[]`로 지정한 뒤 `prepare-dispatch`를 실행합니다.
+2. `allow`를 받으면 stdin으로 `hostPlatform`, `executionEnvironment`, `dispatchId`를 전달해 `start-host-service`를 호출합니다. 서비스 시작을 시도한 뒤 같은 디스패치로 호출하면 `deny`가 반환됩니다. 시작 시도 전의 `hold`는 원인을 해결한 뒤 재호출할 수 있습니다. 실패한 디스패치는 `cancel` 또는 `observe` `failed`로 닫고 새로 준비합니다.
+3. native Tester를 생성하고 brief에 `servicesFile`, `client`, `evidenceDir`, 확인할 localhost URL을 넣습니다.
+4. `dispatchId`와 `nativeAgentId`를 전달해 `observe` `started`를 기록합니다.
+5. 서비스 항목에서 `wsEndpoint`를 읽습니다. `createRequire(client.packageJson)(client.name)`으로 클라이언트를 불러와 `chromium.connect(wsEndpoint)`로 연결합니다. URL을 방문하고 `evidenceDir`에 증거를 저장합니다.
+6. `dispatchId`를 전달해 terminal `observe` 이벤트(`completed`, `failed`, `cancelled`)를 기록합니다. 이 호출은 서비스를 종료하고 `toolAccess`로 정리 결과와 증거 정보를 반환합니다.
+
+**Playwright Chromium 설치**
+
+1. `npm install --global playwright@1.65.2`로 Playwright를 전역에 설치합니다.
+2. `npx playwright install chromium`으로 Chromium 번들을 설치합니다.
+
+**서비스 preflight 보류**
+
+preflight가 `permission_scope_unverified`를 반환하면 `toolAccess.unavailable`에서 `problem`을 확인합니다.
+
+| `problem` | 조건 |
+|---|---|
+| `playwright_missing` | preflight가 전역 Playwright 설치본을 찾지 못했습니다. |
+| `playwright_version_mismatch` | 설치된 Playwright의 major.minor가 측정한 버전과 다릅니다. |
+| `sandbox_exec_missing` | `SANDBOX_EXEC`를 실행할 수 없습니다. |
+| `user_home_unverified` | `userHome`이 절대 경로가 아닙니다. |
+| `browser_missing` | Chromium 실행 파일 또는 CDP의 `CHROME_EXECUTABLE`을 실행할 수 없습니다. |
+| `service_unmeasured` | Firefox나 WebKit처럼 요청한 서비스가 측정 범위 밖입니다. |
+
+**Codex 호스트 승인**
+
+Codex 호스트에서는 Orchestrator가 `start-host-service`를 포함한 런타임 명령마다 승격 승인을 받습니다. 호스트 샌드박스가 브라우저 접근을 막으면 Tester는 브라우저 명령마다 승격 승인을 요청합니다. Tester가 승인을 요청할 수 없거나 승인이 거부되면 “environment constraint (host only)”로 보고하고 막힌 검사와 미검증 범위를 기록합니다. Orchestrator는 기존 권한 범위에서 호스트 검증을 수행합니다.
+
+**실측 확인**
+
+1. 사용자에게 각각 별도 승인을 받은 뒤 설치본을 검증할 빌드로 갱신하고 Configure를 적용합니다. 프로필이 바뀌었으면 새 세션을 사용합니다. 진행 중인 워크플로는 `version-transition`을 따릅니다.
+2. 각 호스트에서 전역 `playwright@1.65.x`와 Chromium 번들을 확인합니다. Codex 호스트가 별도 머신이면 그 호스트에서도 확인합니다.
+3. ②는 `arc_tester`를 `codex`로 지정해서, ①과 ③은 `claude`로 지정해서 실행합니다. Configure 변경은 사용자 승인을 받고 활성 bridge 디스패치가 없을 때만 합니다. 변경 뒤 새 revision으로 `routing-status`를 다시 실행하고 native 프로필 revision tag가 다르면 새 세션을 엽니다. 실측을 마치면 원래 구성으로 되돌릴지 사용자에게 확인합니다.
+
+| 사례 | 절차 |
+|---|---|
+| ① Claude 호스트, native Tester | Orchestrator가 `toolAccess`에 services만 넣어 `prepare-dispatch`를 실행하고 `start-host-service`를 호출합니다. brief에 `servicesFile`, `client`, `evidenceDir`, localhost URL을 넣어 native Tester를 생성한 뒤 `observe` `started`를 기록합니다. Tester는 연결하고 URL을 방문한 뒤 스크린샷을 저장합니다. Orchestrator는 `observe` `completed`를 기록합니다. |
+| ② Codex 호스트, native Tester | 사용자의 Codex 세션에서 native 절차를 따릅니다. 런타임 명령마다 승격 승인을 받습니다. Tester가 브라우저 명령마다 승인을 요청할 수 있었는지 기록합니다. Tester가 요청할 수 없었다면 host-only 보고와 Orchestrator의 호스트 검증 기록을 남깁니다. |
+| ③ Codex 호스트, Claude bridge Tester | 사용자의 Codex 세션에서 승격 승인을 받아 `toolAccess`에 services를 넣어 `prepare-dispatch`를 실행합니다. 각각의 승격 승인을 받아 `run-dispatch`와 `observe`를 실행합니다. prepare가 `hold`를 반환하면 `toolAccess.unavailable`을 기록합니다. 승인된 실측 절차의 원인 후보 4와 5 중 어느 쪽이 재현됐는지, 또는 둘 다 재현되지 않았는지 기록합니다. |
+
+각 사례에서 증거를 한 차례씩 수집합니다.
+
+- `dispatchId`, 호스트와 대상의 CLI 버전, Playwright 버전을 기록합니다.
+- localhost 페이지 스크린샷을 최소 1개 저장합니다. native는 기록 디렉터리 아래 `evidence/`, bridge는 세그먼트 디렉터리 아래 `evidence/`에 저장합니다.
+- 서비스가 `cleanup: 'ok'`를 보고했고 scratch와 hostDir가 삭제됐는지 확인합니다.
+- 정리 후 호스트에서 `chrome-headless-shell`과 launcher 잔여 프로세스가 모두 0개인지 확인합니다.
 
 **호스트 서비스 복구**
 
@@ -487,6 +537,7 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 | 명시적 upstream 새로 고침 | 체크아웃에서 Updater를 실행해 매핑된 참조와 manifest를 함께 새로 고칩니다. 게시 오류는 롤백을 일으키며 잔여 경로를 보고할 수 있습니다. 게시 후 정리에 실패하면 게시된 파일은 그대로 남습니다. 설치와 업그레이드는 패키지 참조를 사용합니다. |
 | Manifest | `MANIFEST.sha256`을 업데이트하고 확인합니다. 모델 설정과 루트 README는 제외됩니다. |
 | 정리 | 설치는 유효한 레거시 completion 블록을 제거합니다. Status는 셸 파일을 건드리지 않습니다. 잔여물은 에이전트 Git 복구와 별개로 확인하세요. |
+| 개발 중 런타임 확인 | 워크트리의 런타임은 설치본과 바이트가 달라 실제 디스패치가 `activation_unverified`로 보류됩니다. 워크트리에서는 테스트만 실행하세요. 실제 디스패치는 사용자 승인을 받아 설치본을 그 빌드로 갱신하고 Configure를 적용한 뒤, 프로필이 바뀌었으면 새 세션에서 확인합니다. 진행 중인 워크플로에는 버전 전환이 필요합니다. |
 
 | 항목 | 소스 |
 |---|---|

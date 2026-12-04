@@ -7,8 +7,9 @@ import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, bridgeGateReaso
 import {displayRoutingRole} from './role-routing-config.mjs';
 import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, readHeartbeat, requestCancel, clearCancel, TERMINAL_STATES, validateLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord, worktreeWriters, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf} from './role-dispatch-store.mjs';
 import {pathsOverlap} from './role-observe.mjs';
-import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable} from './role-routing.mjs';
+import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields} from './role-routing.mjs';
 import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
+import {stopNativeHostServices} from './native-host-service.mjs';
 
 export const heldRoutingResult=(code,releaseCondition)=>({decision:'hold',routeStatus:'held',supportStatus:'unverified',route:null,executionEnvironment:null,hostPlatform:null,role:null,requested:null,authentication:null,reasons:[{code,releaseCondition}]});
 
@@ -153,6 +154,43 @@ async function markLostIfDue(anchorHome,lease,{cwd,now,lostMs,policy,runtimePlat
  }
  return {lease:next,...(lost?await recoverLostHostServices(anchorHome,cwd,next,policy.cancelGraceMs):{})};
 }
+export function observationProblems({context,dispatchId,waitMs,event,nativeAgentId,lease,denied=false,policy=DEFAULT_POLICY}){
+ const problems=[];
+ const add=(field,problem,expected)=>problems.push({field,problem,expected});
+ if(lease===undefined){
+  const host=hostOf(context);
+  if(!host)add('hostPlatform','invalid_value','registered host platform ID');
+  else if(!environmentOf(context,host))add('executionEnvironment','invalid_value','execution environment of hostPlatform');
+  if(typeof context?.workflowId!=='string'||!context.workflowId)add('workflow','invalid_value','workflow ID');
+  if(typeof context?.cwd!=='string')add('cwd','invalid_value','absolute workspace path');
+  if(typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.'))add('dispatchId','invalid_value','dispatch ID');
+  if(waitMs!==undefined){
+   const expected=`integer from 0 to ${policy.observeMaxWaitMs}`;
+   if(!Number.isInteger(waitMs))add('waitMs','invalid_value',expected);
+   else if(waitMs<0||waitMs>policy.observeMaxWaitMs)add('waitMs','out_of_range',expected);
+  }
+  if(event!==undefined&&(typeof event!=='string'||!Object.hasOwn(NATIVE_EVENTS,event)))add('event','invalid_value','started, completed, failed, cancelled');
+  if(nativeAgentId!==undefined&&(typeof nativeAgentId!=='string'||!TEXT.test(nativeAgentId)))add('nativeAgentId','invalid_value','1 to 256 characters without control characters');
+  if(!denied&&!problems.length)return problems;
+ }else if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform){
+  add('dispatchId','not_matched','dispatch of this workflow and host');
+  return problems;
+ }else if(lease.route==='native'){
+  if(waitMs!==undefined)add('waitMs','not_allowed','bridge dispatches only');
+  if(event===undefined)add('event','missing','required for native dispatches');
+  else if(typeof event==='string'&&Object.hasOwn(NATIVE_EVENTS,event)){
+   const [states]=NATIVE_EVENTS[event];
+   if(!states.includes(lease.state))add('event','invalid_state',`lease state: ${states.join(', ')}`);
+  }
+ }else{
+  if(event!==undefined)add('event','not_allowed','native dispatches only');
+  if(nativeAgentId!==undefined)add('nativeAgentId','not_allowed','native dispatches only');
+ }
+ if(event==='started'&&nativeAgentId===undefined)add('nativeAgentId','missing','required with event started');
+ if(event!==undefined&&event!=='started'&&nativeAgentId!==undefined)add('nativeAgentId','not_allowed','only with event started');
+ return problems;
+}
+
 async function recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgentId,now,policy,runtimePlatforms}){
  const view=(lease,decision)=>fromLease(lease,decision,runtimePlatforms);
  let result;
@@ -160,11 +198,15 @@ async function recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgen
   await withRoutingLock(anchorHome,async()=>{
    const lease=await readLease(anchorHome,dispatchId,{runtimePlatforms});
    const rule=NATIVE_EVENTS[event];
-   if(!lease||lease.route!=='native'||lease.workflowId!==context.workflowId||!rule[0].includes(lease.state)||(event==='started')!==(nativeAgentId!==undefined)){result=blank(context,dispatchId,'deny','invalid_request');return;}
+   if(!lease||lease.route!=='native'||lease.workflowId!==context.workflowId||!rule[0].includes(lease.state)||(event==='started')!==(nativeAgentId!==undefined)){
+    result={...blank(context,dispatchId,'deny','invalid_request'),...compactInvalidFields(observationProblems({context,dispatchId,event,nativeAgentId,lease,policy}))};
+    return;
+   }
    const attested={level:'operator-attested',source:'orchestrator'};
    const claims={...lease.claims,...(event==='started'?{identity:{...attested,observed:nativeAgentId}}:{terminal:{...attested,observed:event}})};
+   const stop=event==='started'?null:await stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs});
    const next=await writeLease(anchorHome,{...lease,state:rule[1],claims,nativeAgentId:nativeAgentId??lease.nativeAgentId,reasons:event==='failed'?[reason('execution_failed')]:[]},{now,runtimePlatforms});
-   result=view(next);
+   result=stop?{...view(next),toolAccess:stop}:view(next);
   },{retryMs:policy.lockRetryMs});
  }catch(error){return hold(context,dispatchId,classifyLock(error),error);}
  return result;
@@ -172,21 +214,22 @@ async function recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgen
 
 /** bridge: waits up to waitMs for a terminal or unknown state and marks a lost supervisor unknown. native: records operator events. */
 export async function recordRoleObservation({context,dispatchId,waitMs,event,nativeAgentId,now,lostMs,pollMs=500,policy=DEFAULT_POLICY}={}){
- if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.'))return blank(context,dispatchId,'deny','invalid_request');
- if(waitMs!==undefined&&(!Number.isInteger(waitMs)||waitMs<0||waitMs>policy.observeMaxWaitMs))return blank(context,dispatchId,'deny','invalid_request');
- if(event!==undefined&&!Object.hasOwn(NATIVE_EVENTS,event))return blank(context,dispatchId,'deny','invalid_request');
- if(nativeAgentId!==undefined&&(typeof nativeAgentId!=='string'||!TEXT.test(nativeAgentId)))return blank(context,dispatchId,'deny','invalid_request');
+ const deny=lease=>({...blank(context,dispatchId,'deny','invalid_request'),...compactInvalidFields(observationProblems({context,dispatchId,waitMs,event,nativeAgentId,lease,denied:true,policy}))});
+ if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.'))return deny();
+ if(waitMs!==undefined&&(!Number.isInteger(waitMs)||waitMs<0||waitMs>policy.observeMaxWaitMs))return deny();
+ if(event!==undefined&&!Object.hasOwn(NATIVE_EVENTS,event))return deny();
+ if(nativeAgentId!==undefined&&(typeof nativeAgentId!=='string'||!TEXT.test(nativeAgentId)))return deny();
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  const view=(lease,decision)=>fromLease(lease,decision,runtimePlatforms);
  let anchorHome,lease;
  try{anchorHome=await locateAnchorHome({host:context.hostPlatform,homes});lease=await readLease(anchorHome,dispatchId,{runtimePlatforms});if(lease)leaseTargetPlatform(lease,runtimePlatforms);}catch{return blank(context,dispatchId,'hold','activation_unverified');}
- if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform)return blank(context,dispatchId,'deny','invalid_request');
+ if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform)return deny(lease);
  if(lease.route==='native'){
-  if(waitMs!==undefined||event===undefined)return blank(context,dispatchId,'deny','invalid_request');
+  if(waitMs!==undefined||event===undefined)return deny(lease);
   return recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgentId,now:now??Date.now(),policy,runtimePlatforms});
  }
- if(event!==undefined||nativeAgentId!==undefined)return blank(context,dispatchId,'deny','invalid_request');
- const end=Date.now()+(waitMs??0),lost=lostMs??policy.supervisorLostMs;
+ if(event!==undefined||nativeAgentId!==undefined)return deny(lease);
+ const end=Date.now()+Math.min(waitMs??0,policy.observeWaitCapMs??DEFAULT_POLICY.observeWaitCapMs),lost=lostMs??policy.supervisorLostMs;
  try{
   for(;;){
    const observed=await markLostIfDue(anchorHome,lease,{cwd:context.cwd,now:now??Date.now(),lostMs:lost,policy,runtimePlatforms});
@@ -231,7 +274,8 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    for(const code of environmentReasons(context.executionEnvironment,policy))codes.add(code);
    for(const code of bridgeGateReasons({platform,role:lease.role,hostPlatform:context.hostPlatform,policy}))codes.add(code);
    // The dispatch itself is terminal here, so only other non-terminal leases occupy slots. The workflow total is not increased by a follow-up segment.
-   autoCancelled=autoCancelFields(await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms}));
+   autoCancelled=autoCancelFields(await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,
+    beforeCancel:lease=>lease.route==='native'?stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs}):null}));
    let limits;try{limits=readHostLimits(homes[context.hostPlatform]);}catch{codes.add('activation_unverified');}
    let blockingDispatches;
    if(limits){
@@ -302,6 +346,7 @@ export async function cancelRoleDispatch({context,dispatchId,now=Date.now(),poli
     // A native lease has no child: only a reserved one is cancelled here (under the lock); started native dispatches are closed with observe events.
     if(lease.state!=='reserved'){result=blank(context,dispatchId,'deny','invalid_request');return;}
     const claims={...lease.claims,terminal:{level:'operator-attested',source:'orchestrator',observed:'cancelled'}};
+    await stopNativeHostServices(anchorHome,lease,{graceMs});
     result=view(await writeLease(anchorHome,{...lease,state:'cancelled',claims,reasons:[]},{now,runtimePlatforms}),'allow');return;
    }
    if(TERMINAL_STATES.includes(lease.state)){result=view(lease,'allow');return;}

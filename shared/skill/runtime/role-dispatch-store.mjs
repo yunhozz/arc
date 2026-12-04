@@ -140,7 +140,7 @@ export function staleReservedLease(lease, now, staleMs) {
 }
 
 /** The caller holds the routing lock. Read the complete store before changing any lease. */
-export async function autoCancelStaleReserved(codexHome, {now, staleMs, runtimePlatforms}) {
+export async function autoCancelStaleReserved(codexHome, {now, staleMs, runtimePlatforms, beforeCancel = null}) {
   const cancelled = [], failed = [];
   const leases = await listLeases(codexHome, {runtimePlatforms});
   for (const candidate of leases) {
@@ -150,6 +150,7 @@ export async function autoCancelStaleReserved(codexHome, {now, staleMs, runtimeP
       const lease = await readLease(codexHome, dispatchId, {runtimePlatforms});
       if (!lease || !staleReservedLease(lease, now, staleMs)) continue;
       const terminal = {level: 'runtime-observed', source: 'stale-reserved-auto-cancel', observed: 'cancelled'};
+      try { await beforeCancel?.(lease); } catch { /* Recovery must not prevent cancelling a stale reservation. */ }
       await writeLease(codexHome, {...lease, state: 'cancelled', reasons: [], claims: {...lease.claims, terminal}}, {now, runtimePlatforms});
       const {role, route, workflowId, updatedAt} = lease;
       cancelled.push({dispatchId, role: displayRoutingRole(role) ?? role, route, workflowId, updatedAt});

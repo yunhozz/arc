@@ -168,6 +168,20 @@ test('prepare check accepts tester and rejects qa',async t=>{
 });
 test('reviewerIsNotPerTaskGate',()=>{const f=fixture();assert.equal(gate(f).decision,'allow');f.request.operation='review';f.request.arguments.actor={id:'reviewer1',role:'reviewer'};assert.equal(gate(f).decision,'hold');});
 test('finalReviewWaitsForAcceptedTasks',()=>{const f=fixture('final','review');assert.equal(gate(f).decision,'hold');f.state.tasks[0].status='accepted';f.state.checks.push({id:'tester',scope:'task',taskId:'T1',operation:'check',status:'passed',descriptor:f.state.tasks[0].requiredChecks[0],changeFingerprint:hash,verificationActor:{id:'qa1',role:'tester'},resultRef:'tester:passed',verdict:'proven',source:'operator-attested'});assert.equal(gate(f).decision,'allow');});
+test('discarded agents cannot verify',()=>{
+ const task=fixture(),final=fixture('final','review');
+ final.state.tasks[0].status='accepted';
+ final.state.checks.push({id:'tester',scope:'task',taskId:'T1',operation:'check',status:'passed',
+  descriptor:final.state.tasks[0].requiredChecks[0],changeFingerprint:hash,verificationActor:{id:'qa1',role:'tester'},
+  resultRef:'tester:passed',verdict:'proven',source:'operator-attested'});
+ for(const f of [task,final]){
+  assert.equal(gate(f).decision,'allow');
+  f.state.assignments.push({taskId:'T1',agentId:f.request.arguments.actor.id,status:'discarded',source:'operator-attested'});
+  const denied=gate(f);
+  assert.equal(denied.decision,'hold');
+  assert.deepEqual(denied.ruleIds,['cooperative.verification-independence']);
+ }
+});
 test('final scope still allows review only',()=>{
  const f=fixture('final','review');
  f.state.tasks[0].status='accepted';
@@ -294,4 +308,101 @@ test('revision impact requires dependents, resolved commits and accepted documen
  state.tasks=[];
  state.intents[0].status='unknown';
  assert.equal(evaluate(),null);
+});
+
+const oldVersions={policy:'1',runtime:'cooperative-9',policyHash:hash,runtimeHash:hash};
+const newVersions={...oldVersions,runtimeHash:other};
+function transitionFixture(){
+ const {state}=fixture();
+ Object.assign(state,{versions:structuredClone(oldVersions),commits:[],unresolved:[],targetIntents:[],targetTransitions:[],plannerLedger:{version:1,stages:[]}});
+ const request={requestId:'transition1',expectedRevision:1,actor:{id:'operator',role:'orchestrator'},
+  evidence:{kind:'version-transition',messageRef:'operator:transition',data:{from:structuredClone(oldVersions),to:structuredClone(newVersions),approvalRef:'user:versions'}}};
+ return {state,request,versions:structuredClone(newVersions)};
+}
+
+test('version change describes blockers in order',()=>{
+ const describe=mutate=>{const f=transitionFixture();mutate?.(f);return api.describeVersionChange(f);};
+ assert.deepEqual(describe(),{versionChange:{from:oldVersions,to:newVersions,blockers:[]},nextActions:['record-version-transition']});
+ const intent=(requestId,operation,status='prepared')=>({requestId,operation,status});
+ const all=describe(f=>{
+  f.versions.runtime='cooperative-10';
+  f.state.plannerLedger.stages=[{id:'s1',pending:'call1',calls:[]},{id:'s2',pending:null,calls:[{status:'unknown'}]},{id:'s3',pending:null,calls:[{status:'succeeded'}]}];
+  f.state.targetIntents=[{id:'t1'},{id:'t2'}];
+  f.state.targetTransitions=[{intentId:'t2'}];
+  f.state.intents=[intent('push1','push'),intent('odd1','future-op','mismatch'),intent('commit1','commit','unknown'),intent('call1','planner-call'),
+   intent('assign1','assign-agent'),intent('check1','check'),intent('review1','review'),intent('commit0','commit','failed')];
+ });
+ assert.deepEqual(all.versionChange.blockers,[
+  {code:'incompatible-version',ids:[]},
+  {code:'planning-incomplete',ids:['s1','s2','call1','t1']},
+  {code:'unresolved-commit',ids:['commit1']},
+  {code:'unresolved-external',ids:['push1']},
+  {code:'unresolved-intent',ids:['odd1']},
+ ]);
+ assert.deepEqual(all.nextActions,['start-new-workflow','record-unexecuted-commit-failed','resolve-with-previous-version']);
+});
+
+test('version transition evaluation',()=>{
+ const allowed=transitionFixture();
+ allowed.request.evidence.data.from=Object.fromEntries(Object.entries(oldVersions).reverse());
+ const result=api.evaluateVersionTransition(allowed);
+ assert.equal(result.decision,'allow',result.reason);
+ assert.deepEqual(result.ruleIds,['cooperative.version-transition']);
+ assert.deepEqual(result.proposedTransition,{versionTransition:{from:oldVersions,to:newVersions,requestId:'transition1',messageRef:'operator:transition',approvalRef:'user:versions',revision:2,source:'operator-attested'}});
+ for(const [id,reason,mutate] of [
+  ['revision','Stale revision',f=>{f.request.expectedRevision=0;f.request.actor.role='tester';}],
+  ['version-transition','Orchestrator records the version transition',f=>{f.request.actor.role='tester';}],
+  ['version-transition','No version change to record',f=>{f.versions=structuredClone(oldVersions);}],
+  ['version-transition','Exact recorded and observed versions required',f=>{f.request.evidence.data.from.policyHash=other;}],
+  ['version-transition','Exact recorded and observed versions required',f=>{f.request.evidence.data.to.runtimeHash=hash;}],
+  ['version-transition','A new user approval is required for each version transition',f=>{f.state.versionHistory=[{approvalRef:'user:versions'}];}],
+  ['version-transition','Resolve the version transition blockers first',f=>{f.state.intents.push({requestId:'c1',operation:'commit',status:'prepared'});}],
+ ]){
+  const f=transitionFixture();
+  mutate(f);
+  const held=api.evaluateVersionTransition(f);
+  assert.equal(held.decision,'hold');
+  assert.deepEqual(held.ruleIds,['cooperative.'+id]);
+  assert.equal(held.reason,reason);
+  if(reason.startsWith('Resolve'))assert.deepEqual({versionChange:held.versionChange,nextActions:held.nextActions},api.describeVersionChange(f));
+ }
+});
+
+test('version transition effects',()=>{
+ const {state}=transitionFixture();
+ state.tasks[0].status='committed';
+ state.tasks.push({id:'T2',status:'accepted'},{id:'T3',status:'held',invalidated:true});
+ state.checks=[{scope:'task',taskId:'T1'},{scope:'task',taskId:'T2'},{scope:'final'}];
+ state.acceptances=[{taskId:'T1'},{taskId:'T2'}];
+ state.intents=[
+  {requestId:'check:T1',operation:'check',scope:'task',taskId:'T1'},
+  {requestId:'check:T2',operation:'check',scope:'task',taskId:'T2'},
+  {requestId:'check:final',operation:'check',scope:'final'},
+  {requestId:'review:final',operation:'review',scope:'final'},
+  {requestId:'assign:T2',operation:'assign-agent',taskId:'T2',status:'mismatch'},
+ ];
+ state.findings=[{id:'finding1'}];
+ state.commits=[{taskId:'T1',requestId:'commit1'}];
+ state.unresolved=[{kind:'versions-changed'},{kind:'target-changed'},{kind:'versions-changed',resolvedBy:'earlier'}];
+ const transition={from:oldVersions,to:newVersions,requestId:'transition1',messageRef:'operator:transition',approvalRef:'user:versions',revision:2,source:'operator-attested'};
+ const original=structuredClone(state);
+ const next=api.applyVersionTransition({state,transition});
+ assert.deepEqual(next.versions,newVersions);
+ assert.deepEqual(next.versionHistory,[transition]);
+ assert.deepEqual(next.tasks.map(t=>t.status),['committed','pending','held']);
+ assert.deepEqual(next.tasks[2],state.tasks[2]);
+ for(const key of ['checks','acceptances'])for(const [index,entry] of next[key].entries()){
+  const before=state[key][index];
+  if(entry.scope!=='final'&&entry.taskId==='T1')assert.deepEqual(entry,before);
+  else assert.deepEqual(entry,{...before,stale:true,invalidatedBy:{versionTransition:'transition1'}});
+ }
+ for(const id of ['check:T2','review:final'])assert.equal(next.intents.find(i=>i.requestId===id).stale,true);
+ for(const id of ['check:T1','assign:T2'])assert.deepEqual(next.intents.find(i=>i.requestId===id),state.intents.find(i=>i.requestId===id));
+ for(const key of ['records','assignments','findings','commits','scopeVersion','targetVersion'])assert.deepEqual(next[key],state[key],key);
+ assert.equal(next.unresolved.find(u=>u.kind==='versions-changed').resolvedBy,'transition1');
+ assert.equal(next.unresolved.find(u=>u.kind==='target-changed').resolvedBy,undefined);
+ assert.deepEqual(state.versions,oldVersions);
+ assert.equal(next.intents.find(i=>i.requestId==='check:final').stale,true);
+ assert.equal(next.unresolved.at(-1).resolvedBy,'earlier');
+ assert.deepEqual(state,original);
 });

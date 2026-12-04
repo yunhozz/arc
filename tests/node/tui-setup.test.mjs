@@ -108,6 +108,7 @@ for(const platform of ['codex','claude'])test(platform+' edited role serializes 
 // Task 15: missing diagram entry, wrong gates, or lost settings must fail these flows.
 const installStatuses=statuses.map(status=>({...status,authentication:{authStatus:'authenticated'},cliVersion:{version:'1.0.0'}}));
 const absentGemini={platform:'gemini',state:'absent',cliVersion:{reason:'cli_not_found'}};
+const absentGrok={platform:'grok',state:'absent',cliVersion:{reason:'cli_not_found'}};
 const installRoles=platform=>Object.fromEntries(roles.map(role=>[role,{platform,model:models[platform].roles[role].model,effort:models[platform].roles[role][platform==='codex'?'model_reasoning_effort':'effort']} ]));
 const installDraft=(platform='codex',hosts=[platform])=>({roles:installRoles(platform),hosts});
 function installFlow(options){
@@ -345,7 +346,7 @@ test('touched run mode survives a Hosts change',async()=>{
 });
 
 test('hosts lock role platforms and preview mode in Apply',async()=>{
- const steps=[['Configure',6],['Hosts — CLIs where you start ARC sessions',1,(rows)=>{assert.equal(rows[0],'[ ] Claude');assert.equal(rows[1],'[■] Codex   (used by Scouter, Architect, Planner, Implementer, Tester, Reviewer)');assert.equal(rows[2],'[-] Gemini  - Unavailable  (capability not verified)');assert.equal(rows[3],'[-] Grok    - Unavailable  (unsupported version)');}],['Hosts — CLIs where you start ARC sessions',0,rows=>assert.match(rows[1],/^\[■\]/)],['Hosts — CLIs where you start ARC sessions',4],['Configure',10,(_rows,options)=>{assert.deepEqual(options.notice,[]);assert.deepEqual(installBody(options).rows.slice(-6),['Hosts                 Claude, Codex','Run mode              < Supervised >','Language              < English >','Concurrent subagents  5','Apply — Mixed (Claude + Codex)','Back']);}]];
+ const steps=[['Configure',6],['Hosts — CLIs where you start ARC sessions',1,(rows)=>{assert.equal(rows[0],'[ ] Claude');assert.equal(rows[1],'[■] Codex   (used by Scouter, Architect, Planner, Implementer, Tester, Reviewer)');assert.equal(rows[2],'[-] Gemini  - Unavailable  (capability not verified)');assert.equal(rows[3],'[ ] Grok (auth unverified)');}],['Hosts — CLIs where you start ARC sessions',0,rows=>assert.match(rows[1],/^\[■\]/)],['Hosts — CLIs where you start ARC sessions',4],['Configure',10,(_rows,options)=>{assert.deepEqual(options.notice,[]);assert.deepEqual(installBody(options).rows.slice(-6),['Hosts                 Claude, Codex','Run mode              < Supervised >','Language              < English >','Concurrent subagents  5','Apply — Mixed (Claude + Codex)','Back']);}]];
  const result=await installFlow({draft:installDraft(),ui:scripted(steps)});assert.deepEqual(result.platforms,['claude','codex']);assert.equal(result.target,'composite');assert.equal(result.settings.skipGlobal,false);assert.deepEqual(result.config.roles,installRoles('codex'));assert.equal(steps.length,0);
 });
 
@@ -365,7 +366,7 @@ test('catalog failure outside S does not block Apply; inside S blocks with catal
  for(const inside of [false,true]){
   const loads=[],pages=[],steps=[['Configure',0],['Scouter',3,(_rows,options)=>{options.onHorizontal({selected:0,direction:'left'});const body=options.renderBody({selected:0,columns:120,rows:40});assert.match(body.rows[0],/Codex/);}],['Configure',0],['Scouter',3],['Configure',10,(_rows,options)=>{const body=installBody(options);assert.equal(body.notices.some(row=>row.includes('catalog error')),inside);}]];
   if(inside)steps.push(['Configure',null,(_rows,options)=>{const body=installBody(options);assert.match(body.notices.join(' '),/Unavailable \(catalog error\)/);assert.match(body.rows[body.selected],/^Apply/);}]);
-  const result=await installFlow({statuses:[...installStatuses,absentGemini],draft:installDraft('codex',inside?['codex','claude']:['codex']),ui:scripted(steps,pages),loadCatalog:async p=>{loads.push(p);if(p==='claude')throw Error('offline');return {status:'ready',catalog:catalogs[p]};},prepare:async options=>{assert.equal(inside,false);return options;}});
+  const result=await installFlow({statuses:[...installStatuses,absentGemini,absentGrok],draft:installDraft('codex',inside?['codex','claude']:['codex']),ui:scripted(steps,pages),loadCatalog:async p=>{loads.push(p);if(p==='claude')throw Error('offline');return {status:'ready',catalog:catalogs[p]};},prepare:async options=>{assert.equal(inside,false);return options;}});
   assert.equal(result?.target??null,inside?null:'codex');assert.deepEqual(loads.sort(),['claude','codex']);assert.deepEqual(pages,[]);assert.equal(steps.length,0);
  }
 });
@@ -407,7 +408,7 @@ test('initial composite roles and hosts come from currentConfig and D1-e prepare
 test('uninstalled initial platform uses role availability then display order fallback',async()=>{
  for(const unavailable of [false,true]){
   const saved=installStatuses.map(status=>({...status,state:'absent',authentication:{authStatus:unavailable||status.platform==='claude'?'unauthorized':'authenticated'}}));
-  const result=await installFlow({statuses:[...saved,absentGemini],ui:scripted([['Configure',10]])});assert.equal(result.target,unavailable?'claude':'codex');
+  const result=await installFlow({statuses:[...saved,absentGemini,absentGrok],ui:scripted([['Configure',10]])});assert.equal(result.target,unavailable?'claude':'codex');
  }
 });
 
@@ -552,7 +553,7 @@ test('Hosts identifies roles in install order and locked Enter explains how to r
   assert.deepEqual(options.notice({selected:1}),['No host can be changed now: all platforms are used by roles or unavailable.',"Change those roles' platform to remove Codex."]);
   assert.equal(options.info,undefined);
  }],['Configure',null]];
- await installFlow({draft,ui:scripted(steps)});assert.equal(steps.length,0);
+ await installFlow({statuses:[...installStatuses,absentGrok],draft,ui:scripted(steps)});assert.equal(steps.length,0);
 });
 
 test('Hosts unavailable Enter highlights the reason without adding an unavailable host',async()=>{

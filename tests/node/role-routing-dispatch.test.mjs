@@ -1,17 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import childProcess, {spawn} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
+import {prepareCooperativeAssignmentFixture} from './fixtures/cooperative-assignment.mjs';
 import {BRIDGE_GATE_RESULTS, CLAUDE_SANDBOX_SETTINGS, DESKTOP_CHECKLIST_PASSED, DEFAULT_POLICY, bridgeGateReasons, reason} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {dispatchDirectory, listLeases, readLease, writeLease, createLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, routingStatus} from '../../lib/runtime/role-routing.mjs';
+import {workflowStatePath} from '../../lib/runtime/scope.mjs';
 import {cancelRoleDispatch, recordRoleObservation, runBridgeDispatch} from '../../lib/runtime/role-bridge.mjs';
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
 import {resolveWorktree} from '../../lib/runtime/role-observe.mjs';
 import {TOOL_ACCESS_CONDITIONS, TOOL_ACCESS_GATES} from '../../lib/runtime/tool-access.mjs';
+import {PLAYWRIGHT_CHROMIUM_EXECUTABLE, SANDBOX_EXEC} from '../../lib/runtime/host-service.mjs';
+import {createPlatformRegistry, RUNTIME_PLATFORMS} from '../../lib/runtime/platform-registry.mjs';
 import {createDispatchIndex} from '../../lib/watch/dispatch.mjs';
 import {dispatchLabel} from '../../lib/watch/labels.mjs';
 import {renderHuman} from '../../lib/watch/render.mjs';
@@ -37,13 +42,13 @@ const designGateDocument = {...approvedDesign, pendingSha256: null, status: 'ok'
 const planRef = (documents = [approvedDesign, approvedPlan], depth = 'Planned') => ({depth, approvalRef: 'approved-fixture', documents});
 const omittedPlan = {depth: 'Scoped', omissionReason: 'test fixture'};
 
-async function planFixture(t, options) {
+async function planFixture(t, {combinedDocs = false, ...options} = {}) {
   const f = await createRoutingFixture(t, options);
   await okClis(f);
   const git = (...args) => childProcess.execFileSync('git', args, {cwd: f.cwd, encoding: 'utf8'}).trim();
   await fs.writeFile(path.join(f.cwd, approvedDesign.path), designBytes);
   git('add', '--', approvedDesign.path);
-  git('commit', '-qm', 'Add approved design');
+  if (!combinedDocs) git('commit', '-qm', 'Add approved design');
   const write = bytes => fs.writeFile(path.join(f.cwd, approvedPlan.path), bytes);
   const stage = () => git('add', '--', approvedPlan.path);
   const commit = async bytes => {
@@ -52,7 +57,10 @@ async function planFixture(t, options) {
     git('commit', '-qm', 'Update planning document');
   };
   const dispatch = (ref = planRef(), options) => prepare(f, request('arc_implementer', {planRef: ref}), options);
-  return {f, git, write, stage, commit, dispatch};
+  const prepareAssignment = (assignment, workflowId = f.context().workflowId) => prepareCooperativeAssignmentFixture({
+    cwd: f.cwd, workflowId, assignment, commit: git('rev-parse', 'HEAD'),
+  });
+  return {f, git, write, stage, commit, dispatch, prepareAssignment};
 }
 
 test('AC1 planRef and mode role rules', async t => {
@@ -120,13 +128,95 @@ test('AC3 staged and working_tree_changed hold as uncommitted', async t => {
   }
 });
 
-test('AC4 committed approved plan allows v4 plan gate', async t => {
+test('T9 documented plan holds without cooperative workflow state', async t => {
   const repo = await planFixture(t);
   await repo.commit(planBytes);
+
+  const result = await repo.dispatch();
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['cooperative_assignment_missing']);
+  assert.deepEqual(result.planCheck.documents.map(doc => doc.status), ['ok', 'ok']);
+  assert.equal(await leaseCount(repo.f), 0);
+  await assert.rejects(fs.stat(path.join(repo.f.cwd, '.git', 'arc', 'workflows')), {code: 'ENOENT'});
+});
+
+test('missing cooperative assignment is reported with a busy routing lock', async t => {
+  const repo = await planFixture(t);
+  await repo.commit(planBytes);
+  const lock = await writeForeignLock(repo.f);
+
+  const result = await repo.dispatch(planRef(), {policy: policyWith({lockRetryMs: 0})});
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result).sort(), ['activation_unverified', 'cooperative_assignment_missing']);
+  assert.deepEqual(result.residualPaths, [lock]);
+  assert.equal(await leaseCount(repo.f), 0);
+});
+
+test('missing cooperative assignment is reported with capacity and duplicate decisions', async t => {
+  const repo = await planFixture(t);
+  await repo.commit(planBytes);
+  const leases = [];
+  for (let index = 0; index < 5; index += 1) {
+    leases.push(await capacityLease(repo.f, `running-${index}`, {state: 'running', updatedAt: capacityTime(index)}));
+  }
+
+  const held = await repo.dispatch(planRef(), {now: capacityNow});
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(codes(held).sort(), ['capacity_exhausted', 'cooperative_assignment_missing']);
+  assert.equal(held.blockingDispatches.total, 5);
+
+  const duplicate = await prepare(repo.f, request('arc_implementer', {
+    planRef: planRef(), requestId: leases[0].requestId,
+  }), {now: capacityNow});
+  assert.equal(duplicate.decision, 'deny');
+  assert.deepEqual(codes(duplicate).sort(), ['capacity_exhausted', 'cooperative_assignment_missing', 'duplicate_dispatch']);
+  assert.equal(await leaseCount(repo.f), 5);
+});
+
+test('T9 documented plan requires this workflow, task and path set', async t => {
+  const repo = await planFixture(t, {combinedDocs: true});
+  await repo.commit(planBytes);
   const {f} = repo;
+  const assignment = request('arc_implementer', {planRef: planRef(), allowedPaths: ['src/a.js', 'src/b.js']});
+  await repo.prepareAssignment(assignment);
+  const statePath = await workflowStatePath(await resolveWorktree(f.cwd), f.context().workflowId);
+  const before = await fs.readFile(statePath);
+
+  const holds = async (candidate, options) => {
+    const result = await prepare(f, candidate, options);
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(codes(result), ['cooperative_assignment_missing']);
+    assert.equal(await leaseCount(f), 0);
+  };
+  await holds(assignment, {context: f.context({workflowId: 'other-workflow'})});
+  await holds({...assignment, taskId: 'other-task'});
+  await holds({...assignment, allowedPaths: ['src/a.js']});
+  await holds({...assignment, allowedPaths: ['src/a.js', 'src/c.js']});
+  assert.deepEqual(await fs.readFile(statePath), before);
+
+  const result = await prepare(f, {...assignment, allowedPaths: ['src/b.js', 'src/a.js']});
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(await fs.readFile(statePath), before);
+  await assert.rejects(fs.stat(`${statePath}.lock`), {code: 'ENOENT'});
+  await cancel(f, result.dispatchId);
+
+  await fs.truncate(statePath, 1);
+  const damaged = await prepare(f, {...assignment, requestId: 'damaged-state'});
+  assert.equal(damaged.decision, 'hold');
+  assert.deepEqual(codes(damaged), ['cooperative_assignment_missing']);
+});
+
+test('AC4 committed approved plan allows v4 plan gate', async t => {
+  const repo = await planFixture(t, {combinedDocs: true});
+  await repo.commit(planBytes);
+  const {f} = repo;
+  const assignment = request('arc_implementer', {planRef: planRef()});
+  await repo.prepareAssignment(assignment);
   const {code, json, stderr} = await runCli(f, 'prepare-dispatch', {
     hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
-    ...request('arc_implementer', {planRef: planRef()}),
+    ...assignment,
   });
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
@@ -141,10 +231,12 @@ test('AC4 committed approved plan allows v4 plan gate', async t => {
 
 test('AC5 progress-only allows; other change and missing hash hold unverified', async t => {
   await t.test('progress-only', async t => {
-    const repo = await planFixture(t);
+    const repo = await planFixture(t, {combinedDocs: true});
     await repo.commit(planBytes);
+    const assignment = request('arc_implementer', {planRef: planRef()});
+    await repo.prepareAssignment(assignment);
     await repo.commit('- [x] T3\nT3 accepted\n');
-    const result = await repo.dispatch();
+    const result = await prepare(repo.f, assignment);
     assert.equal(result.decision, 'allow');
     assert.equal(result.planCheck.documents[1].status, 'ok');
   });
@@ -159,12 +251,14 @@ test('AC5 progress-only allows; other change and missing hash hold unverified', 
 });
 
 test('AC6 pending revision allows with status pending', async t => {
-  const repo = await planFixture(t);
+  const repo = await planFixture(t, {combinedDocs: true});
   await repo.commit(planBytes);
+  const assignment = request('arc_implementer', {planRef: planRef()});
+  await repo.prepareAssignment(assignment);
   const pending = 'Revised plan\n';
   await repo.write(pending);
   const document = {...approvedPlan, pendingSha256: planHash(pending)};
-  const result = await repo.dispatch(planRef([approvedDesign, document]));
+  const result = await prepare(repo.f, {...assignment, planRef: planRef([approvedDesign, document])});
   assert.equal(result.decision, 'allow');
   assert.equal(result.planCheck.documents[1].status, 'pending');
   const lease = await readLease(repo.f.claudeHome, result.dispatchId);
@@ -199,7 +293,7 @@ test('AC8b plan reason joins capacity_exhausted', async t => {
 });
 
 test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async t => {
-  const repo = await planFixture(t);
+  const repo = await planFixture(t, {combinedDocs: true});
   const omitted = await repo.dispatch(omittedPlan);
   assert.equal(omitted.decision, 'allow');
   const omittedGate = {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'test fixture'};
@@ -207,7 +301,9 @@ test('AC9 omitted planRef records plan-omitted; Bounded becomes Planned', async 
   assert.deepEqual((await readLease(repo.f.claudeHome, omitted.dispatchId)).gate, omittedGate);
   assert.equal(Object.hasOwn(omitted, 'planCheck'), false);
   await repo.commit(planBytes);
-  const bounded = await repo.dispatch(planRef([approvedDesign, approvedPlan], 'Bounded'));
+  const assignment = request('arc_implementer', {planRef: planRef([approvedDesign, approvedPlan], 'Bounded')});
+  await repo.prepareAssignment(assignment);
+  const bounded = await prepare(repo.f, assignment);
   assert.equal(bounded.decision, 'allow');
   assert.equal(bounded.gate.depth, 'Planned');
   assert.equal(bounded.gate.documents.length, 2);
@@ -916,6 +1012,20 @@ test('AC16 stale reserved of other workflows are auto-cancelled before counting'
   for (const value of kept) assert.deepEqual(await readLease(f.claudeHome, value.dispatchId), value);
 });
 
+test('prepare-dispatch auto-cancel stops stale native host services', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const lease = await capacityLease(f, 'prepare-stale-native');
+  const directory = path.join(f.claudeHome, 'arc-role-dispatch-native', lease.dispatchId);
+  await fs.mkdir(directory, {recursive: true, mode: 0o700});
+  await fs.writeFile(path.join(directory, 'host-services.json'), JSON.stringify({services: [], pending: null}), {mode: 0o600});
+
+  const result = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.deepEqual(result.autoCancelled?.map(({dispatchId}) => dispatchId), [lease.dispatchId]);
+  assert.equal((await readLease(f.claudeHome, lease.dispatchId)).state, 'cancelled');
+  assert.equal(JSON.parse(await fs.readFile(path.join(directory, 'record.json'), 'utf8')).hostServiceRecovery, 'warning');
+});
+
 test('AC16 stale reservation no longer counts as duplicate', async t => {
   const f = await createRoutingFixture(t);
   await okClis(f);
@@ -1101,8 +1211,8 @@ test('existing dirty and untracked worktree files never affect pre-start decisio
   assert.equal(await fs.readFile(path.join(f.cwd, 'tracked.txt'), 'utf8'), 'two\n');
 });
 
-const runCli = (f, command, input, extraEnv = {}) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [path.join(f.codexHome, 'skills/arc/runtime/cli.mjs'), command, '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {env: {...f.env, ...extraEnv}, stdio: ['pipe', 'pipe', 'pipe']});
+const runCli = (f, command, input, extraEnv = {}, options = ['--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-']) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [path.join(f.codexHome, 'skills/arc/runtime/cli.mjs'), command, ...options], {env: {...f.env, ...extraEnv}, stdio: ['pipe', 'pipe', 'pipe']});
   let stdout = '', stderr = ''; const timer = setTimeout(() => child.kill('SIGKILL'), 30000);
   child.stdout.on('data', c => { stdout += c; }); child.stderr.on('data', c => { stderr += c; });
   child.on('error', reject);
@@ -1118,6 +1228,63 @@ async function snapshotTree(directory) {
   }
   return snapshot;
 }
+
+const invalidOf = result => (result.invalidFields ?? []).map(({field, problem, expected}) => [field, problem, expected]);
+const textRule = '1 to 256 characters without control characters';
+const docsRule = 'complete document set or omission for the depth', hashRule = 'sha256:<64 lowercase hex>';
+const pathRule = 'non-empty list of worktree-relative paths', modeRule = 'task, final, baseline';
+
+test('prepare-dispatch reports each invalid value', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_planner: 'codex'}});
+  await okClis(f);
+  const without = (role, key) => { const value = request(role); delete value[key]; return value; };
+  const badHash = extra => ({planRef: planRef([{...approvedDesign, ...extra}, approvedPlan])});
+  for (const [assignment, expected] of [
+    [{...request('arc_planner'), role: 'bogus', toolAccess: 1}, [['role', 'invalid_value', 'arc_scouter, arc_architect, arc_planner, arc_implementer, arc_tester, arc_reviewer']]],
+    [request('arc_planner', {requestId: ''}), [['requestId', 'invalid_value', textRule]]],
+    [request('arc_planner', {taskId: ''}), [['taskId', 'invalid_value', textRule]]],
+    [request('arc_planner', {toolAccess: 1}), [['toolAccess', 'invalid_value', 'toolAccess request allowed for this role']]],
+    [without('arc_implementer', 'planRef'), [['planRef', 'missing', 'required for arc_implementer']]],
+    [request('arc_implementer', badHash({approvedSha256: 'a'.repeat(64)})), [['planRef.documents[0].approvedSha256', 'invalid_value', hashRule]]],
+    [request('arc_implementer', badHash({pendingSha256: 'x'})), [['planRef.documents[0].pendingSha256', 'invalid_value', hashRule]]],
+    ...[null, 1, {depth: 'Planned', approvalRef: 'a', documents: 1}, {depth: 'Planned', approvalRef: 'a', documents: [null]}]
+      .map(value => [request('arc_implementer', {planRef: value}), [['planRef', 'invalid_value', docsRule]]]),
+    [request('arc_planner', {planRef: omittedPlan}), [['planRef', 'not_allowed', 'arc_implementer only']]],
+    [without('arc_tester', 'mode'), [['mode', 'missing', modeRule]]],
+    [request('arc_tester', {mode: 'x'}), [['mode', 'invalid_value', modeRule]]],
+    [request('arc_reviewer', {mode: 'final'}), [['mode', 'not_allowed', 'arc_tester only']]],
+    [without('arc_implementer', 'allowedPaths'), [['allowedPaths', 'missing', pathRule]]],
+    [request('arc_implementer', {allowedPaths: []}), [['allowedPaths', 'invalid_value', pathRule]]],
+    [request('arc_tester', {allowedPaths: ['/abs']}), [['allowedPaths', 'invalid_value', 'list of worktree-relative paths']]],
+    [request('arc_planner', {allowedPaths: []}), [['allowedPaths', 'not_allowed', 'arc_implementer or arc_tester only']]],
+  ]) {
+    const result = await prepare(f, assignment);
+    assert.deepEqual(codes(result), ['invalid_request']);
+    assert.deepEqual(invalidOf(result), expected, JSON.stringify(assignment));
+  }
+  for (const [overrides, expected] of [
+    [{context: f.context({hostPlatform: 'bogus'})}, ['hostPlatform', 'invalid_value', 'registered host platform ID']],
+    [{context: f.context({executionEnvironment: 'codex-cli'})}, ['executionEnvironment', 'invalid_value', 'execution environment of hostPlatform']],
+    [{context: f.context({workflowId: ''})}, ['workflow', 'invalid_value', 'workflow ID']],
+    [{expectedRevision: ''}, ['expectedRevision', 'invalid_value', textRule]],
+  ]) {
+    const result = await prepareRoleDispatch({context: f.context(), assignment: request('arc_planner'), expectedRevision: f.revision, ...overrides});
+    assert.deepEqual(codes(result), ['invalid_request']);
+    assert.deepEqual(invalidOf(result), [expected]);
+  }
+  const {code, json} = await runCli(f, 'prepare-dispatch', {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_implementer', nope: 1});
+  assert.equal(code, 2);
+  assert.deepEqual(codes(json), ['invalid_request']);
+  assert.deepEqual(invalidOf(json), [
+    ['expectedRevision', 'missing', 'required key'],
+    ['requestId', 'missing', 'required key'],
+    ['taskId', 'missing', 'required key'],
+    ['nope', 'not_allowed', 'key not accepted by this command'],
+    ['planRef', 'missing', 'required for arc_implementer'],
+    ['allowedPaths', 'missing', pathRule],
+  ]);
+  assert.equal(await leaseCount(f), 0);
+});
 
 test('prepare-dispatch rejects arc_qa without writes', async t => {
   const f = await legacyDispatchFixture(t);
@@ -1139,6 +1306,7 @@ test('prepare-dispatch rejects arc_qa without writes', async t => {
       assert.equal(json.decision, 'deny');
       assert.equal(json.dispatchId, null);
       assert.deepEqual(codes(json), ['legacy_role_arc_qa']);
+      assert.equal(Object.hasOwn(json, 'invalidFields'), false);
     });
   }
   const dispatchId = 'legacy-store';
@@ -1174,6 +1342,65 @@ test('installed cli.mjs maps allow/hold/deny to exit 0/3/2', async t => {
   assert.deepEqual(codes(staleRevision.json), ['activation_unverified']);
 });
 
+test('routing-status runs without --workflow (AC1)', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
+  const {code, json, stderr} = await runCli(f, 'routing-status', base, {}, ['--cwd', f.cwd, '--input', '-']);
+  assert.equal(code, 0, stderr);
+  assert.equal(json.decision, 'allow');
+  assert.ok(Object.hasOwn(json, 'workflowId'));
+  assert.equal(json.workflowId, null);
+  assert.equal(json.revision, f.revision);
+  assert.equal(await leaseCount(f), 0);
+});
+
+test('prepare-dispatch requires --workflow (AC3)', async t => {
+  const f = await createRoutingFixture(t);
+  const request = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_planner',
+    expectedRevision: f.revision, requestId: 'missing-workflow', taskId: 'prepare'};
+  const {code, json} = await runCli(f, 'prepare-dispatch', request, {}, ['--cwd', f.cwd, '--input', '-']);
+  assert.equal(code, 2);
+  assert.equal(json.decision, 'deny');
+  assert.deepEqual(codes(json), ['invalid_request']);
+  assert.deepEqual(invalidOf(json), [['workflow', 'missing', 'workflow ID']]);
+  assert.equal(json.workflowId, null);
+  assert.equal(await leaseCount(f), 0);
+});
+
+test('malformed --workflow is rejected for every routing command (AC3)', async t => {
+  const f = await createRoutingFixture(t);
+  for (const command of ['routing-status', 'cleanup-dispatches', 'prepare-dispatch', 'run-dispatch', 'observe', 'resume', 'cancel', 'start-host-service']) {
+    const {code, json} = await runCli(f, command, {}, {}, ['--cwd', f.cwd, '--workflow', '../x', '--input', '-']);
+    assert.equal(code, 2, command);
+    assert.equal(json.decision, 'deny', command);
+    assert.deepEqual(codes(json), ['invalid_request'], command);
+    assert.deepEqual(invalidOf(json), [['workflow', 'invalid_value', 'workflow ID']], command);
+    assert.equal(json.workflowId, null, command);
+  }
+});
+
+test('routing-status option errors (AC4)', async t => {
+  const f = await createRoutingFixture(t);
+  const cwd = ['--cwd', f.cwd], stdin = ['--input', '-'];
+  const cases = [
+    [['--cwd', 'rel', ...stdin], ['cwd', 'invalid_value', 'absolute normalized path']],
+    [stdin, ['cwd', 'missing', 'absolute normalized path']],
+    [[...cwd, ...stdin, '--foo', 'v'], ['foo', 'not_allowed', 'option not accepted by this command']],
+    [[...cwd, ...stdin, 'bar', 'v'], ['<unrecognized option>', 'not_allowed', 'option not accepted by this command']],
+    [[...cwd, ...cwd, ...stdin], ['cwd', 'invalid_value', 'specified once']],
+    [[...cwd, '--input'], ['input', 'missing', 'option value']],
+    [[...cwd, '--input', 'file'], ['input', 'invalid_value', '-']],
+  ];
+  for (const [options, expected] of cases) {
+    const label = options.join(' ');
+    const {code, json} = await runCli(f, 'routing-status', {}, {}, options);
+    assert.equal(code, 2, label);
+    assert.deepEqual(codes(json), ['invalid_request'], label);
+    assert.deepEqual(invalidOf(json), [expected], label);
+  }
+});
+
 const toolAccessRequest = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});
 
 test('services preflight hold', async t => {
@@ -1200,8 +1427,36 @@ test('services preflight hold', async t => {
   const defaultGate = await prepare(f, assignment());
   assert.equal(defaultGate.decision, 'hold');
   assert.deepEqual(codes(defaultGate), ['permission_scope_unverified']);
-  assert.equal(probe.mock.calls.filter(call => call.arguments[0] === 'npm').length, 1);
+  assert.equal(probe.mock.calls.filter(call => call.arguments[0] === 'npm').length, 2);
+  const firefox = await prepare(f, request('arc_tester', {
+    toolAccess: toolAccessRequest({services: ['browser-playwright-firefox']}),
+  }));
+  assert.equal(firefox.decision, 'hold');
+  assert.deepEqual(codes(firefox), ['permission_scope_unverified']);
+  assert.equal(probe.mock.calls.filter(call => call.arguments[0] === 'npm').length, 2);
   assert.equal(await leaseCount(f), 0);
+});
+
+test('bridge prepare-dispatch service hold reports toolAccess.unavailable', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const userHome = await fs.mkdtemp(path.join(f.base, 'empty-user-home-'));
+  const runtimePlatforms = createPlatformRegistry(RUNTIME_PLATFORMS.map(platform =>
+    platform.id === 'claude' ? {...platform, home: {...platform.home, resolve: () => f.claudeHome}} : platform));
+  const result = await prepare(f, request('arc_tester', {
+    toolAccess: toolAccessRequest({services: ['browser-playwright-chromium']}),
+  }), {context: f.context({userHome, runtimePlatforms})});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(result.reasons, [reason('permission_scope_unverified')]);
+  assert.equal(await leaseCount(f), 0);
+  assert.deepEqual(result.toolAccess?.conditions, []);
+  assert.equal(result.toolAccess.unavailable.length, 1);
+  const [unavailable] = result.toolAccess.unavailable;
+  assert.equal(unavailable.mechanism, 'service.browser-playwright-chromium');
+  const {PREFLIGHT_PROBLEMS} = await import('../../lib/runtime/host-service.mjs');
+  assert.ok(PREFLIGHT_PROBLEMS.includes(unavailable.problem));
+  assert.notEqual(unavailable.problem, 'user_home_unverified');
+  for (const value of [userHome, '/', '1.6']) assert.equal(JSON.stringify(result.toolAccess).includes(value), false);
 });
 
 test('Codex profile mode holds when user config defines permissions.arc_bridge', async t => {
@@ -1302,6 +1557,7 @@ test('prepare with toolAccess writes v4 normalized', async t => {
   const {code, json, stderr} = await runCli(f, 'prepare-dispatch', input);
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
+  assert.deepEqual(Object.keys(json.toolAccess), ['conditions']);
   const stored = await readLease(f.claudeHome, json.dispatchId);
   assert.equal(stored.version, 4);
   assert.equal(stored.targetPlatform, 'codex');
@@ -1334,14 +1590,89 @@ test('read role toolAccess is denied invalid_request', async t => {
   assert.equal(await leaseCount(f), 0);
 });
 
-test('native route toolAccess is held permission_scope_unverified', async t => {
+const chromiumService = 'browser-playwright-chromium';
+const chromiumMechanism = `service.${chromiumService}`;
+
+async function withNativeChromiumFixture(t, {browser}, check) {
+  try {
+    await fs.access(SANDBOX_EXEC, constants.X_OK);
+  } catch (error) {
+    if (!['EACCES', 'EPERM'].includes(error.code)) throw error;
+    t.skip('unverified (sandbox): sandbox-exec X_OK returned ' + error.code);
+    return;
+  }
   const f = await createRoutingFixture(t);
   await okClis(f);
-  const result = await prepare(f, request('arc_tester', {toolAccess: toolAccessRequest()}));
-  assert.equal(result.route, 'native');
-  assert.equal(result.decision, 'hold');
-  assert.deepEqual(codes(result), ['permission_scope_unverified']);
+  const globalRoot = path.join(f.base, 'global');
+  const packageDir = path.join(globalRoot, 'playwright');
+  await fs.mkdir(packageDir, {recursive: true});
+  await fs.writeFile(path.join(packageDir, 'package.json'), '{"name":"playwright","version":"1.65.2"}');
+  const quotedRoot = "'" + globalRoot.replaceAll("'", "'\\''") + "'";
+  await fs.writeFile(path.join(f.binDir, 'npm'), "#!/bin/sh\nprintf '%s\\n' " + quotedRoot + "\n", {mode: 0o755});
+
+  if (browser) {
+    const executable = path.join(f.userHome, 'Library/Caches/ms-playwright', PLAYWRIGHT_CHROMIUM_EXECUTABLE);
+    await fs.mkdir(path.dirname(executable), {recursive: true});
+    await fs.writeFile(executable, '', {mode: 0o755});
+  }
+
+  const originalPath = process.env.PATH;
+  process.env.PATH = originalPath === undefined ? f.binDir : f.binDir + path.delimiter + originalPath;
+  try {
+    await check(f);
+  } finally {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+  }
+}
+
+test('native prepare-dispatch allows exactly the chromium service request', async t => {
+  await withNativeChromiumFixture(t, {browser: true}, async f => {
+    const access = toolAccessRequest({services: [chromiumService]});
+    const result = await prepare(f, request('arc_tester', {toolAccess: access}));
+    assert.equal(result.route, 'native');
+    assert.equal(result.decision, 'allow');
+    const {NATIVE_CLIENT_CONDITION} = await import('../../lib/runtime/tool-access.mjs');
+    assert.deepEqual(result.toolAccess, {conditions: [
+      {mechanism: chromiumMechanism, condition: TOOL_ACCESS_CONDITIONS[chromiumMechanism].claude},
+      {mechanism: 'route.native', condition: NATIVE_CLIENT_CONDITION},
+    ]});
+    assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, access);
+  });
+});
+
+test('native prepare-dispatch rejects other toolAccess', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  for (const access of [
+    toolAccessRequest(),
+    toolAccessRequest({network: 'loopback', services: [chromiumService]}),
+    toolAccessRequest({services: [chromiumService, 'browser-cdp']}),
+  ]) {
+    const result = await prepare(f, request('arc_tester', {toolAccess: access}));
+    assert.equal(result.route, 'native');
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(result.reasons, [reason('permission_scope_unverified')]);
+    assert.equal(result.toolAccess, undefined);
+  }
   assert.equal(await leaseCount(f), 0);
+});
+
+test('native prepare-dispatch service hold reports toolAccess.unavailable', async t => {
+  await withNativeChromiumFixture(t, {browser: false}, async f => {
+    const result = await prepare(f, request('arc_tester', {
+      toolAccess: toolAccessRequest({services: [chromiumService]}),
+    }));
+    assert.equal(result.route, 'native');
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(result.reasons, [reason('permission_scope_unverified')]);
+    assert.deepEqual(result.toolAccess, {
+      conditions: [],
+      unavailable: [{mechanism: chromiumMechanism, problem: 'browser_missing'}],
+    });
+    for (const value of [f.userHome, '/', '1.65.2']) assert.equal(JSON.stringify(result.toolAccess).includes(value), false);
+    assert.equal(await leaseCount(f), 0);
+  });
 });
 
 test('full network is held', async t => {

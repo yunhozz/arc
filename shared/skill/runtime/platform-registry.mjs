@@ -127,7 +127,7 @@ export const DEFAULT_PLATFORM_REGISTRY = createPlatformRegistry([
   {
     id: 'grok', label: 'Grok', displayOrder: 3, anchorOrder: 3,
     home: {env: 'GROK_HOME', resolve: context => resolveHome('grok', context)},
-    cli: {command: 'grok', supportedVersions: '>=1.0.0 <1.1.0'},
+    cli: {command: 'grok', supportedVersions: null},
     auth: {kind: 'none'},
     models: {effortField: 'effort'},
     profile: {

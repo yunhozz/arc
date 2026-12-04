@@ -10434,7 +10434,7 @@
         "gemini",
         "grok"
       ],
-      "text": "With `waitMs`, `observe` returns only when the dispatch reaches `completed`, `failed`, `cancelled` or `unknown`, or when `waitMs` elapses; a transition such as `starting` to `running` does not end the wait.",
+      "text": "With `waitMs`, `observe` returns only when the dispatch reaches `completed`, `failed`, `cancelled` or `unknown`, or when the shorter of `waitMs` and 570000 ms elapses; a transition such as `starting` to `running` does not end the wait.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -10994,7 +10994,7 @@
         "gemini",
         "grok"
       ],
-      "text": "On Codex, Claude and Gemini, the gates for full network access and all three Playwright services have the value `held`; on Grok they are `unmeasured`.",
+      "text": "On Codex and Claude, the Chromium Playwright service gate has the value `conditional`, and the gates for full network access and the Firefox and WebKit Playwright services have the value `held`. On Gemini all of these gates are `held`; on Grok they are `unmeasured`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -13925,6 +13925,171 @@
       "text": "A fix during final verification adds one fresh final-mode recheck below.",
       "origin": [
         "docs/superpowers/plans/2026-12-02-runtime-final-gate.md (T3, AC-C2)"
+      ]
+    },
+    {
+      "id": "RP-958",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A `starting` or `running` result or a cut-off wait command is not a failure: call `observe` again for the same `dispatchId`; neither alone is a reason to report failure, cancel or assign another role.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R17, R24)"
+      ]
+    },
+    {
+      "id": "RP-959",
+      "category": "approval",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Every discard needs explicit user approval and evidence that the role ended or never started; Full Auto never decides it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R19, R24)"
+      ]
+    },
+    {
+      "id": "RP-960",
+      "category": "approval",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Each transition needs a new approval and moves only the same workflow in the same checkout at the recorded HEAD.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-03-pr98-followups-design.md (R19, R24)"
+      ]
+    },
+    {
+      "id": "RP-961",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When a native dispatch has services started with `start-host-service`, its terminal `observe` event (`completed`, `failed` or `cancelled`) first stops them and returns `toolAccess` with `hostServices`, `evidence`, `artifactDir` and, if recovery was incomplete, `hostServiceRecovery: \"warning\"`; the lease is recorded as terminal either way.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-962",
+      "category": "approval",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`start-host-service` needs the same approval each time it runs.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-963",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A native route may request only the `toolAccess` `{\"network\": null, \"domains\": [], \"unixSockets\": [], \"paths\": [], \"services\": [\"browser-playwright-chromium\"], \"envPresets\": []}`; any other native request is `permission_scope_unverified`. After an `allow`, start the service with `start-host-service` (stdin `hostPlatform`, `executionEnvironment`, `dispatchId`) before creating the native Tester. Once a call has tried to start the service, later calls for the same dispatch are denied; a `hold` returned before that may be retried after its cause is fixed. Close a failed dispatch with `cancel` or an `observe` `failed` event and prepare a new one.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-964",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Load the client from the `services.json` entry with `createRequire(client.packageJson)(client.name)` and call `chromium.connect(wsEndpoint)`. On a native route only the browser process is isolated and the Tester client runs on the host. If the host sandbox blocks the connection, the Tester asks for escalation approval for each browser command; if it cannot ask or approval is refused, it reports the blocked checks and unverified scope as an environment constraint (host only), and the Orchestrator performs the host verification.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-965",
+      "category": "role-boundary",
+      "doc": "limits",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "ARC configures a native host service to stop after its dispatch's `timeoutMinutes`, measured from service startup by `start-host-service`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-966",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For `browser-playwright-chromium` checks, load the client and write evidence as described in [Bridge tool access](coordination-common.md#coordination-bridge-tool-access).",
+      "origin": [
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+      ]
+    },
+    {
+      "id": "RP-967",
+      "category": "role-boundary",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For Planned or Architectural work with approved documents, complete the cooperative `init`, approval `record` and assignment `prepare` in [handoff](references/handoff.md#initial-implementer-assignment-through-the-cooperative-cli) before the first Implementer `prepare-dispatch`; otherwise the runtime holds it with `cooperative_assignment_missing`.",
+      "origin": [
+        "handoff record FU-1/T9 (user-approved design memo 2026-12-04)"
+      ]
+    },
+    {
+      "id": "RP-968",
+      "category": "role-boundary",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For documented plans `prepare-dispatch` holds with `cooperative_assignment_missing` unless the workflow has this task's `prepared` `assign-agent` intent with the same paths.",
+      "origin": [
+        "handoff record FU-1/T9 (user-approved design memo 2026-12-04)"
       ]
     }
   ]

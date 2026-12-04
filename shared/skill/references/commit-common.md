@@ -18,6 +18,10 @@ Hold commits for unmet/unresolved criteria, failed/not-run required checks, undi
 
 No-change tasks record acceptance/no change without empty commits. Resume verifies/reuses the same task's SHA/content/validity without duplication. Missing records require actual-result inspection before retry. Normal accepted commits retain valid choice reuse with fresh state/ownership checks. Task acceptance/commit differs from final plan acceptance; remaining Tester/Reviewer/integration checks retain their timing.
 
+Tick the checkbox of the commit step itself after acceptance and immediately before staging, so that the commit contains the tick; when that commit is not created, the tick establishes no completion and recovery decides the next action. A step that can be confirmed only after the commit stays unticked in that commit and is ticked in the next commit of the same plan; when no such commit follows, keep its result only in the canonical handoff record.
+
+When the host rejects command substitution in a commit message, write the message to a file outside the working tree and run `git commit -F <file>`. This changes only how the message is passed: when the host or Git rejects the commit itself, stop and report.
+
 For final Reviewer findings on committed plan work, define follow-up task/required planning/approvals. Implementer leaves corrections uncommitted through rechecks. Orchestrator refreshes committed state plus uncommitted diff/changed-file list in Reviewer artifacts/briefs. Reuse/assign an independent Reviewer; repeat Implementer → Reviewer without Tester reassignment until resolved, then accept and create one focused follow-up commit. Final Tester findings retain Implementer → Tester before a new commit. NEVER automatically amend/reset/duplicate original implementation commits. NEVER amend planning or implementation commits. Scope expansion retains planning/approval duties.
 
 Local commit authority never permits early planning-document commits. Pre-Implementer approvals/explicit target/batch preparation remain. NEVER amend planning or implementation commits or retroactively authorize past work. Structural checks prove no live compliance.

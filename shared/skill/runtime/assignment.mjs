@@ -127,6 +127,8 @@ export function evaluateDocumentRevisionApproval({state,request,git,gitError,cop
  return current.ok?null:hold(state,'documents',current.reason);
 }
 
+const openAssignment = status=>['prepared','unknown','mismatch'].includes(status);
+
 export function evaluateAssignmentEnd({state,request}){
  const {data,messageRef}=request.evidence;
  const {intentId,taskId,agentId,approvalRef}=data;
@@ -146,6 +148,46 @@ export function evaluateAssignmentEnd({state,request}){
  return {...base(state),decision:'allow',ruleIds:['cooperative.assignment'],proposedTransition:{assignmentEnd:{intentId,agentId,ended}}};
 }
 
+export function evaluateAssignmentDiscard({state,request}){
+ const {data,messageRef}=request.evidence;
+ const {intentId,taskId,agentId,endedRef,approvalRef}=data;
+ const rule='assignment-discard';
+ if(request.actor.role!=='orchestrator')return hold(state,rule,'Orchestrator records assignment discard');
+ const intent=state.intents.find(i=>i.requestId===intentId&&i.operation==='assign-agent'&&i.taskId===taskId&&openAssignment(i.status));
+ if(!intent)return hold(state,rule,'Unresolved assignment intent required');
+ const agentIds=new Set();
+ for(const result of state.results??[]){
+  if(result.requestId===intentId&&text(result.data?.agentId))agentIds.add(result.data.agentId);
+ }
+ if(agentIds.size&&!agentIds.has(agentId))return hold(state,rule,'Recorded agent ID required');
+ if(state.intents.some(i=>i.operation==='commit'&&i.taskId===taskId&&openAssignment(i.status))){
+  return hold(state,rule,'Record the unresolved commit result before discarding the assignment');
+ }
+ if(agentId!==null)agentIds.add(agentId);
+ const discarded={requestId:request.requestId,messageRef,endedRef,approvalRef,revision:state.revision+1};
+ return {...base(state),decision:'allow',ruleIds:['cooperative.'+rule],proposedTransition:{
+  assignmentDiscard:{intentId,taskId,agentIds:[...agentIds],discarded},
+ }};
+}
+
+export function applyAssignmentDiscard({state,transition}){
+ const {intentId,taskId,agentIds,discarded}=transition;
+ const next=structuredClone(state);
+ const intent=next.intents.find(i=>i.requestId===intentId);
+ Object.assign(intent,{status:'cancelled',discarded});
+ for(const agentId of agentIds){
+  next.assignments.push({intentId,taskId,agentId,status:'discarded',source:'operator-attested',identityVerified:false,discarded});
+ }
+ for(const entry of next.unresolved??[]){
+  if(entry.resolvedBy)continue;
+  const linkedResult=entry.kind==='unmatched-result'&&entry.requestId===intentId;
+  const linkedObservation=['stale-result','target-changed'].includes(entry.kind)&&
+   (entry.intentId===intentId||(next.audit??[]).some(a=>a.revision===entry.revision&&a.intentId===intentId));
+  if(linkedResult||linkedObservation)entry.resolvedBy=discarded.requestId;
+ }
+ return next;
+}
+
 /** Pure gate. observations are supplied by trusted local readers, never JSON input. */
 export function prepareCooperativeAssignment({policy,state,request,observations}={}){
  if(policy!==undefined&&policy.workflowKind!=='cooperative')return hold(state,'contract','Explicit cooperative contract required');
@@ -156,15 +198,26 @@ export function prepareCooperativeAssignment({policy,state,request,observations}
  if(!same(observations?.target,state.target)||!same(observations?.git?.target,state.target))return hold(state,'target','Re-observe target and renew approval after drift');
  if(request.expectedRevision!==state.revision)return hold(state,'revision','Stale assignment request');
  if(state.records.some(r=>r.data?.priorExecution===true)||state.assignments.some(a=>a.source!=='operator-attested'))return hold(state,'history','Earlier execution remains unverified; a late commit cannot authorize it');
- const conflictingAssignment=state.intents.some(intent=>{
-  if(intent.operation!=='assign-agent'||!['prepared','unknown','mismatch','succeeded'].includes(intent.status))return false;
-  if(intent.correlation===args.correlation)return true;
-  const succeeded=intent.status==='succeeded';
-  if(succeeded&&state.assignments.some(a=>a.intentId===intent.requestId&&a.status==='ended'))return false;
-  return intent.taskId===request.taskId||!(succeeded&&completedTask(state,intent.taskId))&&
-   intent.paths?.some(p=>args.paths.some(q=>within(p,q)||within(q,p)));
- });
- if(conflictingAssignment)return hold(state,'assignment-active','Resolve the existing dispatch before preparing another');
+ const conflicts=[];
+ for(const intent of state.intents){
+  if(intent.operation!=='assign-agent')continue;
+  const open=openAssignment(intent.status),succeeded=intent.status==='succeeded';
+  if(!open&&!succeeded)continue;
+  const ended=succeeded&&state.assignments.some(a=>a.intentId===intent.requestId&&a.status==='ended');
+  const completed=succeeded&&completedTask(state,intent.taskId);
+  let cause;
+  if(intent.correlation===args.correlation)cause='correlation';
+  else if(!ended&&intent.taskId===request.taskId)cause='task';
+  else if(!ended&&!completed&&intent.paths?.some(p=>args.paths.some(q=>within(p,q)||within(q,p))))cause='paths';
+  if(!cause)continue;
+  let nextActions;
+  if(open)nextActions=['record-result','assignment-discard'];
+  else if(!completed&&!ended)nextActions=['commit-task','assignment-end'];
+  else if(cause==='task')nextActions=['add-new-task'];
+  else nextActions=['use-new-correlation'];
+  conflicts.push({intentId:intent.requestId,taskId:intent.taskId,status:intent.status,cause,nextActions});
+ }
+ if(conflicts.length)return {...hold(state,'assignment-active','Resolve the conflicting assignments before preparing another'),conflicts};
  const task=state.tasks?.find(t=>t.id===request.taskId);
  if(task&&(task.invalidated||task.status==='held'||task.dependencies?.some(id=>{const predecessor=state.tasks.find(t=>t.id===id);return !predecessor||predecessor.invalidated||!['accepted','committed'].includes(predecessor.status);})))return hold(state,'task-stale','Affected task or predecessor requires renewed readiness and approval');
  const scope=state.scopes?.findLast(s=>s.scopeVersion===state.scopeVersion&&(!s.data.affectedTaskIds||s.data.affectedTaskIds.includes(request.taskId)));

@@ -25,6 +25,7 @@ const SECRET = 'sk-test-SECRET-0123456789abcdef';
 const REAL_PS_SKIP = 'real ps unavailable (sandbox/PATH): identity tests use tests/fixtures/bin/ps stub';
 const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 1000, lockRetryMs: 30000, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
 const codes = result => result.reasons.map(reason => reason.code);
+const invalidOf = result => (result.invalidFields ?? []).map(({field, problem, expected}) => [field, problem, expected]);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let counter = 0;
 const nextId = () => { counter += 1; return `r${counter}`; };
@@ -539,6 +540,115 @@ test('PID reuse: alive pid with different start time is treated as dead', async 
 });
 
 const listFiles = async dir => { const out = []; for (const entry of await fs.readdir(dir, {withFileTypes: true})) { const full = path.join(dir, entry.name); if (entry.isDirectory()) out.push(...await listFiles(full)); else out.push(full); } return out; };
+const storeFiles = f => listFiles(dispatchDirectory(f.claudeHome)).catch(error => {
+  if (error.code === 'ENOENT') return [];
+  throw error;
+});
+
+async function invokeRouting(args, {input = '{}', env = {}} = {}) {
+  let out = '', reads = 0;
+  const code = await runWorkflowCommand(args, {
+    get input() {
+      reads++;
+      if (input instanceof Error) throw input;
+      return input;
+    },
+    output: {write: chunk => { out += chunk; }},
+    env,
+  });
+  return {code, json: JSON.parse(out), reads};
+}
+
+test('run-dispatch/observe/resume/cancel require --workflow (AC3)', async t => {
+  const f = await createRoutingFixture(t);
+  const before = await storeFiles(f);
+  for (const command of ['run-dispatch', 'observe', 'resume', 'cancel']) {
+    const {code, json, reads} = await invokeRouting([command, '--cwd', f.cwd, '--input', '-']);
+    assert.equal(code, 2, command);
+    assert.equal(json.decision, 'deny', command);
+    assert.deepEqual(codes(json), ['invalid_request'], command);
+    assert.deepEqual(invalidOf(json), [['workflow', 'missing', 'workflow ID']], command);
+    assert.equal(json.workflowId, null, command);
+    assert.equal(reads, 0, command);
+    assert.deepEqual(await storeFiles(f), before, command);
+  }
+});
+
+test('routing option errors are all reported without reading stdin (AC4)', async () => {
+  const {code, json, reads} = await invokeRouting(['cancel', '--foo', 'v', '--cwd', 'rel', '--input', 'file']);
+  assert.equal(code, 2);
+  assert.deepEqual(codes(json), ['invalid_request']);
+  assert.equal(reads, 0);
+  assert.deepEqual(invalidOf(json), [
+    ['foo', 'not_allowed', 'option not accepted by this command'],
+    ['cwd', 'invalid_value', 'absolute normalized path'],
+    ['workflow', 'missing', 'workflow ID'],
+    ['input', 'invalid_value', '-'],
+  ]);
+});
+
+test('paired option parsing stays deterministic (AC4, Review Focus 3)', async t => {
+  const f = await createRoutingFixture(t);
+  const unknown = ['<unrecognized option>', 'not_allowed', 'option not accepted by this command'];
+  const paired = await invokeRouting(['routing-status', '--cwd', '--input', '-']);
+  assert.equal(paired.code, 2);
+  assert.deepEqual(invalidOf(paired.json), [
+    unknown,
+    ['cwd', 'invalid_value', 'absolute normalized path'],
+    ['input', 'missing', '-'],
+  ]);
+  const malformed = await invokeRouting(['routing-status', '--=x', 'v', '--cwd', f.cwd, '--input', '-']);
+  assert.equal(malformed.code, 2);
+  assert.deepEqual(invalidOf(malformed.json), [unknown]);
+});
+
+test('duplicate --workflow keeps the first valid value (Review Focus 4)', async t => {
+  const f = await createRoutingFixture(t);
+  const {code, json} = await invokeRouting(['observe', '--cwd', f.cwd, '--workflow', 'wf-1', '--workflow', '../x', '--input', '-']);
+  assert.equal(code, 2);
+  assert.deepEqual(invalidOf(json), [['workflow', 'invalid_value', 'specified once']]);
+  assert.equal(json.workflowId, 'wf-1');
+});
+
+test('non-object stdin is invalid_request (AC5)', async t => {
+  const f = await createRoutingFixture(t);
+  for (const input of ['{', '[]', '1', 'null', '']) {
+    const {code, json} = await invokeRouting(['observe', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {input});
+    const label = JSON.stringify(input);
+    assert.equal(code, 2, label);
+    assert.deepEqual(codes(json), ['invalid_request'], label);
+    assert.deepEqual(invalidOf(json), [['input', 'invalid_value', 'one JSON object on stdin']], label);
+    assert.equal(json.workflowId, 'wf-1', label);
+    assert.equal(json.hostPlatform, null, label);
+  }
+});
+
+test('stdin read failure stays activation_unverified (AC6)', async t => {
+  const f = await createRoutingFixture(t);
+  const input = new Error('boom');
+  for (const [command, options, workflowId] of [
+    ['resume', ['--workflow', 'wf-1'], 'wf-1'],
+    ['routing-status', [], null],
+  ]) {
+    const {code, json, reads} = await invokeRouting([command, '--cwd', f.cwd, ...options, '--input', '-'], {input});
+    assert.equal(code, 1, command);
+    assert.equal(json.decision, 'hold', command);
+    assert.deepEqual(json.reasons, [{
+      code: 'activation_unverified', releaseCondition: 'Verify the active configuration and installed markers.',
+    }], command);
+    assert.equal(json.workflowId, workflowId, command);
+    assert.equal(reads, 1, command);
+  }
+});
+
+test('bridge child check precedes option errors (AC7, Review Focus 1)', async () => {
+  const {code, json, reads} = await invokeRouting(['cancel', '--cwd', 'rel'], {env: {ARC_BRIDGE_CHILD: 'x'}});
+  assert.equal(code, 2);
+  assert.equal(Object.hasOwn(json, 'invalidFields'), false);
+  assert.equal(reads, 0);
+  assert.equal(json.message, 'Routing commands are not available inside a bridge child.');
+});
+
 const runCli = (f, command, input) => new Promise((resolve, reject) => {
   const child = spawn(process.execPath, [path.join(f.codexHome, 'skills/arc/runtime/cli.mjs'), command, '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {env: f.env, stdio: ['pipe', 'pipe', 'pipe']});
   let stdout = '', stderr = ''; const timer = setTimeout(() => child.kill('SIGKILL'), 40000);
@@ -638,6 +748,64 @@ test('supervisor lease writes during concurrent prepare-dispatch never surface a
   assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons) + await fs.readFile(path.join(dirOf(f, first.dispatchId), 'record.json'), 'utf8').catch(() => ''));
 });
 
+async function seedTerminalPathLease(f, dispatchId, extra = {}) {
+  const timestamp = '2026-01-01T00:00:00.000Z';
+  return createLease(f.claudeHome, {
+    version: 1, dispatchId, workflowId: 'wf-1', taskId: dispatchId, requestId: `seed-${dispatchId}`,
+    role: 'arc_scouter', route: 'native', hostPlatform: 'claude', executionEnvironment: 'claude-cli',
+    revision: f.revision, profileHash: null, argsDigest: null, state: 'reserved', supervisor: null,
+    child: null, sessionId: null, timeoutMinutes: 30, claims: null, reasons: [], allowedPaths: [],
+    resultPath: null, segment: 0, nativeAgentId: null, createdAt: timestamp, updatedAt: timestamp, ...extra,
+  });
+}
+
+const nativeServiceDirectory = (f, dispatchId) => path.join(f.claudeHome, 'arc-role-dispatch-native', dispatchId);
+async function seedNativeServiceSnapshot(f, dispatchId) {
+  const directory = nativeServiceDirectory(f, dispatchId);
+  await fs.mkdir(directory, {recursive: true, mode: 0o700});
+  await fs.writeFile(path.join(directory, 'host-services.json'), JSON.stringify({services: [], pending: null}), {mode: 0o600});
+  return path.join(directory, 'record.json');
+}
+
+test('native terminal observe stops host services and returns toolAccess', async t => {
+  const f = await createRoutingFixture(t);
+  for (const event of ['completed', 'failed', 'cancelled']) {
+    await t.test(event, async () => {
+      const {dispatchId} = await seedTerminalPathLease(f, `observe-${event}`, {state: 'running', nativeAgentId: 'agent-1'});
+      const record = await seedNativeServiceSnapshot(f, dispatchId);
+      const result = await recordRoleObservation({context: f.context(), dispatchId, event, policy: policyWith()});
+      assert.equal(result.routeStatus, event);
+      assert.equal((await readLease(f.claudeHome, dispatchId)).state, event);
+      assert.equal(result.toolAccess?.hostServiceRecovery, 'warning');
+      assert.equal(JSON.parse(await fs.readFile(record, 'utf8')).hostServiceRecovery, 'warning');
+    });
+  }
+});
+
+test('native terminal event without services keeps the previous result', async t => {
+  const f = await createRoutingFixture(t);
+  const {dispatchId} = await seedTerminalPathLease(f, 'observe-no-services');
+  const result = await recordRoleObservation({context: f.context(), dispatchId, event: 'cancelled', policy: policyWith()});
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.routeStatus, 'cancelled');
+  assert.equal(Object.hasOwn(result, 'toolAccess'), false);
+  await assert.rejects(fs.stat(nativeServiceDirectory(f, dispatchId)), {code: 'ENOENT'});
+});
+
+test('resume auto-cancel stops stale native host services', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_planner: 'codex'}});
+  const bridge = await seedTerminalPathLease(f, 'resume-bridge', {
+    role: 'arc_planner', route: 'bridge', state: 'completed', sessionId: 'seed-session',
+  });
+  const native = await seedTerminalPathLease(f, 'resume-stale-native');
+  const record = await seedNativeServiceSnapshot(f, native.dispatchId);
+  const now = Date.parse(native.updatedAt) + DEFAULT_POLICY.staleReservedMs;
+  const result = await resumeRoleDispatch({context: f.context(), dispatchId: bridge.dispatchId, brief: 'continue', now, policy: policyWith()});
+  assert.deepEqual(result.autoCancelled?.map(({dispatchId}) => dispatchId), [native.dispatchId]);
+  assert.equal((await readLease(f.claudeHome, native.dispatchId)).state, 'cancelled');
+  assert.equal(JSON.parse(await fs.readFile(record, 'utf8')).hostServiceRecovery, 'warning');
+});
+
 test('native observe started→completed records operator-attested claims; invalid transitions are denied', async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex'}});
   const native = await prepare(f, 'arc_scouter');
@@ -665,8 +833,50 @@ test('native observe started→completed records operator-attested claims; inval
   assert.equal(cancelled.routeStatus, 'cancelled');
   const bridge = await prepare(f, 'arc_planner');
   assert.equal((await recordRoleObservation({context: f.context(), dispatchId: bridge.dispatchId, event: 'started', nativeAgentId: 'x', policy: policyWith()})).decision, 'deny', 'bridge takes no native event');
-  for (const waitMs of [-1, 540001, 1.5, '5']) assert.equal((await recordRoleObservation({context: f.context(), dispatchId: bridge.dispatchId, waitMs, policy: policyWith()})).decision, 'deny', String(waitMs));
+  for (const waitMs of [-1, 600001, 1.5, '5']) assert.equal((await recordRoleObservation({context: f.context(), dispatchId: bridge.dispatchId, waitMs, policy: policyWith()})).decision, 'deny', String(waitMs));
   assert.equal((await recordRoleObservation({context: f.context({workflowId: 'other-wf'}), dispatchId: bridge.dispatchId, policy: policyWith()})).decision, 'deny', 'another workflow cannot observe it');
+});
+
+const problems = result => (result.invalidFields ?? []).map(({field, problem, expected}) => [field, problem, expected]);
+
+test('observe reports each rejected value without echoing inputs', async t => {
+  const f = await setup(t, {roles: {arc_planner: 'codex'}});
+  const native = await prepare(f, 'arc_scouter'), bridge = await prepare(f, 'arc_planner');
+  const observe = (dispatchId, extra = {}, context = f.context()) => recordRoleObservation({context, dispatchId, policy: policyWith(), ...extra});
+  const wait = 'integer from 0 to 600000', agent = '1 to 256 characters without control characters';
+  for (const [id, extra, expected] of [
+    [bridge.dispatchId, {context: f.context({hostPlatform: 'bogus'})}, [['hostPlatform', 'invalid_value', 'registered host platform ID']]],
+    [bridge.dispatchId, {context: f.context({executionEnvironment: 'codex-cli'})}, [['executionEnvironment', 'invalid_value', 'execution environment of hostPlatform']]],
+    [bridge.dispatchId, {context: f.context({workflowId: ''})}, [['workflow', 'invalid_value', 'workflow ID']]],
+    [bridge.dispatchId, {context: f.context({cwd: null})}, [['cwd', 'invalid_value', 'absolute workspace path']]],
+    [bridge.dispatchId, {waitMs: 600001}, [['waitMs', 'out_of_range', wait]]],
+    [bridge.dispatchId, {waitMs: -1}, [['waitMs', 'out_of_range', wait]]],
+    [bridge.dispatchId, {waitMs: 1.5}, [['waitMs', 'invalid_value', wait]]],
+    ['.hidden', {}, [['dispatchId', 'invalid_value', 'dispatch ID']]],
+    [native.dispatchId, {event: 'bogus'}, [['event', 'invalid_value', 'started, completed, failed, cancelled']]],
+    [native.dispatchId, {event: 'started', nativeAgentId: ''}, [['nativeAgentId', 'invalid_value', agent]]],
+    [bridge.dispatchId, {waitMs: 600001, event: 'completed', nativeAgentId: 'a'}, [['waitMs', 'out_of_range', wait], ['nativeAgentId', 'not_allowed', 'only with event started']]],
+    [native.dispatchId, {waitMs: 1}, [['waitMs', 'not_allowed', 'bridge dispatches only'], ['event', 'missing', 'required for native dispatches']]],
+    [bridge.dispatchId, {event: 'started', nativeAgentId: 'a'}, [['event', 'not_allowed', 'native dispatches only'], ['nativeAgentId', 'not_allowed', 'native dispatches only']]],
+    [native.dispatchId, {event: 'completed'}, [['event', 'invalid_state', 'lease state: running']]],
+    [native.dispatchId, {event: 'cancelled', nativeAgentId: 'a'}, [['nativeAgentId', 'not_allowed', 'only with event started']]],
+    [native.dispatchId, {event: 'started'}, [['nativeAgentId', 'missing', 'required with event started']]],
+  ]) {
+    const result = await observe(id, extra);
+    assert.deepEqual(codes(result), ['invalid_request']);
+    assert.deepEqual(problems(result), expected, JSON.stringify(extra));
+  }
+  assert.equal((await observe(native.dispatchId, {event: 'cancelled'})).routeStatus, 'cancelled');
+  const cancelled = await observe(native.dispatchId, {event: 'cancelled'});
+  assert.deepEqual(codes(cancelled), ['invalid_request']);
+  assert.deepEqual(problems(cancelled), [['event', 'invalid_state', 'lease state: running, reserved']]);
+  const missing = await observe('no-such-dispatch');
+  const foreign = await observe(bridge.dispatchId, {}, f.context({workflowId: 'other-wf'}));
+  assert.deepEqual(problems(missing), [['dispatchId', 'not_matched', 'dispatch of this workflow and host']]);
+  assert.deepEqual({...missing, dispatchId: null}, {...foreign, dispatchId: null});
+  const marker = 'INPUT-MARKER';
+  const echoed = await observe(bridge.dispatchId, {waitMs: marker, event: marker, nativeAgentId: marker + '\n'});
+  assert.equal(JSON.stringify(echoed).includes(marker), false);
 });
 
 test('cwd in a subdirectory uses the worktree root for -C and snapshots', async t => {
@@ -714,6 +924,28 @@ test('installed cli maps run-dispatch and observe results to exit codes and vali
   for (const end = Date.now() + 40000; ;) { observed = await runCli(f, 'observe', {...base, dispatchId: second.dispatchId, waitMs: 2000}); if (TERMINAL.includes(observed.json.routeStatus) || Date.now() > end) break; }
   assert.equal(observed.json.routeStatus, 'failed');
   assert.equal(observed.code, 3);
+});
+
+test('routing commands report missing keys, unknown keys and values in one response', async t => {
+  const f = await setup(t, {roles: {arc_planner: 'codex'}});
+  const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
+  const combined = await runCli(f, 'observe', {...base, nope: 1, 'bad key\n': 2, 'other bad': 3, waitMs: 600001});
+  assert.equal(combined.code, 2);
+  assert.deepEqual(problems(combined.json), [
+    ['dispatchId', 'missing', 'required key'],
+    ['nope', 'not_allowed', 'key not accepted by this command'],
+    ['<unrecognized key>', 'not_allowed', 'key not accepted by this command'],
+    ['waitMs', 'out_of_range', 'integer from 0 to 600000'],
+  ]);
+  const many = await runCli(f, 'observe', {...base, ...Object.fromEntries(Array.from({length: 40}, (_, i) => [`k${i}`, i]))});
+  assert.equal(many.json.invalidFields.length, 32);
+  for (const command of ['routing-status', 'run-dispatch', 'resume', 'cancel']) {
+    const result = await runCli(f, command, {...base, nope: 1});
+    assert.deepEqual(codes(result.json), ['invalid_request']);
+    assert.ok(problems(result.json).some(([field, problem]) => field === 'nope' && problem === 'not_allowed'), command);
+  }
+  const cleanup = await runCli(f, 'cleanup-dispatches', {...base, nope: 1});
+  assert.equal(Object.hasOwn(cleanup.json, 'invalidFields'), false);
 });
 
 test('store heartbeat and cancel marker files stay out of lease listings and are written without the lock', async t => {
@@ -982,26 +1214,36 @@ test('scratch exists during the child and is removed after completion', async t 
 });
 
 async function serviceDispatch(t, {startFails = false, cleanupFails = false, startTimeUnavailable = false,
-  snapshotWriteFails = false, quarantineFailure = null, replacedHostDir = false, fakeServices = [], failedService} = {}) {
-  const f = await setup(t, {roles: {arc_tester: 'codex'}});
-  const service = 'browser-cdp';
-  const endpoint = {port: 41999, url: 'http://127.0.0.1:41999'};
+  snapshotWriteFails = false, quarantineFailure = null, replacedHostDir = false, fakeServices = [], failedService,
+  chromiumOnly = false, targetPlatform = 'codex'} = {}) {
+  const claudeTarget = targetPlatform === 'claude';
+  const f = await setup(t, {roles: {arc_tester: targetPlatform}, hostPlatform: claudeTarget ? 'codex' : 'claude'});
+  const service = chromiumOnly ? 'browser-playwright-chromium' : 'browser-cdp';
+  const {PLAYWRIGHT_MEASURED_VERSION, PLAYWRIGHT_CHROMIUM_EXECUTABLE, PLAYWRIGHT_BROWSERS_DIR} =
+    await import('../../lib/runtime/host-service.mjs');
+  const endpoint = chromiumOnly ? {wsEndpoint: 'ws://127.0.0.1:41999/test', version: PLAYWRIGHT_MEASURED_VERSION}
+    : {port: 41999, url: 'http://127.0.0.1:41999'};
   const access = fs.access;
   t.mock.method(fs, 'access', (filename, ...args) => {
-    if (filename === '/usr/bin/sandbox-exec' || filename === '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome') return Promise.resolve();
+    if (filename === '/usr/bin/sandbox-exec' || filename === '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ||
+        filename.endsWith(PLAYWRIGHT_CHROMIUM_EXECUTABLE)) return Promise.resolve();
     return access(filename, ...args);
   });
-  let policy = policyWith();
-  if (fakeServices.length) {
+  let policy = policyWith(claudeTarget ? hostClaudeGates : {});
+  const globalRoot = path.join(f.base, 'global-modules');
+  if (chromiumOnly || fakeServices.length) {
     const toolAccessGates = {...scratchApi.TOOL_ACCESS_GATES};
-    for (const id of fakeServices) {
+    for (const id of chromiumOnly ? [service] : fakeServices) {
       const mechanism = `service.${id}`;
       toolAccessGates[mechanism] = {...toolAccessGates[mechanism], codex: 'conditional'};
     }
-    policy = policyWith({toolAccessGates});
-    const globalRoot = path.join(f.base, 'global-modules');
+    policy = {...policy, toolAccessGates};
     await fs.mkdir(path.join(globalRoot, 'playwright'), {recursive: true});
-    await fs.writeFile(path.join(globalRoot, 'playwright', 'package.json'), '{"version":"1.2.3"}');
+    await fs.writeFile(path.join(globalRoot, 'playwright', 'package.json'), JSON.stringify({version: PLAYWRIGHT_MEASURED_VERSION}));
+    if (chromiumOnly) {
+      await fs.mkdir(path.dirname(path.join(f.userHome, PLAYWRIGHT_BROWSERS_DIR, PLAYWRIGHT_CHROMIUM_EXECUTABLE)),
+        {recursive: true});
+    }
     const spawnSync = childProcess.spawnSync;
     t.mock.method(childProcess, 'spawnSync', (command, args, options) =>
       command === 'npm' && args.join(' ') === 'root -g'
@@ -1010,9 +1252,14 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
   }
   const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], services: [service, ...fakeServices], envPresets: []};
   const {dispatchId} = await prepare(f, 'arc_tester', {extra: {toolAccess}, policy});
-  const scratch = `/private/tmp/arc-bridge-${dispatchId.slice(0, 8)}`;
+  const scratchParent = claudeTarget ? `/private/tmp/claude-${process.getuid()}` : '/private/tmp';
+  const scratch = path.join(scratchParent, `arc-bridge-${dispatchId.slice(0, 8)}`);
   const hostDir = `/private/tmp/arc-host-${dispatchId.slice(0, 8)}`;
-  await f.codex.setScenario(codexOk(f, 181, {}, {sandbox: 'workspace-write'}));
+  if (claudeTarget) {
+    await f.claude.setScenario({events: [claudeInit(claudeTools(f, 'tester')), claudeResult()], writes: [transcript(f)]});
+  } else {
+    await f.codex.setScenario(codexOk(f, 181, {}, {sandbox: 'workspace-write'}));
+  }
   const started = await run(f, dispatchId, 'host service test', {startSupervisor: startInProcess(f), policy});
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
 
@@ -1073,6 +1320,11 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
     spawn(_executable, args, options) {
       events.push('start service');
       if (startFails) throw Error('fixture start failure');
+      if (chromiumOnly) {
+        const script = "console.log(process.argv[1]); setInterval(() => {}, 1000);";
+        serviceProcess = spawn(process.execPath, ['-e', script, JSON.stringify(endpoint)], options);
+        return serviceProcess;
+      }
       const dirArg = args.find(arg => arg.startsWith('--user-data-dir='));
       const portFile = path.join(dirArg.slice('--user-data-dir='.length), 'DevToolsActivePort');
       const script = "require('node:fs').writeFileSync(process.argv[1], '41999\\n'); setInterval(() => {}, 1000);";
@@ -1099,9 +1351,11 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
       }};
     };
   }
+  let servicesFile;
   const afterSpawn = async () => {
     events.push('spawn CLI');
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(scratch, 'services.json'), 'utf8')), endpoints);
+    servicesFile = JSON.parse(await fs.readFile(path.join(scratch, 'services.json'), 'utf8'));
+    if (!chromiumOnly) assert.deepEqual(servicesFile, endpoints);
   };
   if (snapshotWriteFails) {
     const writeFileSync = fsSync.writeFileSync;
@@ -1131,7 +1385,7 @@ if (option !== '-o' || field !== 'lstart=' || selector !== '-p' || !/^[1-9][0-9]
   const supervise = () => withPath(psPath, runServiceSupervisor);
   await supervise();
   return {f, dispatchId, scratch, hostDir, endpoint, events, quarantines, treeDeletes, serviceProcess, supervise, policy, replacement,
-    record: await recordOf(f, dispatchId)};
+    record: await recordOf(f, dispatchId), servicesFile};
 }
 
 test('normal cleanup quarantines scratch and hostDir and refuses unsafe recursive deletion', async t => {
@@ -1221,6 +1475,28 @@ test('services start before spawn and stop before scratch removal', async t => {
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});
 });
 
+test('bridge chromium services.json carries client while record.json hostServices keep their keys', async t => {
+  const {f, endpoint, record, servicesFile} = await serviceDispatch(t, {chromiumOnly: true});
+  assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+  assert.deepEqual(servicesFile, {'browser-playwright-chromium': {...endpoint, client: {
+    packageJson: path.join(f.base, 'global-modules', 'playwright', 'package.json'), name: 'playwright',
+  }}});
+  assert.deepEqual(Object.keys(record.toolAccess.hostServices[0]).sort(), ['cleanup', 'endpoint', 'id', 'started']);
+});
+
+test('claude target tester with chromium runs and writes services.json', async t => {
+  const {f, scratch, endpoint, record, servicesFile} = await serviceDispatch(t, {chromiumOnly: true, targetPlatform: 'claude'});
+  assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+  assert.deepEqual(servicesFile, {'browser-playwright-chromium': {...endpoint, client: {
+    packageJson: path.join(f.base, 'global-modules', 'playwright', 'package.json'), name: 'playwright',
+  }}});
+  const [{argv}] = await records(f.claude);
+  const {env} = JSON.parse(argv[argv.indexOf('--settings') + 1]);
+  assert.equal(env.ARC_HOST_SERVICES_FILE, path.join(scratch, 'services.json'));
+  assert.equal(env.ARC_EVIDENCE_DIR, path.join(scratch, 'evidence'));
+  assert.deepEqual(record.toolAccess.hostServices, [{id: 'browser-playwright-chromium', started: true, endpoint, cleanup: 'ok'}]);
+});
+
 test('service start failure is execution_failed without spawn', async t => {
   const {f, scratch, hostDir, events, record} = await serviceDispatch(t, {startFails: true});
   assert.equal(record.state, 'failed');
@@ -1252,15 +1528,14 @@ test('multiple host services stop in reverse order before evidence and directory
 
 test('later host service start failure stops prior services in reverse order without spawning CLI', async t => {
   const {f, scratch, hostDir, events, record} = await serviceDispatch(t, {
-    fakeServices: ['browser-playwright-chromium', 'browser-playwright-firefox'], failedService: 'browser-playwright-firefox',
+    fakeServices: ['browser-playwright-chromium'], failedService: 'browser-playwright-chromium',
   });
   assert.equal(record.state, 'failed');
   assert.deepEqual(record.reasons, ['execution_failed']);
   assert.equal(record.spawned, false);
   assert.deepEqual(await records(f.codex), []);
   assert.deepEqual(events, [
-    'start service', 'start browser-playwright-chromium', 'start browser-playwright-firefox',
-    'stop browser-playwright-chromium', 'stop service', 'collect', 'remove scratch', 'remove host dir',
+    'start service', 'start browser-playwright-chromium', 'stop service', 'collect', 'remove scratch', 'remove host dir',
   ]);
   await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});

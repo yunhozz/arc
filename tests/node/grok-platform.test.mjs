@@ -31,7 +31,7 @@ test('AC-K1 Grok registries agree in anchor and display order with descriptor re
   assert.equal(installer.runtime, p);
   assert.equal(p.label, 'Grok'); assert.equal(p.displayOrder, 3); assert.equal(p.anchorOrder, 3);
   assert.equal(p.home.env, 'GROK_HOME');
-  assert.deepEqual(p.cli, {command: 'grok', supportedVersions: '>=1.0.0 <1.1.0'});
+  assert.deepEqual(p.cli, {command: 'grok', supportedVersions: null});
   assert.deepEqual(p.auth, {kind: 'none'}); assert.deepEqual(p.models, {effortField: 'effort'});
   assert.equal(p.profile.ext, 'md');
   assert.equal(p.profile.standaloneName('arc_planner'), 'arc-planner');
@@ -61,7 +61,9 @@ test('GROK_HOME set does not block other platforms', async t => {
   for (const id of ['claude', 'codex', 'gemini']) assert.equal(statuses.find(s => s.platform === id).state, 'absent');
   assert.equal(statuses.find(s => s.platform === 'grok').state, 'incomplete');
   const text = statusInfo({mode: 'standalone', platforms: []}, statuses).info.join('\n');
-  assert.match(text, /Grok +Unsupported version/); assert.match(text, /GROK_HOME is not verified \(Grok\)/);
+  assert.match(text, /^Grok +Available · auth unverified$/m);
+  assert.doesNotMatch(text, /Unsupported version/);
+  assert.match(text, /GROK_HOME is not verified \(Grok\)/);
   assert.doesNotMatch(text, /capability not verified/);
   assert.equal((await prepareOperation(ctx, {kind: 'install', target: 'codex', language: 'en'})).plans[0].target.platform, 'codex');
 });
@@ -225,11 +227,11 @@ test('operational Grok status runs only --version', async t => {
   assert.ok(homeStatusLine(statuses).includes('Grok: Available (auth unverified)'));
 });
 
-test('operational Grok status rejects an unsupported CLI version', async t => {
+test('operational Grok status accepts CLI version 1.1.0', async t => {
   const ctx = await compositeContext(t), marker = path.join(ctx.userHome, 'grok-commands');
   writeFakeGrokCli({bin: path.join(ctx.userHome, 'bin'), marker, version: '1.1.0'});
   const statuses = await collectStatus(ctx);
   assert.deepEqual(statuses.find(item => item.platform === 'grok').cliVersion, {version: '1.1.0'});
-  assert.match(statusInfo({mode: 'standalone', platforms: []}, statuses).info.join('\n'), /Grok +Unsupported version/);
+  assert.match(statusInfo({mode: 'standalone', platforms: []}, statuses).info.join('\n'), /Grok +Available · auth unverified/);
   assert.equal(fs.readFileSync(marker, 'utf8'), '--version\n');
 });

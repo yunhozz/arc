@@ -31,7 +31,7 @@ function verifyEvidence(descriptor) {
     authProbe: {state: 'off', reason: 'no official auth status command'},
     watch: {state: 'off', reason: 'watch support out of scope'},
   });
-  assert.equal(descriptor.cli.supportedVersions, '>=1.0.0 <1.1.0');
+  assert.equal(descriptor.cli.supportedVersions, null);
 }
 
 test('operational Grok verified and off sets match spec 2.1', () => {
@@ -43,7 +43,7 @@ test('injected verified authProbe or watch fails evidence', () => {
     const capabilities = Object.fromEntries(CAPABILITY_KEYS.map(name => [name, {...getPlatform('grok').capabilities[name]}]));
     const promote = name => {capabilities[name] = {state: 'verified'}; for (const required of CAPABILITY_PREREQUISITES[name]) promote(required);};
     promote(key);
-    assert.throws(() => verifyEvidence({cli: {supportedVersions: '>=1.0.0 <1.1.0'}, capabilities}), /Grok verified capabilities must match spec 2.1/);
+    assert.throws(() => verifyEvidence({cli: {supportedVersions: null}, capabilities}), /Grok verified capabilities must match spec 2.1/);
   }
 });
 

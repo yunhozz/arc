@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {constants} from 'node:fs';
 import fsp from 'node:fs/promises';
+import {isDeepStrictEqual} from 'node:util';
 import {resolveWorktree} from './role-observe.mjs';
 import {hostDirFor, hostServicePreflight} from './host-service.mjs';
 
@@ -100,19 +101,21 @@ const writingGates = {
   'network.full': 'held',
   // Chrome 158.0.8127.37, 2026-11-24, MI-A
   'service.browser-cdp': 'conditional',
+  // Playwright 1.65.2 / Chromium headless shell 1255, 2026-12-03, MI-B
+  'service.browser-playwright-chromium': 'conditional',
   // Chrome 158.0.8127.37, 2026-11-24, MI-B
-  'service.browser-playwright-chromium': 'held',
   'service.browser-playwright-firefox': 'held',
   'service.browser-playwright-webkit': 'held',
 };
 const uniformGates = state => Object.fromEntries(Object.keys(writingGates).map(mechanism => [mechanism, state]));
 
-const playwrightCondition = 'no host-global Playwright install; isolation unmeasured (MI-B)';
+const playwrightChromiumCondition = 'home and ~/Library reads denied except the Chromium bundle and global Playwright package directories and the Node executable file (MI-B); additional reads allowed: metadata-only reads of home ancestor directories of allowed paths (D-f); files outside home such as /etc remain readable through file://; the browser can reach every host loopback port; the wsEndpoint has a GUID path but no authentication; the server Playwright version must match the measured major.minor (mismatch holds at preflight) and the client must use the same major.minor (a client mismatch fails at connect)';
+const playwrightUnmeasuredCondition = 'not measured (chromium only scope)';
 const browserConditions = {
   'service.browser-cdp': 'home and ~/Library reads denied (MI-A); files outside home such as /etc remain readable through file://; concurrent loopback dispatches can connect to the unauthenticated CDP port (R-1)',
-  'service.browser-playwright-chromium': playwrightCondition,
-  'service.browser-playwright-firefox': playwrightCondition,
-  'service.browser-playwright-webkit': playwrightCondition,
+  'service.browser-playwright-chromium': playwrightChromiumCondition,
+  'service.browser-playwright-firefox': playwrightUnmeasuredCondition,
+  'service.browser-playwright-webkit': playwrightUnmeasuredCondition,
 };
 
 function configHasEntry(config, section, entry) {
@@ -204,8 +207,8 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze({
   gemini: {...noAdapter, gates: uniformGates('held')},
 });
 
-function checkHostServices({grants, io}) {
-  return hostServicePreflight({services: grants.services ?? [], io});
+function checkHostServices({grants, userHome, io}) {
+  return hostServicePreflight({services: grants.services ?? [], userHome, io});
 }
 
 function mechanismView(field) {
@@ -276,27 +279,39 @@ export function effectiveGrants(platform, role, toolAccess) {
   return {...grants, mechanisms: [...new Set(mechanisms)]};
 }
 
+export const NATIVE_CLIENT_CONDITION = 'only the browser process is isolated; the native Tester client runs outside any ARC sandbox (Claude: host Bash; Codex: each browser command needs escalation approval, otherwise report an environment constraint (host only))';
+const nativeHostService = 'browser-playwright-chromium';
+export const NATIVE_HOST_SERVICE_ACCESS = deepFreeze({
+  network: null, domains: [], unixSockets: [], paths: [], services: [nativeHostService], envPresets: [],
+});
+
 export function toolAccessReasons({platform, role, route, toolAccess, policy}) {
   if (toolAccess === undefined) return {reasons: [], conditions: []};
   const normalized = validateToolAccess(role, toolAccess);
   if (normalized === null) return {reasons: ['invalid_request'], conditions: []};
-  if (route === 'native') return {reasons: ['permission_scope_unverified'], conditions: []};
-  const {mechanisms} = effectiveGrants(platform, role, normalized);
+  const native = route === 'native';
+  if (native && !isDeepStrictEqual(normalized, NATIVE_HOST_SERVICE_ACCESS)) {
+    return {reasons: ['permission_scope_unverified'], conditions: []};
+  }
+  const mechanisms = native ? [`service.${nativeHostService}`] : effectiveGrants(platform, role, normalized).mechanisms;
   const conditions = [];
   for (const mechanism of mechanisms) {
     const gate = gateFor(mechanism, platform, policy?.toolAccessGates);
     if (gate === 'conditional') conditions.push({mechanism, condition: TOOL_ACCESS_ADAPTERS[platform]?.conditions?.[mechanism] ?? ''});
     else if (gate !== 'pass') return {reasons: ['permission_scope_unverified'], conditions: []};
   }
+  if (native) conditions.push({mechanism: 'route.native', condition: NATIVE_CLIENT_CONDITION});
   return {reasons: [], conditions};
 }
 
 export async function toolAccessPreflight(context, options) {
+  if (context.route === 'native') return checkHostServices(context);
   for (const check of TOOL_ACCESS_ADAPTERS[context.platform]?.preflight ?? []) {
-    const reason = await check(context, options);
-    if (reason !== null) return [reason];
+    const preflight = await check(context, options);
+    if (typeof preflight === 'string') return {reason: preflight, unavailable: []};
+    if (preflight !== null) return preflight;
   }
-  return [];
+  return null;
 }
 
 export const EVIDENCE_LIMITS = Object.freeze({totalBytes: 67108864, fileBytes: 16777216, entries: 256, depth: 8});
@@ -312,6 +327,12 @@ export function renderEnv(presetIds, scratch) {
   return [...values.keys()].sort().map(key => [key, values.get(key)]);
 }
 
+export const nativeScratchFor = dispatchId => `/private/tmp/arc-native-${dispatchId.replaceAll('-', '').slice(0, 8)}`;
+
+export function protectedWriteOverlap(forbidden, directory) {
+  return forbidden.write.some(({path: filename}) => containsPath(filename, directory) || containsPath(directory, filename));
+}
+
 export function buildToolContext({platform, role, dispatchId, toolAccess, uid, userHome, homes, env, envNames = [], worktree, gitDir, gitCommonDir, policy}) {
   const grants = effectiveGrants(platform, role, toolAccess ?? null);
   if (grants === null) return null;
@@ -319,7 +340,7 @@ export function buildToolContext({platform, role, dispatchId, toolAccess, uid, u
   const scratch = adapter.scratchRoot({id8: dispatchId.replaceAll('-', '').slice(0, 8), uid});
   const forbidden = resolveForbidden({worktree, userHome, homes, env});
   const hostDir = grants.services.length ? hostDirFor(dispatchId) : null;
-  if (hostDir && forbidden.write.some(({path: filename}) => containsPath(filename, hostDir) || containsPath(hostDir, filename))) {
+  if (hostDir && protectedWriteOverlap(forbidden, hostDir)) {
     throw Object.assign(Error('Host service directory overlaps a protected path'), {reasonCode: 'permission_scope_unverified'});
   }
   const {conditions} = toolAccessReasons({platform, role, route: 'bridge', toolAccess, policy});

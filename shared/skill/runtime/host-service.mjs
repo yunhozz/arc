@@ -11,8 +11,42 @@ export const HOST_SERVICES = Object.freeze({
   'browser-playwright-firefox': Object.freeze({kind: 'playwright', browser: 'firefox'}),
   'browser-playwright-webkit': Object.freeze({kind: 'playwright', browser: 'webkit'}),
 });
+export const PREFLIGHT_PROBLEMS = Object.freeze([
+  'playwright_missing', 'playwright_version_mismatch', 'sandbox_exec_missing',
+  'user_home_unverified', 'browser_missing', 'service_unmeasured',
+]);
 export const CHROME_EXECUTABLE = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
+export const PLAYWRIGHT_MEASURED_VERSION = '1.65.2';
+export const PLAYWRIGHT_BROWSERS_DIR = 'Library/Caches/ms-playwright';
+export const PLAYWRIGHT_CHROMIUM_BUNDLES = Object.freeze(['chromium_headless_shell-1255']);
+export const PLAYWRIGHT_CHROMIUM_EXECUTABLE = 'chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const MAX_TIMER_DELAY_MS = 2147483647;
+export const PLAYWRIGHT_LAUNCHER_SOURCE = `import {createRequire} from "node:module";
+import path from "node:path";
+const [root, name, browser, dir, lifetime = "0"] = process.argv.slice(2);
+if (browser !== "chromium") process.exit(2);
+const maxLifetimeMs = Number(lifetime);
+if (!/^\\d{1,10}$/.test(lifetime) || maxLifetimeMs > ${MAX_TIMER_DELAY_MS}) process.exit(2);
+const load = createRequire(path.join(root, name, "package.json"));
+const playwright = load(name);
+const server = await playwright.chromium.launchServer({
+  host: "127.0.0.1", port: 0, headless: true, chromiumSandbox: false,
+  proxy: {server: "127.0.0.1:9", bypass: "127.0.0.1,localhost"},
+});
+const version = load(path.join(root, name, "package.json")).version;
+process.stdout.on("error", () => {});
+process.stdout.write(JSON.stringify({wsEndpoint: server.wsEndpoint(), version}) + "\\n");
+let closing = false;
+const close = async () => {
+  if (closing) return;
+  closing = true;
+  try { await server.close(); } finally { process.exit(0); }
+};
+if (maxLifetimeMs > 0) setTimeout(close, maxLifetimeMs);
+process.on("SIGTERM", close);
+process.on("SIGINT", close);
+`;
 export const hostDirFor = dispatchId => `/private/tmp/arc-host-${dispatchId.replaceAll('-', '').slice(0, 8)}`;
 
 export function resolveGlobalPlaywright({run = childProcess.spawnSync} = {}) {
@@ -31,26 +65,47 @@ export function resolveGlobalPlaywright({run = childProcess.spawnSync} = {}) {
   return null;
 }
 
-export async function hostServicePreflight({services, io = {}}) {
-  const hold = 'permission_scope_unverified';
-  for (const id of services) {
+export function playwrightVersionMatches(version) {
+  const measured = PLAYWRIGHT_MEASURED_VERSION.split('.').slice(0, 2).join('.');
+  const match = typeof version === 'string' && /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  return Boolean(match && `${match[1]}.${match[2]}` === measured);
+}
+
+async function hostServiceProblem(service, userHome, io) {
+  const access = io.access ?? fsp.access;
+  async function executable(filename) {
     try {
-      switch (HOST_SERVICES[id]?.kind) {
-        case 'cdp': {
-          const access = io.access ?? fsp.access;
-          await access(CHROME_EXECUTABLE, constants.X_OK);
-          await access(SANDBOX_EXEC, constants.X_OK);
-          break;
-        }
-        case 'playwright':
-          if (!(io.resolveGlobalPlaywright ?? resolveGlobalPlaywright)()) return hold;
-          break;
-        default:
-          return hold;
-      }
-    } catch { return hold; }
+      await access(filename, constants.X_OK);
+      return true;
+    } catch { return false; }
   }
+
+  if (service?.kind === 'cdp') {
+    if (!await executable(CHROME_EXECUTABLE)) return 'browser_missing';
+    if (!await executable(SANDBOX_EXEC)) return 'sandbox_exec_missing';
+    return null;
+  }
+  if (service?.kind !== 'playwright' || service.browser !== 'chromium') return 'service_unmeasured';
+
+  let playwright;
+  try { playwright = (io.resolveGlobalPlaywright ?? resolveGlobalPlaywright)(); }
+  catch { return 'playwright_missing'; }
+  if (!playwright) return 'playwright_missing';
+  if (!playwrightVersionMatches(playwright.version)) return 'playwright_version_mismatch';
+  if (!await executable(SANDBOX_EXEC)) return 'sandbox_exec_missing';
+  if (typeof userHome !== 'string' || !path.isAbsolute(userHome)) return 'user_home_unverified';
+  const browser = path.join(userHome, PLAYWRIGHT_BROWSERS_DIR, PLAYWRIGHT_CHROMIUM_EXECUTABLE);
+  if (!await executable(browser)) return 'browser_missing';
   return null;
+}
+
+export async function hostServicePreflight({services, userHome, io = {}}) {
+  const unavailable = [];
+  for (const id of services) {
+    const problem = await hostServiceProblem(HOST_SERVICES[id], userHome, io);
+    if (problem !== null) unavailable.push({mechanism: `service.${id}`, problem});
+  }
+  return unavailable.length ? {reason: 'permission_scope_unverified', unavailable} : null;
 }
 
 function profilePath(filename) {
@@ -61,14 +116,42 @@ function profilePath(filename) {
   return resolved;
 }
 
-export function renderSandboxProfile({kind, userHome, dataDir}) {
-  if (kind === 'playwright') throw Error('playwright sandbox profile unmeasured (MI-B)');
-  if (kind !== 'cdp') throw Error('unknown host service kind');
+function isInside(directory, parent) {
+  return directory !== parent && directory.startsWith(path.join(parent, path.sep));
+}
+
+export function renderSandboxProfile({kind, browser, userHome, dataDir, bundleDirs, readFiles = []}) {
+  let readRules;
+  if (kind === 'playwright') {
+    if (browser !== 'chromium') throw Error('playwright sandbox profile unmeasured (MI-B)');
+    if (!bundleDirs?.length) throw Error('playwright sandbox profile requires bundle directories');
+    const home = profilePath(userHome);
+    const bundles = bundleDirs.map(profilePath);
+    const files = readFiles.map(profilePath);
+    const ancestors = new Set();
+    // Module resolution needs to lstat ancestors without reading their contents.
+    for (const allowedPath of [...bundles, ...files]) {
+      if (allowedPath === path.dirname(allowedPath)) continue;
+      for (let ancestor = path.dirname(allowedPath); ancestor === home || isInside(ancestor, home); ancestor = path.dirname(ancestor)) {
+        ancestors.add(profilePath(ancestor));
+        if (ancestor === home) break;
+      }
+    }
+    readRules = [
+      ...bundles.map(dir => `(allow file-read* (subpath "${dir}"))`),
+      ...files.map(file => `(allow file-read* (literal "${file}"))`),
+      ...[...ancestors].sort().map(dir => `(allow file-read-metadata (literal "${dir}"))`),
+    ];
+  } else if (kind === 'cdp') {
+    readRules = ['(deny process-exec (regex #"GoogleUpdater"))'];
+  } else {
+    throw Error('unknown host service kind');
+  }
   return [
     '(version 1)',
     '(allow default)',
     `(deny file-read* file-write* (subpath "${profilePath(userHome)}"))`,
-    '(deny process-exec (regex #"GoogleUpdater"))',
+    ...readRules,
     `(allow file-read* file-write* (subpath "${profilePath(dataDir)}"))`,
     '(deny network-outbound)',
     '(allow network-outbound (remote ip "localhost:*"))',
@@ -94,11 +177,57 @@ async function waitForCdpPort(dataDir, timeoutMs, exited, wait) {
   throw startFailed();
 }
 
-export async function startHostService({id, dispatchId, userHome, timeoutMs = PROBE_TIMEOUT_MS, onSpawn, io = {}}) {
-  // Playwright launches remain disabled until each engine's isolation is measured.
-  if (HOST_SERVICES[id]?.kind !== 'cdp') throw startFailed();
+function waitForPlaywrightEndpoint(child, timeoutMs) {
+  const {stdout} = child;
+  return new Promise((resolve, reject) => {
+    let buffer = '';
+    const cleanup = () => {
+      clearTimeout(timer);
+      child.off('exit', fail);
+      child.off('error', fail);
+      stdout.off('end', fail);
+      stdout.off('data', read);
+      stdout.off('error', fail);
+    };
+    const fail = () => {
+      cleanup();
+      reject(startFailed());
+    };
+    const read = chunk => {
+      const newline = chunk.indexOf('\n');
+      if (newline === -1) {
+        buffer += chunk;
+        return;
+      }
+      try {
+        const {wsEndpoint, version} = JSON.parse(buffer + chunk.slice(0, newline));
+        if (typeof wsEndpoint !== 'string' || !/^ws:\/\/127\.0\.0\.1:\d{1,5}\/\S+$/.test(wsEndpoint) ||
+            typeof version !== 'string' || version.length === 0) throw startFailed();
+        cleanup();
+        resolve({wsEndpoint, version});
+      } catch {
+        fail();
+      }
+    };
+    const timer = setTimeout(fail, timeoutMs);
+    child.once('exit', fail);
+    child.once('error', fail);
+    stdout.once('end', fail);
+    stdout.once('error', fail);
+    stdout.setEncoding('utf8').on('data', read);
+  });
+}
+
+export async function startHostService({id, dispatchId, userHome, timeoutMs = PROBE_TIMEOUT_MS, onSpawn, persist = null, io = {}}) {
+  const {kind, browser} = HOST_SERVICES[id] ?? {};
+  // Chromium is the only Playwright engine with a measured isolation profile.
+  if (kind !== 'cdp' && !(kind === 'playwright' && browser === 'chromium')) throw startFailed();
+  const maxLifetimeMs = persist?.maxLifetimeMs;
+  if (persist !== null && (kind !== 'playwright' || !Number.isSafeInteger(maxLifetimeMs) ||
+      maxLifetimeMs <= 0 || maxLifetimeMs > MAX_TIMER_DELAY_MS)) throw startFailed();
   const hostDir = hostDirFor(dispatchId);
-  const dir = path.join(hostDir, id), dataDir = path.join(dir, 'udd'), profile = path.join(dir, 'chrome.sb');
+  const dir = path.join(hostDir, id);
+  const spawn = io.spawn ?? childProcess.spawn;
   const wait = io.sleep ?? sleep, kill = io.kill ?? process.kill;
   let child, created = false, exited = false, cleanup;
   const stop = () => cleanup ??= (async () => {
@@ -128,19 +257,53 @@ export async function startHostService({id, dispatchId, userHome, timeoutMs = PR
     // The supervisor reserves the host directory for the dispatch before starting any service.
     await fsp.mkdir(dir, {mode: 0o700});
     created = true;
-    await fsp.mkdir(dataDir, {mode: 0o700});
-    await fsp.writeFile(profile, renderSandboxProfile({kind: 'cdp', userHome, dataDir}), {flag: 'wx', mode: 0o600});
-    child = (io.spawn ?? childProcess.spawn)(SANDBOX_EXEC, [
-      '-f', profile, CHROME_EXECUTABLE,
-      '--headless=new', '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
-      `--user-data-dir=${dataDir}`, '--no-first-run', '--no-default-browser-check',
-      '--disable-extensions', '--use-mock-keychain', '--no-sandbox', '--disable-gpu',
-      '--proxy-server=127.0.0.1:9', '--proxy-bypass-list=127.0.0.1;localhost', 'about:blank',
-    ], {cwd: hostDir, detached: true, stdio: 'ignore', shell: false});
+    const options = {cwd: hostDir, detached: true, stdio: 'ignore', shell: false};
+    const fileOptions = {flag: 'wx', mode: 0o600};
+    let dataDir, client;
+    if (kind === 'playwright') {
+      const playwright = (io.resolveGlobalPlaywright ?? resolveGlobalPlaywright)();
+      if (!playwright) throw startFailed();
+      const {root, name} = playwright;
+      client = {packageJson: path.join(root, name, 'package.json'), name};
+      const launcher = path.join(dir, 'launch.mjs'), profile = path.join(dir, 'chromium.sb');
+      const bundleDirs = PLAYWRIGHT_CHROMIUM_BUNDLES.map(bundle => path.join(userHome, PLAYWRIGHT_BROWSERS_DIR, bundle));
+      bundleDirs.push(path.join(root, name));
+      const execPath = realpathSync(process.execPath);
+      const readFiles = isInside(execPath, profilePath(userHome)) ? [execPath] : [];
+      const env = {...process.env};
+      delete env.PLAYWRIGHT_BROWSERS_PATH;
+      await fsp.writeFile(launcher, PLAYWRIGHT_LAUNCHER_SOURCE, fileOptions);
+      await fsp.writeFile(profile, renderSandboxProfile({kind, browser, userHome, dataDir: dir, bundleDirs, readFiles}), fileOptions);
+      const args = ['-f', profile, execPath, launcher, root, name, browser, dir];
+      if (persist !== null) args.push(String(maxLifetimeMs));
+      child = spawn(SANDBOX_EXEC, args, {...options, stdio: ['ignore', 'pipe', 'ignore'], env});
+    } else {
+      dataDir = path.join(dir, 'udd');
+      const profile = path.join(dir, 'chrome.sb');
+      await fsp.mkdir(dataDir, {mode: 0o700});
+      await fsp.writeFile(profile, renderSandboxProfile({kind, userHome, dataDir}), fileOptions);
+      child = spawn(SANDBOX_EXEC, [
+        '-f', profile, CHROME_EXECUTABLE,
+        '--headless=new', '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+        `--user-data-dir=${dataDir}`, '--no-first-run', '--no-default-browser-check',
+        '--disable-extensions', '--use-mock-keychain', '--no-sandbox', '--disable-gpu',
+        '--proxy-server=127.0.0.1:9', '--proxy-bypass-list=127.0.0.1;localhost', 'about:blank',
+      ], options);
+    }
     const markExited = () => { exited = true; };
     child.once('error', markExited);
     child.once('exit', markExited);
     if (child.pid) onSpawn?.(child.pid);
+    if (kind === 'playwright') {
+      const endpoint = await waitForPlaywrightEndpoint(child, timeoutMs);
+      if (persist !== null) {
+        child.stdout.destroy();
+        child.off('exit', markExited);
+        child.off('error', markExited);
+        child.unref();
+      }
+      return {id, started: true, endpoint, client, stop};
+    }
     const port = await waitForCdpPort(dataDir, timeoutMs, () => exited, wait);
     return {id, started: true, endpoint: {port, url: `http://127.0.0.1:${port}`}, stop};
   } catch {
@@ -150,6 +313,8 @@ export async function startHostService({id, dispatchId, userHome, timeoutMs = PR
 }
 
 export async function writeServicesFile(scratch, records) {
-  const endpoints = Object.fromEntries(records.map(({id, endpoint}) => [id, endpoint]));
+  const endpoints = Object.fromEntries(records.map(({id, endpoint, client}) => [
+    id, client ? {...endpoint, client} : endpoint,
+  ]));
   await fsp.writeFile(path.join(scratch, 'services.json'), JSON.stringify(endpoints) + '\n', {flag: 'wx', mode: 0o600});
 }

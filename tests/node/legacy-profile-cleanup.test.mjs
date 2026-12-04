@@ -13,6 +13,7 @@ import {verifyPayload} from '../../lib/installer/manifest.mjs';
 import {reapplyConfiguration} from '../../lib/management/reapply.mjs';
 import {currentInstallMode, executeOperation, prepareOperation} from '../../lib/management/operations.mjs';
 import {loadStaticModelCatalog} from '../../lib/models/static-catalog.mjs';
+import './fixtures/no-fsync.mjs';
 
 const models = {claude: 'sonnet', codex: 'gpt-5.4', gemini: 'gemini-3-flash-preview', grok: 'grok-4.6'};
 const json = filename => JSON.parse(fs.readFileSync(filename));

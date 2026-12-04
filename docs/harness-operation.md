@@ -87,7 +87,7 @@ Restart ARC to check.
 
 Configure → Apply moves a consistent legacy Codex-home v1 Mixed installation to the Claude anchor. The transaction repoints markers and leaves dispatch history in the old store. Finish or cancel non-terminal leases before migration. Inspect lost supervisors, corrupt leases and uncertain exits manually. Legacy removal uses the old anchor.
 
-`cooperative.versions` holds in-flight plans when runtime or policy versions change. Finish or hand off before upgrade, or start a new workflow with fresh evidence and approvals.
+`cooperative.versions` holds in-flight plans when runtime or policy versions change. Finishing the work before an upgrade is simplest. If a workflow is already held, confirm that its running roles have ended, show the user the old and new versions in `versionChange`, and record `version-transition` after approval. Committed tasks and document approvals stay; verification and acceptance of uncommitted tasks and the final review run again. An unresolved commit or external operation blocks the transition: record an unexecuted commit as failed, and record any other result with the previous ARC version first. Start a new workflow when planning is incomplete or the `cooperative-N` label differs. A new workflow cannot take over committed tasks of the previous workflow, so approve and commit a new plan that covers only the remaining work. Raise the label only for a contract change that existing workflows cannot continue under.
 
 #### Uninstall
 
@@ -131,7 +131,7 @@ See [Mixed routing](#mixed-routing) for participants, anchor selection, and acti
 
 #### Bridge dispatch lifecycle
 
-Check `routing-status` for the active revision and route. Successful `prepare-dispatch` reserves a lease on either route. Non-terminal states are `reserved`, `starting`, `running`, and `unknown`.
+Check `routing-status` for the active revision and route. Successful `prepare-dispatch` reserves a lease on either route. Non-terminal states are `reserved`, `starting`, `running`, and `unknown`. `routing-status` also runs without `--workflow`, for example before a workflow exists; its result then reports `workflowId` as `null`.
 
 ![A bridge dispatch reserves a lease, starts a supervisor, reports status and a result path, and resumes the same session when eligible](images/bridge-dispatch.svg)
 
@@ -361,7 +361,7 @@ The Orchestrator requests only the access needed to verify that bridge dispatch 
 | C1 | Temporary files | – / ● / ● | M1 scratch. | SX3·SC0·SC2·MI-C |
 | C2 | Package and toolchain caches | – / ● / ● | M2 `caches`, plus registered M3 paths if needed. npm, Python and uv confirmed. Gradle, Go and Maven unmeasured. | B4 |
 | C3 | Dependency installs and remote fetch | – / ○ / – | M7 host only. | D-h |
-| C4 | Browsers and test runners | – / ○ / ● | M6 CDP. Playwright host connection succeeded, in-sandbox launch failed, and host isolation is unmeasured. Cypress is M7. | SX4·SC3·MI-A (CDP), B10 (connection), B11 (launch), MI-B (isolation) |
+| C4 | Browsers and test runners | – / ○ / ● | M6 CDP. Playwright host connection succeeded and in-sandbox launch failed. MI-B measured the Chromium host service's isolation. Firefox and WebKit were outside the measurement scope. Cypress is M7. | SX4·SC3·MI-A (CDP), B10 (connection), B11 (launch), MI-B (Chromium isolation) |
 | C5 | Local TCP services | – / ○ / ● | M4 `loopback`. | SX1·SC1 |
 | C6 | Unix sockets | – / ○ / ● | M4 allows scratch sockets automatically when network is enabled. 0 registered IDs. | SX4·SC3·B5 |
 | C7 | Docker, Colima, SSH agent, GPG agent | – / – / ○ | M5 never granted. Docker socket denial confirmed. | B5 |
@@ -389,7 +389,7 @@ The Orchestrator requests only the access needed to verify that bridge dispatch 
 | M3 registered paths | Write access to existing directories via Claude `sandbox.filesystem.allowWrite` or Codex profile `"write"`. | `paths` accepts only registered IDs (0 registered). Require an absolute realpath. Reject symlinks, the home itself, and overlap with CLI homes or never-granted paths. B13. |
 | M4 network and Unix sockets | For service requests, `network` set to `null` takes effect as `loopback`. Any effective value other than `null` allows scratch `sock/`. Claude uses sandbox `allowedDomains`, `allowLocalBinding`, and `allowUnixSockets`. Codex uses `arc_bridge` for network or registered paths and sockets. | Additional sockets require registered IDs (0 registered). New Codex runs and resume pass `default_permissions` and add `features.network_proxy` for network (MI-1). The profile marks absolute worktree `.git` and `.codex` paths read-only (MI-1·MI-3). Existing `permissions.arc_bridge` in user or worktree config holds requests due to merge risk (MI-2). |
 | M5 never granted | Blocks sensitive writes and sockets. Under `domains`, blocks reads of 10 auth and config paths and CLI home, and clears env variables matching credential patterns. | `FORBIDDEN` covers writes to worktree `.git` and `.codex`, each platform CLI home, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, shell startup files (`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, and `~/Library/Keychains`. Forbidden sockets include `/var/run/docker.sock`, `~/.docker`, `~/.colima`, the target of `$SSH_AUTH_SOCK`, and `~/.gnupg`. Check scratch, registered paths and sockets, and host service directories for overlap. Claude uses sandbox `denyRead`, `Read` deny rules, and empty env values. Codex uses filesystem `"none"` and env `exclude`. |
-| M6 host services | Tester reads service endpoints by ID from `services.json` at `ARC_HOST_SERVICES_FILE`. CDP launches Chrome with an isolated profile and temporary user data directory. | Start after scratch creation and before CLI launch. Stop and clean up on every terminal path. Services run neither repository code nor worktree `node_modules`. All three Playwright services are held. They require host-global `playwright` or `playwright-core`. Startup failures record `execution_failed`; cleanup failures record a warning. MI-B could not measure the Playwright launcher or isolated profile. |
+| M6 host services | Tester reads service endpoints by ID from `services.json` at `ARC_HOST_SERVICES_FILE`. CDP launches Chrome with an isolated profile and temporary user data directory. | Start after scratch creation and before CLI launch. Stop and clean up on every terminal path. Services run neither repository code nor worktree `node_modules`. Inside `sandbox-exec`, the Chromium service uses a launcher written to the service directory that loads the host-global `playwright` package and calls `chromium.launchServer`. The launcher outputs `{"wsEndpoint","version"}` on one line. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. D-f allows metadata-only reads of home ancestor directories of allowed paths. Firefox and WebKit remain held. Startup failures record `execution_failed`. Cleanup failures record a warning. MI-B measured Chromium service isolation on macOS with Playwright 1.65.2 and Chromium headless shell 1255 (2026-12-03). |
 | M7 host only | The Orchestrator runs host checks within its existing permissions. | Host only covers inspecting other processes (e.g. `ps` and `pgrep`), Docker, real CLI auth and config writes, dependency installs and their remote fetches, Git writes, Cypress, and keychain operations. Blocked bridge roles report "environment limit (host only)" with blocked checks and unverified scope. |
 
 #### How to evaluate access
@@ -418,7 +418,7 @@ When you use the optional `prepare-dispatch` key `toolAccess`, pass all six keys
 
 A domain must be a lowercase ASCII name with at least one dot. The total length is at most 253 characters and each label at most 63, and the top-level label is 2–63 letters or a valid `xn--` name. Wildcards, IP literals, `localhost` and its subdomains, names ending in `.local`, `.internal` or `.home.arpa`, schemes, ports, paths, trailing dots, uppercase letters and whitespace are refused.
 
-Even a validly shaped request is granted only when every applicable gate is `pass` or `conditional`. `held`, `unmeasured` or a failed required precheck is `permission_scope_unverified`. The scope of a conditional grant is recorded in the result's `toolAccess.conditions`. `network.full` and the Playwright service IDs are in the contract but are currently held by their gates.
+Even a validly shaped request is granted only when every applicable gate is `pass` or `conditional`. `held`, `unmeasured` or a failed required precheck is `permission_scope_unverified`. The scope of a conditional grant is recorded in the result's `toolAccess.conditions`. The gates currently hold `network.full` and the Playwright Firefox and WebKit services.
 
 An Implementer must send `planRef` with `prepare-dispatch`. Use `{depth, approvalRef, documents}` for `Planned` or `Architectural`, with each document's `kind`, worktree-relative `path`, and committed approved content hash `approvedSha256`. `Planned` documents carry `design` and `plan`; `Architectural` documents carry `spec` and `plan`. Add `pendingSha256` when an approved pending revision exists. Use `{depth, omissionReason}` for `Direct`, `Small`, `Scoped`, or `Spike`. A Tester must send `mode` with one of `task`, `final`, or `baseline`. In a Planned or Architectural workflow, a Reviewer waits for a completed final-mode Tester created after the last Implementer finished, except a Reviewer requested during the final review correction loop. Omitting a required key or sending either key for a different role yields `invalid_request`. These inputs are required starting with the next Implementer or Tester dispatch in workflows already in progress at upgrade.
 
@@ -428,7 +428,7 @@ Both `prepare-dispatch` and `resume` count non-terminal native and bridge dispat
 
 Install the same ARC release on all participating platforms that share an anchor home. Runtimes through v0.6.6 cannot read v4 leases, so `prepare-dispatch` and `resume` can hold with `activation_unverified` and the older TUI force-finish can fail.
 
-If capacity is exhausted after the automatic cleanup, show the user the entries marked `cleanupEligible` in `blockingDispatches`. Check with the user which entries can be cleared, including whether any dispatch is still active in another session. After explicit user approval for the selected entries, run `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --workflow <id> --input -` with `hostPlatform`, `executionEnvironment`, `approvalRef` recording that approval, and `dispatches` containing 1–20 distinct entries with their observed `dispatchId`, `state`, and `updatedAt`. The workflow flag is required and the command can clear leases across workflows. It cancels matching non-terminal native leases and matching `reserved` bridge leases, returning `cleaned` and `skipped`. Use the dispatch's workflow to `cancel` a started bridge or use ARC TUI force-finish where eligible.
+If capacity is exhausted after the automatic cleanup, show the user the entries marked `cleanupEligible` in `blockingDispatches`. Check with the user which entries can be cleared, including whether any dispatch is still active in another session. After explicit user approval for the selected entries, run `node "$ARC_RUNTIME_ENTRY" cleanup-dispatches --cwd <worktree> --input -` with `hostPlatform`, `executionEnvironment`, `approvalRef` recording that approval, and `dispatches` containing 1–20 distinct entries with their observed `dispatchId`, `state`, and `updatedAt`. `--workflow` is optional because cleanup spans workflows. It cancels matching non-terminal native leases and matching `reserved` bridge leases, returning `cleaned` and `skipped`. Use the dispatch's workflow to `cancel` a started bridge or use ARC TUI force-finish where eligible.
 
 #### Gates and measurement evidence
 
@@ -450,9 +450,9 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 | `network.domains` | conditional | conditional | held | unmeasured | B2·B6·B7·MI-6·MI-7·MI-9. Tools that ignore the proxy fail; Claude Read tool and directory read limits and Codex external read limits confirmed |
 | `network.full` | held | held | held | unmeasured | SX1·D-d. Held on Claude and Codex, where domains can be narrowed |
 | `service.browser-cdp` | conditional | conditional | held | unmeasured | SX4·SC3·SX7·MI-A·R-1. Reads of home and `~/Library` denied. Files outside home such as `/etc` are reachable through `file://`. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port |
-| `service.browser-playwright-chromium` | held | held | held | unmeasured | B10·B11·MI-B. Isolation unmeasured because host-global Playwright is absent |
-| `service.browser-playwright-firefox` | held | held | held | unmeasured | B10·B11·MI-B. Isolation unmeasured because host-global Playwright is absent |
-| `service.browser-playwright-webkit` | held | held | held | unmeasured | B10·B11·MI-B. Isolation unmeasured because host-global Playwright is absent |
+| `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | B10·B11·MI-B. Home and `~/Library` reads are denied except for the Chromium bundle and global Playwright package directories and the Node executable file (MI-B). D-f allows metadata-only reads of home ancestor directories of allowed paths. Files outside home such as `/etc` remain readable through `file://`. The browser can reach every host loopback port. The `wsEndpoint` has an unauthenticated GUID path. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. Native Tester requests `toolAccess` with only `services` populated and uses `start-host-service`. Isolation applies only to the browser process. |
+| `service.browser-playwright-firefox` | held | held | held | unmeasured | Unmeasured because MI-B covered Chromium only |
+| `service.browser-playwright-webkit` | held | held | held | unmeasured | Unmeasured because MI-B covered Chromium only |
 
 #### Operational limits and findings
 
@@ -463,10 +463,60 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 - **Evidence integrity** — Concurrent write dispatches can write to this dispatch's `evidence/` and hostDir. Role-provided evidence has no integrity guarantee.
 - **File watching** — Node's recursive `fs.watch` failed with `EMFILE` (B9). The `polling` preset leaves direct Node calls unaffected. For process inspection, see M7 and C12 (B8).
 - **Chrome CDP** — MI-A confirmed local pages and screenshots, and denied file reads in home and `~/Library`. `file:///etc/hosts` was readable. The sandbox limits outbound network traffic to localhost. In real Chrome, R-1 and N1 confirmed external connections are blocked in both the default context and a context with changed proxy settings. N1 measured Unix socket connections and DNS denial with a dummy socket and `getaddrinfo` under `sandbox-exec` with the same rules; Chrome's own DNS queries were not observed. Access to host sockets such as Docker is forbidden. WebRTC paths need separate measurement. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port. `--use-mock-keychain` avoids hangs on keychain access.
-
-- **Playwright** — Without a host-global package, MI-B could not verify per-browser isolation, `~/Library` reads or `file://` access. The Chromium, Firefox and WebKit services are all `held`. Connections can fail when the Playwright client and server versions differ.
+- **Playwright Chromium** — The service is macOS (Apple Silicon) only. Files outside home, such as `/etc/hosts`, remain readable through `file://`. The browser can reach every host loopback port. The `wsEndpoint` has a GUID path and no authentication. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. D-f allows metadata-only reads of home ancestor directories of allowed paths.
 - **AC9 component live checks** — Claude and Codex Testers confirmed the `services.json` endpoint, CDP `/json/version`, localhost pages and screenshots, blocked external connections, and blocked reads of `~/.gitconfig`. The harness called scratch and host directory cleanup directly and also passed `ARC_*` to Claude as process env. A live check of a full supervisor dispatch follows merge and install, per the user's decision.
+- **Playwright Chromium AC9 live check** — According to the PR #98 record, a full supervisor dispatch passed for the Codex target. The Claude target is unverified. On a Claude host the Claude Tester runs natively, so the check needs a session on another host that routes Tester to Claude.
 - **Read-role reporting and scope** — Claude roles without Bash report shell-dependent checks as unverified. Grok read roles rely on role instructions and post-run change detection.
+
+**Native Playwright Chromium**
+
+1. Run `prepare-dispatch` with `toolAccess.services` set to `["browser-playwright-chromium"]`, `toolAccess.network` set to `null`, and `domains`, `unixSockets`, `paths`, and `envPresets` each set to `[]`.
+2. After `allow`, call `start-host-service` with `hostPlatform`, `executionEnvironment`, and `dispatchId` on stdin. Once a call attempts to start the service, further calls for that dispatch return `deny`. A `hold` before a start attempt can be retried after resolving its cause. Close a failed dispatch with `cancel` or `observe` `failed`, then prepare a new one.
+3. Create the native Tester and include `servicesFile`, `client`, `evidenceDir`, and the localhost URL to verify in its brief.
+4. Record `observe` `started` with `dispatchId` and `nativeAgentId`.
+5. Read `wsEndpoint` from the service entry. Load the client with `createRequire(client.packageJson)(client.name)` and connect with `chromium.connect(wsEndpoint)`. Visit the URL and save evidence under `evidenceDir`.
+6. Record the terminal `observe` event (`completed`, `failed`, or `cancelled`) with `dispatchId`. It stops the service and returns cleanup and evidence details in `toolAccess`.
+
+**Installing Playwright Chromium**
+
+1. Install Playwright globally with `npm install --global playwright@1.65.2`.
+2. Install the Chromium bundle with `npx playwright install chromium`.
+
+**Service preflight holds**
+
+Check `toolAccess.unavailable` for the `problem` when preflight returns `permission_scope_unverified`.
+
+| `problem` | Condition |
+|---|---|
+| `playwright_missing` | Preflight cannot locate a global Playwright installation. |
+| `playwright_version_mismatch` | The installed Playwright major.minor differs from the measured version. |
+| `sandbox_exec_missing` | `SANDBOX_EXEC` cannot run. |
+| `user_home_unverified` | `userHome` is not an absolute path. |
+| `browser_missing` | The Chromium executable or, for CDP, `CHROME_EXECUTABLE` cannot run. |
+| `service_unmeasured` | The requested service is outside the measured scope, such as Firefox or WebKit. |
+
+**Codex host approvals**
+
+On a Codex host, the Orchestrator obtains separate escalation approval for each runtime command, including `start-host-service`. If the host sandbox blocks browser access, the Tester requests escalation approval for each browser command. If the Tester cannot request approval or approval is refused, the Tester reports “environment constraint (host only)” and records the blocked checks and what remains unverified. The Orchestrator performs host verification within existing authority.
+
+**Live verification**
+
+1. Obtain separate user approvals to update the installation to the build under verification and apply Configure. Use a new session if profiles changed. For workflows in progress, follow `version-transition`.
+2. Confirm global `playwright@1.65.x` and the Chromium bundle on each host, including the Codex host if it runs on a separate machine.
+3. Run ② with `arc_tester` set to `codex` and ① and ③ with `arc_tester` set to `claude`. Change Configure only with user approval and with no active bridge dispatch. After a change, rerun `routing-status` for the new revision and open a new session if the native profile revision tag differs. After the live checks, ask the user whether to restore the original configuration.
+
+| Case | Procedure |
+|---|---|
+| ① Claude host, native Tester | The Orchestrator runs `prepare-dispatch` with services-only `toolAccess`, runs `start-host-service`, creates the native Tester with `servicesFile`, `client`, `evidenceDir`, and the localhost URL in the brief, then records `observe` `started`. The Tester connects, visits the URL and saves a screenshot. The Orchestrator records `observe` `completed`. |
+| ② Codex host, native Tester | Follow the native procedure in the user's Codex session. Obtain escalation approval for each runtime command. Record whether the Tester could request approval for each browser command. If the Tester could not request approval, retain the host-only report and the Orchestrator's host verification record. |
+| ③ Codex host, Claude bridge Tester | In the user's Codex session, obtain escalation approval for `prepare-dispatch` with services in `toolAccess`, then run `run-dispatch` and `observe` with their own approvals. If prepare returns `hold`, record `toolAccess.unavailable`. Record whether cause candidate 4 or 5 from the approved live procedure reproduced, or whether neither reproduced. |
+
+For each case, collect one set of evidence.
+
+- Record `dispatchId`, the host and target CLI versions, and the Playwright version.
+- Save at least one screenshot of the localhost page in `evidence/` under the record directory for native or under the segment directory for bridge.
+- Confirm the service reports `cleanup: 'ok'` and that scratch and hostDir were deleted.
+- After cleanup, confirm zero remaining `chrome-headless-shell` or launcher processes on the host.
 
 **Host service recovery**
 
@@ -487,6 +537,7 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 | Explicit upstream refresh | Run the Updater in the checkout to refresh mapped references and the manifest together. Publication errors trigger rollback and may leave reported residual paths. If cleanup fails after publication, the published files remain in place. Install and upgrade use packaged references. |
 | Manifest | Update and check `MANIFEST.sha256`. Model settings and the root README are excluded. |
 | Cleanup | Install removes valid legacy completion blocks. Status leaves shell files alone. Inspect residuals separately from agent Git recovery. |
+| Runtime checks during development | A worktree runtime differs in bytes from the installed copy, so a live dispatch holds with `activation_unverified`. Run only tests in the worktree. For a live dispatch, update the installed copy to that build with user approval, apply Configure, and use a new session when profiles changed. Workflows in progress need a version transition. |
 
 | Concern | Source |
 |---|---|
