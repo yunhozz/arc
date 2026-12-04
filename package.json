@@ -1,6 +1,6 @@
 {
   "name": "@yunhozz/arc",
-  "version": "0.6.8",
+  "version": "0.7.0",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
