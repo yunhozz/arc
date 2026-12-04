@@ -432,7 +432,7 @@ export async function toolAccessPreflight(context, options)
 
 **단계:**
 
-- [ ] **1 (RED, tool-access):** 다음 테스트를 추가한다.
+- [x] **1 (RED, tool-access):** 다음 테스트를 추가한다.
   - `native toolAccessReasons allows only the exact chromium request`
     - claude와 codex: conditions가 `[{mechanism:'service.browser-playwright-chromium', condition: TOOL_ACCESS_CONDITIONS['service.browser-playwright-chromium'][platform]}, {mechanism:'route.native', condition: NATIVE_CLIENT_CONDITION}]`와 deepEqual
     - grok와 gemini: `permission_scope_unverified`
@@ -449,7 +449,7 @@ export async function toolAccessPreflight(context, options)
     - `nativeScratchFor('12345678-abcd-…')`가 `/private/tmp/arc-native-12345678`
     - 겹침은 양방향으로 true
     - `buildToolContext`의 기존 예외는 그대로 유지
-- [ ] **2 (RED, prepare):** `role-routing-dispatch.test.mjs`에 다음 테스트를 추가한다.
+- [x] **2 (RED, prepare):** `role-routing-dispatch.test.mjs`에 다음 테스트를 추가한다.
   - `native prepare-dispatch allows exactly the chromium service request`
     - Tester의 route가 native인 구성
     - `decision:'allow'`, `result.toolAccess.conditions`의 끝이 `route.native`
@@ -457,15 +457,15 @@ export async function toolAccessPreflight(context, options)
     - preflight 환경은 이 파일의 기존 bridge chromium 허용 케이스와 같은 방식으로 구성한다. 그런 방식이 없으면 멈추고 보고한다.
   - `native prepare-dispatch rejects other toolAccess`: 위 표의 대표 3건
   - `native prepare-dispatch service hold reports toolAccess.unavailable`: T1 단계 3과 같은 단언을 native 구성에서 한다(AC2 native).
-- [ ] **3:** FAIL을 확인한다.
-- [ ] **4 (GREEN):** 인터페이스대로 구현한다. `role-routing.mjs`는 다음과 같이 바꾼다.
+- [x] **3:** FAIL을 확인한다.
+- [x] **4 (GREEN):** 인터페이스대로 구현한다. `role-routing.mjs`는 다음과 같이 바꾼다.
   - `grants = route === 'native' ? toolAccess : effectiveGrants(...)`
   - `toolAccessPreflight({platform, role, route, grants, …})`
   - `buildToolContext`는 `protectedWriteOverlap`을 쓰도록 리팩터링하고 동작은 같게 둔다.
-- [ ] **5:** GEN 1–6
-- [ ] **6:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
-- [ ] **7:** fresh Tester(`mode: task`)가 AC1, AC2(native)를 판정한다.
-- [ ] **8:** Orchestrator가 수용하고 커밋한다: `feat(runtime): native Tester의 chromium 서비스 요청 허용`
+- [x] **5:** GEN 1–6
+- [x] **6:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
+- [x] **7:** fresh Tester(`mode: task`)가 AC1, AC2(native)를 판정한다.
+- [x] **8:** Orchestrator가 수용하고 커밋한다: `feat(runtime): native Tester의 chromium 서비스 요청 허용`
 
 **수용 기준:**
 - AC1과 AC2(native)가 충족된다.

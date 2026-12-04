@@ -97,12 +97,78 @@ test('initial gates hold full on every platform and any toolAccess on grok and g
   }
 });
 
-test('native route with toolAccess is permission_scope_unverified', async () => {
+const chromium = 'browser-playwright-chromium';
+const chromiumMechanism = `service.${chromium}`;
+const nativeClientCondition = 'only the browser process is isolated; the native Tester client runs outside any ARC sandbox (Claude: host Bash; Codex: each browser command needs escalation approval, otherwise report an environment constraint (host only))';
+
+test('native toolAccessReasons allows only the exact chromium request', async () => {
+  const {toolAccessReasons, TOOL_ACCESS_CONDITIONS, NATIVE_CLIENT_CONDITION, NATIVE_HOST_SERVICE_ACCESS} = await toolAccess();
+  const access = request({services: [chromium]});
+  for (const platform of ['claude', 'codex', 'grok', 'gemini']) {
+    const result = toolAccessReasons({platform, role: tester, route: 'native', toolAccess: access});
+    const condition = TOOL_ACCESS_CONDITIONS[chromiumMechanism][platform];
+    assert.deepEqual(result, ['claude', 'codex'].includes(platform) ? {
+      reasons: [],
+      conditions: [
+        {mechanism: chromiumMechanism, condition},
+        {mechanism: 'route.native', condition: nativeClientCondition},
+      ],
+    } : {reasons: ['permission_scope_unverified'], conditions: []}, platform);
+  }
+  assert.equal(NATIVE_CLIENT_CONDITION, nativeClientCondition);
+  assert.deepEqual(NATIVE_HOST_SERVICE_ACCESS, access);
+});
+
+test('native toolAccessReasons rejects every other request', async () => {
   const {toolAccessReasons} = await toolAccess();
   const context = {platform: 'codex', role: tester, route: 'native'};
   assert.deepEqual(toolAccessReasons(context), {reasons: [], conditions: []});
-  assert.deepEqual(toolAccessReasons({...context, toolAccess: request()}), {reasons: ['permission_scope_unverified'], conditions: []});
-  assert.deepEqual(toolAccessReasons({...context, toolAccess: {}}), {reasons: ['invalid_request'], conditions: []});
+  for (const access of [
+    request({network: 'loopback', services: [chromium]}),
+    request(),
+    request({services: [chromium], envPresets: ['ci']}),
+    request({services: ['browser-cdp']}),
+    request({services: ['browser-playwright-firefox']}),
+    request({services: [chromium, 'browser-cdp']}),
+    request({network: 'domains', domains: ['example.com']}),
+  ]) {
+    assert.deepEqual(toolAccessReasons({...context, toolAccess: access}),
+      {reasons: ['permission_scope_unverified'], conditions: []}, JSON.stringify(access));
+  }
+  for (const access of [{}, request({network: 'domains'})]) {
+    assert.deepEqual(toolAccessReasons({...context, toolAccess: access}), {reasons: ['invalid_request'], conditions: []});
+  }
+});
+
+test('native toolAccessPreflight runs only checkHostServices', async () => {
+  const {toolAccessPreflight} = await toolAccess();
+  const {PLAYWRIGHT_MEASURED_VERSION} = await import('../../lib/runtime/host-service.mjs');
+  for (const platform of ['codex', 'claude']) {
+    const context = {
+      platform, role: tester,
+      grants: {mechanisms: ['codexProfile'], paths: ['missing'], services: [chromium]},
+      userHome: '/fixture/user-home',
+      io: {access: async () => {}, resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION})},
+    };
+    assert.deepEqual(await toolAccessPreflight({...context, route: 'bridge'}),
+      {reason: 'permission_scope_unverified', unavailable: []}, platform);
+    assert.equal(await toolAccessPreflight({...context, route: 'native'}), null, platform);
+  }
+});
+
+test('nativeScratchFor and protectedWriteOverlap', async () => {
+  const {buildToolContext, nativeScratchFor, protectedWriteOverlap} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  assert.equal(nativeScratchFor(dispatchId), '/private/tmp/arc-native-12345678');
+  const forbidden = {write: [{path: '/fixture/protected', kind: 'dir'}]};
+  assert.equal(protectedWriteOverlap(forbidden, '/fixture/protected/subdir'), true);
+  assert.equal(protectedWriteOverlap(forbidden, '/fixture'), true);
+  assert.equal(protectedWriteOverlap(forbidden, '/fixture/protected-other'), false);
+  assert.throws(() => buildToolContext({
+    platform: 'codex', role: tester, dispatchId, toolAccess: request({services: [chromium]}),
+    userHome: '/fixture/user-home', worktree: '/fixture/worktree',
+    homes: {codex: '/private/tmp/arc-host-12345678/protected'},
+  }), {message: 'Host service directory overlaps a protected path', reasonCode: 'permission_scope_unverified'});
 });
 
 test('always-on grants apply only where scratch and env.base/env.caches pass', async () => {

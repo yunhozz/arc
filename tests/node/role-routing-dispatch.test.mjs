@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import childProcess, {spawn} from 'node:child_process';
@@ -12,6 +13,7 @@ import {cancelRoleDispatch, recordRoleObservation, runBridgeDispatch} from '../.
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
 import {resolveWorktree} from '../../lib/runtime/role-observe.mjs';
 import {TOOL_ACCESS_CONDITIONS, TOOL_ACCESS_GATES} from '../../lib/runtime/tool-access.mjs';
+import {PLAYWRIGHT_CHROMIUM_EXECUTABLE, SANDBOX_EXEC} from '../../lib/runtime/host-service.mjs';
 import {createPlatformRegistry, RUNTIME_PLATFORMS} from '../../lib/runtime/platform-registry.mjs';
 import {createDispatchIndex} from '../../lib/watch/dispatch.mjs';
 import {dispatchLabel} from '../../lib/watch/labels.mjs';
@@ -1481,14 +1483,89 @@ test('read role toolAccess is denied invalid_request', async t => {
   assert.equal(await leaseCount(f), 0);
 });
 
-test('native route toolAccess is held permission_scope_unverified', async t => {
+const chromiumService = 'browser-playwright-chromium';
+const chromiumMechanism = `service.${chromiumService}`;
+
+async function withNativeChromiumFixture(t, {browser}, check) {
+  try {
+    await fs.access(SANDBOX_EXEC, constants.X_OK);
+  } catch (error) {
+    if (!['EACCES', 'EPERM'].includes(error.code)) throw error;
+    t.skip('unverified (sandbox): sandbox-exec X_OK returned ' + error.code);
+    return;
+  }
   const f = await createRoutingFixture(t);
   await okClis(f);
-  const result = await prepare(f, request('arc_tester', {toolAccess: toolAccessRequest()}));
-  assert.equal(result.route, 'native');
-  assert.equal(result.decision, 'hold');
-  assert.deepEqual(codes(result), ['permission_scope_unverified']);
+  const globalRoot = path.join(f.base, 'global');
+  const packageDir = path.join(globalRoot, 'playwright');
+  await fs.mkdir(packageDir, {recursive: true});
+  await fs.writeFile(path.join(packageDir, 'package.json'), '{"name":"playwright","version":"1.65.2"}');
+  const quotedRoot = "'" + globalRoot.replaceAll("'", "'\\''") + "'";
+  await fs.writeFile(path.join(f.binDir, 'npm'), "#!/bin/sh\nprintf '%s\\n' " + quotedRoot + "\n", {mode: 0o755});
+
+  if (browser) {
+    const executable = path.join(f.userHome, 'Library/Caches/ms-playwright', PLAYWRIGHT_CHROMIUM_EXECUTABLE);
+    await fs.mkdir(path.dirname(executable), {recursive: true});
+    await fs.writeFile(executable, '', {mode: 0o755});
+  }
+
+  const originalPath = process.env.PATH;
+  process.env.PATH = originalPath === undefined ? f.binDir : f.binDir + path.delimiter + originalPath;
+  try {
+    await check(f);
+  } finally {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+  }
+}
+
+test('native prepare-dispatch allows exactly the chromium service request', async t => {
+  await withNativeChromiumFixture(t, {browser: true}, async f => {
+    const access = toolAccessRequest({services: [chromiumService]});
+    const result = await prepare(f, request('arc_tester', {toolAccess: access}));
+    assert.equal(result.route, 'native');
+    assert.equal(result.decision, 'allow');
+    const {NATIVE_CLIENT_CONDITION} = await import('../../lib/runtime/tool-access.mjs');
+    assert.deepEqual(result.toolAccess, {conditions: [
+      {mechanism: chromiumMechanism, condition: TOOL_ACCESS_CONDITIONS[chromiumMechanism].claude},
+      {mechanism: 'route.native', condition: NATIVE_CLIENT_CONDITION},
+    ]});
+    assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, access);
+  });
+});
+
+test('native prepare-dispatch rejects other toolAccess', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  for (const access of [
+    toolAccessRequest(),
+    toolAccessRequest({network: 'loopback', services: [chromiumService]}),
+    toolAccessRequest({services: [chromiumService, 'browser-cdp']}),
+  ]) {
+    const result = await prepare(f, request('arc_tester', {toolAccess: access}));
+    assert.equal(result.route, 'native');
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(result.reasons, [reason('permission_scope_unverified')]);
+    assert.equal(result.toolAccess, undefined);
+  }
   assert.equal(await leaseCount(f), 0);
+});
+
+test('native prepare-dispatch service hold reports toolAccess.unavailable', async t => {
+  await withNativeChromiumFixture(t, {browser: false}, async f => {
+    const result = await prepare(f, request('arc_tester', {
+      toolAccess: toolAccessRequest({services: [chromiumService]}),
+    }));
+    assert.equal(result.route, 'native');
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(result.reasons, [reason('permission_scope_unverified')]);
+    assert.deepEqual(result.toolAccess, {
+      conditions: [],
+      unavailable: [{mechanism: chromiumMechanism, problem: 'browser_missing'}],
+    });
+    for (const value of [f.userHome, '/', '1.65.2']) assert.equal(JSON.stringify(result.toolAccess).includes(value), false);
+    assert.equal(await leaseCount(f), 0);
+  });
 });
 
 test('full network is held', async t => {

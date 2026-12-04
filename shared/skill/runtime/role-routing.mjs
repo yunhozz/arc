@@ -449,8 +449,8 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
     const platform=requested.platform;
     const {reasons,conditions}=toolAccessReasons({platform,role,route,toolAccess,policy});
     if(reasons.length){result.reasons=reasons.map(reason);return;}
-    const grants=effectiveGrants(platform,role,toolAccess);
-    const preflight=await toolAccessPreflight({platform,role,grants,worktree:context.cwd,userHome:context.userHome,homes,env:context.env,io:fs});
+    const grants=route==='native'?toolAccess:effectiveGrants(platform,role,toolAccess);
+    const preflight=await toolAccessPreflight({platform,role,route,grants,worktree:context.cwd,userHome:context.userHome,homes,env:context.env,io:fs});
     if(preflight){
      result.reasons=[reason(preflight.reason)];
      if(preflight.unavailable.length)result.toolAccess={conditions:[],unavailable:preflight.unavailable};
