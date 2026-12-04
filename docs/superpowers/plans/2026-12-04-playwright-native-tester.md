@@ -855,16 +855,16 @@ node scripts/update-manifest.mjs --check
 
 **단계:**
 
-- [ ] **1 (RED):** 아래 `DOC` 명령이 FAIL인지 확인한다.
+- [x] **1 (RED):** 아래 `DOC` 명령이 FAIL인지 확인한다.
 
   ```text
   node --input-type=module -e "import fs from 'node:fs';import assert from 'node:assert/strict';for(const f of ['docs/harness-operation.md','docs/harness-operation-ko.md']){const t=fs.readFileSync(f,'utf8');for(const w of ['start-host-service','playwright@1.65.2','npx playwright install chromium','playwright_missing','playwright_version_mismatch','sandbox_exec_missing','user_home_unverified','browser_missing','service_unmeasured','servicesFile','evidenceDir','client.packageJson'])assert.ok(t.includes(w),f+': '+w);}"
   ```
 
-- [ ] **2 (GREEN):** 1–6을 두 언어에 적용한다.
-- [ ] **3:** `DOC`, `node --test --test-timeout=300000 tests/node/manifest.test.mjs`, `node scripts/update-manifest.mjs --check`를 실행해 PASS를 확인한다.
-- [ ] **4:** fresh Tester(`mode: task`)가 `git diff`로 두 언어의 단락별 대응을 확인한다.
-- [ ] **5:** Orchestrator가 수용하고 커밋한다: `docs(harness): native Playwright 서비스 설치·사용과 live 절차 반영`
+- [x] **2 (GREEN):** 1–6을 두 언어에 적용한다.
+- [x] **3:** `DOC`, `node --test --test-timeout=300000 tests/node/manifest.test.mjs`, `node scripts/update-manifest.mjs --check`를 실행해 PASS를 확인한다.
+- [x] **4:** fresh Tester(`mode: task`)가 `git diff`로 두 언어의 단락별 대응을 확인한다.
+- [x] **5:** Orchestrator가 수용하고 커밋한다: `docs(harness): native Playwright 서비스 설치·사용과 live 절차 반영`
 
 **수용 기준:** AC10(운영 문서). 두 언어의 항목 수와 순서가 같다.
 

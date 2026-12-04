@@ -450,7 +450,7 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 | `network.domains` | conditional | conditional | held | unmeasured | B2·B6·B7·MI-6·MI-7·MI-9. 프록시를 무시하는 도구는 실패; Claude Read 도구와 디렉터리 읽기 제한, Codex 외부 읽기 제한 확인 |
 | `network.full` | held | held | held | unmeasured | SX1·D-d. 도메인을 좁힐 수 있는 Claude와 Codex에서 보류 |
 | `service.browser-cdp` | conditional | conditional | held | unmeasured | SX4·SC3·SX7·MI-A·R-1. 홈과 `~/Library` 읽기 거부. `/etc` 같은 홈 밖 파일은 `file://`로 접근 가능. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있음 |
-| `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | B10·B11·MI-B. Chromium 번들과 전역 Playwright 패키지 디렉터리, Node 실행 파일을 제외한 홈과 `~/Library` 읽기는 거부됩니다(MI-B). D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다. `/etc` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. |
+| `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | B10·B11·MI-B. Chromium 번들과 전역 Playwright 패키지 디렉터리, Node 실행 파일을 제외한 홈과 `~/Library` 읽기는 거부됩니다(MI-B). D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다. `/etc` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. native Tester의 `toolAccess`에는 `services`만 채우고 `start-host-service`를 사용합니다. 브라우저 프로세스만 격리됩니다. |
 | `service.browser-playwright-firefox` | held | held | held | unmeasured | MI-B는 Chromium 전용 범위여서 미측정 |
 | `service.browser-playwright-webkit` | held | held | held | unmeasured | MI-B는 Chromium 전용 범위여서 미측정 |
 
@@ -467,6 +467,56 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 - **AC9 구성 요소 실측 확인** — Claude와 Codex Tester가 `services.json` 엔드포인트, CDP `/json/version`, localhost 페이지와 스크린샷, 외부 연결 차단, `~/.gitconfig` 읽기 차단을 확인했습니다. 하네스는 scratch와 호스트 디렉터리 정리를 직접 호출했고, Claude에는 `ARC_*`도 프로세스 env로 전달했습니다. 전체 supervisor 디스패치의 실측 확인은 사용자 결정에 따라 merge와 설치 이후에 진행합니다.
 - **Playwright Chromium AC9 실측 확인** — 전체 supervisor 디스패치는 PR #98 기록상 Codex 대상에서 통과했습니다. Claude 대상은 미검증입니다. Claude 호스트에서는 Claude Tester가 native로 실행되므로 Tester를 Claude로 지정한 다른 호스트 세션에서 확인해야 합니다.
 - **읽기 역할 보고와 범위** — Bash가 없는 Claude 역할은 셸에 의존하는 확인을 미검증으로 보고합니다. Grok 읽기 역할은 역할 지침과 실행 후 변경 감지에 의존합니다.
+
+**native Playwright Chromium**
+
+1. `toolAccess.services`에 `["browser-playwright-chromium"]`을 넣고 다른 접근 필드는 비워 두거나 `null`로 지정한 뒤 `prepare-dispatch`를 실행합니다.
+2. `allow`를 받으면 stdin으로 `hostPlatform`, `executionEnvironment`, `dispatchId`를 전달해 `start-host-service`를 호출합니다. 서비스 시작을 시도한 뒤 같은 디스패치로 호출하면 `deny`가 반환됩니다. 시작 시도 전의 `hold`는 원인을 해결한 뒤 재호출할 수 있습니다. 실패한 디스패치는 `cancel` 또는 `observe` `failed`로 닫고 새로 준비합니다.
+3. native Tester를 생성하고 brief에 `servicesFile`, `client`, `evidenceDir`, 확인할 localhost URL을 넣습니다.
+4. `dispatchId`와 `nativeAgentId`를 전달해 `observe` `started`를 기록합니다.
+5. 서비스 항목에서 `wsEndpoint`를 읽습니다. `createRequire(client.packageJson)(client.name)`으로 클라이언트를 불러와 `chromium.connect(wsEndpoint)`로 연결합니다. URL을 방문하고 `evidenceDir`에 증거를 저장합니다.
+6. `dispatchId`를 전달해 terminal `observe` 이벤트(`completed`, `failed`, `cancelled`)를 기록합니다. 이 호출은 서비스를 종료하고 `toolAccess`로 정리 결과와 증거 정보를 반환합니다.
+
+**Playwright Chromium 설치**
+
+1. `npm install --global playwright@1.65.2`로 Playwright를 전역에 설치합니다.
+2. `npx playwright install chromium`으로 Chromium 번들을 설치합니다.
+
+**서비스 preflight 보류**
+
+preflight가 `permission_scope_unverified`를 반환하면 `toolAccess.unavailable`에서 `problem`을 확인합니다.
+
+| `problem` | 조건 |
+|---|---|
+| `playwright_missing` | preflight가 전역 Playwright 설치본을 찾지 못했습니다. |
+| `playwright_version_mismatch` | 설치된 Playwright의 major.minor가 측정한 버전과 다릅니다. |
+| `sandbox_exec_missing` | `SANDBOX_EXEC`를 실행할 수 없습니다. |
+| `user_home_unverified` | `userHome`이 절대 경로가 아닙니다. |
+| `browser_missing` | Chromium 실행 파일 또는 CDP의 `CHROME_EXECUTABLE`을 실행할 수 없습니다. |
+| `service_unmeasured` | Firefox나 WebKit처럼 요청한 서비스가 측정 범위 밖입니다. |
+
+**Codex 호스트 승인**
+
+Codex 호스트에서는 Orchestrator가 `start-host-service`를 포함한 런타임 명령마다 승격 승인을 받습니다. 호스트 샌드박스가 브라우저 접근을 막으면 Tester는 브라우저 명령마다 승격 승인을 요청합니다. Tester가 승인을 요청할 수 없거나 승인이 거부되면 “environment constraint (host only)”로 보고하고 막힌 검사와 미검증 범위를 기록합니다. Orchestrator는 기존 권한 범위에서 호스트 검증을 수행합니다.
+
+**실측 확인**
+
+1. 사용자에게 각각 별도 승인을 받은 뒤 설치본을 검증할 빌드로 갱신하고 Configure를 적용합니다. 프로필이 바뀌었으면 새 세션을 사용합니다. 진행 중인 워크플로는 `version-transition`을 따릅니다.
+2. 각 호스트에서 전역 `playwright@1.65.x`와 Chromium 번들을 확인합니다. Codex 호스트가 별도 머신이면 그 호스트에서도 확인합니다.
+3. ②는 `arc_tester`를 `codex`로 지정해서, ①과 ③은 `claude`로 지정해서 실행합니다. Configure 변경은 사용자 승인을 받고 활성 bridge 디스패치가 없을 때만 합니다. 변경 뒤 새 revision으로 `routing-status`를 다시 실행하고 native 프로필 revision tag가 다르면 새 세션을 엽니다. 실측을 마치면 원래 구성으로 되돌릴지 사용자에게 확인합니다.
+
+| 사례 | 절차 |
+|---|---|
+| ① Claude 호스트, native Tester | Orchestrator가 `toolAccess`에 services만 넣어 `prepare-dispatch`를 실행하고 `start-host-service`를 호출합니다. brief에 `servicesFile`, `client`, `evidenceDir`, localhost URL을 넣어 native Tester를 생성한 뒤 `observe` `started`를 기록합니다. Tester는 연결하고 URL을 방문한 뒤 스크린샷을 저장합니다. Orchestrator는 `observe` `completed`를 기록합니다. |
+| ② Codex 호스트, native Tester | 사용자의 Codex 세션에서 native 절차를 따릅니다. 런타임 명령마다 승격 승인을 받습니다. Tester가 브라우저 명령마다 승인을 요청할 수 있었는지 기록합니다. Tester가 요청할 수 없었다면 host-only 보고와 Orchestrator의 호스트 검증 기록을 남깁니다. |
+| ③ Codex 호스트, Claude bridge Tester | 사용자의 Codex 세션에서 승격 승인을 받아 `toolAccess`에 services를 넣어 `prepare-dispatch`를 실행합니다. 각각의 승격 승인을 받아 `run-dispatch`와 `observe`를 실행합니다. prepare가 `hold`를 반환하면 `toolAccess.unavailable`을 기록합니다. 승인된 실측 절차의 원인 후보 4와 5 중 어느 쪽이 재현됐는지, 또는 둘 다 재현되지 않았는지 기록합니다. |
+
+각 사례에서 증거를 한 차례씩 수집합니다.
+
+- `dispatchId`, 호스트와 대상의 CLI 버전, Playwright 버전을 기록합니다.
+- localhost 페이지 스크린샷을 최소 1개 저장합니다. native는 기록 디렉터리 아래 `evidence/`, bridge는 세그먼트 디렉터리 아래 `evidence/`에 저장합니다.
+- 서비스가 `cleanup: 'ok'`를 보고했고 scratch와 hostDir가 삭제됐는지 확인합니다.
+- 정리 후 호스트에서 `chrome-headless-shell`과 launcher 잔여 프로세스가 모두 0개인지 확인합니다.
 
 **호스트 서비스 복구**
 

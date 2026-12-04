@@ -450,7 +450,7 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 | `network.domains` | conditional | conditional | held | unmeasured | B2·B6·B7·MI-6·MI-7·MI-9. Tools that ignore the proxy fail; Claude Read tool and directory read limits and Codex external read limits confirmed |
 | `network.full` | held | held | held | unmeasured | SX1·D-d. Held on Claude and Codex, where domains can be narrowed |
 | `service.browser-cdp` | conditional | conditional | held | unmeasured | SX4·SC3·SX7·MI-A·R-1. Reads of home and `~/Library` denied. Files outside home such as `/etc` are reachable through `file://`. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port |
-| `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | B10·B11·MI-B. Home and `~/Library` reads are denied except for the Chromium bundle and global Playwright package directories and the Node executable file (MI-B). D-f allows metadata-only reads of home ancestor directories of allowed paths. Files outside home such as `/etc` remain readable through `file://`. The browser can reach every host loopback port. The `wsEndpoint` has an unauthenticated GUID path. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. |
+| `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | B10·B11·MI-B. Home and `~/Library` reads are denied except for the Chromium bundle and global Playwright package directories and the Node executable file (MI-B). D-f allows metadata-only reads of home ancestor directories of allowed paths. Files outside home such as `/etc` remain readable through `file://`. The browser can reach every host loopback port. The `wsEndpoint` has an unauthenticated GUID path. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. Native Tester requests `toolAccess` with only `services` populated and uses `start-host-service`. Isolation applies only to the browser process. |
 | `service.browser-playwright-firefox` | held | held | held | unmeasured | Unmeasured because MI-B covered Chromium only |
 | `service.browser-playwright-webkit` | held | held | held | unmeasured | Unmeasured because MI-B covered Chromium only |
 
@@ -467,6 +467,56 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 - **AC9 component live checks** — Claude and Codex Testers confirmed the `services.json` endpoint, CDP `/json/version`, localhost pages and screenshots, blocked external connections, and blocked reads of `~/.gitconfig`. The harness called scratch and host directory cleanup directly and also passed `ARC_*` to Claude as process env. A live check of a full supervisor dispatch follows merge and install, per the user's decision.
 - **Playwright Chromium AC9 live check** — According to the PR #98 record, a full supervisor dispatch passed for the Codex target. The Claude target is unverified. On a Claude host the Claude Tester runs natively, so the check needs a session on another host that routes Tester to Claude.
 - **Read-role reporting and scope** — Claude roles without Bash report shell-dependent checks as unverified. Grok read roles rely on role instructions and post-run change detection.
+
+**Native Playwright Chromium**
+
+1. Run `prepare-dispatch` with `toolAccess.services` set to `["browser-playwright-chromium"]` and all other access fields empty or `null`.
+2. After `allow`, call `start-host-service` with `hostPlatform`, `executionEnvironment`, and `dispatchId` on stdin. Once a call attempts to start the service, further calls for that dispatch return `deny`. A `hold` before a start attempt can be retried after resolving its cause. Close a failed dispatch with `cancel` or `observe` `failed`, then prepare a new one.
+3. Create the native Tester and include `servicesFile`, `client`, `evidenceDir`, and the localhost URL to verify in its brief.
+4. Record `observe` `started` with `dispatchId` and `nativeAgentId`.
+5. Read `wsEndpoint` from the service entry. Load the client with `createRequire(client.packageJson)(client.name)` and connect with `chromium.connect(wsEndpoint)`. Visit the URL and save evidence under `evidenceDir`.
+6. Record the terminal `observe` event (`completed`, `failed`, or `cancelled`) with `dispatchId`. It stops the service and returns cleanup and evidence details in `toolAccess`.
+
+**Installing Playwright Chromium**
+
+1. Install Playwright globally with `npm install --global playwright@1.65.2`.
+2. Install the Chromium bundle with `npx playwright install chromium`.
+
+**Service preflight holds**
+
+Check `toolAccess.unavailable` for the `problem` when preflight returns `permission_scope_unverified`.
+
+| `problem` | Condition |
+|---|---|
+| `playwright_missing` | Preflight cannot locate a global Playwright installation. |
+| `playwright_version_mismatch` | The installed Playwright major.minor differs from the measured version. |
+| `sandbox_exec_missing` | `SANDBOX_EXEC` cannot run. |
+| `user_home_unverified` | `userHome` is not an absolute path. |
+| `browser_missing` | The Chromium executable or, for CDP, `CHROME_EXECUTABLE` cannot run. |
+| `service_unmeasured` | The requested service is outside the measured scope, such as Firefox or WebKit. |
+
+**Codex host approvals**
+
+On a Codex host, the Orchestrator obtains separate escalation approval for each runtime command, including `start-host-service`. If the host sandbox blocks browser access, the Tester requests escalation approval for each browser command. If the Tester cannot request approval or approval is refused, the Tester reports “environment constraint (host only)” and records the blocked checks and what remains unverified. The Orchestrator performs host verification within existing authority.
+
+**Live verification**
+
+1. Obtain separate user approvals to update the installation to the build under verification and apply Configure. Use a new session if profiles changed. For workflows in progress, follow `version-transition`.
+2. Confirm global `playwright@1.65.x` and the Chromium bundle on each host, including the Codex host if it runs on a separate machine.
+3. Run ② with `arc_tester` set to `codex` and ① and ③ with `arc_tester` set to `claude`. Change Configure only with user approval and with no active bridge dispatch. After a change, rerun `routing-status` for the new revision and open a new session if the native profile revision tag differs. After the live checks, ask the user whether to restore the original configuration.
+
+| Case | Procedure |
+|---|---|
+| ① Claude host, native Tester | The Orchestrator runs `prepare-dispatch` with services-only `toolAccess`, runs `start-host-service`, creates the native Tester with `servicesFile`, `client`, `evidenceDir`, and the localhost URL in the brief, then records `observe` `started`. The Tester connects, visits the URL and saves a screenshot. The Orchestrator records `observe` `completed`. |
+| ② Codex host, native Tester | Follow the native procedure in the user's Codex session. Obtain escalation approval for each runtime command. Record whether the Tester could request approval for each browser command. If the Tester could not request approval, retain the host-only report and the Orchestrator's host verification record. |
+| ③ Codex host, Claude bridge Tester | In the user's Codex session, obtain escalation approval for `prepare-dispatch` with services in `toolAccess`, then run `run-dispatch` and `observe` with their own approvals. If prepare returns `hold`, record `toolAccess.unavailable`. Record whether cause candidate 4 or 5 from the approved live procedure reproduced, or whether neither reproduced. |
+
+For each case, collect one set of evidence.
+
+- Record `dispatchId`, the host and target CLI versions, and the Playwright version.
+- Save at least one screenshot of the localhost page in `evidence/` under the record directory for native or under the segment directory for bridge.
+- Confirm the service reports `cleanup: 'ok'` and that scratch and hostDir were deleted.
+- After cleanup, confirm zero remaining `chrome-headless-shell` or launcher processes on the host.
 
 **Host service recovery**
 
