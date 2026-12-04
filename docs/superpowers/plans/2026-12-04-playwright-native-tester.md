@@ -177,13 +177,13 @@ node --input-type=module -e "await import('./lib/runtime/command.mjs')"
 
 **선행:** 이 plan의 사용자 승인
 
-- [ ] **1:** workspace, 브랜치, HEAD(`a1a0cd20`)가 실행 대상과 같은지 확인한다. 변경이 spec 파일(untracked)과 이 plan뿐인지 확인한다. 다르면 멈춘다.
-- [ ] **2:** spec과 plan만 한 커밋으로 만든다: `docs(plan): Playwright native Tester 확장 설계와 계획`
-- [ ] **3:** `node`와 `python3`의 절대 경로를 기록하고 requiredChecks에 쓴다.
-- [ ] **4:** 전역 Playwright를 확인하고 출력을 기록한다. 없거나 버전이 다르면 HS와 L 단계를 보류한다. 설치는 사용자 승인으로만 한다.
+- [x] **1:** workspace, 브랜치, HEAD(`a1a0cd20`)가 실행 대상과 같은지 확인한다. 변경이 spec 파일(untracked)과 이 plan뿐인지 확인한다. 다르면 멈춘다.
+- [x] **2:** spec과 plan만 한 커밋으로 만든다: `docs(plan): Playwright native Tester 확장 설계와 계획`
+- [x] **3:** `node`와 `python3`의 절대 경로를 기록하고 requiredChecks에 쓴다.
+- [x] **4:** 전역 Playwright를 확인하고 출력을 기록한다. 없거나 버전이 다르면 HS와 L 단계를 보류한다. 설치는 사용자 승인으로만 한다.
   - `npm ls -g playwright --depth=0`: `playwright@1.65.x`
   - `ls ~/Library/Caches/ms-playwright`: `chromium_headless_shell-1255`
-- [ ] **5:** 시작 HEAD에서 Python 기준 결과를 모듈별로 측정하고 기준 실패의 이름과 원인을 기록한다. 선례상 기준 실패 후보는 `test_arc_policy`의 `.DS_Store`, `test_claude_payload`의 `yield` 2건이다.
+- [x] **5:** 시작 HEAD에서 Python 기준 결과를 모듈별로 측정하고 기준 실패의 이름과 원인을 기록한다. 선례상 기준 실패 후보는 `test_arc_policy`의 `.DS_Store`, `test_claude_payload`의 `yield` 2건이다.
 
   ```text
   python3 -B -m unittest tests.test_harness_contract tests.test_arc_policy tests.test_claude_payload tests.test_codex_models
@@ -238,7 +238,7 @@ export async function toolAccessPreflight(context, options)
 
 **단계:**
 
-- [ ] **1 (RED, host-service):** `host-service.test.mjs:34-100`의 문자열 `hold` 단언을 객체 단언으로 바꾼다. 새 테스트 `preflight reports one closed problem per unavailable service`를 추가한다. 표의 각 경우를 `assert.deepEqual(result, {reason:'permission_scope_unverified', unavailable:[{mechanism:'service.'+id, problem}]})`로 확인한다.
+- [x] **1 (RED, host-service):** `host-service.test.mjs:34-100`의 문자열 `hold` 단언을 객체 단언으로 바꾼다. 새 테스트 `preflight reports one closed problem per unavailable service`를 추가한다. 표의 각 경우를 `assert.deepEqual(result, {reason:'permission_scope_unverified', unavailable:[{mechanism:'service.'+id, problem}]})`로 확인한다.
   - resolve가 `null`: `playwright_missing`
   - `{version:'1.66.0'}`: `playwright_version_mismatch`
   - `SANDBOX_EXEC` access 거부: `sandbox_exec_missing`
@@ -250,8 +250,8 @@ export async function toolAccessPreflight(context, options)
   - 실패한 서비스 2개: 항목 2개가 요청 순서대로 들어감
   - 모두 통과: `null`
   - 모든 결과의 `JSON.stringify`: userHome, `'/'`, `'1.6'`을 포함하지 않음
-- [ ] **2 (RED, tool-access):** `tool-access.test.mjs:116,145,150,156,180`의 `[]`는 `null`로, `['permission_scope_unverified']`는 `{reason:'permission_scope_unverified', unavailable:[]}`로 바꾼다. 새 테스트 `toolAccessPreflight passes host service details unchanged`를 추가한다. io로 서비스 실패를 주입하고 unavailable 항목이 그대로 오는지 확인한다.
-- [ ] **3 (RED, prepare):** `role-routing-dispatch.test.mjs`에 `bridge prepare-dispatch service hold reports toolAccess.unavailable`를 추가한다. Tester+chromium 요청이고 `context.userHome`은 빈 임시 디렉터리다. 확인 항목은 다음과 같다.
+- [x] **2 (RED, tool-access):** `tool-access.test.mjs:116,145,150,156,180`의 `[]`는 `null`로, `['permission_scope_unverified']`는 `{reason:'permission_scope_unverified', unavailable:[]}`로 바꾼다. 새 테스트 `toolAccessPreflight passes host service details unchanged`를 추가한다. io로 서비스 실패를 주입하고 unavailable 항목이 그대로 오는지 확인한다.
+- [x] **3 (RED, prepare):** `role-routing-dispatch.test.mjs`에 `bridge prepare-dispatch service hold reports toolAccess.unavailable`를 추가한다. Tester+chromium 요청이고 `context.userHome`은 빈 임시 디렉터리다. 확인 항목은 다음과 같다.
   - `decision === 'hold'`
   - `reasons`가 `[reason('permission_scope_unverified')]`와 deepEqual
   - `toolAccess.conditions`가 `[]`
@@ -260,15 +260,15 @@ export async function toolAccessPreflight(context, options)
   - `JSON.stringify(result.toolAccess)`에 `'/'`가 없음
 
   prepare가 `io: fs`를 쓰므로 problem 값은 호스트 상태에 따라 달라진다. 값 6종 고정은 단계 1에서 한다(P-J9).
-- [ ] **4:** `node --test tests/node/host-service.test.mjs tests/node/tool-access.test.mjs`와 RT-SERIAL을 실행한다. 새 단언이 FAIL인지 확인한다.
-- [ ] **5 (GREEN):** 인터페이스대로 구현한다.
+- [x] **4:** `node --test tests/node/host-service.test.mjs tests/node/tool-access.test.mjs`와 RT-SERIAL을 실행한다. 새 단언이 FAIL인지 확인한다.
+- [x] **5 (GREEN):** 인터페이스대로 구현한다.
   - `checkHostServices`는 반환값을 그대로 넘긴다.
   - `role-routing.mjs:453-455`: preflight가 실패하면 `result.reasons=[reason(p.reason)]`로 둔다. `p.unavailable.length`가 0보다 클 때만 `result.toolAccess={conditions:[], unavailable:p.unavailable}`를 둔다. 성공하면 지금처럼 `{conditions}`다.
   - `role-supervisor.mjs:466-467`은 `if (preflight) throw fail(preflight.reason, 'Tool access preflight failed')`로 바꾼다.
-- [ ] **6:** GEN 1–6
-- [ ] **7:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
-- [ ] **8:** fresh Tester(`mode: task`)가 AC2(bridge)를 판정한다.
-- [ ] **9:** Orchestrator가 수용하고 커밋한다: `feat(runtime): 서비스 preflight 보류 상세 반환`
+- [x] **6:** GEN 1–6
+- [x] **7:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
+- [x] **8:** fresh Tester(`mode: task`)가 AC2(bridge)를 판정한다.
+- [x] **9:** Orchestrator가 수용하고 커밋한다: `feat(runtime): 서비스 preflight 보류 상세 반환`
 
 **수용 기준:**
 - AC2(bridge): `reasons`, `decision`, exit code, lease 형식이 이전과 같다.

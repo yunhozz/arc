@@ -295,10 +295,11 @@ export function toolAccessReasons({platform, role, route, toolAccess, policy}) {
 
 export async function toolAccessPreflight(context, options) {
   for (const check of TOOL_ACCESS_ADAPTERS[context.platform]?.preflight ?? []) {
-    const reason = await check(context, options);
-    if (reason !== null) return [reason];
+    const preflight = await check(context, options);
+    if (typeof preflight === 'string') return {reason: preflight, unavailable: []};
+    if (preflight !== null) return preflight;
   }
-  return [];
+  return null;
 }
 
 export const EVIDENCE_LIMITS = Object.freeze({totalBytes: 67108864, fileBytes: 16777216, entries: 256, depth: 8});

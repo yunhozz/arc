@@ -20,6 +20,7 @@ async function hostService() {
 const cdp = 'browser-cdp';
 const playwright = 'browser-playwright-chromium';
 const hold = 'permission_scope_unverified';
+const unavailableService = (id, problem) => ({reason: hold, unavailable: [{mechanism: 'service.' + id, problem}]});
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sandbox = '/usr/bin/sandbox-exec';
 const port = 41999;
@@ -37,7 +38,8 @@ test('preflight holds when Chrome, sandbox-exec or global playwright is missing'
     const io = {access: async filename => {
       if (filename === missing) throw Object.assign(Error('missing executable'), {code: 'ENOENT'});
     }};
-    assert.equal(await hostServicePreflight({services: [cdp], io}), hold, missing);
+    assert.deepEqual(await hostServicePreflight({services: [cdp], io}),
+      unavailableService(cdp, missing === chrome ? 'browser_missing' : 'sandbox_exec_missing'), missing);
     assert.equal(await hostServicePreflight({services: [cdp], io: {access: async () => {}}}), null);
   }
 
@@ -50,7 +52,7 @@ test('preflight holds when Chrome, sandbox-exec or global playwright is missing'
   };
   const io = {access: async () => {}, resolveGlobalPlaywright: () => resolveGlobalPlaywright({run})};
   const request = {services: [playwright], userHome: root, io};
-  assert.equal(await hostServicePreflight(request), hold);
+  assert.deepEqual(await hostServicePreflight(request), unavailableService(playwright, 'playwright_missing'));
   for (const name of ['playwright-core', 'playwright']) {
     await fs.mkdir(path.join(root, name));
     await fs.writeFile(path.join(root, name, 'package.json'), JSON.stringify({name, version: PLAYWRIGHT_MEASURED_VERSION}));
@@ -86,17 +88,69 @@ test('chromium preflight holds unless sandbox-exec, global playwright, matching 
         },
       },
     });
-  assert.equal(await check({version: null}), hold);
-  assert.equal(await check({version: '9.9.0'}), hold);
-  assert.equal(await check({version: 'x'}), hold);
+  assert.deepEqual(await check({version: null}), unavailableService(playwright, 'playwright_missing'));
+  assert.deepEqual(await check({version: '9.9.0'}), unavailableService(playwright, 'playwright_version_mismatch'));
+  assert.deepEqual(await check({version: 'x'}), unavailableService(playwright, 'playwright_version_mismatch'));
   assert.equal(await check(), null);
   const executable = path.join(home, 'Library/Caches/ms-playwright', PLAYWRIGHT_CHROMIUM_EXECUTABLE);
   assert.ok(requestedPaths.includes(executable));
-  assert.equal(await check({missing: executable}), hold);
-  assert.equal(await check({missing: sandbox}), hold);
-  assert.equal(await check({userHome: null}), hold);
-  assert.equal(await check({userHome: 'relative/home'}), hold);
-  for (const browser of otherBrowsers) assert.equal(await check({browser}), hold);
+  assert.deepEqual(await check({missing: executable}), unavailableService(playwright, 'browser_missing'));
+  assert.deepEqual(await check({missing: sandbox}), unavailableService(playwright, 'sandbox_exec_missing'));
+  assert.deepEqual(await check({userHome: null}), unavailableService(playwright, 'user_home_unverified'));
+  assert.deepEqual(await check({userHome: 'relative/home'}), unavailableService(playwright, 'user_home_unverified'));
+  for (const browser of otherBrowsers) {
+    assert.deepEqual(await check({browser}), unavailableService('browser-playwright-' + browser, 'service_unmeasured'));
+  }
+});
+
+test('preflight reports one closed problem per unavailable service', async () => {
+  const {hostServicePreflight, PLAYWRIGHT_CHROMIUM_EXECUTABLE} = await hostService();
+  const home = '/test/home';
+  const executable = path.join(home, 'Library/Caches/ms-playwright', PLAYWRIGHT_CHROMIUM_EXECUTABLE);
+  for (const [id, problem, options = {}] of [
+    [playwright, 'playwright_missing', {version: null, missing: sandbox}],
+    [playwright, 'playwright_version_mismatch', {version: '1.66.0', missing: sandbox}],
+    [playwright, 'sandbox_exec_missing', {missing: sandbox, userHome: 'relative'}],
+    [playwright, 'user_home_unverified', {userHome: 'relative'}],
+    [playwright, 'browser_missing', {missing: executable}],
+    [cdp, 'browser_missing', {missing: chrome}],
+    [cdp, 'sandbox_exec_missing', {missing: sandbox}],
+    ['browser-playwright-firefox', 'service_unmeasured', {version: null}],
+    ['browser-playwright-webkit', 'service_unmeasured', {version: null}],
+    ['unknown', 'service_unmeasured'],
+    [null, null],
+  ]) {
+    const {version = '1.65.2', missing, userHome = home} = options;
+    const result = await hostServicePreflight({
+      services: id === null ? [cdp, playwright] : [id],
+      userHome,
+      io: {
+        resolveGlobalPlaywright: () => version === null ? null : {version},
+        access: async filename => {
+          if (filename === missing) throw Object.assign(Error('missing executable'), {code: 'ENOENT'});
+        },
+      },
+    });
+    assert.deepEqual(result, id === null ? null : unavailableService(id, problem));
+    for (const value of [userHome, '/', '1.6']) assert.equal(JSON.stringify(result).includes(value), false);
+  }
+
+  const result = await hostServicePreflight({
+    services: [playwright, cdp],
+    userHome: home,
+    io: {
+      resolveGlobalPlaywright: () => null,
+      access: async () => { throw Object.assign(Error('missing executable'), {code: 'ENOENT'}); },
+    },
+  });
+  assert.deepEqual(result, {
+    reason: hold,
+    unavailable: [
+      {mechanism: 'service.browser-playwright-chromium', problem: 'playwright_missing'},
+      {mechanism: 'service.browser-cdp', problem: 'browser_missing'},
+    ],
+  });
+  for (const value of [home, '/', '1.6']) assert.equal(JSON.stringify(result).includes(value), false);
 });
 
 async function scratchDir(t) {

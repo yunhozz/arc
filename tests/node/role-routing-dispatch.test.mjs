@@ -12,6 +12,7 @@ import {cancelRoleDispatch, recordRoleObservation, runBridgeDispatch} from '../.
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
 import {resolveWorktree} from '../../lib/runtime/role-observe.mjs';
 import {TOOL_ACCESS_CONDITIONS, TOOL_ACCESS_GATES} from '../../lib/runtime/tool-access.mjs';
+import {createPlatformRegistry, RUNTIME_PLATFORMS} from '../../lib/runtime/platform-registry.mjs';
 import {createDispatchIndex} from '../../lib/watch/dispatch.mjs';
 import {dispatchLabel} from '../../lib/watch/labels.mjs';
 import {renderHuman} from '../../lib/watch/render.mjs';
@@ -1327,6 +1328,28 @@ test('services preflight hold', async t => {
   assert.equal(await leaseCount(f), 0);
 });
 
+test('bridge prepare-dispatch service hold reports toolAccess.unavailable', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const userHome = await fs.mkdtemp(path.join(f.base, 'empty-user-home-'));
+  const runtimePlatforms = createPlatformRegistry(RUNTIME_PLATFORMS.map(platform =>
+    platform.id === 'claude' ? {...platform, home: {...platform.home, resolve: () => f.claudeHome}} : platform));
+  const result = await prepare(f, request('arc_tester', {
+    toolAccess: toolAccessRequest({services: ['browser-playwright-chromium']}),
+  }), {context: f.context({userHome, runtimePlatforms})});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(result.reasons, [reason('permission_scope_unverified')]);
+  assert.equal(await leaseCount(f), 0);
+  assert.deepEqual(result.toolAccess?.conditions, []);
+  assert.equal(result.toolAccess.unavailable.length, 1);
+  const [unavailable] = result.toolAccess.unavailable;
+  assert.equal(unavailable.mechanism, 'service.browser-playwright-chromium');
+  const {PREFLIGHT_PROBLEMS} = await import('../../lib/runtime/host-service.mjs');
+  assert.ok(PREFLIGHT_PROBLEMS.includes(unavailable.problem));
+  assert.notEqual(unavailable.problem, 'user_home_unverified');
+  for (const value of [userHome, '/', '1.6']) assert.equal(JSON.stringify(result.toolAccess).includes(value), false);
+});
+
 test('Codex profile mode holds when user config defines permissions.arc_bridge', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
@@ -1425,6 +1448,7 @@ test('prepare with toolAccess writes v4 normalized', async t => {
   const {code, json, stderr} = await runCli(f, 'prepare-dispatch', input);
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
+  assert.deepEqual(Object.keys(json.toolAccess), ['conditions']);
   const stored = await readLease(f.claudeHome, json.dispatchId);
   assert.equal(stored.version, 4);
   assert.equal(stored.targetPlatform, 'codex');

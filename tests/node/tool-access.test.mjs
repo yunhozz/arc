@@ -113,7 +113,7 @@ test('always-on grants apply only where scratch and env.base/env.caches pass', a
     const grants = effectiveGrants(platform, tester, null);
     assert.deepEqual(grants.envPresets, ['base', 'caches']);
     assert.deepEqual(grants.mechanisms, ['scratch', 'env.base', 'env.caches']);
-    assert.deepEqual(await toolAccessPreflight({platform, role: tester, grants}), []);
+    assert.equal(await toolAccessPreflight({platform, role: tester, grants}), null);
   }
 });
 
@@ -142,18 +142,35 @@ test('host service preflight receives userHome for the chromium bundle check', a
       resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION}),
     },
   };
-  assert.deepEqual(await toolAccessPreflight(context), []);
+  assert.equal(await toolAccessPreflight(context), null);
   assert.ok(accessed.includes(bundle));
   context.io.access = async filename => {
     if (filename === bundle) throw Object.assign(Error('bundle is missing'), {code: 'ENOENT'});
   };
-  assert.deepEqual(await toolAccessPreflight(context), ['permission_scope_unverified']);
+  assert.deepEqual(await toolAccessPreflight(context), {
+    reason: 'permission_scope_unverified',
+    unavailable: [{mechanism: 'service.browser-playwright-chromium', problem: 'browser_missing'}],
+  });
+});
+
+test('toolAccessPreflight passes host service details unchanged', async () => {
+  const {toolAccessPreflight} = await toolAccess();
+  const result = await toolAccessPreflight({
+    platform: 'codex',
+    grants: {mechanisms: [], services: ['browser-playwright-chromium']},
+    userHome: '/fixture/user-home',
+    io: {resolveGlobalPlaywright: () => null},
+  });
+  assert.deepEqual(result, {
+    reason: 'permission_scope_unverified',
+    unavailable: [{mechanism: 'service.browser-playwright-chromium', problem: 'playwright_missing'}],
+  });
 });
 
 test('Claude allowWrite preflight holds an unresolved path grant', async () => {
   const {toolAccessPreflight} = await toolAccess();
   const context = {platform: 'claude', role: tester, grants: {paths: ['missing']}};
-  assert.deepEqual(await toolAccessPreflight(context), ['permission_scope_unverified']);
+  assert.deepEqual(await toolAccessPreflight(context), {reason: 'permission_scope_unverified', unavailable: []});
 });
 
 test('Claude allowWrite preflight requires a real directory for each registered path', async t => {
@@ -177,7 +194,8 @@ test('Claude allowWrite preflight requires a real directory for each registered 
   for (const id of ['directory', 'file', 'missing', 'link']) {
     await t.test(id, async () => {
       const context = {platform: 'claude', role: tester, grants: {paths: [id]}, io: {lstat}};
-      assert.deepEqual(await toolAccessPreflight(context, {toolPaths}), id === 'directory' ? [] : ['permission_scope_unverified']);
+      assert.deepEqual(await toolAccessPreflight(context, {toolPaths}),
+        id === 'directory' ? null : {reason: 'permission_scope_unverified', unavailable: []});
     });
   }
 });
