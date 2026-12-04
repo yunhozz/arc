@@ -329,6 +329,30 @@ test('start-host-service can retry a record directory creation failure', async t
   assert.equal((await start(f, lease)).decision, 'allow');
 });
 
+test('start-host-service reports how to close a started service after lock release fails', async t => {
+  const f = await setup(t);
+  const lease = await seed(t, f);
+  const lock = path.join(f.anchorHome, 'arc-role-platform-routing.lock');
+  const unlink = fs.unlink;
+  t.mock.method(fs, 'unlink', async filename => {
+    if (filename === lock) throw Object.assign(Error('denied'), {code: 'EACCES'});
+    return unlink(filename);
+  });
+
+  const result = await start(f, lease);
+  const shape = await nativeExport('shapeStartHostServiceResult');
+  const output = shape(result);
+  assert.equal(output.decision, 'hold');
+  assert.equal(output.dispatchId, lease.dispatchId);
+  assert.equal(output.reasons[0].code, 'activation_unverified');
+  assert.match(output.reasons[0].releaseCondition, new RegExp(lease.dispatchId));
+  assert.match(output.reasons[0].releaseCondition, /terminal .observe. event or .cancel./);
+  assert.deepEqual(output.residualPaths, [lock]);
+  assertShape({...output, residualPaths: []}, f.userHome, ['residualPaths']);
+  assert.ok(!JSON.stringify(output).includes(endpoint.version));
+  assert.equal((await readJson(paths(f.anchorHome, lease.dispatchId).servicesFile))[service].wsEndpoint, endpoint.wsEndpoint);
+});
+
 test('start failure before the snapshot removes created directories', async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
@@ -366,6 +390,39 @@ test('start failure after spawn stops through stopNativeHostServices', async t =
   const saved = await readJson(record);
   assert.deepEqual(saved.evidence, evidence);
   assert.equal(saved.hostServices[0].cleanup, 'ok');
+});
+
+test('start removes native pending directories only after the failed spawn group is gone', async t => {
+  for (const [status, cleanup] of [['ESRCH', 'ok'], ['EPERM', 'warning']]) {
+    await t.test(status, async t => {
+      const f = await setup(t);
+      const lease = await seed(t, f);
+      const {artifactDir, record, scratch, hostDir} = paths(f.anchorHome, lease.dispatchId);
+      const kill = process.kill;
+      t.mock.method(process, 'kill', (pid, signal) => {
+        if (pid !== -12345 || signal !== 0) return kill(pid, signal);
+        throw Object.assign(Error('process group probe'), {code: status});
+      });
+
+      const result = await start(f, lease, {...successfulIO(), processStartTime: () => null,
+        async start({onSpawn}) { onSpawn(12345); },
+      });
+
+      const snapshot = await readJson(path.join(artifactDir, 'host-services.json'));
+      assert.equal(snapshot.pending, service);
+      assert.deepEqual(snapshot.services, []);
+      assert.equal(result.reasons[0].code, 'execution_failed');
+      assert.equal(result.cleanup, cleanup);
+      assert.equal((await readJson(record)).hostServices[0].cleanup, cleanup);
+      if (status === 'ESRCH') {
+        await absent(scratch);
+        await absent(hostDir);
+      } else {
+        assert.ok((await fs.stat(scratch)).isDirectory());
+        assert.ok((await fs.stat(hostDir)).isDirectory());
+      }
+    });
+  }
 });
 
 test('start-host-service holds before spawning with an out-of-range lifetime', async t => {

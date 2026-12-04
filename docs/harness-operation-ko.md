@@ -470,7 +470,7 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 
 **native Playwright Chromium**
 
-1. `toolAccess.services`에 `["browser-playwright-chromium"]`을 넣고 다른 접근 필드는 비워 두거나 `null`로 지정한 뒤 `prepare-dispatch`를 실행합니다.
+1. `toolAccess.services`는 `["browser-playwright-chromium"]`, `toolAccess.network`는 `null`, `domains`, `unixSockets`, `paths`, `envPresets`는 각각 `[]`로 지정한 뒤 `prepare-dispatch`를 실행합니다.
 2. `allow`를 받으면 stdin으로 `hostPlatform`, `executionEnvironment`, `dispatchId`를 전달해 `start-host-service`를 호출합니다. 서비스 시작을 시도한 뒤 같은 디스패치로 호출하면 `deny`가 반환됩니다. 시작 시도 전의 `hold`는 원인을 해결한 뒤 재호출할 수 있습니다. 실패한 디스패치는 `cancel` 또는 `observe` `failed`로 닫고 새로 준비합니다.
 3. native Tester를 생성하고 brief에 `servicesFile`, `client`, `evidenceDir`, 확인할 localhost URL을 넣습니다.
 4. `dispatchId`와 `nativeAgentId`를 전달해 `observe` `started`를 기록합니다.

@@ -361,7 +361,7 @@ const quarantineOptions = (artifactDir, anchorHome, lease) => ({
   artifactDir, fallbackDir: dispatchDirectory(anchorHome), quarantineKey: `${lease.dispatchId}-${lease.segment ?? 0}`,
 });
 
-export async function reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs}) {
+export async function reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs, pendingPgid}) {
   let file, evidence = null;
   const warning = () => ({cleanup: 'warning', evidence});
   try {
@@ -392,7 +392,11 @@ export async function reapHostServicesAt({artifactDir, lease, scratch, scratchPa
     for (const entry of snapshot.services.reverse()) {
       if (!await reapHostServiceGroup(entry, graceMs, lease.supervisor)) return warning();
     }
-    if (snapshot.pending !== null || snapshot.services.length !== requested.length) return warning();
+    // The native start call can still identify a group whose spawn record was never saved.
+    const nativePending = lease.route === 'native' && snapshot.pending !== null && snapshot.services.length === 0;
+    if (nativePending) {
+      if (!validPid(pendingPgid) || pendingPgid <= 1 || hostServiceGroupStatus(pendingPgid) !== 'gone') return warning();
+    } else if (snapshot.pending !== null || snapshot.services.length !== requested.length) return warning();
     if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return warning();
     if (scratchParent) {
       const parentStat = await fsp.lstat(scratchParent);
@@ -401,7 +405,11 @@ export async function reapHostServicesAt({artifactDir, lease, scratch, scratchPa
     const cleanup = {...quarantineOptions(artifactDir, anchorHome, lease), missingOk: true};
     if (await hasRetainedCleanup(scratch, cleanup) || await hasRetainedCleanup(hostDir, cleanup)) return warning();
     evidence = await collectEvidence({scratch, artifactDir, identity: snapshot.scratch, recovery: true});
-    await recoveryProcessTable(lease.supervisor);
+    if (nativePending) {
+      if (hostServiceGroupStatus(pendingPgid) !== 'gone') return warning();
+    } else {
+      await recoveryProcessTable(lease.supervisor);
+    }
     if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return warning();
     const scratchRemoved = await removeScratch(scratch, {...cleanup, identity: snapshot.scratch});
     const hostRemoved = await removeScratch(hostDir, {...cleanup, identity: snapshot.hostDir});

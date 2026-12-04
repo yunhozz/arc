@@ -279,7 +279,7 @@ export async function readProfileHash(home,role){
  const marker=JSON.parse(await fs.readFile(path.join(home,'arc-role-platform-routing.prepared.json'),'utf8'));
  const hashValue=marker?.profiles?.[role]?.hash;if(!validHash(hashValue))throw Error('Invalid profile hash');return hashValue;
 }
-const residualOf=error=>Array.isArray(error?.residualPaths)?error.residualPaths:undefined;
+export const residualOf=error=>Array.isArray(error?.residualPaths)?error.residualPaths:undefined;
 
 function validCleanupInput(input,host,environment){
  if(!host||!environment||!exact(input,['hostPlatform','executionEnvironment','approvalRef','dispatches'])||
@@ -441,7 +441,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
  const planRef=role==='arc_implementer'?normalizePlanRef(assignment.planRef):null;
  const invalidFields=assignmentProblems({context,assignment,expectedRevision,planRef});
  if(invalidFields.length)return {...result,decision:'deny',reasons:[reason('invalid_request')],...compactInvalidFields(invalidFields)};
- const codes=new Set();let duplicate=false,anchorHome;
+ const codes=new Set();let duplicate=false,cooperativeAssignmentMissing=false,anchorHome;
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  try{anchorHome=await locateAnchorHome({host,homes});}
  catch{result.reasons=[reason('activation_unverified')];return result;}
@@ -455,9 +455,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    if(status==='ok'||status==='pending')continue;
    codes.add(['not_committed','staged','working_tree_changed'].includes(status)?'plan_documents_uncommitted':'plan_documents_unverified');
   }
-  if(!codes.size&&!await hasPreparedCooperativeAssignment(target,context.workflowId,assignment)){
-   result.reasons=[reason('cooperative_assignment_missing')];return result;
-  }
+  cooperativeAssignmentMissing=!codes.size&&!await hasPreparedCooperativeAssignment(target,context.workflowId,assignment);
  }
  try{
   const reservedGate=await withRoutingLock(anchorHome,async()=>{
@@ -521,7 +519,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
     for(const code of bridgeGateReasons({platform:requested.platform,role,hostPlatform:host,policy}))codes.add(code);
    }
    result.reasons=[...codes].map(reason);
-   if(codes.size){result.decision=duplicate?'deny':'hold';return;}
+   if(codes.size||cooperativeAssignmentMissing){result.decision=duplicate?'deny':'hold';return;}
    const claims=initialClaims(route,policy,requested),iso=new Date(now).toISOString(),dispatchId=crypto.randomUUID();
    let gate=null;
    if(planRef?.form==='documents'){
@@ -548,6 +546,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
   }
   const residual=residualOf(error);if(residual)result.residualPaths=[...(result.residualPaths??[]),...residual];
  }
+ if(cooperativeAssignmentMissing)result.reasons.unshift(reason('cooperative_assignment_missing'));
  return result;
 }
 

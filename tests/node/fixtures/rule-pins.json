@@ -14042,7 +14042,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A native host service ends no later than its dispatch's role time limit (`timeoutMinutes`).",
+      "text": "ARC configures a native host service to stop after its dispatch's `timeoutMinutes`, measured from service startup by `start-host-service`.",
       "origin": [
         "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
       ]

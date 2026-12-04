@@ -470,7 +470,7 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 
 **Native Playwright Chromium**
 
-1. Run `prepare-dispatch` with `toolAccess.services` set to `["browser-playwright-chromium"]` and all other access fields empty or `null`.
+1. Run `prepare-dispatch` with `toolAccess.services` set to `["browser-playwright-chromium"]`, `toolAccess.network` set to `null`, and `domains`, `unixSockets`, `paths`, and `envPresets` each set to `[]`.
 2. After `allow`, call `start-host-service` with `hostPlatform`, `executionEnvironment`, and `dispatchId` on stdin. Once a call attempts to start the service, further calls for that dispatch return `deny`. A `hold` before a start attempt can be retried after resolving its cause. Close a failed dispatch with `cancel` or `observe` `failed`, then prepare a new one.
 3. Create the native Tester and include `servicesFile`, `client`, `evidenceDir`, and the localhost URL to verify in its brief.
 4. Record `observe` `started` with `dispatchId` and `nativeAgentId`.

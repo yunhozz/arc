@@ -141,6 +141,40 @@ test('T9 documented plan holds without cooperative workflow state', async t => {
   await assert.rejects(fs.stat(path.join(repo.f.cwd, '.git', 'arc', 'workflows')), {code: 'ENOENT'});
 });
 
+test('missing cooperative assignment is reported with a busy routing lock', async t => {
+  const repo = await planFixture(t);
+  await repo.commit(planBytes);
+  const lock = await writeForeignLock(repo.f);
+
+  const result = await repo.dispatch(planRef(), {policy: policyWith({lockRetryMs: 0})});
+
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result).sort(), ['activation_unverified', 'cooperative_assignment_missing']);
+  assert.deepEqual(result.residualPaths, [lock]);
+  assert.equal(await leaseCount(repo.f), 0);
+});
+
+test('missing cooperative assignment is reported with capacity and duplicate decisions', async t => {
+  const repo = await planFixture(t);
+  await repo.commit(planBytes);
+  const leases = [];
+  for (let index = 0; index < 5; index += 1) {
+    leases.push(await capacityLease(repo.f, `running-${index}`, {state: 'running', updatedAt: capacityTime(index)}));
+  }
+
+  const held = await repo.dispatch(planRef(), {now: capacityNow});
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(codes(held).sort(), ['capacity_exhausted', 'cooperative_assignment_missing']);
+  assert.equal(held.blockingDispatches.total, 5);
+
+  const duplicate = await prepare(repo.f, request('arc_implementer', {
+    planRef: planRef(), requestId: leases[0].requestId,
+  }), {now: capacityNow});
+  assert.equal(duplicate.decision, 'deny');
+  assert.deepEqual(codes(duplicate).sort(), ['capacity_exhausted', 'cooperative_assignment_missing', 'duplicate_dispatch']);
+  assert.equal(await leaseCount(repo.f), 5);
+});
+
 test('T9 documented plan requires this workflow, task and path set', async t => {
   const repo = await planFixture(t, {combinedDocs: true});
   await repo.commit(planBytes);

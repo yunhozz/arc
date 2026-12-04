@@ -5,7 +5,7 @@ import {hostDirFor, hostServicePreflight, startHostService, writeServicesFile} f
 import {runtimeRegistryOf} from './platform-registry.mjs';
 import {DEFAULT_POLICY, reason} from './role-dispatch-policy.mjs';
 import {dispatchDirectory, readLease, writeLease} from './role-dispatch-store.mjs';
-import {classifyRoutingError, invalidRoutingRequest, locateAnchorHome, resolveRuntimeHomes, withRoutingLock} from './role-routing.mjs';
+import {classifyRoutingError, invalidRoutingRequest, locateAnchorHome, residualOf, resolveRuntimeHomes, withRoutingLock} from './role-routing.mjs';
 import {processStartTime, reapHostServicesAt, writeHostServicesSnapshot} from './role-supervisor.mjs';
 import {createScratch, hasRetainedCleanup, nativeScratchFor, protectedWriteOverlap, removeScratch, resolveForbidden, toolAccessReasons} from './tool-access.mjs';
 
@@ -38,6 +38,7 @@ export function shapeStartHostServiceResult(base) {
     ...(base.decision === 'deny' && base.invalidFields ? {invalidFields: base.invalidFields} : {}),
     ...(base.decision === 'hold' && base.reasons?.[0]?.code === 'execution_failed' &&
       ['ok', 'warning'].includes(base.cleanup) ? {cleanup: base.cleanup} : {}),
+    ...(base.decision === 'hold' && base.residualPaths ? {residualPaths: base.residualPaths} : {}),
   };
 }
 
@@ -100,7 +101,7 @@ async function readEndpoint(scratch, uid) {
   return null;
 }
 
-export async function stopNativeHostServices(anchorHome, lease, {graceMs = DEFAULT_POLICY.cancelGraceMs, io = {}} = {}) {
+export async function stopNativeHostServices(anchorHome, lease, {graceMs = DEFAULT_POLICY.cancelGraceMs, io = {}, pendingPgid} = {}) {
   const artifactDir = nativeRecordDirectory(anchorHome, lease.dispatchId);
   const scratch = nativeScratchFor(lease.dispatchId);
   const uid = io.uid ?? process.geteuid();
@@ -119,7 +120,7 @@ export async function stopNativeHostServices(anchorHome, lease, {graceMs = DEFAU
   const endpoint = await readEndpoint(scratch, uid);
   let recovery;
   try {
-    recovery = await (io.reap ?? reapHostServicesAt)({artifactDir, lease, scratch, scratchParent: null, anchorHome, graceMs});
+    recovery = await (io.reap ?? reapHostServicesAt)({artifactDir, lease, scratch, scratchParent: null, anchorHome, graceMs, pendingPgid});
   } catch {
     recovery = {cleanup: 'warning', evidence: null};
   }
@@ -185,7 +186,7 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
       await createRecordDirectory(artifactDir, uid);
       const quarantine = {artifactDir, fallbackDir: dispatchDirectory(anchorHome), quarantineKey: `${dispatchId}-0`};
       const maxLifetimeMs = lease.timeoutMinutes * 60000;
-      let scratchIdentity, hostDirIdentity, hostDirCreated = false, snapshotWritten = false, started;
+      let scratchIdentity, hostDirIdentity, hostDirCreated = false, snapshotWritten = false, started, pendingPgid;
 
       try {
         if (!Number.isSafeInteger(maxLifetimeMs) || maxLifetimeMs <= 0 || maxLifetimeMs > MAX_LIFETIME_MS) {
@@ -205,11 +206,14 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
         started = await (io.start ?? startHostService)({
           id: SERVICE, dispatchId, userHome, timeoutMs: policy.probeTimeoutMs, persist: {maxLifetimeMs},
           onSpawn(pid) {
+            if (!Number.isInteger(pid) || pid <= 1) throw Error('Host service process identity unavailable');
+            pendingPgid = pid;
             const startTime = (io.processStartTime ?? processStartTime)(pid);
-            if (!Number.isInteger(pid) || pid <= 1 || !startTime) throw Error('Host service process identity unavailable');
+            if (!startTime) throw Error('Host service process identity unavailable');
             snapshot.services.push({id: SERVICE, pid, pgid: pid, startTime});
             snapshot.pending = null;
             writeHostServicesSnapshot(artifactDir, snapshot);
+            pendingPgid = undefined;
           },
         });
         if (snapshot.pending !== null) throw Error('Host service process identity was not recorded');
@@ -217,7 +221,7 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
       } catch {
         let cleanup;
         if (snapshotWritten) {
-          const stopped = await stopNativeHostServices(anchorHome, lease, {io, graceMs: policy.cancelGraceMs});
+          const stopped = await stopNativeHostServices(anchorHome, lease, {io, graceMs: policy.cancelGraceMs, pendingPgid});
           cleanup = stopped?.hostServiceRecovery ?? 'ok';
         } else {
           cleanup = await cleanupBeforeSnapshot({scratch, scratchIdentity, hostDir, hostDirCreated, hostDirIdentity, quarantine});
@@ -238,6 +242,14 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
         artifactDir, maxLifetimeMs, toolAccess: {conditions}, reasons: []});
     }, {retryMs: policy.lockRetryMs});
   } catch (error) {
+    if (error?.code === 'ARC_ROUTING_LOCK_RELEASE' && !error.failure && error.value?.decision === 'allow') {
+      const unverified = reason('activation_unverified');
+      return hold('activation_unverified', {
+        reasons: [{...unverified, releaseCondition: unverified.releaseCondition +
+          ` Host services for dispatch ${error.value.dispatchId} were started; close them with a terminal \`observe\` event or \`cancel\`.`}],
+        residualPaths: residualOf(error),
+      });
+    }
     return hold(classifyRoutingError(error));
   }
 }
