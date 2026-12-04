@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {PassThrough} from 'node:stream';
 import test from 'node:test';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {TOOL_ACCESS_SERVICES} from '../../lib/runtime/tool-access.mjs';
 
 const moduleUrl = new URL('../../lib/runtime/host-service.mjs', import.meta.url);
@@ -362,15 +363,17 @@ async function playwrightFixture(t, {respond = child => child.stdout.write(ready
   const dir = path.join(hostDir, playwright);
   const child = Object.assign(new EventEmitter(), {
     pid: 12345, stdout: new PassThrough(), exitCode: null, signalCode: null,
+    unref: t.mock.fn(),
   });
+  const destroy = t.mock.method(child.stdout, 'destroy');
   t.after(() => child.stdout.destroy());
   const signals = [];
   const spawn = t.mock.fn(() => {
     setImmediate(() => respond(child));
     return child;
   });
-  const start = (timeoutMs = 2000, home = userHome) => startHostService({
-    id: playwright, dispatchId, userHome: home, timeoutMs,
+  const start = (timeoutMs = 2000, home = userHome, persist = null) => startHostService({
+    id: playwright, dispatchId, userHome: home, timeoutMs, persist,
     io: {
       resolveGlobalPlaywright: () => ({root, name, version: playwrightEndpoint.version}),
       spawn,
@@ -385,11 +388,11 @@ async function playwrightFixture(t, {respond = child => child.stdout.write(ready
       },
     },
   });
-  return {start, hostDir, dir, spawn, signals, pid: child.pid, root, name, userHome};
+  return {start, hostDir, dir, spawn, signals, pid: child.pid, root, name, userHome, child, destroy};
 }
 
-test('chromium start spawns the sandboxed launcher and returns the first-line endpoint', async t => {
-  const {start, hostDir, dir, spawn, root, name} = await playwrightFixture(t, {respond(child) {
+test('without persist the playwright spawn arguments and listeners are unchanged', async t => {
+  const {start, hostDir, dir, spawn, root, name, child, destroy} = await playwrightFixture(t, {respond(child) {
     child.stdout.write(readyLine.slice(0, 10));
     child.stdout.write(readyLine.slice(10) + 'ignored second line\n');
   }});
@@ -403,10 +406,83 @@ test('chromium start spawns the sandboxed launcher and returns the first-line en
     ], {cwd: hostDir, detached: true, stdio: ['ignore', 'pipe', 'ignore'], shell: false,
       env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'PLAYWRIGHT_BROWSERS_PATH')),
     }]]);
+    assert.equal(child.listenerCount('exit'), 1);
+    assert.equal(child.listenerCount('error'), 1);
+    assert.equal(destroy.mock.callCount(), 0);
+    assert.equal(child.unref.mock.callCount(), 0);
     for (const file of [launcher, profile]) assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   } finally {
     await record.stop();
   }
+});
+
+test('persist detaches the playwright child after the endpoint', async t => {
+  const {start, spawn, child, destroy} = await playwrightFixture(t);
+  child.unref.mock.mockImplementation(() => {
+    assert.equal(destroy.mock.callCount(), 1);
+    assert.equal(child.listenerCount('exit'), 0);
+    assert.equal(child.listenerCount('error'), 0);
+    for (const event of ['data', 'end', 'error']) assert.equal(child.stdout.listenerCount(event), 0);
+  });
+  const record = await start(2000, undefined, {maxLifetimeMs: 1200000});
+  try {
+    assert.equal(spawn.mock.calls[0].arguments[1].at(-1), '1200000');
+    assert.equal(child.unref.mock.callCount(), 1);
+  } finally {
+    await record.stop();
+  }
+});
+
+test('persist is refused for cdp without spawning', async t => {
+  const {hostDirFor, startHostService} = await hostService();
+  const dispatchId = randomUUID();
+  const hostDir = hostDirFor(dispatchId);
+  const userHome = await scratchDir(t);
+  await fs.mkdir(hostDir, {mode: 0o700});
+  t.after(() => fs.rm(hostDir, {recursive: true, force: true}));
+  const spawn = t.mock.fn(() => { throw Error('unexpected spawn'); });
+  await assert.rejects(startHostService({id: cdp, dispatchId, userHome, persist: {maxLifetimeMs: 100}, io: {spawn}}),
+    startupFailure);
+  assert.equal(spawn.mock.callCount(), 0);
+  assert.deepEqual(await fs.readdir(hostDir), []);
+});
+
+test('persist requires a positive safe integer lifetime', async t => {
+  const {start, hostDir, spawn} = await playwrightFixture(t);
+  for (const persist of [{}, {maxLifetimeMs: 0}, {maxLifetimeMs: -1}, {maxLifetimeMs: 1.5},
+    {maxLifetimeMs: '100'}, {maxLifetimeMs: Number.MAX_SAFE_INTEGER + 1}]) {
+    await assert.rejects(start(2000, undefined, persist), startupFailure);
+  }
+  assert.equal(spawn.mock.callCount(), 0);
+  assert.deepEqual(await fs.readdir(hostDir), []);
+});
+
+test('persist rejects a lifetime above the timer limit before spawning', async t => {
+  const {start, hostDir, spawn} = await playwrightFixture(t);
+  await assert.rejects(start(2000, undefined, {maxLifetimeMs: 2147483648}).then(record => record.stop()), startupFailure);
+  assert.equal(spawn.mock.callCount(), 0);
+  assert.deepEqual(await fs.readdir(hostDir), []);
+});
+
+test('playwright start returns the client package path and name', async t => {
+  const {start, root} = await playwrightFixture(t);
+  const record = await start();
+  try {
+    assert.deepEqual(record.client, {packageJson: path.join(root, 'playwright', 'package.json'), name: 'playwright'});
+  } finally {
+    await record.stop();
+  }
+});
+
+test('services file adds client only to playwright entries', async t => {
+  const {writeServicesFile} = await hostService();
+  const scratch = await scratchDir(t);
+  const client = {packageJson: path.join(scratch, 'playwright', 'package.json'), name: 'playwright'};
+  await writeServicesFile(scratch, [{id: cdp, endpoint}, {id: playwright, endpoint: playwrightEndpoint, client}]);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(scratch, 'services.json'), 'utf8')), {
+    [cdp]: endpoint,
+    [playwright]: {...playwrightEndpoint, client},
+  });
 });
 
 test('chromium start allows only the real Node executable when it is inside home', async t => {
@@ -516,4 +592,119 @@ test('launcher source imports only node builtins and the global package', async 
   assert.doesNotMatch(source, /\bimport\s*\(|['"]\.\.?\//);
   assert.match(source, /createRequire\(path\.join\(root, name, (['"])package\.json\1\)\)/);
   assert.match(source, /\.chromium\.launchServer\(/);
+});
+
+async function launchPlaywrightFixture(t, lifetimeArgs = [], {ipc = false, reportTimer = false} = {}) {
+  const {PLAYWRIGHT_LAUNCHER_SOURCE} = await hostService();
+  const dir = await scratchDir(t);
+  const root = path.join(dir, 'node_modules');
+  const packageDir = path.join(root, 'playwright');
+  const closeFile = path.join(dir, 'closed');
+  const launcher = path.join(dir, 'launch.mjs');
+  await fs.mkdir(packageDir, {recursive: true});
+  await fs.writeFile(path.join(packageDir, 'package.json'), JSON.stringify({version: '1.65.2'}));
+  await fs.writeFile(path.join(packageDir, 'index.js'), `
+const {appendFileSync} = require('node:fs');
+const {setTimeout: sleep} = require('node:timers/promises');
+${reportTimer ? `const schedule = globalThis.setTimeout;
+globalThis.setTimeout = (callback, delay, ...args) => {
+  const timer = schedule(callback, delay, ...args);
+  process.stderr.write(String(delay) + '\\n');
+  return timer;
+};` : ''}
+exports.chromium = {async launchServer() {
+  const handle = setInterval(() => {}, 1000);
+  if (process.send) process.once('message', () => {
+    process.stdout.emit('error', Object.assign(Error('closed stdout'), {code: 'EPIPE'}));
+  });
+  return {
+    wsEndpoint() { return 'ws://127.0.0.1:1/x'; },
+    async close() {
+      appendFileSync(process.env.ARC_TEST_CLOSE_FILE, 'c');
+      await sleep(200);
+      clearInterval(handle);
+    },
+  };
+}};
+`);
+  await fs.writeFile(launcher, PLAYWRIGHT_LAUNCHER_SOURCE);
+  const child = spawn(process.execPath, [launcher, root, 'playwright', 'chromium', dir, ...lifetimeArgs], {
+    env: {...process.env, ARC_TEST_CLOSE_FILE: closeFile},
+    stdio: ipc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+  });
+  const reaped = once(child, 'exit');
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await reaped;
+  });
+  return {child, closeFile, exit: () => child.exitCode !== null || child.signalCode !== null
+    ? reaped : once(child, 'exit', {signal: AbortSignal.timeout(5000)})};
+}
+
+test('launcher exits 0 after maxLifetimeMs', async t => {
+  const {closeFile, exit} = await launchPlaywrightFixture(t, ['200']);
+  assert.deepEqual(await exit(), [0, null]);
+  assert.equal(await fs.readFile(closeFile, 'utf8'), 'c');
+});
+
+test('launcher rejects a malformed lifetime with exit 2', async t => {
+  for (const lifetime of ['-1', '1.5', '12345678901', 'abc']) {
+    await t.test(lifetime, async t => {
+      const {child, closeFile, exit} = await launchPlaywrightFixture(t, [lifetime]);
+      child.stdout.once('data', () => child.kill('SIGTERM'));
+      assert.deepEqual(await exit(), [2, null]);
+      await assert.rejects(fs.access(closeFile), {code: 'ENOENT'});
+    });
+  }
+});
+
+test('launcher rejects a lifetime above the timer limit without closing a server', async t => {
+  const {child, closeFile, exit} = await launchPlaywrightFixture(t, ['2147483648']);
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  assert.deepEqual(await exit(), [2, null], stderr);
+  await assert.rejects(fs.access(closeFile), {code: 'ENOENT'});
+});
+
+test('launcher registers a timer at the lifetime limit', async t => {
+  const {child, exit} = await launchPlaywrightFixture(t, ['2147483647'], {reportTimer: true});
+  const [delay] = await once(child.stderr, 'data', {signal: AbortSignal.timeout(5000)});
+  assert.equal(delay.toString(), '2147483647\n');
+  const exited = exit();
+  child.kill('SIGTERM');
+  assert.deepEqual(await exited, [0, null]);
+});
+
+test('launcher survives a closed stdout pipe', async t => {
+  const {child, exit} = await launchPlaywrightFixture(t, [], {ipc: true});
+  await once(child.stdout, 'data');
+  child.stdout.destroy();
+  child.send('report EPIPE');
+  await sleep(300);
+  assert.equal(child.exitCode, null);
+  const exited = exit();
+  child.kill('SIGTERM');
+  assert.deepEqual(await exited, [0, null]);
+});
+
+test('launcher closes once when the timer and a signal overlap', async t => {
+  const {child, closeFile, exit} = await launchPlaywrightFixture(t, ['100']);
+  await once(child.stdout, 'data');
+  await sleep(120);
+  assert.equal(await fs.readFile(closeFile, 'utf8'), 'c');
+  const exited = exit();
+  child.kill('SIGTERM');
+  assert.deepEqual(await exited, [0, null]);
+  assert.equal(await fs.readFile(closeFile, 'utf8'), 'c');
+});
+
+test('launcher without a lifetime argument runs until SIGTERM', async t => {
+  const {child, closeFile, exit} = await launchPlaywrightFixture(t);
+  await once(child.stdout, 'data');
+  await sleep(500);
+  assert.equal(child.exitCode, null);
+  const exited = exit();
+  child.kill('SIGTERM');
+  assert.deepEqual(await exited, [0, null]);
+  assert.equal(await fs.readFile(closeFile, 'utf8'), 'c');
 });

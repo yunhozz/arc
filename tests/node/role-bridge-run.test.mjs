@@ -1156,11 +1156,14 @@ test('scratch exists during the child and is removed after completion', async t 
 });
 
 async function serviceDispatch(t, {startFails = false, cleanupFails = false, startTimeUnavailable = false,
-  snapshotWriteFails = false, quarantineFailure = null, replacedHostDir = false, fakeServices = [], failedService} = {}) {
+  snapshotWriteFails = false, quarantineFailure = null, replacedHostDir = false, fakeServices = [], failedService,
+  chromiumOnly = false} = {}) {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
-  const service = 'browser-cdp';
-  const endpoint = {port: 41999, url: 'http://127.0.0.1:41999'};
-  const {PLAYWRIGHT_MEASURED_VERSION, PLAYWRIGHT_CHROMIUM_EXECUTABLE} = await import('../../lib/runtime/host-service.mjs');
+  const service = chromiumOnly ? 'browser-playwright-chromium' : 'browser-cdp';
+  const {PLAYWRIGHT_MEASURED_VERSION, PLAYWRIGHT_CHROMIUM_EXECUTABLE, PLAYWRIGHT_BROWSERS_DIR} =
+    await import('../../lib/runtime/host-service.mjs');
+  const endpoint = chromiumOnly ? {wsEndpoint: 'ws://127.0.0.1:41999/test', version: PLAYWRIGHT_MEASURED_VERSION}
+    : {port: 41999, url: 'http://127.0.0.1:41999'};
   const access = fs.access;
   t.mock.method(fs, 'access', (filename, ...args) => {
     if (filename === '/usr/bin/sandbox-exec' || filename === '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ||
@@ -1168,16 +1171,20 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
     return access(filename, ...args);
   });
   let policy = policyWith();
-  if (fakeServices.length) {
+  const globalRoot = path.join(f.base, 'global-modules');
+  if (chromiumOnly || fakeServices.length) {
     const toolAccessGates = {...scratchApi.TOOL_ACCESS_GATES};
-    for (const id of fakeServices) {
+    for (const id of chromiumOnly ? [service] : fakeServices) {
       const mechanism = `service.${id}`;
       toolAccessGates[mechanism] = {...toolAccessGates[mechanism], codex: 'conditional'};
     }
     policy = policyWith({toolAccessGates});
-    const globalRoot = path.join(f.base, 'global-modules');
     await fs.mkdir(path.join(globalRoot, 'playwright'), {recursive: true});
     await fs.writeFile(path.join(globalRoot, 'playwright', 'package.json'), JSON.stringify({version: PLAYWRIGHT_MEASURED_VERSION}));
+    if (chromiumOnly) {
+      await fs.mkdir(path.dirname(path.join(f.userHome, PLAYWRIGHT_BROWSERS_DIR, PLAYWRIGHT_CHROMIUM_EXECUTABLE)),
+        {recursive: true});
+    }
     const spawnSync = childProcess.spawnSync;
     t.mock.method(childProcess, 'spawnSync', (command, args, options) =>
       command === 'npm' && args.join(' ') === 'root -g'
@@ -1249,6 +1256,11 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
     spawn(_executable, args, options) {
       events.push('start service');
       if (startFails) throw Error('fixture start failure');
+      if (chromiumOnly) {
+        const script = "console.log(process.argv[1]); setInterval(() => {}, 1000);";
+        serviceProcess = spawn(process.execPath, ['-e', script, JSON.stringify(endpoint)], options);
+        return serviceProcess;
+      }
       const dirArg = args.find(arg => arg.startsWith('--user-data-dir='));
       const portFile = path.join(dirArg.slice('--user-data-dir='.length), 'DevToolsActivePort');
       const script = "require('node:fs').writeFileSync(process.argv[1], '41999\\n'); setInterval(() => {}, 1000);";
@@ -1275,9 +1287,11 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
       }};
     };
   }
+  let servicesFile;
   const afterSpawn = async () => {
     events.push('spawn CLI');
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(scratch, 'services.json'), 'utf8')), endpoints);
+    servicesFile = JSON.parse(await fs.readFile(path.join(scratch, 'services.json'), 'utf8'));
+    if (!chromiumOnly) assert.deepEqual(servicesFile, endpoints);
   };
   if (snapshotWriteFails) {
     const writeFileSync = fsSync.writeFileSync;
@@ -1307,7 +1321,7 @@ if (option !== '-o' || field !== 'lstart=' || selector !== '-p' || !/^[1-9][0-9]
   const supervise = () => withPath(psPath, runServiceSupervisor);
   await supervise();
   return {f, dispatchId, scratch, hostDir, endpoint, events, quarantines, treeDeletes, serviceProcess, supervise, policy, replacement,
-    record: await recordOf(f, dispatchId)};
+    record: await recordOf(f, dispatchId), servicesFile};
 }
 
 test('normal cleanup quarantines scratch and hostDir and refuses unsafe recursive deletion', async t => {
@@ -1395,6 +1409,15 @@ test('services start before spawn and stop before scratch removal', async t => {
   assert.deepEqual(record.toolAccess.hostServices, [{id: 'browser-cdp', started: true, endpoint, cleanup: 'ok'}]);
   await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});
+});
+
+test('bridge chromium services.json carries client while record.json hostServices keep their keys', async t => {
+  const {f, endpoint, record, servicesFile} = await serviceDispatch(t, {chromiumOnly: true});
+  assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+  assert.deepEqual(servicesFile, {'browser-playwright-chromium': {...endpoint, client: {
+    packageJson: path.join(f.base, 'global-modules', 'playwright', 'package.json'), name: 'playwright',
+  }}});
+  assert.deepEqual(Object.keys(record.toolAccess.hostServices[0]).sort(), ['cleanup', 'endpoint', 'id', 'started']);
 });
 
 test('service start failure is execution_failed without spawn', async t => {

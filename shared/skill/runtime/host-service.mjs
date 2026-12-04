@@ -21,10 +21,13 @@ export const PLAYWRIGHT_MEASURED_VERSION = '1.65.2';
 export const PLAYWRIGHT_BROWSERS_DIR = 'Library/Caches/ms-playwright';
 export const PLAYWRIGHT_CHROMIUM_BUNDLES = Object.freeze(['chromium_headless_shell-1255']);
 export const PLAYWRIGHT_CHROMIUM_EXECUTABLE = 'chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const MAX_TIMER_DELAY_MS = 2147483647;
 export const PLAYWRIGHT_LAUNCHER_SOURCE = `import {createRequire} from "node:module";
 import path from "node:path";
-const [root, name, browser] = process.argv.slice(2);
+const [root, name, browser, dir, lifetime = "0"] = process.argv.slice(2);
 if (browser !== "chromium") process.exit(2);
+const maxLifetimeMs = Number(lifetime);
+if (!/^\\d{1,10}$/.test(lifetime) || maxLifetimeMs > ${MAX_TIMER_DELAY_MS}) process.exit(2);
 const load = createRequire(path.join(root, name, "package.json"));
 const playwright = load(name);
 const server = await playwright.chromium.launchServer({
@@ -32,8 +35,15 @@ const server = await playwright.chromium.launchServer({
   proxy: {server: "127.0.0.1:9", bypass: "127.0.0.1,localhost"},
 });
 const version = load(path.join(root, name, "package.json")).version;
+process.stdout.on("error", () => {});
 process.stdout.write(JSON.stringify({wsEndpoint: server.wsEndpoint(), version}) + "\\n");
-const close = async () => { try { await server.close(); } finally { process.exit(0); } };
+let closing = false;
+const close = async () => {
+  if (closing) return;
+  closing = true;
+  try { await server.close(); } finally { process.exit(0); }
+};
+if (maxLifetimeMs > 0) setTimeout(close, maxLifetimeMs);
 process.on("SIGTERM", close);
 process.on("SIGINT", close);
 `;
@@ -208,10 +218,13 @@ function waitForPlaywrightEndpoint(child, timeoutMs) {
   });
 }
 
-export async function startHostService({id, dispatchId, userHome, timeoutMs = PROBE_TIMEOUT_MS, onSpawn, io = {}}) {
+export async function startHostService({id, dispatchId, userHome, timeoutMs = PROBE_TIMEOUT_MS, onSpawn, persist = null, io = {}}) {
   const {kind, browser} = HOST_SERVICES[id] ?? {};
   // Chromium is the only Playwright engine with a measured isolation profile.
   if (kind !== 'cdp' && !(kind === 'playwright' && browser === 'chromium')) throw startFailed();
+  const maxLifetimeMs = persist?.maxLifetimeMs;
+  if (persist !== null && (kind !== 'playwright' || !Number.isSafeInteger(maxLifetimeMs) ||
+      maxLifetimeMs <= 0 || maxLifetimeMs > MAX_TIMER_DELAY_MS)) throw startFailed();
   const hostDir = hostDirFor(dispatchId);
   const dir = path.join(hostDir, id);
   const spawn = io.spawn ?? childProcess.spawn;
@@ -246,11 +259,12 @@ export async function startHostService({id, dispatchId, userHome, timeoutMs = PR
     created = true;
     const options = {cwd: hostDir, detached: true, stdio: 'ignore', shell: false};
     const fileOptions = {flag: 'wx', mode: 0o600};
-    let dataDir;
+    let dataDir, client;
     if (kind === 'playwright') {
       const playwright = (io.resolveGlobalPlaywright ?? resolveGlobalPlaywright)();
       if (!playwright) throw startFailed();
       const {root, name} = playwright;
+      client = {packageJson: path.join(root, name, 'package.json'), name};
       const launcher = path.join(dir, 'launch.mjs'), profile = path.join(dir, 'chromium.sb');
       const bundleDirs = PLAYWRIGHT_CHROMIUM_BUNDLES.map(bundle => path.join(userHome, PLAYWRIGHT_BROWSERS_DIR, bundle));
       bundleDirs.push(path.join(root, name));
@@ -260,8 +274,9 @@ export async function startHostService({id, dispatchId, userHome, timeoutMs = PR
       delete env.PLAYWRIGHT_BROWSERS_PATH;
       await fsp.writeFile(launcher, PLAYWRIGHT_LAUNCHER_SOURCE, fileOptions);
       await fsp.writeFile(profile, renderSandboxProfile({kind, browser, userHome, dataDir: dir, bundleDirs, readFiles}), fileOptions);
-      child = spawn(SANDBOX_EXEC, ['-f', profile, execPath, launcher, root, name, browser, dir],
-        {...options, stdio: ['ignore', 'pipe', 'ignore'], env});
+      const args = ['-f', profile, execPath, launcher, root, name, browser, dir];
+      if (persist !== null) args.push(String(maxLifetimeMs));
+      child = spawn(SANDBOX_EXEC, args, {...options, stdio: ['ignore', 'pipe', 'ignore'], env});
     } else {
       dataDir = path.join(dir, 'udd');
       const profile = path.join(dir, 'chrome.sb');
@@ -281,7 +296,13 @@ export async function startHostService({id, dispatchId, userHome, timeoutMs = PR
     if (child.pid) onSpawn?.(child.pid);
     if (kind === 'playwright') {
       const endpoint = await waitForPlaywrightEndpoint(child, timeoutMs);
-      return {id, started: true, endpoint, stop};
+      if (persist !== null) {
+        child.stdout.destroy();
+        child.off('exit', markExited);
+        child.off('error', markExited);
+        child.unref();
+      }
+      return {id, started: true, endpoint, client, stop};
     }
     const port = await waitForCdpPort(dataDir, timeoutMs, () => exited, wait);
     return {id, started: true, endpoint: {port, url: `http://127.0.0.1:${port}`}, stop};
@@ -292,6 +313,8 @@ export async function startHostService({id, dispatchId, userHome, timeoutMs = PR
 }
 
 export async function writeServicesFile(scratch, records) {
-  const endpoints = Object.fromEntries(records.map(({id, endpoint}) => [id, endpoint]));
+  const endpoints = Object.fromEntries(records.map(({id, endpoint, client}) => [
+    id, client ? {...endpoint, client} : endpoint,
+  ]));
   await fsp.writeFile(path.join(scratch, 'services.json'), JSON.stringify(endpoints) + '\n', {flag: 'wx', mode: 0o600});
 }

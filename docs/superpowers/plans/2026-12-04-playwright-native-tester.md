@@ -338,7 +338,7 @@ export async function writeServicesFile(scratch, records)
 
 **단계:**
 
-- [ ] **1 (RED, host-service 가짜 spawn):** 새 테스트를 추가한다.
+- [x] **1 (RED, host-service 가짜 spawn):** 새 테스트를 추가한다.
   - `persist detaches the playwright child after the endpoint`: 다음을 단언한다.
     - `stdout.destroy` 1회 호출
     - `unref` 1회 호출
@@ -348,7 +348,7 @@ export async function writeServicesFile(scratch, records)
   - `persist is refused for cdp without spawning`: spawn 호출 0회, reject.
   - `playwright start returns the client package path and name`: `client`가 `{packageJson: path.join(root,'playwright','package.json'), name:'playwright'}`와 deepEqual.
   - `services file adds client only to playwright entries`: cdp 항목은 `{port,url}` 그대로다. chromium 항목은 `{wsEndpoint, version, client}`다.
-- [ ] **2 (RED, launcher 실제 node 실행):** `host-service.test.mjs`에 테스트를 추가한다.
+- [x] **2 (RED, launcher 실제 node 실행):** `host-service.test.mjs`에 테스트를 추가한다.
   - 준비: 임시 root에 가짜 `playwright/package.json`(`version:'1.65.2'`)과 `index.js`를 만든다. `index.js`의 `chromium.launchServer`는 `{wsEndpoint(){return 'ws://127.0.0.1:1/x'}, close}`를 반환한다. `close`는 환경 변수로 받은 파일에 `c`를 덧붙이고 200ms 기다린다.
   - 실행: `PLAYWRIGHT_LAUNCHER_SOURCE`를 임시 파일로 쓰고 `process.execPath`로 실행한다.
   - 테스트 목록:
@@ -357,15 +357,15 @@ export async function writeServicesFile(scratch, records)
     - `launcher survives a closed stdout pipe`: 첫 줄을 읽고 stdout을 destroy한다. 300ms 뒤 `exitCode === null`이다. SIGTERM 뒤 exit 0이다.
     - `launcher closes once when the timer and a signal overlap`: 인자 `100`이고 120ms에 SIGTERM을 보낸다. close 파일이 `'c'`이고 exit 0이다.
     - `launcher without a lifetime argument runs until SIGTERM`: 500ms 뒤 살아 있고, SIGTERM 뒤 exit 0이다.
-- [ ] **3 (RED, bridge 불변):** `role-bridge-run.test.mjs`의 기존 chromium 케이스(`:1268` 부근 `startHostService` 래퍼)에 `bridge chromium services.json carries client while record.json hostServices keep their keys`를 추가한다. 단언은 두 가지다.
+- [x] **3 (RED, bridge 불변):** `role-bridge-run.test.mjs`의 기존 chromium 케이스(`:1268` 부근 `startHostService` 래퍼)에 `bridge chromium services.json carries client while record.json hostServices keep their keys`를 추가한다. 단언은 두 가지다.
   - `services.json` 항목에 `client`가 있다.
   - `record.json`의 `toolAccess.hostServices[0]` 키가 정확히 `['cleanup','endpoint','id','started']`다.
-- [ ] **4:** `node --test tests/node/host-service.test.mjs`와 RT-SERIAL에서 새 테스트가 FAIL인지 확인한다.
-- [ ] **5 (GREEN):** 인터페이스와 launcher 계약대로 구현한다.
-- [ ] **6:** GEN 1–6
-- [ ] **7:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
-- [ ] **8:** fresh Tester(`mode: task`)가 AC4(단위), AC5, AC7을 판정한다.
-- [ ] **9 (HS, Orchestrator 호스트 전용, 필수):** 실제 chromium으로 분리 실행을 확인한다. scratchpad 스크립트로 한다.
+- [x] **4:** `node --test tests/node/host-service.test.mjs`와 RT-SERIAL에서 새 테스트가 FAIL인지 확인한다.
+- [x] **5 (GREEN):** 인터페이스와 launcher 계약대로 구현한다.
+- [x] **6:** GEN 1–6
+- [x] **7:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
+- [x] **8:** fresh Tester(`mode: task`)가 AC4(단위), AC5, AC7을 판정한다.
+- [x] **9 (HS, Orchestrator 호스트 전용, 필수):** 실제 chromium으로 분리 실행을 확인한다. scratchpad 스크립트로 한다.
   1. 프로세스 A가 임시 `dispatchId`의 `hostDirFor(id)`를 `0700`으로 만든다.
   2. A가 `startHostService({id:'browser-playwright-chromium', dispatchId, userHome: os.homedir(), persist:{maxLifetimeMs:120000}, onSpawn: pid => 기록})`을 호출한다. endpoint, client, pid를 출력하고 종료한다.
   3. 프로세스 B가 `createRequire(client.packageJson)(client.name).chromium.connect(wsEndpoint)`를 호출한다. `browser.version()`을 얻고 `about:blank`를 연 뒤 닫는다.
@@ -373,7 +373,7 @@ export async function writeServicesFile(scratch, records)
   5. `pgrep -f chrome-headless-shell`이 0건인지 확인하고 hostDir를 지운다.
 
   증거로 다음을 plan 진행 기록에 남긴다: A의 exit 0, B의 connect 성공과 버전, A가 종료된 뒤 B까지의 간격, 잔여 프로세스 0.
-- [ ] **10:** Orchestrator가 수용하고 커밋한다: `feat(runtime): Playwright 서비스 분리 실행과 client 기록`
+- [x] **10:** Orchestrator가 수용하고 커밋한다: `feat(runtime): Playwright 서비스 분리 실행과 client 기록`
 
 **수용 기준:**
 - AC4(단위 + HS), AC5, AC7이 충족된다.
