@@ -9,6 +9,7 @@ import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, 
 import {pathsOverlap} from './role-observe.mjs';
 import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields} from './role-routing.mjs';
 import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
+import {stopNativeHostServices} from './native-host-service.mjs';
 
 export const heldRoutingResult=(code,releaseCondition)=>({decision:'hold',routeStatus:'held',supportStatus:'unverified',route:null,executionEnvironment:null,hostPlatform:null,role:null,requested:null,authentication:null,reasons:[{code,releaseCondition}]});
 
@@ -203,8 +204,9 @@ async function recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgen
    }
    const attested={level:'operator-attested',source:'orchestrator'};
    const claims={...lease.claims,...(event==='started'?{identity:{...attested,observed:nativeAgentId}}:{terminal:{...attested,observed:event}})};
+   const stop=event==='started'?null:await stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs});
    const next=await writeLease(anchorHome,{...lease,state:rule[1],claims,nativeAgentId:nativeAgentId??lease.nativeAgentId,reasons:event==='failed'?[reason('execution_failed')]:[]},{now,runtimePlatforms});
-   result=view(next);
+   result=stop?{...view(next),toolAccess:stop}:view(next);
   },{retryMs:policy.lockRetryMs});
  }catch(error){return hold(context,dispatchId,classifyLock(error),error);}
  return result;
@@ -272,7 +274,8 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    for(const code of environmentReasons(context.executionEnvironment,policy))codes.add(code);
    for(const code of bridgeGateReasons({platform,role:lease.role,hostPlatform:context.hostPlatform,policy}))codes.add(code);
    // The dispatch itself is terminal here, so only other non-terminal leases occupy slots. The workflow total is not increased by a follow-up segment.
-   autoCancelled=autoCancelFields(await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms}));
+   autoCancelled=autoCancelFields(await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,
+    beforeCancel:lease=>lease.route==='native'?stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs}):null}));
    let limits;try{limits=readHostLimits(homes[context.hostPlatform]);}catch{codes.add('activation_unverified');}
    let blockingDispatches;
    if(limits){
@@ -343,6 +346,7 @@ export async function cancelRoleDispatch({context,dispatchId,now=Date.now(),poli
     // A native lease has no child: only a reserved one is cancelled here (under the lock); started native dispatches are closed with observe events.
     if(lease.state!=='reserved'){result=blank(context,dispatchId,'deny','invalid_request');return;}
     const claims={...lease.claims,terminal:{level:'operator-attested',source:'orchestrator',observed:'cancelled'}};
+    await stopNativeHostServices(anchorHome,lease,{graceMs});
     result=view(await writeLease(anchorHome,{...lease,state:'cancelled',claims,reasons:[]},{now,runtimePlatforms}),'allow');return;
    }
    if(TERMINAL_STATES.includes(lease.state)){result=view(lease,'allow');return;}

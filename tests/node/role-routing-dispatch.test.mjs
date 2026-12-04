@@ -919,6 +919,20 @@ test('AC16 stale reserved of other workflows are auto-cancelled before counting'
   for (const value of kept) assert.deepEqual(await readLease(f.claudeHome, value.dispatchId), value);
 });
 
+test('prepare-dispatch auto-cancel stops stale native host services', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const lease = await capacityLease(f, 'prepare-stale-native');
+  const directory = path.join(f.claudeHome, 'arc-role-dispatch-native', lease.dispatchId);
+  await fs.mkdir(directory, {recursive: true, mode: 0o700});
+  await fs.writeFile(path.join(directory, 'host-services.json'), JSON.stringify({services: [], pending: null}), {mode: 0o600});
+
+  const result = await prepare(f, request('arc_planner'), {now: capacityNow});
+  assert.deepEqual(result.autoCancelled?.map(({dispatchId}) => dispatchId), [lease.dispatchId]);
+  assert.equal((await readLease(f.claudeHome, lease.dispatchId)).state, 'cancelled');
+  assert.equal(JSON.parse(await fs.readFile(path.join(directory, 'record.json'), 'utf8')).hostServiceRecovery, 'warning');
+});
+
 test('AC16 stale reservation no longer counts as duplicate', async t => {
   const f = await createRoutingFixture(t);
   await okClis(f);

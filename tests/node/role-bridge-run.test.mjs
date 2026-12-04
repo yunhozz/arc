@@ -748,6 +748,64 @@ test('supervisor lease writes during concurrent prepare-dispatch never surface a
   assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons) + await fs.readFile(path.join(dirOf(f, first.dispatchId), 'record.json'), 'utf8').catch(() => ''));
 });
 
+async function seedTerminalPathLease(f, dispatchId, extra = {}) {
+  const timestamp = '2026-01-01T00:00:00.000Z';
+  return createLease(f.claudeHome, {
+    version: 1, dispatchId, workflowId: 'wf-1', taskId: dispatchId, requestId: `seed-${dispatchId}`,
+    role: 'arc_scouter', route: 'native', hostPlatform: 'claude', executionEnvironment: 'claude-cli',
+    revision: f.revision, profileHash: null, argsDigest: null, state: 'reserved', supervisor: null,
+    child: null, sessionId: null, timeoutMinutes: 30, claims: null, reasons: [], allowedPaths: [],
+    resultPath: null, segment: 0, nativeAgentId: null, createdAt: timestamp, updatedAt: timestamp, ...extra,
+  });
+}
+
+const nativeServiceDirectory = (f, dispatchId) => path.join(f.claudeHome, 'arc-role-dispatch-native', dispatchId);
+async function seedNativeServiceSnapshot(f, dispatchId) {
+  const directory = nativeServiceDirectory(f, dispatchId);
+  await fs.mkdir(directory, {recursive: true, mode: 0o700});
+  await fs.writeFile(path.join(directory, 'host-services.json'), JSON.stringify({services: [], pending: null}), {mode: 0o600});
+  return path.join(directory, 'record.json');
+}
+
+test('native terminal observe stops host services and returns toolAccess', async t => {
+  const f = await createRoutingFixture(t);
+  for (const event of ['completed', 'failed', 'cancelled']) {
+    await t.test(event, async () => {
+      const {dispatchId} = await seedTerminalPathLease(f, `observe-${event}`, {state: 'running', nativeAgentId: 'agent-1'});
+      const record = await seedNativeServiceSnapshot(f, dispatchId);
+      const result = await recordRoleObservation({context: f.context(), dispatchId, event, policy: policyWith()});
+      assert.equal(result.routeStatus, event);
+      assert.equal((await readLease(f.claudeHome, dispatchId)).state, event);
+      assert.equal(result.toolAccess?.hostServiceRecovery, 'warning');
+      assert.equal(JSON.parse(await fs.readFile(record, 'utf8')).hostServiceRecovery, 'warning');
+    });
+  }
+});
+
+test('native terminal event without services keeps the previous result', async t => {
+  const f = await createRoutingFixture(t);
+  const {dispatchId} = await seedTerminalPathLease(f, 'observe-no-services');
+  const result = await recordRoleObservation({context: f.context(), dispatchId, event: 'cancelled', policy: policyWith()});
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.routeStatus, 'cancelled');
+  assert.equal(Object.hasOwn(result, 'toolAccess'), false);
+  await assert.rejects(fs.stat(nativeServiceDirectory(f, dispatchId)), {code: 'ENOENT'});
+});
+
+test('resume auto-cancel stops stale native host services', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_planner: 'codex'}});
+  const bridge = await seedTerminalPathLease(f, 'resume-bridge', {
+    role: 'arc_planner', route: 'bridge', state: 'completed', sessionId: 'seed-session',
+  });
+  const native = await seedTerminalPathLease(f, 'resume-stale-native');
+  const record = await seedNativeServiceSnapshot(f, native.dispatchId);
+  const now = Date.parse(native.updatedAt) + DEFAULT_POLICY.staleReservedMs;
+  const result = await resumeRoleDispatch({context: f.context(), dispatchId: bridge.dispatchId, brief: 'continue', now, policy: policyWith()});
+  assert.deepEqual(result.autoCancelled?.map(({dispatchId}) => dispatchId), [native.dispatchId]);
+  assert.equal((await readLease(f.claudeHome, native.dispatchId)).state, 'cancelled');
+  assert.equal(JSON.parse(await fs.readFile(record, 'utf8')).hostServiceRecovery, 'warning');
+});
+
 test('native observe started→completed records operator-attested claims; invalid transitions are denied', async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex'}});
   const native = await prepare(f, 'arc_scouter');

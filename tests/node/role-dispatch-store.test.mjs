@@ -160,6 +160,33 @@ test('autoCancelStaleReserved cancels v1-v4 stale reservations and keeps version
   }
 });
 
+test('autoCancelStaleReserved calls beforeCancel before writing cancelled', async t => {
+  const home = await tmp(t);
+  const original = await createLease(home, lease('before-cancel', {route: 'native'}));
+  const now = Date.parse(original.updatedAt) + DAY;
+  const calls = [];
+  await dispatchStore.autoCancelStaleReserved(home, {now, staleMs: DAY, async beforeCancel(value) {
+    calls.push({value, saved: await readLease(home, value.dispatchId)});
+    return {state: 'failed'};
+  }});
+  assert.deepEqual(calls, [{value: original, saved: original}]);
+  assert.equal((await readLease(home, original.dispatchId)).state, 'cancelled');
+});
+
+test('autoCancelStaleReserved records cancelled when beforeCancel throws', async t => {
+  const home = await tmp(t);
+  const {dispatchId, role, route, workflowId, updatedAt} = await createLease(home, lease('throwing-cancel', {route: 'native'}));
+  const now = Date.parse(updatedAt) + DAY;
+  let called = false;
+  const result = await dispatchStore.autoCancelStaleReserved(home, {now, staleMs: DAY, beforeCancel() {
+    called = true;
+    throw new Error('Recovery unavailable');
+  }});
+  assert.equal(called, true);
+  assert.deepEqual(result, {cancelled: [{dispatchId, role, route, workflowId, updatedAt}], failed: []});
+  assert.equal((await readLease(home, dispatchId)).state, 'cancelled');
+});
+
 test('cleanupEligibleLease matches the installer rule', () => {
   const cases = [
     ['reserved', true, true], ['starting', true, false], ['running', true, false], ['unknown', true, false],

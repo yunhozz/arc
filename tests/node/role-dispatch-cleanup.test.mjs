@@ -6,6 +6,7 @@ import path from 'node:path';
 import {createRoutingFixture} from './role-fixtures.mjs';
 import {runWorkflowCommand} from '../../lib/runtime/command.mjs';
 import {createLease, dispatchDirectory, readLease, writeLease} from '../../lib/runtime/role-dispatch-store.mjs';
+import {cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
 
 const updatedAt = '2026-01-01T00:00:00.000Z';
 const input = dispatches => ({
@@ -46,6 +47,79 @@ function assertAllowed({code, json}, cleaned, skipped) {
   assert.deepEqual(json.cleaned, cleaned);
   assert.deepEqual(json.skipped, skipped);
 }
+
+async function seedServiceSnapshot(f, lease) {
+  const directory = path.join(f.claudeHome, 'arc-role-dispatch-native', lease.dispatchId);
+  await fs.mkdir(directory, {recursive: true, mode: 0o700});
+  await fs.writeFile(path.join(directory, 'host-services.json'), JSON.stringify({services: [], pending: null}), {mode: 0o600});
+  return path.join(directory, 'record.json');
+}
+
+test('native cancel of a reserved dispatch stops host services', async t => {
+  const f = await setup(t);
+  const lease = await seedLease(f, 'native-cancel', {workflowId: 'wf-1'});
+  const record = await seedServiceSnapshot(f, lease);
+  const result = await cancelRoleDispatch({context: f.context(), dispatchId: lease.dispatchId});
+  assert.equal(result.routeStatus, 'cancelled');
+  assert.equal(Object.hasOwn(result, 'toolAccess'), false);
+  assert.equal((await readLease(f.claudeHome, lease.dispatchId)).state, 'cancelled');
+  assert.equal(JSON.parse(await fs.readFile(record, 'utf8')).hostServiceRecovery, 'warning');
+});
+
+test('cleanup-dispatches stops native host services before cancelling', async t => {
+  const f = await setup(t);
+  const lease = await seedLease(f, 'native-cleanup');
+  const record = await seedServiceSnapshot(f, lease);
+  const leasePath = path.join(dispatchDirectory(f.claudeHome), `${lease.dispatchId}.json`);
+  const rename = fs.rename;
+  let recoveryAtWrite;
+  t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === leasePath) {
+      const bytes = await fs.readFile(record, 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      recoveryAtWrite = bytes && JSON.parse(bytes).hostServiceRecovery;
+    }
+    return rename(from, to);
+  });
+  assertAllowed(await cleanup(f, input([selection(lease)])), [lease.dispatchId], []);
+  assert.equal(recoveryAtWrite, 'warning');
+  assert.equal((await readLease(f.claudeHome, lease.dispatchId)).state, 'cancelled');
+});
+
+test('cleanup-dispatches recovers a native lease left after a lost stop', async t => {
+  const f = await setup(t);
+  const lease = await seedLease(f, 'native-lost-stop', {state: 'running', nativeAgentId: 'agent-1'});
+  const record = await seedServiceSnapshot(f, lease);
+  await assert.rejects(fs.stat(record), {code: 'ENOENT'});
+  assertAllowed(await cleanup(f, input([selection(lease)])), [lease.dispatchId], []);
+  assert.equal((await readLease(f.claudeHome, lease.dispatchId)).state, 'cancelled');
+  assert.equal(JSON.parse(await fs.readFile(record, 'utf8')).hostServiceRecovery, 'warning');
+});
+
+test('a second terminal path does not stop again when record.json exists', async t => {
+  const f = await setup(t);
+  const lease = await seedLease(f, 'native-retry-terminal', {workflowId: 'wf-1'});
+  const record = await seedServiceSnapshot(f, lease);
+  const leasePath = path.join(dispatchDirectory(f.claudeHome), `${lease.dispatchId}.json`);
+  const rename = fs.rename;
+  const mock = t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === leasePath) throw Object.assign(new Error('Interrupted terminal write'), {code: 'EPERM'});
+    return rename(from, to);
+  });
+  const result = await cancelRoleDispatch({context: f.context(), dispatchId: lease.dispatchId});
+  mock.mock.restore();
+  assert.equal(result.decision, 'hold');
+  assert.equal((await readLease(f.claudeHome, lease.dispatchId)).state, 'reserved');
+
+  const before = await fs.readFile(record, 'utf8');
+  await fs.utimes(record, 1767225600, 1767225600);
+  const {mtimeMs} = await fs.stat(record);
+  assertAllowed(await cleanup(f, input([selection(lease)])), [lease.dispatchId], []);
+  assert.equal(await fs.readFile(record, 'utf8'), before);
+  assert.equal((await fs.stat(record)).mtimeMs, mtimeMs);
+});
 
 test('cleanup without --workflow matches cleanup with it (AC2)', async t => {
   const f = await setup(t);

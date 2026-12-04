@@ -13,6 +13,7 @@ import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktr
 import {effectiveGrants, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
 import {planningDocumentKinds} from './schema.mjs';
+import {stopNativeHostServices} from './native-host-service.mjs';
 
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const hash=bytes=>'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex');
@@ -315,6 +316,7 @@ export async function cleanupDispatches({context,input,now=Date.now(),policy=DEF
      result.skipped.push({dispatchId,reason:'not_eligible'});
     }else{
      const terminal={level:'operator-attested',source:'runtime-cleanup',observed:'cancelled',approvalRef:input.approvalRef};
+     if(lease.route==='native')await stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs});
      await writeLease(anchorHome,{...lease,state:'cancelled',reasons:[],claims:{...lease.claims,terminal}},{now,runtimePlatforms});
      result.cleaned.push(dispatchId);
     }
@@ -466,7 +468,8 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    const capabilities=capabilityReasons({hostPlatform:host,targetPlatform:requested.platform,route,runtimePlatforms});
    if(capabilities.length){result.reasons=capabilities.map(reason);return;}
    await pruneTerminalLeases(anchorHome,{now,retentionMs:policy.leaseRetentionMs,runtimePlatforms});
-   const autoCancelled=await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms});
+   const autoCancelled=await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,
+    beforeCancel:lease=>lease.route==='native'?stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs}):null});
    Object.assign(result,autoCancelFields(autoCancelled));
    const {cli,authentication}=await authenticate(requested.platform,context,policy);
    result.authentication=authentication;

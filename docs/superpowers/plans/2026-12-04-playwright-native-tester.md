@@ -669,7 +669,7 @@ export async function autoCancelStaleReserved(codexHome, {now, staleMs, runtimeP
 
 **단계:**
 
-- [ ] **1 (RED):** 테스트를 추가한다.
+- [x] **1 (RED):** 테스트를 추가한다.
   - 공통 준비: native lease와 기록 디렉터리를 둔다. 스냅샷은 `services:[]`, `pending:null`이다. 그러면 공통 회수가 ps 없이 `warning`으로 끝나 sandbox에서도 실행된다.
   - `role-bridge-run.test.mjs`
     - `native terminal observe stops host services and returns toolAccess`: `completed`, `failed`, `cancelled` 각각에서 `record.json`이 생긴다. lease는 terminal이다. 결과의 `toolAccess.hostServiceRecovery === 'warning'`이다.
@@ -686,12 +686,12 @@ export async function autoCancelStaleReserved(codexHome, {now, staleMs, runtimeP
     - `prepare-dispatch auto-cancel stops stale native host services`
   - `resume` 경로의 auto-cancel(P-J5)
     - `resume auto-cancel stops stale native host services`: `role-bridge-run.test.mjs`
-- [ ] **2:** FAIL을 확인한다.
-- [ ] **3 (GREEN):** 인터페이스대로 연결한다.
-- [ ] **4:** CYCLE, GEN 1–6
-- [ ] **5:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
-- [ ] **6:** fresh Tester(`mode: task`)가 AC6 전체를 판정한다.
-- [ ] **7:** Orchestrator가 수용하고 커밋한다: `feat(runtime): native 종료 경로에서 호스트 서비스 회수`
+- [x] **2:** FAIL을 확인한다.
+- [x] **3 (GREEN):** 인터페이스대로 연결한다.
+- [x] **4:** CYCLE, GEN 1–6
+- [x] **5:** Implementer가 Tester 검사를 먼저 실행해 PASS를 확인한다.
+- [x] **6:** fresh Tester(`mode: task`)가 AC6 전체를 판정한다.
+- [x] **7:** Orchestrator가 수용하고 커밋한다: `feat(runtime): native 종료 경로에서 호스트 서비스 회수`
 
 **수용 기준:**
 - AC6: 모든 경로에서 회수 → 수집 → 삭제 → `record.json` → lease 순서를 지킨다. warning이어도 terminal로 쓴다. `record.json`이 있으면 다시 정리하지 않는다.
