@@ -215,6 +215,20 @@ test('Claude network settings for loopback, domains and sockets', () => {
   }));
 });
 
+test('claude tester chromium args enable sandbox network and the scratch socket without denyRead', () => {
+  const role = 'arc_tester';
+  const context = claudeContext(role, toolAccess({services: ['browser-playwright-chromium']}));
+  const {sandbox} = JSON.parse(flagValue(claudeArgs(role, context), '--settings'));
+
+  assert.equal(sandbox.enabled, true);
+  assert.equal(sandbox.failIfUnavailable, true);
+  assert.equal(sandbox.allowUnsandboxedCommands, false);
+  assert.deepEqual(sandbox.network.allowedDomains, ['localhost', '127.0.0.1']);
+  assert.equal(sandbox.network.allowLocalBinding, true);
+  assert.deepEqual(sandbox.network.allowUnixSockets, [`${claudeScratch}/sock`]);
+  assert.equal(Object.hasOwn(sandbox.filesystem, 'denyRead'), false);
+});
+
 test('Claude domains secret env names change argsDigest', () => {
   const role = 'arc_tester';
   const access = toolAccess({network: 'domains', domains: ['a.example.com']});

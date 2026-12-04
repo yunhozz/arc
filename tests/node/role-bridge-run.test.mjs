@@ -1215,8 +1215,9 @@ test('scratch exists during the child and is removed after completion', async t 
 
 async function serviceDispatch(t, {startFails = false, cleanupFails = false, startTimeUnavailable = false,
   snapshotWriteFails = false, quarantineFailure = null, replacedHostDir = false, fakeServices = [], failedService,
-  chromiumOnly = false} = {}) {
-  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  chromiumOnly = false, targetPlatform = 'codex'} = {}) {
+  const claudeTarget = targetPlatform === 'claude';
+  const f = await setup(t, {roles: {arc_tester: targetPlatform}, hostPlatform: claudeTarget ? 'codex' : 'claude'});
   const service = chromiumOnly ? 'browser-playwright-chromium' : 'browser-cdp';
   const {PLAYWRIGHT_MEASURED_VERSION, PLAYWRIGHT_CHROMIUM_EXECUTABLE, PLAYWRIGHT_BROWSERS_DIR} =
     await import('../../lib/runtime/host-service.mjs');
@@ -1228,7 +1229,7 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
         filename.endsWith(PLAYWRIGHT_CHROMIUM_EXECUTABLE)) return Promise.resolve();
     return access(filename, ...args);
   });
-  let policy = policyWith();
+  let policy = policyWith(claudeTarget ? hostClaudeGates : {});
   const globalRoot = path.join(f.base, 'global-modules');
   if (chromiumOnly || fakeServices.length) {
     const toolAccessGates = {...scratchApi.TOOL_ACCESS_GATES};
@@ -1236,7 +1237,7 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
       const mechanism = `service.${id}`;
       toolAccessGates[mechanism] = {...toolAccessGates[mechanism], codex: 'conditional'};
     }
-    policy = policyWith({toolAccessGates});
+    policy = {...policy, toolAccessGates};
     await fs.mkdir(path.join(globalRoot, 'playwright'), {recursive: true});
     await fs.writeFile(path.join(globalRoot, 'playwright', 'package.json'), JSON.stringify({version: PLAYWRIGHT_MEASURED_VERSION}));
     if (chromiumOnly) {
@@ -1251,9 +1252,14 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
   }
   const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], services: [service, ...fakeServices], envPresets: []};
   const {dispatchId} = await prepare(f, 'arc_tester', {extra: {toolAccess}, policy});
-  const scratch = `/private/tmp/arc-bridge-${dispatchId.slice(0, 8)}`;
+  const scratchParent = claudeTarget ? `/private/tmp/claude-${process.getuid()}` : '/private/tmp';
+  const scratch = path.join(scratchParent, `arc-bridge-${dispatchId.slice(0, 8)}`);
   const hostDir = `/private/tmp/arc-host-${dispatchId.slice(0, 8)}`;
-  await f.codex.setScenario(codexOk(f, 181, {}, {sandbox: 'workspace-write'}));
+  if (claudeTarget) {
+    await f.claude.setScenario({events: [claudeInit(claudeTools(f, 'tester')), claudeResult()], writes: [transcript(f)]});
+  } else {
+    await f.codex.setScenario(codexOk(f, 181, {}, {sandbox: 'workspace-write'}));
+  }
   const started = await run(f, dispatchId, 'host service test', {startSupervisor: startInProcess(f), policy});
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
 
@@ -1476,6 +1482,19 @@ test('bridge chromium services.json carries client while record.json hostService
     packageJson: path.join(f.base, 'global-modules', 'playwright', 'package.json'), name: 'playwright',
   }}});
   assert.deepEqual(Object.keys(record.toolAccess.hostServices[0]).sort(), ['cleanup', 'endpoint', 'id', 'started']);
+});
+
+test('claude target tester with chromium runs and writes services.json', async t => {
+  const {f, scratch, endpoint, record, servicesFile} = await serviceDispatch(t, {chromiumOnly: true, targetPlatform: 'claude'});
+  assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+  assert.deepEqual(servicesFile, {'browser-playwright-chromium': {...endpoint, client: {
+    packageJson: path.join(f.base, 'global-modules', 'playwright', 'package.json'), name: 'playwright',
+  }}});
+  const [{argv}] = await records(f.claude);
+  const {env} = JSON.parse(argv[argv.indexOf('--settings') + 1]);
+  assert.equal(env.ARC_HOST_SERVICES_FILE, path.join(scratch, 'services.json'));
+  assert.equal(env.ARC_EVIDENCE_DIR, path.join(scratch, 'evidence'));
+  assert.deepEqual(record.toolAccess.hostServices, [{id: 'browser-playwright-chromium', started: true, endpoint, cleanup: 'ok'}]);
 });
 
 test('service start failure is execution_failed without spawn', async t => {

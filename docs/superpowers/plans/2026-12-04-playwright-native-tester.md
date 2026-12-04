@@ -728,7 +728,7 @@ export async function autoCancelStaleReserved(codexHome, {now, staleMs, runtimeP
 
 **단계:**
 
-- [ ] **1:** `role-bridge-args.test.mjs`에 `claude tester chromium args enable sandbox network and the scratch socket without denyRead`를 추가한다. `buildToolContext({platform:'claude', role:'arc_tester', toolAccess:{services:['browser-playwright-chromium'], …}})`로 만든 인자를 확인한다.
+- [x] **1:** `role-bridge-args.test.mjs`에 `claude tester chromium args enable sandbox network and the scratch socket without denyRead`를 추가한다. `buildToolContext({platform:'claude', role:'arc_tester', toolAccess:{services:['browser-playwright-chromium'], …}})`로 만든 인자를 확인한다.
   - settings의 `sandbox.enabled`, `failIfUnavailable`, `allowUnsandboxedCommands:false`
   - `network.allowedDomains`가 `['localhost','127.0.0.1']`
   - `allowLocalBinding`
@@ -736,13 +736,13 @@ export async function autoCancelStaleReserved(codexHome, {now, staleMs, runtimeP
   - denyRead 항목 없음
 
   기대값은 spec 4장 M1의 설정 목록이다.
-- [ ] **2:** `role-bridge-run.test.mjs`에 `claude target tester with chromium runs and writes services.json`을 추가한다. 기존 codex chromium 케이스를 Claude 대상으로 복제하고 가짜 서비스를 쓴다. 확인 항목은 다음과 같다.
+- [x] **2:** `role-bridge-run.test.mjs`에 `claude target tester with chromium runs and writes services.json`을 추가한다. 기존 codex chromium 케이스를 Claude 대상으로 복제하고 가짜 서비스를 쓴다. 확인 항목은 다음과 같다.
   - `services.json`에 `client`가 있다.
   - `ARC_HOST_SERVICES_FILE`과 `ARC_EVIDENCE_DIR`가 전달된다.
   - `record.json` `hostServices` 키가 불변이다.
-- [ ] **3:** 두 테스트가 처음부터 PASS할 수 있다. 이 task는 회귀 고정이 목적이다. 런타임을 바꿔야 PASS하면 멈추고 보고한다.
-- [ ] **4:** fresh Tester(`mode: task`)가 AC8을 판정한다.
-- [ ] **5:** Orchestrator가 수용하고 커밋한다: `test(runtime): Claude 대상 Tester chromium bridge 케이스 추가`
+- [x] **3:** 두 테스트가 처음부터 PASS할 수 있다. 이 task는 회귀 고정이 목적이다. 런타임을 바꿔야 PASS하면 멈추고 보고한다.
+- [x] **4:** fresh Tester(`mode: task`)가 AC8을 판정한다.
+- [x] **5:** Orchestrator가 수용하고 커밋한다: `test(runtime): Claude 대상 Tester chromium bridge 케이스 추가`
 
 **수용 기준:** AC8. 런타임 diff가 0이다.
 
