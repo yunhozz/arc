@@ -494,17 +494,57 @@ test('injected third host produces a version 4 routing config and registry label
  assert.deepEqual(result.platforms,['claude','codex','zeta']);assert.equal(result.config.version,4);assert.deepEqual(result.config.platforms,['claude','codex','zeta']);assert.equal(result.settings.skipGlobal,false);
 });
 
+test('Configure ↑/↓ follows screen tiers in Large and Medium',async()=>{
+ const moves=[
+  [1,'up',11],[2,'up',11],[0,'up',1],[1,'down',0],[2,'down',0],[0,'down',3],
+  [3,'up',0],[4,'up',0],[5,'up',0],[3,'down',6],[4,'down',6],[5,'down',6],
+  [6,'up',3],[11,'down',1],[6,'down',undefined],[11,'up',undefined],
+ ];
+ for(const selected of [7,8,9,10])moves.push([selected,'up',undefined],[selected,'down',undefined]);
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const [columns,rows] of [[120,40],[80,24]]){
+   installBody(options,0,columns,rows);
+   for(const [selected,direction,expected] of moves){
+    assert.equal(options.onVertical?.({selected,direction,columns,rows}),expected,
+     columns+'x'+rows+' row '+selected+' '+direction);
+   }
+  }
+ }]])});
+});
+
+test('Configure ↑/↓ stays linear in compact and guard',async()=>{
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const [columns,rows] of [[40,16],[39,16]]){
+   installBody(options,0,120,40);
+   installBody(options,0,columns,rows);
+   for(let selected=0;selected<12;selected++){
+    for(const direction of ['up','down']){
+     assert.equal(options.onVertical?.({selected,direction,columns,rows}),undefined,
+      columns+'x'+rows+' row '+selected+' '+direction);
+    }
+   }
+  }
+ }]])});
+});
+
 test('Configure arrow navigation skips the blank row in full and compact modes',async()=>{
  const {createTuiInterface}=await import('../../lib/tui/app.mjs'),{renderScreen}=await import('../../lib/tui/render.mjs');
  for(const viewport of [{columns:80,rows:24},{columns:40,rows:16}]){
-  const events=[...Array(6).fill('down'),...Array(7).fill('up'),'enter'],screens=[];
+  const full=viewport.columns===80;
+  const events=full
+   ?['down','right','right','down','up','up','up','up','enter']
+   :[...Array(6).fill('down'),...Array(7).fill('up'),'enter'];
+  const screens=[];
   const ui=createTuiInterface({viewport:()=>viewport,render(screen){screens.push(screen);return renderScreen(screen,viewport);},nextEvent:async()=>({name:events.shift()??'eof'})});
   assert.equal(await installFlow({ui}),null);
-  const [reviewer,hosts,backToReviewer]=screens.slice(5,8);
+  const [reviewer,hosts,backToRole]=full?screens.slice(3,6):screens.slice(5,8);
   assert.match(reviewer.rows[reviewer.selected],/Reviewer/);
   assert.match(hosts.rows[hosts.selected],/^Hosts +Claude$/);
   assert.equal(hosts.rows[hosts.selected-1],'');
-  assert.equal(backToReviewer.rows[backToReviewer.selected],reviewer.rows[reviewer.selected]);
+  if(full){
+   assert.match(backToRole.rows[backToRole.selected],/┏━ > Implementer/);
+   assert.equal(screens[8].rows[screens[8].selected],'Back');
+  }else assert.equal(backToRole.rows[backToRole.selected],reviewer.rows[reviewer.selected]);
  }
 });
 
