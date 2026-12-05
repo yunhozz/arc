@@ -295,6 +295,24 @@ A `mode: final` brief also cites the combined related-test list with each item's
 
 ---
 
+### Task 5: `tests/node/plan.test.mjs` 렌더 기준 해시 갱신 (실행 중 개정 v2)
+
+**개정 사유:** 최종 Tester(`40e275ee`)가 공유 모듈 trigger 대체 검사에서 `tests/node/plan.test.mjs:248`의 `renderingBaseline` 8개 실패를 찾았습니다. 기준 커밋 `4d360fa3` 스냅샷에서는 8개 모두 통과합니다. 이 값은 Codex·Claude 렌더 결과(profile, skill reference, global 변경) 전체의 SHA-256이라 T1–T3 문장 변경을 그대로 반영합니다. 영향 표에서 빠진 소비자이며, 사용자가 T5 추가를 승인했습니다(2026-12-06).
+
+**Files / allowedPaths:** `tests/node/plan.test.mjs`(`renderingBaseline` 8개 값만)
+
+**Predecessors:** T1, T2, T3, T4
+
+- [ ] **Step 1 (RED):** `node --test --test-name-pattern="preserves public rendering baseline" tests/node/plan.test.mjs` → 8 FAIL
+- [ ] **Step 2:** 기준 커밋과 현재 HEAD의 렌더 결과(`observed`)를 각 키별로 비교해 차이가 T1–T3가 바꾼 skill reference(`verification-common`, `planning-common`, `planning`, `handoff-prep`)와 렌더된 Tester·Planner profile로 한정됨을 확인합니다. 그 밖의 차이가 있으면 멈추고 보고합니다. 비교용 임시 스크립트는 저장소 밖에 둡니다.
+- [ ] **Step 3:** `renderingBaseline`의 8개 해시만 현재 값으로 바꿉니다. 다른 줄은 바꾸지 않습니다.
+- [ ] **Step 4 (GREEN):** `node --test tests/node/plan.test.mjs`
+- [ ] **Step 5: Commit:** `test(plan): final Tester 범위 변경에 맞춰 렌더 기준 해시 갱신`
+
+**Tester (fresh, `mode: task`):** Step 4 재실행, diff가 8개 해시 줄로 한정됨, 렌더 차이 범위 독립 재확인
+
+---
+
 ## 최종 검증
 
 모든 task가 수락·커밋된 뒤 검증된 HEAD에서 fresh Tester(`mode: final`) 한 명이 이 계획이 도입하는 새 Final mode 규칙대로 실행합니다. 실행 중에는 TUI workflow도 이 워크트리에 쓰지 않습니다.
@@ -336,7 +354,7 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 
 ## 의존 관계, 위험, 보류
 
-- 순서: T1 → T2 → T3 → T4(직렬화 조건)
+- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2)
 - 위험: R1 통합 테스트 규모(이 계획은 약 13개 Node 파일과 3개 Python 모듈), R4 Reviewer 대기는 프롬프트 수준(P1), R5 TUI workflow와 manifest·golden·워크트리 공유, P8 T1–T3 시점 manifest·golden stale, golden 재생성에 `build/native` 필요, JSON fragment 이스케이프 실수
 - 보류: 없음(O-1, O-2 모두 포함으로 결정).
 
@@ -352,3 +370,9 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 
 | Task | 커밋 | Implementer | Tester | 결과 |
 |---|---|---|---|---|
+
+## 개정 이력
+
+| 버전 | 날짜 | 분류 | 내용 | 승인 |
+|---|---|---|---|---|
+| v2 | 2026-12-06 | mechanical | Task 5 추가: 영향 표에서 빠진 `tests/node/plan.test.mjs` `renderingBaseline` 8개 갱신 | 사용자 승인(T5 추가해 갱신) |
