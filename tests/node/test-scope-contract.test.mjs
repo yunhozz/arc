@@ -388,6 +388,28 @@ test('ci substitution conditions', () => {
   }
 });
 
+test('planning final verification excludes full regression by default', () => {
+  const plannerRules = ['RP-990', 'RP-991'];
+  for (const platform of platforms) {
+    const planning = effectiveText(platform, 'planning');
+    assertOccursOnce(planning, pinText('RP-988'));
+    assertOccursOnce(planning, pinText('RP-989'));
+    const fullAuto = effectiveSection(platform, 'planning', '## Full Auto run mode');
+    assertOccursOnce(fullAuto, pinText('RP-992'));
+
+    const planner = renderPlatformProfile(platform, 'planner');
+    for (const id of plannerRules) {
+      assertOccursOnce(planner, pinText(id));
+    }
+    for (const role of ['architect', 'tester']) {
+      const profile = renderPlatformProfile(platform, role);
+      for (const id of plannerRules) {
+        assert.ok(!profile.includes(pinText(id)), `${platform} ${role} must omit ${id}`);
+      }
+    }
+  }
+});
+
 test('planner and brief inputs', () => {
   for (const platform of platforms) {
     assertProfileTestScope(renderPlatformProfile(platform, 'planner'), 'planner');

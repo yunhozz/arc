@@ -156,6 +156,7 @@ Applies only when the installed SKILL.md contains `**Run mode:** Full Auto.` and
 | Plan approval | auto | Only with zero open decisions; otherwise user |
 | Spec/plan revision within the original scope | auto | Scope-expanding revisions → user |
 | Non-blocking final Reviewer finding disposition | auto | Fix or no-fix decision only: recommended disposition within approved scope; scope-expanding fixes → user; Reviewer recheck and acceptance stay unchanged |
+| Full regression question at final-mode entry | auto | Not run; record `auto-decided (Full Auto)` and report "full regression not run (Full Auto auto-decision)" |
 | Direct-path F1–F8 scope approval | auto | All F1–F8 still proven; otherwise user |
 | Small briefing scope approval | auto | All L3 Small conditions still proven; otherwise user |
 | `AskUserQuestion` | auto | Recommended option |

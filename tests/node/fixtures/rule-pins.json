@@ -7148,7 +7148,7 @@
         "gemini",
         "grok"
       ],
-      "text": "required Tester/focused checks/evidence before acceptance and holds. List each task's related tests with reasons. In final verification list all contract tests and check scripts, expected cross-task file overlap that may need recheck, and a provisional trigger judgment with the substitute-check list and reasons. Put inseparable changes in one task from the outset.",
+      "text": "required Tester/focused checks/evidence before acceptance and holds. List each task's related tests with reasons. In final verification list the combined related tests with each task source, all contract tests and check scripts, expected cross-task file overlap that may need recheck, a provisional trigger judgment with the substitute-check list and reasons, and planned final behavior checks with tools or skills and assumed gates, or none with the reason. Unless the user explicitly requested full regression, list no full regression command and state that Orchestrator asks the user about full regression when final verification starts. Put inseparable changes in one task from the outset.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:148"
       ]
@@ -14360,6 +14360,81 @@
       "text": "A shard of the final-mode combined run works the same way and includes no final behavior checks.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-tester-scope.md:145"
+      ]
+    },
+    {
+      "id": "RP-988",
+      "category": "role-boundary",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The final verification section also lists the combined related tests with each item's source task, all contract tests and check scripts, and the planned final behavior checks with their tools or skills and assumed gate states, or none with the reason.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:158"
+      ]
+    },
+    {
+      "id": "RP-989",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Unless the user's request explicitly asks for full regression, the plan names no full regression command and states that Orchestrator asks the user whether to run full regression when final verification starts; Orchestrator's plan review returns a plan that adds full regression without that request.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:158"
+      ]
+    },
+    {
+      "id": "RP-990",
+      "category": "role-boundary",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In final verification list the combined related tests with each task source, all contract tests and check scripts, expected cross-task file overlap that may need recheck, a provisional trigger judgment with the substitute-check list and reasons, and planned final behavior checks with tools or skills and assumed gates, or none with the reason.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:168"
+      ]
+    },
+    {
+      "id": "RP-991",
+      "category": "approval",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Unless the user explicitly requested full regression, list no full regression command and state that Orchestrator asks the user about full regression when final verification starts.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:168"
+      ]
+    },
+    {
+      "id": "RP-992",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| Full regression question at final-mode entry | auto | Not run; record `auto-decided (Full Auto)` and report \"full regression not run (Full Auto auto-decision)\" |",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:179"
       ]
     }
   ]
