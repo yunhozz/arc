@@ -48,6 +48,10 @@ const retiredPhrases = [
   'without waiting for the answer',
   'when final verification starts',
   'at final-mode entry',
+  'as its follow-up',
+  "Tester's follow-up brief",
+  'the follow-up adds none',
+  'approval comes at the question before final mode',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',
@@ -380,6 +384,14 @@ test('approved full regression runs within final mode', () => {
     assert.ok(!paragraph.includes('adds no question'), platform);
     assertOccursOnce(verification(platform), expiredApproval);
     assertOccursOnce(verification(platform), pinText('RP-570'));
+  }
+});
+
+test('approved full regression keeps the renewed and post-assignment approval rules adjacent', () => {
+  const consecutiveRules = ['RP-979', 'RP-997', 'RP-998'].map(pinText).join(' ');
+  for (const platform of platforms) {
+    const paragraph = findParagraph(testScope(platform), '**Approved full regression**');
+    assertPhrases(paragraph, [consecutiveRules], platform);
   }
 });
 

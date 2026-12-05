@@ -6547,7 +6547,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A `mode: final` brief also cites the provisional trigger judgment with reasons, integration history, reused evidence with its commit or tree hash, the full regression approval record when present, the full regression baseline dispatch, log paths and state when present, and the re-changed-file list.",
+      "text": "A `mode: final` brief also cites the provisional trigger judgment with reasons, integration history, reused evidence with its commit or tree hash, the full regression baseline dispatch, log paths and state when present, and the re-changed-file list.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30"
       ]
@@ -6712,22 +6712,7 @@
         "gemini",
         "grok"
       ],
-      "text": "The current final-mode Tester runs one shard as its follow-up; each other shard goes to a fresh Tester whose `mode: final` brief adds `shard: <id> of <n>`, the shard's files or command and the manifest.",
-      "origin": [
-        "tests/node/test-scope-contract.test.mjs:47"
-      ]
-    },
-    {
-      "id": "RP-471",
-      "category": "role-boundary",
-      "doc": "verification",
-      "platforms": [
-        "claude",
-        "codex",
-        "gemini",
-        "grok"
-      ],
-      "text": "The current final-mode Tester's follow-up brief also adds `shard: <id> of <n>` and its shard's files or command.",
+      "text": "The current final-mode Tester runs one shard within its final-mode assignment together with its other final-mode checks, and its brief adds `shard: <id> of <n>`, its shard's files or command and the manifest; each other shard goes to a fresh shard Tester whose `mode: final` brief adds `shard: <id> of <n>`, the shard's files or command and the manifest.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:47"
       ]
@@ -6742,7 +6727,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Each shard Tester runs only its shard with no other final-mode checks, reports the files it actually ran and classifies failures only by the static check under **Baseline** below.",
+      "text": "Each fresh shard Tester runs only its shard with no other final-mode checks, reports the files it actually ran and classifies failures only by the static check under **Baseline** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:47"
       ]
@@ -6772,7 +6757,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Orchestrator reserves the whole shard batch under [limits](limits.md#counting-and-reservations) and serializes shards that do not fit; each shard Tester is a created and active instance, and the follow-up adds none.",
+      "text": "Orchestrator reserves the whole shard batch under [limits](limits.md#counting-and-reservations) and serializes shards that do not fit; each fresh shard Tester is a created and active instance, and the current final-mode Tester's shard adds none.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:47"
       ]
@@ -7072,7 +7057,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Run each multi-file suite command with the test runner's built-in parallel mode inside that one foreground command; run it sequentially only when its tests are known to interfere with each other or the runner has no installed parallel mode, and report the reason. A brief with `shard: <id> of <n>` limits final mode to that approved full regression shard: run only its listed files or command, report the files actually run and classify failures only by the static base check; run isolated or base reruns only when Orchestrator sends them after every shard has reported.",
+      "text": "Run each multi-file suite command with the test runner's built-in parallel mode inside that one foreground command; run it sequentially only when its tests are known to interfere with each other or the runner has no installed parallel mode, and report the reason. A brief with `shard: <id> of <n>` and no other final-mode checks limits final mode to that shard: run only its listed files or command, report the files actually run and classify failures only by the static base check; run isolated or base reruns only when Orchestrator sends them after every shard has reported. A brief that adds `shard: <id> of <n>` to the other final-mode checks runs that shard in place of the commands the shard manifest covers and still runs every other final-mode check, including final behavior checks.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:131"
       ]
@@ -8223,7 +8208,7 @@
         "gemini",
         "grok"
       ],
-      "text": "**Approved full regression** requires explicit user approval, and the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below.",
+      "text": "**Approved full regression** requires explicit user approval, and the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below and the fresh final-mode Tester for an approval given after assignment below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:351"
       ]
@@ -12640,7 +12625,7 @@
         "gemini",
         "grok"
       ],
-      "text": "When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes at the question before final mode, it dispatches it together with the final-mode Tester; in neither case does it hold an Implementer, task checks or final-mode checks to wait for it.",
+      "text": "When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes at the question before a final-mode assignment, it dispatches it together with that final-mode Tester; when approval comes after the final-mode Tester was assigned, it dispatches it together with the fresh final-mode Tester that runs the full regression; in no case does it hold an Implementer, task checks or final-mode checks to wait for it.",
       "origin": [
         "arc-difficulty-tiers:T3 K2"
       ],
@@ -14267,7 +14252,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In Full Auto, Orchestrator does not ask, records `auto-decided (Full Auto)` with the decision not to run full regression, and the final report states \"full regression not run (Full Auto auto-decision)\".",
+      "text": "In Full Auto, instead of asking that question, Orchestrator records `auto-decided (Full Auto)` with the decision not to run full regression, and the final report states \"full regression not run (Full Auto auto-decision)\".",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-tester-scope.md:110"
       ]
@@ -14357,7 +14342,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A shard of the final-mode combined run works the same way and includes no final behavior checks.",
+      "text": "A fresh shard Tester's shard of the final-mode combined run works the same way and includes no final behavior checks.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-tester-scope.md:145"
       ]
@@ -14447,7 +14432,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A `mode: final` brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the recorded full regression decision: approved with its command set and the related tests that set does not collect, refused or Full Auto auto-decision.",
+      "text": "The same brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the recorded full regression decision: approved with its command set and the related tests that set does not collect, refused or Full Auto auto-decision.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-tester-scope.md:189"
       ]
@@ -14480,6 +14465,36 @@
       "text": "When the brief cites an approved full regression, run its command set in place of the combined run, the re-changed-file tests and the contract tests, and also run the items of those three that the brief lists as not collected by that set.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-tester-scope.md:352"
+      ]
+    },
+    {
+      "id": "RP-997",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before each later final-mode Tester assignment, including a recheck, when the recorded approval has expired because HEAD changed, Orchestrator asks again under the same rules: on approval that Tester runs the approved full regression in final mode in place of the combined run or the recheck's related tests and still runs the items that no command in the set collects; on refusal it runs the combined run or, for a recheck, the recheck scope.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md v5 G8"
+      ]
+    },
+    {
+      "id": "RP-998",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A full regression approved after the final-mode Tester was assigned, such as under **Undeterminable scope** above, goes to a fresh `mode: final` Tester whose scope is the approved full regression command set and the items that no command in that set collects, and Orchestrator dispatches the full regression baseline together with it unless a baseline for the same base and command set has completed.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md v5 G9"
       ]
     }
   ]

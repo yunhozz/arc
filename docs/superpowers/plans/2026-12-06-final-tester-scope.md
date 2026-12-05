@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** final mode의 기본 범위를 (1) 각 task 관련 테스트의 합집합을 한 번에 실행, (2) 기존 계약 테스트·check 스크립트·대체 검사, (3) Final behavior checks(도구·skill 기반 동작 검사)로 바꿉니다. 전체 회귀는 final mode에 들어갈 때 사용자에게 한 번 묻고, Planner는 기본적으로 계획에 전체 회귀를 넣지 않습니다.
+**Goal:** final mode의 기본 범위를 (1) 각 task 관련 테스트의 합집합을 한 번에 실행, (2) 기존 계약 테스트·check 스크립트·대체 검사, (3) Final behavior checks(도구·skill 기반 동작 검사)로 바꿉니다. 전체 회귀는 final Tester를 배정하기 전에 사용자에게 묻고(v3; 만료된 승인은 배정마다 다시 묻습니다, v5), Planner는 기본적으로 계획에 전체 회귀를 넣지 않습니다.
 
 **Architecture:** 공유 원문 `shared/skill/references/verification-common.md`와 `planning-common.md`, 4개 플랫폼 `handoff-prep.md`의 "Verification brief inputs", `lib/prompts/agent-fragments.json`의 Tester·Planner fragment를 고칩니다. 바뀐 문장은 `tests/node/fixtures/rule-pins.json`과 `tests/node/test-scope-contract.test.mjs`로 고정합니다. 런타임과 role-policy는 바꾸지 않습니다(design A-1).
 
@@ -59,7 +59,7 @@
 
 | ID | 판단 | 이유 |
 |---|---|---|
-| P1 | "최종 Reviewer는 답이 기록될 때까지 기다린다"를 Final mode 끝이 아니라 **Approved full regression** 단락에 둡니다. RP-417과 role-policy `review.final-plan-recheck`는 그대로 | :494-495가 Final mode 끝을 고정, role-policy 불변(A-1). AC-4도 이 단락에 요구 |
+| P1 | (v3에서 대체: final Tester를 답이 기록된 뒤 배정) "최종 Reviewer는 답이 기록될 때까지 기다린다"를 Final mode 끝이 아니라 **Approved full regression** 단락에 둡니다. RP-417과 role-policy `review.final-plan-recheck`는 그대로 | :494-495가 Final mode 끝을 고정, role-policy 불변(A-1). AC-4도 이 단락에 요구 |
 | P2 | RP-410은 같은 ID로 문장 교체, RP-411은 삭제 후 `retiredPhrases`에 추가 | A-10 |
 | P3 | RP-905 교체, 옛 구절을 퇴역 문구에 추가 | 옛 규칙 재유입 방지 |
 | P4 | RP-941 마지막 문장에 "final-mode combined run" 추가 | 통합 실행이 시간 한도를 넘을 때 shard로 가도록 |
@@ -420,6 +420,71 @@ A `mode: final` brief also cites the combined related-test list with each item's
 
 **최종 검증 재확인:** T8 커밋 뒤 fresh `mode: final` Tester가 해결한 실패, T8 변경 파일의 관련 테스트, 첫 최종 Tester가 실행하지 못한 Final behavior checks(설치된 ARC `references/verification.md`의 `UI browser acceptance checks` 절 인용)를 검사합니다. 기록된 전체 회귀 승인은 HEAD가 바뀌어도 이 재확인 범위에는 적용하지 않습니다. 앞선 전체 회귀 결과와 sandbox 밖 재실행 결과를 증거로 재사용합니다.
 
+## 실행 중 개정 v5: 최종 리뷰 F-1·F-2 반영
+
+**사유:** 최종 Reviewer(`33ba6a2d`, HEAD `97b10765`)가 changes-required를 냈습니다(cooperative finding `harness-review-final-1:failure`).
+- F-1: `verification-common.md` **Full regression shards** 단락(RP-470, RP-471, RP-474)이 v3에서 폐지한 follow-up 배정을 아직 전제합니다. Tester fragment RP-494와 RP-987은 `shard:`가 있는 brief를 shard만 실행하도록 제한하므로, 현재 final-mode Tester가 check 스크립트, 대체 검사, 동작 검사를 건너뛸 수 있습니다.
+- F-2: final-mode Tester 배정 뒤에 나온 전체 회귀 승인(**Undeterminable scope** (i))과 HEAD 변경으로 만료된 승인의 재실행을 누가 맡는지, baseline을 언제 배정하는지 규칙이 없습니다.
+- 사용자 결정(2026-12-06): F-1은 v5 개정으로 수정합니다. F-2는 "final Tester의 범위는 전체 회귀 또는 관련 통합 테스트 둘 중 하나"라는 원칙으로 정리합니다. 재확인을 포함해 배정마다 만료된 승인은 다시 묻고, 배정 뒤 승인은 새 `mode: final` Tester가 baseline과 함께 실행합니다. Q-1은 수정 커밋 뒤 새 HEAD에서 전체 회귀를 다시 실행합니다.
+- 함께 반영하는 nit: N-3(handoff-prep 중복 인용), N-4(Full Auto 문장 조건). N-1·N-2는 Orchestrator가 문서에서 직접 고쳤습니다. N-5(RP-994 번호 비어 있음)는 동작 영향이 없어 그대로 둡니다.
+
+### 정확한 문장 v5 (영어 원문, 바이트 그대로)
+
+**G1. RP-470 교체 (`verification-common.md` Full regression shards):**
+> The current final-mode Tester runs one shard within its final-mode assignment together with its other final-mode checks, and its brief adds `shard: <id> of <n>`, its shard's files or command and the manifest; each other shard goes to a fresh shard Tester whose `mode: final` brief adds `shard: <id> of <n>`, the shard's files or command and the manifest.
+
+**G2. RP-471 삭제** (문장과 핀 모두. G1에 합쳐짐)
+
+**G3. RP-472 교체:**
+> Each fresh shard Tester runs only its shard with no other final-mode checks, reports the files it actually ran and classifies failures only by the static check under **Baseline** below.
+
+**G4. RP-474 교체:**
+> Orchestrator reserves the whole shard batch under [limits](limits.md#counting-and-reservations) and serializes shards that do not fit; each fresh shard Tester is a created and active instance, and the current final-mode Tester's shard adds none.
+
+**G5. RP-494 두 번째 문장 교체 (`agent-fragments.json` Tester):** 첫 문장("Run each multi-file suite command …report the reason.")은 그대로 두고, "A brief with `shard: <id> of <n>` limits final mode …" 문장을 다음 두 문장으로 바꿉니다.
+> A brief with `shard: <id> of <n>` and no other final-mode checks limits final mode to that shard: run only its listed files or command, report the files actually run and classify failures only by the static base check; run isolated or base reruns only when Orchestrator sends them after every shard has reported. A brief that adds `shard: <id> of <n>` to the other final-mode checks runs that shard in place of the commands the shard manifest covers and still runs every other final-mode check, including final behavior checks.
+
+**G6. RP-987 교체:**
+> A fresh shard Tester's shard of the final-mode combined run works the same way and includes no final behavior checks.
+
+**G7. RP-565 교체 (Approved full regression 첫 문장):**
+> **Approved full regression** requires explicit user approval, and the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below and the fresh final-mode Tester for an approval given after assignment below.
+
+**G8. 새 핀 RP-997 (RP-979 바로 뒤, 같은 단락):**
+> Before each later final-mode Tester assignment, including a recheck, when the recorded approval has expired because HEAD changed, Orchestrator asks again under the same rules: on approval that Tester runs the approved full regression in final mode in place of the combined run or the recheck's related tests and still runs the items that no command in the set collects; on refusal it runs the combined run or, for a recheck, the recheck scope.
+
+**G9. 새 핀 RP-998 (RP-997 바로 뒤):**
+> A full regression approved after the final-mode Tester was assigned, such as under **Undeterminable scope** above, goes to a fresh `mode: final` Tester whose scope is the approved full regression command set and the items that no command in that set collects, and Orchestrator dispatches the full regression baseline together with it unless a baseline for the same base and command set has completed.
+
+**G10. RP-873 교체 (Full regression baseline):**
+> When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes at the question before a final-mode assignment, it dispatches it together with that final-mode Tester; when approval comes after the final-mode Tester was assigned, it dispatches it together with the fresh final-mode Tester that runs the full regression; in no case does it hold an Implementer, task checks or final-mode checks to wait for it.
+
+**G11. RP-981 교체 (N-4):**
+> In Full Auto, instead of asking that question, Orchestrator records `auto-decided (Full Auto)` with the decision not to run full regression, and the final report states "full regression not run (Full Auto auto-decision)".
+
+**G12. RP-459 교체 (N-3, 4개 `handoff-prep.md`):** "the full regression approval record when present, "를 뺍니다(RP-993의 "recorded full regression decision"과 중복).
+> A `mode: final` brief also cites the provisional trigger judgment with reasons, integration history, reused evidence with its commit or tree hash, the full regression baseline dispatch, log paths and state when present, and the re-changed-file list.
+
+**G13. RP-993 첫머리 (N-3):** "A `mode: final` brief also cites the combined related-test list …" → "The same brief also cites the combined related-test list …"(나머지 그대로)
+
+**G14. `retiredPhrases` 추가 (`tests/node/test-scope-contract.test.mjs`):** `'as its follow-up'`, `"Tester's follow-up brief"`, `'the follow-up adds none'`, `'approval comes at the question before final mode'`
+
+### Task 9: v5 문장·핀·테스트·생성 출력
+
+**Files / allowedPaths:** `shared/skill/references/verification-common.md`, `lib/prompts/agent-fragments.json`, `{claude,codex,gemini,grok}/skill/references/handoff-prep.md`, `tests/node/fixtures/rule-pins.json`, `tests/node/test-scope-contract.test.mjs`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`(기존 명령으로만), `tests/node/plan.test.mjs`(`renderingBaseline` 값만, 영향이 있을 때만)
+
+**Predecessors:** T1–T8
+
+- [ ] **Step 1 (RED):** G14 퇴역 문구와 G8·G9 위치 단언(RP-979 → RP-997 → RP-998 인접)을 `test-scope-contract.test.mjs`에 먼저 추가하고 실행해 실패를 확인
+- [ ] **Step 2:** G1–G13 적용. 핀은 같은 ID로 문장 교체(G1, G3–G7, G10–G13), RP-471은 삭제, RP-997·RP-998은 새로 추가. 핀 텍스트가 원문에서 연속인지(`rule-pins` schema) 확인. 다른 테스트가 바뀐 문장을 문자열로 단언하면 같은 문장으로 갱신
+- [ ] **Step 3:** T7 절차로 manifest, golden, `plan.test.mjs` 렌더 기준을 재생성하고, diff를 바뀐 원문과 렌더된 Tester profile, 설치된 verification·handoff-prep 항목으로 한정
+- [ ] **Step 4 (GREEN):** `node scripts/update-role-policy.mjs --check`, `node scripts/update-manifest.mjs --check`, `python3 -m unittest tests.test_arc_policy tests.test_harness_contract tests.test_claude_payload`, `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/instruction-layout.test.mjs tests/node/legacy-parity.test.mjs tests/node/upgrade-harness.test.mjs tests/node/management-status.test.mjs` + 바뀐 파일을 데이터로 읽는 다른 Node 테스트(역의존 검색)
+- [ ] **Step 5: Commit:** `fix(skill): shard 문단 follow-up 표현 제거와 배정 후 전체 회귀 승인 규칙 추가`
+
+**Tester (fresh, `mode: task`):** Step 4 재실행, G1–G14가 바이트 그대로 반영됐는지, 퇴역 문구 부재, diff 범위
+
+**최종 검증 (v5):** T9 커밋 뒤 Orchestrator는 사용자 결정(Q-1 "수정 후 새 HEAD에서 다시 실행")을 새 HEAD의 전체 회귀 승인으로 기록하고, fresh `mode: final` Tester에게 전체 회귀 명령 세트(`npm test`, `--test-timeout` 옵션 없음)와 세트가 실행하지 않는 Python 관련 테스트, check 스크립트, 대체 검사를 맡깁니다. 동작 검사는 T9가 바꾼 설치 표면(RP-997, RP-998, G1, G5 문장 존재와 G14 부재)으로 다시 확인합니다. sandbox에서만 막히는 실패는 사용자 방침대로 Orchestrator가 sandbox 밖에서 재실행합니다. 그 뒤 최종 Reviewer가 F-1·F-2 해결을 재확인합니다.
+
 ---
 
 ## 최종 검증
@@ -463,8 +528,8 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 
 ## 의존 관계, 위험, 보류
 
-- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2) → T6 → T7(실행 중 개정 v3) → T8(실행 중 개정 v4)
-- 위험: R1 통합 테스트 규모(이 계획은 약 13개 Node 파일과 3개 Python 모듈), R4 Reviewer 대기는 프롬프트 수준(P1), R5 TUI workflow와 manifest·golden·워크트리 공유, P8 T1–T3 시점 manifest·golden stale, golden 재생성에 `build/native` 필요, JSON fragment 이스케이프 실수
+- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2) → T6 → T7(실행 중 개정 v3) → T8(실행 중 개정 v4) → T9(실행 중 개정 v5)
+- 위험: R1 통합 테스트 규모(이 계획은 약 13개 Node 파일과 3개 Python 모듈), R4 배정 전 질문 규칙은 프롬프트 수준(v3 RP-979), R5 TUI workflow와 manifest·golden·워크트리 공유, P8 T1–T3 시점 manifest·golden stale, golden 재생성에 `build/native` 필요, JSON fragment 이스케이프 실수
 - 보류: 없음(O-1, O-2 모두 포함으로 결정).
 
 ## 가정
@@ -487,3 +552,4 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 | v2 | 2026-12-06 | mechanical | Task 5 추가: 영향 표에서 빠진 `tests/node/plan.test.mjs` `renderingBaseline` 8개 갱신 | 사용자 승인(T5 추가해 갱신) |
 | v3 | 2026-12-06 | contract | 전체 회귀 질문을 final Tester 배정 전으로 옮기고, 승인 시 전체 회귀가 통합 실행을 대신(세트가 실행하지 않는 관련 테스트는 따로 실행), follow-up 예외 폐지. E1–E10, Task 6·7 추가, 최종 검증 7항 갱신 | 사용자 승인 |
 | v4 | 2026-12-06 | mechanical | 전체 회귀의 실제 실패 1건 해결을 위한 Task 8 추가(`coordination-common.md` `yields`→`returns`, manifest·golden 재생성) | 사용자 지시(실패한 테스트 해결) |
+| v5 | 2026-12-06 | contract | 최종 리뷰 F-1·F-2 반영: shard follow-up 표현 제거, 만료된 승인의 재질문(재확인 포함), 배정 후 승인은 새 final-mode Tester와 baseline, N-3·N-4 문구. G1–G14, Task 9 추가. N-1 문구 정리 | 사용자 승인(F-1 v5 수정, F-2 정리안, Q-1 새 HEAD 재실행) |
