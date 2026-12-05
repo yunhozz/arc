@@ -415,6 +415,7 @@ test('planner and brief inputs', () => {
     assertProfileTestScope(renderPlatformProfile(platform, 'planner'), 'planner');
     const brief = effectiveSection(platform, 'handoff-prep', '### Verification brief inputs');
     assert.ok(brief.includes(modeField), platform);
+    assert.ok(brief.includes([pinText('RP-459'), pinText('RP-993')].join(' ')), platform);
   }
 });
 

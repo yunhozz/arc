@@ -14436,6 +14436,21 @@
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-tester-scope.md:179"
       ]
+    },
+    {
+      "id": "RP-993",
+      "category": "role-boundary",
+      "doc": "handoff-prep",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A `mode: final` brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the full regression decision state: pending, approved, refused or Full Auto auto-decision.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:189"
+      ]
     }
   ]
 }
