@@ -39,6 +39,9 @@ const retiredPhrases = [
   'Full regression failures follow the base check below.',
   '**Full regression** runs once within final verification',
   "plus full regression once when the brief's provisional judgment",
+  'Final mode does not rerun the union of tests that task Tester already passed.',
+  `${pinText('RP-486')} and substitute checks for applicable triggers at the verified HEAD`,
+  'in one line of the final report and adds no question',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',
@@ -193,6 +196,52 @@ test('final mode lists four categories and affected tool conditions', () => {
   }
 });
 
+test('final mode runs six categories with the combined related tests', () => {
+  const combined = ['RP-410', 'RP-969', 'RP-970', 'RP-971'].map(pinText).join(' ');
+  for (const platform of platforms) {
+    const paragraph = findParagraph(testScope(platform), '**Final mode**');
+    assertPhrases(paragraph, [combined], platform);
+    assertOccursOnce(verification(platform), combined);
+  }
+});
+
+test('final behavior checks paragraph sits between reverse dependency search and trigger substitute checks', () => {
+  const phrases = ['RP-972', 'RP-973', 'RP-974', 'RP-975', 'RP-976', 'RP-977'].map(pinText);
+  for (const platform of platforms) {
+    const paragraphs = testScope(platform).split('\n\n');
+    const matches = paragraphs.filter(paragraph => paragraph.startsWith('**Final behavior checks**'));
+    assert.equal(matches.length, 1, platform);
+    const index = paragraphs.indexOf(matches[0]);
+    assert.ok(paragraphs[index - 1]?.startsWith('Read-only reverse dependency search'), platform);
+    assert.ok(paragraphs[index + 1]?.startsWith(substituteHeading), platform);
+    assertPhrases(matches[0], phrases, platform);
+  }
+});
+
+test('rendered Tester puts final-mode rules in the approved steps', () => {
+  const ids = ['RP-985', 'RP-986', 'RP-987'];
+  const phrases = ids.map(pinText);
+  for (const platform of platforms) {
+    const tester = renderPlatformProfile(platform, 'tester');
+    const lines = tester.split('\n');
+    const first = lines.find(line => line.startsWith('1. ')) ?? '';
+    for (const phrase of phrases) {
+      assertOccursOnce(first, phrase);
+      assertOccursOnce(tester, phrase);
+    }
+    const [mode, behavior, shard] = phrases.map(phrase => first.indexOf(phrase));
+    assert.ok(mode < behavior && behavior < shard, platform);
+    const sixth = lines.find(line => line.startsWith('6. ')) ?? '';
+    assertPhrases(sixth, ['or final behavior checks'], platform);
+    for (const role of profileRoles.filter(role => role !== 'tester')) {
+      const profile = renderPlatformProfile(platform, role);
+      for (const id of ids.slice(0, 2)) {
+        assert.ok(!profile.includes(pinText(id)), `${platform} ${role} must omit ${id}`);
+      }
+    }
+  }
+});
+
 test('foreground command execution rule is confined to the prescribed Implementer and Tester steps', () => {
   const command = pinText('RP-540');
   const steps = {
@@ -308,9 +357,13 @@ test('undeterminable report and disposition', () => {
 
 test('approved full regression follow-up', () => {
   const expiredApproval = pinText('RP-569').split('. ')[1];
+  const decisionRules = ['RP-978', 'RP-979', 'RP-980', 'RP-981'].map(pinText);
   for (const platform of platforms) {
     const paragraph = findParagraph(testScope(platform), '**Approved full regression**');
     assert.ok(paragraph.includes('lease.timeoutMinutes'), platform);
+    assertPhrases(paragraph, decisionRules, platform);
+    assert.ok(paragraph.endsWith(pinText('RP-905')), platform);
+    assert.ok(!paragraph.includes('adds no question'), platform);
     assertOccursOnce(verification(platform), expiredApproval);
     assertOccursOnce(verification(platform), pinText('RP-570'));
   }
@@ -321,6 +374,7 @@ test('full regression shards paragraph sits between Approved full regression and
     const paragraphs = testScope(platform).split('\n\n');
     const matches = paragraphs.filter(paragraph => paragraph.startsWith('**Full regression shards:**'));
     assert.equal(matches.length, 1, platform);
+    assertPhrases(matches[0], [pinText('RP-982')], platform);
     const approvedIndex = paragraphs.findIndex(paragraph => paragraph.startsWith('**Approved full regression**'));
     assert.ok(approvedIndex >= 0, platform);
     assert.ok(paragraphs[approvedIndex + 1]?.startsWith('**Full regression shards:**'), platform);
@@ -346,6 +400,8 @@ test('final-mode results are not cooperative checks', () => {
   for (const platform of platforms) {
     const section = effectiveSection(platform, 'verification', '## Verification lifecycle in the cooperative CLI');
     assertPhrases(section, ['`operation: "review"`', '`scope: "final"`'], platform);
+    assertOccursOnce(verification(platform), pinText('RP-983'));
+    assertOccursOnce(verification(platform), pinText('RP-984'));
   }
 });
 
