@@ -597,6 +597,37 @@ test('app loads current composite config and prepares diagram snapshot under bus
 test('menu uses the checklist navigation hint',async()=>{
  const{createTuiInterface}=await load(),session=terminal([enter]);assert.equal(await createTuiInterface(session).menu('Hosts',['Claude'],{hint:'checklist'}),0);assert.equal(session.screens[0].hint,'↑/↓ Select · Enter Toggle · Esc Home');
 });
+test('menu moves selection to an in-range integer returned by onHorizontal',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([{name:'right'},enter]),calls=[];
+ const result=await createTuiInterface(session).menu('M',['a','b','c'],{onHorizontal:({selected,direction})=>{
+  calls.push([selected,direction]);
+  return 2;
+ }});
+ assert.equal(result,2);
+ assert.deepEqual(calls,[[0,'right']]);
+});
+test('menu keeps selection for undefined, out-of-range and non-integer onHorizontal results',async()=>{
+ const {createTuiInterface}=await load();
+ for(const value of [undefined,-1,3,1.5,'1',NaN,null]){
+  const session=terminal([{name:'left'},enter]);
+  const result=await createTuiInterface(session).menu('M',['a','b','c'],{selected:1,onHorizontal:()=>value});
+  assert.equal(result,1);
+ }
+});
+test('menu onHorizontal may select the Back row',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([{name:'right'},enter]);
+ const result=await createTuiInterface(session).menu('M',['a','b','c'],{backRow:true,onHorizontal:()=>3});
+ assert.equal(result,null);
+});
+test('menu uses a string body hint and falls back otherwise',async()=>{
+ const {createTuiInterface}=await load();
+ const fallback='↑/↓ Select · ←/→ Change · Enter Continue · Esc Home';
+ for(const [bodyOptions,expected] of [[{hint:'custom hint'},'custom hint'],[{hint:5},fallback],[{},fallback]]){
+  const session=terminal([enter]);
+  await createTuiInterface(session).menu('M',['a'],{onHorizontal(){},renderBody:()=>({rows:['a'],selected:0,...bodyOptions})});
+  assert.equal(session.screens[0].hint,expected);
+ }
+});
 for(const wordmark of [false,true])test('menu frame ticks preserve an independent blink period with wordmark '+wordmark,async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const{createTuiInterface}=await load(),session=terminal([]),states=[];let resolveEvent;session.frameMs=80;session.motion=true;session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});
  const result=createTuiInterface(session).menu('Controls',['Language'],{wordmark,onHorizontal(){},refreshMs:200,renderBody:state=>{states.push(state);return{rows:['Language'],selected:0};}});
