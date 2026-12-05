@@ -283,6 +283,27 @@
 
 ---
 
+### Task 4: payload manifest 재생성 (`MANIFEST.sha256`)
+
+실행 중 추가된 보정 작업입니다(2026-12-05, 사용자 승인: "보정 작업 추가"). 최종 `npm test`에서 `lib/tui/diagram.mjs`, `lib/tui/interface.mjs`, `lib/tui/setup.mjs`의 해시가 `MANIFEST.sha256`과 달라 `verifyPayload` 실패 4건과 `npm run check:manifest` 실패가 났습니다. 기존 커밋 관례대로 코드 변경과 함께 manifest를 갱신해야 했는데 T1–T3 범위에 빠져 있었습니다.
+
+**Files:**
+- Modify: `MANIFEST.sha256` (기존 명령으로 재생성)
+- allowedPaths: `MANIFEST.sha256`
+
+**Predecessors:** T1, T2, T3
+
+- [ ] **Step 1:** `npm run check:manifest` 실행. 기대: FAIL(`Protected payload manifest is stale`)
+- [ ] **Step 2:** `node scripts/update-manifest.mjs` 실행으로 `MANIFEST.sha256`만 재생성합니다. diff가 TUI 파일 세 개의 항목에 한정되는지 확인합니다.
+- [ ] **Step 3:** `npm run check:manifest` 실행. 기대: PASS. 이어서 manifest 실패 4건(`plan revalidation preserves shallow containers and deep managed snapshots for existing homes`, `damaged target diagnostics do not hide another installed target or its settings`, `management status and TUI Status use refreshed Codex authentication without exposing credentials`, `release consumer opens TUI only on explicit launch and installs independent platform endpoints`)이 들어 있는 테스트 파일을 단독 실행해 통과를 확인합니다.
+- [ ] **Step 4: Commit** (Orchestrator 수락 후): `chore(manifest): Configure 도식 변경에 맞춰 payload manifest 갱신`
+
+**Acceptance:** `npm run check:manifest` 통과, manifest 관련 실패 4건 해소, `MANIFEST.sha256` 외 변경 없음
+
+**Tester (fresh, `mode: task`):** Step 3 명령을 다시 실행하고 diff 범위를 확인합니다.
+
+---
+
 ## 최종 검증
 
 - 모든 task가 수락된 뒤 fresh Tester(`mode: final`)가 `npm test`를 실행합니다(parallel 묶음과 serial 묶음 모두).
