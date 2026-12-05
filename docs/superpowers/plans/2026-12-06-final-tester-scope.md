@@ -1,0 +1,354 @@
+# Final Tester 검증 범위 재정의 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** final mode의 기본 범위를 (1) 각 task 관련 테스트의 합집합을 한 번에 실행, (2) 기존 계약 테스트·check 스크립트·대체 검사, (3) Final behavior checks(도구·skill 기반 동작 검사)로 바꿉니다. 전체 회귀는 final mode에 들어갈 때 사용자에게 한 번 묻고, Planner는 기본적으로 계획에 전체 회귀를 넣지 않습니다.
+
+**Architecture:** 공유 원문 `shared/skill/references/verification-common.md`와 `planning-common.md`, 4개 플랫폼 `handoff-prep.md`의 "Verification brief inputs", `lib/prompts/agent-fragments.json`의 Tester·Planner fragment를 고칩니다. 바뀐 문장은 `tests/node/fixtures/rule-pins.json`과 `tests/node/test-scope-contract.test.mjs`로 고정합니다. 런타임과 role-policy는 바꾸지 않습니다(design A-1).
+
+**Tech Stack:** Markdown reference, JSON fragment registry, `node:test`, Python `unittest`
+
+**Design:** `docs/superpowers/specs/2026-12-06-final-tester-scope-design.md` (사용자 승인 2026-12-06, Full Auto 질문 처리 = 자동 "안 함")
+
+**작성:** Planner 초안(dispatch `0f5a0a29`), Orchestrator 저장·수정(최종 검증 6·7항)
+
+## 실행 대상과 기준
+
+- 워크트리: `/Users/yunho/Desktop/project/arc/.claude/worktrees/configure-diagram-tiers`, 브랜치 `feat/configure-diagram-tiers`
+- 수준: Planned, 위험도 높음(모든 역할이 읽는 공유 역할 계약·정책 문장, 테스트가 데이터로 읽는 핀과 golden 변경)
+- 동시 작업: TUI 세로 이동 workflow(`lib/tui/interface.mjs`, `lib/tui/setup.mjs`, `tests/node/tui-*.test.mjs`, `MANIFEST.sha256`). T1–T3 경로는 겹치지 않고 T4만 `MANIFEST.sha256`을 공유하므로 직렬화합니다.
+
+## Global Constraints
+
+- 영어 규칙 문장은 아래 "정확한 문장"을 바이트 단위로 그대로 씁니다. 기존 핀 문장은 이 계획이 바꾸라고 한 것만 바꿉니다.
+- 변경 없음: `lib/policy/role-policy.json`, `shared/skill/runtime/role-policy.json`, `lib/runtime/role-dispatch-policy.mjs`(A-1), `shared/skill/references/coordination-common.md`, 4개 플랫폼 `skill/references/verification.md`, `*/agents/arc-tester.md` 템플릿, `~/.claude/skills/arc` 설치본
+- reference와 fragment에 넣지 않을 문자열: `project suite`(대소문자 무관), `In final verification list the union`, `MAY run concurrently`, `even after the final Reviewer has started`, `while Reviewer and independent work continue`
+- 테스트 파일에는 핀 문장을 리터럴로 쓰지 않고 `pinText('RP-xxx')`로 참조합니다.
+- 새 핀은 `RP-969`부터 씁니다(스키마: `id`, `category`, `doc`, `platforms`, `text`, `origin`).
+- 명령(저장소 루트): `node --test <files>`, `python3 -m unittest <modules>`, `node scripts/update-role-policy.mjs --check`, `node scripts/update-manifest.mjs --check`
+
+## H1–H4 근거 (Planner 조사)
+
+### H1. fragment (`lib/prompts/agent-fragments.json`)
+- `tester.verification-steps`(:94) step 1의 final mode 문장과 step 6의 UI 허용 조건을 바꿉니다.
+- `implementer.execution-steps`(:46) step 7, `planner.final-plan-recheck`(:70)은 변경 없음.
+- `planner.task-shape`(:58, RP-499)은 O-1에 따라 바꿉니다.
+
+### H2. 핀과 검사
+- rule-pins를 읽는 테스트: `rule-pins.test.mjs`, `test-scope-contract.test.mjs`, `agent-fragments.test.mjs`:158(RP-839 → RP-944 → RP-945 순서), `role-policy.test.mjs`, `global-config.test.mjs`, `tests/test_arc_policy.py`, `tests/test_harness_contract.py`
+- 바꿀 핀: RP-410(문장 교체), RP-411(삭제·퇴역), RP-483(final mode 문장만), RP-905, RP-941, RP-499(O-1)
+- 그대로 둘 핀: RP-409, RP-412–RP-419, RP-459, RP-569, RP-570, RP-581, RP-839, RP-904, RP-944–RP-949
+
+### H3. handoff-prep
+- `claude|codex|gemini|grok/skill/references/handoff-prep.md`:80 "Verification brief inputs"는 플랫폼 로컬 파일입니다. RP-459가 4개 플랫폼에 있습니다. `test-scope-contract.test.mjs`:129-140, :337-343, :482-488이 검사합니다.
+
+### H4. 인접성과 순서 단언 (`test-scope-contract.test.mjs`)
+- :227-237 Final mode 다음은 Command execution, :239-249 Command execution → Suite parallelism → Read-only reverse dependency search, :319-329 Approved full regression → Full regression shards → CI substitution, :462 단락 단일성, **:494-495 Final mode 단락은 RP-415 RP-416 RP-417 RP-418로 끝나야 함**
+- 새 단락 **Final behavior checks**는 Read-only 단락과 Trigger 단락 사이에 둡니다.
+
+### 렌더와 생성 출력
+- agent profile 렌더 파일은 커밋되지 않습니다(`lib/prompts/render.mjs`로 설치·테스트 시 렌더).
+- 해시 고정 소비자: `MANIFEST.sha256`(`node scripts/update-manifest.mjs`, `--check`), `tests/node/fixtures/installed-layout-golden.json`(`node tests/node/fixtures/installed-layout.mjs --write`, `--diff`; `build/native` 필요)
+
+### 기타 소비자
+- `tests/test_claude_payload.py`:478-489(`### UI browser acceptance checks`, Tester profile의 `` `UI browser acceptance checks` `` 유지)
+- `tests/node/run-mode-contract.test.mjs`:50-54(`[approval.run-mode]` fragment 단일성; 새 문장에 넣지 않음)
+- manifest 해시 소비 테스트: `management-status.test.mjs`, `tui-package-consumer.test.mjs`, `legacy-parity.test.mjs`. `manifest.test.mjs`, `package.test.mjs`, `plan.test.mjs`, `upgrade-harness.test.mjs`는 T4 Tester가 read-only로 확인 후 포함 여부 보고
+
+## 작성자 판단 (Planner)
+
+| ID | 판단 | 이유 |
+|---|---|---|
+| P1 | "최종 Reviewer는 답이 기록될 때까지 기다린다"를 Final mode 끝이 아니라 **Approved full regression** 단락에 둡니다. RP-417과 role-policy `review.final-plan-recheck`는 그대로 | :494-495가 Final mode 끝을 고정, role-policy 불변(A-1). AC-4도 이 단락에 요구 |
+| P2 | RP-410은 같은 ID로 문장 교체, RP-411은 삭제 후 `retiredPhrases`에 추가 | A-10 |
+| P3 | RP-905 교체, 옛 구절을 퇴역 문구에 추가 | 옛 규칙 재유입 방지 |
+| P4 | RP-941 마지막 문장에 "final-mode combined run" 추가 | 통합 실행이 시간 한도를 넘을 때 shard로 가도록 |
+| P5 | RP-839는 그대로 두고 바로 뒤에 통합 실행 shard 문장 추가 | agent-fragments.test:158 순서 단언 |
+| P6 | 기록 항목은 RP-581 뒤에 새 문장 추가 | 최소 변경 |
+| P7 | Tester step 6 UI 허용 조건을 "assigned UI criteria or final behavior checks"로 넓힘(핀 없음) | D2 |
+| P8 | `MANIFEST.sha256`과 golden은 T4에서만 재생성. T1–T3 Tester는 manifest·golden 관련 검사를 "T4 소관, stale 예상"으로 제외 | 동시 작업과의 직렬화 |
+| P9 | `installed-layout-golden.json` 재생성을 T4에 포함 | 렌더된 Tester·Planner profile 해시 소비자 |
+| P10 | reference의 질문은 영어 규칙으로 쓰고 Orchestrator가 사용자 언어로 전함 | 출력 언어 정책 |
+| P12 | 새 핀 `origin`은 `"docs/superpowers/specs/2026-12-06-final-tester-scope-design.md <D번호>"` 또는 `"tests/node/test-scope-contract.test.mjs"` | 기존 관례 |
+
+## 사용자 결정 (2026-12-06)
+
+- **O-1. Planner fragment `planner.task-shape` 갱신: 포함(사용자 결정).** 포함 시 RP-499 갱신, RP-990·RP-991 추가, 렌더된 4개 플랫폼 Planner profile 변경.
+- **O-2. Full Auto 게이트 표에 행 추가(4개 `*/skill/references/planning.md`): 포함(사용자 결정).** 포함 시 RP-992 추가. 제외 시 T2의 해당 단계·RP-992·planning.md 4개를 allowedPaths와 manifest 대상에서 뺍니다.
+
+---
+
+## 정확한 문장 (영어 원문, 바이트 그대로)
+
+### V1. `verification-common.md` **Final mode** 단락(:12)
+
+RP-409와 `A fix during final verification adds one fresh final-mode recheck below.`는 그대로 둡니다. 그 뒤의 `Run (1) … (4) substitute checks for applicable triggers.`와 `Final mode does not rerun the union of tests that task Tester already passed.` 두 문장을 아래 네 문장으로 바꿉니다. 뒤의 RP-412–RP-418은 그대로 둡니다.
+
+```
+Run (1) all contract tests, (2) all check scripts, (3) the combined related tests, (4) the related tests of re-changed files that (3) does not already include, (5) substitute checks for applicable triggers and (6) the final behavior checks under **Final behavior checks** below. The combined related tests are the union of the related tests that each task Tester actually ran or that its brief listed, with duplicates removed and without per-task grouping, run as one combined run under **Suite parallelism** below. Orchestrator builds the combined list from the task Tester reports and the plan, records each item's source task and cites the list in the brief; Tester cross-checks it read-only and MAY add items only within the three categories above with reasons. When recorded prior run times predict that the combined run will exceed one command's time limit, the time-limit chunk rule under **Suite parallelism** below applies; when they predict that it will exceed one Tester's time limit for its route, Orchestrator MAY split it under **Full regression shards** below.
+```
+
+핀: RP-410(첫 문장으로 교체, role-boundary), RP-969(둘째, role-boundary), RP-970(셋째, role-boundary), RP-971(넷째, approval)
+
+### V2. **Suite parallelism** 마지막 문장(RP-941 끝부분)
+
+- 전: `… it follows **Full regression shards** below for an approved full regression and otherwise the unverified-check choice above.`
+- 후: `… it follows **Full regression shards** below for an approved full regression or the final-mode combined run and otherwise the unverified-check choice above.`
+
+RP-941 text도 같이 갱신합니다.
+
+### V3. 새 단락 **Final behavior checks**
+
+위치: `Read-only reverse dependency search …` 단락(:18) 바로 뒤, `**Trigger substitute checks**` 단락 바로 앞. 단락 하나, 앞뒤 빈 줄.
+
+```
+**Final behavior checks** verify the changed behavior directly with tools and skills, in addition to the tests of final mode. Orchestrator builds the list from the user-observable criteria of the plan or spec and the changed surfaces (web UI, TUI, CLI, API or library, documents or policy) and cites it in the brief; each item states the criterion ID, surface, tool or skill, command or entry point, allowed interactions, test-data scope, evidence to keep (screenshot, screen capture or output log) and gate state. Candidates are only tools and skills already available on the assigned Tester's route: for a web UI, a browser skill or CLI such as `agent-browser` or the `browser-playwright-chromium` service; for a TUI, a PTY driver such as `expect` or `script` or a PTY library already installed in the project; for a CLI, real invocations with a temporary HOME and working directory under the brief's temporary location; and any skill whose SKILL.md the brief cites by absolute path, which Tester reads as data. Browser services and network use follow the gates under [Bridge tool access](coordination-common.md#coordination-bridge-tool-access) unchanged: a `conditional` service is used only after `toolAccess.conditions` returns `allow`, and the native route only requests the Chromium service through `start-host-service`. Checks that launch an app or a browser follow [UI browser acceptance checks](verification.md#ui-browser-acceptance-checks), and the brief cites that section. Tester installs, enables or configures nothing and adds no dependency; an item whose gate is `held` or `unmeasured`, whose tool is missing or whose skill Tester cannot read stays unverified with its reason. A change with no user-observable surface, such as documents or policy only, lists none with the reason. Behavior checks add evidence and replace no test; task mode is unchanged.
+```
+
+핀: RP-972(1문장, role-boundary), RP-973(2문장, role-boundary), RP-974(3문장, permission), RP-975(4문장, permission), RP-976(6문장, prohibition), RP-977(8문장, role-boundary). Implementer는 링크 앵커가 실제 heading과 맞는지 확인하고, 다르면 실제 앵커를 쓰고 보고합니다.
+
+### V4. **Approved full regression** 단락(:44) 마지막 문장 교체
+
+- 전: `Plan work without that approval states "full regression not run" in one line of the final report and adds no question; **Undeterminable scope** above still applies.`
+- 후(다섯 문장):
+
+```
+When final mode starts and the workflow has no recorded full regression decision, Orchestrator asks the user once whether to run full regression as well, attaching only facts without a recommendation: the full regression command set discovered read-only from the same sources, recorded prior run times when present and known environment limits; a recorded explicit approval or refusal is not asked again. Orchestrator dispatches the final-mode Tester without waiting for the answer, and the final Reviewer waits until the answer is recorded. Orchestrator records the question, the answer and the verified HEAD in the canonical handoff record and the plan-level progress record. In Full Auto, Orchestrator does not ask, records `auto-decided (Full Auto)` with the decision not to run full regression, and the final report states "full regression not run (Full Auto auto-decision)". Plan work without that approval states "full regression not run (<reason>)" in one line of the final report; **Undeterminable scope** above still applies.
+```
+
+핀: RP-978(approval), RP-979(approval), RP-980(role-boundary), RP-981(approval), RP-905(마지막 문장으로 갱신)
+
+### V5. **Full regression shards** 단락(:46) 끝에 추가
+
+```
+Orchestrator MAY split the final-mode combined run under the same rules, using the combined related-test list at the verified HEAD as the inventory; final behavior checks stay with the current final-mode Tester and are never sharded.
+```
+
+핀: RP-982(approval)
+
+### V6. `### UI browser acceptance checks` 공유 단락(:105) 끝에 추가
+
+```
+These rules also apply to final behavior checks that launch an app or a browser.
+```
+
+핀: RP-983(role-boundary)
+
+### V7. Verification lifecycle 단락(:135, RP-581 뒤)에 추가
+
+```
+Record the full regression question, its answer or Full Auto auto-decision and the verified HEAD there as well.
+```
+
+핀: RP-984(approval)
+
+### F1. `tester.verification-steps` step 1
+
+- 전: `In final mode, run all contract tests, all check scripts, the brief's re-changed-file tests and substitute checks for applicable triggers at the verified HEAD.`
+- 후(RP-985): `In final mode, at the verified HEAD, run all contract tests, all check scripts, the brief's combined related tests as one combined run, the brief's re-changed-file tests not already in that list and substitute checks for applicable triggers, then the brief's final behavior checks.`
+- `Use approved structural/consistency checks for policy/configuration.` 바로 뒤(RP-986): `Run final behavior checks only with tools and skills already available on your route and only within the brief's gate states, following installed ARC \`references/verification.md\` Final behavior checks; install, enable or configure nothing, leave an unavailable or gated item unverified with its reason, and never let a behavior check replace a test.`
+- `…run isolated or base reruns only when Orchestrator sends them after every shard has reported.` 바로 뒤(RP-987): `A shard of the final-mode combined run works the same way and includes no final behavior checks.`
+- RP-483 text는 final mode 문장만 RP-985로 바꿔 갱신. 핀 문서 `agent:tester`, 4개 플랫폼.
+
+### F2. `tester.verification-steps` step 6 앞부분 (핀 없음)
+
+- 전: `6. Only with assigned UI criteria and a brief citation to …`
+- 후: `6. Only with assigned UI criteria or final behavior checks and a brief citation to …`
+
+### P-A. `planning-common.md`:191
+
+`Include the provisional trigger judgment with the substitute-check list and reasons in the plan's final verification section.` 바로 뒤:
+
+```
+The final verification section also lists the combined related tests with each item's source task, all contract tests and check scripts, and the planned final behavior checks with their tools or skills and assumed gate states, or none with the reason. Unless the user's request explicitly asks for full regression, the plan names no full regression command and states that Orchestrator asks the user whether to run full regression when final verification starts; Orchestrator's plan review returns a plan that adds full regression without that request.
+```
+
+핀: RP-988(role-boundary), RP-989(approval), 문서 `planning`
+
+### P-B. `planner.task-shape` (O-1)
+
+- 전: `In final verification list all contract tests and check scripts, expected cross-task file overlap that may need recheck, and a provisional trigger judgment with the substitute-check list and reasons.`
+- 후:
+
+```
+In final verification list the combined related tests with each task source, all contract tests and check scripts, expected cross-task file overlap that may need recheck, a provisional trigger judgment with the substitute-check list and reasons, and planned final behavior checks with tools or skills and assumed gates, or none with the reason. Unless the user explicitly requested full regression, list no full regression command and state that Orchestrator asks the user about full regression when final verification starts.
+```
+
+핀: RP-990, RP-991(`agent:planner`). RP-499 text 갱신.
+
+### P-C. Full Auto 표 행 (O-2)
+
+4개 `planning.md`에서 `| Non-blocking final Reviewer finding disposition | …` 행 바로 아래:
+
+```
+| Full regression question at final-mode entry | auto | Not run; record `auto-decided (Full Auto)` and report "full regression not run (Full Auto auto-decision)" |
+```
+
+핀: RP-992(approval, `planning`)
+
+### H-A. 4개 `handoff-prep.md`:80
+
+RP-459 문장 바로 뒤:
+
+```
+A `mode: final` brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the full regression decision state: pending, approved, refused or Full Auto auto-decision.
+```
+
+핀: RP-993(role-boundary, `handoff-prep`)
+
+---
+
+### Task 1: verification 공유 원문과 Tester fragment (D1, D2, D3)
+
+**Files / allowedPaths:** `shared/skill/references/verification-common.md`, `lib/prompts/agent-fragments.json`, `tests/node/fixtures/rule-pins.json`, `tests/node/test-scope-contract.test.mjs`
+
+**Predecessors:** 없음
+
+**Consumers:** `rule-pins.json`(RP-410/411/483/905/941), `test-scope-contract.test.mjs`(:29-42 퇴역 문구, :148-184, :239-249, :309-329, :490-496), `agent-fragments.test.mjs`:146-162, `test_claude_payload.py`:478-489, 렌더된 4개 Tester profile, golden·manifest(T4)
+
+**Related tests:** `test-scope-contract`, `rule-pins`, `agent-fragments`, `role-policy`, `global-config`, `instruction-layout`, `instruction-language`, `run-mode-contract`(Node); `tests.test_arc_policy`, `tests.test_harness_contract`, `tests.test_claude_payload`(Python)
+
+- [ ] **Step 1: 핀과 테스트 먼저 작성**
+  - `rule-pins.json`: RP-410, RP-483, RP-905, RP-941 갱신, RP-411 삭제, RP-969–RP-987 추가
+  - `test-scope-contract.test.mjs`
+    - `retiredPhrases`에 `'Final mode does not rerun the union of tests that task Tester already passed.'`, `"the brief's re-changed-file tests and substitute checks for applicable triggers at the verified HEAD"`, `'in one line of the final report and adds no question'` 추가
+    - 새 test `final mode runs six categories with the combined related tests`: 플랫폼마다 `findParagraph(testScope, '**Final mode**')`가 `['RP-410','RP-969','RP-970','RP-971'].map(pinText).join(' ')`를 포함하고 verification 안에서 한 번만 나옴
+    - 새 test `final behavior checks paragraph sits between reverse dependency search and trigger substitute checks`: `**Final behavior checks**` 단락 정확히 1개, 앞 단락 `Read-only reverse dependency search`, 뒤 단락 `substituteHeading`, RP-972–RP-977 모두 포함
+    - `approved full regression follow-up` 확장: RP-978–RP-981 포함, `pinText('RP-905')`로 끝남, `'adds no question'` 없음
+    - shards 단락이 RP-982 포함; `assertOccursOnce(verification(platform), pinText('RP-983'))`, RP-984도 같음
+    - 렌더된 Tester의 `1. ` 줄에 RP-985, RP-986, RP-987이 각각 한 번(순서 985 < 986 < 987), profile 전체에서도 한 번; `6. ` 줄에 `or final behavior checks`; Tester 외 5개 역할 렌더에 RP-985·RP-986 없음
+- [ ] **Step 2 (RED):** `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs` → FAIL
+- [ ] **Step 3:** V1–V7을 `verification-common.md`에, F1·F2를 `agent-fragments.json`에 적용(JSON 이스케이프 유지)
+- [ ] **Step 4 (GREEN):**
+  - `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs tests/node/role-policy.test.mjs tests/node/global-config.test.mjs tests/node/instruction-layout.test.mjs tests/node/instruction-language.test.mjs tests/node/run-mode-contract.test.mjs`
+  - `python3 -m unittest tests.test_arc_policy tests.test_harness_contract tests.test_claude_payload`
+  - `node scripts/update-role-policy.mjs --check`
+- [ ] **Step 5: Commit** (Orchestrator 수락 후): `docs(policy): final mode를 관련 테스트 통합 실행과 동작 검사로 재정의`
+
+**Acceptance:** AC-1, AC-2, AC-3, AC-4, AC-6
+
+**Tester (fresh, `mode: task`):** Step 4 실행, diff 범위, RP-415–RP-418 Final mode 끝 순서와 role-policy 불변 확인, manifest·golden 검사 제외 사유 보고(P8)
+
+---
+
+### Task 2: planning 공유 원문, Planner fragment, Full Auto 행 (D4, Q1)
+
+**Files / allowedPaths:** `shared/skill/references/planning-common.md`, `lib/prompts/agent-fragments.json`(O-1), `claude|codex|gemini|grok/skill/references/planning.md`(O-2), `tests/node/fixtures/rule-pins.json`, `tests/node/test-scope-contract.test.mjs`
+
+**Predecessors:** T1
+
+**Consumers:** RP-499, `agent-fragments.test.mjs`:176-198, `test-scope-contract.test.mjs`:337-343, `run-mode-contract.test.mjs`:30-47, 렌더된 Planner profile, golden·manifest(T4)
+
+**Related tests:** `test-scope-contract`, `rule-pins`, `agent-fragments`, `run-mode-contract`, `instruction-layout`, `instruction-language`, `role-policy`, `global-config`; `tests.test_arc_policy`, `tests.test_harness_contract`
+
+- [ ] **Step 1:** RP-988, RP-989 추가; (O-1) RP-499 갱신, RP-990·RP-991 추가; (O-2) RP-992 추가. 새 test `planning final verification excludes full regression by default`: 플랫폼마다 `effectiveText(platform,'planning')`에 RP-988·RP-989 각각 한 번; (O-2) `effectiveSection(platform,'planning','## Full Auto run mode')`에 RP-992; (O-1) 렌더된 Planner에 RP-990·RP-991 각각 한 번, Architect·Tester 렌더에는 없음
+- [ ] **Step 2 (RED):** `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs` → FAIL
+- [ ] **Step 3:** P-A; (O-1) P-B; (O-2) P-C를 4개 파일에 같게 적용
+- [ ] **Step 4 (GREEN):** `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs tests/node/run-mode-contract.test.mjs tests/node/instruction-layout.test.mjs tests/node/instruction-language.test.mjs tests/node/role-policy.test.mjs tests/node/global-config.test.mjs`, `python3 -m unittest tests.test_arc_policy tests.test_harness_contract`, `node scripts/update-role-policy.mjs --check`
+- [ ] **Step 5: Commit:** `docs(policy): 계획 최종 검증에서 전체 회귀를 기본 제외하고 동작 검사 계획 요구`
+
+**Acceptance:** AC-5, O-1·O-2 반영
+
+**Tester (fresh, `mode: task`):** Step 4 실행, 4개 planning.md 새 행 동일성, role-policy managed 구간 불변, `In final verification list the union` 부재
+
+---
+
+### Task 3: 4개 플랫폼 handoff-prep "Verification brief inputs"
+
+**Files / allowedPaths:** `claude|codex|gemini|grok/skill/references/handoff-prep.md`, `tests/node/fixtures/rule-pins.json`, `tests/node/test-scope-contract.test.mjs`
+
+**Predecessors:** T2
+
+**Consumers:** `test-scope-contract.test.mjs`:129-140, :337-343, :482-488, :520-524(새 링크 넣지 않음), `tests/test_arc_policy.py`(`HANDOFF_FILES`), golden·manifest(T4)
+
+- [ ] **Step 1:** RP-993 추가, `planner and brief inputs` test 확장(Verification brief inputs 절이 `[pinText('RP-459'), pinText('RP-993')].join(' ')` 포함)
+- [ ] **Step 2 (RED):** `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs` → FAIL
+- [ ] **Step 3:** H-A를 4개 파일 RP-459 바로 뒤에 같게 삽입
+- [ ] **Step 4 (GREEN):** `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-layout.test.mjs`, `python3 -m unittest tests.test_arc_policy tests.test_harness_contract`
+- [ ] **Step 5: Commit:** `docs(handoff): final 검증 brief 입력에 통합 테스트·동작 검사·전체 회귀 결정 상태 추가`
+
+**Acceptance:** AC-7
+
+**Tester (fresh, `mode: task`):** Step 4 실행, 4개 플랫폼 삽입 문장 바이트 동일성
+
+---
+
+### Task 4: `MANIFEST.sha256`과 installed layout golden 재생성
+
+**Files / allowedPaths:** `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`(기존 명령으로만)
+
+**Predecessors:** T1, T2, T3
+
+**직렬화 조건:** TUI workflow에 manifest 대상 경로의 미커밋 변경이 없고, 그쪽 manifest task와 동시에 실행하지 않고, 어느 쪽도 final mode 중이 아닐 때만 시작합니다. TUI 쪽 manifest 커밋이 먼저 들어가 이 계획의 파일까지 반영했다면 Step 1이 PASS하며, 그때는 manifest를 no-change로 수락하고 golden만 처리하고 그 사실을 기록합니다.
+
+**Consumers:** `manifest.test.mjs`, `installed-layout-golden.test.mjs`, `management-status.test.mjs`, `tui-package-consumer.test.mjs`, `legacy-parity.test.mjs`(+ Tester 확인 후 `package`, `plan`, `upgrade-harness`)
+
+- [ ] **Step 1:** `node scripts/update-manifest.mjs --check` → FAIL 예상
+- [ ] **Step 2:** `node scripts/update-manifest.mjs`. diff는 T1–T3 원본 항목(verification-common.md, planning-common.md, agent-fragments.json, handoff-prep.md ×4, planning.md ×4(O-2))으로 한정. 그 밖의 항목이 나오면 멈추고 보고
+- [ ] **Step 3:** `node tests/node/fixtures/installed-layout.mjs --diff`(기대: `~` 줄이 위 reference와 렌더된 `agents/arc-tester.*`·`agents/arc-planner.*`로 한정, 증거로 보고) → `node tests/node/fixtures/installed-layout.mjs --write`. `build/native`가 없으면 environment block
+- [ ] **Step 4:** `node scripts/update-manifest.mjs --check`, `node --test tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/management-status.test.mjs tests/node/tui-package-consumer.test.mjs tests/node/legacy-parity.test.mjs`. `listen EPERM`만으로 실패하면 환경 문제로 보고
+- [ ] **Step 5: Commit:** `chore(manifest): final Tester 범위 변경에 맞춰 manifest와 설치 golden 갱신`
+
+**Acceptance:** AC-8의 manifest 부분, golden diff 예상 범위, 2개 파일 외 변경 없음
+
+**Tester (fresh, `mode: task`):** Step 4 재실행, Step 3 `--diff` 재확인, 추가 소비자 포함 여부 보고
+
+---
+
+## 최종 검증
+
+모든 task가 수락·커밋된 뒤 검증된 HEAD에서 fresh Tester(`mode: final`) 한 명이 이 계획이 도입하는 새 Final mode 규칙대로 실행합니다. 실행 중에는 TUI workflow도 이 워크트리에 쓰지 않습니다.
+
+**1. 통합 관련 테스트 (task별 출처), 한 번의 병렬 실행**
+
+```
+node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs tests/node/role-policy.test.mjs tests/node/global-config.test.mjs tests/node/instruction-layout.test.mjs tests/node/instruction-language.test.mjs tests/node/run-mode-contract.test.mjs tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/management-status.test.mjs tests/node/tui-package-consumer.test.mjs tests/node/legacy-parity.test.mjs
+```
+
+| 테스트 | 출처 task |
+|---|---|
+| test-scope-contract, rule-pins, instruction-layout | T1–T3 |
+| agent-fragments, run-mode-contract, role-policy, global-config, instruction-language | T1, T2 |
+| manifest, installed-layout-golden, management-status, tui-package-consumer, legacy-parity | T4 |
+
+T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으면 더합니다. Python: `python3 -m unittest tests.test_arc_policy tests.test_harness_contract tests.test_claude_payload`
+
+**2. 모든 계약 테스트:** `tests/node/*contract*.test.mjs` 전체, `tests/node/rule-pins.test.mjs`, `tests/test_harness_contract.py`(Orchestrator가 read-only glob으로 inventory 작성, 1과 중복 제외)
+
+**3. check 스크립트:** `node scripts/update-role-policy.mjs --check`, `node scripts/update-manifest.mjs --check`
+
+**4. 재변경 파일의 관련 테스트:** 이 계획 기준 이후 같은 브랜치에 들어온 TUI workflow 커밋의 비문서 파일(`lib/tui/interface.mjs`, `lib/tui/setup.mjs`, 해당 테스트)과 관련 테스트(`tui-app`, `tui-setup`, `tui-app-pty`). 목록은 Orchestrator가 계산합니다.
+
+**5. 잠정 trigger 판단:** (1) 공유 모듈 **해당**(`agent-fragments.json`은 6개 역할·4개 플랫폼 profile 렌더 입력, `*-common.md`는 4개 플랫폼 공유) — 대체 검사로 이 파일들과 `rule-pins.json`을 읽거나 렌더하는 테스트를 역의존 추적해 1에 없는 항목만 추가(`render.mjs`의 `renderAgentProfile` 사용처 포함). (2) 통합·(3) 의존성·설정·(4) 공개 인터페이스는 해당 없음(잠정).
+
+**6. Final behavior checks (Orchestrator 수정):** 사용자 관찰 표면은 "설치된 ARC가 역할에게 주는 지시문"입니다. 실제 CLI 호출로 확인합니다.
+- 도구: 저장소의 설치 CLI(`bin/` 또는 `package.json`의 설치 진입점, Tester가 read-only로 확인)를 brief 임시 위치의 임시 HOME에 대해 실행
+- 확인: 설치된 Claude·Codex 대상의 `references/verification.md`(또는 `verification-common.md`), 렌더된 Tester·Planner agent profile에 새 문장(RP-410, RP-972, RP-978, RP-985, RP-986, (O-1) RP-990)이 있고 퇴역 문구가 없음
+- 증거: 설치 명령 출력 로그, grep 결과
+- 게이트: 네트워크 불필요, 임시 HOME 밖 쓰기 금지. 설치 CLI가 네트워크나 실제 HOME을 요구하면 unverified로 두고 이유를 보고
+- 실제 에이전트가 새 규칙을 따르는지는 증명하지 않습니다.
+
+**7. 전체 회귀:** 계획에 넣지 않습니다. 최종 검증 진입 시 Orchestrator가 사용자에게 묻습니다(이 작업은 Supervised).
+
+**8. 여러 task가 같이 고치는 파일(재확인 대상):** `tests/node/fixtures/rule-pins.json`(T1–T3), `tests/node/test-scope-contract.test.mjs`(T1–T3), `lib/prompts/agent-fragments.json`(T1, T2)
+
+**최종 Reviewer (1회, 전체 변경, 높은 위험):** 새 문장과 기존 규칙의 정합성(role-policy `review.final-plan-recheck`, RP-417 종료 조건과 P1 위치, `[approval.run-mode]`와 Full Auto 행, Bridge tool access 게이트), 동작 검사 문장이 권한·설치·게이트를 넓히지 않는지, design D1–D4와 AC-1–AC-8 일치, 퇴역 문구 부재, 4개 플랫폼 parity, 핀 추가·삭제 정확성, manifest·golden diff 범위
+
+## 의존 관계, 위험, 보류
+
+- 순서: T1 → T2 → T3 → T4(직렬화 조건)
+- 위험: R1 통합 테스트 규모(이 계획은 약 13개 Node 파일과 3개 Python 모듈), R4 Reviewer 대기는 프롬프트 수준(P1), R5 TUI workflow와 manifest·golden·워크트리 공유, P8 T1–T3 시점 manifest·golden stale, golden 재생성에 `build/native` 필요, JSON fragment 이스케이프 실수
+- 보류: 없음(O-1, O-2 모두 포함으로 결정).
+
+## 가정
+
+- 4개 플랫폼 `handoff-prep.md`:80과 `planning.md` Full Auto 표는 삽입 지점 문맥이 같습니다. 다르면 Implementer가 멈추고 보고합니다.
+- `python3`와 `build/native`가 있습니다.
+- RP-969–RP-993은 아직 쓰이지 않았습니다.
+
+## 진행 기록
+
+(Orchestrator가 task 수락과 커밋마다 기록합니다.)
+
+| Task | 커밋 | Implementer | Tester | 결과 |
+|---|---|---|---|---|
