@@ -126,20 +126,25 @@ test('Configure restarts diagram flow on card selection and uses the resized pat
   const flowSpans=body=>body.rowSpans.flatMap(spans=>spans??[]).filter(span=>span.role.startsWith('flow'));
   const upper=render(1,9);
   const switched=render(4,9);
-  const height=(switched.selected-6)/2,upperJoint=height+1,lowerJoint=height+5;
-  assert.equal(height,3);
-  assert.equal(roleAt(upper,upperJoint,37),'flowHead');
-  for(const col of [37,39])assert.equal(roleAt(switched,lowerJoint,col),'flowHead');
-  for(const row of [lowerJoint-1,lowerJoint])assert.equal(roleAt(switched,row,38),'flowTail1');
-  assert.equal(roleAt(render(4,10),lowerJoint,34),'flowHead');
+  // Medium has two body rows at width 20, so H = 6 and the lower tier starts at H + 2 + 1.
+  assert.equal(switched.selected,9);
+  assert.equal(roleAt(upper,4,45),'flowHead');
+  assert.equal(roleAt(switched,9,46),'flowHead');
+  for(const row of [7,8])assert.equal(roleAt(switched,row,46),'flowTail1');
+  for(const col of [43,49])assert.equal(roleAt(render(4,10),9,col),'flowHead');
   assert.equal(flowSpans(render(4,10,80,false)).length,0);
   assert.equal(flowSpans(render(6,19)).length,0);
-  assert.equal(roleAt(render(4,20),lowerJoint,37),'flowHead');
+  assert.equal(roleAt(render(4,20),9,46),'flowHead');
   assert.equal(flowSpans(render(4,34,72)).length,0);
-  assert.equal(roleAt(render(4,34,80),lowerJoint,37),'flowHead');
-  assert.equal(flowSpans(render(4,34,100)).length,0);
+  assert.equal(roleAt(render(4,34,80),9,46),'flowHead');
+  // At width 24, the model and effort fit on one row and the drop moves to column 54.
+  const widened=render(4,34,100);
+  assert.equal(widened.selected,8);
+  assert.equal(flowSpans(widened).length,0);
   const resized=render(4,35,100);
-  assert.equal(roleAt(resized,7,43),'flowHead');
+  assert.equal(roleAt(resized,8,54),'flowHead');
+  const next=render(4,36,100);
+  for(const col of [51,57])assert.equal(roleAt(next,8,col),'flowHead');
   assert.match(resized.rows[9],/a{15} · medium/);
  }]])});
 });
@@ -149,9 +154,9 @@ test('Configure anchors a selected lower card to its label when a model wraps',a
  draft.roles.arc_scouter.model='claude-opus-5-5-20261101';
  await installFlow({draft,ui:scripted([['Configure',null,(_rows,options)=>{
   const lower=installBody(options,5,80,25);
-  assert.equal(lower.selected,12);
-  assert.match(lower.rows[lower.selected],/┗━ > Reviewer /);
-  assert.equal(installBody(options,0,80,25).selected,0);
+  assert.equal(lower.selected,9);
+  assert.match(lower.rows[lower.selected],/┏━ > Reviewer /);
+  assert.equal(installBody(options,0,80,25).selected,4);
  }]])});
 });
 
@@ -283,7 +288,7 @@ test('Configure updates the Full Auto notice within one menu on either arrow',as
 
   assert.deepEqual([supervised.notices,fullAuto.notices,reverted.notices],[[],[fullAutoNotice],[]]);
   assert.equal(wrapDetailRows([fullAutoNotice],80).length,1);
-  assert.match(supervised.rows[0],/^╭─ /);
+  assert.match(supervised.rows[0],/^ {13}╭─ Architect /);
   assert.match(fullAuto.rows[0],/^Scouter +Codex +/);
   assert.equal(compact.rows[compact.selected],'Back');
   assert.ok(compact.rows.length<11);
@@ -294,10 +299,10 @@ test('Configure updates the Full Auto notice within one menu on either arrow',as
 test('Configure shows the full diagram at 25 rows for Supervised and 26 rows for Full Auto at 80 columns',async()=>{
  await installFlow({draft:installDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
   assert.match(installBody(options,7,80,22).rows[0],/^Scouter +Codex +/);
-  assert.match(installBody(options,7,80,23).rows[0],/^╭/);
+  assert.match(installBody(options,7,80,23).rows[0],/^ {13}╭─ Architect /);
   options.onHorizontal({selected:7,direction:'right'});
   assert.match(installBody(options,7,80,23).rows[0],/^Scouter +Codex +/);
-  assert.match(installBody(options,7,80,24).rows[0],/^╭/);
+  assert.match(installBody(options,7,80,24).rows[0],/^ {13}╭─ Architect /);
  }]])});
 });
 
@@ -380,7 +385,7 @@ test('Configure compact and guard boundaries preserve access to the controls',as
   for(const [columns,rows] of [[40,18],[60,20],[80,21]]){
    const body=installBody(options,10,columns,rows);assert.match(body.rows[0],/^Scouter +Claude +/);assert.match(body.rows[5],/^Reviewer +Claude +/);assert.deepEqual(options.notice,[]);assert.deepEqual(body.rows.slice(6),['','Hosts                 Claude','Run mode              < Supervised >','Language              < English >','Concurrent subagents  5','Apply — Claude','Back']);assert.equal(body.rows[body.selected],'Apply — Claude');assert.ok(body.rows.length+5<=rows);
   }
-  const full=installBody(options,0,80,24);assert.match(full.rows[0],/^┏━ > Scouter/);
+  const full=installBody(options,0,80,24);assert.match(full.rows[4],/^┏━ > Scouter/);assert.equal(full.selected,4);
   assert.deepEqual(full.notices,[]);assert.equal(full.rows.length,18);assert.equal(full.position,null);
   assert.match(full.rows[10],/^╰/);assert.equal(full.rows[11],'');assert.match(full.rows[12],/^Hosts +Claude$/);
   const compact=installBody(options,11,40,16);assert.equal(compact.position,'3-13/13');assert.equal(compact.rows[compact.selected],'Back');
@@ -613,10 +618,10 @@ test('Architect display name and first roles in each full diagram row', async ()
  const {diagramRows}=await import('../../lib/tui/diagram.mjs');
  const values=names.map(role=>({role,platform:'claude',model:'opus',effort:'medium'}));
  assert.match(diagramRows(values,{selectedRole:1}).rows[0],/┏━ > Architect /);
- assert.match(diagramRows(values,{selectedRole:3}).rows[10],/^┗━ > Implementer /);
+ assert.match(diagramRows(values,{selectedRole:3}).rows[8],/^┏━ > Implementer /);
  await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
   const full=installBody(options,5,80,24);
-  assert.equal(full.selected,10);assert.match(full.rows[full.selected],/┗━ > Reviewer /);
+  assert.equal(full.selected,8);assert.match(full.rows[full.selected],/┏━ > Reviewer /);
   for(const [selected,columns,rows] of [[5,80,24],[5,40,16],[11,40,16],[0,39,16]]){
    const body=installBody(options,selected,columns,rows);
    assert.equal(body.rowSpans.length,body.rows.length);

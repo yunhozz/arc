@@ -459,7 +459,7 @@ test('diagram idle frames blink only the focused border while keeping its label'
  const editing=runInstallFlow({ui:createTuiInterface(session),statuses:[],draft:{roles,hosts:['codex']},installState:{mode:'standalone',platforms:[]},loadCatalog:async()=>({status:'ready',catalog:{platform:'codex',pairs:[{model:'model-a',effort:'high'}]}})});
  await new Promise(resolve=>setTimeout(resolve,700));resolveEvent(back);await assert.rejects(editing,{code:'ARC_TUI_HOME'});
  assert.ok(session.screens.length>=2);assert.ok(times[1]-times[0]>=550&&times[1]-times[0]<1000);
- const [first,second]=session.screens.map(screen=>screen.rows);assert.match(first[0],/^┏━ > Scouter/);assert.deepEqual(first,second);
+ const [first,second]=session.screens.map(screen=>screen.rows);assert.match(first[4],/^┏━ > Scouter/);assert.deepEqual(first,second);
  assert.deepEqual(session.screens[0].rowSpans,session.screens[1].rowSpans);
 });
 test('diagram role focus hides the outer selection line but remains selectable',async()=>{
