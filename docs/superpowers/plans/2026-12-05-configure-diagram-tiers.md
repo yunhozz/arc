@@ -100,7 +100,7 @@
 
 **Related tests:** `tests/node/tui-app.test.mjs`(menu 계약), `tests/node/tui-custom-preset.test.mjs`(pager 불변, 기준 12), `tests/node/tui-setup.test.mjs`(기존 순환 핸들러)
 
-- [ ] **Step 1: 실패하는 테스트 작성.** 이벤트 객체는 기존 `enter` 상수와 같은 형태(`{name:...}`)로 씁니다. Implementer는 헬퍼 모양을 확인합니다.
+- [x] **Step 1: 실패하는 테스트 작성.** 이벤트 객체는 기존 `enter` 상수와 같은 형태(`{name:...}`)로 씁니다. Implementer는 헬퍼 모양을 확인합니다.
   - `menu moves selection to an in-range integer returned by onHorizontal`
     - 준비: `terminal([{name:'right'},enter])`, `menu('M',['a','b','c'],{onHorizontal:s=>{calls.push([s.selected,s.direction]);return 2;}})`
     - 단언: 결과 `2`, `calls` deepEqual `[[0,'right']]`
@@ -113,12 +113,12 @@
   - `menu uses a string body hint and falls back otherwise`
     - body `{rows:['a'],selected:0,hint:'custom hint'}` → `session.screens[0].hint==='custom hint'`
     - body에 `hint:5`를 주거나 hint가 없고 `onHorizontal(){}`가 있으면 → `'↑/↓ Select · ←/→ Change · Enter Continue · Esc Home'`
-- [ ] **Step 2:** `node --test --test-name-pattern="onHorizontal|body hint" tests/node/tui-app.test.mjs` 실행. 기대: FAIL(정수 반환을 무시해 선택이 그대로이고, hint가 기본값)
-- [ ] **Step 3: 구현**
+- [x] **Step 2:** `node --test --test-name-pattern="onHorizontal|body hint" tests/node/tui-app.test.mjs` 실행. 기대: FAIL(정수 반환을 무시해 선택이 그대로이고, hint가 기본값)
+- [x] **Step 3: 구현**
   - `:26`에서 `onHorizontal(...)`의 반환값을 받아 범위 검사 후 `selected`에 대입합니다.
   - `:22` body 반영 블록에서 `typeof body.hint==='string'`이면 `screen.hint`를 덮어씁니다.
-- [ ] **Step 4:** `node --test tests/node/tui-app.test.mjs tests/node/tui-custom-preset.test.mjs tests/node/tui-setup.test.mjs` 실행. 기대: PASS
-- [ ] **Step 5: Commit** (Orchestrator 수락 후): `feat(tui): menu onHorizontal 정수 반환과 body hint 지원`
+- [x] **Step 4:** `node --test tests/node/tui-app.test.mjs tests/node/tui-custom-preset.test.mjs tests/node/tui-setup.test.mjs` 실행. 기대: PASS
+- [x] **Step 5: Commit** (Orchestrator 수락 후): `feat(tui): menu onHorizontal 정수 반환과 body hint 지원`
 
 **Acceptance:** design 기준 12. 기준 10·11의 기반
 
@@ -167,7 +167,7 @@
 
 **테두리 조건 (bw 기준):** joint가 있는 아래층 위 테두리 `3+L'+2≤j`, joint가 없는 위 테두리 `L'≤bw-6`, Medium 위층 아래 테두리 `3+P+2≤j`, Medium Scouter와 아래층 아래 테두리 `P≤bw-6`
 
-- [ ] **Step 1: 실패하는 렌더 테스트 작성** (`tui-render.test.mjs`)
+- [x] **Step 1: 실패하는 렌더 테스트 작성** (`tui-render.test.mjs`)
   - `large 80x28 matches the approved tiered mockup` (기준 1, 15)
     - `footerRows` 6/7/8 각각, `rows:28`: `mode==='full'`, `rows` deepEqual Large 목업(15행), `rowSpans.length===15`
     - `columns:120, rows:40`의 `rows`도 같은 목업(왼쪽 정렬, 폭 불변)
@@ -190,7 +190,7 @@
   - `form is independent of selection and blocked state` (Review Focus 1): 79x24 footer 8과 80x28 footer 8에서, blocked 없음/전부와 selectedRole 0..5의 모든 조합에서 `rows.length`가 같습니다.
   - `blocked labels and border fallback` (기준 9, J5)
     - blocked `{1,5}`: Medium `rows[0]`이 `/╭─ Architect ! ─/`, `rows[8]`이 `/╭─ Reviewer ! ─/`에 맞고, `diagramWarn` dim span이 있습니다.
-    - 전부 blocked, selectedRole 3, `columns:79`: full이고 `rows[8]`이 `/^┏━ > Implementer ! ━━━┷━━┓/`에 맞습니다.
+    - 전부 blocked, selectedRole 3, `columns:79`: full이고 `rows[8]`이 `/^┏━ > Implementer ! ━┷━━┓/`에 맞습니다.
     - role 이름 `'Implementer+++'`(14셀): 80x28과 80x24 모두 `compact`
     - `diagramRegistry('ABCDEFGHIJKLMNOP')`(16셀, platform `zeta`): 80x24 footer 8에서 `compact`, 80x28 footer 8에서 15행
   - `diagram resolves injected registry labels` (기존 `:377` 교체, Review Focus 2)
@@ -227,15 +227,15 @@
     - Scouter 선택: `(5,24..37)`이 bold
     - blocked면 같은 셀이 `diagramWarnStrong`
   - `connector cells keep the card border style` (`:412` 교체): Medium joint `(2,33)`은 `┬`/`┯`, `(8,46)`은 `┴`/`┷`이고 카드 테두리 style. Tester 선택 elapsed 0에서 `(8,46)`이 `flowHead`
-- [ ] **Step 2:** `node --test tests/node/tui-render.test.mjs` 실행. 기대: 새 테스트 FAIL(옛 3x2 배치)
-- [ ] **Step 3: 구현**
+- [x] **Step 2:** `node --test tests/node/tui-render.test.mjs` 실행. 기대: 새 테스트 FAIL(옛 3x2 배치)
+- [x] **Step 3: 구현**
   - `cardGeometry`, `flowSteps`, 카드 두 형태, 형태 선택, 화살표(P4), 범례(P11), 강조(P5), `paintFlow` 허브 좌표, `selectedRow`를 `diagram.mjs`에 구현합니다.
   - `compactDiagram`, `viewportGuard`, `modelLines`, `flowPhase`는 바꾸지 않습니다.
-- [ ] **Step 4: 좌표 단언 수정**
+- [x] **Step 4: 좌표 단언 수정**
   - `tui-setup.test.mjs`: `:286`, `:297`, `:300` → `/^ {13}╭─ Architect /`; `:383` → `full.rows[4]`이 `/^┏━ > Scouter/`이고 `full.selected===4`; `:616` → `rows[8]`이 `/^┏━ > Implementer /`; `:619` → `full.selected===8`, `/┏━ > Reviewer /`
   - `tui-app.test.mjs:462` → `first[4]`
-- [ ] **Step 5:** `node --test tests/node/tui-render.test.mjs tests/node/tui-setup.test.mjs tests/node/tui-app.test.mjs tests/node/capability-surfaces.test.mjs tests/node/tui-app-pty.test.mjs` 실행. 기대: PASS(PTY는 환경에 따라 skip 가능)
-- [ ] **Step 6: Commit** (Orchestrator 수락 후): `feat(tui): Configure 역할 도식을 3층 허브 배치로 다시 그리기`
+- [x] **Step 5:** `node --test tests/node/tui-render.test.mjs tests/node/tui-setup.test.mjs tests/node/tui-app.test.mjs tests/node/capability-surfaces.test.mjs tests/node/tui-app-pty.test.mjs` 실행. 기대: PASS(PTY는 환경에 따라 skip 가능)
+- [x] **Step 6: Commit** (Orchestrator 수락 후): `feat(tui): Configure 역할 도식을 3층 허브 배치로 다시 그리기`
 
 **Acceptance:** design 기준 1–9, 13–16
 
@@ -260,7 +260,7 @@
 
 **Related tests:** `tui-setup.test.mjs`(핸들러와 hint), `tui-app-pty.test.mjs`(실제 키), `tui-app.test.mjs`·`tui-custom-preset.test.mjs`(회귀)
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
   - `tui-setup.test.mjs`: `Configure ←/→ moves between neighbors in the same role tier` (기준 10, J2, J3)
     - `[selected,direction,expected]`: `[1,'right',2]`, `[2,'left',1]`, `[1,'left',undefined]`, `[2,'right',undefined]`, `[0,'left',undefined]`, `[0,'right',undefined]`, `[3,'right',4]`, `[4,'right',5]`, `[5,'right',undefined]`, `[4,'left',3]`, `[5,'left',4]`, `[3,'left',undefined]`
     - 각각 `options.onHorizontal({selected,direction,columns,rows})`의 반환을 `[120,40]`, `[80,24]`, `[60,20]`, `[39,16]` 모두에서 같은 값으로 단언합니다.
@@ -269,13 +269,13 @@
   - `tui-app-pty.test.mjs`: `Configure left/right moves within the design tier in PTY` (기준 10, 11)
     - 단계: `entry+'down\nexpect -exact {┏━ > Architect}\nexpect -exact {←/→ Move}\nsend -- "\\033\\[C"\nafter 80\nexpect -exact {┏━ > Planner}\nsend -- "\\033\\[D"\nafter 80\nexpect -exact {┏━ > Architect}\nback\nexpect -exact {Esc Exit}\nback'`
     - 단언: 출력이 `/CODE=0 CALLS=0 PREPARES=0/`에 맞습니다.
-- [ ] **Step 2:** `node --test tests/node/tui-setup.test.mjs tests/node/tui-app-pty.test.mjs` 실행. 기대: 새 테스트 FAIL(반환 `undefined`, hint가 Change)
-- [ ] **Step 3: 구현**
+- [x] **Step 2:** `node --test tests/node/tui-setup.test.mjs tests/node/tui-app-pty.test.mjs` 실행. 기대: 새 테스트 FAIL(반환 `undefined`, hint가 Change)
+- [x] **Step 3: 구현**
   - `setup.mjs`에 local 층 표와 이웃 계산을 둡니다(P7).
   - `onHorizontal`이 역할 행에서 이웃 index를 반환하게 합니다.
   - `renderBody`의 세 분기 반환값에 `hint`를 넣습니다.
-- [ ] **Step 4:** `node --test tests/node/tui-setup.test.mjs tests/node/tui-app-pty.test.mjs tests/node/tui-app.test.mjs tests/node/tui-custom-preset.test.mjs` 실행. 기대: PASS
-- [ ] **Step 5: Commit** (Orchestrator 수락 후): `feat(tui): Configure 역할 행 ←/→ 층 이동과 행별 안내 문구`
+- [x] **Step 4:** `node --test tests/node/tui-setup.test.mjs tests/node/tui-app-pty.test.mjs tests/node/tui-app.test.mjs tests/node/tui-custom-preset.test.mjs` 실행. 기대: PASS
+- [x] **Step 5: Commit** (Orchestrator 수락 후): `feat(tui): Configure 역할 행 ←/→ 층 이동과 행별 안내 문구`
 
 **Acceptance:** design 기준 10, 11. 기준 12의 setup 측
 
@@ -293,10 +293,10 @@
 
 **Predecessors:** T1, T2, T3
 
-- [ ] **Step 1:** `npm run check:manifest` 실행. 기대: FAIL(`Protected payload manifest is stale`)
-- [ ] **Step 2:** `node scripts/update-manifest.mjs` 실행으로 `MANIFEST.sha256`만 재생성합니다. diff가 TUI 파일 세 개의 항목에 한정되는지 확인합니다.
-- [ ] **Step 3:** `npm run check:manifest` 실행. 기대: PASS. 이어서 manifest 실패 4건(`plan revalidation preserves shallow containers and deep managed snapshots for existing homes`, `damaged target diagnostics do not hide another installed target or its settings`, `management status and TUI Status use refreshed Codex authentication without exposing credentials`, `release consumer opens TUI only on explicit launch and installs independent platform endpoints`)이 들어 있는 테스트 파일을 단독 실행해 통과를 확인합니다.
-- [ ] **Step 4: Commit** (Orchestrator 수락 후): `chore(manifest): Configure 도식 변경에 맞춰 payload manifest 갱신`
+- [x] **Step 1:** `npm run check:manifest` 실행. 기대: FAIL(`Protected payload manifest is stale`)
+- [x] **Step 2:** `node scripts/update-manifest.mjs` 실행으로 `MANIFEST.sha256`만 재생성합니다. diff가 TUI 파일 세 개의 항목에 한정되는지 확인합니다.
+- [x] **Step 3:** `npm run check:manifest` 실행. 기대: PASS. 이어서 manifest 실패 4건(`plan revalidation preserves shallow containers and deep managed snapshots for existing homes`, `damaged target diagnostics do not hide another installed target or its settings`, `management status and TUI Status use refreshed Codex authentication without exposing credentials`, `release consumer opens TUI only on explicit launch and installs independent platform endpoints`)이 들어 있는 테스트 파일을 단독 실행해 통과를 확인합니다.
+- [x] **Step 4: Commit** (Orchestrator 수락 후): `chore(manifest): Configure 도식 변경에 맞춰 payload manifest 갱신`
 
 **Acceptance:** `npm run check:manifest` 통과, manifest 관련 실패 4건 해소, `MANIFEST.sha256` 외 변경 없음
 
@@ -337,3 +337,16 @@
 ## 진행 기록
 
 (Orchestrator가 task 수락과 커밋마다 기록합니다.)
+
+| Task | 커밋 | Implementer | Tester | 결과 |
+|---|---|---|---|---|
+| T1 | `88d108e7` | `f5491b03` | `4c8c01d7` (task) | 수락. cooperative check intent를 Tester 실행 뒤에 준비했습니다(순서 편차, T2부터 바로잡음). |
+| T2 | `240b17c7` | `cb4fd125` | `e543f652` (task) | 수락. 승인된 편차: 카드 폭 규칙을 `w ≥ L'+5`(blocked 포함 선택 라벨 최악값)와 Medium platform 테두리 조건으로 넓혔고, 필요한 w가 cap을 넘을 때만 형태를 낮춥니다. |
+| T3 | `46e0bf1c` | `00d36941` | `acf0612c` (task) | 수락. GREEN 310 통과, PTY 실행. |
+| T4 | `67b3284b` | `11dfb929` | `680a8068` (task) | 실행 중 추가(사용자 승인). `check:manifest` 통과. |
+
+- 최종 Tester 1차 `d1b9c73d` (HEAD `46e0bf1c`): 실패 14건. manifest 불일치 4건과 `check:manifest` 실패가 있어 T4를 추가했고, 나머지 10건은 sandbox의 `listen EPERM`과 visual-companion 시간 초과였습니다.
+- 최종 Tester 2차 `8333276e` (HEAD `67b3284b`): parallel 4174 통과/10 실패/33 skip, serial 277 통과/0 실패/3 skip. PTY 실행. `check:manifest`, `check:role-policy` 통과. 실패 10건은 모두 sandbox 환경 오류였습니다. Orchestrator가 같은 HEAD에서 sandbox 밖으로 해당 테스트 11건을 다시 실행했고 모두 통과했습니다(Orchestrator 관찰이며 Tester 증거가 아님).
+- 최종 Reviewer `ee4b8342`: 승인. blocking과 should-fix는 0건이고 low 문서 불일치 2건이 있었습니다.
+  - Task 2 blocked Implementer 기대 문자열 errata: `━━━┷━━┓`를 `━┷━━┓`로 고쳤습니다(이 커밋).
+  - joint 없는 위 테두리(Scouter, Architect, Planner)의 폭 조건은 구현이 `L'+4`로 design의 `L'+2`보다 2칸 엄격합니다. base의 `cells(label)+6` 규칙을 이어받은 것이고, 고정 역할 이름에서는 표시 차이가 없어 승인된 폭 규칙 편차의 일부로 기록합니다.
