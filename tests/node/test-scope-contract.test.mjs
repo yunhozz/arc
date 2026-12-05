@@ -42,6 +42,12 @@ const retiredPhrases = [
   'Final mode does not rerun the union of tests that task Tester already passed.',
   `${pinText('RP-486')} and substitute checks for applicable triggers at the verified HEAD`,
   'in one line of the final report and adds no question',
+  'the only exception is the approved full regression follow-up in final mode',
+  'runs it as a follow-up',
+  'alongside the approved full regression follow-up',
+  'without waiting for the answer',
+  'when final verification starts',
+  'at final-mode entry',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',
@@ -219,7 +225,7 @@ test('final behavior checks paragraph sits between reverse dependency search and
 });
 
 test('rendered Tester puts final-mode rules in the approved steps', () => {
-  const ids = ['RP-985', 'RP-986', 'RP-987'];
+  const ids = ['RP-985', 'RP-996', 'RP-986', 'RP-987'];
   const phrases = ids.map(pinText);
   for (const platform of platforms) {
     const tester = renderPlatformProfile(platform, 'tester');
@@ -229,13 +235,14 @@ test('rendered Tester puts final-mode rules in the approved steps', () => {
       assertOccursOnce(first, phrase);
       assertOccursOnce(tester, phrase);
     }
-    const [mode, behavior, shard] = phrases.map(phrase => first.indexOf(phrase));
-    assert.ok(mode < behavior && behavior < shard, platform);
+    const [mode, fullRegression, behavior, shard] = phrases.map(phrase => first.indexOf(phrase));
+    assert.equal(fullRegression, mode + phrases[0].length + 1, platform);
+    assert.ok(fullRegression < behavior && behavior < shard, platform);
     const sixth = lines.find(line => line.startsWith('6. ')) ?? '';
     assertPhrases(sixth, ['or final behavior checks'], platform);
     for (const role of profileRoles.filter(role => role !== 'tester')) {
       const profile = renderPlatformProfile(platform, role);
-      for (const id of ids.slice(0, 2)) {
+      for (const id of ids.slice(0, 3)) {
         assert.ok(!profile.includes(pinText(id)), `${platform} ${role} must omit ${id}`);
       }
     }
@@ -355,11 +362,18 @@ test('undeterminable report and disposition', () => {
   }
 });
 
-test('approved full regression follow-up', () => {
+test('approved full regression runs within final mode', () => {
   const expiredApproval = pinText('RP-569').split('. ')[1];
-  const decisionRules = ['RP-978', 'RP-979', 'RP-980', 'RP-981'].map(pinText);
+  const decisionRules = ['RP-565', 'RP-978', 'RP-979', 'RP-980', 'RP-981'].map(pinText);
+  const replacesCombinedRun = pinText('RP-995');
   for (const platform of platforms) {
-    const paragraph = findParagraph(testScope(platform), '**Approved full regression**');
+    const scope = testScope(platform);
+    const finalMode = findParagraph(scope, '**Final mode**');
+    assertPhrases(finalMode, [[pinText('RP-971'), replacesCombinedRun].join(' ')], platform);
+    assertOccursOnce(finalMode, replacesCombinedRun);
+    assertOccursOnce(verification(platform), replacesCombinedRun);
+
+    const paragraph = findParagraph(scope, '**Approved full regression**');
     assert.ok(paragraph.includes('lease.timeoutMinutes'), platform);
     assertPhrases(paragraph, decisionRules, platform);
     assert.ok(paragraph.endsWith(pinText('RP-905')), platform);

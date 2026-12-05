@@ -313,6 +313,90 @@ A `mode: final` brief also cites the combined related-test list with each item's
 
 ---
 
+## 실행 중 개정 v3: 질문 시점과 전체 회귀 범위
+
+**사유(사용자 요청 2026-12-06):** final Tester 배정 **전에** 전체 회귀 여부를 묻고, 승인하면 전체 회귀가 통합 실행을 대신하며, 거절하면 통합 실행만 한다. 전체 회귀 명령 세트는 고정 명령이 아니라 프로젝트 지시 파일·package scripts·러너 설정·CI 정의에서 찾으므로, 세트가 실행하지 않는 관련 테스트(예: 이 저장소의 Python `tests/*.py`)는 승인 시에도 따로 실행한다. 설계 v3 D3, AC-4 참조.
+
+### 정확한 문장 v3 (영어 원문, 바이트 그대로)
+
+**E1. "One assignment performs one mode" 예외 삭제** — `verification-common.md`:8, 4개 `handoff-prep.md`:80, `tester.verification-steps` step 1(RP-483 안)
+- 전: `One assignment performs one mode; the only exception is the approved full regression follow-up in final mode.`
+- 후: `One assignment performs one mode.`
+- 핀: RP-456, RP-506, RP-507 text를 후 문장으로 갱신, RP-483 해당 부분 갱신. 짧아진 문장이 occurrence 검사와 충돌하면 Implementer가 멈추고 보고합니다.
+
+**E2. Final mode 단락(RP-971 바로 뒤)에 추가 (RP-995, `verification`, 4개 플랫폼)**
+```
+When the user approved full regression before the final-mode Tester was assigned, the approved full regression command set replaces (1), (3) and (4) for every test file it collects: the final-mode Tester runs that set in final mode instead of the combined run, and still runs the items of (1), (3) and (4) that no command in that set collects; (2), (5) and (6) are unchanged.
+```
+
+**E3. Approved full regression 첫 문장 (RP-565 갱신)**
+- 전: `**Approved full regression** requires explicit user approval, and the current final-mode Tester runs it as a follow-up; no new Tester is assigned except shard Testers under **Full regression shards** below.`
+- 후: `**Approved full regression** requires explicit user approval, and the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below.`
+
+**E4. RP-978 갱신**
+```
+Before Orchestrator assigns the final-mode Tester and when the workflow has no recorded full regression decision, Orchestrator asks the user once whether to run full regression, attaching only facts without a recommendation: the full regression command set discovered read-only from the same sources, the related tests that set does not collect, recorded prior run times when present and known environment limits; a recorded explicit approval or refusal is not asked again.
+```
+
+**E5. RP-979 갱신**
+```
+Orchestrator assigns the final-mode Tester only after the answer is recorded and cites the decision, the command set and the related tests that set does not collect in the brief.
+```
+
+**E6. Full regression baseline (RP-873 갱신)**
+- 전: `…; when approval comes during final mode, it dispatches it alongside the approved full regression follow-up; …`
+- 후: `When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes at the question before final mode, it dispatches it together with the final-mode Tester; in neither case does it hold an Implementer, task checks or final-mode checks to wait for it.`
+
+**E7. Tester fragment step 1, RP-985 바로 뒤 (RP-996, `agent:tester`, 4개 플랫폼)**
+```
+When the brief cites an approved full regression, run its command set in place of the combined run, the re-changed-file tests and the contract tests, and also run the items of those three that the brief lists as not collected by that set.
+```
+
+**E8. handoff-prep RP-993 갱신(4개 파일)**
+```
+A `mode: final` brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the recorded full regression decision: approved with its command set and the related tests that set does not collect, refused or Full Auto auto-decision.
+```
+
+**E9. "when final verification starts" → "before the final-mode Tester is assigned"**
+- RP-989(`planning-common.md`): `…states that Orchestrator asks the user whether to run full regression before the final-mode Tester is assigned; Orchestrator's plan review returns a plan that adds full regression without that request.`
+- RP-991(Planner fragment)과 RP-499 안의 같은 문장: `…state that Orchestrator asks the user about full regression before the final-mode Tester is assigned.`
+
+**E10. Full Auto 표 행 (RP-992 갱신, 4개 `planning.md`)**
+```
+| Full regression question before final-mode assignment | auto | Not run; record `auto-decided (Full Auto)` and report "full regression not run (Full Auto auto-decision)" |
+```
+
+**테스트:** `test-scope-contract.test.mjs`의 `approved full regression follow-up` 테스트를 v3 내용으로 갱신(이름 변경 허용: `approved full regression runs within final mode`). RP-995가 Final mode 단락에 한 번, RP-996이 렌더된 Tester step 1에 한 번(RP-985 뒤) 있고 다른 역할 렌더에 없음을 단언합니다. `retiredPhrases`에 `the only exception is the approved full regression follow-up in final mode`, `runs it as a follow-up`, `alongside the approved full regression follow-up`, `without waiting for the answer`, `when final verification starts`, `at final-mode entry`를 추가합니다. 테스트 파일에는 핀 문장을 리터럴로 쓰지 않습니다(퇴역 문구 목록은 기존 관례를 따름).
+
+### Task 6: v3 문장·핀·테스트 적용
+
+**Files / allowedPaths:** `shared/skill/references/verification-common.md`, `shared/skill/references/planning-common.md`, `lib/prompts/agent-fragments.json`, `claude|codex|gemini|grok/skill/references/handoff-prep.md`, `claude|codex|gemini|grok/skill/references/planning.md`, `tests/node/fixtures/rule-pins.json`, `tests/node/test-scope-contract.test.mjs`
+
+**Predecessors:** T1–T5
+
+- [ ] **Step 1:** 핀·테스트 먼저(RP-456/483/499/506/507/565/873/978/979/989/991/992/993 갱신, RP-995·RP-996 추가, 위 테스트 변경)
+- [ ] **Step 2 (RED):** `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs` → FAIL
+- [ ] **Step 3:** E1–E10 적용(4개 플랫폼 동일, JSON 이스케이프 유지)
+- [ ] **Step 4 (GREEN):** T1 Step 4 node 8개 파일, `python3 -m unittest tests.test_arc_policy tests.test_harness_contract`, `node scripts/update-role-policy.mjs --check` (manifest 관련 실패는 T7 전 예상)
+- [ ] **Step 5: Commit:** `docs(policy): 전체 회귀 질문을 final Tester 배정 전으로 옮기고 승인 시 통합 실행 대체`
+
+**Tester (fresh, `mode: task`):** Step 4 재실행, E1–E10 바이트 대조, 4개 플랫폼 동일성, 퇴역 문구 부재, 핀 연속성
+
+### Task 7: manifest·설치 golden·렌더 기준 해시 재생성
+
+**Files / allowedPaths:** `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`(기존 명령으로만), `tests/node/plan.test.mjs`(`renderingBaseline` 8개 값만)
+
+**Predecessors:** T6
+
+- [ ] **Step 1:** T4 Step 1–3과 같은 절차(manifest diff는 T6 원본으로 한정, golden `~` 줄은 그 reference와 렌더된 `agents/arc-tester.*`·`agents/arc-planner.*`로 한정)
+- [ ] **Step 2:** T5 Step 2–3과 같은 절차(T6 커밋 직전 HEAD `83fc1320` 스냅샷과 현재 HEAD의 렌더 결과를 비교해 차이가 T6 효과(Tester·Planner profile과 바뀐 reference)로 한정됨을 확인)
+- [ ] **Step 3:** `node scripts/update-manifest.mjs --check`, `node --test tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/upgrade-harness.test.mjs tests/node/management-status.test.mjs tests/node/tui-package-consumer.test.mjs tests/node/legacy-parity.test.mjs`, `python3 -m unittest tests.test_arc_policy`
+- [ ] **Step 4: Commit:** `chore(manifest): 전체 회귀 질문 시점 변경에 맞춰 manifest·설치 golden·렌더 기준 해시 갱신`
+
+**Tester (fresh, `mode: task`):** Step 3 재실행, diff 범위, 렌더 차이 독립 확인
+
+---
+
 ## 최종 검증
 
 모든 task가 수락·커밋된 뒤 검증된 HEAD에서 fresh Tester(`mode: final`) 한 명이 이 계획이 도입하는 새 Final mode 규칙대로 실행합니다. 실행 중에는 TUI workflow도 이 워크트리에 쓰지 않습니다.
@@ -346,7 +430,7 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 - 게이트: 네트워크 불필요, 임시 HOME 밖 쓰기 금지. 설치 CLI가 네트워크나 실제 HOME을 요구하면 unverified로 두고 이유를 보고
 - 실제 에이전트가 새 규칙을 따르는지는 증명하지 않습니다.
 
-**7. 전체 회귀:** 계획에 넣지 않습니다. 최종 검증 진입 시 Orchestrator가 사용자에게 묻습니다(이 작업은 Supervised).
+**7. 전체 회귀 (v3):** 계획에 넣지 않습니다. final Tester 배정 전에 Orchestrator가 사용자에게 묻습니다(이 작업은 Supervised). 이 작업에서는 사용자가 이미 "돌림"으로 답했으므로 다시 묻지 않습니다. v3 규칙대로 전체 회귀 명령 세트(`npm test`)가 1의 Node 통합 실행과 2의 계약 테스트·4의 재변경 파일 테스트를 대신하고, 세트가 실행하지 않는 Python 관련 테스트(`tests.test_arc_policy`, `tests.test_harness_contract`, `tests.test_claude_payload`)는 따로 실행합니다. 3, 5, 6은 그대로 합니다. 6의 설치 CLI가 대화형 전용이면 `expect` PTY로 임시 HOME에 설치를 구동합니다. 실패한 테스트는 사용자 요청에 따라 Implementer → Tester로 해결합니다.
 
 **8. 여러 task가 같이 고치는 파일(재확인 대상):** `tests/node/fixtures/rule-pins.json`(T1–T3), `tests/node/test-scope-contract.test.mjs`(T1–T3), `lib/prompts/agent-fragments.json`(T1, T2)
 
@@ -354,7 +438,7 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 
 ## 의존 관계, 위험, 보류
 
-- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2)
+- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2, 사용자 요청으로 T4 커밋에 amend) → T6 → T7(실행 중 개정 v3)
 - 위험: R1 통합 테스트 규모(이 계획은 약 13개 Node 파일과 3개 Python 모듈), R4 Reviewer 대기는 프롬프트 수준(P1), R5 TUI workflow와 manifest·golden·워크트리 공유, P8 T1–T3 시점 manifest·golden stale, golden 재생성에 `build/native` 필요, JSON fragment 이스케이프 실수
 - 보류: 없음(O-1, O-2 모두 포함으로 결정).
 
@@ -376,3 +460,4 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 | 버전 | 날짜 | 분류 | 내용 | 승인 |
 |---|---|---|---|---|
 | v2 | 2026-12-06 | mechanical | Task 5 추가: 영향 표에서 빠진 `tests/node/plan.test.mjs` `renderingBaseline` 8개 갱신 | 사용자 승인(T5 추가해 갱신) |
+| v3 | 2026-12-06 | contract | 전체 회귀 질문을 final Tester 배정 전으로 옮기고, 승인 시 전체 회귀가 통합 실행을 대신(세트가 실행하지 않는 관련 테스트는 따로 실행), follow-up 예외 폐지. E1–E10, Task 6·7 추가, 최종 검증 7항 갱신 | 사용자 승인 |
