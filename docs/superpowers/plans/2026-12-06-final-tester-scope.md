@@ -397,6 +397,31 @@ A `mode: final` brief also cites the combined related-test list with each item's
 
 ---
 
+## 실행 중 개정 v4: 전체 회귀 실패 해결
+
+**사유(사용자 지시 2026-12-06: "전체 회귀 돌리고 나서 실패한 테스트들에 대해 해결해"):** 최종 Tester(`9072c618`, HEAD `e0a93e33`)의 전체 회귀 결과는 다음과 같습니다.
+- `listen EPERM` 9건과 visual companion 1건은 sandbox에서만 나는 실패입니다. Orchestrator가 사용자 승인 방침에 따라 sandbox 밖에서 재실행했고 모두 통과했습니다.
+- 시간 초과 7개 파일은 brief가 지정한 `--test-timeout=120000`이 파일 단위에도 적용되어 생긴 취소입니다. 옵션 없이 병렬로 재실행하면 275개가 모두 통과합니다.
+- 실제 실패는 `tests/test_claude_payload.py:545` 1건입니다. `shared/skill/references/coordination-common.md:101`의 일반 동사 `yields`가 옛 대기 지시어 `yield` 금지 검사에 걸렸습니다. 기준 커밋에서도 실패하며, 원인은 `d872bc7a`입니다.
+
+### Task 8: `coordination-common.md` 문구 수정
+
+**Files / allowedPaths:** `shared/skill/references/coordination-common.md`(아래 한 단어), `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`(기존 명령으로만), `tests/node/plan.test.mjs`(`renderingBaseline` 값만, 영향이 있을 때만)
+
+**Predecessors:** T1–T7
+
+- [ ] **Step 1 (RED):** `python3 -m unittest tests.test_claude_payload` → 1 FAIL(`test_claude_skill_brief_requires_review_artifact_external_skills_and_waits`)
+- [ ] **Step 2:** `Supplying either key for a role other than its designated role yields \`invalid_request\`.` → `Supplying either key for a role other than its designated role returns \`invalid_request\`.`(그 밖의 문구는 바꾸지 않음. 핀 없음)
+- [ ] **Step 3:** T7 절차로 manifest(대상 1개 항목)와 golden(`~` 줄은 설치된 `coordination*.md`로 한정)을 재생성하고, `plan.test.mjs` 렌더 기준이 바뀌면 같은 비교 절차로 값만 갱신
+- [ ] **Step 4 (GREEN):** `python3 -m unittest tests.test_claude_payload tests.test_arc_policy tests.test_harness_contract`, `node scripts/update-manifest.mjs --check`, `node --test tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-layout.test.mjs`
+- [ ] **Step 5: Commit:** `fix(skill): coordination 문구의 yields를 returns로 바꿔 대기 지시어 검사 통과`
+
+**Tester (fresh, `mode: task`):** Step 4 재실행, diff 범위
+
+**최종 검증 재확인:** T8 커밋 뒤 fresh `mode: final` Tester가 해결한 실패, T8 변경 파일의 관련 테스트, 첫 최종 Tester가 실행하지 못한 Final behavior checks(설치된 ARC `references/verification.md`의 `UI browser acceptance checks` 절 인용)를 검사합니다. 기록된 전체 회귀 승인은 HEAD가 바뀌어도 이 재확인 범위에는 적용하지 않습니다. 앞선 전체 회귀 결과와 sandbox 밖 재실행 결과를 증거로 재사용합니다.
+
+---
+
 ## 최종 검증
 
 모든 task가 수락·커밋된 뒤 검증된 HEAD에서 fresh Tester(`mode: final`) 한 명이 이 계획이 도입하는 새 Final mode 규칙대로 실행합니다. 실행 중에는 TUI workflow도 이 워크트리에 쓰지 않습니다.
@@ -438,7 +463,7 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 
 ## 의존 관계, 위험, 보류
 
-- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2, 사용자 요청으로 T4 커밋에 amend) → T6 → T7(실행 중 개정 v3)
+- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2) → T6 → T7(실행 중 개정 v3) → T8(실행 중 개정 v4)
 - 위험: R1 통합 테스트 규모(이 계획은 약 13개 Node 파일과 3개 Python 모듈), R4 Reviewer 대기는 프롬프트 수준(P1), R5 TUI workflow와 manifest·golden·워크트리 공유, P8 T1–T3 시점 manifest·golden stale, golden 재생성에 `build/native` 필요, JSON fragment 이스케이프 실수
 - 보류: 없음(O-1, O-2 모두 포함으로 결정).
 
@@ -461,3 +486,4 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 |---|---|---|---|---|
 | v2 | 2026-12-06 | mechanical | Task 5 추가: 영향 표에서 빠진 `tests/node/plan.test.mjs` `renderingBaseline` 8개 갱신 | 사용자 승인(T5 추가해 갱신) |
 | v3 | 2026-12-06 | contract | 전체 회귀 질문을 final Tester 배정 전으로 옮기고, 승인 시 전체 회귀가 통합 실행을 대신(세트가 실행하지 않는 관련 테스트는 따로 실행), follow-up 예외 폐지. E1–E10, Task 6·7 추가, 최종 검증 7항 갱신 | 사용자 승인 |
+| v4 | 2026-12-06 | mechanical | 전체 회귀의 실제 실패 1건 해결을 위한 Task 8 추가(`coordination-common.md` `yields`→`returns`, manifest·golden 재생성) | 사용자 지시(실패한 테스트 해결) |
