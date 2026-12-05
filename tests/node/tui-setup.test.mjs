@@ -117,6 +117,57 @@ function installFlow(options){
 }
 const installBody=(options,selected=10,columns=120,rows=40)=>options.renderBody({selected,columns,rows,blink:true});
 
+test('Configure ←/→ moves between neighbors in the same role tier',async()=>{
+ const neighbors=[
+  [1,'right',2],[2,'left',1],[1,'left',undefined],[2,'right',undefined],
+  [0,'left',undefined],[0,'right',undefined],
+  [3,'right',4],[4,'right',5],[5,'right',undefined],[4,'left',3],[5,'left',4],[3,'left',undefined],
+ ];
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const [columns,rows] of [[120,40],[80,24],[60,20],[39,16]]){
+   for(const [selected,direction,expected] of neighbors){
+    assert.equal(options.onHorizontal({selected,direction,columns,rows}),expected,`${columns}×${rows}: row ${selected}, ${direction}`);
+   }
+  }
+ }]])});
+});
+
+test('Configure ←/→ on settings rows cycles only Run mode and Language',async()=>{
+ await installFlow({draft:installDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const selected of [6,9,10,11]){
+   const before=installBody(options,selected);
+   for(const direction of ['left','right']){
+    assert.equal(options.onHorizontal({selected,direction}),undefined);
+    assert.deepEqual(installBody(options,selected),before);
+   }
+  }
+  for(const [selected,label,initial,alternate] of [[7,'Run mode','Supervised','Full Auto'],[8,'Language','English','Korean']]){
+   const selectedRow=()=>{
+    const body=installBody(options,selected);
+    return body.rows[body.selected];
+   };
+   assert.equal(selectedRow(),`${label.padEnd(22)}< ${initial} >`);
+   for(const direction of ['left','right']){
+    assert.equal(options.onHorizontal({selected,direction}),undefined);
+    assert.equal(selectedRow(),`${label.padEnd(22)}< ${alternate} >`);
+    assert.equal(options.onHorizontal({selected,direction}),undefined);
+    assert.equal(selectedRow(),`${label.padEnd(22)}< ${initial} >`);
+   }
+  }
+ }]])});
+});
+
+test('Configure hint names Move on role rows and Change on settings rows',async()=>{
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const [columns,rows] of [[120,40],[80,24],[60,20],[39,16]]){
+   for(let selected=0;selected<=11;selected++){
+    const expected=selected<6?'↑/↓ Select · ←/→ Move · Enter Continue · Esc Home':'↑/↓ Select · ←/→ Change · Enter Continue · Esc Home';
+    assert.equal(installBody(options,selected,columns,rows).hint,expected,`${columns}×${rows}: row ${selected}`);
+   }
+  }
+ }]])});
+});
+
 test('Configure restarts diagram flow on card selection and uses the resized path',async()=>{
  const draft=installDraft();
  draft.roles.arc_tester.model='a'.repeat(15);

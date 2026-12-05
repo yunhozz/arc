@@ -118,6 +118,10 @@ for(const screen of ['input','chooser','settings-target'])test('Escape from '+sc
 for(const [name,steps] of [['Configure',entry],['Uninstall','down\ndown\nenter\nexpect -exact {> Claude}\n']])test('target Back returns home from '+name,{skip:!available},async t=>{
  const output=await drive(t,steps+'send -- "\\033\\[A"\nafter 80\nexpect -exact {> Back}\nenter\nexpect -exact {Esc Exit}\nback');assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });
+test('Configure left/right moves within the design tier in PTY',{skip:!available},async t=>{
+ const output=await drive(t,entry+'down\nexpect -exact {┏━ > Architect}\nexpect -exact {←/→ Move}\nsend -- "\\033\\[C"\nafter 80\nexpect -exact {┏━ > Planner}\nsend -- "\\033\\[D"\nafter 80\nexpect -exact {┏━ > Architect}\nback\nexpect -exact {Esc Exit}\nback');
+ assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
+});
 test('Configure Back preserves the edited language across reopening',{skip:!available},async t=>{
  const output=await drive(t,entry+moves(8)+'expect -re {> Language +< English >}\nexpect -exact {Esc Home}\nenter\nexpect -re {> Language +< Korean >}\nexpect -exact {Esc Home}\n'+moves(3)+'expect -exact {> Back}\nenter\nexpect -exact {Esc Exit}\n'+entry+moves(8)+'expect -re {> Language +< Korean >}\nback\nexpect -exact {Esc Exit}\nback',{env:{...process.env,TERM:'dumb'}});assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });
