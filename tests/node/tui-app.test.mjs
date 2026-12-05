@@ -619,6 +619,38 @@ test('menu onHorizontal may select the Back row',async()=>{
  const result=await createTuiInterface(session).menu('M',['a','b','c'],{backRow:true,onHorizontal:()=>3});
  assert.equal(result,null);
 });
+test('menu moves selection to an in-range integer returned by onVertical',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([{name:'down'},enter]),calls=[];
+ const result=await createTuiInterface(session).menu('M',['a','b','c'],{onVertical:({selected,direction,columns,rows})=>{
+  calls.push([selected,direction,columns,rows]);
+  return 2;
+ }});
+ assert.equal(result,2);
+ assert.deepEqual(calls,[[0,'down',120,40]]);
+ const upSession=terminal([{name:'up'},enter]);
+ assert.equal(await createTuiInterface(upSession).menu('M',['a','b','c'],{onVertical:()=>1}),1);
+});
+test('menu falls back to linear wrap for undefined, out-of-range and non-integer onVertical results',async()=>{
+ const {createTuiInterface}=await load();
+ for(const value of [undefined,-1,3,1.5,'1',NaN,null]){
+  for(const [direction,expected] of [['down',1],['up',2]]){
+   const session=terminal([{name:direction},enter]);
+   const result=await createTuiInterface(session).menu('M',['a','b','c'],{onVertical:()=>value});
+   assert.equal(result,expected);
+  }
+ }
+});
+test('menu onVertical may select the Back row',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([{name:'up'},enter]);
+ const result=await createTuiInterface(session).menu('M',['a','b','c'],{selected:1,backRow:true,onVertical:()=>3});
+ assert.equal(result,null);
+});
+test('menu without onVertical keeps linear navigation and the same hint',async()=>{
+ const {createTuiInterface}=await load(),withHandler=terminal([{name:'up'},enter]),withoutHandler=terminal([{name:'up'},enter]);
+ assert.equal(await createTuiInterface(withHandler).menu('M',['a','b','c'],{onVertical:()=>undefined}),2);
+ assert.equal(await createTuiInterface(withoutHandler).menu('M',['a','b','c']),2);
+ assert.equal(withHandler.screens[0].hint,withoutHandler.screens[0].hint);
+});
 test('menu uses a string body hint and falls back otherwise',async()=>{
  const {createTuiInterface}=await load();
  const fallback='↑/↓ Select · ←/→ Change · Enter Continue · Esc Home';
