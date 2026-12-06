@@ -208,7 +208,7 @@
 
 **Files (allowedPaths):** `lib/watch/viewport.mjs`, `tests/node/watch-viewport.test.mjs`(신규), `MANIFEST.sha256`
 
-**선행:** T1(`parseMouse`). T2와 파일이 겹치지 않아 병렬 가능.
+**선행:** T1(`parseMouse`), T2(`MANIFEST.sha256`을 함께 고치므로 순차 진행, 개정 v2).
 
 **단계(TDD):**
 - [ ] RED `watch-viewport.test.mjs`
@@ -312,7 +312,7 @@
 
 ## 의존 관계
 
-T1 → T2, T1 → T3 → T4 → T5. T2와 T3은 파일이 겹치지 않아 병렬 가능합니다.
+T1 → T2 → T3 → T4 → T5 (순차). T2와 T3은 모두 `MANIFEST.sha256`을 재생성하므로 병렬로 진행하지 않습니다(개정 v2).
 
 ## 최종 검증 (모든 task 수용 후)
 
@@ -362,3 +362,10 @@ T1 → T2, T1 → T3 → T4 → T5. T2와 T3은 파일이 겹치지 않아 병�
 | T3 | 대기 | – |
 | T4 | 대기 | – |
 | T5 | 대기 | – |
+
+## 개정 이력
+
+| 버전 | 변경 | 분류 | 승인 | 영향 task |
+|---|---|---|---|---|
+| v1 | 최초 승인 | – | user:plan-approval-2026-12-06 | – |
+| v2 | 의존 관계를 T2·T3 병렬에서 T1 → T2 → T3 → T4 → T5 순차로 변경(두 task 모두 `MANIFEST.sha256` 재생성) | contract | user:plan-revision-v2-2026-12-06 | T3 |
