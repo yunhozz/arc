@@ -241,6 +241,24 @@ test('follow-up acceptance needs findings closed by a Reviewer recheck at the cu
  assert.equal(d.proposedTransition.acceptance.finalFingerprint,f.evidence.changes.final);
 });
 
+test('follow-up acceptance requires the resolver to have an active or ended assignment to the follow-up task',async t=>{
+ for(const [name,decision,mutate] of [
+  ['resolver assigned to T1 and another Implementer assigned to FU1','hold',assignments=>{
+   assignments[0].taskId='T1';
+   assignments.push({taskId:'FU1',agentId:'other-implementer',status:'active'});
+  }],
+  ['resolver has no assignment','hold',assignments=>assignments.pop()],
+  ['resolver assignment to FU1 is discarded','hold',assignments=>assignments[0].status='discarded'],
+  ['resolver assignment to FU1 is active','allow',assignments=>assignments[0].status='active'],
+  ['resolver assignment to FU1 is ended','allow',assignments=>assignments[0].status='ended'],
+ ])await t.test(name,()=>{
+  const f=followUpAcceptanceFixture();
+  mutate(f.state.assignments);
+  const d=accept(f);
+  assert.equal(d.decision,decision,d.reason);
+ });
+});
+
 test('follow-up acceptance holds for resolved findings, changed final fingerprint, non-empty checkIds, mismatched findingIds or a Tester recheck',async t=>{
  for(const [name,mutate] of [
   ['resolved findings',f=>f.state.findings[0].status='resolved'],

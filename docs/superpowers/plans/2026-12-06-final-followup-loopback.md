@@ -527,6 +527,32 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
 
 **final 재확인:** T4 커밋 뒤 fresh `mode: final` Tester가 실패했던 `runtime-versions.test.mjs`를 다시 실행합니다. 전체 회귀의 나머지 결과(실패 3개 외 전부 통과)는 T4가 테스트 파일 한 줄만 바꾸므로 그대로 유지합니다.
 
+### Task 5: follow-up 수락에서 resolve 주체가 그 task의 Implementer인지 확인 (v4, 최종 Reviewer F1 수정)
+
+**배경:** 최종 Reviewer(dispatch `38530387`, 판정 passed)의 비차단 F1입니다. follow-up task 등록 전에 다른 task에 배정된 Implementer가 final-review finding을 먼저 resolve할 수 있습니다(`verification.mjs` resolve 시점에 owner가 없으면 모든 task가 affected). 그 뒤 follow-up 등록, recheck, 수락이 모두 allow됩니다. `acceptance.mjs` `checkEvidence`의 follow-up 분기는 `resolutionActor.role==='implementer'`만 확인합니다. 이 경로는 RP-1006 "Only an Implementer assigned to that task resolves those findings"와 AC-2를 우회합니다. 사용자는 지금 고치기로 결정했습니다.
+
+**Files**
+- Modify `lib/runtime/acceptance.mjs`: follow-up 분기의 finding 조건에 다음을 추가합니다. `state.assignments`에 `taskId===task.id`, `agentId===finding.resolutionActor.id`, `status`가 `'active'` 또는 `'ended'`인 항목이 있어야 합니다. 다른 분기, 등록 규칙(`verification.mjs`), resolve 규칙은 바꾸지 않습니다. 등록 시 `open`만 허용하는 방식은 P3의 같은 id 재등록과 충돌하므로 쓰지 않습니다.
+- Generate `shared/skill/runtime/acceptance.mjs`: `node scripts/update-runtime-assets.mjs`로 생성합니다.
+- Modify `tests/node/runtime-acceptance.test.mjs`: 다음 단언을 추가합니다.
+  - resolve 주체가 다른 task(T1)에 배정된 Implementer이면 수락이 hold됩니다.
+  - resolve 주체에 해당 task 배정이 없거나 배정이 `discarded`이면 hold됩니다.
+  - resolve 주체가 그 follow-up task에 배정된 Implementer이면 `active`와 `ended` 모두 allow됩니다.
+  - 기존 follow-up fixture는 필요하면 배정 agentId를 resolutionActor와 맞춥니다. 기존 단언의 의도는 바꾸지 않습니다.
+- Regenerate `MANIFEST.sha256`(`node scripts/update-manifest.mjs`), `tests/node/fixtures/installed-layout-golden.json`(`node tests/node/fixtures/installed-layout.mjs --write`, 런타임 `acceptance.mjs` 해시 행만).
+- Modify `tests/node/runtime-versions.test.mjs`: `baselineHash`를 새 관찰값으로 바꿉니다(T4와 같은 방식, 한 줄).
+
+**Steps:** RED(새 단언 실패 확인) → 수정 → 생성 → GREEN. 커밋은 최종 Reviewer recheck가 끝날 때까지 하지 않습니다.
+
+**Acceptance:** F1 시나리오가 hold되고, 정상 follow-up 경로와 기존 task 경로는 그대로입니다. diff는 위 파일로 한정됩니다.
+
+**Tester(fresh, `mode: task`, loopback 명시 요청):**
+- COOP_SET, `runtime-versions.test.mjs`, POLICY_SET 중 `manifest`, `installed-layout-golden`, `plan`, `package` 테스트를 실행합니다.
+- `update-runtime-assets.mjs --check`와 `update-manifest.mjs --check`를 실행하고, `installed-layout.mjs --diff`가 빈 출력인지 확인합니다.
+- 이 Tester가 T5의 final 재확인을 겸합니다. 전체 회귀의 나머지 결과는 유지합니다. T5는 follow-up 수락 분기 한 곳과 해당 생성물만 바꿉니다.
+
+**최종 Reviewer recheck:** F1 해소와 새 회귀가 없는지 확인합니다. 통과하면 T5를 수락하고, 계획 v4와 함께 커밋합니다.
+
 ---
 
 ## Review Focus
@@ -641,6 +667,7 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
 | T2 | | | | |
 | T3 | | | | |
 | T4 | | | | |
+| T5 | | | | |
 
 ## 개정 이력
 
@@ -649,3 +676,4 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
 | v1 | 2026-12-06 | — | 최초 작성(Planner 초안). Orchestrator 검토: 설계 4절의 `composite-instructions.test.mjs`는 coordination 퇴역 검사 추가 용도로만 변경(P2), `command.mjs`는 변경 없음(P7), `test-scope-contract.test.mjs`는 변경으로 확정 | 사용자 승인 2026-12-06 |
 | v2 | 2026-12-06 | 기계적 범위 보완(T2 Implementer 보고) | `lib/runtime` 변경 시 설치용 사본 `shared/skill/runtime/*.mjs`를 `node scripts/update-runtime-assets.mjs`로 생성해야 함(`publishCompositeFiles` 해시 검사). T2·T3 allowedPaths와 Step 5에 생성 사본 추가, POLICY_SET과 최종 검증 3에 `update-runtime-assets.mjs --check` 추가. 산출물 의미 변경 없음 | 사용자 승인 2026-12-06 |
 | v3 | 2026-12-06 | final Tester 실패 수정 | 전체 회귀에서 `runtime-versions.test.mjs` 해시 pin 실패 3개(T2·T3 관련 테스트 목록 누락). Task 4(`baselineHash` 한 줄 갱신)와 final 재확인 추가. 동작 확인 B는 사용자 선택에 따라 Orchestrator가 호스트에서 실행 | 사용자 승인 2026-12-06 |
+| v4 | 2026-12-06 | 최종 Reviewer F1 수정 | Task 5 추가: follow-up 수락 분기가 resolve 주체를 그 task에 배정된 Implementer로 한정하고, 생성물과 `baselineHash`를 갱신합니다. F2(Full Auto 거부 기록 문구)는 사용자 결정에 따라 후속 작업으로 둡니다 | 사용자 승인 2026-12-06 |
