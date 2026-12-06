@@ -52,6 +52,7 @@ const retiredPhrases = [
   "Tester's follow-up brief",
   'the follow-up adds none',
   'approval comes at the question before final mode',
+  'the brief sets that option and its value (for example',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',
@@ -161,20 +162,21 @@ test('task mode forbids full regression and reverse dependency search', () => {
 test('bridge-safe run rules sit in their paragraphs on every platform', () => {
   const paragraphs = [
     ['**Task mode**', ['RP-936']],
-    ['**Command execution:**', ['RP-937', 'RP-938', 'RP-939', 'RP-940', 'RP-950', 'RP-857']],
+    ['**Command execution:**', ['RP-937', 'RP-938', 'RP-939', 'RP-940', 'RP-1001', 'RP-950', 'RP-857']],
     ['**Suite parallelism:**', ['RP-464', 'RP-941']],
     ['**Full regression shards:**', ['RP-942']],
     ['**Result comparison:**', ['RP-943']],
   ];
   const steps = [
     ['1. ', ['RP-944', 'RP-945']],
-    ['2. ', ['RP-946', 'RP-947', 'RP-948', 'RP-949']],
+    ['2. ', ['RP-946', 'RP-947', 'RP-1002', 'RP-948', 'RP-949']],
   ];
   for (const platform of platforms) {
     const scope = testScope(platform);
     for (const [prefix, ids] of paragraphs) {
       assertPhrases(findParagraph(scope, prefix), ids.map(pinText), `${platform} ${prefix}`);
     }
+    assertOccursOnce(verification(platform), [pinText('RP-940'), pinText('RP-1001')].join(' '));
     assert.ok(!findParagraph(scope, '**Suite parallelism:**').includes('for any other reason'), platform);
 
     const tester = renderPlatformProfile(platform, 'tester');
