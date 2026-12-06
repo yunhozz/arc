@@ -363,7 +363,7 @@ test('cancel and the observe cancelled event release a reserved native lease; th
   assert.equal(first.route, 'native');
   const again = await prepareRoleDispatch({context: f.context(), assignment: {...assignment, requestId: 'native-req-2'}, expectedRevision: f.revision, policy: policyWith()});
   assert.equal(again.decision, 'deny');
-  assert.deepEqual(codes(again), ['duplicate_dispatch']);
+  assert.deepEqual(codes(again), ['duplicate_dispatch', 'prior_native_lease_unobserved']);
   const cancelled = await cancel(f, first.dispatchId);
   assert.equal(cancelled.decision, 'allow');
   assert.equal(cancelled.routeStatus, 'cancelled');

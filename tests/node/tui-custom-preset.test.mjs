@@ -305,3 +305,76 @@ for(const viewport of [{columns:80,rows:24},{columns:40,rows:20}])test(`model no
  }
  assert.match(frames[1].text,/Model:\s+model-b/);assert.match(frames[2].text,/Model: -/);
 });
+
+test('model menu rowActions map wrapped and scrolled rows to their model',async()=>{
+ const models=[...Array.from({length:18},(_,index)=>'model-'+index),'long-'.repeat(10)];
+ const pairs=models.map(model=>({model,effort:'high'}));
+ await selectCatalogPair({roleName:'Scouter',current:pairs.at(-1),catalog:{pairs},ui:{menu:async(_title,rows,options)=>{
+  const body=options.renderBody({selected:rows.length,columns:40,rows:24});
+  assert.ok(body.position);
+  assert.equal(body.rows.at(-1),'Back');
+  assert.deepEqual(body.rowActions?.slice(-3),[18,18,19]);
+  assert.equal(body.rowActions?.length,body.rows.length);
+  return null;
+ }}});
+});
+
+test('clicking a wrapped model continuation in the scrolled picker selects that model',async()=>{
+ const {createTuiInterface}=await import('../../lib/tui/app.mjs');
+ const {renderScreen}=await import('../../lib/tui/render.mjs');
+ const viewport={columns:40,rows:24},firstLine='X'.repeat(37),model=firstLine+'continuation';
+ const current={model:'current-model',effort:'low'};
+ const pairs=[...Array.from({length:22},(_,index)=>({model:'model-'+index,effort:'low'})),{model,effort:'high'},current];
+ let screen,frame,clicked=false;
+ const ui=createTuiInterface({
+  viewport:()=>viewport,
+  render(value){screen=value;frame=renderScreen(screen,viewport);return frame;},
+  async nextEvent(){
+   if(screen.title==='Effort — Scouter')return {name:'enter'};
+   assert.equal(screen.title,'Model — Scouter');
+   assert.equal(clicked,false);
+   assert.ok(Number(screen.position?.split('-')[0])>1);
+   const lines=frame.text.split('\n'),row=lines.findIndex(line=>line.trim()==='continuation');
+   assert.ok(row>0);
+   assert.equal(lines[row-1].trim(),firstLine);
+   clicked=true;
+   return {name:'click',row,col:2};
+  },
+ });
+ assert.deepEqual(await selectCatalogPair({ui,catalog:{pairs},current,roleName:'Scouter'}),{model,effort:'high'});
+});
+
+test('effort menu and pager rowActions match visible rows',async()=>{
+ const result=await selectCatalogPair({roleName:'Scouter',current:initial,catalog,ui:menuScript([
+  (_title,_rows,options)=>{
+   const body=options.renderBody({selected:0,columns:60,rows:20});
+   assert.deepEqual(body.rowActions,[0,1,2]);
+   assert.match(body.notices.at(-1),/Details/);
+   return 0;
+  },
+  (_title,_rows,options)=>{
+   const body=options.renderBody({selected:0,columns:60,rows:20});
+   assert.deepEqual(body.rowActions,[0,1,2]);
+   assert.equal(body.rows.at(-1),'Back');
+   return 1;
+  },
+ ])});
+ assert.deepEqual(result,{model:'model-a',effort:'medium'});
+});
+
+test('platform selection and role editor rowActions include Back/confirm rows',async()=>{
+ await runRoleEditor(menuScript([
+  (_title,_rows,options)=>{
+   const body=options.renderBody({selected:0,columns:80,rows:30});
+   assert.deepEqual(body.rowActions,[0,1,2,3,4]);
+   return 0;
+  },
+  (_title,rows,options)=>{
+   const body=options.renderBody({selected:rows.length,columns:80,rows:7});
+   assert.deepEqual(body.rowActions,[3,4]);
+   assert.equal(body.rows.at(-1),'Back');
+   return null;
+  },
+  ()=>null,
+ ]));
+});

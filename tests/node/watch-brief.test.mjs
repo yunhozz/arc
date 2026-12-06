@@ -49,3 +49,15 @@ test('brief box without color has no ANSI', () => {
   assert.match(colored[2], /\x1b\[[0-9;]*\b1mScope/);
   assert.deepEqual(colored.map(strip), plain);
 });
+
+test('four keys render within width', () => {
+  const keys = ['Ctrl-C stop','Ctrl-L clear','↑↓ PgUp PgDn scroll','End bottom'];
+  for (const width of [80,40]) {
+    const lines = renderBrief(brief, {...options,keys,width,color:true}).map(strip);
+    assert.ok(lines.every(line => displayWidth(line) < width));
+    const firstKeyRow = lines.findIndex(line => line.startsWith('│ Keys'));
+    assert.notEqual(firstKeyRow,-1);
+    const rendered = lines.slice(firstKeyRow,-1).map(line => line.slice(1,-1).trim()).join(' ');
+    assert.equal(rendered.replace(/\s+/g,' '),'Keys Ctrl-C stop · Ctrl-L clear · ↑↓ PgUp PgDn scroll · End bottom');
+  }
+});

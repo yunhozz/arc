@@ -8,7 +8,7 @@ import {collectStatus} from '../../lib/management/status.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
 import * as setup from '../../lib/tui/setup.mjs';
-import {cellWidth,wrapDetailRows} from '../../lib/tui/render.mjs';
+import {cellWidth,renderScreen,wrapDetailRows} from '../../lib/tui/render.mjs';
 import {ROLES} from '../../lib/models/config.mjs';
 import {loadModelConfig} from '../../lib/models/index.mjs';
 import {loadStaticModelCatalog} from '../../lib/models/static-catalog.mjs';
@@ -723,4 +723,53 @@ test('Architect display name and first roles in each full diagram row', async ()
    }
   }
  }]])});
+});
+
+test('diagram screen rowActions map single-action rows and card column ranges',async()=>{
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  const full=installBody(options,11,120,40);
+  const width=text=>[...text].reduce((sum,char)=>sum+cellWidth(char),0);
+  const row=full.rows[0],first=row.indexOf('╭'),firstEnd=row.indexOf('╮')+1;
+  const second=row.indexOf('╭',firstEnd),secondEnd=row.indexOf('╮',second)+1;
+  assert.deepEqual(full.rowActions?.[0],[
+   {from:width(row.slice(0,first)),to:width(row.slice(0,firstEnd)),action:1},
+   {from:width(row.slice(0,second)),to:width(row.slice(0,secondEnd)),action:2},
+  ]);
+  const connectors=full.rows.findIndex(text=>/^╭[─┼]+╮$/u.test(text.trim()));
+  assert.ok(connectors>=0);
+  assert.equal(full.rowActions?.[connectors],null);
+  const hub=full.rows.findIndex(text=>text.includes('✦ Orchestrator'));
+  const scouterEdge=full.rows[hub].indexOf('├')+1;
+  assert.ok(scouterEdge>0);
+  assert.deepEqual(full.rowActions?.[hub],[{from:0,to:width(full.rows[hub].slice(0,scouterEdge)),action:0}]);
+  assert.deepEqual(full.rowActions?.slice(-7),[null,6,7,8,9,10,11]);
+  const compact=installBody(options,11,80,16);
+  assert.deepEqual(compact.rowActions?.slice(-7),[null,6,7,8,9,10,11]);
+  assert.equal(compact.rowActions?.length,compact.rows.length);
+ }]])});
+});
+
+test('clicking a connector beside the Scouter card does not select it',async()=>{
+ const {createTuiInterface}=await import('../../lib/tui/app.mjs');
+ const viewport={columns:120,rows:40};
+ let reads=0,frame;
+ await installFlow({ui:{menu:async(title,rows,options)=>{
+  assert.equal(title,'Configure');
+  const session={
+   viewport:()=>viewport,
+   render(screen){frame=renderScreen(screen,viewport);return frame;},
+   async nextEvent(){
+    const lines=frame.text.split('\n'),row=lines.findIndex(line=>line.includes('✦ Orchestrator'));
+    assert.ok(row>=0);
+    const connector=lines[row].indexOf('┄');
+    assert.ok(connector>=0);
+    if(reads===0){reads++;return {name:'click',row,col:connector};}
+    if(reads===1){reads++;return {name:'click',row,col:2};}
+    return {name:'enter'};
+   },
+  };
+  assert.equal(await createTuiInterface(session).menu(title,rows,{...options,selected:11}),0);
+  assert.equal(reads,2);
+  return null;
+ }}});
 });

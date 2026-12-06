@@ -685,3 +685,100 @@ test('compact diagram lists six roles', () => {
  assert.equal(mode,'compact');
  assert.deepEqual(rows.slice(0,6).map(row=>row.split(/ {2,}/)[0]), ['Scouter','Architect','Planner','Implementer','Tester','Reviewer']);
 });
+
+test('rowAt maps visible lines to original rows across inserted spacers',()=>{
+ const result=api.renderScreen({title:'T',rows:['Info','Apply'],rowKinds:[undefined,'confirm'],position:null,notices:['Notice']});
+ assert.deepEqual(result.rowAt,[null,0,null,1,null,null,null,null]);
+});
+
+test('rowAt is null for clipped rows',()=>{
+ const result=api.renderScreen({title:'T',rows:['Short','A much longer row'],position:'1-2/3',compactFooter:true},{columns:10});
+ assert.deepEqual(result.rowAt,[null,0,null,null]);
+});
+
+test('rowAt length equals visible lines',()=>{
+ const result=api.renderScreen({title:'T',rows:['One','Two','Three']},{rows:4});
+ assert.equal(result.rowAt?.length,result.text.split('\n').length);
+});
+
+test('menu hover fills the panel and preserves foreground runs',()=>{
+ const foreground={role:'ok',fg:[52,211,153],bold:true,dim:true,code16Role:'accentCodex'};
+ const screen={title:'T',rows:['One'],rowSpans:[[{from:1,to:2,...foreground}]],compactFooter:true};
+ const result=api.renderScreen({...screen,hover:{row:1}});
+ assert.equal(result.text,'T\n  One'+' '.repeat(33));
+ assert.deepEqual(result.rowAt,[null,0]);
+ assert.deepEqual(result.styles.find(style=>style.line===1)?.runs,[
+  {from:0,to:3,role:'hover',hover:true},
+  {from:3,to:4,...foreground,hover:true},
+  {from:4,to:38,role:'hover',hover:true},
+ ]);
+});
+
+test('button hover includes box drawing, whitespace and padding',()=>{
+ const result=api.renderScreen({title:'T',rows:['│ Apply │'],rowKinds:['confirm'],compactFooter:true,hover:{row:1}});
+ assert.equal(result.text,'T\n  │ Apply │'+' '.repeat(27));
+ const confirm={role:'actionConfirm',fg:[52,211,153],bold:true};
+ assert.deepEqual(result.styles.find(style=>style.line===1)?.runs,[
+  {from:0,to:2,role:'hover',hover:true},
+  {...confirm,from:2,to:11,hover:true},
+  {from:11,to:38,role:'hover',hover:true},
+ ]);
+});
+
+test('hover extends to the end of rows wider than the panel',()=>{
+ const label='A'.repeat(40)+' ';
+ const result=api.renderScreen({title:'T',rows:[label],compactFooter:true,hover:{row:1}});
+ assert.equal(result.text,'T\n  '+label);
+ assert.deepEqual(result.styles.find(style=>style.line===1)?.runs,[{from:0,to:43,role:'hover',hover:true}]);
+});
+
+test('text mode hover fills the usable columns of a narrow terminal',()=>{
+ const screen={title:'T',mode:'text',rows:['Save','Back'],compactFooter:true,hover:{row:1}};
+ const result=api.renderScreen(screen,{columns:20});
+ assert.equal(result.text,'T\n  Save'+' '.repeat(13)+'\n  Back');
+ assert.deepEqual(result.styles.find(style=>style.line===1)?.runs,[{from:0,to:19,role:'hover',hover:true}]);
+});
+
+test('hover and selection add the same number of spaces after wide characters',()=>{
+ const screen={title:'T',rows:['한글'],compactFooter:true};
+ const selected=api.renderScreen({...screen,selected:0});
+ const hovered=api.renderScreen({...screen,hover:{row:1}});
+ assert.equal(hovered.text,'T\n  한글'+' '.repeat(32));
+ assert.equal(hovered.text.slice(4),selected.text.slice(4));
+ assert.deepEqual(hovered.styles.find(style=>style.line===1)?.runs,[{from:0,to:36,role:'hover',hover:true}]);
+});
+
+test('card hover includes borders and clips the explicit range on every target row',()=>{
+ const screen={title:'T',rows:['One','Two','  ┌──────┐','  │ Card │','  └──┘'],compactFooter:true};
+ const result=api.renderScreen({...screen,hover:{row:3,from:4,to:12,rows:[3,4,5]}});
+ assert.deepEqual(result.styles.slice(1),[
+  {line:3,runs:[{from:4,to:12,role:'hover',hover:true}]},
+  {line:4,runs:[{from:4,to:12,role:'hover',hover:true}]},
+  {line:5,runs:[{from:4,to:8,role:'hover',hover:true}]},
+ ]);
+});
+
+test('hover skips rows rendered as selected',()=>{
+ const screen={title:'T',rows:['One','Two'],selected:0,compactFooter:true};
+ const original=api.renderScreen(screen);
+ const result=api.renderScreen({...screen,hover:{row:1,rows:[1,2]}});
+ assert.equal(result.text,original.text+' '.repeat(33));
+ assert.deepEqual(result.styles,[...original.styles,{line:2,runs:[{from:0,to:38,role:'hover',hover:true}]}]);
+});
+
+test('rendering without hover preserves text, styles and rowAt',()=>{
+ const screen={title:'T',rows:['One'],compactFooter:true};
+ const {text,styles,rowAt}=api.renderScreen(screen);
+ assert.deepEqual({text,styles,rowAt},{
+  text:'T\n  One',
+  styles:[{line:0,runs:[{from:0,to:1,role:'title',fg:[110,231,183],bold:true}]}],
+  rowAt:[null,0],
+ });
+});
+
+test('hover ignores target rows outside the visible frame',()=>{
+ const screen={title:'T',rows:['One'],compactFooter:true};
+ const original=api.renderScreen(screen);
+ assert.deepEqual(api.renderScreen({...screen,hover:{row:2}}),original);
+ assert.deepEqual(api.renderScreen({...screen,hover:{row:-1,rows:[-1,2]}}),original);
+});
