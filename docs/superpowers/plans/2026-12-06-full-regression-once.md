@@ -19,7 +19,7 @@
 
 **Tech Stack:** Markdown reference, JSON fragment registry, `node:test`, Python `unittest`
 
-**Design:** `docs/superpowers/specs/2026-12-06-full-regression-once-design.md` v2(사용자 승인 2026-12-06)
+**Design:** `docs/superpowers/specs/2026-12-06-full-regression-once-design.md` v3(v2 사용자 승인 2026-12-06, v3는 최종 Reviewer F2 수정)
 
 **작성:** Planner 초안, Orchestrator 저장
 
@@ -259,6 +259,14 @@ The same brief also cites the combined related-test list with each item's source
 | Full regression question before final-mode assignment | auto | Not asked; an explicit user request or approval recorded before final mode runs once at the HEAD where final mode starts; otherwise not run: record `auto-decided (Full Auto)` and report "full regression not run (Full Auto auto-decision)" |
 ```
 
+### T3 문장 (v3, 설계 A14)
+
+**S17. RP-979 교체** (`verification-common.md` Approved full regression, 같은 위치, RP-978 뒤·RP-1000 앞)
+
+```
+Orchestrator assigns the first final-mode Tester only after the answer is recorded and cites the decision, the command set and the related tests that set does not collect in the brief.
+```
+
 ### 폐기 문구 (`retiredPhrases` 추가)
 
 - T1:
@@ -276,6 +284,8 @@ The same brief also cites the combined related-test list with each item's source
   - `runs once per approval`
   - `When the user approved full regression before the final-mode Tester was assigned`
   - `When the expired approval resolved`(P5)
+- T3:
+  - `Orchestrator assigns the final-mode Tester only after`(새 S17에는 `first`가 끼어 있어 겹치지 않음)
 
 새 문장 S1~S16에는 기존 폐기 문구와 위 문구가 하나도 들어 있지 않습니다. Planner가 대조했습니다. 특히 다음 두 쌍은 겹치지 않습니다.
 - S14의 `approval comes at the question before the final-mode assignment`와 기존 폐기 문구 `approval comes at the question before final mode`
@@ -444,6 +454,33 @@ The same brief also cites the combined related-test list with each item's source
 
 ---
 
+### Task 3: RP-979를 첫 final-mode 배정으로 한정 (v3, 최종 Reviewer F2, 설계 A14)
+
+최종 Reviewer correction loop의 수정입니다. Implementer → Reviewer로 진행하고 Tester를 다시 배정하지 않습니다(`verification-common.md` Final plan Reviewer correction loop).
+
+**Files / allowedPaths:**
+- `shared/skill/references/verification-common.md`(RP-979 문장만)
+- `tests/node/fixtures/rule-pins.json`(RP-979 `text`와 `origin`만)
+- `tests/node/test-scope-contract.test.mjs`(`retiredPhrases` 추가만)
+- `MANIFEST.sha256`
+- `tests/node/fixtures/installed-layout-golden.json`(기존 명령으로만)
+- `tests/node/plan.test.mjs`(`renderingBaseline` 값만, 차이가 있을 때만)
+
+**Predecessors:** T1, T2
+
+- [ ] **Step 1:** `rule-pins.json` RP-979 `text`를 S17로 바꾸고 `origin`에 이 계획의 S17 위치를 덧붙입니다. `retiredPhrases`에 T3 문구를 추가합니다.
+- [ ] **Step 2 (RED):** `node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mjs` → FAIL
+- [ ] **Step 3:** S17을 `verification-common.md`에 적용합니다. 나머지 문장은 바꾸지 않습니다.
+- [ ] **Step 4:** T2 Step 4와 같은 절차로 생성 출력을 재생성합니다. manifest diff는 `verification-common.md`와 이 task가 바꾼 manifest 대상 파일로, golden `~` 줄은 설치된 verification reference로 한정합니다. `renderingBaseline`은 T2 커밋 대비 차이가 있을 때만 바꿉니다.
+- [ ] **Step 5 (GREEN):** T2 Step 5와 같은 명령(timeout 옵션 없음)
+- [ ] **Step 6: Commit** (Orchestrator 수락 후): `docs(policy): 전체 회귀 결정 인용 배정을 첫 final-mode Tester로 한정`
+
+**Acceptance:** AC-3(새 RP-979), AC-9(T3 문구), AC-10
+
+**검증:** Implementer의 Step 5 결과와 최종 Reviewer recheck. Tester 재배정과 전체 회귀 재실행은 없습니다(RP-1003, correction loop).
+
+---
+
 ## 최종 검증
 
 모든 task가 수락·커밋된 뒤, 검증된 HEAD에서 fresh `mode: final` Tester 한 명이 실행합니다. Final mode 규칙은 T2 적용 이후 원문을 따릅니다. 모든 다중 파일 명령에는 timeout 옵션을 넣지 않습니다(RP-1001).
@@ -513,7 +550,7 @@ Orchestrator는 task Tester 보고에 실제로 실행된 항목이 더 있으�
 
 ## 의존 관계, 위험, 보류
 
-- **순서:** T1 → T2 → 최종 검증 → 최종 Reviewer
+- **순서:** T1 → T2 → 최종 검증 → 최종 Reviewer → T3(F2 수정) → 최종 Reviewer recheck
 - **위험**
   - R1: 다중 파일 명령에 timeout이 없어지면 멈춘 테스트가 no-progress limit에서야 잡힙니다. 완화책은 설계 R1과 같습니다.
   - JSON fragment 이스케이프와 삽입 위치 실수: `agent-fragments.test` 순서 단언으로 잡습니다.
@@ -538,6 +575,7 @@ Orchestrator는 task Tester 보고에 실제로 실행된 항목이 더 있으�
 |---|---|---|---|---|
 | T1 | | | | |
 | T2 | | | | |
+| T3 | | | | |
 
 **최종 검증**
 - 전체 회귀 결정 기록: (질문, 답, HEAD)
@@ -549,3 +587,4 @@ Orchestrator는 task Tester 보고에 실제로 실행된 항목이 더 있으�
 | 버전 | 날짜 | 분류 | 내용 | 승인 |
 |---|---|---|---|---|
 | v1 | 2026-12-06 | — | 최초 작성(Planner 초안). Orchestrator 검토: P1 정규식 확장 수용, T1/T2 분리 유지, 최종 검증 6항에 설치 표면 검사 추가 | |
+| v2 | 2026-12-06 | 최종 Reviewer F2 | 설계 v3: S17(RP-979 교체), T3 폐기 문구, Task 3 추가. F1·Q1은 사용자 결정으로 후속 작업 | 사용자 승인 |

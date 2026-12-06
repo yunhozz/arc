@@ -65,6 +65,7 @@ const retiredPhrases = [
   'runs once per approval',
   'When the user approved full regression before the final-mode Tester was assigned',
   'When the expired approval resolved',
+  'Orchestrator assigns the final-mode Tester only after',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',

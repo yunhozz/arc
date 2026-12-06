@@ -1,7 +1,7 @@
 # 전체 회귀 단일 결정·다중 파일 명령 timeout 금지·Full Auto 질문 대체 설계
 
 - 작성: Architect 초안, Orchestrator 저장
-- 상태: v2 승인(2026-12-06, 사용자 결정과 Q1~Q3 답 반영)
+- 상태: v3 승인(2026-12-06, 최종 Reviewer F2 수정). v2 승인(2026-12-06, 사용자 결정과 Q1~Q3 답 반영)
 - 깊이: Planned(L5). 공유 reference, Tester fragment, 4개 플랫폼 문서, rule pin과 계약 테스트, 파생 manifest·golden이 함께 바뀜
 - 기준: worktree `.claude/worktrees/configure-diagram-tiers`, 브랜치 `feat/configure-diagram-tiers`, HEAD `a4d376c0`
 - 선행 문서: `docs/superpowers/specs/2026-12-06-final-tester-scope-design.md`(v6), `docs/superpowers/plans/2026-12-06-final-tester-scope.md`
@@ -75,7 +75,8 @@
   > An approval given before final mode starts, for example during planning or execution, is the workflow's full regression decision and runs at the verified HEAD at which final mode starts; Orchestrator records that HEAD with the approval.
 - RP-904를 교체한다. 끝에 실행 HEAD 보고를 추가한다.
   > With that approval Orchestrator records the full regression command set, discovered read-only from project instruction files, package scripts, runner configuration and CI definitions, lists test files that no command collects as not run, and the final report states each command as passed, failed, unverified or not run and the HEAD at which it ran.
-- RP-978, RP-979는 유지한다. RP-979 바로 뒤에 신규 RP-1000을 넣는다.
+- RP-978은 유지한다. RP-979는 첫 final-mode Tester 배정으로 한정해 교체한다(v3, A14). RP-979 바로 뒤에 신규 RP-1000을 넣는다.
+  > Orchestrator assigns the first final-mode Tester only after the answer is recorded and cites the decision, the command set and the related tests that set does not collect in the brief.
   > The recorded decision applies to the whole workflow: Orchestrator never asks it again, including before a final-mode recheck, after a fix commit or for an **Undeterminable scope** item, and a final-mode recheck runs only its recheck scope under **Final mode** above.
 - RP-997, RP-999, RP-998은 지운다. RP-980은 유지한다.
 - RP-905는 유지하고 문단 끝에 그대로 둔다.
@@ -130,7 +131,8 @@ handoff-prep **Verification brief inputs**:
 | RP-570 | 같은 곳 | once per approval | 교체: once per workflow |
 | RP-869 | 같은 곳 | 이전 승인과 만료 규칙 | 교체: 이전 승인 = 워크플로의 결정 |
 | RP-904 | 같은 곳 | 명령 집합 기록, 최종 보고 | 교체: 보고에 실행 HEAD 추가 |
-| RP-978, RP-979, RP-980 | 같은 곳 | 1회 질문, 답 기록 후 배정, 기록 | 유지 |
+| RP-978, RP-980 | 같은 곳 | 1회 질문, 기록 | 유지 |
+| RP-979 | 같은 곳 | 답 기록 후 final-mode Tester 배정, brief에 명령 집합 인용 | 교체(v3): 첫 final-mode Tester 배정으로 한정 |
 | RP-1000 | 같은 곳(RP-979 뒤) | — | 신규: 결정은 워크플로 전체에 적용 |
 | RP-997 | 같은 곳 | 만료 뒤 재질문 | 삭제 |
 | RP-999 | 같은 곳 | 만료된 Undeterminable 해소 | 삭제 |
@@ -191,7 +193,7 @@ handoff-prep **Verification brief inputs**:
 
 - **AC-1:** 4개 플랫폼 **Command execution** 문단에 새 RP-940과 RP-1001이 각각 정확히 한 번 있고, 이 순서로 붙어 있다. RP-1001에는 "in parallel or sequentially"가 포함된다. RP-950은 남아 있다. 폐기 문구 `the brief sets that option and its value (for example`는 어디에도 없다.
 - **AC-2:** 4개 플랫폼의 렌더된 Tester profile 2단계에 RP-1002가 RP-947 바로 뒤에 한 번 있고, 다른 role profile에는 없다.
-- **AC-3:** **Approved full regression** 문단에 새 RP-565, RP-569, RP-570, RP-869, RP-904와 RP-978, RP-979, RP-980, 새 RP-981이 있다. RP-979 바로 뒤에 RP-1000이 있고, 문단은 RP-905로 끝난다. RP-997, RP-998, RP-999 텍스트는 어디에도 없고 fixture에서도 지워졌다.
+- **AC-3:** **Approved full regression** 문단에 새 RP-565, RP-569, RP-570, RP-869, RP-904와 RP-978, 새 RP-979, RP-980, 새 RP-981이 있다. RP-979 바로 뒤에 RP-1000이 있고, 문단은 RP-905로 끝난다. RP-997, RP-998, RP-999 텍스트는 어디에도 없고 fixture에서도 지워졌다.
 - **AC-4:** **Undeterminable scope** 문단은 CI 대체와 unverified 처분만 제시하고, 전체 회귀를 제시하지 않는 이유 문장이 있다. "(i) approve full regression"은 없다.
 - **AC-5:** **Final mode** 문단에 새 RP-995가 RP-971 바로 뒤에 있고, RP-1003이 recheck 범위 문장 뒤에 있다. RP-417은 바뀌지 않았다.
 - **AC-6:** **Full regression baseline** 문단에 새 RP-873이 있고, "after the final-mode Tester was assigned" 분기는 없다.
@@ -239,3 +241,11 @@ handoff-prep **Verification brief inputs**:
 | A11 | 작성자 판단 | 런타임과 role-policy는 변경하지 않음 | 런타임 검사 추가: 범위 과다(선행 설계와 같은 판단) | AC-10 |
 | A12 | 작성자 판단 | RP-995의 적용 대상을 "첫 final-mode 배정"으로 한정 | 기존 문구 유지: recheck Tester도 "final-mode Tester"라 모호함 | RP-995 교체 |
 | A13 | 작성자 판단 | Full Auto의 자동 계획 승인은 명시적 전체 회귀 승인이 아님을 RP-981에 명시 | 생략: R4 위험 | RP-981 문구 |
+| A14 | 사용자(v3, 최종 Reviewer F2 "지금 고침") | RP-979의 배정 대상을 "첫 final-mode Tester"로 한정 | 유지: recheck brief에도 명령 집합을 인용하라고 읽혀 RP-1003·RP-993과 문면상 충돌(R6) | RP-979 교체, 폐기 문구 1개 |
+
+## 개정 이력
+
+| 버전 | 날짜 | 내용 | 승인 |
+|---|---|---|---|
+| v2 | 2026-12-06 | 사용자 결정 U1~U4와 Q1~Q3 답 반영 | 사용자 승인 |
+| v3 | 2026-12-06 | 최종 Reviewer F2: RP-979를 첫 final-mode Tester 배정으로 한정(A14). F1(shard 중 HEAD 변경 시 남은 항목의 실행 HEAD)과 Q1(Supervised에서 원래 요청의 명시적 전체 회귀 요청을 승인으로 간주)은 사용자 결정으로 이번 범위에서 제외하고 후속 작업으로 둠 | 사용자 승인 |
