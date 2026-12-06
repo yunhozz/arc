@@ -8208,9 +8208,10 @@
         "gemini",
         "grok"
       ],
-      "text": "**Approved full regression** requires explicit user approval, and the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below and the fresh final-mode Tester for an approval given after assignment below.",
+      "text": "**Approved full regression** requires explicit user approval, and the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below.",
       "origin": [
-        "tests/node/test-scope-contract.test.mjs:351"
+        "tests/node/test-scope-contract.test.mjs:351",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S4"
       ]
     },
     {
@@ -8268,9 +8269,10 @@
         "gemini",
         "grok"
       ],
-      "text": "Approval is valid only for that workflow and HEAD and expires when HEAD changes. If HEAD changes before the final Reviewer starts, an expired approval needs, before the Reviewer starts, re-approval and a rerun at the new HEAD, a refusal recorded when Orchestrator asks again below, or a fresh disposition under **Undeterminable scope**.",
+      "text": "Approval is valid only for that workflow and runs at the verified HEAD at which final mode starts. A later HEAD change, such as a fix commit during final verification, neither expires the approval nor reruns the full regression, and Orchestrator does not ask again.",
       "origin": [
-        "tests/node/test-scope-contract.test.mjs:356"
+        "tests/node/test-scope-contract.test.mjs:356",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S5"
       ]
     },
     {
@@ -8283,9 +8285,10 @@
         "gemini",
         "grok"
       ],
-      "text": "The approved full regression runs once per approval.",
+      "text": "The approved full regression runs once per workflow.",
       "origin": [
-        "tests/node/test-scope-contract.test.mjs:357"
+        "tests/node/test-scope-contract.test.mjs:357",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S6"
       ]
     },
     {
@@ -12565,9 +12568,10 @@
         "gemini",
         "grok"
       ],
-      "text": "An approval given before final mode starts, for example during planning or execution, applies to the verified HEAD at which final mode starts; Orchestrator records that HEAD with the approval, and a HEAD change before the final Reviewer starts follows the expiry rule above.",
+      "text": "An approval given before final mode starts, for example during planning or execution, is the workflow's full regression decision and runs at the verified HEAD at which final mode starts; Orchestrator records that HEAD with the approval.",
       "origin": [
-        "arc-difficulty-tiers:T3 K2"
+        "arc-difficulty-tiers:T3 K2",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S7"
       ],
       "category": "approval"
     },
@@ -12625,9 +12629,10 @@
         "gemini",
         "grok"
       ],
-      "text": "When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes at the question before a final-mode assignment, it dispatches it together with that final-mode Tester; when approval comes after the final-mode Tester was assigned, it dispatches it together with the fresh final-mode Tester that runs the full regression; in no case does it hold an Implementer, task checks or final-mode checks to wait for it.",
+      "text": "When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes during execution, it dispatches it as soon as a slot is free; when approval comes at the question before the final-mode assignment, it dispatches it together with that final-mode Tester; in no case does it hold an Implementer, task checks or final-mode checks to wait for it.",
       "origin": [
-        "arc-difficulty-tiers:T3 K2"
+        "arc-difficulty-tiers:T3 K2",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S14"
       ],
       "category": "role-boundary"
     },
@@ -13090,9 +13095,10 @@
         "gemini",
         "grok"
       ],
-      "text": "With that approval Orchestrator records the full regression command set, discovered read-only from project instruction files, package scripts, runner configuration and CI definitions, lists test files that no command collects as not run, and the final report states each command as passed, failed, unverified or not run.",
+      "text": "With that approval Orchestrator records the full regression command set, discovered read-only from project instruction files, package scripts, runner configuration and CI definitions, lists test files that no command collects as not run, and the final report states each command as passed, failed, unverified or not run and the HEAD at which it ran.",
       "origin": [
-        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S8"
       ],
       "category": "role-boundary"
     },
@@ -14253,9 +14259,10 @@
         "gemini",
         "grok"
       ],
-      "text": "In Full Auto, instead of asking that question, except when re-asking an expired approval that resolved an **Undeterminable scope** item, Orchestrator records `auto-decided (Full Auto)` with the decision not to run full regression, and the final report states \"full regression not run (Full Auto auto-decision)\".",
+      "text": "In Full Auto, Orchestrator does not ask that question: when the user explicitly requested full regression in the original request or explicitly approved it before final mode, that recorded approval is the workflow's decision and runs under the rules above; an `auto-decided (Full Auto)` plan approval is not such an approval; otherwise Orchestrator records `auto-decided (Full Auto)` with the decision not to run full regression, and the final report states \"full regression not run (Full Auto auto-decision)\".",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:110"
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:110",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S10"
       ]
     },
     {
@@ -14418,9 +14425,10 @@
         "gemini",
         "grok"
       ],
-      "text": "| Full regression question before final-mode assignment | auto | Not run; record `auto-decided (Full Auto)` and report \"full regression not run (Full Auto auto-decision)\"; re-asking an expired approval that resolved an Undeterminable scope item → user |",
+      "text": "| Full regression question before final-mode assignment | auto | Not asked; an explicit user request or approval recorded before final mode runs once at the HEAD where final mode starts; otherwise not run: record `auto-decided (Full Auto)` and report \"full regression not run (Full Auto auto-decision)\" |",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:179"
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:179",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S16"
       ]
     },
     {
@@ -14433,9 +14441,10 @@
         "gemini",
         "grok"
       ],
-      "text": "The same brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the recorded full regression decision: approved with its command set and the related tests that set does not collect, refused or Full Auto auto-decision.",
+      "text": "The same brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the recorded full regression decision: approved with its command set and the related tests that set does not collect, refused or Full Auto auto-decision; a final-mode recheck brief instead states that the recheck runs only its recheck scope and cites no full regression command set.",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:189"
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:189",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S15"
       ]
     },
     {
@@ -14448,9 +14457,10 @@
         "gemini",
         "grok"
       ],
-      "text": "When the user approved full regression before the final-mode Tester was assigned, the approved full regression command set replaces (1), (3) and (4) for every test file it collects: the final-mode Tester runs that set in final mode instead of the combined run, and still runs the items of (1), (3) and (4) that no command in that set collects; (2), (5) and (6) are unchanged.",
+      "text": "When the recorded full regression decision is approval, the approved full regression command set replaces (1), (3) and (4) for every test file it collects in the first final-mode Tester assignment: that Tester runs that set in final mode instead of the combined run, and still runs the items of (1), (3) and (4) that no command in that set collects; (2), (5) and (6) are unchanged.",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:329"
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:329",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S11"
       ]
     },
     {
@@ -14469,7 +14479,7 @@
       ]
     },
     {
-      "id": "RP-997",
+      "id": "RP-1000",
       "category": "approval",
       "doc": "verification",
       "platforms": [
@@ -14478,39 +14488,9 @@
         "gemini",
         "grok"
       ],
-      "text": "Before each later final-mode Tester assignment, including a recheck, when the recorded approval has expired because HEAD changed, Orchestrator asks again under the same rules: on approval that Tester runs the approved full regression in final mode in place of the combined run or the recheck's related tests and still runs the items that no command in the set collects; on refusal it runs the combined run or, for a recheck, the recheck scope.",
+      "text": "The recorded decision applies to the whole workflow: Orchestrator never asks it again, including before a final-mode recheck, after a fix commit or for an **Undeterminable scope** item, and a final-mode recheck runs only its recheck scope under **Final mode** above.",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md v5 G8"
-      ]
-    },
-    {
-      "id": "RP-999",
-      "category": "approval",
-      "doc": "verification",
-      "platforms": [
-        "claude",
-        "codex",
-        "gemini",
-        "grok"
-      ],
-      "text": "When the expired approval resolved an **Undeterminable scope** item, a refusal leaves that item undeterminable until the user chooses (ii) or (iii) for it again, and in Full Auto Orchestrator asks the user that question instead of auto-deciding it.",
-      "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md v6 K2"
-      ]
-    },
-    {
-      "id": "RP-998",
-      "category": "role-boundary",
-      "doc": "verification",
-      "platforms": [
-        "claude",
-        "codex",
-        "gemini",
-        "grok"
-      ],
-      "text": "A full regression approved after the final-mode Tester was assigned, such as under **Undeterminable scope** above, goes to a fresh `mode: final` Tester whose scope is the approved full regression command set and the items that no command in that set collects, and Orchestrator dispatches the full regression baseline together with it unless an existing complete baseline result qualifies for reuse under **Full regression baseline** below.",
-      "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md v5 G9"
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S9"
       ]
     },
     {
@@ -14541,6 +14521,21 @@
       "text": "Return a brief that sets a per-test or per-file timeout for a full regression command or a command that runs multiple test files to Orchestrator as an instruction conflict.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-full-regression-once.md S3"
+      ]
+    },
+    {
+      "id": "RP-1003",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "That recheck never runs the approved full regression, and its brief cites no full regression command set.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S12"
       ]
     }
   ]

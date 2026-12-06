@@ -53,6 +53,18 @@ const retiredPhrases = [
   'the follow-up adds none',
   'approval comes at the question before final mode',
   'the brief sets that option and its value (for example',
+  'expires when HEAD changes',
+  'follows the expiry rule above',
+  'asks again under the same rules',
+  'for an approval given after assignment',
+  'A full regression approved after the final-mode Tester was assigned',
+  'when approval comes after the final-mode Tester was assigned',
+  're-asking an expired approval',
+  'except when re-asking',
+  '(i) approve full regression',
+  'runs once per approval',
+  'When the user approved full regression before the final-mode Tester was assigned',
+  'When the expired approval resolved',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',
@@ -359,9 +371,9 @@ test('undeterminable report and disposition', () => {
   for (const platform of platforms) {
     assertPhrases(findParagraph(testScope(platform), '**Undeterminable scope**'), [
       undeterminableReport,
-      '(i) approve full regression',
-      '(ii) substitute the project CI full test results',
-      '(iii) disposition as unverified',
+      '(i) substitute the project CI full test results',
+      '(ii) disposition as unverified',
+      'full regression is not offered',
     ], platform);
     assertOccursOnce(renderPlatformProfile(platform, 'tester'), undeterminableReport);
     assertOccursOnce(verification(platform), pinText('RP-564'));
@@ -369,8 +381,7 @@ test('undeterminable report and disposition', () => {
 });
 
 test('approved full regression runs within final mode', () => {
-  const expiredApproval = pinText('RP-569').split('. ')[1];
-  const decisionRules = ['RP-565', 'RP-978', 'RP-979', 'RP-980', 'RP-981'].map(pinText);
+  const decisionRules = ['RP-565', 'RP-869', 'RP-904', 'RP-978', 'RP-979', 'RP-1000', 'RP-980', 'RP-981'].map(pinText);
   const replacesCombinedRun = pinText('RP-995');
   for (const platform of platforms) {
     const scope = testScope(platform);
@@ -378,19 +389,22 @@ test('approved full regression runs within final mode', () => {
     assertPhrases(finalMode, [[pinText('RP-971'), replacesCombinedRun].join(' ')], platform);
     assertOccursOnce(finalMode, replacesCombinedRun);
     assertOccursOnce(verification(platform), replacesCombinedRun);
+    assertPhrases(finalMode, [[pinText('RP-416'), pinText('RP-1003')].join(' ')], platform);
+    assertOccursOnce(verification(platform), pinText('RP-1003'));
 
     const paragraph = findParagraph(scope, '**Approved full regression**');
     assert.ok(paragraph.includes('lease.timeoutMinutes'), platform);
     assertPhrases(paragraph, decisionRules, platform);
-    assert.ok(paragraph.endsWith(pinText('RP-905')), platform);
+    assert.ok(paragraph.endsWith([pinText('RP-981'), pinText('RP-905')].join(' ')), platform);
     assert.ok(!paragraph.includes('adds no question'), platform);
-    assertOccursOnce(verification(platform), expiredApproval);
+    assertOccursOnce(verification(platform), pinText('RP-569'));
     assertOccursOnce(verification(platform), pinText('RP-570'));
+    assertOccursOnce(findParagraph(scope, '**Full regression baseline:**'), pinText('RP-873'));
   }
 });
 
-test('approved full regression keeps the renewed and post-assignment approval rules adjacent', () => {
-  const consecutiveRules = ['RP-979', 'RP-997', 'RP-999', 'RP-998'].map(pinText).join(' ');
+test('approved full regression keeps the workflow decision rule after the answer rule', () => {
+  const consecutiveRules = ['RP-979', 'RP-1000', 'RP-980'].map(pinText).join(' ');
   for (const platform of platforms) {
     const paragraph = findParagraph(testScope(platform), '**Approved full regression**');
     assertPhrases(paragraph, [consecutiveRules], platform);
@@ -602,7 +616,7 @@ for (const platform of platforms) {
     const finalReview = ['RP-416', 'RP-417', 'RP-418'].map(pinText);
     for (const sentence of finalReview) assertOccursOnce(verification, sentence);
     assert.ok(findParagraph(testScope(platform), '**Final mode**')
-      .endsWith([pinText('RP-415'), ...finalReview].join(' ')));
+      .endsWith([pinText('RP-415'), finalReview[0], pinText('RP-1003'), ...finalReview.slice(1)].join(' ')));
   });
 
   test(`${platform} base verdict sentences sit in place`, () => {
