@@ -497,3 +497,75 @@ test('only the follow-up Implementer resolves its findings',()=>{
  assert.equal(d.decision,'allow',d.reason);
  assert.equal(d.proposedTransition.finding.status,'resolved');
 });
+
+test('task registration explains a missing required check without followUp',()=>{
+ const f=followUpFixture();
+ delete f.task.followUp;
+ const d=gate({...f,request:f.registration});
+ assert.equal(d.decision,'hold');
+ assert.deepEqual(d.ruleIds,['cooperative.task-contract']);
+ assert.equal(d.reason,'A task without followUp requires requiredChecks; register a final Reviewer correction as a follow-up task with followUp: {findingIds}');
+});
+
+test('follow-up registration reports contract failures in order',async t=>{
+ const hasChecks=f=>f.task.requiredChecks.push(f.state.tasks[0].requiredChecks[0]);
+ const uncommitted=f=>{
+  f.state.tasks[0].status='accepted';
+  f.state.tasks.push({...f.state.tasks[0],id:'T2',status:'pending'});
+ };
+ const checkOrigin=f=>f.state.findings[0].origin='check';
+ const closed=f=>f.state.findings[0].status='closed';
+ const owned=f=>f.state.tasks.push({...structuredClone(f.task),id:'FU0'});
+ const checksReason='A follow-up task requires requiredChecks: []; the final Reviewer recheck replaces Tester checks';
+ const uncommittedReason='Commit every plan task before registering a follow-up task; not committed: T1, T2';
+ const originReason='Finding F1 is not a final-review finding; record the final review as a cooperative review and open the finding from it';
+ const formatReason='followUp must be {findingIds} with at least one unique finding ID';
+ for(const [name,mutate,reason] of [
+  ['required checks',hasChecks,checksReason],
+  ['uncommitted plan tasks',uncommitted,uncommittedReason],
+  ['check origin',checkOrigin,originReason],
+  ['closed finding',closed,'Finding F1 is already closed'],
+  ['unknown finding',f=>f.task.followUp.findingIds=['unknown'],'Unknown finding unknown'],
+  ['another follow-up owns finding',owned,'Finding F1 already belongs to follow-up task FU0'],
+  ['unexpected key',f=>f.task.followUp.extra=true,formatReason],
+  ['non-list findings',f=>f.task.followUp.findingIds='F1',formatReason],
+  ['duplicate findings',f=>f.task.followUp.findingIds=['F1','F1'],formatReason],
+  ['empty findings short-circuit other failures',f=>{
+   hasChecks(f);
+   uncommitted(f);
+   f.task.followUp.findingIds=[];
+  },formatReason],
+  ['multiple contract failures',f=>{
+   hasChecks(f);
+   uncommitted(f);
+   checkOrigin(f);
+   f.task.followUp.findingIds.push('unknown');
+  },[checksReason,uncommittedReason,originReason,'Unknown finding unknown'].join('; ')],
+ ])await t.test(name,()=>{
+  const f=followUpFixture();
+  mutate(f);
+  const d=gate({...f,request:f.registration});
+  assert.equal(d.decision,'hold');
+  assert.deepEqual(d.ruleIds,['cooperative.task-contract']);
+  assert.equal(d.reason,reason);
+ });
+});
+
+test('verification preparation explains actor independence failures',async t=>{
+ const reusedReason='Verification actor qa1 was already used with another role or, as a Tester, for another task; use a fresh tester';
+ for(const [name,mutate,reason] of [
+  ['role mismatch',f=>f.request.arguments.actor.role='reviewer','Verification actor role must be tester for check; final-review findings use a followUp task and a final Reviewer recheck'],
+  ['same actor',f=>f.request.arguments.actor.id=f.request.actor.id,'The verification actor must differ from the Orchestrator actor'],
+  ['invalid actor',f=>f.request.arguments.actor.id='','Verification actor must be {id, role} with a non-empty id'],
+  ['assigned agent',f=>f.request.arguments.actor.id=f.state.assignments[0].agentId,'Verification actor implementer1 is an assigned agent; use an independent tester'],
+  ['actor reused with another role',f=>f.state.intents.push({verificationActor:{id:'qa1',role:'reviewer'},taskId:'T1'}),reusedReason],
+  ['Tester reused for another task',f=>f.state.checks.push({verificationActor:{id:'qa1',role:'tester'},taskId:'T2'}),reusedReason],
+ ])await t.test(name,()=>{
+  const f=fixture();
+  mutate(f);
+  const d=gate(f);
+  assert.equal(d.decision,'hold');
+  assert.deepEqual(d.ruleIds,['cooperative.verification-independence']);
+  assert.equal(d.reason,reason);
+ });
+});
