@@ -189,6 +189,18 @@ test('Claude bridge invocation holds when an allowed tool is absent from the res
   await assert.rejects(buildBridgeInvocation(invocation), {reasonCode: 'permission_scope_unverified', message: 'Profile arguments unavailable'});
 });
 
+test('default tester access yields loopback binding arguments', async () => {
+  const {DEFAULT_TESTER_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
+  assert.ok(DEFAULT_TESTER_ACCESS);
+  const role = codexInput.role;
+  const codex = codexContext(role, codexInput.worktree, DEFAULT_TESTER_ACCESS);
+  assert.ok(buildCodexArgs({...codexInput, toolContext: codex})
+    .includes('permissions.arc_bridge.network.allow_local_binding=true'));
+  const claude = claudeContext(role, DEFAULT_TESTER_ACCESS);
+  assert.equal(JSON.parse(flagValue(claudeArgs(role, claude), '--settings'))
+    .sandbox.network.allowLocalBinding, true);
+});
+
 test('Claude network settings for loopback, domains and sockets', () => {
   const role = 'arc_tester';
   const loopback = claudeContext(role, toolAccess({network: 'loopback'}));

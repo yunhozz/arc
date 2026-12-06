@@ -16,6 +16,39 @@ const request = (overrides = {}) => ({network: null, domains: [], unixSockets: [
 const tester = 'arc_tester';
 const impl = 'arc_implementer';
 
+test('DEFAULT_TESTER_ACCESS is a frozen loopback-only grant', async () => {
+  const {DEFAULT_TESTER_ACCESS, validateToolAccess} = await toolAccess();
+  assert.deepEqual(DEFAULT_TESTER_ACCESS, request({network: 'loopback'}));
+  assert.ok(Object.isFrozen(DEFAULT_TESTER_ACCESS));
+  for (const value of Object.values(DEFAULT_TESTER_ACCESS)) {
+    if (Array.isArray(value)) assert.ok(Object.isFrozen(value));
+  }
+  assert.deepEqual(validateToolAccess(tester, DEFAULT_TESTER_ACCESS), DEFAULT_TESTER_ACCESS);
+});
+
+test('defaultTesterAccess applies only to bridge arc_tester', async () => {
+  const {DEFAULT_TESTER_ACCESS, defaultTesterAccess} = await toolAccess();
+  assert.equal(typeof defaultTesterAccess, 'function');
+  assert.deepEqual(defaultTesterAccess({role: tester, route: 'bridge'}), {access: DEFAULT_TESTER_ACCESS});
+  assert.deepEqual(defaultTesterAccess({role: tester, route: 'native'}), {reason: 'route_native'});
+  assert.deepEqual(defaultTesterAccess({role: impl, route: 'bridge'}), {reason: 'role_excluded'});
+});
+
+test('default tester access gates by platform', async () => {
+  const {DEFAULT_TESTER_ACCESS, toolAccessReasons} = await toolAccess();
+  assert.ok(DEFAULT_TESTER_ACCESS);
+  const evaluate = platform => toolAccessReasons({
+    platform, role: tester, route: 'bridge', toolAccess: DEFAULT_TESTER_ACCESS,
+  });
+  assert.deepEqual(evaluate('claude'), {reasons: [], conditions: []});
+  const codex = evaluate('codex');
+  assert.deepEqual(codex.reasons, []);
+  assert.ok(codex.conditions.some(({mechanism}) => mechanism === 'codexProfile'));
+  for (const platform of ['gemini', 'grok']) {
+    assert.deepEqual(evaluate(platform).reasons, ['permission_scope_unverified'], platform);
+  }
+});
+
 test('toolAccess requires exactly the six keys', async () => {
   const {validateToolAccess, TOOL_ACCESS_KEYS} = await toolAccess();
   const {network, ...otherKeys} = request();

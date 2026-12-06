@@ -12,6 +12,16 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+export const DEFAULT_TESTER_ACCESS = deepFreeze({
+  network: 'loopback', domains: [], unixSockets: [], paths: [], services: [], envPresets: [],
+});
+
+export function defaultTesterAccess({role, route}) {
+  if (role !== 'arc_tester') return {reason: 'role_excluded'};
+  if (route !== 'bridge') return {reason: 'route_native'};
+  return {access: DEFAULT_TESTER_ACCESS};
+}
+
 export const TOOL_ACCESS_KEYS = Object.freeze(['network', 'domains', 'unixSockets', 'paths', 'services', 'envPresets']);
 export const TOOL_ACCESS_SERVICES = Object.freeze([
   'browser-cdp', 'browser-playwright-chromium', 'browser-playwright-firefox', 'browser-playwright-webkit',

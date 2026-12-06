@@ -10983,10 +10983,11 @@
         "gemini",
         "grok"
       ],
-      "text": "NEVER enable additional access by default for Tester.",
+      "text": "`prepare-dispatch` grants a bridge `arc_tester` dispatch the loopback access `{\"network\": \"loopback\", \"domains\": [], \"unixSockets\": [], \"paths\": [], \"services\": [], \"envPresets\": []}` by default when its assignment has no `toolAccess` and the platform gates and preflight allow that grant, and reports the result in `toolAccessDefault`; when the default cannot apply, the dispatch proceeds without it. NEVER enable any other additional access by default for Tester, and NEVER enable additional access by default for a native route or another role. An explicit `toolAccess`, including one whose `network` is `null`, replaces the default. When `toolAccessDefault.applied` is `false`, the Tester brief states that loopback is unavailable with its reason, and Tester reports a failure to bind or connect to loopback as an environment constraint. Tester connects over loopback only to servers that its assigned commands start.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
-        "tests/node/composite-instructions.test.mjs:116"
+        "tests/node/composite-instructions.test.mjs:116",
+        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S4"
       ]
     },
     {

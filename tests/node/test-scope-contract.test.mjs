@@ -68,6 +68,7 @@ const retiredPhrases = [
   'Orchestrator assigns the final-mode Tester only after',
   "assigns to the task's Tester. A documentation-only",
   'check; the CLI has no acceptance path',
+  'NEVER enable additional access by default for Tester.',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',

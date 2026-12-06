@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import rulePins from './fixtures/rule-pins.json' with { type: 'json' };
 import {effectiveSection, effectiveText} from './fixtures/effective-doc.mjs';
 import {BRIDGE_GATE_RESULTS, HOST_SANDBOX_GATES, bridgeGateReasons, capabilityReasons, environmentReasons, hostGateReasons} from '../../lib/runtime/role-dispatch-policy.mjs';
 
@@ -111,6 +112,15 @@ test('every coordination reference omits verify-* host rules', async () => {
       assert.ok(precedingIndex >= 0, `${platform} missing preceding bullet: ${precedingBullet}`);
       assert.ok(lines[precedingIndex + 1]?.startsWith(followingBullet), `${platform} must place ${followingBullet} after ${precedingBullet}`);
     }
+  }
+});
+
+test('coordination references grant Tester only the loopback default', () => {
+  const pinText = id => rulePins.rules.find(rule => rule.id === id).text;
+  for (const platform of platforms) {
+    const document = coordination(platform);
+    assert.equal(document.split(pinText('RP-761')).length - 1, 1, platform);
+    assert.ok(!document.includes('NEVER enable additional access by default for Tester.'), platform);
   }
 });
 
