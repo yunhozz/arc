@@ -862,3 +862,134 @@ test('app screens mark only their specified action rows',async()=>{
  assert.deepEqual(screens[0].rowKinds,[undefined,undefined,undefined,undefined,undefined,'cancel']);
  assert.deepEqual(screens[1].rowKinds,[undefined,undefined,'danger','cancel']);
 });
+
+function mouseTerminal(events,viewport={columns:100,rows:24},originRow=0){
+ const session=terminal(events);
+ session.viewport=()=>viewport;
+ session.render=screen=>{
+  session.screens.push(screen);
+  return {...renderScreen(screen,viewport),originRow};
+ };
+ return session;
+}
+const click=(row,col=2)=>({name:'click',row,col});
+const wheel=direction=>({name:'wheel',direction});
+
+test('clicking a menu row selects and returns it',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([click(1),enter],{columns:100,rows:24},-1);
+ assert.equal(await createTuiInterface(session).menu('Menu',['One','Two']),1);
+ assert.equal(session.screens.length,1);
+});
+
+test('clicking Back returns null',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([click(3),enter]);
+ assert.equal(await createTuiInterface(session).menu('Menu',['One'],{backRow:true}),null);
+});
+
+test('clicking an info row or the hint does nothing',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([click(1),click(7),enter]);
+ assert.equal(await createTuiInterface(session).menu('Menu',['One','Two'],{info:['Info']}),0);
+ assert.equal(session.screens.length,3);
+});
+
+test('wheel moves menu selection like arrows (wraps)',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([wheel('up'),wheel('down'),wheel('up'),enter]);
+ assert.equal(await createTuiInterface(session).menu('Menu',['One','Two','Three']),2);
+ assert.deepEqual(session.screens.map(screen=>screen.selected),[0,2,0,2]);
+ const routed=mouseTerminal([wheel('down'),enter]);
+ assert.equal(await createTuiInterface(routed).menu('Menu',['One','Two','Three'],{
+  onVertical:({direction})=>direction==='down'?2:undefined,
+ }),2);
+});
+
+test('checklist click toggles via menu return',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([click(2),enter]);
+ const action=await createTuiInterface(session).menu('Checklist',['One','Two'],{hint:'checklist',backRow:true});
+ const checked=new Set([0,1]);
+ if(action!==null)checked.delete(action);
+ assert.deepEqual([...checked],[0]);
+ assert.equal(session.screens.length,1);
+});
+
+test('watch checklist platform clicks toggle checks and Watch returns the selected platforms',async()=>{
+ const {chooseWatchPlatforms}=await import('../../lib/watch/menu.mjs');
+ const platforms=[
+  {id:'claude',label:'Claude',capabilities:{watch:{state:'verified'}}},
+  {id:'codex',label:'Codex',capabilities:{watch:{state:'verified'}}},
+ ];
+ const session=mouseTerminal([click(1),click(4)]);
+ assert.deepEqual(await chooseWatchPlatforms({
+  registry:{byDisplayOrder:()=>platforms},
+  createSession:()=>session,
+ }),['codex']);
+ assert.deepEqual(session.screens.map(screen=>screen.rows.slice(0,3)),[
+  ['[x] Claude','[x] Codex','Watch'],
+  ['[ ] Claude','[x] Codex','Watch'],
+ ]);
+});
+
+test('text click selects Save/Back without returning',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([click(4),click(3),wheel('up'),enter]);
+ assert.equal(await createTuiInterface(session).text('Input','value'),null);
+ assert.deepEqual(session.screens.map(screen=>screen.selected),[2,3,2,3]);
+});
+
+test('page wheel scrolls by 3 and clamps',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([wheel('up'),wheel('down'),wheel('down'),click(1),wheel('up'),enter],{columns:80,rows:8});
+ assert.equal(await createTuiInterface(session).page('Page',Array.from({length:9},(_,index)=>'row'+index)),true);
+ assert.deepEqual(session.screens.map(screen=>screen.position),['1-4/9','1-4/9','4-7/9','6-9/9','6-9/9','3-6/9']);
+});
+
+test('mouse input during busy is discarded',async t=>{
+ const [{createTuiInterface},{createTerminalSession},{makeTerminal}]=await Promise.all([
+  load(),import('../../lib/tui/terminal.mjs'),import('./helpers/tui-terminal.mjs'),
+ ]);
+ const io=makeTerminal(),session=createTerminalSession({...io,env:{}});
+ t.after(()=>session.dispose());
+ const ui=createTuiInterface(session,{input:io.input});
+ assert.equal(await ui.busy(async()=>{
+  io.send('\x1b[<0;3;3M\x1b[<65;3;3M');
+  return 42;
+ }),42);
+ const choice=ui.menu('Menu',['One','Two']);
+ io.send('\r');
+ assert.equal(await choice,0);
+});
+
+test('click on a scrolled menu maps through offset',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([click(1),enter],{columns:80,rows:8});
+ assert.equal(await createTuiInterface(session).menu('Menu',['One','Two','Three','Four','Five'],{selected:4}),2);
+});
+
+test('fake session without rowAt ignores clicks',async()=>{
+ const {createTuiInterface}=await load();
+ const session=terminal([click(2),enter]);
+ assert.equal(await createTuiInterface(session).menu('Menu',['One','Two']),0);
+ assert.equal(session.screens.length,2);
+});
+
+test('renderBody rowActions route clicks; null rows and missing rowActions are ignored',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([click(1),click(1),click(2),enter]);
+ let frame=0;
+ assert.equal(await createTuiInterface(session).menu('Menu',['One','Two'],{
+  renderBody:()=>({rows:['Information','Two'],selected:1,...(frame++?{rowActions:[null,1]}:{})}),
+ }),1);
+ assert.equal(session.screens.length,3);
+});
+
+test('renderBody column ranges pick the action under the clicked column; gaps are ignored',async()=>{
+ const {createTuiInterface}=await load();
+ const renderBody=()=>({rows:['A  B'],selected:0,rowActions:[[{from:0,to:1,action:0},{from:3,to:4,action:1}]]});
+ const session=mouseTerminal([click(1,1),click(1,3),click(1,5),enter]);
+ assert.equal(await createTuiInterface(session).menu('Menu',['One','Two'],{renderBody}),1);
+ assert.equal(session.screens.length,3);
+});

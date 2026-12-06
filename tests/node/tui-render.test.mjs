@@ -685,3 +685,18 @@ test('compact diagram lists six roles', () => {
  assert.equal(mode,'compact');
  assert.deepEqual(rows.slice(0,6).map(row=>row.split(/ {2,}/)[0]), ['Scouter','Architect','Planner','Implementer','Tester','Reviewer']);
 });
+
+test('rowAt maps visible lines to original rows across inserted spacers',()=>{
+ const result=api.renderScreen({title:'T',rows:['Info','Apply'],rowKinds:[undefined,'confirm'],position:null,notices:['Notice']});
+ assert.deepEqual(result.rowAt,[null,0,null,1,null,null,null,null]);
+});
+
+test('rowAt is null for clipped rows',()=>{
+ const result=api.renderScreen({title:'T',rows:['Short','A much longer row'],position:'1-2/3',compactFooter:true},{columns:10});
+ assert.deepEqual(result.rowAt,[null,0,null,null]);
+});
+
+test('rowAt length equals visible lines',()=>{
+ const result=api.renderScreen({title:'T',rows:['One','Two','Three']},{rows:4});
+ assert.equal(result.rowAt?.length,result.text.split('\n').length);
+});

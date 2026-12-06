@@ -331,3 +331,30 @@ test('busy input drops mouse events',async t=>{
  assert.equal(event.name,'text');
  assert.equal(event.text,'a');
 });
+
+test('render result carries rowAt and originRow',t=>{
+ const io=session(t,{rows:24});
+ for(const count of [2,23]){
+  const screen={title:'Menu',rows:Array.from({length:count},(_,index)=>'Choice '+index),compactFooter:true};
+  for(const draw of [io.session.render,io.session.repaint]){
+   const result=draw(screen);
+   assert.deepEqual({rowAt:result.rowAt,originRow:result.originRow},{
+    rowAt:[null,...screen.rows.keys()],originRow:count===23?-1:0,
+   });
+  }
+ }
+});
+
+test('SGR click selects the visible choice after a 24-line menu frame scrolls',async t=>{
+ const io=session(t,{rows:24,env:{NO_COLOR:''}});
+ const start=io.text().length;
+ const choice=createTuiInterface(io.session).menu('Menu',Array.from({length:20},(_,index)=>'Choice '+index));
+ const lines=io.text().slice(start).split('\n');
+ assert.equal(lines.length-1,24);
+ assert.match(lines[6],/Choice 5$/);
+ // The frame's first line scrolled out, so frame line 6 is terminal row 6 in SGR coordinates.
+ io.send('\x1b[<0;3;6M');
+ await new Promise(resolve=>setImmediate(resolve));
+ io.send('\r');
+ assert.equal(await choice,5);
+});
