@@ -156,7 +156,7 @@ test('tester steps preserve run rules, failure evidence and intermittent reporti
     }
   };
   order(step(1), ['RP-839', 'RP-944', 'RP-945']);
-  order(step(2), ['RP-540', 'RP-946', 'RP-949', 'RP-859', 'RP-947', 'RP-948']);
+  order(step(2), ['RP-540', 'RP-946', 'RP-949', 'RP-859', 'RP-947', 'RP-1002', 'RP-948']);
   order(step(3), ['RP-816', 'RP-817']);
   order(step(5), ['RP-488', 'RP-818', 'RP-819']);
 });

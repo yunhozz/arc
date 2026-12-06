@@ -117,6 +117,57 @@ function installFlow(options){
 }
 const installBody=(options,selected=10,columns=120,rows=40)=>options.renderBody({selected,columns,rows,blink:true});
 
+test('Configure ←/→ moves between neighbors in the same role tier',async()=>{
+ const neighbors=[
+  [1,'right',2],[2,'left',1],[1,'left',undefined],[2,'right',undefined],
+  [0,'left',undefined],[0,'right',undefined],
+  [3,'right',4],[4,'right',5],[5,'right',undefined],[4,'left',3],[5,'left',4],[3,'left',undefined],
+ ];
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const [columns,rows] of [[120,40],[80,24],[60,20],[39,16]]){
+   for(const [selected,direction,expected] of neighbors){
+    assert.equal(options.onHorizontal({selected,direction,columns,rows}),expected,`${columns}×${rows}: row ${selected}, ${direction}`);
+   }
+  }
+ }]])});
+});
+
+test('Configure ←/→ on settings rows cycles only Run mode and Language',async()=>{
+ await installFlow({draft:installDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const selected of [6,9,10,11]){
+   const before=installBody(options,selected);
+   for(const direction of ['left','right']){
+    assert.equal(options.onHorizontal({selected,direction}),undefined);
+    assert.deepEqual(installBody(options,selected),before);
+   }
+  }
+  for(const [selected,label,initial,alternate] of [[7,'Run mode','Supervised','Full Auto'],[8,'Language','English','Korean']]){
+   const selectedRow=()=>{
+    const body=installBody(options,selected);
+    return body.rows[body.selected];
+   };
+   assert.equal(selectedRow(),`${label.padEnd(22)}< ${initial} >`);
+   for(const direction of ['left','right']){
+    assert.equal(options.onHorizontal({selected,direction}),undefined);
+    assert.equal(selectedRow(),`${label.padEnd(22)}< ${alternate} >`);
+    assert.equal(options.onHorizontal({selected,direction}),undefined);
+    assert.equal(selectedRow(),`${label.padEnd(22)}< ${initial} >`);
+   }
+  }
+ }]])});
+});
+
+test('Configure hint names Move on role rows and Change on settings rows',async()=>{
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const [columns,rows] of [[120,40],[80,24],[60,20],[39,16]]){
+   for(let selected=0;selected<=11;selected++){
+    const expected=selected<6?'↑/↓ Select · ←/→ Move · Enter Continue · Esc Home':'↑/↓ Select · ←/→ Change · Enter Continue · Esc Home';
+    assert.equal(installBody(options,selected,columns,rows).hint,expected,`${columns}×${rows}: row ${selected}`);
+   }
+  }
+ }]])});
+});
+
 test('Configure restarts diagram flow on card selection and uses the resized path',async()=>{
  const draft=installDraft();
  draft.roles.arc_tester.model='a'.repeat(15);
@@ -126,20 +177,25 @@ test('Configure restarts diagram flow on card selection and uses the resized pat
   const flowSpans=body=>body.rowSpans.flatMap(spans=>spans??[]).filter(span=>span.role.startsWith('flow'));
   const upper=render(1,9);
   const switched=render(4,9);
-  const height=(switched.selected-6)/2,upperJoint=height+1,lowerJoint=height+5;
-  assert.equal(height,3);
-  assert.equal(roleAt(upper,upperJoint,37),'flowHead');
-  for(const col of [37,39])assert.equal(roleAt(switched,lowerJoint,col),'flowHead');
-  for(const row of [lowerJoint-1,lowerJoint])assert.equal(roleAt(switched,row,38),'flowTail1');
-  assert.equal(roleAt(render(4,10),lowerJoint,34),'flowHead');
+  // Medium has two body rows at width 20, so H = 6 and the lower tier starts at H + 2 + 1.
+  assert.equal(switched.selected,9);
+  assert.equal(roleAt(upper,4,45),'flowHead');
+  assert.equal(roleAt(switched,9,46),'flowHead');
+  for(const row of [7,8])assert.equal(roleAt(switched,row,46),'flowTail1');
+  for(const col of [43,49])assert.equal(roleAt(render(4,10),9,col),'flowHead');
   assert.equal(flowSpans(render(4,10,80,false)).length,0);
   assert.equal(flowSpans(render(6,19)).length,0);
-  assert.equal(roleAt(render(4,20),lowerJoint,37),'flowHead');
+  assert.equal(roleAt(render(4,20),9,46),'flowHead');
   assert.equal(flowSpans(render(4,34,72)).length,0);
-  assert.equal(roleAt(render(4,34,80),lowerJoint,37),'flowHead');
-  assert.equal(flowSpans(render(4,34,100)).length,0);
+  assert.equal(roleAt(render(4,34,80),9,46),'flowHead');
+  // At width 24, the model and effort fit on one row and the drop moves to column 54.
+  const widened=render(4,34,100);
+  assert.equal(widened.selected,8);
+  assert.equal(flowSpans(widened).length,0);
   const resized=render(4,35,100);
-  assert.equal(roleAt(resized,7,43),'flowHead');
+  assert.equal(roleAt(resized,8,54),'flowHead');
+  const next=render(4,36,100);
+  for(const col of [51,57])assert.equal(roleAt(next,8,col),'flowHead');
   assert.match(resized.rows[9],/a{15} · medium/);
  }]])});
 });
@@ -149,9 +205,9 @@ test('Configure anchors a selected lower card to its label when a model wraps',a
  draft.roles.arc_scouter.model='claude-opus-5-5-20261101';
  await installFlow({draft,ui:scripted([['Configure',null,(_rows,options)=>{
   const lower=installBody(options,5,80,25);
-  assert.equal(lower.selected,12);
-  assert.match(lower.rows[lower.selected],/┗━ > Reviewer /);
-  assert.equal(installBody(options,0,80,25).selected,0);
+  assert.equal(lower.selected,9);
+  assert.match(lower.rows[lower.selected],/┏━ > Reviewer /);
+  assert.equal(installBody(options,0,80,25).selected,4);
  }]])});
 });
 
@@ -283,7 +339,7 @@ test('Configure updates the Full Auto notice within one menu on either arrow',as
 
   assert.deepEqual([supervised.notices,fullAuto.notices,reverted.notices],[[],[fullAutoNotice],[]]);
   assert.equal(wrapDetailRows([fullAutoNotice],80).length,1);
-  assert.match(supervised.rows[0],/^╭─ /);
+  assert.match(supervised.rows[0],/^ {13}╭─ Architect /);
   assert.match(fullAuto.rows[0],/^Scouter +Codex +/);
   assert.equal(compact.rows[compact.selected],'Back');
   assert.ok(compact.rows.length<11);
@@ -294,10 +350,10 @@ test('Configure updates the Full Auto notice within one menu on either arrow',as
 test('Configure shows the full diagram at 25 rows for Supervised and 26 rows for Full Auto at 80 columns',async()=>{
  await installFlow({draft:installDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
   assert.match(installBody(options,7,80,22).rows[0],/^Scouter +Codex +/);
-  assert.match(installBody(options,7,80,23).rows[0],/^╭/);
+  assert.match(installBody(options,7,80,23).rows[0],/^ {13}╭─ Architect /);
   options.onHorizontal({selected:7,direction:'right'});
   assert.match(installBody(options,7,80,23).rows[0],/^Scouter +Codex +/);
-  assert.match(installBody(options,7,80,24).rows[0],/^╭/);
+  assert.match(installBody(options,7,80,24).rows[0],/^ {13}╭─ Architect /);
  }]])});
 });
 
@@ -380,7 +436,7 @@ test('Configure compact and guard boundaries preserve access to the controls',as
   for(const [columns,rows] of [[40,18],[60,20],[80,21]]){
    const body=installBody(options,10,columns,rows);assert.match(body.rows[0],/^Scouter +Claude +/);assert.match(body.rows[5],/^Reviewer +Claude +/);assert.deepEqual(options.notice,[]);assert.deepEqual(body.rows.slice(6),['','Hosts                 Claude','Run mode              < Supervised >','Language              < English >','Concurrent subagents  5','Apply — Claude','Back']);assert.equal(body.rows[body.selected],'Apply — Claude');assert.ok(body.rows.length+5<=rows);
   }
-  const full=installBody(options,0,80,24);assert.match(full.rows[0],/^┏━ > Scouter/);
+  const full=installBody(options,0,80,24);assert.match(full.rows[4],/^┏━ > Scouter/);assert.equal(full.selected,4);
   assert.deepEqual(full.notices,[]);assert.equal(full.rows.length,18);assert.equal(full.position,null);
   assert.match(full.rows[10],/^╰/);assert.equal(full.rows[11],'');assert.match(full.rows[12],/^Hosts +Claude$/);
   const compact=installBody(options,11,40,16);assert.equal(compact.position,'3-13/13');assert.equal(compact.rows[compact.selected],'Back');
@@ -438,17 +494,57 @@ test('injected third host produces a version 4 routing config and registry label
  assert.deepEqual(result.platforms,['claude','codex','zeta']);assert.equal(result.config.version,4);assert.deepEqual(result.config.platforms,['claude','codex','zeta']);assert.equal(result.settings.skipGlobal,false);
 });
 
+test('Configure ↑/↓ follows screen tiers in Large and Medium',async()=>{
+ const moves=[
+  [1,'up',11],[2,'up',11],[0,'up',1],[1,'down',0],[2,'down',0],[0,'down',3],
+  [3,'up',0],[4,'up',0],[5,'up',0],[3,'down',6],[4,'down',6],[5,'down',6],
+  [6,'up',3],[11,'down',1],[6,'down',undefined],[11,'up',undefined],
+ ];
+ for(const selected of [7,8,9,10])moves.push([selected,'up',undefined],[selected,'down',undefined]);
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const [columns,rows] of [[120,40],[80,24]]){
+   installBody(options,0,columns,rows);
+   for(const [selected,direction,expected] of moves){
+    assert.equal(options.onVertical?.({selected,direction,columns,rows}),expected,
+     columns+'x'+rows+' row '+selected+' '+direction);
+   }
+  }
+ }]])});
+});
+
+test('Configure ↑/↓ stays linear in compact and guard',async()=>{
+ await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+  for(const [columns,rows] of [[40,16],[39,16]]){
+   installBody(options,0,120,40);
+   installBody(options,0,columns,rows);
+   for(let selected=0;selected<12;selected++){
+    for(const direction of ['up','down']){
+     assert.equal(options.onVertical?.({selected,direction,columns,rows}),undefined,
+      columns+'x'+rows+' row '+selected+' '+direction);
+    }
+   }
+  }
+ }]])});
+});
+
 test('Configure arrow navigation skips the blank row in full and compact modes',async()=>{
  const {createTuiInterface}=await import('../../lib/tui/app.mjs'),{renderScreen}=await import('../../lib/tui/render.mjs');
  for(const viewport of [{columns:80,rows:24},{columns:40,rows:16}]){
-  const events=[...Array(6).fill('down'),...Array(7).fill('up'),'enter'],screens=[];
+  const full=viewport.columns===80;
+  const events=full
+   ?['down','right','right','down','up','up','up','up','enter']
+   :[...Array(6).fill('down'),...Array(7).fill('up'),'enter'];
+  const screens=[];
   const ui=createTuiInterface({viewport:()=>viewport,render(screen){screens.push(screen);return renderScreen(screen,viewport);},nextEvent:async()=>({name:events.shift()??'eof'})});
   assert.equal(await installFlow({ui}),null);
-  const [reviewer,hosts,backToReviewer]=screens.slice(5,8);
+  const [reviewer,hosts,backToRole]=full?screens.slice(3,6):screens.slice(5,8);
   assert.match(reviewer.rows[reviewer.selected],/Reviewer/);
   assert.match(hosts.rows[hosts.selected],/^Hosts +Claude$/);
   assert.equal(hosts.rows[hosts.selected-1],'');
-  assert.equal(backToReviewer.rows[backToReviewer.selected],reviewer.rows[reviewer.selected]);
+  if(full){
+   assert.match(backToRole.rows[backToRole.selected],/┏━ > Implementer/);
+   assert.equal(screens[8].rows[screens[8].selected],'Back');
+  }else assert.equal(backToRole.rows[backToRole.selected],reviewer.rows[reviewer.selected]);
  }
 });
 
@@ -613,10 +709,10 @@ test('Architect display name and first roles in each full diagram row', async ()
  const {diagramRows}=await import('../../lib/tui/diagram.mjs');
  const values=names.map(role=>({role,platform:'claude',model:'opus',effort:'medium'}));
  assert.match(diagramRows(values,{selectedRole:1}).rows[0],/┏━ > Architect /);
- assert.match(diagramRows(values,{selectedRole:3}).rows[10],/^┗━ > Implementer /);
+ assert.match(diagramRows(values,{selectedRole:3}).rows[8],/^┏━ > Implementer /);
  await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
   const full=installBody(options,5,80,24);
-  assert.equal(full.selected,10);assert.match(full.rows[full.selected],/┗━ > Reviewer /);
+  assert.equal(full.selected,8);assert.match(full.rows[full.selected],/┏━ > Reviewer /);
   for(const [selected,columns,rows] of [[5,80,24],[5,40,16],[11,40,16],[0,39,16]]){
    const body=installBody(options,selected,columns,rows);
    assert.equal(body.rowSpans.length,body.rows.length);

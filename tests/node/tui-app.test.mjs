@@ -13,6 +13,7 @@ const packageVersion=JSON.parse(readFileSync(new URL('../../package.json',import
 function terminal(events,{columns=120}={}){const screens=[];return{screens,viewport(){return{columns,rows:40};},render(s){screens.push(s);return{selectionEnabled:true};},discardInput(){},setBusy(){},dispose(){this.closed=true;},async nextEvent(){return events.shift()??{name:'eof'};}};}
 const installedStatuses=()=>['claude','codex'].map(platform=>({platform,state:'installed'}));
 const down=n=>Array.from({length:n},()=>({name:'down'})),enter={name:'enter'},back={name:'escape'};
+const downToApply=(columns=120)=>down(columns>=79?6:10);
 test('Grok Status is Not verified without repeated Notes and Uninstall is not installed',async()=>{
  const {getPlatform}=await import('../../lib/runtime/platform-registry.mjs');assert.ok(getPlatform('grok'),'Grok descriptor is required');
  const statuses=[...installedStatuses(),{platform:'grok',state:'absent',authentication:{authStatus:'unknown',reason:'capability_not_verified'},cliVersion:{version:null,reason:'capability_not_verified'},diagnostics:[]}];
@@ -33,7 +34,7 @@ const blockingNotice='Force finish marks the native/reserved entries cancelled. 
 const blockingEntry={home:'/home/codex',dispatchId:'12345678-native',role:'arc_implementer',workflowId:'work',route:'native',state:'reserved',hostPlatform:'codex',updatedAt:'2026-11-17T00:00:00.000Z',forceFinishable:true};
 async function blockedTui({kind='composite',entries=[blockingEntry],events=[enter,enter,back],result,retryResult,forceResult={finished:[blockingEntry.dispatchId],skipped:[],residualPaths:[]},forceError,prepareError,uninstall=false,columns=120}={}){
  const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
- const session=terminal([...(uninstall?[...down(2),enter,enter,{name:'up'},enter]:[enter,...down(10),enter]),...events],{columns});
+ const session=terminal([...(uninstall?[...down(2),enter,enter,{name:'up'},enter]:[enter,...downToApply(columns),enter]),...events],{columns});
  const requests=[],preparations=[],executions=[],forces=[],order=[];let busy=false;
  session.setBusy=value=>{busy=value;};
  const blocked=result??{code:1,results:[],error:Object.assign(Error('Active dispatches block this operation'),{blockingDispatches:entries})};
@@ -399,11 +400,11 @@ test('CLI uninstall status and error remain visible beside harness partial resul
 test('generic text Save returns edited string and Back returns null while editing selected actions',async()=>{const{createTuiInterface}=await load();const session=terminal([{name:'backspace'},{name:'paste',text:'€'},{name:'down'},{name:'text',text:'x'},{name:'backspace'},{name:'up'},enter]);assert.equal(await createTuiInterface(session).text('Input','12'),'1€');assert.deepEqual(session.screens[0].rows,['12','','Save','Back','']);assert.equal(session.screens[0].selected,2);assert.ok(session.screens.every(screen=>['Save','Back'].includes(screen.rows[screen.selected])));const cancel=terminal([{name:'down'},{name:'text',text:'discard'},enter]);assert.equal(await createTuiInterface(cancel).text('Input','old'),null);assert.equal(cancel.screens.at(-1).selected,3);assert.equal(cancel.screens.at(-1).rows[cancel.screens.at(-1).selected],'Back');});
 test('Backspace on menu and page never navigates',async()=>{const{createTuiInterface}=await load();for(const mode of ['menu','page']){const session=terminal([{name:'backspace'},enter]);assert.equal(await createTuiInterface(session)[mode]('Task',['One']),mode==='menu'?0:true);assert.equal(session.screens.length,2);}});
 test('viewport menu window follows selected action on resize without dropping required information',async()=>{const{createTuiInterface}=await load();const{renderScreen}=await import('../../lib/tui/render.mjs');const session=terminal([...down(11),enter]);session.viewport=()=>({columns:100,rows:9});session.render=s=>{session.screens.push(s);return renderScreen(s,session.viewport());};assert.equal(await createTuiInterface(session).menu('Menu',Array.from({length:12},(_,i)=>'Action '+i)),11);assert.equal(session.screens.at(-1).rows.at(-1),'Action 11');assert.ok(session.screens.at(-1).position);});
-test('input Save returns to Configure without preparing or executing an install',async()=>{const{runTui}=await load();const session=terminal([enter,...down(9),enter,{name:'backspace'},{name:'text',text:'42'},enter,back,back]);let prepares=0,executes=0;await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{prepares++;return{kind:'install'};},executeOperation:async()=>{executes++;return{code:0,results:[]};}}});assert.equal(prepares,0);assert.equal(executes,0);assert.ok(session.screens.some(s=>s.title==='Configure'&&s.rows.some(row=>/^Concurrent subagents +42$/.test(row))));assert.equal(session.screens.filter(s=>s.title==='Working').length,0)});
+test('input Save returns to Configure without preparing or executing an install',async()=>{const{runTui}=await load();const session=terminal([enter,...down(5),enter,{name:'backspace'},{name:'text',text:'42'},enter,back,back]);let prepares=0,executes=0;await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{prepares++;return{kind:'install'};},executeOperation:async()=>{executes++;return{code:0,results:[]};}}});assert.equal(prepares,0);assert.equal(executes,0);assert.ok(session.screens.some(s=>s.title==='Configure'&&s.rows.some(row=>/^Concurrent subagents +42$/.test(row))));assert.equal(session.screens.filter(s=>s.title==='Working').length,0)});
 
 test('idle Escape reaches home from every nested lifecycle screen without executing prepared actions',async()=>{
  const{runTui}=await load(),{fileURLToPath}=await import('node:url'),packageRoot=fileURLToPath(new URL('../../',import.meta.url));const scenarios=[
- ['diagram',[enter]],['Configure Run mode',[enter,...down(7),enter]],['chooser',[enter,enter,...down(1),enter]],['input',[enter,...down(9),enter]],
+ ['diagram',[enter]],['Configure Run mode',[enter,...down(3),enter]],['chooser',[enter,enter,...down(1),enter]],['input',[enter,...down(5),enter]],
  ['uninstall target',[...down(2),enter]],['global choice',[...down(2),enter,enter]],
  ['error',[...down(1),enter]],['Result',[...down(1),enter,{name:'up'},enter]]
  ];
@@ -432,12 +433,12 @@ test('custom editor keeps long model choices selectable at 40 columns',async()=>
 });
 
 test('TUI role selection prepares only role pairs and keeps environment secrets off screen',async()=>{
- const {runTui}=await load(),secret='fixture-sensitive-key',session=terminal([enter,...down(10),enter,enter,back]);let prepared;
+ const {runTui}=await load(),secret='fixture-sensitive-key',session=terminal([enter,...downToApply(),enter,enter,back]);let prepared;
  await runTui({session,context:{packageRoot:fileURLToPath(new URL('../../',import.meta.url)),env:{PATH:fixturePath,ANTHROPIC_API_KEY:secret}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async(_context,options)=>{prepared=options;return{kind:'install',plans:[]};},executeOperation:async()=>({code:0,results:[]})}});
  assert.equal(Object.keys(prepared.roles).length,6);assert.doesNotMatch(JSON.stringify(prepared),/fixture-sensitive-key/);assert.doesNotMatch(JSON.stringify(session.screens),/fixture-sensitive-key/);
 });
 for(const firstCode of [0,1])test('role draft '+(firstCode?'survives failed execution':'is cleared after successful execution'),async()=>{
- const {runTui}=await load();const events=[enter,enter,...down(1),{name:'left'},...down(2),enter,...down(10),enter,enter,enter,...down(10),enter,enter,back];
+ const {runTui}=await load();const events=[enter,enter,...down(1),{name:'left'},...down(2),enter,...downToApply(),enter,enter,enter,...downToApply(),enter,enter,back];
  const session=terminal(events),prepared=[];let executed=0;
  const statuses=[{platform:'gemini',state:'absent',cliVersion:{reason:'cli_not_found'}}];
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>statuses,prepareOperation:async(_c,options)=>{prepared.push(structuredClone(options));return{kind:'install',plans:[]};},executeOperation:async()=>({code:executed++===0?firstCode:0,results:[]})}});
@@ -459,7 +460,7 @@ test('diagram idle frames blink only the focused border while keeping its label'
  const editing=runInstallFlow({ui:createTuiInterface(session),statuses:[],draft:{roles,hosts:['codex']},installState:{mode:'standalone',platforms:[]},loadCatalog:async()=>({status:'ready',catalog:{platform:'codex',pairs:[{model:'model-a',effort:'high'}]}})});
  await new Promise(resolve=>setTimeout(resolve,700));resolveEvent(back);await assert.rejects(editing,{code:'ARC_TUI_HOME'});
  assert.ok(session.screens.length>=2);assert.ok(times[1]-times[0]>=550&&times[1]-times[0]<1000);
- const [first,second]=session.screens.map(screen=>screen.rows);assert.match(first[0],/^┏━ > Scouter/);assert.deepEqual(first,second);
+ const [first,second]=session.screens.map(screen=>screen.rows);assert.match(first[4],/^┏━ > Scouter/);assert.deepEqual(first,second);
  assert.deepEqual(session.screens[0].rowSpans,session.screens[1].rowSpans);
 });
 test('diagram role focus hides the outer selection line but remains selectable',async()=>{
@@ -484,7 +485,7 @@ test('uninstall confirmation during composite adds the turn-off line and switch 
 });
 
 for(const lookup of ['default','missing','throws','unverified'])test('state lookup '+lookup+' keeps diagram usable and blocks unverified Apply',async()=>{
- const {runTui}=await load(),session=terminal([enter,...down(10),enter,back,...down(1),enter,back,back]);
+ const {runTui}=await load(),session=terminal([enter,...downToApply(),enter,back,...down(1),enter,back,back]);
  const services={collectStatus:async()=>[],prepareOperation:async(_context,request)=>{assert.deepEqual(request,{kind:'update'});return statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false});},executeOperation:async()=>assert.fail('unverified cannot execute')};
  if(lookup==='missing')services.currentInstallState=undefined;
  if(lookup==='throws')services.currentInstallState=async()=>{throw Error('state inspection failed');};
@@ -498,7 +499,7 @@ test('unverified Apply lists real management residual paths without preparing',a
  const context=await compositeContext(t),home=targets(context).codex.home;
  const residualPaths=['arc-role-platform-routing.prepared.json','agents/arc-routing-tester.toml'].map(name=>join(home,name));
  mkdirSync(join(home,'agents'),{recursive:true});for(const filename of residualPaths)writeFileSync(filename,'{}');
- const {runTui}=await load(),session=terminal([enter,...down(10),enter,back,back]);let preparations=0;
+ const {runTui}=await load(),session=terminal([enter,...downToApply(),enter,back,back]);let preparations=0;
  assert.equal(await runTui({session,context,services:{collectStatus:async()=>[],prepareOperation:async()=>{preparations++;assert.fail('unverified cannot prepare');},executeOperation:async()=>assert.fail('unverified cannot execute')}}),0);
  assert.equal(preparations,0);
  assert.ok(session.screens.some(screen=>screen.title==='Configure'));
@@ -588,7 +589,7 @@ test('Status uses injected registry labels and display order for four platforms'
 });
 test('app loads current composite config and prepares diagram snapshot under busy',async()=>{
  const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
- const session=terminal([enter,...down(10),enter,enter,back]),catalogLoads=[],prepared=[];let configLoads=0,busy=false;
+ const session=terminal([enter,...downToApply(),enter,enter,back]),catalogLoads=[],prepared=[];let configLoads=0,busy=false;
  session.setBusy=value=>{busy=value;};
  const code=await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'composite',platforms:['claude','codex'],anchor:'claude'}),collectStatus:async()=>['codex','claude'].map(platform=>({platform,state:'installed',authentication:{authStatus:'authenticated'},cliVersion:{version:'1.0.0'}})),readCompositeConfig:async()=>{configLoads++;return {version:2,revision:'saved',platforms:['claude','codex'],roles};},loadCatalog:async platform=>{catalogLoads.push(platform);return {status:'ready',catalog:{platform,pairs:[{model:platform==='codex'?'gpt-6-luna':'sonnet',effort:'high'}]}};},prepareOperation:async(context,options)=>{assert.equal(busy,true);assert.ok(context.signal);prepared.push(options);return{kind:'composite',options};},executeOperation:async(_context,operation)=>{assert.equal(busy,true);assert.equal(operation.options,prepared[0]);return{code:0,results:[]};}}});
  assert.equal(code,0);assert.equal(configLoads,1);assert.deepEqual([...catalogLoads].sort(),['claude','codex']);assert.equal(prepared.length,1);assert.equal(prepared[0].target,'composite');assert.deepEqual(prepared[0].config.roles,roles);assert.deepEqual(prepared[0].platforms,['claude','codex']);
@@ -596,6 +597,69 @@ test('app loads current composite config and prepares diagram snapshot under bus
 
 test('menu uses the checklist navigation hint',async()=>{
  const{createTuiInterface}=await load(),session=terminal([enter]);assert.equal(await createTuiInterface(session).menu('Hosts',['Claude'],{hint:'checklist'}),0);assert.equal(session.screens[0].hint,'↑/↓ Select · Enter Toggle · Esc Home');
+});
+test('menu moves selection to an in-range integer returned by onHorizontal',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([{name:'right'},enter]),calls=[];
+ const result=await createTuiInterface(session).menu('M',['a','b','c'],{onHorizontal:({selected,direction})=>{
+  calls.push([selected,direction]);
+  return 2;
+ }});
+ assert.equal(result,2);
+ assert.deepEqual(calls,[[0,'right']]);
+});
+test('menu keeps selection for undefined, out-of-range and non-integer onHorizontal results',async()=>{
+ const {createTuiInterface}=await load();
+ for(const value of [undefined,-1,3,1.5,'1',NaN,null]){
+  const session=terminal([{name:'left'},enter]);
+  const result=await createTuiInterface(session).menu('M',['a','b','c'],{selected:1,onHorizontal:()=>value});
+  assert.equal(result,1);
+ }
+});
+test('menu onHorizontal may select the Back row',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([{name:'right'},enter]);
+ const result=await createTuiInterface(session).menu('M',['a','b','c'],{backRow:true,onHorizontal:()=>3});
+ assert.equal(result,null);
+});
+test('menu moves selection to an in-range integer returned by onVertical',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([{name:'down'},enter]),calls=[];
+ const result=await createTuiInterface(session).menu('M',['a','b','c'],{onVertical:({selected,direction,columns,rows})=>{
+  calls.push([selected,direction,columns,rows]);
+  return 2;
+ }});
+ assert.equal(result,2);
+ assert.deepEqual(calls,[[0,'down',120,40]]);
+ const upSession=terminal([{name:'up'},enter]);
+ assert.equal(await createTuiInterface(upSession).menu('M',['a','b','c'],{onVertical:()=>1}),1);
+});
+test('menu falls back to linear wrap for undefined, out-of-range and non-integer onVertical results',async()=>{
+ const {createTuiInterface}=await load();
+ for(const value of [undefined,-1,3,1.5,'1',NaN,null]){
+  for(const [direction,expected] of [['down',1],['up',2]]){
+   const session=terminal([{name:direction},enter]);
+   const result=await createTuiInterface(session).menu('M',['a','b','c'],{onVertical:()=>value});
+   assert.equal(result,expected);
+  }
+ }
+});
+test('menu onVertical may select the Back row',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([{name:'up'},enter]);
+ const result=await createTuiInterface(session).menu('M',['a','b','c'],{selected:1,backRow:true,onVertical:()=>3});
+ assert.equal(result,null);
+});
+test('menu without onVertical keeps linear navigation and the same hint',async()=>{
+ const {createTuiInterface}=await load(),withHandler=terminal([{name:'up'},enter]),withoutHandler=terminal([{name:'up'},enter]);
+ assert.equal(await createTuiInterface(withHandler).menu('M',['a','b','c'],{onVertical:()=>undefined}),2);
+ assert.equal(await createTuiInterface(withoutHandler).menu('M',['a','b','c']),2);
+ assert.equal(withHandler.screens[0].hint,withoutHandler.screens[0].hint);
+});
+test('menu uses a string body hint and falls back otherwise',async()=>{
+ const {createTuiInterface}=await load();
+ const fallback='↑/↓ Select · ←/→ Change · Enter Continue · Esc Home';
+ for(const [bodyOptions,expected] of [[{hint:'custom hint'},'custom hint'],[{hint:5},fallback],[{},fallback]]){
+  const session=terminal([enter]);
+  await createTuiInterface(session).menu('M',['a'],{onHorizontal(){},renderBody:()=>({rows:['a'],selected:0,...bodyOptions})});
+  assert.equal(session.screens[0].hint,expected);
+ }
 });
 for(const wordmark of [false,true])test('menu frame ticks preserve an independent blink period with wordmark '+wordmark,async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const{createTuiInterface}=await load(),session=terminal([]),states=[];let resolveEvent;session.frameMs=80;session.motion=true;session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});

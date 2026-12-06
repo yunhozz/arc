@@ -16,7 +16,7 @@ import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
 import {resolveWorktree} from '../../lib/runtime/role-observe.mjs';
 import {TOOL_ACCESS_CONDITIONS, TOOL_ACCESS_GATES} from '../../lib/runtime/tool-access.mjs';
 import {PLAYWRIGHT_CHROMIUM_EXECUTABLE, SANDBOX_EXEC} from '../../lib/runtime/host-service.mjs';
-import {createPlatformRegistry, RUNTIME_PLATFORMS} from '../../lib/runtime/platform-registry.mjs';
+import {DEFAULT_PLATFORM_REGISTRY, createPlatformRegistry, routingProfileFile, RUNTIME_PLATFORMS} from '../../lib/runtime/platform-registry.mjs';
 import {createDispatchIndex} from '../../lib/watch/dispatch.mjs';
 import {dispatchLabel} from '../../lib/watch/labels.mjs';
 import {renderHuman} from '../../lib/watch/render.mjs';
@@ -1564,11 +1564,100 @@ test('prepare with toolAccess writes v4 normalized', async t => {
   assert.deepEqual(stored.toolAccess, toolAccessRequest({network: 'loopback', envPresets: ['ci', 'polling']}));
 });
 
-test('prepare without toolAccess writes v4 toolAccess null', async t => {
+test('bridge Tester gets the loopback default in task, final and baseline modes', async t => {
+  const {DEFAULT_TESTER_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
+  const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: {arc_tester: 'claude'}});
+  await okClis(f);
+  for (const mode of ['task', 'final', 'baseline']) {
+    await t.test(mode, async () => {
+      const result = await prepare(f, request('arc_tester', {mode}));
+      assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+      assert.deepEqual(result.toolAccessDefault, {applied: true, access: DEFAULT_TESTER_ACCESS});
+      assert.deepEqual(result.toolAccess, {conditions: []});
+      assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, DEFAULT_TESTER_ACCESS);
+    });
+  }
+});
+
+test('codex bridge Tester default reports the codexProfile condition', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
+  const result = await prepare(f, request('arc_tester'));
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.equal(result.toolAccessDefault?.applied, true);
+  assert.ok(result.toolAccess.conditions.some(({mechanism}) => mechanism === 'codexProfile'));
+});
+
+test('default that cannot apply proceeds and reports the reason', async t => {
+  for (const platform of ['codex', 'gemini', 'grok', 'claude']) {
+    await t.test(platform === 'claude' ? 'native' : platform, async t => {
+      const runtimePlatforms = createPlatformRegistry(DEFAULT_PLATFORM_REGISTRY.platforms.map(descriptor =>
+        descriptor.id === platform && ['gemini', 'grok'].includes(platform)
+          ? {...descriptor, capabilities: Object.fromEntries(Object.keys(descriptor.capabilities).map(key => [key, {state: 'verified'}]))}
+          : descriptor));
+      const f = await createRoutingFixture(t, {roles: {arc_tester: platform === 'codex' ? 'codex' : 'claude'}, runtimePlatforms});
+      await okClis(f);
+      if (platform === 'codex') {
+        await fs.writeFile(path.join(f.codexHome, 'config.toml'), '[permissions.arc_bridge]\n');
+      } else if (['gemini', 'grok'].includes(platform)) {
+        const targetHome = path.join(f.userHome, '.' + platform);
+        const markerFile = 'arc-role-platform-routing.prepared.json';
+        const config = {...f.config, platforms: [...f.config.platforms, platform],
+          roles: {...f.config.roles, arc_tester: {platform, model: platform + '-test', effort: 'default'}}};
+        const bytes = JSON.stringify(config);
+        const configHash = planHash(bytes);
+        await fs.writeFile(f.activePath, bytes);
+        const [claudeMarker, codexMarker] = await Promise.all([f.claudeHome, f.codexHome].map(async home =>
+          JSON.parse(await fs.readFile(path.join(home, markerFile), 'utf8'))));
+        const {arc_tester, ...claudeProfiles} = claudeMarker.profiles;
+        await fs.mkdir(path.join(targetHome, 'agents'), {recursive: true});
+        await fs.cp(path.join(f.claudeHome, 'skills'), path.join(targetHome, 'skills'), {recursive: true});
+        const profile = 'agents/' + routingProfileFile(runtimePlatforms.getPlatform(platform), 'arc_tester');
+        const profileBytes = await fs.readFile(path.join(f.claudeHome, arc_tester.path));
+        await fs.writeFile(path.join(targetHome, profile), profileBytes);
+        await Promise.all([
+          fs.writeFile(path.join(f.claudeHome, markerFile), JSON.stringify({...claudeMarker, configHash, profiles: claudeProfiles})),
+          fs.writeFile(path.join(f.codexHome, markerFile), JSON.stringify({...codexMarker, configHash})),
+          fs.writeFile(path.join(targetHome, markerFile), JSON.stringify({...claudeMarker, configHash, platform, targetHome,
+            profiles: {arc_tester: {path: profile, hash: arc_tester.hash}}})),
+        ]);
+        await f.cli(platform, {version: '1.0.89'});
+      }
+      const result = await prepare(f, request('arc_tester'), {policy: policyWith({gates: {GG1: 'pass'}})});
+      assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+      assert.deepEqual(result.toolAccessDefault, {applied: false,
+        reason: platform === 'claude' ? 'route_native' : 'permission_scope_unverified'});
+      assert.equal((await readLease(f.claudeHome, result.dispatchId)).toolAccess, null);
+    });
+  }
+});
+
+test('explicit toolAccess replaces the default', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const toolAccess = toolAccessRequest();
+  const result = await prepare(f, request('arc_tester', {toolAccess}));
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.toolAccessDefault, {applied: false, reason: 'explicit_request'});
+  assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, toolAccess);
+});
+
+test('implementer gets no default', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex'}});
+  await okClis(f);
+  const result = await prepare(f, request('arc_implementer'));
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.equal(Object.hasOwn(result, 'toolAccessDefault'), false);
+  assert.equal((await readLease(f.claudeHome, result.dispatchId)).toolAccess, null);
+});
+
+test('prepare without toolAccess writes v4 toolAccess null when the default cannot apply', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  await fs.writeFile(path.join(f.codexHome, 'config.toml'), '[permissions.arc_bridge]\n');
   const result = await prepare(f, request('arc_tester', {mode: 'task'}));
   assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.toolAccessDefault, {applied: false, reason: 'permission_scope_unverified'});
   assert.equal(Object.hasOwn(result, 'toolAccess'), false);
   const stored = await readLease(f.claudeHome, result.dispatchId);
   assert.equal(stored.version, 4);

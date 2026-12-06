@@ -918,3 +918,25 @@ test('late result of a pre-transition check stays stale',async t=>{
  assert.equal(passed.decision,'allow',passed.reason);
  assert.equal((await f.readState()).checks.at(-1).status,'passed');
 });
+
+test('state with follow-up task and finalFingerprint acceptance validates',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ state.tasks.push({...state.tasks[1],id:'FU1',requiredChecks:[],followUp:{findingIds:['F1']}});
+ state.acceptances.push({taskId:'FU1',source:'operator-attested',finalFingerprint:'sha256:'+'a'.repeat(64)});
+ assert.doesNotThrow(()=>schema.validateCooperativeState(state));
+});
+
+test('malformed followUp or finalFingerprint fails',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ for(const followUp of [{findingIds:[]},{findingIds:['F1'],other:true},{findingIds:['F1','F1']},{findingIds:[1]}]){
+  const tasks=[...state.tasks,{...state.tasks[1],id:'FU1',requiredChecks:[],followUp}];
+  assert.throws(()=>schema.validateCooperativeState({...state,tasks}),/task contracts/);
+ }
+ const acceptances=[...state.acceptances,{taskId:'FU1',source:'operator-attested',finalFingerprint:'x'}];
+ assert.throws(()=>schema.validateCooperativeState({...state,acceptances}),/acceptance final fingerprint/);
+});
+
+test('state without follow-up fields still validates',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ assert.doesNotThrow(()=>schema.validateCooperativeState(state));
+});

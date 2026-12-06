@@ -220,3 +220,76 @@ test('verified completed task does not own a subsequent task staged path forever
 });
 
 test('pending dependent task does not own paths before its predecessor finishes',()=>{const f=fixture();f.state.tasks.push({...structuredClone(f.state.tasks[0]),id:'T2',dependencies:['T1']});assert.equal(accept(f).decision,'allow');f.state.intents.push({operation:'assign-agent',taskId:'T2',status:'unknown'});assert.equal(accept(f).decision,'hold');});
+
+function followUpAcceptanceFixture(f=fixture()){
+ const {state,request,evidence}=f;
+ Object.assign(state.tasks[0],{id:'FU1',requiredChecks:[],followUp:{findingIds:['F1']}});
+ if(state.records[1])state.records[1].data.affectedTaskIds=['FU1'];
+ state.assignments[0].taskId='FU1';
+ state.checks=[];
+ evidence.changes={tasks:{FU1:hash('a')},final:hash('f')};
+ state.findings.push({id:'F1',scope:'final',origin:'final-review',status:'closed',resolutionRef:'fix',resolutionActor:{id:'implementer',role:'implementer'},recheckRef:'review',recheckActor:{id:'reviewer1',role:'reviewer'},changeFingerprint:evidence.changes.final});
+ request.taskId='FU1';
+ Object.assign(request.arguments,{checkIds:[],findingIds:['F1']});
+ return f;
+}
+
+test('follow-up acceptance needs findings closed by a Reviewer recheck at the current final fingerprint',()=>{
+ const f=followUpAcceptanceFixture();
+ const d=accept(f);
+ assert.equal(d.decision,'allow',d.reason);
+ assert.equal(d.proposedTransition.acceptance.finalFingerprint,f.evidence.changes.final);
+});
+
+test('follow-up acceptance requires the resolver to have an active or ended assignment to the follow-up task',async t=>{
+ for(const [name,decision,mutate] of [
+  ['resolver assigned to T1 and another Implementer assigned to FU1','hold',assignments=>{
+   assignments[0].taskId='T1';
+   assignments.push({taskId:'FU1',agentId:'other-implementer',status:'active'});
+  }],
+  ['resolver has no assignment','hold',assignments=>assignments.pop()],
+  ['resolver assignment to FU1 is discarded','hold',assignments=>assignments[0].status='discarded'],
+  ['resolver assignment to FU1 is active','allow',assignments=>assignments[0].status='active'],
+  ['resolver assignment to FU1 is ended','allow',assignments=>assignments[0].status='ended'],
+ ])await t.test(name,()=>{
+  const f=followUpAcceptanceFixture();
+  mutate(f.state.assignments);
+  const d=accept(f);
+  assert.equal(d.decision,decision,d.reason);
+ });
+});
+
+test('follow-up acceptance holds for resolved findings, changed final fingerprint, non-empty checkIds, mismatched findingIds or a Tester recheck',async t=>{
+ for(const [name,mutate] of [
+  ['resolved findings',f=>f.state.findings[0].status='resolved'],
+  ['changed final fingerprint',f=>f.evidence.changes.final=hash('d')],
+  ['non-empty checkIds',f=>f.request.arguments.checkIds=['tester']],
+  ['mismatched findingIds',f=>f.request.arguments.findingIds=['F2']],
+  ['Tester recheck',f=>f.state.findings[0].recheckActor.role='tester'],
+ ])await t.test(name,()=>{
+  const f=followUpAcceptanceFixture();
+  mutate(f);
+  assert.equal(accept(f).decision,'hold');
+ });
+});
+
+test('follow-up acceptance holds when pending approved revisions are not staged together',()=>{
+ const f=followUpAcceptanceFixture(revisedAcceptanceFixture());
+ assert.equal(accept(f).decision,'allow');
+ f.gitEvidence.stagedPaths.pop();
+ assertAcceptanceHold(accept(f),'Pending approved document revisions must be committed together');
+});
+
+test('follow-up commit prepare compares finalFingerprint and reconcile uses the stored value',()=>{
+ const f=accepted(followUpAcceptanceFixture());
+ f.request.taskId='FU1';
+ const original=f.evidence.changes.final;
+ f.evidence.changes.final=hash('d');
+ assert.equal(prepare(f).decision,'hold');
+ f.evidence.changes.final=original;
+ prepared(f);
+ delete f.evidence.changes.final;
+ const d=reconcile(f);
+ assert.equal(d.decision,'allow',d.reason);
+ assert.equal(d.proposedTransition.commit.fingerprint,f.evidence.changes.tasks.FU1);
+});

@@ -46,7 +46,7 @@ test('rule pins follow the schema', () => {
   const pairs = new Map();
   for (const rule of fixture.rules) {
     const { id, doc, text, origin, category } = rule;
-    assert.match(id, /^RP-\d{3}$/);
+    assert.match(id, /^RP-\d{3,4}$/);
     assert.ok(!ids.has(id), id);
     ids.add(id);
     assert.ok(docs.includes(doc), id);

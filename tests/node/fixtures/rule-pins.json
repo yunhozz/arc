@@ -5826,22 +5826,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Run (1) all contract tests, (2) all check scripts, (3) the related tests of re-changed files and (4) substitute checks for applicable triggers.",
-      "origin": [
-        "tests/node/test-scope-contract.test.mjs:19"
-      ]
-    },
-    {
-      "id": "RP-411",
-      "category": "role-boundary",
-      "doc": "verification",
-      "platforms": [
-        "claude",
-        "codex",
-        "gemini",
-        "grok"
-      ],
-      "text": "Final mode does not rerun the union of tests that task Tester already passed.",
+      "text": "Run (1) all contract tests, (2) all check scripts, (3) the combined related tests, (4) the related tests of re-changed files that (3) does not already include, (5) substitute checks for applicable triggers and (6) the final behavior checks under **Final behavior checks** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:19"
       ]
@@ -6516,7 +6501,7 @@
         "gemini",
         "grok"
       ],
-      "text": "One assignment performs one mode; the only exception is the approved full regression follow-up in final mode.",
+      "text": "One assignment performs one mode.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30",
         "tests/node/test-scope-contract.test.mjs:13"
@@ -6562,7 +6547,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A `mode: final` brief also cites the provisional trigger judgment with reasons, integration history, reused evidence with its commit or tree hash, the full regression approval record when present, the full regression baseline dispatch, log paths and state when present, and the re-changed-file list.",
+      "text": "A `mode: final` brief also cites the provisional trigger judgment with reasons, integration history, reused evidence with its commit or tree hash, the full regression baseline dispatch, log paths and state when present, and the re-changed-file list.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30"
       ]
@@ -6727,22 +6712,7 @@
         "gemini",
         "grok"
       ],
-      "text": "The current final-mode Tester runs one shard as its follow-up; each other shard goes to a fresh Tester whose `mode: final` brief adds `shard: <id> of <n>`, the shard's files or command and the manifest.",
-      "origin": [
-        "tests/node/test-scope-contract.test.mjs:47"
-      ]
-    },
-    {
-      "id": "RP-471",
-      "category": "role-boundary",
-      "doc": "verification",
-      "platforms": [
-        "claude",
-        "codex",
-        "gemini",
-        "grok"
-      ],
-      "text": "The current final-mode Tester's follow-up brief also adds `shard: <id> of <n>` and its shard's files or command.",
+      "text": "The current final-mode Tester runs one shard within its final-mode assignment together with its other final-mode checks, and its brief adds `shard: <id> of <n>`, its shard's files or command and the manifest; each other shard goes to a fresh shard Tester whose `mode: final` brief adds `shard: <id> of <n>`, the shard's files or command and the manifest.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:47"
       ]
@@ -6757,7 +6727,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Each shard Tester runs only its shard with no other final-mode checks, reports the files it actually ran and classifies failures only by the static check under **Baseline** below.",
+      "text": "Each fresh shard Tester runs only its shard with no other final-mode checks, reports the files it actually ran and classifies failures only by the static check under **Baseline** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:47"
       ]
@@ -6787,7 +6757,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Orchestrator reserves the whole shard batch under [limits](limits.md#counting-and-reservations) and serializes shards that do not fit; each shard Tester is a created and active instance, and the follow-up adds none.",
+      "text": "Orchestrator reserves the whole shard batch under [limits](limits.md#counting-and-reservations) and serializes shards that do not fit; each fresh shard Tester is a created and active instance, and the current final-mode Tester's shard adds none.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:47"
       ]
@@ -6922,7 +6892,7 @@
         "gemini",
         "grok"
       ],
-      "text": "1. Use the shared brief, criteria, Implementer summary and relevant prior findings. Require the field `mode: task | final | baseline` in the brief. One assignment performs one mode; the only exception is the approved full regression follow-up in final mode. In task mode, independently verify uncommitted work with related tests only: test files directly exercising changed modules or reading a changed file as data, contract tests the change requires updating and matching check scripts; additions within these categories with reasons are authorized; report each selection and reason. In task mode, NEVER run full regression or substitute checks. In task mode, DO NOT search reverse dependencies. Recheck fixes as the current Tester for the same task. In final mode, run all contract tests, all check scripts, the brief's re-changed-file tests and substitute checks for applicable triggers at the verified HEAD. Independently check triggers (1), (3) and (4) from the base..HEAD diff and log and use the brief's integration history for trigger (2). Follow the impact procedure in installed ARC `references/verification.md`. Use approved structural/consistency checks for policy/configuration.",
+      "text": "1. Use the shared brief, criteria, Implementer summary and relevant prior findings. Require the field `mode: task | final | baseline` in the brief. One assignment performs one mode. In task mode, independently verify uncommitted work with related tests only: test files directly exercising changed modules or reading a changed file as data, contract tests the change requires updating and matching check scripts; additions within these categories with reasons are authorized; report each selection and reason. In task mode, NEVER run full regression or substitute checks. In task mode, DO NOT search reverse dependencies. Recheck fixes as the current Tester for the same task. In final mode, at the verified HEAD, run all contract tests, all check scripts, the brief's combined related tests as one combined run, the brief's re-changed-file tests not already in that list and substitute checks for applicable triggers, then the brief's final behavior checks. When the brief cites an approved full regression, run its command set in place of the combined run, the re-changed-file tests and the contract tests, and also run the items of those three that the brief lists as not collected by that set. Independently check triggers (1), (3) and (4) from the base..HEAD diff and log and use the brief's integration history for trigger (2). Follow the impact procedure in installed ARC `references/verification.md`. Use approved structural/consistency checks for policy/configuration.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:118"
       ]
@@ -7072,7 +7042,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Use approved structural/consistency checks for policy/configuration. Run each multi-file suite command with the test runner's built-in parallel mode inside that one foreground command; run it sequentially only when its tests are known to interfere with each other or the runner has no installed parallel mode, and report the reason. A brief with `shard: <id> of <n>` limits final mode to that approved full regression shard: run only its listed files or command, report the files actually run and classify failures only by the static base check; run isolated or base reruns only when Orchestrator sends them after every shard has reported.",
+      "text": "Use approved structural/consistency checks for policy/configuration.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:131"
       ]
@@ -7087,7 +7057,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Run each multi-file suite command with the test runner's built-in parallel mode inside that one foreground command; run it sequentially only when its tests are known to interfere with each other or the runner has no installed parallel mode, and report the reason. A brief with `shard: <id> of <n>` limits final mode to that approved full regression shard: run only its listed files or command, report the files actually run and classify failures only by the static base check; run isolated or base reruns only when Orchestrator sends them after every shard has reported.",
+      "text": "Run each multi-file suite command with the test runner's built-in parallel mode inside that one foreground command; run it sequentially only when its tests are known to interfere with each other or the runner has no installed parallel mode, and report the reason. A brief with `shard: <id> of <n>` and no other final-mode checks limits final mode to that shard: run only its listed files or command, report the files actually run and classify failures only by the static base check; run isolated or base reruns only when Orchestrator sends them after every shard has reported. A brief that adds `shard: <id> of <n>` to the other final-mode checks runs that shard in place of the commands the shard manifest covers and still runs every other final-mode check, including final behavior checks.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:131"
       ]
@@ -7163,7 +7133,7 @@
         "gemini",
         "grok"
       ],
-      "text": "required Tester/focused checks/evidence before acceptance and holds. List each task's related tests with reasons. In final verification list all contract tests and check scripts, expected cross-task file overlap that may need recheck, and a provisional trigger judgment with the substitute-check list and reasons. Put inseparable changes in one task from the outset.",
+      "text": "required Tester/focused checks/evidence before acceptance and holds. List each task's related tests with reasons. In final verification list the combined related tests with each task source, all contract tests and check scripts, expected cross-task file overlap that may need recheck, a provisional trigger judgment with the substitute-check list and reasons, and planned final behavior checks with tools or skills and assumed gates, or none with the reason. Unless the user explicitly requested full regression, list no full regression command and state that Orchestrator asks the user about full regression before the final-mode Tester is assigned. Put inseparable changes in one task from the outset.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:148"
       ]
@@ -7268,7 +7238,7 @@
         "gemini",
         "grok"
       ],
-      "text": "One assignment performs one mode; the only exception is the approved full regression follow-up in final mode.",
+      "text": "One assignment performs one mode.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:13"
       ]
@@ -7283,7 +7253,7 @@
         "gemini",
         "grok"
       ],
-      "text": "One assignment performs one mode; the only exception is the approved full regression follow-up in final mode.",
+      "text": "One assignment performs one mode.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:13"
       ]
@@ -8238,9 +8208,10 @@
         "gemini",
         "grok"
       ],
-      "text": "**Approved full regression** requires explicit user approval, and the current final-mode Tester runs it as a follow-up; no new Tester is assigned except shard Testers under **Full regression shards** below.",
+      "text": "**Approved full regression** requires explicit user approval, and the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below.",
       "origin": [
-        "tests/node/test-scope-contract.test.mjs:351"
+        "tests/node/test-scope-contract.test.mjs:351",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S4"
       ]
     },
     {
@@ -8298,9 +8269,10 @@
         "gemini",
         "grok"
       ],
-      "text": "Approval is valid only for that workflow and HEAD and expires when HEAD changes. If HEAD changes before the final Reviewer starts, an expired approval needs re-approval and a rerun at the new HEAD, or a fresh disposition under **Undeterminable scope**, before the Reviewer starts.",
+      "text": "Approval is valid only for that workflow and runs at the verified HEAD at which final mode starts. A later HEAD change, such as a fix commit during final verification, neither expires the approval nor reruns the full regression, and Orchestrator does not ask again.",
       "origin": [
-        "tests/node/test-scope-contract.test.mjs:356"
+        "tests/node/test-scope-contract.test.mjs:356",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S5"
       ]
     },
     {
@@ -8313,9 +8285,10 @@
         "gemini",
         "grok"
       ],
-      "text": "The approved full regression runs once per approval.",
+      "text": "The approved full regression runs once per workflow.",
       "origin": [
-        "tests/node/test-scope-contract.test.mjs:357"
+        "tests/node/test-scope-contract.test.mjs:357",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S6"
       ]
     },
     {
@@ -11010,10 +10983,11 @@
         "gemini",
         "grok"
       ],
-      "text": "NEVER enable additional access by default for Tester.",
+      "text": "`prepare-dispatch` grants a bridge `arc_tester` dispatch the loopback access `{\"network\": \"loopback\", \"domains\": [], \"unixSockets\": [], \"paths\": [], \"services\": [], \"envPresets\": []}` by default when its assignment has no `toolAccess` and the platform gates and preflight allow that grant, and reports the result in `toolAccessDefault`; when the default cannot apply, the dispatch proceeds without it. NEVER enable any other additional access by default for Tester, and NEVER enable additional access by default for a native route or another role. An explicit `toolAccess`, including one whose `network` is `null`, replaces the default. When `toolAccessDefault.applied` is `false`, the Tester brief states that loopback is unavailable with its reason, and Tester reports a failure to bind or connect to loopback as an environment constraint. Tester connects over loopback only to servers that its assigned commands start.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
-        "tests/node/composite-instructions.test.mjs:116"
+        "tests/node/composite-instructions.test.mjs:116",
+        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S4"
       ]
     },
     {
@@ -12595,9 +12569,10 @@
         "gemini",
         "grok"
       ],
-      "text": "An approval given before final mode starts, for example during planning or execution, applies to the verified HEAD at which final mode starts; Orchestrator records that HEAD with the approval, and a HEAD change before the final Reviewer starts follows the expiry rule above.",
+      "text": "An approval given before final mode starts, for example during planning or execution, is the workflow's full regression decision and runs at the verified HEAD at which final mode starts; Orchestrator records that HEAD with the approval.",
       "origin": [
-        "arc-difficulty-tiers:T3 K2"
+        "arc-difficulty-tiers:T3 K2",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S7"
       ],
       "category": "approval"
     },
@@ -12655,9 +12630,10 @@
         "gemini",
         "grok"
       ],
-      "text": "When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes during final mode, it dispatches it alongside the approved full regression follow-up; in neither case does it hold an Implementer, task checks or final-mode checks to wait for it.",
+      "text": "When approval comes before execution, Orchestrator dispatches it together with the first Implementer; when approval comes during execution, it dispatches it as soon as a slot is free; when approval comes at the question before the final-mode assignment, it dispatches it together with that final-mode Tester; in no case does it hold an Implementer, task checks or final-mode checks to wait for it.",
       "origin": [
-        "arc-difficulty-tiers:T3 K2"
+        "arc-difficulty-tiers:T3 K2",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S14"
       ],
       "category": "role-boundary"
     },
@@ -13120,9 +13096,10 @@
         "gemini",
         "grok"
       ],
-      "text": "With that approval Orchestrator records the full regression command set, discovered read-only from project instruction files, package scripts, runner configuration and CI definitions, lists test files that no command collects as not run, and the final report states each command as passed, failed, unverified or not run.",
+      "text": "With that approval Orchestrator records the full regression command set, discovered read-only from project instruction files, package scripts, runner configuration and CI definitions, lists test files that no command collects as not run, and the final report states each command as passed, failed, unverified or not run and the HEAD at which it ran.",
       "origin": [
-        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
+        "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S8"
       ],
       "category": "role-boundary"
     },
@@ -13135,7 +13112,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Plan work without that approval states \"full regression not run\" in one line of the final report and adds no question; **Undeterminable scope** above still applies.",
+      "text": "Plan work without that approval states \"full regression not run (<reason>)\" in one line of the final report; **Undeterminable scope** above still applies.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
       ],
@@ -13661,9 +13638,10 @@
         "gemini",
         "grok"
       ],
-      "text": "When the runner has a built-in or already installed per-test or per-file timeout option, the brief sets that option and its value (for example Node `--test-timeout=<ms>`, Jest `--testTimeout=<ms>` or Go `go test -timeout <duration>`, which limits a whole package test binary, so that package's unfinished tests are reported as not run); an option that needs a package or plugin not already installed counts as none. The brief sets the value to ten times the slowest recorded duration of that test or file and at least 120 seconds, or 300 seconds without a record, unless it records another reason. A test that the timeout ends is a failure under its own name and is classified like any other failure.",
+      "text": "When the runner has a built-in or already installed per-test or per-file timeout option, the brief sets that option and its value only for a command that runs a single test file, such as an isolated single-file rerun or a base rerun (for example Node `--test-timeout=<ms>`, Jest `--testTimeout=<ms>` or Go `go test -timeout <duration>`, which limits a whole package test binary, so that package's unfinished tests are reported as not run); an option that needs a package or plugin not already installed counts as none. The brief sets the value to ten times the slowest recorded duration of that test or file and at least 120 seconds, or 300 seconds without a record, unless it records another reason. A test that the timeout ends is a failure under its own name and is classified like any other failure.",
       "origin": [
-        "tests/node/test-scope-contract.test.mjs:151"
+        "tests/node/test-scope-contract.test.mjs:151",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S1"
       ]
     },
     {
@@ -13676,7 +13654,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A time-limit chunk is allowed only when recorded prior run times predict that one suite command will exceed the tool's per-command time limit: Orchestrator then sets the chunk list and the reason in the brief, and Tester never splits a suite on its own. Each chunk is a set of whole test files and runs as one foreground command with the runner's parallel mode; files the runner declares serial keep their separate command as above. Before running, Tester verifies that the chunks do not overlap and that their union equals the suite's file inventory under **Full regression shards** below. The same Tester runs every chunk, and chunking adds no run. A predicted overrun of the Tester's remaining lease is not a chunk reason; it follows **Full regression shards** below for an approved full regression and otherwise the unverified-check choice above.",
+      "text": "A time-limit chunk is allowed only when recorded prior run times predict that one suite command will exceed the tool's per-command time limit: Orchestrator then sets the chunk list and the reason in the brief, and Tester never splits a suite on its own. Each chunk is a set of whole test files and runs as one foreground command with the runner's parallel mode; files the runner declares serial keep their separate command as above. Before running, Tester verifies that the chunks do not overlap and that their union equals the suite's file inventory under **Full regression shards** below. The same Tester runs every chunk, and chunking adds no run. A predicted overrun of the Tester's remaining lease is not a chunk reason; it follows **Full regression shards** below for an approved full regression or the final-mode combined run and otherwise the unverified-check choice above.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:152"
       ]
@@ -14090,6 +14068,521 @@
       "text": "For documented plans `prepare-dispatch` holds with `cooperative_assignment_missing` unless the workflow has this task's `prepared` `assign-agent` intent with the same paths.",
       "origin": [
         "handoff record FU-1/T9 (user-approved design memo 2026-12-04)"
+      ]
+    },
+    {
+      "id": "RP-969",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The combined related tests are the union of the related tests that each task Tester actually ran or that its brief listed, with duplicates removed and without per-task grouping, run as one combined run under **Suite parallelism** below.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:83"
+      ]
+    },
+    {
+      "id": "RP-970",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator builds the combined list from the task Tester reports and the plan, records each item's source task and cites the list in the brief; Tester cross-checks it read-only and MAY add items only within the three categories above with reasons.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:83"
+      ]
+    },
+    {
+      "id": "RP-971",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When recorded prior run times predict that the combined run will exceed one command's time limit, the time-limit chunk rule under **Suite parallelism** below applies; when they predict that it will exceed one Tester's time limit for its route, Orchestrator MAY split it under **Full regression shards** below.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:83"
+      ]
+    },
+    {
+      "id": "RP-972",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "**Final behavior checks** verify the changed behavior directly with tools and skills, in addition to the tests of final mode.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
+      ]
+    },
+    {
+      "id": "RP-973",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator builds the list from the user-observable criteria of the plan or spec and the changed surfaces (web UI, TUI, CLI, API or library, documents or policy) and cites it in the brief; each item states the criterion ID, surface, tool or skill, command or entry point, allowed interactions, test-data scope, evidence to keep (screenshot, screen capture or output log) and gate state.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
+      ]
+    },
+    {
+      "id": "RP-974",
+      "category": "permission",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Candidates are only tools and skills already available on the assigned Tester's route: for a web UI, a browser skill or CLI such as `agent-browser` or the `browser-playwright-chromium` service; for a TUI, a PTY driver such as `expect` or `script` or a PTY library already installed in the project; for a CLI, real invocations with a temporary HOME and working directory under the brief's temporary location; and any skill whose SKILL.md the brief cites by absolute path, which Tester reads as data.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
+      ]
+    },
+    {
+      "id": "RP-975",
+      "category": "permission",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Browser services and network use follow the gates under [Bridge tool access](coordination-common.md#coordination-bridge-tool-access) unchanged: a `conditional` service is used only after `toolAccess.conditions` returns `allow`, and the native route only requests the Chromium service through `start-host-service`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
+      ]
+    },
+    {
+      "id": "RP-976",
+      "category": "prohibition",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tester installs, enables or configures nothing and adds no dependency; an item whose gate is `held` or `unmeasured`, whose tool is missing or whose skill Tester cannot read stays unverified with its reason.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
+      ]
+    },
+    {
+      "id": "RP-977",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Behavior checks add evidence and replace no test; task mode is unchanged.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
+      ]
+    },
+    {
+      "id": "RP-978",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before Orchestrator assigns the final-mode Tester and when the workflow has no recorded full regression decision, Orchestrator asks the user once whether to run full regression, attaching only facts without a recommendation: the full regression command set discovered read-only from the same sources, the related tests that set does not collect, recorded prior run times when present and known environment limits; a recorded explicit approval or refusal is not asked again.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:110"
+      ]
+    },
+    {
+      "id": "RP-979",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator assigns the first final-mode Tester only after the answer is recorded and cites the decision, the command set and the related tests that set does not collect in the brief.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:110",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md:267"
+      ]
+    },
+    {
+      "id": "RP-980",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator records the question, the answer and the verified HEAD in the canonical handoff record and the plan-level progress record.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:110"
+      ]
+    },
+    {
+      "id": "RP-981",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In Full Auto, Orchestrator does not ask that question: when the user explicitly requested full regression in the original request or explicitly approved it before final mode, that recorded approval is the workflow's decision and runs under the rules above; an `auto-decided (Full Auto)` plan approval is not such an approval; otherwise Orchestrator records `auto-decided (Full Auto)` with the decision not to run full regression, and the final report states \"full regression not run (Full Auto auto-decision)\".",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:110",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S10"
+      ]
+    },
+    {
+      "id": "RP-982",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Orchestrator MAY split the final-mode combined run under the same rules, using the combined related-test list at the verified HEAD as the inventory; final behavior checks stay with the current final-mode Tester and are never sharded.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:121"
+      ]
+    },
+    {
+      "id": "RP-983",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "These rules also apply to final behavior checks that launch an app or a browser.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:129"
+      ]
+    },
+    {
+      "id": "RP-984",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Record the full regression question, its answer or Full Auto auto-decision and the verified HEAD there as well.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:137"
+      ]
+    },
+    {
+      "id": "RP-985",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In final mode, at the verified HEAD, run all contract tests, all check scripts, the brief's combined related tests as one combined run, the brief's re-changed-file tests not already in that list and substitute checks for applicable triggers, then the brief's final behavior checks.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:145"
+      ]
+    },
+    {
+      "id": "RP-986",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Run final behavior checks only with tools and skills already available on your route and only within the brief's gate states, following installed ARC `references/verification.md` Final behavior checks; install, enable or configure nothing, leave an unavailable or gated item unverified with its reason, and never let a behavior check replace a test.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:145"
+      ]
+    },
+    {
+      "id": "RP-987",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A fresh shard Tester's shard of the final-mode combined run works the same way and includes no final behavior checks.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:145"
+      ]
+    },
+    {
+      "id": "RP-988",
+      "category": "role-boundary",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The final verification section also lists the combined related tests with each item's source task, all contract tests and check scripts, and the planned final behavior checks with their tools or skills and assumed gate states, or none with the reason.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:158"
+      ]
+    },
+    {
+      "id": "RP-989",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Unless the user's request explicitly asks for full regression, the plan names no full regression command and states that Orchestrator asks the user whether to run full regression before the final-mode Tester is assigned; Orchestrator's plan review returns a plan that adds full regression without that request.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:158"
+      ]
+    },
+    {
+      "id": "RP-990",
+      "category": "role-boundary",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In final verification list the combined related tests with each task source, all contract tests and check scripts, expected cross-task file overlap that may need recheck, a provisional trigger judgment with the substitute-check list and reasons, and planned final behavior checks with tools or skills and assumed gates, or none with the reason.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:168"
+      ]
+    },
+    {
+      "id": "RP-991",
+      "category": "approval",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Unless the user explicitly requested full regression, list no full regression command and state that Orchestrator asks the user about full regression before the final-mode Tester is assigned.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:168"
+      ]
+    },
+    {
+      "id": "RP-992",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| Full regression question before final-mode assignment | auto | Not asked; an explicit user request or approval recorded before final mode runs once at the HEAD where final mode starts; otherwise not run: record `auto-decided (Full Auto)` and report \"full regression not run (Full Auto auto-decision)\" |",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:179",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S16"
+      ]
+    },
+    {
+      "id": "RP-993",
+      "category": "role-boundary",
+      "doc": "handoff-prep",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The same brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the recorded full regression decision: approved with its command set and the related tests that set does not collect, refused or Full Auto auto-decision; a final-mode recheck brief instead states that the recheck runs only its recheck scope and cites no full regression command set.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:189",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S15"
+      ]
+    },
+    {
+      "id": "RP-995",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the recorded full regression decision is approval, the approved full regression command set replaces (1), (3) and (4) for every test file it collects in the first final-mode Tester assignment: that Tester runs that set in final mode instead of the combined run, and still runs the items of (1), (3) and (4) that no command in that set collects; (2), (5) and (6) are unchanged.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:329",
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S11"
+      ]
+    },
+    {
+      "id": "RP-996",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the brief cites an approved full regression, run its command set in place of the combined run, the re-changed-file tests and the contract tests, and also run the items of those three that the brief lists as not collected by that set.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:352"
+      ]
+    },
+    {
+      "id": "RP-1000",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The recorded decision applies to the whole workflow: Orchestrator never asks it again, including before a final-mode recheck, after a fix commit or for an **Undeterminable scope** item, and a final-mode recheck runs only its recheck scope under **Final mode** above.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S9"
+      ]
+    },
+    {
+      "id": "RP-1001",
+      "category": "prohibition",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Briefs MUST NOT set a per-test or per-file timeout option for a full regression command or for any command that runs multiple test files, in parallel or sequentially, because the option can also end whole files; such a command is governed only by the no-progress limit and the tool's per-command time limit.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S2"
+      ]
+    },
+    {
+      "id": "RP-1002",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Return a brief that sets a per-test or per-file timeout for a full regression command or a command that runs multiple test files to Orchestrator as an instruction conflict.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S3"
+      ]
+    },
+    {
+      "id": "RP-1003",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "That recheck never runs the approved full regression, and its brief cites no full regression command set.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S12"
+      ]
+    },
+    {
+      "id": "RP-1004",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In every run mode, an explicit user request for full regression in the original request, meaning a request that names full regression or the project's whole test suite for this work, is such an approval, and an explicit refusal there is the workflow's decision not to run it; a request only to test thoroughly is neither, and approving a spec or plan that mentions full regression is not such an approval unless the approval message itself approves full regression. Orchestrator records the quoted request with the decision.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S1"
+      ]
+    },
+    {
+      "id": "RP-1005",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`requiredChecks` MUST contain at least one descriptor, and each descriptor is a check that the plan assigns to the task's Tester, except in a final Reviewer follow-up task below. A documentation-only task registers a light check, such as a document-structure or generated-output check; outside a final Reviewer follow-up task the CLI has no acceptance path without a Tester check.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S2"
+      ]
+    },
+    {
+      "id": "RP-1006",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A final Reviewer follow-up task carries a correction for final-review findings after every plan task is committed: Orchestrator registers it with `followUp: {findingIds}` naming those findings, `requiredChecks: []` and paths inside the approved scope that cover the correction, every pending approved spec or plan revision and the plan document when plan-level progress records ride the commit. Only an Implementer assigned to that task resolves those findings. Orchestrator stages the correction, the pending revisions and the progress records that are already final before recording the resolution, and the Reviewer recheck runs at that fingerprint. Acceptance requires each named finding closed by that recheck at the current fingerprint and no Tester check; the commit that follows is the one focused follow-up commit. A record that becomes final only after the recheck, such as that round's verdict, stays in the canonical handoff record until a later commit carries it. A change after the recheck needs a new resolution and recheck. Final Tester failures keep Implementer → Tester and never use a follow-up task.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S3"
       ]
     }
   ]
