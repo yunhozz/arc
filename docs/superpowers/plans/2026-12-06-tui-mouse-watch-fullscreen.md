@@ -310,9 +310,40 @@
 
 ---
 
+### Task T6: watch 경로의 TUI 의존 제거(개정 v3)
+
+**배경:** final 전체 회귀에서 `tests/node/terminal.test.mjs`의 `watch path does not import tui, safe-fs or installer`가 실패했습니다. watch 경로는 `/tui|safe-fs|installer/` 모듈을 불러오지 않아야 합니다. 그런데 `lib/watch/viewport.mjs`(T3)와 `lib/watch/index.mjs`(T4)가 `../tui/terminal.mjs`를 import합니다.
+
+**목표·범위:**
+- `MOUSE_ON`·`MOUSE_OFF`·`parseMouse`를 새 공유 모듈 `lib/terminal/mouse.mjs`로 옮깁니다. `lib/color/palette.mjs`와 같은 방식입니다.
+- `lib/tui/terminal.mjs`는 세 이름을 공유 모듈에서 import해 사용하고, 같은 이름으로 re-export합니다. 기존 소비자와 테스트의 import 경로는 그대로 유지합니다.
+- `lib/watch/viewport.mjs`와 `lib/watch/index.mjs`는 공유 모듈을 직접 import합니다.
+- 동작과 바이트 출력은 바뀌지 않습니다.
+- 공유 모듈은 `tui`·`safe-fs`·`installer` 경로를 import하지 않습니다.
+
+**Files (allowedPaths):** `lib/terminal/mouse.mjs`(신규), `lib/tui/terminal.mjs`, `lib/watch/viewport.mjs`, `lib/watch/index.mjs`, `MANIFEST.sha256`. 필요하면 `tests/node/watch-import-graph.test.mjs` 또는 `tests/node/tui-terminal.test.mjs`도 수정할 수 있으며, 수정 범위는 import 경로와 격리 단언 추가로 제한합니다.
+
+**선행:** T5
+
+**단계:**
+- [ ] RED: `node --test tests/node/terminal.test.mjs` 실패 확인(현 상태)
+- [ ] 이동·re-export·import 변경, MANIFEST 재생성
+- [ ] GREEN: 관련 테스트와 manifest 검사 통과
+- [ ] 커밋: `fix(watch): 마우스 파서를 공유 모듈로 옮겨 watch 경로의 TUI 의존 제거`
+
+**수락 기준:**
+- `tests/node/terminal.test.mjs`가 전부 통과합니다.
+- T1·T3·T4 관련 테스트가 그대로 통과합니다.
+- `lib/tui/terminal.mjs`의 export 목록이 바뀌지 않습니다.
+- watch 경로에서 `lib/tui/` 모듈이 로드되지 않습니다.
+
+**필수 검사:** `node --test tests/node/terminal.test.mjs tests/node/tui-terminal.test.mjs tests/node/tui-terminal-pty.test.mjs tests/node/watch-viewport.test.mjs tests/node/watch-cli.test.mjs tests/node/watch-import-graph.test.mjs`, `npm run check:manifest`.
+
+---
+
 ## 의존 관계
 
-T1 → T2 → T3 → T4 → T5 (순차). T2와 T3은 모두 `MANIFEST.sha256`을 재생성하므로 병렬로 진행하지 않습니다(개정 v2).
+T1 → T2 → T3 → T4 → T5 → T6 (순차). T2와 T3은 모두 `MANIFEST.sha256`을 재생성하므로 병렬로 진행하지 않습니다(개정 v2). T6은 final 검증 실패를 고치는 후속 task입니다(개정 v3).
 
 ## 최종 검증 (모든 task 수용 후)
 
@@ -369,3 +400,4 @@ T1 → T2 → T3 → T4 → T5 (순차). T2와 T3은 모두 `MANIFEST.sha256`을
 |---|---|---|---|---|
 | v1 | 최초 승인 | – | user:plan-approval-2026-12-06 | – |
 | v2 | 의존 관계를 T2·T3 병렬에서 T1 → T2 → T3 → T4 → T5 순차로 변경(두 task 모두 `MANIFEST.sha256` 재생성) | contract | user:plan-revision-v2-2026-12-06 | T3 |
+| v3 | final 전체 회귀 실패(watch 경로의 TUI import) 수정용 후속 task T6 추가: 마우스 파서를 공유 모듈 `lib/terminal/mouse.mjs`로 이동 | scope | user:plan-revision-v3-2026-12-06 | T6 |
