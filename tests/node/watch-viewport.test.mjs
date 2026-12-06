@@ -65,6 +65,46 @@ test('hitPill selects only the pill text and end returns to bottom', () => {
   assert.equal(view.hitPill(3, 7), false);
 });
 
+test('pointer redraws the colored pill only when rendered hover changes', () => {
+  const view = viewport(events(7));
+  const draw = () => view.frame(status, {...dimensions, color:true});
+  view.home();
+  const normal = draw();
+
+  assert.equal(view.point?.(3, 7), true);
+  const hovered = draw();
+  assert.deepEqual(hovered.pill, {row:3, from:7, to:35, hover:true});
+  assert.equal(hovered.lines[3], '       \x1b[100m[ ↓ Jump to bottom (click) ]\x1b[0m');
+  assert.equal(view.point(3, 34), false);
+  assert.deepEqual(draw(), hovered);
+  assert.equal(view.point(3, 35), true);
+  assert.deepEqual(draw(), normal);
+  assert.match(normal.lines[3], /\x1b\[7m/);
+  assert.equal(view.unpoint(), false);
+
+  assert.equal(view.point(3, 7), true);
+  assert.equal(view.unpoint(), false);
+  assert.deepEqual(draw(), normal);
+  assert.equal(view.point(3, 7), true);
+  assert.deepEqual(draw(), hovered);
+  assert.equal(view.unpoint(), true);
+  assert.deepEqual(draw(), normal);
+});
+
+test('pointing at a colorless pill keeps its plain appearance', () => {
+  const view = viewport(events(7));
+  view.home();
+  const draw = () => view.frame(status, dimensions);
+  draw();
+  assert.equal(view.point?.(3, 7), false);
+  const {lines, pill} = draw();
+  assert.deepEqual(pill, {row:3, from:7, to:35});
+  assert.equal(lines[3], '       [ ↓ Jump to bottom (click) ]');
+  assert.equal(view.point(3, 8), false);
+  assert.equal(view.point(3, 35), false);
+  assert.equal(view.unpoint(), false);
+});
+
 test('scroll moves by three lines for wheel deltas and one for arrow deltas', () => {
   const view = viewport(events(12));
   const top = () => view.frame(status, dimensions).lines[0];
@@ -256,6 +296,19 @@ test('a 20-column frame accepts clicks only on the visible part of the clipped p
   assert.equal(view.hitPill(3, 0), true);
   assert.equal(view.hitPill(3, 18), true);
   assert.equal(view.hitPill(3, 19), false);
+});
+
+test('a 20-column frame highlights only the visible part of the clipped pill', () => {
+  const view = viewport(events(7));
+  view.home();
+  const draw = () => view.frame(status, {...dimensions, columns:20, color:true});
+  draw();
+  assert.equal(view.point?.(3, 18), true);
+  const {lines, pill} = draw();
+  assert.deepEqual(pill, {row:3, from:0, to:19, hover:true});
+  assert.equal(lines[3], '\x1b[100m[ ↓ Jump to bottom \x1b[0m');
+  assert.equal(view.point(3, 19), true);
+  assert.equal(draw().lines[3], '\x1b[7m[ ↓ Jump to bottom \x1b[0m');
 });
 
 test('clear empties history and offset', () => {

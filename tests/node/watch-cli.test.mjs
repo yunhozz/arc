@@ -959,6 +959,41 @@ test('only changed rows are rewritten', async t => {
   assert.equal(await result,0);
 });
 
+test('mouse hover rewrites only the jump pill on entry and exit', async t => {
+  const s = watchTerminal(t,{rows:7});
+  s.io.env = {};
+  const file = s.write('pill-hover',s.cwd,Array.from({length:12},(_,i)=>msg(`event ${i}`)));
+  const {result} = await s.start([],['codex']);
+  fs.appendFileSync(file,JSON.stringify({type:'event_msg',payload:{type:'task_complete'}})+'\n');
+  await s.step();
+  s.key('\x1b[H');
+  const original = s.frame();
+  const pillRow = original.findIndex(line => line.includes('[ ↓ Jump to bottom (click) ]'));
+  assert.ok(pillRow >= 0);
+  const normal = original[pillRow];
+  const pillCol = strip(normal).indexOf('[');
+  const hovered = `${' '.repeat(pillCol)}\x1b[100m[ ↓ Jump to bottom (click) ]\x1b[0m`;
+  const patch = line => watchSyncStart+`\x1b[${pillRow+1};1H\x1b[2K${line}`+watchFrameEnd;
+  const move = col => {
+    const before = s.writes.length;
+    s.keyRaw(`\x1b[<35;${col+1};${pillRow+1}M`);
+    assert.equal(s.writes.length,before);
+    s.flush();
+    return s.writes.slice(before);
+  };
+
+  assert.deepEqual(move(0),[]);
+  assert.deepEqual(move(pillCol),[patch(hovered)]);
+  assert.deepEqual(move(pillCol+1),[]);
+  assert.deepEqual(move(0),[patch(normal)]);
+  assert.deepEqual(move(pillCol),[patch(hovered)]);
+  s.key('\x1b[H');
+  assert.equal(s.frame()[pillRow],normal);
+
+  s.key('\x03');
+  assert.equal(await result,0);
+});
+
 test('resize and Ctrl-L rewrite the full frame', async t => {
   const s = watchTerminal(t);
   s.write('full-redraw',s.cwd,[msg('before the clear')]);
