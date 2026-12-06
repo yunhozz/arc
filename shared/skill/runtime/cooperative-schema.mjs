@@ -123,12 +123,14 @@ export function validateCooperativeState(state,{allowLegacyOperations=true,prese
  }
  if(state.tasks.some(t=>!object(t)||!text(t.id)||!Array.isArray(t.paths)||!Array.isArray(t.criteria)||!Array.isArray(t.requiredChecks)||!Array.isArray(t.dependencies))||new Set(state.tasks.map(t=>t.id)).size!==state.tasks.length)fail('task contracts');
  if(state.tasks.some(t=>(t.renewableBy!==undefined&&!text(t.renewableBy))||(t.renewalFloor!==undefined&&!revision(t.renewalFloor))))fail('task contracts');
+ if(state.tasks.some(({followUp:f})=>f!==undefined&&(!object(f)||Object.keys(f).length!==1||!Array.isArray(f.findingIds)||!f.findingIds.length||!f.findingIds.every(text)||new Set(f.findingIds).size!==f.findingIds.length)))fail('task contracts');
  if(state.commitObservations!==undefined&&(!Array.isArray(state.commitObservations)||state.commitObservations.some(o=>!object(o)||o.source!=='local-git'||!text(o.intentId)||!revision(o.revision))))fail('commit observations');
  if(!revision(state.scopeVersion)||!revision(state.targetVersion))fail('scope/target version');
  if(!storedPlanningDepth(state.planningDepth))fail('planning depth');
  if(state.actors.some(a=>!actor(a.actor)||a.source!=='operator-attested')||state.selections.some(s=>s.source!=='operator-attested'||!text(s.messageRef)))fail('attestations');
  for(const key of ['scopes','approvals','documents','checks','findings','acceptances','commits'])if(state[key].some(entry=>!object(entry)||entry.source!=='operator-attested'))fail('attestation source');
  if(state.acceptances.some(a=>a.documentEvidence!==undefined&&!validDocumentEvidence(a.documentEvidence,'stagedHash')))fail('acceptance document evidence');
+ if(state.acceptances.some(a=>a.finalFingerprint!==undefined&&!hash(a.finalFingerprint)))fail('acceptance final fingerprint');
  if(state.commits.some(c=>c.documents!==undefined&&!validDocumentEvidence(c.documents,'contentHash')))fail('commit documents');
  if(state.records.some(r=>!actor(r.actor)||r.source!=='operator-attested'||!text(r.kind)||!statement(r)))fail('records');
  for(const {kind,data} of state.records){

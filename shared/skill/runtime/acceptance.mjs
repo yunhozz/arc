@@ -23,6 +23,17 @@ function taskDocumentLineage(state,task){
 }
 function authorized(state,task){const a=approval(state,task?.id);return state.mode==='plan'&&task&&!task.invalidated&&a?.source==='operator-attested'&&a.targetVersion===state.targetVersion&&task.targetVersion===state.targetVersion&&task.scopeVersion===a.scopeVersion&&task.approvalRef===a.messageRef&&task.approvalVersion===a.data.approvalVersion&&task.documentVersion===a.data.documentVersion;}
 function checkEvidence(state,task,a,changes){
+ if(task.followUp){
+  if(!same(a.criteria,task.criteria)||!Array.isArray(a.checkIds)||a.checkIds.length||
+     !exact(a.findingIds,task.followUp.findingIds)||a.changeFingerprint!==changes?.tasks?.[task.id]||
+     typeof changes?.final!=='string')return false;
+  return task.followUp.findingIds.every(id=>{
+   const finding=state.findings.find(f=>f.id===id);
+   return finding?.scope==='final'&&finding.origin==='final-review'&&finding.status==='closed'&&
+    text(finding.resolutionRef)&&text(finding.recheckRef)&&finding.resolutionActor?.role==='implementer'&&
+    canonicalCooperativeRole(finding.recheckActor?.role)==='reviewer'&&finding.changeFingerprint===changes.final;
+  });
+ }
  if(!same(a.criteria,task.criteria)||!task.criteria.length||!list(a.checkIds)||!list(a.findingIds)||a.changeFingerprint!==changes?.tasks?.[task.id])return false;
  const checks=state.checks.filter(c=>c.scope==='task'&&c.taskId===task.id);
  const latest=task.requiredChecks.map(d=>checks.filter(c=>same(c.descriptor,d)).at(-1));
@@ -35,7 +46,7 @@ function waitingFor(state,task,predecessor){
  const seen=new Set(),queue=[...(task.dependencies??[])];while(queue.length){const id=queue.pop();if(id===predecessor)return true;if(seen.has(id))continue;seen.add(id);queue.push(...(state.tasks.find(t=>t.id===id)?.dependencies??[]));}return false;
 }
 function dirtyOtherTask(state,task,git){return git.stagedPaths?.some(name=>state.tasks.some(t=>t.id!==task.id&&!completed(state,t.id)&&!waitingFor(state,t,task.id)&&t.paths.some(p=>within(p,path.join(state.target.realpath,...name.split('/'))))));}
-function freshAcceptance(state,task,acceptance,changes){return acceptance&&!acceptance.stale&&authorized(state,task)&&acceptance.taskFingerprint===fingerprintRequest({...task,status:'pending'})&&same(acceptance.approval,approval(state,task.id))&&same(acceptance.target,state.target)&&same(acceptance.versions,state.versions)&&checkEvidence(state,task,acceptance,changes);}
+function freshAcceptance(state,task,acceptance,changes){return acceptance&&!acceptance.stale&&authorized(state,task)&&acceptance.taskFingerprint===fingerprintRequest({...task,status:'pending'})&&same(acceptance.approval,approval(state,task.id))&&same(acceptance.target,state.target)&&same(acceptance.versions,state.versions)&&(!task.followUp||acceptance.finalFingerprint===changes?.final)&&checkEvidence(state,task,acceptance,changes);}
 /** Operator attests semantic sufficiency; code binds exact current evidence only. */
 export function evaluateCooperativeAcceptance({state,request,evidence}={}){
  const task=state?.tasks?.find(t=>t.id===request?.taskId),a=request?.arguments,g=evidence?.git;
@@ -45,6 +56,7 @@ export function evaluateCooperativeAcceptance({state,request,evidence}={}){
  const invalid=validateGitPreflight({target:state.target,descriptor,scope:task.paths,gitEvidence:g});
  if(invalid||dirtyOtherTask(state,task,g))return hold(state,invalid??'Index includes another task changes');
  const acceptance={...structuredClone(a),id:request.requestId,taskId:task.id,actor:structuredClone(request.actor),source:'operator-attested',descriptor:structuredClone(descriptor),taskFingerprint:fingerprintRequest({...task,status:'pending'}),approval:structuredClone(approval(state,task.id)),target:structuredClone(state.target),versions:structuredClone(state.versions)};
+ if(task.followUp)acceptance.finalFingerprint=evidence.changes.final;
  const lineage=taskDocumentLineage(state,task);
  if(lineage?.documents.some(d=>d.revisions.length)){
   const index=new Map((g.indexDocuments??[]).map(d=>[d.gitPath,d]));
@@ -85,7 +97,7 @@ export function reconcileCooperativeCommit({state,intent,result,gitEvidence}={})
  const reject=reason=>({...hold(state,reason),proposedTransition:transition});
  if(!result||!text(result.messageRef)||!fields(result.data,['commit'])||!['succeeded','failed','unknown','mismatch'].includes(result.status))return reject('Exact commit result statement required');
  if(result.status!=='succeeded'){transition.result.status=result.status;return reject('Execution did not establish a successful commit');}
- if(task?.status!=='accepted'||!authorized(state,task)||a?.stale||!a||intent.acceptanceFingerprint!==fingerprintRequest(a)||a.taskFingerprint!==fingerprintRequest({...task,status:'pending'})||!same(a.approval,approval(state,task.id))||!checkEvidence(state,task,a,{tasks:{[task.id]:a.changeFingerprint}})||!same(intent.target,state.target)||!same(intent.versions,state.versions)||!g?.commit||result.data.commit!==g.commit.commit||g.stagedPaths?.length||g.indexTree!==g.commit.tree)return reject('Acceptance, observed commit or clean resulting index mismatch');
+ if(task?.status!=='accepted'||!authorized(state,task)||a?.stale||!a||intent.acceptanceFingerprint!==fingerprintRequest(a)||a.taskFingerprint!==fingerprintRequest({...task,status:'pending'})||!same(a.approval,approval(state,task.id))||!checkEvidence(state,task,a,{tasks:{[task.id]:a.changeFingerprint},final:a.finalFingerprint})||!same(intent.target,state.target)||!same(intent.versions,state.versions)||!g?.commit||result.data.commit!==g.commit.commit||g.stagedPaths?.length||g.indexTree!==g.commit.tree)return reject('Acceptance, observed commit or clean resulting index mismatch');
  const actual={...g.commit,target:g.target,remainingPaths:[...new Set([...g.workingPaths??[],...g.untrackedPaths??[]])].sort()};
  const invalid=validateGitCommitResult({target:state.target,expected:intent.expected,result:actual,scope:task.paths});
  if(invalid)return reject(invalid);

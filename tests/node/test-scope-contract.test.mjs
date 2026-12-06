@@ -66,6 +66,8 @@ const retiredPhrases = [
   'When the user approved full regression before the final-mode Tester was assigned',
   'When the expired approval resolved',
   'Orchestrator assigns the final-mode Tester only after',
+  "assigns to the task's Tester. A documentation-only",
+  'check; the CLI has no acceptance path',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',
@@ -708,3 +710,10 @@ for (const platform of platforms) {
     }
   });
 }
+
+test('cooperative lifecycle states the final Reviewer follow-up task', () => {
+  for (const platform of platforms) {
+    assertOccursOnce(verification(platform), pinText('RP-1005'));
+    assertOccursOnce(verification(platform), pinText('RP-1006'));
+  }
+});

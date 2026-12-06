@@ -207,6 +207,7 @@ node --test tests/node/test-scope-contract.test.mjs tests/node/rule-pins.test.mj
 python3 -m unittest tests.test_arc_policy tests.test_harness_contract tests.test_claude_payload
 node scripts/update-role-policy.mjs --check
 node scripts/update-manifest.mjs --check
+node scripts/update-runtime-assets.mjs --check
 ```
 
 - [ ] **Step 1: 핀과 테스트 먼저 바꾸기**
@@ -251,6 +252,7 @@ node scripts/update-manifest.mjs --check
 - `MANIFEST.sha256`
 - `tests/node/fixtures/installed-layout-golden.json`(기존 명령으로만)
 - `tests/node/plan.test.mjs`(`renderingBaseline` 값만, 차이가 있을 때만)
+- (v2) `shared/skill/runtime/verification.mjs`, `shared/skill/runtime/acceptance.mjs`, `shared/skill/runtime/cooperative-schema.mjs`(`node scripts/update-runtime-assets.mjs`로만 생성)
 
 **Predecessors:** T1(`rule-pins.json`, `test-scope-contract.test.mjs`, `verification-common.md`, 생성 출력 공유)
 
@@ -365,6 +367,7 @@ node --test tests/node/runtime-verification.test.mjs tests/node/runtime-acceptan
   - :135와 :139의 기존 문장은 바꾸지 않습니다.
 - [ ] **Step 5: 생성 출력 재생성.** T1 Step 4와 같은 절차를 따릅니다.
   - manifest diff는 `verification.mjs`, `acceptance.mjs`, `cooperative-schema.mjs`, `verification-common.md`로 한정합니다.
+  - (v2) 먼저 `node scripts/update-runtime-assets.mjs`로 설치용 런타임 사본을 생성합니다. drift는 `shared/skill/runtime/verification.mjs`, `shared/skill/runtime/acceptance.mjs`, `shared/skill/runtime/cooperative-schema.mjs`로 한정합니다. 그다음 manifest diff에는 이 세 사본도 포함될 수 있습니다.
   - golden `~` 줄은 이 네 파일의 설치본으로 한정합니다.
   - `renderingBaseline`은 T1 커밋 대비 차이가 있을 때만 바꾸고, 차이는 verification reference로 한정합니다.
 - [ ] **Step 6 (GREEN):** POLICY_SET 전체와 COOP_SET 명령(timeout 옵션 없음) → PASS
@@ -400,6 +403,7 @@ node --test tests/node/runtime-verification.test.mjs tests/node/runtime-acceptan
 - `MANIFEST.sha256`
 - `tests/node/fixtures/installed-layout-golden.json`(기존 명령으로만)
 - `tests/node/plan.test.mjs`(`renderingBaseline` 값만, 차이가 있을 때만)
+- (v2) `shared/skill/runtime/tool-access.mjs`, `shared/skill/runtime/role-routing.mjs`(`node scripts/update-runtime-assets.mjs`로만 생성)
 
 **Predecessors:** T2(`rule-pins.json`, `test-scope-contract.test.mjs`, 생성 출력 공유)
 
@@ -491,6 +495,7 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
   - ROUTING_SET과 SERIAL_SET을 실행합니다. E3 파일 중 기본값 때문에 실패한 테스트는 P10에 따라 명시적 opt-out만 추가합니다. 테스트 이름과 수정 줄을 보고에 남깁니다. 기본 권한 자체를 단언하는 실패는 멈추고 보고합니다.
 - [ ] **Step 5: 생성 출력 재생성.** T1 Step 4와 같은 절차를 따릅니다.
   - manifest diff는 `tool-access.mjs`, `role-routing.mjs`, `coordination-common.md`로 한정합니다.
+  - (v2) 먼저 `node scripts/update-runtime-assets.mjs`로 설치용 런타임 사본을 생성합니다. drift는 `shared/skill/runtime/tool-access.mjs`, `shared/skill/runtime/role-routing.mjs`로 한정합니다. 그다음 manifest diff에는 이 두 사본도 포함될 수 있습니다.
   - golden `~` 줄은 이 세 파일의 설치본으로 한정합니다.
   - `renderingBaseline`은 T2 커밋 대비 차이가 있을 때만 바꾸고, 차이는 coordination reference로 한정합니다.
 - [ ] **Step 6 (GREEN):** POLICY_SET 전체, ROUTING_SET, SERIAL_SET(timeout 옵션 없음) → PASS
@@ -532,7 +537,7 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
 - `tests/node/rule-pins.test.mjs`
 - `tests/test_harness_contract.py`
 
-**3. check 스크립트:** `node scripts/update-role-policy.mjs --check`(변경 없음), `node scripts/update-manifest.mjs --check`
+**3. check 스크립트:** `node scripts/update-role-policy.mjs --check`(변경 없음), `node scripts/update-manifest.mjs --check`, `node scripts/update-runtime-assets.mjs --check`(v2)
 
 **4. 여러 task가 함께 고치는 파일(재확인 대상)**
 - `shared/skill/references/verification-common.md`(T1, T2)
@@ -625,3 +630,4 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
 | 버전 | 날짜 | 분류 | 내용 | 승인 |
 |---|---|---|---|---|
 | v1 | 2026-12-06 | — | 최초 작성(Planner 초안). Orchestrator 검토: 설계 4절의 `composite-instructions.test.mjs`는 coordination 퇴역 검사 추가 용도로만 변경(P2), `command.mjs`는 변경 없음(P7), `test-scope-contract.test.mjs`는 변경으로 확정 | 사용자 승인 2026-12-06 |
+| v2 | 2026-12-06 | 기계적 범위 보완(T2 Implementer 보고) | `lib/runtime` 변경 시 설치용 사본 `shared/skill/runtime/*.mjs`를 `node scripts/update-runtime-assets.mjs`로 생성해야 함(`publishCompositeFiles` 해시 검사). T2·T3 allowedPaths와 Step 5에 생성 사본 추가, POLICY_SET과 최종 검증 3에 `update-runtime-assets.mjs --check` 추가. 산출물 의미 변경 없음 | 사용자 승인 2026-12-06 |

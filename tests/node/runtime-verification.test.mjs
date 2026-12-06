@@ -406,3 +406,94 @@ test('version transition effects',()=>{
  assert.equal(next.unresolved.at(-1).resolvedBy,'earlier');
  assert.deepEqual(state,original);
 });
+
+function followUpFixture(scope='task',operation='check'){
+ const f=fixture(scope,operation);
+ f.state.tasks[0].status='committed';
+ f.state.commits=[{taskId:'T1',requestId:'commit:T1',observationSource:'local-git',commit:'c'.repeat(40)}];
+ f.state.intents.push({taskId:'T1',requestId:'commit:T1',operation:'commit',status:'succeeded'});
+ f.state.findings.push({id:'F1',origin:'final-review',scope:'final',status:'open'});
+ const task={...structuredClone(f.state.tasks[0]),id:'FU1',paths:['/workspace/b'],status:'pending',requiredChecks:[],followUp:{findingIds:['F1']}};
+ const registration={requestId:'task:FU1',expectedRevision:1,actor:f.request.actor,operation:'verification-record',evidence:{kind:'acceptance-evidence',messageRef:'task:FU1',data:{kind:'task',task}}};
+ f.evidence.changes.tasks.FU1=hash;
+ return {...f,task,registration};
+}
+
+test('follow-up task registers with open final-review findings and no checks',()=>{
+ const f=followUpFixture();
+ const d=gate({...f,request:f.registration});
+ assert.equal(d.decision,'allow',d.reason);
+ assert.deepEqual(d.proposedTransition.task.followUp,{findingIds:['F1']});
+});
+
+test('task without followUp still requires a check',()=>{
+ const f=followUpFixture();
+ delete f.task.followUp;
+ assert.deepEqual(gate({...f,request:f.registration}).ruleIds,['cooperative.task-contract']);
+});
+
+test('follow-up holds for check-origin, closed, unknown, empty or already-named findings',async t=>{
+ for(const [name,mutate] of [
+  ['check-origin',f=>f.state.findings[0].origin='check'],
+  ['closed',f=>f.state.findings[0].status='closed'],
+  ['unknown',f=>f.task.followUp.findingIds=['unknown']],
+  ['empty',f=>f.task.followUp.findingIds=[]],
+  ['already-named',f=>f.state.tasks.push({...structuredClone(f.task),id:'FU0'})],
+ ])await t.test(name,()=>{
+  const f=followUpFixture();
+  mutate(f);
+  assert.deepEqual(gate({...f,request:f.registration}).ruleIds,['cooperative.task-contract']);
+ });
+});
+
+test('follow-up requires empty requiredChecks',()=>{
+ const f=followUpFixture();
+ f.task.requiredChecks.push(f.state.tasks[0].requiredChecks[0]);
+ assert.deepEqual(gate({...f,request:f.registration}).ruleIds,['cooperative.task-contract']);
+});
+
+test('follow-up holds while a non-follow-up task is not committed',()=>{
+ const f=followUpFixture();
+ f.state.tasks[0].status='accepted';
+ assert.deepEqual(gate({...f,request:f.registration}).ruleIds,['cooperative.task-contract']);
+});
+
+test('final correction recheck allows a pending follow-up task',()=>{
+ const f=followUpFixture('final','review');
+ f.state.tasks.push(f.task);
+ Object.assign(f.state.findings[0],{status:'resolved',resolutionRef:'fix',resolutionActor:{id:'implementer2',role:'implementer'},changeFingerprint:hash});
+ f.request.arguments.findingIds=['F1'];
+ const intent=prepared(f);
+ const d=result(f,intent);
+ assert.equal(d.decision,'allow',d.reason);
+ assert.equal(d.proposedTransition.findings[0].status,'closed');
+});
+
+test('initial final review holds with a pending follow-up task',()=>{
+ const f=followUpFixture('final','review');
+ f.state.tasks.push(f.task);
+ assert.deepEqual(gate(f).ruleIds,['cooperative.verification-final']);
+});
+
+test('check on a follow-up task holds with the follow-up reason',()=>{
+ const f=followUpFixture();
+ f.state.tasks.push(f.task);
+ f.request.taskId='FU1';
+ const d=gate(f);
+ assert.equal(d.decision,'hold');
+ assert.deepEqual(d.ruleIds,['cooperative.verification-follow-up']);
+ assert.equal(d.reason,'Final Reviewer follow-up task has no Tester check');
+});
+
+test('only the follow-up Implementer resolves its findings',()=>{
+ const f=followUpFixture();
+ f.state.tasks.push(f.task);
+ f.state.assignments.push({taskId:'FU1',agentId:'implementer2',status:'active',source:'operator-attested'});
+ const actor={id:'implementer1',role:'implementer'};
+ f.request={requestId:'resolve:FU1',expectedRevision:1,actor:f.request.actor,operation:'verification-record',evidence:{kind:'finding',messageRef:'fix',data:{action:'resolve',id:'F1',actor,changeFingerprint:hash}}};
+ assert.deepEqual(gate(f).ruleIds,['cooperative.finding-resolution']);
+ actor.id='implementer2';
+ const d=gate(f);
+ assert.equal(d.decision,'allow',d.reason);
+ assert.equal(d.proposedTransition.finding.status,'resolved');
+});

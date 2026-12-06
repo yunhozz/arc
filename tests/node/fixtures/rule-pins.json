@@ -14553,6 +14553,36 @@
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S1"
       ]
+    },
+    {
+      "id": "RP-1005",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`requiredChecks` MUST contain at least one descriptor, and each descriptor is a check that the plan assigns to the task's Tester, except in a final Reviewer follow-up task below. A documentation-only task registers a light check, such as a document-structure or generated-output check; outside a final Reviewer follow-up task the CLI has no acceptance path without a Tester check.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S2"
+      ]
+    },
+    {
+      "id": "RP-1006",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A final Reviewer follow-up task carries a correction for final-review findings after every plan task is committed: Orchestrator registers it with `followUp: {findingIds}` naming those findings, `requiredChecks: []` and paths inside the approved scope that cover the correction, every pending approved spec or plan revision and the plan document when plan-level progress records ride the commit. Only an Implementer assigned to that task resolves those findings. Orchestrator stages the correction, the pending revisions and the progress records that are already final before recording the resolution, and the Reviewer recheck runs at that fingerprint. Acceptance requires each named finding closed by that recheck at the current fingerprint and no Tester check; the commit that follows is the one focused follow-up commit. A record that becomes final only after the recheck, such as that round's verdict, stays in the canonical handoff record until a later commit carries it. A change after the recheck needs a new resolution and recheck. Final Tester failures keep Implementer → Tester and never use a follow-up task.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S3"
+      ]
     }
   ]
 }
