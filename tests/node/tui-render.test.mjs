@@ -700,3 +700,60 @@ test('rowAt length equals visible lines',()=>{
  const result=api.renderScreen({title:'T',rows:['One','Two','Three']},{rows:4});
  assert.equal(result.rowAt?.length,result.text.split('\n').length);
 });
+
+test('menu hover fills gaps and preserves foreground runs',()=>{
+ const screen={title:'T',rows:['One'],rowSpans:[[{from:1,to:2,role:'ok',fg:[52,211,153]}]],compactFooter:true};
+ const result=api.renderScreen({...screen,hover:{row:1}});
+ assert.equal(result.text,'T\n  One');
+ assert.deepEqual(result.rowAt,[null,0]);
+ assert.deepEqual(result.styles.find(style=>style.line===1)?.runs,[
+  {from:2,to:3,role:'hover',hover:true},
+  {from:3,to:4,role:'ok',fg:[52,211,153],hover:true},
+  {from:4,to:5,role:'hover',hover:true},
+ ]);
+});
+
+test('label hover trims box drawing and whitespace at both edges',()=>{
+ const result=api.renderScreen({title:'T',rows:['│ Apply │'],rowKinds:['confirm'],compactFooter:true,hover:{row:1}});
+ assert.equal(result.text,'T\n  │ Apply │');
+ const confirm={role:'actionConfirm',fg:[52,211,153],bold:true};
+ assert.deepEqual(result.styles.find(style=>style.line===1)?.runs,[
+  {...confirm,from:2,to:4},
+  {...confirm,from:4,to:9,hover:true},
+  {...confirm,from:9,to:11},
+ ]);
+});
+
+test('card hover includes borders and clips the explicit range on every target row',()=>{
+ const screen={title:'T',rows:['One','Two','  ┌──────┐','  │ Card │','  └──┘'],compactFooter:true};
+ const result=api.renderScreen({...screen,hover:{row:3,from:4,to:12,rows:[3,4,5]}});
+ assert.deepEqual(result.styles.slice(1),[
+  {line:3,runs:[{from:4,to:12,role:'hover',hover:true}]},
+  {line:4,runs:[{from:4,to:12,role:'hover',hover:true}]},
+  {line:5,runs:[{from:4,to:8,role:'hover',hover:true}]},
+ ]);
+});
+
+test('hover skips rows rendered as selected',()=>{
+ const screen={title:'T',rows:['One','Two'],selected:0,compactFooter:true};
+ const original=api.renderScreen(screen);
+ const result=api.renderScreen({...screen,hover:{row:1,rows:[1,2]}});
+ assert.deepEqual(result.styles,[...original.styles,{line:2,runs:[{from:2,to:5,role:'hover',hover:true}]}]);
+});
+
+test('rendering without hover preserves text, styles and rowAt',()=>{
+ const screen={title:'T',rows:['One'],compactFooter:true};
+ const {text,styles,rowAt}=api.renderScreen(screen);
+ assert.deepEqual({text,styles,rowAt},{
+  text:'T\n  One',
+  styles:[{line:0,runs:[{from:0,to:1,role:'title',fg:[110,231,183],bold:true}]}],
+  rowAt:[null,0],
+ });
+});
+
+test('hover ignores target rows outside the visible frame',()=>{
+ const screen={title:'T',rows:['One'],compactFooter:true};
+ const original=api.renderScreen(screen);
+ assert.deepEqual(api.renderScreen({...screen,hover:{row:2}}),original);
+ assert.deepEqual(api.renderScreen({...screen,hover:{row:-1,rows:[-1,2]}}),original);
+});

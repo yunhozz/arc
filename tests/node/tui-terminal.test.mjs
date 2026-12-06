@@ -109,6 +109,24 @@ test('256-color terminals use 38;5 indexes',t=>{
 test('basic terminals keep bright green logo',t=>{
  const io=session(t,{env:{TERM:'xterm'}});io.session.render({wordmark:true});assert.ok(io.text().includes('\x1b[0;92m█'));assert.doesNotMatch(io.text(),/38;[25]/);
 });
+test('hover runs use the hover background per color depth',()=>{
+ const hover={from:0,to:3,role:'hover',hover:true};
+ for(const [depth,expected] of [
+  ['truecolor','\x1b[0;48;2;24;40;34mabc\x1b[0m'],
+  ['256','\x1b[0;48;5;236mabc\x1b[0m'],
+  ['16','\x1b[0;100mabc\x1b[0m'],
+  ['none','abc'],
+ ])assert.equal(api.formatLine('abc',{runs:[hover]},depth),expected,depth);
+ const action={...hover,role:'actionConfirm',fg:[1,2,3],bg:[9,70,53]};
+ assert.equal(api.formatLine('abc',{runs:[action]},'truecolor'),'\x1b[0;38;2;1;2;3;48;2;24;40;34mabc\x1b[0m');
+ assert.equal(api.formatLine('abc',{runs:[action]},'16'),'\x1b[0;1;32;100mabc\x1b[0m');
+ assert.equal(api.formatLine('abc',{runs:[{...hover,role:'dim'}]},'16'),'\x1b[0;100m\x1b[2mabc\x1b[0m');
+});
+test('256-color hover stays distinct from selected padding',()=>{
+ const padding={from:0,to:1,role:'selectedPad',bg:[9,70,53]};
+ const hover={from:1,to:2,role:'hover',hover:true};
+ assert.equal(api.formatLine(' x',{runs:[padding,hover]},'256'),'\x1b[0;48;5;23m \x1b[0;48;5;236mx\x1b[0m');
+});
 for(const env of [{COLORTERM:'truecolor',NO_COLOR:''},{TERM:'dumb',TERM_PROGRAM:'cmux'}])test('color disable emits no SGR on any styled screen '+JSON.stringify(env),t=>{
  const io=session(t,{env});for(const screen of [{wordmark:true,rows:['Configure'],selected:0},{title:'Status',rows:['Upgrade'],selected:0},{title:'Working',mode:'busy',rows:['Running']}])io.session.render(screen);assert.doesNotMatch(io.text(),/\x1b\[[0-9;]*m/);
 });
