@@ -4,11 +4,11 @@ import {createTuiInterface} from '../../lib/tui/interface.mjs';
 const api=await import('../../lib/tui/terminal.mjs').catch(()=>({}));
 function session(t,options){assert.equal(typeof api.createTerminalSession,'function');const io=makeTerminal(options),session=api.createTerminalSession({...io,env:options?.env??{COLORTERM:'truecolor'}});t.after(()=>session.dispose());return{...io,session};}
 test('alternate screen starts before cursor hiding and bracketed paste',t=>{
- const io=session(t,{env:{}});assert.equal(io.text(),'\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h');
+ const io=session(t,{env:{}});assert.equal(io.text(),'\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1006h');
 });
 test('dispose restores the alternate screen exactly once without a trailing newline',t=>{
  const io=session(t,{env:{}}),before=io.text();io.session.dispose();
- assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049l');assert.equal(io.signals.listenerCount('exit'),0);
+ assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');assert.equal(io.signals.listenerCount('exit'),0);
  const restored=io.text();io.session.dispose();assert.equal(io.text(),restored);
 });
 test('TERM=dumb skips alternate screen on start and dispose',t=>{
@@ -17,7 +17,7 @@ test('TERM=dumb skips alternate screen on start and dispose',t=>{
 });
 test('exit listener restores synchronously and is removed',t=>{
  const io=session(t,{env:{}});assert.equal(io.signals.listenerCount('exit'),1);
- const before=io.text();io.signals.emit('exit');assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049l');
+ const before=io.text();io.signals.emit('exit');assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');
  assert.equal(io.signals.listenerCount('exit'),0);assert.equal(io.input.isRaw,false);
  const restored=io.text();io.signals.emit('exit');io.session.dispose();assert.equal(io.text(),restored);
 });
@@ -248,8 +248,86 @@ test('a menu without rowTones emits the exact 375b77c9 frame in every color mode
    : paint(hint,'↑/↓ Select · Enter Cont');
   const selectedLine=selected?sgr(selected)+'> Watch'+sgr(pad)+' '.repeat(16)+reset:'> Watch'+' '.repeat(16);
   const rows=[paint(title,'Menu'),selectedLine,'  Other','  ','  '+paint(back,'Back'),'',paint(rule,'─'.repeat(23)),hintLine];
-  const expected='\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?2026h'
+  const expected='\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[?2026h'
    +rows.map(row=>'\x1b[2K'+row+'\n').join('')+'\x1b[?2026l';
   assert.equal(frame,expected,JSON.stringify(env));
  }
+});
+test('SGR left press becomes a 0-based click',async t=>{
+ const io=session(t);
+ io.send('\x1b[<0;5;3Ma');
+ assert.deepEqual(await io.session.nextEvent(),{name:'click',row:2,col:4,sequence:1});
+ assert.equal((await io.session.nextEvent()).text,'a');
+});
+test('SGR wheel becomes wheel events',async t=>{
+ const io=session(t);
+ io.send('\x1b[<64;1;1M\x1b[<65;1;1Mab');
+ assert.deepEqual(await io.session.nextEvent(),{name:'wheel',direction:'up',sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'wheel',direction:'down',sequence:1});
+ assert.equal((await io.session.nextEvent()).text,'a');
+});
+test('SGR release, motion and other buttons are consumed silently',async t=>{
+ const io=session(t);
+ io.send('\x1b[<0;5;3m\x1b[<32;5;3M\x1b[<2;5;3M\x1b[<8;5;3Ma');
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:1});
+});
+test('X10 mouse bytes are consumed',async t=>{
+ const io=session(t);
+ io.send('\x1b[M !!a');
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:1});
+});
+test('a mouse sequence split across chunks yields one click',async t=>{
+ const io=session(t);
+ io.send('\x1b[<0;1');
+ io.send('2;3Ma');
+ const click=await io.session.nextEvent();
+ assert.deepEqual(click,{name:'click',row:2,col:11,sequence:2});
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:click.sequence});
+});
+test('an unfinished mouse prefix is dropped without escape',async t=>{
+ for(const prefix of ['\x1b[<0;1','\x1b[<','\x1b[M ']){
+  const io=session(t);
+  io.send(prefix);
+  await new Promise(resolve=>setTimeout(resolve,40));
+  io.send('a');
+  assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:2});
+ }
+});
+test('private CSI parameters do not leak as text',async t=>{
+ const io=session(t);
+ io.send('\x1b[>0c\x1b[=1ua');
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:1});
+});
+test('TERM=dumb never enables mouse',t=>{
+ const io=session(t,{env:{TERM:'dumb'}});
+ io.session.dispose();
+ assert.doesNotMatch(io.text(),/1000|1006/);
+});
+test('parseMouse reports consumed length, events and incomplete prefixes',()=>{
+ assert.equal(typeof api.parseMouse,'function');
+ for(const [input,want] of [
+  ['\x1b[<0;5;3Ma',{length:9,event:{name:'click',row:2,col:4}}],
+  ['\x1b[<64;1;1M',{length:10,event:{name:'wheel',direction:'up'}}],
+  ['\x1b[<65;1;1M',{length:10,event:{name:'wheel',direction:'down'}}],
+  ['\x1b[<0;5;3m',{length:9,event:null}],
+  ['\x1b[<64;1;1m',{length:10,event:null}],
+  ['\x1b[<32;5;3M',{length:10,event:null}],
+  ['\x1b[<2;5;3M',{length:9,event:null}],
+  ['\x1b[<8;5;3M',{length:9,event:null}],
+  ['\x1b[M !!a',{length:6,event:null}],
+  ['\x1b[M !','pending'],
+  ['\x1b[<','pending'],
+  ['\x1b[<0;1','pending'],
+  ['\x1b[A',null],
+ ])assert.deepEqual(api.parseMouse(input),want,JSON.stringify(input));
+});
+test('busy input drops mouse events',async t=>{
+ const io=session(t);
+ io.session.setBusy(true);
+ io.send('\x1b[<0;5;3M\x1b[<64;1;1M');
+ io.session.setBusy(false);
+ io.send('a');
+ const event=await io.session.nextEvent();
+ assert.equal(event.name,'text');
+ assert.equal(event.text,'a');
 });
