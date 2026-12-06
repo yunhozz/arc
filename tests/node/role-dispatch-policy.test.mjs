@@ -18,6 +18,11 @@ test('dispatch_start_unrecorded release condition', () => {
     'The supervisor start was not recorded in the lease; the started supervisor was stopped and the worktree record restored as reported in startCleanup. Make the dispatch store in the anchor home writable, then run run-dispatch or resume again for the same dispatch, or cancel it.');
 });
 
+test('prior_native_lease_unobserved release condition', () => {
+  assert.equal(reason('prior_native_lease_unobserved').releaseCondition,
+    'An earlier native dispatch of this workflow was reserved but its start was never recorded. For each listed dispatch, record observe started with nativeAgentId and then completed or failed, or record cancelled if it never ran, then prepare again.');
+});
+
 test('final gate release conditions', async t => {
   await t.test('final_tester_required', () => {
     assert.equal(reason('final_tester_required').releaseCondition,

@@ -372,7 +372,7 @@
   - 2단계(:101) 끝: `` `unobservedNative` lists up to 20 reserved native dispatches of the workflow whose start was never recorded; when one of them causes `duplicate_dispatch` or `final_tester_required`, the reasons also include `prior_native_lease_unobserved` with those dispatch IDs. ``
   - 3단계(:104) observe 문장 뒤: `` Record `started` right after the spawn returns the agent ID and the terminal event right after the child returns; DO NOT prepare the next dispatch of the same workflow before both are recorded. The final Reviewer correction loop counts only a Reviewer whose `started` event is recorded. ``
 
-**Files:** `lib/runtime/role-routing.mjs`, `lib/runtime/role-dispatch-policy.mjs`, `shared/skill/runtime/role-routing.mjs`, `shared/skill/runtime/role-dispatch-policy.mjs`, `shared/skill/references/coordination-common.md`, `tests/node/role-routing-dispatch.test.mjs`, `tests/node/role-dispatch-policy.test.mjs`, `MANIFEST.sha256`
+**Files:** `lib/runtime/role-routing.mjs`, `lib/runtime/role-dispatch-policy.mjs`, `shared/skill/runtime/role-routing.mjs`, `shared/skill/runtime/role-dispatch-policy.mjs`, `shared/skill/references/coordination-common.md`, `tests/node/role-routing-dispatch.test.mjs`, `tests/node/role-dispatch-policy.test.mjs`, `tests/node/role-bridge-resume.test.mjs`(v3), `tests/node/runtime-versions.test.mjs`(v3), `tests/node/fixtures/installed-layout-golden.json`(v3), `MANIFEST.sha256`
 
 **선행:** T7(`MANIFEST.sha256`만 겹침, 기능 의존 없음)
 
@@ -382,6 +382,8 @@
 - `tests/node/role-dispatch-policy.test.mjs:23-24`(`final_tester_required` 문구), `tests/node/dispatch-lease-v2.test.mjs:173-175`(다른 releaseCondition), `tests/node/status-labels.test.mjs:10-13`(미등록 code throw)
 - codes 정확 비교: `tests/node/role-routing-dispatch.test.mjs:167`, `:174`, `:635`, `:1334`, `:1828`, `:732`, `:806`, `:877`, `:899`, `:902`, `:910-911`, `tests/node/role-bridge-resume.test.mjs:366` — 새 code가 붙지 않아야 한다.
 - `role-routing-dispatch.test.mjs:733-736`(`finalTesterCheck` deepEqual), `:1669`(lease 키 목록)
+- v3: `tests/node/role-bridge-resume.test.mjs:366`(같은 task·role의 미시작 native lease 재prepare)과 `tests/node/role-routing-dispatch.test.mjs:876`(완료된 final 뒤 reserved Reviewer lease)은 설계상 원인 조건 (a)·(b)에 해당하므로 codes에 `prior_native_lease_unobserved`를 포함하도록 갱신한다. decision(deny/hold)은 그대로.
+- v3: runtime 바이트가 바뀌므로 `tests/node/runtime-versions.test.mjs`의 `baselineHash`와 `tests/node/fixtures/installed-layout-golden.json`을 저장소 관례(예: `7dd076e0`)대로 갱신한다(T9도 같음).
 - `tests/node/fixtures/rule-pins.json:10256`·`:13873`, `is also accepted for a reserved native lease` pin(부분 문자열 검사, `rule-pins.test.mjs:67-70`)
 
 **단계(TDD):**
@@ -424,7 +426,7 @@
 - `shared/skill/references/verification-common.md`(영어): followUp 계약 문단(:141) 끝에 덧붙인다: `` Order: record the final review as a cooperative `review`, open each finding from it, register the follow-up task after every plan task is committed, let its assigned Implementer resolve the findings, run the final Reviewer recheck, then accept. A hold reason names the failed condition. ``
 - `shared/skill/references/commit-common.md`: :25 follow-up task 문장 뒤에 `` See the follow-up task order in [verification](verification.md#verification-lifecycle-in-the-cooperative-cli). `` 새 heading 없음.
 
-**Files:** `lib/runtime/verification.mjs`, `shared/skill/runtime/verification.mjs`, `shared/skill/references/verification-common.md`, `shared/skill/references/commit-common.md`, `tests/node/runtime-verification.test.mjs`, `MANIFEST.sha256`
+**Files:** `lib/runtime/verification.mjs`, `shared/skill/runtime/verification.mjs`, `shared/skill/references/verification-common.md`, `shared/skill/references/commit-common.md`, `tests/node/runtime-verification.test.mjs`, `tests/node/runtime-versions.test.mjs`(v3), `tests/node/fixtures/installed-layout-golden.json`(v3), `MANIFEST.sha256`
 
 **선행:** T8(`MANIFEST.sha256`·`update-runtime-assets` 직렬화, 기능 의존 없음)
 
@@ -529,3 +531,4 @@
 |---|---|---|
 | v1 | 최초 계획(T1–T9: hover T1–T3·T6·T7, 스크롤 최적화 T4·T5, ARC 후속 조치 T8·T9), final 전체 회귀 승인 반영 | 승인 (사용자, 2026-12-06) |
 | v2 | T4 의존에 T3 추가(contract): T2 수락이 `MANIFEST.sha256` 겹침으로 "Index includes another task changes" hold. 실행 순서·기능·수용 기준 불변. 영향 task T3–T9 | 승인 (사용자, 2026-12-06) |
+| v3 | T8·T9 Files에 `runtime-versions.test.mjs`·`installed-layout-golden.json` 추가(runtime 해시 pin·설치 golden 관례 갱신), T8에 `role-bridge-resume.test.mjs` 추가와 기존 단언 2곳(role-bridge-resume :366, role-routing-dispatch :876)을 새 원인 code 포함으로 갱신(contract, decision 불변). 영향 task T8·T9 | 승인 (사용자, 2026-12-06) |

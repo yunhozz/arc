@@ -433,6 +433,13 @@ async function hasPreparedCooperativeAssignment(target,workflowId,{taskId,allowe
  }catch{return false;}
 }
 
+function unobservedReviewerCauses(leases,workflowId,unobservedNative){
+ const completedFinals=leases.filter(lease=>lease.workflowId===workflowId&&lease.role==='arc_tester'&&
+  lease.gate?.kind==='tester'&&lease.gate.mode==='final'&&lease.state==='completed');
+ return unobservedNative.filter(lease=>lease.role==='arc_reviewer'&&
+  completedFinals.some(final=>Date.parse(final.updatedAt)<=Date.parse(lease.createdAt)));
+}
+
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
 export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY}={}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
@@ -516,13 +523,30 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    }
    for(const code of environmentReasons(environment,policy))codes.add(code);
    const leases=await listLeases(anchorHome,{runtimePlatforms});
+   const unobservedNative=leases.filter(lease=>lease.workflowId===context.workflowId&&lease.route==='native'&&
+    lease.state==='reserved'&&lease.nativeAgentId===null)
+    .sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));
+   result.unobservedNative=unobservedNative.slice(0,20)
+    .map(({dispatchId,role,taskId,createdAt})=>({dispatchId,role:displayRoutingRole(role)??role,taskId,createdAt}));
+   const unobservedCauses=new Set();
    const live=leases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state));
    if(role==='arc_reviewer'){
     const {check,codes:finalCodes}=finalTesterCheckOf({leases,workflowId:context.workflowId});
     result.finalTesterCheck=check;
     for(const code of finalCodes)codes.add(code);
+    if(finalCodes.includes('final_tester_required')){
+     for(const {dispatchId} of unobservedReviewerCauses(leases,context.workflowId,unobservedNative))unobservedCauses.add(dispatchId);
+     if(unobservedCauses.size)codes.add('prior_native_lease_unobserved');
+    }
    }
-   if(leases.some(lease=>lease.requestId===assignment.requestId)||live.some(lease=>lease.workflowId===context.workflowId&&lease.taskId===assignment.taskId&&lease.role===role)){duplicate=true;codes.add('duplicate_dispatch');}
+   const matchesTaskRole=lease=>lease.workflowId===context.workflowId&&lease.taskId===assignment.taskId&&lease.role===role;
+   if(leases.some(lease=>lease.requestId===assignment.requestId)||live.some(matchesTaskRole)){
+    duplicate=true;codes.add('duplicate_dispatch');
+    for(const lease of unobservedNative.filter(matchesTaskRole)){
+     unobservedCauses.add(lease.dispatchId);
+     codes.add('prior_native_lease_unobserved');
+    }
+   }
    for(const code of hostGateReasons({hostPlatform:host,policy}))codes.add(code);
    let limits;try{limits=readHostLimits(resolveConfigHome(host,context));}catch{codes.add('activation_unverified');}
    if(limits&&live.length>=limits.maxConcurrent){
@@ -539,7 +563,12 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
     }
     for(const code of bridgeGateReasons({platform:requested.platform,role,hostPlatform:host,policy}))codes.add(code);
    }
-   result.reasons=[...codes].map(reason);
+   result.reasons=[...codes].map(code=>{
+    const base=reason(code);
+    return code==='prior_native_lease_unobserved'
+     ? {...base,releaseCondition:`${base.releaseCondition} Unobserved native dispatches: ${[...unobservedCauses].join(', ')}.`}
+     : base;
+   });
    if(codes.size||cooperativeAssignmentMissing){result.decision=duplicate?'deny':'hold';return;}
    const claims=initialClaims(route,policy,requested),iso=new Date(now).toISOString(),dispatchId=crypto.randomUUID();
    let gate=null;
@@ -564,6 +593,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    Object.assign(result,{decision:'hold',routeStatus:'held',dispatchId:null,claims:null,reasons:[reason(classify(error))]});
    delete result.blockingDispatches;
    delete result.finalTesterCheck;
+   delete result.unobservedNative;
   }
   const residual=residualOf(error);if(residual)result.residualPaths=[...(result.residualPaths??[]),...residual];
  }

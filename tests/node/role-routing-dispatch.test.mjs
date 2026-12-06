@@ -704,6 +704,76 @@ async function finalGateFixture(t, options) {
   return {f, seedLease, review};
 }
 
+test('unobservedNative lists reserved native leases without a start', async t => {
+  const {f, seedLease} = await finalGateFixture(t);
+  const reserved = {role: 'arc_planner', gate: null, state: 'reserved', started: false};
+  const expected = [];
+  for (let index = 0; index < 23; index += 1) {
+    const {dispatchId, role, taskId, createdAt} = await seedLease({
+      ...reserved, dispatchId: `unused-${String(index).padStart(2, '0')}`, createdAt: gateTime(-20 - index),
+    });
+    expected.unshift({dispatchId, role, taskId, createdAt});
+  }
+  expected.length = 20;
+  await seedLease({...reserved, dispatchId: 'foreign', workflowId: 'wf-other', createdAt: gateTime(-50)});
+  await seedLease({...reserved, dispatchId: 'started', state: 'running', started: true, createdAt: gateTime(-50)});
+  await seedLease({...reserved, dispatchId: 'bridge', route: 'bridge', createdAt: gateTime(-50)});
+  await seedLease({...reserved, dispatchId: 'cancelled', state: 'cancelled', createdAt: gateTime(-50)});
+
+  const result = await prepare(f, request('arc_planner'), {now: finalGateNow});
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.unobservedNative, expected);
+});
+
+test('duplicate caused by an unobserved native lease adds prior_native_lease_unobserved', async t => {
+  const {f} = await finalGateFixture(t);
+  const initial = request('arc_planner');
+  const first = await prepare(f, initial, {now: finalGateNow});
+  assert.equal(first.decision, 'allow');
+  const duplicate = await prepare(f, request(initial.role, {taskId: initial.taskId}), {now: finalGateNow});
+  assert.equal(duplicate.decision, 'deny');
+  assert.deepEqual(codes(duplicate), ['duplicate_dispatch', 'prior_native_lease_unobserved']);
+  assert.ok(duplicate.reasons[1].releaseCondition.endsWith(` Unobserved native dispatches: ${first.dispatchId}.`));
+
+  const reused = await prepare(f, request(initial.role, {requestId: initial.requestId}), {now: finalGateNow});
+  assert.equal(reused.decision, 'deny');
+  assert.deepEqual(codes(reused), ['duplicate_dispatch']);
+});
+
+test('unstarted reviewer after a completed final is reported, not accepted as a correction loop', async t => {
+  const {f, seedLease, review} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'prior-final', createdAt: gateTime(-20), updatedAt: gateTime(-15)});
+  await seedLease({dispatchId: 'later-implementer', ...planImplementer, createdAt: gateTime(-10), updatedAt: gateTime(-5)});
+  const reserved = {role: 'arc_reviewer', gate: null, state: 'reserved', started: false, updatedAt: gateTime(-12)};
+  await seedLease({...reserved, dispatchId: 'before-final', createdAt: gateTime(-16)});
+  const {dispatchId} = await seedLease({...reserved, dispatchId: 'at-final-completion', createdAt: gateTime(-15)});
+
+  const held = await review();
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(codes(held), ['final_tester_required', 'prior_native_lease_unobserved']);
+  assert.equal(held.finalTesterCheck.correctionLoop, null);
+  assert.ok(held.reasons[1].releaseCondition.endsWith(` Unobserved native dispatches: ${dispatchId}.`));
+
+  const observation = {context: f.context(), dispatchId, now: finalGateNow};
+  const started = await recordRoleObservation({...observation, event: 'started', nativeAgentId: 'reviewer-agent'});
+  assert.equal(started.decision, 'allow');
+  const completed = await recordRoleObservation({...observation, event: 'completed'});
+  assert.equal(completed.decision, 'allow');
+  const allowed = await review();
+  assert.equal(allowed.decision, 'allow');
+  assert.deepEqual(allowed.finalTesterCheck.correctionLoop, {reviewerDispatchId: dispatchId, finalTesterDispatchId: 'prior-final'});
+});
+
+test('prepare-dispatch CLI reports unobservedNative as an array', async t => {
+  const {f} = await finalGateFixture(t);
+  const result = await runCli(f, 'prepare-dispatch', {
+    hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_planner',
+    expectedRevision: f.revision, requestId: 'cli-unobserved', taskId: 'cli-unobserved',
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.json.unobservedNative, []);
+});
+
 test('final gate AC-A1 reviewer mode stays invalid_request and reviewer without mode is accepted', async t => {
   const {review} = await finalGateFixture(t);
   const invalid = await review({mode: 'final'});
@@ -803,7 +873,7 @@ test('final gate AC-A5 resumed implementer moves L; unstarted cancelled and auto
   await writeLease(f.claudeHome, {...previous, segment: 1}, {now: Date.parse(gateTime(-2))});
   const held = await review();
   assert.equal(held.decision, 'hold');
-  assert.deepEqual(codes(held), ['final_tester_required']);
+  assert.deepEqual(codes(held), ['final_tester_required', 'prior_native_lease_unobserved']);
   assert.equal(held.finalTesterCheck.lastImplementerAt, gateTime(-2));
 });
 
