@@ -382,7 +382,7 @@ test('undeterminable report and disposition', () => {
 });
 
 test('approved full regression runs within final mode', () => {
-  const decisionRules = ['RP-565', 'RP-869', 'RP-904', 'RP-978', 'RP-979', 'RP-1000', 'RP-980', 'RP-981'].map(pinText);
+  const decisionRules = ['RP-565', 'RP-869', 'RP-1004', 'RP-904', 'RP-978', 'RP-979', 'RP-1000', 'RP-980', 'RP-981'].map(pinText);
   const replacesCombinedRun = pinText('RP-995');
   for (const platform of platforms) {
     const scope = testScope(platform);
@@ -396,10 +396,12 @@ test('approved full regression runs within final mode', () => {
     const paragraph = findParagraph(scope, '**Approved full regression**');
     assert.ok(paragraph.includes('lease.timeoutMinutes'), platform);
     assertPhrases(paragraph, decisionRules, platform);
+    assertPhrases(paragraph, [[pinText('RP-869'), pinText('RP-1004')].join(' ')], platform);
     assert.ok(paragraph.endsWith([pinText('RP-981'), pinText('RP-905')].join(' ')), platform);
     assert.ok(!paragraph.includes('adds no question'), platform);
     assertOccursOnce(verification(platform), pinText('RP-569'));
     assertOccursOnce(verification(platform), pinText('RP-570'));
+    assertOccursOnce(verification(platform), pinText('RP-1004'));
     assertOccursOnce(findParagraph(scope, '**Full regression baseline:**'), pinText('RP-873'));
   }
 });
