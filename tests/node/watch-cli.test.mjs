@@ -107,11 +107,16 @@ test('followWatch passes the user home for host skill roots',async t=>{
   assert.doesNotMatch(s.output.text,/CMD|SKILL\.md|host-skills/);
 });
 test('parseWatchArgs accepts each documented option in both value forms', () => {
-  assert.deepEqual(parseWatchArgs([]),{ok:true,options:{tail:20,verbose:false,json:false,width:null,help:false}});
+  assert.deepEqual(parseWatchArgs([]),{ok:true,options:{tail:20,verbose:false,json:false,width:null,help:false,inline:false}});
   for (const [name,value,key,want] of [['tail','5','tail',5],['width','80','width',80]]) {
     for(const args of [[`--${name}`,value],[`--${name}=${value}`]]) {const r=parseWatchArgs(args);assert.equal(r.ok,true);assert.deepEqual(r.options[key],want);}
   }
   for(const flag of ['verbose','json','help']) assert.equal(parseWatchArgs([`--${flag}`]).options[flag],true);
+});
+test('--inline is a flag and rejects values', () => {
+  assert.equal(parseWatchArgs(['--inline']).options?.inline,true);
+  assert.deepEqual(parseWatchArgs(['--inline=true']),{ok:false,message:'--inline does not take a value'});
+  assert.equal(parseWatchArgs(['--inline','true']).ok,false);
 });
 test('usage errors exit 2 with a message',async t=>{
   const s=setup(t);
@@ -156,6 +161,7 @@ test('one disabled platform emits a notice and keeps the other live',async t=>{
 test('json output on a tty is unchanged and has no box', async t => {
   const s = setup(t);
   s.output.isTTY = true;
+  s.io.input.isTTY = true;
   const {result} = await s.start(['--json','--tail','0'], ['codex','claude']);
   s.controller.abort();
   assert.equal(await result, 0);
@@ -171,7 +177,7 @@ test('tty human output starts with the box and drops live', async t => {
   s.io.env = {NO_COLOR:'1',CLAUDE_CONFIG_DIR:'/elsewhere'};
   s.h.writeRollout(['2026','11','11'],'rollout-compressed.jsonl.zst',[],{mtime:TIME});
   s.write('startup-history',s.cwd,[msg('startup history')]);
-  const {result} = await s.start(['--verbose']);
+  const {result} = await s.start(['--verbose','--inline']);
   const output = s.output.text;
   s.controller.abort();
   assert.equal(await result, 0);
@@ -644,7 +650,7 @@ test('non-TTY and JSON output never include spinner controls', async t => {
 test('TTY Ctrl-L redraws busy and idle status blocks and Ctrl-C restores input', async t => {
   for (const env of [{},{NO_COLOR:'1'}]) {
     const s=setup(t), input=s.io.input;input.isTTY=true;s.output.isTTY=true;s.output.columns=200;s.io.env=env;
-    const file=s.write('keys');const {result}=await s.start();
+    const file=s.write('keys');const {result}=await s.start(['--inline']);
     assert.deepEqual(input.rawModes,[true]);assert.equal(input.resumes,1);
     s.output.text='';input.emit('data','ignored\x0c');
     assert.equal(strip(s.output.text),'\x1b[H\x1b[2J\x1b[3J'+`${s.cwd}\n⠙ working…`);
@@ -683,6 +689,270 @@ test('startup and output errors restore TTY input even when raw mode restoration
     assert.deepEqual(input.rawModes,[true,false]);assert.equal(input.pauses,1);assert.equal(input.listenerCount('data'),0);
   }
 });
+
+const watchEnter = '\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?1000h\x1b[?1006h';
+const watchLeave = '\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l';
+const watchFrameStart = '\x1b[?2026h\x1b[H';
+const watchFrameEnd = '\x1b[?2026l';
+
+function watchTerminal(t, {columns=80,rows=16}={}) {
+  const s = setup(t), {input} = s.io;
+  input.isTTY = s.output.isTTY = true;
+  Object.assign(s.output,{columns,rows});
+  s.io.env = {NO_COLOR:'1'};
+  const writes = [];
+  s.output.on('written',text => writes.push(text));
+  const frame = () => {
+    const text = writes.findLast(text => text.startsWith(watchFrameStart));
+    assert.ok(text,'expected a full-screen frame');
+    assert.ok(text.endsWith(watchFrameEnd));
+    const lines = text.slice(watchFrameStart.length,-watchFrameEnd.length).split('\r\n');
+    assert.equal(lines.length,s.output.rows);
+    assert.ok(lines.every(line => line.startsWith('\x1b[2K') && !/[\r\n]/.test(line)));
+    return lines.map(line => line.slice(4));
+  };
+  return {...s,writes,frame,key:chunk => input.emit('data',Buffer.from(chunk)),
+    append:(file,text) => fs.appendFileSync(file,JSON.stringify(msg(text))+'\n')};
+}
+
+function visibleWatchHistory(s) {
+  const frame = s.frame();
+  const [location, spinner] = frame.slice(-2);
+  assert.ok(location && s.cwd.startsWith(location));
+  assert.match(spinner,/^\S working…$/);
+  const body = frame.slice(0,-2);
+  const lines = body.slice(0,body.findLastIndex(Boolean)+1);
+  assert.match(lines[0],/^┌/);
+  assert.ok(lines.some(line => line.startsWith('└')));
+  return lines.join('\n')+'\n';
+}
+
+test('TTY watch opens full screen with mouse and restores on Ctrl-C', async t => {
+  const s = watchTerminal(t);
+  s.write('fullscreen',s.cwd,[msg('retained on exit'),msg('Q'.repeat(100))]);
+  const {result} = await s.start([],['codex']);
+  assert.equal(s.writes[0],watchEnter);
+  s.output.columns = 60;
+  s.output.emit('resize');
+  const history = visibleWatchHistory(s);
+  assert.match(history,/USER +retained on exit\n/);
+  assert.deepEqual(history.split('\n').filter(line => /Q{5}/.test(line)).map(line => line.length),[59,59,57]);
+  s.output.rows = 7;
+  s.output.emit('resize');
+  s.key('\x1b[H');
+  assert.match(s.frame().join('\n'),/Jump to bottom \(click\)/);
+  s.key('\x1b');
+  const beforeStop = s.writes.length;
+  s.key('\x03');
+  assert.equal(await result,0);
+  assert.deepEqual(s.writes.slice(beforeStop),[watchLeave,history]);
+  assert.equal(s.writes.filter(text => text === watchLeave).length,1);
+  assert.deepEqual(s.io.input.rawModes,[true,false]);
+});
+
+test('every stop path restores the full-screen terminal exactly once', async t => {
+  for (const reason of ['SIGINT','SIGTERM','SIGHUP','abort','EPIPE','output error','startup']) {
+    const s = watchTerminal(t);
+    let result, history, beforeStop = 1;
+    if (reason === 'startup') {
+      s.io.git = async () => {throw Error('startup failed');};
+      result = follow([],s.io);
+    } else {
+      s.write('fullscreen-stop',s.cwd,[msg('retained once')]);
+      ({result} = await s.start([],['codex']));
+      history = visibleWatchHistory(s);
+      assert.match(history,/USER +retained once\n$/);
+      beforeStop = s.writes.length;
+      if (reason === 'abort') s.controller.abort();
+      else if (reason.startsWith('SIG')) s.proc.emit(reason);
+      else s.output.emit('error',Object.assign(Error('write failed'),{code:reason}));
+      s.controller.abort();
+      s.proc.emit('SIGINT');
+    }
+    assert.equal(await result,['startup','output error'].includes(reason) ? 1 : 0,reason);
+    assert.equal(s.writes.filter(text => text === watchLeave).length,1,reason);
+    assert.equal(s.writes[0],watchEnter,reason);
+    // The error event simulates EPIPE while the output fixture still records every write attempt.
+    assert.deepEqual(s.writes.slice(beforeStop),reason === 'startup' ? [watchLeave] : [watchLeave,history],reason);
+    assert.deepEqual(s.io.input.rawModes,[true,false],reason);
+    assert.equal(s.io.input.pauses,1,reason);
+    assert.equal(s.io.input.listenerCount('data'),0,reason);
+    assert.equal(s.output.listenerCount('resize'),0,reason);
+  }
+});
+
+test('scrolling up shows the pill and keeps the view while events arrive; clicking the pill or End returns to bottom', async t => {
+  const s = watchTerminal(t,{rows:7});
+  const file = s.write('scroll',s.cwd,Array.from({length:12},(_,i)=>msg(`event ${i}`)));
+  const {result} = await s.start([],['codex']);
+  assert.match(s.frame().join('\n'),/event 11/);
+  s.append(file,'following one');
+  await s.step();
+  assert.match(s.frame().join('\n'),/following one/);
+  const bottom = s.frame();
+  s.key('\x1b[A');
+  const scrolled = s.frame();
+  const pillRow = scrolled.findIndex(line => line.includes('[ ↓ Jump to bottom (click) ]'));
+  assert.ok(pillRow > 0 && scrolled[pillRow+1].startsWith(s.cwd),scrolled.join('\n'));
+  assert.equal(scrolled[1],bottom[0]);
+  s.append(file,'following two');
+  await s.step();
+  assert.deepEqual(s.frame().slice(0,pillRow+1),scrolled.slice(0,pillRow+1));
+  s.key(`\x1b[<0;1;${pillRow+1}M`);
+  assert.deepEqual(s.frame().slice(0,pillRow+1),scrolled.slice(0,pillRow+1));
+  const pillCol = scrolled[pillRow].indexOf('[')+1;
+  const beforeClick = s.frame();
+  assert.match(beforeClick.at(-1),/^\S working…$/);
+  for (const row of [pillRow+2,s.output.rows]) {
+    s.key(`\x1b[<0;${pillCol};${row}M`);
+    const afterClick = s.frame();
+    assert.deepEqual(afterClick.slice(0,-1),beforeClick.slice(0,-1));
+    // A redraw advances the spinner glyph while its text and position stay the same.
+    assert.match(afterClick.at(-1),/^\S working…$/);
+  }
+  s.key(`\x1b[<0;${pillCol}`);
+  s.key(`;${pillRow+1}M`);
+  assert.match(s.frame().join('\n'),/following two/);
+  assert.doesNotMatch(s.frame().join('\n'),/Jump to bottom/);
+  s.key('\x1b[A');
+  s.key('\x1b[F');
+  assert.match(s.frame().join('\n'),/following two/);
+  assert.doesNotMatch(s.frame().join('\n'),/Jump to bottom/);
+  s.key('\x1b[H');
+  fs.appendFileSync(file,JSON.stringify({type:'event_msg',payload:{type:'task_complete'}})+'\n');
+  await s.step();
+  const idle = s.frame();
+  assert.match(idle.at(-2),/Jump to bottom \(click\)/);
+  assert.equal(idle.at(-1),s.cwd);
+  s.key(`\x1b[<0;${pillCol};${s.output.rows}M`);
+  assert.deepEqual(s.frame(),idle);
+  s.controller.abort();
+  assert.equal(await result,0);
+});
+
+test('unknown full-screen input leaves the scrolled frame unchanged', async t => {
+  const s = watchTerminal(t,{rows:7});
+  s.write('unknown-input',s.cwd,Array.from({length:12},(_,i)=>msg(`event ${i}`)));
+  const {result} = await s.start([],['codex']);
+  s.key('\x1b[H');
+  const frame = s.frame();
+  assert.match(frame.join('\n'),/Jump to bottom \(click\)/);
+  const before = s.output.text;
+  for (const input of ['x','\x1b[2~','\x1b[>0c','\x1b[<2;3;4M']) {
+    s.key(input);
+    assert.equal(s.output.text,before,JSON.stringify(input));
+    assert.deepEqual(s.frame(),frame);
+  }
+  s.controller.abort();
+  assert.equal(await result,0);
+});
+
+test('wheel, PgUp/PgDn and Home move the view', async t => {
+  const s = watchTerminal(t,{rows:5});
+  s.write('navigation',s.cwd,Array.from({length:20},(_,i)=>msg(`row ${i}`)));
+  const {result} = await s.start([],['codex']);
+  const top = () => Number(/row (\d+)/.exec(s.frame()[0])?.[1]);
+  const bottom = top();
+  s.key('\x1b[<64;1;1M');
+  assert.equal(top(),bottom-3);
+  s.key('\x1b[B');
+  assert.equal(top(),bottom-2);
+  s.key('\x1b[A');
+  s.key('\x1b[<65;1;1M');
+  assert.equal(top(),bottom);
+  const bodyRows = s.frame().findIndex(line => line.startsWith(s.cwd));
+  s.key('\x1b[5~');
+  assert.equal(top(),bottom-bodyRows);
+  s.key('\x1b[6~');
+  assert.equal(top(),bottom);
+  s.key('\x1b[H');
+  assert.match(s.frame()[0],/^┌/);
+  s.controller.abort();
+  assert.equal(await result,0);
+});
+
+test('Ctrl-L clears kept history so it is not reprinted', async t => {
+  const s = watchTerminal(t);
+  const file = s.write('clear',s.cwd,[msg('before the clear')]);
+  const {result} = await s.start([],['codex']);
+  assert.match(s.frame().join('\n'),/before the clear/);
+  s.key('\x0c');
+  assert.doesNotMatch(s.frame().join('\n'),/before the clear|arc watch/);
+  s.append(file,'after the clear');
+  await s.step();
+  s.key('\x03');
+  assert.equal(await result,0);
+  assert.match(s.writes.at(-1),/after the clear\n$/);
+  assert.doesNotMatch(s.writes.at(-1),/before the clear|arc watch/);
+});
+
+test('resize rewraps to the new width', async t => {
+  const s = watchTerminal(t,{columns:80});
+  const body = 'x'.repeat(100);
+  s.write('resize',s.cwd,[msg(body)]);
+  const {result} = await s.start([],['codex']);
+  const messageLines = () => s.frame().filter(line => /x{5}/.test(line));
+  assert.equal(messageLines()[0].length,79);
+  s.output.columns = 60;
+  s.output.rows = 12;
+  s.output.emit('resize');
+  const lines = messageLines();
+  assert.deepEqual(lines.map(line => line.length),[59,59,57]);
+  assert.equal(lines.map(line => line.slice(25)).join(''),body);
+  s.controller.abort();
+  assert.equal(await result,0);
+});
+
+test('--width applies as the wrap width in full screen', async t => {
+  const s = watchTerminal(t,{columns:100});
+  s.write('width',s.cwd,[msg('x'.repeat(70))]);
+  const {result} = await s.start(['--width','50'],['codex']);
+  assert.deepEqual(s.frame().filter(line => /x{5}/.test(line)).map(line => line.length),[50,50,45]);
+  s.controller.abort();
+  assert.equal(await result,0);
+});
+
+test('--inline, --json, non-TTY and TERM=dumb keep previous bytes', async t => {
+  const bytes = new Map();
+  for (const [mode,args] of [['inline',['--inline']],['dumb',[]],['dumb-inline',['--inline']],
+    ['json',['--json']],['pipe',[]],['pipe-inline',['--inline']]]) {
+    const s = watchTerminal(t);
+    if (mode.startsWith('dumb')) s.io.env.TERM = 'dumb';
+    if (mode.startsWith('pipe')) s.output.isTTY = false;
+    const {result} = await s.start([...args,'--tail','0'],['codex']);
+    s.controller.abort();
+    assert.equal(await result,0);
+    assert.doesNotMatch(s.output.text,/\x1b\[\?(?:1049|1000|1006|2026)/);
+    bytes.set(mode,s.output.text.replaceAll(fs.realpathSync(s.cwd),'<cwd>').replaceAll(s.cwd,'<cwd>'));
+  }
+  assert.equal(bytes.get('inline'),bytes.get('dumb'));
+  assert.equal(bytes.get('dumb'),bytes.get('dumb-inline'));
+  assert.equal(bytes.get('pipe'),bytes.get('pipe-inline'));
+  assert.match(bytes.get('inline'),/Ctrl-C stop · Ctrl-L clear[^\n]*\n[^\n]*┘\n<cwd>\r\x1b\[2K$/);
+  const notice = text => JSON.stringify({v:1,ts:iso(TIME),observedAt:iso(TIME),source:'watch',label:'watch',kind:'notice',text});
+  const header = 'arc watch: scope <cwd> · CODEX · Ctrl-C to stop';
+  assert.equal(bytes.get('json'),`${notice(header)}\n${notice('live')}\n`);
+  const prefix = `${new Date(TIME).toLocaleTimeString('en-GB',{hour12:false})} watch  NOTICE   `;
+  assert.equal(bytes.get('pipe'),`${prefix}${header}\n${prefix}live\n`);
+});
+
+test('help documents --inline, keys and Shift/Option selection', async t => {
+  const s = setup(t);
+  assert.equal(await runWatch(['--help'],s.io),0);
+  assert.match(s.output.text,/  --inline {12}Print events into the terminal scrollback instead of the full-screen view/);
+  assert.match(s.output.text,/mouse wheel, ↑\/↓, PgUp\/PgDn, Home and End/);
+  assert.match(s.output.text,/"Jump to bottom \(click\)" appears above the status block/);
+  assert.match(s.output.text,/hold Shift \(Option in iTerm2\) while dragging/);
+});
+
+test('full-screen brief lists scroll keys', async t => {
+  const s = watchTerminal(t,{columns:100});
+  const {result} = await s.start([],['codex']);
+  assert.match(s.frame().join('\n'),/Keys +Ctrl-C stop · Ctrl-L clear · ↑↓ PgUp PgDn scroll · End bottom/);
+  s.controller.abort();
+  assert.equal(await result,0);
+});
+
 test('non-TTY, JSON and input without raw mode leave stdin and output untouched', async t => {
   for(const [inputTTY,outputTTY,args,raw] of [[false,true,[],true],[true,false,[],true],[true,true,['--json'],true],[true,true,[],false]]) {
     const s=setup(t), input=s.io.input;input.isTTY=inputTTY;s.output.isTTY=outputTTY;
@@ -743,7 +1013,7 @@ function menuTerminal(s, keys) {
   output.on('written', text => {
     timeline.push(text);
     // Drive input from terminal frames even when the menu title is wrong.
-    if (!text.startsWith('\x1b[?2026h')) return;
+    if (!text.startsWith('\x1b[?2026h') || text.startsWith(watchFrameStart)) return;
     const key = keys[menus++] ?? 'eof';
     if (key === 'eof') queueMicrotask(() => input.emit('end'));
     else queueMicrotask(() => input.emit('data', Buffer.from(key)));
@@ -859,12 +1129,12 @@ test('menu dispose precedes watch raw mode and first output', async t => {
     ],{mtime:TIME});
     s.io.setInterval = () => {s.controller.abort();return 17;};
     assert.equal(await runWatch([],s.io),0);
-    const leftMenu = timeline.findLastIndex(frame => typeof frame==='string' && frame.includes('\x1b[?1049l'));
-    const restored = timeline.lastIndexOf(false,leftMenu);
     const watchRaw = timeline.lastIndexOf(true);
+    const leftMenu = timeline.slice(0,watchRaw).findLastIndex(frame => typeof frame==='string' && frame.includes('\x1b[?1049l'));
+    const restored = timeline.lastIndexOf(false,leftMenu);
     const firstWatch = timeline.findIndex(frame => typeof frame==='string' && frame.includes('arc watch '));
     assert.ok(restored>=0 && restored<leftMenu && leftMenu<watchRaw && watchRaw<firstWatch);
-    const output = timeline.slice(firstWatch).filter(frame => typeof frame==='string').map(strip).join('');
+    const output = timeline.slice(firstWatch).filter(text => typeof text === 'string' && !text.startsWith(watchFrameStart)).map(strip).join('');
     assert.deepEqual([...output.matchAll(/local (?:claude|codex)$/gm)].map(match => match[0]).sort(),expected);
     assert.doesNotMatch(output,/foreign codex/);
   }
@@ -939,7 +1209,7 @@ function pickerRepo(s, branches=[{root:s.cwd,branch:'main'}]) {
 }
 
 const pickerTitles = timeline => timeline
-  .filter(frame=>typeof frame==='string' && frame.startsWith('\x1b[?2026h'))
+  .filter(frame=>typeof frame==='string' && frame.startsWith('\x1b[?2026h') && !frame.startsWith(watchFrameStart))
   .map(frame=>/Which (?:worktree|platforms) to watch\?/.exec(frame)?.[0]);
 
 test('non-git directory skips the worktree menu', async t => {
