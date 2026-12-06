@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {displayWidth, renderHuman} from '../../lib/watch/render.mjs';
 import {createWatchViewport, decodeWatchInput} from '../../lib/watch/viewport.mjs';
 
 const event = text => ({kind:'event', text});
@@ -134,6 +135,53 @@ test('layout rewraps at a new width and keeps the top event while scrolled', () 
   view.layout({width:3, bodyRows:5});
   assert.deepEqual(view.frame(status, {...dimensions, rows:7}).lines.slice(0, 2), ['ccc','cdd']);
   assert.deepEqual(view.history().slice(0, 4), ['aaa','abb','ccc','cdd']);
+});
+
+test('changing only the body height keeps the scrolled top line inside a multiline event', () => {
+  const message = Array.from({length:30}, (_, index) => `line ${index + 1}`).join('\n');
+  const view = viewport([event(message)], {renderItem:item => item.text.split('\n')});
+  view.home();
+  view.scroll(14);
+  assert.equal(view.frame(status, dimensions).lines[0], 'line 15');
+
+  view.layout({width:42, bodyRows:5});
+  assert.equal(view.frame(['watching'], dimensions).lines[0], 'line 15');
+  view.layout({width:42, bodyRows:4});
+  assert.equal(view.frame(status, dimensions).lines[0], 'line 15');
+});
+
+const withoutSgr = line => line.replace(/\x1b\[[0-9;]*m/g, '');
+
+test('a 40-column frame clips long body and status lines while keeping a clickable pill', () => {
+  const columns = 40;
+  const message = {kind:'prompt', platform:'codex', text:'한글'.repeat(35), ts:'invalid'};
+  const view = createWatchViewport({renderItem:(item, width) => renderHuman(item, {width, wrap:true, color:true}).split('\n')});
+  view.layout({width:columns - 1, bodyRows:3});
+  view.push(Array(5).fill(message));
+  view.scroll(-1);
+  const plainStatus = 'Watching '.repeat(10);
+  const {lines, pill} = view.frame([`\x1b[2m${plainStatus}\x1b[0m`, plainStatus], {columns, rows:5, color:true});
+
+  assert.equal(lines.length,5);
+  for (const line of lines) assert.ok(displayWidth(withoutSgr(line)) <= 39, JSON.stringify(line));
+  assert.match(lines[0], /\x1b\[[0-9;]+m.*한.*\x1b\[0m$/);
+  assert.equal(lines[3], `\x1b[2m${plainStatus.slice(0,39)}\x1b[0m`);
+  assert.equal(lines[4], `${plainStatus.slice(0,39)}\x1b[0m`);
+  assert.equal(view.hitPill(pill.row, pill.to - 1), true);
+  assert.equal(view.hitPill(pill.row, pill.to), false);
+});
+
+test('a 20-column frame accepts clicks only on the visible part of the clipped pill', () => {
+  const view = viewport(events(7));
+  view.home();
+  const {lines, pill} = view.frame(status, {...dimensions, columns:20, color:true});
+
+  assert.equal(lines.length,6);
+  assert.deepEqual(pill, {row:3, from:0, to:19});
+  assert.equal(lines[pill.row], '\x1b[7m[ ↓ Jump to bottom \x1b[0m');
+  assert.equal(view.hitPill(3, 0), true);
+  assert.equal(view.hitPill(3, 18), true);
+  assert.equal(view.hitPill(3, 19), false);
 });
 
 test('clear empties history and offset', () => {

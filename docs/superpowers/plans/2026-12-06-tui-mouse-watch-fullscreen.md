@@ -341,9 +341,47 @@
 
 ---
 
+### Task T7: 최종 Reviewer 결함 F1–F3 수정(개정 v4)
+
+**배경:** 최종 Reviewer가 "changes requested"로 판정했습니다. Orchestrator가 코드에서 세 결함을 확인했고, 사용자가 세 건 모두 수정하기로 결정했습니다.
+
+**목표·범위:**
+- **F1 (high, `lib/tui/terminal.mjs` `draw`)**
+  - 현재: `originRow`를 현재 프레임 줄 수만으로 계산합니다. 하지만 실제 화면 밀림은 출력한 개행 수 `max(lastLines, lines.length)`가 `rows` 이상일 때 1행 생깁니다. 그래서 화면 높이를 꽉 채운 프레임 다음에 짧은 프레임을 그리면, 클릭이 한 줄 위 항목을 실행합니다.
+  - 수정: `lastLines`를 갱신하기 전에 `originRow`를 `max(lastLines, lines.length) >= rows ? -1 : 0`으로 계산합니다. 같은 프레임이라 일찍 반환하는 경로(`repaint`)에서는 마지막으로 계산한 origin을 반환합니다. 렌더링 바이트는 바꾸지 않습니다.
+- **F2 (medium, `lib/watch/viewport.mjs` `layout`)**
+  - 현재: 폭이 같고 `bodyRows`만 바뀌어도(busy 전환, 행 수만 바뀌는 리사이즈) 맨 위 줄을 항목 경계로 맞춥니다. 그래서 스크롤 위치가 튑니다.
+  - 수정: 폭이 같으면 다시 렌더링하지 않고 맨 위 줄 index를 그대로 유지합니다(J6). 폭이 바뀐 경우에만 기존처럼 항목 경계로 맞춥니다.
+- **F3 (medium, `lib/watch/viewport.mjs` `frame`)**
+  - 현재: 본문 폭이 45 미만이면 줄바꿈이 꺼지거나, pill이 화면보다 넓어질 때 줄이 넘쳐 전체 화면 프레임이 무너집니다.
+  - 수정: `frame()`이 본문, pill, status의 각 줄을 표시 폭 `columns-1` 이하로 자릅니다. ANSI SGR 색상 코드는 보존하고, 잘린 줄은 색상 reset으로 끝냅니다. `lib/watch/status-line.mjs`의 `clipLine` 방식을 참고합니다. `hitPill`은 잘린 pill 범위 기준으로 판정합니다.
+- inline/json/비 TTY/dumb 출력 바이트는 바꾸지 않습니다. watch 스트림 경로에 `lib/tui` import를 추가하지 않습니다.
+
+**Files (allowedPaths):** `lib/tui/terminal.mjs`, `lib/watch/viewport.mjs`, 필요한 경우 `lib/watch/index.mjs`·`lib/watch/status-line.mjs`(clip 함수 export만), `tests/node/tui-terminal.test.mjs`, `tests/node/tui-app.test.mjs`, `tests/node/watch-viewport.test.mjs`, `tests/node/watch-cli.test.mjs`, `MANIFEST.sha256`
+
+**선행:** T6
+
+**단계:**
+- [ ] RED: F1–F3 재현 테스트
+  - F1: `lastLines=rows` 프레임 다음 짧은 프레임에서 `originRow=-1`인지, 그리고 클릭이 올바른 항목을 고르는지
+  - F2: 스크롤 중 `bodyRows` 변경 시 맨 위 줄이 유지되는지
+  - F3: 40열에서 프레임의 모든 줄이 `columns-1` 이하인지, 줄 수가 `rows`인지, 잘린 pill 클릭이 동작하는지
+- [ ] 수정, MANIFEST 재생성
+- [ ] GREEN과 관련 회귀
+- [ ] 커밋: `fix(tui,watch): 꽉 찬 프레임 뒤 클릭 행 보정, 스크롤 위치 유지, 좁은 화면 줄 자르기`
+
+**수락 기준:**
+- F1–F3 재현 테스트가 통과합니다.
+- 기존 T1–T6 관련 테스트와 `tests/node/terminal.test.mjs`가 유지됩니다.
+- TUI 렌더 바이트와 inline 바이트는 바뀌지 않습니다.
+
+**필수 검사:** `node --test tests/node/terminal.test.mjs tests/node/tui-terminal.test.mjs tests/node/tui-terminal-pty.test.mjs tests/node/tui-app.test.mjs tests/node/tui-app-pty.test.mjs tests/node/tui-render.test.mjs tests/node/watch-viewport.test.mjs tests/node/watch-cli.test.mjs tests/node/watch-status-line.test.mjs tests/node/watch-import-graph.test.mjs`, `npm run check:manifest`.
+
+---
+
 ## 의존 관계
 
-T1 → T2 → T3 → T4 → T5 → T6 (순차). T2와 T3은 모두 `MANIFEST.sha256`을 재생성하므로 병렬로 진행하지 않습니다(개정 v2). T6은 final 검증 실패를 고치는 후속 task입니다(개정 v3).
+T1 → T2 → T3 → T4 → T5 → T6 → T7 (순차). T2와 T3은 모두 `MANIFEST.sha256`을 재생성하므로 병렬로 진행하지 않습니다(개정 v2). T6은 final 검증 실패를 고치는 후속 task(개정 v3)이고, T7은 최종 Reviewer 결함을 고치는 후속 task(개정 v4)입니다.
 
 ## 최종 검증 (모든 task 수용 후)
 
@@ -401,3 +439,4 @@ T1 → T2 → T3 → T4 → T5 → T6 (순차). T2와 T3은 모두 `MANIFEST.sha
 | v1 | 최초 승인 | – | user:plan-approval-2026-12-06 | – |
 | v2 | 의존 관계를 T2·T3 병렬에서 T1 → T2 → T3 → T4 → T5 순차로 변경(두 task 모두 `MANIFEST.sha256` 재생성) | contract | user:plan-revision-v2-2026-12-06 | T3 |
 | v3 | final 전체 회귀 실패(watch 경로의 TUI import) 수정용 후속 task T6 추가: 마우스 파서를 공유 모듈 `lib/terminal/mouse.mjs`로 이동 | scope | user:plan-revision-v3-2026-12-06 | T6 |
+| v4 | 최종 Reviewer 결함 F1(꽉 찬 프레임 뒤 클릭 행 어긋남)·F2(busy 전환 시 스크롤 위치 튐)·F3(좁은 화면 줄 넘침) 수정용 후속 task T7 추가 | scope | user:plan-revision-v4-2026-12-06 | T7 |

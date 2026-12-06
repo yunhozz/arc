@@ -345,6 +345,36 @@ test('render result carries rowAt and originRow',t=>{
  }
 });
 
+test('a short frame inherits the scroll from clearing a full-height frame',t=>{
+ const io=session(t,{rows:24,env:{NO_COLOR:''}});
+ const menu=count=>({title:'Menu',rows:Array.from({length:count},(_,index)=>'Choice '+index),compactFooter:true});
+ assert.equal(io.session.render(menu(23)).rowAt.length,24);
+ const before=io.text().length,short=menu(9);
+ const result=io.session.render(short);
+ assert.equal(result.rowAt.length,10);
+ const painted=result.text.split('\n').map(line=>'\x1b[2K'+line+'\n').join('');
+ assert.equal(io.text().slice(before),'\x1b[?2026h\x1b[24A\r'+painted+'\x1b[2K\n'.repeat(14)+'\x1b[14A\r\x1b[?2026l');
+ assert.equal(result.originRow,-1);
+ const after=io.text().length;
+ assert.equal(io.session.repaint(short).originRow,-1);
+ assert.equal(io.text().length,after);
+});
+
+test('SGR click selects the visible choice after a menu replaces a full-height frame',async t=>{
+ const io=session(t,{rows:24,env:{NO_COLOR:''}});
+ io.session.render({title:'Previous',rows:Array(23).fill('Previous choice'),compactFooter:true});
+ const start=io.text().length;
+ const choice=createTuiInterface(io.session).menu('Menu',['One','Two']);
+ const lines=io.text().slice(start).split('\n');
+ assert.match(lines[0],/\x1b\[24A\r/);
+ assert.match(lines[2],/Two$/);
+ // The clearing newlines scroll frame line 2 up to SGR row 2.
+ io.send('\x1b[<0;3;2M');
+ await new Promise(resolve=>setImmediate(resolve));
+ io.send('\r');
+ assert.equal(await choice,1);
+});
+
 test('SGR click selects the visible choice after a 24-line menu frame scrolls',async t=>{
  const io=session(t,{rows:24,env:{NO_COLOR:''}});
  const start=io.text().length;
