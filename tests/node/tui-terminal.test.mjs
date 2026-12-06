@@ -262,13 +262,54 @@ test('SGR left press becomes a 0-based click',async t=>{
 test('SGR wheel becomes wheel events',async t=>{
  const io=session(t);
  io.send('\x1b[<64;1;1M\x1b[<65;1;1Mab');
- assert.deepEqual(await io.session.nextEvent(),{name:'wheel',direction:'up',sequence:1});
- assert.deepEqual(await io.session.nextEvent(),{name:'wheel',direction:'down',sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'wheel',direction:'up',row:0,col:0,sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'wheel',direction:'down',row:0,col:0,sequence:1});
  assert.equal((await io.session.nextEvent()).text,'a');
 });
-test('SGR release, motion and other buttons are consumed silently',async t=>{
+test('SGR motion becomes a 0-based move',()=>{
+ for(const code of [32,33,34,35,36,40,48,52]){
+  const input='\x1b[<'+code+';10;5M';
+  assert.deepEqual(api.parseMouse(input),{length:11,event:{name:'move',row:4,col:9}},'SGR code '+code);
+ }
+ assert.deepEqual(api.parseMouse('\x1b[<35;10;5m'),{length:11,event:null});
+});
+test('SGR release and other buttons are consumed silently',async t=>{
  const io=session(t);
- io.send('\x1b[<0;5;3m\x1b[<32;5;3M\x1b[<2;5;3M\x1b[<8;5;3Ma');
+ io.send('\x1b[<0;5;3m\x1b[<2;5;3M\x1b[<8;5;3Ma');
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:1});
+});
+test('repeated moves on the same cell are delivered once',async t=>{
+ const io=session(t);
+ io.send('\x1b[<35;5;3M');
+ io.send('\x1b[<32;5;3M\x1b[<35;6;3M\x1b[<35;6;4Ma');
+ assert.deepEqual(await io.session.nextEvent(),{name:'move',row:2,col:4,sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'move',row:2,col:5,sequence:2});
+ assert.deepEqual(await io.session.nextEvent(),{name:'move',row:3,col:5,sequence:2});
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:2});
+});
+test('a non-move event resets move dedupe',async t=>{
+ const io=session(t);
+ io.send('\x1b[<35;5;3Ma\x1b[<35;5;3Mb');
+ assert.deepEqual(await io.session.nextEvent(),{name:'move',row:2,col:4,sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'move',row:2,col:4,sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'b',sequence:1});
+});
+test('discardInput resets move dedupe',async t=>{
+ const io=session(t);
+ io.send('\x1b[<35;5;3Ma');
+ assert.deepEqual(await io.session.nextEvent(),{name:'move',row:2,col:4,sequence:1});
+ io.session.discardInput();
+ io.send('\x1b[<35;5;3Mb');
+ assert.deepEqual(await io.session.nextEvent(),{name:'move',row:2,col:4,sequence:2});
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'b',sequence:2});
+});
+test('move then click in one chunk keeps the click',async t=>{
+ const io=session(t);
+ const pending=io.session.nextEvent();
+ io.send('\x1b[<35;5;3M\x1b[<0;5;3Ma');
+ assert.deepEqual(await pending,{name:'move',row:2,col:4,sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'click',row:2,col:4,sequence:1});
  assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:1});
 });
 test('X10 mouse bytes are consumed',async t=>{
@@ -307,11 +348,13 @@ test('parseMouse reports consumed length, events and incomplete prefixes',()=>{
  assert.equal(typeof api.parseMouse,'function');
  for(const [input,want] of [
   ['\x1b[<0;5;3Ma',{length:9,event:{name:'click',row:2,col:4}}],
-  ['\x1b[<64;1;1M',{length:10,event:{name:'wheel',direction:'up'}}],
-  ['\x1b[<65;1;1M',{length:10,event:{name:'wheel',direction:'down'}}],
+  ['\x1b[<64;1;1M',{length:10,event:{name:'wheel',direction:'up',row:0,col:0}}],
+  ['\x1b[<65;1;1M',{length:10,event:{name:'wheel',direction:'down',row:0,col:0}}],
   ['\x1b[<0;5;3m',{length:9,event:null}],
   ['\x1b[<64;1;1m',{length:10,event:null}],
-  ['\x1b[<32;5;3M',{length:10,event:null}],
+  ['\x1b[<32;5;3M',{length:10,event:{name:'move',row:2,col:4}}],
+  ['\x1b[<35;10;5M',{length:11,event:{name:'move',row:4,col:9}}],
+  ['\x1b[<64;3;7M',{length:10,event:{name:'wheel',direction:'up',row:6,col:2}}],
   ['\x1b[<2;5;3M',{length:9,event:null}],
   ['\x1b[<8;5;3M',{length:9,event:null}],
   ['\x1b[M !!a',{length:6,event:null}],
@@ -330,6 +373,16 @@ test('busy input drops mouse events',async t=>{
  const event=await io.session.nextEvent();
  assert.equal(event.name,'text');
  assert.equal(event.text,'a');
+});
+test('busy input drops move events',async t=>{
+ const io=session(t);
+ const pending=io.session.nextEvent();
+ io.session.setBusy(true);
+ io.send('\x1b[<35;5;3M');
+ io.session.setBusy(false);
+ io.send('\x1b[<35;5;3Ma');
+ assert.deepEqual(await pending,{name:'move',row:2,col:4,sequence:1});
+ assert.deepEqual(await io.session.nextEvent(),{name:'text',text:'a',sequence:1});
 });
 
 test('render result carries rowAt and originRow',t=>{

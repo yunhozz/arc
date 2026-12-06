@@ -226,10 +226,16 @@ test('decodeWatchInput maps clicks and both wheel directions and ignores mouse r
   assert.deepEqual(decodeWatchInput('\x1b[<0;12;3M\x1b[<0;12;3m\x1b[<64;1;1M\x1b[<65;1;1M'), {
     events:[
       {name:'click', row:2, col:11},
-      {name:'wheel', direction:'up'},
-      {name:'wheel', direction:'down'},
+      {name:'wheel', direction:'up', row:0, col:0},
+      {name:'wheel', direction:'down', row:0, col:0},
     ],
     rest:'',
+  });
+});
+
+test('decodeWatchInput maps SGR motion to a move', () => {
+  assert.deepEqual(decodeWatchInput('\x1b[<35;10;5M'), {
+    events:[{name:'move', row:4, col:9}], rest:'',
   });
 });
 
