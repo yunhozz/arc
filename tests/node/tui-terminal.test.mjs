@@ -4,11 +4,11 @@ import {createTuiInterface} from '../../lib/tui/interface.mjs';
 const api=await import('../../lib/tui/terminal.mjs').catch(()=>({}));
 function session(t,options){assert.equal(typeof api.createTerminalSession,'function');const io=makeTerminal(options),session=api.createTerminalSession({...io,env:options?.env??{COLORTERM:'truecolor'}});t.after(()=>session.dispose());return{...io,session};}
 test('alternate screen starts before cursor hiding and bracketed paste',t=>{
- const io=session(t,{env:{}});assert.equal(io.text(),'\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1006h');
+ const io=session(t,{env:{}});assert.equal(io.text(),'\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1003h\x1b[?1006h');
 });
 test('dispose restores the alternate screen exactly once without a trailing newline',t=>{
  const io=session(t,{env:{}}),before=io.text();io.session.dispose();
- assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');assert.equal(io.signals.listenerCount('exit'),0);
+ assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?1003l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');assert.equal(io.signals.listenerCount('exit'),0);
  const restored=io.text();io.session.dispose();assert.equal(io.text(),restored);
 });
 test('TERM=dumb skips alternate screen on start and dispose',t=>{
@@ -17,7 +17,7 @@ test('TERM=dumb skips alternate screen on start and dispose',t=>{
 });
 test('exit listener restores synchronously and is removed',t=>{
  const io=session(t,{env:{}});assert.equal(io.signals.listenerCount('exit'),1);
- const before=io.text();io.signals.emit('exit');assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');
+ const before=io.text();io.signals.emit('exit');assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?1003l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');
  assert.equal(io.signals.listenerCount('exit'),0);assert.equal(io.input.isRaw,false);
  const restored=io.text();io.signals.emit('exit');io.session.dispose();assert.equal(io.text(),restored);
 });
@@ -53,9 +53,10 @@ test('text selections and page navigation refresh the Enter gate on every screen
 });
 for(const ending of ['end','close','SIGINT','SIGTERM','error','render-error','dispose'])test('restores raw mode, flow and owned listeners on '+ending,async t=>{
  assert.equal(typeof api.createTerminalSession,'function');const io=makeTerminal({raw:true});const existing=()=>{};io.input.on('data',existing);io.input.pause();
- const before=io.input.listeners('data'),session=api.createTerminalSession(io);t.after(()=>session.dispose());
+ const before=io.input.listeners('data'),session=api.createTerminalSession({...io,env:{TERM:'xterm'}});t.after(()=>session.dispose());
  if(ending==='SIGINT'||ending==='SIGTERM')io.signals.emit(ending);else if(ending==='error')io.input.emit('error',new Error('read failed'));else if(ending==='render-error')assert.throws(()=>session.render({get title(){throw Error('render failed');}}),/render failed/);else if(ending==='dispose')session.dispose();else io.input.emit(ending);
- session.dispose();session.dispose();assert.equal(io.input.isRaw,true);assert.equal(io.input.readableFlowing,false);assert.deepEqual(io.input.listeners('data'),before);assert.equal(io.signals.listenerCount('SIGINT'),0);assert.equal(io.signals.listenerCount('SIGTERM'),0);assert.equal(io.output.listenerCount('resize'),0);assert.match(io.text(),/\x1b\[\?25h/);
+ assert.equal(io.text().split('\x1b[?1003l').length-1,1);
+ session.dispose();session.dispose();assert.equal(io.text().split('\x1b[?1003l').length-1,1);assert.equal(io.input.isRaw,true);assert.equal(io.input.readableFlowing,false);assert.deepEqual(io.input.listeners('data'),before);assert.equal(io.signals.listenerCount('SIGINT'),0);assert.equal(io.signals.listenerCount('SIGTERM'),0);assert.equal(io.output.listenerCount('resize'),0);assert.match(io.text(),/\x1b\[\?25h/);
 });
 test('lone escape means back and dispose cancels its pending timer',async t=>{
  const io=session(t);io.send('\x1b');assert.equal((await io.session.nextEvent()).name,'escape');io.send('\x1b');io.session.dispose();assert.equal((await io.session.nextEvent()).name,'eof');
@@ -266,7 +267,7 @@ test('a menu without rowTones emits the exact 375b77c9 frame in every color mode
    : paint(hint,'↑/↓ Select · Enter Cont');
   const selectedLine=selected?sgr(selected)+'> Watch'+sgr(pad)+' '.repeat(16)+reset:'> Watch'+' '.repeat(16);
   const rows=[paint(title,'Menu'),selectedLine,'  Other','  ','  '+paint(back,'Back'),'',paint(rule,'─'.repeat(23)),hintLine];
-  const expected='\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[?2026h'
+  const expected='\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?2026h'
    +rows.map(row=>'\x1b[2K'+row+'\n').join('')+'\x1b[?2026l';
   assert.equal(frame,expected,JSON.stringify(env));
  }
@@ -360,7 +361,7 @@ test('private CSI parameters do not leak as text',async t=>{
 test('TERM=dumb never enables mouse',t=>{
  const io=session(t,{env:{TERM:'dumb'}});
  io.session.dispose();
- assert.doesNotMatch(io.text(),/1000|1006/);
+ assert.doesNotMatch(io.text(),/1000|1003|1006/);
 });
 test('parseMouse reports consumed length, events and incomplete prefixes',()=>{
  assert.equal(typeof api.parseMouse,'function');

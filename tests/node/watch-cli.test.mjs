@@ -690,8 +690,8 @@ test('startup and output errors restore TTY input even when raw mode restoration
   }
 });
 
-const watchEnter = '\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?1000h\x1b[?1006h';
-const watchLeave = '\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l';
+const watchEnter = '\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?1000h\x1b[?1003h\x1b[?1006h';
+const watchLeave = '\x1b[?1003l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l';
 const watchSyncStart = '\x1b[?2026h';
 const watchFrameStart = watchSyncStart+'\x1b[H';
 const watchFrameEnd = '\x1b[?2026l';
@@ -776,7 +776,7 @@ test('TTY watch opens full screen with mouse and restores on Ctrl-C', async t =>
   s.key('\x03');
   assert.equal(await result,0);
   assert.deepEqual(s.writes.slice(beforeStop),[watchLeave,history]);
-  assert.equal(s.writes.filter(text => text === watchLeave).length,1);
+  assert.equal(s.writes.join('').split('\x1b[?1003l').length-1,1);
   assert.deepEqual(s.io.input.rawModes,[true,false]);
 });
 
@@ -800,7 +800,7 @@ test('every stop path restores the full-screen terminal exactly once', async t =
       s.proc.emit('SIGINT');
     }
     assert.equal(await result,['startup','output error'].includes(reason) ? 1 : 0,reason);
-    assert.equal(s.writes.filter(text => text === watchLeave).length,1,reason);
+    assert.equal(s.writes.join('').split('\x1b[?1003l').length-1,1,reason);
     assert.equal(s.writes[0],watchEnter,reason);
     // The error event simulates EPIPE while the output fixture still records every write attempt.
     assert.deepEqual(s.writes.slice(beforeStop),reason === 'startup' ? [watchLeave] : [watchLeave,history],reason);
@@ -1085,7 +1085,7 @@ test('--inline, --json, non-TTY and TERM=dumb keep previous bytes', async t => {
     const {result} = await s.start([...args,'--tail','0'],['codex']);
     s.controller.abort();
     assert.equal(await result,0);
-    assert.doesNotMatch(s.output.text,/\x1b\[\?(?:1049|1000|1006|2026)/);
+    assert.doesNotMatch(s.output.text,/\x1b\[\?(?:1049|1000|1003|1006|2026)/);
     bytes.set(mode,s.output.text.replaceAll(fs.realpathSync(s.cwd),'<cwd>').replaceAll(s.cwd,'<cwd>'));
   }
   assert.equal(bytes.get('inline'),bytes.get('dumb'));
