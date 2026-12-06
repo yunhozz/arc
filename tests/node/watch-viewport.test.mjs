@@ -152,6 +152,80 @@ test('changing only the body height keeps the scrolled top line inside a multili
 
 const withoutSgr = line => line.replace(/\x1b\[[0-9;]*m/g, '');
 
+const referenceGraphemes = new Intl.Segmenter(undefined, {granularity:'grapheme'});
+
+function referenceClipFrameLine(line, maxWidth) {
+  let result = '', used = 0;
+  for (const part of line.split(/(\x1b\[[0-9;:]*m)/)) {
+    if (part.startsWith('\x1b[')) {
+      result += part;
+      continue;
+    }
+    for (const {segment} of referenceGraphemes.segment(part)) {
+      const size = displayWidth(segment);
+      if (used + size > maxWidth) return result + '\x1b[0m';
+      result += segment;
+      used += size;
+    }
+  }
+  return result;
+}
+
+test('frame lines are byte-identical to the reference clipper', () => {
+  const corpus = [
+    '', 'ASCII', '1234567', '12345678', '123456789',
+    '\x1b[38:5:42mabcdefghi\x1b[0m', 'abc\x1b[2mdefghij\x1b[0m',
+    '한글漢字', 'e\u0301e\u0301', 'a👩‍💻b', 'a✈\uFE0Fb', '\uFE0F',
+    'a\tb\x00c\r\n', '\x1b[2Jtext\x1b[0m more',
+  ];
+  const view = viewport([...corpus, 'tail'].map(event));
+  view.layout({width:40, bodyRows:corpus.length + 1});
+  const rows = corpus.length * 2 + 1;
+  for (const columns of [1, 3, 9, 20, 40]) {
+    const expected = lines => lines.map(line => referenceClipFrameLine(line, columns - 1));
+    const frame = view.frame(corpus, {columns, rows, color:true});
+    assert.deepEqual(frame, {lines:expected([...corpus, 'tail', ...corpus]), pill:null}, 'columns=' + columns);
+
+    view.layout({width:40, bodyRows:corpus.length});
+    view.home();
+    const pillText = '[ ↓ Jump to bottom (click) ]';
+    const from = Math.max(0, Math.floor((columns - displayWidth(pillText)) / 2));
+    for (const color of [false, true]) {
+      const label = color ? '\x1b[7m' + pillText + '\x1b[0m' : pillText;
+      const {lines} = view.frame(corpus, {columns, rows:rows - 1, color});
+      assert.deepEqual(lines, expected([...corpus.slice(0, -1), ' '.repeat(from) + label, ...corpus]),
+        'scrolled columns=' + columns + ', color=' + color);
+    }
+    view.end();
+    view.layout({width:40, bodyRows:corpus.length + 1});
+  }
+});
+
+test('width cache follows relayout', t => {
+  const narrow = '짧은 줄';
+  const wide = '폭이 더 긴 줄';
+  const originalSegment = Intl.Segmenter.prototype.segment;
+  const measured = [];
+  t.mock.method(Intl.Segmenter.prototype, 'segment', function (text) {
+    if (text === narrow || text === wide) measured.push(text);
+    return originalSegment.call(this, text);
+  });
+  const view = createWatchViewport({renderItem:(_item, width) => [width === 5 ? narrow : wide]});
+  const frame = columns => view.frame([], {columns, rows:1, color:false}).lines;
+
+  view.layout({width:5, bodyRows:1});
+  view.push([event('entry')]);
+  assert.deepEqual(measured, []);
+  assert.deepEqual(frame(21), [narrow]);
+  assert.deepEqual(frame(21), [narrow]);
+
+  view.layout({width:10, bodyRows:1});
+  assert.deepEqual(frame(21), [wide]);
+  assert.deepEqual(frame(21), [wide]);
+  assert.deepEqual(measured, [narrow, wide]);
+  assert.deepEqual(frame(6), ['폭이 \x1b[0m']);
+});
+
 test('a 40-column frame clips long body and status lines while keeping a clickable pill', () => {
   const columns = 40;
   const message = {kind:'prompt', platform:'codex', text:'한글'.repeat(35), ts:'invalid'};
