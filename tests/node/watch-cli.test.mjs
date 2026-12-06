@@ -692,26 +692,56 @@ test('startup and output errors restore TTY input even when raw mode restoration
 
 const watchEnter = '\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?1000h\x1b[?1006h';
 const watchLeave = '\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l';
-const watchFrameStart = '\x1b[?2026h\x1b[H';
+const watchSyncStart = '\x1b[?2026h';
+const watchFrameStart = watchSyncStart+'\x1b[H';
 const watchFrameEnd = '\x1b[?2026l';
+
+function fullWatchFrame(text, rows) {
+  assert.ok(text?.startsWith(watchFrameStart),'expected a full-screen frame');
+  assert.ok(text.endsWith(watchFrameEnd));
+  const lines = text.slice(watchFrameStart.length,-watchFrameEnd.length).split('\r\n');
+  assert.equal(lines.length,rows);
+  assert.ok(lines.every(line => line.startsWith('\x1b[2K') && !/[\r\n]/.test(line)));
+  return lines.map(line => line.slice(4));
+}
 
 function watchTerminal(t, {columns=80,rows=16}={}) {
   const s = setup(t), {input} = s.io;
   input.isTTY = s.output.isTTY = true;
   Object.assign(s.output,{columns,rows});
   s.io.env = {NO_COLOR:'1'};
+  const scheduled = new Set();
+  s.io.setImmediate = draw => { scheduled.add(draw); return draw; };
+  s.io.clearImmediate = draw => scheduled.delete(draw);
+  const flush = () => {
+    for (const draw of [...scheduled]) {
+      if (scheduled.delete(draw)) draw();
+    }
+  };
   const writes = [];
   s.output.on('written',text => writes.push(text));
   const frame = () => {
-    const text = writes.findLast(text => text.startsWith(watchFrameStart));
-    assert.ok(text,'expected a full-screen frame');
-    assert.ok(text.endsWith(watchFrameEnd));
-    const lines = text.slice(watchFrameStart.length,-watchFrameEnd.length).split('\r\n');
-    assert.equal(lines.length,s.output.rows);
-    assert.ok(lines.every(line => line.startsWith('\x1b[2K') && !/[\r\n]/.test(line)));
-    return lines.map(line => line.slice(4));
+    const start = writes.findLastIndex(text => text.startsWith(watchFrameStart));
+    const lines = fullWatchFrame(writes[start],s.output.rows);
+    for (const text of writes.slice(start+1)) {
+      if (!text.startsWith(watchSyncStart)) continue;
+      assert.ok(text.endsWith(watchFrameEnd));
+      const patches = text.slice(watchSyncStart.length,-watchFrameEnd.length).split(/(?=\x1b\[\d+;1H)/);
+      let lastRow = 0;
+      for (const patch of patches) {
+        const match = /^\x1b\[([1-9]\d*);1H\x1b\[2K((?:[^\x1b\r\n]|\x1b\[[\d;:]*m)*)$/.exec(patch);
+        assert.ok(match,'expected a positioned, cleared row');
+        const row = Number(match[1]);
+        assert.ok(row > lastRow && row <= lines.length);
+        assert.notEqual(lines[row-1],match[2],'expected the row to change');
+        lines[row-1] = match[2];
+        lastRow = row;
+      }
+    }
+    return lines;
   };
-  return {...s,writes,frame,key:chunk => input.emit('data',Buffer.from(chunk)),
+  const keyRaw = chunk => input.emit('data',Buffer.from(chunk));
+  return {...s,writes,frame,flush,keyRaw,key:chunk => { keyRaw(chunk); flush(); },
     append:(file,text) => fs.appendFileSync(file,JSON.stringify(msg(text))+'\n')};
 }
 
@@ -868,6 +898,104 @@ test('wheel, PgUp/PgDn and Home move the view', async t => {
   s.key('\x1b[H');
   assert.match(s.frame()[0],/^┌/);
   s.controller.abort();
+  assert.equal(await result,0);
+});
+
+test('consecutive wheel input coalesces into one write', async t => {
+  const s = watchTerminal(t,{rows:5});
+  s.write('wheel-burst',s.cwd,Array.from({length:40},(_,i)=>msg(`row ${i}`)));
+  const {result} = await s.start(['--tail','40'],['codex']);
+  const bottom = s.frame()[0];
+  const bursts = [['\x1b[<64;1;1M'.repeat(10)],Array(10).fill('\x1b[<65;1;1M')];
+  for (const chunks of bursts) {
+    const before = s.writes.length;
+    for (const chunk of chunks) s.keyRaw(chunk);
+    const beforeFlush = s.writes.length;
+    s.flush();
+    assert.equal(s.writes.length-before,1);
+    assert.equal(beforeFlush,before,'input should defer the frame write');
+    if (chunks.length === 1) assert.match(s.frame()[0],/row 7$/);
+    else assert.equal(s.frame()[0],bottom);
+  }
+  s.key('\x03');
+  assert.equal(await result,0);
+});
+
+test('a scheduled draw never runs after stop', async t => {
+  const s = watchTerminal(t);
+  s.write('cancel-draw',s.cwd,[msg('retained on exit')]);
+  const {result} = await s.start([],['codex']);
+  const history = visibleWatchHistory(s);
+  const before = s.writes.length;
+  s.keyRaw('\x1b[<64;1;1M');
+  s.keyRaw('\x03');
+  const atStop = s.writes.slice(before);
+  s.flush();
+  assert.deepEqual(atStop,[watchLeave,history]);
+  assert.deepEqual(s.writes.slice(before),atStop);
+  assert.equal(await result,0);
+});
+
+test('only changed rows are rewritten', async t => {
+  const s = watchTerminal(t);
+  const file = s.write('spinner-only');
+  const {result} = await s.start([],['codex']);
+  const full = s.writes.at(-1);
+  const before = s.writes.length;
+  s.key('\x1b[F');
+  assert.deepEqual(s.writes.slice(before),[
+    watchSyncStart+`\x1b[${s.output.rows};1H\x1b[2K⠙ working…`+watchFrameEnd,
+  ]);
+  assert.ok(Buffer.byteLength(s.writes.at(-1)) < Buffer.byteLength(full));
+  fs.appendFileSync(file,JSON.stringify({type:'event_msg',payload:{type:'task_complete'}})+'\n');
+  const beforeTick = s.writes.length;
+  await s.step();
+  assert.equal(s.writes.length-beforeTick,1);
+  assert.equal(s.frame().at(-1),s.cwd);
+  const idle = s.writes.length;
+  s.key('\x1b[F');
+  assert.equal(s.writes.length,idle);
+  s.key('\x03');
+  assert.equal(await result,0);
+});
+
+test('resize and Ctrl-L rewrite the full frame', async t => {
+  const s = watchTerminal(t);
+  s.write('full-redraw',s.cwd,[msg('before the clear')]);
+  const {result} = await s.start([],['codex']);
+  assert.match(fullWatchFrame(s.writes.at(-1),s.output.rows).join('\n'),/before the clear/);
+  const beforeResize = s.writes.length;
+  s.output.columns = 60;
+  s.output.emit('resize');
+  assert.equal(s.writes.length-beforeResize,1);
+  assert.match(fullWatchFrame(s.writes.at(-1),s.output.rows).join('\n'),/before the clear/);
+  const beforeClear = s.writes.length;
+  s.keyRaw('\x1b[<64;1;1M');
+  s.keyRaw('\x0c');
+  s.flush();
+  assert.equal(s.writes.length-beforeClear,1);
+  assert.doesNotMatch(fullWatchFrame(s.writes.at(-1),s.output.rows).join('\n'),/before the clear/);
+  s.key('\x03');
+  assert.equal(await result,0);
+});
+
+test('scroll results are unchanged', async t => {
+  const s = watchTerminal(t,{rows:7});
+  s.io.env = {};
+  const file = s.write('scroll-reference',s.cwd,Array.from({length:20},(_,i)=>msg(`row ${i}`)));
+  const {result} = await s.start([],['codex']);
+  fs.appendFileSync(file,JSON.stringify({type:'event_msg',payload:{type:'task_complete'}})+'\n');
+  await s.step();
+  for (const key of ['\x1b[<64;1;1M','\x1b[5~','\x1b[B','\x1b[F']) {
+    const before = s.writes.length;
+    s.key(key);
+    assert.equal(s.writes.length-before,1);
+    assert.match(s.writes.at(-1),/^\x1b\[\?2026h\x1b\[\d+;1H/);
+    const reconstructed = s.frame();
+    s.output.emit('resize');
+    assert.deepEqual(reconstructed,fullWatchFrame(s.writes.at(-1),s.output.rows));
+  }
+  s.key('\x03');
   assert.equal(await result,0);
 });
 
