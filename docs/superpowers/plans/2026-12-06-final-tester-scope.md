@@ -485,6 +485,50 @@ A `mode: final` brief also cites the combined related-test list with each item's
 
 **최종 검증 (v5):** T9 커밋 뒤 Orchestrator는 사용자 결정(Q-1 "수정 후 새 HEAD에서 다시 실행")을 새 HEAD의 전체 회귀 승인으로 기록하고, fresh `mode: final` Tester에게 전체 회귀 명령 세트(`npm test`, `--test-timeout` 옵션 없음)와 세트가 실행하지 않는 Python 관련 테스트, check 스크립트, 대체 검사를 맡깁니다. 동작 검사는 T9가 바꾼 설치 표면(RP-997, RP-998, G1, G5 문장 존재와 G14 부재)으로 다시 확인합니다. sandbox에서만 막히는 실패는 사용자 방침대로 Orchestrator가 sandbox 밖에서 재실행합니다. 그 뒤 최종 Reviewer가 F-1·F-2 해결을 재확인합니다.
 
+## 실행 중 개정 v6: 최종 리뷰 재확인 NF-1 반영
+
+**사유:** 최종 Reviewer 재확인(`aaf9d20d`, HEAD `f6355e64`)에서 F-1, F-2, N-1–N-4는 해결됐습니다. 다만 새 finding NF-1(medium)이 나왔습니다(cooperative finding `harness-review-final-2:failure`).
+- HEAD 변경으로 만료된 승인을 RP-997에 따라 다시 물었을 때, 거절은 만료 문장 RP-569가 Reviewer 전에 요구하는 경로(재승인과 재실행, 또는 Undeterminable 처분)에 들어 있지 않습니다.
+- 만료된 승인이 **Undeterminable scope** (i)에서 나왔다면 거절은 그 항목을 처분 없이 남깁니다.
+- Full Auto에서는 RP-981과 Full Auto 표 행(RP-992)이 이 재질문을 "not run"으로 자동 결정합니다. 이는 "Resolution of unknown state is never auto-decided in Full Auto."와 충돌합니다.
+- Q-A: RP-998의 baseline 예외가 기존 재사용 규칙(같은 base, 명령, 환경 prerequisite)보다 느슨합니다.
+- 사용자 결정(2026-12-06, "거절도 처리 경로로 인정"): 재질문 거절도 만료의 처리 경로로 인정합니다. Undeterminable (i)에서 나온 승인은 예외입니다. 거절하면 (ii) 또는 (iii)을 다시 받고, Full Auto에서도 사용자에게 묻습니다. Q-A는 기존 재사용 규칙을 따르도록 문구를 맞춥니다.
+
+### 정확한 문장 v6 (영어 원문, 바이트 그대로)
+
+**K1. RP-569 교체 (`verification-common.md` Approved full regression):**
+> Approval is valid only for that workflow and HEAD and expires when HEAD changes. If HEAD changes before the final Reviewer starts, an expired approval needs, before the Reviewer starts, re-approval and a rerun at the new HEAD, a refusal recorded when Orchestrator asks again below, or a fresh disposition under **Undeterminable scope**.
+
+**K2. 새 핀 RP-999 (RP-997 바로 뒤, RP-998 앞):**
+> When the expired approval resolved an **Undeterminable scope** item, a refusal leaves that item undeterminable until the user chooses (ii) or (iii) for it again, and in Full Auto Orchestrator asks the user that question instead of auto-deciding it.
+
+**K3. RP-981 교체:**
+> In Full Auto, instead of asking that question, except when re-asking an expired approval that resolved an **Undeterminable scope** item, Orchestrator records `auto-decided (Full Auto)` with the decision not to run full regression, and the final report states "full regression not run (Full Auto auto-decision)".
+
+**K4. RP-992 교체 (4개 `planning.md` Full Auto 표 행, 바이트 동일):**
+> | Full regression question before final-mode assignment | auto | Not run; record `auto-decided (Full Auto)` and report "full regression not run (Full Auto auto-decision)"; re-asking an expired approval that resolved an Undeterminable scope item → user |
+
+**K5. RP-998 교체:**
+> A full regression approved after the final-mode Tester was assigned, such as under **Undeterminable scope** above, goes to a fresh `mode: final` Tester whose scope is the approved full regression command set and the items that no command in that set collects, and Orchestrator dispatches the full regression baseline together with it unless an existing complete baseline result qualifies for reuse under **Full regression baseline** below.
+
+**K6. 인접 단언 갱신 (`tests/node/test-scope-contract.test.mjs`):** RP-979 → RP-997 → RP-999 → RP-998 순서로 바로 이어지는지 단언합니다. 4개 `planning.md`의 RP-992 행이 바이트 동일하게 한 번씩만 있는지 기존 단언을 갱신합니다.
+
+### Task 10: v6 문장·핀·테스트·생성 출력
+
+**Files / allowedPaths:** `shared/skill/references/verification-common.md`, `{claude,codex,gemini,grok}/skill/references/planning.md`, `tests/node/fixtures/rule-pins.json`, `tests/node/test-scope-contract.test.mjs`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`(기존 명령으로만), `tests/node/plan.test.mjs`(`renderingBaseline` 값만, 영향이 있을 때만)
+
+**Predecessors:** T1–T9
+
+- [ ] **Step 1 (RED):** K6 단언을 먼저 고치고 실행해 실패를 확인
+- [ ] **Step 2:** K1–K5 적용. 핀은 같은 ID로 교체(RP-569, RP-981, RP-992, RP-998)하고 RP-999를 추가. 다른 테스트가 바뀐 문장을 문자열로 단언하면 같은 문장으로 갱신
+- [ ] **Step 3:** T7 절차로 manifest, golden, 렌더 기준을 재생성하고 diff를 바뀐 원문과 설치된 verification·planning 항목으로 한정
+- [ ] **Step 4 (GREEN):** T9 Step 4와 같은 명령(Orchestrator가 준 관련 테스트 목록, `--test-timeout` 없음)
+- [ ] **Step 5: Commit:** `fix(skill): 만료된 전체 회귀 승인 재질문의 거절 경로와 Full Auto 예외 정리`
+
+**Tester (fresh, `mode: task`):** Step 4 재실행, K1–K6 바이트 일치, diff 범위
+
+**최종 검증 (v6):** T10 커밋으로 HEAD가 바뀌어 전체 회귀 승인이 다시 만료됩니다. final-mode Tester를 배정하기 전에 Orchestrator가 사용자에게 다시 묻고(RP-997), 답에 따라 전체 회귀 또는 재확인 범위로 fresh `mode: final` Tester를 배정합니다. 그 뒤 최종 Reviewer가 NF-1을 재확인합니다.
+
 ---
 
 ## 최종 검증
@@ -528,7 +572,7 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 
 ## 의존 관계, 위험, 보류
 
-- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2) → T6 → T7(실행 중 개정 v3) → T8(실행 중 개정 v4) → T9(실행 중 개정 v5)
+- 순서: T1 → T2 → T3 → T4(직렬화 조건) → T5(실행 중 개정 v2) → T6 → T7(실행 중 개정 v3) → T8(실행 중 개정 v4) → T9(실행 중 개정 v5) → T10(실행 중 개정 v6)
 - 위험: R1 통합 테스트 규모(이 계획은 약 13개 Node 파일과 3개 Python 모듈), R4 배정 전 질문 규칙은 프롬프트 수준(v3 RP-979), R5 TUI workflow와 manifest·golden·워크트리 공유, P8 T1–T3 시점 manifest·golden stale, golden 재생성에 `build/native` 필요, JSON fragment 이스케이프 실수
 - 보류: 없음(O-1, O-2 모두 포함으로 결정).
 
@@ -553,3 +597,4 @@ T4 Tester가 포함을 확인한 `package`, `plan`, `upgrade-harness`가 있으�
 | v3 | 2026-12-06 | contract | 전체 회귀 질문을 final Tester 배정 전으로 옮기고, 승인 시 전체 회귀가 통합 실행을 대신(세트가 실행하지 않는 관련 테스트는 따로 실행), follow-up 예외 폐지. E1–E10, Task 6·7 추가, 최종 검증 7항 갱신 | 사용자 승인 |
 | v4 | 2026-12-06 | mechanical | 전체 회귀의 실제 실패 1건 해결을 위한 Task 8 추가(`coordination-common.md` `yields`→`returns`, manifest·golden 재생성) | 사용자 지시(실패한 테스트 해결) |
 | v5 | 2026-12-06 | contract | 최종 리뷰 F-1·F-2 반영: shard follow-up 표현 제거, 만료된 승인의 재질문(재확인 포함), 배정 후 승인은 새 final-mode Tester와 baseline, N-3·N-4 문구. G1–G14, Task 9 추가. N-1 문구 정리 | 사용자 승인(F-1 v5 수정, F-2 정리안, Q-1 새 HEAD 재실행) |
+| v6 | 2026-12-06 | contract | 재확인 NF-1 반영: 만료 승인 재질문의 거절을 처리 경로로 인정, Undeterminable 출처 승인은 거절 시 (ii)/(iii) 재처분과 Full Auto에서도 사용자 질문, baseline 재사용은 기존 규칙. K1–K6, Task 10 추가 | 사용자 승인(거절도 처리 경로로 인정) |

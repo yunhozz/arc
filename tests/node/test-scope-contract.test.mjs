@@ -388,7 +388,7 @@ test('approved full regression runs within final mode', () => {
 });
 
 test('approved full regression keeps the renewed and post-assignment approval rules adjacent', () => {
-  const consecutiveRules = ['RP-979', 'RP-997', 'RP-998'].map(pinText).join(' ');
+  const consecutiveRules = ['RP-979', 'RP-997', 'RP-999', 'RP-998'].map(pinText).join(' ');
   for (const platform of platforms) {
     const paragraph = findParagraph(testScope(platform), '**Approved full regression**');
     assertPhrases(paragraph, [consecutiveRules], platform);
@@ -421,7 +421,10 @@ test('planning final verification excludes full regression by default', () => {
     assertOccursOnce(planning, pinText('RP-988'));
     assertOccursOnce(planning, pinText('RP-989'));
     const fullAuto = effectiveSection(platform, 'planning', '## Full Auto run mode');
-    assertOccursOnce(fullAuto, pinText('RP-992'));
+    const expectedRow = pinText('RP-992');
+    const matchingRows = planning.split('\n').filter(line => line === expectedRow);
+    assert.ok(fullAuto.split('\n').includes(expectedRow), platform);
+    assert.equal(matchingRows.length, 1, platform);
 
     const planner = renderPlatformProfile(platform, 'planner');
     for (const id of plannerRules) {

@@ -71,6 +71,7 @@ Orchestrator는 계획/spec의 사용자 관찰 가능 기준과 변경된 표�
 - (v5) final Tester의 범위는 둘 중 하나다: 승인 시 전체 회귀(관련 통합 테스트 포함), 거절 시 관련 통합 테스트. 재확인을 포함해 이후 final-mode Tester를 배정할 때마다, 기록된 승인이 HEAD 변경으로 만료되었으면 배정 전에 같은 규칙으로 다시 묻는다. 승인 시 그 Tester는 통합 실행이나 재확인 범위 대신 전체 회귀를 실행하고, 거절 시 통합 실행 또는 재확인 범위를 실행한다.
 - (v5) 이미 배정된 뒤 나온 승인(예: **Undeterminable scope** (i))은 새 `mode: final` Tester가 전체 회귀 범위로 실행하고, Full regression baseline을 그 Tester와 함께 배정한다(같은 base와 명령 세트로 끝난 baseline이 있으면 재사용).
 - (v5) shard: 현재 final-mode Tester는 자기 shard를 별도 follow-up 없이 final-mode 배정 안에서 다른 final-mode 검사와 함께 실행한다. shard만 실행하는 제한은 새 shard Tester에만 적용한다.
+- (v6) 만료된 승인을 다시 물었을 때 거절도 만료의 처리 경로다. 단 만료된 승인이 **Undeterminable scope** (i)에서 나왔다면 거절 시 그 항목은 다시 판정 불가가 되어 사용자가 (ii) 또는 (iii)을 고르고, 이 재질문은 Full Auto에서도 사용자에게 묻는다. 배정 후 승인의 baseline은 기존 재사용 규칙을 따른다.
 - 질문, 답, 검증된 HEAD는 canonical handoff record와 plan-level progress record에 남긴다.
 - Full Auto에서는 묻지 않고 "전체 회귀 안 함"으로 자동 결정해 기록한다(사용자 결정 Q1). 최종 보고에는 "full regression not run (Full Auto auto-decision)"을 적는다.
 
@@ -136,3 +137,4 @@ Orchestrator는 계획/spec의 사용자 관찰 가능 기준과 변경된 표�
 |---|---|---|---|
 | v3 | 2026-12-06 | D3 질문 시점을 final Tester 배정 전으로 변경. 승인 시 전체 회귀 명령 세트가 통합 실행·계약 테스트·재변경 파일 테스트를 대신하고 세트가 실행하지 않는 관련 테스트는 따로 실행. 거절 시 통합 실행만. follow-up 예외 폐지. AC-4, U2, A-2, R4, D4 문구 갱신 | 사용자 승인 |
 | v5 | 2026-12-06 | 최종 리뷰 F-1·F-2 반영: shard 단락의 follow-up 표현 제거, 만료된 승인의 재질문(재확인 포함), 배정 후 승인은 새 final-mode Tester와 baseline. AC-9 추가, A-2 문구 정리 | 사용자 승인(F-1 v5 수정, F-2 정리안) |
+| v6 | 2026-12-06 | 재확인 NF-1 반영: 재질문 거절을 만료 처리 경로로 인정, Undeterminable 출처 승인 예외(거절 시 (ii)/(iii) 재처분, Full Auto에서도 사용자 질문), baseline 재사용 기존 규칙 | 사용자 승인(거절도 처리 경로로 인정) |
