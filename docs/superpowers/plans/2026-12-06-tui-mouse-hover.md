@@ -452,10 +452,40 @@
 
 ---
 
+### Task T10: T8 문서 문장의 금지 표현 수정(v4)
+
+**배경:** final Tester(dispatch 9824e82e)의 전체 회귀에서 `tests/node/composite-instructions.test.mjs:229` `instruction facts match the runtime behavior …`가 새로 실패했다(격리 재실행에서도 재현). 이 테스트는 composite 지침에 `is recorded.` 표현이 있으면 실패한다(:232). T8이 `shared/skill/references/coordination-common.md` 3단계(:104)에 넣은 문장 `The final Reviewer correction loop counts only a Reviewer whose \`started\` event is recorded.`가 여기에 해당한다.
+
+**목표·범위:** 의미를 바꾸지 않고 그 한 문장만 바꾼다. 테스트의 금지 정규식은 바꾸지 않는다.
+- `shared/skill/references/coordination-common.md`: 위 문장을 `The final Reviewer correction loop counts only a Reviewer with a recorded \`started\` event.`로 교체. 다른 문장 불변.
+- `tests/node/fixtures/installed-layout-golden.json`: 설치본 `coordination-common.md` 해시만 실제 파일 해시로 갱신(T8 선례). runtime 모듈은 바뀌지 않으므로 `runtime-versions.test.mjs`의 `baselineHash`는 그대로.
+- `MANIFEST.sha256`: 생성 스크립트로 재생성.
+
+**Files:** `shared/skill/references/coordination-common.md`, `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+
+**선행:** T9(`MANIFEST.sha256`·golden 겹침)
+
+**계약 변경:** 없음(문서 문장 표현만).
+
+**단계:**
+- [ ] RED: `node --test tests/node/composite-instructions.test.mjs` 실패(:229) 확인
+- [ ] 문장 교체 → golden 해시 갱신 → `node scripts/update-manifest.mjs`
+- [ ] PASS: `node --test tests/node/composite-instructions.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/package-references.test.mjs tests/node/runtime-versions.test.mjs`
+- [ ] `node scripts/update-runtime-assets.mjs --check`, `npm run check:manifest` PASS
+
+**수용 기준:** 위 명령 PASS, diff는 Files 안, `coordination-common.md` 변경은 그 한 문장뿐, `composite-instructions.test.mjs` 무변경.
+
+**필수 검사(새 Tester):** 위 6개 파일, 두 검사, diff 범위.
+
+**커밋:** `fix(docs): Reviewer correction loop 안내 문장을 금지 표현 없이 다시 씀`
+
+---
+
 ## 의존 관계
 
 - 기능 의존: T3 ← T1, T2 / T4 ← T1, T3(v2: manifest 직렬화) / T6 ← T1, T4, T5 / T7 ← T3, T6. T4·T5는 hover task와 독립. T8·T9는 hover·스크롤 task 및 서로와 기능상 독립.
 - 실행 순서(파일·manifest가 겹쳐 순차): T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9. 어느 순서든 T5는 T6보다 먼저. T8·T9는 `MANIFEST.sha256`와 `update-runtime-assets` 실행이 겹쳐 직렬.
+- v4: T10 ← T9(`MANIFEST.sha256`·golden 겹침), T9 다음 순차.
 - 병렬 진행 없음.
 
 ## 최종 검증 (모든 task 수용 후)
@@ -469,6 +499,7 @@
 - T7: `tui-terminal`, `tui-terminal-pty`, `watch-cli`, `tui-package-consumer`, `tui-app-pty`
 - T8: `role-routing-dispatch`, `role-dispatch-policy`, `role-bridge-resume`, `dispatch-lease-v2`, `status-labels`, `runtime-assets`, `runtime-versions`, `rule-pins`, `instruction-language`, `package-references`
 - T9: `runtime-verification`, `runtime-acceptance`, `runtime-cooperative`, `runtime-assets`, `runtime-versions`, `rule-pins`, `instruction-language`, `package-references`
+- T10(v4): `composite-instructions`, `installed-layout-golden`, `rule-pins`, `instruction-language`, `package-references`, `runtime-versions`
 
 **계약·검사 스크립트:** `npm run check:manifest`, `node scripts/update-runtime-assets.mjs --check`, `npm run check:role-policy`(무변경 확인), `tests/node/manifest.test.mjs`, `package.test.mjs`, `installed-layout-golden.test.mjs`, `release-artifact.test.mjs`, `rule-pins.test.mjs`, `instruction-language.test.mjs`
 
@@ -532,3 +563,4 @@
 | v1 | 최초 계획(T1–T9: hover T1–T3·T6·T7, 스크롤 최적화 T4·T5, ARC 후속 조치 T8·T9), final 전체 회귀 승인 반영 | 승인 (사용자, 2026-12-06) |
 | v2 | T4 의존에 T3 추가(contract): T2 수락이 `MANIFEST.sha256` 겹침으로 "Index includes another task changes" hold. 실행 순서·기능·수용 기준 불변. 영향 task T3–T9 | 승인 (사용자, 2026-12-06) |
 | v3 | T8·T9 Files에 `runtime-versions.test.mjs`·`installed-layout-golden.json` 추가(runtime 해시 pin·설치 golden 관례 갱신), T8에 `role-bridge-resume.test.mjs` 추가와 기존 단언 2곳(role-bridge-resume :366, role-routing-dispatch :876)을 새 원인 code 포함으로 갱신(contract, decision 불변). 영향 task T8·T9 | 승인 (사용자, 2026-12-06) |
+| v4 | final 전체 회귀에서 `composite-instructions.test.mjs:229` 새 실패(T8 문서 문장의 `is recorded.`). 새 task T10으로 그 문장을 같은 의미의 `with a recorded \`started\` event`로 교체, 최종 검증 관련 테스트에 `composite-instructions` 추가(contract 아님, 문서 표현). 영향 task T10 | 승인 (사용자, 2026-12-06) |
