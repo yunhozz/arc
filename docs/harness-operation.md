@@ -192,9 +192,12 @@ Run `arc watch` in an interactive terminal. Claude and Codex sessions are suppor
 | Shown | Messages, SKILL and PLUGIN lines, dispatch records, and file changes. USER, AGENT and PROMPT messages are shown in full, with the role badge on its own line above the message when known. EDIT/CREATE/DELETE list all paths. Two or more paths are shown as `•` items, and a single path has no bullet. Other events use one line. |
 | Hidden | Tool/command outputs, skill definitions/args, MCP args/results; reasoning only verbose; incomplete secret masking applies to JSON too |
 | Read-only | No network or CLI except restricted Git discovery/listing; no writes |
-| Display | TTY/width wraps messages/file lists; in a TTY, a bottom status block shows the watched path, with `working…` below it while a turn is in progress; JSON v1 preserves message lines/absolute paths; other text capped at 1000 code points. During watch, Ctrl-L clears the screen and Ctrl-C or a stop signal exits 0. `working…` ends after interrupt or 5 minutes idle |
+| Display | Watch opens full-screen by default in a TTY. While scrolled up, the view stays in place and `Jump to bottom (click)` appears above the status block. Click it or press End to follow new events again. Watch prints up to the 5000 most recent events back to the terminal on exit. `--inline`, `--json`, non-TTY output, and `TERM=dumb` keep the scrolling output. TTY/width wraps messages and file lists. In a TTY, the bottom status block shows the watched path and shows `working…` below it during a turn, until interrupted or idle for 5 minutes. JSON v1 preserves message lines and absolute paths. Other text is capped at 1000 code points. |
+| Keys | In full-screen, scroll with the mouse wheel, ↑/↓, PgUp/PgDn, Home, and End. Ctrl-L clears the screen in a TTY and also clears the retained event history in full-screen. Ctrl-C or a stop signal exits watch with status 0. |
 | Startup and history | After platform selection, the startup summary shows the scope, branch, platforms, and keys. Events appear below. |
 | Shell detection | Git file lists and metadata infer edits, including possible external edits or duplicates. Ignored paths, unchanged fingerprints and non-Git roots are missed. Watch disables shell detection above 20,000 files or after three consecutive listing failures. Inferred JSON events carry `inferred:true`. |
+
+In TUI menus, click a menu row to select it and run its action, click a checklist row to toggle it, or click a diagram card in Configure to open it. Use the mouse wheel to scroll through the menus. To select terminal text, hold Shift (Option in iTerm2) while dragging.
 
 Watch attributes shell changes to the most recent eligible session in the worktree, including hidden sessions on unselected platforms. Overlapping sessions can lead to incorrect attribution.
 
@@ -209,12 +212,12 @@ app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
 ```
 
 ```text
-┌───────────────────────────────────────┐
-│ arc watch 0.5.0                       │
-│ Scope      ~/work/app (main)          │
-│ Platforms  CLAUDE · CODEX             │
-│ Keys       Ctrl-C stop · Ctrl-L clear │
-└───────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│ arc watch 0.5.0                                                          │
+│ Scope      ~/work/app (main)                                             │
+│ Platforms  CLAUDE · CODEX                                                │
+│ Keys       Ctrl-C stop · Ctrl-L clear · ↑↓ PgUp PgDn scroll · End bottom │
+└──────────────────────────────────────────────────────────────────────────┘
 11:58:00 CODEX  USER     Update the test guide.
 11:58:01 CODEX  SKILL    arc
 11:58:30 CODEX  EDIT     app/docs/testing.md
