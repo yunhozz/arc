@@ -224,7 +224,7 @@
 
 **Files:** `lib/watch/viewport.mjs`, `lib/watch/text-width.mjs`, `tests/node/watch-viewport.test.mjs`, `MANIFEST.sha256`
 
-**선행:** 없음(기능상 독립, 파일이 T1과 겹쳐 T1 뒤 순차).
+**선행:** T1, T3(v2: 기능상 독립이지만 `MANIFEST.sha256`을 T2·T3과 함께 재생성하므로 runtime 의존을 T3 뒤로 직렬화).
 
 **계약 변경:** `text-width.mjs` export 1개 추가. `frame()` 반환 형식·바이트 불변.
 
@@ -452,7 +452,7 @@
 
 ## 의존 관계
 
-- 기능 의존: T3 ← T1, T2 / T6 ← T1, T4, T5 / T7 ← T3, T6. T4·T5는 hover task와 독립. T8·T9는 hover·스크롤 task 및 서로와 기능상 독립.
+- 기능 의존: T3 ← T1, T2 / T4 ← T1, T3(v2: manifest 직렬화) / T6 ← T1, T4, T5 / T7 ← T3, T6. T4·T5는 hover task와 독립. T8·T9는 hover·스크롤 task 및 서로와 기능상 독립.
 - 실행 순서(파일·manifest가 겹쳐 순차): T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9. 어느 순서든 T5는 T6보다 먼저. T8·T9는 `MANIFEST.sha256`와 `update-runtime-assets` 실행이 겹쳐 직렬.
 - 병렬 진행 없음.
 
@@ -528,3 +528,4 @@
 | 버전 | 내용 | 승인 |
 |---|---|---|
 | v1 | 최초 계획(T1–T9: hover T1–T3·T6·T7, 스크롤 최적화 T4·T5, ARC 후속 조치 T8·T9), final 전체 회귀 승인 반영 | 승인 (사용자, 2026-12-06) |
+| v2 | T4 의존에 T3 추가(contract): T2 수락이 `MANIFEST.sha256` 겹침으로 "Index includes another task changes" hold. 실행 순서·기능·수용 기준 불변. 영향 task T3–T9 | 승인 (사용자, 2026-12-06) |

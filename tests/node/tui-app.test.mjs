@@ -870,9 +870,15 @@ function mouseTerminal(events,viewport={columns:100,rows:24},originRow=0){
   session.screens.push(screen);
   return {...renderScreen(screen,viewport),originRow};
  };
+ session.repaints=[];
+ session.repaint=screen=>{
+  session.repaints.push(screen);
+  return {...renderScreen(screen,viewport),originRow};
+ };
  return session;
 }
 const click=(row,col=2)=>({name:'click',row,col});
+const move=(row,col=2)=>({name:'move',row,col});
 const wheel=direction=>({name:'wheel',direction});
 
 test('clicking a menu row selects and returns it',async()=>{
@@ -992,4 +998,100 @@ test('renderBody column ranges pick the action under the clicked column; gaps ar
  const session=mouseTerminal([click(1,1),click(1,3),click(1,5),enter]);
  assert.equal(await createTuiInterface(session).menu('Menu',['One','Two'],{renderBody}),1);
  assert.equal(session.screens.length,3);
+});
+
+test('menu hover matches clicks on actions, Back, info and footer at either origin',async()=>{
+ const {createTuiInterface}=await load();
+ for(const origin of [0,-1])for(const [line,expected,highlight] of [[1,0,false],[4,1,true],[6,null,true],[9,0,false]]){
+  const row=line+origin;
+  const session=mouseTerminal([move(row),click(row),enter],undefined,origin);
+  assert.equal(await createTuiInterface(session).menu('Menu',['One','Two'],{info:['Info'],backRow:true}),expected);
+  assert.deepEqual(session.repaints.map(screen=>screen.hover),highlight?[{row:line}]:[]);
+  assert.equal(session.screens.length,highlight?1:2);
+ }
+});
+
+test('menu card hover shares click boundaries and highlights all mapped card lines',async()=>{
+ const {createTuiInterface}=await load();
+ const range={from:1,to:4,action:1};
+ const renderBody=()=>({rows:[' ABC',' DEF','Note','Too long'.repeat(20),'Plain'],selected:0,rowActions:[[range],[range],null,[range],1]});
+ const card={rows:[1,2],from:3,to:6};
+ for(const [row,col,expected,hover] of [[1,3,1,card],[2,5,1,card],[1,2,0],[1,6,0],[3,3,0],[4,3,0],[5,2,1,{row:5}]]){
+  const session=mouseTerminal([move(row,col),click(row,col),enter]);
+  assert.equal(await createTuiInterface(session).menu('Menu',['One','Two'],{renderBody}),expected);
+  assert.deepEqual(session.repaints.map(screen=>screen.hover),hover?[hover]:[]);
+ }
+});
+
+test('menu repaints only on hover changes and clears hover after key input',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([move(2),move(2,3),move(0),move(2),{name:'down'},enter]);
+ assert.equal(await createTuiInterface(session).menu('Menu',['One','Two']),1);
+ assert.deepEqual(session.repaints.map(screen=>screen.hover),[{row:2},undefined,{row:2}]);
+ assert.deepEqual(session.screens.map(screen=>screen.hover),[undefined,undefined]);
+});
+
+test('menu hover survives a tick and is resolved again once when the target moves',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([]);
+ const card=[{from:0,to:3,action:1}];
+ session.frameMs=80;
+ session.motion=true;
+ let reads=0,resolveEvent;
+ session.nextEvent=()=>{
+  ++reads;
+  if(reads===1)return Promise.resolve(move(2));
+  if(reads===2)return Promise.resolve(move(2,3));
+  return new Promise(resolve=>{resolveEvent=resolve;});
+ };
+ const result=createTuiInterface(session).menu('Menu',['One','Two'],{
+  onHorizontal(){},
+  renderBody:({frame})=>({
+   rows:['One','Two','End'],selected:0,rowActions:frame<3?[0,card,card]:[0,null,null],
+   rowKinds:frame>=2?[undefined,undefined,'cancel']:undefined,
+  }),
+ });
+ await new Promise(resolve=>setImmediate(resolve));
+ for(let i=0;i<3;i++){
+  t.mock.timers.tick(80);
+  await new Promise(resolve=>setImmediate(resolve));
+ }
+ resolveEvent(enter);
+ assert.equal(await result,0);
+ assert.equal(reads,3);
+ assert.equal(session.screens.length,1);
+ const both={rows:[2,3],from:2,to:5},shifted={rows:[2,4],from:2,to:5},none={rows:[],from:2,to:5};
+ assert.deepEqual(session.repaints.map(({frame,hover})=>[frame,hover]),[[0,both],[1,both],[2,both],[2,shifted],[3,none],[3,undefined]]);
+});
+
+test('menu hover preserves a click in the same terminal input chunk',async t=>{
+ const [{createTuiInterface},{createTerminalSession},{makeTerminal}]=await Promise.all([
+  load(),import('../../lib/tui/terminal.mjs'),import('./helpers/tui-terminal.mjs'),
+ ]);
+ const io=makeTerminal(),session=createTerminalSession({...io,env:{}});
+ t.after(()=>session.dispose());
+ const result=createTuiInterface(session).menu('Menu',['One','Two']);
+ io.send('\x1b[<35;3;3M\x1b[<0;3;3M');
+ await new Promise(resolve=>setImmediate(resolve));
+ io.send('\r');
+ assert.equal(await result,1);
+});
+
+test('text hover matches Save and Back clicks without changing the selection',async()=>{
+ const {createTuiInterface}=await load();
+ for(const [row,action,result] of [[3,2,'value'],[4,3,null]]){
+  const session=mouseTerminal([move(row),move(row,3),click(row),enter]);
+  assert.equal(await createTuiInterface(session).text('Input','value'),result);
+  assert.deepEqual(session.repaints.map(screen=>[screen.hover,screen.selected]),[[{row},2]]);
+  assert.deepEqual(session.screens.map(screen=>[screen.hover,screen.selected]),[[undefined,2],[undefined,action]]);
+ }
+});
+
+test('page mouse moves leave the current frame alone',async()=>{
+ const {createTuiInterface}=await load();
+ const session=mouseTerminal([move(1),move(2),enter]);
+ assert.equal(await createTuiInterface(session).page('Page',['One','Two']),true);
+ assert.equal(session.screens.length,1);
+ assert.equal(session.repaints.length,0);
 });
