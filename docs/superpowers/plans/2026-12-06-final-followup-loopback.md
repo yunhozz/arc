@@ -511,6 +511,22 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
 - S4가 바이트 그대로인지, 옛 문장이 4개 플랫폼 coordination 문서와 렌더 결과에 없는지 확인합니다.
 - manifest, golden, `renderingBaseline` diff 범위를 확인합니다.
 
+### Task 4: cooperative 런타임 해시 pin 갱신 (v3, final Tester 실패 수정)
+
+**배경:** final-mode Tester의 전체 회귀(dispatch `ab4d5209`, HEAD `2c923625`)에서 `tests/node/runtime-versions.test.mjs` 3개가 실패했습니다. 이 테스트는 `COOPERATIVE_RUNTIME_MODULES` 바이트의 해시를 `baselineHash`로 고정합니다. T2(`verification.mjs`, `acceptance.mjs`, `cooperative-schema.mjs`)와 T3(`role-routing.mjs`, `tool-access.mjs`)가 해시 입력 모듈을 바꿨는데, 계획의 T2·T3 관련 테스트 목록에 이 파일이 없어 pin이 갱신되지 않았습니다. 이전 런타임 변경 커밋(`0c443eac` 등)도 같은 pin을 함께 갱신했습니다.
+
+**Files:** Modify `tests/node/runtime-versions.test.mjs` 한 줄만 바꿉니다.
+
+- [ ] **Step 1:** `baselineHash`를 `sha256:b1de73c07f76c776e7cb05b7b11cc893274d5ec9d020c66da0c69833d01302df`로 바꿉니다. 이 값은 HEAD `2c923625`의 `lib/runtime/`와 `shared/skill/runtime/`에서 관찰한 값입니다. `historicalRuntimeHash`, `previousRuntimeHash`, `cooperative-9`, 모듈 목록은 바꾸지 않습니다. 런타임 소스, manifest, golden도 바꾸지 않습니다.
+- [ ] **Step 2 (GREEN):** `node --test --test-reporter=tap tests/node/runtime-versions.test.mjs` → PASS
+- [ ] **Step 3: Commit**(Orchestrator 수락 후, 계획 v3 동반): `test(runtime): T2·T3 런타임 변경에 맞춰 cooperative 런타임 해시 pin 갱신`
+
+**Acceptance:** `runtime-versions.test.mjs` 전체 통과, diff가 `baselineHash` 한 줄로 한정됨
+
+**Tester(fresh, `mode: task`, loopback 명시 요청):** `runtime-versions.test.mjs`를 실행하고, 기대 해시가 두 런타임 디렉터리의 실제 해시와 같은지와 diff 범위를 확인합니다.
+
+**final 재확인:** T4 커밋 뒤 fresh `mode: final` Tester가 실패했던 `runtime-versions.test.mjs`를 다시 실행합니다. 전체 회귀의 나머지 결과(실패 3개 외 전부 통과)는 T4가 테스트 파일 한 줄만 바꾸므로 그대로 유지합니다.
+
 ---
 
 ## Review Focus
@@ -624,6 +640,7 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
 | T1 | | | | |
 | T2 | | | | |
 | T3 | | | | |
+| T4 | | | | |
 
 ## 개정 이력
 
@@ -631,3 +648,4 @@ node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/
 |---|---|---|---|---|
 | v1 | 2026-12-06 | — | 최초 작성(Planner 초안). Orchestrator 검토: 설계 4절의 `composite-instructions.test.mjs`는 coordination 퇴역 검사 추가 용도로만 변경(P2), `command.mjs`는 변경 없음(P7), `test-scope-contract.test.mjs`는 변경으로 확정 | 사용자 승인 2026-12-06 |
 | v2 | 2026-12-06 | 기계적 범위 보완(T2 Implementer 보고) | `lib/runtime` 변경 시 설치용 사본 `shared/skill/runtime/*.mjs`를 `node scripts/update-runtime-assets.mjs`로 생성해야 함(`publishCompositeFiles` 해시 검사). T2·T3 allowedPaths와 Step 5에 생성 사본 추가, POLICY_SET과 최종 검증 3에 `update-runtime-assets.mjs --check` 추가. 산출물 의미 변경 없음 | 사용자 승인 2026-12-06 |
+| v3 | 2026-12-06 | final Tester 실패 수정 | 전체 회귀에서 `runtime-versions.test.mjs` 해시 pin 실패 3개(T2·T3 관련 테스트 목록 누락). Task 4(`baselineHash` 한 줄 갱신)와 final 재확인 추가. 동작 확인 B는 사용자 선택에 따라 Orchestrator가 호스트에서 실행 | 사용자 승인 2026-12-06 |
