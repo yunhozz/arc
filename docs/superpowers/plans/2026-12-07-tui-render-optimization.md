@@ -102,6 +102,12 @@
 
 **필수 검사(Tester task 모드):** 위 두 명령의 실행 결과와 출력 원문, 하네스 입력 묶음 목록이 설계 항목을 모두 포함하는지 확인한 결과, `git status --short`.
 
+**진행 기록 (2026-12-07):**
+- 하네스: `compare.mjs`, `bench.mjs`, `inputs.mjs`, `baseline/`(`1a5e2f59`의 `lib/`와 `vendor/` 추출; `lib/models/config.mjs`가 `vendor/toml`을 import하므로 `vendor/`도 필요).
+- `compare.mjs`: 불일치 0, 자체 점검 통과. 비교 건수 `renderScreen` 1,350 / `formatLine` 61,480 / `diagramRows` 1,288 / `cellWidth` 65,542 / `wrapDetailRow` 64 / `wrapDetailRows` 16.
+- `bench.mjs` 기준값(100×30 truecolor, 예열 200 + 2,000 tick, Tester 실행): A wordmark 메뉴 0.2083 ms/tick·2264.50 bytes/tick, B setup 도식 0.2527 ms/tick·3123.61 bytes/tick.
+- 이 진행 기록이 T0의 커밋 대상이다(하네스는 git 무시 대상이라 커밋하지 않음).
+
 ---
 
 ### Task T1: 항목 3, 줄 단위 중복 제거 (`render.mjs`, `terminal.mjs:88`)
