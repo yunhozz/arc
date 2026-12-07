@@ -1,6 +1,6 @@
 # bridge 툴체인 접근 spec (호스트 캐시 읽기 재사용 + scratch 쓰기)
 
-- 상태: v0.1 초안 (Architect 첫 초안, 승인 전)
+- 상태: v0.2 (v0.1 승인 후 M1 측정 결과 반영 개정, 승인 대기)
 - workflow: `tester-toolchain-access`
 - 대상: `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/bridge-toolchain-access`, base `4d9135385ace0dabd99acbe3c923571bc7e3ecb0`
 - 경로·깊이·위험: Architectural, Architectural plan, high
@@ -127,7 +127,8 @@
 
 ### 4.3 preset의 network 요구
 - `TOOL_ENV_PRESET_NETWORK = {gradle: 'loopback'}`. Gradle daemon과 클라이언트가 loopback으로 통신하기 때문이다(S1).
-- 검증 단계는 network를 자동으로 올리지 않는다. `gradle` + `network:null` 요청도 유효하다. 이 경우 daemon이 동작하는지는 G1c에서 측정한다.
+- 검증 단계는 network를 자동으로 올리지 않는다. `gradle` + `network:null` 요청도 유효하다.
+- G1c 결과(2026-12-08, Codex 0.174.0): `gradle` + `network:null`(sandbox mode + 무력화)은 daemon 켬·`--no-daemon` 모두 `java.net.SocketException: Operation not permitted`로 실패한다. Gradle은 `--no-daemon`에서도 loopback이 필요하다. 이 조합은 유효한 요청으로 남기되 조건 문구에 적고, 제안(4.7)이 loopback을 올린다.
 - 제안(4.7)만 network를 `null`에서 `loopback`으로 올린다.
 
 ### 4.4 scratch 준비 (shim) 계약
@@ -183,8 +184,8 @@
 | `env.deno` | unmeasured → G7 | unmeasured → G7 | unmeasured | held | – |
 
 - `env.gradle`의 Codex 조건 문구(영문, 코드에 둠):
-  "host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; the Gradle daemon needs network loopback; scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (effect unmeasured, G1b)".
-  G1b 결과에 따라 마지막 괄호를 고친다.
+  "host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)".
+  v0.2: G1b·G1c 결과로 고친 문구다. Claude `env.gradle`도 같은 문구를 쓴다(G1).
 - 구현이 끝났을 때 Codex·Claude 열에 `unmeasured`가 남으면 안 된다(U6, AC12).
   - 값을 바꿀 때는 기존 주석 형식(`// <CLI 버전>, <날짜>, <측정 ID>`)으로 근거를 남긴다.
   - 호스트에 툴체인이 없어 측정하지 못하면 `held`로 두고 주석에 "toolchain not installed"를 적는다.
@@ -273,6 +274,13 @@
   - Grok: 사용자 config의 `sandbox*` 테이블(grok-sandbox.mjs:34-36 판정 재사용).
   - Gemini: 사용자 sandbox 프로필 선택(`SEATBELT_PROFILE` env, 사용자 settings의 sandbox 항목).
   - 정확한 키 목록은 G8 결과로 이 spec에 적은 뒤 구현한다.
+- G8 결과(2026-12-08, v0.2):
+  - Codex(G8-codex): 무력화 인자로 사용자 `writable_roots=["~/.gradle"]`·`network_access=true`가 무효가 됨을 확인했다(worktree·`<S>` 쓰기 성공, `~/.gradle` 쓰기 거부, 외부 DNS 거부). 4.10 Codex 계약 유지.
+  - Claude·Grok·Gemini: 모두 **측정 불가**. Claude는 임시 `CLAUDE_CONFIG_DIR`에서 로그인 정보가 따라오지 않고(Not logged in), Grok·Gemini는 사용자 실제 config를 바꿔야만 측정할 수 있다. 측정 시점 사용자 설정에는 세 플랫폼 모두 해당 키가 없다. D-U7에 따라 "넓힘"과 같이 처리한다(키가 실제로 있을 때만 보류).
+- G8 키 목록(v0.2 확정):
+  - Claude(`~/.claude/settings.json`, Claude CLI home `settings.json`): `sandbox.enabled`(값 `false`), `sandbox.filesystem.allowWrite`, `sandbox.network` 아래 모든 키, `sandbox.excludedCommands`, `sandbox.allowUnsandboxedCommands`(값 `true`). `sandbox.filesystem.denyRead` 같은 좁히는 키는 제외한다.
+  - Grok(사용자 config): `isGrokSecurityPath`(grok-sandbox.mjs:34-36)가 참인 경로 가운데 첫 segment가 `sandbox*`인 키 전부.
+  - Gemini: env `SEATBELT_PROFILE` 또는 `GEMINI_SANDBOX`가 설정되어 있음, 또는 사용자 `~/.gemini/settings.json`에 `sandbox` 키가 있음.
 - 결과: 어느 기기에서든 Implementer와 Tester의 범위는 ARC `toolAccess`로만 정해진다. 지금까지 사용자 `writable_roots`나 `network_access`에 기대던 Codex Implementer 작업은 preset을 요청해야 한다(9절 R2).
 
 ## 5. 툴체인 표
@@ -348,6 +356,25 @@
 | G8-claude | Claude 사용자 수준 settings | 사용자 실제 설정을 바꾸지 않는 방법(임시 config dir 등)으로 사용자 settings `sandbox.filesystem.allowWrite`·`sandbox.network.*`이 ARC `--settings`, `--safe-mode`와 합쳐지는지 확인 | 합쳐짐 여부와 넓히는 키 목록 | 4.10 결과 표 |
 | G8-grok | Grok 사용자 config | 사용자 `sandbox*` 설정이 ARC custom profile(`extends="workspace"`)의 쓰기·네트워크를 넓히는지 | 같음 | 4.10 결과 표 |
 | G8-gemini | Gemini 사용자 sandbox 프로필 | 사용자 프로필 선택이 `--sandbox` 범위를 넓히는지 | 같음 | 4.10 결과 표 |
+
+### 7.1 M1 측정 결과 (v0.2, 2026-12-08, Darwin 27.2.0, codex-cli 0.174.0, claude 2.1.337)
+호스트 무변경은 모든 항목에서 대상 디렉터리 스냅샷(파일 목록·mtime·크기) 차이 0건이었다.
+
+| ID | 결과 | gate (codex / claude) | 조건 문구 요지 |
+|---|---|---|---|
+| AC2 | Codex `arc_tester` profile+loopback+`gradle`, `./gradlew test --offline` daemon 켬·끔 모두 BUILD SUCCESSFUL, plain·loopback PASSED | – | – |
+| G1 | Claude 같은 조건, daemon 켬·끔 성공(2 tests, 0 failures) | conditional / conditional | 4.6 `env.gradle` 문구 |
+| G1b | scratch `gradle.properties` 있음·없음 모두 성공. 없으면 FSEvents 경고. Kotlin Gradle plugin이 호스트 캐시에 없어 Kotlin 빌드 미측정(OJ2, 설치 안 함) | 키 유지, spec 개정 없음 | 4.6 괄호 갱신 |
+| G1c | `arc_implementer` loopback 성공(AC3). `network:null`은 daemon 켬·끔 모두 SocketException 실패 | – | 4.3·4.6 갱신 |
+| G2 | 측정 호스트 Maven 캐시가 플러그인 jar를 갖추지 못해 sandbox 밖 기준 실행도 오프라인 실패. 호스트 mvnw 배포판은 only-script 형식(`dists/apache-maven-<v>/<hash>/`)이라 현재 shim(`-bin` 형식)이 다루지 않음 | held / held | "not verified: measurement host Maven cache incomplete; mvnw only-script layout not mirrored" |
+| G3 | go 미설치 | held / held | "toolchain not installed" |
+| G4 | `cargo test --offline`(anyhow 1.0.104 캐시) Codex·Claude 성공 | conditional / conditional | "crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied" |
+| G5 | dotnet 미설치 | held / held | "toolchain not installed" |
+| G6 | `bundle exec rake test`(minitest 5.20.0) Codex·Claude 성공 | conditional / conditional | "gems must already be installed on the host (bundle install is host-only)" |
+| G7 | deno 미설치 | held / held | "toolchain not installed" |
+| G8 | 4.10 G8 결과 참고 | – | – |
+
+- G2 shim: 성공 분기가 없으므로 maven shim은 제거하지 않고 둔다(무해). only-script 형식 지원은 12절 후속으로 둔다.
 
 ## 8. 수용 기준
 1. 이 spec 1.3에 원인과 S0·S1 근거가 버전·날짜와 함께 기록되어 있다.
@@ -495,3 +522,4 @@
 ## 개정 이력
 - v0.1 (2026-12-07): Architect 첫 초안.
 - v0.1 (2026-12-07, 승인 전 Orchestrator 검토, OD1 결정 반영 포함): workflow ID를 실제 값 `tester-toolchain-access`로 고침, `command.mjs` 출력 근거 추가, 15.3 builder check 기록 추가.
+- v0.2 (2026-12-08, Orchestrator, C2): M1 측정 결과 반영. 4.3 G1c 결과, 4.6 `env.gradle` 조건 문구(G1b·G1c), 4.10 G8 결과와 키 목록, 7.1 측정 결과 표 추가.

@@ -705,17 +705,31 @@
 
 | ID | CLI·버전 | 날짜 | 결과 | gate 값 | 조건 문구 | 근거·비고 |
 |---|---|---|---|---|---|---|
+| AC2 | codex-cli 0.174.0 | 2026-12-08 | daemon 켬·끔 BUILD SUCCESSFUL, plain·loopback PASSED, 호스트 무변경 | – | – | `codex sandbox` + branch `buildCodexArgs`·`prepareToolchainScratch` |
+| G1 | claude 2.1.337 | 2026-12-08 | daemon 켬·끔 성공(2 tests, 0 failures), 호스트 무변경 | claude conditional | spec 4.6 `env.gradle` 문구 | `claude -p --safe-mode --settings` |
+| G1b | codex-cli 0.174.0 / claude 2.1.337 | 2026-12-08 | properties 있음·없음 모두 성공, 없으면 FSEvents 경고. Kotlin 미측정(플러그인 캐시 없음) | 키 유지 | 괄호: "vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b" | spec 개정 없음 |
+| G1c | codex-cli 0.174.0 | 2026-12-08 | loopback 성공(AC3). null은 daemon 켬·끔 모두 SocketException 실패 | – | "Gradle needs network loopback, also with --no-daemon (G1c)" | spec 4.3 개정(C2) |
+| G2 | codex-cli 0.174.0 | 2026-12-08 | sandbox 밖 기준 실행도 오프라인 실패(호스트 Maven 캐시 불완전). mvnw only-script 형식 미지원 | codex held / claude held | "not verified: measurement host Maven cache incomplete; mvnw only-script layout not mirrored" | maven shim 유지 |
+| G3 | – | 2026-12-08 | go 미설치 | held / held | "toolchain not installed" | OJ2 |
+| G4 | codex-cli 0.174.0 / claude 2.1.337 | 2026-12-08 | `cargo test --offline` 2 passed, 호스트 무변경 | conditional / conditional | "crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied" | |
+| G5 | – | 2026-12-08 | dotnet 미설치 | held / held | "toolchain not installed" | OJ2 |
+| G6 | codex-cli 0.174.0 / claude 2.1.337 | 2026-12-08 | `bundle exec rake test` 2 runs 0 failures, 호스트 무변경 | conditional / conditional | "gems must already be installed on the host (bundle install is host-only)" | |
+| G7 | – | 2026-12-08 | deno 미설치 | held / held | "toolchain not installed" | OJ2 |
+| G8-codex | codex-cli 0.174.0 | 2026-12-08 | worktree·`<S>` 쓰기 성공, 사용자 writable_roots `~/.gradle` 쓰기 거부, 외부 DNS 거부 | 통과 | – | 4.10 Codex 계약 유지 |
+| G8-claude | claude 2.1.337 | 2026-12-08 | 측정 불가(임시 CLAUDE_CONFIG_DIR에서 Not logged in). 사용자 설정에 sandbox 키 없음 | 측정 불가 → T7 | spec 4.10 키 목록 | D-U7 |
+| G8-grok | grok 1.0.104 | 2026-12-08 | 측정 불가(사용자 config 변경 필요). sandbox 키 없음 | 측정 불가 → T7 | spec 4.10 키 목록 | D-U7 |
+| G8-gemini | gemini 0.72.0 | 2026-12-08 | 측정 불가(사용자 config 변경 필요). sandbox 설정 없음 | 측정 불가 → T7 | spec 4.10 키 목록 | D-U7 |
 
 ## 진행 기록
 
 | task | 상태 | Implementer | Tester | 커밋 | 비고 |
 |---|---|---|---|---|---|
-| T1 | 대기 | | | | |
-| T2 | 대기 | | | | |
-| T3 | 대기 | | | | |
-| T4 | 대기 | | | | |
-| T5 | 대기 | | | | |
-| M1 | 대기 | (Orchestrator) | – | 없음 | |
+| T1 | 완료 | e7e589f9 | 252ed489 | 828c234c | |
+| T2 | 완료 | 188f101d (T2–T5 묶음, 사용자 결정) | d8b9767a | 58140879 | |
+| T3 | 완료 | 188f101d | d8b9767a | 58140879 | |
+| T4 | 완료 | 188f101d | d8b9767a | 58140879 | |
+| T5 | 완료 | 188f101d | d8b9767a | 58140879 | |
+| M1 | 완료 | (Orchestrator) | – | 없음 | spec v0.2 개정 필요(C2: G1c, G8 키 목록) |
 | T6 | hold(M1) | | | | |
 | T7 | hold(M1 G8, C2) | | | | |
 | T8 | hold(T6, T7) | | | | |
