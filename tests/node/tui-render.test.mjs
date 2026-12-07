@@ -782,3 +782,35 @@ test('hover ignores target rows outside the visible frame',()=>{
  assert.deepEqual(api.renderScreen({...screen,hover:{row:2}}),original);
  assert.deepEqual(api.renderScreen({...screen,hover:{row:-1,rows:[-1,2]}}),original);
 });
+
+test('adjacent row spans with equal color contents merge regardless of array identity',()=>{
+ const renderRuns=(firstColor,secondColor)=>{
+  const rowSpans=[[{from:0,to:1,role:'x',fg:firstColor},{from:1,to:2,role:'x',fg:secondColor}]];
+  const result=api.renderScreen({title:'T',rows:['ab'],rowSpans,showSelection:false});
+  return result.styles.find(style=>style.line===1)?.runs;
+ };
+ assert.deepEqual(renderRuns([1,2,3],[1,2,3]),[{from:2,to:4,role:'x',fg:[1,2,3]}]);
+ assert.deepEqual(renderRuns([1,2,3],[1,2,4]),[
+  {from:2,to:3,role:'x',fg:[1,2,3]},
+  {from:3,to:4,role:'x',fg:[1,2,4]},
+ ]);
+ assert.deepEqual(renderRuns(undefined,[1,2,3]),[
+  {from:2,to:3,role:'x'},
+  {from:3,to:4,role:'x',fg:[1,2,3]},
+ ]);
+});
+
+test('selected and full-row hover padding extend the styled length',()=>{
+ const screen={title:'T',rows:['한😀'],compactFooter:true};
+ const selected=api.renderScreen({...screen,selected:0});
+ const hovered=api.renderScreen({...screen,hover:{row:1}});
+ for(const [result,role,from] of [[selected,'selectedPad',4],[hovered,'hover',0]]){
+  const [,line]=result.text.split('\n');
+  const unpaddedLength=[...line.trimEnd()].length;
+  const paddedLength=[...line].length;
+  assert.ok(paddedLength>unpaddedLength);
+  const run=result.styles.find(style=>style.line===1)?.runs.find(run=>run.role===role);
+  assert.equal(run?.from,from);
+  assert.equal(run?.to,paddedLength);
+ }
+});
