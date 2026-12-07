@@ -77,12 +77,18 @@ const file = path => ({path, kind: 'file'});
 const externalReads = [
   dir('~/.ssh'), dir('~/.aws'), dir('~/.config/gh'), dir('~/.config/gcloud'), file('~/.npmrc'),
   file('~/.netrc'), dir('~/.docker'), dir('~/.kube'), dir('~/.gnupg'), file('~/.gitconfig'), dir('<cli-homes>'),
+  file('~/.gradle/gradle.properties'), file('~/.m2/settings.xml'), file('~/.m2/settings-security.xml'),
+  file('~/.cargo/credentials.toml'), file('~/.cargo/credentials'), file('~/.nuget/NuGet/NuGet.Config'),
+  file('~/.gem/credentials'), file('~/.bundle/config'),
 ];
 export const FORBIDDEN = deepFreeze({
   write: [
     dir('<wt>/.git'), dir('<wt>/.codex'), ...externalReads,
     file('~/.zshrc'), file('~/.zprofile'), file('~/.zshenv'), file('~/.bashrc'), file('~/.bash_profile'), file('~/.profile'),
     dir('~/Library/LaunchAgents'), dir('~/Library/Keychains'),
+    dir('~/.gradle/init.d'), dir('~/.cargo/bin'), dir('~/.rustup'), dir('~/.sbt'), dir('~/.nuget/NuGet'),
+    file('~/.gradle/init.gradle'), file('~/.gradle/init.gradle.kts'), file('~/.mavenrc'),
+    file('~/.cargo/config.toml'), file('~/.gemrc'),
   ],
   sockets: ['/var/run/docker.sock', '~/.docker', '~/.colima', '$SSH_AUTH_SOCK', '~/.gnupg'],
   readWhenExternal: externalReads,
@@ -269,6 +275,44 @@ function gateFor(mechanism, platform, overrides) {
   return overrides == null ? TOOL_ACCESS_ADAPTERS[platform]?.gates?.[mechanism] : overrides[mechanism]?.[platform];
 }
 
+export const TOOL_ENV_PRESET_MARKERS = Object.freeze({
+  gradle: new Set(['gradlew', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts']),
+  maven: new Set(['pom.xml', 'mvnw']),
+  go: new Set(['go.mod']),
+  cargo: new Set(['Cargo.toml']),
+  dotnet: Object.freeze(['.csproj', '.fsproj', '.sln']),
+  bundler: new Set(['Gemfile']),
+  deno: new Set(['deno.json', 'deno.jsonc']),
+});
+
+export function markerPreset(name) {
+  for (const [preset, markers] of Object.entries(TOOL_ENV_PRESET_MARKERS)) {
+    if (markers instanceof Set ? markers.has(name) : markers.some(suffix => name.endsWith(suffix))) return preset;
+  }
+  return null;
+}
+
+export function suggestToolAccess({platform, baseAccess, markers, policy}) {
+  const access = baseAccess ?? {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []};
+  const missingEnvPresets = [], unavailable = [];
+  const presets = [...new Set(markers.map(({envPreset}) => envPreset))].sort();
+  for (const envPreset of presets) {
+    if (access.envPresets.includes(envPreset)) continue;
+    const gate = gateFor(`env.${envPreset}`, platform, policy?.toolAccessGates) ?? 'unmeasured';
+    if (gate === 'pass' || gate === 'conditional') missingEnvPresets.push(envPreset);
+    else unavailable.push({envPreset, gate});
+  }
+  if (!missingEnvPresets.length && !unavailable.length) return null;
+  const network = access.network ?? missingEnvPresets.map(preset => TOOL_ENV_PRESET_NETWORK[preset]).find(Boolean) ?? null;
+  const toolAccess = missingEnvPresets.length
+    ? {...access, network, envPresets: [...access.envPresets, ...missingEnvPresets].sort()}
+    : null;
+  return {
+    markers: [...markers].sort((left, right) => left.path.localeCompare(right.path)),
+    missingEnvPresets, toolAccess, unavailable,
+  };
+}
+
 const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
 const internalDomain = /\.(?:localhost|local|internal|home\.arpa)$/;
 export const isValidDomain = name => typeof name === 'string' && domainPattern.test(name) && !internalDomain.test(name);
@@ -426,6 +470,35 @@ export function protectedWriteOverlap(forbidden, directory) {
   return forbidden.write.some(({path: filename}) => containsPath(filename, directory) || containsPath(directory, filename));
 }
 
+export async function validateToolPaths(toolPaths, {forbidden, hostPaths, userHome, homes, io = fsp}) {
+  const violations = [];
+  const protectedPaths = {write: [...forbidden.write, ...forbidden.readWhenExternal]};
+  const configOrExecutable = /^(?:init\.d$|bin$|wrapper$|.*\.properties$|config|settings|credentials)/;
+  for (const [id, value] of Object.entries(toolPaths)) {
+    if (typeof value !== 'string' || !path.isAbsolute(value) || path.resolve(value) !== value || containsPath(value, userHome)) {
+      violations.push({id, rule: 4});
+      continue;
+    }
+    const roots = Object.values(hostPaths).filter(root => containsPath(root, value));
+    if (roots.length === 0 || roots.includes(value)) violations.push({id, rule: 1});
+    else if (Object.values(homes).some(home => containsPath(home, value) || containsPath(value, home))) {
+      violations.push({id, rule: 4});
+    }
+    else if (protectedWriteOverlap(protectedPaths, value)) violations.push({id, rule: 2});
+    else if (roots.some(root => configOrExecutable.test(path.relative(root, value).split(path.sep)[0]))) {
+      violations.push({id, rule: 3});
+    } else {
+      try {
+        if (await io.realpath(value) === value && (await io.lstat(value)).isDirectory()) continue;
+      } catch {
+        // An unverified path cannot be registered.
+      }
+      violations.push({id, rule: 4});
+    }
+  }
+  return violations;
+}
+
 export function buildToolContext({platform, role, dispatchId, toolAccess, uid, userHome, homes, env, envNames = [], worktree, gitDir, gitCommonDir, policy}) {
   const grants = effectiveGrants(platform, role, toolAccess ?? null);
   if (grants === null) return null;
@@ -487,6 +560,96 @@ export async function createScratch({scratch, parent, uid, artifactDir = path.di
     if (identity) await removeScratch(scratch, {identity, artifactDir, fallbackDir, quarantineKey});
     throw Object.assign(error, {reasonCode: error.reasonCode ?? 'execution_failed'});
   }
+}
+
+export const TOOLCHAIN_SHIM_LIMIT = 64;
+
+const wrapperShims = [
+  {preset: 'gradle', hostId: 'gradle', name: /^gradle-[A-Za-z0-9.+-]+-(bin|all)$/, dist: /^gradle-[A-Za-z0-9.+-]+$/, needsMarker: true},
+  {preset: 'maven', hostId: 'm2', name: /^apache-maven-[A-Za-z0-9.+-]+-bin$/, dist: /^apache-maven-[A-Za-z0-9.+-]+$/, needsMarker: false},
+];
+
+async function shimDirectory(io, filename, root) {
+  try {
+    if (!(await io.lstat(filename)).isDirectory()) return null;
+    const resolved = await io.realpath(filename);
+    return resolved === filename && containsPath(root, resolved) ? resolved : null;
+  } catch {
+    return null;
+  }
+}
+
+async function shimDirectoryNames(io, filename, root) {
+  if (!await shimDirectory(io, filename, root)) return [];
+  try { return (await io.readdir(filename)).sort(); } catch { return []; }
+}
+
+async function shimMarkerExists(io, filename) {
+  try { return (await io.lstat(filename)).isFile(); } catch { return false; }
+}
+
+async function mirrorWrapperDists({shim, root, cache, io}) {
+  const created = [];
+  if (!root || !await shimDirectory(io, root, root)) return created;
+  const wrapper = path.join(root, 'wrapper');
+  if (!await shimDirectory(io, wrapper, root)) return created;
+  const dists = path.join(wrapper, 'dists');
+  for (const name of await shimDirectoryNames(io, dists, root)) {
+    if (!shim.name.test(name)) continue;
+    const named = path.join(dists, name);
+    for (const hash of await shimDirectoryNames(io, named, root)) {
+      if (!/^[a-z0-9]+$/.test(hash)) continue;
+      const hashed = path.join(named, hash);
+      const entries = await shimDirectoryNames(io, hashed, root);
+      const marker = name + '.zip.ok';
+      if (shim.needsMarker && !await shimMarkerExists(io, path.join(hashed, marker))) continue;
+      const relative = path.join('wrapper', 'dists', name, hash);
+      const destination = path.join(cache, relative);
+      let prepared = false;
+      for (const dist of entries) {
+        if (!shim.dist.test(dist)) continue;
+        const target = await shimDirectory(io, path.join(hashed, dist), root);
+        if (!target) continue;
+        if (!prepared) {
+          await io.mkdir(destination, {recursive: true, mode: 0o700});
+          if (shim.needsMarker) await io.writeFile(path.join(destination, marker), '', {mode: 0o600, flag: 'wx'});
+          prepared = true;
+        }
+        await io.symlink(target, path.join(destination, dist), 'dir');
+        created.push(path.join(relative, dist));
+        if (created.length === TOOLCHAIN_SHIM_LIMIT) return created;
+      }
+    }
+  }
+  return created;
+}
+
+export async function prepareToolchainScratch({scratch, grants, hostPaths, io = fsp}) {
+  const created = [];
+  for (const shim of wrapperShims) {
+    if (!grants.envPresets.includes(shim.preset)) continue;
+    const relative = path.join('cache', shim.preset);
+    const cache = path.join(scratch, relative);
+    const mirrored = await mirrorWrapperDists({shim, root: hostPaths[shim.hostId], cache, io});
+    created.push(...mirrored.map(filename => path.join(relative, filename)));
+    if (shim.preset === 'gradle') {
+      await io.mkdir(cache, {recursive: true, mode: 0o700});
+      await io.writeFile(path.join(cache, 'gradle.properties'),
+        'org.gradle.vfs.watch=false\nkotlin.compiler.execution.strategy=in-process\n', {mode: 0o600, flag: 'wx'});
+    }
+  }
+  if (grants.envPresets.includes('cargo') && hostPaths.cargo && await shimDirectory(io, hostPaths.cargo, hostPaths.cargo)) {
+    const relative = path.join('cache', 'cargo');
+    const cache = path.join(scratch, relative);
+    for (const name of ['registry', 'git']) {
+      const target = await shimDirectory(io, path.join(hostPaths.cargo, name), hostPaths.cargo);
+      if (!target) continue;
+      await io.mkdir(cache, {recursive: true, mode: 0o700});
+      await io.symlink(target, path.join(cache, name), 'dir');
+      created.push(path.join(relative, name));
+    }
+  }
+  return {created: created.sort()};
 }
 
 function verifyQuarantineRoot(stat) {

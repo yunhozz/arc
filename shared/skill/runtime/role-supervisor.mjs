@@ -17,7 +17,7 @@ import {resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
 import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS} from './role-bridge-args.mjs';
 import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, evaluateClaudeInit, evaluateCodexContext, readClaudeTranscriptEffort, readCodexTurnContext, classifyFailure, snapshotWorktree, snapshotControlFiles, observeHeadAdvance, detectViolations, toleratedRecord, allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {getPlatform, routingProfileFile} from './platform-registry.mjs';
-import {buildToolContext, collectEvidence, createScratch, hasRetainedCleanup, removeScratch, toolAccessPreflight, toolAccessReasons, TOOL_ACCESS_ADAPTERS} from './tool-access.mjs';
+import {buildToolContext, collectEvidence, createScratch, hasRetainedCleanup, prepareToolchainScratch, removeScratch, toolAccessPreflight, toolAccessReasons, TOOL_ACCESS_ADAPTERS} from './tool-access.mjs';
 import {hostDirFor, startHostService, writeServicesFile} from './host-service.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -517,7 +517,7 @@ export async function runSupervisor(options) {
   const eventsMax = options.eventsMaxBytes ?? policy.eventsMaxBytes, codexWaitMs = options.codexWaitMs ?? 10000;
   const lockRetryMs = options.lockRetryMs ?? policy.lockRetryMs, lockDeadlineMs = options.lockDeadlineMs ?? 30000;
   const startedAt = new Date().toISOString();
-  const scratchIo = {create: createScratch, collect: collectEvidence, remove: removeScratch, ...options.scratchIo};
+  const scratchIo = {create: createScratch, collect: collectEvidence, remove: removeScratch, prepare: prepareToolchainScratch, ...options.scratchIo};
   const hostServiceIo = options.hostServiceIo;
   const startService = hostServiceIo?.start ?? startHostService;
 
@@ -714,6 +714,8 @@ export async function runSupervisor(options) {
       try { scratchIdentity = await scratchIo.create({scratch, parent, uid: process.getuid(), ...quarantine}); }
       catch (error) { return await earlyFailure(error.reasonCode ?? 'execution_failed'); }
       createdScratch = invocation.toolContext;
+      try { await scratchIo.prepare({scratch, grants, hostPaths: invocation.toolContext.hostPaths, io: fsp}); }
+      catch { return await earlyFailure('execution_failed'); }
       if (hostDir) {
         try {
           await fsp.mkdir(hostDir, {mode: 0o700});

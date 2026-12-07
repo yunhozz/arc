@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import * as toolAccess from '../../lib/runtime/tool-access.mjs';
 
@@ -14,7 +15,7 @@ const api = name => {
 };
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-tool-access-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'arc-tool-access-')));
   t.after(() => fs.rm(root, {recursive: true, force: true}));
   return {root, scratch: path.join(root, 'scratch'), parent: null, uid};
 }
@@ -201,4 +202,130 @@ test('buildToolContext is deterministic for the same inputs and null for read ro
   assert.equal(Object.fromEntries(claude.env).CI, '1');
   assert.equal(buildToolContext({...input, role: 'arc_scouter'}), null);
   for (const platform of ['grok', 'gemini']) assert.equal(buildToolContext({...input, platform}), null);
+});
+
+async function shimFixture(t) {
+  const input = await fixture(t);
+  const {root, scratch} = input;
+  const hostPaths = {gradle: path.join(root, 'gradle'), m2: path.join(root, 'm2'), cargo: path.join(root, 'cargo')};
+  await toolAccess.createScratch(input);
+  const prepare = (envPresets, io) => api('prepareToolchainScratch')({scratch, grants: {envPresets}, hostPaths, io});
+  return {root, scratch, hostPaths, prepare};
+}
+
+async function wrapperDist(host, name, hash, dist, marker = true) {
+  const dir = path.join(host, 'wrapper', 'dists', name, hash);
+  const target = path.join(dir, dist);
+  await fs.mkdir(target, {recursive: true});
+  if (marker) await fs.writeFile(path.join(dir, name + '.zip.ok'), '');
+  return target;
+}
+
+test('gradle shim mirrors valid wrapper dists only', async t => {
+  const {root, scratch, hostPaths, prepare} = await shimFixture(t);
+  const name = 'gradle-9.7.1-bin', dist = 'gradle-9.7.1';
+  const valid = await wrapperDist(hostPaths.gradle, name, 'abc123', dist);
+  await wrapperDist(hostPaths.gradle, name, 'missing', dist, false);
+  await wrapperDist(hostPaths.gradle, name, 'UPPER', dist);
+  await wrapperDist(hostPaths.gradle, 'foo-bin', 'abc123', dist);
+  await fs.symlink(path.dirname(valid), path.join(path.dirname(path.dirname(valid)), 'hashlink'));
+  const outside = await wrapperDist(root, name, 'abc123', dist);
+  const distlink = await wrapperDist(hostPaths.gradle, name, 'distlink', dist);
+  await fs.rmdir(distlink);
+  await fs.symlink(outside, distlink);
+  const folder = 'cache/gradle/wrapper/dists/' + name + '/abc123';
+  assert.deepEqual(await prepare(['gradle']), {created: [folder + '/' + dist]});
+  const dir = path.join(scratch, folder);
+  assert.ok((await fs.lstat(dir)).isDirectory());
+  assert.equal(await mode(dir), 0o700);
+  assert.equal(await fs.readlink(path.join(dir, dist)), valid);
+  const marker = await fs.lstat(path.join(dir, name + '.zip.ok'));
+  assert.ok(marker.isFile());
+  assert.equal(marker.size, 0);
+  assert.equal(marker.mode & 0o777, 0o600);
+  assert.deepEqual(await fs.readdir(path.dirname(dir)), ['abc123']);
+});
+
+test('gradle shim writes exact gradle.properties', async t => {
+  const {scratch, prepare} = await shimFixture(t);
+  await prepare(['gradle']);
+  const filename = path.join(scratch, 'cache/gradle/gradle.properties');
+  assert.equal(await fs.readFile(filename, 'utf8'), 'org.gradle.vfs.watch=false\nkotlin.compiler.execution.strategy=in-process\n');
+  assert.equal(await mode(filename), 0o600);
+});
+
+test('gradle shim caps entries at 64', async t => {
+  const {hostPaths, prepare} = await shimFixture(t);
+  const hashes = Array.from({length: 65}, (_, index) => String(index).padStart(3, '0'));
+  for (const hash of [...hashes].reverse()) await wrapperDist(hostPaths.gradle, 'gradle-9-bin', hash, 'gradle-9');
+  const {created} = await prepare(['gradle']);
+  assert.equal(toolAccess.TOOLCHAIN_SHIM_LIMIT, 64);
+  assert.deepEqual(created, hashes.slice(0, 64).map(hash => 'cache/gradle/wrapper/dists/gradle-9-bin/' + hash + '/gradle-9'));
+});
+
+test('maven shim mirrors apache-maven dists without ok marker', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const name = 'apache-maven-3.9.9-bin', dist = 'apache-maven-3.9.9';
+  const valid = await wrapperDist(hostPaths.m2, name, 'h1', dist, false);
+  const relative = 'cache/maven/wrapper/dists/' + name + '/h1/' + dist;
+  assert.deepEqual(await prepare(['maven']), {created: [relative]});
+  const link = path.join(scratch, relative);
+  assert.equal(await fs.readlink(link), valid);
+  assert.deepEqual(await fs.readdir(path.dirname(link)), [dist]);
+});
+
+test('cargo shim links registry and git when real directories', async t => {
+  for (const linkedRegistry of [false, true]) {
+    const {scratch, hostPaths, prepare} = await shimFixture(t);
+    const git = path.join(hostPaths.cargo, 'git'), registry = path.join(hostPaths.cargo, 'registry');
+    await fs.mkdir(git, {recursive: true});
+    if (linkedRegistry) await fs.symlink(git, registry);
+    else await fs.mkdir(registry);
+    const expected = linkedRegistry ? ['cache/cargo/git'] : ['cache/cargo/git', 'cache/cargo/registry'];
+    assert.deepEqual(await prepare(['cargo']), {created: expected});
+    assert.equal(await fs.readlink(path.join(scratch, 'cache/cargo/git')), git);
+    if (linkedRegistry) await assert.rejects(fs.lstat(path.join(scratch, 'cache/cargo/registry')), {code: 'ENOENT'});
+    else assert.equal(await fs.readlink(path.join(scratch, 'cache/cargo/registry')), registry);
+  }
+});
+
+test('shims only for granted presets', async t => {
+  const {scratch, prepare} = await shimFixture(t);
+  for (const envPresets of [['base', 'caches'], ['go']]) {
+    assert.deepEqual(await prepare(envPresets), {created: []});
+    assert.deepEqual(await fs.readdir(path.join(scratch, 'cache')), []);
+  }
+});
+
+test('unreadable host entries are skipped', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  await wrapperDist(hostPaths.gradle, 'gradle-9-bin', 'h1', 'gradle-9');
+  const io = {...fs, readdir: async () => { throw Object.assign(Error('unreadable fixture'), {code: 'EACCES'}); }};
+  assert.deepEqual(await prepare(['gradle'], io), {created: []});
+  assert.ok((await fs.lstat(path.join(scratch, 'cache/gradle/gradle.properties'))).isFile());
+});
+
+test('host tree unchanged and survives removeScratch', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const target = await wrapperDist(hostPaths.gradle, 'gradle-9-bin', 'h1', 'gradle-9');
+  async function hostDigest() {
+    const hash = createHash('sha256');
+    async function walk(dir) {
+      for (const name of (await fs.readdir(dir)).sort()) {
+        const filename = path.join(dir, name);
+        const stat = await fs.lstat(filename);
+        hash.update(JSON.stringify([filename, stat.mtimeMs, stat.size]));
+        if (stat.isDirectory()) await walk(filename);
+      }
+    }
+    await walk(hostPaths.gradle);
+    return hash.digest('hex');
+  }
+  const before = await hostDigest();
+  const {created} = await prepare(['gradle']);
+  assert.equal(created.length, 1);
+  assert.equal(await hostDigest(), before);
+  assert.equal(await toolAccess.removeScratch(scratch), true);
+  assert.ok((await fs.lstat(target)).isDirectory());
+  assert.equal(await hostDigest(), before);
 });

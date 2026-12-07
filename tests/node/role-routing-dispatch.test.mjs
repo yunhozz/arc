@@ -2075,3 +2075,94 @@ test('buildBridgeInvocation holds Claude Tester run and resume when local settin
     }), {reasonCode: 'permission_scope_unverified', message: /settings\.local\.json.*hooks/});
   }
 });
+
+test('prepare-dispatch emits toolAccessSuggestion for bridge tester', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  const cwd = path.join(root, 'sub');
+  await fs.mkdir(cwd);
+  await fs.writeFile(path.join(root, 'gradlew'), '');
+  await fs.writeFile(path.join(cwd, 'go.mod'), '');
+  const result = await prepare(f, request('arc_tester'), {context: f.context({cwd})});
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.toolAccessSuggestion, {
+    markers: [{path: 'gradlew', envPreset: 'gradle'}, {path: 'sub/go.mod', envPreset: 'go'}],
+    missingEnvPresets: ['gradle'],
+    toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['gradle']}),
+    unavailable: [{envPreset: 'go', gate: 'unmeasured'}],
+  });
+});
+
+test('prepare-dispatch suggestion does not affect lease or args', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  const before = await prepare(f, request('arc_tester'));
+  await fs.writeFile(path.join(root, 'gradlew'), '');
+  const after = await prepare(f, request('arc_tester'));
+  assert.equal(before.decision, 'allow', JSON.stringify(before.reasons));
+  assert.equal(after.decision, 'allow', JSON.stringify(after.reasons));
+  assert.equal(Object.hasOwn(before, 'toolAccessSuggestion'), false);
+  assert.deepEqual(after.toolAccessSuggestion?.markers, [{path: 'gradlew', envPreset: 'gradle'}]);
+  const firstLease = await readLease(f.claudeHome, before.dispatchId);
+  const secondLease = await readLease(f.claudeHome, after.dispatchId);
+  assert.deepEqual(firstLease.toolAccess, secondLease.toolAccess);
+  assert.equal(Object.hasOwn(secondLease, 'toolAccessSuggestion'), false);
+  assert.deepEqual(before.toolAccessDefault, after.toolAccessDefault);
+  assert.deepEqual(before.toolAccess.conditions, after.toolAccess.conditions);
+  const build = lease => buildBridgeInvocation({
+    lease: {...lease, dispatchId: firstLease.dispatchId}, config: f.config,
+    homes: {codex: f.codexHome, claude: f.claudeHome}, worktree: root, resultPath: path.join(f.base, 'result.txt'),
+    userHome: f.userHome, env: f.env, policy: policyWith(),
+  });
+  assert.equal((await build(firstLease)).argsDigest, (await build(secondLease)).argsDigest);
+});
+
+test('prepare-dispatch omits suggestion', async t => {
+  for (const [name, role, platform, decision] of [
+    ['marker missing', 'arc_tester', 'codex', 'allow'],
+    ['preset already granted', 'arc_tester', 'codex', 'allow'],
+    ['native route', 'arc_tester', 'claude', 'allow'],
+    ['reviewer role', 'arc_reviewer', 'codex', 'allow'],
+    ['invalid request', 'arc_tester', 'codex', 'deny'],
+    ['held request', 'arc_tester', 'codex', 'hold'],
+  ]) {
+    await t.test(name, async t => {
+      const f = await createRoutingFixture(t, {roles: {[role]: platform}});
+      await okClis(f);
+      const root = await fs.realpath(f.cwd);
+      if (name !== 'marker missing') await fs.writeFile(path.join(root, 'gradlew'), '');
+      const extra = {};
+      if (name === 'preset already granted') {
+        const gradle = path.join(await fs.realpath(f.base), 'gradle');
+        await fs.mkdir(gradle);
+        f.env.GRADLE_USER_HOME = gradle;
+        extra.toolAccess = toolAccessRequest({network: 'loopback', envPresets: ['gradle']});
+      }
+      if (name === 'invalid request') extra.toolAccess = {};
+      if (name === 'held request') extra.toolAccess = toolAccessRequest({network: 'loopback', envPresets: ['cargo']});
+      const result = await prepare(f, request(role, extra));
+      assert.equal(result.decision, decision, JSON.stringify(result.reasons));
+      if (decision === 'hold') assert.deepEqual(codes(result), ['permission_scope_unverified']);
+      if (decision === 'deny') assert.deepEqual(codes(result), ['invalid_request']);
+      assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
+    });
+  }
+});
+
+test('prepare-dispatch suggestion skipped on readdir failure', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  await fs.writeFile(path.join(root, 'gradlew'), '');
+  const {readdir} = fs;
+  t.mock.method(fs, 'readdir', async (filename, ...args) => {
+    if (filename === root) throw Object.assign(Error('unreadable fixture'), {code: 'EACCES'});
+    return readdir(filename, ...args);
+  });
+  const result = await prepare(f, request('arc_tester'));
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.reasons, []);
+  assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
+});

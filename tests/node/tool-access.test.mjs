@@ -562,3 +562,148 @@ test('host directory rejects protected paths in both containment directions', as
   }
   assert.equal(build(hostDir + '-sibling').hostDir, hostDir);
 });
+
+const toolchainCredentials = [
+  '~/.gradle/gradle.properties', '~/.m2/settings.xml', '~/.m2/settings-security.xml',
+  '~/.cargo/credentials.toml', '~/.cargo/credentials', '~/.nuget/NuGet/NuGet.Config',
+  '~/.gem/credentials', '~/.bundle/config',
+];
+
+test('forbidden includes toolchain credential reads', async () => {
+  const {FORBIDDEN} = await toolAccess();
+  for (const filename of toolchainCredentials) {
+    for (const entries of [FORBIDDEN.readWhenExternal, FORBIDDEN.write]) {
+      assert.deepEqual(entries.find(entry => entry.path === filename), {path: filename, kind: 'file'});
+    }
+  }
+});
+
+test('forbidden write includes toolchain config and exec points', async () => {
+  const {FORBIDDEN} = await toolAccess();
+  for (const [kind, names] of [
+    ['dir', ['~/.gradle/init.d', '~/.cargo/bin', '~/.rustup', '~/.sbt', '~/.nuget/NuGet']],
+    ['file', ['~/.gradle/init.gradle', '~/.gradle/init.gradle.kts', '~/.mavenrc', '~/.cargo/config.toml', '~/.gemrc']],
+  ]) {
+    for (const filename of names) {
+      assert.deepEqual(FORBIDDEN.write.find(entry => entry.path === filename), {path: filename, kind});
+      assert.ok(!FORBIDDEN.readWhenExternal.some(entry => entry.path === filename), filename);
+    }
+  }
+});
+
+async function registrationsFixture(t) {
+  const {resolveHostPaths} = await toolAccess();
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-tool-paths-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const userHome = path.join(root, 'home');
+  const gradle = path.join(root, 'gradle');
+  const cliHome = path.join(gradle, 'cli');
+  const protectedDir = path.join(gradle, 'protected', 'init.d');
+  const cache = path.join(gradle, 'caches', 'modules-2');
+  const names = ['init.d', 'bin', 'wrapper', 'x.properties', 'config.toml', 'settings.xml', 'credentials'];
+  for (const directory of [userHome, cache, path.join(cliHome, 'child'), path.join(protectedDir, 'child'),
+    ...names.map(name => path.join(gradle, name))]) {
+    await mkdir(directory, {recursive: true});
+  }
+  const linked = path.join(gradle, 'linked');
+  await symlink(cache, linked, 'dir');
+  const options = {
+    hostPaths: resolveHostPaths({env: {GRADLE_USER_HOME: gradle}, userHome}),
+    userHome, homes: {codex: cliHome}, forbidden: {write: [{path: protectedDir, kind: 'dir'}], readWhenExternal: []},
+  };
+  return {options, root, gradle, cliHome, protectedDir, cache, linked, names};
+}
+
+test('validateToolPaths rejects each rule', async t => {
+  const {validateToolPaths} = await toolAccess();
+  assert.equal(typeof validateToolPaths, 'function');
+  const {options, root, gradle, cliHome, protectedDir, linked, names} = await registrationsFixture(t);
+  for (const [value, rule] of [
+    [gradle, 1], [root + '/outside', 1],
+    [path.dirname(protectedDir), 2], [path.join(protectedDir, 'child'), 2],
+    ...names.map(name => [path.join(gradle, name), 3]),
+    ['relative/cache', 4], [linked, 4], [options.userHome, 4], [path.join(cliHome, 'child'), 4],
+  ]) {
+    assert.deepEqual(await validateToolPaths({fixture: value}, options), [{id: 'fixture', rule}], value);
+  }
+});
+
+test('validateToolPaths allows cache subdirectory', async t => {
+  const {validateToolPaths} = await toolAccess();
+  const {options, cache} = await registrationsFixture(t);
+  assert.deepEqual(await validateToolPaths({fixture: cache}, options), []);
+});
+
+test('TOOL_PATHS stays empty and valid', async t => {
+  const {TOOL_PATHS, validateToolPaths} = await toolAccess();
+  const {options} = await registrationsFixture(t);
+  assert.deepEqual(TOOL_PATHS, {});
+  assert.deepEqual(await validateToolPaths(TOOL_PATHS, options), []);
+});
+
+test('markerPreset maps spec markers', async () => {
+  const {markerPreset} = await toolAccess();
+  assert.equal(typeof markerPreset, 'function');
+  for (const [preset, names] of [
+    ['gradle', ['gradlew', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts']],
+    ['maven', ['pom.xml', 'mvnw']], ['go', ['go.mod']], ['cargo', ['Cargo.toml']],
+    ['dotnet', ['App.csproj', 'App.fsproj', 'App.sln']], ['bundler', ['Gemfile']], ['deno', ['deno.json', 'deno.jsonc']],
+    [null, ['README.md', 'pom.xml.bak', 'cargo.toml']],
+  ]) {
+    for (const name of names) assert.equal(markerPreset(name), preset, name);
+  }
+});
+
+const gradleMarker = {path: 'gradlew', envPreset: 'gradle'};
+const cargoMarker = {path: 'Cargo.toml', envPreset: 'cargo'};
+
+test('suggestToolAccess from empty base raises network for gradle', async () => {
+  const {suggestToolAccess} = await toolAccess();
+  assert.equal(typeof suggestToolAccess, 'function');
+  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [gradleMarker]}), {
+    markers: [gradleMarker], missingEnvPresets: ['gradle'],
+    toolAccess: request({network: 'loopback', envPresets: ['gradle']}), unavailable: [],
+  });
+});
+
+test('suggestToolAccess filters gated presets into unavailable', async () => {
+  const {suggestToolAccess} = await toolAccess();
+  const markers = [gradleMarker, cargoMarker];
+  const suggestion = suggestToolAccess({platform: 'codex', markers});
+  assert.deepEqual(suggestion.markers, [cargoMarker, gradleMarker]);
+  assert.deepEqual(suggestion.missingEnvPresets, ['gradle']);
+  assert.deepEqual(suggestion.unavailable, [{envPreset: 'cargo', gate: 'unmeasured'}]);
+  const policy = {toolAccessGates: {'env.gradle': {codex: 'held'}, 'env.cargo': {codex: 'pass'}}};
+  const overridden = suggestToolAccess({platform: 'codex', markers, policy});
+  assert.deepEqual(overridden.missingEnvPresets, ['cargo']);
+  assert.deepEqual(overridden.unavailable, [{envPreset: 'gradle', gate: 'held'}]);
+});
+
+test('suggestToolAccess keeps explicit base and sorts presets', async () => {
+  const {suggestToolAccess} = await toolAccess();
+  const baseAccess = request({network: 'domains', domains: ['example.com'], envPresets: ['ci']});
+  const suggestion = suggestToolAccess({platform: 'codex', baseAccess, markers: [gradleMarker]});
+  assert.deepEqual(suggestion.toolAccess, {...baseAccess, envPresets: ['ci', 'gradle']});
+  assert.deepEqual(baseAccess.envPresets, ['ci']);
+});
+
+test('suggestToolAccess with DEFAULT_TESTER_ACCESS base', async () => {
+  const {suggestToolAccess, DEFAULT_TESTER_ACCESS} = await toolAccess();
+  const suggestion = suggestToolAccess({platform: 'codex', baseAccess: DEFAULT_TESTER_ACCESS, markers: [gradleMarker]});
+  assert.deepEqual(suggestion.toolAccess, request({network: 'loopback', envPresets: ['gradle']}));
+});
+
+test('suggestToolAccess returns null when nothing missing or unavailable', async () => {
+  const {suggestToolAccess} = await toolAccess();
+  const baseAccess = request({network: 'loopback', envPresets: ['gradle']});
+  for (const markers of [[], [gradleMarker]]) {
+    assert.equal(suggestToolAccess({platform: 'codex', baseAccess, markers}), null);
+  }
+});
+
+test('suggestion toolAccess null when only unavailable', async () => {
+  const {suggestToolAccess} = await toolAccess();
+  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [cargoMarker]}), {
+    markers: [cargoMarker], missingEnvPresets: [], toolAccess: null, unavailable: [{envPreset: 'cargo', gate: 'unmeasured'}],
+  });
+});

@@ -1193,14 +1193,52 @@ async function scratchDispatch(t, {role = 'arc_implementer', hang = false, snaps
   };
   const started = await run(f, dispatchId, 'scratch test', {startSupervisor: startInProcess(f), observeToolContext});
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
-  const supervise = async (options = {}, segment = 0) => {
+  const supervise = async ({scratchIo: overrides, ...options} = {}, segment = 0) => {
     try {
-      await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, scratchIo, heartbeatMs: 50, graceMs: 100, ...options});
+      await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, scratchIo: {...scratchIo, ...overrides}, heartbeatMs: 50, graceMs: 100, ...options});
     } finally { snapshotRead?.mock.restore(); }
     return recordOf(f, dispatchId, segment);
   };
   return {f, dispatchId, scratch, supervise};
 }
+
+test('supervisor prepares toolchain scratch after create', async t => {
+  const {f, dispatchId, scratch, supervise} = await scratchDispatch(t);
+  const calls = [];
+  const scratchIo = {
+    create(input) {
+      calls.push(['create', input.scratch]);
+      return scratchApi.createScratch({...input, scratch, parent: null});
+    },
+    prepare({scratch, grants, hostPaths, io}) {
+      calls.push(['prepare', scratch, grants.envPresets, hostPaths, io]);
+    },
+  };
+  const record = await supervise({scratchIo});
+  const expectedScratch = '/private/tmp/arc-bridge-' + dispatchId.slice(0, 8);
+  assert.deepEqual(calls, [
+    ['create', expectedScratch],
+    ['prepare', expectedScratch, ['base', 'caches'], scratchApi.resolveHostPaths({env: f.env, userHome: f.userHome}), fs],
+  ]);
+  assert.equal(record.state, 'completed');
+});
+
+test('supervisor prepare failure is execution_failed and removes scratch', async t => {
+  const {scratch, supervise} = await scratchDispatch(t);
+  const removed = [];
+  const record = await supervise({scratchIo: {
+    prepare() { throw Error('fixture shim failure'); },
+    remove(filename, options) {
+      removed.push(filename);
+      return scratchApi.removeScratch(scratch, options);
+    },
+  }});
+  assert.equal(record.state, 'failed');
+  assert.deepEqual(record.reasons, ['execution_failed']);
+  assert.equal(record.spawned, false);
+  assert.equal(removed.length, 1);
+  await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
+});
 
 test('scratch exists during the child and is removed after completion', async t => {
   const {f, dispatchId, scratch, supervise} = await scratchDispatch(t);

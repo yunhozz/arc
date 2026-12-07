@@ -222,6 +222,24 @@ test('codex and claude render identical toolchain env', () => {
   assert.notEqual(argsDigest(argv), argsDigest(buildCodexArgs({...codexInput, toolContext: buildContext('/host/other-gradle')})));
 });
 
+const credentialReadPaths = [
+  '.gradle/gradle.properties', '.m2/settings.xml', '.m2/settings-security.xml', '.cargo/credentials.toml',
+  '.cargo/credentials', '.nuget/NuGet/NuGet.Config', '.gem/credentials', '.bundle/config',
+].map(filename => `/home/test/${filename}`);
+
+test('domains mode denies toolchain credential reads', () => {
+  const role = 'arc_tester';
+  const access = toolAccess({network: 'domains', domains: ['example.com']});
+  const args = buildCodexArgs({...codexInput, toolContext: codexContext(role, '/w', access)});
+  const filesystem = args.find(arg => arg.startsWith('permissions.arc_bridge.filesystem='));
+  const settings = JSON.parse(flagValue(claudeArgs(role, claudeContext(role, access)), '--settings'));
+  for (const filename of credentialReadPaths) {
+    assert.ok(filesystem.includes(`${JSON.stringify(filename)}="none"`), filename);
+    assert.ok(settings.sandbox.filesystem.denyRead.includes(filename), filename);
+    assert.ok(settings.permissions.deny.includes(`Read(/${filename})`), filename);
+  }
+});
+
 test('Claude network settings for loopback, domains and sockets', () => {
   const role = 'arc_tester';
   const loopback = claudeContext(role, toolAccess({network: 'loopback'}));
@@ -241,8 +259,8 @@ test('Claude network settings for loopback, domains and sockets', () => {
     'Read(//home/test/.kube/**)', 'Read(//home/test/.netrc)', 'Read(//home/test/.npmrc)', 'Read(//home/test/.ssh/**)', 'Read(//opt/grok/**)'];
   const env = {...Object.fromEntries(domains.env), AWS_PROFILE: '', ZZ_TOKEN: ''};
   assert.equal(flagValue(claudeArgs(role, domains), '--settings'), JSON.stringify({
-    permissions: {deny: ['Edit(./.git/**)', ...readRules]},
-    sandbox: {...d2Prime.sandbox, filesystem: {denyWrite: ['./.git'], denyRead},
+    permissions: {deny: ['Edit(./.git/**)', ...readRules.concat(credentialReadPaths.map(filename => `Read(/${filename})`)).sort()]},
+    sandbox: {...d2Prime.sandbox, filesystem: {denyWrite: ['./.git'], denyRead: denyRead.concat(credentialReadPaths).sort()},
       network: {...loopbackNetwork, allowedDomains: ['localhost', '127.0.0.1', 'a.example.com', 'z.example.com']}},
     env: Object.fromEntries(Object.keys(env).sort().map(name => [name, env[name]])),
   }));
@@ -288,6 +306,38 @@ test('Claude resume argv re-specifies model, effort, tools, permission and setti
   for (const flag of ['--model', '--effort', '--tools', '--permission-mode', '--settings', '--append-system-prompt']) assert.ok(args.includes(flag), flag);
 });
 
+const neutralizeArgs = ['-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false'];
+
+test('codex writer sandbox mode neutralizes user writable roots and network', () => {
+  const role = 'arc_implementer';
+  const args = buildCodexArgs({...codexInput, role, profile: codexProfile(role), toolContext: null});
+  const start = args.indexOf('sandbox_mode="workspace-write"') + 1;
+  assert.ok(start > 0);
+  assert.deepEqual(args.slice(start, start + 4), neutralizeArgs);
+});
+
+test('codex resume carries neutralize args', () => {
+  const role = 'arc_implementer';
+  const args = buildCodexArgs({...codexInput, role, profile: codexProfile(role), threadId: 'tid-1'});
+  assert.deepEqual(args.slice(0, 4), ['exec', 'resume', 'tid-1', '--json']);
+  const start = args.indexOf('sandbox_mode="workspace-write"') + 1;
+  assert.ok(start > 0);
+  assert.deepEqual(args.slice(start, start + 4), neutralizeArgs);
+});
+
+test('codex profile mode has no neutralize args', () => {
+  const args = buildCodexArgs({...codexInput, toolContext: loopbackContext()});
+  assert.ok(args.includes('default_permissions="arc_bridge"'));
+  assert.ok(!args.some(arg => arg.startsWith('sandbox_workspace_write.')));
+});
+
+test('codex read-only role has no neutralize args', () => {
+  const role = 'arc_reviewer';
+  const args = buildCodexArgs({...codexInput, role, profile: codexProfile(role)});
+  assert.ok(args.includes('sandbox_mode="read-only"'));
+  assert.ok(!args.some(arg => arg.startsWith('sandbox_workspace_write.')));
+});
+
 test('Codex argv per role matches spec 5.5', () => {
   const worktree = '/work/repo', resultPath = '/work/out/result.txt';
   for (const role of ROUTING_ROLES) {
@@ -299,7 +349,8 @@ test('Codex argv per role matches spec 5.5', () => {
     assert.equal(rest[5], 'gpt-6-luna');
     const cValues = rest.flatMap((a, i) => a === '-c' ? [rest[i + 1]] : []);
     const sandbox = ROLE_BRIDGE_PERMISSIONS.codex[role].sandboxMode;
-    assert.deepEqual(cValues, ['model_reasoning_effort="low"', `developer_instructions=${JSON.stringify(codexProfile(role).instructions)}`, `sandbox_mode=${JSON.stringify(sandbox)}`, 'approval_policy="never"',
+    assert.deepEqual(cValues, ['model_reasoning_effort="low"', `developer_instructions=${JSON.stringify(codexProfile(role).instructions)}`, `sandbox_mode=${JSON.stringify(sandbox)}`,
+      ...(sandbox === 'workspace-write' ? neutralizeArgs.filter((_, index) => index % 2) : []), 'approval_policy="never"',
       ...(toolContext ? envItems(toolContext).filter((_, index) => index % 2) : [])]);
     assert.equal(sandbox, role === 'arc_tester' || role === 'arc_implementer' ? 'workspace-write' : 'read-only');
     assert.equal(JSON.parse(cValues[1].slice('developer_instructions='.length)), codexProfile(role).instructions);
