@@ -225,6 +225,69 @@ function renderDiagram(values=diagramRoles,options={}){
  assert.equal(typeof diagramApi.diagramRows,'function');
  return diagramApi.diagramRows(values,{columns:80,rows:24,footerRows:6,...options});
 }
+
+test('diagram flow ticks match a fresh computation after a cache miss',()=>{
+ const options={registry:diagramRegistry('Zeta'),selectedRole:1};
+ const t0=renderDiagram(diagramRoles,{...options,flowElapsed:0});
+ const t1=renderDiagram(diagramRoles,{...options,flowElapsed:1});
+ renderDiagram(diagramRoles,{...options,columns:100});
+ const t1b=renderDiagram(diagramRoles,{...options,flowElapsed:1});
+ assert.deepEqual(t1,t1b);
+ assert.notDeepEqual(t0,t1);
+});
+
+test('painted flow does not leak into the next tick',()=>{
+ for(const selectedRole of [1,0,3,5]){
+  const n0=structuredClone(renderDiagram(diagramRoles,{selectedRole,flowElapsed:null}));
+  const moving=renderDiagram(diagramRoles,{selectedRole,flowElapsed:1});
+  assert.notDeepEqual(moving,n0);
+  const n1=renderDiagram(diagramRoles,{selectedRole,flowElapsed:null});
+  assert.deepEqual(n0,n1);
+ }
+});
+
+test('diagram inputs changed in place are recomputed',()=>{
+ const roles=diagramRoles.map(role=>({...role}));
+ const blocked=new Set();
+ const options={columns:80,selectedRole:1,blocked};
+ const assertMatchesFresh=actual=>{
+  renderDiagram(roles,{...options,columns:39});
+  assert.deepEqual(actual,renderDiagram(roles.map(role=>({...role})),{...options,blocked:new Set(blocked)}));
+ };
+ renderDiagram(roles,options);
+
+ roles[1].model='opus-x';
+ const remodeled=renderDiagram(roles,options);
+ assert.ok(remodeled.rows.some(row=>row.includes('opus-x')));
+ assertMatchesFresh(remodeled);
+
+ blocked.add(2);
+ const withBlocked=renderDiagram(roles,options);
+ assert.ok(withBlocked.rows.some(row=>row.includes('Planner !')));
+ assertMatchesFresh(withBlocked);
+
+ options.selectedRole=3;
+ const reselected=renderDiagram(roles,options);
+ assert.notEqual(reselected.selectedRow,withBlocked.selectedRow);
+ assertMatchesFresh(reselected);
+
+ options.columns=44;
+ const compact=renderDiagram(roles,options);
+ assert.equal(compact.mode,'compact');
+ assertMatchesFresh(compact);
+});
+
+test('returned diagram arrays can be mutated without affecting later calls',()=>{
+ for(const [columns,mode] of [[80,'full'],[44,'compact'],[39,'guard']]){
+  const actual=renderDiagram(diagramRoles,{columns});
+  assert.equal(actual.mode,mode);
+  const expected=structuredClone(actual);
+  actual.rows.push('x');
+  actual.rowSpans.pop();
+  assert.deepEqual(renderDiagram(diagramRoles,{columns}),expected);
+ }
+});
+
 const largeMockup=[
  '             ╭─ Architect ──────────╮  ╭─ Planner ────────────╮',
  '             │ Codex                │─→│ Claude               │',
