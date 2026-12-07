@@ -70,6 +70,33 @@ test('detail wrapping breaks words only when necessary and preserves hanging ind
  const wide=api.wrapDetailRows(['• ＡＢＣＤＥＦＧＨＩＪ'],12);
  assert.deepEqual(wide,['• ＡＢＣ','  ＤＥＦ','  ＧＨＩ','  Ｊ']);
 });
+test('wrapDetailRow results are copies that callers can mutate',()=>{
+ const row='alpha beta gamma',columns=12;
+ const expected=api.wrapDetailRow(row,columns).map(line=>({...line}));
+ const a=api.wrapDetailRow(row,columns);
+ a[0].text='x';
+ a.push({});
+ const b=api.wrapDetailRow(row,columns);
+ assert.deepEqual(b,expected);
+ assert.notStrictEqual(a,b);
+});
+test('wrapping memo stays correct across columns and past its capacity',()=>{
+ const row='alpha beta gamma delta epsilon zeta eta theta';
+ const narrow=api.wrapDetailRow(row,20),wide=api.wrapDetailRow(row,40);
+ assert.notDeepEqual(narrow,wide);
+ assert.deepEqual(api.wrapDetailRow(row,20),narrow);
+ assert.deepEqual(api.wrapDetailRow(row,40),wide);
+ for(let index=0;index<600;index++)api.wrapDetailRow(`distinct row ${index}`,20);
+ assert.deepEqual(api.wrapDetailRow(row,20),narrow);
+ assert.deepEqual(api.wrapDetailRow(row,40),wide);
+
+ assert.deepEqual(api.wrapDetailRow(42,20),[{text:'42',from:0,to:2,prefix:0}]);
+ assert.deepEqual(api.wrapDetailRow(undefined,20),[{text:'',from:0,to:0,prefix:0}]);
+ const rows=[row,'• one two three four five',42,undefined];
+ for(const columns of [20,40]){
+  assert.deepEqual(api.wrapDetailRows(rows,columns),rows.flatMap(value=>api.wrapDetailRow(value,columns).map(line=>line.text)));
+ }
+});
 test('responsive footer remains outside selectable rows',()=>{for(const columns of [40,80,120]){const screen={title:'Menu',rows:['One','Two'],selected:1};const result=api.renderScreen(screen,{columns,rows:24});const lines=result.text.split('\n');assert.equal(lines.at(-3),'');assert.equal(lines.at(-2),'─'.repeat(columns-1));assert.equal(screen.rows.length,2);assert.equal(result.selectionEnabled,true);}});
 test('footer reserves space and blocks hidden selected actions',()=>{assert.equal(api.renderScreen({title:'Menu',rows:['Apply'],selected:0},{columns:80,rows:4}).selectionEnabled,false);});
 
@@ -97,6 +124,16 @@ test('cellWidth counts box drawing, sparkle and braille as one column',()=>{
 });
 test('cellWidth counts the locked Hosts glyph as one column',()=>{
  assert.equal(api.cellWidth('■'),1);
+});
+test('cellWidth matches the reference formula across the BMP and edge inputs',()=>{
+ const reference=c=>/[\p{Mark}]/u.test(c)?0:/[←-↓─-▟■✦✧⠀-⣿]/u.test(c)?1:c.codePointAt(0)>=0x1100?2:1;
+ for(let code=0;code<=0xffff;code++){
+  const character=String.fromCharCode(code);
+  assert.equal(api.cellWidth(character),reference(character),`U+${code.toString(16)}`);
+ }
+ for(const character of ['😀',String.fromCodePoint(0x20000),'\u{E0100}','','ab','é']){
+  assert.equal(api.cellWidth(character),reference(character),JSON.stringify(character));
+ }
 });
 test('gradient stops are pinned',()=>{
  for(const [t,want] of [[-1,[178,245,214]],[0,[178,245,214]],[1/3,[110,231,183]],[2/3,[52,211,153]],[1,[16,185,129]],[2,[16,185,129]]])assert.deepEqual(api.gradientAt(t),want);
