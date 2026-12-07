@@ -27,7 +27,7 @@ export const TOOL_ACCESS_SERVICES = Object.freeze([
   'browser-cdp', 'browser-playwright-chromium', 'browser-playwright-firefox', 'browser-playwright-webkit',
 ]);
 export const ALWAYS_ENV_PRESETS = Object.freeze(['base', 'caches']);
-export const REQUESTABLE_ENV_PRESETS = Object.freeze(['ci', 'daemon-off', 'polling']);
+export const REQUESTABLE_ENV_PRESETS = Object.freeze(['bundler', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'polling']);
 export const TOOL_PATHS = Object.freeze({});
 export const TOOL_UNIX_SOCKETS = Object.freeze({});
 
@@ -49,7 +49,28 @@ export const TOOL_ENV_PRESETS = deepFreeze({
     CHOKIDAR_USEPOLLING: '1', WATCHPACK_POLLING: 'true',
     TSC_WATCHFILE: 'DynamicPriorityPolling', TSC_WATCHDIRECTORY: 'DynamicPriorityPolling',
   },
+  gradle: {GRADLE_USER_HOME: '<S>/cache/gradle', GRADLE_RO_DEP_CACHE: '<H:gradle>/caches'},
+  maven: {
+    MAVEN_OPTS: '-Dmaven.repo.local=<S>/cache/m2 -Dmaven.repo.local.tail=<H:m2>/repository',
+    MAVEN_USER_HOME: '<S>/cache/maven',
+  },
+  go: {GOFLAGS: '-mod=readonly', GOPROXY: 'off', GOTOOLCHAIN: 'local'},
+  cargo: {CARGO_HOME: '<S>/cache/cargo', CARGO_NET_OFFLINE: 'true'},
+  dotnet: {
+    DOTNET_CLI_HOME: '<S>/cache/dotnet', NUGET_PACKAGES: '<H:nuget>', NUGET_HTTP_CACHE_PATH: '<S>/cache/nuget-http',
+    DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', MSBUILDDISABLENODEREUSE: '1',
+  },
+  bundler: {BUNDLE_USER_CACHE: '<S>/cache/bundle', BUNDLE_USER_PLUGIN: '<S>/cache/bundle-plugin', GEM_SPEC_CACHE: '<S>/cache/gem-spec'},
+  deno: {DENO_DIR: '<S>/cache/deno'},
 });
+
+export const TOOL_HOST_PATHS = deepFreeze({
+  gradle: {env: 'GRADLE_USER_HOME', default: '~/.gradle'},
+  m2: {env: null, default: '~/.m2'},
+  cargo: {env: 'CARGO_HOME', default: '~/.cargo'},
+  nuget: {env: 'NUGET_PACKAGES', default: '~/.nuget/packages'},
+});
+export const TOOL_ENV_PRESET_NETWORK = Object.freeze({gradle: 'loopback'});
 
 const dir = path => ({path, kind: 'dir'});
 const file = path => ({path, kind: 'file'});
@@ -98,6 +119,13 @@ const writingGates = {
   'env.ci': 'pass',
   'env.daemon-off': 'pass',
   'env.polling': 'pass',
+  'env.gradle': 'unmeasured',
+  'env.maven': 'unmeasured',
+  'env.go': 'unmeasured',
+  'env.cargo': 'unmeasured',
+  'env.dotnet': 'unmeasured',
+  'env.bundler': 'unmeasured',
+  'env.deno': 'unmeasured',
   // Codex 0.170.0 / Claude 2.1.327, 2026-11-24, T0·T0b SX1, SC1, B3
   'network.loopback': 'pass',
   // Codex 0.170.0 / Claude 2.1.327, 2026-11-24, T0·T0b SX4, SC3, B5
@@ -184,15 +212,18 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze({
       codexProfile: 'conditional',
       // Codex 0.170.0, 2026-11-24, MI-9
       'network.domains': 'conditional',
+      // Codex 0.174.0, 2026-12-07, S1-c/d
+      'env.gradle': 'conditional',
     },
     conditions: {
       ...browserConditions,
       codexProfile: 'profile mode requires worktree .git and .codex read entries (verified by MI-1/MI-3)',
       'network.domains': 'tools that ignore the network proxy (for example npm) fail (B2); external read denials verified by MI-9',
+      'env.gradle': 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; the Gradle daemon needs network loopback; scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (effect unmeasured, G1b)',
     },
     scratchRoot: ({id8}) => `/private/tmp/arc-bridge-${id8}`,
     extraMechanisms: grants => (grants.network !== null || grants.paths.length || grants.unixSockets.length) ? ['codexProfile'] : [],
-    preflight: [codexUserProfileConflict, checkHostServices],
+    preflight: [codexUserProfileConflict, checkHostServices, hostPathPreflight],
   },
   claude: {
     ...noAdapter,
@@ -211,7 +242,7 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze({
     },
     scratchRoot: ({id8, uid}) => `${claudeScratchParent({uid})}/arc-bridge-${id8}`,
     scratchParent: claudeScratchParent,
-    preflight: [claudeAllowWriteDirsExist, checkHostServices],
+    preflight: [claudeAllowWriteDirsExist, checkHostServices, hostPathPreflight],
   },
   grok: {...noAdapter, gates: uniformGates('unmeasured')},
   gemini: {...noAdapter, gates: uniformGates('held')},
@@ -326,12 +357,64 @@ export async function toolAccessPreflight(context, options) {
 
 export const EVIDENCE_LIMITS = Object.freeze({totalBytes: 67108864, fileBytes: 16777216, entries: 256, depth: 8});
 
-export function renderEnv(presetIds, scratch) {
+function replaceEnvTokens(value, scratch, hostPath) {
+  return value.replace(/<S>|<H:([a-z][a-z0-9-]*)>|[<>]/g, (token, id) => {
+    if (token === '<S>') return scratch;
+    if (id === undefined || !Object.hasOwn(TOOL_HOST_PATHS, id)) throw Error(`Invalid tool environment token: ${token}`);
+    return hostPath(id);
+  });
+}
+
+export function hostPathTokens(presetIds, presets = TOOL_ENV_PRESETS) {
+  const tokens = new Set();
+  for (const preset of presetIds) {
+    for (const value of Object.values(presets[preset])) {
+      replaceEnvTokens(value, '', id => {
+        tokens.add(id);
+        return '';
+      });
+    }
+  }
+  return [...tokens].sort();
+}
+
+export function resolveHostPaths({env, userHome}) {
+  return Object.fromEntries(Object.entries(TOOL_HOST_PATHS).map(([id, definition]) => {
+    const override = definition.env === null ? undefined : env?.[definition.env];
+    return [id, override ?? `${userHome}${definition.default.slice(1)}`];
+  }));
+}
+
+export async function hostPathPreflight({grants, userHome, homes, env, worktree, io}) {
+  const tokens = hostPathTokens(grants.envPresets ?? []);
+  if (tokens.length === 0) return null;
+  const hold = 'permission_scope_unverified';
+  const hostPaths = resolveHostPaths({env, userHome});
+  const cliHomes = Object.values(homes);
+  const {write, readWhenExternal} = resolveForbidden({worktree, userHome, homes, env});
+  const protectedPaths = [...write, ...readWhenExternal];
+  for (const id of tokens) {
+    const value = hostPaths[id];
+    if (typeof value !== 'string' || !path.isAbsolute(value) || path.resolve(value) !== value
+      || /[^A-Za-z0-9._/@+-]/.test(value)) return hold;
+    if (value === userHome || cliHomes.some(home => containsPath(home, value) || containsPath(value, home))
+      || protectedPaths.some(entry => containsPath(entry.path, value))) return hold;
+    try {
+      if (await io.realpath(value) !== value || !(await io.stat(value)).isDirectory()) return hold;
+    } catch { return hold; }
+  }
+  return null;
+}
+
+export function renderEnv(presetIds, scratch, hostPaths = {}) {
   const values = new Map();
   for (const id of presetIds) {
     for (const [key, value] of Object.entries(TOOL_ENV_PRESETS[id])) {
       if (values.has(key)) throw Error(`Duplicate tool environment key: ${key}`);
-      values.set(key, value.replaceAll('<S>', () => scratch));
+      values.set(key, replaceEnvTokens(value, scratch, hostId => {
+        if (!Object.hasOwn(hostPaths, hostId) || hostPaths[hostId] == null) throw Error(`Missing host path: ${hostId}`);
+        return hostPaths[hostId];
+      }));
     }
   }
   return [...values.keys()].sort().map(key => [key, values.get(key)]);
@@ -355,8 +438,9 @@ export function buildToolContext({platform, role, dispatchId, toolAccess, uid, u
   }
   const {conditions} = toolAccessReasons({platform, role, route: 'bridge', toolAccess, policy});
   const secretPatterns = grants.network === 'domains' ? forbidden.envWhenExternal.map(glob => new RegExp(`^${glob.replaceAll('*', '.*')}$`)) : [];
+  const hostPaths = resolveHostPaths({env, userHome});
   return {
-    scratch, parent: adapter.scratchParent?.({uid}) ?? null, env: renderEnv(grants.envPresets, scratch), grants, forbidden,
+    scratch, parent: adapter.scratchParent?.({uid}) ?? null, env: renderEnv(grants.envPresets, scratch, hostPaths), hostPaths, grants, forbidden,
     secretEnvNames: envNames.filter(name => secretPatterns.some(pattern => pattern.test(name))).sort(),
     hostDir, worktree, gitDir, gitCommonDir, conditions,
   };

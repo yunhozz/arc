@@ -1555,6 +1555,47 @@ test('Codex fake child receives env set items and argsDigest matches across run 
   assert.equal(result.argsDigest, reservedDigest);
 });
 
+test('supervisor rejects toolchain preset when host path violates rule', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const root = await fs.realpath(f.base);
+  const valid = path.join(root, 'gradle');
+  const space = path.join(root, 'My Gradle');
+  const protectedPath = path.join(f.userHome, '.ssh', 'gradle');
+  const cliChild = path.join(f.codexHome, 'cache');
+  const link = path.join(root, 'gradle-link');
+  for (const dir of [valid, space, protectedPath, cliChild]) await fs.mkdir(dir, {recursive: true});
+  await fs.symlink(valid, link, 'dir');
+  const validEnv = {...f.env, GRADLE_USER_HOME: valid};
+  const toolAccess = {network: 'loopback', domains: [], unixSockets: [], paths: [], services: [], envPresets: ['gradle']};
+  for (const [name, value] of [
+    ['relative', 'rel/g'],
+    ['non-normalized', `${valid}/../gradle`],
+    ['contains space', space],
+    ['symlink', link],
+    ['missing', path.join(root, 'missing')],
+    ['user home', f.userHome],
+    ['CLI home ancestor', root],
+    ['CLI home descendant', cliChild],
+    ['protected directory', protectedPath],
+  ]) {
+    await t.test(name, async () => {
+      const context = f.context({env: validEnv});
+      const {dispatchId} = await prepare(f, 'arc_tester', {context, extra: {toolAccess}});
+      const started = await run(f, dispatchId, 'gradle preflight test', {context, startSupervisor: startInProcess(f)});
+      assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+      const create = t.mock.fn();
+      await runSupervisor({
+        codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome,
+        env: {...validEnv, GRADLE_USER_HOME: value}, scratchIo: {create},
+      });
+      const record = await recordOf(f, dispatchId);
+      assert.equal(record.state, 'failed');
+      assert.deepEqual(record.reasons, ['permission_scope_unverified']);
+      assert.equal(create.mock.callCount(), 0);
+    });
+  }
+});
+
 test('Claude fake child receives settings env and supervisor argsDigest matches run-dispatch', async t => {
   const f = await claudeSetup(t, {roles: {arc_tester: 'claude'}});
   const policy = policyWith(hostClaudeGates);

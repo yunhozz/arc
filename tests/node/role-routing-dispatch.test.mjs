@@ -1634,6 +1634,45 @@ test('prepare with toolAccess writes v4 normalized', async t => {
   assert.deepEqual(stored.toolAccess, toolAccessRequest({network: 'loopback', envPresets: ['ci', 'polling']}));
 });
 
+test('prepare holds toolchain preset when host path violates rule', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.base);
+  const valid = path.join(root, 'gradle');
+  const space = path.join(root, 'My Gradle');
+  const protectedPath = path.join(f.userHome, '.ssh', 'gradle');
+  const cliChild = path.join(f.codexHome, 'cache');
+  const link = path.join(root, 'gradle-link');
+  for (const dir of [valid, space, protectedPath, cliChild]) await fs.mkdir(dir, {recursive: true});
+  await fs.symlink(valid, link, 'dir');
+  const dispatch = value => prepare(f, request('arc_tester', {
+    toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['gradle']}),
+  }), {context: f.context({env: value === undefined ? f.env : {...f.env, GRADLE_USER_HOME: value}})});
+  for (const [name, value] of [
+    ['relative', 'rel/g'],
+    ['non-normalized', `${valid}/../gradle`],
+    ['contains space', space],
+    ['symlink', link],
+    ['missing', path.join(root, 'missing')],
+    ['missing default', undefined],
+    ['user home', f.userHome],
+    ['CLI home ancestor', root],
+    ['CLI home descendant', cliChild],
+    ['protected directory', protectedPath],
+  ]) {
+    await t.test(name, async () => {
+      const result = await dispatch(value);
+      assert.equal(result.decision, 'hold');
+      assert.deepEqual(codes(result), ['permission_scope_unverified']);
+    });
+  }
+  await t.test('valid env override takes precedence over absent default', async () => {
+    await assert.rejects(fs.stat(path.join(f.userHome, '.gradle')), {code: 'ENOENT'});
+    const result = await dispatch(valid);
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  });
+});
+
 test('bridge Tester gets the loopback default in task, final and baseline modes', async t => {
   const {DEFAULT_TESTER_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
   const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: {arc_tester: 'claude'}});

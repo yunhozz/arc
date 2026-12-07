@@ -201,6 +201,27 @@ test('default tester access yields loopback binding arguments', async () => {
     .sandbox.network.allowLocalBinding, true);
 });
 
+test('codex and claude render identical toolchain env', () => {
+  const buildContext = gradleHome => buildToolContext({
+    platform: 'codex', role: codexInput.role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
+    userHome: '/home/test', homes: {codex: '/config/codex', claude: '/config/claude'}, worktree: '/w',
+    env: {GRADLE_USER_HOME: gradleHome}, toolAccess: toolAccess({network: 'loopback', envPresets: ['daemon-off', 'gradle', 'maven']}),
+  });
+  const context = buildContext('/host/gradle');
+  const argv = buildCodexArgs({...codexInput, toolContext: context});
+  const codexEnv = Object.fromEntries(argv.flatMap(arg => {
+    const match = /^shell_environment_policy\.set\.([^=]+)=(.*)$/.exec(arg);
+    return match ? [[match[1], JSON.parse(match[2])]] : [];
+  }));
+  const {env} = JSON.parse(flagValue(claudeArgs(codexInput.role, context), '--settings'));
+  assert.deepEqual(codexEnv, env);
+  assert.equal(env.GRADLE_RO_DEP_CACHE, '/host/gradle/caches');
+  assert.equal(env.GRADLE_USER_HOME, '/private/tmp/arc-bridge-01234567/cache/gradle');
+  assert.equal(env.MAVEN_OPTS, '-Dmaven.repo.local=/private/tmp/arc-bridge-01234567/cache/m2 -Dmaven.repo.local.tail=/home/test/.m2/repository');
+  assert.ok(Object.values(env).every(value => !/<S>|<H:/.test(value)));
+  assert.notEqual(argsDigest(argv), argsDigest(buildCodexArgs({...codexInput, toolContext: buildContext('/host/other-gradle')})));
+});
+
 test('Claude network settings for loopback, domains and sockets', () => {
   const role = 'arc_tester';
   const loopback = claudeContext(role, toolAccess({network: 'loopback'}));

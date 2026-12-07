@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {lstat, mkdir, mkdtemp, readFile, rmdir, symlink, unlink, writeFile} from 'node:fs/promises';
+import {lstat, mkdir, mkdtemp, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -302,16 +302,198 @@ test('Claude allowWrite preflight requires a real directory for each registered 
 test('env preset data has no shared keys and valid names', async () => {
   const {TOOL_ENV_PRESETS} = await toolAccess();
   const keys = new Set();
-  assert.deepEqual(Object.keys(TOOL_ENV_PRESETS), ['base', 'caches', 'ci', 'daemon-off', 'polling']);
+  assert.deepEqual(Object.keys(TOOL_ENV_PRESETS).sort(),
+    ['base', 'bundler', 'caches', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'polling']);
   for (const values of Object.values(TOOL_ENV_PRESETS)) {
     assert.ok(Object.isFrozen(values));
-    for (const [key, value] of Object.entries(values)) {
+    for (const key of Object.keys(values)) {
       assert.match(key, /^[A-Za-z_][A-Za-z0-9_]*$/);
       assert.equal(keys.has(key), false, key);
-      assert.match(value, /^(?:<S>[^<>]*|[^<>]+)$/);
       keys.add(key);
     }
   }
+});
+
+test('requestable env presets include toolchain presets in order', async () => {
+  const {ALWAYS_ENV_PRESETS, REQUESTABLE_ENV_PRESETS} = await toolAccess();
+  assert.deepEqual(REQUESTABLE_ENV_PRESETS, ['bundler', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'polling']);
+  assert.deepEqual(ALWAYS_ENV_PRESETS, ['base', 'caches']);
+});
+
+test('toolchain preset values match spec 4.1', async () => {
+  const {TOOL_ENV_PRESETS, TOOL_ENV_PRESET_NETWORK} = await toolAccess();
+  const expected = {
+    gradle: {GRADLE_USER_HOME: '<S>/cache/gradle', GRADLE_RO_DEP_CACHE: '<H:gradle>/caches'},
+    maven: {
+      MAVEN_OPTS: '-Dmaven.repo.local=<S>/cache/m2 -Dmaven.repo.local.tail=<H:m2>/repository',
+      MAVEN_USER_HOME: '<S>/cache/maven',
+    },
+    go: {GOFLAGS: '-mod=readonly', GOPROXY: 'off', GOTOOLCHAIN: 'local'},
+    cargo: {CARGO_HOME: '<S>/cache/cargo', CARGO_NET_OFFLINE: 'true'},
+    dotnet: {
+      DOTNET_CLI_HOME: '<S>/cache/dotnet', NUGET_PACKAGES: '<H:nuget>', NUGET_HTTP_CACHE_PATH: '<S>/cache/nuget-http',
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', MSBUILDDISABLENODEREUSE: '1',
+    },
+    bundler: {BUNDLE_USER_CACHE: '<S>/cache/bundle', BUNDLE_USER_PLUGIN: '<S>/cache/bundle-plugin', GEM_SPEC_CACHE: '<S>/cache/gem-spec'},
+    deno: {DENO_DIR: '<S>/cache/deno'},
+  };
+  for (const [id, values] of Object.entries(expected)) assert.deepEqual(TOOL_ENV_PRESETS[id], values, id);
+  assert.deepEqual(TOOL_ENV_PRESET_NETWORK, {gradle: 'loopback'});
+  assert.ok(Object.isFrozen(TOOL_ENV_PRESET_NETWORK));
+});
+
+test('every host path token is registered', async () => {
+  const {hostPathTokens, TOOL_ENV_PRESETS, TOOL_HOST_PATHS} = await toolAccess();
+  assert.deepEqual(TOOL_HOST_PATHS, {
+    gradle: {env: 'GRADLE_USER_HOME', default: '~/.gradle'}, m2: {env: null, default: '~/.m2'},
+    cargo: {env: 'CARGO_HOME', default: '~/.cargo'}, nuget: {env: 'NUGET_PACKAGES', default: '~/.nuget/packages'},
+  });
+  const presetIds = Object.keys(TOOL_ENV_PRESETS);
+  for (const preset of Object.values(TOOL_ENV_PRESETS)) {
+    for (const value of Object.values(preset)) {
+      for (const [, id] of value.matchAll(/<H:([a-z][a-z0-9-]*)>/g)) assert.ok(Object.hasOwn(TOOL_HOST_PATHS, id));
+      assert.doesNotMatch(value.replace(/<S>|<H:[a-z][a-z0-9-]*>/g, ''), /[<>]/);
+    }
+  }
+  assert.deepEqual(hostPathTokens([...presetIds, 'gradle']), ['gradle', 'm2', 'nuget']);
+});
+
+test('hostPathTokens rejects unknown token in injected table', async () => {
+  const {hostPathTokens} = await toolAccess();
+  for (const value of ['<H:nope>', '<X>']) {
+    assert.throws(() => hostPathTokens(['injected'], {injected: {TEST_PATH: value}}), /Invalid tool environment token/);
+  }
+});
+
+test('resolveHostPaths prefers env then default', async () => {
+  const {resolveHostPaths} = await toolAccess();
+  assert.deepEqual(resolveHostPaths({env: {GRADLE_USER_HOME: '/g'}, userHome: '/u'}),
+    {gradle: '/g', m2: '/u/.m2', cargo: '/u/.cargo', nuget: '/u/.nuget/packages'});
+  assert.deepEqual(resolveHostPaths({env: {CARGO_HOME: '/c', NUGET_PACKAGES: '/n'}, userHome: '/u'}),
+    {gradle: '/u/.gradle', m2: '/u/.m2', cargo: '/c', nuget: '/n'});
+});
+
+test('renderEnv substitutes scratch and host tokens', async () => {
+  const {renderEnv} = await toolAccess();
+  assert.deepEqual(renderEnv(['gradle'], '/s', {gradle: '/h'}),
+    [['GRADLE_RO_DEP_CACHE', '/h/caches'], ['GRADLE_USER_HOME', '/s/cache/gradle']]);
+  assert.deepEqual(renderEnv(['maven'], '/s', {m2: '/h2'}), [
+    ['MAVEN_OPTS', '-Dmaven.repo.local=/s/cache/m2 -Dmaven.repo.local.tail=/h2/repository'],
+    ['MAVEN_USER_HOME', '/s/cache/maven'],
+  ]);
+});
+
+test('renderEnv throws when host path missing', async () => {
+  const {renderEnv} = await toolAccess();
+  assert.throws(() => renderEnv(['gradle'], '/s', {}), /missing host path.*gradle/i);
+});
+
+test('daemon-off and gradle render without key conflict', async () => {
+  const {renderEnv} = await toolAccess();
+  assert.deepEqual(renderEnv(['daemon-off', 'gradle'], '/s', {gradle: '/h'}), [
+    ['GRADLE_OPTS', '-Dorg.gradle.daemon=false'],
+    ['GRADLE_RO_DEP_CACHE', '/h/caches'],
+    ['GRADLE_USER_HOME', '/s/cache/gradle'],
+    ['NX_DAEMON', 'false'],
+  ]);
+});
+
+test('renderEnv throws on duplicate keys from a repeated toolchain preset', async () => {
+  const {renderEnv} = await toolAccess();
+  assert.throws(() => renderEnv(['gradle', 'gradle'], '/s', {gradle: '/h'}), /Duplicate tool environment key/);
+});
+
+test('unknown preset is invalid_request', async () => {
+  const {toolAccessReasons} = await toolAccess();
+  assert.deepEqual(toolAccessReasons({platform: 'codex', role: tester, route: 'bridge',
+    toolAccess: request({envPresets: ['sbt']})}).reasons, ['invalid_request']);
+});
+
+test('unmeasured preset gate is permission_scope_unverified', async () => {
+  const {toolAccessReasons} = await toolAccess();
+  for (const [platform, id] of [['codex', 'maven'], ['claude', 'gradle']]) {
+    assert.deepEqual(toolAccessReasons({platform, role: tester, route: 'bridge',
+      toolAccess: request({envPresets: [id]})}).reasons, ['permission_scope_unverified']);
+  }
+});
+
+test('codex gradle preset is conditional with spec condition', async () => {
+  const {effectiveGrants, toolAccessReasons} = await toolAccess();
+  const result = toolAccessReasons({platform: 'codex', role: tester, route: 'bridge',
+    toolAccess: request({network: 'loopback', envPresets: ['gradle']})});
+  assert.deepEqual(result.reasons, []);
+  assert.deepEqual(result.conditions.find(({mechanism}) => mechanism === 'env.gradle'), {
+    mechanism: 'env.gradle',
+    condition: 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; the Gradle daemon needs network loopback; scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (effect unmeasured, G1b)',
+  });
+  const access = request({envPresets: ['gradle']});
+  assert.deepEqual(toolAccessReasons({platform: 'codex', role: impl, route: 'bridge', toolAccess: access}).reasons, []);
+  assert.equal(effectiveGrants('codex', impl, access).network, null);
+});
+
+test('new gates default by platform', async () => {
+  const {TOOL_ACCESS_GATES} = await toolAccess();
+  for (const id of ['bundler', 'cargo', 'deno', 'dotnet', 'go', 'gradle', 'maven']) {
+    assert.deepEqual(TOOL_ACCESS_GATES[`env.${id}`], {
+      codex: id === 'gradle' ? 'conditional' : 'unmeasured', claude: 'unmeasured', grok: 'unmeasured', gemini: 'held',
+    });
+  }
+});
+
+test('hostPathPreflight rejects each rule violation', async t => {
+  const {hostPathPreflight} = await toolAccess();
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-toolchain-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const userHome = path.join(root, 'home');
+  const gradle = path.join(userHome, '.gradle');
+  const codex = path.join(root, 'cli', 'codex');
+  const worktree = path.join(gradle, 'worktree');
+  const space = path.join(root, 'My Gradle');
+  const protectedPath = path.join(userHome, '.ssh', 'gradle');
+  const link = path.join(userHome, 'linked-gradle');
+  const regularFile = path.join(root, 'regular-file');
+  for (const dir of [path.join(worktree, '.git'), path.join(codex, 'cache'), space, protectedPath]) {
+    await mkdir(dir, {recursive: true});
+  }
+  await symlink(gradle, link, 'dir');
+  await writeFile(regularFile, 'fixture');
+  const context = {
+    grants: request({envPresets: ['gradle']}), userHome, homes: {codex}, worktree, io: {realpath, stat},
+  };
+  for (const [name, value] of [
+    ['relative', 'rel/g'],
+    ['non-normalized', `${gradle}/../.gradle`],
+    ['contains space', space],
+    ['symlink component', path.join(link, 'worktree')],
+    ['missing', path.join(root, 'missing')],
+    ['regular file', regularFile],
+    ['user home', userHome],
+    ['CLI home', codex],
+    ['CLI home ancestor', path.dirname(codex)],
+    ['CLI home descendant', path.join(codex, 'cache')],
+    ['protected directory', protectedPath],
+  ]) {
+    await t.test(name, async () => {
+      assert.equal(await hostPathPreflight({...context, env: {GRADLE_USER_HOME: value}}), 'permission_scope_unverified');
+    });
+  }
+  await t.test('valid host path can contain a protected entry', async () => {
+    assert.equal(await hostPathPreflight({...context, env: {GRADLE_USER_HOME: gradle}}), null);
+  });
+  await t.test('preset without host tokens skips validation', async () => {
+    assert.equal(await hostPathPreflight({...context, grants: request({envPresets: ['go']}), env: {GRADLE_USER_HOME: 'rel/g'}}), null);
+  });
+});
+
+test('buildToolContext exposes hostPaths and renders host tokens', async () => {
+  const {buildToolContext} = await toolAccess();
+  const result = buildToolContext({
+    platform: 'codex', role: tester, dispatchId: '12345678-abcd-1234-abcd-123456789abc',
+    toolAccess: request({envPresets: ['gradle']}), env: {GRADLE_USER_HOME: '/fixture/host-gradle'},
+    userHome: '/fixture/user-home', homes: {codex: '/fixture/codex'}, worktree: '/fixture/worktree',
+  });
+  assert.equal(result.hostPaths.gradle, '/fixture/host-gradle');
+  assert.equal(Object.fromEntries(result.env).GRADLE_RO_DEP_CACHE, '/fixture/host-gradle/caches');
 });
 
 test('FORBIDDEN is the single source', async () => {
