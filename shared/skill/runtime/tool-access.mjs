@@ -209,6 +209,16 @@ async function claudeAllowWriteDirsExist({grants, io}, {toolPaths = TOOL_PATHS} 
 
 const noAdapter = {scratchRoot: null, scratchParent: null, extraMechanisms: () => [], preflight: [], conditions: {}};
 const claudeScratchParent = ({uid}) => `/private/tmp/claude-${uid}`;
+const toolchainConditions = {
+  'env.gradle': 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)',
+  'env.maven': 'not verified: measurement host Maven cache incomplete; mvnw only-script layout not mirrored',
+  'env.go': 'toolchain not installed',
+  'env.cargo': 'crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied',
+  'env.dotnet': 'toolchain not installed',
+  'env.bundler': 'gems must already be installed on the host (bundle install is host-only)',
+  'env.deno': 'toolchain not installed',
+};
+
 export const TOOL_ACCESS_ADAPTERS = deepFreeze({
   codex: {
     ...noAdapter,
@@ -218,14 +228,29 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze({
       codexProfile: 'conditional',
       // Codex 0.170.0, 2026-11-24, MI-9
       'network.domains': 'conditional',
-      // Codex 0.174.0, 2026-12-07, S1-c/d
+      // Codex 0.174.0, 2026-12-08, G1c
       'env.gradle': 'conditional',
+      // Codex 0.174.0, 2026-12-08, G2
+      'env.maven': 'held',
+      // toolchain not installed
+      // Codex 0.174.0, 2026-12-08, G3
+      'env.go': 'held',
+      // Codex 0.174.0, 2026-12-08, G4
+      'env.cargo': 'conditional',
+      // toolchain not installed
+      // Codex 0.174.0, 2026-12-08, G5
+      'env.dotnet': 'held',
+      // Codex 0.174.0, 2026-12-08, G6
+      'env.bundler': 'conditional',
+      // toolchain not installed
+      // Codex 0.174.0, 2026-12-08, G7
+      'env.deno': 'held',
     },
     conditions: {
       ...browserConditions,
+      ...toolchainConditions,
       codexProfile: 'profile mode requires worktree .git and .codex read entries (verified by MI-1/MI-3)',
       'network.domains': 'tools that ignore the network proxy (for example npm) fail (B2); external read denials verified by MI-9',
-      'env.gradle': 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; the Gradle daemon needs network loopback; scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (effect unmeasured, G1b)',
     },
     scratchRoot: ({id8}) => `/private/tmp/arc-bridge-${id8}`,
     extraMechanisms: grants => (grants.network !== null || grants.paths.length || grants.unixSockets.length) ? ['codexProfile'] : [],
@@ -241,9 +266,27 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze({
       // Claude 2.1.327, 2026-11-24, MI-7
       // Claude 2.1.327, 2026-11-24, MI-9
       'network.domains': 'conditional',
+      // Claude 2.1.337, 2026-12-08, G1
+      'env.gradle': 'conditional',
+      // Claude 2.1.337, 2026-12-08, G2
+      'env.maven': 'held',
+      // toolchain not installed
+      // Claude 2.1.337, 2026-12-08, G3
+      'env.go': 'held',
+      // Claude 2.1.337, 2026-12-08, G4
+      'env.cargo': 'conditional',
+      // toolchain not installed
+      // Claude 2.1.337, 2026-12-08, G5
+      'env.dotnet': 'held',
+      // Claude 2.1.337, 2026-12-08, G6
+      'env.bundler': 'conditional',
+      // toolchain not installed
+      // Claude 2.1.337, 2026-12-08, G7
+      'env.deno': 'held',
     },
     conditions: {
       ...browserConditions,
+      ...toolchainConditions,
       'network.domains': 'tools that ignore the network proxy (for example npm) fail (B2); Read tool denial verified by MI-7, directory denyRead by MI-9',
     },
     scratchRoot: ({id8, uid}) => `${claudeScratchParent({uid})}/arc-bridge-${id8}`,

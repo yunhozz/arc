@@ -31,9 +31,13 @@ function parseConfigKeyPath(source) {
   }
 }
 
+function isGrokSandboxPath(segments) {
+  return /^sandbox[\w-]*$/.test(segments[0]);
+}
+
 function isGrokSecurityPath(segments) {
   return segments.includes('permission_mode') || (segments[0] === 'compat' && segments[1] === 'claude')
-    || /^sandbox[\w-]*$/.test(segments[0]);
+    || isGrokSandboxPath(segments);
 }
 
 function arrayDepthAfterLine(value, depth) {
@@ -57,10 +61,12 @@ function arrayDepthAfterLine(value, depth) {
   return quote ? null : depth;
 }
 
-export function grokConfigSecurityProjection(bytes) {
-  let config;
-  try { config = new TextDecoder('utf-8', {fatal: true}).decode(bytes); } catch { return null; }
-  if (config.includes('"""') || config.includes("'''")) return null;
+function decodeGrokConfig(bytes) {
+  try { return new TextDecoder('utf-8', {fatal: true}).decode(bytes); } catch { return null; }
+}
+
+function projectGrokConfig(config, includesPath) {
+  if (config === null || config.includes('"""') || config.includes("'''")) return null;
 
   const lines = [];
   let table = [];
@@ -80,17 +86,53 @@ export function grokConfigSecurityProjection(bytes) {
       const closing = arrayTable ? /^\]\]\s*(?:#.*)?$/ : /^\]\s*(?:#.*)?$/;
       if (!header || !closing.test(header.rest)) return null;
       table = header.segments;
-      if (isGrokSecurityPath(table)) lines.push(`${table.join('.')}\t${line}`);
+      if (includesPath(table)) lines.push(`${table.join('.')}\t${line}`);
       continue;
     }
     const key = parseConfigKeyPath(line);
     if (!key || !key.rest.startsWith('=')) return null;
     arrayDepth = arrayDepthAfterLine(key.rest.slice(1), 0);
     if (arrayDepth === null) return null;
-    securityValue = isGrokSecurityPath([...table, ...key.segments]);
+    securityValue = includesPath([...table, ...key.segments]);
     if (securityValue) lines.push(`${table.join('.')}\t${line}`);
   }
   return arrayDepth === 0 ? lines.join('\n') : null;
+}
+
+export function grokConfigSecurityProjection(bytes) {
+  return projectGrokConfig(decodeGrokConfig(bytes), isGrokSecurityPath);
+}
+
+function mentionsGrokSandboxPath(config) {
+  for (const raw of config.split('\n')) {
+    const line = raw.trimStart();
+    if (line.startsWith('[')) {
+      const arrayTable = line.startsWith('[[');
+      const header = parseConfigKeyPath(line.slice(arrayTable ? 2 : 1));
+      if (header?.rest.startsWith(arrayTable ? ']]' : ']') && isGrokSandboxPath(header.segments)) return true;
+    }
+
+    let previous;
+    const tokens = line.matchAll(/"(?:\\.|[^"\\])*"|'[^']*'|[\w-]+|[^\s]/g);
+    for (const token of tokens) {
+      const [value] = token;
+      if (value === '#') break;
+      if (previous !== '.' && isGrokSandboxPath([value.replace(/^["']|["']$/g, '')])) {
+        const key = parseConfigKeyPath(line.slice(token.index));
+        if (key?.rest.startsWith('=')) return true;
+      }
+      previous = value;
+    }
+  }
+  return false;
+}
+
+export function grokUserConfigWidensScope(bytes) {
+  const config = decodeGrokConfig(bytes);
+  if (config === null || mentionsGrokSandboxPath(config)) return true;
+  // Leave unchecked value syntax to Grok because configs without sandbox paths cannot introduce sandbox keys.
+  const projection = projectGrokConfig(config, isGrokSandboxPath);
+  return projection === null || projection.length > 0;
 }
 
 export function grokSandboxProfileName(dispatchId) {

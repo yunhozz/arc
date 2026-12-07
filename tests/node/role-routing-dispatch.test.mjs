@@ -2065,6 +2065,115 @@ test('prepare allows a native Claude writing role and a Claude read bridge with 
   }
 });
 
+async function userSandboxFixture(t, platform, hostPlatform = 'codex') {
+  const roles = ['arc_implementer', 'arc_tester', 'arc_reviewer'];
+  const f = await createRoutingFixture(t, {hostPlatform, roles: Object.fromEntries(roles.map(role => [role, 'claude']))});
+  await okClis(f);
+  if (platform === 'claude') return f;
+
+  const filename = 'arc-role-platform-routing.prepared.json';
+  const home = path.join(f.userHome, '.' + platform);
+  const config = {...f.config, platforms: [...f.config.platforms, platform], roles: {...f.config.roles}};
+  const claudeMarker = JSON.parse(await fs.readFile(path.join(f.claudeHome, filename), 'utf8'));
+  const codexMarker = JSON.parse(await fs.readFile(path.join(f.codexHome, filename), 'utf8'));
+  const profiles = {};
+  await fs.mkdir(path.join(home, 'agents'), {recursive: true});
+  await fs.cp(path.join(f.claudeHome, 'skills'), path.join(home, 'skills'), {recursive: true});
+  for (const role of roles) {
+    config.roles[role] = {platform, model: platform + '-test', effort: 'default'};
+    const source = claudeMarker.profiles[role];
+    const dest = 'agents/' + routingProfileFile(DEFAULT_PLATFORM_REGISTRY.getPlatform(platform), role);
+    await fs.copyFile(path.join(f.claudeHome, source.path), path.join(home, dest));
+    profiles[role] = {path: dest, hash: source.hash};
+    delete claudeMarker.profiles[role];
+  }
+  const bytes = JSON.stringify(config);
+  const configHash = planHash(bytes);
+  await fs.writeFile(f.activePath, bytes);
+  await Promise.all([
+    fs.writeFile(path.join(f.claudeHome, filename), JSON.stringify({...claudeMarker, configHash})),
+    fs.writeFile(path.join(f.codexHome, filename), JSON.stringify({...codexMarker, configHash})),
+    fs.writeFile(path.join(home, filename), JSON.stringify({...claudeMarker, configHash, platform, targetHome: home, profiles})),
+  ]);
+  await f.cli(platform, {version: '1.0.89'});
+  return f;
+}
+
+test('prepare-dispatch holds writer bridge when user settings widen scope', async t => {
+  const cases = [
+    ['claude sandbox', 'claude', '.claude/settings.json', '{"sandbox":{"filesystem":{"allowWrite":[]}}}'],
+    ['grok sandbox', 'grok', '.grok/config.toml', '[sandbox.network]\nallow = []'],
+    ['gemini sandbox', 'gemini', '.gemini/settings.json', '{"sandbox":false}'],
+    ['gemini SEATBELT_PROFILE', 'gemini', null, 'SEATBELT_PROFILE'],
+    ['gemini GEMINI_SANDBOX', 'gemini', null, 'GEMINI_SANDBOX'],
+  ];
+  for (const [name, platform, filename, value] of cases) {
+    await t.test(name, async t => {
+      const f = await userSandboxFixture(t, platform);
+      const policy = policyWith({gates: {GG1: 'pass'}});
+      if (filename) await fs.writeFile(path.join(f.userHome, filename), value);
+      else f.env[value] = 'custom';
+      for (const role of ['arc_implementer', 'arc_tester']) {
+        const result = await prepare(f, request(role), {policy});
+        assert.equal(result.route, 'bridge');
+        assert.deepEqual(codes(result), ['permission_scope_unverified'], role);
+        assert.equal(result.decision, 'hold');
+        assert.equal(result.dispatchId, null);
+      }
+      const reviewer = await prepare(f, request('arc_reviewer'), {policy});
+      assert.equal(reviewer.decision, 'allow', JSON.stringify(reviewer.reasons));
+    });
+  }
+});
+
+test('prepare-dispatch holds writer bridge when user sandbox settings cannot be verified', async t => {
+  const cases = [
+    ['grok parse failure with sandbox', 'grok', '.grok/config.toml', '[sandbox]\nallow = true\nname = """multi\nline"""'],
+    ['grok parse failure without sandbox', 'grok', '.grok/config.toml', 'name = """multi\nline"""'],
+    ['grok read failure', 'grok', '.grok/config.toml', null],
+    ['gemini parse failure', 'gemini', '.gemini/settings.json', '{'],
+    ['gemini read failure', 'gemini', '.gemini/settings.json', null],
+  ];
+  for (const [name, platform, filename, contents] of cases) {
+    await t.test(name, async t => {
+      const f = await userSandboxFixture(t, platform);
+      const settings = path.join(f.userHome, filename);
+      if (contents === null) await fs.mkdir(settings);
+      else await fs.writeFile(settings, contents);
+      const policy = policyWith({gates: {GG1: 'pass'}});
+      for (const role of ['arc_implementer', 'arc_tester']) {
+        const result = await prepare(f, request(role), {policy});
+        assert.deepEqual(codes(result), ['permission_scope_unverified'], role);
+        assert.equal(result.decision, 'hold');
+        assert.equal(result.dispatchId, null);
+      }
+    });
+  }
+});
+
+test('prepare-dispatch allows writer when user settings lack widening keys or route is native', async t => {
+  const cases = [
+    ['claude', 'codex', '.claude/settings.json', '{"sandbox":{"enabled":true,"filesystem":{"denyRead":[]}}}'],
+    ['grok', 'codex', '.grok/config.toml', 'permission_mode = "ask"'],
+    ['gemini', 'codex', '.gemini/settings.json', '{"tools":{"sandbox":true}}'],
+    ['grok', 'codex', null],
+    ['gemini', 'codex', null],
+    ['claude', 'claude', '.claude/settings.json', '{"sandbox":{"enabled":false}}'],
+  ];
+  for (const [platform, hostPlatform, filename, contents] of cases) {
+    await t.test(`${hostPlatform}/${platform} (${filename ?? 'missing settings'})`, async t => {
+      const f = await userSandboxFixture(t, platform, hostPlatform);
+      if (filename) await fs.writeFile(path.join(f.userHome, filename), contents);
+      const policy = policyWith({gates: {GG1: 'pass'}});
+      for (const role of ['arc_implementer', 'arc_tester']) {
+        const result = await prepare(f, request(role), {policy});
+        assert.equal(result.route, platform === hostPlatform ? 'native' : 'bridge');
+        assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+      }
+    });
+  }
+});
+
 test('buildBridgeInvocation holds Claude Tester run and resume when local settings contain hooks', async t => {
   const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: {arc_tester: 'claude'}});
   await fs.mkdir(path.join(f.cwd, '.claude'));
@@ -2090,7 +2199,7 @@ test('prepare-dispatch emits toolAccessSuggestion for bridge tester', async t =>
     markers: [{path: 'gradlew', envPreset: 'gradle'}, {path: 'sub/go.mod', envPreset: 'go'}],
     missingEnvPresets: ['gradle'],
     toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['gradle']}),
-    unavailable: [{envPreset: 'go', gate: 'unmeasured'}],
+    unavailable: [{envPreset: 'go', gate: 'held'}],
   });
 });
 
@@ -2141,7 +2250,7 @@ test('prepare-dispatch omits suggestion', async t => {
         extra.toolAccess = toolAccessRequest({network: 'loopback', envPresets: ['gradle']});
       }
       if (name === 'invalid request') extra.toolAccess = {};
-      if (name === 'held request') extra.toolAccess = toolAccessRequest({network: 'loopback', envPresets: ['cargo']});
+      if (name === 'held request') extra.toolAccess = toolAccessRequest({network: 'loopback', envPresets: ['go']});
       const result = await prepare(f, request(role, extra));
       assert.equal(result.decision, decision, JSON.stringify(result.reasons));
       if (decision === 'hold') assert.deepEqual(codes(result), ['permission_scope_unverified']);

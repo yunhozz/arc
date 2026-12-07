@@ -409,9 +409,9 @@ test('unknown preset is invalid_request', async () => {
     toolAccess: request({envPresets: ['sbt']})}).reasons, ['invalid_request']);
 });
 
-test('unmeasured preset gate is permission_scope_unverified', async () => {
+test('held preset gate is permission_scope_unverified', async () => {
   const {toolAccessReasons} = await toolAccess();
-  for (const [platform, id] of [['codex', 'maven'], ['claude', 'gradle']]) {
+  for (const [platform, id] of [['codex', 'maven'], ['claude', 'go']]) {
     assert.deepEqual(toolAccessReasons({platform, role: tester, route: 'bridge',
       toolAccess: request({envPresets: [id]})}).reasons, ['permission_scope_unverified']);
   }
@@ -424,19 +424,56 @@ test('codex gradle preset is conditional with spec condition', async () => {
   assert.deepEqual(result.reasons, []);
   assert.deepEqual(result.conditions.find(({mechanism}) => mechanism === 'env.gradle'), {
     mechanism: 'env.gradle',
-    condition: 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; the Gradle daemon needs network loopback; scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (effect unmeasured, G1b)',
+    condition: 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)',
   });
   const access = request({envPresets: ['gradle']});
   assert.deepEqual(toolAccessReasons({platform: 'codex', role: impl, route: 'bridge', toolAccess: access}).reasons, []);
   assert.equal(effectiveGrants('codex', impl, access).network, null);
 });
 
-test('new gates default by platform', async () => {
+const measuredToolchains = [
+  ['gradle', 'conditional', 'G1c', 'G1', 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)'],
+  ['maven', 'held', 'G2', 'G2', 'not verified: measurement host Maven cache incomplete; mvnw only-script layout not mirrored'],
+  ['go', 'held', 'G3', 'G3', 'toolchain not installed'],
+  ['cargo', 'conditional', 'G4', 'G4', 'crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied'],
+  ['dotnet', 'held', 'G5', 'G5', 'toolchain not installed'],
+  ['bundler', 'conditional', 'G6', 'G6', 'gems must already be installed on the host (bundle install is host-only)'],
+  ['deno', 'held', 'G7', 'G7', 'toolchain not installed'],
+];
+
+test('measured toolchain gates have no unmeasured for codex and claude', async () => {
   const {TOOL_ACCESS_GATES} = await toolAccess();
-  for (const id of ['bundler', 'cargo', 'deno', 'dotnet', 'go', 'gradle', 'maven']) {
-    assert.deepEqual(TOOL_ACCESS_GATES[`env.${id}`], {
-      codex: id === 'gradle' ? 'conditional' : 'unmeasured', claude: 'unmeasured', grok: 'unmeasured', gemini: 'held',
-    });
+  for (const [id] of measuredToolchains) {
+    const gates = TOOL_ACCESS_GATES[`env.${id}`];
+    for (const platform of ['codex', 'claude']) {
+      assert.ok(['pass', 'conditional', 'held'].includes(gates[platform]), `${platform} env.${id}: ${gates[platform]}`);
+    }
+    assert.equal(gates.grok, 'unmeasured');
+    assert.equal(gates.gemini, 'held');
+  }
+});
+
+test('measured toolchain gates match measurement record', async () => {
+  const {TOOL_ACCESS_GATES, TOOL_ACCESS_CONDITIONS} = await toolAccess();
+  for (const [id, gate, , , condition] of measuredToolchains) {
+    const mechanism = `env.${id}`;
+    for (const platform of ['codex', 'claude']) {
+      assert.equal(TOOL_ACCESS_GATES[mechanism][platform], gate, `${platform} ${mechanism}`);
+      assert.equal(TOOL_ACCESS_CONDITIONS[mechanism][platform], condition, `${platform} ${mechanism}`);
+    }
+  }
+});
+
+test('toolchain gate comments cite version date and measurement', async () => {
+  const lines = (await readFile(moduleUrl, 'utf8')).split('\n');
+  for (const [id, gate, codexId, claudeId, condition] of measuredToolchains) {
+    const key = `'${'env.' + id}': '${gate}',`;
+    for (const [cli, measurement] of [['Codex 0.174.0', codexId], ['Claude 2.1.337', claudeId]]) {
+      const comment = `// ${cli}, 2026-12-08, ${measurement}`;
+      const index = lines.findIndex((line, i) => line.trim() === comment && lines[i + 1]?.trim() === key);
+      assert.ok(index >= 0, `${comment} above ${key}`);
+      if (condition === 'toolchain not installed') assert.equal(lines[index - 1]?.trim(), '// toolchain not installed');
+    }
   }
 });
 
@@ -655,7 +692,7 @@ test('markerPreset maps spec markers', async () => {
 });
 
 const gradleMarker = {path: 'gradlew', envPreset: 'gradle'};
-const cargoMarker = {path: 'Cargo.toml', envPreset: 'cargo'};
+const mavenMarker = {path: 'mvnw', envPreset: 'maven'};
 
 test('suggestToolAccess from empty base raises network for gradle', async () => {
   const {suggestToolAccess} = await toolAccess();
@@ -668,14 +705,14 @@ test('suggestToolAccess from empty base raises network for gradle', async () => 
 
 test('suggestToolAccess filters gated presets into unavailable', async () => {
   const {suggestToolAccess} = await toolAccess();
-  const markers = [gradleMarker, cargoMarker];
+  const markers = [gradleMarker, mavenMarker];
   const suggestion = suggestToolAccess({platform: 'codex', markers});
-  assert.deepEqual(suggestion.markers, [cargoMarker, gradleMarker]);
+  assert.deepEqual(suggestion.markers, [gradleMarker, mavenMarker]);
   assert.deepEqual(suggestion.missingEnvPresets, ['gradle']);
-  assert.deepEqual(suggestion.unavailable, [{envPreset: 'cargo', gate: 'unmeasured'}]);
-  const policy = {toolAccessGates: {'env.gradle': {codex: 'held'}, 'env.cargo': {codex: 'pass'}}};
+  assert.deepEqual(suggestion.unavailable, [{envPreset: 'maven', gate: 'held'}]);
+  const policy = {toolAccessGates: {'env.gradle': {codex: 'held'}, 'env.maven': {codex: 'pass'}}};
   const overridden = suggestToolAccess({platform: 'codex', markers, policy});
-  assert.deepEqual(overridden.missingEnvPresets, ['cargo']);
+  assert.deepEqual(overridden.missingEnvPresets, ['maven']);
   assert.deepEqual(overridden.unavailable, [{envPreset: 'gradle', gate: 'held'}]);
 });
 
@@ -703,7 +740,7 @@ test('suggestToolAccess returns null when nothing missing or unavailable', async
 
 test('suggestion toolAccess null when only unavailable', async () => {
   const {suggestToolAccess} = await toolAccess();
-  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [cargoMarker]}), {
-    markers: [cargoMarker], missingEnvPresets: [], toolAccess: null, unavailable: [{envPreset: 'cargo', gate: 'unmeasured'}],
+  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [mavenMarker]}), {
+    markers: [mavenMarker], missingEnvPresets: [], toolAccess: null, unavailable: [{envPreset: 'maven', gate: 'held'}],
   });
 });

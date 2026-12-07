@@ -10,7 +10,8 @@ import {resolveConfigHome, resolveLocalCli, probePlatformAuth, probeCodexAuthSta
 import {LEGACY_ROUTING_ROLES, ROUTING_ROLES, displayRoutingRole, parseRoleRoutingConfig} from './role-routing-config.mjs';
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, revisionTag, hostGateReasons, bridgeGateReasons, environmentReasons, initialClaims, capabilityReasons} from './role-dispatch-policy.mjs';
 import {NON_TERMINAL_STATES, TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, cleanupEligibleLease, readLease, writeLease} from './role-dispatch-store.mjs';
-import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
+import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, claudeUserSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
+import {grokUserConfigWidensScope} from './grok-sandbox.mjs';
 import {effectiveGrants, markerPreset, suggestToolAccess, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
 import {planningDocumentKinds} from './schema.mjs';
@@ -453,6 +454,14 @@ async function findToolchainMarkers({root,cwd,io}){
  }catch{return null;}
 }
 
+async function geminiUserSandboxWidensScope({env,userHome,io}){
+ if(env?.SEATBELT_PROFILE!==undefined||env?.GEMINI_SANDBOX!==undefined)return true;
+ try{
+  const settings=JSON.parse(await io.readFile(path.join(userHome,'.gemini','settings.json'),'utf8'));
+  return settings!==null&&Object.hasOwn(settings,'sandbox');
+ }catch(error){return error.code!=='ENOENT';}
+}
+
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
 export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY}={}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
@@ -518,9 +527,22 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
     }
     result.toolAccessDefault=granted?{applied:true,access:granted}:{applied:false,reason:failure};
    }
-   if(route==='bridge'&&requested.platform==='claude'&&(role==='arc_implementer'||role==='arc_tester')){
-    const target=typeof context.cwd==='string'?await resolveWorktree(context.cwd).catch(()=>null):null;
-    if(!target||await claudeProjectSettingsWidenScope(target.realpath)){result.reasons=[reason('permission_scope_unverified')];return;}
+   if(route==='bridge'&&(role==='arc_implementer'||role==='arc_tester')){
+    const {userHome,env}=context;
+    let widensScope=false;
+    if(requested.platform==='claude'){
+     const target=typeof context.cwd==='string'?await resolveWorktree(context.cwd).catch(()=>null):null;
+     widensScope=!target||await claudeProjectSettingsWidenScope(target.realpath)||
+      await claudeUserSettingsWidenScope({userHome,claudeHome:homes.claude,io:fs});
+    }else if(requested.platform==='grok'){
+     try{
+      const bytes=await fs.readFile(path.join(homes.grok,'config.toml'));
+      widensScope=grokUserConfigWidensScope(bytes);
+     }catch(error){widensScope=error.code!=='ENOENT';}
+    }else if(requested.platform==='gemini'){
+     widensScope=await geminiUserSandboxWidensScope({env,userHome,io:fs});
+    }
+    if(widensScope){result.reasons=[reason('permission_scope_unverified')];return;}
    }
    const capabilities=capabilityReasons({hostPlatform:host,targetPlatform:requested.platform,route,runtimePlatforms});
    if(capabilities.length){result.reasons=capabilities.map(reason);return;}
