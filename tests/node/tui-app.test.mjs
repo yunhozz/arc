@@ -1065,6 +1065,40 @@ test('menu hover survives a tick and is resolved again once when the target move
  assert.deepEqual(session.repaints.map(({frame,hover})=>[frame,hover]),[[0,both],[1,both],[2,both],[2,shifted],[3,none],[3,undefined]]);
 });
 
+test('menu hover keeps the animation deadline when a move settles with the tick',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const {createTuiInterface}=await load(),session=mouseTerminal([]);
+ session.frameMs=80;
+ session.motion=true;
+ let resolveEvent;
+ session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});
+ const result=createTuiInterface(session).menu('Menu',['One','Two'],{onHorizontal(){}});
+ for(const row of [1,2,1]){
+  t.mock.timers.tick(20);
+  resolveEvent(move(row));
+  await new Promise(resolve=>setImmediate(resolve));
+ }
+ t.mock.timers.tick(19);
+ const beforeDeadline=session.repaints.at(-1).frame;
+ resolveEvent(move(2));
+ // Settle the input before the timer fires, while the menu is still waiting.
+ await Promise.resolve();
+ await Promise.resolve();
+ t.mock.timers.tick(1);
+ await new Promise(resolve=>setImmediate(resolve));
+ const atDeadline=session.repaints.map(({frame,hover})=>[frame,hover?.row]);
+ t.mock.timers.tick(20);
+ resolveEvent(move(1));
+ await new Promise(resolve=>setImmediate(resolve));
+ const afterDeadline=session.repaints.at(-1);
+ resolveEvent(enter);
+ assert.equal(await result,0);
+ assert.equal(beforeDeadline,0);
+ assert.deepEqual(atDeadline,[[0,1],[0,2],[0,1],[0,2],[1,2]]);
+ assert.equal(afterDeadline.frame,1);
+ assert.deepEqual(afterDeadline.hover,{row:1});
+});
+
 test('menu hover preserves a click in the same terminal input chunk',async t=>{
  const [{createTuiInterface},{createTerminalSession},{makeTerminal}]=await Promise.all([
   load(),import('../../lib/tui/terminal.mjs'),import('./helpers/tui-terminal.mjs'),

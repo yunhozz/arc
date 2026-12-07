@@ -3,6 +3,19 @@ import {makeTerminal} from './helpers/tui-terminal.mjs';
 import {createTuiInterface} from '../../lib/tui/interface.mjs';
 const api=await import('../../lib/tui/terminal.mjs').catch(()=>({}));
 function session(t,options){assert.equal(typeof api.createTerminalSession,'function');const io=makeTerminal(options),session=api.createTerminalSession({...io,env:options?.env??{COLORTERM:'truecolor'}});t.after(()=>session.dispose());return{...io,session};}
+function screenModel(bytes,height){
+ const rows=Array(height).fill('');let row=0;
+ for(const [token,count,direction] of bytes.matchAll(/\x1b\[(?:(\d*)([AB])|[0-?]*[ -/]*[@-~])|\r|\n|[^\x1b\r\n]+/g)){
+  if(direction==='A')row=Math.max(0,row-Number(count||1));
+  else if(direction==='B')row=Math.min(height-1,row+Number(count||1));
+  else if(token==='\x1b[2K')rows[row]='';
+  else if(token==='\n'){
+   row++;
+   if(row===height){rows.shift();rows.push('');row--;}
+  }else if(token!=='\r'&&(!token.startsWith('\x1b[')||token.endsWith('m')))rows[row]+=token;
+ }
+ return rows;
+}
 test('alternate screen starts before cursor hiding and bracketed paste',t=>{
  const io=session(t,{env:{}});assert.equal(io.text(),'\x1b[?1049h\x1b[H\x1b[2J\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1003h\x1b[?1006h');
 });
@@ -211,6 +224,75 @@ test('repaint skips identical frames and resize forces a redraw',t=>{
 test('frames are wrapped in synchronized output',t=>{
  const io=session(t),writes=[],write=io.output.write.bind(io.output);io.output.write=chunk=>{writes.push(String(chunk));return write(chunk);};
  io.session.render({title:'Configure',rows:['Back'],selected:0});assert.equal(writes.length,1);assert.match(writes[0],/^\x1b\[\?2026h[\s\S]*\x1b\[2K[\s\S]*\x1b\[\?2026l$/);
+});
+const compactMenu=rows=>({title:'Menu',rows,compactFooter:true});
+const choices=count=>Array.from({length:count},(_,index)=>'Choice '+index);
+
+test('a repaint that changes one line writes only that line',t=>{
+ for(const env of [{NO_COLOR:''},{TERM:'dumb'}]){
+  const io=session(t,{env});io.session.render(compactMenu(['One','Two','Three']));
+  const before=io.text().length;
+  io.session.repaint(compactMenu(['One','Twx','Three']));
+  assert.equal(io.text().slice(before),'\x1b[?2026h\x1b[2A\r\x1b[2K  Twx\n\x1b[1B\x1b[?2026l',JSON.stringify(env));
+ }
+});
+test('non-adjacent changes skip unchanged lines and omit a zero move',t=>{
+ const io=session(t,{env:{NO_COLOR:''}});io.session.render(compactMenu(['One','Two','Three']));
+ io.session.repaint(compactMenu(['One','Twx','Three']));
+ const before=io.text().length;
+ io.session.repaint(compactMenu(['Onx','Twx','Threx']));
+ assert.equal(io.text().slice(before),'\x1b[?2026h\x1b[3A\r\x1b[2K  Onx\n\x1b[1B\x1b[2K  Threx\n\x1b[?2026l');
+});
+test('a repaint with no changed line writes nothing',t=>{
+ const io=session(t,{env:{NO_COLOR:''}}),changed=compactMenu(['One','Twx','Three']);
+ io.session.render(compactMenu(['One','Two','Three']));io.session.repaint(changed);
+ const before=io.text();io.session.repaint(changed);
+ assert.equal(io.text(),before);
+});
+test('full redraw fallbacks',t=>{
+ const initial=compactMenu(['One','Two','Three']),changed=compactMenu(['One','Twx','Three']);
+ const initialRows=['Menu','  One','  Two','  Three'],changedRows=['Menu','  One','  Twx','  Three'];
+ const tall=choices(23),short=choices(9),changedTall=['New',...tall.slice(1)],changedShort=['New',...short.slice(1)];
+ const scenarios=[
+  ['render',[initial],io=>io.session.render(changed),4,changedRows],
+  ['first repaint',[],io=>io.session.repaint(initial),0,initialRows],
+  ['resize',[initial],io=>io.resize(80,24),4,initialRows],
+  ['line count change',[initial],io=>io.session.repaint(compactMenu(['One','Two','Three','Four'])),4,[...initialRows,'  Four']],
+  ['full screen',[compactMenu(tall)],io=>io.session.repaint(compactMenu(changedTall)),24,['Menu',...changedTall.map(row=>'  '+row)]],
+  ['after scrolling',[compactMenu(tall),compactMenu(short)],io=>io.session.repaint(compactMenu(changedShort)),10,['Menu',...changedShort.map(row=>'  '+row)]],
+ ];
+ for(const [name,prior,draw,lastLines,rows] of scenarios){
+  const io=session(t,{rows:24,env:{NO_COLOR:''}});
+  for(const screen of prior)io.session.render(screen);
+  const before=io.text().length;draw(io);
+  const prefix='\x1b[?2026h'+(lastLines?`\x1b[${lastLines}A\r`:'')+rows.map(row=>'\x1b[2K'+row+'\n').join('');
+  const output=io.text().slice(before);
+  assert.ok(output.startsWith(prefix),`${name}: ${JSON.stringify(output)}`);
+  if(name==='after scrolling')assert.equal(output,prefix+'\x1b[?2026l');
+ }
+});
+test('changed-line repaint keeps originRow and rowAt',t=>{
+ const options={env:{NO_COLOR:''}},io=session(t,options),fresh=session(t,options);
+ const changed=compactMenu(['One','Twx','Three']);
+ const coordinates=({text,rowAt,originRow,selectionEnabled})=>({text,rowAt,originRow,selectionEnabled});
+ io.session.render(compactMenu(['One','Two','Three']));
+ const result=coordinates(io.session.repaint(changed));
+ assert.deepEqual(result,coordinates(fresh.session.render(changed)));
+ assert.equal(result.originRow,0);
+});
+test('changed-line repaints leave the same screen as full redraws',t=>{
+ const options={rows:24,env:{COLORTERM:'truecolor'}},full=session(t,options),partial=session(t,options);
+ const home={wordmark:true,rows:['Setup','Exit'],selected:0};
+ const screens=[
+  ...Array.from({length:13},(_,frame)=>({...home,frame,hover:frame%2?{row:9}:undefined})),
+  compactMenu(['One','Two','Three']),compactMenu(['One','Twx','Three']),compactMenu(['Onx','Twx','Threx']),
+  compactMenu(['Onx','Twx','Threx','Four']),compactMenu(choices(23)),compactMenu(choices(9)),compactMenu(['New',...choices(9).slice(1)]),
+ ];
+ for(const [index,screen] of screens.entries()){
+  full.session.render(screen);
+  if(index===0)partial.session.render(screen);else partial.session.repaint(screen);
+  assert.deepEqual(screenModel(partial.text(),24),screenModel(full.text(),24),`frame ${index}`);
+ }
 });
 test('frameMs is 80 unless TERM is dumb',t=>{for(const [env,want] of [[{},80],[{TERM:'dumb'},0],[{NO_COLOR:''},80]])assert.equal(session(t,{env}).session.frameMs,want);});
 test('repaint after dispose is a no-op',t=>{const io=session(t);io.session.dispose();const before=io.text();assert.deepEqual(io.session.repaint({title:'Closed'}),{selectionEnabled:false,text:''});assert.equal(io.text(),before);});

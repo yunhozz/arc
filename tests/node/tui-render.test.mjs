@@ -70,6 +70,33 @@ test('detail wrapping breaks words only when necessary and preserves hanging ind
  const wide=api.wrapDetailRows(['• ＡＢＣＤＥＦＧＨＩＪ'],12);
  assert.deepEqual(wide,['• ＡＢＣ','  ＤＥＦ','  ＧＨＩ','  Ｊ']);
 });
+test('wrapDetailRow results are copies that callers can mutate',()=>{
+ const row='alpha beta gamma',columns=12;
+ const expected=api.wrapDetailRow(row,columns).map(line=>({...line}));
+ const a=api.wrapDetailRow(row,columns);
+ a[0].text='x';
+ a.push({});
+ const b=api.wrapDetailRow(row,columns);
+ assert.deepEqual(b,expected);
+ assert.notStrictEqual(a,b);
+});
+test('wrapping memo stays correct across columns and past its capacity',()=>{
+ const row='alpha beta gamma delta epsilon zeta eta theta';
+ const narrow=api.wrapDetailRow(row,20),wide=api.wrapDetailRow(row,40);
+ assert.notDeepEqual(narrow,wide);
+ assert.deepEqual(api.wrapDetailRow(row,20),narrow);
+ assert.deepEqual(api.wrapDetailRow(row,40),wide);
+ for(let index=0;index<600;index++)api.wrapDetailRow(`distinct row ${index}`,20);
+ assert.deepEqual(api.wrapDetailRow(row,20),narrow);
+ assert.deepEqual(api.wrapDetailRow(row,40),wide);
+
+ assert.deepEqual(api.wrapDetailRow(42,20),[{text:'42',from:0,to:2,prefix:0}]);
+ assert.deepEqual(api.wrapDetailRow(undefined,20),[{text:'',from:0,to:0,prefix:0}]);
+ const rows=[row,'• one two three four five',42,undefined];
+ for(const columns of [20,40]){
+  assert.deepEqual(api.wrapDetailRows(rows,columns),rows.flatMap(value=>api.wrapDetailRow(value,columns).map(line=>line.text)));
+ }
+});
 test('responsive footer remains outside selectable rows',()=>{for(const columns of [40,80,120]){const screen={title:'Menu',rows:['One','Two'],selected:1};const result=api.renderScreen(screen,{columns,rows:24});const lines=result.text.split('\n');assert.equal(lines.at(-3),'');assert.equal(lines.at(-2),'─'.repeat(columns-1));assert.equal(screen.rows.length,2);assert.equal(result.selectionEnabled,true);}});
 test('footer reserves space and blocks hidden selected actions',()=>{assert.equal(api.renderScreen({title:'Menu',rows:['Apply'],selected:0},{columns:80,rows:4}).selectionEnabled,false);});
 
@@ -97,6 +124,16 @@ test('cellWidth counts box drawing, sparkle and braille as one column',()=>{
 });
 test('cellWidth counts the locked Hosts glyph as one column',()=>{
  assert.equal(api.cellWidth('■'),1);
+});
+test('cellWidth matches the reference formula across the BMP and edge inputs',()=>{
+ const reference=c=>/[\p{Mark}]/u.test(c)?0:/[←-↓─-▟■✦✧⠀-⣿]/u.test(c)?1:c.codePointAt(0)>=0x1100?2:1;
+ for(let code=0;code<=0xffff;code++){
+  const character=String.fromCharCode(code);
+  assert.equal(api.cellWidth(character),reference(character),`U+${code.toString(16)}`);
+ }
+ for(const character of ['😀',String.fromCodePoint(0x20000),'\u{E0100}','','ab','é']){
+  assert.equal(api.cellWidth(character),reference(character),JSON.stringify(character));
+ }
 });
 test('gradient stops are pinned',()=>{
  for(const [t,want] of [[-1,[178,245,214]],[0,[178,245,214]],[1/3,[110,231,183]],[2/3,[52,211,153]],[1,[16,185,129]],[2,[16,185,129]]])assert.deepEqual(api.gradientAt(t),want);
@@ -188,6 +225,69 @@ function renderDiagram(values=diagramRoles,options={}){
  assert.equal(typeof diagramApi.diagramRows,'function');
  return diagramApi.diagramRows(values,{columns:80,rows:24,footerRows:6,...options});
 }
+
+test('diagram flow ticks match a fresh computation after a cache miss',()=>{
+ const options={registry:diagramRegistry('Zeta'),selectedRole:1};
+ const t0=renderDiagram(diagramRoles,{...options,flowElapsed:0});
+ const t1=renderDiagram(diagramRoles,{...options,flowElapsed:1});
+ renderDiagram(diagramRoles,{...options,columns:100});
+ const t1b=renderDiagram(diagramRoles,{...options,flowElapsed:1});
+ assert.deepEqual(t1,t1b);
+ assert.notDeepEqual(t0,t1);
+});
+
+test('painted flow does not leak into the next tick',()=>{
+ for(const selectedRole of [1,0,3,5]){
+  const n0=structuredClone(renderDiagram(diagramRoles,{selectedRole,flowElapsed:null}));
+  const moving=renderDiagram(diagramRoles,{selectedRole,flowElapsed:1});
+  assert.notDeepEqual(moving,n0);
+  const n1=renderDiagram(diagramRoles,{selectedRole,flowElapsed:null});
+  assert.deepEqual(n0,n1);
+ }
+});
+
+test('diagram inputs changed in place are recomputed',()=>{
+ const roles=diagramRoles.map(role=>({...role}));
+ const blocked=new Set();
+ const options={columns:80,selectedRole:1,blocked};
+ const assertMatchesFresh=actual=>{
+  renderDiagram(roles,{...options,columns:39});
+  assert.deepEqual(actual,renderDiagram(roles.map(role=>({...role})),{...options,blocked:new Set(blocked)}));
+ };
+ renderDiagram(roles,options);
+
+ roles[1].model='opus-x';
+ const remodeled=renderDiagram(roles,options);
+ assert.ok(remodeled.rows.some(row=>row.includes('opus-x')));
+ assertMatchesFresh(remodeled);
+
+ blocked.add(2);
+ const withBlocked=renderDiagram(roles,options);
+ assert.ok(withBlocked.rows.some(row=>row.includes('Planner !')));
+ assertMatchesFresh(withBlocked);
+
+ options.selectedRole=3;
+ const reselected=renderDiagram(roles,options);
+ assert.notEqual(reselected.selectedRow,withBlocked.selectedRow);
+ assertMatchesFresh(reselected);
+
+ options.columns=44;
+ const compact=renderDiagram(roles,options);
+ assert.equal(compact.mode,'compact');
+ assertMatchesFresh(compact);
+});
+
+test('returned diagram arrays can be mutated without affecting later calls',()=>{
+ for(const [columns,mode] of [[80,'full'],[44,'compact'],[39,'guard']]){
+  const actual=renderDiagram(diagramRoles,{columns});
+  assert.equal(actual.mode,mode);
+  const expected=structuredClone(actual);
+  actual.rows.push('x');
+  actual.rowSpans.pop();
+  assert.deepEqual(renderDiagram(diagramRoles,{columns}),expected);
+ }
+});
+
 const largeMockup=[
  '             ╭─ Architect ──────────╮  ╭─ Planner ────────────╮',
  '             │ Codex                │─→│ Claude               │',
@@ -781,4 +881,36 @@ test('hover ignores target rows outside the visible frame',()=>{
  const original=api.renderScreen(screen);
  assert.deepEqual(api.renderScreen({...screen,hover:{row:2}}),original);
  assert.deepEqual(api.renderScreen({...screen,hover:{row:-1,rows:[-1,2]}}),original);
+});
+
+test('adjacent row spans with equal color contents merge regardless of array identity',()=>{
+ const renderRuns=(firstColor,secondColor)=>{
+  const rowSpans=[[{from:0,to:1,role:'x',fg:firstColor},{from:1,to:2,role:'x',fg:secondColor}]];
+  const result=api.renderScreen({title:'T',rows:['ab'],rowSpans,showSelection:false});
+  return result.styles.find(style=>style.line===1)?.runs;
+ };
+ assert.deepEqual(renderRuns([1,2,3],[1,2,3]),[{from:2,to:4,role:'x',fg:[1,2,3]}]);
+ assert.deepEqual(renderRuns([1,2,3],[1,2,4]),[
+  {from:2,to:3,role:'x',fg:[1,2,3]},
+  {from:3,to:4,role:'x',fg:[1,2,4]},
+ ]);
+ assert.deepEqual(renderRuns(undefined,[1,2,3]),[
+  {from:2,to:3,role:'x'},
+  {from:3,to:4,role:'x',fg:[1,2,3]},
+ ]);
+});
+
+test('selected and full-row hover padding extend the styled length',()=>{
+ const screen={title:'T',rows:['한😀'],compactFooter:true};
+ const selected=api.renderScreen({...screen,selected:0});
+ const hovered=api.renderScreen({...screen,hover:{row:1}});
+ for(const [result,role,from] of [[selected,'selectedPad',4],[hovered,'hover',0]]){
+  const [,line]=result.text.split('\n');
+  const unpaddedLength=[...line.trimEnd()].length;
+  const paddedLength=[...line].length;
+  assert.ok(paddedLength>unpaddedLength);
+  const run=result.styles.find(style=>style.line===1)?.runs.find(run=>run.role===role);
+  assert.equal(run?.from,from);
+  assert.equal(run?.to,paddedLength);
+ }
 });
