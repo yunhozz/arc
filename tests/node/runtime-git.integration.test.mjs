@@ -262,9 +262,9 @@ async function laterAssignmentFixtures(t){
    approvalVersion:n,documentVersion:n,documents:approvedDocuments(id),affectedTaskIds:affected,
    ...(revised.length?{documentRevision:{documents:revised.map(({kind,bytes,copyPath})=>({kind,gitPath:kind+'.md',contentHash:hash(bytes),copyPath}))}}:{}),
   }}});
-  const recordTask=(id,file,dependencies,{approvalRef='approved',version=1,scopeVersion=0,paths=[file,planPath,specPath],want=0}={})=>{
+  const recordTask=(id,file,dependencies,{approvalRef='approved',version=1,scopeVersion=0,paths=[file,planPath,specPath],want=0,followUp}={})=>{
    const requestId='task:'+id+(version===1?'':':v'+version);
-   return mutate('record',requestId,{evidence:{kind:'acceptance-evidence',messageRef:requestId,data:{kind:'task',task:{id,paths,criteria:['works'],requiredChecks:[descriptor],dependencies,approvalRef,approvalVersion:version,documentVersion:version,scopeVersion,targetVersion:1}}}},want);
+   return mutate('record',requestId,{evidence:{kind:'acceptance-evidence',messageRef:requestId,data:{kind:'task',task:{id,paths,criteria:['works'],requiredChecks:followUp?[]:[descriptor],dependencies,approvalRef,approvalVersion:version,documentVersion:version,scopeVersion,targetVersion:1,...(followUp?{followUp}:{})}}}},want);
   };
   const assign=(taskId,file,want=0,{approvalRef='approved',version=1,attempt=''}={})=>mutate('prepare','assign:'+taskId+attempt,{operation:'assign-agent',taskId,arguments:{role:'implementer',paths:[file],operations:['edit'],documents:approvedDocuments(approvalRef),approvalRef,approvalVersion:version,documentVersion:version,correlation:'native:'+taskId+attempt}},want);
   const status=()=>cli('status');
@@ -400,7 +400,7 @@ async function assignFixtureTask(fixture,taskId,file,approval={}){
  }});
 }
 
-async function acceptFixtureTask(fixture,taskId,want=0){
+async function checkFixtureTask(fixture,taskId){
  const {root,descriptor,mutate,status}=fixture;
  const changeFingerprint=(await status()).changeFingerprints.tasks[taskId];
  const tester={id:'tester-'+taskId,role:'tester'},checkId='check:'+taskId;
@@ -410,16 +410,29 @@ async function acceptFixtureTask(fixture,taskId,want=0){
  await mutate('result','check-result:'+taskId,{intentId:checkId,result:{
   status:'succeeded',messageRef:'tester:actual-node-version',data:{actor:tester,descriptor,scope:'task',taskId,changeFingerprint,verdict:'proven'},
  }});
- return mutate('prepare','accept:'+taskId,{operation:'accept',taskId,arguments:{
-  messageRef:'operator:criterion-evidence',criteria:['works'],checkIds:[checkId],findingIds:[],changeFingerprint,
+ return {checkIds:[checkId],findingIds:[],changeFingerprint};
+}
+
+function prepareFixtureAcceptance(fixture,taskId,evidence,want=0){
+ return fixture.mutate('prepare','accept:'+taskId,{operation:'accept',taskId,arguments:{
+  messageRef:'operator:criterion-evidence',criteria:['works'],...evidence,
  }},want);
 }
 
+async function acceptFixtureTask(fixture,taskId,want=0){
+ return prepareFixtureAcceptance(fixture,taskId,await checkFixtureTask(fixture,taskId),want);
+}
+
 async function commitFixtureTask(t,fixture,taskId,beforeCommit){
- const {git,mutate,status,docsCommit}=fixture;
  await acceptFixtureTask(fixture,taskId);
+ return commitAcceptedFixtureTask(t,fixture,taskId,beforeCommit);
+}
+
+async function commitAcceptedFixtureTask(t,fixture,taskId,beforeCommit){
+ const {git,mutate,status,docsCommit}=fixture;
  const intentId='commit:'+taskId;
- await mutate('prepare',intentId,{operation:'commit',taskId,arguments:{acceptanceId:'accept:'+taskId}});
+ const prepared=await mutate('prepare',intentId,{operation:'commit',taskId,arguments:{acceptanceId:'accept:'+taskId}});
+ assert.equal(prepared.decision,'allow',prepared.reason);
  await beforeCommit?.();
  git('commit','-m',taskId);
  const commit=git('rev-parse','HEAD');
@@ -455,6 +468,128 @@ function assertFixtureHold(result,ruleId,reason){
  assert.deepEqual(result.ruleIds,[ruleId]);
  assert.equal(result.reason,reason);
 }
+
+test('independent tasks sharing approved documents commit separately',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t),fixture=await createFixture('independent');
+ const {git,gitBytes,codePath,otherPath,planPath,init,recordTask}=fixture;
+ await init();
+ await recordTask('T1',codePath,[]);
+ await recordTask('T3',otherPath,[]);
+ await assignFixtureTask(fixture,'T1',codePath);
+ await assignFixtureTask(fixture,'T3',otherPath);
+ await fs.writeFile(otherPath,'export const other=2;\n');
+ git('add','--','other.mjs');
+ const t3Check=await checkFixtureTask(fixture,'T3');
+ git('restore','--staged','--','other.mjs');
+
+ await fs.writeFile(codePath,'export const value=2;\n');
+ await fs.writeFile(planPath,progressPlan);
+ git('add','--','code.mjs','plan.md');
+ const t1Commit=await commitFixtureTask(t,fixture,'T1');
+
+ const t3Plan=progressPlan+'| T3 | 수용 |\n';
+ await fs.writeFile(planPath,t3Plan);
+ git('add','--','other.mjs','plan.md');
+ const accepted=await prepareFixtureAcceptance(fixture,'T3',t3Check);
+ assert.equal(accepted.decision,'allow',accepted.reason);
+ const t3Commit=await commitAcceptedFixtureTask(t,fixture,'T3');
+ assert.equal(git('rev-parse',t3Commit+'^'),t1Commit);
+ assert.equal(gitBytes('show',t1Commit+':plan.md').toString(),progressPlan);
+ assert.equal(gitBytes('show',t3Commit+':plan.md').toString(),t3Plan);
+});
+
+test('shared approved documents do not bypass another task code ownership',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t),fixture=await createFixture('mixed');
+ const {root,git,codePath,otherPath,planPath,init,recordTask}=fixture;
+ await init();
+ await recordTask('T1',codePath,[]);
+ // The broad T3 scope isolates the other-task ownership check from Git preflight.
+ await recordTask('T3',otherPath,[],{paths:[root]});
+ await assignFixtureTask(fixture,'T1',codePath);
+ await assignFixtureTask(fixture,'T3',otherPath);
+ await fs.writeFile(codePath,'export const value=2;\n');
+ await fs.writeFile(otherPath,'export const other=2;\n');
+ await fs.writeFile(planPath,approvedPlan+'| T3 | 수용 |\n');
+ git('add','--','code.mjs','other.mjs','plan.md');
+ const evidence=await checkFixtureTask(fixture,'T3');
+ assertFixtureHold(await prepareFixtureAcceptance(fixture,'T3',evidence,3),
+  'cooperative.acceptance','Index includes another task changes');
+});
+
+test('progress records staged after Tester ride the task commit',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t),fixture=await createFixture('post-tester');
+ const {git,gitBytes,codePath,planPath,init,recordTask,status}=fixture;
+ await init();
+ await recordTask('T1',codePath,[]);
+ await assignFixtureTask(fixture,'T1',codePath);
+ await fs.writeFile(codePath,'export const value=2;\n');
+ git('add','--','code.mjs');
+ const evidence=await checkFixtureTask(fixture,'T1');
+ await fs.writeFile(planPath,progressPlan);
+ git('add','--','plan.md');
+ const accepted=await prepareFixtureAcceptance(fixture,'T1',evidence);
+ assert.equal(accepted.decision,'allow',accepted.reason);
+ const commit=await commitAcceptedFixtureTask(t,fixture,'T1');
+ const {documents}= (await status()).state.commits.at(-1);
+ assert.equal(documents[0].gitPath,'plan.md');
+ assert.equal(documents[0].contentHash,hash(gitBytes('show',commit+':plan.md')));
+});
+
+test('progress-only violation without revisions holds acceptance',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t),fixture=await createFixture('non-progress');
+ const {git,codePath,planPath,init,recordTask}=fixture;
+ await init();
+ await recordTask('T1',codePath,[]);
+ await assignFixtureTask(fixture,'T1',codePath);
+ await fs.writeFile(codePath,'export const value=2;\n');
+ git('add','--','code.mjs');
+ const evidence=await checkFixtureTask(fixture,'T1');
+ await fs.writeFile(planPath,approvedPlan.replace('# plan','# changed plan'));
+ git('add','--','plan.md');
+ assertFixtureHold(await prepareFixtureAcceptance(fixture,'T1',evidence,3),
+  'cooperative.acceptance','Staged approved documents differ from the approved content beyond progress records');
+});
+
+test('follow-up acceptance allows plan-level records staged after the recheck',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+ const createFixture=await laterAssignmentFixtures(t),fixture=await createFixture('follow-up');
+ const {root,git,gitBytes,codePath,planPath,init,recordTask,mutate,status}=fixture;
+ await init();
+ await recordTask('T1',codePath,[]);
+ await assignFixtureTask(fixture,'T1',codePath);
+ await fs.writeFile(codePath,'export const value=2;\n');
+ git('add','--','code.mjs');
+ await commitFixtureTask(t,fixture,'T1');
+
+ const findingId='F1',reviewer={id:'reviewer',role:'reviewer'},descriptor={kind:'source-review',paths:[root]};
+ const review=async (requestId,findingIds)=>{
+  const changeFingerprint=(await status()).changeFingerprints.final,scope='final';
+  await mutate('prepare',requestId,{operation:'review',arguments:{scope,actor:reviewer,descriptor,changeFingerprint,...(findingIds?{findingIds}:{})}});
+  await mutate('result',requestId+':result',{intentId:requestId,result:{status:'succeeded',messageRef:requestId+':passed',
+   data:{scope,actor:reviewer,descriptor,changeFingerprint,verdict:'proven'},
+  }});
+ };
+ await review('review:initial');
+ await mutate('record','finding:open',{evidence:{kind:'finding',messageRef:'reviewer:correction',
+  data:{action:'open',id:findingId,checkId:'review:initial',message:'Correct the exported value'},
+ }});
+ const findingIds=[findingId];
+ await recordTask('T2',codePath,[],{followUp:{findingIds}});
+ await assignFixtureTask(fixture,'T2',codePath);
+ await fs.writeFile(codePath,'export const value=3;\n');
+ git('add','--','code.mjs');
+ await mutate('record','finding:resolve',{evidence:{kind:'finding',messageRef:'implementer:corrected',
+  data:{action:'resolve',id:findingId,actor:{id:'impl-T2',role:'implementer'},changeFingerprint:(await status()).changeFingerprints.final},
+ }});
+ await review('review:recheck',findingIds);
+ const changeFingerprint=(await status()).changeFingerprints.tasks.T2;
+ const recordedPlan=approvedPlan+'| 회차 1 | Reviewer recheck 통과 |\n';
+ await fs.writeFile(planPath,recordedPlan);
+ git('add','--','plan.md');
+ const accepted=await prepareFixtureAcceptance(fixture,'T2',{checkIds:[],findingIds,changeFingerprint});
+ assert.equal(accepted.decision,'allow',accepted.reason);
+ const commit=await commitAcceptedFixtureTask(t,fixture,'T2');
+ assert.equal(gitBytes('show',commit+':plan.md').toString(),recordedPlan);
+});
 
 const uncommittedRevisionReason='Uncommitted approved document changes require a task commit or a plan revision';
 const missingCopyReason='Approved revision copy is missing or does not match its approved hash';

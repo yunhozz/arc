@@ -1,6 +1,6 @@
 # cooperative task 승인 문서 경로 spec (등록 강제 + 공유 문서 경로 + 문서 제외 fingerprint)
 
-- 상태: v0.2 승인(사용자, 2026-12-08, plan과 함께). v0.1 승인(사용자, 2026-12-08)
+- 상태: v0.4 승인(사용자, 2026-12-08, 실행 중 개정). v0.3 승인(사용자, 2026-12-08, 실행 중 개정). v0.2 승인(사용자, 2026-12-08, plan과 함께). v0.1 승인(사용자, 2026-12-08)
 - workflow: Orchestrator가 `init` 때 정한다
 - 대상: `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/bridge-toolchain-access`, base `84ce7ddf25a0f898b9f756fa3af224386f4a49f3`
 - 경로·깊이·위험: Architectural(A2: 런타임이 검사하는 task 계약 조건), Architectural plan, high
@@ -137,6 +137,7 @@
 - **진행 중 workflow**: 런타임 해시가 바뀌므로 기존 규칙대로 `version-transition` 전까지 hold된다. 전환 뒤에는 다음이 필요하다.
   - 커밋 전 task의 검증·수용·최종 리뷰를 다시 한다(기존 규칙과 같음).
   - 커밋된 task 가운데 `task.paths`가 승인 문서를 포함하는 task는 저장된 `postCommitFingerprint`·check fingerprint가 새 계산과 다르다. 그래서 최종 리뷰 전제 조건(`verification.mjs:207`)을 다시 채우려면 그 task의 Tester check를 현재 fingerprint로 다시 실행해야 한다(O10).
+  - (v0.4, D-U6) `status`의 완료 판정(`evaluate.mjs:155`)도 committed task에 `postCommitFingerprint===현재 fingerprint`를 요구해, 재검사 뒤에도 영구히 hold된다(T2 실행 중 확인). 그래서 이 조건을 넓힌다: committed task는 `postCommitFingerprint`가 현재 fingerprint와 같거나, 그 task의 모든 `requiredChecks` descriptor마다 stale이 아니고 `passed`·`proven`이며 `changeFingerprint`가 현재 task fingerprint와 같은 task check가 있으면 통과한다(`verification.mjs:207`과 같은 증거). invalidated task, 열린 finding, 그 밖의 stale check 조건은 그대로다. ruleId·reason 문자열은 바꾸지 않는다.
 - **안내** (문서, 11절): 진행 중 workflow가 없을 때 설치본을 갱신하는 것을 권장한다. 진행 중이면 위 재검사가 필요하다.
 
 ### 4.9 바꾸지 않는 계약
@@ -146,6 +147,21 @@
   - 이제 모든 accepted task가 문서를 소유한다. 따라서 accepted 상태로 커밋 안 된 task가 있으면 그 task를 `affectedTaskIds`에 넣거나 먼저 커밋해야 document revision 승인을 기록할 수 있다. 문서에 안내한다(J4).
 - worktree 전환(`target-preparation.mjs:68`)은 바꾸지 않는다.
 
+### 4.10 CLI 커밋 경로 명시와 보류 안내 (v0.3, D-U5)
+- **원인**(이 작업 실행 중 확인):
+  - 지침에는 "같은 workflow의 다음 task는 앞 task 커밋이 CLI로 기록된 뒤 진행"(`handoff-common.md` Initial Implementer assignment 끝 문단)과 accept·commit 형식(`verification-common.md:148-154`)이 있다. 하지만 흩어져 있고 금지 규칙으로 적혀 있지 않다.
+  - 그래서 Orchestrator가 task마다 HEAD에서 workflow를 새로 `init`하고 task를 `git commit`으로 직접 커밋했다. 그 결과 plan의 진행 기록이 "CLI가 기록하지 않은 커밋에서 바뀐 승인 문서"가 되어 다음 assignment가 보류됐다.
+  - 이 보류를 피하려고 이전 작업에서 plan 되돌림·별도 `docs(plan)` 커밋이 생겼다.
+  - 런타임 보류 사유(`assignment.mjs:13` `outsideReason`)는 해제 방법을 알려 주지 않는다.
+- **지침** (`handoff-common.md` cooperative 절, 11절):
+  - plan 하나는 workflow 하나로 실행한다. `init`은 planning 커밋 HEAD에서 한 번만 하고, task는 같은 workflow에 의존 순서대로 등록한다.
+  - 모든 task 커밋은 같은 workflow에서 Tester check `prepare`·`result` → `prepare accept` → `prepare commit` → `git commit` → `reconcile` 순서로 한다.
+  - 금지: task를 CLI 밖에서 직접 커밋하는 것, HEAD가 바뀔 때마다 workflow를 새로 `init`하는 것, 이 보류를 피하려고 승인 문서를 되돌리거나 별도 docs 커밋을 만드는 것.
+  - planning 커밋(docs-only)에는 workflow 하나의 문서 쌍(spec·plan 또는 design·plan)만 넣는다. 여러 plan의 문서를 한 커밋에 넣으면 `init` 뒤 approval이 보류된다.
+- **런타임 보류 문구** (`assignment.mjs` `outsideReason`):
+  - 기존 문장 뒤에 해제 방법을 덧붙인다: `'Approved document changed outside CLI-recorded task commits under the same approval; commit each task through cooperative prepare accept, prepare commit and reconcile in the same workflow, not a direct git commit or a new workflow'`
+  - ruleId·reason code·판정 조건은 바꾸지 않는다(2.3).
+
 ## 5. 파일별 변경
 
 | 파일·계약 | 변경 여부 | 내용 또는 이유 |
@@ -154,9 +170,10 @@
 | `lib/runtime/acceptance.mjs` | 변경 | 4.3 `dirtyOtherTask` 예외, 4.5 progress-only 상시 검사 |
 | `lib/runtime/cooperative.mjs` | 변경 | 4.4 :274 예외. O1 결과(넘기지 않음)에 따라 :83에서 revision이 없어도 승인 문서 목록을 commit git evidence에 항상 넘긴다. :194-203은 4.6 결과를 그대로 받으므로 코드 변경 없음 |
 | `lib/runtime/git-evidence.mjs` | 변경 없음 | `indexDocuments`는 commit 이전 경로에서 문서 목록마다 이미 계산된다(:356-388). 호출자가 revision 없이도 문서를 넘기는지는 O1. O1이 "넘기지 않음"이면 바뀌는 곳은 호출자인 `cooperative.mjs`다 |
-| `lib/runtime/assignment.mjs` | 변경 | 4.1 helper `taskDocumentPaths`·`approvedDocumentPaths`를 여기에 둔다(J6: acceptance→verification import는 순환을 만듦). :224·:234는 변경 없음 |
+| `lib/runtime/assignment.mjs` | 변경 | 4.10 `outsideReason` 문구(v0.3). 4.1 helper `taskDocumentPaths`·`approvedDocumentPaths`를 여기에 둔다(J6: acceptance→verification import는 순환을 만듦). :224·:234는 변경 없음 |
 | `lib/runtime/target-preparation.mjs` | 변경 없음 | 4.9 |
-| `lib/runtime/evaluate.mjs` | 변경 없음 | :154는 경로 분기만. :82·:120 legacy 경로는 범위 밖 |
+| `lib/runtime/evaluate.mjs` | 변경 (v0.4) | :155 status 완료 판정에 현재 fingerprint Tester check 대안 추가(4.8 D-U6). 그 밖은 변경 없음 |
+| `lib/runtime/evaluate.mjs` (이전 판단) | – | :154는 경로 분기만. :82·:120 legacy 경로는 범위 밖 |
 | `lib/runtime/schema.mjs`, `lib/runtime/cooperative-schema.mjs` | 변경 없음 | 저장 형식 변경 없음(D-U3) |
 | `lib/runtime/bootstrap.mjs` | 변경 없음 | 라벨 유지(J7). 해시는 런타임 바이트에서 자동 계산 |
 | task 계약 필드 집합, state 형식, CLI 입력 스키마 | 변경 없음 | 값 조건만 늘어남 |
@@ -172,6 +189,7 @@
 | `tests/node/runtime-cooperative.test.mjs` | 변경 | :274 예외, 커밋 뒤 snapshot, 저장 task 호환 |
 | `tests/node/runtime-git.integration.test.mjs` | 변경 | 독립 task 공유 plan 커밋, Tester 뒤 진행 기록 |
 | `tests/node/fixtures/installed-layout-golden.json` | 변경 | 런타임 해시 |
+| `tests/node/runtime-assignment.test.mjs`, `tests/node/runtime-git.integration.test.mjs` | 변경 (v0.3) | 4.10 보류 문구 단정 갱신 |
 | `tests/node/fixtures/rule-pins.json` | 변경 | O2 결과: RP-1006이 `verification-common.md:141` 단락을 pin하므로 문구 갱신. RP-343(`handoff-common.md:137` 마지막 문장)은 글자 그대로 유지 |
 | `tests/node/runtime-versions.test.mjs`, `MANIFEST.sha256` | 변경 | 런타임 해시 pin과 manifest 재생성 |
 | 문서를 가진 approval 아래에서 문서 경로 없이 task를 등록하는 기존 테스트(`runtime-workflow.integration`, `runtime-cli`, `runtime-target-preparation`, `fixtures/cooperative-assignment.mjs` 등) | 변경 | 등록 fixture에 문서 경로를 추가. 단정 의미는 유지 |
@@ -190,10 +208,12 @@
 7. scope-changed marker는 `task.paths`의 승인 문서 경로가 scope paths 밖이어도 해소된다. 문서가 아닌 경로가 밖이면 이전처럼 해소되지 않는다.
 8. pending revision 운반과 R-8 분리 hold의 기존 테스트가 그대로 통과한다. 승인 문서 일부만 가진 task의 부분 포함 hold는 acceptance 단위 테스트(저장 state)가 계속 덮고, 같은 상황을 새로 등록하는 통합 시나리오(`runtime-git.integration.test.mjs`의 부분 포함 등록)는 4.2 등록 hold를 단정하도록 바뀐다.
 9. final Reviewer follow-up에서 recheck 뒤 stage한 plan-level 기록이 있어도 follow-up acceptance가 allow다.
-10. `version-transition` 뒤, 문서 경로를 가진 committed task에 현재 fingerprint로 Tester check를 다시 기록하면 최종 리뷰 prepare가 allow다(O10).
+10. `version-transition` 뒤, 문서 경로를 가진 committed task에 현재 fingerprint로 Tester check를 다시 기록하면 최종 리뷰 prepare가 allow다(O10). (v0.4) 최종 리뷰 기록 뒤 `status`도 allow다. 재검사가 없으면 `status`는 이전처럼 hold다.
 11. `shared/skill/runtime/` 사본이 원본과 같고 `runtime-assets` 테스트가 통과한다. 설치 골든이 갱신되어 있다.
 12. 11절 문서 변경이 반영되어 있다.
 13. 전체 node 테스트와 `ARC_RUN_GIT_INTEGRATION=1` 통합 테스트가 통과한다.
+14. (v0.3) `handoff-common.md`에 4.10 지침(workflow 하나, CLI 커밋 경로 순서, 세 가지 금지, planning 커밋 문서 쌍)이 있다.
+15. (v0.3) CLI 밖에서 승인 문서가 바뀐 상태의 assignment 보류 사유가 4.10 문구와 정확히 같다. ruleId와 판정 조건은 이전과 같다.
 
 ## 7. 위험과 보완
 | ID | 위험 | 보완 |
@@ -253,6 +273,8 @@
   - :90 단락에 다음을 덧붙인다. 이 런타임 변경은 승인 문서를 포함한 task fingerprint를 바꾼다. 그래서 그런 task는 커밋된 것도 전환 뒤 Tester를 다시 검사한다.
   - cooperative task 등록 설명에 문서 경로 필수를 적는다.
 
+- **`handoff-common.md` (v0.3, 4.10)**: "Initial Implementer assignment through the cooperative CLI" 절에 4.10 지침을 규칙 문장으로 추가한다. 기존 "Later tasks of the same workflow …" 문장은 유지하거나 그 규칙에 합친다.
+
 ## 12. 미해결 질문
 - 없음. N1은 D-U3으로 결정되었다.
 
@@ -264,6 +286,8 @@
 | D-U1 | 강제 방식 (C-D1) | A: 등록 시 hold + 공유 문서 경로 허용 + progress-only 상시 검사 | B 런타임 자동 덧붙임: Orchestrator가 attest한 계약과 저장 계약이 달라지고 staging 인지가 흐려짐. C 문서만: 같은 위반이 반복되고 독립 task hold가 남음 | 4.2–4.5 |
 | D-U2 | 진행 기록과 fingerprint (C-D2) | i: change fingerprint에서 승인 문서 바이트 제외 | ii 문서만(Tester 전 기록만 커밋): Tester 결과 같은 사후 기록이 task 커밋에 실리지 못해 목표가 일부만 달성됨 | 4.6, 4.7 |
 | D-U3 | 새 계산의 적용 범위 (N1) | B: 모든 workflow에 즉시 적용. scheme 필드·이관 없음 | A 새 workflow에만(scheme 필드): 저장 형식 변경과 두 계산 경로 유지 비용. C 저장 snapshot으로 재계산하는 이관: 가장 복잡함 | 4.8. 진행 중 workflow는 version-transition 뒤 문서 경로를 가진 task를 Tester 재검사(committed 포함). 문서에 "진행 중 workflow가 없을 때 갱신" 권장. 저장 형식 불변 |
+| D-U6 | 버전 전환 뒤 status 완료 판정 (실행 중, v0.4) | 현재 fingerprint Tester check로도 통과 | 문서 안내만(진행 중 workflow가 있을 때 설치 금지): 이미 진행 중인 workflow는 끝낼 수 없음 | 4.8, AC10, T3에 `evaluate.mjs` 변경 |
+| D-U5 | 근본 원인 수정 (실행 중, v0.3) | 지침 명시 + 보류 안내 문구 | 지침 명시만: 런타임 보류가 계속 해제 방법을 알려 주지 않음 | 4.10, T3 범위가 `assignment.mjs`와 생성물까지 늘어남 |
 | D-U4 | 문서 구성 | spec·plan 2쌍, 이 spec 먼저 | 하나로 합침: 공유 계약이 없고 다른 spec의 측정 대기에 묶임 | 머리말 |
 
 ### 13.2 작성자 판단
@@ -286,4 +310,6 @@
 
 ## 개정 이력
 - v0.1 (2026-12-08): Architect 첫 초안. 사용자 승인.
+- v0.4 (2026-12-08): 실행 중 개정(D-U6). 4.8 status 완료 판정 확장, 5절·AC10 갱신. 영향 task: T3.
+- v0.3 (2026-12-08): 실행 중 개정(D-U5). 4.10 추가, 5절·6절(AC14·AC15)·11절·13절 갱신. 영향 task: T3.
 - v0.2 (2026-12-08): Orchestrator 개정(plan 작성 중 확인 결과 반영). O1·O2 결과로 5절 표 갱신(assignment.mjs helper 위치, cooperative.mjs :83, rule-pins RP-1006, pin·manifest, 등록 fixture), AC8을 4.2 등록 hold에 맞게 해석 명확화. 계약 의미 변경 없음.

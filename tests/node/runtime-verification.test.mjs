@@ -407,6 +407,44 @@ test('version transition effects',()=>{
  assert.deepEqual(state,original);
 });
 
+test('committed task regains final review after version transition with a current Tester check',()=>{
+ const {state}=transitionFixture(),task=state.tasks[0];
+ const documents=planningDocuments();
+ state.records[0].data.documents=documents;
+ task.paths.push(...documents.map(d=>d.path));
+ task.status='committed';
+ const descriptor=task.requiredChecks[0];
+ state.commits.push({taskId:task.id,observationSource:'local-git',fingerprint:hash,postCommitFingerprint:hash});
+ state.checks.push({id:'check:before-transition',scope:'task',taskId:task.id,operation:'check',status:'passed',descriptor,
+  changeFingerprint:hash,verificationActor:{id:'tester-before',role:'tester'},resultRef:'tester:before-transition',verdict:'proven',source:'operator-attested',
+ });
+ const transition={from:oldVersions,to:newVersions,requestId:'transition1',messageRef:'operator:transition',approvalRef:'user:versions',revision:2,source:'operator-attested'};
+ const next=api.applyVersionTransition({state,transition});
+ const evidence={changes:{tasks:{T1:other},final:other}};
+ const {request:reviewRequest}=fixture('final','review');
+ const review={state:next,evidence,request:{...reviewRequest,expectedRevision:next.revision,
+  arguments:{...reviewRequest.arguments,changeFingerprint:other},
+ }};
+ const before=gate(review);
+ assert.equal(before.decision,'hold');
+ assert.deepEqual(before.ruleIds,['cooperative.verification-final-checks']);
+
+ const {request:checkRequest}=fixture();
+ const tester={id:'tester-after',role:'tester'};
+ const check={state:next,evidence,request:{...checkRequest,requestId:'check:after-transition',expectedRevision:next.revision,
+  arguments:{scope:'task',actor:tester,descriptor,changeFingerprint:other},
+ }};
+ const intent=prepared(check);
+ const outcome=gate({...check,request:{...check.request,operation:'verification-result',intentId:intent.requestId,
+  result:{status:'succeeded',messageRef:'tester:after-transition',data:{scope:'task',taskId:task.id,actor:tester,descriptor,changeFingerprint:other,verdict:'proven'}},
+ }});
+ assert.equal(outcome.decision,'allow',outcome.reason);
+ assert.equal(outcome.proposedTransition.check.status,'passed');
+ next.checks.push(outcome.proposedTransition.check);
+ const after=gate(review);
+ assert.equal(after.decision,'allow',after.reason);
+});
+
 function followUpFixture(scope='task',operation='check'){
  const f=fixture(scope,operation);
  f.state.tasks[0].status='committed';

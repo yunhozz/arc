@@ -238,7 +238,7 @@
   - Run: `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-git.integration.test.mjs tests/node/runtime-workflow.integration.test.mjs`, 그리고 `node --test tests/node/runtime-cli.test.mjs`
   - Expected: PASS. 기존 pending revision·R-8·S-unaffected 시나리오도 PASS다.
 - [x] **Step 10: 공통 마무리 "사본·pin·골든 갱신" 1–6**
-- [ ] **Step 11: (Orchestrator) 진행 기록 stage → Tester → 수용 → 커밋**
+- [x] **Step 11: (Orchestrator) 진행 기록 stage → Tester → 수용 → 커밋**
   - Tester 전에 이 task의 체크박스와 "구현 완료" 기록을 stage한다(변경 전 런타임 제약).
   - 커밋: `feat(cooperative): 승인 문서 경로 등록 강제와 문서 제외 fingerprint`
 
@@ -275,7 +275,7 @@
 
 **Interfaces (Consumes):** T1의 등록 사유 문자열, fingerprint 의미, `taskDocumentPaths`·`approvedDocumentPaths`
 
-- [ ] **Step T2-1: 실패 또는 미존재 테스트 작성** (`runtime-git.integration.test.mjs`. 기존 `createFixture`·`recordTask`·`assign`·`mutate`를 쓴다)
+- [x] **Step T2-1: 실패 또는 미존재 테스트 작성** (`runtime-git.integration.test.mjs`. 기존 `createFixture`·`recordTask`·`assign`·`mutate`를 쓴다)
   - `independent tasks sharing approved documents commit separately` (AC3, AC6)
     - T1·T3는 의존이 없고 기본 paths다. T3 코드를 고치고 Tester check를 통과시킨다.
     - T1 코드와 plan 진행 기록을 커밋한다.
@@ -290,18 +290,18 @@
     - 모든 task를 커밋한다. final review에서 finding을 열고 follow-up task를 등록한다(paths에 plan·spec 포함).
     - Implementer가 resolution하고 Reviewer recheck를 통과시킨다.
     - 그 뒤 plan에 회차 판정 줄을 추가하고 stage한다 → follow-up accept allow, commit allow
-- [ ] **Step T2-2: 실행**
+- [x] **Step T2-2: 실행**
   - Run: `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-git.integration.test.mjs`
   - Expected: T1 코드 위에서 PASS
   - 하나라도 FAIL이면 런타임 결함이다. T2에서 런타임을 고치지 않는다. 멈추고 Orchestrator에 보고한다(T1 follow-up 판단).
-- [ ] **Step T2-3: O10 단위 테스트** (`runtime-verification.test.mjs`)
+- [x] **Step T2-3: O10 단위 테스트** (`runtime-verification.test.mjs`)
   - 이름: `committed task regains final review after version transition with a current Tester check`
   - 준비: committed task T1. commit은 `fingerprint=F1`, `postCommitFingerprint=F1`. passed check도 `changeFingerprint=F1`이다. `applyVersionTransition`을 적용한 state이고 `evidence.changes.tasks.T1=F2`다.
   - final review prepare → `decision==='hold'`, `ruleIds` deepEqual `['cooperative.verification-final-checks']`
   - 새 Tester(새 id)로 task check prepare(F2) → allow. outcome passed 기록 → allow
   - 다시 final review prepare → allow
   - 기존 version-transition 통합 하네스가 `runtime-workflow.integration.test.mjs`에 있으면 같은 흐름을 그 파일에 추가한다. 없으면 단위 테스트로 충분하다(P-J6).
-- [ ] **Step T2-4: O10 판정**
+- [x] **Step T2-4: O10 판정**
   - Run: `node --test tests/node/runtime-verification.test.mjs`
   - Expected: PASS → O10 "가능"을 기록한다(문서 안내만).
   - task check prepare가 hold되면 멈추고 Orchestrator에 보고한다(사용자 결정 필요. spec 9절).
@@ -324,11 +324,14 @@
 
 ### Task T3: 문서와 pin 반영
 
-**목표:** spec 11절, O2. AC12, AC11(references 골든).
+**목표:** spec 11절, O2, 4.10(v0.3: 지침 명시와 `outsideReason` 문구), 4.8 D-U6(v0.4: status 완료 판정). AC10(status 부분), AC14, AC15. AC12, AC11(references 골든).
 
 **선행:** T2(수용·커밋. O10 결과에 따라 :146·harness 문구가 정해진다)
 
 **Files:**
+- Modify (v0.4): `lib/runtime/evaluate.mjs` :155, `tests/node/runtime-workflow.integration.test.mjs`, `tests/node/runtime-verification.test.mjs`(status 단위), Generated `shared/skill/runtime/evaluate.mjs`
+- Modify (v0.3): `lib/runtime/assignment.mjs` :13 `outsideReason`(spec 4.10 문구 그대로), `tests/node/runtime-assignment.test.mjs`·`tests/node/runtime-git.integration.test.mjs`의 기존 문구 단정
+- Generated (v0.3): `shared/skill/runtime/assignment.mjs`, `tests/node/runtime-versions.test.mjs`(baselineHash)
 - Modify
   - `shared/skill/references/handoff-common.md` :137, :139, :146
   - `shared/skill/references/verification-common.md` :141, :150
@@ -355,10 +358,19 @@
     - cooperative task 등록 설명에 승인 문서 경로 필수를 적는다.
     - ko는 한국어, en은 영어로 같은 의미를 쓴다.
   - `rule-pins.json` RP-1006 `text`: 새 :141 단락을 공백 정규화 기준으로 일치하게 갱신한다. 다른 필드는 그대로다.
+- [ ] **Step 1b (v0.3): 4.10 반영**
+  - `handoff-common.md` "Initial Implementer assignment through the cooperative CLI" 절에 spec 4.10 지침을 영어 규칙 문장으로 추가한다(workflow 하나·init 1회·의존 순서 등록, CLI 커밋 순서, 세 가지 금지, planning 커밋은 문서 쌍 하나).
+  - RED: `runtime-assignment.test.mjs`의 기존 `outsideReason` 단정을 spec 4.10 문구로 바꾸고 실패를 확인한다. `runtime-git.integration.test.mjs`의 같은 단정도 바꾼다.
+  - GREEN: `assignment.mjs:13` 문자열만 바꾼다. 판정 조건·ruleId는 그대로다.
+  - Run: `node --test tests/node/runtime-assignment.test.mjs` 그리고 `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-git.integration.test.mjs` → PASS
+- [ ] **Step 1c (v0.4): status 완료 판정 (spec 4.8 D-U6)**
+  - RED: `runtime-workflow.integration.test.mjs`의 O10 시나리오(`version transition keeps a committed task …`) 끝에서 T2가 단정한 `status` hold를 `allow`로 바꾸고, 재검사 없는 경우 `status` hold 단정을 추가한다. 단위 테스트(`runtime-verification.test.mjs` 또는 status를 다루는 기존 테스트 파일)에 같은 두 경우를 추가한다.
+  - GREEN: `evaluate.mjs:155`의 committed task 조건에 4.8 대안(모든 requiredChecks descriptor에 현재 fingerprint의 passed·proven·non-stale task check)을 더한다. ruleId·reason은 그대로다.
+  - Run: `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-workflow.integration.test.mjs`, `node --test tests/node/runtime-verification.test.mjs tests/node/runtime-cooperative.test.mjs` → PASS
 - [ ] **Step 2: 확인**
   - Run: `node --test tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/plan-level-records-contract.test.mjs tests/node/test-scope-contract.test.mjs tests/node/composite-instructions.test.mjs`
   - Expected: PASS
-- [ ] **Step 3: 공통 마무리 1·4·5·6** (런타임 해시는 그대로이므로 2·3은 생략)
+- [ ] **Step 3: 공통 마무리 1–6** (v0.3: `assignment.mjs`가 바뀌므로 런타임 해시 pin 2·3도 수행)
 - [ ] **Step 4: (Orchestrator) 진행 기록 stage → Tester → 수용 → 커밋**
   - T2의 Tester 뒤 기록과 이 task의 Tester 전 기록을 stage한다.
   - 커밋: `docs: cooperative 승인 문서 경로 규칙과 런타임 갱신 안내`
@@ -450,7 +462,11 @@
 | task | 상태 | Implementer | Tester | 커밋 | 비고 |
 |---|---|---|---|---|---|
 | T1 | 구현 완료, Tester 대기 | codex bridge dispatch 7e6ad4a4 (workflow coop-doc-paths-t1d): unit 255/255, assignment 71, integration 52/52, cli 12, target-preparation 59, assets·versions·manifest·golden 104 통과 | | | O1 상시 전달, O3 확인 |
+| T1 | 커밋 | codex bridge dispatch 7e6ad4a4 (workflow coop-doc-paths-t1d): unit 255/255, assignment 71, integration 52/52, cli 12, target-preparation 59, assets·versions·manifest·golden 104 통과 | dispatch 37cce9c4: unit 497/501(실패 4건은 sandbox 전용 UNDICI-EHPA stderr, host 재실행 runtime-cli 12/12), integration 52/52, assets --check·manifest 통과, Review Focus 1–5 확인 | a5a0c6ea (CLI accept→commit→reconcile) | O1 상시 전달, O3 확인 |
+| T2 | 구현 완료, Tester 대기 | codex bridge dispatch 5e603a65: verification 91/91, O10 시나리오 통과. host: runtime-git.integration 27/27, runtime-workflow.integration 30/30 | | | O10 가능(최종 리뷰 재개). status 완료 판정은 v0.4 D-U6로 T3에서 수정 |
 
 ## 개정 이력
 | Version | Approval time | Classification | Affected tasks | Reason |
 |---|---|---|---|---|
+| spec v0.4 / plan r3 | 2026-12-08 14:02 KST (사용자) | 실행 중 범위 추가(사용자 결정 D-U6) | T3 | 버전 전환 뒤 재검사로 status 완료 판정 통과(T2에서 발견). T2의 O10 통합 테스트는 현재 런타임대로 status hold를 단정하고 T3가 allow로 바꾼다 |
+| spec v0.3 / plan r2 | 2026-12-08 13:54 KST (사용자) | 실행 중 범위 추가(사용자 결정 D-U5) | T3 | 근본 원인 수정: CLI 커밋 경로 지침 명시와 보류 안내 문구 |

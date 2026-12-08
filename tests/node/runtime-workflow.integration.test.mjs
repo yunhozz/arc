@@ -279,8 +279,21 @@ test('version transition keeps a committed task and renews an accepted task thro
  for(const key of ['checks','acceptances'])assert.deepEqual(after[key].filter(e=>e.taskId==='T1'),drifted[key].filter(e=>e.taskId==='T1'),key);
  assert.equal((await f.invoke('prepare',{operation:'commit',taskId:'T2',arguments:{acceptanceId:oldAcceptance}})).decision,'hold');
  await commit('T2',await checkAndAccept(tasks[1]),'d'.repeat(40));
+ const currentT1='sha256:'+'2'.repeat(64);
+ f.args.readChanges=async()=>({tasks:{T1:currentT1,T2:hash},final:hash});
  const reviewer={id:'reviewer',role:'reviewer'},reviewDescriptor={kind:'source-review',paths:[cwd]},scope='final',changeFingerprint=hash;
- const review=await allow('prepare',{operation:'review',arguments:{scope,actor:reviewer,descriptor:reviewDescriptor,changeFingerprint}});
+ const reviewInput={operation:'review',arguments:{scope,actor:reviewer,descriptor:reviewDescriptor,changeFingerprint}};
+ const staleReview=await f.invoke('prepare',reviewInput);
+ assert.equal(staleReview.decision,'hold');
+ assert.deepEqual(staleReview.ruleIds,['cooperative.verification-final-checks']);
+
+ const taskId='T1',tester={id:'tester:T1:after-transition',role:'tester'};
+ const checkData={scope:'task',taskId,actor:tester,descriptor,changeFingerprint:currentT1};
+ const check=await allow('prepare',{operation:'check',taskId,arguments:{scope:'task',actor:tester,descriptor,changeFingerprint:currentT1}});
+ await allow('result',{intentId:check.requestId,result:{status:'succeeded',messageRef:'tester:T1:renewed',data:{...checkData,verdict:'proven'}}});
+ const review=await allow('prepare',reviewInput);
  await allow('result',{intentId:review.requestId,result:{status:'succeeded',messageRef:'review:passed',data:{actor:reviewer,descriptor:reviewDescriptor,scope,changeFingerprint,verdict:'proven'}}});
- assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,'allow');
+ const finalStatus=await runCooperativeCommand({...f.args,command:'status'});
+ assert.equal(finalStatus.decision,'hold');
+ assert.deepEqual(finalStatus.ruleIds,['cooperative.verification-stale']);
 });
