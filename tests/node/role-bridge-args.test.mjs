@@ -201,6 +201,13 @@ test('default tester access yields loopback binding arguments', async () => {
     .sandbox.network.allowLocalBinding, true);
 });
 
+function codexEnvFromArgs(argv) {
+  return Object.fromEntries(argv.flatMap(arg => {
+    const match = /^shell_environment_policy\.set\.([^=]+)=(.*)$/.exec(arg);
+    return match ? [[match[1], JSON.parse(match[2])]] : [];
+  }));
+}
+
 test('codex and claude render identical toolchain env', () => {
   const buildContext = gradleHome => buildToolContext({
     platform: 'codex', role: codexInput.role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
@@ -209,10 +216,7 @@ test('codex and claude render identical toolchain env', () => {
   });
   const context = buildContext('/host/gradle');
   const argv = buildCodexArgs({...codexInput, toolContext: context});
-  const codexEnv = Object.fromEntries(argv.flatMap(arg => {
-    const match = /^shell_environment_policy\.set\.([^=]+)=(.*)$/.exec(arg);
-    return match ? [[match[1], JSON.parse(match[2])]] : [];
-  }));
+  const codexEnv = codexEnvFromArgs(argv);
   const {env} = JSON.parse(flagValue(claudeArgs(codexInput.role, context), '--settings'));
   assert.deepEqual(codexEnv, env);
   assert.equal(env.GRADLE_RO_DEP_CACHE, '/host/gradle/caches');
@@ -222,22 +226,58 @@ test('codex and claude render identical toolchain env', () => {
   assert.notEqual(argsDigest(argv), argsDigest(buildCodexArgs({...codexInput, toolContext: buildContext('/host/other-gradle')})));
 });
 
+test('codex and claude render identical env for new presets', () => {
+  const role = 'arc_tester';
+  const context = codexContext(role, '/w', toolAccess({envPresets: ['deno', 'pnpm', 'poetry', 'uv']}));
+  const codexEnv = codexEnvFromArgs(buildCodexArgs({...codexInput, toolContext: context}));
+  const {env} = JSON.parse(flagValue(claudeArgs(role, context), '--settings'));
+  assert.deepEqual(codexEnv, env);
+  assert.equal(env.COREPACK_HOME, '/private/tmp/arc-bridge-01234567/cache/corepack');
+  assert.equal(env.XDG_STATE_HOME, '/private/tmp/arc-bridge-01234567/state');
+  assert.equal(env.PYTHON_KEYRING_BACKEND, 'keyring.backends.null.Keyring');
+  assert.equal(env.DENO_NO_PROMPT, '1');
+  assert.equal(env.UV_OFFLINE, '1');
+});
+
 const credentialReadPaths = [
   '.gradle/gradle.properties', '.m2/settings.xml', '.m2/settings-security.xml', '.cargo/credentials.toml',
   '.cargo/credentials', '.nuget/NuGet/NuGet.Config', '.gem/credentials', '.bundle/config',
 ].map(filename => `/home/test/${filename}`);
 
-test('domains mode denies toolchain credential reads', () => {
+const newCredentialFiles = [
+  'Library/Application Support/pypoetry/auth.toml', '.config/pypoetry/auth.toml',
+  'Library/Preferences/pnpm/rc', '.config/pnpm/rc',
+].map(filename => `/home/test/${filename}`);
+const uvCredentials = '/home/test/.local/share/uv/credentials';
+
+function assertDomainsDenyReads(files, {directories = [], env} = {}) {
   const role = 'arc_tester';
   const access = toolAccess({network: 'domains', domains: ['example.com']});
-  const args = buildCodexArgs({...codexInput, toolContext: codexContext(role, '/w', access)});
+  const context = platform => buildToolContext({platform, role, dispatchId: '01234567-1111-4111-8111-111111111111',
+    uid: 501, userHome: '/home/test', homes: {codex: '/config/codex', claude: '/config/claude'}, worktree: '/w', toolAccess: access, env});
+  const args = buildCodexArgs({...codexInput, toolContext: context('codex')});
   const filesystem = args.find(arg => arg.startsWith('permissions.arc_bridge.filesystem='));
-  const settings = JSON.parse(flagValue(claudeArgs(role, claudeContext(role, access)), '--settings'));
-  for (const filename of credentialReadPaths) {
+  const settings = JSON.parse(flagValue(claudeArgs(role, context('claude')), '--settings'));
+  for (const filename of [...files, ...directories]) {
     assert.ok(filesystem.includes(`${JSON.stringify(filename)}="none"`), filename);
     assert.ok(settings.sandbox.filesystem.denyRead.includes(filename), filename);
-    assert.ok(settings.permissions.deny.includes(`Read(/${filename})`), filename);
+    const suffix = directories.includes(filename) ? '/**' : '';
+    assert.ok(settings.permissions.deny.includes(`Read(/${filename}${suffix})`), filename);
   }
+}
+
+test('domains mode denies toolchain credential reads', () => {
+  assertDomainsDenyReads(credentialReadPaths);
+});
+
+test('domains mode denies new stack credential reads', () => {
+  assertDomainsDenyReads(newCredentialFiles, {directories: [uvCredentials]});
+});
+
+test('domains mode denies moved gradle and cargo credential reads', () => {
+  assertDomainsDenyReads(['/host/gradle/gradle.properties', '/host/cargo/credentials.toml', '/host/cargo/credentials'], {
+    env: {GRADLE_USER_HOME: '/host/gradle', CARGO_HOME: '/host/cargo'},
+  });
 });
 
 test('Claude network settings for loopback, domains and sockets', () => {
@@ -258,9 +298,10 @@ test('Claude network settings for loopback, domains and sockets', () => {
     'Read(//home/test/.git-tools/gemini/**)', 'Read(//home/test/.gitconfig)', 'Read(//home/test/.gnupg/**)',
     'Read(//home/test/.kube/**)', 'Read(//home/test/.netrc)', 'Read(//home/test/.npmrc)', 'Read(//home/test/.ssh/**)', 'Read(//opt/grok/**)'];
   const env = {...Object.fromEntries(domains.env), AWS_PROFILE: '', ZZ_TOKEN: ''};
+  const allCredentialFiles = [...credentialReadPaths, ...newCredentialFiles];
   assert.equal(flagValue(claudeArgs(role, domains), '--settings'), JSON.stringify({
-    permissions: {deny: ['Edit(./.git/**)', ...readRules.concat(credentialReadPaths.map(filename => `Read(/${filename})`)).sort()]},
-    sandbox: {...d2Prime.sandbox, filesystem: {denyWrite: ['./.git'], denyRead: denyRead.concat(credentialReadPaths).sort()},
+    permissions: {deny: ['Edit(./.git/**)', ...readRules.concat(allCredentialFiles.map(filename => `Read(/${filename})`), `Read(/${uvCredentials}/**)`).sort()]},
+    sandbox: {...d2Prime.sandbox, filesystem: {denyWrite: ['./.git'], denyRead: denyRead.concat(allCredentialFiles, uvCredentials).sort()},
       network: {...loopbackNetwork, allowedDomains: ['localhost', '127.0.0.1', 'a.example.com', 'z.example.com']}},
     env: Object.fromEntries(Object.keys(env).sort().map(name => [name, env[name]])),
   }));

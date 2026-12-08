@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {lstat, mkdir, mkdtemp, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile} from 'node:fs/promises';
+import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -303,7 +304,7 @@ test('env preset data has no shared keys and valid names', async () => {
   const {TOOL_ENV_PRESETS} = await toolAccess();
   const keys = new Set();
   assert.deepEqual(Object.keys(TOOL_ENV_PRESETS).sort(),
-    ['base', 'bundler', 'caches', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'polling']);
+    ['base', 'bundler', 'caches', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'pnpm', 'poetry', 'polling', 'uv']);
   for (const values of Object.values(TOOL_ENV_PRESETS)) {
     assert.ok(Object.isFrozen(values));
     for (const key of Object.keys(values)) {
@@ -316,7 +317,7 @@ test('env preset data has no shared keys and valid names', async () => {
 
 test('requestable env presets include toolchain presets in order', async () => {
   const {ALWAYS_ENV_PRESETS, REQUESTABLE_ENV_PRESETS} = await toolAccess();
-  assert.deepEqual(REQUESTABLE_ENV_PRESETS, ['bundler', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'polling']);
+  assert.deepEqual(REQUESTABLE_ENV_PRESETS, ['bundler', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'pnpm', 'poetry', 'polling', 'uv']);
   assert.deepEqual(ALWAYS_ENV_PRESETS, ['base', 'caches']);
 });
 
@@ -335,9 +336,17 @@ test('toolchain preset values match spec 4.1', async () => {
       DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', MSBUILDDISABLENODEREUSE: '1',
     },
     bundler: {BUNDLE_USER_CACHE: '<S>/cache/bundle', BUNDLE_USER_PLUGIN: '<S>/cache/bundle-plugin', GEM_SPEC_CACHE: '<S>/cache/gem-spec'},
-    deno: {DENO_DIR: '<S>/cache/deno'},
+    deno: {DENO_DIR: '<S>/cache/deno', DENO_NO_UPDATE_CHECK: '1', DENO_NO_PROMPT: '1'},
+    pnpm: {
+      COREPACK_HOME: '<S>/cache/corepack', COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_AUTO_PIN: '0',
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', XDG_STATE_HOME: '<S>/state',
+    },
+    poetry: {POETRY_NO_INTERACTION: '1', PYTHON_KEYRING_BACKEND: 'keyring.backends.null.Keyring'},
+    uv: {UV_OFFLINE: '1', UV_FROZEN: '1', UV_PYTHON_DOWNLOADS: 'never'},
   };
   for (const [id, values] of Object.entries(expected)) assert.deepEqual(TOOL_ENV_PRESETS[id], values, id);
+  assert.equal(TOOL_ENV_PRESETS.caches.POETRY_CACHE_DIR, '<S>/cache/poetry');
+  assert.equal(TOOL_ENV_PRESETS.caches.UV_CACHE_DIR, '<S>/cache/uv');
   assert.deepEqual(TOOL_ENV_PRESET_NETWORK, {gradle: 'loopback'});
   assert.ok(Object.isFrozen(TOOL_ENV_PRESET_NETWORK));
 });
@@ -347,6 +356,9 @@ test('every host path token is registered', async () => {
   assert.deepEqual(TOOL_HOST_PATHS, {
     gradle: {env: 'GRADLE_USER_HOME', default: '~/.gradle'}, m2: {env: null, default: '~/.m2'},
     cargo: {env: 'CARGO_HOME', default: '~/.cargo'}, nuget: {env: 'NUGET_PACKAGES', default: '~/.nuget/packages'},
+    corepack: {env: 'COREPACK_HOME', default: '~/.cache/node/corepack'},
+    'poetry-venvs': {env: 'POETRY_VIRTUALENVS_PATH', default: {darwin: '~/Library/Caches/pypoetry/virtualenvs', linux: '~/.cache/pypoetry/virtualenvs'}},
+    deno: {env: 'DENO_DIR', default: {darwin: '~/Library/Caches/deno', linux: '~/.cache/deno'}},
   });
   const presetIds = Object.keys(TOOL_ENV_PRESETS);
   for (const preset of Object.values(TOOL_ENV_PRESETS)) {
@@ -365,12 +377,66 @@ test('hostPathTokens rejects unknown token in injected table', async () => {
   }
 });
 
-test('resolveHostPaths prefers env then default', async () => {
+test('resolveHostPaths prefers env then platform default', async () => {
   const {resolveHostPaths} = await toolAccess();
-  assert.deepEqual(resolveHostPaths({env: {GRADLE_USER_HOME: '/g'}, userHome: '/u'}),
-    {gradle: '/g', m2: '/u/.m2', cargo: '/u/.cargo', nuget: '/u/.nuget/packages'});
-  assert.deepEqual(resolveHostPaths({env: {CARGO_HOME: '/c', NUGET_PACKAGES: '/n'}, userHome: '/u'}),
-    {gradle: '/u/.gradle', m2: '/u/.m2', cargo: '/c', nuget: '/n'});
+  const required = {gradle: '/u/.gradle', m2: '/u/.m2', cargo: '/u/.cargo', nuget: '/u/.nuget/packages'};
+  for (const [platform, venvs, deno] of [
+    ['darwin', '/u/Library/Caches/pypoetry/virtualenvs', '/u/Library/Caches/deno'],
+    ['linux', '/u/.cache/pypoetry/virtualenvs', '/u/.cache/deno'],
+    ['win32', undefined, undefined],
+  ]) {
+    assert.deepEqual(resolveHostPaths({env: {}, userHome: '/u', platform}),
+      {...required, corepack: '/u/.cache/node/corepack', 'poetry-venvs': venvs, deno});
+  }
+  const env = {COREPACK_HOME: '/c', POETRY_VIRTUALENVS_PATH: '/p', DENO_DIR: '/d'};
+  assert.deepEqual(resolveHostPaths({env, userHome: '/u', platform: 'win32'}),
+    {...required, corepack: '/c', 'poetry-venvs': '/p', deno: '/d'});
+  const {gradle, m2, cargo, nuget} = resolveHostPaths({env: {GRADLE_USER_HOME: '/g', CARGO_HOME: '/c', NUGET_PACKAGES: '/n'}, userHome: '/u'});
+  assert.deepEqual({gradle, m2, cargo, nuget}, {...required, gradle: '/g', cargo: '/c', nuget: '/n'});
+});
+
+test('all requestable presets render together without key conflict', async () => {
+  const {ALWAYS_ENV_PRESETS, REQUESTABLE_ENV_PRESETS, renderEnv, resolveHostPaths} = await toolAccess();
+  const hostPaths = resolveHostPaths({env: {}, userHome: '/u', platform: 'darwin'});
+  assert.doesNotThrow(() => renderEnv([...ALWAYS_ENV_PRESETS, ...REQUESTABLE_ENV_PRESETS], '/s', hostPaths));
+});
+
+test('optional shim ids are exported and separate from required', async () => {
+  const {OPTIONAL_SHIM_HOST_PATH_IDS} = await toolAccess();
+  assert.deepEqual(OPTIONAL_SHIM_HOST_PATH_IDS, {pnpm: ['corepack'], poetry: ['poetry-venvs'], deno: ['deno']});
+  assert.ok(Object.isFrozen(OPTIONAL_SHIM_HOST_PATH_IDS));
+  for (const ids of Object.values(OPTIONAL_SHIM_HOST_PATH_IDS)) assert.ok(Object.isFrozen(ids));
+});
+
+test('hostPathPreflight skips absent optional host paths', async t => {
+  const {hostPathPreflight} = await toolAccess();
+  const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
+  t.after(() => rm(userHome, {recursive: true, force: true}));
+  assert.equal(await hostPathPreflight({grants: {envPresets: ['pnpm', 'poetry', 'deno']}, userHome,
+    homes: {}, env: {}, worktree: '/repo', io: fs}), null);
+});
+
+test('hostPathPreflight applies rules to present optional host paths', async t => {
+  const {hostPathPreflight} = await toolAccess();
+  const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
+  t.after(() => rm(userHome, {recursive: true, force: true}));
+  const valid = path.join(userHome, 'valid'), space = path.join(userHome, 'has space');
+  const link = path.join(userHome, 'link'), file = path.join(userHome, 'file');
+  const protectedDir = path.join(userHome, '.ssh/corepack');
+  for (const directory of [valid, space, protectedDir]) await mkdir(directory, {recursive: true});
+  await symlink(valid, link);
+  await writeFile(file, '');
+  const check = (preset, key, value, io = fs) => hostPathPreflight({grants: {envPresets: [preset]},
+    userHome, homes: {}, env: {[key]: value}, worktree: '/repo', io});
+  for (const value of ['rel/corepack', `${valid}/../valid`, space, link, file, userHome, protectedDir, 1]) {
+    assert.equal(await check('pnpm', 'COREPACK_HOME', value), 'permission_scope_unverified', String(value));
+  }
+  assert.equal(await check('pnpm', 'COREPACK_HOME', valid), null);
+  assert.equal(await check('pnpm', 'COREPACK_HOME', valid, {...fs, lstat: async () => {
+    throw Object.assign(Error('fixture lstat denied'), {code: 'EACCES'});
+  }}), 'permission_scope_unverified');
+  assert.equal(await check('deno', 'DENO_DIR', link), 'permission_scope_unverified');
+  assert.equal(await check('poetry', 'POETRY_VIRTUALENVS_PATH', link), 'permission_scope_unverified');
 });
 
 test('renderEnv substitutes scratch and host tokens', async () => {
@@ -708,6 +774,58 @@ test('TOOL_PATHS stays empty and valid', async t => {
   assert.deepEqual(await validateToolPaths(TOOL_PATHS, options), []);
 });
 
+test('resolveForbidden adds moved gradle and cargo protections', async () => {
+  const {resolveForbidden} = await toolAccess();
+  const {write, readWhenExternal} = resolveForbidden({worktree: '/repo', userHome: '/u', homes: {},
+    env: {GRADLE_USER_HOME: '/g', CARGO_HOME: '/c'}});
+  for (const path of ['/g/gradle.properties', '/c/credentials.toml', '/c/credentials', '/u/.gradle/gradle.properties']) {
+    for (const entries of [write, readWhenExternal]) assert.deepEqual(entries.find(entry => entry.path === path), {path, kind: 'file'});
+  }
+  for (const [path, kind] of [['/g/init.d', 'dir'], ['/g/init.gradle', 'file'], ['/g/init.gradle.kts', 'file'],
+    ['/c/config.toml', 'file'], ['/c/bin', 'dir']]) {
+    assert.deepEqual(write.find(entry => entry.path === path), {path, kind});
+    assert.ok(!readWhenExternal.some(entry => entry.path === path), path);
+  }
+});
+
+test('resolveForbidden output unchanged for default host paths', async () => {
+  const {resolveForbidden, FORBIDDEN} = await toolAccess();
+  const input = {worktree: '/repo', userHome: '/u', homes: {codex: '/codex', claude: '/claude'}};
+  const defaults = resolveForbidden({...input, env: {}});
+  assert.deepEqual(resolveForbidden({...input, env: {GRADLE_USER_HOME: '/u/.gradle', CARGO_HOME: '/u/.cargo'}}), defaults);
+  for (const key of ['write', 'readWhenExternal']) {
+    const entries = defaults[key];
+    assert.equal(new Set(entries.map(({path, kind}) => JSON.stringify([path, kind]))).size, entries.length);
+    assert.equal(entries.length, FORBIDDEN[key].length + 1); // One CLI token expands to two homes.
+  }
+});
+
+test('resolveForbidden ignores invalid moved host paths', async () => {
+  const {resolveForbidden} = await toolAccess();
+  const input = {worktree: '/repo', userHome: '/u', homes: {}};
+  const defaults = resolveForbidden({...input, env: {}});
+  for (const value of ['rel/g', '/g/../c', '/custom/']) {
+    assert.deepEqual(resolveForbidden({...input, env: {GRADLE_USER_HOME: value, CARGO_HOME: value}}), defaults);
+  }
+});
+
+test('forbidden includes new stack credentials', async () => {
+  const {FORBIDDEN} = await toolAccess();
+  for (const [path, kind] of [
+    ['~/Library/Application Support/pypoetry/auth.toml', 'file'], ['~/.config/pypoetry/auth.toml', 'file'],
+    ['~/Library/Preferences/pnpm/rc', 'file'], ['~/.config/pnpm/rc', 'file'], ['~/.local/share/uv/credentials', 'dir'],
+  ]) {
+    for (const entries of [FORBIDDEN.write, FORBIDDEN.readWhenExternal]) {
+      assert.deepEqual(entries.find(entry => entry.path === path), {path, kind});
+    }
+  }
+  for (const path of ['~/Library/Application Support/pypoetry', '~/.config/pypoetry', '~/.config/uv',
+    '~/Library/Preferences/pnpm', '~/.config/pnpm']) {
+    assert.deepEqual(FORBIDDEN.write.find(entry => entry.path === path), {path, kind: 'dir'});
+    assert.ok(!FORBIDDEN.readWhenExternal.some(entry => entry.path === path), path);
+  }
+});
+
 test('markerPreset maps spec markers', async () => {
   const {markerPreset} = await toolAccess();
   assert.equal(typeof markerPreset, 'function');
@@ -715,9 +833,26 @@ test('markerPreset maps spec markers', async () => {
     ['gradle', ['gradlew', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts']],
     ['maven', ['pom.xml', 'mvnw']], ['go', ['go.mod']], ['cargo', ['Cargo.toml']],
     ['dotnet', ['App.csproj', 'App.fsproj', 'App.sln']], ['bundler', ['Gemfile']], ['deno', ['deno.json', 'deno.jsonc']],
-    [null, ['README.md', 'pom.xml.bak', 'cargo.toml']],
+    ['pnpm', ['pnpm-lock.yaml', 'pnpm-workspace.yaml']], ['poetry', ['poetry.lock']], ['uv', ['uv.lock']],
+    [null, ['README.md', 'pom.xml.bak', 'cargo.toml', 'pyproject.toml']],
   ]) {
     for (const name of names) assert.equal(markerPreset(name), preset, name);
+  }
+});
+
+test('suggestToolAccess maps new markers with injected gates', async () => {
+  const {markerPreset, suggestToolAccess} = await toolAccess();
+  const markers = ['pnpm-lock.yaml', 'poetry.lock', 'uv.lock'].map(path => ({path, envPreset: markerPreset(path)}));
+  const policy = {toolAccessGates: {'env.pnpm': {codex: 'conditional'}, 'env.poetry': {codex: 'conditional'}, 'env.uv': {codex: 'conditional'}}};
+  const suggestion = suggestToolAccess({platform: 'codex', markers, policy});
+  assert.deepEqual(suggestion?.missingEnvPresets, ['pnpm', 'poetry', 'uv']);
+  assert.equal(suggestion.toolAccess.network, null);
+});
+
+test('new preset gates start unmeasured', async () => {
+  const {TOOL_ACCESS_GATES} = await toolAccess();
+  for (const key of ['env.pnpm', 'env.poetry', 'env.uv']) {
+    assert.deepEqual(TOOL_ACCESS_GATES[key], {codex: 'unmeasured', claude: 'unmeasured', grok: 'unmeasured', gemini: 'held'});
   }
 });
 

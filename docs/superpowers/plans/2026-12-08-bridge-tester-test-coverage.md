@@ -158,7 +158,7 @@
   - **deno**(`deno` 부여): `remote`·`npm` 각각 실제 디렉터리이면 `<S>/cache/deno/<name>` symlink.
   - 호스트 경로가 `undefined`·없음·검증 실패이면 해당 preset shim을 건너뛴다. throw하지 않는다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
   `tool-access.test.mjs`
   - `requestable env presets include toolchain presets in order`(기존 :317 수정): 위 13개 배열과 `deepStrictEqual`.
@@ -245,14 +245,14 @@
   `role-bridge-run.test.mjs`(기존 :1273-1278 gate 주입, :1637 방식)
   - `supervisor rejects pnpm when present corepack host path violates rule`: supervisor 입력 env `COREPACK_HOME` = symlink 디렉터리 → `permission_scope_unverified`. 없는 경로 → preflight 통과.
 
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
   - Run: `node --test tests/node/tool-access.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/role-bridge-args.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/role-bridge-run.test.mjs`
   - Expected: 새 테스트·수정한 테스트가 FAIL(예: `REQUESTABLE_ENV_PRESETS` 불일치, `OPTIONAL_SHIM_HOST_PATH_IDS` 미정의).
-- [ ] **Step 3: 구현**(Interfaces 그대로)
+- [x] **Step 3: 구현**(Interfaces 그대로)
   - `hostPathPreflight`의 필수 id 경로는 기존 코드를 그대로 쓴다.
   - 선택 id는 같은 규칙 함수를 재사용한다. 규칙 검사를 내부 helper로 뽑아도 된다.
-- [ ] **Step 4: 통과 확인**: Step 2 명령 → 전부 PASS(기존 테스트 포함).
-- [ ] **Step 5: 생성물·pin 갱신**(공통 단계)
+- [x] **Step 4: 통과 확인**: Step 2 명령 → 전부 PASS(기존 테스트 포함).
+- [x] **Step 5: 생성물·pin 갱신**(공통 단계)
   - O9 diff는 4.5 새 항목(새 스택 자격 증명·설정, 해당 case의 지적 3)으로만 바뀌어야 한다. 그 밖의 변경이 보이면 `--write` 전에 멈추고 보고한다.
 - [ ] **Step 6(Orchestrator): 진행 기록 행 추가·stage → Tester(task 모드) → 수용 → 커밋** `feat(tool-access): pnpm·poetry·uv preset과 선택 호스트 경로 shim, 옮긴 경로 보호 추가`
 
@@ -483,6 +483,7 @@
 
 | task | 상태 | Implementer | Tester | 커밋 | 비고 |
 |---|---|---|---|---|---|
+| T1 | 구현 완료, Tester 대기 | codex bridge dispatch 955c4ff2 (workflow bridge-tester-cov; 1회차 Codex usage limit로 중단, resume 3회): RED 28 실패 → GREEN 528/531(ps 3 skip), host 531/531. assets 40, manifest 317, 공통 6단계 107/107, protected 28/28 | | | O9: bridge-args-golden --diff의 claude/arc_scouter/{new,resume} 차이는 기준 HEAD 62525990에도 있는 기존 차이(테스트 3/3 통과)라 --write 안 함. Tester 286bb9b6 지적(낮음): corepack 거부 fixture 3개의 호스트 불변 단언 추가(scratch 32/32) |
 
 ## 작성자 판단
 

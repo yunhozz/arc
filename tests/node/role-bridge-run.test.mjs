@@ -1668,6 +1668,30 @@ test('supervisor rejects cargo when its shim host path violates a rule', async t
   }
 });
 
+test('supervisor rejects pnpm when present corepack host path violates rule', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const root = await fs.realpath(f.base);
+  const valid = path.join(root, 'corepack');
+  const link = path.join(root, 'corepack-link');
+  const absent = path.join(root, 'absent');
+  await fs.mkdir(valid);
+  await fs.symlink(valid, link, 'dir');
+  const policy = policyWith({toolAccessGates: {...scratchApi.TOOL_ACCESS_GATES, 'env.pnpm': {codex: 'conditional'}}});
+  const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: ['pnpm']};
+  const context = f.context({env: {...f.env, COREPACK_HOME: absent}});
+  for (const [value, calls, reason] of [[link, 0, 'permission_scope_unverified'], [absent, 1, 'execution_failed']]) {
+    const {dispatchId} = await prepare(f, 'arc_tester', {context, policy, extra: {toolAccess}});
+    const started = await run(f, dispatchId, 'pnpm preflight test', {context, policy, startSupervisor: startInProcess(f)});
+    assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+    const create = t.mock.fn(() => { throw Error('Stop after preflight without creating scratch'); });
+    await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome,
+      env: {...f.env, COREPACK_HOME: value}, policy, scratchIo: {create}});
+    const record = await recordOf(f, dispatchId);
+    assert.deepEqual(record.reasons, [reason]);
+    assert.equal(create.mock.callCount(), calls);
+  }
+});
+
 test('Claude fake child receives settings env and supervisor argsDigest matches run-dispatch', async t => {
   const f = await claudeSetup(t, {roles: {arc_tester: 'claude'}});
   const policy = policyWith(hostClaudeGates);

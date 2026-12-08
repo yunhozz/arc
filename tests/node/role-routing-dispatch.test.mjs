@@ -1698,6 +1698,26 @@ test('prepare holds cargo when its shim host path violates a rule', async t => {
   assert.equal(await leaseCount(f), 0);
 });
 
+test('prepare holds pnpm when present corepack host path violates rule', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.base);
+  const valid = path.join(root, 'corepack');
+  const link = path.join(root, 'corepack-link');
+  await fs.mkdir(valid);
+  await fs.symlink(valid, link, 'dir');
+  const policy = policyWith({toolAccessGates: {...TOOL_ACCESS_GATES, 'env.pnpm': {codex: 'conditional'}}});
+  const dispatch = value => prepare(f, request('arc_tester', {toolAccess: toolAccessRequest({envPresets: ['pnpm']})}), {
+    policy, context: f.context({env: {...f.env, COREPACK_HOME: value}}),
+  });
+  const held = await dispatch(link);
+  const allowed = await dispatch(path.join(root, 'absent'));
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(codes(held), ['permission_scope_unverified']);
+  assert.equal(allowed.decision, 'allow');
+  assert.deepEqual(codes(allowed), []);
+});
+
 test('bridge Tester gets the loopback default in task, final and baseline modes', async t => {
   const {DEFAULT_TESTER_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
   const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: {arc_tester: 'claude'}});
@@ -2226,6 +2246,15 @@ test('prepare-dispatch emits toolAccessSuggestion for bridge tester', async t =>
     toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['gradle']}),
     unavailable: [{envPreset: 'go', gate: 'held'}],
   });
+});
+
+test('prepare omits suggestion for pyproject only', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  await fs.writeFile(path.join(await fs.realpath(f.cwd), 'pyproject.toml'), '');
+  const result = await prepare(f, request('arc_tester'));
+  assert.equal(result.decision, 'allow');
+  assert.equal('toolAccessSuggestion' in result, false);
 });
 
 test('prepare-dispatch suggestion does not affect lease or args', async t => {

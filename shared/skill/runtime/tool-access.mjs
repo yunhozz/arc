@@ -27,7 +27,7 @@ export const TOOL_ACCESS_SERVICES = Object.freeze([
   'browser-cdp', 'browser-playwright-chromium', 'browser-playwright-firefox', 'browser-playwright-webkit',
 ]);
 export const ALWAYS_ENV_PRESETS = Object.freeze(['base', 'caches']);
-export const REQUESTABLE_ENV_PRESETS = Object.freeze(['bundler', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'polling']);
+export const REQUESTABLE_ENV_PRESETS = Object.freeze(['bundler', 'cargo', 'ci', 'daemon-off', 'deno', 'dotnet', 'go', 'gradle', 'maven', 'pnpm', 'poetry', 'polling', 'uv']);
 export const TOOL_PATHS = Object.freeze({});
 export const TOOL_UNIX_SOCKETS = Object.freeze({});
 
@@ -61,7 +61,13 @@ export const TOOL_ENV_PRESETS = deepFreeze({
     DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', MSBUILDDISABLENODEREUSE: '1',
   },
   bundler: {BUNDLE_USER_CACHE: '<S>/cache/bundle', BUNDLE_USER_PLUGIN: '<S>/cache/bundle-plugin', GEM_SPEC_CACHE: '<S>/cache/gem-spec'},
-  deno: {DENO_DIR: '<S>/cache/deno'},
+  deno: {DENO_DIR: '<S>/cache/deno', DENO_NO_UPDATE_CHECK: '1', DENO_NO_PROMPT: '1'},
+  pnpm: {
+    COREPACK_HOME: '<S>/cache/corepack', COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_AUTO_PIN: '0',
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', XDG_STATE_HOME: '<S>/state',
+  },
+  poetry: {POETRY_NO_INTERACTION: '1', PYTHON_KEYRING_BACKEND: 'keyring.backends.null.Keyring'},
+  uv: {UV_OFFLINE: '1', UV_FROZEN: '1', UV_PYTHON_DOWNLOADS: 'never'},
 });
 
 export const TOOL_HOST_PATHS = deepFreeze({
@@ -69,8 +75,12 @@ export const TOOL_HOST_PATHS = deepFreeze({
   m2: {env: null, default: '~/.m2'},
   cargo: {env: 'CARGO_HOME', default: '~/.cargo'},
   nuget: {env: 'NUGET_PACKAGES', default: '~/.nuget/packages'},
+  corepack: {env: 'COREPACK_HOME', default: '~/.cache/node/corepack'},
+  'poetry-venvs': {env: 'POETRY_VIRTUALENVS_PATH', default: {darwin: '~/Library/Caches/pypoetry/virtualenvs', linux: '~/.cache/pypoetry/virtualenvs'}},
+  deno: {env: 'DENO_DIR', default: {darwin: '~/Library/Caches/deno', linux: '~/.cache/deno'}},
 });
 const SHIM_HOST_PATH_IDS = deepFreeze({gradle: ['gradle'], maven: ['m2'], cargo: ['cargo']});
+export const OPTIONAL_SHIM_HOST_PATH_IDS = deepFreeze({pnpm: ['corepack'], poetry: ['poetry-venvs'], deno: ['deno']});
 export const TOOL_ENV_PRESET_NETWORK = Object.freeze({gradle: 'loopback'});
 
 const dir = path => ({path, kind: 'dir'});
@@ -81,6 +91,8 @@ const externalReads = [
   file('~/.gradle/gradle.properties'), file('~/.m2/settings.xml'), file('~/.m2/settings-security.xml'),
   file('~/.cargo/credentials.toml'), file('~/.cargo/credentials'), file('~/.nuget/NuGet/NuGet.Config'),
   file('~/.gem/credentials'), file('~/.bundle/config'),
+  file('~/Library/Application Support/pypoetry/auth.toml'), file('~/.config/pypoetry/auth.toml'),
+  file('~/Library/Preferences/pnpm/rc'), file('~/.config/pnpm/rc'), dir('~/.local/share/uv/credentials'),
 ];
 export const FORBIDDEN = deepFreeze({
   write: [
@@ -90,6 +102,8 @@ export const FORBIDDEN = deepFreeze({
     dir('~/.gradle/init.d'), dir('~/.cargo/bin'), dir('~/.rustup'), dir('~/.sbt'), dir('~/.nuget/NuGet'),
     file('~/.gradle/init.gradle'), file('~/.gradle/init.gradle.kts'), file('~/.mavenrc'),
     file('~/.cargo/config.toml'), file('~/.gemrc'),
+    dir('~/Library/Application Support/pypoetry'), dir('~/.config/pypoetry'), dir('~/.config/uv'),
+    dir('~/Library/Preferences/pnpm'), dir('~/.config/pnpm'),
   ],
   sockets: ['/var/run/docker.sock', '~/.docker', '~/.colima', '$SSH_AUTH_SOCK', '~/.gnupg'],
   readWhenExternal: externalReads,
@@ -99,6 +113,18 @@ export const FORBIDDEN = deepFreeze({
   ],
 });
 
+const isNormalizedAbsolute = value => typeof value === 'string' && path.isAbsolute(value) && path.resolve(value) === value;
+
+function uniquePathEntries(entries) {
+  const seen = new Set();
+  return entries.filter(({path, kind}) => {
+    const key = JSON.stringify([path, kind]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function resolveForbidden({worktree, userHome, homes, env}) {
   const resolvePath = value => {
     if (value.startsWith('<wt>/')) return path.resolve(worktree, value.slice(5));
@@ -107,11 +133,21 @@ export function resolveForbidden({worktree, userHome, homes, env}) {
   };
   const resolveEntries = entries => entries.flatMap(({path, kind}) =>
     (path === '<cli-homes>' ? Object.values(homes) : [path]).map(value => ({path: resolvePath(value), kind})));
+  const {gradle, cargo} = resolveHostPaths({env, userHome});
+  const movedReads = [], movedWrites = [];
+  if (isNormalizedAbsolute(gradle)) {
+    movedReads.push(file(path.join(gradle, 'gradle.properties')));
+    movedWrites.push(dir(path.join(gradle, 'init.d')), file(path.join(gradle, 'init.gradle')), file(path.join(gradle, 'init.gradle.kts')));
+  }
+  if (isNormalizedAbsolute(cargo)) {
+    movedReads.push(file(path.join(cargo, 'credentials.toml')), file(path.join(cargo, 'credentials')));
+    movedWrites.push(file(path.join(cargo, 'config.toml')), dir(path.join(cargo, 'bin')));
+  }
   const sockets = FORBIDDEN.sockets.flatMap(value => value === '$SSH_AUTH_SOCK' ? (env?.SSH_AUTH_SOCK ? [env.SSH_AUTH_SOCK] : []) : [value]);
   return {
-    write: resolveEntries(FORBIDDEN.write),
+    write: uniquePathEntries([...resolveEntries(FORBIDDEN.write), ...movedReads, ...movedWrites]),
     sockets: sockets.map(resolvePath),
-    readWhenExternal: resolveEntries(FORBIDDEN.readWhenExternal),
+    readWhenExternal: uniquePathEntries([...resolveEntries(FORBIDDEN.readWhenExternal), ...movedReads]),
     envWhenExternal: [...FORBIDDEN.envWhenExternal],
   };
 }
@@ -133,6 +169,9 @@ const writingGates = {
   'env.dotnet': 'unmeasured',
   'env.bundler': 'unmeasured',
   'env.deno': 'unmeasured',
+  'env.pnpm': 'unmeasured',
+  'env.poetry': 'unmeasured',
+  'env.uv': 'unmeasured',
   // Codex 0.170.0 / Claude 2.1.327, 2026-11-24, T0·T0b SX1, SC1, B3
   'network.loopback': 'pass',
   // Codex 0.170.0 / Claude 2.1.327, 2026-11-24, T0·T0b SX4, SC3, B5
@@ -327,6 +366,9 @@ export const TOOL_ENV_PRESET_MARKERS = Object.freeze({
   dotnet: Object.freeze(['.csproj', '.fsproj', '.sln']),
   bundler: new Set(['Gemfile']),
   deno: new Set(['deno.json', 'deno.jsonc']),
+  pnpm: new Set(['pnpm-lock.yaml', 'pnpm-workspace.yaml']),
+  poetry: new Set(['poetry.lock']),
+  uv: new Set(['uv.lock']),
 });
 
 export function markerPreset(name) {
@@ -466,10 +508,12 @@ export function hostPathTokens(presetIds, presets = TOOL_ENV_PRESETS) {
   return [...tokens].sort();
 }
 
-export function resolveHostPaths({env, userHome}) {
+export function resolveHostPaths({env, userHome, platform = process.platform}) {
   return Object.fromEntries(Object.entries(TOOL_HOST_PATHS).map(([id, definition]) => {
     const override = definition.env === null ? undefined : env?.[definition.env];
-    return [id, override ?? `${userHome}${definition.default.slice(1)}`];
+    const fallback = typeof definition.default === 'string' ? definition.default
+      : Object.hasOwn(definition.default, platform) ? definition.default[platform] : undefined;
+    return [id, override ?? (fallback === undefined ? undefined : `${userHome}${fallback.slice(1)}`)];
   }));
 }
 
@@ -479,16 +523,26 @@ export async function hostPathPreflight({grants, userHome, homes, env, worktree,
   for (const [preset, ids] of Object.entries(SHIM_HOST_PATH_IDS)) {
     if (presets.includes(preset)) for (const id of ids) tokens.add(id);
   }
-  if (tokens.size === 0) return null;
+  const optional = new Set(presets.flatMap(preset => OPTIONAL_SHIM_HOST_PATH_IDS[preset] ?? []));
+  if (tokens.size === 0 && optional.size === 0) return null;
   const hold = 'permission_scope_unverified';
   const hostPaths = resolveHostPaths({env, userHome});
   const cliHomes = Object.values(homes);
   const {write, readWhenExternal} = resolveForbidden({worktree, userHome, homes, env});
   const protectedPaths = [...write, ...readWhenExternal];
-  for (const id of tokens) {
+  for (const id of new Set([...tokens, ...optional])) {
     const value = hostPaths[id];
-    if (typeof value !== 'string' || !path.isAbsolute(value) || path.resolve(value) !== value
-      || /[^A-Za-z0-9._/@+-]/.test(value)) return hold;
+    const isOptional = !tokens.has(id);
+    if (isOptional && value === undefined) continue;
+    if (!isNormalizedAbsolute(value) || /[^A-Za-z0-9._/@+-]/.test(value)) return hold;
+    if (isOptional) {
+      try {
+        if (!(await io.lstat(value)).isDirectory()) return hold;
+      } catch (error) {
+        if (error.code === 'ENOENT') continue;
+        return hold;
+      }
+    }
     if (value === userHome || cliHomes.some(home => containsPath(home, value) || containsPath(value, home))
       || protectedPaths.some(entry => containsPath(entry.path, value))) return hold;
     try {
@@ -643,16 +697,25 @@ async function mirrorWrapperDists({shim, root, cache, io}) {
   if (!await shimDirectory(io, wrapper, root)) return created;
   const dists = path.join(wrapper, 'dists');
   for (const name of await shimDirectoryNames(io, dists, root)) {
-    if (!shim.name.test(name)) continue;
+    const onlyScript = shim.preset === 'maven' && shim.dist.test(name) && !name.endsWith('-bin');
+    if (!onlyScript && !shim.name.test(name)) continue;
     const named = path.join(dists, name);
     for (const hash of await shimDirectoryNames(io, named, root)) {
       if (!/^[a-z0-9]+$/.test(hash)) continue;
       const hashed = path.join(named, hash);
+      const relative = path.join('wrapper', 'dists', name, hash);
+      const destination = path.join(cache, relative);
+      if (onlyScript) {
+        const target = await shimDirectory(io, hashed, root);
+        if (!target || !await shimMarkerExists(io, path.join(target, 'bin/mvn'))) continue;
+        await linkShim(io, destination, target);
+        created.push(relative);
+        if (created.length === TOOLCHAIN_SHIM_LIMIT) return created;
+        continue;
+      }
       const entries = await shimDirectoryNames(io, hashed, root);
       const marker = name + '.zip.ok';
       if (shim.needsMarker && !await shimMarkerExists(io, path.join(hashed, marker))) continue;
-      const relative = path.join('wrapper', 'dists', name, hash);
-      const destination = path.join(cache, relative);
       let prepared = false;
       for (const dist of entries) {
         if (!shim.dist.test(dist)) continue;
@@ -670,6 +733,41 @@ async function mirrorWrapperDists({shim, root, cache, io}) {
     }
   }
   return created;
+}
+
+async function linkShim(io, destination, target) {
+  await io.mkdir(path.dirname(destination), {recursive: true, mode: 0o700});
+  await io.symlink(target, destination, 'dir');
+}
+
+async function mirrorCorepackVersions({scratch, root, io, created}) {
+  const versions = path.join(root, 'v1');
+  let count = 0;
+  for (const pm of ['npm', 'pnpm', 'yarn']) {
+    const manager = path.join(versions, pm);
+    for (const version of await shimDirectoryNames(io, manager, root)) {
+      if (!/^[0-9A-Za-z.+-]+$/.test(version)) continue;
+      const target = await shimDirectory(io, path.join(manager, version), root);
+      if (!target) continue;
+      const relative = path.join('cache/corepack/v1', pm, version);
+      await linkShim(io, path.join(scratch, relative), target);
+      created.push(relative);
+      if (++count === TOOLCHAIN_SHIM_LIMIT) return;
+    }
+  }
+}
+
+async function corepackVersionTable(io, root) {
+  const filename = path.join(root, 'lastKnownGood.json');
+  const limit = 65536;
+  try {
+    const stat = await io.lstat(filename);
+    if (!stat.isFile() || stat.size > limit) return null;
+    const bytes = await io.readFile(filename, {flag: constants.O_RDONLY | constants.O_NOFOLLOW});
+    return bytes.length <= limit ? bytes : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function prepareToolchainScratch({scratch, grants, hostPaths, io = fsp}) {
@@ -695,6 +793,37 @@ export async function prepareToolchainScratch({scratch, grants, hostPaths, io = 
       await io.mkdir(cache, {recursive: true, mode: 0o700});
       await io.symlink(target, path.join(cache, name), 'dir');
       created.push(path.join(relative, name));
+    }
+  }
+  const corepack = hostPaths.corepack;
+  if (grants.envPresets.includes('pnpm') && corepack && await shimDirectory(io, corepack, corepack)) {
+    await mirrorCorepackVersions({scratch, root: corepack, io, created});
+    const bytes = await corepackVersionTable(io, corepack);
+    if (bytes !== null) {
+      const relative = 'cache/corepack/lastKnownGood.json';
+      const destination = path.join(scratch, relative);
+      await io.mkdir(path.dirname(destination), {recursive: true, mode: 0o700});
+      await io.writeFile(destination, bytes, {mode: 0o600, flag: 'wx'});
+      created.push(relative);
+    }
+  }
+  const venvs = hostPaths['poetry-venvs'];
+  if (grants.envPresets.includes('poetry') && venvs) {
+    const target = await shimDirectory(io, venvs, venvs);
+    if (target) {
+      const relative = 'cache/poetry/virtualenvs';
+      await linkShim(io, path.join(scratch, relative), target);
+      created.push(relative);
+    }
+  }
+  const deno = hostPaths.deno;
+  if (grants.envPresets.includes('deno') && deno && await shimDirectory(io, deno, deno)) {
+    for (const name of ['remote', 'npm']) {
+      const target = await shimDirectory(io, path.join(deno, name), deno);
+      if (!target) continue;
+      const relative = path.join('cache/deno', name);
+      await linkShim(io, path.join(scratch, relative), target);
+      created.push(relative);
     }
   }
   return {created: created.sort()};
