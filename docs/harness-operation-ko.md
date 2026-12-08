@@ -362,7 +362,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | ID | 범주 | 읽기 / Implementer / Tester | 처리 | 증거 |
 | --- | --- | --- | --- | --- |
 | C1 | 임시 파일 | – / ● / ● | M1 scratch. | SX3·SC0·SC2·MI-C |
-| C2 | 패키지·툴체인 캐시 | – / ● / ● | M2 `caches`, 필요하면 등록된 M3 경로 추가. npm, Python, uv 확인. Gradle, Go, Maven 미측정. | B4 |
+| C2 | 패키지·툴체인 캐시 | – / ● / ● | M2 `caches`는 npm, Python, uv를 확인했습니다. Codex·Claude에서 `gradle`, `cargo`, `bundler`는 `conditional`이고, `maven`, `go`, `dotnet`, `deno`는 `held`(측정 결과)입니다. | B4·AC2·G1–G7 |
 | C3 | 의존성 설치와 원격 fetch | – / ○ / – | M7 호스트 전용. | D-h |
 | C4 | 브라우저와 테스트 러너 | – / ○ / ● | M6 CDP. Playwright 호스트 연결은 성공했고 샌드박스 내 실행은 실패했습니다. MI-B는 Chromium 호스트 서비스의 격리를 측정했습니다. Firefox와 WebKit은 측정 범위 밖이었습니다. Cypress는 M7. | SX4·SC3·MI-A(CDP), B10(연결), B11(실행), MI-B(Chromium 격리) |
 | C5 | 로컬 TCP 서비스 | – / ○ / ● | M4 `loopback`. | SX1·SC1 |
@@ -388,8 +388,8 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | 메커니즘 | 허용 | 주요 한계 |
 | --- | --- | --- |
 | M1 scratch | Claude 또는 Codex bridge 쓰기 역할마다 `tmp/`, `cache/`, `sock/`, `evidence/`가 있는 0700 scratch. 임시 파일은 `ARC_SCRATCH_DIR`, 보관할 파일은 `ARC_EVIDENCE_DIR`를 사용합니다. | Claude는 현재 사용자 소유의 `/private/tmp/claude-<uid>/arc-bridge-<id8>`, Codex는 `/private/tmp/arc-bridge-<id8>`을 사용합니다. 종료 시 일반 파일과 디렉터리만 산출물의 `evidence/`로 복사합니다(총 64 MiB, 파일당 16 MiB, 256개 항목, 깊이 8). 초과분은 `truncated`로 기록합니다. 정리와 복구는 scratch와 hostDir의 소유자와 dev/ino를 확인하고, 역할 쓰기 범위 밖으로 `rename`한 뒤 다시 확인하고 재귀 삭제합니다. 먼저 세그먼트 산출물 아래에 격리하고, 볼륨이 달라 `EXDEV`가 나면 anchor 홈의 `arc-role-dispatch/`를 사용합니다. 두 위치 모두 이동에 실패하면 파일은 그대로 남습니다. 이동 후 확인이나 삭제에 실패하면 파일은 `.cleanup-*` 아래 격리 상태로 남고, 재시도해도 경고가 유지됩니다. |
-| M2 env preset | `base`는 임시·캐시·소켓 경로, `ARC_*` 변수 세 개, 프롬프트·텔레메트리·업데이트 설정을 전달합니다. `caches`는 npm, Python, uv, Yarn, pip, Poetry, Go build, Homebrew 캐시를 scratch로 돌립니다. | 둘 다 지원되는 쓰기 역할에 자동 적용됩니다. 비대화형 실행에는 `ci`, Nx·Gradle 데몬 중지에는 `daemon-off`, 지원하는 도구에는 `polling`을 요청하세요. Claude는 설정 `env`, Codex는 `shell_environment_policy.set`을 사용합니다. B4에서 npm, Python, uv를 확인했습니다. 그 밖의 캐시 변수와 요청 가능한 preset의 도구별 효과는 미측정입니다. |
-| M3 등록 경로 | Claude `sandbox.filesystem.allowWrite` 또는 Codex 프로필 `"write"`로 기존 디렉터리에 쓰기 접근. | `paths`는 등록된 ID만 받습니다(등록 0개). 절대 realpath가 필요합니다. 심볼릭 링크, 홈 자체, CLI 홈이나 절대 허용 안 되는 경로와의 겹침은 거부합니다. B13. |
+| M2 env preset | `base`는 임시·캐시·소켓 경로, `ARC_*` 변수 세 개, 프롬프트·텔레메트리·업데이트 설정을 전달합니다. `caches`는 npm, Python, uv, Yarn, pip, Poetry, Go build, Homebrew 캐시를 scratch로 돌립니다. | 둘 다 지원되는 쓰기 역할에 자동 적용됩니다. 비대화형 실행에는 `ci`, Nx·Gradle 데몬 중지에는 `daemon-off`, 지원하는 도구에는 `polling`을 요청하세요. Claude는 설정 `env`, Codex는 `shell_environment_policy.set`을 사용합니다. 툴체인 preset은 호스트 캐시를 읽어 재사용하고 필요한 캐시·래퍼 쓰기를 scratch로 돌립니다. `gradle`은 `daemon-off`와 함께 요청할 수 있으며 `--no-daemon`을 써도 `loopback`이 필요합니다. 아래 게이트 표에서 실행 조건을 확인하세요. B4에서 측정하지 않은 `caches` 항목은 호스트 전용으로 검증합니다. |
+| M3 등록 경로 | Claude `sandbox.filesystem.allowWrite` 또는 Codex 프로필 `"write"`로 기존 디렉터리에 쓰기 접근. | `paths`는 등록된 ID만 받습니다(등록 0개). 경로는 `TOOL_HOST_PATHS` 루트의 엄격한 하위 디렉터리이며 절대 realpath여야 합니다. 루트 자체, 심볼릭 링크, 사용자 홈이나 그 상위 경로, CLI 홈과 겹치는 경로, `FORBIDDEN.write`나 `FORBIDDEN.readWhenExternal`과 어느 방향으로든 겹치는 경로는 거부합니다. 루트 바로 아래의 `init.d`, `bin`, `wrapper`, `*.properties`, `config*`, `settings*`, `credentials*`와 그 하위 경로도 거부합니다. ID 추가에는 해당 툴체인 측정과 별도 사용자 승인이 필요합니다(U2, B13). |
 | M4 네트워크와 Unix 소켓 | 서비스 요청에서 `network`가 `null`이면 `loopback`으로 적용됩니다. 실효 값이 `null`이 아니면 scratch `sock/`을 허용합니다. Claude는 샌드박스 `allowedDomains`, `allowLocalBinding`, `allowUnixSockets`를, Codex는 네트워크나 등록 경로·소켓에 `arc_bridge`를 사용합니다. | 추가 소켓은 등록 ID가 필요합니다(등록 0개). 새 Codex 실행과 resume은 `default_permissions`를 전달하고, 네트워크에는 `features.network_proxy`를 추가합니다(MI-1). 프로필은 worktree의 절대 `.git`과 `.codex` 경로를 읽기 전용으로 표시합니다(MI-1·MI-3). 사용자나 worktree 설정에 기존 `permissions.arc_bridge`가 있으면 병합 위험 때문에 요청을 보류합니다(MI-2). |
 | M5 절대 허용 안 함 | 민감한 쓰기와 소켓을 차단합니다. `domains`에서는 인증·설정 경로 10개와 CLI 홈의 읽기를 막고, 자격 증명 패턴과 일치하는 env 변수를 비웁니다. | `FORBIDDEN`은 worktree `.git`과 `.codex`, 각 플랫폼 CLI 홈, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, 셸 시작 파일(`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, `~/Library/Keychains`에 대한 쓰기를 포함합니다. 금지 소켓은 `/var/run/docker.sock`, `~/.docker`, `~/.colima`, `$SSH_AUTH_SOCK`의 대상, `~/.gnupg`입니다. scratch, 등록 경로·소켓, 호스트 서비스 디렉터리와의 겹침을 확인합니다. Claude는 샌드박스 `denyRead`, `Read` deny 규칙, 빈 env 값을, Codex는 파일 시스템 `"none"`과 env `exclude`를 사용합니다. |
 | M6 호스트 서비스 | Tester는 `ARC_HOST_SERVICES_FILE`의 `services.json`에서 ID로 서비스 엔드포인트를 읽습니다. CDP는 격리된 프로필과 임시 사용자 데이터 디렉터리로 Chrome을 실행합니다. | scratch 생성 후, CLI 실행 전에 시작합니다. 모든 종료 경로에서 중지하고 정리합니다. 서비스는 저장소 코드나 worktree `node_modules`를 실행하지 않습니다. Chromium 서비스는 서비스 디렉터리에 작성한 런처를 `sandbox-exec` 안에서 실행합니다. 런처는 호스트 전역 `playwright` 패키지를 로드해 `chromium.launchServer`를 호출하고 `{"wsEndpoint","version"}`을 한 줄로 출력합니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다. Firefox와 WebKit은 계속 보류됩니다. 시작 실패는 `execution_failed`, 정리 실패는 경고로 기록합니다. MI-B는 macOS에서 Playwright 1.65.2와 Chromium 헤드리스 셸 1255로 Chromium 서비스의 격리를 측정했습니다(2026-12-03). |
@@ -417,7 +417,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | `unixSockets` | — | 등록 ID(현재 0개) | 등록 ID(현재 0개) |
 | `paths` | — | 등록 ID(현재 0개) | 등록 ID(현재 0개) |
 | `services` | — | `[]` | `browser-cdp`, `browser-playwright-chromium`, `browser-playwright-firefox`, `browser-playwright-webkit` |
-| `envPresets` | — | `ci`, `daemon-off`, `polling` | `ci`, `daemon-off`, `polling` |
+| `envPresets` | — | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `polling` | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `polling` |
 
 도메인은 점이 하나 이상 있는 소문자 ASCII 이름이어야 합니다. 전체 길이는 최대 253자, 각 라벨은 최대 63자이며, 최상위 라벨은 2–63자의 영문자 또는 유효한 `xn--` 이름입니다. 와일드카드, IP 리터럴, `localhost`와 그 하위 도메인, `.local`·`.internal`·`.home.arpa`로 끝나는 이름, 스킴, 포트, 경로, 끝의 점, 대문자, 공백은 거부됩니다.
 
@@ -426,6 +426,22 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Planned` 또는 `Architectural`에는 `{depth, approvalRef, documents}`를 쓰고, 문서마다 `kind`, worktree 상대 `path`, 커밋된 승인본 내용의 해시인 `approvedSha256`을 적습니다. `Planned` 문서는 `design`과 `plan`, `Architectural` 문서는 `spec`과 `plan`입니다. 승인된 pending revision이 있으면 `pendingSha256`을 추가합니다. `Direct`, `Small`, `Scoped`, `Spike`에는 `{depth, omissionReason}`을 씁니다. Tester는 `mode`로 `task`, `final`, `baseline` 중 하나를 전달해야 합니다. Planned 또는 Architectural 워크플로의 Reviewer는 마지막 Implementer가 끝난 뒤 만들어진 final 모드 Tester가 완료될 때까지 hold됩니다. 단, final 리뷰의 correction loop 중에 배정하는 Reviewer는 예외입니다. 필수 키를 빠뜨리거나 두 키 중 하나를 지정된 역할 이외에 전달하면 `invalid_request`입니다. 업그레이드 시 이미 진행 중인 워크플로에서도 다음 Implementer 또는 Tester 배정부터 이 입력이 필요합니다.
 
 `prepare-dispatch`와 `resume`은 워크플로 전체의 비종료 native 및 bridge 배정을 합산합니다. 집계 전에 시작 기록이 없고 `updatedAt`이 24시간 이상 지난 `reserved` lease를 자동으로 취소하고, 취소 결과를 `autoCancelled`에 표시합니다. 기존 v1–v3 lease는 계속 읽을 수 있으며 정리할 때 원래 버전을 유지합니다.
+
+#### 툴체인 preset 제안
+
+`prepare-dispatch`는 bridge Implementer 또는 Tester 배정을 허용할 때 worktree 루트와 현재 작업 디렉터리의 바로 아래 파일 이름을 확인합니다. `gradlew`, `pom.xml`, `go.mod`, `Cargo.toml`, `*.csproj`, `Gemfile`, `deno.json` 같은 이름이 있는 경우, 기존 부여에 없는 preset 중 게이트가 `pass` 또는 `conditional`인 항목을 `toolAccessSuggestion.missingEnvPresets`에, 나머지를 게이트 값과 함께 `unavailable`에 담습니다. 추가할 수 있는 preset이 없으면 제안의 `toolAccess` 값은 `null`입니다.
+
+제안은 참고용입니다. 채택하려면 `toolAccessSuggestion.toolAccess`가 `null`이 아닐 때 전체 객체를 새 `prepare-dispatch`에 명시 `toolAccess`로 전달하세요. 명시 요청은 Tester 기본 부여를 대체합니다. `gradle`을 추가할 때 기존 `network`가 `null`이면 제안에 `loopback`이 포함됩니다. 실제 실행 조건은 부여 결과의 `toolAccess.conditions`를 따릅니다.
+
+#### 사용자 수준 CLI 권한 (U4)
+
+Bridge Implementer와 Tester의 권한은 ARC가 부여한 `toolAccess` 범위를 따릅니다. Codex의 `workspace-write` sandbox mode는 일반 실행과 `exec resume`에 `-c sandbox_workspace_write.writable_roots=[]`와 `-c sandbox_workspace_write.network_access=false`를 전달해 사용자 `writable_roots`와 `network_access`를 무효화합니다. Profile mode는 이 두 키를 무시합니다. G8-codex에서 worktree와 scratch 쓰기는 허용되고, 사용자 설정에 추가한 `~/.gradle` 쓰기와 외부 DNS는 거부됨을 확인했습니다.
+
+Claude·Grok·Gemini의 사용자 sandbox 설정으로 추가한 권한은 인정하지 않습니다. G8에서 사용자 설정의 권한 확장 효과는 미측정이었습니다. 다음 G8 키가 실제로 있으면 `prepare-dispatch`는 bridge 쓰기 역할 배정을 `permission_scope_unverified`로 보류합니다.
+
+- Claude 사용자 `settings.json` (`~/.claude` 또는 CLI 홈)의 `sandbox.enabled: false`, `sandbox.filesystem.allowWrite`, `sandbox.network` 아래의 모든 키, `sandbox.excludedCommands`, `sandbox.allowUnsandboxedCommands: true`
+- Grok 사용자 설정에서 첫 경로 세그먼트가 `sandbox*`이고 `isGrokSecurityPath`에 해당하는 키
+- Gemini 사용자 `~/.gemini/settings.json`의 `sandbox` 키 또는 환경에 설정된 `SEATBELT_PROFILE`이나 `GEMINI_SANDBOX`
 
 #### 업그레이드 후 배정 정리
 
@@ -445,6 +461,13 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 | `env.ci` | pass | pass | held | unmeasured | SX3·SC2. env 전달 확인 |
 | `env.daemon-off` | pass | pass | held | unmeasured | SX3·SC2. env 전달 확인 |
 | `env.polling` | pass | pass | held | unmeasured | SX3·SC2. B9에서 감시 한계 확인 |
+| `env.gradle` | conditional | conditional | held | unmeasured | AC2·G1·G1b·G1c. `host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)` |
+| `env.maven` | held | held | held | unmeasured | G2. `held`(측정 결과). `not verified: measurement host Maven cache incomplete; mvnw only-script layout not mirrored` |
+| `env.go` | held | held | held | unmeasured | G3. `held`(측정 결과). `toolchain not installed` |
+| `env.cargo` | conditional | conditional | held | unmeasured | G4. `crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied` |
+| `env.dotnet` | held | held | held | unmeasured | G5. `held`(측정 결과). `toolchain not installed` |
+| `env.bundler` | conditional | conditional | held | unmeasured | G6. `gems must already be installed on the host (bundle install is host-only)` |
+| `env.deno` | held | held | held | unmeasured | G7. `held`(측정 결과). `toolchain not installed` |
 | `codexProfile` | — | conditional | — | — | B1·MI-1·MI-3. worktree의 `.git`과 `.codex`에 대한 읽기 전용 항목 필요 |
 | `network.loopback` | pass | pass | held | unmeasured | SX1·SC1·B3·MI-1·MI-5 |
 | `unixSockets.scratch` | pass | pass | held | unmeasured | SX4·SC3·B5·MI-1 |
