@@ -281,6 +281,9 @@ test('version transition keeps a committed task and renews an accepted task thro
  await commit('T2',await checkAndAccept(tasks[1]),'d'.repeat(40));
  const currentT1='sha256:'+'2'.repeat(64);
  f.args.readChanges=async()=>({tasks:{T1:currentT1,T2:hash},final:hash});
+ const statusWithoutRecheck=await runCooperativeCommand({...f.args,command:'status'});
+ assert.equal(statusWithoutRecheck.decision,'hold');
+ assert.deepEqual(statusWithoutRecheck.ruleIds,['cooperative.verification-stale']);
  const reviewer={id:'reviewer',role:'reviewer'},reviewDescriptor={kind:'source-review',paths:[cwd]},scope='final',changeFingerprint=hash;
  const reviewInput={operation:'review',arguments:{scope,actor:reviewer,descriptor:reviewDescriptor,changeFingerprint}};
  const staleReview=await f.invoke('prepare',reviewInput);
@@ -294,6 +297,5 @@ test('version transition keeps a committed task and renews an accepted task thro
  const review=await allow('prepare',reviewInput);
  await allow('result',{intentId:review.requestId,result:{status:'succeeded',messageRef:'review:passed',data:{actor:reviewer,descriptor:reviewDescriptor,scope,changeFingerprint,verdict:'proven'}}});
  const finalStatus=await runCooperativeCommand({...f.args,command:'status'});
- assert.equal(finalStatus.decision,'hold');
- assert.deepEqual(finalStatus.ruleIds,['cooperative.verification-stale']);
+ assert.equal(finalStatus.decision,'allow',finalStatus.reason);
 });

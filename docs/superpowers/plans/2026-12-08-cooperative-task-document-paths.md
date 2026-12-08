@@ -305,7 +305,7 @@
   - Run: `node --test tests/node/runtime-verification.test.mjs`
   - Expected: PASS → O10 "가능"을 기록한다(문서 안내만).
   - task check prepare가 hold되면 멈추고 Orchestrator에 보고한다(사용자 결정 필요. spec 9절).
-- [ ] **Step T2-5: (Orchestrator) 진행 기록 stage → Tester → 수용 → 커밋**
+- [x] **Step T2-5: (Orchestrator) 진행 기록 stage → Tester → 수용 → 커밋**
   - T1의 Tester 뒤 기록(Tester 결과, 수용, 커밋 SHA)과 이 task의 Tester 전 기록을 Tester 전에 stage한다.
   - 커밋: `test(cooperative): 공유 문서 경로와 Tester 뒤 진행 기록 통합 검증`
 
@@ -339,7 +339,7 @@
   - `tests/node/fixtures/rule-pins.json`: RP-1006 `text`
 - Generated: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
 
-- [ ] **Step 1: 문구 반영** (영어 references. 아래가 기준 문구이고, 의미를 바꾸지 않는 다듬기는 허용한다)
+- [x] **Step 1: 문구 반영** (영어 references. 아래가 기준 문구이고, 의미를 바꾸지 않는 다듬기는 허용한다)
   - handoff :137 전체를 다음으로 바꾼다. 마지막 문장은 RP-343이므로 글자 그대로다.
     > Include every approved spec/plan path in each cooperative `task.paths`; registration holds a task contract that omits any approved planning document of its current approval (directory bases count). Several tasks may share the same approved document paths; staged approved documents never count as another task's changes, and Orchestrator reads the diff so that only this task's progress records and eligible plan-level records ride its commit. Stage implementation paths before Tester and stage this task's progress records after Tester passes and before acceptance; approved document bytes are outside the change fingerprint, so the check stays current. Acceptance compares staged approved documents with the approved copy or original document and allows only progress records, whether or not a revision exists. The cooperative CLI does not support the standalone `docs(plan)` closing commit, so include pending revisions in task or follow-up commits. When `task.paths` includes the plan path, the cooperative CLI holds R-8 separation commits (staging progress records without revision hunks) at both preflight and result verification; while revisions are pending, the first task accepted against the current approved documents whose `task.paths` include every revised document carries them all, even when `affectedTaskIds` does not list it. An affected task without those paths or a task with only some of them holds. Plan-level progress records follow the same `task.paths` rule; when no task or follow-up commit follows, they stay only in the canonical record, and the cooperative CLI adds no support for them.
   - handoff :139 끝에 추가
@@ -358,19 +358,19 @@
     - cooperative task 등록 설명에 승인 문서 경로 필수를 적는다.
     - ko는 한국어, en은 영어로 같은 의미를 쓴다.
   - `rule-pins.json` RP-1006 `text`: 새 :141 단락을 공백 정규화 기준으로 일치하게 갱신한다. 다른 필드는 그대로다.
-- [ ] **Step 1b (v0.3): 4.10 반영**
+- [x] **Step 1b (v0.3): 4.10 반영**
   - `handoff-common.md` "Initial Implementer assignment through the cooperative CLI" 절에 spec 4.10 지침을 영어 규칙 문장으로 추가한다(workflow 하나·init 1회·의존 순서 등록, CLI 커밋 순서, 세 가지 금지, planning 커밋은 문서 쌍 하나).
   - RED: `runtime-assignment.test.mjs`의 기존 `outsideReason` 단정을 spec 4.10 문구로 바꾸고 실패를 확인한다. `runtime-git.integration.test.mjs`의 같은 단정도 바꾼다.
   - GREEN: `assignment.mjs:13` 문자열만 바꾼다. 판정 조건·ruleId는 그대로다.
   - Run: `node --test tests/node/runtime-assignment.test.mjs` 그리고 `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-git.integration.test.mjs` → PASS
-- [ ] **Step 1c (v0.4): status 완료 판정 (spec 4.8 D-U6)**
+- [x] **Step 1c (v0.4): status 완료 판정 (spec 4.8 D-U6)**
   - RED: `runtime-workflow.integration.test.mjs`의 O10 시나리오(`version transition keeps a committed task …`) 끝에서 T2가 단정한 `status` hold를 `allow`로 바꾸고, 재검사 없는 경우 `status` hold 단정을 추가한다. 단위 테스트(`runtime-verification.test.mjs` 또는 status를 다루는 기존 테스트 파일)에 같은 두 경우를 추가한다.
   - GREEN: `evaluate.mjs:155`의 committed task 조건에 4.8 대안(모든 requiredChecks descriptor에 현재 fingerprint의 passed·proven·non-stale task check)을 더한다. ruleId·reason은 그대로다.
   - Run: `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-workflow.integration.test.mjs`, `node --test tests/node/runtime-verification.test.mjs tests/node/runtime-cooperative.test.mjs` → PASS
-- [ ] **Step 2: 확인**
+- [x] **Step 2: 확인**
   - Run: `node --test tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/plan-level-records-contract.test.mjs tests/node/test-scope-contract.test.mjs tests/node/composite-instructions.test.mjs`
   - Expected: PASS
-- [ ] **Step 3: 공통 마무리 1–6** (v0.3: `assignment.mjs`가 바뀌므로 런타임 해시 pin 2·3도 수행)
+- [x] **Step 3: 공통 마무리 1–6** (v0.3: `assignment.mjs`가 바뀌므로 런타임 해시 pin 2·3도 수행)
 - [ ] **Step 4: (Orchestrator) 진행 기록 stage → Tester → 수용 → 커밋**
   - T2의 Tester 뒤 기록과 이 task의 Tester 전 기록을 stage한다.
   - 커밋: `docs: cooperative 승인 문서 경로 규칙과 런타임 갱신 안내`
@@ -464,6 +464,8 @@
 | T1 | 구현 완료, Tester 대기 | codex bridge dispatch 7e6ad4a4 (workflow coop-doc-paths-t1d): unit 255/255, assignment 71, integration 52/52, cli 12, target-preparation 59, assets·versions·manifest·golden 104 통과 | | | O1 상시 전달, O3 확인 |
 | T1 | 커밋 | codex bridge dispatch 7e6ad4a4 (workflow coop-doc-paths-t1d): unit 255/255, assignment 71, integration 52/52, cli 12, target-preparation 59, assets·versions·manifest·golden 104 통과 | dispatch 37cce9c4: unit 497/501(실패 4건은 sandbox 전용 UNDICI-EHPA stderr, host 재실행 runtime-cli 12/12), integration 52/52, assets --check·manifest 통과, Review Focus 1–5 확인 | a5a0c6ea (CLI accept→commit→reconcile) | O1 상시 전달, O3 확인 |
 | T2 | 구현 완료, Tester 대기 | codex bridge dispatch 5e603a65: verification 91/91, O10 시나리오 통과. host: runtime-git.integration 27/27, runtime-workflow.integration 30/30 | | | O10 가능(최종 리뷰 재개). status 완료 판정은 v0.4 D-U6로 T3에서 수정 |
+| T2 | 커밋 | (위 행) | dispatch cbb22267: verification 91/91, integration 57/57 | b695be7e (CLI) | 개정 v0.3·v0.4 함께 커밋 |
+| T3 | 구현 완료, Tester 대기 | codex bridge dispatch 848fcc11: assignment·cooperative 179, verification 91, workflow integration 30, 문서 211/212(실패 1건 sandbox 전용, host 통과), 생성물 104 통과. host: runtime-git.integration 27/27 | | | 4.10 지침·보류 문구, D-U6 status 판정 |
 
 ## 개정 이력
 | Version | Approval time | Classification | Affected tasks | Reason |

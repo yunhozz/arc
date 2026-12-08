@@ -423,6 +423,32 @@ test('cooperative evaluator exposes explicit coverage and revision without provi
  assert.equal(result.decision,'hold');assert.ok(result.coverage,'gate must expose cooperative coverage');assert.equal(result.coverage.provenance,'operator-attested');assert.equal(result.coverage.nativeVerified,false);assert.equal(result.expectedRevision,0);assert.equal(result.proposedTransition,null);
 });
 
+test('status accepts current Tester evidence for every required check of a committed task',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ const {evaluateCooperative}=await import('../../lib/runtime/evaluate.mjs');
+ const [task]=state.tasks,[descriptor]=task.requiredChecks;
+ const secondDescriptor={...descriptor,args:['second']};
+ task.requiredChecks.push(secondDescriptor);
+ const current='sha256:'+'2'.repeat(64),previous='sha256:'+'1'.repeat(64);
+ state.commits[0].postCommitFingerprint=previous;
+ const check={taskId:task.id,scope:'task',operation:'check',status:'passed',verdict:'proven',descriptor,
+  changeFingerprint:previous,verificationActor:{id:'tester',role:'tester'},resultRef:'tester:previous',source:'operator-attested'};
+ state.checks=[check];
+ const status=()=>evaluateCooperative({state,request:{command:'status'},evidence:{target:state.target,versions:state.versions,changes:{tasks:{T1:current}}}});
+ const withoutRecheck=status();
+ assert.equal(withoutRecheck.decision,'hold');
+ assert.deepEqual(withoutRecheck.ruleIds,['cooperative.verification-stale']);
+
+ const currentCheck={...check,changeFingerprint:current,resultRef:'tester:current'};
+ state.checks.push(currentCheck,{...currentCheck,descriptor:secondDescriptor,stale:true});
+ assert.equal(status().decision,'hold');
+ state.checks.push({...currentCheck,descriptor:secondDescriptor,verdict:'unverified'});
+ assert.equal(status().decision,'hold');
+ state.checks.push({...currentCheck,descriptor:secondDescriptor,resultRef:'tester:second'});
+ const rechecked=status();
+ assert.equal(rechecked.decision,'allow',rechecked.reason);
+});
+
 async function plannerStart(t){
  const f=await start(t);f.call=async(command,input)=>api.runCooperativeCommand({...f.args,command,input});
  f.send=async(kind,data,messageRef)=>{const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));return f.call('record',{requestId:'record:'+messageRef,expectedRevision:state.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind,messageRef,data}});};

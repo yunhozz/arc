@@ -16,7 +16,7 @@ const prepare=f=>{assert.equal(typeof api.prepareCooperativeAssignment,'function
 const C1='d'.repeat(40),newHash='sha256:'+'c'.repeat(64);
 const progress={currentHash:newHash,headHash:newHash,touchingCommits:[C1],progressOnly:true};
 const uncommitted='Uncommitted approved document changes require a task commit or a plan revision';
-const outside='Approved document changed outside CLI-recorded task commits under the same approval';
+const outside='Approved document changed outside CLI-recorded task commits under the same approval; commit each task through cooperative prepare accept, prepare commit and reconcile in the same workflow, not a direct git commit or a new workflow';
 const beyond='Approved document changes beyond progress records require a revised approval';
 function laterFixture(){
  const f=fixture(),{state,request,observations:{git}}=f;

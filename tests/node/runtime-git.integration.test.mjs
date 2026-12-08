@@ -378,7 +378,7 @@ test('cooperative CLI holds approved documents changed outside recorded task com
   const outside=await assign('T1',codePath,3);
   assert.equal(outside.decision,'hold');
   assert.ok(outside.ruleIds.includes('cooperative.documents'));
-  assert.equal(outside.reason,'Approved document changed outside CLI-recorded task commits under the same approval');
+  assert.equal(outside.reason,'Approved document changed outside CLI-recorded task commits under the same approval; commit each task through cooperative prepare accept, prepare commit and reconcile in the same workflow, not a direct git commit or a new workflow');
  }
 });
 
