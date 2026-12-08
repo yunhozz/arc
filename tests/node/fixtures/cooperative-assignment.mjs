@@ -32,7 +32,7 @@ export async function prepareCooperativeAssignmentFixture({cwd, workflowId, assi
   });
   await run('record', 'fixture:task', {
     evidence: {kind: 'acceptance-evidence', messageRef: 'fixture:task', data: {kind: 'task', task: {
-      id: taskId, paths, criteria: ['Fixture dispatch is prepared'], dependencies: [],
+      id: taskId, paths: [...new Set([...paths, ...documents.map(d => d.path)])], criteria: ['Fixture dispatch is prepared'], dependencies: [],
       requiredChecks: [{executable: process.execPath, args: ['--version'], cwd, env: {}, outputs: []}],
       approvalRef, ...versions, scopeVersion: 0, targetVersion: 1,
     }}},

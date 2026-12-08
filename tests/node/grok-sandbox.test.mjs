@@ -326,6 +326,59 @@ test('grokConfigSecurityProjection keeps only security keys', () => {
   assert.equal(project([0xff]), null);
 });
 
+test('grok user config detects G8 sandbox paths', () => {
+  for (const [config, expected] of [
+    ['[sandbox.network]\nallow = []', true],
+    ['["sandbox-extra"]\nallow = []', true],
+    ['"sandbox".allow = []', true],
+    ['sandbox = { scope = "workspace" }', true],
+    ['# [sandbox]\n[ui.sandbox]\nallow = []', false],
+    ['"sandbox.allow" = []', false],
+    ['permission_mode = "ask"\n[compat.claude]\nagents = true', false],
+  ]) {
+    assert.equal(sandbox.grokUserConfigWidensScope?.(Buffer.from(config)), expected, config);
+  }
+});
+
+test('grok user config holds if parsing fails with or without a sandbox path', () => {
+  for (const config of [
+    '[sandbox]\nallow = true\nname = """multi\nline"""',
+    '"sand\\u0062ox".allow = true',
+    'name = """multi\nline"""',
+  ]) {
+    assert.equal(sandbox.grokUserConfigWidensScope(Buffer.from(config)), true, config);
+  }
+});
+
+test('grok user config detects sandbox paths even when TOML values are malformed', async t => {
+  for (const [name, config] of [
+    ['invalid value before sandbox key', 'color = invalid sandbox.allow = true'],
+    ['missing value before sandbox key', 'key = sandbox = true'],
+    ['unclosed inline table', 'key = { sandbox = true'],
+    ['spaced double-quoted dotted key', 'key = { "sandbox-extra" . allow = true'],
+    ['spaced single-quoted dotted key', "key = { 'sandbox' . 'allow' = true"],
+    ['spaced quoted table', 'color = invalid\n  [ "sandbox" . network ]'],
+    ['spaced quoted array table', "key =\n  [[ 'sandbox-extra' . profiles ]]"],
+  ]) {
+    await t.test(name, () => {
+      assert.equal(sandbox.grokUserConfigWidensScope(Buffer.from(config)), true);
+    });
+  }
+});
+
+test('grok handles invalid values without a sandbox path', () => {
+  for (const config of [
+    'color = invalid',
+    'key =',
+    'key = {',
+    'key = { # sandbox.allow = true',
+    'key = "sandbox.allow = true"',
+    'key = { ui . sandbox = true',
+  ]) {
+    assert.equal(sandbox.grokUserConfigWidensScope(Buffer.from(config)), false, config);
+  }
+});
+
 test('grokConfigSecurityProjection includes quoted and dotted security keys', async t => {
   const model = 'model = "a"\n';
   for (const change of [

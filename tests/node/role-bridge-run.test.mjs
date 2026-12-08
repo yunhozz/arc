@@ -1193,14 +1193,52 @@ async function scratchDispatch(t, {role = 'arc_implementer', hang = false, snaps
   };
   const started = await run(f, dispatchId, 'scratch test', {startSupervisor: startInProcess(f), observeToolContext});
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
-  const supervise = async (options = {}, segment = 0) => {
+  const supervise = async ({scratchIo: overrides, ...options} = {}, segment = 0) => {
     try {
-      await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, scratchIo, heartbeatMs: 50, graceMs: 100, ...options});
+      await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, scratchIo: {...scratchIo, ...overrides}, heartbeatMs: 50, graceMs: 100, ...options});
     } finally { snapshotRead?.mock.restore(); }
     return recordOf(f, dispatchId, segment);
   };
   return {f, dispatchId, scratch, supervise};
 }
+
+test('supervisor prepares toolchain scratch after create', async t => {
+  const {f, dispatchId, scratch, supervise} = await scratchDispatch(t);
+  const calls = [];
+  const scratchIo = {
+    create(input) {
+      calls.push(['create', input.scratch]);
+      return scratchApi.createScratch({...input, scratch, parent: null});
+    },
+    prepare({scratch, grants, hostPaths, io}) {
+      calls.push(['prepare', scratch, grants.envPresets, hostPaths, io]);
+    },
+  };
+  const record = await supervise({scratchIo});
+  const expectedScratch = '/private/tmp/arc-bridge-' + dispatchId.slice(0, 8);
+  assert.deepEqual(calls, [
+    ['create', expectedScratch],
+    ['prepare', expectedScratch, ['base', 'caches'], scratchApi.resolveHostPaths({env: f.env, userHome: f.userHome}), fs],
+  ]);
+  assert.equal(record.state, 'completed');
+});
+
+test('supervisor prepare failure is execution_failed and removes scratch', async t => {
+  const {scratch, supervise} = await scratchDispatch(t);
+  const removed = [];
+  const record = await supervise({scratchIo: {
+    prepare() { throw Error('fixture shim failure'); },
+    remove(filename, options) {
+      removed.push(filename);
+      return scratchApi.removeScratch(scratch, options);
+    },
+  }});
+  assert.equal(record.state, 'failed');
+  assert.deepEqual(record.reasons, ['execution_failed']);
+  assert.equal(record.spawned, false);
+  assert.equal(removed.length, 1);
+  await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
+});
 
 test('scratch exists during the child and is removed after completion', async t => {
   const {f, dispatchId, scratch, supervise} = await scratchDispatch(t);
@@ -1553,6 +1591,105 @@ test('Codex fake child receives env set items and argsDigest matches across run 
   assert.ok(argv.includes(`shell_environment_policy.set.TMPDIR="/private/tmp/arc-bridge-${dispatchId.slice(0, 8)}/tmp"`));
   assert.equal(argsDigest(argv), reservedDigest);
   assert.equal(result.argsDigest, reservedDigest);
+});
+
+test('supervisor rejects toolchain preset when host path violates rule', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const root = await fs.realpath(f.base);
+  const valid = path.join(root, 'gradle');
+  const space = path.join(root, 'My Gradle');
+  const protectedPath = path.join(f.userHome, '.ssh', 'gradle');
+  const cliChild = path.join(f.codexHome, 'cache');
+  const link = path.join(root, 'gradle-link');
+  for (const dir of [valid, space, protectedPath, cliChild]) await fs.mkdir(dir, {recursive: true});
+  await fs.symlink(valid, link, 'dir');
+  const validEnv = {...f.env, GRADLE_USER_HOME: valid};
+  const toolAccess = {network: 'loopback', domains: [], unixSockets: [], paths: [], services: [], envPresets: ['gradle']};
+  for (const [name, value] of [
+    ['relative', 'rel/g'],
+    ['non-normalized', `${valid}/../gradle`],
+    ['contains space', space],
+    ['symlink', link],
+    ['missing', path.join(root, 'missing')],
+    ['user home', f.userHome],
+    ['CLI home ancestor', root],
+    ['CLI home descendant', cliChild],
+    ['protected directory', protectedPath],
+  ]) {
+    await t.test(name, async () => {
+      const context = f.context({env: validEnv});
+      const {dispatchId} = await prepare(f, 'arc_tester', {context, extra: {toolAccess}});
+      const started = await run(f, dispatchId, 'gradle preflight test', {context, startSupervisor: startInProcess(f)});
+      assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+      const create = t.mock.fn();
+      await runSupervisor({
+        codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome,
+        env: {...validEnv, GRADLE_USER_HOME: value}, scratchIo: {create},
+      });
+      const record = await recordOf(f, dispatchId);
+      assert.equal(record.state, 'failed');
+      assert.deepEqual(record.reasons, ['permission_scope_unverified']);
+      assert.equal(create.mock.callCount(), 0);
+    });
+  }
+});
+
+test('supervisor rejects cargo when its shim host path violates a rule', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const valid = path.join(f.base, 'cargo');
+  const cliChild = path.join(f.codexHome, 'cache');
+  const forbiddenChar = path.join(f.base, 'Cargo Cache');
+  const link = path.join(f.base, 'cargo-link');
+  for (const dir of [valid, cliChild, forbiddenChar]) await fs.mkdir(dir);
+  await fs.symlink(valid, link, 'dir');
+  const validEnv = {...f.env, CARGO_HOME: valid};
+  const context = f.context({env: validEnv});
+  const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: ['cargo']};
+  for (const [name, value] of [
+    ['user home', f.userHome],
+    ['CLI home descendant', cliChild],
+    ['forbidden character', forbiddenChar],
+    ['symlink', link],
+  ]) {
+    await t.test(name, async t => {
+      const {dispatchId} = await prepare(f, 'arc_tester', {context, extra: {toolAccess}});
+      const started = await run(f, dispatchId, 'cargo preflight test', {context, startSupervisor: startInProcess(f)});
+      assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+      const create = t.mock.fn(() => { throw Error('Unexpected scratch creation'); });
+      await runSupervisor({
+        codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome,
+        env: {...validEnv, CARGO_HOME: value}, scratchIo: {create},
+      });
+      const record = await recordOf(f, dispatchId);
+      assert.equal(record.state, 'failed');
+      assert.deepEqual(record.reasons, ['permission_scope_unverified']);
+      assert.equal(create.mock.callCount(), 0);
+    });
+  }
+});
+
+test('supervisor rejects pnpm when present corepack host path violates rule', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const root = await fs.realpath(f.base);
+  const valid = path.join(root, 'corepack');
+  const link = path.join(root, 'corepack-link');
+  const absent = path.join(root, 'absent');
+  await fs.mkdir(valid);
+  await fs.symlink(valid, link, 'dir');
+  const policy = policyWith({toolAccessGates: {...scratchApi.TOOL_ACCESS_GATES, 'env.pnpm': {codex: 'conditional'}}});
+  const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: ['pnpm']};
+  const context = f.context({env: {...f.env, COREPACK_HOME: absent}});
+  for (const [value, calls, reason] of [[link, 0, 'permission_scope_unverified'], [absent, 1, 'execution_failed']]) {
+    const {dispatchId} = await prepare(f, 'arc_tester', {context, policy, extra: {toolAccess}});
+    const started = await run(f, dispatchId, 'pnpm preflight test', {context, policy, startSupervisor: startInProcess(f)});
+    assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+    const create = t.mock.fn(() => { throw Error('Stop after preflight without creating scratch'); });
+    await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome,
+      env: {...f.env, COREPACK_HOME: value}, policy, scratchIo: {create}});
+    const record = await recordOf(f, dispatchId);
+    assert.deepEqual(record.reasons, [reason]);
+    assert.equal(create.mock.callCount(), calls);
+  }
 });
 
 test('Claude fake child receives settings env and supervisor argsDigest matches run-dispatch', async t => {

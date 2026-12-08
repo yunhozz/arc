@@ -423,6 +423,32 @@ test('cooperative evaluator exposes explicit coverage and revision without provi
  assert.equal(result.decision,'hold');assert.ok(result.coverage,'gate must expose cooperative coverage');assert.equal(result.coverage.provenance,'operator-attested');assert.equal(result.coverage.nativeVerified,false);assert.equal(result.expectedRevision,0);assert.equal(result.proposedTransition,null);
 });
 
+test('status accepts current Tester evidence for every required check of a committed task',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ const {evaluateCooperative}=await import('../../lib/runtime/evaluate.mjs');
+ const [task]=state.tasks,[descriptor]=task.requiredChecks;
+ const secondDescriptor={...descriptor,args:['second']};
+ task.requiredChecks.push(secondDescriptor);
+ const current='sha256:'+'2'.repeat(64),previous='sha256:'+'1'.repeat(64);
+ state.commits[0].postCommitFingerprint=previous;
+ const check={taskId:task.id,scope:'task',operation:'check',status:'passed',verdict:'proven',descriptor,
+  changeFingerprint:previous,verificationActor:{id:'tester',role:'tester'},resultRef:'tester:previous',source:'operator-attested'};
+ state.checks=[check];
+ const status=()=>evaluateCooperative({state,request:{command:'status'},evidence:{target:state.target,versions:state.versions,changes:{tasks:{T1:current}}}});
+ const withoutRecheck=status();
+ assert.equal(withoutRecheck.decision,'hold');
+ assert.deepEqual(withoutRecheck.ruleIds,['cooperative.verification-stale']);
+
+ const currentCheck={...check,changeFingerprint:current,resultRef:'tester:current'};
+ state.checks.push(currentCheck,{...currentCheck,descriptor:secondDescriptor,stale:true});
+ assert.equal(status().decision,'hold');
+ state.checks.push({...currentCheck,descriptor:secondDescriptor,verdict:'unverified'});
+ assert.equal(status().decision,'hold');
+ state.checks.push({...currentCheck,descriptor:secondDescriptor,resultRef:'tester:second'});
+ const rechecked=status();
+ assert.equal(rechecked.decision,'allow',rechecked.reason);
+});
+
 async function plannerStart(t){
  const f=await start(t);f.call=async(command,input)=>api.runCooperativeCommand({...f.args,command,input});
  f.send=async(kind,data,messageRef)=>{const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));return f.call('record',{requestId:'record:'+messageRef,expectedRevision:state.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind,messageRef,data}});};
@@ -939,4 +965,101 @@ test('malformed followUp or finalFingerprint fails',async t=>{
 test('state without follow-up fields still validates',async t=>{
  const f=await committedWorkflow(t),state=await f.readState();
  assert.doesNotThrow(()=>schema.validateCooperativeState(state));
+});
+
+async function unrevisedDocumentsWorkflow(t){
+ const f=await committedWorkflow(t),state=await f.readState(),approval=state.records[0];
+ const hash='sha256:'+'a'.repeat(64);
+ const documents=['spec','plan'].map(kind=>({
+  kind,path:path.join(f.cwd,kind+'.md'),gitPath:kind+'.md',commit:f.target.head,contentHash:hash,approvalRef:approval.messageRef,
+ }));
+ approval.data.documents=documents;
+ const task=state.tasks[1];
+ state.tasks=[task];
+ state.checks=[{id:'tester',scope:'task',taskId:task.id,operation:'check',status:'passed',
+  descriptor:task.requiredChecks[0],changeFingerprint:hash,verificationActor:{id:'tester',role:'tester'},
+  resultRef:'tester:passed',verdict:'proven',source:'operator-attested'}];
+ state.acceptances=[];
+ state.commits=[];
+ task.dependencies=[];
+ await f.writeState(state);
+ const run=(command,input,observers={})=>api.runCooperativeCommand({...f.args,command,input,
+  readChanges:async()=>({tasks:{[task.id]:hash}}),...observers,
+ });
+ const prepare=async(operation,args,readCommitGit)=>{
+  const {revision}=await f.readState();
+  return run('prepare',{requestId:operation+':'+revision,expectedRevision:revision,actor:approval.actor,
+   taskId:task.id,operation,arguments:args,
+  },{readCommitGit});
+ };
+ const accept=(readCommitGit)=>prepare('accept',{
+  messageRef:'operator:accepted',criteria:task.criteria,checkIds:['tester'],findingIds:[],changeFingerprint:hash,
+ },readCommitGit);
+ const git={target:f.target,indexTree:'b'.repeat(40),stagedFingerprint:hash,
+  stagedPaths:['code.mjs'],workingPaths:[],untrackedPaths:[],
+ };
+ return {...f,task,documents,approval,run,prepare,accept,git};
+}
+
+test('accept and commit prepare pass approved documents to commit git evidence without revisions',async t=>{
+ const f=await unrevisedDocumentsWorkflow(t),calls=[];
+ const readCommitGit=async args=>{calls.push(args);return f.git;};
+ const accepted=await f.accept(readCommitGit);
+ assert.equal(accepted.decision,'allow',accepted.reason);
+ const prepared=await f.prepare('commit',{acceptanceId:accepted.requestId},readCommitGit);
+ assert.equal(prepared.decision,'allow',prepared.reason);
+ assert.equal(calls.length,2);
+ for(const {documents} of calls)assert.deepEqual(documents,[
+  {gitPath:'spec.md',commit:f.target.head,approvedHash:f.documents[0].contentHash,
+   originalHash:f.documents[0].contentHash,copyPath:null,retiredCopies:[]},
+  {gitPath:'plan.md',commit:f.target.head,approvedHash:f.documents[1].contentHash,
+   originalHash:f.documents[1].contentHash,copyPath:null,retiredCopies:[]},
+ ]);
+});
+
+test('accept prepare holds when commit git evidence with documents fails',async t=>{
+ const f=await unrevisedDocumentsWorkflow(t);
+ const result=await f.accept(async ({documents})=>{
+  if(documents?.length)throw Error('Approved document commit could not be read');
+  return f.git;
+ });
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.git-evidence']);
+ assert.equal(result.reason,'Approved document commit could not be read');
+});
+
+test('stored task without document paths loads and progresses',async t=>{
+ const f=await unrevisedDocumentsWorkflow(t);
+ const status=await f.run('status');
+ assert.equal(status.decision,'allow',status.reason);
+ assert.deepEqual(status.state.tasks[0].paths,[path.join(f.cwd,'code.mjs')]);
+ const accepted=await f.accept(async()=>f.git);
+ assert.equal(accepted.decision,'allow',accepted.reason);
+});
+
+for(const outsideCode of [false,true])test(outsideCode
+ ?'scope-changed marker stays unresolved when a non-document path falls outside scope'
+ :'scope-changed marker resolves when only approved document paths fall outside scope',async t=>{
+ const f=await unrevisedDocumentsWorkflow(t);
+ const scope=await f.runRecord('scope','scope:code',{paths:f.task.paths,affectedTaskIds:[f.task.id]});
+ assert.equal(scope.decision,'allow',scope.reason);
+ const state=await f.readState();
+ state.records.push({...f.approval,revision:++state.revision,scopeVersion:state.scopeVersion,
+  messageRef:'renewed',requestId:'approval:renewed',data:{approvalVersion:2,documentVersion:2,
+   documents:f.documents.map(d=>({...d,approvalRef:'renewed'}))},
+ });
+ await f.writeState(state);
+ const documents=state.records.at(-1).data.documents;
+ const task={...f.task,scopeVersion:state.scopeVersion,approvalRef:'renewed',approvalVersion:2,documentVersion:2,
+  paths:[...f.task.paths,...documents.map(d=>d.path),...(outsideCode?[path.join(f.cwd,'other.mjs')]:[])],
+ };
+ const requestId='task:renewed';
+ const result=await f.run('record',{requestId,expectedRevision:state.revision,actor:f.approval.actor,
+  evidence:{kind:'acceptance-evidence',messageRef:requestId,data:{kind:'task',task}},
+ },{readGit:async()=>({...f.git,stagedPaths:[],docsCommit:{commit:f.target.head,documents,paths:documents.map(d=>d.gitPath)},
+  documents:documents.map(d=>({...d,observedHash:d.contentHash,currentHash:d.contentHash,headHash:d.contentHash})),
+ })});
+ assert.equal(result.decision,'allow',result.reason);
+ const marker=(await f.readState()).unresolved.find(u=>u.kind==='scope-changed');
+ assert.equal(marker.resolvedBy,outsideCode?undefined:requestId);
 });

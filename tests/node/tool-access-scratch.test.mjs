@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import * as toolAccess from '../../lib/runtime/tool-access.mjs';
 
@@ -14,7 +15,7 @@ const api = name => {
 };
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-tool-access-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'arc-tool-access-')));
   t.after(() => fs.rm(root, {recursive: true, force: true}));
   return {root, scratch: path.join(root, 'scratch'), parent: null, uid};
 }
@@ -201,4 +202,345 @@ test('buildToolContext is deterministic for the same inputs and null for read ro
   assert.equal(Object.fromEntries(claude.env).CI, '1');
   assert.equal(buildToolContext({...input, role: 'arc_scouter'}), null);
   for (const platform of ['grok', 'gemini']) assert.equal(buildToolContext({...input, platform}), null);
+});
+
+async function shimFixture(t) {
+  const input = await fixture(t);
+  const {root, scratch} = input;
+  const hostPaths = Object.fromEntries(['gradle', 'm2', 'cargo', 'corepack', 'poetry-venvs', 'deno'].map(id => [id, path.join(root, id)]));
+  await toolAccess.createScratch(input);
+  const prepare = (envPresets, io) => api('prepareToolchainScratch')({scratch, grants: {envPresets}, hostPaths, io});
+  return {root, scratch, hostPaths, prepare};
+}
+
+async function wrapperDist(host, name, hash, dist, marker = true) {
+  const dir = path.join(host, 'wrapper', 'dists', name, hash);
+  const target = path.join(dir, dist);
+  await fs.mkdir(target, {recursive: true});
+  if (marker) await fs.writeFile(path.join(dir, name + '.zip.ok'), '');
+  return target;
+}
+
+test('gradle shim mirrors valid wrapper dists only', async t => {
+  const {root, scratch, hostPaths, prepare} = await shimFixture(t);
+  const name = 'gradle-9.7.1-bin', dist = 'gradle-9.7.1';
+  const valid = await wrapperDist(hostPaths.gradle, name, 'abc123', dist);
+  await wrapperDist(hostPaths.gradle, name, 'missing', dist, false);
+  await wrapperDist(hostPaths.gradle, name, 'UPPER', dist);
+  await wrapperDist(hostPaths.gradle, 'foo-bin', 'abc123', dist);
+  await fs.symlink(path.dirname(valid), path.join(path.dirname(path.dirname(valid)), 'hashlink'));
+  const outside = await wrapperDist(root, name, 'abc123', dist);
+  const distlink = await wrapperDist(hostPaths.gradle, name, 'distlink', dist);
+  await fs.rmdir(distlink);
+  await fs.symlink(outside, distlink);
+  const folder = 'cache/gradle/wrapper/dists/' + name + '/abc123';
+  assert.deepEqual(await prepare(['gradle']), {created: [folder + '/' + dist]});
+  const dir = path.join(scratch, folder);
+  assert.ok((await fs.lstat(dir)).isDirectory());
+  assert.equal(await mode(dir), 0o700);
+  assert.equal(await fs.readlink(path.join(dir, dist)), valid);
+  const marker = await fs.lstat(path.join(dir, name + '.zip.ok'));
+  assert.ok(marker.isFile());
+  assert.equal(marker.size, 0);
+  assert.equal(marker.mode & 0o777, 0o600);
+  assert.deepEqual(await fs.readdir(path.dirname(dir)), ['abc123']);
+});
+
+test('gradle shim writes exact gradle.properties', async t => {
+  const {scratch, prepare} = await shimFixture(t);
+  await prepare(['gradle']);
+  const filename = path.join(scratch, 'cache/gradle/gradle.properties');
+  assert.equal(await fs.readFile(filename, 'utf8'), 'org.gradle.vfs.watch=false\nkotlin.compiler.execution.strategy=in-process\n');
+  assert.equal(await mode(filename), 0o600);
+});
+
+test('gradle shim caps entries at 64', async t => {
+  const {hostPaths, prepare} = await shimFixture(t);
+  const hashes = Array.from({length: 65}, (_, index) => String(index).padStart(3, '0'));
+  for (const hash of [...hashes].reverse()) await wrapperDist(hostPaths.gradle, 'gradle-9-bin', hash, 'gradle-9');
+  const {created} = await prepare(['gradle']);
+  assert.equal(toolAccess.TOOLCHAIN_SHIM_LIMIT, 64);
+  assert.deepEqual(created, hashes.slice(0, 64).map(hash => 'cache/gradle/wrapper/dists/gradle-9-bin/' + hash + '/gradle-9'));
+});
+
+test('maven shim mirrors apache-maven dists without ok marker', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const name = 'apache-maven-3.9.9-bin', dist = 'apache-maven-3.9.9';
+  const valid = await wrapperDist(hostPaths.m2, name, 'h1', dist, false);
+  const relative = 'cache/maven/wrapper/dists/' + name + '/h1/' + dist;
+  assert.deepEqual(await prepare(['maven']), {created: [relative]});
+  const link = path.join(scratch, relative);
+  assert.equal(await fs.readlink(link), valid);
+  assert.deepEqual(await fs.readdir(path.dirname(link)), [dist]);
+});
+
+test('maven bin shim links the exact regular zip without changing the host tree', async t => {
+  const {scratch, hostPaths: {m2}, prepare} = await shimFixture(t);
+  const dist = 'apache-maven-3.10.2', name = dist + '-bin';
+  const extracted = await wrapperDist(m2, name, 'valid', dist, false);
+  await fs.mkdir(path.join(extracted, 'bin'));
+  await fs.writeFile(path.join(extracted, 'bin/mvn'), '');
+  const zip = path.join(path.dirname(extracted), name + '.zip');
+  await fs.writeFile(zip, 'zip fixture');
+  const before = await hostDigest(m2);
+  const relative = path.join('cache/maven/wrapper/dists', name, 'valid');
+  assert.deepEqual(await prepare(['maven']), {
+    created: [path.join(relative, dist), path.join(relative, name + '.zip')],
+  });
+  assert.equal(await fs.readlink(path.join(scratch, relative, name + '.zip')), await fs.realpath(zip));
+  assert.equal(await hostDigest(m2), before);
+});
+
+test('maven bin shim skips a zip symlink, directory, or wrong name', async t => {
+  const {hostPaths: {m2}, prepare} = await shimFixture(t);
+  const dist = 'apache-maven-3.10.2', name = dist + '-bin';
+  const hashes = ['directory', 'symlink', 'wrongname'];
+  const [directory, symlink, wrongName] = await Promise.all(hashes.map(hash => wrapperDist(m2, name, hash, dist, false)));
+  const wrongZip = path.join(path.dirname(wrongName), 'other.zip');
+  await fs.writeFile(wrongZip, '');
+  await fs.mkdir(path.join(path.dirname(directory), name + '.zip'));
+  await fs.symlink(wrongZip, path.join(path.dirname(symlink), name + '.zip'));
+  assert.deepEqual(await prepare(['maven']), {
+    created: hashes.map(hash => path.join('cache/maven/wrapper/dists', name, hash, dist)),
+  });
+});
+
+test('cargo shim links registry and git when real directories', async t => {
+  for (const linkedRegistry of [false, true]) {
+    const {scratch, hostPaths, prepare} = await shimFixture(t);
+    const git = path.join(hostPaths.cargo, 'git'), registry = path.join(hostPaths.cargo, 'registry');
+    await fs.mkdir(git, {recursive: true});
+    if (linkedRegistry) await fs.symlink(git, registry);
+    else await fs.mkdir(registry);
+    const expected = linkedRegistry ? ['cache/cargo/git'] : ['cache/cargo/git', 'cache/cargo/registry'];
+    assert.deepEqual(await prepare(['cargo']), {created: expected});
+    assert.equal(await fs.readlink(path.join(scratch, 'cache/cargo/git')), git);
+    if (linkedRegistry) await assert.rejects(fs.lstat(path.join(scratch, 'cache/cargo/registry')), {code: 'ENOENT'});
+    else assert.equal(await fs.readlink(path.join(scratch, 'cache/cargo/registry')), registry);
+  }
+});
+
+test('shims only for granted presets', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  await populateNewShims(hostPaths);
+  for (const envPresets of [['base', 'caches'], ['go'], ['uv']]) {
+    assert.deepEqual(await prepare(envPresets), {created: []});
+    assert.deepEqual(await fs.readdir(path.join(scratch, 'cache')), []);
+  }
+});
+
+const mavenName = 'apache-maven-3.9.9';
+const mavenRelative = 'cache/maven/wrapper/dists/';
+
+async function onlyScript(host, hash, name = mavenName) {
+  const target = path.join(host, 'wrapper', 'dists', name, hash);
+  await fs.mkdir(path.join(target, 'bin'), {recursive: true});
+  await fs.writeFile(path.join(target, 'bin/mvn'), '');
+  return target;
+}
+
+test('maven only-script shim links hash directory', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const target = await onlyScript(hostPaths.m2, 'abc123');
+  const name = `${mavenRelative}${mavenName}`;
+  assert.deepEqual(await prepare(['maven']), {created: [`${name}/abc123`]});
+  const directory = path.join(scratch, name);
+  assert.ok((await fs.lstat(directory)).isDirectory());
+  assert.equal(await mode(directory), 0o700);
+  const link = path.join(directory, 'abc123');
+  assert.ok((await fs.lstat(link)).isSymbolicLink());
+  assert.equal(await fs.readlink(link), target);
+});
+
+test('maven only-script skips invalid entries', async t => {
+  const {hostPaths, prepare} = await shimFixture(t);
+  const missing = await onlyScript(hostPaths.m2, 'missing');
+  await fs.unlink(path.join(missing, 'bin/mvn'));
+  const directory = await onlyScript(hostPaths.m2, 'directory');
+  await fs.unlink(path.join(directory, 'bin/mvn'));
+  await fs.mkdir(path.join(directory, 'bin/mvn'));
+  const upper = await onlyScript(hostPaths.m2, 'UPPER');
+  await fs.symlink(upper, path.join(path.dirname(upper), 'hashlink'));
+  await onlyScript(hostPaths.m2, 'abc123', 'foo-3.9.9');
+  assert.deepEqual(await prepare(['maven']), {created: []});
+});
+
+test('maven bin and only-script coexist', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const binName = `${mavenName}-bin`;
+  const dist = await wrapperDist(hostPaths.m2, binName, 'h1', mavenName, false);
+  await onlyScript(hostPaths.m2, 'h1', binName);
+  const only = await onlyScript(hostPaths.m2, 'abc123');
+  const binHash = `${mavenRelative}${binName}/h1`;
+  const onlyHash = `${mavenRelative}${mavenName}/abc123`;
+  assert.deepEqual(await prepare(['maven']), {created: [`${binHash}/${mavenName}`, onlyHash]});
+  assert.ok((await fs.lstat(path.join(scratch, binHash))).isDirectory());
+  assert.equal(await fs.readlink(path.join(scratch, binHash, mavenName)), dist);
+  assert.equal(await fs.readlink(path.join(scratch, onlyHash)), only);
+});
+
+test('maven shims share cap 64', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const bin = `${mavenName}-bin`;
+  const hashes = Array.from({length: 40}, (_, index) => String(index).padStart(2, '0'));
+  for (const hash of hashes) {
+    const dist = await wrapperDist(hostPaths.m2, bin, hash, mavenName, false);
+    await fs.writeFile(path.join(path.dirname(dist), bin + '.zip'), '');
+    await onlyScript(hostPaths.m2, hash);
+  }
+  const {created} = await prepare(['maven']);
+  assert.equal(created.length, 64);
+  const zip = path.join(mavenRelative, bin, '00', bin + '.zip');
+  assert.ok(created.includes(zip));
+  assert.ok((await fs.lstat(path.join(scratch, zip))).isSymbolicLink());
+  const links = (await fs.readdir(path.join(scratch, mavenRelative), {recursive: true, withFileTypes: true}))
+    .filter(entry => entry.isSymbolicLink());
+  assert.equal(links.length, 64);
+});
+
+test('corepack shim links versions and copies lastKnownGood', async t => {
+  const {scratch, hostPaths: {corepack}, prepare} = await shimFixture(t);
+  const versions = ['v1/pnpm/9.15.0', 'v1/yarn/4.5.0'];
+  for (const version of versions) await fs.mkdir(path.join(corepack, version), {recursive: true});
+  const bytes = Buffer.from('{"pnpm":"9.15.0"}\n');
+  await fs.writeFile(path.join(corepack, 'lastKnownGood.json'), bytes);
+  const cache = path.join(scratch, 'cache/corepack');
+  assert.deepEqual(await prepare(['pnpm']), {created: ['lastKnownGood.json', ...versions].map(name => `cache/corepack/${name}`)});
+  for (const version of versions) {
+    const link = path.join(cache, version);
+    assert.ok((await fs.lstat(path.dirname(link))).isDirectory());
+    assert.equal(await mode(path.dirname(link)), 0o700);
+    assert.equal(await fs.readlink(link), path.join(corepack, version));
+  }
+  const copy = path.join(cache, 'lastKnownGood.json');
+  assert.ok((await fs.lstat(copy)).isFile());
+  assert.equal(await mode(copy), 0o600);
+  assert.deepEqual(await fs.readFile(copy), bytes);
+});
+
+test('corepack shim skips invalid entries', async t => {
+  for (const kind of ['oversized', 'symlink', 'grew during read']) {
+    await t.test(kind, async t => {
+      const {root, hostPaths: {corepack}, prepare} = await shimFixture(t);
+      for (const name of ['v1/bun/1.0', 'v1/pnpm/9 15']) await fs.mkdir(path.join(corepack, name), {recursive: true});
+      await fs.symlink(path.join(corepack, 'v1/bun/1.0'), path.join(corepack, 'v1/pnpm/9.15'));
+      const filename = path.join(corepack, 'lastKnownGood.json');
+      const hostRoots = [corepack];
+      if (kind === 'symlink') {
+        const target = path.join(root, 'known-good');
+        await fs.writeFile(target, '{}');
+        await fs.symlink(target, filename);
+        hostRoots.push(target);
+      } else {
+        await fs.writeFile(filename, Buffer.alloc(kind === 'oversized' ? 65537 : 65536));
+      }
+      let read = false;
+      const io = {...fs, async readFile(file) {
+        assert.equal(file, filename);
+        read = true;
+        return Buffer.alloc(65537);
+      }};
+      const before = await hostDigest(...hostRoots);
+      const result = await prepare(['pnpm'], io);
+      assert.equal(await hostDigest(...hostRoots), before);
+      assert.deepEqual(result, {created: []});
+      assert.equal(read, kind === 'grew during read');
+    });
+  }
+});
+
+test('corepack shim caps at 64', async t => {
+  const {hostPaths: {corepack}, prepare} = await shimFixture(t);
+  for (const [pm, count] of [['pnpm', 40], ['yarn', 25]]) {
+    for (let index = 0; index < count; index++) await fs.mkdir(path.join(corepack, 'v1', pm, `1.0.${index}`), {recursive: true});
+  }
+  await fs.writeFile(path.join(corepack, 'lastKnownGood.json'), '{}');
+  const {created} = await prepare(['pnpm']);
+  assert.equal(created.filter(name => name.startsWith('cache/corepack/v1/')).length, 64);
+  assert.ok(created.includes('cache/corepack/lastKnownGood.json'));
+});
+
+test('poetry shim links virtualenvs', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const target = hostPaths['poetry-venvs'];
+  assert.deepEqual(await prepare(['poetry']), {created: []});
+  delete hostPaths['poetry-venvs'];
+  assert.deepEqual(await prepare(['poetry']), {created: []});
+  hostPaths['poetry-venvs'] = target;
+  await fs.mkdir(target);
+  assert.deepEqual(await prepare(['poetry']), {created: ['cache/poetry/virtualenvs']});
+  assert.equal(await fs.readlink(path.join(scratch, 'cache/poetry/virtualenvs')), target);
+});
+
+test('deno shim links remote and npm only', async t => {
+  for (const npmIsLink of [false, true]) {
+    const {scratch, hostPaths: {deno}, prepare} = await shimFixture(t);
+    const remote = path.join(deno, 'remote'), npm = path.join(deno, 'npm');
+    await fs.mkdir(remote, {recursive: true});
+    await fs.mkdir(path.join(deno, 'gen'));
+    await fs.writeFile(path.join(deno, 'latest.txt'), '');
+    if (npmIsLink) await fs.symlink(remote, npm);
+    else await fs.mkdir(npm);
+    const names = npmIsLink ? ['remote'] : ['npm', 'remote'];
+    assert.deepEqual(await prepare(['deno']), {created: names.map(name => `cache/deno/${name}`)});
+    const cache = path.join(scratch, 'cache/deno');
+    assert.deepEqual((await fs.readdir(cache)).sort(), names);
+    for (const name of names) assert.equal(await fs.readlink(path.join(cache, name)), path.join(deno, name));
+  }
+});
+
+async function populateNewShims(hostPaths) {
+  const targets = [
+    await onlyScript(hostPaths.m2, 'abc123'), path.join(hostPaths.corepack, 'v1/pnpm/9.15.0'),
+    hostPaths['poetry-venvs'], path.join(hostPaths.deno, 'remote'),
+  ];
+  for (const target of targets.slice(1)) await fs.mkdir(target, {recursive: true});
+  await fs.writeFile(path.join(hostPaths.corepack, 'lastKnownGood.json'), '{}');
+  return targets;
+}
+
+async function hostDigest(...roots) {
+  const hash = createHash('sha256');
+  async function walk(filename) {
+    const stat = await fs.lstat(filename);
+    hash.update(JSON.stringify([filename, stat.mtimeMs, stat.size]));
+    if (stat.isDirectory()) {
+      for (const name of (await fs.readdir(filename)).sort()) await walk(path.join(filename, name));
+    }
+  }
+  for (const root of roots) await walk(root);
+  return hash.digest('hex');
+}
+
+test('new shims leave host tree unchanged and survive removeScratch', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const targets = await populateNewShims(hostPaths);
+  const roots = [hostPaths.m2, hostPaths.corepack, hostPaths['poetry-venvs'], hostPaths.deno];
+  const before = await hostDigest(...roots);
+  const {created} = await prepare(['maven', 'pnpm', 'poetry', 'deno']);
+  assert.equal(created.length, 5);
+  assert.equal(await hostDigest(...roots), before);
+  assert.equal(await toolAccess.removeScratch(scratch), true);
+  for (const target of targets) assert.ok((await fs.lstat(target)).isDirectory());
+  assert.equal(await hostDigest(...roots), before);
+});
+
+test('unreadable host entries are skipped', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  await wrapperDist(hostPaths.gradle, 'gradle-9-bin', 'h1', 'gradle-9');
+  const io = {...fs, readdir: async () => { throw Object.assign(Error('unreadable fixture'), {code: 'EACCES'}); }};
+  assert.deepEqual(await prepare(['gradle'], io), {created: []});
+  assert.ok((await fs.lstat(path.join(scratch, 'cache/gradle/gradle.properties'))).isFile());
+});
+
+test('host tree unchanged and survives removeScratch', async t => {
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const target = await wrapperDist(hostPaths.gradle, 'gradle-9-bin', 'h1', 'gradle-9');
+  const before = await hostDigest(hostPaths.gradle);
+  const {created} = await prepare(['gradle']);
+  assert.equal(created.length, 1);
+  assert.equal(await hostDigest(hostPaths.gradle), before);
+  assert.equal(await toolAccess.removeScratch(scratch), true);
+  assert.ok((await fs.lstat(target)).isDirectory());
+  assert.equal(await hostDigest(hostPaths.gradle), before);
 });

@@ -1634,6 +1634,90 @@ test('prepare with toolAccess writes v4 normalized', async t => {
   assert.deepEqual(stored.toolAccess, toolAccessRequest({network: 'loopback', envPresets: ['ci', 'polling']}));
 });
 
+test('prepare holds toolchain preset when host path violates rule', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.base);
+  const valid = path.join(root, 'gradle');
+  const space = path.join(root, 'My Gradle');
+  const protectedPath = path.join(f.userHome, '.ssh', 'gradle');
+  const cliChild = path.join(f.codexHome, 'cache');
+  const link = path.join(root, 'gradle-link');
+  for (const dir of [valid, space, protectedPath, cliChild]) await fs.mkdir(dir, {recursive: true});
+  await fs.symlink(valid, link, 'dir');
+  const dispatch = value => prepare(f, request('arc_tester', {
+    toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['gradle']}),
+  }), {context: f.context({env: value === undefined ? f.env : {...f.env, GRADLE_USER_HOME: value}})});
+  for (const [name, value] of [
+    ['relative', 'rel/g'],
+    ['non-normalized', `${valid}/../gradle`],
+    ['contains space', space],
+    ['symlink', link],
+    ['missing', path.join(root, 'missing')],
+    ['missing default', undefined],
+    ['user home', f.userHome],
+    ['CLI home ancestor', root],
+    ['CLI home descendant', cliChild],
+    ['protected directory', protectedPath],
+  ]) {
+    await t.test(name, async () => {
+      const result = await dispatch(value);
+      assert.equal(result.decision, 'hold');
+      assert.deepEqual(codes(result), ['permission_scope_unverified']);
+    });
+  }
+  await t.test('valid env override takes precedence over absent default', async () => {
+    await assert.rejects(fs.stat(path.join(f.userHome, '.gradle')), {code: 'ENOENT'});
+    const result = await dispatch(valid);
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  });
+});
+
+test('prepare holds cargo when its shim host path violates a rule', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const cliChild = path.join(f.codexHome, 'cache');
+  const forbiddenChar = path.join(f.base, 'Cargo Cache');
+  const link = path.join(f.base, 'cargo-link');
+  for (const dir of [cliChild, forbiddenChar]) await fs.mkdir(dir);
+  await fs.symlink(forbiddenChar, link, 'dir');
+  for (const [name, value] of [
+    ['user home', f.userHome],
+    ['CLI home descendant', cliChild],
+    ['forbidden character', forbiddenChar],
+    ['symlink', link],
+  ]) {
+    await t.test(name, async () => {
+      const result = await prepare(f, request('arc_tester', {toolAccess: toolAccessRequest({envPresets: ['cargo']})}), {
+        context: f.context({env: {...f.env, CARGO_HOME: value}}),
+      });
+      assert.equal(result.decision, 'hold');
+      assert.deepEqual(codes(result), ['permission_scope_unverified']);
+    });
+  }
+  assert.equal(await leaseCount(f), 0);
+});
+
+test('prepare holds pnpm when present corepack host path violates rule', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.base);
+  const valid = path.join(root, 'corepack');
+  const link = path.join(root, 'corepack-link');
+  await fs.mkdir(valid);
+  await fs.symlink(valid, link, 'dir');
+  const policy = policyWith({toolAccessGates: {...TOOL_ACCESS_GATES, 'env.pnpm': {codex: 'conditional'}}});
+  const dispatch = value => prepare(f, request('arc_tester', {toolAccess: toolAccessRequest({envPresets: ['pnpm']})}), {
+    policy, context: f.context({env: {...f.env, COREPACK_HOME: value}}),
+  });
+  const held = await dispatch(link);
+  const allowed = await dispatch(path.join(root, 'absent'));
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(codes(held), ['permission_scope_unverified']);
+  assert.equal(allowed.decision, 'allow');
+  assert.deepEqual(codes(allowed), []);
+});
+
 test('bridge Tester gets the loopback default in task, final and baseline modes', async t => {
   const {DEFAULT_TESTER_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
   const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: {arc_tester: 'claude'}});
@@ -2026,6 +2110,115 @@ test('prepare allows a native Claude writing role and a Claude read bridge with 
   }
 });
 
+async function userSandboxFixture(t, platform, hostPlatform = 'codex') {
+  const roles = ['arc_implementer', 'arc_tester', 'arc_reviewer'];
+  const f = await createRoutingFixture(t, {hostPlatform, roles: Object.fromEntries(roles.map(role => [role, 'claude']))});
+  await okClis(f);
+  if (platform === 'claude') return f;
+
+  const filename = 'arc-role-platform-routing.prepared.json';
+  const home = path.join(f.userHome, '.' + platform);
+  const config = {...f.config, platforms: [...f.config.platforms, platform], roles: {...f.config.roles}};
+  const claudeMarker = JSON.parse(await fs.readFile(path.join(f.claudeHome, filename), 'utf8'));
+  const codexMarker = JSON.parse(await fs.readFile(path.join(f.codexHome, filename), 'utf8'));
+  const profiles = {};
+  await fs.mkdir(path.join(home, 'agents'), {recursive: true});
+  await fs.cp(path.join(f.claudeHome, 'skills'), path.join(home, 'skills'), {recursive: true});
+  for (const role of roles) {
+    config.roles[role] = {platform, model: platform + '-test', effort: 'default'};
+    const source = claudeMarker.profiles[role];
+    const dest = 'agents/' + routingProfileFile(DEFAULT_PLATFORM_REGISTRY.getPlatform(platform), role);
+    await fs.copyFile(path.join(f.claudeHome, source.path), path.join(home, dest));
+    profiles[role] = {path: dest, hash: source.hash};
+    delete claudeMarker.profiles[role];
+  }
+  const bytes = JSON.stringify(config);
+  const configHash = planHash(bytes);
+  await fs.writeFile(f.activePath, bytes);
+  await Promise.all([
+    fs.writeFile(path.join(f.claudeHome, filename), JSON.stringify({...claudeMarker, configHash})),
+    fs.writeFile(path.join(f.codexHome, filename), JSON.stringify({...codexMarker, configHash})),
+    fs.writeFile(path.join(home, filename), JSON.stringify({...claudeMarker, configHash, platform, targetHome: home, profiles})),
+  ]);
+  await f.cli(platform, {version: '1.0.89'});
+  return f;
+}
+
+test('prepare-dispatch holds writer bridge when user settings widen scope', async t => {
+  const cases = [
+    ['claude sandbox', 'claude', '.claude/settings.json', '{"sandbox":{"filesystem":{"allowWrite":[]}}}'],
+    ['grok sandbox', 'grok', '.grok/config.toml', '[sandbox.network]\nallow = []'],
+    ['gemini sandbox', 'gemini', '.gemini/settings.json', '{"sandbox":false}'],
+    ['gemini SEATBELT_PROFILE', 'gemini', null, 'SEATBELT_PROFILE'],
+    ['gemini GEMINI_SANDBOX', 'gemini', null, 'GEMINI_SANDBOX'],
+  ];
+  for (const [name, platform, filename, value] of cases) {
+    await t.test(name, async t => {
+      const f = await userSandboxFixture(t, platform);
+      const policy = policyWith({gates: {GG1: 'pass'}});
+      if (filename) await fs.writeFile(path.join(f.userHome, filename), value);
+      else f.env[value] = 'custom';
+      for (const role of ['arc_implementer', 'arc_tester']) {
+        const result = await prepare(f, request(role), {policy});
+        assert.equal(result.route, 'bridge');
+        assert.deepEqual(codes(result), ['permission_scope_unverified'], role);
+        assert.equal(result.decision, 'hold');
+        assert.equal(result.dispatchId, null);
+      }
+      const reviewer = await prepare(f, request('arc_reviewer'), {policy});
+      assert.equal(reviewer.decision, 'allow', JSON.stringify(reviewer.reasons));
+    });
+  }
+});
+
+test('prepare-dispatch holds writer bridge when user sandbox settings cannot be verified', async t => {
+  const cases = [
+    ['grok parse failure with sandbox', 'grok', '.grok/config.toml', '[sandbox]\nallow = true\nname = """multi\nline"""'],
+    ['grok parse failure without sandbox', 'grok', '.grok/config.toml', 'name = """multi\nline"""'],
+    ['grok read failure', 'grok', '.grok/config.toml', null],
+    ['gemini parse failure', 'gemini', '.gemini/settings.json', '{'],
+    ['gemini read failure', 'gemini', '.gemini/settings.json', null],
+  ];
+  for (const [name, platform, filename, contents] of cases) {
+    await t.test(name, async t => {
+      const f = await userSandboxFixture(t, platform);
+      const settings = path.join(f.userHome, filename);
+      if (contents === null) await fs.mkdir(settings);
+      else await fs.writeFile(settings, contents);
+      const policy = policyWith({gates: {GG1: 'pass'}});
+      for (const role of ['arc_implementer', 'arc_tester']) {
+        const result = await prepare(f, request(role), {policy});
+        assert.deepEqual(codes(result), ['permission_scope_unverified'], role);
+        assert.equal(result.decision, 'hold');
+        assert.equal(result.dispatchId, null);
+      }
+    });
+  }
+});
+
+test('prepare-dispatch allows writer when user settings lack widening keys or route is native', async t => {
+  const cases = [
+    ['claude', 'codex', '.claude/settings.json', '{"sandbox":{"enabled":true,"filesystem":{"denyRead":[]}}}'],
+    ['grok', 'codex', '.grok/config.toml', 'permission_mode = "ask"'],
+    ['gemini', 'codex', '.gemini/settings.json', '{"tools":{"sandbox":true}}'],
+    ['grok', 'codex', null],
+    ['gemini', 'codex', null],
+    ['claude', 'claude', '.claude/settings.json', '{"sandbox":{"enabled":false}}'],
+  ];
+  for (const [platform, hostPlatform, filename, contents] of cases) {
+    await t.test(`${hostPlatform}/${platform} (${filename ?? 'missing settings'})`, async t => {
+      const f = await userSandboxFixture(t, platform, hostPlatform);
+      if (filename) await fs.writeFile(path.join(f.userHome, filename), contents);
+      const policy = policyWith({gates: {GG1: 'pass'}});
+      for (const role of ['arc_implementer', 'arc_tester']) {
+        const result = await prepare(f, request(role), {policy});
+        assert.equal(result.route, platform === hostPlatform ? 'native' : 'bridge');
+        assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+      }
+    });
+  }
+});
+
 test('buildBridgeInvocation holds Claude Tester run and resume when local settings contain hooks', async t => {
   const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: {arc_tester: 'claude'}});
   await fs.mkdir(path.join(f.cwd, '.claude'));
@@ -2035,4 +2228,126 @@ test('buildBridgeInvocation holds Claude Tester run and resume when local settin
       lease: {role: 'arc_tester', segment}, config: f.config, homes: f.homes, worktree: f.cwd,
     }), {reasonCode: 'permission_scope_unverified', message: /settings\.local\.json.*hooks/});
   }
+});
+
+test('prepare-dispatch emits toolAccessSuggestion for bridge tester', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  const cwd = path.join(root, 'sub');
+  await fs.mkdir(cwd);
+  await fs.writeFile(path.join(root, 'gradlew'), '');
+  await fs.writeFile(path.join(cwd, 'go.mod'), '');
+  const result = await prepare(f, request('arc_tester'), {context: f.context({cwd})});
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.toolAccessSuggestion, {
+    markers: [{path: 'gradlew', envPreset: 'gradle'}, {path: 'sub/go.mod', envPreset: 'go'}],
+    missingEnvPresets: ['go', 'gradle'],
+    toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['go', 'gradle']}),
+    unavailable: [],
+  });
+});
+
+test('prepare-dispatch suggests new presets from lock markers', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  const markers = [
+    {path: 'pnpm-lock.yaml', envPreset: 'pnpm'},
+    {path: 'poetry.lock', envPreset: 'poetry'},
+    {path: 'uv.lock', envPreset: 'uv'},
+  ];
+  for (const marker of markers) await fs.writeFile(path.join(root, marker.path), '');
+  const result = await prepare(f, request('arc_tester', {
+    toolAccess: toolAccessRequest({network: null, envPresets: []}),
+  }));
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.toolAccessSuggestion, {
+    markers,
+    missingEnvPresets: ['pnpm', 'poetry', 'uv'],
+    toolAccess: toolAccessRequest({network: null, envPresets: ['pnpm', 'poetry', 'uv']}),
+    unavailable: [],
+  });
+});
+
+test('prepare omits suggestion for pyproject only', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  await fs.writeFile(path.join(await fs.realpath(f.cwd), 'pyproject.toml'), '');
+  const result = await prepare(f, request('arc_tester'));
+  assert.equal(result.decision, 'allow');
+  assert.equal('toolAccessSuggestion' in result, false);
+});
+
+test('prepare-dispatch suggestion does not affect lease or args', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  const before = await prepare(f, request('arc_tester'));
+  await fs.writeFile(path.join(root, 'gradlew'), '');
+  const after = await prepare(f, request('arc_tester'));
+  assert.equal(before.decision, 'allow', JSON.stringify(before.reasons));
+  assert.equal(after.decision, 'allow', JSON.stringify(after.reasons));
+  assert.equal(Object.hasOwn(before, 'toolAccessSuggestion'), false);
+  assert.deepEqual(after.toolAccessSuggestion?.markers, [{path: 'gradlew', envPreset: 'gradle'}]);
+  const firstLease = await readLease(f.claudeHome, before.dispatchId);
+  const secondLease = await readLease(f.claudeHome, after.dispatchId);
+  assert.deepEqual(firstLease.toolAccess, secondLease.toolAccess);
+  assert.equal(Object.hasOwn(secondLease, 'toolAccessSuggestion'), false);
+  assert.deepEqual(before.toolAccessDefault, after.toolAccessDefault);
+  assert.deepEqual(before.toolAccess.conditions, after.toolAccess.conditions);
+  const build = lease => buildBridgeInvocation({
+    lease: {...lease, dispatchId: firstLease.dispatchId}, config: f.config,
+    homes: {codex: f.codexHome, claude: f.claudeHome}, worktree: root, resultPath: path.join(f.base, 'result.txt'),
+    userHome: f.userHome, env: f.env, policy: policyWith(),
+  });
+  assert.equal((await build(firstLease)).argsDigest, (await build(secondLease)).argsDigest);
+});
+
+test('prepare-dispatch omits suggestion', async t => {
+  for (const [name, role, platform, decision] of [
+    ['marker missing', 'arc_tester', 'codex', 'allow'],
+    ['preset already granted', 'arc_tester', 'codex', 'allow'],
+    ['native route', 'arc_tester', 'claude', 'allow'],
+    ['reviewer role', 'arc_reviewer', 'codex', 'allow'],
+    ['invalid request', 'arc_tester', 'codex', 'deny'],
+    ['held request', 'arc_tester', 'codex', 'hold'],
+  ]) {
+    await t.test(name, async t => {
+      const f = await createRoutingFixture(t, {roles: {[role]: platform}});
+      await okClis(f);
+      const root = await fs.realpath(f.cwd);
+      if (name !== 'marker missing') await fs.writeFile(path.join(root, 'gradlew'), '');
+      const extra = {};
+      if (name === 'preset already granted') {
+        const gradle = path.join(await fs.realpath(f.base), 'gradle');
+        await fs.mkdir(gradle);
+        f.env.GRADLE_USER_HOME = gradle;
+        extra.toolAccess = toolAccessRequest({network: 'loopback', envPresets: ['gradle']});
+      }
+      if (name === 'invalid request') extra.toolAccess = {};
+      if (name === 'held request') extra.toolAccess = toolAccessRequest({services: ['browser-playwright-firefox']});
+      const result = await prepare(f, request(role, extra));
+      assert.equal(result.decision, decision, JSON.stringify(result.reasons));
+      if (decision === 'hold') assert.deepEqual(codes(result), ['permission_scope_unverified']);
+      if (decision === 'deny') assert.deepEqual(codes(result), ['invalid_request']);
+      assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
+    });
+  }
+});
+
+test('prepare-dispatch suggestion skipped on readdir failure', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  await fs.writeFile(path.join(root, 'gradlew'), '');
+  const {readdir} = fs;
+  t.mock.method(fs, 'readdir', async (filename, ...args) => {
+    if (filename === root) throw Object.assign(Error('unreadable fixture'), {code: 'EACCES'});
+    return readdir(filename, ...args);
+  });
+  const result = await prepare(f, request('arc_tester'));
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.reasons, []);
+  assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
 });

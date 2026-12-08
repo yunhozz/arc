@@ -201,6 +201,85 @@ test('default tester access yields loopback binding arguments', async () => {
     .sandbox.network.allowLocalBinding, true);
 });
 
+function codexEnvFromArgs(argv) {
+  return Object.fromEntries(argv.flatMap(arg => {
+    const match = /^shell_environment_policy\.set\.([^=]+)=(.*)$/.exec(arg);
+    return match ? [[match[1], JSON.parse(match[2])]] : [];
+  }));
+}
+
+test('codex and claude render identical toolchain env', () => {
+  const buildContext = gradleHome => buildToolContext({
+    platform: 'codex', role: codexInput.role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
+    userHome: '/home/test', homes: {codex: '/config/codex', claude: '/config/claude'}, worktree: '/w',
+    env: {GRADLE_USER_HOME: gradleHome}, toolAccess: toolAccess({network: 'loopback', envPresets: ['daemon-off', 'gradle', 'maven']}),
+  });
+  const context = buildContext('/host/gradle');
+  const argv = buildCodexArgs({...codexInput, toolContext: context});
+  const codexEnv = codexEnvFromArgs(argv);
+  const {env} = JSON.parse(flagValue(claudeArgs(codexInput.role, context), '--settings'));
+  assert.deepEqual(codexEnv, env);
+  assert.equal(env.GRADLE_RO_DEP_CACHE, '/host/gradle/caches');
+  assert.equal(env.GRADLE_USER_HOME, '/private/tmp/arc-bridge-01234567/cache/gradle');
+  assert.equal(env.MAVEN_OPTS, '-Dmaven.repo.local=/private/tmp/arc-bridge-01234567/cache/m2 -Dmaven.repo.local.tail=/home/test/.m2/repository');
+  assert.ok(Object.values(env).every(value => !/<S>|<H:/.test(value)));
+  assert.notEqual(argsDigest(argv), argsDigest(buildCodexArgs({...codexInput, toolContext: buildContext('/host/other-gradle')})));
+});
+
+test('codex and claude render identical env for new presets', () => {
+  const role = 'arc_tester';
+  const context = codexContext(role, '/w', toolAccess({envPresets: ['deno', 'pnpm', 'poetry', 'uv']}));
+  const codexEnv = codexEnvFromArgs(buildCodexArgs({...codexInput, toolContext: context}));
+  const {env} = JSON.parse(flagValue(claudeArgs(role, context), '--settings'));
+  assert.deepEqual(codexEnv, env);
+  assert.equal(env.COREPACK_HOME, '/private/tmp/arc-bridge-01234567/cache/corepack');
+  assert.equal(env.XDG_STATE_HOME, '/private/tmp/arc-bridge-01234567/state');
+  assert.equal(env.PYTHON_KEYRING_BACKEND, 'keyring.backends.null.Keyring');
+  assert.equal(env.DENO_NO_PROMPT, '1');
+  assert.equal(env.UV_OFFLINE, '1');
+});
+
+const credentialReadPaths = [
+  '.gradle/gradle.properties', '.m2/settings.xml', '.m2/settings-security.xml', '.cargo/credentials.toml',
+  '.cargo/credentials', '.nuget/NuGet/NuGet.Config', '.gem/credentials', '.bundle/config',
+].map(filename => `/home/test/${filename}`);
+
+const newCredentialFiles = [
+  'Library/Application Support/pypoetry/auth.toml', '.config/pypoetry/auth.toml',
+  'Library/Preferences/pnpm/rc', '.config/pnpm/rc',
+].map(filename => `/home/test/${filename}`);
+const uvCredentials = '/home/test/.local/share/uv/credentials';
+
+function assertDomainsDenyReads(files, {directories = [], env} = {}) {
+  const role = 'arc_tester';
+  const access = toolAccess({network: 'domains', domains: ['example.com']});
+  const context = platform => buildToolContext({platform, role, dispatchId: '01234567-1111-4111-8111-111111111111',
+    uid: 501, userHome: '/home/test', homes: {codex: '/config/codex', claude: '/config/claude'}, worktree: '/w', toolAccess: access, env});
+  const args = buildCodexArgs({...codexInput, toolContext: context('codex')});
+  const filesystem = args.find(arg => arg.startsWith('permissions.arc_bridge.filesystem='));
+  const settings = JSON.parse(flagValue(claudeArgs(role, context('claude')), '--settings'));
+  for (const filename of [...files, ...directories]) {
+    assert.ok(filesystem.includes(`${JSON.stringify(filename)}="none"`), filename);
+    assert.ok(settings.sandbox.filesystem.denyRead.includes(filename), filename);
+    const suffix = directories.includes(filename) ? '/**' : '';
+    assert.ok(settings.permissions.deny.includes(`Read(/${filename}${suffix})`), filename);
+  }
+}
+
+test('domains mode denies toolchain credential reads', () => {
+  assertDomainsDenyReads(credentialReadPaths);
+});
+
+test('domains mode denies new stack credential reads', () => {
+  assertDomainsDenyReads(newCredentialFiles, {directories: [uvCredentials]});
+});
+
+test('domains mode denies moved gradle and cargo credential reads', () => {
+  assertDomainsDenyReads(['/host/gradle/gradle.properties', '/host/cargo/credentials.toml', '/host/cargo/credentials'], {
+    env: {GRADLE_USER_HOME: '/host/gradle', CARGO_HOME: '/host/cargo'},
+  });
+});
+
 test('Claude network settings for loopback, domains and sockets', () => {
   const role = 'arc_tester';
   const loopback = claudeContext(role, toolAccess({network: 'loopback'}));
@@ -219,9 +298,10 @@ test('Claude network settings for loopback, domains and sockets', () => {
     'Read(//home/test/.git-tools/gemini/**)', 'Read(//home/test/.gitconfig)', 'Read(//home/test/.gnupg/**)',
     'Read(//home/test/.kube/**)', 'Read(//home/test/.netrc)', 'Read(//home/test/.npmrc)', 'Read(//home/test/.ssh/**)', 'Read(//opt/grok/**)'];
   const env = {...Object.fromEntries(domains.env), AWS_PROFILE: '', ZZ_TOKEN: ''};
+  const allCredentialFiles = [...credentialReadPaths, ...newCredentialFiles];
   assert.equal(flagValue(claudeArgs(role, domains), '--settings'), JSON.stringify({
-    permissions: {deny: ['Edit(./.git/**)', ...readRules]},
-    sandbox: {...d2Prime.sandbox, filesystem: {denyWrite: ['./.git'], denyRead},
+    permissions: {deny: ['Edit(./.git/**)', ...readRules.concat(allCredentialFiles.map(filename => `Read(/${filename})`), `Read(/${uvCredentials}/**)`).sort()]},
+    sandbox: {...d2Prime.sandbox, filesystem: {denyWrite: ['./.git'], denyRead: denyRead.concat(allCredentialFiles, uvCredentials).sort()},
       network: {...loopbackNetwork, allowedDomains: ['localhost', '127.0.0.1', 'a.example.com', 'z.example.com']}},
     env: Object.fromEntries(Object.keys(env).sort().map(name => [name, env[name]])),
   }));
@@ -267,6 +347,38 @@ test('Claude resume argv re-specifies model, effort, tools, permission and setti
   for (const flag of ['--model', '--effort', '--tools', '--permission-mode', '--settings', '--append-system-prompt']) assert.ok(args.includes(flag), flag);
 });
 
+const neutralizeArgs = ['-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false'];
+
+test('codex writer sandbox mode neutralizes user writable roots and network', () => {
+  const role = 'arc_implementer';
+  const args = buildCodexArgs({...codexInput, role, profile: codexProfile(role), toolContext: null});
+  const start = args.indexOf('sandbox_mode="workspace-write"') + 1;
+  assert.ok(start > 0);
+  assert.deepEqual(args.slice(start, start + 4), neutralizeArgs);
+});
+
+test('codex resume carries neutralize args', () => {
+  const role = 'arc_implementer';
+  const args = buildCodexArgs({...codexInput, role, profile: codexProfile(role), threadId: 'tid-1'});
+  assert.deepEqual(args.slice(0, 4), ['exec', 'resume', 'tid-1', '--json']);
+  const start = args.indexOf('sandbox_mode="workspace-write"') + 1;
+  assert.ok(start > 0);
+  assert.deepEqual(args.slice(start, start + 4), neutralizeArgs);
+});
+
+test('codex profile mode has no neutralize args', () => {
+  const args = buildCodexArgs({...codexInput, toolContext: loopbackContext()});
+  assert.ok(args.includes('default_permissions="arc_bridge"'));
+  assert.ok(!args.some(arg => arg.startsWith('sandbox_workspace_write.')));
+});
+
+test('codex read-only role has no neutralize args', () => {
+  const role = 'arc_reviewer';
+  const args = buildCodexArgs({...codexInput, role, profile: codexProfile(role)});
+  assert.ok(args.includes('sandbox_mode="read-only"'));
+  assert.ok(!args.some(arg => arg.startsWith('sandbox_workspace_write.')));
+});
+
 test('Codex argv per role matches spec 5.5', () => {
   const worktree = '/work/repo', resultPath = '/work/out/result.txt';
   for (const role of ROUTING_ROLES) {
@@ -278,7 +390,8 @@ test('Codex argv per role matches spec 5.5', () => {
     assert.equal(rest[5], 'gpt-6-luna');
     const cValues = rest.flatMap((a, i) => a === '-c' ? [rest[i + 1]] : []);
     const sandbox = ROLE_BRIDGE_PERMISSIONS.codex[role].sandboxMode;
-    assert.deepEqual(cValues, ['model_reasoning_effort="low"', `developer_instructions=${JSON.stringify(codexProfile(role).instructions)}`, `sandbox_mode=${JSON.stringify(sandbox)}`, 'approval_policy="never"',
+    assert.deepEqual(cValues, ['model_reasoning_effort="low"', `developer_instructions=${JSON.stringify(codexProfile(role).instructions)}`, `sandbox_mode=${JSON.stringify(sandbox)}`,
+      ...(sandbox === 'workspace-write' ? neutralizeArgs.filter((_, index) => index % 2) : []), 'approval_policy="never"',
       ...(toolContext ? envItems(toolContext).filter((_, index) => index % 2) : [])]);
     assert.equal(sandbox, role === 'arc_tester' || role === 'arc_implementer' ? 'workspace-write' : 'read-only');
     assert.equal(JSON.parse(cValues[1].slice('developer_instructions='.length)), codexProfile(role).instructions);

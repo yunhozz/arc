@@ -644,7 +644,7 @@ async function readinessAfterApproval(t,depth){
  state.records.push({kind:'approval',messageRef:'docs:approved',actor:{id:'operator',role:'orchestrator'},source:'operator-attested',revision:++state.revision,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1,documents}});
  await fs.writeFile(f.statePath,JSON.stringify(state));
  f.args.readGit=async()=>({target:state.target,docsCommit:{commit,documents,paths:documents.map(d=>d.gitPath)},documents:documents.map(d=>({...d,observedHash:d.contentHash,currentHash:d.contentHash}))});
- const task={id:'T1',paths:[path.join(f.cwd,'code.mjs')],criteria:['works'],requiredChecks:[{executable:'/bin/check',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
+ const task={id:'T1',paths:[path.join(f.cwd,'code.mjs'),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[{executable:'/bin/check',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
  const result=await f.send('acceptance-evidence',{kind:'task',task},'task:current');
  assert.equal(result.decision,'allow',result.reason);
  return JSON.parse(await fs.readFile(f.statePath,'utf8')).unresolved.find(marker=>marker.kind==='scope-changed');
@@ -677,7 +677,7 @@ async function readinessAfterProgressCommit(t,progressOnly){
   documents:documents.map(d=>d.kind==='plan'?{...d,observedHash:d.contentHash,currentHash:newHash,headHash:newHash,touchingCommits:[C1],progressOnly}:{...d,observedHash:d.contentHash,currentHash:d.contentHash}),
   stagedPaths:[],workingPaths:[],untrackedPaths:[],
  });
- const result=await f.send('acceptance-evidence',{kind:'task',task:{...task,id:'T2',paths:[path.join(f.cwd,'other.mjs')],dependencies:['T1']}},'task:current');
+ const result=await f.send('acceptance-evidence',{kind:'task',task:{...task,id:'T2',paths:[path.join(f.cwd,'other.mjs'),...documents.map(d=>d.path)],dependencies:['T1']}},'task:current');
  assert.equal(result.decision,'allow',result.reason);
  return JSON.parse(await fs.readFile(f.statePath,'utf8')).unresolved.find(marker=>marker.kind==='scope-changed');
 }

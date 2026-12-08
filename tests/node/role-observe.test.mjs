@@ -1283,6 +1283,36 @@ test('snapshotControlFiles records an unreadable hooks subdirectory as a control
   });
 });
 
+test('claude user settings with a G8 widening key are detected', async t => {
+  const cases = [
+    [null, false],
+    ['{}', false],
+    ['{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false,"filesystem":{"denyRead":[]},"network":{}}}', false],
+    ['{"sandbox":{"enabled":false}}', true],
+    ['{"sandbox":{"allowUnsandboxedCommands":true}}', true],
+    ['{"sandbox":{"filesystem":{"allowWrite":[]}}}', true],
+    ['{"sandbox":{"network":{"allowedDomains":[]}}}', true],
+    ['{"sandbox":{"excludedCommands":[]}}', true],
+    ['{', true],
+    ['directory', true],
+  ];
+  for (const location of ['.claude', 'cli']) {
+    for (const [contents, expected] of cases) {
+      const userHome = await fs.realpath(await tempDir(t));
+      const claudeHome = path.join(userHome, 'cli');
+      if (contents !== null) {
+        const dir = path.join(userHome, location);
+        await fs.mkdir(dir);
+        const file = path.join(dir, 'settings.json');
+        if (contents === 'directory') await fs.mkdir(file);
+        else await fs.writeFile(file, contents);
+      }
+      assert.equal(await roleObserve.claudeUserSettingsWidenScope?.({userHome, claudeHome, io: fs}),
+        expected, `${location}: ${contents}`);
+    }
+  }
+});
+
 test('claudeProjectSettingsWidenScope checks both project settings files', async t => {
   const cases = [
     ['absent settings', null, null],
