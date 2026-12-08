@@ -2242,9 +2242,31 @@ test('prepare-dispatch emits toolAccessSuggestion for bridge tester', async t =>
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   assert.deepEqual(result.toolAccessSuggestion, {
     markers: [{path: 'gradlew', envPreset: 'gradle'}, {path: 'sub/go.mod', envPreset: 'go'}],
-    missingEnvPresets: ['gradle'],
-    toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['gradle']}),
-    unavailable: [{envPreset: 'go', gate: 'held'}],
+    missingEnvPresets: ['go', 'gradle'],
+    toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['go', 'gradle']}),
+    unavailable: [],
+  });
+});
+
+test('prepare-dispatch suggests new presets from lock markers', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  const markers = [
+    {path: 'pnpm-lock.yaml', envPreset: 'pnpm'},
+    {path: 'poetry.lock', envPreset: 'poetry'},
+    {path: 'uv.lock', envPreset: 'uv'},
+  ];
+  for (const marker of markers) await fs.writeFile(path.join(root, marker.path), '');
+  const result = await prepare(f, request('arc_tester', {
+    toolAccess: toolAccessRequest({network: null, envPresets: []}),
+  }));
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.toolAccessSuggestion, {
+    markers,
+    missingEnvPresets: ['pnpm', 'poetry', 'uv'],
+    toolAccess: toolAccessRequest({network: null, envPresets: ['pnpm', 'poetry', 'uv']}),
+    unavailable: [],
   });
 });
 
@@ -2304,7 +2326,7 @@ test('prepare-dispatch omits suggestion', async t => {
         extra.toolAccess = toolAccessRequest({network: 'loopback', envPresets: ['gradle']});
       }
       if (name === 'invalid request') extra.toolAccess = {};
-      if (name === 'held request') extra.toolAccess = toolAccessRequest({network: 'loopback', envPresets: ['go']});
+      if (name === 'held request') extra.toolAccess = toolAccessRequest({services: ['browser-playwright-firefox']});
       const result = await prepare(f, request(role, extra));
       assert.equal(result.decision, decision, JSON.stringify(result.reasons));
       if (decision === 'hold') assert.deepEqual(codes(result), ['permission_scope_unverified']);

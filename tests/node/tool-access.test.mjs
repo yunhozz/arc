@@ -347,7 +347,7 @@ test('toolchain preset values match spec 4.1', async () => {
   for (const [id, values] of Object.entries(expected)) assert.deepEqual(TOOL_ENV_PRESETS[id], values, id);
   assert.equal(TOOL_ENV_PRESETS.caches.POETRY_CACHE_DIR, '<S>/cache/poetry');
   assert.equal(TOOL_ENV_PRESETS.caches.UV_CACHE_DIR, '<S>/cache/uv');
-  assert.deepEqual(TOOL_ENV_PRESET_NETWORK, {gradle: 'loopback'});
+  assert.deepEqual(TOOL_ENV_PRESET_NETWORK, {gradle: 'loopback', dotnet: 'loopback'});
   assert.ok(Object.isFrozen(TOOL_ENV_PRESET_NETWORK));
 });
 
@@ -476,10 +476,11 @@ test('unknown preset is invalid_request', async () => {
 });
 
 test('held preset gate is permission_scope_unverified', async () => {
-  const {toolAccessReasons} = await toolAccess();
+  const {TOOL_ACCESS_GATES, toolAccessReasons} = await toolAccess();
   for (const [platform, id] of [['codex', 'maven'], ['claude', 'go']]) {
+    const toolAccessGates = {...TOOL_ACCESS_GATES, [`env.${id}`]: {[platform]: 'held'}};
     assert.deepEqual(toolAccessReasons({platform, role: tester, route: 'bridge',
-      toolAccess: request({envPresets: [id]})}).reasons, ['permission_scope_unverified']);
+      toolAccess: request({envPresets: [id]}), policy: {toolAccessGates}}).reasons, ['permission_scope_unverified']);
   }
 });
 
@@ -490,7 +491,7 @@ test('codex gradle preset is conditional with spec condition', async () => {
   assert.deepEqual(result.reasons, []);
   assert.deepEqual(result.conditions.find(({mechanism}) => mechanism === 'env.gradle'), {
     mechanism: 'env.gradle',
-    condition: 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)',
+    condition: 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin JVM plugin builds measured, G1b-K)',
   });
   const access = request({envPresets: ['gradle']});
   assert.deepEqual(toolAccessReasons({platform: 'codex', role: impl, route: 'bridge', toolAccess: access}).reasons, []);
@@ -498,18 +499,25 @@ test('codex gradle preset is conditional with spec condition', async () => {
 });
 
 const measuredToolchains = [
-  ['gradle', 'conditional', 'G1c', 'G1', 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)'],
-  ['maven', 'held', 'G2', 'G2', 'not verified: measurement host Maven cache incomplete; mvnw only-script layout not mirrored'],
-  ['go', 'held', 'G3', 'G3', 'toolchain not installed'],
-  ['cargo', 'conditional', 'G4', 'G4', 'crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied'],
-  ['dotnet', 'held', 'G5', 'G5', 'toolchain not installed'],
-  ['bundler', 'conditional', 'G6', 'G6', 'gems must already be installed on the host (bundle install is host-only)'],
-  ['deno', 'held', 'G7', 'G7', 'toolchain not installed'],
-];
+  {id: 'gradle', codex: 'G1c', claude: 'G1', condition: 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin JVM plugin builds measured, G1b-K)'},
+  {id: 'maven', codex: 'G2r', claude: 'G2r', condition: 'host caches must be pre-warmed (dependencies and plugins in the host ~/.m2/repository; wrapper distributions extracted under ~/.m2/wrapper/dists in bin or only-script layout); Maven 3.9+ (maven.repo.local.tail); run with -o; host settings.xml, settings-security.xml and .mavenrc are not applied'},
+  {id: 'go', codex: 'G3', claude: 'G3', condition: 'all modules must already be in the host module cache with a complete go.sum; GOPROXY=off, -mod=readonly and GOTOOLCHAIN=local are set'},
+  {id: 'cargo', codex: 'G4', claude: 'G4', condition: 'crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied'},
+  {id: 'dotnet', codex: 'G5', claude: 'G5', condition: 'packages must already be restored on the host; run with --no-restore; host NuGet.Config is not applied; needs network loopback (the vstest runner talks to the test host over loopback)'},
+  {id: 'bundler', codex: 'G6', claude: 'G6', condition: 'gems must already be installed on the host (bundle install is host-only)'},
+  {id: 'deno', codex: 'G7a', claude: 'G7a', condition: 'dependencies must already be cached in the host DENO_DIR or vendored; run with --cached-only; measured on macOS only'},
+  {id: 'pnpm', codex: 'G9', claude: 'G9', condition: 'node_modules must already be installed on the host (pnpm install is host-only); corepack runs offline from the host corepack cache; host pnpm rc is not applied'},
+  {id: 'poetry', codex: 'G10', claude: 'G10', condition: 'the project virtualenv must already exist on the host (poetry install is host-only), as in-project .venv or in the default host virtualenvs directory created from the same project path; host poetry config is not read; keyring is disabled; measured on macOS only'},
+  {id: 'uv', codex: 'G11', claude: 'G11', condition: 'the project environment must already be synced on the host (uv sync is host-only); offline and frozen'},
+].map(({id, codex, claude, condition}) => ({
+  id,
+  codex: {gate: 'conditional', cli: 'Codex 0.174.0', date: '2026-12-08', measurement: codex, condition},
+  claude: {gate: 'conditional', cli: 'Claude 2.1.337', date: '2026-12-08', measurement: claude, condition},
+}));
 
 test('measured toolchain gates have no unmeasured for codex and claude', async () => {
   const {TOOL_ACCESS_GATES} = await toolAccess();
-  for (const [id] of measuredToolchains) {
+  for (const {id} of measuredToolchains) {
     const gates = TOOL_ACCESS_GATES[`env.${id}`];
     for (const platform of ['codex', 'claude']) {
       assert.ok(['pass', 'conditional', 'held'].includes(gates[platform]), `${platform} env.${id}: ${gates[platform]}`);
@@ -521,9 +529,9 @@ test('measured toolchain gates have no unmeasured for codex and claude', async (
 
 test('measured toolchain gates match measurement record', async () => {
   const {TOOL_ACCESS_GATES, TOOL_ACCESS_CONDITIONS} = await toolAccess();
-  for (const [id, gate, , , condition] of measuredToolchains) {
+  for (const {id, ...records} of measuredToolchains) {
     const mechanism = `env.${id}`;
-    for (const platform of ['codex', 'claude']) {
+    for (const [platform, {gate, condition}] of Object.entries(records)) {
       assert.equal(TOOL_ACCESS_GATES[mechanism][platform], gate, `${platform} ${mechanism}`);
       assert.equal(TOOL_ACCESS_CONDITIONS[mechanism][platform], condition, `${platform} ${mechanism}`);
     }
@@ -532,14 +540,24 @@ test('measured toolchain gates match measurement record', async () => {
 
 test('toolchain gate comments cite version date and measurement', async () => {
   const lines = (await readFile(moduleUrl, 'utf8')).split('\n');
-  for (const [id, gate, codexId, claudeId, condition] of measuredToolchains) {
-    const key = `'${'env.' + id}': '${gate}',`;
-    for (const [cli, measurement] of [['Codex 0.174.0', codexId], ['Claude 2.1.337', claudeId]]) {
-      const comment = `// ${cli}, 2026-12-08, ${measurement}`;
+  for (const {id, ...records} of measuredToolchains) {
+    for (const {gate, cli, date, measurement, condition} of Object.values(records)) {
+      const key = `'env.${id}': '${gate}',`;
+      const comment = `// ${cli}, ${date}, ${measurement}`;
       const index = lines.findIndex((line, i) => line.trim() === comment && lines[i + 1]?.trim() === key);
       assert.ok(index >= 0, `${comment} above ${key}`);
       if (condition === 'toolchain not installed') assert.equal(lines[index - 1]?.trim(), '// toolchain not installed');
     }
+  }
+});
+
+test('gradle condition reflects G1b-K', async () => {
+  const {TOOL_ACCESS_GATES, TOOL_ACCESS_CONDITIONS} = await toolAccess();
+  for (const platform of ['codex', 'claude']) {
+    const condition = TOOL_ACCESS_CONDITIONS['env.gradle'][platform];
+    assert.equal(TOOL_ACCESS_GATES['env.gradle'][platform], 'conditional');
+    assert.match(condition, /Kotlin JVM plugin builds measured, G1b-K/);
+    assert.doesNotMatch(condition, /Kotlin builds unmeasured/);
   }
 });
 
@@ -849,13 +867,6 @@ test('suggestToolAccess maps new markers with injected gates', async () => {
   assert.equal(suggestion.toolAccess.network, null);
 });
 
-test('new preset gates start unmeasured', async () => {
-  const {TOOL_ACCESS_GATES} = await toolAccess();
-  for (const key of ['env.pnpm', 'env.poetry', 'env.uv']) {
-    assert.deepEqual(TOOL_ACCESS_GATES[key], {codex: 'unmeasured', claude: 'unmeasured', grok: 'unmeasured', gemini: 'held'});
-  }
-});
-
 const gradleMarker = {path: 'gradlew', envPreset: 'gradle'};
 const mavenMarker = {path: 'mvnw', envPreset: 'maven'};
 
@@ -878,7 +889,8 @@ test('suggestToolAccess sorts marker paths in code-unit order', async () => {
 test('suggestToolAccess filters gated presets into unavailable', async () => {
   const {suggestToolAccess} = await toolAccess();
   const markers = [gradleMarker, mavenMarker];
-  const suggestion = suggestToolAccess({platform: 'codex', markers});
+  const heldMaven = {toolAccessGates: {'env.gradle': {codex: 'conditional'}, 'env.maven': {codex: 'held'}}};
+  const suggestion = suggestToolAccess({platform: 'codex', markers, policy: heldMaven});
   assert.deepEqual(suggestion.markers, [gradleMarker, mavenMarker]);
   assert.deepEqual(suggestion.missingEnvPresets, ['gradle']);
   assert.deepEqual(suggestion.unavailable, [{envPreset: 'maven', gate: 'held'}]);
@@ -912,7 +924,8 @@ test('suggestToolAccess returns null when nothing missing or unavailable', async
 
 test('suggestion toolAccess null when only unavailable', async () => {
   const {suggestToolAccess} = await toolAccess();
-  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [mavenMarker]}), {
+  const policy = {toolAccessGates: {'env.maven': {codex: 'held'}}};
+  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [mavenMarker], policy}), {
     markers: [mavenMarker], missingEnvPresets: [], toolAccess: null, unavailable: [{envPreset: 'maven', gate: 'held'}],
   });
 });

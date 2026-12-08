@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. (ARC 적응: top-level task마다 새 Implementer(TDD) 1회와 새 Tester(task 모드) 1회를 배정한다. 측정 M은 Orchestrator가 host에서 실행하고 커밋하지 않는다. 모든 task를 수용·커밋한 뒤 Tester final 모드를 돌리고, 그다음 Reviewer가 전체 변경을 1회 검토한다.)
 
 - 작성: Planner(초안). 검토·확정: Orchestrator.
-- 상태: 승인(사용자, 2026-12-08). 깊이: Architectural. 위험: high.
+- 상태: r2 승인(사용자, 2026-12-08, spec v0.2와 합본: T2에 bin 배포판 zip shim과 M2 재측정 추가). r1 승인(사용자, 2026-12-08). 깊이: Architectural. 위험: high.
 - approvalRef: (plan 승인 후 Orchestrator가 기록)
 
 **Goal:** Codex·Claude bridge Tester가 Maven(mvnw only-script 포함)·Kotlin·Go·.NET·Deno·pnpm·Poetry·uv 테스트를 실행하게 한다. 방식은 호스트에 예열된 캐시를 읽기 전용으로 재사용하는 것이다. 측정으로 확인한 것만 pass·conditional로 연다.
@@ -254,7 +254,7 @@
 - [x] **Step 4: 통과 확인**: Step 2 명령 → 전부 PASS(기존 테스트 포함).
 - [x] **Step 5: 생성물·pin 갱신**(공통 단계)
   - O9 diff는 4.5 새 항목(새 스택 자격 증명·설정, 해당 case의 지적 3)으로만 바뀌어야 한다. 그 밖의 변경이 보이면 `--write` 전에 멈추고 보고한다.
-- [ ] **Step 6(Orchestrator): 진행 기록 행 추가·stage → Tester(task 모드) → 수용 → 커밋** `feat(tool-access): pnpm·poetry·uv preset과 선택 호스트 경로 shim, 옮긴 경로 보호 추가`
+- [x] **Step 6(Orchestrator): 진행 기록 행 추가·stage → Tester(task 모드) → 수용 → 커밋** `feat(tool-access): pnpm·poetry·uv preset과 선택 호스트 경로 shim, 옮긴 경로 보호 추가`
 
 **선행:** 기준 HEAD 확정(cooperative plan 커밋), 이 plan 승인.
 
@@ -320,7 +320,7 @@
 
 ### Task T2: 측정값·network 요구·문서 반영
 
-**목표:** spec 4.4, 4.6(측정값·근거 주석·`env.gradle` 문구), 4.7 network 상향, 11절 문서. AC6, AC7, AC8(spec 기록 확인), AC9, AC10.
+**목표:** spec 4.4, 4.6(측정값·근거 주석·`env.gradle` 문구), 4.7 network 상향, 11절 문서. AC6, AC7, AC8(spec 기록 확인), AC9, AC10. (r2) spec v0.2 4.3 D-U7 bin 배포판 zip shim.
 
 **입력:** 사용자 승인된 spec v0.2의 7.5 표(brief에 경로·버전·SHA-256 인용). Implementer는 값을 추정하지 않는다. 7.5에 없는 값이 필요하면 멈추고 보고한다.
 
@@ -329,6 +329,7 @@
   - Codex adapter gates(:226-249), Claude adapter gates(:262-287)
   - `toolchainConditions`(:213-221). 플랫폼마다 문구가 다르면 해당 adapter `conditions`에서 덮어쓴다(P-J10).
   - `TOOL_ENV_PRESET_NETWORK`(:74)
+- Modify (r2): `lib/runtime/tool-access.mjs` `mirrorWrapperDists`(bin 배치에서 `<name>.zip` symlink), Test: `tests/node/tool-access-scratch.test.mjs`
 - Modify: `shared/skill/references/coordination-common.md`("Bridge tool access", :203 preset 목록, 실행 조건 예시. :207 host 전용 목록은 그대로)
 - Modify: `docs/harness-operation-ko.md`, `docs/harness-operation.md`(`envPresets` 표, 스택별 gate·조건 요지, 선택 호스트 경로, 지적 3, host 전용 테스트)
 - Test: `tests/node/tool-access.test.mjs`, `tests/node/role-routing-dispatch.test.mjs`
@@ -338,7 +339,11 @@
 - Consumes: T1의 preset·marker·`writingGates` 키, spec 7.5
 - Produces: 최종 `TOOL_ACCESS_GATES`·`TOOL_ACCESS_CONDITIONS`·`TOOL_ENV_PRESET_NETWORK`
 
-- [ ] **Step 1: 실패하는 테스트 작성**(`tool-access.test.mjs`)
+- [x] **Step 0 (r2): bin 배포판 zip shim (spec 4.3 D-U7, TDD)**
+  - RED(`tool-access-scratch.test.mjs`): bin 배치 fixture(`apache-maven-<v>-bin/<hash>/apache-maven-<v>/bin/mvn`과 `apache-maven-<v>-bin.zip` 일반 파일)에서 scratch에 `<hash>/<name>.zip` symlink가 호스트 realpath를 가리키고 `created`에 들어간다. zip이 symlink·디렉터리이거나 이름이 다르면 만들지 않는다. 상한 64를 함께 센다. 호스트 digest가 전후 같다.
+  - GREEN: `mirrorWrapperDists`의 bin 분기에서 배포판 symlink를 만든 뒤 `<name>.zip`을 검사해 symlink를 더한다. 내용을 읽지 않는다.
+  - Run: `node --test tests/node/tool-access-scratch.test.mjs` → PASS
+- [x] **Step 1: 실패하는 테스트 작성**(`tool-access.test.mjs`)
   - `measuredToolchains` 표를 플랫폼별 행으로 바꾼다(P-J8). 형식은 `{id, codex:{gate, cli, date, measurement, condition}, claude:{…}}`이다.
     - 기존 행: gradle·cargo·bundler는 현재 값 그대로(`Codex 0.174.0`/`Claude 2.1.337`, `2026-12-08`).
     - 새 측정 행: maven(G2r), go(G3), dotnet(G5), deno(G7a/G7b), pnpm(G9), poetry(G10), uv(G11). 값은 7.5 그대로.
@@ -355,23 +360,24 @@
     - 4.4에서 network가 필요한 preset이 `missingEnvPresets`에 있으면 `toolAccess.network === 'loopback'`, 없으면 `null`.
     - 셋 다 held이면 기대값은 `toolAccess:null`이다(구현이 아니라 기대식만 분기).
 
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
   - Run: `node --test tests/node/tool-access.test.mjs tests/node/role-routing-dispatch.test.mjs`
   - Expected: 새 측정 행·network·제안 테스트 FAIL.
-- [ ] **Step 3: 구현**
+- [x] **Step 3: 구현**
   - 7.5 값으로 Codex·Claude gate와 근거 주석을 기존 형식으로 쓴다. 예: `// Codex <버전>, <날짜>, G2r`. held + 설치 실패이면 위에 `// toolchain not installed` 줄을 둔다.
   - 조건 문구: 성공은 spec 4.6(또는 v0.2에서 확정한 문구), held는 "toolchain not installed" 또는 "not verified: <원인 요지>".
   - `TOOL_ENV_PRESET_NETWORK`에 4.4 결과를 반영한다.
-- [ ] **Step 4: 통과 확인**: Step 2 명령 → PASS.
-- [ ] **Step 5: 문서 수정**(spec 11절)
+- [x] **Step 4: 통과 확인**: Step 2 명령 → PASS.
+- [x] **Step 5: 문서 수정**(spec 11절)
   - gate 값·조건 요지는 코드의 `TOOL_ACCESS_GATES`·`TOOL_ACCESS_CONDITIONS`와 일치시킨다.
   - held·미측정 항목은 "held(측정 결과)" 또는 "host 전용"으로 쓴다. "동작한다"·"works"는 쓰지 않는다.
   - `tests/node/fixtures/rule-pins.json`에 고정된 coordination-common 문장과 앵커 `coordination-bridge-tool-access`는 바꾸지 않는다.
   - Linux 기본 경로는 "measured on macOS only"로 쓴다.
-- [ ] **Step 6: 생성물·pin 갱신**(공통 단계. bridge 골든 `--diff`가 비어 있으면 `--write`를 건너뛰고 그 사실을 보고한다)
-- [ ] **Step 7: 문서 검사**
+- [x] **Step 6: 생성물·pin 갱신**(공통 단계. bridge 골든 `--diff`가 비어 있으면 `--write`를 건너뛰고 그 사실을 보고한다)
+- [x] **Step 7: 문서 검사**
   - `npm run check:role-policy`
   - `node --test tests/node/instruction-language.test.mjs tests/node/rule-pins.test.mjs tests/node/composite-instructions.test.mjs` → PASS
+- [x] **Step M2 (r2, Orchestrator, host, 커밋 없음):** Step 0–6 뒤, Tester 배정 전에 작업 트리 코드로 G2r-bin을 (Codex, Claude) × loopback으로 다시 측정한다(`/private/tmp/arc-measure-20261208`, 7.1 무변경 판정). 둘 다 통과하면 `env.maven` 문구는 기준 문구 그대로다. 실패하면 Implementer에게 "; bin-type mvnw unsupported (use mvn or only-script mvnw)"를 붙이게 하고(spec 4.6 v0.2) 결과를 진행 기록에 남긴다.
 - [ ] **Step 8(Orchestrator): 진행 기록(M·T2 행, T1 Tester·커밋 기록) 추가·stage, spec v0.2 pending revision stage → Tester(task 모드) → 수용 → 커밋** `feat(tool-access): 새 스택 gate 측정값 반영과 문서화`
 
 **선행:** M 완료, spec v0.2 사용자 승인. M hold에 해당하면 합본 개정 승인까지 필요하다.
@@ -381,6 +387,7 @@
 - AC7: network.
 - AC8: 커밋에 실리는 spec v0.2에 7.5가 있다.
 - AC9: 사본·골든·pin.
+- (r2) spec 4.3 D-U7: bin 배포판 zip shim 테스트, M2 재측정 결과.
 - AC10: 문서 반영, held·미측정을 "동작한다"로 쓰지 않음.
 - AC5: 실제 gate 기준 routing 제안.
 - 공통 단계와 문서 검사가 통과한다.
@@ -484,6 +491,9 @@
 | task | 상태 | Implementer | Tester | 커밋 | 비고 |
 |---|---|---|---|---|---|
 | T1 | 구현 완료, Tester 대기 | codex bridge dispatch 955c4ff2 (workflow bridge-tester-cov; 1회차 Codex usage limit로 중단, resume 3회): RED 28 실패 → GREEN 528/531(ps 3 skip), host 531/531. assets 40, manifest 317, 공통 6단계 107/107, protected 28/28 | | | O9: bridge-args-golden --diff의 claude/arc_scouter/{new,resume} 차이는 기준 HEAD 62525990에도 있는 기존 차이(테스트 3/3 통과)라 --write 안 함. Tester 286bb9b6 지적(낮음): corepack 거부 fixture 3개의 호스트 불변 단언 추가(scratch 32/32) |
+| T1 | 커밋 | (위 행) | dispatch 286bb9b6: 528/531(ps 3 skip), 130/130, 지적 1건(낮음) → 979473e0 재검증: 528/531, 130/130, 지적 해소 | a65a2b0a (CLI) | |
+| M | 완료 | Orchestrator host 측정(/private/tmp/arc-measure-20261208): 56회, 호스트 변경 0건. loopback: G2r(mvn, only-script), G1b-K, G3, G5, G7a/b, G9, G10(기본·in-project), G11(기본·--no-sync) Codex·Claude 통과. G2r-bin 실패(zip 미연결) | | | spec v0.2 7.5, D-U7(bin zip shim)로 plan r2 |
+| T2 | 구현 완료, Tester 대기 | codex bridge dispatch db4b28d4: scratch 31→34/34, tool-access·routing 306→315/315, 문서 검사 74/74, role-policy 52, 생성물 155/155, protected 28/28. host 관련 400/400 | | | M2: G2r-bin Codex·Claude loopback 통과(호스트 변경 0) → env.maven 기준 문구 유지 |
 
 ## 작성자 판단
 

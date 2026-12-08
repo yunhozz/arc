@@ -274,6 +274,37 @@ test('maven shim mirrors apache-maven dists without ok marker', async t => {
   assert.deepEqual(await fs.readdir(path.dirname(link)), [dist]);
 });
 
+test('maven bin shim links the exact regular zip without changing the host tree', async t => {
+  const {scratch, hostPaths: {m2}, prepare} = await shimFixture(t);
+  const dist = 'apache-maven-3.10.2', name = dist + '-bin';
+  const extracted = await wrapperDist(m2, name, 'valid', dist, false);
+  await fs.mkdir(path.join(extracted, 'bin'));
+  await fs.writeFile(path.join(extracted, 'bin/mvn'), '');
+  const zip = path.join(path.dirname(extracted), name + '.zip');
+  await fs.writeFile(zip, 'zip fixture');
+  const before = await hostDigest(m2);
+  const relative = path.join('cache/maven/wrapper/dists', name, 'valid');
+  assert.deepEqual(await prepare(['maven']), {
+    created: [path.join(relative, dist), path.join(relative, name + '.zip')],
+  });
+  assert.equal(await fs.readlink(path.join(scratch, relative, name + '.zip')), await fs.realpath(zip));
+  assert.equal(await hostDigest(m2), before);
+});
+
+test('maven bin shim skips a zip symlink, directory, or wrong name', async t => {
+  const {hostPaths: {m2}, prepare} = await shimFixture(t);
+  const dist = 'apache-maven-3.10.2', name = dist + '-bin';
+  const hashes = ['directory', 'symlink', 'wrongname'];
+  const [directory, symlink, wrongName] = await Promise.all(hashes.map(hash => wrapperDist(m2, name, hash, dist, false)));
+  const wrongZip = path.join(path.dirname(wrongName), 'other.zip');
+  await fs.writeFile(wrongZip, '');
+  await fs.mkdir(path.join(path.dirname(directory), name + '.zip'));
+  await fs.symlink(wrongZip, path.join(path.dirname(symlink), name + '.zip'));
+  assert.deepEqual(await prepare(['maven']), {
+    created: hashes.map(hash => path.join('cache/maven/wrapper/dists', name, hash, dist)),
+  });
+});
+
 test('cargo shim links registry and git when real directories', async t => {
   for (const linkedRegistry of [false, true]) {
     const {scratch, hostPaths, prepare} = await shimFixture(t);
@@ -349,15 +380,22 @@ test('maven bin and only-script coexist', async t => {
 });
 
 test('maven shims share cap 64', async t => {
-  const {hostPaths, prepare} = await shimFixture(t);
-  for (let index = 0; index < 40; index++) {
-    await wrapperDist(hostPaths.m2, `${mavenName}-bin`, `h${index}`, mavenName, false);
-    await onlyScript(hostPaths.m2, `h${index}`);
+  const {scratch, hostPaths, prepare} = await shimFixture(t);
+  const bin = `${mavenName}-bin`;
+  const hashes = Array.from({length: 40}, (_, index) => String(index).padStart(2, '0'));
+  for (const hash of hashes) {
+    const dist = await wrapperDist(hostPaths.m2, bin, hash, mavenName, false);
+    await fs.writeFile(path.join(path.dirname(dist), bin + '.zip'), '');
+    await onlyScript(hostPaths.m2, hash);
   }
   const {created} = await prepare(['maven']);
   assert.equal(created.length, 64);
-  assert.ok(created.some(filename => filename.startsWith(`${mavenRelative}${mavenName}-bin/`)));
-  assert.ok(created.some(filename => filename.startsWith(`${mavenRelative}${mavenName}/`)));
+  const zip = path.join(mavenRelative, bin, '00', bin + '.zip');
+  assert.ok(created.includes(zip));
+  assert.ok((await fs.lstat(path.join(scratch, zip))).isSymbolicLink());
+  const links = (await fs.readdir(path.join(scratch, mavenRelative), {recursive: true, withFileTypes: true}))
+    .filter(entry => entry.isSymbolicLink());
+  assert.equal(links.length, 64);
 });
 
 test('corepack shim links versions and copies lastKnownGood', async t => {

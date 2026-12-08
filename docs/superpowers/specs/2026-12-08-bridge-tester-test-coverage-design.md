@@ -1,6 +1,6 @@
 # bridge Tester 테스트 범위 보완 spec (Maven·Kotlin·Go·.NET·Deno·pnpm·Poetry·uv)
 
-- 상태: v0.1 승인(사용자, 2026-12-08)
+- 상태: v0.2 승인(사용자, 2026-12-08, 측정 결과 반영과 bin wrapper zip shim). v0.1 승인(사용자, 2026-12-08)
 - workflow: Orchestrator가 `init` 때 정한다
 - 대상: `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/bridge-toolchain-access`, base `84ce7ddf25a0f898b9f756fa3af224386f4a49f3`(`2026-12-08-cooperative-task-document-paths` 작업이 먼저 커밋되면 그 HEAD)
 - 경로·깊이·위험: Architectural(A2: 런타임이 검사하는 `envPresets` 허용값과 gate 계약), Architectural plan, high
@@ -138,7 +138,12 @@
   - 동작
     - 실제 디렉터리 `<S>/cache/maven/wrapper/dists/<name>/`를 만든다.
     - 그 안에 `<hash>` → 호스트 `<hash>` realpath symlink를 만든다.
-  - 근거(가설): only-script `mvnw`는 `MAVEN_HOME=$MAVEN_USER_HOME/wrapper/dists/<name>/<hash>`가 디렉터리인지만 보고(`-d`) `$MAVEN_HOME/bin/mvn`을 실행한다. G2r로 확정한다.
+  - 근거: only-script `mvnw`는 `MAVEN_HOME=$MAVEN_USER_HOME/wrapper/dists/<name>/<hash>`가 디렉터리인지만 보고(`-d`) `$MAVEN_HOME/bin/mvn`을 실행한다. (v0.2) G2r에서 Codex·Claude 모두 통과로 확정했다.
+- (v0.2, D-U7) bin 배치의 zip 연결:
+  - 조건: 기존 `-bin` 배치에서 배포판 디렉터리 symlink를 만든 `<hash>` 안에 `<name>.zip`(예: `apache-maven-3.10.2-bin.zip`)이 있고, 그 realpath가 같은 호스트 경로 아래의 일반 파일이다.
+  - 동작: `<S>/cache/maven/wrapper/dists/<name>/<hash>/<name>.zip` → 호스트 realpath symlink를 만든다. 내용을 읽거나 복사하지 않는다. preset 64개 상한에 함께 센다.
+  - 근거: bin 타입 wrapper(maven-wrapper jar 3.3.4)는 압축 해제된 배포판이 있어도 zip 파일이 없으면 다운로드를 시도한다. G2r-bin이 Codex·Claude 모두 `UnknownHostException: repo.maven.apache.org`로 실패했고, scratch에 zip symlink를 손으로 더한 Codex 실행은 통과했다(7.5).
+  - symlink·디렉터리·다른 이름의 zip은 건너뛴다. 호스트에는 쓰지 않는다.
 
 **pnpm (corepack)**
 - `<corepack>`이 있으면 다음을 만든다.
@@ -164,6 +169,11 @@
   - loopback 성공, null 실패 → 해당 preset을 `'loopback'`으로 추가한다.
   - 둘 다 성공 → 추가하지 않는다.
 - 검증 단계는 network를 자동으로 올리지 않는다(이전 spec J7 유지). 제안(`toolAccessSuggestion`)만 올린다.
+- (v0.2) 판정 해석: 측정 샘플에는 loopback 테스트가 들어 있어 null에서는 모든 스택의 그 테스트가 실패한다. 그래서 "null 실패"는 **툴체인 자체**(빌드·테스트 러너)가 실패한 경우만 센다. 샘플의 loopback 테스트만 실패하고 일반 테스트가 통과하면 그 preset에는 추가하지 않는다. loopback이 필요한 프로젝트 테스트는 기존처럼 `network:'loopback'`을 명시한다.
+- (v0.2) 결과(7.5): `TOOL_ENV_PRESET_NETWORK = {gradle:'loopback', dotnet:'loopback'}`.
+  - dotnet: vstest 러너가 loopback 소켓으로 testhost와 통신해, null에서는 테스트 실행 전에 `Test Run Aborted`(SocketException)로 끝난다.
+  - gradle: 기존 값 유지(Kotlin 빌드도 null에서 `SocketException: Operation not permitted`).
+  - maven·go·deno·pnpm·poetry·uv: null에서 샘플 loopback 테스트만 실패하고 일반 테스트는 통과해 추가하지 않는다.
 
 ### 4.5 FORBIDDEN 보강
 **지적 3: 옮긴 호스트 경로**
@@ -209,6 +219,15 @@
 | `env.poetry` | "the project virtualenv must already exist on the host (poetry install is host-only), as in-project .venv or in the default host virtualenvs directory created from the same project path; host poetry config is not read; keyring is disabled; measured on macOS only" |
 | `env.uv` | "the project environment must already be synced on the host (uv sync is host-only); offline and frozen" (G11에서 `--no-sync`만 성공하면 "; run with uv run --no-sync") |
 | `env.gradle` | 기존 문구의 "(…; Kotlin builds unmeasured, G1b)"를 G1b-K 성공 시 "(…; Kotlin JVM plugin builds measured, G1b-K)", 실패 시 "(…; Kotlin Gradle plugin builds fail, G1b-K)"로 바꾼다. 성공·실패 어느 쪽이든 gate 값 conditional은 유지 |
+
+- (v0.2) 확정 문구(7.5 결과). 위 표의 성공 시 기준 문구를 쓰되 다음을 확정한다.
+  - `env.maven`: 기준 문구 그대로. 단 T2 뒤 G2r-bin 재측정(plan M2)이 실패하면 끝에 "; bin-type mvnw unsupported (use mvn or only-script mvnw)"를 붙인다.
+  - `env.dotnet`: 기준 문구 + "; needs network loopback (the vstest runner talks to the test host over loopback)".
+  - `env.deno`: G7a 성공 문구.
+  - `env.uv`: 기준 문구(`uv run`이 통과해 `--no-sync` 문구는 붙이지 않는다).
+  - `env.gradle`: G1b-K 성공 문구 "(…; Kotlin JVM plugin builds measured, G1b-K)".
+  - `env.go`, `env.pnpm`, `env.poetry`: 기준 문구 그대로.
+  - 모든 새 키의 Codex·Claude gate는 `conditional`이다.
 
 ### 4.7 제안 marker (`TOOL_ENV_PRESET_MARKERS`)
 - 추가:
@@ -394,9 +413,33 @@ uv init --package --name arcg11 . && uv add --dev pytest
 uv sync && uv run pytest
 ```
 
+- (v0.2) 측정 중 위 블록을 다음처럼 보정했다. 측정 대상과 판정 기준은 바꾸지 않았다.
+  - G1b-K: `gradle wrapper`는 settings 파일이 있어야 실행되므로 `settings.gradle.kts`·`build.gradle.kts`를 먼저 쓰고 wrapper를 만들었다. `kotlin { jvmToolchain(17) }`를 더했다.
+  - G10: Poetry 2.5가 Python 제약 없이 pytest 9.2를 풀지 못해 `[tool.poetry.dependencies] python = ">=3.10"`을 더하고 `poetry install --no-root`로 설치했다.
+  - G9: O4 결과 pnpm이 corepack shim이라 `packageManager: "pnpm@12.26.0"`을 넣었다.
+
 ### 7.4 측정 결과 기록
 - 측정이 끝나면 Orchestrator가 이 spec에 "7.5 측정 결과" 표(ID, 결과, codex/claude gate, 조건 문구 요지, 4.4 network 결과)를 추가하는 개정을 만들고 승인을 받는다.
 - 형식은 이전 spec 7.1과 같다.
+
+### 7.5 측정 결과 (v0.2)
+- 날짜 2026-12-08. CLI: Codex 0.174.0, Claude 2.1.337. 툴체인: Maven 3.10.2(wrapper 3.3.4, JUnit 5.14.5, surefire 3.6.1), Java 17.0.19, Gradle 9.7.1 + Kotlin 2.5.0, Go 1.27.4(go-cmp latest), .NET SDK 11.0.100(xunit 템플릿), Deno 2.9.8(@std/assert 1.0.19), pnpm 12.26.0(corepack 0.34.7, O4: corepack shim), Node 22.21.0, Poetry 2.5.2(pytest 9.2.0), uv 0.13.13.
+- 하네스: T1 커밋 `a65a2b0a`의 `buildToolContext`·`buildCodexArgs`·`buildClaudeArgs`·`prepareToolchainScratch`. 측정 루트 `/private/tmp/arc-measure-20261208`. Claude는 `claude -p --model haiku`로 명령 하나를 실행했다.
+- 호스트 무변경: 56회 실행 모두 대상 디렉터리 `snap` 차이 0건.
+
+| ID | 결과(loopback) | codex | claude | 조건 문구 요지 | 4.4 null 결과 |
+|---|---|---|---|---|---|
+| G2r | `mvn -o`·only-script `mvnw` 통과(테스트 2). bin `mvnw`는 zip 부재로 다운로드 시도 실패, zip symlink 수동 추가 시 통과 | conditional | conditional | 기준 문구(4.6 v0.2, D-U7 zip shim 전제. M2 재측정) | 샘플 loopback 테스트만 실패 → 추가 안 함 |
+| G1b-K | `gradlew test --offline` daemon·no-daemon 모두 BUILD SUCCESSFUL | conditional(기존) | conditional(기존) | "Kotlin JVM plugin builds measured, G1b-K" | 빌드 자체 실패(SocketException) → gradle loopback 유지 |
+| G3 | `go test ./...` 통과(테스트 2) | conditional | conditional | 기준 문구 | 샘플 loopback 테스트만 실패 → 추가 안 함 |
+| G5 | `dotnet test --no-restore` 통과(테스트 2) | conditional | conditional | 기준 문구 + needs network loopback | vstest 러너 중단(Test Run Aborted) → dotnet loopback 추가 |
+| G7a | `deno test --cached-only` 통과(호스트 DENO_DIR) | conditional | conditional | G7a 문구 | 샘플 loopback 테스트만 실패 → 추가 안 함 |
+| G7b | vendor 프로젝트도 통과 | (G7a로 판정) | (G7a로 판정) | – | 같음 |
+| G9 | `pnpm test` 통과(corepack offline) | conditional | conditional | 기준 문구 | 샘플 loopback 테스트만 실패 → 추가 안 함 |
+| G10 | 기본 virtualenvs·in-project `.venv` 모두 `poetry run pytest` 통과 | conditional | conditional | 기준 문구 | 샘플 loopback 테스트만 실패 → 추가 안 함 |
+| G11 | `uv run pytest`·`uv run --no-sync pytest` 모두 통과 | conditional | conditional | 기준 문구 | 샘플 loopback 테스트만 실패 → 추가 안 함 |
+
+- Claude 실행 1건(G1b-K no-daemon loopback)에서 모델이 종료 코드 출력을 위해 `; echo EXIT_CODE=$?`를 덧붙였다. 측정 명령 자체는 바뀌지 않았다.
 
 ## 8. 수용 기준
 1. `REQUESTABLE_ENV_PRESETS`가 4.1 순서다. 새 preset과 변경된 `deno` env가 4.1 표와 같다. 모든 requestable preset을 한 번에 렌더링해도 키 충돌이 없다(`daemon-off`+`gradle` 포함).
@@ -474,6 +517,7 @@ uv sync && uv run pytest
 | D-U3 | held·미측정 override (B-D2) | A: 두지 않음 | B 위험 수락 허용: "측정하지 않은 것을 동작한다고 쓰지 않음" 원칙과 충돌 | 2.2, 7.1 |
 | D-U4 | host 전용 테스트 (B-D4) | A: Orchestrator host 검증 유지 | B native Tester 대체: 사용자 역할 플랫폼 config를 우회. C docker socket 부여: 사실상 host root이고 자격 증명 노출 | 2.2 |
 | D-U5 | 플랫폼 | Codex·Claude | Grok·Gemini 포함: 측정 수단과 범위 밖 | 머리말 |
+| D-U7 | bin 타입 mvnw (측정 후, v0.2) | maven shim이 bin 배포판 zip도 symlink(4.3) | 조건 문구 "bin-type mvnw unsupported"로만 기록: 흔한 기본 wrapper 형식을 막음 | 4.3, 4.6, 7.5, plan T2·M2 |
 | D-U6 | 문서 구성 | spec·plan 2쌍, cooperative spec 먼저 | 하나로 합침: 공유 계약이 없고 측정 대기에 묶임 | 머리말 |
 
 ### 13.2 작성자 판단
@@ -501,3 +545,4 @@ uv sync && uv run pytest
 
 ## 개정 이력
 - v0.1 (2026-12-08): Architect 첫 초안.
+- v0.2 (2026-12-08): 측정 결과 반영(7.5), 4.4 판정 해석과 결과(dotnet loopback), 4.6 확정 문구, 7.3 블록 보정 기록, D-U7(bin 배포판 zip shim, 4.3).

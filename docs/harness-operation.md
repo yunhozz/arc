@@ -417,7 +417,7 @@ When you use the optional `prepare-dispatch` key `toolAccess`, pass all six keys
 | `unixSockets` | — | Registered IDs (currently 0) | Registered IDs (currently 0) |
 | `paths` | — | Registered IDs (currently 0) | Registered IDs (currently 0) |
 | `services` | — | `[]` | `browser-cdp`, `browser-playwright-chromium`, `browser-playwright-firefox`, `browser-playwright-webkit` |
-| `envPresets` | — | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `polling` | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `polling` |
+| `envPresets` | — | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `pnpm`, `poetry`, `polling`, `uv` | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `pnpm`, `poetry`, `polling`, `uv` |
 
 A domain must be a lowercase ASCII name with at least one dot. The total length is at most 253 characters and each label at most 63, and the top-level label is 2–63 letters or a valid `xn--` name. Wildcards, IP literals, `localhost` and its subdomains, names ending in `.local`, `.internal` or `.home.arpa`, schemes, ports, paths, trailing dots, uppercase letters and whitespace are refused.
 
@@ -429,9 +429,23 @@ Both `prepare-dispatch` and `resume` count non-terminal native and bridge dispat
 
 #### Toolchain preset suggestions
 
-When `prepare-dispatch` allows a bridge Implementer or Tester dispatch, it checks immediate filenames in the worktree root and current working directory. Markers such as `gradlew`, `pom.xml`, `go.mod`, `Cargo.toml`, `*.csproj`, `Gemfile` and `deno.json` identify presets. `toolAccessSuggestion.missingEnvPresets` lists presets absent from the current grant whose gates are `pass` or `conditional`. `unavailable` lists the other missing presets with their gate values. If there is a suggestion but no preset can be added, its `toolAccess` is `null`.
+When `prepare-dispatch` allows a bridge Implementer or Tester dispatch, it checks immediate filenames in the worktree root and current working directory. Markers such as `gradlew`, `pom.xml`, `go.mod`, `Cargo.toml`, `*.csproj`, `Gemfile`, `deno.json`, `pnpm-lock.yaml`, `poetry.lock` and `uv.lock` identify presets. `toolAccessSuggestion.missingEnvPresets` lists presets absent from the current grant whose gates are `pass` or `conditional`. `unavailable` lists the other missing presets with their gate values. If there is a suggestion but no preset can be added, its `toolAccess` is `null`.
 
-The suggestion is advisory. To use it, send the entire non-null `toolAccessSuggestion.toolAccess` as explicit `toolAccess` in a new `prepare-dispatch` call. An explicit request replaces the Tester default. When adding `gradle` to a grant with `network: null`, the suggestion includes `loopback`. Follow the execution conditions returned in `toolAccess.conditions` for the actual grant.
+The suggestion is advisory. To use it, send the entire non-null `toolAccessSuggestion.toolAccess` as explicit `toolAccess` in a new `prepare-dispatch` call. An explicit request replaces the Tester default. When adding `gradle` or `dotnet` to a grant with `network: null`, the suggestion includes `loopback`. Follow the execution conditions returned in `toolAccess.conditions` for the actual grant.
+
+When a preset uses an optional host cache, ARC checks the environment override first and then the applicable default below. If the path is absent, ARC skips its scratch link. If it exists and fails host path checks, the dispatch is held with `permission_scope_unverified`. These paths do not register IDs for `toolAccess.paths`.
+
+| Host path ID | Environment override | Default |
+|---|---|---|
+| `corepack` | `COREPACK_HOME` | `~/.cache/node/corepack` |
+| `poetry-venvs` | `POETRY_VIRTUALENVS_PATH` | macOS `~/Library/Caches/pypoetry/virtualenvs`, Linux `~/.cache/pypoetry/virtualenvs` |
+| `deno` | `DENO_DIR` | macOS `~/Library/Caches/deno`, Linux `~/.cache/deno` |
+
+The cache measurements are scoped to “measured on macOS only”. The listed Linux defaults are unmeasured.
+
+ARC also protects configuration under the resolved `GRADLE_USER_HOME` and `CARGO_HOME`. It blocks writes to Gradle's `gradle.properties`, `init.d`, `init.gradle` and `init.gradle.kts`, and Cargo's `credentials.toml`, `credentials`, `config.toml` and `bin`. In `domains` mode it also denies external reads of Gradle's `gradle.properties` and both Cargo credentials files.
+
+Docker-based tests and other host-only checks are run by the Orchestrator on the host within existing permissions.
 
 #### User-level CLI permissions (U4)
 
@@ -461,13 +475,16 @@ Values follow `TOOL_ACCESS_GATES`. The common Gemini evidence is GG1, and the co
 | `env.ci` | pass | pass | held | unmeasured | SX3·SC2. Env delivery confirmed |
 | `env.daemon-off` | pass | pass | held | unmeasured | SX3·SC2. Env delivery confirmed |
 | `env.polling` | pass | pass | held | unmeasured | SX3·SC2. B9 confirmed watcher limits |
-| `env.gradle` | conditional | conditional | held | unmeasured | AC2·G1·G1b·G1c. `host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)` |
-| `env.maven` | held | held | held | unmeasured | G2. `held` (measurement result). `not verified: measurement host Maven cache incomplete; mvnw only-script layout not mirrored` |
-| `env.go` | held | held | held | unmeasured | G3. `held` (measurement result). `toolchain not installed` |
+| `env.gradle` | conditional | conditional | held | unmeasured | AC2·G1·G1b·G1c·G1b-K. `host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin JVM plugin builds measured, G1b-K)` |
+| `env.maven` | conditional | conditional | held | unmeasured | G2r. `host caches must be pre-warmed (dependencies and plugins in the host ~/.m2/repository; wrapper distributions extracted under ~/.m2/wrapper/dists in bin or only-script layout); Maven 3.9+ (maven.repo.local.tail); run with -o; host settings.xml, settings-security.xml and .mavenrc are not applied` |
+| `env.go` | conditional | conditional | held | unmeasured | G3. `all modules must already be in the host module cache with a complete go.sum; GOPROXY=off, -mod=readonly and GOTOOLCHAIN=local are set` |
 | `env.cargo` | conditional | conditional | held | unmeasured | G4. `crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied` |
-| `env.dotnet` | held | held | held | unmeasured | G5. `held` (measurement result). `toolchain not installed` |
+| `env.dotnet` | conditional | conditional | held | unmeasured | G5. `packages must already be restored on the host; run with --no-restore; host NuGet.Config is not applied; needs network loopback (the vstest runner talks to the test host over loopback)` |
 | `env.bundler` | conditional | conditional | held | unmeasured | G6. `gems must already be installed on the host (bundle install is host-only)` |
-| `env.deno` | held | held | held | unmeasured | G7. `held` (measurement result). `toolchain not installed` |
+| `env.deno` | conditional | conditional | held | unmeasured | G7a. `dependencies must already be cached in the host DENO_DIR or vendored; run with --cached-only; measured on macOS only` |
+| `env.pnpm` | conditional | conditional | held | unmeasured | G9. `node_modules must already be installed on the host (pnpm install is host-only); corepack runs offline from the host corepack cache; host pnpm rc is not applied` |
+| `env.poetry` | conditional | conditional | held | unmeasured | G10. `the project virtualenv must already exist on the host (poetry install is host-only), as in-project .venv or in the default host virtualenvs directory created from the same project path; host poetry config is not read; keyring is disabled; measured on macOS only` |
+| `env.uv` | conditional | conditional | held | unmeasured | G11. `the project environment must already be synced on the host (uv sync is host-only); offline and frozen` |
 | `codexProfile` | — | conditional | — | — | B1·MI-1·MI-3. Read-only entries for the worktree's `.git` and `.codex` required |
 | `network.loopback` | pass | pass | held | unmeasured | SX1·SC1·B3·MI-1·MI-5 |
 | `unixSockets.scratch` | pass | pass | held | unmeasured | SX4·SC3·B5·MI-1 |

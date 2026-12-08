@@ -417,7 +417,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | `unixSockets` | — | 등록 ID(현재 0개) | 등록 ID(현재 0개) |
 | `paths` | — | 등록 ID(현재 0개) | 등록 ID(현재 0개) |
 | `services` | — | `[]` | `browser-cdp`, `browser-playwright-chromium`, `browser-playwright-firefox`, `browser-playwright-webkit` |
-| `envPresets` | — | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `polling` | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `polling` |
+| `envPresets` | — | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `pnpm`, `poetry`, `polling`, `uv` | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `pnpm`, `poetry`, `polling`, `uv` |
 
 도메인은 점이 하나 이상 있는 소문자 ASCII 이름이어야 합니다. 전체 길이는 최대 253자, 각 라벨은 최대 63자이며, 최상위 라벨은 2–63자의 영문자 또는 유효한 `xn--` 이름입니다. 와일드카드, IP 리터럴, `localhost`와 그 하위 도메인, `.local`·`.internal`·`.home.arpa`로 끝나는 이름, 스킴, 포트, 경로, 끝의 점, 대문자, 공백은 거부됩니다.
 
@@ -429,9 +429,23 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 
 #### 툴체인 preset 제안
 
-`prepare-dispatch`는 bridge Implementer 또는 Tester 배정을 허용할 때 worktree 루트와 현재 작업 디렉터리의 바로 아래 파일 이름을 확인합니다. `gradlew`, `pom.xml`, `go.mod`, `Cargo.toml`, `*.csproj`, `Gemfile`, `deno.json` 같은 이름이 있는 경우, 기존 부여에 없는 preset 중 게이트가 `pass` 또는 `conditional`인 항목을 `toolAccessSuggestion.missingEnvPresets`에, 나머지를 게이트 값과 함께 `unavailable`에 담습니다. 추가할 수 있는 preset이 없으면 제안의 `toolAccess` 값은 `null`입니다.
+`prepare-dispatch`는 bridge Implementer 또는 Tester 배정을 허용할 때 worktree 루트와 현재 작업 디렉터리의 바로 아래 파일 이름을 확인합니다. `gradlew`, `pom.xml`, `go.mod`, `Cargo.toml`, `*.csproj`, `Gemfile`, `deno.json`, `pnpm-lock.yaml`, `poetry.lock`, `uv.lock` 같은 이름이 있는 경우, 기존 부여에 없는 preset 중 게이트가 `pass` 또는 `conditional`인 항목을 `toolAccessSuggestion.missingEnvPresets`에, 나머지를 게이트 값과 함께 `unavailable`에 담습니다. 추가할 수 있는 preset이 없으면 제안의 `toolAccess` 값은 `null`입니다.
 
-제안은 참고용입니다. 채택하려면 `toolAccessSuggestion.toolAccess`가 `null`이 아닐 때 전체 객체를 새 `prepare-dispatch`에 명시 `toolAccess`로 전달하세요. 명시 요청은 Tester 기본 부여를 대체합니다. `gradle`을 추가할 때 기존 `network`가 `null`이면 제안에 `loopback`이 포함됩니다. 실제 실행 조건은 부여 결과의 `toolAccess.conditions`를 따릅니다.
+제안은 참고용입니다. 채택하려면 `toolAccessSuggestion.toolAccess`가 `null`이 아닐 때 전체 객체를 새 `prepare-dispatch`에 명시 `toolAccess`로 전달하세요. 명시 요청은 Tester 기본 부여를 대체합니다. `gradle` 또는 `dotnet`을 추가할 때 기존 `network`가 `null`이면 제안에 `loopback`이 포함됩니다. 실제 실행 조건은 부여 결과의 `toolAccess.conditions`를 따릅니다.
+
+선택 호스트 캐시를 사용하는 preset은 환경 변수로 지정한 경로를 먼저 확인하고, 그다음 아래의 플랫폼 기본 경로를 사용합니다. 경로가 없으면 scratch 연결을 건너뜁니다. 경로가 있지만 호스트 경로 검사에 실패하면 `permission_scope_unverified`로 배정을 보류합니다. 이 경로는 `toolAccess.paths`의 등록 ID로 사용할 수 없습니다.
+
+| 호스트 경로 ID | 우선 환경 변수 | 기본 경로 |
+|---|---|---|
+| `corepack` | `COREPACK_HOME` | `~/.cache/node/corepack` |
+| `poetry-venvs` | `POETRY_VIRTUALENVS_PATH` | macOS `~/Library/Caches/pypoetry/virtualenvs`, Linux `~/.cache/pypoetry/virtualenvs` |
+| `deno` | `DENO_DIR` | macOS `~/Library/Caches/deno`, Linux `~/.cache/deno` |
+
+캐시 측정 범위는 “measured on macOS only”입니다. 표의 Linux 기본 경로는 미측정입니다.
+
+ARC는 해석된 `GRADLE_USER_HOME`과 `CARGO_HOME` 아래의 설정도 보호합니다. Gradle의 `gradle.properties`, `init.d`, `init.gradle`, `init.gradle.kts`와 Cargo의 `credentials.toml`, `credentials`, `config.toml`, `bin`에 대한 쓰기를 차단합니다. `domains`에서는 Gradle의 `gradle.properties`와 Cargo 자격 증명 파일 두 개의 외부 읽기도 차단합니다.
+
+Docker 기반 테스트 등 호스트 전용 검사는 Orchestrator가 기존 권한 범위에서 호스트에서 수행합니다.
 
 #### 사용자 수준 CLI 권한 (U4)
 
@@ -461,13 +475,16 @@ Claude·Grok·Gemini의 사용자 sandbox 설정으로 추가한 권한은 인�
 | `env.ci` | pass | pass | held | unmeasured | SX3·SC2. env 전달 확인 |
 | `env.daemon-off` | pass | pass | held | unmeasured | SX3·SC2. env 전달 확인 |
 | `env.polling` | pass | pass | held | unmeasured | SX3·SC2. B9에서 감시 한계 확인 |
-| `env.gradle` | conditional | conditional | held | unmeasured | AC2·G1·G1b·G1c. `host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin builds unmeasured, G1b)` |
-| `env.maven` | held | held | held | unmeasured | G2. `held`(측정 결과). `not verified: measurement host Maven cache incomplete; mvnw only-script layout not mirrored` |
-| `env.go` | held | held | held | unmeasured | G3. `held`(측정 결과). `toolchain not installed` |
+| `env.gradle` | conditional | conditional | held | unmeasured | AC2·G1·G1b·G1c·G1b-K. `host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin JVM plugin builds measured, G1b-K)` |
+| `env.maven` | conditional | conditional | held | unmeasured | G2r. `host caches must be pre-warmed (dependencies and plugins in the host ~/.m2/repository; wrapper distributions extracted under ~/.m2/wrapper/dists in bin or only-script layout); Maven 3.9+ (maven.repo.local.tail); run with -o; host settings.xml, settings-security.xml and .mavenrc are not applied` |
+| `env.go` | conditional | conditional | held | unmeasured | G3. `all modules must already be in the host module cache with a complete go.sum; GOPROXY=off, -mod=readonly and GOTOOLCHAIN=local are set` |
 | `env.cargo` | conditional | conditional | held | unmeasured | G4. `crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied` |
-| `env.dotnet` | held | held | held | unmeasured | G5. `held`(측정 결과). `toolchain not installed` |
+| `env.dotnet` | conditional | conditional | held | unmeasured | G5. `packages must already be restored on the host; run with --no-restore; host NuGet.Config is not applied; needs network loopback (the vstest runner talks to the test host over loopback)` |
 | `env.bundler` | conditional | conditional | held | unmeasured | G6. `gems must already be installed on the host (bundle install is host-only)` |
-| `env.deno` | held | held | held | unmeasured | G7. `held`(측정 결과). `toolchain not installed` |
+| `env.deno` | conditional | conditional | held | unmeasured | G7a. `dependencies must already be cached in the host DENO_DIR or vendored; run with --cached-only; measured on macOS only` |
+| `env.pnpm` | conditional | conditional | held | unmeasured | G9. `node_modules must already be installed on the host (pnpm install is host-only); corepack runs offline from the host corepack cache; host pnpm rc is not applied` |
+| `env.poetry` | conditional | conditional | held | unmeasured | G10. `the project virtualenv must already exist on the host (poetry install is host-only), as in-project .venv or in the default host virtualenvs directory created from the same project path; host poetry config is not read; keyring is disabled; measured on macOS only` |
+| `env.uv` | conditional | conditional | held | unmeasured | G11. `the project environment must already be synced on the host (uv sync is host-only); offline and frozen` |
 | `codexProfile` | — | conditional | — | — | B1·MI-1·MI-3. worktree의 `.git`과 `.codex`에 대한 읽기 전용 항목 필요 |
 | `network.loopback` | pass | pass | held | unmeasured | SX1·SC1·B3·MI-1·MI-5 |
 | `unixSockets.scratch` | pass | pass | held | unmeasured | SX4·SC3·B5·MI-1 |
