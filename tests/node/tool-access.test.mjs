@@ -522,6 +522,36 @@ test('hostPathPreflight rejects each rule violation', async t => {
   });
 });
 
+test('hostPathPreflight validates both shim and environment host paths', async t => {
+  const {hostPathPreflight} = await toolAccess();
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-cargo-preflight-')));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const userHome = path.join(root, 'home');
+  const codex = path.join(root, 'cli');
+  const valid = path.join(userHome, '.cargo');
+  const cliChild = path.join(codex, 'cache');
+  const forbiddenChar = path.join(root, 'Cargo Cache');
+  const link = path.join(root, 'cargo-link');
+  for (const dir of [valid, cliChild, forbiddenChar]) await mkdir(dir, {recursive: true});
+  await symlink(valid, link, 'dir');
+  const context = {
+    grants: request({envPresets: ['cargo', 'gradle']}), userHome, homes: {codex}, worktree: root, io: {realpath, stat},
+  };
+  for (const [name, value] of [
+    ['user home', userHome],
+    ['CLI home descendant', cliChild],
+    ['forbidden character', forbiddenChar],
+    ['symlink', link],
+  ]) {
+    await t.test(name, async () => {
+      const env = {CARGO_HOME: value, GRADLE_USER_HOME: valid};
+      assert.equal(await hostPathPreflight({...context, env}), 'permission_scope_unverified');
+    });
+  }
+  assert.equal(await hostPathPreflight({...context, env: {GRADLE_USER_HOME: valid}}), null);
+  assert.equal(await hostPathPreflight({...context, env: {GRADLE_USER_HOME: cliChild}}), 'permission_scope_unverified');
+});
+
 test('buildToolContext exposes hostPaths and renders host tokens', async () => {
   const {buildToolContext} = await toolAccess();
   const result = buildToolContext({
@@ -701,6 +731,13 @@ test('suggestToolAccess from empty base raises network for gradle', async () => 
     markers: [gradleMarker], missingEnvPresets: ['gradle'],
     toolAccess: request({network: 'loopback', envPresets: ['gradle']}), unavailable: [],
   });
+});
+
+test('suggestToolAccess sorts marker paths in code-unit order', async () => {
+  const {suggestToolAccess} = await toolAccess();
+  const markers = [{path: 'build.gradle', envPreset: 'gradle'}, {path: 'Cargo.toml', envPreset: 'cargo'}];
+  const suggestion = suggestToolAccess({platform: 'codex', markers});
+  assert.deepEqual(suggestion.markers.map(({path}) => path), ['Cargo.toml', 'build.gradle']);
 });
 
 test('suggestToolAccess filters gated presets into unavailable', async () => {

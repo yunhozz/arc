@@ -1634,6 +1634,40 @@ test('supervisor rejects toolchain preset when host path violates rule', async t
   }
 });
 
+test('supervisor rejects cargo when its shim host path violates a rule', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const valid = path.join(f.base, 'cargo');
+  const cliChild = path.join(f.codexHome, 'cache');
+  const forbiddenChar = path.join(f.base, 'Cargo Cache');
+  const link = path.join(f.base, 'cargo-link');
+  for (const dir of [valid, cliChild, forbiddenChar]) await fs.mkdir(dir);
+  await fs.symlink(valid, link, 'dir');
+  const validEnv = {...f.env, CARGO_HOME: valid};
+  const context = f.context({env: validEnv});
+  const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: ['cargo']};
+  for (const [name, value] of [
+    ['user home', f.userHome],
+    ['CLI home descendant', cliChild],
+    ['forbidden character', forbiddenChar],
+    ['symlink', link],
+  ]) {
+    await t.test(name, async t => {
+      const {dispatchId} = await prepare(f, 'arc_tester', {context, extra: {toolAccess}});
+      const started = await run(f, dispatchId, 'cargo preflight test', {context, startSupervisor: startInProcess(f)});
+      assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+      const create = t.mock.fn(() => { throw Error('Unexpected scratch creation'); });
+      await runSupervisor({
+        codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome,
+        env: {...validEnv, CARGO_HOME: value}, scratchIo: {create},
+      });
+      const record = await recordOf(f, dispatchId);
+      assert.equal(record.state, 'failed');
+      assert.deepEqual(record.reasons, ['permission_scope_unverified']);
+      assert.equal(create.mock.callCount(), 0);
+    });
+  }
+});
+
 test('Claude fake child receives settings env and supervisor argsDigest matches run-dispatch', async t => {
   const f = await claudeSetup(t, {roles: {arc_tester: 'claude'}});
   const policy = policyWith(hostClaudeGates);

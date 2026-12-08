@@ -1673,6 +1673,31 @@ test('prepare holds toolchain preset when host path violates rule', async t => {
   });
 });
 
+test('prepare holds cargo when its shim host path violates a rule', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const cliChild = path.join(f.codexHome, 'cache');
+  const forbiddenChar = path.join(f.base, 'Cargo Cache');
+  const link = path.join(f.base, 'cargo-link');
+  for (const dir of [cliChild, forbiddenChar]) await fs.mkdir(dir);
+  await fs.symlink(forbiddenChar, link, 'dir');
+  for (const [name, value] of [
+    ['user home', f.userHome],
+    ['CLI home descendant', cliChild],
+    ['forbidden character', forbiddenChar],
+    ['symlink', link],
+  ]) {
+    await t.test(name, async () => {
+      const result = await prepare(f, request('arc_tester', {toolAccess: toolAccessRequest({envPresets: ['cargo']})}), {
+        context: f.context({env: {...f.env, CARGO_HOME: value}}),
+      });
+      assert.equal(result.decision, 'hold');
+      assert.deepEqual(codes(result), ['permission_scope_unverified']);
+    });
+  }
+  assert.equal(await leaseCount(f), 0);
+});
+
 test('bridge Tester gets the loopback default in task, final and baseline modes', async t => {
   const {DEFAULT_TESTER_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
   const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: {arc_tester: 'claude'}});

@@ -70,6 +70,7 @@ export const TOOL_HOST_PATHS = deepFreeze({
   cargo: {env: 'CARGO_HOME', default: '~/.cargo'},
   nuget: {env: 'NUGET_PACKAGES', default: '~/.nuget/packages'},
 });
+const SHIM_HOST_PATH_IDS = deepFreeze({gradle: ['gradle'], maven: ['m2'], cargo: ['cargo']});
 export const TOOL_ENV_PRESET_NETWORK = Object.freeze({gradle: 'loopback'});
 
 const dir = path => ({path, kind: 'dir'});
@@ -351,7 +352,7 @@ export function suggestToolAccess({platform, baseAccess, markers, policy}) {
     ? {...access, network, envPresets: [...access.envPresets, ...missingEnvPresets].sort()}
     : null;
   return {
-    markers: [...markers].sort((left, right) => left.path.localeCompare(right.path)),
+    markers: [...markers].sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0),
     missingEnvPresets, toolAccess, unavailable,
   };
 }
@@ -473,8 +474,12 @@ export function resolveHostPaths({env, userHome}) {
 }
 
 export async function hostPathPreflight({grants, userHome, homes, env, worktree, io}) {
-  const tokens = hostPathTokens(grants.envPresets ?? []);
-  if (tokens.length === 0) return null;
+  const presets = grants.envPresets ?? [];
+  const tokens = new Set(hostPathTokens(presets));
+  for (const [preset, ids] of Object.entries(SHIM_HOST_PATH_IDS)) {
+    if (presets.includes(preset)) for (const id of ids) tokens.add(id);
+  }
+  if (tokens.size === 0) return null;
   const hold = 'permission_scope_unverified';
   const hostPaths = resolveHostPaths({env, userHome});
   const cliHomes = Object.values(homes);
