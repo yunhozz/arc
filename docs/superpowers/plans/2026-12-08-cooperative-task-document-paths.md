@@ -389,6 +389,22 @@
 
 ---
 
+### Task F1: 최종 리뷰 follow-up (FR1, FR2; spec v0.5 D-U7)
+
+final Reviewer follow-up task다(`followUp: {findingIds: [FR1, FR2]}`, `requiredChecks: []`). 모든 plan task(T1–T4)가 커밋된 뒤 등록한다. 수용 조건은 같은 fingerprint의 final Reviewer 재검사로 두 finding이 닫히는 것이다.
+
+**Files:**
+- Modify: `lib/runtime/acceptance.mjs`(`dirtyOtherTask` 예외를 `taskDocumentPaths(state, taskId)`로), Generated `shared/skill/runtime/acceptance.mjs`
+- Modify: `tests/node/runtime-acceptance.test.mjs`(AC16 단위), 필요하면 `tests/node/runtime-git.integration.test.mjs`(AC16 통합)
+- Modify: `shared/skill/references/verification-common.md` :141 follow-up 경로 문장(AC17), `tests/node/fixtures/rule-pins.json` RP-1006
+- Modify (pin): `tests/node/runtime-versions.test.mjs` baselineHash, `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`, `tests/node/fixtures/instruction-contracts.json`(protected에 해당 파일이 있으면)
+
+- [x] **Step F1-1: RED** AC16 두 경우 테스트를 쓰고, 현재 코드에서 hold 기대 경우가 실패함을 확인한다.
+- [x] **Step F1-2: GREEN** `dirtyOtherTask` 예외를 좁힌다. 공유 문서 경로 테스트(T2의 `independent tasks sharing approved documents commit separately` 등)가 계속 통과하는지 확인한다.
+- [x] **Step F1-3: 문서** verification-common :141 문장을 4.2와 맞추고 RP-1006을 갱신한다.
+- [x] **Step F1-4: 공통 마무리** assets 재생성, 고정값 전체 재생성(`instruction-contracts.json` protected 포함), `node --test` 관련 파일, `ARC_RUN_GIT_INTEGRATION=1` 통합, `npm test` host 실행.
+- [ ] **Step F1-5: (Orchestrator)** resolution 기록 → final Reviewer 재검사 → 수용 → follow-up 커밋.
+
 ## 최종 검증 (모든 task 수용·커밋 뒤)
 
 **1. final-mode Tester (새로 배정 1회, 고정 HEAD)**
@@ -468,9 +484,14 @@
 | T3 | 구현 완료, Tester 대기 | codex bridge dispatch 848fcc11: assignment·cooperative 179, verification 91, workflow integration 30, 문서 211/212(실패 1건 sandbox 전용, host 통과), 생성물 104 통과. host: runtime-git.integration 27/27 | | | 4.10 지침·보류 문구, D-U6 status 판정 |
 | T3 | 커밋 | (위 행) | dispatch d6881865: 관련 586/586, integration 57/57, assets·manifest·role-policy 통과 | b0742487 (CLI) | |
 | T4 | 구현 완료, Tester 대기 | 최종 검증(host npm test)에서 T3 누락 발견: instruction-contracts.json protected의 evaluate.mjs 해시 미갱신. codex bridge dispatch 5029aeed: 관련 124/124, check:manifest 통과 | | | T3 Step 1b 고정값 재생성 보완. 승인 v1 아래 등록(v3 affectedTaskIds=T3) |
+| T4 | 커밋 | (위 행) | dispatch d127e8d0: 124/124, protected 28 일치, manifest 통과 | c1a43589 (CLI) | |
+| 최종 검증 1회 | 완료 | host npm test 4518 중 실패 3(PTY, base에도 실패), integration 60/60. final Tester(dispatch 60e26db5, sandbox): 실패 15건 모두 UNDICI-EHPA stderr로 host 통과, 환경 한계로 분류 | | | 첫 final Tester(436dcfaa)는 T4 결함 발견 뒤 취소 |
+| 최종 리뷰 1회 | findings | arc-routing-reviewer: blocking 없음, FR1(important), FR2(nit) | | | D-U7로 F1 follow-up |
+| F1 | 구현 완료, 재검사 대기 | codex bridge dispatch 6fd332bb: AC16 RED→GREEN, 관련 391, git integration 27, assets·layout·manifest·protected 통과 | | | |
 
 ## 개정 이력
 | Version | Approval time | Classification | Affected tasks | Reason |
 |---|---|---|---|---|
+| spec v0.5 / plan r4 | 2026-12-08 15:12 KST (사용자) | 최종 리뷰 수정(사용자 결정 D-U7) | F1 | FR1: dirtyOtherTask 예외를 task 자신의 승인 문서로 좁힘. FR2: follow-up 경로 지침 문구. T4(instruction-contracts 해시 보완)는 승인 v1 아래 등록 |
 | spec v0.4 / plan r3 | 2026-12-08 14:02 KST (사용자) | 실행 중 범위 추가(사용자 결정 D-U6) | T3 | 버전 전환 뒤 재검사로 status 완료 판정 통과(T2에서 발견). T2의 O10 통합 테스트는 현재 런타임대로 status hold를 단정하고 T3가 allow로 바꾼다 |
 | spec v0.3 / plan r2 | 2026-12-08 13:54 KST (사용자) | 실행 중 범위 추가(사용자 결정 D-U5) | T3 | 근본 원인 수정: CLI 커밋 경로 지침 명시와 보류 안내 문구 |

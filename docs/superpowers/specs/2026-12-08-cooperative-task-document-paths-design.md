@@ -1,6 +1,6 @@
 # cooperative task 승인 문서 경로 spec (등록 강제 + 공유 문서 경로 + 문서 제외 fingerprint)
 
-- 상태: v0.4 승인(사용자, 2026-12-08, 실행 중 개정). v0.3 승인(사용자, 2026-12-08, 실행 중 개정). v0.2 승인(사용자, 2026-12-08, plan과 함께). v0.1 승인(사용자, 2026-12-08)
+- 상태: v0.5 승인(사용자, 2026-12-08, 최종 리뷰 수정). v0.4 승인(사용자, 2026-12-08, 실행 중 개정). v0.3 승인(사용자, 2026-12-08, 실행 중 개정). v0.2 승인(사용자, 2026-12-08, plan과 함께). v0.1 승인(사용자, 2026-12-08)
 - workflow: Orchestrator가 `init` 때 정한다
 - 대상: `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/bridge-toolchain-access`, base `84ce7ddf25a0f898b9f756fa3af224386f4a49f3`
 - 경로·깊이·위험: Architectural(A2: 런타임이 검사하는 task 계약 조건), Architectural plan, high
@@ -88,7 +88,8 @@
 - 저장된 task는 다시 검사하지 않는다(J3).
 
 ### 4.3 다른 task 소유 판정 예외 (`acceptance.mjs:49`)
-- `dirtyOtherTask`가 staged 경로를 볼 때, 절대 경로가 `approvedDocumentPaths(state)`에 정확히 일치하는 경로는 다른 task 소유 판정에서 뺀다.
+- `dirtyOtherTask`가 staged 경로를 볼 때, 절대 경로가 수용 대상 task의 `taskDocumentPaths(state, taskId)`에 정확히 일치하는 경로는 다른 task 소유 판정에서 뺀다. (v0.5, D-U7) 이전 판(v0.1–v0.4)은 모든 승인 기록 문서의 합집합(`approvedDocumentPaths(state)`)을 뺐다. 그러면 문서 집합이 다른 나중 승인 아래의 task가 예전 승인 문서를 진행 기록이 아닌 내용으로 고쳐도, 그 문서가 자기 lineage 밖이라 4.5 progress-only 검사를 받지 않고 수용된다(최종 리뷰 FR1). 예외와 progress-only 검사 대상을 같은 집합으로 맞춘다.
+- final fingerprint의 승인 문서 제외(4.6)는 합집합 그대로다. 다른 승인 문서의 staged 변경은 이 판정으로 task 수용에서 hold되므로, final 제외가 그런 변경을 숨기지 않는다.
 - 그 밖의 경로 판정, 그리고 `waitingFor` 예외는 그대로다.
 - 다른 task의 진행 기록이 같은 파일에 섞여 stage되는 것은 의미 판단이다. 기존 `semanticLimit`(acceptance.mjs:15)에 따라 Orchestrator가 diff를 검사한다(J5).
 
@@ -214,6 +215,8 @@
 13. 전체 node 테스트와 `ARC_RUN_GIT_INTEGRATION=1` 통합 테스트가 통과한다.
 14. (v0.3) `handoff-common.md`에 4.10 지침(workflow 하나, CLI 커밋 경로 순서, 세 가지 금지, planning 커밋 문서 쌍)이 있다.
 15. (v0.3) CLI 밖에서 승인 문서가 바뀐 상태의 assignment 보류 사유가 4.10 문구와 정확히 같다. ruleId와 판정 조건은 이전과 같다.
+16. (v0.5) 승인 A(문서 {spec, plan1})의 미커밋 task와 승인 B(문서 {spec, plan2}, affectedTaskIds 지정)의 task가 있을 때, B task가 plan1에 진행 기록이 아닌 변경을 stage하면 수용이 hold다(다른 task 변경). B task가 자기 문서(spec, plan2)의 진행 기록만 stage하면 allow다.
+17. (v0.5) `verification-common.md`의 follow-up task 경로 문장이 4.2 등록 검사와 같다(모든 승인 spec·plan 경로). RP-1006 pin이 갱신된다.
 
 ## 7. 위험과 보완
 | ID | 위험 | 보완 |
@@ -286,6 +289,7 @@
 | D-U1 | 강제 방식 (C-D1) | A: 등록 시 hold + 공유 문서 경로 허용 + progress-only 상시 검사 | B 런타임 자동 덧붙임: Orchestrator가 attest한 계약과 저장 계약이 달라지고 staging 인지가 흐려짐. C 문서만: 같은 위반이 반복되고 독립 task hold가 남음 | 4.2–4.5 |
 | D-U2 | 진행 기록과 fingerprint (C-D2) | i: change fingerprint에서 승인 문서 바이트 제외 | ii 문서만(Tester 전 기록만 커밋): Tester 결과 같은 사후 기록이 task 커밋에 실리지 못해 목표가 일부만 달성됨 | 4.6, 4.7 |
 | D-U3 | 새 계산의 적용 범위 (N1) | B: 모든 workflow에 즉시 적용. scheme 필드·이관 없음 | A 새 workflow에만(scheme 필드): 저장 형식 변경과 두 계산 경로 유지 비용. C 저장 snapshot으로 재계산하는 이관: 가장 복잡함 | 4.8. 진행 중 workflow는 version-transition 뒤 문서 경로를 가진 task를 Tester 재검사(committed 포함). 문서에 "진행 중 workflow가 없을 때 갱신" 권장. 저장 형식 불변 |
+| D-U7 | 다른 task 소유 판정 예외 범위 (최종 리뷰 FR1, v0.5) | 수용 task 자신의 승인 문서(`taskDocumentPaths`) | 알려진 한계로 기록: 빈틈이 커밋 뒤에야 드러남 | 4.3, AC16, follow-up task |
 | D-U6 | 버전 전환 뒤 status 완료 판정 (실행 중, v0.4) | 현재 fingerprint Tester check로도 통과 | 문서 안내만(진행 중 workflow가 있을 때 설치 금지): 이미 진행 중인 workflow는 끝낼 수 없음 | 4.8, AC10, T3에 `evaluate.mjs` 변경 |
 | D-U5 | 근본 원인 수정 (실행 중, v0.3) | 지침 명시 + 보류 안내 문구 | 지침 명시만: 런타임 보류가 계속 해제 방법을 알려 주지 않음 | 4.10, T3 범위가 `assignment.mjs`와 생성물까지 늘어남 |
 | D-U4 | 문서 구성 | spec·plan 2쌍, 이 spec 먼저 | 하나로 합침: 공유 계약이 없고 다른 spec의 측정 대기에 묶임 | 머리말 |
@@ -310,6 +314,7 @@
 
 ## 개정 이력
 - v0.1 (2026-12-08): Architect 첫 초안. 사용자 승인.
+- v0.5 (2026-12-08): 최종 리뷰 수정(D-U7). 4.3 예외를 task 자신의 승인 문서로 좁힘, AC16·AC17 추가. follow-up task로 반영(FR1, FR2).
 - v0.4 (2026-12-08): 실행 중 개정(D-U6). 4.8 status 완료 판정 확장, 5절·AC10 갱신. 영향 task: T3.
 - v0.3 (2026-12-08): 실행 중 개정(D-U5). 4.10 추가, 5절·6절(AC14·AC15)·11절·13절 갱신. 영향 task: T3.
 - v0.2 (2026-12-08): Orchestrator 개정(plan 작성 중 확인 결과 반영). O1·O2 결과로 5절 표 갱신(assignment.mjs helper 위치, cooperative.mjs :83, rule-pins RP-1006, pin·manifest, 등록 fixture), AC8을 4.2 등록 hold에 맞게 해석 명확화. 계약 의미 변경 없음.

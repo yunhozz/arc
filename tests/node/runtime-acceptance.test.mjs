@@ -330,6 +330,39 @@ test('another task code path still holds with a shared plan',()=>{
  assertAcceptanceHold(accept(f),'Index includes another task changes');
 });
 
+test('acceptance exempts only documents approved for the current task',async t=>{
+ const f=sharedPlanFixture(),{state,request,gitEvidence}=f;
+ const [original]=state.records,[taskA,taskB]=state.tasks;
+ const [plan1]=original.data.documents;
+ const spec={...plan1,kind:'spec',path:'/workspace/spec.md',gitPath:'spec.md'};
+ const plan2={...plan1,path:'/workspace/plan2.md',gitPath:'plan2.md',approvalRef:'approval-b'};
+ original.data.documents.push(spec);
+ taskA.paths.push(spec.path);
+ state.records.push({...original,messageRef:'approval-b',data:{
+  approvalVersion:2,documentVersion:2,affectedTaskIds:[taskB.id],
+  documents:[{...spec,approvalRef:'approval-b'},plan2],
+ }});
+ state.revision=request.expectedRevision=2;
+ Object.assign(taskB,{approvalRef:'approval-b',approvalVersion:2,documentVersion:2});
+ taskB.paths.push(spec.path,plan2.path);
+
+ await t.test('another approval’s non-progress plan change holds',()=>{
+  const scenario=structuredClone(f);
+  scenario.gitEvidence.indexDocuments[0].progressOnly=false;
+  assertAcceptanceHold(accept(scenario),'Index includes another task changes');
+ });
+ await t.test('progress in the current approved spec and plan is allowed',()=>{
+  const scenario=structuredClone(f);
+  scenario.gitEvidence.stagedPaths=[spec.gitPath,plan2.gitPath];
+  scenario.gitEvidence.indexDocuments=[spec,plan2].map(({gitPath})=>({
+   gitPath,regular:true,stagedHash:V2P,headHash:V1,copyValid:true,progressOnly:true,
+  }));
+  const d=accept(scenario);
+  assert.equal(d.decision,'allow',d.reason);
+  assert.deepEqual(d.proposedTransition.acceptance.documentEvidence.map(d=>d.gitPath),['spec.md','plan2.md']);
+ });
+});
+
 test('acceptance checks staged approved documents without revisions',async t=>{
  for(const [key,reason] of [
   ['regular','Staged approved documents must be regular files'],
