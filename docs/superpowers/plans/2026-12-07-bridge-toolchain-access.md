@@ -730,11 +730,11 @@
 | T4 | 완료 | 188f101d | d8b9767a | 58140879 | |
 | T5 | 완료 | 188f101d | d8b9767a | 58140879 | |
 | M1 | 완료 | (Orchestrator) | – | 없음 | spec v0.2 개정 필요(C2: G1c, G8 키 목록) |
-| T6 | hold(M1) | | | | |
-| T7 | hold(M1 G8, C2) | | | | |
-| T8 | hold(T6, T7) | | | | |
-| final Tester | 대기 | – | | – | |
-| final Reviewer | 대기 | – | – | | |
+| T6 | 완료 | 6aa0b62d (T6+T7 묶음, 사용자 결정) | f961c5a1, 576c0c5a, 1d54b736 | 04967ada | |
+| T7 | 완료 | 6aa0b62d | 1d54b736 | 04967ada | Tester 지적(fail-open) 2회 수정 후 통과 |
+| T8 | 완료 | 792bc4e1 | 96b9601d | 468f7c6a | |
+| final Tester | 완료 | – | 309cac62 | 3966f58d | npm test pin·golden 4건은 사용자 실행으로 갱신. sandbox 전용 실패 15건은 호스트에서 통과. 호스트 재실행 실패 3건(TUI)은 base에서도 실패 |
+| final Reviewer | 완료(approve) | 14294693 (지적 1·2 수정) | – | (fix 커밋) | 지적 3(GRADLE_USER_HOME 변경 시 FORBIDDEN 범위)은 후속 |
 
 ## 작성자 판단
 
