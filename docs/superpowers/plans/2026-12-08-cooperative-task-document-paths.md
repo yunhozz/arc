@@ -466,6 +466,8 @@
 | T2 | 구현 완료, Tester 대기 | codex bridge dispatch 5e603a65: verification 91/91, O10 시나리오 통과. host: runtime-git.integration 27/27, runtime-workflow.integration 30/30 | | | O10 가능(최종 리뷰 재개). status 완료 판정은 v0.4 D-U6로 T3에서 수정 |
 | T2 | 커밋 | (위 행) | dispatch cbb22267: verification 91/91, integration 57/57 | b695be7e (CLI) | 개정 v0.3·v0.4 함께 커밋 |
 | T3 | 구현 완료, Tester 대기 | codex bridge dispatch 848fcc11: assignment·cooperative 179, verification 91, workflow integration 30, 문서 211/212(실패 1건 sandbox 전용, host 통과), 생성물 104 통과. host: runtime-git.integration 27/27 | | | 4.10 지침·보류 문구, D-U6 status 판정 |
+| T3 | 커밋 | (위 행) | dispatch d6881865: 관련 586/586, integration 57/57, assets·manifest·role-policy 통과 | b0742487 (CLI) | |
+| T4 | 구현 완료, Tester 대기 | 최종 검증(host npm test)에서 T3 누락 발견: instruction-contracts.json protected의 evaluate.mjs 해시 미갱신. codex bridge dispatch 5029aeed: 관련 124/124, check:manifest 통과 | | | T3 Step 1b 고정값 재생성 보완. 승인 v1 아래 등록(v3 affectedTaskIds=T3) |
 
 ## 개정 이력
 | Version | Approval time | Classification | Affected tasks | Reason |
