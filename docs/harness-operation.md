@@ -362,7 +362,7 @@ The Orchestrator requests only the access needed to verify that bridge dispatch 
 | ID | Category | Read / Implementer / Tester | Handling | Evidence |
 | --- | --- | --- | --- | --- |
 | C1 | Temporary files | – / ● / ● | M1 scratch. | SX3·SC0·SC2·MI-C |
-| C2 | Package and toolchain caches | – / ● / ● | M2 `caches` was confirmed for npm, Python and uv. On Codex and Claude, `gradle`, `cargo` and `bundler` are `conditional`. `maven`, `go`, `dotnet` and `deno` are `held` (measurement result). | B4·AC2·G1–G7 |
+| C2 | Package and toolchain caches | – / ● / ● | M2 `caches` was confirmed for npm, Python and uv. On Codex and Claude, `gradle`, `maven`, `go`, `cargo`, `dotnet`, `bundler`, `deno`, `pnpm`, `poetry` and `uv` are `conditional`. | B4·AC2·G1–G7·G1b-K·G2r·G9–G11 |
 | C3 | Dependency installs and remote fetch | – / ○ / – | M7 host only. | D-h |
 | C4 | Browsers and test runners | – / ○ / ● | M6 CDP. Playwright host connection succeeded and in-sandbox launch failed. MI-B measured the Chromium host service's isolation. Firefox and WebKit were outside the measurement scope. Cypress is M7. | SX4·SC3·MI-A (CDP), B10 (connection), B11 (launch), MI-B (Chromium isolation) |
 | C5 | Local TCP services | – / ○ / ● | M4 `loopback`. | SX1·SC1 |

@@ -1,6 +1,6 @@
 # bridge Tester 테스트 범위 보완 spec (Maven·Kotlin·Go·.NET·Deno·pnpm·Poetry·uv)
 
-- 상태: v0.2 승인(사용자, 2026-12-08, 측정 결과 반영과 bin wrapper zip shim). v0.1 승인(사용자, 2026-12-08)
+- 상태: v0.3 승인(사용자, 2026-12-08, 최종 리뷰 수정). v0.2 승인(사용자, 2026-12-08, 측정 결과 반영과 bin wrapper zip shim). v0.1 승인(사용자, 2026-12-08)
 - workflow: Orchestrator가 `init` 때 정한다
 - 대상: `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/bridge-toolchain-access`, base `84ce7ddf25a0f898b9f756fa3af224386f4a49f3`(`2026-12-08-cooperative-task-document-paths` 작업이 먼저 커밋되면 그 HEAD)
 - 경로·깊이·위험: Architectural(A2: 런타임이 검사하는 `envPresets` 허용값과 gate 계약), Architectural plan, high
@@ -181,6 +181,7 @@
 - 해석된 `<H:gradle>`·`<H:cargo>` 아래에 다음 항목을 더한다. 기존 `~` 항목과 해석 경로가 같으면 하나로 합친다(경로·kind 기준). 따라서 기본 호스트의 출력은 변경 전과 같다.
   - `externalReads`(쓰기 금지 + `domains` 읽기 거부): `<H:gradle>/gradle.properties`, `<H:cargo>/credentials.toml`, `<H:cargo>/credentials`
   - `write`만: `<H:gradle>/init.d`(dir), `<H:gradle>/init.gradle`, `<H:gradle>/init.gradle.kts`, `<H:cargo>/config.toml`, `<H:cargo>/bin`(dir)
+- (v0.3, D-U8) 해석값 정규화: `GRADLE_USER_HOME`·`CARGO_HOME`이 절대 경로이면 `path.resolve`로 정규화(끝 `/`, `.`, `..` 제거)한 경로를 `<H:gradle>`·`<H:cargo>`로 써서 위 항목을 더한다. 상대 경로는 계속 더하지 않는다. 정규화 결과가 기본값과 같으면 경로·kind 기준으로 합쳐지므로 기본 호스트 출력은 그대로다. 근거: Gradle·Cargo는 정규화된 경로로 자격 증명 파일을 읽으므로, 정규화하지 않으면 끝에 `/`가 붙은 값만으로 보호가 빠진다(최종 리뷰 F2). `hostPathPreflight`의 비정규 경로 hold(4.2)는 그대로다.
 
 **새 스택 자격 증명·설정**
 - `externalReads` 추가:
@@ -467,6 +468,9 @@ uv sync && uv run pytest
 10. 11절 문서 변경이 반영되어 있다. held이거나 측정하지 않은 항목은 "동작한다"고 쓰여 있지 않다.
 11. 전체 node 테스트가 통과한다.
 
+- (v0.3) AC12: `GRADLE_USER_HOME=/opt/gradle/`·`/g/../c` 같은 비정규 절대 경로에서 `resolveForbidden`이 정규화한 경로 아래 4.5 항목을 포함한다. 상대 경로는 항목을 더하지 않는다. 기본값과 같은 값(끝 `/` 포함)은 중복 항목을 만들지 않는다.
+- (v0.3) AC13: `docs/harness-operation.md`·`-ko.md`의 C2 행이 코드·gate 표·7.5와 같다(gradle·maven·go·cargo·dotnet·bundler·deno·pnpm·poetry·uv 모두 Codex·Claude `conditional`).
+
 ## 9. 위험과 보완
 | ID | 위험 | 보완 |
 |---|---|---|
@@ -517,6 +521,7 @@ uv sync && uv run pytest
 | D-U3 | held·미측정 override (B-D2) | A: 두지 않음 | B 위험 수락 허용: "측정하지 않은 것을 동작한다고 쓰지 않음" 원칙과 충돌 | 2.2, 7.1 |
 | D-U4 | host 전용 테스트 (B-D4) | A: Orchestrator host 검증 유지 | B native Tester 대체: 사용자 역할 플랫폼 config를 우회. C docker socket 부여: 사실상 host root이고 자격 증명 노출 | 2.2 |
 | D-U5 | 플랫폼 | Codex·Claude | Grok·Gemini 포함: 측정 수단과 범위 밖 | 머리말 |
+| D-U8 | 비정규 절대 경로의 옮긴 홈 보호 (최종 리뷰 F2, v0.3) | 정규화 후 보호 항목 추가(4.5) | 알려진 한계로 기록: 끝 `/`만으로 자격 증명 보호가 빠짐 | 4.5, AC12, follow-up task |
 | D-U7 | bin 타입 mvnw (측정 후, v0.2) | maven shim이 bin 배포판 zip도 symlink(4.3) | 조건 문구 "bin-type mvnw unsupported"로만 기록: 흔한 기본 wrapper 형식을 막음 | 4.3, 4.6, 7.5, plan T2·M2 |
 | D-U6 | 문서 구성 | spec·plan 2쌍, cooperative spec 먼저 | 하나로 합침: 공유 계약이 없고 측정 대기에 묶임 | 머리말 |
 
@@ -546,3 +551,4 @@ uv sync && uv run pytest
 ## 개정 이력
 - v0.1 (2026-12-08): Architect 첫 초안.
 - v0.2 (2026-12-08): 측정 결과 반영(7.5), 4.4 판정 해석과 결과(dotnet loopback), 4.6 확정 문구, 7.3 블록 보정 기록, D-U7(bin 배포판 zip shim, 4.3).
+- v0.3 (2026-12-08): 최종 리뷰 수정. D-U8(4.5 비정규 절대 경로 정규화), AC12·AC13(문서 C2 행). follow-up task로 반영(F1, F2).

@@ -362,7 +362,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | ID | 범주 | 읽기 / Implementer / Tester | 처리 | 증거 |
 | --- | --- | --- | --- | --- |
 | C1 | 임시 파일 | – / ● / ● | M1 scratch. | SX3·SC0·SC2·MI-C |
-| C2 | 패키지·툴체인 캐시 | – / ● / ● | M2 `caches`는 npm, Python, uv를 확인했습니다. Codex·Claude에서 `gradle`, `cargo`, `bundler`는 `conditional`이고, `maven`, `go`, `dotnet`, `deno`는 `held`(측정 결과)입니다. | B4·AC2·G1–G7 |
+| C2 | 패키지·툴체인 캐시 | – / ● / ● | M2 `caches`는 npm, Python, uv를 확인했습니다. Codex·Claude에서 `gradle`, `maven`, `go`, `cargo`, `dotnet`, `bundler`, `deno`, `pnpm`, `poetry`, `uv`는 모두 `conditional`입니다. | B4·AC2·G1–G7·G1b-K·G2r·G9–G11 |
 | C3 | 의존성 설치와 원격 fetch | – / ○ / – | M7 호스트 전용. | D-h |
 | C4 | 브라우저와 테스트 러너 | – / ○ / ● | M6 CDP. Playwright 호스트 연결은 성공했고 샌드박스 내 실행은 실패했습니다. MI-B는 Chromium 호스트 서비스의 격리를 측정했습니다. Firefox와 WebKit은 측정 범위 밖이었습니다. Cypress는 M7. | SX4·SC3·MI-A(CDP), B10(연결), B11(실행), MI-B(Chromium 격리) |
 | C5 | 로컬 TCP 서비스 | – / ○ / ● | M4 `loopback`. | SX1·SC1 |

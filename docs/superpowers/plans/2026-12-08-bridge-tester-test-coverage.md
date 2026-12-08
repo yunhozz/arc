@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. (ARC 적응: top-level task마다 새 Implementer(TDD) 1회와 새 Tester(task 모드) 1회를 배정한다. 측정 M은 Orchestrator가 host에서 실행하고 커밋하지 않는다. 모든 task를 수용·커밋한 뒤 Tester final 모드를 돌리고, 그다음 Reviewer가 전체 변경을 1회 검토한다.)
 
 - 작성: Planner(초안). 검토·확정: Orchestrator.
-- 상태: r2 승인(사용자, 2026-12-08, spec v0.2와 합본: T2에 bin 배포판 zip shim과 M2 재측정 추가). r1 승인(사용자, 2026-12-08). 깊이: Architectural. 위험: high.
+- 상태: r3 승인(사용자, 2026-12-08, 최종 리뷰 follow-up F1 추가). r2 승인(사용자, 2026-12-08, spec v0.2와 합본: T2에 bin 배포판 zip shim과 M2 재측정 추가). r1 승인(사용자, 2026-12-08). 깊이: Architectural. 위험: high.
 - approvalRef: (plan 승인 후 Orchestrator가 기록)
 
 **Goal:** Codex·Claude bridge Tester가 Maven(mvnw only-script 포함)·Kotlin·Go·.NET·Deno·pnpm·Poetry·uv 테스트를 실행하게 한다. 방식은 호스트에 예열된 캐시를 읽기 전용으로 재사용하는 것이다. 측정으로 확인한 것만 pass·conditional로 연다.
@@ -412,6 +412,22 @@
 
 ---
 
+### Task F1: 최종 리뷰 follow-up (BF1, BF2; spec v0.3)
+
+final Reviewer follow-up task다(`followUp: {findingIds: [BF1, BF2]}`, `requiredChecks: []`). T1·T2 커밋 뒤 등록한다. 수용 조건은 같은 fingerprint의 final Reviewer 재검사로 finding이 닫히는 것이다.
+
+**Files:**
+- Modify: `lib/runtime/tool-access.mjs` `resolveForbidden`(옮긴 홈 경로: 절대 경로 `path.resolve` 정규화), Generated `shared/skill/runtime/tool-access.mjs`
+- Modify: `tests/node/tool-access.test.mjs`(:825 단언을 "정규화한 경로로 추가"로, AC12)
+- Modify: `docs/harness-operation.md`, `docs/harness-operation-ko.md` C2 행(AC13)
+- Pin: `tests/node/runtime-versions.test.mjs` baselineHash, `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`, `tests/node/fixtures/instruction-contracts.json`(protected에 해당 파일이 있으면), `tests/node/fixtures/bridge-args-golden.json`(F1 때문에 diff가 생길 때만)
+
+- [x] **Step F1-1: RED** AC12: `/opt/gradle/`, `/g/../c`, `/opt/cargo/` 값에서 정규화 경로 아래 항목이 있고, 상대 경로는 없고, `~/.gradle/` 같은 기본값+`/`는 중복을 만들지 않는다.
+- [x] **Step F1-2: GREEN** 정규화 구현. 기본 호스트 출력 불변(bridge-args 골든 `--diff`에 기존 scouter 2건 외 차이 없음).
+- [x] **Step F1-3: 문서** C2 행 수정(AC13).
+- [x] **Step F1-4: 공통 마무리** 생성물·pin, 관련 테스트(`tool-access`, `role-bridge-args`, `bridge-args-golden`, `role-routing-dispatch`), 문서 검사.
+- [ ] **Step F1-5: (Orchestrator)** resolution 기록 → final Reviewer 재검사 → 수용 → follow-up 커밋.
+
 ## 최종 검증 (모든 task 수용·커밋 뒤)
 
 **1. final-mode Tester(새로 1회 배정, 실행 대상 worktree의 고정 HEAD)**
@@ -494,6 +510,9 @@
 | T1 | 커밋 | (위 행) | dispatch 286bb9b6: 528/531(ps 3 skip), 130/130, 지적 1건(낮음) → 979473e0 재검증: 528/531, 130/130, 지적 해소 | a65a2b0a (CLI) | |
 | M | 완료 | Orchestrator host 측정(/private/tmp/arc-measure-20261208): 56회, 호스트 변경 0건. loopback: G2r(mvn, only-script), G1b-K, G3, G5, G7a/b, G9, G10(기본·in-project), G11(기본·--no-sync) Codex·Claude 통과. G2r-bin 실패(zip 미연결) | | | spec v0.2 7.5, D-U7(bin zip shim)로 plan r2 |
 | T2 | 구현 완료, Tester 대기 | codex bridge dispatch db4b28d4: scratch 31→34/34, tool-access·routing 306→315/315, 문서 검사 74/74, role-policy 52, 생성물 155/155, protected 28/28. host 관련 400/400 | | | M2: G2r-bin Codex·Claude loopback 통과(호스트 변경 0) → env.maven 기준 문구 유지 |
+| T2 | 커밋 | (위 행) | dispatch 46c2d5c6: 관련·생성물 검사 통과 | ae15b326 (CLI) | |
+| 최종 검증 | final Reviewer unmet | final Tester 457cbc3c: contract 338, 관련 531(3 skip), UNDICI-EHPA 15건 sandbox 전용. host npm 4549(PTY 기존 3건 실패), integration 60/60 | | | final-review-1 unmet: BF1(C2 행), BF2(비정규 절대 경로 보호 누락) → spec v0.3·plan r3, follow-up F1 |
+| F1 | 구현 완료, Reviewer 재검사 대기 | codex bridge dispatch 562c71f1: RED 1 실패 → GREEN resolveForbidden 4/4, 관련 401/401, 생성물·pin 201/201, protected 28/28 | (requiredChecks 없음) | | BF1·BF2 수정. bridge-args 골든 diff는 기존 scouter 2건뿐 |
 
 ## 작성자 판단
 

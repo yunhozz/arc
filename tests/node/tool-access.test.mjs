@@ -811,6 +811,7 @@ test('resolveForbidden output unchanged for default host paths', async () => {
   const input = {worktree: '/repo', userHome: '/u', homes: {codex: '/codex', claude: '/claude'}};
   const defaults = resolveForbidden({...input, env: {}});
   assert.deepEqual(resolveForbidden({...input, env: {GRADLE_USER_HOME: '/u/.gradle', CARGO_HOME: '/u/.cargo'}}), defaults);
+  assert.deepEqual(resolveForbidden({...input, env: {GRADLE_USER_HOME: '/u/.gradle/', CARGO_HOME: '/u/.cargo/'}}), defaults);
   for (const key of ['write', 'readWhenExternal']) {
     const entries = defaults[key];
     assert.equal(new Set(entries.map(({path, kind}) => JSON.stringify([path, kind]))).size, entries.length);
@@ -818,13 +819,25 @@ test('resolveForbidden output unchanged for default host paths', async () => {
   }
 });
 
-test('resolveForbidden ignores invalid moved host paths', async () => {
+test('resolveForbidden normalizes absolute moved host paths', async () => {
+  const {resolveForbidden} = await toolAccess();
+  const input = {worktree: '/repo', userHome: '/u', homes: {}};
+  for (const [gradle, cargo, normalizedGradle] of [
+    ['/opt/gradle/', '/opt/cargo/', '/opt/gradle'],
+    ['/g/../c', '/opt/cargo/', '/c'],
+  ]) {
+    assert.deepEqual(
+      resolveForbidden({...input, env: {GRADLE_USER_HOME: gradle, CARGO_HOME: cargo}}),
+      resolveForbidden({...input, env: {GRADLE_USER_HOME: normalizedGradle, CARGO_HOME: '/opt/cargo'}}),
+    );
+  }
+});
+
+test('resolveForbidden ignores relative moved host paths', async () => {
   const {resolveForbidden} = await toolAccess();
   const input = {worktree: '/repo', userHome: '/u', homes: {}};
   const defaults = resolveForbidden({...input, env: {}});
-  for (const value of ['rel/g', '/g/../c', '/custom/']) {
-    assert.deepEqual(resolveForbidden({...input, env: {GRADLE_USER_HOME: value, CARGO_HOME: value}}), defaults);
-  }
+  assert.deepEqual(resolveForbidden({...input, env: {GRADLE_USER_HOME: 'rel/g', CARGO_HOME: 'rel/c'}}), defaults);
 });
 
 test('forbidden includes new stack credentials', async () => {
