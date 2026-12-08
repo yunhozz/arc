@@ -72,6 +72,21 @@ test('line parser joins split chunks, ignores non-JSON and flags lines over 1 Mi
   assert.equal(p3.overflow, true);
 });
 
+test('line parser discards empty chunks while buffering a split line', t => {
+  const concat = t.mock.method(Buffer, 'concat');
+  const seen = [];
+  const parser = createLineParser(value => seen.push(value));
+  const empty = Buffer.alloc(0);
+
+  parser.push(Buffer.from('{"a":'));
+  for (let i = 0; i < 10; i++) parser.push(empty);
+  parser.push(Buffer.from('1}\n'));
+
+  assert.deepEqual(seen, [{a: 1}]);
+  const emptyParts = concat.mock.calls.flatMap(call => call.arguments[0]).filter(part => part.length === 0);
+  assert.equal(emptyParts.length, 0, 'empty chunks must not be retained for line assembly');
+});
+
 test('Claude init/result normalize from fixtures; eventRecord drops result text', async () => {
   const [init] = await fixtureLines('claude-init.jsonl'), [result] = await fixtureLines('claude-result.jsonl');
   const n = normalizeClaudeStreamEvent(init);
