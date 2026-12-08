@@ -293,3 +293,112 @@ test('follow-up commit prepare compares finalFingerprint and reconcile uses the 
  assert.equal(d.decision,'allow',d.reason);
  assert.equal(d.proposedTransition.commit.fingerprint,f.evidence.changes.tasks.FU1);
 });
+
+function sharedPlanFixture(){
+ const f=fixture(),{state,request,evidence,gitEvidence}=f;
+ const plan={kind:'plan',path:'/workspace/plan.md',gitPath:'plan.md',commit:oid('e'),contentHash:V1,approvalRef:'approved'};
+ state.records[0].data.documents=[plan];
+ state.tasks[0].paths.push(plan.path);
+ state.tasks.push({...state.tasks[0],id:'T3',paths:['/workspace/code3.mjs',plan.path]});
+ state.intents.push({requestId:'assign:T1',taskId:'T1',operation:'assign-agent',status:'succeeded'});
+ state.checks[0].taskId=request.taskId='T3';
+ evidence.changes.tasks.T3=hash('a');
+ gitEvidence.stagedPaths=['code3.mjs','plan.md'];
+ gitEvidence.indexDocuments=[{gitPath:'plan.md',regular:true,stagedHash:V2P,headHash:V1,copyValid:true,progressOnly:true}];
+ return f;
+}
+
+function acceptedSharedPlan(f){
+ const d=accept(f);
+ assert.equal(d.decision,'allow',d.reason);
+ f.state.acceptances.push(d.proposedTransition.acceptance);
+ f.state.tasks.find(t=>t.id===f.request.taskId).status='accepted';
+ Object.assign(f.request,{requestId:'commit',operation:'commit',arguments:{acceptanceId:'accept'}});
+ return f;
+}
+
+test('shared approved document paths do not count as another task change',()=>{
+ const f=acceptedSharedPlan(sharedPlanFixture());
+ const d=prepare(f);
+ assert.equal(d.decision,'allow',d.reason);
+});
+
+test('another task code path still holds with a shared plan',()=>{
+ const f=sharedPlanFixture();
+ f.state.tasks[1].paths.push('/workspace/code.mjs');
+ f.gitEvidence.stagedPaths.push('code.mjs');
+ assertAcceptanceHold(accept(f),'Index includes another task changes');
+});
+
+test('acceptance checks staged approved documents without revisions',async t=>{
+ for(const [key,reason] of [
+  ['regular','Staged approved documents must be regular files'],
+  ['copyValid','Approved revision copy is missing or does not match its approved hash'],
+  ['progressOnly','Staged approved documents differ from the approved content beyond progress records'],
+ ])await t.test(key,()=>{
+  const f=sharedPlanFixture();
+  f.state.tasks[0].paths.pop();
+  f.gitEvidence.indexDocuments[0][key]=false;
+  assertAcceptanceHold(accept(f),reason);
+ });
+ await t.test('missing index evidence',()=>{
+  const f=sharedPlanFixture();
+  f.state.tasks[0].paths.pop();
+  delete f.gitEvidence.indexDocuments;
+  assertAcceptanceHold(accept(f),'Staged approved documents must be regular files');
+ });
+ const f=sharedPlanFixture();
+ f.state.tasks[0].paths.pop();
+ const d=accept(f);
+ assert.equal(d.decision,'allow',d.reason);
+ assert.deepEqual(d.proposedTransition.acceptance.documentEvidence,[{gitPath:'plan.md',stagedHash:V2P,approvedHash:V1,approvalRequestId:null}]);
+});
+
+test('acceptance without staged documents records no document evidence',()=>{
+ const f=sharedPlanFixture();
+ f.gitEvidence.stagedPaths.pop();
+ const d=accept(f);
+ assert.equal(d.decision,'allow',d.reason);
+ assert.equal(Object.hasOwn(d.proposedTransition.acceptance,'documentEvidence'),false);
+});
+
+test('reconcile compares committed documents without revisions',()=>{
+ const f=sharedPlanFixture();
+ f.state.tasks[0].paths.pop();
+ prepared(acceptedSharedPlan(f));
+ f.gitEvidence.committedDocuments=[{gitPath:'plan.md',contentHash:V1}];
+ assertAcceptanceHold(reconcile(f),'Committed approved documents differ from the accepted content');
+});
+
+test('an unrevised plan accepts new progress after an earlier progress commit',async t=>{
+ const {createHash}=await import('node:crypto');
+ const {observeCooperativeTarget}=await import('../../lib/runtime/scope.mjs');
+ const {readCooperativeCommitGitEvidence}=await import('../../lib/runtime/git-evidence.mjs');
+ const original='# plan\n- [ ] T1\n- [ ] T3\n';
+ const earlier=original.replace('- [ ] T1','- [x] T1');
+ const current=earlier.replace('- [ ] T3','- [x] T3');
+ const cwd=await createTempGitRepo(t,{files:{'plan.md':original,'code3.mjs':'original'}});
+ const git=(...args)=>execFileSync('git',args,{cwd,env:isolatedGitEnv(),encoding:'utf8'}).trim();
+ const commit=git('rev-parse','HEAD');
+ await writeFile(path.join(cwd,'plan.md'),earlier);
+ git('add','--','plan.md');
+ git('-c','user.name=arc-test','-c','user.email=arc-test@example.invalid','-c','commit.gpgsign=false',
+  'commit','-qm','earlier progress');
+ await writeFile(path.join(cwd,'plan.md'),current);
+ await writeFile(path.join(cwd,'code3.mjs'),'edited');
+ git('add','--','plan.md','code3.mjs');
+ const f=sharedPlanFixture();
+ const target=f.state.target=await observeCooperativeTarget(cwd);
+ for(const task of f.state.tasks)task.paths=task.paths.map(p=>path.join(cwd,path.basename(p)));
+ const digest=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
+ const approvedHash=digest(original);
+ Object.assign(f.state.records[0].data.documents[0],{path:path.join(cwd,'plan.md'),commit,contentHash:approvedHash});
+ f.evidence.git=await readCooperativeCommitGitEvidence({target,documents:[
+  {gitPath:'plan.md',commit,approvedHash,originalHash:approvedHash,copyPath:null,retiredCopies:[]},
+ ]});
+ const d=accept(f);
+ assert.equal(d.decision,'allow',d.reason);
+ assert.deepEqual(d.proposedTransition.acceptance.documentEvidence,[
+  {gitPath:'plan.md',stagedHash:digest(current),approvedHash,approvalRequestId:null},
+ ]);
+});

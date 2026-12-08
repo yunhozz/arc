@@ -569,3 +569,126 @@ test('verification preparation explains actor independence failures',async t=>{
   assert.equal(d.reason,reason);
  });
 });
+
+const planningDocuments=(dir='/workspace')=>['plan','spec'].map(kind=>({
+ kind,path:dir+'/'+kind+'.md',gitPath:kind+'.md',commit:'a'.repeat(40),contentHash:hash,approvalRef:'approved',
+}));
+
+test('taskDocumentPaths and approvedDocumentPaths read approval documents',async()=>{
+ const {taskDocumentPaths,approvedDocumentPaths}=await import('../../lib/runtime/assignment.mjs');
+ const state={records:[
+  {kind:'approval',data:{documents:[{path:'/w/spec.md'},{path:'/w/plan.md'}]}},
+  {kind:'approval',data:{affectedTaskIds:['T9'],documents:[{path:'/w/plan2.md'},{path:'/w/plan.md'}]}},
+ ]};
+ assert.deepEqual(taskDocumentPaths(state,'T1'),['/w/spec.md','/w/plan.md']);
+ assert.deepEqual(approvedDocumentPaths(state),['/w/plan.md','/w/plan2.md','/w/spec.md']);
+ assert.deepEqual(taskDocumentPaths({records:[]},'T1'),[]);
+ assert.deepEqual(approvedDocumentPaths({records:[]}),[]);
+});
+
+function assertMissingDocuments(result,missing){
+ assert.equal(result.decision,'hold');
+ assert.deepEqual(result.ruleIds,['cooperative.task-contract']);
+ assert.equal(result.reason,'Task paths must include every approved planning document: '+missing);
+}
+
+test('task registration holds when task paths omit an approved planning document',()=>{
+ const f=taskRecord(fixture(),{approvalVersion:1,documentVersion:1});
+ f.state.records[0].data.documents=planningDocuments().reverse();
+ const task=f.request.evidence.data.task;
+ task.paths.push('/workspace/plan.md');
+ assertMissingDocuments(gate(f),'spec.md');
+ task.paths.pop();
+ assertMissingDocuments(gate(f),'plan.md, spec.md');
+});
+
+test('task registration accepts all approved documents including directory bases',()=>{
+ const f=taskRecord(fixture(),{approvalVersion:1,documentVersion:1});
+ for(const [dir,paths] of [
+  ['/workspace',['/workspace/plan.md','/workspace/spec.md']],
+  ['/workspace/docs',['/workspace/docs']],
+ ]){
+  f.state.records[0].data.documents=planningDocuments(dir);
+  f.request.evidence.data.task.paths=['/workspace/a',...paths];
+  const d=gate(f);
+  assert.equal(d.decision,'allow',d.reason);
+ }
+});
+
+test('follow-up task registration enforces approved planning documents',()=>{
+ const f=followUpFixture();
+ f.state.records[0].data.documents=planningDocuments();
+ f.task.paths.push('/workspace/plan.md');
+ assertMissingDocuments(gate({...f,request:f.registration}),'spec.md');
+});
+
+test('re-registration of an invalidated task enforces approved planning documents',()=>{
+ const f=taskRecord(fixture(),{approvalVersion:2,documentVersion:2});
+ const task=f.request.evidence.data.task;
+ Object.assign(f.state.records[0],{revision:2,data:{...f.state.records[0].data,documents:planningDocuments()}});
+ f.state.tasks.push({...task,approvalVersion:1,documentVersion:1,status:'held',invalidated:true,invalidatedAt:2});
+ task.paths=['/workspace/a','/workspace/plan.md'];
+ assertMissingDocuments(gate(f),'spec.md');
+});
+
+async function documentSnapshotFixture(t,files,dir=''){
+ const {createTempGitRepo,isolatedGitEnv}=await import('./fixtures/temp-git-repo.mjs');
+ const {execFileSync}=await import('node:child_process');
+ const {writeFile}=await import('node:fs/promises');
+ const root=await createTempGitRepo(t,{files});
+ const {state}=fixture();
+ state.target.realpath=root;
+ const documents=planningDocuments(root+dir).map(d=>({...d,gitPath:d.path.slice(root.length+1)}));
+ state.records[0].data.documents=documents;
+ return {state,root,documents,read:()=>api.readCooperativeChanges({state}),
+  async edit(name,staged=false){
+   await writeFile(root+'/'+name,'edited');
+   if(staged)execFileSync('git',['add','--',name],{cwd:root,env:isolatedGitEnv()});
+  },
+ };
+}
+
+test('task snapshot excludes approved documents and keeps paths',async t=>{
+ const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'});
+ const paths=f.state.tasks[0].paths=[f.root+'/code.mjs',...f.documents.map(d=>d.path)];
+ const before=await f.read(),snapshot=before.taskSnapshots.T1;
+ assert.deepEqual(snapshot.paths,paths);
+ for(const key of ['index','rows'])assert.deepEqual(snapshot[key].map(row=>row.path),[f.root+'/code.mjs']);
+ await f.edit('plan.md',true);
+ assert.equal((await f.read()).tasks.T1,before.tasks.T1);
+ await f.edit('code.mjs');
+ assert.notEqual((await f.read()).tasks.T1,before.tasks.T1);
+});
+
+test('task snapshot excludes approved documents under a directory base',async t=>{
+ const f=await documentSnapshotFixture(t,{'docs/plan.md':'plan','docs/note.md':'note'},'/docs');
+ f.state.records[0].data.documents=f.documents.slice(0,1);
+ f.state.tasks[0].paths=[f.root+'/docs'];
+ const {taskSnapshots:{T1}}=await f.read();
+ for(const key of ['index','rows'])assert.deepEqual(T1[key].map(row=>row.path),[f.root+'/docs/note.md']);
+});
+
+test('final fingerprint excludes every approved document',async t=>{
+ const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'});
+ f.state.tasks[0].paths=[f.root+'/code.mjs'];
+ f.state.records.push({kind:'approval',data:{affectedTaskIds:['T9'],documents:[f.documents[1]]}});
+ f.state.records[0].data.documents=[f.documents[0]];
+ const before=await f.read();
+ await f.edit('plan.md',true);
+ await f.edit('spec.md');
+ const after=await f.read();
+ assert.equal(after.final,before.final);
+ assert.notDeepEqual(after.transitionSnapshot,before.transitionSnapshot);
+ await f.edit('code.mjs');
+ assert.notEqual((await f.read()).final,before.final);
+});
+
+test('tasks without approved document paths keep the previous fingerprint',async t=>{
+ const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'});
+ f.state.tasks[0].paths=[f.root+'/code.mjs'];
+ const withDocuments=await f.read();
+ delete f.state.records[0].data.documents;
+ const withoutDocuments=await f.read();
+ assert.equal(withDocuments.tasks.T1,withoutDocuments.tasks.T1);
+ assert.deepEqual(withDocuments.taskSnapshots.T1,withoutDocuments.taskSnapshots.T1);
+});

@@ -2,7 +2,7 @@ import {EXTERNAL_ACTIONS,reconcileCooperativeExternal,cooperativeSupport} from '
 import {reconcileCooperativeCommit} from './acceptance.mjs';
 import {applyVersionTransition,approval,evaluateCommittedImpact,evaluateCooperativeVerification,evaluateRevisionImpact,invalidateAffectedEvidence,readCooperativeChanges} from './verification.mjs';
 import {readApprovedCopy,readAssignmentGitEvidence,readCooperativeCommitGitEvidence} from './git-evidence.mjs';
-import {applyAssignmentDiscard,approvedDocumentsCurrent,completedTask,documentLineage,evaluateDocumentRevisionApproval,lineageRevisions,pendingDocumentRevisions,recordCooperativeAssignmentResult} from './assignment.mjs';
+import {applyAssignmentDiscard,approvedDocumentsCurrent,completedTask,documentLineage,evaluateDocumentRevisionApproval,lineageRevisions,pendingDocumentRevisions,recordCooperativeAssignmentResult,taskDocumentPaths} from './assignment.mjs';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
@@ -80,7 +80,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   if(command==='prepare'&&['accept','commit'].includes(input.operation)||commitIntent){
    const documents=approval(state,commitIntent?.taskId??input.taskId)?.data.documents;
    const lineage=Array.isArray(documents)?documentLineage({state,documents}):null;
-   const observedDocuments=lineage?.documents.some(d=>d.revisions.length)
+   const observedDocuments=lineage
     ?lineage.documents.map(({gitPath,commit,approvedHash,copyPath,originalHash,revisions})=>({
      gitPath,commit,approvedHash,copyPath,originalHash,
      retiredCopies:revisions.slice(0,-1).map(({copyPath,contentHash})=>({copyPath,contentHash})),
@@ -271,7 +271,8 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
      if(!hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state))){ready=false;break;}
      try{const observed=await readPlanningGit(documents);if(!same(observed.target,currentTarget)||!observed.docsCommit||!same(observed.docsCommit.documents,documents)||documents.some(d=>d.commit!==observed.docsCommit.commit||d.approvalRef!==approval.messageRef||!observed.documents?.some(o=>o.path===d.path&&o.gitPath===d.gitPath&&o.observedHash===d.contentHash))||!approvedDocumentsCurrent({state,documents,git:observed}).ok){ready=false;break;}}
      catch{ready=false;break;}
-     const scope=state.scopes.find(s=>s.scopeVersion===state.scopeVersion);if(!scope||task.paths.some(p=>!scope.data.paths.some(base=>within(base,p)))){ready=false;break;}
+     const scope=state.scopes.find(s=>s.scopeVersion===state.scopeVersion), documentPaths=new Set(taskDocumentPaths(state,id));
+     if(!scope||task.paths.some(p=>!documentPaths.has(p)&&!scope.data.paths.some(base=>within(base,p)))){ready=false;break;}
      proof.push({taskId:id,taskRef:task.messageRef,approvalRef:approval.messageRef,documents:structuredClone(documents)});
     }
     if(ready){marker.resolvedBy=input.requestId;marker.resolutionEvidence={taskIds:ids,contracts:proof,scopeVersion:state.scopeVersion};}

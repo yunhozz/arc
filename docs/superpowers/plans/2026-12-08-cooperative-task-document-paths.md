@@ -141,7 +141,7 @@
   - `taskSnapshots[id].index/rows`에서 `taskDocumentPaths` 경로를 뺀다. `paths`는 `task.paths` 그대로다.
   - `final`은 `approvedDocumentPaths` 경로를 뺀 index/rows로 계산한다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
   - `runtime-verification.test.mjs`
     - `taskDocumentPaths and approvedDocumentPaths read approval documents`
       - approval 2개를 둔다. 하나는 documents `[/w/spec.md, /w/plan.md]`이고, 다른 하나는 `affectedTaskIds:['T9']`에 documents `[/w/plan2.md]`다.
@@ -204,40 +204,40 @@
       - task paths에 `other.mjs`를 추가한다 → `resolvedBy` 없음
     - `stored task without document paths loads and progresses` (AC2)
       - 문서 경로가 없는 task가 든 저장 state를 로드한다. `status`가 성공하고, 그 task의 accept prepare가 allow다(등록 재검사 없음).
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
   - Run: `node --test tests/node/runtime-verification.test.mjs tests/node/runtime-acceptance.test.mjs tests/node/runtime-cooperative.test.mjs`
   - Expected: 새 테스트가 FAIL한다. helper 미정의, 등록 allow, documentEvidence 없음, documents 미전달 등 때문이다. 기존 테스트는 PASS다.
-- [ ] **Step 3: `assignment.mjs`에 helper 두 개 구현** (Interfaces 정의대로)
-- [ ] **Step 4: `verification.mjs` 수정**
+- [x] **Step 3: `assignment.mjs`에 helper 두 개 구현** (Interfaces 정의대로)
+- [x] **Step 4: `verification.mjs` 수정**
   - :10 import에 helper 두 개를 추가한다.
   - `record()`: :158 블록 바로 뒤, followUp 검사 앞에 4.2를 넣는다.
     - `missing=(approval(state,t.id)?.data.documents??[]).filter(d=>!t.paths.some(base=>within(base,d.path)))`
     - 비어 있지 않으면 Global Constraints 사유로 `hold(state,'task-contract',…)`
   - :260: `exclude=new Set(taskDocumentPaths(state,task.id))`를 만들고, `index`·`rows` 필터에 `!exclude.has(row.path)`를 더한다.
   - :262: final의 `index`·`rows`에서 `approvedDocumentPaths(state)`를 뺀다. `transitionSnapshot`은 그대로다.
-- [ ] **Step 5: `acceptance.mjs` 수정**
+- [x] **Step 5: `acceptance.mjs` 수정**
   - :6 import에 `approvedDocumentPaths`를 추가한다.
   - :49: staged 이름의 절대 경로가 `approvedDocumentPaths(state)` Set에 있으면 다른 task 판정에서 뺀다. `waitingFor`·`completed`는 그대로다.
   - :61-75를 다음처럼 바꾼다.
     - `if(lineage){ index·headHashes 계산; if(revision 있음){ :65-69 그대로 }; staged=lineage.documents.filter(staged); :71-74 그대로 }`
     - `g.indexDocuments`가 없으면 `index.get`이 undefined가 되어 regular hold로 떨어진다(fail-closed).
-- [ ] **Step 6: `cooperative.mjs` 수정**
+- [x] **Step 6: `cooperative.mjs` 수정**
   - :83 `lineage?.documents.some(d=>d.revisions.length)?…:null` → `lineage?…:null`(매핑 식은 그대로)
   - :274: `taskDocumentPaths(state,id)`와 정확히 같은 `task.paths` 항목은 scope 포함 검사에서 뺀다.
   - `taskDocumentPaths`는 :5 import에 추가한다.
-- [ ] **Step 7: 단위 테스트 통과 확인**
+- [x] **Step 7: 단위 테스트 통과 확인**
   - Run: Step 2와 같은 명령, 그리고 `node --test tests/node/runtime-assignment.test.mjs`
   - Expected: PASS(기존 acceptance :44-120, assignment :407 포함)
-- [ ] **Step 8: 기존 등록 fixture 적응**
+- [x] **Step 8: 기존 등록 fixture 적응**
   - `runtime-git.integration.test.mjs`
     - :265 `recordTask` 기본값을 `paths=[file,planPath,specPath]`로 바꾼다.
     - :116 task paths에 `path.join(root,'plan.md'),path.join(root,'spec.md')`를 추가한다. :159 T1·T2도 같다. approval이 documents를 가지는 경우에만 추가한다.
     - :581(`paths:[otherPath,specPath]`)은 Q1 결정에 따른다. 기본안: 등록이 `'Task paths must include every approved planning document: plan.md'`로 hold됨을 단정하도록 바꾼다. 부분 포함 acceptance hold는 단위 테스트 :56-63이 계속 덮는다.
   - L1 대상 파일: 문서를 가진 approval 아래에서 문서 경로 없이 task를 등록하는 곳에만 문서 경로를 추가한다. 단정 의미는 바꾸지 않는다.
-- [ ] **Step 9: 통합 확인**
+- [x] **Step 9: 통합 확인**
   - Run: `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-git.integration.test.mjs tests/node/runtime-workflow.integration.test.mjs`, 그리고 `node --test tests/node/runtime-cli.test.mjs`
   - Expected: PASS. 기존 pending revision·R-8·S-unaffected 시나리오도 PASS다.
-- [ ] **Step 10: 공통 마무리 "사본·pin·골든 갱신" 1–6**
+- [x] **Step 10: 공통 마무리 "사본·pin·골든 갱신" 1–6**
 - [ ] **Step 11: (Orchestrator) 진행 기록 stage → Tester → 수용 → 커밋**
   - Tester 전에 이 task의 체크박스와 "구현 완료" 기록을 stage한다(변경 전 런타임 제약).
   - 커밋: `feat(cooperative): 승인 문서 경로 등록 강제와 문서 제외 fingerprint`
@@ -449,6 +449,7 @@
 ## 진행 기록
 | task | 상태 | Implementer | Tester | 커밋 | 비고 |
 |---|---|---|---|---|---|
+| T1 | 구현 완료, Tester 대기 | codex bridge dispatch 7e6ad4a4 (workflow coop-doc-paths-t1d): unit 255/255, assignment 71, integration 52/52, cli 12, target-preparation 59, assets·versions·manifest·golden 104 통과 | | | O1 상시 전달, O3 확인 |
 
 ## 개정 이력
 | Version | Approval time | Classification | Affected tasks | Reason |

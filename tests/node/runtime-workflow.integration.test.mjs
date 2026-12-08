@@ -45,10 +45,10 @@ async function prepareDocumentAssignment(f,kinds){
  const approval=await f.invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});
  assert.equal(approval.decision,'allow',approval.reason);
  const descriptor={executable:'/usr/bin/true',args:[],cwd,env:{},outputs:[]};
- const task={id:'T1',paths:[path.join(cwd,'code.mjs')],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
+ const task={id:'T1',paths:[path.join(cwd,'code.mjs'),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
  const registered=await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task',data:{kind:'task',task}}});
  assert.equal(registered.decision,'allow',registered.reason);
- return f.invoke('prepare',{operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'synthetic:assignment'}});
+ return f.invoke('prepare',{operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths.slice(0,1),operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'synthetic:assignment'}});
 }
 test('declared planned design and plan workflow reaches assignment through command path',async t=>{
  const f=await setup(t,{planningDepth:'Planned'});
@@ -78,9 +78,9 @@ test('synthetic approved documents assignment Tester acceptance commit and exter
  let git={target,indexTree:'b'.repeat(40),stagedFingerprint:hash,stagedPaths:['code.mjs'],workingPaths:[],untrackedPaths:[]};f.args.readCommitGit=async()=>git;
  const descriptor={executable:'/usr/bin/true',args:[],cwd,env:{},outputs:[]};
  await f.invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});
- const task={id:'T1',paths:[path.join(cwd,'code.mjs')],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
+ const task={id:'T1',paths:[path.join(cwd,'code.mjs'),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
  assert.equal((await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task',data:{kind:'task',task}}})).decision,'allow');
- const assigned=await f.invoke('prepare',{operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'synthetic:assignment'}});assert.equal(assigned.decision,'allow');
+ const assigned=await f.invoke('prepare',{operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths.slice(0,1),operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'synthetic:assignment'}});assert.equal(assigned.decision,'allow');
  const nativeResult={status:'succeeded',messageRef:'synthetic:implementer',data:{correlation:'synthetic:assignment',taskId:'T1',agentId:'implementer'}};assert.equal((await f.invoke('result',{expectedRevision:0,intentId:assigned.requestId,result:nativeResult})).decision,'hold');assert.equal((await f.invoke('reconcile',{intentId:assigned.requestId,result:nativeResult})).decision,'allow');
  const qaActor={id:'tester',role:'tester'},check=await f.invoke('prepare',{operation:'check',taskId:'T1',arguments:{scope:'task',actor:qaActor,descriptor,changeFingerprint:hash}});assert.equal(check.decision,'allow');
  assert.equal((await f.invoke('result',{intentId:check.requestId,result:{status:'succeeded',messageRef:'synthetic:tester',data:{actor:qaActor,scope:'task',taskId:'T1',descriptor,changeFingerprint:hash,verdict:'proven'}}})).decision,'allow');
@@ -109,7 +109,7 @@ for(const unrelated of [false,true])test(`same-intent current reconciliation res
 for(const count of [1,2])test(`scope change resolves only with renewed approval documents and all affected task contracts (${count})`,async t=>{
  const f=await setup(t),cwd=f.args.cwd,descriptor={executable:'/usr/bin/true',args:[],cwd,env:{},outputs:[]};f.args.readChanges=async()=>({tasks:{T1:hash},final:hash});
  const documents=['spec','plan'].map(kind=>({kind,path:path.join(cwd,kind+'.md'),gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}));f.args.readGit=async()=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:documents.map(d=>d.gitPath),documents}});
- const approve=()=>f.invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});const task={id:'T1',paths:[path.join(cwd,'app')],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};const contract=()=>f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task',data:{kind:'task',task}}});await approve();await contract();await f.invoke('record',{evidence:{kind:'scope',messageRef:'expanded',data:{paths:[cwd],affectedTaskIds:['T1']}}});assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,'hold');if(count===2)await f.invoke('record',{evidence:{kind:'scope',messageRef:'expanded-again',data:{paths:[cwd],affectedTaskIds:['T1']}}});task.scopeVersion=count;assert.equal((await contract()).decision,'hold');await approve();assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,'hold');assert.equal((await contract()).decision,'allow');const status=await runCooperativeCommand({...f.args,command:'status'});assert.equal(status.decision,'allow');const marker=status.state.unresolved.find(u=>u.kind==='scope-changed');assert.ok(marker.resolvedBy);assert.deepEqual(marker.resolutionEvidence.taskIds,['T1']);
+ const approve=()=>f.invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});const task={id:'T1',paths:[path.join(cwd,'app'),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};const contract=()=>f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task',data:{kind:'task',task}}});await approve();await contract();await f.invoke('record',{evidence:{kind:'scope',messageRef:'expanded',data:{paths:[cwd],affectedTaskIds:['T1']}}});assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,'hold');if(count===2)await f.invoke('record',{evidence:{kind:'scope',messageRef:'expanded-again',data:{paths:[cwd],affectedTaskIds:['T1']}}});task.scopeVersion=count;assert.equal((await contract()).decision,'hold');await approve();assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,'hold');assert.equal((await contract()).decision,'allow');const status=await runCooperativeCommand({...f.args,command:'status'});assert.equal(status.decision,'allow');const marker=status.state.unresolved.find(u=>u.kind==='scope-changed');assert.ok(marker.resolvedBy);assert.deepEqual(marker.resolutionEvidence.taskIds,['T1']);
 });
 
 test('scope change marker skips completed tasks for empty and new-ID lists',async t=>{
@@ -119,7 +119,7 @@ test('scope change marker skips completed tasks for empty and new-ID lists',asyn
   const documents=['spec','plan'].map(kind=>({kind,path:path.join(cwd,kind+'.md'),gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit:f.target.head}));
   f.args.readGit=async({documents})=>({target:f.target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit:f.target.head,paths:documents.map(d=>d.gitPath),documents}});
   const approve=(messageRef,n,affectedTaskIds)=>f.invoke('record',{evidence:{kind:'approval',messageRef,data:{approvalVersion:n,documentVersion:n,affectedTaskIds,documents:documents.map(d=>({...d,approvalRef:messageRef}))}}});
-  const task={id:'T1',paths:[path.join(cwd,'app')],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
+  const task={id:'T1',paths:[path.join(cwd,'app'),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[descriptor],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
   const contract=task=>f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task:'+task.id,data:{kind:'task',task}}});
   assert.equal((await approve('approved',1,['T1'])).decision,'allow');
   assert.equal((await contract(task)).decision,'allow');
@@ -156,7 +156,7 @@ for(const [shared,tampered] of [[false,false],[true,false],[true,true]])test(`tw
  for(const name of ['spec.md','plan.md'])await fs.writeFile(path.join(root,name),'approved\n');git('add','spec.md','plan.md');git('commit','-qm','docs');const docsCommit=git('rev-parse','HEAD');const {createHash}=await import('node:crypto');const contentHash='sha256:'+createHash('sha256').update('approved\n').digest('hex');
  const args={cwd:root,workflowId:'two-task'},actor={id:'operator',role:'orchestrator'};await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'selected',contentHash:hash}}});let revision=0;const invoke=async(command,input)=>{const out=await runCooperativeCommand({...args,command,input:{requestId:'r'+revision,expectedRevision:revision,actor,...input}});revision=out.revision;assert.equal(out.decision,'allow',JSON.stringify(out));return out;};
  const documents=['spec','plan'].map(kind=>({kind,path:path.join(root,kind+'.md'),gitPath:kind+'.md',contentHash,approvalRef:'approved',commit:docsCommit}));await invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});const descriptor={executable:'/usr/bin/true',args:[],cwd:root,env:{},outputs:[]};
- for(const id of ['T1','T2'])await invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+id,data:{kind:'task',task:{id,paths:[path.join(root,(shared?'shared':id)+'.mjs'),...(shared&&id==='T1'?[path.join(root,'extra.mjs')]:[])],criteria:['works'],requiredChecks:[descriptor],dependencies:id==='T2'?['T1']:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1}}}});
+ for(const id of ['T1','T2'])await invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+id,data:{kind:'task',task:{id,paths:[path.join(root,(shared?'shared':id)+'.mjs'),...documents.map(d=>d.path),...(shared&&id==='T1'?[path.join(root,'extra.mjs')]:[])],criteria:['works'],requiredChecks:[descriptor],dependencies:id==='T2'?['T1']:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1}}}});
  for(const id of ['T1','T2']){
   await fs.writeFile(path.join(root,(shared?'shared':id)+'.mjs'),'export default '+JSON.stringify(id)+';\n');git('add',(shared?'shared':id)+'.mjs');if(shared&&id==='T1'){await fs.writeFile(path.join(root,'extra.mjs'),'original\n');git('add','extra.mjs');}if(tampered&&id==='T2')await fs.writeFile(path.join(root,'extra.mjs'),'unverified\n');const status=await runCooperativeCommand({...args,command:'status'}),changeFingerprint=status.changeFingerprints.tasks[id],tester={id:'tester:'+id,role:'tester'};
   const check=await invoke('prepare',{operation:'check',taskId:id,arguments:{scope:'task',actor:tester,descriptor,changeFingerprint}});await invoke('result',{intentId:check.requestId,result:{status:'succeeded',messageRef:'tester:'+id,data:{actor:tester,descriptor,scope:'task',taskId:id,changeFingerprint,verdict:'proven'}}});
@@ -182,10 +182,10 @@ test('canonical assignment preserves durable request approval hashes and replay 
  f.args.readChanges=async()=>({tasks:{T1:hash},final:hash});
  const approval={kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}};
  assert.equal((await f.invoke('record',{evidence:approval})).decision,'allow');
- const task={id:'T1',paths:[path.join(f.args.cwd,'code.mjs')],criteria:['works'],requiredChecks:[{executable:'/usr/bin/true',args:[],cwd:f.args.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
+ const task={id:'T1',paths:[path.join(f.args.cwd,'code.mjs'),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[{executable:'/usr/bin/true',args:[],cwd:f.args.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
  assert.equal((await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'task',data:{kind:'task',task}}})).decision,'allow');
  const before=JSON.parse(await fs.readFile(f.file,'utf8'));
- const input={requestId:'canonical-assignment',expectedRevision:before.revision,actor:f.actor,operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'canonical:assignment'}};
+ const input={requestId:'canonical-assignment',expectedRevision:before.revision,actor:f.actor,operation:'assign-agent',taskId:'T1',arguments:{role:'implementer',paths:task.paths.slice(0,1),operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'canonical:assignment'}};
  const original=structuredClone({command:'prepare',input}),fingerprint=fingerprintRequest(original);
  const invoke=overrides=>runCooperativeCommand({...f.args,...structuredClone(original),...overrides});
  assert.equal((await invoke()).decision,'allow');
@@ -232,7 +232,7 @@ test('version transition keeps a committed task and renews an accepted task thro
  };
  const descriptor={executable:'/usr/bin/true',args:[],cwd,env:{},outputs:[]};
  const tasks=[['T1','code.mjs',[]],['T2','other.mjs',['T1']]].map(([id,file,dependencies])=>({
-  id,paths:[path.join(cwd,file)],criteria:['works'],requiredChecks:[descriptor],dependencies,
+  id,paths:[path.join(cwd,file),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[descriptor],dependencies,
   approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,
  }));
  await allow('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});
@@ -240,7 +240,7 @@ test('version transition keeps a committed task and renews an accepted task thro
  const assign=async task=>{
   const taskId=task.id,correlation='synthetic:'+taskId;
   const assigned=await allow('prepare',{operation:'assign-agent',taskId,arguments:{
-   role:'implementer',paths:task.paths,operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation,
+   role:'implementer',paths:task.paths.slice(0,1),operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation,
   }});
   await allow('reconcile',{intentId:assigned.requestId,result:{status:'succeeded',messageRef:'implementer:'+taskId,data:{correlation,taskId,agentId:'impl:'+taskId}}});
  };

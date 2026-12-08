@@ -14,6 +14,14 @@ const outsideReason='Approved document changed outside CLI-recorded task commits
 const beyondReason='Approved document changes beyond progress records require a revised approval';
 const copyReason='Approved revision copy is missing or does not match its approved hash';
 
+export function taskDocumentPaths(state,taskId){
+ const approval=state.records?.findLast(r=>r.kind==='approval'&&(!r.data.affectedTaskIds||r.data.affectedTaskIds.includes(taskId)));
+ return approval?.data.documents?.map(d=>d.path)??[];
+}
+export function approvedDocumentPaths(state){
+ return [...new Set((state.records??[]).flatMap(r=>r.kind==='approval'?(r.data.documents??[]).map(d=>d.path):[]))].sort();
+}
+
 function originalDocumentSet(documents){
  return documents.map(d=>JSON.stringify([d?.kind,d?.path,d?.gitPath,d?.contentHash,d?.commit])).sort();
 }
