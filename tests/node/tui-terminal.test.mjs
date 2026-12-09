@@ -28,6 +28,18 @@ test('TERM=dumb skips alternate screen on start and dispose',t=>{
  const io=session(t,{env:{TERM:'dumb'}});assert.equal(io.text(),'\x1b[?25l\x1b[?2004h');
  const before=io.text();io.session.dispose();assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?25h');assert.doesNotMatch(io.text(),/1049/);
 });
+for(const [term,kind] of [['xterm','A'],['dumb','M']])test('reports terminal entry and restore in order for TERM='+term,t=>{
+ const io=makeTerminal(),timeline=[];
+ const write=io.output.write.bind(io.output);
+ io.output.write=chunk=>{timeline.push(chunk);return write(chunk);};
+ const terminal=api.createTerminalSession({...io,env:{TERM:term},reportState:state=>timeline.push(state)});
+ t.after(()=>terminal.dispose());
+ const entered=io.text();
+ terminal.dispose();
+ const restored=io.text().slice(entered.length);
+ terminal.dispose();
+ assert.deepEqual(timeline,[kind,entered,restored,'R']);
+});
 test('exit listener restores synchronously and is removed',t=>{
  const io=session(t,{env:{}});assert.equal(io.signals.listenerCount('exit'),1);
  const before=io.text();io.signals.emit('exit');assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?1003l\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l');

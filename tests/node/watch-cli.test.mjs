@@ -780,6 +780,29 @@ test('TTY watch opens full screen with mouse and restores on Ctrl-C', async t =>
   assert.deepEqual(s.io.input.rawModes,[true,false]);
 });
 
+test('full-screen watch reports around terminal writes before replaying history', async t => {
+  const s = watchTerminal(t), timeline = [];
+  s.output.on('written',text => timeline.push(text));
+  s.io.reportTerminalState = kind => timeline.push(kind);
+  s.write('state-channel',s.cwd,[msg('replayed after restore')]);
+  const {result} = await s.start([],['codex']);
+  const history = visibleWatchHistory(s);
+  const beforeStop = timeline.length;
+  s.key('\x03');
+  assert.equal(await result,0);
+  assert.deepEqual(timeline.slice(0,2),['A',watchEnter]);
+  assert.deepEqual(timeline.slice(beforeStop),[watchLeave,'R',history]);
+});
+
+for (const arg of ['--inline','--json']) test('watch reports no terminal state with '+arg, async t => {
+  const s = watchTerminal(t), reports = [];
+  s.io.reportTerminalState = kind => reports.push(kind);
+  const {result} = await s.start([arg],['codex']);
+  s.controller.abort();
+  assert.equal(await result,0);
+  assert.deepEqual(reports,[]);
+});
+
 test('every stop path restores the full-screen terminal exactly once', async t => {
   for (const reason of ['SIGINT','SIGTERM','SIGHUP','abort','EPIPE','output error','startup']) {
     const s = watchTerminal(t);
