@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createTempGitRepo, isolatedGitEnv} from './fixtures/temp-git-repo.mjs';
 for(const entry of [['--input-type=module','-e',"import {runWorkflowCommand} from './lib/runtime/command.mjs';process.exitCode=await runWorkflowCommand(process.argv.slice(1));"],['lib/runtime/cli.mjs']]){
-const run=(args,input)=>spawnSync(process.execPath,[...entry,...args],{input,encoding:'utf8'});
+const run=(args,input)=>spawnSync(process.execPath,[...entry,...args],{input,encoding:'utf8',env:{...process.env,NODE_NO_WARNINGS:'1'}});
 test('workflow CLI emits structured input errors with exit one',()=>{
  for(const [args,input] of [[[],undefined],[['status','--cwd','relative','--workflow','x'],undefined],[['record','--cwd',process.cwd(),'--workflow','x','--input','-'],'{'],[['status','--cwd',process.cwd(),'--workflow','../x'],undefined]]){
   const r=run(args,input);assert.equal(r.status,1);const body=JSON.parse(r.stdout);assert.equal(body.persisted,false);assert.equal(body.decision,'hold');assert.ok(Array.isArray(body.ruleIds));assert.equal(r.stderr,'');

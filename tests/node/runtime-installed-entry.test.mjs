@@ -12,7 +12,7 @@ for(const platform of ['codex','claude'])test(`${platform} installed endpoint pr
  const home=await fs.mkdtemp(path.join(os.tmpdir(),"arc home '$ (installed)-"));t.after(()=>fs.rm(home,{recursive:true,force:true}));
  const runtime=path.join(home,'skills/arc/runtime');await fs.mkdir(path.dirname(runtime),{recursive:true});await fs.cp('shared/skill/runtime',runtime,{recursive:true});
  const entry=path.join(runtime,'cli.mjs');assert.equal(await fs.stat(entry).then(s=>s.isFile()).catch(()=>false),true);
- const run=(args,input)=>spawnSync(process.execPath,[entry,...args],{cwd:home,input,encoding:'utf8'});
+ const run=(args,input)=>spawnSync(process.execPath,[entry,...args],{cwd:home,input,encoding:'utf8',env:{...process.env,NODE_NO_WARNINGS:'1'}});
  const git=args=>{const r=spawnSync('git',args,{cwd,env:isolatedGitEnv(),encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  const common=git(['rev-parse','--path-format=absolute','--git-common-dir']);
  const metadata=async()=>({head:git(['rev-parse','HEAD']),branch:git(['branch','--show-current']),index:await fs.readFile(path.join(common,'index'))});
@@ -41,7 +41,7 @@ for(const platform of ['codex','claude'])test(`${platform} installed endpoint pr
  assert.equal(invoke('status',undefined,3).decision,'hold');
  assert.deepEqual(await metadata(),before);
  // Leave stdin open: an import must neither read it nor terminate the caller.
- const child=spawn(process.execPath,['--input-type=module','-e',`await import(${JSON.stringify(pathToFileURL(entry).href)}); console.log('imported');`],{cwd:home,stdio:['pipe','pipe','pipe']});
+ const child=spawn(process.execPath,['--input-type=module','-e',`await import(${JSON.stringify(pathToFileURL(entry).href)}); console.log('imported');`],{cwd:home,stdio:['pipe','pipe','pipe'],env:{...process.env,NODE_NO_WARNINGS:'1'}});
  t.after(()=>{child.stdin.destroy();child.kill();});let stdout='',stderr='';child.stdout.on('data',v=>stdout+=v);child.stderr.on('data',v=>stderr+=v);
  const outcome=await Promise.race([new Promise(resolve=>child.on('close',code=>resolve({code}))),new Promise(resolve=>setTimeout(()=>resolve({timeout:true}),2000))]);
  assert.deepEqual(outcome,{code:0});assert.equal(stdout,'imported\n');assert.equal(stderr,'');

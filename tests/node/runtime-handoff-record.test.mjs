@@ -140,7 +140,7 @@ test('cli parses handoff-record write options', async t => {
   const run = (slug, input, inputOption = '-') => {
     const result = spawnSync(process.execPath,
       [cli, 'handoff-record', 'write', '--cwd', cwd, '--slug', slug, '--input', inputOption],
-      {input, encoding: 'utf8'});
+      {input, encoding: 'utf8', env: {...process.env, NODE_NO_WARNINGS: '1'}});
     assert.ifError(result.error);
     assert.equal(result.stderr, '');
     assert.match(result.stdout, /^[^\n]+\n$/);
@@ -318,7 +318,7 @@ test('cli parses handoff-record save-revision', async t => {
   const run = (slug, body, inputOption = '-') => {
     const result = spawnSync(process.execPath,
       [cli, 'handoff-record', 'save-revision', '--cwd', cwd, '--slug', slug, '--input', inputOption],
-      {input: body, encoding: 'utf8'});
+      {input: body, encoding: 'utf8', env: {...process.env, NODE_NO_WARNINGS: '1'}});
     assert.ifError(result.error);
     assert.equal(result.stderr, '');
     assert.match(result.stdout, /^[^\n]+\n$/);

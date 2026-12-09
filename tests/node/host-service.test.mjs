@@ -629,7 +629,7 @@ exports.chromium = {async launchServer() {
 `);
   await fs.writeFile(launcher, PLAYWRIGHT_LAUNCHER_SOURCE);
   const child = spawn(process.execPath, [launcher, root, 'playwright', 'chromium', dir, ...lifetimeArgs], {
-    env: {...process.env, ARC_TEST_CLOSE_FILE: closeFile},
+    env: {...process.env, ARC_TEST_CLOSE_FILE: closeFile, NODE_NO_WARNINGS: '1'},
     stdio: ipc ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
   });
   const reaped = once(child, 'exit');
