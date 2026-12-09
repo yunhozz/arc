@@ -11,6 +11,7 @@ import * as watch from '../../lib/watch/index.mjs';
 import {DEFAULT_PLATFORM_REGISTRY} from '../../lib/runtime/platform-registry.mjs';
 import {runRoot} from '../../lib/cli/root.mjs';
 import {WATCH_KINDS, WATCH_LIMITS} from '../../lib/watch/model.mjs';
+import {clipCodePoints} from '../../lib/watch/policy.mjs';
 import {chooseWatchPlatforms} from '../../lib/watch/menu.mjs';
 import * as renderer from '../../lib/watch/render.mjs';
 import {GIT_ALLOWED, createGitRunner} from '../../lib/watch/git.mjs';
@@ -39,8 +40,9 @@ class Input extends EventEmitter {
   resume() { this.resumes++; }
   pause() { this.pauses++; }
 }
-function setup(t) {
-  const h = makeHomes(t), cwd = path.join(h.root,'repo');
+function setup(t, {repoInHome=false}={}) {
+  const h = makeHomes(t), cwd = path.join(repoInHome ? h.userHome : h.root,'repo');
+  const location = repoInHome ? '~/repo' : cwd;
   fs.mkdirSync(cwd);
   let tick, clearCount = 0, clock = TIME, ready, argsJson = false;
   const started = new Promise(resolve => ready = resolve), controller = new AbortController();
@@ -59,8 +61,16 @@ function setup(t) {
     await Promise.race([started,result.then(code=>{throw Error(`watch exited before live: ${code}: ${error.text}`);})]);
     return {result};
   }
-  return {h,cwd,io,output,error,proc,controller,calls,write,start,step:async(ms=500)=>{clock+=ms;await tick();},cleared:()=>clearCount,advance:ms=>clock+=ms};
+  return {h,cwd,location,io,output,error,proc,controller,calls,write,start,step:async(ms=500)=>{clock+=ms;await tick();},cleared:()=>clearCount,advance:ms=>clock+=ms};
 }
+
+function expectedPipeNotices(header) {
+  const prefix = `${new Date(TIME).toLocaleTimeString('en-GB',{hour12:false})} watch  NOTICE   `;
+  const line = text => clipCodePoints(prefix+text,WATCH_LIMITS.nonTtyWidth).text;
+  return `${line(header)}\n${line('live')}\n`;
+}
+
+const statusColumns = location => Math.max(200,renderer.displayWidth(location)+1);
 
 // Catch missing parsing branches, bad defaults, duplicate options and invalid values.
 test('watch finds an anchor from all registered platforms despite the source filter', async t => {
@@ -198,8 +208,7 @@ test('non-tty human output keeps the two notices', async t => {
   const {result} = await s.start(['--tail','0'], ['codex']);
   s.controller.abort();
   assert.equal(await result, 0);
-  const prefix = `${new Date(TIME).toLocaleTimeString('en-GB', {hour12:false})} watch  NOTICE   `;
-  assert.equal(s.output.text, `${prefix}arc watch: scope ${fs.realpathSync(s.cwd)} · CODEX · Ctrl-C to stop\n${prefix}live\n`);
+  assert.equal(s.output.text, expectedPipeNotices(`arc watch: scope ${fs.realpathSync(s.cwd)} · CODEX · Ctrl-C to stop`));
 });
 test('abort stops timers and resolves 0',async t=>{
   const s=setup(t);const {result}=await s.start();s.controller.abort();assert.equal(await result,0);assert.equal(s.cleared(),1);
@@ -306,7 +315,7 @@ test('user stays raw while agent and prompt render', async t => {
 });
 
 test('a live prompt activates the TTY working status', async t => {
-  const s = setup(t);
+  const s = setup(t,{repoInHome:true});
   s.output.isTTY = true;
   s.output.columns = 120;
   s.write('parent',s.cwd,[]);
@@ -330,7 +339,7 @@ test('markers never appear and secrets are masked in human and json modes',async
     for(const name of fs.readdirSync(dir).filter(n=>n.endsWith('.jsonl'))){
       const rows=fs.readFileSync(path.join(dir,name),'utf8').trim().split('\n').map(JSON.parse);
       if(name.startsWith('codex')){const meta=rows.find(r=>r.type==='session_meta');if(meta){meta.payload.cwd=s.cwd;meta.payload.originator='codex-tui';s.h.writeRollout(['2026','11','11'],`rollout-${name}`,rows,{mtime:TIME});}}
-      else s.h.writeClaude(s.cwd.replace(/[^A-Za-z0-9]/g,'-'),name,rows.map(r=>({...r,cwd:s.cwd})),{mtime:TIME});
+      else s.h.writeClaude('repo',name,rows.map(r=>({...r,cwd:s.cwd})),{mtime:TIME});
     }
     const file=s.write('secret',s.cwd,[msg('password=hidden sk-abcdefghijklmnopqrst')]);
     const {result}=await s.start(['--verbose','--tail','1000',...(json?['--json']:[])]);
@@ -366,7 +375,7 @@ test('All and individual selections isolate real linked worktrees in history and
 });
 test('a run leaves every watched tree unchanged and runs only allowed git commands',async t=>{
   const s=setup(t), gcd=path.join(s.cwd,'.git');fs.mkdirSync(gcd);s.write('readonly');
-  s.h.writeClaude(s.cwd.replace(/[^A-Za-z0-9]/g,'-'),'claude',[{type:'user',cwd:s.cwd,sessionId:'claude',message:{content:'hello'}}],{mtime:TIME});
+  s.h.writeClaude('repo','claude',[{type:'user',cwd:s.cwd,sessionId:'claude',message:{content:'hello'}}],{mtime:TIME});
   s.h.writeArtifacts(gcd,'wf','dispatches/example',{'events.jsonl':'{"kind":"thread","threadId":"readonly"}\n'});
   s.io.git=async(dir,args)=>{s.calls.push({dir,args});assert.ok(GIT_ALLOWED.some(a=>JSON.stringify(a)===JSON.stringify(args)));return args[0]==='ls-files'?'':args[0]==='worktree'?`worktree ${s.cwd}\0\0`:args.includes('--show-toplevel')?s.cwd:gcd;};
   const before=await s.h.snapshot(), {result}=await s.start();for(let i=0;i<3;i++)await s.step();s.controller.abort();assert.equal(await result,0);
@@ -425,7 +434,7 @@ test('R1 M1 Claude-only watch reads Codex dispatch leases and Claude init artifa
  const s=setup(t), gcd=path.join(s.cwd,'.git');fs.mkdirSync(gcd);
  s.io.env={CODEX_HOME:s.h.codexHome,CLAUDE_CONFIG_DIR:s.h.claudeHome};
  s.io.git=async (dir,args)=>args[0]==='worktree'?`worktree ${s.cwd}\0\0`:args.includes('--show-toplevel')?s.cwd:gcd;
- s.h.writeClaude(s.cwd.replace(/[^A-Za-z0-9]/g,'-'),'bridge',[{type:'user',cwd:s.cwd,sessionId:'bridge',message:{content:'hello'}}],{mtime:TIME-300000});
+ s.h.writeClaude('repo','bridge',[{type:'user',cwd:s.cwd,sessionId:'bridge',message:{content:'hello'}}],{mtime:TIME-300000});
  s.h.writeLease({dispatchId:'1234-dispatch',role:'arc_planner',state:'running',updatedAt:iso(TIME)});
  s.h.writeArtifacts(gcd,'wf','dispatches/1234-dispatch',{'events.jsonl':'{"kind":"init","sessionId":"bridge"}\n'});
  const {result}=await s.start(['--json'],['claude']);
@@ -441,7 +450,7 @@ test('human output has no session labels while json keeps label', async t => {
     const s=setup(t), gcd=path.join(s.cwd,'.git');fs.mkdirSync(gcd);
     s.io.git=async(dir,args)=>args[0]==='worktree'?`worktree ${s.cwd}\0\0`:args.includes('--show-toplevel')?s.cwd:gcd;
     s.write('top1234');
-    s.h.writeClaude(s.cwd.replace(/[^A-Za-z0-9]/g,'-'),'bridge',[{type:'user',cwd:s.cwd,sessionId:'bridge',message:{content:'hello'}}],{mtime:TIME-300000});
+    s.h.writeClaude('repo','bridge',[{type:'user',cwd:s.cwd,sessionId:'bridge',message:{content:'hello'}}],{mtime:TIME-300000});
     s.h.writeLease({dispatchId:'1234-dispatch',role:'arc_planner',state:'running',updatedAt:iso(TIME)});
     s.h.writeArtifacts(gcd,'wf','dispatches/1234-dispatch',{'events.jsonl':'{"kind":"init","sessionId":"bridge"}\n'});
     const {result}=await s.start(json?['--json']:[]);
@@ -473,7 +482,7 @@ test('bridge and subagent AGENT lines show the role', async t => {
     {timestamp:iso(TIME),type:'session_meta',payload:{id:'child',cwd:s.cwd,originator:'codex-tui',source:{subagent:{thread_spawn:{parent_thread_id:'parent1234',depth:1,agent_role:'arc_tester'}}}}},
     {timestamp:iso(TIME),type:'event_msg',payload:{type:'item_completed',item:{type:'AgentMessage',content:[{type:'Text',text:'child answer'}]}}},
   ],{mtime:TIME});
-  s.h.writeClaude(s.cwd.replace(/[^A-Za-z0-9]/g,'-'),'bridge',[
+  s.h.writeClaude('repo','bridge',[
     {type:'user',cwd:s.cwd,sessionId:'bridge',message:{content:'hello'}},
     {type:'assistant',timestamp:iso(TIME),cwd:s.cwd,sessionId:'bridge',message:{role:'assistant',content:[{type:'text',text:'bridge answer'}]}},
   ],{mtime:TIME-300000});
@@ -516,14 +525,14 @@ test('a configured agent header changes human output and preserves JSON bytes', 
 
 for (const json of [false,true]) for (const verbose of [false,true]) {
   test(`AC-W29 compact summaries obey verbose policy in ${json?'JSON':'human'} output (${verbose})`, async t => {
-    const s=setup(t), body='PRIVATE_COMPACT_BODY\n'+'x'.repeat(12000);
+    const s=setup(t), body='PRIVATE_COMPACT_BODY\n'+'PRIVATE_COMPACT_PADDING '.repeat(500);
     s.h.writeClaude('project','compact-session',[
       {type:'user',sessionId:'compact-session',cwd:s.cwd,timestamp:iso(TIME),isCompactSummary:true,isVisibleInTranscriptOnly:true,message:{content:body}},
       {type:'user',sessionId:'compact-session',cwd:s.cwd,timestamp:iso(TIME),message:{content:'ordinary user'}},
     ],{mtime:TIME});
     const {result}=await s.start([...(json?['--json']:[]),...(verbose?['--verbose']:[])]);
     s.controller.abort();assert.equal(await result,0);
-    assert.doesNotMatch(s.output.text,/PRIVATE_COMPACT_BODY|x{100}/);
+    assert.doesNotMatch(s.output.text,/PRIVATE_COMPACT_BODY|PRIVATE_COMPACT_PADDING/);
     if (json) {
       const events=s.output.text.trim().split('\n').map(JSON.parse);
       assert.deepEqual(events.filter(e=>e.kind==='user').map(e=>e.text),['ordinary user']);
@@ -539,7 +548,7 @@ for (const json of [false,true]) for (const verbose of [false,true]) {
 
 test('TTY status block advances, erases before events and keeps the idle location', async t => {
   for (const env of [{},{NO_COLOR:'1'}]) {
-    const s=setup(t);s.output.isTTY=true;s.output.columns=200;s.io.env=env;
+    const s=setup(t);s.output.isTTY=true;s.output.columns=statusColumns(s.cwd);s.io.env=env;
     const file=s.write('spinner');const {result}=await s.start();
     const erase='\r\x1b[2K\x1b[1A\x1b[2K';
     assert.ok(strip(s.output.text).endsWith(`${s.cwd}\n⠋ working…`));
@@ -587,15 +596,17 @@ for (const [columns,args,maxColumns] of [[40,[],39],[80,['--width','200'],79]]) 
   });
 }
 test('TTY status location removes directory control sequences and line breaks', async t => {
-  const s=setup(t);s.output.isTTY=true;s.output.columns=200;s.io.env={NO_COLOR:'1'};
+  const s=setup(t);s.output.isTTY=true;s.io.env={NO_COLOR:'1'};
   const parent=fs.realpathSync(s.cwd),selected=path.join(parent,'project\x1b]0;x\x07\n\rnext');fs.mkdirSync(selected);
+  const location=path.join(parent,'project next');
+  s.output.columns=statusColumns(location);
   const writes=[];s.output.on('written',text=>writes.push(text));
   s.io.cwd=selected;
   const {result}=await s.start();
-  assert.equal(writes.at(-1),path.join(parent,'project next'));
+  assert.equal(writes.at(-1),location);
   assert.doesNotMatch(writes.at(-1),/[\x00-\x1f\x7f-\x9f]/);
   s.output.text='';await s.step();
-  assert.equal(s.output.text,'\r\x1b[2K'+path.join(parent,'project next'));
+  assert.equal(s.output.text,'\r\x1b[2K'+location);
   s.output.text='';s.controller.abort();assert.equal(await result,0);
   assert.equal(s.output.text,'\r\x1b[2K');
 });
@@ -606,12 +617,13 @@ test('TTY status block erases both busy lines on stop', async t => {
 });
 test('TTY status block shows the selected location even when idle', async t => {
   for (const mode of ['outside-home','inside-home','home']) {
-    const s=setup(t);s.output.isTTY=true;s.output.columns=200;s.io.env={NO_COLOR:'1'};
+    const s=setup(t);s.output.isTTY=true;s.io.env={NO_COLOR:'1'};
     s.io.userHome=fs.realpathSync(s.h.userHome);
     const selected=path.join(s.io.userHome,'project');fs.mkdirSync(selected);
     if(mode==='inside-home')s.io.cwd=selected;
     if(mode==='home')s.io.cwd=s.io.userHome;
     const label=mode==='inside-home'?'~/project':mode==='home'?'~':s.cwd;
+    s.output.columns=statusColumns(label);
     const {result}=await s.start();
     assert.ok(s.output.text.endsWith(label),`${mode}: ${JSON.stringify(s.output.text)}`);
     assert.doesNotMatch(s.output.text,/working…/);
@@ -649,7 +661,7 @@ test('non-TTY and JSON output never include spinner controls', async t => {
 
 test('TTY Ctrl-L redraws busy and idle status blocks and Ctrl-C restores input', async t => {
   for (const env of [{},{NO_COLOR:'1'}]) {
-    const s=setup(t), input=s.io.input;input.isTTY=true;s.output.isTTY=true;s.output.columns=200;s.io.env=env;
+    const s=setup(t), input=s.io.input;input.isTTY=true;s.output.isTTY=true;s.output.columns=statusColumns(s.cwd);s.io.env=env;
     const file=s.write('keys');const {result}=await s.start(['--inline']);
     assert.deepEqual(input.rawModes,[true]);assert.equal(input.resumes,1);
     s.output.text='';input.emit('data','ignored\x0c');
@@ -705,8 +717,9 @@ function fullWatchFrame(text, rows) {
   return lines.map(line => line.slice(4));
 }
 
-function watchTerminal(t, {columns=80,rows=16}={}) {
-  const s = setup(t), {input} = s.io;
+function watchTerminal(t, {columns=80,rows=16,repoInHome=true}={}) {
+  // Keep scope and status rows independent of the temporary directory length.
+  const s = setup(t,{repoInHome}), {input} = s.io;
   input.isTTY = s.output.isTTY = true;
   Object.assign(s.output,{columns,rows});
   s.io.env = {NO_COLOR:'1'};
@@ -748,7 +761,7 @@ function watchTerminal(t, {columns=80,rows=16}={}) {
 function visibleWatchHistory(s) {
   const frame = s.frame();
   const [location, spinner] = frame.slice(-2);
-  assert.ok(location && s.cwd.startsWith(location));
+  assert.equal(location,s.location);
   assert.match(spinner,/^\S working…$/);
   const body = frame.slice(0,-2);
   const lines = body.slice(0,body.findLastIndex(Boolean)+1);
@@ -778,6 +791,29 @@ test('TTY watch opens full screen with mouse and restores on Ctrl-C', async t =>
   assert.deepEqual(s.writes.slice(beforeStop),[watchLeave,history]);
   assert.equal(s.writes.join('').split('\x1b[?1003l').length-1,1);
   assert.deepEqual(s.io.input.rawModes,[true,false]);
+});
+
+test('full-screen watch reports around terminal writes before replaying history', async t => {
+  const s = watchTerminal(t), timeline = [];
+  s.output.on('written',text => timeline.push(text));
+  s.io.reportTerminalState = kind => timeline.push(kind);
+  s.write('state-channel',s.cwd,[msg('replayed after restore')]);
+  const {result} = await s.start([],['codex']);
+  const history = visibleWatchHistory(s);
+  const beforeStop = timeline.length;
+  s.key('\x03');
+  assert.equal(await result,0);
+  assert.deepEqual(timeline.slice(0,2),['A',watchEnter]);
+  assert.deepEqual(timeline.slice(beforeStop),[watchLeave,'R',history]);
+});
+
+for (const arg of ['--inline','--json']) test('watch reports no terminal state with '+arg, async t => {
+  const s = watchTerminal(t), reports = [];
+  s.io.reportTerminalState = kind => reports.push(kind);
+  const {result} = await s.start([arg],['codex']);
+  s.controller.abort();
+  assert.equal(await result,0);
+  assert.deepEqual(reports,[]);
 });
 
 test('every stop path restores the full-screen terminal exactly once', async t => {
@@ -823,7 +859,8 @@ test('scrolling up shows the pill and keeps the view while events arrive; clicki
   s.key('\x1b[A');
   const scrolled = s.frame();
   const pillRow = scrolled.findIndex(line => line.includes('[ ↓ Jump to bottom (click) ]'));
-  assert.ok(pillRow > 0 && scrolled[pillRow+1].startsWith(s.cwd),scrolled.join('\n'));
+  assert.ok(pillRow > 0,scrolled.join('\n'));
+  assert.equal(scrolled[pillRow+1],s.location);
   assert.equal(scrolled[1],bottom[0]);
   s.append(file,'following two');
   await s.step();
@@ -853,7 +890,7 @@ test('scrolling up shows the pill and keeps the view while events arrive; clicki
   await s.step();
   const idle = s.frame();
   assert.match(idle.at(-2),/Jump to bottom \(click\)/);
-  assert.equal(idle.at(-1),s.cwd);
+  assert.equal(idle.at(-1),s.location);
   s.key(`\x1b[<0;${pillCol};${s.output.rows}M`);
   assert.deepEqual(s.frame(),idle);
   s.controller.abort();
@@ -890,7 +927,8 @@ test('wheel, PgUp/PgDn and Home move the view', async t => {
   s.key('\x1b[A');
   s.key('\x1b[<65;1;1M');
   assert.equal(top(),bottom);
-  const bodyRows = s.frame().findIndex(line => line.startsWith(s.cwd));
+  const bodyRows = s.frame().indexOf(s.location);
+  assert.ok(bodyRows > 0);
   s.key('\x1b[5~');
   assert.equal(top(),bottom-bodyRows);
   s.key('\x1b[6~');
@@ -951,7 +989,7 @@ test('only changed rows are rewritten', async t => {
   const beforeTick = s.writes.length;
   await s.step();
   assert.equal(s.writes.length-beforeTick,1);
-  assert.equal(s.frame().at(-1),s.cwd);
+  assert.equal(s.frame().at(-1),s.location);
   const idle = s.writes.length;
   s.key('\x1b[F');
   assert.equal(s.writes.length,idle);
@@ -1077,26 +1115,30 @@ test('--width applies as the wrap width in full screen', async t => {
 
 test('--inline, --json, non-TTY and TERM=dumb keep previous bytes', async t => {
   const bytes = new Map();
+  let cwd;
   for (const [mode,args] of [['inline',['--inline']],['dumb',[]],['dumb-inline',['--inline']],
     ['json',['--json']],['pipe',[]],['pipe-inline',['--inline']]]) {
-    const s = watchTerminal(t);
+    const s = watchTerminal(t,{repoInHome:false});
+    cwd ??= fs.realpathSync(s.cwd);
+    s.io.cwd = cwd;
+    // Leave room for the scope label and box padding even with a long TMPDIR.
+    s.output.columns = Math.max(s.output.columns,renderer.displayWidth(cwd)+20);
     if (mode.startsWith('dumb')) s.io.env.TERM = 'dumb';
     if (mode.startsWith('pipe')) s.output.isTTY = false;
     const {result} = await s.start([...args,'--tail','0'],['codex']);
     s.controller.abort();
     assert.equal(await result,0);
     assert.doesNotMatch(s.output.text,/\x1b\[\?(?:1049|1000|1003|1006|2026)/);
-    bytes.set(mode,s.output.text.replaceAll(fs.realpathSync(s.cwd),'<cwd>').replaceAll(s.cwd,'<cwd>'));
+    bytes.set(mode,s.output.text);
   }
   assert.equal(bytes.get('inline'),bytes.get('dumb'));
   assert.equal(bytes.get('dumb'),bytes.get('dumb-inline'));
   assert.equal(bytes.get('pipe'),bytes.get('pipe-inline'));
-  assert.match(bytes.get('inline'),/Ctrl-C stop · Ctrl-L clear[^\n]*\n[^\n]*┘\n<cwd>\r\x1b\[2K$/);
+  assert.match(bytes.get('inline').replaceAll(cwd,'<cwd>'),/Ctrl-C stop · Ctrl-L clear[^\n]*\n[^\n]*┘\n<cwd>\r\x1b\[2K$/);
   const notice = text => JSON.stringify({v:1,ts:iso(TIME),observedAt:iso(TIME),source:'watch',label:'watch',kind:'notice',text});
-  const header = 'arc watch: scope <cwd> · CODEX · Ctrl-C to stop';
+  const header = `arc watch: scope ${cwd} · CODEX · Ctrl-C to stop`;
   assert.equal(bytes.get('json'),`${notice(header)}\n${notice('live')}\n`);
-  const prefix = `${new Date(TIME).toLocaleTimeString('en-GB',{hour12:false})} watch  NOTICE   `;
-  assert.equal(bytes.get('pipe'),`${prefix}${header}\n${prefix}live\n`);
+  assert.equal(bytes.get('pipe'),expectedPipeNotices(header));
 });
 
 test('help documents --inline, keys and Shift/Option selection', async t => {
@@ -1287,7 +1329,7 @@ test('menu dispose precedes watch raw mode and first output', async t => {
     const timeline = menuTerminal(s,['\r',...keys]);
     s.write('local',s.cwd,[msg('local codex')]);
     s.write('foreign',s.h.root,[msg('foreign codex')]);
-    s.h.writeClaude(s.cwd.replace(/[^A-Za-z0-9]/g,'-'),'local-claude',[
+    s.h.writeClaude('repo','local-claude',[
       {type:'user',cwd:s.cwd,sessionId:'local-claude',timestamp:iso(TIME),message:{content:'local claude'}},
     ],{mtime:TIME});
     s.io.setInterval = () => {s.controller.abort();return 17;};
@@ -1448,7 +1490,7 @@ test('worktree listing failure falls back to the current worktree', async t => {
 });
 
 test('a failed activity probe keeps the current Git worktree and its branch', async t => {
-  const s = setup(t), nested = path.join(s.cwd,'nested');
+  const s = setup(t,{repoInHome:true}), nested = path.join(s.cwd,'nested');
   fs.mkdirSync(nested);
   pickerRepo(s,[{root:s.cwd,branch:'main'},{root:nested,branch:'feature'}]);
   s.write('current',s.cwd,[msg('current worktree history')]);

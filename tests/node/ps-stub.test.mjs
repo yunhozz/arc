@@ -12,7 +12,7 @@ test('ps stub is executable', () => {
   accessSync(stub, constants.X_OK);
 });
 
-const runPs = (...args) => spawnSync(process.execPath, [stub, ...args], {encoding: 'utf8'});
+const runPs = (...args) => spawnSync(process.execPath, [stub, ...args], {encoding: 'utf8', env: {...process.env, NODE_NO_WARNINGS: '1'}});
 
 test('ps stub reports a stable identity for a live PID', () => {
   const result = runPs('-o', 'lstart=', '-p', String(process.pid));

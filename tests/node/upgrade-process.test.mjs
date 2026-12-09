@@ -18,14 +18,14 @@ test('global replacement pins version and prefix and suppresses only internal li
 test('private child receives JSON through stdin and reports failures and cancellation',async t=>{
  assert.equal(typeof api.runUpgradeChild,'function');const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc child ')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const entry=root+'/child.mjs';fs.writeFileSync(entry,"let text='';for await(const chunk of process.stdin)text+=chunk;const request=JSON.parse(text);process.stdout.write(request.expectedVersion);process.stderr.write('child detail');process.exitCode=request.protocol===1?0:7;");
- let result=await api.runUpgradeChild({entryPath:entry,request:{protocol:1,expectedVersion:'1.2.3'},cwd:root,env:process.env});assert.equal(result.code,0);assert.equal(result.stdout,'1.2.3');assert.equal(result.stderr,'child detail');
- result=await api.runUpgradeChild({entryPath:entry,request:{protocol:0,expectedVersion:'1.2.3'},cwd:root,env:process.env});assert.equal(result.code,7);
- const controller=new AbortController();controller.abort();await assert.rejects(api.runUpgradeChild({entryPath:entry,request:{},cwd:root,env:process.env,signal:controller.signal}),{code:'ARC_CANCELLED'});
+ let result=await api.runUpgradeChild({entryPath:entry,request:{protocol:1,expectedVersion:'1.2.3'},cwd:root,env:{...process.env,NODE_NO_WARNINGS:'1'}});assert.equal(result.code,0);assert.equal(result.stdout,'1.2.3');assert.equal(result.stderr,'child detail');
+ result=await api.runUpgradeChild({entryPath:entry,request:{protocol:0,expectedVersion:'1.2.3'},cwd:root,env:{...process.env,NODE_NO_WARNINGS:'1'}});assert.equal(result.code,7);
+ const controller=new AbortController();controller.abort();await assert.rejects(api.runUpgradeChild({entryPath:entry,request:{},cwd:root,env:{...process.env,NODE_NO_WARNINGS:'1'},signal:controller.signal}),{code:'ARC_CANCELLED'});
 });
 test('parent cancellation preserves completed target and final rollback residual output',async t=>{
  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc child cancellation ')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const entry=root+'/child.mjs',ready=root+'/ready';
  fs.writeFileSync(entry,"import fs from 'node:fs';const timer=setInterval(()=>{},1000);process.on('SIGTERM',()=>{process.stdout.write('claude: interrupted; rollback: restored\\n');process.stderr.write('Residual path: /recovery/claude-stage\\n');clearInterval(timer);process.exitCode=130;});process.stdout.write('codex: installed; rollback: not-needed\\n');fs.writeFileSync("+JSON.stringify(ready)+",'ready');");
  const controller=new AbortController(),poller=setInterval(()=>{if(fs.existsSync(ready))controller.abort();},10),timer=setTimeout(()=>controller.abort(),5000);let result;
- try{result=await api.runUpgradeChild({entryPath:entry,request:{},cwd:root,env:process.env,signal:controller.signal});}finally{clearTimeout(timer);clearInterval(poller);}
+ try{result=await api.runUpgradeChild({entryPath:entry,request:{},cwd:root,env:{...process.env,NODE_NO_WARNINGS:'1'},signal:controller.signal});}finally{clearTimeout(timer);clearInterval(poller);}
  assert.equal(result.code,130);assert.equal(result.stdout,'codex: installed; rollback: not-needed\nclaude: interrupted; rollback: restored\n');assert.equal(result.stderr,'Residual path: /recovery/claude-stage\n');
 });
