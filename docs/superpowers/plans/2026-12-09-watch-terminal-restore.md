@@ -3,8 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. (ARC 적응: top-level task마다 새 Implementer(TDD)와 새 Tester(task 모드)를 배정한다. 모든 task를 수용·커밋한 뒤 final 모드 Tester를 돌리고, 그다음 Reviewer가 전체 변경을 1회 검토한다.)
 
 - 작성: Planner(초안). 검토·확정: Orchestrator.
-- 상태: 승인(사용자, 2026-12-09, 설계 v0.2와 함께). 깊이: Planned, 위험 medium.
-- approvalRef: (plan 승인 뒤 Orchestrator가 기록)
+- 상태: v2 승인(사용자, 2026-12-09, T3 추가). v1 승인(사용자, 2026-12-09, 설계 v0.2와 함께). 깊이: Planned, 위험 medium.
+- approvalRef: v1 `user:2026-12-09:approve-plan`, v2 `user:2026-12-09:approve-plan-v2-t3`
 
 **Goal:** `arc watch`가 OOM·`SIGABRT`·kill을 포함한 어떤 이유로 죽어도 마우스 추적, 커서, alternate screen을 되돌린다. 신호로 죽으면 종료 코드 `128+n`과 안내 한 줄을 남긴다.
 
@@ -22,7 +22,7 @@
 
 ## 실행 환경과 기준
 - 저장소 `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `fix/watch-idle-buffer-leak`(PR #103, 사용자 선택), 기준 HEAD `2f9c8fb4084762c1fe80ba1a6d8c81fbc515b8b4`
-- 순서: **T1 → T2**(직렬)
+- 순서: **T1 → T2**(직렬), 그다음 **T3**(v2 추가, T1·T2와 파일이 겹치지 않음)
   - 두 task 모두 `MANIFEST.sha256`을 바꾼다.
   - T2의 PTY `menu` 시나리오는 T1의 `createTerminalSession` 보고에 의존한다.
   - 같은 checkout을 쓰므로 T1 수용·커밋 전에는 T2 Implementer를 배정하지 않는다.
@@ -171,12 +171,50 @@
 
 ---
 
+## T3: 기존 테스트 2건의 실행 환경 독립화 (v2 추가)
+
+**배경:** T2 검증 중 base `2f9c8fb4`에서도 재현되는 기존 실패 2건을 확인했다. 사용자가 "지금 고치기"를 선택했고, Codex뿐 아니라 모든 플랫폼의 bridge 환경을 고려하라고 지시했다.
+- `tests/node/cli.test.mjs:15` "shell wrapper forwards root status and output": 프록시 env(`NODE_USE_ENV_PROXY`+`HTTP(S)_PROXY`)가 있으면 모든 Node 프로세스가 `(node:<pid>) [UNDICI-EHPA] Warning…`을 stderr에 쓰고, PID가 달라 직접 실행과 wrapper 실행의 stderr 비교가 실패한다.
+- `tests/node/watch-cli.test.mjs:1101` "--inline, --json, non-TTY and TERM=dumb keep previous bytes": 모드마다 다른 무작위 임시 cwd가 시작 요약 박스 안에서 줄바꿈되어 `<cwd>` 정규화가 깨진다. 기본 macOS `TMPDIR`처럼 임시 경로가 길면 실패한다.
+- bridge 환경 근거: `lib/runtime/tool-access.mjs:36` base preset이 모든 플랫폼 bridge에서 `TMPDIR`를 dispatch scratch(`<S>/tmp`, 긴 경로)로 바꾸고, `:46` `ci` preset이 `CI=1`·`NO_COLOR=1`을 넣는다. 플랫폼 CLI(예: Codex)는 sandbox 명령에 프록시 env를 넣을 수 있다.
+
+**목표·범위:** 두 테스트가 실행 환경과 상관없이 같은 결과를 내게 한다. 테스트 의도와 기존 단정의 강도는 유지한다. 제품 코드는 바꾸지 않는다.
+
+**Files**
+- 변경: `tests/node/cli.test.mjs`, `tests/node/watch-cli.test.mjs`
+- 변경 없음: `lib/**`, `MANIFEST.sha256`(두 테스트 파일을 고정하는 manifest·해시 pin 없음, 검색 근거: `MANIFEST.sha256`, `tests/node/fixtures/*.json`, `scripts/*.mjs`에 0건)
+
+**선행:** T2 수용·커밋(커밋 순서). 파일은 T1·T2와 겹치지 않는다.
+
+**방법**
+1. `cli.test.mjs:15`: 직접 실행과 `install.command` 실행 모두 `NODE_NO_WARNINGS=1`을 넣은 같은 env로 실행해 status, stdout, stderr를 비교한다. Node 런타임 경고는 이 테스트의 확인 대상이 아니다.
+2. `watch-cli.test.mjs:1101`: 비교 결과가 임시 경로 길이에 좌우되지 않게 한다(예: 모든 모드가 같은 cwd를 쓰게 하거나, 줄바꿈된 경로까지 정규화). 구체적인 방법은 Implementer가 정한다. 모드 사이 바이트 동일, 박스 끝 모양, JSON·pipe 출력 형식 단정은 약해지면 안 된다.
+
+**이 task가 바꾸는 것을 pin하는 소비자:** 없음(위 검색 근거).
+
+**단계**
+- [ ] RED: 프록시 env(`NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9`)에서 `cli.test.mjs`의 해당 테스트 실패를 확인한다.
+- [ ] RED: 긴 `TMPDIR`(기본 macOS `TMPDIR`, 또는 100자 이상 경로)에서 `watch-cli.test.mjs`의 해당 테스트 실패를 확인한다.
+- [ ] GREEN: 위 방법으로 수정한다.
+- [ ] bridge 환경 행렬로 두 파일 전체를 실행한다: (a) 현재 env, (b) 프록시 env, (c) 긴 `TMPDIR`, (d) `TMPDIR=/tmp`, (e) `CI=1 NO_COLOR=1`, (f) (b)+(c)+(e) 조합. 명령: `node --test tests/node/cli.test.mjs tests/node/watch-cli.test.mjs`
+
+**수용 기준**
+1. 행렬 (a)–(f) 모두에서 `cli.test.mjs`, `watch-cli.test.mjs` 전체가 통과한다.
+2. 기존 단정의 강도가 유지된다(diff 검토: 삭제·완화된 단정 없음).
+3. 제품 코드와 manifest가 바뀌지 않는다.
+
+**수용 전 필수 확인:** 새 Tester(task 모드). 행렬 (a)–(f), diff 범위 확인.
+**보류:** 없음.
+
+---
+
 ## 최종 검증 (모든 task 수용·커밋 후, final 모드 Tester)
 
 **합친 관련 테스트(출처 task)**
 - T1: `terminal-state-channel`, `tui-terminal`, `tui-terminal-pty`, `tui-app-pty`, `watch-worktree-menu`
 - T1·T2: `watch-cli`, `watch-import-graph`, `terminal`, `manifest`
 - T2: `watch-supervisor`, `watch-supervisor-pty`, `cli`, `upgrade-cli`, `cli-pty`, `instruction-layout`, `package`
+- T3: `cli`, `watch-cli`(bridge 환경 행렬 포함)
 - 명령: `node --test tests/node/<위 파일>.test.mjs …`(한 번에 지정)
 
 **계약 테스트·확인 스크립트**
@@ -192,6 +230,14 @@
    - 가정한 gate 상태: PTY 드라이버가 있고, Tester가 프로세스 신호를 보낼 수 있으며, 메뉴에 선택 가능한 플랫폼 소스가 1개 이상 있다. 메뉴를 다룰 수 없으면 T2 fixture PTY 결과로 대체하고 사유를 기록한다.
 2. 비TTY `node bin/arc.mjs watch < /dev/null` → 종료 코드 2, 기존 오류 문구(감시 프로세스 미동작, 기준 6)
 
+**전체 회귀:** 사용자 승인(2026-12-09, "전체 회귀 진행"). final 모드 Tester가 실행한다.
+
 **잠정 트리거 판단:** 전체 회귀가 유용할 수 있다. 모든 TTY `arc watch` 실행의 진입 구조가 바뀌고, 관리 TUI와 공유하는 `lib/tui/terminal.mjs`를 수정한다. 대체 확인은 위의 합친 관련 테스트, 계약 스크립트, 최종 동작 확인 1·2다. 전체 회귀 명령은 적지 않는다. final 모드 Tester 배정 전에 Orchestrator가 사용자에게 전체 회귀 실행 여부를 묻는다.
 
 **ARC 흐름:** task마다 새 Implementer(TDD)와 새 Tester(task 모드) → Orchestrator 수용 → focused 커밋. T1·T2를 모두 수용한 뒤 final 모드 Tester → Reviewer가 전체 변경을 1회 검토한다. Reviewer 지적은 Implementer → Reviewer로 해소한다.
+
+## 개정 이력
+| 버전 | 날짜 | 승인 | 내용 |
+|---|---|---|---|
+| v1 | 2026-12-09 | 사용자 "승인" | T1·T2 |
+| v2 | 2026-12-09 | 사용자 "승인. codex bridge 뿐만 아니라 모든 플랫폼의 bridge 환경임을 고려해줘." | T3 추가(기존 테스트 2건 환경 독립화, bridge 환경 행렬), 전체 회귀 승인 기록 |
