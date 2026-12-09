@@ -3,8 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. (ARC 적응: top-level task마다 새 Implementer(TDD)와 새 Tester(task 모드)를 배정한다. 모든 task를 수용·커밋한 뒤 final 모드 Tester를 돌리고, 그다음 Reviewer가 전체 변경을 1회 검토한다.)
 
 - 작성: Planner(초안). 검토·확정: Orchestrator.
-- 상태: v2 승인(사용자, 2026-12-09, T3 추가). v1 승인(사용자, 2026-12-09, 설계 v0.2와 함께). 깊이: Planned, 위험 medium.
-- approvalRef: v1 `user:2026-12-09:approve-plan`, v2 `user:2026-12-09:approve-plan-v2-t3`
+- 상태: v3 승인(사용자, 2026-12-09, T4 추가). v2 승인(사용자, 2026-12-09, T3 추가). v1 승인(사용자, 2026-12-09, 설계 v0.2와 함께). 깊이: Planned, 위험 medium.
+- approvalRef: v1 `user:2026-12-09:approve-plan`, v2 `user:2026-12-09:approve-plan-v2-t3`, v3 `user:2026-12-09:approve-plan-v3-t4`
 
 **Goal:** `arc watch`가 OOM·`SIGABRT`·kill을 포함한 어떤 이유로 죽어도 마우스 추적, 커서, alternate screen을 되돌린다. 신호로 죽으면 종료 코드 `128+n`과 안내 한 줄을 남긴다.
 
@@ -22,7 +22,7 @@
 
 ## 실행 환경과 기준
 - 저장소 `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `fix/watch-idle-buffer-leak`(PR #103, 사용자 선택), 기준 HEAD `2f9c8fb4084762c1fe80ba1a6d8c81fbc515b8b4`
-- 순서: **T1 → T2**(직렬), 그다음 **T3**(v2 추가, T1·T2와 파일이 겹치지 않음)
+- 순서: **T1 → T2**(직렬), 그다음 **T3**(v2 추가, T1·T2와 파일이 겹치지 않음), 그다음 **T4**(v3 추가)
   - 두 task 모두 `MANIFEST.sha256`을 바꾼다.
   - T2의 PTY `menu` 시나리오는 T1의 `createTerminalSession` 보고에 의존한다.
   - 같은 checkout을 쓰므로 T1 수용·커밋 전에는 T2 Implementer를 배정하지 않는다.
@@ -208,6 +208,36 @@
 
 ---
 
+## T4: runtime 배포 사본 동기화와 cooperative 해시 pin 갱신 (v3 추가)
+
+**배경:** final 모드 Tester의 전체 회귀(`npm test`)에서 4566개 중 181개가 실패했다. 원인: 누수 수정 커밋 `2f9c8fb4`가 `lib/runtime/role-observe.mjs`만 바꾸고 배포 사본 `shared/skill/runtime/role-observe.mjs` 동기화와 해시 pin 갱신을 빠뜨렸다. `node scripts/update-runtime-assets.mjs --check`가 "Runtime payload drift"로 실패하고, 설치 관련 테스트가 "Installed runtime or policy differs from the current package"로 연쇄 실패한다. master에서는 두 사본이 같았다.
+
+**목표·범위:** 이미 들어간 한 줄 수정을 배포 사본과 pin에 반영한다. 제품 동작 변경 없음. 저장소 관행(예: `b6b640b9`)을 따른다.
+
+**Files**
+- 변경: `shared/skill/runtime/role-observe.mjs`(`node scripts/update-runtime-assets.mjs`로 생성), `tests/node/runtime-versions.test.mjs`(`baselineHash`), `tests/node/fixtures/installed-layout-golden.json`(role-observe 해시), `MANIFEST.sha256`(`node scripts/update-manifest.mjs`)
+- 변경 없음: `lib/**`(이미 반영됨), runtime 버전 문자열 `cooperative-9`(기존 관행상 해시 pin만 갱신)
+
+**이 task가 바꾸는 것을 pin하는 소비자:** `runtime-versions.test.mjs`, `installed-layout-golden.json`, `MANIFEST.sha256`, `update-runtime-assets --check`. 그 밖의 pin이 있으면 Implementer가 찾아 보고한다.
+
+**선행:** T3 커밋.
+
+**단계**
+- [ ] RED: `node scripts/update-runtime-assets.mjs --check` 실패, `node --test tests/node/runtime-versions.test.mjs` 실패를 확인한다.
+- [ ] 생성 스크립트로 사본을 동기화하고 pin과 manifest를 갱신한다(손으로 사본을 고치지 않는다).
+- [ ] GREEN: 아래 확인을 실행한다.
+
+**확인:** `node scripts/update-runtime-assets.mjs --check`, `npm run check:manifest`, `node --test tests/node/runtime-versions.test.mjs tests/node/role-observe.test.mjs tests/node/install-mode.test.mjs tests/node/anchor-flip.test.mjs tests/node/management-operations.test.mjs`
+
+**수용 기준**
+1. `update-runtime-assets --check`, `check:manifest` 통과.
+2. 위 테스트 파일 통과.
+3. `shared/skill/runtime/role-observe.mjs`가 `lib/runtime/role-observe.mjs`와 바이트가 같고, 다른 runtime 파일은 바뀌지 않는다.
+
+**수용 전 필수 확인:** 새 Tester(task 모드).
+
+---
+
 ## 최종 검증 (모든 task 수용·커밋 후, final 모드 Tester)
 
 **합친 관련 테스트(출처 task)**
@@ -215,6 +245,7 @@
 - T1·T2: `watch-cli`, `watch-import-graph`, `terminal`, `manifest`
 - T2: `watch-supervisor`, `watch-supervisor-pty`, `cli`, `upgrade-cli`, `cli-pty`, `instruction-layout`, `package`
 - T3: `cli`, `watch-cli`(bridge 환경 행렬 포함)
+- T4: `runtime-versions`, `role-observe`, `update-runtime-assets --check`
 - 명령: `node --test tests/node/<위 파일>.test.mjs …`(한 번에 지정)
 
 **계약 테스트·확인 스크립트**
@@ -241,3 +272,4 @@
 |---|---|---|---|
 | v1 | 2026-12-09 | 사용자 "승인" | T1·T2 |
 | v2 | 2026-12-09 | 사용자 "승인. codex bridge 뿐만 아니라 모든 플랫폼의 bridge 환경임을 고려해줘." | T3 추가(기존 테스트 2건 환경 독립화, bridge 환경 행렬), 전체 회귀 승인 기록 |
+| v3 | 2026-12-09 | 사용자 "승인" | T4 추가(전체 회귀에서 드러난 runtime 배포 사본·해시 pin 누락 수정) |
