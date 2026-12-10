@@ -8,6 +8,8 @@ Shared text for this section: [limits-common.md#subagent-limits](limits-common.m
 
 Shared text for this section: [limits-common.md#counting-and-reservations](limits-common.md#counting-and-reservations). It applies here exactly as if written in place.
 
+In Claude, send follow-up questions to the same agent with `SendMessage`.
+
 <a id="continuation-and-exhaustion"></a>
 ## Continuation and exhaustion
 

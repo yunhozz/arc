@@ -20,6 +20,7 @@ const instructionFiles = [
   'shared/skill/references/handoff-common.md',
   'shared/skill/references/git-recovery-common.md',
   'shared/skill/references/coordination-common.md',
+  'shared/skill/references/cooperative-cli.md',
   'shared/skill/references/commit-common.md',
   'shared/skill/references/arc-visual-companion-common.md',
   'codex/skill/references/worktree-creation.md',

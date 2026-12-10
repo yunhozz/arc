@@ -14,6 +14,8 @@ Before the first creation, Orchestrator reads this reference and the adjacent `.
 - A follow-up or resume using the same instance needs no new reservation; fresh instances, new-instance retries and replacements each need a concurrency reservation.
 - Waiting, blocked, running and resumable idle instances consume concurrency until completion or termination is confirmed. Obey lower actual runtime capacity, including native retention of completed instances. ARC counts do not prove free native slots.
 
+Follow-up questions sent to the same instance need neither a new reservation nor a new lease. The existing bridge `resume` capacity check still applies.
+
 Reserve the full proposed parallel batch before dispatch so that `active + pending reservations + proposed <= max_concurrent_subagents`, within actual available runtime capacity.
 
 Reserve before each call. Confirmed creation becomes a created/active ID. Release only when failure proves no instance was created. Uncertain results retain capacity until reconciled; NEVER retry blindly. Serialize batches that do not fit. No role has reserved slots.

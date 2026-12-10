@@ -173,14 +173,14 @@ T1 → T2. T2의 hold 표는 T1의 문장을 인용하고, 두 task가 golden과
 | `agent-fragments.json` `planner.task-shape` 끝 | `planning-common.md:186`과 같은 규칙 | A1 |
 
 **단계**
-- [ ] 1. `cooperative-cli-examples.test.mjs`를 쓴다. 새 문서의 `json <command>` 블록을 모두 읽어 `validateCooperativeCommand({command, input})`을 통과하는지 확인한다. 블록이 없으면 실패하고, 아래 예시가 하나 이상 있는지도 확인한다: task 등록(`acceptance-evidence`), `documentRevision` approval, `prepare`의 `check`·`accept`·`commit`, `result`, `reconcile`.
-- [ ] 2. `instruction-language.test.mjs`의 목록에 새 문서를 넣는다.
-- [ ] 3. 두 테스트가 파일이 없어 실패하는지 확인한다.
-- [ ] 4. 새 문서를 쓰고, 표의 문서와 fragment를 고친다.
-- [ ] 5. `rule-pins`와 `test-scope-contract`를 실행한다. 실패하면 먼저 새 문장의 위치나 표현을 조정하고, 승인된 변경 때문에 피할 수 없을 때만 pin을 고친다.
-- [ ] 6. `node scripts/update-manifest.mjs`를 실행한다.
-- [ ] 7. `node tests/node/fixtures/installed-layout.mjs --diff`로 차이를 확인한 뒤 `--write`로 갱신한다. 예상 차이: 새 reference 추가(16개 조합), common 문서 5개, Claude `limits.md`, `write` 조합의 arc-planner 프로필.
-- [ ] 8. 필수 확인을 모두 통과시킨다.
+- [x] 1. `cooperative-cli-examples.test.mjs`를 쓴다. 새 문서의 `json <command>` 블록을 모두 읽어 `validateCooperativeCommand({command, input})`을 통과하는지 확인한다. 블록이 없으면 실패하고, 아래 예시가 하나 이상 있는지도 확인한다: task 등록(`acceptance-evidence`), `documentRevision` approval, `prepare`의 `check`·`accept`·`commit`, `result`, `reconcile`.
+- [x] 2. `instruction-language.test.mjs`의 목록에 새 문서를 넣는다.
+- [x] 3. 두 테스트가 파일이 없어 실패하는지 확인한다.
+- [x] 4. 새 문서를 쓰고, 표의 문서와 fragment를 고친다.
+- [x] 5. `rule-pins`와 `test-scope-contract`를 실행한다. 실패하면 먼저 새 문장의 위치나 표현을 조정하고, 승인된 변경 때문에 피할 수 없을 때만 pin을 고친다.
+- [x] 6. `node scripts/update-manifest.mjs`를 실행한다.
+- [x] 7. `node tests/node/fixtures/installed-layout.mjs --diff`로 차이를 확인한 뒤 `--write`로 갱신한다. 예상 차이: 새 reference 추가(16개 조합), common 문서 5개, Claude `limits.md`, `write` 조합의 arc-planner 프로필.
+- [x] 8. 필수 확인을 모두 통과시킨다.
 
 `*/agents/arc-planner.md`는 고치지 않는다. 이 파일들은 자리표시자만 담고, 본문은 설치할 때 렌더링된다.
 
@@ -318,6 +318,6 @@ Node 테스트는 `tests/node/<이름>.test.mjs`다.
 ## 진행 기록
 
 - [x] T1
-- [ ] T2
+- [x] T2
 - [ ] 최종 확인
 - [ ] 최종 Reviewer

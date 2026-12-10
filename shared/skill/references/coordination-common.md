@@ -66,7 +66,18 @@ Use this fixed brief order:
 7. Exact next objective: one bounded objective
 8. Return format: conclusion, evidence locations, unresolved points, next step
 
+For Criteria, quote the approved document text with its absolute path and line range. Identify the source of each criterion Orchestrator adds. For Evidence, cite sources by absolute path and line range.
+
 Before sending a brief, Orchestrator checks it against its sources: every cited path exists, or its parent directory exists when the role is to create it; every procedure reproduces the actual product flow and cites the code location that fixes its call order; every criterion is achievable by design; and the brief states a normalization rule for each value that changes on every run, such as a newly minted token, a timestamp or an absolute path stored in a copied home directory, together with the environment facts the role needs. Orchestrator corrects any gap before dispatch.
+
+Before sending the brief, Orchestrator also checks that:
+
+- The criteria agree with each other.
+- The criteria honor the plan's global constraints, including the allowed changes to existing tests.
+- The criteria stay within the approved documents.
+- The instructions fit the tools available to the assigned role.
+- A Reviewer receives a diff file or a changed-file list.
+- The canonical handoff record exists before the first Implementer assignment. If writing it is blocked, use the existing inline-record procedure.
 
 <a id="coordination-context-discipline-and-handoffs-2"></a>
 ## Context discipline and handoffs
@@ -77,6 +88,8 @@ The [task envelope](handoff.md#orchestrator-direct-path-for-small-tasks) fits th
 ## Drafting dispatch efficiency
 
 Before dispatching a drafting role, evaluate F1–F8 direct-path eligibility, Small eligibility under [difficulty levels](planning.md#difficulty-levels) and Scoped (plan-omission) eligibility independently. Enter each path only when all of that path's existing conditions are proven; if no path qualifies, use normal full evaluation. Orchestrator can read a few already identified files; route material research and broad static exploration to Scouter. Drafting briefs carry path/line-verified evidence and a Read/Grep exploration budget (default about 15 for Scoped and Planned and about 30 for Architectural when no task-specific number is set; state a number before depth is chosen or for Spike work); additional broad exploration goes to Scouter, not either drafting role. Reuse the same Architect only in the design/brainstorming stage while role, context and source remain valid and for the Architectural continuation after [start confirmation](planning.md#architectural-start-confirmation), when the Architect continues as the spec author. Within the design/brainstorming stage one Architect handles every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call. Assign a fresh Architect for the spec stage if the design Architect is unavailable or its role, context or source is no longer valid. Assign a fresh Planner for each plan stage and reuse it only for a budget-hold delta within that stage. Each fresh instance's initial brief contains every required field plus saved document paths and approved versions (for the Architectural plan stage, the reviewed and approved spec path, version and SHA-256 and the spec approval reference, and after a post-approval spec change under R3 also the current spec version and SHA-256 with its pending spec diff); cite a prior brief only when it is an accessible file. A drafting-role return that stops at the budget with a Scouter request is an input hold, not a missing or failed draft: after Scouter evidence arrives, resend that stage's brief as a delta to the same drafting role instance, which counts as new input. In the design stage, conversation responses are expected returns and use no correction opportunity; calls after the final-design correction still need new input. Orchestrator MAY set a handback size limit in the brief. DO NOT send a drafting brief that requires a complete spec before the open approach selection and start confirmation (Scoped and Planned: design approval), a finished document containing the approach comparison, or a design that assumes an approach the user has not selected. Architect receiving such a brief points out the order violation and returns the next design conversation response in order.
+
+Accept a complete over-budget draft whose evidence Orchestrator verifies by path and line. In the canonical handoff record, record the number of calls over budget, the reason and the acceptance basis.
 
 <a id="models"></a>
 ## Models
