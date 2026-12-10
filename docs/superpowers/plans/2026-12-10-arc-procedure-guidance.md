@@ -21,7 +21,7 @@
 
 ## 순서
 
-T1 → T2. T2의 hold 표는 T1의 문장을 인용하고, 두 task가 golden과 `MANIFEST.sha256`을 함께 고친다. T2는 T1의 수용과 커밋이 끝난 뒤 시작한다.
+T1 → T2 → T3. T2의 hold 표는 T1의 문장을 인용하고, 두 task가 golden과 `MANIFEST.sha256`을 함께 고친다. T2는 T1의 수용과 커밋이 끝난 뒤 시작한다.
 
 ---
 
@@ -225,11 +225,65 @@ T2-C1–C13은 Tester가 diff와 문서를 읽어 기준별로 판정한다. 통
 
 ---
 
+### T3: 전체 회귀 실패 수정
+
+**목표:** 전체 회귀(현재 커밋과 기준 커밋)에서 실패한 테스트 15개를 모두 통과하게 한다. 제품 코드는 바꾸지 않는다.
+**선행:** T1, T2의 커밋.
+
+**파일 (bridge `allowedPaths`)**
+- `tests/node/plan.test.mjs`
+- `tests/node/tui-terminal-pty.test.mjs`
+- `tests/node/role-bridge-resume.test.mjs`
+- `tests/node/tui-app.test.mjs`
+
+**원인과 수정**
+
+| 실패 | 원인 | 수정 |
+|---|---|---|
+| `plan.test.mjs`의 `preserves public rendering baseline` 8개 | T2가 `planner.task-shape`에 추가한 문장이 렌더 결과에 들어간다 | 기준 커밋과의 차이가 그 문장뿐인지 확인하고 `renderingBaseline` 해시 8개를 갱신한다 |
+| `tui-terminal-pty.test.mjs`의 `real PTY restores terminal after ...` 5개 | `TERM=dumb`이면 제품은 의도대로 마우스 모드를 켜지 않는다(`lib/tui/terminal.mjs:56`) | PTY 드라이버를 띄울 때 `TERM`을 `xterm-256color`로 지정한다 |
+| `role-bridge-resume.test.mjs`의 `cancel of TERM-ignoring child escalates to SIGKILL after grace` | 자식이 SIGTERM 처리기를 등록하기 전에 cancel하거나, 100ms 대기가 200ms 유예를 넘길 수 있다 | 자식이 처리기를 등록한 뒤 쓰는 rollout 파일이 생길 때까지 기다리고, 유예를 2000ms로 늘려 같은 값으로 하한을 단언한다 |
+| `tui-app.test.mjs`의 `home ticks repaint with increasing frames and one pending read` | 65ms 안에 3번 갱신된다고 가정한다 | 3번 갱신될 때까지 상한 5초로 기다린다 |
+
+뒤의 두 원인은 재현되지 않아 코드를 읽고 판단했다. 모든 기존 단언은 유지한다.
+
+**단계**
+- [x] 1. 기준 커밋과 HEAD의 렌더 결과를 비교해 차이를 확인하고 해시를 갱신한다.
+- [x] 2. `TERM=dumb`에서 PTY 실패를 확인하고 고친다.
+- [x] 3. 시간에 민감한 두 테스트를 고친다.
+- [x] 4. 필수 확인을 모두 통과시킨다.
+
+**기준**
+
+| ID | 기준 | 근거 |
+|---|---|---|
+| T3-C1 | 해시가 바뀐 원인이 `planner.task-shape` 문장뿐이고, 해시 8개의 테스트가 통과한다 | 사용자 요청(전체 회귀 실패 조치) |
+| T3-C2 | PTY 테스트가 `TERM=dumb`과 `TERM=xterm-256color`에서 모두 통과한다 | 같음 |
+| T3-C3 | 시간에 민감한 두 테스트가 CPU 부하 상태에서 10회 연속 통과한다 | 같음 |
+| T3-C4 | 네 테스트 파일만 바뀌고, 기존 단언을 지우거나 느슨하게 하지 않는다 | 같음, G4 |
+
+**필수 확인 (Tester, `mode: task`)**
+
+| ID | 명령 | 관련 이유 |
+|---|---|---|
+| T3-V1 | `node --test --test-reporter=tap tests/node/plan.test.mjs tests/node/tui-terminal-pty.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/tui-app.test.mjs` | 바뀐 테스트 파일 |
+| T3-V2 | `TERM=dumb node --test --test-reporter=tap tests/node/tui-terminal-pty.test.mjs` | 실패를 재현한 환경 |
+
+T3-C3은 Tester가 부하를 거는 foreground 명령 하나로 확인한다.
+
+**보류 조건:** 렌더 차이에 다른 내용이 있거나, 고치려면 제품 코드를 바꿔야 하면 멈추고 보고한다.
+
+**커밋 제목 예:** `test: 전체 회귀에서 실패한 테스트 수정`
+
+---
+
 ## 최종 확인
 
-두 task의 수용과 커밋 뒤, 새 Tester 한 명이 `mode: final`로 검증된 HEAD에서 실행한다.
+모든 task의 수용과 커밋 뒤, 새 Tester 한 명이 `mode: final`로 검증된 HEAD에서 실행한다.
 
 **전체 회귀:** 사용자가 요청하지 않았으므로 명령을 적지 않는다. final-mode Tester 배정 전에 Orchestrator가 사용자에게 전체 회귀 여부를 한 번 묻고 답을 기록한다.
+
+**전체 회귀 결과(개정 v2):** 사용자가 2026-12-10에 승인해 `4dbf27f1`에서 실행했고 8개가 실패했다. 사용자 승인에 따라 T3 커밋 뒤 최종 recheck에서 전체 회귀를 한 번 더 실행한다. 이는 작업당 한 번이라는 기본 규칙의 명시적 예외다. recheck는 F3도 다시 확인한다(`status`는 `--input` 없이 실행한다).
 
 **합친 관련 테스트**
 
@@ -302,7 +356,7 @@ Node 테스트는 `tests/node/<이름>.test.mjs`다.
 | `*/agents/arc-planner.md` | 자리표시자만 담는다. 실제 변경은 설치 시 렌더 결과에 나타난다 |
 | `shared/skill/references/writing-plans.md`, 4개 플랫폼 `SKILL.md`, `lib/policy/role-policy.json` | 설계에서 제외 |
 | `bootstrap.mjs`, `cooperative-schema.mjs`, `command.mjs`, `role-routing.mjs` | 라벨, 스키마, 명령이 그대로다 |
-| `tests/node/plan.test.mjs`, `tests/test_*.py`, `tests/node/fixtures/instruction-contracts.json` | 고정 대상이 이번 변경에 없거나 실행만 한다 |
+| `tests/test_*.py`, `tests/node/fixtures/instruction-contracts.json` | 고정 대상이 이번 변경에 없거나 실행만 한다 |
 | `docs/harness-operation*.md` | 바뀌는 reason을 인용하지 않는다 |
 
 ## 작성자 판단
@@ -319,5 +373,13 @@ Node 테스트는 `tests/node/<이름>.test.mjs`다.
 
 - [x] T1
 - [x] T2
+- [x] T3
 - [ ] 최종 확인
 - [ ] 최종 Reviewer
+
+## 개정 이력
+
+| 버전 | 승인 | 내용 |
+|---|---|---|
+| v1 | 2026-12-10 사용자 승인 | 최초 계획 |
+| v2 | 2026-12-10 사용자 승인 | T3(전체 회귀 실패 수정)와 전체 회귀 재실행 추가 |

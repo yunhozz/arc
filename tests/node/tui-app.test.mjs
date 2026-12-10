@@ -548,8 +548,12 @@ test('wrapped info keeps tones per display line',async()=>{
 });
 
 test('home ticks repaint with increasing frames and one pending read',async()=>{
- const{createTuiInterface}=await load(),session=terminal([]),frames=[];let resolveEvent,reads=0;session.frameMs=15;session.repaint=screen=>{frames.push(screen.frame);return{selectionEnabled:true};};session.nextEvent=()=>{reads++;return new Promise(resolve=>{resolveEvent=resolve;});};
- const result=createTuiInterface(session).menu('ARC',['Exit'],{wordmark:true});await new Promise(resolve=>setTimeout(resolve,65));resolveEvent(enter);assert.equal(await result,0);assert.ok(frames.length>=3);assert.deepEqual(frames,frames.map((_,index)=>index+1));assert.equal(session.screens.length,1);assert.equal(reads,1);const count=frames.length;await new Promise(resolve=>setTimeout(resolve,35));assert.equal(frames.length,count);
+ const{createTuiInterface}=await load(),session=terminal([]),frames=[];let resolveEvent,resolveFrames,reads=0;
+ const painted=new Promise(resolve=>{resolveFrames=resolve;});
+ session.frameMs=15;session.repaint=screen=>{frames.push(screen.frame);if(frames.length===3)resolveFrames();return{selectionEnabled:true};};session.nextEvent=()=>{reads++;return new Promise(resolve=>{resolveEvent=resolve;});};
+ const result=createTuiInterface(session).menu('ARC',['Exit'],{wordmark:true});
+ const timeout=setTimeout(resolveFrames,5000);await painted;clearTimeout(timeout);
+ resolveEvent(enter);assert.equal(await result,0);assert.ok(frames.length>=3);assert.deepEqual(frames,frames.map((_,index)=>index+1));assert.equal(session.screens.length,1);assert.equal(reads,1);const count=frames.length;await new Promise(resolve=>setTimeout(resolve,35));assert.equal(frames.length,count);
 });
 test('menu without frameMs never ticks on home',async()=>{
  const{createTuiInterface}=await load(),session=terminal([]);let resolveEvent;session.nextEvent=()=>new Promise(resolve=>{resolveEvent=resolve;});const result=createTuiInterface(session).menu('ARC',['Exit'],{wordmark:true});await new Promise(resolve=>setTimeout(resolve,40));resolveEvent(enter);await result;assert.equal(session.screens.length,1);
