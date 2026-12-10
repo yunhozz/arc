@@ -77,18 +77,18 @@ T1 → T2. T2의 hold 표는 T1의 문장을 인용하고, 두 task가 golden과
   - `pending revisions: <n>`
 
 **단계**
-- [ ] 1. 실패 테스트를 먼저 쓴다. 각 테스트는 `decision`, `ruleIds`, `reason` 전체 문자열을 함께 단언한다.
+- [x] 1. 실패 테스트를 먼저 쓴다. 각 테스트는 `decision`, `ruleIds`, `reason` 전체 문자열을 함께 단언한다.
   - `runtime-verification`: V:198 두 경우(일반 요청, `verification-result`), V:199 두 경우, V:208 세 경우, V:218
   - `runtime-assignment`: A:207, A:232 세 경우
   - `runtime-acceptance`: ACC:60 일곱 원인(표 형식 subtest), ACC:61에서 intent가 있을 때와 없을 때
   - `runtime-cooperative`: CO:67(`prepare`와 `record`), CO:53(intent, pending revision, unresolved 항목, stale check 제외), CLI `result`를 낡은 revision으로 보냈을 때 reason의 값이 응답 `revision`과 같은지
-- [ ] 2. 새 단언이 `reason` 때문에 실패하는지 확인하고 실패 목록을 보고한다.
-- [ ] 3. 정본 4개를 고친다. 기존 조건식은 유지하고 hold를 만드는 문장만 바꾼다.
-- [ ] 4. `node scripts/update-runtime-assets.mjs`로 생성 사본을 만든다.
-- [ ] 5. `runtime-versions.test.mjs`를 고친다. `previousRuntimeHash`에 현재 `baselineHash` 값(`sha256:0d8d56c90d6afbb8da4a70c41971d00c67e1a50cb399e7b8e04b61642d6bcc99`)을 옮기고, `baselineHash`에 새 해시를 넣는다. `historicalRuntimeHash`는 그대로 둔다.
-- [ ] 6. `node scripts/update-manifest.mjs`를 실행한다.
-- [ ] 7. `node tests/node/fixtures/installed-layout.mjs --diff`로 golden 차이가 런타임 파일 4개뿐인지 확인한 뒤 `--write`로 갱신한다.
-- [ ] 8. 필수 확인을 모두 통과시킨다.
+- [x] 2. 새 단언이 `reason` 때문에 실패하는지 확인하고 실패 목록을 보고한다.
+- [x] 3. 정본 4개를 고친다. 기존 조건식은 유지하고 hold를 만드는 문장만 바꾼다.
+- [x] 4. `node scripts/update-runtime-assets.mjs`로 생성 사본을 만든다.
+- [x] 5. `runtime-versions.test.mjs`를 고친다. `previousRuntimeHash`에 현재 `baselineHash` 값(`sha256:0d8d56c90d6afbb8da4a70c41971d00c67e1a50cb399e7b8e04b61642d6bcc99`)을 옮기고, `baselineHash`에 새 해시를 넣는다. `historicalRuntimeHash`는 그대로 둔다.
+- [x] 6. `node scripts/update-manifest.mjs`를 실행한다.
+- [x] 7. `node tests/node/fixtures/installed-layout.mjs --diff`로 golden 차이가 런타임 파일 4개뿐인지 확인한 뒤 `--write`로 갱신한다.
+- [x] 8. 필수 확인을 모두 통과시킨다.
 
 **기준**
 
@@ -317,7 +317,7 @@ Node 테스트는 `tests/node/<이름>.test.mjs`다.
 
 ## 진행 기록
 
-- [ ] T1
+- [x] T1
 - [ ] T2
 - [ ] 최종 확인
 - [ ] 최종 Reviewer

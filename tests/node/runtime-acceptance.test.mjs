@@ -41,6 +41,46 @@ function assertAcceptanceHold(d,reason){
  assert.deepEqual(d.ruleIds,['cooperative.acceptance']);
  assert.equal(d.reason,reason);
 }
+test('acceptance explains the current task and actor failures in order',async t=>{
+ const prefix='Current pending approved task and Orchestrator acceptance required; ';
+ for(const [cause,mutate] of [
+  ['expectedRevision must be 1',f=>f.request.expectedRevision=0],
+  ['actor.role must be "orchestrator"',f=>f.request.actor.role='implementer'],
+  ['task T1 is not registered',f=>f.state.tasks=[]],
+  ['task T1 has no current approval',f=>f.state.records=[]],
+  ['task T1 status is accepted',f=>f.state.tasks[0].status='accepted'],
+  ['existing acceptance prior',f=>f.state.acceptances.push({id:'prior',taskId:'T1'})],
+  ['task T1 is already committed',f=>f.state.commits.push({taskId:'T1'})],
+  ['expectedRevision must be 1; actor.role must be "orchestrator"; task T1 has no current approval; task T1 status is committed; existing acceptance prior; task T1 is already committed',f=>{
+   f.request.expectedRevision=0;
+   delete f.request.actor.role;
+   f.state.records=[];
+   f.state.tasks[0].status='committed';
+   f.state.acceptances.push({id:'prior',taskId:'T1'});
+   f.state.commits.push({taskId:'T1'});
+  }],
+ ])await t.test(cause,()=>{
+  const f=fixture();
+  mutate(f);
+  assertAcceptanceHold(accept(f),prefix+cause);
+ });
+});
+test('acceptance identifies only current prepared check intents for the task',async t=>{
+ for(const current of [true,false])await t.test(current?'with pending checks':'without pending checks',()=>{
+  const f=fixture();
+  f.request.arguments.checkIds=[];
+  const intent={operation:'check',scope:'task',status:'prepared',taskId:'T1'};
+  f.state.intents.push(
+   {...intent,requestId:'old',stale:true},
+   {...intent,requestId:'other',taskId:'T2'},
+   {...intent,requestId:'review',operation:'review'},
+   {...intent,requestId:'done',status:'succeeded'},
+  );
+  if(current)f.state.intents.push({...intent,requestId:'check-1'},{...intent,requestId:'check-2'});
+  const reason='Exact criteria, current required Tester checks and closed findings required';
+  assertAcceptanceHold(accept(f),current?reason+'; unrecorded check intents: check-1, check-2':reason);
+ });
+});
 test('acceptance with all pending revisions records document evidence',()=>{
  const d=accept(revisedAcceptanceFixture());
  assert.equal(d.decision,'allow',d.reason);
