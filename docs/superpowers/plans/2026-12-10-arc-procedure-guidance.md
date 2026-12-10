@@ -21,7 +21,7 @@
 
 ## 순서
 
-T1 → T2 → T3. T2의 hold 표는 T1의 문장을 인용하고, 두 task가 golden과 `MANIFEST.sha256`을 함께 고친다. T2는 T1의 수용과 커밋이 끝난 뒤 시작한다.
+T1 → T2 → T3 → T4. T2의 hold 표는 T1의 문장을 인용하고, 두 task가 golden과 `MANIFEST.sha256`을 함께 고친다. T2는 T1의 수용과 커밋이 끝난 뒤 시작한다.
 
 ---
 
@@ -277,6 +277,46 @@ T3-C3은 Tester가 부하를 거는 foreground 명령 하나로 확인한다.
 
 ---
 
+### T4: 파일 감시 자원 부족으로 실패한 테스트 수정
+
+**목표:** T3 뒤 전체 회귀에서 새로 실패한 테스트 1개를 안정적으로 통과하게 한다. 제품 코드는 바꾸지 않는다.
+**선행:** T3의 커밋.
+
+**파일 (bridge `allowedPaths`)**
+- `tests/node/visual-companion.test.mjs`
+
+**원인과 수정**
+
+| 실패 | 원인 | 수정 |
+|---|---|---|
+| `flat original helper highlights B and the same original server session persists its click` | 병렬 실행 중 테스트의 `fs.watch(state, ...)`가 `EMFILE`을 내고, 감시 객체에 오류 처리가 없어 테스트가 실패한다. 서버의 감시는 오류를 기록만 한다(`shared/skill/references/scripts/server.cjs:614`) | `state/events` 확인을 `fs.watch` 대신 짧은 간격의 직접 읽기로 바꾼다. 제한 시간 5초와 기존 단언은 유지한다 |
+
+**단계**
+- [x] 1. 테스트의 파일 감시를 직접 읽기로 바꾼다.
+- [x] 2. 필수 확인을 모두 통과시킨다.
+
+**기준**
+
+| ID | 기준 | 근거 |
+|---|---|---|
+| T4-C1 | 테스트가 `fs.watch`를 쓰지 않고, 제한 시간 5초와 기존 단언을 그대로 둔다 | 사용자 요청(전체 회귀 실패 조치), G4 |
+| T4-C2 | 테스트 파일이 CPU 부하 상태에서 10회 연속 통과한다 | 같음 |
+| T4-C3 | `tests/node/visual-companion.test.mjs`만 바뀐다 | 같음 |
+
+**필수 확인 (Tester, `mode: task`)**
+
+| ID | 명령 | 관련 이유 |
+|---|---|---|
+| T4-V1 | `node --test --test-reporter=tap tests/node/visual-companion.test.mjs` | 바뀐 테스트 파일 |
+
+T4-C2는 Tester가 부하를 거는 foreground 명령 하나로 확인한다.
+
+**보류 조건:** 고치려면 제품 코드를 바꿔야 하면 멈추고 보고한다.
+
+**커밋 제목 예:** `test: visual companion 테스트의 파일 감시 제거`
+
+---
+
 ## 최종 확인
 
 모든 task의 수용과 커밋 뒤, 새 Tester 한 명이 `mode: final`로 검증된 HEAD에서 실행한다.
@@ -284,6 +324,8 @@ T3-C3은 Tester가 부하를 거는 foreground 명령 하나로 확인한다.
 **전체 회귀:** 사용자가 요청하지 않았으므로 명령을 적지 않는다. final-mode Tester 배정 전에 Orchestrator가 사용자에게 전체 회귀 여부를 한 번 묻고 답을 기록한다.
 
 **전체 회귀 결과(개정 v2):** 사용자가 2026-12-10에 승인해 `4dbf27f1`에서 실행했고 8개가 실패했다. 사용자 승인에 따라 T3 커밋 뒤 최종 recheck에서 전체 회귀를 한 번 더 실행한다. 이는 작업당 한 번이라는 기본 규칙의 명시적 예외다. recheck는 F3도 다시 확인한다(`status`는 `--input` 없이 실행한다).
+
+**재실행 결과(개정 v3):** `468c6e83`의 recheck에서 앞선 실패 15개는 모두 통과했고 F3도 확인됐다. 새로 1개(`visual-companion.test.mjs`)가 실패해 T4로 고친다. T4 뒤 recheck는 고친 테스트, 관련 테스트, 병렬 Node 실행만 한다. 전체 회귀는 다시 실행하지 않는다.
 
 **합친 관련 테스트**
 
@@ -374,6 +416,7 @@ Node 테스트는 `tests/node/<이름>.test.mjs`다.
 - [x] T1
 - [x] T2
 - [x] T3
+- [x] T4
 - [ ] 최종 확인
 - [ ] 최종 Reviewer
 
@@ -383,3 +426,4 @@ Node 테스트는 `tests/node/<이름>.test.mjs`다.
 |---|---|---|
 | v1 | 2026-12-10 사용자 승인 | 최초 계획 |
 | v2 | 2026-12-10 사용자 승인 | T3(전체 회귀 실패 수정)와 전체 회귀 재실행 추가 |
+| v3 | 2026-12-10 사용자 승인 | T4(파일 감시 자원 부족으로 실패한 테스트 수정) 추가 |

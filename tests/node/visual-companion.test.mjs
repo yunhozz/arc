@@ -10,5 +10,16 @@ test('flat original helper highlights B and the same original server session per
  class BrowserSocket extends WebSocket{constructor(address){super(address);socket=this;}}
  vm.runInNewContext(fs.readFileSync(sourceRoot+'/shared/skill/references/scripts/helper.js','utf8'),{window,document:{querySelector:()=>null,addEventListener:(type,listener)=>listeners.set(type,listener)},WebSocket:BrowserSocket,setTimeout,clearTimeout,Date,JSON,encodeURIComponent});
  if(socket.readyState!==WebSocket.OPEN)await once(socket,'open');window.toggleSelect(cards[1]);listeners.get('click')({target:cards[1]});assert.equal(cards[0].classList.contains('selected'),false);assert.equal(cards[1].classList.contains('selected'),true);assert.equal(window.selectedChoice,'b');await waitLine(event=>event.source==='user-event'&&event.choice==='b');
- const events=await new Promise((resolve,reject)=>{const watcher=fs.watch(state,check),timeout=setTimeout(()=>{watcher.close();reject(Error('persisted choice event timeout'));},5000);function check(){let events;try{events=fs.readFileSync(state+'/events','utf8').trim().split('\n').map(line=>JSON.parse(line));}catch(error){if(error.code==='ENOENT'||error instanceof SyntaxError)return;clearTimeout(timeout);watcher.close();reject(error);return;}if(events.some(event=>event.choice==='b'&&event.id==='option-b'&&event.type==='click')){clearTimeout(timeout);watcher.close();resolve(events);}}check();});assert.equal(events.length,1);assert.equal(events[0].choice,'b');assert.equal(events[0].id,'option-b');assert.equal(events[0].type,'click');
+ const events=await new Promise((resolve,reject)=>{
+  const poll=setInterval(check,25);
+  const timeout=setTimeout(()=>{clearTimers();reject(Error('persisted choice event timeout'));},5000);
+  function clearTimers(){clearInterval(poll);clearTimeout(timeout);}
+  function check(){
+   let events;
+   try{events=fs.readFileSync(state+'/events','utf8').trim().split('\n').map(line=>JSON.parse(line));}
+   catch(error){if(error.code==='ENOENT'||error instanceof SyntaxError)return;clearTimers();reject(error);return;}
+   if(events.some(event=>event.choice==='b'&&event.id==='option-b'&&event.type==='click')){clearTimers();resolve(events);}
+  }
+  check();
+ });assert.equal(events.length,1);assert.equal(events[0].choice,'b');assert.equal(events[0].id,'option-b');assert.equal(events[0].type,'click');
 });
