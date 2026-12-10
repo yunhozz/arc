@@ -372,6 +372,8 @@ test('requestFingerprintConflict and replay never reuse a prior successful mutat
 test('staleRevisionHolds: stale input never changes stored evidence',async t=>{
  const f=await start(t);await api.runCooperativeCommand({...f.args,command:'record',input:record('r',0)});const before=await fs.readFile(f.statePath,'utf8');
  const result=await api.runCooperativeCommand({...f.args,command:'record',input:record('stale',0)});assert.equal(result.decision,'hold');assert.ok(result.ruleIds.includes('cooperative.revision'));assert.equal(result.persisted,false);assert.equal(await fs.readFile(f.statePath,'utf8'),before);
+ assert.deepEqual(result.ruleIds,['cooperative.revision']);
+ assert.equal(result.reason,'Stale request; resend with expectedRevision 1');
 });
 test('storeFailureNeverEmitsAllow: lock conflicts and injected durable write failure preserve original state',async t=>{
  const f=await start(t);const before=await fs.readFile(f.statePath,'utf8');await fs.writeFile(f.statePath+'.lock','unrecovered');
@@ -539,6 +541,8 @@ test('planner generic result cannot clear an unresolved reservation or make stat
  const f=await plannerStart(t);await plannerPrepare(f,'first');let s=JSON.parse(await fs.readFile(f.statePath,'utf8'));
  await f.call('result',{requestId:'untrusted-result',expectedRevision:s.revision,actor:{id:'operator',role:'orchestrator'},intentId:'first',result:{status:'succeeded',messageRef:'generic:claim',data:{}}});
  const status=await f.call('status',undefined);assert.equal(status.decision,'hold');assert.equal(status.state.plannerLedger.stages[0].pending,'first');
+ assert.deepEqual(status.ruleIds,['cooperative.unresolved']);
+ assert.equal(status.reason,'Unresolved: pending planner stages: stage');
 });
 test('planner schema rejects orphan reservations fabricated readiness and workflow rebinding',async t=>{
  const f=await plannerStart(t),original=JSON.parse(await fs.readFile(f.statePath,'utf8'));
@@ -548,6 +552,8 @@ test('planner schema rejects orphan reservations fabricated readiness and workfl
 test('planner runtime version drift and stale revisions preserve call history without renewing authority',async t=>{
  const f=await plannerStart(t),before=JSON.parse(await fs.readFile(f.statePath,'utf8'));
  const stale=await f.call('prepare',{requestId:'stale',expectedRevision:0,actor:{id:'operator',role:'orchestrator'},operation:'planner-call',arguments:{stageId:'stage',kind:'initial',intent:'substantive',criterionIds:[],evidenceRefs:[]}});assert.equal(stale.decision,'hold');assert.equal(await fs.readFile(f.statePath,'utf8'),JSON.stringify(before,null,2)+'\n');
+ assert.deepEqual(stale.ruleIds,['cooperative.unsupported']);
+ assert.equal(stale.reason,`Stale request; resend with expectedRevision ${before.revision}`);
  before.versions.runtimeHash='sha256:'+'0'.repeat(64);await fs.writeFile(f.statePath,JSON.stringify(before));const drift=await plannerPrepare(f,'drift');assert.equal(drift.decision,'hold');const after=JSON.parse(await fs.readFile(f.statePath,'utf8'));assert.deepEqual(after.versions,before.versions);assert.deepEqual(after.plannerLedger,before.plannerLedger);
 });
 test('planner confirmed failure can receive its consolidated correction without claiming a complete draft',async t=>{
@@ -779,11 +785,28 @@ test('status reports pending revisions and holds until carried',async t=>{
  assert.deepEqual(out.pendingRevisions,[{kind:'plan',gitPath:'plan.md',contentHash:f.revisedHash,copyPath:f.copyPath,approvalRef:'a2',approvalRequestId:'approval:a2',affectedTaskIds:['T2']}]);
  assert.equal(out.decision,'hold');
  assert.deepEqual(out.ruleIds,['cooperative.unresolved']);
+ assert.equal(out.reason,'Unresolved: pending revisions: 1');
  stored.commits[0].documents=[{gitPath:'plan.md',contentHash:f.revisedHash,approvedHash:f.revisedHash,approvalRequestId:'approval:a2'}];
  await f.writeState(stored);
  const carried=await f.status();
  assert.deepEqual(carried.pendingRevisions,[]);
  assert.equal(carried.decision,'allow');
+});
+test('status lists unresolved intents and entries but omits stale verification and resolved entries',async t=>{
+ const f=await start(t);
+ const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ const fingerprint='sha256:'+'a'.repeat(64);
+ state.intents.push(
+  {requestId:'dispatch',operation:'assign-agent',status:'unknown',fingerprint},
+  {requestId:'fresh',operation:'check',status:'prepared',fingerprint},
+  {requestId:'old',operation:'check',status:'prepared',stale:true,fingerprint},
+ );
+ state.unresolved.push({kind:'unmatched-result'},{kind:'stale-result',resolvedBy:'resolution'});
+ await fs.writeFile(f.statePath,JSON.stringify(state));
+ const d=await api.runCooperativeCommand({...f.args,command:'status',input:undefined});
+ assert.equal(d.decision,'hold');
+ assert.deepEqual(d.ruleIds,['cooperative.unresolved']);
+ assert.equal(d.reason,'Unresolved: dispatch (assign-agent, unknown), fresh (check, prepared); unresolved entries: 1');
 });
 
 test('status reports pending revisions when Git observation fails',async t=>{

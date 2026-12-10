@@ -657,6 +657,24 @@ test('assignment paths must fit the approved task and recorded scope with compon
  for(const outside of ['/workspace/other.mjs','/workspace/app-sibling/a']){const f=fixture();f.state.tasks=[{...f.state.tasks[0],paths:['/workspace/app']}];f.request.arguments.paths=[outside];assert.equal(prepare(f).decision,'hold');}
  const f=fixture();f.state.tasks=[{...f.state.tasks[0],paths:['/workspace/app']}];f.request.arguments.paths=['/workspace/app/a'];f.state.scopes=[{scopeVersion:0,data:{paths:['/workspace/other']}}];assert.equal(prepare(f).decision,'hold');f.state.scopes[0].data.paths=['/workspace/app'];assert.equal(prepare(f).decision,'allow');f.state.tasks=[];assert.equal(prepare(f).decision,'hold');
 });
+test('assignment holds identify the revision or first failing scope',async t=>{
+ for(const [name,rule,reason,mutate] of [
+  ['stale revision','revision','Stale assignment request; resend with expectedRevision 1',f=>f.request.expectedRevision=0],
+  ['unregistered task','assignment-scope','Task T1 is not registered; record acceptance-evidence with data.kind "task" before assign-agent prepare',f=>f.state.tasks=[]],
+  ['paths outside task','assignment-scope','Assignment must stay inside approved task and recorded scope; paths outside task T1: /workspace/b, /workspace/c',f=>f.request.arguments.paths.push('/workspace/b','/workspace/c')],
+  ['paths outside recorded scope','assignment-scope','Assignment must stay inside approved task and recorded scope; paths outside recorded scope version 3: /workspace/code.mjs',f=>{
+   f.state.scopeVersion=3;
+   f.state.scopes=[{scopeVersion:3,data:{paths:['/workspace/other']}}];
+  }],
+ ])await t.test(name,()=>{
+  const f=fixture();
+  mutate(f);
+  const d=prepare(f);
+  assert.equal(d.decision,'hold');
+  assert.deepEqual(d.ruleIds,[`cooperative.${rule}`]);
+  assert.equal(d.reason,reason);
+ });
+});
 
 test('verified committed predecessor releases paths but unresolved and merely succeeded assignments retain them',()=>{
  const f=fixture();f.state.tasks.push({id:'T0',status:'committed',paths:f.request.arguments.paths});f.state.commits=[{taskId:'T0',observationSource:'local-git',requestId:'commit0'}];f.state.intents.push({operation:'commit',requestId:'commit0',status:'succeeded',taskId:'T0'},{operation:'assign-agent',taskId:'T0',status:'succeeded',correlation:'old',paths:f.request.arguments.paths});assert.equal(prepare(f).decision,'allow');f.state.commits=[];assert.equal(prepare(f).decision,'hold');f.state.commits=[{taskId:'T0',observationSource:'local-git',requestId:'commit0'}];f.state.intents[1].status='unknown';assert.equal(prepare(f).decision,'hold');

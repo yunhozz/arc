@@ -195,8 +195,16 @@ export function evaluateCooperativeVerification({state,request,evidence}={}){
  const denial=legacyCooperativeRoleDenial(request);
  if(denial)return {...base(state),...denial};
  if(state?.mode!=='plan')return hold(state,'unsupported','Only the plan path is supported');
- if(!request||request.expectedRevision!==state.revision)return hold(state,'revision','Stale verification request');
- if(request.actor?.role!=='orchestrator')return hold(state,'verification-actor','Orchestrator statement required');
+ if(!request||request.expectedRevision!==state.revision){
+  const revision=request?.operation==='verification-result'?state.revision+1:state.revision;
+  return hold(state,'revision',`Stale verification request; resend with expectedRevision ${revision}`);
+ }
+ if(request.actor?.role!=='orchestrator'){
+  const reason=request.actor?.role===undefined
+   ?'actor.role is missing, set actor.role to "orchestrator"'
+   :'actor.role must be "orchestrator"';
+  return hold(state,'verification-actor',`Orchestrator statement required; ${reason}`);
+ }
  if(request.operation==='verification-record')return record({state,request,evidence});
  if(request.operation==='verification-result')return outcome({state,request,evidence});
  if(!['check','review'].includes(request.operation))return hold(state,'unsupported','Unsupported verification operation');
@@ -205,7 +213,15 @@ export function evaluateCooperativeVerification({state,request,evidence}={}){
  if(a.scope==='task'&&t?.followUp)return hold(state,'verification-follow-up','Final Reviewer follow-up task has no Tester check');
  if(a.scope==='task'&&(!authorized(state,t)||t.status==='held'||request.operation==='review'||!t.requiredChecks.some(d=>same(d,a.descriptor))))return hold(state,'verification-task','Current task approval and exact assigned check required; Reviewer is final only');
  const finalCorrection=a.scope==='final'&&state.findings.some(f=>f.origin==='final-review'&&f.status==='resolved'&&a.findingIds?.includes(f.id));
- if(a.scope==='final'&&(request.taskId!==undefined||request.operation!=='review'||!state.tasks.length||state.tasks.some(t=>!authorized(state,t)||!(['accepted','committed'].includes(t.status)||finalCorrection&&t.followUp&&t.status==='pending'))))return hold(state,'verification-final','Final review follows accepted tasks and required task checks');
+ if(a.scope==='final'){
+  if(request.operation!=='review')return hold(state,'verification-final','Final scope is review-only; record final-mode Tester results in the plan-level progress record and the canonical handoff record, not as a cooperative check');
+  if(request.taskId!==undefined)return hold(state,'verification-final','Final review takes no taskId');
+  const unaccepted=state.tasks.filter(t=>!authorized(state,t)||!(['accepted','committed'].includes(t.status)||finalCorrection&&t.followUp&&t.status==='pending'));
+  if(!state.tasks.length||unaccepted.length){
+   const reason='Final review follows accepted tasks and required task checks';
+   return hold(state,'verification-final',unaccepted.length?`${reason}; not accepted: ${unaccepted.map(task=>task.id).join(', ')}`:reason);
+  }
+ }
  if(a.scope==='final'&&!finalCorrection&&state.tasks.some(task=>task.requiredChecks.some(descriptor=>!state.checks.some(c=>c.scope==='task'&&c.taskId===task.id&&c.operation==='check'&&!c.stale&&c.status==='passed'&&c.verdict==='proven'&&text(c.resultRef)&&canonicalCooperativeRole(c.verificationActor?.role)==='tester'&&same(c.descriptor,descriptor)&&(c.changeFingerprint===evidence.changes?.tasks?.[task.id]||task.status==='committed'&&state.commits?.some(commit=>commit.taskId===task.id&&commit.observationSource==='local-git'&&commit.fingerprint===c.changeFingerprint&&commit.postCommitFingerprint===evidence.changes?.tasks?.[task.id]))))))return hold(state,'verification-final-checks','Initial final review requires current task Tester evidence');
  const expected=request.operation==='review'?'reviewer':'tester';
  if(a.actor?.role!==expected)return hold(state,'verification-independence',`Verification actor role must be ${expected} for ${request.operation}; final-review findings use a followUp task and a final Reviewer recheck`);
@@ -215,7 +231,8 @@ export function evaluateCooperativeVerification({state,request,evidence}={}){
  const findings=state.findings.filter(f=>f.status!=='closed'&&(a.scope==='final'||f.scope==='task'&&f.taskId===request.taskId));
  if(a.findingIds!==undefined&&(!list(a.findingIds)||a.findingIds.some(id=>!findings.some(f=>f.id===id))))return hold(state,'finding-recheck','Unknown finding recheck');
  if(findings.some(f=>f.status!=='resolved'||!text(f.resolutionRef)||f.resolutionActor?.role!=='implementer'||f.changeFingerprint!==a.changeFingerprint||!a.findingIds?.includes(f.id)||f.origin==='final-review'&&request.operation!=='review'||f.origin!=='final-review'&&request.operation!=='check'))return hold(state,'finding-recheck','Implementer resolution and the required Tester or final Reviewer recheck required');
- if(state.intents.some(i=>['check','review'].includes(i.operation)&&['prepared','unknown','mismatch'].includes(i.status)&&i.scope===a.scope&&i.taskId===request.taskId&&same(i.descriptor,a.descriptor)&&!i.stale))return hold(state,'verification-active','Reconcile the existing verification intent');
+ const active=state.intents.find(i=>['check','review'].includes(i.operation)&&['prepared','unknown','mismatch'].includes(i.status)&&i.scope===a.scope&&i.taskId===request.taskId&&same(i.descriptor,a.descriptor)&&!i.stale);
+ if(active)return hold(state,'verification-active',`Reconcile the existing verification intent ${active.requestId} (status ${active.status}) with result or reconcile before preparing another`);
  const intent={requestId:request.requestId,operation:request.operation,status:'prepared',scope:a.scope,taskId:request.taskId,verificationActor:structuredClone(a.actor),descriptor:structuredClone(a.descriptor),changeFingerprint:a.changeFingerprint,findingIds:[...(a.findingIds??[])],scopeVersion:state.scopeVersion,targetVersion:state.targetVersion,versions:structuredClone(state.versions),target:structuredClone(state.target),approval:structuredClone(approval(state,request.taskId)),taskFingerprint:fingerprintRequest(a.scope==='final'?state.tasks:t),fingerprint:fingerprintRequest(request),source:'operator-attested'};
  return allow(state,{intent});
 }

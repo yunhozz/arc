@@ -191,7 +191,36 @@ test('final scope still allows review only',()=>{
  const d=gate({...f,request:check});
  assert.equal(d.decision,'hold');
  assert.deepEqual(d.ruleIds,['cooperative.verification-final']);
+ assert.equal(d.reason,'Final scope is review-only; record final-mode Tester results in the plan-level progress record and the canonical handoff record, not as a cooperative check');
  assert.equal(gate(f).decision,'allow');
+});
+test('verification holds explain stale revisions, actor roles and final review prerequisites',async t=>{
+ for(const [name,rule,reason,mutate] of [
+  ['stale prepare','revision','Stale verification request; resend with expectedRevision 1',f=>f.request.expectedRevision=0],
+  ['stale result','revision','Stale verification request; resend with expectedRevision 2',f=>Object.assign(f.request,{operation:'verification-result',expectedRevision:0})],
+  ['missing role','verification-actor','Orchestrator statement required; actor.role is missing, set actor.role to "orchestrator"',f=>delete f.request.actor.role],
+  ['different role','verification-actor','Orchestrator statement required; actor.role must be "orchestrator"',f=>f.request.actor.role='tester'],
+  ['final review with a taskId','verification-final','Final review takes no taskId',f=>f.request.taskId='T1'],
+  ['final review with pending tasks','verification-final','Final review follows accepted tasks and required task checks; not accepted: T1, T2',f=>f.state.tasks.push({...f.state.tasks[0],id:'T2'})],
+  ['final review without registered tasks','verification-final','Final review follows accepted tasks and required task checks',f=>f.state.tasks=[]],
+ ])await t.test(name,()=>{
+  const f=fixture('final','review');
+  mutate(f);
+  const d=gate(f);
+  assert.equal(d.decision,'hold');
+  assert.deepEqual(d.ruleIds,[`cooperative.${rule}`]);
+  assert.equal(d.reason,reason);
+ });
+});
+test('verification identifies the matching intent to reconcile',()=>{
+ const f=fixture();
+ const intent=prepared(f);
+ intent.status='unknown';
+ f.request.requestId='next';
+ const d=gate(f);
+ assert.equal(d.decision,'hold');
+ assert.deepEqual(d.ruleIds,['cooperative.verification-active']);
+ assert.equal(d.reason,'Reconcile the existing verification intent verify (status unknown) with result or reconcile before preparing another');
 });
 test('finalReviewerFindingUsesImplementerReviewerRecheck',()=>{const f=fixture('final','review');f.state.tasks[0].status='accepted';f.state.findings.push({id:'F1',scope:'final',origin:'final-review',status:'resolved',taskId:'T1',resolutionRef:'implementer:fix',resolutionActor:{id:'implementer1',role:'implementer'},changeFingerprint:hash});f.request.arguments.findingIds=['F1'];const intent=prepared(f);const d=result(f,intent);assert.equal(d.decision,'allow');assert.equal(d.proposedTransition.findings[0].status,'closed');assert.equal(d.proposedTransition.check.verificationActor.role,'reviewer');});
 test('unresolvedFindingBlocksAffectedTransition',()=>{const f=fixture();f.state.findings.push({id:'F1',scope:'task',taskId:'T1',status:'open'});assert.equal(gate(f).decision,'hold');});
@@ -263,6 +292,11 @@ test('result target drift and revision mismatch never record a passing current c
  const descriptor=state.tasks[0].requiredChecks[0],tester={id:'qa1',role:'tester'};assert.equal((await runCooperativeCommand({...args,command:'prepare',input:{requestId:'check',expectedRevision:0,actor,operation:'check',taskId:'T1',arguments:{scope:'task',actor:tester,descriptor,changeFingerprint:hash}}})).decision,'allow');
  if(drift==='target')target={...target,head:'b'.repeat(40)};
  const r=await runCooperativeCommand({...args,command:'result',input:{requestId:'reply',expectedRevision:drift==='revision'?0:1,actor,intentId:'check',result:{status:'succeeded',messageRef:'passed',data:{actor:tester,descriptor,scope:'task',taskId:'T1',changeFingerprint:hash,verdict:'proven'}}}});assert.equal(r.decision,'hold');const stored=JSON.parse(await fs.readFile(file));assert.equal(stored.checks.some(c=>c.status==='passed'),false);assert.equal(stored.results.length,1);assert.equal(stored.target.head,'a'.repeat(40));
+ if(drift==='revision'){
+  assert.deepEqual(r.ruleIds,['cooperative.revision']);
+  assert.equal(r.revision,2);
+  assert.equal(r.reason,`Stale verification request; resend with expectedRevision ${r.revision}`);
+ }
  }
 });
 test('Implementer native actor cannot reuse a recorded Tester or Reviewer identity',async()=>{

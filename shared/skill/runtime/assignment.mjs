@@ -204,7 +204,7 @@ export function prepareCooperativeAssignment({policy,state,request,observations}
  const allowed=['role','paths','operations','documents','approvalRef','approvalVersion','documentVersion','correlation'];
  if(Object.keys(args).some(k=>!allowed.includes(k))||args.role!=='implementer'||!text(request.taskId)||!text(request.requestId)||!text(args.correlation)||!text(args.approvalRef)||!version(args.approvalVersion)||!version(args.documentVersion)||!Array.isArray(args.paths)||!args.paths.length||new Set(args.paths).size!==args.paths.length||args.paths.some(p=>!absolute(p)||!within(state.target.realpath,p))||!Array.isArray(args.operations)||!args.operations.length||args.operations.some(o=>o!=='edit'))return hold(state,'assignment','Invalid assignment or unsupported historical agent import');
  if(!same(observations?.target,state.target)||!same(observations?.git?.target,state.target))return hold(state,'target','Re-observe target and renew approval after drift');
- if(request.expectedRevision!==state.revision)return hold(state,'revision','Stale assignment request');
+ if(request.expectedRevision!==state.revision)return hold(state,'revision',`Stale assignment request; resend with expectedRevision ${state.revision}`);
  if(state.records.some(r=>r.data?.priorExecution===true)||state.assignments.some(a=>a.source!=='operator-attested'))return hold(state,'history','Earlier execution remains unverified; a late commit cannot authorize it');
  const conflicts=[];
  for(const intent of state.intents){
@@ -229,7 +229,14 @@ export function prepareCooperativeAssignment({policy,state,request,observations}
  const task=state.tasks?.find(t=>t.id===request.taskId);
  if(task&&(task.invalidated||task.status==='held'||task.dependencies?.some(id=>{const predecessor=state.tasks.find(t=>t.id===id);return !predecessor||predecessor.invalidated||!['accepted','committed'].includes(predecessor.status);})))return hold(state,'task-stale','Affected task or predecessor requires renewed readiness and approval');
  const scope=state.scopes?.findLast(s=>s.scopeVersion===state.scopeVersion&&(!s.data.affectedTaskIds||s.data.affectedTaskIds.includes(request.taskId)));
- if(!task||!task.paths?.length||args.paths.some(p=>!task.paths.some(base=>within(base,p)))||scope&&args.paths.some(p=>!scope.data.paths?.some(base=>within(base,p))))return hold(state,'assignment-scope','Assignment must stay inside approved task and recorded scope');
+ if(!task)return hold(state,'assignment-scope',`Task ${request.taskId} is not registered; record acceptance-evidence with data.kind "task" before assign-agent prepare`);
+ const outsideTask=args.paths.filter(p=>!task.paths?.some(base=>within(base,p)));
+ const scopeReason='Assignment must stay inside approved task and recorded scope';
+ if(!task.paths?.length||outsideTask.length)return hold(state,'assignment-scope',`${scopeReason}; paths outside task ${task.id}: ${outsideTask.join(', ')}`);
+ if(scope){
+  const outsideScope=args.paths.filter(p=>!scope.data.paths?.some(base=>within(base,p)));
+  if(outsideScope.length)return hold(state,'assignment-scope',`${scopeReason}; paths outside recorded scope version ${scope.scopeVersion}: ${outsideScope.join(', ')}`);
+ }
  const documents=args.documents,git=observations.git,kinds=expectedCooperativePlanningKinds(state);
  if(!observedOriginalDocuments(documents,git,kinds))return hold(state,'documents',documentReason);
  const current=approvedDocumentsCurrent({state,documents,git});

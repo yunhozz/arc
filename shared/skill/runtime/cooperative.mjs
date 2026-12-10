@@ -49,8 +49,18 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   if(removed)return {...result(state,removed,{persisted:true,state}),...revisionStatus};
   const changes=state.tasks.length?await readChanges({state}):undefined;
   const evaluation=evaluateCooperative({state,request:{command,input},evidence:{target,versions:await cooperativeVersions(),changes}});
-  const unresolved=state.plannerLedger?.stages.some(s=>s.pending)||state.unresolved.some(entry=>!entry.resolvedBy)||state.intents.some(i=>['prepared','unknown','mismatch'].includes(i.status)&&!(['check','review'].includes(i.operation)&&i.stale));
-  const decision=evaluation.decision==='allow'&&(unresolved||pendingRevisions?.length)?{decision:'hold',ruleIds:['cooperative.unresolved']}:evaluation;
+  const intents=state.intents.filter(i=>['prepared','unknown','mismatch'].includes(i.status)&&!(['check','review'].includes(i.operation)&&i.stale));
+  const stages=state.plannerLedger?.stages.filter(s=>s.pending);
+  const entries=state.unresolved.filter(entry=>!entry.resolvedBy).length;
+  let decision=evaluation;
+  if(evaluation.decision==='allow'&&(intents.length||stages?.length||entries||pendingRevisions?.length)){
+   const reasons=[];
+   if(intents.length)reasons.push(intents.map(i=>`${i.requestId} (${i.operation}, ${i.status})`).join(', '));
+   if(stages?.length)reasons.push(`pending planner stages: ${stages.map(s=>s.id).join(', ')}`);
+   if(entries)reasons.push(`unresolved entries: ${entries}`);
+   if(pendingRevisions?.length)reasons.push(`pending revisions: ${pendingRevisions.length}`);
+   decision={decision:'hold',ruleIds:['cooperative.unresolved'],reason:`Unresolved: ${reasons.join('; ')}`};
+  }
   return {...result(state,decision,{persisted:true}),state,support:cooperativeSupport(),...(changes?{changeFingerprints:changes}:{}),...revisionStatus};
  }
  let lock,plannerLock;
@@ -64,7 +74,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   const requestFingerprint=fingerprintRequest({command,input});const prior=state.requests.find(r=>r.requestId===input.requestId);
   if(prior){if(prior.requestFingerprint!==requestFingerprint)throw Error('Request fingerprint conflict');return result(state,{decision:'hold',ruleIds:['cooperative.replay']},{replayed:true});}
   const isVersionTransition=command==='record'&&input.evidence.kind==='version-transition';
-  if(!isVersionTransition&&!['reconcile','result'].includes(command)&&input.expectedRevision!==state.revision)return result(state,{decision:'hold',ruleIds:[['prepare','result'].includes(command)?'cooperative.unsupported':'cooperative.revision']});
+  if(!isVersionTransition&&!['reconcile','result'].includes(command)&&input.expectedRevision!==state.revision)return result(state,{decision:'hold',ruleIds:[['prepare','result'].includes(command)?'cooperative.unsupported':'cooperative.revision'],reason:`Stale request; resend with expectedRevision ${state.revision}`});
   const currentTarget=await validateObservedTarget(cwd,await observe(cwd));
   if(!sameCheckout(state.target,currentTarget))return result(state,{decision:'hold',ruleIds:['cooperative.target']});
   const versions=await cooperativeVersions();

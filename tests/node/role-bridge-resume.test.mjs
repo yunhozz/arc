@@ -325,8 +325,20 @@ test('cancel of TERM-ignoring child escalates to SIGKILL after grace', async t =
   await f.codex.setScenario({...codexOk(f, 5), hang: true, ignoreSigterm: true});
   const prepared = await prepare(f, 'arc_planner');
   await run(f, prepared.dispatchId, 'x', {startSupervisor: startInProcess()});
-  const finished = runSupervisor({codexHome: f.claudeHome, dispatchId: prepared.dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, graceMs: 200, heartbeatMs: 100});
+  const graceMs = 2000;
+  const finished = runSupervisor({codexHome: f.claudeHome, dispatchId: prepared.dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, graceMs, heartbeatMs: 100});
   const running = await waitState(f, prepared.dispatchId, 'running');
+  // The fake child writes the rollout after registering its SIGTERM handler.
+  const rolloutPath = rolloutFile(f, THREAD(5)).path;
+  for (const end = Date.now() + 20000;;) {
+    try {
+      await fs.access(rolloutPath);
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT' || Date.now() >= end) throw error;
+    }
+    await sleep(25);
+  }
   const begin = Date.now();
   assert.equal((await cancel(f, prepared.dispatchId)).routeStatus, 'cancelling');
   await sleep(100);
@@ -335,7 +347,7 @@ test('cancel of TERM-ignoring child escalates to SIGKILL after grace', async t =
   const lease = await readLease(f.claudeHome, prepared.dispatchId);
   assert.equal(lease.state, 'cancelled');
   assert.equal(alive(lease.child.pid), false);
-  assert.ok(Date.now() - begin >= 200, 'KILL only after the grace period');
+  assert.ok(Date.now() - begin >= graceMs, 'KILL only after the grace period');
 });
 
 test('cancel is a no-op on terminal and denied on native', async t => {
