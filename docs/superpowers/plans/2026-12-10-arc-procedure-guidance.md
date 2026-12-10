@@ -21,7 +21,7 @@
 
 ## 순서
 
-T1 → T2 → T3 → T4. T2의 hold 표는 T1의 문장을 인용하고, 두 task가 golden과 `MANIFEST.sha256`을 함께 고친다. T2는 T1의 수용과 커밋이 끝난 뒤 시작한다.
+T1 → T2 → T3 → T4 → T5. T2의 hold 표는 T1의 문장을 인용하고, 두 task가 golden과 `MANIFEST.sha256`을 함께 고친다. T2는 T1의 수용과 커밋이 끝난 뒤 시작한다.
 
 ---
 
@@ -317,6 +317,26 @@ T4-C2는 Tester가 부하를 거는 foreground 명령 하나로 확인한다.
 
 ---
 
+### T5: 최종 Reviewer finding 수정 (follow-up)
+
+**목표:** 최종 Reviewer finding F1을 고친다. `cooperative-cli.md`의 task 등록 예시가 새 workflow의 초기값(0)과 다른 `scopeVersion: 1`을 써서, 그대로 따르면 등록이 hold된다.
+**선행:** T4의 커밋.
+
+**파일 (bridge `allowedPaths`)**
+- `shared/skill/references/cooperative-cli.md`
+- `MANIFEST.sha256`
+- `tests/node/fixtures/installed-layout-golden.json`
+
+**단계**
+- [x] 1. 예시의 `scopeVersion`을 0으로 바꾸고, `scopeVersion`과 `targetVersion`은 `status`의 값을 쓴다는 안내를 붙인다.
+- [x] 2. 두 해시 파일을 다시 생성한다. 위 문서의 해시 항목만 바뀐다.
+
+**기준:** `F1-fixed`. 필수 확인은 Tester 대신 최종 Reviewer recheck이다(follow-up task).
+
+**커밋 제목 예:** `docs(skill): cooperative CLI 예시의 scopeVersion 정정`
+
+---
+
 ## 최종 확인
 
 모든 task의 수용과 커밋 뒤, 새 Tester 한 명이 `mode: final`로 검증된 HEAD에서 실행한다.
@@ -417,6 +437,7 @@ Node 테스트는 `tests/node/<이름>.test.mjs`다.
 - [x] T2
 - [x] T3
 - [x] T4
+- [x] T5
 - [ ] 최종 확인
 - [ ] 최종 Reviewer
 
@@ -427,3 +448,4 @@ Node 테스트는 `tests/node/<이름>.test.mjs`다.
 | v1 | 2026-12-10 사용자 승인 | 최초 계획 |
 | v2 | 2026-12-10 사용자 승인 | T3(전체 회귀 실패 수정)와 전체 회귀 재실행 추가 |
 | v3 | 2026-12-10 사용자 승인 | T4(파일 감시 자원 부족으로 실패한 테스트 수정) 추가 |
+| v4 | 2026-12-10 사용자 승인 | T5(최종 Reviewer finding 수정) 추가 |

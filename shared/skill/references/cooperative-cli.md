@@ -1,6 +1,6 @@
 # Cooperative CLI examples
 
-Use these inputs with an existing approved plan-mode workflow. See [initial assignment](handoff.md#initial-implementer-assignment-through-the-cooperative-cli) for initialization and tool invocation. Each labelled JSON block is the command's stdin. Replace example values with the observed workspace, approvals and run evidence, including revision numbers from `status` or the latest response. Use a unique `requestId` for each new request and keep intent IDs from the corresponding successful prepares. These examples assume one task with one required descriptor and no findings.
+Use these inputs with an existing approved plan-mode workflow. See [initial assignment](handoff.md#initial-implementer-assignment-through-the-cooperative-cli) for initialization and tool invocation. Each labelled JSON block is the command's stdin. Replace example values with the observed workspace, approvals and run evidence, including revision numbers from `status` or the latest response and `scopeVersion` and `targetVersion` from `status` fields `state.scopeVersion` and `state.targetVersion`, respectively. Use a unique `requestId` for each new request and keep intent IDs from the corresponding successful prepares. These examples assume one task with one required descriptor and no findings.
 
 ## Task lifecycle
 
@@ -52,7 +52,7 @@ Use these inputs with an existing approved plan-mode workflow. See [initial assi
         "approvalRef": "approval-v1",
         "approvalVersion": 1,
         "documentVersion": 1,
-        "scopeVersion": 1,
+        "scopeVersion": 0,
         "targetVersion": 1
       }
     }
