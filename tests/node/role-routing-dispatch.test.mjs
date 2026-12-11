@@ -159,7 +159,9 @@ test('missing cooperative assignment is reported with capacity and duplicate dec
   await repo.commit(planBytes);
   const leases = [];
   for (let index = 0; index < 5; index += 1) {
-    leases.push(await capacityLease(repo.f, `running-${index}`, {state: 'running', updatedAt: capacityTime(index)}));
+    leases.push(await capacityLease(repo.f, `running-${index}`, {
+      workflowId: repo.f.context().workflowId, state: 'running', updatedAt: capacityTime(index),
+    }));
   }
 
   const held = await repo.dispatch(planRef(), {now: capacityNow});
@@ -1972,18 +1974,22 @@ test('Codex domains prepare holds when either config defines a shell environment
   }
 });
 
-test('duplicate requestId is global across workflows while task-role duplication stays per workflow', async t => {
+test('duplicate requestId and task-role duplication stay per workflow', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const first = await prepare(f, {role: 'arc_planner', requestId: 'shared-req', taskId: 'T-1'});
   assert.equal(first.decision, 'allow');
   const other = await prepare(f, {role: 'arc_scouter', requestId: 'shared-req', taskId: 'T-2'}, {context: f.context({workflowId: 'wf-other'})});
-  assert.equal(other.decision, 'deny');
-  assert.deepEqual(codes(other), ['duplicate_dispatch']);
+  assert.equal(other.decision, 'allow');
   const sameTaskOtherWorkflow = await prepare(f, {role: 'arc_planner', requestId: 'fresh-req', taskId: 'T-1'}, {context: f.context({workflowId: 'wf-other'})});
   assert.equal(sameTaskOtherWorkflow.decision, 'allow');
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, first.dispatchId)), state: 'completed'});
-  assert.equal((await prepare(f, {role: 'arc_scouter', requestId: 'shared-req', taskId: 'T-3'}, {context: f.context({workflowId: 'wf-other'})})).decision, 'deny');
+  await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, other.dispatchId)), state: 'completed'});
+  const third = await prepare(f, {role: 'arc_scouter', requestId: 'shared-req', taskId: 'T-3'}, {context: f.context({workflowId: 'wf-third'})});
+  assert.equal(third.decision, 'allow');
+  const reused = await prepare(f, {role: 'arc_scouter', requestId: 'shared-req', taskId: 'T-4'});
+  assert.equal(reused.decision, 'deny');
+  assert.deepEqual(codes(reused), ['duplicate_dispatch']);
 });
 
 test('an unparsable lease file holds activation_unverified and points at the lease records', async t => {

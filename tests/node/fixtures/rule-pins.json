@@ -10253,7 +10253,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Reuse of a `requestId`, or a non-terminal dispatch for the same workflow, task and role, is denied with `duplicate_dispatch`.",
+      "text": "Reuse of a `requestId` within the same workflow, or a non-terminal dispatch for the same workflow, task and role, is denied with `duplicate_dispatch`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
