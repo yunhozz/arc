@@ -32,7 +32,8 @@
   - linked worktree는 주 저장소와 값이 같습니다.
   - 따로 clone한 폴더는 값이 다릅니다.
 - **현재 저장소**: `prepare-dispatch` 요청의 `context.cwd`로 구한 저장소. 구할 수 없으면 `null`입니다.
-  - cwd가 Git 저장소가 아니거나, HEAD가 없거나, 경로에 symlink가 있으면 구할 수 없습니다.
+  - cwd가 Git 저장소가 아니거나 HEAD가 없으면 구할 수 없습니다.
+  - cwd가 symlink를 거치면 Git이 돌려준 실제 루트로 확인하므로, 가리키는 저장소로 인식합니다(`role-observe.mjs:278-280`).
 - **같은 workflow 목록**: `workflowId`가 요청과 같고, 5.5의 판정에서 같은 저장소로 나온 lease 목록.
 
 ## 4. 현재 동작 (HEAD 기준)
@@ -275,7 +276,7 @@ RED (변경 전에는 실패해야 함):
   - `resultPath`가 `null`인 실패 bridge lease
   - 종료된 lease는 30일 뒤 prune되면 사라집니다. 그 전에는 새 requestId를 쓰면 피할 수 있습니다.
   - 진행 중인 lease는 끝나거나 취소될 때까지 남습니다.
-- HEAD가 없는 저장소, symlink가 섞인 경로, 비 Git cwd에서는 현재 저장소를 알 수 없어 지금과 같이 동작합니다.
+- HEAD가 없는 저장소나 비 Git cwd에서는 현재 저장소를 알 수 없어 지금과 같이 동작합니다. symlink 경로는 가리키는 저장소로 판정합니다.
 - 같은 저장소를 두 폴더에 따로 clone하면 서로 다른 저장소입니다(J2).
 - anchor 디렉터리에 쓸 수 있는 child는 `.repository`를 위조할 수 있습니다. 이 위험은 `.worktree` 위조와 같은 수준입니다(`coordination-common.md:186`).
 
@@ -310,3 +311,9 @@ RED (변경 전에는 실패해야 함):
 | B1 | minor | RP-1007의 `origin`을 spec 경로에서 `tests/node/role-routing-dispatch.test.mjs`로 바꿨습니다. 기존 pin의 `origin`은 모두 테스트 파일입니다. |
 | B2 | minor | R3의 두 사례를 (a)/(b)로 나눴습니다. (b)는 A에 이미 Planned Implementer가 있어야 gate가 생기므로 (a)의 상태를 이어 씁니다. Implementer lease는 시작된 것(native는 `nativeAgentId`, bridge는 `supervisor`나 `child`가 있음)이고 종료 상태여야 마지막 Implementer 시간이 잡힙니다(`role-routing.mjs:363-365`, `:380-383`). |
 | B3 | minor | R9의 디렉터리 권한 실패가 routing lock 획득에서 먼저 날 수 있습니다. plan 단계에서 lock 파일 위치를 확인하고, lock이 이 디렉터리에 있으면 기록 쓰기만 실패시키는 다른 방법을 정합니다. 단언(결과 hold, 파일 수 불변)은 같습니다. |
+
+## 개정 이력
+
+| 버전 | 날짜 | 분류 | 내용 | 승인 |
+|---|---|---|---|---|
+| v2 | 2026-12-11 | contract | 3절 정의와 9절 제한에서 "symlink 경로는 저장소를 구할 수 없다"는 가정을 고쳤습니다. `resolveWorktree`는 Git이 돌려준 실제 루트로 확인하므로 symlink cwd를 가리키는 저장소로 인식합니다. T2 Implementer가 테스트로 확인했습니다. 판정 규칙과 수용 기준은 그대로입니다. 영향 task: T2 | `user:spec-plan-revision-symlink-2026-12-11` |

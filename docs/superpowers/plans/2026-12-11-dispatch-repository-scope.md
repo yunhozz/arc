@@ -26,7 +26,7 @@
 
 ## Review Focus
 
-1. symlink가 섞인 cwd: `resolveWorktree`가 거절하면 저장소를 모르는 것으로 봅니다. 기록은 쓰지 않고 workflow 전체 기준으로 deny합니다(T2 `repository scope symlinked cwd counts as unknown repository`).
+1. symlink를 거친 cwd: `resolveWorktree`는 Git이 돌려준 실제 루트로 확인하므로 가리키는 저장소로 인식합니다. 그 저장소의 기록과 비교하고 같은 저장소 기록을 씁니다(T2 `repository scope symlinked cwd resolves to the target repository`).
 2. 손상된 `.repository`(`{`): 예외나 `activation_unverified`가 생기면 안 됩니다. 기록이 없는 것으로 보고 `resultPath`/unknown 규칙으로 판정합니다(T2 `repository scope corrupted record falls back to legacy rules`).
 3. 접두어 충돌: `/work/a/.git2/...` 아래의 `resultPath`는 `/work/a/.git`과 같은 저장소가 아닙니다(T1 R8 추가 행).
 4. 기록과 `resultPath`가 서로 다른 저장소를 가리키면 기록이 이깁니다. 규칙 2가 규칙 3보다 먼저 적용됩니다(T1 R8 추가 행).
@@ -250,11 +250,11 @@ Holds: 없음. T1은 기존 판정을 바꾸지 않고, prune의 추가 삭제�
     - `cwd = path.join(f.base,'plain')`을 mkdir합니다.
     - 그 cwd에서 `{arc_planner, requestId:'g3'}`로 두 번 요청하면 첫 번째는 allow, 두 번째는 deny입니다.
     - `countSuffix(f,'.repository') === 0`
-  - `repository scope symlinked cwd counts as unknown repository` (AC8, Review Focus 1)
+  - `repository scope symlinked cwd resolves to the target repository` (AC1, AC4, Review Focus 1)
     - `fs.symlink(f.cwd, <base>/link-a)`를 만듭니다.
-    - B에서 `{arc_planner, requestId:'sym'}`로 allow합니다.
-    - link-a에서 같은 requestId로 요청하면 deny입니다(저장소를 모르므로 규칙 1).
-    - link-a의 allow가 없으므로 `.repository`는 B의 것 1개만 있습니다.
+    - A에서 `{arc_planner, requestId:'sym-a', taskId:'T-SYM-A'}`로, B에서 `{arc_planner, requestId:'sym-b', taskId:'T-SYM-B'}`로 각각 allow합니다.
+    - link-a에서 `requestId:'sym-a'`(새 taskId)로 요청하면 deny이고, codes는 `['duplicate_dispatch']`입니다.
+    - link-a에서 `requestId:'sym-b'`(새 taskId)로 요청하면 allow이고, 그 기록의 `repository`는 A의 `gitCommonDir`입니다.
   - `repository scope corrupted record falls back to legacy rules` (AC6, Review Focus 2)
     - B에서 `{arc_planner, requestId:'corrupt'}`로 allow한 뒤, 그 `<dispatchId>.repository`에 `'{'`를 씁니다.
     - A에서 같은 requestId로 요청하면 deny이고, codes는 `['duplicate_dispatch']`입니다. `activation_unverified`는 나오지 않습니다.
@@ -262,8 +262,8 @@ Holds: 없음. T1은 기존 판정을 바꾸지 않고, prune의 추가 삭제�
 - [ ] **Step 3: RED 확인**
   - `node --test --test-name-pattern="repository scope" tests/node/role-routing-dispatch.test.mjs`
   - Expected
-    - R1–R5, R9는 FAIL입니다. R1–R5는 `duplicate_dispatch` 또는 `final_tester_required` 때문에, R9는 `.repository`가 없어 ENOENT로 실패합니다.
-    - G1–G3, symlink, corrupted 테스트는 PASS입니다.
+    - R1–R5, R9, symlink는 FAIL입니다. R1–R5와 symlink는 `duplicate_dispatch` 또는 `final_tester_required` 때문에, R9는 `.repository`가 없어 ENOENT로 실패합니다.
+    - G1–G3, corrupted 테스트는 PASS입니다.
 - [ ] **Step 4: 구현** (`lib/runtime/role-routing.mjs`, 위 구현 요점대로). `leaseCount`도 수정합니다.
 - [ ] **Step 5: 지침과 pin 수정** (`coordination-common.md:114`, `rule-pins.json`. 문구는 spec 5.9와 byte 단위로 같게)
 - [ ] **Step 6: GREEN 확인**
@@ -374,3 +374,4 @@ Holds: T1 수용과 commit 전에는 시작하지 않습니다. `role-bridge-res
 | 버전 | 날짜 | 분류 | 내용 | 승인 |
 |---|---|---|---|---|
 | v2 | 2026-12-11 | contract | T1과 T2의 변경 파일에 `tests/node/runtime-versions.test.mjs` 해시 pin 갱신을 추가했습니다. T1 Implementer가 pin 실패를 보고했고, 직전 commit c983c735도 이 pin을 갱신하지 않았습니다. 영향 task: T1, T2 | `user:plan-revision-v2-2026-12-11` |
+| v3 | 2026-12-11 | contract | Review Focus 1과 symlink 테스트를 "symlink cwd는 가리키는 저장소로 인식"으로 바꿨습니다(spec v2). 이 테스트는 변경 전에는 `sym-b` 요청이 deny되어 실패하므로 RED 대상입니다. 영향 task: T2 | `user:spec-plan-revision-symlink-2026-12-11` |

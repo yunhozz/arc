@@ -10253,7 +10253,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Reuse of a `requestId` within the same workflow, or a non-terminal dispatch for the same workflow, task and role, is denied with `duplicate_dispatch`.",
+      "text": "Reuse of a `requestId` within the same workflow of the same repository, or a non-terminal dispatch for the same workflow, task and role in that repository, is denied with `duplicate_dispatch`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -14583,6 +14583,21 @@
       "text": "A final Reviewer follow-up task carries a correction for final-review findings after every plan task is committed: Orchestrator registers it with `followUp: {findingIds}` naming those findings, `requiredChecks: []` and paths inside the approved scope that cover the correction and include every approved spec and plan path for that task. Only an Implementer assigned to that task resolves those findings. Orchestrator stages the correction, the pending revisions and the progress records that are already final before recording the resolution, and the Reviewer recheck runs at that fingerprint. Acceptance requires each named finding closed by that recheck at the current fingerprint and no Tester check; the commit that follows is the one focused follow-up commit. A record that becomes final only after the recheck, such as that round's verdict, rides the follow-up commit when staged after the recheck and before acceptance; approved document bytes are outside the final fingerprint, so the recheck stays current. A change after the recheck needs a new resolution and recheck. Final Tester failures keep Implementer → Tester and never use a follow-up task.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S3"
+      ]
+    },
+    {
+      "id": "RP-1007",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The duplicate check, the final review checks and `unobservedNative` count only dispatches of the same workflow in the same repository: linked worktrees of one repository count as one repository, separate clones as different repositories, and a dispatch counts as the same repository whenever the repository of the request or of the dispatch cannot be determined.",
+      "origin": [
+        "tests/node/role-routing-dispatch.test.mjs"
       ]
     }
   ]
