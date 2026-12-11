@@ -50,6 +50,7 @@
 - 변경: `shared/skill/runtime/role-dispatch-store.mjs` (`node scripts/update-runtime-assets.mjs`로 복사)
 - 변경: `tests/node/role-dispatch-store.test.mjs` (import `:7`은 `dispatchStore.*` namespace를 그대로 사용, 새 테스트 4개)
 - 변경: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256` (재생성)
+- 변경: `tests/node/runtime-versions.test.mjs` (`:10-11` 해시 pin: `previousRuntimeHash`는 `master` 값 `sha256:3fb9dc5a608a9ee224a925ee3daacfd5810c0a85298a591744e44315ca28767a`, `baselineHash`는 T1 적용 후 `cooperativeVersions().runtimeHash`. c983c735가 갱신하지 않은 pin도 이것으로 고쳐집니다)
 - 변경 없음: `lib/runtime/role-routing.mjs` (T2에서 바꿈), lease 형식, `listLeases`/`leaseFiles`(`.json`만 읽으므로 기록 파일을 이미 무시함)
 
 **Interfaces (Produces):**
@@ -66,7 +67,7 @@
 
 **Consumers that pin this change (lookup evidence):**
 - `shared/skill/runtime/role-dispatch-store.mjs`: 사본. `tests/node/runtime-assets.test.mjs:13`, `:42`가 inventory와 byte 일치를 검사합니다.
-- `tests/node/runtime-versions.test.mjs:24`: 모듈 목록에 `role-dispatch-store.mjs`가 있습니다(목록만 고정, 해시 값은 고정하지 않음).
+- `tests/node/runtime-versions.test.mjs`: `:24` 모듈 목록에 `role-dispatch-store.mjs`가 있고, `:10-11`이 런타임 전체 해시를 고정합니다(`:36`, `:48`, `:59`). 런타임을 바꾸는 commit은 이 pin을 갱신합니다(선례 `8ff53026`, `b9d23340`).
 - `tests/node/fixtures/installed-layout-golden.json`: 관련 경로가 48번 나옵니다(Grep count).
 - `MANIFEST.sha256`: 6번 나옵니다(Grep count).
 - `tests/node/role-routing-dispatch.test.mjs`: prune 호출 경로(`role-routing.mjs:549`)를 통해 간접 소비합니다.
@@ -116,6 +117,7 @@
   - `node scripts/update-runtime-assets.mjs`
   - `node tests/node/fixtures/installed-layout.mjs --write`
   - `node scripts/update-manifest.mjs`
+  - `tests/node/runtime-versions.test.mjs`의 `previousRuntimeHash`를 `sha256:3fb9dc5a608a9ee224a925ee3daacfd5810c0a85298a591744e44315ca28767a`로, `baselineHash`를 T1 적용 후 계산값으로 바꿉니다.
 - [ ] **Step 6: 필수 관련 검사** (아래 표 전부 PASS)
 - [ ] **Step 7: Orchestrator 수용 후 commit** (Orchestrator 수행): `feat(runtime): 디스패치 저장소 기록 API 추가`
 
@@ -126,7 +128,7 @@
 | `node --test tests/node/role-dispatch-store.test.mjs` | 직접 변경 (R6, R7, R8) |
 | `node --test tests/node/role-routing-dispatch.test.mjs` | prune 호출자 회귀 (`role-routing.mjs:549`) |
 | `node --test tests/node/dispatch-lease-v2.test.mjs` | lease store 호환 (AC9) |
-| `node --test tests/node/runtime-assets.test.mjs tests/node/runtime-versions.test.mjs` | 사본과 모듈 inventory consumer |
+| `node --test tests/node/runtime-assets.test.mjs tests/node/runtime-versions.test.mjs` | 사본, 모듈 inventory, 런타임 해시 pin |
 | `node --test tests/node/installed-layout-golden.test.mjs tests/node/manifest.test.mjs` | 재생성된 golden과 manifest |
 | `cmp lib/runtime/role-dispatch-store.mjs shared/skill/runtime/role-dispatch-store.mjs`, `node scripts/update-runtime-assets.mjs --check`, `npm run check:manifest` | AC10 일치 |
 
@@ -163,6 +165,7 @@ Holds: 없음. T1은 기존 판정을 바꾸지 않고, prune의 추가 삭제�
   - `leaseCount`(`:32`)는 `.json`으로 끝나고 `.`으로 시작하지 않으며 `.heartbeat.json`이 아닌 파일만 셉니다.
   - 아래 테스트와 helper를 추가합니다.
 - 변경: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256` (재생성)
+- 변경: `tests/node/runtime-versions.test.mjs` (`previousRuntimeHash`는 T1 commit의 `baselineHash` 값, `baselineHash`는 T2 적용 후 계산값)
 - 변경 없음: `lib/runtime/role-dispatch-policy.mjs`(J9), `role-bridge.mjs`, `native-host-service.mjs`, `role-supervisor.mjs`, `lib/installer/role-routing.mjs`, `lib/watch/*`, `lib/tui/*`, `tests/node/role-fixtures.mjs`, `docs/harness-operation*.md` (이유는 spec 6절 그대로)
 
 **Interfaces (Consumes):** T1의 4개 함수 (시그니처는 T1 Interfaces). Produces: 없음. 출력 필드의 모양은 그대로입니다.
@@ -190,7 +193,7 @@ Holds: 없음. T1은 기존 판정을 바꾸지 않고, prune의 추가 삭제�
 
 **Consumers that pin this change (lookup evidence):**
 - `shared/skill/runtime/role-routing.mjs`: 사본 (`runtime-assets.test.mjs:13`, `:42`)
-- `runtime-versions.test.mjs:24`: 모듈 목록
+- `runtime-versions.test.mjs`: `:24` 모듈 목록, `:10-11` 런타임 해시 pin
 - golden과 MANIFEST(위 Grep count)
 - `tests/node/fixtures/rule-pins.json`과 `shared/skill/references/coordination-common.md`: RP-715 문장이 나오는 파일은 이 둘과 spec뿐입니다(Grep)
 - `rule-pins.test.mjs`: pin과 플랫폼 지침
@@ -270,6 +273,7 @@ Holds: 없음. T1은 기존 판정을 바꾸지 않고, prune의 추가 삭제�
   - `node scripts/update-runtime-assets.mjs`
   - `node tests/node/fixtures/installed-layout.mjs --write`
   - `node scripts/update-manifest.mjs`
+  - `tests/node/runtime-versions.test.mjs`의 `previousRuntimeHash`를 T1 commit의 `baselineHash` 값으로, `baselineHash`를 T2 적용 후 계산값으로 바꿉니다.
 - [ ] **Step 8: 필수 관련 검사** (아래 표 전부 PASS)
 - [ ] **Step 9: Orchestrator 수용 후 commit** (Orchestrator 수행): `fix(runtime): 디스패치 중복·최종 리뷰 판정을 같은 저장소로 한정`
 
@@ -313,6 +317,7 @@ Holds: T1 수용과 commit 전에는 시작하지 않습니다. `role-bridge-res
 - `shared/skill/runtime/role-dispatch-store.mjs`: T1이 만들고 T2에서 cmp로 다시 확인합니다.
 - `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`: T1과 T2 모두 재생성합니다. 최종 상태는 T2 재생성 결과여야 합니다.
 - `tests/node/role-dispatch-store.test.mjs`: T1이 변경하고 T2가 실행합니다.
+- `tests/node/runtime-versions.test.mjs`: T1과 T2가 모두 해시 pin을 갱신합니다. 최종 값은 T2 적용 후 계산값입니다.
 
 **최종 동작 검사:** 없음. 사유:
 - 변경된 표면은 `prepare-dispatch`의 판정 의미입니다. 이를 실제 CLI로 재현하려면 활성화된 multi-home 설치, limits, fake 플랫폼 CLI가 필요하고, 이것들은 테스트 fixture(`createRoutingFixture`)만 만듭니다. Tester는 이런 환경을 설치하거나 구성하지 않습니다.
@@ -363,3 +368,9 @@ Holds: T1 수용과 commit 전에는 시작하지 않습니다. `role-bridge-res
 | PJ9 | Review Focus에서 테스트를 추가합니다: symlink cwd, 손상 기록, `.git2` 접두어, 기록이 `resultPath`보다 우선, 4097자 경로 | spec이 정한 규칙의 경계 입력을 고정합니다. 동작은 spec 그대로입니다. |
 | PJ10 | 새 테스트 이름 앞에 `repository scope`를 붙이고, B 저장소 commit에는 `-c user.name/-c user.email`을 씁니다 | name-pattern으로 골라 실행하기 쉽고, 전역 git 설정에 의존하지 않습니다. |
 | PJ11 | 최종 동작 검사는 없음으로 둡니다 | 위 최종 검증의 사유를 따릅니다. |
+
+## 개정 이력
+
+| 버전 | 날짜 | 분류 | 내용 | 승인 |
+|---|---|---|---|---|
+| v2 | 2026-12-11 | contract | T1과 T2의 변경 파일에 `tests/node/runtime-versions.test.mjs` 해시 pin 갱신을 추가했습니다. T1 Implementer가 pin 실패를 보고했고, 직전 commit c983c735도 이 pin을 갱신하지 않았습니다. 영향 task: T1, T2 | `user:plan-revision-v2-2026-12-11` |
