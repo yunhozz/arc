@@ -338,6 +338,81 @@ test('worktree record files are not listed as leases and are pruned with their l
   assert.deepEqual(await fs.readdir(dispatchDirectory(home)), ['active.json', 'active.worktree']);
 });
 
+test('repository record round-trips with 0600 and rejects malformed records', async t => {
+  const home = await tmp(t);
+  const record = {version: 1, dispatchId: 'd1', repository: '/work/a/.git'};
+  const file = path.join(dispatchDirectory(home), 'd1.repository');
+  await dispatchStore.writeRepositoryRecord(home, 'd1', {repository: record.repository});
+  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  assert.equal(await fs.readFile(file, 'utf8'), JSON.stringify(record) + '\n');
+  assert.deepEqual(await dispatchStore.readRepositoryRecord(home, 'd1'), record);
+  for (const bytes of [
+    '{',
+    ...[
+      {extra: true},
+      {version: 2},
+      {dispatchId: 'wrong'},
+      {repository: 'relative'},
+      {repository: '/work/a/../a/.git'},
+      {repository: '/work/a\0/.git'},
+      {repository: '/' + 'a'.repeat(4096)},
+    ].map(change => JSON.stringify({...record, ...change})),
+  ]) {
+    await fs.writeFile(file, bytes);
+    assert.equal(await dispatchStore.readRepositoryRecord(home, 'd1'), null);
+  }
+  assert.equal(await dispatchStore.readRepositoryRecord(home, 'missing'), null);
+  await assert.rejects(dispatchStore.readRepositoryRecord(home, '../x'), /Invalid dispatch id/);
+  await assert.rejects(dispatchStore.writeRepositoryRecord(home, 'd2', {repository: 'relative'}), /Invalid repository record/);
+  await assert.rejects(fs.stat(path.join(dispatchDirectory(home), 'd2.repository')), {code: 'ENOENT'});
+});
+
+test('removeRepositoryRecord removes only the sidecar and ignores a missing record', async t => {
+  const home = await tmp(t);
+  const item = await createLease(home, lease('d1'));
+  await dispatchStore.writeRepositoryRecord(home, item.dispatchId, {repository: '/work/a/.git'});
+
+  await dispatchStore.removeRepositoryRecord(home, item.dispatchId);
+
+  await assert.rejects(fs.stat(path.join(dispatchDirectory(home), 'd1.repository')), {code: 'ENOENT'});
+  assert.deepEqual(await listLeases(home), [item]);
+  await dispatchStore.removeRepositoryRecord(home, item.dispatchId);
+});
+
+test('repository record files are not listed as leases and are pruned with their lease', async t => {
+  const home = await tmp(t);
+  const old = await createLease(home, lease('old', {state: 'completed'}));
+  const active = await createLease(home, lease('active', {state: 'running'}));
+  for (const dispatchId of [old.dispatchId, active.dispatchId, 'orphan']) {
+    await dispatchStore.writeRepositoryRecord(home, dispatchId, {repository: '/work/a/.git'});
+  }
+  assert.deepEqual(await listLeases(home), [active, old]);
+  assert.deepEqual(await pruneTerminalLeases(home, {now: Date.parse(old.updatedAt) + 31 * DAY, retentionMs: 30 * DAY}), {removed: 1, errors: 0});
+  assert.deepEqual((await fs.readdir(dispatchDirectory(home))).sort(), ['active.json', 'active.repository', 'orphan.repository']);
+});
+
+test('sameRepositoryLease applies record, resultPath and unknown rules in order', () => {
+  const repository = '/work/a/.git';
+  const sameRecord = {repository};
+  const otherRecord = {repository: '/work/b/.git'};
+  const sameResult = '/work/a/.git/arc/workflows/wf-1/dispatches/d1/segments/2/result.md';
+  const cases = [
+    [sameRecord, null, repository, true],
+    [otherRecord, null, repository, false],
+    [null, sameResult, repository, true],
+    [null, '/work/b/.git/arc/workflows/wf-1/dispatches/d1/result.md', repository, false],
+    [null, null, repository, true],
+    [otherRecord, null, null, true],
+    [null, '/work/a/.git2/arc/workflows/wf-1/dispatches/d1/result.md', repository, false],
+    [otherRecord, sameResult, repository, false],
+  ];
+  for (const [record, resultPath, currentRepository, expected] of cases) {
+    assert.equal(dispatchStore.sameRepositoryLease({
+      lease: {workflowId: 'wf-1', dispatchId: 'd1', resultPath}, record, repository: currentRepository,
+    }), expected);
+  }
+});
+
 test('worktreeWriters selects active or recently terminal bridge writers in the same worktree', () => {
   const worktree = '/worktree';
   const leases = [

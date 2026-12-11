@@ -8,7 +8,7 @@ import childProcess, {spawn} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
 import {prepareCooperativeAssignmentFixture} from './fixtures/cooperative-assignment.mjs';
 import {BRIDGE_GATE_RESULTS, CLAUDE_SANDBOX_SETTINGS, DESKTOP_CHECKLIST_PASSED, DEFAULT_POLICY, bridgeGateReasons, reason} from '../../lib/runtime/role-dispatch-policy.mjs';
-import {dispatchDirectory, listLeases, readLease, writeLease, createLease} from '../../lib/runtime/role-dispatch-store.mjs';
+import {dispatchDirectory, listLeases, readLease, writeLease, createLease, writeRepositoryRecord} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, routingStatus} from '../../lib/runtime/role-routing.mjs';
 import {workflowStatePath} from '../../lib/runtime/scope.mjs';
 import {cancelRoleDispatch, recordRoleObservation, runBridgeDispatch} from '../../lib/runtime/role-bridge.mjs';
@@ -29,7 +29,15 @@ const request = (role, extra = {}) => { counter += 1; return {role, requestId: `
 const prepare = (f, assignment, {policy = policyWith(), now, context} = {}) => prepareRoleDispatch({context: context ?? f.context(), assignment, expectedRevision: f.revision, now, policy});
 const cancel = (f, dispatchId) => cancelRoleDispatch({context: f.context(), dispatchId});
 const codes = result => result.reasons.map(reason => reason.code);
-const leaseCount = async f => { try { return (await fs.readdir(dispatchDirectory(f.claudeHome))).length; } catch (error) { if (error.code === 'ENOENT') return 0; throw error; } };
+const leaseCount = async f => {
+  try {
+    return (await fs.readdir(dispatchDirectory(f.claudeHome)))
+      .filter(name => name.endsWith('.json') && !name.startsWith('.') && !name.endsWith('.heartbeat.json')).length;
+  } catch (error) {
+    if (error.code === 'ENOENT') return 0;
+    throw error;
+  }
+};
 const okClis = async (f, claudeVersion = '2.1.322 (Claude Code)', codexVersion = 'codex-cli 0.167.0') => { await f.cli('claude', {version: claudeVersion}); await f.cli('codex', {version: codexVersion}); };
 const skipRoot = t => process.getuid?.() === 0 && t.skip('root ignores directory permissions');
 
@@ -159,7 +167,9 @@ test('missing cooperative assignment is reported with capacity and duplicate dec
   await repo.commit(planBytes);
   const leases = [];
   for (let index = 0; index < 5; index += 1) {
-    leases.push(await capacityLease(repo.f, `running-${index}`, {state: 'running', updatedAt: capacityTime(index)}));
+    leases.push(await capacityLease(repo.f, `running-${index}`, {
+      workflowId: repo.f.context().workflowId, state: 'running', updatedAt: capacityTime(index),
+    }));
   }
 
   const held = await repo.dispatch(planRef(), {now: capacityNow});
@@ -703,6 +713,197 @@ async function finalGateFixture(t, options) {
   const review = extra => prepare(f, request('arc_reviewer', extra), {now: finalGateNow});
   return {f, seedLease, review};
 }
+
+async function secondRepository(f) {
+  const cwd = path.join(f.base, 'repo-b');
+  await fs.mkdir(cwd);
+  childProcess.execFileSync('git', ['init', '-q'], {cwd});
+  childProcess.execFileSync('git', ['-c', 'user.name=arc', '-c', 'user.email=arc@example.invalid', 'commit', '--allow-empty', '-qm', 'init'], {cwd});
+  return {cwd, gitCommonDir: (await resolveWorktree(cwd)).gitCommonDir};
+}
+
+const repositoryRecordPath = (f, id) => path.join(dispatchDirectory(f.claudeHome), `${id}.repository`);
+const recordOf = async (f, id) => JSON.parse(await fs.readFile(repositoryRecordPath(f, id), 'utf8'));
+const countSuffix = async (f, suffix) =>
+  (await fs.readdir(dispatchDirectory(f.claudeHome))).filter(name => !name.startsWith('.') && name.endsWith(suffix)).length;
+
+test('repository scope R1 requestId reuse in another repository is allowed for native and bridge, live or terminal', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}, limits: {total: 100, concurrent: 10}});
+  await okClis(f);
+  const {gitCommonDir: repositoryA} = await resolveWorktree(f.cwd);
+  const {cwd, gitCommonDir: repositoryB} = await secondRepository(f);
+  for (const [route, role, extra] of [['native', 'arc_planner', {}], ['bridge', 'arc_tester', {mode: 'task'}]]) {
+    for (const state of ['live', 'done']) {
+      const requestId = `${state}-${role}`;
+      const first = await prepare(f, request(role, {...extra, requestId}));
+      assert.equal(first.decision, 'allow', JSON.stringify(first.reasons));
+      const lease = await readLease(f.claudeHome, first.dispatchId);
+      assert.equal(lease.route, route);
+      if (state === 'done') await writeLease(f.claudeHome, {...lease, state: 'completed'});
+
+      const second = await prepare(f, request(role, {...extra, requestId}), {context: f.context({cwd})});
+      assert.equal(second.decision, 'allow', JSON.stringify(second.reasons));
+      assert.equal((await recordOf(f, first.dispatchId)).repository, repositoryA);
+      assert.equal((await recordOf(f, second.dispatchId)).repository, repositoryB);
+    }
+  }
+});
+
+test('repository scope R2 live task-role in another repository does not deny', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const {cwd} = await secondRepository(f);
+  const first = await prepare(f, {role: 'arc_planner', requestId: 'r2-a', taskId: 'T-R2'});
+  assert.equal(first.decision, 'allow', JSON.stringify(first.reasons));
+  const second = await prepare(f, {role: 'arc_planner', requestId: 'r2-b', taskId: 'T-R2'}, {context: f.context({cwd})});
+  assert.equal(second.decision, 'allow', JSON.stringify(second.reasons));
+});
+
+test('repository scope R3 final review gate counts only same-repository leases', async t => {
+  const {f, seedLease, review} = await finalGateFixture(t);
+  const {gitCommonDir: repositoryA} = await resolveWorktree(f.cwd);
+  const {cwd, gitCommonDir: repositoryB} = await secondRepository(f);
+  await seedLease({dispatchId: 'a-impl', ...planImplementer});
+  await writeRepositoryRecord(f.claudeHome, 'a-impl', {repository: repositoryA});
+  const resultB = await prepare(f, request('arc_reviewer'), {now: finalGateNow, context: f.context({cwd})});
+  assert.equal(resultB.decision, 'allow', JSON.stringify(resultB.reasons));
+  assert.equal(resultB.finalTesterCheck.required, false);
+
+  await seedLease({dispatchId: 'b-final', createdAt: gateTime(-8), updatedAt: gateTime(-7)});
+  await writeRepositoryRecord(f.claudeHome, 'b-final', {repository: repositoryB});
+  const resultA = await review();
+  assert.equal(resultA.decision, 'hold');
+  assert.deepEqual(codes(resultA), ['final_tester_required']);
+});
+
+test('repository scope R4 unobservedNative lists only same-repository leases', async t => {
+  const {f, seedLease} = await finalGateFixture(t);
+  const {gitCommonDir: repositoryA} = await resolveWorktree(f.cwd);
+  const {cwd} = await secondRepository(f);
+  await seedLease({dispatchId: 'a-res', role: 'arc_planner', gate: null, state: 'reserved', started: false, taskId: 'T-R4'});
+  await writeRepositoryRecord(f.claudeHome, 'a-res', {repository: repositoryA});
+  const result = await prepare(f, {role: 'arc_planner', requestId: 'r4-b', taskId: 'T-R4'}, {
+    now: finalGateNow, context: f.context({cwd}),
+  });
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.unobservedNative, []);
+  assert.ok(!codes(result).includes('prior_native_lease_unobserved'));
+});
+
+test('repository scope R5 legacy bridge lease with a foreign resultPath is separated', async t => {
+  const {f, seedLease} = await finalGateFixture(t);
+  const {gitCommonDir} = await secondRepository(f);
+  await seedLease({
+    dispatchId: 'legacy-b', route: 'bridge', gate: null, role: 'arc_scouter', requestId: 'legacy-req',
+    resultPath: path.join(gitCommonDir, 'arc', 'workflows', 'wf-1', 'dispatches', 'legacy-b', 'result.md'),
+  });
+  const result = await prepare(f, request('arc_planner', {requestId: 'legacy-req'}), {now: finalGateNow});
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+});
+
+test('repository scope R9 record is written and a failed record write holds without new files', async t => {
+  skipRoot(t);
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const {gitCommonDir: repository} = await resolveWorktree(f.cwd);
+  const first = await prepare(f, request('arc_planner'));
+  assert.equal(first.decision, 'allow', JSON.stringify(first.reasons));
+  assert.deepEqual(await recordOf(f, first.dispatchId), {version: 1, dispatchId: first.dispatchId, repository});
+  assert.equal((await fs.stat(repositoryRecordPath(f, first.dispatchId))).mode & 0o777, 0o600);
+
+  const directory = dispatchDirectory(f.claudeHome);
+  await fs.chmod(directory, 0o500);
+  try {
+    const leases = await countSuffix(f, '.json');
+    const records = await countSuffix(f, '.repository');
+    const second = await prepare(f, request('arc_planner'));
+    assert.equal(second.decision, 'hold');
+    assert.deepEqual(codes(second), ['host_sandbox_blocked']);
+    assert.equal(second.dispatchId, null);
+    assert.equal(await countSuffix(f, '.json'), leases);
+    assert.equal(await countSuffix(f, '.repository'), records);
+  } finally {
+    await fs.chmod(directory, 0o700);
+  }
+});
+
+test('repository scope G1 linked worktree shares the repository', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const cwd = path.join(f.base, 'a-wt');
+  childProcess.execFileSync('git', ['worktree', 'add', '-q', cwd, '-b', 'wt'], {cwd: f.cwd});
+  const context = f.context({cwd});
+  const first = await prepare(f, {role: 'arc_planner', requestId: 'g1', taskId: 'T-G1'});
+  assert.equal(first.decision, 'allow');
+  const sameRequest = await prepare(f, request('arc_planner', {requestId: 'g1'}), {context});
+  assert.equal(sameRequest.decision, 'deny');
+  assert.deepEqual(codes(sameRequest), ['duplicate_dispatch']);
+  const sameTask = await prepare(f, request('arc_planner', {taskId: 'T-G1'}), {context});
+  assert.equal(sameTask.decision, 'deny');
+  assert.equal(codes(sameTask)[0], 'duplicate_dispatch');
+});
+
+test('repository scope G2 legacy native lease without record still denies and can be cancelled', async t => {
+  const {f, seedLease} = await finalGateFixture(t);
+  const {cwd} = await secondRepository(f);
+  await seedLease({
+    dispatchId: 'legacy-n', role: 'arc_planner', gate: null, state: 'reserved', started: false, requestId: 'legacy-n-req',
+  });
+  for (const worktree of [f.cwd, cwd]) {
+    const result = await prepare(f, request('arc_planner', {requestId: 'legacy-n-req'}), {
+      now: finalGateNow, context: f.context({cwd: worktree}),
+    });
+    assert.equal(result.decision, 'deny');
+    assert.equal(codes(result)[0], 'duplicate_dispatch');
+  }
+  assert.equal((await cancelRoleDispatch({context: f.context(), dispatchId: 'legacy-n'})).decision, 'allow');
+});
+
+test('repository scope G3 non-Git cwd keeps workflow-wide duplicate check and writes no record', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const cwd = path.join(f.base, 'plain');
+  await fs.mkdir(cwd);
+  const context = f.context({cwd});
+  const first = await prepare(f, request('arc_planner', {requestId: 'g3'}), {context});
+  assert.equal(first.decision, 'allow');
+  const second = await prepare(f, request('arc_planner', {requestId: 'g3'}), {context});
+  assert.equal(second.decision, 'deny');
+  assert.equal(await countSuffix(f, '.repository'), 0);
+});
+
+test('repository scope symlinked cwd resolves to the target repository', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const {gitCommonDir: repositoryA} = await resolveWorktree(f.cwd);
+  const {cwd} = await secondRepository(f);
+  const link = path.join(f.base, 'link-a');
+  await fs.symlink(f.cwd, link);
+  const firstA = await prepare(f, {role: 'arc_planner', requestId: 'sym-a', taskId: 'T-SYM-A'});
+  const firstB = await prepare(f, {role: 'arc_planner', requestId: 'sym-b', taskId: 'T-SYM-B'}, {context: f.context({cwd})});
+  assert.equal(firstA.decision, 'allow');
+  assert.equal(firstB.decision, 'allow');
+
+  const context = f.context({cwd: link});
+  const sameRepository = await prepare(f, request('arc_planner', {requestId: 'sym-a'}), {context});
+  assert.equal(sameRepository.decision, 'deny');
+  assert.deepEqual(codes(sameRepository), ['duplicate_dispatch']);
+  const otherRepository = await prepare(f, request('arc_planner', {requestId: 'sym-b'}), {context});
+  assert.equal(otherRepository.decision, 'allow', JSON.stringify(otherRepository.reasons));
+  assert.equal((await recordOf(f, otherRepository.dispatchId)).repository, repositoryA);
+});
+
+test('repository scope corrupted record falls back to legacy rules', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const {cwd} = await secondRepository(f);
+  const first = await prepare(f, request('arc_planner', {requestId: 'corrupt'}), {context: f.context({cwd})});
+  assert.equal(first.decision, 'allow');
+  await fs.writeFile(repositoryRecordPath(f, first.dispatchId), '{');
+  const second = await prepare(f, request('arc_planner', {requestId: 'corrupt'}));
+  assert.equal(second.decision, 'deny');
+  assert.deepEqual(codes(second), ['duplicate_dispatch']);
+});
 
 test('unobservedNative lists reserved native leases without a start', async t => {
   const {f, seedLease} = await finalGateFixture(t);
@@ -1972,18 +2173,22 @@ test('Codex domains prepare holds when either config defines a shell environment
   }
 });
 
-test('duplicate requestId is global across workflows while task-role duplication stays per workflow', async t => {
+test('duplicate requestId and task-role duplication stay per workflow', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const first = await prepare(f, {role: 'arc_planner', requestId: 'shared-req', taskId: 'T-1'});
   assert.equal(first.decision, 'allow');
   const other = await prepare(f, {role: 'arc_scouter', requestId: 'shared-req', taskId: 'T-2'}, {context: f.context({workflowId: 'wf-other'})});
-  assert.equal(other.decision, 'deny');
-  assert.deepEqual(codes(other), ['duplicate_dispatch']);
+  assert.equal(other.decision, 'allow');
   const sameTaskOtherWorkflow = await prepare(f, {role: 'arc_planner', requestId: 'fresh-req', taskId: 'T-1'}, {context: f.context({workflowId: 'wf-other'})});
   assert.equal(sameTaskOtherWorkflow.decision, 'allow');
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, first.dispatchId)), state: 'completed'});
-  assert.equal((await prepare(f, {role: 'arc_scouter', requestId: 'shared-req', taskId: 'T-3'}, {context: f.context({workflowId: 'wf-other'})})).decision, 'deny');
+  await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, other.dispatchId)), state: 'completed'});
+  const third = await prepare(f, {role: 'arc_scouter', requestId: 'shared-req', taskId: 'T-3'}, {context: f.context({workflowId: 'wf-third'})});
+  assert.equal(third.decision, 'allow');
+  const reused = await prepare(f, {role: 'arc_scouter', requestId: 'shared-req', taskId: 'T-4'});
+  assert.equal(reused.decision, 'deny');
+  assert.deepEqual(codes(reused), ['duplicate_dispatch']);
 });
 
 test('an unparsable lease file holds activation_unverified and points at the lease records', async t => {
