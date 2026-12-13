@@ -1920,16 +1920,16 @@ test('prepare holds pnpm when present corepack host path violates rule', async t
 });
 
 test('bridge Tester gets the loopback default in task, final and baseline modes', async t => {
-  const {DEFAULT_TESTER_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
+  const {DEFAULT_TOOL_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
   const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: {arc_tester: 'claude'}});
   await okClis(f);
   for (const mode of ['task', 'final', 'baseline']) {
     await t.test(mode, async () => {
       const result = await prepare(f, request('arc_tester', {mode}));
       assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
-      assert.deepEqual(result.toolAccessDefault, {applied: true, access: DEFAULT_TESTER_ACCESS});
+      assert.deepEqual(result.toolAccessDefault, {applied: true, access: DEFAULT_TOOL_ACCESS});
       assert.deepEqual(result.toolAccess, {conditions: []});
-      assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, DEFAULT_TESTER_ACCESS);
+      assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, DEFAULT_TOOL_ACCESS);
     });
   }
 });
@@ -1997,13 +1997,142 @@ test('explicit toolAccess replaces the default', async t => {
   assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, toolAccess);
 });
 
-test('implementer gets no default', async t => {
+test('toolchain default bridge Implementer gets loopback without markers', async t => {
+  const {DEFAULT_TOOL_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
+  for (const platform of ['codex', 'claude']) {
+    await t.test(platform, async t => {
+      const f = await createRoutingFixture(t, {
+        ...(platform === 'claude' ? {hostPlatform: 'codex'} : {}), roles: {arc_implementer: platform},
+      });
+      await okClis(f);
+      const result = await prepare(f, request('arc_implementer'));
+      assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+      assert.deepEqual(result.toolAccessDefault, {applied: true, access: DEFAULT_TOOL_ACCESS});
+      assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, DEFAULT_TOOL_ACCESS);
+      if (platform === 'codex') {
+        assert.ok(result.toolAccess.conditions.some(({mechanism}) => mechanism === 'codexProfile'));
+      } else {
+        assert.deepEqual(result.toolAccess, {conditions: []});
+      }
+      assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
+    });
+  }
+});
+
+test('toolchain default go and uv markers join the Implementer and Tester default', async t => {
+  for (const role of ['arc_implementer', 'arc_tester']) {
+    await t.test(role, async t => {
+      const f = await createRoutingFixture(t, {roles: {[role]: 'codex'}});
+      await okClis(f);
+      await fs.writeFile(path.join(f.cwd, 'go.mod'), '');
+      await fs.writeFile(path.join(f.cwd, 'uv.lock'), '');
+      const result = await prepare(f, request(role));
+      const access = toolAccessRequest({network: 'loopback', envPresets: ['go', 'uv']});
+      assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+      assert.deepEqual(result.toolAccessDefault, {applied: true, access});
+      assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, access);
+      assert.match(result.toolAccess.conditions.find(({mechanism}) => mechanism === 'env.go').condition,
+        /^all modules must already be in the host module cache/);
+      assert.ok(result.toolAccess.conditions.some(({mechanism}) => mechanism === 'env.uv'));
+      assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
+    });
+  }
+});
+
+test('toolchain default gradle is dropped without a host gradle directory and kept with one', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex'}});
   await okClis(f);
+  await fs.writeFile(path.join(f.cwd, 'gradlew'), '');
+  const without = await prepare(f, request('arc_implementer'));
+  assert.equal(without.decision, 'allow', JSON.stringify(without.reasons));
+  assert.deepEqual(without.toolAccessDefault, {applied: true, access: toolAccessRequest({network: 'loopback'})});
+  assert.deepEqual(without.toolAccessSuggestion.missingEnvPresets, ['gradle']);
+
+  const gradle = path.join(await fs.realpath(f.base), 'gradle');
+  await fs.mkdir(gradle);
+  f.env.GRADLE_USER_HOME = gradle;
+  const withGradle = await prepare(f, request('arc_implementer'));
+  assert.equal(withGradle.decision, 'allow', JSON.stringify(withGradle.reasons));
+  assert.deepEqual(withGradle.toolAccessDefault, {
+    applied: true, access: toolAccessRequest({network: 'loopback', envPresets: ['gradle']}),
+  });
+  assert.ok(withGradle.toolAccess.conditions.some(({mechanism}) => mechanism === 'env.gradle'));
+  assert.equal(Object.hasOwn(withGradle, 'toolAccessSuggestion'), false);
+});
+
+test('toolchain default dotnet stays out of the default and in the suggestion', async t => {
+  const {DEFAULT_TOOL_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
+  const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex'}});
+  await okClis(f);
+  await fs.writeFile(path.join(f.cwd, 'App.csproj'), '');
   const result = await prepare(f, request('arc_implementer'));
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
-  assert.equal(Object.hasOwn(result, 'toolAccessDefault'), false);
+  assert.deepEqual(result.toolAccessDefault, {applied: true, access: DEFAULT_TOOL_ACCESS});
+  assert.deepEqual(result.toolAccessSuggestion, {
+    markers: [{path: 'App.csproj', envPreset: 'dotnet'}], missingEnvPresets: ['dotnet'],
+    toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['dotnet']}), unavailable: [],
+  });
+});
+
+test('toolchain default held gate drops the preset into unavailable', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex'}});
+  await okClis(f);
+  await fs.writeFile(path.join(f.cwd, 'go.mod'), '');
+  const policy = policyWith({toolAccessGates: {...TOOL_ACCESS_GATES, 'env.go': {codex: 'held'}}});
+  const result = await prepare(f, request('arc_implementer'), {policy});
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.toolAccessDefault, {applied: true, access: toolAccessRequest({network: 'loopback'})});
+  assert.deepEqual(result.toolAccessSuggestion, {
+    markers: [{path: 'go.mod', envPreset: 'go'}], missingEnvPresets: [],
+    toolAccess: null, unavailable: [{envPreset: 'go', gate: 'held'}],
+  });
+});
+
+test('toolchain default Implementer without loopback proceeds and reports the reason', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex'}});
+  await okClis(f);
+  await fs.writeFile(path.join(f.cwd, 'go.mod'), '');
+  await fs.writeFile(path.join(f.codexHome, 'config.toml'), '[permissions.arc_bridge]\n');
+  const result = await prepare(f, request('arc_implementer'));
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.toolAccessDefault, {applied: false, reason: 'permission_scope_unverified'});
   assert.equal((await readLease(f.claudeHome, result.dispatchId)).toolAccess, null);
+  assert.equal(Object.hasOwn(result, 'toolAccess'), false);
+});
+
+test('toolchain default explicit Implementer toolAccess replaces the default', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex'}});
+  await okClis(f);
+  await fs.writeFile(path.join(f.cwd, 'go.mod'), '');
+  for (const toolAccess of [toolAccessRequest(), toolAccessRequest({network: 'loopback', envPresets: ['ci']})]) {
+    await t.test(toolAccess.network ?? 'null network', async () => {
+      const result = await prepare(f, request('arc_implementer', {toolAccess}));
+      assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+      assert.deepEqual(result.toolAccessDefault, {applied: false, reason: 'explicit_request'});
+      assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).toolAccess, toolAccess);
+      assert.deepEqual(result.toolAccessSuggestion.missingEnvPresets, ['go']);
+    });
+  }
+});
+
+test('toolchain default native Implementer reports route_native', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_implementer: 'claude'}});
+  await okClis(f);
+  await fs.writeFile(path.join(f.cwd, 'go.mod'), '');
+  const result = await prepare(f, request('arc_implementer'));
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.deepEqual(result.toolAccessDefault, {applied: false, reason: 'route_native'});
+  assert.equal((await readLease(f.claudeHome, result.dispatchId)).toolAccess, null);
+});
+
+test('toolchain default Reviewer gets no default field', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_reviewer: 'codex'}});
+  await okClis(f);
+  await fs.writeFile(path.join(f.cwd, 'go.mod'), '');
+  const result = await prepare(f, request('arc_reviewer'));
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.equal(Object.hasOwn(result, 'toolAccessDefault'), false);
+  assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
 });
 
 test('prepare without toolAccess writes v4 toolAccess null when the default cannot apply', async t => {
@@ -2447,10 +2576,11 @@ test('prepare-dispatch emits toolAccessSuggestion for bridge tester', async t =>
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   assert.deepEqual(result.toolAccessSuggestion, {
     markers: [{path: 'gradlew', envPreset: 'gradle'}, {path: 'sub/go.mod', envPreset: 'go'}],
-    missingEnvPresets: ['go', 'gradle'],
+    missingEnvPresets: ['gradle'],
     toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['go', 'gradle']}),
     unavailable: [],
   });
+  assert.deepEqual(result.toolAccessDefault.access.envPresets, ['go']);
 });
 
 test('prepare-dispatch suggests new presets from lock markers', async t => {
@@ -2484,13 +2614,14 @@ test('prepare omits suggestion for pyproject only', async t => {
   assert.equal('toolAccessSuggestion' in result, false);
 });
 
-test('prepare-dispatch suggestion does not affect lease or args', async t => {
+test('prepare-dispatch suggestion does not affect an explicit lease or args', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const root = await fs.realpath(f.cwd);
-  const before = await prepare(f, request('arc_tester'));
+  const toolAccess = toolAccessRequest({network: 'loopback'});
+  const before = await prepare(f, request('arc_tester', {toolAccess}));
   await fs.writeFile(path.join(root, 'gradlew'), '');
-  const after = await prepare(f, request('arc_tester'));
+  const after = await prepare(f, request('arc_tester', {toolAccess}));
   assert.equal(before.decision, 'allow', JSON.stringify(before.reasons));
   assert.equal(after.decision, 'allow', JSON.stringify(after.reasons));
   assert.equal(Object.hasOwn(before, 'toolAccessSuggestion'), false);
@@ -2507,6 +2638,27 @@ test('prepare-dispatch suggestion does not affect lease or args', async t => {
     userHome: f.userHome, env: f.env, policy: policyWith(),
   });
   assert.equal((await build(firstLease)).argsDigest, (await build(secondLease)).argsDigest);
+});
+
+test('toolchain default marker changes the default lease and args', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const root = await fs.realpath(f.cwd);
+  const before = await prepare(f, request('arc_tester'));
+  await fs.writeFile(path.join(root, 'go.mod'), '');
+  const after = await prepare(f, request('arc_tester'));
+  assert.equal(before.decision, 'allow', JSON.stringify(before.reasons));
+  assert.equal(after.decision, 'allow', JSON.stringify(after.reasons));
+  const firstLease = await readLease(f.claudeHome, before.dispatchId);
+  const secondLease = await readLease(f.claudeHome, after.dispatchId);
+  assert.deepEqual(firstLease.toolAccess.envPresets, []);
+  assert.deepEqual(secondLease.toolAccess.envPresets, ['go']);
+  const build = lease => buildBridgeInvocation({
+    lease: {...lease, dispatchId: firstLease.dispatchId}, config: f.config,
+    homes: {codex: f.codexHome, claude: f.claudeHome}, worktree: root, resultPath: path.join(f.base, 'result.txt'),
+    userHome: f.userHome, env: f.env, policy: policyWith(),
+  });
+  assert.notEqual((await build(firstLease)).argsDigest, (await build(secondLease)).argsDigest);
 });
 
 test('prepare-dispatch omits suggestion', async t => {
@@ -2541,18 +2693,23 @@ test('prepare-dispatch omits suggestion', async t => {
   }
 });
 
-test('prepare-dispatch suggestion skipped on readdir failure', async t => {
-  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
-  await okClis(f);
-  const root = await fs.realpath(f.cwd);
-  await fs.writeFile(path.join(root, 'gradlew'), '');
-  const {readdir} = fs;
-  t.mock.method(fs, 'readdir', async (filename, ...args) => {
-    if (filename === root) throw Object.assign(Error('unreadable fixture'), {code: 'EACCES'});
-    return readdir(filename, ...args);
-  });
-  const result = await prepare(f, request('arc_tester'));
-  assert.equal(result.decision, 'allow');
-  assert.deepEqual(result.reasons, []);
-  assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
+test('toolchain default readdir failure keeps the loopback default and skips suggestion', async t => {
+  for (const role of ['arc_tester', 'arc_implementer']) {
+    await t.test(role, async t => {
+      const f = await createRoutingFixture(t, {roles: {[role]: 'codex'}});
+      await okClis(f);
+      const root = await fs.realpath(f.cwd);
+      await fs.writeFile(path.join(root, 'gradlew'), '');
+      const {readdir} = fs;
+      t.mock.method(fs, 'readdir', async (filename, ...args) => {
+        if (filename === root) throw Object.assign(Error('unreadable fixture'), {code: 'EACCES'});
+        return readdir(filename, ...args);
+      });
+      const result = await prepare(f, request(role));
+      assert.equal(result.decision, 'allow');
+      assert.deepEqual(result.reasons, []);
+      assert.deepEqual(result.toolAccessDefault, {applied: true, access: toolAccessRequest({network: 'loopback'})});
+      assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
+    });
+  }
 });

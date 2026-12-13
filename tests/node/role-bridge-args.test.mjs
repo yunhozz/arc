@@ -189,14 +189,14 @@ test('Claude bridge invocation holds when an allowed tool is absent from the res
   await assert.rejects(buildBridgeInvocation(invocation), {reasonCode: 'permission_scope_unverified', message: 'Profile arguments unavailable'});
 });
 
-test('default tester access yields loopback binding arguments', async () => {
-  const {DEFAULT_TESTER_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
-  assert.ok(DEFAULT_TESTER_ACCESS);
+test('default tool access yields loopback binding arguments', async () => {
+  const {DEFAULT_TOOL_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
+  assert.ok(DEFAULT_TOOL_ACCESS);
   const role = codexInput.role;
-  const codex = codexContext(role, codexInput.worktree, DEFAULT_TESTER_ACCESS);
+  const codex = codexContext(role, codexInput.worktree, DEFAULT_TOOL_ACCESS);
   assert.ok(buildCodexArgs({...codexInput, toolContext: codex})
     .includes('permissions.arc_bridge.network.allow_local_binding=true'));
-  const claude = claudeContext(role, DEFAULT_TESTER_ACCESS);
+  const claude = claudeContext(role, DEFAULT_TOOL_ACCESS);
   assert.equal(JSON.parse(flagValue(claudeArgs(role, claude), '--settings'))
     .sandbox.network.allowLocalBinding, true);
 });
@@ -207,6 +207,21 @@ function codexEnvFromArgs(argv) {
     return match ? [[match[1], JSON.parse(match[2])]] : [];
   }));
 }
+
+test('toolchain default Implementer lease with go and uv renders preset env', () => {
+  const role = 'arc_implementer';
+  const access = toolAccess({network: 'loopback', envPresets: ['go', 'uv']});
+  const codex = buildCodexArgs({
+    role, profile: codexProfile(role), worktree: '/w', resultPath: '/result', toolContext: codexContext(role, '/w', access),
+  });
+  assert.ok(codex.includes('permissions.arc_bridge.network.allow_local_binding=true'));
+  const {env} = JSON.parse(flagValue(claudeArgs(role, claudeContext(role, access)), '--settings'));
+  const codexEnv = codexEnvFromArgs(codex);
+  for (const [key, value] of Object.entries({GOFLAGS: '-mod=readonly', GOPROXY: 'off', UV_OFFLINE: '1', UV_FROZEN: '1'})) {
+    assert.equal(codexEnv[key], value, key);
+    assert.equal(env[key], value, key);
+  }
+});
 
 test('codex and claude render identical toolchain env', () => {
   const buildContext = gradleHome => buildToolContext({

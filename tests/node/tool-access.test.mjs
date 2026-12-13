@@ -17,29 +17,32 @@ const request = (overrides = {}) => ({network: null, domains: [], unixSockets: [
 const tester = 'arc_tester';
 const impl = 'arc_implementer';
 
-test('DEFAULT_TESTER_ACCESS is a frozen loopback-only grant', async () => {
-  const {DEFAULT_TESTER_ACCESS, validateToolAccess} = await toolAccess();
-  assert.deepEqual(DEFAULT_TESTER_ACCESS, request({network: 'loopback'}));
-  assert.ok(Object.isFrozen(DEFAULT_TESTER_ACCESS));
-  for (const value of Object.values(DEFAULT_TESTER_ACCESS)) {
+test('toolchain default DEFAULT_TOOL_ACCESS is a frozen loopback-only grant valid for Implementer and Tester', async () => {
+  const {DEFAULT_TOOL_ACCESS, validateToolAccess} = await toolAccess();
+  assert.deepEqual(DEFAULT_TOOL_ACCESS, request({network: 'loopback'}));
+  assert.ok(Object.isFrozen(DEFAULT_TOOL_ACCESS));
+  for (const value of Object.values(DEFAULT_TOOL_ACCESS)) {
     if (Array.isArray(value)) assert.ok(Object.isFrozen(value));
   }
-  assert.deepEqual(validateToolAccess(tester, DEFAULT_TESTER_ACCESS), DEFAULT_TESTER_ACCESS);
+  assert.deepEqual(validateToolAccess(impl, DEFAULT_TOOL_ACCESS), DEFAULT_TOOL_ACCESS);
+  assert.deepEqual(validateToolAccess(tester, DEFAULT_TOOL_ACCESS), DEFAULT_TOOL_ACCESS);
 });
 
-test('defaultTesterAccess applies only to bridge arc_tester', async () => {
-  const {DEFAULT_TESTER_ACCESS, defaultTesterAccess} = await toolAccess();
-  assert.equal(typeof defaultTesterAccess, 'function');
-  assert.deepEqual(defaultTesterAccess({role: tester, route: 'bridge'}), {access: DEFAULT_TESTER_ACCESS});
-  assert.deepEqual(defaultTesterAccess({role: tester, route: 'native'}), {reason: 'route_native'});
-  assert.deepEqual(defaultTesterAccess({role: impl, route: 'bridge'}), {reason: 'role_excluded'});
+test('toolchain default defaultToolAccess applies to bridge Implementer and Tester', async () => {
+  const {DEFAULT_TOOL_ACCESS, defaultToolAccess} = await toolAccess();
+  assert.equal(typeof defaultToolAccess, 'function');
+  for (const role of [impl, tester]) {
+    assert.deepEqual(defaultToolAccess({role, route: 'bridge'}), {access: DEFAULT_TOOL_ACCESS});
+    assert.deepEqual(defaultToolAccess({role, route: 'native'}), {reason: 'route_native'});
+  }
+  assert.deepEqual(defaultToolAccess({role: 'arc_reviewer', route: 'bridge'}), {reason: 'role_excluded'});
 });
 
 test('default tester access gates by platform', async () => {
-  const {DEFAULT_TESTER_ACCESS, toolAccessReasons} = await toolAccess();
-  assert.ok(DEFAULT_TESTER_ACCESS);
+  const {DEFAULT_TOOL_ACCESS, toolAccessReasons} = await toolAccess();
+  assert.ok(DEFAULT_TOOL_ACCESS);
   const evaluate = platform => toolAccessReasons({
-    platform, role: tester, route: 'bridge', toolAccess: DEFAULT_TESTER_ACCESS,
+    platform, role: tester, route: 'bridge', toolAccess: DEFAULT_TOOL_ACCESS,
   });
   assert.deepEqual(evaluate('claude'), {reasons: [], conditions: []});
   const codex = evaluate('codex');
@@ -48,6 +51,52 @@ test('default tester access gates by platform', async () => {
   for (const platform of ['gemini', 'grok']) {
     assert.deepEqual(evaluate(platform).reasons, ['permission_scope_unverified'], platform);
   }
+});
+
+test('toolchain default defaultEnvPresetCandidates filters excluded and gated presets', async () => {
+  const {defaultEnvPresetCandidates, TOOL_ACCESS_GATES, TOOL_ENV_PRESET_MARKERS} = await toolAccess();
+  const markers = Object.entries(TOOL_ENV_PRESET_MARKERS).flatMap(([envPreset, paths]) =>
+    (envPreset === 'dotnet' ? ['App.csproj'] : [...paths]).map(path => ({path, envPreset})));
+  const expected = ['bundler', 'cargo', 'deno', 'go', 'gradle', 'maven', 'pnpm', 'poetry', 'uv'];
+  const policy = {toolAccessGates: {...TOOL_ACCESS_GATES, 'env.go': {codex: 'held', claude: 'held'}}};
+  for (const platform of ['codex', 'claude']) {
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers}), expected);
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers, policy}),
+      ['bundler', 'cargo', 'deno', 'gradle', 'maven', 'pnpm', 'poetry', 'uv']);
+  }
+  for (const platform of ['grok', 'gemini']) {
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers}), []);
+  }
+  assert.deepEqual(defaultEnvPresetCandidates({platform: 'codex', markers: []}), []);
+});
+
+test('toolchain default DEFAULT_EXCLUDED_ENV_PRESETS is frozen dotnet only', async () => {
+  const {DEFAULT_EXCLUDED_ENV_PRESETS, REQUESTABLE_ENV_PRESETS} = await toolAccess();
+  assert.deepEqual(DEFAULT_EXCLUDED_ENV_PRESETS, ['dotnet']);
+  assert.ok(Object.isFrozen(DEFAULT_EXCLUDED_ENV_PRESETS));
+  for (const preset of DEFAULT_EXCLUDED_ENV_PRESETS) assert.ok(REQUESTABLE_ENV_PRESETS.includes(preset));
+});
+
+test('toolchain default marker presets render without duplicate env keys', async () => {
+  const {ALWAYS_ENV_PRESETS, TOOL_ENV_PRESETS, renderEnv} = await toolAccess();
+  const presets = [...ALWAYS_ENV_PRESETS, 'bundler', 'cargo', 'deno', 'go', 'gradle', 'maven', 'pnpm', 'poetry', 'uv'];
+  const entries = renderEnv(presets, '/s', {
+    gradle: '/h/gradle', m2: '/h/m2', cargo: '/h/cargo', nuget: '/h/nuget', corepack: '/h/corepack',
+    'poetry-venvs': '/h/pv', deno: '/h/deno',
+  });
+  assert.equal(entries.length, presets.reduce((sum, preset) => sum + Object.keys(TOOL_ENV_PRESETS[preset]).length, 0));
+});
+
+test('toolchain default suggestion over a preset-bearing base leaves only dotnet', async () => {
+  const {DEFAULT_TOOL_ACCESS, suggestToolAccess} = await toolAccess();
+  const suggestion = suggestToolAccess({
+    platform: 'codex',
+    baseAccess: {...DEFAULT_TOOL_ACCESS, envPresets: ['go', 'uv']},
+    markers: [{path: 'go.mod', envPreset: 'go'}, {path: 'uv.lock', envPreset: 'uv'}, {path: 'App.csproj', envPreset: 'dotnet'}],
+  });
+  assert.deepEqual(suggestion.missingEnvPresets, ['dotnet']);
+  assert.deepEqual(suggestion.toolAccess.envPresets, ['dotnet', 'go', 'uv']);
+  assert.equal(suggestion.toolAccess.network, 'loopback');
 });
 
 test('toolAccess requires exactly the six keys', async () => {
@@ -921,9 +970,10 @@ test('suggestToolAccess keeps explicit base and sorts presets', async () => {
   assert.deepEqual(baseAccess.envPresets, ['ci']);
 });
 
-test('suggestToolAccess with DEFAULT_TESTER_ACCESS base', async () => {
-  const {suggestToolAccess, DEFAULT_TESTER_ACCESS} = await toolAccess();
-  const suggestion = suggestToolAccess({platform: 'codex', baseAccess: DEFAULT_TESTER_ACCESS, markers: [gradleMarker]});
+test('suggestToolAccess with DEFAULT_TOOL_ACCESS base', async () => {
+  const {suggestToolAccess, DEFAULT_TOOL_ACCESS} = await toolAccess();
+  assert.ok(DEFAULT_TOOL_ACCESS);
+  const suggestion = suggestToolAccess({platform: 'codex', baseAccess: DEFAULT_TOOL_ACCESS, markers: [gradleMarker]});
   assert.deepEqual(suggestion.toolAccess, request({network: 'loopback', envPresets: ['gradle']}));
 });
 

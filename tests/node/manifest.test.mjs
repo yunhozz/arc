@@ -10,7 +10,7 @@ const source=new URL('../../',import.meta.url).pathname;
 function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-payload-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));for(const name of ['install.command','package.json','package-lock.json','bin','lib','scripts','vendor','shared','codex','claude','gemini','grok'])fs.cpSync(path.join(source,name),path.join(root,name),{recursive:true,filter:from=>!api.SOURCE_ONLY_FILES.has(path.relative(source,from).split(path.sep).join('/'))});flattenFixtureReferences(root);fs.mkdirSync(`${root}/prebuilds`);const artifacts={};for(const tuple of ['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu']){fs.mkdirSync(`${root}/prebuilds/${tuple}`);fs.writeFileSync(`${root}/prebuilds/${tuple}/arc_safe_fs.node`,'native fixture');artifacts[tuple]={napi:8};}fs.writeFileSync(`${root}/prebuilds/index.json`,JSON.stringify({artifacts}));refresh(root);return root;}
 function refresh(root){const r=spawnSync(process.execPath,[`${source}/scripts/update-manifest.mjs`,'--root',root],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);}
 function verify(root){return api.verifyPayload({packageRoot:root,safeFs});}
-function compositionFixture(t){const root=fixture(t);fs.rmSync(`${root}/scripts/update-superpowers-local.sh`,{force:true});refresh(root);return root;}
+function compositionFixture(t){const root=fixture(t);fs.rmSync(`${root}/scripts/update-superpowers.sh`,{force:true});refresh(root);return root;}
 test('payload ignores an unlisted root README.md and rejects a listed one', t => {
  const root = compositionFixture(t);
  const manifest = path.join(root, 'MANIFEST.sha256');
@@ -111,7 +111,7 @@ for(const platform of ['codex','claude'])test(`reintroduced ${platform} imported
 test('reintroduced platform runtime copy fails C1',t=>{for(const platform of ['codex','claude']){const root=compositionFixture(t),name=platform+'/skill/runtime/cli.mjs';fs.mkdirSync(path.dirname(root+'/'+name),{recursive:true});fs.copyFileSync(root+'/shared/skill/runtime/cli.mjs',root+'/'+name);refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/C1/.test(error.message)&&error.message.includes('runtime/cli.mjs'));}});
 for(const prefix of ['shared','codex','claude','gemini','grok'])test(`payload rejects nested ${prefix} reference tree`,t=>{const root=compositionFixture(t),base=root+'/'+prefix+'/skill/references/superpowers';fs.mkdirSync(base,{recursive:true});fs.writeFileSync(base+'/x.md','nested');refresh(root);assert.throws(()=>verify(root),/nested/i);});
 test('payload rejects missing shared/skill tree',t=>{const root=compositionFixture(t);fs.rmSync(root+'/shared/skill',{recursive:true});refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/Required flat reference file is missing/.test(error.message));});
-const localUpdater='scripts/update-superpowers-local.sh';
+const localUpdater='scripts/update-superpowers.sh';
 const deployScript = 'scripts/deploy.sh';
 const deployBytes = Buffer.from('#!/bin/sh\nexit 99\n');
 test('auto source mode excludes the maintainer deploy script', t => {

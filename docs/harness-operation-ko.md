@@ -368,7 +368,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | C5 | 로컬 TCP 서비스 | – / ○ / ● | M4 `loopback`. | SX1·SC1 |
 | C6 | Unix 소켓 | – / ○ / ● | M4는 네트워크가 켜지면 scratch 소켓을 자동 허용. 등록 ID 0개. | SX4·SC3·B5 |
 | C7 | Docker, Colima, SSH agent, GPG agent | – / – / ○ | M5 절대 허용 안 함. Docker 소켓 거부 확인. | B5 |
-| C8 | 자체 서버 bind | – / ○ / ● | M4 요청 기반 `loopback`. | B3·MI-1·MI-5 |
+| C8 | 자체 서버 bind | – / ○ / ● | Implementer·Tester bridge 기본 `loopback`, 그 밖은 요청. | B3·MI-1·MI-5 |
 | C9 | CLI 인증·설정 읽기 | ○ / ● / ● | 기존 동작 유지. `domains`에서는 M5 읽기 제한. | B6·MI-7·MI-9 |
 | C10 | CLI 인증·설정 쓰기 | – / – / – | M5·M7. `~/.codex` 쓰기 차단. | B1 |
 | C11 | 언어 서버와 빌드 데몬 | – / ○ / ○ | M2 `daemon-off`. 효과 미측정. | — |
@@ -388,7 +388,7 @@ Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 
 | 메커니즘 | 허용 | 주요 한계 |
 | --- | --- | --- |
 | M1 scratch | Claude 또는 Codex bridge 쓰기 역할마다 `tmp/`, `cache/`, `sock/`, `evidence/`가 있는 0700 scratch. 임시 파일은 `ARC_SCRATCH_DIR`, 보관할 파일은 `ARC_EVIDENCE_DIR`를 사용합니다. | Claude는 현재 사용자 소유의 `/private/tmp/claude-<uid>/arc-bridge-<id8>`, Codex는 `/private/tmp/arc-bridge-<id8>`을 사용합니다. 종료 시 일반 파일과 디렉터리만 산출물의 `evidence/`로 복사합니다(총 64 MiB, 파일당 16 MiB, 256개 항목, 깊이 8). 초과분은 `truncated`로 기록합니다. 정리와 복구는 scratch와 hostDir의 소유자와 dev/ino를 확인하고, 역할 쓰기 범위 밖으로 `rename`한 뒤 다시 확인하고 재귀 삭제합니다. 먼저 세그먼트 산출물 아래에 격리하고, 볼륨이 달라 `EXDEV`가 나면 anchor 홈의 `arc-role-dispatch/`를 사용합니다. 두 위치 모두 이동에 실패하면 파일은 그대로 남습니다. 이동 후 확인이나 삭제에 실패하면 파일은 `.cleanup-*` 아래 격리 상태로 남고, 재시도해도 경고가 유지됩니다. |
-| M2 env preset | `base`는 임시·캐시·소켓 경로, `ARC_*` 변수 세 개, 프롬프트·텔레메트리·업데이트 설정을 전달합니다. `caches`는 npm, Python, uv, Yarn, pip, Poetry, Go build, Homebrew 캐시를 scratch로 돌립니다. | 둘 다 지원되는 쓰기 역할에 자동 적용됩니다. 비대화형 실행에는 `ci`, Nx·Gradle 데몬 중지에는 `daemon-off`, 지원하는 도구에는 `polling`을 요청하세요. Claude는 설정 `env`, Codex는 `shell_environment_policy.set`을 사용합니다. 툴체인 preset은 호스트 캐시를 읽어 재사용하고 필요한 캐시·래퍼 쓰기를 scratch로 돌립니다. `gradle`은 `daemon-off`와 함께 요청할 수 있으며 `--no-daemon`을 써도 `loopback`이 필요합니다. 아래 게이트 표에서 실행 조건을 확인하세요. B4에서 측정하지 않은 `caches` 항목은 호스트 전용으로 검증합니다. |
+| M2 env preset | `base`는 임시·캐시·소켓 경로, `ARC_*` 변수 세 개, 프롬프트·텔레메트리·업데이트 설정을 전달합니다. `caches`는 npm, Python, uv, Yarn, pip, Poetry, Go build, Homebrew 캐시를 scratch로 돌립니다. | 둘 다 지원되는 쓰기 역할에 자동 적용됩니다. 비대화형 실행에는 `ci`, Nx·Gradle 데몬 중지에는 `daemon-off`, 지원하는 도구에는 `polling`을 요청하세요. Claude는 설정 `env`, Codex는 `shell_environment_policy.set`을 사용합니다. 툴체인 preset은 호스트 캐시를 읽어 재사용하고 필요한 캐시·래퍼 쓰기를 scratch로 돌립니다. `gradle`은 `daemon-off`와 함께 요청할 수 있으며 `--no-daemon`을 써도 `loopback`이 필요합니다. 아래 게이트 표에서 실행 조건을 확인하세요. B4에서 측정하지 않은 `caches` 항목은 호스트 전용으로 검증합니다. bridge Implementer·Tester 기본값에는 marker로 찾은 툴체인 preset 중 게이트와 preflight를 통과한 것이 자동으로 들어가고, `dotnet`은 빠집니다(명시 요청 가능). |
 | M3 등록 경로 | Claude `sandbox.filesystem.allowWrite` 또는 Codex 프로필 `"write"`로 기존 디렉터리에 쓰기 접근. | `paths`는 등록된 ID만 받습니다(등록 0개). 경로는 `TOOL_HOST_PATHS` 루트의 엄격한 하위 디렉터리이며 절대 realpath여야 합니다. 루트 자체, 심볼릭 링크, 사용자 홈이나 그 상위 경로, CLI 홈과 겹치는 경로, `FORBIDDEN.write`나 `FORBIDDEN.readWhenExternal`과 어느 방향으로든 겹치는 경로는 거부합니다. 루트 바로 아래의 `init.d`, `bin`, `wrapper`, `*.properties`, `config*`, `settings*`, `credentials*`와 그 하위 경로도 거부합니다. ID 추가에는 해당 툴체인 측정과 별도 사용자 승인이 필요합니다(U2, B13). |
 | M4 네트워크와 Unix 소켓 | 서비스 요청에서 `network`가 `null`이면 `loopback`으로 적용됩니다. 실효 값이 `null`이 아니면 scratch `sock/`을 허용합니다. Claude는 샌드박스 `allowedDomains`, `allowLocalBinding`, `allowUnixSockets`를, Codex는 네트워크나 등록 경로·소켓에 `arc_bridge`를 사용합니다. | 추가 소켓은 등록 ID가 필요합니다(등록 0개). 새 Codex 실행과 resume은 `default_permissions`를 전달하고, 네트워크에는 `features.network_proxy`를 추가합니다(MI-1). 프로필은 worktree의 절대 `.git`과 `.codex` 경로를 읽기 전용으로 표시합니다(MI-1·MI-3). 사용자나 worktree 설정에 기존 `permissions.arc_bridge`가 있으면 병합 위험 때문에 요청을 보류합니다(MI-2). |
 | M5 절대 허용 안 함 | 민감한 쓰기와 소켓을 차단합니다. `domains`에서는 인증·설정 경로 10개와 CLI 홈의 읽기를 막고, 자격 증명 패턴과 일치하는 env 변수를 비웁니다. | `FORBIDDEN`은 worktree `.git`과 `.codex`, 각 플랫폼 CLI 홈, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, 셸 시작 파일(`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, `~/Library/Keychains`에 대한 쓰기를 포함합니다. 금지 소켓은 `/var/run/docker.sock`, `~/.docker`, `~/.colima`, `$SSH_AUTH_SOCK`의 대상, `~/.gnupg`입니다. scratch, 등록 경로·소켓, 호스트 서비스 디렉터리와의 겹침을 확인합니다. Claude는 샌드박스 `denyRead`, `Read` deny 규칙, 빈 env 값을, Codex는 파일 시스템 `"none"`과 env `exclude`를 사용합니다. |
@@ -427,11 +427,13 @@ Implementer는 `prepare-dispatch`에 `planRef`를 전달해야 합니다. `Plann
 
 `prepare-dispatch`와 `resume`은 워크플로 전체의 비종료 native 및 bridge 배정을 합산합니다. 집계 전에 시작 기록이 없고 `updatedAt`이 24시간 이상 지난 `reserved` lease를 자동으로 취소하고, 취소 결과를 `autoCancelled`에 표시합니다. 기존 v1–v3 lease는 계속 읽을 수 있으며 정리할 때 원래 버전을 유지합니다.
 
-#### 툴체인 preset 제안
+#### 툴체인 preset 기본값과 제안
+
+bridge Implementer 또는 Tester 배정에 `toolAccess`가 없으면 `prepare-dispatch`는 loopback과 함께 marker를 찾았고 플랫폼 게이트가 `pass` 또는 `conditional`이며 preflight를 통과한 preset을 부여합니다. `dotnet`은 기본 부여에서 제외됩니다. 포함된 preset은 `toolAccessDefault.access.envPresets`에 표시됩니다. `dotnet` 제외 규칙이나 preflight 실패로 빠진 marker preset은 `toolAccessSuggestion.missingEnvPresets`에, 게이트가 `held` 또는 `unmeasured`인 preset은 `unavailable`에 표시됩니다. 이 출력에는 preflight 실패 이유가 표시되지 않습니다. 제안된 `toolAccess`를 명시적으로 요청하면 `permission_scope_unverified`로 보류되며 그 이유가 표시됩니다. `GOFLAGS=-mod=readonly`나 `UV_FROZEN`으로 의존성 변경이 막히는 경우처럼 preset이 작업에 필요한 조작을 막으면 `envPresets: []`를 지정한 loopback 등 명시적 `toolAccess`를 요청하세요. 의존성 설치는 호스트에서만 수행합니다.
 
 `prepare-dispatch`는 bridge Implementer 또는 Tester 배정을 허용할 때 worktree 루트와 현재 작업 디렉터리의 바로 아래 파일 이름을 확인합니다. `gradlew`, `pom.xml`, `go.mod`, `Cargo.toml`, `*.csproj`, `Gemfile`, `deno.json`, `pnpm-lock.yaml`, `poetry.lock`, `uv.lock` 같은 이름이 있는 경우, 기존 부여에 없는 preset 중 게이트가 `pass` 또는 `conditional`인 항목을 `toolAccessSuggestion.missingEnvPresets`에, 나머지를 게이트 값과 함께 `unavailable`에 담습니다. 추가할 수 있는 preset이 없으면 제안의 `toolAccess` 값은 `null`입니다.
 
-제안은 참고용입니다. 채택하려면 `toolAccessSuggestion.toolAccess`가 `null`이 아닐 때 전체 객체를 새 `prepare-dispatch`에 명시 `toolAccess`로 전달하세요. 명시 요청은 Tester 기본 부여를 대체합니다. `gradle` 또는 `dotnet`을 추가할 때 기존 `network`가 `null`이면 제안에 `loopback`이 포함됩니다. 실제 실행 조건은 부여 결과의 `toolAccess.conditions`를 따릅니다.
+제안은 참고용입니다. 채택하려면 `toolAccessSuggestion.toolAccess`가 `null`이 아닐 때 전체 객체를 새 `prepare-dispatch`에 명시 `toolAccess`로 전달하세요. 명시 요청은 기본 부여를 대체합니다. `gradle` 또는 `dotnet`을 추가할 때 기존 `network`가 `null`이면 제안에 `loopback`이 포함됩니다. 실제 실행 조건은 부여 결과의 `toolAccess.conditions`를 따릅니다.
 
 선택 호스트 캐시를 사용하는 preset은 환경 변수로 지정한 경로를 먼저 확인하고, 그다음 아래의 플랫폼 기본 경로를 사용합니다. 경로가 없으면 scratch 연결을 건너뜁니다. 경로가 있지만 호스트 경로 검사에 실패하면 `permission_scope_unverified`로 배정을 보류합니다. 이 경로는 `toolAccess.paths`의 등록 ID로 사용할 수 없습니다.
 
@@ -479,7 +481,7 @@ Claude·Grok·Gemini의 사용자 sandbox 설정으로 추가한 권한은 인�
 | `env.maven` | conditional | conditional | held | unmeasured | G2r. `host caches must be pre-warmed (dependencies and plugins in the host ~/.m2/repository; wrapper distributions extracted under ~/.m2/wrapper/dists in bin or only-script layout); Maven 3.9+ (maven.repo.local.tail); run with -o; host settings.xml, settings-security.xml and .mavenrc are not applied` |
 | `env.go` | conditional | conditional | held | unmeasured | G3. `all modules must already be in the host module cache with a complete go.sum; GOPROXY=off, -mod=readonly and GOTOOLCHAIN=local are set` |
 | `env.cargo` | conditional | conditional | held | unmeasured | G4. `crates must already be cached in the host registry; run with --offline; host Cargo config.toml and credentials are not applied` |
-| `env.dotnet` | conditional | conditional | held | unmeasured | G5. `packages must already be restored on the host; run with --no-restore; host NuGet.Config is not applied; needs network loopback (the vstest runner talks to the test host over loopback)` |
+| `env.dotnet` | conditional | conditional | held | unmeasured | G5. `packages must already be restored on the host; run with --no-restore; host NuGet.Config is not applied; needs network loopback (the vstest runner talks to the test host over loopback)` 기본값 자동 포함 제외(2026-12-13), 명시 요청 가능. |
 | `env.bundler` | conditional | conditional | held | unmeasured | G6. `gems must already be installed on the host (bundle install is host-only)` |
 | `env.deno` | conditional | conditional | held | unmeasured | G7a. `dependencies must already be cached in the host DENO_DIR or vendored; run with --cached-only; measured on macOS only` |
 | `env.pnpm` | conditional | conditional | held | unmeasured | G9. `node_modules must already be installed on the host (pnpm install is host-only); corepack runs offline from the host corepack cache; host pnpm rc is not applied` |
@@ -588,4 +590,4 @@ Codex 호스트에서는 Orchestrator가 `start-host-service`를 포함한 런�
 | 프로필과 모델 | [Claude](../claude/agents), [Codex](../codex/agents), [Gemini](../gemini/agents), [Grok](../grok/agents), [모델 설정](../README-ko.md#모델과-언어) |
 | CLI와 관리 | [Root](../lib/cli/root.mjs), [TUI](../lib/tui/app.mjs), [operations](../lib/management/operations.mjs), [watch](../lib/watch/index.mjs) |
 | 설치와 라우팅 | [Targets](../lib/installer/targets.mjs), [plans](../lib/installer/plan.mjs), [settings](../lib/installer/runtime-config.mjs), [install](../lib/installer/install.mjs), [remove](../lib/installer/uninstall.mjs), [transactions](../lib/installer/transaction.mjs), [bridge gates](../lib/runtime/role-dispatch-policy.mjs) |
-| 유지보수 확인 | [Updater](../scripts/update-superpowers.mjs), [manifest](../scripts/update-manifest.mjs), [runtime copies](../scripts/update-runtime-assets.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |
+| 유지보수 확인 | [Updater](../scripts/update-superpowers.sh), [manifest](../scripts/update-manifest.mjs), [runtime copies](../scripts/update-runtime-assets.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |

@@ -87,7 +87,7 @@ test('static upgrade never opens an acquisition workspace and leaves package unc
  const packageRoot=staticPackageFixture(t),manifest=fs.readFileSync(packageRoot+'/MANIFEST.sha256'),result=await api.upgradeInstalledTargets({packageRoot,state,safeFs:rejectingFs});
  assert.equal(result.results[0].status,'installed');assert.deepEqual(fs.readFileSync(filename),before);assert.equal(work,undefined);assert.deepEqual(fs.readFileSync(packageRoot+'/MANIFEST.sha256'),manifest);
 });
-test('source auto upgrade excludes a regular worktree-local wrapper from verified files and installed trees',async t=>{const home=fixture(t),packageRoot=staticPackageFixture(t),wrapper='scripts/update-superpowers-local.sh';seed(home,'codex');fs.writeFileSync(packageRoot+'/.git','gitdir: /unfollowed/worktree/metadata\n');fs.writeFileSync(packageRoot+'/'+wrapper,'#!/bin/sh\nexit 99\n');refreshManifest(packageRoot);const bytes=fs.readFileSync(packageRoot+'/'+wrapper),state=stateApi.collectInstalledState({safeFs,userHome:home,env:{},cwd:home}),payload=verifyPayload({packageRoot,safeFs}),result=await api.upgradeInstalledTargets({packageRoot,state,safeFs,acquisition:async()=>assert.fail('automatic acquisition must not run')});assert.equal(result.results[0].status,'installed');assert.equal(payload.files.has(wrapper),false);assert.equal(fs.existsSync(home+'/.codex/skills/arc/'+wrapper),false);assert.deepEqual(fs.readFileSync(home+'/.codex/skills/arc/references/brainstorming.md'),payload.files.get('shared/skill/references/brainstorming.md'));assert.deepEqual(fs.readFileSync(packageRoot+'/'+wrapper),bytes);});
+test('source auto upgrade excludes a regular worktree-local wrapper from verified files and installed trees',async t=>{const home=fixture(t),packageRoot=staticPackageFixture(t),wrapper='scripts/update-superpowers.sh';seed(home,'codex');fs.writeFileSync(packageRoot+'/.git','gitdir: /unfollowed/worktree/metadata\n');fs.writeFileSync(packageRoot+'/'+wrapper,'#!/bin/sh\nexit 99\n');refreshManifest(packageRoot);const bytes=fs.readFileSync(packageRoot+'/'+wrapper),state=stateApi.collectInstalledState({safeFs,userHome:home,env:{},cwd:home}),payload=verifyPayload({packageRoot,safeFs}),result=await api.upgradeInstalledTargets({packageRoot,state,safeFs,acquisition:async()=>assert.fail('automatic acquisition must not run')});assert.equal(result.results[0].status,'installed');assert.equal(payload.files.has(wrapper),false);assert.equal(fs.existsSync(home+'/.codex/skills/arc/'+wrapper),false);assert.deepEqual(fs.readFileSync(home+'/.codex/skills/arc/references/brainstorming.md'),payload.files.get('shared/skill/references/brainstorming.md'));assert.deepEqual(fs.readFileSync(packageRoot+'/'+wrapper),bytes);});
 
 for(const platform of ['codex','claude'])test(`${platform} canonical profile publication failure restores profiles and settings`,t=>{
  const home=fixture(t),old=seed(home,platform),current=old.target.home+'/agents/arc-implementer.'+(platform==='codex'?'toml':'md'),models=old.target.home+'/skills/arc/models.toml';
@@ -97,19 +97,19 @@ for(const platform of ['codex','claude'])test(`${platform} canonical profile pub
  assert.deepEqual(fs.readFileSync(current),profileBytes);assert.deepEqual(fs.readFileSync(models),modelBytes);
 });
 
-const currentWrapper=sourceRoot+'/scripts/update-superpowers-local.sh';
-test('source auto upgrade excludes the current worktree local wrapper',{skip:process.env.ARC_REQUIRE_LOCAL_UPDATER!=='1'&&!fs.existsSync(currentWrapper)?'worktree-local updater is not provided in this clone':false},async t=>{
+const currentWrapper=sourceRoot+'/scripts/update-superpowers.sh';
+test('source auto upgrade excludes the current worktree local wrapper',async t=>{
  assert.ok(fs.existsSync(currentWrapper),'required local updater is missing');
  assert.ok(fs.lstatSync(currentWrapper).isFile());
  const home=fixture(t);seed(home,'codex');
  const input={packageRoot:sourceRoot,safeFs},wrapper=fs.readFileSync(currentWrapper),manifest=fs.readFileSync(sourceRoot+'/MANIFEST.sha256'),payload=verifyPayload(input);
- assert.equal(payload.files.has('scripts/update-superpowers-local.sh'),false);
+ assert.equal(payload.files.has('scripts/update-superpowers.sh'),false);
  const state=stateApi.collectInstalledState({safeFs,userHome:home,env:{},cwd:home});
  const result=await api.upgradeInstalledTargets({...input,state});
  assert.equal(result.results[0].status,'installed');
  const installed=home+'/.codex/skills/arc';
  assert.deepEqual(fs.readFileSync(installed+'/references/brainstorming.md'),payload.files.get('shared/skill/references/brainstorming.md'));
- assert.equal(fs.existsSync(installed+'/scripts/update-superpowers-local.sh'),false);
+ assert.equal(fs.existsSync(installed+'/scripts/update-superpowers.sh'),false);
  assert.equal(fs.existsSync(installed+'/references/superpowers'),false);
  assert.deepEqual(fs.readFileSync(currentWrapper),wrapper);assert.deepEqual(fs.readFileSync(sourceRoot+'/MANIFEST.sha256'),manifest);
  assert.deepEqual(verifyPayload(input).files,payload.files);
