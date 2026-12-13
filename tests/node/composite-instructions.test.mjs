@@ -115,12 +115,15 @@ test('every coordination reference omits verify-* host rules', async () => {
   }
 });
 
-test('coordination references grant Tester only the loopback default', () => {
+test('coordination references grant Implementer and Tester the loopback and toolchain default', () => {
   const pinText = id => rulePins.rules.find(rule => rule.id === id).text;
   for (const platform of platforms) {
     const document = coordination(platform);
     assert.equal(document.split(pinText('RP-761')).length - 1, 1, platform);
-    assert.ok(!document.includes('NEVER enable additional access by default for Tester.'), platform);
+    assert.ok(!document.includes('grants a bridge `arc_tester` dispatch'), platform);
+    assert.ok(!document.includes('An explicit request replaces the Tester default.'), platform);
+    assert.equal(document.split('An explicit request replaces the default.').length - 1, 1, platform);
+    assert.equal(document.split('The Implementer or Tester brief carries every entry of the granted `toolAccess.conditions`').length - 1, 1, platform);
   }
 });
 
