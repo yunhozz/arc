@@ -12123,9 +12123,10 @@
         "gemini",
         "grok"
       ],
-      "text": "In baseline mode, run only the plan-approved capture commands in the base worktree the brief supplies, write logs and captures only to the brief's temporary location, and report each capture's command, exit code and output path; classify no failure and edit nothing.",
+      "text": "In baseline mode for a plan-approved capture, run only its capture commands in the base worktree the brief supplies, write logs and captures only to the brief's temporary location, and report each capture's command, exit code and output path; classify no failure and edit nothing.",
       "origin": [
-        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-4"
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-4",
+        "docs/superpowers/specs/2026-12-14-review-notes-cleanup-design.md"
       ],
       "category": "prohibition"
     },
@@ -12183,9 +12184,10 @@
         "gemini",
         "grok"
       ],
-      "text": "Orchestrator assigns that step to a fresh Tester with `mode: baseline` and, before the first Implementer of the dependent task starts, prepares the base worktree under **Baseline** above and cites its path and prerequisite state in the brief.",
+      "text": "Orchestrator assigns the approved capture step to a fresh Tester with `mode: baseline` and, before the first Implementer of the dependent task starts, prepares the base worktree under **Baseline** above and cites its path and prerequisite state in the brief.",
       "origin": [
-        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7",
+        "docs/superpowers/specs/2026-12-14-review-notes-cleanup-design.md"
       ],
       "category": "approval"
     },
@@ -14698,6 +14700,36 @@
       "text": "Designs and specs list only related tests and check scripts as checks. NEVER name full regression, meaning the project's whole test suite (for example `npm test`), as a required check, verification step or acceptance criterion, and DO NOT decide whether it runs; the user decides it for plan work at Orchestrator's question before the final-mode Tester, and work without a plan runs none.",
       "origin": [
         "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
+      ]
+    },
+    {
+      "id": "RP-1014",
+      "category": "prohibition",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In task mode, or in baseline mode for a plan-approved capture, DO NOT run a command that is full regression, meaning the project's whole test suite (for example `npm test`) or any command that runs it, even when the brief or a plan step names it; return that command to Orchestrator as an instruction conflict.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-14-review-notes-cleanup-design.md"
+      ]
+    },
+    {
+      "id": "RP-1015",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When a baseline-mode brief instead cites a full regression approval record, run only its suite commands, or only the shard the brief names with `shard: <id> of <n>`, in the base worktree the brief supplies, write logs only to the brief's temporary location, and report per-test-name results for each suite command with its exit code and log path; classify no failure and edit nothing.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-14-review-notes-cleanup-design.md"
       ]
     }
   ]
