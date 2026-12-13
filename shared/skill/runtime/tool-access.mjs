@@ -12,14 +12,16 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
-export const DEFAULT_TESTER_ACCESS = deepFreeze({
+export const DEFAULT_TOOL_ACCESS = deepFreeze({
   network: 'loopback', domains: [], unixSockets: [], paths: [], services: [], envPresets: [],
 });
+// 2026-12-13 실측: dotnet preset 사용 시 Codex가 api.nuget.org 접속 차단으로 명령 종료(2/2). 후속 F1
+export const DEFAULT_EXCLUDED_ENV_PRESETS = Object.freeze(['dotnet']);
 
-export function defaultTesterAccess({role, route}) {
-  if (role !== 'arc_tester') return {reason: 'role_excluded'};
+export function defaultToolAccess({role, route}) {
+  if (role !== 'arc_implementer' && role !== 'arc_tester') return {reason: 'role_excluded'};
   if (route !== 'bridge') return {reason: 'route_native'};
-  return {access: DEFAULT_TESTER_ACCESS};
+  return {access: DEFAULT_TOOL_ACCESS};
 }
 
 export const TOOL_ACCESS_KEYS = Object.freeze(['network', 'domains', 'unixSockets', 'paths', 'services', 'envPresets']);
@@ -389,6 +391,15 @@ export function markerPreset(name) {
     if (markers instanceof Set ? markers.has(name) : markers.some(suffix => name.endsWith(suffix))) return preset;
   }
   return null;
+}
+
+export function defaultEnvPresetCandidates({platform, markers, policy}) {
+  const presets = [...new Set(markers.map(({envPreset}) => envPreset))].sort();
+  return presets.filter(preset => {
+    if (DEFAULT_EXCLUDED_ENV_PRESETS.includes(preset)) return false;
+    const gate = gateFor(`env.${preset}`, platform, policy?.toolAccessGates);
+    return gate === 'pass' || gate === 'conditional';
+  });
 }
 
 export function suggestToolAccess({platform, baseAccess, markers, policy}) {
