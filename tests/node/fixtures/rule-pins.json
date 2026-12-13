@@ -7133,9 +7133,10 @@
         "gemini",
         "grok"
       ],
-      "text": "required Tester/focused checks/evidence before acceptance and holds. List each task's related tests with reasons. In final verification list the combined related tests with each task source, all contract tests and check scripts, expected cross-task file overlap that may need recheck, a provisional trigger judgment with the substitute-check list and reasons, and planned final behavior checks with tools or skills and assumed gates, or none with the reason. Unless the user explicitly requested full regression, list no full regression command and state that Orchestrator asks the user about full regression before the final-mode Tester is assigned. Put inseparable changes in one task from the outset.",
+      "text": "required Tester/focused checks/evidence before acceptance and holds. List each task's related tests with reasons. In final verification list the combined related tests with each task source, all contract tests and check scripts, expected cross-task file overlap that may need recheck, a provisional trigger judgment with the substitute-check list and reasons, and planned final behavior checks with tools or skills and assumed gates, or none with the reason. List no full regression command, check or criterion, even when the user explicitly requested full regression; state that Orchestrator asks the user about full regression before the final-mode Tester is assigned, or cite the user's recorded explicit request or refusal. Put inseparable changes in one task from the outset.",
       "origin": [
-        "tests/node/test-scope-contract.test.mjs:148"
+        "tests/node/test-scope-contract.test.mjs:148",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ]
     },
     {
@@ -8208,10 +8209,11 @@
         "gemini",
         "grok"
       ],
-      "text": "**Approved full regression** requires explicit user approval, and the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below.",
+      "text": "**Approved full regression** requires explicit user approval, and for plan work the final-mode Tester runs it within final mode under **Final mode** above; no new Tester is assigned except shard Testers under **Full regression shards** below.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:351",
-        "docs/superpowers/plans/2026-12-06-full-regression-once.md S4"
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S4",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ]
     },
     {
@@ -8269,10 +8271,11 @@
         "gemini",
         "grok"
       ],
-      "text": "Approval is valid only for that workflow and runs at the verified HEAD at which final mode starts. A later HEAD change, such as a fix commit during final verification, neither expires the approval nor reruns the full regression, and Orchestrator does not ask again.",
+      "text": "For plan work, approval is valid only for that workflow and runs at the verified HEAD at which final mode starts. A later HEAD change, such as a fix commit during final verification, neither expires the approval nor reruns the full regression, and Orchestrator does not ask again.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:356",
-        "docs/superpowers/plans/2026-12-06-full-regression-once.md S5"
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S5",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ]
     },
     {
@@ -12195,9 +12198,10 @@
         "gemini",
         "grok"
       ],
-      "text": "The baseline Tester runs only those commands in the base worktree; it runs a full suite only when the plan step names that suite and the user separately approved full regression for that workflow, and plan approval alone does not authorize one; it records `git status --porcelain` there at start and end, writes logs and captures only to the brief's temporary location outside every worktree, edits nothing and reports each capture with its command, exit code and output path.",
+      "text": "The baseline Tester runs only those commands in the base worktree and never a full suite, which only **Full regression baseline** below runs at the base; it records `git status --porcelain` there at start and end, writes logs and captures only to the brief's temporary location outside every worktree, edits nothing and reports each capture with its command, exit code and output path.",
       "origin": [
-        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7"
+        "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T1 P2-7",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ],
       "category": "prohibition"
     },
@@ -12570,10 +12574,11 @@
         "gemini",
         "grok"
       ],
-      "text": "An approval given before final mode starts, for example during planning or execution, is the workflow's full regression decision and runs at the verified HEAD at which final mode starts; Orchestrator records that HEAD with the approval.",
+      "text": "For plan work, an approval given before final mode starts, for example during planning or execution, is the workflow's full regression decision and runs at the verified HEAD at which final mode starts; Orchestrator records that HEAD with the approval.",
       "origin": [
         "arc-difficulty-tiers:T3 K2",
-        "docs/superpowers/plans/2026-12-06-full-regression-once.md S7"
+        "docs/superpowers/plans/2026-12-06-full-regression-once.md S7",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ],
       "category": "approval"
     },
@@ -12601,9 +12606,10 @@
         "gemini",
         "grok"
       ],
-      "text": "**Full regression baseline:** When the user approves full regression for a workflow, Orchestrator dispatches a fresh Tester with `mode: baseline` that runs the same suite commands as the approved full regression at the approved base revision, without asking the user again and without a plan step.",
+      "text": "**Full regression baseline:** When the user approves full regression for a plan workflow, Orchestrator dispatches a fresh Tester with `mode: baseline` that runs the same suite commands as the approved full regression at the approved base revision, without asking the user again and without a plan step.",
       "origin": [
-        "arc-difficulty-tiers:T3 K2"
+        "arc-difficulty-tiers:T3 K2",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ],
       "category": "approval"
     },
@@ -14383,9 +14389,10 @@
         "gemini",
         "grok"
       ],
-      "text": "Unless the user's request explicitly asks for full regression, the plan names no full regression command and states that Orchestrator asks the user whether to run full regression before the final-mode Tester is assigned; Orchestrator's plan review returns a plan that adds full regression without that request.",
+      "text": "The plan names no full regression command, check or criterion in any section, even when the user's request explicitly asks for full regression; its final verification section states that Orchestrator asks the user whether to run full regression before the final-mode Tester is assigned, or cites the quoted explicit request or refusal already recorded as the workflow's decision, and Orchestrator removes any full regression item from the plan in its review.",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:158"
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:158",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ]
     },
     {
@@ -14413,9 +14420,10 @@
         "gemini",
         "grok"
       ],
-      "text": "Unless the user explicitly requested full regression, list no full regression command and state that Orchestrator asks the user about full regression before the final-mode Tester is assigned.",
+      "text": "List no full regression command, check or criterion, even when the user explicitly requested full regression; state that Orchestrator asks the user about full regression before the final-mode Tester is assigned, or cite the user's recorded explicit request or refusal.",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:168"
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:168",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ]
     },
     {
@@ -14551,9 +14559,10 @@
         "gemini",
         "grok"
       ],
-      "text": "In every run mode, an explicit user request for full regression in the original request, meaning a request that names full regression or the project's whole test suite for this work, is such an approval, and an explicit refusal there is the workflow's decision not to run it; a request only to test thoroughly is neither, and approving a spec or plan that mentions full regression is not such an approval unless the approval message itself approves full regression. Orchestrator records the quoted request with the decision.",
+      "text": "For plan work, in every run mode, an explicit user request for full regression in the original request, meaning a request that names full regression or the project's whole test suite for this work, is such an approval, and an explicit refusal there is the workflow's decision not to run it; a request only to test thoroughly is neither, and approving a design, spec or plan that mentions full regression is not such an approval unless the approval message itself approves full regression. Orchestrator records the quoted request with the decision.",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S1"
+        "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S1",
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ]
     },
     {
@@ -14599,6 +14608,96 @@
       "text": "The duplicate check, the final review checks and `unobservedNative` count only dispatches of the same workflow in the same repository: linked worktrees of one repository count as one repository, separate clones as different repositories, and a dispatch counts as the same repository whenever the repository of the request or of the dispatch cannot be determined.",
       "origin": [
         "tests/node/role-routing-dispatch.test.mjs"
+      ]
+    },
+    {
+      "id": "RP-1008",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Final mode applies only to plan work; work without a plan (Direct, Small and Scoped) uses only `mode: task` Testers.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
+      ]
+    },
+    {
+      "id": "RP-1009",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Full regression applies only to plan work: work without a plan never runs full regression or a full regression baseline, and Orchestrator never asks the question below for it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
+      ]
+    },
+    {
+      "id": "RP-1010",
+      "category": "approval",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the original request for work without a plan, or the user's own message during that work, explicitly asks for full regression, Orchestrator replies that work without a plan runs no full regression and that the user may ask to reclassify the work as plan work under the existing level-change rules, and the completion report states \"full regression not run (work without a plan)\".",
+      "origin": [
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
+      ]
+    },
+    {
+      "id": "RP-1011",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Full regression, meaning the project's whole test suite (for example `npm test`) or any command that runs it, is decided only by the user under this paragraph: Orchestrator, Architect and Planner never decide it on their own, except the Full Auto decision not to run it below, and never name it as a required check, verification step or acceptance criterion in a design, spec, plan or task-mode brief, and Orchestrator removes such an item in its review.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
+      ]
+    },
+    {
+      "id": "RP-1012",
+      "category": "role-boundary",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For every design, spec and plan, verify that no section names full regression as a required check, verification step or acceptance criterion under [Approved full regression](verification.md#test-scope-and-result-comparison), and remove any such item before requesting approval.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
+      ]
+    },
+    {
+      "id": "RP-1013",
+      "category": "role-boundary",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Designs and specs list only related tests and check scripts as checks. NEVER name full regression, meaning the project's whole test suite (for example `npm test`), as a required check, verification step or acceptance criterion, and DO NOT decide whether it runs; the user decides it for plan work at Orchestrator's question before the final-mode Tester, and work without a plan runs none.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md"
       ]
     }
   ]

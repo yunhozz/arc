@@ -69,6 +69,7 @@ const retiredPhrases = [
   "assigns to the task's Tester. A documentation-only",
   'check; the CLI has no acceptance path',
   'NEVER enable additional access by default for Tester.',
+  'it runs a full suite only when the plan step names that suite',
 ];
 const retiredFinalOrderPhrases = [
   'MAY run concurrently',
@@ -458,6 +459,64 @@ test('planning final verification excludes full regression by default', () => {
         assert.ok(!profile.includes(pinText(id)), `${platform} ${role} must omit ${id}`);
       }
     }
+  }
+});
+
+test('full regression remains a user decision across verification, planning and role profiles', () => {
+  const designPath = 'docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md';
+  assert.ok(rulePins.rules.find(rule => rule.id === 'RP-499').origin.includes(designPath));
+  assert.ok(!rulePins.rules.some(rule => rule.id === 'RP-1014'), 'rule pins must omit RP-1014');
+  const retiredRules = [
+    "Unless the user's request explicitly asks for full regression",
+    'Unless the user explicitly requested full regression',
+    'approving a spec or plan that mentions full regression',
+    'one fresh `mode: final` Tester that runs only that full regression',
+    "or the user's own explicit message before its acceptance",
+    'the single Tester for work without a plan',
+  ];
+  const planningReview = "For plans, verify that each task's required checks follow [Top-level plan tasks](#top-level-plan-tasks).";
+  const assertRetiredRulesAbsent = (source, label) => {
+    for (const rule of retiredRules) {
+      assert.ok(!source.includes(rule), `${label} must omit ${rule}`);
+    }
+  };
+  assertRetiredRulesAbsent(JSON.stringify(rulePins), 'rule pins');
+  for (const platform of platforms) {
+    const scope = testScope(platform);
+    const verificationDocument = verification(platform);
+    for (const [prefix, ids] of [
+      ['**Final mode**', ['RP-409', 'RP-1008']],
+      ['**Approved full regression**', ['RP-565', 'RP-1009', 'RP-1010', 'RP-1011']],
+      ['**Full regression baseline:**', ['RP-871']],
+    ]) {
+      const sequence = ids.map(pinText).join(' ');
+      assert.ok(findParagraph(scope, prefix).startsWith(sequence), `${platform} must start ${prefix} with ${ids.join(', ')}`);
+      for (const id of ids) assertOccursOnce(verificationDocument, pinText(id));
+    }
+    for (const id of ['RP-569', 'RP-869', 'RP-1004']) {
+      assertOccursOnce(findParagraph(scope, '**Approved full regression**'), pinText(id));
+      assertOccursOnce(verificationDocument, pinText(id));
+    }
+
+    const planning = effectiveText(platform, 'planning');
+    assertPhrases(planning, [[planningReview, pinText('RP-1012')].join(' ')], platform);
+    assertOccursOnce(planning, pinText('RP-1012'));
+    assertRetiredRulesAbsent(verificationDocument, `${platform} verification`);
+    assertRetiredRulesAbsent(planning, `${platform} planning`);
+    for (const role of profileRoles) {
+      const profile = renderPlatformProfile(platform, role);
+      assertRetiredRulesAbsent(profile, `${platform} ${role}`);
+      if (role === 'architect') assertOccursOnce(profile, pinText('RP-1013'));
+      if (role === 'planner' || role === 'tester') {
+        assert.ok(!profile.includes(pinText('RP-1013')), `${platform} ${role} must omit RP-1013`);
+      }
+    }
+  }
+
+  assertRetiredRulesAbsent(registrySource, 'fragment registry');
+  for (const reference of ['verification', 'planning']) {
+    const path = `shared/skill/references/${reference}-common.md`;
+    assertRetiredRulesAbsent(readAgent(path).toString(), path);
   }
 });
 
