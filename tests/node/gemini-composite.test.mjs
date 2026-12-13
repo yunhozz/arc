@@ -238,7 +238,7 @@ for (const role of [false, true]) test(`${role ? 'injected compositeRole-off' : 
     Object.assign(context, {runtimePlatforms, platforms: createInstallerRegistry({runtime: runtimePlatforms, descriptors: runtimePlatforms.platforms.map(runtime => ({...DEFAULT_INSTALLER_REGISTRY.getPlatform(runtime.id), runtime}))})});
   }
   const config = await configFor(context, ['claude', 'codex'], 'operational-off');
-  if (role) config.roles.arc_tester = {platform: 'gemini', model: 'gemini-2.5-flash', effort: 'default'};
+  if (role) config.roles.arc_tester = {platform: 'gemini', model: 'gemini-3.6-flash', effort: 'default'};
   else await publish(context, ['claude', 'codex'], 'operational-existing-pair');
   const before = homeBytes(context.userHome);
   await assert.rejects(management.prepareOperation(context, {kind: 'install', target: 'composite', platforms: ids, config}), /Gemini is not available: capability not verified/);
@@ -257,7 +257,7 @@ test('L6 default composite excludes role-only Gemini and unions explicit Gemini 
   await execute(context, prepared);
   assertComposite(context, ['claude', 'codex'], 'claude');
   config.revision = 'default-with-gemini-role';
-  config.roles.arc_scouter = {platform: 'gemini', model: 'gemini-2.5-flash', effort: 'default'};
+  config.roles.arc_scouter = {platform: 'gemini', model: 'gemini-3.6-flash', effort: 'default'};
   const withRole = await management.prepareOperation(context, {kind: 'install', target: 'composite', config});
   assert.deepEqual(withRole.config.platforms, ['claude', 'codex', 'gemini']);
   await execute(context, withRole);
@@ -268,7 +268,7 @@ test('L6 default composite excludes role-only Gemini and unions explicit Gemini 
 test('L6 operational prepare-dispatch reserves a v2 Gemini-target lease in Claude+Gemini', async t => {
   const context = await contextFor(t, {operational: true});
   const config = await configFor(context, ['claude', 'gemini'], 'l6-operational');
-  config.roles.arc_scouter = {platform: 'gemini', model: 'gemini-2.5-flash', effort: 'default'};
+  config.roles.arc_scouter = {platform: 'gemini', model: 'gemini-3.6-flash', effort: 'default'};
   await execute(context, await management.prepareOperation(context, {kind: 'install', target: 'composite', platforms: ['claude', 'gemini'], config}));
   const runtimeContext = {...context, hostPlatform: 'claude', executionEnvironment: 'claude-cli', workflowId: 'l6-workflow'};
   const prepared = await prepareRoleDispatch({context: runtimeContext, expectedRevision: config.revision,

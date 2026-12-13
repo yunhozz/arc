@@ -82,6 +82,26 @@
       "effort": "max"
     },
     {
+      "model": "claude-fable-5-2",
+      "effort": "low"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "effort": "medium"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "effort": "high"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "effort": "xhigh"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "effort": "max"
+    },
+    {
       "model": "claude-fable-5-1",
       "effort": "low"
     },
