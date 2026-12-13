@@ -186,8 +186,8 @@ test('Gemini catalog order and role defaults match the packaged recommendations'
   assert.equal(result.status, 'ready');
   const models = result.catalog.pairs.map(pair => pair.model);
   assert.deepEqual(models, [
-    'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-argon',
-    'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite',
+    'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-4-carbon',
+    'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite',
   ]);
   for (const {model, effort} of result.catalog.pairs) {
     assert.match(model, /^(?:gemini-\d+(?:\.\d+)?-(?:pro|flash|flash-lite)|gemini-\d+-(?:neon|hydrogen|carbon|argon))$/);

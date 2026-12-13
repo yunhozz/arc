@@ -79,11 +79,11 @@ test('AC-K2 Grok capabilities match the verified and off contract', () => {
 test('AC-K10 Grok catalog pairs use default effort and safe model identifiers', async () => {
   const validate = descriptor().routing.validatePair, result = await loadStaticModelCatalog('grok');
   assert.equal(result.status, 'ready');
-  assert.deepEqual(result.catalog, {platform: 'grok', pairs: ['grok-4.6', 'grok-4.5'].map(model => ({model, effort: 'default'}))});
+  assert.deepEqual(result.catalog, {platform: 'grok', pairs: ['grok-4.7', 'grok-4.6', 'grok-4.5'].map(model => ({model, effort: 'default'}))});
   for (const pair of result.catalog.pairs) {assert.equal(pair.effort, 'default'); assert.match(pair.model, /^[A-Za-z0-9][A-Za-z0-9._:/@+\-]*$/); assert.equal(validate(pair.model, pair.effort), true);}
   for (const [model, effort] of [['grok-4.6', 'high'], ['-grok', 'default'], ['grok 4', 'default'], ['', 'default'], ['grok\n', 'default'], [null, 'default']]) assert.equal(validate(model, effort), false);
   assert.equal((await discoverModelCatalog({platform: 'grok'})).status, 'unavailable');
-  assert.equal(fs.readFileSync(new URL('../../lib/models/grok-models.json', import.meta.url), 'utf8'), '{\n  "platform": "grok",\n  "pairs": [\n    {"model": "grok-4.6", "effort": "default"},\n    {"model": "grok-4.5", "effort": "default"}\n  ]\n}\n');
+  assert.equal(fs.readFileSync(new URL('../../lib/models/grok-models.json', import.meta.url), 'utf8'), '{\n  "platform": "grok",\n  "pairs": [\n    {"model": "grok-4.7", "effort": "default"},\n    {"model": "grok-4.6", "effort": "default"},\n    {"model": "grok-4.5", "effort": "default"}\n  ]\n}\n');
 });
 
 test('AC-K9 Grok render ownership and routing round trip uses exactly three frontmatter keys', () => {

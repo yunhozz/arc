@@ -473,8 +473,8 @@ test('role editor Done updates the diagram draft and standalone prepare roles',a
   options.onHorizontal({selected:1,direction:'right'});
   options.onHorizontal({selected:1,direction:'right'});
   options.onHorizontal({selected:1,direction:'right'});
- }],['Configure',10,(_rows,options)=>assert.match(installBody(options).rows.join('\n'),/claude-fable-5-1/)] ];
- const result=await installFlow({draft,ui:scripted(steps)});assert.equal(result.roles.arc_scouter.model,'claude-fable-5-1');assert.equal(draft.roles.arc_scouter.model,'claude-fable-5-1');assert.deepEqual(result.roles.arc_planner,models.claude.roles.arc_planner);
+ }],['Configure',10,(_rows,options)=>assert.match(installBody(options).rows.join('\n'),/claude-fable-5-2/)] ];
+ const result=await installFlow({draft,ui:scripted(steps)});assert.equal(result.roles.arc_scouter.model,'claude-fable-5-2');assert.equal(draft.roles.arc_scouter.model,'claude-fable-5-2');assert.deepEqual(result.roles.arc_planner,models.claude.roles.arc_planner);
 });
 
 test('composite gates distinguish role and host usage and standalone ignores authentication',async()=>{

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync, readdirSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {renderAgentProfile} from '../../lib/prompts/render.mjs';
 import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import {effectiveSection, effectiveText} from './fixtures/effective-doc.mjs';
@@ -14,68 +14,15 @@ const riskAnchor = '<a id="risk-scaled-execution"></a>';
 const modeField = '`mode: task | final | baseline`';
 const substituteHeading = '**Trigger substitute checks**';
 const undeterminableReport = 'item, cause, substitute checks run and remaining unverified scope';
-const runtimeCommandsAnchor = 'final-verification-runtime-commands';
 const finalPlanRecheckId = 'review.final-plan-recheck';
-const oldFinalPlanRecheckSentence = 'Separate Tester findings follow Implementer → Tester.';
 const pinText = id => rulePins.rules.find(rule => rule.id === id).text;
 const plannerFinalPlanRecheckSentence = pinText('RP-582');
 const reviewerVerificationSentence = pinText('RP-583');
 const reviewerFindingsSentence = pinText('RP-584');
 const finalPlanRecheckSentence = pinText('RP-785');
 const finalPlanRecheckSequence = ['RP-786', 'RP-785', 'RP-787'].map(pinText).join(' ');
-const oldReviewerVerificationPhrase = 'Tester owns functional/test verification';
 const profileRoles = ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer'];
 const wholePlanReviewerRule = pinText('RP-586');
-const retiredPhrases = [
-  'Final verification is run by Orchestrator',
-  "Compare failures with the brief's baseline",
-  'Orchestrator runs final verification',
-  'In final verification list the union',
-  "full regression only in Orchestrator's final verification",
-  'full regression only in final QA verification when triggered.',
-  'full regression only in final Tester verification when triggered.',
-  'runs it once without further authorization',
-  'provisional full-regression trigger judgment',
-  'Full regression failures follow the base check below.',
-  '**Full regression** runs once within final verification',
-  "plus full regression once when the brief's provisional judgment",
-  'Final mode does not rerun the union of tests that task Tester already passed.',
-  `${pinText('RP-486')} and substitute checks for applicable triggers at the verified HEAD`,
-  'in one line of the final report and adds no question',
-  'the only exception is the approved full regression follow-up in final mode',
-  'runs it as a follow-up',
-  'alongside the approved full regression follow-up',
-  'without waiting for the answer',
-  'when final verification starts',
-  'at final-mode entry',
-  'as its follow-up',
-  "Tester's follow-up brief",
-  'the follow-up adds none',
-  'approval comes at the question before final mode',
-  'the brief sets that option and its value (for example',
-  'expires when HEAD changes',
-  'follows the expiry rule above',
-  'asks again under the same rules',
-  'for an approval given after assignment',
-  'A full regression approved after the final-mode Tester was assigned',
-  'when approval comes after the final-mode Tester was assigned',
-  're-asking an expired approval',
-  'except when re-asking',
-  '(i) approve full regression',
-  'runs once per approval',
-  'When the user approved full regression before the final-mode Tester was assigned',
-  'When the expired approval resolved',
-  'Orchestrator assigns the final-mode Tester only after',
-  "assigns to the task's Tester. A documentation-only",
-  'check; the CLI has no acceptance path',
-  'NEVER enable additional access by default for Tester.',
-];
-const retiredFinalOrderPhrases = [
-  'MAY run concurrently',
-  'even after the final Reviewer has started',
-  'which may run concurrently with the final Reviewer',
-  'while Reviewer and independent work continue',
-];
 const testScopeLink = /\[[^\]\n]+\]\(verification\.md#test-scope-and-result-comparison\)/g;
 const sectionPhrases = [
   'related to the change',
@@ -172,6 +119,8 @@ test('mode field and single-mode assignment', () => {
 test('task mode forbids full regression and reverse dependency search', () => {
   for (const platform of platforms) {
     assert.ok(findParagraph(testScope(platform), '**Task mode**'), platform);
+    assertOccursOnce(renderPlatformProfile(platform, 'tester'), pinText('RP-1014'));
+    assertOccursOnce(renderPlatformProfile(platform, 'tester'), pinText('RP-1015'));
   }
 });
 
@@ -292,16 +241,6 @@ test('foreground command execution rule is confined to the prescribed Implemente
   }
 });
 
-test('retired long command wait rule is absent from the registry and all rendered profiles', () => {
-  const retiredRule = /Wait once for long commands/;
-  assert.doesNotMatch(registrySource, retiredRule);
-  for (const platform of platforms) {
-    for (const role of profileRoles) {
-      assert.doesNotMatch(renderPlatformProfile(platform, role), retiredRule, `${platform} ${role}`);
-    }
-  }
-});
-
 test('command execution paragraph immediately follows Final mode in each reference', () => {
   for (const platform of platforms) {
     const matches = verification(platform).split('\n\n')
@@ -401,7 +340,6 @@ test('approved full regression runs within final mode', () => {
     assertPhrases(paragraph, decisionRules, platform);
     assertPhrases(paragraph, [[pinText('RP-869'), pinText('RP-1004')].join(' ')], platform);
     assert.ok(paragraph.endsWith([pinText('RP-981'), pinText('RP-905')].join(' ')), platform);
-    assert.ok(!paragraph.includes('adds no question'), platform);
     assertOccursOnce(verification(platform), pinText('RP-569'));
     assertOccursOnce(verification(platform), pinText('RP-570'));
     assertOccursOnce(verification(platform), pinText('RP-1004'));
@@ -461,6 +399,40 @@ test('planning final verification excludes full regression by default', () => {
   }
 });
 
+test('full regression remains a user decision across verification, planning and role profiles', () => {
+  const designPath = 'docs/superpowers/specs/2026-12-13-full-regression-user-gate-design.md';
+  assert.ok(rulePins.rules.find(rule => rule.id === 'RP-499').origin.includes(designPath));
+  const planningReview = "For plans, verify that each task's required checks follow [Top-level plan tasks](#top-level-plan-tasks).";
+  for (const platform of platforms) {
+    const scope = testScope(platform);
+    const verificationDocument = verification(platform);
+    for (const [prefix, ids] of [
+      ['**Final mode**', ['RP-409', 'RP-1008']],
+      ['**Approved full regression**', ['RP-565', 'RP-1009', 'RP-1010', 'RP-1011']],
+      ['**Full regression baseline:**', ['RP-871']],
+    ]) {
+      const sequence = ids.map(pinText).join(' ');
+      assert.ok(findParagraph(scope, prefix).startsWith(sequence), `${platform} must start ${prefix} with ${ids.join(', ')}`);
+      for (const id of ids) assertOccursOnce(verificationDocument, pinText(id));
+    }
+    for (const id of ['RP-569', 'RP-869', 'RP-1004']) {
+      assertOccursOnce(findParagraph(scope, '**Approved full regression**'), pinText(id));
+      assertOccursOnce(verificationDocument, pinText(id));
+    }
+
+    const planning = effectiveText(platform, 'planning');
+    assertPhrases(planning, [[planningReview, pinText('RP-1012')].join(' ')], platform);
+    assertOccursOnce(planning, pinText('RP-1012'));
+    for (const role of profileRoles) {
+      const profile = renderPlatformProfile(platform, role);
+      if (role === 'architect') assertOccursOnce(profile, pinText('RP-1013'));
+      if (role === 'planner' || role === 'tester') {
+        assert.ok(!profile.includes(pinText('RP-1013')), `${platform} ${role} must omit RP-1013`);
+      }
+    }
+  }
+});
+
 test('planner and brief inputs', () => {
   for (const platform of platforms) {
     assertProfileTestScope(renderPlatformProfile(platform, 'planner'), 'planner');
@@ -479,10 +451,6 @@ test('final-mode results are not cooperative checks', () => {
   }
 });
 
-test('ARC agent fragments omit the project suite instruction', () => {
-  assert.doesNotMatch(registrySource, /project suite/i);
-});
-
 test('canonical final-plan-recheck policy routes final verification failures to Tester', () => {
   const policy = JSON.parse(readAgent('lib/policy/role-policy.json'));
   const rules = policy.rules.filter(rule => rule.id === finalPlanRecheckId);
@@ -494,7 +462,6 @@ test('canonical final-plan-recheck policy routes final verification failures to 
     effect: 'require',
     controls: {codex: 'prompt', claude: 'prompt', gemini: 'prompt', grok: 'prompt'},
   });
-  assert.ok(!text.includes(oldFinalPlanRecheckSentence));
   assertOccursOnce(text, finalPlanRecheckSentence);
   assert.ok(text.includes(finalPlanRecheckSequence));
 });
@@ -523,23 +490,9 @@ test('failure disposition steps keep their order in the canonical rule and its p
   }
 });
 
-test('policy and fragment sources omit the retired final order phrases', () => {
-  for (const path of [
-    'lib/policy/role-policy.json',
-    'lib/prompts/agent-fragments.json',
-    'shared/skill/runtime/role-policy.json',
-  ]) {
-    const source = readAgent(path).toString();
-    for (const phrase of retiredFinalOrderPhrases) {
-      assert.ok(!source.includes(phrase), `${path} must omit ${phrase}`);
-    }
-  }
-});
-
 for (const platform of platforms) {
   const references = new URL(`../../${platform}/skill/references/`, import.meta.url);
   const readReference = name => readFileSync(new URL(name, references), 'utf8');
-  const readEffectiveReference = name => effectiveText(platform, name.slice(0, -3));
   const profilePath = role => `${platform}/agents/arc-${role}.md`;
 
   test(`${platform} planner render places the final-plan-recheck sentence exactly once`, () => {
@@ -551,7 +504,6 @@ for (const platform of platforms) {
     const reviewer = renderAgent(profilePath('reviewer'));
     assertOccursOnce(reviewer, reviewerVerificationSentence);
     assertOccursOnce(reviewer, reviewerFindingsSentence);
-    assert.ok(!reviewer.includes(oldReviewerVerificationPhrase));
     assert.ok(reviewer.includes(`after required Tester/focused checks and Tester rechecks. ${reviewerVerificationSentence}\n`));
     assert.ok(reviewer.includes(`before this final stage. ${reviewerFindingsSentence}\n`));
   });
@@ -572,8 +524,6 @@ for (const platform of platforms) {
     const testPath = platform === 'codex' && !reference ? path.replace(/\.md$/, '.toml') : path;
     test(`${testPath} places the final-plan-recheck sentence in its managed rule exactly once`, () => {
       const source = readAgent(path).toString();
-      const effective = reference ? effectiveText(platform, reference) : source;
-      assert.ok(!effective.includes(oldFinalPlanRecheckSentence));
       assertOccursOnce(source, finalPlanRecheckSentence);
       const managed = source.split('[ARC role policy: contract begin]')[1]?.split('[ARC role policy: contract end]')[0];
       assertOccursOnce(managed ?? '', `- [${finalPlanRecheckId}] `);
@@ -598,11 +548,7 @@ for (const platform of platforms) {
     assert.ok(resultComparison.includes([pinText('RP-445'), structuredResults, pinText('RP-943'), pinText('RP-449')].join(' ')));
   });
 
-  test(`${platform} verification omits the runtime commands section`, () => {
-    const effective = effectiveText(platform, 'verification');
-    for (const phrase of [runtimeCommandsAnchor, '## Final verification runtime commands', 'verify-cli', 'arc/verify']) {
-      assert.ok(!effective.includes(phrase), `must omit ${phrase}`);
-    }
+  test(`${platform} shared test scope immediately precedes risk-scaled execution`, () => {
     const lines = readReference('verification.md').split('\n');
     const riskIndex = lines.indexOf(riskAnchor);
     assert.equal(lines[riskIndex - 1], '');
@@ -610,11 +556,8 @@ for (const platform of platforms) {
   });
 
   test(`${platform} handoff-prep brief inputs cite the approved base`, () => {
-    const reference = effectiveText(platform, 'handoff-prep');
     const section = effectiveSection(platform, 'handoff-prep', '### Verification brief inputs');
     assertPhrases(section, [modeField, '`mode: task`', '`mode: final`'], platform);
-    assert.ok(!reference.includes('runId'));
-    assert.ok(!reference.includes('baseline record reference'));
   });
 
   test(`${platform} final Reviewer starts only after final-mode Tester work concludes`, () => {
@@ -628,7 +571,6 @@ for (const platform of platforms) {
   test(`${platform} base verdict sentences sit in place`, () => {
     const baseline = findParagraph(testScope(platform), '**Baseline:**');
     assert.ok(baseline.includes(['RP-437', 'RP-438', 'RP-439'].map(pinText).join(' ')));
-    assert.ok(!baseline?.includes('never under `.claude/worktrees/` or inside the execution target worktree'));
   });
 
   test(`${platform} preservation rule allows only the ARC-owned base worktree exception`, () => {
@@ -653,63 +595,12 @@ for (const platform of platforms) {
     }
   });
 
-  test(`${platform} ARC references omit the project suite instruction`, () => {
-    for (const name of readdirSync(references).filter(name => name.endsWith('.md'))) {
-      assert.doesNotMatch(readEffectiveReference(name), /project suite/i, name);
-    }
-  });
-
   for (const role of Object.keys(profileSteps)) {
     test(`${platform} ${role} places each test-scope rule exactly once`, () => {
       assertProfileTestScope(renderAgent(profilePath(role)), role);
     });
   }
 
-  test(`${platform} sources and rendered profiles omit the retired verification sentences`, () => {
-    for (const name of ['verification.md', 'handoff-prep.md', 'planning.md']) {
-      const reference = readEffectiveReference(name);
-      for (const phrase of retiredPhrases) {
-        assert.ok(!reference.includes(phrase), `${name} must omit ${phrase}`);
-      }
-    }
-    for (const phrase of retiredPhrases) {
-      assert.ok(!registrySource.includes(phrase), `fragment registry must omit ${phrase}`);
-    }
-    for (const role of profileRoles) {
-      const path = profilePath(role);
-      const rendered = renderAgent(path);
-      for (const phrase of retiredPhrases) {
-        assert.ok(!rendered.includes(phrase), `${path} rendering must omit ${phrase}`);
-      }
-    }
-    const path = profilePath('implementer');
-    const template = readAgent(path).toString();
-    for (const phrase of retiredPhrases) {
-      assert.ok(!template.includes(phrase), `${path} template must omit ${phrase}`);
-    }
-  });
-
-  test(`${platform} sources and rendered profiles omit the retired final order phrases`, () => {
-    const sources = [
-      [`${platform}/skill/SKILL.md`, readAgent(`${platform}/skill/SKILL.md`).toString()],
-      ...['verification.md', 'planning.md', 'handoff.md'].map(name => [name, readEffectiveReference(name)]),
-      ...profileRoles.map(role => [profilePath(role), renderAgent(profilePath(role))]),
-    ];
-    for (const [path, source] of sources) {
-      for (const phrase of retiredFinalOrderPhrases) {
-        assert.ok(!source.includes(phrase), `${path} must omit ${phrase}`);
-      }
-    }
-  });
-
-  test(`${platform} agent templates and rendered profiles omit the project suite instruction`, () => {
-    const directory = new URL(`../../${platform}/agents/`, import.meta.url);
-    for (const entry of readdirSync(directory, {withFileTypes: true}).filter(entry => entry.isFile())) {
-      const path = `${platform}/agents/${entry.name}`;
-      assert.doesNotMatch(readAgent(path).toString(), /project suite/i, path);
-      assert.doesNotMatch(renderAgent(path), /project suite/i, `rendered ${path}`);
-    }
-  });
 }
 
 test('cooperative lifecycle states the final Reviewer follow-up task', () => {

@@ -443,8 +443,8 @@ for(const firstCode of [0,1])test('role draft '+(firstCode?'survives failed exec
  const statuses=[{platform:'gemini',state:'absent',cliVersion:{reason:'cli_not_found'}}];
  await runTui({session,context:{env:{PATH:fixturePath},packageRoot:fileURLToPath(new URL('../../',import.meta.url))},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>statuses,prepareOperation:async(_c,options)=>{prepared.push(structuredClone(options));return{kind:'install',plans:[]};},executeOperation:async()=>({code:executed++===0?firstCode:0,results:[]})}});
  assert.deepEqual(prepared.map(options=>options.target),['grok','grok']);
- assert.deepEqual(prepared[0].roles.arc_scouter,{model:'grok-4.5',effort:'default'});
- assert.deepEqual(prepared[1].roles.arc_scouter,{model:firstCode?'grok-4.5':'grok-4.6',effort:'default'});
+ assert.deepEqual(prepared[0].roles.arc_scouter,{model:'grok-4.7',effort:'default'});
+ assert.deepEqual(prepared[1].roles.arc_scouter,{model:firstCode?'grok-4.7':'grok-4.6',effort:'default'});
 });
 
 test('idle refresh redraws while retaining one pending input and stops after Enter',async()=>{

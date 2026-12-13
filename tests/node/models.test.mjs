@@ -44,20 +44,20 @@ test('v4 with arc_qa is rejected without writing', async t => {
  }, /arc_qa/);
  assert.deepEqual(fs.readFileSync(modelPath), before);
 });
-test('codex static catalog matches the GPT-6.2 and ultra contract', async()=>{
+test('codex static catalog matches the GPT-6.3 and ultra contract', async()=>{
  const result=await loadStaticModelCatalog('codex');
  assert.equal(result.status,'ready');
  const {catalog}=result;
  const E=['low','medium','high','xhigh','max'],N=['none',...E],U=[...E,'ultra'],NU=[...N,'ultra'];
- const expected=[['gpt-6.2-astra',U],['gpt-6.2-sol',U],['gpt-6-astra',U],['gpt-6.1-sol',U],['gpt-6.1-terra',NU],['gpt-6-sol',NU],['gpt-6-luna',N],['gpt-5.6-sol',NU],['gpt-5.6-terra',NU],['gpt-5.6-luna',N]]
+ const expected=[['gpt-6.3-astra',U],['gpt-6.2-astra',U],['gpt-6.2-sol',U],['gpt-6-astra',U],['gpt-6.1-sol',U],['gpt-6.1-terra',NU],['gpt-6-sol',NU],['gpt-6-luna',N],['gpt-5.6-luna',N]]
   .flatMap(([model,efforts])=>efforts.map(effort=>({model,effort})));
  assert.equal(catalog.platform,'codex');
  assert.deepEqual(catalog.pairs,expected);
- assert.equal(catalog.pairs.length,64);
- assert.equal(new Set(catalog.pairs.map(({model,effort})=>JSON.stringify([model,effort]))).size,64);
+ assert.equal(catalog.pairs.length,56);
+ assert.equal(new Set(catalog.pairs.map(({model,effort})=>JSON.stringify([model,effort]))).size,56);
 });
 test('codex ultra pairs pass validatePair',()=>{
- for(const model of ['gpt-6.2-astra','gpt-6.2-sol','gpt-6-astra','gpt-6.1-sol','gpt-6.1-terra','gpt-6-sol','gpt-5.6-sol','gpt-5.6-terra']){
+ for(const model of ['gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol','gpt-6-astra','gpt-6.1-sol','gpt-6.1-terra','gpt-6-sol']){
   assert.equal(getPlatform('codex').routing.validatePair(model,'ultra'),true,model);
  }
 });
@@ -65,7 +65,7 @@ test('existing codex none pairs are kept',async()=>{
  const result=await loadStaticModelCatalog('codex');
  assert.equal(result.status,'ready');
  assert.deepEqual(result.catalog.pairs.filter(({effort})=>effort==='none').map(({model})=>model),[
-  'gpt-6.1-terra','gpt-6-sol','gpt-6-luna','gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna',
+  'gpt-6.1-terra','gpt-6-sol','gpt-6-luna','gpt-5.6-luna',
  ]);
 });
 for (const platform of ['codex','claude']) {
