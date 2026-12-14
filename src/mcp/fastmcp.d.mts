@@ -1,10 +1,13 @@
 declare module '*/vendor/fastmcp/fastmcp.mjs' {
   type IncomingMessage = import('node:http').IncomingMessage;
 
+  export function jsonSchemaAdapter(schema: object): {readonly '~standard': object};
+
   export class FastMCP {
     constructor(options: {
       name: string;
-      version: `${number}.${number}.${number}`;
+      version: string;
+      logger?: Pick<Console, 'debug' | 'info' | 'warn' | 'error' | 'log'>;
       authenticate?: (request: IncomingMessage) => Promise<Record<string, unknown> | null | undefined>;
     });
     addTool<Params>(tool: {
@@ -18,7 +21,7 @@ declare module '*/vendor/fastmcp/fastmcp.mjs' {
     };
     start(options: {
       transportType: 'httpStream';
-      httpStream: {port: number; host: string; endpoint: `/${string}`; stateless: boolean; sseEndpoint?: null};
+      httpStream: {port: number; host: string; endpoint: `/${string}`; stateless: boolean; sseEndpoint?: null; enableJsonResponse?: boolean};
     }): Promise<void>;
     stop(): Promise<void>;
   }
