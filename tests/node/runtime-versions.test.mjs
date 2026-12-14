@@ -7,8 +7,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 const historicalRuntimeHash='sha256:6e12541f86f8941fe407749be80ba1e3a2a950f18c17eff546da982f0471b3da';
-const previousRuntimeHash='sha256:c8ceb01268d54bb49316d957ab5526d9685f0966257eca292e794e7455877d4c';
-const baselineHash='sha256:d8fcd229067b6d37f7be09043e160346380a8a6ca02c9a74876ac1ec25db2231';
+const previousRuntimeHash='sha256:d8fcd229067b6d37f7be09043e160346380a8a6ca02c9a74876ac1ec25db2231';
+const baselineHash='sha256:e4424b84a960222921a1685e289c41499fd08eded80f8b3e25a17ba681a8dc68';
 
 test('target preparation is included in the current cooperative runtime contract',async()=>{
  const api=await import('../../lib/runtime/bootstrap.mjs');

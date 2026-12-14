@@ -85,6 +85,24 @@ test('gemini render preserves other keys and attempts registration with no minim
   });
 });
 
+test('file registration uses the descriptor format and TOML header key independently of platform ID', async t => {
+  const gemini = {...fixture(t, 'gemini'), platform: 'fixture'};
+  assert.equal((await register(gemini)).state, 'registered');
+  assert.deepEqual(JSON.parse(fs.readFileSync(gemini.file)).mcpServers.arc, {
+    httpUrl: url, headers: {Authorization: authorization},
+  });
+  assert.equal((await unregister(gemini)).state, 'not_registered');
+  assert.deepEqual(JSON.parse(fs.readFileSync(gemini.file)).mcpServers, {});
+
+  const grok = {...fixture(t, 'grok'), platform: 'fixture'};
+  grok.descriptor = {...grok.descriptor, mcp: {...grok.descriptor.mcp, supported: true}};
+  assert.equal((await register(grok)).state, 'registered');
+  const arc = parseToml(fs.readFileSync(grok.file)).mcp_servers.arc;
+  assert.equal(arc.url, url);
+  assert.equal(arc.headers.Authorization, authorization);
+  assert.equal(Object.hasOwn(arc, 'http_headers'), false);
+});
+
 test('ownership regex accepts exactly the ARC HTTP endpoints', () => {
   assert.equal(typeof registration.isArcUrl, 'function');
   for (let port = 51790; port <= 51799; port++) assert.equal(registration.isArcUrl(`http://127.0.0.1:${port}/mcp`), true);

@@ -149,7 +149,7 @@ test('uninstall allowed with install capability off when traces exist', async t 
   const off = {...context, ...grokOffRegistries()};
   const status = (await collectStatus(off)).find(item => item.platform === 'grok');
   assert.equal(status.state, 'installed');
-  const screens = [], events = [{name: 'down'}, {name: 'down'}, {name: 'enter'}, {name: 'eof'}];
+  const screens = [], events = [{name: 'down'}, {name: 'down'}, {name: 'down'}, {name: 'enter'}, {name: 'eof'}];
   const session = {viewport: () => ({columns: 120, rows: 40}), render: screen => {screens.push(screen); return {selectionEnabled: true};}, discardInput() {}, setBusy() {}, dispose() {}, async nextEvent() {return events.shift() ?? {name: 'eof'};}};
   await runTui({session, output: {write() {}}, context: off});
   assert.ok(screens.some(screen => screen.title === 'Uninstall' && screen.rows.includes('Grok')));

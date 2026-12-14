@@ -22,6 +22,8 @@
 
 **Plan 개정 7(2026-12-14):** 사용자 결정 D-StatusView(`arc_status` 요약 옵션 추가)에 따라 Task 12를 추가했습니다. 기본값을 요약으로 둔 것은 호스트 출력 한도 문제를 실제로 해결하기 위한 Orchestrator 판단이며 최종 보고에서 사용자에게 알립니다. 영향 태스크: T12(신규).
 
+**Plan 개정 8(2026-12-14):** Orchestrator가 final-mode 전체 회귀 결과에 따라 Task 13(회귀 수정)을 추가했습니다(제품 결정 아님). 영향 태스크: T13(신규).
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -761,6 +763,25 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
 - [ ] **5단계: 수용 후 커밋:** `feat(mcp): arc_status 요약 보기 추가`
 
 **수용 기준:** AC-12(크기 기준은 최종 검증에서 이 저장소 실제 상태로 다시 확인).
+
+---
+
+### Task 13: 전체 회귀에서 드러난 회귀 수정(개정 8)
+
+**선행:** Task 12. final-mode Tester의 전체 회귀(`npm test`, HEAD `9d8433ec`)에서 16건이 실패했습니다. Orchestrator가 기준 `92ef276d`에서 같은 파일을 다시 실행해 분류했습니다.
+- 기존 실패(범위 밖, 수정하지 않음): `plan.test.mjs` 8건, `visual-companion.test.mjs` 1건. 기준에서도 같은 결과입니다.
+- 이번 변경의 회귀 7건(수정 대상):
+  - `capability-surfaces.test.mjs` 1건, `grok-install.test.mjs` 1건: Uninstall 화면에 기대한 Zeta·Grok 행이 없음
+  - `grok-platform.test.mjs` 1건: controls 항목 수 18 대 기대 17(Task 11의 `mcp.specialists-deny` 추가)
+  - `hardcoding-residual.test.mjs` 1건: `lib/installer/mcp-registration.mjs:137`, `:171`의 플랫폼 문자열 분기가 허용 목록 밖
+  - `runtime-versions.test.mjs` 3건: Task 1·2가 바꾼 런타임 모듈 해시가 고정값과 다름
+
+**원칙:** 원인을 먼저 밝힙니다. 동작이 spec대로 의도된 변경이면 테스트 고정값을 그 저장소의 기존 갱신 관례대로 바꾸고, 아니면 코드를 고칩니다. 플랫폼 분기는 디스크립터 필드로 옮깁니다(허용 목록을 넓히지 않음). `lib/mcp`·`src/mcp`는 바꾸지 않습니다.
+
+**파일(필요한 것만):** `lib/installer/mcp-registration.mjs`, `lib/platforms/{claude,codex,gemini,grok}.mjs`, `lib/tui/app.mjs`, `lib/tui/mcp.mjs`, `lib/management/*.mjs`, 위 5개 테스트 파일, `tests/node/mcp-registration.test.mjs`, `MANIFEST.sha256`
+
+- [ ] **검증:** 위 5개 파일과 `mcp-registration`, `mcp-lifecycle`, `tui-mcp`, `tui-app`, `uninstall`, `platform-registry` 테스트, `npm run check:manifest`
+- [ ] **수용 후 커밋:** `fix: 전체 회귀에서 드러난 MCP 변경 회귀 수정`
 
 ---
 
