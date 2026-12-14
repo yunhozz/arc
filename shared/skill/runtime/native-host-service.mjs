@@ -174,7 +174,7 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
       }
 
       const {cwd: worktree, userHome, env} = context;
-      const preflight = await (io.preflight ?? hostServicePreflight)({services, userHome});
+      const preflight = await (io.preflight ?? hostServicePreflight)({services, userHome, env});
       if (preflight) return hold('permission_scope_unverified', {toolAccess: {unavailable: preflight.unavailable}});
       const scratch = nativeScratchFor(dispatchId), hostDir = hostDirFor(dispatchId);
       const forbidden = resolveForbidden({worktree, userHome, homes, env});
@@ -204,7 +204,7 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
         writeHostServicesSnapshot(artifactDir, snapshot);
         snapshotWritten = true;
         started = await (io.start ?? startHostService)({
-          id: SERVICE, dispatchId, userHome, timeoutMs: policy.probeTimeoutMs, persist: {maxLifetimeMs},
+          id: SERVICE, dispatchId, userHome, env, timeoutMs: policy.probeTimeoutMs, persist: {maxLifetimeMs},
           onSpawn(pid) {
             if (!Number.isInteger(pid) || pid <= 1) throw Error('Host service process identity unavailable');
             pendingPgid = pid;

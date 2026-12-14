@@ -479,7 +479,7 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
     userHome, homes, env: cliEnv, envNames: Object.keys(cliEnv), worktree, gitDir: target.gitDir, gitCommonDir: target.gitCommonDir, policy,
   });
   if (toolContext) {
-    const preflight = await toolAccessPreflight({platform, role: lease.role, grants: toolContext.grants, worktree, userHome, homes, env: cliEnv, io: fsp});
+    const preflight = await toolAccessPreflight({platform, role: lease.role, grants: toolContext.grants, worktree, userHome, homes, env, io: fsp});
     if (preflight) throw fail(preflight.reason, 'Tool access preflight failed');
   }
   let profile, args;
@@ -736,7 +736,7 @@ export async function runSupervisor(options) {
                 writeHostServicesSnapshot(artifactDir, recovery);
               });
               hostServices.push(await startService({
-                id, dispatchId, scratch, userHome, timeoutMs: policy.probeTimeoutMs, io: hostServiceIo,
+                id, dispatchId, scratch, userHome, env, timeoutMs: policy.probeTimeoutMs, io: hostServiceIo,
                 onSpawn(pid) {
                   recordHostServiceRecovery(() => {
                     const startTime = processStartTime(pid);
