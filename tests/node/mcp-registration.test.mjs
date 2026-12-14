@@ -47,6 +47,11 @@ const claudeGet = ['claude', 'mcp', 'get', 'arc'];
 const claudeAdd = ['claude', 'mcp', 'add', '--scope', 'user', '--transport', 'http', 'arc', url, '--header', 'Authorization: Bearer <t>'];
 const claudeRemove = ['claude', 'mcp', 'remove', '--scope', 'user', 'arc'];
 const absentClaudeServer = {code: 1, stderr: 'No MCP server found with name: arc\n'};
+const absentClaudeServerWithConfiguredList = {
+  code: 1,
+  stdout: '',
+  stderr: 'No MCP server named "arc". Configured servers: other\n',
+};
 const argvs = ({calls}) => calls.map(call => call.argv);
 
 test('claude add argv and config env', async t => {
@@ -60,6 +65,21 @@ test('claude add argv and config env', async t => {
   assert.equal(input.descriptor.mcp.configFile(input), input.file);
   assert.equal(input.descriptor.mcp.configFile({...input, env: {}}), path.join(input.userHome, '.claude.json'));
   assert.equal(fs.existsSync(input.file), false);
+});
+
+test('Claude 2.1.346 adds arc when the lookup reports it absent', async t => {
+  const input = fixture(t, 'claude', ([first, command]) => {
+    if (first === '--version') return {code: 0, stdout: '2.1.346 (Claude Code)\n'};
+    return command === 'get' ? absentClaudeServerWithConfiguredList : {code: 0};
+  });
+  assert.equal((await register(input)).state, 'registered');
+  assert.deepEqual(argvs(input), [claudeVersion, claudeGet, claudeAdd]);
+});
+
+test('Claude 2.1.346 skips removal when the lookup reports arc absent', async t => {
+  const input = fixture(t, 'claude', () => absentClaudeServerWithConfiguredList);
+  assert.equal((await unregister({...input, previous: {state: 'registered'}})).state, 'not_registered');
+  assert.deepEqual(argvs(input), [claudeGet]);
 });
 
 test('codex render new table without an experimental flag', () => {
@@ -216,11 +236,25 @@ test('Claude ownership requires both the URL and a previous registered state', a
 });
 
 test('unexpected Claude lookup failures never trigger a mutation', async t => {
-  const input = fixture(t, 'claude', ([first]) => first === '--version'
-    ? {code: 0, stdout: '2.0.0 (Claude Code)'}
-    : {code: 1, stderr: 'Could not read config'});
-  assert.equal((await register(input)).state, 'failed');
-  assert.deepEqual(argvs(input), [claudeVersion, claudeGet]);
+  for (const stderr of [
+    'Could not read config',
+    'No MCP server found with name: arc2\n',
+    'No MCP server named "arc2". Configured servers: arc\n',
+  ]) {
+    const input = fixture(t, 'claude', ([first]) => first === '--version'
+      ? {code: 0, stdout: '2.1.346 (Claude Code)'}
+      : {code: 1, stdout: '', stderr});
+    const registered = await register(input);
+    assert.equal(registered.state, 'failed', stderr);
+    assert.equal(registered.reason, 'lookup_failed', stderr);
+    assert.deepEqual(argvs(input), [claudeVersion, claudeGet]);
+
+    input.calls.length = 0;
+    const unregistered = await unregister({...input, previous: {state: 'registered'}});
+    assert.equal(unregistered.state, 'failed', stderr);
+    assert.equal(unregistered.reason, 'lookup_failed', stderr);
+    assert.deepEqual(argvs(input), [claudeGet]);
+  }
 });
 
 test('installer MCP descriptors expose frozen metadata and expected paths', t => {

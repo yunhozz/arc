@@ -24,6 +24,8 @@
 
 **Plan 개정 8(2026-12-14):** Orchestrator가 final-mode 전체 회귀 결과에 따라 Task 13(회귀 수정)을 추가했습니다(제품 결정 아님). 영향 태스크: T13(신규).
 
+**Plan 개정 9(2026-12-14):** S3 실측 결함으로 Task 14를 추가했습니다(제품 결정 아님). 영향 태스크: T14(신규).
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -782,6 +784,18 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
 
 - [ ] **검증:** 위 5개 파일과 `mcp-registration`, `mcp-lifecycle`, `tui-mcp`, `tui-app`, `uninstall`, `platform-registry` 테스트, `npm run check:manifest`
 - [ ] **수용 후 커밋:** `fix: 전체 회귀에서 드러난 MCP 변경 회귀 수정`
+
+---
+
+### Task 14: Claude 등록 조회 부재 판정 수정(S3 결함, 개정 9)
+
+**선행:** Task 13. S3 설치에서 Claude 등록이 `lookup_failed`로 실패했습니다. Claude CLI 2.1.346의 `claude mcp get arc`는 항목이 없을 때 종료 코드 1과 stderr `No MCP server named "arc". Configured servers: …`를 냅니다(Orchestrator 실측). `lib/installer/mcp-registration.mjs:27`의 `claudeAbsent`는 `No MCP server found with name: arc`만 인식합니다.
+
+**파일:** `lib/installer/mcp-registration.mjs`, `tests/node/mcp-registration.test.mjs`, `MANIFEST.sha256`
+
+- [ ] 두 형식(구형 `No MCP server found with name: arc`, 신형 `No MCP server named "arc".` 뒤에 다른 문장이 이어지는 형태)을 모두 부재로 인식하고, 다른 이름(`arc2` 등)이나 다른 오류는 계속 `lookup_failed`입니다. 등록·해제 양쪽 경로에 실측 출력 그대로의 사례를 추가합니다(RED 먼저).
+- [ ] 검증: `node --test tests/node/mcp-registration.test.mjs tests/node/mcp-lifecycle.test.mjs`, `npm run check:manifest`
+- [ ] 커밋: `fix(installer): 신형 Claude CLI의 MCP 항목 부재 메시지 인식`
 
 ---
 
