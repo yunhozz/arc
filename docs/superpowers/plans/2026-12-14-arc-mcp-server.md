@@ -12,6 +12,8 @@
 
 **Plan 개정 2(2026-12-14):** 사용자 결정 D-TS(서버 모듈을 TypeScript로, tsc 컴파일, 범위는 서버 모듈만)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영했습니다. Task 4b를 추가하고 Task 5를 TypeScript 소스 기준으로 바꿨습니다. 영향 태스크: T4b(신규), T5. 작업 기록에서는 승인 문서를 경로로 함께 갖는 미완료 태스크 T6–T11도 같은 개정 승인으로 다시 등록합니다(계약 내용 변경 없음). 이미 커밋된 T1–T4는 다시 열지 않으며, T4의 `lib/mcp/config.mjs`·`tools.mjs`는 T4b가 `src/mcp/*.mts` 소스로 옮기고 생성물로 대체합니다.
 
+**Plan 개정 3(2026-12-14):** Orchestrator가 Task 8 파일 목록에 golden fixture 재생성을 추가했습니다(회귀 수정, 제품 결정 아님). 영향 태스크: T8–T11(재등록만, T9–T11 계약 변경 없음).
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -548,6 +550,7 @@ export async function unregisterPlatform({platform, descriptor, home, userHome, 
 - 수정: `lib/management/update.mjs`(`upgradeAndReapply` :24 이후, 업그레이드와 재적용이 성공한 뒤)
 - 수정(OJ-1): `lib/management/reapply.mjs:84`, `lib/tui/app.mjs:78`(운영 context에 `mcp: createMcpStep()` 주입), `tests/node/run-suites.mjs`(spawn env에 `ARC_MCP_SYSTEM: 'off'`)
 - 테스트 수정: `install.test.mjs`, `upgrade-cli.test.mjs`, `uninstall.test.mjs`, `gemini-install.test.mjs`, `grok-install.test.mjs`, `installed-layout-golden.test.mjs`(주입 실행기 사례 추가)
+- 재생성(개정 3): `tests/node/fixtures/installed-layout-golden.json`. Task 1·2가 바꾼 `command.mjs`, `role-bridge-args.mjs`, `role-supervisor.mjs`의 설치 사본 해시가 fixture에 반영되지 않아 기준 `92ef276d`에서는 통과하던 golden 테스트가 `197f711a`에서 실패합니다(T8 Implementer 보고, Orchestrator 재현). 해시 항목만 현재 설치 결과로 갱신하고 다른 항목은 바꾸지 않습니다.
 - 재생성: `MANIFEST.sha256`
 
 **인터페이스**

@@ -41,3 +41,21 @@ test('uninstall plans shell cleanup under skipGlobal and shares ownership before
 });
 
 test('settings-only uninstall opts out of shared completion cleanup without reading it',async t=>{const target=fixture(t),filename=target.userHome+'/.zshrc';fs.symlinkSync('/missing-shell',filename);const plan=api.buildUninstallPlan({target,safeFs,removeCompletion:false});const result=await api.uninstallTargets([plan],{safeFs});assert.equal(result.results[0].status,'uninstalled');assert.equal(fs.readlinkSync(filename),'/missing-shell');assert.equal(fs.readFileSync(target.home+'/config.toml','utf8'),'unparsed wait settings');});
+
+test('management uninstall appends the injected MCP row after platform cleanup', async t => {
+ const {prepareOperation,executeOperation}=await import('../../lib/management/operations.mjs');
+ const remove=async(target,mcp)=>{
+  const context={safeFs,userHome:target.userHome,cwd:target.userHome,env:{},mcp};
+  const result=await executeOperation(context,await prepareOperation(context,{kind:'uninstall',target:'codex',removeCli:false,skipGlobal:true}));
+  return JSON.parse(JSON.stringify(result).replaceAll(target.userHome,'<home>'));
+ };
+ const baseline=await remove(fixture(t)),target=fixture(t);
+ const result=await remove(target,{removeAll:async()=>{
+  assert.equal(fs.existsSync(target.home+'/skills/arc'),false);
+  return {status:'ok',registrations:{},rows:['MCP: Off']};
+ }});
+ const {mcp,messages,...rest}=result;
+ assert.deepEqual(rest,baseline);
+ assert.deepEqual(messages,['MCP: Off']);
+ assert.equal(mcp.status,'ok');
+});

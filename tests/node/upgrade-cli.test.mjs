@@ -130,3 +130,20 @@ test('npx bootstrap uses the pinned package reapply export or falls back to its 
   assert.equal(result.status,withReapply?1:0);
  }
 });
+
+test('child adds the injected MCP restart row after reapply succeeds',async()=>{
+ const baseline=childFixture(),fixture=childFixture();
+ const reapply={status:'applied',mode:'standalone',platforms:['codex'],code:0,residualPaths:[]};
+ baseline.reapplyWith(reapply);
+ fixture.reapplyWith(reapply);
+ fixture.deps.mcp={ensure:async(context,{restart})=>{
+  assert.equal(context.packageRoot,fixture.deps.packageRoot);
+  assert.equal(restart,true);
+  fixture.deps.events.push('MCP');
+  return {status:'ok',registrations:{},rows:['MCP: On']};
+ }};
+ assert.equal(await baseline.run(),0);
+ assert.equal(await fixture.run(),0);
+ assert.deepEqual(fixture.deps.events,['harness','reapply','MCP']);
+ assert.equal(fixture.streams.text(),baseline.streams.text()+'MCP: On\n');
+});

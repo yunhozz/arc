@@ -1,0 +1,326 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {mcpPaths, readMcpConfig} from '../../lib/mcp/config.mjs';
+import {compositeContext} from './fixtures/install-mode.mjs';
+import {executeOperation, prepareOperation} from '../../lib/management/operations.mjs';
+
+const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
+const version = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'))).version;
+const loadStep = () => import('../../lib/management/mcp.mjs');
+
+function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
+  const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-lifecycle-')));
+  t.after(() => fs.rmSync(userHome, {recursive: true, force: true}));
+  const context = {userHome, packageRoot, cwd: userHome, env: {HOME: userHome, PATH: '/usr/bin', ARC_BRIDGE_CHILD: '1'}};
+  const paths = mcpPaths(userHome);
+  const unit = path.join(userHome, 'Library/LaunchAgents/dev.arc.mcp.plist');
+  const codex = path.join(userHome, '.codex/config.toml');
+  const calls = [];
+  let claudeUrl;
+  let claudeRemoveFails = false;
+  const run = async (file, args) => {
+    calls.push([file, ...args.slice(0, 3)]);
+    if (file === 'claude' && args[0] === 'mcp') {
+      if (args[1] === 'get') return claudeUrl
+        ? {code: 0, stdout: 'URL: ' + claudeUrl}
+        : {code: 1, stderr: 'No MCP server found with name: arc'};
+      if (args[1] === 'remove' && claudeRemoveFails) return {code: 1};
+      claudeUrl = args[1] === 'add' ? args[7] : undefined;
+    }
+    return {code: 0, stdout: '9.9.9'};
+  };
+  const options = {platform: 'darwin', uid: 501, run, packageRoot,
+    isListenable: async port => port !== 51790,
+    fetchImpl: async (url, request) => {
+      assert.match(url, /:51791\/arc\/status$/);
+      assert.match(request.headers.Authorization, /^Bearer [\w-]{43}$/);
+      calls.push(['health']);
+      return {status: health};
+    }};
+  for (const id of installed) {
+    const skill = path.join(userHome, '.' + id, 'skills/arc');
+    fs.mkdirSync(skill, {recursive: true});
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), 'ARC');
+  }
+  return {context, paths, unit, codex, options, calls, claude: () => claudeUrl,
+    failClaudeRemove: fail => { claudeRemoveFails = fail; },
+    config: () => readMcpConfig(userHome).config};
+}
+
+test('install then upgrade restarts and keeps enabled:false', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep(f.options);
+  const installed = await mcp.ensure(f.context);
+  assert.deepEqual(installed.rows, ['MCP: On · Claude registered · Codex registered · Gemini not installed · Grok not supported']);
+  assert.deepEqual(f.calls.slice(0, 2).map(call => call.slice(0, 2)), [['launchctl', 'bootstrap'], ['health']]);
+  assert.equal(f.config().packageVersion, version);
+  assert.equal(typeof f.config().packageVersion, 'string');
+  assert.ok(f.config().packageVersion.length > 0);
+  assert.equal(f.config().port, 51791);
+  assert.ok(Number.isInteger(f.config().port));
+  assert.equal(f.config().nodePath, process.execPath);
+  assert.deepEqual(f.config().env, {HOME: f.context.userHome, PATH: '/usr/bin'});
+  const token = fs.readFileSync(f.paths.tokenFile, 'utf8');
+  f.calls.length = 0;
+  await mcp.ensure(f.context, {restart: true});
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [['launchctl', 'kickstart', '-k', 'gui/501/dev.arc.mcp']]);
+  assert.equal(fs.readFileSync(f.paths.tokenFile, 'utf8'), token);
+  await mcp.disable(f.context);
+  f.calls.length = 0;
+  f.context.env.LANG = 'ko_KR.UTF-8';
+  assert.equal((await mcp.ensure(f.context, {restart: true})).status, 'ok');
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.config().enabled, false);
+  assert.equal(f.config().env.LANG, 'ko_KR.UTF-8');
+  assert.equal(f.config().registrations.codex.state, 'not_registered');
+});
+
+test('remove one platform', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep(f.options);
+  await mcp.ensure(f.context);
+  fs.rmSync(path.join(f.context.userHome, '.claude/skills/arc'), {recursive: true});
+  f.calls.length = 0;
+  const removed = await mcp.removePlatform(f.context, 'claude');
+  assert.equal(removed.status, 'ok');
+  assert.equal(f.claude(), undefined);
+  assert.equal(f.config().homes.claude, undefined);
+  assert.equal(f.config().registrations.claude.state, 'not_installed');
+  assert.match(fs.readFileSync(f.codex, 'utf8'), /\[mcp_servers\.arc\]/);
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [['launchctl', 'kickstart', '-k', 'gui/501/dev.arc.mcp']]);
+  assert.ok(f.calls.findIndex(call => call[2] === 'remove') < f.calls.findIndex(call => call[1] === 'kickstart'));
+});
+
+test('remove last platform deletes everything while preserving a foreign Codex entry', async t => {
+  const {createMcpStep, runMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep(f.options);
+  await mcp.ensure(f.context);
+  const foreign = '[mcp_servers.arc]\nurl = "https://example.org/mcp"\n';
+  fs.writeFileSync(f.codex, foreign);
+  for (const id of ['claude', 'codex']) fs.rmSync(path.join(f.context.userHome, '.' + id, 'skills/arc'), {recursive: true});
+  const result = await runMcpStep({...f.context, mcp}, {kind: 'uninstall', target: 'codex'}, {code: 0});
+  assert.equal(result.mcp.status, 'ok');
+  assert.equal(f.claude(), undefined);
+  assert.equal(result.mcp.registrations.codex.state, 'user_entry');
+  assert.equal(fs.readFileSync(f.codex, 'utf8'), foreign);
+  assert.equal(fs.existsSync(f.unit), false);
+  assert.equal(fs.existsSync(f.paths.root), false);
+  assert.equal(fs.existsSync(path.dirname(f.paths.root)), false);
+});
+
+test('remove last platform with failed unregister keeps config for retry', async t => {
+  const {createMcpStep, runMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  const token = fs.readFileSync(f.paths.tokenFile, 'utf8');
+  fs.rmSync(path.join(f.context.userHome, '.claude/skills/arc'), {recursive: true});
+
+  f.failClaudeRemove(true);
+  const result = await runMcpStep({...f.context, mcp}, {kind: 'uninstall', target: 'claude'}, {code: 0});
+  assert.equal(result.code, 0);
+  assert.equal(f.config()?.registrations.claude.state, 'failed');
+  assert.equal(f.config().registrations.claude.reason, 'unregister_failed');
+  assert.equal(f.config().enabled, false);
+  assert.equal(result.mcp.status, 'failed');
+  assert.ok(result.messages.includes('MCP: failed (unregister_failed)'));
+  assert.equal(f.claude(), 'http://127.0.0.1:51791/mcp');
+  assert.equal(fs.existsSync(f.unit), false);
+  assert.equal(fs.readFileSync(f.paths.tokenFile, 'utf8'), token);
+
+  f.failClaudeRemove(false);
+  assert.equal((await mcp.removeAll(f.context)).status, 'ok');
+  assert.equal(f.claude(), undefined);
+  assert.equal(fs.existsSync(f.paths.root), false);
+  assert.equal(fs.existsSync(path.dirname(f.paths.root)), false);
+});
+
+test('remove one platform with failed unregister retries on next ensure', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  fs.rmSync(path.join(f.context.userHome, '.claude/skills/arc'), {recursive: true});
+
+  f.failClaudeRemove(true);
+  const removed = await mcp.removePlatform(f.context, 'claude');
+  assert.equal(removed.status, 'failed');
+  assert.equal(f.config().homes.claude, undefined);
+  assert.equal(f.config().registrations.claude.pendingRemoval, true);
+  assert.equal(f.config().registrations.claude.reason, 'unregister_failed');
+  assert.equal(f.claude(), 'http://127.0.0.1:51791/mcp');
+
+  const failedRetry = await mcp.ensure(f.context);
+  assert.equal(failedRetry.reason, 'unregister_failed');
+  assert.equal(f.config().registrations.claude.pendingRemoval, true);
+  assert.equal(f.claude(), 'http://127.0.0.1:51791/mcp');
+
+  f.failClaudeRemove(false);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.equal(f.claude(), undefined);
+  assert.equal(f.config().homes.claude, undefined);
+  assert.deepEqual(f.config().registrations.claude, {state: 'not_installed'});
+  assert.equal(f.config().registrations.codex.state, 'registered');
+});
+
+test('disable with failed unregister keeps ownership and a later removeAll removes it', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  const token = fs.readFileSync(f.paths.tokenFile, 'utf8');
+
+  f.failClaudeRemove(true);
+  const disabled = await mcp.disable(f.context);
+  assert.equal(disabled.status, 'failed');
+  assert.ok(disabled.rows.includes('MCP: failed (unregister_failed)'));
+  assert.equal(f.config().enabled, false);
+  assert.equal(f.config().registrations.claude.state, 'failed');
+  assert.equal(f.config().registrations.claude.reason, 'unregister_failed');
+  assert.equal(f.config().registrations.claude.pendingRemoval, true);
+  fs.rmSync(path.join(f.context.userHome, '.claude/skills/arc'), {recursive: true});
+
+  const removal = await mcp.removeAll(f.context);
+  assert.equal(removal.reason, 'unregister_failed');
+  assert.equal(f.config().registrations.claude.pendingRemoval, true);
+  assert.equal(fs.readFileSync(f.paths.tokenFile, 'utf8'), token);
+  assert.equal(f.claude(), 'http://127.0.0.1:51791/mcp');
+
+  f.failClaudeRemove(false);
+  assert.equal((await mcp.removeAll(f.context)).status, 'ok');
+  assert.equal(f.claude(), undefined);
+  assert.equal(fs.existsSync(f.paths.root), false);
+});
+
+test('disable failure then disable again retries', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+
+  f.failClaudeRemove(true);
+  assert.equal((await mcp.disable(f.context)).status, 'failed');
+  assert.equal(f.claude(), 'http://127.0.0.1:51791/mcp');
+
+  f.failClaudeRemove(false);
+  assert.equal((await mcp.disable(f.context)).status, 'ok');
+  assert.equal(f.claude(), undefined);
+  assert.equal(f.config().enabled, false);
+  assert.equal(f.config().registrations.claude.state, 'not_registered');
+  assert.equal(f.config().registrations.claude.pendingRemoval, undefined);
+});
+
+test('on/off transactions and partial failure', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep(f.options);
+  fs.writeFileSync(f.codex, '[invalid');
+  const enabled = await mcp.enable(f.context);
+  assert.equal(f.config().enabled, true);
+  assert.equal(enabled.status, 'failed');
+  assert.equal(f.config().registrations.codex.state, 'failed');
+  assert.match(enabled.rows[0], /Codex failed \(verify_failed\)/);
+  fs.unlinkSync(f.codex);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  f.calls.length = 0;
+  const disabled = await mcp.disable(f.context);
+  assert.match(disabled.rows[0], /^MCP: Off · Claude not registered · Codex not registered/);
+  assert.ok(f.calls.some(call => call[2] === 'remove'));
+  assert.equal(f.calls.at(-1)[1], 'bootout');
+  assert.equal(f.config().enabled, false);
+  assert.equal(fs.existsSync(f.paths.entry), true);
+  assert.equal(fs.existsSync(f.paths.tokenFile), true);
+});
+
+test('mcp step failure keeps install code', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {health: 503, installed: []});
+  const context = {...await compositeContext(t), mcp: createMcpStep(f.options)};
+  const prepared = await prepareOperation(context, {kind: 'install', target: 'codex', skipGlobal: true});
+  const result = await executeOperation(context, prepared);
+  assert.equal(result.code, 0);
+  assert.equal(result.mcp.reason, 'health_timeout');
+  assert.match(result.messages[0], /^MCP: failed \(health_timeout\) — launchctl bootstrap gui\/501 .+ exit 0 .+dev\.arc\.mcp\.plist$/);
+  assert.equal(f.calls.some(call => ['claude', 'codex'].includes(call[0])), false);
+});
+
+test('installed copy imports without package', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const copy = path.join(f.context.userHome, 'isolated');
+  fs.renameSync(f.paths.serverDir, copy);
+  assert.deepEqual(fs.readdirSync(copy).sort(), ['lib', 'vendor']);
+  assert.deepEqual(fs.readdirSync(path.join(copy, 'lib/mcp')).sort(),
+    fs.readdirSync(path.join(packageRoot, 'lib/mcp')).filter(name => name.endsWith('.mjs')).sort());
+  assert.deepEqual(fs.readdirSync(path.join(copy, 'vendor/fastmcp')).sort(),
+    fs.readdirSync(path.join(packageRoot, 'vendor/fastmcp')).sort());
+  const installed = await import(pathToFileURL(path.join(copy, 'lib/mcp/server.mjs')).href);
+  assert.equal(typeof installed.startArcMcpServer, 'function');
+});
+
+test('ensure repairs corrupt config and missing token', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  fs.mkdirSync(f.paths.root, {recursive: true});
+  fs.writeFileSync(f.paths.configFile, '{');
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  assert.equal(f.config().enabled, true);
+  assert.equal(f.config().packageVersion, version);
+  assert.equal(f.config().port, 51791);
+  assert.match(fs.readFileSync(f.paths.tokenFile, 'utf8'), /^[\w-]{43}$/);
+});
+
+test('permissions', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  await createMcpStep(f.options).ensure(f.context);
+  for (const dir of [path.dirname(f.paths.root), f.paths.root]) assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  for (const file of [f.paths.configFile, f.paths.tokenFile]) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(f.paths.tokenFile, 'utf8').length, 43);
+});
+
+test('no context.mcp means no side effects', async t => {
+  const {runMcpStep} = await loadStep();
+  const f = fixture(t);
+  const original = {code: 0, messages: ['original']};
+  assert.equal(await runMcpStep(f.context, 'install', original), original);
+  assert.deepEqual(f.calls, []);
+  assert.equal(fs.existsSync(f.paths.root), false);
+});
+
+test('real runner skips under ARC_MCP_SYSTEM=off', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  assert.equal(process.env.ARC_MCP_SYSTEM, 'off');
+  const step = createMcpStep({packageRoot: '/missing-arc-package', fetchImpl: () => assert.fail('network call')});
+  const result = await step.ensure(f.context);
+  assert.equal(result.status, 'skipped');
+  assert.deepEqual(result.rows, ['MCP: skipped (disabled_by_environment)']);
+  assert.equal(fs.existsSync(f.paths.root), false);
+  assert.equal(fs.existsSync(f.unit), false);
+});
+
+test('real runner skips on home override', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const childProcess = await import('node:child_process');
+  const {stdout, stderr, status} = childProcess.spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import {createMcpStep} from ${JSON.stringify(new URL('../../lib/management/mcp.mjs', import.meta.url).href)};
+    const step = createMcpStep({fetchImpl: () => { throw new Error('network call'); }});
+    console.log(JSON.stringify(await step.ensure({userHome: process.argv[1], env: {PATH: process.argv[1]}})));
+  `, f.context.userHome], {encoding: 'utf8', env: {PATH: f.context.userHome}});
+  assert.equal(status, 0, stderr);
+  const result = JSON.parse(stdout);
+  assert.equal(result.status, 'skipped');
+  assert.deepEqual(result.rows, ['MCP: skipped (home_override)']);
+  assert.equal(fs.existsSync(f.paths.root), false);
+  assert.equal(fs.existsSync(f.unit), false);
+});
