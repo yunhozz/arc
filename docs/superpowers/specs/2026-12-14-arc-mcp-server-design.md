@@ -1,7 +1,7 @@
 # ARC MCP 서버 설계
 
 - 작성일: 2026-12-14
-- 상태: 초안(사용자 spec 승인 전)
+- 상태: 개정 2(2026-12-14). 개정 1은 사용자 승인. 개정 2는 사용자 결정 D-TS(TypeScript 전환)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영
 - 기준 소스: `/Users/ma-24-007/Desktop/workspace/arc`, `master`, HEAD `92ef276d`(v0.7.9)
 - 작업 대상: 관리형 worktree `.claude/worktrees/mcp-server`, 브랜치 `feat/mcp-server`
 - 후속 문서: `docs/superpowers/plans/2026-12-14-arc-mcp-server.md`(spec 승인 후 작성)
@@ -326,6 +326,8 @@ Linux
 - stateless를 쓰는 이유: 업그레이드로 재시작한 뒤에도 클라이언트가 세션 복구 없이 계속 호출할 수 있다.
 - `/arc/status`는 fastmcp가 쓰는 같은 HTTP 서버에 라우트로 추가한다. fastmcp가 사용자 라우트를 지원하지 않으면 같은 포트에서 요청을 앞단 분기한다. 방법은 plan에서 정하며, 두 방법 모두 §5.4 인증과 §5.5 응답 계약을 그대로 지킨다.
 
+- **인증 앞단 게이트(OJ-2):** fastmcp 4.30.26의 HTTP 처리기는 `authenticate`와 사용자 라우트보다 먼저 `OPTIONS`(204), `GET /ping`(200 `pong`), 일부 `DELETE /mcp`(405)에 응답한다(T5 실측). §5.4의 "모든 요청 인증"을 지키기 위해 서버는 시작 후 같은 포트의 Node HTTP 서버 `request` 리스너를 감싸, 모든 요청이 먼저 §5.4 검사(Host, Origin, Bearer)를 통과한 뒤에만 fastmcp 처리기로 넘어가게 한다. 별도 포트나 프록시는 쓰지 않는다. 리스너를 감쌀 수 없으면 서버는 시작에 실패한다(fail closed).
+
 ### 6.5 로그(J55)
 
 - 위치는 `~/.arc/mcp/logs/server.log`이고, 1 MiB를 넘으면 `server.log.1` 하나로 회전한다.
@@ -560,6 +562,16 @@ Turn on MCP
 - 서버 모듈은 `lib/mcp/`에 둔다(J51). `lib/runtime/` 밖에 두는 이유는 런타임 자산 목록 검사(scripts/update-runtime-assets.mjs:16-18)와 해시 입력(J24) 대상이 되지 않게 하기 위해서다.
 - 번들이 불가능하면(네이티브 모듈, 동적 require 등. O7) 일반 `dependencies`로 바꾸지 말고 사용자 결정으로 올린다.
 
+### 12.0 TypeScript 소스와 빌드(D-TS)
+
+- 사용자 결정 D-TS: ARC MCP 서버 모듈은 TypeScript로 작성하고 tsc로 컴파일한다. 범위는 서버 모듈(`config`, `tools`, `server`, `activity`, `status-client`)뿐이다. 설치기·관리 단계·TUI·watch와 테스트는 기존처럼 JavaScript(`.mjs`)로 둔다.
+- 소스: `src/mcp/*.mts`. 출력: `lib/mcp/*.mjs`(ESM, 커밋 대상, 직접 수정 금지). 출력 배치와 import 규칙(§12.1)은 그대로이며, 설치 사본과 TUI 등 JS 사용처는 바뀌지 않는다.
+- 도구: `package.json` `devDependencies`에 `typescript` 7.0.2, `@types/node` 22.20.8을 정확한 버전으로 둔다(작성 시점 최신, 2026-12-14 확인). `dependencies`는 추가하지 않는다.
+- 설정: `tsconfig.mcp.json`(`strict: true`, `module`/`moduleResolution`: `nodenext`, `target`: `es2023`, `rootDir`: `src/mcp`, `outDir`: `lib/mcp`, `types`: `["node"]`, 선언 파일 미생성).
+- 번들 타입: `vendor/fastmcp/fastmcp.mjs`는 JS 번들이므로 `src/mcp/fastmcp.d.mts` 같은 최소 선언(사용하는 API만)을 둔다. 번들 생성 방식(§12)은 바꾸지 않는다.
+- `scripts/build-mcp.mjs [--root <dir>] [--check]`: 설치된 devDependency의 tsc로 `src/mcp`를 컴파일한다. 출력은 결정적이어야 한다. `--check`는 임시 디렉터리에 컴파일해 `lib/mcp/*.mjs`와 바이트 단위로 비교하고, 다르거나 `lib/mcp`에 소스 없는 `.mjs`가 있거나 버전이 정확한 버전이 아니면 실패(stderr에 `mcp build` 포함)한다. 타입 오류도 실패다.
+- `package.json` `files`에 `scripts/build-mcp.mjs`를 추가한다. `src/`와 `tsconfig.mcp.json`은 배포하지 않는다(배포물은 `lib/mcp` 출력).
+
 ### 12.1 설치 사본 배치(B1)
 
 - `lib/mcp/server.mjs`는 번들을 패키지 상대 경로 `../../vendor/fastmcp/fastmcp.mjs`로 import한다.
@@ -586,7 +598,9 @@ Turn on MCP
 | shared/skill/runtime/*.mjs | 변경(재생성) | command.mjs, role-bridge-args.mjs 사본. O4로 grok-stream.mjs가 바뀌면 그 사본도 포함 |
 | shared/skill/runtime/role-policy.json | 변경(재생성) | 정책 사본 |
 | shared/skill/runtime/bootstrap.mjs의 모듈 목록 | 변경 없음 | 모듈 추가 없음 |
-| lib/mcp/server.mjs, tools.mjs, activity.mjs, config.mjs, status-client.mjs | 신규 | 서버, 도구 16개, 집계, 설정 읽기, TUI용 상태 조회 클라이언트 |
+| src/mcp/server.mts, tools.mts, activity.mts, config.mts, status-client.mts, fastmcp.d.mts | 신규 | 서버 모듈 TypeScript 소스(D-TS) |
+| lib/mcp/server.mjs, tools.mjs, activity.mjs, config.mjs, status-client.mjs | 신규(생성물) | `scripts/build-mcp.mjs`가 만드는 컴파일 출력. 서버, 도구 16개, 집계, 설정 읽기, TUI용 상태 조회 클라이언트 |
+| tsconfig.mcp.json, scripts/build-mcp.mjs | 신규 | §12.0 |
 | lib/management/mcp.mjs | 신규 | MCP 단계(ensure, enable, disable, removePlatform, removeAll) |
 | lib/installer/mcp-service.mjs | 신규 | launchd/systemd 유닛 렌더링, 실행기 주입 |
 | lib/installer/mcp-registration.mjs | 신규 | §5.6 플랫폼별 등록·해제·소유 판정 |
@@ -616,7 +630,7 @@ Turn on MCP
 | vendor/fastmcp/ | 신규 | 번들, LICENSES.txt, provenance.json |
 | vendor/toml/ | 변경 없음 | 무관 |
 | scripts/vendor-fastmcp.mjs | 신규 | §12 |
-| package.json | 변경 | devDependencies, files |
+| package.json | 변경 | devDependencies(fastmcp, esbuild, typescript, @types/node), files |
 | MANIFEST.sha256 | 변경(재생성) | 배포 파일 변경 |
 | README.md, README-ko.md, docs/harness-operation.md, docs/harness-operation-ko.md | 변경 | §11 |
 | tests/node/* | 변경과 신규 | §14 |
@@ -650,6 +664,7 @@ Turn on MCP
 - `npm run check:role-policy`
 - `node scripts/update-runtime-assets.mjs --check`
 - `node scripts/vendor-fastmcp.mjs --check`
+- `node scripts/build-mcp.mjs --check`
 - `npm run check:manifest`
 
 실측(D-Measure: 이 PC에 설치되고 로그인된 플랫폼만. 나머지는 "미확인"으로 기록)
@@ -676,7 +691,8 @@ Turn on MCP
 - AC-7: TUI Off는 등록 제거와 서비스 중지를 실행하고 [C] 확인을 거친다. On은 [C-on]으로 수정 파일과 샌드박스 고지를 보여 준다. 표시는 §9.3을 따른다(T-8).
 - AC-8: 마지막 제거 후 `~/.arc/mcp`, 유닛 파일, ARC 소유 등록이 남지 않는다. 사용자 항목은 남는다(T-7).
 - AC-9: watch가 ARC MCP 호출을 §10 형식으로 표시하고, 제외 키는 표시하지 않는다(T-9).
-- AC-10: §14의 검사 스크립트 4종이 통과한다.
+- AC-10: §14의 검사 스크립트 5종이 통과한다.
+- AC-11: 서버 모듈은 `src/mcp/*.mts`에서 tsc로 생성되며 `node scripts/build-mcp.mjs --check`가 통과한다. 토큰 없는 `OPTIONS`, `GET /ping`, `DELETE /mcp` 요청도 401 또는 403으로 거부된다(OJ-2).
 
 ## 16. 결정 기록
 
@@ -700,6 +716,7 @@ Turn on MCP
 | D-Layout | 배치 | home `MCP` + 전용 화면 + home 상태 줄, [A]–[D] 수정 없음(브라우저 시안 확인) | 전용 화면만(home에서 안 보임), Status 확장(공간 부족, 의미 변경) | §9 |
 | D-Watch | watch | ARC MCP 호출 인자 표시 | 도구 이름만(인자 안 보임) | §10 |
 | D-Sandbox | 호스트 샌드박스 | 차이를 허용하고 켜기 확인·문서에 고지(사용자 "A. 승인.") | 샌드박스 세션은 CLI만(공통 진입점 목적 약화, 호스트가 샌드박스 여부를 항상 알 수 없음) | §6.6, §9.2 [C-on], §11 |
+| D-TS | 서버 코드 언어 | `src/mcp/*.mts`를 tsc로 컴파일해 `lib/mcp/*.mjs` 생성·커밋, 범위는 서버 모듈만(사용자, 2026-12-14) | `.ts` 직접 실행(Node 22.18 미만과 node_modules 아래에서 실행 불가), MCP 관련 새 코드 전부(JS 모듈 사이에 출력물 혼재, 범위 증가) | §12.0, §13, AC-11 |
 | D-Fix | spec 단계 정정 | MCP 단계를 lib/management에 둠, 포트 예시 51790, 플랫폼 coordination.md 스텁·role-policy 사본 재생성 추가(사용자 승인) | start summary의 lib/installer 트랜잭션 변경 | §7, §13 |
 
 ### Architect 판단(주요)
@@ -748,6 +765,7 @@ Turn on MCP
 | B2 | ARC 소유 URL 판정 | 정규식 `^http://127\.0\.0\.1:5179[0-9]/mcp$` | "5179x 형식"이 모호 | §5.6, T-6 |
 | B3 | 포트 재사용 | 기록된 포트를 유지하고 사용 중일 때만 재선택 | 재설치마다 포트가 바뀌면 등록을 매번 다시 써야 함 | §5.3, T-5 |
 | B4 | 버전 확인 불가 시 | 등록 시도 후 결과 기록 | 초안에 규칙이 없었음 | §5.6 |
+| OJ-2 | 인증 앞단 게이트 | 같은 포트의 request 리스너를 감싸 모든 요청을 먼저 인증 | fastmcp 앞단 응답 허용(spec §5.4 위반), 별도 포트 프록시(인증 없는 루프백 포트 노출) | §6.4, AC-11 |
 | B5 | 켜기 확인 화면 | [C-on] 텍스트를 기준안에 추가 | D-Sandbox 고지 위치를 확정하기 위해 | §9.2, AC-7 |
 
 builder check: 수행함(공유 계약이 여러 컴포넌트에 걸침). 추측 지점은 B1–B5로 Orchestrator 판단으로 결정했고, 사용자 결정이 필요한 항목은 남지 않았다.

@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-14-arc-mcp-server-design.md`(SHA-256 `16a4f8cb4e6c0a68b560e2e9f576904276096d3e3baed332108b483364395b55`, 2026-12-14 사용자 승인)
 
+**Plan 개정 2(2026-12-14):** 사용자 결정 D-TS(서버 모듈을 TypeScript로, tsc 컴파일, 범위는 서버 모듈만)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영했습니다. Task 4b를 추가하고 Task 5를 TypeScript 소스 기준으로 바꿨습니다. 영향 태스크: T4b(신규), T5. 작업 기록에서는 승인 문서를 경로로 함께 갖는 미완료 태스크 T6–T11도 같은 개정 승인으로 다시 등록합니다(계약 내용 변경 없음). 이미 커밋된 T1–T4는 다시 열지 않으며, T4의 `lib/mcp/config.mjs`·`tools.mjs`는 T4b가 `src/mcp/*.mts` 소스로 옮기고 생성물로 대체합니다.
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -26,6 +28,7 @@
 - MCP 단계가 실패해도 ARC 설치 결과 코드를 바꾸지 않고, 결과 행 `MCP: …`로 보고합니다(J9, J57).
 - TUI 라벨은 영어입니다. `●○◌⚠`는 1칸으로 셉니다(J59).
 - 생성 산출물은 `npm run update:role-policy` → `node scripts/update-runtime-assets.mjs` → `node scripts/update-manifest.mjs` 순서로 다시 만듭니다. `lib/runtime/`나 배포 파일을 바꾼 태스크는 자기 태스크 안에서 필요한 단계부터 이 순서로 재생성합니다.
+- **D-TS:** 서버 모듈의 소스는 `src/mcp/*.mts`이고 `lib/mcp/*.mjs`는 `node scripts/build-mcp.mjs`의 생성물입니다. 생성물을 직접 고치지 않습니다. `lib/mcp`를 바꾸는 태스크는 소스를 고친 뒤 빌드하고 `node scripts/build-mcp.mjs --check`를 필수 검사에 넣습니다. 테스트는 계속 `tests/node/*.test.mjs`(JS)로 쓰고 생성물 `lib/mcp/*.mjs`를 import합니다.
 - 테스트는 실제 launchctl/systemctl/`claude mcp`를 실행하지 않습니다. 모든 실행기는 주입식이고, 실측은 S1–S3에서만 합니다.
 - **OJ-1(테스트 안전 장치, Orchestrator 판단, Planner OD-1 해결):** (1) MCP 단계는 opt-in입니다. `context.mcp`가 있을 때만 실행하고, 운영 진입점 `lib/tui/app.mjs:78`과 `lib/management/reapply.mjs:84`만 `createMcpStep()`을 주입합니다. (2) 실제 실행기(`createMcpStep`의 기본 `run`)는 다음 중 하나면 시스템 명령(launchctl, systemctl, `claude mcp`, 플랫폼 설정 파일 편집, `~/.arc` 쓰기)을 하나도 실행하지 않고 `{status:'skipped', reason}`과 행 `MCP: skipped (<reason>)`을 돌려줍니다. `process.env.ARC_MCP_SYSTEM === 'off'`이면 reason `disabled_by_environment`, `context.userHome`이 `os.userInfo().homedir`와 다르면 reason `home_override`. (3) `tests/node/run-suites.mjs`는 두 spawn의 `env`에 `ARC_MCP_SYSTEM: 'off'`를 넣습니다. 태스크별 대상 테스트 명령은 앞에 `ARC_MCP_SYSTEM=off`를 붙여 실행합니다. 이 장치는 설치 결과 코드를 바꾸지 않습니다(J9).
 - 실측은 이 PC에 설치되고 로그인된 플랫폼만 대상으로 하며, 나머지는 "미확인"으로 기록합니다(D-Measure).
@@ -310,12 +313,40 @@ export function createToolHandler({config, loadRuntime, onCall = null}):
 
 ---
 
-### Task 5: 서버, 인증, 집계, 상태 클라이언트
+### Task 4b: TypeScript 빌드 체계와 기존 서버 모듈 전환(D-TS)
 
-**선행:** Task 3, Task 4, S1(O7 옵션 이름과 방식 R/F)
+**선행:** Task 4
 
 **파일**
-- 생성: `lib/mcp/activity.mjs`, `lib/mcp/server.mjs`, `lib/mcp/status-client.mjs`
+- 수정: `package.json`(`devDependencies`에 `"typescript": "7.0.2"`, `"@types/node": "22.20.8"`; `files`에 `"scripts/build-mcp.mjs"`를 `scripts/build-native.mjs` 다음에 추가), `package-lock.json`(네트워크가 필요하므로 Orchestrator가 환경 준비로 갱신)
+- 생성: `tsconfig.mcp.json`, `scripts/build-mcp.mjs`, `src/mcp/config.mts`, `src/mcp/tools.mts`, `src/mcp/fastmcp.d.mts`(Task 5가 쓸 최소 선언; 이 태스크에서는 비워 두지 않고 `FastMCP` 클래스의 사용 API 선언)
+- 재생성(빌드 출력): `lib/mcp/config.mjs`, `lib/mcp/tools.mjs`
+- 수정: `tests/node/package.test.mjs`(`rootScripts`에 `'build-mcp.mjs'`)
+- 생성: `tests/node/mcp-build.test.mjs`
+- 재생성: `MANIFEST.sha256`
+
+**인터페이스:** `lib/mcp/config.mjs`·`tools.mjs`의 export와 동작은 Task 4와 같아야 합니다(같은 이름, 같은 시그니처, 같은 결과). 소스는 `strict` 타입을 갖춥니다. CLI는 `node scripts/build-mcp.mjs [--root <dir>] [--check]`이며, 실패 시 종료 코드 1과 stderr의 `mcp build`입니다(spec §12.0).
+
+- [ ] **1단계: 실패하는 테스트**(`mcp-build.test.mjs`): `check passes on committed outputs`, `check detects edited output`(출력에 문자열 추가 시 1), `check detects orphan output`(`lib/mcp`에 소스 없는 `.mjs`가 있으면 1), `check rejects non-exact typescript version`, `type error fails build`(임시 root에 타입 오류 소스).
+- [ ] **2단계:** FAIL 확인.
+- [ ] **3단계: 구현.** `config.mjs`와 `tools.mjs`의 현재 코드를 `src/mcp/*.mts`로 옮기고 타입을 붙입니다. 빌드 출력이 기존 동작을 유지하는지 Task 4 테스트로 확인합니다. 출력은 결정적이어야 합니다(같은 입력이면 같은 바이트).
+- [ ] **4단계:** `node scripts/build-mcp.mjs` 후 `node scripts/update-manifest.mjs`.
+- [ ] **5단계: 검증.** `node --test tests/node/mcp-build.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-env.test.mjs tests/node/package.test.mjs`, `node scripts/build-mcp.mjs --check`, `npm run check:manifest`.
+- [ ] **6단계: 수용 후 커밋:** `build(mcp): 서버 모듈을 TypeScript 소스와 tsc 빌드로 전환`
+
+**수용 기준:** AC-11의 빌드 부분, Task 4 테스트 회귀 없음, `dependencies` 변경 없음.
+
+---
+
+### Task 5: 서버, 인증, 집계, 상태 클라이언트
+
+**선행:** Task 3, Task 4b, S1(O7 옵션 이름과 방식 R/F)
+
+**개정 2 변경:** 소스는 `src/mcp/activity.mts`, `src/mcp/server.mts`, `src/mcp/status-client.mts`이고 `lib/mcp/*.mjs`는 빌드 출력입니다. 아래 인터페이스의 `.mjs` 이름은 출력 파일 기준입니다. 인증은 OJ-2 앞단 게이트로 구현합니다. fastmcp가 인증보다 먼저 응답하는 `OPTIONS`, `GET /ping`, `DELETE /mcp`도 토큰이 없으면 401(Origin·Host 위반은 403)이어야 하며, T-3에 이 세 경우를 추가합니다. 같은 포트의 Node HTTP 서버 `request` 리스너를 감싸고, 감쌀 수 없으면 시작을 실패시킵니다(별도 포트·프록시 금지). 필수 검사에 `node scripts/build-mcp.mjs --check`를 추가합니다.
+
+**파일**
+- 생성: `src/mcp/activity.mts`, `src/mcp/server.mts`, `src/mcp/status-client.mts`(필요하면 `src/mcp/fastmcp.d.mts` 보강)
+- 재생성(빌드 출력): `lib/mcp/activity.mjs`, `lib/mcp/server.mjs`, `lib/mcp/status-client.mjs`
 - 생성: `tests/node/mcp-auth.test.mjs`(T-3), `tests/node/mcp-activity.test.mjs`(T-4)
 - 재생성: `MANIFEST.sha256`
 
@@ -361,7 +392,7 @@ Promise<{setup:'missing'} | {setup:'ok', config, enabled:false} |
 - [ ] **5단계: 상태 클라이언트 단위 테스트**(`mcp-activity.test.mjs` 안에)
 - `readMcpState` 4분기: 설정 없음, `enabled:false`, 401이면 `unauthorized`, 연결 거부, 800ms 초과면 `timeout`
 - [ ] **6단계:** `node scripts/update-manifest.mjs`를 실행합니다.
-- [ ] **7단계: 검증.** 대상 테스트 `mcp-auth`, `mcp-activity`, `mcp-tools`와 검사 `node scripts/vendor-fastmcp.mjs --check`, `npm run check:manifest`가 통과해야 합니다.
+- [ ] **7단계: 검증.** 대상 테스트 `mcp-auth`, `mcp-activity`, `mcp-tools`와 검사 `node scripts/vendor-fastmcp.mjs --check`, `node scripts/build-mcp.mjs --check`, `npm run check:manifest`가 통과해야 합니다.
 - [ ] **8단계: 수용 후 커밋:** `feat(mcp): localhost MCP 서버와 상태 엔드포인트 추가`
 
 **수용 기준:** T-3과 T-4가 통과하고 `lib/mcp` import 규칙을 지킵니다.
@@ -712,7 +743,7 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
 - Task 10: watch-normalize-claude, watch-normalize-codex, watch-watcher, watch-import-graph, watch-render
 - Task 11: role-policy, cooperative-cli-examples, agent-fragments, profile-render, instruction-layout, skill-sources
 
-**검사 스크립트(AC-10):** `npm run check:role-policy`, `node scripts/update-runtime-assets.mjs --check`, `node scripts/vendor-fastmcp.mjs --check`, `npm run check:manifest`
+**검사 스크립트(AC-10):** `npm run check:role-policy`, `node scripts/update-runtime-assets.mjs --check`, `node scripts/vendor-fastmcp.mjs --check`, `node scripts/build-mcp.mjs --check`, `npm run check:manifest`
 
 **다시 확인할 파일 겹침**
 - `MANIFEST.sha256`: 전 태스크
