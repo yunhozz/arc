@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {mcpPaths, readMcpConfig} from '../../lib/mcp/config.mjs';
+import {mcpPaths, readMcpConfig, writeMcpConfig} from '../../lib/mcp/config.mjs';
 import {compositeContext} from './fixtures/install-mode.mjs';
 import {executeOperation, prepareOperation} from '../../lib/management/operations.mjs';
 
@@ -22,8 +22,26 @@ function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
   const calls = [];
   let claudeUrl;
   let claudeRemoveFails = false;
+  let loaded = false;
+  let disabled = false;
   const run = async (file, args) => {
     calls.push([file, ...args.slice(0, 3)]);
+    if (file === 'launchctl') {
+      switch (args[0]) {
+        case 'print': return loaded ? {code: 0} : {code: 113, stderr: 'Could not find service "dev.arc.mcp"'};
+        case 'enable': disabled = false; break;
+        case 'bootstrap':
+          if (loaded || disabled) return {code: 5};
+          loaded = true;
+          break;
+        case 'kickstart': return {code: loaded && !disabled ? 0 : 1};
+        case 'bootout':
+          if (!loaded) return {code: 3, stderr: 'Boot-out failed: 3: No such process'};
+          loaded = false;
+          break;
+        case 'disable': disabled = true; break;
+      }
+    }
     if (file === 'claude' && args[0] === 'mcp') {
       if (args[1] === 'get') return claudeUrl
         ? {code: 0, stdout: 'URL: ' + claudeUrl}
@@ -39,7 +57,7 @@ function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
       assert.match(url, /:51791\/arc\/status$/);
       assert.match(request.headers.Authorization, /^Bearer [\w-]{43}$/);
       calls.push(['health']);
-      return {status: health};
+      return {status: loaded ? health : 503};
     }};
   for (const id of installed) {
     const skill = path.join(userHome, '.' + id, 'skills/arc');
@@ -48,6 +66,7 @@ function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
   }
   return {context, paths, unit, codex, options, calls, claude: () => claudeUrl,
     failClaudeRemove: fail => { claudeRemoveFails = fail; },
+    relogin: () => { loaded = !disabled && fs.existsSync(unit); return loaded; },
     config: () => readMcpConfig(userHome).config};
 }
 
@@ -57,7 +76,7 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   const mcp = createMcpStep(f.options);
   const installed = await mcp.ensure(f.context);
   assert.deepEqual(installed.rows, ['MCP: On · Claude registered · Codex registered · Gemini not installed · Grok not supported']);
-  assert.deepEqual(f.calls.slice(0, 2).map(call => call.slice(0, 2)), [['launchctl', 'bootstrap'], ['health']]);
+  assert.deepEqual(f.calls.slice(0, 4).map(call => call[1] ?? call[0]), ['enable', 'print', 'bootstrap', 'health']);
   assert.equal(f.config().packageVersion, version);
   assert.equal(typeof f.config().packageVersion, 'string');
   assert.ok(f.config().packageVersion.length > 0);
@@ -67,8 +86,13 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   assert.deepEqual(f.config().env, {HOME: f.context.userHome, PATH: '/usr/bin'});
   const token = fs.readFileSync(f.paths.tokenFile, 'utf8');
   f.calls.length = 0;
-  await mcp.ensure(f.context, {restart: true});
-  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [['launchctl', 'kickstart', '-k', 'gui/501/dev.arc.mcp']]);
+  assert.equal((await mcp.ensure(f.context, {restart: true})).status, 'ok');
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [
+    ['launchctl', 'print', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'bootout', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'print', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'bootstrap', 'gui/501', f.unit],
+  ]);
   assert.equal(fs.readFileSync(f.paths.tokenFile, 'utf8'), token);
   await mcp.disable(f.context);
   f.calls.length = 0;
@@ -93,8 +117,13 @@ test('remove one platform', async t => {
   assert.equal(f.config().homes.claude, undefined);
   assert.equal(f.config().registrations.claude.state, 'not_installed');
   assert.match(fs.readFileSync(f.codex, 'utf8'), /\[mcp_servers\.arc\]/);
-  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [['launchctl', 'kickstart', '-k', 'gui/501/dev.arc.mcp']]);
-  assert.ok(f.calls.findIndex(call => call[2] === 'remove') < f.calls.findIndex(call => call[1] === 'kickstart'));
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [
+    ['launchctl', 'print', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'bootout', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'print', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'bootstrap', 'gui/501', f.unit],
+  ]);
+  assert.ok(f.calls.findIndex(call => call[2] === 'remove') < f.calls.findIndex(call => call[1] === 'bootout'));
 });
 
 test('remove last platform deletes everything while preserving a foreign Codex entry', async t => {
@@ -233,10 +262,68 @@ test('on/off transactions and partial failure', async t => {
   const disabled = await mcp.disable(f.context);
   assert.match(disabled.rows[0], /^MCP: Off · Claude not registered · Codex not registered/);
   assert.ok(f.calls.some(call => call[2] === 'remove'));
-  assert.equal(f.calls.at(-1)[1], 'bootout');
+  assert.deepEqual(f.calls.slice(-2), [
+    ['launchctl', 'bootout', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'disable', 'gui/501/dev.arc.mcp'],
+  ]);
   assert.equal(f.config().enabled, false);
+  assert.equal(fs.existsSync(f.unit), true);
+  assert.equal(f.relogin(), false);
   assert.equal(fs.existsSync(f.paths.entry), true);
   assert.equal(fs.existsSync(f.paths.tokenFile), true);
+});
+
+test('On succeeds when a legacy Off left the launch agent able to reload at login', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  writeMcpConfig(f.context.userHome, {...f.config(), enabled: false});
+  assert.equal(f.relogin(), true);
+  f.calls.length = 0;
+
+  assert.equal((await mcp.enable(f.context)).status, 'ok');
+  assert.equal(f.config().enabled, true);
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [
+    ['launchctl', 'enable', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'print', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'kickstart', '-k', 'gui/501/dev.arc.mcp'],
+  ]);
+});
+
+test('Off disables a retained launch agent even if config is already Off and the service is unloaded', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  // Reproduce legacy Off, which wrote enabled:false and only ran bootout.
+  writeMcpConfig(f.context.userHome, {...f.config(), enabled: false});
+  await f.options.run('launchctl', ['bootout', 'gui/501/dev.arc.mcp']);
+  f.calls.length = 0;
+
+  assert.equal((await mcp.disable(f.context)).status, 'ok');
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [
+    ['launchctl', 'bootout', 'gui/501/dev.arc.mcp'],
+    ['launchctl', 'disable', 'gui/501/dev.arc.mcp'],
+  ]);
+  assert.equal(fs.existsSync(f.unit), true);
+  assert.equal(f.relogin(), false);
+});
+
+test('a launchd print failure is reported with the command, exit code and plist path', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const mcp = createMcpStep({...f.options, run(file, args, options) {
+    if (file === 'launchctl' && args[0] === 'print') return {code: 5, stderr: 'Input/output error'};
+    return f.options.run(file, args, options);
+  }});
+  const result = await mcp.enable(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'command_failed');
+  assert.deepEqual(result.rows, [
+    'MCP: failed (command_failed) — launchctl print gui/501/dev.arc.mcp exit 5 ' + f.unit,
+  ]);
+  assert.equal(f.calls.some(call => call[1] === 'bootstrap'), false);
 });
 
 test('mcp step failure keeps install code', async t => {

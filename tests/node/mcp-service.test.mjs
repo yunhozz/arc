@@ -22,20 +22,26 @@ function unitInputs(userHome) {
   };
 }
 
-function service(t, platform, fail = () => 0) {
+function service(t, platform, respond = () => 0) {
   const userHome = tempHome(t);
   const env = { HOME: userHome };
   const calls = [];
+  let elapsed = 0;
   const manager = createServiceManager({
     platform, uid: 123, userHome, env,
-    run: async (file, args, options) => {
-      assert.deepEqual(options, { env });
+    clock: () => elapsed,
+    sleep: async ms => { elapsed += ms; },
+    run: async (file, args, { env: commandEnv, timeout }) => {
+      assert.equal(commandEnv, env);
       calls.push([file, ...args]);
-      return { code: fail(args), stdout: '', stderr: '' };
+      const result = respond(args, elapsed, timeout);
+      return typeof result === 'number' ? { code: result } : result;
     },
   });
   return { userHome, manager, calls };
 }
+
+const notLoaded = { code: 113, stderr: 'Could not find service "dev.arc.mcp" in domain for user gui: 123' };
 
 test('launchagent render', t => {
   const { nodePath, entry, logFile } = unitInputs(tempHome(t));
@@ -72,15 +78,129 @@ test('xdg unit path', t => {
     `${userHome}/.config/systemd/user/arc-mcp.service`);
 });
 
-test('launchd command sequences', async t => {
-  const { userHome, manager, calls } = service(t, 'darwin');
+test('launchd starts an unloaded agent by enabling it before bootstrap', async t => {
+  const { userHome, manager, calls } = service(t, 'darwin', args => args[0] === 'print' ? notLoaded : 0);
   assert.deepEqual(await manager.start(), { ok: true });
+  assert.deepEqual(calls, [
+    ['launchctl', 'enable', 'gui/123/dev.arc.mcp'],
+    ['launchctl', 'print', 'gui/123/dev.arc.mcp'],
+    ['launchctl', 'bootstrap', 'gui/123', `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`],
+  ]);
+});
+
+test('launchd starts a loaded agent by enabling it before kickstart', async t => {
+  const { manager, calls } = service(t, 'darwin');
+  assert.deepEqual(await manager.start(), { ok: true });
+  assert.deepEqual(calls, [
+    ['launchctl', 'enable', 'gui/123/dev.arc.mcp'],
+    ['launchctl', 'print', 'gui/123/dev.arc.mcp'],
+    ['launchctl', 'kickstart', '-k', 'gui/123/dev.arc.mcp'],
+  ]);
+});
+
+for (const [state, loaded, bootoutCode] of [
+  ['loaded', true, 0], ['unloaded', false, 0], ['unloaded after print', true, 3],
+]) {
+  test('launchd restart bootstraps the plist when the agent is ' + state, async t => {
+    let bootedOut = false;
+    const { userHome, manager, calls } = service(t, 'darwin', args => {
+      if (args[0] === 'print') return loaded && !bootedOut ? 0 : notLoaded;
+      if (args[0] === 'bootout') bootedOut = true;
+      if (args[0] === 'bootout' && bootoutCode) {
+        return { code: bootoutCode, stderr: 'Boot-out failed: 3: No such process' };
+      }
+      return 0;
+    });
+    assert.deepEqual(await manager.restart(), { ok: true });
+    assert.deepEqual(calls, [
+      ['launchctl', 'print', 'gui/123/dev.arc.mcp'],
+      ...(loaded ? [
+        ['launchctl', 'bootout', 'gui/123/dev.arc.mcp'],
+        ['launchctl', 'print', 'gui/123/dev.arc.mcp'],
+      ] : []),
+      ['launchctl', 'bootstrap', 'gui/123', `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`],
+    ]);
+  });
+}
+
+for (const action of ['start', 'restart']) {
+  test('launchd ' + action + ' reports a print failure without bootstrapping', async t => {
+    const { userHome, manager, calls } = service(t, 'darwin', args =>
+      args[0] === 'print' ? { code: 113, stderr: 'Could not find domain for user gui: 123' } : 0);
+    const command = ['launchctl', 'print', 'gui/123/dev.arc.mcp'];
+    assert.deepEqual(await manager[action](), {
+      ok: false, reason: 'command_failed', command, exitCode: 113,
+      path: `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`,
+    });
+    assert.deepEqual(calls, [
+      ...(action === 'start' ? [['launchctl', 'enable', 'gui/123/dev.arc.mcp']] : []),
+      command,
+    ]);
+  });
+}
+
+test('launchd restart waits for a delayed unload before bootstrapping', async t => {
+  let bootedOut = false;
+  const probes = [];
+  const { manager, calls } = service(t, 'darwin', (args, elapsed, timeout) => {
+    if (args[0] === 'bootout') bootedOut = true;
+    if (args[0] === 'print' && bootedOut) {
+      probes.push([elapsed, timeout]);
+      return elapsed >= 400 ? notLoaded : 0;
+    }
+    return 0;
+  });
   assert.deepEqual(await manager.restart(), { ok: true });
+  assert.deepEqual(probes, [[0, 5000], [200, 4800], [400, 4600]]);
+  assert.equal(calls.at(-1)[1], 'bootstrap');
+});
+
+test('launchd restart reports unload_timeout when the agent stays loaded', async t => {
+  const probeTimes = [];
+  const { userHome, manager, calls } = service(t, 'darwin', (args, elapsed) => {
+    if (args[0] === 'print') probeTimes.push(elapsed);
+    return 0;
+  });
+  assert.deepEqual(await manager.restart(), {
+    ok: false, reason: 'unload_timeout', command: ['launchctl', 'print', 'gui/123/dev.arc.mcp'],
+    exitCode: 0, path: `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`,
+  });
+  assert.deepEqual(probeTimes, [0, ...Array.from({ length: 25 }, (_, index) => index * 200)]);
+  assert.equal(calls.some(call => call[1] === 'bootstrap'), false);
+});
+
+test('launchd restart reports other print failures while waiting for unload', async t => {
+  let bootedOut = false;
+  const { userHome, manager, calls } = service(t, 'darwin', args => {
+    if (args[0] === 'bootout') bootedOut = true;
+    return args[0] === 'print' && bootedOut ? { code: 5, stderr: 'Input/output error' } : 0;
+  });
+  const command = ['launchctl', 'print', 'gui/123/dev.arc.mcp'];
+  assert.deepEqual(await manager.restart(), {
+    ok: false, reason: 'command_failed', command, exitCode: 5,
+    path: `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`,
+  });
+  assert.deepEqual(calls, [command, ['launchctl', 'bootout', 'gui/123/dev.arc.mcp'], command]);
+});
+
+test('launchd restart reports a bootout error and does not bootstrap', async t => {
+  const { userHome, manager, calls } = service(t, 'darwin', args =>
+    args[0] === 'bootout' ? { code: 5, stderr: 'Boot-out failed: 5: Input/output error' } : 0);
+  const command = ['launchctl', 'bootout', 'gui/123/dev.arc.mcp'];
+  assert.deepEqual(await manager.restart(), {
+    ok: false, reason: 'command_failed', command, exitCode: 5,
+    path: `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`,
+  });
+  assert.deepEqual(calls, [['launchctl', 'print', 'gui/123/dev.arc.mcp'], command]);
+});
+
+test('launchd stops and disables an agent even if it is already unloaded', async t => {
+  const { manager, calls } = service(t, 'darwin', args =>
+    args[0] === 'bootout' ? { code: 3, stderr: 'Boot-out failed: 3: No such process' } : 0);
   assert.deepEqual(await manager.stop(), { ok: true });
   assert.deepEqual(calls, [
-    ['launchctl', 'bootstrap', 'gui/123', `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`],
-    ['launchctl', 'kickstart', '-k', 'gui/123/dev.arc.mcp'],
     ['launchctl', 'bootout', 'gui/123/dev.arc.mcp'],
+    ['launchctl', 'disable', 'gui/123/dev.arc.mcp'],
   ]);
 });
 
@@ -94,6 +214,7 @@ test('systemd command sequences', async t => {
     ['systemctl', '--user', 'daemon-reload'],
     ['systemctl', '--user', 'enable', '--now', 'arc-mcp.service'],
     ['systemctl', '--user', 'show-environment'],
+    ['systemctl', '--user', 'daemon-reload'],
     ['systemctl', '--user', 'restart', 'arc-mcp.service'],
     ['systemctl', '--user', 'show-environment'],
     ['systemctl', '--user', 'disable', '--now', 'arc-mcp.service'],
