@@ -18,6 +18,8 @@
     "pack:release": "node scripts/pack-release.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
+    "fastmcp": "4.30.26",
     "node-gyp": "13.1.0",
     "smol-toml": "1.9.1"
   },
@@ -35,6 +37,7 @@
     "scripts/update-role-policy.mjs",
     "scripts/update-runtime-assets.mjs",
     "scripts/vendor-toml.mjs",
+    "scripts/vendor-fastmcp.mjs",
     "scripts/verify-release.mjs",
     "vendor/",
     "prebuilds/",

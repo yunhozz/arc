@@ -1,0 +1,206 @@
+{
+  "bundle": {
+    "path": "vendor/fastmcp/fastmcp.mjs",
+    "sha256": "a55f2572bc71d80eaab825a535ebcbaea868d1618bd229df3fb04406f94fe745"
+  },
+  "normalization": {
+    "text": "strip-trailing-horizontal-whitespace-v1",
+    "pattern": "[ \\t]+(?=\\r?$)",
+    "flags": "gm",
+    "preserveLineEndings": true,
+    "bundle": {
+      "templateLiterals": "lowered by esbuild before whitespace normalization",
+      "mixedIndentation": "replace tabs in leading indentation containing a space before a tab",
+      "pattern": "^[ \\t]* \\t[ \\t]*",
+      "flags": "gm"
+    }
+  },
+  "packages": [
+    {
+      "name": "@borewit/text-codec",
+      "version": "0.2.3",
+      "license": "MIT",
+      "licenseSource": "LICENSE.txt"
+    },
+    {
+      "name": "@modelcontextprotocol/client",
+      "version": "2.5.0",
+      "license": "Apache-2.0",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "@modelcontextprotocol/core",
+      "version": "2.5.0",
+      "license": "Apache-2.0",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.32.2",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "@modelcontextprotocol/server",
+      "version": "2.5.0",
+      "license": "Apache-2.0",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "@opentelemetry/api",
+      "version": "1.9.1",
+      "license": "Apache-2.0",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "@tokenizer/inflate",
+      "version": "0.4.1",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "ajv",
+      "version": "8.20.0",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "ajv-formats",
+      "version": "3.0.1",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "debug",
+      "version": "4.4.3",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "eventsource",
+      "version": "3.0.7",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "eventsource-parser",
+      "version": "3.1.1",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "license": "BSD-3-Clause",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "fastmcp",
+      "version": "4.30.26",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "file-type",
+      "version": "21.3.4",
+      "license": "MIT",
+      "licenseSource": "license"
+    },
+    {
+      "name": "fuse.js",
+      "version": "7.5.0",
+      "license": "Apache-2.0",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "hono",
+      "version": "4.13.26",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "ieee754",
+      "version": "1.2.1",
+      "license": "BSD-3-Clause",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "jose",
+      "version": "6.3.1",
+      "license": "MIT",
+      "licenseSource": "LICENSE.md"
+    },
+    {
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "mcp-proxy",
+      "version": "6.11.8",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "ms",
+      "version": "2.1.3",
+      "license": "MIT",
+      "licenseSource": "license.md"
+    },
+    {
+      "name": "pkce-challenge",
+      "version": "5.0.2",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "strtok3",
+      "version": "10.9.0",
+      "license": "MIT",
+      "licenseSource": "LICENSE.txt"
+    },
+    {
+      "name": "token-types",
+      "version": "6.2.0",
+      "license": "MIT",
+      "licenseSource": "LICENSE.txt"
+    },
+    {
+      "name": "uint8array-extras",
+      "version": "1.6.0",
+      "license": "MIT",
+      "licenseSource": "license"
+    },
+    {
+      "name": "uri-templates",
+      "version": "0.2.0",
+      "license": "http://geraintluff.github.io/tv4/LICENSE.txt",
+      "licenseSource": "README.md#License"
+    },
+    {
+      "name": "xsschema",
+      "version": "0.4.4",
+      "license": "MIT",
+      "licenseSource": "LICENSE.md"
+    },
+    {
+      "name": "zod",
+      "version": "4.6.7",
+      "license": "MIT",
+      "licenseSource": "LICENSE"
+    },
+    {
+      "name": "zod-to-json-schema",
+      "version": "3.25.2",
+      "license": "ISC",
+      "licenseSource": "LICENSE"
+    }
+  ]
+}
