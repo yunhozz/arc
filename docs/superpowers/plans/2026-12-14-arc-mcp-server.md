@@ -26,6 +26,8 @@
 
 **Plan 개정 9(2026-12-14):** S3 실측 결함으로 Task 14를 추가했습니다(제품 결정 아님). 영향 태스크: T14(신규).
 
+**Plan 개정 10(2026-12-14):** S3 실측 결함으로 Task 15를 추가했습니다(제품 결정 아님). 영향 태스크: T15(신규).
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -796,6 +798,19 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
 - [ ] 두 형식(구형 `No MCP server found with name: arc`, 신형 `No MCP server named "arc".` 뒤에 다른 문장이 이어지는 형태)을 모두 부재로 인식하고, 다른 이름(`arc2` 등)이나 다른 오류는 계속 `lookup_failed`입니다. 등록·해제 양쪽 경로에 실측 출력 그대로의 사례를 추가합니다(RED 먼저).
 - [ ] 검증: `node --test tests/node/mcp-registration.test.mjs tests/node/mcp-lifecycle.test.mjs`, `npm run check:manifest`
 - [ ] 커밋: `fix(installer): 신형 Claude CLI의 MCP 항목 부재 메시지 인식`
+
+---
+
+### Task 15: 상태 엔드포인트의 등록 상태를 요청 시점 config로 응답(S3 결함, 개정 10)
+
+**선행:** Task 14. S3에서 TUI로 Off 후 On 하면 서버가 먼저 시작된 뒤 등록이 config에 기록됩니다. `src/mcp/server.mts`의 `/arc/status`는 시작 시점 config의 `registrations`와 `enabled`를 계속 응답하므로, 실제로는 `registered`인데 MCP 화면에 Claude·Codex가 `○ No`로 남습니다(서버 재시작 전까지). TUI는 `status.registrations`를 config보다 우선합니다(`lib/tui/mcp.mjs:27`).
+
+**파일:** `src/mcp/server.mts`, `lib/mcp/server.mjs`(빌드 산출물), `tests/node/mcp-activity.test.mjs`, `MANIFEST.sha256`
+
+- [ ] `/arc/status` 요청마다 `readMcpConfig(userHome)`로 config를 다시 읽어 `registrations`와 `enabled`를 응답합니다. 읽기에 실패하면 시작 시점 값을 씁니다. `port`(실제 바인딩 포트), `packageVersion`, 토큰 처리와 인증 순서는 바꾸지 않습니다. 도구 실행 경로는 바꾸지 않습니다.
+- [ ] 테스트(RED 먼저): 서버 시작 후 config의 등록을 바꾸면 다음 `/arc/status`에 반영되고, config가 깨지면 시작 시점 값으로 응답합니다. 실제 서비스나 사용자 홈은 쓰지 않습니다.
+- [ ] 검증: `node scripts/build-mcp.mjs --check`, `node --test tests/node/mcp-activity.test.mjs tests/node/mcp-auth.test.mjs tests/node/tui-mcp.test.mjs`, `npm run check:manifest`
+- [ ] 커밋: `fix(mcp): 상태 엔드포인트가 현재 등록 상태를 응답`
 
 ---
 

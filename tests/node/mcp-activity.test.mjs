@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {createActivity} from '../../lib/mcp/activity.mjs';
-import {createToken, writeMcpConfig, writeToken} from '../../lib/mcp/config.mjs';
+import {createToken, mcpPaths, writeMcpConfig, writeToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer, statusPayload} from '../../lib/mcp/server.mjs';
 import {readMcpState} from '../../lib/mcp/status-client.mjs';
 
@@ -57,7 +57,7 @@ test('statusPayload shape matches schema 1', () => {
   });
 });
 
-async function fixture(t, loadRuntime) {
+async function fixture(t, loadRuntime, configOverrides) {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-activity-'));
   const token = createToken();
   const logFile = path.join(userHome, 'server.log');
@@ -69,12 +69,12 @@ async function fixture(t, loadRuntime) {
       await fs.rm(userHome, {recursive: true, force: true});
     }
   });
-  const config = {schema: 1, enabled: true, port: 0, packageVersion: '0.8.0', homes: {claude: userHome}};
+  const config = {schema: 1, enabled: true, port: 0, packageVersion: '0.8.0', homes: {claude: userHome}, ...configOverrides};
   server = await startArcMcpServer({userHome, config, token, loadRuntime, now: () => epoch, logFile});
   const headers = {Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json'};
   const origin = 'http://127.0.0.1:' + server.port;
   return {
-    server, headers, logFile,
+    userHome, server, headers, logFile,
     async status() {
       const res = await fetch(origin + '/arc/status', {headers});
       assert.equal(res.status, 200);
@@ -91,6 +91,85 @@ async function fixture(t, loadRuntime) {
     },
   };
 }
+
+test('status uses current registration and enabled state, with startup fallback', async t => {
+  const startupRegistrations = {claude: {state: 'not_registered'}};
+  const {userHome, server, status} = await fixture(t, undefined, {registrations: startupRegistrations});
+  const initial = await status();
+  assert.equal(initial.enabled, true);
+  assert.deepEqual(initial.registrations, startupRegistrations);
+  assert.equal(initial.server.port, server.port);
+  assert.equal(initial.server.packageVersion, '0.8.0');
+
+  const registrations = {claude: {state: 'registered'}, codex: {state: 'registered'}};
+  writeMcpConfig(userHome, {schema: 1, enabled: false, port: 51799, packageVersion: '9.0.0', registrations});
+  const updated = await status();
+  assert.deepEqual(updated.registrations, registrations);
+  assert.equal(updated.enabled, false);
+  assert.deepEqual(updated.server, initial.server);
+
+  await fs.writeFile(mcpPaths(userHome).configFile, '{');
+  const fallback = await status();
+  assert.deepEqual(fallback, initial);
+});
+
+test('status falls back only registrations when current registrations are invalid', async t => {
+  const startupRegistrations = {claude: {state: 'not_registered'}};
+  const {userHome, status} = await fixture(t, undefined, {registrations: startupRegistrations});
+  for (const registrations of ['invalid', null, [], undefined]) {
+    writeMcpConfig(userHome, {schema: 1, enabled: false, registrations});
+    const payload = await status();
+    assert.equal(payload.enabled, false);
+    assert.deepEqual(payload.registrations, startupRegistrations);
+  }
+});
+
+test('status validates current registrations per platform', async t => {
+  const claude = {state: 'not_registered'};
+  const codex = {state: 'registered', method: 'file'};
+  const startupRegistrations = {claude, unknown: {state: 'registered'}};
+  const {userHome, status} = await fixture(t, undefined, {registrations: startupRegistrations});
+
+  await t.test('null entry uses the startup entry when present', async () => {
+    writeMcpConfig(userHome, {schema: 1, enabled: true, registrations: {claude: null, codex, gemini: null}});
+    assert.deepEqual((await status()).registrations, {claude, codex});
+  });
+
+  await t.test('invalid state uses the startup entry', async () => {
+    const registrations = {claude: {state: 'invalid'}, codex};
+    writeMcpConfig(userHome, {schema: 1, enabled: true, registrations});
+    assert.deepEqual((await status()).registrations, {claude, codex});
+  });
+
+  await t.test('failed registration requires a non-empty string reason', async () => {
+    const validFailure = {state: 'failed', reason: 'registration_failed'};
+    for (const reason of [undefined, '', 1]) {
+      const registrations = {claude: {state: 'failed', reason}, codex: validFailure};
+      writeMcpConfig(userHome, {schema: 1, enabled: true, registrations});
+      assert.deepEqual((await status()).registrations, {claude, codex: validFailure});
+    }
+  });
+
+  await t.test('unsupported registration requires a recognized reason', async () => {
+    const unsupportedClient = {state: 'unsupported', reason: 'client_version_unsupported'};
+    const unverifiedIsolation = {state: 'unsupported', reason: 'child_isolation_unverified'};
+    const registrations = {
+      claude: {state: 'unsupported', reason: 'unknown'},
+      codex: unsupportedClient,
+      grok: unverifiedIsolation,
+    };
+    writeMcpConfig(userHome, {schema: 1, enabled: true, registrations});
+    assert.deepEqual((await status()).registrations, {claude, codex: unsupportedClient, grok: unverifiedIsolation});
+  });
+
+  await t.test('unknown platform keys are ignored in both configs', async () => {
+    const registrations = {claude, codex, unknown: {state: 'registered'}};
+    writeMcpConfig(userHome, {schema: 1, enabled: true, registrations});
+    assert.deepEqual((await status()).registrations, {claude, codex});
+    await fs.writeFile(mcpPaths(userHome).configFile, '{');
+    assert.deepEqual((await status()).registrations, {claude});
+  });
+});
 
 function callBody(platform = 'claude') {
   return JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {

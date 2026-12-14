@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {FastMCP, jsonSchemaAdapter} from '../../vendor/fastmcp/fastmcp.mjs';
 import {createActivity} from './activity.mjs';
 import type {ErrorKind} from './activity.mjs';
-import {mcpPaths, readMcpConfig, readToken} from './config.mjs';
+import {PLATFORMS, mcpPaths, readMcpConfig, readToken} from './config.mjs';
 import type {McpConfig} from './config.mjs';
 import {TOOLS, createRuntimeLoader, createToolHandler, toolInputSchema} from './tools.mjs';
 import type {ToolParams} from './tools.mjs';
@@ -17,6 +17,7 @@ import type {ToolParams} from './tools.mjs';
 const HOST = '127.0.0.1';
 const MCP_ENDPOINT = '/mcp';
 const STATUS_ENDPOINT = '/arc/status';
+const REGISTRATION_STATES = new Set(['registered', 'not_registered', 'not_installed', 'unsupported', 'user_entry', 'failed']);
 const LOG_MAX_BYTES = 1048576;
 const silentLogger = {debug() {}, info() {}, warn() {}, error() {}, log() {}};
 
@@ -70,6 +71,25 @@ export function statusPayload({config, startedAt, pid, now, activity}: {
     registrations: config.registrations ?? {},
     activity: activity.snapshot(),
   };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function selectStatusRegistrations(currentValue: unknown, startupValue: unknown) {
+  const current = isRecord(currentValue) ? currentValue : undefined;
+  const startup = isRecord(startupValue) ? startupValue : undefined;
+  const registrations: Record<string, unknown> = {};
+  for (const platform of PLATFORMS) {
+    const entry = current?.[platform];
+    const validEntry = isRecord(entry) && typeof entry.state === 'string' && REGISTRATION_STATES.has(entry.state) &&
+      (entry.state !== 'failed' || (typeof entry.reason === 'string' && entry.reason.length > 0)) &&
+      (entry.state !== 'unsupported' || entry.reason === 'child_isolation_unverified' || entry.reason === 'client_version_unsupported');
+    const registration = validEntry ? entry : startup?.[platform];
+    if (registration !== undefined) registrations[platform] = registration;
+  }
+  return registrations;
 }
 
 function writeLog(logFile: string, now: () => number, event: string) {
@@ -144,10 +164,15 @@ export async function startArcMcpServer({
   let boundPort = port;
   let authDenials = 0;
 
-  server.getApp().get(STATUS_ENDPOINT, () => Response.json(
-    statusPayload({config: {...config, port: boundPort}, startedAt, pid: process.pid, now, activity}),
-    {headers: {'Cache-Control': 'no-store'}},
-  ));
+  server.getApp().get(STATUS_ENDPOINT, () => {
+    const {config: currentConfig} = readMcpConfig(userHome);
+    const enabled = currentConfig?.enabled ?? config.enabled;
+    const registrations = selectStatusRegistrations(currentConfig?.registrations, config.registrations);
+    return Response.json(
+      statusPayload({config: {...config, port: boundPort, enabled, registrations}, startedAt, pid: process.pid, now, activity}),
+      {headers: {'Cache-Control': 'no-store'}},
+    );
+  });
 
   for (const tool of TOOLS) {
     server.addTool<ToolParams>({
