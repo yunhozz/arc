@@ -17,6 +17,8 @@ test('read-role and non-adapter argv equal base 6244a8af golden', async t => {
         expected.splice(mode + 2, 0, '--allowedTools', 'WebFetch,WebSearch');
         assert.deepEqual(buildBridgeArgs(platform, inputs), expected);
       });
+    } else if (platform === 'codex') {
+      assert.deepEqual(buildBridgeArgs(platform, {...inputs, arcMcpRegistered: true}), combinations[key], key);
     } else {
       assert.deepEqual(buildBridgeArgs(platform, inputs), combinations[key], key);
     }
