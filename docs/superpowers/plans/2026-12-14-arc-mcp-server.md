@@ -14,6 +14,8 @@
 
 **Plan 개정 3(2026-12-14):** Orchestrator가 Task 8 파일 목록에 golden fixture 재생성을 추가했습니다(회귀 수정, 제품 결정 아님). 영향 태스크: T8–T11(재등록만, T9–T11 계약 변경 없음).
 
+**Plan 개정 4(2026-12-14):** Orchestrator가 Task 9에 `ui.menu` 확장을 추가했습니다(승인 시안 구현 수단, 제품 결정 아님). 영향 태스크: T9–T11(재등록만, T10·T11 계약 변경 없음).
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -604,6 +606,7 @@ export async function runMcpStep(context, kind, result): Promise<result>   // co
 
 **파일**
 - 수정: `lib/tui/render.mjs`(`cellWidth` :12에 U+25CF, U+25CB, U+25CC, U+26A0를 1칸으로 추가)
+- 수정(개정 4): `lib/tui/interface.mjs`, 필요하면 `lib/tui/render.mjs`의 제목 렌더링. T9 Implementer가 확인한 결과 `ui.menu`는 `info` 행을 항상 선택 행 앞에 두고 제목 스피너를 `busy` 화면에서만 그려, 승인 시안 [A](선택 행 `Server`가 상태 행 위, 제목에 스피너와 `live · 1s`)를 표현할 수 없습니다. `ui.menu`에 선택형 옵션(예: 선택 행 뒤에 `info`를 두는 배치, 갱신마다 계산하는 제목 접미사)을 추가합니다. 기본값은 기존 동작과 같아야 하며 기존 메뉴 화면 출력은 바뀌지 않아야 합니다. 관련 기존 테스트(`tui-interface`가 있으면 포함)를 대상 검사에 넣습니다.
 - 생성: `lib/tui/mcp.mjs`
 - 수정: `lib/tui/app.mjs`(:13 home에 `{id:'mcp',label:'MCP'}`를 Status와 Uninstall 사이에 추가, `info` 첫 행 [D], 선택 시 화면 진입)
 - 생성: `tests/node/tui-mcp.test.mjs`(T-8)
