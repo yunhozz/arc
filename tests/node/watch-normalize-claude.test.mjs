@@ -7,6 +7,59 @@ const fixture = name => fs.readFileSync(new URL(`./fixtures/watch/${name}.jsonl`
 const assistant = (content, state=createClaudeState(), extra={}) => normalizeClaudeLine({type:'assistant',message:{content,...extra}},state);
 const user = (content, state=createClaudeState(), extra={}) => normalizeClaudeLine({type:'user',message:{content},...extra},state);
 const tool = (name,input={}) => assistant([{type:'tool_use',id:'id',name,input}]);
+const arcTool = (name,input) => tool(`mcp__arc__arc_${name}`,input);
+
+test('Claude ARC calls display identifying arguments after ToolSearch', () => {
+  const name = 'mcp__arc__arc_prepare_dispatch';
+  const state = createClaudeState();
+  assert.deepEqual(assistant([
+    {type:'tool_use',id:'search',name:'ToolSearch',input:{query:`select:${name}`}},
+    {type:'tool_use',id:'arc-call',name,input:{platform:'codex',cwd:'/w',workflow:'mcp-server-20261214',
+      input:{role:'arc_implementer',taskId:'T3',brief:'private'}}},
+  ],state), [
+    {kind:'tool',tool:'ToolSearch'},
+    {kind:'tool',tool:'arc',text:'prepare-dispatch · platform codex · workflow mcp-server-20261214 · role arc_implementer · task T3'},
+  ]);
+  assert.deepEqual(user([{type:'tool_result',tool_use_id:'arc-call',content:'private result'}],state), []);
+  assert.deepEqual(user([{type:'tool_result',tool_use_id:'arc-call',is_error:true,content:'private error'}],state), [
+    {kind:'tool_failed',tool:name},
+  ]);
+});
+
+test('ARC handoff names preserve the subcommand and identifier order', () => {
+  assert.deepEqual(arcTool('handoff_record_write', {}), [
+    {kind:'tool',tool:'arc',text:'handoff-record write'},
+  ]);
+  assert.deepEqual(arcTool('handoff_record_save_revision', {input:{expectedRevision:7,name:'handoff',
+    event:'ready',dispatchId:'D1',requestId:'R1'},slug:'demo'}), [
+    {kind:'tool',tool:'arc',text:'handoff-record save-revision · slug demo · request R1 · dispatch D1 · event ready · name handoff · revision 7'},
+  ]);
+});
+
+test('ARC excludes top-level and nested keys outside the display allowlist', () => {
+  assert.deepEqual(arcTool('prepare_dispatch', {cwd:'/w',waitMs:100,role:'wrong-source',
+    input:{brief:'private-brief',content:'private-content',allowedPaths:['/private'],platform:'wrong-source'}}), [
+    {kind:'tool',tool:'arc',text:'prepare-dispatch'},
+  ]);
+});
+
+test('ARC omits non-identifier values and displays integers', () => {
+  assert.deepEqual(arcTool('status', {platform:{name:'codex'},workflow:'a'.repeat(65),slug:1.5,
+    input:{taskId:'a b',expectedRevision:7,event:'end\n',role:true,requestId:'a'.repeat(64)}}), [
+    {kind:'tool',tool:'arc',text:`status · request ${'a'.repeat(64)} · revision 7`},
+  ]);
+});
+
+test('ARC masks token-shaped identifiers before clipping the text to 200 code points', () => {
+  const token = 'sk-abcdefghijklmnopqrst';
+  const args = {platform:token,workflow:'a'.repeat(64),slug:'b'.repeat(64),input:{role:'c'.repeat(64)}};
+  const fullText = claude.arcMcpCallText('arc_status', args);
+  assert.equal(fullText,`arc status · platform *** · workflow ${'a'.repeat(64)} · slug ${'b'.repeat(64)} · role ${'c'.repeat(18)}…`);
+  assert.equal([...fullText].length,200);
+  const [event] = arcTool('status', args);
+  assert.equal(event.tool,'arc');
+  assert.equal(event.text,fullText.slice('arc '.length));
+});
 
 test('Skill call with args is a skill tool event', () => {
  assert.deepEqual(normalizeClaudeLine({type:'assistant',timestamp:'raw',message:{content:[
