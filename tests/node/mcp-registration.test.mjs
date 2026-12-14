@@ -105,6 +105,74 @@ test('gemini render preserves other keys and attempts registration with no minim
   });
 });
 
+for (const [platform, header, source] of [
+  ['codex', 'http_headers', `[mcp_servers.arc]
+url = "${url}"
+enabled = false
+startup_timeout_sec = 45
+http_headers = { Authorization = "Bearer old", "X-Team" = "keep" }
+`],
+  ['grok', 'headers', `[mcp_servers.arc]
+url = "${url}"
+enabled = false
+startup_timeout_sec = 45
+
+[mcp_servers.arc.headers]
+Authorization = "Bearer old"
+"X-Team" = "keep"
+`],
+]) {
+  test(`${platform} re-registration updates only managed values in an owned entry`, async t => {
+    const input = fixture(t, platform);
+    if (platform === 'grok') {
+      input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
+    }
+    const other = '# keep\n[mcp_servers.other]\ncommand = "keep"\n';
+    fs.writeFileSync(input.file, source + '\n' + other);
+    const newUrl = 'http://127.0.0.1:51799/mcp';
+    const update = {...input, url: newUrl};
+    assert.equal((await register(update)).state, 'registered');
+    const updated = fs.readFileSync(input.file);
+    const servers = parseToml(updated).mcp_servers;
+    assert.deepEqual({...servers.arc, [header]: {...servers.arc[header]}}, {
+      url: newUrl, enabled: false, startup_timeout_sec: 45n,
+      [header]: {Authorization: authorization, 'X-Team': 'keep'},
+    });
+    assert.ok(updated.includes(other));
+    assert.equal((await register(update)).state, 'registered');
+    assert.deepEqual(fs.readFileSync(input.file), updated);
+    assert.equal((await unregister(input)).state, 'not_registered');
+    assert.deepEqual(parseToml(fs.readFileSync(input.file)), parseToml(other));
+  });
+}
+
+test('Gemini re-registration updates only managed values in an owned entry', async t => {
+  const input = fixture(t, 'gemini');
+  const other = {theme: 'Dark', mcpServers: {other: {command: 'keep'}}};
+  fs.writeFileSync(input.file, JSON.stringify({
+    ...other,
+    mcpServers: {...other.mcpServers, arc: {
+      httpUrl: url, trust: true, includeTools: ['arc_observe'],
+      headers: {Authorization: 'Bearer old', 'X-Team': 'keep'},
+    }},
+  }));
+  const newUrl = 'http://127.0.0.1:51799/mcp';
+  const update = {...input, url: newUrl};
+  assert.equal((await register(update)).state, 'registered');
+  const updated = fs.readFileSync(input.file);
+  assert.deepEqual(JSON.parse(updated), {
+    ...other,
+    mcpServers: {...other.mcpServers, arc: {
+      httpUrl: newUrl, trust: true, includeTools: ['arc_observe'],
+      headers: {Authorization: authorization, 'X-Team': 'keep'},
+    }},
+  });
+  assert.equal((await register(update)).state, 'registered');
+  assert.deepEqual(fs.readFileSync(input.file), updated);
+  assert.equal((await unregister(input)).state, 'not_registered');
+  assert.deepEqual(JSON.parse(fs.readFileSync(input.file)), other);
+});
+
 test('file registration uses the descriptor format and TOML header key independently of platform ID', async t => {
   const gemini = {...fixture(t, 'gemini'), platform: 'fixture'};
   assert.equal((await register(gemini)).state, 'registered');
@@ -159,13 +227,84 @@ test('unparsable Gemini settings remain untouched', async t => {
   }
 });
 
-test('an unverifiable Codex edit leaves the file untouched', async t => {
+for (const {platform, layout, prefix, arc, header} of [
+  {
+    platform: 'codex',
+    layout: 'root dotted keys',
+    prefix: `description = """
+mcp_servers.arc.enabled = true
+"""
+mcp_servers.arc_other.command = "keep"
+`,
+    arc: 'mcp_servers.arc',
+    header: 'http_headers',
+  },
+  {
+    platform: 'grok',
+    layout: 'dotted keys under mcp_servers',
+    prefix: '[ "mcp_servers" ]\narc_other.command = "keep"\n',
+    arc: "'arc'",
+    header: 'headers',
+  },
+]) {
+  for (const operation of [register, unregister]) {
+    test(`${platform} ${operation.name} handles ${layout}`, async t => {
+      const input = fixture(t, platform);
+      if (platform === 'grok') {
+        input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
+      }
+      const suffix = '[unrelated]\narc.url = "keep"\n';
+      const source = prefix + `${arc} . "url" = "${url}"
+${arc}.enabled = false
+${arc}.${header}.Authorization = "Bearer old"
+${arc}.${header}."X-Team" = "keep"
+${arc}.enabled_tools = [
+  "arc_observe",
+  "arc_wait",
+]
+` + suffix;
+      const newUrl = 'http://127.0.0.1:51799/mcp';
+      fs.writeFileSync(input.file, source);
+      const result = await operation({...input, url: newUrl});
+      const updated = fs.readFileSync(input.file, 'utf8');
+      if (operation === register) {
+        assert.equal(result.state, 'registered', result.reason);
+        const expected = parseToml(prefix + suffix + `[mcp_servers.arc]
+url = "${newUrl}"
+enabled = false
+enabled_tools = ["arc_observe", "arc_wait"]
+${header} = { Authorization = "${authorization}", "X-Team" = "keep" }
+`);
+        assert.deepEqual(parseToml(updated), expected);
+        assert.ok(updated.startsWith(prefix + suffix));
+        assert.match(updated, /^\[mcp_servers\.arc\]$/m);
+      } else {
+        assert.equal(result.state, 'not_registered', result.reason);
+        assert.equal(updated, prefix + suffix);
+      }
+    });
+  }
+}
+
+for (const operation of [register, unregister]) {
+  test(`Codex ${operation.name} rejects an owned entry in a root inline table`, async t => {
+    const input = fixture(t, 'codex');
+    const source = Buffer.from(`"mcp_servers" = { arc = { url = "${url}", enabled = false, http_headers = { Authorization = "${authorization}" } }, other = { command = "keep" } }\n`);
+    fs.writeFileSync(input.file, source);
+    const result = await operation(input);
+    assert.equal(result.state, 'failed');
+    assert.equal(result.reason, 'unsupported_layout');
+    assert.deepEqual(fs.readFileSync(input.file), source);
+  });
+}
+
+test('Codex registration cannot add an entry to a root inline table', async t => {
   const input = fixture(t, 'codex');
   const source = Buffer.from('mcp_servers = { other = { command = "keep" } }\n');
   fs.writeFileSync(input.file, source);
   const result = await register(input);
   assert.equal(result.state, 'failed');
-  assert.equal(result.reason, 'verify_failed');
+  assert.equal(result.reason, 'unsupported_layout');
   assert.deepEqual(fs.readFileSync(input.file), source);
 });
 
