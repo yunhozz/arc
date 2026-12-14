@@ -51,6 +51,8 @@
 - `models.toml` v3에는 `[roles.<role>]` 테이블 여섯 개가 있고, 각각 `model`과 effort 필드 하나를 가집니다. Codex는 `model_reasoning_effort`를, Claude·Gemini·Grok은 `effort`를 씁니다. Orchestrator는 대화 모델을 사용합니다.
 - 유효한 v1/v2 설정은 저장할 때 v3로 변환됩니다. Configure는 패키지에 포함된 후보를 나열합니다. 모델 접근은 계정마다 다릅니다. 카탈로그에 없는 저장된 조합은 계속 표시되며, Apply 전에 다시 선택해야 합니다. 응답 언어 변경은 새 세션에 적용됩니다.
 
+ARC는 로컬 MCP 서버와 설정, 토큰을 `~/.arc/mcp`에 설치합니다. MCP를 켜면 macOS에서는 launchd, Linux에서는 systemd로 사용자 서비스를 시작하고, 설치된 클라이언트 중 지원 대상에 `arc` 서버를 등록합니다. Codex에는 `experimental_use_rmcp_client` 설정이 필요 없습니다. Gemini는 최소 버전이 확인되지 않은 상태에서 등록을 시도합니다. Grok은 `child_isolation_unverified`로 인해 `unsupported` 상태이며 CLI 경로를 사용합니다. `arc` → MCP에서 서비스와 등록 상태를 확인하거나 MCP를 켜고 끌 수 있습니다.
+
 ### 설치, 업데이트, 제거
 
 `npm install --global @yunhozz/arc`를 실행한 뒤 `arc`를 실행하거나, `npx --yes @yunhozz/arc`를 사용하세요. 요구 사항은 [설치](../README-ko.md#설치)를 참고하세요. 관리 기능과 watch는 `--json`을 쓰는 watch를 포함해 대화형 입출력이 필요합니다. `arc --help`, `arc --version`, `arc watch --help`는 터미널 없이도 동작합니다.
@@ -95,7 +97,9 @@ Configure → Apply는 일관된 레거시 Codex 홈 v1 Mixed 설치를 Claude a
 |---|---|
 | 플랫폼 행 | Remove를 확인합니다(기본값 Back). 설치되지 않은 행은 비활성화됩니다. Mixed 참여 플랫폼을 제거하면 먼저 나머지 플랫폼을 standalone으로 복원합니다. 선택한 스킬·프로필·관리 블록은 수정된 ARC 파일을 포함해 제거하고, 다른 스킬·프로필, 네이티브 동시성·대기·워크플로 기록, 선택하지 않은 홈과 사용자 파일은 보존합니다. 소유권이 불분명하면 보존하고 보고합니다 |
 | Everything (incl. CLI) | 검증된 설치/standalone 플랫폼만 대상입니다. 플랫폼 홈을 해석할 수 없으면 거부합니다. 검증된 전역 CLI 제거(npx 포함)는 하네스 제거가 성공해야 진행됩니다. 신원·컨텍스트 확인에 실패하면 하네스 쓰기가 막힙니다. CLI 제거에 실패해도 하네스 제거 성공은 유지됩니다. CLI 제거는 세션을 끝냅니다. 다른 패키지와 npx 캐시는 보존합니다 |
-| CLI만 | `npm uninstall -g @yunhozz/arc`; 하네스는 남습니다 |
+| CLI만 | `npm uninstall -g @yunhozz/arc`는 전역 CLI를 제거합니다. 하네스와 MCP 서비스 및 등록은 남습니다. |
+
+하네스를 제거하려면 `arc` → Uninstall을 사용하세요. 플랫폼 하나를 제거하면 해당 플랫폼에서 ARC가 소유한 MCP 등록을 제거합니다. 마지막 플랫폼을 제거하거나 Everything을 선택하면 사용자 서비스를 중지하고 제거하며, ARC가 소유한 모든 MCP 등록과 `~/.arc/mcp`를 삭제합니다.
 
 ### 상태와 인증
 
@@ -141,6 +145,8 @@ supervisor는 시작했지만 시작 기록에 실패하면 `run-dispatch`나 `r
 ### 실행 지원
 
 Standalone은 Claude, Codex, Gemini, Grok에서 검증되었습니다. Mixed 라우팅에서는 아래 호스트 규칙을 따르고 각 디스패치 결과를 확인하세요.
+
+ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. MCP 호출은 호스트 샌드박스 승인 절차를 거치지 않으므로, CLI 경로에서 `host_sandbox_blocked`로 보류된 작업이 MCP 경로에서는 진행될 수 있습니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다.
 
 N = 네이티브, 모든 역할. B = bridge, 모든 역할. R = bridge, 읽기 역할만. H = 보류. 읽기 역할은 Scouter, Architect, Planner, Reviewer입니다. 쓰기 역할은 Implementer와 Tester입니다.
 
@@ -190,7 +196,7 @@ Orchestrator는 어떤 worktree를 작업 공간으로 쓰는 bridge 디스패�
 | 범위 | Watch는 선택한 Git worktree 하나, 또는 Git 밖에서는 현재 디렉터리를 따라갑니다. 선택기는 위치와 상관없이 연결된 worktree를 나열하고 현재 worktree를 기본 선택합니다. 다른 worktree는 선택 범위 밖입니다. 이벤트는 발생 시점의 세션 작업 디렉터리를 사용합니다. 디스패치는 워크플로 대상이나, 디스패치 산출물에 연결된 범위 내 세션으로 매칭됩니다 |
 | Anchor | marker의 활성 디렉터리가 해석된 등록 홈과 일치해야 합니다. 후보가 하나면 그 저장소를 선택하고, 없으면 레거시 Codex, 여러 개면 `dispatch store ambiguous`(다른 소스는 계속 동작)입니다. 이전 기록은 병합하지 않습니다 |
 | 표시 | 메시지, SKILL·PLUGIN 줄, 디스패치 기록, 파일 변경. USER, AGENT, PROMPT 메시지는 전체가 표시되며, 역할을 알면 메시지 위 줄에 역할 배지가 따로 표시됩니다. EDIT/CREATE/DELETE는 모든 경로를 나열합니다. 경로가 둘 이상이면 `•` 항목으로, 하나면 글머리 기호 없이 표시합니다. 다른 이벤트는 한 줄로 표시합니다. |
-| 숨김 | 도구·명령 출력, 스킬 정의·인자, MCP 인자·결과; 추론은 verbose에서만; 불완전한 비밀 정보 마스킹은 JSON에도 적용됩니다 |
+| 숨김 | 도구·명령 출력, 스킬 정의·인자, MCP 인자·결과를 숨깁니다. ARC 서버 도구 호출은 예외로 명령과 허용 목록에 있는 식별자만 표시합니다. 추론은 verbose에서만 표시합니다. 비밀 정보 마스킹은 JSON에서도 완전하지 않습니다. |
 | 읽기 전용 | 제한된 Git 탐색·나열 외에는 네트워크나 CLI를 쓰지 않으며, 쓰기도 하지 않습니다 |
 | 화면 | TTY에서 Watch는 기본으로 전체 화면으로 열립니다. 위로 스크롤하면 현재 위치를 유지하고 상태 블록 위에 `Jump to bottom (click)`이 표시됩니다. 이 안내를 클릭하거나 End를 누르면 새 이벤트를 다시 따라갑니다. 종료 시 최근 이벤트를 최대 5000개까지 터미널에 다시 출력합니다. `--inline`, `--json`, 비 TTY 출력, `TERM=dumb`에서는 기존 스크롤 출력을 사용합니다. TTY/너비에 맞춰 메시지와 파일 목록을 줄바꿈합니다. TTY에서는 하단 상태 블록에 지켜보는 경로가 표시되고, 턴이 진행 중이면 그 아래 `working…`이 표시됩니다. `working…`은 인터럽트 후 또는 5분 동안 활동이 없으면 사라집니다. JSON v1은 메시지 줄과 절대 경로를 보존합니다. 그 밖의 텍스트는 1000 코드 포인트로 제한됩니다. TTY에서 Watch가 비정상 종료되면 터미널을 복구하며, 번호가 `n`인 신호로 종료되면 종료 코드는 `128+n`입니다. |
 | 키 | 전체 화면에서는 마우스 휠, ↑/↓, PgUp/PgDn, Home, End로 스크롤합니다. Ctrl-L은 TTY에서 화면을 지우며, 전체 화면에서는 보관된 이벤트 기록도 비웁니다. Watch 중 Ctrl-C나 종료 신호는 상태 코드 0으로 종료합니다. |

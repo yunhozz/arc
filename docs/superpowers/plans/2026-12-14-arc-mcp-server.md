@@ -16,6 +16,10 @@
 
 **Plan 개정 4(2026-12-14):** Orchestrator가 Task 9에 `ui.menu` 확장을 추가했습니다(승인 시안 구현 수단, 제품 결정 아님). 영향 태스크: T9–T11(재등록만, T10·T11 계약 변경 없음).
 
+**Plan 개정 5(2026-12-14):** Orchestrator가 Task 11에 `lib/policy/placement.mjs` projection 추가를 넣고, 1단계 테스트 기대값을 기존 `git.specialists-deny` 배치와 맞췄습니다(정책 배치 규칙 준수, 제품 결정 아님). 영향 태스크: T11.
+
+**Plan 개정 6(2026-12-14):** Orchestrator가 Task 11에 해시 고정 fixture 2개 갱신과 관련 테스트 2개를 추가했습니다(검사 대상 정합, 제품 결정 아님). 영향 태스크: T11.
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -697,6 +701,8 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
  "controls":{"codex":"prompt","claude":"prompt","gemini":"prompt","grok":"prompt"}}
 ```
 
+- 수정(개정 5): `lib/policy/placement.mjs`. `validatePolicyProjections`는 모든 규칙이 Orchestrator 관리 projection 중 한 곳 이상에 있어야 통과합니다. 기존 `git.specialists-deny`처럼 `mcp.specialists-deny`를 `assignment`와 `handoff` projection에 추가해, Orchestrator가 역할 배정·인계 때 이 금지를 알게 합니다.
+- 재생성(개정 6): `tests/node/fixtures/instruction-contracts.json`(원본·배포용 `role-policy.json` SHA-256 2개), `tests/node/fixtures/installed-layout-golden.json`(설치되는 references·프로필 해시). 바뀐 파일의 해시 항목만 갱신합니다. 대상 검사에 `installed-layout-golden.test.mjs`, `rule-pins.test.mjs`를 추가합니다.
 - 재생성(순서 고정): `npm run update:role-policy`(관리 섹션 대상 전체) → `node scripts/update-runtime-assets.mjs`(`shared/skill/runtime/role-policy.json`) → `node scripts/update-manifest.mjs`
 - 수정: `shared/skill/references/coordination-common.md`
 - :99-103 다음에 `<a id="coordination-runtime-invocation-path"></a>`와 `## Runtime invocation path`를 영어로 추가합니다.
@@ -717,7 +723,7 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
 - 수정: `README.md`, `README-ko.md`(설치 항목, "ARC 관리" 표에 `arc` → MCP, "세션 지켜보기" 한 줄, `npm uninstall -g`만 하지 말고 `arc` → Uninstall로 제거하라는 안내(J43))
 - 수정: `docs/harness-operation.md`, `docs/harness-operation-ko.md`(설치 항목, :193 watch 숨김 표 예외, "실행 지원" 절의 D-Sandbox)
 
-- [ ] **1단계: 실패하는 테스트**(`role-policy.test.mjs`): `mcp.specialists-deny` 규칙이 spec §11 값과 같고, 6개 전문 역할의 관리 섹션에 한 줄이 나타나며, orchestrator 관리 섹션에는 나타나지 않음
+- [ ] **1단계: 실패하는 테스트**(`role-policy.test.mjs`): `mcp.specialists-deny` 규칙이 spec §11 값과 같고, 6개 전문 역할의 관리 섹션에 한 줄이 나타나며, Orchestrator 쪽에는 `git.specialists-deny`와 같은 `assignment`·`handoff` projection에만 나타남(개정 5)
 - [ ] **2단계:** 규칙을 추가하고 재생성 3단계를 순서대로 실행합니다.
 - [ ] **3단계:** 문서를 수정합니다. anchor 링크는 플랫폼 스텁이 가리키는 상대 경로가 실제 anchor와 일치해야 합니다.
 - [ ] **4단계: 검증.** 대상 테스트 `node --test tests/node/role-policy.test.mjs tests/node/runtime-assets.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/agent-fragments.test.mjs tests/node/profile-render.test.mjs tests/node/instruction-layout.test.mjs tests/node/skill-sources.test.mjs`와 검사 `npm run check:role-policy`, `node scripts/update-runtime-assets.mjs --check`, `npm run check:manifest`가 통과해야 합니다.

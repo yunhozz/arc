@@ -57,6 +57,8 @@ Changed scope/workspace/repository/target/candidate needs fresh choice before de
 <a id="choice-lifetime-and-restart-record-2"></a>
 ## Choice lifetime and restart record
 
+Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
+
 In a worktree session, use the ARC runtime command `node <runtime>/cli.mjs handoff-record write --cwd <abs> --slug <slug> --input -` instead of a file tool. Set `<runtime>` to the installed ARC skill runtime directory and send a JSON object with a nonempty `content` string containing the full Markdown record on stdin. Use the existing inline fallback if the command fails. This user-approved ARC runtime command respects `scope.non-escalation` by writing only to `<git-common-dir>/arc/handoff/<slug>.md` and leaving permissions and sandbox settings unchanged.
 
 Unavailable/denied record writes require reason/full inline record in every Implementer brief, without deltas or record-file `unchanged`; inline satisfies accessibility.
@@ -145,7 +147,9 @@ On scope/docs/approval changes inspect `affectedTaskIds`/dependencies, preserve 
 
 See [Cooperative CLI examples](cooperative-cli.md) for the task and plan revision request inputs.
 
-In approved plan mode all mutations pass stdin JSON through `node "$ARC_RUNTIME_ENTRY" <command> --cwd "$ARC_CHECKOUT" --workflow "$ARC_WORKFLOW_ID" --input -`. Resolve `ARC_RUNTIME_ENTRY` as `<target-home>/skills/arc/runtime/cli.mjs` from the actual installer-selected loaded skill, including custom homes, never guessed home/package/checkout/cache entries. Use separate argv for path/checkout/workflow. Safely assign/double-quote shell variables; NEVER interpolate executable paths or `eval`. Query `status` without `--input`.
+Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
+
+In approved plan mode on the CLI path, mutations pass stdin JSON through `node "$ARC_RUNTIME_ENTRY" <command> --cwd "$ARC_CHECKOUT" --workflow "$ARC_WORKFLOW_ID" --input -`. Resolve `ARC_RUNTIME_ENTRY` as `<target-home>/skills/arc/runtime/cli.mjs` from the actual installer-selected loaded skill, including custom homes, never guessed home/package/checkout/cache entries. Use separate argv for path/checkout/workflow. Safely assign/double-quote shell variables; NEVER interpolate executable paths or `eval`. Query `status` without `--input`.
 
 Entry installation/update migrates no common-directory state or approvals. Preserve runtime/hash/target/actor/revision gates; drift holds evidence for current recovery/approval. New workflows prove no historical compliance. An explicit `version-transition` record (below) keeps the same workflow after an update; it renews no document approval and no check. After a runtime update that excludes approved documents from change fingerprints, re-run the Tester check at the current fingerprint for every task whose `task.paths` include approved documents, committed tasks included, before the final review; prefer updating when no workflow is in progress.
 

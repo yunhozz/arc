@@ -208,6 +208,8 @@ Use the commit prepare request ID as `intentId`.
 
 ## Revise an approved plan
 
+Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
+
 This example is a separate timeline. Task `T1` is still uncommitted and needs a fresh Implementer after the revision.
 
 1. Resolve any unresolved commit intent. Commit any accepted task that owns a revised document and falls outside the affected task list, or include it in the list with the required approval. Edit the document after user approval.

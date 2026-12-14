@@ -51,6 +51,8 @@ Install, routing publication, and routing locks reject symlinked platform homes 
 - `models.toml` v3 has six `[roles.<role>]` tables, each with `model` and one effort field. Codex uses `model_reasoning_effort`. Claude, Gemini, and Grok use `effort`. The Orchestrator uses the conversation model.
 - Valid v1/v2 settings convert to v3 on write. Configure lists packaged candidates. Model access varies by account. Saved pairs missing from the catalog stay visible and require reselection before Apply. Response language changes apply to new sessions.
 
+ARC installs its local MCP server, configuration, and token under `~/.arc/mcp`. When MCP is on, ARC starts a user service with launchd on macOS or systemd on Linux and registers server `arc` with supported installed clients. Codex needs no `experimental_use_rmcp_client` setting. ARC attempts Gemini registration with no confirmed minimum version. Grok stays `unsupported` with reason `child_isolation_unverified` and uses the CLI path. Use `arc` → MCP to inspect the service and registration state or turn it on or off.
+
 ### Install, update, remove
 
 Run `npm install --global @yunhozz/arc` then `arc`, or use `npx --yes @yunhozz/arc`. See [Install](../README.md#install) for requirements. Management and watch require interactive input and output, including watch with `--json`. `arc --help`, `arc --version`, and `arc watch --help` work without a terminal.
@@ -95,7 +97,9 @@ Configure → Apply moves a consistent legacy Codex-home v1 Mixed installation t
 |---|---|
 | Platform row | Confirm Remove (default Back); absent rows disabled. Mixed participant first restores others to standalone. Remove selected skill/profiles/managed blocks including edited ARC files; preserve other skills/profiles, native concurrency/wait/workflow records, unselected homes/user files; unclear ownership preserved/reported |
 | Everything (incl. CLI) | Verified install/standalone platforms only; refused when a platform home cannot be resolved. Harness success required before verified global CLI removal, including npx; identity/context failure blocks harness writes; CLI failure preserves harness success; CLI removal ends session; preserve other packages/npx cache |
-| CLI only | `npm uninstall -g @yunhozz/arc`; harness remains |
+| CLI only | `npm uninstall -g @yunhozz/arc` removes the global CLI. The harness, MCP service, and registrations remain. |
+
+Use `arc` → Uninstall to remove the harness. Removing one platform removes its ARC-owned MCP registration. Removing the last platform or choosing Everything stops and removes the user service, removes all ARC-owned MCP registrations, and deletes `~/.arc/mcp`.
 
 ### Status and authentication
 
@@ -141,6 +145,8 @@ If the supervisor started but its start could not be recorded, `run-dispatch` or
 ### Execution support
 
 Standalone is verified for Claude, Codex, Gemini, and Grok. In Mixed routing, use the host rules below and check each dispatch result.
+
+The ARC MCP server runs outside the host CLI sandbox with your user account permissions. Calls through MCP skip the host sandbox approval procedure, so work held as `host_sandbox_blocked` through the CLI may proceed through MCP. Turning on ARC MCP authorizes this execution mode.
 
 N = native, all roles. B = bridge, all roles. R = bridge, read roles only. H = held. Read roles are Scouter, Architect, Planner, and Reviewer. Write roles are Implementer and Tester.
 
@@ -190,7 +196,7 @@ Run `arc watch` in an interactive terminal. Claude and Codex sessions are suppor
 | Scope | Watch follows one selected Git worktree or the current directory outside Git. The picker lists linked worktrees regardless of location and selects the current worktree by default. Other worktrees are outside the selected scope. Events use the session working directory at the time of the event. Dispatches are matched by their workflow target or an in-scope session linked to the dispatch artifact |
 | Anchor | Marker active directory must match resolved registered home; one candidate selects store, none → legacy Codex, multiple → `dispatch store ambiguous` (other sources continue). No old-history merge |
 | Shown | Messages, SKILL and PLUGIN lines, dispatch records, and file changes. USER, AGENT and PROMPT messages are shown in full, with the role badge on its own line above the message when known. EDIT/CREATE/DELETE list all paths. Two or more paths are shown as `•` items, and a single path has no bullet. Other events use one line. |
-| Hidden | Tool/command outputs, skill definitions/args, MCP args/results; reasoning only verbose; incomplete secret masking applies to JSON too |
+| Hidden | Tool and command outputs, skill definitions and arguments, and MCP arguments and results are hidden. Calls to ARC server tools display the command and allowlisted identifiers only. Reasoning appears only in verbose mode. Incomplete secret masking also applies to JSON. |
 | Read-only | No network or CLI except restricted Git discovery/listing; no writes |
 | Display | Watch opens full-screen by default in a TTY. While scrolled up, the view stays in place and `Jump to bottom (click)` appears above the status block. Click it or press End to follow new events again. Watch prints up to the 5000 most recent events back to the terminal on exit. `--inline`, `--json`, non-TTY output, and `TERM=dumb` keep the scrolling output. TTY/width wraps messages and file lists. In a TTY, the bottom status block shows the watched path and shows `working…` below it during a turn, until interrupted or idle for 5 minutes. JSON v1 preserves message lines and absolute paths. Other text is capped at 1000 code points. In a TTY, Watch restores the terminal after abnormal termination and exits with status `128+n` when terminated by signal number `n`. |
 | Keys | In full-screen, scroll with the mouse wheel, ↑/↓, PgUp/PgDn, Home, and End. Ctrl-L clears the screen in a TTY and also clears the retained event history in full-screen. Ctrl-C or a stop signal exits watch with status 0. |

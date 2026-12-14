@@ -82,6 +82,35 @@ test('approval.run-mode is rendered for specialists', () => {
   assert.match(output, /^- \[approval\.run-mode\] /m);
 });
 
+test('MCP calls are denied in each specialist contract and surfaced only in assignment and handoff', () => {
+  const expected = {
+    id: 'mcp.specialists-deny',
+    roles: ['scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer'],
+    effect: 'deny',
+    operations: ['arc-mcp-call'],
+    evidence: ['role-contract'],
+    authority: 'orchestrator',
+    text: 'Specialists MUST NOT call ARC MCP tools (`arc_*` on server `arc`); return runtime needs to Orchestrator.',
+    controls: {codex:'prompt', claude:'prompt', gemini:'prompt', grok:'prompt'},
+  };
+  assert.deepEqual(policy().rules.find(({id}) => id === expected.id), expected);
+  const line = `- [${expected.id}] ${expected.text}`;
+  const orchestratorProjections = ['assignment', 'handoff'];
+  for (const platform of Object.keys(expected.controls)) {
+    const targets = api.POLICY_TARGETS.filter(target => target.platform === platform);
+    assert.deepEqual(targets.filter(target => target.audience !== 'orchestrator').map(target => target.audience), expected.roles);
+    assert.deepEqual(targets.filter(target => orchestratorProjections.includes(target.projection)).map(target => target.projection), orchestratorProjections);
+    for (const target of targets) {
+      const shipped = fs.readFileSync(new URL(target.path, root), 'utf8');
+      const managed = shipped.split('[ARC role policy: contract begin]')[1]?.split('[ARC role policy: contract end]')[0];
+      assert.ok(managed, target.path);
+      const matches = managed.split(/\r?\n/).filter(row => row.startsWith(`- [${expected.id}] `));
+      const shouldInclude = expected.roles.includes(target.audience) || orchestratorProjections.includes(target.projection);
+      assert.deepEqual(matches, shouldInclude ? [line] : [], target.path);
+    }
+  }
+});
+
 // Broken placement validation would silently drop rules or render ambiguous contracts.
 test('policy projections reject unknown duplicate and uncovered rules', () => {
   assert.equal(typeof placement.validatePolicyProjections, 'function');
@@ -104,9 +133,9 @@ test('policy projections reject unknown duplicate and uncovered rules', () => {
 test('orchestrator projections preserve canonical text and order', () => {
   const expected = {
     core: ['scope.non-escalation', 'external.explicit-user-authority', 'approval.run-mode', 'role.orchestrator-boundary'],
-    assignment: ['git.specialists-deny', 'role.scouter-read-only', 'role.architect-draft-only', 'role.planner-draft-only', 'role.implementer-implementation', 'role.tester-verification', 'role.reviewer-independent'],
+    assignment: ['git.specialists-deny', 'mcp.specialists-deny', 'role.scouter-read-only', 'role.architect-draft-only', 'role.planner-draft-only', 'role.implementer-implementation', 'role.tester-verification', 'role.reviewer-independent'],
     planning: ['git.orchestrator-accept-commit', 'approval.run-mode', 'review.significant-no-plan', 'review.significant-plan', 'review.final-plan-recheck', 'planning.plan-revision', 'planning.planner-brief'],
-    handoff: ['git.specialists-deny', 'role.implementer-implementation', 'review.significant-no-plan', 'review.significant-plan', 'review.final-plan-recheck'],
+    handoff: ['git.specialists-deny', 'mcp.specialists-deny', 'role.implementer-implementation', 'review.significant-no-plan', 'review.significant-plan', 'review.final-plan-recheck'],
     preparation: ['scope.non-escalation', 'git.specialists-deny', 'git.orchestrator-accept-commit', 'external.explicit-user-authority', 'planning.plan-revision'],
     verification: ['git.orchestrator-accept-commit', 'review.significant-no-plan', 'review.significant-plan', 'review.final-plan-recheck', 'planning.plan-revision'],
     commit: ['scope.non-escalation', 'git.orchestrator-accept-commit', 'external.explicit-user-authority', 'planning.plan-revision'],
@@ -141,6 +170,7 @@ test('plan-level progress records extend accept-commit and plan-revision text on
   assert.deepEqual(rules.map(({id}) => id), [
     'scope.non-escalation',
     'git.specialists-deny',
+    'mcp.specialists-deny',
     'git.orchestrator-accept-commit',
     'external.explicit-user-authority',
     'approval.run-mode',

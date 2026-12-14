@@ -15,6 +15,8 @@ Run `npm install --global @yunhozz/arc`, then `arc` in an interactive terminal. 
 
 See [platform home requirements](docs/harness-operation.md#what-arc-installs).
 
+ARC installs a local MCP server and registers it with supported installed clients. See [what ARC installs](docs/harness-operation.md#what-arc-installs).
+
 ## How ARC works
 
 | Role | Responsibility |
@@ -64,7 +66,10 @@ contracts](docs/harness-operation.md#workflow-contracts) for entry conditions an
 |---|---|
 | `arc` → Configure | Set role platforms, models, efforts, hosts, Run mode, language, and subagent limits. Select Apply to publish. |
 | `arc` → Status | Check installed platforms, settings, diagnostics, and version. Select Upgrade to update and reapply the current configuration. See [upgrade and downgrade](docs/harness-operation.md#upgrade-and-downgrade) · [legacy migration](docs/harness-operation.md#legacy-migration). |
+| `arc` → MCP | Check service and client registration status, or turn ARC MCP on or off. |
 | `arc` → Uninstall | Confirm removal of one platform or select Everything (incl. CLI). |
+
+Use `arc` → Uninstall to remove the installed harness and clean up the MCP service and its registrations. Running only `npm uninstall -g @yunhozz/arc` removes the global CLI and leaves the harness and MCP installation in place.
 
 ## Models and language
 
@@ -80,6 +85,8 @@ The Orchestrator uses the conversation model. Configure sets each specialist’s
 ## Watch sessions
 
 Run `arc watch` in an interactive terminal. Choose a Git worktree or watch the current directory outside Git, then confirm the platforms. Claude and Codex are supported. Watch shows messages, skill and plugin calls, dispatches, and file changes. Secret masking is incomplete. See [watch controls and limits](docs/harness-operation.md#watch) or run `arc watch --help`.
+
+Watch shows ARC MCP commands and allowlisted identifiers from their arguments.
 
 ## Platform support
 

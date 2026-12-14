@@ -101,6 +101,43 @@ Adjacent `models.toml` is authoritative for role models/effort. Orchestrator use
 
 Briefs identify source/applicability/version or approval/access state for user instructions, discovered workspace instructions, installed references and task inputs. Optional read recovery follows policy only; report first failure and dependent/independent work. Return missing required inputs without inventing authority/interpretation. Full fields follow [handoff](handoff.md#instruction-sources-bounded-read-recovery-visual-evidence-and-resumption).
 
+<a id="coordination-runtime-invocation-path"></a>
+## Runtime invocation path
+
+The Orchestrator chooses the path for each ARC runtime call. Specialists return runtime needs to the Orchestrator under `mcp.specialists-deny`.
+
+1. Use the CLI for `observe` with `waitMs > 0` and for commands in `CLI_ONLY_COMMANDS` (currently none). An `arc_observe` call with a positive integer `input.waitMs` returns `mcp_long_wait_unsupported`. Use the CLI for long waits. A command listed in `CLI_ONLY_COMMANDS` returns `mcp_cli_only_command` over MCP.
+2. Use the CLI when the current host does not expose the ARC tools, for example when registration is absent, MCP is off, or the host is unsupported. Grok child isolation has not been verified, so Grok remains `unsupported` with reason `child_isolation_unverified` and uses the CLI path.
+3. Otherwise, use the tool on server `arc`. If the connection is refused, the server is down, or the tool returns `isError: true`, run the same command once through the CLI. The MCP server errors are `platform_not_configured`, `runtime_unavailable`, `runtime_output_invalid`, `runtime_threw`, and `server_disabled`. A result with `exitCode` and `result` is a runtime decision. If a timeout or disconnect occurs while waiting for a response and execution is uncertain:
+   - For mutations, do not resend the command. Check state with `arc_status` or `arc_routing_status`, using the CLI if that check fails, then follow Stop-and-inspect. Mutations are `init`, `record`, `reconcile`, `prepare`, `result`, `prepare-dispatch`, `run-dispatch`, `observe` with an event, `resume`, `cancel`, `cleanup-dispatches`, `start-host-service`, and both `handoff-record` subcommands.
+   - For read-only commands, retry through the CLI. These are `status`, `routing-status`, and `observe` without an event.
+4. Keep the same task records when switching paths. Both paths use the same installed runtime files and storage.
+
+For `handoff-record`, use MCP first when available. On connection refusal or a server error, use the CLI under rule 3. A result with `fallback: "inline"` on either path invokes the existing [inline procedure](git-recovery-common.md#handoff-record-write-denial). Follow Stop-and-inspect if `save-revision` fails.
+
+On MCP, pass the host `platform` and the absolute `cwd` with each call. In the CLI arguments below, `C` is the absolute working directory, `W` the workflow ID, and `S` the handoff slug. For `--input -`, send the same JSON object as MCP `input` on stdin. `cleanup-dispatches` also accepts empty stdin when no input is supplied. Invoke the CLI with `node "$ARC_RUNTIME_ENTRY"` followed by the listed arguments.
+
+| MCP tool | CLI arguments |
+| --- | --- |
+| `arc_init` | `init --cwd C --workflow W --input -` |
+| `arc_record` | `record --cwd C --workflow W --input -` |
+| `arc_status` | `status --cwd C --workflow W` |
+| `arc_reconcile` | `reconcile --cwd C --workflow W --input -` |
+| `arc_prepare` | `prepare --cwd C --workflow W --input -` |
+| `arc_result` | `result --cwd C --workflow W --input -` |
+| `arc_routing_status` | `routing-status --cwd C [--workflow W] --input -` |
+| `arc_prepare_dispatch` | `prepare-dispatch --cwd C --workflow W --input -` |
+| `arc_run_dispatch` | `run-dispatch --cwd C --workflow W --input -` |
+| `arc_observe` | `observe --cwd C --workflow W --input -` |
+| `arc_resume` | `resume --cwd C --workflow W --input -` |
+| `arc_cancel` | `cancel --cwd C --workflow W --input -` |
+| `arc_cleanup_dispatches` | `cleanup-dispatches --cwd C [--workflow W] --input -` |
+| `arc_start_host_service` | `start-host-service --cwd C --workflow W --input -` |
+| `arc_handoff_record_write` | `handoff-record write --cwd C --slug S --input -` |
+| `arc_handoff_record_save_revision` | `handoff-record save-revision --cwd C --slug S --input -` |
+
+The server runs outside the host CLI sandbox with the user's account permissions. MCP calls do not go through the host sandbox approval procedure, so work held as `host_sandbox_blocked` on the CLI path may proceed over MCP. Enabling ARC MCP authorizes this execution mode. The same ARC role and operation approvals apply to both paths.
+
 <a id="coordination-composite-platform-role-dispatch"></a>
 ## Composite Platform Role Dispatch
 

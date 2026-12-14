@@ -15,6 +15,8 @@ ARC는 Claude Code, Codex, Gemini CLI, Grok CLI에서 전문 역할 배정, 인�
 
 [플랫폼 홈 요구 사항](docs/harness-operation-ko.md#arc가-설치하는-항목)을 참고하세요.
 
+ARC는 로컬 MCP 서버를 설치하고, 설치된 클라이언트 중 지원 대상에 등록합니다. 자세한 내용은 [ARC가 설치하는 항목](docs/harness-operation-ko.md#arc가-설치하는-항목)을 참고하세요.
+
 ## ARC 작동 방식
 
 | 역할 | 책임 |
@@ -62,7 +64,10 @@ ARC는 Claude Code, Codex, Gemini CLI, Grok CLI에서 전문 역할 배정, 인�
 |---|---|
 | `arc` → Configure | 역할별 플랫폼, 모델, effort, 호스트, Run mode, 언어, subagent 한도를 설정합니다. Apply를 선택하면 게시됩니다. |
 | `arc` → Status | 설치된 플랫폼, 설정, 진단, 버전을 확인합니다. Upgrade를 선택하면 업데이트하고 현재 설정을 다시 적용합니다. [업그레이드와 다운그레이드](docs/harness-operation-ko.md#업그레이드와-다운그레이드) · [레거시 마이그레이션](docs/harness-operation-ko.md#레거시-마이그레이션)을 참고하세요. |
+| `arc` → MCP | 서비스와 클라이언트 등록 상태를 확인하거나 ARC MCP를 켜고 끕니다. |
 | `arc` → Uninstall | 플랫폼 하나를 제거하거나 Everything (incl. CLI)을 선택한 뒤 확인합니다. |
+
+설치된 하네스와 MCP 서비스 및 등록을 정리하려면 `arc` → Uninstall을 사용하세요. `npm uninstall -g @yunhozz/arc`만 실행하면 전역 CLI만 제거되며 하네스와 MCP 설치는 남습니다.
 
 ## 모델과 언어
 
@@ -78,6 +83,8 @@ Orchestrator는 대화 모델을 사용합니다. Configure는 각 전문 역할
 ## 세션 지켜보기
 
 대화형 터미널에서 `arc watch`를 실행합니다. Git worktree를 고르거나 Git 밖에서는 현재 디렉터리를 지켜보도록 선택한 뒤 플랫폼을 확인합니다. Claude와 Codex를 지원합니다. Watch는 메시지, 스킬·플러그인 호출, 디스패치, 파일 변경을 보여 줍니다. 비밀 정보 마스킹은 완전하지 않습니다. [watch 조작과 한계](docs/harness-operation-ko.md#watch)를 참고하거나 `arc watch --help`를 실행하세요.
+
+Watch는 ARC MCP 명령과 인자 중 허용 목록에 있는 식별자를 표시합니다.
 
 ## 플랫폼 지원
 
