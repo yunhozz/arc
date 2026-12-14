@@ -28,6 +28,8 @@
 
 **Plan 개정 10(2026-12-14):** S3 실측 결함으로 Task 15를 추가했습니다(제품 결정 아님). 영향 태스크: T15(신규).
 
+**Plan 개정 11(2026-12-15):** 최종 Reviewer 지적 6건(사용자 결정 D-Review, 전부 수정)으로 Task 16–20을 추가했습니다. 영향 태스크: T16–T20(신규).
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -811,6 +813,51 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
 - [ ] 테스트(RED 먼저): 서버 시작 후 config의 등록을 바꾸면 다음 `/arc/status`에 반영되고, config가 깨지면 시작 시점 값으로 응답합니다. 실제 서비스나 사용자 홈은 쓰지 않습니다.
 - [ ] 검증: `node scripts/build-mcp.mjs --check`, `node --test tests/node/mcp-activity.test.mjs tests/node/mcp-auth.test.mjs tests/node/tui-mcp.test.mjs`, `npm run check:manifest`
 - [ ] 커밋: `fix(mcp): 상태 엔드포인트가 현재 등록 상태를 응답`
+
+---
+
+### 최종 Reviewer 수정(개정 11, spec 개정 4 D-Review)
+
+기존 cooperative 워크플로는 T15를 CLI 밖에서 커밋한 뒤 HEAD 불일치로 멈췄습니다. 사용자 결정에 따라 아래 태스크는 역할 분리만 유지합니다. Implementer는 prepare-dispatch로 실행하고, Reviewer가 재확인하며, 커밋은 Orchestrator가 직접 합니다(cooperative 장부 기록 없음). 각 태스크의 Implementer는 관련 테스트와 마지막에 `npm test`를 `ARC_MCP_SYSTEM=off`로 실행해 보고합니다.
+
+### Task 16: launchd Off 지속과 재시작 때 유닛 재로드(Reviewer #1, #4)
+
+**파일:** `lib/installer/mcp-service.mjs`, `lib/management/mcp.mjs`(필요 시), `tests/node/mcp-service.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `MANIFEST.sha256`
+
+- [ ] spec §5.7 개정 4의 명령표대로: 시작은 `launchctl enable` 후 bootstrap, 이미 로드돼 있으면 `kickstart -k`. 재시작은 로드돼 있으면 bootout 후 bootstrap. 중지·해제는 bootout 후 `launchctl disable`. systemd 재시작은 `daemon-reload` 후 `restart`.
+- [ ] 테스트: Off 뒤 plist가 남아도 disable이 기록되는지, 재로그인을 흉내 낸 "이미 로드됨" 상태에서 On이 성공하는지, 재시작이 정의를 다시 읽는 명령 순서인지(주입 실행기).
+- [ ] 커밋: `fix(installer): macOS MCP 끄기 지속과 재시작 시 유닛 재로드`
+
+### Task 17: 런타임 호스트 서비스 경로의 io.env 사용(Reviewer #2)
+
+**파일:** `shared/skill/runtime/{host-service,native-host-service,tool-access,role-supervisor}.mjs`와 대응하는 `lib/runtime/*` 사본(존재하는 경우), 관련 `tests/node/*` 테스트, `MANIFEST.sha256`, 런타임 해시 기준 파일(필요 시 `scripts/update-runtime-assets.mjs`)
+
+- [ ] spec §6.2 개정 4: 런타임 명령 context의 env(MCP 경로는 `io.env`, CLI 경로는 `process.env`)를 Playwright `npm root -g` 탐색, 실행기 env, preflight까지 전달합니다. CLI 경로 동작은 바뀌지 않아야 합니다.
+- [ ] 테스트: 최소 PATH 프로세스 env와 다른 `io.env.PATH`를 주었을 때 npm 탐색이 `io.env.PATH`를 쓰는지.
+- [ ] 커밋: `fix(runtime): 호스트 서비스 경로에 호출별 env 전달`
+
+### Task 18: env 허용 목록에 네트워크·인증 변수 추가(Reviewer #3)
+
+**파일:** `src/mcp/config.mts`, `lib/mcp/config.mjs`(빌드), `tests/node/mcp-env.test.mjs`, `MANIFEST.sha256`
+
+- [ ] spec §5.3 개정 4의 이름·접두사 목록. `ARC_BRIDGE_CHILD`, `ARC_MCP_SYSTEM` 제외. env 값이 상태 응답·로그·TUI·watch에 나오지 않는지 확인합니다.
+- [ ] 커밋: `feat(mcp): 서버 env 허용 목록에 네트워크·인증 변수 추가`
+
+### Task 19: ARC 소유 항목의 사용자 키 보존(Reviewer #5)
+
+**파일:** `lib/installer/mcp-registration.mjs`, `lib/installer/global-config.mjs`, `tests/node/mcp-registration.test.mjs`, `MANIFEST.sha256`
+
+- [ ] spec §5.6 개정 4: Codex·Grok `[mcp_servers.arc]`, Gemini `mcpServers.arc`에서 관리 키만 바꾸고 다른 키·헤더를 보존. 제거는 지금처럼 항목 전체 삭제.
+- [ ] 커밋: `fix(installer): ARC MCP 항목 재등록 시 사용자 키 보존`
+
+### Task 20: 토큰 argv 제외와 설정 파일 권한(Reviewer #6)
+
+**파일:** `lib/installer/mcp-registration.mjs`, `lib/management/mcp.mjs`(실행기가 stdin을 넘겨야 하면), `tests/node/mcp-registration.test.mjs`, `MANIFEST.sha256`
+
+- [ ] Claude 등록을 `claude mcp add-json --scope user arc -` + stdin JSON으로 바꿉니다. 조회·제거·소유 판정은 그대로.
+- [ ] 토큰을 쓰는 Codex·Gemini·Grok 설정 파일이 그룹·기타 읽기 권한을 주면 0600으로 좁힙니다.
+- [ ] 테스트: 실행기 argv 어디에도 토큰이 없음, stdin JSON 내용, 파일 모드 변경.
+- [ ] 커밋: `fix(installer): MCP 토큰을 argv에서 빼고 설정 파일 권한 축소`
 
 ---
 

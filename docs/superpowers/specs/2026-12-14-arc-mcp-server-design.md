@@ -1,7 +1,7 @@
 # ARC MCP 서버 설계
 
 - 작성일: 2026-12-14
-- 상태: 개정 3(2026-12-14). 개정 3은 사용자 결정 D-StatusView(`arc_status` 요약 보기)를 반영. 개정 2(2026-12-14). 개정 1은 사용자 승인. 개정 2는 사용자 결정 D-TS(TypeScript 전환)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영
+- 상태: 개정 4(2026-12-15). 개정 4는 최종 Reviewer 지적 6건에 대한 사용자 결정 D-Review(전부 수정)를 반영. 개정 3(2026-12-14). 개정 3은 사용자 결정 D-StatusView(`arc_status` 요약 보기)를 반영. 개정 2(2026-12-14). 개정 1은 사용자 승인. 개정 2는 사용자 결정 D-TS(TypeScript 전환)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영
 - 기준 소스: `/Users/ma-24-007/Desktop/workspace/arc`, `master`, HEAD `92ef276d`(v0.7.9)
 - 작업 대상: 관리형 worktree `.claude/worktrees/mcp-server`, 브랜치 `feat/mcp-server`
 - 후속 문서: `docs/superpowers/plans/2026-12-14-arc-mcp-server.md`(spec 승인 후 작성)
@@ -202,7 +202,7 @@ Orchestrator는 런타임 호출마다 아래 순서를 따른다.
 - `port`: 기본 51790이고, 사용 중이면 51791–51799를 차례로 시도한다(J40). 모두 사용 중이면 MCP 단계가 `failed`(reason `port_unavailable`)로 끝난다. 이미 기록된 포트는 재설치·업그레이드에서 그대로 쓰고, 그 포트를 다른 프로세스가 쓰고 있을 때만 다시 고른다.
 - `nodePath`: 설치를 실행한 `process.execPath`.
 - `homes`: 설치된 플랫폼만 넣는다. 값은 `resolveTarget(...).home`이다.
-- `env`: 화이트리스트(J41)에 있고 설치 시점에 값이 있는 변수만 넣는다. 화이트리스트는 `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TMPDIR`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`다. 근거: lib/runtime/platform-registry.mjs:56-68, lib/runtime/local-cli.mjs:29.
+- `env`: 화이트리스트(J41)에 있고 설치 시점에 값이 있는 변수만 넣는다. 화이트리스트는 `PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`, `TMPDIR`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`다. 개정 4(D-Review #3)에서 네트워크·인증 변수를 더한다: 이름이 정확히 `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY`(각각 소문자 포함), `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`인 변수와, 이름이 `ANTHROPIC_`, `CLAUDE_CODE_`, `OPENAI_`, `CODEX_`, `GEMINI_`, `GOOGLE_`, `XAI_`, `GROK_`로 시작하는 변수. 값은 설치·업그레이드·On 시점의 스냅샷이며, 바꾸려면 Configure나 On을 다시 실행한다. 이 값에는 API 키가 들어갈 수 있으므로 `config.json`은 0600을 유지하고 상태 응답·로그·TUI에 env 값을 내보내지 않는다. `ARC_BRIDGE_CHILD`와 `ARC_MCP_SYSTEM`은 계속 제외한다. 근거: lib/runtime/platform-registry.mjs:56-68, lib/runtime/local-cli.mjs:29.
 - `registrations.<platform>.state`의 값은 아래 6가지다.
 
 | state | 뜻 |
@@ -225,6 +225,7 @@ Orchestrator는 런타임 호출마다 아래 순서를 따른다.
 - 다음 경우는 401 또는 403으로 거부한다.
   - `Origin` 헤더가 있고 `http://127.0.0.1:<port>`·`http://localhost:<port>`가 아닌 요청
   - `Host`가 `127.0.0.1:<port>`·`localhost:<port>`가 아닌 요청(DNS rebinding 방어)
+- ARC가 토큰을 플랫폼 설정 파일에 쓸 때 그 파일이 그룹·기타 사용자에게 읽기 권한을 주면 소유자 권한만 남긴 0600으로 좁힌다(D-Review #6). 토큰은 어떤 명령의 argv에도 넣지 않는다(§5.6 Claude).
 - 한계: 토큰은 플랫폼 설정 파일에 평문으로 남는다. 같은 사용자 계정의 프로세스는 읽을 수 있으므로 하위 세션 차단 수단이 아니다(J23).
 
 ### 5.5 상태 엔드포인트 `GET /arc/status`(J34, J42)
@@ -271,13 +272,14 @@ URL은 `http://127.0.0.1:<port>/mcp`이고, 헤더는 `Authorization: Bearer <to
 
 | 플랫폼 | 방법 | 등록 내용 | ARC 소유 판정 |
 |---|---|---|---|
-| Claude | `claude mcp add --scope user --transport http arc <URL> --header "Authorization: Bearer <token>"`. 제거는 `claude mcp remove --scope user arc`. 사전 조회는 `claude mcp get arc`. 실행 env는 `config.env`(`CLAUDE_CONFIG_DIR` 반영) | Claude가 관리하는 사용자 범위 설정(S3: `"type":"http"`) | 조회 결과 URL이 `http://127.0.0.1:<5179x>/mcp` 형식이고 `registrations.claude.state`가 `registered`일 때만 ARC 소유 |
+| Claude | 개정 4(D-Review #6): 토큰을 argv에 넣지 않는다. `claude mcp add-json --scope user arc -`로 등록하고 JSON `{"type":"http","url":"<URL>","headers":{"Authorization":"Bearer <token>"}}`은 stdin으로 넘긴다(Claude CLI 2.1.346 `add-json` 도움말: "<json>, or - to read it from stdin"). 개정 3까지의 방식은 `claude mcp add --scope user --transport http arc <URL> --header "Authorization: Bearer <token>"`. 제거는 `claude mcp remove --scope user arc`. 사전 조회는 `claude mcp get arc`. 실행 env는 `config.env`(`CLAUDE_CONFIG_DIR` 반영) | Claude가 관리하는 사용자 범위 설정(S3: `"type":"http"`) | 조회 결과 URL이 `http://127.0.0.1:<5179x>/mcp` 형식이고 `registrations.claude.state`가 `registered`일 때만 ARC 소유 |
 | Codex | `<codexHome>/config.toml` 검증 편집(`renderWaitSettings` 방식, lib/installer/global-config.mjs:26-40) | `[mcp_servers.arc]` `url = "<URL>"`, `http_headers = { Authorization = "Bearer <token>" }` | 표가 없으면 생성. 있으면 `url`이 ARC URL 형식일 때만 소유 |
 | Gemini | `<geminiHome>/settings.json` JSON 검증 편집 | `mcpServers.arc = {"httpUrl": "<URL>", "headers": {"Authorization": "Bearer <token>"}}` | 같은 방식(`httpUrl` 기준) |
 | Grok | D-Grok에 따라 기본은 미등록(`unsupported`). O4에서 자식 차단이 확인된 경우에만 `<grokHome>/config.toml` 검증 편집 | `[mcp_servers.arc]` `url`, `headers = { Authorization = "Bearer <token>" }` | 같은 방식 |
 
 - "ARC URL 형식"은 정규식 `^http://127\.0\.0\.1:5179[0-9]/mcp$`이다.
 - 소유가 아닌 같은 이름 항목이 있으면 건드리지 않고 `user_entry`로 기록한다.
+- ARC 소유 항목을 다시 쓸 때는 ARC가 관리하는 키(Codex·Grok `url`과 헤더 키, Gemini `httpUrl`과 `headers.Authorization`)만 바꾸고 사용자가 추가한 다른 키와 다른 헤더는 보존한다(D-Review #5). 검증은 관리 키의 값과 나머지 키의 보존을 함께 확인한다.
 - 파일을 편집할 때는 편집 결과를 다시 파싱해 의도한 값과 같은지 검증한다. 같지 않으면 쓰지 않고 `failed`(`verify_failed`)로 기록한다.
 - 클라이언트 CLI 버전이 최소 버전보다 낮으면 `unsupported`(`client_version_unsupported`)로 둔다. Claude 1.0.27, Codex 0.46.0이고, Gemini와 Grok은 O1에서 정한다. 버전을 알 수 없으면(CLI 미설치·조회 실패) 등록을 시도하고 결과를 기록한다. Codex에 `experimental_use_rmcp_client`가 필요한지는 O1에서 확인한다.
 - Grok 호스트가 `~/.claude.json` 호환 스캔으로 Claude에 등록된 `arc`를 보는 경우는 허용한다(J25). D-Grok의 "Grok CLI 경로"는 등록을 보장하지 않는다는 뜻이며, CLI 경로는 항상 쓸 수 있다.
@@ -293,9 +295,9 @@ macOS
 
 | 동작 | 명령 |
 |---|---|
-| 시작 | `launchctl bootstrap gui/<uid> <plist>` |
-| 재시작 | `launchctl kickstart -k gui/<uid>/dev.arc.mcp` |
-| 중지·해제 | `launchctl bootout gui/<uid>/dev.arc.mcp` |
+| 시작 | `launchctl enable gui/<uid>/dev.arc.mcp` 후 `launchctl bootstrap gui/<uid> <plist>`. 이미 로드돼 있으면(`launchctl print` 성공) bootstrap 대신 `launchctl kickstart -k` |
+| 재시작 | `launchctl bootout gui/<uid>/dev.arc.mcp`(로드돼 있을 때) 후 `launchctl bootstrap gui/<uid> <plist>`. 다시 쓴 plist(예: 바뀐 nodePath)가 반영되도록 정의를 다시 읽는다(D-Review #4) |
+| 중지·해제 | `launchctl bootout gui/<uid>/dev.arc.mcp` 후 `launchctl disable gui/<uid>/dev.arc.mcp`. plist가 남아도 재로그인·재부팅 때 다시 실행되지 않는다(D-Review #1) |
 
 Linux
 - 파일: `${XDG_CONFIG_HOME:-~/.config}/systemd/user/arc-mcp.service`
@@ -305,7 +307,7 @@ Linux
 | 동작 | 명령 |
 |---|---|
 | 시작 | `systemctl --user daemon-reload` 후 `systemctl --user enable --now arc-mcp.service` |
-| 재시작 | `systemctl --user restart arc-mcp.service` |
+| 재시작 | `systemctl --user daemon-reload` 후 `systemctl --user restart arc-mcp.service`(D-Review #4) |
 | 중지·해제 | `systemctl --user disable --now arc-mcp.service` |
 
 - `systemctl --user`를 쓸 수 없으면(user 세션 없음) MCP 단계는 `failed`(`service_manager_unavailable`)로 끝나고 등록하지 않는다(J44). linger 설정은 ARC가 바꾸지 않는다.
@@ -333,6 +335,7 @@ Linux
 - 모든 명령에 `io.env = {...config.env}`를 넘긴다. 서비스 프로세스의 `process.env`는 바꾸지 않는다.
 - 이를 위해 `runWorkflowCommand`가 `start-host-service` 외의 라우팅 명령에서도 `io.env`를 쓰도록 바꾼다. 기본값은 `process.env`이므로 CLI 동작은 바뀌지 않는다(command.mjs:117).
 - `ARC_BRIDGE_CHILD`는 `config.env`에 넣지 않는다(화이트리스트 밖).
+- MCP 서버 프로세스 안에서 런타임이 실행하는 모든 외부 명령 탐색과 자식 env는 `io.env`를 쓴다. 플랫폼 CLI뿐 아니라 호스트 서비스(Playwright)의 `npm root -g`, 실행기 env, preflight도 포함한다(D-Review #2, O8). CLI 경로에서는 `io.env`가 없으므로 기존처럼 `process.env`를 쓴다.
 
 ### 6.3 동시성(J14)
 
@@ -738,6 +741,7 @@ Turn on MCP
 | D-Sandbox | 호스트 샌드박스 | 차이를 허용하고 켜기 확인·문서에 고지(사용자 "A. 승인.") | 샌드박스 세션은 CLI만(공통 진입점 목적 약화, 호스트가 샌드박스 여부를 항상 알 수 없음) | §6.6, §9.2 [C-on], §11 |
 | D-StatusView | `arc_status` 결과 크기 | 선택 인자 `view`(`summary` 기본, `full`), 요약은 MCP 서버에서 계산(사용자, 2026-12-14) | 그대로 유지(호스트 출력 한도 초과), 런타임 `status`에 요약 추가(CLI 계약 변경) | §5.1, AC-12 |
 | D-TS | 서버 코드 언어 | `src/mcp/*.mts`를 tsc로 컴파일해 `lib/mcp/*.mjs` 생성·커밋, 범위는 서버 모듈만(사용자, 2026-12-14) | `.ts` 직접 실행(Node 22.18 미만과 node_modules 아래에서 실행 불가), MCP 관련 새 코드 전부(JS 모듈 사이에 출력물 혼재, 범위 증가) | §12.0, §13, AC-11 |
+| D-Review | 최종 Reviewer 지적 6건 | 전부 수정(사용자, 2026-12-15): #1 Off 지속(launchd disable), #2 런타임 호스트 서비스 경로의 `io.env`, #3 env 허용 목록에 네트워크·인증 변수 추가, #4 재시작 때 유닛 정의 재로드, #5 ARC 소유 항목의 사용자 키 보존, #6 토큰 argv 제외와 설정 파일 0600. #3과 #6의 구체 방식은 Orchestrator가 정함 | 문서 고지만(#3–#6) | §5.3, §5.4, §5.6, §5.7, §6.2 |
 | D-Fix | spec 단계 정정 | MCP 단계를 lib/management에 둠, 포트 예시 51790, 플랫폼 coordination.md 스텁·role-policy 사본 재생성 추가(사용자 승인) | start summary의 lib/installer 트랜잭션 변경 | §7, §13 |
 
 ### Architect 판단(주요)
