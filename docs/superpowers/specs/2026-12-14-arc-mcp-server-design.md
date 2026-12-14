@@ -1,7 +1,7 @@
 # ARC MCP 서버 설계
 
 - 작성일: 2026-12-14
-- 상태: 개정 2(2026-12-14). 개정 1은 사용자 승인. 개정 2는 사용자 결정 D-TS(TypeScript 전환)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영
+- 상태: 개정 3(2026-12-14). 개정 3은 사용자 결정 D-StatusView(`arc_status` 요약 보기)를 반영. 개정 2(2026-12-14). 개정 1은 사용자 승인. 개정 2는 사용자 결정 D-TS(TypeScript 전환)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영
 - 기준 소스: `/Users/ma-24-007/Desktop/workspace/arc`, `master`, HEAD `92ef276d`(v0.7.9)
 - 작업 대상: 관리형 worktree `.claude/worktrees/mcp-server`, 브랜치 `feat/mcp-server`
 - 후속 문서: `docs/superpowers/plans/2026-12-14-arc-mcp-server.md`(spec 승인 후 작성)
@@ -86,6 +86,25 @@ arc watch ── 세션 기록(Claude JSONL / Codex rollout)의 mcp 호출 → �
 | `arc_handoff_record_save_revision` | `handoff-record save-revision --cwd C --slug S --input -` | - | 필수 | 필수 객체 |
 
 근거: lib/runtime/command.mjs:13-22, 86-90, 99-102.
+
+**`arc_status` 보기(D-StatusView, 개정 3)**
+
+- 배경: S2 실측에서 `arc_status` 결과가 1,551,656자였다. Claude가 도구 출력 한도를 넘는 결과를 파일로 돌려 모델이 grep으로 읽어야 했다. 실제 워크플로 기준 크기의 대부분은 감사·이력 필드다(`state.requests` 약 120만 자, `state.commits`, `state.records`, `state.intents`, `changeFingerprints.transitionSnapshot`·`taskSnapshots`).
+- `arc_status`에만 선택 인자 `view`를 둔다. 값은 `"summary"`(기본) 또는 `"full"`이다. 다른 도구에는 `view`가 없다(`additionalProperties:false` 유지).
+- `view:"full"`이면 지금처럼 CLI `status` 결과를 그대로 돌려준다.
+- `view:"summary"`이면 같은 CLI `status`를 실행한 뒤 MCP 서버가 결과를 줄인다. 런타임은 바꾸지 않는다. `exitCode`는 CLI와 같다. 결과 객체는 다음 키만 갖는다.
+  - 최상위 그대로: `workflowId`, `decision`, `revision`, `ruleIds`, `reason`, `coverage`, `support`, `nextActions`, `requiredEvidence`(있을 때)
+  - `changeFingerprints`: `tasks`와 `final`만
+  - `state`: `mode`, `target`, `targetVersion`, `scopeVersion`, `unresolved`와 다음 축약 목록
+    - `tasks`: 항목마다 `id`, `status`, `dependencies`, `approvalRef`, `approvalVersion`, `documentVersion`, `invalidated`(있을 때)
+    - `intents`: 상태가 `prepared`·`unknown`·`mismatch`인 것만, 항목마다 `requestId`, `taskId`, `operation`, `status`
+    - `checks`: 항목마다 `id`, `taskId`, `status`, `verdict`, `stale`
+    - `findings`: 상태가 `closed`가 아닌 것만, 항목마다 `id`, `taskId`, `checkId`, `status`
+    - `acceptances`: 항목마다 `id`, `taskId`, `stale`
+    - `commits`: 항목마다 `taskId`, `commit`(커밋 SHA 필드가 있으면)
+  - `view: "summary"`와, 생략한 최상위·`state` 키 이름 목록 `omitted`(정렬). 전체가 필요하면 `view:"full"`을 쓰라는 뜻이다.
+- 위 목록의 키가 원본에 없으면 그 키를 쓰지 않는다. 원본 결과가 객체가 아니거나 `state`가 없으면(오류 결과) 줄이지 않고 그대로 돌려준다.
+- 도구 설명(description)에 `view`의 의미와 기본값을 적는다.
 
 **입력 스키마(JSON Schema, 모든 도구 공통 골격)**
 
@@ -692,6 +711,7 @@ Turn on MCP
 - AC-8: 마지막 제거 후 `~/.arc/mcp`, 유닛 파일, ARC 소유 등록이 남지 않는다. 사용자 항목은 남는다(T-7).
 - AC-9: watch가 ARC MCP 호출을 §10 형식으로 표시하고, 제외 키는 표시하지 않는다(T-9).
 - AC-10: §14의 검사 스크립트 5종이 통과한다.
+- AC-12: `arc_status`는 기본 요약 보기에서 위 키만 돌려주고 `view:"full"`이면 CLI 결과와 같다. 이 저장소의 실제 워크플로 상태로 요약 결과 JSON이 100,000자 이하다(D-StatusView).
 - AC-11: 서버 모듈은 `src/mcp/*.mts`에서 tsc로 생성되며 `node scripts/build-mcp.mjs --check`가 통과한다. 토큰 없는 `OPTIONS`, `GET /ping`, `DELETE /mcp` 요청도 401 또는 403으로 거부된다(OJ-2).
 
 ## 16. 결정 기록
@@ -716,6 +736,7 @@ Turn on MCP
 | D-Layout | 배치 | home `MCP` + 전용 화면 + home 상태 줄, [A]–[D] 수정 없음(브라우저 시안 확인) | 전용 화면만(home에서 안 보임), Status 확장(공간 부족, 의미 변경) | §9 |
 | D-Watch | watch | ARC MCP 호출 인자 표시 | 도구 이름만(인자 안 보임) | §10 |
 | D-Sandbox | 호스트 샌드박스 | 차이를 허용하고 켜기 확인·문서에 고지(사용자 "A. 승인.") | 샌드박스 세션은 CLI만(공통 진입점 목적 약화, 호스트가 샌드박스 여부를 항상 알 수 없음) | §6.6, §9.2 [C-on], §11 |
+| D-StatusView | `arc_status` 결과 크기 | 선택 인자 `view`(`summary` 기본, `full`), 요약은 MCP 서버에서 계산(사용자, 2026-12-14) | 그대로 유지(호스트 출력 한도 초과), 런타임 `status`에 요약 추가(CLI 계약 변경) | §5.1, AC-12 |
 | D-TS | 서버 코드 언어 | `src/mcp/*.mts`를 tsc로 컴파일해 `lib/mcp/*.mjs` 생성·커밋, 범위는 서버 모듈만(사용자, 2026-12-14) | `.ts` 직접 실행(Node 22.18 미만과 node_modules 아래에서 실행 불가), MCP 관련 새 코드 전부(JS 모듈 사이에 출력물 혼재, 범위 증가) | §12.0, §13, AC-11 |
 | D-Fix | spec 단계 정정 | MCP 단계를 lib/management에 둠, 포트 예시 51790, 플랫폼 coordination.md 스텁·role-policy 사본 재생성 추가(사용자 승인) | start summary의 lib/installer 트랜잭션 변경 | §7, §13 |
 

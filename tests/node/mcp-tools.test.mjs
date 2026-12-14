@@ -6,6 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import {runWorkflowCommand} from '../../lib/runtime/cli.mjs';
 import {createLease, dispatchDirectory, readLease} from '../../lib/runtime/role-dispatch-store.mjs';
+import {createToken} from '../../lib/mcp/config.mjs';
+import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {
   CLI_ONLY_COMMANDS, TOOLS, createRuntimeLoader, createToolHandler, toolInputSchema,
 } from '../../lib/mcp/tools.mjs';
@@ -69,11 +71,118 @@ test('schemas drop dash properties and require the fields in the tool contract',
       platform: {enum: ['claude', 'codex', 'gemini', 'grok']},
       cwd: {type: 'string', minLength: 1},
       workflow: {type: 'string'},
+      view: {enum: ['summary', 'full']},
     },
   });
+  for (const name of toolNames.filter(name => name !== 'arc_status')) {
+    assert.equal(schema(name).additionalProperties, false, name);
+    assert.equal(Object.hasOwn(schema(name).properties, 'view'), false, name);
+  }
 });
 
-test('each tool matches direct CLI result', async t => {
+test('status summarizes a large runtime result by default and with explicit summary', async () => {
+  const history = 'x'.repeat(1_200_000);
+  const target = {realpath: '/workspace'};
+  const unresolved = [{kind: 'scope-changed'}];
+  const flags = {
+    workflowId: 'w1', decision: 'hold', revision: 5, ruleIds: ['cooperative.unresolved'],
+    reason: 'Unresolved', coverage: 'cooperative', support: {mode: 'cooperative'},
+    nextActions: ['reconcile'], requiredEvidence: ['check'],
+  };
+  const task = {
+    id: 'T1', status: 'held', dependencies: [], approvalRef: 'approved', approvalVersion: 2,
+    documentVersion: 3, invalidated: true,
+  };
+  const intents = ['prepared', 'succeeded', 'unknown', 'failed', 'mismatch'].map(status => ({
+    requestId: status, taskId: 'T1', operation: 'check', status,
+  }));
+  const check = {id: 'c1', taskId: 'T1', status: 'succeeded', verdict: 'proven', stale: false};
+  const finding = {id: 'f1', taskId: 'T1', checkId: 'c1', status: 'open'};
+  const acceptance = {id: 'a1', taskId: 'T1', stale: true};
+  const commit = {taskId: 'T1', commit: 'a'.repeat(40)};
+  const fingerprints = {tasks: {T1: 'sha256:task'}, final: 'sha256:final'};
+  const full = {
+    ...flags, persisted: true, audit: [],
+    changeFingerprints: {...fingerprints, transitionSnapshot: history, taskSnapshots: {T1: history}},
+    state: {
+      mode: 'plan', target, targetVersion: 2, scopeVersion: 3, unresolved,
+      requests: {request: history}, records: [], approvals: [],
+      tasks: [{...task, paths: ['/workspace/file']}, {id: 'T2', status: 'ready', criteria: []}],
+      intents: intents.map(intent => ({...intent, arguments: {history}})),
+      checks: [{...check, descriptor: {history}}],
+      findings: [{...finding, evidence: history}, {...finding, id: 'f2', status: 'closed'}],
+      acceptances: [{...acceptance, evidence: history}],
+      commits: [{...commit, snapshot: history}, {taskId: 'T2', requestId: 'legacy'}],
+    },
+  };
+  const raw = JSON.stringify(full);
+  assert.ok(raw.length > 100_000);
+  const handler = createToolHandler({config, loadRuntime: () => ({
+    runWorkflowCommand(args, {output}) {
+      assert.deepEqual(args, ['status', '--cwd', '/workspace', '--workflow', 'w1']);
+      output.write(raw + '\n');
+      return 3;
+    },
+  })});
+  const response = await handler('arc_status', params);
+  assert.equal(response.isError, false);
+  assert.ok(response.content[0].text.length <= 100_000, 'summary output exceeds 100,000 characters');
+  const expected = {exitCode: 3, result: {
+    ...flags, changeFingerprints: fingerprints, view: 'summary',
+    omitted: ['approvals', 'audit', 'persisted', 'records', 'requests'],
+    state: {
+      mode: 'plan', target, targetVersion: 2, scopeVersion: 3, unresolved,
+      tasks: [task, {id: 'T2', status: 'ready'}],
+      intents: [intents[0], intents[2], intents[4]],
+      checks: [check], findings: [finding], acceptances: [acceptance], commits: [commit, {taskId: 'T2'}],
+    },
+  }};
+  assert.deepEqual(body(response), expected);
+  assert.deepEqual(body(await handler('arc_status', {...params, view: 'summary'})), expected);
+});
+
+test('MCP advertises the status view and rejects view on other tools', async t => {
+  const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-status-'));
+  t.after(() => fs.rm(userHome, {recursive: true, force: true}));
+  const token = createToken();
+  const server = await startArcMcpServer({
+    userHome, token, config: {...config, port: 0, packageVersion: '0.8.0'},
+    loadRuntime: () => ({runWorkflowCommand(args, {output}) { output.write('{"state":{}}\n'); return 0; }}),
+  });
+  try {
+    const request = async (method, params) => {
+      const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+        method: 'POST', headers: {
+          Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params}),
+      });
+      const text = await response.text();
+      return JSON.parse(response.headers.get('content-type').startsWith('text/event-stream')
+        ? text.split('\n').find(line => line.startsWith('data: ')).slice(6) : text);
+    };
+    const call = (name, args) => request('tools/call', {name, arguments: args});
+    const rejected = await call('arc_init', {...params, input: {}, view: 'summary'});
+    assert.equal(rejected.result.isError, true);
+    assert.match(rejected.result.content[0].text, /parameter validation failed: view:/);
+    const invalid = await call('arc_status', {...params, view: 'unknown'});
+    assert.equal(invalid.result.isError, true);
+    assert.match(invalid.result.content[0].text, /parameter validation failed: view:/);
+
+    const list = await request('tools/list');
+    const status = list.result.tools.find(tool => tool.name === 'arc_status');
+    assert.match(status.description, /summary.*default.*full/i);
+    const summary = await call('arc_status', {...params, view: 'summary'});
+    assert.deepEqual(body(summary.result), {exitCode: 0, result: {state: {}, view: 'summary', omitted: []}});
+    const full = await call('arc_status', {...params, view: 'full'});
+    assert.deepEqual(body(full.result), {exitCode: 0, result: {state: {}}});
+  } finally {
+    await server.close();
+  }
+});
+
+test('each tool matches direct CLI result with full status', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_planner: 'codex'}});
   const {cwd, claudeHome, binDir, base, userHome} = f;
   const home = path.join(base, 'mcp-home');
@@ -150,7 +259,7 @@ test('each tool matches direct CLI result', async t => {
       evidence: {kind: 'acceptance-evidence', messageRef: 'task', data: {kind: 'task', task}},
     });
     assert.equal(registration.exitCode, 0, registration.result.ruleIds?.join(', '));
-    const status = await allow('status', workflow);
+    const status = await allow('status', {...workflow, view: 'full'});
     const changeFingerprint = status.changeFingerprints.tasks[taskId];
     assert.match(changeFingerprint, /^sha256:[a-f0-9]{64}$/);
 
@@ -286,12 +395,13 @@ test('runtime output shapes require exactly one JSON object line', async () => {
   }
 });
 
-test('runtime exit 1 is not isError', async t => {
-  const {cwd, handler} = await fixture(t);
+test('status preserves the CLI error result and runtime exit 1 is not isError', async t => {
+  const {cwd, env, handler} = await fixture(t);
   const response = await handler('arc_status', {...params, cwd});
   assert.equal(response.isError, false);
   assert.equal(body(response).exitCode, 1);
   assert.deepEqual(body(response).result.ruleIds, ['cooperative.error']);
+  assert.deepEqual(body(response), await direct(['status', '--cwd', cwd, '--workflow', 'w1'], {env}));
 });
 
 test('cleanup without input sends empty string and status omits io.input', async t => {

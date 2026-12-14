@@ -152,6 +152,7 @@ export async function startArcMcpServer({
   for (const tool of TOOLS) {
     server.addTool<ToolParams>({
       name: tool.name,
+      description: tool.description,
       parameters: jsonSchemaAdapter(toolInputSchema(tool)),
       execute: async params => {
         const response = responseContext.getStore();

@@ -5,10 +5,12 @@ import type {McpConfig, Platform} from './config.mjs';
 
 type ToolField = 'required' | 'optional' | null;
 type ToolFields = Record<'workflow' | 'slug' | 'input', ToolField>;
+type StatusView = 'summary' | 'full';
 
 interface ToolDefinition extends ToolFields {
   readonly name: string;
   readonly args: readonly string[];
+  readonly description?: string;
 }
 
 export interface ToolParams {
@@ -17,6 +19,7 @@ export interface ToolParams {
   workflow?: string;
   slug?: string;
   input?: Record<string, unknown>;
+  view?: StatusView;
 }
 
 interface RuntimeIO {
@@ -47,20 +50,25 @@ interface ToolHandlerOptions {
 }
 
 function defineTool(command: string,
-  {workflow = 'required', slug = null, input = 'required'}: Partial<ToolFields> = {}): ToolDefinition {
+  {workflow = 'required', slug = null, input = 'required', description}:
+    Partial<ToolFields> & {description?: string} = {}): ToolDefinition {
   return Object.freeze({
     name: 'arc_' + command.replaceAll(/[- ]/g, '_'),
     args: Object.freeze(command.split(' ')),
     workflow,
     slug,
     input,
+    ...(description === undefined ? {} : {description}),
   });
 }
 
 export const TOOLS = Object.freeze([
   defineTool('init'),
   defineTool('record'),
-  defineTool('status', {input: null}),
+  defineTool('status', {
+    input: null,
+    description: 'Get workflow status. Use view "summary" (default) for key workflow details or "full" for the complete CLI result.',
+  }),
   defineTool('reconcile'),
   defineTool('prepare'),
   defineTool('result'),
@@ -80,7 +88,7 @@ export const CLI_ONLY_COMMANDS: string[] = [];
 
 const toolsByName = new Map(TOOLS.map(tool => [tool.name, tool]));
 
-type SchemaProperty = {enum: Platform[]} | {type: 'string'; minLength?: number} | {type: 'object'};
+type SchemaProperty = {enum: (Platform | StatusView)[]} | {type: 'string'; minLength?: number} | {type: 'object'};
 
 export function toolInputSchema(tool: ToolDefinition) {
   const required = ['platform', 'cwd'];
@@ -92,6 +100,7 @@ export function toolInputSchema(tool: ToolDefinition) {
     properties[key] = {type: key === 'input' ? 'object' : 'string'};
     if (tool[key] === 'required') required.push(key);
   }
+  if (tool.name === 'arc_status') properties.view = {enum: ['summary', 'full']};
   return {type: 'object' as const, additionalProperties: false, required, properties};
 }
 
@@ -133,7 +142,7 @@ function serverFailure(code: ServerError, message: string) {
   return toolResponse({serverError: {code, message}}, {serverError: code});
 }
 
-function cliResult(exitCode: number, result: object) {
+function cliResult(exitCode: number, result: unknown) {
   return toolResponse({exitCode, result}, {exitCode});
 }
 
@@ -141,15 +150,60 @@ function deny(params: ToolParams, reasonCode: DenyReason, message: string) {
   return cliResult(2, {workflowId: params.workflow ?? null, decision: 'deny', reasonCode, message});
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function readRuntimeResult(output: string) {
   const line = output.replace(/\r?\n$/, '');
   if (/[\r\n]/.test(line)) return null;
   try {
     const result: unknown = JSON.parse(line);
-    return result && typeof result === 'object' && !Array.isArray(result) ? result : null;
+    return isRecord(result) ? result : null;
   } catch {
     return null;
   }
+}
+
+function pick(source: Record<string, unknown>, keys: readonly string[]) {
+  return Object.fromEntries(keys.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]]));
+}
+
+export function summarizeStatus(result: unknown): unknown {
+  if (!isRecord(result) || !Object.hasOwn(result, 'state') || !isRecord(result.state)) return result;
+
+  const source = result.state;
+  const state = pick(source, ['mode', 'target', 'targetVersion', 'scopeVersion', 'unresolved']);
+  const lists = {
+    tasks: ['id', 'status', 'dependencies', 'approvalRef', 'approvalVersion', 'documentVersion', 'invalidated'],
+    intents: ['requestId', 'taskId', 'operation', 'status'],
+    checks: ['id', 'taskId', 'status', 'verdict', 'stale'],
+    findings: ['id', 'taskId', 'checkId', 'status'],
+    acceptances: ['id', 'taskId', 'stale'],
+    commits: ['taskId', 'commit'],
+  };
+  for (const [key, fields] of Object.entries(lists)) {
+    const list = source[key];
+    if (!Object.hasOwn(source, key) || !Array.isArray(list)) continue;
+    let entries = list.filter(isRecord);
+    if (key === 'intents') {
+      entries = entries.filter(({status}) => status === 'prepared' || status === 'unknown' || status === 'mismatch');
+    }
+    if (key === 'findings') entries = entries.filter(entry => entry.status !== 'closed');
+    state[key] = entries.map(entry => pick(entry, fields));
+  }
+
+  const summary: Record<string, unknown> = {...pick(result, [
+    'workflowId', 'decision', 'revision', 'ruleIds', 'reason', 'coverage', 'support', 'nextActions', 'requiredEvidence',
+  ]), state};
+  if (Object.hasOwn(result, 'changeFingerprints') && isRecord(result.changeFingerprints)) {
+    summary.changeFingerprints = pick(result.changeFingerprints, ['tasks', 'final']);
+  }
+  const omitted = new Set([
+    ...Object.keys(result).filter(key => !Object.hasOwn(summary, key)),
+    ...Object.keys(source).filter(key => !Object.hasOwn(state, key)),
+  ]);
+  return {...summary, view: 'summary', omitted: [...omitted].sort()};
 }
 
 export function createToolHandler({config, loadRuntime, onCall = null, cliOnly = CLI_ONLY_COMMANDS}: ToolHandlerOptions) {
@@ -186,7 +240,7 @@ export function createToolHandler({config, loadRuntime, onCall = null, cliOnly =
     }
 
     const result = readRuntimeResult(output);
-    return result ? cliResult(exitCode, result)
+    return result ? cliResult(exitCode, toolName === 'arc_status' && params.view !== 'full' ? summarizeStatus(result) : result)
       : serverFailure('runtime_output_invalid', 'Expected one JSON object line from the ARC runtime.');
   }
 

@@ -20,6 +20,8 @@
 
 **Plan 개정 6(2026-12-14):** Orchestrator가 Task 11에 해시 고정 fixture 2개 갱신과 관련 테스트 2개를 추가했습니다(검사 대상 정합, 제품 결정 아님). 영향 태스크: T11.
 
+**Plan 개정 7(2026-12-14):** 사용자 결정 D-StatusView(`arc_status` 요약 옵션 추가)에 따라 Task 12를 추가했습니다. 기본값을 요약으로 둔 것은 호스트 출력 한도 문제를 실제로 해결하기 위한 Orchestrator 판단이며 최종 보고에서 사용자에게 알립니다. 영향 태스크: T12(신규).
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -737,6 +739,28 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
 이들이 실제로 고정하는지는 Scouter L3로 확인합니다.
 
 **수용 기준:** AC-3(문서 규칙)을 충족하고, 검사 3종이 통과합니다.
+
+---
+
+### Task 12: `arc_status` 요약 보기(D-StatusView, 개정 7)
+
+**선행:** Task 11
+
+**파일**
+- 수정: `src/mcp/tools.mts`(`arc_status` 입력 스키마에 선택 `view`, 요약 변환 함수, 도구 설명)
+- 재생성(빌드 출력): `lib/mcp/tools.mjs`(필요하면 `lib/mcp/server.mjs`)
+- 필요하면 수정: `src/mcp/server.mts`
+- 테스트: `tests/node/mcp-tools.test.mjs`
+- 재생성: `MANIFEST.sha256`
+
+**인터페이스:** `export function summarizeStatus(result: unknown): unknown`을 `tools.mts`에 둡니다. 규칙은 spec §5.1 "`arc_status` 보기"를 그대로 따릅니다.
+
+- [ ] **1단계: 실패하는 테스트**: 기본(`view` 없음)이 요약, `view:"summary"` 같음, `view:"full"`은 직접 CLI 결과와 같음, 요약 키 집합이 spec과 같음, 비종결 intents·미종결 findings만 남음, `omitted` 정렬, 오류 결과는 그대로, 다른 도구에 `view`를 주면 입력 오류, 실제 크기 검사(테스트용 큰 상태를 만들어 요약 JSON이 100,000자 이하).
+- [ ] **2단계:** FAIL 확인, **3단계:** 구현, `node scripts/build-mcp.mjs`, `node scripts/update-manifest.mjs`
+- [ ] **4단계: 검증.** `node --test tests/node/mcp-tools.test.mjs tests/node/mcp-auth.test.mjs tests/node/mcp-build.test.mjs`, `node scripts/build-mcp.mjs --check`, `npm run check:manifest`
+- [ ] **5단계: 수용 후 커밋:** `feat(mcp): arc_status 요약 보기 추가`
+
+**수용 기준:** AC-12(크기 기준은 최종 검증에서 이 저장소 실제 상태로 다시 확인).
 
 ---
 
