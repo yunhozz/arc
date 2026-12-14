@@ -6,7 +6,13 @@ import path from 'node:path';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
 import {arcUrl, createToken, mcpPaths, pickEnv, readMcpConfig, readToken, writeMcpConfig, writeToken} from '../../lib/mcp/config.mjs';
+import {startArcMcpServer} from '../../lib/mcp/server.mjs';
+import {readMcpState} from '../../lib/mcp/status-client.mjs';
 import {createToolHandler, createRuntimeLoader} from '../../lib/mcp/tools.mjs';
+import {mcpHomeLine, mcpScreenRows} from '../../lib/tui/mcp.mjs';
+import {createClaudeState, normalizeClaudeLine} from '../../lib/watch/normalize-claude.mjs';
+import {createCodexState, normalizeCodexLine} from '../../lib/watch/normalize-codex.mjs';
+import {renderJson} from '../../lib/watch/render.mjs';
 import {createRoutingFixture} from './role-fixtures.mjs';
 
 test('config.env reaches runtime via io.env', async t => {
@@ -57,7 +63,83 @@ test('pickEnv whitelist', () => {
     XDG_CONFIG_HOME: '/config', XDG_DATA_HOME: '/data', XDG_STATE_HOME: '/state', XDG_CACHE_HOME: '/cache',
   };
   assert.deepEqual(pickEnv({...allowed, ARC_BRIDGE_CHILD: '1', SECRET: 'secret'}), allowed);
-  assert.deepEqual(pickEnv({PATH: '', HOME: undefined, USER: 'tester'}), {USER: 'tester'});
+  assert.deepEqual(pickEnv({
+    PATH: '', HOME: undefined, USER: 'tester', OPENAI_API_KEY: 42, HTTP_PROXY: false, XAI_API_KEY: null,
+  }), {USER: 'tester'});
+});
+
+test('pickEnv allows the specified network and authentication names', () => {
+  const allowed = {
+    HTTP_PROXY: 'proxy-1', HTTPS_PROXY: 'proxy-2', NO_PROXY: 'localhost', ALL_PROXY: 'proxy-3',
+    http_proxy: 'proxy-4', https_proxy: 'proxy-5', no_proxy: '127.0.0.1', all_proxy: 'proxy-6',
+    NODE_EXTRA_CA_CERTS: '/extra.pem', SSL_CERT_FILE: '/cert.pem', SSL_CERT_DIR: '/certs',
+    ANTHROPIC_API_KEY: 'anthropic-test', ANTHROPIC_AUTH_TOKEN: 'token-test', ANTHROPIC_BASE_URL: 'https://anthropic.test',
+    CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_USE_VERTEX: '1', AWS_REGION: 'us-east-1', AWS_PROFILE: 'test',
+    OPENAI_API_KEY: 'openai-test', OPENAI_BASE_URL: 'https://openai.test', GEMINI_API_KEY: 'gemini-test',
+    GOOGLE_API_KEY: 'google-test', GOOGLE_CLOUD_PROJECT: 'project-test', GOOGLE_CLOUD_LOCATION: 'us-central1',
+    GOOGLE_GENAI_USE_VERTEXAI: 'true', GOOGLE_APPLICATION_CREDENTIALS: '/credentials.json', XAI_API_KEY: 'xai-test',
+  };
+  assert.deepEqual(pickEnv(allowed), allowed);
+});
+
+test('pickEnv excludes host session markers and names outside the whitelist', () => {
+  assert.deepEqual(pickEnv({
+    CODEX_SANDBOX: 'seatbelt', CODEX_SANDBOX_NETWORK_DISABLED: '1', CLAUDE_CODE_ENTRYPOINT: 'cli',
+    CLAUDE_CODE_SSE_PORT: '12345', CLAUDECODE: '1', GEMINI_CLI: '1',
+    ARC_BRIDGE_CHILD: '1', ARC_MCP_SYSTEM: 'off', AWS_SECRET_ACCESS_KEY: 'secret',
+    CODEX_API_KEY: 'codex-test', GROK_API_KEY: 'grok-test', OPENAI_ORG_ID: 'org-test',
+    Https_Proxy: 'mixed-case', HTTPS_PROXY_EXTRA: 'not-exact', SSL_CERT_PATH: '/not-allowed',
+    openai_api_key: 'wrong-case', MY_OPENAI_API_KEY: 'embedded-prefix',
+  }), {});
+});
+
+test('MCP status, server log and TUI rows omit environment values', async t => {
+  const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-env-output-'));
+  const paths = mcpPaths(userHome);
+  const token = createToken();
+  const env = {OPENAI_API_KEY: 'arc-env-output-marker', HTTPS_PROXY: 'http://user:arc-proxy-marker@localhost:3128'};
+  const config = {schema: 1, enabled: true, port: 0, packageVersion: '0.8.0', homes: {claude: userHome}, env};
+  let server;
+  t.after(async () => {
+    try {
+      await server?.close();
+    } finally {
+      await fs.rm(userHome, {recursive: true, force: true});
+    }
+  });
+  server = await startArcMcpServer({userHome, config, token});
+  writeMcpConfig(userHome, {...config, port: server.port});
+  writeToken(userHome, token);
+  const state = await readMcpState({userHome});
+  assert.equal(state.health, 'ok');
+  assert.equal(state.status.server.port, server.port);
+  assert.deepEqual(state.config.env, env);
+  assert.match(mcpHomeLine(state).text, /MCP ● On/);
+  const screen = mcpScreenRows(state).join('\n');
+  assert.match(screen, /Responding/);
+  await server.close();
+  const log = await fs.readFile(paths.logFile, 'utf8');
+  assert.match(log, / started\n.* stopped\n$/);
+  for (const output of [JSON.stringify(state.status), log, mcpHomeLine(state).text, screen]) {
+    assert.doesNotMatch(output, /arc-env-output-marker|arc-proxy-marker/);
+  }
+});
+
+test('watch output omits environment fields from MCP transcript entries', () => {
+  const env = {OPENAI_API_KEY: 'arc-watch-env-marker'};
+  const args = {platform: 'claude', env, input: {env}};
+  const claude = normalizeClaudeLine({type: 'assistant', message: {content: [
+    {type: 'tool_use', id: 'call_arc', name: 'mcp__arc__arc_status', input: args},
+  ]}}, createClaudeState());
+  const codex = normalizeCodexLine({type: 'event_msg', payload: {type: 'item_completed', item: {
+    type: 'McpToolCall', server: 'arc', tool: 'arc_status', arguments: JSON.stringify(args), result: env,
+  }}}, createCodexState());
+  for (const events of [claude, codex]) {
+    assert.equal(events.length, 1);
+    const output = renderJson(events[0]);
+    assert.match(output, /status · platform claude/);
+    assert.doesNotMatch(output, /OPENAI_API_KEY|arc-watch-env-marker/);
+  }
 });
 
 test('config and token round-trip in private directories and files', async t => {
@@ -77,11 +159,13 @@ test('config and token round-trip in private directories and files', async t => 
   assert.equal(readToken(userHome), token);
   const config = {
     schema: 1, enabled: true, packageVersion: '0.8.0', port: 51790, endpoint: '/mcp', statusEndpoint: '/arc/status',
-    nodePath: process.execPath, homes: {claude: '/claude'}, env: {PATH: '/bin'}, registrations: {},
+    nodePath: process.execPath, homes: {claude: '/claude'}, env: {PATH: '/bin', OPENAI_API_KEY: 'arc-private-config-marker'},
+    registrations: {},
     updatedAt: '2026-12-14T00:00:00.000Z',
   };
   writeMcpConfig(userHome, config);
   const initial = await fs.stat(paths.configFile);
+  assert.equal(initial.mode & 0o777, 0o600);
   const disabled = {...config, enabled: false};
   writeMcpConfig(userHome, disabled);
   assert.deepEqual(readMcpConfig(userHome), {config: disabled, problem: null});

@@ -9,6 +9,12 @@ export const ARC_URL_PATTERN = /^http:\/\/127\.0\.0\.1:5179[0-9]\/mcp$/;
 export const ENV_WHITELIST = Object.freeze([
   'PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR',
   'GEMINI_CLI_HOME', 'GROK_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'all_proxy',
+  'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'AWS_REGION', 'AWS_PROFILE',
+  'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT',
+  'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS', 'XAI_API_KEY',
 ]);
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -43,9 +49,9 @@ export function mcpPaths(userHome: string) {
 
 export function pickEnv(env: Record<string, unknown>) {
   const picked: Record<string, string> = {};
-  for (const key of ENV_WHITELIST) {
-    const value = env[key];
-    if (typeof value === 'string' && value.length > 0) picked[key] = value;
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value !== 'string' || value.length === 0) continue;
+    if (ENV_WHITELIST.includes(key)) picked[key] = value;
   }
   return picked;
 }
