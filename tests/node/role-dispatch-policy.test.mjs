@@ -32,6 +32,12 @@ test('final gate release conditions', async t => {
     assert.equal(reason('final_review_dispatch_active').releaseCondition,
       'Finish the listed Implementer or Tester dispatches of this workflow with observe or cancel, then prepare the final Reviewer again.');
   });
+  await t.test('final_review_loop_active', () => {
+    assert.equal(reason('final_review_loop_active').releaseCondition,
+      'The final Reviewer correction loop of this plan workflow has begun. Route final Reviewer findings through Implementer → Reviewer recheck without a mode: final Tester; do not prepare or resume a mode: final Tester in this workflow.');
+    assert.deepEqual(Object.keys(RELEASE_CONDITIONS).filter(code => code.startsWith('final_')),
+      ['final_tester_required', 'final_review_dispatch_active', 'final_review_loop_active', 'final_scope_mismatch']);
+  });
   await t.test('final_scope_mismatch', () => {
     assert.equal(reason('final_scope_mismatch').releaseCondition,
       'Declare the finalScope that matches the workflow: initial for the first mode: final Tester, or its replacement while none has completed; shard for a fresh shard Tester of the approved full regression before any fix; recheck for a fresh recheck after a fix. After a fix, never resume a mode: final Tester; prepare a fresh one with finalScope recheck.');

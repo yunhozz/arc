@@ -826,6 +826,48 @@ test('finalScope AC13 no plan workflow allows every value and records the gate',
   }
 });
 
+async function loopFixture(t, {started = true, implementerGate = planGate} = {}) {
+  const fx = await finalGateFixture(t);
+  await fx.seedLease({dispatchId: 'impl', role: 'arc_implementer', gate: implementerGate, updatedAt: gateTime(-18)});
+  await fx.seedLease({dispatchId: 'basis-final', gate: scopedFinal('initial'), createdAt: gateTime(-16), updatedAt: gateTime(-10)});
+  await fx.seedLease({dispatchId: 'reviewer', role: 'arc_reviewer', route: 'bridge', gate: null, createdAt: gateTime(-9), updatedAt: gateTime(-8),
+    started, state: started ? 'completed' : 'cancelled'});
+  await fx.seedLease({dispatchId: 'fix', role: 'arc_implementer', gate: implementerGate, createdAt: gateTime(-7), updatedAt: gateTime(-2)});
+  return fx;
+}
+
+test('final tester AC4 correction loop holds every finalScope', async t => {
+  const {f} = await loopFixture(t);
+  const before = await leaseCount(f);
+  for (const [scope, expected] of [['initial', ['final_review_loop_active', 'final_scope_mismatch']],
+    ['shard', ['final_review_loop_active', 'final_scope_mismatch']], ['recheck', ['final_review_loop_active']]]) {
+    const result = await prepare(f, finalTester(scope), {now: finalGateNow});
+    assert.equal(result.decision, 'hold', scope);
+    assert.deepEqual(codes(result), expected, scope);
+    assert.equal(result.dispatchId, null);
+    assert.equal(await leaseCount(f), before);
+    assert.ok(result.reasons[0].releaseCondition.endsWith(' Reviewer reviewer started after final Tester basis-final.'), scope);
+  }
+  const task = await prepare(f, request('arc_tester', {mode: 'task'}), {now: finalGateNow});
+  assert.equal(task.decision, 'allow');
+  assert.deepEqual(codes(task), []);
+});
+
+test('final tester AC4 unstarted reviewer or no plan does not hold for the loop', async t => {
+  await t.test('unstarted reviewer', async t => {
+    const {f} = await loopFixture(t, {started: false});
+    const result = await prepare(f, finalTester('recheck'), {now: finalGateNow});
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  });
+  await t.test('no plan workflow', async t => {
+    const {f} = await loopFixture(t, {implementerGate: {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'fixture'}});
+    for (const scope of ['initial', 'shard', 'recheck']) {
+      const result = await prepare(f, finalTester(scope), {now: finalGateNow});
+      assert.equal(result.decision, 'allow', scope);
+    }
+  });
+});
+
 async function secondRepository(f) {
   const cwd = path.join(f.base, 'repo-b');
   await fs.mkdir(cwd);
