@@ -124,7 +124,7 @@ test('legacy dispatch resume holds with reason code', async t => {
 test('AC10 resume keeps tester gate', async t => {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const prepared = await prepareRoleDispatch({
-    context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId(), mode: 'final'},
+    context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId(), mode: 'final', finalScope: 'initial'},
     expectedRevision: f.revision, policy: policyWith(),
   });
   assert.equal(prepared.decision, 'allow');
@@ -141,7 +141,7 @@ test('AC10 resume keeps tester gate', async t => {
   assert.equal((await resume(f, dispatchId, 'second segment', {startSupervisor})).decision, 'allow');
   const resumed = await readLease(f.claudeHome, dispatchId);
   assert.equal(resumed.segment, 1);
-  assert.deepEqual(resumed.gate, {kind: 'tester', mode: 'final'});
+  assert.deepEqual(resumed.gate, {kind: 'tester', mode: 'final', finalScope: 'initial'});
   assert.deepEqual(resumed.gate, completed.gate);
 });
 

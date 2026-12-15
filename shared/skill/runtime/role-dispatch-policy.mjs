@@ -105,6 +105,7 @@ export const RELEASE_CONDITIONS = Object.freeze({
   cooperative_assignment_missing: 'For approved Planned or Architectural documents, run cooperative `init`, record the approval and `prepare` an `assign-agent` intent for this task with the same paths, then prepare the dispatch again.',
   final_tester_required: 'Dispatch a fresh mode: final Tester after the last Implementer finished, let it complete (record the completed event for a native route), then prepare the final Reviewer again.',
   final_review_dispatch_active: 'Finish the listed Implementer or Tester dispatches of this workflow with observe or cancel, then prepare the final Reviewer again.',
+  final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial for the first mode: final Tester, or its replacement while none has completed; shard for a fresh shard Tester of the approved full regression before any fix; recheck for a fresh recheck after a fix. After a fix, never resume a mode: final Tester; prepare a fresh one with finalScope recheck.',
   permission_scope_mismatch: 'Inspect the recorded permission mismatch before dependent work.',
   model_effort_mismatch: 'Inspect the observed model and effort against the requested values.',
   auth_rejected: 'Authenticate the target platform CLI.',

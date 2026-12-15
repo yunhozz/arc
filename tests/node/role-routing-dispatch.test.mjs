@@ -323,9 +323,9 @@ test('AC10 tester mode recorded in lease and result gate', async t => {
   const f = await createRoutingFixture(t);
   await okClis(f);
   for (const mode of ['task', 'final', 'baseline']) {
-    const result = await prepare(f, request('arc_tester', {mode}));
+    const result = await prepare(f, mode === 'final' ? finalTester('initial') : request('arc_tester', {mode}));
     assert.equal(result.decision, 'allow');
-    assert.deepEqual(result.gate, {kind: 'tester', mode});
+    assert.deepEqual(result.gate, mode === 'final' ? scopedFinal('initial') : {kind: 'tester', mode});
     assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).gate, result.gate);
   }
 });
@@ -713,6 +713,118 @@ async function finalGateFixture(t, options) {
   const review = extra => prepare(f, request('arc_reviewer', extra), {now: finalGateNow});
   return {f, seedLease, review};
 }
+
+const finalTester = (finalScope, extra = {}) => request('arc_tester', {mode: 'final', finalScope, ...extra});
+const scopedFinal = finalScope => ({...finalGate, finalScope});
+
+test('finalScope AC1 input rules', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const {mode: _omit, ...noMode} = request('arc_tester', {finalScope: 'initial'});
+  for (const [name, assignment, expected] of [
+    ['final without finalScope', request('arc_tester', {mode: 'final'}), [['finalScope', 'missing', 'initial, shard, recheck']]],
+    ...['full', null, 1, '', 'INITIAL'].map(value => [`final with ${JSON.stringify(value)}`, finalTester(value),
+      [['finalScope', 'invalid_value', 'initial, shard, recheck']]]),
+    ['task with finalScope', request('arc_tester', {mode: 'task', finalScope: 'initial'}), [['finalScope', 'not_allowed', 'arc_tester mode final only']]],
+    ['baseline with finalScope', request('arc_tester', {mode: 'baseline', finalScope: 'shard'}), [['finalScope', 'not_allowed', 'arc_tester mode final only']]],
+    ['reviewer with finalScope', request('arc_reviewer', {finalScope: 'initial'}), [['finalScope', 'not_allowed', 'arc_tester mode final only']]],
+    ['tester without mode', noMode, [['mode', 'missing', 'task, final, baseline']]],
+    ['tester invalid mode', request('arc_tester', {mode: 'full', finalScope: 'initial'}), [['mode', 'invalid_value', 'task, final, baseline']]],
+  ]) {
+    await t.test(name, async () => {
+      const before = await leaseCount(f);
+      const result = await prepare(f, assignment);
+      assert.equal(result.decision, 'deny');
+      assert.deepEqual(codes(result), ['invalid_request']);
+      assert.deepEqual(invalidOf(result), expected);
+      assert.equal(await leaseCount(f), before);
+    });
+  }
+});
+
+test('finalScope AC1 CLI accepts the finalScope key', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const input = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision};
+  const denied = await runCli(f, 'prepare-dispatch', {...input, ...request('arc_tester', {mode: 'task', finalScope: 'initial'})});
+  assert.equal(denied.code, 2);
+  assert.equal(denied.json.decision, 'deny');
+  assert.deepEqual(invalidOf(denied.json), [['finalScope', 'not_allowed', 'arc_tester mode final only']]);
+  const allowed = await runCli(f, 'prepare-dispatch', {...input, ...finalTester('initial')});
+  assert.equal(allowed.code, 0, allowed.stderr);
+  assert.equal(allowed.json.decision, 'allow');
+  assert.deepEqual(allowed.json.gate, scopedFinal('initial'));
+});
+
+test('finalScope AC5-AC9 allowed set in a plan workflow', async t => {
+  const rows = [
+    ['no final', [], {initial: 'allow', shard: 'initial', recheck: 'initial'}],
+    ['initial cancelled before start', [{dispatchId: 'i1', gate: scopedFinal('initial'), state: 'cancelled', started: false, createdAt: gateTime(-17), updatedAt: gateTime(-16)}],
+      {initial: 'allow', shard: 'initial'}],
+    ['initial failed after start', [{dispatchId: 'i1', gate: scopedFinal('initial'), state: 'failed', createdAt: gateTime(-17), updatedAt: gateTime(-12)}],
+      {initial: 'allow', shard: 'allow', recheck: 'initial, shard'}],
+    ['initial running', [{dispatchId: 'i1', gate: scopedFinal('initial'), state: 'running', createdAt: gateTime(-17), updatedAt: gateTime(-5)}],
+      {initial: 'allow', shard: 'allow'}],
+    ['initial completed', [{dispatchId: 'i1', gate: scopedFinal('initial'), createdAt: gateTime(-17), updatedAt: gateTime(-12)}],
+      {initial: 'shard', shard: 'allow', recheck: 'shard'}],
+    ['legacy final completed', [{dispatchId: 'i1', createdAt: gateTime(-17), updatedAt: gateTime(-12)}],
+      {initial: 'shard', shard: 'allow'}],
+    ['incident: fix after completed initial', [{dispatchId: 'i1', gate: scopedFinal('initial'), createdAt: gateTime(-17), updatedAt: gateTime(-12)},
+      {dispatchId: 'fix', ...planImplementer, createdAt: gateTime(-9), updatedAt: gateTime(-5)}],
+      {initial: 'recheck', shard: 'recheck', recheck: 'allow'}],
+    ['second fix after recheck', [{dispatchId: 'i1', gate: scopedFinal('initial'), createdAt: gateTime(-17), updatedAt: gateTime(-12)},
+      {dispatchId: 'fix1', ...planImplementer, createdAt: gateTime(-11), updatedAt: gateTime(-10)},
+      {dispatchId: 'r1', gate: scopedFinal('recheck'), createdAt: gateTime(-9), updatedAt: gateTime(-8)},
+      {dispatchId: 'fix2', ...planImplementer, createdAt: gateTime(-7), updatedAt: gateTime(-6)}],
+      {initial: 'recheck', shard: 'recheck', recheck: 'allow'}],
+    ['failed started initial then fix', [{dispatchId: 'i1', gate: scopedFinal('initial'), state: 'failed', createdAt: gateTime(-17), updatedAt: gateTime(-12)},
+      {dispatchId: 'fix', ...planImplementer, createdAt: gateTime(-9), updatedAt: gateTime(-5)}],
+      {initial: 'recheck', recheck: 'allow'}],
+    ['boundary L equals initial createdAt', [{dispatchId: 'i1', gate: scopedFinal('initial'), state: 'running', createdAt: gateTime(-18), updatedAt: gateTime(-5)}],
+      {initial: 'allow', shard: 'allow', recheck: 'initial, shard'}],
+    ['other workflow final Tester', [{dispatchId: 'o1', workflowId: 'wf-other', gate: scopedFinal('initial'), createdAt: gateTime(-17), updatedAt: gateTime(-12)}],
+      {initial: 'allow', shard: 'initial'}],
+    ['other workflow Implementer', [{dispatchId: 'i1', gate: scopedFinal('initial'), createdAt: gateTime(-17), updatedAt: gateTime(-12)},
+      {dispatchId: 'fix', ...planImplementer, workflowId: 'wf-other', updatedAt: gateTime(-5)}],
+      {shard: 'allow', recheck: 'shard'}],
+  ];
+  for (const [name, seeds, expectations] of rows) {
+    await t.test(name, async t => {
+      const {f, seedLease} = await finalGateFixture(t);
+      await seedLease({dispatchId: 'impl', ...planImplementer, createdAt: gateTime(-30), updatedAt: gateTime(-18)});
+      for (const seed of seeds) await seedLease(seed);
+      for (const [scope, expected] of Object.entries(expectations)) {
+        const before = await leaseCount(f);
+        const result = await prepare(f, finalTester(scope), {now: finalGateNow});
+        if (expected === 'allow') {
+          assert.equal(result.decision, 'allow', `${scope} ${JSON.stringify(result.reasons)}`);
+          assert.deepEqual(result.gate, scopedFinal(scope));
+          assert.deepEqual(Object.keys(result.gate), ['kind', 'mode', 'finalScope']);
+          const lease = await readLease(f.claudeHome, result.dispatchId);
+          assert.deepEqual(lease.gate, result.gate);
+          await writeLease(f.claudeHome, {...lease, state: 'cancelled'});
+        } else {
+          assert.equal(result.decision, 'hold', scope);
+          assert.deepEqual(codes(result), ['final_scope_mismatch'], scope);
+          assert.equal(result.dispatchId, null);
+          assert.ok(result.reasons[0].releaseCondition.endsWith(` Allowed finalScope: ${expected}.`), scope);
+          assert.equal(await leaseCount(f), before);
+        }
+      }
+    });
+  }
+});
+
+test('finalScope AC13 no plan workflow allows every value and records the gate', async t => {
+  const {f, seedLease} = await finalGateFixture(t);
+  await seedLease({dispatchId: 'impl', role: 'arc_implementer', gate: {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'fixture'}, updatedAt: gateTime(-5)});
+  await seedLease({dispatchId: 'i1', gate: scopedFinal('initial'), createdAt: gateTime(-17), updatedAt: gateTime(-12)});
+  for (const scope of ['initial', 'shard', 'recheck']) {
+    const result = await prepare(f, finalTester(scope), {now: finalGateNow});
+    assert.equal(result.decision, 'allow', scope);
+    assert.deepEqual(result.gate, scopedFinal(scope));
+  }
+});
 
 async function secondRepository(f) {
   const cwd = path.join(f.base, 'repo-b');
@@ -1925,7 +2037,7 @@ test('bridge Tester gets the loopback default in task, final and baseline modes'
   await okClis(f);
   for (const mode of ['task', 'final', 'baseline']) {
     await t.test(mode, async () => {
-      const result = await prepare(f, request('arc_tester', {mode}));
+      const result = await prepare(f, request('arc_tester', {mode, ...(mode === 'final' ? {finalScope: 'initial'} : {})}));
       assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
       assert.deepEqual(result.toolAccessDefault, {applied: true, access: DEFAULT_TOOL_ACCESS});
       assert.deepEqual(result.toolAccess, {conditions: []});
