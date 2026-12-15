@@ -1,7 +1,7 @@
 # final Tester 게이트 강화 설계 (Reviewer correction loop 중 final Tester 보류, recheck 범위 강제)
 
 - 작성일: 2026-12-15
-- 상태: 개정 1(T4 구현 중 발견한 테스트 고정 위치 반영, 승인 대기)
+- 상태: 개정 2(최종 Reviewer 지적 M1 반영, 2026-12-15 사용자 승인)
 - 기준 소스: `/Users/ma-24-007/Desktop/workspace/arc/.claude/worktrees/mcp-server`, `feat/mcp-server`, HEAD `a2c2a13a`(대상 파일은 master와 같음)
 - 작업 대상: 현재 checkout(사용자가 직접 선택)
 - workflow: `final-tester-gate-20261215`, 난이도 L6 Architectural
@@ -211,13 +211,15 @@ final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial
 
 > Require `finalScope: initial | shard | recheck` in every final-mode brief and report a missing value as a missing required input. With `finalScope: recheck`, run only the brief's recheck scope: the failures being resolved, the related tests of the files the fix changed and the re-changed files of the fix commits; a recheck brief that cites a full regression command set or a shard manifest is an instruction conflict, so return it to Orchestrator before running any command. With `finalScope: shard`, require `shard: <id> of <n>` and the shard manifest, and return a brief without them to Orchestrator as an instruction conflict.
 
-(2) 다음 문장을
+(2) 다음 기존 문장은 바꾸지 않는다(개정 2. `mode: task`, `mode: baseline`의 동작은 비목표다).
 
 > In task mode, or in baseline mode for a plan-approved capture, DO NOT run a command that is full regression, meaning the project's whole test suite (for example `npm test`) or any command that runs it, even when the brief or a plan step names it; return that command to Orchestrator as an instruction conflict.
 
-다음으로 바꾼다.
+바로 뒤에 다음을 넣는다.
 
-> In task mode, in final mode with `finalScope: recheck`, or in baseline mode for a plan-approved capture, DO NOT run a command that is full regression, meaning the project's whole test suite (for example `npm test`) or any command that runs it, or any command of an approved full regression command set, even when the brief or a plan step names it; return that command to Orchestrator as an instruction conflict.
+> In final mode with `finalScope: recheck`, DO NOT run full regression in that same sense, and DO NOT run any other command of an approved full regression command set except the failing command itself when the failure being resolved cannot be rerun more narrowly by file or test name; return any other such command to Orchestrator as an instruction conflict, even when the brief or a plan step names it.
+
+예외는 실패한 명령 자체에만 적용된다. 프로젝트 전체 테스트 묶음이나 그것을 실행하는 명령은 예외 없이 금지한다.
 
 이 조각은 설치할 때 `lib/prompts/render.mjs` `renderAgentProfile`이 `claude|codex|gemini|grok/agents/arc-tester.*` 템플릿의 `ARC_AGENT_FRAGMENT` marker 자리에 넣는다. 템플릿 파일 자체는 바뀌지 않는다.
 
@@ -302,7 +304,7 @@ final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial
   - 6.1–6.3의 새 문장이 해당 파일에 정확히 들어 있다.
   - `verification-common.md`에 "A fix during final verification adds one fresh final-mode recheck below."가 없다.
   - 네 플랫폼 `handoff-prep.md`가 같은 문장을 가진다.
-- **AC15 (Tester 프로필)**: 네 플랫폼의 렌더링된 Tester 프로필(`renderAgentProfile`)에 7장의 새 문장들이 있고, 바뀌기 전 문장은 없다. rule pin이 이를 고정한다.
+- **AC15 (Tester 프로필)**: 네 플랫폼의 렌더링된 Tester 프로필(`renderAgentProfile`)에 7장의 새 문장들이 있고, task·baseline 금지 문장은 작업 전 원문 그대로다. 개정 1까지의 문장("In task mode, in final mode with `finalScope: recheck`, or in baseline mode"로 시작)은 없다. rule pin과 부재 테스트가 이를 고정한다.
 - **AC16 (산출물 정합)**: `update-runtime-assets --check`, `update-manifest --check`, installed-layout `--diff`가 drift 없이 끝난다.
 
 ## 11. 검증 경로 (관련 테스트와 check script만)
@@ -344,6 +346,8 @@ final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial
 - 런타임은 Tester가 실행하는 명령을 보지 못한다. recheck가 전체 회귀를 돌리지 않는다는 보장은 런타임 분류/선언 검사(5.4–5.6)와 Tester 프로필의 brief 내용 검사(7장)까지다(P2).
   - Orchestrator가 런타임 `gate`와 다른 `finalScope`를 brief에 쓰면 막지 못한다.
   - 수정 전에 `shard`로 선언해 전체 회귀 일부를 다시 돌리는 것도 런타임은 막지 못한다. 이 경우는 Tester의 shard 줄과 manifest 요구, 그리고 규칙 문구로 막는다.
+- `run-dispatch`는 final 판정을 다시 하지 않는다. 수정 전에 `initial`이나 `shard`로 예약(`reserved`)한 final Tester는 수정 뒤에 시작해도 런타임이 막지 않는다.
+- 수정 Implementer가 끝나기 전에는 "수정 있음"으로 보지 않으므로, 그동안은 런타임이 `recheck`만으로 제한하지 않는다.
 - native route의 이어서 하기와 standalone mode에는 런타임 검사가 없다.
 - started 기록이 없는 native Reviewer는 D1 보류를 만들지 않는다. 기존 Reviewer gate와 같은 한계다.
 - 수정 뒤의 blocked shard 후속 Tester는 보류된다(P3). 사용자 선택지는 host 실행, CI 대체, 미검증 처리다.
@@ -450,3 +454,4 @@ final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial
 
 - 개정 0(2026-12-15): 첫 초안. 시작 요약 승인과 P1–P4 답변을 반영했다.
 - 개정 1(2026-12-15): T4 구현 중 확인한 사실 반영(제품 결정 아님). 승인된 삽입 위치가 기존 문장 인접성을 고정하는 `tests/node/test-scope-contract.test.mjs` 기대값 2곳과 `RP-483` pin text를 깨므로, 두 곳을 변경 대상에 추가했다. 문구와 위치는 바꾸지 않는다.
+- 개정 2(2026-12-15): 최종 Reviewer 지적 M1에 대한 사용자 결정(답변 "승인") 반영. 7장 (2)의 금지 문구가 `mode: task`, `mode: baseline`까지 넓어져 태스크 필수 검사를 막을 수 있고, 좁힐 수 없는 실패 명령의 recheck도 막는 문제를 고쳤다. 기존 문장을 되돌리고 recheck 문장을 따로 둔다. AC15를 맞추고, Reviewer가 확인한 런타임 한계 2건을 12장에 추가했다.

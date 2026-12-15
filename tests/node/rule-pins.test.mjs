@@ -75,7 +75,7 @@ test('every rule pin appears in its target text on each platform', () => {
 test('retired final Tester gate sentences are absent on each platform', () => {
   for (const [doc, text] of [
     ['verification', 'A fix during final verification adds one fresh final-mode recheck below.'],
-    ['agent:tester', 'In task mode, or in baseline mode for a plan-approved capture, DO NOT run a command that is full regression'],
+    ['agent:tester', 'In task mode, in final mode with `finalScope: recheck`, or in baseline mode'],
   ]) for (const platform of platforms) assert.equal(ws(targetText(platform, doc)).includes(ws(text)), false, `${doc}/${platform}`);
 });
 

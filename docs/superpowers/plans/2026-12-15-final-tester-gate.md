@@ -21,7 +21,8 @@
 **Spec:** `docs/superpowers/specs/2026-12-15-final-tester-gate-design.md`
 - 개정 0, SHA-256 `fd69b0270f002521711a766d6ab7c82c741b1b898a4978b9314ba432e2aa82c5`
 - 2026-12-15 사용자 승인(사용자 답변 "승인")
-- 개정 1(이 plan 개정 1과 함께 승인 요청)
+- 개정 1(plan 개정 1과 함께 2026-12-15 사용자 승인)
+- 개정 2(plan 개정 4와 함께 2026-12-15 사용자 승인)
 
 **대상:** 현재 checkout. 사용자가 직접 선택했습니다.
 - `/Users/ma-24-007/Desktop/workspace/arc/.claude/worktrees/mcp-server`, `feat/mcp-server`
@@ -32,6 +33,8 @@
 **Plan 개정 2(2026-12-15):** 사용자 결정("이번 plan에 태스크 추가")에 따라 Task 5를 추가했습니다. PR #108의 MCP 작업 T11(`3b2e000e`)이 `claude/skill/references/coordination.md`에 `## Runtime invocation path`를 추가하면서 `tests/test_claude_payload.py`의 기대 섹션 목록을 갱신하지 않아 생긴 기존 실패를 고칩니다. Task 4 수용 때 이 실패는 기존 실패로 분류합니다. 영향 태스크: T5(신규).
 
 **Plan 개정 3(2026-12-15):** final-mode 전체 회귀에서 나온 새 실패 3건을 고치는 Task 6을 추가했습니다(제품 결정 아님). 영향 태스크: T6(신규).
+
+**Plan 개정 4(2026-12-15):** 최종 Reviewer 지적 M1에 대한 사용자 승인에 따라 Task 7을 추가했습니다(spec 개정 2). Task 4의 `RP-1014`와 부재 테스트 지시 중 agent:tester 금지 문장 부분은 Task 7이 대체합니다. 영향 태스크: T7(신규).
 
 **Orchestrator 확인(plan 저장 전):** `build/native`가 있습니다. rule pin 최대 ID는 `RP-1015`입니다. `python3 -B -m unittest tests/test_arc_policy.py`가 이 저장소에서 `OK`로 끝납니다. 네 플랫폼 `handoff-prep.md`의 80행은 바이트 단위로 같습니다.
 
@@ -641,6 +644,33 @@ test('retired final Tester gate sentences are absent on each platform', () => {
 **수용 기준:** `runtime-versions.test.mjs`가 실패 0건입니다.
 
 **final 재확인 범위(`finalScope: recheck`):** 해결한 실패 3건이 있는 `tests/node/runtime-versions.test.mjs`만 실행합니다. 수정 파일이 이 파일 하나라서 관련 테스트와 re-changed files도 같은 파일입니다. 전체 회귀는 다시 실행하지 않습니다.
+
+---
+
+### Task 7: recheck 금지 문장 분리(최종 Reviewer 지적 M1)
+
+**선행:** Task 6. 최종 Reviewer 후속 태스크입니다. Implementer → Reviewer로 확인하고, Tester와 전체 회귀는 다시 실행하지 않습니다.
+
+**파일**
+- 수정: `lib/prompts/agent-fragments.json`(`tester.verification-steps`, spec 개정 2의 7장 (2))
+- 수정: `tests/node/fixtures/rule-pins.json`
+- 수정: `tests/node/rule-pins.test.mjs`(부재 테스트의 agent:tester 항목)
+- 재생성: `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+
+- [ ] **1단계: pin과 부재 테스트(RED).**
+  - `RP-1014`: text를 spec 7장 (2)의 기존 문장(작업 전 `a2c2a13a` 원문)으로 되돌리고, `origin`에서 이 spec 항목을 뺍니다.
+  - 새 pin `RP-1022`(agent:tester, `prohibition`, 네 플랫폼): text는 7장 (2)의 새 recheck 문장, `origin`은 이 spec `(7)`입니다.
+  - 부재 테스트의 agent:tester 항목을 ``In task mode, in final mode with `finalScope: recheck`, or in baseline mode``로 바꿉니다.
+- [ ] **2단계: 실패 확인.** `ARC_MCP_SYSTEM=off node --test tests/node/rule-pins.test.mjs`에서 pin 테스트와 부재 테스트가 실패하는 것을 기록합니다.
+- [ ] **3단계: 문구 반영.** spec 영문을 바이트 단위로 그대로 씁니다. 새 문장은 기존 문장 바로 뒤, "When a baseline-mode brief instead cites" 앞에 둡니다.
+- [ ] **4단계: 재생성.** `node scripts/update-manifest.mjs` 다음에 `node tests/node/fixtures/installed-layout.mjs --write`를 실행합니다.
+- [ ] **5단계: 검증(Implementer).**
+  - `ARC_MCP_SYSTEM=off node --test tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs tests/node/test-scope-contract.test.mjs tests/node/run-mode-contract.test.mjs tests/node/package.test.mjs tests/node/upgrade-harness.test.mjs tests/node/profile-render.test.mjs tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs`
+  - `ARC_MCP_SYSTEM=off python3 -B -m unittest tests/test_harness_contract.py tests/test_claude_payload.py tests/test_arc_policy.py`
+  - `node scripts/update-manifest.mjs --check`, `node tests/node/fixtures/installed-layout.mjs --diff`
+- [ ] **6단계: Reviewer 재확인 후 커밋:** `fix(prompts): Tester recheck 금지 문장을 task·baseline 문장과 분리`
+
+**수용 기준:** 개정된 AC15가 통과하고, 최종 Reviewer가 M1이 해결됐다고 확인합니다.
 
 ---
 

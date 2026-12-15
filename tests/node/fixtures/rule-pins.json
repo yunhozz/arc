@@ -14715,10 +14715,9 @@
         "gemini",
         "grok"
       ],
-      "text": "In task mode, in final mode with `finalScope: recheck`, or in baseline mode for a plan-approved capture, DO NOT run a command that is full regression, meaning the project's whole test suite (for example `npm test`) or any command that runs it, or any command of an approved full regression command set, even when the brief or a plan step names it; return that command to Orchestrator as an instruction conflict.",
+      "text": "In task mode, or in baseline mode for a plan-approved capture, DO NOT run a command that is full regression, meaning the project's whole test suite (for example `npm test`) or any command that runs it, even when the brief or a plan step names it; return that command to Orchestrator as an instruction conflict.",
       "origin": [
-        "docs/superpowers/specs/2026-12-14-review-notes-cleanup-design.md",
-        "docs/superpowers/specs/2026-12-15-final-tester-gate-design.md (7)"
+        "docs/superpowers/specs/2026-12-14-review-notes-cleanup-design.md"
       ]
     },
     {
@@ -14822,6 +14821,21 @@
         "grok"
       ],
       "text": "Require `finalScope: initial | shard | recheck` in every final-mode brief and report a missing value as a missing required input. With `finalScope: recheck`, run only the brief's recheck scope: the failures being resolved, the related tests of the files the fix changed and the re-changed files of the fix commits; a recheck brief that cites a full regression command set or a shard manifest is an instruction conflict, so return it to Orchestrator before running any command. With `finalScope: shard`, require `shard: <id> of <n>` and the shard manifest, and return a brief without them to Orchestrator as an instruction conflict.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-final-tester-gate-design.md (7)"
+      ]
+    },
+    {
+      "id": "RP-1022",
+      "category": "prohibition",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In final mode with `finalScope: recheck`, DO NOT run full regression in that same sense, and DO NOT run any other command of an approved full regression command set except the failing command itself when the failure being resolved cannot be rerun more narrowly by file or test name; return any other such command to Orchestrator as an instruction conflict, even when the brief or a plan step names it.",
       "origin": [
         "docs/superpowers/specs/2026-12-15-final-tester-gate-design.md (7)"
       ]
