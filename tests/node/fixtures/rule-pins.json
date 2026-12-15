@@ -15277,6 +15277,96 @@
       "origin": [
         "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
       ]
+    },
+    {
+      "id": "RP-1052",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On a bridge other than Codex, `curl` (exit 60) and `pip3` (`SSLCertVerificationError`) fail TLS certificate verification for a granted domain while `npm` and `uv` succeed, so treat a command that depends on `curl` or `pip3` as host-only on such a bridge; Node `fetch`, Go and Cargo were not measured there.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-claude-bridge-access-check-design.md (3)"
+      ]
+    },
+    {
+      "id": "RP-1053",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A domain grant also removes secret environment variables (for example names containing `TOKEN` or `API_KEY`; a bridge other than Codex can still show a name such as `CLAUDE_CODE_MESSAGING_TOKEN` on Claude, origin unconfirmed) and denies reads of credential files such as `~/.npmrc`, so a check that needs them is host-only.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-claude-bridge-access-check-design.md (3)"
+      ]
+    },
+    {
+      "id": "RP-1054",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An `allowedPaths` entry that ends with `/` covers every path under that directory and any other entry covers only that exact path, so end a directory entry with `/`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-claude-bridge-access-check-design.md (3)"
+      ]
+    },
+    {
+      "id": "RP-1055",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "ARC checks `allowedPaths` against the Git-visible changes after the run: a bridge does not block a write to an unlisted worktree path, and the dispatch then fails with `permission_violation_observed`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-claude-bridge-access-check-design.md (3)"
+      ]
+    },
+    {
+      "id": "RP-1056",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On a bridge other than Codex, the CLI can refuse `<command>; echo \"exit=$?\"`, `node -e \"...\"` and `cd <dir> && VAR=\"$ARC_SCRATCH_DIR/...\" <command>` while it has run single commands, pipes and `cd <dir> && <command>`, and its shell tool can show `Exit code N` only for a nonzero exit.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-claude-bridge-access-check-design.md (3)"
+      ]
+    },
+    {
+      "id": "RP-1057",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "So for such a bridge the brief lists each command on its own without an appended status `echo` or inline `node -e` code, and tells Tester to read a variable such as `ARC_SCRATCH_DIR` with `printenv` and write its literal value into an environment assignment (its approval was not measured); a refusal of the command as written is still reported, not worked around.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-claude-bridge-access-check-design.md (3)"
+      ]
     }
   ]
 }
