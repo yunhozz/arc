@@ -347,6 +347,8 @@ supervisor는 Git에 보이는 경로, HEAD, 브랜치, ref, bridge 대상 규�
 
 Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 요청합니다.
 
+Orchestrator는 모든 모드에서 bridge Tester를 `prepare-dispatch`하기 전에 `Access check` 목록을 작성합니다. brief의 각 명령과 동작 확인마다 외부 도메인, 브라우저 사용, 쓰는 경로, 호스트 전용 작업을 기록하며, 알 수 없으면 `unknown`으로 씁니다. 기본 부여는 loopback과 툴체인 preset만 포함하므로 이 점검의 증거가 아닙니다. 외부 도메인은 `full`이 아니라 `network: "domains"`와 정확한 이름으로 요청합니다. 브라우저는 `agent-browser`에는 `browser-cdp`, Playwright client에는 `browser-playwright-chromium`으로 요청하며, Tester는 브라우저를 직접 실행하지 않습니다. `--cdp`로 파일 다운로드 저장, 비밀 환경 변수, 프록시를 쓰지 않는 명령처럼 부여로 해결되지 않는 항목은 brief에 호스트 전용으로 적습니다.
+
 #### 플랫폼 기본값
 
 | 대상 | 읽기 역할 | Implementer | Tester |

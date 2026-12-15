@@ -26,7 +26,19 @@ codex-cli 0.177.4의 `codex sandbox`, Node v22.18.0, 저장소 밖 임시 폴더
 | 샌드박스 안에서 Chrome 실행 | exit 134. macOS 크래시 알림이 뜨므로 반복하지 않는다 |
 | 샌드박스 밖 일반 Chrome에 `agent-browser` 0.45.1 `--cdp`로 연결 | `open`, `snapshot`, `screenshot`, `get text`, `close` 성공 |
 
-ARC `browser-cdp` 서비스와 `agent-browser`의 조합은 미검증입니다.
+### 실제 bridge 실측 (2026-12-15, plan의 P1)
+
+ARC 0.8.0, codex-cli 0.177.4, Claude Code 2.1.347, Next 16.5.1, agent-browser 0.45.1입니다.
+
+| 항목 | Codex bridge | Claude bridge |
+|---|---|---|
+| `browser-cdp`와 `agent-browser` | 통과. 파일 다운로드만 미지원 | 같음 |
+| 폰트 도메인 두 개를 허용한 `next build` | Turbopack 통과 | Turbopack 실패, `--webpack` 통과 |
+| 도메인 허용 시 도구별 접속 | curl, npm, pip, uv, Go, Cargo, `git ls-remote`, Node 24.24 `fetch` 통과. Node 22.18 `fetch`, Maven, Gradle wrapper, 직접 TCP 실패 | 미측정. 첫 명령이 승인 요구로 거부됨 |
+| `./gradlew build --offline` | 통과 (CLI로 시작) | 실패 (MCP로 시작, Java를 찾지 못함) |
+| `allowedPaths`의 새 파일과 추적 파일 쓰기 | 통과 | 미측정 |
+
+Java 실패는 bridge 플랫폼이 아니라 시작 경로 때문입니다. MCP 서버는 `ENV_WHITELIST`에 있는 변수만 전달하는데 `JAVA_HOME`이 없습니다. R4로 MCP를 먼저 쓰게 되면 R3의 문제가 더 자주 드러나므로 5-1절에서 고칩니다.
 
 ## 2. 접근
 
@@ -73,10 +85,10 @@ Back
 
 > **Access check before a bridge Tester.** Before every `prepare-dispatch` for an `arc_tester` whose route is `bridge`, in every `mode`, Orchestrator writes an `Access check` list and derives `toolAccess` and `allowedPaths` from it. A default grant is not evidence of this check: it covers loopback and toolchain presets, never an external domain or a browser.
 > 1. List every command and behavior check in the planned brief. For each, read what it actually runs (script definition, configuration, the sources it builds, earlier logs) and record its external domains, browser use, written paths and host-only operations. Write `none` with its basis, or `unknown` when it cannot be determined; NEVER leave an entry out.
-> 2. Domains: request `network: "domains"` with the exact names (1 to 16, no wildcard). For example, a Next.js build that uses `next/font/google` needs `fonts.googleapis.com` and `fonts.gstatic.com`. A domain grant reaches only tools that use the proxy environment variables; the built-in `fetch` of Node v22.18.0 did not, so treat a command that depends on it as host-only. A domain grant also removes secret environment variables (for example names containing `TOKEN` or `API_KEY`) and denies reads of credential files such as `~/.npmrc`, so a check that needs them is host-only. NEVER request `full` to avoid listing domains.
-> 3. Browser: request `browser-cdp` for `agent-browser`, or `browser-playwright-chromium` for a Playwright client. The supervisor starts the browser outside the sandbox and stops it. Tester NEVER launches a browser inside the bridge sandbox, and Orchestrator does not launch one from a shell for it.
+> 2. Domains: request `network: "domains"` with the exact names (1 to 16, no wildcard). For example, a Next.js build that uses `next/font/google` needs `fonts.googleapis.com` and `fonts.gstatic.com`. Also find the accesses a tool makes on its own, such as telemetry, and either disable them in the command (for Next.js, `NEXT_TELEMETRY_DISABLED=1`) or request their domain; a Codex bridge stops the whole command at the first denied domain. A domain grant reaches only tools that use the proxy environment variables. The built-in `fetch` of Node v22.18.0, Maven, the Gradle wrapper download and direct TCP did not connect, so treat a command that depends on one of them as host-only. A domain grant also removes secret environment variables (for example names containing `TOKEN` or `API_KEY`) and denies reads of credential files such as `~/.npmrc`, so a check that needs them is host-only. It denies `~/.gitconfig` too, so set `GIT_CONFIG_GLOBAL=/dev/null` for `git` and for commands that call it. On a Claude bridge, `next build` with `next/font/google` failed on Turbopack with both domains granted but passed with `--webpack`: use `--webpack` when the criterion does not depend on Turbopack, otherwise treat the build as host-only. NEVER request `full` to avoid listing domains.
+> 3. Browser: request `browser-cdp` for `agent-browser`, or `browser-playwright-chromium` for a Playwright client. The supervisor starts the browser outside the sandbox and stops it. Tester NEVER launches a browser inside the bridge sandbox, and Orchestrator does not launch one from a shell for it. `agent-browser` cannot save a file download over `--cdp`, so a download check is host-only.
 > 4. Written paths: use scratch first. A Git-ignored worktree path needs no entry. Put a tracked or non-ignored path that the command changes in `allowedPaths`, and state in the brief that only that command may change it and who restores or removes the result. Redirect a path outside the worktree to scratch through a preset or environment variable; otherwise the command is host-only.
-> 5. Host-only: list the item in the brief as an expected environment constraint. Tester does not attempt one that would launch an app or a browser or change host state. The user choice under **Command execution** in [verification](verification.md#test-scope-and-result-comparison) still applies.
+> 5. Host-only: list the item in the brief as an expected environment constraint. Tester does not attempt one that would launch an app or a browser or change host state. When the bridge CLI refuses a command because it requires approval, Tester reports the exact command and message as an environment constraint and does not work around the refusal. The user choice under **Command execution** in [verification](verification.md#test-scope-and-result-comparison) still applies.
 > 6. An explicit request replaces the default, so pass all six keys and include the preset of each toolchain marker the checks use. If an `allow` returns a `toolAccessSuggestion` the checks need, `cancel` that reserved dispatch and prepare again with a new `requestId` and the whole suggested object.
 > 7. The brief carries the `Access check` list, the granted access and every `toolAccess.conditions` entry. For an `unknown` entry it tells Tester to report the denied host or path.
 > 8. When a report shows a need the list missed, correct the list and offer the user a new bridge Tester with the corrected request for the blocked checks, alongside the existing choices.
@@ -125,6 +137,16 @@ Role routing gate의 "run `routing-status`"는 "run `routing-status` on the path
 
 원인은 지침의 순서와 누락입니다. 서버 `instructions`는 호출이 금지된 역할에도 보여 사용을 권하게 될 수 있습니다. 설치 후에도 CLI로 시작하면 후속 작업으로 검토합니다.
 
+## 5-1. MCP로 시작한 bridge의 개발 도구 경로
+
+`src/mcp/config.mts`의 `ENV_WHITELIST`에 아래 이름을 더합니다. 모두 경로만 담습니다.
+
+- `JAVA_HOME` (실측으로 확인한 누락)
+- 런타임이 호스트 캐시를 찾을 때 읽는 이름(`lib/runtime/tool-access.mjs`의 `TOOL_HOST_PATHS`): `GRADLE_USER_HOME`, `CARGO_HOME`, `NUGET_PACKAGES`, `COREPACK_HOME`, `DENO_DIR`, `POETRY_VIRTUALENVS_PATH`
+- 기본 위치가 아닌 곳에 설치한 도구를 찾는 이름: `RUSTUP_HOME`, `DOTNET_ROOT`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`
+
+이름을 정확히 나열하고 접두사로 넓히지 않습니다. 인증 값이나 옵션을 담는 이름(`JAVA_TOOL_OPTIONS`, `GRADLE_OPTS`, `MAVEN_OPTS`, `*_TOKEN`)은 넣지 않습니다. 값은 기존처럼 설치, 업그레이드, MCP On 시점에 저장되므로, 값을 바꾸면 Configure나 On을 다시 실행해야 합니다.
+
 ## 6. 변경 범위
 
 | 대상 | 구분 | 이유 |
@@ -140,7 +162,10 @@ Role routing gate의 "run `routing-status`"는 "run `routing-status` on the path
 | `tests/node/fixtures/installed-layout-golden.json` | 변경 | 설치 결과 해시. `node tests/node/fixtures/installed-layout.mjs --write`로 재생성 |
 | `MANIFEST.sha256` | 변경 | 기존 스크립트로 재생성 |
 | `lib/runtime/**`, `shared/skill/runtime/**` | 변경 없음 | 강제와 스키마 변경 없음 |
-| `src/mcp/**`, `lib/mcp/**` | 변경 없음 | 5절 |
+| `src/mcp/config.mts`, 생성물 `lib/mcp/config.mjs` | 변경 | 5-1절의 이름 추가 |
+| `tests/node/mcp-env.test.mjs` | 변경 | 추가한 이름과 제외할 이름 검사 |
+| `docs/superpowers/specs/2026-12-14-arc-mcp-server-design.md` | 변경 | `env` 목록과 개정 기록 |
+| 그 밖의 `src/mcp/**`, `lib/mcp/**` | 변경 없음 | 5절 |
 | `lib/prompts/agent-fragments.json` | 변경 없음 | Tester는 brief로 규칙을 받음 |
 | 플랫폼별 `coordination.md` | 변경 없음 | 공통 절을 참조하고 새 제목이 없음 |
 | `planning-common.md`, `handoff-common.md`, `git-recovery-common.md`, `cooperative-cli.md`, `worktree-creation.md` | 변경 없음 | MCP 우선 문구가 이미 있음 |
@@ -159,13 +184,15 @@ Role routing gate의 "run `routing-status`"는 "run `routing-status` on the path
 - **AC9** deferred 도구는 노출된 것으로 보고 먼저 불러오라는 규칙과, 예외는 해당 호출에만 적용된다는 규칙이 있다.
 - **AC10** 긴 대기 `observe`, Grok, 서버 장애 시 CLI 규칙과 mutation 재전송 금지 규칙의 의미가 그대로다.
 - **AC11** gate 기록에 호출 경로와 CLI 사용 이유가 들어간다.
+- **AC12** MCP 서버 설정에 5-1절의 변수가 값이 있을 때 저장되고, 제외 대상 이름은 저장되지 않는다.
 
 ## 8. 검사
 
 - AC1–AC4: `tests/node/tui-mcp.test.mjs`, `tests/node/tui-app.test.mjs`, `tests/node/tui-app-pty.test.mjs`
 - AC5, AC8–AC11: `rule-pins`, `composite-instructions`, `test-scope-contract`, `package-references`, `installed-layout-golden`, `instruction-layout`, `manifest` 테스트와 `SKILL.md` 문구를 읽는 테스트
+- AC12: `tests/node/mcp-env.test.mjs`
 - AC6, AC7: 현재 설치된 런타임으로 확인할 수 있으므로 (a)–(d) 문구를 확정하기 전에 합니다. 저장소 밖 임시 프로젝트를 쓰고, 샌드박스 안에서 Chrome을 실행하지 않습니다. AC6이 실패하면 `agent-browser` 문구를 보류하고 사용자에게 알립니다.
-- 설치 후 확인(완료 기준 아님): 재설치한 새 세션의 첫 `routing-status`가 `arc_routing_status`로 호출되는지 봅니다. 재설치는 사용자 승인이 필요하며, 그전까지 실제 준수 여부는 미검증입니다.
+- 설치 후 확인(완료 기준 아님): 재설치한 새 세션의 첫 `routing-status`가 `arc_routing_status`로 호출되는지 봅니다. MCP로 시작한 bridge Tester에서 `./gradlew build --offline`이 되는지도 봅니다. 재설치는 사용자 승인이 필요하며, 그전까지 실제 준수 여부는 미검증입니다.
 
 ## 9. 결정 목록
 
@@ -175,6 +202,7 @@ Role routing gate의 "run `routing-status`"는 "run `routing-status` on the path
   - 샌드박스 밖 브라우저에 `agent-browser`로 연결
   - `Apply`와 빈 줄 배치
   - MCP가 켜져 있으면 MCP 사용
+  - P1 결과에 따른 (a) 보강과 `JAVA_HOME` 전달 수정 추가
 - **이미 정해진 것**
   - `network.full` 미사용, `domains`·`services`는 Tester 전용, native 기본값 없음
   - 긴 대기, Grok, 서버 장애 시 CLI 유지
@@ -190,12 +218,14 @@ Role routing gate의 "run `routing-status`"는 "run `routing-status` on the path
   - **J9** 호출 경로는 새 필드 대신 `mode`에 기록
   - **J10** MCP 서버 메타데이터는 변경 없음
   - **J11** 실제 세션 확인은 설치 후로 분리
+  - **J12** `JAVA_HOME` 외의 이름은 런타임이 읽는 경로와 도구 설치 위치로 한정
 
 ## 10. 미검증
 
-- Claude bridge에서의 `agent-browser`와 도메인 허용. 1절의 실측은 모두 Codex 샌드박스입니다. plan의 P1-f에서 확인합니다.
 - `agent-browser` 명령마다 `--cdp`가 꼭 필요한지. 붙이는 형식은 실측에서 성공했습니다.
-- `agent-browser`가 홈 경로 쓰기 없이 동작하는지. 1절의 실측은 `HOME`을 작업 폴더 안으로 바꾼 상태였습니다. plan의 선행 확인에서 봅니다.
+- Claude bridge의 도구별 접속, Gradle, `allowedPaths` 쓰기.
+- Claude bridge에서 같은 명령이 실행되기도 하고 승인 요구로 거부되기도 한 원인, Turbopack만 폰트를 받지 못한 원인.
+- MCP로 시작한 Codex bridge의 Gradle. 같은 환경 목록을 쓰므로 같은 문제가 있을 것으로 추정합니다.
 - 지침 변경의 실제 준수 여부.
 
 ## 11. 난이도
@@ -209,3 +239,4 @@ Role routing gate의 "run `routing-status`"는 "run `routing-status` on the path
 |---|---|---|---|
 | v1 | 2026-12-15 | R1–R4 통합 | 사용자 승인 |
 | v2 | 2026-12-15 | 조사 결과 반영: (e)의 위치를 Role gate 앞으로 조정(기존 순서 테스트 유지, 규칙 의미 동일), 영향받는 테스트(`composite-instructions.test.mjs` 포함)와 golden fixture 추가. (a) 2번에 도메인 허용 시 비밀 환경 변수와 인증 파일이 차단된다는 기존 런타임 동작을 명시 | 사용자 승인 (plan과 함께) |
+| v3 | 2026-12-15 | P1 실측 반영: (a) 2, 3, 5번 보강(숨은 접속, 접속되지 않는 방식, `GIT_CONFIG_GLOBAL`, Claude bridge의 Turbopack, 다운로드, 승인 거부), 5-1절과 AC12 추가 | 사용자 승인 |

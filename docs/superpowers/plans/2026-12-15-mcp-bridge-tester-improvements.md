@@ -4,21 +4,21 @@
 
 **목표:** MCP 화면에서 `Apply`를 눌러야 변경이 적용되게 하고, bridge Tester의 접근 점검과 MCP 우선 호출을 네 플랫폼 지침에 넣습니다.
 
-**접근:** TUI는 `menu()`에 선택 옵션 하나를 추가하고 `runMcpScreen`의 상태를 메뉴 바깥으로 옮깁니다. 지침은 공통 reference와 네 `SKILL.md`를 고치고, pin·golden·MANIFEST를 함께 맞춥니다. 런타임 코드와 스키마는 바꾸지 않습니다.
+**접근:** TUI는 `menu()`에 선택 옵션 하나를 추가하고 `runMcpScreen`의 상태를 메뉴 바깥으로 옮깁니다. 지침은 공통 reference와 네 `SKILL.md`를 고치고, pin·golden·MANIFEST를 함께 맞춥니다. 런타임 코드와 스키마는 바꾸지 않습니다. MCP 서버가 bridge에 넘기는 환경 변수 목록에는 개발 도구 경로를 더합니다.
 
 **기술:** Node.js(>=22) ESM, `node --test`, Python `unittest`, Markdown 지침
 
-**설계:** `docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md` v2, SHA-256 `79d3db1f51c4b865fb1ddb2c285d9238e3ee7a5f7352d5df5856f1874d018483`. 아래의 "설계 (a)~(h)"는 이 문서의 항목입니다. 영문 문구는 설계의 원문을 그대로 씁니다.
+**설계:** `docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md` v3, SHA-256 `445d95a90005e35520879fdac0a01d8c06a9b1be7b759c78d2947cb99573b051`. 아래의 "설계 (a)~(h)"는 이 문서의 항목입니다. 영문 문구는 설계의 원문을 그대로 씁니다.
 
 **대상:** `/Users/yunho/Desktop/project/arc`, 브랜치 `feat/mcp-bridge-tester-improvements`, 기준 `6fc49c1ec28fd710d2f90f230e58933c3d34e7bc`
 
 **난이도·위험:** Planned, significant
 
-**승인:** v1의 R1~R4는 승인받았습니다. 설계 v2와 이 plan v4는 2026-12-15에 함께 승인받았습니다.
+**승인:** v1의 R1~R4는 승인받았습니다. 설계 v2와 plan v4는 2026-12-15에 함께 승인받았습니다. 같은 날 P1 결과 보고 뒤 T3 보강과 T4 추가(설계 v3, plan v5)를 승인받았습니다.
 
 ## 공통 제약
 
-- `lib/runtime/**`, `shared/skill/runtime/**`, `src/mcp/**`, `lib/mcp/**`, `lib/prompts/agent-fragments.json`, 플랫폼별 `coordination.md`는 바꾸지 않습니다.
+- `lib/runtime/**`, `shared/skill/runtime/**`, `lib/prompts/agent-fragments.json`, 플랫폼별 `coordination.md`는 바꾸지 않습니다. `src/mcp/**`와 `lib/mcp/**`는 T4의 `config` 파일만 바꿉니다.
 - `SKILL.md`의 관리 블록은 바꾸지 않습니다. 새 제목도 만들지 않습니다.
 - Role gate → Role routing gate → Pre-action gate record의 연속 순서를 유지합니다.
 - pin 문구를 `rule-pins.json` 밖의 테스트 파일에 그대로 쓰지 않습니다. 구조 테스트는 짧은 조각이나 정규식을 씁니다.
@@ -35,9 +35,10 @@
 | T1 | MCP 화면의 `Apply` | 문서 커밋 | 1개 |
 | T2 | MCP 우선 호출 지침 | T1 커밋 | 1개 |
 | T3 | bridge Tester 접근 점검 지침 | T2 커밋, P1 결과 | 1개 |
-| 최종 검증 | final-mode Tester → 최종 Reviewer | T1~T3 수락 | 수정이 있을 때만 |
+| T4 | MCP 서버의 개발 도구 경로 전달 | T3 커밋 | 1개 |
+| 최종 검증 | final-mode Tester → 최종 Reviewer | T1~T4 수락 | 수정이 있을 때만 |
 
-- **T1~T3을 직렬로 두는 이유:** 셋 다 `MANIFEST.sha256`을 바꿉니다. T1과 T3은 `docs/harness-operation*.md`를, T2와 T3은 `coordination-common.md`, `rule-pins.json`, `composite-instructions.test.mjs`, golden을 함께 바꿉니다.
+- **T1~T4를 직렬로 두는 이유:** 넷 다 `MANIFEST.sha256`을 바꿉니다. T1, T3, T4는 `docs/harness-operation*.md`를, T2와 T3은 `coordination-common.md`, `rule-pins.json`, `composite-instructions.test.mjs`, golden을 함께 바꿉니다.
 - **T2와 T3을 나누는 이유:** 완료 기준과 pin이 서로 다르고 따로 수락할 수 있습니다. AC6이 실패해도 T2는 막히지 않습니다.
 - **P1을 작업으로 두지 않는 이유:** 저장소 파일을 바꾸지 않아 Implementer도 커밋도 없습니다. 결과에 좌우되는 것은 T3의 문구뿐입니다.
 - **병렬 가능:** P1의 workspace는 다른 저장소이므로 T1, T2와 동시에 진행할 수 있습니다.
@@ -312,6 +313,7 @@ Tester를 Claude로 둔 채 Claude Code에서 이어 가면 T3과 최종 검증�
 **파일**
 - 변경: `shared/skill/references/coordination-common.md` — 설계 (a), (b), (c)
 - 변경: `shared/skill/references/verification-common.md` — 설계 (d)
+- 개정 문서: 설계 v3과 plan v5. Orchestrator가 관리하며 이 작업의 커밋에 함께 넣습니다. Implementer와 Tester는 건드리지 않습니다
 - 문서: `docs/harness-operation.md`, `docs/harness-operation-ko.md`의 `Bridge tool access` 첫머리(346-348행 부근)
 - 테스트: `tests/node/fixtures/rule-pins.json`, `tests/node/composite-instructions.test.mjs`
 - 생성: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
@@ -338,17 +340,23 @@ Tester를 Claude로 둔 채 Claude Code에서 이어 가면 T3과 최종 검증�
 | RP-1043 | coordination | `--cdp <url>` 사용 |
 | RP-1044 | coordination | `browser-cdp`는 로컬 주소만 접근 |
 | RP-1045 | coordination | 발송 전 점검 항목 |
+| RP-1046 | coordination | (a) 2번: 숨은 접속을 끄거나 도메인을 요청 |
+| RP-1047 | coordination | (a) 2번: 접속되지 않은 방식은 호스트 전용 |
+| RP-1048 | coordination | (a) 2번: `GIT_CONFIG_GLOBAL=/dev/null` |
+| RP-1049 | coordination | (a) 2번: Claude bridge의 `--webpack` |
+| RP-1050 | coordination | (a) 3번: 다운로드 확인은 호스트 전용 |
+| RP-1051 | coordination | (a) 5번: 승인 거부는 보고하고 우회하지 않음 |
 
 RP-1034~RP-1041에는 다음 문장을 씁니다: 1번 `NEVER leave an entry out`, 2번 `NEVER request full`, 3번 `Tester NEVER launches a browser`, 4번 `Put a tracked or non-ignored path`, 5번 `Tester does not attempt one`, 6번 `pass all six keys`, 7번 `The brief carries`, 8번 `correct the list and offer`를 포함하는 문장 전체입니다.
 
 ### 단계
 
-- [ ] **1. 테스트 먼저:** pin을 위 표대로 고칩니다. `composite-instructions.test.mjs`의 loopback 검사(118-128행)는 새 문장이 네 플랫폼에서 정확히 한 번 나오는지 보도록 맞춥니다. `Access check` 문단이 Bridge tool access의 첫 문단이고 1~8번이 이어진다는 검사도 추가합니다.
-- [ ] **2. RED 확인:** `node --test tests/node/rule-pins.test.mjs tests/node/composite-instructions.test.mjs`. 새 문구가 없다는 이유로 실패해야 합니다.
-- [ ] **3. 지침 수정:** 설계 (a)~(d)를 적용합니다.
-- [ ] **4. GREEN 확인:** 2단계 명령과 `tests/node/test-scope-contract.test.mjs`가 통과합니다.
-- [ ] **5. 문서:** 영문과 국문에 점검 시점, 기본 부여의 한계, 도메인과 브라우저 요청, 호스트 전용 항목을 짧게 요약합니다.
-- [ ] **6. 생성물:** `--diff`로 바뀐 파일이 두 공통 reference뿐인지 본 다음 `--write`를 실행합니다. 이어서 `node scripts/update-manifest.mjs`를 실행합니다.
+- [x] **1. 테스트 먼저:** pin을 위 표대로 고칩니다. `composite-instructions.test.mjs`의 loopback 검사(118-128행)는 새 문장이 네 플랫폼에서 정확히 한 번 나오는지 보도록 맞춥니다. `Access check` 문단이 Bridge tool access의 첫 문단이고 1~8번이 이어진다는 검사도 추가합니다.
+- [x] **2. RED 확인:** `node --test tests/node/rule-pins.test.mjs tests/node/composite-instructions.test.mjs`. 새 문구가 없다는 이유로 실패해야 합니다.
+- [x] **3. 지침 수정:** 설계 (a)~(d)를 적용합니다.
+- [x] **4. GREEN 확인:** 2단계 명령과 `tests/node/test-scope-contract.test.mjs`가 통과합니다.
+- [x] **5. 문서:** 영문과 국문에 점검 시점, 기본 부여의 한계, 도메인과 브라우저 요청, 호스트 전용 항목을 짧게 요약합니다.
+- [x] **6. 생성물:** `--diff`로 바뀐 파일이 두 공통 reference뿐인지 본 다음 `--write`를 실행합니다. 이어서 `node scripts/update-manifest.mjs`를 실행합니다.
 
 **필수 검사 (task Tester)**
 
@@ -365,9 +373,43 @@ RP-1034~RP-1041에는 다음 문장을 씁니다: 1번 `NEVER leave an entry out
 
 **커밋:** `docs(skill): bridge Tester 접근 점검 절차 추가` (위 파일만)
 
+## T4: MCP 서버의 개발 도구 경로 전달
+
+**완료 기준:** AC12
+
+**시작 조건:** T3 커밋
+
+**파일**
+- 변경: `src/mcp/config.mts` — 설계 5-1절의 11개 이름을 `ENV_WHITELIST`에 추가
+- 생성: `lib/mcp/config.mjs`(`node scripts/build-mcp.mjs`), `MANIFEST.sha256`
+- 테스트: `tests/node/mcp-env.test.mjs`
+- 문서: `docs/superpowers/specs/2026-12-14-arc-mcp-server-design.md`의 `env` 항목과 개정 기록, `docs/harness-operation.md`와 `docs/harness-operation-ko.md`의 54행 문단에 "환경 값은 설치, 업그레이드, MCP를 켤 때 저장되며 `JAVA_HOME` 등을 바꾸면 다시 적용해야 한다"는 문장
+
+### 단계
+
+- [ ] **1. 테스트 먼저:** 11개 이름이 그대로 통과하는 검사를 추가합니다. 기존 제외 검사에 `JAVA_TOOL_OPTIONS`, `GRADLE_OPTS`, `MAVEN_OPTS`, `CARGO_REGISTRY_TOKEN`을 더합니다.
+- [ ] **2. RED 확인:** `node --test tests/node/mcp-env.test.mjs`. 추가한 이름이 빠진다는 이유로 실패해야 합니다.
+- [ ] **3. 구현과 생성:** 소스를 고치고 `node scripts/build-mcp.mjs`를 실행합니다. 생성물은 직접 고치지 않습니다.
+- [ ] **4. GREEN 확인:** 2단계 명령이 통과합니다.
+- [ ] **5. 문서와 생성물:** 문서를 고치고 `node scripts/update-manifest.mjs`를 실행합니다.
+
+**필수 검사 (task Tester)**
+
+| 검사 | 이유 |
+|---|---|
+| `mcp-env` | AC12 |
+| `mcp-build` | 소스와 생성물 일치 |
+| `lib/mcp/config.mjs`를 쓰는 그 밖의 `mcp-*` 테스트 | 설정 저장과 서버 시작. Tester가 import를 추적해 확정 |
+| `manifest`, `node scripts/update-manifest.mjs --check` | 생성물 |
+| 원문 대조 | 이름 11개가 설계와 같고 비밀이나 옵션 변수가 없음 |
+
+실제 `~/.arc/mcp`와 실행 중인 MCP 서버는 건드리지 않습니다.
+
+**커밋:** `fix(mcp): bridge에 개발 도구 경로 환경 변수 전달` (위 파일만)
+
 ## 최종 검증
 
-T1~T3을 모두 수락하고 커밋한 뒤, 새 Tester 하나를 `mode: final`, `finalScope: initial`로 배정합니다. **Orchestrator는 final-mode Tester를 배정하기 전에 전체 회귀 실행 여부를 사용자에게 묻습니다.** 이 plan은 그 결과를 완료 기준으로 쓰지 않습니다.
+T1~T4를 모두 수락하고 커밋한 뒤, 새 Tester 하나를 `mode: final`, `finalScope: initial`로 배정합니다. **Orchestrator는 final-mode Tester를 배정하기 전에 전체 회귀 실행 여부를 사용자에게 묻습니다.** 이 plan은 그 결과를 완료 기준으로 쓰지 않습니다.
 
 ### 결합 테스트
 
@@ -377,7 +419,8 @@ T1~T3을 모두 수락하고 커밋한 뒤, 새 Tester 하나를 `mode: final`, 
 | `tui-setup`, `tui-custom-preset`, `tui-action-rows`, `tui-terminal` (T1 Tester가 확인한 것) | T1 |
 | `rule-pins`, `composite-instructions`, `instruction-layout`, `instruction-language`, `package-references`, `test-scope-contract`, `installed-layout-golden` | T2, T3 |
 | `run-mode-contract`, `skill-sources`, `role-policy` | T2 |
-| `manifest` | T1, T2, T3 |
+| `manifest` | T1, T2, T3, T4 |
+| `mcp-env`, `mcp-build`와 T4 Tester가 확정한 `mcp-*` 테스트 | T4 |
 | `tests/test_arc_policy.py`, `tests/test_claude_payload.py`, `tests/test_harness_contract.py` | T2, T3 |
 
 Node 파일은 `node --test` 명령 하나로, Python 파일은 별도 명령으로 실행합니다.
@@ -392,6 +435,7 @@ Node 파일은 `node --test` 명령 하나로, Python 파일은 별도 명령으
 뒤 작업이 앞 작업의 파일을 바꿉니다. Orchestrator가 실제 커밋으로 목록을 확정합니다.
 
 - T1 이후: `MANIFEST.sha256`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`
+- T3 이후: `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `MANIFEST.sha256`
 - T2 이후: `coordination-common.md`, `rule-pins.json`, `composite-instructions.test.mjs`, golden, `MANIFEST.sha256`
 
 ### 트리거 잠정 판단
@@ -400,7 +444,7 @@ Node 파일은 `node --test` 명령 하나로, Python 파일은 별도 명령으
 |---|---|---|
 | (1) 공유 모듈 | 해당. `menu()`는 여러 화면이, 공통 지침은 네 플랫폼이 사용 | `lib/tui/interface.mjs`의 역방향 의존성을 추적해 결합 목록에 없는 TUI 테스트를 추가(후보: `tui-render`, `tui-terminal-pty`, `tui-package-consumer`). 지침은 원본을 설치·렌더링하는 테스트를 추적(후보: `gemini-install`, `grok-install`, `global-config`, `package`, `plan`, `upgrade-harness`) |
 | (2) 외부 변경 통합 | 현재 없음 | 기준 이후 통합이 생기면 다시 판단 |
-| (3) 의존성·런타임·설정 | 해당 없음 | 없음 |
+| (3) 의존성·런타임·설정 | 해당. MCP 서버 설정에 저장되는 변수가 늘어남 | `mcp-*` 테스트 |
 | (4) 공개 인터페이스 | 해당 없음. 선택 옵션 추가뿐이고 제거나 이름 변경이 없음 | 없음 |
 
 추적 결과에 `role-bridge-run.test.mjs`나 `role-routing-dispatch.test.mjs`가 들어오면 `--test-concurrency=1`로 따로 실행합니다.
@@ -411,6 +455,7 @@ Node 파일은 `node --test` 명령 하나로, Python 파일은 별도 명령으
 |---|---|---|
 | AC1~AC3 | `expect`로 PTY에서 `runMcpScreen`을 실행합니다. 실행 스크립트는 scratch에 두고 가짜 상태와 API를 주입합니다. 키 입력과 마우스 클릭, 높이 24행과 9행을 확인합니다. 실제 `~/.arc/mcp`와 서비스는 건드리지 않습니다 | 화면 출력 로그, API 호출 기록 |
 | AC6, AC7 | 다시 실행하지 않습니다. 런타임이 바뀌지 않으므로 P1 증거를 인용합니다 | P1의 dispatch ID, 로그, 스크린샷 |
+| AC12 | `mcp-env` 테스트로 확인합니다. 설치된 서버로 하는 확인은 재설치 뒤에 합니다 | 테스트 로그 |
 | AC5, AC8~AC11 | 없음. 지침 문구라서 실행해 볼 표면이 없습니다 | 테스트와 원문 대조 |
 
 PTY 확인에는 기본 loopback 외의 접근이 필요하지 않습니다. 샌드박스가 PTY를 막으면 미검증으로 보고하고 사용자가 처리 방법을 정합니다.
@@ -427,6 +472,8 @@ Reviewer 지적은 Implementer → Reviewer로 반복하고, 해결 뒤 후속 �
 ## 완료 뒤에도 남는 미검증
 
 - 새 지침을 실제 세션이 따르는지. 재설치와 사용자 승인이 필요합니다.
+- MCP로 시작한 bridge Tester의 `./gradlew`. 이 브랜치를 재설치한 뒤 확인합니다.
+- Claude bridge의 도구별 접속과 `allowedPaths` 쓰기, 명령 승인 거부가 일정하지 않은 원인
 - P1에서 측정하지 않은 도구와 버전(.NET, Bundler, Deno, Poetry 등)의 도메인 접속
 - `agent-browser` 명령마다 `--cdp`가 꼭 필요한지
 
@@ -449,3 +496,4 @@ Reviewer 지적은 Implementer → Reviewer로 반복하고, 해결 뒤 후속 �
 | v2 | 2026-12-15 | 사용자 질문에 따라 P1을 도구별 접속, Gradle 파일 생성, Vite로 확대 | 대기 |
 | v3 | 2026-12-15 | 사용자 질문에 따라 P1을 도구 이름이 아니라 통신 방식, 쓰기 위치, 브라우저 사용 방식 기준으로 재구성 | 대기 |
 | v4 | 2026-12-15 | 사용자 요청에 따라 Claude bridge Tester 확인(P1-f) 추가 | 사용자 승인 |
+| v5 | 2026-12-15 | P1 결과 반영: T3 문구와 pin 보강(RP-1046~RP-1051), T4(MCP 서버의 개발 도구 경로 전달) 추가 | 사용자 승인 |

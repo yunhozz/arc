@@ -347,6 +347,8 @@ A changed path outside the dispatch's own `allowedPaths` that lies within the `a
 
 The Orchestrator requests only the access needed to verify that bridge dispatch.
 
+Before every `prepare-dispatch` for a bridge Tester, in every mode, the Orchestrator writes an `Access check` list. For each command and behavior check in the brief, it records external domains, browser use, written paths and host-only operations, writing `unknown` when it cannot tell. The default grant covers only loopback and toolchain presets, so it is never evidence of this check. External domains are requested by exact name with `network: "domains"`, never `full`. A browser is requested as `browser-cdp` for `agent-browser` or `browser-playwright-chromium` for a Playwright client; the Tester never launches a browser itself. A check that needs an item the grant cannot provide, such as a file download over `--cdp`, a secret environment variable or a command that does not use the proxy, is listed in the brief as host-only.
+
 #### Platform defaults
 
 | Target | Read roles | Implementer | Tester |

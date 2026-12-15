@@ -10987,12 +10987,13 @@
         "gemini",
         "grok"
       ],
-      "text": "`prepare-dispatch` grants a bridge `arc_implementer` or `arc_tester` dispatch whose assignment has no `toolAccess` a default access: the loopback access `{\"network\": \"loopback\", \"domains\": [], \"unixSockets\": [], \"paths\": [], \"services\": [], \"envPresets\": []}` plus each toolchain preset whose marker it finds in the worktree root or the current directory, whose platform gate is `pass` or `conditional` and whose preflight succeeds, except `dotnet`. It reports the granted access in `toolAccessDefault`, and a marker preset left out of the default remains in `toolAccessSuggestion`; when the loopback access itself cannot apply, the dispatch proceeds without a default. NEVER enable any other additional access by default for Implementer or Tester, and NEVER enable additional access by default for a native route or another role. An explicit `toolAccess`, including one whose `network` is `null`, replaces the default. When `toolAccessDefault.applied` is `false`, the Implementer or Tester brief states that loopback is unavailable with its reason, and the role reports a failure to bind or connect to loopback as an environment constraint. Implementer and Tester connect over loopback only to servers that their assigned commands start.",
+      "text": "`prepare-dispatch` grants a bridge `arc_implementer` or `arc_tester` dispatch whose assignment has no `toolAccess` a default access: the loopback access `{\"network\": \"loopback\", \"domains\": [], \"unixSockets\": [], \"paths\": [], \"services\": [], \"envPresets\": []}` plus each toolchain preset whose marker it finds in the worktree root or the current directory, whose platform gate is `pass` or `conditional` and whose preflight succeeds, except `dotnet`. It reports the granted access in `toolAccessDefault`, and a marker preset left out of the default remains in `toolAccessSuggestion`; when the loopback access itself cannot apply, the dispatch proceeds without a default. NEVER enable any other additional access by default for Implementer or Tester, and NEVER enable additional access by default for a native route or another role. An explicit `toolAccess`, including one whose `network` is `null`, replaces the default. When `toolAccessDefault.applied` is `false`, the Implementer or Tester brief states that loopback is unavailable with its reason, and the role reports a failure to bind or connect to loopback as an environment constraint. Implementer and Tester connect over loopback only to servers that their assigned commands start and, for Tester, to the endpoint of a granted host service.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116",
         "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S4",
-        "docs/superpowers/plans/2026-12-13-bridge-default-toolchain-access.md P2"
+        "docs/superpowers/plans/2026-12-13-bridge-default-toolchain-access.md P2",
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
       ]
     },
     {
@@ -14047,9 +14048,10 @@
         "gemini",
         "grok"
       ],
-      "text": "For `browser-playwright-chromium` checks, load the client and write evidence as described in [Bridge tool access](coordination-common.md#coordination-bridge-tool-access).",
+      "text": "For `browser-playwright-chromium` checks and bridge `browser-cdp` checks, connect to the service and write evidence as described in [Bridge tool access](coordination-common.md#coordination-bridge-tool-access).",
       "origin": [
-        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
+        "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)",
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
       ]
     },
     {
@@ -14167,9 +14169,10 @@
         "gemini",
         "grok"
       ],
-      "text": "Candidates are only tools and skills already available on the assigned Tester's route: for a web UI, a browser skill or CLI such as `agent-browser` or the `browser-playwright-chromium` service; for a TUI, a PTY driver such as `expect` or `script` or a PTY library already installed in the project; for a CLI, real invocations with a temporary HOME and working directory under the brief's temporary location; and any skill whose SKILL.md the brief cites by absolute path, which Tester reads as data.",
+      "text": "Candidates are only tools and skills already available on the assigned Tester's route: for a web UI, a browser skill or CLI such as `agent-browser` or the `browser-playwright-chromium` service (on a bridge route, `agent-browser` connects to a granted `browser-cdp` service and never launches its own browser); for a TUI, a PTY driver such as `expect` or `script` or a PTY library already installed in the project; for a CLI, real invocations with a temporary HOME and working directory under the brief's temporary location; and any skill whose SKILL.md the brief cites by absolute path, which Tester reads as data.",
       "origin": [
-        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
+        "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100",
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
       ]
     },
     {
@@ -14973,6 +14976,306 @@
       "text": "Conclude that the tools are not exposed only when the host's tool list and tool search show no ARC tool or the schema cannot be loaded.",
       "origin": [
         "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1032",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before every `prepare-dispatch` for an `arc_tester` whose route is `bridge`, in every `mode`, Orchestrator writes an `Access check` list and derives `toolAccess` and `allowedPaths` from it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1033",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A default grant is not evidence of this check: it covers loopback and toolchain presets, never an external domain or a browser.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1034",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Write `none` with its basis, or `unknown` when it cannot be determined; NEVER leave an entry out.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1035",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "NEVER request `full` to avoid listing domains.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1036",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tester NEVER launches a browser inside the bridge sandbox, and Orchestrator does not launch one from a shell for it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1037",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Put a tracked or non-ignored path that the command changes in `allowedPaths`, and state in the brief that only that command may change it and who restores or removes the result.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1038",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Tester does not attempt one that would launch an app or a browser or change host state.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1039",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An explicit request replaces the default, so pass all six keys and include the preset of each toolchain marker the checks use.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1040",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The brief carries the `Access check` list, the granted access and every `toolAccess.conditions` entry.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1041",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When a report shows a need the list missed, correct the list and offer the user a new bridge Tester with the corrected request for the blocked checks, alongside the existing choices.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1042",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a bridge Tester, the access check above decides that need.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1043",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For `browser-cdp`, read `url` from its `services.json` entry and pass `--cdp <url>` to every `agent-browser` command.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1044",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "This browser reaches only `127.0.0.1` and `localhost`, even when the dispatch has granted domains; a criterion that depends on an external page resource stays unverified.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1045",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A bridge Tester brief carries the `Access check` list, and the granted `toolAccess` and `allowedPaths` match it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1046",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Also find the accesses a tool makes on its own, such as telemetry, and either disable them in the command (for Next.js, `NEXT_TELEMETRY_DISABLED=1`) or request their domain; a Codex bridge stops the whole command at the first denied domain.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1047",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The built-in `fetch` of Node v22.18.0, Maven, the Gradle wrapper download and direct TCP did not connect, so treat a command that depends on one of them as host-only.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1048",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "It denies `~/.gitconfig` too, so set `GIT_CONFIG_GLOBAL=/dev/null` for `git` and for commands that call it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1049",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On a Claude bridge, `next build` with `next/font/google` failed on Turbopack with both domains granted but passed with `--webpack`: use `--webpack` when the criterion does not depend on Turbopack, otherwise treat the build as host-only.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1050",
+      "category": "permission",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`agent-browser` cannot save a file download over `--cdp`, so a download check is host-only.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
+      ]
+    },
+    {
+      "id": "RP-1051",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the bridge CLI refuses a command because it requires approval, Tester reports the exact command and message as an environment constraint and does not work around the refusal.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (4)"
       ]
     }
   ]

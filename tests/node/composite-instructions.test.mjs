@@ -137,6 +137,24 @@ test('coordination references grant Implementer and Tester the loopback and tool
   }
 });
 
+test('coordination references open Bridge tool access with the Access check and its eight steps', () => {
+  for (const platform of platforms) {
+    const lines = coordination(platform).split('\n');
+    const heading = lines.lastIndexOf('### Bridge tool access');
+    assert.ok(heading >= 0, platform);
+    assert.equal(lines[heading + 1], '', platform);
+    assert.ok(lines[heading + 2].startsWith('**Access check before a bridge Tester.**'), platform);
+    assert.match(lines[heading + 2], /A default grant is not evidence of this check/, platform);
+    assert.equal(lines[heading + 3], '', platform);
+    for (let step = 1; step <= 8; step += 1) {
+      assert.ok(lines[heading + 3 + step].startsWith(`${step}. `), `${platform} step ${step}`);
+    }
+    assert.equal(lines[heading + 12], '', platform);
+    assert.ok(lines[heading + 13].startsWith('The Orchestrator requests `toolAccess`'), platform);
+    assert.equal(coordination(platform).split('**Access check before a bridge Tester.**').length - 1, 1, platform);
+  }
+});
+
 test('coordination references document every host and target route from current policy', async () => {
   const roles = ['arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer'];
   const environments = [...platforms.map(platform => `${platform}-cli`), 'claude-desktop', 'codex-desktop'];
