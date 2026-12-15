@@ -387,11 +387,11 @@ RP-1034~RP-1041에는 다음 문장을 씁니다: 1번 `NEVER leave an entry out
 
 ### 단계
 
-- [ ] **1. 테스트 먼저:** 11개 이름이 그대로 통과하는 검사를 추가합니다. 기존 제외 검사에 `JAVA_TOOL_OPTIONS`, `GRADLE_OPTS`, `MAVEN_OPTS`, `CARGO_REGISTRY_TOKEN`을 더합니다.
-- [ ] **2. RED 확인:** `node --test tests/node/mcp-env.test.mjs`. 추가한 이름이 빠진다는 이유로 실패해야 합니다.
-- [ ] **3. 구현과 생성:** 소스를 고치고 `node scripts/build-mcp.mjs`를 실행합니다. 생성물은 직접 고치지 않습니다.
-- [ ] **4. GREEN 확인:** 2단계 명령이 통과합니다.
-- [ ] **5. 문서와 생성물:** 문서를 고치고 `node scripts/update-manifest.mjs`를 실행합니다.
+- [x] **1. 테스트 먼저:** 11개 이름이 그대로 통과하는 검사를 추가합니다. 기존 제외 검사에 `JAVA_TOOL_OPTIONS`, `GRADLE_OPTS`, `MAVEN_OPTS`, `CARGO_REGISTRY_TOKEN`을 더합니다.
+- [x] **2. RED 확인:** `node --test tests/node/mcp-env.test.mjs`. 추가한 이름이 빠진다는 이유로 실패해야 합니다.
+- [x] **3. 구현과 생성:** 소스를 고치고 `node scripts/build-mcp.mjs`를 실행합니다. 생성물은 직접 고치지 않습니다.
+- [x] **4. GREEN 확인:** 2단계 명령이 통과합니다.
+- [x] **5. 문서와 생성물:** 문서를 고치고 `node scripts/update-manifest.mjs`를 실행합니다.
 
 **필수 검사 (task Tester)**
 

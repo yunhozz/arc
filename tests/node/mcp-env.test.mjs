@@ -82,8 +82,18 @@ test('pickEnv allows the specified network and authentication names', () => {
   assert.deepEqual(pickEnv(allowed), allowed);
 });
 
+test('pickEnv allows development tool path names', () => {
+  const allowed = {
+    JAVA_HOME: '/jdk', GRADLE_USER_HOME: '/gradle', CARGO_HOME: '/cargo', NUGET_PACKAGES: '/nuget',
+    COREPACK_HOME: '/corepack', DENO_DIR: '/deno', POETRY_VIRTUALENVS_PATH: '/poetry', RUSTUP_HOME: '/rustup',
+    DOTNET_ROOT: '/dotnet', ANDROID_HOME: '/android', ANDROID_SDK_ROOT: '/android-sdk',
+  };
+  assert.deepEqual(pickEnv(allowed), allowed);
+});
+
 test('pickEnv excludes host session markers and names outside the whitelist', () => {
   assert.deepEqual(pickEnv({
+    JAVA_TOOL_OPTIONS: '-Dx=1', GRADLE_OPTS: '-Xmx1g', MAVEN_OPTS: '-Xmx1g', CARGO_REGISTRY_TOKEN: 'secret',
     CODEX_SANDBOX: 'seatbelt', CODEX_SANDBOX_NETWORK_DISABLED: '1', CLAUDE_CODE_ENTRYPOINT: 'cli',
     CLAUDE_CODE_SSE_PORT: '12345', CLAUDECODE: '1', GEMINI_CLI: '1',
     ARC_BRIDGE_CHILD: '1', ARC_MCP_SYSTEM: 'off', AWS_SECRET_ACCESS_KEY: 'secret',
