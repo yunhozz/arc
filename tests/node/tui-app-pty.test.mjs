@@ -181,10 +181,11 @@ test('Status lookup busy Ctrl-C exits 130 without execution',{skip:!available},a
 });
 
 test('MCP opens from home with Server above the off warning',{skip:!available},async t=>{
- const output=await drive(t,'down\ndown\nenter\nexpect -exact {MCP Server}\nexpect -exact {Esc Home}\nback\nexpect -exact {Esc Exit}\nback',{
+ const output=await drive(t,'down\ndown\nenter\nexpect -exact {MCP Server}\nexpect -exact {Esc Home}\nenter\nexpect -exact {< On >}\nback\nexpect -exact {Esc Exit}\nback',{
   mcpState:{setup:'ok',enabled:false,config:{registrations:{}}},
  });
  assert.match(output,/MCP ⚠ Off/);
  assert.match(output,/> Server +< Off >[^\r\n]*[\s\S]*⚠ MCP is off\. Orchestrator uses direct node calls on every platform\./);
+ assert.match(output,/⚠ MCP is off[\s\S]*Apply[\s\S]*Back/);
  assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });

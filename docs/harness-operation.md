@@ -51,7 +51,7 @@ Install, routing publication, and routing locks reject symlinked platform homes 
 - Codex uses `model_reasoning_effort`. Claude, Gemini, and Grok use `effort`. The Orchestrator uses the conversation model.
 - Configure lists packaged candidates. Model access varies by account. Saved pairs missing from the catalog stay visible and require reselection before Apply. Response language changes apply to new sessions.
 
-ARC installs its local MCP server, configuration, and access token under `~/.arc/mcp`. ARC MCP is on after the first install. Install or Apply keeps any earlier Off choice. When MCP is on, ARC runs it as a user service (launchd on macOS, systemd on Linux) on `127.0.0.1` and registers server `arc` with installed Claude Code, Codex, and Gemini CLI. Grok is not supported and uses the CLI path. An `arc` entry you created yourself is left untouched and shown as `user entry preserved`. Use `arc` → MCP to check the service and registrations or turn ARC MCP on or off. Off stops the service and removes ARC's registrations; `~/.arc/mcp` stays.
+ARC installs its local MCP server, configuration, and access token under `~/.arc/mcp`. ARC MCP is on after the first install. Install or Apply keeps any earlier Off choice. When MCP is on, ARC runs it as a user service (launchd on macOS, systemd on Linux) on `127.0.0.1` and registers server `arc` with installed Claude Code, Codex, and Gemini CLI. Grok is not supported and uses the CLI path. An `arc` entry you created yourself is left untouched and shown as `user entry preserved`. Use `arc` → MCP to check the service and registrations or turn ARC MCP on or off. Change the Server value, then choose Apply and confirm to apply it; Back discards the change. Off stops the service and removes ARC's registrations; `~/.arc/mcp` stays. Environment values, including development tool paths such as `JAVA_HOME`, are saved when you install, upgrade, or turn MCP on; after changing them, run Configure → Apply again, or turn MCP Off and then On in `arc` → MCP. Applying an unchanged Server value in the MCP screen does not save them.
 
 ![Install starts the ARC MCP user service and registers server arc with Claude, Codex, and Gemini unless you turned MCP off earlier; arc → MCP turns it on or off, and Uninstall removes registrations, the service, and ~/.arc/mcp](images/mcp-lifecycle.svg)
 
@@ -346,6 +346,8 @@ A changed path outside the dispatch's own `allowedPaths` that lies within the `a
 ### Bridge tool access
 
 The Orchestrator requests only the access needed to verify that bridge dispatch.
+
+Before every `prepare-dispatch` for a bridge Tester, in every mode, the Orchestrator writes an `Access check` list. For each command and behavior check in the brief, it records external domains, browser use, written paths and host-only operations, writing `unknown` when it cannot tell. The default grant covers only loopback and toolchain presets, so it is never evidence of this check. External domains are requested by exact name with `network: "domains"`, never `full`. A browser is requested as `browser-cdp` for `agent-browser` or `browser-playwright-chromium` for a Playwright client; the Tester never launches a browser itself. A check that needs an item the grant cannot provide, such as a file download over `--cdp`, a secret environment variable or a command that does not use the proxy, is listed in the brief as host-only.
 
 #### Platform defaults
 

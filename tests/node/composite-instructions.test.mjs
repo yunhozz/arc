@@ -36,6 +36,16 @@ for (const harness of Object.keys(harnesses)) {
 }
 
 for (const platform of platforms) {
+  test(`${platform} skill places one Runtime call gate paragraph immediately before the role gate`, () => {
+    const paragraphs = effectiveText(platform, 'core').split('\n\n');
+    const gates = paragraphs.filter(paragraph => paragraph.startsWith('**Runtime call gate:**'));
+    const roleGate = paragraphs.findIndex(paragraph => paragraph.startsWith('**Role gate:**'));
+    assert.equal(gates.length, 1, platform);
+    assert.equal(paragraphs.indexOf(gates[0]), roleGate - 1, platform);
+  });
+}
+
+for (const platform of platforms) {
   test(`${platform} skill requires Tester brief mode immediately after the fresh Tester sentence`, () => {
     const skill = effectiveText(platform, 'core');
     const modeTokens = /`mode: task`[^\n]+`mode: final`[^\n]+\(references\/verification\.md#test-scope-and-result-comparison\)/;
@@ -124,6 +134,24 @@ test('coordination references grant Implementer and Tester the loopback and tool
     assert.ok(!document.includes('An explicit request replaces the Tester default.'), platform);
     assert.equal(document.split('An explicit request replaces the default.').length - 1, 1, platform);
     assert.equal(document.split('The Implementer or Tester brief carries every entry of the granted `toolAccess.conditions`').length - 1, 1, platform);
+  }
+});
+
+test('coordination references open Bridge tool access with the Access check and its eight steps', () => {
+  for (const platform of platforms) {
+    const lines = coordination(platform).split('\n');
+    const heading = lines.lastIndexOf('### Bridge tool access');
+    assert.ok(heading >= 0, platform);
+    assert.equal(lines[heading + 1], '', platform);
+    assert.ok(lines[heading + 2].startsWith('**Access check before a bridge Tester.**'), platform);
+    assert.match(lines[heading + 2], /A default grant is not evidence of this check/, platform);
+    assert.equal(lines[heading + 3], '', platform);
+    for (let step = 1; step <= 8; step += 1) {
+      assert.ok(lines[heading + 3 + step].startsWith(`${step}. `), `${platform} step ${step}`);
+    }
+    assert.equal(lines[heading + 12], '', platform);
+    assert.ok(lines[heading + 13].startsWith('The Orchestrator requests `toolAccess`'), platform);
+    assert.equal(coordination(platform).split('**Access check before a bridge Tester.**').length - 1, 1, platform);
   }
 });
 

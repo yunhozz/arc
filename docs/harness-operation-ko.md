@@ -51,7 +51,7 @@
 - Codex는 `model_reasoning_effort`를, Claude·Gemini·Grok은 `effort`를 씁니다. Orchestrator는 대화 모델을 사용합니다.
 - Configure는 패키지에 포함된 후보를 나열합니다. 모델 접근은 계정마다 다릅니다. 카탈로그에 없는 저장된 조합은 계속 표시되며, Apply 전에 다시 선택해야 합니다. 응답 언어 변경은 새 세션에 적용됩니다.
 
-ARC는 로컬 MCP 서버, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. MCP가 켜져 있으면 ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. Grok은 지원되지 않으며 CLI 경로를 사용합니다. 사용자가 직접 만든 `arc` 항목은 그대로 두고 `user entry preserved`로 표시합니다. `arc` → MCP에서 서비스와 등록 상태를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. 끄면 서비스를 중지하고 ARC가 만든 등록을 해제합니다. `~/.arc/mcp`는 남습니다.
+ARC는 로컬 MCP 서버, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. MCP가 켜져 있으면 ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. Grok은 지원되지 않으며 CLI 경로를 사용합니다. 사용자가 직접 만든 `arc` 항목은 그대로 두고 `user entry preserved`로 표시합니다. `arc` → MCP에서 서비스와 등록 상태를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. Server 값을 바꾼 뒤 `Apply`를 누르고 확인해야 적용되며, `Back`은 변경을 버립니다. 끄면 서비스를 중지하고 ARC가 만든 등록을 해제합니다. `~/.arc/mcp`는 남습니다. 환경 값은 설치, 업그레이드, MCP를 켤 때 저장되며 `JAVA_HOME` 등 개발 도구 경로를 바꾸면 Configure → `Apply`를 다시 실행하거나, `arc` → MCP에서 MCP를 껐다가 다시 켜야 합니다. Server 값을 바꾸지 않고 MCP 화면에서 `Apply`를 누르면 저장되지 않습니다.
 
 ![이전에 MCP를 끈 적이 없다면 설치 시 ARC MCP 사용자 서비스를 시작하고 Claude, Codex, Gemini에 arc 서버를 등록합니다. arc → MCP에서 켜고 끌 수 있으며, Uninstall로 등록·서비스·~/.arc/mcp를 제거합니다.](images/mcp-lifecycle.svg)
 
@@ -346,6 +346,8 @@ supervisor는 Git에 보이는 경로, HEAD, 브랜치, ref, bridge 대상 규�
 ### Bridge 도구 접근
 
 Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 요청합니다.
+
+Orchestrator는 모든 모드에서 bridge Tester를 `prepare-dispatch`하기 전에 `Access check` 목록을 작성합니다. brief의 각 명령과 동작 확인마다 외부 도메인, 브라우저 사용, 쓰는 경로, 호스트 전용 작업을 기록하며, 알 수 없으면 `unknown`으로 씁니다. 기본 부여는 loopback과 툴체인 preset만 포함하므로 이 점검의 증거가 아닙니다. 외부 도메인은 `full`이 아니라 `network: "domains"`와 정확한 이름으로 요청합니다. 브라우저는 `agent-browser`에는 `browser-cdp`, Playwright client에는 `browser-playwright-chromium`으로 요청하며, Tester는 브라우저를 직접 실행하지 않습니다. `--cdp`로 파일 다운로드 저장, 비밀 환경 변수, 프록시를 쓰지 않는 명령처럼 부여로 해결되지 않는 항목은 brief에 호스트 전용으로 적습니다.
 
 #### 플랫폼 기본값
 
