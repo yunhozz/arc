@@ -1,7 +1,7 @@
 # final Tester 게이트 강화 설계 (Reviewer correction loop 중 final Tester 보류, recheck 범위 강제)
 
 - 작성일: 2026-12-15
-- 상태: 개정 2(최종 Reviewer 지적 M1 반영, 2026-12-15 사용자 승인)
+- 상태: 개정 3(`run-dispatch` 재판정, 2026-12-15 사용자 승인)
 - 기준 소스: `/Users/ma-24-007/Desktop/workspace/arc/.claude/worktrees/mcp-server`, `feat/mcp-server`, HEAD `a2c2a13a`(대상 파일은 master와 같음)
 - 작업 대상: 현재 checkout(사용자가 직접 선택)
 - workflow: `final-tester-gate-20261215`, 난이도 L6 Architectural
@@ -346,7 +346,7 @@ final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial
 - 런타임은 Tester가 실행하는 명령을 보지 못한다. recheck가 전체 회귀를 돌리지 않는다는 보장은 런타임 분류/선언 검사(5.4–5.6)와 Tester 프로필의 brief 내용 검사(7장)까지다(P2).
   - Orchestrator가 런타임 `gate`와 다른 `finalScope`를 brief에 쓰면 막지 못한다.
   - 수정 전에 `shard`로 선언해 전체 회귀 일부를 다시 돌리는 것도 런타임은 막지 못한다. 이 경우는 Tester의 shard 줄과 manifest 요구, 그리고 규칙 문구로 막는다.
-- `run-dispatch`는 final 판정을 다시 하지 않는다. 수정 전에 `initial`이나 `shard`로 예약(`reserved`)한 final Tester는 수정 뒤에 시작해도 런타임이 막지 않는다.
+- (개정 3에서 해소) `run-dispatch`도 예약(`reserved`)한 final Tester를 시작하기 전에 5.6과 같은 판정을 한다. 예약 뒤 끝난 Implementer가 있거나 correction loop 중이면 시작하지 않고 예약을 그대로 둔다.
 - 수정 Implementer가 끝나기 전에는 "수정 있음"으로 보지 않으므로, 그동안은 런타임이 `recheck`만으로 제한하지 않는다.
 - native route의 이어서 하기와 standalone mode에는 런타임 검사가 없다.
 - started 기록이 없는 native Reviewer는 D1 보류를 만들지 않는다. 기존 Reviewer gate와 같은 한계다.
@@ -455,3 +455,4 @@ final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial
 - 개정 0(2026-12-15): 첫 초안. 시작 요약 승인과 P1–P4 답변을 반영했다.
 - 개정 1(2026-12-15): T4 구현 중 확인한 사실 반영(제품 결정 아님). 승인된 삽입 위치가 기존 문장 인접성을 고정하는 `tests/node/test-scope-contract.test.mjs` 기대값 2곳과 `RP-483` pin text를 깨므로, 두 곳을 변경 대상에 추가했다. 문구와 위치는 바꾸지 않는다.
 - 개정 2(2026-12-15): 최종 Reviewer 지적 M1에 대한 사용자 결정(답변 "승인") 반영. 7장 (2)의 금지 문구가 `mode: task`, `mode: baseline`까지 넓어져 태스크 필수 검사를 막을 수 있고, 좁힐 수 없는 실패 명령의 recheck도 막는 문제를 고쳤다. 기존 문장을 되돌리고 recheck 문장을 따로 둔다. AC15를 맞추고, Reviewer가 확인한 런타임 한계 2건을 12장에 추가했다.
+- 개정 3(2026-12-15): 사용자 결정("2-a 만 고쳐", 범위 "승인"). 예약한 final Tester를 수정 뒤에 시작하는 경우를 `run-dispatch`에서 막는다. plan 없는 Small 작업으로 진행했으며 입력, 저장 형식, 사유 코드는 바꾸지 않는다.

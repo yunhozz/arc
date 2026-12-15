@@ -12,7 +12,7 @@ import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {createLease, readWorktreeRecord, writeWorktreeRecord, staleReservedLease, cleanupEligibleLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {readLease, writeLease, requestCancel, cancelRequested, readHeartbeat, writeHeartbeat, listLeases, dispatchDirectory, NON_TERMINAL_STATES as NON_TERMINAL} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, withRoutingLock} from '../../lib/runtime/role-routing.mjs';
-import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation} from '../../lib/runtime/role-bridge.mjs';
+import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation, cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
 import {buildBridgeInvocation, runSupervisor, startSupervisor, processAlive, processStartTime} from '../../lib/runtime/role-supervisor.mjs';
 import {runWorkflowCommand} from '../../lib/runtime/command.mjs';
 import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
@@ -2039,6 +2039,94 @@ test('routing commands are denied inside a bridge child (ARC_BRIDGE_CHILD set) a
     assert.match(json.message, /bridge child/i);
   }
   assert.deepEqual(await listLeases(f.claudeHome), []);
+});
+
+const planGateFixture = {kind: 'plan', depth: 'Architectural', approvalRef: 'spec-approval:x@v2', head: 'a'.repeat(40), documents: [
+  {kind: 'spec', path: 'docs/s.md', approvedSha256: 'sha256:' + '1'.repeat(64), pendingSha256: null, status: 'ok'},
+  {kind: 'plan', path: 'docs/p.md', approvedSha256: 'sha256:' + '1'.repeat(64), pendingSha256: null, status: 'ok'},
+]};
+const omittedPlanGateFixture = {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'test fixture'};
+const seedWorkflowLease = (f, {dispatchId, role, gate = null, createdAt, updatedAt, workflowId = 'wf-1'}) => createLease(f.claudeHome, {
+  version: 4, targetPlatform: 'claude', dispatchId, workflowId, taskId: dispatchId, requestId: `seed-${dispatchId}`, role, route: 'native',
+  hostPlatform: 'claude', executionEnvironment: 'claude-cli', revision: f.revision, profileHash: null, argsDigest: null, state: 'completed',
+  supervisor: null, child: null, sessionId: null, timeoutMinutes: 30, claims: null, reasons: [], allowedPaths: [], resultPath: null,
+  segment: 0, nativeAgentId: 'agent-x', createdAt: new Date(createdAt).toISOString(), updatedAt: new Date(updatedAt).toISOString(), toolAccess: null, gate,
+});
+
+async function setupFinalTester(t, {plan = true, completedFinal = false} = {}) {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const before = Date.now() - 60000;
+  await seedWorkflowLease(f, {dispatchId: 'impl', role: 'arc_implementer', gate: plan ? planGateFixture : omittedPlanGateFixture, createdAt: before, updatedAt: before + 1000});
+  if (completedFinal) {
+    await seedWorkflowLease(f, {dispatchId: 'final', role: 'arc_tester', gate: {kind: 'tester', mode: 'final', finalScope: 'initial'}, createdAt: before + 2000, updatedAt: before + 3000});
+  }
+  return f;
+}
+
+const prepareFinalTester = (f, finalScope) => prepare(f, 'arc_tester', {extra: {mode: 'final', finalScope}});
+
+async function assertRunHeldUnchanged(t, f, dispatchId, code, suffix) {
+  const file = path.join(dispatchDirectory(f.claudeHome), `${dispatchId}.json`);
+  const before = await fs.readFile(file);
+  const starter = t.mock.fn(startInProcess(f));
+  const result = await run(f, dispatchId, 'final verification', {startSupervisor: starter});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), [code]);
+  assert.ok(result.reasons[0].releaseCondition.endsWith(suffix));
+  assert.equal(starter.mock.callCount(), 0);
+  assert.deepEqual(await fs.readFile(file), before);
+  assert.equal((await readLease(f.claudeHome, dispatchId)).state, 'reserved');
+  assert.equal(await readWorktreeRecord(f.claudeHome, dispatchId), null);
+  await assert.rejects(fs.stat(dirOf(f, dispatchId)), {code: 'ENOENT'});
+  await assert.rejects(fs.stat(path.join(dirOf(f, dispatchId), 'brief.md')), {code: 'ENOENT'});
+}
+
+test('run final Tester holds a stale reservation and allows a fresh recheck after cancellation', async t => {
+  const f = await setupFinalTester(t, {completedFinal: true});
+  const {dispatchId} = await prepareFinalTester(f, 'shard');
+  const reservedAt = Date.parse((await readLease(f.claudeHome, dispatchId)).createdAt);
+  await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: reservedAt - 1, updatedAt: reservedAt + 1});
+  await assertRunHeldUnchanged(t, f, dispatchId, 'final_scope_mismatch', ' An Implementer finished after this final Tester was created.');
+
+  const cancelled = await cancelRoleDispatch({context: f.context(), dispatchId, policy: policyWith()});
+  assert.equal(cancelled.routeStatus, 'cancelled');
+  const recheck = await prepareFinalTester(f, 'recheck');
+  assert.notEqual(recheck.dispatchId, dispatchId);
+  const result = await run(f, recheck.dispatchId, 'recheck after fix', {startSupervisor: startInProcess(f)});
+  assert.equal(result.routeStatus, 'starting', JSON.stringify(result.reasons));
+});
+
+test('run final Tester holds in the Reviewer correction loop while task Tester can start', async t => {
+  const f = await setupFinalTester(t, {completedFinal: true});
+  const {dispatchId} = await prepareFinalTester(f, 'shard');
+  const reservedAt = Date.parse((await readLease(f.claudeHome, dispatchId)).createdAt);
+  await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', createdAt: reservedAt + 1, updatedAt: reservedAt + 2});
+  await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: reservedAt + 3, updatedAt: reservedAt + 4});
+  await assertRunHeldUnchanged(t, f, dispatchId, 'final_review_loop_active', ' Reviewer reviewer started after final Tester final.');
+
+  const task = await prepare(f, 'arc_tester');
+  const result = await run(f, task.dispatchId, 'verify task', {startSupervisor: startInProcess(f)});
+  assert.equal(result.routeStatus, 'starting', JSON.stringify(result.reasons));
+});
+
+test('run final Tester allows current initial reservations', async t => {
+  for (const [label, plan, laterWorkflow] of [
+    ['no later fix', true, null],
+    ['fix in another workflow', true, 'wf-other'],
+    ['later Implementer without a plan gate', false, 'wf-1'],
+  ]) {
+    await t.test(label, async subtest => {
+      const f = await setupFinalTester(subtest, {plan});
+      const {dispatchId} = await prepareFinalTester(f, 'initial');
+      if (laterWorkflow) {
+        const reservedAt = Date.parse((await readLease(f.claudeHome, dispatchId)).createdAt);
+        await seedWorkflowLease(f, {dispatchId: 'later', role: 'arc_implementer', gate: plan ? planGateFixture : omittedPlanGateFixture,
+          workflowId: laterWorkflow, createdAt: reservedAt + 1, updatedAt: reservedAt + 2});
+      }
+      const result = await run(f, dispatchId, 'initial final verification', {startSupervisor: startInProcess(f)});
+      assert.equal(result.routeStatus, 'starting', JSON.stringify(result.reasons));
+    });
+  }
 });
 
 async function seedWorktreeWriter(f, dispatchId, {
