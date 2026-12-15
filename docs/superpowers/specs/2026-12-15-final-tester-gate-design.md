@@ -1,7 +1,7 @@
 # final Tester 게이트 강화 설계 (Reviewer correction loop 중 final Tester 보류, recheck 범위 강제)
 
 - 작성일: 2026-12-15
-- 상태: 개정 0(첫 초안, 승인 전)
+- 상태: 개정 1(T4 구현 중 발견한 테스트 고정 위치 반영, 승인 대기)
 - 기준 소스: `/Users/ma-24-007/Desktop/workspace/arc/.claude/worktrees/mcp-server`, `feat/mcp-server`, HEAD `a2c2a13a`(대상 파일은 master와 같음)
 - 작업 대상: 현재 checkout(사용자가 직접 선택)
 - workflow: `final-tester-gate-20261215`, 난이도 L6 Architectural
@@ -235,13 +235,14 @@ final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial
 | `shared/skill/references/coordination-common.md` | 변경 | 6.2 |
 | `claude/skill/references/handoff-prep.md` 외 3개 플랫폼 | 변경 | 6.3 |
 | `lib/prompts/agent-fragments.json` | 변경 | 7장 |
-| `tests/node/fixtures/rule-pins.json` | 갱신 | 바뀐 문구를 pin한 항목(13882, 13912, 14457, 14504행 근처)과 새 문구 pin |
+| `tests/node/fixtures/rule-pins.json` | 갱신 | 바뀐 문구를 pin한 항목(13882, 13912, 14457, 14504행 근처), 7장 (1)이 문장 중간에 들어가는 `RP-483`(agent:tester)의 text, 새 문구 pin |
 | `tests/node/fixtures/installed-layout-golden.json` | 갱신 | `node tests/node/fixtures/installed-layout.mjs --write`(`build/native` 필요) |
 | `MANIFEST.sha256` | 갱신 | `node scripts/update-manifest.mjs` |
 | `tests/node/role-routing-dispatch.test.mjs` | 변경 | 10장 AC 테스트 추가. `AC10 tester mode recorded in lease and result gate`(`:322-331`)의 `final` 요청에 `finalScope` 추가, 기대 gate 3키 |
 | `tests/node/role-bridge-resume.test.mjs` | 변경 | `AC10 resume keeps tester gate`(`:124-146`)에 `finalScope:'initial'`, 기대 gate 3키. 5.6 테스트 추가 |
 | `tests/node/role-dispatch-store.test.mjs` | 변경 | `validLeaseGate` 경우 추가(`:48` 근처 tester gate 테스트) |
 | `tests/node/role-dispatch-policy.test.mjs` | 변경 | 새 releaseCondition 문구 |
+| `tests/node/test-scope-contract.test.mjs` | 변경 | 문장 인접성을 고정하는 기대값 2곳 갱신: `### Verification brief inputs`의 `RP-459` 다음에 6.3 문장이 오고 그 뒤에 `RP-993`이 온다. `**Final mode**` 단락 끝 순서는 `RP-415`, `RP-416`, `RP-1003`, 6.1(2) 문장들, `RP-417`, `RP-418`이다. 그 밖의 기대값은 바꾸지 않는다 |
 | `lib/policy/role-policy.json` | 변경 없음 | 기존 문구가 정확함(A7). 미러와 instruction-contracts 해시도 그대로 |
 | `SKILL.md`(플랫폼별) | 변경 없음 | A7. `tests/node/fixtures/instruction-contracts.json`의 skill 크기 기록도 그대로 |
 | `tests/node/fixtures/instruction-contracts.json` | 변경 없음 | `protected` 해시 목록에 바뀌는 파일이 없음 |
@@ -448,3 +449,4 @@ final_scope_mismatch: 'Declare the finalScope that matches the workflow: initial
 ## 14. 개정 이력
 
 - 개정 0(2026-12-15): 첫 초안. 시작 요약 승인과 P1–P4 답변을 반영했다.
+- 개정 1(2026-12-15): T4 구현 중 확인한 사실 반영(제품 결정 아님). 승인된 삽입 위치가 기존 문장 인접성을 고정하는 `tests/node/test-scope-contract.test.mjs` 기대값 2곳과 `RP-483` pin text를 깨므로, 두 곳을 변경 대상에 추가했다. 문구와 위치는 바꾸지 않는다.

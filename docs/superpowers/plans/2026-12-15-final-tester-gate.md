@@ -21,10 +21,15 @@
 **Spec:** `docs/superpowers/specs/2026-12-15-final-tester-gate-design.md`
 - 개정 0, SHA-256 `fd69b0270f002521711a766d6ab7c82c741b1b898a4978b9314ba432e2aa82c5`
 - 2026-12-15 사용자 승인(사용자 답변 "승인")
+- 개정 1(이 plan 개정 1과 함께 승인 요청)
 
 **대상:** 현재 checkout. 사용자가 직접 선택했습니다.
 - `/Users/ma-24-007/Desktop/workspace/arc/.claude/worktrees/mcp-server`, `feat/mcp-server`
 - 작성 기준 HEAD `a2c2a13a`
+
+**Plan 개정 1(2026-12-15):** T4 구현 중 확인한 테스트 고정 위치를 반영해 Task 4 파일 목록에 `tests/node/test-scope-contract.test.mjs`를, pin 목록에 `RP-483`을 추가했습니다(spec 개정 1, 제품 결정 아님). 영향 태스크: T4.
+
+**Plan 개정 2(2026-12-15):** 사용자 결정("이번 plan에 태스크 추가")에 따라 Task 5를 추가했습니다. PR #108의 MCP 작업 T11(`3b2e000e`)이 `claude/skill/references/coordination.md`에 `## Runtime invocation path`를 추가하면서 `tests/test_claude_payload.py`의 기대 섹션 목록을 갱신하지 않아 생긴 기존 실패를 고칩니다. Task 4 수용 때 이 실패는 기존 실패로 분류합니다. 영향 태스크: T5(신규).
 
 **Orchestrator 확인(plan 저장 전):** `build/native`가 있습니다. rule pin 최대 ID는 `RP-1015`입니다. `python3 -B -m unittest tests/test_arc_policy.py`가 이 저장소에서 `OK`로 끝납니다. 네 플랫폼 `handoff-prep.md`의 80행은 바이트 단위로 같습니다.
 
@@ -84,7 +89,7 @@
 ## 실행 순서와 의존
 
 ```
-Task 1 (D2) ──> Task 2 (D1) ──> Task 3 (resume) ──> Task 4 (문구·조각·pin)
+Task 1 (D2) ──> Task 2 (D1) ──> Task 3 (resume) ──> Task 4 (문구·조각·pin) ──> Task 5 (Python 기대값)
 최종: 모든 태스크 수용 → final-mode Tester → 최종 Reviewer 1회
 ```
 
@@ -532,6 +537,7 @@ test('resume of task tester in a correction loop is allowed', async t => {
 - 수정: `lib/prompts/agent-fragments.json`(`tester.verification-steps`, spec 7장 (1)(2))
 - 수정: `tests/node/fixtures/rule-pins.json`(수동 편집, 생성 스크립트 없음)
 - 수정: `tests/node/rule-pins.test.mjs`(폐기 문장 부재 테스트)
+- 수정: `tests/node/test-scope-contract.test.mjs`(spec 개정 1: `planner and brief inputs`의 `RP-459`·`RP-993` 인접 기대값을 `RP-459`, 6.3 문장, `RP-993` 순서로, `<platform> final Reviewer starts only after final-mode Tester work concludes`의 단락 끝 기대값을 `RP-415`, `RP-416`, `RP-1003`, 6.1(2) 문장들, `RP-417`, `RP-418` 순서로 갱신. 다른 기대값은 그대로)
 - 재생성: `MANIFEST.sha256`, golden
 
 **인터페이스:** 없음(문서·데이터). 문장은 spec 6–7장 영문 원문을 바이트 단위로 그대로 씁니다.
@@ -544,6 +550,7 @@ test('resume of task tester in a correction loop is allowed', async t => {
     - **RP-957**(verification): text를 6.1(1)의 새 문장으로 바꿉니다.
     - **RP-955**(coordination): 6.2(2)가 이 pin 문장의 중간("…not held for a new final Tester." 뒤, "`finalTesterCheck` reports…" 앞)에 들어갑니다. text의 해당 위치에 6.2(2) 문장을 넣습니다.
     - **RP-1014**(agent:tester): text를 7장 (2)의 새 문장으로 바꿉니다.
+    - **RP-483**(agent:tester): 7장 (1)이 이 pin 문장 중간에 들어가므로 text의 해당 위치에 7장 (1) 문장을 넣습니다(spec 개정 1).
   - 새 pin 6개. ID는 현재 최댓값(RP-1015, Orchestrator 확인) 다음부터 RP-1016–RP-1021입니다. `origin`은 spec 절입니다.
     - verification 6.1(2) 세 문장: `role-boundary`
     - verification 6.1(3): `role-boundary`
@@ -573,7 +580,8 @@ test('retired final Tester gate sentences are absent on each platform', () => {
 - [ ] **5단계: 검증.** 다음이 모두 통과해야 합니다.
   - `ARC_MCP_SYSTEM=off node --test tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs tests/node/test-scope-contract.test.mjs tests/node/run-mode-contract.test.mjs tests/node/plan-level-records-contract.test.mjs tests/node/plan.test.mjs tests/node/package.test.mjs tests/node/upgrade-harness.test.mjs tests/node/instruction-layout.test.mjs tests/node/instruction-language.test.mjs tests/node/role-policy.test.mjs tests/node/skill-sources.test.mjs tests/node/superpowers.test.mjs tests/node/package-references.test.mjs tests/node/profile-render.test.mjs tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs`
     - `plan.test.mjs`의 public rendering baseline 8건은 이 작업 전부터 있던 실패입니다(이전 final 회귀에서 확인). 새 실패만 지적 대상입니다.
-  - `python3 -B -m unittest tests/test_harness_contract.py tests/test_claude_payload.py tests/test_arc_policy.py`
+  - `python3 -B -m unittest tests/test_harness_contract.py tests/test_arc_policy.py`
+  - `tests/test_claude_payload.py`는 기존 실패 1건(Task 5에서 수정)이 있어 필수 검사에서 빼고, Tester가 따로 실행해 실패가 그 1건뿐인지 확인합니다. Task 5가 Python 전체를 다시 검증합니다(plan 개정 2).
   - `node scripts/update-manifest.mjs --check`, `node tests/node/fixtures/installed-layout.mjs --diff`
 - [ ] **6단계: 수용 후 커밋:** `docs(skill): final Tester finalScope와 Reviewer loop 규칙, Tester 프로필 검사`
 
@@ -593,6 +601,25 @@ test('retired final Tester gate sentences are absent on each platform', () => {
 
 **수용 기준:** AC14, AC15가 통과합니다. 새 문장은 pin으로, 폐기 문장은 부재 테스트로 확인합니다.
 
+### Task 5: Python 섹션 목록 기대값을 현재 coordination.md에 맞춤(기존 실패 수정)
+
+**선행:** Task 4
+
+**배경:** `40507a4a`에서 `python3 -B -m unittest discover -s tests -p 'test_*.py'`는 218건 중 1건 실패합니다(`test_claude_payload.ClaudePayloadTests.test_claude_shared_policy_sections_and_contracts_are_complete`, `tests/test_claude_payload.py:387`). master `92ef276d`에서는 통과합니다. `claude/skill/references/coordination.md`의 실제 섹션 순서는 `Ownership`, `Instruction and execution adapter`, `Context discipline and handoffs`, `Drafting dispatch efficiency`, `Models`, `Instruction and input provenance`, `Runtime invocation path`, `Composite Platform Role Dispatch`입니다.
+
+**파일**
+- 수정: `tests/test_claude_payload.py`(:387 기대 목록에 `'Runtime invocation path'`를 `'Instruction and input provenance'`와 `'Composite Platform Role Dispatch'` 사이에 추가. 다른 기대값은 그대로)
+- Implementer `allowedPaths`: 위 파일
+
+- [ ] **1단계: 실패 확인.** `python3 -B -m unittest tests/test_claude_payload.py`가 위 테스트 1건 실패로 끝나는 것을 기록합니다.
+- [ ] **2단계: 수정.** 기대 목록에 한 항목을 추가합니다.
+- [ ] **3단계: 검증.** `python3 -B -m unittest discover -s tests -p 'test_*.py'`가 실패 0건으로 끝나야 합니다.
+- [ ] **4단계: 수용 후 커밋:** `test(policy): coordination 섹션 기대 목록에 Runtime invocation path 추가`
+
+**관련 테스트와 이유:** Python 테스트 전체(`tests/test_*.py`). 바뀐 파일이 이 테스트 묶음 하나이고, 같은 문서 구조를 읽는 다른 Python 테스트의 회귀도 함께 확인합니다.
+
+**수용 기준:** Python 테스트 전체가 실패 0건입니다.
+
 ---
 
 ## 최종 검증(모든 태스크 수용 후)
@@ -601,6 +628,7 @@ test('retired final Tester gate sentences are absent on each platform', () => {
 - T1: role-routing-dispatch*, role-dispatch-store, role-dispatch-policy, role-bridge-resume, dispatch-lease-v2, status-labels, runtime-cli, runtime-assets, manifest, installed-layout-golden
 - T2: role-routing-dispatch*, role-dispatch-policy, status-labels, dispatch-lease-v2, runtime-assets, manifest, installed-layout-golden
 - T3: role-bridge-resume, role-bridge-run*, role-routing-dispatch*, runtime-assets, manifest, installed-layout-golden
+- T5: `tests/test_*.py` 전체(`python3 -B -m unittest discover -s tests -p 'test_*.py'`)
 - T4: rule-pins, agent-fragments, test-scope-contract, run-mode-contract, plan-level-records-contract, plan, package, upgrade-harness, instruction-layout, instruction-language, role-policy, skill-sources, superpowers, package-references, profile-render, manifest, installed-layout-golden, `tests/test_harness_contract.py`, `tests/test_claude_payload.py`, `tests/test_arc_policy.py`
 - `*`는 직렬 파일입니다. `node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/role-routing-dispatch.test.mjs`로 따로 실행합니다.
 - 나머지는 `node --test <목록>` 한 번에 실행합니다. 모든 명령 앞에 `ARC_MCP_SYSTEM=off`를 붙입니다.
