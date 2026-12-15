@@ -30,6 +30,8 @@
 
 **Plan 개정 11(2026-12-15):** 최종 Reviewer 지적 6건(사용자 결정 D-Review, 전부 수정)으로 Task 16–20을 추가했습니다. 영향 태스크: T16–T20(신규).
 
+**Plan 개정 12(2026-12-15):** 최종 Reviewer 재확인 지적(사용자 결정 D-Review2)으로 Task 21을 추가했습니다. 영향 태스크: T21(신규).
+
 **Plan 승인:** 2026-12-14 사용자 위임 승인(사용자 원문 "승인. plan 나오면 나 대신 승인 후 진행해."). Orchestrator가 검토 후 OJ-1을 반영해 승인. 위임 범위 밖으로 남긴 것: spec 밖 새 제품 결정, full regression 실행 여부, O7 번들 불가 시 결정, push·PR 등 외부 행동.
 
 ## 전역 제약
@@ -858,6 +860,19 @@ export async function runMcpScreen({ui, context, api, readState = readMcpState, 
 - [ ] 토큰을 쓰는 Codex·Gemini·Grok 설정 파일이 그룹·기타 읽기 권한을 주면 0600으로 좁힙니다.
 - [ ] 테스트: 실행기 argv 어디에도 토큰이 없음, stdin JSON 내용, 파일 모드 변경.
 - [ ] 커밋: `fix(installer): MCP 토큰을 argv에서 빼고 설정 파일 권한 축소`
+
+---
+
+### Task 21: 최종 Reviewer 재확인 지적 수정(개정 12, spec 개정 5 D-Review2)
+
+**파일:** `lib/management/mcp.mjs`, `lib/installer/mcp-service.mjs`, `lib/installer/mcp-registration.mjs`, `lib/installer/global-config.mjs`, `tests/node/mcp-service.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `tests/node/mcp-registration.test.mjs`, `MANIFEST.sha256`
+
+- [ ] N1: `systemctl --user` 실행 env에 실행 시점의 `XDG_RUNTIME_DIR`·`DBUS_SESSION_BUS_ADDRESS`를 더합니다(있을 때만). `config.env`에는 기록하지 않습니다.
+- [ ] N2: launchd 재시작에서 bootout·bootstrap 전에 `launchctl enable`을 실행합니다.
+- [ ] Q1: Claude `add-json -`(stdin)이 0이 아닌 코드로 끝나면 `claude mcp add ... --header`로 한 번 다시 시도합니다.
+- [ ] Q2: ARC 소유 항목 재등록 시 대소문자만 다른 Authorization 헤더를 지우고 `Authorization` 하나만 남깁니다(Codex·Grok·Gemini).
+- [ ] 테스트(RED 먼저), 검증: `node --test tests/node/mcp-service.test.mjs tests/node/mcp-lifecycle.test.mjs tests/node/mcp-registration.test.mjs`, `npm run check:manifest`
+- [ ] 커밋: `fix(mcp): Linux user bus env, 재시작 enable, Claude 등록 예비 경로`
 
 ---
 

@@ -113,6 +113,7 @@ for (const [state, loaded, bootoutCode] of [
     });
     assert.deepEqual(await manager.restart(), { ok: true });
     assert.deepEqual(calls, [
+      ['launchctl', 'enable', 'gui/123/dev.arc.mcp'],
       ['launchctl', 'print', 'gui/123/dev.arc.mcp'],
       ...(loaded ? [
         ['launchctl', 'bootout', 'gui/123/dev.arc.mcp'],
@@ -133,11 +134,21 @@ for (const action of ['start', 'restart']) {
       path: `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`,
     });
     assert.deepEqual(calls, [
-      ...(action === 'start' ? [['launchctl', 'enable', 'gui/123/dev.arc.mcp']] : []),
+      ['launchctl', 'enable', 'gui/123/dev.arc.mcp'],
       command,
     ]);
   });
 }
+
+test('launchd restart stops before bootout or bootstrap when enable fails', async t => {
+  const { userHome, manager, calls } = service(t, 'darwin', args => args[0] === 'enable' ? 5 : notLoaded);
+  const command = ['launchctl', 'enable', 'gui/123/dev.arc.mcp'];
+  assert.deepEqual(await manager.restart(), {
+    ok: false, reason: 'command_failed', command, exitCode: 5,
+    path: `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`,
+  });
+  assert.deepEqual(calls, [command]);
+});
 
 test('launchd restart waits for a delayed unload before bootstrapping', async t => {
   let bootedOut = false;
@@ -180,7 +191,10 @@ test('launchd restart reports other print failures while waiting for unload', as
     ok: false, reason: 'command_failed', command, exitCode: 5,
     path: `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`,
   });
-  assert.deepEqual(calls, [command, ['launchctl', 'bootout', 'gui/123/dev.arc.mcp'], command]);
+  assert.deepEqual(calls, [
+    ['launchctl', 'enable', 'gui/123/dev.arc.mcp'], command,
+    ['launchctl', 'bootout', 'gui/123/dev.arc.mcp'], command,
+  ]);
 });
 
 test('launchd restart reports a bootout error and does not bootstrap', async t => {
@@ -191,7 +205,9 @@ test('launchd restart reports a bootout error and does not bootstrap', async t =
     ok: false, reason: 'command_failed', command, exitCode: 5,
     path: `${userHome}/Library/LaunchAgents/dev.arc.mcp.plist`,
   });
-  assert.deepEqual(calls, [['launchctl', 'print', 'gui/123/dev.arc.mcp'], command]);
+  assert.deepEqual(calls, [
+    ['launchctl', 'enable', 'gui/123/dev.arc.mcp'], ['launchctl', 'print', 'gui/123/dev.arc.mcp'], command,
+  ]);
 });
 
 test('launchd stops and disables an agent even if it is already unloaded', async t => {

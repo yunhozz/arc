@@ -1,7 +1,7 @@
 # ARC MCP 서버 설계
 
 - 작성일: 2026-12-14
-- 상태: 개정 4(2026-12-15). 개정 4는 최종 Reviewer 지적 6건에 대한 사용자 결정 D-Review(전부 수정)를 반영. 개정 3(2026-12-14). 개정 3은 사용자 결정 D-StatusView(`arc_status` 요약 보기)를 반영. 개정 2(2026-12-14). 개정 1은 사용자 승인. 개정 2는 사용자 결정 D-TS(TypeScript 전환)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영
+- 상태: 개정 5(2026-12-15). 개정 5는 최종 Reviewer 재확인 지적(N1, N2, Q1, Q2)에 대한 사용자 결정 D-Review2를 반영. 개정 4(2026-12-15). 개정 4는 최종 Reviewer 지적 6건에 대한 사용자 결정 D-Review(전부 수정)를 반영. 개정 3(2026-12-14). 개정 3은 사용자 결정 D-StatusView(`arc_status` 요약 보기)를 반영. 개정 2(2026-12-14). 개정 1은 사용자 승인. 개정 2는 사용자 결정 D-TS(TypeScript 전환)와 Orchestrator 판단 OJ-2(인증 앞단 게이트)를 반영
 - 기준 소스: `/Users/ma-24-007/Desktop/workspace/arc`, `master`, HEAD `92ef276d`(v0.7.9)
 - 작업 대상: 관리형 worktree `.claude/worktrees/mcp-server`, 브랜치 `feat/mcp-server`
 - 후속 문서: `docs/superpowers/plans/2026-12-14-arc-mcp-server.md`(spec 승인 후 작성)
@@ -272,13 +272,14 @@ URL은 `http://127.0.0.1:<port>/mcp`이고, 헤더는 `Authorization: Bearer <to
 
 | 플랫폼 | 방법 | 등록 내용 | ARC 소유 판정 |
 |---|---|---|---|
-| Claude | 개정 4(D-Review #6): 토큰을 argv에 넣지 않는다. `claude mcp add-json --scope user arc -`로 등록하고 JSON `{"type":"http","url":"<URL>","headers":{"Authorization":"Bearer <token>"}}`은 stdin으로 넘긴다(Claude CLI 2.1.346 `add-json` 도움말: "<json>, or - to read it from stdin"). 개정 3까지의 방식은 `claude mcp add --scope user --transport http arc <URL> --header "Authorization: Bearer <token>"`. 제거는 `claude mcp remove --scope user arc`. 사전 조회는 `claude mcp get arc`. 실행 env는 `config.env`(`CLAUDE_CONFIG_DIR` 반영) | Claude가 관리하는 사용자 범위 설정(S3: `"type":"http"`) | 조회 결과 URL이 `http://127.0.0.1:<5179x>/mcp` 형식이고 `registrations.claude.state`가 `registered`일 때만 ARC 소유 |
+| Claude | 개정 4(D-Review #6): 토큰을 argv에 넣지 않는다. `claude mcp add-json --scope user arc -`로 등록하고 JSON `{"type":"http","url":"<URL>","headers":{"Authorization":"Bearer <token>"}}`은 stdin으로 넘긴다(Claude CLI 2.1.346 `add-json` 도움말: "<json>, or - to read it from stdin"). 개정 5(D-Review2 Q1): stdin을 지원하지 않는 구버전을 위해 `add-json`이 0이 아닌 코드로 끝나면 `claude mcp add --scope user --transport http arc <URL> --header "Authorization: Bearer <token>"`로 한 번 다시 시도한다. 이 예비 경로에서만 토큰이 등록 명령의 argv에 잠시 보인다(한계). 개정 3까지의 방식은 `claude mcp add --scope user --transport http arc <URL> --header "Authorization: Bearer <token>"`. 제거는 `claude mcp remove --scope user arc`. 사전 조회는 `claude mcp get arc`. 실행 env는 `config.env`(`CLAUDE_CONFIG_DIR` 반영) | Claude가 관리하는 사용자 범위 설정(S3: `"type":"http"`) | 조회 결과 URL이 `http://127.0.0.1:<5179x>/mcp` 형식이고 `registrations.claude.state`가 `registered`일 때만 ARC 소유 |
 | Codex | `<codexHome>/config.toml` 검증 편집(`renderWaitSettings` 방식, lib/installer/global-config.mjs:26-40) | `[mcp_servers.arc]` `url = "<URL>"`, `http_headers = { Authorization = "Bearer <token>" }` | 표가 없으면 생성. 있으면 `url`이 ARC URL 형식일 때만 소유 |
 | Gemini | `<geminiHome>/settings.json` JSON 검증 편집 | `mcpServers.arc = {"httpUrl": "<URL>", "headers": {"Authorization": "Bearer <token>"}}` | 같은 방식(`httpUrl` 기준) |
 | Grok | D-Grok에 따라 기본은 미등록(`unsupported`). O4에서 자식 차단이 확인된 경우에만 `<grokHome>/config.toml` 검증 편집 | `[mcp_servers.arc]` `url`, `headers = { Authorization = "Bearer <token>" }` | 같은 방식 |
 
 - "ARC URL 형식"은 정규식 `^http://127\.0\.0\.1:5179[0-9]/mcp$`이다.
 - 소유가 아닌 같은 이름 항목이 있으면 건드리지 않고 `user_entry`로 기록한다.
+- 헤더 이름은 대소문자를 구분하지 않으므로, ARC 소유 항목을 다시 쓸 때 `Authorization`과 이름만 대소문자가 다른 헤더(예: `authorization`)는 제거하고 `Authorization` 하나만 남긴다(D-Review2 Q2).
 - ARC 소유 항목을 다시 쓸 때는 ARC가 관리하는 키(Codex·Grok `url`과 헤더 키, Gemini `httpUrl`과 `headers.Authorization`)만 바꾸고 사용자가 추가한 다른 키와 다른 헤더는 보존한다(D-Review #5). 검증은 관리 키의 값과 나머지 키의 보존을 함께 확인한다.
 - 파일을 편집할 때는 편집 결과를 다시 파싱해 의도한 값과 같은지 검증한다. 같지 않으면 쓰지 않고 `failed`(`verify_failed`)로 기록한다.
 - 클라이언트 CLI 버전이 최소 버전보다 낮으면 `unsupported`(`client_version_unsupported`)로 둔다. Claude 1.0.27, Codex 0.46.0이고, Gemini와 Grok은 O1에서 정한다. 버전을 알 수 없으면(CLI 미설치·조회 실패) 등록을 시도하고 결과를 기록한다. Codex에 `experimental_use_rmcp_client`가 필요한지는 O1에서 확인한다.
@@ -296,7 +297,7 @@ macOS
 | 동작 | 명령 |
 |---|---|
 | 시작 | `launchctl enable gui/<uid>/dev.arc.mcp` 후 `launchctl bootstrap gui/<uid> <plist>`. 이미 로드돼 있으면(`launchctl print` 성공) bootstrap 대신 `launchctl kickstart -k` |
-| 재시작 | `launchctl bootout gui/<uid>/dev.arc.mcp`(로드돼 있을 때) 후 `launchctl bootstrap gui/<uid> <plist>`. 다시 쓴 plist(예: 바뀐 nodePath)가 반영되도록 정의를 다시 읽는다(D-Review #4) |
+| 재시작 | `launchctl enable gui/<uid>/dev.arc.mcp` 후(D-Review2 N2: 이전 Off·제거가 남긴 비활성 기록 해제) `launchctl bootout gui/<uid>/dev.arc.mcp`(로드돼 있을 때), 이어서 `launchctl bootstrap gui/<uid> <plist>`. 다시 쓴 plist(예: 바뀐 nodePath)가 반영되도록 정의를 다시 읽는다(D-Review #4) |
 | 중지·해제 | `launchctl bootout gui/<uid>/dev.arc.mcp` 후 `launchctl disable gui/<uid>/dev.arc.mcp`. plist가 남아도 재로그인·재부팅 때 다시 실행되지 않는다(D-Review #1) |
 
 Linux
@@ -310,6 +311,8 @@ Linux
 | 재시작 | `systemctl --user daemon-reload` 후 `systemctl --user restart arc-mcp.service`(D-Review #4) |
 | 중지·해제 | `systemctl --user disable --now arc-mcp.service` |
 
+- `systemctl --user` 실행 env에는 `config.env`에 더해 실행 시점 env의 `XDG_RUNTIME_DIR`와 `DBUS_SESSION_BUS_ADDRESS`를 넣는다(값이 있을 때만). 두 값은 user bus 연결에만 쓰며 `config.env`에 기록하지 않는다(D-Review2 N1).
+- macOS에서 Off나 제거 뒤에는 launchd 내부의 비활성 기록(`launchctl print-disabled`의 `"dev.arc.mcp" => disabled`)이 남는다. root 권한 없이 지울 수 없고, 다시 설치·On 할 때 `enable`을 먼저 실행하므로 동작에는 영향이 없다(한계).
 - `systemctl --user`를 쓸 수 없으면(user 세션 없음) MCP 단계는 `failed`(`service_manager_unavailable`)로 끝나고 등록하지 않는다(J44). linger 설정은 ARC가 바꾸지 않는다.
 - 서비스 명령 실행은 주입 가능한 실행기로 감싼다(테스트용).
 - 시작 후에는 `/arc/status`가 200을 돌려줄 때까지 최대 5초 기다린다. 5초가 지나면 `failed`(`health_timeout`)로 기록하고 등록하지 않는다.
@@ -741,6 +744,7 @@ Turn on MCP
 | D-Sandbox | 호스트 샌드박스 | 차이를 허용하고 켜기 확인·문서에 고지(사용자 "A. 승인.") | 샌드박스 세션은 CLI만(공통 진입점 목적 약화, 호스트가 샌드박스 여부를 항상 알 수 없음) | §6.6, §9.2 [C-on], §11 |
 | D-StatusView | `arc_status` 결과 크기 | 선택 인자 `view`(`summary` 기본, `full`), 요약은 MCP 서버에서 계산(사용자, 2026-12-14) | 그대로 유지(호스트 출력 한도 초과), 런타임 `status`에 요약 추가(CLI 계약 변경) | §5.1, AC-12 |
 | D-TS | 서버 코드 언어 | `src/mcp/*.mts`를 tsc로 컴파일해 `lib/mcp/*.mjs` 생성·커밋, 범위는 서버 모듈만(사용자, 2026-12-14) | `.ts` 직접 실행(Node 22.18 미만과 node_modules 아래에서 실행 불가), MCP 관련 새 코드 전부(JS 모듈 사이에 출력물 혼재, 범위 증가) | §12.0, §13, AC-11 |
+| D-Review2 | 최종 Reviewer 재확인 지적 | 사용자, 2026-12-15: N1 systemctl 실행 env에 `XDG_RUNTIME_DIR`·`DBUS_SESSION_BUS_ADDRESS` 추가, N2 재시작 전 `launchctl enable`, Q1 Claude 버전과 무관하게 등록(stdin 실패 시 `--header` 예비 경로), Q2 대소문자만 다른 Authorization 헤더 정리 | 최소 버전 상향(Q1), 미수정 | §5.6, §5.7 |
 | D-Review | 최종 Reviewer 지적 6건 | 전부 수정(사용자, 2026-12-15): #1 Off 지속(launchd disable), #2 런타임 호스트 서비스 경로의 `io.env`, #3 env 허용 목록에 네트워크·인증 변수 추가, #4 재시작 때 유닛 정의 재로드, #5 ARC 소유 항목의 사용자 키 보존, #6 토큰 argv 제외와 설정 파일 0600. #3과 #6의 구체 방식은 Orchestrator가 정함 | 문서 고지만(#3–#6) | §5.3, §5.4, §5.6, §5.7, §6.2 |
 | D-Fix | spec 단계 정정 | MCP 단계를 lib/management에 둠, 포트 예시 51790, 플랫폼 coordination.md 스텁·role-policy 사본 재생성 추가(사용자 승인) | start summary의 lib/installer 트랜잭션 변경 | §7, §13 |
 

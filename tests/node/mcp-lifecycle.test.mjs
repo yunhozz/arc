@@ -98,6 +98,7 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   f.calls.length = 0;
   assert.equal((await mcp.ensure(f.context, {restart: true})).status, 'ok');
   assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [
+    ['launchctl', 'enable', 'gui/501/dev.arc.mcp'],
     ['launchctl', 'print', 'gui/501/dev.arc.mcp'],
     ['launchctl', 'bootout', 'gui/501/dev.arc.mcp'],
     ['launchctl', 'print', 'gui/501/dev.arc.mcp'],
@@ -112,6 +113,51 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   assert.equal(f.config().enabled, false);
   assert.equal(f.config().env.LANG, 'ko_KR.UTF-8');
   assert.equal(f.config().registrations.codex.state, 'not_registered');
+});
+
+test('Linux passes current user bus variables only to systemctl and keeps them out of config', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const configEnv = {HOME: f.context.userHome, PATH: '/usr/bin'};
+  const busEnv = {
+    XDG_RUNTIME_DIR: '/run/user/501',
+    DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/501/bus',
+  };
+  Object.assign(f.context.env, busEnv);
+  const systemdCalls = [];
+  const claudeEnvs = [];
+  const mcp = createMcpStep({...f.options, platform: 'linux',
+    fetchImpl: async () => ({status: 200}),
+    async run(file, args, options) {
+      if (file === 'systemctl') {
+        systemdCalls.push([args, options.env]);
+        return {code: 0};
+      }
+      if (file === 'claude') claudeEnvs.push(options.env);
+      return f.options.run(file, args, options);
+    },
+  });
+
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  const serviceEnv = {...configEnv, ...busEnv};
+  assert.deepEqual(systemdCalls, [
+    [['--user', 'show-environment'], serviceEnv],
+    [['--user', 'daemon-reload'], serviceEnv],
+    [['--user', 'enable', '--now', 'arc-mcp.service'], serviceEnv],
+  ]);
+  assert.deepEqual(claudeEnvs, [configEnv, configEnv, configEnv]);
+  assert.deepEqual(f.config().env, configEnv);
+
+  delete f.context.env.DBUS_SESSION_BUS_ADDRESS;
+  f.context.env.XDG_RUNTIME_DIR = '/run/user/new-session';
+  systemdCalls.length = 0;
+  assert.equal((await mcp.disable(f.context)).status, 'ok');
+  const updatedEnv = {...configEnv, XDG_RUNTIME_DIR: '/run/user/new-session'};
+  assert.deepEqual(systemdCalls, [
+    [['--user', 'show-environment'], updatedEnv],
+    [['--user', 'disable', '--now', 'arc-mcp.service'], updatedEnv],
+  ]);
+  assert.deepEqual(f.config().env, configEnv);
 });
 
 test('install reports when it narrows permissions on an existing client config', async t => {
@@ -145,6 +191,7 @@ test('remove one platform', async t => {
   assert.equal(f.config().registrations.claude.state, 'not_installed');
   assert.match(fs.readFileSync(f.codex, 'utf8'), /\[mcp_servers\.arc\]/);
   assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), [
+    ['launchctl', 'enable', 'gui/501/dev.arc.mcp'],
     ['launchctl', 'print', 'gui/501/dev.arc.mcp'],
     ['launchctl', 'bootout', 'gui/501/dev.arc.mcp'],
     ['launchctl', 'print', 'gui/501/dev.arc.mcp'],

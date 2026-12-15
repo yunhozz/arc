@@ -80,6 +80,25 @@ test('Claude 2.1.346 adds arc when the lookup reports it absent', async t => {
   assert.deepEqual(argvs(input), [claudeVersion, claudeGet, claudeAdd]);
 });
 
+for (const [exitCode, state] of [[0, 'registered'], [2, 'failed']]) {
+  test(`Claude retries a rejected stdin registration once and reports ${state}`, async t => {
+    const input = fixture(t, 'claude', ([first, command]) => {
+      if (first === '--version') return {code: 0, stdout: '1.0.27 (Claude Code)\n'};
+      if (command === 'get') return absentClaudeServer;
+      if (command === 'add-json') return {code: 1, stderr: 'Invalid JSON'};
+      return {code: exitCode, stderr: `example CLI output with ${authorization}`};
+    });
+    const result = await register(input);
+    assert.deepEqual(argvs(input), [claudeVersion, claudeGet, claudeAdd, [
+      'claude', 'mcp', 'add', '--scope', 'user', '--transport', 'http', 'arc', url, '--header', 'Authorization: Bearer <t>',
+    ]]);
+    assert.deepEqual(input.calls.at(-1).options, {env: input.env});
+    assert.equal(result.state, state);
+    assert.equal(result.reason, exitCode === 0 ? undefined : 'add_failed');
+    assert.ok(!JSON.stringify(result).includes(token));
+  });
+}
+
 test('Claude 2.1.346 skips removal when the lookup reports arc absent', async t => {
   const input = fixture(t, 'claude', () => absentClaudeServerWithConfiguredList);
   assert.equal((await unregister({...input, previous: {state: 'registered'}})).state, 'not_registered');
@@ -237,6 +256,28 @@ test('Gemini re-registration updates only managed values in an owned entry', asy
   assert.equal((await unregister(input)).state, 'not_registered');
   assert.deepEqual(JSON.parse(fs.readFileSync(input.file)), other);
 });
+
+for (const [platform, header] of [['codex', 'http_headers'], ['grok', 'headers'], ['gemini', 'headers']]) {
+  test(`${platform} removes case variants when the managed Authorization is already current`, async t => {
+    const input = fixture(t, platform);
+    if (platform === 'grok') {
+      input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
+    }
+    const source = platform === 'gemini'
+      ? JSON.stringify({mcpServers: {arc: {httpUrl: url, headers: {
+        Authorization: authorization, authorization: 'old', AUTHORIZATION: 'older', 'X-Team': 'keep',
+      }}}})
+      : `[mcp_servers.arc]\nurl = "${url}"\n${header} = { Authorization = "${authorization}", authorization = "old", AUTHORIZATION = "older", "X-Team" = "keep" }\n`;
+    fs.writeFileSync(input.file, source);
+
+    assert.equal((await register(input)).state, 'registered');
+    const updated = fs.readFileSync(input.file);
+    const arc = platform === 'gemini' ? JSON.parse(updated).mcpServers.arc : parseToml(updated).mcp_servers.arc;
+    assert.deepEqual({...arc[header]}, {Authorization: authorization, 'X-Team': 'keep'});
+    assert.equal((await register(input)).state, 'registered');
+    assert.deepEqual(fs.readFileSync(input.file), updated);
+  });
+}
 
 test('file registration uses the descriptor format and TOML header key independently of platform ID', async t => {
   const gemini = {...fixture(t, 'gemini'), platform: 'fixture'};
