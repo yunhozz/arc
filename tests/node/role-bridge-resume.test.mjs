@@ -124,7 +124,7 @@ test('legacy dispatch resume holds with reason code', async t => {
 test('AC10 resume keeps tester gate', async t => {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const prepared = await prepareRoleDispatch({
-    context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId(), mode: 'final'},
+    context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId(), mode: 'final', finalScope: 'initial'},
     expectedRevision: f.revision, policy: policyWith(),
   });
   assert.equal(prepared.decision, 'allow');
@@ -141,8 +141,79 @@ test('AC10 resume keeps tester gate', async t => {
   assert.equal((await resume(f, dispatchId, 'second segment', {startSupervisor})).decision, 'allow');
   const resumed = await readLease(f.claudeHome, dispatchId);
   assert.equal(resumed.segment, 1);
-  assert.deepEqual(resumed.gate, {kind: 'tester', mode: 'final'});
+  assert.deepEqual(resumed.gate, {kind: 'tester', mode: 'final', finalScope: 'initial'});
   assert.deepEqual(resumed.gate, completed.gate);
+});
+
+const soon = ms => new Date(Date.now() + ms).toISOString();
+const planGateFixture = {kind: 'plan', depth: 'Architectural', approvalRef: 'spec-approval:x@v2', head: 'a'.repeat(40), documents: [
+  {kind: 'spec', path: 'docs/s.md', approvedSha256: 'sha256:' + '1'.repeat(64), pendingSha256: null, status: 'ok'},
+  {kind: 'plan', path: 'docs/p.md', approvedSha256: 'sha256:' + '1'.repeat(64), pendingSha256: null, status: 'ok'},
+]};
+const seedWorkflowLease = (f, {dispatchId, role, gate = null, state = 'completed', createdAt, updatedAt, workflowId = 'wf-1'}) => createLease(f.claudeHome, {
+  version: 4, targetPlatform: 'claude', dispatchId, workflowId, taskId: dispatchId, requestId: `seed-${dispatchId}`, role, route: 'native',
+  hostPlatform: 'claude', executionEnvironment: 'claude-cli', revision: f.revision, profileHash: null, argsDigest: null, state,
+  supervisor: null, child: null, sessionId: null, timeoutMinutes: 30, claims: null, reasons: [], allowedPaths: [], resultPath: null,
+  segment: 0, nativeAgentId: 'agent-x', createdAt, updatedAt, toolAccess: null, gate,
+});
+
+async function completedPlanTester(t, extraAssignment = {mode: 'final', finalScope: 'initial'}) {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  await seedWorkflowLease(f, {dispatchId: 'impl', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(-120000), updatedAt: soon(-60000)});
+  const prepared = await prepareRoleDispatch({
+    context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId(), ...extraAssignment},
+    expectedRevision: f.revision, policy: policyWith(),
+  });
+  assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
+  const {dispatchId} = prepared;
+  const scenario = codexOk(f, 26);
+  scenario.writes[0].content = scenario.writes[0].content.replace('read-only', 'workspace-write');
+  await f.codex.setScenario(scenario);
+  assert.equal((await run(f, dispatchId, 'first segment', {startSupervisor: startInProcess()})).decision, 'allow');
+  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env});
+  assert.equal((await readLease(f.claudeHome, dispatchId)).state, 'completed');
+  return {f, dispatchId};
+}
+
+async function assertHeldUnchanged(f, dispatchId, expectedCodes, suffix) {
+  const before = await readLease(f.claudeHome, dispatchId);
+  const beforeRecord = await readWorktreeRecord(f.claudeHome, dispatchId);
+  let starts = 0;
+  const result = await resume(f, dispatchId, 'continue', {startSupervisor: async () => { starts += 1; throw Error('Unexpected supervisor launch'); }});
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), expectedCodes);
+  assert.ok(result.reasons[0].releaseCondition.endsWith(suffix));
+  assert.equal(starts, 0);
+  assert.deepEqual(await readLease(f.claudeHome, dispatchId), before);
+  assert.deepEqual(await readWorktreeRecord(f.claudeHome, dispatchId), beforeRecord);
+  await assert.rejects(fs.stat(path.join(dirOf(f, dispatchId), 'segments', String(before.segment + 1))), {code: 'ENOENT'});
+}
+
+test('resume AC10 final tester after a fix holds final_scope_mismatch', async t => {
+  const {f, dispatchId} = await completedPlanTester(t);
+  await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(30000), updatedAt: soon(60000)});
+  await assertHeldUnchanged(f, dispatchId, ['final_scope_mismatch'], ' An Implementer finished after this final Tester was created.');
+});
+
+test('resume AC10 final tester in a correction loop holds final_review_loop_active', async t => {
+  const {f, dispatchId} = await completedPlanTester(t);
+  await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', createdAt: soon(30000), updatedAt: soon(40000)});
+  await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(50000), updatedAt: soon(60000)});
+  await assertHeldUnchanged(f, dispatchId, ['final_review_loop_active'], ` Reviewer reviewer started after final Tester ${dispatchId}.`);
+});
+
+test('resume ignores other workflow implementer', async t => {
+  const {f, dispatchId} = await completedPlanTester(t);
+  await seedWorkflowLease(f, {dispatchId: 'other-fix', role: 'arc_implementer', gate: planGateFixture, workflowId: 'wf-other', createdAt: soon(30000), updatedAt: soon(60000)});
+  assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
+});
+
+test('resume of task tester in a correction loop is allowed', async t => {
+  const {f, dispatchId} = await completedPlanTester(t, {mode: 'task'});
+  await seedWorkflowLease(f, {dispatchId: 'final', role: 'arc_tester', gate: {kind: 'tester', mode: 'final', finalScope: 'initial'}, createdAt: soon(10000), updatedAt: soon(20000)});
+  await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', createdAt: soon(30000), updatedAt: soon(40000)});
+  await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(50000), updatedAt: soon(60000)});
+  assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
 });
 
 test('resume segment uses arc_tester 60 minute timeout', async t => {

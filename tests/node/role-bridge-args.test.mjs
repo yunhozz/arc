@@ -123,10 +123,15 @@ test('Claude argv per role matches spec 5.5', () => {
     // no positional prompt: every non-flag argument is the value of the preceding flag
     args.forEach((arg, i) => { if (!arg.startsWith('--') && arg !== '-p') assert.ok(args[i - 1].startsWith('--'), `positional argument at ${i}`); });
   }
-  assert.ok(planner.includes('--strict-mcp-config'));
-  const loose = buildClaudeArgs({role: 'arc_planner', profile: claudeProfile('arc_planner'), policy: {...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, G6: 'loose'}}});
-  assert.ok(!loose.includes('--strict-mcp-config'));
   assert.throws(() => buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: {...passPolicy(), claudeSandboxSettings: null}}), /sandbox/i);
+});
+
+test('claude bridge args always include --strict-mcp-config', () => {
+  const role = 'arc_planner';
+  for (const G6 of ['strict', 'standard', 'loose', undefined]) {
+    const args = buildClaudeArgs({role, profile: claudeProfile(role), policy: passPolicy({G6})});
+    assert.equal(args.filter(arg => arg === '--strict-mcp-config').length, 1, String(G6));
+  }
 });
 
 test('Claude writing roles get D2 settings without --setting-sources', () => {
@@ -187,6 +192,53 @@ test('Claude bridge invocation holds when an allowed tool is absent from the res
   };
   await fs.writeFile(filename, modified);
   await assert.rejects(buildBridgeInvocation(invocation), {reasonCode: 'permission_scope_unverified', message: 'Profile arguments unavailable'});
+});
+
+test('Codex bridge invocation detects ARC MCP registration in the dispatch home', async t => {
+  const role = 'arc_scouter';
+  const f = await createRoutingFixture(t, {hostPlatform: 'claude', roles: {[role]: 'codex'}});
+  const profile = await fs.readFile(path.join(f.codexHome, 'agents/arc-routing-scouter.toml'));
+  const invocation = {
+    lease: {version: 2, role, route: 'bridge', hostPlatform: 'claude', targetPlatform: 'codex', sessionId: null,
+      profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
+    config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env,
+  };
+  const configFile = path.join(f.codexHome, 'config.toml');
+  const overridePresent = async () => (await buildBridgeInvocation(invocation)).args.includes('mcp_servers.arc.enabled=false');
+  assert.equal(await overridePresent(), false, 'missing file');
+  await fs.mkdir(configFile);
+  assert.equal(await overridePresent(), false, 'unreadable file');
+  await fs.rmdir(configFile);
+  const cases = [
+    ['bare table with a trailing comment', '  [mcp_servers.arc] # ARC\r\ncommand = "arc"\r\n', true],
+    ['basic quoted table key', '[mcp_servers . "arc"]\ncommand = "arc"', true],
+    ['basic quoted table key with spaces inside the brackets', '[ mcp_servers . "arc" ]\ncommand = "arc"', true],
+    ['literal quoted table key', "[ 'mcp_servers' . 'arc' ]\ncommand = 'arc'", true],
+    ['basic quoted key with a Unicode escape', '[mcp_servers."\\u0061rc"]\ncommand = "arc"', true],
+    ['subtable', '[mcp_servers.arc.env]\nKEY = "value"', true],
+    ['root dotted key', 'mcp_servers.arc.url = "https://example.com/#arc"', true],
+    ['root dotted key with quoted segments', '"mcp_servers" . \'arc\' . url = "https://example.com"', true],
+    ['root inline table', 'mcp_servers.arc = { url = "http://127.0.0.1:51790/mcp" }', true],
+    ['root inline table with quoted segments', '"mcp_servers".\'arc\' = { command = "arc" }', true],
+    ['different server in a root inline table', 'mcp_servers.arcade = { command = "arc" }', false],
+    ['dotted key under the servers table', '[mcp_servers]\narc.url = "https://example.com"', true],
+    ['bare inline table under the servers table', '[mcp_servers]\narc = { command = "arc" }', true],
+    ['inline table under the servers table', '["mcp_servers"]\n"arc" = { command = "arc" }', true],
+    ['multiline basic string', 'notes = """\n[mcp_servers.arc]\nmcp_servers.arc.url = "https://example.com"\n"""', false],
+    ['multiline literal string', "notes = '''\n[mcp_servers.arc]\nmcp_servers.arc.url = 'https://example.com'\n'''", false],
+    ['comment', '# [mcp_servers.arc]\n# mcp_servers.arc.url = "https://example.com"', false],
+    ['different server', '[mcp_servers.arcade]\ncommand = "arc"', false],
+    ['unrelated table', '[other]\nmcp_servers.arc.url = "https://example.com"', false],
+    ['quoted dot in a single key', '[mcp_servers."arc.env"]\ncommand = "arc"', false],
+    ['different table after the servers table', '[mcp_servers]\n[other]\narc.url = "https://example.com"', false],
+    ['array row resembling a table header', '[other]\nvalues = [\n  ["mcp_servers"]\n]\narc.url = "https://example.com"', false],
+  ];
+  for (const [name, config, registered] of cases) {
+    await t.test(name, async () => {
+      await fs.writeFile(configFile, config);
+      assert.equal(await overridePresent(), registered);
+    });
+  }
 });
 
 test('default tool access yields loopback binding arguments', async () => {
@@ -392,6 +444,18 @@ test('codex read-only role has no neutralize args', () => {
   const args = buildCodexArgs({...codexInput, role, profile: codexProfile(role)});
   assert.ok(args.includes('sandbox_mode="read-only"'));
   assert.ok(!args.some(arg => arg.startsWith('sandbox_workspace_write.')));
+});
+
+test('codex bridge args disable arc MCP server', () => {
+  const args = buildCodexArgs({...codexInput, arcMcpRegistered: true});
+  const approval = args.indexOf('approval_policy="never"');
+  assert.deepEqual(args.slice(approval - 3, approval + 1), ['-c', 'mcp_servers.arc.enabled=false', '-c', 'approval_policy="never"']);
+});
+
+test('codex arc override omitted when arc table absent', () => {
+  for (const arcMcpRegistered of [false, undefined, 'true']) {
+    assert.equal(buildCodexArgs({...codexInput, arcMcpRegistered}).includes('mcp_servers.arc.enabled=false'), false);
+  }
 });
 
 test('Codex argv per role matches spec 5.5', () => {

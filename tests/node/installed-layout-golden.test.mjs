@@ -70,3 +70,21 @@ test('golden comparison detects a single changed installed byte', t => {
     assert.equal(after[key]['skills/arc/references/limits.md'], hash);
   }
 });
+
+test('injected MCP row preserves the golden Codex install layout', async t => {
+  const {executeOperation, prepareOperation} = await import('../../lib/management/operations.mjs');
+  const packageRoot = packageFixture(t);
+  const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-golden-home-')));
+  t.after(() => fs.rmSync(userHome, {recursive: true, force: true}));
+  const context = {packageRoot, userHome, cwd: userHome, env: {}, safeFs,
+    mcp: {ensure: async () => ({status: 'ok', registrations: {}, rows: ['MCP: On']})}};
+  const options = {kind: 'install', target: 'codex', language: 'en', skipGlobal: true};
+  const result = await executeOperation(context, await prepareOperation(context, options));
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.messages, ['MCP: On']);
+  const expected = golden.combinations['codex/write/en'];
+  const home = path.join(userHome, '.codex');
+  for (const [filename, digest] of Object.entries(expected)) {
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(home, filename))).digest('hex'), digest, filename);
+  }
+});

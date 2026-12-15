@@ -227,6 +227,20 @@ test('AC-W43 Codex pluginId and Claude plugin MCP render as PLUGIN',async t=>{
   assert.doesNotMatch(human+events.map(renderJson).join('\n'),/MCP_ARGUMENT_HIDDEN/);
 });
 
+test('watch renders ARC MCP calls from Codex and Claude transcripts',async t=>{
+  const s=setup(t), id='arc-claude';
+  const args={platform:'codex',cwd:s.cwd,workflow:'mcp-server-20261214',
+    input:{role:'arc_implementer',taskId:'T3',brief:'MCP_BRIEF_HIDDEN'}};
+  s.c('arc-codex',[{type:'event_msg',payload:{type:'item_completed',item:{type:'McpToolCall',
+    id:'call_arc',server:'arc',tool:'arc_prepare_dispatch',arguments:args,
+    result:'MCP_RESULT_HIDDEN'}}}]);
+  s.cl(id,[cm(id,s.cwd),claudeTool(id,s.cwd,'mcp__arc__arc_prepare_dispatch',args)]);
+  const events=content(await s.w.start()).filter(e=>e.kind==='tool' && e.tool==='arc');
+  assert.deepEqual(events.map(e=>e.platform).sort(),['claude','codex']);
+  const expected='arc prepare-dispatch · platform codex · workflow mcp-server-20261214 · role arc_implementer · task T3';
+  assert.deepEqual(lines(events).map(line=>line.replace(/^.*?\bTOOL +/,'')),[expected,expected]);
+});
+
 test('AC-W44 SKILL and PLUGIN follow the gate and masking',async t=>{
   const s=movingSetup(t), id='masked-skills';
   const file=s.cl(id,[cm(id,s.cwd),claudeTool(id,s.cwd,'Skill',{skill:'\x1b[31marc',args:'key sk-abcdefghijklmnopqrstu'}),

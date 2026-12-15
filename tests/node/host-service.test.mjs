@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import childProcess, {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {EventEmitter, once} from 'node:events';
 import fs from 'node:fs/promises';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import {PassThrough} from 'node:stream';
 import test from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {TOOL_ACCESS_SERVICES} from '../../lib/runtime/tool-access.mjs';
+import {TOOL_ACCESS_SERVICES, toolAccessPreflight} from '../../lib/runtime/tool-access.mjs';
 
 const moduleUrl = new URL('../../lib/runtime/host-service.mjs', import.meta.url);
 async function hostService() {
@@ -70,6 +70,27 @@ test('playwrightVersionMatches requires a complete numeric version', async () =>
     assert.equal(playwrightVersionMatches(version), false, version);
   }
   assert.equal(playwrightVersionMatches('1.65.3'), true);
+});
+
+test('chromium preflight finds global Playwright on the command PATH', async t => {
+  const root = await scratchDir(t);
+  await fs.mkdir(path.join(root, 'playwright'));
+  await fs.writeFile(path.join(root, 'playwright', 'package.json'), '{"version":"1.65.2"}');
+  const minimalPath = '/usr/bin:/bin:/usr/sbin:/sbin';
+  const previousPath = process.env.PATH;
+  process.env.PATH = minimalPath;
+  t.after(() => {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+  });
+  const env = {PATH: path.join(root, 'bin')};
+  const run = t.mock.method(childProcess, 'spawnSync', (_file, _args, options) =>
+    (options.env ?? process.env).PATH === env.PATH ? {status: 0, stdout: root + '\n'} : {status: 1});
+  const result = await toolAccessPreflight({route: 'native', grants: {services: [playwright]},
+    userHome: root, env, io: {access: async () => {}}});
+  assert.equal(result, null);
+  assert.deepEqual(run.mock.calls[0].arguments.slice(0, 2), ['npm', ['root', '-g']]);
+  assert.equal(process.env.PATH, minimalPath);
 });
 
 test('chromium preflight holds unless sandbox-exec, global playwright, matching version and bundle executable are present', async () => {
@@ -349,7 +370,7 @@ test('firefox and webkit profiles remain unmeasured', async () => {
 const playwrightEndpoint = {wsEndpoint: 'ws://127.0.0.1:41999/guid', version: '1.65.2'};
 const readyLine = JSON.stringify(playwrightEndpoint) + '\n';
 
-async function playwrightFixture(t, {respond = child => child.stdout.write(readyLine), signalFails, removeFails} = {}) {
+async function playwrightFixture(t, {respond = child => child.stdout.write(readyLine), signalFails, removeFails, env} = {}) {
   const {hostDirFor, startHostService} = await hostService();
   const dispatchId = randomUUID();
   const hostDir = hostDirFor(dispatchId);
@@ -373,7 +394,7 @@ async function playwrightFixture(t, {respond = child => child.stdout.write(ready
     return child;
   });
   const start = (timeoutMs = 2000, home = userHome, persist = null) => startHostService({
-    id: playwright, dispatchId, userHome: home, timeoutMs, persist,
+    id: playwright, dispatchId, userHome: home, timeoutMs, persist, env,
     io: {
       resolveGlobalPlaywright: () => ({root, name, version: playwrightEndpoint.version}),
       spawn,
@@ -519,6 +540,18 @@ test('chromium start allows only the real Node executable when it is inside home
         process.execPath = originalExecPath;
       }
     });
+  }
+});
+
+test('chromium launcher receives the command environment with the browser override removed', async t => {
+  const env = {PATH: '/arc-fixture/bin', PLAYWRIGHT_BROWSERS_PATH: '/arc-fixture/browsers'};
+  const {start, spawn} = await playwrightFixture(t, {env});
+  const record = await start();
+  try {
+    assert.deepEqual(spawn.mock.calls[0].arguments[2].env, {PATH: '/arc-fixture/bin'});
+    assert.equal(env.PLAYWRIGHT_BROWSERS_PATH, '/arc-fixture/browsers');
+  } finally {
+    await record.stop();
   }
 });
 

@@ -149,3 +149,20 @@ test('uninstall order follows displayOrder', async t => {
   assert.equal(result.code, 0);
   assert.deepEqual(result.results.map(item => item.platform), ['grok', 'gemini', 'codex', 'claude']);
 });
+
+test('gemini install appends the injected MCP row without changing the installed layout', async t => {
+  const base = await contextFor(t);
+  const injected = await contextFor(t);
+  const row = 'MCP: On';
+  const options = {kind: 'install', target: 'gemini', language: 'en'};
+  const baseline = await executeOperation(base, await prepareOperation(base, options));
+  const result = await executeOperation({...injected, mcp: {ensure: async () => ({
+    status: 'ok', registrations: {}, rows: [row],
+  })}}, await prepareOperation(injected, options));
+  const {mcp, messages, ...rest} = result;
+  assert.equal(baseline.code, 0);
+  assert.deepEqual(rest, baseline);
+  assert.deepEqual(messages, [row]);
+  assert.equal(mcp.status, 'ok');
+  assert.deepEqual(files(path.join(injected.userHome, '.gemini')), files(path.join(base.userHome, '.gemini')));
+});

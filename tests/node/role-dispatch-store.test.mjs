@@ -47,6 +47,21 @@ const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], serv
 const v3 = {...v2, version: 3, toolAccess};
 const testerGate = {kind: 'tester', mode: 'task'};
 const v4 = {...v2, version: 4, toolAccess: null, gate: testerGate};
+
+test('tester gate accepts legacy and scoped final gates (AC3)', async t => {
+  const finals = [{kind: 'tester', mode: 'final'}, ...['initial', 'shard', 'recheck'].map(finalScope => ({kind: 'tester', mode: 'final', finalScope}))];
+  for (const gate of finals) assert.equal(dispatchStore.validLeaseGate('arc_tester', gate), true, JSON.stringify(gate));
+  for (const gate of [
+    {kind: 'tester', mode: 'task', finalScope: 'initial'}, {kind: 'tester', mode: 'baseline', finalScope: 'shard'},
+    {kind: 'tester', mode: 'final', finalScope: 'full'}, {kind: 'tester', mode: 'final', finalScope: 'initial', extra: 1},
+  ]) assert.equal(dispatchStore.validLeaseGate('arc_tester', gate), false, JSON.stringify(gate));
+  const home = await tmp(t);
+  await createLease(home, lease('legacy-final', {...v4, gate: finals[0]}));
+  await createLease(home, lease('scoped-final', {...v4, gate: finals[1]}));
+  assert.deepEqual((await listLeases(home)).map(lease => lease.gate).sort((a, b) => Object.keys(a).length - Object.keys(b).length),
+    [finals[0], finals[1]]);
+});
+
 const approvedSha256 = 'sha256:' + '1'.repeat(64);
 const pendingSha256 = 'sha256:' + '2'.repeat(64);
 const planGate = {

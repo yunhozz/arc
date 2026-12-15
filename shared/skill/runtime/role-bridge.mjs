@@ -5,9 +5,9 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, bridgeGateReasons, environmentReasons, capabilityReasons} from './role-dispatch-policy.mjs';
 import {displayRoutingRole} from './role-routing-config.mjs';
-import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, readHeartbeat, requestCancel, clearCancel, TERMINAL_STATES, validateLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord, worktreeWriters, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf} from './role-dispatch-store.mjs';
+import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, readHeartbeat, requestCancel, clearCancel, TERMINAL_STATES, validateLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord, worktreeWriters, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, readRepositoryRecord, sameRepositoryLease} from './role-dispatch-store.mjs';
 import {pathsOverlap} from './role-observe.mjs';
-import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields} from './role-routing.mjs';
+import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields, isFinalTesterLease, finalTesterResumeHolds} from './role-routing.mjs';
 import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
 
@@ -72,6 +72,16 @@ async function overlapHold({anchorHome,lease,worktree,runtimePlatforms}){
  return owners.some(owner=>pathsOverlap(owner.allowedPaths,lease.allowedPaths));
 }
 
+async function finalTesterHolds({anchorHome,leases,lease,repository}){
+ const workflowId=lease.workflowId,workflowLeases=[];
+ for(const item of leases){
+  if(item.workflowId!==workflowId)continue;
+  const record=await readRepositoryRecord(anchorHome,item.dispatchId);
+  if(sameRepositoryLease({lease:item,record,repository}))workflowLeases.push(item);
+ }
+ return finalTesterResumeHolds({leases:workflowLeases,workflowId,lease});
+}
+
 /** Starts the detached supervisor for a reserved bridge lease; the supervisor, not this function, spawns the child. */
 export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,observeToolContext}={}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.')||typeof brief!=='string'){return blank(context,dispatchId,'deny','invalid_request');}
@@ -92,6 +102,18 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    const capabilities=capabilityReasons({hostPlatform:lease.hostPlatform,targetPlatform:platform,route:lease.route,runtimePlatforms});
    if(capabilities.length){result=blank(context,dispatchId,'hold',capabilities[0]);return;}
    let target;try{target=await resolveWorktree(context.cwd);}catch{result=blank(context,dispatchId,'hold','activation_unverified');return;}
+   if(isFinalTesterLease(lease)){
+    const leases=await listLeases(anchorHome,{runtimePlatforms});
+    const holds=await finalTesterHolds({anchorHome,leases,lease,repository:target.gitCommonDir});
+    if(holds.length){
+     result=blank(context,dispatchId,'hold',holds[0].code);
+     result.reasons=holds.map(({code,detail})=>{
+      const base=reason(code);
+      return {...base,releaseCondition:`${base.releaseCondition} ${detail}`};
+     });
+     return;
+    }
+   }
    if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const directory=artifactDirectory(target,lease.workflowId,dispatchId),resultPath=path.join(directory,'result.md');
    let invocation;try{invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',error.reasonCode??'activation_unverified');return;}
@@ -277,17 +299,33 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    autoCancelled=autoCancelFields(await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,
     beforeCancel:lease=>lease.route==='native'?stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs}):null}));
    let limits;try{limits=readHostLimits(homes[context.hostPlatform]);}catch{codes.add('activation_unverified');}
+   const finalTester=isFinalTesterLease(lease);
+   const leases=limits||finalTester?await listLeases(anchorHome,{runtimePlatforms}):[];
    let blockingDispatches;
    if(limits){
-    const live=(await listLeases(anchorHome,{runtimePlatforms})).filter(item=>NON_TERMINAL_STATES.includes(item.state));
+    const live=leases.filter(item=>NON_TERMINAL_STATES.includes(item.state));
     if(live.length+1>limits.maxConcurrent){codes.add('capacity_exhausted');blockingDispatches=blockingDispatchesOf(live);}
    }
+   let target;
+   const details=new Map();
+   if(finalTester){
+    target=await resolveWorktree(context.cwd).catch(()=>null);
+    for(const {code,detail} of await finalTesterHolds({anchorHome,leases,lease,repository:target?.gitCommonDir??null})){
+     codes.add(code);
+     details.set(code,detail);
+    }
+   }
    if(codes.size){
-    result=blank(context,dispatchId,'hold','activation_unverified');result.reasons=[...codes].map(reason);
+    result=blank(context,dispatchId,'hold','activation_unverified');
+    result.reasons=[...codes].map(code=>{
+     const base=reason(code);
+     return details.has(code)?{...base,releaseCondition:`${base.releaseCondition} ${details.get(code)}`} : base;
+    });
     if(blockingDispatches)result.blockingDispatches=blockingDispatches;
     return;
    }
-   let target;try{target=await resolveWorktree(context.cwd);}catch{result=blank(context,dispatchId,'hold','activation_unverified');return;}
+   if(target===undefined)target=await resolveWorktree(context.cwd).catch(()=>null);
+   if(!target){result=blank(context,dispatchId,'hold','activation_unverified');return;}
    if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const segment=lease.segment+1,directory=segmentDirectory(target,lease.workflowId,dispatchId,segment),resultPath=path.join(directory,'result.md');
    let invocation;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',error.reasonCode??'activation_unverified');return;}

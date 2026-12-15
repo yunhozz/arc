@@ -175,8 +175,32 @@ test('spawn calls from function and custom tool calls', () => {
  assert.deepEqual(normalize({type:'response_item',payload:{type,namespace:'collaboration',name:'spawn_agent',arguments:typeof args==='string'?args:JSON.stringify(args)}}),[{kind:'spawn',tool:'spawn_agent',text}]);
  }
 });
-test('mcp, web search and unknown items', () => {
- assert.deepEqual(item('McpToolCall',{server:'srv',tool:'call',arguments:'WATCH_MARKER_tool_input',result:'WATCH_MARKER_mcp_result'}),[{kind:'tool',tool:'srv.call'}]);
+test('Codex ARC McpToolCall displays object and JSON string arguments', () => {
+ const args={platform:'codex',cwd:'/w',workflow:'mcp-server-20261214'};
+ for (const [argumentsValue,display] of [
+  [args,'status · platform codex · workflow mcp-server-20261214'],
+  [JSON.stringify(args),'status · platform codex · workflow mcp-server-20261214'],
+  ['broken','status'],
+ ]) {
+  assert.deepEqual(item('McpToolCall',{id:'call_arc',server:'arc',tool:'arc_status',
+   arguments:argumentsValue,result:'WATCH_MARKER_mcp_result'}),[{kind:'tool',tool:'arc',text:display}]);
+ }
+});
+test('non-ARC MCP calls hide arguments and results', () => {
+ const args={platform:'codex',workflow:'WATCH_MARKER_tool_input'};
+ for (const [server,tool] of [['srv','call'],['other','arc_status'],['arc','status']]) {
+  assert.deepEqual(item('McpToolCall',{server,tool,arguments:args,result:'WATCH_MARKER_mcp_result'}),
+   [{kind:'tool',tool:`${server}.${tool}`}]);
+ }
+});
+test('Codex response items do not produce an ARC MCP event', () => {
+ const args={platform:'codex',workflow:'WATCH_MARKER_tool_input'};
+ for (const payload of [
+  {type:'custom_tool_call',name:'exec',input:`await tools.mcp__arc__arc_status(${JSON.stringify(args)})`},
+  {type:'function_call',name:'mcp__arc__arc_status',arguments:JSON.stringify(args)},
+ ]) assert.deepEqual(normalize({type:'response_item',payload}),[]);
+});
+test('web search and unknown items', () => {
  assert.deepEqual(item('Extension',{kind:'web.search',query:'query',results:'WATCH_MARKER_results',action:'WATCH_MARKER_action'}),[{kind:'tool',tool:'web.search',text:'query'}]);
  assert.deepEqual(item('Extension',{kind:'clock.sleep'}),[{kind:'other',text:'Extension:clock.sleep'}]);
  for(const type of ['SubAgentActivity','CollabAgentToolCall','ContextCompaction','Foo']) assert.deepEqual(item(type),[{kind:'other',text:type}]);

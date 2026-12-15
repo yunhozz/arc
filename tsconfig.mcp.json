@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2023",
+    "rootDir": "src/mcp",
+    "outDir": "lib/mcp",
+    "types": ["node"],
+    "declaration": false,
+    "newLine": "lf"
+  },
+  "include": ["src/mcp/*.mts"]
+}

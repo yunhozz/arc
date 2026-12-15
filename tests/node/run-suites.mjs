@@ -16,7 +16,7 @@ if (missing.length > 0) {
 const parallelFiles = names.filter(name => !SERIAL.includes(name)).map(name => `tests/node/${name}`);
 const serialFiles = SERIAL.map(name => `tests/node/${name}`);
 const extra = process.argv.slice(2);
-const options = { cwd: root, stdio: 'inherit' };
+const options = { cwd: root, stdio: 'inherit', env: {...process.env, ARC_MCP_SYSTEM: 'off'} };
 const parallel = spawnSync(process.execPath, ['--test', ...extra, ...parallelFiles], options);
 const serial = spawnSync(process.execPath, ['--test', ...extra, '--test-concurrency=1', ...serialFiles], options);
 

@@ -25,3 +25,17 @@ for(const platform of ['codex','claude'])test(`HSR: ${platform} uninstall never 
  const {buildUninstallPlan}=await import('../../lib/installer/uninstall.mjs');const result=buildUninstallPlan({target:p.target,safeFs,removeCompletion:false});
  assert.equal(result.managedPaths.includes(filename),false);assert.equal(result.snapshot.has(filename),false);assert.equal(result.globalChanges.some(c=>c.path===filename),false);assert.equal(fs.readFileSync(filename,'utf8'),original);
 });
+
+test('management install appends the injected MCP row after publication', async t => {
+ const {executeOperation}=await import('../../lib/management/operations.mjs');
+ const baseline=await executeOperation({safeFs},{kind:'install',plans:[fixture(t)]});
+ const plan=fixture(t),row='MCP: On';
+ const result=await executeOperation({safeFs,mcp:{ensure:async()=>{
+  assert.equal(fs.readFileSync(plan.target.home+'/skills/arc/SKILL.md','utf8'),'codex');
+  return {status:'ok',registrations:{},rows:[row]};
+ }}},{kind:'install',plans:[plan]});
+ const {mcp,messages,...rest}=result;
+ assert.deepEqual(rest,baseline);
+ assert.deepEqual(messages,[row]);
+ assert.equal(mcp.status,'ok');
+});

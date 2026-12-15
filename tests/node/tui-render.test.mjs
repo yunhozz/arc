@@ -126,7 +126,8 @@ test('cellWidth counts the locked Hosts glyph as one column',()=>{
  assert.equal(api.cellWidth('■'),1);
 });
 test('cellWidth matches the reference formula across the BMP and edge inputs',()=>{
- const reference=c=>/[\p{Mark}]/u.test(c)?0:/[←-↓─-▟■✦✧⠀-⣿]/u.test(c)?1:c.codePointAt(0)>=0x1100?2:1;
+ const mcpSymbols=new Set(['●','○','◌','⚠']);
+ const reference=c=>/[\p{Mark}]/u.test(c)?0:mcpSymbols.has(c)||/[←-↓─-▟■✦✧⠀-⣿]/u.test(c)?1:c.codePointAt(0)>=0x1100?2:1;
  for(let code=0;code<=0xffff;code++){
   const character=String.fromCharCode(code);
   assert.equal(api.cellWidth(character),reference(character),`U+${code.toString(16)}`);

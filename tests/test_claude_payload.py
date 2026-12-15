@@ -387,6 +387,7 @@ class ClaudePayloadTests(unittest.TestCase):
         self.assertEqual(sections('skill/references/coordination.md'), [
             'Ownership', 'Instruction and execution adapter', 'Context discipline and handoffs',
             'Drafting dispatch efficiency', 'Models', 'Instruction and input provenance',
+            'Runtime invocation path',
             'Composite Platform Role Dispatch',
         ])
         self.assertEqual(sections('skill/references/handoff.md'), [

@@ -2,6 +2,40 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createTempGitRepo, isolatedGitEnv} from './fixtures/temp-git-repo.mjs';
+import {createRoutingFixture} from './role-fixtures.mjs';
+
+function routingStatus(fixture, env, ioEnv) {
+ const script = `
+  import {runWorkflowCommand} from './lib/runtime/command.mjs';
+  const [cwd, ioEnv] = process.argv.slice(1);
+  const io = {input: JSON.stringify({hostPlatform: 'claude', executionEnvironment: 'claude-cli'})};
+  if (ioEnv !== undefined) io.env = JSON.parse(ioEnv);
+  process.exitCode = await runWorkflowCommand(['routing-status', '--cwd', cwd, '--input', '-'], io);
+ `;
+ const args = ['--input-type=module', '-e', script, '--', fixture.cwd];
+ if (ioEnv !== undefined) args.push(JSON.stringify(ioEnv));
+ const result = spawnSync(process.execPath, args, {encoding: 'utf8', env});
+ assert.equal(result.status, 0, result.stderr || result.stdout);
+ return JSON.parse(result.stdout);
+}
+
+test('routing commands use io.env when provided', async t => {
+ const fixture = await createRoutingFixture(t);
+ await fixture.cli('claude', {version: '2.1.322'});
+ const env = {...fixture.env, PATH: fixture.cwd};
+ const withProcessEnv = routingStatus(fixture, env);
+ const withIoEnv = routingStatus(fixture, env, fixture.env);
+ assert.notDeepEqual(withIoEnv.platforms, withProcessEnv.platforms);
+ assert.deepEqual(withIoEnv.platforms.claude.cliVersion, {version: '2.1.322'});
+});
+
+test('routing commands default to process.env', async t => {
+ const fixture = await createRoutingFixture(t);
+ await fixture.cli('claude', {version: '2.1.322'});
+ const status = routingStatus(fixture, fixture.env);
+ assert.deepEqual(status.platforms.claude.cliVersion, {version: '2.1.322'});
+});
+
 for(const entry of [['--input-type=module','-e',"import {runWorkflowCommand} from './lib/runtime/command.mjs';process.exitCode=await runWorkflowCommand(process.argv.slice(1));"],['lib/runtime/cli.mjs']]){
 const run=(args,input)=>spawnSync(process.execPath,[...entry,...args],{input,encoding:'utf8',env:{...process.env,NODE_NO_WARNINGS:'1'}});
 test('workflow CLI emits structured input errors with exit one',()=>{

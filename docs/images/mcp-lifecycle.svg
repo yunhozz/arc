@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460" role="img" aria-labelledby="title description">
+  <title id="title">ARC MCP setup and removal</title>
+  <desc id="description">Install or Apply writes the server and configuration under ~/.arc/mcp and creates an access token there if one is missing. ARC MCP is on by default, and Install or Apply preserves any earlier Off choice. Only when ARC MCP is on does ARC start a user service with launchd on macOS or systemd on Linux and register server arc with Claude Code, Codex, and Gemini CLI. Grok is not supported and uses the CLI path, and an arc entry you created is kept. arc → MCP shows status and turns MCP on or off; Off stops the service and removes ARC registrations. Uninstalling one platform removes its registration; removing the last platform or Everything stops and removes the service, removes all ARC registrations, and deletes ~/.arc/mcp. npm uninstall -g alone leaves them in place.</desc>
+  <defs>
+    <style>
+      text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
+      .heading{font-size:30px;font-weight:700}
+      .label{font-size:24px;font-weight:700}
+      .detail{font-size:21px}
+      .flow{fill:none;stroke:#526675;stroke-width:3}
+      .card{fill:white;stroke:#b1c0c8;stroke-width:2}
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#526675"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="460" rx="24" fill="#f4f6f5"/>
+  <text x="40" y="53" class="heading">ARC MCP setup and removal</text>
+  <rect x="40" y="76" width="1040" height="146" rx="16" fill="#e9f1f7" stroke="#b1c0c8" stroke-width="2"/>
+  <text x="64" y="112" class="detail">Install or Apply</text>
+  <g text-anchor="middle">
+    <rect x="64" y="124" width="216" height="82" rx="14" class="card"/>
+    <text x="172" y="158" class="label">Install / Apply</text>
+    <text x="172" y="186" class="detail">On unless set to Off</text>
+    <rect x="306" y="124" width="216" height="82" rx="14" class="card"/>
+    <text x="414" y="158" class="label">~/.arc/mcp</text>
+    <text x="414" y="186" class="detail">Server, config, token</text>
+    <rect x="548" y="124" width="224" height="82" rx="14" class="card"/>
+    <text x="660" y="158" class="label">User service</text>
+    <text x="660" y="186" class="detail">launchd or systemd</text>
+    <rect x="798" y="124" width="258" height="82" rx="14" class="card"/>
+    <text x="927" y="158" class="label">Register arc</text>
+    <text x="927" y="186" class="detail">Claude · Codex · Gemini</text>
+  </g>
+  <path class="flow" marker-end="url(#arrow)" d="M280 165 H306"/>
+  <path class="flow" marker-end="url(#arrow)" d="M522 165 H548"/>
+  <path class="flow" marker-end="url(#arrow)" d="M772 165 H798"/>
+  <text x="40" y="253" class="detail">Grok is not supported and uses the CLI path. An arc entry you created is kept (user entry preserved).</text>
+  <rect x="40" y="272" width="1040" height="134" rx="16" fill="#e9f1f7" stroke="#b1c0c8" stroke-width="2"/>
+  <g text-anchor="middle">
+    <rect x="64" y="284" width="452" height="110" rx="14" class="card"/>
+    <text x="290" y="315" class="label">arc → MCP</text>
+    <text x="290" y="342" class="detail">Status: On/Off and each client</text>
+    <text x="290" y="370" class="detail">Off: stops service, removes ARC registrations</text>
+    <rect x="540" y="284" width="516" height="110" rx="14" class="card"/>
+    <text x="798" y="315" class="label">arc → Uninstall</text>
+    <text x="798" y="342" class="detail">One platform: its registration removed</text>
+    <text x="798" y="364" class="detail">Last platform or Everything:</text>
+    <text x="798" y="386" class="detail">service and ~/.arc/mcp removed</text>
+  </g>
+  <text x="40" y="438" class="detail">npm uninstall -g alone leaves the service and registrations in place.</text>
+</svg>

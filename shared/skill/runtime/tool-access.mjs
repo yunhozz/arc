@@ -352,8 +352,8 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze({
   gemini: {...noAdapter, gates: uniformGates('held')},
 });
 
-function checkHostServices({grants, userHome, io}) {
-  return hostServicePreflight({services: grants.services ?? [], userHome, io});
+function checkHostServices({grants, userHome, env, io}) {
+  return hostServicePreflight({services: grants.services ?? [], userHome, env, io});
 }
 
 function mechanismView(field) {

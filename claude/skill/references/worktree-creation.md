@@ -3,6 +3,8 @@
 
 Use this procedure only under the [managed-worktree handoff contract](handoff-worktree.md) after explicit new-managed-worktree selection. Orchestrator creates the approved path, then attaches the session with `EnterWorktree`; directory existence alone proves no attachment.
 
+Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
+
 In a worktree session, use the ARC runtime command `node <runtime>/cli.mjs handoff-record write --cwd <abs> --slug <slug> --input -` instead of a file tool. Set `<runtime>` to the installed ARC skill runtime directory and send a JSON object with a nonempty `content` string containing the full Markdown record on stdin. Use the existing inline fallback if the command fails.
 
 1. **Selection gate.** Obtain explicit selection of the third path, a new managed worktree and task branch. Before requesting choice, present the source absolute path/repository/common directory, source branch or detached HEAD/full SHA, approved branch candidate and collision status, name/path `.claude/worktrees/<name>` and document scope. Use the verified full source HEAD SHA, never remote HEAD/default branch or automatic fetch.

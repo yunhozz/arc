@@ -438,7 +438,7 @@ test('planner and brief inputs', () => {
     assertProfileTestScope(renderPlatformProfile(platform, 'planner'), 'planner');
     const brief = effectiveSection(platform, 'handoff-prep', '### Verification brief inputs');
     assert.ok(brief.includes(modeField), platform);
-    assert.ok(brief.includes([pinText('RP-459'), pinText('RP-993')].join(' ')), platform);
+    assert.ok(brief.includes(['RP-459', 'RP-1020', 'RP-993'].map(pinText).join(' ')), platform);
   }
 });
 
@@ -565,7 +565,9 @@ for (const platform of platforms) {
     const finalReview = ['RP-416', 'RP-417', 'RP-418'].map(pinText);
     for (const sentence of finalReview) assertOccursOnce(verification, sentence);
     assert.ok(findParagraph(testScope(platform), '**Final mode**')
-      .endsWith([pinText('RP-415'), finalReview[0], pinText('RP-1003'), ...finalReview.slice(1)].join(' ')));
+      .endsWith([
+        pinText('RP-415'), finalReview[0], pinText('RP-1003'), pinText('RP-1016'), ...finalReview.slice(1),
+      ].join(' ')));
   });
 
   test(`${platform} base verdict sentences sit in place`, () => {

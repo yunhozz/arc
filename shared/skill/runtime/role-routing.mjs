@@ -21,6 +21,7 @@ const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&
 const hash=bytes=>'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex');
 const equalStat=(a,b)=>['dev','ino','mode','size','mtimeNs','ctimeNs'].every(key=>a[key]===b[key]);
 const validHash=value=>typeof value==='string'&&/^sha256:[a-f0-9]{64}$/.test(value);
+const FINAL_SCOPES = ['initial', 'shard', 'recheck'];
 
 async function readStable(filename,snapshot){
  await inspectPath(filename);
@@ -247,6 +248,14 @@ export function assignmentProblems({context,assignment,expectedRevision,planRef=
   else if(!modes.includes(assignment.mode))add('mode','invalid_value',modes.join(', '));
  }else if(hasMode)add('mode','not_allowed','arc_tester only');
 
+ const hasFinalScope=Object.hasOwn(assignment,'finalScope');
+ if(role==='arc_tester'&&hasMode&&assignment.mode==='final'){
+  if(!hasFinalScope)add('finalScope','missing',FINAL_SCOPES.join(', '));
+  else if(!FINAL_SCOPES.includes(assignment.finalScope))add('finalScope','invalid_value',FINAL_SCOPES.join(', '));
+ }else if(hasFinalScope&&(role!=='arc_tester'||(hasMode&&modes.includes(assignment.mode)))){
+  add('finalScope','not_allowed','arc_tester mode final only');
+ }
+
  const paths=assignment.allowedPaths,pathRule='list of worktree-relative paths';
  if(role==='arc_implementer'){
   if(paths===undefined)add('allowedPaths','missing',`non-empty ${pathRule}`);
@@ -364,6 +373,88 @@ const hasStarted = lease => lease.route === 'bridge'
  ? lease.supervisor !== null || lease.child !== null
  : lease.nativeAgentId !== null;
 
+export const isFinalTesterLease = lease => lease.role === 'arc_tester' && lease.gate?.kind === 'tester' && lease.gate.mode === 'final';
+
+function lastImplementerTimeOf(implementers) {
+ let lastImplementerTime = null;
+ for (const lease of implementers) {
+  if (hasStarted(lease) && TERMINAL_STATES.includes(lease.state)) {
+   lastImplementerTime = Math.max(lastImplementerTime ?? -Infinity, Date.parse(lease.updatedAt));
+  }
+ }
+ return lastImplementerTime;
+}
+
+/** Expects leases scoped to the current repository. */
+export function allowedFinalScopesOf({leases, workflowId}) {
+ const workflowLeases = leases.filter(lease => lease.workflowId === workflowId);
+ const implementers = workflowLeases.filter(lease => lease.role === 'arc_implementer');
+ if (!implementers.some(lease => lease.gate?.kind === 'plan')) return null;
+
+ const lastImplementerTime = lastImplementerTimeOf(implementers);
+ const finals = workflowLeases.filter(isFinalTesterLease);
+ const fixAfterFinal = lastImplementerTime !== null && finals.some(lease =>
+  hasStarted(lease) && lastImplementerTime > Date.parse(lease.createdAt));
+ const initials = finals.filter(lease => !Object.hasOwn(lease.gate, 'finalScope') || lease.gate.finalScope === 'initial');
+ const latestInitial = initials.filter(lease => lease.state !== 'cancelled')
+  .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+ const allowed = [];
+ if (!fixAfterFinal && !initials.some(lease => lease.state === 'completed')) allowed.push('initial');
+ if (latestInitial && (lastImplementerTime === null || lastImplementerTime <= Date.parse(latestInitial.createdAt))) allowed.push('shard');
+ if (fixAfterFinal) allowed.push('recheck');
+ return allowed;
+}
+
+export function finalTesterRequestHolds({leases, workflowId, finalScope}) {
+ const allowed = allowedFinalScopesOf({leases, workflowId});
+ if (allowed === null) return [];
+
+ const holds = [];
+ const correctionLoop = correctionLoopOf(leases.filter(lease => lease.workflowId === workflowId));
+ if (correctionLoop) {
+  const {reviewerDispatchId, finalTesterDispatchId} = correctionLoop;
+  holds.push({code: 'final_review_loop_active', detail: `Reviewer ${reviewerDispatchId} started after final Tester ${finalTesterDispatchId}.`});
+ }
+ if (!allowed.includes(finalScope)) {
+  holds.push({code: 'final_scope_mismatch', detail: `Allowed finalScope: ${allowed.join(', ') || 'none'}.`});
+ }
+ return holds;
+}
+
+/** Expects leases scoped to the current repository. */
+export function finalTesterResumeHolds({leases, workflowId, lease}) {
+ if (!isFinalTesterLease(lease)) return [];
+ const workflowLeases = leases.filter(item => item.workflowId === workflowId);
+ const implementers = workflowLeases.filter(item => item.role === 'arc_implementer');
+ if (!implementers.some(item => item.gate?.kind === 'plan')) return [];
+
+ const correctionLoop = correctionLoopOf(workflowLeases);
+ if (correctionLoop) {
+  const {reviewerDispatchId, finalTesterDispatchId} = correctionLoop;
+  return [{code: 'final_review_loop_active', detail: `Reviewer ${reviewerDispatchId} started after final Tester ${finalTesterDispatchId}.`}];
+ }
+ const lastImplementerTime = lastImplementerTimeOf(implementers);
+ if (lastImplementerTime !== null && lastImplementerTime > Date.parse(lease.createdAt)) {
+  return [{code: 'final_scope_mismatch', detail: 'An Implementer finished after this final Tester was created.'}];
+ }
+ return [];
+}
+
+function correctionLoopOf(workflowLeases) {
+ // The latest started Reviewer can qualify with any final that an earlier Reviewer could use.
+ const latestReviewer = workflowLeases.filter(lease => lease.role === 'arc_reviewer' && hasStarted(lease) && Number.isFinite(Date.parse(lease.createdAt)))
+  .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+ if (!latestReviewer) return null;
+
+ const correctionFinal = workflowLeases.filter(isFinalTesterLease)
+  .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+  .filter(lease => lease.state === 'completed' && Date.parse(lease.updatedAt) <= Date.parse(latestReviewer.createdAt))
+  .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+ return correctionFinal
+  ? {reviewerDispatchId: latestReviewer.dispatchId, finalTesterDispatchId: correctionFinal.dispatchId}
+  : null;
+}
+
 /** Evaluates the Reviewer gate against the workflow's leases after stale reservations are cancelled. */
 export function finalTesterCheckOf({leases, workflowId}) {
  const workflowLeases = leases.filter(lease => lease.workflowId === workflowId);
@@ -376,27 +467,14 @@ export function finalTesterCheckOf({leases, workflowId}) {
   return {check: {required: false, basis}, codes: []};
  }
 
- let lastImplementerTime = null;
- for (const lease of implementers) {
-  if (hasStarted(lease) && TERMINAL_STATES.includes(lease.state)) {
-   lastImplementerTime = Math.max(lastImplementerTime ?? -Infinity, Date.parse(lease.updatedAt));
-  }
- }
- const finals = workflowLeases.filter(lease => lease.role === 'arc_tester' && lease.gate?.kind === 'tester' && lease.gate.mode === 'final')
+ const lastImplementerTime = lastImplementerTimeOf(implementers);
+ const finals = workflowLeases.filter(isFinalTesterLease)
   .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
  const completedFinals = finals.filter(lease => lease.state === 'completed');
  const satisfying = completedFinals.find(lease =>
   lastImplementerTime === null || Date.parse(lease.createdAt) >= lastImplementerTime);
 
- // The latest started Reviewer can qualify with any final that an earlier Reviewer could use.
- const latestReviewer = workflowLeases.filter(lease => lease.role === 'arc_reviewer' && hasStarted(lease) && Number.isFinite(Date.parse(lease.createdAt)))
-  .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
- const correctionFinal = latestReviewer && completedFinals
-  .filter(lease => Date.parse(lease.updatedAt) <= Date.parse(latestReviewer.createdAt))
-  .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
- const correctionLoop = correctionFinal
-  ? {reviewerDispatchId: latestReviewer.dispatchId, finalTesterDispatchId: correctionFinal.dispatchId}
-  : null;
+ const correctionLoop = correctionLoopOf(workflowLeases);
 
  const testers = workflowLeases.filter(lease => displayRoutingRole(lease.role) === 'arc_tester');
  const active = [...implementers, ...testers].filter(lease => NON_TERMINAL_STATES.includes(lease.state))
@@ -587,6 +665,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    result.unobservedNative=unobservedNative.slice(0,20)
     .map(({dispatchId,role,taskId,createdAt})=>({dispatchId,role:displayRoutingRole(role)??role,taskId,createdAt}));
    const unobservedCauses=new Set();
+   const details=new Map();
    const live=leases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state));
    if(role==='arc_reviewer'){
     const {check,codes:finalCodes}=finalTesterCheckOf({leases:workflowLeases,workflowId:context.workflowId});
@@ -595,6 +674,11 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
     if(finalCodes.includes('final_tester_required')){
      for(const {dispatchId} of unobservedReviewerCauses(workflowLeases,context.workflowId,unobservedNative))unobservedCauses.add(dispatchId);
      if(unobservedCauses.size)codes.add('prior_native_lease_unobserved');
+    }
+   }else if(role==='arc_tester'&&assignment.mode==='final'){
+    for(const {code,detail} of finalTesterRequestHolds({leases:workflowLeases,workflowId:context.workflowId,finalScope:assignment.finalScope})){
+     codes.add(code);
+     details.set(code,detail);
     }
    }
    const matchesTaskRole=lease=>lease.taskId===assignment.taskId&&lease.role===role;
@@ -624,6 +708,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    }
    result.reasons=[...codes].map(code=>{
     const base=reason(code);
+    if(details.has(code))return {...base,releaseCondition:`${base.releaseCondition} ${details.get(code)}`};
     return code==='prior_native_lease_unobserved'
      ? {...base,releaseCondition:`${base.releaseCondition} Unobserved native dispatches: ${[...unobservedCauses].join(', ')}.`}
      : base;
@@ -637,7 +722,9 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    }else if(planRef?.form==='omitted'){
     gate={kind:'plan-omitted',depth:planRef.depth,omissionReason:planRef.omissionReason};
    }else if(role==='arc_tester'){
-    gate={kind:'tester',mode:assignment.mode};
+    gate=assignment.mode==='final'
+     ? {kind:'tester',mode:'final',finalScope:assignment.finalScope}
+     : {kind:'tester',mode:assignment.mode};
    }
    if(repository!==null)await writeRepositoryRecord(anchorHome,dispatchId,{repository});
    let lease;

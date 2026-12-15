@@ -114,8 +114,8 @@ export async function runWorkflowCommand(args,io={}){
   if(isRouting){
    const objectInput=input&&typeof input==='object'&&!Array.isArray(input);
    if(!objectInput&&command!=='cleanup-dispatches')return denyRoutingInput(output,routingWorkflowId,[{field:'input',problem:'invalid_value',expected:'one JSON object on stdin'}],shape);
-   const context={cwd,userHome:os.homedir(),env:nativeStart?(io.env??process.env):process.env,workflowId:routingWorkflowId,hostPlatform:input?.hostPlatform,executionEnvironment:input?.executionEnvironment};
-   const keys=Object.keys(input??{}),allowed={'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]],'start-host-service':[['hostPlatform','executionEnvironment','dispatchId'],[]],'cleanup-dispatches':[['hostPlatform','executionEnvironment','approvalRef','dispatches'],[]]}[command];
+   const context={cwd,userHome:os.homedir(),env:io.env??process.env,workflowId:routingWorkflowId,hostPlatform:input?.hostPlatform,executionEnvironment:input?.executionEnvironment};
+   const keys=Object.keys(input??{}),allowed={'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode','finalScope']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]],'start-host-service':[['hostPlatform','executionEnvironment','dispatchId'],[]],'cleanup-dispatches':[['hostPlatform','executionEnvironment','approvalRef','dispatches'],[]]}[command];
    const missing=objectInput?allowed[0].filter(key=>!Object.hasOwn(input,key)):[];
    const unknown=keys.filter(key=>!allowed[0].includes(key)&&!allowed[1].includes(key));
    const validKeys=objectInput&&!missing.length&&!unknown.length;
@@ -125,6 +125,7 @@ export async function runWorkflowCommand(args,io={}){
     ...(Object.hasOwn(input,'toolAccess')?{toolAccess:input.toolAccess}:{}),
     ...(Object.hasOwn(input,'planRef')?{planRef:input.planRef}:{}),
     ...(Object.hasOwn(input,'mode')?{mode:input.mode}:{}),
+    ...(Object.hasOwn(input,'finalScope')?{finalScope:input.finalScope}:{}),
    }:null;
    const observation=command==='observe'?{context,dispatchId:input.dispatchId,waitMs:input.waitMs,event:input.event,nativeAgentId:input.nativeAgentId}:null;
    if(command==='cleanup-dispatches')result=await cleanupDispatches({context,input:validKeys?input:undefined});

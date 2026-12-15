@@ -280,6 +280,19 @@ test('start-host-service allow writes the native record, scratch, evidence and s
   assert.deepEqual(saved, {...lease, updatedAt: '2026-01-01T00:00:01.000Z'});
 });
 
+test('native host service receives the command environment for preflight and start', async t => {
+  const f = await setup(t);
+  const lease = await seed(t, f);
+  const env = {...f.env, PATH: '/arc-fixture/bin'};
+  const io = successfulIO();
+  const preflight = t.mock.method(io, 'preflight');
+  const startService = t.mock.method(io, 'start');
+  const result = await start(f, lease, io, f.context({env}));
+  assert.equal(result.decision, 'allow');
+  assert.equal(preflight.mock.calls[0].arguments[0].env, env);
+  assert.equal(startService.mock.calls[0].arguments[0].env, env);
+});
+
 const preflightHold = {reason: 'permission_scope_unverified', unavailable: [{mechanism: `service.${service}`, problem: 'browser_missing'}]};
 
 test('start-host-service preflight hold lists unavailable without paths', async t => {

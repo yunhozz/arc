@@ -149,7 +149,7 @@ test('uninstall allowed with install capability off when traces exist', async t 
   const off = {...context, ...grokOffRegistries()};
   const status = (await collectStatus(off)).find(item => item.platform === 'grok');
   assert.equal(status.state, 'installed');
-  const screens = [], events = [{name: 'down'}, {name: 'down'}, {name: 'enter'}, {name: 'eof'}];
+  const screens = [], events = [{name: 'down'}, {name: 'down'}, {name: 'down'}, {name: 'enter'}, {name: 'eof'}];
   const session = {viewport: () => ({columns: 120, rows: 40}), render: screen => {screens.push(screen); return {selectionEnabled: true};}, discardInput() {}, setBusy() {}, dispose() {}, async nextEvent() {return events.shift() ?? {name: 'eof'};}};
   await runTui({session, output: {write() {}}, context: off});
   assert.ok(screens.some(screen => screen.title === 'Uninstall' && screen.rows.includes('Grok')));
@@ -243,4 +243,21 @@ test('installed grok is an upgrade target and upgrade leaves config.toml', async
   assert.ok(state.targets.some(entry => entry.target.platform === 'grok'));
   const plans = buildUpgradePlans({payload: verifyPayload(context), state, safeFs: context.safeFs});
   assert.equal(plans.find(plan => plan.target.platform === 'grok').globalChanges.some(change => change.path === path.join(context.userHome, '.grok/config.toml')), false);
+});
+
+test('grok install appends the injected MCP row without changing the installed layout', async t => {
+  const base = await contextFor(t);
+  const injected = await contextFor(t);
+  const row = 'MCP: On';
+  const options = {kind: 'install', target: 'grok', language: 'en'};
+  const baseline = await executeOperation(base, await prepareOperation(base, options));
+  const result = await executeOperation({...injected, mcp: {ensure: async () => ({
+    status: 'ok', registrations: {}, rows: [row],
+  })}}, await prepareOperation(injected, options));
+  const {mcp, messages, ...rest} = result;
+  assert.equal(baseline.code, 0);
+  assert.deepEqual(rest, baseline);
+  assert.deepEqual(messages, [row]);
+  assert.equal(mcp.status, 'ok');
+  assert.deepEqual(files(path.join(injected.userHome, '.grok')), files(path.join(base.userHome, '.grok')));
 });

@@ -13,7 +13,7 @@ ARC는 Claude Code, Codex, Gemini CLI, Grok CLI에서 전문 역할 배정, 인�
 | 도구 | Node.js 22+, npm, Git, 네트워크 접근 |
 | 시스템 | macOS 13+ 또는 glibc 2.28+ Linux, arm64 또는 x64 |
 
-[플랫폼 홈 요구 사항](docs/harness-operation-ko.md#arc가-설치하는-항목)을 참고하세요.
+ARC는 로컬 [MCP 서버](#arc-mcp)도 설치합니다. 플랫폼 홈 요구 사항과 MCP 파일은 [ARC가 설치하는 항목](docs/harness-operation-ko.md#arc가-설치하는-항목)을 참고하세요.
 
 ## ARC 작동 방식
 
@@ -56,13 +56,22 @@ ARC는 Claude Code, Codex, Gemini CLI, Grok CLI에서 전문 역할 배정, 인�
 
 조건을 모두 만족하는 첫 난이도를 고릅니다. 모든 조건을 만족하는 난이도가 없으면 L5 Planned입니다. 진입 조건과 승인·인계·검증 규칙은 [워크플로 계약](docs/harness-operation-ko.md#워크플로-계약)을 참고하세요.
 
+### ARC MCP
+
+Orchestrator는 주로 로컬 ARC MCP 서버를 통해 ARC를 호출하며, MCP가 꺼져 있거나 연결할 수 없을 때 또는 디스패치 결과를 오래 기다려야 할 때는 CLI를 사용합니다. 서버는 `127.0.0.1`에서만 연결을 받고 호스트 CLI 샌드박스 밖에서 사용자 권한으로 실행되며, ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. `arc` → MCP에서 상태를 확인하거나 켜고 끌 수 있습니다. [실행 지원](docs/harness-operation-ko.md#실행-지원)을 참고하세요.
+
+![Orchestrator가 로컬 ARC MCP 서버를 호출하면 서버가 호스트 샌드박스 밖에서 ARC 런타임 명령을 실행합니다. MCP를 쓸 수 없거나 디스패치 결과를 오래 기다려야 할 때는 CLI를 사용합니다.](docs/images/mcp-call-path.svg)
+
 ## ARC 관리
 
 | 명령 또는 메뉴 | 동작 |
 |---|---|
 | `arc` → Configure | 역할별 플랫폼, 모델, effort, 호스트, Run mode, 언어, subagent 한도를 설정합니다. Apply를 선택하면 게시됩니다. |
 | `arc` → Status | 설치된 플랫폼, 설정, 진단, 버전을 확인합니다. Upgrade를 선택하면 업데이트하고 현재 설정을 다시 적용합니다. [업그레이드와 다운그레이드](docs/harness-operation-ko.md#업그레이드와-다운그레이드) · [레거시 마이그레이션](docs/harness-operation-ko.md#레거시-마이그레이션)을 참고하세요. |
+| `arc` → MCP | 서비스와 클라이언트 등록 상태를 확인하거나 ARC MCP를 켜고 끕니다. |
 | `arc` → Uninstall | 플랫폼 하나를 제거하거나 Everything (incl. CLI)을 선택한 뒤 확인합니다. |
+
+설치된 하네스와 MCP 서비스 및 등록을 정리하려면 `arc` → Uninstall을 사용하세요. `npm uninstall -g @yunhozz/arc`만 실행하면 전역 CLI만 제거되며 하네스와 MCP 설치는 남습니다.
 
 ## 모델과 언어
 
@@ -77,16 +86,16 @@ Orchestrator는 대화 모델을 사용합니다. Configure는 각 전문 역할
 
 ## 세션 지켜보기
 
-대화형 터미널에서 `arc watch`를 실행합니다. Git worktree를 고르거나 Git 밖에서는 현재 디렉터리를 지켜보도록 선택한 뒤 플랫폼을 확인합니다. Claude와 Codex를 지원합니다. Watch는 메시지, 스킬·플러그인 호출, 디스패치, 파일 변경을 보여 줍니다. 비밀 정보 마스킹은 완전하지 않습니다. [watch 조작과 한계](docs/harness-operation-ko.md#watch)를 참고하거나 `arc watch --help`를 실행하세요.
+대화형 터미널에서 `arc watch`를 실행합니다. Git worktree를 고르거나 Git 밖에서는 현재 디렉터리를 지켜보도록 선택한 뒤 플랫폼을 확인합니다. Claude와 Codex를 지원합니다. Watch는 메시지, 스킬·플러그인 호출, ARC MCP 호출(명령과 식별자만), 디스패치, 파일 변경을 보여 줍니다. 비밀 정보 마스킹은 완전하지 않습니다. [watch 조작과 한계](docs/harness-operation-ko.md#watch)를 참고하거나 `arc watch --help`를 실행하세요.
 
 ## 플랫폼 지원
 
 | 플랫폼 | Standalone | Mixed 호스트 | Bridge 대상 | 인증 확인 |
 |---|---|---|---|---|
-| Claude | 예 | 예 | 모든 전문 역할. 쓰기 역할은 샌드박스에서 실행(`G1`) | `claude auth status` |
+| Claude | 예 | 예 | 모든 전문 역할. 쓰기 역할은 샌드박스에서 실행 | `claude auth status` |
 | Codex | 예 | 예 | 모든 전문 역할 | `codex app-server` 갱신(네트워크) |
-| Gemini | 예 | 보류(`GG2`) | 읽기 역할만(`GG1`) | 없음(`auth unverified`) |
-| Grok | 예 | 예 | 모든 전문 역할. 쓰기 역할은 디스패치별 샌드박스 프로필 사용(`GK1`) | 없음(`auth unverified`) |
+| Gemini | 예 | 보류 | 읽기 역할만 | 없음(`auth unverified`) |
+| Grok | 예 | 예 | 모든 전문 역할. 쓰기 역할은 디스패치별 샌드박스 프로필 사용 | 없음(`auth unverified`) |
 
 Codex 호스트는 네이티브 호출을 포함해 모든 런타임 호출마다 권한 상승 승인을 요청합니다. Grok 호스트는 `grok --permission-mode default`로 시작하고, 런타임 호출마다 `Allow once`를 선택하세요.
 

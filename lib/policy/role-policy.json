@@ -96,6 +96,32 @@
       }
     },
     {
+      "id": "mcp.specialists-deny",
+      "roles": [
+        "scouter",
+        "architect",
+        "planner",
+        "implementer",
+        "tester",
+        "reviewer"
+      ],
+      "effect": "deny",
+      "operations": [
+        "arc-mcp-call"
+      ],
+      "evidence": [
+        "role-contract"
+      ],
+      "authority": "orchestrator",
+      "text": "Specialists MUST NOT call ARC MCP tools (`arc_*` on server `arc`); return runtime needs to Orchestrator.",
+      "controls": {
+        "codex": "prompt",
+        "claude": "prompt",
+        "gemini": "prompt",
+        "grok": "prompt"
+      }
+    },
+    {
       "id": "git.orchestrator-accept-commit",
       "roles": [
         "orchestrator"
