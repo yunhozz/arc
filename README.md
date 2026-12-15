@@ -13,9 +13,7 @@ Run `npm install --global @yunhozz/arc`, then `arc` in an interactive terminal. 
 | Tools | Node.js 22+, npm, Git, and network access |
 | Systems | macOS 13+ or Linux with glibc 2.28+, on arm64 or x64 |
 
-See [platform home requirements](docs/harness-operation.md#what-arc-installs).
-
-ARC installs a local MCP server and registers it with supported installed clients. See [what ARC installs](docs/harness-operation.md#what-arc-installs).
+ARC also installs a local [MCP server](#arc-mcp). See [what ARC installs](docs/harness-operation.md#what-arc-installs) for platform home requirements and MCP files.
 
 ## How ARC works
 
@@ -42,8 +40,7 @@ ARC installs a local MCP server and registers it with supported installed client
 
 ### Difficulty levels
 
-Before work starts, the Orchestrator classifies each request into one of
-seven levels and briefs the level and its basis.
+Before work starts, the Orchestrator classifies each request into one of seven levels and briefs the level and its basis.
 
 ![Difficulty levels](docs/images/difficulty-levels.svg)
 
@@ -57,8 +54,13 @@ seven levels and briefs the level and its basis.
 | L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or several verification paths | Short design → plan → plan approval; commit the design with the plan |
 | L6 Architectural | Several tasks must share a new contract, or the work changes a stored data format, a migration or a public interface | Confirm the start → spec → approve the spec → plan → approve the plan |
 
-Choose the first level whose conditions all hold. When no level's conditions all hold, the level is L5 Planned. See [workflow
-contracts](docs/harness-operation.md#workflow-contracts) for entry conditions and approval, handoff, and verification rules.
+Choose the first level whose conditions all hold. When no level's conditions all hold, the level is L5 Planned. See [workflow contracts](docs/harness-operation.md#workflow-contracts) for entry conditions and approval, handoff, and verification rules.
+
+### ARC MCP
+
+The Orchestrator calls ARC mainly through the local ARC MCP server and uses the CLI when MCP is off or unreachable, or for long waits on dispatch results. The server accepts connections only on `127.0.0.1` and runs outside the host CLI sandbox with your user permissions; turning ARC MCP on authorizes this. Use `arc` → MCP to check status or turn it on or off. See [execution support](docs/harness-operation.md#execution-support).
+
+![The Orchestrator calls the local ARC MCP server, which runs ARC runtime commands outside the host sandbox. It uses the CLI when MCP is unavailable or for long waits on dispatch results.](docs/images/mcp-call-path.svg)
 
 ## Manage ARC
 
@@ -84,18 +86,16 @@ The Orchestrator uses the conversation model. Configure sets each specialist’s
 
 ## Watch sessions
 
-Run `arc watch` in an interactive terminal. Choose a Git worktree or watch the current directory outside Git, then confirm the platforms. Claude and Codex are supported. Watch shows messages, skill and plugin calls, dispatches, and file changes. Secret masking is incomplete. See [watch controls and limits](docs/harness-operation.md#watch) or run `arc watch --help`.
-
-Watch shows ARC MCP commands and allowlisted identifiers from their arguments.
+Run `arc watch` in an interactive terminal. Choose a Git worktree or watch the current directory outside Git, then confirm the platforms. Claude and Codex are supported. Watch shows messages, skill and plugin calls, ARC MCP calls (command and IDs only), dispatches, and file changes. Secret masking is incomplete. See [watch controls and limits](docs/harness-operation.md#watch) or run `arc watch --help`.
 
 ## Platform support
 
 | Platform | Standalone | Mixed host | Bridge target | Auth check |
 |---|---|---|---|---|
-| Claude | Yes | Yes | All specialists. Write roles are sandboxed (`G1`). | `claude auth status` |
+| Claude | Yes | Yes | All specialists. Write roles are sandboxed. | `claude auth status` |
 | Codex | Yes | Yes | All specialists | `codex app-server` refresh (network) |
-| Gemini | Yes | Held (`GG2`) | Read roles only (`GG1`) | None (`auth unverified`) |
-| Grok | Yes | Yes | All specialists. Write roles use a per-dispatch sandbox profile (`GK1`). | None (`auth unverified`) |
+| Gemini | Yes | Held | Read roles only | None (`auth unverified`) |
+| Grok | Yes | Yes | All specialists. Write roles use a per-dispatch sandbox profile. | None (`auth unverified`) |
 
 Codex hosts ask for escalation approval on every runtime call, including native calls. Start Grok hosts with `grok --permission-mode default` and choose `Allow once` for each runtime call.
 
