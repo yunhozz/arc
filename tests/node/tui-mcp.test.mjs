@@ -43,16 +43,23 @@ const on = {setup: 'ok', config, enabled: true, health: 'ok', latencyMs: 3, stat
 const off = {setup: 'ok', config: {...config, enabled: false}, enabled: false};
 const options = {width: 120, now, spinnerFrame: 2};
 
-test('[A] shows server, per-platform calls, activity, top three tools, errors and counting disclosure', async () => {
+test('[A] shows server, per-platform calls, activity bars and no error table or counting disclosure', async () => {
   const {mcpScreenRows} = await load();
   const rows = mcpScreenRows(on, options);
   assert.deepEqual(rows.slice(0, 3), [
     'Address             127.0.0.1:51790', 'Health              ● Responding (3 ms)', 'Version · Uptime    0.8.0 · 2h 14m',
   ]);
-  assert.ok(rows.includes('Activity   In flight 1 · Last 5 min 23 · Errors 1'));
-  assert.ok(rows.includes('Top tools  arc_status 64 · arc_record 31 · arc_prepare_dispatch 18'));
-  assert.match(rows.join('\n'), /arc_run_dispatch +timeout\n.*arc_status +runtime error\n.*arc_record +server error/);
-  assert.equal(rows.at(-1), 'Calls that fell back to direct node calls are not counted.');
+  assert.deepEqual(rows.slice(8), [
+    'Grok       ◌ Not supported    —   —',
+    '── Activity · last 5 min ─────────────',
+    'Calls 23        Errors 1        In flight 1',
+    '── Top tools · since start ───────────',
+    'arc_status             64  ████████████████████',
+    'arc_record             31  ██████████',
+    'arc_prepare_dispatch   18  ██████',
+  ]);
+  const text = rows.join('\n');
+  assert.ok(!/arc_run_dispatch|runtime error|server error|Recent errors|fell back/.test(text));
 });
 
 test('[A] platform table matches the approved spec lines exactly', async () => {
@@ -173,12 +180,15 @@ function fixture(state, events = [], overrides = {}) {
       screens.push({screen, ...final, lines: final.text.split('\n')});
       return final;
     },
-    nextEvent: async () => events.shift() ?? {name: 'eof'},
+    nextEvent: async () => {
+      while (typeof events[0] === 'function') await events.shift()();
+      return events.shift() ?? {name: 'eof'};
+    },
     setBusy() {},
     discardInput() {},
   };
   const ui = createTuiInterface(session);
-  return {screens, setViewport: value => {viewport = value;}, options: {ui, context, api, initialState: state, readState: async () => state,
+  return {screens, setViewport: value => {viewport = value;}, options: {ui, context, api, initialState: state, readState: async () => state, now: () => now,
     setInterval: () => 1, clearInterval() {}, ...overrides}};
 }
 const enter = {name: 'enter'}, up = {name: 'up'}, down = {name: 'down'}, right = {name: 'right'}, left = {name: 'left'};
@@ -236,7 +246,7 @@ test('no ARC installation shows only the Configure instruction and no toggle', a
 
 for (const rawBackIndex of [false, true]) test('Back after a Server change exits without confirming (raw index: ' + rawBackIndex + ')', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [right, down, down, enter]);
+  const f = fixture(on, [right, down, down, down, enter]);
   const calls = [];
   f.options.api.enable = async () => {calls.push('enable');return {status: 'ok'};};
   f.options.api.disable = async () => {calls.push('disable');return {status: 'ok'};};
@@ -261,7 +271,7 @@ for (const rawBackIndex of [false, true]) test('Back after a Server change exits
 
 for (const confirm of [false, true]) test('Off calls disable only after confirmation (' + confirm + ')', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [right, down, enter, ...(confirm ? [up] : []), enter, down, enter]);
+  const f = fixture(on, [right, down, down, enter, ...(confirm ? [up] : []), enter, down, enter]);
   let disables = 0;
   f.options.api.disable = async ctx => {
     assert.equal(ctx, context);assert.equal(f.screens.at(-2).screen.title, 'Turn off MCP');
@@ -278,7 +288,7 @@ for (const confirm of [false, true]) test('Off calls disable only after confirma
 
 test('On confirms eligible config paths and styles the sandbox disclosure as a warning', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(off, [right, down, enter, up, enter, down, enter]);
+  const f = fixture(off, [right, down, down, enter, up, enter, down, enter]);
   let enables = 0;
   f.options.api.enable = async ctx => {assert.equal(ctx, context);enables++;return {status: 'ok'};};
   f.options.readState = async () => on;
@@ -289,15 +299,6 @@ test('On confirms eligible config paths and styles the sandbox disclosure as a w
   assert.ok(confirmation.styles.find(style => style.line === line).runs.some(run => run.role === 'warn'));
   assert.ok(confirmation.lines.some(row => row.includes('~/.claude.json')));
   assert.ok(!confirmation.lines.some(row => /Gemini|Grok/.test(row)));
-});
-
-test('a full error history leaves the counting disclosure visible in a 24-row terminal', async () => {
-  const {runMcpScreen} = await load();
-  const activity = {...on.status.activity, recentErrors: Array(20).fill(on.status.activity.recentErrors[0])};
-  const f = fixture({...on, status: {...on.status, activity}}, [up, enter]);
-  f.setViewport({columns: 80, rows: 24});
-  await runMcpScreen(f.options);
-  assert.ok(f.screens[0].lines.includes('  Calls that fell back to direct node calls are not counted.'));
 });
 
 const mainScreens = f => f.screens.filter(({screen}) => screen.title === 'MCP Server');
@@ -312,7 +313,7 @@ for (const [name, event] of [['click', click(2)], ['Enter', enter], ['Left', lef
 
 test('Apply without a change shows a notice and stays on the screen', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [down, enter, down, enter]);
+  const f = fixture(on, [down, down, enter, down, enter]);
   await runMcpScreen(f.options);
   assert.ok(f.screens.every(({screen}) => screen.title === 'MCP Server'));
   assert.ok(f.screens.some(({lines}) => lines.some(line => line.includes('No changes to apply.'))));
@@ -320,7 +321,7 @@ test('Apply without a change shows a notice and stays on the screen', async () =
 
 test('changing Server clears the no-change notice', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [down, enter, up, right, down, down, enter]);
+  const f = fixture(on, [down, down, enter, up, up, right, down, down, down, enter]);
   await runMcpScreen(f.options);
   const shown = f.screens.findIndex(({lines}) => lines.some(line => line.includes('No changes to apply.')));
   const changed = f.screens.findIndex(({lines}) => lines.some(line => /Server +< Off >/.test(line)));
@@ -330,7 +331,7 @@ test('changing Server clears the no-change notice', async () => {
 
 test('a confirmed Apply runs one operation and clears the changed value', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [right, down, enter, up, enter, down, enter]);
+  const f = fixture(on, [right, down, down, enter, up, enter, down, enter]);
   let disables = 0;
   f.options.api.disable = async () => {disables++;return {status: 'ok'};};
   await runMcpScreen(f.options);
@@ -340,7 +341,7 @@ test('a confirmed Apply runs one operation and clears the changed value', async 
 
 test('cancelling the confirmation keeps the changed value and the Apply selection', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [right, down, enter, enter, down, enter]);
+  const f = fixture(on, [right, down, down, enter, enter, down, enter]);
   await runMcpScreen(f.options);
   const confirmation = f.screens.findIndex(({screen}) => screen.title === 'Turn off MCP');
   const next = f.screens.slice(confirmation).find(({screen}) => screen.title === 'MCP Server');
@@ -350,7 +351,7 @@ test('cancelling the confirmation keeps the changed value and the Apply selectio
 
 test('a failed operation keeps the changed value after the result page closes', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [right, down, enter, up, enter, enter, down, enter]);
+  const f = fixture(on, [right, down, down, enter, up, enter, enter, down, enter]);
   f.options.api.disable = async () => ({status: 'failed', rows: ['Could not stop.']});
   await runMcpScreen(f.options);
   assert.ok(f.screens.some(({lines}) => lines.some(line => line.includes('Could not stop.'))));
@@ -367,14 +368,291 @@ test('Back discards the change and reopening shows the current server value', as
   assert.ok(f.screens[before].lines.some(line => /Server +< On >/.test(line)));
 });
 
-for (const rows of [24, 9]) test('the bottom rows at height ' + rows + ' are ' + (rows === 24 ? 'blank, Apply, Back' : 'Server, Apply, Back'), async () => {
+const withErrors = (list, extra = {}) => ({...on, status: {...on.status, activity: {...on.status.activity, recentErrors: list, ...extra}}});
+const lineOf = (rendered, text) => rendered.lines.findIndex(line => line.includes(text));
+const runsOf = (rendered, index) => rendered.styles.find(style => style.line === index)?.runs ?? [];
+const twenty = Array.from({length: 20}, (_, index) => ({
+  at: new Date(Date.parse('2026-12-14T14:10:00Z') - index * 1000).toISOString(),
+  tool: 'arc_t' + String(index).padStart(2, '0'), platform: index % 2 ? 'claude' : 'codex', kind: 'runtime_error',
+}));
+const screensOf = (f, title) => f.screens.filter(({screen}) => screen.title === title);
+const wheelDown = {name: 'wheel', direction: 'down'};
+const backFromErrors = [enter, down, down, enter];
+
+test('Apply is the confirm color, Server and Recent errors have none, Back is cancel', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [up, enter]);
-  f.setViewport({columns: 80, rows});
+  const f = fixture(on, [down, up, up, enter]);
   await runMcpScreen(f.options);
-  const {screen, lines} = f.screens[0];
-  assert.deepEqual(screen.rows.slice(-3).map(row => row.trimEnd().replace(/ +< On >$/, '')), rows === 24 ? ['', 'Apply', 'Back'] : ['Server', 'Apply', 'Back']);
-  if (rows === 9) assert.equal(screen.rows.length, 3);
-  assert.equal(screen.position, undefined);
-  for (const label of ['Server', 'Apply', 'Back']) assert.ok(lines.some(line => line.includes(label)), label);
+  const [first, second] = f.screens;
+  const apply = runsOf(first, lineOf(first, 'Apply')).find(run => run.role === 'actionConfirm');
+  assert.deepEqual([apply.fg, apply.bold], [[52, 211, 153], true]);
+  assert.ok(!runsOf(first, lineOf(first, 'Recent errors')).some(run => /^action/.test(run.role)));
+  assert.equal(runsOf(first, lineOf(first, 'Back')).find(run => run.role === 'actionCancel')?.role, 'actionCancel');
+  assert.ok(!runsOf(second, lineOf(second, 'Server')).some(run => /^action/.test(run.role)), 'unselected Server');
+  assert.deepEqual(first.screen.rowKinds.filter(Boolean), ['confirm', 'cancel']);
+});
+
+test('the confirmation screen keeps its color', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [right, down, down, enter, up, enter, down, enter]);
+  f.options.api.disable = async () => ({status: 'ok'});
+  await runMcpScreen(f.options);
+  assert.deepEqual(screensOf(f, 'Turn off MCP')[0].screen.rowKinds.filter(Boolean), ['danger', 'cancel']);
+});
+
+const errorsRowOf = async state => {
+  const {runMcpScreen} = await load();
+  const f = fixture(state, [up, enter]);
+  await runMcpScreen(f.options);
+  return f.screens[0].lines.find(line => line.includes('Recent errors')).trimEnd();
+};
+test('the Recent errors row shows the count and newest time, None, or a dash', async () => {
+  assert.equal(await errorsRowOf(on), '  Recent errors       3 · newest 11m ago');
+  assert.equal(await errorsRowOf(withErrors([])), '  Recent errors       None');
+  assert.equal(await errorsRowOf(off), '  Recent errors       —');
+  assert.equal(await errorsRowOf(unavailable('timeout')), '  Recent errors       —');
+});
+
+test('the Recent errors row follows the one-second refresh', async () => {
+  const {runMcpScreen} = await load();
+  let tick;
+  const shown = [];
+  await runMcpScreen({
+    context, initialState: on, api: {collectStatus: async () => installed}, now: () => now,
+    readState: async () => withErrors(twenty.slice(0, 5)),
+    setInterval(callback) {tick = callback;return 1;}, clearInterval() {},
+    ui: {async menu(title, rows, {formatRow}) {
+      assert.deepEqual(rows, ['Server', 'Recent errors', 'Apply']);
+      shown.push(formatRow('Recent errors', {selected: 0, frame: 0}));
+      await tick();
+      shown.push(formatRow('Recent errors', {selected: 0, frame: 0}));
+      return null;
+    }},
+  });
+  assert.deepEqual(shown, ['Recent errors       3 · newest 11m ago', 'Recent errors       5 · newest 4m ago']);
+});
+
+test('Recent errors opens its screen and Back keeps the selection, changed value and notice', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [right, down, enter, ...backFromErrors]);
+  await runMcpScreen(f.options);
+  const titles = f.screens.map(({screen}) => screen.title);
+  assert.ok(titles.includes('Recent errors'));
+  const after = f.screens.slice(titles.indexOf('Recent errors')).find(({screen}) => screen.title === 'MCP Server');
+  assert.match(after.screen.rows[after.screen.selected], /^Recent errors +3 · newest/);
+  assert.ok(after.lines.some(line => /Server +< Off >/.test(line)));
+});
+
+test('a notice survives the Recent errors screen and enable/disable are never called', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [down, down, enter, up, enter, enter, down, down, enter]);
+  await runMcpScreen(f.options);
+  const titles = f.screens.map(({screen}) => screen.title);
+  const after = f.screens.slice(titles.indexOf('Recent errors')).find(({screen}) => screen.title === 'MCP Server');
+  assert.ok(after.lines.some(line => line.includes('No changes to apply.')));
+  assert.match(after.screen.rows[after.screen.selected], /^Recent errors/);
+});
+
+test('the error screen is a table with accents, a red Error and relative times', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [down, enter, ...backFromErrors]);
+  f.setViewport({columns: 80, rows: 30});
+  await runMcpScreen(f.options);
+  const screen = screensOf(f, 'Recent errors')[0];
+  assert.match(screen.lines[0], /^⠋ Recent errors +live · 1s$/);
+  const start = lineOf(screen, 'Platform');
+  assert.deepEqual(screen.lines.slice(start, start + 4).map(line => line.trimEnd()), [
+    '  Platform   Tool               Error           When',
+    '  Codex      arc_run_dispatch   timeout         11m ago',
+    '  Claude     arc_status         runtime error   13m ago',
+    '  Claude     arc_record         server error    14m ago',
+  ]);
+  assert.equal(runsOf(screen, start).length, 0, 'header is the default color');
+  assert.ok(runsOf(screen, start + 1).some(run => run.role === 'accentCodex' && run.from === 2 && run.to === 7));
+  assert.ok(runsOf(screen, start + 2).some(run => run.role === 'accentClaude'));
+  const error = runsOf(screen, start + 2).find(run => run.role === 'error');
+  assert.equal(screen.lines[start + 2].slice(error.from, error.to), 'runtime error');
+  assert.equal(screen.screen.rows[screen.screen.selected], 'Back');
+});
+
+test('unknown or empty platforms and kinds render safely in the error screen', async () => {
+  const {runMcpScreen} = await load();
+  const list = [
+    {at: 'bad', tool: 'arc_a', platform: 'zeta', kind: 'mystery'},
+    {at: '2026-12-14T14:00:00Z', tool: 'arc_b', platform: '', kind: 'server_error'},
+    {at: '2026-12-14T14:00:00Z', tool: 'arc_c', platform: '\x1b[31mx', kind: 'server_error'},
+  ];
+  const f = fixture(withErrors(list), [down, enter, ...backFromErrors]);
+  await runMcpScreen(f.options);
+  const text = screensOf(f, 'Recent errors')[0].lines.join('\n');
+  assert.match(text, /zeta +arc_a +mystery +—/);
+  assert.match(text, /—  +arc_b +server error +14m ago/);
+  assert.ok(!text.includes('\x1b'));
+  assert.match(text, /\\x1bx|\\x1b\[31mx/);
+});
+
+test('twenty errors show 15 rows at 80x24, scroll by line with Back selected, and clamp', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(withErrors(twenty), [down, enter, down, down, down, wheelDown, down, down, wheelDown, up, ...backFromErrors]);
+  f.setViewport({columns: 80, rows: 24});
+  await runMcpScreen(f.options);
+  const views = screensOf(f, 'Recent errors');
+  const rowsOfView = view => view.lines.filter(line => /arc_t\d\d/.test(line));
+  assert.equal(rowsOfView(views[0]).length, 15);
+  assert.ok(views[0].lines.length <= 24);
+  assert.match(views[0].lines[0], /Recent errors +1-15\/20 · live · 1s$/);
+  assert.match(views[1].lines[0], /2-16\/20/);
+  assert.match(rowsOfView(views[1])[0], /arc_t01/);
+  assert.match(views[3].lines[0], /4-18\/20/);
+  assert.ok(views.some(view => /6-20\/20/.test(view.lines[0])), 'clamped at the last row');
+  assert.ok(!views.some(view => /7-21/.test(view.lines[0])));
+  assert.ok(views.every(view => view.screen.rows[view.screen.selected] === 'Back'));
+  const last = views.find(view => /6-20\/20/.test(view.lines[0]));
+  assert.match(rowsOfView(last).at(-1), /arc_t19/);
+});
+
+test('a scrolled error screen keeps the viewed rows when new errors arrive', async () => {
+  const {runMcpScreen} = await load();
+  const ticks = [];
+  let current = withErrors(twenty);
+  const fresh = [0, 1].map(index => ({at: '2026-12-14T14:11:0' + index + 'Z', tool: 'arc_n0' + index, platform: 'codex', kind: 'server_error'}));
+  const f = fixture(current, [down, enter, down, down, down, async () => {
+    current = withErrors([...fresh, ...twenty.slice(0, 18)]);
+    await ticks.at(-1)();
+  }, down, ...backFromErrors], {
+    readState: async () => current, setInterval: callback => {ticks.push(callback);return 1;},
+  });
+  f.setViewport({columns: 80, rows: 14});
+  await runMcpScreen(f.options);
+  const views = screensOf(f, 'Recent errors');
+  const top = view => view.lines.find(line => /arc_[tn]\d\d/.test(line)).match(/arc_[tn]\d\d/)[0];
+  assert.equal(top(views[3]), 'arc_t03');
+  assert.equal(top(views.at(-1)), 'arc_t04', 'offset moved with the two new rows');
+});
+
+for (const columns of [50, 40]) test('the error screen fits ' + columns + ' columns and drops When together', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [down, enter, ...backFromErrors]);
+  f.setViewport({columns, rows: 30});
+  await runMcpScreen(f.options);
+  const screen = screensOf(f, 'Recent errors')[0];
+  for (const line of screen.lines) assert.ok([...line].reduce((sum, ch) => sum + cellWidth(ch), 0) <= columns - 1, line);
+  assert.ok(!screen.lines.some(line => /When|ago/.test(line)));
+  assert.match(screen.lines.join('\n'), /Platform +Tool/);
+  assert.match(screen.lines.join('\n'), /Codex +arc_run_dispatch/);
+});
+
+for (const [name, state, text] of [
+  ['none', withErrors([]), 'No errors since the server started.'],
+  ['off', off, 'MCP is off.'],
+  ['unresponsive', unavailable('timeout'), 'The MCP server is not responding.'],
+]) test('the error screen shows the ' + name + ' state in gray', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(state, [down, enter, ...backFromErrors]);
+  await runMcpScreen(f.options);
+  const screen = screensOf(f, 'Recent errors')[0];
+  const index = lineOf(screen, text);
+  assert.ok(index >= 0);
+  assert.ok(runsOf(screen, index).some(run => run.role === 'muted'));
+  assert.ok(!screen.lines.some(line => line.includes('Platform')));
+});
+
+const mainOf = async (state, viewport) => {
+  const {runMcpScreen} = await load();
+  const f = fixture(state, [up, enter]);
+  f.setViewport(viewport);
+  await runMcpScreen(f.options);
+  return f.screens[0];
+};
+const activityLines = rendered => rendered.lines.filter(line => /Activity|Calls \d|Top tools|arc_|No calls|█/.test(line));
+
+test('80x30 matches the approved layout and colors', async () => {
+  const rendered = await mainOf(on, {columns: 80, rows: 30});
+  const start = lineOf(rendered, 'Grok');
+  assert.deepEqual(rendered.lines.slice(start, start + 11).map(line => line.trimEnd()), [
+    '  Grok       ◌ Not supported    —   —',
+    '  ── Activity · last 5 min ─────────────',
+    '  Calls 23        Errors 1        In flight 1',
+    '  ── Top tools · since start ───────────',
+    '  arc_status             64  ████████████████████',
+    '  arc_record             31  ██████████',
+    '  arc_prepare_dispatch   18  ██████',
+    '',
+    '  Recent errors       3 · newest 11m ago',
+    '  Apply',
+    '  Back',
+  ]);
+  const title = runsOf(rendered, start + 1);
+  assert.ok(title.some(run => run.role === 'rule') && title.some(run => run.role === 'title' && run.bold) && title.some(run => run.role === 'muted'));
+  const errorsValue = runsOf(rendered, start + 2).find(run => run.role === 'error');
+  assert.equal(rendered.lines[start + 2].slice(errorsValue.from, errorsValue.to), '1');
+  assert.ok(runsOf(rendered, start + 4).some(run => run.role === 'rule' && rendered.lines[start + 4].slice(run.from, run.to).startsWith('█')));
+});
+
+test('Activity rows follow the height priority at 24, 25 and 26 rows', async () => {
+  const at24 = await mainOf(on, {columns: 80, rows: 24});
+  assert.deepEqual(activityLines(at24).map(line => line.trimEnd()), [
+    '  ── Activity · last 5 min ─────────────', '  Calls 23        Errors 1        In flight 1',
+    '  ── Top tools · since start ───────────', '  arc_status 64   arc_record 31   arc_prepare_dispatch 18',
+  ]);
+  assert.deepEqual(at24.screen.rows.slice(-4).map(row => row.trimEnd()), ['', 'Recent errors       3 · newest 11m ago', 'Apply', 'Back']);
+  assert.equal(at24.screen.position, undefined);
+  assert.ok(!activityLines(await mainOf(on, {columns: 80, rows: 25})).some(line => line.includes('█')));
+  assert.equal(activityLines(await mainOf(on, {columns: 80, rows: 26})).filter(line => line.includes('█')).length, 3);
+});
+
+test('rows below the Activity budget drop it whole and 9 rows scroll the menu', async () => {
+  const at22 = await mainOf(on, {columns: 80, rows: 22});
+  assert.ok(!at22.lines.some(line => line.includes('Top tools')));
+  assert.ok(at22.lines.some(line => line.includes('Calls 23')));
+  const at21 = await mainOf(on, {columns: 80, rows: 21});
+  assert.ok(!at21.lines.some(line => /Activity|Calls 23/.test(line)));
+  assert.ok(at21.lines.some(line => line.includes('Registered')), 'fixed area stays');
+  const at10 = await mainOf(on, {columns: 80, rows: 10});
+  assert.deepEqual(at10.screen.rows.map(row => row.trimEnd().replace(/ +< On >$/, '')), ['Server', 'Recent errors       3 · newest 11m ago', 'Apply', 'Back']);
+  assert.equal(at10.screen.position, undefined);
+  const at9 = await mainOf(on, {columns: 80, rows: 9});
+  assert.equal(at9.screen.rows.length, 3);
+  assert.equal(at9.screen.position, '1-3/4');
+});
+
+test('Activity shows empty and unresponsive states', async () => {
+  const empty = await mainOf(withErrors([], {callsByTool: {}, callsInWindow: 0, errorsInWindow: 0, inFlight: 0}), {columns: 80, rows: 30});
+  assert.ok(empty.lines.some(line => line.trimEnd() === '  Calls 0         Errors 0        In flight 0'));
+  const none = lineOf(empty, 'No calls yet');
+  assert.ok(none > lineOf(empty, 'Top tools'));
+  assert.ok(runsOf(empty, none).some(run => run.role === 'muted'));
+  assert.ok(runsOf(empty, lineOf(empty, 'Calls 0')).filter(run => run.role === 'muted').length >= 3);
+  const down_ = await mainOf(unavailable('timeout'), {columns: 80, rows: 30});
+  assert.ok(!down_.lines.some(line => /Activity|Top tools|Calls \d/.test(line)));
+});
+
+test('bars scale to the largest count with a one-cell minimum, and █ is one cell', async () => {
+  const {mcpScreenRows} = await load();
+  assert.equal(cellWidth('█'), 1);
+  const state = withErrors([], {callsByTool: {big: 1000, mid: 500, tiny: 1}});
+  const bars = mcpScreenRows(state, options).filter(row => row.includes('█')).map(row => [...row].filter(ch => ch === '█').length);
+  assert.deepEqual(bars, [20, 10, 1]);
+});
+
+test('a narrow bar area falls back to the one-line form', async () => {
+  const {mcpScreenRows} = await load();
+  const long = 'x'.repeat(27);
+  const state = withErrors([], {callsByTool: {[long]: 64, arc_record: 31}});
+  const rows = mcpScreenRows(state, {...options, width: 40});
+  assert.ok(!rows.some(row => row.includes('█')));
+  assert.ok(rows.includes(long + ' 64   …'));
+  for (const row of rows) assert.ok([...row].reduce((sum, ch) => sum + cellWidth(ch), 0) <= 37, row);
+});
+
+test('the Calls and Errors strip keeps the error count in 40 columns', async () => {
+  const {mcpScreenRows} = await load();
+  const state = withErrors([], {callsInWindow: 1234567, errorsInWindow: 7654321});
+  assert.ok(mcpScreenRows(state, {...options, width: 40}).some(row => row.includes('Errors 7654321')));
+});
+
+test('the main screen has no error table and no counting notice', async () => {
+  const rendered = await mainOf(on, {columns: 120, rows: 40});
+  assert.ok(!rendered.lines.some(line => /fell back|runtime error|server error|arc_run_dispatch/.test(line)));
+  assert.ok(!rendered.screen.notices?.length);
 });
