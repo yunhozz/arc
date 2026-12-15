@@ -56,14 +56,14 @@
   ── Activity · last 5 min ─────────────
   Calls 23        Errors 1        In flight 1
   ── Top tools · since start ───────────
-  arc_status             64  ████████████████████
-  arc_record             31  ██████████
-  arc_prepare_dispatch   18  ██████
+  arc_status             64  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆
+  arc_record             31  ▆▆▆▆▆▆▆▆▆▆
+  arc_prepare_dispatch   18  ▆▆▆▆▆▆
 ```
 
 - 제목선: `── 이름 · 범위 ` 뒤를 `─`로 채워 길이 `min(폭−3, 38)`. 제목선은 Platform 표 아래 빈 줄 자리에 들어간다. 색은 화면 제목 행과 같은 방식이다(`render.mjs:159-160`): 선은 `rule`, 이름은 `title` 굵게, `· 범위`는 `muted`.
 - 수치 띠: `Calls N`, `Errors N`, `In flight N`을 16칸 간격으로 둔다. 좁으면 칸 사이를 2칸까지 줄인다. 레이블은 `muted`, 값은 기본색, 값이 0이면 `muted`, `Errors`는 1 이상이면 `error`.
-- Top tools 막대: 호출 수 상위 3개. 문자는 `█`, 색은 `rule` 초록. 길이는 `round(횟수/최대값 × 막대폭)`, 호출이 있으면 최소 1칸. 막대폭은 `min(20, 가용폭−이름열−숫자열−2)`이며, 4보다 작거나 행이 모자라면 한 줄 형식(`arc_status 64   arc_record 31   …`, 들어가는 묶음만 넣고 빠지면 `…`)으로 그린다.
+- Top tools 막대: 호출 수 상위 3개. 문자는 `▆`(아래 3/4 블록. 위아래 막대가 붙어 보이지 않도록 행 사이에 틈을 둔다), 색은 `rule` 초록. 길이는 `round(횟수/최대값 × 막대폭)`, 호출이 있으면 최소 1칸. 막대폭은 `min(20, 가용폭−이름열−숫자열−2)`이며, 4보다 작거나 행이 모자라면 한 줄 형식(`arc_status 64   arc_record 31   …`, 들어가는 묶음만 넣고 빠지면 `…`)으로 그린다.
 - 빈 상태: 띠는 `Calls 0         Errors 0        In flight 0`, Top tools는 회색 `No calls yet`.
 - 응답 없음: Activity 영역을 그리지 않는다.
 - 칸 맞춤은 escape 뒤 `cellWidth` 기준으로 한다.
@@ -87,9 +87,9 @@
   ── Activity · last 5 min ─────────────
   Calls 23        Errors 1        In flight 1
   ── Top tools · since start ───────────
-  arc_status             64  ████████████████████
-  arc_record             31  ██████████
-  arc_prepare_dispatch   18  ██████
+  arc_status             64  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆
+  arc_record             31  ▆▆▆▆▆▆▆▆▆▆
+  arc_prepare_dispatch   18  ▆▆▆▆▆▆
 
   Recent errors       3 · newest 11m ago
   Apply
@@ -133,7 +133,7 @@
 6. 스크롤 상태에서 새 오류가 들어와도 보던 행 유지.
 7. 오류 화면 50열·40열, 세 가지 빈 상태.
 8. 메인 Activity의 24, 26행 우선순위, 빈 상태, 응답 없음.
-9. 막대 길이 비율, 막대폭 4 미만에서 한 줄 형식, `█` 폭 1칸.
+9. 막대 길이 비율, 막대폭 4 미만에서 한 줄 형식, `▆` 폭 1칸, `█` 미사용.
 10. 메인 화면에 오류 표와 안내문이 없음.
 
 관련 검사: `node --test tests/node/tui-mcp.test.mjs tests/node/tui-app.test.mjs tests/node/tui-app-pty.test.mjs`, `node scripts/update-manifest.mjs --check`
@@ -153,5 +153,12 @@
 ## 8. 위험과 남은 확인
 
 - 24행에서는 Top tools가 한 줄 형식으로만 보인다.
-- `█`, `─`는 동아시아 모호 폭 문자라 터미널 설정에 따라 줄이 어긋날 수 있다. 이미 쓰는 문자와 같은 위험이다.
+- `▆`, `─`는 동아시아 모호 폭 문자라 터미널 설정에 따라 줄이 어긋날 수 있다. 이미 쓰는 문자와 같은 위험이다.
 - 모르는 플랫폼 id에 대한 `platformLabel`의 동작은 구현할 때 확인한다.
+
+## 개정 이력
+
+| 날짜 | 내용 | 승인 |
+|---|---|---|
+| 2026-12-15 | 최초 승인 | 사용자 |
+| 2026-12-15 | 막대 문자를 `█`에서 `▆`로 변경(막대 사이 구분) | 사용자 요청 |

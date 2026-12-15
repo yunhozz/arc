@@ -54,9 +54,9 @@ test('[A] shows server, per-platform calls, activity bars and no error table or 
     '── Activity · last 5 min ─────────────',
     'Calls 23        Errors 1        In flight 1',
     '── Top tools · since start ───────────',
-    'arc_status             64  ████████████████████',
-    'arc_record             31  ██████████',
-    'arc_prepare_dispatch   18  ██████',
+    'arc_status             64  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆',
+    'arc_record             31  ▆▆▆▆▆▆▆▆▆▆',
+    'arc_prepare_dispatch   18  ▆▆▆▆▆▆',
   ]);
   const text = rows.join('\n');
   assert.ok(!/arc_run_dispatch|runtime error|server error|Recent errors|fell back/.test(text));
@@ -564,7 +564,7 @@ const mainOf = async (state, viewport) => {
   await runMcpScreen(f.options);
   return f.screens[0];
 };
-const activityLines = rendered => rendered.lines.filter(line => /Activity|Calls \d|Top tools|arc_|No calls|█/.test(line));
+const activityLines = rendered => rendered.lines.filter(line => /Activity|Calls \d|Top tools|arc_|No calls|▆/.test(line));
 
 test('80x30 matches the approved layout and colors', async () => {
   const rendered = await mainOf(on, {columns: 80, rows: 30});
@@ -574,9 +574,9 @@ test('80x30 matches the approved layout and colors', async () => {
     '  ── Activity · last 5 min ─────────────',
     '  Calls 23        Errors 1        In flight 1',
     '  ── Top tools · since start ───────────',
-    '  arc_status             64  ████████████████████',
-    '  arc_record             31  ██████████',
-    '  arc_prepare_dispatch   18  ██████',
+    '  arc_status             64  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆',
+    '  arc_record             31  ▆▆▆▆▆▆▆▆▆▆',
+    '  arc_prepare_dispatch   18  ▆▆▆▆▆▆',
     '',
     '  Recent errors       3 · newest 11m ago',
     '  Apply',
@@ -586,7 +586,7 @@ test('80x30 matches the approved layout and colors', async () => {
   assert.ok(title.some(run => run.role === 'rule') && title.some(run => run.role === 'title' && run.bold) && title.some(run => run.role === 'muted'));
   const errorsValue = runsOf(rendered, start + 2).find(run => run.role === 'error');
   assert.equal(rendered.lines[start + 2].slice(errorsValue.from, errorsValue.to), '1');
-  assert.ok(runsOf(rendered, start + 4).some(run => run.role === 'rule' && rendered.lines[start + 4].slice(run.from, run.to).startsWith('█')));
+  assert.ok(runsOf(rendered, start + 4).some(run => run.role === 'rule' && rendered.lines[start + 4].slice(run.from, run.to).startsWith('▆')));
 });
 
 test('Activity rows follow the height priority at 24, 25 and 26 rows', async () => {
@@ -597,8 +597,8 @@ test('Activity rows follow the height priority at 24, 25 and 26 rows', async () 
   ]);
   assert.deepEqual(at24.screen.rows.slice(-4).map(row => row.trimEnd()), ['', 'Recent errors       3 · newest 11m ago', 'Apply', 'Back']);
   assert.equal(at24.screen.position, undefined);
-  assert.ok(!activityLines(await mainOf(on, {columns: 80, rows: 25})).some(line => line.includes('█')));
-  assert.equal(activityLines(await mainOf(on, {columns: 80, rows: 26})).filter(line => line.includes('█')).length, 3);
+  assert.ok(!activityLines(await mainOf(on, {columns: 80, rows: 25})).some(line => line.includes('▆')));
+  assert.equal(activityLines(await mainOf(on, {columns: 80, rows: 26})).filter(line => line.includes('▆')).length, 3);
 });
 
 test('rows below the Activity budget drop it whole and 9 rows scroll the menu', async () => {
@@ -627,12 +627,17 @@ test('Activity shows empty and unresponsive states', async () => {
   assert.ok(!down_.lines.some(line => /Activity|Top tools|Calls \d/.test(line)));
 });
 
-test('bars scale to the largest count with a one-cell minimum, and █ is one cell', async () => {
+test('bars scale to the largest count with a one-cell minimum, and ▆ is one cell', async () => {
   const {mcpScreenRows} = await load();
-  assert.equal(cellWidth('█'), 1);
+  assert.equal(cellWidth('▆'), 1);
   const state = withErrors([], {callsByTool: {big: 1000, mid: 500, tiny: 1}});
-  const bars = mcpScreenRows(state, options).filter(row => row.includes('█')).map(row => [...row].filter(ch => ch === '█').length);
+  const bars = mcpScreenRows(state, options).filter(row => row.includes('▆')).map(row => [...row].filter(ch => ch === '▆').length);
   assert.deepEqual(bars, [20, 10, 1]);
+});
+
+test('bar rows never use the full block, which would join adjacent bars', async () => {
+  const {mcpScreenRows} = await load();
+  assert.ok(!mcpScreenRows(on, options).join('\n').includes('\u2588'));
 });
 
 test('a narrow bar area falls back to the one-line form', async () => {
@@ -640,7 +645,7 @@ test('a narrow bar area falls back to the one-line form', async () => {
   const long = 'x'.repeat(27);
   const state = withErrors([], {callsByTool: {[long]: 64, arc_record: 31}});
   const rows = mcpScreenRows(state, {...options, width: 40});
-  assert.ok(!rows.some(row => row.includes('█')));
+  assert.ok(!rows.some(row => row.includes('▆')));
   assert.ok(rows.includes(long + ' 64   …'));
   for (const row of rows) assert.ok([...row].reduce((sum, ch) => sum + cellWidth(ch), 0) <= 37, row);
 });
