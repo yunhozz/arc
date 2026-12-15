@@ -373,7 +373,7 @@ const hasStarted = lease => lease.route === 'bridge'
  ? lease.supervisor !== null || lease.child !== null
  : lease.nativeAgentId !== null;
 
-const isFinalTesterLease = lease => lease.role === 'arc_tester' && lease.gate?.kind === 'tester' && lease.gate.mode === 'final';
+export const isFinalTesterLease = lease => lease.role === 'arc_tester' && lease.gate?.kind === 'tester' && lease.gate.mode === 'final';
 
 function lastImplementerTimeOf(implementers) {
  let lastImplementerTime = null;
@@ -419,6 +419,25 @@ export function finalTesterRequestHolds({leases, workflowId, finalScope}) {
   holds.push({code: 'final_scope_mismatch', detail: `Allowed finalScope: ${allowed.join(', ') || 'none'}.`});
  }
  return holds;
+}
+
+/** Expects leases scoped to the current repository. */
+export function finalTesterResumeHolds({leases, workflowId, lease}) {
+ if (!isFinalTesterLease(lease)) return [];
+ const workflowLeases = leases.filter(item => item.workflowId === workflowId);
+ const implementers = workflowLeases.filter(item => item.role === 'arc_implementer');
+ if (!implementers.some(item => item.gate?.kind === 'plan')) return [];
+
+ const correctionLoop = correctionLoopOf(workflowLeases);
+ if (correctionLoop) {
+  const {reviewerDispatchId, finalTesterDispatchId} = correctionLoop;
+  return [{code: 'final_review_loop_active', detail: `Reviewer ${reviewerDispatchId} started after final Tester ${finalTesterDispatchId}.`}];
+ }
+ const lastImplementerTime = lastImplementerTimeOf(implementers);
+ if (lastImplementerTime !== null && lastImplementerTime > Date.parse(lease.createdAt)) {
+  return [{code: 'final_scope_mismatch', detail: 'An Implementer finished after this final Tester was created.'}];
+ }
+ return [];
 }
 
 function correctionLoopOf(workflowLeases) {
