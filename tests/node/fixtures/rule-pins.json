@@ -819,7 +819,7 @@
         "codex",
         "claude"
       ],
-      "text": "If it exists, run `routing-status` and follow [coordination](references/coordination.md#composite-platform-role-dispatch) for every role, using only the returned native profile or bridge.",
+      "text": "If it exists, run `routing-status` on the path chosen under the Runtime call gate and follow [coordination](references/coordination.md#composite-platform-role-dispatch) for every role, using only the returned native profile or bridge.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:14",
         "tests/node/fixtures/instruction-contracts.json:126"
@@ -847,7 +847,7 @@
         "codex",
         "claude"
       ],
-      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (difficulty level name under [difficulty levels](references/planning.md#difficulty-levels): Direct with all F1–F8 proven, Spike, Small, Scoped, Planned or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read).",
+      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision; when the task makes ARC runtime calls, also the call path `mcp`, or `cli` with the exception that applies), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (difficulty level name under [difficulty levels](references/planning.md#difficulty-levels): Direct with all F1–F8 proven, Spike, Small, Scoped, Planned or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:14",
         "tests/node/fixtures/instruction-contracts.json:126"
@@ -5253,7 +5253,7 @@
         "claude",
         "codex"
       ],
-      "text": "**Role routing gate:** Before any specialist creation or assignment, check whether `../../arc-role-platform-routing.prepared.json` exists relative to this skill directory. If it exists, run `routing-status` and follow [coordination](references/coordination.md#composite-platform-role-dispatch) for every role, using only the returned native profile or bridge. NEVER substitute a generic or built-in agent (for example `general-purpose`, `fork` or `default`), an `arc-<role>`/`arc_<role>` name, another model or another platform. If routing is unavailable, held or unverified, hold that role and report it. Without the marker, use the standalone role names.",
+      "text": "**Role routing gate:** Before any specialist creation or assignment, check whether `../../arc-role-platform-routing.prepared.json` exists relative to this skill directory. If it exists, run `routing-status` on the path chosen under the Runtime call gate and follow [coordination](references/coordination.md#composite-platform-role-dispatch) for every role, using only the returned native profile or bridge. NEVER substitute a generic or built-in agent (for example `general-purpose`, `fork` or `default`), an `arc-<role>`/`arc_<role>` name, another model or another platform. If routing is unavailable, held or unverified, hold that role and report it. Without the marker, use the standalone role names.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:24"
       ]
@@ -5266,7 +5266,7 @@
         "claude",
         "codex"
       ],
-      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (difficulty level name under [difficulty levels](references/planning.md#difficulty-levels): Direct with all F1–F8 proven, Spike, Small, Scoped, Planned or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read). A field that a later stage decides (for example `path` or `depth` before Architect design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action. Post a new line when a recorded fact changes. Post the difficulty briefing right below the line. Feature, behavior and bug-fix implementation starts with Architect design unless the direct path is selected with all F1–F8 proven or Small is selected with all its conditions proven and its briefing scope agreed.",
+      "text": "**Pre-action gate record:** Before a task's first specialist creation or assignment, its first repository edit, or any decision to skip the Architect design stage, read the applicable references first, then post one line in a user-visible progress message with `mode` (standalone, or composite with routing revision; when the task makes ARC runtime calls, also the call path `mcp`, or `cli` with the exception that applies), `run` (Run mode in effect: `supervised` or `full-auto`), `class` (work type), `path` (difficulty level name under [difficulty levels](references/planning.md#difficulty-levels): Direct with all F1–F8 proven, Spike, Small, Scoped, Planned or Architectural), `design` (Architect design required, approved, start confirmed (Architectural) or omitted, and why), `depth` (plan required, or the omission reason), `risk` (level and reason) and `refs` (reference sections actually read). A field that a later stage decides (for example `path` or `depth` before Architect design) is recorded as `pending` with that stage; for work with no edits or design, such as Scouter-only research, `path`, `design` and `depth` are `n/a` with the reason; any other empty or unverified field holds that action. Post a new line when a recorded fact changes. Post the difficulty briefing right below the line. Feature, behavior and bug-fix implementation starts with Architect design unless the direct path is selected with all F1–F8 proven or Small is selected with all its conditions proven and its briefing scope agreed.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:33"
       ]
@@ -10193,7 +10193,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Invoke `$ARC_RUNTIME_ENTRY` as described in [planning](planning.md#approved-cooperative-execution-path-within-the-repository): `node \"$ARC_RUNTIME_ENTRY\" <command> --cwd <absolute worktree> --workflow <workflow ID> --input -`, with one JSON object on stdin.",
+      "text": "On the CLI path, invoke `$ARC_RUNTIME_ENTRY` as described in [planning](planning.md#approved-cooperative-execution-path-within-the-repository): `node \"$ARC_RUNTIME_ENTRY\" <command> --cwd <absolute worktree> --workflow <workflow ID> --input -`, with one JSON object on stdin.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116"
@@ -14838,6 +14838,141 @@
       "text": "In final mode with `finalScope: recheck`, DO NOT run full regression in that same sense, and DO NOT run any other command of an approved full regression command set except the failing command itself when the failure being resolved cannot be rerun more narrowly by file or test name; return any other such command to Orchestrator as an instruction conflict, even when the brief or a plan step names it.",
       "origin": [
         "docs/superpowers/specs/2026-12-15-final-tester-gate-design.md (7)"
+      ]
+    },
+    {
+      "id": "RP-1023",
+      "category": "role-boundary",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "**Runtime call gate:** Before the first ARC runtime call of a session, including `routing-status` and `handoff-record`, read [Runtime invocation path](references/coordination.md#coordination-runtime-invocation-path) and choose the path.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1024",
+      "category": "role-boundary",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the host exposes the `arc_*` tools of MCP server `arc`, call the tool; a tool listed by name whose schema is not loaded yet is exposed, so load it first.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1025",
+      "category": "prohibition",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Use the CLI only for the exceptions in that section.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1026",
+      "category": "approval",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`mode` (standalone, or composite with routing revision; when the task makes ARC runtime calls, also the call path `mcp`, or `cli` with the exception that applies)",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1027",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path): each command below is the tool in that section's table, with the same JSON object as `input`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1028",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Choose the path before the first runtime call. MCP is the default; rules 1 and 2 are its only exceptions before a call, and rule 3 covers failures.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1029",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An exception or fallback applies to that call only, and the next call starts from this choice again.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1030",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A tool that the host lists by name without a loaded schema (a deferred tool) is exposed: load it with the host's tool search, then call it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
+      ]
+    },
+    {
+      "id": "RP-1031",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Conclude that the tools are not exposed only when the host's tool list and tool search show no ARC tool or the schema cannot be loaded.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
       ]
     }
   ]

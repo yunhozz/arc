@@ -36,6 +36,16 @@ for (const harness of Object.keys(harnesses)) {
 }
 
 for (const platform of platforms) {
+  test(`${platform} skill places one Runtime call gate paragraph immediately before the role gate`, () => {
+    const paragraphs = effectiveText(platform, 'core').split('\n\n');
+    const gates = paragraphs.filter(paragraph => paragraph.startsWith('**Runtime call gate:**'));
+    const roleGate = paragraphs.findIndex(paragraph => paragraph.startsWith('**Role gate:**'));
+    assert.equal(gates.length, 1, platform);
+    assert.equal(paragraphs.indexOf(gates[0]), roleGate - 1, platform);
+  });
+}
+
+for (const platform of platforms) {
   test(`${platform} skill requires Tester brief mode immediately after the fresh Tester sentence`, () => {
     const skill = effectiveText(platform, 'core');
     const modeTokens = /`mode: task`[^\n]+`mode: final`[^\n]+\(references\/verification\.md#test-scope-and-result-comparison\)/;
