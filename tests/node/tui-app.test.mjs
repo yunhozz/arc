@@ -1149,6 +1149,49 @@ test('menu can place info after choices, before Back, while preserving click tar
  assert.deepEqual(screen.rowTones,[undefined,'warn',undefined]);
 });
 
+const applyMenu=(session,extra={})=>import('../../lib/tui/interface.mjs').then(({createTuiInterface})=>createTuiInterface(session).menu('Menu',['Server','Apply'],{
+ info:['Details'],backRow:true,infoAfterRows:true,rowsAfterInfo:2,...extra,
+}));
+
+test('rowsAfterInfo places a blank line and the last rows after the info, and clicks skip both',async()=>{
+ const session=mouseTerminal([click(2),click(3),click(4)],{columns:80,rows:24});
+ assert.equal(await applyMenu(session),1);
+ assert.deepEqual(session.screens[0].rows,['Server','Details','','Apply','Back']);
+});
+
+test('rowsAfterInfo drops the info then the blank line as height shrinks, and scrolls below nine rows',async()=>{
+ for(const [rows,expected] of [[11,['Server','Details','','Apply','Back']],[10,['Server','','Apply','Back']],[9,['Server','Apply','Back']]]){
+  const session=mouseTerminal([enter],{columns:80,rows});
+  await applyMenu(session,{titleDetails:()=>({rule:true})});
+  assert.deepEqual(session.screens[0].rows,expected,'rows '+rows);
+  assert.equal(session.screens[0].position,undefined,'rows '+rows);
+  assert.ok(renderScreen(session.screens[0],{columns:80,rows}).text.split('\n').length<=rows);
+ }
+ const session=mouseTerminal([enter],{columns:80,rows:8});
+ await applyMenu(session,{titleDetails:()=>({rule:true})});
+ assert.ok(session.screens[0].position);
+});
+
+test('rowsAfterInfo keeps all three rows and a one-row notice at nine rows',async()=>{
+ const viewport={columns:80,rows:9},session=mouseTerminal([enter],viewport);
+ await applyMenu(session,{titleDetails:()=>({rule:true}),notice:['No changes to apply.']});
+ const lines=renderScreen(session.screens[0],viewport).text.split('\n');
+ for(const text of ['Server','Apply','Back','No changes to apply.'])assert.ok(lines.some(line=>line.includes(text)),text);
+ assert.ok(lines.length<=9);
+});
+
+test('rowsAfterInfo trims info tones and spans with the info and gives the blank line empty spans',async()=>{
+ const session=mouseTerminal([enter],{columns:80,rows:11});
+ await applyMenu(session,{
+  titleDetails:()=>({rule:true}),info:['One','Two'],infoTones:['warn','warn'],infoSpans:()=>[{from:0,to:3,tone:'ok'}],
+ });
+ const screen=session.screens[0];
+ assert.deepEqual(screen.rows,['Server','One','','Apply','Back']);
+ assert.deepEqual(screen.rowSpans[2],[]);
+ assert.equal(screen.rowTones[2],undefined);
+ assert.deepEqual(screen.rowStatusSpans.slice(1),[[]]);
+});
+
 test('titleDetails recomputes the heading on a timed menu refresh',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const {createTuiInterface}=await load(),session=mouseTerminal([]);

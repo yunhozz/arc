@@ -181,7 +181,8 @@ function fixture(state, events = [], overrides = {}) {
   return {screens, setViewport: value => {viewport = value;}, options: {ui, context, api, initialState: state, readState: async () => state,
     setInterval: () => 1, clearInterval() {}, ...overrides}};
 }
-const enter = {name: 'enter'}, up = {name: 'up'}, right = {name: 'right'};
+const enter = {name: 'enter'}, up = {name: 'up'}, down = {name: 'down'}, right = {name: 'right'}, left = {name: 'left'};
+const click = row => ({name: 'click', row, col: 2});
 
 async function draw(state) {
   const {runMcpScreen} = await load();
@@ -235,7 +236,7 @@ test('no ARC installation shows only the Configure instruction and no toggle', a
 
 for (const rawBackIndex of [false, true]) test('Back after a Server change exits without confirming (raw index: ' + rawBackIndex + ')', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [right, up, enter, enter, up, enter]);
+  const f = fixture(on, [right, down, down, enter]);
   const calls = [];
   f.options.api.enable = async () => {calls.push('enable');return {status: 'ok'};};
   f.options.api.disable = async () => {calls.push('disable');return {status: 'ok'};};
@@ -260,7 +261,7 @@ for (const rawBackIndex of [false, true]) test('Back after a Server change exits
 
 for (const confirm of [false, true]) test('Off calls disable only after confirmation (' + confirm + ')', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(on, [right, enter, ...(confirm ? [up] : []), enter, up, enter]);
+  const f = fixture(on, [right, down, enter, ...(confirm ? [up] : []), enter, down, enter]);
   let disables = 0;
   f.options.api.disable = async ctx => {
     assert.equal(ctx, context);assert.equal(f.screens.at(-2).screen.title, 'Turn off MCP');
@@ -277,7 +278,7 @@ for (const confirm of [false, true]) test('Off calls disable only after confirma
 
 test('On confirms eligible config paths and styles the sandbox disclosure as a warning', async () => {
   const {runMcpScreen} = await load();
-  const f = fixture(off, [right, enter, up, enter, up, enter]);
+  const f = fixture(off, [right, down, enter, up, enter, down, enter]);
   let enables = 0;
   f.options.api.enable = async ctx => {assert.equal(ctx, context);enables++;return {status: 'ok'};};
   f.options.readState = async () => on;
@@ -297,4 +298,83 @@ test('a full error history leaves the counting disclosure visible in a 24-row te
   f.setViewport({columns: 80, rows: 24});
   await runMcpScreen(f.options);
   assert.ok(f.screens[0].lines.includes('  Calls that fell back to direct node calls are not counted.'));
+});
+
+const mainScreens = f => f.screens.filter(({screen}) => screen.title === 'MCP Server');
+
+for (const [name, event] of [['click', click(2)], ['Enter', enter], ['Left', left], ['Right', right]]) test('Server ' + name + ' only changes the displayed value', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [event, up, enter]);
+  await runMcpScreen(f.options);
+  assert.ok(f.screens.every(({screen}) => screen.title === 'MCP Server'), 'no confirmation opens');
+  assert.ok(f.screens.some(({lines}) => lines.some(line => /^> Server +< Off >/.test(line))));
+});
+
+test('Apply without a change shows a notice and stays on the screen', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [down, enter, down, enter]);
+  await runMcpScreen(f.options);
+  assert.ok(f.screens.every(({screen}) => screen.title === 'MCP Server'));
+  assert.ok(f.screens.some(({lines}) => lines.some(line => line.includes('No changes to apply.'))));
+});
+
+test('changing Server clears the no-change notice', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [down, enter, up, right, down, down, enter]);
+  await runMcpScreen(f.options);
+  const shown = f.screens.findIndex(({lines}) => lines.some(line => line.includes('No changes to apply.')));
+  const changed = f.screens.findIndex(({lines}) => lines.some(line => /Server +< Off >/.test(line)));
+  assert.ok(shown >= 0 && changed > shown);
+  assert.ok(!f.screens[changed].lines.some(line => line.includes('No changes to apply.')));
+});
+
+test('a confirmed Apply runs one operation and clears the changed value', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [right, down, enter, up, enter, down, enter]);
+  let disables = 0;
+  f.options.api.disable = async () => {disables++;return {status: 'ok'};};
+  await runMcpScreen(f.options);
+  assert.equal(disables, 1);
+  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +< On >/.test(line)));
+});
+
+test('cancelling the confirmation keeps the changed value and the Apply selection', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [right, down, enter, enter, down, enter]);
+  await runMcpScreen(f.options);
+  const confirmation = f.screens.findIndex(({screen}) => screen.title === 'Turn off MCP');
+  const next = f.screens.slice(confirmation).find(({screen}) => screen.title === 'MCP Server');
+  assert.ok(next.lines.some(line => /Server +< Off >/.test(line)));
+  assert.equal(next.screen.rows[next.screen.selected], 'Apply');
+});
+
+test('a failed operation keeps the changed value after the result page closes', async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [right, down, enter, up, enter, enter, down, enter]);
+  f.options.api.disable = async () => ({status: 'failed', rows: ['Could not stop.']});
+  await runMcpScreen(f.options);
+  assert.ok(f.screens.some(({lines}) => lines.some(line => line.includes('Could not stop.'))));
+  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +< Off >/.test(line)));
+});
+
+test('Back discards the change and reopening shows the current server value', async () => {
+  const {runMcpScreen} = await load();
+  const events = [right, up, enter], f = fixture(on, events);
+  await runMcpScreen(f.options);
+  events.push(up, enter);
+  const before = f.screens.length;
+  await runMcpScreen(f.options);
+  assert.ok(f.screens[before].lines.some(line => /Server +< On >/.test(line)));
+});
+
+for (const rows of [24, 9]) test('the bottom rows at height ' + rows + ' are ' + (rows === 24 ? 'blank, Apply, Back' : 'Server, Apply, Back'), async () => {
+  const {runMcpScreen} = await load();
+  const f = fixture(on, [up, enter]);
+  f.setViewport({columns: 80, rows});
+  await runMcpScreen(f.options);
+  const {screen, lines} = f.screens[0];
+  assert.deepEqual(screen.rows.slice(-3).map(row => row.trimEnd().replace(/ +< On >$/, '')), rows === 24 ? ['', 'Apply', 'Back'] : ['Server', 'Apply', 'Back']);
+  if (rows === 9) assert.equal(screen.rows.length, 3);
+  assert.equal(screen.position, undefined);
+  for (const label of ['Server', 'Apply', 'Back']) assert.ok(lines.some(line => line.includes(label)), label);
 });
