@@ -31,6 +31,8 @@
 
 **Plan 개정 2(2026-12-15):** 사용자 결정("이번 plan에 태스크 추가")에 따라 Task 5를 추가했습니다. PR #108의 MCP 작업 T11(`3b2e000e`)이 `claude/skill/references/coordination.md`에 `## Runtime invocation path`를 추가하면서 `tests/test_claude_payload.py`의 기대 섹션 목록을 갱신하지 않아 생긴 기존 실패를 고칩니다. Task 4 수용 때 이 실패는 기존 실패로 분류합니다. 영향 태스크: T5(신규).
 
+**Plan 개정 3(2026-12-15):** final-mode 전체 회귀에서 나온 새 실패 3건을 고치는 Task 6을 추가했습니다(제품 결정 아님). 영향 태스크: T6(신규).
+
 **Orchestrator 확인(plan 저장 전):** `build/native`가 있습니다. rule pin 최대 ID는 `RP-1015`입니다. `python3 -B -m unittest tests/test_arc_policy.py`가 이 저장소에서 `OK`로 끝납니다. 네 플랫폼 `handoff-prep.md`의 80행은 바이트 단위로 같습니다.
 
 ## 전역 제약
@@ -619,6 +621,26 @@ test('retired final Tester gate sentences are absent on each platform', () => {
 **관련 테스트와 이유:** Python 테스트 전체(`tests/test_*.py`). 바뀐 파일이 이 테스트 묶음 하나이고, 같은 문서 구조를 읽는 다른 Python 테스트의 회귀도 함께 확인합니다.
 
 **수용 기준:** Python 테스트 전체가 실패 0건입니다.
+
+---
+
+### Task 6: 런타임 해시 기준값 갱신(final 회귀 수정)
+
+**선행:** Task 5
+
+**배경:** T1–T3이 cooperative 런타임 모듈의 바이트를 바꿨는데 `tests/node/runtime-versions.test.mjs`의 `baselineHash`를 갱신하지 않았습니다. `a2c2a13a`에서는 이 파일이 6건 모두 통과하고, `09123b7d`에서는 3건 실패합니다. plan의 관련 테스트 목록에서 이 파일이 빠져 있었습니다.
+
+**파일**
+- 수정: `tests/node/runtime-versions.test.mjs`(기존 갱신 방식(`9185948b`)대로 `previousRuntimeHash`를 현재 `baselineHash` 값 `sha256:e99a3e2a859901c6024fdc23e026fd7b4ca6a1d937e8c82ad02977a4a7d48f86`로, `baselineHash`를 `sha256:59b0caeba0f4016c9f19e5da94b30664e5fb393ddc96a278db29367087334d9e`로 바꿉니다. 다른 값과 단언은 그대로 둡니다)
+
+- [ ] **1단계: 실패 확인.** `ARC_MCP_SYSTEM=off node --test tests/node/runtime-versions.test.mjs`가 3건 실패하는 것을 기록합니다.
+- [ ] **2단계: 수정.** 실제 모듈 바이트로 계산한 해시가 새 `baselineHash` 값과 같은지 확인한 뒤 바꿉니다.
+- [ ] **3단계: 검증.** 같은 명령이 6건 모두 통과해야 합니다.
+- [ ] **4단계: 수용 후 커밋:** `test(runtime): final Tester 게이트 변경에 맞춰 런타임 해시 기준값 갱신`
+
+**수용 기준:** `runtime-versions.test.mjs`가 실패 0건입니다.
+
+**final 재확인 범위(`finalScope: recheck`):** 해결한 실패 3건이 있는 `tests/node/runtime-versions.test.mjs`만 실행합니다. 수정 파일이 이 파일 하나라서 관련 테스트와 re-changed files도 같은 파일입니다. 전체 회귀는 다시 실행하지 않습니다.
 
 ---
 
