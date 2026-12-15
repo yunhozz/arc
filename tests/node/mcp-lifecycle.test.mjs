@@ -24,7 +24,7 @@ function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
   let claudeRemoveFails = false;
   let loaded = false;
   let disabled = false;
-  const run = async (file, args) => {
+  const run = async (file, args, {input} = {}) => {
     calls.push([file, ...args.slice(0, 3)]);
     if (file === 'launchctl') {
       switch (args[0]) {
@@ -46,8 +46,18 @@ function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
       if (args[1] === 'get') return claudeUrl
         ? {code: 0, stdout: 'URL: ' + claudeUrl}
         : {code: 1, stderr: 'No MCP server found with name: arc'};
-      if (args[1] === 'remove' && claudeRemoveFails) return {code: 1};
-      claudeUrl = args[1] === 'add' ? args[7] : undefined;
+      if (args[1] === 'add-json') {
+        const token = fs.readFileSync(paths.tokenFile, 'utf8').trim();
+        assert.ok(args.every(argument => !argument.includes(token)));
+        const registration = JSON.parse(input);
+        assert.deepEqual(registration.headers, {Authorization: 'Bearer ' + token});
+        claudeUrl = registration.url;
+      } else if (args[1] === 'remove') {
+        if (claudeRemoveFails) return {code: 1};
+        claudeUrl = undefined;
+      } else {
+        return {code: 1};
+      }
     }
     return {code: 0, stdout: '9.9.9'};
   };
@@ -102,6 +112,23 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   assert.equal(f.config().enabled, false);
   assert.equal(f.config().env.LANG, 'ko_KR.UTF-8');
   assert.equal(f.config().registrations.codex.state, 'not_registered');
+});
+
+test('install reports when it narrows permissions on an existing client config', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  fs.writeFileSync(f.codex, 'model = "keep"\n');
+  fs.chmodSync(f.codex, 0o644);
+  const mcp = createMcpStep(f.options);
+
+  const installed = await mcp.ensure(f.context);
+  assert.equal(installed.status, 'ok');
+  assert.ok(installed.rows.includes('MCP: Codex config permissions narrowed to 0600'));
+  assert.equal(fs.statSync(f.codex).mode & 0o777, 0o600);
+
+  const reapplied = await mcp.ensure(f.context);
+  assert.equal(reapplied.status, 'ok');
+  assert.equal(reapplied.rows.length, 1);
 });
 
 test('remove one platform', async t => {

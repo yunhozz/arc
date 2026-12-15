@@ -44,7 +44,7 @@ function fixture(t, platform, reply = () => ({code: 0, stdout: ''})) {
 
 const claudeVersion = ['claude', '--version'];
 const claudeGet = ['claude', 'mcp', 'get', 'arc'];
-const claudeAdd = ['claude', 'mcp', 'add', '--scope', 'user', '--transport', 'http', 'arc', url, '--header', 'Authorization: Bearer <t>'];
+const claudeAdd = ['claude', 'mcp', 'add-json', '--scope', 'user', 'arc', '-'];
 const claudeRemove = ['claude', 'mcp', 'remove', '--scope', 'user', 'arc'];
 const absentClaudeServer = {code: 1, stderr: 'No MCP server found with name: arc\n'};
 const absentClaudeServerWithConfiguredList = {
@@ -54,14 +54,18 @@ const absentClaudeServerWithConfiguredList = {
 };
 const argvs = ({calls}) => calls.map(call => call.argv);
 
-test('claude add argv and config env', async t => {
+test('Claude registration sends the token through stdin and keeps it out of all argv', async t => {
   const input = fixture(t, 'claude', ([first, command]) => {
     if (first === '--version') return {code: 0, stdout: '1.0.27 (Claude Code)\n'};
     return command === 'get' ? absentClaudeServer : {code: 0};
   });
   assert.equal((await register(input)).state, 'registered');
+  assert.ok(argvs(input).flat().every(argument => !argument.includes(token)));
   assert.deepEqual(argvs(input), [claudeVersion, claudeGet, claudeAdd]);
-  for (const {options} of input.calls) assert.deepEqual(options, {env: input.env});
+  for (const {options} of input.calls.slice(0, -1)) assert.deepEqual(options, {env: input.env});
+  const {options} = input.calls.at(-1);
+  assert.deepEqual(options.env, input.env);
+  assert.deepEqual(JSON.parse(options.input), {type: 'http', url, headers: {Authorization: authorization}});
   assert.equal(input.descriptor.mcp.configFile(input), input.file);
   assert.equal(input.descriptor.mcp.configFile({...input, env: {}}), path.join(input.userHome, '.claude.json'));
   assert.equal(fs.existsSync(input.file), false);
@@ -104,6 +108,67 @@ test('gemini render preserves other keys and attempts registration with no minim
     ...original, mcpServers: {...original.mcpServers, arc: {httpUrl: url, headers: {Authorization: authorization}}},
   });
 });
+
+for (const [platform, source, mode, expectedMode] of [
+  ['codex', 'model = "keep"\n', 0o640, 0o600],
+  ['gemini', '{}\n', 0o604, 0o600],
+  ['grok', 'model = "keep"\n', 0o644, 0o600],
+  ['codex', 'model = "keep"\n', 0o600, 0o600],
+  ['gemini', '{}\n', 0o404, 0o400],
+]) {
+  test(`${platform} registration writes the token with mode ${expectedMode.toString(8)} from ${mode.toString(8)}`, async t => {
+    const input = fixture(t, platform);
+    if (platform === 'grok') {
+      input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
+    }
+    fs.writeFileSync(input.file, source);
+    fs.chmodSync(input.file, mode);
+    assert.equal((await register(input)).state, 'registered');
+    assert.ok(fs.readFileSync(input.file, 'utf8').includes(authorization));
+    assert.equal(fs.statSync(input.file).mode & 0o777, expectedMode);
+  });
+}
+
+for (const [platform, config] of [
+  ['codex', address => `[mcp_servers.arc]\nurl = "${address}"\nhttp_headers = { Authorization = "${authorization}" }\n`],
+  ['gemini', address => JSON.stringify({mcpServers: {arc: {httpUrl: address, headers: {Authorization: authorization}}}})],
+  ['grok', address => `[mcp_servers.arc]\nurl = "${address}"\nheaders = { Authorization = "${authorization}" }\n`],
+]) {
+  test(`${platform} narrows permissions without rewriting an unchanged ARC entry`, async t => {
+    const input = fixture(t, platform);
+    if (platform === 'grok') {
+      input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
+    }
+
+    const source = Buffer.from(config(url));
+    fs.writeFileSync(input.file, source);
+    fs.chmodSync(input.file, 0o644);
+    const before = fs.statSync(input.file);
+
+    const result = await register(input);
+    const after = fs.statSync(input.file);
+    assert.equal(result.state, 'registered');
+    assert.equal(after.mode & 0o777, 0o600);
+    assert.equal(result.narrowedMode, 0o600);
+    assert.equal(after.ino, before.ino);
+    assert.equal(after.mtimeMs, before.mtimeMs);
+    assert.deepEqual(fs.readFileSync(input.file), source);
+  });
+
+  test(`${platform} leaves the permissions of a user entry unchanged`, async t => {
+    const input = fixture(t, platform);
+    if (platform === 'grok') {
+      input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
+    }
+    const source = Buffer.from(config('https://example.com/mcp'));
+    fs.writeFileSync(input.file, source);
+    fs.chmodSync(input.file, 0o644);
+
+    assert.equal((await register(input)).state, 'user_entry');
+    assert.equal(fs.statSync(input.file).mode & 0o777, 0o644);
+    assert.deepEqual(fs.readFileSync(input.file), source);
+  });
+}
 
 for (const [platform, header, source] of [
   ['codex', 'http_headers', `[mcp_servers.arc]
