@@ -37,7 +37,8 @@
 
 ### 4-1. 메뉴 행
 
-- `serverActions = ['Server', 'Recent errors', 'Apply']`, `rowsAfterInfo: 3`. 하단은 빈 줄, `Recent errors`, `Apply`, `Back` 순서다.
+- `serverActions = ['Server', 'Recent errors', 'Apply']`, `rowsAfterInfo: 3`, `gapAfterRow: 1`. 하단은 빈 줄, `Recent errors`, 빈 줄, `Apply`, `Back` 순서다.
+- `ui.menu`의 선택 옵션 `gapAfterRow`(행 인덱스)는 그 행 바로 뒤에 선택할 수 없는 빈 줄 하나를 넣는다. 빈 줄은 ↑/↓ 이동과 클릭 대상에서 빠지고 `rowKinds`, `rowTones`, `rowSpans`는 빈 줄 자리에 `undefined`를 둔다. 정보 행을 줄이거나 메뉴를 스크롤하게 만들 때는 넣지 않는다(남는 행이 있을 때만 그린다). 옵션을 쓰지 않는 호출자의 출력은 바뀌지 않는다.
 - `actionKinds: [undefined, undefined, 'confirm']`. Apply는 `actionConfirm`(`[52,211,153]`, 굵게, `lib/tui/render.mjs:170-171`), Server와 Recent errors는 기본색, Back은 `actionCancel`이다. Apply는 바꿀 값이 없을 때도 초록색이다. 확인 화면(Turn on/off)의 색은 바꾸지 않는다.
 - `Recent errors` 행은 `formatRow`로 20칸 레이블 뒤에 값을 붙이며 1초 갱신마다 다시 그린다.
   - 오류가 있을 때: `Recent errors       3 · newest 11m ago`
@@ -45,8 +46,8 @@
   - 꺼짐 또는 응답 없음: `Recent errors       —`
 - 0건이어도 행을 숨기거나 회색으로 바꾸지 않는다. `ui.menu`의 행 목록은 한 번 호출하는 동안 고정이고(`lib/tui/interface.mjs:38`), 선택 행 색 변경은 `interface.mjs` 변경이 필요하다.
 - 흐름: 행 이름으로 분기한다. `selected`, `wanted`, `notice`는 지금처럼 메뉴 밖 변수에 남는다. `Recent errors`를 고르면 오류 화면을 열고, 돌아오면 선택은 Recent errors에 남고 바꾼 Server 값과 안내문도 유지된다. enable/disable은 호출하지 않는다. `onHorizontal`과 `formatRow`의 `selected === 0` 판정은 그대로다.
-- 정보 행 예산은 메뉴 행이 하나 늘어 `rows - 10`에서 `rows - 11`이 된다(`interface.mjs:58`, `:62`).
-- 10행 이상이면 네 행이 모두 보이고, 9행 이하에서는 기존처럼 스크롤하고 위치를 표시한다.
+- 정보 행 예산은 `rows - 11`이다(`interface.mjs:58`, `:62`). Recent errors와 Apply 사이 빈 줄은 이 예산에 넣지 않고, 정보 행이 예산을 다 쓰지 않았을 때 남는 행에만 그린다. 그래서 정보 행과 메뉴 행은 이 빈 줄 때문에 사라지지 않는다.
+- 10행 이상이면 네 행이 모두 보이고, 9행 이하에서는 기존처럼 스크롤하고 위치를 표시한다. 이때 빈 줄은 없다.
 
 ### 4-2. Activity 영역
 
@@ -61,7 +62,7 @@
   arc_prepare_dispatch   18  ▆▆▆▆▆▆
 ```
 
-- 제목선: `── 이름 · 범위 ` 뒤를 `─`로 채워 길이 `min(폭−3, 38)`. 제목선은 Platform 표 아래 빈 줄 자리에 들어간다. 색은 화면 제목 행과 같은 방식이다(`render.mjs:159-160`): 선은 `rule`, 이름은 `title` 굵게, `· 범위`는 `muted`.
+- 제목선: `── 이름 · 범위 ` 뒤를 `─`로 채워 길이 `min(폭−3, 38)`. 색은 화면 제목 행과 같은 방식이다(`render.mjs:159-160`): 선은 `rule`, 이름은 `title` 굵게, `· 범위`는 `muted`.
 - 수치 띠: `Calls N`, `Errors N`, `In flight N`을 16칸 간격으로 둔다. 좁으면 칸 사이를 2칸까지 줄인다. 레이블은 `muted`, 값은 기본색, 값이 0이면 `muted`, `Errors`는 1 이상이면 `error`.
 - Top tools 막대: 호출 수 상위 3개. 문자는 `▆`(아래 3/4 블록. 위아래 막대가 붙어 보이지 않도록 행 사이에 틈을 둔다), 색은 `rule` 초록. 길이는 `round(횟수/최대값 × 막대폭)`, 호출이 있으면 최소 1칸. 막대폭은 `min(20, 가용폭−이름열−숫자열−2)`이며, 4보다 작거나 행이 모자라면 한 줄 형식(`arc_status 64   arc_record 31   …`, 들어가는 묶음만 넣고 빠지면 `…`)으로 그린다.
 - 빈 상태: 띠는 `Calls 0         Errors 0        In flight 0`, Top tools는 회색 `No calls yet`.
@@ -73,25 +74,31 @@
 1. 고정 영역, Activity 제목선, 수치 띠
 2. Top tools 제목선과 한 줄 형식(빈 상태는 `No calls yet`)
 3. 막대 형식으로 확장(도구 3개면 2행 추가)
+4. 빈 줄. 위 내용이 모두 들어간 뒤 남는 행에만 그린다. 순서는 (a) Platform 표(Grok)와 Activity 제목선 사이, (b) 수치 띠와 Top tools 제목선 사이, (c) Recent errors와 Apply 사이이다. 빈 줄은 내용보다 먼저 줄어, 빈 줄 때문에 보이던 내용이 사라지지 않는다. (a)와 (b)는 Activity 영역이 있고 해당 제목선이 그려질 때만 있다.
 
 ### 4-3. 높이 예시 (80열, 도구 3개)
 
-- 24행: 고정 영역, Activity 제목선과 띠, Top tools 한 줄
-- 26행부터 막대
+- 24행: 고정 영역, Activity 제목선과 띠, Top tools 한 줄. 빈 줄 없음
+- 25행: (a) 빈 줄 추가
+- 26행: 막대로 확장. 남는 행이 없어 빈 줄 없음
+- 27행: (a), 28행: (a)(b), 29행 이상: (a)(b)(c) 모두
 - 9행 이하: 메뉴 스크롤
 
 80×30, 데이터 있음:
 
 ```
   Grok       ◌ Not supported    —   —
+
   ── Activity · last 5 min ─────────────
   Calls 23        Errors 1        In flight 1
+
   ── Top tools · since start ───────────
   arc_status             64  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆
   arc_record             31  ▆▆▆▆▆▆▆▆▆▆
   arc_prepare_dispatch   18  ▆▆▆▆▆▆
 
   Recent errors       3 · newest 11m ago
+
   Apply
   Back
 ```
@@ -118,8 +125,10 @@
 |---|---|
 | `lib/tui/mcp.mjs` | `serverActions`, `actionKinds`, `rowsAfterInfo: 3`, 예산 `rows - 11`, `formatRow`, `mcpDetails`의 Activity 부분 재작성, 안내문 삭제, 오류 행 함수와 오류 화면 함수 추가, 갱신 코드 분리 |
 | `tests/node/tui-mcp.test.mjs` | 기존 단언 수정, 새 테스트 |
-| `interface.mjs`, `render.mjs`, `terminal.mjs`, `palette.mjs`, `lib/mcp/*` | 변경 없음 |
-| `tests/node/tui-app.test.mjs`, `tests/node/tui-app-pty.test.mjs` | 변경 없음 예상. 안내문 문구나 Apply 위치에 의존하는 단언이 있으면 같은 의미로 고친다 |
+| `render.mjs`, `terminal.mjs`, `palette.mjs`, `lib/mcp/*` | 변경 없음 |
+| `interface.mjs` | `ui.menu`에 선택 옵션 `gapAfterRow` 추가(2026-12-16 개정). 옵션 없는 호출자는 그대로 |
+| `tests/node/tui-app.test.mjs` | `gapAfterRow` 단위 테스트 추가 |
+| `tests/node/tui-app-pty.test.mjs` | 변경 없음 예상. 안내문 문구나 Apply 위치에 의존하는 단언이 있으면 같은 의미로 고친다 |
 
 기존 단언 수정: Activity·Top tools·오류 문구, 안내문이 마지막 행이라는 단언(안내문 삭제), Apply까지의 ↓ 횟수(Apply 인덱스 1→2), 24행·9행 하단 행 단언(네 행, 10행 기준).
 
@@ -141,8 +150,8 @@
 ## 7. 완료 기준
 
 - **AC1** Apply는 다른 화면의 확인 행과 같은 `actionConfirm`, `[52,211,153]`, 굵게다. Server와 Recent errors는 기본색, Back은 `actionCancel`이다. 확인 화면의 색은 바뀌지 않는다.
-- **AC2** 메인 화면에는 오류 표와 `Calls that fell back...` 안내문이 없다. Activity 제목선, 수치 띠, Top tools 막대(또는 한 줄 형식)가 4-2절의 규칙과 우선순위를 따른다.
-- **AC3** 메뉴 행은 Server, (정보), 빈 줄, Recent errors, Apply, Back 순서다. `rowsAfterInfo: 3`, 예산 `rows - 11`이다. 10행 이상이면 네 행이 모두 보이고 9행 이하에서는 스크롤한다.
+- **AC2** 메인 화면에는 오류 표와 `Calls that fell back...` 안내문이 없다. Activity 제목선, 수치 띠, Top tools 막대(또는 한 줄 형식)가 4-2절의 규칙과 우선순위를 따른다. Platform 표와 Activity 사이, 수치 띠와 Top tools 사이에 빈 줄이 있고 24행 이하에서는 내용이 사라지지 않도록 빈 줄이 먼저 빠진다.
+- **AC3** 메뉴 행은 Server, (정보), 빈 줄, Recent errors, 빈 줄, Apply, Back 순서다. `rowsAfterInfo: 3`, `gapAfterRow: 1`, 정보 예산 `rows - 11`이다. Recent errors와 Apply 사이 빈 줄은 선택·클릭 대상이 아니고 남는 행이 있을 때만 그린다(80×29 이상, 도구 3개). 10행 이상이면 네 행이 모두 보이고 9행 이하에서는 스크롤한다.
 - **AC4** Recent errors 행은 건수와 최근 시각, `None`, `—`을 보여 주고 1초마다 갱신된다.
 - **AC5** Recent errors를 고르면 오류 화면이 열리고, Back으로 돌아오면 선택, 바꾼 값, 안내 notice가 유지된다. enable/disable은 호출되지 않는다.
 - **AC6** 오류 화면은 머리행이 있는 표이고 accent, 빨간 Error, 상대 시각을 쓴다. 최대 20건을 스크롤로 모두 볼 수 있고 위치가 제목에 표시되며 1초마다 갱신된다. 스크롤 위치는 새 오류가 와도 유지된다.
@@ -162,3 +171,4 @@
 |---|---|---|
 | 2026-12-15 | 최초 승인 | 사용자 |
 | 2026-12-15 | 막대 문자를 `█`에서 `▆`로 변경(막대 사이 구분) | 사용자 요청 |
+| 2026-12-16 | Grok와 Activity, 수치 띠와 Top tools, Recent errors와 Apply 사이에 빈 줄 추가. 빈 줄은 남는 행에만 그림(`gapAfterRow`) | 사용자 요청 |

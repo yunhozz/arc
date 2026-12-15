@@ -1192,6 +1192,50 @@ test('rowsAfterInfo trims info tones and spans with the info and gives the blank
  assert.deepEqual(screen.rowStatusSpans.slice(1),[[]]);
 });
 
+const gapMenu=(session,extra={})=>import('../../lib/tui/interface.mjs').then(({createTuiInterface})=>createTuiInterface(session).menu('Menu',['One','Two','Three'],{
+ backRow:true,actionKinds:[undefined,undefined,'confirm'],rowTones:['warn','warn','warn'],infoSpans:()=>[],gapAfterRow:1,...extra,
+}));
+
+test('gapAfterRow adds a blank non-selectable line after that row, aligned across tones, spans and kinds',async()=>{
+ const session=mouseTerminal([click(6)],{columns:80,rows:24});
+ assert.equal(await gapMenu(session,{info:['Details']}),2);
+ const screen=session.screens[0];
+ assert.deepEqual(screen.rows.slice(screen.rows.indexOf('One')),['One','Two','','Three','Back']);
+ const at=screen.rows.indexOf('Two')+1;
+ assert.equal(screen.rowTones[at],undefined);
+ assert.equal(screen.rowSpans[at],undefined);
+ assert.equal(screen.rowKinds[at],undefined);
+ assert.equal(screen.rowKinds[at+1],'confirm');
+ assert.equal(screen.rowTones[at+1],'warn');
+ assert.equal(screen.rowKinds.length,screen.rows.length);
+ assert.equal(screen.position,undefined);
+});
+
+test('gapAfterRow skips the blank line for arrows and clicks',async()=>{
+ const rowsOf=session=>session.screens.map(screen=>screen.rows[screen.selected]);
+ let session=mouseTerminal([...down(2),enter],{columns:80,rows:24});
+ assert.equal(await gapMenu(session),2);
+ assert.deepEqual(rowsOf(session),['One','Two','Three']);
+ session=mouseTerminal([click(3),click(4)],{columns:80,rows:24});
+ assert.equal(await gapMenu(session),2,'clicking the blank line selects nothing, the next row does');
+});
+
+test('gapAfterRow is omitted when it would hide a row or scroll, and absent without the option',async()=>{
+ for(const [rows,gap] of [[11,true],[10,false]]){
+  const session=mouseTerminal([enter],{columns:80,rows});
+  await gapMenu(session,{titleDetails:()=>({rule:true})});
+  assert.equal(session.screens[0].rows.includes(''),gap,'rows '+rows);
+  assert.equal(session.screens[0].position,undefined);
+ }
+ const scrolled=mouseTerminal([enter],{columns:80,rows:6});
+ await gapMenu(scrolled,{titleDetails:()=>({rule:true})});
+ assert.ok(!scrolled.screens[0].rows.includes(''));
+ assert.ok(scrolled.screens[0].position);
+ const plain=mouseTerminal([enter],{columns:80,rows:24});
+ await gapMenu(plain,{gapAfterRow:undefined});
+ assert.deepEqual(plain.screens[0].rows,['One','Two','Three','Back']);
+});
+
 test('titleDetails recomputes the heading on a timed menu refresh',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const {createTuiInterface}=await load(),session=mouseTerminal([]);

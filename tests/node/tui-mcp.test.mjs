@@ -51,8 +51,10 @@ test('[A] shows server, per-platform calls, activity bars and no error table or 
   ]);
   assert.deepEqual(rows.slice(8), [
     'Grok       ◌ Not supported    —   —',
+    '',
     '── Activity · last 5 min ─────────────',
     'Calls 23        Errors 1        In flight 1',
+    '',
     '── Top tools · since start ───────────',
     'arc_status             64  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆',
     'arc_record             31  ▆▆▆▆▆▆▆▆▆▆',
@@ -569,24 +571,29 @@ const activityLines = rendered => rendered.lines.filter(line => /Activity|Calls 
 test('80x30 matches the approved layout and colors', async () => {
   const rendered = await mainOf(on, {columns: 80, rows: 30});
   const start = lineOf(rendered, 'Grok');
-  assert.deepEqual(rendered.lines.slice(start, start + 11).map(line => line.trimEnd()), [
+  assert.deepEqual(rendered.lines.slice(start, start + 14).map(line => line.trimEnd()), [
     '  Grok       ◌ Not supported    —   —',
+    '',
     '  ── Activity · last 5 min ─────────────',
     '  Calls 23        Errors 1        In flight 1',
+    '',
     '  ── Top tools · since start ───────────',
     '  arc_status             64  ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆',
     '  arc_record             31  ▆▆▆▆▆▆▆▆▆▆',
     '  arc_prepare_dispatch   18  ▆▆▆▆▆▆',
     '',
     '  Recent errors       3 · newest 11m ago',
+    '',
     '  Apply',
     '  Back',
   ]);
-  const title = runsOf(rendered, start + 1);
+  const title = runsOf(rendered, start + 2);
   assert.ok(title.some(run => run.role === 'rule') && title.some(run => run.role === 'title' && run.bold) && title.some(run => run.role === 'muted'));
-  const errorsValue = runsOf(rendered, start + 2).find(run => run.role === 'error');
-  assert.equal(rendered.lines[start + 2].slice(errorsValue.from, errorsValue.to), '1');
-  assert.ok(runsOf(rendered, start + 4).some(run => run.role === 'rule' && rendered.lines[start + 4].slice(run.from, run.to).startsWith('▆')));
+  const errorsValue = runsOf(rendered, start + 3).find(run => run.role === 'error');
+  assert.equal(rendered.lines[start + 3].slice(errorsValue.from, errorsValue.to), '1');
+  assert.ok(runsOf(rendered, start + 6).some(run => run.role === 'rule' && rendered.lines[start + 6].slice(run.from, run.to).startsWith('▆')));
+  assert.equal(rendered.screen.rows.indexOf('Apply') - rendered.screen.rows.findIndex(row => row.startsWith('Recent errors')), 2);
+  assert.equal(rendered.screen.rowKinds[rendered.screen.rows.indexOf('Apply')], 'confirm');
 });
 
 test('Activity rows follow the height priority at 24, 25 and 26 rows', async () => {
@@ -660,4 +667,63 @@ test('the main screen has no error table and no counting notice', async () => {
   const rendered = await mainOf(on, {columns: 120, rows: 40});
   assert.ok(!rendered.lines.some(line => /fell back|runtime error|server error|arc_run_dispatch/.test(line)));
   assert.ok(!rendered.screen.notices?.length);
+});
+
+// Blank lines are the lowest priority: they appear only from rows the content leaves unused.
+const blankAround = rendered => {
+  const rows = rendered.screen.rows.map(row => row.trimEnd());
+  const before = label => rows.findIndex(row => row.includes(label));
+  return {
+    activity: rows[before('Activity') - 1] === '', tools: rows[before('Top tools') - 1] === '',
+    apply: rows[rows.indexOf('Apply') - 1] === '',
+  };
+};
+
+test('blank lines use only rows the content leaves over and never remove content', async () => {
+  const expected = new Map([
+    [24, [false, false, false]], [25, [true, false, false]], [26, [false, false, false]], [27, [true, false, false]],
+    [28, [true, true, false]], [29, [true, true, true]], [30, [true, true, true]],
+  ]);
+  let previous = 0;
+  for (const [rows, flags] of expected) {
+    const rendered = await mainOf(on, {columns: 80, rows});
+    const {activity, tools, apply} = blankAround(rendered);
+    assert.deepEqual([activity, tools, apply], flags, 'rows ' + rows);
+    assert.ok(rendered.lines.length <= rows, 'rows ' + rows);
+    assert.equal(rendered.screen.position, undefined, 'rows ' + rows);
+    const content = rendered.lines.filter(line => /Activity|Calls \d|Top tools|arc_|▆|Recent errors|Apply|Back/.test(line)).length;
+    assert.ok(content >= previous, 'rows ' + rows);
+    previous = content;
+  }
+});
+
+test('the 80x24 screen keeps every content row without blank lines', async () => {
+  const at24 = await mainOf(on, {columns: 80, rows: 24});
+  const start = lineOf(at24, 'Grok');
+  assert.deepEqual(at24.lines.slice(start, start + 8).map(line => line.trimEnd()), [
+    '  Grok       ◌ Not supported    —   —',
+    '  ── Activity · last 5 min ─────────────',
+    '  Calls 23        Errors 1        In flight 1',
+    '  ── Top tools · since start ───────────',
+    '  arc_status 64   arc_record 31   arc_prepare_dispatch 18',
+    '',
+    '  Recent errors       3 · newest 11m ago',
+    '  Apply',
+  ]);
+});
+
+test('the menu gap between Recent errors and Apply is skipped by arrows and clicks', async () => {
+  const {runMcpScreen} = await load();
+  const viewport = {columns: 80, rows: 30};
+  const first = await mainOf(on, viewport);
+  const errors = lineOf(first, 'Recent errors');
+  const f = fixture(on, [down, down, click(errors + 1), click(errors + 2), click(errors + 3)]);
+  f.setViewport(viewport);
+  await runMcpScreen(f.options);
+  const shown = mainScreens(f);
+  assert.deepEqual(shown.slice(0, 3).map(({screen}) => screen.rows[screen.selected].trimEnd().replace(/ +< On >$/, '')),
+    ['Server', 'Recent errors       3 · newest 11m ago', 'Apply']);
+  assert.equal(shown[2].lines[errors + 1].trim(), '', 'the gap line is empty');
+  assert.ok(shown.slice(3).some(({lines}) => lines.some(line => line.includes('No changes to apply.'))), 'Apply was clicked, the gap was not');
+  assert.ok(shown.every(({screen}) => screen.title === 'MCP Server'), 'the gap click opens nothing');
 });
