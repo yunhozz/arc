@@ -558,7 +558,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 - apply 순서(§5.6): 잠금(holder `mcp`) → busy이면 deny `management_busy`(`result.lock` 포함) → preview를 다시 계산하고 fingerprint가 다르면 deny `configure_fingerprint_mismatch` → 코어가 ready가 아니거나 버전이 다르면 serverError `runtime_version_mismatch` → `executeOperation` 또는 `reapplyConfiguration({...context})`(`mcpInPlace:true`, 잠금 토큰 포함) → 해제
 - `exitCode`: applied이고 `code===0`이면 0, deny이면 2, 나머지는 1입니다. handler는 요청 abort 신호를 실행에 연결하지 않습니다(AJ21).
 
-- [ ] **Step 1: 실패 테스트 작성** (`mcp-management.test.mjs`)
+- [x] **Step 1: 실패 테스트 작성** (`mcp-management.test.mjs`)
   - `preview fingerprint is deterministic for the same state`(AC-12)
   - `changing any of models.toml/settings.toml/limits.toml/core.json makes apply deny configure_fingerprint_mismatch`(AC-12, 파일 4종 각각)
   - `successful apply writes the same files as executeOperation with the same options`(AC-12): 두 임시 홈의 트리 해시가 같습니다.
@@ -568,10 +568,10 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - `configure_input_invalid on extra keys or wrong mode`
   - `prepare failure returns exitCode 1 with result.error` (`TargetConfigurationError` 포함)
   - `apply continues after client abort`(AJ21)
-- [ ] **Step 2: 실패 확인.** `node --test tests/node/mcp-management.test.mjs`
-- [ ] **Step 3: 구현.** 위 Interfaces대로 구현합니다.
-- [ ] **Step 4: 생성물.** `node scripts/build-mcp.mjs` → `node scripts/update-manifest.mjs`
-- [ ] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
+- [x] **Step 2: 실패 확인.** `node --test tests/node/mcp-management.test.mjs`
+- [x] **Step 3: 구현.** 위 Interfaces대로 구현합니다.
+- [x] **Step 4: 생성물.** `node scripts/build-mcp.mjs` → `node scripts/update-manifest.mjs`
+- [x] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
 
 **수용 기준:** AC-5(`mcp-management` 부분), AC-12, AC-13(`mcp-management` 부분)
 
@@ -584,6 +584,13 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 **Tester:** 필요합니다(task mode). 사용자 홈 설정을 쓰는 변경 도구이기 때문입니다.
 
 **보류:** 없습니다.
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- Implementer는 구현 파일을 만들기 전에 테스트를 써서 15개 실패를 확인함(TDD 순서 준수). 검토 후 reapply 모드 apply 실행과 composite→standalone(D1-b) switch apply 테스트 2개를 같은 Implementer가 보강(구현 수정 없음)
+- 구현 결정: `confirmations`는 `{code, ...}` 객체 배열. `mcp-api.mjs`의 `previewConfigure`·`applyConfigure`는 `{cwd, env, userHome, input}` 래퍼이고 `(context, input)` 버전은 `configure-api.mjs`에 둠. `configureFingerprint`는 내부 함수. `runtime_version_mismatch`는 API가 `serverError`로 돌려주고 핸들러가 `serverFailure`로 바꿈. 재적용 대상이 없으면 preview는 빈 platforms, apply는 `held`·`configure_nothing_to_reapply`
+- §5.9 F의 `prepared.options`: composite는 역할·설정과 `revision`이 `prepared.config`에 있으므로 config에서 `revision`만 빼고 options에 합침. Tester는 이 동등성을 unverified로 남겼고, Orchestrator가 `operations.mjs:118,155` 근거로 spec 의도(호출마다 달라지는 값 제외)에 맞는다고 판정
+- Tester(7ede952c): 136개 통과, 그 밖의 기준 proven, 발견 없음, 실제 `~/.arc`·`settings.toml` 해시 불변. Orchestrator 재실행 136개 통과, 넓은 회귀 342개 실패 0
+- 남은 위험: 파일이 실제로 바뀌는 reapply와 composite 안의 `anchor_move`·`composite_activation` apply는 테스트하지 않음
 
 ---
 

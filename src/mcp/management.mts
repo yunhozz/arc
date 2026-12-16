@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {PLATFORMS} from './config.mjs';
 import type {McpConfig} from './config.mjs';
 import {cliResult, isRecord, serverFailure} from './tools.mjs';
-import type {ToolParams} from './tools.mjs';
+import type {ServerError, ToolParams} from './tools.mjs';
 
 // The server never imports lib/installer or home paths itself: management code is loaded from config.packageRoot.
 
@@ -16,12 +16,15 @@ export interface ServerState {
   registrations: unknown;
 }
 
-type ManagementResult = {exitCode: number; result: unknown};
+// {exitCode, result}, or {serverError:{code,message}} when the management function reports a server-level failure.
+type ManagementResult = Record<string, unknown>;
 type ManagementCall = (args: Record<string, unknown>) => Promise<ManagementResult> | ManagementResult;
 
 export interface ManagementApi {
   systemStatus: ManagementCall;
   watchEvents: ManagementCall;
+  previewConfigure?: ManagementCall;
+  applyConfigure?: ManagementCall;
 }
 
 interface ManagementTool {
@@ -54,6 +57,27 @@ export const MANAGEMENT_TOOLS: readonly ManagementTool[] = Object.freeze([
     readOnly: true,
     inputSchema: {
       type: 'object', additionalProperties: false, required: baseRequired,
+      properties: {...baseProperties, input: {type: 'object'}},
+    },
+  },
+  {
+    name: 'arc_configure_preview',
+    description: 'Read-only preview of an ARC Configure change with its confirmations and fingerprint. ' +
+      'input: {mode: "reapply"} or {mode: "apply", hosts: platform[], roles?: {<role>: {platform?, model?, effort?}}, ' +
+      'settings?: {language?, runMode?, maxConcurrentSubagents?}}.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: [...baseRequired, 'input'],
+      properties: {...baseProperties, input: {type: 'object'}},
+    },
+  },
+  {
+    name: 'arc_configure_apply',
+    description: 'Apply an ARC Configure change in place under the management lock. ' +
+      'input: the arc_configure_preview input plus the fingerprint returned by that preview.',
+    readOnly: false,
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: [...baseRequired, 'input'],
       properties: {...baseProperties, input: {type: 'object'}},
     },
   },
@@ -130,11 +154,20 @@ export function createManagementHandler({readConfig, userHome, loadManagement, s
 
     try {
       const base = {cwd: params.cwd, env: {...config.env}, userHome};
-      const outcome = toolName === 'arc_system_status'
-        ? await api.systemStatus({
+      // The request abort signal is deliberately not passed on: a started Configure apply always runs to its end.
+      const call = {
+        arc_system_status: () => api.systemStatus({
           ...base, loadedRuntimeHash: loadedRuntimeHash(), server: {packageVersion: config.packageVersion, ...serverState()},
-        })
-        : await api.watchEvents({...base, input: params.input});
+        }),
+        arc_watch_events: () => api.watchEvents({...base, input: params.input}),
+        arc_configure_preview: () => api.previewConfigure!({...base, input: params.input}),
+        arc_configure_apply: () => api.applyConfigure!({...base, input: params.input}),
+      }[toolName]!;
+      const outcome = await call();
+      if (isRecord(outcome) && isRecord(outcome.serverError)) {
+        const {code, message} = outcome.serverError as {code: ServerError; message: string};
+        return serverFailure(code, String(message));
+      }
       if (!isRecord(outcome) || !Number.isInteger(outcome.exitCode) || !('result' in outcome)) throw new TypeError('Invalid management result');
       return cliResult(outcome.exitCode as number, outcome.result);
     } catch {

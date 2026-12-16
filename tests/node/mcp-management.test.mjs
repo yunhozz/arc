@@ -15,6 +15,11 @@ import {OBSERVE_WAIT_LIMIT_MS, TOOLS} from '../../lib/mcp/tools.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
 
+const configureModule = await import('../../lib/management/configure-api.mjs').catch(() => ({}));
+const {previewConfigure, applyConfigure, canonicalJson, validateConfigureInput} = configureModule;
+const {createManagementContext, prepareOperation, executeOperation} = await import('../../lib/management/operations.mjs');
+const {reapplyConfiguration} = await import('../../lib/management/reapply.mjs');
+const {compositeContext, standalone, publish, assertStandalone} = await import('./fixtures/install-mode.mjs');
 const apiModule = await import('../../lib/management/mcp-api.mjs').catch(() => ({}));
 const managementModule = await import('../../lib/mcp/management.mjs').catch(() => ({}));
 const {systemStatus} = apiModule;
@@ -231,10 +236,11 @@ test('createManagementLoader caches per packageRoot and retries after a failed i
   await assert.rejects(createManagementLoader({importModule: async () => ({})})('/pkg/c'));
 });
 
-test('MANAGEMENT_TOOLS describes the read-only tools and leaves TOOLS unchanged', () => {
+test('MANAGEMENT_TOOLS describes the read-only and configure tools and leaves TOOLS unchanged', () => {
   assert.equal(TOOLS.length, 16);
   const names = MANAGEMENT_TOOLS.map(tool => tool.name);
   assert.ok(names.includes('arc_system_status') && names.includes('arc_watch_events'));
+  assert.ok(names.includes('arc_configure_preview') && names.includes('arc_configure_apply'));
   for (const tool of MANAGEMENT_TOOLS) assert.ok(!TOOLS.some(other => other.name === tool.name));
   const byName = Object.fromEntries(MANAGEMENT_TOOLS.map(tool => [tool.name, tool]));
   assert.equal(byName.arc_system_status.readOnly, true);
@@ -272,7 +278,7 @@ test('the MCP server registers the read-only management tools', async t => {
   const list = await request('tools/list');
   const names = list.result.tools.map(tool => tool.name);
   assert.ok(names.includes('arc_system_status') && names.includes('arc_watch_events'));
-  assert.equal(names.length, 18);
+  assert.equal(names.length, TOOLS.length + MANAGEMENT_TOOLS.length);
   const result = await request('tools/call', {name: 'arc_system_status', arguments: {platform: 'claude', cwd: '/workspace'}});
   assert.deepEqual(body(result.result), {exitCode: 0, result: {schema: 1, from: 'stub'}});
   assert.equal(calls[0].server.pid, process.pid);
@@ -290,4 +296,327 @@ test('mcp-api import has no TTY side effects', () => {
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stdout, '');
   assert.equal(child.stderr, '');
+});
+
+// ---- Configure tools (T7) ----
+
+const ctxOf = (userHome, extra = {}) => createManagementContext({cwd: userHome, env: {}, userHome, mcpInPlace: true, ...extra});
+const lockFile = userHome => path.join(userHome, '.arc', 'management.lock');
+
+async function installedHome(t, targets = ['claude']) {
+  const userHome = tempDir(t, 'arc-mcp-cfg-');
+  const ctx = await ctxOf(userHome);
+  for (const target of targets) {
+    const result = await executeOperation(ctx, await prepareOperation(ctx, {kind: 'install', target, language: 'en', skipGlobal: true}));
+    assert.equal(result.code, 0, JSON.stringify(result.messages));
+  }
+  return {userHome, ctx};
+}
+
+function treeHash(userHome) {
+  const lines = [];
+  const walk = (directory, relative) => {
+    for (const name of fs.readdirSync(directory).sort()) {
+      const file = path.join(directory, name);
+      const rel = relative ? relative + '/' + name : name;
+      if (rel === '.arc/management.lock') continue;
+      const stat = fs.lstatSync(file);
+      if (stat.isDirectory()) { lines.push('d ' + rel); walk(file, rel); } else if (stat.isSymbolicLink()) lines.push('l ' + rel + ' ' + fs.readlinkSync(file));
+      else lines.push('f ' + rel + ' ' + fs.readFileSync(file, 'utf8').split(userHome).join('<HOME>'));
+    }
+  };
+  walk(userHome, '');
+  return lines.join('\n');
+}
+
+const KO = {mode: 'apply', hosts: ['claude'], settings: {language: 'ko'}};
+
+test('canonicalJson sorts keys recursively and validateConfigureInput accepts only the two shapes', () => {
+  assert.equal(canonicalJson({b: [{d: 1, c: 2}, 3], a: 'x'}), '{"a":"x","b":[{"c":2,"d":1},3]}');
+  assert.equal(validateConfigureInput({mode: 'reapply'}).ok, true);
+  assert.equal(validateConfigureInput({mode: 'apply', hosts: ['claude'], roles: {arc_planner: {model: 'm'}}, settings: {runMode: 'full-auto', maxConcurrentSubagents: 3}}).ok, true);
+  for (const bad of [null, [], 'x', {}, {mode: 'other'}, {mode: 'reapply', hosts: ['claude']}, {mode: 'apply'}, {mode: 'apply', hosts: []},
+    {mode: 'apply', hosts: ['nope']}, {mode: 'apply', hosts: ['claude'], extra: 1}, {mode: 'apply', hosts: ['claude'], roles: {arc_x: {}}},
+    {mode: 'apply', hosts: ['claude'], roles: {arc_planner: {bogus: 1}}}, {mode: 'apply', hosts: ['claude'], settings: {language: 'fr'}},
+    {mode: 'apply', hosts: ['claude'], settings: {maxConcurrentSubagents: 0}}, {mode: 'apply', hosts: ['claude'], fingerprint: 'sha256:' + 'a'.repeat(64)}]) {
+    const verdict = validateConfigureInput(bad);
+    assert.equal(verdict.ok, false, JSON.stringify(bad));
+    assert.equal(typeof verdict.message, 'string');
+  }
+});
+
+test('preview fingerprint is deterministic for the same state', async t => {
+  const {ctx} = await installedHome(t);
+  const first = await previewConfigure(ctx, KO);
+  const second = await previewConfigure(ctx, KO);
+  assert.equal(first.exitCode, 0, JSON.stringify(first.result));
+  assert.match(first.result.fingerprint, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(second.result.fingerprint, first.result.fingerprint);
+  const {result} = first;
+  assert.deepEqual(Object.keys(result).sort(), ['changes', 'confirmations', 'fingerprint', 'mode', 'platforms', 'rule', 'schema', 'summary', 'target', 'warnings']);
+  assert.equal(result.schema, 1);
+  assert.equal(result.mode, 'apply');
+  assert.equal(result.rule, 'D1-a');
+  assert.equal(result.target, 'claude');
+  assert.deepEqual(result.platforms, ['claude']);
+  assert.deepEqual(result.changes.settings, {language: {from: 'en', to: 'ko'}});
+  assert.deepEqual(result.changes.roles, {});
+  assert.deepEqual(result.confirmations, []);
+  assert.ok(result.summary.length > 0);
+  const other = await previewConfigure(ctx, {...KO, settings: {language: 'en', runMode: 'full-auto'}});
+  assert.notEqual(other.result.fingerprint, first.result.fingerprint);
+  const reapply = await previewConfigure(ctx, {mode: 'reapply'});
+  assert.equal(reapply.exitCode, 0, JSON.stringify(reapply.result));
+  assert.equal(reapply.result.mode, 'reapply');
+  assert.equal((await previewConfigure(ctx, {mode: 'reapply'})).result.fingerprint, reapply.result.fingerprint);
+});
+
+for (const [label, relative] of [
+  ['models.toml', '.claude/skills/arc/models.toml'], ['settings.toml', '.claude/skills/arc/settings.toml'],
+  ['limits.toml', '.claude/skills/arc/limits.toml'], ['core.json', '.arc/runtime/core.json'],
+]) {
+  test(`changing ${label} makes apply deny configure_fingerprint_mismatch`, async t => {
+    const {userHome, ctx} = await installedHome(t);
+    const {result} = await previewConfigure(ctx, KO);
+    fs.appendFileSync(path.join(userHome, relative), '\n');
+    const before = treeHash(userHome);
+    const applied = await applyConfigure(ctx, {...KO, fingerprint: result.fingerprint});
+    assert.equal(applied.exitCode, 2, JSON.stringify(applied.result));
+    assert.equal(applied.result.decision, 'deny');
+    assert.equal(applied.result.reasonCode, 'configure_fingerprint_mismatch');
+    assert.equal(treeHash(userHome), before);
+    assert.equal(fs.existsSync(lockFile(userHome)), false);
+  });
+}
+
+test('successful apply writes the same files as executeOperation with the same options', async t => {
+  const viaTool = tempDir(t, 'arc-mcp-cfg-');
+  await publishCore(viaTool);
+  const toolCtx = await ctxOf(viaTool);
+  const request = {mode: 'apply', hosts: ['claude'], settings: {language: 'ko', runMode: 'full-auto', maxConcurrentSubagents: 3}};
+  const {result} = await previewConfigure(toolCtx, request);
+  assert.equal(result.mode, 'apply');
+  const applied = await applyConfigure(toolCtx, {...request, fingerprint: result.fingerprint});
+  assert.equal(applied.exitCode, 0, JSON.stringify(applied.result));
+  assert.equal(applied.result.status, 'applied');
+  assert.equal(applied.result.code, 0);
+  assert.equal(applied.result.schema, 1);
+  assert.deepEqual(applied.result.platforms, ['claude']);
+
+  const direct = tempDir(t, 'arc-mcp-cfg-');
+  await publishCore(direct);
+  const directCtx = await ctxOf(direct);
+  const prepared = await prepareOperation(directCtx, {
+    kind: 'install', target: 'claude', language: 'ko', runMode: 'full-auto', maxConcurrentSubagents: 3, concurrentSelected: true, skipGlobal: false,
+  });
+  assert.equal((await executeOperation(directCtx, prepared)).code, 0);
+  assert.equal(treeHash(viaTool), treeHash(direct));
+  assert.match(fs.readFileSync(path.join(viaTool, '.claude/skills/arc/settings.toml'), 'utf8'), /language = "ko"/);
+  assert.equal(fs.existsSync(lockFile(viaTool)), false);
+});
+
+test('in-place apply: no copyServer, no service commands, env/port kept', async t => {
+  const userHome = tempDir(t, 'arc-mcp-cfg-');
+  await publishCore(userHome);
+  const calls = [];
+  const mcp = {
+    ensure: async (context, options) => {
+      calls.push({options, inPlace: context.mcpInPlace, holder: context.managementHolder, locked: Boolean(context.managementLock)});
+      return {status: 'ok', rows: ['MCP: in place']};
+    },
+  };
+  for (const name of ['enable', 'disable', 'removeAll', 'removePlatform']) mcp[name] = async () => assert.fail(name + ' must not run');
+  const ctx = await ctxOf(userHome, {mcp});
+  const {result} = await previewConfigure(ctx, KO);
+  const applied = await applyConfigure(ctx, {...KO, fingerprint: result.fingerprint});
+  assert.equal(applied.exitCode, 0, JSON.stringify(applied.result));
+  assert.deepEqual(calls, [{options: {restart: false, inPlace: true}, inPlace: true, holder: 'mcp', locked: true}]);
+  assert.deepEqual(applied.result.mcp, {rows: ['MCP: in place']});
+  assert.ok(applied.result.messages.includes('MCP: in place'));
+  // Without an injected step the default step is used, which never touches the real service for a temporary home.
+  const plain = await installedHome(t);
+  const plainPreview = await previewConfigure(plain.ctx, KO);
+  assert.equal((await applyConfigure(plain.ctx, {...KO, fingerprint: plainPreview.result.fingerprint})).exitCode, 0);
+});
+
+test('mixed-version preview lists runtime_core_expansion with expandedPlatforms/fromVersion/toVersion', async t => {
+  const {userHome, ctx} = await installedHome(t, ['claude', 'codex']);
+  const coreFile = path.join(userHome, '.arc/runtime/core.json');
+  const core = JSON.parse(fs.readFileSync(coreFile, 'utf8'));
+  fs.writeFileSync(coreFile, JSON.stringify({...core, packageVersion: '0.0.1'}, null, 2) + '\n');
+  const {exitCode, result} = await previewConfigure(ctx, {mode: 'apply', hosts: ['claude']});
+  assert.equal(exitCode, 0, JSON.stringify(result));
+  const expansion = result.confirmations.find(item => item.code === 'runtime_core_expansion');
+  assert.deepEqual(expansion, {code: 'runtime_core_expansion', expandedPlatforms: ['codex'], fromVersion: '0.0.1', toVersion: packageVersion});
+  assert.ok(result.summary.some(line => /Shared ARC runtime/.test(line)));
+  // A ready core with another version is not executable (spec 5.6 apply step 3).
+  const applied = await applyConfigure(ctx, {mode: 'apply', hosts: ['claude'], fingerprint: result.fingerprint});
+  assert.equal(applied.serverError.code, 'runtime_version_mismatch');
+  assert.equal(JSON.parse(fs.readFileSync(coreFile, 'utf8')).packageVersion, '0.0.1');
+});
+
+test('management_busy when lock held, with lock in result', async t => {
+  const {userHome, ctx} = await installedHome(t);
+  const {result} = await previewConfigure(ctx, KO);
+  const content = {schema: 1, pid: process.pid, holder: 'tui', operation: 'upgrade', startedAt: STARTED};
+  fs.writeFileSync(lockFile(userHome), JSON.stringify(content));
+  const before = treeHash(userHome);
+  const applied = await applyConfigure(ctx, {...KO, fingerprint: result.fingerprint});
+  assert.equal(applied.exitCode, 2);
+  assert.equal(applied.result.decision, 'deny');
+  assert.equal(applied.result.reasonCode, 'management_busy');
+  assert.deepEqual(applied.result.lock, content);
+  assert.equal(treeHash(userHome), before);
+  assert.deepEqual(JSON.parse(fs.readFileSync(lockFile(userHome), 'utf8')), content);
+});
+
+test('configure_input_invalid on extra keys or wrong mode', async t => {
+  const {ctx} = await installedHome(t);
+  for (const input of [{mode: 'apply', hosts: ['claude'], extra: true}, {mode: 'bogus'}, {mode: 'reapply', roles: {}}, undefined]) {
+    const preview = await previewConfigure(ctx, input);
+    assert.equal(preview.exitCode, 2, JSON.stringify(input));
+    assert.equal(preview.result.reasonCode, 'configure_input_invalid');
+    assert.equal(preview.result.decision, 'deny');
+  }
+  const noFingerprint = await applyConfigure(ctx, KO);
+  assert.equal(noFingerprint.exitCode, 2);
+  assert.equal(noFingerprint.result.reasonCode, 'configure_input_invalid');
+  const badFingerprint = await applyConfigure(ctx, {...KO, fingerprint: 'sha256:xyz'});
+  assert.equal(badFingerprint.result.reasonCode, 'configure_input_invalid');
+});
+
+test('prepare failure returns exitCode 1 with result.error', async t => {
+  const {ctx} = await installedHome(t);
+  const unknownModel = await previewConfigure(ctx, {mode: 'apply', hosts: ['claude'], roles: {arc_planner: {model: 'no-such-model'}}});
+  assert.equal(unknownModel.exitCode, 1, JSON.stringify(unknownModel.result));
+  assert.deepEqual(Object.keys(unknownModel.result).sort(), ['error', 'schema']);
+  assert.equal(unknownModel.result.schema, 1);
+  assert.equal(typeof unknownModel.result.error.code, 'string');
+  assert.equal(typeof unknownModel.result.error.message, 'string');
+  // TargetConfigurationError: a role on a platform without a usable catalog or verified capability cannot be prepared.
+  const home = tempDir(t, 'arc-mcp-cfg-');
+  const empty = await ctxOf(home);
+  const notReady = await previewConfigure(empty, {mode: 'apply', hosts: ['claude'], roles: {arc_planner: {platform: 'codex', model: 'no-such-model', effort: 'high'}}});
+  assert.equal(notReady.exitCode, 1, JSON.stringify(notReady.result));
+  assert.equal(typeof notReady.result.error.message, 'string');
+  const thrown = await previewConfigure(Object.assign(await ctxOf(home), {loadCatalog: async () => ({status: 'catalog_error'})}), KO);
+  assert.equal(thrown.exitCode, 1);
+  assert.match(thrown.result.error.message, /catalog/i);
+  assert.equal(thrown.result.error.code, 'ARC_TARGET_CONFIGURATION');
+});
+
+test('apply continues after client abort', async t => {
+  const {userHome, ctx} = await installedHome(t);
+  const {result} = await previewConfigure(ctx, KO);
+  const token = createToken();
+  const server = await startArcMcpServer({
+    userHome, token, config: {schema: 1, enabled: true, port: 0, packageVersion, packageRoot, homes: {claude: '/h'}, env: {}},
+    readCore: () => ({state: 'missing', manifest: null}),
+  });
+  t.after(() => server.close());
+  const controller = new AbortController();
+  const pending = fetch(`http://127.0.0.1:${server.port}/mcp`, {
+    method: 'POST', signal: controller.signal,
+    headers: {Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json'},
+    body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+      name: 'arc_configure_apply', arguments: {platform: 'claude', cwd: userHome, input: {...KO, fingerprint: result.fingerprint}},
+    }}),
+  }).catch(error => error);
+  const deadline = Date.now() + 20000;
+  while (!fs.existsSync(lockFile(userHome)) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.ok(fs.existsSync(lockFile(userHome)), 'apply never took the management lock');
+  controller.abort();
+  await pending;
+  while (fs.existsSync(lockFile(userHome)) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(fs.existsSync(lockFile(userHome)), false);
+  assert.match(fs.readFileSync(path.join(userHome, '.claude/skills/arc/settings.toml'), 'utf8'), /language = "ko"/);
+});
+
+test('management handler dispatches configure tools and maps serverError', async t => {
+  const root = packageRootWith(t, '1.0.0');
+  const seen = [];
+  const api = {
+    systemStatus: async () => ({exitCode: 0, result: {}}), watchEvents: async () => ({exitCode: 0, result: {}}),
+    previewConfigure: async args => { seen.push(['preview', args]); return {exitCode: 0, result: {schema: 1}}; },
+    applyConfigure: async args => { seen.push(['apply', args]); return {serverError: {code: 'runtime_version_mismatch', message: 'm'}}; },
+  };
+  const handler = handlerOf({config: {packageRoot: root}, options: {loadManagement: async () => api}});
+  const preview = await call(handler, 'arc_configure_preview', {input: {mode: 'reapply'}});
+  assert.deepEqual(body(preview), {exitCode: 0, result: {schema: 1}});
+  assert.deepEqual(seen[0], ['preview', {cwd: '/workspace', env: {A: '1'}, userHome: '/user-home', input: {mode: 'reapply'}}]);
+  const apply = await call(handler, 'arc_configure_apply', {input: {mode: 'reapply', fingerprint: 'x'}});
+  assert.equal(apply.isError, true);
+  assert.equal(errorCode(apply), 'runtime_version_mismatch');
+  assert.equal(Object.hasOwn(seen[1][1], 'signal'), false);
+  const names = Object.fromEntries(MANAGEMENT_TOOLS.map(tool => [tool.name, tool]));
+  assert.equal(names.arc_configure_preview.readOnly, true);
+  assert.equal(names.arc_configure_apply.readOnly, false);
+  for (const name of ['arc_configure_preview', 'arc_configure_apply']) {
+    assert.deepEqual(names[name].inputSchema.required, ['platform', 'cwd', 'input']);
+    assert.equal(names[name].inputSchema.additionalProperties, false);
+  }
+});
+
+test('reapply apply runs reapplyConfiguration in place under the mcp holder and matches the TUI reapply result', async t => {
+  const viaTool = await installedHome(t);
+  const direct = await installedHome(t);
+  const seen = [];
+  const mcpOf = () => ({
+    ensure: async (context, options) => {
+      seen.push({options, inPlace: context.mcpInPlace, holder: context.managementHolder, locked: Boolean(context.managementLock),
+        lockFileExists: fs.existsSync(lockFile(context.userHome))});
+      return {status: 'ok', rows: ['MCP: reapply']};
+    },
+  });
+  const catalogCalls = [];
+  const loadCatalog = async id => { catalogCalls.push(id); return (await import('../../lib/models/static-catalog.mjs')).loadStaticModelCatalog(id); };
+  const ctx = await ctxOf(viaTool.userHome, {mcp: mcpOf(), loadCatalog});
+  const preview = await previewConfigure(ctx, {mode: 'reapply'});
+  assert.equal(preview.exitCode, 0, JSON.stringify(preview.result));
+  assert.deepEqual(preview.result.platforms, ['claude']);
+  catalogCalls.length = 0;
+  const applied = await applyConfigure(ctx, {mode: 'reapply', fingerprint: preview.result.fingerprint});
+  assert.equal(applied.exitCode, 0, JSON.stringify(applied.result));
+  assert.equal(applied.result.status, 'applied');
+  assert.equal(applied.result.mode, 'reapply');
+  assert.deepEqual(applied.result.platforms, ['claude']);
+  // One catalog load for the fingerprint recomputation plus one inside reapplyConfiguration proves its path ran.
+  assert.equal(catalogCalls.length, 2, JSON.stringify(catalogCalls));
+  assert.deepEqual(seen, [{options: {restart: false, inPlace: true}, inPlace: true, holder: 'mcp', locked: true, lockFileExists: true}]);
+  assert.deepEqual(applied.result.mcp, {rows: ['MCP: reapply']});
+  assert.equal(fs.existsSync(lockFile(viaTool.userHome)), false);
+
+  const directResult = await reapplyConfiguration({...(await ctxOf(direct.userHome)), mcp: {ensure: async () => ({status: 'ok', rows: ['MCP: reapply']})}});
+  assert.equal(directResult.status, 'applied');
+  assert.equal(directResult.code, 0);
+  assert.equal(treeHash(viaTool.userHome), treeHash(direct.userHome));
+});
+
+test('composite to standalone (D1-b): preview asks switch_from_composite and apply runs the switch through the held lock', async t => {
+  const ctx = await compositeContext(t);
+  await standalone(ctx);
+  assert.equal((await publish(ctx)).code, 0);
+  const roles = Object.fromEntries(['arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer'].map(role => [role, {platform: 'codex'}]));
+  const request = {mode: 'apply', hosts: ['codex'], roles, settings: {language: 'en'}};
+  const preview = await previewConfigure(ctx, request);
+  assert.equal(preview.exitCode, 0, JSON.stringify(preview.result));
+  assert.equal(preview.result.rule, 'D1-b');
+  assert.equal(preview.result.target, 'codex');
+  assert.ok(preview.result.confirmations.some(item => item.code === 'switch_from_composite'));
+  assert.ok(preview.result.summary.includes('Mixed routing will be turned off.'));
+  const creations = [];
+  const original = fs.openSync;
+  t.mock.method(fs, 'openSync', (file, flags, ...rest) => {
+    if (String(file) === lockFile(ctx.userHome) && typeof flags === 'string' && flags.includes('x')) creations.push(file);
+    return original(file, flags, ...rest);
+  });
+  const applied = await applyConfigure(ctx, {...request, fingerprint: preview.result.fingerprint});
+  assert.equal(applied.exitCode, 0, JSON.stringify(applied.result));
+  assert.equal(applied.result.status, 'applied');
+  assert.equal(applied.result.code, 0);
+  // Only the switch path emits this message; its nested executeOperation re-enters the single held lock.
+  assert.equal(applied.result.messages[0], 'Mixed routing turned off.');
+  assert.equal(creations.length, 1);
+  assertStandalone(ctx);
+  assert.equal(fs.existsSync(lockFile(ctx.userHome)), false);
 });
