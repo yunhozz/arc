@@ -17,7 +17,7 @@ import {loadNative} from '../../lib/safe-fs/native.mjs';
 
 const configureModule = await import('../../lib/management/configure-api.mjs').catch(() => ({}));
 const {previewConfigure, applyConfigure, canonicalJson, validateConfigureInput} = configureModule;
-const {createManagementContext, prepareOperation, executeOperation} = await import('../../lib/management/operations.mjs');
+const {createManagementContext, prepareOperation, executeOperation, currentInstallState} = await import('../../lib/management/operations.mjs');
 const {reapplyConfiguration} = await import('../../lib/management/reapply.mjs');
 const {compositeContext, standalone, publish, assertStandalone} = await import('./fixtures/install-mode.mjs');
 const apiModule = await import('../../lib/management/mcp-api.mjs').catch(() => ({}));
@@ -619,4 +619,76 @@ test('composite to standalone (D1-b): preview asks switch_from_composite and app
   assert.equal(creations.length, 1);
   assertStandalone(ctx);
   assert.equal(fs.existsSync(lockFile(ctx.userHome)), false);
+});
+
+test('real reapply changes the agent file and matches the direct reapplyConfiguration result', async t => {
+  const {loadStaticModelCatalog} = await import('../../lib/models/static-catalog.mjs');
+  const viaTool = await installedHome(t);
+  const direct = await installedHome(t);
+  const before = fs.readFileSync(path.join(viaTool.userHome, '.claude/agents/arc-tester.md'), 'utf8');
+  const current = /^model: (.+)$/m.exec(before)[1];
+  const pair = (await loadStaticModelCatalog('claude')).catalog.pairs.find(item => item.model !== current);
+  assert.ok(pair, 'a catalog pair with a different model exists');
+  for (const home of [viaTool.userHome, direct.userHome]) {
+    const modelsFile = path.join(home, '.claude/skills/arc/models.toml');
+    const text = fs.readFileSync(modelsFile, 'utf8').replace(/(\[roles\.arc_tester\]\nmodel = )"[^"]*"(\neffort = )"[^"]*"/, `$1"${pair.model}"$2"${pair.effort}"`);
+    assert.ok(text.includes(`model = "${pair.model}"`));
+    fs.writeFileSync(modelsFile, text);
+  }
+  const mcpOf = () => ({ensure: async () => ({status: 'ok', rows: ['MCP: reapply']})});
+  const ctx = await ctxOf(viaTool.userHome, {mcp: mcpOf()});
+  const preview = await previewConfigure(ctx, {mode: 'reapply'});
+  assert.equal(preview.exitCode, 0, JSON.stringify(preview.result));
+  const applied = await applyConfigure(ctx, {mode: 'reapply', fingerprint: preview.result.fingerprint});
+  assert.equal(applied.exitCode, 0, JSON.stringify(applied.result));
+  assert.equal(applied.result.status, 'applied');
+  const after = fs.readFileSync(path.join(viaTool.userHome, '.claude/agents/arc-tester.md'), 'utf8');
+  assert.notEqual(after, before);
+  assert.ok(after.includes(`model: ${pair.model}`), after);
+  const directResult = await reapplyConfiguration({...(await ctxOf(direct.userHome)), mcp: mcpOf()});
+  assert.equal(directResult.status, 'applied');
+  assert.equal(treeHash(viaTool.userHome), treeHash(direct.userHome));
+});
+
+test('composite activation (D1-c): preview asks composite_activation and apply publishes composite in place under one lock', async t => {
+  const ctx = await compositeContext(t);
+  await standalone(ctx);
+  const options = [];
+  ctx.mcp = {ensure: async (_context, option) => { options.push(option); return {status: 'ok', rows: ['MCP: activation']}; }};
+  const roles = Object.fromEntries(['arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer'].map(role => [role, {platform: ['arc_planner', 'arc_reviewer'].includes(role) ? 'claude' : 'codex'}]));
+  const request = {mode: 'apply', hosts: ['claude', 'codex'], roles, settings: {language: 'en'}};
+  const preview = await previewConfigure(ctx, request);
+  assert.equal(preview.exitCode, 0, JSON.stringify(preview.result));
+  assert.equal(preview.result.rule, 'D1-c');
+  assert.ok(preview.result.confirmations.some(item => item.code === 'composite_activation'));
+  const creations = [];
+  const original = fs.openSync;
+  t.mock.method(fs, 'openSync', (file, flags, ...rest) => {
+    if (String(file) === lockFile(ctx.userHome) && typeof flags === 'string' && flags.includes('x')) creations.push(file);
+    return original(file, flags, ...rest);
+  });
+  const applied = await applyConfigure(ctx, {...request, fingerprint: preview.result.fingerprint});
+  assert.equal(applied.exitCode, 0, JSON.stringify(applied.result));
+  assert.equal(applied.result.status, 'applied');
+  assert.deepEqual(currentInstallState(ctx), {mode: 'composite', platforms: ['claude', 'codex'], anchor: 'claude'});
+  assert.equal(creations.length, 1);
+  assert.equal(fs.existsSync(lockFile(ctx.userHome)), false);
+  assert.deepEqual(options, [{restart: false, inPlace: true}]);
+});
+
+test('anchor move (legacy codex anchor to claude): apply moves the active config and keeps dispatch history', async t => {
+  const {legacyComposite, activePath, legacyState} = await import('./fixtures/legacy-composite.mjs');
+  const ctx = await legacyComposite(t);
+  ctx.mcp = {ensure: async () => ({status: 'ok', rows: ['MCP: anchor']})};
+  assert.ok(fs.existsSync(activePath(ctx, 'codex')));
+  const request = {mode: 'apply', hosts: ['claude', 'codex']};
+  const preview = await previewConfigure(ctx, request);
+  assert.equal(preview.exitCode, 0, JSON.stringify(preview.result));
+  assert.ok(preview.result.confirmations.some(item => item.code === 'anchor_move' && item.from === 'codex' && item.to === 'claude'), JSON.stringify(preview.result.confirmations));
+  const applied = await applyConfigure(ctx, {...request, fingerprint: preview.result.fingerprint});
+  assert.equal(applied.exitCode, 0, JSON.stringify(applied.result));
+  assert.ok(fs.existsSync(activePath(ctx, 'claude')));
+  assert.equal(fs.existsSync(activePath(ctx, 'codex')), false);
+  assert.equal(legacyState(ctx).legacyAnchor, undefined);
+  assert.ok(applied.result.messages.some(message => message.includes('Dispatch history stays in')), JSON.stringify(applied.result.messages));
 });

@@ -61,7 +61,7 @@
 
 **단계**
 
-- [ ] **1. AC-1 테스트 작성.** 202행 테스트 뒤에 두 경우(`gemini 홈 없음`, `gemini standalone 있음`)를 추가합니다.
+- [x] **1. AC-1 테스트 작성.** 202행 테스트 뒤에 두 경우(`gemini 홈 없음`, `gemini standalone 있음`)를 추가합니다.
   - 준비
     - 202행의 검증용 registry와 가짜 gemini CLI 준비를 재사용합니다. 두 테스트가 함께 쓰도록 같은 파일의 helper로 옮겨도 되지만, 202행 테스트의 단언은 바꾸지 않습니다.
     - `target:'all'`은 gemini까지 설치하므로 쓰지 않습니다. claude와 codex를 따로 설치하고, standalone 경우에만 gemini도 설치합니다.
@@ -73,11 +73,11 @@
     - 세 홈의 `arc-role-platform-routing.prepared.json`에서 `activeConfigPath`가 claude 홈의 `arc-role-platform-routing.json`
     - gemini `skills/arc/runtime`의 목록이 `['cli.mjs']`
     - 코어가 `ready`이고 버전이 `ctx.packageRoot`의 `package.json`과 같음
-- [ ] **2. AC-2 테스트 작성.** 560행 테스트 뒤에 추가합니다.
+- [x] **2. AC-2 테스트 작성.** 560행 테스트 뒤에 추가합니다.
   - 준비: `installedHome(t)` 두 개. 두 홈의 `.claude/skills/arc/models.toml`에서 `arc_tester`를 claude 정적 카탈로그(`loadStaticModelCatalog('claude')`)의 다른 유효한 조합으로 똑같이 바꿉니다. 모델 이름이 지금과 다른 조합을 고릅니다.
   - 실행: 한쪽은 `{mode:'reapply'}` preview → apply, 다른 쪽은 `reapplyConfiguration` 직접 실행. MCP 단계는 560행처럼 두 쪽에 같은 가짜를 넣습니다.
   - 단언: `status` `applied`, `.claude/agents/arc-tester.md`가 전과 다르고 새 모델 이름을 포함, 두 홈의 `treeHash`가 같음
-- [ ] **3. AC-3 테스트 작성.** 595행 테스트의 구조를 따릅니다.
+- [x] **3. AC-3 테스트 작성.** 595행 테스트의 구조를 따릅니다.
   - 준비: `compositeContext(t)` + `standalone(ctx)`. `ctx.mcp.ensure`는 받은 옵션을 기록합니다.
   - 요청: `hosts:['claude','codex']`, `arc_planner`와 `arc_reviewer`는 claude, 나머지 네 역할은 codex
   - 단언
@@ -85,7 +85,7 @@
     - apply의 `exitCode` 0, 상태 composite, anchor `claude`
     - 잠금 파일 생성 1회(595행의 `openSync` mock), 끝난 뒤 잠금 파일 없음
     - MCP 호출 옵션이 `{restart:false,inPlace:true}`
-- [ ] **4. AC-4 테스트 작성.**
+- [x] **4. AC-4 테스트 작성.**
   - 준비: `legacyComposite(t)`. MCP 단계는 가짜로 넣습니다.
   - 요청: `{mode:'apply',hosts:['claude','codex']}`
   - 단언
@@ -93,7 +93,7 @@
     - `activePath(ctx,'claude')`가 있고 `activePath(ctx,'codex')`가 없음
     - `legacyState(ctx)`에 `legacyAnchor` 없음
     - `messages` 중 하나가 `Dispatch history stays in`을 포함
-- [ ] **5. 유효성 확인.** 아래 값을 하나씩 바꿔 실패를 확인하고 되돌립니다.
+- [x] **5. 유효성 확인.** 아래 값을 하나씩 바꿔 실패를 확인하고 되돌립니다.
 
 | AC | 잠시 바꿀 기대값 |
 |---|---|
@@ -102,7 +102,7 @@
 | AC-3 | 잠금 생성 횟수 1 → 2 |
 | AC-4 | `to:'claude'` → `to:'codex'` |
 
-- [ ] **6. 필수 검사 실행**
+- [x] **6. 필수 검사 실행**
 
 | 명령 | 이유 |
 |---|---|
@@ -114,6 +114,8 @@
 **보류 조건:** 제품 결함이 나온 AC는 설계 8절대로 그 항목만 멈춥니다. 그 AC 없이 task를 수용할지는 Orchestrator가 사용자에게 확인합니다.
 
 **제안 커밋:** `test: composite 참여 홈 추가와 Configure apply 경로 검사 추가`
+
+**진행 기록(2026-12-16):** 독립 Tester가 AC-1~AC-4를 모두 확인했습니다. `runtime-core` 15개, `mcp-management` 30개가 통과했습니다.
 
 ## 4. T3: 서버 프로세스 검사
 

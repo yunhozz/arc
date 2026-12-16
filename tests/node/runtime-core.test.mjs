@@ -219,3 +219,34 @@ test('composite mode: expanded participant homes install after a non-participati
  const result=await executeOperation(ctx,prepared);
  assert.equal(result.code,0,JSON.stringify(result.results.map(item=>[item.platform,item.status,item.error?.message])));
 });
+
+async function geminiCompositeContext(t){
+ const {compositeContext}=await import('./fixtures/install-mode.mjs'),{createPlatformRegistry,DEFAULT_PLATFORM_REGISTRY}=await import('../../lib/runtime/platform-registry.mjs'),{createInstallerRegistry,DEFAULT_INSTALLER_REGISTRY}=await import('../../lib/platforms/index.mjs');
+ const runtimePlatforms=createPlatformRegistry(DEFAULT_PLATFORM_REGISTRY.platforms.map(descriptor=>({...descriptor,...(descriptor.id==='gemini'?{capabilities:{...descriptor.capabilities,...Object.fromEntries(['install','nativeProfile','catalog','standalone','bridge','compositeRole','compositeHost'].map(key=>[key,{state:'verified'}]))}}:{})})));
+ const platforms=createInstallerRegistry({runtime:runtimePlatforms,descriptors:runtimePlatforms.platforms.map(runtime=>({...DEFAULT_INSTALLER_REGISTRY.getPlatform(runtime.id),runtime}))});
+ const ctx={...await compositeContext(t),runtimePlatforms,platforms,mcp:{ensure:async()=>({status:'ok',registrations:{},rows:[]})}};
+ ctx.env.HOME=ctx.userHome;ctx.env.TMPDIR=process.env.TMPDIR;
+ fs.writeFileSync(path.join(ctx.userHome,'bin/gemini'),'#!/bin/sh\nif [ "$1" = "--version" ]; then echo 0.68.0; fi\n',{mode:0o755});
+ return ctx;
+}
+for(const withGeminiStandalone of [false,true])test(`composite mode: a new participant home joins together with a core replacement (gemini ${withGeminiStandalone?'standalone present':'home absent'})`,async t=>{
+ const {loadStaticModelCatalog}=await import('../../lib/models/static-catalog.mjs'),{ROUTING_ROLES}=await import('../../lib/runtime/role-routing-config.mjs'),{currentInstallState}=await import('../../lib/management/operations.mjs');
+ const ctx=await geminiCompositeContext(t),run=async options=>executeOperation(ctx,await prepareOperation(ctx,options));
+ for(const target of withGeminiStandalone?['claude','codex','gemini']:['claude','codex'])assert.equal((await run({kind:'install',target,language:'en',skipGlobal:true})).code,0,target);
+ assert.equal(fs.existsSync(path.join(homeOf(ctx.userHome,'gemini'),'skills/arc')),withGeminiStandalone);
+ const ids=['claude','codex'],pairs={};for(const id of ['claude','codex','gemini'])pairs[id]=(await loadStaticModelCatalog(id,ctx)).catalog.pairs[0];
+ assert.equal((await run({kind:'install',target:'composite',platforms:ids,config:{revision:'core-join-pair',platforms:ids,roles:Object.fromEntries(ROUTING_ROLES.map((role,index)=>[role,{platform:ids[index%2],...pairs[ids[index%2]]}]))}})).code,0);
+ const coreFile=path.join(runtimeCoreRoot(ctx.userHome),'core.json'),core=JSON.parse(fs.readFileSync(coreFile,'utf8'));
+ fs.writeFileSync(coreFile,JSON.stringify({...core,packageVersion:'0.0.1'},null,2)+'\n');
+ const all=['claude','codex','gemini'],config={revision:'core-join-three',platforms:all,roles:Object.fromEntries(ROUTING_ROLES.map((role,index)=>[role,{platform:all[index%3],...pairs[all[index%3]]}]))};
+ const result=await run({kind:'install',target:'composite',platforms:all,config});
+ assert.equal(result.code,0,JSON.stringify([result.error?.message,result.results?.map(item=>[item.platform,item.status,item.error?.message])]));
+ assert.equal(result.activation,'published');
+ assert.deepEqual(result.results.map(item=>item.status),['installed','installed','installed']);
+ assert.deepEqual(currentInstallState(ctx),{mode:'composite',platforms:all,anchor:'claude'});
+ const activeConfigPath=path.join(homeOf(ctx.userHome,'claude'),'arc-role-platform-routing.json');
+ for(const id of all)assert.equal(JSON.parse(fs.readFileSync(path.join(homeOf(ctx.userHome,id),'arc-role-platform-routing.prepared.json'),'utf8')).activeConfigPath,activeConfigPath,id);
+ assert.deepEqual(fs.readdirSync(path.join(homeOf(ctx.userHome,'gemini'),'skills/arc/runtime')),['cli.mjs']);
+ const ready=readRuntimeCore(ctx.userHome);assert.equal(ready.state,'ready');
+ assert.equal(ready.manifest.packageVersion,JSON.parse(fs.readFileSync(path.join(ctx.packageRoot,'package.json'),'utf8')).version);
+});
