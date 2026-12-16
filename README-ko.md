@@ -58,7 +58,7 @@ ARC는 로컬 [MCP 서버](#arc-mcp)도 설치합니다. 플랫폼 홈 요구 �
 
 ### ARC MCP
 
-Orchestrator는 주로 로컬 ARC MCP 서버를 통해 ARC를 호출하며, MCP가 꺼져 있거나 연결할 수 없을 때 또는 디스패치 결과를 오래 기다려야 할 때는 CLI를 사용합니다. 서버는 `127.0.0.1`에서만 연결을 받고 호스트 CLI 샌드박스 밖에서 사용자 권한으로 실행되며, ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. `arc` → MCP에서 상태를 확인하거나 켜고 끌 수 있습니다. [실행 지원](docs/harness-operation-ko.md#실행-지원)을 참고하세요.
+Orchestrator는 주로 로컬 ARC MCP 서버를 통해 ARC를 호출하며, MCP가 꺼져 있거나 연결할 수 없을 때, 또는 디스패치 결과를 플랫폼의 observe 대기 한도보다 오래 기다려야 할 때는 CLI를 사용합니다. 한도는 `arc_system_status`로 확인합니다. 서버는 `127.0.0.1`에서만 연결을 받고 호스트 CLI 샌드박스 밖에서 사용자 권한으로 실행되며, ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. `arc` → MCP에서 상태를 확인하거나 켜고 끌 수 있습니다. [실행 지원](docs/harness-operation-ko.md#실행-지원)을 참고하세요. 서버는 관리 도구 4개(`arc_system_status`, `arc_watch_events`, `arc_configure_preview`, `arc_configure_apply`)도 제공합니다. [관리 및 관찰 도구](docs/harness-operation-ko.md#관리-및-관찰-도구)를 참고하세요.
 
 ![Orchestrator가 로컬 ARC MCP 서버를 호출하면 서버가 호스트 샌드박스 밖에서 ARC 런타임 명령을 실행합니다. MCP를 쓸 수 없거나 디스패치 결과를 오래 기다려야 할 때는 CLI를 사용합니다.](docs/images/mcp-call-path.svg)
 

@@ -58,7 +58,7 @@ Choose the first level whose conditions all hold. When no level's conditions all
 
 ### ARC MCP
 
-The Orchestrator calls ARC mainly through the local ARC MCP server and uses the CLI when MCP is off or unreachable, or for long waits on dispatch results. The server accepts connections only on `127.0.0.1` and runs outside the host CLI sandbox with your user permissions; turning ARC MCP on authorizes this. Use `arc` → MCP to check status or turn it on or off. See [execution support](docs/harness-operation.md#execution-support).
+The Orchestrator calls ARC mainly through the local ARC MCP server and uses the CLI when MCP is off or unreachable, or when it waits on a dispatch result longer than the platform's observe wait limit. `arc_system_status` shows that limit. The server accepts connections only on `127.0.0.1` and runs outside the host CLI sandbox with your user permissions; turning ARC MCP on authorizes this. Use `arc` → MCP to check status or turn it on or off. See [execution support](docs/harness-operation.md#execution-support). The server also offers four management tools: `arc_system_status`, `arc_watch_events`, `arc_configure_preview` and `arc_configure_apply`; see [management and observation tools](docs/harness-operation.md#management-and-observation-tools).
 
 ![The Orchestrator calls the local ARC MCP server, which runs ARC runtime commands outside the host sandbox. It uses the CLI when MCP is unavailable or for long waits on dispatch results.](docs/images/mcp-call-path.svg)
 

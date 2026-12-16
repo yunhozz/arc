@@ -612,11 +612,11 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 - 잔여 위험 문단: 코어 교체 창과 lease 경합 창(§5.3), `packageRoot` 소실(§5.4)
 - T1에서 정한 실제 한도값은 문서에 숫자로 쓰지 않습니다. `arc_system_status`로 확인하도록 안내합니다(PJ20).
 
-- [ ] **Step 1: 실패 테스트 작성.** `rule-pins.json`에 새 규칙 문장 pin을 더하고, `:10196`의 `ARC_RUNTIME_ENTRY` 안내 문장, `:14916`의 표 참조 문장 등 바뀌는 pin을 고칩니다.
-- [ ] **Step 2: 실패 확인.** `node --test tests/node/rule-pins.test.mjs tests/node/composite-instructions.test.mjs`
-- [ ] **Step 3: 문서 수정.** 위 고정값을 반영합니다.
-- [ ] **Step 4: 생성물.** `node scripts/update-role-policy.mjs --check`가 실패하면 `node scripts/update-role-policy.mjs`를 실행합니다. 그다음 `node scripts/update-manifest.mjs`를 실행합니다.
-- [ ] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
+- [x] **Step 1: 실패 테스트 작성.** `rule-pins.json`에 새 규칙 문장 pin을 더하고, `:10196`의 `ARC_RUNTIME_ENTRY` 안내 문장, `:14916`의 표 참조 문장 등 바뀌는 pin을 고칩니다.
+- [x] **Step 2: 실패 확인.** `node --test tests/node/rule-pins.test.mjs tests/node/composite-instructions.test.mjs`
+- [x] **Step 3: 문서 수정.** 위 고정값을 반영합니다.
+- [x] **Step 4: 생성물.** `node scripts/update-role-policy.mjs --check`가 실패하면 `node scripts/update-role-policy.mjs`를 실행합니다. 그다음 `node scripts/update-manifest.mjs`를 실행합니다.
+- [x] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
 
 **수용 기준:** AC-19, AC-20
 
@@ -635,6 +635,13 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 **Tester:** 필요합니다(task mode). 테스트가 데이터로 읽는 문서와 골든 파일을 바꾸므로 낮은 위험으로 볼 수 없습니다.
 
 **보류:** 없습니다.
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- Implementer는 문서를 고치기 전에 pin을 바꿔 `rule-pins` 실패(RP-711)를 확인함(TDD 순서 준수). `update-role-policy --check`는 처음부터 통과해 `role-policy.json`은 바뀌지 않음
+- 구현 결정: `composite-instructions`가 Composite 절의 planning 링크를 요구하므로 RP-711은 기존 링크를 두고 정의 절 링크를 덧붙임. 관리 도구 오류(`management_unavailable`, `management_threw`, `runtime_version_mismatch`)는 CLI 재시도 대신 사용자에게 `arc`/`arc watch` 실행을 안내
+- Orchestrator가 `runtime_version_mismatch` 조건(`src/mcp/tools.mts:340-344`)과 `packageRoot` 재기록(`lib/management/mcp.mjs:219,257,327`)을 문서와 대조함
+- Tester(854e5751): 134개 통과, 두 check 통과, 기준 모두 proven, 발견 없음, 문서 추가 줄에 실제 한도 숫자 없음. Orchestrator 재실행 134개 통과, 문서 소비자 넓은 회귀 437개 실패 0
+- 남은 위험: `README-ko.md`의 앵커 `#관리-및-관찰-도구`는 GitHub 렌더링 규칙 추정값
 
 ---
 

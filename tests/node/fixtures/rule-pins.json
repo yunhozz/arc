@@ -10193,10 +10193,11 @@
         "gemini",
         "grok"
       ],
-      "text": "On the CLI path, invoke `$ARC_RUNTIME_ENTRY` as described in [planning](planning.md#approved-cooperative-execution-path-within-the-repository): `node \"$ARC_RUNTIME_ENTRY\" <command> --cwd <absolute worktree> --workflow <workflow ID> --input -`, with one JSON object on stdin.",
+      "text": "On the CLI path, invoke `$ARC_RUNTIME_ENTRY` (defined under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path)) as described in [planning](planning.md#approved-cooperative-execution-path-within-the-repository): `node \"$ARC_RUNTIME_ENTRY\" <command> --cwd <absolute worktree> --workflow <workflow ID> --input -`, with one JSON object on stdin.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
-        "tests/node/composite-instructions.test.mjs:116"
+        "tests/node/composite-instructions.test.mjs:116",
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
       ]
     },
     {
@@ -15366,6 +15367,156 @@
       "text": "So for such a bridge the brief lists each command on its own without an appended status `echo` or inline `node -e` code, and tells Tester to read a variable such as `ARC_SCRATCH_DIR` with `printenv` and write its literal value into an environment assignment (its approval was not measured); a refusal of the command as written is still reported, not worked around.",
       "origin": [
         "docs/superpowers/specs/2026-12-15-claude-bridge-access-check-design.md (3)"
+      ]
+    },
+    {
+      "id": "RP-1058",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For `observe`, use MCP when `waitMs` is at most the platform's `observeWaitLimitMs` and the CLI when it is greater. Read the limit from `arc_system_status` or from `limitMs` in the rejection result.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1059",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The MCP server errors are `platform_not_configured`, `runtime_unavailable`, `runtime_version_mismatch`, `runtime_output_invalid`, `runtime_threw`, and `server_disabled`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1060",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`ARC_RUNTIME_ENTRY` is `<platform home>/skills/arc/runtime/cli.mjs`, the generated entry file that loads the shared runtime core in `~/.arc/runtime`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1061",
+      "category": "approval",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Call `arc_configure_apply` only when the user explicitly asks for the change and after you have checked the preview from `arc_configure_preview`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1062",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If a timeout or disconnect occurs, do not resend `arc_configure_apply`; check `management.lock` in `arc_system_status` and the installation state, then follow Stop-and-inspect.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1063",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "These tools have no CLI fallback: when one fails, ask the user to run `arc` (Status or Configure) or `arc watch` directly.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1064",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "These tools are not available on Grok.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1065",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Replacing the runtime core takes two directory renames, and between them `~/.arc/runtime` is briefly absent; a CLI started in that window fails with `ERR_MODULE_NOT_FOUND`, so follow Stop-and-inspect.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1066",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A dispatch that starts right after the lease check can still race with a core replacement, because the role-routing lock is not held.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
+      ]
+    },
+    {
+      "id": "RP-1067",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "If the `packageRoot` recorded in `~/.arc/mcp/config.json` is missing or has been deleted (for example an npx cache), the four management tools return `management_unavailable`; the runtime tools use only the shared core and are not affected.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
       ]
     }
   ]
