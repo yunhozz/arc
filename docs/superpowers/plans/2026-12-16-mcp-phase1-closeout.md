@@ -137,18 +137,18 @@
 
 **단계**
 
-- [ ] **1. 격리 환경 준비 코드 작성**
+- [x] **1. 격리 환경 준비 코드 작성**
   - 임시 HOME에 코어를 게시합니다(`mcp-management.test.mjs:41`의 `publishCore` 방식). `renderRuntimeEntry(HOME)`을 `HOME/.claude/skills/arc/runtime/cli.mjs`에 씁니다.
   - 임시 `bin`에 호출을 기록하는 가짜 `launchctl`·`systemctl`과 가짜 `claude`·`codex`·`gemini`·`grok`을 둡니다.
   - 자식 환경은 `HOME`, `TMPDIR`, `PATH=<임시 bin>:/usr/bin:/bin`, `ARC_MCP_SYSTEM=off`뿐입니다. `process.env`를 펼치지 않습니다.
   - `writeMcpConfig`와 `writeToken(createToken())`을 씁니다. config는 `schema:1`, `enabled:true`, `packageVersion`=저장소 버전, `packageRoot`=저장소 루트, `homes.claude`=임시 claude 홈, `env`=같은 임시 경로입니다.
-- [ ] **2. 시작과 정리 코드 작성**
+- [x] **2. 시작과 정리 코드 작성**
   - 127.0.0.1의 빈 포트를 받아 config에 씁니다. 51790–51799가 나오면 다시 받습니다.
   - `process.execPath <저장소>/lib/mcp/server.mjs`를 띄웁니다.
   - 토큰을 넣은 `/arc/status`의 `server.pid`가 자식 pid와 같을 때만 준비 완료입니다. 제한은 30초이고 상태를 반복 확인합니다.
   - 자식이 준비 전에 종료되면 새 포트로 다시 시도합니다. 최대 3회이고, 모두 실패하면 서버 로그를 담아 실패합니다.
   - `t.after` 하나에서 SIGTERM → 5초 → SIGKILL → 종료 확인 → 임시 폴더 삭제 순으로 처리합니다. 자식을 띄우기 전에 등록합니다.
-- [ ] **3. 호출과 단언 작성.** 순서를 지킵니다. 4번 호출이 코어를 불러와야 5번의 hash가 채워집니다.
+- [x] **3. 호출과 단언 작성.** 순서를 지킵니다. 4번 호출이 코어를 불러와야 5번의 hash가 채워집니다.
 
 | 순서 | 호출 | 단언 |
 |---|---|---|
@@ -159,11 +159,11 @@
 | 5 | `arc_system_status` 재호출 | `loadedRuntimeHash`가 게시한 코어의 `runtimeHash`와 같음 |
 
   - HTTP 요청 형식은 `mcp-management.test.mjs:518-523`, `arc_status`와 `arc_observe`의 인자는 `mcp-tools.test.mjs`(207행 부근)의 기존 호출을 따릅니다. CLI 인자는 `lib/mcp/tools.mjs`가 같은 입력을 변환한 결과와 맞춥니다.
-- [ ] **4. 종료 단언 작성.** SIGTERM 뒤 종료 코드 0, 로그에 `stopped`, 자식 pid가 더 이상 없음, 가짜 서비스 명령의 호출 기록 없음
-- [ ] **5. 유효성 확인.** 아래 값을 하나씩 바꿔 실패를 확인하고 되돌립니다. 실패한 실행 뒤에도 자식 프로세스와 임시 폴더가 남지 않는지 함께 봅니다.
+- [x] **4. 종료 단언 작성.** SIGTERM 뒤 종료 코드 0, 로그에 `stopped`, 자식 pid가 더 이상 없음, 가짜 서비스 명령의 호출 기록 없음
+- [x] **5. 유효성 확인.** 아래 값을 하나씩 바꿔 실패를 확인하고 되돌립니다. 실패한 실행 뒤에도 자식 프로세스와 임시 폴더가 남지 않는지 함께 봅니다.
   - AC-9: `limitMs` 기대값에 1을 더함
   - AC-10: 종료 코드 기대값 0 → 1
-- [ ] **6. 필수 검사 실행**
+- [x] **6. 필수 검사 실행**
 
 | 명령 | 이유 |
 |---|---|
@@ -184,6 +184,10 @@
 - `arc_status`와 CLI의 JSON이 다르면 비교 필드를 줄이지 말고 설계 8절대로 보고합니다.
 
 **제안 커밋:** `test(mcp): 실제 서버 프로세스 HTTP 검사 추가`
+
+**진행 기록(2026-12-16):** 독립 Tester가 AC-9와 AC-10을 확인했습니다. 단독 5회(각 7개)와 병렬 1회(63개)가 모두 통과했습니다.
+
+**명령 보충:** `mcp-lifecycle.test.mjs`를 실행하는 명령에는 `ARC_MCP_SYSTEM=off`가 필요합니다. 이 파일의 테스트 하나가 이 값을 직접 확인하며, `run-suites.mjs`도 같은 값을 넣습니다. 위 병렬 명령과 5절의 `mcp-lifecycle` 명령에 적용합니다.
 
 ## 5. T1: 잠금 계약과 표시
 
