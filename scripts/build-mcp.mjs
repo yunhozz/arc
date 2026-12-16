@@ -50,13 +50,19 @@ function checkOutputs(expected, actual) {
   }
 }
 
-function runtimeNames(root) {
-  return fs.readdirSync(path.join(root, 'src/runtime'), {withFileTypes: true})
-    .filter(entry => !entry.isDirectory() && entry.name.endsWith('.mts'))
-    .map(entry => entry.name.replace(/\.mts$/, '.mjs')).sort();
+// Paths relative to directory, with '/' separators, including subdirectories.
+function nestedFiles(directory, extension) {
+  return fs.readdirSync(directory, {recursive: true, withFileTypes: true})
+    .filter(entry => !entry.isDirectory() && entry.name.endsWith(extension))
+    .map(entry => path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .sort();
 }
 
-// Only outputs that have a src/runtime/*.mts source are generated; other lib/runtime modules stay hand-written JS.
+function runtimeNames(root) {
+  return nestedFiles(path.join(root, 'src/runtime'), '.mts').map(name => name.replace(/\.mts$/, '.mjs'));
+}
+
+// Only outputs that have a src/runtime source are generated; other lib/runtime modules are still hand-written JS.
 function checkRuntimeOutputs(root, generated) {
   for (const name of runtimeNames(root)) {
     const target = path.join(root, 'lib/runtime', name);
@@ -68,7 +74,11 @@ function checkRuntimeOutputs(root, generated) {
 }
 
 function copyOutputs(generated, names, outDir) {
-  for (const name of names) fs.copyFileSync(path.join(generated, name), path.join(outDir, name));
+  for (const name of names) {
+    const target = path.join(outDir, name);
+    fs.mkdirSync(path.dirname(target), {recursive: true});
+    fs.copyFileSync(path.join(generated, name), target);
+  }
 }
 
 try {
