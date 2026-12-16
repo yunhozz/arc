@@ -3,6 +3,7 @@
 - 문서: `docs/superpowers/specs/2026-12-16-mcp-phase2-design.md`
 - 날짜: 2026-12-16
 - 상태: 초안, 사용자 승인 전
+- 재개 기록(2026-12-17): plan 1의 T5부터 다른 PC에서 이어 하기 위해 이 spec과 plan을 다시 승인받았습니다. 내용, 범위, 기준은 바꾸지 않았습니다.
 - 난이도와 위험: Architectural(A1, A2), 위험 높음
 - 실행 대상: 새 브랜치 `feat/runtime-mcp-phase2`. 1단계 마무리 커밋이 끝난 `feat/runtime-mcp-core`의 HEAD에서 만듭니다. 기준 커밋은 `ffecf427`입니다.
 - 관련 문서
