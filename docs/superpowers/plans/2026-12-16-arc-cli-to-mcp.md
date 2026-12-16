@@ -484,7 +484,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - 100,000자 초과 절단과 `cursor` 계산은 §5.6을 따릅니다.
   - 입력 검증: `tail`이 0..200 정수가 아니거나, `since`가 ISO 8601이 아니거나, 알 수 없는 키가 있으면 `exitCode 2`, `reasonCode:'invalid_request'`로 거부합니다(OJ6).
 
-- [ ] **Step 1: 실패 테스트 작성**
+- [x] **Step 1: 실패 테스트 작성**
   - `mcp-management.test.mjs`
     - `arc_system_status result matches the §5.6 schema`(AC-10): 키 집합, 타입, `exitCode 0`, `observeWaitLimitMs`가 `OBSERVE_WAIT_LIMIT_MS`와 같음
     - `runtimeCore mismatch when loaded hash differs`
@@ -500,10 +500,10 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
     - `invalid tail, since, key or platform returns invalid_request`(OJ6)
   - `watch-import-graph.test.mjs` 새 테스트: `snapshot.mjs` import 그래프에 `watch/menu.mjs`, `watch/worktree-menu.mjs`, `tui/`가 없고, 기존 forbidden(`management|installer|safe-fs`)도 없습니다.
   - `role-bridge-args.test.mjs`는 변경 없이 통과합니다(AC-18). 새 도구도 같은 서버 `arc`에 있으므로 격리가 그대로입니다.
-- [ ] **Step 2: 실패 확인.** 관련 테스트를 실행합니다.
-- [ ] **Step 3: 구현.** 위 Interfaces대로 구현합니다.
-- [ ] **Step 4: 생성물.** `node scripts/build-mcp.mjs` → `node scripts/update-manifest.mjs`
-- [ ] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
+- [x] **Step 2: 실패 확인.** 관련 테스트를 실행합니다.
+- [x] **Step 3: 구현.** 위 Interfaces대로 구현합니다.
+- [x] **Step 4: 생성물.** `node scripts/build-mcp.mjs` → `node scripts/update-manifest.mjs`
+- [x] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
 
 **수용 기준:** AC-10, AC-11, AC-18
 
@@ -519,6 +519,18 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 **Tester:** 필요합니다(task mode).
 
 **보류:** 없습니다.
+
+**v5 수정 (2026-12-16 승인)**
+- 테스트 수정 범위 추가: `tests/node/mcp-auth.test.mjs`. `T-3: the same-port gate authenticates every HTTP path before fastmcp`가 `tools/list` 길이를 16으로 단언하는데, 관리 도구가 서버에 등록되면 늘어납니다. 단언을 `TOOLS.length + MANAGEMENT_TOOLS.length`로 바꿔 T7에서 도구가 더해져도 다시 고치지 않게 합니다. 다른 단언은 바꾸지 않습니다.
+- 필수 검사에 `mcp-auth`를 더합니다.
+- 사용자 결정: `arc_watch_events`의 `events`는 `arc watch --json` 출력에서 header만 뺀 그대로입니다. 마지막 `{kind:'notice', startup:'live'}` 안내 이벤트도 포함하며, 그 결과 `cursor`는 그 안내의 `ts`(호출 시각)가 됩니다(AC-11 문구 유지).
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- 첫 Implementer는 테스트를 먼저 쓰고 구현 전에 17개 실패를 확인함(TDD 순서 준수). 관리 도구 등록으로 `mcp-auth` T-3 도구 수 단언이 깨져 plan v5로 계산식 단언을 추가했고, 새 Implementer가 그 한 줄만 고침
+- 구현 결정: `systemStatus`·`watchEvents`는 `{exitCode, result}`를 돌려주고 핸들러가 `cliResult`로 감쌈. 테스트용 `userHome` 인자 추가. `MANAGEMENT_TOOLS`에는 이번 task의 읽기 전용 2개만 두고 configure 2개는 T7이 추가. `arc_watch_events`의 `input` 스키마는 느슨하게 두고 검증은 `snapshot.mjs`에서 해 `invalid_request`를 돌려줌
+- 첫 Tester(ae712c80)는 실패 없이 AC-11(도구 응답 비교)을 unverified로 판정. 같은 Implementer가 실제 핸들러 응답을 `followWatch --json`과 비교하는 테스트를 추가(`observedAt`과 live 안내 `ts`만 정규화)
+- 재검증 Tester(308afeca): 214개 통과, 새 테스트 3회 반복 통과, 기준 모두 proven, 발견 없음. Orchestrator 재실행 214개 통과, MCP 넓은 회귀 122개 실패 0
+- 남은 위험: 새 AC-11 테스트는 실제 시계 기준 fixture라 자정 직전 실행 시 드물게 불안정할 수 있음(5회+3회 반복 통과)
 
 ---
 
@@ -708,3 +720,4 @@ Planner가 보고한 OD-1(업그레이드 교착)은 OJ4로, OD-2(`unchanged` �
 | v2 | 2026-12-16 10:40 KST | contract | T3 | 테스트 수정 범위와 필수 검사 확대, T1 회귀 수정 포함, Gemini 미확인 허용 |
 | v3 | 2026-12-16 12:24 KST | contract | T4 | T4 수정 범위에 `mcp-activity.test.mjs` fixture 추가(§5.5 검사 순서에 맞춤) |
 | v4 | 2026-12-16 12:50 KST | contract | T5 | T5 수정 범위에 `install`·`upgrade-cli` fixture 추가, AC-13 run 0회 기준 명확화, `token_missing` 사유 |
+| v5 | 2026-12-16 13:20 KST | contract | T6 | T6 수정 범위에 `mcp-auth` 도구 수 단언 추가(계산식), watch live 안내 포함 결정 기록 |

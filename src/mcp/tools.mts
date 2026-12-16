@@ -35,8 +35,8 @@ interface RuntimeModule {
 }
 
 type RuntimeLoader = (() => RuntimeModule | Promise<RuntimeModule>) & {loadedRuntimeHash?: () => string | null};
-type ServerError = 'server_disabled' | 'platform_not_configured' | 'runtime_unavailable'
-  | 'runtime_version_mismatch' | 'runtime_threw' | 'runtime_output_invalid';
+export type ServerError = 'server_disabled' | 'platform_not_configured' | 'runtime_unavailable'
+  | 'runtime_version_mismatch' | 'runtime_threw' | 'runtime_output_invalid' | 'management_unavailable' | 'management_threw';
 
 export interface CoreManifest {
   schema: 1;
@@ -48,7 +48,7 @@ export interface CoreManifest {
 export type RuntimeCoreState = {state: 'ready'; manifest: CoreManifest} | {state: 'missing' | 'invalid'; manifest: null};
 type DenyReason = 'mcp_long_wait_unsupported' | 'mcp_cli_only_command';
 
-interface ResponseMeta {
+export interface ResponseMeta {
   exitCode: number | null;
   serverError: ServerError | null;
 }
@@ -238,7 +238,7 @@ export function createRuntimeLoader(
   return Object.assign(load, {loadedRuntimeHash: () => loadedHash});
 }
 
-function toolResponse(payload: object, {exitCode = null, serverError = null}: Partial<ResponseMeta>) {
+export function toolResponse(payload: object, {exitCode = null, serverError = null}: Partial<ResponseMeta>) {
   return {
     content: [{type: 'text' as const, text: JSON.stringify(payload)}],
     isError: serverError !== null,
@@ -246,11 +246,11 @@ function toolResponse(payload: object, {exitCode = null, serverError = null}: Pa
   };
 }
 
-function serverFailure(code: ServerError, message: string) {
+export function serverFailure(code: ServerError, message: string) {
   return toolResponse({serverError: {code, message}}, {serverError: code});
 }
 
-function cliResult(exitCode: number, result: unknown) {
+export function cliResult(exitCode: number, result: unknown) {
   return toolResponse({exitCode, result}, {exitCode});
 }
 
@@ -258,7 +258,7 @@ function deny(params: ToolParams, reasonCode: DenyReason, message: string, extra
   return cliResult(2, {workflowId: params.workflow ?? null, decision: 'deny', reasonCode, message, ...extra});
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
