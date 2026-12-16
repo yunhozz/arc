@@ -487,3 +487,24 @@ test('runtime loader shares concurrent imports per home and keeps homes separate
   assert.notEqual(first, other);
   assert.equal(importModule.mock.callCount(), 2);
 });
+
+test('TOOLS command set equals runtime command set', async () => {
+  const source = await fs.readFile(new URL('../../src/runtime/command.mts', import.meta.url), 'utf8');
+  const list = name => {
+    const match = source.match(new RegExp(`const ${name} = \\[([^\\]]*)\\] as const`));
+    assert.ok(match, `${name} not found`);
+    return [...match[1].matchAll(/'([^']+)'/g)].map(item => item[1]);
+  };
+  const expected = new Set([
+    ...list('COOPERATIVE_COMMANDS'), ...list('ROUTING_COMMANDS'),
+    ...list('HANDOFF_RECORD_COMMANDS').map(name => `handoff-record ${name}`),
+  ]);
+  const actual = new Set(TOOLS.map(tool => tool.args.join(' ')));
+  assert.deepEqual(actual, expected);
+  for (const args of TOOLS.map(tool => tool.args)) {
+    const {result} = await direct(args, {input: '{}', env: {}});
+    const message = JSON.stringify(result);
+    assert.doesNotMatch(message, /Expected workflow command/);
+    assert.doesNotMatch(message, /Expected handoff-record write/);
+  }
+});

@@ -134,7 +134,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - 출력 문구 `mcp build: verified|generated`는 그대로입니다.
   - `tsconfig.runtime.json`이 없으면 빌드가 실패합니다(PJ5).
 
-- [ ] **Step 1: 실패 테스트 작성**
+- [x] **Step 1: 실패 테스트 작성**
   - `mcp-build.test.mjs`
     - fixture(`:21-40`)에 `tsconfig.runtime.json`, `src/runtime/entry.mts`(`import {neighbor} from './neighbor.mjs'`), `lib/runtime/neighbor.mjs`, `lib/runtime/entry.mjs`를 더합니다.
     - 새 테스트 `runtime check detects edited lib/runtime output`: 생성물이 다르면 `/entry\.mjs.*differs/`
@@ -146,16 +146,16 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - `mcp-tools.test.mjs` 새 테스트 `TOOLS command set equals runtime command set`(AJ20)
     - `src/runtime/command.mts`에서 세 상수 배열을 정규식으로 추출해 `{...COOPERATIVE, ...ROUTING, 'handoff-record write', 'handoff-record save-revision'}`를 만들고, `new Set(TOOLS.map(t=>t.args.join(' ')))`와 같은지 단언합니다.
     - 각 명령을 `runWorkflowCommand`에 옵션 없이 넣었을 때 출력에 `Expected workflow command`·`Expected handoff-record write`가 없어야 합니다.
-- [ ] **Step 2: 실패 확인.** `node --test tests/node/mcp-build.test.mjs tests/node/runtime-cli.test.mjs tests/node/mcp-tools.test.mjs`. Expected: 새 테스트 FAIL
-- [ ] **Step 3: 구현.**
+- [x] **Step 2: 실패 확인.** `node --test tests/node/mcp-build.test.mjs tests/node/runtime-cli.test.mjs tests/node/mcp-tools.test.mjs`. Expected: 새 테스트 FAIL
+- [x] **Step 3: 구현.**
   - `.mts` 원본은 지금 JS와 의미를 1:1로 옮깁니다. 중간의 `import`(`command.mjs:80`)는 상단으로 옮겨도 됩니다. 메시지 문자열 바이트는 바꾸지 않습니다.
   - `build-mcp.mjs`를 확장합니다.
-- [ ] **Step 4: 보류 조건 확인.** 생성된 `lib/runtime/command.mjs`·`cli.mjs`의 import 지정자가 `./bootstrap.mjs`, `./command.mjs` 같은 상대 형식이 아니거나, 생성물을 다른 경로에 두어야 하면 즉시 멈추고 Orchestrator에 보고합니다(§12 보류 조건).
-- [ ] **Step 5: 생성물.**
+- [x] **Step 4: 보류 조건 확인.** 생성된 `lib/runtime/command.mjs`·`cli.mjs`의 import 지정자가 `./bootstrap.mjs`, `./command.mjs` 같은 상대 형식이 아니거나, 생성물을 다른 경로에 두어야 하면 즉시 멈추고 Orchestrator에 보고합니다(§12 보류 조건).
+- [x] **Step 5: 생성물.**
   - `node scripts/build-mcp.mjs` → `node scripts/update-runtime-assets.mjs` → `node scripts/update-manifest.mjs`
   - `node tests/node/fixtures/installed-layout.mjs --diff`의 차이가 `skills/arc/runtime/cli.mjs`·`command.mjs` 해시뿐인지 확인한 뒤 `--write`를 실행합니다.
   - `tests/node/runtime-versions.test.mjs:11`의 `baselineHash`를 새 `cooperativeVersions().runtimeHash`로 갱신합니다.
-- [ ] **Step 6: 통과 확인.** 필수 검사를 모두 실행합니다.
+- [x] **Step 6: 통과 확인.** 필수 검사를 모두 실행합니다.
 
 **수용 기준:** AC-16, AC-2(기존 `runtime-cli`·`runtime-installed-entry` 통과), AC-17 중 명령 집합 부분, AC-18(§9 가드 바이트), AC-20(이 task의 생성물)
 
@@ -175,6 +175,8 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 **Tester:** 필요합니다(task mode). 이 task는 빌드 설정을 바꾸므로 위험이 높습니다.
 
 **보류:** rootDirs 빌드가 생성물 위치나 import 지정자를 바꾸면 이 task를 멈춥니다(§12). TS 7.0.2에서 `rootDirs`·`allowJs`가 다르게 동작하면 Step 2-4에서 드러납니다.
+
+**진행 기록 (2026-12-16):** 완료. 필수 검사 66개 테스트와 세 `--check`가 통과했습니다. Tester가 옛 구현과 입력 84건, handoff-record 성공 경로 2건의 출력 바이트와 종료 코드가 같고 컴파일 실패 시 두 출력이 보존됨을 확인해 모든 기준을 proven으로 판정했습니다. `baselineHash`는 `sha256:da49c40f…62d2`입니다. 관찰: `tsconfig.runtime.json`에 `rootDir`가 없어, `src/runtime`이 `lib/runtime`의 JS를 하나도 import하지 않게 되면 TS5011로 빌드가 멈춥니다. 이번 단계에는 해당하지 않으며 이후 TS 이전 단계에서 다룹니다.
 
 ---
 

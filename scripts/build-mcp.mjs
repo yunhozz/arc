@@ -19,10 +19,10 @@ function verifyVersions(root) {
   }
 }
 
-function compile(root, outDir) {
+function compile(root, outDir, project) {
   const result = spawnSync(process.execPath, [
     path.join(root, 'node_modules/typescript/bin/tsc'),
-    '--project', 'tsconfig.mcp.json', '--outDir', outDir, '--noEmitOnError', '--pretty', 'false',
+    '--project', project, '--outDir', outDir, '--noEmitOnError', '--pretty', 'false',
   ], {cwd: root, encoding: 'utf8'});
   if (result.error) throw result.error;
   if (result.status !== 0) {
@@ -50,21 +50,47 @@ function checkOutputs(expected, actual) {
   }
 }
 
+function runtimeNames(root) {
+  return fs.readdirSync(path.join(root, 'src/runtime'), {withFileTypes: true})
+    .filter(entry => !entry.isDirectory() && entry.name.endsWith('.mts'))
+    .map(entry => entry.name.replace(/\.mts$/, '.mjs')).sort();
+}
+
+// Only outputs that have a src/runtime/*.mts source are generated; other lib/runtime modules stay hand-written JS.
+function checkRuntimeOutputs(root, generated) {
+  for (const name of runtimeNames(root)) {
+    const target = path.join(root, 'lib/runtime', name);
+    const output = fs.readFileSync(path.join(generated, 'src/runtime', name));
+    if (!fs.existsSync(target) || !output.equals(fs.readFileSync(target))) {
+      throw new Error(`lib/runtime/${name} differs from the generated file`);
+    }
+  }
+}
+
+function copyOutputs(generated, names, outDir) {
+  for (const name of names) fs.copyFileSync(path.join(generated, name), path.join(outDir, name));
+}
+
 try {
   const {values} = parseArgs({options: {root: {type: 'string'}, check: {type: 'boolean'}}});
   const root = values.root === undefined ? fileURLToPath(new URL('../', import.meta.url)) : path.resolve(values.root);
   const outDir = path.join(root, 'lib/mcp');
   verifyVersions(root);
-  if (values.check) {
-    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-build-'));
-    try {
-      compile(root, temporary);
-      checkOutputs(temporary, outDir);
-    } finally {
-      fs.rmSync(temporary, {recursive: true, force: true});
+  const mcpTemporary = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-build-'));
+  const runtimeTemporary = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-runtime-build-'));
+  try {
+    compile(root, mcpTemporary, 'tsconfig.mcp.json');
+    compile(root, runtimeTemporary, 'tsconfig.runtime.json');
+    if (values.check) {
+      checkOutputs(mcpTemporary, outDir);
+      checkRuntimeOutputs(root, runtimeTemporary);
+    } else {
+      copyOutputs(mcpTemporary, moduleNames(mcpTemporary), outDir);
+      copyOutputs(path.join(runtimeTemporary, 'src/runtime'), runtimeNames(root), path.join(root, 'lib/runtime'));
     }
-  } else {
-    compile(root, outDir);
+  } finally {
+    fs.rmSync(mcpTemporary, {recursive: true, force: true});
+    fs.rmSync(runtimeTemporary, {recursive: true, force: true});
   }
   console.log(`mcp build: ${values.check ? 'verified' : 'generated'}`);
 } catch (error) {

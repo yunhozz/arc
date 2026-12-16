@@ -107,3 +107,15 @@ test('workflow CLI refuses credential-bearing external approval before persisten
 });
 
 }
+
+test('generated entry export sets are unchanged', async () => {
+ for(const name of ['command','cli'])assert.deepEqual(Object.keys(await import(`../../lib/runtime/${name}.mjs`)).sort(),['runWorkflowCommand']);
+});
+
+test('bridge child guard message bytes are unchanged', async () => {
+ const {runWorkflowCommand} = await import('../../lib/runtime/command.mjs');
+ let out = '';
+ const code = await runWorkflowCommand(['routing-status'], {env: {ARC_BRIDGE_CHILD: '1'}, output: {write: chunk => { out += chunk; }}});
+ assert.equal(code, 2);
+ assert.equal(JSON.parse(out).message, 'Routing commands are not available inside a bridge child.');
+});

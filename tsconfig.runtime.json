@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2023",
+    "allowJs": true,
+    "checkJs": false,
+    "rootDirs": ["src/runtime", "lib/runtime"],
+    "types": ["node"],
+    "declaration": false,
+    "newLine": "lf"
+  },
+  "include": ["src/runtime/*.mts"]
+}
