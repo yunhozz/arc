@@ -330,7 +330,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - observe 한도와 cli-only deny는 지금처럼 `platform_not_configured` 뒤, 런타임 로드 전에 둡니다.
 - `server.mts`: `readConfig = () => { const current = readMcpConfig(userHome).config; return current ? {...start, enabled: current.enabled, homes: current.homes, env: current.env, packageRoot: current.packageRoot} : start; }`. 포트와 토큰은 시작 시 값을 씁니다.
 
-- [ ] **Step 1: 실패 테스트 작성** (`mcp-tools.test.mjs`)
+- [x] **Step 1: 실패 테스트 작성** (`mcp-tools.test.mjs`)
   - 기존 `runtime loader shares concurrent imports per home and keeps homes separate`(`:432`)를 `runtime loader imports the core cli once per process`로 바꿉니다. `importModule`이 받은 URL이 `pathToFileURL(<userHome>/.arc/runtime/cli.mjs)`이고 동시 호출에도 1회입니다.
   - `server never imports a home path`(AC-8): `importModule` 호출 인자에 `skills/arc/runtime`이 들어 있지 않습니다.
   - `core missing or invalid returns runtime_unavailable`, `core.json packageVersion or runtimeHash change returns runtime_version_mismatch`(AC-8): 로드 뒤 fixture `core.json`의 `runtimeHash`를 바꾸면 다음 호출이 mismatch입니다.
@@ -339,10 +339,10 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - `each tool matches direct CLI result with full status`(`:185`)와 `:49`·`:195`를 코어 fixture 기반으로 바꿉니다(AC-17 동등성). fixture는 T3의 `buildRuntimeCorePlan`과 `publishRuntimeCore`로 임시 `userHome`에 코어를 게시합니다.
   - `server core state agrees with installer readRuntimeCore`(PJ12 parity): 같은 fixture 5종(ready, missing, 해시 불일치, `files`에 없는 `.mjs`, 스키마 오류)에서 두 구현의 `state`가 같습니다.
   - `mcp-env.test.mjs`: `ENV_WHITELIST`가 변경 전 값 그대로이고, 다시 읽은 `env`가 화이트리스트 밖 키를 런타임 `io.env`에 넣지 않습니다.
-- [ ] **Step 2: 실패 확인.** `node --test tests/node/mcp-tools.test.mjs tests/node/mcp-env.test.mjs`
-- [ ] **Step 3: 구현.** 위 Interfaces대로 구현합니다.
-- [ ] **Step 4: 생성물.** `node scripts/build-mcp.mjs` → `node scripts/update-manifest.mjs`
-- [ ] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
+- [x] **Step 2: 실패 확인.** `node --test tests/node/mcp-tools.test.mjs tests/node/mcp-env.test.mjs`
+- [x] **Step 3: 구현.** 위 Interfaces대로 구현합니다.
+- [x] **Step 4: 생성물.** `node scripts/build-mcp.mjs` → `node scripts/update-manifest.mjs`
+- [x] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
 
 **수용 기준:** AC-8, AC-9(`mcp-tools` 부분), AC-17(동등성 유지)
 
@@ -358,6 +358,14 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 **Tester:** 필요합니다(task mode). 공용 인터페이스(`createRuntimeLoader`, `createToolHandler` 시그니처)를 바꾸기 때문입니다.
 
 **보류:** 없습니다.
+
+**v3 수정 (2026-12-16 승인)**
+- 테스트 수정 범위 추가: `tests/node/mcp-activity.test.mjs`. 이 테스트는 코어 없이 가짜 로더로 서버를 띄우므로, 새 검사 순서(§5.5)에서는 로더에 닿기 전에 `runtime_unavailable`로 끝납니다. fixture가 `startArcMcpServer`에 `readCore` 가짜(ready 상태)를 넘기도록만 고치고 단언은 바꾸지 않습니다.
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- 첫 Implementer 구현 뒤 `mcp-activity` 2개가 새 검사 순서 때문에 실패해 plan v3로 fixture 수정을 추가했고, 새 Implementer가 fixture만 고침
+- 필수 검사: Implementer·Orchestrator·Tester(dispatch 0488fac6) 모두 150개 통과, 생성물 검사 2종 통과. Tester 기준 판정 모두 proven, 발견 없음
+- 구현 결정: 서버 사본에 `lib/runtime`이 없어 `RUNTIME_CORE_MODULES`를 TS로 복제하고, parity 테스트가 `COOPERATIVE_RUNTIME_MODULES`와 같은지 단언. 다시 읽은 env에만 화이트리스트 필터 적용. 코어 상태는 호출마다 파일 해시까지 다시 확인(§5.5)
 
 ---
 
@@ -685,3 +693,4 @@ Planner가 보고한 OD-1(업그레이드 교착)은 OJ4로, OD-2(`unchanged` �
 |---|---|---|---|---|
 | v1 | 2026-12-16 09:47 이전(문서 커밋 직전) | initial | 전체 | 최초 승인 |
 | v2 | 2026-12-16 10:40 KST | contract | T3 | 테스트 수정 범위와 필수 검사 확대, T1 회귀 수정 포함, Gemini 미확인 허용 |
+| v3 | 2026-12-16 12:24 KST | contract | T4 | T4 수정 범위에 `mcp-activity.test.mjs` fixture 추가(§5.5 검사 순서에 맞춤) |

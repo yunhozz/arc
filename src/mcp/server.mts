@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {FastMCP, jsonSchemaAdapter} from '../../vendor/fastmcp/fastmcp.mjs';
 import {createActivity} from './activity.mjs';
 import type {ErrorKind} from './activity.mjs';
-import {PLATFORMS, mcpPaths, readMcpConfig, readToken} from './config.mjs';
+import {PLATFORMS, mcpPaths, pickEnv, readMcpConfig, readToken} from './config.mjs';
 import type {McpConfig} from './config.mjs';
 import {TOOLS, createRuntimeLoader, createToolHandler, toolInputSchema} from './tools.mjs';
 import type {ToolParams} from './tools.mjs';
@@ -29,6 +29,7 @@ interface ServerOptions {
   config: McpConfig;
   token: string;
   loadRuntime?: Parameters<typeof createToolHandler>[0]['loadRuntime'];
+  readCore?: Parameters<typeof createToolHandler>[0]['readCore'];
   now?: () => number;
   logFile?: string;
 }
@@ -146,7 +147,7 @@ async function startHttp(server: FastMCP, port: number, gate: (port: number, del
 }
 
 export async function startArcMcpServer({
-  userHome, config, token, loadRuntime = createRuntimeLoader(), now = Date.now,
+  userHome, config, token, loadRuntime = createRuntimeLoader({userHome}), readCore, now = Date.now,
   logFile = mcpPaths(userHome).logFile,
 }: ServerOptions) {
   const {port, packageVersion} = config;
@@ -159,7 +160,14 @@ export async function startArcMcpServer({
   const activity = createActivity({now});
   const responseContext = new AsyncLocalStorage<ServerResponse>();
   const log = (event: string) => writeLog(logFile, now, event);
-  const handleTool = createToolHandler({config, loadRuntime});
+  // Ports and token keep their start values; only enabled, homes, env and packageRoot follow the current config file.
+  const readConfig = () => {
+    const current = readMcpConfig(userHome).config;
+    return current
+      ? {...config, enabled: current.enabled, homes: current.homes, env: current.env && pickEnv(current.env), packageRoot: current.packageRoot}
+      : config;
+  };
+  const handleTool = createToolHandler({readConfig, loadRuntime, readCore, userHome});
   const server = new FastMCP({name: 'arc', version: packageVersion, logger: silentLogger});
   let boundPort = port;
   let authDenials = 0;

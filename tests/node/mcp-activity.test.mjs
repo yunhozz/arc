@@ -70,7 +70,8 @@ async function fixture(t, loadRuntime, configOverrides) {
     }
   });
   const config = {schema: 1, enabled: true, port: 0, packageVersion: '0.8.0', homes: {claude: userHome}, ...configOverrides};
-  server = await startArcMcpServer({userHome, config, token, loadRuntime, now: () => epoch, logFile});
+  const readCore = () => ({state: 'ready', manifest: {packageVersion: config.packageVersion}});
+  server = await startArcMcpServer({userHome, config, token, loadRuntime, readCore, now: () => epoch, logFile});
   const headers = {Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json'};
   const origin = 'http://127.0.0.1:' + server.port;
   return {
