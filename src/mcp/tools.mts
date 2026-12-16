@@ -47,6 +47,7 @@ interface ToolHandlerOptions {
   loadRuntime: RuntimeLoader;
   onCall?: ((event: ResponseMeta & {tool: string; platform: Platform}) => void) | null;
   cliOnly?: readonly string[];
+  observeWaitLimitMs?: Readonly<Record<Platform, number>>;
 }
 
 function defineTool(command: string,
@@ -61,6 +62,9 @@ function defineTool(command: string,
     ...(description === undefined ? {} : {description}),
   });
 }
+
+// Measured 2026-12-16: claude 2.1.348 ok<=55s first-fail=90s; codex 0.178.0 ok<=180s first-fail=300s; gemini 0.74.0 unmeasured (client rejected before any tool call: no longer supported for Gemini Code Assist for individuals) (0); grok unsupported (0).
+export const OBSERVE_WAIT_LIMIT_MS: Readonly<Record<Platform, number>> = Object.freeze({claude: 49000, codex: 162000, gemini: 0, grok: 0});
 
 export const TOOLS = Object.freeze([
   defineTool('init'),
@@ -146,8 +150,8 @@ function cliResult(exitCode: number, result: unknown) {
   return toolResponse({exitCode, result}, {exitCode});
 }
 
-function deny(params: ToolParams, reasonCode: DenyReason, message: string) {
-  return cliResult(2, {workflowId: params.workflow ?? null, decision: 'deny', reasonCode, message});
+function deny(params: ToolParams, reasonCode: DenyReason, message: string, extra: Record<string, unknown> = {}) {
+  return cliResult(2, {workflowId: params.workflow ?? null, decision: 'deny', reasonCode, message, ...extra});
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -206,7 +210,7 @@ export function summarizeStatus(result: unknown): unknown {
   return {...summary, view: 'summary', omitted: [...omitted].sort()};
 }
 
-export function createToolHandler({config, loadRuntime, onCall = null, cliOnly = CLI_ONLY_COMMANDS}: ToolHandlerOptions) {
+export function createToolHandler({config, loadRuntime, onCall = null, cliOnly = CLI_ONLY_COMMANDS, observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS}: ToolHandlerOptions) {
   async function execute(toolName: string, params: ToolParams) {
     if (config.enabled === false) return serverFailure('server_disabled', 'The ARC MCP server is disabled.');
     const home = config.homes?.[params.platform];
@@ -215,8 +219,9 @@ export function createToolHandler({config, loadRuntime, onCall = null, cliOnly =
     if (!tool) throw new RangeError(`Unknown ARC MCP tool: ${toolName}`);
 
     const waitMs = params.input?.waitMs;
-    if (toolName === 'arc_observe' && Number.isInteger(waitMs) && (waitMs as number) > 0) {
-      return deny(params, 'mcp_long_wait_unsupported', 'Use the CLI path for observe with waitMs > 0.');
+    const limitMs = observeWaitLimitMs[params.platform];
+    if (toolName === 'arc_observe' && Number.isInteger(waitMs) && (waitMs as number) > limitMs) {
+      return deny(params, 'mcp_long_wait_unsupported', `Use the CLI path for observe with waitMs > ${limitMs}.`, {limitMs});
     }
     if (cliOnly.includes(tool.args.join(' '))) {
       return deny(params, 'mcp_cli_only_command', 'Use the CLI path for this command.');

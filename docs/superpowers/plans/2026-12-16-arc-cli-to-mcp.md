@@ -69,16 +69,16 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 
 사용자 설정 파일(`~/.claude*`, `~/.codex/config.toml`, `~/.gemini/settings.json` 등)은 바꾸지 않습니다(AJ28). 승인이 없거나 일부만 있으면 해당 플랫폼은 0으로 두고 "미측정(승인 없음)"으로 기록합니다. 보류하지 않습니다(§12 첫 보류 조건).
 
-- [ ] **Step 1: 실패 테스트 작성** (`tests/node/mcp-tools.test.mjs`)
+- [x] **Step 1: 실패 테스트 작성** (`tests/node/mcp-tools.test.mjs`)
   - 기존 `observe waitMs>0 denied without runtime call`(`:343`)을 `observe waitMs above limit denied with limitMs`로 바꿉니다. 단언은 다음과 같습니다.
     - `observeWaitLimitMs:{claude:1000,...}`일 때 `waitMs:1001`이면 `exitCode 2`, `result.reasonCode==='mcp_long_wait_unsupported'`, `result.limitMs===1000`이고 `loadRuntime` 호출이 0회입니다.
     - `waitMs:1000`이면 런타임을 1회 호출합니다.
   - `unmeasured platform denies every positive waitMs`: 기본 한도(`OBSERVE_WAIT_LIMIT_MS`, 측정 전 0)에서 `waitMs:1`이 `limitMs:0`으로 거부됩니다. 측정 뒤에는 0인 플랫폼으로 단언합니다(grok).
   - `OBSERVE_WAIT_LIMIT_MS is frozen and grok is 0`: `Object.isFrozen`, 키 집합이 `PLATFORMS`와 같음, `grok===0`, 모든 값이 `0..590000` 범위의 정수이고 1000의 배수
   - `long observe does not block other calls`: 가짜 런타임의 `observe`가 200 ms 타이머를 await하는 동안 동시에 보낸 `arc_status`가 먼저 끝납니다(§6.2).
-- [ ] **Step 2: 실패 확인.** Run: `node --test tests/node/mcp-tools.test.mjs`. Expected: 위 4개 FAIL(`observeWaitLimitMs`, `OBSERVE_WAIT_LIMIT_MS` 미정의)
-- [ ] **Step 3: 구현.** `src/mcp/tools.mts`에 상수와 규칙을 넣습니다. 규칙은 `toolName==='arc_observe' && Number.isInteger(waitMs) && waitMs > limits[platform]`이면 deny입니다. `waitMs`가 0이거나 없으면 지금처럼 처리합니다.
-- [ ] **Step 4: 실측** (Implementer, 승인 범위 안에서)
+- [x] **Step 2: 실패 확인.** Run: `node --test tests/node/mcp-tools.test.mjs`. Expected: 위 4개 FAIL(`observeWaitLimitMs`, `OBSERVE_WAIT_LIMIT_MS` 미정의)
+- [x] **Step 3: 구현.** `src/mcp/tools.mts`에 상수와 규칙을 넣습니다. 규칙은 `toolName==='arc_observe' && Number.isInteger(waitMs) && waitMs > limits[platform]`이면 deny입니다. `waitMs`가 0이거나 없으면 지금처럼 처리합니다.
+- [x] **Step 4: 실측** (Implementer, 승인 범위 안에서)
   - 저장소 밖 임시 디렉터리에 `vendor/fastmcp`로 streamable HTTP MCP 서버를 둡니다. 도구는 `sleep(ms)` 하나입니다. ARC 등록과 같은 전송 방식을 써서 기본 timeout을 그대로 잽니다(NG4).
   - 연결 방법
     - Claude: `claude -p --mcp-config <tmp>.json --strict-mcp-config --allowedTools mcp__probe__sleep "<prompt>"`
@@ -87,12 +87,12 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - 단계: 15s, 30s, 55s, 90s, 180s, 300s, 590s. 단계마다 별도 foreground 명령으로 차례로 실행하고, 첫 실패에서 그 플랫폼의 측정을 멈춥니다.
   - 성공 판정: 도구 결과가 모델에 도착하고, 서버 로그에 요청 완료가 기록됩니다.
   - 실행 도구의 명령당 시간 한도가 단계 시간과 CLI 부가 시간보다 짧으면 그 단계는 "미확인(실행 환경 한도)"으로 기록하고 실패로 세지 않습니다. 공식에는 성공 단계만 씁니다(PJ4).
-- [ ] **Step 5: 상수와 주석 반영.**
+- [x] **Step 5: 상수와 주석 반영.**
   - 계산 예: 최대 성공 300s → 270000, 590s → 531000, 15s → 13000, 성공 없음 → 0
   - 주석 형식: `// Measured <YYYY-MM-DD>: claude <CLI version> ok<=<s>s first-fail=<s>s|none; codex …; gemini …; grok unsupported (0).` 미측정이나 미확인 사유도 같은 줄에 적습니다.
   - Step 1의 `unmeasured` 테스트를 실제 0인 플랫폼으로 맞춥니다.
-- [ ] **Step 6: 생성물.** `node scripts/build-mcp.mjs` → `node scripts/update-manifest.mjs`. `lib/runtime`이 바뀌지 않았으므로 `update-runtime-assets`는 `--check`만 실행합니다.
-- [ ] **Step 7: 통과 확인.** `node --test tests/node/mcp-tools.test.mjs tests/node/mcp-build.test.mjs`, `node scripts/build-mcp.mjs --check`, `node scripts/update-manifest.mjs --check`. Expected: 모두 통과, `mcp build: verified`
+- [x] **Step 6: 생성물.** `node scripts/build-mcp.mjs` → `node scripts/update-manifest.mjs`. `lib/runtime`이 바뀌지 않았으므로 `update-runtime-assets`는 `--check`만 실행합니다.
+- [x] **Step 7: 통과 확인.** `node --test tests/node/mcp-tools.test.mjs tests/node/mcp-build.test.mjs`, `node scripts/build-mcp.mjs --check`, `node scripts/update-manifest.mjs --check`. Expected: 모두 통과, `mcp build: verified`
 
 **수용 기준:** AC-15. §6.2 비차단 테스트가 통과하고, 측정 기록이 주석에 있습니다. 측정하지 않은 플랫폼은 0이고 Grok은 0입니다. AC-16과 AC-20 중 MANIFEST·lib/mcp 부분도 이 task에서 확인합니다.
 
@@ -108,6 +108,8 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 **Tester:** 필요합니다(task mode, fresh). Tester는 측정을 다시 하지 않고 주석 기록과 공식 계산을 검산합니다.
 
 **보류:** 승인을 기다리는 동안 Step 4만 대기하고 Step 1-3은 진행합니다. 측정 서버를 붙일 수 없는 플랫폼은 0으로 두고 미확인으로 기록합니다(§12).
+
+**진행 기록 (2026-12-16):** 완료. 실측 최대 성공은 claude 55s(첫 실패 90s), codex 180s(첫 실패 300s)이고 한도는 49000과 162000입니다. gemini는 CLI가 계정 정책으로 실행을 거부해 미측정(0)입니다. `mcp-tools`·`mcp-build` 26개와 두 `--check`가 통과했고, Tester가 모든 기준을 proven으로 판정했습니다.
 
 ---
 

@@ -6,10 +6,10 @@ import path from 'node:path';
 import test from 'node:test';
 import {runWorkflowCommand} from '../../lib/runtime/cli.mjs';
 import {createLease, dispatchDirectory, readLease} from '../../lib/runtime/role-dispatch-store.mjs';
-import {createToken} from '../../lib/mcp/config.mjs';
+import {PLATFORMS, createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {
-  CLI_ONLY_COMMANDS, TOOLS, createRuntimeLoader, createToolHandler, toolInputSchema,
+  CLI_ONLY_COMMANDS, OBSERVE_WAIT_LIMIT_MS, TOOLS, createRuntimeLoader, createToolHandler, toolInputSchema,
 } from '../../lib/mcp/tools.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 import {withPath} from './fixtures/ps-stub.mjs';
@@ -340,16 +340,62 @@ test('each tool matches direct CLI result with full status', async t => {
   }
 });
 
-test('observe waitMs>0 denied without runtime call', async t => {
-  const loadRuntime = t.mock.fn(() => { throw Error('Unexpected runtime load'); });
-  const handler = createToolHandler({config, loadRuntime});
-  const response = await handler('arc_observe', {...params, input: {waitMs: 100}});
+test('observe waitMs above limit denied with limitMs', async t => {
+  const run = t.mock.fn(async (args, io) => { io.output.write('{"ok":true}\n'); return 0; });
+  const loadRuntime = t.mock.fn(async () => ({runWorkflowCommand: run}));
+  const handler = createToolHandler({
+    config, loadRuntime, observeWaitLimitMs: {claude: 1000, codex: 0, gemini: 0, grok: 0},
+  });
+  const response = await handler('arc_observe', {...params, input: {waitMs: 1001}});
   assert.equal(loadRuntime.mock.callCount(), 0);
   assert.equal(response.isError, false);
   assert.deepEqual(body(response), {exitCode: 2, result: {
     workflowId: 'w1', decision: 'deny', reasonCode: 'mcp_long_wait_unsupported',
-    message: 'Use the CLI path for observe with waitMs > 0.',
+    message: 'Use the CLI path for observe with waitMs > 1000.', limitMs: 1000,
   }});
+  await handler('arc_observe', {...params, input: {waitMs: 1000}});
+  assert.equal(loadRuntime.mock.callCount(), 1);
+  assert.equal(run.mock.callCount(), 1);
+});
+
+test('unmeasured platform denies every positive waitMs', async t => {
+  const loadRuntime = t.mock.fn(() => { throw Error('Unexpected runtime load'); });
+  const handler = createToolHandler({config: {...config, homes: {grok: '/home'}}, loadRuntime});
+  const response = await handler('arc_observe', {...params, platform: 'grok', input: {waitMs: 1}});
+  assert.equal(loadRuntime.mock.callCount(), 0);
+  assert.deepEqual(body(response), {exitCode: 2, result: {
+    workflowId: 'w1', decision: 'deny', reasonCode: 'mcp_long_wait_unsupported',
+    message: 'Use the CLI path for observe with waitMs > 0.', limitMs: 0,
+  }});
+});
+
+test('OBSERVE_WAIT_LIMIT_MS is frozen and grok is 0', () => {
+  assert.equal(Object.isFrozen(OBSERVE_WAIT_LIMIT_MS), true);
+  assert.deepEqual(new Set(Object.keys(OBSERVE_WAIT_LIMIT_MS)), new Set(PLATFORMS));
+  assert.equal(OBSERVE_WAIT_LIMIT_MS.grok, 0);
+  for (const value of Object.values(OBSERVE_WAIT_LIMIT_MS)) {
+    assert.equal(Number.isInteger(value), true);
+    assert.equal(value >= 0 && value <= 590000 && value % 1000 === 0, true);
+  }
+});
+
+test('long observe does not block other calls', async () => {
+  const order = [];
+  const runWorkflowCommand = async (args, io) => {
+    if (args[0] === 'observe') await new Promise(resolve => setTimeout(resolve, 200));
+    order.push(args[0]);
+    io.output.write('{"workflowId":"w1"}\n');
+    return 0;
+  };
+  const handler = createToolHandler({
+    config, loadRuntime: async () => ({runWorkflowCommand}),
+    observeWaitLimitMs: {claude: 1000, codex: 0, gemini: 0, grok: 0},
+  });
+  const slow = handler('arc_observe', {...params, input: {...dispatch, waitMs: 500}});
+  await handler('arc_status', params);
+  assert.deepEqual(order, ['status']);
+  await slow;
+  assert.deepEqual(order, ['status', 'observe']);
 });
 
 test('waitMs non-integer passes through', async t => {
