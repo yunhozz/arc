@@ -403,7 +403,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 - 모든 `provision`은 `packageRoot: packageRoot ?? context.packageRoot`(절대 경로)를 기록합니다.
 - `runMcpStep`: `context.mcpInPlace===true`이고 kind가 uninstall이 아니면 `context.mcp.ensure(context,{restart:false,inPlace:true})`를 호출합니다.
 
-- [ ] **Step 1: 실패 테스트 작성** (`management-lock.test.mjs`)
+- [x] **Step 1: 실패 테스트 작성** (`management-lock.test.mjs`)
   - `lock file is created 0600 under 0700 ~/.arc with the schema content`
   - `concurrent executeOperation returns ARC_MANAGEMENT_BUSY`(AC-14)
   - `stale lock (ESRCH pid) is reclaimed once`: 두 번째 stale이면 busy
@@ -418,10 +418,10 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
     - `provision records packageRoot`(§5.4, AC-9)
     - `in-place ensure calls no copyServer and no service write/start/restart and keeps env and port`(AC-13). 주입한 `run` 호출 기록이 0회이고 config의 `env`·`port`·`nodePath`가 old와 같습니다.
     - `runMcpStep honors mcpInPlace`
-- [ ] **Step 2: 실패 확인.** `node --test tests/node/management-lock.test.mjs tests/node/mcp-lifecycle.test.mjs`
-- [ ] **Step 3: 구현.** 위 Interfaces대로 구현합니다.
-- [ ] **Step 4: 생성물.** `node scripts/update-manifest.mjs`
-- [ ] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
+- [x] **Step 2: 실패 확인.** `node --test tests/node/management-lock.test.mjs tests/node/mcp-lifecycle.test.mjs`
+- [x] **Step 3: 구현.** 위 Interfaces대로 구현합니다.
+- [x] **Step 4: 생성물.** `node scripts/update-manifest.mjs`
+- [x] **Step 5: 통과 확인.** 필수 검사를 실행합니다.
 
 **수용 기준:** AC-13(`mcp-lifecycle` 부분), AC-14, AC-9(`packageRoot` 기록·`homes` 반영의 lifecycle 부분)
 
@@ -437,6 +437,19 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 **Tester:** 필요합니다(task mode). 동시성과 lifecycle 순서를 다루므로 위험이 높습니다.
 
 **보류:** 없습니다.
+
+**v4 수정 (2026-12-16 승인)**
+- 테스트 수정 범위 추가: `tests/node/install.test.mjs`, `tests/node/upgrade-cli.test.mjs`. 두 테스트는 `userHome` 없이(`install`) 또는 존재하지 않는 `userHome:'/home'`으로(`upgrade-cli` child 8개) `executeOperation`·`upgradeAndReapply`를 부르므로 새 잠금이 `~/.arc`를 만들지 못해 실패합니다. fixture가 임시 `userHome`을 넘기도록만 고치고 단언은 바꾸지 않습니다. 잠금을 만들 수 없을 때 잠금 없이 진행하는 방식은 쓰지 않습니다.
+- 필수 검사에 `install`, `upgrade-cli`를 더합니다.
+- AC-13 판정 기준 명확화: in-place ensure에서 0회여야 하는 것은 서비스 명령(`service.write/start/restart`, launchctl 등)과 `copyServer`, `choosePort`, `waitForHealth`입니다. 등록 갱신에 필요한 탐지 명령(`codex --version`, `claude mcp get` 등)의 `run` 호출은 허용합니다.
+- in-place에서 token 파일이 없으면 `skipped('token_missing')`를 돌려줍니다.
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- 첫 Implementer 구현 뒤 `install` 1개·`upgrade-cli` 8개가 userHome 없는 fixture 때문에 실패해 plan v4로 fixture 수정을 추가했고, 새 Implementer가 fixture만 고침
+- 첫 Tester(0d415edc)는 실패 없이 AC-13·AC-14 일부를 unverified로 판정. 같은 Implementer가 테스트 3개(`token_missing`, in-place `choosePort` 0회, 실제 switch 재진입)를 보강하고 사본 변이로 분기 통과를 보임
+- 재검증 Tester(f1552050): 340개 통과, manifest 통과, 기준 모두 proven(TUI busy 표시는 코드 근거), 발견 없음. 넓은 회귀 614개 실패 0
+- TDD 순서 위반: 첫 Implementer가 구현 초안을 먼저 쓰고, 구현을 치운 상태에서 RED를 사후 확인
+- 남은 위험(최종 Reviewer): 잠금 파일 생성 직후 내용 쓰기 전에 죽으면 빈 잠금이 남아 수동 삭제 전까지 busy. 내용을 파싱할 수 없는 잠금은 점유 중으로 봄
 
 ---
 
@@ -694,3 +707,4 @@ Planner가 보고한 OD-1(업그레이드 교착)은 OJ4로, OD-2(`unchanged` �
 | v1 | 2026-12-16 09:47 이전(문서 커밋 직전) | initial | 전체 | 최초 승인 |
 | v2 | 2026-12-16 10:40 KST | contract | T3 | 테스트 수정 범위와 필수 검사 확대, T1 회귀 수정 포함, Gemini 미확인 허용 |
 | v3 | 2026-12-16 12:24 KST | contract | T4 | T4 수정 범위에 `mcp-activity.test.mjs` fixture 추가(§5.5 검사 순서에 맞춤) |
+| v4 | 2026-12-16 12:50 KST | contract | T5 | T5 수정 범위에 `install`·`upgrade-cli` fixture 추가, AC-13 run 0회 기준 명확화, `token_missing` 사유 |

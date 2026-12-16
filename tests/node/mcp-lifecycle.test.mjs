@@ -485,3 +485,108 @@ test('real runner skips on home override', async t => {
   assert.equal(fs.existsSync(f.paths.root), false);
   assert.equal(fs.existsSync(f.unit), false);
 });
+
+test('provision records packageRoot', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep({...f.options, packageRoot: undefined});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, path.resolve(packageRoot));
+  assert.ok(path.isAbsolute(f.config().packageRoot));
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, path.resolve(packageRoot));
+  const other = path.join(f.context.userHome, 'other-root');
+  fs.mkdirSync(other);
+  fs.copyFileSync(path.join(packageRoot, 'package.json'), path.join(other, 'package.json'));
+  fs.cpSync(path.join(packageRoot, 'lib/mcp'), path.join(other, 'lib/mcp'), {recursive: true});
+  fs.cpSync(path.join(packageRoot, 'vendor/fastmcp'), path.join(other, 'vendor/fastmcp'), {recursive: true});
+  assert.equal((await mcp.ensure({...f.context, packageRoot: other})).status, 'ok');
+  assert.equal(f.config().packageRoot, other);
+});
+
+test('in-place ensure calls no copyServer and no service write/start/restart and keeps env and port', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const mcp = createMcpStep({...f.options, packageRoot: undefined});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, path.resolve(packageRoot));
+  const before = f.config();
+  const unitBefore = fs.readFileSync(f.unit);
+  const serverStat = fs.statSync(f.paths.serverDir);
+  const gemini = path.join(f.context.userHome, '.gemini/skills/arc');
+  fs.mkdirSync(gemini, {recursive: true});
+  fs.writeFileSync(path.join(gemini, 'SKILL.md'), 'ARC');
+  f.calls.length = 0;
+  f.context.env.LANG = 'ko_KR.UTF-8';
+  const result = await mcp.ensure({...f.context, packageRoot: '/missing-package-root'}, {restart: false, inPlace: true});
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  // Only client registration probes may run; no service command and no health wait.
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl' || call[0] === 'health'), []);
+  assert.ok(f.calls.every(call => call[0] === 'codex' && call[1] === '--version'), JSON.stringify(f.calls));
+  const after = f.config();
+  assert.equal(after.port, before.port);
+  assert.deepEqual(after.env, before.env);
+  assert.equal(after.nodePath, before.nodePath);
+  assert.equal(after.packageVersion, before.packageVersion);
+  assert.equal(after.packageRoot, '/missing-package-root');
+  assert.deepEqual(Object.keys(after.homes).sort(), ['codex', 'gemini']);
+  assert.equal(after.registrations.gemini.state, 'registered');
+  assert.deepEqual(fs.readFileSync(f.unit), unitBefore);
+  assert.equal(fs.statSync(f.paths.serverDir).ino, serverStat.ino);
+  assert.equal(fs.statSync(f.paths.serverDir).mtimeMs, serverStat.mtimeMs);
+});
+
+test('in-place ensure without an old config is skipped as config_missing', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const result = await createMcpStep(f.options).ensure(f.context, {inPlace: true});
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'config_missing');
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.config(), null);
+});
+
+test('in-place ensure without a token file is skipped as token_missing and runs no service command', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.notEqual(f.config(), null);
+  fs.rmSync(f.paths.tokenFile);
+  const before = f.config();
+  f.calls.length = 0;
+  const result = await mcp.ensure(f.context, {restart: false, inPlace: true});
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'token_missing');
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.config(), before);
+});
+
+test('in-place ensure never chooses a port while a normal ensure does', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const probed = [];
+  const mcp = createMcpStep({...f.options, isListenable: async port => { probed.push(port); return f.options.isListenable(port); }});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.ok(probed.length > 0, 'instrumentation must see choosePort on the normal path');
+  probed.length = 0;
+  const result = await mcp.ensure(f.context, {restart: false, inPlace: true});
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.deepEqual(probed, []);
+});
+
+test('runMcpStep honors mcpInPlace', async t => {
+  const {runMcpStep} = await loadStep();
+  const f = fixture(t);
+  const seen = [];
+  const mcp = {
+    ensure: async (_context, options) => { seen.push(options); return {status: 'ok', rows: ['ensured']}; },
+    removeAll: async () => { seen.push('removeAll'); return {status: 'ok', rows: ['removed']}; },
+  };
+  await runMcpStep({...f.context, mcp, mcpInPlace: true}, 'install', {code: 0});
+  await runMcpStep({...f.context, mcp, mcpInPlace: true}, 'upgrade', {code: 0});
+  await runMcpStep({...f.context, mcp}, 'upgrade', {code: 0});
+  await runMcpStep({...f.context, mcp, mcpInPlace: true}, {kind: 'uninstall', target: 'all'}, {code: 0});
+  assert.deepEqual(seen, [
+    {restart: false, inPlace: true}, {restart: false, inPlace: true}, {restart: true}, 'removeAll']);
+});

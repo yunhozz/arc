@@ -28,9 +28,10 @@ for(const platform of ['codex','claude'])test(`HSR: ${platform} uninstall never 
 
 test('management install appends the injected MCP row after publication', async t => {
  const {executeOperation}=await import('../../lib/management/operations.mjs');
- const baseline=await executeOperation({safeFs},{kind:'install',plans:[fixture(t)]});
+ const first=fixture(t);
+ const baseline=await executeOperation({safeFs,userHome:first.target.userHome},{kind:'install',plans:[first]});
  const plan=fixture(t),row='MCP: On';
- const result=await executeOperation({safeFs,mcp:{ensure:async()=>{
+ const result=await executeOperation({safeFs,userHome:plan.target.userHome,mcp:{ensure:async()=>{
   assert.equal(fs.readFileSync(plan.target.home+'/skills/arc/SKILL.md','utf8'),'codex');
   return {status:'ok',registrations:{},rows:[row]};
  }}},{kind:'install',plans:[plan]});
