@@ -159,7 +159,7 @@ Four more tools on server `arc` read or change the installation instead of runni
 
 - Call `arc_configure_apply` only when the user explicitly asks for the change and after you have checked the preview from `arc_configure_preview`. Show the preview, including every confirmation, to the user first.
 - If a timeout or disconnect occurs, do not resend `arc_configure_apply`; check `management.lock` in `arc_system_status` and the installation state, then follow Stop-and-inspect.
-- These tools have no CLI fallback: when one fails, ask the user to run `arc` (Status or Configure) or `arc watch` directly. This covers the server errors `management_unavailable`, `management_threw` and `runtime_version_mismatch`.
+- These tools have no CLI fallback: when one fails, ask the user to run `arc` (Status or Configure) or `arc watch` directly. This covers every server error these tools return (for example `server_disabled`, `platform_not_configured`, `management_unavailable`, `management_threw` and `runtime_version_mismatch`); none of them is retried through the CLI.
 - A denial is not an error. `management_busy` means another management operation holds `~/.arc/management.lock`: tell the user and do not retry automatically. `configure_fingerprint_mismatch` means the state changed since the preview: request a new preview and show it to the user. `configure_input_invalid` and, for `arc_watch_events`, `invalid_request` mean the input must be corrected.
 - To find the `observe` wait limit, call `arc_system_status` and read `observeWaitLimitMs` for the host platform.
 - These tools are not available on Grok.

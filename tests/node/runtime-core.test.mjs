@@ -125,6 +125,43 @@ test('mixed version single-target install expands to other installed homes',asyn
  assert.deepEqual(runtimeCoreExpansion({corePlan,plannedHomes:[],installedHomes:['/x']}),{expandedHomes:[]});
 });
 
+test('mixed version install skips an incomplete expanded home with a warning and still repairs it separately',async()=>{
+ const userHome=newHome();await install(older,userHome,'claude');await install(older,userHome,'codex');
+ const codexSkill=path.join(homeOf(userHome,'codex'),'skills/arc');fs.rmSync(path.join(codexSkill,'models.toml'));
+ const ctx=context(newer,userHome),prepared=await prepareOperation(ctx,{kind:'install',target:'claude',language:'en',skipGlobal:true});
+ assert.deepEqual(prepared.plans.map(plan=>plan.target.platform),['claude']);
+ assert.equal(prepared.runtimeCoreExpansion,undefined);
+ assert.ok(prepared.plans[0].summary.includes(`codex home skipped: Invalid installed ARC settings at ${homeOf(userHome,'codex')}: Incomplete ARC installation: missing models.toml at ${homeOf(userHome,'codex')}; install it separately`),prepared.plans[0].summary.join('\n'));
+ assert.equal((await executeOperation(ctx,prepared)).code,0);
+ assert.equal(readRuntimeCore(userHome).manifest.packageVersion,'0.0.2');
+ // Installing the broken home itself repairs it; the healthy home is expanded as before.
+ const other=newHome();await install(older,other,'claude');await install(older,other,'codex');
+ fs.rmSync(path.join(homeOf(other,'codex'),'skills/arc/models.toml'));
+ const ctx2=context(newer,other),fix=await prepareOperation(ctx2,{kind:'install',target:'codex',language:'en',skipGlobal:true});
+ assert.deepEqual(fix.runtimeCoreExpansion,{fromVersion:'0.0.1',toVersion:'0.0.2',platforms:['claude']});
+ assert.equal((await executeOperation(ctx2,fix)).code,0);
+ assert.ok(fs.existsSync(path.join(homeOf(other,'codex'),'skills/arc/models.toml')));
+});
+
+test('core cleanup failure after publication still installs the homes and reports residuals',async()=>{
+ const userHome=newHome();await install(older,userHome,'claude');
+ const ctx={...context(newer,userHome),hooks:{fault(event){if(event.phase==='before-cleanup-item'&&event.plan?.root)throw Error('core cleanup blocked');}}};
+ const prepared=await prepareOperation(ctx,{kind:'install',target:'claude',language:'en',skipGlobal:true}),result=await executeOperation(ctx,prepared);
+ assert.equal(readRuntimeCore(userHome).manifest.packageVersion,'0.0.2');
+ assert.equal(result.results[0].status,'installed');assert.equal(result.results[0].error,null);
+ assert.ok(result.results[0].residualPaths.length>0);assert.equal(result.code,0);
+});
+
+test('home failure after core replacement reports the replaced core and its version',async()=>{
+ const userHome=newHome();await install(older,userHome,'claude');
+ const ctx={...context(newer,userHome),hooks:{fault(event){if(event.phase==='after-publish'&&event.plan?.target?.platform==='claude')throw Error('home publish failed');}}};
+ const prepared=await prepareOperation(ctx,{kind:'install',target:'claude',language:'en',skipGlobal:true}),result=await executeOperation(ctx,prepared);
+ assert.notEqual(result.code,0);
+ assert.equal(readRuntimeCore(userHome).manifest.packageVersion,'0.0.2');
+ assert.deepEqual(result.runtimeCore,{replaced:true,version:'0.0.2'});
+ assert.ok(result.messages.some(line=>/Shared ARC runtime was replaced with 0\.0\.2/.test(line)),JSON.stringify(result.messages));
+});
+
 test('legacy-only homes trigger expansion with fromVersion legacy',async()=>{
  const userHome=newHome();await install(older,userHome,'codex');
  // Turn the codex home into a legacy full copy and drop the core.
@@ -160,4 +197,25 @@ test('invalid core is detected when a recorded file changes or an unlisted modul
  const root=runtimeCoreRoot(userHome);assert.equal(readRuntimeCore(userHome).state,'ready');
  fs.writeFileSync(path.join(root,'extra.mjs'),'export {};\n');assert.equal(readRuntimeCore(userHome).state,'invalid');
  fs.rmSync(path.join(root,'extra.mjs'));fs.appendFileSync(path.join(root,'command.mjs'),'\n// drift\n');assert.equal(readRuntimeCore(userHome).state,'invalid');
+});
+
+test('composite mode: expanded participant homes install after a non-participating home with a new core',async t=>{
+ const {compositeContext}=await import('./fixtures/install-mode.mjs'),{createPlatformRegistry,DEFAULT_PLATFORM_REGISTRY}=await import('../../lib/runtime/platform-registry.mjs'),{createInstallerRegistry,DEFAULT_INSTALLER_REGISTRY}=await import('../../lib/platforms/index.mjs');
+ const {loadStaticModelCatalog}=await import('../../lib/models/static-catalog.mjs'),{ROUTING_ROLES}=await import('../../lib/runtime/role-routing-config.mjs');
+ const runtimePlatforms=createPlatformRegistry(DEFAULT_PLATFORM_REGISTRY.platforms.map(descriptor=>({...descriptor,...(descriptor.id==='gemini'?{capabilities:{...descriptor.capabilities,...Object.fromEntries(['install','nativeProfile','catalog','standalone','bridge','compositeRole','compositeHost'].map(key=>[key,{state:'verified'}]))}}:{})})));
+ const platforms=createInstallerRegistry({runtime:runtimePlatforms,descriptors:runtimePlatforms.platforms.map(runtime=>({...DEFAULT_INSTALLER_REGISTRY.getPlatform(runtime.id),runtime}))});
+ const ctx={...await compositeContext(t),runtimePlatforms,platforms,mcp:{ensure:async()=>({status:'ok',registrations:{},rows:[]})}};
+ ctx.env.HOME=ctx.userHome;ctx.env.TMPDIR=process.env.TMPDIR;
+ fs.writeFileSync(path.join(ctx.userHome,'bin/gemini'),'#!/bin/sh\nif [ "$1" = "--version" ]; then echo 0.68.0; fi\n',{mode:0o755});
+ const run=async options=>executeOperation(ctx,await prepareOperation(ctx,options));
+ assert.equal((await run({kind:'install',target:'all',language:'en'})).code,0);
+ const ids=['codex','gemini'],pairs={};for(const id of ids)pairs[id]=(await loadStaticModelCatalog(id,ctx)).catalog.pairs[0];
+ const config={revision:'core-expansion',platforms:ids,roles:Object.fromEntries(ROUTING_ROLES.map((role,index)=>[role,{platform:ids[index%2],...pairs[ids[index%2]]}]))};
+ assert.equal((await run({kind:'install',target:'composite',platforms:ids,config})).code,0);
+ const coreFile=path.join(runtimeCoreRoot(ctx.userHome),'core.json'),core=JSON.parse(fs.readFileSync(coreFile,'utf8'));
+ fs.writeFileSync(coreFile,JSON.stringify({...core,packageVersion:'0.0.1'},null,2)+'\n');
+ const prepared=await prepareOperation(ctx,{kind:'install',target:'claude',language:'en',skipGlobal:true});
+ assert.ok(['codex','gemini'].every(id=>prepared.runtimeCoreExpansion.platforms.includes(id)));
+ const result=await executeOperation(ctx,prepared);
+ assert.equal(result.code,0,JSON.stringify(result.results.map(item=>[item.platform,item.status,item.error?.message])));
 });

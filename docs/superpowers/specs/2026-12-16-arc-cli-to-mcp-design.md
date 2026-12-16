@@ -393,6 +393,7 @@ F = {
   - `runtime/cli.mjs`에 `renderRuntimeEntry(target.userHome)`을 넣습니다.
   - `plan.runtimeCore = buildRuntimeCorePlan(...)`을 붙입니다.
 - `prepareOperation`과 `prepareCompositeOperation`은 plans를 만든 뒤 `runtimeCoreExpansion`을 실행합니다. `expandedHomes`가 비어 있지 않으면 다음을 합니다(AJ19).
+  - 확장 대상(`expandedHomes`)만 검사해 plan을 만듭니다(v3, 최종 Reviewer F1). 다른 홈의 상태는 읽지 않으므로, 깨진 홈 자신을 Install해 고치는 경로가 유지됩니다. 확장 대상 홈의 설치가 불완전하거나 설정이 잘못됐으면 그 홈은 건너뛰고, `summary`에 "<platform> home skipped: incomplete ARC installation, install it separately" 같은 경고 한 줄을 넣은 뒤 나머지를 진행합니다(사용자 결정 "깨진 홈 건너뛰고 경고").
   - `buildUpgradePlans({payload,state,safeFs})`의 결과 중 `expandedHomes`에 해당하는 plan만 골라 prepared plans에 더합니다. 이 plan은 그 홈의 기존 언어·실행 모드·모델·limits 설정을 그대로 쓰고(`skipGlobal:true`), 혼합 라우팅 참여 홈이면 기존 규칙대로 profiles를 `omit`합니다.
   - prepared에 `runtimeCoreExpansion:{fromVersion, toVersion, platforms:[…]}`를 기록하고, `summary`에 "Shared ARC runtime <from> → <to>: also updating <platforms> with their current settings" 한 줄을 넣습니다. TUI는 기존 요약·확인 화면으로 이 줄을 보여 줍니다.
   - 확장된 홈도 lease 검사(`ARC_RUNTIME_CORE_BUSY`), 스냅샷 검사, 트랜잭션, rollback 규칙을 원래 대상과 똑같이 받습니다.
@@ -682,3 +683,4 @@ Orchestrator가 저장된 spec을 다시 읽고 수행했습니다. 공유 계�
 |---|---|---|---|---|
 | v1 | 2026-12-16 09:47 이전(문서 커밋 직전) | initial | 전체 | 최초 승인(OJ4–OJ8 포함) |
 | v2 | 2026-12-16 10:40 KST | contract | T3 | Gemini CLI를 실행할 수 없을 때 R6을 미확인으로 두고 진행(AC-21, §12) |
+| v3 | 2026-12-16 16:05 KST | contract | Final follow-up | 최종 Reviewer F1: AJ19 확장이 확장 대상 홈만 검사하고, 불완전한 확장 대상 홈은 건너뛰고 경고(§8) |

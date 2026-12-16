@@ -708,6 +708,29 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 
 ---
 
+### Final follow-up: 최종 Reviewer 발견 사항 수정 (v8)
+
+**배경:** 독립 최종 Reviewer(ad909b64)가 blocking 없이 important 1건, minor 5건을 보고했습니다. 사용자가 F1~F6 모두 수정하기로 하고 F1 정책을 "깨진 홈 건너뛰고 경고"로 정했습니다. 수정은 Implementer → 같은 Reviewer 재확인(Tester 재배정 없음) 뒤 커밋 하나로 남깁니다.
+
+**수정 항목**
+- F1 (important) `lib/management/operations.mjs` `expandRuntimeCore`: 모든 홈을 읽는 `collectInstalledState` 대신 확장 대상 홈만 검사해 plan을 만듭니다. 확장 대상 홈이 불완전하거나 설정이 잘못됐으면 그 홈은 건너뛰고 summary에 경고 한 줄을 넣고 나머지를 진행합니다. 다른 홈이 깨져 있어도 대상 홈의 Install(수리 포함)은 막히지 않습니다. composite 경로도 같습니다(spec §8 v3)
+- F2 (minor) `lib/management/lock.mjs`: 내용이 비었거나 파싱되지 않는 잠금 파일을 영구 busy로 두지 않습니다. 몇 초 이상 지난 내용 없는 잠금은 stale로 회수하고, 상태 조회(`readManagementLock`/`arc_system_status`)에는 손상 표시를 내며, busy 메시지에 잠금 파일 경로를 넣습니다
+- F3 (minor) `lib/management/mcp.mjs` `guarded`: `ARC_MANAGEMENT_BUSY`를 일반 실패로 바꾸지 않고 `management_busy` 사유와 holder/pid를 돌려줍니다(spec §5.8)
+- F4 (minor) `tests/node/mcp-watch.test.mjs`: fixture 날짜를 로컬 날짜로 만들어 시간대·시각에 따른 간헐 실패를 없앱니다
+- F5 (minor) `lib/installer/install.mjs`: 코어 게시 성공 뒤 백업 정리만 실패(`cleanupError`)하면 게시 성공으로 보고 홈 설치를 계속하고 residual만 보고합니다. 코어 게시 뒤 홈 설치가 실패하면 결과 메시지에 코어 교체 사실과 버전을 넣습니다
+- F6 (minor) `shared/skill/references/coordination-common.md`: 관리 도구의 모든 serverError(`server_disabled`, `platform_not_configured` 포함)가 CLI 재시도 대상이 아님을 일반화해 적습니다. rule pin과 생성물을 맞춥니다
+
+**검사:** 각 항목의 회귀 테스트를 먼저 쓰고 실패를 확인한 뒤 고칩니다(F1 불완전한 확장 대상 홈, F2 빈 잠금 파일, F3 TUI MCP busy, F5 cleanupError·홈 실패 메시지). 관련 테스트(`runtime-core`, `management-operations`, `management-lock`, `mcp-lifecycle`, `mcp-management`, `mcp-watch`, `install`, `rule-pins`, `composite-instructions`, `installed-layout-golden`, `manifest`, Python 4개 모듈)와 `update-manifest --check`, `update-role-policy --check`, `build-mcp --check`
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- Implementer는 F1·F2·F3·F5 회귀 테스트를 먼저 써서 실패를 확인한 뒤 고침(TDD 순서 준수). F4는 수정 전에도 TZ를 바꿔 재현되지 않았고(비시작 탐색은 로컬·UTC 날짜를 모두 봄) fixture를 로컬 날짜로 고침. F6 문장은 rule pin이 없음
+- 같은 Reviewer 재확인 1차: F1~F6 resolved, F1 수정이 만든 N1(important: composite에서 확장 plan snapshot에 계획 대상 홈의 `agents` 경로가 남아 확장 홈 설치 실패)과 N2(minor: 건너뜀 경고가 실제 원인과 다름) 보고
+- N1은 회귀 테스트로 재현됨(수정 전 `codex failed "Install target changed: <tmp>/.claude/agents"`). 합친 plan 집합에 `upgrade.mjs`와 같은 snapshot 정리 규칙을 적용해 고침. N2는 경고에 실제 오류 메시지를 넣음
+- 재확인 2차: N1·N2 resolved, F1~F6 판정 변화 없음, 새 문제 없음 → 승인. 검사: 관련 Node 14개 파일 506 통과, Python 218, manifest·role-policy·build-mcp check 통과(Implementer·Orchestrator)
+- 남은 위험: composite에 새 참여 홈이 들어오는 Install 경로, 손상 잠금 상태에 pid 없음, TUI MCP busy 화면 표시는 실행 테스트 없음
+
+---
+
 ## Final verification (모든 task가 수용·커밋된 뒤)
 
 **결합 관련 테스트** (출처 task)
@@ -800,3 +823,10 @@ Planner가 보고한 OD-1(업그레이드 교착)은 OJ4로, OD-2(`unchanged` �
 | v5 | 2026-12-16 13:20 KST | contract | T6 | T6 수정 범위에 `mcp-auth` 도구 수 단언 추가(계산식), watch live 안내 포함 결정 기록 |
 | v6 | 2026-12-16 14:53 KST | contract | T9, T10 | final 새 실패(`npx` 문구) 수정 task 기록, 기존 실패 9건 정리 task 추가, final 재검증 Tester에 B1~B3 포함 |
 | v7 | 2026-12-16 14:57 KST | contract | T10 | `visual-companion` 테스트 수정 범위를 가짜 DOM 객체의 helper 호출 메서드 추가로 확대 |
+| v8 | 2026-12-16 16:05 KST | contract | Final follow-up | 최종 Reviewer F1~F6 수정 추가, F1 정책 "깨진 홈 건너뛰고 경고" |
+
+## 최종 결과 (2026-12-16, plan 수준 진행 기록)
+- 전체 회귀(승인됨, HEAD 841e8bbd): 새 실패 Python 2건 → T9로 수정. 작업 전부터 있던 Node 9건 → T10으로 수정(사용자 결정 "지금 고침")
+- final 재검증(HEAD b98cc436): Python 218, 관련 Node 206 통과. B1 proven. B2 미확인(사용자 결정, Tester 역할 계약 충돌). B3는 라이브러리 경로의 `ARC_MANAGEMENT_BUSY`만 확인하고 TUI 화면은 미확인(사용자 결정)
+- 독립 최종 Reviewer: 첫 검토 blocking 없음, important 1·minor 5 → Final follow-up으로 모두 수정, 재확인 2회 뒤 승인
+- 상태: 완료. push·배포·설치는 하지 않음

@@ -20,6 +20,8 @@ const packageVersion = JSON.parse(fs.readFileSync(path.join(packageRoot, 'packag
 const TIME = Date.parse('2026-11-11T12:00:00Z');
 const NOW = TIME + 5000;
 const iso = n => new Date(n).toISOString();
+// Rollout folders are discovered by local calendar date.
+const localDay = n => { const d = new Date(n); return [String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')]; };
 const noGit = async () => null;
 const message = (text, ms) => ({timestamp: iso(ms), type: 'event_msg',
   payload: {type: 'item_completed', item: {type: 'UserMessage', content: [{text}]}}});
@@ -28,7 +30,7 @@ function setup(t, messages, base = TIME) {
   const h = makeHomes(t);
   const cwd = path.join(h.root, 'repo');
   fs.mkdirSync(cwd);
-  h.writeRollout(iso(base).slice(0, 10).split('-'), 'rollout-a.jsonl', [
+  h.writeRollout(localDay(base), 'rollout-a.jsonl', [
     {timestamp: iso(base), type: 'session_meta', payload: {id: 'a', cwd, originator: 'codex-tui'}},
     ...messages,
   ], {mtime: base});

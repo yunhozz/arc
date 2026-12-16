@@ -89,6 +89,38 @@ test('stale lock (ESRCH pid) is reclaimed once', async t => {
   await assert.rejects(hold(base(userHome), () => {}), {code: 'ARC_MANAGEMENT_BUSY'});
 });
 
+test('empty or unparsable lock file: fresh is busy with its path, old is reclaimed, status reports corrupt', async t => {
+  const userHome = home(t);
+  fs.mkdirSync(path.join(userHome, '.arc'), {recursive: true, mode: 0o700});
+  for (const content of ['', 'not json', '{"schema":2}']) {
+    fs.writeFileSync(lockFile(userHome), content, {mode: 0o600});
+    const status = readManagementLock(userHome);
+    assert.equal(status.corrupt, true);
+    assert.equal(status.path, lockFile(userHome));
+    await assert.rejects(hold(base(userHome), () => {}), error => {
+      assert.equal(error.code, 'ARC_MANAGEMENT_BUSY');
+      assert.ok(error.message.includes(lockFile(userHome)), error.message);
+      return true;
+    });
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lockFile(userHome), old, old);
+    assert.equal(readManagementLock(userHome).stale, true);
+    await hold(base(userHome), async () => {
+      assert.equal(JSON.parse(fs.readFileSync(lockFile(userHome), 'utf8')).pid, process.pid);
+    });
+    assert.equal(fs.existsSync(lockFile(userHome)), false);
+    assert.deepEqual(fs.readdirSync(path.join(userHome, '.arc')), []);
+  }
+});
+
+test('busy operation message names the lock file', async t => {
+  const userHome = home(t);
+  await hold(base(userHome), async () => {
+    const result = await executeOperation(base(userHome), {kind: 'preset', plans: []});
+    assert.ok(result.messages[0].includes(lockFile(userHome)), result.messages[0]);
+  });
+});
+
 test('reentry: switch→executeOperation and reapply→executeOperation do not deadlock', async t => {
   const userHome = home(t);
   await hold(base(userHome), async locked => {
@@ -124,7 +156,10 @@ test('guarded skips locking when context.managementLock exists', async t => {
   await hold(base(userHome), async () => {
     const busy = await mcp.disable(base(userHome));
     assert.equal(busy.status, 'failed');
-    assert.deepEqual(busy.rows, ['MCP: failed (mcp_step_failed)']);
+    assert.equal(busy.reason, 'management_busy');
+    assert.equal(busy.holder, 'tui');
+    assert.equal(busy.pid, process.pid);
+    assert.deepEqual(busy.rows, ['MCP: failed (management_busy) — holder tui, pid ' + process.pid]);
   });
 });
 
