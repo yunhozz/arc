@@ -163,6 +163,21 @@ test('guarded skips locking when context.managementLock exists', async t => {
   });
 });
 
+test('a corrupt lock reports its file path in the MCP row and omits holder and pid', async t => {
+  const userHome = home(t);
+  fs.mkdirSync(path.dirname(lockFile(userHome)), {recursive: true});
+  fs.writeFileSync(lockFile(userHome), '');
+  const future = new Date(Date.now() + 60000);
+  fs.utimesSync(lockFile(userHome), future, future);
+  const mcp = createMcpStep({run: async () => assert.fail('must not run'), packageRoot: path.resolve('.')});
+  const busy = await mcp.disable(base(userHome));
+  assert.equal(busy.status, 'failed');
+  assert.equal(busy.reason, 'management_busy');
+  assert.deepEqual(busy.rows, ['MCP: failed (management_busy) — lock file ' + lockFile(userHome)]);
+  assert.equal(busy.lockPath, lockFile(userHome));
+  assert.ok(!('holder' in busy) && !('pid' in busy));
+});
+
 function updateChild(userHome, env) {
   const script = `
     import {upgradeAndReapply} from ${JSON.stringify(updateModule)};

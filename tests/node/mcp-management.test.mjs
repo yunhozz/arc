@@ -470,6 +470,41 @@ test('management_busy when lock held, with lock in result', async t => {
   assert.deepEqual(JSON.parse(fs.readFileSync(lockFile(userHome), 'utf8')), content);
 });
 
+const writeCorruptLock = (userHome, ageMs) => {
+  fs.writeFileSync(lockFile(userHome), '');
+  const when = new Date(Date.now() + ageMs);
+  fs.utimesSync(lockFile(userHome), when, when);
+};
+
+test('a corrupt lock is reported as {corrupt, path, stale} and denied with the same lock', async t => {
+  const {userHome, ctx} = await installedHome(t);
+  const {result} = await previewConfigure(ctx, KO);
+  writeCorruptLock(userHome, 60000);
+  const expected = {corrupt: true, path: lockFile(userHome), stale: false};
+  assert.deepEqual((await status(userHome)).result.management.lock, expected);
+  const applied = await applyConfigure(ctx, {...KO, fingerprint: result.fingerprint});
+  assert.equal(applied.exitCode, 2);
+  assert.equal(applied.result.reasonCode, 'management_busy');
+  assert.deepEqual(applied.result.lock, expected);
+});
+
+test('an old corrupt lock is reported stale', async t => {
+  const userHome = tempDir(t);
+  await publishCore(userHome);
+  writeCorruptLock(userHome, -60000);
+  assert.deepEqual((await status(userHome)).result.management.lock, {corrupt: true, path: lockFile(userHome), stale: true});
+});
+
+test('a lock path that is not a regular file reports null in status and in the denial', async t => {
+  const {userHome, ctx} = await installedHome(t);
+  const {result} = await previewConfigure(ctx, KO);
+  fs.mkdirSync(lockFile(userHome));
+  assert.equal((await status(userHome)).result.management.lock, null);
+  const applied = await applyConfigure(ctx, {...KO, fingerprint: result.fingerprint});
+  assert.equal(applied.result.reasonCode, 'management_busy');
+  assert.equal(applied.result.lock, null);
+});
+
 test('configure_input_invalid on extra keys or wrong mode', async t => {
   const {ctx} = await installedHome(t);
   for (const input of [{mode: 'apply', hosts: ['claude'], extra: true}, {mode: 'bogus'}, {mode: 'reapply', roles: {}}, undefined]) {

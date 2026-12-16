@@ -229,10 +229,10 @@
 
 **단계**
 
-- [ ] **1. AC-6 단위 테스트 작성(`management-lock.test.mjs`).** 빈 잠금 파일을 만들고 mtime을 1분 뒤로 둡니다. `createMcpStep({run})`의 `disable` 결과를 봅니다.
+- [x] **1. AC-6 단위 테스트 작성(`management-lock.test.mjs`).** 빈 잠금 파일을 만들고 mtime을 1분 뒤로 둡니다. `createMcpStep({run})`의 `disable` 결과를 봅니다.
   - `rows`가 `['MCP: failed (management_busy) — lock file ' + lockFile(userHome)]`과 같음
   - `lockPath`가 같은 경로이고 `holder`와 `pid` 키가 없음
-- [ ] **2. AC-5, AC-6 화면 테스트 작성(`tui-mcp.test.mjs`).**
+- [x] **2. AC-5, AC-6 화면 테스트 작성(`tui-mcp.test.mjs`).**
   - 기존 `fixture`에 임시 HOME의 `context`와 실제 `createMcpStep({run})`의 `enable`·`disable`을 연결합니다. `run`은 호출되면 실패합니다.
   - 이벤트 순서는 354행 테스트(Off로 변경 → Apply → 확인 → 결과 화면 → Back)와 같습니다.
   - AC-5는 현재 프로세스의 pid와 holder `tui`를 담은 잠금을, AC-6은 1단계와 같은 빈 파일을 씁니다.
@@ -243,9 +243,9 @@
 | 80열(AC-6) | 결과 화면의 줄에서 공백을 없애고 이어 붙이면 전체 경로가 있음 |
 | 공통 | 마지막 MCP 화면의 Server가 `< Off >`이고 잠금 파일의 바이트가 그대로임 |
 
-- [ ] **3. RED 확인.** 1과 2의 AC-6 테스트가 현재 출력 `MCP: failed (management_busy)` 때문에 실패해야 합니다. 실패 메시지를 기록합니다. AC-5는 이 시점에 통과해야 합니다.
-- [ ] **4. `busyFailure` 수정.** holder나 pid가 있으면 지금 문구를 유지합니다. 둘 다 없고 `error.lockPath`가 있을 때만 `detail`을 `'lock file ' + error.lockPath`로 합니다. 결과 객체의 다른 필드는 바꾸지 않습니다. 1과 2가 모두 통과하는지 확인합니다.
-- [ ] **5. AC-7 테스트 작성(`mcp-management.test.mjs`).** 정상 잠금은 97행과 458행 테스트가 이미 다루므로 손상과 비정상 경로만 추가합니다.
+- [x] **3. RED 확인.** 1과 2의 AC-6 테스트가 현재 출력 `MCP: failed (management_busy)` 때문에 실패해야 합니다. 실패 메시지를 기록합니다. AC-5는 이 시점에 통과해야 합니다.
+- [x] **4. `busyFailure` 수정.** holder나 pid가 있으면 지금 문구를 유지합니다. 둘 다 없고 `error.lockPath`가 있을 때만 `detail`을 `'lock file ' + error.lockPath`로 합니다. 결과 객체의 다른 필드는 바꾸지 않습니다. 1과 2가 모두 통과하는지 확인합니다.
+- [x] **5. AC-7 테스트 작성(`mcp-management.test.mjs`).** 정상 잠금은 97행과 458행 테스트가 이미 다루므로 손상과 비정상 경로만 추가합니다.
 
 | 상황 | 단언 |
 |---|---|
@@ -253,14 +253,14 @@
 | 오래된 손상 파일(mtime 1분 전) | status가 `{corrupt:true,path,stale:true}` |
 | 잠금 경로가 디렉터리 | status와 apply deny의 `lock`이 모두 `null` |
 
-- [ ] **6. 유효성 확인.** AC-5는 기대 pid에 1을 더하고, AC-7은 새 손상 파일의 `stale:false`를 `true`로 바꿔 실패를 확인한 뒤 되돌립니다.
-- [ ] **7. 문서 추가.** 설계 3절의 세 항목을 글자 그대로 넣습니다. 인용 표시 `> `는 빼고 `- `부터 넣습니다.
-- [ ] **8. 생성물 갱신.** 순서대로 실행합니다.
+- [x] **6. 유효성 확인.** AC-5는 기대 pid에 1을 더하고, AC-7은 새 손상 파일의 `stale:false`를 `true`로 바꿔 실패를 확인한 뒤 되돌립니다.
+- [x] **7. 문서 추가.** 설계 3절의 세 항목을 글자 그대로 넣습니다. 인용 표시 `> `는 빼고 `- `부터 넣습니다.
+- [x] **8. 생성물 갱신.** 순서대로 실행합니다.
   1. `node scripts/update-manifest.mjs`. `MANIFEST.sha256`의 diff가 `lib/management/mcp.mjs`와 `shared/skill/references/coordination-common.md` 두 줄뿐인지 확인합니다.
   2. `node tests/node/fixtures/installed-layout.mjs --diff`. `~ <조합> skills/arc/references/coordination-common.md` 16줄만 나와야 합니다. 다른 줄이 있으면 쓰지 말고 멈춰 보고합니다.
   3. `node tests/node/fixtures/installed-layout.mjs --write`
   4. 다시 `--diff`를 실행해 출력이 없는지 확인합니다.
-- [ ] **9. 필수 검사 실행**
+- [x] **9. 필수 검사 실행**
 
 | 명령 | 이유 |
 |---|---|
@@ -284,9 +284,13 @@
 
 **제안 커밋:** `fix(mcp): 손상된 관리 잠금의 경로 표시와 출력 계약 문서화`
 
+**진행 기록(2026-12-16):** 독립 Tester가 AC-5~AC-8을 모두 확인했습니다. Node 314개와 Python 196개가 통과했고 MANIFEST가 일치합니다.
+
 ## 6. 최종 검증(모든 task를 수용하고 커밋한 뒤)
 
 **전체 회귀:** final-mode Tester 배정 전에 Orchestrator가 전체 회귀 실행 여부를 사용자에게 묻는다.
+
+**사용자 결정(2026-12-16):** 전체 회귀는 실행하지 않고 관련 테스트만 실행합니다.
 
 **결합 관련 테스트**
 

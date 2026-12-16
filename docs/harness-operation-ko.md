@@ -157,6 +157,7 @@ ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한�
 Orchestrator는 MCP 도구 4개를 더 사용해 설치 상태를 읽거나 바꿀 수 있습니다. `arc_system_status`(읽기 전용)는 서버, 런타임 코어, 설치와 플랫폼, observe 대기 한도, `management.lock`을 보고합니다. `arc_watch_events`(읽기 전용)는 작업 디렉터리 범위의 최근 세션 이벤트 스냅샷을 돌려줍니다. `arc_configure_preview`(읽기 전용)는 Configure 변경이 무엇을 하는지 보여 주고 fingerprint를 돌려줍니다. `arc_configure_apply`는 그 변경을 그 자리에서 적용하며, 사용자가 명시적으로 요청했고 preview를 확인한 뒤에만 호출합니다.
 
 - `arc_configure_apply`가 timeout되거나 연결이 끊기면 Orchestrator는 다시 보내지 않습니다. `arc_system_status`의 `management.lock`과 설치 상태를 확인한 뒤 Stop-and-inspect를 따릅니다.
+- `management.lock`은 정상이면 `{schema, pid, holder, operation, startedAt, stale}`이고, 파일이 비었거나 읽을 수 없으면 `{corrupt: true, path, stale}`입니다. 손상된 잠금에서는 `pid`와 `holder`를 알 수 없습니다. `stale`이 true이면 다음 관리 작업이 잠금을 회수합니다. `management_busy` 거부의 `lock`에는 `stale`이 없을 수 있습니다. 거부 직후 잠금이 풀렸거나 잠금 경로가 일반 파일이 아니면 `lock`이 `null`일 수 있습니다.
 - 이 도구들에는 CLI 예비 경로가 없습니다. 하나가 실패하면 `arc`(Status 또는 Configure)나 `arc watch`를 직접 실행하세요.
 - Grok에서는 이 도구들을 쓸 수 없습니다.
 - 런타임 코어를 교체할 때는 디렉터리 rename이 두 번 일어납니다. 그 사이에 `~/.arc/runtime`이 잠깐 없는 구간이 있고, 이때 시작한 CLI는 `ERR_MODULE_NOT_FOUND`로 실패합니다. ARC는 종료되지 않은 디스패치가 있으면 교체를 거부하지만, 그 검사 직후 시작한 디스패치는 role-routing 잠금을 잡지 않으므로 교체와 경합할 수 있습니다.
