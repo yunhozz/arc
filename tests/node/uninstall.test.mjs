@@ -59,3 +59,14 @@ test('management uninstall appends the injected MCP row after platform cleanup',
  assert.deepEqual(messages,['MCP: Off']);
  assert.equal(mcp.status,'ok');
 });
+test('removeRuntimeCoreIfUnused removes the shared core only when no installed home remains',async t=>{
+ const {buildRuntimeCorePlan,publishRuntimeCore,readRuntimeCore,removeRuntimeCoreIfUnused,runtimeCoreRoot}=await import('../../lib/installer/runtime-core.mjs');
+ const userHome=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-uninstall-core-')));t.after(()=>fs.rmSync(userHome,{recursive:true,force:true}));
+ const files=new Map([['package.json',Buffer.from(JSON.stringify({version:'1.2.3'}))]]);
+ const walk=dir=>{for(const entry of fs.readdirSync(path.join('shared/skill/runtime',dir),{withFileTypes:true})){const rel=dir?dir+'/'+entry.name:entry.name;if(entry.isDirectory())walk(rel);else files.set('shared/skill/runtime/'+rel,fs.readFileSync(path.join('shared/skill/runtime',rel)));}};walk('');
+ await publishRuntimeCore(buildRuntimeCorePlan({payload:{files},userHome,safeFs}),{safeFs,leaseHomes:[]});
+ assert.equal(readRuntimeCore(userHome).state,'ready');
+ assert.deepEqual(removeRuntimeCoreIfUnused({userHome,safeFs,installedHomes:[userHome+'/.codex']}),{status:'kept'});assert.equal(readRuntimeCore(userHome).state,'ready');
+ assert.equal(removeRuntimeCoreIfUnused({userHome,safeFs,installedHomes:[]}).status,'removed');
+ assert.equal(fs.existsSync(runtimeCoreRoot(userHome)),false);assert.equal(fs.existsSync(userHome+'/.arc'),true);
+});

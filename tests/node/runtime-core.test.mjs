@@ -1,0 +1,163 @@
+import test, {after} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {openRoot} from '../../lib/safe-fs/index.mjs';
+import {loadNative} from '../../lib/safe-fs/native.mjs';
+import {verifyPayload} from '../../lib/installer/manifest.mjs';
+import {buildInstallPlan,validatePlanSet} from '../../lib/installer/plan.mjs';
+import {installTargets} from '../../lib/installer/install.mjs';
+import {resolveTarget} from '../../lib/installer/targets.mjs';
+import {cooperativeVersions} from '../../lib/runtime/bootstrap.mjs';
+import {dispatchDirectory} from '../../lib/runtime/role-dispatch-store.mjs';
+import {buildRuntimeCorePlan,publishRuntimeCore,readRuntimeCore,removeRuntimeCoreIfUnused,renderRuntimeEntry,runtimeCoreExpansion,runtimeCoreRoot} from '../../lib/installer/runtime-core.mjs';
+import {copyPackageSource} from './fixtures/installed-layout.mjs';
+import {refreshManifest} from './fixtures/static-references.mjs';
+import {prepareOperation,executeOperation} from '../../lib/management/operations.mjs';
+
+const native=loadNative({artifactDirectory:'build/native'}),safeFs={openRoot:p=>openRoot(p,{native})};
+const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+const cleanups=[];after(()=>{for(const dir of cleanups)fs.rmSync(dir,{recursive:true,force:true});});
+function tempDir(prefix){const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),prefix)));cleanups.push(dir);return dir;}
+const packages=new Map();
+function packageFor(version){
+ if(!packages.has(version)){
+  const root=tempDir('arc-runtime-core-package-');copyPackageSource(root);
+  if(version){const file=path.join(root,'package.json'),json=JSON.parse(fs.readFileSync(file,'utf8'));json.version=version;fs.writeFileSync(file,JSON.stringify(json,null,2)+'\n');refreshManifest(root);}
+  packages.set(version,root);
+ }
+ return packages.get(version);
+}
+const current=packageFor(undefined),older=packageFor('0.0.1'),newer=packageFor('0.0.2');
+const newHome=()=>tempDir('arc-runtime-core-home-');
+const context=(packageRoot,userHome)=>({packageRoot,userHome,cwd:userHome,env:{},safeFs,mcp:{ensure:async()=>({status:'ok',registrations:{},rows:[]})}});
+async function install(packageRoot,userHome,target){
+ const ctx=context(packageRoot,userHome),prepared=await prepareOperation(ctx,{kind:'install',target,language:'en',skipGlobal:true});
+ return{ctx,prepared,result:await executeOperation(ctx,prepared)};
+}
+function walk(root,prefix=''){
+ const entries=[];
+ for(const entry of fs.readdirSync(path.join(root,prefix),{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){
+  const rel=prefix?prefix+'/'+entry.name:entry.name;
+  if(entry.isDirectory())entries.push(...walk(root,rel));else entries.push([rel,sha(fs.readFileSync(path.join(root,rel)))]);
+ }
+ return entries;
+}
+const homeOf=(userHome,platform)=>resolveTarget(platform,{userHome,env:{},cwd:userHome}).home;
+function seedLease(home,dispatchId){
+ const dir=dispatchDirectory(home),time=new Date().toISOString();fs.mkdirSync(dir,{recursive:true});
+ fs.writeFileSync(path.join(dir,dispatchId+'.json'),JSON.stringify({
+  version:2,dispatchId,workflowId:'wf-1',taskId:dispatchId,requestId:dispatchId,role:'arc_tester',route:'bridge',hostPlatform:'claude',targetPlatform:'codex',
+  executionEnvironment:'claude-cli',revision:'rev-1',profileHash:'sha256:'+'a'.repeat(64),argsDigest:null,state:'reserved',supervisor:null,child:null,sessionId:null,
+  timeoutMinutes:60,claims:null,reasons:[],allowedPaths:[],resultPath:null,segment:0,nativeAgentId:null,createdAt:time,updatedAt:time}));
+}
+
+test('install publishes full core with valid core.json and home keeps only the entry shim',async()=>{
+ const userHome=newHome(),{result}=await install(current,userHome,'codex');
+ assert.equal(result.code,0);
+ const root=runtimeCoreRoot(userHome),payloadRoot=path.join(current,'shared/skill/runtime');
+ const expected=new Set([...walk(payloadRoot).map(([rel])=>rel),'core.json']);
+ assert.deepEqual(new Set(walk(root).map(([rel])=>rel)),expected);
+ const core=readRuntimeCore(userHome),versions=await cooperativeVersions();
+ assert.equal(core.state,'ready');assert.equal(core.manifest.runtimeHash,versions.runtimeHash);assert.equal(core.manifest.policyHash,versions.policyHash);
+ assert.equal(core.manifest.packageVersion,JSON.parse(fs.readFileSync(path.join(current,'package.json'),'utf8')).version);
+ assert.equal(fs.statSync(root).mode&0o777,0o700);
+ const homeRuntime=path.join(homeOf(userHome,'codex'),'skills/arc/runtime');
+ assert.deepEqual(fs.readdirSync(homeRuntime),['cli.mjs']);
+ assert.deepEqual(fs.readFileSync(path.join(homeRuntime,'cli.mjs')),renderRuntimeEntry(userHome));
+});
+
+test('unchanged core keeps directory identity',async()=>{
+ const userHome=newHome();await install(current,userHome,'codex');
+ const root=runtimeCoreRoot(userHome),ino=fs.statSync(root).ino;
+ const second=await install(current,userHome,'claude');assert.equal(second.result.code,0);
+ assert.equal(fs.statSync(root).ino,ino);
+ const corePlan=buildRuntimeCorePlan({payload:verifyPayload({packageRoot:current,safeFs}),userHome,safeFs});
+ assert.equal(corePlan.unchanged,true);
+ assert.deepEqual(await publishRuntimeCore(corePlan,{safeFs,leaseHomes:[]}),{status:'unchanged'});
+ assert.equal(fs.statSync(root).ino,ino);
+});
+
+test('packageVersion-only change is not unchanged',async()=>{
+ const userHome=newHome();await install(older,userHome,'codex');
+ const payload=verifyPayload({packageRoot:newer,safeFs}),corePlan=buildRuntimeCorePlan({payload,userHome,safeFs});
+ assert.equal(readRuntimeCore(userHome).manifest.packageVersion,'0.0.1');
+ assert.equal(corePlan.manifest.runtimeHash,readRuntimeCore(userHome).manifest.runtimeHash);
+ assert.equal(corePlan.unchanged,false);
+ assert.equal((await publishRuntimeCore(corePlan,{safeFs,leaseHomes:[]})).status,'published');
+ assert.equal(readRuntimeCore(userHome).manifest.packageVersion,'0.0.2');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(runtimeCoreRoot(userHome),'core.json'),'utf8')).packageVersion,'0.0.2');
+});
+
+test('active lease blocks core change and leaves homes and core untouched',async()=>{
+ const userHome=newHome();await install(older,userHome,'claude');await install(older,userHome,'codex');
+ seedLease(homeOf(userHome,'codex'),'busy-1');
+ const homes=['claude','codex'].map(platform=>homeOf(userHome,platform)),root=runtimeCoreRoot(userHome);
+ const before={homes:homes.map(home=>walk(home)),core:walk(root),ino:fs.statSync(root).ino};
+ const ctx=context(newer,userHome),prepared=await prepareOperation(ctx,{kind:'install',target:'all',language:'en',skipGlobal:true});
+ const result=await executeOperation(ctx,prepared);
+ assert.notEqual(result.code,0);
+ assert.ok(result.results.length>=2);
+ assert.ok(result.results.every(item=>item.status==='failed'&&item.error.code==='ARC_RUNTIME_CORE_BUSY'));
+ assert.ok(result.messages.includes('Active bridge dispatches: busy-1'));
+ assert.deepEqual({homes:homes.map(home=>walk(home).filter(([rel])=>!rel.startsWith('arc-role-dispatch/'))),core:walk(root),ino:fs.statSync(root).ino},{homes:before.homes.map(entries=>entries.filter(([rel])=>!rel.startsWith('arc-role-dispatch/'))),core:before.core,ino:before.ino});
+});
+
+test('mixed version single-target install expands to other installed homes',async()=>{
+ const userHome=newHome();await install(older,userHome,'claude');await install(older,userHome,'codex');
+ const codexSkill=path.join(homeOf(userHome,'codex'),'skills/arc');
+ const settings=['settings.toml','models.toml','limits.toml'].map(name=>[name,fs.readFileSync(path.join(codexSkill,name))]);
+ const ctx=context(newer,userHome),prepared=await prepareOperation(ctx,{kind:'install',target:'claude',language:'en',skipGlobal:true});
+ assert.deepEqual(prepared.runtimeCoreExpansion,{fromVersion:'0.0.1',toVersion:'0.0.2',platforms:['codex']});
+ assert.deepEqual(prepared.plans.map(plan=>plan.target.platform),['claude','codex']);
+ assert.ok(prepared.plans[0].summary.includes('Shared ARC runtime 0.0.1 → 0.0.2: also updating codex with their current settings'));
+ validatePlanSet(prepared.plans);
+ const result=await executeOperation(ctx,prepared);
+ assert.equal(result.code,0);
+ for(const [name,bytes] of settings)assert.deepEqual(fs.readFileSync(path.join(codexSkill,name)),bytes,name);
+ assert.equal(readRuntimeCore(userHome).manifest.packageVersion,'0.0.2');
+ // Same version: nothing to expand.
+ const again=await prepareOperation(ctx,{kind:'install',target:'claude',language:'en',skipGlobal:true});
+ assert.equal(again.runtimeCoreExpansion,undefined);assert.deepEqual(again.plans.map(plan=>plan.target.platform),['claude']);
+ const corePlan=buildRuntimeCorePlan({payload:verifyPayload({packageRoot:newer,safeFs}),userHome,safeFs});
+ assert.deepEqual(runtimeCoreExpansion({corePlan,plannedHomes:[],installedHomes:['/x']}),{expandedHomes:[]});
+});
+
+test('legacy-only homes trigger expansion with fromVersion legacy',async()=>{
+ const userHome=newHome();await install(older,userHome,'codex');
+ // Turn the codex home into a legacy full copy and drop the core.
+ const legacyRuntime=path.join(homeOf(userHome,'codex'),'skills/arc/runtime');
+ fs.rmSync(legacyRuntime,{recursive:true});fs.cpSync(path.join(older,'shared/skill/runtime'),legacyRuntime,{recursive:true});
+ fs.rmSync(runtimeCoreRoot(userHome),{recursive:true});
+ const ctx=context(current,userHome),prepared=await prepareOperation(ctx,{kind:'install',target:'claude',language:'en',skipGlobal:true});
+ assert.equal(prepared.runtimeCoreExpansion.fromVersion,'legacy');assert.deepEqual(prepared.runtimeCoreExpansion.platforms,['codex']);
+ const result=await executeOperation(ctx,prepared);assert.equal(result.code,0);
+ assert.deepEqual(fs.readdirSync(legacyRuntime),['cli.mjs']);assert.equal(readRuntimeCore(userHome).state,'ready');
+});
+
+test('last home uninstall removes core; remaining home keeps it',async()=>{
+ const userHome=newHome();await install(current,userHome,'claude');await install(current,userHome,'codex');
+ const uninstall=async target=>{const ctx=context(current,userHome);return executeOperation(ctx,await prepareOperation(ctx,{kind:'uninstall',target,removeCli:false,skipGlobal:true}));};
+ assert.equal((await uninstall('codex')).code,0);
+ assert.equal(readRuntimeCore(userHome).state,'ready');
+ assert.equal((await uninstall('claude')).code,0);
+ assert.equal(readRuntimeCore(userHome).state,'missing');assert.equal(fs.existsSync(runtimeCoreRoot(userHome)),false);
+ assert.deepEqual(removeRuntimeCoreIfUnused({userHome,safeFs,installedHomes:[]}),{status:'absent'});
+});
+
+test('manifest mismatch across plans fails every result',async()=>{
+ const userHome=newHome(),plans=[['claude',older],['codex',newer]].map(([platform,packageRoot])=>buildInstallPlan({payload:verifyPayload({packageRoot,safeFs}),target:resolveTarget(platform,{userHome,env:{},cwd:userHome}),language:'en',skipGlobal:true,safeFs}));
+ const result=await installTargets(plans,{safeFs});
+ assert.deepEqual(result.results.map(item=>item.status),['failed','failed']);
+ assert.equal(fs.existsSync(runtimeCoreRoot(userHome)),false);
+ assert.equal(fs.existsSync(path.join(homeOf(userHome,'claude'),'skills/arc')),false);
+});
+
+test('invalid core is detected when a recorded file changes or an unlisted module appears',async()=>{
+ const userHome=newHome();await install(current,userHome,'codex');
+ const root=runtimeCoreRoot(userHome);assert.equal(readRuntimeCore(userHome).state,'ready');
+ fs.writeFileSync(path.join(root,'extra.mjs'),'export {};\n');assert.equal(readRuntimeCore(userHome).state,'invalid');
+ fs.rmSync(path.join(root,'extra.mjs'));fs.appendFileSync(path.join(root,'command.mjs'),'\n// drift\n');assert.equal(readRuntimeCore(userHome).state,'invalid');
+});

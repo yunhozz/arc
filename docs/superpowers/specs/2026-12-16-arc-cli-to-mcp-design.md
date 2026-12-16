@@ -532,6 +532,7 @@ F = {
 - `rootDirs` 빌드가 생성물 위치나 import 지정자를 바꾸면 2번 작업을 멈추고 Orchestrator에 보고합니다. 설계 가정이 깨졌기 때문입니다.
 - 실측 단계에서 호스트가 측정 서버를 붙일 수 없으면 그 플랫폼은 0으로 두고 미확인으로 기록합니다.
 - R6을 확인했을 때 어느 지원 호스트의 기본 샌드박스가 `~/.arc/runtime` 읽기를 거부하면, 3번 작업을 멈추고 Orchestrator에 보고합니다. 코어 위치 결정(O2)을 다시 판단해야 하기 때문입니다.
+- 예외(v2, 사용자 결정): Gemini CLI가 계정 정책 등으로 실행되지 않아 읽기를 확인할 수 없으면 "미확인"으로 기록하고 진행합니다. Gemini에서 CLI 예비 경로가 샌드박스에 막힐 위험은 남습니다.
 
 **검증하지 못한 가정** (plan과 구현에서 확인)
 - TS 7.0.2(`package.json` devDependencies 고정 버전)에서 `rootDirs`와 `allowJs`의 동작
@@ -594,7 +595,7 @@ F = {
 | AC-18 | 브리지 자식 인자의 MCP 격리가 그대로다(golden) | `role-bridge-args` |
 | AC-19 | 문서 규칙이 §10을 반영하고, rule-pins와 재생성 검사가 통과한다 | `rule-pins`, `composite-instructions`, `update-role-policy --check` |
 | AC-20 | 생성물 drift가 없다 | `update-runtime-assets --check`, `update-manifest --check` |
-| AC-21 | 지원 호스트(Claude, Codex, Gemini)의 기본 샌드박스에서 shim 경유 CLI가 `~/.arc/runtime`을 읽어 `status` 명령을 실행할 수 있다. 실행할 수 없는 호스트가 있으면 보류 조건(§12)을 적용한다 | 수동 확인 기록(§13) |
+| AC-21 | 지원 호스트(Claude, Codex, Gemini)의 기본 샌드박스에서 shim 경유 CLI가 `~/.arc/runtime`을 읽어 `status` 명령을 실행할 수 있다. Claude나 Codex에서 실행할 수 없으면 보류 조건(§12)을 적용한다. Gemini CLI 자체가 실행되지 않으면 미확인으로 기록하고 진행한다(v2) | 수동 확인 기록(§13) |
 
 ## 15. 결정 기록
 
@@ -674,3 +675,10 @@ Orchestrator가 저장된 spec을 다시 읽고 수행했습니다. 공유 계�
 | AJ27 | 생성 연쇄: `build-mcp` → `update-runtime-assets` → `update-manifest` | drift 검사 체계 |
 | AJ28 | 측정은 임시 측정 서버를 CLI 인자로만 연결하고 사용자 설정을 바꾸지 않음 | 사용자 환경 보존 |
 | OJ1–OJ8 | §15 Builder check 참조 | — |
+
+## 변경 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-16 09:47 이전(문서 커밋 직전) | initial | 전체 | 최초 승인(OJ4–OJ8 포함) |
+| v2 | 2026-12-16 10:40 KST | contract | T3 | Gemini CLI를 실행할 수 없을 때 R6을 미확인으로 두고 진행(AC-21, §12) |

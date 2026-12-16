@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createPlatformRegistry, DEFAULT_PLATFORM_REGISTRY} from '../../../lib/runtime/platform-registry.mjs';
@@ -9,9 +10,11 @@ import {createInstallerRegistry, DEFAULT_INSTALLER_REGISTRY} from '../../../lib/
 import {SOURCE_ONLY_FILES, verifyPayload} from '../../../lib/installer/manifest.mjs';
 import {buildInstallPlan} from '../../../lib/installer/plan.mjs';
 import {resolveTarget} from '../../../lib/installer/targets.mjs';
+import {renderRuntimeEntry} from '../../../lib/installer/runtime-core.mjs';
 import {openRoot} from '../../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../../lib/safe-fs/native.mjs';
 
+const RUNTIME_ENTRY = 'skills/arc/runtime/cli.mjs';
 const sourceRoot = fileURLToPath(new URL('../../../', import.meta.url));
 export const GOLDEN_PATH = fileURLToPath(new URL('./installed-layout-golden.json', import.meta.url));
 export const COMBINATIONS = Object.freeze(['codex', 'claude', 'gemini', 'grok'].flatMap(platform =>
@@ -52,7 +55,14 @@ export function computeInstalledLayout({packageRoot, safeFs}) {
       if (profiles === 'write') {
         for (const [name, bytes] of plan.profileWrites) files.push([`agents/${name}`, bytes]);
       }
-      const hashes = files.map(([name, bytes]) => [name, crypto.createHash('sha256').update(bytes).digest('hex')]);
+      // The home keeps only the entry shim, whose bytes embed the home path: record a fixed key (PJ6).
+      const hashes = files.map(([name, bytes]) => {
+        if (name === RUNTIME_ENTRY) {
+          assert.deepEqual(bytes, renderRuntimeEntry(home));
+          return [name, 'runtime-entry'];
+        }
+        return [name, crypto.createHash('sha256').update(bytes).digest('hex')];
+      });
       hashes.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
       combinations.push([`${platform}/${profiles}/${language}`, Object.fromEntries(hashes)]);
     } finally {

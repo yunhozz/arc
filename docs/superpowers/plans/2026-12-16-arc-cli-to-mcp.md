@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node >=22 ESM, TypeScript 7.0.2(`devDependencies` 고정), vendored fastmcp, `node:test`
 
-**Spec:** `docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md` (SHA-256 `f50d2316fe08dc1b402c8079bf76d361cc2d6951c7c1e616530d4cebcaf84ba8`. 2026-12-16 승인본 `2e12b280216b9774c94f3f2910e69028cd9e98ec95ede466f11c8180295281a6`에 OJ4–OJ8 수정분을 더한 판)
+**Spec:** `docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md` (v2 SHA-256 `7ba26773ca80001a444239d52d0da9bc21163d1a7fb0b48933601edc13341782`. v1 SHA-256 `f50d2316fe08dc1b402c8079bf76d361cc2d6951c7c1e616530d4cebcaf84ba8`. 2026-12-16 승인본 `2e12b280216b9774c94f3f2910e69028cd9e98ec95ede466f11c8180295281a6`에 OJ4–OJ8 수정분을 더한 판)
 
 **기준:** `feat/runtime-mcp-core` @ `b2fd168f577dc7fd8aff8dad1c52305de6f69ac1` (v0.8.1)
 
@@ -214,7 +214,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - 요약 한 줄은 `Shared ARC runtime <from> → <to>: also updating <platforms> with their current settings`입니다. standalone이면 원래 대상 첫 plan의 `summary`에, composite이면 `prepared.summary`에 넣습니다(PJ11).
 - `operations.mjs`의 내부 helper `installedArcHomes(context): string[]`(export하지 않음)는 `resolveTargets(context)` 대상 중 `<home>/skills/arc`가 디렉터리인 홈입니다(§5.3).
 
-- [ ] **Step 0: R6 샌드박스 읽기 사전 확인** (Implementer. 구현 전에 하는 위험 의존성 확인. `arc_tester`는 Codex bridge라 자기 샌드박스 안에서 돌아 각 호스트의 기본 샌드박스를 잴 수 없음)
+- [x] **Step 0: R6 샌드박스 읽기 사전 확인** (Implementer. 구현 전에 하는 위험 의존성 확인. `arc_tester`는 Codex bridge라 자기 샌드박스 안에서 돌아 각 호스트의 기본 샌드박스를 잴 수 없음)
   - Orchestrator가 먼저 받을 사용자 승인
     - (a) 로그인된 `claude`·`codex`·`gemini` CLI를 각자 기본 샌드박스로 비대화형 실행. 네트워크 사용 포함
     - (b) `~/.arc/runtime`이 없을 때만 그 경로를 임시로 만들고 확인 뒤 지움. 이미 있으면 건드리지 않고 Orchestrator에 반환
@@ -224,7 +224,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
     - 판정: JSON 한 줄이 출력되면 허용(hold 결과도 허용으로 봄). `ERR_MODULE_NOT_FOUND`, `EPERM`, `EACCES`, 샌드박스 거부 메시지이면 거부입니다.
     - 결과를 호스트별로 기록하고 만든 경로를 지웁니다.
   - 보류: 어느 지원 호스트라도 거부되면 T3을 멈추고 Orchestrator에 보고합니다. O2 재판단이 필요합니다(§12).
-- [ ] **Step 1: 실패 테스트 작성** (`tests/node/runtime-core.test.mjs`. 임시 `userHome`, 네이티브 safeFs, `ARC_MCP_SYSTEM=off`)
+- [x] **Step 1: 실패 테스트 작성** (`tests/node/runtime-core.test.mjs`. 임시 `userHome`, 네이티브 safeFs, `ARC_MCP_SYSTEM=off`)
   - `install publishes full core with valid core.json and home keeps only the entry shim`(AC-1)
     - `~/.arc/runtime`의 파일 집합이 `shared/skill/runtime/` 파일 집합에 `core.json`을 더한 것과 같습니다.
     - `readRuntimeCore(userHome).state==='ready'`, `manifest.runtimeHash`가 `cooperativeVersions().runtimeHash`와 같고, 디렉터리 모드가 0o700입니다.
@@ -240,7 +240,7 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - `legacy-only homes trigger expansion with fromVersion legacy`
   - `last home uninstall removes core; remaining home keeps it`(AC-6)
   - `manifest mismatch across plans fails every result`
-- [ ] **Step 2: 기존 테스트 수정**
+- [x] **Step 2: 기존 테스트 수정**
   - `installed-layout.mjs:51`: `skills/arc/runtime/cli.mjs`이면 바이트가 `renderRuntimeEntry(home)`와 같은지 단언하고, 해시 대신 문자열 `"runtime-entry"`를 기록합니다(PJ6).
   - `installed-layout-golden.test.mjs:87-89`: 같은 키를 특별 처리합니다.
   - `runtime-installed-entry.test.mjs:13`
@@ -250,8 +250,8 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - `upgrade-harness`: 레거시 홈(전체 사본)을 업그레이드하면 shim으로 바뀌고 코어가 게시됩니다(AC-7). 업그레이드는 확장하지 않습니다.
   - `role-routing-install`·`role-routing-publish`: 홈에 runtime 사본이 없어도 marker 게시와 검증이 코어 해시로 통과합니다(AC-7).
   - `install`·`uninstall`: 코어 게시와 제거 단언을 더합니다.
-- [ ] **Step 3: 실패 확인.** 관련 테스트를 실행합니다. Expected: 새 단언 FAIL
-- [ ] **Step 4: 구현.**
+- [x] **Step 3: 실패 확인.** 관련 테스트를 실행합니다. Expected: 새 단언 FAIL
+- [x] **Step 4: 구현.**
   - `runtime-core.mjs`를 만듭니다. 게시 순서는 §5.3의 ①-③입니다.
   - `plan.mjs`: `renderSkillPayload`에서 `runtime/` 키를 모두 지우고 `runtime/cli.mjs`=`renderRuntimeEntry(target.userHome)`를 넣습니다. `buildInstallPlan`에 `plan.runtimeCore`를 붙입니다.
   - `operations.mjs`
@@ -261,11 +261,11 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
   - `upgrade.mjs`: `upgradeInstalledTargets`는 `leaseHomes = state.targets.map(e=>e.target.home)`와 `runtimePlatforms`를 넘깁니다.
   - `lib/installer/role-routing.mjs:210-216`: 플랫폼 반복 밖에서 `runtimeCoreRoot(context.userHome)`의 모듈과 `role-policy.json`을 한 번만 읽습니다.
   - `lib/runtime/role-routing.mjs:107-109`의 홈 runtime 읽기를 지우고, `:110`은 marker와 `versions`만 비교합니다.
-- [ ] **Step 5: 생성물.**
+- [x] **Step 5: 생성물.**
   - `node scripts/update-runtime-assets.mjs` → `node scripts/update-manifest.mjs`
   - `installed-layout.mjs --diff`를 확인한 뒤 `--write`를 실행합니다.
   - `baselineHash`를 갱신합니다. `role-routing.mjs`가 바뀌었기 때문입니다.
-- [ ] **Step 6: 통과 확인.** 필수 검사를 모두 실행합니다.
+- [x] **Step 6: 통과 확인.** 필수 검사를 모두 실행합니다.
 
 **수용 기준:** AC-1, AC-2, AC-3, AC-4, AC-5(`runtime-core`·`upgrade-harness` 부분), AC-6, AC-7, AC-20, AC-21(Step 0 기록)
 
@@ -289,6 +289,23 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 **Tester:** 구현 검증에 fresh task mode 하나가 필요합니다. Step 0(R6)은 Implementer가 측정하고, Tester는 남은 기록만 검토합니다. 설치·마이그레이션·데이터를 건드리므로 위험이 높습니다.
 
 **보류:** R6 거부(Step 0)이면 T3 전체를 멈춥니다.
+
+**v2 수정 (2026-12-16 승인)**
+- 테스트 수정 범위 추가: `gemini-install`, `grok-install`, `tui-package-consumer`는 홈에 런타임 사본이 있다고 가정하므로 shim과 코어 구조에 맞춥니다. `tui-package-consumer`의 변조 검사는 코어의 `command.mjs`를 대상으로 바꿉니다.
+- `tests/node/`의 그 밖의 테스트와 fixture는 승인된 설치 구조 때문에 실패할 때만 기대값을 고칩니다. 단언을 지우거나 약하게 만들지 않고, 고친 파일마다 이유를 보고합니다. 다른 이유로 실패하면 고치지 않고 보고합니다.
+- T1 회귀 수정: `tests/node/platform-registry.test.mjs`의 하드코딩 검사에 `lib/mcp/tools.mjs`의 `export const OBSERVE_WAIT_LIMIT_MS = Object.freeze({` 한 줄만 예외로 등록합니다. 플랫폼별 실측값이라 registry에서 유도할 수 없기 때문입니다.
+- 필수 검사 추가(바뀌는 모듈을 직접 쓰는 테스트, 병렬): `all-targets`, `anchor-flip`, `anchor-migration`, `capability-surfaces`, `composite-instructions`, `consumer`, `dispatch-lease-v2`, `gemini-bridge`, `gemini-composite`, `gemini-install`, `gemini-platform`, `grok-bridge`, `grok-composite`, `grok-install`, `grok-platform`, `hardcoding-residual`, `host-gemini-grok`, `install-mode-models-upgrade`, `install-mode-n-platform`, `install-mode-publication`, `install-mode-review-followup`, `install-mode-switch`, `install-mode-uninstall`, `install-mode`, `legacy-parity`, `legacy-profile-cleanup`, `management-status`, `manifest`, `mcp-lifecycle`, `npm-uninstall-consumer`, `npm-upgrade-consumer`, `package`, `plan`, `platform-registry`, `role-bridge-observe-wait`, `role-bridge-resume`, `role-routing-anchor`, `role-supervisor-descendants`, `shell-completion`, `targets`, `tui-package-consumer`, `upgrade-reapply`, `upgrade-snapshot-scope`
+- 필수 검사 추가(직렬, `--test-concurrency=1`): `role-routing-dispatch`, `role-bridge-run`
+- 테스트는 `ARC_MCP_SYSTEM=off` 환경에서 실행합니다(`tests/node/run-suites.mjs`와 같음).
+- 알려진 실패: `plan.test.mjs`의 `preserves public rendering baseline` 8개는 `b2fd168f`부터 실패합니다. 고치지 않고 새 실패로 세지 않습니다.
+- Step 0: Gemini CLI가 실행되지 않으면 "미확인"으로 기록하고 진행합니다. Claude나 Codex에서 거부되면 멈춥니다(spec v2).
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- Step 0(R6): claude 2.1.348 허용, codex 0.178.0 허용(기본·workspace-write), gemini 0.74.0 미확인(계정 정책으로 CLI 실행 거부, v2에 따라 진행). 임시 `~/.arc/runtime` 제거, 사용자 설정 파일 해시 불변(`~/.claude.json`은 Claude Code가 평소 갱신하는 파일이라 원인 구분 못 함)
+- 필수 검사: Implementer·Orchestrator·Tester(dispatch 7ecb745d) 모두 통과. 병렬 실패 0, 직렬 실패 0, 생성물 검사 3종 통과. 목록 밖 `tui-app`, `composite-live`, `mcp-tools`, `mcp-build`도 Orchestrator 실행으로 통과
+- 구현 결정: `renderRuntimeEntry`는 경로의 `'`를 `%27`로 바꿈(작은따옴표가 없으면 §5.2 템플릿과 바이트 같음). 코어 plan에 `target:{platform:'runtime-core'}`를 붙여 기존 fault hook과 호환
+- 남은 위험: composite install의 AJ19 확장 경로는 실행 테스트 없이 코드로만 확인(최종 Reviewer 점검 항목). 코어 게시 뒤 홈 트랜잭션이 실패하면 코어는 새 버전으로 남음(§5.3 순서대로)
+- TDD: Implementer가 구현을 먼저 작성함. 구현 전 코드 사본에서 새 테스트 9개 모두 실패함을 따로 확인
 
 ---
 
@@ -661,3 +678,10 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 | PJ22 | 확장 plan은 `buildUpgradePlans`로 전체를 만든 뒤 고르고, 결합된 plan 집합이 `validatePlanSet`을 통과해야 함(shell completion 정리 중복 방지) | §8을 문자 그대로 따르면서 경로 충돌 위험을 테스트로 고정 |
 
 Planner가 보고한 OD-1(업그레이드 교착)은 OJ4로, OD-2(`unchanged` 정의)는 OJ5로 spec §15에 기록했습니다.
+
+## 변경 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-16 09:47 이전(문서 커밋 직전) | initial | 전체 | 최초 승인 |
+| v2 | 2026-12-16 10:40 KST | contract | T3 | 테스트 수정 범위와 필수 검사 확대, T1 회귀 수정 포함, Gemini 미확인 허용 |

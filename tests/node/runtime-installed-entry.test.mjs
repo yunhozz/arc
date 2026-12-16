@@ -6,12 +6,14 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync,spawn} from 'node:child_process';
 import {createTempGitRepo, isolatedGitEnv} from './fixtures/temp-git-repo.mjs';
+import {renderRuntimeEntry} from '../../lib/installer/runtime-core.mjs';
 
 for(const platform of ['codex','claude'])test(`${platform} installed endpoint preserves workflow guards without package dependencies`,async t=>{
  const cwd=await createTempGitRepo(t,{files:{'README.md':'# Fixture\n'}});
  const home=await fs.mkdtemp(path.join(os.tmpdir(),"arc home '$ (installed)-"));t.after(()=>fs.rm(home,{recursive:true,force:true}));
- const runtime=path.join(home,'skills/arc/runtime');await fs.mkdir(path.dirname(runtime),{recursive:true});await fs.cp('shared/skill/runtime',runtime,{recursive:true});
- const entry=path.join(runtime,'cli.mjs');assert.equal(await fs.stat(entry).then(s=>s.isFile()).catch(()=>false),true);
+ // The home keeps only the entry shim; the full runtime lives in the shared core under <userHome>/.arc/runtime (AC-2).
+ const runtime=path.join(home,'.arc/runtime');await fs.mkdir(path.dirname(runtime),{recursive:true});await fs.cp('shared/skill/runtime',runtime,{recursive:true});
+ const entry=path.join(home,'skills/arc/runtime/cli.mjs');await fs.mkdir(path.dirname(entry),{recursive:true});await fs.writeFile(entry,renderRuntimeEntry(home));assert.equal(await fs.stat(entry).then(s=>s.isFile()).catch(()=>false),true);
  const run=(args,input)=>spawnSync(process.execPath,[entry,...args],{cwd:home,input,encoding:'utf8',env:{...process.env,NODE_NO_WARNINGS:'1'}});
  const git=args=>{const r=spawnSync('git',args,{cwd,env:isolatedGitEnv(),encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  const common=git(['rev-parse','--path-format=absolute','--git-common-dir']);

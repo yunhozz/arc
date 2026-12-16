@@ -68,7 +68,8 @@ test('unrecorded prior harness version stays absent while upgrade reports the in
  const state=stateApi.collectInstalledState({safeFs,userHome:home,env:{},cwd:home});assertUnrecorded(state);
  const input=payload(),plans=api.buildUpgradePlans({payload:input,state,safeFs});
  const expectedFiles=[...input.files.keys()].map(name=>/^(?:shared|codex)\/skill\/(.+)$/.exec(name)?.[1]).filter(Boolean);
- assert.deepEqual([...plans[0].generated.skill.keys()].sort(),[...new Set([...expectedFiles,...settings.keys()])].sort());
+ // The home keeps only the runtime entry shim (AC-7).
+ assert.deepEqual([...plans[0].generated.skill.keys()].sort(),[...new Set([...expectedFiles,...settings.keys(),'runtime/cli.mjs'])].sort());
  const result=await api.upgradeInstalledTargets({packageRoot:staticPackageFixture(t),state,safeFs,acquisition:async()=>assert.fail('automatic acquisition must not run')});
  assert.equal(result.results[0].status,'installed');
  assert.equal(result.version,JSON.parse(fs.readFileSync('package.json','utf8')).version);

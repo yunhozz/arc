@@ -11,6 +11,7 @@ import {loadNative} from '../../lib/safe-fs/native.mjs';
 // 먼저 fixture를 읽어 초기 RED가 기준 산출물의 누락을 드러내게 한다.
 const golden = JSON.parse(fs.readFileSync(new URL('./fixtures/installed-layout-golden.json', import.meta.url), 'utf8'));
 const {COMBINATIONS, copyPackageSource, computeInstalledLayout} = await import('./fixtures/installed-layout.mjs');
+const {renderRuntimeEntry} = await import('../../lib/installer/runtime-core.mjs');
 const native = loadNative({artifactDirectory: 'build/native'});
 const safeFs = {openRoot: p => openRoot(p, {native})};
 const approvedKeys = [
@@ -85,6 +86,12 @@ test('injected MCP row preserves the golden Codex install layout', async t => {
   const expected = golden.combinations['codex/write/en'];
   const home = path.join(userHome, '.codex');
   for (const [filename, digest] of Object.entries(expected)) {
+    if (filename === 'skills/arc/runtime/cli.mjs') {
+      // The shim embeds the home path, so the golden stores a fixed key instead of a hash (PJ6).
+      assert.equal(digest, 'runtime-entry');
+      assert.deepEqual(fs.readFileSync(path.join(home, filename)), renderRuntimeEntry(userHome));
+      continue;
+    }
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(home, filename))).digest('hex'), digest, filename);
   }
 });
