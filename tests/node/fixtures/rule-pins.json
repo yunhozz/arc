@@ -15514,7 +15514,7 @@
         "gemini",
         "grok"
       ],
-      "text": "If the `packageRoot` recorded in `~/.arc/mcp/config.json` is missing or has been deleted (for example an npx cache), the four management tools return `management_unavailable`; the runtime tools use only the shared core and are not affected.",
+      "text": "If the `packageRoot` recorded in `~/.arc/mcp/config.json` is missing or has been deleted (for example a cleared package cache), the four management tools return `management_unavailable`; the runtime tools use only the shared core and are not affected.",
       "origin": [
         "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
       ]

@@ -168,7 +168,7 @@ Four more tools on server `arc` read or change the installation instead of runni
 
 - Replacing the runtime core takes two directory renames, and between them `~/.arc/runtime` is briefly absent; a CLI started in that window fails with `ERR_MODULE_NOT_FOUND`, so follow Stop-and-inspect. A process that is already running keeps the modules it loaded.
 - ARC refuses to replace the core while a dispatch lease is not terminal (`ARC_RUNTIME_CORE_BUSY`). A dispatch that starts right after the lease check can still race with a core replacement, because the role-routing lock is not held.
-- If the `packageRoot` recorded in `~/.arc/mcp/config.json` is missing or has been deleted (for example an npx cache), the four management tools return `management_unavailable`; the runtime tools use only the shared core and are not affected. The next install or upgrade through `ensure` records the field again.
+- If the `packageRoot` recorded in `~/.arc/mcp/config.json` is missing or has been deleted (for example a cleared package cache), the four management tools return `management_unavailable`; the runtime tools use only the shared core and are not affected. The next install or upgrade through `ensure` records the field again.
 
 <a id="coordination-composite-platform-role-dispatch"></a>
 ## Composite Platform Role Dispatch

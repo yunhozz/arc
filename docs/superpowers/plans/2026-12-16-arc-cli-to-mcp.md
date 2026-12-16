@@ -645,6 +645,69 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 (모두 직렬)
 
 ---
 
+### Task 9: 최종 검증 새 실패 수정 (`npx` 정책 위반 문구)
+
+**배경:** final 전체 회귀에서 `tests.test_arc_policy.ResearchRoutingAndBriefTests.test_models_scouter_lookup_exception`(codex·claude)이 새로 실패했습니다. T8이 `shared/skill/references/coordination-common.md`에 넣은 "(for example an npx cache)"가 결합 coordination 본문의 `npx` 금지 규칙에 걸립니다. T8의 승인 범위 안에서 문구만 고칩니다.
+
+**Files:**
+- Modify: `shared/skill/references/coordination-common.md`(`packageRoot` 소실 문장의 괄호 표현만), `tests/node/fixtures/rule-pins.json`(그 문장의 pin text만)
+- Modify(생성물): `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+
+**수용 기준:** 정책 테스트 통과(`npx`·`npm i`·`apply-models.py`·`arc preset`이 결합 본문에 없음), T8의 AC-19·AC-20 내용 유지
+
+**필수 검사:** `rule-pins`, `composite-instructions`, `installed-layout-golden`, `package-references`, `manifest`, Python 4개 모듈(`tests.test_arc_policy`, `tests.test_claude_payload`, `tests.test_codex_models`, `tests.test_harness_contract`), `update-role-policy --check`, `update-manifest --check`
+
+**Tester:** final 재검증 Tester가 맡습니다.
+
+**보류:** 없습니다.
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- Implementer는 고치기 전에 정책 테스트 실패를 확인하고, pin을 먼저 바꿔 pin 테스트 실패를 확인한 뒤 문서를 고침(TDD 순서 준수)
+- 변경: "(for example an npx cache)" → "(for example a cleared package cache)", 같은 pin text, MANIFEST·installed-layout-golden 재생성
+- Tester(c27e75e6, task 모드): Node 134개·Python 218개 통과, role-policy·manifest check 통과, 금지 문구 0건, 기준 모두 proven. Orchestrator 재실행도 같은 결과
+- final 재검증 Tester가 다시 확인할 예정
+
+---
+
+### Task 10: 작업 전부터 실패하던 테스트 정리
+
+**배경:** final 전체 회귀와 baseline 모두에서 실패한 9건을 사용자 결정("지금 고침")에 따라 고칩니다. 둘 다 테스트 쪽이 낡은 문제입니다.
+- `tests/node/plan.test.mjs`의 `... preserves public rendering baseline` 8건: 설치 출력(models, profiles, skill, globalChanges, summary, snapshot, managedPaths, externalPaths)을 해시 하나로 비교하는 스냅샷입니다. 기대 해시 8개가 작업 전부터 낡아 있었습니다.
+- `tests/node/visual-companion.test.mjs`의 `flat original helper highlights B and the same original server session persists its click`: superpowers references 갱신(`2a8e9fe3`) 뒤 `shared/skill/references/scripts/helper.js:141`이 로드 시 `document.querySelectorAll`을 호출하는데, 테스트의 가짜 `document`에는 `querySelector`만 있습니다.
+
+**Files:**
+- Modify: `tests/node/plan.test.mjs`(`renderingBaseline`의 해시 8개만), `tests/node/visual-companion.test.mjs`(가짜 DOM 객체 `document`·카드·container에 `helper.js`가 호출하는 DOM 메서드만 최소로 추가. v7)
+- No change: 제품 코드, `shared/skill/references/scripts/helper.js`(superpowers에서 가져온 파일)
+
+**절차**
+- [x] Step 1: 두 테스트가 현재 실패하는 것을 확인하고 실패 이유를 기록합니다.
+- [x] Step 2: `plan.test.mjs`는 기대 해시를 바꾸기 전에 base(`85ceadfa`)와 HEAD의 렌더링 결과(해시가 아닌 `observed` 내용)를 비교해, 차이가 이번 plan의 의도한 변경(T2·T3의 런타임 배치와 연결 파일, T8 문서)과 그 이전에 이미 있던 변경뿐인지 보고합니다. 의도하지 않은 차이가 있으면 멈춥니다.
+- [x] Step 3: 해시 8개를 HEAD 출력으로 갱신하고, 가짜 `document`에 `querySelectorAll`을 추가합니다.
+- [x] Step 4: 필수 검사를 실행합니다.
+
+**수용 기준:** 두 테스트 파일 통과, 해시 갱신이 의도한 렌더링 변경만 반영함(Step 2 근거)
+
+**필수 검사:** `ARC_MCP_SYSTEM=off node --test tests/node/plan.test.mjs tests/node/visual-companion.test.mjs`
+
+**Tester:** final 재검증 Tester가 맡습니다(Step 2 근거 재확인 포함).
+
+**보류:** 없습니다.
+
+**v6 수정 (2026-12-16, 사용자 승인 "승인")**
+- Task 9·Task 10 추가. final 재검증 Tester 한 명이 T9·T10의 고친 부분과 최종 동작 확인 B1~B3(사용자 결정 "새 Tester 배정")을 함께 맡습니다.
+
+**v7 수정 (2026-12-16, 사용자 승인 "승인")**
+- `querySelectorAll`만 추가하자 `el.matches is not a function`으로 바뀜(`helper.js:131-146`이 `matches`·`tagName`·`hasAttribute`·`setAttribute`를 호출). `visual-companion.test.mjs`의 허용 범위를 가짜 DOM 객체(`document`, 카드, container)에 helper가 호출하는 DOM 메서드를 최소로 추가하는 것으로 넓힘. 단언·`helper.js`·제품 코드는 바꾸지 않음
+- 첫 Implementer 결과: `plan.test.mjs` 해시 8개 갱신 완료(base·HEAD `observed` 8개 조합 비교에서 차이는 홈 `skills/arc/runtime/`의 런타임 본문 → 공용 코어 연결 파일뿐, T2·T3 의도 변경), 2회 실행 결정적
+
+**진행 기록 (2026-12-16, Orchestrator)**
+- 첫 Implementer: Step 1~2와 해시 갱신 완료. `querySelectorAll`만으로는 통과하지 않아 범위를 넘지 않고 멈춤 → v7
+- 두 번째 Implementer: 카드에 `tagName`·`matches`·속성 Map 기반 `hasAttribute`/`setAttribute`/`getAttribute`, `document.querySelectorAll`은 `[data-choice]`에 카드 목록을 돌려줌. helper가 role·tabindex·aria-pressed를 붙이는 실제 경로도 실행됨. 단언·`helper.js` 변경 없음. 3회 72개 통과
+- Tester(38ddbfb8, task 모드): 2회 72개 통과. `claude_en_false`·`codex_en_false` 덤프를 독립 비교해 차이가 런타임 연결 파일뿐임을 확인하고, HEAD 덤프 해시가 갱신된 테스트 해시와 일치함을 확인. 기준 모두 proven. 나머지 6개 조합은 테스트 통과로만 확인
+- final 재검증 Tester가 다시 확인할 예정
+
+---
+
 ## Final verification (모든 task가 수용·커밋된 뒤)
 
 **결합 관련 테스트** (출처 task)
@@ -735,3 +798,5 @@ Planner가 보고한 OD-1(업그레이드 교착)은 OJ4로, OD-2(`unchanged` �
 | v3 | 2026-12-16 12:24 KST | contract | T4 | T4 수정 범위에 `mcp-activity.test.mjs` fixture 추가(§5.5 검사 순서에 맞춤) |
 | v4 | 2026-12-16 12:50 KST | contract | T5 | T5 수정 범위에 `install`·`upgrade-cli` fixture 추가, AC-13 run 0회 기준 명확화, `token_missing` 사유 |
 | v5 | 2026-12-16 13:20 KST | contract | T6 | T6 수정 범위에 `mcp-auth` 도구 수 단언 추가(계산식), watch live 안내 포함 결정 기록 |
+| v6 | 2026-12-16 14:53 KST | contract | T9, T10 | final 새 실패(`npx` 문구) 수정 task 기록, 기존 실패 9건 정리 task 추가, final 재검증 Tester에 B1~B3 포함 |
+| v7 | 2026-12-16 14:57 KST | contract | T10 | `visual-companion` 테스트 수정 범위를 가짜 DOM 객체의 helper 호출 메서드 추가로 확대 |
