@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,10 +9,61 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {mcpPaths, readMcpConfig, writeMcpConfig} from '../../lib/mcp/config.mjs';
 import {compositeContext} from './fixtures/install-mode.mjs';
 import {executeOperation, prepareOperation} from '../../lib/management/operations.mjs';
+import {installerRegistryOf} from '../../lib/platforms/index.mjs';
 
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'))).version;
 const loadStep = () => import('../../lib/management/mcp.mjs');
+
+
+const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const MODEL_FILES = installerRegistryOf().byAnchorOrder().map(({payloadPrefix}) => `${payloadPrefix}/skill/models.toml`);
+
+function miniPackage(t, {version = '1.0.0', files = {}} = {}) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mini-')));
+  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  const root = path.join(base, 'arc 패키지');
+  const content = {
+    'package.json': JSON.stringify({name: 'arc', version}),
+    'lib/mcp/server.mjs': 'export const startArcMcpServer = () => {};\n',
+    'lib/a.mjs': 'export const a = 1;\n',
+    ...files,
+  };
+  const lines = [];
+  for (const [name, text] of Object.entries(content)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+    fs.writeFileSync(path.join(root, name), text);
+    lines.push(sha256(text) + '  ' + name);
+  }
+  for (const name of MODEL_FILES) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+    fs.writeFileSync(path.join(root, name), 'models\n');
+  }
+  const writeManifest = manifestLines => fs.writeFileSync(path.join(root, 'MANIFEST.sha256'), manifestLines.map(line => line + '\n').join(''));
+  writeManifest(lines);
+  return {root, lines, writeManifest};
+}
+
+function treeOf(directory) {
+  const entries = [];
+  const walk = (current, relative) => {
+    const stat = fs.lstatSync(current);
+    const mode = stat.mode & 0o777;
+    if (stat.isDirectory()) {
+      entries.push({path: relative, kind: 'dir', mode});
+      for (const name of fs.readdirSync(current)) walk(path.join(current, name), relative ? relative + '/' + name : name);
+    } else if (stat.isSymbolicLink()) {
+      entries.push({path: relative, kind: 'link', mode, target: fs.readlinkSync(current)});
+    } else {
+      entries.push({path: relative, kind: 'file', mode, sha: sha256(fs.readFileSync(current))});
+    }
+  };
+  walk(directory, '');
+  return entries.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+const repoManifestFiles = () => fs.readFileSync(path.join(packageRoot, 'MANIFEST.sha256'), 'utf8')
+  .split('\n').filter(Boolean).map(line => line.slice(66));
 
 function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
   const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-lifecycle-')));
@@ -108,7 +161,9 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   await mcp.disable(f.context);
   f.calls.length = 0;
   f.context.env.LANG = 'ko_KR.UTF-8';
+  const inoBeforeOff = fs.statSync(f.paths.serverDir).ino;
   assert.equal((await mcp.ensure(f.context, {restart: true})).status, 'ok');
+  assert.notEqual(fs.statSync(f.paths.serverDir).ino, inoBeforeOff);
   assert.deepEqual(f.calls, []);
   assert.equal(f.config().enabled, false);
   assert.equal(f.config().env.LANG, 'ko_KR.UTF-8');
@@ -418,11 +473,6 @@ test('installed copy imports without package', async t => {
   assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
   const copy = path.join(f.context.userHome, 'isolated');
   fs.renameSync(f.paths.serverDir, copy);
-  assert.deepEqual(fs.readdirSync(copy).sort(), ['lib', 'vendor']);
-  assert.deepEqual(fs.readdirSync(path.join(copy, 'lib/mcp')).sort(),
-    fs.readdirSync(path.join(packageRoot, 'lib/mcp')).filter(name => name.endsWith('.mjs')).sort());
-  assert.deepEqual(fs.readdirSync(path.join(copy, 'vendor/fastmcp')).sort(),
-    fs.readdirSync(path.join(packageRoot, 'vendor/fastmcp')).sort());
   const installed = await import(pathToFileURL(path.join(copy, 'lib/mcp/server.mjs')).href);
   assert.equal(typeof installed.startArcMcpServer, 'function');
 });
@@ -491,17 +541,13 @@ test('provision records packageRoot', async t => {
   const f = fixture(t);
   const mcp = createMcpStep({...f.options, packageRoot: undefined});
   assert.equal((await mcp.ensure(f.context)).status, 'ok');
-  assert.equal(f.config().packageRoot, path.resolve(packageRoot));
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
   assert.ok(path.isAbsolute(f.config().packageRoot));
   assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
-  assert.equal(f.config().packageRoot, path.resolve(packageRoot));
-  const other = path.join(f.context.userHome, 'other-root');
-  fs.mkdirSync(other);
-  fs.copyFileSync(path.join(packageRoot, 'package.json'), path.join(other, 'package.json'));
-  fs.cpSync(path.join(packageRoot, 'lib/mcp'), path.join(other, 'lib/mcp'), {recursive: true});
-  fs.cpSync(path.join(packageRoot, 'vendor/fastmcp'), path.join(other, 'vendor/fastmcp'), {recursive: true});
-  assert.equal((await mcp.ensure({...f.context, packageRoot: other})).status, 'ok');
-  assert.equal(f.config().packageRoot, other);
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  const other = miniPackage(t);
+  assert.equal((await mcp.ensure({...f.context, packageRoot: other.root})).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
 });
 
 test('in-place ensure calls no copyServer and no service write/start/restart and keeps env and port', async t => {
@@ -509,7 +555,7 @@ test('in-place ensure calls no copyServer and no service write/start/restart and
   const f = fixture(t, {installed: ['codex']});
   const mcp = createMcpStep({...f.options, packageRoot: undefined});
   assert.equal((await mcp.ensure(f.context)).status, 'ok');
-  assert.equal(f.config().packageRoot, path.resolve(packageRoot));
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
   const before = f.config();
   const unitBefore = fs.readFileSync(f.unit);
   const serverStat = fs.statSync(f.paths.serverDir);
@@ -589,4 +635,149 @@ test('runMcpStep honors mcpInPlace', async t => {
   await runMcpStep({...f.context, mcp, mcpInPlace: true}, {kind: 'uninstall', target: 'all'}, {code: 0});
   assert.deepEqual(seen, [
     {restart: false, inPlace: true}, {restart: false, inPlace: true}, {restart: true}, 'removeAll']);
+});
+
+const expectedServerFiles = () => [...repoManifestFiles(), 'MANIFEST.sha256', ...MODEL_FILES].sort();
+
+test('server copy contains exactly the manifest payload with private modes', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const tree = treeOf(f.paths.serverDir);
+  assert.deepEqual(tree.filter(entry => entry.kind === 'file').map(entry => entry.path).sort(), expectedServerFiles());
+  assert.deepEqual(tree.filter(entry => entry.kind === 'link'), []);
+  assert.ok(tree.some(entry => entry.path === '' && entry.kind === 'dir'));
+  for (const entry of tree) assert.equal(entry.mode, entry.kind === 'dir' ? 0o700 : 0o600, entry.path);
+});
+
+test('server copy verifies its payload and loads the packaged native module', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const script = `
+    import path from 'node:path';
+    import {pathToFileURL} from 'node:url';
+    const [serverDir] = process.argv.slice(1);
+    const load = name => import(pathToFileURL(path.join(serverDir, name)).href);
+    const {loadNative} = await load('lib/safe-fs/native.mjs');
+    const {openRoot} = await load('lib/safe-fs/index.mjs');
+    const {verifyPayload} = await load('lib/installer/manifest.mjs');
+    const native = loadNative();
+    verifyPayload({packageRoot: serverDir, safeFs: {openRoot: target => openRoot(target, {native})}});
+  `;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, f.paths.serverDir], {
+    encoding: 'utf8', env: {PATH: process.env.PATH, HOME: f.context.userHome, ARC_MCP_SYSTEM: 'off'}});
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+});
+
+const BAD_PACKAGES = [
+  ['changed content', 'lib/a.mjs', root => fs.writeFileSync(path.join(root, 'lib/a.mjs'), 'changed\n')],
+  ['missing file', 'lib/a.mjs', root => fs.rmSync(path.join(root, 'lib/a.mjs'))],
+  ['file symlink', 'lib/a.mjs', root => {
+    fs.rmSync(path.join(root, 'lib/a.mjs'));
+    fs.writeFileSync(path.join(root, 'lib/real.mjs'), 'export const a = 1;\n');
+    fs.symlinkSync('real.mjs', path.join(root, 'lib/a.mjs'));
+  }],
+  ['directory symlink', 'lib', root => {
+    fs.renameSync(path.join(root, 'lib'), path.join(root, 'elsewhere'));
+    fs.symlinkSync('elsewhere', path.join(root, 'lib'));
+  }],
+  ['missing models.toml', 'codex/skill/models.toml', root => fs.rmSync(path.join(root, 'codex/skill/models.toml'))],
+  ['models.toml directory', 'codex/skill/models.toml', root => {
+    fs.rmSync(path.join(root, 'codex/skill/models.toml'));
+    fs.mkdirSync(path.join(root, 'codex/skill/models.toml'));
+  }],
+  ['missing manifest', 'MANIFEST.sha256', root => fs.rmSync(path.join(root, 'MANIFEST.sha256'))],
+  ['malformed manifest line', 'MANIFEST.sha256', (root, pkg) => pkg.writeManifest([...pkg.lines, 'zz  lib/a.mjs'])],
+  ['duplicate manifest path', 'MANIFEST.sha256', (root, pkg) => pkg.writeManifest([...pkg.lines, pkg.lines[2]])],
+  ...['/abs', '../x', 'lib/../x', 'lib\\a.mjs', 'lib//a.mjs'].map(bad => [
+    'unsafe path ' + bad, 'MANIFEST.sha256', (root, pkg) => pkg.writeManifest([...pkg.lines, 'a'.repeat(64) + '  ' + bad])]),
+  ...[['empty version', ''], ['numeric version', 1]].map(([name, value]) => [
+    name, 'package.json', (root, pkg) => {
+      const text = JSON.stringify({name: 'arc', version: value});
+      fs.writeFileSync(path.join(root, 'package.json'), text);
+      pkg.writeManifest([sha256(text) + '  package.json', ...pkg.lines.slice(1)]);
+    }]),
+];
+
+test('invalid package source fails with server_copy_failed and keeps the old copy', async t => {
+  const {createMcpStep} = await loadStep();
+  for (const [name, failedPath, corrupt] of BAD_PACKAGES) {
+    await t.test(name, async t => {
+      const f = fixture(t);
+      const good = miniPackage(t);
+      assert.equal((await createMcpStep({...f.options, packageRoot: good.root}).ensure(f.context)).status, 'ok');
+      const beforeTree = treeOf(f.paths.serverDir);
+      const beforeIno = fs.statSync(f.paths.serverDir).ino;
+      const beforeConfig = fs.readFileSync(f.paths.configFile);
+      const bad = miniPackage(t, {version: '2.0.0'});
+      corrupt(bad.root, bad);
+      f.calls.length = 0;
+      const result = await createMcpStep({...f.options, packageRoot: bad.root}).ensure(f.context);
+      assert.equal(result.status, 'failed');
+      assert.equal(result.reason, 'server_copy_failed');
+      assert.deepEqual(result.rows, ['MCP: failed (server_copy_failed) — ' + path.join(bad.root, failedPath)]);
+      assert.deepEqual(treeOf(f.paths.serverDir), beforeTree);
+      assert.equal(fs.statSync(f.paths.serverDir).ino, beforeIno);
+      assert.deepEqual(fs.readFileSync(f.paths.configFile), beforeConfig);
+      assert.deepEqual(fs.readdirSync(f.paths.root).filter(entry => /^server\.(tmp|previous)-/.test(entry)), []);
+      assert.deepEqual(f.calls, []);
+    });
+  }
+});
+
+test('ensure and enable record the server copy and its version', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const pkg = miniPackage(t, {version: '9.8.7'});
+  const mcp = createMcpStep({...f.options, packageRoot: pkg.root});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  assert.equal(f.config().packageVersion, '9.8.7');
+  const next = miniPackage(t, {version: '9.8.8'});
+  const enabler = createMcpStep({...f.options, packageRoot: next.root});
+  assert.equal((await enabler.enable(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  assert.equal(f.config().packageVersion, '9.8.8');
+});
+
+test('in-place ensure from the server copy keeps the copy path', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const serverUrl = name => pathToFileURL(path.join(f.paths.serverDir, name)).href;
+  const copied = await import(serverUrl('lib/management/mcp.mjs'));
+  const operations = await import(serverUrl('lib/management/operations.mjs'));
+  const context = await operations.createManagementContext({
+    cwd: f.context.userHome, env: f.context.env, userHome: f.context.userHome, mcpInPlace: true});
+  const before = treeOf(f.paths.serverDir);
+  const ino = fs.statSync(f.paths.serverDir).ino;
+  f.calls.length = 0;
+  const result = await copied.createMcpStep({...f.options, packageRoot: undefined}).ensure(context, {restart: false, inPlace: true});
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  assert.equal(fs.statSync(f.paths.serverDir).ino, ino);
+  assert.deepEqual(treeOf(f.paths.serverDir), before);
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), []);
+});
+
+test('a partial phase 1 copy becomes a full copy', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.paths.serverDir, 'lib/mcp'), {recursive: true, mode: 0o700});
+  fs.writeFileSync(path.join(f.paths.serverDir, 'lib/mcp/server.mjs'), 'old\n');
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const tree = treeOf(f.paths.serverDir);
+  assert.deepEqual(tree.filter(entry => entry.kind === 'file').map(entry => entry.path).sort(), expectedServerFiles());
+});
+
+test('Off without a config records the source package', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep({...f.options, packageRoot: undefined});
+  await mcp.disable(f.context);
+  assert.equal(f.config().enabled, false);
+  assert.equal(f.config().packageRoot, path.resolve(packageRoot));
+  assert.equal(fs.existsSync(f.paths.serverDir), false);
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +14,9 @@ import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {OBSERVE_WAIT_LIMIT_MS, TOOLS} from '../../lib/mcp/tools.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
+import {createMcpStep} from '../../lib/management/mcp.mjs';
+import {copyPackageSource} from './fixtures/installed-layout.mjs';
+import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 
 const configureModule = await import('../../lib/management/configure-api.mjs').catch(() => ({}));
 const {previewConfigure, applyConfigure, canonicalJson, validateConfigureInput} = configureModule;
@@ -726,4 +729,103 @@ test('anchor move (legacy codex anchor to claude): apply moves the active config
   assert.equal(fs.existsSync(activePath(ctx, 'codex')), false);
   assert.equal(legacyState(ctx).legacyAnchor, undefined);
   assert.ok(applied.result.messages.some(message => message.includes('Dispatch history stays in')), JSON.stringify(applied.result.messages));
+});
+
+test('a server started from the copy serves all management tools after the source package is deleted', async t => {
+  const {userHome} = await installedHome(t, ['codex']);
+  const cwd = await createTempGitRepo(t);
+  const source = tempDir(t, 'arc-mcp-source-');
+  copyPackageSource(source);
+  const emptyBin = tempDir(t, 'arc-mcp-bin-');
+  const step = createMcpStep({
+    platform: 'darwin', uid: 501, packageRoot: source, isListenable: async () => true,
+    fetchImpl: async () => ({status: 200}), run: async () => ({code: 0, stdout: '9.9.9'}),
+  });
+  const context = await createManagementContext({
+    cwd: userHome, userHome, env: {HOME: userHome, PATH: `${emptyBin}:/usr/bin:/bin`}});
+  const ensured = await step.ensure(context);
+  assert.equal(ensured.status, 'ok', JSON.stringify(ensured));
+  fs.rmSync(source, {recursive: true, force: true});
+
+  const serverDir = path.join(userHome, '.arc', 'mcp', 'server');
+  const script = `
+    const [userHome, serverUrl, configUrl] = process.argv.slice(1);
+    const {startArcMcpServer} = await import(serverUrl);
+    const {readMcpConfig, readToken} = await import(configUrl);
+    const server = await startArcMcpServer({
+      userHome, config: {...readMcpConfig(userHome).config, port: 0}, token: readToken(userHome)});
+    process.once('SIGTERM', () => server.close());
+    console.log(JSON.stringify({port: server.port}));
+  `;
+  let child;
+  let exited;
+  t.after(async () => {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    child.kill('SIGTERM');
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+    await exited;
+    clearTimeout(timer);
+  });
+  child = spawn(process.execPath, ['--input-type=module', '-e', script, userHome,
+    pathToFileURL(path.join(serverDir, 'lib/mcp/server.mjs')).href,
+    pathToFileURL(path.join(serverDir, 'lib/mcp/config.mjs')).href], {
+    env: {HOME: userHome, TMPDIR: os.tmpdir(), PATH: process.env.PATH, ARC_MCP_SYSTEM: 'off'},
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  child.stderr.on('data', chunk => { output += chunk; });
+  exited = new Promise(resolve => child.once('exit', resolve));
+  const port = await new Promise((resolve, reject) => {
+    const fail = () => reject(new Error('server did not start\n' + output));
+    exited.then(fail);
+    const timer = setInterval(() => {
+      const line = output.split('\n').find(text => text.startsWith('{'));
+      if (line) { clearInterval(timer); resolve(JSON.parse(line).port); }
+    }, 25);
+    timer.unref();
+  });
+
+  const token = fs.readFileSync(path.join(userHome, '.arc', 'mcp', 'token'), 'utf8').trim();
+  const invoke = async (name, args) => {
+    const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json'},
+      body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name, arguments: {platform: 'codex', cwd, ...args}}}),
+    });
+    const text = await response.text();
+    return JSON.parse(response.headers.get('content-type').startsWith('text/event-stream')
+      ? text.split('\n').find(line => line.startsWith('data: ')).slice(6) : text).result;
+  };
+  const answer = async (name, args) => {
+    const result = await invoke(name, args);
+    assert.equal(result.isError, false, output);
+    return body(result);
+  };
+
+  const status = await answer('arc_system_status');
+  assert.equal(status.exitCode, 0);
+  assert.equal(status.result.packageVersion, packageVersion);
+  const watch = await answer('arc_watch_events');
+  assert.equal(watch.exitCode, 0);
+  assert.ok(Array.isArray(watch.result.events));
+  assert.equal('events' in watch, false);
+  const input = {mode: 'apply', hosts: ['codex'], settings: {language: 'ko'}};
+  const preview = await answer('arc_configure_preview', {input});
+  assert.equal(preview.exitCode, 0, JSON.stringify(preview));
+  const fingerprint = preview.result.fingerprint;
+  assert.ok(fingerprint);
+  const applied = await answer('arc_configure_apply', {input: {...input, fingerprint}});
+  assert.equal(applied.exitCode, 0, JSON.stringify(applied));
+  assert.equal(applied.result.status, 'applied');
+  assert.equal('status' in applied, false);
+  assert.match(fs.readFileSync(path.join(userHome, '.codex', 'skills', 'arc', 'settings.toml'), 'utf8'), /language = "ko"/);
+
+  const manifest = path.join(serverDir, 'package.json');
+  const packaged = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  fs.chmodSync(manifest, 0o600);
+  fs.writeFileSync(manifest, JSON.stringify({...packaged, version: '999.0.0'}));
+  const stale = await invoke('arc_system_status');
+  assert.equal(stale.isError, true);
+  assert.equal(body(stale).serverError.code, 'management_unavailable');
 });
