@@ -375,7 +375,7 @@ Expected: 생성물 중 `lib/mcp/{tools,management,server}.mjs`와 `MANIFEST.sha
 
 **TDD 예외:** 문서 문안만 바꾸므로 새 테스트를 만들지 않는다. spec 8절은 `rule-pins.json`을 무변경으로 정했다. 대신 2.2의 도구로 편집 전 실패와 편집 후 성공을 확인한다.
 
-- [ ] **Step 1: 편집 전 상태를 확인한다.**
+- [x] **Step 1: 편집 전 상태를 확인한다.**
 
 ```bash
 SPEC=docs/superpowers/specs/2026-12-17-arc-mcp-view-and-input-schema-design.md
@@ -386,9 +386,9 @@ node "$TMP/check-text.mjs" "$SPEC" docs/harness-operation-ko.md 98 98
 
 Expected: 세 명령 모두 `0`을 출력하고 실패한다.
 
-- [ ] **Step 2: 문안을 붙인다.** 세 위치 모두 기존 문단 끝에 공백 하나를 두고 spec 85행, 94행, 98행의 인용문을 붙인다. 줄을 나누지 않는다.
+- [x] **Step 2: 문안을 붙인다.** 세 위치 모두 기존 문단 끝에 공백 하나를 두고 spec 85행, 94행, 98행의 인용문을 붙인다. 줄을 나누지 않는다.
 
-- [ ] **Step 3: 편집 후 상태를 확인한다.** Step 1의 명령이 모두 `1`을 출력해야 한다. 이어서 지운 단어가 없는지 본다.
+- [x] **Step 3: 편집 후 상태를 확인한다.** Step 1의 명령이 모두 `1`을 출력해야 한다. 이어서 지운 단어가 없는지 본다.
 
 ```bash
 git diff --word-diff=porcelain -- shared/skill/references/coordination-common.md docs/harness-operation.md docs/harness-operation-ko.md | grep -E '^-[^-]'
@@ -396,7 +396,7 @@ git diff --word-diff=porcelain -- shared/skill/references/coordination-common.md
 
 Expected: 출력이 없다.
 
-- [ ] **Step 4: 생성물과 고정값을 갱신한다.**
+- [x] **Step 4: 생성물과 고정값을 갱신한다.**
 
 ```bash
 node tests/node/fixtures/installed-layout.mjs --diff
@@ -409,7 +409,7 @@ Expected: `--diff`는 16개 조합의 `skills/arc/references/coordination-common
 
 - [ ] **Step 5: `renderingBaseline` 8개를 각 실패의 actual 값으로 바꾼다.** 키와 다른 코드는 바꾸지 않는다.
 
-- [ ] **Step 6: 아래 검사를 모두 실행한다.** Expected: 모두 통과한다.
+- [x] **Step 6: 아래 검사를 모두 실행한다.** Expected: 모두 통과한다.
 
 **관련 검사(Implementer와 Tester):**
 
@@ -433,6 +433,8 @@ Expected: `--diff`는 16개 조합의 `skills/arc/references/coordination-common
 - `--diff`나 `plan.test.mjs`에서 예상 밖의 변화가 나오면 멈춘다.
 
 **커밋 메시지:** `docs(mcp): 큰 상태를 동시에 조회할 때의 CLI 예외 추가`
+
+**진행 기록(2026-12-17):** 독립 Tester가 Node 테스트 267개, Python 테스트 196개, 문안 대조의 통과를 확인했습니다. Step 5는 하지 않았습니다. `plan.test.mjs:9`의 `payload()`는 `coordination-common.md`를 넣지 않아 `renderingBaseline` 8개가 바뀌지 않았고, Step 4의 "8개 실패" 예상이 틀렸습니다. 그래서 `plan.test.mjs`는 무변경입니다. 이 해시는 `agent-fragments.json`을 읽으므로 T3에서는 바뀔 수 있습니다.
 
 ---
 
