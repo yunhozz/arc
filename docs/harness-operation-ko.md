@@ -148,7 +148,7 @@ supervisor는 시작했지만 시작 기록에 실패하면 `dispatch_start_unre
 
 Standalone은 Claude, Codex, Gemini, Grok에서 검증되었습니다. Mixed 라우팅에서는 아래 호스트 규칙을 따르고 각 디스패치 결과를 확인하세요.
 
-ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. MCP 호출은 호스트 샌드박스 승인 절차를 거치지 않으므로, CLI 경로에서 `host_sandbox_blocked`로 보류된 작업이 MCP 경로에서는 진행될 수 있습니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. ARC MCP는 Orchestrator만 호출하며, 전문 역할과 bridge 자식 세션은 호출하지 않습니다. MCP가 꺼져 있거나 연결되지 않으면, 또는 Grok 호스트에서는 Orchestrator가 CLI 경로를 사용합니다. `waitMs`가 플랫폼의 `observeWaitLimitMs`보다 큰 `observe`를 호출할 때도 CLI를 사용합니다. 한도는 `arc_system_status`와 거부된 호출 결과의 `limitMs`로 확인합니다.
+ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. MCP 호출은 호스트 샌드박스 승인 절차를 거치지 않으므로, CLI 경로에서 `host_sandbox_blocked`로 보류된 작업이 MCP 경로에서는 진행될 수 있습니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. ARC MCP는 Orchestrator만 호출하며, 전문 역할과 bridge 자식 세션은 호출하지 않습니다. MCP가 꺼져 있거나 연결되지 않으면, 또는 Grok 호스트에서는 Orchestrator가 CLI 경로를 사용합니다. `waitMs`가 플랫폼의 `observeWaitLimitMs`보다 큰 `observe`를 호출할 때도 CLI를 사용합니다. 한도는 `arc_system_status`와 거부된 호출 결과의 `limitMs`로 확인합니다. 상태가 큰 워크플로 여러 개의 `status`를 동시에 조회할 때도 CLI를 사용하며, 출력에서 필요한 필드만 읽습니다.
 
 ![Orchestrator가 로컬 ARC MCP 서버를 호출하면 서버가 호스트 샌드박스 밖에서 ARC 런타임 명령을 실행합니다. MCP를 쓸 수 없거나 디스패치 결과를 오래 기다려야 할 때는 CLI를 사용합니다.](images/mcp-call-path.svg)
 

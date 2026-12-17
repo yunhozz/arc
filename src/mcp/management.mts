@@ -3,8 +3,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {PLATFORMS} from './config.mjs';
 import type {McpConfig} from './config.mjs';
-import {cliResult, isRecord, serverFailure} from './tools.mjs';
-import type {ServerError, ToolParams} from './tools.mjs';
+import {PLATFORM_FIELD, cliResult, inputGuide, isRecord, serverFailure} from './tools.mjs';
+import type {InputGuide, ServerError, ToolParams} from './tools.mjs';
 
 // The server never imports lib/installer or home paths itself: management code is loaded from config.packageRoot.
 
@@ -32,6 +32,7 @@ interface ManagementTool {
   readonly name: string;
   readonly description: string;
   readonly readOnly: boolean;
+  readonly inputGuide: InputGuide;
   readonly inputSchema: {
     readonly type: 'object';
     readonly additionalProperties: false;
@@ -42,6 +43,13 @@ interface ManagementTool {
 
 const baseProperties = {platform: {enum: [...PLATFORMS]}, cwd: {type: 'string', minLength: 1}};
 const baseRequired = ['platform', 'cwd'] as const;
+const HOSTS = {type: 'array', minItems: 1, items: PLATFORM_FIELD, description: 'Required with mode apply; not allowed with reapply.'};
+const MODE = {enum: ['apply', 'reapply']};
+const configureOptional = {
+  hosts: HOSTS,
+  roles: {type: 'object', description: 'Mode apply only.'},
+  settings: {type: 'object', description: 'Mode apply only.'},
+};
 
 // Input constraints of arc_watch_events are checked by the management module so that violations return invalid_request.
 export const MANAGEMENT_TOOLS: readonly ManagementTool[] = Object.freeze([
@@ -50,6 +58,7 @@ export const MANAGEMENT_TOOLS: readonly ManagementTool[] = Object.freeze([
     description: 'Read-only ARC status: server, shared runtime core, install mode, platforms and management lock. ' +
       'input: {checkUpdate?: boolean}.',
     readOnly: true,
+    inputGuide: inputGuide({}, {checkUpdate: {type: 'boolean'}}),
     inputSchema: {
       type: 'object', additionalProperties: false, required: baseRequired,
       properties: {...baseProperties, input: {type: 'object'}},
@@ -60,6 +69,12 @@ export const MANAGEMENT_TOOLS: readonly ManagementTool[] = Object.freeze([
     description: 'Read-only snapshot of recent session activity events for the scope of cwd. ' +
       'input: {platforms?: string[], tail?: integer 0..200 (default 20), since?: ISO 8601 string, verbose?: boolean}.',
     readOnly: true,
+    inputGuide: inputGuide({}, {
+      platforms: {type: 'array', items: PLATFORM_FIELD},
+      tail: {type: 'integer', minimum: 0, maximum: 200},
+      since: {type: 'string', description: 'ISO 8601 timestamp.'},
+      verbose: {type: 'boolean'},
+    }),
     inputSchema: {
       type: 'object', additionalProperties: false, required: baseRequired,
       properties: {...baseProperties, input: {type: 'object'}},
@@ -71,6 +86,7 @@ export const MANAGEMENT_TOOLS: readonly ManagementTool[] = Object.freeze([
       'input: {mode: "reapply"} or {mode: "apply", hosts: platform[], roles?: {<role>: {platform?, model?, effort?}}, ' +
       'settings?: {language?, runMode?, maxConcurrentSubagents?}}.',
     readOnly: true,
+    inputGuide: inputGuide({mode: MODE}, configureOptional),
     inputSchema: {
       type: 'object', additionalProperties: false, required: [...baseRequired, 'input'],
       properties: {...baseProperties, input: {type: 'object'}},
@@ -81,6 +97,7 @@ export const MANAGEMENT_TOOLS: readonly ManagementTool[] = Object.freeze([
     description: 'Apply an ARC Configure change in place under the management lock. ' +
       'input: the arc_configure_preview input plus the fingerprint returned by that preview.',
     readOnly: false,
+    inputGuide: inputGuide({mode: MODE, fingerprint: {type: 'string'}}, configureOptional),
     inputSchema: {
       type: 'object', additionalProperties: false, required: [...baseRequired, 'input'],
       properties: {...baseProperties, input: {type: 'object'}},

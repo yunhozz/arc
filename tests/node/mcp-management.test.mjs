@@ -15,6 +15,7 @@ import {OBSERVE_WAIT_LIMIT_MS, TOOLS} from '../../lib/mcp/tools.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
 import {createMcpStep} from '../../lib/management/mcp.mjs';
+import {validateWatchInput, watchSnapshot} from '../../lib/watch/snapshot.mjs';
 import {writeFakeNpm} from './fixtures/fake-npm.mjs';
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
@@ -981,4 +982,156 @@ test('invalid system status input is denied', async t => {
   assert.equal(parsed.exitCode, 2);
   assert.deepEqual({...parsed.result, message: undefined}, {...INVALID, message: undefined});
   assert.equal(typeof parsed.result.message, 'string');
+});
+
+// Expected input guides, written out from the spec (6.3 and 6.4) so the test does not import the implementation constants.
+const PLATFORM_ENUM = {enum: ['claude', 'codex', 'gemini', 'grok']};
+const MODE_ENUM = {enum: ['apply', 'reapply']};
+const MANAGEMENT_GUIDES = {
+  arc_system_status: {
+    type: 'object', additionalProperties: false,
+    properties: {checkUpdate: {type: 'boolean'}},
+  },
+  arc_watch_events: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      platforms: {type: 'array', items: PLATFORM_ENUM},
+      tail: {type: 'integer', minimum: 0, maximum: 200},
+      since: {type: 'string', description: 'ISO 8601 timestamp.'},
+      verbose: {type: 'boolean'},
+    },
+  },
+  arc_configure_preview: {
+    type: 'object', additionalProperties: false, required: ['mode'],
+    properties: {
+      mode: MODE_ENUM,
+      hosts: {type: 'array', minItems: 1, items: PLATFORM_ENUM, description: 'Required with mode apply; not allowed with reapply.'},
+      roles: {type: 'object', description: 'Mode apply only.'},
+      settings: {type: 'object', description: 'Mode apply only.'},
+    },
+  },
+  arc_configure_apply: {
+    type: 'object', additionalProperties: false, required: ['mode', 'fingerprint'],
+    properties: {
+      mode: MODE_ENUM, fingerprint: {type: 'string'},
+      hosts: {type: 'array', minItems: 1, items: PLATFORM_ENUM, description: 'Required with mode apply; not allowed with reapply.'},
+      roles: {type: 'object', description: 'Mode apply only.'},
+      settings: {type: 'object', description: 'Mode apply only.'},
+    },
+  },
+};
+const MANAGEMENT_DESCRIPTIONS = {
+  arc_system_status: 'Read-only ARC status: server, shared runtime core, install mode, platforms and management lock. ' +
+    'input: {checkUpdate?: boolean}.',
+  arc_watch_events: 'Read-only snapshot of recent session activity events for the scope of cwd. ' +
+    'input: {platforms?: string[], tail?: integer 0..200 (default 20), since?: ISO 8601 string, verbose?: boolean}.',
+  arc_configure_preview: 'Read-only preview of an ARC Configure change with its confirmations and fingerprint. ' +
+    'input: {mode: "reapply"} or {mode: "apply", hosts: platform[], roles?: {<role>: {platform?, model?, effort?}}, ' +
+    'settings?: {language?, runMode?, maxConcurrentSubagents?}}.',
+  arc_configure_apply: 'Apply an ARC Configure change in place under the management lock. ' +
+    'input: the arc_configure_preview input plus the fingerprint returned by that preview.',
+};
+
+async function mcpRequest(server, token, method, params) {
+  const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+    method: 'POST', headers: {Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json'},
+    body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params}),
+  });
+  const text = await response.text();
+  return JSON.parse(response.headers.get('content-type').startsWith('text/event-stream')
+    ? text.split('\n').find(line => line.startsWith('data: ')).slice(6) : text);
+}
+
+test('tools/list advertises the management input guides', async t => {
+  const userHome = tempDir(t);
+  const token = createToken();
+  const server = await startArcMcpServer({
+    userHome, token, config: {schema: 1, enabled: true, port: 0, packageVersion, packageRoot, homes: {claude: userHome}, env: {}},
+    readCore: () => ({state: 'missing', manifest: null}),
+  });
+  t.after(() => server.close());
+  const list = await mcpRequest(server, token, 'tools/list');
+  for (const [name, guide] of Object.entries(MANAGEMENT_GUIDES)) {
+    const tool = list.result.tools.find(item => item.name === name);
+    assert.deepEqual(tool.inputSchema.properties.input, guide, name);
+    assert.equal(tool.description, MANAGEMENT_DESCRIPTIONS[name], name);
+    assert.deepEqual(tool.inputSchema.required, name === 'arc_system_status' || name === 'arc_watch_events'
+      ? ['platform', 'cwd'] : ['platform', 'cwd', 'input'], name);
+    assert.equal(tool.inputSchema.additionalProperties, false, name);
+  }
+});
+
+test('HTTP calls pass incomplete management input to the management module', async t => {
+  const userHome = tempDir(t);
+  const cwd = tempDir(t);
+  const token = createToken();
+  const server = await startArcMcpServer({
+    userHome, token, config: {schema: 1, enabled: true, port: 0, packageVersion, packageRoot, homes: {claude: userHome}, env: {}},
+    readCore: () => ({state: 'missing', manifest: null}),
+  });
+  t.after(() => server.close());
+  const run = async (name, input) => {
+    const response = (await mcpRequest(server, token, 'tools/call', {name, arguments: {platform: 'claude', cwd, input}})).result;
+    assert.equal(response.isError, false, name);
+    return JSON.parse(response.content[0].text);
+  };
+  const watch = await run('arc_watch_events', {bogusKey: 1});
+  assert.equal(watch.exitCode, 2);
+  assert.equal(watch.result.reasonCode, 'invalid_request');
+  for (const name of ['arc_configure_preview', 'arc_configure_apply']) {
+    const result = await run(name, {});
+    assert.equal(result.exitCode, 2, name);
+    assert.equal(result.result.reasonCode, 'configure_input_invalid', name);
+  }
+});
+
+test('management guides match input validators', async t => {
+  const userHome = tempDir(t);
+  const input = name => MANAGEMENT_GUIDES[name];
+  const watchOk = value => { try { validateWatchInput(value); return true; } catch (error) { assert.equal(error.code, 'invalid_request'); return false; } };
+
+  // arc_watch_events: optional keys, enum-free ranges, unknown keys.
+  const watchKeys = Object.keys(input('arc_watch_events').properties);
+  assert.deepEqual(watchKeys.sort(), ['platforms', 'since', 'tail', 'verbose']);
+  assert.equal(watchOk({platforms: ['claude'], tail: 20, since: '2026-12-17T00:00:00Z', verbose: true}), true);
+  assert.equal(watchOk({}), true);
+  assert.equal(watchOk({bogusKey: 1}), false);
+  assert.equal(watchOk({tail: 0}) && watchOk({tail: 200}), true);
+  assert.equal(watchOk({tail: -1}) || watchOk({tail: 201}), false);
+  for (const platform of input('arc_watch_events').properties.platforms.items.enum) {
+    await assert.doesNotReject(watchSnapshot({cwd: userHome, userHome, env: {}, platforms: [platform], tail: 0}).catch(error => {
+      assert.notEqual(error.code, 'invalid_request', platform);
+    }));
+  }
+  await assert.rejects(watchSnapshot({cwd: userHome, userHome, env: {}, platforms: ['bogus']}), {code: 'invalid_request'});
+
+  // arc_system_status: checkUpdate is the only key.
+  const unknown = await status(userHome, {input: {bogusKey: 1}});
+  assert.equal(unknown.result.reasonCode, 'invalid_request');
+  assert.equal((await status(userHome, {input: {checkUpdate: 'yes'}})).result.reasonCode, 'invalid_request');
+  assert.equal((await status(userHome, {input: {checkUpdate: false}})).exitCode, 0);
+
+  // arc_configure_preview and arc_configure_apply.
+  const preview = input('arc_configure_preview');
+  const apply = input('arc_configure_apply');
+  const fingerprint = 'sha256:' + 'a'.repeat(64);
+  const accepts = (value, requireFingerprint = false) => validateConfigureInput(value, {requireFingerprint}).ok;
+  for (const mode of preview.properties.mode.enum) assert.equal(accepts(mode === 'apply' ? {mode, hosts: ['claude']} : {mode}), true, mode);
+  assert.equal(accepts({mode: 'bogus'}), false);
+  for (const required of preview.required) assert.equal(accepts(Object.fromEntries(Object.entries({mode: 'reapply'}).filter(([key]) => key !== required))), false, required);
+  assert.equal(accepts({mode: 'reapply', bogusKey: 1}), false);
+  assert.equal(accepts({mode: 'apply', hosts: ['claude'], roles: {arc_planner: {model: 'm'}}, settings: {language: 'ko'}}), true);
+  assert.equal(accepts({mode: 'apply', hosts: ['claude'], bogusKey: 1}), false);
+  // hosts: one platform passes, none is rejected, and each guided platform is accepted.
+  assert.equal(accepts({mode: 'apply', hosts: ['claude']}), true);
+  assert.equal(accepts({mode: 'apply', hosts: []}), false);
+  for (const platform of preview.properties.hosts.items.enum) assert.equal(accepts({mode: 'apply', hosts: [platform]}), true, platform);
+  assert.equal(accepts({mode: 'apply', hosts: ['bogus']}), false);
+  assert.equal(accepts({mode: 'apply', hosts: ['claude']}, true), false);
+  assert.equal(accepts({mode: 'apply', hosts: ['claude'], fingerprint}, true), true);
+  assert.equal(accepts({mode: 'reapply'}, true), false);
+  assert.equal(accepts({mode: 'reapply', fingerprint}, true), true);
+  // The apply guide requires exactly the preview fields plus the fingerprint.
+  assert.deepEqual(apply.required, [...preview.required, 'fingerprint']);
+  assert.deepEqual(Object.keys(apply.properties).sort(), [...Object.keys(preview.properties), 'fingerprint'].sort());
 });

@@ -13,7 +13,7 @@ import {createManagementHandler, createManagementLoader, MANAGEMENT_TOOLS} from 
 import type {ManagementApi} from './management.mjs';
 import {PLATFORMS, mcpPaths, pickEnv, readMcpConfig, readToken} from './config.mjs';
 import type {McpConfig} from './config.mjs';
-import {TOOLS, createRuntimeLoader, createToolHandler, toolInputSchema} from './tools.mjs';
+import {TOOLS, createRuntimeLoader, createToolHandler, guideSchema, toolGuideSchema, toolInputSchema} from './tools.mjs';
 import type {ToolParams} from './tools.mjs';
 
 const HOST = '127.0.0.1';
@@ -108,6 +108,14 @@ function writeLog(logFile: string, now: () => number, event: string) {
   }
 }
 
+// tools/call checks arguments with the checking schema; tools/list advertises the guide schema.
+function toolParameters(check: object, guide: object) {
+  return {'~standard': {
+    ...jsonSchemaAdapter(check)['~standard'],
+    jsonSchema: {input: () => guide, output: () => guide},
+  }};
+}
+
 async function startHttp(server: FastMCP, port: number, gate: (port: number, delegate: RequestListener) => RequestListener) {
   const created: Server[] = [];
   const createServer = http.createServer;
@@ -188,9 +196,12 @@ export async function startArcMcpServer({
     },
   });
   const registered = [
-    ...TOOLS.map(tool => ({name: tool.name, description: tool.description, schema: toolInputSchema(tool), handle: handleTool})),
+    ...TOOLS.map(tool => ({
+      name: tool.name, description: tool.description, schema: toolInputSchema(tool), guide: toolGuideSchema(tool), handle: handleTool,
+    })),
     ...MANAGEMENT_TOOLS.map(tool => ({
-      name: tool.name, description: tool.description, schema: tool.inputSchema, handle: handleManagement,
+      name: tool.name, description: tool.description, schema: tool.inputSchema,
+      guide: guideSchema(tool.inputSchema, tool.inputGuide), handle: handleManagement,
     })),
   ];
 
@@ -208,7 +219,7 @@ export async function startArcMcpServer({
     server.addTool<ToolParams>({
       name: tool.name,
       description: tool.description,
-      parameters: jsonSchemaAdapter(tool.schema),
+      parameters: toolParameters(tool.schema, tool.guide),
       execute: async params => {
         const response = responseContext.getStore();
         const call = activity.begin(tool.name, params.platform);
