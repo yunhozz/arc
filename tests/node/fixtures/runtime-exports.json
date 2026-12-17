@@ -1,0 +1,592 @@
+{
+  "version": 1,
+  "modules": {
+    "acceptance.mjs": {
+      "exports": [
+        "evaluateCooperativeAcceptance",
+        "prepareCooperativeCommit",
+        "reconcileCooperativeCommit",
+        "verifiedCooperativeReconciliation"
+      ],
+      "standalone": "ok"
+    },
+    "adapters/claude.mjs": {
+      "exports": [
+        "claudeFailureBlockingReady",
+        "normalizeClaudeEvent",
+        "renderClaudeDecision",
+        "runClaudeGate"
+      ],
+      "standalone": "ok"
+    },
+    "adapters/codex.mjs": {
+      "exports": [
+        "normalizeCodexEvent",
+        "renderCodexDecision",
+        "runCodexGate"
+      ],
+      "standalone": "ok"
+    },
+    "assignment.mjs": {
+      "exports": [
+        "applyAssignmentDiscard",
+        "approvedDocumentPaths",
+        "approvedDocumentsCurrent",
+        "completedTask",
+        "documentLineage",
+        "evaluateAssignmentDiscard",
+        "evaluateAssignmentEnd",
+        "evaluateDocumentRevisionApproval",
+        "lineageRevisions",
+        "pendingDocumentRevisions",
+        "prepareCooperativeAssignment",
+        "recordCooperativeAssignmentResult",
+        "taskDocumentPaths"
+      ],
+      "standalone": "ok"
+    },
+    "bootstrap.mjs": {
+      "exports": [
+        "COOPERATIVE_RUNTIME_MODULES",
+        "commandResult",
+        "cooperativeCoverage",
+        "cooperativeVersions",
+        "initializeCooperativeWorkflow"
+      ],
+      "standalone": "ok"
+    },
+    "capabilities.mjs": {
+      "exports": [
+        "evaluateCapability",
+        "plannerHookContextStatus",
+        "summarizeProbe"
+      ],
+      "standalone": "ok"
+    },
+    "cli.mjs": {
+      "exports": [
+        "runWorkflowCommand"
+      ],
+      "standalone": "ok"
+    },
+    "command.mjs": {
+      "exports": [
+        "runWorkflowCommand"
+      ],
+      "standalone": "ok"
+    },
+    "cooperative-schema.mjs": {
+      "exports": [
+        "legacyCooperativeRoleDenial",
+        "sameCooperativeVersions",
+        "validateCooperativeCommand",
+        "validateCooperativeState"
+      ],
+      "standalone": "ok"
+    },
+    "cooperative.mjs": {
+      "exports": [
+        "runCooperativeCommand"
+      ],
+      "standalone": "ok"
+    },
+    "evaluate.mjs": {
+      "exports": [
+        "evaluate",
+        "evaluateCooperative",
+        "evaluateCooperativeExternal",
+        "evaluateCooperativePlanner",
+        "evaluatePlannerCall",
+        "reconcileCooperativeExternal",
+        "reconcileCooperativeResult"
+      ],
+      "standalone": "ok"
+    },
+    "external.mjs": {
+      "exports": [
+        "EXTERNAL_ACTIONS",
+        "assertSecretFree",
+        "cooperativeSupport",
+        "evaluateCooperativeExternal",
+        "reconcileCooperativeExternal",
+        "unresolvedExternal"
+      ],
+      "standalone": "ok"
+    },
+    "gate.mjs": {
+      "exports": [
+        "runGate",
+        "validateGitCommitResult",
+        "validateGitPreflight",
+        "verifiedReconciliation"
+      ],
+      "standalone": "ok"
+    },
+    "gemini-stream.mjs": {
+      "exports": [
+        "GEMINI_CONTRACT",
+        "evaluateGeminiObservation",
+        "normalizeGeminiStreamEvent"
+      ],
+      "standalone": "ok"
+    },
+    "git-evidence.mjs": {
+      "exports": [
+        "progressRecordsOnly",
+        "readApprovedCopy",
+        "readAssignmentGitEvidence",
+        "readCooperativeCommitGitEvidence",
+        "readGitEvidence",
+        "readPlanDocumentEvidence",
+        "validRevisionName",
+        "validRevisionSlug",
+        "validateGitCommitResult",
+        "validateGitPreflight"
+      ],
+      "standalone": "ok"
+    },
+    "git-query.mjs": {
+      "exports": [
+        "classifyGitCommand",
+        "validateGitPolicy"
+      ],
+      "standalone": "ok"
+    },
+    "grok-sandbox.mjs": {
+      "exports": [
+        "GROK_SANDBOX_DENY",
+        "GROK_SANDBOX_RELATIVE",
+        "checkGrokHome",
+        "createGrokSandboxProfile",
+        "evaluateGrokProfileApplied",
+        "grokConfigSecurityProjection",
+        "grokEventsBaseline",
+        "grokProfileCovered",
+        "grokSandboxProfileName",
+        "grokUserConfigWidensScope",
+        "inspectGrokProfileSlot",
+        "readGrokProfileApplied",
+        "removeGrokSandboxProfile",
+        "renderGrokSandboxProfile",
+        "verifyGrokSandboxProfile"
+      ],
+      "standalone": "ok"
+    },
+    "grok-stream.mjs": {
+      "exports": [
+        "GROK_CONTRACT",
+        "evaluateGrokObservation",
+        "normalizeGrokStreamEvent"
+      ],
+      "standalone": "ok"
+    },
+    "handoff-record.mjs": {
+      "exports": [
+        "saveRevisionCopy",
+        "writeHandoffRecord"
+      ],
+      "standalone": "ok"
+    },
+    "host-service.mjs": {
+      "exports": [
+        "CHROME_EXECUTABLE",
+        "HOST_SERVICES",
+        "PLAYWRIGHT_BROWSERS_DIR",
+        "PLAYWRIGHT_CHROMIUM_BUNDLES",
+        "PLAYWRIGHT_CHROMIUM_EXECUTABLE",
+        "PLAYWRIGHT_LAUNCHER_SOURCE",
+        "PLAYWRIGHT_MEASURED_VERSION",
+        "PREFLIGHT_PROBLEMS",
+        "SANDBOX_EXEC",
+        "hostDirFor",
+        "hostServicePreflight",
+        "playwrightVersionMatches",
+        "renderSandboxProfile",
+        "resolveGlobalPlaywright",
+        "startHostService",
+        "writeServicesFile"
+      ],
+      "standalone": "ok"
+    },
+    "identity.mjs": {
+      "exports": [
+        "recordPlannerAgentObservation",
+        "registerAgentObservation"
+      ],
+      "standalone": "ok"
+    },
+    "local-cli.mjs": {
+      "exports": [
+        "localCliEnvironment",
+        "probeCliVersion",
+        "probeCodexAuthStatus",
+        "probeCodexLoginStatus",
+        "probePlatformAuth",
+        "resolveConfigHome",
+        "resolveLocalCli",
+        "unknownPlatformMessage"
+      ],
+      "standalone": "ok"
+    },
+    "native-host-service.mjs": {
+      "exports": [
+        "NATIVE_RECORD_ROOT",
+        "START_HOST_SERVICE_KEYS",
+        "nativeRecordDirectory",
+        "shapeStartHostServiceResult",
+        "startNativeHostServices",
+        "stopNativeHostServices"
+      ],
+      "standalone": "ok"
+    },
+    "operations.mjs": {
+      "exports": [
+        "EXTERNAL_OPERATIONS",
+        "GIT_OPERATIONS",
+        "LEGACY_COOPERATIVE_ROLES",
+        "LEGACY_OPERATIONS",
+        "LEGACY_PLANNING_DEPTHS",
+        "OPERATIONS",
+        "PLANNING_DEPTHS",
+        "ROLES",
+        "ROLE_OPERATIONS",
+        "canonicalCooperativeRole",
+        "canonicalPlanningDepth",
+        "hasNewStoredOperationAliases",
+        "isLegacyOperation",
+        "normalizeStoredOperations"
+      ],
+      "standalone": "ok"
+    },
+    "platform-registry.mjs": {
+      "exports": [
+        "CAPABILITY_KEYS",
+        "CAPABILITY_PREREQUISITES",
+        "DEFAULT_PLATFORM_REGISTRY",
+        "RUNTIME_PLATFORMS",
+        "byAnchorOrder",
+        "byDisplayOrder",
+        "createPlatformRegistry",
+        "getPlatform",
+        "isPlatformId",
+        "platformIds",
+        "routingProfileFile",
+        "runtimeRegistryOf",
+        "standaloneProfileFile"
+      ],
+      "standalone": "ok"
+    },
+    "role-bridge-args.mjs": {
+      "exports": [
+        "BRIDGE_PLATFORM_IDS",
+        "ROLE_BRIDGE_PERMISSIONS",
+        "argsDigest",
+        "assertCodexProtection",
+        "buildBridgeArgs",
+        "buildClaudeArgs",
+        "buildCodexArgs",
+        "buildGeminiArgs",
+        "buildGrokArgs",
+        "codexConfigHasArcMcpServer",
+        "codexFilesystemEntries",
+        "parseCompositeProfile",
+        "parseGrok",
+        "renderCodexTable"
+      ],
+      "standalone": "ok"
+    },
+    "role-bridge.mjs": {
+      "exports": [
+        "cancelRoleDispatch",
+        "heldRoutingResult",
+        "leaseTargetPlatform",
+        "observationProblems",
+        "recordRoleObservation",
+        "resumeRoleDispatch",
+        "runBridgeDispatch"
+      ],
+      "standalone": "ok"
+    },
+    "role-dispatch-policy.mjs": {
+      "exports": [
+        "BRIDGE_GATE_RESULTS",
+        "BRIEF_MAX_BYTES",
+        "CANCEL_GRACE_MS",
+        "CATALOG_MODEL_ALIASES",
+        "CLAUDE_SANDBOX_SETTINGS",
+        "CODEX_DELEGATION_CALL_NAMES",
+        "CODEX_PROFILE_ARGS_FORM",
+        "CODEX_PROFILE_GIT_ENTRIES",
+        "CODEX_PROFILE_SANDBOX_TYPE",
+        "DEFAULT_POLICY",
+        "DESCENDANT_LIMIT",
+        "DESCENDANT_SAMPLE_MS",
+        "DESKTOP_CHECKLIST_PASSED",
+        "EVENTS_MAX_BYTES",
+        "HEARTBEAT_MS",
+        "HOST_GATE_ALLOWED",
+        "HOST_SANDBOX_GATES",
+        "LEASE_RETENTION_MS",
+        "LOCK_RETRY_MS",
+        "OBSERVE_MAX_WAIT_MS",
+        "OBSERVE_WAIT_CAP_MS",
+        "PROBE_TIMEOUT_MS",
+        "RELEASE_CONDITIONS",
+        "ROLE_TIMEOUT_MINUTES",
+        "STALE_RESERVED_MS",
+        "SUPERVISOR_LOST_MS",
+        "bridgeGateReasons",
+        "capabilityReasons",
+        "effectiveClaudeSandboxSettings",
+        "environmentReasons",
+        "hostGateReasons",
+        "initialClaims",
+        "profileName",
+        "reason",
+        "revisionTag"
+      ],
+      "standalone": "ok"
+    },
+    "role-dispatch-store.mjs": {
+      "exports": [
+        "NON_TERMINAL_STATES",
+        "TERMINAL_STATES",
+        "autoCancelFields",
+        "autoCancelStaleReserved",
+        "blockingDispatchesOf",
+        "cancelRequested",
+        "cleanupEligibleLease",
+        "clearCancel",
+        "createLease",
+        "dispatchDirectory",
+        "ensureDispatchDirectory",
+        "listLeases",
+        "pruneTerminalLeases",
+        "readHeartbeat",
+        "readHostLimits",
+        "readLease",
+        "readRepositoryRecord",
+        "readWorktreeRecord",
+        "removeRepositoryRecord",
+        "removeWorktreeRecord",
+        "requestCancel",
+        "sameRepositoryLease",
+        "staleReservedLease",
+        "validLeaseGate",
+        "validateLease",
+        "worktreeWriters",
+        "writeHeartbeat",
+        "writeLease",
+        "writeRepositoryRecord",
+        "writeWorktreeRecord"
+      ],
+      "standalone": "ok"
+    },
+    "role-observe.mjs": {
+      "exports": [
+        "allowedPathsCoverControl",
+        "classifyFailure",
+        "claudeProjectSettingsWidenScope",
+        "claudeUserSettingsWidenScope",
+        "createLineParser",
+        "detectViolations",
+        "evaluateClaudeInit",
+        "evaluateCodexContext",
+        "eventRecord",
+        "matchModel",
+        "normalizeClaudeStreamEvent",
+        "normalizeCodexStreamEvent",
+        "normalizeGeminiStreamEvent",
+        "observeHeadAdvance",
+        "pathsOverlap",
+        "readClaudeTranscriptEffort",
+        "readCodexTurnContext",
+        "resolveWorktree",
+        "snapshotControlFiles",
+        "snapshotWorktree",
+        "toleratedRecord"
+      ],
+      "standalone": "ok"
+    },
+    "role-routing-config.mjs": {
+      "exports": [
+        "LEGACY_ROUTING_ROLES",
+        "ROUTING_CONFIG_VERSION",
+        "ROUTING_ROLES",
+        "buildRoleRoutingConfig",
+        "displayRoutingRole",
+        "parseRoleRoutingConfig",
+        "serializeRoleRoutingConfig",
+        "validRoleValues",
+        "validateRoleRoutingConfig"
+      ],
+      "standalone": "ok"
+    },
+    "role-routing.mjs": {
+      "exports": [
+        "acquireRoleRoutingLock",
+        "allowedFinalScopesOf",
+        "assignmentProblems",
+        "authenticate",
+        "classifyRoutingError",
+        "cleanupDispatches",
+        "compactInvalidFields",
+        "finalTesterCheckOf",
+        "finalTesterRequestHolds",
+        "finalTesterResumeHolds",
+        "invalidRoutingRequest",
+        "isFinalTesterLease",
+        "locateAnchorHome",
+        "matchRegisteredHome",
+        "prepareRoleDispatch",
+        "probeHomeWritable",
+        "readActivation",
+        "readProfileHash",
+        "readRevision",
+        "residualOf",
+        "resolveRuntimeHomes",
+        "routingStatus",
+        "versionOf",
+        "withRoutingLock"
+      ],
+      "standalone": "ok"
+    },
+    "role-supervisor.mjs": {
+      "exports": [
+        "SUPERVISOR_IMPLEMENTATIONS",
+        "SUPERVISOR_PLATFORM_IDS",
+        "artifactDirectory",
+        "buildBridgeInvocation",
+        "createDescendantTracker",
+        "descendantRecord",
+        "geminiPolicyFile",
+        "grokPromptFile",
+        "parseProcessTable",
+        "processAlive",
+        "processStartTime",
+        "reapDescendants",
+        "reapHostServicesAt",
+        "reapRecordedDescendants",
+        "reapRecordedHostServices",
+        "resolveWorktree",
+        "runSupervisor",
+        "sampleProcessTable",
+        "segmentDirectory",
+        "startSupervisor",
+        "writeHostServicesSnapshot"
+      ],
+      "standalone": "ok"
+    },
+    "schema.mjs": {
+      "exports": [
+        "expectedCooperativePlanningKinds",
+        "hasExactPlanningKinds",
+        "object",
+        "planningDocumentKinds",
+        "preparedTargetIntent",
+        "text",
+        "validateEvidence",
+        "validatePlannerLedger",
+        "validatePlannerStage",
+        "validateRequest",
+        "validateWorkflowState"
+      ],
+      "standalone": "ok"
+    },
+    "scope.mjs": {
+      "exports": [
+        "absolute",
+        "inspectPath",
+        "observeCooperativeTarget",
+        "validateObservedTarget",
+        "validateWorkflowId",
+        "within",
+        "workflowStatePath"
+      ],
+      "standalone": "ok"
+    },
+    "store.mjs": {
+      "exports": [
+        "applyCooperativeCommitTransition",
+        "applyCooperativeTargetTransition",
+        "fingerprintRequest",
+        "saveDurableState",
+        "transactWorkflow"
+      ],
+      "standalone": "ok"
+    },
+    "target-preparation.mjs": {
+      "exports": [
+        "applyTargetPreparationTransition",
+        "evaluateTargetPreparation",
+        "readTargetPreparationEvidence",
+        "validateTargetPreparationRecord"
+      ],
+      "standalone": "ok"
+    },
+    "tool-access.mjs": {
+      "exports": [
+        "ALWAYS_ENV_PRESETS",
+        "DEFAULT_EXCLUDED_ENV_PRESETS",
+        "DEFAULT_TOOL_ACCESS",
+        "EVIDENCE_LIMITS",
+        "FORBIDDEN",
+        "NATIVE_CLIENT_CONDITION",
+        "NATIVE_HOST_SERVICE_ACCESS",
+        "OPTIONAL_SHIM_HOST_PATH_IDS",
+        "REQUESTABLE_ENV_PRESETS",
+        "TOOLCHAIN_SHIM_LIMIT",
+        "TOOL_ACCESS_ADAPTERS",
+        "TOOL_ACCESS_CONDITIONS",
+        "TOOL_ACCESS_GATES",
+        "TOOL_ACCESS_KEYS",
+        "TOOL_ACCESS_SERVICES",
+        "TOOL_ENV_PRESETS",
+        "TOOL_ENV_PRESET_MARKERS",
+        "TOOL_ENV_PRESET_NETWORK",
+        "TOOL_HOST_PATHS",
+        "TOOL_PATHS",
+        "TOOL_UNIX_SOCKETS",
+        "buildToolContext",
+        "collectEvidence",
+        "createScratch",
+        "defaultEnvPresetCandidates",
+        "defaultToolAccess",
+        "effectiveGrants",
+        "hasRetainedCleanup",
+        "hostPathPreflight",
+        "hostPathTokens",
+        "isValidDomain",
+        "markerPreset",
+        "nativeScratchFor",
+        "prepareToolchainScratch",
+        "protectedWriteOverlap",
+        "removeScratch",
+        "renderEnv",
+        "resolveForbidden",
+        "resolveHostPaths",
+        "suggestToolAccess",
+        "toolAccessPreflight",
+        "toolAccessReasons",
+        "validateToolAccess",
+        "validateToolPaths"
+      ],
+      "standalone": "ok"
+    },
+    "verification.mjs": {
+      "exports": [
+        "affectedClosure",
+        "applyVersionTransition",
+        "approval",
+        "describeVersionChange",
+        "evaluateCommittedImpact",
+        "evaluateCooperativeVerification",
+        "evaluateRevisionImpact",
+        "evaluateVersionTransition",
+        "invalidateAffectedEvidence",
+        "readCooperativeChanges"
+      ],
+      "standalone": "ok"
+    }
+  }
+}

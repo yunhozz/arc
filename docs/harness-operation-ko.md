@@ -51,7 +51,7 @@
 - Codex는 `model_reasoning_effort`를, Claude·Gemini·Grok은 `effort`를 씁니다. Orchestrator는 대화 모델을 사용합니다.
 - Configure는 패키지에 포함된 후보를 나열합니다. 모델 접근은 계정마다 다릅니다. 카탈로그에 없는 저장된 조합은 계속 표시되며, Apply 전에 다시 선택해야 합니다. 응답 언어 변경은 새 세션에 적용됩니다.
 
-ARC는 로컬 MCP 서버, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. MCP가 켜져 있으면 ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. Grok은 지원되지 않으며 CLI 경로를 사용합니다. 사용자가 직접 만든 `arc` 항목은 그대로 두고 `user entry preserved`로 표시합니다. `arc` → MCP에서 서비스와 등록 상태를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. Server 값을 바꾼 뒤 `Apply`를 누르고 확인해야 적용되며, `Back`은 변경을 버립니다. 끄면 서비스를 중지하고 ARC가 만든 등록을 해제합니다. `~/.arc/mcp`는 남습니다. 환경 값은 설치, 업그레이드, MCP를 켤 때 저장되며 `JAVA_HOME` 등 개발 도구 경로를 바꾸면 Configure → `Apply`를 다시 실행하거나, `arc` → MCP에서 MCP를 껐다가 다시 켜야 합니다. Server 값을 바꾸지 않고 MCP 화면에서 `Apply`를 누르면 저장되지 않습니다.
+ARC는 로컬 MCP 서버, ARC 패키지 전체 사본, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. MCP가 켜져 있으면 ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. Grok은 지원되지 않으며 CLI 경로를 사용합니다. 사용자가 직접 만든 `arc` 항목은 그대로 두고 `user entry preserved`로 표시합니다. `arc` → MCP에서 서비스와 등록 상태를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. Server 값을 바꾼 뒤 `Apply`를 누르고 확인해야 적용되며, `Back`은 변경을 버립니다. 끄면 서비스를 중지하고 ARC가 만든 등록을 해제합니다. `~/.arc/mcp`는 남습니다. 환경 값은 설치, 업그레이드, MCP를 켤 때 저장되며 `JAVA_HOME` 등 개발 도구 경로를 바꾸면 Configure → `Apply`를 다시 실행하거나, `arc` → MCP에서 MCP를 껐다가 다시 켜야 합니다. Server 값을 바꾸지 않고 MCP 화면에서 `Apply`를 누르면 저장되지 않습니다. 모든 플랫폼 홈의 `skills/arc/runtime/cli.mjs` 입구가 불러오는 런타임 코어는 `~/.arc/runtime`에 한 번만 설치되고, 관리 작업은 `~/.arc/management.lock`으로 직렬화됩니다.
 
 ![이전에 MCP를 끈 적이 없다면 설치 시 ARC MCP 사용자 서비스를 시작하고 Claude, Codex, Gemini에 arc 서버를 등록합니다. arc → MCP에서 켜고 끌 수 있으며, Uninstall로 등록·서비스·~/.arc/mcp를 제거합니다.](images/mcp-lifecycle.svg)
 
@@ -148,9 +148,21 @@ supervisor는 시작했지만 시작 기록에 실패하면 `dispatch_start_unre
 
 Standalone은 Claude, Codex, Gemini, Grok에서 검증되었습니다. Mixed 라우팅에서는 아래 호스트 규칙을 따르고 각 디스패치 결과를 확인하세요.
 
-ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. MCP 호출은 호스트 샌드박스 승인 절차를 거치지 않으므로, CLI 경로에서 `host_sandbox_blocked`로 보류된 작업이 MCP 경로에서는 진행될 수 있습니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. ARC MCP는 Orchestrator만 호출하며, 전문 역할과 bridge 자식 세션은 호출하지 않습니다. MCP가 꺼져 있거나 연결되지 않으면, 또는 Grok 호스트에서는 Orchestrator가 CLI 경로를 사용합니다. `waitMs > 0`으로 `observe`를 호출할 때도 CLI를 사용합니다.
+ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. MCP 호출은 호스트 샌드박스 승인 절차를 거치지 않으므로, CLI 경로에서 `host_sandbox_blocked`로 보류된 작업이 MCP 경로에서는 진행될 수 있습니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. ARC MCP는 Orchestrator만 호출하며, 전문 역할과 bridge 자식 세션은 호출하지 않습니다. MCP가 꺼져 있거나 연결되지 않으면, 또는 Grok 호스트에서는 Orchestrator가 CLI 경로를 사용합니다. `waitMs`가 플랫폼의 `observeWaitLimitMs`보다 큰 `observe`를 호출할 때도 CLI를 사용합니다. 한도는 `arc_system_status`와 거부된 호출 결과의 `limitMs`로 확인합니다.
 
 ![Orchestrator가 로컬 ARC MCP 서버를 호출하면 서버가 호스트 샌드박스 밖에서 ARC 런타임 명령을 실행합니다. MCP를 쓸 수 없거나 디스패치 결과를 오래 기다려야 할 때는 CLI를 사용합니다.](images/mcp-call-path.svg)
+
+### 관리 및 관찰 도구
+
+Orchestrator는 MCP 도구 4개를 더 사용해 설치 상태를 읽거나 바꿀 수 있습니다. `arc_system_status`(읽기 전용)는 서버, 런타임 코어, 설치와 플랫폼, observe 대기 한도, `management.lock`을 보고합니다. `arc_watch_events`(읽기 전용)는 작업 디렉터리 범위의 최근 세션 이벤트 스냅샷을 돌려줍니다. `arc_configure_preview`(읽기 전용)는 Configure 변경이 무엇을 하는지 보여 주고 fingerprint를 돌려줍니다. `arc_configure_apply`는 그 변경을 그 자리에서 적용하며, 사용자가 명시적으로 요청했고 preview를 확인한 뒤에만 호출합니다.
+
+- `arc_configure_apply`가 timeout되거나 연결이 끊기면 Orchestrator는 다시 보내지 않습니다. `arc_system_status`의 `management.lock`과 설치 상태를 확인한 뒤 Stop-and-inspect를 따릅니다.
+- `management.lock`은 정상이면 `{schema, pid, holder, operation, startedAt, stale}`이고, 파일이 비었거나 읽을 수 없으면 `{corrupt: true, path, stale}`입니다. 손상된 잠금에서는 `pid`와 `holder`를 알 수 없습니다. `stale`이 true이면 다음 관리 작업이 잠금을 회수합니다. `management_busy` 거부의 `lock`에는 `stale`이 없을 수 있습니다. 거부 직후 잠금이 풀렸거나 잠금 경로가 일반 파일이 아니면 `lock`이 `null`일 수 있습니다.
+- 이 도구들에는 CLI 예비 경로가 없습니다. 하나가 실패하면 `arc`(Status 또는 Configure)나 `arc watch`를 직접 실행하세요.
+- Grok에서는 이 도구들을 쓸 수 없습니다.
+- 런타임 코어를 교체할 때는 디렉터리 rename이 두 번 일어납니다. 그 사이에 `~/.arc/runtime`이 잠깐 없는 구간이 있고, 이때 시작한 CLI는 `ERR_MODULE_NOT_FOUND`로 실패합니다. ARC는 종료되지 않은 디스패치가 있으면 교체를 거부하지만, 그 검사 직후 시작한 디스패치는 role-routing 잠금을 잡지 않으므로 교체와 경합할 수 있습니다.
+- 관리 도구는 `~/.arc/mcp/server`의 ARC 패키지 사본으로 실행됩니다. npx 캐시를 지우거나 ARC 밖에서 npm 패키지를 갱신·삭제해도 영향을 받지 않습니다. `arc` 명령, 업그레이드, 제거가 npm 패키지를 쓰므로 npm 패키지는 그대로 남습니다. 사본이 손상됐거나 실행 중인 서버와 버전이 다르면 이 도구들은 `management_unavailable`을 돌려줍니다. 이때는 `arc` → Configure → Apply를 실행하고, `arc` 명령이 없으면 `npx --yes @yunhozz/arc`를 실행하세요.
+- `arc_system_status`는 서버가 시작된 뒤의 최근 MCP 호출 오류도 최대 20개 보여 줍니다. 새 ARC 버전은 요청할 때만(`checkUpdate`) npm에서 최대 10초 동안 확인합니다. 업그레이드는 `arc` → Status에서 합니다.
 
 N = 네이티브, 모든 역할. B = bridge, 모든 역할. R = bridge, 읽기 역할만. H = 보류. 읽기 역할은 Scouter, Architect, Planner, Reviewer입니다. 쓰기 역할은 Implementer와 Tester입니다.
 

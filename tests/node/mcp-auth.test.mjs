@@ -6,6 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import {createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
+import {MANAGEMENT_TOOLS} from '../../lib/mcp/management.mjs';
+import {TOOLS} from '../../lib/mcp/tools.mjs';
 
 test('T-3: the same-port gate authenticates every HTTP path before fastmcp', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-auth-'));
@@ -69,7 +71,7 @@ test('T-3: the same-port gate authenticates every HTTP path before fastmcp', asy
     const payload = list.headers['content-type'].startsWith('text/event-stream')
       ? list.data.split('\n').find(line => line.startsWith('data: ')).slice(6)
       : list.data;
-    assert.equal(JSON.parse(payload).result.tools.length, 16);
+    assert.equal(JSON.parse(payload).result.tools.length, TOOLS.length + MANAGEMENT_TOOLS.length);
   } finally {
     await server.close();
   }

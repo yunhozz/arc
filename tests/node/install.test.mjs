@@ -28,9 +28,10 @@ for(const platform of ['codex','claude'])test(`HSR: ${platform} uninstall never 
 
 test('management install appends the injected MCP row after publication', async t => {
  const {executeOperation}=await import('../../lib/management/operations.mjs');
- const baseline=await executeOperation({safeFs},{kind:'install',plans:[fixture(t)]});
+ const first=fixture(t);
+ const baseline=await executeOperation({safeFs,userHome:first.target.userHome},{kind:'install',plans:[first]});
  const plan=fixture(t),row='MCP: On';
- const result=await executeOperation({safeFs,mcp:{ensure:async()=>{
+ const result=await executeOperation({safeFs,userHome:plan.target.userHome,mcp:{ensure:async()=>{
   assert.equal(fs.readFileSync(plan.target.home+'/skills/arc/SKILL.md','utf8'),'codex');
   return {status:'ok',registrations:{},rows:[row]};
  }}},{kind:'install',plans:[plan]});
@@ -38,4 +39,24 @@ test('management install appends the injected MCP row after publication', async 
  assert.deepEqual(rest,baseline);
  assert.deepEqual(messages,[row]);
  assert.equal(mcp.status,'ok');
+});
+function runtimePayload(version='1.2.3'){
+ const files=new Map([['package.json',Buffer.from(JSON.stringify({version}))]]),root='shared/skill/runtime';
+ const walk=(dir,prefix='')=>{for(const entry of fs.readdirSync(path.join(root,dir),{withFileTypes:true})){const rel=dir?dir+'/'+entry.name:entry.name;if(entry.isDirectory())walk(rel);else files.set(root+'/'+rel,fs.readFileSync(path.join(root,rel)));}};
+ walk('');return{files};
+}
+test('installTargets publishes the shared runtime core once before the home transaction',async t=>{
+ const {buildRuntimeCorePlan,readRuntimeCore,runtimeCoreRoot}=await import('../../lib/installer/runtime-core.mjs');
+ const plan=fixture(t);plan.runtimeCore=buildRuntimeCorePlan({payload:runtimePayload(),userHome:plan.target.userHome,safeFs});
+ const result=await api.installTargets([plan],{safeFs,leaseHomes:[plan.target.home]});
+ assert.equal(result.results[0].status,'installed');
+ const core=readRuntimeCore(plan.target.userHome);assert.equal(core.state,'ready');assert.equal(core.manifest.packageVersion,'1.2.3');
+ assert.equal(fs.statSync(runtimeCoreRoot(plan.target.userHome)).mode&0o777,0o700);
+});
+test('core publication failure fails every result and leaves the home untouched',async t=>{
+ const {buildRuntimeCorePlan,runtimeCoreRoot}=await import('../../lib/installer/runtime-core.mjs');
+ const plan=fixture(t);plan.runtimeCore=buildRuntimeCorePlan({payload:runtimePayload(),userHome:plan.target.userHome,safeFs});
+ const result=await api.installTargets([plan],{safeFs,hooks:{fault(event){if(event.phase==='before-publish'&&event.path===runtimeCoreRoot(plan.target.userHome))throw Error('core publish failed');}}});
+ assert.equal(result.results[0].status,'failed');assert.equal(result.results[0].error.message,'core publish failed');
+ assert.equal(fs.existsSync(runtimeCoreRoot(plan.target.userHome)),false);assert.equal(fs.existsSync(plan.target.home+'/skills/arc'),false);
 });

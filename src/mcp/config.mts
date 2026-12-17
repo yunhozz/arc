@@ -28,6 +28,7 @@ export interface McpConfig {
   enabled: boolean;
   homes?: Partial<Record<Platform, string>>;
   env?: Record<string, string>;
+  packageRoot?: string;
   [key: string]: unknown;
 }
 
@@ -47,6 +48,11 @@ export function mcpPaths(userHome: string) {
     logsDir,
     logFile: path.join(logsDir, 'server.log'),
   };
+}
+
+export function runtimeCorePaths(userHome: string) {
+  const root = path.join(userHome, '.arc', 'runtime');
+  return {root, cli: path.join(root, 'cli.mjs'), manifest: path.join(root, 'core.json')};
 }
 
 export function pickEnv(env: Record<string, unknown>) {

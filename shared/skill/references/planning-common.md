@@ -280,7 +280,7 @@ Follow [handoff-worktree](handoff-worktree.md).
 
 Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
 
-Installed workflow connects plan-mode document commits to Implementer assignment for every task of the workflow. On the CLI path, resolve `<target-home>/skills/arc/runtime/cli.mjs` from the actual loaded skill selected by the installer, including custom homes. Pass path/options as separate `node` arguments. Shell uses safely assigned/quoted `node "$ARC_RUNTIME_ENTRY" <command> --cwd "$ARC_CHECKOUT" --workflow "$ARC_WORKFLOW_ID" --input -`. Follow [handoff](handoff.md) invocation/continuity.
+Installed workflow connects plan-mode document commits to Implementer assignment for every task of the workflow. On the CLI path, resolve `<target-home>/skills/arc/runtime/cli.mjs` from the actual loaded skill selected by the installer, including custom homes. Pass path/options as separate `node` arguments. Shell uses safely assigned/quoted `node "$ARC_RUNTIME_ENTRY" <command> --cwd "$ARC_CHECKOUT" --workflow "$ARC_WORKFLOW_ID" --input -`. Follow [handoff](handoff.md) invocation/continuity. `ARC_RUNTIME_ENTRY` is defined under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
 
 Entry updates migrate no state/renew no approvals; drift requires current evidence. Scope is repository cooperative decisions/records, not native hook/provider/installer installation or blocking direct tools. `no-plan`/omission stays unsupported through Phases 2/3, implying neither policy violation nor new document duty.
 

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,10 +9,61 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {mcpPaths, readMcpConfig, writeMcpConfig} from '../../lib/mcp/config.mjs';
 import {compositeContext} from './fixtures/install-mode.mjs';
 import {executeOperation, prepareOperation} from '../../lib/management/operations.mjs';
+import {installerRegistryOf} from '../../lib/platforms/index.mjs';
 
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'))).version;
 const loadStep = () => import('../../lib/management/mcp.mjs');
+
+
+const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const MODEL_FILES = installerRegistryOf().byAnchorOrder().map(({payloadPrefix}) => `${payloadPrefix}/skill/models.toml`);
+
+function miniPackage(t, {version = '1.0.0', files = {}} = {}) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mini-')));
+  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  const root = path.join(base, 'arc 패키지');
+  const content = {
+    'package.json': JSON.stringify({name: 'arc', version}),
+    'lib/mcp/server.mjs': 'export const startArcMcpServer = () => {};\n',
+    'lib/a.mjs': 'export const a = 1;\n',
+    ...files,
+  };
+  const lines = [];
+  for (const [name, text] of Object.entries(content)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+    fs.writeFileSync(path.join(root, name), text);
+    lines.push(sha256(text) + '  ' + name);
+  }
+  for (const name of MODEL_FILES) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+    fs.writeFileSync(path.join(root, name), 'models\n');
+  }
+  const writeManifest = manifestLines => fs.writeFileSync(path.join(root, 'MANIFEST.sha256'), manifestLines.map(line => line + '\n').join(''));
+  writeManifest(lines);
+  return {root, lines, writeManifest};
+}
+
+function treeOf(directory) {
+  const entries = [];
+  const walk = (current, relative) => {
+    const stat = fs.lstatSync(current);
+    const mode = stat.mode & 0o777;
+    if (stat.isDirectory()) {
+      entries.push({path: relative, kind: 'dir', mode});
+      for (const name of fs.readdirSync(current)) walk(path.join(current, name), relative ? relative + '/' + name : name);
+    } else if (stat.isSymbolicLink()) {
+      entries.push({path: relative, kind: 'link', mode, target: fs.readlinkSync(current)});
+    } else {
+      entries.push({path: relative, kind: 'file', mode, sha: sha256(fs.readFileSync(current))});
+    }
+  };
+  walk(directory, '');
+  return entries.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+const repoManifestFiles = () => fs.readFileSync(path.join(packageRoot, 'MANIFEST.sha256'), 'utf8')
+  .split('\n').filter(Boolean).map(line => line.slice(66));
 
 function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
   const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-lifecycle-')));
@@ -108,7 +161,9 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   await mcp.disable(f.context);
   f.calls.length = 0;
   f.context.env.LANG = 'ko_KR.UTF-8';
+  const inoBeforeOff = fs.statSync(f.paths.serverDir).ino;
   assert.equal((await mcp.ensure(f.context, {restart: true})).status, 'ok');
+  assert.notEqual(fs.statSync(f.paths.serverDir).ino, inoBeforeOff);
   assert.deepEqual(f.calls, []);
   assert.equal(f.config().enabled, false);
   assert.equal(f.config().env.LANG, 'ko_KR.UTF-8');
@@ -207,6 +262,7 @@ test('remove last platform deletes everything while preserving a foreign Codex e
   await mcp.ensure(f.context);
   const foreign = '[mcp_servers.arc]\nurl = "https://example.org/mcp"\n';
   fs.writeFileSync(f.codex, foreign);
+  fs.mkdirSync(path.join(f.paths.root, 'server.previous-a'));
   for (const id of ['claude', 'codex']) fs.rmSync(path.join(f.context.userHome, '.' + id, 'skills/arc'), {recursive: true});
   const result = await runMcpStep({...f.context, mcp}, {kind: 'uninstall', target: 'codex'}, {code: 0});
   assert.equal(result.mcp.status, 'ok');
@@ -418,11 +474,6 @@ test('installed copy imports without package', async t => {
   assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
   const copy = path.join(f.context.userHome, 'isolated');
   fs.renameSync(f.paths.serverDir, copy);
-  assert.deepEqual(fs.readdirSync(copy).sort(), ['lib', 'vendor']);
-  assert.deepEqual(fs.readdirSync(path.join(copy, 'lib/mcp')).sort(),
-    fs.readdirSync(path.join(packageRoot, 'lib/mcp')).filter(name => name.endsWith('.mjs')).sort());
-  assert.deepEqual(fs.readdirSync(path.join(copy, 'vendor/fastmcp')).sort(),
-    fs.readdirSync(path.join(packageRoot, 'vendor/fastmcp')).sort());
   const installed = await import(pathToFileURL(path.join(copy, 'lib/mcp/server.mjs')).href);
   assert.equal(typeof installed.startArcMcpServer, 'function');
 });
@@ -484,4 +535,602 @@ test('real runner skips on home override', async t => {
   assert.deepEqual(result.rows, ['MCP: skipped (home_override)']);
   assert.equal(fs.existsSync(f.paths.root), false);
   assert.equal(fs.existsSync(f.unit), false);
+});
+
+test('provision records packageRoot', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep({...f.options, packageRoot: undefined});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  assert.ok(path.isAbsolute(f.config().packageRoot));
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  const other = miniPackage(t);
+  assert.equal((await mcp.ensure({...f.context, packageRoot: other.root})).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+});
+
+test('in-place ensure calls no copyServer and no service write/start/restart and keeps env and port', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const mcp = createMcpStep({...f.options, packageRoot: undefined});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  const before = f.config();
+  const unitBefore = fs.readFileSync(f.unit);
+  const serverStat = fs.statSync(f.paths.serverDir);
+  const gemini = path.join(f.context.userHome, '.gemini/skills/arc');
+  fs.mkdirSync(gemini, {recursive: true});
+  fs.writeFileSync(path.join(gemini, 'SKILL.md'), 'ARC');
+  f.calls.length = 0;
+  f.context.env.LANG = 'ko_KR.UTF-8';
+  const result = await mcp.ensure({...f.context, packageRoot: '/missing-package-root'}, {restart: false, inPlace: true});
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  // Only client registration probes may run; no service command and no health wait.
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl' || call[0] === 'health'), []);
+  assert.ok(f.calls.every(call => call[0] === 'codex' && call[1] === '--version'), JSON.stringify(f.calls));
+  const after = f.config();
+  assert.equal(after.port, before.port);
+  assert.deepEqual(after.env, before.env);
+  assert.equal(after.nodePath, before.nodePath);
+  assert.equal(after.packageVersion, before.packageVersion);
+  assert.equal(after.packageRoot, '/missing-package-root');
+  assert.deepEqual(Object.keys(after.homes).sort(), ['codex', 'gemini']);
+  assert.equal(after.registrations.gemini.state, 'registered');
+  assert.deepEqual(fs.readFileSync(f.unit), unitBefore);
+  assert.equal(fs.statSync(f.paths.serverDir).ino, serverStat.ino);
+  assert.equal(fs.statSync(f.paths.serverDir).mtimeMs, serverStat.mtimeMs);
+});
+
+test('in-place ensure without an old config is skipped as config_missing', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const result = await createMcpStep(f.options).ensure(f.context, {inPlace: true});
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'config_missing');
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.config(), null);
+});
+
+test('in-place ensure without a token file is skipped as token_missing and runs no service command', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.notEqual(f.config(), null);
+  fs.rmSync(f.paths.tokenFile);
+  const before = f.config();
+  f.calls.length = 0;
+  const result = await mcp.ensure(f.context, {restart: false, inPlace: true});
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'token_missing');
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.config(), before);
+});
+
+test('in-place ensure never chooses a port while a normal ensure does', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['codex']});
+  const probed = [];
+  const mcp = createMcpStep({...f.options, isListenable: async port => { probed.push(port); return f.options.isListenable(port); }});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.ok(probed.length > 0, 'instrumentation must see choosePort on the normal path');
+  probed.length = 0;
+  const result = await mcp.ensure(f.context, {restart: false, inPlace: true});
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.deepEqual(probed, []);
+});
+
+test('runMcpStep honors mcpInPlace', async t => {
+  const {runMcpStep} = await loadStep();
+  const f = fixture(t);
+  const seen = [];
+  const mcp = {
+    ensure: async (_context, options) => { seen.push(options); return {status: 'ok', rows: ['ensured']}; },
+    removeAll: async () => { seen.push('removeAll'); return {status: 'ok', rows: ['removed']}; },
+  };
+  await runMcpStep({...f.context, mcp, mcpInPlace: true}, 'install', {code: 0});
+  await runMcpStep({...f.context, mcp, mcpInPlace: true}, 'upgrade', {code: 0});
+  await runMcpStep({...f.context, mcp}, 'upgrade', {code: 0});
+  await runMcpStep({...f.context, mcp, mcpInPlace: true}, {kind: 'uninstall', target: 'all'}, {code: 0});
+  assert.deepEqual(seen, [
+    {restart: false, inPlace: true}, {restart: false, inPlace: true}, {restart: true}, 'removeAll']);
+});
+
+const expectedServerFiles = () => [...repoManifestFiles(), 'MANIFEST.sha256', ...MODEL_FILES].sort();
+
+test('server copy contains exactly the manifest payload with private modes', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const tree = treeOf(f.paths.serverDir);
+  assert.deepEqual(tree.filter(entry => entry.kind === 'file').map(entry => entry.path).sort(), expectedServerFiles());
+  assert.deepEqual(tree.filter(entry => entry.kind === 'link'), []);
+  assert.ok(tree.some(entry => entry.path === '' && entry.kind === 'dir'));
+  for (const entry of tree) assert.equal(entry.mode, entry.kind === 'dir' ? 0o700 : 0o600, entry.path);
+});
+
+test('server copy verifies its payload and loads the packaged native module', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const script = `
+    import path from 'node:path';
+    import {pathToFileURL} from 'node:url';
+    const [serverDir] = process.argv.slice(1);
+    const load = name => import(pathToFileURL(path.join(serverDir, name)).href);
+    const {loadNative} = await load('lib/safe-fs/native.mjs');
+    const {openRoot} = await load('lib/safe-fs/index.mjs');
+    const {verifyPayload} = await load('lib/installer/manifest.mjs');
+    const native = loadNative();
+    verifyPayload({packageRoot: serverDir, safeFs: {openRoot: target => openRoot(target, {native})}});
+  `;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, f.paths.serverDir], {
+    encoding: 'utf8', env: {PATH: process.env.PATH, HOME: f.context.userHome, ARC_MCP_SYSTEM: 'off'}});
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+});
+
+const BAD_PACKAGES = [
+  ['changed content', 'lib/a.mjs', root => fs.writeFileSync(path.join(root, 'lib/a.mjs'), 'changed\n')],
+  ['missing file', 'lib/a.mjs', root => fs.rmSync(path.join(root, 'lib/a.mjs'))],
+  ['file symlink', 'lib/a.mjs', root => {
+    fs.rmSync(path.join(root, 'lib/a.mjs'));
+    fs.writeFileSync(path.join(root, 'lib/real.mjs'), 'export const a = 1;\n');
+    fs.symlinkSync('real.mjs', path.join(root, 'lib/a.mjs'));
+  }],
+  ['directory symlink', 'lib', root => {
+    fs.renameSync(path.join(root, 'lib'), path.join(root, 'elsewhere'));
+    fs.symlinkSync('elsewhere', path.join(root, 'lib'));
+  }],
+  ['missing models.toml', 'codex/skill/models.toml', root => fs.rmSync(path.join(root, 'codex/skill/models.toml'))],
+  ['models.toml directory', 'codex/skill/models.toml', root => {
+    fs.rmSync(path.join(root, 'codex/skill/models.toml'));
+    fs.mkdirSync(path.join(root, 'codex/skill/models.toml'));
+  }],
+  ['missing manifest', 'MANIFEST.sha256', root => fs.rmSync(path.join(root, 'MANIFEST.sha256'))],
+  ['malformed manifest line', 'MANIFEST.sha256', (root, pkg) => pkg.writeManifest([...pkg.lines, 'zz  lib/a.mjs'])],
+  ['duplicate manifest path', 'MANIFEST.sha256', (root, pkg) => pkg.writeManifest([...pkg.lines, pkg.lines[2]])],
+  ...['/abs', '../x', 'lib/../x', 'lib\\a.mjs', 'lib//a.mjs'].map(bad => [
+    'unsafe path ' + bad, 'MANIFEST.sha256', (root, pkg) => pkg.writeManifest([...pkg.lines, 'a'.repeat(64) + '  ' + bad])]),
+  ...[['empty version', ''], ['numeric version', 1]].map(([name, value]) => [
+    name, 'package.json', (root, pkg) => {
+      const text = JSON.stringify({name: 'arc', version: value});
+      fs.writeFileSync(path.join(root, 'package.json'), text);
+      pkg.writeManifest([sha256(text) + '  package.json', ...pkg.lines.slice(1)]);
+    }]),
+];
+
+test('invalid package source fails with server_copy_failed and keeps the old copy', async t => {
+  const {createMcpStep} = await loadStep();
+  for (const [name, failedPath, corrupt] of BAD_PACKAGES) {
+    await t.test(name, async t => {
+      const f = fixture(t);
+      const good = miniPackage(t);
+      assert.equal((await createMcpStep({...f.options, packageRoot: good.root}).ensure(f.context)).status, 'ok');
+      const beforeTree = treeOf(f.paths.serverDir);
+      const beforeIno = fs.statSync(f.paths.serverDir).ino;
+      const beforeConfig = fs.readFileSync(f.paths.configFile);
+      const bad = miniPackage(t, {version: '2.0.0'});
+      corrupt(bad.root, bad);
+      f.calls.length = 0;
+      const result = await createMcpStep({...f.options, packageRoot: bad.root}).ensure(f.context);
+      assert.equal(result.status, 'failed');
+      assert.equal(result.reason, 'server_copy_failed');
+      assert.deepEqual(result.rows, ['MCP: failed (server_copy_failed) — ' + path.join(bad.root, failedPath)]);
+      assert.deepEqual(treeOf(f.paths.serverDir), beforeTree);
+      assert.equal(fs.statSync(f.paths.serverDir).ino, beforeIno);
+      assert.deepEqual(fs.readFileSync(f.paths.configFile), beforeConfig);
+      assert.deepEqual(fs.readdirSync(f.paths.root).filter(entry => /^server\.(tmp|previous)-/.test(entry)), []);
+      assert.deepEqual(f.calls, []);
+    });
+  }
+});
+
+test('ensure and enable record the server copy and its version', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const pkg = miniPackage(t, {version: '9.8.7'});
+  const mcp = createMcpStep({...f.options, packageRoot: pkg.root});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  assert.equal(f.config().packageVersion, '9.8.7');
+  const next = miniPackage(t, {version: '9.8.8'});
+  const enabler = createMcpStep({...f.options, packageRoot: next.root});
+  assert.equal((await enabler.enable(f.context)).status, 'ok');
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  assert.equal(f.config().packageVersion, '9.8.8');
+});
+
+test('in-place ensure from the server copy keeps the copy path', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const serverUrl = name => pathToFileURL(path.join(f.paths.serverDir, name)).href;
+  const copied = await import(serverUrl('lib/management/mcp.mjs'));
+  const operations = await import(serverUrl('lib/management/operations.mjs'));
+  const context = await operations.createManagementContext({
+    cwd: f.context.userHome, env: f.context.env, userHome: f.context.userHome, mcpInPlace: true});
+  const before = treeOf(f.paths.serverDir);
+  const ino = fs.statSync(f.paths.serverDir).ino;
+  f.calls.length = 0;
+  const result = await copied.createMcpStep({...f.options, packageRoot: undefined}).ensure(context, {restart: false, inPlace: true});
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.equal(f.config().packageRoot, f.paths.serverDir);
+  assert.equal(fs.statSync(f.paths.serverDir).ino, ino);
+  assert.deepEqual(treeOf(f.paths.serverDir), before);
+  assert.deepEqual(f.calls.filter(call => call[0] === 'launchctl'), []);
+});
+
+test('a partial phase 1 copy becomes a full copy', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.paths.serverDir, 'lib/mcp'), {recursive: true, mode: 0o700});
+  fs.writeFileSync(path.join(f.paths.serverDir, 'lib/mcp/server.mjs'), 'old\n');
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  const tree = treeOf(f.paths.serverDir);
+  assert.deepEqual(tree.filter(entry => entry.kind === 'file').map(entry => entry.path).sort(), expectedServerFiles());
+});
+
+test('Off without a config records the source package', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep({...f.options, packageRoot: undefined});
+  await mcp.disable(f.context);
+  assert.equal(f.config().enabled, false);
+  assert.equal(f.config().packageRoot, path.resolve(packageRoot));
+  assert.equal(fs.existsSync(f.paths.serverDir), false);
+});
+
+const injected = file => Object.assign(new Error('injected'), {code: 'EACCES', path: file});
+function failRename(t, matches) {
+  const real = fs.renameSync;
+  return t.mock.method(fs, 'renameSync', (from, to) => {
+    if (matches(String(from), String(to))) throw injected(from);
+    return real(from, to);
+  });
+}
+function failRemove(t, matches) {
+  const real = fs.rmSync;
+  return t.mock.method(fs, 'rmSync', (target, options) => {
+    if (matches(String(target))) throw injected(target);
+    return real(target, options);
+  });
+}
+
+const leftoverEntries = f => fs.readdirSync(f.paths.root).filter(entry => /^server\.(tmp|previous)-/.test(entry));
+const copyVersion = directory => JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8')).version;
+
+async function installed(t, f, version = '1.0.0') {
+  const {createMcpStep} = await loadStep();
+  const first = miniPackage(t, {version});
+  assert.equal((await createMcpStep({...f.options, packageRoot: first.root}).ensure(f.context)).status, 'ok');
+  return createMcpStep;
+}
+
+test('a failed swap restores the previous copy', async t => {
+  const swaps = {
+    'moving the existing copy': S => from => from === S,
+    'moving the new copy': S => (from, to) => from.startsWith(S + '.tmp-') && to === S,
+  };
+  for (const [name, condition] of Object.entries(swaps)) {
+    await t.test(name, async t => {
+      const f = fixture(t);
+      const createMcpStep = await installed(t, f);
+      const S = f.paths.serverDir;
+      const beforeTree = treeOf(S);
+      const beforeConfig = fs.readFileSync(f.paths.configFile);
+      const next = miniPackage(t, {version: '2.0.0'});
+      failRename(t, condition(S));
+      f.calls.length = 0;
+      const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+      assert.equal(result.status, 'failed');
+      assert.equal(result.reason, 'server_copy_failed');
+      assert.deepEqual(result.rows, ['MCP: failed (server_copy_failed) — ' + S]);
+      assert.deepEqual(treeOf(S), beforeTree);
+      assert.deepEqual(fs.readFileSync(f.paths.configFile), beforeConfig);
+      assert.deepEqual(leftoverEntries(f), []);
+      assert.deepEqual(f.calls, []);
+    });
+  }
+});
+
+test('a failed restore keeps the previous copy for the next ensure', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const next = miniPackage(t, {version: '2.0.0'});
+  const mocks = [
+    failRename(t, (from, to) => from.startsWith(S + '.tmp-') && to === S),
+    failRename(t, (from, to) => from.startsWith(S + '.previous-') && to === S),
+  ];
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.equal(fs.existsSync(S), false);
+  const previous = fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.previous-'));
+  assert.equal(previous.length, 1);
+  const kept = path.join(f.paths.root, previous[0], 'server');
+  assert.equal(copyVersion(kept), '1.0.0');
+  assert.deepEqual(result.rows, ['MCP: failed (server_copy_failed) — ' + kept]);
+  assert.deepEqual(fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.tmp-')), []);
+  for (const mock of mocks.reverse()) mock.mock.restore();
+  assert.equal((await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context)).status, 'ok');
+  assert.equal(copyVersion(S), '2.0.0');
+  assert.deepEqual(leftoverEntries(f), []);
+});
+
+test('an interrupted swap is recovered from the newest previous copy', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const S = f.paths.serverDir;
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  for (const [name, version] of [['a', '0.1.0'], ['b', '0.2.0']]) {
+    const directory = path.join(f.paths.root, 'server.previous-' + name, 'server');
+    fs.mkdirSync(directory, {recursive: true});
+    fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({version}));
+  }
+  fs.mkdirSync(path.join(f.paths.root, 'server.tmp-1'));
+  fs.utimesSync(path.join(f.paths.root, 'server.previous-a'), new Date(2000000000000), new Date(2000000000000));
+  fs.utimesSync(path.join(f.paths.root, 'server.previous-b'), new Date(1000000000000), new Date(1000000000000));
+  const bad = miniPackage(t, {version: '3.0.0'});
+  fs.writeFileSync(path.join(bad.root, 'lib/a.mjs'), 'tampered\n');
+  const result = await createMcpStep({...f.options, packageRoot: bad.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.equal(copyVersion(S), '0.1.0');
+  assert.deepEqual(leftoverEntries(f), []);
+});
+
+test('a successful swap removes leftover copies only', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const outside = path.join(f.context.userHome, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'keep');
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  fs.mkdirSync(path.join(f.paths.root, 'server.tmp-1'));
+  fs.mkdirSync(path.join(f.paths.root, 'server.previous-a'));
+  fs.writeFileSync(path.join(f.paths.root, 'server.tmp-file'), 'file');
+  fs.symlinkSync(outside, path.join(f.paths.root, 'server.previous-link'));
+  const pkg = miniPackage(t);
+  const result = await createMcpStep({...f.options, packageRoot: pkg.root}).ensure(f.context);
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server')).sort(),
+    ['server', 'server.previous-link', 'server.tmp-file']);
+  assert.equal(fs.readFileSync(path.join(f.paths.root, 'server.tmp-file'), 'utf8'), 'file');
+  assert.equal(fs.readlinkSync(path.join(f.paths.root, 'server.previous-link')), outside);
+  assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'keep');
+});
+
+test('an undeletable previous copy is reported and cleaned up later', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const next = miniPackage(t, {version: '2.0.0'});
+  const mock = failRemove(t, target => target.startsWith(S + '.previous-'));
+  const mcp = createMcpStep({...f.options, packageRoot: next.root});
+  const result = await mcp.ensure(f.context);
+  assert.equal(result.status, 'ok');
+  assert.equal(copyVersion(S), '2.0.0');
+  const stuck = fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.previous-'));
+  assert.equal(stuck.length, 1);
+  const line = 'MCP: old server copy not removed — ' + path.join(f.paths.root, stuck[0]);
+  assert.equal(result.rows.at(-1), line);
+  assert.equal(result.rows.filter(row => row === line).length, 1);
+  await mcp.disable(f.context);
+  assert.equal(f.config().enabled, false);
+  const off = await mcp.ensure(f.context);
+  assert.equal(off.status, 'ok');
+  assert.equal(f.config().enabled, false);
+  assert.equal(off.rows.filter(row => row === line).length, 1);
+  mock.mock.restore();
+  const clean = await mcp.ensure(f.context);
+  assert.equal(clean.status, 'ok');
+  assert.deepEqual(leftoverEntries(f), []);
+  assert.deepEqual(clean.rows.filter(row => row.includes('old server copy not removed')), []);
+});
+
+test('an undeletable previous copy is still reported when a later step throws', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const next = miniPackage(t, {version: '2.0.0'});
+  failRemove(t, target => target.startsWith(S + '.previous-'));
+  failRename(t, (from, to) => to === f.paths.configFile || from === f.paths.configFile
+    || from.startsWith(f.paths.configFile + '.') || to.startsWith(f.paths.configFile + '.'));
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'mcp_step_failed');
+  const stuck = fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.previous-'));
+  assert.equal(stuck.length, 1);
+  assert.equal(result.rows.at(-1), 'MCP: old server copy not removed — ' + path.join(f.paths.root, stuck[0]));
+  assert.equal(result.rows.filter(row => row.includes('old server copy not removed')).length, 1);
+  assert.match(result.rows[0], /^MCP: failed \(mcp_step_failed\)/);
+});
+
+test('a failed restore keeps the previous copy when the server was a symlink', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const S = f.paths.serverDir;
+  const outside = path.join(f.context.userHome, 'outside');
+  fs.mkdirSync(path.join(outside), {recursive: true});
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'keep');
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  fs.symlinkSync(outside, S);
+  const next = miniPackage(t, {version: '2.0.0'});
+  failRename(t, (from, to) => from.startsWith(S + '.tmp-') && to === S);
+  failRename(t, (from, to) => from.startsWith(S + '.previous-') && to === S);
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.equal(fs.lstatSync(S, {throwIfNoEntry: false}), undefined);
+  const previous = fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.previous-'));
+  assert.equal(previous.length, 1);
+  const kept = path.join(f.paths.root, previous[0], 'server');
+  assert.equal(fs.lstatSync(kept).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(kept), outside);
+  assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'keep');
+});
+
+test('an unreadable server path does not hide the original failure or delete anything', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const bad = miniPackage(t, {version: '2.0.0'});
+  fs.writeFileSync(path.join(bad.root, 'lib/a.mjs'), 'tampered\n');
+  fs.mkdirSync(S + '.previous-old/server', {recursive: true});
+  const real = fs.lstatSync;
+  let reads = 0;
+  // The 1st read is recoverServer's; every later read of the server path fails.
+  t.mock.method(fs, 'lstatSync', (target, options) => {
+    if (String(target) === S && ++reads >= 2) throw injected(S);
+    return real(target, options);
+  });
+  const result = await createMcpStep({...f.options, packageRoot: bad.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  const stage = path.join(f.paths.root, fs.readdirSync(f.paths.root).find(entry => entry.startsWith('server.tmp-')));
+  assert.deepEqual(result.rows, [
+    'MCP: failed (server_copy_failed) — ' + path.join(bad.root, 'lib/a.mjs'),
+    'MCP: old server copy not removed — ' + S + '.previous-old',
+    'MCP: old server copy not removed — ' + stage,
+  ]);
+  assert.equal(fs.existsSync(S + '.previous-old/server'), true);
+  assert.equal(fs.existsSync(stage), true);
+});
+
+test('an unreadable previous copy is kept and reported without hiding the original failure', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const S = f.paths.serverDir;
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  const previous = S + '.previous-old';
+  fs.mkdirSync(path.join(previous, 'server'), {recursive: true});
+  const bad = miniPackage(t, {version: '2.0.0'});
+  fs.writeFileSync(path.join(bad.root, 'lib/a.mjs'), 'tampered\n');
+  const real = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (target, options) => {
+    if (String(target) === path.join(previous, 'server')) throw injected(target);
+    return real(target, options);
+  });
+  const result = await createMcpStep({...f.options, packageRoot: bad.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.deepEqual(result.rows, [
+    'MCP: failed (server_copy_failed) — ' + path.join(bad.root, 'lib/a.mjs'),
+    'MCP: old server copy not removed — ' + previous,
+  ]);
+  assert.equal(fs.existsSync(path.join(previous, 'server')), true);
+  assert.deepEqual(leftoverEntries(f), ['server.previous-old']);
+});
+
+test('one uninspectable leftover does not hide the others', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const stuck = S + '.previous-stuck';
+  fs.mkdirSync(stuck);
+  fs.mkdirSync(S + '.previous-old');
+  const next = miniPackage(t, {version: '2.0.0'});
+  const real = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (target, options) => {
+    if (String(target) === stuck) throw injected(target);
+    return real(target, options);
+  });
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'ok');
+  assert.equal(copyVersion(S), '2.0.0');
+  assert.equal(result.rows.at(-1), 'MCP: old server copy not removed — ' + stuck);
+  assert.equal(result.rows.filter(row => row.includes('old server copy not removed')).length, 1);
+  assert.deepEqual(leftoverEntries(f), ['server.previous-stuck']);
+});
+
+test('a failed restore keeps the previous copy when the server was a file', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const S = f.paths.serverDir;
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  fs.writeFileSync(S, 'not a directory');
+  const next = miniPackage(t, {version: '2.0.0'});
+  failRename(t, (from, to) => from.startsWith(S + '.tmp-') && to === S);
+  failRename(t, (from, to) => from.startsWith(S + '.previous-') && to === S);
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.equal(fs.lstatSync(S, {throwIfNoEntry: false}), undefined);
+  const previous = fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.previous-'));
+  assert.equal(previous.length, 1);
+  assert.equal(fs.readFileSync(path.join(f.paths.root, previous[0], 'server'), 'utf8'), 'not a directory');
+});
+
+test('a stage that cannot be removed does not mask the original failure', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const beforeTree = treeOf(S);
+  const bad = miniPackage(t, {version: '2.0.0'});
+  fs.writeFileSync(path.join(bad.root, 'lib/a.mjs'), 'tampered\n');
+  const mock = failRemove(t, target => target.startsWith(S + '.tmp-'));
+  const mcp = createMcpStep({...f.options, packageRoot: bad.root});
+  const result = await mcp.ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  const stage = path.join(f.paths.root, fs.readdirSync(f.paths.root).find(entry => entry.startsWith('server.tmp-')));
+  assert.deepEqual(result.rows, [
+    'MCP: failed (server_copy_failed) — ' + path.join(bad.root, 'lib/a.mjs'),
+    'MCP: old server copy not removed — ' + stage,
+  ]);
+  assert.deepEqual(treeOf(S), beforeTree);
+  mock.mock.restore();
+  assert.equal((await mcp.ensure(f.context)).reason, 'server_copy_failed');
+  assert.deepEqual(leftoverEntries(f), []);
+});
+
+test('replacing a symlinked server keeps the link target', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const outside = path.join(f.context.userHome, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'keep');
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  fs.symlinkSync(outside, f.paths.serverDir);
+  const pkg = miniPackage(t, {version: '2.0.0'});
+  const result = await createMcpStep({...f.options, packageRoot: pkg.root}).ensure(f.context);
+  assert.equal(result.status, 'ok');
+  assert.equal(fs.lstatSync(f.paths.serverDir).isDirectory(), true);
+  assert.equal(copyVersion(f.paths.serverDir), '2.0.0');
+  assert.deepEqual(fs.readdirSync(outside), ['keep.txt']);
+  assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'keep');
+  assert.deepEqual(leftoverEntries(f), []);
+});
+
+test('Off and removing one platform keep the server copy', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const mcp = createMcpStep(f.options);
+  const S = f.paths.serverDir;
+  const ino = fs.statSync(S).ino;
+  const tree = treeOf(S);
+  await mcp.disable(f.context);
+  assert.equal(fs.statSync(S).ino, ino);
+  assert.deepEqual(treeOf(S), tree);
+  fs.rmSync(path.join(f.context.userHome, '.claude/skills/arc'), {recursive: true});
+  const removed = await mcp.removePlatform(f.context, 'claude');
+  assert.equal(removed.status, 'ok');
+  assert.equal(fs.statSync(S).ino, ino);
+  assert.deepEqual(treeOf(S), tree);
+});
+
+test('a stage holding a server folder is kept while the server copy is missing', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.paths.root, 'server.tmp-x/server'), {recursive: true, mode: 0o700});
+  const bad = miniPackage(t, {version: '2.0.0'});
+  fs.writeFileSync(path.join(bad.root, 'lib/a.mjs'), 'tampered\n');
+  const result = await createMcpStep({...f.options, packageRoot: bad.root}).ensure(f.context);
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.deepEqual(result.rows, ['MCP: failed (server_copy_failed) — ' + path.join(bad.root, 'lib/a.mjs')]);
+  assert.equal(fs.lstatSync(path.join(f.paths.root, 'server.tmp-x/server')).isDirectory(), true);
 });

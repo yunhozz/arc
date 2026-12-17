@@ -208,7 +208,7 @@ Use the commit prepare request ID as `intentId`.
 
 ## Revise an approved plan
 
-Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
+Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path). `ARC_RUNTIME_ENTRY` is defined in that section.
 
 This example is a separate timeline. Task `T1` is still uncommitted and needs a fresh Implementer after the revision.
 

@@ -45,7 +45,13 @@ async function freshInstall(t, revision, roles = {arc_tester: 'codex'}) {
     const {inputs, modelConfig} = await inputsFor(platform);
     profileInputs[platform] = inputs; modelConfigs[platform] = modelConfig;
   }
-  const context = {safeFs};
+  // AC-7: the shared core under <userHome>/.arc/runtime is the only runtime; homes need no copy.
+  const core = path.join(f.userHome, '.arc', 'runtime');
+  await fs.mkdir(core, {recursive: true});
+  await fs.cp(path.join(root, 'lib/runtime'), core, {recursive: true});
+  await fs.copyFile(path.join(root, 'lib/policy/role-policy.json'), path.join(core, 'role-policy.json'));
+  for (const platform of ['codex', 'claude']) await fs.rm(path.join(f.homes[platform], 'skills/arc/runtime'), {recursive: true});
+  const context = {safeFs, userHome: f.userHome};
   return {f, targets, profileInputs, modelConfigs, context, config: {...f.config, revision}};
 }
 const install = async s => {

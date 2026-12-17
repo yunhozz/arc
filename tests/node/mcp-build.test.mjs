@@ -9,6 +9,8 @@ import {fileURLToPath} from 'node:url';
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const script = path.join(repo, 'scripts/build-mcp.mjs');
 const output = 'lib/mcp/example.mjs';
+const runtimeOutput = 'lib/runtime/entry.mjs';
+const RUNTIME_ENTRY = "import { neighbor } from './neighbor.mjs';\nexport const value = neighbor;\n";
 
 function runBuild(...args) {
   return spawnSync(process.execPath, [script, ...args], {
@@ -36,6 +38,14 @@ function fixture(t, typescript = '7.0.2') {
   fs.mkdirSync(path.join(root, 'lib/mcp'), {recursive: true});
   fs.writeFileSync(path.join(root, 'src/mcp/example.mts'), 'export const value: number = 42;\n');
   fs.writeFileSync(path.join(root, output), 'export const value = 42;\n');
+  fs.copyFileSync(path.join(repo, 'tsconfig.runtime.json'), path.join(root, 'tsconfig.runtime.json'));
+  fs.mkdirSync(path.join(root, 'src/runtime'), {recursive: true});
+  fs.mkdirSync(path.join(root, 'lib/runtime'), {recursive: true});
+  fs.writeFileSync(path.join(root, 'src/runtime/entry.mts'),
+    "import {neighbor} from './neighbor.mjs';\nexport const value: number = neighbor;\n");
+  fs.writeFileSync(path.join(root, 'src/runtime/neighbor.mts'), 'export const neighbor: number = 1;\n');
+  fs.writeFileSync(path.join(root, 'lib/runtime/neighbor.mjs'), 'export const neighbor = 1;\n');
+  fs.writeFileSync(path.join(root, runtimeOutput), RUNTIME_ENTRY);
   return root;
 }
 
@@ -75,4 +85,78 @@ test('type error fails build', t => {
   fs.writeFileSync(path.join(root, 'src/mcp/example.mts'), 'export const value: number = "wrong";\n');
   assertFailure(runBuild('--root', root), /TS2322/);
   assert.equal(fs.readFileSync(path.join(root, output), 'utf8'), 'export const value = 42;\n');
+});
+
+test('runtime check detects edited lib/runtime output', t => {
+  const root = fixture(t);
+  const file = path.join(root, runtimeOutput);
+  const edited = `${RUNTIME_ENTRY}// edited\n`;
+  fs.writeFileSync(file, edited);
+  assertFailure(runBuild('--root', root, '--check'), /entry\.mjs.*differs/);
+  assert.equal(fs.readFileSync(file, 'utf8'), edited);
+});
+
+test('runtime check rejects output without source', t => {
+  const root = fixture(t);
+  const passing = runBuild('--root', root, '--check');
+  assert.equal(passing.status, 0, passing.stderr);
+  const orphan = path.join(root, 'lib/runtime/orphan.mjs');
+  fs.writeFileSync(orphan, 'export {};\n');
+  assertFailure(runBuild('--root', root, '--check'), /lib\/runtime\/orphan\.mjs has no source/);
+  fs.rmSync(orphan);
+  fs.mkdirSync(path.join(root, 'lib/runtime/adapters'));
+  fs.writeFileSync(path.join(root, 'lib/runtime/adapters/orphan.mjs'), 'export {};\n');
+  assertFailure(runBuild('--root', root, '--check'), /lib\/runtime\/adapters\/orphan\.mjs has no source/);
+});
+
+test('runtime output keeps relative import specifier', t => {
+  const root = fixture(t);
+  fs.rmSync(path.join(root, runtimeOutput));
+  const result = runBuild('--root', root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(fs.readFileSync(path.join(root, runtimeOutput), 'utf8'), /from '\.\/neighbor\.mjs'/);
+  assert.equal(fs.readFileSync(path.join(root, 'lib/runtime/neighbor.mjs'), 'utf8'), 'export const neighbor = 1;\n');
+  assert.deepEqual(fs.readdirSync(path.join(root, 'lib/runtime')).sort(), ['entry.mjs', 'neighbor.mjs']);
+});
+
+const nestedOutput = 'lib/runtime/adapters/nested.mjs';
+
+function nestedFixture(t) {
+  const root = fixture(t);
+  fs.rmSync(path.join(root, 'lib/runtime'), {recursive: true});
+  fs.mkdirSync(path.join(root, 'lib/runtime'));
+  fs.writeFileSync(path.join(root, 'src/runtime/entry.mts'), 'export const value: number = 1;\n');
+  fs.mkdirSync(path.join(root, 'src/runtime/adapters'));
+  fs.writeFileSync(path.join(root, 'src/runtime/adapters/nested.mts'),
+    "import {value} from '../entry.mjs';\nexport const nested: number = value;\n");
+  return root;
+}
+
+test('runtime sources without JS imports build into matching subdirectories', t => {
+  const root = nestedFixture(t);
+  const result = runBuild('--root', root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(root, runtimeOutput), 'utf8'), 'export const value = 1;\n');
+  assert.equal(fs.readFileSync(path.join(root, nestedOutput), 'utf8'),
+    "import { value } from '../entry.mjs';\nexport const nested = value;\n");
+  const checked = runBuild('--root', root, '--check');
+  assert.equal(checked.status, 0, checked.stderr);
+});
+
+test('runtime check detects edited nested output', t => {
+  const root = nestedFixture(t);
+  assert.equal(runBuild('--root', root).status, 0);
+  fs.appendFileSync(path.join(root, nestedOutput), '// edited\n');
+  assertFailure(runBuild('--root', root, '--check'), /lib\/runtime\/adapters\/nested\.mjs differs from the generated file/);
+  fs.rmSync(path.join(root, nestedOutput));
+  assertFailure(runBuild('--root', root, '--check'), /lib\/runtime\/adapters\/nested\.mjs differs from the generated file/);
+});
+
+test('runtime type error leaves every output unchanged', t => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'src/mcp/example.mts'), 'export const value: number = 43;\n');
+  fs.writeFileSync(path.join(root, 'src/runtime/entry.mts'), 'export const value: number = "wrong";\n');
+  assertFailure(runBuild('--root', root), /TS2322/);
+  assert.equal(fs.readFileSync(path.join(root, output), 'utf8'), 'export const value = 42;\n');
+  assert.equal(fs.readFileSync(path.join(root, runtimeOutput), 'utf8'), RUNTIME_ENTRY);
 });

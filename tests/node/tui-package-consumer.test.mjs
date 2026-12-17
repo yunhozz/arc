@@ -45,8 +45,11 @@ test('release consumer opens TUI only on explicit launch and installs independen
   assert.ok(fs.existsSync(entry));const args=['--cwd',workspace,'--workflow',workflow],opts={cwd:s.cwd,env:{...s.env,PATH:process.env.PATH}};
   command(entry,['init',...args,'--input','-'],{...opts,input:JSON.stringify({mode:'plan',actor:{id:'operator'},selection:{messageRef:'target',contentHash:'sha256:'+'a'.repeat(64)}})});
   const status=JSON.parse(command(entry,['status',...args],opts).stdout);assert.equal(status.persisted,true);assert.equal(status.revision,0);
-  fs.appendFileSync(runtime+'/command.mjs','\n// tampered runtime\n');
+  // The shim loads the shared core, so tampering targets the core's command.mjs; restore it for the next platform.
+  const core=s.home+'/.arc/runtime/command.mjs',pristine=fs.readFileSync(core);
+  fs.appendFileSync(core,'\n// tampered runtime\n');
   const tampered=spawnSync(process.execPath,[entry,'status',...args],{...opts,encoding:'utf8'});assert.equal(tampered.status,3);assert.equal(JSON.parse(tampered.stdout).decision,'hold');
+  fs.writeFileSync(core,pristine);
  }
  });
  const previousStates=Object.fromEntries(fresh.results.map(({platform,status})=>[platform,status]));

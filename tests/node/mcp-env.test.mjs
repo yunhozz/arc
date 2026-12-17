@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
-import {arcUrl, createToken, mcpPaths, pickEnv, readMcpConfig, readToken, writeMcpConfig, writeToken} from '../../lib/mcp/config.mjs';
+import {ENV_WHITELIST, arcUrl, createToken, mcpPaths, pickEnv, readMcpConfig, readToken, writeMcpConfig, writeToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {readMcpState} from '../../lib/mcp/status-client.mjs';
 import {createToolHandler, createRuntimeLoader} from '../../lib/mcp/tools.mjs';
@@ -14,25 +14,66 @@ import {createClaudeState, normalizeClaudeLine} from '../../lib/watch/normalize-
 import {createCodexState, normalizeCodexLine} from '../../lib/watch/normalize-codex.mjs';
 import {renderJson} from '../../lib/watch/render.mjs';
 import {createRoutingFixture} from './role-fixtures.mjs';
+import {openRoot} from '../../lib/safe-fs/index.mjs';
+import {loadNative} from '../../lib/safe-fs/native.mjs';
+import {verifyPayload} from '../../lib/installer/manifest.mjs';
+import {buildRuntimeCorePlan, publishRuntimeCore, runtimeCoreRoot} from '../../lib/installer/runtime-core.mjs';
+import {COOPERATIVE_RUNTIME_MODULES} from '../../lib/runtime/bootstrap.mjs';
+import {createHash} from 'node:crypto';
+import {mkdirSync, writeFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+
+const native = loadNative({artifactDirectory: 'build/native'});
+const safeFs = {openRoot: target => openRoot(target, {native})};
+const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
+const packageVersion = JSON.parse(await fs.readFile(path.join(packageRoot, 'package.json'), 'utf8')).version;
+
+async function publishCore(userHome) {
+  const corePlan = buildRuntimeCorePlan({payload: verifyPayload({packageRoot, safeFs}), userHome, safeFs});
+  assert.equal((await publishRuntimeCore(corePlan, {safeFs, leaseHomes: []})).status, 'published');
+}
+
+// A small valid core whose cli echoes the io.env it receives.
+function writeEchoCore(userHome) {
+  const root = runtimeCoreRoot(userHome);
+  const sha = text => 'sha256:' + createHash('sha256').update(text).digest('hex');
+  const files = new Map(COOPERATIVE_RUNTIME_MODULES.map(name => [name, name === 'cli.mjs'
+    ? "export function runWorkflowCommand(args, io) { io.output.write(JSON.stringify({env: io.env}) + '\\n'); return 0; }\n"
+    : 'export {};\n']));
+  files.set('role-policy.json', '{}\n');
+  const hashes = Object.fromEntries([...files].sort(([a], [b]) => a < b ? -1 : 1).map(([name, text]) => [name, sha(text)]));
+  const manifest = {
+    schema: 1, packageVersion: '0.8.0',
+    runtimeHash: sha(Buffer.concat(COOPERATIVE_RUNTIME_MODULES.map(name => Buffer.from(files.get(name))))),
+    policyHash: hashes['role-policy.json'], files: hashes,
+  };
+  mkdirSync(root, {recursive: true, mode: 0o700});
+  for (const [name, text] of files) {
+    mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+    writeFileSync(path.join(root, name), text);
+  }
+  writeFileSync(path.join(root, 'core.json'), JSON.stringify(manifest, null, 2) + '\n');
+}
 
 test('config.env reaches runtime via io.env', async t => {
   const fixture = await createRoutingFixture(t);
   await fixture.cli('claude', {version: '2.1.322'});
+  await publishCore(fixture.userHome);
   const script = `
     import {createToolHandler, createRuntimeLoader} from './lib/mcp/tools.mjs';
-    const [cwd, home, envJSON] = process.argv.slice(1);
+    const [cwd, home, envJSON, userHome, packageVersion] = process.argv.slice(1);
     const env = JSON.parse(envJSON);
     const params = {platform: 'claude', cwd, input: {hostPlatform: 'claude', executionEnvironment: 'claude-cli'}};
-    const loadRuntime = createRuntimeLoader();
-    const result = await createToolHandler({config: {enabled: true, homes: {claude: home}, env}, loadRuntime})('arc_routing_status', params);
+    const loadRuntime = createRuntimeLoader({userHome});
+    const base = {enabled: true, homes: {claude: home}, packageVersion};
+    const result = await createToolHandler({readConfig: () => ({...base, env}), userHome, loadRuntime})('arc_routing_status', params);
     const baseline = await createToolHandler({
-      config: {enabled: true, homes: {claude: home}, env: {...env, PATH: process.env.PATH}},
-      loadRuntime,
+      readConfig: () => ({...base, env: {...env, PATH: process.env.PATH}}), userHome, loadRuntime,
     })('arc_routing_status', params);
     console.log(JSON.stringify([result, baseline]));
   `;
   const child = spawnSync(process.execPath, [
-    '--input-type=module', '-e', script, '--', fixture.cwd, fixture.claudeHome, JSON.stringify(fixture.env),
+    '--input-type=module', '-e', script, '--', fixture.cwd, fixture.claudeHome, JSON.stringify(fixture.env), fixture.userHome, packageVersion,
   ], {encoding: 'utf8', timeout: 30_000, env: {...fixture.env, PATH: '/usr/bin:/bin', ARC_MCP_SYSTEM: 'off'}});
   assert.equal(child.status, 0, child.error?.message || child.stderr);
   const [withEnv, withBaseline] = JSON.parse(child.stdout);
@@ -47,13 +88,57 @@ test('process.env unchanged', async t => {
   const fixture = await createRoutingFixture(t);
   await fixture.cli('claude', {version: '2.1.322'});
   const before = {...process.env};
-  const config = {enabled: true, homes: {claude: fixture.claudeHome}, env: fixture.env};
-  const handler = createToolHandler({config, loadRuntime: createRuntimeLoader()});
+  await publishCore(fixture.userHome);
+  const config = {enabled: true, homes: {claude: fixture.claudeHome}, env: fixture.env, packageVersion};
+  const handler = createToolHandler({
+    readConfig: () => config, userHome: fixture.userHome, loadRuntime: createRuntimeLoader({userHome: fixture.userHome}),
+  });
   const response = await handler('arc_routing_status', {
     platform: 'claude', cwd: fixture.cwd, input: {hostPlatform: 'claude', executionEnvironment: 'claude-cli'},
   });
   assert.equal(response.isError, false);
   assert.ok(isDeepStrictEqual({...process.env}, before), 'process.env changed during the call');
+});
+
+test('ENV_WHITELIST keeps its exact values', () => {
+  assert.deepEqual([...ENV_WHITELIST], [
+    'PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR',
+    'GEMINI_CLI_HOME', 'GROK_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
+    'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'all_proxy',
+    'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+    'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
+    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'AWS_REGION', 'AWS_PROFILE',
+    'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT',
+    'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS', 'XAI_API_KEY',
+    'JAVA_HOME', 'GRADLE_USER_HOME', 'CARGO_HOME', 'NUGET_PACKAGES', 'COREPACK_HOME', 'DENO_DIR',
+    'POETRY_VIRTUALENVS_PATH', 'RUSTUP_HOME', 'DOTNET_ROOT', 'ANDROID_HOME', 'ANDROID_SDK_ROOT',
+  ]);
+});
+
+test('re-read config env never passes names outside the whitelist to the runtime', async t => {
+  const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-env-reread-'));
+  const token = createToken();
+  writeEchoCore(userHome);
+  const start = {schema: 1, enabled: true, port: 0, packageVersion: '0.8.0', homes: {claude: '/home'}, env: {}};
+  const server = await startArcMcpServer({userHome, token, config: start});
+  t.after(async () => {
+    await server.close();
+    await fs.rm(userHome, {recursive: true, force: true});
+  });
+  writeMcpConfig(userHome, {...start, env: {PATH: '/bin', OPENAI_API_KEY: 'allowed', SECRET_TOKEN: 'x', ARC_BRIDGE_CHILD: '1'}});
+  const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+    method: 'POST', headers: {
+      Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+      name: 'arc_status', arguments: {platform: 'claude', cwd: '/workspace', workflow: 'w1'},
+    }}),
+  });
+  const text = await response.text();
+  const result = JSON.parse(response.headers.get('content-type').startsWith('text/event-stream')
+    ? text.split('\n').find(line => line.startsWith('data: ')).slice(6) : text).result;
+  assert.equal(result.isError, false);
+  assert.deepEqual(JSON.parse(result.content[0].text).result.env, {PATH: '/bin', OPENAI_API_KEY: 'allowed'});
 });
 
 test('pickEnv whitelist', () => {

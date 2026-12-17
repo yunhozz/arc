@@ -19,7 +19,7 @@ function fixture(t) {
   fs.mkdirSync(codex, {recursive: true}); fs.mkdirSync(claude, {recursive: true});
   const target = platform => ({platform, home: platform === 'codex' ? codex : claude, userHome});
   const prepared = {target: target('claude'), targets: {codex: target('codex'), claude: target('claude')}, config: {version: 1, revision: 'rev-1', roles: {}}, bytes: Buffer.from('{}'), snapshot: new Map(), managedPaths: [], externalPaths: [], desired: {codex: {}, claude: {}}, existingProfiles: {codex: {}, claude: {}}};
-  return {codex, claude, prepared, context: {safeFs}};
+  return {codex, claude, prepared, context: {safeFs, userHome}};
 }
 const lease = (dispatchId, route, state) => ({version: 1, dispatchId, workflowId: 'wf-1', taskId: `task-${dispatchId}`, requestId: `req-${dispatchId}`, role: 'arc_planner', route, hostPlatform: 'claude', executionEnvironment: 'claude-cli', revision: 'rev-1', profileHash: null, argsDigest: null, state, supervisor: null, child: null, sessionId: null, timeoutMinutes: 20, claims: null, reasons: [], allowedPaths: [], resultPath: null, segment: 0, nativeAgentId: null, createdAt: now, updatedAt: now});
 const attempt = async f => { try { return {published: await publishCompositeFiles(f)}; } catch (error) { return {error}; } };

@@ -9,7 +9,9 @@ import {pathToFileURL} from 'node:url';
 import {FastMCP, jsonSchemaAdapter} from '../../vendor/fastmcp/fastmcp.mjs';
 import {createActivity} from './activity.mjs';
 import type {ErrorKind} from './activity.mjs';
-import {PLATFORMS, mcpPaths, readMcpConfig, readToken} from './config.mjs';
+import {createManagementHandler, createManagementLoader, MANAGEMENT_TOOLS} from './management.mjs';
+import type {ManagementApi} from './management.mjs';
+import {PLATFORMS, mcpPaths, pickEnv, readMcpConfig, readToken} from './config.mjs';
 import type {McpConfig} from './config.mjs';
 import {TOOLS, createRuntimeLoader, createToolHandler, toolInputSchema} from './tools.mjs';
 import type {ToolParams} from './tools.mjs';
@@ -29,6 +31,8 @@ interface ServerOptions {
   config: McpConfig;
   token: string;
   loadRuntime?: Parameters<typeof createToolHandler>[0]['loadRuntime'];
+  readCore?: Parameters<typeof createToolHandler>[0]['readCore'];
+  loadManagement?: (packageRoot: string) => Promise<ManagementApi>;
   now?: () => number;
   logFile?: string;
 }
@@ -146,7 +150,8 @@ async function startHttp(server: FastMCP, port: number, gate: (port: number, del
 }
 
 export async function startArcMcpServer({
-  userHome, config, token, loadRuntime = createRuntimeLoader(), now = Date.now,
+  userHome, config, token, loadRuntime = createRuntimeLoader({userHome}), readCore, loadManagement = createManagementLoader(),
+  now = Date.now,
   logFile = mcpPaths(userHome).logFile,
 }: ServerOptions) {
   const {port, packageVersion} = config;
@@ -159,10 +164,35 @@ export async function startArcMcpServer({
   const activity = createActivity({now});
   const responseContext = new AsyncLocalStorage<ServerResponse>();
   const log = (event: string) => writeLog(logFile, now, event);
-  const handleTool = createToolHandler({config, loadRuntime});
+  // Ports and token keep their start values; only enabled, homes, env and packageRoot follow the current config file.
+  const readConfig = () => {
+    const current = readMcpConfig(userHome).config;
+    return current
+      ? {...config, enabled: current.enabled, homes: current.homes, env: current.env && pickEnv(current.env), packageRoot: current.packageRoot}
+      : config;
+  };
+  const handleTool = createToolHandler({readConfig, loadRuntime, readCore, userHome});
   const server = new FastMCP({name: 'arc', version: packageVersion, logger: silentLogger});
   let boundPort = port;
   let authDenials = 0;
+  const handleManagement = createManagementHandler({
+    readConfig, userHome, loadManagement, loadedRuntimeHash: () => loadRuntime.loadedRuntimeHash?.() ?? null,
+    serverState: () => {
+      const {config: currentConfig} = readMcpConfig(userHome);
+      return {
+        pid: process.pid, startedAt: new Date(startedAt).toISOString(), port: boundPort,
+        enabled: currentConfig?.enabled ?? config.enabled,
+        registrations: selectStatusRegistrations(currentConfig?.registrations, config.registrations),
+        recentErrors: activity.snapshot().recentErrors,
+      };
+    },
+  });
+  const registered = [
+    ...TOOLS.map(tool => ({name: tool.name, description: tool.description, schema: toolInputSchema(tool), handle: handleTool})),
+    ...MANAGEMENT_TOOLS.map(tool => ({
+      name: tool.name, description: tool.description, schema: tool.inputSchema, handle: handleManagement,
+    })),
+  ];
 
   server.getApp().get(STATUS_ENDPOINT, () => {
     const {config: currentConfig} = readMcpConfig(userHome);
@@ -174,11 +204,11 @@ export async function startArcMcpServer({
     );
   });
 
-  for (const tool of TOOLS) {
+  for (const tool of registered) {
     server.addTool<ToolParams>({
       name: tool.name,
       description: tool.description,
-      parameters: jsonSchemaAdapter(toolInputSchema(tool)),
+      parameters: jsonSchemaAdapter(tool.schema),
       execute: async params => {
         const response = responseContext.getStore();
         const call = activity.begin(tool.name, params.platform);
@@ -198,7 +228,7 @@ export async function startArcMcpServer({
         }
 
         try {
-          const {meta, ...result} = await handleTool(tool.name, params);
+          const {meta, ...result} = await tool.handle(tool.name, params);
           if (meta.serverError) {
             kind = 'server_error';
             log('server_error=' + meta.serverError);

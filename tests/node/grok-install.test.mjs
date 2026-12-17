@@ -15,6 +15,7 @@ import {spawnSync} from 'node:child_process';
 import {staticPackageFixture} from './fixtures/static-references.mjs';
 import {parseToml} from '../../lib/models/config.mjs';
 import {verifyPayload} from '../../lib/installer/manifest.mjs';
+import {renderRuntimeEntry, readRuntimeCore} from '../../lib/installer/runtime-core.mjs';
 import {compositeContext, roles} from './fixtures/install-mode.mjs';
 import {refreshManifest} from './fixtures/static-references.mjs';
 
@@ -31,10 +32,14 @@ async function install(context) {
   assert.equal(result.code, 0, result.error?.stack ?? JSON.stringify(result.results));
   return prepared;
 }
-function files(root, prefix = '') {
+// The home keeps only the runtime entry shim, whose bytes embed the user home: compare it as a fixed key.
+function files(root, prefix = '', userHome) {
   return Object.fromEntries(fs.readdirSync(path.join(root, prefix), {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name)).flatMap(entry => {
     const name = path.join(prefix, entry.name);
-    return entry.isDirectory() ? Object.entries(files(root, name)) : [[name, fs.readFileSync(path.join(root, name)).toString('hex')]];
+    if (entry.isDirectory()) return Object.entries(files(root, name, userHome));
+    const bytes = fs.readFileSync(path.join(root, name));
+    if (userHome && name === 'skills/arc/runtime/cli.mjs') { assert.deepEqual(bytes, renderRuntimeEntry(userHome)); return [[name, 'runtime-entry']]; }
+    return [[name, bytes.toString('hex')]];
   }));
 }
 
@@ -46,7 +51,11 @@ test('grok standalone install layout', async t => {
   assert.match(commit, /Write the description and any body in English by default\./);
   assert.doesNotMatch(commit, /\{\{ARC_/);
   assert.deepEqual(fs.readdirSync(path.join(home, 'agents')).sort(), roles.map(role => `arc-${role}.md`).sort());
-  for (const name of ['SKILL.md', 'models.toml', 'settings.toml', 'limits.toml', 'references/coordination.md', 'runtime/cli.mjs', 'runtime/platform-registry.mjs']) assert.ok(fs.existsSync(path.join(home, 'skills/arc', name)), name);
+  for (const name of ['SKILL.md', 'models.toml', 'settings.toml', 'limits.toml', 'references/coordination.md', 'runtime/cli.mjs']) assert.ok(fs.existsSync(path.join(home, 'skills/arc', name)), name);
+  // The full runtime lives in the shared core, not in the home (AC-1).
+  assert.deepEqual(fs.readdirSync(path.join(home, 'skills/arc/runtime')), ['cli.mjs']);
+  assert.equal(readRuntimeCore(context.userHome).state, 'ready');
+  assert.ok(fs.existsSync(path.join(context.userHome, '.arc/runtime/platform-registry.mjs')));
   assert.match(fs.readFileSync(path.join(home, 'AGENTS.md'), 'utf8'), /<!-- arc:begin -->[\s\S]*~\/\.grok\/skills\/arc\/SKILL.md[\s\S]*<!-- arc:end -->/);
   assert.equal(fs.readdirSync(path.join(home, 'skills/arc/references')).filter(name => fs.existsSync(path.join(context.packageRoot, 'grok/skill/references', name))).length, 10);
   for (const role of roles) {
@@ -259,5 +268,5 @@ test('grok install appends the injected MCP row without changing the installed l
   assert.deepEqual(rest, baseline);
   assert.deepEqual(messages, [row]);
   assert.equal(mcp.status, 'ok');
-  assert.deepEqual(files(path.join(injected.userHome, '.grok')), files(path.join(base.userHome, '.grok')));
+  assert.deepEqual(files(path.join(injected.userHome, '.grok'), '', injected.userHome), files(path.join(base.userHome, '.grok'), '', base.userHome));
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {readFileSync, realpathSync, utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {cellWidth, renderScreen} from '../../lib/tui/render.mjs';
@@ -368,6 +369,45 @@ test('Back discards the change and reopening shows the current server value', as
   const before = f.screens.length;
   await runMcpScreen(f.options);
   assert.ok(f.screens[before].lines.some(line => /Server +< On >/.test(line)));
+});
+
+async function realLockRun(t, lockContent, columns) {
+  const {runMcpScreen} = await load();
+  const {createMcpStep} = await import('../../lib/management/mcp.mjs');
+  const userHome = realpathSync(await mkdtemp(join(tmpdir(), 'arc-tui-lock-')));
+  t.after(() => rm(userHome, {recursive: true, force: true}));
+  const lockFile = join(userHome, '.arc/management.lock');
+  await mkdir(join(userHome, '.arc'), {recursive: true});
+  await writeFile(lockFile, lockContent === undefined ? '' : lockContent(userHome));
+  if (lockContent === undefined) {
+    const future = new Date(Date.now() + 60000);
+    utimesSync(lockFile, future, future);
+  }
+  const before = readFileSync(lockFile);
+  const step = createMcpStep({run: async () => assert.fail('must not run'), packageRoot: process.cwd()});
+  const f = fixture(on, [right, down, down, enter, up, enter, enter, down, enter]);
+  f.setViewport({columns, rows: 40});
+  f.options.context = {userHome, cwd: userHome, env: {}};
+  f.options.api.enable = ctx => step.enable(ctx);
+  f.options.api.disable = ctx => step.disable(ctx);
+  await runMcpScreen(f.options);
+  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +< Off >/.test(line)));
+  assert.deepEqual(readFileSync(lockFile), before);
+  return {f, lockFile};
+}
+
+test('a held management lock shows holder and pid on the result screen and keeps state', async t => {
+  const content = () => JSON.stringify({schema: 1, pid: process.pid, holder: 'tui', operation: 'upgrade', startedAt: '2026-12-16T00:00:00.000Z'});
+  const {f} = await realLockRun(t, content, 240);
+  const expected = 'MCP: failed (management_busy) — holder tui, pid ' + process.pid;
+  assert.ok(f.screens.some(({lines}) => lines.some(line => line.trim() === expected)));
+});
+
+for (const columns of [240, 80]) test('a corrupt management lock shows its path on the result screen at ' + columns + ' columns', async t => {
+  const {f, lockFile} = await realLockRun(t, undefined, columns);
+  const fixed = 'MCP: failed (management_busy) — lock file ' + lockFile;
+  if (columns === 240) assert.ok(f.screens.some(({lines}) => lines.some(line => line.trim() === fixed)));
+  else assert.ok(f.screens.some(({lines}) => lines.map(line => line.replace(/\s/g, '')).join('').includes(lockFile)));
 });
 
 const withErrors = (list, extra = {}) => ({...on, status: {...on.status, activity: {...on.status.activity, recentErrors: list, ...extra}}});
