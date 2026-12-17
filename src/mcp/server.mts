@@ -183,6 +183,7 @@ export async function startArcMcpServer({
         pid: process.pid, startedAt: new Date(startedAt).toISOString(), port: boundPort,
         enabled: currentConfig?.enabled ?? config.enabled,
         registrations: selectStatusRegistrations(currentConfig?.registrations, config.registrations),
+        recentErrors: activity.snapshot().recentErrors,
       };
     },
   });

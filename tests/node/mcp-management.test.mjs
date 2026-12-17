@@ -15,6 +15,7 @@ import {OBSERVE_WAIT_LIMIT_MS, TOOLS} from '../../lib/mcp/tools.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
 import {createMcpStep} from '../../lib/management/mcp.mjs';
+import {writeFakeNpm} from './fixtures/fake-npm.mjs';
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 
@@ -49,7 +50,7 @@ async function publishCore(userHome) {
 
 const serverOf = (overrides = {}) => ({
   packageVersion, pid: 4242, startedAt: STARTED, port: 51790, enabled: true,
-  registrations: {claude: {state: 'registered'}}, ...overrides,
+  registrations: {claude: {state: 'registered'}}, recentErrors: [], ...overrides,
 });
 // An empty env has no PATH, so no platform CLI is ever spawned.
 const status = (userHome, extra = {}) => systemStatus({
@@ -61,10 +62,12 @@ test('arc_system_status result matches the §5.6 schema', async t => {
   const manifest = await publishCore(userHome);
   const {exitCode, result} = await status(userHome, {loadedRuntimeHash: manifest.runtimeHash});
   assert.equal(exitCode, 0);
-  assert.deepEqual(Object.keys(result).sort(), ['install', 'management', 'packageVersion', 'platforms', 'runtimeCore', 'schema', 'server']);
+  assert.deepEqual(Object.keys(result).sort(), ['install', 'management', 'packageVersion', 'platforms', 'runtimeCore', 'schema', 'server', 'update']);
   assert.equal(result.schema, 1);
   assert.equal(result.packageVersion, packageVersion);
-  assert.deepEqual(Object.keys(result.server).sort(), ['enabled', 'observeWaitLimitMs', 'pid', 'port', 'registrations', 'startedAt']);
+  assert.deepEqual(Object.keys(result.server).sort(), ['enabled', 'observeWaitLimitMs', 'pid', 'port', 'recentErrors', 'registrations', 'startedAt']);
+  assert.deepEqual(result.server.recentErrors, []);
+  assert.equal(result.update, null);
   assert.equal(result.server.pid, 4242);
   assert.equal(result.server.startedAt, STARTED);
   assert.equal(result.server.port, 51790);
@@ -205,7 +208,7 @@ test('management handler checks config, passes inputs and wraps results', async 
   assert.deepEqual(seen[0][1], {
     cwd: '/workspace', env: {A: '1'}, userHome: '/user-home',
     server: {packageVersion: '1.0.0', pid: 1, startedAt: STARTED, port: 2, enabled: true, registrations: {}},
-    loadedRuntimeHash: 'sha256:' + 'c'.repeat(64),
+    loadedRuntimeHash: 'sha256:' + 'c'.repeat(64), input: undefined,
   });
   const watch = await call(handler, 'arc_watch_events', {input: {tail: 1}});
   assert.equal(watch.meta.exitCode, 2);
@@ -250,6 +253,8 @@ test('MANAGEMENT_TOOLS describes the read-only and configure tools and leaves TO
   assert.equal(byName.arc_watch_events.readOnly, true);
   assert.deepEqual(byName.arc_system_status.inputSchema.required, ['platform', 'cwd']);
   assert.equal(byName.arc_system_status.inputSchema.additionalProperties, false);
+  assert.deepEqual(byName.arc_system_status.inputSchema.properties.input, {type: 'object'});
+  assert.ok(byName.arc_system_status.description.endsWith(' input: {checkUpdate?: boolean}.'));
   const watch = byName.arc_watch_events.inputSchema;
   assert.deepEqual(watch.required, ['platform', 'cwd']);
   assert.equal(watch.properties.input.type, 'object');
@@ -828,4 +833,152 @@ test('a server started from the copy serves all management tools after the sourc
   const stale = await invoke('arc_system_status');
   assert.equal(stale.isError, true);
   assert.equal(body(stale).serverError.code, 'management_unavailable');
+});
+
+// ---- arc_system_status: recentErrors and update check (T16) ----
+
+// The cleanup hook is registered before the folder is removed: it releases and kills the fake npm first.
+function npmFixture(t, source) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-npm-')));
+  const marks = {started: path.join(root, 'started'), release: path.join(root, 'release'), ran: path.join(root, 'ran'), cwd: path.join(root, 'cwd')};
+  t.after(() => {
+    try { fs.writeFileSync(marks.release, ''); } catch {}
+    try { process.kill(Number(fs.readFileSync(marks.started, 'utf8')), 'SIGKILL'); } catch {}
+    fs.rmSync(root, {recursive: true, force: true});
+  });
+  const fake = writeFakeNpm(root, source(marks));
+  return {root, marks, binDir: fake.binDir};
+}
+const answerWith = version => `console.log(JSON.stringify({name: '@yunhozz/arc', version: ${JSON.stringify(version)}}));`;
+const markRun = marks => `const fs = require('node:fs');fs.writeFileSync(${JSON.stringify(marks.ran)}, '');` +
+  `fs.writeFileSync(${JSON.stringify(marks.cwd)}, process.cwd());`;
+const npmEnv = binDir => ({PATH: binDir + path.delimiter + '/usr/bin:/bin'});
+const INVALID = {workflowId: null, decision: 'deny', reasonCode: 'invalid_request'};
+
+async function realServer(t, {env = {}, homes = {claude: null}} = {}) {
+  const userHome = tempDir(t);
+  const token = createToken();
+  const server = await startArcMcpServer({
+    userHome, token, config: {schema: 1, enabled: true, port: 0, packageVersion, packageRoot, homes: {...homes, claude: userHome}, env},
+    readCore: () => ({state: 'missing', manifest: null}),
+  });
+  t.after(() => server.close());
+  const headers = {Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json'};
+  const origin = `http://127.0.0.1:${server.port}`;
+  return {
+    userHome,
+    async status() {
+      const response = await fetch(origin + '/arc/status', {headers});
+      assert.equal(response.status, 200);
+      return response.json();
+    },
+    async call(platform, input, name = 'arc_system_status') {
+      const args = {platform, cwd: userHome, ...(input === undefined ? {} : {input})};
+      const response = await fetch(origin + '/mcp', {
+        method: 'POST', headers,
+        body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name, arguments: args}}),
+      });
+      const text = await response.text();
+      return JSON.parse(response.headers.get('content-type').startsWith('text/event-stream')
+        ? text.split('\n').find(line => line.startsWith('data: ')).slice(6) : text).result;
+    },
+  };
+}
+
+test('recentErrors matches /arc/status', async t => {
+  const fixture = await realServer(t);
+  const first = await fixture.call('claude');
+  assert.equal(first.isError, false);
+  assert.deepEqual(body(first).result.server.recentErrors, []);
+  const failed = await fixture.call('gemini');
+  assert.equal(failed.isError, true);
+  const deadline = Date.now() + 10000;
+  let activity = (await fixture.status()).activity;
+  while (activity.recentErrors.length < 1 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    activity = (await fixture.status()).activity;
+  }
+  assert.equal(activity.recentErrors.length, 1);
+  const result = body(await fixture.call('claude')).result;
+  assert.deepEqual(result.server.recentErrors, activity.recentErrors);
+  assert.equal(result.server.recentErrors[0].tool, 'arc_system_status');
+  assert.equal(result.server.recentErrors[0].platform, 'gemini');
+  assert.equal(result.server.recentErrors[0].kind, 'server_error');
+});
+
+test('no update check without a request', async t => {
+  const fake = npmFixture(t, marks => markRun(marks) + answerWith('999.0.0'));
+  const userHome = tempDir(t);
+  for (const input of [undefined, {}, {checkUpdate: false}]) {
+    const {exitCode, result} = await status(userHome, {env: npmEnv(fake.binDir), input});
+    assert.equal(exitCode, 0);
+    assert.equal(result.update, null);
+  }
+  assert.equal(fs.existsSync(fake.marks.ran), false);
+});
+
+test('checkUpdate reports the update from userHome', async t => {
+  const fake = npmFixture(t, marks => markRun(marks) + answerWith('999.0.0'));
+  const userHome = tempDir(t);
+  const cwd = tempDir(t, 'arc-mcp-cwd-');
+  const {exitCode, result} = await status(userHome, {cwd, env: npmEnv(fake.binDir), input: {checkUpdate: true}});
+  assert.equal(exitCode, 0);
+  assert.deepEqual(result.update, {state: 'available', currentVersion: packageVersion, latestVersion: '999.0.0', reason: null});
+  assert.equal(fs.readFileSync(fake.marks.cwd, 'utf8'), userHome);
+  assert.notEqual(userHome, cwd);
+});
+
+test('a failed update check keeps the status result', async t => {
+  const fake = npmFixture(t, marks => markRun(marks) + 'process.exit(1);');
+  const userHome = tempDir(t);
+  await publishCore(userHome);
+  const {exitCode, result} = await status(userHome, {env: npmEnv(fake.binDir), input: {checkUpdate: true}});
+  assert.equal(exitCode, 0);
+  assert.deepEqual(result.update, {state: 'unknown', currentVersion: packageVersion, latestVersion: null, reason: 'npm_failed'});
+  assert.ok(result.platforms.length >= 1);
+  assert.equal(result.runtimeCore.state, 'ready');
+});
+
+test('other calls respond during an update check', async t => {
+  const fake = npmFixture(t, marks => `const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(marks.started)}, String(process.pid));
+const timer = setInterval(() => {
+  if (fs.existsSync(${JSON.stringify(marks.release)})) { clearInterval(timer); ${answerWith('999.0.0')} }
+  else if (!fs.existsSync(${JSON.stringify(path.dirname(marks.started))})) process.exit(1);
+}, 20);`);
+  const fixture = await realServer(t, {env: npmEnv(fake.binDir)});
+  let finished = false;
+  const first = fixture.call('claude', {checkUpdate: true}).then(response => { finished = true; return response; });
+  const deadline = Date.now() + 15000;
+  while (!fs.existsSync(fake.marks.started) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(fs.existsSync(fake.marks.started), 'fake npm never started');
+  const second = await fixture.call('claude');
+  assert.equal(second.isError, false);
+  assert.equal(body(second).result.update, null);
+  assert.equal(finished, false);
+  fs.writeFileSync(fake.marks.release, '');
+  const done = body(await first);
+  assert.equal(done.exitCode, 0);
+  assert.equal(done.result.update.state, 'available');
+  assert.equal(done.result.update.latestVersion, '999.0.0');
+});
+
+test('invalid system status input is denied', async t => {
+  const fake = npmFixture(t, marks => markRun(marks) + answerWith('999.0.0'));
+  const userHome = tempDir(t);
+  for (const input of [{extra: 1}, {checkUpdate: 'yes'}, {checkUpdate: null}, null, [], 'x']) {
+    const outcome = await status(userHome, {env: npmEnv(fake.binDir), input});
+    assert.equal(outcome.exitCode, 2, JSON.stringify(input));
+    assert.deepEqual(Object.keys(outcome.result).sort(), ['decision', 'message', 'reasonCode', 'workflowId']);
+    assert.deepEqual({...outcome.result, message: undefined}, {...INVALID, message: undefined});
+    assert.equal(typeof outcome.result.message, 'string');
+  }
+  assert.equal(fs.existsSync(fake.marks.ran), false);
+  const fixture = await realServer(t, {env: npmEnv(fake.binDir)});
+  const response = await fixture.call('claude', {checkUpdate: 1});
+  assert.equal(response.isError, false);
+  const parsed = body(response);
+  assert.equal(parsed.exitCode, 2);
+  assert.deepEqual({...parsed.result, message: undefined}, {...INVALID, message: undefined});
+  assert.equal(typeof parsed.result.message, 'string');
 });

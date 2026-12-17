@@ -14,6 +14,7 @@ export interface ServerState {
   port: number;
   enabled: boolean;
   registrations: unknown;
+  recentErrors: unknown[];
 }
 
 // {exitCode, result}, or {serverError:{code,message}} when the management function reports a server-level failure.
@@ -46,9 +47,13 @@ const baseRequired = ['platform', 'cwd'] as const;
 export const MANAGEMENT_TOOLS: readonly ManagementTool[] = Object.freeze([
   {
     name: 'arc_system_status',
-    description: 'Read-only ARC status: server, shared runtime core, install mode, platforms and management lock.',
+    description: 'Read-only ARC status: server, shared runtime core, install mode, platforms and management lock. ' +
+      'input: {checkUpdate?: boolean}.',
     readOnly: true,
-    inputSchema: {type: 'object', additionalProperties: false, required: baseRequired, properties: baseProperties},
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: baseRequired,
+      properties: {...baseProperties, input: {type: 'object'}},
+    },
   },
   {
     name: 'arc_watch_events',
@@ -157,7 +162,7 @@ export function createManagementHandler({readConfig, userHome, loadManagement, s
       // The request abort signal is deliberately not passed on: a started Configure apply always runs to its end.
       const call = {
         arc_system_status: () => api.systemStatus({
-          ...base, loadedRuntimeHash: loadedRuntimeHash(), server: {packageVersion: config.packageVersion, ...serverState()},
+          ...base, input: params.input, loadedRuntimeHash: loadedRuntimeHash(), server: {packageVersion: config.packageVersion, ...serverState()},
         }),
         arc_watch_events: () => api.watchEvents({...base, input: params.input}),
         arc_configure_preview: () => api.previewConfigure!({...base, input: params.input}),
