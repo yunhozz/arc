@@ -932,6 +932,139 @@ test('an undeletable previous copy is reported and cleaned up later', async t =>
   assert.deepEqual(clean.rows.filter(row => row.includes('old server copy not removed')), []);
 });
 
+test('an undeletable previous copy is still reported when a later step throws', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const next = miniPackage(t, {version: '2.0.0'});
+  failRemove(t, target => target.startsWith(S + '.previous-'));
+  failRename(t, (from, to) => to === f.paths.configFile || from === f.paths.configFile
+    || from.startsWith(f.paths.configFile + '.') || to.startsWith(f.paths.configFile + '.'));
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'mcp_step_failed');
+  const stuck = fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.previous-'));
+  assert.equal(stuck.length, 1);
+  assert.equal(result.rows.at(-1), 'MCP: old server copy not removed — ' + path.join(f.paths.root, stuck[0]));
+  assert.equal(result.rows.filter(row => row.includes('old server copy not removed')).length, 1);
+  assert.match(result.rows[0], /^MCP: failed \(mcp_step_failed\)/);
+});
+
+test('a failed restore keeps the previous copy when the server was a symlink', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const S = f.paths.serverDir;
+  const outside = path.join(f.context.userHome, 'outside');
+  fs.mkdirSync(path.join(outside), {recursive: true});
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'keep');
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  fs.symlinkSync(outside, S);
+  const next = miniPackage(t, {version: '2.0.0'});
+  failRename(t, (from, to) => from.startsWith(S + '.tmp-') && to === S);
+  failRename(t, (from, to) => from.startsWith(S + '.previous-') && to === S);
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.equal(fs.lstatSync(S, {throwIfNoEntry: false}), undefined);
+  const previous = fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.previous-'));
+  assert.equal(previous.length, 1);
+  const kept = path.join(f.paths.root, previous[0], 'server');
+  assert.equal(fs.lstatSync(kept).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(kept), outside);
+  assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'keep');
+});
+
+test('an unreadable server path does not hide the original failure or delete anything', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const bad = miniPackage(t, {version: '2.0.0'});
+  fs.writeFileSync(path.join(bad.root, 'lib/a.mjs'), 'tampered\n');
+  fs.mkdirSync(S + '.previous-old/server', {recursive: true});
+  const real = fs.lstatSync;
+  let reads = 0;
+  // The 1st read is recoverServer's; every later read of the server path fails.
+  t.mock.method(fs, 'lstatSync', (target, options) => {
+    if (String(target) === S && ++reads >= 2) throw injected(S);
+    return real(target, options);
+  });
+  const result = await createMcpStep({...f.options, packageRoot: bad.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  const stage = path.join(f.paths.root, fs.readdirSync(f.paths.root).find(entry => entry.startsWith('server.tmp-')));
+  assert.deepEqual(result.rows, [
+    'MCP: failed (server_copy_failed) — ' + path.join(bad.root, 'lib/a.mjs'),
+    'MCP: old server copy not removed — ' + S + '.previous-old',
+    'MCP: old server copy not removed — ' + stage,
+  ]);
+  assert.equal(fs.existsSync(S + '.previous-old/server'), true);
+  assert.equal(fs.existsSync(stage), true);
+});
+
+test('an unreadable previous copy is kept and reported without hiding the original failure', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const S = f.paths.serverDir;
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  const previous = S + '.previous-old';
+  fs.mkdirSync(path.join(previous, 'server'), {recursive: true});
+  const bad = miniPackage(t, {version: '2.0.0'});
+  fs.writeFileSync(path.join(bad.root, 'lib/a.mjs'), 'tampered\n');
+  const real = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (target, options) => {
+    if (String(target) === path.join(previous, 'server')) throw injected(target);
+    return real(target, options);
+  });
+  const result = await createMcpStep({...f.options, packageRoot: bad.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.deepEqual(result.rows, [
+    'MCP: failed (server_copy_failed) — ' + path.join(bad.root, 'lib/a.mjs'),
+    'MCP: old server copy not removed — ' + previous,
+  ]);
+  assert.equal(fs.existsSync(path.join(previous, 'server')), true);
+  assert.deepEqual(leftoverEntries(f), ['server.previous-old']);
+});
+
+test('one uninspectable leftover does not hide the others', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const stuck = S + '.previous-stuck';
+  fs.mkdirSync(stuck);
+  fs.mkdirSync(S + '.previous-old');
+  const next = miniPackage(t, {version: '2.0.0'});
+  const real = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (target, options) => {
+    if (String(target) === stuck) throw injected(target);
+    return real(target, options);
+  });
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'ok');
+  assert.equal(copyVersion(S), '2.0.0');
+  assert.equal(result.rows.at(-1), 'MCP: old server copy not removed — ' + stuck);
+  assert.equal(result.rows.filter(row => row.includes('old server copy not removed')).length, 1);
+  assert.deepEqual(leftoverEntries(f), ['server.previous-stuck']);
+});
+
+test('a failed restore keeps the previous copy when the server was a file', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const S = f.paths.serverDir;
+  fs.mkdirSync(f.paths.root, {recursive: true, mode: 0o700});
+  fs.writeFileSync(S, 'not a directory');
+  const next = miniPackage(t, {version: '2.0.0'});
+  failRename(t, (from, to) => from.startsWith(S + '.tmp-') && to === S);
+  failRename(t, (from, to) => from.startsWith(S + '.previous-') && to === S);
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.equal(fs.lstatSync(S, {throwIfNoEntry: false}), undefined);
+  const previous = fs.readdirSync(f.paths.root).filter(entry => entry.startsWith('server.previous-'));
+  assert.equal(previous.length, 1);
+  assert.equal(fs.readFileSync(path.join(f.paths.root, previous[0], 'server'), 'utf8'), 'not a directory');
+});
+
 test('a stage that cannot be removed does not mask the original failure', async t => {
   const f = fixture(t);
   const createMcpStep = await installed(t, f);

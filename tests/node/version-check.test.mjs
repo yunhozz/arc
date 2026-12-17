@@ -92,13 +92,13 @@ test('the timeout aborts npm without waiting for it', async t => {
 });
 
 test('an npm that ignores SIGTERM still times out', async t => {
-  // Registered before tmp() so the pid file still exists when the hook runs.
-  let pidFile;
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc version check ')));
+  const pidFile = path.join(root, 'npm.pid');
+  // One hook: the child is killed before its folder is removed.
   t.after(() => {
     try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch {}
+    fs.rmSync(root, {recursive: true, force: true});
   });
-  const root = tmp(t);
-  pidFile = path.join(root, 'npm.pid');
   const source = `process.on('SIGTERM', () => {});
 require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
 setInterval(() => {}, 1000);`;
