@@ -5,21 +5,13 @@ import {initializeCooperativeWorkflow,commandResult} from './bootstrap.mjs';
 import {runCooperativeCommand} from './cooperative.mjs';
 import {absolute,validateWorkflowId} from './scope.mjs';
 import {saveRevisionCopy,writeHandoffRecord} from './handoff-record.mjs';
-import {prepareRoleDispatch as prepareRoleDispatchJs,routingStatus as routingStatusJs,invalidRoutingRequest,cleanupDispatches as cleanupDispatchesJs,assignmentProblems} from './role-routing.mjs';
-import {shapeStartHostServiceResult,startNativeHostServices as startNativeHostServicesJs} from './native-host-service.mjs';
-import {runBridgeDispatch as runBridgeDispatchJs,recordRoleObservation as recordRoleObservationJs,resumeRoleDispatch as resumeRoleDispatchJs,cancelRoleDispatch as cancelRoleDispatchJs,heldRoutingResult,observationProblems as observationProblemsJs} from './role-bridge.mjs';
+import {prepareRoleDispatch,routingStatus,invalidRoutingRequest,cleanupDispatches,assignmentProblems} from './role-routing.mjs';
+import {shapeStartHostServiceResult,startNativeHostServices} from './native-host-service.mjs';
+import {runBridgeDispatch,recordRoleObservation,resumeRoleDispatch,cancelRoleDispatch,heldRoutingResult,observationProblems} from './role-bridge.mjs';
+// Command input JSON and the workflow or dispatch records built from it.
 type Dict=Record<string,any>;
-type RoutingCall=(request:Dict)=>Promise<Dict>;
-// The JavaScript modules infer narrow parameter types from their defaults; callers pass the documented request objects.
-const prepareRoleDispatch=prepareRoleDispatchJs as unknown as RoutingCall;
-const routingStatus=routingStatusJs as unknown as RoutingCall;
-const cleanupDispatches=cleanupDispatchesJs as unknown as RoutingCall;
-const startNativeHostServices=startNativeHostServicesJs as unknown as RoutingCall;
-const runBridgeDispatch=runBridgeDispatchJs as unknown as RoutingCall;
-const recordRoleObservation=recordRoleObservationJs as unknown as RoutingCall;
-const resumeRoleDispatch=resumeRoleDispatchJs as unknown as RoutingCall;
-const cancelRoleDispatch=cancelRoleDispatchJs as unknown as RoutingCall;
-const observationProblems=observationProblemsJs as unknown as (request:Dict)=>Problem[];
+// Command input as parsed from stdin; it may not be an object.
+type JsonInput=any;
 const HANDOFF_RECORD_COMMANDS = ['write','save-revision'] as const;
 const COOPERATIVE_COMMANDS = ['init','record','status','reconcile','prepare','result'] as const;
 const ROUTING_COMMANDS = ['routing-status','prepare-dispatch','run-dispatch','observe','resume','cancel','cleanup-dispatches','start-host-service'] as const;
@@ -121,7 +113,7 @@ export async function runWorkflowCommand(args:string[],io:CommandIo={}){
   }
   // Check/review, commit and external intents are recorded for the operator.
   // Actual Git mutations remain Orchestrator actions; reconciliation observes their results.
-  let input:any;
+  let input:JsonInput;
   if(command!=='status'){
    const rawInput=io.input??fs.readFileSync(0,'utf8');
    try{input=JSON.parse(rawInput);}catch(error){

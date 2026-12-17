@@ -43,6 +43,7 @@ function fixture(t, typescript = '7.0.2') {
   fs.mkdirSync(path.join(root, 'lib/runtime'), {recursive: true});
   fs.writeFileSync(path.join(root, 'src/runtime/entry.mts'),
     "import {neighbor} from './neighbor.mjs';\nexport const value: number = neighbor;\n");
+  fs.writeFileSync(path.join(root, 'src/runtime/neighbor.mts'), 'export const neighbor: number = 1;\n');
   fs.writeFileSync(path.join(root, 'lib/runtime/neighbor.mjs'), 'export const neighbor = 1;\n');
   fs.writeFileSync(path.join(root, runtimeOutput), RUNTIME_ENTRY);
   return root;
@@ -95,11 +96,17 @@ test('runtime check detects edited lib/runtime output', t => {
   assert.equal(fs.readFileSync(file, 'utf8'), edited);
 });
 
-test('runtime JS neighbor without source is allowed', t => {
+test('runtime check rejects output without source', t => {
   const root = fixture(t);
-  const result = runBuild('--root', root, '--check');
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.readFileSync(path.join(root, 'lib/runtime/neighbor.mjs'), 'utf8'), 'export const neighbor = 1;\n');
+  const passing = runBuild('--root', root, '--check');
+  assert.equal(passing.status, 0, passing.stderr);
+  const orphan = path.join(root, 'lib/runtime/orphan.mjs');
+  fs.writeFileSync(orphan, 'export {};\n');
+  assertFailure(runBuild('--root', root, '--check'), /lib\/runtime\/orphan\.mjs has no source/);
+  fs.rmSync(orphan);
+  fs.mkdirSync(path.join(root, 'lib/runtime/adapters'));
+  fs.writeFileSync(path.join(root, 'lib/runtime/adapters/orphan.mjs'), 'export {};\n');
+  assertFailure(runBuild('--root', root, '--check'), /lib\/runtime\/adapters\/orphan\.mjs has no source/);
 });
 
 test('runtime output keeps relative import specifier', t => {

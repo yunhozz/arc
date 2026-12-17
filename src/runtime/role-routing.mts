@@ -171,7 +171,7 @@ export async function withRoutingLock<T>(codexHome:string,fn:()=>Promise<T>|T,{r
    throw error;
   }
  }
- let value:T|undefined,failure:unknown,failed=false;
+ let value!:T,failure:unknown,failed=false;
  try{value=await fn();}catch(error){failed=true;failure=error;}
  let released=false;try{released=await release();}catch{}
  if(!released){

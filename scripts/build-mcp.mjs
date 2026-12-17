@@ -62,9 +62,13 @@ function runtimeNames(root) {
   return nestedFiles(path.join(root, 'src/runtime'), '.mts').map(name => name.replace(/\.mts$/, '.mjs'));
 }
 
-// Only outputs that have a src/runtime source are generated; other lib/runtime modules are still hand-written JS.
+// Every lib/runtime module is generated from src/runtime.
 function checkRuntimeOutputs(root, generated) {
-  for (const name of runtimeNames(root)) {
+  const names = new Set(runtimeNames(root));
+  for (const name of nestedFiles(path.join(root, 'lib/runtime'), '.mjs')) {
+    if (!names.has(name)) throw new Error(`lib/runtime/${name} has no source`);
+  }
+  for (const name of names) {
     const target = path.join(root, 'lib/runtime', name);
     const output = fs.readFileSync(path.join(generated, 'src/runtime', name));
     if (!fs.existsSync(target) || !output.equals(fs.readFileSync(target))) {
