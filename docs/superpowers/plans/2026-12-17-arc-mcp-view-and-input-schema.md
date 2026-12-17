@@ -622,6 +622,17 @@ T2와 T3의 문서와 프롬프트는 저장소 안에서 직접 실행할 동�
 
 final-mode 작업이 끝난 뒤 Reviewer 한 명이 전체 변경을 한 번 검토한다. 초점은 안내가 런타임보다 좁은 곳, hold 원인의 손실, 기존 규칙 문장의 변경, 새 읽기 규칙이 필수 읽기를 약하게 만드는지다. 지적은 Implementer → Reviewer 순서로 해결한다.
 
+**진행 기록(2026-12-17, 최종 검증, HEAD `df68fb98`):**
+
+- 전체 회귀(사용자 승인): Node 병렬 5,108개 중 통과 5,033, 실패 39, 건너뜀 36. 순차 428개 중 통과 425, 건너뜀 3. Python 218개 통과. 검사 스크립트 6개 통과. base 대비 테스트 추가 15, 삭제 0.
+- 실패 39건은 모두 `runtime-ts-contract.test.mjs`의 standalone import 검사다. 샌드박스의 프록시 변수가 만드는 Node 경고가 원인이며 같은 환경의 base에서도 39건 실패하고, 변수를 빼면 양쪽 모두 41개가 통과한다. 사용자가 알려진 실패로 수용했다.
+- B1, B2 통과. AC-1~AC-13 충족. 테스트 코드와 기준의 대조는 Tester가 대부분 끝내지 못해 Orchestrator가 했다.
+- 크기: `tools/list` 6,724자에서 14,952자(`view` 1,146, 입력 안내 7,082).
+- 최종 Reviewer 1차 판정: changes required. F1(초안 수정 규칙의 대상 한정), F2(CLI `status` 예시 필드), F3(항상 통과하는 단언)을 모두 수용했다. F1과 F2는 사용자가 승인한 spec 개정(user-spec-revision-approval-2026-12-17)에 따라 고쳤다.
+- 수정 뒤 관련 테스트: Node 308개, Python 196개 통과.
+- 개정된 spec은 85행과 410행의 문안만 다르며 SHA-256은 `3ff8769e78ed075c795a63e56f19da6c193bdc57283292c669f27114fdf6a7f5`다. 머리말의 해시는 개정 전 승인본의 값이다.
+- 최종 Reviewer 2차 판정: approve with non-blocking findings. F1~F3 해결. R2-1(개정 spec의 해시와 바뀐 행 누락)은 바로 위 줄로 반영했다.
+
 ## 6. 위험
 
 | ID | 위험 | 대응 |

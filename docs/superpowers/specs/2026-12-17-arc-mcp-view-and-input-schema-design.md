@@ -82,7 +82,7 @@
 
 `shared/skill/references/coordination-common.md:112`(규칙 1)의 끝에 다음을 붙인다.
 
-> Also use the CLI for `status` when you query several workflows with large state at the same time; in one measurement, four concurrent calls took 2.6 s over the CLI and 6.1 s over MCP. CLI `status` has no summary view, so filter its output to the fields you need, such as `decision`, `revision`, `reason` and `nextActions`, before reading it. A single or sequential `status` stays on MCP.
+> Also use the CLI for `status` when you query several workflows with large state at the same time; in one measurement, four concurrent calls took 2.6 s over the CLI and 6.1 s over MCP. CLI `status` has no summary view, so filter its output to the fields you need, such as `decision`, `revision`, `ruleIds`, `reason`, `error` and `nextActions`, before reading it. A single or sequential `status` stays on MCP.
 
 - 규칙 1 안에 넣으므로 `:110`의 "rules 1 and 2 are its only exceptions" 문장은 그대로 맞다. 이 문장은 `rule-pins.json:14932`에 고정돼 있다.
 - 개수나 상태 크기의 기준값은 정하지 않는다. 측정값은 사용자가 준 4개 동시 조회 하나뿐이다.
@@ -407,7 +407,7 @@ brief 확인 목록(`:75-81`)의 끝에 추가:
 > **Context cost (Orchestrator):** Every model call rereads the whole conversation, so fewer calls and smaller inputs both save tokens.
 >
 > - **Batch calls:** Send independent or already determined read-only calls together in one response or one command. Keep separate any call that depends on an earlier result, and never batch across a gate, an approval or a mutation whose result decides the next step.
-> - **Draft revisions:** After a complete first draft, revise the saved document yourself. When the drafting role must supply content, request only the added or replaced sections in full, each with its heading, not the whole document again.
+> - **Draft revisions:** After a complete first spec or plan draft, revise the saved document yourself; design and brainstorming corrections stay with the Architect under [planning](planning.md#planner-drafting-preparation-and-consolidated-feedback). When the drafting role must supply content, request only the added or replaced sections in full, each with its heading, not the whole document again.
 
 - 첫 초안은 지금처럼 전체를 받는다. 부분 수정은 그 뒤에만 적용한다.
 

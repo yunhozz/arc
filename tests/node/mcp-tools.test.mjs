@@ -21,7 +21,7 @@ import {PLATFORMS, createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {
   CLI_ONLY_COMMANDS, OBSERVE_WAIT_LIMIT_MS, RUNTIME_CORE_MODULES, TOOLS, createRuntimeLoader, createToolHandler,
-  readRuntimeCoreState, toolInputSchema,
+  readRuntimeCoreState, summarizeDecision, toolInputSchema,
 } from '../../lib/mcp/tools.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 import {withPath} from './fixtures/ps-stub.mjs';
@@ -784,8 +784,9 @@ test('decision summaries keep everything except a non-null allow transition', as
 test('summary leaves the runtime result object unchanged and server errors without view', async () => {
   const raw = {...decisionBase, decision: 'allow', proposedTransition: {task: {id: 'T1'}}};
   const copy = structuredClone(raw);
-  const handler = stubHandler({loadRuntime: stubRuntime(0, raw)});
-  await handler('arc_record', {...params, input: {}});
+  const summary = summarizeDecision(raw);
+  assert.equal('proposedTransition' in summary, false);
+  assert.deepEqual(summary.omitted, ['proposedTransition']);
   assert.deepEqual(raw, copy);
   const failing = stubHandler({loadRuntime: () => ({runWorkflowCommand(args, {output}) { output.write('not json\n'); return 0; }})});
   for (const name of decisionTools) {
