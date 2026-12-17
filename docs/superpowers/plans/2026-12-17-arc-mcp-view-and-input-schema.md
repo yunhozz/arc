@@ -466,7 +466,7 @@ Expected: `--diff`는 16개 조합의 `skills/arc/references/coordination-common
 
 **TDD 예외:** T2와 같다. 새 문장은 spec J19에 따라 `rule-pins.json`에 등록하지 않는다. 프로필 24개의 포함 여부는 기존 `agent-fragments.test.mjs`가 확인한다.
 
-- [ ] **Step 1: 편집 전 상태를 확인한다.**
+- [x] **Step 1: 편집 전 상태를 확인한다.**
 
 ```bash
 SPEC=docs/superpowers/specs/2026-12-17-arc-mcp-view-and-input-schema-design.md
@@ -479,16 +479,16 @@ node "$TMP/check-text.mjs" "$SPEC" lib/prompts/agent-fragments.json 379 379 comm
 
 Expected: 네 명령 모두 `0`을 출력하고 실패한다.
 
-- [ ] **Step 2: `coordination-common.md`에 문안을 넣는다.** 순서는 다음과 같고 heading과 anchor는 만들지 않는다.
+- [x] **Step 2: `coordination-common.md`에 문안을 넣는다.** 순서는 다음과 같고 heading과 anchor는 만들지 않는다.
 
   1. brief 목록의 마지막 항목(`A bridge Tester brief carries ...`) 바로 다음 줄에 spec 365행의 항목
   2. 빈 줄 뒤에 spec 369~373행
   3. 빈 줄 뒤에 spec 407~410행
   4. 빈 줄 뒤에 기존 `<a id="coordination-context-discipline-and-handoffs-2"></a>`
 
-- [ ] **Step 3: 공통 조각에 항목을 더한다.** `common.specialist-basics`의 `text` 끝에 `\n`과 spec 379행의 항목을 붙인다. 파일의 들여쓰기와 다른 조각은 그대로 둔다.
+- [x] **Step 3: 공통 조각에 항목을 더한다.** `common.specialist-basics`의 `text` 끝에 `\n`과 spec 379행의 항목을 붙인다. 파일의 들여쓰기와 다른 조각은 그대로 둔다.
 
-- [ ] **Step 4: 편집 후 상태를 확인한다.** Step 1의 명령이 모두 `1`을 출력해야 한다. 이어서 추가만 했는지 본다.
+- [x] **Step 4: 편집 후 상태를 확인한다.** Step 1의 명령이 모두 `1`을 출력해야 한다. 이어서 추가만 했는지 본다.
 
 ```bash
 git diff --word-diff=porcelain -- shared/skill/references/coordination-common.md | grep -E '^-[^-]'
@@ -505,13 +505,13 @@ assert.deepEqual(after, before);
 
 Expected: 첫 명령은 출력이 없고 마지막 명령은 성공한다.
 
-- [ ] **Step 5: 생성물과 고정값을 갱신한다.** T2의 Step 4와 Step 5를 같은 순서로 한다.
+- [x] **Step 5: 생성물과 고정값을 갱신한다.** T2의 Step 4와 Step 5를 같은 순서로 한다.
 
 Expected: `--diff`에는 16개 조합의 `skills/arc/references/coordination-common.md`와 `write` 조합 8개의 `agents/arc-*`만 나온다. `plan.test.mjs`에서는 baseline 8개만 실패한 뒤 새 값으로 통과한다.
 
-- [ ] **Step 6: 실제 증가량을 잰다.** spec 7.5의 요구다. base와 현재의 `coordination-common.md`와 `common.specialist-basics` 글자 수 차이를 보고한다. 기준값으로 쓰지 않는다.
+- [x] **Step 6: 실제 증가량을 잰다.** spec 7.5의 요구다. base와 현재의 `coordination-common.md`와 `common.specialist-basics` 글자 수 차이를 보고한다. 기준값으로 쓰지 않는다.
 
-- [ ] **Step 7: 아래 검사를 모두 실행한다.** Expected: 모두 통과한다.
+- [x] **Step 7: 아래 검사를 모두 실행한다.** Expected: 모두 통과한다.
 
 **관련 검사(Implementer와 Tester):**
 
@@ -535,6 +535,8 @@ Expected: `--diff`에는 16개 조합의 `skills/arc/references/coordination-com
 - 조각 수, 대상별 개수, 템플릿을 바꿔야 하면 멈춘다.
 
 **커밋 메시지:** `docs(arc): 읽기 범위와 문맥 비용 규칙 추가`
+
+**진행 기록(2026-12-17):** 독립 Tester가 Node 테스트 412개, Python 테스트 196개, 문안 대조의 통과를 확인했습니다. `renderingBaseline` 8개는 예상대로 바뀌었고 golden은 `coordination-common.md` 16개와 역할 파일 48개만 바뀌었습니다. `coordination-common.md`는 58,949자에서 61,220자로 2,271자(T2 388자, T3 1,883자), `common.specialist-basics`는 308자에서 924자로 616자 늘었습니다.
 
 ---
 

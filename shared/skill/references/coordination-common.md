@@ -79,6 +79,18 @@ Before sending the brief, Orchestrator also checks that:
 - A Reviewer receives a diff file or a changed-file list.
 - The canonical handoff record exists before the first Implementer assignment. If writing it is blocked, use the existing inline-record procedure.
 - A bridge Tester brief carries the `Access check` list, and the granted `toolAccess` and `allowedPaths` match it.
+- For each cited file over 300 lines or 10,000 characters, the brief gives the line ranges or sections to read and what each settles, or says that the whole file is in scope. For a Reviewer these ranges are starting points and never limit the assigned diff or source scope.
+
+**Reading scope (Orchestrator):** These rules never narrow a required reference, an instruction fingerprint, a saved-document review or a final diff review.
+
+- Before reading a file or log over 300 lines or 10,000 characters, or of unknown size, search it or list its headings, then read the matching ranges. Read it whole when a gate requires the whole file, when you review, save or approve it as a whole, or when an edit spans most of it.
+- For an installed ARC reference, read the section that the gate or link names by anchor, including its subsections and the shared section it links to. When a gate names the file without an anchor, read the whole file. Record the sections read under [Instruction fingerprint](handoff.md#instruction-fingerprint).
+- Reread lines already in context only after the file changed, after context was lost or compacted, or when a new task or a gate requires it. After an edit, read only the changed lines and the context they need.
+
+**Context cost (Orchestrator):** Every model call rereads the whole conversation, so fewer calls and smaller inputs both save tokens.
+
+- **Batch calls:** Send independent or already determined read-only calls together in one response or one command. Keep separate any call that depends on an earlier result, and never batch across a gate, an approval or a mutation whose result decides the next step.
+- **Draft revisions:** After a complete first draft, revise the saved document yourself. When the drafting role must supply content, request only the added or replaced sections in full, each with its heading, not the whole document again.
 
 <a id="coordination-context-discipline-and-handoffs-2"></a>
 ## Context discipline and handoffs
