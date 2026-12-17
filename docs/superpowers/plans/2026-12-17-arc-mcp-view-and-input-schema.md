@@ -197,9 +197,9 @@ export function summarizeDecision(result: Record<string, unknown>): Record<strin
 
 #### 단계
 
-- [ ] **Step 1: L0를 측정한다.** 2.1의 base 명령을 실행한다. Expected: `count` 20, `total` 6724. 다르면 원인을 밝히고 두 값을 모두 보고한다.
+- [x] **Step 1: L0를 측정한다.** 2.1의 base 명령을 실행한다. Expected: `count` 20, `total` 6724. 다르면 원인을 밝히고 두 값을 모두 보고한다.
 
-- [ ] **Step 2: `view`의 실패하는 테스트를 쓴다.** 대상은 `tests/node/mcp-tools.test.mjs`다.
+- [x] **Step 2: `view`의 실패하는 테스트를 쓴다.** 대상은 `tests/node/mcp-tools.test.mjs`다.
 
 기존 스키마 테스트의 마지막 반복문을 다음으로 바꾼다.
 
@@ -244,7 +244,7 @@ const kept = [
 
 `full view returns the runtime result and view never reaches the runtime`: `view: 'full'`의 `result`가 원래 결과와 `deepEqual`이고, 런타임 인자에 `view`가 없으며, `io.input === JSON.stringify(input)`인지 본다. `input: {view: 'full'}`이고 도구 인자 `view`가 없으면 `io.input`은 `{"view":"full"}`이고 응답은 summary여야 한다.
 
-- [ ] **Step 3: 실제 런타임으로 확인하는 테스트를 쓴다.**
+- [x] **Step 3: 실제 런타임으로 확인하는 테스트를 쓴다.**
 
   1. 기존 CLI 대조 테스트(`:214`)의 `mcpCall`이 `decisionTools`에는 `view: 'full'`을 더해 보내게 한다. 비교 단언은 그대로 둔다.
   2. `real runtime summaries drop only the stored proposedTransition`을 추가한다. `fixture(t)`의 handler를 쓰고, 호출 순서와 입력 모양은 `:283-311`을 따른다. `requiredChecks`는 두 개다.
@@ -259,7 +259,7 @@ const kept = [
 
 2~4의 각 응답은 `arc_status` `view: 'full'`의 `state.requests[].decision`과 비교한다. allow는 저장된 결정에서 `proposedTransition`을 빼고 `view`와 `omitted`를 더한 값, hold는 저장된 결정에 `view`와 `omitted: []`만 더한 값이어야 한다.
 
-- [ ] **Step 4: 런타임 도구의 안내 테스트를 쓴다.** `mcp-tools.test.mjs`의 HTTP `request` 함수를 파일 수준 보조 함수로 옮겨 함께 쓴다.
+- [x] **Step 4: 런타임 도구의 안내 테스트를 쓴다.** `mcp-tools.test.mjs`의 HTTP `request` 함수를 파일 수준 보조 함수로 옮겨 함께 쓴다.
 
 | 테스트 이름 | 단언 |
 |---|---|
@@ -273,7 +273,7 @@ const kept = [
 | `cleanup guide matches the runtime decision` | 임시 HOME에서 유효한 `dispatches` 1개와 20개는 `invalid_request`가 아니다. 0개, 21개, 필수 키 누락, 모르는 키는 `invalid_request`다 |
 | `handoff guides match runtime decisions` | 임시 저장소에서 확인한다. write는 추가 키가 있어도 allow이고 `content` 누락이나 빈 값은 실패한다. save-revision은 필수 키 누락과 추가 키에서 `Expected sourcePath, contentHash and name strings`로 실패한다 |
 
-- [ ] **Step 5: 관리 도구의 안내 테스트를 쓴다.** 대상은 `tests/node/mcp-management.test.mjs`다.
+- [x] **Step 5: 관리 도구의 안내 테스트를 쓴다.** 대상은 `tests/node/mcp-management.test.mjs`다.
 
 | 테스트 이름 | 단언 |
 |---|---|
@@ -281,13 +281,13 @@ const kept = [
 | `HTTP calls pass incomplete management input to the management module` | `arc_watch_events`의 `{bogusKey: 1}`은 `exitCode: 2`와 `invalid_request`, `arc_configure_preview`와 `arc_configure_apply`의 `{}`는 `configure_input_invalid`다. `isError`는 false다 |
 | `management guides match input validators` | `validateConfigureInput`, `validateWatchInput`, `systemStatus`로 필수 키, 선택 키, 모르는 키, enum을 비교한다. `tail`은 0과 200이 통과하고 -1과 201이 거부된다. `hosts`는 1개가 통과하고 0개가 거부된다. 모르는 플랫폼은 `watchSnapshot`이 `invalid_request`로 거부한다 |
 
-- [ ] **Step 6: RED를 확인한다.**
+- [x] **Step 6: RED를 확인한다.**
 
 Run: `ARC_MCP_SYSTEM=off node --test --test-reporter=tap tests/node/mcp-tools.test.mjs tests/node/mcp-management.test.mjs > "$TMP/t1-red.tap" 2>&1`
 
 Expected: 새 테스트와 기대값을 바꾼 테스트가 `view` 거부, 안내 불일치, 없는 export 때문에 실패한다. `TOOLS`와 무관한 기존 테스트는 통과한다.
 
-- [ ] **Step 7: `src/mcp/tools.mts`를 구현한다.**
+- [x] **Step 7: `src/mcp/tools.mts`를 구현한다.**
 
   1. `ToolDefinition`에 `readonly view: boolean`을 더하고 `defineTool`이 `view = false`를 받게 한다. `arc_status`와 네 도구에 `view: true`를 준다. `toolInputSchema`는 도구 이름 대신 `tool.view`를 본다.
   2. 네 도구의 설명을 spec 5.5의 표와 179행 그대로 넣는다. 공통 문장은 상수 하나로 둔다.
@@ -303,11 +303,11 @@ if (!tool.view || params.view === 'full') return cliResult(exitCode, result);
 return cliResult(exitCode, toolName === 'arc_status' ? summarizeStatus(result) : summarizeDecision(result));
 ```
 
-- [ ] **Step 8: `src/mcp/management.mts`를 구현한다.** 도구마다 `inputGuide`를 spec 6.4의 관리 도구 표대로 더한다. `description`과 `inputSchema`는 바꾸지 않는다.
+- [x] **Step 8: `src/mcp/management.mts`를 구현한다.** 도구마다 `inputGuide`를 spec 6.4의 관리 도구 표대로 더한다. `description`과 `inputSchema`는 바꾸지 않는다.
 
-- [ ] **Step 9: `src/mcp/server.mts`를 구현한다.** spec 6.1의 `toolParameters(check, guide)`를 그대로 더한다. `registered`의 각 항목에 `guide`를 넣고(`toolGuideSchema(tool)` 또는 `guideSchema(tool.inputSchema, tool.inputGuide)`) `parameters: toolParameters(tool.schema, tool.guide)`로 등록한다.
+- [x] **Step 9: `src/mcp/server.mts`를 구현한다.** spec 6.1의 `toolParameters(check, guide)`를 그대로 더한다. `registered`의 각 항목에 `guide`를 넣고(`toolGuideSchema(tool)` 또는 `guideSchema(tool.inputSchema, tool.inputGuide)`) `parameters: toolParameters(tool.schema, tool.guide)`로 등록한다.
 
-- [ ] **Step 10: 생성물을 갱신한다.**
+- [x] **Step 10: 생성물을 갱신한다.**
 
 ```bash
 node scripts/build-mcp.mjs
@@ -316,9 +316,9 @@ node scripts/update-manifest.mjs
 
 Expected: 생성물 중 `lib/mcp/{tools,management,server}.mjs`와 `MANIFEST.sha256`만 바뀐다.
 
-- [ ] **Step 11: GREEN을 확인한다.** 아래 검사를 모두 실행한다. Expected: 모두 통과한다.
+- [x] **Step 11: GREEN을 확인한다.** 아래 검사를 모두 실행한다. Expected: 모두 통과한다.
 
-- [ ] **Step 12: 크기를 측정해 보고한다.** 2.1의 두 번째 명령을 실행한다. L0, L1, L2, `view` 몫(L1 - L0), 입력 안내 몫(L2 - L1), 도구별 증가량을 보고한다.
+- [x] **Step 12: 크기를 측정해 보고한다.** 2.1의 두 번째 명령을 실행한다. L0, L1, L2, `view` 몫(L1 - L0), 입력 안내 몫(L2 - L1), 도구별 증가량을 보고한다.
 
 **관련 검사(Implementer와 Tester):**
 
@@ -343,6 +343,8 @@ Expected: 생성물 중 `lib/mcp/{tools,management,server}.mjs`와 `MANIFEST.sha
 - HTTP 검사가 환경에 막히면 AC-6과 AC-8은 미검증이다.
 
 **커밋 메시지:** `feat(mcp): 네 도구의 view와 19개 도구의 입력 안내 추가`
+
+**진행 기록(2026-12-17):** 독립 Tester가 필수 테스트 319개와 생성물 검사의 통과를 확인했고, Orchestrator가 남은 런타임 값 범위와 기존 단언의 이동 위치를 코드로 확인했습니다. 크기는 L0 6,724, L1 7,870, L2 14,952자이며 `view` 몫은 1,146자, 입력 안내 몫은 7,082자입니다. `arc_handoff_record_write`의 안내만 `type: ['object']`로 적었습니다. fastmcp가 `properties` 있는 중첩 `type: 'object'`를 닫아 추가 키 허용이 사라지기 때문이며 뜻은 같습니다. 모르는 `operation`은 `ruleIds` 대신 `Unsupported verification operation` 이유로 구분했습니다. 인자 없는 `assign-agent`도 같은 `ruleIds`를 내기 때문입니다.
 
 ---
 

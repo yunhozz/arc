@@ -12,6 +12,7 @@ type StatusView = 'summary' | 'full';
 interface ToolDefinition extends ToolFields {
   readonly name: string;
   readonly args: readonly string[];
+  readonly view: boolean;
   readonly description?: string;
 }
 
@@ -64,14 +65,15 @@ interface ToolHandlerOptions {
 }
 
 function defineTool(command: string,
-  {workflow = 'required', slug = null, input = 'required', description}:
-    Partial<ToolFields> & {description?: string} = {}): ToolDefinition {
+  {workflow = 'required', slug = null, input = 'required', view = false, description}:
+    Partial<ToolFields> & {view?: boolean; description?: string} = {}): ToolDefinition {
   return Object.freeze({
     name: 'arc_' + command.replaceAll(/[- ]/g, '_'),
     args: Object.freeze(command.split(' ')),
     workflow,
     slug,
     input,
+    view,
     ...(description === undefined ? {} : {description}),
   });
 }
@@ -79,16 +81,21 @@ function defineTool(command: string,
 // Measured 2026-12-16: claude 2.1.348 ok<=55s first-fail=90s; codex 0.178.0 ok<=180s first-fail=300s; gemini 0.74.0 unmeasured (client rejected before any tool call: no longer supported for Gemini Code Assist for individuals) (0); grok unsupported (0).
 export const OBSERVE_WAIT_LIMIT_MS: Readonly<Record<Platform, number>> = Object.freeze({claude: 49000, codex: 162000, gemini: 0, grok: 0});
 
+const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition from allow results or "full" for the complete CLI result. ' +
+  'A repeated requestId returns a replay hold, so request "full" on the first call.';
+const viewDescription = (first: string) => first + ' ' + VIEW_SENTENCE;
+
 export const TOOLS = Object.freeze([
   defineTool('init'),
-  defineTool('record'),
+  defineTool('record', {view: true, description: viewDescription('Record workflow evidence.')}),
   defineTool('status', {
     input: null,
+    view: true,
     description: 'Get workflow status. Use view "summary" (default) for key workflow details or "full" for the complete CLI result.',
   }),
-  defineTool('reconcile'),
-  defineTool('prepare'),
-  defineTool('result'),
+  defineTool('reconcile', {view: true, description: viewDescription('Reconcile an operation result with observed evidence.')}),
+  defineTool('prepare', {view: true, description: viewDescription('Prepare a workflow operation.')}),
+  defineTool('result', {view: true, description: viewDescription('Record an operation result.')}),
   defineTool('routing-status', {workflow: 'optional'}),
   defineTool('prepare-dispatch'),
   defineTool('run-dispatch'),
@@ -117,8 +124,92 @@ export function toolInputSchema(tool: ToolDefinition) {
     properties[key] = {type: key === 'input' ? 'object' : 'string'};
     if (tool[key] === 'required') required.push(key);
   }
-  if (tool.name === 'arc_status') properties.view = {enum: ['summary', 'full']};
+  if (tool.view) properties.view = {enum: ['summary', 'full']};
   return {type: 'object' as const, additionalProperties: false, required, properties};
+}
+
+export interface InputGuide {
+  readonly type: 'object' | readonly ['object'];
+  readonly additionalProperties?: false;
+  readonly required?: readonly string[];
+  readonly properties: Readonly<Record<string, object>>;
+}
+
+// Guide for the input of one command. It only advertises the fields; the runtime stays the judge of the input.
+export function inputGuide(required: Record<string, object>, optional: Record<string, object> = {},
+  {open = false}: {open?: boolean} = {}): InputGuide {
+  const names = Object.keys(required);
+  return {
+    // fastmcp closes nested type "object" nodes that have properties; type ['object'] means the same and stays open.
+    type: open ? ['object'] as const : 'object',
+    ...(open ? {} : {additionalProperties: false as const}),
+    ...(names.length ? {required: names} : {}),
+    properties: {...required, ...optional},
+  };
+}
+
+export const PLATFORM_FIELD: {readonly enum: readonly Platform[]} = {enum: [...PLATFORMS]};
+const REQUEST_ID = {type: 'string', minLength: 1, maxLength: 128};
+const REVISION = {type: 'integer', minimum: 0};
+const SHORT = {type: 'string', minLength: 1, maxLength: 256};
+const DISPATCH_ID = {type: 'string', minLength: 1, maxLength: 128};
+const TEXT = {type: 'string', minLength: 1};
+const OBJECT = {type: 'object'};
+const EXECUTION_ENVIRONMENT = {enum: ['codex-cli', 'codex-desktop', 'claude-cli', 'claude-desktop', 'gemini-cli', 'grok-cli']};
+const ROUTE = {hostPlatform: PLATFORM_FIELD, executionEnvironment: EXECUTION_ENVIRONMENT};
+const RESULT_GUIDE = inputGuide({requestId: REQUEST_ID, expectedRevision: REVISION, actor: OBJECT, intentId: TEXT, result: OBJECT});
+
+export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze({
+  arc_init: inputGuide({mode: {enum: ['plan']}, actor: OBJECT, selection: OBJECT}, {planningDepth: {enum: ['Planned', 'Architectural']}}),
+  arc_record: inputGuide({requestId: REQUEST_ID, expectedRevision: REVISION, actor: OBJECT, evidence: OBJECT}),
+  arc_reconcile: RESULT_GUIDE,
+  arc_prepare: inputGuide({
+    requestId: REQUEST_ID, expectedRevision: REVISION, actor: OBJECT,
+    operation: {enum: ['check', 'review', 'assign-agent', 'accept', 'commit', 'planner-call', 'push', 'merge', 'deploy', 'publish']},
+  }, {
+    taskId: {...TEXT, description: 'Omit for a final review.'},
+    arguments: {type: 'object', description: 'Operation-specific arguments.'},
+  }),
+  arc_result: RESULT_GUIDE,
+  arc_routing_status: inputGuide(ROUTE),
+  arc_prepare_dispatch: inputGuide({
+    ...ROUTE,
+    role: {enum: ['arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer']},
+    expectedRevision: {...SHORT, description: 'Routing revision string.'},
+    requestId: SHORT, taskId: SHORT,
+  }, {
+    allowedPaths: {
+      type: 'array', items: {type: 'string'},
+      description: 'Worktree-relative paths. Required for arc_implementer, optional for arc_tester, otherwise not allowed.',
+    },
+    toolAccess: OBJECT,
+    planRef: {type: 'object', description: 'Required for arc_implementer only.'},
+    mode: {enum: ['task', 'final', 'baseline'], description: 'Required for arc_tester only.'},
+    finalScope: {enum: ['initial', 'shard', 'recheck'], description: 'Required for arc_tester with mode final only.'},
+  }),
+  arc_run_dispatch: inputGuide({...ROUTE, dispatchId: DISPATCH_ID, brief: {type: 'string'}}),
+  arc_observe: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}, {
+    waitMs: {type: 'integer', minimum: 0, maximum: 600000, description: 'Bridge dispatches only. Above the platform limit use the CLI.'},
+    event: {enum: ['started', 'completed', 'failed', 'cancelled'], description: 'Native dispatches only, where it is required.'},
+    nativeAgentId: {...SHORT, description: 'Required with event started only.'},
+  }),
+  arc_resume: inputGuide({...ROUTE, dispatchId: DISPATCH_ID, brief: {type: 'string'}}),
+  arc_cancel: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}),
+  arc_cleanup_dispatches: inputGuide({
+    ...ROUTE, approvalRef: SHORT, dispatches: {type: 'array', minItems: 1, maxItems: 20, items: {type: 'object'}},
+  }),
+  arc_start_host_service: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}),
+  arc_handoff_record_write: inputGuide({content: TEXT}, {}, {open: true}),
+  arc_handoff_record_save_revision: inputGuide({sourcePath: {type: 'string'}, contentHash: {type: 'string'}, name: {type: 'string'}}),
+});
+
+// Same schema as the checking one, with only properties.input replaced by the guide.
+export function guideSchema<T extends {properties: object}>(check: T, input: InputGuide | undefined): T {
+  return input ? {...check, properties: {...check.properties, input}} : check;
+}
+
+export function toolGuideSchema(tool: ToolDefinition) {
+  return guideSchema(toolInputSchema(tool), INPUT_GUIDES[tool.name]);
 }
 
 export function buildCommandArgs(tool: ToolDefinition, params: ToolParams) {
@@ -314,6 +405,14 @@ export function summarizeStatus(result: unknown): unknown {
   return {...summary, view: 'summary', omitted: [...omitted].sort()};
 }
 
+export function summarizeDecision(result: Record<string, unknown>): Record<string, unknown> {
+  if (result.decision === 'allow' && result.proposedTransition != null) {
+    const {proposedTransition: _omitted, ...rest} = result;
+    return {...rest, view: 'summary', omitted: ['proposedTransition']};
+  }
+  return {...result, view: 'summary', omitted: []};
+}
+
 export function createToolHandler({
   readConfig, loadRuntime, readCore = readRuntimeCoreState, userHome, onCall = null, cliOnly = CLI_ONLY_COMMANDS,
   observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS,
@@ -361,8 +460,9 @@ export function createToolHandler({
     }
 
     const result = readRuntimeResult(output);
-    return result ? cliResult(exitCode, toolName === 'arc_status' && params.view !== 'full' ? summarizeStatus(result) : result)
-      : serverFailure('runtime_output_invalid', 'Expected one JSON object line from the ARC runtime.');
+    if (!result) return serverFailure('runtime_output_invalid', 'Expected one JSON object line from the ARC runtime.');
+    if (!tool.view || params.view === 'full') return cliResult(exitCode, result);
+    return cliResult(exitCode, toolName === 'arc_status' ? summarizeStatus(result) : summarizeDecision(result));
   }
 
   return async (toolName: string, params: ToolParams) => {
