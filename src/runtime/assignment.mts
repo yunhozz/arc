@@ -114,7 +114,7 @@ export function evaluateDocumentRevisionApproval({state,request,git,gitError,cop
  const {data,messageRef}=request.evidence;
  const {documents,documentRevision,approvalVersion,documentVersion}=data;
  const kinds=expectedCooperativePlanningKinds(state);
- const lineage=hasExactPlanningKinds(documents,kinds as string[])?documentLineage({state,documents}):null;
+ const lineage=hasExactPlanningKinds(documents,kinds)?documentLineage({state,documents}):null;
  if(request.actor.role!=='orchestrator'||!version(approvalVersion)||!version(documentVersion)||
     lineage?.approvals.some((record:JsonInput)=>record.messageRef===messageRef||record.data.approvalVersion>=approvalVersion||record.data.documentVersion>=documentVersion)){
   return hold(state,'approval','Document revision requires a new Orchestrator approval statement and higher versions');

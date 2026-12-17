@@ -141,7 +141,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   if(command==='record'&&input.evidence.kind==='approval'&&Array.isArray(input.evidence.data.documents)&&decision.decision==='allow'){
    const intent=preparedTargetIntent(state),documents=input.evidence.data.documents;
    if(intent){
-    let valid=input.evidence.data.documentRevision===undefined&&input.actor.role==='orchestrator'&&same(currentTarget,state.target)&&same(versions,state.versions)&&hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state) as string[]);
+    let valid=input.evidence.data.documentRevision===undefined&&input.actor.role==='orchestrator'&&same(currentTarget,state.target)&&same(versions,state.versions)&&hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state));
     for(const doc of intent.documents){
      if(!valid)break;
      const absolutePath=path.join(state.target.realpath,doc.path);
@@ -167,7 +167,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
     let revisionGit:Dict|undefined,revisionGitError:string|undefined;
     try{
      const next={...state,records:[...state.records,{...input.evidence,requestId:input.requestId,revision:state.revision+1,targetVersion:state.targetVersion}]};
-     const revisions=hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state) as string[])?lineageRevisions(documentLineage({state:next,documents})):[];
+     const revisions=hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state))?lineageRevisions(documentLineage({state:next,documents})):[];
      revisionGit=await readGit({target:currentTarget,documents,revisions});
     }catch(error){revisionGitError=(error as Error).message;}
     const copies=revisionGitError===undefined?await Promise.all(documentRevision.documents.map(async({gitPath,copyPath,contentHash}:Dict)=>{
@@ -254,10 +254,10 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
    const entry={...input.evidence,actor:input.actor,source:'operator-attested',requestId:input.requestId,revision:state.revision+1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
    if(entry.kind==='scope'){
     if(!Array.isArray(entry.data.paths)||entry.data.paths.some((p:string)=>!absolute(p)||!within(state.target.realpath,p)))throw Error('Scope paths must stay inside workspace');
-    state=invalidateAffectedEvidence({state,changedVersions:{scopeVersion:state.scopeVersion+1},affectedTaskIds:entry.data.affectedTaskIds} as Parameters<typeof invalidateAffectedEvidence>[0]);entry.scopeVersion=state.scopeVersion;state.scopes.push(entry);
+    state=invalidateAffectedEvidence({state,changedVersions:{scopeVersion:state.scopeVersion+1},affectedTaskIds:entry.data.affectedTaskIds});entry.scopeVersion=state.scopeVersion;state.scopes.push(entry);
     state.unresolved.push({kind:'scope-changed',revision:state.revision+1,scopeVersion:state.scopeVersion,affectedTaskIds:state.tasks.filter((t:Dict)=>t.invalidatedBy?.scopeVersion===state.scopeVersion).map((t:Dict)=>t.id)});
    }
-   if(['document','approval'].includes(entry.kind)&&state.tasks.length)state=invalidateAffectedEvidence({state,changedVersions:{[entry.kind+'Version']:entry.revision},affectedTaskIds:entry.data.affectedTaskIds} as Parameters<typeof invalidateAffectedEvidence>[0]);
+   if(['document','approval'].includes(entry.kind)&&state.tasks.length)state=invalidateAffectedEvidence({state,changedVersions:{[entry.kind+'Version']:entry.revision},affectedTaskIds:entry.data.affectedTaskIds});
    if(decision.proposedTransition?.task){
     const task=decision.proposedTransition.task,index=state.tasks.findIndex((t:Dict)=>t.id===task.id);
     if(index>=0){
@@ -280,7 +280,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
      const task=state.tasks.find((t:Dict)=>t.id===id),approval=state.records.findLast((r:Dict)=>r.kind==='approval'&&(!r.data.affectedTaskIds||r.data.affectedTaskIds.includes(id)));
      if(!task||task.invalidated||task.scopeVersion!==state.scopeVersion||!approval||approval.revision<=marker.revision||approval.scopeVersion!==state.scopeVersion||approval.targetVersion!==state.targetVersion||task.approvalRef!==approval.messageRef||task.approvalVersion!==approval.data.approvalVersion||task.documentVersion!==approval.data.documentVersion){ready=false;break;}
      const documents=approval.data.documents;
-     if(!hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state) as string[])){ready=false;break;}
+     if(!hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state))){ready=false;break;}
      try{const observed=await readPlanningGit(documents);if(!same(observed.target,currentTarget)||!observed.docsCommit||!same(observed.docsCommit.documents,documents)||documents.some((d:Dict)=>d.commit!==observed.docsCommit!.commit||d.approvalRef!==approval.messageRef||!observed.documents?.some((o:Dict)=>o.path===d.path&&o.gitPath===d.gitPath&&o.observedHash===d.contentHash))||!approvedDocumentsCurrent({state,documents,git:observed}).ok){ready=false;break;}}
      catch{ready=false;break;}
      const scope=state.scopes.find((s:Dict)=>s.scopeVersion===state.scopeVersion), documentPaths=new Set(taskDocumentPaths(state,id));

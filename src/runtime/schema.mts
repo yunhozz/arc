@@ -81,9 +81,9 @@ export function hasExactPlanningKinds(documents:unknown,kinds:string[]){
 export function preparedTargetIntent(state:Dict){
  return state.targetIntents?.find((i:Dict)=>state.targetTransitions?.some((t:Dict)=>t.intentId===i.id&&t.targetVersion===state.targetVersion));
 }
-export function expectedCooperativePlanningKinds(state:Dict){
+export function expectedCooperativePlanningKinds(state:Dict):string[]{
  const intent=preparedTargetIntent(state);
- return intent?[...new Set(intent.documents.map((d:Dict)=>d.kind))].sort():planningDocumentKinds(state.planningDepth);
+ return intent?[...new Set<string>(intent.documents.map((d:Dict)=>d.kind))].sort():planningDocumentKinds(state.planningDepth);
 }
 export function validateRequest(r:Dict){
  if(!object(r)||['requestId','actorRef','taskId','toolName'].some(k=>!text(r[k]))||!isPlatformId(r.platform)||!OPERATIONS.includes(r.operation)||!absolute(r.cwd)||!object(r.arguments)||!object(r.descriptor)||!strings(r.paths)||r.paths.some((p:string)=>!absolute(p)))fail('request');

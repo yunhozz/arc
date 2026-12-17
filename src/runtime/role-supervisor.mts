@@ -44,7 +44,8 @@ type ScratchIo={create:typeof createScratch;collect:typeof collectEvidence;remov
 type HostServiceIo=NonNullable<Parameters<typeof startHostService>[0]['io']>&{start?:typeof startHostService};
 type HostServiceRecord={id:string;started:boolean;endpoint:object|null;client?:object;stop?:()=>Promise<string>;cleanup?:string};
 type SupervisorOptions={codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv;policy?:RoutingPolicy;heartbeatMs?:number;graceMs?:number;descendantSampleMs?:number;descendantLimit?:number;sampleProcesses?:()=>Promise<ProcessEntry[]|null>;stopSignal?:AbortSignal;eventsMaxBytes?:number;codexWaitMs?:number;lockRetryMs?:number;lockDeadlineMs?:number;scratchIo?:Partial<ScratchIo>;hostServiceIo?:HostServiceIo;runtimePlatforms?:PlatformRegistry;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;killProcess?:typeof process.kill;signalGroup?:typeof process.kill;afterSpawn?:(child:SupervisorChild)=>unknown;timeoutMs?:number};
-type SupervisorImplementation={resume?:string;normalize:(raw:Dict)=>Dict|null|undefined;observe:(options:Dict)=>Promise<Dict>;resultPath:(state:Dict,resultFile:string)=>Promise<string|null>;session:(state:Dict)=>string|null|undefined};
+type ObserveOptions={state:Dict;invocation:Dict;homes:RuntimeHomes;requested:Dict;terminalClaim:Dict;lease:Lease;readContext:()=>ReturnType<typeof readCodexTurnContext>;policy:RoutingPolicy};
+type SupervisorImplementation={resume?:string;normalize:(raw:Dict)=>Dict|null|undefined;observe:(options:ObserveOptions)=>Promise<Dict>;resultPath:(state:Dict,resultFile:string)=>Promise<string|null>;session:(state:Dict)=>string|null|undefined};
 
 const sleep = (ms:number) => new Promise(resolve => setTimeout(resolve, ms));
 const sha256 = (bytes:Buffer) => 'sha256:' + crypto.createHash('sha256').update(bytes).digest('hex');
@@ -54,7 +55,7 @@ const execFileAsync = promisify(execFile);
 export const SUPERVISOR_IMPLEMENTATIONS = new Map<string,SupervisorImplementation>([
   ['claude', {
     normalize: normalizeClaudeStreamEvent,
-    async observe({state, invocation, homes, requested, terminalClaim, lease}:Dict) {
+    async observe({state, invocation, homes, requested, terminalClaim, lease}:ObserveOptions) {
       const evaluation = state.initEval ?? evaluateClaudeInit({init: null, expected: invocation.expected});
       const observed = await readClaudeTranscriptEffort({claudeHome: homes.claude, sessionId: state.init?.sessionId});
       const effort = observed === null ? {level: 'unverified', source: 'none', requested: requested.effort, observed: null, label: 'model_effort_unverified'}
@@ -70,7 +71,7 @@ export const SUPERVISOR_IMPLEMENTATIONS = new Map<string,SupervisorImplementatio
   ['gemini', {
     resume: 'off',
     normalize: normalizeGeminiStreamEvent,
-    async observe({state, invocation, terminalClaim, lease}:Dict) {
+    async observe({state, invocation, terminalClaim, lease}:ObserveOptions) {
       const evaluation = evaluateGeminiObservation({state, expected: invocation.expected, sessionId: lease.sessionId});
       return {...evaluation, claims: {...evaluation.claims, terminal: terminalClaim}, effortMismatch: false, sessionId: lease.sessionId};
     },
@@ -83,7 +84,7 @@ export const SUPERVISOR_IMPLEMENTATIONS = new Map<string,SupervisorImplementatio
   ['grok', {
     resume: 'off',
     normalize: normalizeGrokStreamEvent,
-    async observe({state, invocation, terminalClaim, lease}:Dict) {
+    async observe({state, invocation, terminalClaim, lease}:ObserveOptions) {
       const evaluation = evaluateGrokObservation({state, expected: invocation.expected, sessionId: lease.sessionId});
       return {...evaluation, claims: {...evaluation.claims, terminal: terminalClaim}, effortMismatch: false, sessionId: lease.sessionId};
     },
@@ -95,7 +96,7 @@ export const SUPERVISOR_IMPLEMENTATIONS = new Map<string,SupervisorImplementatio
   }],
   ['codex', {
     normalize: normalizeCodexStreamEvent,
-    async observe({state, invocation, readContext, policy, terminalClaim, lease}:Dict) {
+    async observe({state, invocation, readContext, policy, terminalClaim, lease}:ObserveOptions) {
       let finalContext = null;
       if (state.threadId) finalContext = await readContext().catch(() => null);
       const evaluation = finalContext ? evaluateCodexContext({context: finalContext, expected: invocation.expected, policy}) : state.codexEval ?? evaluateCodexContext({context: null, expected: invocation.expected, policy});

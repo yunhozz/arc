@@ -125,7 +125,7 @@ export function evaluateRevisionImpact({state,data}:{state:JsonInput;data:JsonIn
  return null;
 }
 /** Invalidate only the affected dependency closure; preserve all historical evidence. */
-export function invalidateAffectedEvidence({state,changedVersions={},affectedTaskIds,renewableBy}:{state:JsonInput;changedVersions?:JsonInput;affectedTaskIds:JsonInput;renewableBy:JsonInput}={} as {state:JsonInput;changedVersions?:JsonInput;affectedTaskIds:JsonInput;renewableBy:JsonInput}){
+export function invalidateAffectedEvidence({state,changedVersions={},affectedTaskIds,renewableBy}:{state:JsonInput;changedVersions?:JsonInput;affectedTaskIds:JsonInput;renewableBy?:JsonInput}={} as {state:JsonInput;changedVersions?:JsonInput;affectedTaskIds:JsonInput;renewableBy?:JsonInput}){
  const next=structuredClone(state),ids=affectedClosure(state,affectedTaskIds);
  const directIds=affectedTaskIds===undefined?ids:new Set(affectedTaskIds);
  for(const t of next.tasks)if(ids.has(t.id)){

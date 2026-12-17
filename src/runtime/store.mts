@@ -19,7 +19,7 @@ export function fingerprintRequest(input:JsonInput){
  return 'sha256:'+crypto.createHash('sha256').update(JSON.stringify(canonical(input))).digest('hex');
 }
 /** A failed/interrupted transaction retains the original state. Locks are never silently recovered. */
-export async function transactWorkflow({statePath,expectedRevision,requestId,request,requestFingerprint,decide}:{statePath:JsonInput;expectedRevision:JsonInput;requestId:JsonInput;request:JsonInput;requestFingerprint:JsonInput;decide:JsonInput}){
+export async function transactWorkflow({statePath,expectedRevision,requestId,request,requestFingerprint,decide}:{statePath:string;expectedRevision:JsonInput;requestId:JsonInput;request:JsonInput;requestFingerprint:JsonInput;decide:(state:JsonInput)=>Promise<JsonInput>|JsonInput}){
  if(!path.isAbsolute(statePath)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||typeof requestId!=='string'||!requestId||typeof decide!=='function')throw Error('Invalid transaction');
  if(typeof requestFingerprint!=='string'||!/^sha256:[a-f0-9]{64}$/.test(requestFingerprint))throw Error('Valid request fingerprint required');
  const normalized=validateRequest(structuredClone(request));
@@ -65,7 +65,7 @@ export async function transactWorkflow({statePath,expectedRevision,requestId,req
 
 /** Shared durability primitive. A post-rename sync error is reported as failure;
  * the caller must re-read rather than assume rollback or repeat an effect. */
-export async function saveDurableState({statePath,state,create=false,storage={}}:{statePath:JsonInput;state:JsonInput;create?:boolean;storage?:{link?:typeof fs.link;rename?:typeof fs.rename}}){
+export async function saveDurableState({statePath,state,create=false,storage={}}:{statePath:string;state:JsonInput;create?:boolean;storage?:{link?:typeof fs.link;rename?:typeof fs.rename}}){
  const parent=path.dirname(statePath),temporary=path.join(parent,`.${path.basename(statePath)}.${crypto.randomUUID()}.tmp`);
  let exists=false;
  try{
