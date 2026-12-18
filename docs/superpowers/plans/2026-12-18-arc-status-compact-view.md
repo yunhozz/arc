@@ -368,6 +368,29 @@ T1 Implementer ──► G1(Orchestrator: <B> 준비) ──► T1 Tester ──
 
 ---
 
+### Task TF1: 최종 리뷰 후속 수정 (finding `final-review:compact-hold-cause`)
+
+최종 Reviewer(승인)가 남긴 minor F1을 고칩니다. `compact`만으로 원인을 알 수 없는 hold(`cooperative.verification-stale`, `cooperative.versions`)에서 다시 조회하는 방법을 규칙에 적습니다. 코드와 spec 4.2 표는 바꾸지 않습니다. 후속 태스크라 Tester 검사 대신 최종 Reviewer 재확인으로 닫습니다.
+
+**Files**(Implementer allowedPaths):
+- Modify: `shared/skill/references/coordination-common.md:124`
+- Regenerate: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+
+**선행**: T2 커밋
+
+- [x] **Step 1**: T2가 넣은 문장(`` …and `"full"` for complete records. ``) 바로 뒤, `The CLI returns` 앞에 다음 문장을 넣습니다. 기존 문장은 바꾸지 않습니다.
+  > If a `compact` hold does not identify its cause, read again with `"summary"`, then with `"full"` only when `omitted` lists the value you need, such as `versionChange` or `pendingRevisions`.
+  - `full`은 수십만 자가 될 수 있어 `summary`를 먼저 씁니다. `verification-stale`의 오래된 검사는 `summary`의 `checks[].stale`에 있습니다.
+- [x] **Step 2**: `node tests/node/fixtures/installed-layout.mjs --diff`가 `coordination-common.md` 16줄뿐인지 확인한 뒤 `--write`, `node scripts/update-manifest.mjs`를 실행합니다. `MANIFEST.sha256`은 `coordination-common.md` 한 줄만 바뀌어야 합니다.
+- [x] **Step 3**: T2 Step 6의 테스트 명령과 `npm run check:manifest`가 PASS여야 합니다.
+- [x] **Step 4 (Orchestrator)**: Implementer가 finding을 해결로 기록하고, 최종 Reviewer가 재확인한 뒤 수락·커밋합니다. 제안: `docs(skill): compact hold 원인을 다시 조회하는 안내 추가`
+
+**수락 기준**: finding이 닫힘(최종 Reviewer 재확인), Step 3 통과.
+
+**T2 실행 결과 정정(F2)**: T2 Step 2와 Step 4는 `renderingBaseline` 8개가 바뀐다고 예상했지만 실제로는 실패하지 않았습니다. 그래서 `tests/node/plan.test.mjs`는 바꾸지 않았습니다.
+
+---
+
 ## 최종 검증
 
 ### 관련 테스트 합본 (출처 태스크)
@@ -460,3 +483,4 @@ T1 Implementer ──► G1(Orchestrator: <B> 준비) ──► T1 Tester ──
 
 | Version | Approval time | Classification | Affected tasks | Reason |
 |---|---|---|---|---|
+| v2 | 2026-12-19 | contract | TF1 | 최종 리뷰 minor F1(`compact`만으로 원인을 알 수 없는 hold의 재조회 안내)을 후속 태스크 TF1로 수정하고, T2 Step 4가 필요 없었음을 정정 (사용자 승인) |
