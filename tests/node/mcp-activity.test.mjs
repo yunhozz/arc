@@ -181,9 +181,8 @@ function callBody(platform = 'claude') {
 test('classification and no sensitive fields stored', async t => {
   let exitCode;
   const f = await fixture(t, () => ({
-    runWorkflowCommand(args, io) {
-      io.output.write(JSON.stringify({sensitiveResult: true}) + '\n');
-      return exitCode;
+    executeWorkflowRequest() {
+      return {exitCode, result: {sensitiveResult: true}};
     },
   }));
   for (exitCode of [2, 3]) {
@@ -218,13 +217,12 @@ test('client disconnect mid-call records once and does not rerun', {timeout: 100
   const f = await fixture(t, () => {
     loads++;
     return {
-      async runWorkflowCommand(args, io) {
+      async executeWorkflowRequest() {
         runs++;
         started.resolve();
         await proceed.promise;
-        io.output.write('{}\n');
         finished.resolve();
-        return 1;
+        return {exitCode: 1, result: {}};
       },
     };
   });

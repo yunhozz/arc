@@ -11,7 +11,7 @@ type StatusView = 'summary' | 'full';
 
 interface ToolDefinition extends ToolFields {
   readonly name: string;
-  readonly args: readonly string[];
+  readonly command: string;
   readonly view: boolean;
   readonly description?: string;
 }
@@ -25,14 +25,16 @@ export interface ToolParams {
   view?: StatusView;
 }
 
-interface RuntimeIO {
-  output: {write(chunk: string): void};
-  env: Record<string, string>;
-  input?: string;
+interface RuntimeRequest {
+  command: string;
+  cwd: string;
+  workflowId?: string;
+  slug?: string;
+  input?: unknown;
 }
 
 interface RuntimeModule {
-  runWorkflowCommand(args: string[], io: RuntimeIO): number | Promise<number>;
+  executeWorkflowRequest(request: RuntimeRequest, options: {env: Record<string, string>}): Promise<unknown>;
 }
 
 type RuntimeLoader = (() => RuntimeModule | Promise<RuntimeModule>) & {loadedRuntimeHash?: () => string | null};
@@ -47,7 +49,7 @@ export interface CoreManifest {
   files: Record<string, string>;
 }
 export type RuntimeCoreState = {state: 'ready'; manifest: CoreManifest} | {state: 'missing' | 'invalid'; manifest: null};
-type DenyReason = 'mcp_long_wait_unsupported' | 'mcp_cli_only_command';
+type DenyReason = 'mcp_long_wait_unsupported';
 
 export interface ResponseMeta {
   exitCode: number | null;
@@ -60,7 +62,6 @@ interface ToolHandlerOptions {
   readCore?: (userHome: string) => RuntimeCoreState;
   userHome: string;
   onCall?: ((event: ResponseMeta & {tool: string; platform: Platform}) => void) | null;
-  cliOnly?: readonly string[];
   observeWaitLimitMs?: Readonly<Record<Platform, number>>;
 }
 
@@ -69,7 +70,7 @@ function defineTool(command: string,
     Partial<ToolFields> & {view?: boolean; description?: string} = {}): ToolDefinition {
   return Object.freeze({
     name: 'arc_' + command.replaceAll(/[- ]/g, '_'),
-    args: Object.freeze(command.split(' ')),
+    command,
     workflow,
     slug,
     input,
@@ -81,7 +82,7 @@ function defineTool(command: string,
 // Measured 2026-12-16: claude 2.1.348 ok<=55s first-fail=90s; codex 0.178.0 ok<=180s first-fail=300s; gemini 0.74.0 unmeasured (client rejected before any tool call: no longer supported for Gemini Code Assist for individuals) (0); grok unsupported (0).
 export const OBSERVE_WAIT_LIMIT_MS: Readonly<Record<Platform, number>> = Object.freeze({claude: 49000, codex: 162000, gemini: 0, grok: 0});
 
-const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition from allow results or "full" for the complete CLI result. ' +
+const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition from allow results or "full" for the complete runtime result. ' +
   'A repeated requestId returns a replay hold, so request "full" on the first call.';
 const viewDescription = (first: string) => first + ' ' + VIEW_SENTENCE;
 
@@ -91,7 +92,7 @@ export const TOOLS = Object.freeze([
   defineTool('status', {
     input: null,
     view: true,
-    description: 'Get workflow status. Use view "summary" (default) for key workflow details or "full" for the complete CLI result.',
+    description: 'Get workflow status. Use view "summary" (default) for key workflow details or "full" for the complete runtime result.',
   }),
   defineTool('reconcile', {view: true, description: viewDescription('Reconcile an operation result with observed evidence.')}),
   defineTool('prepare', {view: true, description: viewDescription('Prepare a workflow operation.')}),
@@ -107,8 +108,6 @@ export const TOOLS = Object.freeze([
   defineTool('handoff-record write', {workflow: null, slug: 'required'}),
   defineTool('handoff-record save-revision', {workflow: null, slug: 'required'}),
 ]);
-
-export const CLI_ONLY_COMMANDS: string[] = [];
 
 const toolsByName = new Map(TOOLS.map(tool => [tool.name, tool]));
 
@@ -212,14 +211,6 @@ export function toolGuideSchema(tool: ToolDefinition) {
   return guideSchema(toolInputSchema(tool), INPUT_GUIDES[tool.name]);
 }
 
-export function buildCommandArgs(tool: ToolDefinition, params: ToolParams) {
-  const args = [...tool.args, '--cwd', params.cwd];
-  if (tool.workflow && params.workflow !== undefined) args.push('--workflow', params.workflow);
-  if (tool.slug) args.push('--slug', params.slug!);
-  if (tool.input) args.push('--input', '-');
-  return args;
-}
-
 // Same module order as COOPERATIVE_RUNTIME_MODULES in lib/runtime/bootstrap.mjs. The server copy has no lib/runtime, so
 // a test compares this list with the installer's.
 export const RUNTIME_CORE_MODULES: readonly string[] = Object.freeze([
@@ -315,11 +306,11 @@ export function createRuntimeLoader(
   let loadedHash: string | null = null;
   const load = () => {
     if (!runtime) {
-      const url = pathToFileURL(runtimeCorePaths(userHome).cli);
+      const url = pathToFileURL(runtimeCorePaths(userHome).command);
       loadedHash = readRuntimeCoreState(userHome).manifest?.runtimeHash ?? null;
       runtime = Promise.resolve().then(() => importModule(url)).then((module: unknown) => {
         const runtimeModule = module as RuntimeModule;
-        if (typeof runtimeModule.runWorkflowCommand !== 'function') throw new TypeError('Missing runWorkflowCommand export');
+        if (typeof runtimeModule?.executeWorkflowRequest !== 'function') throw new TypeError('Missing executeWorkflowRequest export');
         return runtimeModule;
       });
       runtime.catch(() => { runtime = undefined; loadedHash = null; });
@@ -353,14 +344,25 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function readRuntimeResult(output: string) {
-  const line = output.replace(/\r?\n$/, '');
-  if (/[\r\n]/.test(line)) return null;
+async function runRuntime(runtime: RuntimeModule, request: RuntimeRequest, env: Record<string, string>) {
+  let response: unknown;
   try {
-    const result: unknown = JSON.parse(line);
-    return isRecord(result) ? result : null;
+    response = await runtime.executeWorkflowRequest(request, {env});
   } catch {
-    return null;
+    return serverFailure('runtime_threw', 'The ARC runtime threw an exception.');
+  }
+
+  const invalid = () => serverFailure('runtime_output_invalid', 'Expected one JSON object line from the ARC runtime.');
+  try {
+    if (!isRecord(response)) return invalid();
+    const {exitCode, result} = response;
+    if (typeof exitCode !== 'number' || !Number.isInteger(exitCode) || exitCode < 0 || exitCode > 3 || !isRecord(result)) {
+      return invalid();
+    }
+    const normalized: unknown = JSON.parse(JSON.stringify(result));
+    return isRecord(normalized) ? {exitCode, result: normalized} : invalid();
+  } catch {
+    return invalid();
   }
 }
 
@@ -414,7 +416,7 @@ export function summarizeDecision(result: Record<string, unknown>): Record<strin
 }
 
 export function createToolHandler({
-  readConfig, loadRuntime, readCore = readRuntimeCoreState, userHome, onCall = null, cliOnly = CLI_ONLY_COMMANDS,
+  readConfig, loadRuntime, readCore = readRuntimeCoreState, userHome, onCall = null,
   observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS,
 }: ToolHandlerOptions) {
   async function execute(toolName: string, params: ToolParams) {
@@ -430,10 +432,6 @@ export function createToolHandler({
     if (toolName === 'arc_observe' && Number.isInteger(waitMs) && (waitMs as number) > limitMs) {
       return deny(params, 'mcp_long_wait_unsupported', `Use the CLI path for observe with waitMs > ${limitMs}.`, {limitMs});
     }
-    if (cliOnly.includes(tool.args.join(' '))) {
-      return deny(params, 'mcp_cli_only_command', 'Use the CLI path for this command.');
-    }
-
     const core = readCore(userHome);
     if (core.state !== 'ready') return serverFailure('runtime_unavailable', 'The ARC runtime core is not available.');
     const mismatch = () => serverFailure('runtime_version_mismatch',
@@ -449,18 +447,15 @@ export function createToolHandler({
       return serverFailure('runtime_unavailable', 'Unable to load the configured ARC runtime.');
     }
 
-    let output = '';
-    const io: RuntimeIO = {output: {write: chunk => { output += chunk; }}, env: {...config.env}};
-    let exitCode;
-    try {
-      if (tool.input) io.input = params.input === undefined ? '' : JSON.stringify(params.input);
-      exitCode = await runtime.runWorkflowCommand(buildCommandArgs(tool, params), io);
-    } catch {
-      return serverFailure('runtime_threw', 'The ARC runtime threw an exception.');
-    }
-
-    const result = readRuntimeResult(output);
-    if (!result) return serverFailure('runtime_output_invalid', 'Expected one JSON object line from the ARC runtime.');
+    const response = await runRuntime(runtime, {
+      command: tool.command,
+      cwd: params.cwd,
+      workflowId: tool.workflow ? params.workflow : undefined,
+      slug: tool.slug ? params.slug : undefined,
+      input: tool.input ? params.input : undefined,
+    }, {...config.env});
+    if ('content' in response) return response;
+    const {exitCode, result} = response;
     if (!tool.view || params.view === 'full') return cliResult(exitCode, result);
     return cliResult(exitCode, toolName === 'arc_status' ? summarizeStatus(result) : summarizeDecision(result));
   }

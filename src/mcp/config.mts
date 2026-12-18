@@ -52,7 +52,7 @@ export function mcpPaths(userHome: string) {
 
 export function runtimeCorePaths(userHome: string) {
   const root = path.join(userHome, '.arc', 'runtime');
-  return {root, cli: path.join(root, 'cli.mjs'), manifest: path.join(root, 'core.json')};
+  return {root, manifest: path.join(root, 'core.json'), command: path.join(root, 'command.mjs')};
 }
 
 export function pickEnv(env: Record<string, unknown>) {

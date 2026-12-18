@@ -33,12 +33,12 @@ async function publishCore(userHome) {
   assert.equal((await publishRuntimeCore(corePlan, {safeFs, leaseHomes: []})).status, 'published');
 }
 
-// A small valid core whose cli echoes the io.env it receives.
+// A small valid core whose command module echoes the env it receives.
 function writeEchoCore(userHome) {
   const root = runtimeCoreRoot(userHome);
   const sha = text => 'sha256:' + createHash('sha256').update(text).digest('hex');
-  const files = new Map(COOPERATIVE_RUNTIME_MODULES.map(name => [name, name === 'cli.mjs'
-    ? "export function runWorkflowCommand(args, io) { io.output.write(JSON.stringify({env: io.env}) + '\\n'); return 0; }\n"
+  const files = new Map(COOPERATIVE_RUNTIME_MODULES.map(name => [name, name === 'command.mjs'
+    ? "export function executeWorkflowRequest(_request, {env}) { return {exitCode: 0, result: {env}}; }\n"
     : 'export {};\n']));
   files.set('role-policy.json', '{}\n');
   const hashes = Object.fromEntries([...files].sort(([a], [b]) => a < b ? -1 : 1).map(([name, text]) => [name, sha(text)]));
@@ -55,7 +55,7 @@ function writeEchoCore(userHome) {
   writeFileSync(path.join(root, 'core.json'), JSON.stringify(manifest, null, 2) + '\n');
 }
 
-test('config.env reaches runtime via io.env', async t => {
+test('config.env reaches executeWorkflowRequest', async t => {
   const fixture = await createRoutingFixture(t);
   await fixture.cli('claude', {version: '2.1.322'});
   await publishCore(fixture.userHome);

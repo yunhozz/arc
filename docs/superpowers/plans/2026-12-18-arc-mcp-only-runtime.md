@@ -528,8 +528,8 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
   - `VIEW_SENTENCE`와 `arc_status` 설명의 `complete CLI result`는 `complete runtime result`로 바꿉니다(`:84, :94`).
   - `mcp_long_wait_unsupported`의 문구와 `INPUT_GUIDES.arc_observe`의 "Above the platform limit use the CLI."는 유지합니다.
   - 내부 함수 이름 `cliResult`는 유지합니다(PJ14).
-- [ ] **Step 0: 소비자 확인**: `rg -n "runtimeCorePaths\(" src lib scripts tests`를 실행합니다. `src/mcp` 밖에서 `.cli`를 쓰는 곳이 있으면 멈추고 Orchestrator에게 보고합니다. spec은 `lib/installer`를 변경 없음으로 정했기 때문입니다.
-- [ ] **Step 1: 실패하는 테스트**: `tests/node/mcp-tools.test.mjs`
+- [x] **Step 0: 소비자 확인**: `rg -n "runtimeCorePaths\(" src lib scripts tests`를 실행합니다. `src/mcp` 밖에서 `.cli`를 쓰는 곳이 있으면 멈추고 Orchestrator에게 보고합니다. spec은 `lib/installer`를 변경 없음으로 정했기 때문입니다.
+- [x] **Step 1: 실패하는 테스트**: `tests/node/mcp-tools.test.mjs`
   - `test('runtime loader imports core command.mjs and requires executeWorkflowRequest')`: 로더 URL이 `/command.mjs`로 끝나고, export가 없으면 `runtime_unavailable`이어야 합니다. `:571`, `:589`를 바꿉니다.
   - `test('tools call executeWorkflowRequest with structured requests')`: 스텁이 받은 request를 단언합니다.
     - `arc_record` → `{command:'record', cwd, workflowId:'W', slug:undefined, input:{…}}`
@@ -541,11 +541,11 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
   - 기존 `:23, :91`(CLI_ONLY_COMMANDS), `:156`(buildCommandArgs), `:510-520`(cliOnly), `:1001-1002`(문구), `:391-435`(`runWorkflowCommand` 스텁)는 새 계약으로 바꿉니다.
   - `direct()`(`:54-58`)와 `:259-262, :496, :505, :1119-1217`의 argv 호출은 `executeWorkflowRequest`로 옮깁니다.
   - `mcp-activity.test.mjs`와 `mcp-env.test.mjs`의 스텁과 가짜 코어를 `command.mjs`/`executeWorkflowRequest`로 바꿉니다.
-- [ ] **Step 2: 실패 확인**: `node scripts/build.mjs && node --test tests/node/mcp-tools.test.mjs`. FAIL이어야 합니다.
-- [ ] **Step 3: 구현**: config와 tools를 Interfaces대로 바꿉니다.
-- [ ] **Step 4: 통과 확인**: `node scripts/build.mjs && node --test tests/node/mcp-tools.test.mjs tests/node/mcp-activity.test.mjs tests/node/mcp-env.test.mjs tests/node/mcp-lifecycle.test.mjs tests/node/mcp-server-process.test.mjs`. PASS여야 합니다.
-- [ ] **Step 5**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
-- [ ] **Step 6 (Orchestrator)**: 수락 뒤 커밋
+- [x] **Step 2: 실패 확인**: `node scripts/build.mjs && node --test tests/node/mcp-tools.test.mjs`. FAIL이어야 합니다.
+- [x] **Step 3: 구현**: config와 tools를 Interfaces대로 바꿉니다.
+- [x] **Step 4: 통과 확인**: `node scripts/build.mjs && node --test tests/node/mcp-tools.test.mjs tests/node/mcp-activity.test.mjs tests/node/mcp-env.test.mjs tests/node/mcp-lifecycle.test.mjs tests/node/mcp-server-process.test.mjs`. PASS여야 합니다.
+- [x] **Step 5**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
+- [x] **Step 6 (Orchestrator)**: 수락 뒤 커밋
 
 **수락 기준**: AC-A2(capture 비교), AC-A8의 `src/mcp` 부분, AC-X2
 
