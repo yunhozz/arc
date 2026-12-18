@@ -347,11 +347,11 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
   - 256 KiB에 도달하지 못하면 종료 코드 3으로 끝나고, 사유를 출력합니다.
 - `--mode batch`와 `--compare`는 TA3에서 추가합니다(아래).
 
-- [ ] **Step 1**: 두 스크립트를 작성합니다. 위 계약을 따르고 내부 구조는 spec 13의 재량입니다.
-- [ ] **Step 2**: 결정성을 확인합니다. `<E>`를 대상으로 capture를 두 번 실행하고 `--compare`가 종료 코드 0이어야 합니다. 동시에 `cmp` 두 파일도 같아야 합니다.
-- [ ] **Step 3**: `status-batch-perf.mjs --mode cli --runs 1`을 `<E>`에서 실행하면 종료 코드 0이고, `stateBytes`가 모두 262144 이상이어야 합니다.
-- [ ] **Step 4 (Orchestrator)**: Implementer 보고 뒤 T4를 배정합니다. T3 Tester는 T4 결과가 나온 뒤 배정합니다.
-- [ ] **Step 5 (Orchestrator)**: 수락 뒤 T3 커밋
+- [x] **Step 1**: 두 스크립트를 작성합니다. 위 계약을 따르고 내부 구조는 spec 13의 재량입니다.
+- [x] **Step 2**: 결정성을 확인합니다. `<E>`를 대상으로 capture를 두 번 실행하고 `--compare`가 종료 코드 0이어야 합니다. 동시에 `cmp` 두 파일도 같아야 합니다.
+- [x] **Step 3**: `status-batch-perf.mjs --mode cli --runs 1`을 `<E>`에서 실행하면 종료 코드 0이고, `stateBytes`가 모두 262144 이상이어야 합니다.
+- [x] **Step 4 (Orchestrator)**: Implementer 보고 뒤 T4를 배정합니다. T3 Tester는 T4 결과가 나온 뒤 배정합니다.
+- [x] **Step 5 (Orchestrator)**: 수락 뒤 T3 커밋
 
 **수락 기준**
 - 하네스가 결정적입니다.
