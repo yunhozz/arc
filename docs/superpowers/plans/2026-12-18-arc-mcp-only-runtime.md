@@ -883,6 +883,25 @@ TA3와 TA6의 고정 소비자 목록에서 빠진 테스트 두 곳입니다. �
 
 ---
 
+### Task TF1: 최종 리뷰 후속 수정 (finding `final-review:build-mcp-stale-outputs`, `final-review:grok-gate-pin`)
+
+최종 Reviewer(승인)가 남긴 minor 2건을 고칩니다. 후속 태스크라 Tester 검사 대신 최종 Reviewer 재확인으로 닫습니다.
+
+**Files:**
+- Modify: `scripts/build-mcp.mjs`
+  - 쓰기 모드(`--check` 없음)에서 컴파일 결과를 복사한 뒤, `lib/mcp` 아래 `.mjs` 가운데 새 빌드 결과(`moduleNames(mcpTemporary)`)에 없는 파일을 지웁니다. `lib/mcp`는 전부 생성물(TA 이후 gitignore)이라 지워도 소스가 사라지지 않습니다. `--check` 모드 동작은 바꾸지 않습니다. `lib/runtime`은 `update-runtime-assets.mjs`의 inventory 검사가 이미 잔재를 실패로 잡으므로 바꾸지 않습니다.
+  - 이어서 `node scripts/update-manifest.mjs`로 `MANIFEST.sha256`을 다시 만듭니다.
+- Modify(test): `tests/node/mcp-build.test.mjs` — 임시 `--root`에 `lib/mcp/stale-old.mjs`를 두고 쓰기 모드 빌드 뒤 그 파일이 없어졌고 실제 출력 파일은 남아 있음을 단언하는 테스트를 추가합니다.
+- Modify(test fixture): `tests/node/fixtures/rule-pins.json` — 새 pin 하나를 추가합니다. `id`는 기존 최대 번호 다음, `category: "role-boundary"`, `doc: "core"`, `platforms: ["grok"]`, `text`는 `grok/skill/SKILL.md`의 "**Runtime call gate:** ARC runtime tools are not available on a Grok host in this release; stop and tell the user to run the workflow from a supported host." 원문, `origin`에 이 plan(TF1)을 적습니다.
+
+- [x] **Step 1**: 위 파일을 고치고 `node scripts/build.mjs && node scripts/update-manifest.mjs`를 실행합니다.
+- [x] **Step 2**: `node --test tests/node/mcp-build.test.mjs tests/node/rule-pins.test.mjs tests/node/manifest.test.mjs`, `npm run check:manifest`, `node scripts/build.mjs --check`. PASS여야 합니다.
+- [x] **Step 3 (Orchestrator)**: Implementer가 finding을 해결로 기록하고, 최종 Reviewer가 재확인한 뒤 수락·커밋합니다.
+
+**수락 기준**: 두 finding이 닫힘(최종 Reviewer 재확인), Step 2 통과.
+
+---
+
 ### TV2: (a) 단계 끝 검사 (O7 비교, AC-X1, AC-A2 재비교)
 
 - **수행**: fresh Tester, task mode. 코드 변경과 커밋은 없습니다.
@@ -1078,3 +1097,4 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 | v4 | 2026-12-18 | contract | TA3 | O7 사전 측정에서 batch가 기준보다 느림(247.6 ms 대 188.7 ms). 사용자 결정으로 batch 항목을 MCP 서버 status worker 풀에서 실행(PJ19), 관련 테스트 3개와 사전 측정 검사 추가 |
 | v5 | 2026-12-18 | contract | TA8 | TA3·TA6 고정 소비자 목록에서 빠진 `mcp-management.test.mjs`(도구 개수)와 `tui-package-consumer.test.mjs`(조건부 shim `init`/`status`)를 TA8로 정리 |
 | v6 | 2026-12-18 | contract | TA9 | 최종 전체 회귀에서 드러난 패키지 결함(`scripts/build.mjs`가 매니페스트에만 있어 패킹 설치 실패)과 남은 테스트 소비자 6개 파일을 TA9로 정리 |
+| v7 | 2026-12-18 | contract | TF1 | 최종 리뷰 minor 2건(`lib/mcp` 생성물 잔재, Grok 진입 안내 문장 pin 없음)을 후속 태스크 TF1로 수정 (사용자 요청) |

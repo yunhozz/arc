@@ -102,6 +102,22 @@ test('check detects orphan output', t => {
   assertFailure(runBuild('--root', root, '--check'), /orphan\.mjs/);
 });
 
+test('build-mcp removes stale MCP outputs and keeps generated modules', t => {
+  const root = fixture(t);
+  const stale = path.join(root, 'lib/mcp/stale-old.mjs');
+  const nestedStale = path.join(root, 'lib/mcp/nested/example.mjs');
+  fs.writeFileSync(stale, '');
+  fs.mkdirSync(path.dirname(nestedStale));
+  fs.writeFileSync(nestedStale, '');
+
+  const result = runBuild('--root', root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(stale), false);
+  assert.equal(fs.existsSync(nestedStale), false);
+  assert.equal(fs.readFileSync(path.join(root, output), 'utf8'), 'export const value = 42;\n');
+});
+
 test('check rejects non-exact typescript version', t => {
   const root = fixture(t, '^7.0.2');
   assertFailure(runBuild('--root', root, '--check'), /typescript.*exact/);

@@ -103,7 +103,13 @@ try {
       checkOutputs(mcpTemporary, outDir);
       checkRuntimeOutputs(root, runtimeTemporary);
     } else {
-      copyOutputs(mcpTemporary, moduleNames(mcpTemporary), outDir);
+      const names = new Set(nestedFiles(mcpTemporary, '.mjs'));
+      copyOutputs(mcpTemporary, names, outDir);
+      if (fs.existsSync(outDir)) {
+        for (const name of nestedFiles(outDir, '.mjs')) {
+          if (!names.has(name)) fs.unlinkSync(path.join(outDir, name));
+        }
+      }
       copyOutputs(path.join(runtimeTemporary, 'src/runtime'), runtimeNames(root), path.join(root, 'lib/runtime'));
     }
   } finally {
