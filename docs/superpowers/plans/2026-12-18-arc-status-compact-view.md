@@ -326,22 +326,22 @@ T1 Implementer ──► G1(Orchestrator: <B> 준비) ──► T1 Tester ──
 
 **Interfaces:** Consumes T1의 `view: "compact"` 계약. Produces 없음.
 
-- [ ] **Step 1: 문장 변경**. 기존 문장은 지우거나 바꾸지 않고 끼워 넣기만 합니다.
+- [x] **Step 1: 문장 변경**. 기존 문장은 지우거나 바꾸지 않고 끼워 넣기만 합니다.
   1. `coordination-common.md:124`: `` To read several workflows at once, call `arc_status_batch`. `` 바로 뒤(`The CLI returns` 앞)에 넣습니다.
      > For routine status checks, such as reading `changeFingerprints`, `revision`, the target head, open findings or in-progress intents, pass `view: "compact"` to `arc_status` or `arc_status_batch`. Use `"summary"` when you need the task, check, acceptance or commit lists and `"full"` for complete records.
   2. `cooperative-cli.md:9`: 마지막 문장을 다음으로 만듭니다.
      > The change fingerprint includes the index state, so stage before reading `status.changeFingerprints.tasks[taskId]` with `arc_status` `view: "compact"` for check `prepare`.
   3. `verification-common.md:133`: 첫 문장(`…current regular-file bytes/modes/deletions.`) 바로 뒤, `Task covers owned paths` 앞에 넣습니다.
      > Read them with `arc_status` `view: "compact"`.
-- [ ] **Step 2: 고정값 실패 확인**: `node --test tests/node/plan.test.mjs tests/node/installed-layout-golden.test.mjs`
+- [x] **Step 2: 고정값 실패 확인**: `node --test tests/node/plan.test.mjs tests/node/installed-layout-golden.test.mjs`
   Expected: FAIL. `preserves public rendering baseline` 테스트 8개와 golden 비교만 실패해야 합니다. 다른 테스트가 실패하면 멈추고 보고합니다.
-- [ ] **Step 3: golden 갱신**: 먼저 `node tests/node/fixtures/installed-layout.mjs --diff`를 실행합니다. 모든 줄이 `~`로 시작하고, 파일은 위 세 문서뿐이며, 합계가 48줄(조합 16개 × 3)이어야 합니다. 맞으면 `node tests/node/fixtures/installed-layout.mjs --write`를 실행합니다.
-- [ ] **Step 4: `renderingBaseline` 갱신**: Step 2에서 실패한 8개 테스트의 actual 값을 같은 키(`<platform>:<language>:<skipGlobal>`)에 옮깁니다. `plan.test.mjs`의 다른 줄은 바꾸지 않습니다.
-- [ ] **Step 5: 매니페스트 갱신**: `node scripts/update-manifest.mjs && npm run check:manifest`
+- [x] **Step 3: golden 갱신**: 먼저 `node tests/node/fixtures/installed-layout.mjs --diff`를 실행합니다. 모든 줄이 `~`로 시작하고, 파일은 위 세 문서뿐이며, 합계가 48줄(조합 16개 × 3)이어야 합니다. 맞으면 `node tests/node/fixtures/installed-layout.mjs --write`를 실행합니다.
+- [x] **Step 4: `renderingBaseline` 갱신**: Step 2에서 실패한 8개 테스트의 actual 값을 같은 키(`<platform>:<language>:<skipGlobal>`)에 옮깁니다. `plan.test.mjs`의 다른 줄은 바꾸지 않습니다.
+- [x] **Step 5: 매니페스트 갱신**: `node scripts/update-manifest.mjs && npm run check:manifest`
   Expected: 종료 코드 0. T1 커밋 대비 세 문서의 해시만 바뀝니다.
-- [ ] **Step 6: 통과 확인**: `node --test tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/manifest.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/test-scope-contract.test.mjs`
+- [x] **Step 6: 통과 확인**: `node --test tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/manifest.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/test-scope-contract.test.mjs`
   Expected: PASS
-- [ ] **Step 7 (Orchestrator)**: Tester와 수락 뒤 커밋. 제안: `docs(skill): 일상 상태 조회에 compact view 안내`
+- [x] **Step 7 (Orchestrator)**: Tester와 수락 뒤 커밋. 제안: `docs(skill): 일상 상태 조회에 compact view 안내`
 
 **수락 기준**: AC-8, AC-9, AC-10의 T2 부분
 

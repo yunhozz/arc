@@ -6,7 +6,7 @@ Use these inputs with an existing approved plan-mode workflow. See [initial assi
 
 1. Register the task with `record`. Include the approved planning documents in the task paths and register any predecessors first.
 2. Run `prepare` with `operation: "assign-agent"`. Dispatch the Implementer only after a durable allow and record its assignment result.
-3. Review the Implementer result and stage the task's target implementation paths. The change fingerprint includes the index state, so stage before reading `status.changeFingerprints.tasks[taskId]` for check `prepare`.
+3. Review the Implementer result and stage the task's target implementation paths. The change fingerprint includes the index state, so stage before reading `status.changeFingerprints.tasks[taskId]` with `arc_status` `view: "compact"` for check `prepare`.
 4. Prepare the check. After the intent is saved, dispatch the independent Tester and record its actual `result`.
 5. After Tester passes, stage the task's progress records and all pending approved document revisions it must carry. Prepare acceptance.
 6. Prepare the commit using the acceptance ID. After a durable allow, Orchestrator runs the matching focused `git commit` and reconciles the observed full commit OID.
