@@ -697,7 +697,7 @@ export async function cancelLiveBridges(entries, {execute = executeWorkflowReque
     4. 모두 취소되었으면, `request`가 없을 때는 기존 "original operation request is unavailable" 처리를 합니다. 있으면 `next = prepareOperation(request)`(실패는 기존 `:99-100`과 같음) 뒤 `return execute(next, {retried:false, request, statuses})`로 차단 목록을 다시 모아 기존 흐름을 이어 갑니다(PJ17).
   - `ARC_CANCELLED`, `ARC_TUI_EOF`, `ARC_TUI_HOME`은 기존처럼 다시 던집니다.
 
-- [ ] **Step 1: 실패하는 테스트**: `tests/node/tui-app.test.mjs`
+- [x] **Step 1: 실패하는 테스트**: `tests/node/tui-app.test.mjs`
   - 기존 `:36-37, :51, :107-111`(shim 안내 단언)과 `:137-156`(명령 중복 제거)을 새 계약으로 바꿉니다.
     - 안내 줄에 `cli.mjs`와 `--cwd`가 없어야 합니다.
     - 실행 중인 브리지가 있으면 메뉴 동작에 `'Cancel live bridges and retry'`가 있어야 합니다.
@@ -706,11 +706,11 @@ export async function cancelLiveBridges(entries, {execute = executeWorkflowReque
   - `test('cancelLiveBridges skips entries without a repository record')`: `readRecord`가 `null`이면 `skipped`이고, reason에 `arc_cancel`이 있으며, `execute` 호출이 0회여야 합니다.
   - `test('cancelLiveBridges sends the lease execution environment')`: 받은 request가 `{command:'cancel', cwd:'/repo', workflowId:'W', input:{hostPlatform:'codex', executionEnvironment:'codex-cli', dispatchId:'d1'}}`와 deepEqual이어야 합니다. forceFinishable 항목은 대상에서 빠져야 합니다.
   - `test('cancel of a desktop lease reports the runtime reason')`(O9): 실제 `executeWorkflowRequest`와 role 테스트 fixture의 bridge lease(`executionEnvironment:'codex-desktop'`)로 실행합니다. 결과가 `cancelled`이면 그대로, `failed`이면 `reason`이 런타임의 `reasonCode`/ruleId와 같음을 고정합니다. Implementer는 관찰한 값(예: `environment_unverified`)을 보고합니다. 코드 분기는 추가하지 않습니다.
-- [ ] **Step 2**: FAIL을 확인합니다.
-- [ ] **Step 3**: 구현합니다.
-- [ ] **Step 4**: `node scripts/build.mjs && node --test tests/node/tui-app.test.mjs tests/node/tui-mcp.test.mjs tests/node/tui-package-consumer.test.mjs`. PASS여야 합니다.
-- [ ] **Step 5**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
-- [ ] **Step 6 (Orchestrator)**: 수락 뒤 커밋
+- [x] **Step 2**: FAIL을 확인합니다.
+- [x] **Step 3**: 구현합니다.
+- [x] **Step 4**: `node scripts/build.mjs && node --test tests/node/tui-app.test.mjs tests/node/tui-mcp.test.mjs tests/node/tui-package-consumer.test.mjs`. PASS여야 합니다.
+- [x] **Step 5**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
+- [x] **Step 6 (Orchestrator)**: 수락 뒤 커밋
 
 **수락 기준**: AC-A7, AC-A5의 `lib/tui` 부분(`rg -n "cli\.mjs|--input -" lib/tui`가 결과 없음), AC-A8의 `lib/tui` 부분(`rg -n runWorkflowCommand lib/tui`가 결과 없음), AC-X2
 

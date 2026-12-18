@@ -35,10 +35,12 @@ test('operational Grok Status is Available with auth unverified without repeated
 });
 const blockingNotice='Force finish marks the native/reserved entries cancelled. Native agents in other sessions are not stopped.';
 const blockingEntry={home:'/home/codex',dispatchId:'12345678-native',role:'arc_implementer',workflowId:'work',route:'native',state:'reserved',hostPlatform:'codex',updatedAt:'2026-11-17T00:00:00.000Z',forceFinishable:true};
-async function blockedTui({kind='composite',entries=[blockingEntry],events=[enter,enter,back],result,retryResult,forceResult={finished:[blockingEntry.dispatchId],skipped:[],residualPaths:[]},forceError,prepareError,uninstall=false,columns=120}={}){
+const liveBridgeEntry={...blockingEntry,dispatchId:'bridge-running',route:'bridge',state:'running',forceFinishable:false};
+const liveBridgeNotice='* Live bridge is not force finished. Choose "Cancel live bridges and retry" to cancel it first.';
+async function blockedTui({kind='composite',entries=[blockingEntry],events=[enter,enter,back],result,retryResult,forceResult={finished:[blockingEntry.dispatchId],skipped:[],residualPaths:[]},forceError,cancelResult,prepareError,uninstall=false,columns=120}={}){
  const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
  const session=terminal([...(uninstall?[...down(3),enter,enter,{name:'up'},enter]:[enter,...downToApply(columns),enter]),...events],{columns});
- const requests=[],preparations=[],executions=[],forces=[],order=[];let busy=false;
+ const requests=[],preparations=[],executions=[],forces=[],cancels=[],order=[];let busy=false;
  session.setBusy=value=>{busy=value;};
  const blocked=result??{code:1,results:[],error:Object.assign(Error('Active dispatches block this operation'),{blockingDispatches:entries})};
  const code=await runTui({session,context:{env:{PATH:fixturePath}},output:{write(){}},services:{
@@ -48,9 +50,10 @@ async function blockedTui({kind='composite',entries=[blockingEntry],events=[ente
   loadCatalog:async platform=>({status:'ready',catalog:{platform,pairs:[{model:platform==='codex'?'gpt-6-luna':'sonnet',effort:'high'}]}}),
   prepareOperation:async(context,request)=>{requests.push({context,request,busy});order.push('prepare');if(requests.length===2&&prepareError)throw prepareError;const prepared={kind,options:request};preparations.push(prepared);return prepared;},
   executeOperation:async(context,prepared)=>{executions.push({context,prepared,busy});order.push('execute');return executions.length===1?blocked:retryResult??blocked;},
+  ...(cancelResult?{cancelLiveBridges:async entries=>{cancels.push({entries,busy});order.push('cancel');return cancelResult;}}:{}),
   forceFinishBlockingDispatches:async(context,entries)=>{forces.push({context,entries,busy});order.push('force');if(forceError)throw forceError;return forceResult;}
  }});
- return{session,code,requests,preparations,executions,forces,order};
+ return{session,code,requests,preparations,executions,forces,cancels,order};
 }
 test('blocked composite shows active dispatches and back cancels without force finishing',async t=>{
  t.mock.method(Date,'now',()=>Date.parse('2026-11-17T12:00:00.000Z'));
@@ -104,11 +107,13 @@ test('blocked dispatches show unknown for an invalid updatedAt',async()=>{
  const screen=run.session.screens.find(screen=>screen.title==='Active dispatches');
  assert.equal(screen.rows[3],'12345678  Implementer  work      native  reserved  unknown');
 });
-test('no eligible entries shows a Back menu with only live bridge guidance',async()=>{
- const entry={...blockingEntry,dispatchId:'bridge-running',route:'bridge',state:'running',forceFinishable:false};
- const {session,forces,executions}=await blockedTui({entries:[entry]});
+test('live bridge menu offers cancel and defaults to Back',async()=>{
+ const {session,forces,executions}=await blockedTui({entries:[liveBridgeEntry]});
  const screen=session.screens.find(screen=>screen.title==='Active dispatches');assert.ok(screen);assert.equal(screen.mode,undefined);
- assert.deepEqual(screen.notices,['* Live bridge is not force finished. Cancel it first:','  node /home/codex/skills/arc/runtime/cli.mjs cancel --cwd <project> --workflow work --input -']);
+ assert.deepEqual(screen.notices,[liveBridgeNotice]);
+ assert.doesNotMatch(screen.notices.join(' '),/cli\.mjs|--cwd/);
+ assert.equal(screen.rows.at(-2),'Cancel live bridges and retry');
+ assert.equal(screen.rowKinds.at(-2),'confirm');
  assert.equal(screen.rows[0],'1 active dispatch blocks this change. None can be force finished here.');
  assert.equal(screen.rows[screen.selected],'Back');assert.equal(screen.rows.includes('Force finish and retry'),false);
  assert.equal(screen.rowTones[3],'note');assert.match(screen.rows[3],/bridge\*/);
@@ -134,7 +139,7 @@ test('active dispatches matches the approved 80 column native preview',async t=>
  assert.deepEqual(wrapDetailRows(screen.notices,80),['Force finish marks the native/reserved entries cancelled. Native agents in','other sessions are not stopped.']);
  for(const row of wrapDetailRows(screen.notices,80)){const line=lines.indexOf('  '+row);assert.ok(line>=0);assert.ok(rendered.styles.find(style=>style.line===line)?.runs.every(run=>run.role==='warn'));}
 });
-test('mixed live bridge rows are marked yellow and cancel commands deduplicate by home and workflow',async t=>{
+test('mixed live bridge rows are marked yellow and offer both actions',async t=>{
  t.mock.method(Date,'now',()=>Date.parse('2026-11-17T00:01:00.000Z'));
  const bridge={...blockingEntry,dispatchId:'bridge01-live',role:'arc_reviewer',route:'bridge',state:'running',forceFinishable:false};
  const entries=[blockingEntry,bridge,{...bridge,dispatchId:'bridge02-live'},{...bridge,dispatchId:'bridge03-live',home:'/home/claude'},{...bridge,dispatchId:'bridge04-live',workflowId:'other'},{...bridge,dispatchId:'bridge05-reserved',state:'reserved',forceFinishable:true}];
@@ -150,12 +155,81 @@ test('mixed live bridge rows are marked yellow and cancel commands deduplicate b
   'bridge05  Reviewer     work      bridge   reserved  1m'
  ]);
  assert.deepEqual(screen.rowTones.slice(3,9),[undefined,'note','note','note','note',undefined]);
- assert.deepEqual(screen.notices,['* Live bridge is not force finished. Cancel it first:',
-  '  node /home/codex/skills/arc/runtime/cli.mjs cancel --cwd <project> --workflow work --input -',
-  '  node /home/claude/skills/arc/runtime/cli.mjs cancel --cwd <project> --workflow work --input -',
-  '  node /home/codex/skills/arc/runtime/cli.mjs cancel --cwd <project> --workflow other --input -',blockingNotice]);
+ assert.deepEqual(screen.notices,[liveBridgeNotice,blockingNotice]);
+ assert.deepEqual(screen.rows.slice(-3),['Force finish and retry','Cancel live bridges and retry','Back']);
+ assert.deepEqual(screen.rowKinds.slice(-3),['confirm','confirm','cancel']);
  const rendered=renderScreen(screen,session.viewport()),lines=rendered.text.split('\n');
  for(const row of screen.rows.filter(row=>row.includes('bridge*'))){const line=lines.indexOf('  '+row);assert.ok(line>=0);assert.deepEqual(rendered.styles.find(style=>style.line===line)?.runs.map(run=>run.role),['warn']);}
+});
+test('cancel live bridges then retries the operation',async()=>{
+ const run=await blockedTui({
+  entries:[liveBridgeEntry],events:[{name:'up'},enter,enter,enter,back],
+  cancelResult:[{status:'cancelled',dispatchId:liveBridgeEntry.dispatchId}],
+  retryResult:{code:0,results:[]}
+ });
+ const page=run.session.screens.find(screen=>screen.title==='Cancel live bridges');
+ assert.ok(page?.rows.includes('Cancelled: bridge-r'));
+ assert.deepEqual(run.cancels,[{entries:[liveBridgeEntry],busy:true}]);
+ assert.deepEqual(run.order,['prepare','execute','cancel','prepare','execute']);
+ assert.equal(run.requests[1].request,run.requests[0].request);
+ assert.equal(run.code,0);
+});
+test('cancel failure stops the flow',async()=>{
+ const run=await blockedTui({
+  entries:[liveBridgeEntry],events:[{name:'up'},enter,enter,back],
+  cancelResult:[{status:'failed',dispatchId:liveBridgeEntry.dispatchId,reason:'runtime reason'}]
+ });
+ const page=run.session.screens.find(screen=>screen.title==='Cancel live bridges');
+ assert.ok(page?.rows.includes('Failed: bridge-r (runtime reason)'));
+ assert.ok(page.rows.includes('Configure was not retried.'));
+ assert.deepEqual(run.order,['prepare','execute','cancel']);
+});
+test('cancelLiveBridges skips entries without a repository record',async()=>{
+ const {cancelLiveBridges}=await load();
+ assert.equal(typeof cancelLiveBridges,'function');
+ const results=await cancelLiveBridges([liveBridgeEntry],{
+  readRecord:async()=>null,
+  execute:async()=>assert.fail('missing repository must not reach runtime')
+ });
+ assert.equal(results[0].status,'skipped');
+ assert.match(results[0].reason,/arc_cancel/);
+});
+test('cancelLiveBridges sends the lease execution environment',async()=>{
+ const {cancelLiveBridges}=await load();
+ assert.equal(typeof cancelLiveBridges,'function');
+ const entry={...liveBridgeEntry,workflowId:'W',dispatchId:'d1'};
+ const requests=[];
+ const results=await cancelLiveBridges([entry,entry,{...entry,dispatchId:'d2',forceFinishable:true}],{
+  readRecord:async()=>({repository:'/repo'}),
+  readLeaseRecord:async()=>({executionEnvironment:'codex-cli'}),
+  execute:async request=>{requests.push(request);return {exitCode:0,result:{decision:'allow'}};}
+ });
+ assert.deepEqual(requests,[{command:'cancel',cwd:'/repo',workflowId:'W',input:{hostPlatform:'codex',executionEnvironment:'codex-cli',dispatchId:'d1'}}]);
+ assert.deepEqual(results,[{dispatchId:'d1',workflowId:'W',status:'cancelled'}]);
+});
+test('cancel of a desktop lease reports the runtime reason',async t=>{
+ const {cancelLiveBridges}=await load();
+ assert.equal(typeof cancelLiveBridges,'function');
+ const {legacyDispatchFixture}=await import('./role-fixtures.mjs');
+ const {executeWorkflowRequest}=await import('../../lib/runtime/command.mjs');
+ const {writeRepositoryRecord}=await import('../../lib/runtime/role-dispatch-store.mjs');
+ const f=await legacyDispatchFixture(t);
+ const entry={...liveBridgeEntry,home:f.claudeHome,dispatchId:'desktop-bridge',workflowId:'wf-1',role:'arc_tester'};
+ await f.seed({dispatchId:entry.dispatchId,hostPlatform:entry.hostPlatform,role:entry.role,targetPlatform:'claude',executionEnvironment:'codex-desktop'});
+ await writeRepositoryRecord(f.claudeHome,entry.dispatchId,{repository:f.cwd});
+ const previousHome=process.env.HOME;
+ process.env.HOME=f.userHome;
+ let runtime;
+ try{
+  const [result]=await cancelLiveBridges([entry],{
+   execute:async request=>runtime=await executeWorkflowRequest(request,{env:f.env})
+  });
+  t.diagnostic(JSON.stringify({status:result.status,reason:result.reason??null,runtimeDecision:runtime.result.decision,runtimeReasonCode:runtime.result.reasonCode??null,runtimeRuleIds:runtime.result.ruleIds??[]}));
+  assert.deepEqual(result,{dispatchId:entry.dispatchId,workflowId:entry.workflowId,status:'cancelled'});
+ }finally{
+  if(previousHome===undefined)delete process.env.HOME;
+  else process.env.HOME=previousHome;
+ }
 });
 test('active dispatch summary handles singular eligible and plural ineligible entries',async()=>{
  const single=await blockedTui();assert.equal(single.session.screens.find(screen=>screen.title==='Active dispatches').rows[0],'1 active dispatch blocks this change. 1 can be force finished.');
