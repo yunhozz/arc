@@ -71,6 +71,7 @@
     },
     "command.mjs": {
       "exports": [
+        "executeWorkflowRequest",
         "runWorkflowCommand"
       ],
       "standalone": "ok"

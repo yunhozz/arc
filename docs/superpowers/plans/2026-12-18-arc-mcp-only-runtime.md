@@ -395,6 +395,7 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
 - Create(test): `tests/node/runtime-api.test.mjs`(AC-A9, AC-A10의 API 부분)
 - Create(test): `tests/node/runtime-version-transition.test.mjs`(AC-X3)
 - Modify(fixture): `tests/node/fixtures/runtime-exports.json`. `command.mjs`의 export에 `executeWorkflowRequest`를 추가합니다. `cli.mjs`는 변경 없음입니다.
+- Modify(test): `tests/node/runtime-cli.test.mjs`의 `generated entry export sets are unchanged`(`:111-113`)만 고칩니다. `command`는 `['executeWorkflowRequest','runWorkflowCommand']`, `cli`는 `['runWorkflowCommand']`를 기대합니다. 다른 테스트는 바꾸지 않습니다.
 - Modify: `MANIFEST.sha256`(생성된 `lib/runtime/command.mjs`와 `shared/skill/runtime/command.mjs`의 해시)
 
 **Interfaces (Produces, `src/runtime/command.mts`):**
@@ -433,9 +434,9 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
   - 현재 argv 해석(`routingOptions`, cooperative 옵션 루프, handoff 옵션 루프, stdin 읽기)은 어댑터에 남깁니다.
   - 해석이 성공하면 request를 만들어 `executeWorkflowRequest(request, {env: io.env})`를 호출합니다. 결과를 `JSON.stringify(result)+'\n'`으로 쓰고 exitCode를 돌려줍니다.
   - stdin은 JSON.parse 실패(SyntaxError)이면 `input=undefined`로 넘깁니다. 비라우팅이나 SyntaxError가 아닌 오류는 현재와 같은 예외 결과입니다.
-  - 가드는 API에만 있습니다. argv 형식 오류와 브리지 자식 조건이 겹치는 경우에는 argv 오류 결과가 먼저 나옵니다(PJ10).
+  - 가드 판정은 API에만 있습니다. 어댑터는 라우팅 명령이고 `io.env`(없으면 `process.env`)에 `ARC_BRIDGE_CHILD`가 있으면 argv 해석 전에 `executeWorkflowRequest({command}, {env})`를 호출해 그 결과를 씁니다. 그래서 옵션이 빠진 `['routing-status']`도 지금처럼 가드 결과를 냅니다(`runtime-cli.test.mjs:115-121`, PJ10).
 
-- [ ] **Step 1: 특성 테스트 먼저(HEAD에서 통과)**: `tests/node/runtime-api.test.mjs`에 표 기반 케이스를 작성합니다.
+- [x] **Step 1: 특성 테스트 먼저(HEAD에서 통과)**: `tests/node/runtime-api.test.mjs`에 표 기반 케이스를 작성합니다.
   - 각 케이스를 우선 `runWorkflowCommand` argv로 실행해 `{decision, ruleIds, reasonCode, invalidFields의 field/problem 목록, exitCode}`를 기대값으로 고정합니다.
   - 케이스
     - R1 `prepare-dispatch` cwd `rel/p`
@@ -455,22 +456,22 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
     - H3 `save-revision` input `{sourcePath:'x'}` → `handoff_write_failed`, `fallback` 없음, 1
     - U1 `bogus` → hold `cooperative.error` 1
   - 실행: `node --test tests/node/runtime-api.test.mjs`. HEAD에서 PASS여야 합니다.
-- [ ] **Step 2: API 케이스 추가(실패)**
+- [x] **Step 2: API 케이스 추가(실패)**
   - 같은 표를 `executeWorkflowRequest({command, cwd, workflowId, slug, input})`로 실행했을 때 같은 기대값인지 단언합니다. argv 옵션 오류 전용 케이스(R-argv: `--bogus` 옵션)는 argv에만 둡니다.
   - `test('bridge child guard rejects routing through the API')`: `executeWorkflowRequest({command:'routing-status', cwd:<abs>}, {env:{ARC_BRIDGE_CHILD:'1'}})`의 결과가 `exitCode===2`, `decision==='deny'`, `result.workflowId===null`이어야 합니다. `status` cooperative 명령은 같은 env에서 가드 결과가 아니어야 합니다(AC-A10).
   - `test('valid commands return the same result as argv')`: temp git repo에서 `init` → `status` → `record` 각각을 argv와 API로 실행합니다. 두 번째 실행은 별도 workflow ID로 해서 결과의 `JSON.stringify` 동일성을 workflowId 치환 뒤 단언합니다.
   - `node --test tests/node/runtime-api.test.mjs`: FAIL이어야 합니다(export 없음).
-- [ ] **Step 3: AC-X3 테스트(실패 또는 통과 기록)**: `tests/node/runtime-version-transition.test.mjs`
+- [x] **Step 3: AC-X3 테스트(실패 또는 통과 기록)**: `tests/node/runtime-version-transition.test.mjs`
   - `test('hash-only version change asks for a version transition')`
     - temp repo에서 `executeWorkflowRequest`로 plan 모드 워크플로를 만들고, 막는 항목이 없게 계획 단계를 완료합니다. 입력 형식은 `verification.mts:26-63`과 기존 cooperative 테스트 fixture를 따릅니다.
-    - 저장된 state의 `versions.runtimeHash`를 `'0'.repeat(64)`로 바꿉니다. 이것이 이전 버전의 모사입니다.
+    - 저장된 state의 `versions.runtimeHash`를 `'sha256:'+'0'.repeat(64)`로 바꿉니다(스키마가 `sha256:` 접두사를 요구함). 이것이 이전 버전의 모사입니다.
     - `status` 결과가 `decision==='hold'`, `ruleIds` ⊇ `['cooperative.versions']`, `versionChange` 존재, `nextActions` deepEqual `['record-version-transition']`이고, `incompatible-version`이 없어야 합니다.
   - `test('approved version-transition record is allowed')`: 이어서 승인과 함께 `version-transition`을 기록하면 `decision==='allow'`이고 `ruleIds`에 `cooperative.version-transition`이 있어야 합니다.
   - 이 테스트는 기존 동작을 고정하므로 HEAD에서도 통과할 수 있습니다. 통과 여부를 기록합니다.
-- [ ] **Step 4: 구현**: Interfaces대로 `executeWorkflowRequest`를 추가하고 `runWorkflowCommand`를 어댑터로 바꿉니다. `fixtures/runtime-exports.json`의 `command.mjs` 항목에 `executeWorkflowRequest`를 추가합니다. 순서는 `runtime-cli.test.mjs:112`의 비교 방식을 따릅니다.
-- [ ] **Step 5: 통과 확인**: `node scripts/build.mjs && node --test tests/node/runtime-api.test.mjs tests/node/runtime-version-transition.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-ts-contract.test.mjs`. PASS여야 합니다.
-- [ ] **Step 6**: `node scripts/update-manifest.mjs`를 실행하고 `npm run check:manifest`가 PASS여야 합니다.
-- [ ] **Step 7 (Orchestrator)**: 수락 뒤 커밋
+- [x] **Step 4: 구현**: Interfaces대로 `executeWorkflowRequest`를 추가하고 `runWorkflowCommand`를 어댑터로 바꿉니다. `fixtures/runtime-exports.json`의 `command.mjs` 항목에 `executeWorkflowRequest`를 추가합니다. 순서는 `runtime-cli.test.mjs:112`의 비교 방식을 따릅니다.
+- [x] **Step 5: 통과 확인**: `node scripts/build.mjs && node --test tests/node/runtime-api.test.mjs tests/node/runtime-version-transition.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-ts-contract.test.mjs`. PASS여야 합니다.
+- [x] **Step 6**: `node scripts/update-manifest.mjs`를 실행하고 `npm run check:manifest`가 PASS여야 합니다.
+- [x] **Step 7 (Orchestrator)**: 수락 뒤 커밋
 
 **수락 기준**: AC-A9, AC-A10(API), AC-X3. argv 경로의 모든 기존 테스트가 무변경으로 통과합니다(동작 보존). AC-X2.
 
@@ -491,7 +492,7 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
 |---|---|---|
 | `fixtures/runtime-exports.json:72-74` | 변경 | O5. `runtime-cli.test.mjs:112`가 deepEqual합니다 |
 | `runtime-ts-contract.test.mjs:4` | 변경 없음 | fixture를 읽습니다. 실패하면 hold합니다 |
-| `runtime-cli.test.mjs` | 변경 없음(TA6에서 변경) | O5-2 |
+| `runtime-cli.test.mjs` | `:111-113` export 단언만 변경(TA6에서 추가 변경) | O5-2. export 집합을 직접 선언합니다 |
 | `MANIFEST.sha256` | 변경 | 생성물 해시 |
 | `runtimeHash` | 바뀜(브랜치 중간값). AC-X1은 (a) 끝에서만 비교합니다 | spec 4.5 |
 
@@ -933,7 +934,7 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 | PJ7 | rehearse 잡도 버전 변경 뒤 다시 빌드 | 예행은 release와 같은 순서를 재현해야 합니다. spec B6은 release만 명시합니다 |
 | PJ8 | `runtimeCorePaths`에서 `cli` 키를 지우고 `command`를 추가. AC-A8의 "cli.mjs 경로" 검색에서 `RUNTIME_CORE_MODULES` 항목은 제외 | 모듈 목록은 해시 계산용이고 J18·J24로 유지합니다. 경로 import만 없앱니다 |
 | PJ9 | O7의 큰 상태 = 워크플로당 상태 파일 256 KiB 이상. MCP 측정은 하네스가 띄운 실제 HTTP 서버의 `tools/call` 왕복. 머신이 다르면 판정하지 않음(종료 코드 3) | spec이 크기와 클라이언트 방식을 plan에 맡겼습니다. 공정한 비교를 위해 기준과 같은 생성기와 같은 머신을 씁니다 |
-| PJ10 | API: 객체가 아닌 request나 모르는 command는 `cooperative.error` hold 1. 라우팅에 slug가 있으면 `slug not_allowed`. cooperative·handoff의 잘못된 위치 필드는 각 실패 결과. argv 형식 오류와 브리지 자식이 겹치면 argv 오류가 먼저 | 현재 argv의 미지 옵션 거부와 같은 성격입니다. 가드는 API 한 곳(J26). 겹치는 경우도 둘 다 deny 2라 계약은 같습니다 |
+| PJ10 | API: 객체가 아닌 request나 모르는 command는 `cooperative.error` hold 1. 라우팅에 slug가 있으면 `slug not_allowed`. cooperative·handoff의 잘못된 위치 필드는 각 실패 결과. argv 형식 오류와 브리지 자식이 겹치면 가드 결과가 먼저(현재 동작 유지. 어댑터가 해석 전에 API로 넘김) | 현재 argv의 미지 옵션 거부와 같은 성격입니다. 가드는 API 한 곳(J26). 겹치는 경우의 메시지 바이트도 현재와 같게 유지합니다 |
 | PJ11 | `handoff-prep-common.md:40`의 "through the cooperative CLI": 호출 경로를 지시하는 문장(동사 + 경로)이면 MCP로 바꾸고, 구성요소 이름이면 유지. 결과는 보고 | J21 규칙을 적용합니다 |
 | PJ12 | AC-A11은 기준 커밋의 실행 결과를 고정값으로 단언(특성 테스트 먼저) | argv 경로가 TA6에서 사라지므로 비교 대신 고정을 씁니다 |
 | PJ13 | MCP는 도구 정의의 workflow/slug/input 허용 여부에 따라 해당 필드만 넘김 | 현재 `buildCommandArgs`와 같은 의미입니다. 스키마가 추가 키를 막으므로 spec의 호출식과 결과가 같습니다 |
@@ -1014,3 +1015,4 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 |---|---|---|---|---|
 | v1 | 2026-12-18 | 최초 승인 | 전체 | 최초 승인본 |
 | v2 | 2026-12-18 | contract | T1, T2, T3 | T1에서 `tui-package-consumer` 누락 수정, T2에 `scripts/deploy.sh` 빌드 단계 추가, 검사 환경 고정과 `run-suites` 검사 방법 교체, O12 비교에서 `runtimeHash` 값 정규화 |
+| v3 | 2026-12-18 | contract | TA1 | export 집합 단언 수정을 TA1 범위에 추가, 브리지 자식 가드를 argv 해석보다 먼저 적용해 현재 동작 유지, AC-X3 fixture 해시에 `sha256:` 접두사 |

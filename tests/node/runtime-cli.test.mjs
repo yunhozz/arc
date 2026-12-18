@@ -109,7 +109,7 @@ test('workflow CLI refuses credential-bearing external approval before persisten
 }
 
 test('generated entry export sets are unchanged', async () => {
- for(const name of ['command','cli'])assert.deepEqual(Object.keys(await import(`../../lib/runtime/${name}.mjs`)).sort(),['runWorkflowCommand']);
+ for(const name of ['command','cli'])assert.deepEqual(Object.keys(await import(`../../lib/runtime/${name}.mjs`)).sort(),name==='command'?['executeWorkflowRequest','runWorkflowCommand']:['runWorkflowCommand']);
 });
 
 test('bridge child guard message bytes are unchanged', async () => {
