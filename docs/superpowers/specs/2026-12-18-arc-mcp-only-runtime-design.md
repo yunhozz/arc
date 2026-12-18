@@ -125,6 +125,7 @@
   - 빌드가 실패하면 그 상태로 멈추고 종료 코드를 그대로 돌려줍니다.
   - 네트워크가 필요해지는 것은 이 결정의 결과입니다 (J15).
 - **B6 배포**
+  - 로컬 배포 스크립트 `scripts/deploy.sh`도 `npm version` 뒤, 매니페스트 갱신 앞에 `node scripts/build.mjs`를 실행합니다. 오래된 생성물이 배포되는 것을 막습니다.
   - `npm-publish.yml`의 rehearse, release, publish 잡은 체크아웃 뒤 `npm ci --ignore-scripts`와 `node scripts/build.mjs`를 먼저 실행하고, 그다음 기존 단계를 실행합니다.
   - release 잡은 `npm version` 뒤에 빌드를 다시 하고 나서 `update-manifest`를 실행합니다. 생성물에 버전이 들어가는지와 상관없이 항상 그렇게 합니다.
   - release 잡의 `git status` 검사는 그대로 둡니다. 생성물은 ignore되어 표시되지 않습니다.
@@ -266,7 +267,7 @@
 | `scripts/update-manifest.mjs` | 변경 (B4) |
 | `MANIFEST.sha256` | 변경 (원본·생성물 해시 갱신) |
 | `install.command` | 변경 (B5) |
-| `.github/workflows/npm-publish.yml` | 변경 (B6) |
+| `.github/workflows/npm-publish.yml`, `scripts/deploy.sh` | 변경 (B6) |
 | `.github/workflows/native-prebuilds.yml` | 변경 없음 (생성물과 무관) |
 | `lib/release/artifact.mjs`, `scripts/pack-release.mjs`, `scripts/verify-release.mjs` | 변경 없음 (작업 트리 생성물과 매니페스트 검사로 충분, B6) |
 | `package.json` | 변경 없음 (`build` 스크립트 금지, `files` 유지) |
@@ -300,6 +301,7 @@
 | `docs/superpowers/specs/*` 과거 문서 | 변경 없음 (이력 보존) |
 | 테스트: `mcp-build`, `manifest`, `npm-publish-workflow`, `runtime-installed-entry`, `mcp-tools`, `runtime-cli`, `tui-app` `.test.mjs`, O5 (2)·(3) 목록의 argv 의존 테스트, fixtures `rule-pins.json`, `runtime-exports.json` | 변경 |
 | 테스트: `package`, `runtime-assets`, `installed-layout-golden` `.test.mjs`, fixture `installed-layout-golden.json` | 변경 없음 예상 (빌드 선행만으로 통과. 실패하면 hold 후 보고) |
+| 테스트: `tui-package-consumer.test.mjs` | 변경 (생성물을 일부러 지운 뒤 매니페스트를 다시 만드는 호출에 `--prune-generated`) |
 | 새 테스트: 코어 API 계약, 버전 전환 회귀 (AC-A9, AC-A10, AC-X3) | 변경 (추가) |
 | 그 밖에 argv·생성물·CLI 경로에 기대는 테스트 (argv로 명령을 실행하는 `role-*` 테스트 포함) | plan 단계 O5 분류 결과에 따라 plan에서 파일별로 변경 또는 변경 없음(이유)을 확정합니다 |
 
@@ -329,7 +331,7 @@
 - **AC-B5**: `node_modules`와 생성물이 없는 깨끗한 체크아웃에서 `./install.command --version`이 `npm ci`와 빌드를 거쳐 패키지 버전을 출력합니다. 실행 뒤 `node scripts/build.mjs --check`와 `node scripts/update-manifest.mjs --check`가 통과합니다. (`--version` 자체는 생성물을 import하지 않으므로 빌드 결과는 뒤 두 검사로 확인합니다.)
 - **AC-B6**: `npm-publish.yml`의 세 잡에서 `npm ci` → 빌드 → 기존 단계 순서가 지켜지고, release 잡은 버전 변경 뒤 다시 빌드합니다. `npm-publish-workflow.test.mjs`가 이 순서를 고정합니다.
 - **AC-A1**: shim과 코어 `cli.mjs`에서 event 없는 `observe`는 기준 커밋과 같은 결과와 종료 코드를 냅니다. event가 있는 `observe`, 다른 라우팅 명령, cooperative 명령, handoff-record는 `cli_command_not_supported`와 종료 코드 2를 돌려줍니다.
-- **AC-A2**: 기존 MCP 도구 16개는 유효한 입력에 대해 응답 텍스트(`exitCode`, `result`, summary/full)가 기준 커밋과 바이트 단위로 같습니다. 비교용 기준 응답은 (a) 시작 전에 기록합니다 (O12). 잘못된 입력은 `decision`, `ruleIds`, `reasonCode`, 종료 코드, `isError`가 같습니다.
+- **AC-A2**: 기존 MCP 도구 16개는 유효한 입력에 대해 응답 텍스트(`exitCode`, `result`, summary/full)가 기준 커밋과 바이트 단위로 같습니다(4.5에 따라 바뀌는 `runtimeHash` 값은 제외하고 AC-X1이 검사). 비교용 기준 응답은 (a) 시작 전에 기록합니다 (O12). 잘못된 입력은 `decision`, `ruleIds`, `reasonCode`, 종료 코드, `isError`가 같습니다.
 - **AC-A3**: `arc_status_batch` 각 항목의 `result`가 같은 워크플로의 `arc_status`(같은 view) 결과와 같습니다. 항목 0개, 21개, 중복은 `invalid_request`입니다. 한 항목의 실패가 다른 항목에 영향을 주지 않습니다.
 - **AC-A4**: O7 기준을 충족합니다.
 - **AC-A5**: `shared/skill/`과 플랫폼 `*/skill/`에서 `cli.mjs`나 `ARC_RUNTIME_ENTRY` 호출을 지시하는 문장은 `observe` 대기와 진입점 정의뿐입니다. `lib/tui/`에도 shim 명령 안내가 남지 않습니다. 이를 검색으로 확인합니다.
@@ -501,3 +503,10 @@
 - `arc_status_batch`의 설명(description) 문구와 입력 안내의 세부 형식
 - 스킬 규칙 문장의 최종 영문 표현 (4.3절 요지 범위 안)
 - O7 측정 스크립트의 구현 방식
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-18 | 최초 승인 | 전체 | 최초 승인본 |
+| v2 | 2026-12-18 | contract | T1, T2, T3 | `scripts/deploy.sh` 빌드 단계, `tui-package-consumer` 테스트 변경, 응답 비교에서 `runtimeHash` 값 제외 명시 |

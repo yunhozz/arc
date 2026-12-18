@@ -13,6 +13,12 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
+const build = spawnSync(process.execPath, ['scripts/build.mjs'], {cwd: root, stdio: 'inherit'});
+if (build.status !== 0 || build.signal || build.error) {
+  console.error('Build failed; tests not run');
+  process.exit(1);
+}
+
 const parallelFiles = names.filter(name => !SERIAL.includes(name)).map(name => `tests/node/${name}`);
 const serialFiles = SERIAL.map(name => `tests/node/${name}`);
 const extra = process.argv.slice(2);

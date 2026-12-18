@@ -16,7 +16,7 @@ O1(재현성), O12(기준 MCP 응답)와 O7(동시 조회 성능 기준선)은 �
 
 **Tech Stack:** Node 22/24(CI 24), TypeScript(`tsc`, `tsconfig.mcp.json`, `tsconfig.runtime.json`), `node:test`, fastmcp(vendored), bash(`install.command`), GitHub Actions.
 
-**Spec:** `docs/superpowers/specs/2026-12-18-arc-mcp-only-runtime-design.md`. 현재본 SHA-256 `4560a78d542fa0721c33e974cc1a2af50335fe60d9137b90103c39596c39b805`이고, 승인본 `92d3fded2eb4938ad480972c17cdc7a3e0b7466068bb5183d49a116ffa4af901`과 pending spec diff 위에 있습니다. 승인 ref는 `spec-approval-2026-12-18`입니다.
+**Spec:** `docs/superpowers/specs/2026-12-18-arc-mcp-only-runtime-design.md`. 현재본 SHA-256 `9ff16cc8d020ed7a59ed0c8c83a5b89d45e8ddbd8966cefec8f11e4ea96c6e6e`이고, 승인본 `92d3fded2eb4938ad480972c17cdc7a3e0b7466068bb5183d49a116ffa4af901`과 pending spec diff 위에 있습니다. 승인 ref는 `spec-approval-2026-12-18`입니다.
 
 **기준과 대상**
 - 저장소 `/Users/yunho/Desktop/project/arc`, 브랜치 `feat/arc-mcp-only-runtime`
@@ -34,6 +34,7 @@ O1(재현성), O12(기준 MCP 응답)와 O7(동시 조회 성능 기준선)은 �
   `{"workflowId":null,"decision":"deny","reasonCode":"cli_command_not_supported","message":"Use the ARC MCP tools on server arc."}`
 - 종료 코드 규칙: allow 0, deny 2, hold 3, 예외 1
 - 바꾸지 않는 것: shim 템플릿(`lib/installer/runtime-core.mjs`), 코어 `src/runtime/cli.mts`, 관리 MCP 도구 4개, `lib/installer/role-routing.mjs`, `lib/platforms/*`, 역할 프로필과 `lib/policy/role-policy.json`
+- 테스트 파일을 직접 실행할 때는 `ARC_MCP_SYSTEM=off`를 설정합니다(`run-suites`가 설정하는 값과 같음). 모든 검사와 측정은 `/Users/yunho/.nvm/versions/node/v22.18.0/bin/node`로 고정합니다.
 - Git 작업(`git rm --cached`, stage, commit)은 Orchestrator만 합니다. Implementer와 Tester는 Git 상태를 바꾸지 않습니다.
 - 매 태스크에서 `src/`, `lib/`, `scripts/`, `install.command`, `shared/skill/`이나 플랫폼 `*/skill`을 바꾸면 그 태스크 안에서 `node scripts/build.mjs`(T1 이후)와 `node scripts/update-manifest.mjs`로 `MANIFEST.sha256`을 다시 만듭니다. 그 태스크의 Tester는 `npm run check:manifest`와 `npm run check:role-policy`를 돌립니다(AC-X2).
 
@@ -148,7 +149,7 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
 - Modify: `scripts/build-mcp.mjs`. check 모드에서 출력이 없을 때의 처리와 메시지만 바꿉니다.
 - Modify: `scripts/update-manifest.mjs`
 - Modify: `tests/node/run-suites.mjs`
-- Modify(test): `tests/node/mcp-build.test.mjs`, `tests/node/manifest.test.mjs`
+- Modify(test): `tests/node/mcp-build.test.mjs`, `tests/node/manifest.test.mjs`, `tests/node/tui-package-consumer.test.mjs`(`:65`의 매니페스트 재생성 호출에 `--prune-generated` 추가. 생성물을 일부러 지우는 검사이기 때문입니다)
 - Modify: `MANIFEST.sha256`(다시 생성)
 - Orchestrator Git 단계 G1(아래)
 
@@ -165,7 +166,7 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
   - top-level의 정적 `import {renderManifest,SOURCE_ONLY_FILES} …`는 검사 뒤의 `await import(...)`로 바꿉니다.
   - 기존 매니페스트는 이 스크립트 안에서 줄 단위로 직접 파싱합니다. `lib/installer/manifest.mjs`는 바꾸지 않습니다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
   - `tests/node/manifest.test.mjs`
     - `test('update-manifest fails before build with a build hint')`
       - 준비: 기존 테스트의 temp root 복사 방식을 따르되 `lib/runtime`, `lib/mcp`, `shared/skill/runtime`을 지웁니다. 기존 `MANIFEST.sha256`은 둡니다.
@@ -179,23 +180,23 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
     - `test('build.mjs --check passes after build and fails after a source edit')`(AC-B3)
       - temp root에서 `build.mjs --root <tmp>` 쓰기 → `--check` status 0
       - `src/runtime/scope.mts` 끝에 `// drift` 추가 → `--check` status 1
-- [ ] **Step 2: 실패 확인**: `node --test tests/node/manifest.test.mjs tests/node/mcp-build.test.mjs`. 위 4개 테스트가 FAIL이어야 합니다.
-- [ ] **Step 3: 구현**
+- [x] **Step 2: 실패 확인**: `node --test tests/node/manifest.test.mjs tests/node/mcp-build.test.mjs`. 위 4개 테스트가 FAIL이어야 합니다.
+- [x] **Step 3: 구현**
   - `scripts/build.mjs`를 만듭니다(Interfaces).
   - `scripts/build-mcp.mjs`의 check 분기 앞에서 `lib/mcp` 또는 `lib/runtime` 디렉터리가 없으면 `throw new Error('generated outputs are missing; build first (node scripts/build.mjs)')`를 던집니다.
   - `scripts/update-manifest.mjs`를 Interfaces대로 고칩니다.
   - `.gitignore`에 세 줄을 추가합니다.
   - `tests/node/run-suites.mjs`: `SERIAL` 검사 뒤, 테스트 spawn 전에 `spawnSync(process.execPath, ['scripts/build.mjs'], {cwd: root, stdio: 'inherit'})`를 실행합니다. `status!==0 || signal || error`이면 `console.error('Build failed; tests not run')`을 쓰고 `process.exit(1)`로 끝냅니다.
-- [ ] **Step 4: 통과 확인**: `node scripts/build.mjs && node --test tests/node/manifest.test.mjs tests/node/mcp-build.test.mjs`. PASS여야 합니다.
-- [ ] **Step 5: 매니페스트 다시 생성**: `node scripts/update-manifest.mjs`(`scripts/` 변경 반영)를 실행한 뒤 `npm run check:manifest`가 PASS여야 합니다.
-- [ ] **Step 6 (Orchestrator G1)**: Implementer 보고 뒤, Tester 배정 전에 실행합니다.
+- [x] **Step 4: 통과 확인**: `node scripts/build.mjs && node --test tests/node/manifest.test.mjs tests/node/mcp-build.test.mjs`. PASS여야 합니다.
+- [x] **Step 5: 매니페스트 다시 생성**: `node scripts/update-manifest.mjs`(`scripts/` 변경 반영)를 실행한 뒤 `npm run check:manifest`가 PASS여야 합니다.
+- [x] **Step 6 (Orchestrator G1)**: Implementer 보고 뒤, Tester 배정 전에 실행합니다.
   - `git -C <E> rm -r --cached --quiet -- lib/runtime lib/mcp shared/skill/runtime`
   - 확인
     - `git ls-files lib/runtime lib/mcp shared/skill/runtime`가 비어 있어야 합니다.
     - 세 경로의 작업 트리 파일 수가 유지되어야 합니다. `git ls-files`로 기록한 85개와 같아야 합니다.
     - `git status --porcelain --ignored -- lib/runtime`이 `!!`를 보여야 합니다.
   - 작업 트리 파일은 지우지 않습니다.
-- [ ] **Step 7 (Orchestrator)**: 수락 뒤 T1 한 커밋을 만듭니다. G1의 추적 해제와 T1 변경을 포함합니다.
+- [x] **Step 7 (Orchestrator)**: 수락 뒤 T1 한 커밋을 만듭니다. G1의 추적 해제와 T1 변경을 포함합니다.
 
 **수락 기준**: AC-B1, AC-B2, AC-B3, AC-X2(T1 시점). 기존 생성물 전제 테스트가 빌드 뒤 그대로 통과해야 합니다.
 
@@ -211,7 +212,7 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
 4. 빌드 뒤 무변경 통과 확인. O5 분류 1이고, 바꾸지 않은 소비자입니다.
    `node scripts/build.mjs && node --test tests/node/package.test.mjs tests/node/runtime-assets.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/runtime-core.test.mjs tests/node/runtime-installed-entry.test.mjs tests/node/tui-package-consumer.test.mjs tests/node/mcp-lifecycle.test.mjs tests/node/mcp-server-process.test.mjs tests/node/release-artifact.test.mjs tests/node/release-artifact-process.test.mjs`
    - 파일 이름이 없으면 Tester가 이름 불일치로 보고합니다. 실패는 기준 분류 규칙을 따릅니다.
-5. `node tests/node/run-suites.mjs --test-name-pattern='^$'`: 빌드 단계가 실행되고 빌드 실패 시 중단되는지 확인합니다. 전체 테스트를 실행하지 않는 패턴입니다.
+5. 깨끗한 사본에서 `src/runtime/scope.mts`에 타입 오류를 넣고 `node tests/node/run-suites.mjs`를 실행합니다. `Build failed; tests not run`과 종료 코드 1로 끝나고 테스트가 시작되지 않아야 합니다. 빌드가 테스트 spawn보다 먼저 실행되는지는 이 결과와 코드로 확인합니다.
 6. `npm run check:manifest`, `npm run check:role-policy`
 
 **hold 조건**
@@ -227,7 +228,7 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
 | `package.test.mjs` | 변경 없음 | `:39`가 tarball의 `lib/runtime/*`, `shared/skill/runtime/cli.mjs`를 요구합니다. 빌드 뒤 통과해야 하고, Review Focus 3 대상입니다 |
 | `runtime-assets.test.mjs` | 변경 없음 | `:8-57`. 작업 트리 `lib/runtime` 기준이라 빌드 뒤 통과합니다 |
 | `installed-layout-golden.test.mjs`와 fixture | 변경 없음 | Grep 결과 `command.mjs`/`runtimeHash`/`sha256`을 고정하지 않습니다 |
-| `runtime-versions`, `runtime-ts-contract`, `runtime-core`, `runtime-installed-entry`, `tui-package-consumer`, `mcp-lifecycle`, `mcp-server-process`, `release-artifact*` | 변경 없음(빌드 선행) | O5-1 |
+| `runtime-versions`, `runtime-ts-contract`, `runtime-core`, `runtime-installed-entry`, `tui-package-consumer`, `mcp-lifecycle`, `mcp-server-process`, `release-artifact*` | 변경 없음(빌드 선행. 단 `tui-package-consumer`는 `:65`만 변경) | O5-1, T1 1차 검증 |
 | `MANIFEST.sha256` | 변경 | `scripts/`가 매니페스트 루트입니다(`update-manifest.mjs:24`) |
 
 ---
@@ -237,6 +238,7 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
 **Files:**
 - Modify: `install.command`
 - Modify: `.github/workflows/npm-publish.yml`
+- Modify: `scripts/deploy.sh`. `npm version` 다음, `node scripts/update-manifest.mjs` 앞에 `node scripts/build.mjs &&`를 넣습니다(로컬 배포가 예전 생성물을 올리는 것을 막음).
 - Modify(test): `tests/node/npm-publish-workflow.test.mjs`
 - Modify: `README.md`, `README-ko.md`(체크아웃 설치·개발 절차. 위치는 `install.command`, `build-mcp`, `update-runtime-assets`, `npm test`로 검색해 정합니다), `docs/harness-operation.md:574`(Maintenance checks 행, O4)와 `docs/harness-operation-ko.md`의 대응 행
 - Modify: `MANIFEST.sha256`(`install.command`가 매니페스트 루트)
@@ -265,6 +267,7 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
 - [ ] **Step 1: 실패하는 테스트**: `tests/node/npm-publish-workflow.test.mjs`
   - `test('each publish job installs and builds before manifest checks')`: rehearse, release, publish의 step `run` 목록에서 `npm ci --ignore-scripts`의 위치 < `node scripts/build.mjs`의 위치 < 첫 `update-manifest.mjs --check`의 위치임을 단언합니다.
   - `test('release rebuilds after the version bump')`: release에서 `npm version` < 두 번째 `node scripts/build.mjs` < `node scripts/update-manifest.mjs`(쓰기)임을 단언합니다. rehearse 블록에서도 같은 순서를 단언합니다.
+  - `test('local deploy rebuilds after the version bump')`: `scripts/deploy.sh`에서 `npm version` < `node scripts/build.mjs` < `node scripts/update-manifest.mjs`임을 단언합니다.
   - 기존 `:116` 단계 순서 단언은 새 단계를 반영하도록 고칩니다.
 - [ ] **Step 2: 실패 확인**: `node --test tests/node/npm-publish-workflow.test.mjs`. FAIL이어야 합니다.
 - [ ] **Step 3: 구현**: `npm-publish.yml`, `install.command`, 문서를 고칩니다.
@@ -329,7 +332,7 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
     - valid: 16개 도구마다 1개 이상입니다. view가 있는 도구는 summary와 full을 모두 실행합니다. 라우팅 도구는 라우팅 미구성 상태의 결과를 기록합니다.
     - invalid: 도구마다 상대 `cwd`, 잘못된 `workflow`, 허용되지 않은 input 키, 필수 input 누락 가운데 해당하는 것을 기록합니다.
   - 출력은 `[{case, kind:'valid'|'invalid', tool, params, text, isError, meta}]` JSON입니다.
-  - `text`는 정규화합니다. ISO-8601 문자열은 `<iso>`로, UUID는 처음 나온 순서대로 `<uuid#n>`으로, `<dir>` 경로는 `<work>`로 바꿉니다. 키 이름이 `/(At|Time)$/`이고 값이 1e12보다 큰 숫자이면 `<epoch>`로 바꿉니다(PJ2).
+  - `text`는 정규화합니다. ISO-8601 문자열은 `<iso>`로, UUID는 처음 나온 순서대로 `<uuid#n>`으로, `<dir>` 경로는 `<work>`로 바꿉니다. 키 이름이 `/(At|Time)$/`이고 값이 1e12보다 큰 숫자이면 `<epoch>`로 바꿉니다. `runtimeHash` 키의 `sha256:` 값은 `<runtimeHash>`로 바꿉니다(PJ2).
 - `node tests/harness/mcp-response-capture.mjs --compare <a> <b>`
   - 종료 코드 0이 되는 조건
     - 같은 `case` 집합
@@ -922,7 +925,7 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 | ID | 판단 | 이유 |
 |---|---|---|
 | PJ1 | O12·O7 하네스를 `tests/harness/`의 커밋 파일로 둠 | spec 7.1과 13이 측정 방식을 plan과 작업자 재량에 맡겼습니다. 이 경로는 매니페스트, 패키지와 suite 밖이라 계약을 바꾸지 않습니다. 기준과 (a) 끝을 같은 코드로 재현할 수 있습니다 |
-| PJ2 | capture는 시각, UUID, 작업 경로만 정규화한 뒤 바이트 비교 | 실행마다 바뀌는 값을 빼야 바이트 비교가 성립합니다. T3 수락에서 기준과 (b) 끝의 완전 일치로 정규화가 충분한지 검증합니다 |
+| PJ2 | capture는 시각, UUID, 작업 경로와 `runtimeHash` 값만 정규화한 뒤 바이트 비교(`runtimeHash`는 (a)에서 바뀌는 것이 정상이고 AC-X1이 따로 검사) | 실행마다 바뀌는 값을 빼야 바이트 비교가 성립합니다. T3 수락에서 기준과 (b) 끝의 완전 일치로 정규화가 충분한지 검증합니다 |
 | PJ3 | `README-ko.md`와 `docs/harness-operation-ko.md`의 대응 줄도 함께 고침 | O4가 같은 분류로 확인했습니다. 한국어 대응본이라 결과물 결정이 없습니다. spec 6 표에 R3로 반영했습니다 |
 | PJ4 | `installed-layout-golden`(test와 fixture), `package.test`, `runtime-assets.test`는 변경 없음 | Grep과 O5-1 결과 빌드 선행만으로 통과합니다. spec 6 표에 R3로 반영했습니다. 실패하면 hold하고 보고합니다 |
 | PJ5 | spec 6이 변경으로 적은 `runtime-installed-entry.test.mjs`는 TA6에서 바꿈 | AC-A1의 shim 고정 |
@@ -1004,3 +1007,10 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 7. O7이 실패하거나 T0가 실패하면 사용자 결정으로 돌아갑니다.
 8. final-mode Tester를 배정하기 전에 전체 회귀 실행 여부를 사용자에게 묻습니다.
 9. 최종 Reviewer 뒤에 수락합니다. 기준 worktree는 깨끗하면 제거합니다.
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-18 | 최초 승인 | 전체 | 최초 승인본 |
+| v2 | 2026-12-18 | contract | T1, T2, T3 | T1에서 `tui-package-consumer` 누락 수정, T2에 `scripts/deploy.sh` 빌드 단계 추가, 검사 환경 고정과 `run-suites` 검사 방법 교체, O12 비교에서 `runtimeHash` 값 정규화 |

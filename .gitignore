@@ -3,4 +3,7 @@
 node_modules/
 /build/
 /native/build/
+/lib/runtime/
+/lib/mcp/
+/shared/skill/runtime/
 __pycache__/

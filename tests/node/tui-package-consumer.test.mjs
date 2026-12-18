@@ -62,7 +62,7 @@ test('release consumer opens TUI only on explicit launch and installs independen
   fs.appendFileSync(filename,'\nchanged\n');assert.throws(()=>verifyPayload(ctx),/Payload|hash|mismatch/i);fs.writeFileSync(filename,bytes);
   fs.unlinkSync(filename);
   // Rebuilding a manifest must not make a missing required dependency acceptable.
-  command(isolated+'/scripts/update-manifest.mjs',['--root',isolated]);
+  command(isolated+'/scripts/update-manifest.mjs',['--root',isolated,'--prune-generated']);
   assert.throws(()=>verifyPayload(ctx),/missing|Payload/i,name);
   fs.writeFileSync(filename,bytes);fs.writeFileSync(isolated+'/MANIFEST.sha256',manifest);
  }
