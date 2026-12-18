@@ -22,7 +22,7 @@ import {PLATFORMS, createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {
   OBSERVE_WAIT_LIMIT_MS, RUNTIME_CORE_MODULES, TOOLS, createRuntimeLoader, createToolHandler,
-  readRuntimeCoreState, summarizeDecision, toolInputSchema,
+  compactStatus, readRuntimeCoreState, summarizeDecision, summarizeStatus, toolInputSchema,
 } from '../../lib/mcp/tools.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 import {withPath} from './fixtures/ps-stub.mjs';
@@ -37,6 +37,8 @@ const toolNames = [
 ];
 const viewTools = ['arc_status', 'arc_prepare', 'arc_result', 'arc_reconcile', 'arc_record'];
 const decisionTools = viewTools.slice(1);
+const decisionViews = {enum: ['summary', 'full']};
+const statusViews = {enum: ['summary', 'full', 'compact']};
 const routing = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
 const dispatch = {...routing, dispatchId: 'dispatch-1'};
 const params = {platform: 'claude', cwd: '/workspace', workflow: 'w1'};
@@ -104,17 +106,17 @@ test('schemas drop dash properties and require the fields in the tool contract',
       platform: {enum: ['claude', 'codex', 'gemini', 'grok']},
       cwd: {type: 'string', minLength: 1},
       workflow: {type: 'string'},
-      view: {enum: ['summary', 'full']},
+      view: statusViews,
     },
   });
   for (const name of toolNames) {
     assert.equal(schema(name).additionalProperties, false, name);
-    assert.deepEqual(schema(name).properties.view, viewTools.includes(name) ? {enum: ['summary', 'full']} : undefined, name);
+    assert.deepEqual(schema(name).properties.view, name === 'arc_status' ? statusViews : decisionTools.includes(name) ? decisionViews : undefined, name);
     if (name !== 'arc_status') assert.deepEqual(schema(name).properties.input, {type: 'object'}, name);
   }
 });
 
-test('status summarizes a large runtime result by default and with explicit summary', async () => {
+test('status summarizes a large runtime result by default and with explicit summary', async t => {
   const history = 'x'.repeat(1_200_000);
   const target = {realpath: '/workspace'};
   const unresolved = [{kind: 'scope-changed'}];
@@ -172,6 +174,52 @@ test('status summarizes a large runtime result by default and with explicit summ
   }};
   assert.deepEqual(body(response), expected);
   assert.deepEqual(body(await handler('arc_status', {...params, view: 'summary'})), expected);
+  const compact = body(await handler('arc_status', {...params, view: 'compact'}));
+  assert.deepEqual(compact, {exitCode: 3, result: {
+    workflowId: 'w1', decision: 'hold', revision: 5, ruleIds: ['cooperative.unresolved'], reason: 'Unresolved',
+    nextActions: ['reconcile'], requiredEvidence: ['check'],
+    state: {
+      target: {}, targetVersion: 2, scopeVersion: 3, unresolved,
+      tasks: [{id: 'T1', status: 'held'}, {id: 'T2', status: 'ready'}],
+      intents: [intents[0], intents[2], intents[4]], findings: [finding],
+    },
+    changeFingerprints: fingerprints, view: 'compact',
+  }});
+  const size = value => JSON.stringify(value).length;
+  t.diagnostic(`M1 summary=${size(expected.result)} compact=${size(compact.result)}`);
+  assert.ok(size(compact.result) <= size(expected.result));
+});
+
+test('compactStatus keeps open entries and the selected keys in order', () => {
+  const open = {kind: 'scope-changed', scopeVersion: 2};
+  const target = {realpath: '/w', gitCommonDir: '/w/.git', gitDir: '/w/.git', head: 'a'.repeat(40), branch: 'main'};
+  const compact = compactStatus({
+    persisted: true, coverage: 'cooperative', support: {}, requestId: null, taskId: null, pendingRevisions: [{}],
+    workflowId: 'w1', decision: 'hold', revision: 1, ruleIds: [], reason: 'r', nextActions: [], requiredEvidence: [],
+    changeFingerprints: {tasks: {T1: 'sha256:t'}, final: 'sha256:f', extra: 1},
+    state: {
+      mode: 'plan', target, targetVersion: 1, scopeVersion: 2,
+      unresolved: [open, {kind: 'stale-result', resolvedBy: 'r1'}, 'text'],
+      tasks: [], intents: [], checks: [], findings: [], acceptances: [], commits: [],
+    },
+  });
+  assert.deepEqual(Object.keys(compact), ['workflowId', 'decision', 'revision', 'ruleIds', 'reason',
+    'nextActions', 'requiredEvidence', 'state', 'changeFingerprints', 'view']);
+  assert.deepEqual(Object.keys(compact.state),
+    ['target', 'targetVersion', 'scopeVersion', 'unresolved', 'tasks', 'intents', 'findings']);
+  assert.deepEqual(compact.state.target, {head: target.head, branch: 'main'});
+  assert.deepEqual(compact.state.unresolved, [open]);
+  assert.deepEqual(compact.changeFingerprints, {tasks: {T1: 'sha256:t'}, final: 'sha256:f'});
+  assert.deepEqual(compactStatus({state: {}}), {state: {}, view: 'compact'});
+  assert.deepEqual(compactStatus({changeFingerprints: null, state: {target: null, unresolved: 'x', tasks: 'x'}}),
+    {state: {target: null, unresolved: 'x'}, view: 'compact'});
+});
+
+test('compactStatus returns results without an object state unchanged', () => {
+  for (const result of [
+    null, 'text', [], {workflowId: 'w1', decision: 'hold', ruleIds: ['cooperative.target']},
+    {state: null}, {state: []},
+  ]) assert.equal(compactStatus(result), result);
 });
 
 async function mcpRequest(server, token, method, params) {
@@ -193,13 +241,16 @@ test('arc_status_batch returns per-item status equal to arc_status', async t => 
     const init = await direct({command: 'init', cwd, workflowId: workflow, input: initInput}, {env});
     assert.equal(init.exitCode, 0, JSON.stringify(init));
   }
-  for (const view of ['summary', 'full']) {
+  for (const view of ['summary', 'full', 'compact']) {
     const actual = body(await handler('arc_status_batch', {platform: 'claude', cwd, items, view}));
     const expected = await Promise.all(items.map(async ({workflow}) => ({
       workflow, cwd, ...body(await handler('arc_status', {platform: 'claude', cwd, workflow, view})),
     })));
     assert.deepEqual(actual, {exitCode: 0, result: {view, items: expected}});
   }
+  const invalid = {platform: 'claude', cwd, workflow: '../invalid'};
+  assert.deepEqual(body(await handler('arc_status', {...invalid, view: 'compact'})),
+    body(await handler('arc_status', {...invalid, view: 'full'})));
 });
 
 test('arc_status_batch rejects 0, 21 and duplicate items', async t => {
@@ -300,6 +351,12 @@ test('MCP advertises the status view and rejects view on other tools', async t =
       assert.match(invalid.result.content[0].text, /parameter validation failed: view: must be equal to one of the allowed values/, name);
     }
 
+    for (const name of decisionTools) {
+      const invalid = await call(name, {...params, input: {}, view: 'compact'});
+      assert.equal(invalid.result.isError, true, name);
+      assert.match(invalid.result.content[0].text, /parameter validation failed: view: must be equal to one of the allowed values/, name);
+    }
+
     const list = await request('tools/list');
     const status = list.result.tools.find(tool => tool.name === 'arc_status');
     assert.match(status.description, /summary.*default.*full/i);
@@ -307,6 +364,12 @@ test('MCP advertises the status view and rejects view on other tools', async t =
     assert.deepEqual(body(summary.result), {exitCode: 0, result: {state: {}, view: 'summary', omitted: []}});
     const full = await call('arc_status', {...params, view: 'full'});
     assert.deepEqual(body(full.result), {exitCode: 0, result: {state: {}}});
+    const compact = await call('arc_status', {...params, view: 'compact'});
+    assert.deepEqual(body(compact.result), {exitCode: 0, result: {state: {}, view: 'compact'}});
+    const batch = await call('arc_status_batch', {platform: params.platform, cwd: params.cwd, view: 'compact', items: [{workflow: 'w1'}]});
+    assert.deepEqual(body(batch.result), {exitCode: 0, result: {view: 'compact', items: [
+      {workflow: 'w1', cwd: params.cwd, exitCode: 0, result: {state: {}, view: 'compact'}},
+    ]}});
   } finally {
     await server.close();
   }
@@ -1070,6 +1133,13 @@ test('real runtime summaries drop only the stored proposedTransition', async t =
     assert.deepEqual([view, omitted], ['summary', held ? [] : ['proposedTransition']], requestId);
   }
 
+  const fullStatus = await call('arc_status', undefined, 'full');
+  const compact = await call('arc_status', undefined, 'compact');
+  assert.deepEqual(compact, compactStatus(fullStatus));
+  assert.equal(compact.view, 'compact');
+  assert.equal(compact.changeFingerprints.tasks.T1, fullStatus.changeFingerprints.tasks.T1);
+  assert.deepEqual(await call('arc_status'), summarizeStatus(fullStatus));
+
   // A repeated requestId is a replay hold, even when full is requested the second time.
   const replay = await call('arc_prepare', firstPrepare, 'full');
   assert.equal(replay.decision, 'hold');
@@ -1178,6 +1248,8 @@ const EXPECTED_GUIDES = {
 const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition from allow results or "full" for the complete runtime result. ' +
   'A repeated requestId returns a replay hold, so request "full" on the first call.';
 const VIEW_DESCRIPTIONS = {
+  arc_status: 'Get workflow status. Use view "summary" (default) for key workflow details, "compact" for the decision, revision, target head and branch, open unresolved entries, in-progress intents, open findings, task statuses and change fingerprints, or "full" for the complete runtime result.',
+  arc_status_batch: 'Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".',
   arc_prepare: 'Prepare a workflow operation. ' + VIEW_SENTENCE,
   arc_result: 'Record an operation result. ' + VIEW_SENTENCE,
   arc_reconcile: 'Reconcile an operation result with observed evidence. ' + VIEW_SENTENCE,
@@ -1216,8 +1288,9 @@ test('tools/list advertises the runtime input guides', async t => {
   for (const [name, description] of Object.entries(VIEW_DESCRIPTIONS)) assert.equal(tools[name].description, description, name);
   assert.deepEqual(tools.arc_cleanup_dispatches.inputSchema.required, ['platform', 'cwd']);
   assert.equal(tools.arc_status.inputSchema.properties.input, undefined);
-  assert.deepEqual(tools.arc_status.inputSchema.properties.view, {enum: ['summary', 'full']});
-  for (const name of decisionTools) assert.deepEqual(tools[name].inputSchema.properties.view, {enum: ['summary', 'full']}, name);
+  assert.deepEqual(tools.arc_status.inputSchema.properties.view, statusViews);
+  for (const name of decisionTools) assert.deepEqual(tools[name].inputSchema.properties.view, decisionViews, name);
+  assert.deepEqual(tools.arc_status_batch.inputSchema.properties.view, statusViews);
   for (const guide of Object.values(EXPECTED_GUIDES)) assert.doesNotMatch(JSON.stringify(guide), /oneOf|anyOf|allOf|"if"|"then"/);
 });
 

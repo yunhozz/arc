@@ -116,7 +116,7 @@ T1 Implementer ──► G1(Orchestrator: <B> 준비) ──► T1 Tester ──
     - `arc_status`: `Get workflow status. Use view "summary" (default) for key workflow details, "compact" for the decision, revision, target head and branch, open unresolved entries, in-progress intents, open findings, task statuses and change fingerprints, or "full" for the complete runtime result.`
     - `arc_status_batch`: `Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".`
 
-- [ ] **Step 1: 실패하는 테스트 작성** (`tests/node/mcp-tools.test.mjs`). 기존 summary 기대값은 바꾸지 않습니다.
+- [x] **Step 1: 실패하는 테스트 작성** (`tests/node/mcp-tools.test.mjs`). 기존 summary 기대값은 바꾸지 않습니다.
   1. `:23-26` import에 `compactStatus`, `summarizeStatus`를 더합니다.
   2. `:38-39` 뒤에 추가합니다.
      ```js
@@ -212,14 +212,14 @@ T1 Implementer ──► G1(Orchestrator: <B> 준비) ──► T1 Tester ──
       ```
   11. `:1180-1185`의 `VIEW_DESCRIPTIONS`에 `arc_status`와 `arc_status_batch`를 더합니다. 값은 위 두 설명 문자열입니다(AC-6). `:1219`의 기대값은 `statusViews`, `:1220`은 `decisionViews`로 바꾸고, 다음 줄을 더합니다.
       `assert.deepEqual(tools.arc_status_batch.inputSchema.properties.view, statusViews);`
-- [ ] **Step 2: 실패 확인**: `node --test tests/node/mcp-tools.test.mjs`
+- [x] **Step 2: 실패 확인**: `node --test tests/node/mcp-tools.test.mjs`
   Expected: FAIL. `does not provide an export named 'compactStatus'`로 파일 로드가 실패합니다.
-- [ ] **Step 3: 구현**: `src/mcp/tools.mts`를 Interfaces대로 바꿉니다.
-- [ ] **Step 4: 생성물 갱신**: `node scripts/build.mjs && node scripts/update-manifest.mjs`
+- [x] **Step 3: 구현**: `src/mcp/tools.mts`를 Interfaces대로 바꿉니다.
+- [x] **Step 4: 생성물 갱신**: `node scripts/build.mjs && node scripts/update-manifest.mjs`
   Expected: 종료 코드 0. `git diff --stat -- MANIFEST.sha256`이 한 줄 교체(`lib/mcp/tools.mjs`)여야 합니다. 다른 해시가 바뀌면 멈추고 보고합니다.
-- [ ] **Step 5: 통과 확인**: `node --test tests/node/mcp-tools.test.mjs tests/node/mcp-server-process.test.mjs tests/node/mcp-build.test.mjs tests/node/manifest.test.mjs`
+- [x] **Step 5: 통과 확인**: `node --test tests/node/mcp-tools.test.mjs tests/node/mcp-server-process.test.mjs tests/node/mcp-build.test.mjs tests/node/manifest.test.mjs`
   Expected: PASS
-- [ ] **Step 6 (Orchestrator)**: G1, T1 Tester, 수락 뒤 커밋. 제안: `feat(mcp): arc_status에 compact view 추가`
+- [x] **Step 6 (Orchestrator)**: G1, T1 Tester, 수락 뒤 커밋. 제안: `feat(mcp): arc_status에 compact view 추가`
 
 **수락 기준**: AC-1~AC-8, AC-10의 T1 부분, AC-11
 

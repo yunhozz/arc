@@ -9,12 +9,14 @@ import type {McpConfig, Platform} from './config.mjs';
 
 type ToolField = 'required' | 'optional' | null;
 type ToolFields = Record<'workflow' | 'slug' | 'input', ToolField>;
-type StatusView = 'summary' | 'full';
+type StatusView = 'summary' | 'full' | 'compact';
+const DECISION_VIEWS: readonly StatusView[] = Object.freeze(['summary', 'full']);
+const STATUS_VIEWS: readonly StatusView[] = Object.freeze(['summary', 'full', 'compact']);
 
 interface ToolDefinition extends ToolFields {
   readonly name: string;
   readonly command: string;
-  readonly view: boolean;
+  readonly view: false | readonly StatusView[];
   readonly description?: string;
 }
 
@@ -70,7 +72,7 @@ interface ToolHandlerOptions {
 
 function defineTool(command: string,
   {workflow = 'required', slug = null, input = 'required', view = false, description}:
-    Partial<ToolFields> & {view?: boolean; description?: string} = {}): ToolDefinition {
+    Partial<ToolFields> & {view?: ToolDefinition['view']; description?: string} = {}): ToolDefinition {
   return Object.freeze({
     name: 'arc_' + command.replaceAll(/[- ]/g, '_'),
     command,
@@ -91,15 +93,15 @@ const viewDescription = (first: string) => first + ' ' + VIEW_SENTENCE;
 
 export const TOOLS = Object.freeze([
   defineTool('init'),
-  defineTool('record', {view: true, description: viewDescription('Record workflow evidence.')}),
+  defineTool('record', {view: DECISION_VIEWS, description: viewDescription('Record workflow evidence.')}),
   defineTool('status', {
     input: null,
-    view: true,
-    description: 'Get workflow status. Use view "summary" (default) for key workflow details or "full" for the complete runtime result.',
+    view: STATUS_VIEWS,
+    description: 'Get workflow status. Use view "summary" (default) for key workflow details, "compact" for the decision, revision, target head and branch, open unresolved entries, in-progress intents, open findings, task statuses and change fingerprints, or "full" for the complete runtime result.',
   }),
-  defineTool('reconcile', {view: true, description: viewDescription('Reconcile an operation result with observed evidence.')}),
-  defineTool('prepare', {view: true, description: viewDescription('Prepare a workflow operation.')}),
-  defineTool('result', {view: true, description: viewDescription('Record an operation result.')}),
+  defineTool('reconcile', {view: DECISION_VIEWS, description: viewDescription('Reconcile an operation result with observed evidence.')}),
+  defineTool('prepare', {view: DECISION_VIEWS, description: viewDescription('Prepare a workflow operation.')}),
+  defineTool('result', {view: DECISION_VIEWS, description: viewDescription('Record an operation result.')}),
   defineTool('routing-status', {workflow: 'optional'}),
   defineTool('prepare-dispatch'),
   defineTool('run-dispatch'),
@@ -116,7 +118,7 @@ const toolsByName = new Map(TOOLS.map(tool => [tool.name, tool]));
 
 export const STATUS_BATCH_TOOL = Object.freeze({
   name: 'arc_status_batch',
-  description: 'Get status for 1–20 workflows. Use view "summary" (default) or "full".',
+  description: 'Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".',
 } as const);
 
 export function statusBatchInputSchema() {
@@ -124,7 +126,7 @@ export function statusBatchInputSchema() {
     type: 'object' as const, additionalProperties: false as const, required: ['platform', 'cwd', 'items'],
     properties: {
       platform: {enum: [...PLATFORMS]}, cwd: {type: 'string', minLength: 1},
-      items: {type: 'array', items: {type: 'object'}}, view: {enum: ['summary', 'full']},
+      items: {type: 'array', items: {type: 'object'}}, view: {enum: [...STATUS_VIEWS]},
     },
   };
 }
@@ -141,7 +143,7 @@ export function toolInputSchema(tool: ToolDefinition) {
     properties[key] = {type: key === 'input' ? 'object' : 'string'};
     if (tool[key] === 'required') required.push(key);
   }
-  if (tool.view) properties.view = {enum: ['summary', 'full']};
+  if (tool.view) properties.view = {enum: [...tool.view]};
   return {type: 'object' as const, additionalProperties: false, required, properties};
 }
 
@@ -497,6 +499,21 @@ function pick(source: Record<string, unknown>, keys: readonly string[]) {
   return Object.fromEntries(keys.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]]));
 }
 
+function pickLists(source: Record<string, unknown>, lists: Record<string, readonly string[]>): Record<string, unknown> {
+  const selected: Record<string, unknown> = {};
+  for (const [key, fields] of Object.entries(lists)) {
+    const list = source[key];
+    if (!Object.hasOwn(source, key) || !Array.isArray(list)) continue;
+    let entries = list.filter(isRecord);
+    if (key === 'intents') {
+      entries = entries.filter(({status}) => status === 'prepared' || status === 'unknown' || status === 'mismatch');
+    }
+    if (key === 'findings') entries = entries.filter(entry => entry.status !== 'closed');
+    selected[key] = entries.map(entry => pick(entry, fields));
+  }
+  return selected;
+}
+
 export function summarizeStatus(result: unknown): unknown {
   if (!isRecord(result) || !Object.hasOwn(result, 'state') || !isRecord(result.state)) return result;
 
@@ -510,16 +527,7 @@ export function summarizeStatus(result: unknown): unknown {
     acceptances: ['id', 'taskId', 'stale'],
     commits: ['taskId', 'commit'],
   };
-  for (const [key, fields] of Object.entries(lists)) {
-    const list = source[key];
-    if (!Object.hasOwn(source, key) || !Array.isArray(list)) continue;
-    let entries = list.filter(isRecord);
-    if (key === 'intents') {
-      entries = entries.filter(({status}) => status === 'prepared' || status === 'unknown' || status === 'mismatch');
-    }
-    if (key === 'findings') entries = entries.filter(entry => entry.status !== 'closed');
-    state[key] = entries.map(entry => pick(entry, fields));
-  }
+  Object.assign(state, pickLists(source, lists));
 
   const summary: Record<string, unknown> = {...pick(result, [
     'workflowId', 'decision', 'revision', 'ruleIds', 'reason', 'coverage', 'support', 'nextActions', 'requiredEvidence',
@@ -532,6 +540,36 @@ export function summarizeStatus(result: unknown): unknown {
     ...Object.keys(source).filter(key => !Object.hasOwn(state, key)),
   ]);
   return {...summary, view: 'summary', omitted: [...omitted].sort()};
+}
+
+export function compactStatus(result: unknown): unknown {
+  if (!isRecord(result) || !Object.hasOwn(result, 'state') || !isRecord(result.state)) return result;
+
+  const source = result.state;
+  const state = pick(source, ['target', 'targetVersion', 'scopeVersion', 'unresolved']);
+  if (isRecord(state.target)) state.target = pick(state.target, ['head', 'branch']);
+  if (Array.isArray(state.unresolved)) {
+    state.unresolved = state.unresolved.filter(entry => isRecord(entry) && !entry.resolvedBy);
+  }
+  Object.assign(state, pickLists(source, {
+    tasks: ['id', 'status'],
+    intents: ['requestId', 'taskId', 'operation', 'status'],
+    findings: ['id', 'taskId', 'checkId', 'status'],
+  }));
+
+  const compact: Record<string, unknown> = {...pick(result, [
+    'workflowId', 'decision', 'revision', 'ruleIds', 'reason', 'nextActions', 'requiredEvidence',
+  ]), state};
+  if (Object.hasOwn(result, 'changeFingerprints') && isRecord(result.changeFingerprints)) {
+    compact.changeFingerprints = pick(result.changeFingerprints, ['tasks', 'final']);
+  }
+  return {...compact, view: 'compact'};
+}
+
+function viewStatus(result: unknown, view: StatusView = 'summary'): unknown {
+  if (view === 'full') return result;
+  if (view === 'compact') return compactStatus(result);
+  return summarizeStatus(result);
 }
 
 export function summarizeDecision(result: Record<string, unknown>): Record<string, unknown> {
@@ -632,7 +670,7 @@ export function createToolHandler({
       const response = await runRuntime(loaded.runtime, {command: 'status', cwd, workflowId: workflow}, {...config.env});
       if ('serverError' in response) return {workflow, cwd, serverError: response.serverError};
       const {exitCode, result} = response;
-      return {workflow, cwd, exitCode, result: view === 'full' ? result : summarizeStatus(result)};
+      return {workflow, cwd, exitCode, result: viewStatus(result, view)};
     }));
     return cliResult(0, {view, items});
   }
@@ -661,8 +699,9 @@ export function createToolHandler({
     }, {...config.env});
     if ('serverError' in response) return serverFailure(response.serverError.code, response.serverError.message);
     const {exitCode, result} = response;
+    if (toolName === 'arc_status') return cliResult(exitCode, viewStatus(result, params.view));
     if (!tool.view || params.view === 'full') return cliResult(exitCode, result);
-    return cliResult(exitCode, toolName === 'arc_status' ? summarizeStatus(result) : summarizeDecision(result));
+    return cliResult(exitCode, summarizeDecision(result));
   }
 
   const handle = async (toolName: string, params: ToolParams) => {
