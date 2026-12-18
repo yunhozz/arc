@@ -62,9 +62,14 @@ Choose the first level whose conditions all hold. When no level's conditions all
 
 ### ARC MCP
 
-The Orchestrator calls ARC mainly through the local ARC MCP server and uses the CLI when MCP is off or unreachable, or when it waits on a dispatch result longer than the platform's observe wait limit. `arc_system_status` shows that limit. The server accepts connections only on `127.0.0.1` and runs outside the host CLI sandbox with your user permissions; turning ARC MCP on authorizes this. Use `arc` → MCP to check status or turn it on or off. See [execution support](docs/harness-operation.md#execution-support). The server also offers four management tools: `arc_system_status`, `arc_watch_events`, `arc_configure_preview` and `arc_configure_apply`; see [management and observation tools](docs/harness-operation.md#management-and-observation-tools).
+The Orchestrator calls tools on the local ARC MCP server, which calls the core API directly. Use `arc_status_batch` to read several workflows at once. Use the CLI only for an `observe` wait without an `event` when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. Other argv commands return `cli_command_not_supported` with exit code 2. The server accepts connections only on `127.0.0.1` and runs outside the host CLI sandbox with your user permissions; turning ARC MCP on authorizes this. Use `arc` → MCP to check status or turn it on or off. See [execution support](docs/harness-operation.md#execution-support). The server also offers four management tools: `arc_system_status`, `arc_watch_events`, `arc_configure_preview` and `arc_configure_apply`; see [management and observation tools](docs/harness-operation.md#management-and-observation-tools).
 
-![The Orchestrator calls the local ARC MCP server, which runs ARC runtime commands outside the host sandbox. It uses the CLI when MCP is unavailable or for long waits on dispatch results.](docs/images/mcp-call-path.svg)
+### Upgrade notes
+
+- Finish active workflows before upgrading when possible. To continue an active workflow after the upgrade, approve its runtime version transition.
+- If you use mixed routing and ARC reports that reapplying the configuration was held, run Configure again.
+- After upgrading, restart the MCP server by turning it off and back on in `arc` → MCP.
+- When MCP is Off or unreachable, workflows stop. Use Status, MCP, or Upgrade in the `arc` TUI to recover.
 
 ## Manage ARC
 

@@ -816,10 +816,10 @@ export async function cancelLiveBridges(entries, {execute = executeWorkflowReque
   - RP-1060, 1063, 1065, 1023, 1025, 1027은 유지합니다.
 - Modify: `MANIFEST.sha256`(`shared/skill`, 플랫폼 `*/skill`)
 
-- [ ] **Step 1**: 문장을 바꿉니다. 최종 영문 표현은 spec 13의 재량이고, 4.3절 요지 범위 안이어야 합니다. "cooperative CLI" 같은 구성요소 이름은 유지합니다(J21).
-- [ ] **Step 2**: `node --test tests/node/rule-pins.test.mjs`가 실패하는 RP를 확인합니다. 바뀐 본문에 맞춰 `rule-pins.json`을 갱신하고 다시 실행해 PASS를 확인합니다.
-- [ ] **Step 3**: `node scripts/build.mjs && node scripts/update-manifest.mjs`, `npm run check:manifest`
-- [ ] **Step 4 (Orchestrator)**: 수락 뒤 커밋
+- [x] **Step 1**: 문장을 바꿉니다. 최종 영문 표현은 spec 13의 재량이고, 4.3절 요지 범위 안이어야 합니다. "cooperative CLI" 같은 구성요소 이름은 유지합니다(J21).
+- [x] **Step 2**: `node --test tests/node/rule-pins.test.mjs`가 실패하는 RP를 확인합니다. 바뀐 본문에 맞춰 `rule-pins.json`을 갱신하고 다시 실행해 PASS를 확인합니다.
+- [x] **Step 3**: `node scripts/build.mjs && node scripts/update-manifest.mjs`, `npm run check:manifest`
+- [x] **Step 4 (Orchestrator)**: 수락 뒤 커밋
 
 **수락 기준**: AC-A5, AC-A6, AC-X4, AC-X2. 이름 고정 테스트(J21)는 무변경으로 통과합니다.
 

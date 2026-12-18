@@ -208,12 +208,12 @@ Use the commit prepare request ID as `intentId`.
 
 ## Revise an approved plan
 
-Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path). `ARC_RUNTIME_ENTRY` is defined in that section.
+Use the ARC MCP tools described under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
 
 This example is a separate timeline. Task `T1` is still uncommitted and needs a fresh Implementer after the revision.
 
 1. Resolve any unresolved commit intent. Commit any accepted task that owns a revised document and falls outside the affected task list, or include it in the list with the required approval. Edit the document after user approval.
-2. Save the approved copy using `node "$ARC_RUNTIME_ENTRY" handoff-record save-revision --cwd "$ARC_CHECKOUT" --slug example --input -`.
+2. Save the approved copy using `arc_handoff_record_save_revision` with the host `platform`, the absolute checkout path as `cwd`, `slug: "example"`, and `input` containing `sourcePath`, `contentHash`, and `name`.
 3. Record one approval with the new `messageRef`, higher `approvalVersion` and `documentVersion`, explicit `affectedTaskIds` and `documentRevision`. Include affected dependents. The original `documents` entries keep their original fields, including `contentHash` and `commit`, with only each `approvalRef` changed to the new `messageRef`. Put the new hashes only in `documentRevision.documents[].contentHash` and use the saved copy paths.
 4. Re-register affected tasks in dependency order using the task registration shape above. Match the new approval's reference and both versions.
 5. If a fresh Implementer is needed, confirm that the previous Implementer stopped and record `assignment-end` before assigning again. Approval alone never ends an assignment.

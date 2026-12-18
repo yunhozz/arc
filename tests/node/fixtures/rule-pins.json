@@ -4543,7 +4543,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, use the ARC runtime command `node <runtime>/cli.mjs handoff-record write --cwd <abs> --slug <slug> --input -` instead of a file tool. Set `<runtime>` to the installed ARC skill runtime directory and send a JSON object with a nonempty `content` string containing the full Markdown record on stdin. Use the existing inline fallback if the command fails.",
+      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
       ]
@@ -4558,7 +4558,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, use the ARC runtime command `node <runtime>/cli.mjs handoff-record write --cwd <abs> --slug <slug> --input -` instead of a file tool. Set `<runtime>` to the installed ARC skill runtime directory and send a JSON object with a nonempty `content` string containing the full Markdown record on stdin. Use the existing inline fallback if the command fails.",
+      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
       ]
@@ -4573,7 +4573,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, use the ARC runtime command `node <runtime>/cli.mjs handoff-record write --cwd <abs> --slug <slug> --input -` instead of a file tool. Set `<runtime>` to the installed ARC skill runtime directory and send a JSON object with a nonempty `content` string containing the full Markdown record on stdin. Use the existing inline fallback if the command fails.",
+      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
       ]
@@ -7288,7 +7288,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- On a Codex host ask the user for escalation approval each time any runtime command (`routing-status`, `prepare-dispatch`, `run-dispatch`, `observe`, `resume`, `cancel`, `cleanup-dispatches`) runs, because each may write `CODEX_HOME`. The runtime does not check this approval; asking for it is an Orchestrator obligation. Without approval or on failure the result is `host_sandbox_blocked`.",
+      "text": "- On a Codex host ask the user for escalation approval each time the CLI runs an event-free `observe` wait, because it may write `CODEX_HOME`. The runtime does not check this approval. Without approval or on failure the result is `host_sandbox_blocked`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:195",
         "tests/node/composite-instructions.test.mjs:200",
@@ -7389,7 +7389,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- On a Codex host ask the user for escalation approval each time any runtime command (`routing-status`, `prepare-dispatch`, `run-dispatch`, `observe`, `resume`, `cancel`, `cleanup-dispatches`) runs, because each may write `CODEX_HOME`.",
+      "text": "- On a Codex host ask the user for escalation approval each time the CLI runs an event-free `observe` wait, because it may write `CODEX_HOME`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:87",
         "tests/node/composite-instructions.test.mjs:98",
@@ -7520,7 +7520,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- In a Codex host sandbox writes to `CODEX_HOME` are denied (G2), so a Codex-host bridge is not held in advance but runs only with the per-call escalation approval; a refused approval or a denied write is `host_sandbox_blocked`.",
+      "text": "- In a Codex host sandbox writes to `CODEX_HOME` are denied (G2). A refused CLI wait approval or denied write is `host_sandbox_blocked`.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:267",
         "tests/node/composite-instructions.test.mjs:98",
@@ -10193,7 +10193,7 @@
         "gemini",
         "grok"
       ],
-      "text": "On the CLI path, invoke `$ARC_RUNTIME_ENTRY` (defined under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path)) as described in [planning](planning.md#approved-cooperative-execution-path-within-the-repository): `node \"$ARC_RUNTIME_ENTRY\" <command> --cwd <absolute worktree> --workflow <workflow ID> --input -`, with one JSON object on stdin.",
+      "text": "Use the CLI only for the event-free `observe` wait specified in rule 1.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:98",
         "tests/node/composite-instructions.test.mjs:116",
@@ -13989,7 +13989,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`start-host-service` needs the same approval each time it runs.",
+      "text": "Use `arc_start_host_service` through MCP.",
       "origin": [
         "docs/superpowers/specs/2026-12-04-playwright-native-tester-design.md (6.8)"
       ]
@@ -14851,8 +14851,7 @@
       "platforms": [
         "claude",
         "codex",
-        "gemini",
-        "grok"
+        "gemini"
       ],
       "text": "**Runtime call gate:** Before the first ARC runtime call of a session, including `routing-status` and `handoff-record`, read [Runtime invocation path](references/coordination.md#coordination-runtime-invocation-path) and choose the path.",
       "origin": [
@@ -14866,8 +14865,7 @@
       "platforms": [
         "claude",
         "codex",
-        "gemini",
-        "grok"
+        "gemini"
       ],
       "text": "When the host exposes the `arc_*` tools of MCP server `arc`, call the tool; a tool listed by name whose schema is not loaded yet is exposed, so load it first.",
       "origin": [
@@ -14881,8 +14879,7 @@
       "platforms": [
         "claude",
         "codex",
-        "gemini",
-        "grok"
+        "gemini"
       ],
       "text": "Use the CLI only for the exceptions in that section.",
       "origin": [
@@ -14929,7 +14926,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Choose the path before the first runtime call. MCP is the default; rules 1 and 2 are its only exceptions before a call, and rule 3 covers failures.",
+      "text": "Choose the path before each ARC runtime call using the rules below.",
       "origin": [
         "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
       ]
@@ -14944,7 +14941,7 @@
         "gemini",
         "grok"
       ],
-      "text": "An exception or fallback applies to that call only, and the next call starts from this choice again.",
+      "text": "Use the CLI for that wait.",
       "origin": [
         "docs/superpowers/specs/2026-12-15-mcp-bridge-tester-improvements-design.md (5)"
       ]
@@ -15379,7 +15376,7 @@
         "gemini",
         "grok"
       ],
-      "text": "For `observe`, use MCP when `waitMs` is at most the platform's `observeWaitLimitMs` and the CLI when it is greater. Read the limit from `arc_system_status` or from `limitMs` in the rejection result.",
+      "text": "Use MCP on server `arc` for every ARC runtime command except an `observe` wait without an event when `waitMs` exceeds the platform's `observeWaitLimitMs`. Use the CLI for that wait. Read the limit from `arc_system_status` or from `limitMs` in the rejection result.",
       "origin": [
         "docs/superpowers/specs/2026-12-16-arc-cli-to-mcp-design.md (10)"
       ]
