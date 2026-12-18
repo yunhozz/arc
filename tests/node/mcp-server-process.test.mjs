@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import {spawn, spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {verifyPayload} from '../../lib/installer/manifest.mjs';
 import {
   buildRuntimeCorePlan, publishRuntimeCore, renderRuntimeEntry,
@@ -172,15 +172,14 @@ test('real MCP server process answers over HTTP in an isolated HOME', async t =>
     assert.equal(result.limitMs, limitMs);
   });
 
-  await t.test('arc_status matches the CLI run through the platform entry file', async t => {
+  await t.test('arc_status matches the installed core status result', async t => {
     const repo = fs.realpathSync(await createTempGitRepo(t));
     const response = await request(port, 'tools/call', {name: 'arc_status', arguments: {platform: 'claude', cwd: repo, workflow: 'w1', view: 'full'}});
     assert.equal(response.result.isError, false, output());
-    const cli = spawnSync(process.execPath, [entry, 'status', '--cwd', repo, '--workflow', 'w1'], {
-      cwd: base, env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    assert.equal(cli.error, undefined);
-    assert.deepEqual(body(response.result), {exitCode: cli.status, result: JSON.parse(cli.stdout)}, cli.stderr);
+    const core = path.join(userHome, '.arc', 'runtime', 'command.mjs');
+    const {executeWorkflowRequest} = await import(pathToFileURL(core));
+    const expected = await executeWorkflowRequest({command: 'status', cwd: repo, workflowId: 'w1'});
+    assert.deepEqual(body(response.result), expected);
   });
 
   await t.test('arc_system_status now reports the loaded core hash', async () => {

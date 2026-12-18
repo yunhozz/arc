@@ -858,6 +858,31 @@ TA3와 TA6의 고정 소비자 목록에서 빠진 테스트 두 곳입니다. �
 
 ---
 
+### Task TA9: 전체 회귀에서 드러난 패키지 결함과 남은 테스트 소비자 정리 (B4, A1, A3, X1)
+
+최종 전체 회귀(5,151건 중 실패 22건)에서 드러난 문제입니다. 제품 결함 1건을 고치고, plan이 빠뜨린 테스트 소비자를 새 계약에 맞춥니다.
+
+**Files:**
+- Modify: `lib/installer/manifest.mjs`(커밋 대상 소스 파일)
+  - `SOURCE_ONLY_FILES`에 `['scripts/build.mjs','Source build script']`를 추가합니다. T1 이후 `MANIFEST.sha256`이 `scripts/build.mjs`를 담지만 npm 패키지 `files`에는 없어, 패킹된 tarball 설치가 `Payload verification failed: Manifest entry is missing: scripts/build.mjs`로 실패합니다. 패키지 경로 집합을 기준과 같게 유지(AC-B4)하려고 매니페스트에서 뺍니다. `package.json`의 `files`는 바꾸지 않습니다.
+  - 이어서 `node scripts/update-manifest.mjs`로 `MANIFEST.sha256`을 다시 만듭니다.
+- Modify(test): `tests/node/mcp-auth.test.mjs` — 도구 개수 단언에 `arc_status_batch`를 더합니다(+1).
+- Modify(test): `tests/node/mcp-server-process.test.mjs` — `arc_status matches the CLI run through the platform entry file`은 TA6 이후 거부되는 CLI `status`와 비교합니다. 같은 저장소에서 설치 코어의 `executeWorkflowRequest`(`status`) 결과와 비교하도록 바꿉니다. MCP 쪽 단언 값은 유지합니다.
+- Modify(test): `tests/node/runtime-versions.test.mjs` — 고정된 기준 `runtimeHash`(`sha256:f5915b40…`)를 현재 값(`sha256:e07bee05…`)으로 바꿉니다. TV2의 AC-X1(바뀐 생성물은 `command.mjs` 하나, `policyHash` 동일)이 근거이며, inventory 목록·순서·다른 해시는 바꾸지 않습니다.
+- Modify(test fixture): `tests/node/fixtures/installed-layout-golden.json` — TA7에서 바뀐 참조 문서의 해시만 갱신합니다. 경로 집합은 바꾸지 않습니다.
+- Modify: `shared/skill/references/coordination-common.md`의 Composite Platform Role Dispatch 절 — TA7 재작성에서 빠진 `planning.md#approved-cooperative-execution-path-within-the-repository` 링크를 되살립니다(문장 뜻은 TA7 규칙 유지).
+- Modify(test): `tests/node/composite-instructions.test.mjs`의 `both harnesses require escalation for every runtime command as an Orchestrator obligation` — TA7 규칙(Codex 호스트의 escalation은 CLI `observe` 대기에만 필요)에 맞춰 `` `routing-status` `` 포함 단언을 `` `observe` `` 포함으로 바꿉니다. 두 하네스 문장이 같다는 단언은 유지합니다.
+- 범위 밖: `native-readdir.test.mjs` 2건은 로컬 clang SDK 링크 오류(`ld: tapi error: malformed file … unknown architecture`)로 이 변경과 무관한 환경 문제입니다. 기준 커밋에서도 같은지 Tester가 확인합니다.
+
+- [x] **Step 1**: 위 파일을 고치고 `node scripts/build.mjs && node scripts/update-manifest.mjs`를 실행합니다.
+- [x] **Step 2**: `node --test tests/node/consumer.test.mjs tests/node/mcp-auth.test.mjs tests/node/mcp-server-process.test.mjs tests/node/runtime-versions.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/composite-instructions.test.mjs tests/node/manifest.test.mjs tests/node/package.test.mjs`. PASS여야 합니다.
+- [x] **Step 3 (Orchestrator)**: 수락 뒤 커밋하고, final-mode Tester가 전체 회귀를 다시 실행합니다.
+
+**수락 기준**: AC-B4(패킹 설치가 통과하고 tarball 경로 집합이 기준과 같음), AC-A1, AC-A3, AC-X1(고정값 갱신 근거가 TV2와 일치)
+**필수 Tester 검사**: Step 2 명령, `npm run check:manifest`, `npm run check:role-policy`, `node scripts/build.mjs --check`. 기준 커밋 `6680a323`에서 `native-readdir.test.mjs`를 실행해 같은 환경 오류인지 확인합니다.
+
+---
+
 ### TV2: (a) 단계 끝 검사 (O7 비교, AC-X1, AC-A2 재비교)
 
 - **수행**: fresh Tester, task mode. 코드 변경과 커밋은 없습니다.
@@ -1052,3 +1077,4 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 | v3 | 2026-12-18 | contract | TA1 | export 집합 단언 수정을 TA1 범위에 추가, 브리지 자식 가드를 argv 해석보다 먼저 적용해 현재 동작 유지, AC-X3 fixture 해시에 `sha256:` 접두사 |
 | v4 | 2026-12-18 | contract | TA3 | O7 사전 측정에서 batch가 기준보다 느림(247.6 ms 대 188.7 ms). 사용자 결정으로 batch 항목을 MCP 서버 status worker 풀에서 실행(PJ19), 관련 테스트 3개와 사전 측정 검사 추가 |
 | v5 | 2026-12-18 | contract | TA8 | TA3·TA6 고정 소비자 목록에서 빠진 `mcp-management.test.mjs`(도구 개수)와 `tui-package-consumer.test.mjs`(조건부 shim `init`/`status`)를 TA8로 정리 |
+| v6 | 2026-12-18 | contract | TA9 | 최종 전체 회귀에서 드러난 패키지 결함(`scripts/build.mjs`가 매니페스트에만 있어 패킹 설치 실패)과 남은 테스트 소비자 6개 파일을 TA9로 정리 |
