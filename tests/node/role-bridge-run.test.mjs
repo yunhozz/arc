@@ -14,7 +14,7 @@ import {readLease, writeLease, requestCancel, cancelRequested, readHeartbeat, wr
 import {prepareRoleDispatch, withRoutingLock} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation, cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
 import {buildBridgeInvocation, runSupervisor, startSupervisor, processAlive, processStartTime} from '../../lib/runtime/role-supervisor.mjs';
-import {runWorkflowCommand} from '../../lib/runtime/command.mjs';
+import {executeWorkflowRequest, runWorkflowCommand} from '../../lib/runtime/command.mjs';
 import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import * as scratchApi from '../../lib/runtime/tool-access.mjs';
 import {startHostService} from '../../lib/runtime/host-service.mjs';
@@ -559,23 +559,26 @@ async function invokeRouting(args, {input = '{}', env = {}} = {}) {
   return {code, json: JSON.parse(out), reads};
 }
 
-test('run-dispatch/observe/resume/cancel require --workflow (AC3)', async t => {
+test('routing commands require a workflow ID (AC3)', async t => {
   const f = await createRoutingFixture(t);
   const before = await storeFiles(f);
   for (const command of ['run-dispatch', 'observe', 'resume', 'cancel']) {
-    const {code, json, reads} = await invokeRouting([command, '--cwd', f.cwd, '--input', '-']);
+    const response = command === 'observe'
+      ? await invokeRouting(['observe', '--cwd', f.cwd, '--input', '-'])
+      : await executeWorkflowRequest({command, cwd: f.cwd}, {env: {}}).then(({exitCode, result}) => ({code: exitCode, json: result}));
+    const {code, json} = response;
     assert.equal(code, 2, command);
     assert.equal(json.decision, 'deny', command);
     assert.deepEqual(codes(json), ['invalid_request'], command);
     assert.deepEqual(invalidOf(json), [['workflow', 'missing', 'workflow ID']], command);
     assert.equal(json.workflowId, null, command);
-    assert.equal(reads, 0, command);
+    if (command === 'observe') assert.equal(response.reads, 0, command);
     assert.deepEqual(await storeFiles(f), before, command);
   }
 });
 
 test('routing option errors are all reported without reading stdin (AC4)', async () => {
-  const {code, json, reads} = await invokeRouting(['cancel', '--foo', 'v', '--cwd', 'rel', '--input', 'file']);
+  const {code, json, reads} = await invokeRouting(['observe', '--foo', 'v', '--cwd', 'rel', '--input', 'file']);
   assert.equal(code, 2);
   assert.deepEqual(codes(json), ['invalid_request']);
   assert.equal(reads, 0);
@@ -590,14 +593,14 @@ test('routing option errors are all reported without reading stdin (AC4)', async
 test('paired option parsing stays deterministic (AC4, Review Focus 3)', async t => {
   const f = await createRoutingFixture(t);
   const unknown = ['<unrecognized option>', 'not_allowed', 'option not accepted by this command'];
-  const paired = await invokeRouting(['routing-status', '--cwd', '--input', '-']);
+  const paired = await invokeRouting(['observe', '--workflow', 'wf-1', '--cwd', '--input', '-']);
   assert.equal(paired.code, 2);
   assert.deepEqual(invalidOf(paired.json), [
     unknown,
     ['cwd', 'invalid_value', 'absolute normalized path'],
     ['input', 'missing', '-'],
   ]);
-  const malformed = await invokeRouting(['routing-status', '--=x', 'v', '--cwd', f.cwd, '--input', '-']);
+  const malformed = await invokeRouting(['observe', '--=x', 'v', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-']);
   assert.equal(malformed.code, 2);
   assert.deepEqual(invalidOf(malformed.json), [unknown]);
 });
@@ -626,36 +629,40 @@ test('non-object stdin is invalid_request (AC5)', async t => {
 test('stdin read failure stays activation_unverified (AC6)', async t => {
   const f = await createRoutingFixture(t);
   const input = new Error('boom');
-  for (const [command, options, workflowId] of [
-    ['resume', ['--workflow', 'wf-1'], 'wf-1'],
-    ['routing-status', [], null],
-  ]) {
-    const {code, json, reads} = await invokeRouting([command, '--cwd', f.cwd, ...options, '--input', '-'], {input});
-    assert.equal(code, 1, command);
-    assert.equal(json.decision, 'hold', command);
-    assert.deepEqual(json.reasons, [{
-      code: 'activation_unverified', releaseCondition: 'Verify the active configuration and installed markers.',
-    }], command);
-    assert.equal(json.workflowId, workflowId, command);
-    assert.equal(reads, 1, command);
-  }
+  const {code, json, reads} = await invokeRouting(['observe', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {input});
+  assert.equal(code, 1);
+  assert.equal(json.decision, 'hold');
+  assert.deepEqual(json.reasons, [{
+    code: 'activation_unverified', releaseCondition: 'Verify the active configuration and installed markers.',
+  }]);
+  assert.equal(json.workflowId, 'wf-1');
+  assert.equal(reads, 1);
 });
 
 test('bridge child check precedes option errors (AC7, Review Focus 1)', async () => {
-  const {code, json, reads} = await invokeRouting(['cancel', '--cwd', 'rel'], {env: {ARC_BRIDGE_CHILD: 'x'}});
+  const {code, json, reads} = await invokeRouting(['observe', '--cwd', 'rel'], {env: {ARC_BRIDGE_CHILD: 'x'}});
   assert.equal(code, 2);
   assert.equal(Object.hasOwn(json, 'invalidFields'), false);
   assert.equal(reads, 0);
   assert.equal(json.message, 'Routing commands are not available inside a bridge child.');
 });
 
-const runCli = (f, command, input) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [path.join(f.codexHome, 'skills/arc/runtime/cli.mjs'), command, '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {env: f.env, stdio: ['pipe', 'pipe', 'pipe']});
+const requestScript = `
+  import fs from 'node:fs';
+  import {executeWorkflowRequest} from ${JSON.stringify(new URL('../../lib/runtime/command.mjs', import.meta.url).href)};
+  const request = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const {exitCode, result} = await executeWorkflowRequest(request);
+  process.stdout.write(JSON.stringify(result) + '\\n');
+  process.exitCode = exitCode;
+`;
+
+const runRequest = (f, command, input) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', requestScript], {env: f.env, stdio: ['pipe', 'pipe', 'pipe']});
   let stdout = '', stderr = ''; const timer = setTimeout(() => child.kill('SIGKILL'), 40000);
   child.stdout.on('data', c => { stdout += c; }); child.stderr.on('data', c => { stderr += c; });
   child.on('error', reject);
   child.on('close', code => { clearTimeout(timer); resolve({code, stdout, stderr, json: stdout.trim() ? JSON.parse(stdout.trim().split('\n').at(-1)) : null}); });
-  child.stdin.end(JSON.stringify(input));
+  child.stdin.end(JSON.stringify({command, cwd: f.cwd, workflowId: 'wf-1', input}));
 });
 
 test('secret environment values never appear in argv record, lease, heartbeat, dispatch directory files or command stdout', async t => {
@@ -664,10 +671,10 @@ test('secret environment values never appear in argv record, lease, heartbeat, d
   await f.codex.setScenario(codexOk(f, 12, {events: codexEvents(THREAD(12), [{type: 'error', message: `leak ${SECRET}`}, {type: 'turn.completed'}])}));
   const prepared = await prepare(f, 'arc_planner');
   const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
-  const started = await runCli(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId, brief: 'plain brief'});
+  const started = await runRequest(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId, brief: 'plain brief'});
   assert.equal(started.code, 0, started.stderr);
   let observed;
-  for (const end = Date.now() + 40000; ;) { observed = await runCli(f, 'observe', {...base, dispatchId: prepared.dispatchId, waitMs: 2000}); if (TERMINAL.includes(observed.json.routeStatus) || Date.now() > end) break; }
+  for (const end = Date.now() + 40000; ;) { observed = await runRequest(f, 'observe', {...base, dispatchId: prepared.dispatchId, waitMs: 2000}); if (TERMINAL.includes(observed.json.routeStatus) || Date.now() > end) break; }
   assert.equal(observed.json.routeStatus, 'completed', observed.stdout);
   assert.equal(observed.code, 0);
   const lease = await readLease(f.claudeHome, prepared.dispatchId);
@@ -902,26 +909,26 @@ test('installed cli maps run-dispatch and observe results to exit codes and vali
   await f.codex.setScenario(codexOk(f, 60));
   const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
   const prepared = await prepare(f, 'arc_planner');
-  const extraKey = await runCli(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId, brief: 'x', extra: 1});
+  const extraKey = await runRequest(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId, brief: 'x', extra: 1});
   assert.equal(extraKey.code, 2);
   assert.deepEqual(codes(extraKey.json), ['invalid_request']);
-  const missing = await runCli(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId});
+  const missing = await runRequest(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId});
   assert.equal(missing.code, 2);
-  const unknownObserve = await runCli(f, 'observe', {...base, dispatchId: prepared.dispatchId, nope: 1});
+  const unknownObserve = await runRequest(f, 'observe', {...base, dispatchId: prepared.dispatchId, nope: 1});
   assert.equal(unknownObserve.code, 2);
   assert.equal((await records(f.codex)).length, 0);
-  const started = await runCli(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId, brief: 'x'});
+  const started = await runRequest(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId, brief: 'x'});
   assert.equal(started.code, 0, started.stderr);
   assert.equal(started.json.routeStatus, 'starting');
   assert.equal(started.json.workflowId, 'wf-1');
   let observed;
-  for (const end = Date.now() + 40000; ;) { observed = await runCli(f, 'observe', {...base, dispatchId: prepared.dispatchId, waitMs: 2000}); if (TERMINAL.includes(observed.json.routeStatus) || Date.now() > end) break; }
+  for (const end = Date.now() + 40000; ;) { observed = await runRequest(f, 'observe', {...base, dispatchId: prepared.dispatchId, waitMs: 2000}); if (TERMINAL.includes(observed.json.routeStatus) || Date.now() > end) break; }
   assert.equal(observed.code, 0);
   assert.equal(observed.json.routeStatus, 'completed');
   await f.codex.setScenario({events: codexEvents(THREAD(61), [{type: 'turn.failed', error: {message: 'x'}}]), exitCode: 1, writes: [rolloutFile(f, THREAD(61))]});
   const second = await prepare(f, 'arc_planner');
-  await runCli(f, 'run-dispatch', {...base, dispatchId: second.dispatchId, brief: 'x'});
-  for (const end = Date.now() + 40000; ;) { observed = await runCli(f, 'observe', {...base, dispatchId: second.dispatchId, waitMs: 2000}); if (TERMINAL.includes(observed.json.routeStatus) || Date.now() > end) break; }
+  await runRequest(f, 'run-dispatch', {...base, dispatchId: second.dispatchId, brief: 'x'});
+  for (const end = Date.now() + 40000; ;) { observed = await runRequest(f, 'observe', {...base, dispatchId: second.dispatchId, waitMs: 2000}); if (TERMINAL.includes(observed.json.routeStatus) || Date.now() > end) break; }
   assert.equal(observed.json.routeStatus, 'failed');
   assert.equal(observed.code, 3);
 });
@@ -929,7 +936,7 @@ test('installed cli maps run-dispatch and observe results to exit codes and vali
 test('routing commands report missing keys, unknown keys and values in one response', async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex'}});
   const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
-  const combined = await runCli(f, 'observe', {...base, nope: 1, 'bad key\n': 2, 'other bad': 3, waitMs: 600001});
+  const combined = await runRequest(f, 'observe', {...base, nope: 1, 'bad key\n': 2, 'other bad': 3, waitMs: 600001});
   assert.equal(combined.code, 2);
   assert.deepEqual(problems(combined.json), [
     ['dispatchId', 'missing', 'required key'],
@@ -937,14 +944,14 @@ test('routing commands report missing keys, unknown keys and values in one respo
     ['<unrecognized key>', 'not_allowed', 'key not accepted by this command'],
     ['waitMs', 'out_of_range', 'integer from 0 to 600000'],
   ]);
-  const many = await runCli(f, 'observe', {...base, ...Object.fromEntries(Array.from({length: 40}, (_, i) => [`k${i}`, i]))});
+  const many = await runRequest(f, 'observe', {...base, ...Object.fromEntries(Array.from({length: 40}, (_, i) => [`k${i}`, i]))});
   assert.equal(many.json.invalidFields.length, 32);
   for (const command of ['routing-status', 'run-dispatch', 'resume', 'cancel']) {
-    const result = await runCli(f, command, {...base, nope: 1});
+    const result = await runRequest(f, command, {...base, nope: 1});
     assert.deepEqual(codes(result.json), ['invalid_request']);
     assert.ok(problems(result.json).some(([field, problem]) => field === 'nope' && problem === 'not_allowed'), command);
   }
-  const cleanup = await runCli(f, 'cleanup-dispatches', {...base, nope: 1});
+  const cleanup = await runRequest(f, 'cleanup-dispatches', {...base, nope: 1});
   assert.equal(Object.hasOwn(cleanup.json, 'invalidFields'), false);
 });
 
@@ -2031,9 +2038,9 @@ test('routing commands are denied inside a bridge child (ARC_BRIDGE_CHILD set) a
   const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
   const inputs = {'routing-status': base, 'prepare-dispatch': {...base, role: 'arc_planner', expectedRevision: f.revision, requestId: 'bc-1', taskId: 'bc-t'}, 'run-dispatch': {...base, dispatchId: 'nope', brief: 'x'}, observe: {...base, dispatchId: 'nope'}, resume: {...base, dispatchId: 'nope', brief: 'x'}, cancel: {...base, dispatchId: 'nope'}};
   for (const [command, input] of Object.entries(inputs)) {
-    let out = '';
-    const code = await runWorkflowCommand([command, '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {output: {write: chunk => { out += chunk; }}, input: JSON.stringify(input), env: {...f.env, ARC_BRIDGE_CHILD: 'some-dispatch'}});
-    const json = JSON.parse(out.trim());
+    const {exitCode: code, result: json} = await executeWorkflowRequest(
+      {command, cwd: f.cwd, workflowId: 'wf-1', input}, {env: {...f.env, ARC_BRIDGE_CHILD: 'some-dispatch'}},
+    );
     assert.equal(code, 2, command);
     assert.equal(json.decision, 'deny', command);
     assert.match(json.message, /bridge child/i);
@@ -2202,11 +2209,11 @@ test('supervisor attributes owned paths and fails on unowned paths', async t => 
       const {dispatchId} = await prepare(f, 'arc_implementer', {extra: {allowedPaths: ['mine/']}});
       await seedWorktreeWriter(f, dispatchId, {allowedPaths: ['owned/'], ...owner});
       const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', dispatchId};
-      const started = await runCli(f, 'run-dispatch', {...base, brief: 'x'});
+      const started = await runRequest(f, 'run-dispatch', {...base, brief: 'x'});
       assert.equal(started.json.routeStatus, 'starting', started.stdout);
       let observed;
       for (let attempt = 0; attempt < 20; attempt++) {
-        observed = await runCli(f, 'observe', {...base, waitMs: 2000});
+        observed = await runRequest(f, 'observe', {...base, waitMs: 2000});
         if ([...TERMINAL, 'unknown'].includes(observed.json.routeStatus)) break;
       }
       assert.equal(observed.json.routeStatus, changedPaths.length ? 'failed' : 'completed', observed.stdout);

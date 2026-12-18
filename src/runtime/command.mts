@@ -65,30 +65,7 @@ async function executeHandoffRecord(command:string,request:WorkflowRequest):Prom
  }
 }
 
-async function runHandoffRecordCommand([command,...args]:string[],io:CommandIo,output:Output){
- const options:Dict={};
- const saveRevision=command==='save-revision';
- try{
-  if(!saveRevision&&command!=='write')throw Error('Expected handoff-record write');
-  for(let i=0;i<args.length;i+=2){
-   const key=args[i];
-   if(!['--cwd','--slug','--input'].includes(key)||options[key]!==undefined||typeof args[i+1]!=='string')throw Error('Invalid handoff-record option');
-   options[key]=args[i+1];
-  }
-  const cwd=options['--cwd'];
-  if(!absolute(cwd))throw Error('Absolute workspace required');
-  const slug=handoffSlug(command,options['--slug']);
-  if(options['--input']!=='-')throw Error(`Handoff record ${command} requires --slug and --input -`);
-  const rawInput=io.input??fs.readFileSync(0,'utf8');
-  let input;
-  try{input=JSON.parse(rawInput);}catch{throw Error('Expected JSON handoff input');}
-  return writeResponse(output,await executeWorkflowRequest({command:`handoff-record ${command}`,cwd,slug,input},{env:io.env}));
- }catch(error){
-  return writeResponse(output,handoffFailure(saveRevision,error));
- }
-}
-
-function routingOptions(command:string,args:string[]){
+function routingOptions(args:string[]){
  const options:Dict={},problems:Problem[]=[];
  const add=(field:string,problem:string,expected:string)=>problems.push({field,problem,expected});
  for(let i=0;i<args.length;i+=2){
@@ -104,7 +81,7 @@ function routingOptions(command:string,args:string[]){
   }
  }
  const cwd=options['--cwd'],workflow=options['--workflow'],input=options['--input'];
- const {workflowId,problems:fieldProblems}=routingFields(command,cwd,workflow);
+ const {workflowId,problems:fieldProblems}=routingFields('observe',cwd,workflow);
  problems.push(...fieldProblems);
  if(input===undefined)add('input','missing','-');
  else if(input!=='-')add('input','invalid_value','-');
@@ -217,37 +194,30 @@ export async function executeWorkflowRequest(request:WorkflowRequest,options?:{e
  }
 }
 
+const unsupportedCliCommand:WorkflowResponse={
+ exitCode:2,
+ result:{workflowId:null,decision:'deny',reasonCode:'cli_command_not_supported',message:'Use the ARC MCP tools on server arc.'},
+};
+
 export async function runWorkflowCommand(args:string[],io:CommandIo={}){
  const output=io.output??process.stdout;
  const [command,...rest]=args;
- if(command==='handoff-record')return runHandoffRecordCommand(rest,io,output);
- const isRouting=isRoutingCommand(command),shape=resultShape(command),env=io.env??process.env;
- let workflowId:string|null|undefined=null;
+ if(command!=='observe')return writeResponse(output,unsupportedCliCommand);
+ const env=io.env??process.env;
+ let workflowId:string|null=null;
  try{
-  if(isRouting&&env.ARC_BRIDGE_CHILD)return writeResponse(output,await executeWorkflowRequest({command,cwd:undefined},{env}));
-  if(!isRouting&&!isCooperativeCommand(command))return writeResponse(output,await executeWorkflowRequest({command,cwd:undefined},{env}));
-  let cwd:string,workflow:unknown;
-  if(isRouting){
-   const parsed=routingOptions(command,rest);
-   cwd=parsed.cwd;workflow=parsed.workflow;workflowId=parsed.workflowId;
-   if(parsed.problems.length)return writeResponse(output,denyRoutingInput(workflowId,parsed.problems,shape));
-  }else{
-   const options:Dict={};
-   for(let i=0;i<rest.length;i+=2){const key=rest[i];if(!['--cwd','--workflow','--input'].includes(key)||options[key]!==undefined||typeof rest[i+1]!=='string')throw Error('Invalid workflow option');options[key]=rest[i+1];}
-   cwd=options['--cwd'];workflow=workflowId=options['--workflow'];
-   validateWorkflowId(workflow);
-   cooperativeCwd(cwd);
-   if(command==='status'?options['--input']!==undefined:options['--input']!=='-')throw Error('Mutations require --input -; status takes no input');
-  }
+  if(env.ARC_BRIDGE_CHILD)return writeResponse(output,await executeWorkflowRequest({command,cwd:undefined},{env}));
+  const parsed=routingOptions(rest);
+  workflowId=parsed.workflowId;
+  if(parsed.problems.length)return writeResponse(output,denyRoutingInput(workflowId,parsed.problems,unshaped));
+  const rawInput=io.input??fs.readFileSync(0,'utf8');
   let input:JsonInput;
-  if(command!=='status'){
-   const rawInput=io.input??fs.readFileSync(0,'utf8');
-   try{input=JSON.parse(rawInput);}catch(error){
-    if(!isRouting||!(error instanceof SyntaxError))throw error;
-   }
+  try{input=JSON.parse(rawInput);}catch(error){
+   if(!(error instanceof SyntaxError))throw error;
   }
-  return writeResponse(output,await executeWorkflowRequest({command,cwd,workflowId:workflow,input},{env}));
+  if(input&&typeof input==='object'&&Object.hasOwn(input,'event'))return writeResponse(output,unsupportedCliCommand);
+  return writeResponse(output,await executeWorkflowRequest({command,cwd:parsed.cwd,workflowId:parsed.workflow,input},{env}));
  }catch(error){
-  return writeResponse(output,commandFailure(error,workflowId,isRouting,shape));
+  return writeResponse(output,commandFailure(error,workflowId,true,unshaped));
  }
 }

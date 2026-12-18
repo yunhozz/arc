@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createRoutingFixture} from './role-fixtures.mjs';
-import {runWorkflowCommand} from '../../lib/runtime/command.mjs';
+import {executeWorkflowRequest, runWorkflowCommand} from '../../lib/runtime/command.mjs';
 import {createLease, dispatchDirectory, readLease, writeLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
 
@@ -22,13 +22,11 @@ async function setup(t) {
   return fixture;
 }
 
-async function cleanup(f, request, env = {}, options = ['--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-']) {
-  let output = '';
-  const code = await runWorkflowCommand(
-    ['cleanup-dispatches', ...options],
-    {input: JSON.stringify(request), output: {write: chunk => { output += chunk; }}, env},
+async function cleanup(f, input, {env = {}, workflowId = 'wf-1'} = {}) {
+  const {exitCode: code, result: json} = await executeWorkflowRequest(
+    {command: 'cleanup-dispatches', cwd: f.cwd, workflowId: workflowId ?? undefined, input}, {env},
   );
-  return {code, json: JSON.parse(output)};
+  return {code, json};
 }
 
 async function seedLease(f, dispatchId, extra = {}) {
@@ -131,7 +129,7 @@ test('cleanup without --workflow matches cleanup with it (AC2)', async t => {
 
   await fs.unlink(path.join(dispatchDirectory(f.claudeHome), lease.dispatchId + '.json'));
   await seedLease(f, lease.dispatchId);
-  const withoutWorkflow = await cleanup(f, request, {}, ['--cwd', f.cwd, '--input', '-']);
+  const withoutWorkflow = await cleanup(f, request, {workflowId: null});
   assert.equal(withoutWorkflow.code, withWorkflow.code);
   assert.equal(withoutWorkflow.json.decision, withWorkflow.json.decision);
   assert.deepEqual(withoutWorkflow.json.cleaned, withWorkflow.json.cleaned);
@@ -140,15 +138,17 @@ test('cleanup without --workflow matches cleanup with it (AC2)', async t => {
   assert.equal(withoutWorkflow.json.workflowId, null);
 });
 
-test('cleanup option errors (AC4)', async t => {
+test('observe option errors (AC4)', async t => {
   const f = await setup(t);
   const cases = [
-    [['--cwd', 'rel', '--input', '-'], ['cwd', 'invalid_value', 'absolute normalized path']],
+    [['--cwd', 'rel', '--workflow', 'wf-1', '--input', '-'], ['cwd', 'invalid_value', 'absolute normalized path']],
     [['--cwd', f.cwd, '--workflow', '../x', '--input', '-'], ['workflow', 'invalid_value', 'workflow ID']],
-    [['--cwd', f.cwd, '--input', '-', '--bogus', 'v'], ['bogus', 'not_allowed', 'option not accepted by this command']],
+    [['--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-', '--bogus', 'v'], ['bogus', 'not_allowed', 'option not accepted by this command']],
   ];
   for (const [options, expected] of cases) {
-    const {code, json} = await cleanup(f, input([]), {}, options);
+    let output = '';
+    const code = await runWorkflowCommand(['observe', ...options], {input: '{}', env: {}, output: {write: chunk => { output += chunk; }}});
+    const json = JSON.parse(output);
     assert.equal(code, 2, options.join(' '));
     assert.deepEqual(json.reasons.map(reason => reason.code), ['invalid_request']);
     assert.deepEqual(json.invalidFields.map(({field, problem, expected}) => [field, problem, expected]), [expected]);
@@ -157,12 +157,7 @@ test('cleanup option errors (AC4)', async t => {
 
 test('cleanup JSON error keeps invalid_request without invalidFields (AC5)', async t => {
   const f = await setup(t);
-  let output = '';
-  const code = await runWorkflowCommand(
-    ['cleanup-dispatches', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'],
-    {input: '{', output: {write: chunk => { output += chunk; }}, env: {}},
-  );
-  const json = JSON.parse(output);
+  const {code, json} = await cleanup(f, undefined);
   assert.equal(code, 2);
   assert.deepEqual(json.reasons.map(reason => reason.code), ['invalid_request']);
   assert.equal(Object.hasOwn(json, 'invalidFields'), false);
@@ -307,7 +302,7 @@ test('invalid inputs are invalid_request', async t => {
 test('refused inside ARC_BRIDGE_CHILD', async t => {
   const f = await setup(t);
   const lease = await seedLease(f, 'eligible');
-  const {code, json} = await cleanup(f, input([selection(lease)]), {ARC_BRIDGE_CHILD: 'parent-dispatch'});
+  const {code, json} = await cleanup(f, input([selection(lease)]), {env: {ARC_BRIDGE_CHILD: 'parent-dispatch'}});
   assert.equal(code, 2, JSON.stringify(json));
   assert.equal(json.decision, 'deny');
   assert.deepEqual(json.reasons.map(reason => reason.code), ['invalid_request']);

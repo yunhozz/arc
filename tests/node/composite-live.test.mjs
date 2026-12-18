@@ -14,7 +14,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {spawn, spawnSync} from 'node:child_process';
+import {runtimeCoreRoot} from '../../lib/installer/runtime-core.mjs';
 
 const SKIP_DEFAULT = 'opt-in live smoke: set ARC_LIVE_CLI_TESTS=1 (makes real model calls and incurs cost)';
 const RUNTIME_VERSION = 'cooperative-9';
@@ -58,10 +60,21 @@ if (process.env.ARC_LIVE_CLI_TESTS !== '1') {
     git('-c', 'user.name=arc-live', '-c', 'user.email=arc-live@example.invalid', 'commit', '-q', '-m', 'init');
     test.after(() => fs.rmSync(worktree, {recursive: true, force: true}));
 
-    // Asynchronous with a hard timeout so a hung CLI cannot outlive the test timeout; the whole process group is killed.
+    const requestScript = `
+      import fs from 'node:fs';
+      import {executeWorkflowRequest} from ${JSON.stringify(pathToFileURL(path.join(runtimeCoreRoot(home), 'command.mjs')).href)};
+      const request = JSON.parse(fs.readFileSync(0, 'utf8'));
+      const {exitCode, result} = await executeWorkflowRequest(request);
+      process.stdout.write(JSON.stringify(result) + '\\n');
+      process.exitCode = exitCode;
+    `;
+    // Asynchronous with a hard timeout so a hung runtime call cannot outlive the test timeout; the whole process group is killed.
     const started = new Set();
     const arc = (command, input, timeoutMs = 600000) => new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [entry, command, '--cwd', worktree, '--workflow', workflow, '--input', '-'], {env: process.env, detached: true, stdio: ['pipe', 'pipe', 'pipe']});
+      const args = command === 'observe'
+        ? [entry, 'observe', '--cwd', worktree, '--workflow', workflow, '--input', '-']
+        : ['--input-type=module', '-e', requestScript];
+      const child = spawn(process.execPath, args, {env: process.env, detached: true, stdio: ['pipe', 'pipe', 'pipe']});
       let stdout = '', stderr = '';
       const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } reject(new Error(command + ' timed out')); }, timeoutMs);
       child.stdout.on('data', chunk => { stdout += chunk; });
@@ -72,7 +85,7 @@ if (process.env.ARC_LIVE_CLI_TESTS !== '1') {
         const line = stdout.trim().split('\n').filter(Boolean).at(-1);
         try { resolve({status, body: line ? JSON.parse(line) : null, stderr}); } catch (error) { reject(error); }
       });
-      child.stdin.end(JSON.stringify(input));
+      child.stdin.end(JSON.stringify(command === 'observe' ? input : {command, cwd: worktree, workflowId: workflow, input}));
     });
     const ids = (host, environment) => ({hostPlatform: host, executionEnvironment: environment});
     // observe waits up to 540s per call (no short polling). The budget stays below the test timeout (75 minutes) and

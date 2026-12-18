@@ -14,7 +14,7 @@ import {runBridgeDispatch, recordRoleObservation, resumeRoleDispatch, cancelRole
 import {runSupervisor, processStartTime} from '../../lib/runtime/role-supervisor.mjs';
 import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {serializeRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
-import {runWorkflowCommand} from '../../lib/runtime/command.mjs';
+import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 
 const TERMINAL = ['completed', 'failed', 'cancelled'];
 const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lockRetryMs: 30000, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
@@ -361,10 +361,11 @@ test('resume is denied for reserved, running, unknown and cancelled; held revisi
 test('resume input cannot carry a session id', async t => {
   const {f, id} = await completedClaude(t);
   const count = (await records(f.claude)).length;
-  const lines = [];
-  const code = await runWorkflowCommand(['resume', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], {input: JSON.stringify({hostPlatform: 'codex', executionEnvironment: 'codex-cli', dispatchId: id, brief: 'x', sessionId: 'other'}), output: {write: line => lines.push(line)}});
-  assert.equal(code, 2);
-  const result = JSON.parse(lines.join(''));
+  const {exitCode, result} = await executeWorkflowRequest({
+    command: 'resume', cwd: f.cwd, workflowId: 'wf-1',
+    input: {hostPlatform: 'codex', executionEnvironment: 'codex-cli', dispatchId: id, brief: 'x', sessionId: 'other'},
+  }, {env: f.env});
+  assert.equal(exitCode, 2);
   assert.equal(result.decision, 'deny');
   assert.deepEqual(codes(result), ['invalid_request']);
   assert.equal((await records(f.claude)).length, count);

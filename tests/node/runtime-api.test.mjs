@@ -31,12 +31,11 @@ const cases = [
   ['U1', {command: 'bogus'}, cooperative],
 ];
 
-async function runArgv({command, cwd, workflowId, slug, input}, extraArgs = []) {
-  const args = command.split(' ');
+async function runArgv({cwd, workflowId, input}, extraArgs = []) {
+  const args = ['observe'];
   if (cwd !== undefined) args.push('--cwd', cwd);
   if (workflowId !== undefined) args.push('--workflow', workflowId);
-  if (slug !== undefined) args.push('--slug', slug);
-  if (input !== undefined || !['status', 'record', 'bogus'].includes(command)) args.push('--input', '-');
+  args.push('--input', '-');
   args.push(...extraArgs);
   let out = '';
   const exitCode = await runtime.runWorkflowCommand(args, {
@@ -61,12 +60,12 @@ function outcome({exitCode, result}) {
   };
 }
 
-for (const [id, request, expected] of cases) {
+for (const [id, request, expected] of cases.filter(([, request]) => request.command === 'observe')) {
   test(`argv ${id}`, async () => assert.deepEqual(outcome(await runArgv(request)), expected));
 }
 
 test('argv R-argv rejects an unknown option', async () => {
-  const request = {command: 'cancel', cwd, workflowId, input: routingInput};
+  const request = {command: 'observe', cwd, workflowId, input: routingInput};
   assert.deepEqual(outcome(await runArgv(request, ['--bogus', 'x'])), routing(['bogus', 'not_allowed']));
 });
 
@@ -85,7 +84,7 @@ test('bridge child guard rejects routing through the API', async () => {
   assert.deepEqual(outcome(await runtime.executeWorkflowRequest(request, options)), cooperative);
 });
 
-test('valid commands return the same result as argv', async t => {
+test('valid commands return the same result across workflow IDs', async t => {
   const cwd = await createTempGitRepo(t);
   const actor = {id: 'operator', role: 'orchestrator'};
   const selection = {messageRef: 'user:target', contentHash: 'sha256:' + 'a'.repeat(64)};
@@ -96,9 +95,9 @@ test('valid commands return the same result as argv', async t => {
   ]) {
     const request = {command, cwd, input};
     const api = await runtime.executeWorkflowRequest({...request, workflowId: 'api-workflow'});
-    const argv = await runArgv({...request, workflowId: 'argv-workflow'});
-    assert.equal(argv.exitCode, 0);
+    const other = await runtime.executeWorkflowRequest({...request, workflowId: 'argv-workflow'});
+    assert.equal(other.exitCode, 0);
     assert.equal(api.exitCode, 0);
-    assert.equal(JSON.stringify(api).replaceAll('api-workflow', 'argv-workflow'), JSON.stringify(argv));
+    assert.equal(JSON.stringify(api).replaceAll('api-workflow', 'argv-workflow'), JSON.stringify(other));
   }
 });

@@ -755,19 +755,19 @@ export async function cancelLiveBridges(entries, {execute = executeWorkflowReque
   - 출력 문자열을 파싱하던 단언은 `result`에 대한 단언으로 바꿉니다. 단언하는 값(decision, ruleIds, 필드)은 바꾸지 않습니다.
   - shim을 spawn하는 테스트는 `observe`(event 없음)만 shim으로 남깁니다.
 
-- [ ] **Step 1: 특성 고정(HEAD에서 통과)**: `runtime-cli.test.mjs`
+- [x] **Step 1: 특성 고정(HEAD에서 통과)**: `runtime-cli.test.mjs`
   - `test('argv observe without event matches the pinned result')`: 실행 중인 bridge 디스패치 fixture에 대해 argv `observe`(`waitMs:0`)의 `{decision, ruleIds, reasonCode, exitCode}`를 고정합니다. 이것이 AC-A1의 기준 동일성입니다.
   - 같은 값을 `runtime-installed-entry.test.mjs`에서 설치된 shim으로 고정합니다. HEAD에서 PASS여야 합니다.
-- [ ] **Step 2: 실패하는 테스트**
+- [x] **Step 2: 실패하는 테스트**
   - `test('argv rejects every command except observe')`: `status`, `record`, `cancel`, `run-dispatch`, `handoff-record write`, `observe`+`{event:'started',…}` 각각에 대해 stdout이 거부 JSON 한 줄과 정확히 같고 종료 코드가 2여야 합니다. 이 단언을 `runtime-cli.test.mjs`와 `runtime-installed-entry.test.mjs`(shim) 둘 다에 둡니다.
   - `test('argv observe honours the bridge child guard')`: `io.env={ARC_BRIDGE_CHILD:'1'}`이면 기존 가드 결과이고 2여야 합니다(AC-A10 argv).
   - `test('argv observe option errors keep invalid_request')`: `--bogus`이면 `invalidFields`에 `bogus not_allowed`가 있고 2여야 합니다.
   - FAIL을 확인합니다.
-- [ ] **Step 3: 구현**: `command.mts`를 Interfaces대로 줄입니다.
-- [ ] **Step 4: 테스트 이전**: 위 파일 목록을 이전 규칙대로 바꿉니다. 이어서 `rg -n "runWorkflowCommand\(" tests src lib`를 실행하고, 결과가 `observe` 호출, `command.mts` 정의, 거부 테스트뿐인지 확인합니다. `rg -n "cli\.mjs" tests/node`의 spawn 인자도 확인해 observe가 아닌 호출이 없어야 합니다. Implementer는 파일별 이전 건수를 보고합니다.
-- [ ] **Step 5: 통과 확인**: 아래 Tester 1, 2의 명령
-- [ ] **Step 6**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
-- [ ] **Step 7 (Orchestrator)**: 수락 뒤 커밋
+- [x] **Step 3: 구현**: `command.mts`를 Interfaces대로 줄입니다.
+- [x] **Step 4: 테스트 이전**: 위 파일 목록을 이전 규칙대로 바꿉니다. 이어서 `rg -n "runWorkflowCommand\(" tests src lib`를 실행하고, 결과가 `observe` 호출, `command.mts` 정의, 거부 테스트뿐인지 확인합니다. `rg -n "cli\.mjs" tests/node`의 spawn 인자도 확인해 observe가 아닌 호출이 없어야 합니다. Implementer는 파일별 이전 건수를 보고합니다.
+- [x] **Step 5: 통과 확인**: 아래 Tester 1, 2의 명령
+- [x] **Step 6**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
+- [x] **Step 7 (Orchestrator)**: 수락 뒤 커밋
 
 **수락 기준**: AC-A1, AC-A10(argv), AC-A8(전체 검색), AC-X2
 

@@ -1,3 +1,4 @@
+import {runWorkflowCommand} from '../../lib/runtime/command.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -224,7 +225,7 @@ test('AC4 committed approved plan allows v4 plan gate', async t => {
   const {f} = repo;
   const assignment = request('arc_implementer', {planRef: planRef()});
   await repo.prepareAssignment(assignment);
-  const {code, json, stderr} = await runCli(f, 'prepare-dispatch', {
+  const {code, json, stderr} = await runRequest(f, 'prepare-dispatch', {
     hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
     ...assignment,
   });
@@ -742,15 +743,15 @@ test('finalScope AC1 input rules', async t => {
   }
 });
 
-test('finalScope AC1 CLI accepts the finalScope key', async t => {
+test('finalScope AC1 API accepts the finalScope key', async t => {
   const f = await createRoutingFixture(t);
   await okClis(f);
   const input = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision};
-  const denied = await runCli(f, 'prepare-dispatch', {...input, ...request('arc_tester', {mode: 'task', finalScope: 'initial'})});
+  const denied = await runRequest(f, 'prepare-dispatch', {...input, ...request('arc_tester', {mode: 'task', finalScope: 'initial'})});
   assert.equal(denied.code, 2);
   assert.equal(denied.json.decision, 'deny');
   assert.deepEqual(invalidOf(denied.json), [['finalScope', 'not_allowed', 'arc_tester mode final only']]);
-  const allowed = await runCli(f, 'prepare-dispatch', {...input, ...finalTester('initial')});
+  const allowed = await runRequest(f, 'prepare-dispatch', {...input, ...finalTester('initial')});
   assert.equal(allowed.code, 0, allowed.stderr);
   assert.equal(allowed.json.decision, 'allow');
   assert.deepEqual(allowed.json.gate, scopedFinal('initial'));
@@ -1119,9 +1120,9 @@ test('unstarted reviewer after a completed final is reported, not accepted as a 
   assert.deepEqual(allowed.finalTesterCheck.correctionLoop, {reviewerDispatchId: dispatchId, finalTesterDispatchId: 'prior-final'});
 });
 
-test('prepare-dispatch CLI reports unobservedNative as an array', async t => {
+test('prepare-dispatch API reports unobservedNative as an array', async t => {
   const {f} = await finalGateFixture(t);
-  const result = await runCli(f, 'prepare-dispatch', {
+  const result = await runRequest(f, 'prepare-dispatch', {
     hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_planner',
     expectedRevision: f.revision, requestId: 'cli-unobserved', taskId: 'cli-unobserved',
   });
@@ -1636,13 +1637,22 @@ test('existing dirty and untracked worktree files never affect pre-start decisio
   assert.equal(await fs.readFile(path.join(f.cwd, 'tracked.txt'), 'utf8'), 'two\n');
 });
 
-const runCli = (f, command, input, extraEnv = {}, options = ['--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-']) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [path.join(f.codexHome, 'skills/arc/runtime/cli.mjs'), command, ...options], {env: {...f.env, ...extraEnv}, stdio: ['pipe', 'pipe', 'pipe']});
+const requestScript = `
+  import fs from 'node:fs';
+  import {executeWorkflowRequest} from ${JSON.stringify(new URL('../../lib/runtime/command.mjs', import.meta.url).href)};
+  const request = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const {exitCode, result} = await executeWorkflowRequest(request);
+  process.stdout.write(JSON.stringify(result) + '\\n');
+  process.exitCode = exitCode;
+`;
+
+const runRequest = (f, command, input, {workflowId = 'wf-1'} = {}) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', requestScript], {env: f.env, stdio: ['pipe', 'pipe', 'pipe']});
   let stdout = '', stderr = ''; const timer = setTimeout(() => child.kill('SIGKILL'), 30000);
   child.stdout.on('data', c => { stdout += c; }); child.stderr.on('data', c => { stderr += c; });
   child.on('error', reject);
   child.on('close', code => { clearTimeout(timer); resolve({code, stdout, stderr, json: stdout.trim() ? JSON.parse(stdout.trim().split('\n').at(-1)) : null}); });
-  child.stdin.end(JSON.stringify(input));
+  child.stdin.end(JSON.stringify({command, cwd: f.cwd, workflowId: workflowId ?? undefined, input}));
 });
 
 async function snapshotTree(directory) {
@@ -1697,7 +1707,7 @@ test('prepare-dispatch reports each invalid value', async t => {
     assert.deepEqual(codes(result), ['invalid_request']);
     assert.deepEqual(invalidOf(result), [expected]);
   }
-  const {code, json} = await runCli(f, 'prepare-dispatch', {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_implementer', nope: 1});
+  const {code, json} = await runRequest(f, 'prepare-dispatch', {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_implementer', nope: 1});
   assert.equal(code, 2);
   assert.deepEqual(codes(json), ['invalid_request']);
   assert.deepEqual(invalidOf(json), [
@@ -1724,7 +1734,7 @@ test('prepare-dispatch rejects arc_qa without writes', async t => {
     await t.test(hostPlatform, async () => {
       const input = {hostPlatform, executionEnvironment: hostPlatform + '-cli', role: 'arc_qa',
         expectedRevision: f.revision, requestId: 'old-request', taskId: 'old-task'};
-      const {code, json, stderr} = await runCli(f, 'prepare-dispatch', input);
+      const {code, json, stderr} = await runRequest(f, 'prepare-dispatch', input);
       assert.deepEqual(await snapshotTree(workflows), before);
       assert.deepEqual(await snapshotTree(f.storeDir), beforeLeases);
       assert.equal(code, 2, stderr);
@@ -1741,28 +1751,28 @@ test('prepare-dispatch rejects arc_qa without writes', async t => {
   await assert.rejects(fs.access(path.join(f.storeDir, 'new-lease.json')), {code: 'ENOENT'});
 });
 
-test('installed cli.mjs maps allow/hold/deny to exit 0/3/2', async t => {
+test('workflow API maps allow/hold/deny to exit 0/3/2', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
-  const status = await runCli(f, 'routing-status', base);
+  const status = await runRequest(f, 'routing-status', base);
   assert.equal(status.code, 0, status.stderr);
   assert.equal(status.json.workflowId, 'wf-1');
   assert.equal(status.json.revision, f.revision);
   assert.equal(await leaseCount(f), 0);
-  const allow = await runCli(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: f.revision, requestId: 'c1', taskId: 'c1'});
+  const allow = await runRequest(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: f.revision, requestId: 'c1', taskId: 'c1'});
   assert.equal(allow.code, 0, allow.stderr);
   assert.equal(allow.json.decision, 'allow');
   assert.equal(allow.json.routeStatus, 'reserved');
-  const duplicate = await runCli(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: f.revision, requestId: 'c1', taskId: 'c2'});
+  const duplicate = await runRequest(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: f.revision, requestId: 'c1', taskId: 'c2'});
   assert.equal(duplicate.code, 2);
   assert.deepEqual(codes(duplicate.json), ['duplicate_dispatch']);
-  const unknownKey = await runCli(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: f.revision, requestId: 'c3', taskId: 'c3', extra: 1});
+  const unknownKey = await runRequest(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: f.revision, requestId: 'c3', taskId: 'c3', extra: 1});
   assert.equal(unknownKey.code, 2);
   assert.deepEqual(codes(unknownKey.json), ['invalid_request']);
-  const missingKey = await runCli(f, 'routing-status', {hostPlatform: 'claude'});
+  const missingKey = await runRequest(f, 'routing-status', {hostPlatform: 'claude'});
   assert.equal(missingKey.code, 2);
-  const staleRevision = await runCli(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: 'other', requestId: 'c4', taskId: 'c4'});
+  const staleRevision = await runRequest(f, 'prepare-dispatch', {...base, role: 'arc_planner', expectedRevision: 'other', requestId: 'c4', taskId: 'c4'});
   assert.equal(staleRevision.code, 3);
   assert.deepEqual(codes(staleRevision.json), ['activation_unverified']);
 });
@@ -1771,7 +1781,7 @@ test('routing-status runs without --workflow (AC1)', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
-  const {code, json, stderr} = await runCli(f, 'routing-status', base, {}, ['--cwd', f.cwd, '--input', '-']);
+  const {code, json, stderr} = await runRequest(f, 'routing-status', base, {workflowId: null});
   assert.equal(code, 0, stderr);
   assert.equal(json.decision, 'allow');
   assert.ok(Object.hasOwn(json, 'workflowId'));
@@ -1784,7 +1794,7 @@ test('prepare-dispatch requires --workflow (AC3)', async t => {
   const f = await createRoutingFixture(t);
   const request = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_planner',
     expectedRevision: f.revision, requestId: 'missing-workflow', taskId: 'prepare'};
-  const {code, json} = await runCli(f, 'prepare-dispatch', request, {}, ['--cwd', f.cwd, '--input', '-']);
+  const {code, json} = await runRequest(f, 'prepare-dispatch', request, {workflowId: null});
   assert.equal(code, 2);
   assert.equal(json.decision, 'deny');
   assert.deepEqual(codes(json), ['invalid_request']);
@@ -1796,7 +1806,7 @@ test('prepare-dispatch requires --workflow (AC3)', async t => {
 test('malformed --workflow is rejected for every routing command (AC3)', async t => {
   const f = await createRoutingFixture(t);
   for (const command of ['routing-status', 'cleanup-dispatches', 'prepare-dispatch', 'run-dispatch', 'observe', 'resume', 'cancel', 'start-host-service']) {
-    const {code, json} = await runCli(f, command, {}, {}, ['--cwd', f.cwd, '--workflow', '../x', '--input', '-']);
+    const {code, json} = await runRequest(f, command, {}, {workflowId: '../x'});
     assert.equal(code, 2, command);
     assert.equal(json.decision, 'deny', command);
     assert.deepEqual(codes(json), ['invalid_request'], command);
@@ -1805,7 +1815,7 @@ test('malformed --workflow is rejected for every routing command (AC3)', async t
   }
 });
 
-test('routing-status option errors (AC4)', async t => {
+test('observe option errors (AC4)', async t => {
   const f = await createRoutingFixture(t);
   const cwd = ['--cwd', f.cwd], stdin = ['--input', '-'];
   const cases = [
@@ -1819,7 +1829,11 @@ test('routing-status option errors (AC4)', async t => {
   ];
   for (const [options, expected] of cases) {
     const label = options.join(' ');
-    const {code, json} = await runCli(f, 'routing-status', {}, {}, options);
+    let stdout = '';
+    const code = await runWorkflowCommand(['observe', '--workflow', 'wf-1', ...options], {
+      input: '{}', env: {}, output: {write: chunk => { stdout += chunk; }},
+    });
+    const json = JSON.parse(stdout);
     assert.equal(code, 2, label);
     assert.deepEqual(codes(json), ['invalid_request'], label);
     assert.deepEqual(invalidOf(json), [expected], label);
@@ -1979,7 +1993,7 @@ test('prepare with toolAccess writes v4 normalized', async t => {
     hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
     ...request('arc_tester', {mode: 'task', toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})}),
   };
-  const {code, json, stderr} = await runCli(f, 'prepare-dispatch', input);
+  const {code, json, stderr} = await runRequest(f, 'prepare-dispatch', input);
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
   assert.deepEqual(Object.keys(json.toolAccess), ['conditions']);
@@ -2522,7 +2536,7 @@ test('parallel child processes reserve the same requestId exactly once', async t
   const f = await createRoutingFixture(t);
   await okClis(f);
   const input = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_planner', expectedRevision: f.revision, requestId: 'proc-1', taskId: 'T-proc'};
-  const results = await Promise.all(Array.from({length: 4}, () => runCli(f, 'prepare-dispatch', input)));
+  const results = await Promise.all(Array.from({length: 4}, () => runRequest(f, 'prepare-dispatch', input)));
   assert.equal(results.filter(r => r.json.decision === 'allow').length, 1, JSON.stringify(results.map(r => r.json)));
   assert.ok(results.filter(r => r.json.decision !== 'allow').every(r => [2, 3].includes(r.code)));
   assert.equal((await listLeases(f.claudeHome)).length, 1);
