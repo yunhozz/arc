@@ -651,12 +651,12 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
 - Modify(test): `tests/node/management-workflow.test.mjs`
 - Modify: `MANIFEST.sha256`
 
-- [ ] **Step 1: 특성 테스트(HEAD에서 통과)**: `test('executeWorkflow returns the pinned workflowView for init, status and record')`. temp repo에서 `prepareWorkflow` → `executeWorkflow`로 `init`, `status`, `record`를 실행하고 각 `workflowView` 전체를 deepEqual로 고정합니다. 고정 필드는 `code`, `decision`, `ruleIds`, `nextActions`, `tasks`, `unresolved`, `revision`이고, target은 `prepared.target`과 같아야 합니다. 거부 입력 1건(`error` 문구 고정)도 포함합니다. HEAD에서 PASS여야 합니다.
-- [ ] **Step 2**: `test('executeWorkflow does not use runWorkflowCommand')`: `rg`로 확인하는 정적 테스트 대신 소스 문자열 검사를 씁니다. `fs.readFileSync('lib/management/workflow.mjs')`에 `runWorkflowCommand`가 없어야 합니다. FAIL이어야 합니다.
-- [ ] **Step 3**: 구현합니다.
-- [ ] **Step 4**: `node scripts/build.mjs && node --test tests/node/management-workflow.test.mjs`. PASS여야 합니다.
-- [ ] **Step 5**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
-- [ ] **Step 6 (Orchestrator)**: 수락 뒤 커밋
+- [x] **Step 1: 특성 테스트(HEAD에서 통과)**: `test('executeWorkflow returns the pinned workflowView for init, status and record')`. temp repo에서 `prepareWorkflow` → `executeWorkflow`로 `init`, `status`, `record`를 실행하고 각 `workflowView` 전체를 deepEqual로 고정합니다. 고정 필드는 `code`, `decision`, `ruleIds`, `nextActions`, `tasks`, `unresolved`, `revision`이고, target은 `prepared.target`과 같아야 합니다. 거부 입력 1건(`error` 문구 고정)도 포함합니다. HEAD에서 PASS여야 합니다.
+- [x] **Step 2**: `test('executeWorkflow does not use runWorkflowCommand')`: `rg`로 확인하는 정적 테스트 대신 소스 문자열 검사를 씁니다. `fs.readFileSync('lib/management/workflow.mjs')`에 `runWorkflowCommand`가 없어야 합니다. FAIL이어야 합니다.
+- [x] **Step 3**: 구현합니다.
+- [x] **Step 4**: `node scripts/build.mjs && node --test tests/node/management-workflow.test.mjs`. PASS여야 합니다.
+- [x] **Step 5**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
+- [x] **Step 6 (Orchestrator)**: 수락 뒤 커밋
 
 **수락 기준**: AC-A11, AC-A8(`workflow.mjs`), AC-X2
 **필수 Tester 검사**: Step 4 명령, `npm run check:manifest`, `npm run check:role-policy`

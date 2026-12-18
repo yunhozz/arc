@@ -16,3 +16,41 @@ test('JSON import rejects an absolute directory without reflecting its path or c
   return true;
  });
 });
+
+test('executeWorkflow returns the pinned workflowView for init, status and record',async t=>{
+ const {prepareWorkflow,executeWorkflow}=await import('../../lib/management/workflow.mjs');
+ const cwd=await repo(t),workflowId='demo';
+ const prepare=(command,input)=>prepareWorkflow({cwd,workflowId,command,input});
+ const common={workflowId,requiredEvidence:[],nextActions:[]};
+ const rejected=await prepare('status');
+ assert.deepEqual(await executeWorkflow(rejected),{
+  ...common,code:1,decision:'hold',revision:0,persisted:false,
+  ruleIds:['cooperative.error'],error:'Workflow command rejected. Check runtime inputs and target.'
+ });
+
+ const init=await prepare('init',{
+  mode:'plan',actor:{id:'human'},selection:{messageRef:'user:selected',contentHash:'sha256:'+'a'.repeat(64)}
+ });
+ assert.deepEqual(await executeWorkflow(init),{
+  ...common,code:0,decision:'allow',revision:0,persisted:true,ruleIds:['cooperative.initialized']
+ });
+
+ const status=await prepare('status');
+ assert.deepEqual(await executeWorkflow(status),{
+  ...common,code:0,decision:'allow',revision:0,persisted:true,ruleIds:['cooperative.recorded'],
+  target:status.target,tasks:[],unresolved:[]
+ });
+
+ const record=await prepare('record',{
+  requestId:'note',expectedRevision:0,actor:{id:'human'},
+  evidence:{kind:'note',messageRef:'secret',data:{value:'PRIVATE_SECRET'}}
+ });
+ assert.deepEqual(await executeWorkflow(record),{
+  ...common,code:0,decision:'allow',revision:1,persisted:true,ruleIds:['cooperative.recorded']
+ });
+});
+
+test('executeWorkflow does not use runWorkflowCommand',async ()=>{
+ const source=await fs.readFile(new URL('../../lib/management/workflow.mjs',import.meta.url),'utf8');
+ assert.equal(source.includes('runWorkflowCommand'),false);
+});
