@@ -40,16 +40,27 @@ test('release consumer opens TUI only on explicit launch and installs independen
  assert.equal(fs.readFileSync(s.home+'/.zshrc','utf8'),'export KEEP_ME=1\nexport AFTER=1\n');
  const {resultRows}=await import(pathToFileURL(isolated+'/lib/tui/app.mjs'));
  await t.test('installed workflow status in Orchestrator-prepared isolated Git workspace',{skip:!workspace?'Set ARC_TEST_TUI_WORKSPACE to an Orchestrator-prepared Git fixture for endpoint acceptance':false},async()=>{
+ const core=s.home+'/.arc/runtime/command.mjs';
+ const {executeWorkflowRequest}=await import(pathToFileURL(core));
  for(const platform of ['codex','claude']){
   const runtime=s.home+'/.'+platform+'/skills/arc/runtime',entry=runtime+'/cli.mjs',workflow='consumer-'+platform+'-'+process.pid;
-  assert.ok(fs.existsSync(entry));const args=['--cwd',workspace,'--workflow',workflow],opts={cwd:s.cwd,env:{...s.env,PATH:process.env.PATH}};
-  command(entry,['init',...args,'--input','-'],{...opts,input:JSON.stringify({mode:'plan',actor:{id:'operator'},selection:{messageRef:'target',contentHash:'sha256:'+'a'.repeat(64)}})});
-  const status=JSON.parse(command(entry,['status',...args],opts).stdout);assert.equal(status.persisted,true);assert.equal(status.revision,0);
-  // The shim loads the shared core, so tampering targets the core's command.mjs; restore it for the next platform.
-  const core=s.home+'/.arc/runtime/command.mjs',pristine=fs.readFileSync(core);
-  fs.appendFileSync(core,'\n// tampered runtime\n');
-  const tampered=spawnSync(process.execPath,[entry,'status',...args],{...opts,encoding:'utf8'});assert.equal(tampered.status,3);assert.equal(JSON.parse(tampered.stdout).decision,'hold');
-  fs.writeFileSync(core,pristine);
+  assert.ok(fs.existsSync(entry));
+  const request={cwd:workspace,workflowId:workflow};
+  const initialized=await executeWorkflowRequest({...request,command:'init',input:{mode:'plan',actor:{id:'operator'},selection:{messageRef:'target',contentHash:'sha256:'+'a'.repeat(64)}}});
+  assert.equal(initialized.exitCode,0,JSON.stringify(initialized.result));
+  const status=await executeWorkflowRequest({...request,command:'status'});
+  assert.equal(status.exitCode,0,JSON.stringify(status.result));
+  assert.equal(status.result.persisted,true);
+  assert.equal(status.result.revision,0);
+  const pristine=fs.readFileSync(core);
+  try{
+   fs.appendFileSync(core,'\n// tampered runtime\n');
+   const tampered=await executeWorkflowRequest({...request,command:'status'});
+   assert.equal(tampered.exitCode,3);
+   assert.equal(tampered.result.decision,'hold');
+  }finally{
+   fs.writeFileSync(core,pristine);
+  }
  }
  });
  const previousStates=Object.fromEntries(fresh.results.map(({platform,status})=>[platform,status]));

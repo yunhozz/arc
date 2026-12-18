@@ -837,6 +837,27 @@ export async function cancelLiveBridges(entries, {execute = executeWorkflowReque
 
 ---
 
+### Task TA8: plan이 빠뜨린 테스트 소비자 정리 (A3, A1)
+
+TA3와 TA6의 고정 소비자 목록에서 빠진 테스트 두 곳입니다. 제품 동작은 바꾸지 않고 테스트만 새 계약에 맞춥니다.
+
+**Files:**
+- Modify(test): `tests/node/mcp-management.test.mjs`
+  - `the MCP server registers the read-only management tools`의 도구 개수 단언을 `TOOLS.length + MANAGEMENT_TOOLS.length + 1`(`arc_status_batch`)로 바꿉니다. 가능하면 `STATUS_BATCH_TOOL`을 import해 이름 포함도 단언합니다.
+- Modify(test): `tests/node/tui-package-consumer.test.mjs`
+  - `ARC_TEST_TUI_WORKSPACE`가 있을 때만 실행되는 `installed workflow status in Orchestrator-prepared isolated Git workspace`가 shim으로 `init`과 `status`를 호출합니다. TA6 이후 shim은 이를 거부합니다.
+  - `init`과 `status`는 설치된 공유 코어(`<home>/.arc/runtime/command.mjs`)의 `executeWorkflowRequest`로 바꿉니다. 코어 변조 뒤 `status`가 `hold`(종료 코드 3)인 단언은 유지하고, 이미 import한 코어로 호출합니다.
+  - shim 존재 단언은 유지합니다.
+
+- [x] **Step 1**: 두 파일을 고칩니다.
+- [x] **Step 2**: `node scripts/build.mjs && node --test tests/node/mcp-management.test.mjs tests/node/tui-package-consumer.test.mjs`. PASS여야 합니다(조건부 테스트는 skip).
+- [x] **Step 3 (Orchestrator)**: 수락 뒤 커밋
+
+**수락 기준**: AC-A3(도구 목록 소비자), AC-A1(설치 소비자 테스트가 argv 거부 명령을 쓰지 않음)
+**필수 Tester 검사**: Step 2 명령. `grep -nE "\[entry,'(init|status)'|\['(init|status)'," tests/node/tui-package-consumer.test.mjs`가 결과 없어야 합니다.
+
+---
+
 ### TV2: (a) 단계 끝 검사 (O7 비교, AC-X1, AC-A2 재비교)
 
 - **수행**: fresh Tester, task mode. 코드 변경과 커밋은 없습니다.
@@ -1030,3 +1051,4 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 | v2 | 2026-12-18 | contract | T1, T2, T3 | T1에서 `tui-package-consumer` 누락 수정, T2에 `scripts/deploy.sh` 빌드 단계 추가, 검사 환경 고정과 `run-suites` 검사 방법 교체, O12 비교에서 `runtimeHash` 값 정규화 |
 | v3 | 2026-12-18 | contract | TA1 | export 집합 단언 수정을 TA1 범위에 추가, 브리지 자식 가드를 argv 해석보다 먼저 적용해 현재 동작 유지, AC-X3 fixture 해시에 `sha256:` 접두사 |
 | v4 | 2026-12-18 | contract | TA3 | O7 사전 측정에서 batch가 기준보다 느림(247.6 ms 대 188.7 ms). 사용자 결정으로 batch 항목을 MCP 서버 status worker 풀에서 실행(PJ19), 관련 테스트 3개와 사전 측정 검사 추가 |
+| v5 | 2026-12-18 | contract | TA8 | TA3·TA6 고정 소비자 목록에서 빠진 `mcp-management.test.mjs`(도구 개수)와 `tui-package-consumer.test.mjs`(조건부 shim `init`/`status`)를 TA8로 정리 |
