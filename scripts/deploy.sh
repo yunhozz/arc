@@ -1,5 +1,6 @@
 npm login &&
 npm version patch --no-git-tag-version &&
+node scripts/build.mjs &&
 node scripts/update-manifest.mjs &&
 npm run check:manifest &&
 VERSION=$(node -p "require('./package.json').version") &&

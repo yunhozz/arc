@@ -8,12 +8,16 @@ ARC는 Claude Code, Codex, Gemini CLI, Grok CLI에서 전문 역할 배정, 인�
 
 `npm install --global @yunhozz/arc`를 실행한 뒤 대화형 터미널에서 `arc`를 실행합니다. 한 번만 쓰려면 `npx --yes @yunhozz/arc`를 실행합니다.
 
+체크아웃에서는 `./install.command`를 실행합니다. `node_modules`가 없으면 `npm ci --ignore-scripts`로 의존성을 설치하며, 이때 네트워크가 필요합니다. 이어서 생성물을 확인하고 필요하면 다시 빌드한 뒤 ARC를 시작합니다.
+
 | 요구 사항 | 지원 |
 |---|---|
 | 도구 | Node.js 22+, npm, Git, 네트워크 접근 |
 | 시스템 | macOS 13+ 또는 glibc 2.28+ Linux, arm64 또는 x64 |
 
 ARC는 로컬 [MCP 서버](#arc-mcp)도 설치합니다. 플랫폼 홈 요구 사항과 MCP 파일은 [ARC가 설치하는 항목](docs/harness-operation-ko.md#arc가-설치하는-항목)을 참고하세요.
+
+개발할 때는 `npm ci --ignore-scripts`로 의존성을 설치하고 `node scripts/build.mjs`로 빌드한 뒤 `npm test`를 실행합니다. 단일 테스트 파일을 직접 실행할 때도 먼저 `node scripts/build.mjs`를 실행합니다.
 
 ## ARC 작동 방식
 

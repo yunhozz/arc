@@ -264,19 +264,19 @@ T3 (harness, Implementer) ──► T4 (O12·O7 기준선, baseline Tester) ─�
   - publish 잡은 `npm install --global npm@11` 단계와의 순서를 바꾸지 않고, 그 뒤에 두 단계를 넣습니다.
   - release 잡의 `git status` 검사(`:111-119`)는 바꾸지 않습니다.
 
-- [ ] **Step 1: 실패하는 테스트**: `tests/node/npm-publish-workflow.test.mjs`
+- [x] **Step 1: 실패하는 테스트**: `tests/node/npm-publish-workflow.test.mjs`
   - `test('each publish job installs and builds before manifest checks')`: rehearse, release, publish의 step `run` 목록에서 `npm ci --ignore-scripts`의 위치 < `node scripts/build.mjs`의 위치 < 첫 `update-manifest.mjs --check`의 위치임을 단언합니다.
   - `test('release rebuilds after the version bump')`: release에서 `npm version` < 두 번째 `node scripts/build.mjs` < `node scripts/update-manifest.mjs`(쓰기)임을 단언합니다. rehearse 블록에서도 같은 순서를 단언합니다.
   - `test('local deploy rebuilds after the version bump')`: `scripts/deploy.sh`에서 `npm version` < `node scripts/build.mjs` < `node scripts/update-manifest.mjs`임을 단언합니다.
   - 기존 `:116` 단계 순서 단언은 새 단계를 반영하도록 고칩니다.
-- [ ] **Step 2: 실패 확인**: `node --test tests/node/npm-publish-workflow.test.mjs`. FAIL이어야 합니다.
-- [ ] **Step 3: 구현**: `npm-publish.yml`, `install.command`, 문서를 고칩니다.
+- [x] **Step 2: 실패 확인**: `node --test tests/node/npm-publish-workflow.test.mjs`. FAIL이어야 합니다.
+- [x] **Step 3: 구현**: `npm-publish.yml`, `install.command`, 문서를 고칩니다.
   - 문서에는 "체크아웃에서는 `./install.command`가 `npm ci`(없을 때)와 빌드를 실행함(네트워크 필요)"을 적습니다.
   - "개발: `node scripts/build.mjs` → `npm test`. 단일 테스트 파일을 직접 실행할 때는 먼저 `node scripts/build.mjs`"(B7 문서)를 적습니다.
   - 유지보수 명령을 `node scripts/build.mjs`, `node scripts/build.mjs --check`로 바꿉니다.
-- [ ] **Step 4: 통과 확인**: `node --test tests/node/npm-publish-workflow.test.mjs tests/node/cli.test.mjs`. PASS여야 합니다. `cli.test.mjs`는 바꾸지 않은 채 통과해야 합니다.
-- [ ] **Step 5**: `node scripts/update-manifest.mjs`를 실행한 뒤 `npm run check:manifest`가 PASS여야 합니다.
-- [ ] **Step 6 (Orchestrator)**: 수락 뒤 T2 커밋. 이것이 (b) 단계 끝 커밋입니다.
+- [x] **Step 4: 통과 확인**: `node --test tests/node/npm-publish-workflow.test.mjs tests/node/cli.test.mjs`. PASS여야 합니다. `cli.test.mjs`는 바꾸지 않은 채 통과해야 합니다.
+- [x] **Step 5**: `node scripts/update-manifest.mjs`를 실행한 뒤 `npm run check:manifest`가 PASS여야 합니다.
+- [x] **Step 6 (Orchestrator)**: 수락 뒤 T2 커밋. 이것이 (b) 단계 끝 커밋입니다.
 
 **수락 기준**: AC-B4, AC-B5, AC-B6, AC-X1의 (b) 끝 부분, AC-X2
 

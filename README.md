@@ -8,12 +8,16 @@ ARC coordinates specialist assignments, handoffs, and verification in Claude Cod
 
 Run `npm install --global @yunhozz/arc`, then `arc` in an interactive terminal. For one-off use, run `npx --yes @yunhozz/arc`.
 
+From a checkout, run `./install.command`. If `node_modules` is missing, it installs dependencies with `npm ci --ignore-scripts`, which requires network access. It then checks generated files and rebuilds them if needed before starting ARC.
+
 | Requirements | Supported |
 |---|---|
 | Tools | Node.js 22+, npm, Git, and network access |
 | Systems | macOS 13+ or Linux with glibc 2.28+, on arm64 or x64 |
 
 ARC also installs a local [MCP server](#arc-mcp). See [what ARC installs](docs/harness-operation.md#what-arc-installs) for platform home requirements and MCP files.
+
+For development, install dependencies with `npm ci --ignore-scripts`, run `node scripts/build.mjs`, then run `npm test`. Run `node scripts/build.mjs` before running an individual test file directly.
 
 ## How ARC works
 

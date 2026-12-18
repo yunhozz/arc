@@ -113,7 +113,7 @@ test('rehearsal never pushes or publishes', () => {
     assert.ok(job(name).includes('BUMP: ${{ needs.plan.outputs.bump }}'));
     assert.ok(job(name).includes('VERSION: ${{ needs.plan.outputs.version }}'));
   }
-  ordered(rehearse, ["node-version: '24'", 'node scripts/update-manifest.mjs --check', 'if [ -n "$BUMP" ]', 'npm version "$BUMP" --no-git-tag-version --ignore-scripts', 'node scripts/update-manifest.mjs\n', 'npm run check:manifest', 'REHEARSE_VERSION=', 'npm run pack:release -- --out-dir "$RUNNER_TEMP/arc-release"', 'node scripts/verify-release.mjs --out-dir "$RUNNER_TEMP/arc-release" --name @yunhozz/arc --version "$REHEARSE_VERSION"']);
+  ordered(rehearse, ["node-version: '24'", 'run: npm ci --ignore-scripts', 'run: node scripts/build.mjs', 'node scripts/update-manifest.mjs --check', 'if [ -n "$BUMP" ]', 'npm version "$BUMP" --no-git-tag-version --ignore-scripts', 'node scripts/update-manifest.mjs\n', 'npm run check:manifest', 'REHEARSE_VERSION=', 'npm run pack:release -- --out-dir "$RUNNER_TEMP/arc-release"', 'node scripts/verify-release.mjs --out-dir "$RUNNER_TEMP/arc-release" --name @yunhozz/arc --version "$REHEARSE_VERSION"']);
   assert.match(rehearse, /REHEARSE_VERSION="\$\{VERSION:-\$\(node -p 'require\("\.\/package.json"\).version'\)\}"/);
   assert.ok(rehearse.includes('[ "$(node -p \'require("./package.json").version\')" = "$REHEARSE_VERSION" ]'));
 });
@@ -121,13 +121,42 @@ test('rehearsal never pushes or publishes', () => {
 test('release order and push without tags', () => {
   const release = job('release');
   assert.ok(release.includes('ref: ${{ github.sha }}'));
-  ordered(release, ['fetch-depth: 0', "node-version: '24'", 'git ls-remote origin refs/heads/master', 'node scripts/update-manifest.mjs --check', 'npm version "$BUMP" --no-git-tag-version --ignore-scripts', 'node scripts/update-manifest.mjs\n', 'npm run check:manifest', 'git status --porcelain', 'git ls-remote --exit-code --tags origin "refs/tags/v$VERSION"', 'git add package.json package-lock.json MANIFEST.sha256', 'commit -m "v$VERSION"', 'git push origin HEAD:refs/heads/master\n', 'sha=$(git rev-parse HEAD)']);
-  assert.doesNotMatch(release, /--force|(?:^|\s)-f(?:\s|$)|npm ci|npm install/);
+  ordered(release, ['fetch-depth: 0', "node-version: '24'", 'run: npm ci --ignore-scripts', 'run: node scripts/build.mjs', 'git ls-remote origin refs/heads/master', 'node scripts/update-manifest.mjs --check', 'npm version "$BUMP" --no-git-tag-version --ignore-scripts', 'node scripts/update-manifest.mjs\n', 'npm run check:manifest', 'git status --porcelain', 'git ls-remote --exit-code --tags origin "refs/tags/v$VERSION"', 'git add package.json package-lock.json MANIFEST.sha256', 'commit -m "v$VERSION"', 'git push origin HEAD:refs/heads/master\n', 'sha=$(git rev-parse HEAD)']);
+  assert.doesNotMatch(release, /--force|(?:^|\s)-f(?:\s|$)/);
+  const installs = runBlocks(release).filter(block => /\bnpm\s+(?:ci|install)\b/.test(block));
+  assert.deepEqual(installs, ['npm ci --ignore-scripts']);
   assert.doesNotMatch(release, /git tag\b|git push[^\n]*refs\/tags/);
   assert.ok(release.includes("user.name='github-actions[bot]'"));
   assert.ok(release.includes("user.email='41898282+github-actions[bot]@users.noreply.github.com'"));
   assert.ok(release.includes('sha: ${{ steps.release.outputs.sha }}'));
   assert.ok(release.includes('echo "sha=$sha" >> "$GITHUB_OUTPUT"'));
+});
+
+test('each publish job installs and builds before manifest checks', () => {
+  for (const name of ['rehearse', 'release', 'publish']) {
+    const blocks = runBlocks(job(name));
+    const install = blocks.indexOf('npm ci --ignore-scripts');
+    const build = blocks.indexOf('node scripts/build.mjs');
+    const check = blocks.findIndex(block => block.includes('node scripts/update-manifest.mjs --check'));
+    assert.ok(install >= 0 && install < build && build < check, name);
+  }
+});
+
+test('release rebuilds after the version bump', () => {
+  const release = runBlocks(job('release'));
+  const bump = release.indexOf('npm version "$BUMP" --no-git-tag-version --ignore-scripts');
+  const rebuild = release.lastIndexOf('node scripts/build.mjs');
+  const update = release.indexOf('node scripts/update-manifest.mjs');
+  assert.ok(bump >= 0 && bump < rebuild && rebuild < update);
+
+  const rehearse = runBlocks(job('rehearse')).find(block => block.includes('if [ -n "$BUMP" ]; then'));
+  assert.ok(rehearse);
+  ordered(rehearse, ['if [ -n "$BUMP" ]; then', 'npm version "$BUMP"', 'node scripts/build.mjs', 'node scripts/update-manifest.mjs', '\n          fi']);
+});
+
+test('local deploy rebuilds after the version bump', () => {
+  const deploy = fs.readFileSync('scripts/deploy.sh', 'utf8');
+  ordered(deploy, ['npm version ', 'node scripts/build.mjs &&', 'node scripts/update-manifest.mjs &&']);
 });
 
 test('release rejects master drift, unexpected changes, version drift and existing tags', () => {
@@ -160,7 +189,7 @@ test('publication skips all later steps when the version is already published', 
 
 test('publication consumes only the reverified tarball', () => {
   const publish = job('publish');
-  ordered(publish, ["node-version: '24'", 'npm install --global npm@11', 'release-plan.mjs published', 'node scripts/update-manifest.mjs --check', 'npm run pack:release -- --out-dir "$RUNNER_TEMP/arc-release"', 'node scripts/verify-release.mjs --out-dir "$RUNNER_TEMP/arc-release" --name @yunhozz/arc --version "$VERSION"', 'npm publish "$RUNNER_TEMP/arc-release/arc-release.tgz" --access public --provenance --registry https://registry.npmjs.org/']);
+  ordered(publish, ["node-version: '24'", 'npm install --global npm@11', 'run: npm ci --ignore-scripts', 'run: node scripts/build.mjs', 'release-plan.mjs published', 'node scripts/update-manifest.mjs --check', 'npm run pack:release -- --out-dir "$RUNNER_TEMP/arc-release"', 'node scripts/verify-release.mjs --out-dir "$RUNNER_TEMP/arc-release" --name @yunhozz/arc --version "$VERSION"', 'npm publish "$RUNNER_TEMP/arc-release/arc-release.tgz" --access public --provenance --registry https://registry.npmjs.org/']);
   assert.equal((workflow.match(/npm publish/g) ?? []).length, 1);
   assert.doesNotMatch(workflow, /continue-on-error|always\(\)|registry-url|npm publish --access/);
 });

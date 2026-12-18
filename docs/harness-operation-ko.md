@@ -559,7 +559,7 @@ Codex 호스트에서는 Orchestrator가 `start-host-service`를 포함한 런�
 | 유지보수 | 효과와 경계 |
 |---|---|
 | 재설치 | 패키지 파일을 새로 고치고 관리 프로필을 교체합니다. 유효한 모델 설정과 생략된 한도는 유지됩니다. 변경 사항을 불러오려면 새 세션을 여세요. |
-| 패키지 참조와 런타임 | 공유 소스와 플랫폼 소스가 패키지 참조와 생성된 런타임으로 합쳐집니다. 게시된 postinstall은 정보 표시용입니다. |
+| 패키지 참조와 런타임 | 공유 소스와 플랫폼 소스가 패키지 참조와 생성된 런타임으로 합쳐집니다. `node scripts/build.mjs`로 생성물을 빌드하고 `node scripts/build.mjs --check`로 확인합니다. 게시된 postinstall은 정보 표시용입니다. |
 | 명시적 upstream 새로 고침 | 체크아웃에서 Updater를 실행해 매핑된 참조와 manifest를 함께 새로 고칩니다. 게시 오류는 롤백을 일으키며 잔여 경로를 보고할 수 있습니다. 게시 후 정리에 실패하면 게시된 파일은 그대로 남습니다. 설치와 업그레이드는 패키지 참조를 사용합니다. |
 | Manifest | `MANIFEST.sha256`을 업데이트하고 확인합니다. 모델 설정과 루트 README는 제외됩니다. |
 | 정리 | 설치는 유효한 레거시 completion 블록을 제거합니다. Status는 셸 파일을 건드리지 않습니다. 잔여물은 에이전트 Git 복구와 별개로 확인하세요. |
@@ -571,4 +571,4 @@ Codex 호스트에서는 Orchestrator가 `start-host-service`를 포함한 런�
 | 프로필과 모델 | [Claude](../claude/agents), [Codex](../codex/agents), [Gemini](../gemini/agents), [Grok](../grok/agents), [모델 설정](../README-ko.md#모델과-언어) |
 | CLI와 관리 | [Root](../lib/cli/root.mjs), [TUI](../lib/tui/app.mjs), [operations](../lib/management/operations.mjs), [watch](../lib/watch/index.mjs) |
 | 설치와 라우팅 | [Targets](../lib/installer/targets.mjs), [plans](../lib/installer/plan.mjs), [settings](../lib/installer/runtime-config.mjs), [install](../lib/installer/install.mjs), [remove](../lib/installer/uninstall.mjs), [transactions](../lib/installer/transaction.mjs), [bridge gates](../lib/runtime/role-dispatch-policy.mjs) |
-| 유지보수 확인 | [Updater](../scripts/update-superpowers.sh), [manifest](../scripts/update-manifest.mjs), [runtime copies](../scripts/update-runtime-assets.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |
+| 유지보수 확인 | [Updater](../scripts/update-superpowers.sh), [manifest](../scripts/update-manifest.mjs), [생성물 빌드와 확인](../scripts/build.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |

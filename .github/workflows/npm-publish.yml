@@ -57,12 +57,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Build generated outputs
+        run: node scripts/build.mjs
       - name: Check source manifest
         run: node scripts/update-manifest.mjs --check
       - name: Rehearse version bump
         run: |
           if [ -n "$BUMP" ]; then
             npm version "$BUMP" --no-git-tag-version --ignore-scripts
+            node scripts/build.mjs
             node scripts/update-manifest.mjs
             npm run check:manifest
           fi
@@ -93,6 +98,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Build generated outputs
+        run: node scripts/build.mjs
       - name: Check master tip
         run: |
           remote_sha=$(git ls-remote origin refs/heads/master | cut -f1)
@@ -104,6 +113,8 @@ jobs:
         run: node scripts/update-manifest.mjs --check
       - name: Bump version
         run: npm version "$BUMP" --no-git-tag-version --ignore-scripts
+      - name: Rebuild generated outputs
+        run: node scripts/build.mjs
       - name: Update manifest
         run: node scripts/update-manifest.mjs
       - name: Check updated manifest
@@ -158,6 +169,10 @@ jobs:
           node-version: '24'
       - name: Install publication npm
         run: npm install --global npm@11
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Build generated outputs
+        run: node scripts/build.mjs
       - name: Recheck published version
         id: published
         run: node .github/scripts/release-plan.mjs published
