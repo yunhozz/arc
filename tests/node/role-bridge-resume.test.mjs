@@ -150,11 +150,11 @@ const planGateFixture = {kind: 'plan', depth: 'Architectural', approvalRef: 'spe
   {kind: 'spec', path: 'docs/s.md', approvedSha256: 'sha256:' + '1'.repeat(64), pendingSha256: null, status: 'ok'},
   {kind: 'plan', path: 'docs/p.md', approvedSha256: 'sha256:' + '1'.repeat(64), pendingSha256: null, status: 'ok'},
 ]};
-const seedWorkflowLease = (f, {dispatchId, role, gate = null, state = 'completed', createdAt, updatedAt, workflowId = 'wf-1'}) => createLease(f.claudeHome, {
+const seedWorkflowLease = (f, {dispatchId, role, gate = null, state = 'completed', createdAt, updatedAt, workflowId = 'wf-1', nativeAgentId = 'agent-x'}) => createLease(f.claudeHome, {
   version: 4, targetPlatform: 'claude', dispatchId, workflowId, taskId: dispatchId, requestId: `seed-${dispatchId}`, role, route: 'native',
   hostPlatform: 'claude', executionEnvironment: 'claude-cli', revision: f.revision, profileHash: null, argsDigest: null, state,
   supervisor: null, child: null, sessionId: null, timeoutMinutes: 30, claims: null, reasons: [], allowedPaths: [], resultPath: null,
-  segment: 0, nativeAgentId: 'agent-x', createdAt, updatedAt, toolAccess: null, gate,
+  segment: 0, nativeAgentId, createdAt, updatedAt, toolAccess: null, gate,
 });
 
 async function completedPlanTester(t, extraAssignment = {mode: 'final', finalScope: 'initial'}) {
@@ -200,6 +200,21 @@ test('resume AC10 final tester in a correction loop holds final_review_loop_acti
   await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', createdAt: soon(30000), updatedAt: soon(40000)});
   await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(50000), updatedAt: soon(60000)});
   await assertHeldUnchanged(f, dispatchId, ['final_review_loop_active'], ` Reviewer reviewer started after final Tester ${dispatchId}.`);
+});
+
+// Resuming would move the Tester completion past the reservation, so the Reviewer could no longer open a correction loop.
+test('resume final tester with a reserved reviewer holds final_review_reserved', async t => {
+  const {f, dispatchId} = await completedPlanTester(t);
+  await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', state: 'reserved', nativeAgentId: null, createdAt: soon(30000), updatedAt: soon(30000)});
+  await assertHeldUnchanged(f, dispatchId, ['final_review_reserved'], ' Reserved Reviewer: reviewer.');
+});
+
+test('resume final tester ignores cancelled and other workflow reviewer reservations', async t => {
+  const {f, dispatchId} = await completedPlanTester(t);
+  const reviewer = {role: 'arc_reviewer', nativeAgentId: null, createdAt: soon(30000), updatedAt: soon(30000)};
+  await seedWorkflowLease(f, {...reviewer, dispatchId: 'cancelled-reviewer', state: 'cancelled'});
+  await seedWorkflowLease(f, {...reviewer, dispatchId: 'other-reviewer', state: 'reserved', workflowId: 'wf-other'});
+  assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
 });
 
 test('resume ignores other workflow implementer', async t => {

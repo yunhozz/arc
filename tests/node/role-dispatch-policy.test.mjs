@@ -36,7 +36,11 @@ test('final gate release conditions', async t => {
     assert.equal(reason('final_review_loop_active').releaseCondition,
       'The final Reviewer correction loop of this plan workflow has begun. Route final Reviewer findings through Implementer → Reviewer recheck without a mode: final Tester; do not prepare or resume a mode: final Tester in this workflow.');
     assert.deepEqual(Object.keys(RELEASE_CONDITIONS).filter(code => code.startsWith('final_')),
-      ['final_tester_required', 'final_review_dispatch_active', 'final_review_loop_active', 'final_scope_mismatch']);
+      ['final_tester_required', 'final_review_dispatch_active', 'final_review_loop_active', 'final_review_reserved', 'final_scope_mismatch']);
+  });
+  await t.test('final_review_reserved', () => {
+    assert.equal(reason('final_review_reserved').releaseCondition,
+      'A Reviewer of this workflow is reserved but not started. Cancel that reservation (observe cancelled for a native route, cancel for a bridge route), resume the mode: final Tester, and prepare the Reviewer again after the Tester completes.');
   });
   await t.test('final_scope_mismatch', () => {
     assert.equal(reason('final_scope_mismatch').releaseCondition,

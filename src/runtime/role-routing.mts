@@ -449,6 +449,11 @@ export function finalTesterResumeHolds({leases, workflowId, lease}:{leases:Lease
  if (lastImplementerTime !== null && lastImplementerTime > Date.parse(lease.createdAt)) {
   return [{code: 'final_scope_mismatch', detail: 'An Implementer finished after this final Tester was created.'}];
  }
+ // Resuming moves this Tester's completion past the reservation, so that Reviewer could never open a correction loop.
+ const reservedReviewers = workflowLeases.filter(item => item.role === 'arc_reviewer' && item.state === 'reserved' && !hasStarted(item));
+ if (reservedReviewers.length) {
+  return [{code: 'final_review_reserved', detail: `Reserved Reviewer: ${reservedReviewers.map(item => item.dispatchId).join(', ')}.`}];
+ }
  return [];
 }
 
