@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {Worker} from 'node:worker_threads';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
@@ -26,6 +27,7 @@ import {
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 import {withPath} from './fixtures/ps-stub.mjs';
 import {createRoutingFixture} from './role-fixtures.mjs';
+import {initInput} from '../harness/mcp-response-capture.mjs';
 
 const toolNames = [
   'arc_init', 'arc_record', 'arc_status', 'arc_reconcile', 'arc_prepare', 'arc_result',
@@ -183,6 +185,94 @@ async function mcpRequest(server, token, method, params) {
   return JSON.parse(response.headers.get('content-type').startsWith('text/event-stream')
     ? text.split('\n').find(line => line.startsWith('data: ')).slice(6) : text);
 }
+
+test('arc_status_batch returns per-item status equal to arc_status', async t => {
+  const {cwd, env, handler} = await fixture(t);
+  const items = [{workflow: 'w1'}, {workflow: 'w2'}];
+  for (const {workflow} of items) {
+    const init = await direct({command: 'init', cwd, workflowId: workflow, input: initInput}, {env});
+    assert.equal(init.exitCode, 0, JSON.stringify(init));
+  }
+  for (const view of ['summary', 'full']) {
+    const actual = body(await handler('arc_status_batch', {platform: 'claude', cwd, items, view}));
+    const expected = await Promise.all(items.map(async ({workflow}) => ({
+      workflow, cwd, ...body(await handler('arc_status', {platform: 'claude', cwd, workflow, view})),
+    })));
+    assert.deepEqual(actual, {exitCode: 0, result: {view, items: expected}});
+  }
+});
+
+test('arc_status_batch rejects 0, 21 and duplicate items', async t => {
+  const {server, token} = await startGuideServer(t, () => ({
+    executeWorkflowRequest() { assert.fail('Invalid batch reached the runtime'); },
+  }));
+  const {platform, cwd, workflow} = params;
+  for (const items of [[], Array.from({length: 21}, (_, i) => ({workflow: 'w' + i})),
+    [{workflow}, {workflow, cwd}], [{workflow, extra: true}], [{workflow: 1}], [{workflow, cwd: 1}]]) {
+    const {result} = await mcpRequest(server, token, 'tools/call', {
+      name: 'arc_status_batch', arguments: {platform, cwd, items},
+    });
+    assert.equal(result.isError, false);
+    const response = body(result);
+    assert.equal(response.exitCode, 2);
+    assert.equal(response.result.reasonCode, 'invalid_request');
+    assert.ok(response.result.invalidFields[0].field.startsWith('items'));
+  }
+});
+
+test('one failing item does not affect others', async () => {
+  const handler = stubHandler({loadRuntime: () => ({
+    executeWorkflowRequest({workflowId}) {
+      if (workflowId === 'broken') throw Error('Runtime failed');
+      return {exitCode: 0, result: {state: {}}};
+    },
+  })});
+  const {platform, cwd} = params;
+  const response = await handler('arc_status_batch', {platform, cwd, items: [{workflow: 'broken'}, {workflow: 'w1'}]});
+  assert.equal(response.isError, false);
+  assert.deepEqual(body(response), {exitCode: 0, result: {view: 'summary', items: [
+    {workflow: 'broken', cwd, serverError: {code: 'runtime_threw', message: 'The ARC runtime threw an exception.'}},
+    {workflow: 'w1', cwd, exitCode: 0, result: {state: {}, view: 'summary', omitted: []}},
+  ]}});
+});
+
+test('batch applies server checks once', async () => {
+  let configReads = 0;
+  let coreReads = 0;
+  let loads = 0;
+  let calls = 0;
+  let enabled = false;
+  const handler = stubHandler({
+    readConfig: () => { configReads++; return {...config, enabled}; },
+    readCore: () => { coreReads++; return readyCore(); },
+    loadRuntime: () => {
+      loads++;
+      return {executeWorkflowRequest() { calls++; return {exitCode: 0, result: {state: {}}}; }};
+    },
+  });
+  const {platform, cwd} = params;
+  const batch = {platform, cwd, items: [{workflow: 'w1'}, {workflow: 'w2'}]};
+  const response = await handler('arc_status_batch', batch);
+  assert.equal(body(response).serverError.code, 'server_disabled');
+  assert.deepEqual([configReads, coreReads, loads, calls], [1, 0, 0, 0]);
+  enabled = true;
+  assert.equal(body(await handler('arc_status_batch', batch)).exitCode, 0);
+  assert.deepEqual([configReads, coreReads, loads, calls], [2, 1, 1, 2]);
+});
+
+test('items[].cwd overrides the top-level cwd', async () => {
+  const handler = stubHandler({loadRuntime: () => ({
+    executeWorkflowRequest({cwd}) { return {exitCode: 0, result: {cwd}}; },
+  })});
+  const {platform, cwd, workflow} = params;
+  const response = await handler('arc_status_batch', {
+    platform, cwd, view: 'full', items: [{workflow}, {workflow, cwd: '/other'}],
+  });
+  assert.deepEqual(body(response), {exitCode: 0, result: {view: 'full', items: [
+    {workflow, cwd, exitCode: 0, result: {cwd}},
+    {workflow, cwd: '/other', exitCode: 0, result: {cwd: '/other'}},
+  ]}});
+});
 
 test('MCP advertises the status view and rejects view on other tools', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-status-'));
@@ -531,13 +621,13 @@ test('result is JSON-normalized before summarizing', async () => {
 const sha = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 
 // A small valid core: every cooperative module present, hashes computed with the installer's rules.
-function writeSyntheticCore(userHome, {version = '0.8.0', salt = 'a', mutate = () => {}} = {}) {
+function writeSyntheticCore(userHome, {version = '0.8.0', salt = 'a', command, mutate = () => {}} = {}) {
   const root = runtimeCoreRoot(userHome);
   rmSync(root, {recursive: true, force: true});
   const files = new Map();
   for (const name of COOPERATIVE_RUNTIME_MODULES) {
     files.set(name, name === 'command.mjs'
-      ? `// ${salt}\nexport function executeWorkflowRequest(request, {env}) { return {exitCode: 0, result: {request, env}}; }\n`
+      ? command ?? `// ${salt}\nexport function executeWorkflowRequest(request, {env}) { return {exitCode: 0, result: {request, env}}; }\n`
       : `export const salt = ${JSON.stringify(salt)};\n`);
   }
   files.set('role-policy.json', '{}\n');
@@ -563,6 +653,82 @@ async function tempUserHome(t) {
   t.after(() => fs.rm(userHome, {recursive: true, force: true}));
   return userHome;
 }
+
+function trackStatusWorkers(t) {
+  const workers = new Set();
+  const postMessage = Worker.prototype.postMessage;
+  t.mock.method(Worker.prototype, 'postMessage', function (message) {
+    if (message?.request?.command === 'status') workers.add(this);
+    return postMessage.call(this, message);
+  });
+  return workers;
+}
+
+async function startStatusServer(t, userHome, runtimeConfig) {
+  const token = createToken();
+  const server = await startArcMcpServer({userHome, token, config: {...runtimeConfig, port: 0}});
+  t.after(() => server.close());
+  const call = async (name, args) => body((await mcpRequest(server, token, 'tools/call', {
+    name, arguments: args,
+  })).result);
+  return {server, call};
+}
+
+test('batch runs items in status workers against the installed core', async t => {
+  const {cwd, env, userHome, home} = await fixture(t);
+  const workers = trackStatusWorkers(t);
+  const {call} = await startStatusServer(t, userHome, coreConfig(userHome, home, env));
+  for (const workflow of ['w1', 'w2']) {
+    const initialized = await direct({command: 'init', cwd, workflowId: workflow, input: initInput}, {env});
+    assert.equal(initialized.exitCode, 0, JSON.stringify(initialized));
+  }
+  const input = {platform: 'claude', cwd, view: 'full'};
+  const items = [{workflow: 'w1'}, {workflow: 'w2'}];
+  const batch = await call('arc_status_batch', {...input, items});
+  const expected = [];
+  for (const {workflow} of items) {
+    expected.push({workflow, cwd, ...await call('arc_status', {...input, workflow})});
+  }
+  assert.deepEqual(batch, {exitCode: 0, result: {view: 'full', items: expected}});
+  assert.equal(workers.size, Math.min(2, os.availableParallelism()));
+});
+
+test('a crashed status worker fails only its item and is replaced', async t => {
+  const userHome = await tempUserHome(t);
+  writeSyntheticCore(userHome, {command: `
+    import {isMainThread} from 'node:worker_threads';
+    export function executeWorkflowRequest({workflowId}) {
+      if (!isMainThread && workflowId === 'broken') process.exit(17);
+      return {exitCode: 0, result: {workflowId}};
+    }
+  `});
+  const workers = trackStatusWorkers(t);
+  const {call} = await startStatusServer(t, userHome, config);
+  const batch = items => call('arc_status_batch', {platform: params.platform, cwd: params.cwd,
+    items: items.map(workflow => ({workflow}))});
+  const first = await batch(['broken', 'healthy']);
+  assert.equal(first.result.items[0].serverError?.code, 'runtime_threw');
+  assert.deepEqual(first.result.items[1].result, {workflowId: 'healthy'});
+  const crashed = [...workers].find(worker => worker.threadId === -1);
+  assert.ok(crashed);
+  const workflows = Array.from({length: Math.min(4, os.availableParallelism())}, (_, i) => `w${i}`);
+  const next = await batch(workflows);
+  assert.deepEqual(next.result.items.map(item => item.result?.workflowId), workflows);
+  assert.equal(workers.size, workflows.length + 1);
+});
+
+test('server close terminates status workers', async t => {
+  const userHome = await tempUserHome(t);
+  writeSyntheticCore(userHome);
+  const workers = trackStatusWorkers(t);
+  const {server, call} = await startStatusServer(t, userHome, config);
+  const items = Array.from({length: Math.min(4, os.availableParallelism())}, (_, i) => ({workflow: `w${i}`}));
+  const batch = await call('arc_status_batch', {platform: params.platform, cwd: params.cwd, items});
+  assert.equal(batch.exitCode, 0);
+  assert.equal(workers.size, items.length);
+  await server.close();
+  assert.ok([...workers].every(worker => worker.threadId === -1));
+});
 
 test('runtime loader imports core command.mjs and requires executeWorkflowRequest', async t => {
   const userHome = await tempUserHome(t);

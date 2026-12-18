@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {performance} from 'node:perf_hooks';
+import {isDeepStrictEqual} from 'node:util';
+import {pathToFileURL} from 'node:url';
 import {createRepo, initInput, loadHandler, noteInput, runHarness} from './mcp-response-capture.mjs';
 
 const workflows = ['perf-1', 'perf-2', 'perf-3', 'perf-4'];
@@ -76,6 +78,84 @@ async function measureCli(root, cwd) {
   };
 }
 
+async function measureBatch(root, work, cwd, count, runs) {
+  const fromRoot = relative => import(pathToFileURL(path.join(root, relative)));
+  const [
+    {startArcMcpServer}, {createToken, writeMcpConfig, writeToken}, {buildRuntimeCorePlan, publishRuntimeCore},
+    {verifyPayload}, {openRoot}, {loadNative},
+  ] = await Promise.all([
+    fromRoot('lib/mcp/server.mjs'), fromRoot('lib/mcp/config.mjs'), fromRoot('lib/installer/runtime-core.mjs'),
+    fromRoot('lib/installer/manifest.mjs'), fromRoot('lib/safe-fs/index.mjs'), fromRoot('lib/safe-fs/native.mjs'),
+  ]);
+  const native = loadNative({root, artifactDirectory: 'build/native'});
+  const safeFs = {openRoot: target => openRoot(target, {native})};
+  const userHome = path.join(work, 'home');
+  const payload = verifyPayload({packageRoot: root, safeFs});
+  const corePlan = buildRuntimeCorePlan({payload, userHome, safeFs});
+  const published = await publishRuntimeCore(corePlan, {safeFs, leaseHomes: []});
+  if (published.status !== 'published') throw Error(`Unable to publish benchmark core: ${published.status}`);
+
+  const token = createToken();
+  const config = {
+    schema: 1, enabled: true, port: 0, packageRoot: root, packageVersion: corePlan.manifest.packageVersion,
+    homes: {claude: path.join(userHome, '.claude')}, env: {HOME: userHome, TMPDIR: path.join(work, 'tmp')},
+  };
+  writeMcpConfig(userHome, config);
+  writeToken(userHome, token);
+  const server = await startArcMcpServer({userHome, config, token});
+  try {
+    const headers = {
+      Authorization: 'Bearer ' + token, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json',
+    };
+    const endpoint = `http://127.0.0.1:${server.port}/mcp`;
+    let id = 0;
+    async function request(method, params, notification = false) {
+      const response = await fetch(endpoint, {
+        method: 'POST', headers, signal: AbortSignal.timeout(30_000),
+        body: JSON.stringify({jsonrpc: '2.0', ...(notification ? {} : {id: ++id}), method, params}),
+      });
+      const text = await response.text();
+      if (!response.ok) throw Error(`${method} HTTP ${response.status}: ${text}`);
+      if (notification) return;
+      const message = response.headers.get('content-type')?.startsWith('text/event-stream')
+        ? text.split('\n').find(line => line.startsWith('data: '))?.slice(6) : text;
+      const decoded = JSON.parse(message);
+      if (decoded.error) throw Error(`${method}: ${decoded.error.message}`);
+      return {result: decoded.result, sessionId: response.headers.get('mcp-session-id')};
+    }
+    const {result: initialized, sessionId} = await request('initialize', {
+      protocolVersion: '2025-03-26', capabilities: {}, clientInfo: {name: 'arc-status-batch-perf', version: '1.0.0'},
+    });
+    headers['MCP-Protocol-Version'] = initialized.protocolVersion;
+    if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+    await request('notifications/initialized', undefined, true);
+    const params = {name: 'arc_status_batch', arguments: {
+      platform: 'claude', cwd, items: workflows.map(workflow => ({workflow})), view: 'summary',
+    }};
+    for (let n = 0; n < count; n++) {
+      const start = performance.now();
+      const {result} = await request('tools/call', params);
+      const ms = performance.now() - start;
+      const text = result.content?.[0]?.text;
+      if (result.isError || typeof text !== 'string') throw Error(`Batch tool failed: ${text ?? 'no output'}`);
+      const batch = JSON.parse(text);
+      if (batch.exitCode !== 0 || batch.result?.view !== 'summary' || batch.result.items?.length !== workflows.length ||
+          !batch.result.items.every((item, index) => item.workflow === workflows[index] && item.exitCode === 0)) {
+        throw Error('Batch did not return a successful summary for each workflow');
+      }
+      runs.push({ms, bytes: Buffer.byteLength(text)});
+    }
+  } finally {
+    await server.close();
+  }
+}
+
+async function compare([baseFile, batchFile]) {
+  const [base, batch] = await Promise.all([baseFile, batchFile].map(async file => JSON.parse(await fs.readFile(file, 'utf8'))));
+  if (!isDeepStrictEqual(base.machine, batch.machine)) return 3;
+  return batch.medianMs <= base.medianMs && batch.medianBytes <= base.medianBytes ? 0 : 1;
+}
+
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
@@ -88,7 +168,11 @@ async function measure({root, work, mode, runs: count, out}) {
   if (!stateBytes) return 3;
 
   const runs = [];
-  for (let n = 0; n < Number(count); n++) runs.push(await measureCli(root, cwd));
+  if (mode === 'batch') {
+    await measureBatch(root, work, cwd, Number(count), runs);
+  } else {
+    for (let n = 0; n < Number(count); n++) runs.push(await measureCli(root, cwd));
+  }
 
   const cpus = os.cpus();
   const machine = {cpuModel: cpus[0]?.model ?? null, cpus: cpus.length, totalmem: os.totalmem(), node: process.version};
@@ -103,14 +187,19 @@ async function measure({root, work, mode, runs: count, out}) {
 }
 
 try {
-  process.exitCode = await runHarness(import.meta.url, {
-    mode: {type: 'string'}, runs: {type: 'string'},
-  }, measure, ({mode, runs}) => {
-    if (mode !== 'cli') throw Error('Expected --mode cli');
-    if (!/^\d+$/.test(runs ?? '') || !Number.isSafeInteger(Number(runs)) || Number(runs) < 1) {
-      throw Error('--runs must be a positive integer');
-    }
-  });
+  if (process.argv[2] === '--compare') {
+    if (process.argv.length !== 5) throw Error('Expected --compare <base.json> <batch.json>');
+    process.exitCode = await compare(process.argv.slice(3));
+  } else {
+    process.exitCode = await runHarness(import.meta.url, {
+      mode: {type: 'string'}, runs: {type: 'string'},
+    }, measure, ({mode, runs}) => {
+      if (mode !== 'cli' && mode !== 'batch') throw Error('Expected --mode cli or batch');
+      if (!/^\d+$/.test(runs ?? '') || !Number.isSafeInteger(Number(runs)) || Number(runs) < 1) {
+        throw Error('--runs must be a positive integer');
+      }
+    });
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

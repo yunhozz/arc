@@ -13,7 +13,10 @@ import {createManagementHandler, createManagementLoader, MANAGEMENT_TOOLS} from 
 import type {ManagementApi} from './management.mjs';
 import {PLATFORMS, mcpPaths, pickEnv, readMcpConfig, readToken} from './config.mjs';
 import type {McpConfig} from './config.mjs';
-import {TOOLS, createRuntimeLoader, createToolHandler, guideSchema, toolGuideSchema, toolInputSchema} from './tools.mjs';
+import {
+  INPUT_GUIDES, STATUS_BATCH_TOOL, TOOLS, createToolHandler,
+  guideSchema, statusBatchInputSchema, toolGuideSchema, toolInputSchema,
+} from './tools.mjs';
 import type {ToolParams} from './tools.mjs';
 
 const HOST = '127.0.0.1';
@@ -158,7 +161,7 @@ async function startHttp(server: FastMCP, port: number, gate: (port: number, del
 }
 
 export async function startArcMcpServer({
-  userHome, config, token, loadRuntime = createRuntimeLoader({userHome}), readCore, loadManagement = createManagementLoader(),
+  userHome, config, token, loadRuntime, readCore, loadManagement = createManagementLoader(),
   now = Date.now,
   logFile = mcpPaths(userHome).logFile,
 }: ServerOptions) {
@@ -184,7 +187,7 @@ export async function startArcMcpServer({
   let boundPort = port;
   let authDenials = 0;
   const handleManagement = createManagementHandler({
-    readConfig, userHome, loadManagement, loadedRuntimeHash: () => loadRuntime.loadedRuntimeHash?.() ?? null,
+    readConfig, userHome, loadManagement, loadedRuntimeHash: handleTool.loadedRuntimeHash,
     serverState: () => {
       const {config: currentConfig} = readMcpConfig(userHome);
       return {
@@ -195,10 +198,19 @@ export async function startArcMcpServer({
       };
     },
   });
+  const batchSchema = statusBatchInputSchema();
+  const batchGuide = {...batchSchema, properties: {
+    ...batchSchema.properties,
+    items: {
+      ...batchSchema.properties.items, minItems: 1, maxItems: 20, items: INPUT_GUIDES.arc_status_batch,
+      description: 'Each workflow and cwd pair must be unique.',
+    },
+  }};
   const registered = [
     ...TOOLS.map(tool => ({
       name: tool.name, description: tool.description, schema: toolInputSchema(tool), guide: toolGuideSchema(tool), handle: handleTool,
     })),
+    {...STATUS_BATCH_TOOL, schema: batchSchema, guide: batchGuide, handle: handleTool},
     ...MANAGEMENT_TOOLS.map(tool => ({
       name: tool.name, description: tool.description, schema: tool.inputSchema,
       guide: guideSchema(tool.inputSchema, tool.inputGuide), handle: handleManagement,
@@ -270,7 +282,7 @@ export async function startArcMcpServer({
   return {
     port: boundPort,
     close() {
-      closing ??= server.stop().then(() => log('stopped'));
+      closing ??= Promise.all([server.stop(), handleTool.close()]).then(() => log('stopped'));
       return closing;
     },
   };

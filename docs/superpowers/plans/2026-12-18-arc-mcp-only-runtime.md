@@ -594,7 +594,15 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
     - `items`가 배열이 아니거나 길이가 1–20이 아님 → `items invalid_value '1-20 items'`
     - 항목이 객체가 아니거나, `workflow`가 문자열이 아니거나, `cwd`가 있는데 문자열이 아니거나, 다른 키가 있음 → `items[i]…`
     - `(workflow, cwd ?? params.cwd)` 중복 → `items[i] invalid_value 'unique workflow and cwd'`
-  - 실행은 `Promise.all(items.map(...))`입니다. 각 항목은 `runRuntime(runtime, {command:'status', cwd: item.cwd ?? params.cwd, workflowId: item.workflow}, {...config.env})`이고, view가 `full`이 아니면 `summarizeStatus`를 적용합니다.
+  - 실행은 `Promise.all(items.map(...))`입니다. 각 항목의 요청은 `{command:'status', cwd: item.cwd ?? params.cwd, workflowId: item.workflow}`이고 env는 `{...config.env}`입니다. view가 `full`이 아니면 `summarizeStatus`를 적용합니다.
+  - 항목은 status worker 풀에서 실행합니다(PJ19). 코어의 status는 `spawnSync` git 호출과 상태 전체 정규식 검사로 이벤트 루프를 막기 때문에, 한 스레드에서는 `Promise.all`로도 겹쳐 돌지 않습니다(O7 사전 측정: 항목당 약 62 ms, 4개 247.6 ms).
+    - 풀은 `src/mcp/tools.mts` 안에 둡니다. 새 파일을 만들지 않습니다. worker는 `new Worker(<code>, {eval: true})`로 만들고, 코어 `runtimeCorePaths(userHome).command`를 동적 import해 `executeWorkflowRequest(request, {env})`를 호출한 뒤 응답을 돌려줍니다.
+    - 크기는 `min(4, os.availableParallelism())`이고, 첫 batch 호출에서 만들어 서버가 살아 있는 동안 재사용합니다. worker는 `unref()`해 프로세스 종료를 막지 않습니다.
+    - 풀은 만들 때 확인한 `runtimeHash`에 묶입니다. 공통 검사에서 확인한 hash가 다르면 풀을 종료하고 새로 만듭니다.
+    - worker가 돌려준 응답은 메인 스레드에서 `runRuntime`과 같은 검증과 JSON 정규화를 거칩니다(같은 함수를 쓰도록 검증부를 나눔).
+    - worker가 throw하거나 error·exit로 끝나면 그 항목만 `serverError.code==='runtime_threw'`입니다. 죽은 worker는 교체합니다.
+    - 서버 종료(`startArcMcpServer`의 close)에서 풀을 종료합니다.
+    - 테스트가 스텁 런타임을 쓸 수 있도록, 항목 실행기를 바꾸는 주입점(예: `createToolHandler`의 선택 옵션)을 둡니다. 주입이 없고 기본 로더를 쓸 때 worker 풀을 씁니다. 형태는 재량입니다.
   - 항목 결과는 `{workflow, cwd, exitCode, result}`이고, 실패 항목은 `{workflow, cwd, serverError:{code, message}}`입니다.
   - 응답은 `cliResult(0, {view: params.view ?? 'summary', items})`입니다.
   - `server.mts`는 `TOOLS` 등록 옆에 `STATUS_BATCH_TOOL`을 `statusBatchInputSchema()`와 guide로 등록합니다. 기존 `arc_status`는 바꾸지 않습니다.
@@ -606,17 +614,20 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
     - `bytes`는 도구 응답 text의 UTF-8 바이트입니다.
   - `--compare <base.json> <batch.json>`: `medianMs(batch) <= medianMs(base)`이고 `medianBytes(batch) <= medianBytes(base)`이면 종료 코드 0, 아니면 1입니다. `machine`이 다르면 종료 코드 3입니다(PJ9).
 
-- [ ] **Step 1: 실패하는 테스트**: `mcp-tools.test.mjs`
+- [x] **Step 1: 실패하는 테스트**: `mcp-tools.test.mjs`
   - `test('arc_status_batch returns per-item status equal to arc_status')`: 실제 런타임(`direct` 준비)에 워크플로 2개를 만듭니다. summary와 full 각각에서 `items[i].result`가 같은 view의 `arc_status` 응답 `result`와 deepEqual이어야 합니다(AC-A3).
   - `test('arc_status_batch rejects 0, 21 and duplicate items')`: 세 경우 모두 `exitCode===2`, `result.reasonCode==='invalid_request'`, `isError===false`여야 합니다.
   - `test('one failing item does not affect others')`: 스텁이 항목 하나에서 throw하면 그 항목만 `serverError.code==='runtime_threw'`이고 다른 항목에는 `result`가 있어야 합니다.
   - `test('batch applies server checks once')`: disabled config면 `server_disabled` 한 번이고, 런타임 호출이 0회여야 합니다.
   - `test('items[].cwd overrides the top-level cwd')`
-- [ ] **Step 2**: FAIL을 확인합니다.
-- [ ] **Step 3**: 구현합니다(도구, 등록, 하네스 batch와 compare).
-- [ ] **Step 4**: `node scripts/build.mjs && node --test tests/node/mcp-tools.test.mjs tests/node/mcp-server-process.test.mjs`. PASS여야 합니다. `node tests/harness/status-batch-perf.mjs --root <E> --work $T/o7-ta3-work --mode batch --runs 1 --out $T/o7-ta3.json`의 종료 코드가 0이어야 합니다.
-- [ ] **Step 5**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
-- [ ] **Step 6 (Orchestrator)**: 수락 뒤 커밋
+  - `test('batch runs items in status workers against the installed core')`: 설치된 코어(실제 `command.mjs`)로 기본 경로를 실행해 결과가 `arc_status`와 같고, 항목이 worker에서 실행됐음을 확인합니다(확인 방법은 재량).
+  - `test('a crashed status worker fails only its item and is replaced')`
+  - `test('server close terminates status workers')`
+- [x] **Step 2**: FAIL을 확인합니다.
+- [x] **Step 3**: 구현합니다(도구, 등록, 하네스 batch와 compare).
+- [x] **Step 4**: `node scripts/build.mjs && node --test tests/node/mcp-tools.test.mjs tests/node/mcp-server-process.test.mjs`. PASS여야 합니다. `node tests/harness/status-batch-perf.mjs --root <E> --work $T/o7-ta3-work --mode batch --runs 1 --out $T/o7-ta3.json`의 종료 코드가 0이어야 합니다.
+- [x] **Step 5**: `node scripts/update-manifest.mjs`, `npm run check:manifest`
+- [x] **Step 6 (Orchestrator)**: 수락 뒤 커밋
 
 **수락 기준**: AC-A3, AC-X2. AC-A4(O7)는 TV2에서 판정합니다. 측정은 (a) 끝에서 합니다.
 
@@ -624,6 +635,7 @@ export async function runWorkflowCommand(args:string[],io?:CommandIo):Promise<nu
 1. Step 4의 두 명령
 2. `node tests/harness/mcp-response-capture.mjs --compare $T/o12-base.json <TA3 시점 capture>`. 기존 16개 도구가 변하지 않았는지 확인합니다.
 3. `npm run check:manifest`, `npm run check:role-policy`
+4. 사전 측정(판정 아님): `status-batch-perf.mjs --mode batch --runs 3`과 `--compare $T/o7-base.json`의 결과를 기록합니다. AC-A4 판정은 TV2입니다.
 
 **고정 소비자**: `mcp-tools.test.mjs`(변경), `mcp-server-process.test.mjs`(변경 없음. 등록 도구 수를 단언하면 변경하고 보고합니다. 근거는 server 등록 목록 `:199-203`), `MANIFEST.sha256`(변경)
 
@@ -942,6 +954,7 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 | PJ15 | README 업그레이드 안내에 "업그레이드 뒤 MCP 서버 재시작" 포함 | 같은 패키지 버전에서는 옛 서버와 새 코어 조합이 `runtime_version_mismatch` 대신 거부를 받을 수 있습니다. spec 4.5 안내 범위 안입니다 |
 | PJ16 | `arc_status_batch`는 스키마를 느슨하게 두고 handler가 `invalid_request`(2)로 판정 | AC-A3이 0개, 21개, 중복에 `invalid_request`를 요구합니다. 스키마가 막으면 `isError`가 됩니다(J25와 같은 이유) |
 | PJ17 | TUI 취소가 모두 성공하면 작업을 다시 준비하고 실행해 차단 목록을 다시 받음(`retried:false`) | "목록을 다시 모아 기존 흐름을 이어 감"(A6)을 기존 코드 경로로 구현합니다. 사용자 선택이 있어야 반복되므로 자동 무한 반복은 없습니다 |
+| PJ19 | `arc_status_batch` 항목은 MCP 서버의 status worker 풀(최대 4)에서 실행 | 사용자 결정(2026-12-18). 코어 status가 동기 git 호출로 이벤트 루프를 막아 한 스레드 batch는 CLI 4개 병렬(188.7 ms)보다 느렸습니다(247.6 ms). 런타임 모듈은 바꾸지 않고(`command.mjs`만 다름 제약 유지) `src/mcp`에서만 병렬화합니다 |
 | PJ18 | TA4는 결과를 JSON 정규화하지 않음 | `workflowView`가 필드를 골라 쓰므로 `undefined` 키의 영향이 없습니다 |
 
 ## 열린 결정
@@ -1016,3 +1029,4 @@ Reviewer 지적은 Implementer → Reviewer 재확인으로 처리하고, 해소
 | v1 | 2026-12-18 | 최초 승인 | 전체 | 최초 승인본 |
 | v2 | 2026-12-18 | contract | T1, T2, T3 | T1에서 `tui-package-consumer` 누락 수정, T2에 `scripts/deploy.sh` 빌드 단계 추가, 검사 환경 고정과 `run-suites` 검사 방법 교체, O12 비교에서 `runtimeHash` 값 정규화 |
 | v3 | 2026-12-18 | contract | TA1 | export 집합 단언 수정을 TA1 범위에 추가, 브리지 자식 가드를 argv 해석보다 먼저 적용해 현재 동작 유지, AC-X3 fixture 해시에 `sha256:` 접두사 |
+| v4 | 2026-12-18 | contract | TA3 | O7 사전 측정에서 batch가 기준보다 느림(247.6 ms 대 188.7 ms). 사용자 결정으로 batch 항목을 MCP 서버 status worker 풀에서 실행(PJ19), 관련 테스트 3개와 사전 측정 검사 추가 |
