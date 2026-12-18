@@ -89,6 +89,10 @@ try {
   const {values} = parseArgs({options: {root: {type: 'string'}, check: {type: 'boolean'}}});
   const root = values.root === undefined ? fileURLToPath(new URL('../', import.meta.url)) : path.resolve(values.root);
   const outDir = path.join(root, 'lib/mcp');
+  if (values.check && [outDir, path.join(root, 'lib/runtime')].some(directory =>
+    !fs.statSync(directory, {throwIfNoEntry: false})?.isDirectory())) {
+    throw new Error('generated outputs are missing; build first (node scripts/build.mjs)');
+  }
   verifyVersions(root);
   const mcpTemporary = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-build-'));
   const runtimeTemporary = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-runtime-build-'));
@@ -99,7 +103,13 @@ try {
       checkOutputs(mcpTemporary, outDir);
       checkRuntimeOutputs(root, runtimeTemporary);
     } else {
-      copyOutputs(mcpTemporary, moduleNames(mcpTemporary), outDir);
+      const names = new Set(nestedFiles(mcpTemporary, '.mjs'));
+      copyOutputs(mcpTemporary, names, outDir);
+      if (fs.existsSync(outDir)) {
+        for (const name of nestedFiles(outDir, '.mjs')) {
+          if (!names.has(name)) fs.unlinkSync(path.join(outDir, name));
+        }
+      }
       copyOutputs(path.join(runtimeTemporary, 'src/runtime'), runtimeNames(root), path.join(root, 'lib/runtime'));
     }
   } finally {

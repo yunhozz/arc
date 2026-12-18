@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {runWorkflowCommand} from '../../lib/runtime/command.mjs';
+import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 import {hostDirFor} from '../../lib/runtime/host-service.mjs';
 import {createLease, readLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {processStartTime} from '../../lib/runtime/role-supervisor.mjs';
@@ -65,11 +65,11 @@ async function seed(t, f, overrides = {}) {
 }
 
 const request = dispatchId => ({hostPlatform: 'claude', executionEnvironment: 'claude-cli', dispatchId});
-async function command(f, input, {args = ['--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'], ...io} = {}) {
-  let output = '';
-  const code = await runWorkflowCommand(['start-host-service', ...args],
-    {input: JSON.stringify(input), output: {write: chunk => { output += chunk; }}, env: f.env, ...io});
-  return {code, json: JSON.parse(output)};
+async function command(f, input, {workflowId = 'wf-1', env = f.env} = {}) {
+  const {exitCode: code, result: json} = await executeWorkflowRequest(
+    {command: 'start-host-service', cwd: f.cwd, workflowId: workflowId ?? undefined, input}, {env},
+  );
+  return {code, json};
 }
 
 function assertShape(json, userHome, extra = []) {
@@ -467,19 +467,17 @@ test('start-host-service output keys are exact for every decision', async t => {
   const lease = await seed(t, f);
   const input = request(lease.dispatchId);
   const child = await command(f, input, {env: {...f.env, ARC_BRIDGE_CHILD: '1'}});
-  const options = await command(f, input, {args: ['--cwd', f.cwd, '--input', '-']});
-  let exceptionOutput = '';
-  const exceptionCode = await runWorkflowCommand(
-    ['start-host-service', '--cwd', f.cwd, '--workflow', 'wf-1', '--input', '-'],
-    {env: f.env, output: {write: chunk => { exceptionOutput += chunk; }},
-      get input() { throw Error(f.userHome); }},
+  const options = await command(f, input, {workflowId: null});
+  const {exitCode: exceptionCode, result: exception} = await executeWorkflowRequest(
+    {command: 'start-host-service', cwd: f.cwd, workflowId: 'wf-1', input},
+    {get env() { throw Error(f.userHome); }},
   );
   assert.equal(child.code, 2);
   assert.equal(options.code, 2);
   assertShape(child.json, f.userHome);
   assertShape(options.json, f.userHome, ['invalidFields']);
   assert.equal(exceptionCode, 1);
-  assertShape(JSON.parse(exceptionOutput), f.userHome);
+  assertShape(exception, f.userHome);
   const denied = await command(f, request('../invalid'));
   assert.equal(denied.code, 2);
   assertShape(denied.json, f.userHome, ['invalidFields']);

@@ -60,6 +60,33 @@ test('check passes on committed outputs', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('build-mcp --check without outputs asks to build first', t => {
+  for (const relative of ['lib/mcp', 'lib/runtime']) {
+    const root = fixture(t);
+    fs.rmSync(path.join(root, relative), {recursive: true});
+    assertFailure(runBuild('--root', root, '--check'), /build first/);
+  }
+});
+
+test('build.mjs --check passes after build and fails after a source edit', t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-build-test-')));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  for (const relative of ['package.json', 'tsconfig.mcp.json', 'tsconfig.runtime.json', 'src', 'lib/policy']) {
+    fs.cpSync(path.join(repo, relative), path.join(root, relative), {recursive: true});
+  }
+  fs.symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'), 'junction');
+  const run = (...args) => spawnSync(process.execPath, [path.join(repo, 'scripts/build.mjs'), '--root', root, ...args], {
+    encoding: 'utf8',
+  });
+
+  const built = run();
+  assert.equal(built.status, 0, built.stderr);
+  const checked = run('--check');
+  assert.equal(checked.status, 0, checked.stderr);
+  fs.appendFileSync(path.join(root, 'src/runtime/scope.mts'), '\n// drift\n');
+  assertFailure(run('--check'), /lib\/runtime\/scope\.mjs differs from the generated file/);
+});
+
 test('check detects edited output', t => {
   const root = fixture(t);
   const edited = 'export const value = 42;\n// edited\n';
@@ -73,6 +100,22 @@ test('check detects orphan output', t => {
   const root = fixture(t);
   fs.writeFileSync(path.join(root, 'lib/mcp/orphan.mjs'), '');
   assertFailure(runBuild('--root', root, '--check'), /orphan\.mjs/);
+});
+
+test('build-mcp removes stale MCP outputs and keeps generated modules', t => {
+  const root = fixture(t);
+  const stale = path.join(root, 'lib/mcp/stale-old.mjs');
+  const nestedStale = path.join(root, 'lib/mcp/nested/example.mjs');
+  fs.writeFileSync(stale, '');
+  fs.mkdirSync(path.dirname(nestedStale));
+  fs.writeFileSync(nestedStale, '');
+
+  const result = runBuild('--root', root);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(stale), false);
+  assert.equal(fs.existsSync(nestedStale), false);
+  assert.equal(fs.readFileSync(path.join(root, output), 'utf8'), 'export const value = 42;\n');
 });
 
 test('check rejects non-exact typescript version', t => {

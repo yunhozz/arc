@@ -11,7 +11,7 @@ import {
 } from '../../lib/installer/runtime-core.mjs';
 import {createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
-import {OBSERVE_WAIT_LIMIT_MS, TOOLS} from '../../lib/mcp/tools.mjs';
+import {OBSERVE_WAIT_LIMIT_MS, STATUS_BATCH_TOOL, TOOLS} from '../../lib/mcp/tools.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
 import {createMcpStep} from '../../lib/management/mcp.mjs';
@@ -287,7 +287,8 @@ test('the MCP server registers the read-only management tools', async t => {
   const list = await request('tools/list');
   const names = list.result.tools.map(tool => tool.name);
   assert.ok(names.includes('arc_system_status') && names.includes('arc_watch_events'));
-  assert.equal(names.length, TOOLS.length + MANAGEMENT_TOOLS.length);
+  assert.ok(names.includes(STATUS_BATCH_TOOL.name));
+  assert.equal(names.length, TOOLS.length + MANAGEMENT_TOOLS.length + 1);
   const result = await request('tools/call', {name: 'arc_system_status', arguments: {platform: 'claude', cwd: '/workspace'}});
   assert.deepEqual(body(result.result), {exitCode: 0, result: {schema: 1, from: 'stub'}});
   assert.equal(calls[0].server.pid, process.pid);

@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {runWorkflowCommand} from '../../lib/runtime/cli.mjs';
+import {Worker} from 'node:worker_threads';
+import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
 import {verifyPayload} from '../../lib/installer/manifest.mjs';
@@ -20,12 +21,13 @@ import {createLease, dispatchDirectory, readLease} from '../../lib/runtime/role-
 import {PLATFORMS, createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {
-  CLI_ONLY_COMMANDS, OBSERVE_WAIT_LIMIT_MS, RUNTIME_CORE_MODULES, TOOLS, createRuntimeLoader, createToolHandler,
-  readRuntimeCoreState, summarizeDecision, toolInputSchema,
+  OBSERVE_WAIT_LIMIT_MS, RUNTIME_CORE_MODULES, TOOLS, createRuntimeLoader, createToolHandler,
+  compactStatus, readRuntimeCoreState, summarizeDecision, summarizeStatus, toolInputSchema,
 } from '../../lib/mcp/tools.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 import {withPath} from './fixtures/ps-stub.mjs';
 import {createRoutingFixture} from './role-fixtures.mjs';
+import {initInput} from '../harness/mcp-response-capture.mjs';
 
 const toolNames = [
   'arc_init', 'arc_record', 'arc_status', 'arc_reconcile', 'arc_prepare', 'arc_result',
@@ -35,6 +37,8 @@ const toolNames = [
 ];
 const viewTools = ['arc_status', 'arc_prepare', 'arc_result', 'arc_reconcile', 'arc_record'];
 const decisionTools = viewTools.slice(1);
+const decisionViews = {enum: ['summary', 'full']};
+const statusViews = {enum: ['summary', 'full', 'compact']};
 const routing = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
 const dispatch = {...routing, dispatchId: 'dispatch-1'};
 const params = {platform: 'claude', cwd: '/workspace', workflow: 'w1'};
@@ -51,10 +55,9 @@ const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const packageVersion = JSON.parse(await fs.readFile(path.join(packageRoot, 'package.json'), 'utf8')).version;
 const body = response => JSON.parse(response.content[0].text);
 
-async function direct(args, io = {}) {
-  let output = '';
-  const exitCode = await runWorkflowCommand(args, {...io, output: {write: chunk => { output += chunk; }}});
-  return {exitCode, result: JSON.parse(output)};
+async function direct(request, options) {
+  const {exitCode, result} = await executeWorkflowRequest(request, options);
+  return {exitCode, result: JSON.parse(JSON.stringify(result))};
 }
 
 // Publishes the real runtime core into a disposable userHome with the installer modules.
@@ -86,9 +89,8 @@ async function fixture(t) {
 test('tool table matches runtime commands', () => {
   assert.equal(TOOLS.length, 16);
   assert.deepEqual(new Set(TOOLS.map(tool => tool.name)), new Set(toolNames));
-  assert.deepEqual(TOOLS.find(tool => tool.name === 'arc_handoff_record_save_revision').args.slice(0, 2),
-    ['handoff-record', 'save-revision']);
-  assert.deepEqual(CLI_ONLY_COMMANDS, []);
+  assert.equal(TOOLS.find(tool => tool.name === 'arc_handoff_record_save_revision').command,
+    'handoff-record save-revision');
 });
 
 test('schemas drop dash properties and require the fields in the tool contract', () => {
@@ -104,17 +106,17 @@ test('schemas drop dash properties and require the fields in the tool contract',
       platform: {enum: ['claude', 'codex', 'gemini', 'grok']},
       cwd: {type: 'string', minLength: 1},
       workflow: {type: 'string'},
-      view: {enum: ['summary', 'full']},
+      view: statusViews,
     },
   });
   for (const name of toolNames) {
     assert.equal(schema(name).additionalProperties, false, name);
-    assert.deepEqual(schema(name).properties.view, viewTools.includes(name) ? {enum: ['summary', 'full']} : undefined, name);
+    assert.deepEqual(schema(name).properties.view, name === 'arc_status' ? statusViews : decisionTools.includes(name) ? decisionViews : undefined, name);
     if (name !== 'arc_status') assert.deepEqual(schema(name).properties.input, {type: 'object'}, name);
   }
 });
 
-test('status summarizes a large runtime result by default and with explicit summary', async () => {
+test('status summarizes a large runtime result by default and with explicit summary', async t => {
   const history = 'x'.repeat(1_200_000);
   const target = {realpath: '/workspace'};
   const unresolved = [{kind: 'scope-changed'}];
@@ -152,10 +154,9 @@ test('status summarizes a large runtime result by default and with explicit summ
   const raw = JSON.stringify(full);
   assert.ok(raw.length > 100_000);
   const handler = stubHandler({loadRuntime: () => ({
-    runWorkflowCommand(args, {output}) {
-      assert.deepEqual(args, ['status', '--cwd', '/workspace', '--workflow', 'w1']);
-      output.write(raw + '\n');
-      return 3;
+    executeWorkflowRequest(request) {
+      assert.equal(request.command, 'status');
+      return {exitCode: 3, result: full};
     },
   })});
   const response = await handler('arc_status', params);
@@ -173,6 +174,52 @@ test('status summarizes a large runtime result by default and with explicit summ
   }};
   assert.deepEqual(body(response), expected);
   assert.deepEqual(body(await handler('arc_status', {...params, view: 'summary'})), expected);
+  const compact = body(await handler('arc_status', {...params, view: 'compact'}));
+  assert.deepEqual(compact, {exitCode: 3, result: {
+    workflowId: 'w1', decision: 'hold', revision: 5, ruleIds: ['cooperative.unresolved'], reason: 'Unresolved',
+    nextActions: ['reconcile'], requiredEvidence: ['check'],
+    state: {
+      target: {}, targetVersion: 2, scopeVersion: 3, unresolved,
+      tasks: [{id: 'T1', status: 'held'}, {id: 'T2', status: 'ready'}],
+      intents: [intents[0], intents[2], intents[4]], findings: [finding],
+    },
+    changeFingerprints: fingerprints, view: 'compact',
+  }});
+  const size = value => JSON.stringify(value).length;
+  t.diagnostic(`M1 summary=${size(expected.result)} compact=${size(compact.result)}`);
+  assert.ok(size(compact.result) <= size(expected.result));
+});
+
+test('compactStatus keeps open entries and the selected keys in order', () => {
+  const open = {kind: 'scope-changed', scopeVersion: 2};
+  const target = {realpath: '/w', gitCommonDir: '/w/.git', gitDir: '/w/.git', head: 'a'.repeat(40), branch: 'main'};
+  const compact = compactStatus({
+    persisted: true, coverage: 'cooperative', support: {}, requestId: null, taskId: null, pendingRevisions: [{}],
+    workflowId: 'w1', decision: 'hold', revision: 1, ruleIds: [], reason: 'r', nextActions: [], requiredEvidence: [],
+    changeFingerprints: {tasks: {T1: 'sha256:t'}, final: 'sha256:f', extra: 1},
+    state: {
+      mode: 'plan', target, targetVersion: 1, scopeVersion: 2,
+      unresolved: [open, {kind: 'stale-result', resolvedBy: 'r1'}, 'text'],
+      tasks: [], intents: [], checks: [], findings: [], acceptances: [], commits: [],
+    },
+  });
+  assert.deepEqual(Object.keys(compact), ['workflowId', 'decision', 'revision', 'ruleIds', 'reason',
+    'nextActions', 'requiredEvidence', 'state', 'changeFingerprints', 'view']);
+  assert.deepEqual(Object.keys(compact.state),
+    ['target', 'targetVersion', 'scopeVersion', 'unresolved', 'tasks', 'intents', 'findings']);
+  assert.deepEqual(compact.state.target, {head: target.head, branch: 'main'});
+  assert.deepEqual(compact.state.unresolved, [open]);
+  assert.deepEqual(compact.changeFingerprints, {tasks: {T1: 'sha256:t'}, final: 'sha256:f'});
+  assert.deepEqual(compactStatus({state: {}}), {state: {}, view: 'compact'});
+  assert.deepEqual(compactStatus({changeFingerprints: null, state: {target: null, unresolved: 'x', tasks: 'x'}}),
+    {state: {target: null, unresolved: 'x'}, view: 'compact'});
+});
+
+test('compactStatus returns results without an object state unchanged', () => {
+  for (const result of [
+    null, 'text', [], {workflowId: 'w1', decision: 'hold', ruleIds: ['cooperative.target']},
+    {state: null}, {state: []},
+  ]) assert.equal(compactStatus(result), result);
 });
 
 async function mcpRequest(server, token, method, params) {
@@ -187,13 +234,104 @@ async function mcpRequest(server, token, method, params) {
     ? text.split('\n').find(line => line.startsWith('data: ')).slice(6) : text);
 }
 
+test('arc_status_batch returns per-item status equal to arc_status', async t => {
+  const {cwd, env, handler} = await fixture(t);
+  const items = [{workflow: 'w1'}, {workflow: 'w2'}];
+  for (const {workflow} of items) {
+    const init = await direct({command: 'init', cwd, workflowId: workflow, input: initInput}, {env});
+    assert.equal(init.exitCode, 0, JSON.stringify(init));
+  }
+  for (const view of ['summary', 'full', 'compact']) {
+    const actual = body(await handler('arc_status_batch', {platform: 'claude', cwd, items, view}));
+    const expected = await Promise.all(items.map(async ({workflow}) => ({
+      workflow, cwd, ...body(await handler('arc_status', {platform: 'claude', cwd, workflow, view})),
+    })));
+    assert.deepEqual(actual, {exitCode: 0, result: {view, items: expected}});
+  }
+  const invalid = {platform: 'claude', cwd, workflow: '../invalid'};
+  assert.deepEqual(body(await handler('arc_status', {...invalid, view: 'compact'})),
+    body(await handler('arc_status', {...invalid, view: 'full'})));
+});
+
+test('arc_status_batch rejects 0, 21 and duplicate items', async t => {
+  const {server, token} = await startGuideServer(t, () => ({
+    executeWorkflowRequest() { assert.fail('Invalid batch reached the runtime'); },
+  }));
+  const {platform, cwd, workflow} = params;
+  for (const items of [[], Array.from({length: 21}, (_, i) => ({workflow: 'w' + i})),
+    [{workflow}, {workflow, cwd}], [{workflow, extra: true}], [{workflow: 1}], [{workflow, cwd: 1}]]) {
+    const {result} = await mcpRequest(server, token, 'tools/call', {
+      name: 'arc_status_batch', arguments: {platform, cwd, items},
+    });
+    assert.equal(result.isError, false);
+    const response = body(result);
+    assert.equal(response.exitCode, 2);
+    assert.equal(response.result.reasonCode, 'invalid_request');
+    assert.ok(response.result.invalidFields[0].field.startsWith('items'));
+  }
+});
+
+test('one failing item does not affect others', async () => {
+  const handler = stubHandler({loadRuntime: () => ({
+    executeWorkflowRequest({workflowId}) {
+      if (workflowId === 'broken') throw Error('Runtime failed');
+      return {exitCode: 0, result: {state: {}}};
+    },
+  })});
+  const {platform, cwd} = params;
+  const response = await handler('arc_status_batch', {platform, cwd, items: [{workflow: 'broken'}, {workflow: 'w1'}]});
+  assert.equal(response.isError, false);
+  assert.deepEqual(body(response), {exitCode: 0, result: {view: 'summary', items: [
+    {workflow: 'broken', cwd, serverError: {code: 'runtime_threw', message: 'The ARC runtime threw an exception.'}},
+    {workflow: 'w1', cwd, exitCode: 0, result: {state: {}, view: 'summary', omitted: []}},
+  ]}});
+});
+
+test('batch applies server checks once', async () => {
+  let configReads = 0;
+  let coreReads = 0;
+  let loads = 0;
+  let calls = 0;
+  let enabled = false;
+  const handler = stubHandler({
+    readConfig: () => { configReads++; return {...config, enabled}; },
+    readCore: () => { coreReads++; return readyCore(); },
+    loadRuntime: () => {
+      loads++;
+      return {executeWorkflowRequest() { calls++; return {exitCode: 0, result: {state: {}}}; }};
+    },
+  });
+  const {platform, cwd} = params;
+  const batch = {platform, cwd, items: [{workflow: 'w1'}, {workflow: 'w2'}]};
+  const response = await handler('arc_status_batch', batch);
+  assert.equal(body(response).serverError.code, 'server_disabled');
+  assert.deepEqual([configReads, coreReads, loads, calls], [1, 0, 0, 0]);
+  enabled = true;
+  assert.equal(body(await handler('arc_status_batch', batch)).exitCode, 0);
+  assert.deepEqual([configReads, coreReads, loads, calls], [2, 1, 1, 2]);
+});
+
+test('items[].cwd overrides the top-level cwd', async () => {
+  const handler = stubHandler({loadRuntime: () => ({
+    executeWorkflowRequest({cwd}) { return {exitCode: 0, result: {cwd}}; },
+  })});
+  const {platform, cwd, workflow} = params;
+  const response = await handler('arc_status_batch', {
+    platform, cwd, view: 'full', items: [{workflow}, {workflow, cwd: '/other'}],
+  });
+  assert.deepEqual(body(response), {exitCode: 0, result: {view: 'full', items: [
+    {workflow, cwd, exitCode: 0, result: {cwd}},
+    {workflow, cwd: '/other', exitCode: 0, result: {cwd: '/other'}},
+  ]}});
+});
+
 test('MCP advertises the status view and rejects view on other tools', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-status-'));
   t.after(() => fs.rm(userHome, {recursive: true, force: true}));
   const token = createToken();
   const server = await startArcMcpServer({
     userHome, token, config: {...config, port: 0, packageVersion: '0.8.0'}, readCore: readyCore,
-    loadRuntime: () => ({runWorkflowCommand(args, {output}) { output.write('{"state":{}}\n'); return 0; }}),
+    loadRuntime: () => ({executeWorkflowRequest() { return {exitCode: 0, result: {state: {}}}; }}),
   });
   try {
     const request = (method, params) => mcpRequest(server, token, method, params);
@@ -213,6 +351,12 @@ test('MCP advertises the status view and rejects view on other tools', async t =
       assert.match(invalid.result.content[0].text, /parameter validation failed: view: must be equal to one of the allowed values/, name);
     }
 
+    for (const name of decisionTools) {
+      const invalid = await call(name, {...params, input: {}, view: 'compact'});
+      assert.equal(invalid.result.isError, true, name);
+      assert.match(invalid.result.content[0].text, /parameter validation failed: view: must be equal to one of the allowed values/, name);
+    }
+
     const list = await request('tools/list');
     const status = list.result.tools.find(tool => tool.name === 'arc_status');
     assert.match(status.description, /summary.*default.*full/i);
@@ -220,6 +364,12 @@ test('MCP advertises the status view and rejects view on other tools', async t =
     assert.deepEqual(body(summary.result), {exitCode: 0, result: {state: {}, view: 'summary', omitted: []}});
     const full = await call('arc_status', {...params, view: 'full'});
     assert.deepEqual(body(full.result), {exitCode: 0, result: {state: {}}});
+    const compact = await call('arc_status', {...params, view: 'compact'});
+    assert.deepEqual(body(compact.result), {exitCode: 0, result: {state: {}, view: 'compact'}});
+    const batch = await call('arc_status_batch', {platform: params.platform, cwd: params.cwd, view: 'compact', items: [{workflow: 'w1'}]});
+    assert.deepEqual(body(batch.result), {exitCode: 0, result: {view: 'compact', items: [
+      {workflow: 'w1', cwd: params.cwd, exitCode: 0, result: {state: {}, view: 'compact'}},
+    ]}});
   } finally {
     await server.close();
   }
@@ -255,14 +405,8 @@ test('each tool matches direct CLI result with full status', async t => {
   };
   const workflow = {workflow: 'w1'};
   const slug = {slug: 'task'};
-  const directCall = (command, options, input) => {
-    const args = [...command.split(' '), '--cwd', cwd];
-    if (options.workflow) args.push('--workflow', options.workflow);
-    if (options.slug) args.push('--slug', options.slug);
-    if (input !== undefined) args.push('--input', '-');
-    const io = input === undefined ? {env} : {env, input: JSON.stringify(input)};
-    return direct(args, io);
-  };
+  const directCall = (command, options, input) =>
+    direct({command, cwd, workflowId: options.workflow, slug: options.slug, input}, {env});
   const mcpCall = async (command, options, input) => {
     const name = 'arc_' + command.replaceAll(/[- ]/g, '_');
     const view = decisionTools.includes(name) ? {view: 'full'} : {};
@@ -387,8 +531,8 @@ test('each tool matches direct CLI result with full status', async t => {
 });
 
 test('observe waitMs above limit denied with limitMs', async t => {
-  const run = t.mock.fn(async (args, io) => { io.output.write('{"ok":true}\n'); return 0; });
-  const loadRuntime = t.mock.fn(async () => ({runWorkflowCommand: run}));
+  const run = t.mock.fn(async () => ({exitCode: 0, result: {ok: true}}));
+  const loadRuntime = t.mock.fn(async () => ({executeWorkflowRequest: run}));
   const handler = stubHandler({loadRuntime, observeWaitLimitMs: {claude: 1000, codex: 0, gemini: 0, grok: 0}});
   const response = await handler('arc_observe', {...params, input: {waitMs: 1001}});
   assert.equal(loadRuntime.mock.callCount(), 0);
@@ -425,14 +569,13 @@ test('OBSERVE_WAIT_LIMIT_MS is frozen and grok is 0', () => {
 
 test('long observe does not block other calls', async () => {
   const order = [];
-  const runWorkflowCommand = async (args, io) => {
-    if (args[0] === 'observe') await new Promise(resolve => setTimeout(resolve, 200));
-    order.push(args[0]);
-    io.output.write('{"workflowId":"w1"}\n');
-    return 0;
+  const executeWorkflowRequest = async ({command}) => {
+    if (command === 'observe') await new Promise(resolve => setTimeout(resolve, 200));
+    order.push(command);
+    return {exitCode: 0, result: {workflowId: 'w1'}};
   };
   const handler = stubHandler({
-    loadRuntime: async () => ({runWorkflowCommand}),
+    loadRuntime: async () => ({executeWorkflowRequest}),
     observeWaitLimitMs: {claude: 1000, codex: 0, gemini: 0, grok: 0},
   });
   const slow = handler('arc_observe', {...params, input: {...dispatch, waitMs: 500}});
@@ -446,9 +589,7 @@ test('waitMs non-integer passes through', async t => {
   const {cwd, env, handler} = await fixture(t);
   for (const waitMs of ['100', 1.5]) {
     const input = {...dispatch, waitMs};
-    const expected = await direct(['observe', '--cwd', cwd, '--workflow', 'w1', '--input', '-'], {
-      input: JSON.stringify(input), env,
-    });
+    const expected = await direct({command: 'observe', cwd, workflowId: 'w1', input}, {env});
     const response = await handler('arc_observe', {...params, cwd, input});
     assert.equal(response.isError, false);
     assert.deepEqual(body(response), expected);
@@ -464,8 +605,8 @@ test('server errors', async t => {
     ['platform_not_configured', {...config, homes: {}}, mustNotLoad],
     ['runtime_unavailable', config, mustNotLoad, missingCore],
     ['runtime_unavailable', config, async () => { throw Error('Fixture failure'); }],
-    ['runtime_threw', config, async () => ({runWorkflowCommand: reject})],
-    ['runtime_output_invalid', config, async () => ({runWorkflowCommand: () => 0})],
+    ['runtime_threw', config, async () => ({executeWorkflowRequest: reject})],
+    ['runtime_output_invalid', config, async () => ({executeWorkflowRequest: () => 0})],
   ];
   for (const [code, settings, loadRuntime, readCore = readyCore] of cases) {
     await t.test(code, async () => {
@@ -478,12 +619,20 @@ test('server errors', async t => {
   }
 });
 
-test('runtime output shapes require exactly one JSON object line', async () => {
-  for (const raw of ['{}\n{}\n', '', 'x', '[]\n', 'null\n', '{\n"x":1\n}\n', '{}\n\n']) {
-    const loadRuntime = async () => ({runWorkflowCommand: (args, {output}) => { output.write(raw); return 0; }});
+test('invalid runtime responses map to runtime_output_invalid', async () => {
+  const cyclic = {};
+  cyclic.self = cyclic;
+  const invalid = [
+    ['exit code outside range', {exitCode: 4, result: {}}],
+    ['array result', {exitCode: 0, result: []}],
+    ['null response', null],
+    ['cyclic result', {exitCode: 0, result: cyclic}],
+  ];
+  for (const [label, value] of invalid) {
+    const loadRuntime = () => ({executeWorkflowRequest: () => value});
     const response = await stubHandler({loadRuntime})('arc_status', params);
-    assert.equal(response.isError, true, JSON.stringify(raw));
-    assert.equal(body(response).serverError.code, 'runtime_output_invalid');
+    assert.equal(response.isError, true, label);
+    assert.equal(body(response).serverError.code, 'runtime_output_invalid', label);
   }
 });
 
@@ -493,44 +642,55 @@ test('status preserves the CLI error result and runtime exit 1 is not isError', 
   assert.equal(response.isError, false);
   assert.equal(body(response).exitCode, 1);
   assert.deepEqual(body(response).result.ruleIds, ['cooperative.error']);
-  assert.deepEqual(body(response), await direct(['status', '--cwd', cwd, '--workflow', 'w1'], {env}));
+  assert.deepEqual(body(response), await direct({command: 'status', cwd, workflowId: 'w1'}, {env}));
 });
 
-test('cleanup without input sends empty string and status omits io.input', async t => {
-  const {cwd, env} = await fixture(t);
-  const run = t.mock.fn(runWorkflowCommand);
-  const handler = stubHandler({readConfig: readConfigOf({...config, env}), loadRuntime: async () => ({runWorkflowCommand: run})});
-  const response = await handler('arc_cleanup_dispatches', {platform: 'claude', cwd});
-  assert.equal(run.mock.calls[0].arguments[1].input, '');
-  assert.deepEqual(body(response), await direct(['cleanup-dispatches', '--cwd', cwd, '--input', '-'], {input: '', env}));
-  await handler('arc_status', {...params, cwd});
-  assert.equal(Object.hasOwn(run.mock.calls[1].arguments[1], 'input'), false);
+test('tools call executeWorkflowRequest with structured requests', async t => {
+  const cwd = '/workspace';
+  const env = {HOME: '/home'};
+  const run = t.mock.fn(() => ({exitCode: 0, result: {decision: 'allow'}}));
+  const handler = stubHandler({
+    readConfig: readConfigOf({...config, env}),
+    loadRuntime: () => ({executeWorkflowRequest: run}),
+  });
+  const base = {platform: 'claude', cwd};
+  const cases = [
+    ['arc_record', {...base, workflow: 'W', input: {requestId: 'q'}},
+      {command: 'record', cwd, workflowId: 'W', slug: undefined, input: {requestId: 'q'}}],
+    ['arc_handoff_record_write', {...base, slug: 's', input: {content: '# Handoff'}},
+      {command: 'handoff-record write', cwd, workflowId: undefined, slug: 's', input: {content: '# Handoff'}}],
+    ['arc_status', {...base, workflow: 'W'},
+      {command: 'status', cwd, workflowId: 'W', slug: undefined, input: undefined}],
+    ['arc_cleanup_dispatches', base,
+      {command: 'cleanup-dispatches', cwd, workflowId: undefined, slug: undefined, input: undefined}],
+  ];
+  for (const [index, [name, args, request]] of cases.entries()) {
+    assert.equal((await handler(name, args)).isError, false, name);
+    const [actual, options] = run.mock.calls[index].arguments;
+    assert.deepEqual(actual, request, name);
+    assert.deepEqual(options, {env}, name);
+    assert.notEqual(options.env, env, name);
+  }
 });
 
-test('CLI_ONLY_COMMANDS deny shape', async t => {
-  const loadRuntime = t.mock.fn(() => { throw Error('Unexpected runtime load'); });
-  const handler = stubHandler({loadRuntime, cliOnly: ['status']});
+test('result is JSON-normalized before summarizing', async () => {
+  const result = {decision: 'allow', x: undefined, state: {mode: 'plan'}};
+  const handler = stubHandler({loadRuntime: stubRuntime(0, result)});
   const response = await handler('arc_status', params);
-  assert.equal(loadRuntime.mock.callCount(), 0);
   assert.equal(response.isError, false);
-  const {exitCode, result} = body(response);
-  assert.equal(exitCode, 2);
-  assert.equal(result.workflowId, 'w1');
-  assert.equal(result.decision, 'deny');
-  assert.equal(result.reasonCode, 'mcp_cli_only_command');
-  assert.ok(result.message);
+  assert.deepEqual(body(response).result.omitted, []);
 });
 
 const sha = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 
 // A small valid core: every cooperative module present, hashes computed with the installer's rules.
-function writeSyntheticCore(userHome, {version = '0.8.0', salt = 'a', mutate = () => {}} = {}) {
+function writeSyntheticCore(userHome, {version = '0.8.0', salt = 'a', command, mutate = () => {}} = {}) {
   const root = runtimeCoreRoot(userHome);
   rmSync(root, {recursive: true, force: true});
   const files = new Map();
   for (const name of COOPERATIVE_RUNTIME_MODULES) {
-    files.set(name, name === 'cli.mjs'
-      ? `// ${salt}\nexport function runWorkflowCommand(args, io) { io.output.write(JSON.stringify({args, env: io.env}) + '\\n'); return 0; }\n`
+    files.set(name, name === 'command.mjs'
+      ? command ?? `// ${salt}\nexport function executeWorkflowRequest(request, {env}) { return {exitCode: 0, result: {request, env}}; }\n`
       : `export const salt = ${JSON.stringify(salt)};\n`);
   }
   files.set('role-policy.json', '{}\n');
@@ -557,7 +717,83 @@ async function tempUserHome(t) {
   return userHome;
 }
 
-test('runtime loader imports the core cli once per process', async t => {
+function trackStatusWorkers(t) {
+  const workers = new Set();
+  const postMessage = Worker.prototype.postMessage;
+  t.mock.method(Worker.prototype, 'postMessage', function (message) {
+    if (message?.request?.command === 'status') workers.add(this);
+    return postMessage.call(this, message);
+  });
+  return workers;
+}
+
+async function startStatusServer(t, userHome, runtimeConfig) {
+  const token = createToken();
+  const server = await startArcMcpServer({userHome, token, config: {...runtimeConfig, port: 0}});
+  t.after(() => server.close());
+  const call = async (name, args) => body((await mcpRequest(server, token, 'tools/call', {
+    name, arguments: args,
+  })).result);
+  return {server, call};
+}
+
+test('batch runs items in status workers against the installed core', async t => {
+  const {cwd, env, userHome, home} = await fixture(t);
+  const workers = trackStatusWorkers(t);
+  const {call} = await startStatusServer(t, userHome, coreConfig(userHome, home, env));
+  for (const workflow of ['w1', 'w2']) {
+    const initialized = await direct({command: 'init', cwd, workflowId: workflow, input: initInput}, {env});
+    assert.equal(initialized.exitCode, 0, JSON.stringify(initialized));
+  }
+  const input = {platform: 'claude', cwd, view: 'full'};
+  const items = [{workflow: 'w1'}, {workflow: 'w2'}];
+  const batch = await call('arc_status_batch', {...input, items});
+  const expected = [];
+  for (const {workflow} of items) {
+    expected.push({workflow, cwd, ...await call('arc_status', {...input, workflow})});
+  }
+  assert.deepEqual(batch, {exitCode: 0, result: {view: 'full', items: expected}});
+  assert.equal(workers.size, Math.min(2, os.availableParallelism()));
+});
+
+test('a crashed status worker fails only its item and is replaced', async t => {
+  const userHome = await tempUserHome(t);
+  writeSyntheticCore(userHome, {command: `
+    import {isMainThread} from 'node:worker_threads';
+    export function executeWorkflowRequest({workflowId}) {
+      if (!isMainThread && workflowId === 'broken') process.exit(17);
+      return {exitCode: 0, result: {workflowId}};
+    }
+  `});
+  const workers = trackStatusWorkers(t);
+  const {call} = await startStatusServer(t, userHome, config);
+  const batch = items => call('arc_status_batch', {platform: params.platform, cwd: params.cwd,
+    items: items.map(workflow => ({workflow}))});
+  const first = await batch(['broken', 'healthy']);
+  assert.equal(first.result.items[0].serverError?.code, 'runtime_threw');
+  assert.deepEqual(first.result.items[1].result, {workflowId: 'healthy'});
+  const crashed = [...workers].find(worker => worker.threadId === -1);
+  assert.ok(crashed);
+  const workflows = Array.from({length: Math.min(4, os.availableParallelism())}, (_, i) => `w${i}`);
+  const next = await batch(workflows);
+  assert.deepEqual(next.result.items.map(item => item.result?.workflowId), workflows);
+  assert.equal(workers.size, workflows.length + 1);
+});
+
+test('server close terminates status workers', async t => {
+  const userHome = await tempUserHome(t);
+  writeSyntheticCore(userHome);
+  const workers = trackStatusWorkers(t);
+  const {server, call} = await startStatusServer(t, userHome, config);
+  const items = Array.from({length: Math.min(4, os.availableParallelism())}, (_, i) => ({workflow: `w${i}`}));
+  const batch = await call('arc_status_batch', {platform: params.platform, cwd: params.cwd, items});
+  assert.equal(batch.exitCode, 0);
+  assert.equal(workers.size, items.length);
+  await server.close();
+  assert.ok([...workers].every(worker => worker.threadId === -1));
+});
+
+test('runtime loader imports core command.mjs and requires executeWorkflowRequest', async t => {
   const userHome = await tempUserHome(t);
   const manifest = writeSyntheticCore(userHome);
   const importModule = t.mock.fn(url => import(url));
@@ -568,8 +804,14 @@ test('runtime loader imports the core cli once per process', async t => {
   assert.equal(await load(), first);
   assert.equal(importModule.mock.callCount(), 1);
   assert.equal(importModule.mock.calls[0].arguments[0].href,
-    pathToFileURL(path.join(userHome, '.arc', 'runtime', 'cli.mjs')).href);
+    pathToFileURL(path.join(userHome, '.arc', 'runtime', 'command.mjs')).href);
   assert.equal(load.loadedRuntimeHash(), manifest.runtimeHash);
+
+  const missingExport = createRuntimeLoader({userHome, importModule: async () => ({})});
+  await assert.rejects(missingExport(), {name: 'TypeError', message: 'Missing executeWorkflowRequest export'});
+  const response = await stubHandler({loadRuntime: missingExport})('arc_status', params);
+  assert.equal(response.isError, true);
+  assert.equal(body(response).serverError.code, 'runtime_unavailable');
 });
 
 test('server never imports a home path', async t => {
@@ -586,7 +828,7 @@ test('server never imports a home path', async t => {
   assert.equal(importModule.mock.callCount(), 1);
   for (const {arguments: [url]} of importModule.mock.calls) {
     assert.doesNotMatch(String(url.href ?? url), /skills\/arc\/runtime/);
-    assert.equal(String(url.href), pathToFileURL(path.join(userHome, '.arc', 'runtime', 'cli.mjs')).href);
+    assert.equal(String(url.href), pathToFileURL(path.join(userHome, '.arc', 'runtime', 'command.mjs')).href);
   }
 });
 
@@ -721,10 +963,10 @@ test('TOOLS command set equals runtime command set', async () => {
     ...list('COOPERATIVE_COMMANDS'), ...list('ROUTING_COMMANDS'),
     ...list('HANDOFF_RECORD_COMMANDS').map(name => `handoff-record ${name}`),
   ]);
-  const actual = new Set(TOOLS.map(tool => tool.args.join(' ')));
+  const actual = new Set(TOOLS.map(tool => tool.command));
   assert.deepEqual(actual, expected);
-  for (const args of TOOLS.map(tool => tool.args)) {
-    const {result} = await direct(args, {input: '{}', env: {}});
+  for (const command of actual) {
+    const {result} = await direct({command, input: {}}, {env: {}});
     const message = JSON.stringify(result);
     assert.doesNotMatch(message, /Expected workflow command/);
     assert.doesNotMatch(message, /Expected handoff-record write/);
@@ -753,10 +995,9 @@ const keptDecisions = [
 
 function stubRuntime(exitCode, result, seen = []) {
   return () => ({
-    runWorkflowCommand(args, io) {
-      seen.push({args, io});
-      io.output.write(JSON.stringify(result) + '\n');
-      return exitCode;
+    executeWorkflowRequest(request) {
+      seen.push(request);
+      return {exitCode, result};
     },
   });
 }
@@ -788,7 +1029,7 @@ test('summary leaves the runtime result object unchanged and server errors witho
   assert.equal('proposedTransition' in summary, false);
   assert.deepEqual(summary.omitted, ['proposedTransition']);
   assert.deepEqual(raw, copy);
-  const failing = stubHandler({loadRuntime: () => ({runWorkflowCommand(args, {output}) { output.write('not json\n'); return 0; }})});
+  const failing = stubHandler({loadRuntime: stubRuntime(0, 'not an object')});
   for (const name of decisionTools) {
     const response = await failing(name, {...params, input: {}});
     assert.equal(response.isError, true, name);
@@ -803,12 +1044,11 @@ test('full view returns the runtime result and view never reaches the runtime', 
     const handler = stubHandler({loadRuntime: stubRuntime(0, raw, seen)});
     const input = {requestId: 'q', nested: {a: 1}};
     assert.deepEqual(body(await handler(name, {...params, input, view: 'full'})), {exitCode: 0, result: raw}, name);
-    assert.equal(seen[0].args.includes('view'), false, name);
-    assert.equal(seen[0].args.includes('full'), false, name);
-    assert.equal(seen[0].io.input, JSON.stringify(input), name);
+    assert.equal(Object.hasOwn(seen[0], 'view'), false, name);
+    assert.deepEqual(seen[0].input, input, name);
     // view inside input is data for the runtime, not a tool argument.
     await handler(name, {...params, input: {view: 'full'}});
-    assert.equal(seen[1].io.input, '{"view":"full"}', name);
+    assert.deepEqual(seen[1].input, {view: 'full'}, name);
     assert.deepEqual(body(await handler(name, {...params, input: {view: 'full'}})).result.omitted, ['proposedTransition'], name);
   }
 });
@@ -892,6 +1132,13 @@ test('real runtime summaries drop only the stored proposedTransition', async t =
     assert.deepEqual(held ? summary : summary, held ? decision : withoutTransition(decision), requestId);
     assert.deepEqual([view, omitted], ['summary', held ? [] : ['proposedTransition']], requestId);
   }
+
+  const fullStatus = await call('arc_status', undefined, 'full');
+  const compact = await call('arc_status', undefined, 'compact');
+  assert.deepEqual(compact, compactStatus(fullStatus));
+  assert.equal(compact.view, 'compact');
+  assert.equal(compact.changeFingerprints.tasks.T1, fullStatus.changeFingerprints.tasks.T1);
+  assert.deepEqual(await call('arc_status'), summarizeStatus(fullStatus));
 
   // A repeated requestId is a replay hold, even when full is requested the second time.
   const replay = await call('arc_prepare', firstPrepare, 'full');
@@ -998,9 +1245,11 @@ const EXPECTED_GUIDES = {
     properties: {sourcePath: {type: 'string'}, contentHash: {type: 'string'}, name: {type: 'string'}},
   },
 };
-const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition from allow results or "full" for the complete CLI result. ' +
+const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition from allow results or "full" for the complete runtime result. ' +
   'A repeated requestId returns a replay hold, so request "full" on the first call.';
 const VIEW_DESCRIPTIONS = {
+  arc_status: 'Get workflow status. Use view "summary" (default) for key workflow details, "compact" for the decision, revision, target head and branch, open unresolved entries, in-progress intents, open findings, task statuses and change fingerprints, or "full" for the complete runtime result.',
+  arc_status_batch: 'Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".',
   arc_prepare: 'Prepare a workflow operation. ' + VIEW_SENTENCE,
   arc_result: 'Record an operation result. ' + VIEW_SENTENCE,
   arc_reconcile: 'Reconcile an operation result with observed evidence. ' + VIEW_SENTENCE,
@@ -1026,7 +1275,7 @@ const argumentsOf = (tool, input) => ({
 });
 
 test('tools/list advertises the runtime input guides', async t => {
-  const {server, token} = await startGuideServer(t, () => ({runWorkflowCommand() { return 0; }}));
+  const {server, token} = await startGuideServer(t, () => ({executeWorkflowRequest() { return {exitCode: 0, result: {}}; }}));
   const list = await mcpRequest(server, token, 'tools/list');
   const tools = Object.fromEntries(list.result.tools.map(tool => [tool.name, tool]));
   assert.equal(Object.keys(EXPECTED_GUIDES).length, 15);
@@ -1039,15 +1288,16 @@ test('tools/list advertises the runtime input guides', async t => {
   for (const [name, description] of Object.entries(VIEW_DESCRIPTIONS)) assert.equal(tools[name].description, description, name);
   assert.deepEqual(tools.arc_cleanup_dispatches.inputSchema.required, ['platform', 'cwd']);
   assert.equal(tools.arc_status.inputSchema.properties.input, undefined);
-  assert.deepEqual(tools.arc_status.inputSchema.properties.view, {enum: ['summary', 'full']});
-  for (const name of decisionTools) assert.deepEqual(tools[name].inputSchema.properties.view, {enum: ['summary', 'full']}, name);
+  assert.deepEqual(tools.arc_status.inputSchema.properties.view, statusViews);
+  for (const name of decisionTools) assert.deepEqual(tools[name].inputSchema.properties.view, decisionViews, name);
+  assert.deepEqual(tools.arc_status_batch.inputSchema.properties.view, statusViews);
   for (const guide of Object.values(EXPECTED_GUIDES)) assert.doesNotMatch(JSON.stringify(guide), /oneOf|anyOf|allOf|"if"|"then"/);
 });
 
 test('HTTP calls pass incomplete input to the runtime', async t => {
   const seen = [];
   const {server, token} = await startGuideServer(t, () => ({
-    runWorkflowCommand(args, {output, input}) { seen.push(input); output.write('{"ok":true}\n'); return 0; },
+    executeWorkflowRequest({input}) { seen.push(input); return {exitCode: 0, result: {ok: true}}; },
   }));
   const list = await mcpRequest(server, token, 'tools/list');
   const tools = list.result.tools.filter(tool => Object.hasOwn(EXPECTED_GUIDES, tool.name));
@@ -1057,7 +1307,7 @@ test('HTTP calls pass incomplete input to the runtime', async t => {
       seen.length = 0;
       const response = (await mcpRequest(server, token, 'tools/call', {name: tool.name, arguments: argumentsOf(tool, input)})).result;
       assert.equal(response.isError, false, tool.name);
-      assert.deepEqual(seen, [JSON.stringify(input)], tool.name);
+      assert.deepEqual(seen, [input], tool.name);
     }
     const invalid = (await mcpRequest(server, token, 'tools/call', {name: tool.name, arguments: argumentsOf(tool, 'x')})).result;
     assert.equal(invalid.isError, true, tool.name);
@@ -1067,7 +1317,7 @@ test('HTTP calls pass incomplete input to the runtime', async t => {
   const extra = {content: '# x', bogusKey: 1};
   const written = (await mcpRequest(server, token, 'tools/call', {name: write.name, arguments: argumentsOf(write, extra)})).result;
   assert.equal(written.isError, false);
-  assert.deepEqual(seen, [JSON.stringify(extra)]);
+  assert.deepEqual(seen, [extra]);
   // The only input that may be left out is the cleanup input.
   const cleanup = tools.find(tool => tool.name === 'arc_cleanup_dispatches');
   const {input: _input, ...withoutInput} = argumentsOf(cleanup, {});
@@ -1116,8 +1366,7 @@ test('workflow guide values match runtime decisions', async t => {
   const cwd = await createTempGitRepo(t);
   const actor = {id: 'operator', role: 'orchestrator'};
   const selection = {messageRef: 'selected', contentHash: 'sha256:' + 'a'.repeat(64)};
-  const run = (command, input) => direct([command, '--cwd', cwd, '--workflow', 'w1', ...(command === 'status' ? [] : ['--input', '-'])],
-    {env: {}, ...(input === undefined ? {} : {input: JSON.stringify(input)})});
+  const run = (command, input) => direct({command, cwd, workflowId: 'w1', input}, {env: {}});
   const unsupported = ({result}) => result.ruleIds?.includes('cooperative.unsupported') ?? false;
   // assign-agent without its arguments also holds as unsupported, with a different reason than an unknown operation.
   const unknownOperation = ({result}) => unsupported({result}) && result.reason === 'Unsupported verification operation';
@@ -1140,7 +1389,7 @@ test('workflow guide values match runtime decisions', async t => {
 const hostEnvironments = DEFAULT_PLATFORM_REGISTRY.platforms.flatMap(platform => platform.executionEnvironments ?? []);
 
 async function routingFields(cwd, command, input) {
-  const {result} = await direct([command, '--cwd', cwd, '--workflow', 'w1', '--input', '-'], {env: {}, input: JSON.stringify(input)});
+  const {result} = await direct({command, cwd, workflowId: 'w1', input}, {env: {}});
   return result.invalidFields ?? [];
 }
 
@@ -1198,8 +1447,7 @@ test('cleanup guide matches the runtime decision', async t => {
   t.after(() => fs.rm(home, {recursive: true, force: true}));
   const env = {HOME: home, CLAUDE_CONFIG_DIR: home, CODEX_HOME: home, GEMINI_CLI_HOME: home, GROK_HOME: home};
   const item = index => ({dispatchId: 'dispatch-' + index, state: 'reserved', updatedAt: '2026-12-14T00:00:00.000Z'});
-  const invalid = async input => (await direct(['cleanup-dispatches', '--cwd', cwd, '--workflow', 'w1', '--input', '-'],
-    {env, input: JSON.stringify(input)})).result.reasons?.some(({code}) => code === 'invalid_request') ?? false;
+  const invalid = async input => (await direct({command: 'cleanup-dispatches', cwd, workflowId: 'w1', input}, {env})).result.reasons?.some(({code}) => code === 'invalid_request') ?? false;
   const valid = {...routing, approvalRef: 'approved', dispatches: [item(0)]};
   assert.equal(await invalid(valid), false);
   assert.equal(await invalid({...valid, dispatches: Array.from({length: 20}, (_, index) => item(index))}), false);
@@ -1214,8 +1462,7 @@ test('cleanup guide matches the runtime decision', async t => {
 
 test('handoff guides match runtime decisions', async t => {
   const cwd = await createTempGitRepo(t);
-  const run = (command, input) => direct(['handoff-record', command, '--cwd', cwd, '--slug', 'task', '--input', '-'],
-    {env: {}, input: JSON.stringify(input)});
+  const run = (command, input) => direct({command: 'handoff-record ' + command, cwd, slug: 'task', input}, {env: {}});
   assert.equal((await run('write', {content: '# Handoff\n', bogusKey: 1})).result.decision, 'allow');
   for (const input of [{}, {content: ''}]) {
     const failed = await run('write', input);

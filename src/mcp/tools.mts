@@ -1,18 +1,22 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import {availableParallelism} from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {Worker} from 'node:worker_threads';
 import {PLATFORMS, runtimeCorePaths} from './config.mjs';
 import type {McpConfig, Platform} from './config.mjs';
 
 type ToolField = 'required' | 'optional' | null;
 type ToolFields = Record<'workflow' | 'slug' | 'input', ToolField>;
-type StatusView = 'summary' | 'full';
+type StatusView = 'summary' | 'full' | 'compact';
+const DECISION_VIEWS: readonly StatusView[] = Object.freeze(['summary', 'full']);
+const STATUS_VIEWS: readonly StatusView[] = Object.freeze(['summary', 'full', 'compact']);
 
 interface ToolDefinition extends ToolFields {
   readonly name: string;
-  readonly args: readonly string[];
-  readonly view: boolean;
+  readonly command: string;
+  readonly view: false | readonly StatusView[];
   readonly description?: string;
 }
 
@@ -23,16 +27,19 @@ export interface ToolParams {
   slug?: string;
   input?: Record<string, unknown>;
   view?: StatusView;
+  items?: unknown;
 }
 
-interface RuntimeIO {
-  output: {write(chunk: string): void};
-  env: Record<string, string>;
-  input?: string;
+interface RuntimeRequest {
+  command: string;
+  cwd: string;
+  workflowId?: string;
+  slug?: string;
+  input?: unknown;
 }
 
 interface RuntimeModule {
-  runWorkflowCommand(args: string[], io: RuntimeIO): number | Promise<number>;
+  executeWorkflowRequest(request: RuntimeRequest, options: {env: Record<string, string>}): Promise<unknown>;
 }
 
 type RuntimeLoader = (() => RuntimeModule | Promise<RuntimeModule>) & {loadedRuntimeHash?: () => string | null};
@@ -47,7 +54,7 @@ export interface CoreManifest {
   files: Record<string, string>;
 }
 export type RuntimeCoreState = {state: 'ready'; manifest: CoreManifest} | {state: 'missing' | 'invalid'; manifest: null};
-type DenyReason = 'mcp_long_wait_unsupported' | 'mcp_cli_only_command';
+type DenyReason = 'mcp_long_wait_unsupported';
 
 export interface ResponseMeta {
   exitCode: number | null;
@@ -56,20 +63,19 @@ export interface ResponseMeta {
 
 interface ToolHandlerOptions {
   readConfig: () => Pick<McpConfig, 'enabled' | 'homes' | 'env'> & {packageVersion?: unknown};
-  loadRuntime: RuntimeLoader;
+  loadRuntime?: RuntimeLoader;
   readCore?: (userHome: string) => RuntimeCoreState;
   userHome: string;
   onCall?: ((event: ResponseMeta & {tool: string; platform: Platform}) => void) | null;
-  cliOnly?: readonly string[];
   observeWaitLimitMs?: Readonly<Record<Platform, number>>;
 }
 
 function defineTool(command: string,
   {workflow = 'required', slug = null, input = 'required', view = false, description}:
-    Partial<ToolFields> & {view?: boolean; description?: string} = {}): ToolDefinition {
+    Partial<ToolFields> & {view?: ToolDefinition['view']; description?: string} = {}): ToolDefinition {
   return Object.freeze({
     name: 'arc_' + command.replaceAll(/[- ]/g, '_'),
-    args: Object.freeze(command.split(' ')),
+    command,
     workflow,
     slug,
     input,
@@ -81,21 +87,21 @@ function defineTool(command: string,
 // Measured 2026-12-16: claude 2.1.348 ok<=55s first-fail=90s; codex 0.178.0 ok<=180s first-fail=300s; gemini 0.74.0 unmeasured (client rejected before any tool call: no longer supported for Gemini Code Assist for individuals) (0); grok unsupported (0).
 export const OBSERVE_WAIT_LIMIT_MS: Readonly<Record<Platform, number>> = Object.freeze({claude: 49000, codex: 162000, gemini: 0, grok: 0});
 
-const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition from allow results or "full" for the complete CLI result. ' +
+const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition from allow results or "full" for the complete runtime result. ' +
   'A repeated requestId returns a replay hold, so request "full" on the first call.';
 const viewDescription = (first: string) => first + ' ' + VIEW_SENTENCE;
 
 export const TOOLS = Object.freeze([
   defineTool('init'),
-  defineTool('record', {view: true, description: viewDescription('Record workflow evidence.')}),
+  defineTool('record', {view: DECISION_VIEWS, description: viewDescription('Record workflow evidence.')}),
   defineTool('status', {
     input: null,
-    view: true,
-    description: 'Get workflow status. Use view "summary" (default) for key workflow details or "full" for the complete CLI result.',
+    view: STATUS_VIEWS,
+    description: 'Get workflow status. Use view "summary" (default) for key workflow details, "compact" for the decision, revision, target head and branch, open unresolved entries, in-progress intents, open findings, task statuses and change fingerprints, or "full" for the complete runtime result.',
   }),
-  defineTool('reconcile', {view: true, description: viewDescription('Reconcile an operation result with observed evidence.')}),
-  defineTool('prepare', {view: true, description: viewDescription('Prepare a workflow operation.')}),
-  defineTool('result', {view: true, description: viewDescription('Record an operation result.')}),
+  defineTool('reconcile', {view: DECISION_VIEWS, description: viewDescription('Reconcile an operation result with observed evidence.')}),
+  defineTool('prepare', {view: DECISION_VIEWS, description: viewDescription('Prepare a workflow operation.')}),
+  defineTool('result', {view: DECISION_VIEWS, description: viewDescription('Record an operation result.')}),
   defineTool('routing-status', {workflow: 'optional'}),
   defineTool('prepare-dispatch'),
   defineTool('run-dispatch'),
@@ -108,9 +114,22 @@ export const TOOLS = Object.freeze([
   defineTool('handoff-record save-revision', {workflow: null, slug: 'required'}),
 ]);
 
-export const CLI_ONLY_COMMANDS: string[] = [];
-
 const toolsByName = new Map(TOOLS.map(tool => [tool.name, tool]));
+
+export const STATUS_BATCH_TOOL = Object.freeze({
+  name: 'arc_status_batch',
+  description: 'Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".',
+} as const);
+
+export function statusBatchInputSchema() {
+  return {
+    type: 'object' as const, additionalProperties: false as const, required: ['platform', 'cwd', 'items'],
+    properties: {
+      platform: {enum: [...PLATFORMS]}, cwd: {type: 'string', minLength: 1},
+      items: {type: 'array', items: {type: 'object'}}, view: {enum: [...STATUS_VIEWS]},
+    },
+  };
+}
 
 type SchemaProperty = {enum: (Platform | StatusView)[]} | {type: 'string'; minLength?: number} | {type: 'object'};
 
@@ -124,7 +143,7 @@ export function toolInputSchema(tool: ToolDefinition) {
     properties[key] = {type: key === 'input' ? 'object' : 'string'};
     if (tool[key] === 'required') required.push(key);
   }
-  if (tool.view) properties.view = {enum: ['summary', 'full']};
+  if (tool.view) properties.view = {enum: [...tool.view]};
   return {type: 'object' as const, additionalProperties: false, required, properties};
 }
 
@@ -160,6 +179,9 @@ const ROUTE = {hostPlatform: PLATFORM_FIELD, executionEnvironment: EXECUTION_ENV
 const RESULT_GUIDE = inputGuide({requestId: REQUEST_ID, expectedRevision: REVISION, actor: OBJECT, intentId: TEXT, result: OBJECT});
 
 export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze({
+  arc_status_batch: inputGuide({workflow: {type: 'string'}}, {
+    cwd: {type: 'string', description: 'Defaults to the top-level cwd.'},
+  }),
   arc_init: inputGuide({mode: {enum: ['plan']}, actor: OBJECT, selection: OBJECT}, {planningDepth: {enum: ['Planned', 'Architectural']}}),
   arc_record: inputGuide({requestId: REQUEST_ID, expectedRevision: REVISION, actor: OBJECT, evidence: OBJECT}),
   arc_reconcile: RESULT_GUIDE,
@@ -210,14 +232,6 @@ export function guideSchema<T extends {properties: object}>(check: T, input: Inp
 
 export function toolGuideSchema(tool: ToolDefinition) {
   return guideSchema(toolInputSchema(tool), INPUT_GUIDES[tool.name]);
-}
-
-export function buildCommandArgs(tool: ToolDefinition, params: ToolParams) {
-  const args = [...tool.args, '--cwd', params.cwd];
-  if (tool.workflow && params.workflow !== undefined) args.push('--workflow', params.workflow);
-  if (tool.slug) args.push('--slug', params.slug!);
-  if (tool.input) args.push('--input', '-');
-  return args;
 }
 
 // Same module order as COOPERATIVE_RUNTIME_MODULES in lib/runtime/bootstrap.mjs. The server copy has no lib/runtime, so
@@ -315,11 +329,11 @@ export function createRuntimeLoader(
   let loadedHash: string | null = null;
   const load = () => {
     if (!runtime) {
-      const url = pathToFileURL(runtimeCorePaths(userHome).cli);
+      const url = pathToFileURL(runtimeCorePaths(userHome).command);
       loadedHash = readRuntimeCoreState(userHome).manifest?.runtimeHash ?? null;
       runtime = Promise.resolve().then(() => importModule(url)).then((module: unknown) => {
         const runtimeModule = module as RuntimeModule;
-        if (typeof runtimeModule.runWorkflowCommand !== 'function') throw new TypeError('Missing runWorkflowCommand export');
+        if (typeof runtimeModule?.executeWorkflowRequest !== 'function') throw new TypeError('Missing executeWorkflowRequest export');
         return runtimeModule;
       });
       runtime.catch(() => { runtime = undefined; loadedHash = null; });
@@ -353,19 +367,151 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function readRuntimeResult(output: string) {
-  const line = output.replace(/\r?\n$/, '');
-  if (/[\r\n]/.test(line)) return null;
+function normalizeRuntimeResponse(response: unknown) {
+  const invalid = () => ({
+    serverError: {code: 'runtime_output_invalid' as const, message: 'Expected one JSON object line from the ARC runtime.'},
+  });
   try {
-    const result: unknown = JSON.parse(line);
-    return isRecord(result) ? result : null;
+    if (!isRecord(response)) return invalid();
+    const {exitCode, result} = response;
+    if (typeof exitCode !== 'number' || !Number.isInteger(exitCode) || exitCode < 0 || exitCode > 3 || !isRecord(result)) {
+      return invalid();
+    }
+    const normalized: unknown = JSON.parse(JSON.stringify(result));
+    return isRecord(normalized) ? {exitCode, result: normalized} : invalid();
   } catch {
-    return null;
+    return invalid();
   }
+}
+
+async function runRuntime(runtime: RuntimeModule, request: RuntimeRequest, env: Record<string, string>) {
+  let response: unknown;
+  try {
+    response = await runtime.executeWorkflowRequest(request, {env});
+  } catch {
+    return {serverError: {code: 'runtime_threw' as const, message: 'The ARC runtime threw an exception.'}};
+  }
+  return normalizeRuntimeResponse(response);
+}
+
+const STATUS_WORKER_CODE = `
+  const {parentPort, workerData} = require('node:worker_threads');
+  let runtime;
+  async function execute({request, env}) {
+    runtime ??= import(workerData);
+    const {executeWorkflowRequest} = await runtime;
+    const response = await executeWorkflowRequest(request, {env});
+    try {
+      parentPort.postMessage(response);
+    } catch {
+      parentPort.postMessage(undefined);
+    }
+  }
+  parentPort.on('message', job => {
+    execute(job).catch(error => queueMicrotask(() => { throw error; }));
+  });
+`;
+
+interface StatusJob {
+  request: RuntimeRequest;
+  env: Record<string, string>;
+  resolve: (response: unknown) => void;
+  reject: (error: Error) => void;
+}
+
+function createStatusPool(userHome: string, runtimeHash: string) {
+  const commandUrl = pathToFileURL(runtimeCorePaths(userHome).command).href;
+  const capacity = Math.min(4, availableParallelism());
+  const workers = new Map<Worker, StatusJob | null>();
+  const queue: StatusJob[] = [];
+  let closed = false;
+
+  function dispatch() {
+    for (const [worker, active] of workers) {
+      if (active) continue;
+      const job = queue.shift();
+      if (!job) break;
+      workers.set(worker, job);
+      try {
+        worker.postMessage({request: job.request, env: job.env});
+      } catch {
+        void worker.terminate();
+      }
+    }
+  }
+
+  function fill() {
+    while (workers.size < capacity && !closed) {
+      let worker: Worker;
+      try {
+        worker = new Worker(STATUS_WORKER_CODE, {eval: true, workerData: commandUrl});
+      } catch (error) {
+        if (workers.size === 0) {
+          for (const job of queue.splice(0)) job.reject(error as Error);
+        }
+        break;
+      }
+      workers.set(worker, null);
+      worker.on('message', response => {
+        const job = workers.get(worker);
+        if (!job) return;
+        workers.set(worker, null);
+        job.resolve(response);
+        dispatch();
+      });
+      // An uncaught worker error is followed by exit, which settles the active job.
+      worker.on('error', () => {});
+      worker.on('exit', code => {
+        workers.get(worker)?.reject(new Error(`Status worker exited (${code})`));
+        workers.delete(worker);
+        fill();
+        dispatch();
+      });
+      worker.unref();
+    }
+  }
+
+  let closing: Promise<void> | undefined;
+  return {
+    runtimeHash,
+    executeWorkflowRequest(request: RuntimeRequest, {env}: {env: Record<string, string>}) {
+      return new Promise<unknown>((resolve, reject) => {
+        if (closed) {
+          reject(new Error('Status worker pool is closed'));
+          return;
+        }
+        queue.push({request, env, resolve, reject});
+        fill();
+        dispatch();
+      });
+    },
+    close() {
+      closed = true;
+      const error = new Error('Status worker pool is closed');
+      for (const job of queue.splice(0)) job.reject(error);
+      closing ??= Promise.all([...workers.keys()].map(worker => worker.terminate())).then(() => {});
+      return closing;
+    },
+  };
 }
 
 function pick(source: Record<string, unknown>, keys: readonly string[]) {
   return Object.fromEntries(keys.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]]));
+}
+
+function pickLists(source: Record<string, unknown>, lists: Record<string, readonly string[]>): Record<string, unknown> {
+  const selected: Record<string, unknown> = {};
+  for (const [key, fields] of Object.entries(lists)) {
+    const list = source[key];
+    if (!Object.hasOwn(source, key) || !Array.isArray(list)) continue;
+    let entries = list.filter(isRecord);
+    if (key === 'intents') {
+      entries = entries.filter(({status}) => status === 'prepared' || status === 'unknown' || status === 'mismatch');
+    }
+    if (key === 'findings') entries = entries.filter(entry => entry.status !== 'closed');
+    selected[key] = entries.map(entry => pick(entry, fields));
+  }
+  return selected;
 }
 
 export function summarizeStatus(result: unknown): unknown {
@@ -381,16 +527,7 @@ export function summarizeStatus(result: unknown): unknown {
     acceptances: ['id', 'taskId', 'stale'],
     commits: ['taskId', 'commit'],
   };
-  for (const [key, fields] of Object.entries(lists)) {
-    const list = source[key];
-    if (!Object.hasOwn(source, key) || !Array.isArray(list)) continue;
-    let entries = list.filter(isRecord);
-    if (key === 'intents') {
-      entries = entries.filter(({status}) => status === 'prepared' || status === 'unknown' || status === 'mismatch');
-    }
-    if (key === 'findings') entries = entries.filter(entry => entry.status !== 'closed');
-    state[key] = entries.map(entry => pick(entry, fields));
-  }
+  Object.assign(state, pickLists(source, lists));
 
   const summary: Record<string, unknown> = {...pick(result, [
     'workflowId', 'decision', 'revision', 'ruleIds', 'reason', 'coverage', 'support', 'nextActions', 'requiredEvidence',
@@ -405,6 +542,36 @@ export function summarizeStatus(result: unknown): unknown {
   return {...summary, view: 'summary', omitted: [...omitted].sort()};
 }
 
+export function compactStatus(result: unknown): unknown {
+  if (!isRecord(result) || !Object.hasOwn(result, 'state') || !isRecord(result.state)) return result;
+
+  const source = result.state;
+  const state = pick(source, ['target', 'targetVersion', 'scopeVersion', 'unresolved']);
+  if (isRecord(state.target)) state.target = pick(state.target, ['head', 'branch']);
+  if (Array.isArray(state.unresolved)) {
+    state.unresolved = state.unresolved.filter(entry => isRecord(entry) && !entry.resolvedBy);
+  }
+  Object.assign(state, pickLists(source, {
+    tasks: ['id', 'status'],
+    intents: ['requestId', 'taskId', 'operation', 'status'],
+    findings: ['id', 'taskId', 'checkId', 'status'],
+  }));
+
+  const compact: Record<string, unknown> = {...pick(result, [
+    'workflowId', 'decision', 'revision', 'ruleIds', 'reason', 'nextActions', 'requiredEvidence',
+  ]), state};
+  if (Object.hasOwn(result, 'changeFingerprints') && isRecord(result.changeFingerprints)) {
+    compact.changeFingerprints = pick(result.changeFingerprints, ['tasks', 'final']);
+  }
+  return {...compact, view: 'compact'};
+}
+
+function viewStatus(result: unknown, view: StatusView = 'summary'): unknown {
+  if (view === 'full') return result;
+  if (view === 'compact') return compactStatus(result);
+  return summarizeStatus(result);
+}
+
 export function summarizeDecision(result: Record<string, unknown>): Record<string, unknown> {
   if (result.decision === 'allow' && result.proposedTransition != null) {
     const {proposedTransition: _omitted, ...rest} = result;
@@ -413,15 +580,106 @@ export function summarizeDecision(result: Record<string, unknown>): Record<strin
   return {...result, view: 'summary', omitted: []};
 }
 
+function parseStatusBatch({items, cwd}: ToolParams) {
+  const invalid = (field: string, expected: string) => ({
+    invalidFields: [{field, problem: 'invalid_value', expected}],
+  });
+  if (!Array.isArray(items) || items.length < 1 || items.length > 20) return invalid('items', '1-20 items');
+  const seen = new Set<string>();
+  const batch: {workflow: string; cwd: string}[] = [];
+  for (const [index, item] of items.entries()) {
+    const field = `items[${index}]`;
+    if (!isRecord(item)) return invalid(field, 'object');
+    if (typeof item.workflow !== 'string') return invalid(field + '.workflow', 'string');
+    if (Object.hasOwn(item, 'cwd') && typeof item.cwd !== 'string') return invalid(field + '.cwd', 'string');
+    if (Object.keys(item).some(key => key !== 'workflow' && key !== 'cwd')) return invalid(field, 'workflow and optional cwd');
+    const resolvedCwd = typeof item.cwd === 'string' ? item.cwd : cwd;
+    const pair = JSON.stringify([item.workflow, resolvedCwd]);
+    if (seen.has(pair)) return invalid(field, 'unique workflow and cwd');
+    seen.add(pair);
+    batch.push({workflow: item.workflow, cwd: resolvedCwd});
+  }
+  return {batch};
+}
+
 export function createToolHandler({
-  readConfig, loadRuntime, readCore = readRuntimeCoreState, userHome, onCall = null, cliOnly = CLI_ONLY_COMMANDS,
+  readConfig, userHome, loadRuntime,
+  readCore = readRuntimeCoreState, onCall = null,
   observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS,
 }: ToolHandlerOptions) {
-  async function execute(toolName: string, params: ToolParams) {
+  const runtimeLoader = loadRuntime ?? createRuntimeLoader({userHome});
+  let statusPool: ReturnType<typeof createStatusPool> | undefined;
+  let closing: Promise<void> | undefined;
+  let retiring: Promise<void> = Promise.resolve();
+
+  function configuredPlatform(platform: Platform) {
     const config = readConfig();
     if (config.enabled === false) return serverFailure('server_disabled', 'The ARC MCP server is disabled.');
-    const home = config.homes?.[params.platform];
-    if (!home) return serverFailure('platform_not_configured', 'The requested platform has no configured ARC home.');
+    if (!config.homes?.[platform]) return serverFailure('platform_not_configured', 'The requested platform has no configured ARC home.');
+    return {config};
+  }
+
+  function checkConfiguredCore(packageVersion: unknown) {
+    const core = readCore(userHome);
+    if (core.state !== 'ready') return serverFailure('runtime_unavailable', 'The ARC runtime core is not available.');
+    const mismatch = () => serverFailure('runtime_version_mismatch',
+      'The ARC runtime core changed after this server started. Restart the ARC MCP server.');
+    if (core.manifest.packageVersion !== packageVersion) return mismatch();
+    const loadedHash = runtimeLoader.loadedRuntimeHash?.() ?? null;
+    if (loadedHash !== null && loadedHash !== core.manifest.runtimeHash) return mismatch();
+    return core;
+  }
+
+  async function loadConfiguredRuntime(packageVersion: unknown) {
+    const core = checkConfiguredCore(packageVersion);
+    if ('content' in core) return core;
+    try {
+      return {runtime: await runtimeLoader()};
+    } catch {
+      return serverFailure('runtime_unavailable', 'Unable to load the configured ARC runtime.');
+    }
+  }
+
+  function loadStatusRuntime(packageVersion: unknown) {
+    if (loadRuntime) return loadConfiguredRuntime(packageVersion);
+    const core = checkConfiguredCore(packageVersion);
+    if ('content' in core) return core;
+    if (closing) return serverFailure('runtime_unavailable', 'The ARC MCP server is closing.');
+    if (statusPool?.runtimeHash !== core.manifest.runtimeHash) {
+      if (statusPool) {
+        const stopped = statusPool.close();
+        retiring = Promise.all([retiring, stopped]).then(() => {});
+      }
+      statusPool = createStatusPool(userHome, core.manifest.runtimeHash);
+    }
+    return {runtime: statusPool};
+  }
+
+  async function executeStatusBatch(params: ToolParams, config: ReturnType<ToolHandlerOptions['readConfig']>) {
+    const parsed = parseStatusBatch(params);
+    if ('invalidFields' in parsed) {
+      return cliResult(2, {
+        workflowId: null, decision: 'deny', reasonCode: 'invalid_request',
+        message: 'Invalid status batch items.', invalidFields: parsed.invalidFields,
+      });
+    }
+    const loaded = await loadStatusRuntime(config.packageVersion);
+    if ('content' in loaded) return loaded;
+    const view = params.view ?? 'summary';
+    const items = await Promise.all(parsed.batch.map(async ({workflow, cwd}) => {
+      const response = await runRuntime(loaded.runtime, {command: 'status', cwd, workflowId: workflow}, {...config.env});
+      if ('serverError' in response) return {workflow, cwd, serverError: response.serverError};
+      const {exitCode, result} = response;
+      return {workflow, cwd, exitCode, result: viewStatus(result, view)};
+    }));
+    return cliResult(0, {view, items});
+  }
+
+  async function execute(toolName: string, params: ToolParams) {
+    const configured = configuredPlatform(params.platform);
+    if ('content' in configured) return configured;
+    const {config} = configured;
+    if (toolName === STATUS_BATCH_TOOL.name) return executeStatusBatch(params, config);
     const tool = toolsByName.get(toolName);
     if (!tool) throw new RangeError(`Unknown ARC MCP tool: ${toolName}`);
 
@@ -430,44 +688,32 @@ export function createToolHandler({
     if (toolName === 'arc_observe' && Number.isInteger(waitMs) && (waitMs as number) > limitMs) {
       return deny(params, 'mcp_long_wait_unsupported', `Use the CLI path for observe with waitMs > ${limitMs}.`, {limitMs});
     }
-    if (cliOnly.includes(tool.args.join(' '))) {
-      return deny(params, 'mcp_cli_only_command', 'Use the CLI path for this command.');
-    }
-
-    const core = readCore(userHome);
-    if (core.state !== 'ready') return serverFailure('runtime_unavailable', 'The ARC runtime core is not available.');
-    const mismatch = () => serverFailure('runtime_version_mismatch',
-      'The ARC runtime core changed after this server started. Restart the ARC MCP server.');
-    if (core.manifest.packageVersion !== config.packageVersion) return mismatch();
-    const loadedHash = loadRuntime.loadedRuntimeHash?.() ?? null;
-    if (loadedHash !== null && loadedHash !== core.manifest.runtimeHash) return mismatch();
-
-    let runtime;
-    try {
-      runtime = await loadRuntime();
-    } catch {
-      return serverFailure('runtime_unavailable', 'Unable to load the configured ARC runtime.');
-    }
-
-    let output = '';
-    const io: RuntimeIO = {output: {write: chunk => { output += chunk; }}, env: {...config.env}};
-    let exitCode;
-    try {
-      if (tool.input) io.input = params.input === undefined ? '' : JSON.stringify(params.input);
-      exitCode = await runtime.runWorkflowCommand(buildCommandArgs(tool, params), io);
-    } catch {
-      return serverFailure('runtime_threw', 'The ARC runtime threw an exception.');
-    }
-
-    const result = readRuntimeResult(output);
-    if (!result) return serverFailure('runtime_output_invalid', 'Expected one JSON object line from the ARC runtime.');
+    const loaded = await loadConfiguredRuntime(config.packageVersion);
+    if ('content' in loaded) return loaded;
+    const response = await runRuntime(loaded.runtime, {
+      command: tool.command,
+      cwd: params.cwd,
+      workflowId: tool.workflow ? params.workflow : undefined,
+      slug: tool.slug ? params.slug : undefined,
+      input: tool.input ? params.input : undefined,
+    }, {...config.env});
+    if ('serverError' in response) return serverFailure(response.serverError.code, response.serverError.message);
+    const {exitCode, result} = response;
+    if (toolName === 'arc_status') return cliResult(exitCode, viewStatus(result, params.view));
     if (!tool.view || params.view === 'full') return cliResult(exitCode, result);
-    return cliResult(exitCode, toolName === 'arc_status' ? summarizeStatus(result) : summarizeDecision(result));
+    return cliResult(exitCode, summarizeDecision(result));
   }
 
-  return async (toolName: string, params: ToolParams) => {
+  const handle = async (toolName: string, params: ToolParams) => {
     const response = await execute(toolName, params);
     onCall?.({tool: toolName, platform: params.platform, ...response.meta});
     return response;
   };
+  return Object.assign(handle, {
+    close() {
+      closing ??= Promise.all([retiring, statusPool?.close()]).then(() => {});
+      return closing;
+    },
+    loadedRuntimeHash: () => runtimeLoader.loadedRuntimeHash?.() ?? null,
+  });
 }

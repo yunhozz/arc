@@ -71,7 +71,7 @@ test('T-3: the same-port gate authenticates every HTTP path before fastmcp', asy
     const payload = list.headers['content-type'].startsWith('text/event-stream')
       ? list.data.split('\n').find(line => line.startsWith('data: ')).slice(6)
       : list.data;
-    assert.equal(JSON.parse(payload).result.tools.length, TOOLS.length + MANAGEMENT_TOOLS.length);
+    assert.equal(JSON.parse(payload).result.tools.length, TOOLS.length + MANAGEMENT_TOOLS.length + 1);
   } finally {
     await server.close();
   }

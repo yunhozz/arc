@@ -8,7 +8,42 @@ const api=await import('../../lib/installer/manifest.mjs').catch(()=>({}));
 const native=loadNative({artifactDirectory:'build/native'}); const safeFs={openRoot:p=>openRoot(p,{native})};
 const source=new URL('../../',import.meta.url).pathname;
 function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-payload-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));for(const name of ['install.command','package.json','package-lock.json','bin','lib','scripts','vendor','shared','codex','claude','gemini','grok'])fs.cpSync(path.join(source,name),path.join(root,name),{recursive:true,filter:from=>!api.SOURCE_ONLY_FILES.has(path.relative(source,from).split(path.sep).join('/'))});flattenFixtureReferences(root);fs.mkdirSync(`${root}/prebuilds`);const artifacts={};for(const tuple of ['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu']){fs.mkdirSync(`${root}/prebuilds/${tuple}`);fs.writeFileSync(`${root}/prebuilds/${tuple}/arc_safe_fs.node`,'native fixture');artifacts[tuple]={napi:8};}fs.writeFileSync(`${root}/prebuilds/index.json`,JSON.stringify({artifacts}));refresh(root);return root;}
-function refresh(root){const r=spawnSync(process.execPath,[`${source}/scripts/update-manifest.mjs`,'--root',root],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);}
+function refresh(root,...args){const r=spawnSync(process.execPath,[`${source}/scripts/update-manifest.mjs`,'--root',root,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);}
+function unbuiltFixture(t) {
+ const root = fixture(t);
+ fs.copyFileSync(path.join(source, 'MANIFEST.sha256'), path.join(root, 'MANIFEST.sha256'));
+ for (const relative of ['lib/runtime', 'lib/mcp', 'shared/skill/runtime']) {
+  fs.rmSync(path.join(root, relative), {recursive: true});
+ }
+ return root;
+}
+
+test('update-manifest fails before build with a build hint', t => {
+ const root = unbuiltFixture(t);
+ const manifest = path.join(root, 'MANIFEST.sha256');
+ const original = fs.readFileSync(manifest);
+ for (const args of [['--check'], []]) {
+  const result = spawnSync(process.execPath, ['scripts/update-manifest.mjs', ...args], {
+   cwd: root, encoding: 'utf8',
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /generated output missing: lib\/runtime\/.+; run scripts\/build\.mjs/);
+ }
+ assert.deepEqual(fs.readFileSync(manifest), original);
+});
+
+test('update-manifest --prune-generated drops missing generated entries', t => {
+ const root = unbuiltFixture(t);
+ const run = (...args) => spawnSync(process.execPath, [
+  path.join(source, 'scripts/update-manifest.mjs'), '--root', root, ...args,
+ ], {encoding: 'utf8'});
+ const refused = run();
+ assert.equal(refused.status, 1, refused.stderr);
+ const result = run('--prune-generated');
+ assert.equal(result.status, 0, result.stderr);
+ assert.doesNotMatch(fs.readFileSync(path.join(root, 'MANIFEST.sha256'), 'utf8'), /  lib\/runtime\//);
+});
+
 function verify(root){return api.verifyPayload({packageRoot:root,safeFs});}
 function compositionFixture(t){const root=fixture(t);fs.rmSync(`${root}/scripts/update-superpowers.sh`,{force:true});refresh(root);return root;}
 test('payload ignores an unlisted root README.md and rejects a listed one', t => {
@@ -110,7 +145,7 @@ for(const[,name]of referencePaths)test(`static payload requires shared/${name} a
 for(const platform of ['codex','claude'])test(`reintroduced ${platform} imported copy fails C1`,t=>{const root=compositionFixture(t);fs.copyFileSync(root+'/shared/skill/references/brainstorming.md',root+'/'+platform+'/skill/references/brainstorming.md');refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/C1/.test(error.message)&&error.message.includes('references/brainstorming.md'));});
 test('reintroduced platform runtime copy fails C1',t=>{for(const platform of ['codex','claude']){const root=compositionFixture(t),name=platform+'/skill/runtime/cli.mjs';fs.mkdirSync(path.dirname(root+'/'+name),{recursive:true});fs.copyFileSync(root+'/shared/skill/runtime/cli.mjs',root+'/'+name);refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/C1/.test(error.message)&&error.message.includes('runtime/cli.mjs'));}});
 for(const prefix of ['shared','codex','claude','gemini','grok'])test(`payload rejects nested ${prefix} reference tree`,t=>{const root=compositionFixture(t),base=root+'/'+prefix+'/skill/references/superpowers';fs.mkdirSync(base,{recursive:true});fs.writeFileSync(base+'/x.md','nested');refresh(root);assert.throws(()=>verify(root),/nested/i);});
-test('payload rejects missing shared/skill tree',t=>{const root=compositionFixture(t);fs.rmSync(root+'/shared/skill',{recursive:true});refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/Required flat reference file is missing/.test(error.message));});
+test('payload rejects missing shared/skill tree',t=>{const root=compositionFixture(t);fs.rmSync(root+'/shared/skill',{recursive:true});refresh(root,'--prune-generated');assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/Required flat reference file is missing/.test(error.message));});
 const localUpdater='scripts/update-superpowers.sh';
 const deployScript = 'scripts/deploy.sh';
 const deployBytes = Buffer.from('#!/bin/sh\nexit 99\n');
@@ -169,7 +204,7 @@ const requiredRuntimePaths = [
 ];
 test('regenerating the manifest cannot hide any required canonical or installed runtime asset',t=>{
  const root=fixture(t);const required=['shared/skill/runtime/role-policy.json',...requiredRuntimePaths,...requiredRuntimePaths.map(name=>'shared/skill/runtime/'+name.slice('lib/runtime/'.length)),'lib/installer/runtime-assets.mjs'];
- for(const name of required){const file=path.join(root,name);assert.ok(fs.existsSync(file),name);const bytes=fs.readFileSync(file);fs.unlinkSync(file);refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&error.message.includes('Required runtime asset is missing: '+name),name);fs.writeFileSync(file,bytes);}
+ for(const name of required){const file=path.join(root,name);assert.ok(fs.existsSync(file),name);const bytes=fs.readFileSync(file);fs.unlinkSync(file);refresh(root,'--prune-generated');assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&error.message.includes('Required runtime asset is missing: '+name),name);fs.writeFileSync(file,bytes);}
  refresh(root);assert.ok(verify(root).files instanceof Map);
 });
 for(const name of ['lib/prompts/agent-fragments.json','lib/prompts/render.mjs'])test(`payload requires fragment asset after manifest regeneration: ${name}`,t=>{const root=fixture(t);fs.unlinkSync(`${root}/${name}`);refresh(root);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});});

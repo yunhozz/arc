@@ -95,7 +95,7 @@ test('canonical document object evidence ignores repository-local replace refs',
 });
 
 test('cooperative CLI verifies exact approved document commit before durable assignment intent',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
- const {runWorkflowCommand:runCli}=await import('../../lib/runtime/command.mjs');
+ const {executeWorkflowRequest}=await import('../../lib/runtime/command.mjs');
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-docs-')));
  const keepFixture=process.env.ARC_KEEP_GIT_INTEGRATION_FIXTURE==='1';
  t.after(async()=>{
@@ -105,7 +105,7 @@ test('cooperative CLI verifies exact approved document commit before durable ass
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_AUTHOR_NAME:'ARC fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'ARC fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'});
  const git=(...args)=>{const r=spawnSync('git',args,{cwd:root,env,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
- const cli=async(workflow,command,input)=>{let output='';const code=await runCli([command,'--cwd',root,'--workflow',workflow,...(input===undefined?[]:['--input','-'])],{input:JSON.stringify(input),output:{write:s=>output+=s}});return {code,...JSON.parse(output)};};
+ const cli=async(workflow,command,input)=>{const {exitCode:code,result}=await executeWorkflowRequest({command,cwd:root,workflowId:workflow,input});return {code,...result};};
  const actor={id:'operator',role:'orchestrator'},init={mode:'plan',actor,selection:{messageRef:'user:target',contentHash:hash('target')}};
  git('init','--initial-branch=fixture');git('config','core.hooksPath',path.join(root,'no-hooks'));git('config','commit.gpgsign','false');
  await fs.writeFile(path.join(root,'code.mjs'),'base');git('add','--','code.mjs');git('commit','-m','base');const base=git('rev-parse','HEAD');
@@ -138,7 +138,7 @@ test('cooperative CLI verifies exact approved document commit before durable ass
 });
 
 test('cooperative acceptance reconciles actual focused Git commit and preserves mismatched history for independent inspection',{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
- const {runWorkflowCommand:runCli}=await import('../../lib/runtime/command.mjs');
+ const {executeWorkflowRequest}=await import('../../lib/runtime/command.mjs');
  const retainedRoot=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-acceptance-'))),retained=[];
  t.after(async()=>{if(process.env.ARC_KEEP_GIT_INTEGRATION_FIXTURE==='1')t.diagnostic(JSON.stringify({retained:true,root:retainedRoot,fixtures:retained}));else await fs.rm(retainedRoot,{recursive:true,force:true});});
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
@@ -147,7 +147,7 @@ test('cooperative acceptance reconciles actual focused Git commit and preserves 
   const root=path.join(retainedRoot,scenario);await fs.mkdir(root);
   const git=(...args)=>{const r=spawnSync('git',args,{cwd:root,env,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
   const workflow='T4',actor={id:'operator',role:'orchestrator'};let revision=0;
-  const cli=async(command,input,want=0)=>{let output='';const code=await runCli([command,'--cwd',root,'--workflow',workflow,...(input===undefined?[]:['--input','-'])],{input:JSON.stringify(input),output:{write:s=>output+=s}});assert.equal(code,want,output);return JSON.parse(output);};
+  const cli=async(command,input,want=0)=>{const {exitCode,result}=await executeWorkflowRequest({command,cwd:root,workflowId:workflow,input});assert.equal(exitCode,want,JSON.stringify(result));return result;};
   const mutate=async(command,input,want=0)=>{const out=await cli(command,{requestId:'r'+revision,expectedRevision:revision,actor,...input},want);revision=out.revision;return out;};
   git('init','--initial-branch=fixture');git('config','core.hooksPath',path.join(root,'no-hooks'));git('config','commit.gpgsign','false');
   await fs.writeFile(path.join(root,'code.mjs'),'one');await fs.writeFile(path.join(root,'other.mjs'),'other base');git('add','--','code.mjs','other.mjs');git('commit','-m','base');
@@ -204,7 +204,7 @@ const progressPlan=checkedPlan+'| T1 | 수용 |\n';
 
 async function laterAssignmentFixtures(t){
  const retainedRoot=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-later-assignment-')));
- const {runWorkflowCommand:runCli}=await import('../../lib/runtime/command.mjs');
+ const {executeWorkflowRequest}=await import('../../lib/runtime/command.mjs');
  t.after(async()=>{
   if(process.env.ARC_KEEP_GIT_INTEGRATION_FIXTURE==='1')t.diagnostic(JSON.stringify({retained:true,root:retainedRoot}));
   else await fs.rm(retainedRoot,{recursive:true,force:true});
@@ -231,10 +231,9 @@ async function laterAssignmentFixtures(t){
   const descriptor={executable:process.execPath,args:['--version'],cwd:root,env:{},outputs:[]};
   let revision=0;
   const cli=async(command,input,want)=>{
-   let output='';
-   const code=await runCli([command,'--cwd',root,'--workflow',workflow,...(input===undefined?[]:['--input','-'])],{input:JSON.stringify(input),output:{write:s=>output+=s}});
-   if(want!==undefined)assert.equal(code,want,output);
-   return JSON.parse(output);
+   const {exitCode,result}=await executeWorkflowRequest({command,cwd:root,workflowId:workflow,input});
+   if(want!==undefined)assert.equal(exitCode,want,JSON.stringify(result));
+   return result;
   };
   const mutate=async(command,requestId,input,want=0)=>{
    const out=await cli(command,{requestId,expectedRevision:revision,actor,...input},want);

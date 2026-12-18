@@ -203,12 +203,12 @@ test('every coordination reference states the control-file bridge holds and viol
   }
 });
 
-test('both harnesses require escalation for every runtime command as an Orchestrator obligation', async () => {
+test('both harnesses require escalation for the CLI observe wait as an Orchestrator obligation', async () => {
   const lines = [];
   for (const harness of Object.keys(harnesses)) {
     const text = await read(harness, 'coordination.md');
     const line = text.split('\n').find(line => line.startsWith('- On a Codex host ask the user for escalation approval'));
-    assert.ok(line.includes('`routing-status`'));
+    assert.ok(line.includes('`observe`'));
     lines.push(line);
   }
   assert.equal(lines[0], lines[1]);

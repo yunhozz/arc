@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {fileURLToPath} from 'node:url';
-
-const cli = fileURLToPath(new URL('../../lib/runtime/cli.mjs', import.meta.url));
+import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 const loadWriter = () => import('../../lib/runtime/handoff-record.mjs');
 
 async function linkedWorktree(t) {
@@ -135,31 +133,26 @@ test('reports failure with inline fallback', async t => {
   assert.equal(await fs.readFile(arc, 'utf8'), 'existing file');
 });
 
-test('cli parses handoff-record write options', async t => {
+test('API validates handoff-record write options', async t => {
   const {cwd, handoff} = await linkedWorktree(t);
-  const run = (slug, input, inputOption = '-') => {
-    const result = spawnSync(process.execPath,
-      [cli, 'handoff-record', 'write', '--cwd', cwd, '--slug', slug, '--input', inputOption],
-      {input, encoding: 'utf8', env: {...process.env, NODE_NO_WARNINGS: '1'}});
-    assert.ifError(result.error);
-    assert.equal(result.stderr, '');
-    assert.match(result.stdout, /^[^\n]+\n$/);
-    return [result.status, JSON.parse(result.stdout)];
+  const run = async (slug, input) => {
+    const {exitCode, result} = await executeWorkflowRequest({command: 'handoff-record write', cwd, slug, input});
+    return [exitCode, result];
   };
   const record = path.join(handoff, 'task.md');
-  const input = JSON.stringify({content: '# CLI record\n'});
-  assert.deepEqual(run('task', input), [0, {decision: 'allow', path: record, created: true}]);
+  const input = {content: '# CLI record\n'};
+  assert.deepEqual(await run('task', input), [0, {decision: 'allow', path: record, created: true}]);
   assert.equal(await fs.readFile(record, 'utf8'), '# CLI record\n');
-  const [denied, denial] = run('../task', input);
+  const [denied, denial] = await run('../task', input);
   assert.equal(denied, 2);
   assert.equal(denial.reasonCode, 'invalid_slug');
-  for (const [body, inputOption] of [['{'], ['{"content":""}'], ['{"content":3}'], [input, 'file']]) {
-    const [failed, exception] = run('task', body, inputOption);
+  for (const body of [undefined, {content: ''}, {content: 3}]) {
+    const [failed, exception] = await run('task', body);
     assert.equal(failed, 1);
     assert.equal(exception.fallback, 'inline');
   }
   await fs.mkdir(path.join(handoff, 'blocked.md'));
-  const [held, hold] = run('blocked', input);
+  const [held, hold] = await run('blocked', input);
   assert.equal(held, 3);
   assert.equal(hold.reasonCode, 'handoff_write_failed');
   assert.equal(hold.fallback, 'inline');
@@ -313,36 +306,24 @@ test('save-revision keeps the write failure when temporary cleanup fails', async
   assert.doesNotMatch(result.message, /cleanup failed/);
 });
 
-test('cli parses handoff-record save-revision', async t => {
+test('API validates handoff-record save-revision', async t => {
   const {cwd, input, destination} = await revisionSource(t);
-  const run = (slug, body, inputOption = '-') => {
-    const result = spawnSync(process.execPath,
-      [cli, 'handoff-record', 'save-revision', '--cwd', cwd, '--slug', slug, '--input', inputOption],
-      {input: body, encoding: 'utf8', env: {...process.env, NODE_NO_WARNINGS: '1'}});
-    assert.ifError(result.error);
-    assert.equal(result.stderr, '');
-    assert.match(result.stdout, /^[^\n]+\n$/);
-    return [result.status, JSON.parse(result.stdout)];
+  const run = async (slug, input) => {
+    const {exitCode, result} = await executeWorkflowRequest({command: 'handoff-record save-revision', cwd, slug, input});
+    return [exitCode, result];
   };
-  const body = JSON.stringify(input);
-  assert.deepEqual(run('s', body), [0, {
+  assert.deepEqual(await run('s', input), [0, {
     decision: 'allow', path: destination, contentHash: input.contentHash, created: true,
   }]);
-  const [denied, denial] = run('../s', body);
+  const [denied, denial] = await run('../s', input);
   assert.equal(denied, 2);
   assertRevisionFailure(denial, 'deny', 'invalid_slug');
-  for (const args of [
-    ['{"sourcePath":1}'],
-    [JSON.stringify({...input, sourcePath: 1})],
-    [JSON.stringify({...input, extra: true})],
-    [body, 'file'],
-    ['{'],
-  ]) {
-    const [failed, failure] = run('s', ...args);
+  for (const body of [{sourcePath: 1}, {...input, sourcePath: 1}, {...input, extra: true}, undefined]) {
+    const [failed, failure] = await run('s', body);
     assert.equal(failed, 1);
     assertRevisionFailure(failure, 'hold', 'handoff_write_failed');
   }
-  const [held, failure] = run('s', JSON.stringify({...input, contentHash: revisionHash('wrong')}));
+  const [held, failure] = await run('s', {...input, contentHash: revisionHash('wrong')});
   assert.equal(held, 3);
   assertRevisionFailure(failure, 'hold', 'revision_source_mismatch');
 });
