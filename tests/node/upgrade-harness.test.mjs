@@ -174,3 +174,14 @@ for(const skipped of ['codex','claude'])test(`upgrade output reports ${skipped} 
  const result=await api.upgradeInstalledTargets({packageRoot:staticPackageFixture(t),state,safeFs});let stdout='',stderr='';const code=report(result,{write:s=>stdout+=s},{write:s=>stderr+=s});
  assert.equal(code,0,stderr);assert.equal(stdout.split('\n').filter(line=>line==='Residual path: '+filename).length,1);assert.match(stdout,new RegExp((installed==='codex'?'Codex':'Claude')+': harness updated'));assert.equal(fs.readFileSync(filename,'utf8'),'user profile');assert.equal(fs.existsSync(path.join(home,'.'+skipped,'skills/arc')),false);
 });
+
+test('an installed __pycache__ does not block upgrade', async t => {
+ const {installedUiCacheFixture} = await import('./fixtures/installed-ui-cache.mjs');
+ const {userHome, packageRoot, arc, cache} = installedUiCacheFixture(t, safeFs);
+ const state = stateApi.collectInstalledState({safeFs, userHome, env: {}, cwd: userHome});
+ const result = await api.upgradeInstalledTargets({packageRoot, state, safeFs});
+ assert.equal(result.results[0].status, 'installed', result.results[0].error?.stack);
+ assert.equal(fs.existsSync(cache), false);
+ const script = 'references/ui-ux-pro-max/scripts/search.py';
+ assert.deepEqual(fs.readFileSync(path.join(arc, script)), fs.readFileSync(path.join(packageRoot, 'shared/skill', script)));
+});

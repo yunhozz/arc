@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "skill": "agent-browser",
+  "source": {
+    "type": "npm",
+    "package": "agent-browser",
+    "version": "0.45.1",
+    "integrity": "sha512-Uqhols+f/lDzeUCIfbqlAFuDg2i0BoPRLruFN+hoXJVsGENUVfB77Cgs0MI5WgtqIw3Jp+dWFqsgsI+MyaM/6Q=="
+  },
+  "fetchedAt": "2026-12-19T04:50:15.886Z",
+  "files": {
+    "LICENSE": {
+      "source": "LICENSE",
+      "sha256": "014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff"
+    },
+    "core/guide.md": {
+      "source": "skill-data/core/SKILL.md",
+      "sha256": "8d19863e1ecfe68bef8ae41c34dd94f1513a960f9d9dbb171ec2c5a83496e393"
+    },
+    "dogfood/guide.md": {
+      "source": "skill-data/dogfood/SKILL.md",
+      "sha256": "83afc0f6ce5598ae56ab06c7e18090d6769ec0a9a2abb3a12df240a81c77ed02"
+    },
+    "dogfood/references/issue-taxonomy.md": {
+      "source": "skill-data/dogfood/references/issue-taxonomy.md",
+      "sha256": "dee7e925f7fe001903de6cc14f9656bcda90d069bbf65a2273f22202efebba09"
+    },
+    "dogfood/templates/dogfood-report-template.md": {
+      "source": "skill-data/dogfood/templates/dogfood-report-template.md",
+      "sha256": "55eef9286e32e595dcfca30db76352e9f1d149a78b60b54644eb701072364f35"
+    }
+  }
+}

@@ -209,3 +209,38 @@ test('regenerating the manifest cannot hide any required canonical or installed 
 });
 for(const name of ['lib/prompts/agent-fragments.json','lib/prompts/render.mjs'])test(`payload requires fragment asset after manifest regeneration: ${name}`,t=>{const root=fixture(t);fs.unlinkSync(`${root}/${name}`);refresh(root);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});});
 test('payload rejects malformed fragment mapping after manifest regeneration',t=>{const root=fixture(t),name=`${root}/lib/prompts/agent-fragments.json`,registry=JSON.parse(fs.readFileSync(name));registry.targets[0].fragments.reverse();fs.writeFileSync(name,JSON.stringify(registry));refresh(root);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});});
+
+for (const name of ['ui-ux-pro-max/guide.md', 'ui-ux-pro-max/provenance.json', 'agent-browser/core/guide.md']) {
+ test(`payload without ${name} is rejected after manifest refresh`, t => {
+  const root = fixture(t);
+  fs.rmSync(path.join(root, 'shared/skill/references', name));
+  refresh(root);
+  assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION'});
+ });
+}
+
+test('payload without both UI skill folders is rejected after manifest refresh', t => {
+ const root = fixture(t);
+ for (const name of ['ui-ux-pro-max', 'agent-browser']) {
+  fs.rmSync(path.join(root, 'shared/skill/references', name), {recursive: true});
+ }
+ refresh(root);
+ assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION'});
+});
+
+test('payload with changed UI material is rejected after manifest refresh', t => {
+ const root = fixture(t);
+ fs.appendFileSync(path.join(root, 'shared/skill/references/ui-ux-pro-max/guide.md'), '\nchanged\n');
+ refresh(root);
+ assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION', message: /Invalid file record/});
+});
+
+test('payload with a different agent-browser version is rejected after manifest refresh', t => {
+ const root = fixture(t);
+ const packagePath = path.join(root, 'package.json');
+ const pkg = JSON.parse(fs.readFileSync(packagePath));
+ pkg.optionalDependencies['agent-browser'] = '0.0.1';
+ fs.writeFileSync(packagePath, JSON.stringify(pkg));
+ refresh(root);
+ assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION', message: /Invalid provenance.*agent-browser/});
+});

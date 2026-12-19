@@ -38,3 +38,14 @@ test('HSR: packed payload omits native hook integrations and retains shared runt
  for(const name of ['lib/policy/claude-hook.mjs','codex/skill/hooks/runtime-gate.mjs','claude/skill/hooks/runtime-gate.mjs','claude/skill/hooks/role-git-guard.mjs','claude/skill/hooks/git-policy.json','scripts/probe-runtime-hooks.mjs'])assert.equal(files.includes(name),false,name);
  for(const name of ['lib/runtime/git-query.mjs','lib/runtime/adapters/codex.mjs','lib/runtime/adapters/claude.mjs','shared/skill/runtime/cli.mjs'])assert.ok(files.includes(name),name);
 });
+
+test('the npm package contains both UI skills and excludes the updater and Python caches', () => {
+ const result = pack();
+ assert.equal(result.status, 0, result.stderr);
+ const packed = new Set(packRecord(result.stdout).files.map(file => file.path));
+ for (const name of ['ui-ux-pro-max/scripts/search.py', 'ui-ux-pro-max/provenance.json', 'agent-browser/core/guide.md', 'agent-browser/provenance.json']) {
+  assert.ok(packed.has('shared/skill/references/' + name), name);
+ }
+ assert.equal(packed.has('scripts/update-skills.sh'), false);
+ assert.ok(![...packed].some(name => name.split('/').includes('__pycache__')));
+});

@@ -61,5 +61,8 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/yunhozz/arc.git"
+  },
+  "optionalDependencies": {
+    "agent-browser": "0.45.1"
   }
 }
