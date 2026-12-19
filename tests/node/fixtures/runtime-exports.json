@@ -577,6 +577,7 @@
     },
     "ui-evidence.mjs": {
       "exports": [
+        "UI_EVIDENCE_EXAMPLES",
         "isUiRole",
         "normalizeUiSurfaces",
         "parseUiEvidenceBlock",

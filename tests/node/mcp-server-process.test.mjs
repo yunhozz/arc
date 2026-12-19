@@ -190,6 +190,13 @@ test('real MCP server process answers over HTTP in an isolated HOME', async t =>
     const {parseUiEvidenceBlock} = await import('../../lib/runtime/ui-evidence.mjs');
     const {evidence} = parseUiEvidenceBlock(Buffer.from(prepared.result.uiSkills.briefText));
     fs.rmSync(references, {recursive: true});
+    const rejected = await call({...input, uiEvidence: evidence});
+    assert.deepEqual([rejected.exitCode, rejected.result.decision, rejected.result.phase], [2, 'deny', 'check']);
+    assert.deepEqual(rejected.result.invalidFields.map(({field, problem}) => [field, problem]),
+      [['uiEvidence.materials.ui-ux-pro-max.checks[0]', 'invalid_value']]);
+    evidence.materials['ui-ux-pro-max'].checks = [
+      {item: 'Keyboard focus on the save button', verdict: 'proven', evidence: 'evidence/save-focus.png'},
+    ];
     const checked = await call({...input, uiEvidence: evidence});
     assert.deepEqual([checked.exitCode, checked.result.decision, checked.result.phase], [0, 'allow', 'check']);
     const missing = await call({...input, uiEvidence: null});

@@ -3,7 +3,7 @@ import {constants} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {removeScratch} from './tool-access.mjs';
-import {requiredUiMaterials} from './ui-evidence.mjs';
+import {requiredUiMaterials, UI_EVIDENCE_EXAMPLES} from './ui-evidence.mjs';
 import type {UiMaterialId, UiRole, UiSurface} from './ui-evidence.mjs';
 
 export type UiDelivery = 'native' | 'bridge' | 'standalone';
@@ -84,7 +84,7 @@ async function loadMaterial(references: string, id: UiMaterialId, required: stri
   const {source} = provenance;
   const version = id === ux ? source.revision : source.version;
   if (!versionText(version) || (id === ux
-    ? source.type !== 'git' || !/^[a-f0-9]{40}$/.test(version)
+    ? source.type !== 'git' || !/^[a-f0-9]{40,64}$/.test(version)
     : source.type !== 'npm' || source.package !== browser || !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?$/.test(version))) throw unverified();
   const files: InstalledMaterial['files'] = [];
   if (!required.every(name => Object.hasOwn(provenance.files as object, name))) throw unverified();
@@ -126,22 +126,18 @@ function briefEvidence(role: UiRole, surfaces: UiSurface[], ids: UiMaterialId[],
       materials[ux] = {
         status: 'used',
         search: terminal ? {status: 'not_required', detail: 'Terminal only'} :
-          {status: 'used', queries: ['analytics dashboard --design-system']},
-        applied: [{rule: 'color-accessible-pairs', change: 'Raised muted text contrast in the status table'}],
+          {status: 'used', queries: [UI_EVIDENCE_EXAMPLES.query]},
+        applied: [UI_EVIDENCE_EXAMPLES.applied],
       };
     } else {
       rules.push('When used, list 1–32 checks.');
-      materials[ux] = {status: 'used', checks: [
-        {item: 'Visible keyboard focus', verdict: 'proven', evidence: 'evidence/focus.png'},
-      ]};
+      materials[ux] = {status: 'used', checks: [UI_EVIDENCE_EXAMPLES.check]};
     }
   }
   if (ids.includes(browser)) {
     rules.push('agent-browser: used, substituted (already approved browser tool), or unavailable. For substituted or unavailable: program_missing, browser_missing, or environment_blocked.',
       'For used or substituted, list 1–32 views. Use dimensions such as 1280x800 for viewport.');
-    materials[browser] = program ? {status: 'used', views: [
-      {target: '/settings', viewport: '1280x800', verdict: 'proven', evidence: 'evidence/settings.png'},
-    ]} : {status: 'unavailable', reason: 'program_missing', detail: 'No verified program was available.'};
+    materials[browser] = program ? {status: 'used', views: [UI_EVIDENCE_EXAMPLES.view]} : {status: 'unavailable', reason: 'program_missing', detail: 'No verified program was available.'};
   }
   return [...rules,
     'Use only the required materials and the keys for the selected status. Supply a detail for unavailable and substituted, and name the tool for substituted.',

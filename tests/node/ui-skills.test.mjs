@@ -19,7 +19,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const combinations = [['none'], ['web'], ['app'], ['terminal'], ['web', 'app'],
   ['web', 'terminal'], ['app', 'terminal'], ['web', 'app', 'terminal']];
 
-function fixture(t) {
+function fixture(t, revision = 'a'.repeat(40)) {
   const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "arc o'home-"));
   t.after(() => fs.rmSync(home, {recursive: true, force: true}));
   const hostHome = path.join(home, '.codex');
@@ -38,7 +38,7 @@ function fixture(t) {
       files[name] = {source: name, sha256: digest(content)};
     }
     const source = id === ux
-      ? {type: 'git', repository: 'https://github.com/nextlevelbuilder/ui-ux-pro-max-skill', revision: 'a'.repeat(40)}
+      ? {type: 'git', repository: 'https://github.com/nextlevelbuilder/ui-ux-pro-max-skill', revision}
       : {type: 'npm', package: browser, version: '1.0.0', integrity: 'sha512-' + Buffer.alloc(64).toString('base64')};
     fs.writeFileSync(path.join(references, id, 'provenance.json'), JSON.stringify({
       schemaVersion: 1, skill: id, source, fetchedAt: '2026-12-19T00:00:00.000Z', files,
@@ -79,6 +79,19 @@ test('listed files must match and extra files are ignored', async t => {
   await assert.rejects(loadUiSkills(args), {reasonCode: 'activation_unverified'});
 });
 
+for (const [revision, valid] of [
+  ['a'.repeat(40), true], ['b'.repeat(64), true], ['a'.repeat(39), false],
+  ['b'.repeat(65), false], ['A'.repeat(40), false],
+]) {
+  test(`material revision ${revision[0]} × ${revision.length} is ${valid ? 'accepted' : 'refused'}`, async t => {
+    const {home, hostHome} = fixture(t, revision);
+    const {loadUiSkills} = await implementation();
+    const loaded = loadUiSkills({hostHome, userHome: home, role: implementer, surfaces: ['web']});
+    if (valid) assert.equal((await loaded).materials[0].version, revision);
+    else await assert.rejects(loaded, {reasonCode: 'activation_unverified'});
+  });
+}
+
 for (const [name, damage] of Object.entries({
   moved: f => fs.renameSync(f.executable, f.executable + '.moved'),
   replaced: f => fs.writeFileSync(f.executable, '#!/bin/sh\nexit 1\n'),
@@ -107,7 +120,12 @@ test('brief heading, size and examples hold for all roles and surfaces', async t
       assert.equal(text.split('\n')[0], '## ARC UI skills (required)');
       assert.ok(Buffer.byteLength(text) <= 8192);
       const {evidence} = parseUiEvidenceBlock(Buffer.from(text));
-      assert.deepEqual(uiEvidenceProblems({role, surfaces, evidence}), []);
+      const fields = surfaces[0] === 'none' ? [] : role === implementer
+        ? [...(surfaces.length === 1 && surfaces[0] === 'terminal' ? [] : ['ui-ux-pro-max.search.queries[0]']),
+          'ui-ux-pro-max.applied[0]']
+        : ['ui-ux-pro-max.checks[0]', ...(installed && surfaces.includes('web') ? ['agent-browser.views[0]'] : [])];
+      assert.deepEqual(uiEvidenceProblems({role, surfaces, evidence}).map(({field, problem}) => [field, problem]),
+        fields.map(field => [`uiEvidence.materials.${field}`, 'invalid_value']));
     }
   }
 });
@@ -197,7 +215,9 @@ for (const viaMcp of [false, true]) {
     const none = call({uiSurfaces: ['none']});
     assert.equal(none.result.uiSkills.delivery, 'none');
     assert.equal(none.result.uiSkills.briefText, null);
+    const exampleEvidence = parseUiEvidenceBlock(Buffer.from(prepared.result.uiSkills.briefText)).evidence;
     for (const [input, code, field, problem] of [
+      [{uiEvidence: exampleEvidence}, 'ui_evidence_required', 'uiEvidence.materials.ui-ux-pro-max.checks[0]', 'invalid_value'],
       [{uiEvidence: null}, 'ui_evidence_required', 'uiEvidence', 'missing'],
       [{uiEvidence: {}}, 'ui_evidence_required', 'uiEvidence.version', 'missing'],
       [{uiSurfaces: ['WEB']}, 'invalid_request', 'uiSurfaces', 'invalid_value'],
@@ -205,7 +225,7 @@ for (const viaMcp of [false, true]) {
       [{uiSurfaces: ['none'], uiEvidence: validEvidence}, 'invalid_request', 'uiEvidence', 'not_allowed'],
     ]) {
       const rejected = call(input);
-      assert.deepEqual([rejected.exitCode, rejected.result.decision, rejected.result.reasons[0].code],
+      assert.deepEqual([rejected.exitCode, rejected.result.decision, rejected.result.reasons?.[0]?.code],
         [2, 'deny', code]);
       assert.ok(rejected.result.invalidFields.some(item => item.field === field && item.problem === problem));
       if (code === 'ui_evidence_required') assert.equal(rejected.result.reasons[0].releaseCondition,
@@ -234,7 +254,7 @@ test('Standalone rejects workflow, slug and bridge children', t => {
   for (const viaMcp of [false, true]) {
     const rejected = standaloneCall(f, standaloneInput, viaMcp, {}, {ARC_BRIDGE_CHILD: '1'});
     assert.equal(rejected.exitCode, 2);
-    assert.equal(rejected.result.reasons[0].code, 'invalid_request');
+    assert.equal(rejected.result.reasons?.[0]?.code, 'invalid_request');
   }
 });
 

@@ -2333,6 +2333,24 @@ test('missing evidence fails the dispatch and frees the slot', async t => {
   assert.equal(NON_TERMINAL.includes(lease.state), false);
 });
 
+test('bridge completion rejects an applied item copied from the UI brief', async t => {
+  const example = {version: 1, materials: {'ui-ux-pro-max': {
+    status: 'used', search: {status: 'not_required', detail: 'Terminal'},
+    applied: [{rule: 'keyboard-navigation', change: 'Added arrow-key navigation'},
+      {change: 'Raised muted text contrast in the status table', rule: 'color-accessible-pairs'}],
+  }}};
+  const b = await uiBridge(t, {outputFile: t7Block(example)});
+  assert.equal((await b.start()).decision, 'allow');
+  await b.supervise();
+  const lease = await b.lease();
+  assert.equal(lease.state, 'failed');
+  assert.deepEqual(codes(lease), ['ui_evidence_required']);
+  const evidence = (await recordOf(b.f, b.dispatchId)).uiEvidence;
+  assert.equal(evidence.valid, false);
+  assert.deepEqual(evidence.problems.map(({field, problem}) => [field, problem]),
+    [['uiEvidence.materials.ui-ux-pro-max.applied[1]', 'invalid_value']]);
+});
+
 test('valid evidence is stored in the same write as completed', async t => {
   const b = await uiBridge(t);
   assert.equal((await b.start()).decision, 'allow');

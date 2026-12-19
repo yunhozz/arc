@@ -18,6 +18,20 @@ const browserReasons = ['program_missing', 'browser_missing', ...blocked];
 const startMarker = '<!-- arc-ui-evidence:start -->';
 const endMarker = '<!-- arc-ui-evidence:end -->';
 
+export const UI_EVIDENCE_EXAMPLES = {
+  query: 'analytics dashboard --design-system',
+  applied: {rule: 'color-accessible-pairs', change: 'Raised muted text contrast in the status table'},
+  check: {item: 'Visible keyboard focus', verdict: 'proven', evidence: 'evidence/focus.png'},
+  view: {target: '/settings', viewport: '1280x800', verdict: 'proven', evidence: 'evidence/settings.png'},
+} as const;
+
+function matchesExample(value: unknown, example: string | EvidenceObject): boolean {
+  if (typeof example === 'string') return value === example;
+  const entries = Object.entries(example);
+  return isObject(value) && Reflect.ownKeys(value).length === entries.length &&
+    entries.every(([key, expected]) => Object.hasOwn(value, key) && value[key] === expected);
+}
+
 export const isUiRole: (role: unknown) => role is UiRole =
   (role): role is UiRole => role === 'arc_implementer' || role === 'arc_tester';
 
@@ -106,7 +120,7 @@ export function uiEvidenceProblems(options: {role: UiRole; surfaces: UiSurface[]
     }
   }
 
-  function list(max: number, item: (input: unknown, field: string) => void) {
+  function list(max: number, item: (input: unknown, field: string) => void, example: string | EvidenceObject) {
     return (value: unknown, field: string) => {
       const expected = `array of 1 to ${max} entries`;
       if (!Array.isArray(value)) {
@@ -114,7 +128,12 @@ export function uiEvidenceProblems(options: {role: UiRole; surfaces: UiSurface[]
         return;
       }
       if (!value.length || value.length > max) add(field, 'out_of_range', expected);
-      for (let index = 0; index < value.length; index++) item(value[index], `${field}[${index}]`);
+      for (let index = 0; index < value.length; index++) {
+        const entry = value[index];
+        const entryField = `${field}[${index}]`;
+        if (matchesExample(entry, example)) add(entryField, 'invalid_value', 'evidence from the task');
+        else item(entry, entryField);
+      }
     };
   }
 
@@ -143,7 +162,7 @@ export function uiEvidenceProblems(options: {role: UiRole; surfaces: UiSurface[]
   function search(value: unknown, field: string, terminalOnly: boolean) {
     if (!object(value, field)) return;
     const current = status(value, field, {used: ['queries'], unavailable: ['reason', 'detail'], not_required: ['detail']});
-    if (current === 'used') present(value, field, 'queries', list(8, text));
+    if (current === 'used') present(value, field, 'queries', list(8, text, UI_EVIDENCE_EXAMPLES.query));
     if (current === 'unavailable') present(value, field, 'reason', oneOf(['python_missing', ...blocked]));
     if (current === 'not_required' && !terminalOnly) add(`${field}.status`, 'not_allowed', 'not_required only for ["terminal"]');
     if (current === 'unavailable' || current === 'not_required') present(value, field, 'detail', text);
@@ -158,9 +177,9 @@ export function uiEvidenceProblems(options: {role: UiRole; surfaces: UiSurface[]
       present(value, field, 'detail', text);
     } else if (current === 'used' && role === 'arc_implementer') {
       present(value, field, 'search', (entry, path) => search(entry, path, terminalOnly));
-      present(value, field, 'applied', list(16, record({rule: text, change: text})));
+      present(value, field, 'applied', list(16, record({rule: text, change: text}), UI_EVIDENCE_EXAMPLES.applied));
     } else if (current === 'used') {
-      present(value, field, 'checks', list(32, record({item: text, verdict: oneOf(verdicts), evidence: text})));
+      present(value, field, 'checks', list(32, record({item: text, verdict: oneOf(verdicts), evidence: text}), UI_EVIDENCE_EXAMPLES.check));
     }
   }
 
@@ -175,7 +194,7 @@ export function uiEvidenceProblems(options: {role: UiRole; surfaces: UiSurface[]
       present(value, field, 'detail', text);
     }
     if (current === 'used' || current === 'substituted') {
-      present(value, field, 'views', list(32, record({target: text, viewport, verdict: oneOf(verdicts), evidence: text})));
+      present(value, field, 'views', list(32, record({target: text, viewport, verdict: oneOf(verdicts), evidence: text}), UI_EVIDENCE_EXAMPLES.view));
     }
   }
 

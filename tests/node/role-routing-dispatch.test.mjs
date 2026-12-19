@@ -2952,6 +2952,14 @@ test('native preparation delivers brief text and completion requires UI evidence
   assert.deepEqual(codes(denied), ['invalid_request']);
   assert.deepEqual(denied.invalidFields, [{field: 'uiEvidence', problem: 'missing', expected: 'required with event completed for a UI dispatch'}]);
   assert.equal((await readLease(f.claudeHome, result.dispatchId)).state, 'running');
+  const example = {version: 1, materials: {'ui-ux-pro-max': {status: 'used', checks: [
+    {evidence: 'evidence/focus.png', verdict: 'proven', item: 'Visible keyboard focus'},
+  ]}}};
+  const rejected = await recordRoleObservation({...completion, uiEvidence: example});
+  assert.equal(rejected.decision, 'deny');
+  assert.deepEqual(rejected.invalidFields?.map(({field, problem}) => [field, problem]),
+    [['uiEvidence.materials.ui-ux-pro-max.checks[0]', 'invalid_value']]);
+  assert.equal((await readLease(f.claudeHome, result.dispatchId)).state, 'running');
   const uiEvidence = {version: 1, materials: {'ui-ux-pro-max': {status: 'unavailable', reason: 'environment_blocked', detail: 'Fixture environment'}}};
   const completed = await recordRoleObservation({...completion, uiEvidence});
   assert.equal(completed.decision, 'allow');

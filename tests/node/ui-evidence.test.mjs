@@ -14,9 +14,9 @@ const implementerEvidence = {
   "materials": {
     "ui-ux-pro-max": {
       "status": "used",
-      "search": {"status": "used", "queries": ["analytics dashboard --design-system"]},
+      "search": {"status": "used", "queries": ["checkout flow --design-system"]},
       "applied": [
-        {"rule": "color-accessible-pairs", "change": "Raised muted text contrast in the status table"}
+        {"rule": "color-accessible-pairs", "change": "Raised contrast on the checkout total"}
       ]
     }
   }
@@ -27,13 +27,13 @@ const testerEvidence = {
     "ui-ux-pro-max": {
       "status": "used",
       "checks": [
-        {"item": "Visible keyboard focus", "verdict": "proven", "evidence": "evidence/focus.png"}
+        {"item": "Keyboard focus on the checkout button", "verdict": "proven", "evidence": "evidence/focus.png"}
       ]
     },
     "agent-browser": {
       "status": "used",
       "views": [
-        {"target": "/settings", "viewport": "1280x800", "verdict": "proven", "evidence": "evidence/settings.png"}
+        {"target": "/settings", "viewport": "1280x800", "verdict": "proven", "evidence": "evidence/checkout.png"}
       ]
     }
   }
