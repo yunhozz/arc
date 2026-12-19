@@ -18,10 +18,10 @@
     "pack:release": "node scripts/pack-release.mjs"
   },
   "devDependencies": {
-    "@types/node": "22.20.8",
+    "@types/node": "26.6.12",
     "esbuild": "0.28.2",
-    "fastmcp": "4.30.26",
-    "node-gyp": "13.1.0",
+    "fastmcp": "4.30.35",
+    "node-gyp": "13.2.0",
     "smol-toml": "1.9.1",
     "typescript": "7.0.2"
   },

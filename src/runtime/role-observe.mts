@@ -282,7 +282,7 @@ async function gitExitCode(cwd:string, args:string[]) {
     return typeof (error as GitError).code === 'number' ? (error as GitError).code as number : null;
   }
 }
-const sha256 = (value:crypto.BinaryLike) => crypto.createHash('sha256').update(value).digest('hex');
+const sha256 = (value:string | Uint8Array) => crypto.createHash('sha256').update(value).digest('hex');
 
 /** Resolve the worktree root for a cwd that may be a subdirectory. */
 export async function resolveWorktree(cwd:string) {
