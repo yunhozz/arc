@@ -28,3 +28,40 @@ test('successful acquisition exposes one-shot held-root disposal',async t=>{cons
 test('disposal clears only held work while preserving replacement occupant',async t=>{const{work:directory,base}=work(t),result=await run(directory);fs.renameSync(directory,base+'/original-work');fs.mkdirSync(directory);fs.writeFileSync(directory+'/user','keep');await result.dispose();assert.equal(fs.readFileSync(directory+'/user','utf8'),'keep');assert.deepEqual(fs.readdirSync(base+'/original-work'),[]);});
 
 test('revision timeout terminates its own process group before cleanup',async t=>{const{work:directory}=work(t),seen={};const spawn=launcher('revision-hang',seen);let descendant;const wrapped=(...args)=>{const child=spawn(...args);child.stdout.on('data',chunk=>{const match=/READY \d+ (\d+)/.exec(chunk.toString());if(match)descendant=Number(match[1]);});return child;};await assert.rejects(()=>run(directory,'revision-hang',{spawn:wrapped,clock:fastClock([])}),{code:'ARC_ACQUISITION_TIMEOUT'});assert.ok(descendant);assert.equal(alive(seen.child.pid),false);assert.equal(alive(descendant),false);assert.deepEqual(fs.readdirSync(directory),[]);});
+
+const {fakeSkillTools,version,integrity,revision}=await import('./fixtures/fake-skill-tools.mjs');
+const packageFiles={packageJson:Buffer.from('{"name":"fixture"}'),packageLock:Buffer.from('{"packages":{"":{}}}')};
+test('maintainer acquisition preflights tools, fetches official versions and smoke tests only selected UI files',async t=>{
+ const {work:directory}=work(t),tools=fakeSkillTools({git:launcher('valid')});
+ const result=await run(directory,'valid',{packageFiles,spawn:tools.spawn});
+ try{
+  assert.deepEqual(tools.calls.map(({command,args})=>[command,...args]),[
+   ['git','--version'],['npm','--version'],['python3','--version'],
+   ['git',...argv,directory+'/upstream'],['git','-C',directory+'/upstream','rev-parse','HEAD'],
+   ['git','clone','--depth','1','--single-branch','--no-tags','--','https://github.com/nextlevelbuilder/ui-ux-pro-max-skill',directory+'/ui-ux-pro-max'],
+   ['git','-C',directory+'/ui-ux-pro-max','rev-parse','HEAD'],
+   ['npm','view','agent-browser','version'],
+   ['npm','install','--prefix',directory+'/agent-browser','--ignore-scripts','--no-save','agent-browser@'+version],
+   ['npm','install','--prefix',directory+'/lock','--package-lock-only','--ignore-scripts'],
+   ['python3','-B','scripts/search.py','analytics dashboard','--design-system'],
+  ]);
+  assert.equal(result.uiSkills['ui-ux-pro-max'].source.revision,revision);
+  assert.equal(result.uiSkills['agent-browser'].source.integrity,integrity);
+  assert.equal(JSON.parse(result.packageFiles.packageJson).optionalDependencies['agent-browser'],version);
+ }finally{await result.dispose();}
+ assert.deepEqual(fs.readdirSync(directory),[]);
+});
+for(const failAt of Array.from({length:11},(_,index)=>index))test(`maintainer acquisition cleans work after command failure ${failAt}`,async t=>{
+ const {work:directory}=work(t),tools=fakeSkillTools({git:launcher('valid'),failAt});
+ await assert.rejects(()=>run(directory,'valid',{packageFiles,spawn:tools.spawn}),new RegExp(toolsFor(failAt)+' .*fixture failure'));
+ assert.equal(tools.calls.length,failAt+1);
+ assert.deepEqual(fs.readdirSync(directory),[]);
+});
+function toolsFor(index){return ['git','npm','python3','git','git','git','git','npm','npm','npm','python3'][index];}
+for(const [mode,error] of [['bad-version',/invalid version/i],['lock-drift',/node_modules\/unrelated/],['bad-integrity',/integrity/i]]){
+ test(`maintainer acquisition rejects ${mode} and cleans work`,async t=>{
+  const {work:directory}=work(t),tools=fakeSkillTools({git:launcher('valid'),mode});
+  await assert.rejects(()=>run(directory,'valid',{packageFiles,spawn:tools.spawn}),error);
+  assert.deepEqual(fs.readdirSync(directory),[]);
+ });
+}

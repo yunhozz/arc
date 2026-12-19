@@ -10,3 +10,69 @@ for(const failure of ['shared reference','manifest'])test(`publication failure r
 test('unsupported upstream files are rejected before publication and disposed once',async t=>{const root=fixture(t),before=protectedBytes(root),bundle=referenceFixture('B');bundle.entries.set('brainstorming/new-file.md',{type:'file',bytes:Buffer.from('new unsupported file'),mode:0o644n});bundle.provenance.files['brainstorming/new-file.md']=createHash('sha256').update('new unsupported file').digest('hex');bundle.entries.get('provenance.json').bytes=Buffer.from(JSON.stringify(bundle.provenance));let disposed=0;await assert.rejects(()=>api.refreshPackageReferences({packageRoot:root,safeFs,acquisition:async()=>({references:bundle,async dispose(){disposed++;}})}),/unsupported/i);unchanged(root,before);assert.equal(disposed,1);});
 test('refresh reports publication plus disposal failures and disposes exactly once',async t=>{const root=fixture(t);let calls=0;await assert.rejects(()=>api.refreshPackageReferences({packageRoot:root,safeFs,acquisition:async()=>({references:referenceFixture(),async dispose(){calls++;throw Object.assign(Error('cleanup failed'),{residualPaths:['/owned/work']});}}),hooks:{fault(event){if(event.phase==='before-publish')throw Error('publish failed');}}}),error=>{assert.ok(error instanceof AggregateError);assert.ok(error.residualPaths.includes('/owned/work'));return true;});assert.equal(calls,1);});
 test('unsafe package destination is rejected before acquisition without touching outside bytes',async t=>{const root=fixture(t),outside=root+'/outside',leaf=root+'/shared/skill/references/scripts/helper.js';fs.mkdirSync(outside);fs.writeFileSync(outside+'/sentinel','keep');fs.unlinkSync(leaf);fs.symlinkSync(outside+'/sentinel',leaf);let calls=0;await assert.rejects(()=>api.refreshPackageReferences({packageRoot:root,safeFs,acquisition:async()=>{calls++;return{references:referenceFixture()};}}));assert.equal(calls,0);assert.equal(fs.readFileSync(outside+'/sentinel','utf8'),'keep');});
+
+const {uiFiles,browserFiles,version,integrity,revision}=await import('./fixtures/fake-skill-tools.mjs');
+const {selectUiUxFiles,selectAgentBrowserFiles}=await import('../../lib/installer/ui-skills.mjs');
+const ref='/shared/skill/references/';
+const gitSource={type:'git',repository:'https://github.com/nextlevelbuilder/ui-ux-pro-max-skill',revision};
+const npmSource={type:'npm',package:'agent-browser',version,integrity};
+function treeBytes(root){
+ const files=new Map();
+ function walk(relative){
+  for(const entry of fs.readdirSync(root+relative,{withFileTypes:true})){
+   const name=relative+'/'+entry.name;
+   if(entry.isDirectory())walk(name);else files.set(name,fs.readFileSync(root+name));
+  }
+ }
+ walk('');
+ return files;
+}
+function refresh(root,{fault,stale=false}={}){
+ const file=name=>[name,{type:'file',bytes:Buffer.from(name)}];
+ return api.refreshPackageReferences({packageRoot:root,safeFs,hooks:{fault},acquisition:async()=>{
+  const pkg=JSON.parse(fs.readFileSync(root+'/package.json')),lock=JSON.parse(fs.readFileSync(root+'/package-lock.json'));
+  pkg.optionalDependencies={'agent-browser':version};
+  lock.packages[''].optionalDependencies=pkg.optionalDependencies;
+  lock.packages['node_modules/agent-browser']={version,integrity};
+  return {references:referenceFixture('B'),uiSkills:{
+   'ui-ux-pro-max':{source:gitSource,files:selectUiUxFiles(new Map([...uiFiles,...(stale?['data/stacks/old.csv']:['data/stacks/current.csv'])].map(file)),Buffer.from('MIT'))},
+   'agent-browser':{source:npmSource,files:selectAgentBrowserFiles(new Map(browserFiles.map(file)))},
+  },packageFiles:{packageJson:Buffer.from(JSON.stringify(pkg)),packageLock:Buffer.from(JSON.stringify(lock))}};
+ }});
+}
+for(const target of [ref+'scripts/helper.js',ref+'ui-ux-pro-max',ref+'agent-browser','/package.json','/package-lock.json','/MANIFEST.sha256']){
+ test(`a publication failure keeps all three skills: ${target}`,async t=>{
+  const root=fixture(t);
+  for(const alreadyPublished of [false,true]){
+   if(alreadyPublished)assert.ok((await refresh(root,{stale:true})).uiSkills);
+   const before=treeBytes(root);
+   await assert.rejects(refresh(root,{fault(event){
+    if(event.phase==='after-publish'&&event.path===root+target)throw Error('injected publication failure '+target);
+   }}),error=>error.message==='injected publication failure '+target&&error.rollback==='restored');
+   assert.deepEqual(treeBytes(root),before);
+  }
+ });
+}
+test('the first refresh publishes all skills, versions and the manifest together',async t=>{
+ const root=fixture(t),result=await refresh(root);
+ assert.deepEqual(result.uiSkills,{'ui-ux-pro-max':{revision},'agent-browser':{version}});
+ assert.equal(JSON.parse(fs.readFileSync(root+'/package.json')).optionalDependencies['agent-browser'],version);
+ assert.equal(JSON.parse(fs.readFileSync(root+'/package-lock.json')).packages['node_modules/agent-browser'].version,version);
+ assert.equal(fs.statSync(root+ref+'ui-ux-pro-max/scripts/search.py').mode&0o777,0o644);
+ assert.equal(fs.statSync(root+ref+'ui-ux-pro-max/data').mode&0o777,0o755);
+ assert.equal(fs.statSync(root+ref+'ui-ux-pro-max').mode&0o777,0o755);
+ assert.ok(verifyPayload({packageRoot:root,safeFs}).files instanceof Map);
+});
+test('a second refresh removes files that the new source no longer has',async t=>{
+ const root=fixture(t),old=root+ref+'ui-ux-pro-max/data/stacks/old.csv';
+ await refresh(root,{stale:true});assert.ok(fs.existsSync(old));
+ await refresh(root);assert.equal(fs.existsSync(old),false);
+ assert.ok(verifyPayload({packageRoot:root,safeFs}).files instanceof Map);
+});
+test('verified payload rejects a published UI file even when the outer manifest matches the drift',async t=>{
+ const root=fixture(t);
+ await refresh(root);
+ fs.appendFileSync(root+ref+'ui-ux-pro-max/guide.md','changed');
+ refreshManifest(root);
+ assert.throws(()=>verifyPayload({packageRoot:root,safeFs}),/Invalid file record/);
+});

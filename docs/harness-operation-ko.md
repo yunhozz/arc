@@ -571,4 +571,4 @@ Codex 호스트에서 Orchestrator는 CLI로 `event` 없는 `observe` 대기를 
 | 프로필과 모델 | [Claude](../claude/agents), [Codex](../codex/agents), [Gemini](../gemini/agents), [Grok](../grok/agents), [모델 설정](../README-ko.md#모델과-언어) |
 | CLI와 관리 | [Root](../lib/cli/root.mjs), [TUI](../lib/tui/app.mjs), [operations](../lib/management/operations.mjs), [watch](../lib/watch/index.mjs) |
 | 설치와 라우팅 | [Targets](../lib/installer/targets.mjs), [plans](../lib/installer/plan.mjs), [settings](../lib/installer/runtime-config.mjs), [install](../lib/installer/install.mjs), [remove](../lib/installer/uninstall.mjs), [transactions](../lib/installer/transaction.mjs), [bridge gates](../lib/runtime/role-dispatch-policy.mjs) |
-| 유지보수 확인 | [Updater](../scripts/update-superpowers.sh), [manifest](../scripts/update-manifest.mjs), [생성물 빌드와 확인](../scripts/build.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |
+| 유지보수 확인 | [Updater](../scripts/update-skills.sh), [manifest](../scripts/update-manifest.mjs), [생성물 빌드와 확인](../scripts/build.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |
