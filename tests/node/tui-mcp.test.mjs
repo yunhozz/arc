@@ -97,7 +97,7 @@ test('[C] shows the affected files and danger action', async () => {
     rows: [
       'Stop the local MCP server and remove its registration from:',
       '  Claude   ~/.claude.json', '  Codex    ~/.codex/config.toml',
-      'Orchestrator will use direct node calls. Running work is not affected.',
+      'ARC workflows stop while MCP is off. Turn it on again in Status to resume.',
     ],
     action: {label: 'Turn off', tone: 'danger'},
   });

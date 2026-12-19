@@ -260,7 +260,7 @@
   - 표본과 펄스는 실행기 안에서 유지한다. Recent errors와 Apply 확인 화면에 다녀와도 남고, 실행기가 반환하면 버린다.
   - interval poll 결과만 `addSample`과 `trackCalls`에 넣는다. 처음 상태와 Apply 뒤에 다시 읽은 상태는 `cache`만 바꾼다.
 
-- [ ] **1단계: 실패하는 테스트 작성** (가짜 `ui.menu`가 options를 받아 `info({columns, rows})`, `formatRow`, `onHorizontal`을 직접 부르는 방식. `tui-mcp.test.mjs`의 기존 fixture 형식을 쓴다. 가짜 `setInterval`은 콜백을 저장해 두고 테스트가 `await tick()`으로 실행한다. `now`는 변수다.)
+- [x] **1단계: 실패하는 테스트 작성** (가짜 `ui.menu`가 options를 받아 `info({columns, rows})`, `formatRow`, `onHorizontal`을 직접 부르는 방식. `tui-mcp.test.mjs`의 기존 fixture 형식을 쓴다. 가짜 `setInterval`은 콜백을 저장해 두고 테스트가 `await tick()`으로 실행한다. `now`는 변수다.)
   - `[rows] order and gaps with and without upgrade` (AC7, AC10)
   - `[rows] zero installed platforms show Back only and no poll` (설계 §4-7)
   - `[poll] reads every second with timeoutMs 800, skips while pending, keeps polling when off, stops on Back, Esc, Apply confirm, busy and Upgrade` (AC12): 가짜 `clearInterval` 호출 수와 시점으로 확인한다.
@@ -272,11 +272,11 @@
   - `[layout-80] full screen through createTuiInterface at 80×24 equals §4-2 lines`: 렌더 결과에서 제목줄 스피너 문자와 sparkline 칸만 빼고 줄 단위로 같아야 한다. 묶음 빈 줄도 포함한다.
   - `[layout-60] §4-6 drops gaps then fourth line`
   - 검토 입력 5번: `read`가 reject하거나 1초 넘게 걸리면 표본, 기준값, `cache`가 그대로다.
-- [ ] **2단계: 실패 확인.** `NODE(tests/node/tui-status.test.mjs)` → `runStatusScreen`이 없어서 FAIL한다.
-- [ ] **3단계: 구현.** `mcp.mjs`를 추출하고 `:192` 문구를 바꾼다. `tui-mcp.test.mjs`의 끄기 확인 문구 기대값을 갱신한다(`direct node calls`로 검색. `:8` `offWarning`을 고정한 줄은 T4에서 다룬다). 그다음 `runStatusScreen`을 쓴다.
-- [ ] **4단계: 통과 확인.** 필수 검사를 실행한다.
-- [ ] **5단계: MANIFEST → CHECK-M**
-- [ ] **6단계: 커밋 (Orchestrator)**
+- [x] **2단계: 실패 확인.** `NODE(tests/node/tui-status.test.mjs)` → `runStatusScreen`이 없어서 FAIL한다.
+- [x] **3단계: 구현.** `mcp.mjs`를 추출하고 `:192` 문구를 바꾼다. `tui-mcp.test.mjs`의 끄기 확인 문구 기대값을 갱신한다(`direct node calls`로 검색. `:8` `offWarning`을 고정한 줄은 T4에서 다룬다). 그다음 `runStatusScreen`을 쓴다.
+- [x] **4단계: 통과 확인.** 필수 검사를 실행한다.
+- [x] **5단계: MANIFEST → CHECK-M**
+- [x] **6단계: 커밋 (Orchestrator)**
 
 **완료 기준:**
 - T3-C1: 행 순서, 빈 줄, Back만 표시 (AC7, 설계 §4-7)
@@ -477,5 +477,11 @@
 - **O1 → B안.** `Available (auth unverified)`는 연결 라벨에서 Available과 같이 다룬다. 플랫폼 줄의 상태 점은 노랑(warn)으로 구분하고, 라벨 자리에는 호출 시간이나 `not used yet`을 보여 준다. 그 밖에 라벨 자리(최대 18칸, 선이 없는 행은 24칸)를 넘는 상태 이름은 `…`로 자른다. 영향: T2 긴 상태 이름 테스트 기대값, T4 Grok 단언.
 - **O1 추가 결정 (사용자, 구현 중).** `Available (auth unverified)`의 점은 노랑 `●` 대신 노랑 `◌`로 그린다. 색을 구분하기 어려워도 Available과 구별된다. 설계 §5-2 표의 해당 행보다 이 결정이 우선한다. 나머지 warn 상태는 `●`를 유지한다.
 - **밝은 배경용 색은 이번 범위에서 제외한다 (사용자).**
+- **T3-C7 해석 (Orchestrator).** 공통 화면 틀(`render.mjs`)은 바꾸지 않는다. 제목 구분선 38칸, 제목줄 오른쪽 글자와 바닥 구분선의 위치, 60×24에서 첫 실행 행 앞에 들어가는 빈 줄은 기존 렌더러를 따른다.
+- **무응답일 때 선 모양 (Orchestrator).** 무응답 상태에는 활동 기록이 없으므로, 실행기가 마지막 정상 상태의 `byPlatform`만 기억해 선 모양을 유지한다. 예전 오류와 진행 중 호출은 보여 주지 않는다.
+- **T3 이후 추가 결정 (사용자).** 작업 LD1로 T4 전에 구현한다.
+  - 켜짐인데 응답이 없으면 지도 아래 오류 줄에 `⚠ Not responding · turn MCP off and on to restart`(warn)를 보여 준다.
+  - Status를 열 때 기다리는 화면은 `Working` 대신 `Loading`이다. Apply와 업그레이드 같은 실행은 `Working`을 유지한다.
+  - 즉시 재시도 키는 넣지 않는다.
 - **O2 → A안.** `menu`에 선택 행 span 옵션 `choiceSpans`를 추가해(T1 6단계, 이제 조건 없이 수행) `Recent errors` 값만 색을 칠한다: 오류가 있으면 값 빨강, 없으면 `none` 회색, 꺼짐·무응답의 `—` 회색. 행 이름은 기본색.
 - **PJ11 확인.** 긴 꺼짐 안내 상수(`mcp.mjs:8`)와 `installFirst`(`:7`)는 유일한 사용처와 함께 지운다. D4는 상자 안 `⚠ workflows stop`과 끄기 확인 문구(`:192`)로 전달한다.

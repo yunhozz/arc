@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cellWidth, fitChoiceRow, renderScreen} from '../../lib/tui/render.mjs';
+import {createTuiInterface} from '../../lib/tui/interface.mjs';
 import {stateLabel, statusSummary} from '../../lib/tui/mode.mjs';
 import {
   MAP_WIDTH, NARROW_BELOW, addSample, createPulses, errorLine, mapRows, pulseCell,
-  recentErrorsValue, sparkline, statusHeader, statusLayout, trackCalls,
+  recentErrorsValue, runStatusScreen, sparkline, statusHeader, statusLayout, trackCalls,
 } from '../../lib/tui/status.mjs';
 
 const now = Date.parse('2026-12-14T14:14:00Z');
@@ -345,4 +346,353 @@ test('[F2] map box edges stay aligned with single-cell ellipses at 70, 71 and 80
     assert.match(rows[4], /Grok wi…/);
     assert.match(state === unset ? rows[4] : rows[2], state === unset ? /Available \(auth unverif…/ : /Unsupported versi…/);
   }
+});
+
+const context = {userHome: '/fixture', env: {}};
+const statuses = platforms.map(({status}) => status.state === 'installed' ? {...status,
+  settings: {runMode: 'supervised', language: 'ko', limits: {max_concurrent_subagents: 4}},
+} : status);
+const back = {name: 'up'};
+const enter = {name: 'enter'};
+const outage = {setup: 'ok', enabled: true, health: 'not_responding', reason: 'timeout', config};
+
+function runner(overrides = {}) {
+  let timer, starts = 0, stops = 0;
+  const options = {
+    context, registry, statuses, installState: {mode: 'verified'}, version, packageVersion: '0.9.2',
+    initialState: on, readState: async () => on, now: () => now, api: {},
+    setInterval(callback, ms) {
+      assert.equal(ms, 1000);
+      assert.equal(timer, undefined);
+      timer = callback;
+      return ++starts;
+    },
+    clearInterval(id) {
+      assert.equal(id, starts);
+      assert.ok(timer);
+      timer = undefined;
+      stops++;
+    },
+    ...overrides,
+  };
+  return {options, tick: () => timer(), active: () => !!timer, counts: () => [starts, stops]};
+}
+
+test('[rows] choice order, gaps, default selection and Back-only mode', async () => {
+  for (const [release, list, actions, gaps] of [
+    [version, statuses, ['MCP server', 'Recent errors', 'Upgrade', 'Apply'], [1, 2]],
+    [latest, statuses, ['MCP server', 'Recent errors', 'Apply'], [1]],
+    [latest, statuses.map(status => ({...status, state: 'absent'})), [], []],
+  ]) {
+    const f = runner({version: release, statuses: list, readState: () => assert.fail('unexpected read')});
+    f.options.ui = {menu(title, rows, options) {
+      assert.equal(title, 'Status');
+      assert.deepEqual(rows, actions);
+      assert.deepEqual(options.gapAfterRow, gaps);
+      assert.equal(options.selected, 0);
+      assert.equal(options.backRow, true);
+      assert.equal(f.active(), actions.length > 0);
+      if (!actions.length) {
+        const info = options.info({columns: 80, rows: 24});
+        assert.match(info.join('\n'), /run Configure[\s\S]*NOT SET UP/);
+        assert.deepEqual(options.titleDetails(), {rule: true});
+      } else {
+        assert.deepEqual(options.actionKinds, actions.map(row => ['Upgrade', 'Apply'].includes(row) ? 'confirm' : undefined));
+        assert.deepEqual(options.choiceSpans(1).map(({from, role}) => [from, role]), [[20, 'error']]);
+      }
+      return rows.length;
+    }};
+    await runStatusScreen(f.options);
+    assert.deepEqual(f.counts(), actions.length ? [1, 1] : [0, 0]);
+  }
+});
+
+test('[poll] skips overlap and rejected reads, polls off and ignores completion after Esc', async () => {
+  let calls = 0, resolveRead;
+  const home = Object.assign(new Error('Return home'), {code: 'ARC_TUI_HOME'});
+  const f = runner({initialState: off, readState: ({timeoutMs, userHome}) => {
+    assert.equal(timeoutMs, 800);
+    assert.equal(userHome, context.userHome);
+    calls++;
+    if (calls === 2) throw new Error('rejected read');
+    return new Promise(resolve => { resolveRead = resolve; });
+  }});
+  let pending;
+  f.options.ui = {async menu(_title, _rows, options) {
+    const draw = () => options.info({columns: 80, rows: 24}).join('\n');
+    const before = draw();
+    assert.match(before, /○ OFF/);
+    const first = f.tick();
+    await f.tick();
+    assert.equal(calls, 1);
+    assert.equal(draw(), before);
+    resolveRead(on);
+    await first;
+    const after = draw();
+    assert.match(after, /·········▁/);
+    await f.tick();
+    assert.equal(draw(), after);
+    pending = f.tick();
+    await Promise.resolve();
+    throw home;
+  }};
+  await assert.rejects(runStatusScreen(f.options), error => error === home);
+  resolveRead(outage);
+  await pending;
+  assert.deepEqual(f.counts(), [1, 1]);
+});
+
+test('[spark/pulse/outage] samples and call baseline survive errors and reset on re-entry', async () => {
+  for (const motion of [false, true]) {
+    let time = now;
+    const called = calls => ({...on, status: {...on.status, activity: {...on.status.activity,
+      byPlatform: {...on.status.activity.byPlatform, claude: {calls, lastCallAt: at(12)}},
+    }}});
+    const pollStates = [on, called(129), outage, called(130)];
+    const f = runner({motion, now: () => time, readState: async () => pollStates.shift()});
+    let menus = 0;
+    f.options.ui = {async menu(title, _rows, options) {
+      const draw = () => options.info({columns: 80, rows: 24});
+      const flash = () => options.infoSpans(3).some(span => span.fg?.join() === '240,255,248');
+      if (title === 'Recent errors') {
+        assert.match(draw().join('\n'), /arc_record/);
+        assert.ok(f.active());
+        await f.tick();
+        assert.match(draw().join('\n'), /not responding/);
+        return 0;
+      }
+      const first = draw();
+      if (++menus === 1) {
+        assert.match(first[3], /··········/);
+        await f.tick();
+        draw();
+        assert.equal(flash(), false);
+        await f.tick();
+        const increased = draw();
+        assert.equal(flash(), true);
+        assert.equal(increased[3].includes('●━'), motion);
+        if (motion) {
+          time += 80;
+          assert.match(draw()[3], /━━●━/);
+        }
+        return 1;
+      }
+      if (menus === 2) {
+        assert.equal(options.selected, 1);
+        assert.match(first[3], /·······▁▁╳/);
+        assert.match(first[3], new RegExp(broken('━', '┥')));
+        assert.match(first[6], new RegExp(broken('┄', '┤')));
+        assert.doesNotMatch(first.join('\n'), /arc_record|call in progress/);
+        assert.match(options.formatRow('Recent errors', {}), /—$/);
+        await f.tick();
+        draw();
+        assert.equal(flash(), true);
+      } else {
+        assert.match(first[3], /··········/);
+        assert.equal(flash(), false);
+      }
+      return 4;
+    }};
+    await runStatusScreen(f.options);
+    await runStatusScreen(f.options);
+    assert.deepEqual(f.counts(), [4, 4]);
+  }
+});
+
+test('[outage] first read without activity keeps unknown registered lines solid', async () => {
+  const f = runner({initialState: outage});
+  f.options.ui = {menu(_title, rows, options) {
+    assert.match(options.info({columns: 80, rows: 24})[6], new RegExp(broken('━', '┥')));
+    return rows.length;
+  }};
+  await runStatusScreen(f.options);
+});
+
+test('[apply/errors] confirms changes, preserves local state and shows failures', async () => {
+  let calls = 0, menus = 0, cache = on;
+  const results = [{status: 'error', rows: ['failed']}, {status: 'ok'}];
+  const f = runner({version: latest, readState: async () => cache, api: {
+    disable: async ctx => {
+      assert.equal(ctx, context);
+      calls++;
+      const result = results.shift();
+      if (result.status === 'ok') cache = off;
+      return result;
+    },
+    enable: async () => {
+      calls++;
+      cache = on;
+      return {status: 'ok'};
+    },
+  }});
+  const choices = [2, 1, 0, 2, 1, 2, 0, 2, 0, 0, 2, 0, 3];
+  f.options.ui = {
+    menu(title, _rows, options) {
+      const index = menus++;
+      if (title === 'Recent errors') {
+        assert.ok(f.active());
+      } else if (title !== 'Status') {
+        assert.equal(f.active(), false);
+        assert.equal(calls, index === 4 || index === 6 ? 0 : index === 8 ? 1 : 2);
+        assert.equal(options.selected, 1);
+        if (index !== 11) assert.equal(options.info.at(-1),
+          'ARC workflows stop while MCP is off. Turn it on again in Status to resume.');
+      } else {
+        if (index === 1 || index === 3) assert.deepEqual(options.notice(), ['No changes to apply.']);
+        if (index === 3) {
+          assert.equal(options.selected, 1);
+          options.onHorizontal({selected: 1});
+          assert.match(options.formatRow('MCP server', {}), /On/);
+          options.onHorizontal({selected: 0});
+          assert.match(options.formatRow('MCP server', {}), /Off/);
+          assert.deepEqual(options.notice(), []);
+        }
+        if ([5, 7, 9].includes(index)) assert.match(options.formatRow('MCP server', {}), /Off/);
+        if (index === 12) assert.match(options.formatRow('MCP server', {}), /On/);
+      }
+      return choices[index];
+    },
+    busy(operation) {
+      assert.equal(f.active(), false);
+      return operation();
+    },
+    page(_title, rows) {
+      assert.equal(f.active(), false);
+      assert.deepEqual(rows, ['failed']);
+    },
+  };
+  await runStatusScreen(f.options);
+  assert.equal(menus, choices.length);
+  assert.equal(calls, 3);
+});
+
+test('[upgrade] returns upgrade after stopping poll', async () => {
+  const f = runner();
+  f.options.ui = {menu: () => 2};
+  assert.equal(await runStatusScreen(f.options), 'upgrade');
+  assert.deepEqual(f.counts(), [1, 1]);
+});
+
+for (const columns of [80, 60]) test('[layout-' + columns + '] full Status screen', async t => {
+  const viewport = {columns, rows: 24};
+  const f = runner();
+  const screens = [];
+  const events = [back, enter];
+  f.options.ui = createTuiInterface({
+    viewport: () => viewport,
+    render(screen) {
+      const result = renderScreen(screen, viewport);
+      screens.push(result.text);
+      return result;
+    },
+    nextEvent: async () => events.shift() ?? {name: 'eof'},
+  });
+  await runStatusScreen(f.options);
+  const horizontal = columns === 80;
+  const title = horizontal ? '⠋ Status                                                              live · 1s'
+    : '⠋ Status                                          live · 1s';
+  const titleRule = '──────────────────────────────────────';
+  const bottomRule = horizontal ? '───────────────────────────────────────────────────────────────────────────────'
+    : '───────────────────────────────────────────────────────────';
+  const dots = '··········';
+  const expectedMap = horizontal ? [
+    ' '.repeat(40) + top,
+    line80('Claude', '●', liveClaude, '  ● ON  3 ms    ' + dots),
+    line80('Codex', '●', '━━━━━━━━━━━━ 3m ago ⚠ ━━━━┥', '  127.0.0.1:51790'),
+    line80('Gemini', '○', noLine, '  up 2h 14m · v0.9.2'),
+    line80('Grok', '●', liveGrok, '  ⟳ 1 call in progress'),
+    ' '.repeat(40) + bottom,
+  ] : [
+    '  ' + top, '  │' + box('  ● ON  3 ms    ' + dots), '  │' + box('  127.0.0.1:51790'),
+    '  │' + box('  up 2h 14m · v0.9.2'), '  ╰───┰───────────────────────╯',
+    '      ┝━━━━ ● Claude   12s ago', '      ┝━━━━ ● Codex    3m ago ⚠',
+    '      │     ○ Gemini   Not Available', '      └┄┄┄┄ ● Grok     not used yet',
+  ];
+  const actual = screens[0].split('\n').map(line => line.trimEnd());
+  t.diagnostic(actual.join('\n'));
+  assert.ok(actual.length <= 24);
+  assert.deepEqual(actual, [
+    title, titleRule,
+    '  ' + (horizontal ? 'ARC v0.9.2  ↑ 0.9.3'.padEnd(29) + 'Supervised · Korean · 4 subagents'
+      : fitChoiceRow('ARC v0.9.2  ↑ 0.9.3'.padEnd(24) + 'Supervised · Korean · 4 subagents', 60)),
+    '', ...expectedMap, ' '.repeat(horizontal ? 4 : 2) + '⚠ Codex · arc_record · runtime error · 11m ago', '',
+    '> MCP server          ◀ On ▶', '  Recent errors       1 · newest 11m ago',
+    '', '  Upgrade             0.9.2 → 0.9.3',
+    ...(horizontal ? [''] : []), '  Apply', '  Back', '', bottomRule,
+    '↑/↓ Select · ←/→ Change · Enter Continue · Esc Home',
+  ]);
+});
+
+for (const failed of [false, true]) test('[feedback] rendered ' + (failed ? 'failed' : 'successful') + ' Apply', async () => {
+  const viewport = {columns: 80, rows: 24};
+  const screens = [];
+  let reads = 0, operations = 0;
+  const f = runner({
+    version: latest,
+    readState: async () => {
+      if (++reads === 1) {
+        if (failed) throw new Error('status refresh failed');
+        return off;
+      }
+      return outage;
+    },
+    api: {disable: async () => {
+      assert.equal(f.active(), false);
+      assert.match(screens.at(-1), /Working/);
+      operations++;
+      return failed ? {status: 'error', rows: ['Could not stop MCP: permission denied.']} : {status: 'ok'};
+    }},
+  });
+  const events = [
+    () => {
+      assert.equal(reads, 0);
+      assert.match(screens.at(-1), /live · 1s[\s\S]*● ON[\s\S]*··········[\s\S]*> MCP server +◀ On ▶/);
+      return {name: 'right'};
+    },
+    () => {
+      assert.equal(operations, 0);
+      assert.match(screens.at(-1), /● ON[\s\S]*> MCP server +◀ Off ▶/);
+      return back;
+    },
+    back, enter,
+    () => {
+      assert.equal(operations, 0);
+      assert.match(screens.at(-1), /Turn off MCP[\s\S]*ARC workflows stop[\s\S]*> Back/);
+      return back;
+    },
+    enter,
+    ...(failed ? [() => {
+      assert.match(screens.at(-1), /Could not stop MCP: permission denied\./);
+      return enter;
+    }] : []),
+    async () => {
+      assert.match(screens.at(-1), failed ? /● ON[\s\S]*MCP server +◀ Off ▶/ : /○ OFF[\s\S]*MCP server +◀ Off ▶/);
+      await f.tick();
+      return {name: 'resize'};
+    },
+    () => {
+      assert.match(screens.at(-1), /● NO RESPONSE[\s\S]*timeout[\s\S]*⚠ workflows stop/);
+      return {name: 'down'};
+    },
+    enter,
+  ];
+  f.options.ui = createTuiInterface({
+    viewport: () => viewport,
+    render(screen) {
+      const result = renderScreen(screen, viewport);
+      screens.push(result.text);
+      return result;
+    },
+    async nextEvent() {
+      const event = events.shift();
+      assert.ok(event, 'expected to leave Status via Back');
+      return typeof event === 'function' ? event() : event;
+    },
+    setBusy() {},
+    discardInput() {},
+  });
+  await runStatusScreen(f.options);
+  assert.equal(operations, 1);
+  assert.equal(reads, 2);
+  assert.equal(events.length, 0);
 });
