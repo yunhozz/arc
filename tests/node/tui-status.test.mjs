@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
 import {cellWidth, fitChoiceRow, renderScreen} from '../../lib/tui/render.mjs';
 import {createTuiInterface} from '../../lib/tui/interface.mjs';
 import {stateLabel, statusSummary} from '../../lib/tui/mode.mjs';
@@ -12,11 +13,13 @@ const now = Date.parse('2026-12-14T14:14:00Z');
 const at = seconds => new Date(now - seconds * 1000).toISOString();
 const runtime = (id, label, extra = {}) => ({
   id, label, capabilities: {install: {state: 'verified'}}, auth: {kind: 'probe'},
-  mcp: {supported: true}, ...extra,
+  ...extra,
 });
 const platforms = ['Claude', 'Codex', 'Gemini', 'Grok'].map(label => {
   const id = label.toLowerCase(), installed = id !== 'gemini';
-  return {runtime: runtime(id, label), status: {platform: id, state: installed ? 'installed' : 'absent'},
+  return {runtime: runtime(id, label, {home: {resolve: ({userHome}) => userHome + '/.' + id}}),
+    mcp: {supported: true, configFile: ({home}) => home + '/mcp.json'},
+    status: {platform: id, state: installed ? 'installed' : 'absent'},
     state: installed ? 'Available' : 'Not Available'};
 });
 const registry = {byDisplayOrder: () => platforms, getPlatform: id => platforms.find(({runtime}) => runtime.id === id)};
@@ -43,7 +46,7 @@ const quiet = {...on, status: {...on.status, activity: {...on.status.activity, i
 const recoveryHint = '⚠ Not responding · turn MCP off and on to restart';
 const input = {state: on, summary, registry, version, packageVersion: '0.9.2', now, columns: 80, samples: [3, 9, 15]};
 const width = text => [...text].reduce((sum, ch) => sum + cellWidth(ch), 0);
-const displayedWidth = text => [...text].reduce((sum, ch) => sum + (ch === '…' ? 1 : cellWidth(ch)), 0);
+const displayedWidth = text => [...text].reduce((sum, ch) => sum + (ch === '…' || ch === '—' ? 1 : cellWidth(ch)), 0);
 const style = (row, index) => row.spans.findLast(({from, to}) => from <= index && index < to);
 const box = text => text.padEnd(27) + '│';
 const top = '╭─ ARC MCP ─────────────────╮';
@@ -149,7 +152,7 @@ test('[line] registration, state label precedence and segment colors', () => {
     assert.equal(style(row, ch ? 12 : 14).role, role);
     if (role === 'rule') assert.deepEqual(style(row, 12).fg, [36, 140, 106]);
   }
-  const unsupported = {...platforms[0], runtime: {...platforms[0].runtime, mcp: {supported: false}}};
+  const unsupported = {...platforms[0], mcp: {supported: false}};
   assert.match(mapRows({...input, summary: {...summary, platforms: [unsupported]}})[1].text, /not supported +│/);
   assert.match(mapRows({...input, state: unset})[1].text, /Available +│/);
 });
@@ -378,6 +381,79 @@ function runner(overrides = {}) {
   };
   return {options, tick: () => timer(), active: () => !!timer, counts: () => [starts, stops]};
 }
+
+async function renderedStatus(f, events, columns = 80) {
+  const viewport = {columns, rows: 24};
+  const screens = [];
+  f.options.ui = createTuiInterface({
+    viewport: () => viewport,
+    render(model) {
+      const screen = renderScreen(model, viewport);
+      screens.push(screen);
+      return screen;
+    },
+    nextEvent: async () => events.shift() ?? {name: 'eof'},
+  });
+  const result = await runStatusScreen(f.options);
+  return {screens, result};
+}
+
+test('[FR1-C1] incomplete installs offer Upgrade with Back selected and no MCP work', async () => {
+  for (const [release, events, expected] of [
+    [latest, [enter], undefined],
+    [version, [enter], undefined],
+    [version, [back, {name: 'left'}, {name: 'right'}, enter], 'upgrade'],
+  ]) {
+    const f = runner({
+      version: release,
+      statuses: statuses.map(status => ({...status, state: 'incomplete'})),
+      initialState: undefined,
+      readState: () => assert.fail('unexpected MCP state read'),
+    });
+    const {screens, result} = await renderedStatus(f, events);
+    const first = screens[0].text.split('\n').map(line => line.trimEnd()).join('\n');
+    assert.match(first, /^> Back$/m);
+    if (release.canUpgrade) assert.match(first, /^  Upgrade +0\.9\.2 → 0\.9\.3\n> Back$/m);
+    else assert.doesNotMatch(first, /Upgrade/);
+    for (const {text} of screens) assert.doesNotMatch(text, /MCP server|Recent errors|Apply/);
+    if (expected) assert.match(screens.at(-1).text, /^> Upgrade +0\.9\.2 → 0\.9\.3 *$/m);
+    assert.equal(result, expected);
+    assert.deepEqual(f.counts(), [0, 0]);
+  }
+});
+
+test('[FR1-C2] real installer registry displays unregistered Grok as muted not supported', async () => {
+  const f = runner({
+    registry: DEFAULT_INSTALLER_REGISTRY,
+    statuses: [{platform: 'grok', state: 'installed'}],
+    initialState: {...on, status: {...on.status, registrations: {}}, config: {port: config.port, registrations: {}}},
+  });
+  const {screens: [screen]} = await renderedStatus(f, [back, enter]);
+  const lines = screen.text.split('\n');
+  const index = lines.findIndex(line => /Grok.*not supported/.test(line));
+  assert.ok(index >= 0, screen.text);
+  const from = lines[index].indexOf('not supported');
+  assert.ok(screen.styles.find(style => style.line === index)?.runs.some(run =>
+    run.role === 'muted' && run.from <= from && run.to >= from + 'not supported'.length));
+});
+
+test('[FR1] off without a port keeps the right box border aligned', async () => {
+  const f = runner({initialState: {...off, config: {registrations}}});
+  const {screens: [screen]} = await renderedStatus(f, [back, enter]);
+  const lines = screen.text.split('\n');
+  const top = lines.find(line => line.includes('╭─ ARC MCP'));
+  const address = lines.find(line => /— +│$/.test(line));
+  assert.ok(address, screen.text);
+  assert.equal(displayedWidth(address), displayedWidth(top));
+});
+
+test('[FR1-C3] Full Auto is visible and all lines fit at 40 columns', async () => {
+  const f = runner({statuses: statuses.map(status => status.settings
+    ? {...status, settings: {...status.settings, runMode: 'full-auto'}} : status)});
+  const {screens: [screen]} = await renderedStatus(f, [back, enter], 40);
+  assert.match(screen.text, /Full Auto/);
+  assert.ok(screen.text.split('\n').every(line => width(line) <= 40));
+});
 
 test('[rows] choice order, gaps, default selection and Back-only mode', async () => {
   for (const [release, list, actions, gaps] of [
