@@ -16,6 +16,8 @@ import {defaultEnvPresetCandidates, defaultToolAccess, effectiveGrants, markerPr
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
 import {planningDocumentKinds} from './schema.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
+import {isUiRole, normalizeUiSurfaces, uiEvidenceProblems, uiSurfaceProblems} from './ui-evidence.mjs';
+import {loadUiSkills, uiSkillsResult} from './ui-skills.mjs';
 import type {PlatformRegistry,RegistryContext} from './platform-registry.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
 import type {LocalCliContext} from './local-cli.mjs';
@@ -782,4 +784,47 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
 export function invalidRoutingRequest(context:RoutingContext,invalidFields:InvalidField[]=[]){
  const host=hostOf(context);
  return {...blankResult(host,environmentOf(context,host),null),decision:'deny',reasons:[reason('invalid_request')],...compactInvalidFields(invalidFields)};
+}
+
+export async function uiSkillsRequest({context,input}:{context:RoutingContext;input:Dict}):Promise<Dict>{
+ const required=['hostPlatform','role','uiSurfaces'];
+ const optional=['allowedPaths','uiEvidence'];
+ const fields:InvalidField[]=[];
+ const role=input.role,host=hostOf(context);
+ const hasEvidence=Object.hasOwn(input,'uiEvidence');
+ const surfaces=normalizeUiSurfaces(input.uiSurfaces);
+ for(const field of required){
+  if(!Object.hasOwn(input,field))fields.push({field,problem:'missing',expected:'required key'});
+ }
+ for(const key of Object.keys(input)){
+  if(required.includes(key)||optional.includes(key))continue;
+  const field=/^[A-Za-z][A-Za-z0-9_.]{0,63}$/.test(key)?key:'<unrecognized key>';
+  fields.push({field,problem:'not_allowed',expected:'key not accepted by this command'});
+ }
+ if(Object.hasOwn(input,'hostPlatform')&&!host)fields.push({field:'hostPlatform',problem:'invalid_value',expected:'registered host platform ID'});
+ if(Object.hasOwn(input,'role')&&!isUiRole(role))fields.push({field:'role',problem:'invalid_value',expected:'arc_implementer or arc_tester'});
+ if(Object.hasOwn(input,'uiSurfaces'))fields.push(...uiSurfaceProblems(role,input));
+ const paths=input.allowedPaths;
+ if(Object.hasOwn(input,'allowedPaths')&&(!Array.isArray(paths)||!paths.every(validRelativePath)||(role==='arc_implementer'&&!paths.length))){
+  fields.push({field:'allowedPaths',problem:'invalid_value',expected:role==='arc_implementer'?'non-empty list of worktree-relative paths':'list of worktree-relative paths'});
+ }
+ if(hasEvidence&&surfaces?.[0]==='none')fields.push({field:'uiEvidence',problem:'not_allowed',expected:'UI surfaces only'});
+ if(fields.length||!host||!isUiRole(role)||!surfaces)return invalidRoutingRequest(context,fields);
+ if(hasEvidence){
+  const problems=input.uiEvidence===null?[{field:'uiEvidence',problem:'missing',expected:'complete UI evidence object'}]:
+   uiEvidenceProblems({role,surfaces,evidence:input.uiEvidence});
+  if(problems.length)return {decision:'deny',phase:'check',reasons:[{
+   ...reason('ui_evidence_required'),
+   releaseCondition:'Ask the same worker to return the complete UI evidence block, then call arc_ui_skills again with it. Do not use the result as acceptance evidence until the check allows it.',
+  }],invalidFields:problems};
+  return {decision:'allow',phase:'check'};
+ }
+ try{
+  const hostHome=resolveConfigHome(host,context);
+  const loaded=await loadUiSkills({hostHome,userHome:context.userHome!,role,surfaces});
+  const uiSkills=uiSkillsResult({loaded,role,surfaces,delivery:'standalone',allowedPaths:paths??[],services:[]});
+  return {decision:'allow',phase:'prepare',uiSkills};
+ }catch{
+  return {decision:'hold',phase:'prepare',reasons:[reason('activation_unverified')]};
+ }
 }

@@ -447,6 +447,7 @@
         "residualOf",
         "resolveRuntimeHomes",
         "routingStatus",
+        "uiSkillsRequest",
         "versionOf",
         "withRoutingLock"
       ],
@@ -584,6 +585,16 @@
         "uiSurfaceProblems",
         "uiSurfacesOf",
         "validLeaseUi"
+      ],
+      "standalone": "ok"
+    },
+    "ui-skills.mjs": {
+      "exports": [
+        "loadUiSkills",
+        "readAgentBrowserProgram",
+        "renderUiBrief",
+        "uiDocuments",
+        "uiSkillsResult"
       ],
       "standalone": "ok"
     },

@@ -144,8 +144,10 @@ test('unavailable and substituted reasons are scoped to the material and role', 
   for (const role of [implementer, tester]) {
     const evidence = {version: 1, materials: {[ux]: unavailable('environment_blocked')}};
     assert.deepEqual(validate(evidence, role, ['terminal']), []);
-    evidence.materials[ux].reason = 'python_missing';
-    assert.deepEqual(pairs(validate(evidence, role, ['terminal'])), [[`${uxPath}.reason`, 'invalid_value']]);
+    for (const reason of ['python_missing', 'program_missing']) {
+      evidence.materials[ux].reason = reason;
+      assert.deepEqual(pairs(validate(evidence, role, ['terminal'])), [[`${uxPath}.reason`, 'invalid_value']]);
+    }
   }
   for (const status of ['unavailable', 'substituted']) {
     const evidence = structuredClone(testerEvidence);

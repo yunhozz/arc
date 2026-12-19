@@ -172,6 +172,30 @@ test('real MCP server process answers over HTTP in an isolated HOME', async t =>
     assert.equal(result.limitMs, limitMs);
   });
 
+  await t.test('arc_ui_skills prepares and checks in a Standalone installation', async () => {
+    const references = path.join(claudeHome, 'skills', 'arc', 'references');
+    fs.mkdirSync(references);
+    for (const name of ['ui-ux-pro-max', 'agent-browser']) {
+      fs.cpSync(path.join(packageRoot, 'shared', 'skill', 'references', name), path.join(references, name), {recursive: true});
+    }
+    const input = {hostPlatform: 'claude', role: 'arc_tester', uiSurfaces: ['web']};
+    const call = async input => {
+      const response = await request(port, 'tools/call', {name: 'arc_ui_skills', arguments: {platform: 'claude', cwd: userHome, input}});
+      assert.equal(response.result?.isError, false, JSON.stringify(response));
+      return body(response.result);
+    };
+    const prepared = await call(input);
+    assert.deepEqual([prepared.exitCode, prepared.result.decision, prepared.result.phase, prepared.result.uiSkills.delivery],
+      [0, 'allow', 'prepare', 'brief']);
+    const {parseUiEvidenceBlock} = await import('../../lib/runtime/ui-evidence.mjs');
+    const {evidence} = parseUiEvidenceBlock(Buffer.from(prepared.result.uiSkills.briefText));
+    fs.rmSync(references, {recursive: true});
+    const checked = await call({...input, uiEvidence: evidence});
+    assert.deepEqual([checked.exitCode, checked.result.decision, checked.result.phase], [0, 'allow', 'check']);
+    const missing = await call({...input, uiEvidence: null});
+    assert.equal(missing.result.reasons[0].code, 'ui_evidence_required');
+  });
+
   await t.test('arc_status matches the installed core status result', async t => {
     const repo = fs.realpathSync(await createTempGitRepo(t));
     const response = await request(port, 'tools/call', {name: 'arc_status', arguments: {platform: 'claude', cwd: repo, workflow: 'w1', view: 'full'}});

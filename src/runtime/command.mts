@@ -4,7 +4,7 @@ import {initializeCooperativeWorkflow,commandResult} from './bootstrap.mjs';
 import {runCooperativeCommand} from './cooperative.mjs';
 import {absolute,validateWorkflowId} from './scope.mjs';
 import {saveRevisionCopy,writeHandoffRecord} from './handoff-record.mjs';
-import {prepareRoleDispatch,routingStatus,invalidRoutingRequest,cleanupDispatches,assignmentProblems} from './role-routing.mjs';
+import {prepareRoleDispatch,routingStatus,invalidRoutingRequest,cleanupDispatches,assignmentProblems,uiSkillsRequest} from './role-routing.mjs';
 import {shapeStartHostServiceResult,startNativeHostServices} from './native-host-service.mjs';
 import {runBridgeDispatch,recordRoleObservation,resumeRoleDispatch,cancelRoleDispatch,heldRoutingResult,observationProblems} from './role-bridge.mjs';
 // Command input JSON and the workflow or dispatch records built from it.
@@ -13,7 +13,7 @@ type Dict=Record<string,any>;
 type JsonInput=any;
 const HANDOFF_RECORD_COMMANDS = ['write','save-revision'] as const;
 const COOPERATIVE_COMMANDS = ['init','record','status','reconcile','prepare','result'] as const;
-const ROUTING_COMMANDS = ['routing-status','prepare-dispatch','run-dispatch','observe','resume','cancel','cleanup-dispatches','start-host-service'] as const;
+const ROUTING_COMMANDS = ['routing-status','prepare-dispatch','run-dispatch','observe','resume','cancel','cleanup-dispatches','start-host-service','ui-skills'] as const;
 type Output={write(chunk:string):unknown};
 type CommandIo={input?:string;env?:NodeJS.ProcessEnv;output?:Output};
 type Problem={field:string;problem:string;expected:string};
@@ -94,7 +94,9 @@ function routingFields(command:string,cwd:unknown,workflow:unknown,slug?:unknown
  if(cwd===undefined)add('cwd','missing','absolute normalized path');
  else if(!absolute(cwd))add('cwd','invalid_value','absolute normalized path');
  let workflowId=null;
- if(workflow!==undefined){
+ if(command==='ui-skills'){
+  if(workflow!==undefined)add('workflow','not_allowed','option not accepted by this command');
+ }else if(workflow!==undefined){
   try{workflowId=validateWorkflowId(workflow);}catch{add('workflow','invalid_value','workflow ID');}
  }else if(command!=='routing-status'&&command!=='cleanup-dispatches'){
   add('workflow','missing','workflow ID');
@@ -146,6 +148,7 @@ export async function executeWorkflowRequest(request:WorkflowRequest,options?:{e
    const objectInput=input&&typeof input==='object'&&!Array.isArray(input);
    if(!objectInput&&command!=='cleanup-dispatches')return denyRoutingInput(workflowId,[{field:'input',problem:'invalid_value',expected:'one JSON object on stdin'}],shape);
    const context={cwd:cwd as string,userHome:os.homedir(),env,workflowId,hostPlatform:input?.hostPlatform,executionEnvironment:input?.executionEnvironment};
+   if(command==='ui-skills')return response(await uiSkillsRequest({context,input}),shape);
    const keys=Object.keys(input??{}),allowed=({'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode','finalScope']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]],'start-host-service':[['hostPlatform','executionEnvironment','dispatchId'],[]],'cleanup-dispatches':[['hostPlatform','executionEnvironment','approvalRef','dispatches'],[]]} as Record<string,string[][]>)[command];
    const missing=objectInput?allowed[0].filter(key=>!Object.hasOwn(input,key)):[];
    const unknown=keys.filter((key:string)=>!allowed[0].includes(key)&&!allowed[1].includes(key));

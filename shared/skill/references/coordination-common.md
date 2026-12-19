@@ -125,7 +125,7 @@ Choose the path before each ARC runtime call using the rules below.
 2. If the current host does not expose the ARC tools because registration is absent, MCP is off, or the host is unsupported (such as Grok), explain that this host cannot run the ARC workflow and stop. If MCP is off, ask the user to turn it on in `arc`. A tool that the host lists by name without a loaded schema (a deferred tool) is exposed: load it with the host's tool search, then call it. Conclude that the tools are not exposed only when the host's tool list and tool search show no ARC tool or the schema cannot be loaded.
 3. If the connection is refused, the server is down, or the tool returns `isError: true`, do not rerun the command through the CLI. For `runtime_version_mismatch` or `server_disabled`, ask the user to turn MCP off and back on in `arc` or upgrade ARC. The MCP server errors are `platform_not_configured`, `runtime_unavailable`, `runtime_version_mismatch`, `runtime_output_invalid`, `runtime_threw`, and `server_disabled`. A result with `exitCode` and `result` is a runtime decision. If a timeout or disconnect makes execution uncertain:
    - For mutations, do not resend the command. Check state with `arc_status` or `arc_routing_status`. If that check fails, follow Stop-and-inspect. Mutations are `init`, `record`, `reconcile`, `prepare`, `result`, `prepare-dispatch`, `run-dispatch`, `observe` with an event, `resume`, `cancel`, `cleanup-dispatches`, `start-host-service`, and both `handoff-record` subcommands.
-   - For read-only commands, retry once through MCP. These are `status`, `status-batch`, `routing-status`, and `observe` without an event.
+   - For read-only commands, retry once through MCP. These are `status`, `status-batch`, `routing-status`, `ui-skills`, and `observe` without an event.
 
 Use `arc_handoff_record_write` and `arc_handoff_record_save_revision` for handoff records. A result with `fallback: "inline"` invokes the existing [inline procedure](git-recovery-common.md#handoff-record-write-denial). Follow Stop-and-inspect if `save-revision` fails.
 
@@ -148,6 +148,7 @@ On MCP, pass the host `platform` and the absolute `cwd` with each call. For a CL
 | `arc_cancel` | None: MCP only |
 | `arc_cleanup_dispatches` | None: MCP only |
 | `arc_start_host_service` | None: MCP only |
+| `arc_ui_skills` | None: MCP only |
 | `arc_handoff_record_write` | None: MCP only |
 | `arc_handoff_record_save_revision` | None: MCP only |
 | `arc_system_status` | None: MCP only |
@@ -156,6 +157,16 @@ On MCP, pass the host `platform` and the absolute `cwd` with each call. For a CL
 | `arc_configure_apply` | None: MCP only |
 
 The server runs outside the host CLI sandbox with the user's account permissions. MCP calls do not go through the host sandbox approval procedure. Enabling ARC MCP authorizes this execution mode. The same ARC role and operation approvals apply to both paths.
+
+### UI skills without Mixed routing
+
+In standalone mode, call `arc_ui_skills` before every Implementer or Tester assignment and append `uiSkills.briefText` to the end of the brief unchanged.
+For `uiSurfaces: ["none"]`, the prepare call returns no brief text: append nothing, skip the check call, and the evidence requirement below does not apply.
+When the worker returns, pass the JSON of its evidence block unchanged as `uiEvidence`, or `null` when the block is missing.
+If the check denies the evidence, ask the same worker to complete it and call again.
+DO NOT use the result as acceptance evidence until `arc_ui_skills` returns `allow` with `phase: "check"`.
+In Mixed routing, the dispatch check covers the dispatched result.
+When a completed native dispatch's worker continues with a fix or recheck of the same task, check that follow-up result with `arc_ui_skills`.
 
 <a id="coordination-management-and-observation-tools"></a>
 ### Management and observation tools

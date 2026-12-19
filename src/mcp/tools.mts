@@ -110,6 +110,7 @@ export const TOOLS = Object.freeze([
   defineTool('cancel'),
   defineTool('cleanup-dispatches', {workflow: 'optional', input: 'optional'}),
   defineTool('start-host-service'),
+  defineTool('ui-skills', {workflow: null, description: 'Prepare UI skill materials for an Implementer or Tester, or check the returned UI evidence. Read-only.'}),
   defineTool('handoff-record write', {workflow: null, slug: 'required'}),
   defineTool('handoff-record save-revision', {workflow: null, slug: 'required'}),
 ]);
@@ -221,6 +222,14 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
     ...ROUTE, approvalRef: SHORT, dispatches: {type: 'array', minItems: 1, maxItems: 20, items: {type: 'object'}},
   }),
   arc_start_host_service: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}),
+  arc_ui_skills: inputGuide({
+    hostPlatform: PLATFORM_FIELD,
+    role: {enum: ['arc_implementer', 'arc_tester']},
+    uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, minItems: 1, uniqueItems: true},
+  }, {
+    allowedPaths: {type: 'array', items: {type: 'string'}},
+    uiEvidence: {type: ['object', 'null']},
+  }),
   arc_handoff_record_write: inputGuide({content: TEXT}, {}, {open: true}),
   arc_handoff_record_save_revision: inputGuide({sourcePath: {type: 'string'}, contentHash: {type: 'string'}, name: {type: 'string'}}),
 });
@@ -244,7 +253,7 @@ export const RUNTIME_CORE_MODULES: readonly string[] = Object.freeze([
   'local-cli.mjs', 'role-routing-config.mjs', 'role-routing.mjs', 'role-bridge.mjs',
   'role-dispatch-policy.mjs', 'role-dispatch-store.mjs', 'role-bridge-args.mjs', 'role-observe.mjs',
   'role-supervisor.mjs', 'platform-registry.mjs', 'gemini-stream.mjs', 'grok-stream.mjs', 'grok-sandbox.mjs',
-  'tool-access.mjs', 'host-service.mjs', 'native-host-service.mjs', 'ui-evidence.mjs',
+  'tool-access.mjs', 'host-service.mjs', 'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs',
 ]);
 
 const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
