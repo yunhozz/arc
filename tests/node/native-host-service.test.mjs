@@ -9,6 +9,7 @@ import test from 'node:test';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 import {hostDirFor} from '../../lib/runtime/host-service.mjs';
 import {createLease, readLease} from '../../lib/runtime/role-dispatch-store.mjs';
+import {prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
 import {processStartTime} from '../../lib/runtime/role-supervisor.mjs';
 import {NATIVE_CLIENT_CONDITION, NATIVE_HOST_SERVICE_ACCESS, nativeScratchFor} from '../../lib/runtime/tool-access.mjs';
 import {ORIGINAL_PATH, psAvailable, withPath} from './fixtures/ps-stub.mjs';
@@ -33,8 +34,8 @@ async function nativeExport(name) {
   return api[name];
 }
 
-async function setup(t) {
-  const fixture = await createRoutingFixture(t);
+async function setup(t, options) {
+  const fixture = await createRoutingFixture(t, options);
   t.mock.method(os, 'homedir', () => fixture.userHome);
   return {...fixture, anchorHome: path.dirname(fixture.activePath)};
 }
@@ -163,10 +164,7 @@ test('stop warning still writes record.json with hostServiceRecovery', async t =
   assert.deepEqual(await readJson(record), {...result, hostServices: [{...result.hostServices[0], endpoint: null}]});
 });
 
-test('stop reaps a real detached group', {skip: psAvailable() ? false : REAL_PS_SKIP}, async t => {
-  const stop = await nativeExport('stopNativeHostServices');
-  const f = await setup(t);
-  const lease = await seed(t, f);
+async function registerBrowserProcess(t, f, lease) {
   const {artifactDir, scratch, hostDir, evidenceDir} = paths(f.anchorHome, lease.dispatchId);
   const child = spawn('/bin/sleep', ['15'], {detached: true, stdio: 'ignore'});
   const exited = once(child, 'exit');
@@ -176,7 +174,7 @@ test('stop reaps a real detached group', {skip: psAvailable() ? false : REAL_PS_
   });
   await once(child, 'spawn');
   try { process.kill(-child.pid, 0); } catch (error) {
-    if (error.code === 'EPERM') return t.skip('real process group signal unavailable (sandbox): EPERM');
+    if (error.code === 'EPERM') return null;
     throw error;
   }
   await fs.mkdir(artifactDir, {recursive: true, mode: 0o700});
@@ -196,10 +194,22 @@ test('stop reaps a real detached group', {skip: psAvailable() ? false : REAL_PS_
       scratch: await identity(scratch), services: [{id: service, pid: child.pid, pgid: child.pid, startTime: time}],
       pending: null,
     }), {mode: 0o600});
+  });
+  return {pid: child.pid, exited};
+}
+
+test('stop reaps a real detached group', {skip: psAvailable() ? false : REAL_PS_SKIP}, async t => {
+  const stop = await nativeExport('stopNativeHostServices');
+  const f = await setup(t);
+  const lease = await seed(t, f);
+  const browser = await registerBrowserProcess(t, f, lease);
+  if (!browser) return t.skip('real process group signal unavailable (sandbox): EPERM');
+  const {scratch, hostDir} = paths(f.anchorHome, lease.dispatchId);
+  await withPath(ORIGINAL_PATH, async () => {
     const result = await stop(f.anchorHome, lease, {graceMs: 0});
     assert.equal(result.hostServices[0].cleanup, 'ok');
     assert.equal(result.evidence.copied, 1);
-    await exited;
+    await browser.exited;
     await absent(scratch);
     await absent(hostDir);
   });
@@ -487,4 +497,139 @@ test('start-host-service output keys are exact for every decision', async t => {
   const allowed = await start(f, lease);
   assert.equal(allowed.decision, 'allow');
   assertShape(allowed, f.userHome);
+});
+
+const webEvidence = {version: 1, materials: {
+  'ui-ux-pro-max': {status: 'used', checks: [{item: 'Keyboard focus', verdict: 'proven', evidence: 'focus.png'}]},
+  'agent-browser': {status: 'used', views: [
+    {target: '/settings', viewport: '1280x800', verdict: 'unmet', evidence: 'settings.png'},
+  ]},
+}};
+const webUi = {surfaces: ['web'], evidence: null};
+const missingEvidence = {field: 'uiEvidence', problem: 'missing', expected: 'required with event completed for a UI dispatch'};
+
+function observeNative(f, lease, input) {
+  return executeWorkflowRequest({
+    command: 'observe', cwd: f.cwd, workflowId: lease.workflowId, input: {...request(lease.dispatchId), ...input},
+  }, {env: f.env});
+}
+
+function assertObservationDenied(response, problems) {
+  assert.equal(response.exitCode, 2);
+  assert.equal(response.result.decision, 'deny');
+  assert.equal(response.result.reasons[0].code, 'invalid_request');
+  assert.deepEqual(response.result.invalidFields, problems);
+}
+
+test('a UI dispatch without evidence stays running and keeps its browser', {skip: psAvailable() ? false : REAL_PS_SKIP}, async t => {
+  const f = await setup(t);
+  const lease = await seed(t, f, {version: 5, state: 'running', ui: webUi});
+  const browser = await registerBrowserProcess(t, f, lease);
+  if (!browser) return t.skip('real process group signal unavailable (sandbox): EPERM');
+  const {record} = paths(f.anchorHome, lease.dispatchId);
+  await withPath(ORIGINAL_PATH, async () => {
+    assertObservationDenied(await observeNative(f, lease, {event: 'completed'}), [missingEvidence]);
+    assert.deepEqual(await readLease(f.anchorHome, lease.dispatchId), lease);
+    await absent(record);
+    assert.doesNotThrow(() => process.kill(browser.pid, 0));
+
+    const allowed = await observeNative(f, lease, {event: 'completed', uiEvidence: webEvidence});
+    assert.equal(allowed.exitCode, 0);
+    assert.equal(allowed.result.routeStatus, 'completed');
+    assert.deepEqual(allowed.result.ui, {surfaces: ['web'], evidenceRecorded: true});
+    const stored = await readLease(f.anchorHome, lease.dispatchId);
+    assert.equal(stored.state, 'completed');
+    assert.deepEqual(stored.ui, {surfaces: ['web'], evidence: webEvidence});
+    await browser.exited;
+    assert.throws(() => process.kill(browser.pid, 0), {code: 'ESRCH'});
+  });
+});
+
+test('native UI completion stores valid evidence with the terminal state', async t => {
+  const f = await setup(t);
+  const lease = await seed(t, f, {version: 5, state: 'running', ui: webUi});
+  const observed = await observeNative(f, lease, {event: 'completed', uiEvidence: webEvidence});
+  assert.equal(observed.exitCode, 0);
+  assert.equal(observed.result.routeStatus, 'completed');
+  assert.deepEqual(observed.result.ui, {surfaces: ['web'], evidenceRecorded: true});
+  const stored = await readLease(f.anchorHome, lease.dispatchId);
+  assert.equal(stored.state, 'completed');
+  assert.deepEqual(stored.ui, {surfaces: ['web'], evidence: webEvidence});
+});
+
+test('native UI completion treats absent and null evidence as missing', async t => {
+  const f = await setup(t);
+  const lease = await seed(t, f, {version: 5, state: 'running', ui: webUi});
+  for (const input of [{}, {uiEvidence: null}]) {
+    assertObservationDenied(await observeNative(f, lease, {event: 'completed', ...input}), [missingEvidence]);
+    assert.deepEqual(await readLease(f.anchorHome, lease.dispatchId), lease);
+  }
+});
+
+for (const event of ['failed', 'cancelled']) {
+  test(`${event} needs no evidence and frees the slot`, async t => {
+    const f = await setup(t, {limits: {total: 100, concurrent: 1}});
+    const lease = await seed(t, f, {version: 5, state: 'running', ui: webUi});
+    await f.cli('claude', {version: '2.1.322 (Claude Code)'});
+    const prepare = () => prepareRoleDispatch({
+      context: f.context(), expectedRevision: f.revision,
+      assignment: {role: 'arc_tester', mode: 'task', taskId: 'next', requestId: 'next'},
+    });
+    assert.equal((await prepare()).reasons[0].code, 'capacity_exhausted');
+    const observed = await observeNative(f, lease, {event});
+    assert.equal(observed.result.routeStatus, event);
+    assert.deepEqual(observed.result.ui, {surfaces: ['web'], evidenceRecorded: false});
+    assert.equal((await readLease(f.anchorHome, lease.dispatchId)).ui.evidence, null);
+    assert.equal((await prepare()).decision, 'allow');
+  });
+}
+
+for (const [kind, overrides, event, expected] of [
+  ['another event', {version: 5, ui: webUi}, 'failed', 'only with event completed'],
+  ['a non-UI dispatch', {version: 5, ui: {surfaces: ['none'], evidence: null}}, 'failed', 'UI dispatches only'],
+  ['version 4', {}, 'completed', 'UI dispatches only'],
+  ['a bridge dispatch', {version: 5, ui: webUi, route: 'bridge', targetPlatform: 'codex', toolAccess: null}, 'completed', 'native dispatches only'],
+]) {
+  test(`observe rejects evidence for ${kind}`, async t => {
+    const f = await setup(t);
+    const lease = await seed(t, f, {state: 'running', ...overrides});
+    const problems = [{field: 'uiEvidence', problem: 'not_allowed', expected}];
+    if (lease.route === 'bridge') problems.unshift({field: 'event', problem: 'not_allowed', expected: 'native dispatches only'});
+    assertObservationDenied(await observeNative(f, lease, {event, uiEvidence: webEvidence}), problems);
+    assert.deepEqual(await readLease(f.anchorHome, lease.dispatchId), lease);
+  });
+}
+
+test('invalid evidence reports the nested field and changes nothing', async t => {
+  const f = await setup(t);
+  const lease = await seed(t, f, {version: 5, state: 'running', ui: webUi});
+  const uiEvidence = structuredClone(webEvidence);
+  uiEvidence.materials['agent-browser'].views[0].viewport = 'wide';
+  const field = 'uiEvidence.materials.agent-browser.views[0].viewport';
+  assertObservationDenied(await observeNative(f, lease, {event: 'completed', uiEvidence}), [
+    {field, problem: 'invalid_value', expected: 'widthxheight, each 2 to 5 digits without a leading zero'},
+  ]);
+  assert.deepEqual(await readLease(f.anchorHome, lease.dispatchId), lease);
+});
+
+test('native completion for lease versions 1 to 4 omits ui', async t => {
+  const f = await setup(t);
+  const base = await seed(t, f, {state: 'running'});
+  for (const version of [1, 2, 3, 4]) {
+    const {targetPlatform, toolAccess, gate, ...common} = base;
+    const lease = await createLease(f.anchorHome, {
+      ...common, version, dispatchId: randomUUID(),
+      ...(version >= 2 ? {targetPlatform} : {}),
+      ...(version >= 3 ? {toolAccess} : {}),
+      ...(version >= 4 ? {gate} : {}),
+    });
+    const observed = await observeNative(f, lease, {event: 'completed'});
+    assert.equal(observed.exitCode, 0);
+    assert.equal(observed.result.routeStatus, 'completed');
+    assert.equal(Object.hasOwn(observed.result, 'ui'), false);
+    const stored = await readLease(f.anchorHome, lease.dispatchId);
+    assert.equal(stored.version, version);
+    assert.equal(stored.state, 'completed');
+    assert.equal(Object.hasOwn(stored, 'ui'), false);
+  }
 });

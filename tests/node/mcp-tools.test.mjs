@@ -1223,6 +1223,7 @@ const EXPECTED_GUIDES = {
       waitMs: {type: 'integer', minimum: 0, maximum: 600000, description: 'Bridge dispatches only. Above the platform limit use the CLI.'},
       event: {enum: EVENTS, description: 'Native dispatches only, where it is required.'},
       nativeAgentId: {type: 'string', minLength: 1, maxLength: 256, description: 'Required with event started only.'},
+      uiEvidence: {type: 'object', description: 'Native UI dispatches with event completed only, where it is required.'},
     },
   },
   arc_resume: {

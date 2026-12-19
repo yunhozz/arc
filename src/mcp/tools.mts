@@ -215,6 +215,7 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
     waitMs: {type: 'integer', minimum: 0, maximum: 600000, description: 'Bridge dispatches only. Above the platform limit use the CLI.'},
     event: {enum: ['started', 'completed', 'failed', 'cancelled'], description: 'Native dispatches only, where it is required.'},
     nativeAgentId: {...SHORT, description: 'Required with event started only.'},
+    uiEvidence: {type: 'object', description: 'Native UI dispatches with event completed only, where it is required.'},
   }),
   arc_resume: inputGuide({...ROUTE, dispatchId: DISPATCH_ID, brief: {type: 'string'}}),
   arc_cancel: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}),

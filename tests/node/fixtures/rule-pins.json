@@ -15587,6 +15587,21 @@
       "origin": [
         "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)"
       ]
+    },
+    {
+      "id": "RP-1073",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a UI dispatch, pass the JSON of the worker's evidence block unchanged as `uiEvidence` with event `completed`; a missing or invalid value is denied, the lease stays `running`, and you ask the same worker to complete the block.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.2)"
+      ]
     }
   ]
 }
