@@ -142,7 +142,7 @@ test('Configure up/down moves between design tiers in PTY',{skip:!available},asy
  assert.match(await drive(t,steps),/CODE=0 CALLS=0 PREPARES=0/);
 });
 test('Configure Back preserves the edited language across reopening',{skip:!available},async t=>{
- const output=await drive(t,entry+moves(4)+'expect -re {> Language +< English >}\nexpect -exact {Esc Home}\nenter\nexpect -re {> Language +< Korean >}\nexpect -exact {Esc Home}\n'+moves(3)+'expect -exact {> Back}\nenter\nexpect -exact {Esc Exit}\n'+entry+moves(4)+'expect -re {> Language +< Korean >}\nback\nexpect -exact {Esc Exit}\nback',{env:{...process.env,TERM:'dumb'}});assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
+ const output=await drive(t,entry+moves(4)+'expect -re {> Language +◀ English ▶}\nexpect -exact {Esc Home}\nenter\nexpect -re {> Language +◀ Korean ▶}\nexpect -exact {Esc Home}\n'+moves(3)+'expect -exact {> Back}\nenter\nexpect -exact {Esc Exit}\n'+entry+moves(4)+'expect -re {> Language +◀ Korean ▶}\nback\nexpect -exact {Esc Exit}\nback',{env:{...process.env,TERM:'dumb'}});assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });
 test('role edits reach Run mode without triggering Apply',{skip:!available},async t=>{
  const catalog={status:'ready',catalog:{platform:'claude',pairs:[{model:'fixture-model',effort:'high'}],unavailable:[]}};
@@ -181,11 +181,11 @@ test('Status lookup busy Ctrl-C exits 130 without execution',{skip:!available},a
 });
 
 test('MCP opens from home with Server above the off warning',{skip:!available},async t=>{
- const output=await drive(t,'down\ndown\nenter\nexpect -exact {MCP Server}\nexpect -exact {Esc Home}\nenter\nexpect -exact {< On >}\nback\nexpect -exact {Esc Exit}\nback',{
+ const output=await drive(t,'down\ndown\nenter\nexpect -exact {MCP Server}\nexpect -exact {Esc Home}\nenter\nexpect -exact {◀ On ▶}\nback\nexpect -exact {Esc Exit}\nback',{
   mcpState:{setup:'ok',enabled:false,config:{registrations:{}}},
  });
  assert.match(output,/MCP ⚠ Off/);
- assert.match(output,/> Server +< Off >[^\r\n]*[\s\S]*⚠ MCP is off\. Orchestrator uses direct node calls on every platform\./);
+ assert.match(output,/> Server +◀ Off ▶[^\r\n]*[\s\S]*⚠ MCP is off\. Orchestrator uses direct node calls on every platform\./);
  assert.match(output,/⚠ MCP is off[\s\S]*Apply[\s\S]*Back/);
  assert.match(output,/CODE=0 CALLS=0 PREPARES=0/);
 });

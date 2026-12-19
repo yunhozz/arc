@@ -95,21 +95,21 @@
 - Produces: `arrowValue(text, frame, active) → string`. 시그니처는 그대로다. 값은 `'◀ '+text+' ▶'`이고, `active`이면서 `Math.floor(frame/5)%2===1`일 때는 `' ◀'+text+'▶ '`이다.
 - Produces: `menu(..., {gapAfterRow?: number | number[]})`. 배열의 각 값은 그 인덱스의 행 뒤에 빈 줄 하나를 뜻한다. 범위 밖 값은 버리고, 정렬하고, 중복을 없앤다. 모든 빈 줄은 `available − information.length ≥ display.length + gaps.length`일 때만 함께 그리고, 아니면 모두 뺀다. 빈 줄은 선택 대상(`choiceIndices`)과 클릭 대상이 아니다. `beforeGap`은 `before` 이하 위치에 있는 gap 수만큼 늘린다. 정수 하나를 주면 지금과 출력이 같아야 한다.
 
-- [ ] **1단계: 실패하는 테스트 작성**
+- [x] **1단계: 실패하는 테스트 작성**
   - `tui-render.test.mjs:728`: 기대값을 `◀ KR ▶`와 ` ◀KR▶ `로 바꾸고, 길이 6과 `cellWidth` 합 6을 함께 확인한다.
   - 새 테스트 `cellWidth gives one cell to status map symbols`: `✓ ⟳ ◀ ▶`가 1인지, 지도 기호 `━ ┄ ╌ ─ ╳ ┥ ┤ │ ╭ ╮ ╰ ╯ ┰ ┝ ┕ └ ▁ ▂ ▃ ▄ ▅ ▆ ▇ █ · ● ○ ◌ ⚠ ↑ → … ⠹`가 모두 1인지 확인한다.
   - `tui-app.test.mjs`의 `gapMenu` 묶음에 세 테스트를 추가한다.
     - `gapAfterRow array adds every blank line only when all fit`: 행 5개, `[1,2]`, 높이가 충분할 때와 1줄 모자랄 때를 비교한다. 모자라면 빈 줄이 하나도 없어야 한다.
     - `gapAfterRow array blanks are skipped by arrows and clicks`
     - `gapAfterRow integer output is unchanged`: 기존 `:1273-1309` 기대값을 그대로 쓴다.
-- [ ] **2단계: 실패 확인.** `NODE(tests/node/tui-render.test.mjs tests/node/tui-app.test.mjs)` → 새 테스트가 FAIL한다.
-- [ ] **3단계: 구현.** `render.mjs:12`의 문자 클래스에 `✓⟳◀▶`를 넣는다. `:22`의 `arrowValue`를 바꾼다. `interface.mjs`의 `gap`, `gapAt`, `withGap`, `beforeGap` 계산을 배열 기준으로 일반화한다. 정수 하나는 `[n]`으로 정규화한다.
-- [ ] **4단계: 화살표 값을 고정한 테스트를 모두 바꾼다.** 소비자 표의 T1 줄이 대상이다. `< X >`는 `◀ X ▶`, ` <X> `는 ` ◀X▶ `가 된다. PTY의 `expect -re {> Language +< English >}`는 `◀ English ▶`로, `:184`·`:188`도 같은 방식으로 바꾼다. `tui-mcp.test.mjs:659,764`의 정규식 `/ +< On >$/`는 `/ +◀ On ▶$/`가 된다.
-- [ ] **5단계: 남은 것이 없는지 검색.** `lib/`와 `tests/`에서 `< [A-Za-z][^<>]* >` 형태의 화살표 값과 `' <'`, `'> '`(선택 표시 `'> '`는 제외)를 찾는다. 화살표 값이 0건이어야 한다(AC16).
-- [ ] **6단계 (O2 A안 확정):** `menu`에 `choiceSpans?: (action, state) => Span[] | undefined`를 추가한다. 보이는 선택 행의 `screen.rowSpans` 자리에 넣는다. 테스트 `choiceSpans colors a choice row value without changing selection or kinds`를 추가한다.
-- [ ] **7단계: 통과 확인.** 아래 필수 검사를 실행한다.
-- [ ] **8단계: MANIFEST → CHECK-M**
-- [ ] **9단계: 커밋 (Orchestrator)**
+- [x] **2단계: 실패 확인.** `NODE(tests/node/tui-render.test.mjs tests/node/tui-app.test.mjs)` → 새 테스트가 FAIL한다.
+- [x] **3단계: 구현.** `render.mjs:12`의 문자 클래스에 `✓⟳◀▶`를 넣는다. `:22`의 `arrowValue`를 바꾼다. `interface.mjs`의 `gap`, `gapAt`, `withGap`, `beforeGap` 계산을 배열 기준으로 일반화한다. 정수 하나는 `[n]`으로 정규화한다.
+- [x] **4단계: 화살표 값을 고정한 테스트를 모두 바꾼다.** 소비자 표의 T1 줄이 대상이다. `< X >`는 `◀ X ▶`, ` <X> `는 ` ◀X▶ `가 된다. PTY의 `expect -re {> Language +< English >}`는 `◀ English ▶`로, `:184`·`:188`도 같은 방식으로 바꾼다. `tui-mcp.test.mjs:659,764`의 정규식 `/ +< On >$/`는 `/ +◀ On ▶$/`가 된다.
+- [x] **5단계: 남은 것이 없는지 검색.** `lib/`와 `tests/`에서 `< [A-Za-z][^<>]* >` 형태의 화살표 값과 `' <'`, `'> '`(선택 표시 `'> '`는 제외)를 찾는다. 화살표 값이 0건이어야 한다(AC16).
+- [x] **6단계 (O2 A안 확정):** `menu`에 `choiceSpans?: (action, state) => Span[] | undefined`를 추가한다. 보이는 선택 행의 `screen.rowSpans` 자리에 넣는다. 테스트 `choiceSpans colors a choice row value without changing selection or kinds`를 추가한다.
+- [x] **7단계: 통과 확인.** 아래 필수 검사를 실행한다.
+- [x] **8단계: MANIFEST → CHECK-M**
+- [x] **9단계: 커밋 (Orchestrator)**
 
 **완료 기준:**
 - T1-C1: `arrowValue`의 두 모양과 길이 (AC16)

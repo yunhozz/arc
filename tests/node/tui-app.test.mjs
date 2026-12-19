@@ -1270,7 +1270,54 @@ const gapMenu=(session,extra={})=>import('../../lib/tui/interface.mjs').then(({c
  backRow:true,actionKinds:[undefined,undefined,'confirm'],rowTones:['warn','warn','warn'],infoSpans:()=>[],gapAfterRow:1,...extra,
 }));
 
-test('gapAfterRow adds a blank non-selectable line after that row, aligned across tones, spans and kinds',async()=>{
+const arrayGapMenu=async(session,options={})=>{
+ const {createTuiInterface}=await import('../../lib/tui/interface.mjs');
+ return createTuiInterface(session).menu('Menu',['One','Two','Three','Four'],{
+  backRow:true,gapAfterRow:[1,2],...options,
+ });
+};
+
+test('gapAfterRow array adds every blank line only when all fit',async()=>{
+ for(const [rows,expected] of [
+  [12,['One','Two','','Three','','Four','Back']],
+  [11,['One','Two','Three','Four','Back']],
+ ]){
+  const session=mouseTerminal([enter],{columns:80,rows});
+  await arrayGapMenu(session,{gapAfterRow:[2,1,1,-1,8,1.5]});
+  assert.deepEqual(session.screens[0].rows,expected);
+  assert.equal(session.screens[0].position,undefined);
+ }
+});
+
+test('gapAfterRow array blanks are skipped by arrows and clicks',async()=>{
+ const session=mouseTerminal([...down(3),enter]);
+ assert.equal(await arrayGapMenu(session),3);
+ assert.deepEqual(session.screens.map(screen=>screen.rows[screen.selected]),['One','Two','Three','Four']);
+ const clicks=mouseTerminal([click(3),click(5),click(6)]);
+ assert.equal(await arrayGapMenu(clicks),3);
+});
+
+test('choiceSpans colors a choice row value without changing selection or kinds',async()=>{
+ const session=mouseTerminal([enter]);
+ const spans=[{from:4,to:7,role:'warn'}];
+ assert.equal(await gapMenu(session,{
+  info:['Details'],selected:2,
+  choiceSpans:(action,{selected})=>action===0&&selected===2?spans:undefined,
+  formatRow:row=>row==='One'?'One bad':row,
+ }),2);
+ const screen=session.screens[0],index=screen.rows.indexOf('One bad');
+ assert.deepEqual(screen.rowSpans[index],spans);
+ assert.equal(screen.rowSpans[index+2],undefined);
+ assert.equal(screen.rows[screen.selected],'Three');
+ assert.equal(screen.rowKinds[screen.selected],'confirm');
+ assert.equal(screen.rowKinds.at(-1),'cancel');
+ const rendered=renderScreen(screen,session.viewport()),row=rendered.rowAt.indexOf(index);
+ assert.equal(rendered.text.split('\n')[row],'  One bad');
+ assert.deepEqual(rendered.styles.find(({line})=>line===row)?.runs.map(({from,to,role})=>({from,to,role})),
+  [{from:6,to:9,role:'warn'}]);
+});
+
+test('gapAfterRow integer output is unchanged',async()=>{
  const session=mouseTerminal([click(6)],{columns:80,rows:24});
  assert.equal(await gapMenu(session,{info:['Details']}),2);
  const screen=session.screens[0];

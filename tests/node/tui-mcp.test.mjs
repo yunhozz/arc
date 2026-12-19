@@ -208,7 +208,7 @@ test('[A] renders the brief-approved title and Server above the status rows', as
   const rendered = await draw(on);
   assert.match(rendered.lines[0], /^⠋ MCP Server +live · 1s$/);
   assert.match(rendered.lines[1], /^─{38}$/);
-  assert.match(rendered.lines[2], /^> Server +< On >/);
+  assert.match(rendered.lines[2], /^> Server +◀ On ▶/);
   assert.match(rendered.lines[3], /^  Address +127\.0\.0\.1:51790/);
   assert.match(rendered.lines.at(-1), /↑\/↓ Select · ←\/→ Change · Enter Continue · Esc Home/);
 });
@@ -267,7 +267,7 @@ for (const rawBackIndex of [false, true]) test('Back after a Server change exits
   }
   await runMcpScreen(f.options);
   assert.deepEqual(calls, []);
-  assert.ok(f.screens.some(({lines}) => lines.some(line => /^> Server +< Off >/.test(line))));
+  assert.ok(f.screens.some(({lines}) => lines.some(line => /^> Server +◀ Off ▶/.test(line))));
   assert.ok(f.screens.some(({screen}) => screen.rows[screen.selected] === 'Back'));
   assert.ok(f.screens.every(({screen}) => screen.title === 'MCP Server'), 'Back must not open a confirmation');
 });
@@ -311,7 +311,7 @@ for (const [name, event] of [['click', click(2)], ['Enter', enter], ['Left', lef
   const f = fixture(on, [event, up, enter]);
   await runMcpScreen(f.options);
   assert.ok(f.screens.every(({screen}) => screen.title === 'MCP Server'), 'no confirmation opens');
-  assert.ok(f.screens.some(({lines}) => lines.some(line => /^> Server +< Off >/.test(line))));
+  assert.ok(f.screens.some(({lines}) => lines.some(line => /^> Server +◀ Off ▶/.test(line))));
 });
 
 test('Apply without a change shows a notice and stays on the screen', async () => {
@@ -327,7 +327,7 @@ test('changing Server clears the no-change notice', async () => {
   const f = fixture(on, [down, down, enter, up, up, right, down, down, down, enter]);
   await runMcpScreen(f.options);
   const shown = f.screens.findIndex(({lines}) => lines.some(line => line.includes('No changes to apply.')));
-  const changed = f.screens.findIndex(({lines}) => lines.some(line => /Server +< Off >/.test(line)));
+  const changed = f.screens.findIndex(({lines}) => lines.some(line => /Server +◀ Off ▶/.test(line)));
   assert.ok(shown >= 0 && changed > shown);
   assert.ok(!f.screens[changed].lines.some(line => line.includes('No changes to apply.')));
 });
@@ -339,7 +339,7 @@ test('a confirmed Apply runs one operation and clears the changed value', async 
   f.options.api.disable = async () => {disables++;return {status: 'ok'};};
   await runMcpScreen(f.options);
   assert.equal(disables, 1);
-  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +< On >/.test(line)));
+  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +◀ On ▶/.test(line)));
 });
 
 test('cancelling the confirmation keeps the changed value and the Apply selection', async () => {
@@ -348,7 +348,7 @@ test('cancelling the confirmation keeps the changed value and the Apply selectio
   await runMcpScreen(f.options);
   const confirmation = f.screens.findIndex(({screen}) => screen.title === 'Turn off MCP');
   const next = f.screens.slice(confirmation).find(({screen}) => screen.title === 'MCP Server');
-  assert.ok(next.lines.some(line => /Server +< Off >/.test(line)));
+  assert.ok(next.lines.some(line => /Server +◀ Off ▶/.test(line)));
   assert.equal(next.screen.rows[next.screen.selected], 'Apply');
 });
 
@@ -358,7 +358,7 @@ test('a failed operation keeps the changed value after the result page closes', 
   f.options.api.disable = async () => ({status: 'failed', rows: ['Could not stop.']});
   await runMcpScreen(f.options);
   assert.ok(f.screens.some(({lines}) => lines.some(line => line.includes('Could not stop.'))));
-  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +< Off >/.test(line)));
+  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +◀ Off ▶/.test(line)));
 });
 
 test('Back discards the change and reopening shows the current server value', async () => {
@@ -368,7 +368,7 @@ test('Back discards the change and reopening shows the current server value', as
   events.push(up, enter);
   const before = f.screens.length;
   await runMcpScreen(f.options);
-  assert.ok(f.screens[before].lines.some(line => /Server +< On >/.test(line)));
+  assert.ok(f.screens[before].lines.some(line => /Server +◀ On ▶/.test(line)));
 });
 
 async function realLockRun(t, lockContent, columns) {
@@ -391,7 +391,7 @@ async function realLockRun(t, lockContent, columns) {
   f.options.api.enable = ctx => step.enable(ctx);
   f.options.api.disable = ctx => step.disable(ctx);
   await runMcpScreen(f.options);
-  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +< Off >/.test(line)));
+  assert.ok(mainScreens(f).at(-1).lines.some(line => /Server +◀ Off ▶/.test(line)));
   assert.deepEqual(readFileSync(lockFile), before);
   return {f, lockFile};
 }
@@ -482,7 +482,7 @@ test('Recent errors opens its screen and Back keeps the selection, changed value
   assert.ok(titles.includes('Recent errors'));
   const after = f.screens.slice(titles.indexOf('Recent errors')).find(({screen}) => screen.title === 'MCP Server');
   assert.match(after.screen.rows[after.screen.selected], /^Recent errors +3 · newest/);
-  assert.ok(after.lines.some(line => /Server +< Off >/.test(line)));
+  assert.ok(after.lines.some(line => /Server +◀ Off ▶/.test(line)));
 });
 
 test('a notice survives the Recent errors screen and enable/disable are never called', async () => {
@@ -656,7 +656,7 @@ test('rows below the Activity budget drop it whole and 9 rows scroll the menu', 
   assert.ok(!at21.lines.some(line => /Activity|Calls 23/.test(line)));
   assert.ok(at21.lines.some(line => line.includes('Registered')), 'fixed area stays');
   const at10 = await mainOf(on, {columns: 80, rows: 10});
-  assert.deepEqual(at10.screen.rows.map(row => row.trimEnd().replace(/ +< On >$/, '')), ['Server', 'Recent errors       3 · newest 11m ago', 'Apply', 'Back']);
+  assert.deepEqual(at10.screen.rows.map(row => row.trimEnd().replace(/ +◀ On ▶$/, '')), ['Server', 'Recent errors       3 · newest 11m ago', 'Apply', 'Back']);
   assert.equal(at10.screen.position, undefined);
   const at9 = await mainOf(on, {columns: 80, rows: 9});
   assert.equal(at9.screen.rows.length, 3);
@@ -761,7 +761,7 @@ test('the menu gap between Recent errors and Apply is skipped by arrows and clic
   f.setViewport(viewport);
   await runMcpScreen(f.options);
   const shown = mainScreens(f);
-  assert.deepEqual(shown.slice(0, 3).map(({screen}) => screen.rows[screen.selected].trimEnd().replace(/ +< On >$/, '')),
+  assert.deepEqual(shown.slice(0, 3).map(({screen}) => screen.rows[screen.selected].trimEnd().replace(/ +◀ On ▶$/, '')),
     ['Server', 'Recent errors       3 · newest 11m ago', 'Apply']);
   assert.equal(shown[2].lines[errors + 1].trim(), '', 'the gap line is empty');
   assert.ok(shown.slice(3).some(({lines}) => lines.some(line => line.includes('No changes to apply.'))), 'Apply was clicked, the gap was not');
