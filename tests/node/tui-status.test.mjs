@@ -40,6 +40,7 @@ const off = {setup: 'ok', enabled: false, config};
 const down = {setup: 'ok', enabled: true, health: 'error', reason: 'timeout', config, status: on.status};
 const unset = {setup: 'missing'};
 const quiet = {...on, status: {...on.status, activity: {...on.status.activity, inFlight: 0, recentErrors: []}}};
+const recoveryHint = '⚠ Not responding · turn MCP off and on to restart';
 const input = {state: on, summary, registry, version, packageVersion: '0.9.2', now, columns: 80, samples: [3, 9, 15]};
 const width = text => [...text].reduce((sum, ch) => sum + cellWidth(ch), 0);
 const displayedWidth = text => [...text].reduce((sum, ch) => sum + (ch === '…' ? 1 : cellWidth(ch)), 0);
@@ -64,7 +65,7 @@ test('[map-80] §4-2 through §4-5 at the specified cell coordinates', () => {
     [off, latest, offLine, offLine, offLine,
       ['  ○ OFF', '  ⚠ workflows stop', '  127.0.0.1:51790', ''], '   '],
     [down, latest, broken('━', '┥'), broken('━', '┥'), broken('┄', '┤'),
-      ['  ● NO RESPONSE', '  timeout', '  127.0.0.1:51790', '  ⚠ workflows stop'], '   '],
+      ['  ● NO RESPONSE', '  timeout', '  127.0.0.1:51790', '  ⚠ workflows stop'], '    ' + recoveryHint],
     [quiet, latest, liveClaude, '━━━━━━━━━━━━━━ 3m ago ━━━━┥', liveGrok,
       ['  ● ON  3 ms', '  127.0.0.1:51790', '  up 2h 14m · v0.9.2', ''], '   '],
   ];
@@ -384,7 +385,8 @@ test('[rows] choice order, gaps, default selection and Back-only mode', async ()
     [latest, statuses, ['MCP server', 'Recent errors', 'Apply'], [1]],
     [latest, statuses.map(status => ({...status, state: 'absent'})), [], []],
   ]) {
-    const f = runner({version: release, statuses: list, readState: () => assert.fail('unexpected read')});
+    const f = runner({version: release, statuses: list, initialState: actions.length ? on : undefined,
+      readState: () => assert.fail('unexpected read')});
     f.options.ui = {menu(title, rows, options) {
       assert.equal(title, 'Status');
       assert.deepEqual(rows, actions);
@@ -571,6 +573,63 @@ test('[upgrade] returns upgrade after stopping poll', async () => {
   f.options.ui = {menu: () => 2};
   assert.equal(await runStatusScreen(f.options), 'upgrade');
   assert.deepEqual(f.counts(), [1, 1]);
+});
+
+test('[LD1] first Status state read uses Loading before polling starts', async () => {
+  let busy = false, reads = 0;
+  const f = runner({initialState: undefined, async readState() {
+    assert.equal(busy, true);
+    assert.equal(f.active(), false);
+    reads++;
+    return on;
+  }});
+  f.options.ui = {async busy(operation, title) {
+    assert.equal(title, 'Loading');
+    busy = true;
+    const state = await operation();
+    busy = false;
+    return state;
+  }, menu() {
+    assert.equal(reads, 1);
+    assert.equal(busy, false);
+    assert.equal(f.active(), true);
+    return null;
+  }};
+  await runStatusScreen(f.options);
+  assert.equal(reads, 1);
+});
+
+for (const columns of [80, 60]) test(`[LD1] recovery hint at ${columns} columns`, async t => {
+  const viewport = {columns, rows: 24};
+  const render = async (initialState, list = statuses) => {
+    const f = runner({initialState, statuses: list});
+    let screen;
+    f.options.ui = createTuiInterface({
+      viewport: () => viewport,
+      render(model) {
+        screen = renderScreen(model, viewport);
+        return screen;
+      },
+      nextEvent: async () => ({name: 'escape'}),
+    });
+    await assert.rejects(runStatusScreen(f.options), {code: 'ARC_TUI_HOME'});
+    return screen;
+  };
+  const screen = await render(outage);
+  const lines = screen.text.split('\n');
+  const hint = ' '.repeat(columns === 80 ? 4 : 2) + recoveryHint;
+  const index = lines.indexOf(hint);
+  assert.ok(index >= 0, screen.text);
+  assert.ok(width(hint) <= columns);
+  assert.ok(screen.styles.find(style => style.line === index)?.runs.some(run => run.role === 'warn'));
+  for (const state of [on, quiet, off, unset]) {
+    const {text} = await render(state);
+    assert.ok(!text.includes(recoveryHint));
+    assert.equal(text.split('\n').length, lines.length);
+  }
+  const absent = await render(outage, statuses.map(status => ({...status, state: 'absent'})));
+  assert.ok(!absent.text.includes(recoveryHint));
+  t.diagnostic(screen.text);
 });
 
 for (const columns of [80, 60]) test('[layout-' + columns + '] full Status screen', async t => {

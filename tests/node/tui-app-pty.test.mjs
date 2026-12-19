@@ -176,7 +176,7 @@ test('capability off platform row is visible in PTY',{skip:!available},async t=>
 
 test('Status lookup busy Ctrl-C exits 130 without execution',{skip:!available},async t=>{
  const prepare="await new Promise((resolve,reject)=>c.signal.addEventListener('abort',()=>reject(Object.assign(Error('cancelled'),{code:'ARC_CANCELLED'})),{once:true}));";
- const output=await drive(t,'down\nenter\nexpect -exact {Working}\nsend -- "\\003"',{prepare});
+ const output=await drive(t,'down\nenter\nexpect -exact {Loading}\nsend -- "\\003"',{prepare});
  assert.match(output,/CODE=130 CALLS=0 PREPARES=1/);assert.doesNotMatch(output,/Operation unavailable/);
 });
 

@@ -593,6 +593,12 @@ test('Status lists each platform and Installed on line',async()=>{
 });
 
 test('Working screen has no body text',async()=>{const{createTuiInterface}=await load();const session=terminal([]);assert.equal(await createTuiInterface(session).busy(async()=>42),42);assert.deepEqual(session.screens[0].rows,[]);assert.equal(session.screens[0].hint,'Ctrl+C Interrupt');});
+test('[LD1] busy accepts a title and still defaults to Working',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([]),ui=createTuiInterface(session);
+ assert.equal(await ui.busy(async()=>42,'Loading'),42);
+ await ui.busy(async()=>42);
+ assert.deepEqual(session.screens.map(({title,hint,rows})=>({title,hint,rows})),['Loading','Working'].map(title=>({title,hint:'Ctrl+C Interrupt',rows:[]})));
+});
 test('result rows hide a zero exit code and show nonzero ones',async()=>{const{resultRows}=await load();assert.deepEqual(resultRows({code:0,messages:['done']}),['done']);assert.deepEqual(resultRows({code:1,messages:['failed']}),['failed','Exit code: 1']);});
 test('composite publication without history or residuals has no extra messages',async t=>{const{compositeContext,publish}=await import('./fixtures/install-mode.mjs');const ctx=await compositeContext(t);const result=await publish(ctx);assert.equal(result.code,0,JSON.stringify(result));assert.deepEqual(result.messages,[]);});
 test('Status shows current → latest, Up to date, or the unavailable lines',async()=>{const{runTui}=await load();for(const [latestVersion,canUpgrade,latestError,want] of [['1.10.0',true,undefined,['Installed on   Not installed','','','Version        1.9.0 → 1.10.0','','Upgrade','Back']],['1.9.0',false,undefined,['Installed on   Not installed','','','Version        1.9.0 · up to date','','Back']],[null,false,Error('offline'),['Installed on   Not installed','','','Version        1.9.0 · latest unavailable','','Notes','• offline','','Back']],['1.8.0',false,undefined,['Installed on   Not installed','','','Version        1.9.0 · up to date','','Back']]]){const session=terminal([...down(1),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'1.9.0',latestVersion,canUpgrade,latestError})}});assert.deepEqual(session.screens.find(s=>s.title==='Status').rows,want);}});
@@ -818,6 +824,7 @@ test('status upgrade available selects Back by default and Upgrade executes the 
   assert.deepEqual(run.screen.rows.slice(-2),['Upgrade','Back']);assert.equal(run.screen.rows[run.screen.selected],'Back');
   assert.equal(run.executions.length,1);assert.equal(run.executions[0].snapshot,prepared);assert.equal(run.executions[0].busy,true);
   assert.equal(run.requests.length,1);assert.equal(run.code,0);
+  assert.deepEqual(run.session.screens.filter(s=>s.mode==='busy').map(s=>s.title),['Loading','Working']);
   assert.deepEqual(run.session.screens.find(s=>s.title==='Result').rows,['🚀 Upgraded to ARC 0.4.3.','Restart ARC to check.']);
   assert.equal(run.session.screens.at(-1).title,exitSession?'Result':'ARC');
  }
