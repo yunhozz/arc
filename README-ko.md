@@ -62,22 +62,21 @@ ARC는 로컬 [MCP 서버](#arc-mcp)도 설치합니다. 플랫폼 홈 요구 �
 
 ### ARC MCP
 
-Orchestrator는 로컬 ARC MCP 서버의 도구를 호출하고, 서버는 코어 API를 직접 호출합니다. 여러 워크플로의 상태는 `arc_status_batch`로 조회합니다. CLI는 `event`가 없고 `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는 `observe` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 그 밖의 argv 명령은 `cli_command_not_supported`와 종료 코드 2를 반환합니다. 서버는 `127.0.0.1`에서만 연결을 받고 호스트 CLI 샌드박스 밖에서 사용자 권한으로 실행되며, ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. `arc` → MCP에서 상태를 확인하거나 켜고 끌 수 있습니다. [실행 지원](docs/harness-operation-ko.md#실행-지원)을 참고하세요. 서버는 관리 도구 4개(`arc_system_status`, `arc_watch_events`, `arc_configure_preview`, `arc_configure_apply`)도 제공합니다. [관리 및 관찰 도구](docs/harness-operation-ko.md#관리-및-관찰-도구)를 참고하세요.
+Orchestrator는 로컬 ARC MCP 서버의 도구를 호출하고, 서버는 코어 API를 직접 호출합니다. 여러 워크플로의 상태는 `arc_status_batch`로 조회합니다. CLI는 `event`가 없고 `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는 `observe` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 그 밖의 argv 명령은 `cli_command_not_supported`와 종료 코드 2를 반환합니다. 서버는 `127.0.0.1`에서만 연결을 받고 호스트 CLI 샌드박스 밖에서 사용자 권한으로 실행되며, ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. `arc` → Status에서 MCP 상태를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. [실행 지원](docs/harness-operation-ko.md#실행-지원)을 참고하세요. 서버는 관리 도구 4개(`arc_system_status`, `arc_watch_events`, `arc_configure_preview`, `arc_configure_apply`)도 제공합니다. [관리 및 관찰 도구](docs/harness-operation-ko.md#관리-및-관찰-도구)를 참고하세요.
 
 ### 업그레이드 안내
 
 - 가능하면 진행 중인 워크플로를 끝낸 뒤 업그레이드하세요. 업그레이드 후 계속 진행하려면 워크플로 버전 전환을 승인해야 합니다.
 - 혼합 라우팅을 사용하고 설정 재적용이 보류됐다는 메시지가 나오면 Configure를 다시 실행하세요.
-- 업그레이드 뒤 `arc` → MCP에서 서버를 껐다가 다시 켜세요.
-- MCP가 Off 상태이거나 연결되지 않으면 워크플로가 중단됩니다. `arc` TUI의 Status, MCP 또는 Upgrade에서 복구하세요.
+- 업그레이드 뒤 `arc` → Status에서 MCP 서버를 재시작하세요. `MCP server`를 `Off`로 바꾸고 `Apply`를 선택한 뒤 확인하세요. 그런 다음 `On`으로 바꾸고 다시 `Apply`를 선택한 뒤 확인하세요.
+- MCP가 Off 상태이거나 연결되지 않으면 워크플로가 중단됩니다. `arc` → Status에서 복구하거나, 업데이트가 있으면 같은 화면에서 `Upgrade`를 선택하세요.
 
 ## ARC 관리
 
 | 명령 또는 메뉴 | 동작 |
 |---|---|
 | `arc` → Configure | 역할별 플랫폼, 모델, effort, 호스트, Run mode, 언어, subagent 한도를 설정합니다. Apply를 선택하면 게시됩니다. |
-| `arc` → Status | 설치된 플랫폼, 설정, 진단, 버전을 확인합니다. Upgrade를 선택하면 업데이트하고 현재 설정을 다시 적용합니다. [업그레이드와 다운그레이드](docs/harness-operation-ko.md#업그레이드와-다운그레이드) · [레거시 마이그레이션](docs/harness-operation-ko.md#레거시-마이그레이션)을 참고하세요. |
-| `arc` → MCP | 서비스와 클라이언트 등록 상태를 확인하거나 ARC MCP를 켜고 끕니다. |
+| `arc` → Status | 버전, 플랫폼 상태, MCP 연결 지도를 확인합니다. ARC MCP를 켜거나 끌 수 있으며, 업데이트가 있으면 Upgrade를 선택해 업데이트하고 현재 설정을 다시 적용할 수 있습니다. [업그레이드와 다운그레이드](docs/harness-operation-ko.md#업그레이드와-다운그레이드) · [레거시 마이그레이션](docs/harness-operation-ko.md#레거시-마이그레이션)을 참고하세요. |
 | `arc` → Uninstall | 플랫폼 하나를 제거하거나 Everything (incl. CLI)을 선택한 뒤 확인합니다. |
 
 설치된 하네스와 MCP 서비스 및 등록을 정리하려면 `arc` → Uninstall을 사용하세요. `npm uninstall -g @yunhozz/arc`만 실행하면 전역 CLI만 제거되며 하네스와 MCP 설치는 남습니다.

@@ -62,7 +62,7 @@ Choose the first level whose conditions all hold. When no level's conditions all
 
 ### ARC MCP
 
-The Orchestrator calls tools on the local ARC MCP server, which calls the core API directly. Use `arc_status_batch` to read several workflows at once. Use the CLI only for an `observe` wait without an `event` when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. Other argv commands return `cli_command_not_supported` with exit code 2. The server accepts connections only on `127.0.0.1` and runs outside the host CLI sandbox with your user permissions; turning ARC MCP on authorizes this. Use `arc` → MCP to check status or turn it on or off. See [execution support](docs/harness-operation.md#execution-support). The server also offers four management tools: `arc_system_status`, `arc_watch_events`, `arc_configure_preview` and `arc_configure_apply`; see [management and observation tools](docs/harness-operation.md#management-and-observation-tools).
+The Orchestrator calls tools on the local ARC MCP server, which calls the core API directly. Use `arc_status_batch` to read several workflows at once. Use the CLI only for an `observe` wait without an `event` when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. Other argv commands return `cli_command_not_supported` with exit code 2. The server accepts connections only on `127.0.0.1` and runs outside the host CLI sandbox with your user permissions; turning ARC MCP on authorizes this. Use `arc` → Status to check MCP status or turn ARC MCP on or off. See [execution support](docs/harness-operation.md#execution-support). The server also offers four management tools: `arc_system_status`, `arc_watch_events`, `arc_configure_preview` and `arc_configure_apply`; see [management and observation tools](docs/harness-operation.md#management-and-observation-tools).
 
 ### UI skills
 
@@ -74,16 +74,15 @@ Browser checks through a bridge dispatch require macOS, Google Chrome, and a gra
 
 - Finish active workflows before upgrading when possible. To continue an active workflow after the upgrade, approve its runtime version transition.
 - If you use mixed routing and ARC reports that reapplying the configuration was held, run Configure again.
-- After upgrading, restart the MCP server by turning it off and back on in `arc` → MCP.
-- When MCP is Off or unreachable, workflows stop. Use Status, MCP, or Upgrade in the `arc` TUI to recover.
+- After upgrading, restart the MCP server in `arc` → Status. Set `MCP server` to `Off`, select `Apply`, and confirm. Then set it to `On`, select `Apply`, and confirm again.
+- When MCP is Off or unreachable, workflows stop. Use `arc` → Status to recover, or select `Upgrade` there if an update is available.
 
 ## Manage ARC
 
 | Command or menu | Action |
 |---|---|
 | `arc` → Configure | Set role platforms, models, efforts, hosts, Run mode, language, and subagent limits. Select Apply to publish. |
-| `arc` → Status | Check installed platforms, settings, diagnostics, and version. Select Upgrade to update and reapply the current configuration. See [upgrade and downgrade](docs/harness-operation.md#upgrade-and-downgrade) · [legacy migration](docs/harness-operation.md#legacy-migration). |
-| `arc` → MCP | Check service and client registration status, or turn ARC MCP on or off. |
+| `arc` → Status | Check the version, platform status, and MCP connection map. Turn ARC MCP on or off, or select Upgrade when available to update and reapply the current configuration. See [upgrade and downgrade](docs/harness-operation.md#upgrade-and-downgrade) · [legacy migration](docs/harness-operation.md#legacy-migration). |
 | `arc` → Uninstall | Confirm removal of one platform or select Everything (incl. CLI). |
 
 Use `arc` → Uninstall to remove the installed harness and clean up the MCP service and its registrations. Running only `npm uninstall -g @yunhozz/arc` removes the global CLI and leaves the harness and MCP installation in place.

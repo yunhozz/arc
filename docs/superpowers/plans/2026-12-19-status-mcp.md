@@ -381,10 +381,10 @@
   - `:56`: 대체 텍스트
 - `docs/images/mcp-lifecycle.svg` `:3`(설명), `:42`(라벨 `arc → Status`)
 
-- [ ] **1단계: 고치기 전 검색.** `→ MCP|Status, MCP|Status, MCP 또는|MCP screen|MCP 화면|Server 값|Server value` 결과를 기록한다.
-- [ ] **2단계: 수정**
-- [ ] **3단계: 다시 검색.** 1단계 패턴 결과가 0건이어야 한다. svg는 `node -e "const s=require('fs').readFileSync('docs/images/mcp-lifecycle.svg','utf8');if(!/<\/svg>\s*$/.test(s))process.exit(1)"`로 끝 태그를 확인하고, 바뀐 줄 diff로 태그가 균형인지 확인한다.
-- [ ] **4단계: 커밋 (Orchestrator)**
+- [x] **1단계: 고치기 전 검색.** `→ MCP|Status, MCP|Status, MCP 또는|MCP screen|MCP 화면|Server 값|Server value` 결과를 기록한다.
+- [x] **2단계: 수정**
+- [x] **3단계: 다시 검색.** 1단계 패턴 결과가 0건이어야 한다. svg는 `node -e "const s=require('fs').readFileSync('docs/images/mcp-lifecycle.svg','utf8');if(!/<\/svg>\s*$/.test(s))process.exit(1)"`로 끝 태그를 확인하고, 바뀐 줄 diff로 태그가 균형인지 확인한다.
+- [x] **4단계: 커밋 (Orchestrator)**
 
 **완료 기준:** T5-C1: 설계 §11-2의 모든 위치 갱신, 검색 0건 (AC14)
 
