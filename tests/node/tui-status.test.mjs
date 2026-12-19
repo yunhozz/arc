@@ -632,8 +632,59 @@ for (const columns of [80, 60]) test(`[LD1] recovery hint at ${columns} columns`
   t.diagnostic(screen.text);
 });
 
-for (const columns of [80, 60]) test('[layout-' + columns + '] full Status screen', async t => {
-  const viewport = {columns, rows: 24};
+test('[SM1-C1] low Status keeps each selected action and its scroll position visible', async () => {
+  const failures = [];
+  for (const columns of [60, 80]) for (let rows = 12; rows <= 30; rows++) {
+    const viewport = {columns, rows};
+    for (const [scene, initialState] of Object.entries({on: quiet, off, down: outage, errors: on, missing: unset})) {
+      for (const release of [version, latest]) for (const withNotice of [false, true]) {
+        const actions = ['MCP server', 'Recent errors', ...(release.canUpgrade ? ['Upgrade'] : []), 'Apply', 'Back'];
+        const count = actions.length;
+        const f = runner({initialState, version: release});
+        const move = length => Array.from({length}, () => ({name: 'down'}));
+        const events = [...(withNotice ? [...move(count - 2), enter] : []), ...move(count - 1), {name: 'escape'}];
+        // Open the notice with Apply before shrinking the terminal.
+        let current = withNotice ? {...viewport, rows: 40} : viewport;
+        const seen = new Set();
+        f.options.ui = createTuiInterface({
+          viewport: () => current,
+          render(screen) {
+            if (current !== viewport) return renderScreen(screen, current);
+            const result = renderScreen(screen, viewport);
+            const label = actions.find(action => screen.rows[screen.selected]?.startsWith(action));
+            const selection = actions.indexOf(label);
+            const key = columns + 'x' + rows + ' ' + scene + ' upgrade=' + release.canUpgrade +
+              ' notice=' + withNotice + ' ' + label;
+            const visible = result.text.split('\n');
+            assert.equal(visible.some(line => line.trim() === 'No changes to apply.'), withNotice, key);
+            const menuCount = screen.rows.filter(row => actions.some(action => row.startsWith(action))).length;
+            if (selection < 0 || !result.selectionEnabled || !visible.some(line => line.startsWith('> ' + label))) {
+              failures.push(key + ' selected row hidden');
+            }
+            if (menuCount < count) {
+              const first = Math.max(0, Math.min(selection - menuCount + 1, count - menuCount));
+              const position = (first + 1) + '-' + (first + menuCount) + '/' + count;
+              if (!visible.includes(position)) failures.push(key + ' position ' + position + ' hidden');
+            }
+            seen.add(label);
+            return result;
+          },
+          nextEvent: async () => {
+            const event = events.shift() ?? {name: 'eof'};
+            if (event === enter) current = viewport;
+            return event;
+          },
+        });
+        await assert.rejects(runStatusScreen(f.options), {code: 'ARC_TUI_HOME'});
+        assert.deepEqual([...seen].sort(), [...actions].sort());
+      }
+    }
+  }
+  assert.equal(failures.length, 0, failures.slice(0, 12).join('\n'));
+});
+
+for (const [columns, rows] of [[80, 24], [60, 24], [60, 20]]) test(`[layout-${columns}x${rows}] full Status screen`, async t => {
+  const viewport = {columns, rows};
   const f = runner();
   const screens = [];
   const events = [back, enter];
@@ -669,15 +720,15 @@ for (const columns of [80, 60]) test('[layout-' + columns + '] full Status scree
   ];
   const actual = screens[0].split('\n').map(line => line.trimEnd());
   t.diagnostic(actual.join('\n'));
-  assert.ok(actual.length <= 24);
+  assert.ok(actual.length <= rows);
   assert.deepEqual(actual, [
     title, titleRule,
     '  ' + (horizontal ? 'ARC v0.9.2  ↑ 0.9.3'.padEnd(29) + 'Supervised · Korean · 4 subagents'
       : fitChoiceRow('ARC v0.9.2  ↑ 0.9.3'.padEnd(24) + 'Supervised · Korean · 4 subagents', 60)),
     '', ...expectedMap, ' '.repeat(horizontal ? 4 : 2) + '⚠ Codex · arc_record · runtime error · 11m ago', '',
-    '> MCP server          ◀ On ▶', '  Recent errors       1 · newest 11m ago',
+    '> MCP server          ◀ On ▶', ...(rows === 20 ? ['1-1/5'] : ['  Recent errors       1 · newest 11m ago',
     '', '  Upgrade             0.9.2 → 0.9.3',
-    ...(horizontal ? [''] : []), '  Apply', '  Back', '', bottomRule,
+    ...(horizontal ? [''] : []), '  Apply', '  Back']), '', bottomRule,
     '↑/↓ Select · ←/→ Change · Enter Continue · Esc Home',
   ]);
 });
