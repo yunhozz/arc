@@ -402,11 +402,11 @@
 
 **Files:** Modify `tests/node/runtime-git.integration.test.mjs:248-259` (호출은 `:252`)
 
-- [ ] **1단계: 실패 확인 (Orchestrator).** 고치기 전에 GIT-INT를 실행한다. `saveRevision`을 쓰는 테스트(`:597`, `:671`, `:686`, `:803` 등)가 `ReferenceError: runCli is not defined`로 실패하는지 기록한다. 다른 원인으로 실패하는 테스트가 있으면 baseline 실패로 따로 기록한다.
-- [ ] **2단계: 구현.** 설계 §15의 코드대로 바꾼다. `workflowId`는 넣지 않는다. 입력 키는 `sourcePath`, `contentHash`, `name` 세 개다. `executeWorkflowRequest`는 `:207`에서 이미 import되어 있다.
-- [ ] **3단계: 정적 확인 (Tester).** `node --check tests/node/runtime-git.integration.test.mjs`. 파일 안에 `runCli`가 없어야 한다. `ARC_MCP_SYSTEM=off node --test tests/node/runtime-git.integration.test.mjs`(skip 경로)가 `fail 0`이어야 한다.
-- [ ] **4단계: GIT-INT (Orchestrator, 격리된 임시 저장소)** → `fail 0`
-- [ ] **5단계: 커밋 (Orchestrator)**
+- [x] **1단계: 실패 확인 (Orchestrator).** 고치기 전에 GIT-INT를 실행한다. `saveRevision`을 쓰는 테스트(`:597`, `:671`, `:686`, `:803` 등)가 `ReferenceError: runCli is not defined`로 실패하는지 기록한다. 다른 원인으로 실패하는 테스트가 있으면 baseline 실패로 따로 기록한다.
+- [x] **2단계: 구현.** 설계 §15의 코드대로 바꾼다. `workflowId`는 넣지 않는다. 입력 키는 `sourcePath`, `contentHash`, `name` 세 개다. `executeWorkflowRequest`는 `:207`에서 이미 import되어 있다.
+- [x] **3단계: 정적 확인 (Tester).** `node --check tests/node/runtime-git.integration.test.mjs`. 파일 안에 `runCli`가 없어야 한다. `ARC_MCP_SYSTEM=off node --test tests/node/runtime-git.integration.test.mjs`(skip 경로)가 `fail 0`이어야 한다.
+- [x] **4단계: GIT-INT (Orchestrator, 격리된 임시 저장소)** → `fail 0`
+- [x] **5단계: 커밋 (Orchestrator)**
 
 **완료 기준:** T6-C1: `runCli` 0건, GIT-INT 통과 (AC15)
 
