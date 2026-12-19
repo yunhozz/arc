@@ -165,7 +165,7 @@
   - `recentErrorsValue(state, now) → {text, tone}`: `none`/muted, `N · newest <경과>`/error, `—`/muted
   - `statusLayout(input, {columns, rows, choiceCount, noticeCount}) → {text, tone?, spans?}[]`: 헤더, 빈 줄, 지도, 오류 줄, Notes를 높이에 맞게 줄인 info 행이다. 규칙은 아래 3단계에 있다.
 
-- [ ] **1단계: 실패하는 테스트 작성** (`tests/node/tui-status.test.mjs`, fixture는 `tui-mcp.test.mjs:12-44` 형식, `now` 고정)
+- [x] **1단계: 실패하는 테스트 작성** (`tests/node/tui-status.test.mjs`, fixture는 `tui-mcp.test.mjs:12-44` 형식, `now` 고정)
   - `[map-80] horizontal map matches §4-2 to §4-5 text`: 각 상태를 `renderScreen`으로 80×24 렌더한다. 헤더부터 오류 줄까지 설계 §4-2·§4-3·§4-4·§4-5의 줄과 같은지 비교한다. 모든 지도 줄의 `cellWidth` 합이 67 이하이고 `columns − 3`을 넘지 않는지도 확인한다. sparkline 10칸은 비교에서 빼고 `[spark]`에서 따로 확인한다(아래 수정 메모 2).
   - `[map-60] vertical map matches §4-6`: 상자, 줄기 문자 `┝━━━━`·`│    `·`┕━━━━`·`└┄┄┄┄`·`└`, 이름 `padEnd(8)`. `fourthLine:false`이면 상자 안쪽이 3줄이다.
   - `[dot] every §5-2 row`: 상태 이름마다 점 문자와 span role(ok/warn/error/muted)
@@ -191,8 +191,8 @@
   - `[layout] shrink order`: 높이를 줄여 가며 확인한다. 순서는 Notes를 `… +N more`로 줄이기, 그다음 세로 배치의 넷째 줄 빼기다. 묶음 빈 줄은 인터페이스가 먼저 빼므로 여기서는 `choiceCount`만 계산한다.
   - 검토 입력 1–4번 테스트: 5개 플랫폼, 긴 이름과 제어 문자, 잘못된 시각, 긴 상태 이름(O1 결정에 따른 기대값)
   - `[summary] statusSummary`: `tui-app.test.mjs:855-917`의 `statusInfo` 사례를 새 반환 형태로 옮긴다. Grok의 `GROK_HOME is not verified (Grok)` note도 포함한다.
-- [ ] **2단계: 실패 확인.** `NODE(tests/node/tui-status.test.mjs)` → 모듈이 없어서 FAIL한다.
-- [ ] **3단계: 구현.**
+- [x] **2단계: 실패 확인.** `NODE(tests/node/tui-status.test.mjs)` → 모듈이 없어서 FAIL한다.
+- [x] **3단계: 구현.**
   - 가로 기하는 설계 §5-1을 따른다. 플랫폼 줄은 `'  '+이름8+점+' '+영역26+이음1+안쪽27+'│'`이다. 상자 위 테두리는 텍스트 38칸 위치에서 시작한다. 안쪽 줄 수는 `max(플랫폼 수, 4)`다.
   - `statusLayout`의 높이 배분:
     - `available = rows − 2 − noticeCount − 4`
@@ -201,9 +201,9 @@
     - Notes의 줄바꿈 후 줄 수가 `room`보다 많으면 `room−1`줄을 보여 주고 `… +N more`(tone note)를 붙인다.
     - 그래도 `room < 0`이고 세로 배치이면 넷째 줄을 뺀다.
     - 남는 부족분은 메뉴 스크롤에 맡긴다.
-- [ ] **4단계: 통과 확인.** 필수 검사를 실행한다.
-- [ ] **5단계: MANIFEST → CHECK-M**
-- [ ] **6단계: 커밋 (Orchestrator)**
+- [x] **4단계: 통과 확인.** 필수 검사를 실행한다.
+- [x] **5단계: MANIFEST → CHECK-M**
+- [x] **6단계: 커밋 (Orchestrator)**
 
 **완료 기준:**
 - T2-C1: §4-2–§4-5 줄 일치, 67칸, `columns − 3` 이하 (AC2)
@@ -475,5 +475,7 @@
 ## 확정된 결정 (사용자 답변, 2026-12-19)
 
 - **O1 → B안.** `Available (auth unverified)`는 연결 라벨에서 Available과 같이 다룬다. 플랫폼 줄의 상태 점은 노랑(warn)으로 구분하고, 라벨 자리에는 호출 시간이나 `not used yet`을 보여 준다. 그 밖에 라벨 자리(최대 18칸, 선이 없는 행은 24칸)를 넘는 상태 이름은 `…`로 자른다. 영향: T2 긴 상태 이름 테스트 기대값, T4 Grok 단언.
+- **O1 추가 결정 (사용자, 구현 중).** `Available (auth unverified)`의 점은 노랑 `●` 대신 노랑 `◌`로 그린다. 색을 구분하기 어려워도 Available과 구별된다. 설계 §5-2 표의 해당 행보다 이 결정이 우선한다. 나머지 warn 상태는 `●`를 유지한다.
+- **밝은 배경용 색은 이번 범위에서 제외한다 (사용자).**
 - **O2 → A안.** `menu`에 선택 행 span 옵션 `choiceSpans`를 추가해(T1 6단계, 이제 조건 없이 수행) `Recent errors` 값만 색을 칠한다: 오류가 있으면 값 빨강, 없으면 `none` 회색, 꺼짐·무응답의 `—` 회색. 행 이름은 기본색.
 - **PJ11 확인.** 긴 꺼짐 안내 상수(`mcp.mjs:8`)와 `installFirst`(`:7`)는 유일한 사용처와 함께 지운다. D4는 상자 안 `⚠ workflows stop`과 끄기 확인 문구(`:192`)로 전달한다.

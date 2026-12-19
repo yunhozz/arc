@@ -1,0 +1,348 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cellWidth, fitChoiceRow, renderScreen} from '../../lib/tui/render.mjs';
+import {stateLabel, statusSummary} from '../../lib/tui/mode.mjs';
+import {
+  MAP_WIDTH, NARROW_BELOW, addSample, createPulses, errorLine, mapRows, pulseCell,
+  recentErrorsValue, sparkline, statusHeader, statusLayout, trackCalls,
+} from '../../lib/tui/status.mjs';
+
+const now = Date.parse('2026-12-14T14:14:00Z');
+const at = seconds => new Date(now - seconds * 1000).toISOString();
+const runtime = (id, label, extra = {}) => ({
+  id, label, capabilities: {install: {state: 'verified'}}, auth: {kind: 'probe'},
+  mcp: {supported: true}, ...extra,
+});
+const platforms = ['Claude', 'Codex', 'Gemini', 'Grok'].map(label => {
+  const id = label.toLowerCase(), installed = id !== 'gemini';
+  return {runtime: runtime(id, label), status: {platform: id, state: installed ? 'installed' : 'absent'},
+    state: installed ? 'Available' : 'Not Available'};
+});
+const registry = {byDisplayOrder: () => platforms, getPlatform: id => platforms.find(({runtime}) => runtime.id === id)};
+const settings = {runMode: 'Supervised', language: 'Korean', subagents: '4'};
+const summary = {platforms, settings, notes: [], mixed: null, unverified: false};
+const version = {currentVersion: '0.9.2', latestVersion: '0.9.3', canUpgrade: true};
+const latest = {...version, latestVersion: '0.9.2', canUpgrade: false};
+const registrations = {
+  claude: {state: 'registered'}, codex: {state: 'registered'},
+  gemini: {state: 'not_installed'}, grok: {state: 'registered'},
+};
+const config = {port: 51790, registrations};
+const error = {at: at(660), tool: 'arc_record', platform: 'codex', kind: 'runtime_error'};
+const on = {setup: 'ok', enabled: true, health: 'ok', config, latencyMs: 3, status: {
+  registrations, server: {port: 51790, uptimeMs: 8040000, packageVersion: '0.9.2'},
+  activity: {inFlight: 1, recentErrors: [error], byPlatform: {
+    claude: {calls: 128, lastCallAt: at(12)}, codex: {calls: 41, lastCallAt: at(180)},
+  }},
+}};
+const off = {setup: 'ok', enabled: false, config};
+const down = {setup: 'ok', enabled: true, health: 'error', reason: 'timeout', config, status: on.status};
+const unset = {setup: 'missing'};
+const quiet = {...on, status: {...on.status, activity: {...on.status.activity, inFlight: 0, recentErrors: []}}};
+const input = {state: on, summary, registry, version, packageVersion: '0.9.2', now, columns: 80, samples: [3, 9, 15]};
+const width = text => [...text].reduce((sum, ch) => sum + cellWidth(ch), 0);
+const displayedWidth = text => [...text].reduce((sum, ch) => sum + (ch === '…' ? 1 : cellWidth(ch)), 0);
+const style = (row, index) => row.spans.findLast(({from, to}) => from <= index && index < to);
+const box = text => text.padEnd(27) + '│';
+const top = '╭─ ARC MCP ─────────────────╮';
+const bottom = '╰───────────────────────────╯';
+const noLine = '  Not Available           │';
+const liveClaude = '━━━━━━━━━━━━━ 12s ago ━━━━┥';
+const liveGrok = '┄┄┄┄┄┄┄┄ not used yet ┄┄┄┄┤';
+const offLine = '─ '.repeat(11) + 'off │';
+const broken = (ch, join) => ch.repeat(12) + '╳' + ch.repeat(13) + join;
+const line80 = (label, dot, line, body) => '    ' + label.padEnd(8) + dot + ' ' + line + box(body);
+
+test('[map-80] §4-2 through §4-5 at the specified cell coordinates', () => {
+  assert.equal(MAP_WIDTH, 67);
+  assert.equal(NARROW_BELOW, 70);
+  const cases = [
+    [on, version, liveClaude, '━━━━━━━━━━━━ 3m ago ⚠ ━━━━┥', liveGrok,
+      ['  ● ON  3 ms', '  127.0.0.1:51790', '  up 2h 14m · v0.9.2', '  ⟳ 1 call in progress'],
+      '    ⚠ Codex · arc_record · runtime error · 11m ago'],
+    [off, latest, offLine, offLine, offLine,
+      ['  ○ OFF', '  ⚠ workflows stop', '  127.0.0.1:51790', ''], '   '],
+    [down, latest, broken('━', '┥'), broken('━', '┥'), broken('┄', '┤'),
+      ['  ● NO RESPONSE', '  timeout', '  127.0.0.1:51790', '  ⚠ workflows stop'], '   '],
+    [quiet, latest, liveClaude, '━━━━━━━━━━━━━━ 3m ago ━━━━┥', liveGrok,
+      ['  ● ON  3 ms', '  127.0.0.1:51790', '  up 2h 14m · v0.9.2', ''], '   '],
+  ];
+  for (const [state, version, claude, codex, grok, body, errorText] of cases) {
+    const info = statusLayout({...input, state, version}, {columns: 80, rows: 24, choiceCount: 5, noticeCount: 0});
+    const {text} = renderScreen({title: 'Status', titleDetails: {rule: true}, rows: info.map(row => row.text)}, {columns: 80, rows: 24});
+    const actual = text.split('\n').slice(2, 11);
+    if (state.enabled) actual[3] = actual[3].slice(0, 57) + ' '.repeat(10) + actual[3].slice(67);
+    assert.deepEqual(actual, [
+      '  ' + (version.canUpgrade ? 'ARC v0.9.2  ↑ 0.9.3' : 'ARC v0.9.2  ✓ latest').padEnd(29) +
+        'Supervised · Korean · 4 subagents', '  ', ' '.repeat(40) + top,
+      line80('Claude', '●', claude, body[0]), line80('Codex', '●', codex, body[1]),
+      line80('Gemini', '○', noLine, body[2]), line80('Grok', '●', grok, body[3]),
+      ' '.repeat(40) + bottom, errorText,
+    ]);
+    assert.ok(info.slice(2, 8).every(row => width(row.text) <= 67 && width(row.text) <= 77));
+  }
+});
+
+test('[map-60] three box rows and final branch variants', () => {
+  const rows = mapRows({...input, columns: 60, fourthLine: false}).map(row => row.text);
+  assert.deepEqual(rows, [
+    top, '│' + box('  ● ON  3 ms    ·······▁▂▃'), '│' + box('  127.0.0.1:51790'),
+    '│' + box('  up 2h 14m · v0.9.2'), '╰───┰───────────────────────╯',
+    '    ┝━━━━ ● Claude   12s ago', '    ┝━━━━ ● Codex    3m ago ⚠',
+    '    │     ○ Gemini   Not Available', '    └┄┄┄┄ ● Grok     not used yet',
+  ]);
+  for (const [platform, prefix] of [[platforms[0], '    ┕━━━━'], [platforms[2], '    └    ']]) {
+    const next = mapRows({...input, columns: 60, summary: {...summary, platforms: [platforms[1], platform]}});
+    assert.ok(next.at(-1).text.startsWith(prefix));
+  }
+});
+
+test('[dot] State vocabulary and dot roles', () => {
+  for (const [state, dot, role] of [
+    ['Available', '●', 'ok'], ['Available (auth unverified)', '◌', 'warn'],
+    ['Incomplete', '●', 'warn'], ['Unsupported version', '●', 'warn'],
+    ['Not verified', '●', 'warn'], ['Unauthorized', '●', 'error'], ['Not Available', '○', 'muted'],
+  ]) {
+    const fixture = {...summary, platforms: [{...platforms[0], state}]};
+    for (const [columns, rowIndex, dotIndex] of [[80, 1, 10], [60, 6, 10]]) {
+      const row = mapRows({...input, summary: fixture, columns})[rowIndex];
+      assert.equal(row.text[dotIndex], dot);
+      assert.equal(style(row, dotIndex).role, role);
+    }
+  }
+  const absent = {...platforms[2], state: 'Available (auth unverified)'};
+  const fixture = {...summary, platforms: [absent]};
+  for (const [columns, rowIndex] of [[80, 1], [60, 6]]) {
+    const row = mapRows({...input, summary: fixture, columns})[rowIndex];
+    assert.equal(row.text[10], '○');
+    assert.equal(style(row, 10).role, 'muted');
+  }
+  assert.equal(stateLabel({...platforms[0].status, authentication: {authStatus: 'unauthorized'}}, platforms[0].runtime), 'Unauthorized');
+});
+
+test('[line] registration, state label precedence and segment colors', () => {
+  const cases = [
+    ['registered', 'Available', '━', '12s ago', '┥', 'ok', 12],
+    ['registered', 'Available', '━', '3m ago', '┥', 'rule', 180],
+    ['registered', 'Available (auth unverified)', '┄', 'not used yet', '┤', 'muted'],
+    ['not_registered', 'Available', '╌', 'not linked', '┤', 'warn'],
+    ['not_installed', 'Available', '╌', 'not linked', '┤', 'warn'],
+    ['user_entry', 'Available', '╌', 'user entry', '┤', 'warn'],
+    ['failed', 'Available', '━', 'link failed', '┥', 'error'],
+    ['unsupported', 'Available', '', 'not supported', '│', 'muted'],
+    ['registered', 'Unsupported version', '━', 'Unsupported versi…', '┥', 'ok', 12],
+    ['registered', 'Unauthorized', '━', 'Unauthorized', '┥', 'ok', 12],
+  ];
+  for (const [registration, state, ch, label, join, role, age] of cases) {
+    const status = {...on.status, registrations: {claude: {state: registration}},
+      activity: {byPlatform: {claude: age ? {calls: 1, lastCallAt: at(age)} : {calls: 0}}}};
+    const row = mapRows({...input, state: {...on, status},
+      summary: {...summary, platforms: [{...platforms[0], state}]}})[1];
+    const count = 20 - displayedWidth(label);
+    const front = registration === 'failed' ? '━'.repeat(Math.floor(count / 2)) + '╳' +
+      '━'.repeat(count - Math.floor(count / 2) - 1) : ch.repeat(count);
+    const expected = ch ? front + ' ' + label + ' ' + ch.repeat(4) : ('  ' + label).padEnd(26);
+    const dot = state === 'Available (auth unverified)' ? '◌' : '●';
+    assert.ok(row.text.startsWith('  Claude  ' + dot + ' ' + expected + join), row.text);
+    assert.equal(style(row, ch ? 12 : 14).role, role);
+    if (role === 'rule') assert.deepEqual(style(row, 12).fg, [36, 140, 106]);
+  }
+  const unsupported = {...platforms[0], runtime: {...platforms[0].runtime, mcp: {supported: false}}};
+  assert.match(mapRows({...input, summary: {...summary, platforms: [unsupported]}})[1].text, /not supported +│/);
+  assert.match(mapRows({...input, state: unset})[1].text, /Available +│/);
+});
+
+test('[error] recent warning, labels and invalid or future timestamps', () => {
+  for (const age of [3540, 3660, NaN, -1]) {
+    const recentErrors = [{...error, at: Number.isNaN(age) ? 'invalid' : at(age), kind: 'client_disconnected'}];
+    const state = {...on, status: {...on.status, activity: {...on.status.activity, recentErrors}}};
+    const visible = age <= 3600;
+    assert.equal(mapRows({...input, state})[2].text.includes(' ⚠'), visible);
+    assert.equal(errorLine(state, {now, registry, horizontal: true}).text,
+      visible ? '  ⚠ Codex · arc_record · timeout · ' + (age < 0 ? '0s' : '59m') + ' ago' : ' ');
+    assert.equal(recentErrorsValue(state, now).tone, 'error');
+  }
+  assert.deepEqual(recentErrorsValue(quiet, now), {text: 'none', tone: 'muted'});
+  assert.deepEqual(recentErrorsValue(off, now), {text: '—', tone: 'muted'});
+  const state = structuredClone(on);
+  state.status.activity.byPlatform.claude.lastCallAt = 'invalid';
+  state.status.activity.byPlatform.codex.lastCallAt = at(-1);
+  assert.match(mapRows({...input, state})[1].text, / — /);
+  assert.match(mapRows({...input, state})[2].text, / 0s ago ⚠ /);
+});
+
+test('[box] four states, latency colors and restart precedence', () => {
+  for (const [latencyMs, role] of [[99, 'ok'], [100, 'warn'], [500, 'warn'], [501, 'error']]) {
+    const row = mapRows({...input, state: {...on, latencyMs}})[1];
+    assert.equal(style(row, row.text.indexOf(String(latencyMs))).role, role);
+  }
+  assert.match(mapRows({...input, packageVersion: '0.9.3'})[4].text, /⚠ restart: v0\.9\.2 running/);
+  assert.match(mapRows({...input, state: {...down, reason: 'connection_refused'}})[2].text, /connection refused/);
+  assert.match(mapRows({...input, state: unset})[1].text, /◌ NOT SET UP/);
+  assert.match(mapRows({...input, state: unset})[2].text, /run Configure/);
+  assert.match(mapRows({...input, summary: {...summary, platforms: [platforms[2]]}})[1].text, /◌ NOT SET UP/);
+});
+
+test('[spark] fixed width, scale, failure and window', () => {
+  assert.equal(sparkline([]).text, '··········');
+  assert.equal(sparkline([3, 9, 15]).text, '·······▁▂▃');
+  const line = sparkline([50, 100, 'fail']);
+  assert.equal(line.text, '·······▄█╳');
+  assert.equal(style(line, 9).role, 'error');
+  const samples = Array.from({length: 10}, (_, i) => i);
+  assert.deepEqual(addSample(samples, on), [...samples.slice(1), 3]);
+  assert.deepEqual(addSample([], down), ['fail']);
+  assert.deepEqual(addSample(samples, off), samples);
+  assert.deepEqual(addSample(samples, unset), samples);
+  assert.equal(samples[0], 0);
+});
+
+test('[pulse] start, move, preserve labels, restart and ignore decreases', () => {
+  const pulses = createPulses();
+  const updated = structuredClone(on);
+  const calls = updated.status.activity.byPlatform.claude;
+  trackCalls(pulses, updated, now);
+  assert.equal(pulses.started.size, 0);
+  calls.calls++;
+  trackCalls(pulses, updated, now);
+  assert.equal(pulses.started.get('claude'), now);
+  assert.equal(pulseCell(0, 0), 0);
+  assert.equal(pulseCell(0, 80), 2);
+  assert.equal(pulseCell(0, 1040), undefined);
+  const row = mapRows({...input, pulses, motion: true, now: now + 80})[1];
+  assert.equal(row.text[14], '●');
+  assert.deepEqual(style(row, 14).fg, [240, 255, 248]);
+  assert.equal(style(row, 14).bold, true);
+  assert.match(mapRows({...input, pulses, motion: true, now: now + 560})[1].text, /━ 12s ago ━/);
+  calls.calls++;
+  trackCalls(pulses, updated, now + 640);
+  assert.equal(pulses.started.get('claude'), now + 640);
+  calls.calls = 0;
+  trackCalls(pulses, updated, now + 1000);
+  assert.equal(pulses.started.get('claude'), now + 640);
+  assert.equal(pulses.flash.size, 0);
+});
+
+test('[pulse-static] only the flashed stroke brightens until the next poll', () => {
+  const pulses = createPulses(), updated = structuredClone(on);
+  trackCalls(pulses, updated, now);
+  updated.status.activity.byPlatform.claude.calls++;
+  trackCalls(pulses, updated, now);
+  const row = mapRows({...input, pulses, motion: false})[1];
+  for (const index of [12, 37]) assert.deepEqual(style(row, index).fg, [240, 255, 248]);
+  assert.equal(row.text[12], '━');
+  assert.notDeepEqual(style(row, 25)?.fg, [240, 255, 248]);
+  trackCalls(pulses, updated, now);
+  assert.notDeepEqual(style(mapRows({...input, pulses, motion: false})[1], 12).fg, [240, 255, 248]);
+});
+
+test('[header] badges, width, mixed, unverified and setup', () => {
+  const opts = {summary, installedCount: 3, columns: 80, horizontal: true};
+  for (const [version, badge, role] of [
+    [input.version, '↑ 0.9.3', 'warn'], [latest, '✓ latest', 'ok'],
+    [{...latest, latestVersion: null}, '? latest unavailable', 'muted'],
+  ]) {
+    const row = statusHeader({...opts, version});
+    if (version.latestVersion !== null) assert.equal(row.text.indexOf('Supervised'), 29);
+    assert.equal(style(row, row.text.indexOf(badge)).role, role);
+  }
+  assert.equal(statusHeader({...opts, version, columns: 60, horizontal: false}).text,
+    fitChoiceRow('ARC v0.9.2  ↑ 0.9.3'.padEnd(24) + 'Supervised · Korean · 4 subagents', 60));
+  assert.match(statusHeader({...opts, version, summary: {...summary, settings: null, mixed: 'Claude + Codex', unverified: true}}).text,
+    /· Claude \+ Codex · unverified/);
+  assert.match(statusHeader({...opts, version, installedCount: 0}).text, /◌ run Configure/);
+});
+
+test('[layout] wrapping and Notes are budgeted before dropping the fourth box row', () => {
+  const data = {...input, summary: {...summary, notes: ['• A', '• B', '• C']}};
+  const layout = rows => statusLayout(data, {columns: 60, rows, choiceCount: 5, noticeCount: 0});
+  assert.equal(layout(28).at(-1).text, '• C');
+  assert.equal(layout(26).at(-1).text, '… +3 more');
+  assert.ok(layout(25).some(row => row.text.includes('call in progress')));
+  assert.ok(!layout(24).some(row => row.text.includes('call in progress')));
+});
+
+test('[geometry] five platforms and escaped, cell-truncated external text', () => {
+  const extra = {...platforms[0], runtime: runtime('zeta', '漢字漢字\x1bABCDE')};
+  const rows = mapRows({...input, columns: 70, summary: {...summary, platforms: [...platforms, extra]}});
+  assert.equal(rows.length, 7);
+  assert.ok(rows.every(row => displayedWidth(row.text) <= 67));
+  assert.match(rows[5].text, /漢字漢… ●/);
+  const escaped = {...extra, runtime: runtime('eta', 'X\x1b')};
+  assert.match(mapRows({...input, summary: {...summary, platforms: [escaped]}})[1].text, /X\\x1b/);
+  const state = structuredClone(on);
+  state.status.activity.recentErrors[0].tool = 'bad\rtool';
+  assert.match(errorLine(state, {now, registry}).text, /bad\\x0dtool/);
+});
+
+test('[summary] display order, settings, diagnostics and version note', () => {
+  const grok = runtime('grok', 'Grok', {auth: {kind: 'none'}, cli: {supportedVersions: '1.0.0'}});
+  const registry = {byDisplayOrder: () => [...platforms.slice(0, 3), {runtime: grok}]};
+  const shared = {language: 'ko', limits: {max_concurrent_subagents: 4}};
+  const statuses = [
+    {platform: 'codex', state: 'installed', settings: {...shared, runMode: 'full-auto'}},
+    {platform: 'claude', state: 'installed', settings: {...shared, runMode: 'supervised'}},
+    {platform: 'gemini', state: 'incomplete', settings: {...shared, language: 'en'}},
+    {platform: 'grok', state: 'installed', cliVersion: {version: '1.0.0'},
+      diagnostics: [{message: 'GROK_HOME is not verified'}]},
+  ];
+  const result = statusSummary({mode: 'unverified'}, statuses, registry,
+    {version: {...latest, latestVersion: null, message: 'offline'}});
+  assert.deepEqual(result.platforms.map(({runtime}) => runtime.id), ['claude', 'codex', 'gemini', 'grok']);
+  assert.deepEqual(result.settings, {runMode: 'mixed', language: 'Korean', subagents: '4'});
+  assert.deepEqual(result.notes, ['• GROK_HOME is not verified (Grok)', '• offline']);
+  assert.equal(result.unverified, true);
+  assert.equal(result.mixed, null);
+  assert.equal(statusSummary({mode: 'standalone'}, [], registry).settings, null);
+});
+
+test('[F1] polls without activity clear flash and preserve the last call baseline', () => {
+  const snapshot = calls => ({...on, status: {...on.status, activity: {byPlatform: {claude: {calls}}}}});
+  for (const unavailable of [off, {...down, status: undefined}]) {
+    const pulses = createPulses();
+    trackCalls(pulses, snapshot(5), now);
+    trackCalls(pulses, unavailable, now + 1000);
+    trackCalls(pulses, snapshot(5), now + 2000);
+    assert.equal(pulses.started.size, 0);
+    trackCalls(pulses, snapshot(6), now + 3000);
+    assert.equal(pulses.started.get('claude'), now + 3000);
+    assert.ok(pulses.flash.has('claude'));
+    trackCalls(pulses, unavailable, now + 4000);
+    assert.equal(pulses.flash.size, 0);
+    trackCalls(pulses, snapshot(3), now + 5000);
+    assert.equal(pulses.baseline.get('claude'), 3);
+    assert.equal(pulses.started.get('claude'), now + 3000);
+  }
+  const first = createPulses();
+  trackCalls(first, {...down, status: undefined}, now);
+  assert.equal(first.baseline, undefined);
+  trackCalls(first, snapshot(5), now + 1000);
+  assert.equal(first.started.size, 0);
+});
+
+test('[F2] map box edges stay aligned with single-cell ellipses at 70, 71 and 80 columns', () => {
+  const grok = {...platforms[3], runtime: runtime('grok', 'Grok with long name'), state: 'Available (auth unverified)'};
+  const codex = {...platforms[1], state: 'Unsupported version'};
+  const fixture = {...summary, platforms: [platforms[0], codex, platforms[2], grok]};
+  for (const columns of [70, 71, 80]) for (const state of [unset, quiet]) {
+    const rows = mapRows({...input, state, summary: fixture, columns}).map(row => row.text);
+    assert.ok(rows.some(line => line.includes('…')));
+    const {text} = renderScreen({title: 'Status', rows}, {columns, rows: 24});
+    const rendered = text.split('\n').slice(1, 1 + rows.length);
+    for (const [lines, indent] of [[rows, 0], [rendered, 2]]) {
+      const left = displayedWidth(lines[0].split('╭')[0]);
+      const right = displayedWidth(lines[0]) - 1;
+      assert.ok(left >= 36 + indent);
+      assert.ok(right <= 66 + indent);
+      for (const line of lines) {
+        assert.match(line, /[╮│╯]$/);
+        assert.equal(displayedWidth(line.slice(0, line.search(/[╭┥┤│╰]/))), left, line);
+        assert.equal(displayedWidth(line) - 1, right, line);
+      }
+    }
+    assert.ok(rows.every(line => width(line) <= columns - 3));
+    assert.equal(displayedWidth(rows[4].split('◌')[0].trimStart()), 8);
+    assert.match(rows[4], /Grok wi…/);
+    assert.match(state === unset ? rows[4] : rows[2], state === unset ? /Available \(auth unverif…/ : /Unsupported versi…/);
+  }
+});
