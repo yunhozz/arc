@@ -245,3 +245,48 @@ test('Standalone is unsupported through the CLI command entry point', async () =
   assert.equal(exitCode, 2);
   assert.equal(JSON.parse(text).reasonCode, 'cli_command_not_supported');
 });
+
+test('bridge material copies contain only verified files with private modes', async t => {
+  const f = fixture(t);
+  const {loadUiSkills, copyUiSkills, removeUiSkills} = await implementation();
+  const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: tester, surfaces: ['web']});
+  fs.writeFileSync(path.join(f.references, ux, 'unlisted.md'), 'unlisted');
+  const copy = await copyUiSkills({loaded, segmentDirectory: f.home});
+  assert.equal(copy.directory, path.join(f.home, 'ui-skills'));
+  assert.equal(fs.statSync(copy.directory).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(copy.directory, browser, 'core')).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(copy.directory, ux, 'guide.md')).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(path.join(copy.directory, browser, 'core/guide.md'), 'utf8'), '# Core');
+  assert.equal(fs.existsSync(path.join(copy.directory, ux, 'unlisted.md')), false);
+  assert.equal(fs.existsSync(path.join(copy.directory, ux, 'provenance.json')), false);
+  await assert.rejects(copyUiSkills({loaded, segmentDirectory: f.home}), {code: 'EEXIST'});
+  assert.equal(await removeUiSkills(copy), true);
+  assert.equal(fs.existsSync(copy.directory), false);
+});
+
+test('bridge material copy failure removes its partial directory', async t => {
+  const f = fixture(t);
+  const {loadUiSkills, copyUiSkills} = await implementation();
+  const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: implementer, surfaces: ['terminal']});
+  fs.writeFileSync(path.join(f.references, ux, 'scripts/search.py'), 'damaged after load');
+  await assert.rejects(copyUiSkills({loaded, segmentDirectory: f.home}));
+  assert.equal(fs.existsSync(path.join(f.home, 'ui-skills')), false);
+});
+
+test('bridge cleanup uses the original identity for current and leftover materials', async t => {
+  const f = fixture(t);
+  const {loadUiSkills, copyUiSkills, removeUiSkills, removeLeftoverUiSkills} = await implementation();
+  const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: implementer, surfaces: ['terminal']});
+  assert.equal(await removeLeftoverUiSkills(f.home), true);
+  const copy = await copyUiSkills({loaded, segmentDirectory: f.home});
+  fs.renameSync(copy.directory, copy.directory + '-old');
+  fs.mkdirSync(copy.directory);
+  fs.writeFileSync(path.join(copy.directory, 'keep'), 'replacement');
+  assert.equal(await removeUiSkills(copy), false);
+  assert.equal(await removeLeftoverUiSkills(f.home), false);
+  assert.equal(fs.readFileSync(path.join(copy.directory, 'keep'), 'utf8'), 'replacement');
+  fs.renameSync(copy.directory, copy.directory + '-replacement');
+  fs.renameSync(copy.directory + '-old', copy.directory);
+  assert.equal(await removeLeftoverUiSkills(f.home), true);
+  assert.equal(fs.existsSync(copy.directory), false);
+});

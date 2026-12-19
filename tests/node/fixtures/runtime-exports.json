@@ -590,8 +590,12 @@
     },
     "ui-skills.mjs": {
       "exports": [
+        "composeBridgeBrief",
+        "copyUiSkills",
         "loadUiSkills",
         "readAgentBrowserProgram",
+        "removeLeftoverUiSkills",
+        "removeUiSkills",
         "renderUiBrief",
         "uiDocuments",
         "uiSkillsResult"

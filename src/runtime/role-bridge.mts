@@ -11,6 +11,7 @@ import {withRoutingLock, readActivation, readRevision, authenticate, resolveRunt
 import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
 import {isUiRole, uiSurfacesOf, uiEvidenceProblems} from './ui-evidence.mjs';
+import {composeBridgeBrief, loadUiSkills} from './ui-skills.mjs';
 import type {RoutingContext,InvalidField,RoutingError} from './role-routing.mjs';
 import type {Lease} from './role-dispatch-store.mjs';
 import type {WorktreeTarget} from './role-observe.mjs';
@@ -94,6 +95,24 @@ async function finalTesterHolds({anchorHome,leases,lease,repository}:{anchorHome
  return finalTesterResumeHolds({leases:workflowLeases,workflowId,lease});
 }
 
+async function bridgeUiBrief({lease, context, hostHome, brief, directory, mode, policy}: {
+ lease:Lease;context:RoutingContext;hostHome:string;brief:string;directory:string;mode:'first'|'resume';policy:RoutingPolicy;
+}){
+ const surfaces=uiSurfacesOf(lease),role:unknown=lease.role;
+ if(!surfaces||!isUiRole(role))return {text:brief};
+ let text;
+ try{
+  const loaded=await loadUiSkills({hostHome,userHome:context.userHome!,role,surfaces});
+  if(!loaded)throw Error('Missing UI materials');
+  text=await composeBridgeBrief({brief,loaded,role,surfaces,segmentDirectory:directory,mode});
+ }catch{return {rejection:blank(context,lease.dispatchId,'hold','activation_unverified')};}
+ if(Buffer.byteLength(text)>policy.briefMaxBytes)return {rejection:{
+  ...blank(context,lease.dispatchId,'deny','invalid_request'),
+  invalidFields:[{field:'brief',problem:'out_of_range',expected:'at most 262144 bytes including ARC UI skill text'}],
+ }};
+ return {text};
+}
+
 /** Starts the detached supervisor for a reserved bridge lease; the supervisor, not this function, spawns the child. */
 export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,observeToolContext}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.')||typeof brief!=='string'){return blank(context,dispatchId,'deny','invalid_request');}
@@ -128,9 +147,11 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    }
    if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const directory=artifactDirectory(target,lease.workflowId,dispatchId),resultPath=path.join(directory,'result.md');
+   const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'first',policy});
+   if(composed.rejection){result=composed.rejection;return;}
    let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(directory,0o700);
-   await fsp.writeFile(path.join(directory,'brief.md'),brief,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
+   await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
    if(Object.hasOwn(HOST_SANDBOX_GATES,lease.hostPlatform)){
     const probe=await probeHomeWritable(homes[platform]);
     if(!probe.ok){result=hold(context,dispatchId,probe.code!,probe);return;}
@@ -354,9 +375,11 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    if(!target){result=blank(context,dispatchId,'hold','activation_unverified');return;}
    if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const segment=lease.segment+1,directory=segmentDirectory(target,lease.workflowId,dispatchId,segment),resultPath=path.join(directory,'result.md');
+   const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'resume',policy});
+   if(composed.rejection){result=composed.rejection;return;}
    let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(path.dirname(directory),0o700);await fsp.chmod(directory,0o700);
-   await fsp.writeFile(path.join(directory,'brief.md'),brief,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
+   await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
    if(Object.hasOwn(HOST_SANDBOX_GATES,lease.hostPlatform)){
     const probe=await probeHomeWritable(homes[platform]);
     if(!probe.ok){result=hold(context,dispatchId,probe.code!,probe);return;}
@@ -373,7 +396,7 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    }
    const claims=lease.claims?{...lease.claims,terminal:{level:'unverified',source:'none'}}:null;
    let next:Lease;
-   try{next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,child:null,argsDigest:invocation.argsDigest,resultPath,segment,claims,reasons:[]},{now,runtimePlatforms});}
+   try{next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,child:null,argsDigest:invocation.argsDigest,resultPath,segment,claims,reasons:[],...(lease.ui?{ui:{...lease.ui,evidence:null}}:{})},{now,runtimePlatforms});}
    catch{
     result=await unrecordedStart({context,dispatchId,supervisor,
      restore:()=>previousRecord?writeWorktreeRecord(anchorHome,dispatchId,previousRecord):removeWorktreeRecord(anchorHome,dispatchId),

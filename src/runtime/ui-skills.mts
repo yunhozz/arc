@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {removeScratch} from './tool-access.mjs';
 import {requiredUiMaterials} from './ui-evidence.mjs';
 import type {UiMaterialId, UiRole, UiSurface} from './ui-evidence.mjs';
 
@@ -203,4 +204,98 @@ export function uiSkillsResult({loaded, role, surfaces, delivery, allowedPaths, 
   });
   const briefText = delivery === 'bridge' ? null : renderUiBrief({role, surfaces, references, program, delivery});
   return {surfaces, delivery: delivery === 'bridge' ? 'runtime' : 'brief', materials, warnings, briefText};
+}
+
+export type UiSkillsCopy = {directory: string; identity: {dev: number; ino: number}; copied: string[]};
+
+async function verifiedMaterialBytes(loaded: LoadedUi, name: string): Promise<Buffer> {
+  const separator = name.indexOf('/');
+  const material = loaded.materials.find(({id}) => id === name.slice(0, separator));
+  const entry = material?.files.find(file => file.path === name.slice(separator + 1));
+  if (!material || !entry) throw unverified();
+  const bytes = await regularBytes(material.directory, entry.path);
+  if (digest(bytes) !== entry.sha256) throw unverified();
+  return bytes;
+}
+
+export async function composeBridgeBrief({brief, loaded, role, surfaces, segmentDirectory, mode}: {
+  brief: string; loaded: LoadedUi; role: UiRole; surfaces: UiSurface[]; segmentDirectory: string; mode: 'first' | 'resume';
+}): Promise<string> {
+  const {program} = loaded;
+  const shared = renderUiBrief({role, surfaces, references: path.join(segmentDirectory, 'ui-skills'), program, delivery: 'bridge'});
+  const browserMaterial = loaded.materials.find(({id}) => id === browser);
+  const warning = program && browserMaterial && program.version !== browserMaterial.version
+    ? `\nWarning: agent-browser material ${browserMaterial.version} differs from program ${program.version}.` : '';
+  if (Buffer.byteLength(shared + warning) > 8192) throw unverified();
+  const texts = [brief, shared + warning];
+  if (mode === 'first') {
+    for (const name of uiDocuments(role, surfaces)) {
+      texts.push(`### ${name}
+${(await verifiedMaterialBytes(loaded, name)).toString('utf8')}`);
+    }
+  }
+  return texts.join('\n\n');
+}
+
+const uiIdentityFile = 'ui-skills.identity.json';
+
+export async function copyUiSkills({loaded, segmentDirectory}: {
+  loaded: LoadedUi; segmentDirectory: string;
+}): Promise<UiSkillsCopy> {
+  if (await fs.realpath(segmentDirectory) !== segmentDirectory) throw unverified();
+  const directory = path.join(segmentDirectory, 'ui-skills');
+  await fs.mkdir(directory, {mode: 0o700});
+  const {dev, ino} = await fs.lstat(directory);
+  const copy: UiSkillsCopy = {directory, identity: {dev, ino}, copied: []};
+  try {
+    await fs.writeFile(path.join(segmentDirectory, uiIdentityFile), JSON.stringify(copy.identity), {mode: 0o600, flag: 'wx'});
+    for (const material of loaded.materials) {
+      for (const entry of material.files) {
+        const name = material.id + '/' + entry.path;
+        const bytes = await verifiedMaterialBytes(loaded, name);
+        const target = path.join(directory, name);
+        await fs.mkdir(path.dirname(target), {recursive: true, mode: 0o700});
+        await fs.writeFile(target, bytes, {mode: 0o600, flag: 'wx'});
+        copy.copied.push(name);
+      }
+    }
+    return copy;
+  } catch (error) {
+    const removed = await removeUiSkills(copy);
+    throw Object.assign(Error('Could not copy ARC UI skills.', {cause: error}), {uiCopyFailure: {copied: copy.copied, removed}});
+  }
+}
+
+export async function removeUiSkills(copy: UiSkillsCopy): Promise<boolean> {
+  try {
+    const segmentDirectory = path.dirname(copy.directory);
+    if (await fs.realpath(segmentDirectory) !== segmentDirectory) return false;
+    const removed = await removeScratch(copy.directory, {artifactDir: segmentDirectory, identity: copy.identity});
+    if (removed) {
+      try {
+        const identity = JSON.parse((await regularBytes(segmentDirectory, uiIdentityFile)).toString('utf8'));
+        if (identity.dev === copy.identity.dev && identity.ino === copy.identity.ino) {
+          await fs.unlink(path.join(segmentDirectory, uiIdentityFile));
+        }
+      } catch { /* identity file cleanup cannot change the outcome */ }
+    }
+    return removed;
+  } catch {
+    return false;
+  }
+}
+
+export async function removeLeftoverUiSkills(segmentDirectory: string): Promise<boolean> {
+  try {
+    const directory = path.join(segmentDirectory, 'ui-skills');
+    try { await fs.lstat(directory); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true; throw error; }
+    const identity: unknown = JSON.parse((await regularBytes(segmentDirectory, uiIdentityFile)).toString('utf8'));
+    if (!object(identity) || !exact(identity, ['dev', 'ino']) ||
+        typeof identity.dev !== 'number' || !Number.isSafeInteger(identity.dev) ||
+        typeof identity.ino !== 'number' || !Number.isSafeInteger(identity.ino)) return false;
+    return await removeUiSkills({directory, identity: {dev: identity.dev, ino: identity.ino}, copied: []});
+  } catch {
+    return false;
+  }
 }

@@ -15602,6 +15602,36 @@
       "origin": [
         "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.2)"
       ]
+    },
+    {
+      "id": "RP-1074",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a UI dispatch the runtime appends the UI skill text and documents to the brief; DO NOT add them yourself.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (8.2)"
+      ]
+    },
+    {
+      "id": "RP-1075",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A bridge UI dispatch whose final report has no valid evidence block becomes `failed` with `ui_evidence_required`; resume the same dispatch and ask only for a final report with the complete block.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.1)"
+      ]
     }
   ]
 }

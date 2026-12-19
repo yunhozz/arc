@@ -2223,3 +2223,332 @@ test('supervisor attributes owned paths and fails on unowned paths', async t => 
     });
   }
 });
+
+const t7Evidence = {version: 1, materials: {'ui-ux-pro-max': {
+  status: 'unavailable', reason: 'environment_blocked', detail: 'Fixture environment',
+}}};
+const t7Block = evidence => 'Final report\n<!-- arc-ui-evidence:start -->\n```json\n' +
+  JSON.stringify(evidence) + '\n```\n<!-- arc-ui-evidence:end -->\n';
+
+async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evidence), version = 5, exitCode, role = 'arc_implementer'} = {}) {
+  const f = await setup(t, {roles: {[role]: 'codex'}});
+  const {dispatchId} = await prepare(f, role, {extra: {
+    toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []},
+  }});
+  if (version === 5) {
+    const lease = await readLease(f.claudeHome, dispatchId);
+    await fs.unlink(path.join(dispatchDirectory(f.claudeHome), dispatchId + '.json'));
+    await createLease(f.claudeHome, {...lease, version, ui: {surfaces, evidence: null}});
+  }
+  const material = path.join(f.claudeHome, 'skills/arc/references/ui-ux-pro-max');
+  const files = {};
+  for (const [name, content] of Object.entries({'references/quick-reference.md': 'Fixture full document\n', 'scripts/search.py': '# fixture\n'})) {
+    await fs.mkdir(path.dirname(path.join(material, name)), {recursive: true});
+    await fs.writeFile(path.join(material, name), content);
+    files[name] = {source: name, sha256: createHash('sha256').update(content).digest('hex')};
+  }
+  await fs.writeFile(path.join(material, 'provenance.json'), JSON.stringify({
+    schemaVersion: 1, skill: 'ui-ux-pro-max', source: {type: 'git', revision: 'a'.repeat(40)},
+    fetchedAt: '2026-12-19T00:00:00Z', files,
+  }));
+  await f.codex.setScenario(codexOk(f, 190, {outputFile, ...(exitCode === undefined ? {} : {exitCode})}, {sandbox: 'workspace-write'}));
+  const browser = path.join(path.dirname(material), 'agent-browser');
+  const browserFiles = {};
+  for (const name of ['core/guide.md', 'dogfood/guide.md']) {
+    const content = 'Fixture agent-browser ' + name;
+    await fs.mkdir(path.dirname(path.join(browser, name)), {recursive: true});
+    await fs.writeFile(path.join(browser, name), content);
+    browserFiles[name] = {source: name, sha256: createHash('sha256').update(content).digest('hex')};
+  }
+  await fs.writeFile(path.join(browser, 'provenance.json'), JSON.stringify({
+    schemaVersion: 1, skill: 'agent-browser', source: {type: 'npm', package: 'agent-browser', version: '1.0.0'},
+    fetchedAt: '2026-12-19T00:00:00Z', files: browserFiles,
+  }));
+  const startSupervisor = async () => ({pid: process.pid, startTime: 't7-supervisor'});
+  return {f, dispatchId, material, directory: dirOf(f, dispatchId), startSupervisor,
+    start: (brief = 'original brief') => run(f, dispatchId, brief, {startSupervisor}),
+    lease: () => readLease(f.claudeHome, dispatchId),
+    supervise: (options = {}) => runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd,
+      userHome: f.userHome, env: f.env, heartbeatMs: 50, graceMs: 100, ...options}),
+  };
+}
+
+test('a UI run appends the shared text and full documents', async t => {
+  const b = await uiBridge(t);
+  const started = await b.start();
+  assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+  const brief = await fs.readFile(path.join(b.directory, 'brief.md'), 'utf8');
+  assert.ok(brief.startsWith('original brief\n\n## ARC UI skills (required)\n'));
+  assert.ok(brief.includes('### ui-ux-pro-max/references/quick-reference.md\nFixture full document\n'));
+  assert.ok(brief.includes(path.join(b.directory, 'ui-skills/ui-ux-pro-max/scripts/search.py')));
+});
+
+test('a combined brief over 262144 bytes is denied and stays reserved', async t => {
+  const b = await uiBridge(t);
+  const started = await b.start('가'.repeat(87000));
+  assert.deepEqual(started.invalidFields, [{field: 'brief', problem: 'out_of_range', expected: 'at most 262144 bytes including ARC UI skill text'}]);
+  assert.equal((await b.lease()).state, 'reserved');
+  assert.equal(fsSync.existsSync(b.directory), false);
+});
+
+test('materials damaged after preparation hold the run without a supervisor', async t => {
+  const b = await uiBridge(t);
+  await fs.writeFile(path.join(b.material, 'scripts/search.py'), 'damaged');
+  assert.deepEqual(codes(await b.start()), ['activation_unverified']);
+  assert.equal((await b.lease()).state, 'reserved');
+  assert.equal(fsSync.existsSync(b.directory), false);
+});
+
+for (const [name, opts] of [['none', {surfaces: ['none']}], ['version 4', {version: 4}]]) {
+  test(`a ${name} lease sends the original brief only`, async t => {
+    const b = await uiBridge(t, opts);
+    const started = await b.start();
+    assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+    assert.equal(await fs.readFile(path.join(b.directory, 'brief.md'), 'utf8'), 'original brief');
+    if (opts.version === 4) assert.equal(Object.hasOwn(started, 'ui'), false);
+    await b.supervise();
+    const record = await recordOf(b.f, b.dispatchId);
+    assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+    assert.equal(Object.hasOwn(record, 'uiSkills'), false);
+    assert.equal(Object.hasOwn(record, 'uiEvidence'), false);
+  });
+}
+
+test('missing evidence fails the dispatch and frees the slot', async t => {
+  const b = await uiBridge(t, {outputFile: 'No evidence'});
+  assert.equal((await b.start()).decision, 'allow');
+  await b.supervise();
+  const lease = await b.lease();
+  assert.equal(lease.state, 'failed');
+  assert.deepEqual(codes(lease), ['ui_evidence_required']);
+  assert.ok(lease.reasons[0].releaseCondition.endsWith(' Problems: uiEvidence missing'));
+  assert.deepEqual((await recordOf(b.f, b.dispatchId)).uiEvidence, {valid: false, problems: [
+    {field: 'uiEvidence', problem: 'missing', expected: 'complete UI evidence block'},
+  ]});
+  assert.equal(lease.ui.evidence, null);
+  assert.ok(lease.resultPath);
+  assert.equal(NON_TERMINAL.includes(lease.state), false);
+});
+
+test('valid evidence is stored in the same write as completed', async t => {
+  const b = await uiBridge(t);
+  assert.equal((await b.start()).decision, 'allow');
+  await b.supervise();
+  const lease = await b.lease();
+  assert.equal(lease.state, 'completed', JSON.stringify(lease.reasons));
+  assert.deepEqual(lease.ui.evidence, t7Evidence);
+  const record = await recordOf(b.f, b.dispatchId);
+  assert.deepEqual(record.uiEvidence, {valid: true, problems: []});
+  assert.deepEqual(record.uiSkills, {surfaces: ['terminal'], copied: [
+    'ui-ux-pro-max/references/quick-reference.md', 'ui-ux-pro-max/scripts/search.py',
+  ], removed: true});
+  assert.equal(fsSync.existsSync(path.join(b.directory, 'ui-skills')), false);
+});
+
+test('resume appends only shared UI text and accepts new evidence in the next segment', async t => {
+  const b = await uiBridge(t, {outputFile: 'No evidence'});
+  assert.equal((await b.start()).decision, 'allow');
+  await b.supervise();
+  assert.deepEqual(codes(await b.lease()), ['ui_evidence_required']);
+  await b.f.codex.setScenario(codexOk(b.f, 190, {outputFile: t7Block(t7Evidence)}, {sandbox: 'workspace-write'}));
+  const resumed = await resumeRoleDispatch({context: b.f.context(), dispatchId: b.dispatchId,
+    brief: 'resume brief', policy: policyWith(), startSupervisor: b.startSupervisor});
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.deepEqual(resumed.ui, {surfaces: ['terminal'], evidenceRecorded: false});
+  const directory = path.join(b.directory, 'segments/1');
+  const brief = await fs.readFile(path.join(directory, 'brief.md'), 'utf8');
+  assert.ok(brief.startsWith('resume brief\n\n## ARC UI skills (required)\n'));
+  assert.ok(brief.includes(path.join(directory, 'ui-skills/ui-ux-pro-max/scripts/search.py')));
+  assert.ok(!brief.includes('Fixture full document'));
+  await b.supervise();
+  const lease = await b.lease();
+  assert.equal(lease.state, 'completed', JSON.stringify(lease.reasons));
+  assert.deepEqual(lease.ui.evidence, t7Evidence);
+});
+
+for (const scenario of ['existing folder', 'copy failure', 'failure before start', 'copy write failure', 'replaced folder', 'cancel', 'nonzero exit', 'unobserved exit']) {
+  test(`UI material lifecycle preserves the outcome for ${scenario}`, async t => {
+    const b = await uiBridge(t, {outputFile: scenario === 'replaced folder' ? t7Block(t7Evidence) : 'No evidence',
+      exitCode: scenario === 'nonzero exit' ? 1 : undefined});
+    const directory = path.join(b.directory, 'ui-skills');
+    assert.equal((await b.start()).decision, 'allow');
+    let options = {};
+    let mock;
+    if (scenario === 'existing folder') await fs.mkdir(directory);
+    if (scenario === 'copy failure') await fs.writeFile(path.join(b.material, 'scripts/search.py'), 'damaged');
+    if (scenario === 'copy write failure') {
+      const writeFile = fs.writeFile;
+      mock = t.mock.method(fs, 'writeFile', (filename, ...args) => {
+        if (filename === path.join(directory, 'ui-ux-pro-max/scripts/search.py')) {
+          assert.ok(fsSync.existsSync(path.join(directory, 'ui-ux-pro-max/references/quick-reference.md')));
+          throw Object.assign(Error('fixture copy write failure'), {code: 'EACCES'});
+        }
+        return writeFile(filename, ...args);
+      });
+    }
+    if (scenario === 'failure before start') {
+      const readdir = fs.readdir;
+      mock = t.mock.method(fs, 'readdir', (filename, ...args) => {
+        if (filename === path.join(b.f.cwd, '.git/hooks')) {
+          assert.ok(fsSync.existsSync(directory), 'copy precedes the snapshot');
+          throw Object.assign(Error('fixture snapshot failure'), {code: 'EACCES'});
+        }
+        return readdir(filename, ...args);
+      });
+    }
+    if (scenario === 'replaced folder') options.afterSpawn = async () => {
+      assert.equal(await mode(directory), 0o700);
+      assert.equal(await mode(path.join(directory, 'ui-ux-pro-max/scripts/search.py')), 0o600);
+      assert.equal(fsSync.existsSync(path.join(directory, 'agent-browser')), false);
+      await fs.rename(directory, directory + '-original');
+      await fs.mkdir(directory);
+      await fs.writeFile(path.join(directory, 'keep'), 'replacement');
+    };
+    if (scenario === 'cancel') {
+      await b.f.codex.setScenario(codexOk(b.f, 190, {hang: true}, {sandbox: 'workspace-write'}));
+      options.afterSpawn = () => requestCancel(b.f.claudeHome, b.dispatchId);
+    }
+    if (scenario === 'unobserved exit') {
+      const gcFile = path.join(b.f.base, 't7-grandchild.pid');
+      await installOrphaningCodex(b.f, {gcFile, readyFile: path.join(b.f.base, 't7-ready'), ignoreTerm: true, thread: 190});
+      t.after(() => {
+        if (fsSync.existsSync(gcFile)) {
+          try { process.kill(Number(readFileSync(gcFile, 'utf8')), 'SIGKILL'); } catch { /* already gone */ }
+        }
+      });
+      options = {signalGroup: () => {}};
+    }
+    try { await b.supervise(options); } finally { mock?.mock.restore(); }
+    const record = await recordOf(b.f, b.dispatchId);
+    const [state, reasons, remains] = {
+      'existing folder': ['failed', ['execution_failed'], true],
+      'copy failure': ['failed', ['execution_failed'], false],
+      'copy write failure': ['failed', ['execution_failed'], false],
+      'failure before start': ['failed', ['execution_failed'], false],
+      'replaced folder': ['completed', [], true],
+      cancel: ['cancelled', [], false],
+      'nonzero exit': ['failed', ['execution_failed'], false],
+      'unobserved exit': ['unknown', ['terminal_state_unverified'], true],
+    }[scenario];
+    assert.equal(record.state, state, JSON.stringify(record.reasons));
+    assert.deepEqual(record.reasons, reasons);
+    assert.equal(fsSync.existsSync(directory), remains);
+    assert.equal(record.uiSkills.removed, !remains);
+    if (state !== 'completed') assert.equal(Object.hasOwn(record, 'uiEvidence'), false);
+    if (scenario === 'copy failure') assert.deepEqual(record.uiSkills.copied, []);
+    if (scenario === 'copy write failure') {
+      assert.deepEqual(record.uiSkills.copied, ['ui-ux-pro-max/references/quick-reference.md']);
+      assert.equal(fsSync.existsSync(path.join(b.directory, 'ui-skills.identity.json')), false);
+      assert.equal(record.spawned, false);
+    }
+    if (['copy failure', 'existing folder', 'failure before start'].includes(scenario)) assert.equal(record.spawned, false);
+    if (scenario === 'replaced folder') assert.equal(await fs.readFile(path.join(directory, 'keep'), 'utf8'), 'replacement');
+  });
+}
+
+test('a web Tester child can read the copied agent-browser documents', async t => {
+  const evidence = {version: 1, materials: {...t7Evidence.materials,
+    'agent-browser': {status: 'unavailable', reason: 'program_missing', detail: 'Fixture environment'},
+  }};
+  const b = await uiBridge(t, {role: 'arc_tester', surfaces: ['web'], outputFile: t7Block(evidence)});
+  const input = path.join(b.directory, 'ui-skills/agent-browser/core/guide.md');
+  const output = path.join(b.f.base, 't7-child-read');
+  const cli = path.join(b.f.binDir, 'codex');
+  const source = await fs.readFile(cli, 'utf8');
+  const marker = "let stdin='';";
+  assert.ok(source.includes(marker));
+  await fs.writeFile(cli, source.replace(marker, `${marker}
+    fs.writeFileSync(${JSON.stringify(output)}, fs.readFileSync(${JSON.stringify(input)}));`));
+  assert.equal((await b.start()).decision, 'allow');
+  await b.supervise();
+  assert.equal(await fs.readFile(output, 'utf8'), 'Fixture agent-browser core/guide.md');
+  assert.equal((await b.lease()).state, 'completed');
+});
+
+test('UI resume clears stored evidence and removes owned folders from multiple earlier segments', async t => {
+  const b = await uiBridge(t);
+  assert.equal((await b.start()).decision, 'allow');
+  const resume = () => resumeRoleDispatch({context: b.f.context(), dispatchId: b.dispatchId,
+    brief: 'new report', policy: policyWith(), startSupervisor: b.startSupervisor});
+  const previous = [b.directory, path.join(b.directory, 'segments/1')];
+  const saved = [];
+  // Simulate cleanup failing after an observed exit, while keeping the original directory identity.
+  const rename = fs.rename;
+  const mock = t.mock.method(fs, 'rename', (from, to) => {
+    if (previous.some(dir => from === path.join(dir, 'ui-skills'))) {
+      throw Object.assign(Error('fixture cleanup failure'), {code: 'EACCES'});
+    }
+    return rename(from, to);
+  });
+  try {
+    for (const [index, dir] of previous.entries()) {
+      if (index) assert.equal((await resume()).decision, 'allow');
+      await b.supervise();
+      const lease = await b.lease();
+      assert.equal(lease.state, 'completed', JSON.stringify(lease.reasons));
+      assert.deepEqual(lease.ui.evidence, t7Evidence);
+      const folder = path.join(dir, 'ui-skills');
+      const parked = path.join(b.f.base, 'parked-ui-' + index);
+      await rename(folder, parked);
+      saved.push([parked, folder]);
+    }
+  } finally { mock.mock.restore(); }
+  for (const [parked, folder] of saved) await rename(parked, folder);
+  const resumed = await resume();
+  assert.equal(resumed.decision, 'allow');
+  assert.equal((await b.lease()).ui.evidence, null);
+  await b.supervise();
+  for (const dir of previous) {
+    assert.equal(fsSync.existsSync(path.join(dir, 'ui-skills')), false);
+    assert.equal(fsSync.existsSync(path.join(dir, 'ui-skills.identity.json')), false);
+  }
+  assert.deepEqual((await b.lease()).ui.evidence, t7Evidence);
+});
+
+for (const [label, outputFile, valid, problem] of [
+  ['large result tail', '한'.repeat(25000) + '\n' + t7Block(t7Evidence), true],
+  ['invalid JSON', t7Block(t7Evidence).replace(JSON.stringify(t7Evidence), '{broken}'), false, 'invalid_value'],
+  ['more than eight issues', t7Block({version: 1, materials: {'ui-ux-pro-max': {
+    status: 'used', search: {status: 'not_required', detail: 'Terminal'},
+    applied: Array.from({length: 6}, () => ({rule: '', change: ''})),
+  }}}), false, 'out_of_range'],
+]) {
+  test(`bridge evidence handles ${label}`, async t => {
+    const b = await uiBridge(t, {outputFile});
+    assert.equal((await b.start()).decision, 'allow');
+    await b.supervise();
+    const lease = await b.lease();
+    const record = await recordOf(b.f, b.dispatchId);
+    assert.equal(record.uiEvidence.valid, valid);
+    if (valid) {
+      assert.equal(lease.state, 'completed');
+      assert.deepEqual(lease.ui.evidence, t7Evidence);
+    } else {
+      assert.deepEqual(codes(lease), ['ui_evidence_required']);
+      assert.equal(record.uiEvidence.problems[0].problem, problem);
+      if (label === 'more than eight issues') {
+        assert.equal(record.uiEvidence.problems.length, 12);
+        assert.equal(lease.reasons[0].releaseCondition.split(' Problems: ')[1].split('; ').length, 8);
+      }
+    }
+  });
+}
+
+test('resuming a version 4 bridge skips UI delivery and evidence checks', async t => {
+  const b = await uiBridge(t, {version: 4, outputFile: 'No evidence'});
+  assert.equal((await b.start()).decision, 'allow');
+  await b.supervise();
+  const resumed = await resumeRoleDispatch({context: b.f.context(), dispatchId: b.dispatchId,
+    brief: 'original resume', policy: policyWith(), startSupervisor: b.startSupervisor});
+  assert.equal(resumed.decision, 'allow');
+  await b.supervise();
+  const lease = await b.lease();
+  const record = await recordOf(b.f, b.dispatchId, 1);
+  assert.equal(lease.state, 'completed');
+  assert.equal(lease.version, 4);
+  assert.equal(Object.hasOwn(resumed, 'ui'), false);
+  assert.equal(Object.hasOwn(lease, 'ui'), false);
+  assert.equal(Object.hasOwn(record, 'uiSkills'), false);
+  assert.equal(Object.hasOwn(record, 'uiEvidence'), false);
+  assert.equal(await fs.readFile(path.join(b.directory, 'segments/1/brief.md'), 'utf8'), 'original resume');
+});
