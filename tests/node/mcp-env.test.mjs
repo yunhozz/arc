@@ -9,7 +9,9 @@ import {ENV_WHITELIST, arcUrl, createToken, mcpPaths, pickEnv, readMcpConfig, re
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {readMcpState} from '../../lib/mcp/status-client.mjs';
 import {createToolHandler, createRuntimeLoader} from '../../lib/mcp/tools.mjs';
-import {mcpHomeLine, mcpScreenRows} from '../../lib/tui/mcp.mjs';
+import {mcpHomeLine} from '../../lib/tui/mcp.mjs';
+import {mapRows} from '../../lib/tui/status.mjs';
+import {statusSummary} from '../../lib/tui/mode.mjs';
 import {createClaudeState, normalizeClaudeLine} from '../../lib/watch/normalize-claude.mjs';
 import {createCodexState, normalizeCodexLine} from '../../lib/watch/normalize-codex.mjs';
 import {renderJson} from '../../lib/watch/render.mjs';
@@ -210,8 +212,10 @@ test('MCP status, server log and TUI rows omit environment values', async t => {
   assert.equal(state.status.server.port, server.port);
   assert.deepEqual(state.config.env, env);
   assert.match(mcpHomeLine(state).text, /MCP ● On/);
-  const screen = mcpScreenRows(state).join('\n');
-  assert.match(screen, /Responding/);
+  const summary = statusSummary({mode: 'standalone'}, [{platform: 'claude', state: 'installed'}]);
+  const screen = mapRows({state, summary, columns: 80, now: Date.now(), packageVersion: config.packageVersion})
+    .map(({text}) => text).join('\n');
+  assert.match(screen, /● ON/);
   await server.close();
   const log = await fs.readFile(paths.logFile, 'utf8');
   assert.match(log, / started\n.* stopped\n$/);

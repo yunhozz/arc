@@ -325,14 +325,14 @@
   - 나머지 세 상태는 그대로 둔다.
 - `app.mjs`의 `status` 분기: 업데이트 확인은 지금처럼 busy로 한 번 한다(J5). 다음으로 `const result = await runStatusScreen({ui, context, api:{enable: api.enableMcp ?? mcp.enable, disable: api.disableMcp ?? mcp.disable}, registry, statuses, installState, version, packageVersion, readState: api.readMcpState, initialState: mcpState, motion: session.motion === true})`를 부른다. 결과가 `'upgrade'`가 아니면 `prepared = null`로 둔다. `mcp`는 `context.mcp ?? createMcpStep()`이다.
 
-- [ ] **1단계: 실패하는 테스트 작성**
+- [x] **1단계: 실패하는 테스트 작성**
   - `tui-app.test.mjs:800-803`: 제목과 기대값을 `['MCP ◌ Not set up','','Configure','Status','Uninstall','Exit']`로 바꾼다. `:438`, `:462`(`rows.length===6`), `:468`도 같다.
   - 새 테스트 `Status opens the status map once per entry with one update lookup`: `requests.length===1`과 지도 줄이 있는지 확인한다.
   - `status upgrade` 묶음(`:805-942`): Upgrade 행이 지도 아래 세 번째 묶음에 있는지, 기본 선택이 `MCP server`인지, 업그레이드가 없으면 Upgrade 행이 없는지 확인한다. `down(2), enter`로 Upgrade를 고르면 준비된 snapshot이 한 번 실행되는지도 확인한다.
   - `tui-mcp.test.mjs` `[D]`: 새 홈 문구 두 가지
-- [ ] **2단계: 실패 확인.** `NODE(tests/node/tui-app.test.mjs tests/node/tui-mcp.test.mjs)` → FAIL
-- [ ] **3단계: 구현** (위 Files와 Interfaces)
-- [ ] **4단계: 기존 소비자 갱신** (소비자 표의 T4 줄)
+- [x] **2단계: 실패 확인.** `NODE(tests/node/tui-app.test.mjs tests/node/tui-mcp.test.mjs)` → FAIL
+- [x] **3단계: 구현** (위 Files와 Interfaces)
+- [x] **4단계: 기존 소비자 갱신** (소비자 표의 T4 줄)
   - 홈 인덱스가 바뀐다. MCP(2)가 없어지고 Uninstall은 3에서 2로, Exit는 4에서 3으로 간다. `tui-app.test.mjs`의 `down(3)`/`down(2)`와 PTY의 `down\ndown\ndown`으로 Uninstall에 가는 곳을 하나씩 확인해 고친다.
   - 옛 Status 행(`Installed on`, `Version`, `Notes`, `Claude         Available`)을 고정한 `tui-app.test.mjs`의 Status 테스트를 새 기준으로 옮긴다. 플랫폼 상태는 지도 줄의 라벨과 점, mode는 헤더의 `· Mixed (...)`, version은 헤더 배지, notes는 `• ...` 행이다. `statusInfo` 테스트(`:855-917`)는 T2의 `[summary]`로 옮겼으니 지운다.
   - `tui-app.test.mjs:25,33`과 `grok-platform.test.mjs:63-67,216,226,235`: `statusSummary(...).platforms`의 `state`, 그리고 `mapRows` 줄에 Grok과 상태가 나오는지 확인한다. 확인 대상 경로에 Grok이 나오는 경우는 `confirmTargets`로 확인한다(설계 §11-1).
@@ -346,9 +346,9 @@
     - `:73-77`: `> Back`에서 위로 가는 대신 `down\ndown`으로 `> Upgrade`에 간다. 기대 문자열은 `0.9.x → ...` 형식이다.
     - `:162-164`: 헤더 `Mixed (Claude + Codex)`, 지도의 `Codex` 줄에 `Unauthorized`
     - `:183-191`: 새 테스트 `Status shows MCP server Off and workflows stop`으로 바꾼다. `down\nenter`, `> MCP server +◀ Off ▶`, `⚠ workflows stop`, `MCP ⚠ Off`를 확인한다.
-- [ ] **5단계: 검색 확인.** `lib/`와 `tests/`에서 `runMcpScreen|mcpScreenRows|'MCP Server'|calls in 5 min|direct node calls|statusInfo|label:'MCP'` 결과가 0건이어야 한다.
-- [ ] **6단계: 통과 확인 → MANIFEST → CHECK-M**
-- [ ] **7단계: 커밋 (Orchestrator)**
+- [x] **5단계: 검색 확인.** `lib/`와 `tests/`에서 `runMcpScreen|mcpScreenRows|'MCP Server'|calls in 5 min|direct node calls|statusInfo|label:'MCP'` 결과가 0건이어야 한다.
+- [x] **6단계: 통과 확인 → MANIFEST → CHECK-M**
+- [x] **7단계: 커밋 (Orchestrator)**
 
 **완료 기준:**
 - T4-C1: 홈 항목 4개, 홈 한 줄 문구 (AC1)
@@ -483,5 +483,6 @@
   - 켜짐인데 응답이 없으면 지도 아래 오류 줄에 `⚠ Not responding · turn MCP off and on to restart`(warn)를 보여 준다.
   - Status를 열 때 기다리는 화면은 `Working` 대신 `Loading`이다. Apply와 업그레이드 같은 실행은 `Working`을 유지한다.
   - 즉시 재시도 키는 넣지 않는다.
+- **작업 NAV1 분리 (Orchestrator).** 홈 메뉴 순서에 기대던 `capability-surfaces`와 `grok-install` 테스트가 T4 수정 대상에서 빠져 있었다. 이름으로 `Uninstall`을 찾게 고치는 작업 NAV1로 나눠 T4보다 먼저 커밋했다.
 - **O2 → A안.** `menu`에 선택 행 span 옵션 `choiceSpans`를 추가해(T1 6단계, 이제 조건 없이 수행) `Recent errors` 값만 색을 칠한다: 오류가 있으면 값 빨강, 없으면 `none` 회색, 꺼짐·무응답의 `—` 회색. 행 이름은 기본색.
 - **PJ11 확인.** 긴 꺼짐 안내 상수(`mcp.mjs:8`)와 `installFirst`(`:7`)는 유일한 사용처와 함께 지운다. D4는 상자 안 `⚠ workflows stop`과 끄기 확인 문구(`:192`)로 전달한다.
