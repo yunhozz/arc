@@ -496,7 +496,7 @@ test('each tool matches direct CLI result with full status', async t => {
     await createLease(claudeHome, {...bridge, dispatchId: 'observe'});
     await createLease(claudeHome, {...bridge, dispatchId: 'cleanup'});
     await createLease(claudeHome, {
-      ...native, dispatchId: 'host-service', role: 'arc_tester', gate: {kind: 'tester', mode: 'task'},
+      ...native, dispatchId: 'host-service', role: 'arc_tester', ui: {surfaces: ['none'], evidence: null}, gate: {kind: 'tester', mode: 'task'},
       toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: ['browser-playwright-chromium'], envPresets: []},
     });
 
@@ -1210,6 +1210,7 @@ const EXPECTED_GUIDES = {
       planRef: {type: 'object', description: 'Required for arc_implementer only.'},
       mode: {enum: MODES, description: 'Required for arc_tester only.'},
       finalScope: {enum: FINAL_SCOPES, description: 'Required for arc_tester with mode final only.'},
+      uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, description: 'Required for arc_implementer and arc_tester only. Use ["none"] for work without UI.'},
     },
   },
   arc_run_dispatch: {
@@ -1441,13 +1442,13 @@ test('routing guide values match runtime checks', async t => {
   for (const role of dispatchGuide.role.enum) assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role}, 'role'), 0, role);
   assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'bogus'}, 'role'), 1);
   for (const mode of dispatchGuide.mode.enum) {
-    assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', mode}, 'mode'), 0, mode);
+    assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', uiSurfaces: ['none'], mode}, 'mode'), 0, mode);
   }
-  assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', mode: 'bogus'}, 'mode'), 1);
+  assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', uiSurfaces: ['none'], mode: 'bogus'}, 'mode'), 1);
   for (const finalScope of dispatchGuide.finalScope.enum) {
-    assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', mode: 'final', finalScope}, 'finalScope'), 0, finalScope);
+    assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', uiSurfaces: ['none'], mode: 'final', finalScope}, 'finalScope'), 0, finalScope);
   }
-  assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', mode: 'final', finalScope: 'bogus'}, 'finalScope'), 1);
+  assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', uiSurfaces: ['none'], mode: 'final', finalScope: 'bogus'}, 'finalScope'), 1);
 
   const observeGuide = EXPECTED_GUIDES.arc_observe.properties;
   for (const waitMs of [0, 600000]) assert.equal(await problemsOf('observe', {waitMs}, 'waitMs'), 0, String(waitMs));

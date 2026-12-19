@@ -21,6 +21,8 @@ After initial design approval, or within the Architectural [start confirmation](
 <a id="implementer-handoff-gate"></a>
 ### Implementer handoff gate
 
+Before every Implementer assignment, decide the UI surfaces from the screens the task changes, not from file names alone.
+
 Orchestrator verifies all before start/restart:
 
 1. Applicable design/spec/plan approvals/artifacts or valid omissions; for Spike, approved question/method/scope/criteria/constraints; for Small, the agreed briefing scope (files/criteria/checks) and its recorded conditions. Verify full current document set/versions/dependencies/order and no unfinished applicable documents. Future implementation artifacts are outside probe approval.

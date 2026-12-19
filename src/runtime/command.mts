@@ -149,7 +149,7 @@ export async function executeWorkflowRequest(request:WorkflowRequest,options?:{e
    if(!objectInput&&command!=='cleanup-dispatches')return denyRoutingInput(workflowId,[{field:'input',problem:'invalid_value',expected:'one JSON object on stdin'}],shape);
    const context={cwd:cwd as string,userHome:os.homedir(),env,workflowId,hostPlatform:input?.hostPlatform,executionEnvironment:input?.executionEnvironment};
    if(command==='ui-skills')return response(await uiSkillsRequest({context,input}),shape);
-   const keys=Object.keys(input??{}),allowed=({'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode','finalScope']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId','uiEvidence']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]],'start-host-service':[['hostPlatform','executionEnvironment','dispatchId'],[]],'cleanup-dispatches':[['hostPlatform','executionEnvironment','approvalRef','dispatches'],[]]} as Record<string,string[][]>)[command];
+   const keys=Object.keys(input??{}),allowed=({'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode','finalScope','uiSurfaces']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId','uiEvidence']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]],'start-host-service':[['hostPlatform','executionEnvironment','dispatchId'],[]],'cleanup-dispatches':[['hostPlatform','executionEnvironment','approvalRef','dispatches'],[]]} as Record<string,string[][]>)[command];
    const missing=objectInput?allowed[0].filter(key=>!Object.hasOwn(input,key)):[];
    const unknown=keys.filter((key:string)=>!allowed[0].includes(key)&&!allowed[1].includes(key));
    const validKeys=objectInput&&!missing.length&&!unknown.length;
@@ -160,6 +160,7 @@ export async function executeWorkflowRequest(request:WorkflowRequest,options?:{e
     ...(Object.hasOwn(input,'planRef')?{planRef:input.planRef}:{}),
     ...(Object.hasOwn(input,'mode')?{mode:input.mode}:{}),
     ...(Object.hasOwn(input,'finalScope')?{finalScope:input.finalScope}:{}),
+    ...(Object.hasOwn(input,'uiSurfaces')?{uiSurfaces:input.uiSurfaces}:{}),
    }:null;
    const observation=command==='observe'?{context,dispatchId:input.dispatchId,waitMs:input.waitMs,event:input.event,nativeAgentId:input.nativeAgentId,uiEvidence:input.uiEvidence}:null;
    if(command==='cleanup-dispatches')result=await cleanupDispatches({context,input:validKeys?input:undefined});

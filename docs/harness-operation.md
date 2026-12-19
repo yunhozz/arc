@@ -152,6 +152,12 @@ The ARC MCP server runs outside the host CLI sandbox with your user account perm
 
 In the TUI force-finish flow, confirm cancellation to let the TUI cancel live bridges directly and show the result for each item. If ARC cannot read an item’s repository record, cancel it with `arc_cancel` in an ARC session and retry.
 
+### UI skills
+
+ARC includes UI guidance for web, app, and terminal work. The compressed package is about 2.1 MB. The optional `agent-browser` program adds about 22 to 26 MB, depending on the platform. Searching the UI materials requires Python 3. ARC can be installed without Python.
+
+Browser checks through a bridge dispatch require macOS, Google Chrome, and a granted `browser-cdp` service. In Standalone, follow the UI evidence check in the role instructions. For a dispatch prepared through Mixed routing, the runtime checks the evidence before the dispatch can complete. Maintainers refresh the bundled skills with `scripts/update-skills.sh`.
+
 ### Management and observation tools
 
 Four more MCP tools let the Orchestrator read or change the installation. `arc_system_status` (read-only) reports the server, the runtime core, the installation and platforms, the observe wait limit, and `management.lock`. `arc_watch_events` (read-only) returns a snapshot of recent session events for the working directory. `arc_configure_preview` (read-only) shows what a Configure change would do and returns a fingerprint. `arc_configure_apply` applies that change in place, and only when you explicitly ask for it and the preview has been checked.

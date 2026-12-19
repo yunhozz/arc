@@ -60,7 +60,7 @@ async function setup(t, {roles = {arc_planner: 'codex'}, hostPlatform = 'claude'
 }
 const hostClaudeGates = {gates: {G2: 'pass'}};
 const prepare = async (f, role, {extra = {}, policy = policyWith(), context} = {}) => {
-  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy});
+  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
@@ -747,7 +747,7 @@ test('supervisor lease writes during concurrent prepare-dispatch never surface a
   await f.codex.setScenario(codexOk(f, 40, {delayMs: 1200}));
   const first = await prepare(f, 'arc_planner');
   const running = run(f, first.dispatchId);
-  const results = await Promise.all(Array.from({length: 20}, () => prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_tester', mode: 'task', requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy: policyWith()})));
+  const results = await Promise.all(Array.from({length: 20}, () => prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy: policyWith()})));
   await running;
   for (const result of results) assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   assert.equal(results.some(result => codes(result).includes('activation_unverified')), false);
@@ -1135,7 +1135,7 @@ for (const {name, role, toolAccess, gate} of [
   const f = await setup(t, {roles: {[role]: 'codex'}});
   const {dispatchId} = await prepare(f, role, {extra: toolAccess ? {toolAccess} : {}});
   const reserved = await readLease(f.claudeHome, dispatchId);
-  assert.equal(reserved.version, 4);
+  assert.equal(reserved.version, 5);
   await f.codex.setScenario(codexOk(f, 115, {}, {sandbox: toolAccess ? 'workspace-write' : 'read-only'}));
   const scratch = path.join(f.base, 'scratch');
   const scratchIo = {
@@ -1155,7 +1155,7 @@ for (const {name, role, toolAccess, gate} of [
     assert.equal(record.argsDigest, started.argsDigest);
     return {decision, reasons, argsDigest: record.argsDigest};
   };
-  const {gate: _gate, toolAccess: _toolAccess, ...legacyFields} = reserved;
+  const {ui: _ui, gate: _gate, toolAccess: _toolAccess, ...legacyFields} = reserved;
   const legacyVersion = toolAccess ? 3 : 2;
   const legacyLease = {...legacyFields, version: legacyVersion, ...(toolAccess ? {toolAccess} : {})};
   await withRoutingLock(f.claudeHome, () => writeLease(f.claudeHome, legacyLease));
@@ -1163,7 +1163,7 @@ for (const {name, role, toolAccess, gate} of [
   const previous = await execute();
   // The dispatch ID and result path are part of the invocation, so reuse both.
   await fs.rm(dirOf(f, dispatchId), {recursive: true});
-  await withRoutingLock(f.claudeHome, () => writeLease(f.claudeHome, {...reserved, version: 4, toolAccess: toolAccess ?? null, gate}));
+  await withRoutingLock(f.claudeHome, () => writeLease(f.claudeHome, {...legacyFields, version: 4, toolAccess: toolAccess ?? null, gate}));
   assert.deepEqual(await execute(), previous);
 });
 
@@ -2145,6 +2145,7 @@ async function seedWorktreeWriter(f, dispatchId, {
   await createLease(f.claudeHome, {
     ...await readLease(f.claudeHome, dispatchId),
     dispatchId: 'fixed-a', requestId: 'req-fixed-a', taskId: 'TA', role: 'arc_implementer', state, allowedPaths, updatedAt,
+    ui: {surfaces: ['none'], evidence: null},
     gate: {kind: 'plan-omitted', depth: 'Scoped', omissionReason: 'test fixture'},
   });
   if (worktree !== null) {
@@ -2232,14 +2233,6 @@ const t7Block = evidence => 'Final report\n<!-- arc-ui-evidence:start -->\n```js
 
 async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evidence), version = 5, exitCode, role = 'arc_implementer'} = {}) {
   const f = await setup(t, {roles: {[role]: 'codex'}});
-  const {dispatchId} = await prepare(f, role, {extra: {
-    toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []},
-  }});
-  if (version === 5) {
-    const lease = await readLease(f.claudeHome, dispatchId);
-    await fs.unlink(path.join(dispatchDirectory(f.claudeHome), dispatchId + '.json'));
-    await createLease(f.claudeHome, {...lease, version, ui: {surfaces, evidence: null}});
-  }
   const material = path.join(f.claudeHome, 'skills/arc/references/ui-ux-pro-max');
   const files = {};
   for (const [name, content] of Object.entries({'references/quick-reference.md': 'Fixture full document\n', 'scripts/search.py': '# fixture\n'})) {
@@ -2264,8 +2257,18 @@ async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evid
     schemaVersion: 1, skill: 'agent-browser', source: {type: 'npm', package: 'agent-browser', version: '1.0.0'},
     fetchedAt: '2026-12-19T00:00:00Z', files: browserFiles,
   }));
+  const prepared = await prepare(f, role, {extra: {
+    ...(version === 5 ? {uiSurfaces: surfaces} : {}),
+    toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []},
+  }});
+  const {dispatchId} = prepared;
+  if (version === 4) {
+    const {ui: _ui, ...lease} = await readLease(f.claudeHome, dispatchId);
+    await fs.unlink(path.join(dispatchDirectory(f.claudeHome), dispatchId + '.json'));
+    await createLease(f.claudeHome, {...lease, version});
+  }
   const startSupervisor = async () => ({pid: process.pid, startTime: 't7-supervisor'});
-  return {f, dispatchId, material, directory: dirOf(f, dispatchId), startSupervisor,
+  return {f, dispatchId, material, prepared, directory: dirOf(f, dispatchId), startSupervisor,
     start: (brief = 'original brief') => run(f, dispatchId, brief, {startSupervisor}),
     lease: () => readLease(f.claudeHome, dispatchId),
     supervise: (options = {}) => runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd,
@@ -2345,9 +2348,14 @@ test('valid evidence is stored in the same write as completed', async t => {
   assert.equal(fsSync.existsSync(path.join(b.directory, 'ui-skills')), false);
 });
 
-test('resume appends only shared UI text and accepts new evidence in the next segment', async t => {
+test('bridge preparation delivers UI materials and resume accepts evidence after completion is refused', async t => {
   const b = await uiBridge(t, {outputFile: 'No evidence'});
+  assert.equal(b.prepared.uiSkills.delivery, 'runtime');
+  assert.equal(b.prepared.uiSkills.briefText, null);
   assert.equal((await b.start()).decision, 'allow');
+  const initial = await fs.readFile(path.join(b.directory, 'brief.md'), 'utf8');
+  assert.ok(initial.startsWith('original brief\n\n## ARC UI skills (required)\n'));
+  assert.ok(initial.includes('Fixture full document'));
   await b.supervise();
   assert.deepEqual(codes(await b.lease()), ['ui_evidence_required']);
   await b.f.codex.setScenario(codexOk(b.f, 190, {outputFile: t7Block(t7Evidence)}, {sandbox: 'workspace-write'}));

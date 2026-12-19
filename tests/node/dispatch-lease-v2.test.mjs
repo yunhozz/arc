@@ -69,11 +69,11 @@ async function fixture(t) {
 }
 
 for (const [role, route, target] of [['arc_scouter', 'native', 'claude'], ['arc_planner', 'bridge', 'zeta']]) {
-  test(`new lease is v2 with targetPlatform for ${route}`, async t => {
+  test(`new lease is v5 with targetPlatform for ${route}`, async t => {
     const f = await fixture(t), prepared = await f.prepare(role);
     assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
     const saved = await readLease(f.homes.claude, prepared.dispatchId, {runtimePlatforms: registry});
-    assert.equal(saved.version, 4);
+    assert.equal(saved.version, 5);
     assert.equal(saved.route, route);
     assert.equal(saved.targetPlatform, target);
   });

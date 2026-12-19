@@ -237,6 +237,7 @@ export function assignmentProblems({context,assignment,expectedRevision,planRef=
  if(!textValue(assignment?.taskId))add('taskId','invalid_value',textRule);
  if(!textValue(expectedRevision))add('expectedRevision','invalid_value',textRule);
  if(!validRole)return problems;
+ problems.push(...uiSurfaceProblems(role,assignment!));
  if(assignment!.toolAccess!==undefined&&validateToolAccess(role,assignment!.toolAccess)===null)add('toolAccess','invalid_value','toolAccess request allowed for this role');
 
  if(role==='arc_implementer'){
@@ -571,6 +572,14 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  try{anchorHome=await locateAnchorHome({host,homes} as {host:string;homes:RuntimeHomes});}
  catch{result.reasons=[reason('activation_unverified')];return result;}
+ const uiRole=isUiRole(role)?role:null;
+ const surfaces=uiRole?normalizeUiSurfaces(assignment.uiSurfaces):null;
+ let loaded:Awaited<ReturnType<typeof loadUiSkills>>=null;
+ if(uiRole&&surfaces){
+  try{loaded=await loadUiSkills({hostHome:homes[host!],userHome:context.userHome!,role:uiRole,surfaces});}
+  catch{result.reasons=[reason('activation_unverified')];return result;}
+ }
+ let uiSkills:ReturnType<typeof uiSkillsResult>|undefined;
  const target=typeof context.cwd==='string'?await resolveWorktree(context.cwd).catch(()=>null):null;
  const repository=target?.gitCommonDir??null;
  const markers=target&&(role==='arc_implementer'||role==='arc_tester')?await findToolchainMarkers({root:target.realpath!,cwd:context.cwd!,io:fs}):null;
@@ -745,10 +754,14 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
      ? {kind:'tester',mode:'final',finalScope:assignment.finalScope}
      : {kind:'tester',mode:assignment.mode};
    }
+   const appliedAccess=(toolAccess??granted)??null;
+   if(uiRole&&surfaces){
+    uiSkills=uiSkillsResult({loaded,role:uiRole,surfaces,delivery:route,allowedPaths:assignment.allowedPaths??[],services:appliedAccess?.services??[]});
+   }
    if(repository!==null)await writeRepositoryRecord(anchorHome,dispatchId,{repository});
    let lease;
    try{
-    lease=await createLease(anchorHome,{version:4,targetPlatform:route==='native'?host:requested.platform,dispatchId,workflowId:context.workflowId,taskId:assignment.taskId,requestId:assignment.requestId,role,route,hostPlatform:host,executionEnvironment:environment,revision:config.revision,profileHash:await readProfileHash(homes[requested.platform],role),argsDigest:null,state:'reserved',supervisor:null,child:null,sessionId:route==='bridge'&&(requested.platform==='gemini'||requested.platform==='grok')?crypto.randomUUID():null,timeoutMinutes:policy.roleTimeoutMinutes[role],claims,reasons:[],allowedPaths:assignment.allowedPaths??[],resultPath:null,segment:0,nativeAgentId:null,createdAt:iso,updatedAt:iso,toolAccess:(toolAccess??granted)??null,gate},{runtimePlatforms,config});
+    lease=await createLease(anchorHome,{version:5,targetPlatform:route==='native'?host:requested.platform,dispatchId,workflowId:context.workflowId,taskId:assignment.taskId,requestId:assignment.requestId,role,route,hostPlatform:host,executionEnvironment:environment,revision:config.revision,profileHash:await readProfileHash(homes[requested.platform],role),argsDigest:null,state:'reserved',supervisor:null,child:null,sessionId:route==='bridge'&&(requested.platform==='gemini'||requested.platform==='grok')?crypto.randomUUID():null,timeoutMinutes:policy.roleTimeoutMinutes[role],claims,reasons:[],allowedPaths:assignment.allowedPaths??[],resultPath:null,segment:0,nativeAgentId:null,createdAt:iso,updatedAt:iso,toolAccess:appliedAccess,gate,ui:surfaces?{surfaces,evidence:null}:null},{runtimePlatforms,config});
    }catch(error){
     await removeRepositoryRecord(anchorHome,dispatchId).catch(()=>{});
     throw error;
@@ -771,6 +784,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
   const residual=residualOf(error as RoutingError);if(residual)result.residualPaths=[...(result.residualPaths??[]),...residual];
  }
  if(cooperativeAssignmentMissing)result.reasons.unshift(reason('cooperative_assignment_missing'));
+ if(result.decision==='allow'&&uiSkills)result.uiSkills=uiSkills;
  if(result.decision==='allow'&&!result.reasons.length&&result.route==='bridge'&&(role==='arc_implementer'||role==='arc_tester')){
   if(markers?.length){
    const suggestion=suggestToolAccess({platform:result.requested.platform,baseAccess,markers,policy});

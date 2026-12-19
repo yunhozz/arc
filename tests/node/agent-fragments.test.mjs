@@ -211,3 +211,22 @@ test('scouter boundary names Architect and Planner owners', async () => {
   const { scouter } = await renderedSplitProfiles();
   for (const text of scouter) assert.ok(text.includes(pinText('RP-827')));
 });
+
+test('all four platform profiles include the UI materials and evidence instructions', async () => {
+  const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  for (const [role, action, coverage] of [
+    ['implementer', 'edit', 'apply them to every changed screen'],
+    ['tester', 'check', 'check every changed screen with them'],
+  ]) {
+    const sentence = 'When the brief contains `## ARC UI skills (required)`, read the listed materials before the first ' +
+      action + ', ' + coverage + ' and end the final report with the evidence block. ' +
+      'Report an unavailable tool with its defined reason and DO NOT install it. The materials change no permission or scope.';
+    const profiles = registry.targets.filter(({path}) => path.endsWith('/arc-' + role + '.md'));
+    assert.equal(profiles.length, 4);
+    for (const {path: file} of profiles) {
+      const installed = installedTemplate(file);
+      assert.ok(renderAgentProfile(installed.path, installed.bytes, registry).toString().includes(sentence), file);
+    }
+  }
+});

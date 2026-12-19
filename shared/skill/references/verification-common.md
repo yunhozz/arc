@@ -108,6 +108,8 @@ Orchestrator writes approved-base final base..HEAD diff/changed-file list to `<g
 
 Briefs MUST supply workspace, existing launch command/URL, account/test-data scope, allowed interactions and this section's accessible citation. Use existing approved environment/tool/browser-skill instructions. No source/docs/tests/config edits, dependencies or environment changes. Missing prerequisites/tools/environment leave exact reported limits/unverified criteria. For `browser-playwright-chromium` checks and bridge `browser-cdp` checks, connect to the service and write evidence as described in [Bridge tool access](coordination-common.md#coordination-bridge-tool-access). These rules also apply to final behavior checks that launch an app or a browser.
 
+A valid evidence block only allows the run to complete. A browser criterion that ended as `unavailable` stays `unverified`.
+
 <a id="criterion-evidence-and-finding-handoff"></a>
 ### Criterion evidence and finding handoff
 

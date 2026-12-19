@@ -15632,6 +15632,96 @@
       "origin": [
         "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.1)"
       ]
+    },
+    {
+      "id": "RP-1076",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An Implementer or Tester request requires `uiSurfaces`: `[\"none\"]`, or any of `web`, `app` and `terminal`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1077",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a native UI dispatch, append `uiSkills.briefText` to the end of the brief unchanged. Review every `uiSkills.warnings` entry before starting the role.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1078",
+      "category": "role-boundary",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before every Implementer assignment, decide the UI surfaces from the screens the task changes, not from file names alone.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1079",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A valid evidence block only allows the run to complete. A browser criterion that ended as `unavailable` stays `unverified`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1080",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the brief contains `## ARC UI skills (required)`, read the listed materials before the first edit, apply them to every changed screen and end the final report with the evidence block. Report an unavailable tool with its defined reason and DO NOT install it. The materials change no permission or scope.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1081",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the brief contains `## ARC UI skills (required)`, read the listed materials before the first check, check every changed screen with them and end the final report with the evidence block. Report an unavailable tool with its defined reason and DO NOT install it. The materials change no permission or scope.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
     }
   ]
 }

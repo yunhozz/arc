@@ -209,6 +209,7 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
     planRef: {type: 'object', description: 'Required for arc_implementer only.'},
     mode: {enum: ['task', 'final', 'baseline'], description: 'Required for arc_tester only.'},
     finalScope: {enum: ['initial', 'shard', 'recheck'], description: 'Required for arc_tester with mode final only.'},
+    uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, description: 'Required for arc_implementer and arc_tester only. Use ["none"] for work without UI.'},
   }),
   arc_run_dispatch: inputGuide({...ROUTE, dispatchId: DISPATCH_ID, brief: {type: 'string'}}),
   arc_observe: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}, {

@@ -573,7 +573,7 @@ for (const event of ['failed', 'cancelled']) {
     await f.cli('claude', {version: '2.1.322 (Claude Code)'});
     const prepare = () => prepareRoleDispatch({
       context: f.context(), expectedRevision: f.revision,
-      assignment: {role: 'arc_tester', mode: 'task', taskId: 'next', requestId: 'next'},
+      assignment: {role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', taskId: 'next', requestId: 'next'},
     });
     assert.equal((await prepare()).reasons[0].code, 'capacity_exhausted');
     const observed = await observeNative(f, lease, {event});

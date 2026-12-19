@@ -25,7 +25,7 @@ import {renderHuman} from '../../lib/watch/render.mjs';
 const DAY = 86400000;
 const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lockRetryMs: 300, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
 let counter = 0;
-const request = (role, extra = {}) => { counter += 1; return {role, requestId: `req-${counter}`, taskId: `T${counter}`, ...(role === 'arc_implementer' ? {allowedPaths: ['src/'], planRef: omittedPlan} : role === 'arc_tester' ? {mode: 'task'} : {}), ...extra}; };
+const request = (role, extra = {}) => { counter += 1; return {role, requestId: `req-${counter}`, taskId: `T${counter}`, ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: omittedPlan} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}; };
 // policyWith defaults to a generous probe timeout so CPU load cannot cause a spurious hold; only the hang scenario overrides it.
 const prepare = (f, assignment, {policy = policyWith(), now, context} = {}) => prepareRoleDispatch({context: context ?? f.context(), assignment, expectedRevision: f.revision, now, policy});
 const cancel = (f, dispatchId) => cancelRoleDispatch({context: f.context(), dispatchId});
@@ -219,7 +219,7 @@ test('T9 documented plan requires this workflow, task and path set', async t => 
   assert.deepEqual(codes(damaged), ['cooperative_assignment_missing']);
 });
 
-test('AC4 committed approved plan allows v4 plan gate', async t => {
+test('AC4 committed approved plan allows v5 plan gate', async t => {
   const repo = await planFixture(t, {combinedDocs: true});
   await repo.commit(planBytes);
   const {f} = repo;
@@ -233,7 +233,7 @@ test('AC4 committed approved plan allows v4 plan gate', async t => {
   assert.equal(json.decision, 'allow');
   const lease = await readLease(f.claudeHome, json.dispatchId);
   const head = repo.git('rev-parse', 'HEAD');
-  assert.equal(lease.version, 4);
+  assert.equal(lease.version, 5);
   assert.deepEqual(lease.gate, {kind: 'plan', depth: 'Planned', approvalRef: 'approved-fixture', head,
     documents: [designGateDocument, {...approvedPlan, pendingSha256: null, status: 'ok'}]});
   assert.deepEqual(json.gate, lease.gate);
@@ -639,17 +639,17 @@ test('gate results hold only the affected role, platform and host', async t => {
 test('duplicate requestId and duplicate non-terminal task-role are denied', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
-  const first = await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-1', taskId: 'T-1'});
+  const first = await prepare(f, {role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', requestId: 'r-1', taskId: 'T-1'});
   assert.equal(first.decision, 'allow');
   const sameRequest = await prepare(f, {role: 'arc_planner', requestId: 'r-1', taskId: 'T-9'});
   assert.equal(sameRequest.decision, 'deny');
   assert.deepEqual(codes(sameRequest), ['duplicate_dispatch']);
-  const sameTaskRole = await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-2', taskId: 'T-1'});
+  const sameTaskRole = await prepare(f, {role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', requestId: 'r-2', taskId: 'T-1'});
   assert.equal(sameTaskRole.decision, 'deny');
   assert.equal(sameTaskRole.dispatchId, null);
   assert.equal((await listLeases(f.claudeHome)).length, 1);
   await writeLease(f.claudeHome, {...(await readLease(f.claudeHome, first.dispatchId)), state: 'completed'});
-  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'r-3', taskId: 'T-1'})).decision, 'allow');
+  assert.equal((await prepare(f, {role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', requestId: 'r-3', taskId: 'T-1'})).decision, 'allow');
 });
 
 test('native and bridge concurrency comes from host limits.toml and unknown leases count', async t => {
@@ -1312,12 +1312,12 @@ test('final gate AC-A8 other workflows are ignored and native and bridge routes 
   }
 });
 
-test('final gate AC-A9 joins capacity_exhausted and duplicate_dispatch; allowed reviewer lease is v4 with gate null', async t => {
+test('final gate AC-A9 joins capacity_exhausted and duplicate_dispatch; allowed reviewer lease is v5 with gate null', async t => {
   const {f, seedLease, review} = await finalGateFixture(t, {limits: {total: 100, concurrent: 1}});
   const reviewer = await review({requestId: 'existing-review'});
   assert.equal(reviewer.decision, 'allow');
   const lease = await readLease(f.claudeHome, reviewer.dispatchId);
-  assert.equal(lease.version, 4);
+  assert.equal(lease.version, 5);
   assert.equal(lease.gate, null);
   await seedLease({dispatchId: 'plan-impl', ...planImplementer});
   const held = await review();
@@ -1539,14 +1539,14 @@ test('allowedPaths validation', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_implementer: 'codex'}});
   await okClis(f);
   const deny = async assignment => { const r = await prepare(f, assignment); assert.equal(r.decision, 'deny', JSON.stringify(assignment)); assert.deepEqual(codes(r), ['invalid_request']); };
-  await deny({role: 'arc_implementer', planRef: omittedPlan, requestId: 'a1', taskId: 'a1'});
-  for (const bad of [[], ['/abs/file'], ['../escape'], ['src/../../x'], [''], 'src/', [1]]) await deny({role: 'arc_implementer', planRef: omittedPlan, requestId: 'a2', taskId: 'a2', allowedPaths: bad});
+  await deny({role: 'arc_implementer', uiSurfaces: ['none'], planRef: omittedPlan, requestId: 'a1', taskId: 'a1'});
+  for (const bad of [[], ['/abs/file'], ['../escape'], ['src/../../x'], [''], 'src/', [1]]) await deny({role: 'arc_implementer', uiSurfaces: ['none'], planRef: omittedPlan, requestId: 'a2', taskId: 'a2', allowedPaths: bad});
   await deny({role: 'arc_planner', requestId: 'a3', taskId: 'a3', allowedPaths: ['src/']});
   await deny({role: 'arc_scouter', requestId: 'a4', taskId: 'a4', allowedPaths: []});
   await deny({role: 'unknown_role', requestId: 'a5', taskId: 'a5'});
-  await deny({role: 'arc_tester', mode: 'task', requestId: '', taskId: 'a6'});
-  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'ok1', taskId: 'ok1'})).decision, 'allow');
-  assert.equal((await prepare(f, {role: 'arc_tester', mode: 'task', requestId: 'ok2', taskId: 'ok2', allowedPaths: ['tests/', 'lib/a.mjs']})).decision, 'allow');
+  await deny({role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', requestId: '', taskId: 'a6'});
+  assert.equal((await prepare(f, {role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', requestId: 'ok1', taskId: 'ok1'})).decision, 'allow');
+  assert.equal((await prepare(f, {role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', requestId: 'ok2', taskId: 'ok2', allowedPaths: ['tests/', 'lib/a.mjs']})).decision, 'allow');
   const bad = await prepareRoleDispatch({context: f.context({hostPlatform: 'claude', executionEnvironment: 'codex-cli'}), assignment: request('arc_planner'), expectedRevision: f.revision, policy: policyWith()});
   assert.equal(bad.decision, 'deny');
   assert.equal(await leaseCount(f), 2);
@@ -1707,7 +1707,7 @@ test('prepare-dispatch reports each invalid value', async t => {
     assert.deepEqual(codes(result), ['invalid_request']);
     assert.deepEqual(invalidOf(result), [expected]);
   }
-  const {code, json} = await runRequest(f, 'prepare-dispatch', {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_implementer', nope: 1});
+  const {code, json} = await runRequest(f, 'prepare-dispatch', {hostPlatform: 'claude', executionEnvironment: 'claude-cli', role: 'arc_implementer', uiSurfaces: ['none'], nope: 1});
   assert.equal(code, 2);
   assert.deepEqual(codes(json), ['invalid_request']);
   assert.deepEqual(invalidOf(json), [
@@ -1986,7 +1986,7 @@ test('Codex profile missing R1 protection holds dispatch before supervisor start
   assert.equal(lease.argsDigest, null);
 });
 
-test('prepare with toolAccess writes v4 normalized', async t => {
+test('prepare with toolAccess writes v5 normalized', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const input = {
@@ -1998,7 +1998,7 @@ test('prepare with toolAccess writes v4 normalized', async t => {
   assert.equal(json.decision, 'allow');
   assert.deepEqual(Object.keys(json.toolAccess), ['conditions']);
   const stored = await readLease(f.claudeHome, json.dispatchId);
-  assert.equal(stored.version, 4);
+  assert.equal(stored.version, 5);
   assert.equal(stored.targetPlatform, 'codex');
   assert.deepEqual(stored.toolAccess, toolAccessRequest({network: 'loopback', envPresets: ['ci', 'polling']}));
 });
@@ -2303,7 +2303,7 @@ test('toolchain default Reviewer gets no default field', async t => {
   assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
 });
 
-test('prepare without toolAccess writes v4 toolAccess null when the default cannot apply', async t => {
+test('prepare without toolAccess writes v5 toolAccess null when the default cannot apply', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   await fs.writeFile(path.join(f.codexHome, 'config.toml'), '[permissions.arc_bridge]\n');
@@ -2312,13 +2312,13 @@ test('prepare without toolAccess writes v4 toolAccess null when the default cann
   assert.deepEqual(result.toolAccessDefault, {applied: false, reason: 'permission_scope_unverified'});
   assert.equal(Object.hasOwn(result, 'toolAccess'), false);
   const stored = await readLease(f.claudeHome, result.dispatchId);
-  assert.equal(stored.version, 4);
+  assert.equal(stored.version, 5);
   assert.equal(stored.toolAccess, null);
   assert.deepEqual(Object.keys(stored), [
     'version', 'targetPlatform', 'dispatchId', 'workflowId', 'taskId', 'requestId', 'role', 'route',
     'hostPlatform', 'executionEnvironment', 'revision', 'profileHash', 'argsDigest', 'state', 'supervisor',
     'child', 'sessionId', 'timeoutMinutes', 'claims', 'reasons', 'allowedPaths', 'resultPath', 'segment',
-    'nativeAgentId', 'createdAt', 'updatedAt', 'toolAccess', 'gate',
+    'nativeAgentId', 'createdAt', 'updatedAt', 'toolAccess', 'gate', 'ui',
   ]);
 });
 
@@ -2527,7 +2527,7 @@ test('parallel prepare-dispatch calls create one lease per duplicate key and sha
   const sameRequest = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: 'arc_planner', requestId: 'par-b', taskId: `T-b-${i}`}, {policy: wide})));
   assert.equal(sameRequest.filter(r => r.decision === 'allow').length, 1);
   assert.equal((await listLeases(f.claudeHome)).length, 2);
-  const bridges = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: i % 2 ? 'arc_tester' : 'arc_scouter', ...(i % 2 ? {mode: 'task'} : {}), requestId: `par-c-${i}`, taskId: `T-c-${i}`}, {policy: wide})));
+  const bridges = await Promise.all(Array.from({length: 6}, (_, i) => prepare(f, {role: i % 2 ? 'arc_tester' : 'arc_scouter', ...(i % 2 ? {uiSurfaces: ['none'], mode: 'task'} : {}), requestId: `par-c-${i}`, taskId: `T-c-${i}`}, {policy: wide})));
   assert.ok(bridges.every(r => r.decision === 'hold' && codes(r).includes('capacity_exhausted')));
   assert.equal((await listLeases(f.claudeHome)).filter(lease => lease.route === 'bridge').length, 0);
 });
@@ -2880,4 +2880,127 @@ test('toolchain default readdir failure keeps the loopback default and skips sug
       assert.equal(Object.hasOwn(result, 'toolAccessSuggestion'), false);
     });
   }
+});
+
+for (const role of ['arc_implementer', 'arc_tester']) {
+  test(`${role} without uiSurfaces is denied`, async t => {
+    const f = await createRoutingFixture(t);
+    await okClis(f);
+    const assignment = request(role);
+    delete assignment.uiSurfaces;
+    const result = await prepare(f, assignment);
+    assert.equal(result.decision, 'deny');
+    assert.deepEqual(codes(result), ['invalid_request']);
+    assert.deepEqual(result.invalidFields, [{field: 'uiSurfaces', problem: 'missing', expected: 'required for arc_implementer and arc_tester'}]);
+    assert.equal(await leaseCount(f), 0);
+  });
+}
+
+test('invalid surfaces and other roles use the documented problems', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  for (const [role, surfaces, problem, expected] of [
+    ...[[], ['web', 'web'], ['none', 'app'], ['desktop'], 'web', null].map(surfaces =>
+      ['arc_tester', surfaces, 'invalid_value', '["none"] or unique values of web, app, terminal']),
+    ['arc_reviewer', ['none'], 'not_allowed', 'arc_implementer or arc_tester only'],
+  ]) {
+    const result = await prepare(f, request(role, {uiSurfaces: surfaces}));
+    assert.equal(result.decision, 'deny');
+    assert.deepEqual(codes(result), ['invalid_request']);
+    assert.deepEqual(result.invalidFields, [{field: 'uiSurfaces', problem, expected}]);
+  }
+  assert.equal(await leaseCount(f), 0);
+});
+
+async function dispatchWithMaterials(t, {bridge = false} = {}) {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: bridge ? 'codex' : 'claude'}});
+  await okClis(f);
+  const references = path.join(f.claudeHome, 'skills/arc/references');
+  for (const skill of ['ui-ux-pro-max', 'agent-browser']) {
+    await fs.cp(new URL(`../../shared/skill/references/${skill}/`, import.meta.url),
+      path.join(references, skill), {recursive: true});
+  }
+  return {f, references};
+}
+
+test('a UI dispatch creates a version 5 lease with sorted surfaces', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  const result = await prepare(f, request('arc_tester', {uiSurfaces: ['app', 'web']}));
+  assert.equal(result.decision, 'allow');
+  const lease = await readLease(f.claudeHome, result.dispatchId);
+  assert.equal(lease.version, 5);
+  assert.deepEqual(lease.ui, {surfaces: ['web', 'app'], evidence: null});
+  assert.deepEqual(result.uiSkills.surfaces, ['web', 'app']);
+});
+
+test('native preparation delivers brief text and completion requires UI evidence', async t => {
+  const {f, references} = await dispatchWithMaterials(t);
+  const {json: result} = await runRequest(f, 'prepare-dispatch', {
+    hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
+    ...request('arc_tester', {uiSurfaces: ['terminal']}),
+  });
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.equal(result.uiSkills.delivery, 'brief');
+  const brief = 'Original brief\n\n' + result.uiSkills.briefText;
+  assert.match(brief, /^Original brief\n\n## ARC UI skills \(required\)\n/);
+  assert.ok(brief.includes(path.join(references, 'ui-ux-pro-max/references/quick-reference.md')));
+  const observation = {context: f.context(), dispatchId: result.dispatchId, policy: policyWith()};
+  assert.equal((await recordRoleObservation({...observation, event: 'started', nativeAgentId: 'ui-tester'})).decision, 'allow');
+  const completion = {...observation, event: 'completed'};
+  const denied = await recordRoleObservation(completion);
+  assert.equal(denied.decision, 'deny');
+  assert.deepEqual(codes(denied), ['invalid_request']);
+  assert.deepEqual(denied.invalidFields, [{field: 'uiEvidence', problem: 'missing', expected: 'required with event completed for a UI dispatch'}]);
+  assert.equal((await readLease(f.claudeHome, result.dispatchId)).state, 'running');
+  const uiEvidence = {version: 1, materials: {'ui-ux-pro-max': {status: 'unavailable', reason: 'environment_blocked', detail: 'Fixture environment'}}};
+  const completed = await recordRoleObservation({...completion, uiEvidence});
+  assert.equal(completed.decision, 'allow');
+  assert.deepEqual(completed.ui, {surfaces: ['terminal'], evidenceRecorded: true});
+  const lease = await readLease(f.claudeHome, result.dispatchId);
+  assert.equal(lease.state, 'completed');
+  assert.deepEqual(lease.ui.evidence, uiEvidence);
+});
+
+test('none returns empty materials and null text even with damaged material', async t => {
+  const {f, references} = await dispatchWithMaterials(t);
+  await fs.writeFile(path.join(references, 'ui-ux-pro-max/provenance.json'), 'damaged');
+  const result = await prepare(f, request('arc_implementer', {uiSurfaces: ['none'], allowedPaths: ['src/views/main.tsx']}));
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.uiSkills, {surfaces: ['none'], delivery: 'none', materials: [], briefText: null,
+    warnings: [{code: 'surface_none_with_ui_paths', detail: 'src/views/main.tsx'}]});
+  assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).ui, {surfaces: ['none'], evidence: null});
+});
+
+test('damaged materials hold with activation_unverified and create no lease', async t => {
+  const {f, references} = await dispatchWithMaterials(t);
+  await fs.writeFile(path.join(references, 'ui-ux-pro-max/scripts/search.py'), 'damaged');
+  const result = await prepare(f, request('arc_tester', {uiSurfaces: ['terminal']}));
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(codes(result), ['activation_unverified']);
+  assert.equal(await leaseCount(f), 0);
+  assert.equal(Object.hasOwn(result, 'uiSkills'), false);
+});
+
+test('bridge runtime delivery allows warnings and a missing program for a web Tester', async t => {
+  const {f} = await dispatchWithMaterials(t, {bridge: true});
+  const result = await prepare(f, request('arc_tester', {uiSurfaces: ['web']}));
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.uiSkills.delivery, 'runtime');
+  assert.equal(result.uiSkills.briefText, null);
+  assert.deepEqual(result.uiSkills.warnings.map(warning => warning.code), ['browser_service_not_requested']);
+  const browser = result.uiSkills.materials.find(material => material.id === 'agent-browser');
+  assert.match(browser.version, /^\d+\.\d+\.\d+/);
+  assert.equal(browser.available, false);
+  assert.equal(browser.unavailableReason, 'program_missing');
+});
+
+test('a Reviewer gets a version 5 lease with ui null and no uiSkills', async t => {
+  const f = await createRoutingFixture(t);
+  await okClis(f);
+  const result = await prepare(f, request('arc_reviewer'));
+  assert.equal(result.decision, 'allow');
+  assert.equal(Object.hasOwn(result, 'uiSkills'), false);
+  const lease = await readLease(f.claudeHome, result.dispatchId);
+  assert.equal(lease.version, 5);
+  assert.equal(lease.ui, null);
 });

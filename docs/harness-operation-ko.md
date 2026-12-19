@@ -152,6 +152,12 @@ ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한�
 
 TUI의 강제 종료 흐름에서는 사용자 확인을 받은 뒤 실행 중인 브리지를 직접 취소하고 항목별 결과를 표시합니다. 저장소 기록을 읽을 수 없는 항목은 ARC 세션에서 `arc_cancel`로 취소한 뒤 다시 시도하세요.
 
+### UI 스킬
+
+ARC는 웹, 앱, 터미널 작업에 필요한 UI 지침을 포함합니다. 압축 패키지의 크기는 약 2.1 MB입니다. 선택적 `agent-browser` 프로그램은 플랫폼에 따라 약 22~26 MB를 추가로 차지합니다. UI 자료를 검색하려면 Python 3이 필요하며, Python 없이도 ARC를 설치할 수 있습니다.
+
+bridge 디스패치로 브라우저를 확인하려면 macOS, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다.
+
 ### 관리 및 관찰 도구
 
 Orchestrator는 MCP 도구 4개를 더 사용해 설치 상태를 읽거나 바꿀 수 있습니다. `arc_system_status`(읽기 전용)는 서버, 런타임 코어, 설치와 플랫폼, observe 대기 한도, `management.lock`을 보고합니다. `arc_watch_events`(읽기 전용)는 작업 디렉터리 범위의 최근 세션 이벤트 스냅샷을 돌려줍니다. `arc_configure_preview`(읽기 전용)는 Configure 변경이 무엇을 하는지 보여 주고 fingerprint를 돌려줍니다. `arc_configure_apply`는 그 변경을 그 자리에서 적용하며, 사용자가 명시적으로 요청했고 preview를 확인한 뒤에만 호출합니다.

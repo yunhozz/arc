@@ -265,7 +265,7 @@ test('L6 default composite excludes role-only Gemini and unions explicit Gemini 
 });
 
 // An operational capability hold or a missing targetPlatform/v2 write must break this test.
-test('L6 operational prepare-dispatch reserves a v2 Gemini-target lease in Claude+Gemini', async t => {
+test('L6 operational prepare-dispatch reserves a v5 Gemini-target lease in Claude+Gemini', async t => {
   const context = await contextFor(t, {operational: true});
   const config = await configFor(context, ['claude', 'gemini'], 'l6-operational');
   config.roles.arc_scouter = {platform: 'gemini', model: 'gemini-3.6-flash', effort: 'default'};
@@ -278,10 +278,10 @@ test('L6 operational prepare-dispatch reserves a v2 Gemini-target lease in Claud
   assert.equal(prepared.route, 'bridge');
   const leasePath = path.join(home(context, 'claude'), 'arc-role-dispatch', `${prepared.dispatchId}.json`);
   const raw = JSON.parse(fs.readFileSync(leasePath, 'utf8'));
-  assert.equal(raw.version, 4);
+  assert.equal(raw.version, 5);
   assert.equal(raw.targetPlatform, 'gemini');
   const lease = await readLease(home(context, 'claude'), prepared.dispatchId);
-  assert.equal(lease.version, 4);
+  assert.equal(lease.version, 5);
   assert.equal(lease.targetPlatform, 'gemini');
   assert.equal(lease.hostPlatform, 'claude');
   assert.equal(lease.role, 'arc_scouter');

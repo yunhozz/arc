@@ -142,7 +142,7 @@ if (process.env.ARC_LIVE_CLI_TESTS !== '1') {
       }
     };
     const prepare = async (host, environment, role, extra = {}) => {
-      const result = await arc('prepare-dispatch', {...ids(host, environment), role, expectedRevision: config.revision, requestId: `${workflow}-${role}-${Math.random().toString(16).slice(2)}`, taskId: 'live-smoke', ...extra});
+      const result = await arc('prepare-dispatch', {...ids(host, environment), role, expectedRevision: config.revision, requestId: `${workflow}-${role}-${Math.random().toString(16).slice(2)}`, taskId: 'live-smoke', ...(role === 'arc_implementer' || role === 'arc_tester' ? {uiSurfaces: ['none']} : {}), ...extra});
       if (result.body?.dispatchId) track(host, environment, result.body.dispatchId);
       return result;
     };
