@@ -7,9 +7,10 @@ import {isDeepStrictEqual} from 'node:util';
 import {runtimeRegistryOf} from './platform-registry.mjs';
 import {displayRoutingRole} from './role-routing-config.mjs';
 import {validateToolAccess} from './tool-access.mjs';
+import {validLeaseUi} from './ui-evidence.mjs';
 import type {PlatformRegistry, RegistryContext} from './platform-registry.mjs';
 
-// Dispatch lease record JSON (version 1-4 keys, tool access, gate); validateLease checks every field before use.
+// Dispatch lease record JSON (version 1-5 keys, tool access, gate, UI); validateLease checks every field before use.
 export type Lease=Record<string,any>;
 // Summary, sidecar record and config role JSON (auto-cancel results, worktree and repository records, routing config roles).
 type Dict=Record<string,any>;
@@ -73,23 +74,26 @@ const leasePath = (codexHome:string, dispatchId:string) => {
 };
 export function validateLease(value:Lease, options?:LeaseOptions) {
   const version = value?.version;
-  const hasToolAccess = version === 3 || version === 4;
+  const hasGate = version === 4 || version === 5;
+  const hasToolAccess = version === 3 || hasGate;
   const keys:string[] = [...KEYS];
   if (version === 2 || hasToolAccess) keys.push('targetPlatform');
   if (hasToolAccess) keys.push('toolAccess');
-  if (version === 4) keys.push('gate');
+  if (hasGate) keys.push('gate');
+  if (version === 5) keys.push('ui');
   if (!hasExactKeys(value, keys)) throw Error('Invalid lease keys');
   const registry = options?.registry ?? runtimeRegistryOf(options);
-  const needsToolAccessValidation = hasToolAccess && !(version === 4 && value.toolAccess === null);
+  const needsToolAccessValidation = hasToolAccess && !(hasGate && value.toolAccess === null);
   const normalized = needsToolAccessValidation ? validateToolAccess(value.role, value.toolAccess) : null;
-  const ok = [1, 2, 3, 4].includes(version) && typeof value.dispatchId === 'string' && ID.test(value.dispatchId) && !value.dispatchId.startsWith('.')
+  const ok = [1, 2, 3, 4, 5].includes(version) && typeof value.dispatchId === 'string' && ID.test(value.dispatchId) && !value.dispatchId.startsWith('.')
     && ['workflowId', 'taskId', 'requestId', 'role', 'executionEnvironment', 'revision', 'createdAt', 'updatedAt'].every(key => text(value[key]))
     && ['native', 'bridge'].includes(value.route) && registry.isPlatformId(value.hostPlatform)
     && (version === 1 || registry.isPlatformId(value.targetPlatform)
       && (value.route === 'native' ? value.targetPlatform === value.hostPlatform : value.targetPlatform !== value.hostPlatform)
       && (!options?.config || Object.values(options.config.roles).some(role => role.platform === value.targetPlatform)))
     && (!needsToolAccessValidation || normalized !== null && isDeepStrictEqual(normalized, value.toolAccess))
-    && (version !== 4 || validLeaseGate(value.role, value.gate))
+    && (!hasGate || validLeaseGate(value.role, value.gate))
+    && (version !== 5 || validLeaseUi(value.role, value.state, value.ui))
     && nullableText(value.profileHash) && nullableText(value.argsDigest) && nullableText(value.sessionId) && nullableText(value.resultPath) && nullableText(value.nativeAgentId)
     && [...NON_TERMINAL_STATES, ...TERMINAL_STATES].includes(value.state) && process_(value.supervisor) && process_(value.child)
     && Number.isInteger(value.timeoutMinutes) && value.timeoutMinutes > 0 && Number.isInteger(value.segment) && value.segment >= 0

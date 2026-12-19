@@ -574,6 +574,19 @@
       ],
       "standalone": "ok"
     },
+    "ui-evidence.mjs": {
+      "exports": [
+        "isUiRole",
+        "normalizeUiSurfaces",
+        "parseUiEvidenceBlock",
+        "requiredUiMaterials",
+        "uiEvidenceProblems",
+        "uiSurfaceProblems",
+        "uiSurfacesOf",
+        "validLeaseUi"
+      ],
+      "standalone": "ok"
+    },
     "verification.mjs": {
       "exports": [
         "affectedClosure",

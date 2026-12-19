@@ -7,9 +7,9 @@ import {RUNTIME_MODULE_PATHS} from '../../lib/installer/runtime-assets.mjs';
 const names = RUNTIME_MODULE_PATHS.map(name => name.slice('lib/runtime/'.length));
 const urlOf = name => new URL(`../../lib/runtime/${name}`, import.meta.url).href;
 
-test('runtime export fixture covers the 39 installed modules', () => {
+test('runtime export fixture covers the 40 installed modules', () => {
   assert.equal(fixture.version, 1);
-  assert.equal(names.length, 39);
+  assert.equal(names.length, 40);
   assert.deepEqual(Object.keys(fixture.modules).sort(), [...names].sort());
 });
 
