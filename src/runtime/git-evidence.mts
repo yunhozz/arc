@@ -87,9 +87,9 @@ export async function readGitEvidence({target,documents=[],gitRunner=defaultRunn
  };
  const observedTarget=await observeTarget();
  const index=await run(['ls-files','--stage','-z']);
- const stagedPaths=paths(await run(['diff','--cached','--name-only','-z','--']));
+ const stagedPaths=paths(await run(['diff','--cached','--no-renames','--name-only','-z','--']));
  const diff=await run(['diff','--cached','--binary','--no-ext-diff','--no-textconv','--']);
- const workingPaths=paths(await run(['diff','--name-only','-z','--no-ext-diff','--no-textconv','--']));
+ const workingPaths=paths(await run(['diff','--no-renames','--name-only','-z','--no-ext-diff','--no-textconv','--']));
  const untrackedPaths=paths(await run(['ls-files','--others','--exclude-standard','-z']));
  const observedDocuments:Dict[]=[];let docsCommit;
  if(documents.length){
@@ -229,7 +229,7 @@ export async function readPlanDocumentEvidence(options?:PlanOptions){
   if(entry.path!==treePath)throw Error('Unexpected plan document tree path');
   if(!['100644','100755'].includes(entry.mode)||entry.type!=='blob')return 'not_committed';
 
-  const staged=text(await run(['diff','--cached','--name-only','-z','--',file]));
+  const staged=text(await run(['diff','--cached','--no-renames','--name-only','-z','--',file]));
   if(staged){
    if(!staged.endsWith('\0')||staged.slice(0,-1).split('\0').some(name=>name!==treePath&&!name.startsWith(treePath+'/')))throw Error('Invalid staged plan document paths');
    return 'staged';
