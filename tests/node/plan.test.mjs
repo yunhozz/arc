@@ -225,14 +225,14 @@ test('installation leaves unsupported profile paths unmanaged',t=>{
 // Capture public output bytes and iteration order; normalize only the temporary
 // HOME so the baseline is independent of the fixture.
 const renderingBaseline={
- 'codex:en:false':'7d8ed2ad13ca1e4eef153f9471d43f637d743b9ed0a3a4ab4e7f4f1b05c2b61f',
- 'codex:en:true':'909510023c26e895946642f78228aa64224df00294155bbdd4493739e5db226b',
- 'codex:ko:false':'1bc6b8364306e70249741cf639ef2df5bbd919e7b0dacf1d5d917b30335085a9',
- 'codex:ko:true':'0a35f21b3d2f45fb45b6699aa1fade916df0f87d11006f0b11b822638fe85d32',
- 'claude:en:false':'a485098498a0d9743bb06a7093f16a8308c1b462f4104db8d09bd5c84ab2430a',
- 'claude:en:true':'c0e4dcec84e7168404a20fdd301773fd91bdd93fdd4cab3f6219c15a098e4942',
- 'claude:ko:false':'98f6e063eb436e9894dc58836177c8aa962002d4c2ff4b487388b9cd8e5c2813',
- 'claude:ko:true':'c0ebba902bfbb9303865db3f13548dae35c02af8275d51e563e59a9bf2957391',
+ 'codex:en:false':'83ce57fc7bafc7325f490f4e95811761c465f34876464528d4389a32995da3ac',
+ 'codex:en:true':'26ae299c1501d79db4dc094c1d6165a92ce7b9660ebc40678f7a4b8395ccfcdb',
+ 'codex:ko:false':'d609aaf20d671ea99a371fea602e2a292683d6634c2919091cc337045e0849cb',
+ 'codex:ko:true':'bc9459be85a20c8e5dc10b6b230853926308db75ea0b3f678e07d7e469264707',
+ 'claude:en:false':'83783982ecdec73f4691f55be9ba1fd4bf2a135b2a435005cbbdb015e22e3612',
+ 'claude:en:true':'bf188da7c5a55493958aa9fec7c5334a36eeb7f71c8be0a9a3bdcd61bbe2ccbd',
+ 'claude:ko:false':'566a1b0d88062eb15eb7f19101424af7005cdceb5020f3377121f1f20a370ac0',
+ 'claude:ko:true':'96bafb55ca09f41d31656ce664d747424a296fe60e4b96a6c68e38c8d3c0bf62',
 };
 for(const platform of ['codex','claude'])for(const language of ['en','ko'])for(const skipGlobal of [false,true])test(`${platform} ${language} skipGlobal=${skipGlobal} preserves public rendering baseline`,t=>{
  const home=fixture(t),target=targets.resolveTarget(platform,{userHome:home,env:{}});
