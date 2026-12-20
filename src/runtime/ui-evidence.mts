@@ -50,6 +50,17 @@ export function normalizeUiSurfaces(value: unknown): UiSurface[] | null {
   }
 }
 
+export function testerWithoutUi(role: unknown, input: object): boolean {
+  if (role !== 'arc_tester') return false;
+  try {
+    const {mode} = input as EvidenceObject;
+    if (mode === 'task' || mode === 'baseline') return !Object.hasOwn(input, 'finalScope');
+    return mode === 'final' && (input as EvidenceObject).finalScope === 'shard';
+  } catch {
+    return false;
+  }
+}
+
 export function uiSurfaceProblems(role: unknown, input: object): UiProblem[] {
   try {
     const present = Object.hasOwn(input, 'uiSurfaces');
@@ -57,7 +68,13 @@ export function uiSurfaceProblems(role: unknown, input: object): UiProblem[] {
       return present ? [{field: 'uiSurfaces', problem: 'not_allowed', expected: 'arc_implementer or arc_tester only'}] : [];
     }
     if (!present) return [{field: 'uiSurfaces', problem: 'missing', expected: 'required for arc_implementer and arc_tester'}];
-    if (normalizeUiSurfaces((input as EvidenceObject).uiSurfaces)) return [];
+    const surfaces = normalizeUiSurfaces((input as EvidenceObject).uiSurfaces);
+    if (surfaces) {
+      if (surfaces[0] !== 'none' && testerWithoutUi(role, input)) {
+        return [{field: 'uiSurfaces', problem: 'invalid_value', expected: '["none"] unless mode is final with finalScope initial or recheck'}];
+      }
+      return [];
+    }
   } catch {
     // Unreadable input has no valid surface declaration.
   }

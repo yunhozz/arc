@@ -2231,7 +2231,7 @@ const t7Evidence = {version: 1, materials: {'ui-ux-pro-max': {
 const t7Block = evidence => 'Final report\n<!-- arc-ui-evidence:start -->\n```json\n' +
   JSON.stringify(evidence) + '\n```\n<!-- arc-ui-evidence:end -->\n';
 
-async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evidence), version = 5, exitCode, role = 'arc_implementer'} = {}) {
+async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evidence), version = 5, exitCode, role = 'arc_implementer', testerMode = 'final'} = {}) {
   const f = await setup(t, {roles: {[role]: 'codex'}});
   const material = path.join(f.claudeHome, 'skills/arc/references/ui-ux-pro-max');
   const files = {};
@@ -2259,6 +2259,7 @@ async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evid
   }));
   const prepared = await prepare(f, role, {extra: {
     ...(version === 5 ? {uiSurfaces: surfaces} : {}),
+    ...(role === 'arc_tester' && testerMode === 'final' ? {mode: 'final', finalScope: 'initial'} : {}),
     toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []},
   }});
   const {dispatchId} = prepared;
@@ -2577,4 +2578,14 @@ test('resuming a version 4 bridge skips UI delivery and evidence checks', async 
   assert.equal(Object.hasOwn(record, 'uiSkills'), false);
   assert.equal(Object.hasOwn(record, 'uiEvidence'), false);
   assert.equal(await fs.readFile(path.join(b.directory, 'segments/1/brief.md'), 'utf8'), 'original resume');
+});
+
+test('a bridge task tester with none receives only the original brief and completes without an evidence block', async t => {
+  const b = await uiBridge(t, {role: 'arc_tester', testerMode: 'task', surfaces: ['none'], outputFile: 'Final report'});
+  assert.equal((await b.start()).decision, 'allow');
+  assert.equal(await fs.readFile(path.join(b.directory, 'brief.md'), 'utf8'), 'original brief');
+  await b.supervise();
+  const record = await recordOf(b.f, b.dispatchId);
+  assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+  assert.equal(Object.hasOwn(record, 'uiEvidence'), false);
 });

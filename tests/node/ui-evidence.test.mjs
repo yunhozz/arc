@@ -5,6 +5,8 @@ import {
   parseUiEvidenceBlock, validLeaseUi, uiSurfacesOf,
 } from '../../lib/runtime/ui-evidence.mjs';
 
+const {testerWithoutUi} = await import('../../lib/runtime/ui-evidence.mjs');
+
 const implementer = 'arc_implementer';
 const tester = 'arc_tester';
 const ux = 'ui-ux-pro-max';
@@ -309,5 +311,44 @@ test('lease UI is exact and only version 5 exposes declared UI surfaces', () => 
   }
   for (const value of [{...data, extra: true}, {surfaces: ['web']}, {...data, surfaces: ['app', 'web']}]) {
     assert.equal(validLeaseUi(tester, 'running', value), false);
+  }
+});
+
+const screenlessModes = [{mode: 'task'}, {mode: 'baseline'}, {mode: 'final', finalScope: 'shard'}];
+const invalidModes = [
+  {}, {mode: 'x'}, {mode: 'final'}, {mode: 'final', finalScope: 'x'},
+  {mode: 'task', finalScope: 'initial'}, {mode: 'baseline', finalScope: 'shard'},
+  {mode: 'task', finalScope: undefined},
+];
+
+test('testerWithoutUi is true only for task, baseline and final shard testers', () => {
+  for (const input of screenlessModes) assert.equal(testerWithoutUi(tester, input), true);
+  for (const input of [...invalidModes, {mode: 'final', finalScope: 'initial'}, {mode: 'final', finalScope: 'recheck'},
+    {get mode() { throw new Error('unreadable'); }}]) {
+    assert.equal(testerWithoutUi(tester, input), false);
+  }
+  assert.equal(testerWithoutUi(implementer, {mode: 'task'}), false);
+});
+
+test('uiSurfaceProblems denies UI surfaces for testers that do not inspect screens', () => {
+  for (const input of screenlessModes) {
+    for (const surface of ['web', 'app', 'terminal']) {
+      assert.deepEqual(uiSurfaceProblems(tester, {...input, uiSurfaces: [surface]}), [
+        {field: 'uiSurfaces', problem: 'invalid_value', expected: '["none"] unless mode is final with finalScope initial or recheck'},
+      ]);
+    }
+    assert.deepEqual(uiSurfaceProblems(tester, {...input, uiSurfaces: ['none']}), []);
+  }
+});
+
+test('uiSurfaceProblems keeps the format row first', () => {
+  assert.deepEqual(uiSurfaceProblems(tester, {mode: 'task', uiSurfaces: ['web', 'web']}), [
+    {field: 'uiSurfaces', problem: 'invalid_value', expected: '["none"] or unique values of web, app, terminal'},
+  ]);
+});
+
+test('uiSurfaceProblems adds no extra row when mode or finalScope is missing or invalid', () => {
+  for (const input of invalidModes) {
+    assert.deepEqual(uiSurfaceProblems(tester, {...input, uiSurfaces: ['web']}), []);
   }
 });

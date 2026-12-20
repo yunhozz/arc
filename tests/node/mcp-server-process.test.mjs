@@ -178,7 +178,7 @@ test('real MCP server process answers over HTTP in an isolated HOME', async t =>
     for (const name of ['ui-ux-pro-max', 'agent-browser']) {
       fs.cpSync(path.join(packageRoot, 'shared', 'skill', 'references', name), path.join(references, name), {recursive: true});
     }
-    const input = {hostPlatform: 'claude', role: 'arc_tester', uiSurfaces: ['web']};
+    const input = {hostPlatform: 'claude', role: 'arc_tester', mode: 'final', finalScope: 'initial', uiSurfaces: ['web']};
     const call = async input => {
       const response = await request(port, 'tools/call', {name: 'arc_ui_skills', arguments: {platform: 'claude', cwd: userHome, input}});
       assert.equal(response.result?.isError, false, JSON.stringify(response));

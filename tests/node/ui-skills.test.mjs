@@ -165,7 +165,7 @@ const validEvidence = {version: 1, materials: {
   [ux]: {status: 'used', checks: [{item: 'Focus', verdict: 'proven', evidence: 'focus.png'}]},
   [browser]: {status: 'unavailable', reason: 'program_missing', detail: 'No binary'},
 }};
-const standaloneInput = {hostPlatform: 'codex', role: tester, uiSurfaces: ['web']};
+const standaloneInput = {hostPlatform: 'codex', role: tester, mode: 'final', finalScope: 'initial', uiSurfaces: ['web']};
 
 function snapshotTree(root) {
   return fs.readdirSync(root, {recursive: true}).sort().map(name => {
@@ -309,4 +309,55 @@ test('bridge cleanup uses the original identity for current and leftover materia
   fs.renameSync(copy.directory + '-old', copy.directory);
   assert.equal(await removeLeftoverUiSkills(f.home), true);
   assert.equal(fs.existsSync(copy.directory), false);
+});
+
+test('standalone arc_ui_skills validates tester mode and finalScope', t => {
+  const f = fixture(t);
+  const base = {hostPlatform: 'codex', role: tester, uiSurfaces: ['web']};
+  for (const [extra, field, problem, expected] of [
+    [{}, 'mode', 'missing', 'task, final, baseline'],
+    [{mode: 'x'}, 'mode', 'invalid_value', 'task, final, baseline'],
+    [{role: implementer, mode: 'task'}, 'mode', 'not_allowed', 'arc_tester only'],
+    [{mode: 'final'}, 'finalScope', 'missing', 'initial, shard, recheck'],
+    [{mode: 'final', finalScope: 'x'}, 'finalScope', 'invalid_value', 'initial, shard, recheck'],
+    [{mode: 'task', finalScope: 'initial', uiSurfaces: ['none']}, 'finalScope', 'not_allowed', 'arc_tester mode final only'],
+    [{mode: 'task', finalScope: 'initial'}, 'finalScope', 'not_allowed', 'arc_tester mode final only'],
+    [{mode: 'task', uiSurfaces: ['none'], uiEvidence: validEvidence}, 'uiEvidence', 'not_allowed', 'UI surfaces only'],
+    [{mode: 'baseline'}, 'uiSurfaces', 'invalid_value', '["none"] unless mode is final with finalScope initial or recheck'],
+  ]) {
+    const {result} = standaloneCall(f, {...base, ...extra}, false);
+    assert.equal(result.decision, 'deny');
+    assert.equal(result.reasons[0].code, 'invalid_request');
+    assert.deepEqual(result.invalidFields, [{field, problem, expected}]);
+  }
+});
+
+test('standalone task tester with none prepares nothing', t => {
+  const f = fixture(t);
+  const {finalScope, ...input} = standaloneInput;
+  const {result} = standaloneCall(f, {...input, mode: 'task', uiSurfaces: ['none']}, false);
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.phase, 'prepare');
+  assert.deepEqual(result.uiSkills, {surfaces: ['none'], delivery: 'none', briefText: null, materials: [], warnings: []});
+});
+
+test('standalone final initial tester passes prepare and check', t => {
+  const f = fixture(t);
+  const {result: prepared} = standaloneCall(f, standaloneInput, false);
+  assert.equal(prepared.decision, 'allow');
+  assert.equal(prepared.phase, 'prepare');
+  assert.equal(prepared.uiSkills.delivery, 'brief');
+  const {result: checked} = standaloneCall(f, {...standaloneInput, uiEvidence: validEvidence}, false);
+  assert.deepEqual([checked.decision, checked.phase], ['allow', 'check']);
+});
+
+test('standalone shard tester with UI paths gets no warning and standalone has no surface warning', t => {
+  const f = fixture(t);
+  const input = {...standaloneInput, uiSurfaces: ['none'], allowedPaths: ['src/app.tsx']};
+  const {result: shard} = standaloneCall(f, {...input, finalScope: 'shard'}, false);
+  assert.equal(shard.decision, 'allow');
+  assert.deepEqual(shard.uiSkills.warnings, []);
+  const {result: initial} = standaloneCall(f, input, false);
+  assert.equal(initial.decision, 'allow');
+  assert.deepEqual(initial.uiSkills.warnings, [{code: 'surface_none_with_ui_paths', detail: 'src/app.tsx'}]);
 });

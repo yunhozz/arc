@@ -110,7 +110,7 @@ export const TOOLS = Object.freeze([
   defineTool('cancel'),
   defineTool('cleanup-dispatches', {workflow: 'optional', input: 'optional'}),
   defineTool('start-host-service'),
-  defineTool('ui-skills', {workflow: null, description: 'Prepare UI skill materials for an Implementer or Tester, or check the returned UI evidence. Read-only.'}),
+  defineTool('ui-skills', {workflow: null, description: 'Prepare UI skill materials for an Implementer or final-mode Tester, or check the returned UI evidence. Read-only.'}),
   defineTool('handoff-record write', {workflow: null, slug: 'required'}),
   defineTool('handoff-record save-revision', {workflow: null, slug: 'required'}),
 ]);
@@ -209,7 +209,7 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
     planRef: {type: 'object', description: 'Required for arc_implementer only.'},
     mode: {enum: ['task', 'final', 'baseline'], description: 'Required for arc_tester only.'},
     finalScope: {enum: ['initial', 'shard', 'recheck'], description: 'Required for arc_tester with mode final only.'},
-    uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, description: 'Required for arc_implementer and arc_tester only. Use ["none"] for work without UI.'},
+    uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, description: 'Required for arc_implementer and arc_tester only. Use ["none"] for work without UI. arc_tester accepts other values only with mode final and finalScope initial or recheck.'},
   }),
   arc_run_dispatch: inputGuide({...ROUTE, dispatchId: DISPATCH_ID, brief: {type: 'string'}}),
   arc_observe: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}, {
@@ -231,6 +231,8 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
   }, {
     allowedPaths: {type: 'array', items: {type: 'string'}},
     uiEvidence: {type: ['object', 'null']},
+    mode: {enum: ['task', 'final', 'baseline']},
+    finalScope: {enum: ['initial', 'shard', 'recheck']},
   }),
   arc_handoff_record_write: inputGuide({content: TEXT}, {}, {open: true}),
   arc_handoff_record_save_revision: inputGuide({sourcePath: {type: 'string'}, contentHash: {type: 'string'}, name: {type: 'string'}}),

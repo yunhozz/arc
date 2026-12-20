@@ -16,7 +16,7 @@ import {defaultEnvPresetCandidates, defaultToolAccess, effectiveGrants, markerPr
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
 import {planningDocumentKinds} from './schema.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
-import {isUiRole, normalizeUiSurfaces, uiEvidenceProblems, uiSurfaceProblems} from './ui-evidence.mjs';
+import {isUiRole, normalizeUiSurfaces, testerWithoutUi, uiEvidenceProblems, uiSurfaceProblems, uiSurfacesOf} from './ui-evidence.mjs';
 import {loadUiSkills, uiSkillsResult} from './ui-skills.mjs';
 import type {PlatformRegistry,RegistryContext} from './platform-registry.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
@@ -222,6 +222,25 @@ export function compactInvalidFields(problems:InvalidField[]){
  return invalidFields.length?{invalidFields}:{};
 }
 
+function testerModeProblems(role:unknown,input:Dict):InvalidField[]{
+ const problems:InvalidField[]=[];
+ const add=(field:string,problem:string,expected:string)=>problems.push({field,problem,expected});
+ const hasMode=Object.hasOwn(input,'mode'),modes=['task','final','baseline'];
+ if(role==='arc_tester'){
+  if(!hasMode)add('mode','missing',modes.join(', '));
+  else if(!modes.includes(input.mode))add('mode','invalid_value',modes.join(', '));
+ }else if(hasMode)add('mode','not_allowed','arc_tester only');
+
+ const hasFinalScope=Object.hasOwn(input,'finalScope');
+ if(role==='arc_tester'&&hasMode&&input.mode==='final'){
+  if(!hasFinalScope)add('finalScope','missing',FINAL_SCOPES.join(', '));
+  else if(!FINAL_SCOPES.includes(input.finalScope))add('finalScope','invalid_value',FINAL_SCOPES.join(', '));
+ }else if(hasFinalScope&&(role!=='arc_tester'||(hasMode&&modes.includes(input.mode)))){
+  add('finalScope','not_allowed','arc_tester mode final only');
+ }
+ return problems;
+}
+
 export function assignmentProblems({context,assignment,expectedRevision,planRef=assignment?.role==='arc_implementer'?normalizePlanRef(assignment.planRef):null}:{context:RoutingContext;assignment:Dict|null|undefined;expectedRevision:unknown;planRef?:ReturnType<typeof normalizePlanRef>}){
  const problems:InvalidField[]=[];
  const add=(field:string,problem:string,expected:string)=>problems.push({field,problem,expected});
@@ -257,19 +276,7 @@ export function assignmentProblems({context,assignment,expectedRevision,planRef=
   }
  }else if(Object.hasOwn(assignment!,'planRef'))add('planRef','not_allowed','arc_implementer only');
 
- const hasMode=Object.hasOwn(assignment!,'mode'),modes=['task','final','baseline'];
- if(role==='arc_tester'){
-  if(!hasMode)add('mode','missing',modes.join(', '));
-  else if(!modes.includes(assignment!.mode))add('mode','invalid_value',modes.join(', '));
- }else if(hasMode)add('mode','not_allowed','arc_tester only');
-
- const hasFinalScope=Object.hasOwn(assignment!,'finalScope');
- if(role==='arc_tester'&&hasMode&&assignment!.mode==='final'){
-  if(!hasFinalScope)add('finalScope','missing',FINAL_SCOPES.join(', '));
-  else if(!FINAL_SCOPES.includes(assignment!.finalScope))add('finalScope','invalid_value',FINAL_SCOPES.join(', '));
- }else if(hasFinalScope&&(role!=='arc_tester'||(hasMode&&modes.includes(assignment!.mode)))){
-  add('finalScope','not_allowed','arc_tester mode final only');
- }
+ problems.push(...testerModeProblems(role,assignment!));
 
  const paths=assignment!.allowedPaths,pathRule='list of worktree-relative paths';
  if(role==='arc_implementer'){
@@ -756,7 +763,19 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    }
    const appliedAccess=(toolAccess??granted)??null;
    if(uiRole&&surfaces){
-    uiSkills=uiSkillsResult({loaded,role:uiRole,surfaces,delivery:route,allowedPaths:assignment.allowedPaths??[],services:appliedAccess?.services??[]});
+    uiSkills=uiSkillsResult({loaded,role:uiRole,surfaces,delivery:route,allowedPaths:testerWithoutUi(role,assignment)?[]:assignment.allowedPaths??[],services:appliedAccess?.services??[]});
+    if(role==='arc_tester'&&assignment.mode==='final'&&assignment.finalScope==='initial'&&surfaces[0]==='none'){
+     const union=new Set<string>();
+     for(const lease of workflowLeases){
+      if(lease.role==='arc_implementer'){
+       for(const surface of uiSurfacesOf(lease)??[])union.add(surface);
+      }
+     }
+     if(union.size){
+      const detail=['web','app','terminal'].filter(surface=>union.has(surface)).join(', ');
+      uiSkills.warnings.push({code:'final_tester_surface_none_after_ui_work',detail});
+     }
+    }
    }
    if(repository!==null)await writeRepositoryRecord(anchorHome,dispatchId,{repository});
    let lease;
@@ -802,7 +821,7 @@ export function invalidRoutingRequest(context:RoutingContext,invalidFields:Inval
 
 export async function uiSkillsRequest({context,input}:{context:RoutingContext;input:Dict}):Promise<Dict>{
  const required=['hostPlatform','role','uiSurfaces'];
- const optional=['allowedPaths','uiEvidence'];
+ const optional=['allowedPaths','uiEvidence','mode','finalScope'];
  const fields:InvalidField[]=[];
  const role=input.role,host=hostOf(context);
  const hasEvidence=Object.hasOwn(input,'uiEvidence');
@@ -817,6 +836,7 @@ export async function uiSkillsRequest({context,input}:{context:RoutingContext;in
  }
  if(Object.hasOwn(input,'hostPlatform')&&!host)fields.push({field:'hostPlatform',problem:'invalid_value',expected:'registered host platform ID'});
  if(Object.hasOwn(input,'role')&&!isUiRole(role))fields.push({field:'role',problem:'invalid_value',expected:'arc_implementer or arc_tester'});
+ fields.push(...testerModeProblems(role,input));
  if(Object.hasOwn(input,'uiSurfaces'))fields.push(...uiSurfaceProblems(role,input));
  const paths=input.allowedPaths;
  if(Object.hasOwn(input,'allowedPaths')&&(!Array.isArray(paths)||!paths.every(validRelativePath)||(role==='arc_implementer'&&!paths.length))){
@@ -836,7 +856,7 @@ export async function uiSkillsRequest({context,input}:{context:RoutingContext;in
  try{
   const hostHome=resolveConfigHome(host,context);
   const loaded=await loadUiSkills({hostHome,userHome:context.userHome!,role,surfaces});
-  const uiSkills=uiSkillsResult({loaded,role,surfaces,delivery:'standalone',allowedPaths:paths??[],services:[]});
+  const uiSkills=uiSkillsResult({loaded,role,surfaces,delivery:'standalone',allowedPaths:testerWithoutUi(role,input)?[]:paths??[],services:[]});
   return {decision:'allow',phase:'prepare',uiSkills};
  }catch{
   return {decision:'hold',phase:'prepare',reasons:[reason('activation_unverified')]};

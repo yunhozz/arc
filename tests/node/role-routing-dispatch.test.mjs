@@ -2925,7 +2925,7 @@ async function dispatchWithMaterials(t, {bridge = false} = {}) {
 
 test('a UI dispatch creates a version 5 lease with sorted surfaces', async t => {
   const {f} = await dispatchWithMaterials(t);
-  const result = await prepare(f, request('arc_tester', {uiSurfaces: ['app', 'web']}));
+  const result = await prepare(f, finalTester('initial', {uiSurfaces: ['app', 'web']}));
   assert.equal(result.decision, 'allow');
   const lease = await readLease(f.claudeHome, result.dispatchId);
   assert.equal(lease.version, 5);
@@ -2933,41 +2933,43 @@ test('a UI dispatch creates a version 5 lease with sorted surfaces', async t => 
   assert.deepEqual(result.uiSkills.surfaces, ['web', 'app']);
 });
 
-test('native preparation delivers brief text and completion requires UI evidence', async t => {
-  const {f, references} = await dispatchWithMaterials(t);
-  const {json: result} = await runRequest(f, 'prepare-dispatch', {
-    hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
-    ...request('arc_tester', {uiSurfaces: ['terminal']}),
+for (const scope of ['initial', 'recheck']) {
+  test(`final ${scope} testers with UI surfaces receive materials and need evidence`, async t => {
+    const {f, references} = await dispatchWithMaterials(t);
+    const {json: result} = await runRequest(f, 'prepare-dispatch', {
+      hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
+      ...finalTester(scope, {uiSurfaces: ['terminal']}),
+    });
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+    assert.equal(result.uiSkills.delivery, 'brief');
+    const brief = 'Original brief\n\n' + result.uiSkills.briefText;
+    assert.match(brief, /^Original brief\n\n## ARC UI skills \(required\)\n/);
+    assert.ok(brief.includes(path.join(references, 'ui-ux-pro-max/references/quick-reference.md')));
+    const observation = {context: f.context(), dispatchId: result.dispatchId, policy: policyWith()};
+    assert.equal((await recordRoleObservation({...observation, event: 'started', nativeAgentId: 'ui-tester'})).decision, 'allow');
+    const completion = {...observation, event: 'completed'};
+    const denied = await recordRoleObservation(completion);
+    assert.equal(denied.decision, 'deny');
+    assert.deepEqual(codes(denied), ['invalid_request']);
+    assert.deepEqual(denied.invalidFields, [{field: 'uiEvidence', problem: 'missing', expected: 'required with event completed for a UI dispatch'}]);
+    assert.equal((await readLease(f.claudeHome, result.dispatchId)).state, 'running');
+    const example = {version: 1, materials: {'ui-ux-pro-max': {status: 'used', checks: [
+      {evidence: 'evidence/focus.png', verdict: 'proven', item: 'Visible keyboard focus'},
+    ]}}};
+    const rejected = await recordRoleObservation({...completion, uiEvidence: example});
+    assert.equal(rejected.decision, 'deny');
+    assert.deepEqual(rejected.invalidFields?.map(({field, problem}) => [field, problem]),
+      [['uiEvidence.materials.ui-ux-pro-max.checks[0]', 'invalid_value']]);
+    assert.equal((await readLease(f.claudeHome, result.dispatchId)).state, 'running');
+    const uiEvidence = {version: 1, materials: {'ui-ux-pro-max': {status: 'unavailable', reason: 'environment_blocked', detail: 'Fixture environment'}}};
+    const completed = await recordRoleObservation({...completion, uiEvidence});
+    assert.equal(completed.decision, 'allow');
+    assert.deepEqual(completed.ui, {surfaces: ['terminal'], evidenceRecorded: true});
+    const lease = await readLease(f.claudeHome, result.dispatchId);
+    assert.equal(lease.state, 'completed');
+    assert.deepEqual(lease.ui.evidence, uiEvidence);
   });
-  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
-  assert.equal(result.uiSkills.delivery, 'brief');
-  const brief = 'Original brief\n\n' + result.uiSkills.briefText;
-  assert.match(brief, /^Original brief\n\n## ARC UI skills \(required\)\n/);
-  assert.ok(brief.includes(path.join(references, 'ui-ux-pro-max/references/quick-reference.md')));
-  const observation = {context: f.context(), dispatchId: result.dispatchId, policy: policyWith()};
-  assert.equal((await recordRoleObservation({...observation, event: 'started', nativeAgentId: 'ui-tester'})).decision, 'allow');
-  const completion = {...observation, event: 'completed'};
-  const denied = await recordRoleObservation(completion);
-  assert.equal(denied.decision, 'deny');
-  assert.deepEqual(codes(denied), ['invalid_request']);
-  assert.deepEqual(denied.invalidFields, [{field: 'uiEvidence', problem: 'missing', expected: 'required with event completed for a UI dispatch'}]);
-  assert.equal((await readLease(f.claudeHome, result.dispatchId)).state, 'running');
-  const example = {version: 1, materials: {'ui-ux-pro-max': {status: 'used', checks: [
-    {evidence: 'evidence/focus.png', verdict: 'proven', item: 'Visible keyboard focus'},
-  ]}}};
-  const rejected = await recordRoleObservation({...completion, uiEvidence: example});
-  assert.equal(rejected.decision, 'deny');
-  assert.deepEqual(rejected.invalidFields?.map(({field, problem}) => [field, problem]),
-    [['uiEvidence.materials.ui-ux-pro-max.checks[0]', 'invalid_value']]);
-  assert.equal((await readLease(f.claudeHome, result.dispatchId)).state, 'running');
-  const uiEvidence = {version: 1, materials: {'ui-ux-pro-max': {status: 'unavailable', reason: 'environment_blocked', detail: 'Fixture environment'}}};
-  const completed = await recordRoleObservation({...completion, uiEvidence});
-  assert.equal(completed.decision, 'allow');
-  assert.deepEqual(completed.ui, {surfaces: ['terminal'], evidenceRecorded: true});
-  const lease = await readLease(f.claudeHome, result.dispatchId);
-  assert.equal(lease.state, 'completed');
-  assert.deepEqual(lease.ui.evidence, uiEvidence);
-});
+}
 
 test('none returns empty materials and null text even with damaged material', async t => {
   const {f, references} = await dispatchWithMaterials(t);
@@ -2982,7 +2984,7 @@ test('none returns empty materials and null text even with damaged material', as
 test('damaged materials hold with activation_unverified and create no lease', async t => {
   const {f, references} = await dispatchWithMaterials(t);
   await fs.writeFile(path.join(references, 'ui-ux-pro-max/scripts/search.py'), 'damaged');
-  const result = await prepare(f, request('arc_tester', {uiSurfaces: ['terminal']}));
+  const result = await prepare(f, finalTester('initial', {uiSurfaces: ['terminal']}));
   assert.equal(result.decision, 'hold');
   assert.deepEqual(codes(result), ['activation_unverified']);
   assert.equal(await leaseCount(f), 0);
@@ -2991,7 +2993,7 @@ test('damaged materials hold with activation_unverified and create no lease', as
 
 test('bridge runtime delivery allows warnings and a missing program for a web Tester', async t => {
   const {f} = await dispatchWithMaterials(t, {bridge: true});
-  const result = await prepare(f, request('arc_tester', {uiSurfaces: ['web']}));
+  const result = await prepare(f, finalTester('initial', {uiSurfaces: ['web']}));
   assert.equal(result.decision, 'allow');
   assert.equal(result.uiSkills.delivery, 'runtime');
   assert.equal(result.uiSkills.briefText, null);
@@ -3011,4 +3013,110 @@ test('a Reviewer gets a version 5 lease with ui null and no uiSkills', async t =
   const lease = await readLease(f.claudeHome, result.dispatchId);
   assert.equal(lease.version, 5);
   assert.equal(lease.ui, null);
+});
+
+const screenlessTesterModes = [{mode: 'task'}, {mode: 'baseline'}, {mode: 'final', finalScope: 'shard'}];
+
+test('task, baseline and final shard testers with UI surfaces are denied without a lease', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  for (const mode of screenlessTesterModes) {
+    for (const surface of ['web', 'app', 'terminal']) {
+      const result = await prepare(f, request('arc_tester', {...mode, uiSurfaces: [surface]}));
+      assert.equal(result.decision, 'deny');
+      assert.deepEqual(codes(result), ['invalid_request']);
+      assert.deepEqual(result.invalidFields, [
+        {field: 'uiSurfaces', problem: 'invalid_value', expected: '["none"] unless mode is final with finalScope initial or recheck'},
+      ]);
+      assert.equal(await leaseCount(f), 0);
+    }
+  }
+});
+
+test('a task tester with none gets no UI text and a none lease', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  for (const mode of [...screenlessTesterModes, {mode: 'final', finalScope: 'initial'}, {mode: 'final', finalScope: 'recheck'}]) {
+    const result = await prepare(f, request('arc_tester', mode));
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+    assert.deepEqual(result.uiSkills, {surfaces: ['none'], delivery: 'none', briefText: null, materials: [], warnings: []});
+    assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).ui, {surfaces: ['none'], evidence: null});
+    await cancel(f, result.dispatchId);
+  }
+});
+
+test('a native task tester with none completes without uiEvidence', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  const result = await prepare(f, request('arc_tester'));
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.route, 'native');
+  const observation = {context: f.context(), dispatchId: result.dispatchId, policy: policyWith()};
+  assert.equal((await recordRoleObservation({...observation, event: 'started', nativeAgentId: 'task-tester'})).decision, 'allow');
+  assert.equal((await recordRoleObservation({...observation, event: 'completed'})).decision, 'allow');
+  assert.equal((await readLease(f.claudeHome, result.dispatchId)).state, 'completed');
+});
+
+test('testers without screens get no surface_none_with_ui_paths warning while implementers keep it', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  const allowedPaths = ['src/app.tsx'];
+  for (const mode of screenlessTesterModes) {
+    const result = await prepare(f, request('arc_tester', {...mode, allowedPaths}));
+    assert.equal(result.decision, 'allow');
+    assert.deepEqual(result.uiSkills.warnings, []);
+    assert.deepEqual((await readLease(f.claudeHome, result.dispatchId)).allowedPaths, allowedPaths);
+  }
+  const implementer = await prepare(f, request('arc_implementer', {allowedPaths}));
+  assert.equal(implementer.decision, 'allow');
+  assert.deepEqual(implementer.uiSkills.warnings, [{code: 'surface_none_with_ui_paths', detail: 'src/app.tsx'}]);
+});
+
+async function pastUiImplementer(f, uiSurfaces, context = f.context()) {
+  const result = await prepare(f, request('arc_implementer', {uiSurfaces}), {context});
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.equal((await cancelRoleDispatch({context, dispatchId: result.dispatchId})).decision, 'allow');
+}
+
+const surfaceWarningCode = 'final_tester_surface_none_after_ui_work';
+const surfaceWarnings = result => result.uiSkills.warnings.filter(({code}) => code === surfaceWarningCode);
+
+test('a final initial tester with none after UI implementers gets one surface warning', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  for (const surfaces of [['terminal'], ['web', 'terminal'], ['none']]) await pastUiImplementer(f, surfaces);
+  const result = await prepare(f, finalTester('initial'));
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(surfaceWarnings(result), [{code: surfaceWarningCode, detail: 'web, terminal'}]);
+});
+
+test('the surface warning is absent for recheck, none implementers, another workflow, another repository and UI initial testers', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  const {cwd} = await secondRepository(f);
+  await pastUiImplementer(f, ['none']);
+  await pastUiImplementer(f, ['web'], f.context({workflowId: 'wf-other'}));
+  await pastUiImplementer(f, ['web'], f.context({cwd}));
+  const initial = await prepare(f, finalTester('initial'));
+  assert.equal(initial.decision, 'allow');
+  assert.deepEqual(surfaceWarnings(initial), []);
+  await pastUiImplementer(f, ['web']);
+  for (const assignment of [finalTester('recheck'), finalTester('initial', {uiSurfaces: ['web']})]) {
+    const result = await prepare(f, assignment);
+    assert.equal(result.decision, 'allow');
+    assert.deepEqual(surfaceWarnings(result), []);
+  }
+});
+
+test('the surface warning changes no decision, lease or brief text', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  const other = await dispatchWithMaterials(t);
+  await pastUiImplementer(f, ['app']);
+  const assignment = finalTester('initial');
+  const warned = await prepare(f, assignment);
+  const plain = await prepare(other.f, assignment);
+  assert.equal(warned.decision, 'allow');
+  assert.equal(warned.decision, plain.decision);
+  assert.equal(warned.uiSkills.briefText, plain.uiSkills.briefText);
+  const comparable = async (fixture, result) => {
+    const {dispatchId, createdAt, updatedAt, ...lease} = await readLease(fixture.claudeHome, result.dispatchId);
+    return lease;
+  };
+  assert.deepEqual(await comparable(f, warned), await comparable(other.f, plain));
+  assert.deepEqual(surfaceWarnings(warned), [{code: surfaceWarningCode, detail: 'app'}]);
+  assert.deepEqual(surfaceWarnings(plain), []);
 });

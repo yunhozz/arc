@@ -519,7 +519,7 @@ test('each tool matches direct CLI result with full status', async t => {
       {mechanism: 'service.browser-playwright-chromium', problem: 'playwright_missing'},
     ]);
 
-    const uiSkills = await allow('ui-skills', {}, {hostPlatform: routing.hostPlatform, role: 'arc_tester', uiSurfaces: ['none']});
+    const uiSkills = await allow('ui-skills', {}, {hostPlatform: routing.hostPlatform, role: 'arc_tester', mode: 'task', uiSurfaces: ['none']});
     assert.equal(uiSkills.uiSkills.delivery, 'none');
     await allow('handoff-record write', slug, {content: '# Handoff\n'});
     await allow('handoff-record save-revision', slug, {sourcePath, contentHash, name: 'plan.v2.md'});
@@ -1210,7 +1210,7 @@ const EXPECTED_GUIDES = {
       planRef: {type: 'object', description: 'Required for arc_implementer only.'},
       mode: {enum: MODES, description: 'Required for arc_tester only.'},
       finalScope: {enum: FINAL_SCOPES, description: 'Required for arc_tester with mode final only.'},
-      uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, description: 'Required for arc_implementer and arc_tester only. Use ["none"] for work without UI.'},
+      uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, description: 'Required for arc_implementer and arc_tester only. Use ["none"] for work without UI. arc_tester accepts other values only with mode final and finalScope initial or recheck.'},
     },
   },
   arc_run_dispatch: {
@@ -1251,6 +1251,8 @@ const EXPECTED_GUIDES = {
     properties: {
       hostPlatform: PLATFORM,
       role: {enum: ['arc_implementer', 'arc_tester']},
+      mode: {enum: MODES},
+      finalScope: {enum: FINAL_SCOPES},
       uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, minItems: 1, uniqueItems: true},
       allowedPaths: {type: 'array', items: {type: 'string'}},
       uiEvidence: {type: ['object', 'null']},
@@ -1266,7 +1268,7 @@ const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition f
   'A repeated requestId returns a replay hold, so request "full" on the first call.';
 const VIEW_DESCRIPTIONS = {
   arc_status: 'Get workflow status. Use view "summary" (default) for key workflow details, "compact" for the decision, revision, target head and branch, open unresolved entries, in-progress intents, open findings, task statuses and change fingerprints, or "full" for the complete runtime result.',
-  arc_ui_skills: 'Prepare UI skill materials for an Implementer or Tester, or check the returned UI evidence. Read-only.',
+  arc_ui_skills: 'Prepare UI skill materials for an Implementer or final-mode Tester, or check the returned UI evidence. Read-only.',
   arc_status_batch: 'Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".',
   arc_prepare: 'Prepare a workflow operation. ' + VIEW_SENTENCE,
   arc_result: 'Record an operation result. ' + VIEW_SENTENCE,

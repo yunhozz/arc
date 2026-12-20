@@ -582,6 +582,7 @@
         "normalizeUiSurfaces",
         "parseUiEvidenceBlock",
         "requiredUiMaterials",
+        "testerWithoutUi",
         "uiEvidenceProblems",
         "uiSurfaceProblems",
         "uiSurfacesOf",
