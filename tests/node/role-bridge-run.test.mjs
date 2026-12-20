@@ -2589,3 +2589,46 @@ test('a bridge task tester with none receives only the original brief and comple
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.equal(Object.hasOwn(record, 'uiEvidence'), false);
 });
+
+test('started rejects placeholder native agent IDs and keeps the lease reserved', async t => {
+  for (const nativeAgentId of [
+    'pending', 'unknown', 'tbd', 'todo', 'placeholder', 'none', 'null', 'undefined', 'na', 'n/a',
+    '  PeNdInG  ', '  N/A  ', '---', '???', '...', '-?.', '<agent-id>', ' <AGENT-ID> ',
+  ]) {
+    await t.test(JSON.stringify(nativeAgentId), async t => {
+      const f = await setup(t);
+      const {dispatchId} = await prepare(f, 'arc_scouter');
+      const result = await recordRoleObservation({
+        context: f.context(), dispatchId, event: 'started', nativeAgentId, policy: policyWith(),
+      });
+      assert.equal(result.decision, 'deny');
+      assert.deepEqual(result.reasons.map(({code}) => code), ['invalid_request']);
+      assert.deepEqual(result.invalidFields, [{
+        field: 'nativeAgentId', problem: 'invalid_value',
+        expected: 'the agent ID returned by the spawn, not a placeholder; record started after the spawn returns it',
+      }]);
+      assert.equal((await readLease(f.claudeHome, dispatchId)).state, 'reserved');
+    });
+  }
+});
+
+test('started accepts real native IDs and completed accepts a legacy pending ID', async t => {
+  const f = await setup(t);
+  for (const nativeAgentId of ['agent-1', 'pending-review-1']) {
+    const {dispatchId} = await prepare(f, 'arc_scouter');
+    const observe = extra => recordRoleObservation({context: f.context(), dispatchId, policy: policyWith(), ...extra});
+    const result = await observe({event: 'started', nativeAgentId});
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+    const running = await readLease(f.claudeHome, dispatchId);
+    assert.equal(running.nativeAgentId, nativeAgentId);
+    if (nativeAgentId === 'pending-review-1') {
+      await writeLease(f.claudeHome, {
+        ...running, nativeAgentId: 'pending',
+        claims: {...running.claims, identity: {...running.claims.identity, observed: 'pending'}},
+      });
+    }
+    assert.equal((await observe({event: 'completed'})).routeStatus, 'completed');
+    const completed = await readLease(f.claudeHome, dispatchId);
+    assert.equal(completed.nativeAgentId, nativeAgentId === 'agent-1' ? nativeAgentId : 'pending');
+  }
+});

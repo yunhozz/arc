@@ -177,6 +177,11 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
 }
 
 const TEXT=/^[^\p{Cc}]{1,256}$/u;
+const PLACEHOLDER_AGENT_IDS=new Set(['pending','unknown','tbd','todo','placeholder','none','null','undefined','na','n/a']);
+const placeholderAgentId=(value:string)=>{
+ const id=value.trim().toLowerCase();
+ return PLACEHOLDER_AGENT_IDS.has(id)||/^[-?.]+$/.test(id)||id.startsWith('<')&&id.endsWith('>');
+};
 async function recoverLostHostServices(anchorHome:string,cwd:string,lease:Lease,graceMs:number){
  if(!lease.toolAccess?.services.length)return {};
  let hostServiceRecovery='warning';
@@ -226,6 +231,7 @@ export function observationProblems({context,dispatchId,waitMs,event,nativeAgent
   }
   if(event!==undefined&&(typeof event!=='string'||!Object.hasOwn(NATIVE_EVENTS,event)))add('event','invalid_value','started, completed, failed, cancelled');
   if(nativeAgentId!==undefined&&(typeof nativeAgentId!=='string'||!TEXT.test(nativeAgentId)))add('nativeAgentId','invalid_value','1 to 256 characters without control characters');
+  else if(event==='started'&&nativeAgentId!==undefined&&placeholderAgentId(nativeAgentId))add('nativeAgentId','invalid_value','the agent ID returned by the spawn, not a placeholder; record started after the spawn returns it');
   if(!denied&&!problems.length)return problems;
  }else if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform){
   add('dispatchId','not_matched','dispatch of this workflow and host');
@@ -288,6 +294,7 @@ export async function recordRoleObservation({context,dispatchId,waitMs,event,nat
  if(waitMs!==undefined&&(!Number.isInteger(waitMs)||waitMs<0||waitMs>policy.observeMaxWaitMs))return deny();
  if(event!==undefined&&!Object.hasOwn(NATIVE_EVENTS,event))return deny();
  if(nativeAgentId!==undefined&&(typeof nativeAgentId!=='string'||!TEXT.test(nativeAgentId)))return deny();
+ if(event==='started'&&nativeAgentId!==undefined&&placeholderAgentId(nativeAgentId))return deny();
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  const view=(lease:Lease,decision?:string)=>fromLease(lease,decision,runtimePlatforms);
  let anchorHome:string,lease:Lease|null;

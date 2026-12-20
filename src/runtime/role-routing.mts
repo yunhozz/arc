@@ -525,11 +525,23 @@ export function finalTesterCheckOf({leases, workflowId}:{leases:Lease[];workflow
  };
 }
 
-async function hasPreparedCooperativeAssignment(target:ObservedTarget,workflowId:string,{taskId,allowedPaths}:Dict){
+async function readCooperativeState(target:ObservedTarget,workflowId:string){
  try{
   const filename=await workflowStatePath(target,workflowId);
   const state=validateCooperativeState(JSON.parse(await fs.readFile(filename,{encoding:'utf8',flag:constants.O_RDONLY|constants.O_NOFOLLOW})));
-  if(state.workflowId!==workflowId)return false;
+  return state.workflowId===workflowId?state:null;
+ }catch{return null;}
+}
+
+async function isFollowUpTask(target:ObservedTarget|null,workflowId:string,taskId:string){
+ const state=target?await readCooperativeState(target,workflowId):null;
+ return state?.tasks.some((task:Dict)=>task.id===taskId&&task.followUp!==undefined)??false;
+}
+
+async function hasPreparedCooperativeAssignment(target:ObservedTarget,workflowId:string,{taskId,allowedPaths}:Dict){
+ const state=await readCooperativeState(target,workflowId);
+ if(!state)return false;
+ try{
   const allowed=new Set(allowedPaths.map((relative:string)=>path.relative(target.realpath,path.resolve(target.realpath,relative))));
   return state.intents.some((intent:Dict)=>{
    if(intent.operation!=='assign-agent'||intent.taskId!==taskId||intent.status!=='prepared'||!Array.isArray(intent.paths)||!intent.paths.every((file:string)=>within(target.realpath,file)))return false;
@@ -567,6 +579,24 @@ async function geminiUserSandboxWidensScope({env,userHome,io}:{env?:NodeJS.Proce
  }catch(error){return (error as NodeJS.ErrnoException).code!=='ENOENT';}
 }
 
+const FINAL_TESTER_BRIEF_COMMON=['mode','finalScope','verifiedHead','logDirectory','perTestResults','selectionReasons','requiredTools'];
+const FINAL_TESTER_BRIEF_FIELDS={
+ initial:['combinedRelatedTests','contractTests','checkScripts','rechangedFiles','triggerJudgment','fullRegressionDecision','finalBehaviorChecks'],
+ recheck:['stagedPaths','findingsBeingResolved','fixRelatedTests','rechangedFiles','finalBehaviorChecks'],
+ shard:['shard','shardManifest'],
+};
+
+function finalTesterBrief(finalScope:keyof typeof FINAL_TESTER_BRIEF_FIELDS,hasUi:boolean){
+ const citations=['references/verification.md#test-scope-and-result-comparison'];
+ if(hasUi)citations.push('references/verification.md#ui-browser-acceptance-checks');
+ return {
+  finalScope,
+  required:[...FINAL_TESTER_BRIEF_COMMON,...FINAL_TESTER_BRIEF_FIELDS[finalScope]],
+  behaviorCheckFields:finalScope==='shard'?[]:['criterion','surface','tool','entryPoint','interactions','testData','evidence','gate'],
+  citations,
+ };
+}
+
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
 export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY}:{context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy}={} as {context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
@@ -601,6 +631,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
   }
   cooperativeAssignmentMissing=!codes.size&&!await hasPreparedCooperativeAssignment(target as ObservedTarget,context.workflowId!,assignment);
  }
+ const followUpTaskTester=role==='arc_tester'&&assignment.mode==='task'&&await isFollowUpTask(target as ObservedTarget|null,context.workflowId!,assignment.taskId);
  try{
   const reservedGate=await withRoutingLock(anchorHome,async()=>{
    let config;try{config=await readActivation(homes,expectedRevision,{anchorHome,host,runtimePlatforms} as {anchorHome:string;host:string;runtimePlatforms:PlatformRegistry});}catch{result.reasons=[reason('activation_unverified')];return;}
@@ -715,6 +746,8 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
      codes.add(code);
      details.set(code,detail);
     }
+   }else if(followUpTaskTester){
+    codes.add('follow_up_task_tester');
    }
    const matchesTaskRole=(lease:Lease)=>lease.taskId===assignment.taskId&&lease.role===role;
    if(workflowLeases.some(lease=>lease.requestId===assignment.requestId||
@@ -804,6 +837,9 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
  }
  if(cooperativeAssignmentMissing)result.reasons.unshift(reason('cooperative_assignment_missing'));
  if(result.decision==='allow'&&uiSkills)result.uiSkills=uiSkills;
+ if(result.decision==='allow'&&role==='arc_tester'&&assignment.mode==='final'){
+  result.finalTesterBrief=finalTesterBrief(assignment.finalScope,surfaces?.[0]!=='none');
+ }
  if(result.decision==='allow'&&!result.reasons.length&&result.route==='bridge'&&(role==='arc_implementer'||role==='arc_tester')){
   if(markers?.length){
    const suggestion=suggestToolAccess({platform:result.requested.platform,baseAccess,markers,policy});

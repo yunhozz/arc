@@ -3120,3 +3120,90 @@ test('the surface warning changes no decision, lease or brief text', async t => 
   assert.deepEqual(surfaceWarnings(warned), [{code: surfaceWarningCode, detail: 'app'}]);
   assert.deepEqual(surfaceWarnings(plain), []);
 });
+
+test('follow-up task Tester dispatch holds without reserving a lease', async t => {
+  for (const scenario of ['follow-up', 'regular', 'final', 'other task', 'missing state', 'damaged state']) {
+    await t.test(scenario, async t => {
+      const repo = await planFixture(t, {combinedDocs: true});
+      await repo.commit(planBytes);
+      const {f} = repo;
+      const taskId = 'T3';
+      const assignment = request('arc_implementer', {taskId, planRef: planRef()});
+      if (scenario !== 'missing state') {
+        await repo.prepareAssignment(assignment);
+        const statePath = await workflowStatePath(await resolveWorktree(f.cwd), f.context().workflowId);
+        const state = JSON.parse(await fs.readFile(statePath, 'utf8'));
+        if (scenario !== 'regular') state.tasks.find(task => task.id === taskId).followUp = {findingIds: ['F1']};
+        await fs.writeFile(statePath, scenario === 'damaged state' ? '{' : JSON.stringify(state));
+      }
+      const selectedTask = scenario === 'other task' ? 'another-task' : taskId;
+      const input = scenario === 'final'
+        ? finalTester('initial', {taskId})
+        : request('arc_tester', {taskId: selectedTask});
+      const before = await leaseCount(f);
+      const result = await prepare(f, input);
+      if (scenario === 'follow-up') {
+        assert.equal(result.decision, 'hold');
+        assert.deepEqual(codes(result), ['follow_up_task_tester']);
+        assert.equal(Object.hasOwn(result, 'finalTesterBrief'), false);
+        assert.equal(await leaseCount(f), before);
+      } else {
+        assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+        assert.deepEqual(codes(result), []);
+        assert.equal(await leaseCount(f), before + 1);
+      }
+    });
+  }
+});
+
+test('allowed final Tester dispatch lists the exact brief fields and reserves a lease', async t => {
+  const common = ['mode', 'finalScope', 'verifiedHead', 'logDirectory', 'perTestResults', 'selectionReasons', 'requiredTools'];
+  const behaviorFields = ['criterion', 'surface', 'tool', 'entryPoint', 'interactions', 'testData', 'evidence', 'gate'];
+  for (const [scope, fields] of [
+    ['initial', ['combinedRelatedTests', 'contractTests', 'checkScripts', 'rechangedFiles', 'triggerJudgment', 'fullRegressionDecision', 'finalBehaviorChecks']],
+    ['recheck', ['stagedPaths', 'findingsBeingResolved', 'fixRelatedTests', 'rechangedFiles', 'finalBehaviorChecks']],
+    ['shard', ['shard', 'shardManifest']],
+  ]) {
+    for (const surface of scope === 'shard' ? ['none'] : ['none', 'terminal']) {
+      await t.test(`${scope} / ${surface}`, async t => {
+        const {f} = await dispatchWithMaterials(t);
+        const input = finalTester(scope, {uiSurfaces: [surface]});
+        const before = await leaseCount(f);
+        const result = surface === 'terminal'
+          ? (await runRequest(f, 'prepare-dispatch', {
+            hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision, ...input,
+          })).json
+          : await prepare(f, input);
+        assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+        assert.equal(await leaseCount(f), before + 1);
+        const lease = await readLease(f.claudeHome, result.dispatchId);
+        assert.equal(lease.state, 'reserved');
+        assert.deepEqual(lease.gate, scopedFinal(scope));
+        assert.deepEqual(result.finalTesterBrief, {
+          finalScope: scope,
+          required: [...common, ...fields],
+          behaviorCheckFields: scope === 'shard' ? [] : behaviorFields,
+          citations: [
+            'references/verification.md#test-scope-and-result-comparison',
+            ...(surface === 'none' ? [] : ['references/verification.md#ui-browser-acceptance-checks']),
+          ],
+        });
+      });
+    }
+  }
+});
+
+test('task Tester, other roles and held final Tester omit the final brief', async t => {
+  const {f} = await dispatchWithMaterials(t);
+  for (const role of ['arc_tester', 'arc_scouter']) {
+    const result = await prepare(f, request(role));
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+    assert.equal(Object.hasOwn(result, 'finalTesterBrief'), false);
+    await cancel(f, result.dispatchId);
+  }
+  const missingMaterials = await createRoutingFixture(t);
+  await okClis(missingMaterials);
+  const held = await prepare(missingMaterials, finalTester('initial', {uiSurfaces: ['terminal']}));
+  assert.equal(held.decision, 'hold');
+  assert.equal(Object.hasOwn(held, 'finalTesterBrief'), false);
+});

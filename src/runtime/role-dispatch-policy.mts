@@ -90,6 +90,7 @@ const cliEnvironments = byDisplayOrder().flatMap(({executionEnvironments}) => ex
   .filter(environment => environment.endsWith('-cli')).join(' or ');
 
 export const RELEASE_CONDITIONS: Readonly<Record<string,string>> = Object.freeze({
+  follow_up_task_tester: 'This task corrects final findings and takes no mode: task Tester. Recheck final-test findings with a fresh mode: final Tester with finalScope recheck, and final-review findings with the final Reviewer.',
   activation_unverified: 'Verify the active configuration, all prepared markers, installed bytes, host limits and the shared lock, and inspect the lease records in <anchor home>/arc-role-dispatch for unreadable or corrupted files.',
   resume_unverified: 'Update ARC after verifying platform session resume against the recorded session UUID.',
   capability_not_verified: 'Update ARC to a release that verifies this platform capability.',
