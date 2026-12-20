@@ -55,6 +55,8 @@ const off = {setup: 'ok', config: {...config, enabled: false}, enabled: false};
 const targets = [
   {platform: 'claude', path: '~/.claude.json'}, {platform: 'codex', path: '~/.codex/config.toml'},
 ];
+const offDisclosure = 'ARC workflows stop while MCP is off. Turn it on again in Status to resume.';
+const onDisclosure = 'MCP calls run outside the host CLI sandbox with your user permissions.';
 test('[C] shows the affected files and danger action', async () => {
   const {mcpConfirmRows} = await load();
   assert.deepEqual(mcpConfirmRows('off', {targets}), {
@@ -64,6 +66,7 @@ test('[C] shows the affected files and danger action', async () => {
       '  Claude   ~/.claude.json', '  Codex    ~/.codex/config.toml',
       'ARC workflows stop while MCP is off. Turn it on again in Status to resume.',
     ],
+    compactRows: [offDisclosure],
     action: {label: 'Turn off', tone: 'danger'},
   });
 });
@@ -77,6 +80,7 @@ test('[C-on] shows the affected files and permission disclosure', async () => {
     '  Claude   ~/.claude.json', '  Codex    ~/.codex/config.toml',
     'MCP calls run outside the host CLI sandbox with your user permissions.',
   ]);
+  assert.deepEqual(confirmation.compactRows, [onDisclosure]);
   assert.deepEqual(confirmation.action, {label: 'Turn on', tone: 'confirm'});
 });
 
@@ -150,6 +154,61 @@ function fixture(state, events = [], overrides = {}) {
 }
 const enter = {name: 'enter'}, up = {name: 'up'}, down = {name: 'down'}, right = {name: 'right'}, left = {name: 'left'};
 const click = row => ({name: 'click', row, col: 2});
+
+const fallbackMenu = {
+  info: ['First detail', 'Second detail', 'Third detail', 'Last detail'],
+  infoFallback: {info: ['Last detail']},
+  titleDetails: () => ({rule: true}), backRow: true, selected: 1,
+};
+
+test('infoFallback is used only when the full information and every row do not fit', async () => {
+  for (const rows of [13, 12]) {
+    const f = fixture(on, [enter]);
+    f.setViewport({columns: 80, rows});
+    await f.options.ui.menu('Confirmation', ['Apply'], fallbackMenu);
+    const [{screen, lines}] = f.screens;
+    const info = rows === 13 ? fallbackMenu.info : ['Last detail'];
+    assert.deepEqual(screen.rows, [...info, '', 'Apply', 'Back']);
+    assert.ok(lines.includes('  Apply'));
+    assert.ok(lines.some(line => line.trimEnd() === '> Back'));
+  }
+});
+
+test('infoFallback is re-evaluated when the viewport changes', async () => {
+  const f = fixture(on, [
+    () => f.setViewport({columns: 80, rows: 12}), up,
+    () => f.setViewport({columns: 80, rows: 24}), down, enter,
+  ]);
+  f.setViewport({columns: 80, rows: 24});
+  await f.options.ui.menu('Confirmation', ['Apply'], fallbackMenu);
+  assert.deepEqual(f.screens.map(({screen}) => screen.rows.slice(0, screen.rows.indexOf(''))), [
+    fallbackMenu.info, ['Last detail'], fallbackMenu.info,
+  ]);
+});
+
+test('infoFallback is ignored with infoAfterRows or renderBody', async () => {
+  const {infoFallback, ...fullMenu} = fallbackMenu;
+  for (const layout of [{infoAfterRows: true}, {renderBody: () => ({rows: ['Body'], selected: 0})}]) {
+    const f = fixture(on, [enter, enter]);
+    f.setViewport({columns: 80, rows: 12});
+    await f.options.ui.menu('Confirmation', ['Apply'], {...fullMenu, ...layout});
+    await f.options.ui.menu('Confirmation', ['Apply'], {...fullMenu, ...layout, infoFallback});
+    assert.deepEqual(f.screens[1].screen, f.screens[0].screen);
+  }
+});
+
+test('infoFallback that still overflows scrolls with capacity 1 and the position marker', async () => {
+  const f = fixture(on, [up, down, enter]);
+  f.setViewport({columns: 40, rows: 9});
+  await f.options.ui.menu('Confirmation', ['Apply'], fallbackMenu);
+  assert.deepEqual(f.screens.map(({screen}) => screen.rows), [
+    ['Last detail', '', 'Back'], ['Last detail', '', 'Apply'], ['Last detail', '', 'Back'],
+  ]);
+  for (const [frame, position, selected] of [[0, '2-2/2', '> Back'], [1, '1-1/2', '> Apply'], [2, '2-2/2', '> Back']]) {
+    assert.ok(f.screens[frame].lines.includes(position));
+    assert.ok(f.screens[frame].lines.some(line => line.trimEnd() === selected));
+  }
+});
 
 test('refresh reads once per tick and the info callback only draws the cache', async () => {
   let tick, cleared = false, reads = 0;
@@ -236,6 +295,62 @@ test('On confirms eligible config paths and styles the sandbox disclosure as a w
   assert.ok(confirmation.styles.find(style => style.line === line).runs.some(run => run.role === 'warn'));
   assert.ok(confirmation.lines.some(row => row.includes('~/.claude.json')));
   assert.ok(!confirmation.lines.some(row => /Gemini|Grok/.test(row)));
+});
+
+async function renderConfirmation(state, {columns, rows}, {withoutFallback = false} = {}) {
+  const f = fixture(state, [
+    right, down, down, () => f.setViewport({columns, rows}), enter, enter, down, enter,
+  ]);
+  const title = state.enabled ? 'Turn off MCP' : 'Turn on MCP';
+  if (withoutFallback) {
+    const menu = f.options.ui.menu;
+    f.options.ui.menu = (name, actions, options) => {
+      if (name !== title) return menu(name, actions, options);
+      const {infoFallback, ...fullOptions} = options;
+      return menu(name, actions, fullOptions);
+    };
+  }
+  await runStatusScreen(f.options);
+  const confirmation = f.screens.find(({screen}) => screen.title === title);
+  assert.ok(confirmation, title);
+  return confirmation;
+}
+
+for (const [label, state, disclosure, intro] of [
+  ['Turn off', on, offDisclosure, 'Stop the local MCP server'],
+  ['Turn on', off, onDisclosure, 'Start the local MCP server'],
+]) {
+  const withWarning = state === off ? ' with the warning tone' : '';
+  test(`the ${label} confirmation keeps the action and Back visible at 60x12 and 80x12${withWarning}`, async () => {
+    for (const columns of [60, 80]) {
+      const frame = await renderConfirmation(state, {columns, rows: 12});
+      assert.ok(frame.lines.includes('  ' + label), `${columns}x12 action`);
+      assert.ok(frame.lines.some(line => line.trimEnd() === '> Back'), `${columns}x12 Back`);
+      assert.ok(!frame.lines.some(line => line.includes(intro) || line.includes('~/.claude.json')));
+      const info = frame.lines.slice(2, 2 + (columns === 60 ? 2 : 1));
+      assert.equal(info.map(line => line.trim()).join(' '), disclosure);
+      assert.equal(frame.lines[2 + info.length].trim(), '');
+      if (state === off) {
+        for (const [index] of info.entries()) assert.ok(runsOf(frame, index + 2).some(run => run.role === 'warn'));
+      }
+    }
+  });
+}
+
+test('the confirmation at 80x24 draws the same information and styles as before', async () => {
+  const viewport = {columns: 80, rows: 24};
+  for (const [state, intro, disclosure] of [
+    [on, 'Stop the local MCP server', offDisclosure], [off, 'Start the local MCP server', onDisclosure],
+  ]) {
+    const frame = await renderConfirmation(state, viewport);
+    const full = await renderConfirmation(state, viewport, {withoutFallback: true});
+    assert.deepEqual(frame.screen, full.screen);
+    assert.deepEqual(frame.styles, full.styles);
+    for (const content of [intro, '~/.claude.json', '~/.codex/config.toml', disclosure]) {
+      assert.ok(lineOf(frame, content) >= 0, content);
+    }
+    if (state === off) assert.ok(runsOf(frame, lineOf(frame, disclosure)).some(run => run.role === 'warn'));
+  }
 });
 
 const mainScreens = f => f.screens.filter(({screen}) => screen.title === 'Status');
