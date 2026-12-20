@@ -12,6 +12,8 @@
 
 **Spec 개정:** I23과 결정 U6 추가, 2026-12-20 사용자 승인. T6에 적용한다.
 
+**Spec 개정(v4):** 4.1절 R3 제외 조건, I24, I25, C-F1, C-F2, 결정 U7, 후속 항목 F1–F4 추가, 2026-12-21 사용자 승인(최종 검토 결함 1–3번 수정). FU1에 적용한다.
+
 **실행 위치:** `/Users/yunho/Desktop/project/arc/.claude/worktrees/ui-skills`, branch `feat/ui-skills`, 계획 작성 시 HEAD `7f558c25`
 
 ## 전역 제약
@@ -445,6 +447,32 @@ Tester는 `node scripts/related-tests.mjs --stdin`에 T1–T4 커밋의 변경 �
 
 ---
 
+### Task FU1: 최종 검토 결함 I-1, M-1, M-2 수정 (follow-up)
+
+**근거:** 최종 Reviewer `271df467`의 결과(`final-review-1:failure`)와 사용자 결정 U7.
+
+**흐름:** 최종 검토가 시작된 뒤 Reviewer가 찾은 결함이므로 Implementer → Reviewer 재검증 순서로 고친다. task Tester와 최종 Tester는 배정하지 않는다. Implementer가 아래 관련 테스트를 직접 실행하고 결과를 보고한다.
+
+**Files**
+- Modify: `shared/skill/references/verification-common.md:52`(I24), `lib/prompts/agent-fragments.json:94`(I25), `src/runtime/cooperative.mts`의 `unrecordedResult`(4.1절 v4), `tests/node/runtime-cooperative.test.mjs`(C-F2), `tests/node/fixtures/rule-pins.json`(바뀐 문장이 든 항목만), `tests/node/plan.test.mjs`(`renderingBaseline`), `tests/node/runtime-versions.test.mjs`(`baselineHash`)
+- 재생성: build 산출물(`node scripts/build.mjs`), `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+
+**기준:** C-F1, C-F2, C-R1, C-R2, C-S1, C-S2
+
+- [ ] **1.** C-F2 테스트를 먼저 추가하고 실패하는지 확인한다. `rule-pins.json`에서 해당 항목을 고친다.
+- [ ] **2.** I24, I25, 4.1절 v4를 적용한다. 다른 문장은 바꾸지 않는다.
+- [ ] **3.** build, `renderingBaseline`, `baselineHash`, golden(`--diff`로 확인한 뒤 `--write`), `MANIFEST.sha256` 순서로 갱신한다.
+
+**Implementer가 실행할 검사**
+- `FU1-A`: `node --test tests/node/runtime-cooperative.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs tests/node/test-scope-contract.test.mjs tests/node/instruction-layout.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/manifest.test.mjs tests/node/related-tests.test.mjs tests/node/cooperative-cli-examples.test.mjs`
+- `FU1-B`: `ARC_RUN_GIT_INTEGRATION=1 node --test tests/node/runtime-workflow.integration.test.mjs`
+- `FU1-C`: `node scripts/update-manifest.mjs --check`, `node scripts/update-role-policy.mjs --check`, `node scripts/build-mcp.mjs --check`, `node scripts/check-installer-parity.mjs`
+- `FU1-D`: `python3 -B -m unittest tests.test_harness_contract tests.test_claude_payload tests.test_arc_policy`
+
+**커밋:** `fix(runtime): 최종 검토 결함 수정과 재검증 기준 보완`. 이 계획과 spec의 개정도 같은 커밋에 넣는다. Reviewer는 stage된 상태에서 재검증한다.
+
+---
+
 ## 추적표
 
 ### spec 10.1
@@ -483,7 +511,8 @@ Tester는 `node scripts/related-tests.mjs --stdin`에 T1–T4 커밋의 변경 �
 | C-I1 | T4-A, T4-D |
 | C-V1 | T2-A(전환), T5-A(표시 버전과 해시) |
 | C-S1 | T5-B–T5-E |
-| C-S2 | T5-A와 T5의 3·5·6단계 diff |
+| C-S2 | T5-A와 T5의 3·5·6단계 diff, FU1-A |
+| C-F1, C-F2 | FU1-A, Reviewer 재검증 |
 
 ## 최종 검증
 
@@ -517,6 +546,8 @@ T5 커밋 뒤 깨끗한 HEAD에서 최종 Tester 1명이 `mode: final`, `finalSc
 
 **최종 Reviewer:** 최종 Tester 작업이 끝난 뒤 base..HEAD 전체를 한 번 검토한다. 결함은 Implementer → Reviewer 순서로 고친다.
 
+**개정(v4):** 최종 Tester는 통과했다. 최종 Reviewer가 결함 4건을 찾았고, 사용자 결정 U7에 따라 3건을 FU1에서 고친다. Tester 환경에서 건너뛴 테스트 12개(`ps` 11개, Unix socket 1개)는 사용자 선택에 따라 FU1 커밋 뒤 Orchestrator가 host에서 실행한다.
+
 ## 남은 위험
 
 | 위험 | 대응 |
@@ -549,4 +580,5 @@ T5 커밋 뒤 깨끗한 HEAD에서 최종 Tester 1명이 `mode: final`, `finalSc
 |---|---|---|---|---|
 | v1 | 2026-12-20 22:01 KST | 최초 계획 | T1–T5 | 최초 작성, 사용자 승인 |
 | v2 | 2026-12-20 22:36 KST | 계약 변경 | T6, 최종 검증 | T5 검증에서 찾은 지침 충돌을 고치고 전체 회귀 결정을 반영, 사용자 승인 |
+| v4 | 2026-12-21 | 계약 변경 | FU1, 최종 검증 | 최종 검토 결함 I-1, M-1, M-2 수정, 사용자 승인 |
 | v3 | 2026-12-20 22:39 KST | 계약 변경 | T6 | 같은 금지 문장이 `verification-common.md:10`에도 있어 T6의 파일에 추가. 사용자가 승인한 문장은 그대로다 |

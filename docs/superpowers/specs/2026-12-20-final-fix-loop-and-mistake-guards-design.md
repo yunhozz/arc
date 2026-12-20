@@ -160,6 +160,7 @@ cooperative 상태가 없거나 읽을 수 없으면 막지 않는다. cooperati
 
 - R3은 `status`와 `data`를 키 순서와 관계없이 비교한다. `messageRef`만 다르면 같은 결과로 보고, 응답의 `recordedResult`에 처음 기록의 `recordRequestId`와 `messageRef`를 넣는다.
 - 내용이 다른 결과는 지금처럼 `unmatched-result`로 남긴다.
+- 그 intent를 가리키는 `unmatched-result` 항목이 `unresolved`에 하나라도 있으면(정리된 항목 포함) R3을 적용하지 않고 지금처럼 저장한다. 충돌로 저장된 결과와 같다는 이유로 "이미 기록됨"이라고 답하지 않게 하기 위해서다(최종 검토 M-2, v4).
 - target이나 versions가 달라졌으면 지금처럼 모두 저장한다. 실제로 일어난 일을 잃지 않기 위해서다.
 - `commit`, `assign-agent`, 외부 작업의 결과는 R2와 R3을 적용하지 않는다.
 
@@ -442,6 +443,14 @@ For every task, search tests and fixtures for pinned hashes, snapshots, golden c
 In task and final mode, before running tests, search tests and fixtures for each changed path, its file name and parent directory and its generated, rendered or installed outputs, or run the project's own command for this search; run each pinning test found that the brief omits, with its reason, and report the search result even when it is empty. A `finalScope: shard` assignment skips this search.
 ```
 
+**I24** (v4, 최종 검토 I-1) — `verification-common.md:52`의 ``final verification Tester uses `git diff --name-only <approved base> HEAD` ``를 교체한다. 재검증은 커밋 전 stage된 수정을 보므로, 수정이 만든 새 실패를 "무관한 실패"로 분류하지 않게 한다.
+
+```text
+final verification Tester uses `git diff --name-only <approved base> HEAD`, and with `finalScope: recheck` uses `git diff --cached --name-only <approved base>` so that the staged correction counts as changed
+```
+
+**I25** (v4, 최종 검토 M-1) — `agent-fragments.json` `tester.verification-steps`(`:94`)의 `the re-changed files of the fix commits`를 `the re-changed files of the staged correction`으로 교체한다. 재검증 시점에는 수정 커밋이 없다.
+
 **I23** — `agent-fragments.json` `tester.verification-steps`(`:94`)의 1번과 `verification-common.md:10`에 있는 `In task mode, DO NOT search reverse dependencies.`를 각각 교체. 기존 금지 규칙과 I16이 충돌해 T5의 task Tester가 고정 테스트 검색을 멈췄다(2026-12-20 관찰).
 
 ```text
@@ -531,7 +540,7 @@ Ask the user to approve the exact entries before recording this. It marks the en
 |---|---|
 | `src/runtime/verification.mts` | 변경: 2절, 5절의 판정과 적용 |
 | `src/runtime/acceptance.mts` | 변경: `:28-38` |
-| `src/runtime/cooperative.mts` | 변경: 4.1절, 5절 연결 |
+| `src/runtime/cooperative.mts` | 변경: 4.1절(v4의 R3 제외 조건 포함), 5절 연결 |
 | `src/runtime/cooperative-schema.mts` | 변경: 기록 종류와 `data` 검증(`:94-101`, `:138-143`) |
 | `src/runtime/evaluate.mts` | 변경: 기록 연결(`:146` 부근), `:162` |
 | `src/runtime/role-routing.mts` | 변경: 3절, 7절 |
@@ -546,7 +555,7 @@ Ask the user to approve the exact entries before recording this. It marks the en
 | `package.json` | 변경 없음: 새 스크립트를 배포하지 않는다 |
 | `verification-common.md`, `commit-common.md`, `coordination-common.md`, `cooperative-cli.md` | 변경: 8절 |
 | 네 플랫폼의 `SKILL.md`, `references/verification.md` | 변경: I12 |
-| `lib/prompts/agent-fragments.json` | 변경: I12, I15, I16, I23 |
+| `lib/prompts/agent-fragments.json` | 변경: I12, I15, I16, I23, I25 |
 | `lib/policy/role-policy.json`과 관리 블록이 있는 파일 | 변경: I11, I12와 재생성 |
 | `planning-common.md`, `handoff-prep-common.md` | 변경: I11의 구절만. M1 절차는 I14와 I15에 둔다 |
 | `README*.md`, `docs/harness-operation*.md` | 변경 없음: 이 흐름을 설명하는 문장이 없다 |
@@ -554,11 +563,11 @@ Ask the user to approve the exact entries before recording this. It marks the en
 | `tests/node/fixtures/instruction-contracts.json` | 변경: `evaluate.mjs`(`:175`, `:179`)와 `role-policy.json`(`:190`, `:195`)의 해시만 |
 | `tests/node/fixtures/installed-layout-golden.json` | 변경: `node tests/node/fixtures/installed-layout.mjs --write` |
 | `tests/node/fixtures/runtime-exports.json` | 변경: 새로 export하는 함수만 |
-| `tests/node/fixtures/rule-pins.json` | 변경: 8.5절 |
+| `tests/node/fixtures/rule-pins.json` | 변경: 8.5절, I24, I25가 바꾼 문장 |
 | `tests/node/runtime-versions.test.mjs` | 변경: `baselineHash`만 |
 | `tests/node/plan.test.mjs` | 변경: `renderingBaseline` 8개 |
 | `tests/node/runtime-verification.test.mjs` | 변경: `:194`, `:557`, `:579`, `:591`, `:593`, `:629`의 문구와 2절 테스트 |
-| `tests/node/runtime-cooperative.test.mjs` | 변경: `:411-415`를 실제 intent를 쓰도록 수정. 4.1절과 5절 테스트 추가. `:406-410`은 그대로 |
+| `tests/node/runtime-cooperative.test.mjs` | 변경: v4의 R3 제외 조건 테스트 추가. `:411-415`를 실제 intent를 쓰도록 수정. 4.1절과 5절 테스트 추가. `:406-410`은 그대로 |
 | `tests/node/test-scope-contract.test.mjs` | 변경: `:608`의 이름과 새 문장 확인 |
 | `runtime-acceptance`, `runtime-external`, `runtime-workflow.integration`, `role-routing-dispatch`, `role-dispatch-policy`, `role-bridge-run`, `mcp-tools`, `agent-fragments`, `manifest`, `package` 테스트 | 변경: 10.2절의 기준 |
 | `MANIFEST.sha256` | 변경: 다시 생성 |
@@ -586,6 +595,8 @@ Ask the user to approve the exact entries before recording this. It marks the en
 | C-I1 | 8절 문장이 네 플랫폼에 있고, 교체한 옛 문장은 없다 | `rule-pins`, `agent-fragments`, `test-scope-contract` |
 | C-V1 | 표시 버전은 `cooperative-9`이고 두 runtime 사본의 해시가 같다. 이전 hash의 workflow는 승인된 전환 뒤 5절 기록을 쓸 수 있다 | `runtime-versions`, `runtime-cooperative` |
 | C-S1 | `npm run check:manifest`, `npm run check:role-policy`, `node scripts/check-installer-parity.mjs`, `node scripts/build-mcp.mjs --check`가 통과한다 | 정적 검사 |
+| C-F1 | (v4) I24와 I25가 네 플랫폼에 있고, 교체한 옛 구절은 없다 | `rule-pins`, `agent-fragments`, `installed-layout-golden` |
+| C-F2 | (v4) `unmatched-result`가 있는 intent에 그 충돌 결과를 다시 보내면 `cooperative.result-recorded`가 나오지 않고 지금처럼 저장된다. 그런 항목이 없는 intent의 R3은 그대로다 | `runtime-cooperative` |
 | C-S2 | 고정 값의 변경이 10.1절에 적은 항목뿐이다 | `instruction-layout`, `installed-layout-golden`, `plan`, `runtime-ts-contract`, `manifest`, `package` |
 
 M2와 I13, I19의 실제 준수는 runtime이 관찰할 수 없다. 문장이 있다는 것만 확인한다.
@@ -630,6 +641,10 @@ runtime 파일과 생성물을 함께 쓰므로 T1–T3은 순서대로 한다.
 |---|---|---|
 | P1 | 8절에서 바꾸는 문장을 `rule-pins.json` 밖에서 확인하는 테스트 | T4 전에 원래 문장의 일부를 `tests/`에서 검색한다. `test-scope-contract.test.mjs:608`은 확인했다 |
 | P2 | registry 각 항목의 `sources` 범위 | 각 테스트와 fixture가 읽는 경로를 보고 적는다 |
+| F1 | (후속, v4) 최종 검토 M-3: stale이 된 미기록 최종 검사의 실패가 최초 최종 검토 시작 뒤 기록되면 그 `final-test` 결함을 재검증할 길이 없다(`verification.mts:242`, `:276`) | 2.5절의 "stale이 아닌" 조건을 다시 정하는 별도 작업 |
+| F2 | (후속, v4) 실패로 끝난 외부 작업 intent의 `unmatched-result`도 5절로 정리할 수 있다 | 정리 대상에서 뺄지 사용자가 정한다 |
+| F3 | (후속, v4) `finalScope: recheck`에서 고정 테스트 검색 범위가 수정한 파일만인지 | 지침 문장을 분명히 하는 별도 작업 |
+| F4 | (기존, v4) 틀린 `expectedRevision`으로 보낸 `failed` 결과의 `stale-result`는 풀리지 않는다 | 이전 runtime부터 있던 동작. 별도 작업 |
 | P3 | 생성 명령의 순서 | `scripts/build.mjs`, `update-runtime-assets.mjs`, `update-role-policy.mjs`, golden, `update-manifest.mjs`의 의존 관계를 확인한다 |
 
 ## 13. 결정 기록
@@ -643,6 +658,7 @@ runtime 파일과 생성물을 함께 쓰므로 T1–T3은 순서대로 한다.
 | U3 | 범위 | M1–M4와 저장 형식 변경 포함 | 흐름만 바꾸기: 실수 방지도 요청했다 | 깊이 Architectural |
 | U4 | M1의 방법 | 스크립트와 지침 | 지침만: 이미 있던 규칙을 세 역할이 모두 놓쳤다 | 6절, 8.3절 |
 | U5 | 남은 `unmatched-result` | 승인 기록으로 정리하는 기능 추가 | ARC 밖에서 push: 기록이 끊긴다. 상태 파일 수정: 금지된다 | 5절. 실제 2건은 별도 승인 |
+| U7 | 최종 검토 결함(2026-12-21) | I-1, M-1, M-2를 고친다(I24, I25, 4.1절 v4). M-3은 후속 작업으로 남긴다 | 모두 고치기: M-3은 드물고 잘못 통과하지 않으며 2.5절 설계를 다시 정해야 한다 | 12절의 후속 항목 |
 | U6 | task mode 검색 규칙의 충돌 | 최종 검증 전에 기존 금지 문장에 예외를 명시 | 그대로 두기: Tester가 고정 테스트 검색을 건너뛸 수 있다 | I23 |
 
 ### 작성자 판단

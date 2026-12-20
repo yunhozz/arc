@@ -1127,6 +1127,42 @@ for(const command of ['result','reconcile'])test(`${command} leaves state byte-i
  }
 });
 
+test('repeated conflicting check results are recorded as unmatched results',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState(),taskId='T2';
+ const descriptor=state.tasks[1].requiredChecks[0],changeFingerprint='sha256:'+'a'.repeat(64);
+ const actor={id:'tester2',role:'tester'},scope='task';
+ const options={readChanges:async()=>({tasks:{T2:changeFingerprint},final:changeFingerprint})};
+ const check=await versionCommand(f,'prepare',{operation:'check',taskId,arguments:{scope,actor,descriptor,changeFingerprint}},options);
+ assert.equal(check.decision,'allow',check.reason);
+ const intentId=check.requestId;
+ const original={status:'succeeded',messageRef:'tester:passed',data:{scope,taskId,actor,descriptor,changeFingerprint,verdict:'proven'}};
+ const submit=result=>versionCommand(f,'result',{intentId,result},options);
+ const completed=await submit(original);
+ assert.equal(completed.decision,'allow',completed.reason);
+ const concluded=await f.readState();
+ assert.equal(concluded.intents.find(intent=>intent.requestId===intentId).status,'succeeded');
+ assert.equal(concluded.checks.at(-1).verdict,'proven');
+ const unmatched=state=>state.unresolved.filter(entry=>entry.kind==='unmatched-result'&&entry.requestId===intentId);
+ assert.equal(unmatched(concluded).length,0);
+ const bytes=await fs.readFile(f.statePath);
+ const duplicate=await submit(original);
+ assert.equal(duplicate.decision,'allow',duplicate.reason);
+ assert.deepEqual(duplicate.ruleIds,['cooperative.result-recorded']);
+ assert.deepEqual(await fs.readFile(f.statePath),bytes);
+
+ const conflict={...original,messageRef:'tester:unmet',data:{...original.data,verdict:'unmet'}};
+ const first=await submit(conflict);
+ assert.equal(first.persisted,true);
+ const before=await f.readState();
+ assert.equal(unmatched(before).length,1);
+ const repeated=await submit(conflict);
+ assert.ok(!repeated.ruleIds.includes('cooperative.result-recorded'),repeated.reason);
+ assert.equal(repeated.persisted,true);
+ const after=await f.readState();
+ assert.equal(after.results.length,before.results.length+1);
+ assert.equal(unmatched(after).length,unmatched(before).length+1);
+});
+
 test('unresolved disposition validates every entry and keeps actual result history',async t=>{
  const f=await committedWorkflow(t),state=await f.readState();
  const first={intentId:'checked',revision:1},second={intentId:'other',revision:1};

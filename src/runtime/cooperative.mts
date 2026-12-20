@@ -25,6 +25,7 @@ function unrecordedResult(state:Dict,input:Dict){
  if(input.actor.role!=='orchestrator')return {decision:'hold',ruleIds:['cooperative.result-actor'],reason:`A ${intent.operation} result must be submitted with actor.role "orchestrator"; put the Tester or Reviewer only in result.data.actor. Nothing was recorded`};
  const {status,data}=input.result;
  if(!['succeeded','failed'].includes(intent.status)||intent.status!==status)return;
+ if(state.unresolved.some((entry:Dict)=>entry.kind==='unmatched-result'&&entry.requestId===intent.requestId))return;
  const fingerprint=fingerprintRequest({status,data});
  const recorded=state.results.find((r:Dict)=>r.requestId===intent.requestId&&fingerprintRequest({status:r.status,data:r.data})===fingerprint);
  if(recorded)return {decision:'allow',ruleIds:['cooperative.result-recorded'],reason:`Intent ${input.intentId} already has this result; nothing was recorded`,recordedResult:{recordRequestId:recorded.recordRequestId,messageRef:recorded.messageRef}};
