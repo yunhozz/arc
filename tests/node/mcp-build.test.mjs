@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import fs, {readFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
+const devDependencies = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).devDependencies;
 const script = path.join(repo, 'scripts/build-mcp.mjs');
 const output = 'lib/mcp/example.mjs';
 const runtimeOutput = 'lib/runtime/entry.mjs';
@@ -20,12 +21,12 @@ function runBuild(...args) {
   });
 }
 
-function fixture(t, typescript = '7.0.2') {
+function fixture(t, typescript = devDependencies.typescript) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-build-test-'));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
   fs.symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'), 'junction');
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
-    devDependencies: {typescript, '@types/node': '22.20.8'},
+    devDependencies: {typescript, '@types/node': devDependencies['@types/node']},
   }));
   fs.writeFileSync(path.join(root, 'tsconfig.mcp.json'), JSON.stringify({
     compilerOptions: {
