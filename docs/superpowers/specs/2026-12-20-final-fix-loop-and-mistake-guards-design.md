@@ -442,6 +442,12 @@ For every task, search tests and fixtures for pinned hashes, snapshots, golden c
 In task and final mode, before running tests, search tests and fixtures for each changed path, its file name and parent directory and its generated, rendered or installed outputs, or run the project's own command for this search; run each pinning test found that the brief omits, with its reason, and report the search result even when it is empty. A `finalScope: shard` assignment skips this search.
 ```
 
+**I23** — `agent-fragments.json` `tester.verification-steps`(`:94`)의 1번과 `verification-common.md:10`에 있는 `In task mode, DO NOT search reverse dependencies.`를 각각 교체. 기존 금지 규칙과 I16이 충돌해 T5의 task Tester가 고정 테스트 검색을 멈췄다(2026-12-20 관찰).
+
+```text
+In task mode, DO NOT search reverse dependencies; the search for pinning tests in this step is required and is not a reverse dependency search.
+```
+
 Planner가 읽기 전용 환경이라 명령을 실행할 수 없으면 Grep으로 같은 검색을 하거나 Orchestrator에게 Scouter 조회를 요청한다. I14의 "run or repeat"가 이를 허용한다.
 
 **I17** — `verification-common.md:14`, `the user chooses that run.` 뒤에 추가
@@ -540,7 +546,7 @@ Ask the user to approve the exact entries before recording this. It marks the en
 | `package.json` | 변경 없음: 새 스크립트를 배포하지 않는다 |
 | `verification-common.md`, `commit-common.md`, `coordination-common.md`, `cooperative-cli.md` | 변경: 8절 |
 | 네 플랫폼의 `SKILL.md`, `references/verification.md` | 변경: I12 |
-| `lib/prompts/agent-fragments.json` | 변경: I12, I15, I16 |
+| `lib/prompts/agent-fragments.json` | 변경: I12, I15, I16, I23 |
 | `lib/policy/role-policy.json`과 관리 블록이 있는 파일 | 변경: I11, I12와 재생성 |
 | `planning-common.md`, `handoff-prep-common.md` | 변경: I11의 구절만. M1 절차는 I14와 I15에 둔다 |
 | `README*.md`, `docs/harness-operation*.md` | 변경 없음: 이 흐름을 설명하는 문장이 없다 |
@@ -637,6 +643,7 @@ runtime 파일과 생성물을 함께 쓰므로 T1–T3은 순서대로 한다.
 | U3 | 범위 | M1–M4와 저장 형식 변경 포함 | 흐름만 바꾸기: 실수 방지도 요청했다 | 깊이 Architectural |
 | U4 | M1의 방법 | 스크립트와 지침 | 지침만: 이미 있던 규칙을 세 역할이 모두 놓쳤다 | 6절, 8.3절 |
 | U5 | 남은 `unmatched-result` | 승인 기록으로 정리하는 기능 추가 | ARC 밖에서 push: 기록이 끊긴다. 상태 파일 수정: 금지된다 | 5절. 실제 2건은 별도 승인 |
+| U6 | task mode 검색 규칙의 충돌 | 최종 검증 전에 기존 금지 문장에 예외를 명시 | 그대로 두기: Tester가 고정 테스트 검색을 건너뛸 수 있다 | I23 |
 
 ### 작성자 판단
 

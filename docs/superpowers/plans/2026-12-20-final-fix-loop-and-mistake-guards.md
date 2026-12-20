@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md`, sha256 `42f63309796a2d8e6117f7293dd256fbc3d34d45088772a258b41fd5e5cb6b10`, 2026-12-20 사용자 승인(5절 포함)
 
+**Spec 개정:** I23과 결정 U6 추가, 2026-12-20 사용자 승인. T6에 적용한다.
+
 **실행 위치:** `/Users/yunho/Desktop/project/arc/.claude/worktrees/ui-skills`, branch `feat/ui-skills`, 계획 작성 시 HEAD `7f558c25`
 
 ## 전역 제약
@@ -419,6 +421,30 @@ Tester는 `node scripts/related-tests.mjs --stdin`에 T1–T4 커밋의 변경 �
 
 ---
 
+### Task T6: task mode 검색 규칙의 충돌 해소
+
+**목표:** Tester 프로필과 공통 검증 지침의 "역의존성 검색 금지"와 "고정 테스트 검색"(I16)이 충돌하지 않게 한다.
+
+**Files**
+- Modify: `lib/prompts/agent-fragments.json:94`와 `shared/skill/references/verification-common.md:10`(spec I23), `tests/node/fixtures/rule-pins.json`(바뀐 문장이 든 항목만), `tests/node/plan.test.mjs`(`renderingBaseline` 8개)
+- 재생성: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+
+**선행 작업:** T5의 커밋. **기준:** C-I1의 I23, C-S1, C-S2
+
+- [ ] **1.** `rule-pins.json`에서 바뀐 문장이 든 항목의 `text`를 새 문장으로 고치고 `rule-pins` 테스트가 실패하는지 본다.
+- [ ] **2.** `agent-fragments.json`과 `verification-common.md`에 I23을 적용한다. 다른 문장은 바꾸지 않는다.
+- [ ] **3.** `renderingBaseline`, golden(`--diff` 확인 뒤 `--write`), `MANIFEST.sha256` 순서로 갱신한다. golden에서는 Tester 프로필과 `verification-common.md`만 바뀌어야 한다.
+
+**필수 Tester 검사**
+- `T6-A`: `node --test tests/node/rule-pins.test.mjs tests/node/agent-fragments.test.mjs tests/node/test-scope-contract.test.mjs tests/node/composite-instructions.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/manifest.test.mjs tests/node/related-tests.test.mjs tests/node/role-policy.test.mjs`
+- `T6-B`: `node scripts/update-manifest.mjs --check`
+- `T6-C`: `node scripts/update-role-policy.mjs --check`
+- `T6-D`: `python3 -B -m unittest tests.test_harness_contract tests.test_claude_payload tests.test_arc_policy`
+
+**커밋:** `fix(prompts): task Tester의 고정 테스트 검색을 막던 규칙 충돌 해소`. 이 계획과 spec의 개정도 함께 담는다.
+
+---
+
 ## 추적표
 
 ### spec 10.1
@@ -487,6 +513,8 @@ T5 커밋 뒤 깨끗한 HEAD에서 최종 Tester 1명이 `mode: final`, `finalSc
 
 **전체 회귀:** 사용자가 승인하지 않았으므로 필수 검사가 아니다. Orchestrator는 최종 Tester를 배정하기 직전에 실행 여부를 사용자에게 묻는다(2026-12-20 사용자 지시). 권장은 실행하지 않는 것이다. 실행하기로 하면 Tester에게 맡긴다. 바꾼 모듈의 직접 소비자를 위 목록이 다루고, 완료를 늦추지 않기 때문이다. 다만 목록 밖의 간접 영향은 확인하지 못한 채 남는다.
 
+**개정(v2):** 사용자가 전체 회귀 실행을 승인했다. 최종 Tester는 T6 커밋 뒤의 HEAD에서 실행한다. `ps`가 필요해 건너뛴 테스트 4개는 사용자 선택에 따라 Orchestrator가 host에서 실행한다.
+
 **최종 Reviewer:** 최종 Tester 작업이 끝난 뒤 base..HEAD 전체를 한 번 검토한다. 결함은 Implementer → Reviewer 순서로 고친다.
 
 ## 남은 위험
@@ -520,3 +548,5 @@ T5 커밋 뒤 깨끗한 HEAD에서 최종 Tester 1명이 `mode: final`, `finalSc
 | 버전 | 시각 | 구분 | 영향 작업 | 이유 |
 |---|---|---|---|---|
 | v1 | 2026-12-20 22:01 KST | 최초 계획 | T1–T5 | 최초 작성, 사용자 승인 |
+| v2 | 2026-12-20 22:36 KST | 계약 변경 | T6, 최종 검증 | T5 검증에서 찾은 지침 충돌을 고치고 전체 회귀 결정을 반영, 사용자 승인 |
+| v3 | 2026-12-20 22:39 KST | 계약 변경 | T6 | 같은 금지 문장이 `verification-common.md:10`에도 있어 T6의 파일에 추가. 사용자가 승인한 문장은 그대로다 |
