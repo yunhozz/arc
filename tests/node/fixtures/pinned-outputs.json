@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "pins": [
+    {
+      "id": "runtime-hash",
+      "kind": "hash",
+      "run": "tests/node/runtime-versions.test.mjs",
+      "files": ["tests/node/runtime-versions.test.mjs"],
+      "sources": ["src/runtime/", "lib/runtime/", "shared/skill/runtime/"],
+      "update": "Set baselineHash to the regenerated runtime hash"
+    },
+    {
+      "id": "installed-layout",
+      "kind": "golden",
+      "run": "tests/node/installed-layout-golden.test.mjs",
+      "files": [
+        "tests/node/fixtures/installed-layout-golden.json",
+        "tests/node/installed-layout-golden.test.mjs"
+      ],
+      "sources": ["lib/installer/", "lib/models/", "lib/platforms/", "lib/policy/", "lib/prompts/", "shared/skill/", "codex/", "claude/", "gemini/", "grok/"],
+      "update": "Run node tests/node/fixtures/installed-layout.mjs --write"
+    },
+    {
+      "id": "rendering-baseline",
+      "kind": "hash",
+      "run": "tests/node/plan.test.mjs",
+      "files": ["tests/node/plan.test.mjs"],
+      "sources": [
+        "lib/installer/", "lib/models/", "lib/platforms/", "lib/policy/", "lib/prompts/",
+        "codex/skill/", "codex/agents/", "claude/skill/", "claude/agents/", "shared/skill/references/",
+        "src/runtime/git-query.mts", "lib/runtime/git-query.mjs", "shared/skill/runtime/git-query.mjs"
+      ],
+      "update": "Set renderingBaseline to the hash of the regenerated rendering"
+    },
+    {
+      "id": "protected-files",
+      "kind": "hash",
+      "run": "tests/node/instruction-layout.test.mjs",
+      "files": ["tests/node/fixtures/instruction-contracts.json"],
+      "sources": [
+        "shared/skill/runtime/evaluate.mjs",
+        "shared/skill/runtime/identity.mjs",
+        "shared/skill/runtime/operations.mjs",
+        "shared/skill/runtime/schema.mjs",
+        "lib/runtime/evaluate.mjs",
+        "lib/runtime/identity.mjs",
+        "lib/runtime/operations.mjs",
+        "lib/runtime/schema.mjs",
+        "claude/skill/models.toml",
+        "shared/skill/runtime/adapters/claude.mjs",
+        "shared/skill/runtime/adapters/codex.mjs",
+        "shared/skill/runtime/capabilities.mjs",
+        "shared/skill/runtime/gate.mjs",
+        "shared/skill/runtime/git-evidence.mjs",
+        "shared/skill/runtime/git-query.mjs",
+        "shared/skill/runtime/role-policy.json",
+        "shared/skill/runtime/store.mjs",
+        "codex/skill/models.toml",
+        "lib/cli/progress.mjs",
+        "lib/cli/root.mjs",
+        "lib/policy/role-policy.json",
+        "lib/runtime/adapters/claude.mjs",
+        "lib/runtime/adapters/codex.mjs",
+        "lib/runtime/capabilities.mjs",
+        "lib/runtime/gate.mjs",
+        "lib/runtime/git-evidence.mjs",
+        "lib/runtime/git-query.mjs",
+        "lib/runtime/store.mjs",
+        "src/runtime/evaluate.mts",
+        "src/runtime/identity.mts",
+        "src/runtime/operations.mts",
+        "src/runtime/schema.mts",
+        "src/runtime/adapters/claude.mts",
+        "src/runtime/adapters/codex.mts",
+        "src/runtime/capabilities.mts",
+        "src/runtime/gate.mts",
+        "src/runtime/git-evidence.mts",
+        "src/runtime/git-query.mts",
+        "src/runtime/store.mts"
+      ],
+      "update": "Refresh the SHA-256 values in the protected map from the corresponding files"
+    },
+    {
+      "id": "rule-pins",
+      "kind": "text",
+      "run": "tests/node/rule-pins.test.mjs",
+      "files": ["tests/node/fixtures/rule-pins.json"],
+      "sources": ["codex/", "claude/", "gemini/", "grok/", "shared/skill/references/", "lib/prompts/", "lib/policy/", "lib/installer/global-config.mjs"],
+      "update": "Update the pinned instruction text to match the approved rule changes"
+    },
+    {
+      "id": "runtime-exports",
+      "kind": "golden",
+      "run": "tests/node/runtime-ts-contract.test.mjs",
+      "files": ["tests/node/fixtures/runtime-exports.json"],
+      "sources": ["src/runtime/", "lib/runtime/", "lib/installer/runtime-assets.mjs"],
+      "update": "Update the fixture with the approved runtime exports"
+    },
+    {
+      "id": "bridge-args",
+      "kind": "golden",
+      "run": "tests/node/bridge-args-golden.test.mjs",
+      "files": [
+        "tests/node/fixtures/bridge-args-golden.mjs",
+        "tests/node/fixtures/bridge-args-golden.json",
+        "tests/node/bridge-args-golden.test.mjs"
+      ],
+      "sources": [
+        "src/runtime/role-bridge-args.mts", "lib/runtime/role-bridge-args.mjs",
+        "src/runtime/grok-stream.mts", "lib/runtime/grok-stream.mjs",
+        "src/runtime/gemini-stream.mts", "lib/runtime/gemini-stream.mjs",
+        "src/runtime/role-dispatch-policy.mts", "lib/runtime/role-dispatch-policy.mjs",
+        "src/runtime/tool-access.mts", "lib/runtime/tool-access.mjs"
+      ],
+      "update": "Update the bridge argument fixtures to match the approved command arguments"
+    },
+    {
+      "id": "manifest",
+      "kind": "hash",
+      "run": "npm run check:manifest",
+      "files": ["MANIFEST.sha256"],
+      "sources": [
+        "install.command", "package.json", "bin/", "lib/", "native/binding.c", "native/binding.gyp",
+        "scripts/", "vendor/", "prebuilds/", "shared/skill/", "codex/", "claude/", "gemini/", "grok/",
+        "src/runtime/", "src/mcp/"
+      ],
+      "update": "Run node scripts/update-manifest.mjs"
+    }
+  ],
+  "ignored": [
+    {"file": "tests/node/runtime-cooperative.test.mjs", "reason": "Hashes of synthetic documents and historical versions"},
+    {"file": "tests/node/runtime-target-preparation.test.mjs", "reason": "Hashes of synthetic documents"},
+    {"file": "tests/node/runtime-target-preparation.integration.test.mjs", "reason": "Hashes of synthetic documents"},
+    {"file": "tests/installer-parity.json", "reason": "Hashes of retired tests"},
+    {"file": "tests/node/upgrade-snapshot-scope.test.mjs", "reason": "Snapshot names an upgrade scope, not a pinned value"}
+  ]
+}

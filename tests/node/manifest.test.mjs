@@ -244,3 +244,12 @@ test('payload with a different agent-browser version is rejected after manifest 
  refresh(root);
  assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION', message: /Invalid provenance.*agent-browser/});
 });
+
+test('related test finder is excluded from the manifest and rejected in package payloads', t => {
+ const finder = 'scripts/related-tests.mjs';
+ const bytes = Buffer.from('// source-only test finder\n');
+ assert.equal(api.renderManifest(new Map([[finder, bytes]])).toString(), '');
+ const root = fixture(t);
+ fs.writeFileSync(path.join(root, finder), bytes);
+ assert.throws(() => verify(root), /Related test finder is forbidden in package payload/);
+});
