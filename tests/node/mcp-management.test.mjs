@@ -244,7 +244,8 @@ test('createManagementLoader caches per packageRoot and retries after a failed i
 });
 
 test('MANAGEMENT_TOOLS describes the read-only and configure tools and leaves TOOLS unchanged', () => {
-  assert.equal(TOOLS.length, 16);
+  assert.equal(TOOLS.length, 17);
+  assert.ok(TOOLS.some(tool => tool.name === 'arc_ui_skills'));
   const names = MANAGEMENT_TOOLS.map(tool => tool.name);
   assert.ok(names.includes('arc_system_status') && names.includes('arc_watch_events'));
   assert.ok(names.includes('arc_configure_preview') && names.includes('arc_configure_apply'));
@@ -332,12 +333,55 @@ function treeHash(userHome) {
       if (rel === '.arc/management.lock') continue;
       const stat = fs.lstatSync(file);
       if (stat.isDirectory()) { lines.push('d ' + rel); walk(file, rel); } else if (stat.isSymbolicLink()) lines.push('l ' + rel + ' ' + fs.readlinkSync(file));
-      else lines.push('f ' + rel + ' ' + fs.readFileSync(file, 'utf8').split(userHome).join('<HOME>'));
+      else {
+        let content = fs.readFileSync(file, 'utf8');
+        if (rel === '.arc/agent-browser.json') {
+          const recordedAtSources = new WeakMap();
+          const parsed = JSON.parse(content, function (key, value, context) {
+            if (key === 'recordedAt') recordedAtSources.set(this, context?.source);
+            return value;
+          });
+          if (typeof parsed?.recordedAt !== 'string' || !Number.isFinite(Date.parse(parsed.recordedAt))) {
+            assert.fail(`${rel} must contain a valid recordedAt`);
+          }
+          const recordedAt = recordedAtSources.get(parsed);
+          const offset = content.indexOf(recordedAt);
+          if (offset === -1 || offset !== content.lastIndexOf(recordedAt)) {
+            assert.fail(`${rel} must contain the recordedAt value text exactly once`);
+          }
+          content = content.slice(0, offset) + '"<RECORDED_AT>"' + content.slice(offset + recordedAt.length);
+        }
+        lines.push('f ' + rel + ' ' + content.split(userHome).join('<HOME>'));
+      }
     }
   };
   walk(userHome, '');
   return lines.join('\n');
 }
+
+test('treeHash rejects an agent-browser record without a valid recordedAt', t => {
+  const userHome = tempDir(t);
+  const arcDir = path.join(userHome, '.arc');
+  fs.mkdirSync(arcDir);
+  const recordPath = path.join(arcDir, 'agent-browser.json');
+  const writeRecord = record => fs.writeFileSync(recordPath, JSON.stringify(record));
+
+  writeRecord({version: '1.0.0', recordedAt: 'not-a-date'});
+  assert.throws(() => treeHash(userHome), {code: 'ERR_ASSERTION', message: /recordedAt/});
+  writeRecord({version: '1.0.0'});
+  assert.throws(() => treeHash(userHome), {code: 'ERR_ASSERTION', message: /recordedAt/});
+
+  writeRecord({version: '1.0.0', recordedAt: '2026-12-20T00:00:00.000Z'});
+  const first = treeHash(userHome);
+  const record = {version: '1.0.0', recordedAt: '2026-12-21T00:00:00.000Z'};
+  writeRecord(record);
+  const compact = treeHash(userHome);
+  assert.equal(compact, first);
+  fs.writeFileSync(recordPath, JSON.stringify(record, null, 2));
+  assert.notEqual(treeHash(userHome), compact);
+  writeRecord({version: '2.0.0', recordedAt: '2026-12-21T00:00:00.000Z'});
+  assert.notEqual(treeHash(userHome), first);
+});
 
 const KO = {mode: 'apply', hosts: ['claude'], settings: {language: 'ko'}};
 
