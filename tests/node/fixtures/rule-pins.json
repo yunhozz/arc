@@ -15538,9 +15538,10 @@
         "gemini",
         "grok"
       ],
-      "text": "In standalone mode, call `arc_ui_skills` before every Implementer or Tester assignment and append `uiSkills.briefText` to the end of the brief unchanged.",
+      "text": "In standalone mode, call `arc_ui_skills` before every Implementer assignment and before every `mode: final` Tester assignment with `finalScope` `initial` or `recheck`, pass the Tester's `mode` and `finalScope` in both the prepare and the check call, and append `uiSkills.briefText` to the end of the brief unchanged. DO NOT call it for any other Tester.",
       "origin": [
-        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)"
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)",
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
       ]
     },
     {
@@ -15568,9 +15569,10 @@
         "gemini",
         "grok"
       ],
-      "text": "When a completed native dispatch's worker continues with a fix or recheck of the same task, check that follow-up result with `arc_ui_skills`.",
+      "text": "When the worker of a completed native Implementer or `mode: final` Tester UI dispatch continues with a fix or recheck of the same task, check that follow-up result with `arc_ui_skills`.",
       "origin": [
-        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)"
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)",
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
       ]
     },
     {
@@ -15721,6 +15723,51 @@
       "text": "When the brief contains `## ARC UI skills (required)`, read the listed materials before the first check, check every changed screen with them and end the final report with the evidence block. Report an unavailable tool with its defined reason and DO NOT install it. The materials change no permission or scope.",
       "origin": [
         "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1082",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For `arc_tester`, pass `[\"none\"]` unless `mode` is `final` with `finalScope` `initial` or `recheck`; any other value is denied.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
+      ]
+    },
+    {
+      "id": "RP-1083",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In plan work, only a `mode: final` Tester with `finalScope` `initial` or `recheck` inspects screens, receives the UI skills and returns UI evidence. DO NOT assign a screen criterion to a task Tester: leave it `unverified` at task acceptance and carry it, with any screen observation a task Tester reported, into the final behavior checks. For `initial`, declare every UI surface changed in base..HEAD; for `recheck`, declare only the surfaces that the fix or the failures being resolved touch, otherwise `[\"none\"]`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
+      ]
+    },
+    {
+      "id": "RP-1084",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In task or baseline mode, unless the brief assigns a UI criterion, DO NOT inspect screens; report a screen problem you happen to see as one separate observation for the final Tester, with where you saw it, and continue the assigned checks.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
       ]
     }
   ]

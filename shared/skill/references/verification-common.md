@@ -110,6 +110,8 @@ Briefs MUST supply workspace, existing launch command/URL, account/test-data sco
 
 A valid evidence block only allows the run to complete. A browser criterion that ended as `unavailable` stays `unverified`.
 
+In plan work, only a `mode: final` Tester with `finalScope` `initial` or `recheck` inspects screens, receives the UI skills and returns UI evidence. DO NOT assign a screen criterion to a task Tester: leave it `unverified` at task acceptance and carry it, with any screen observation a task Tester reported, into the final behavior checks. For `initial`, declare every UI surface changed in base..HEAD; for `recheck`, declare only the surfaces that the fix or the failures being resolved touch, otherwise `["none"]`.
+
 <a id="criterion-evidence-and-finding-handoff"></a>
 ### Criterion evidence and finding handoff
 

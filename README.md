@@ -68,7 +68,7 @@ The Orchestrator calls tools on the local ARC MCP server, which calls the core A
 
 ARC includes UI guidance for web, app, and terminal work. The compressed package is about 2.1 MB. The optional `agent-browser` program adds about 22 to 26 MB, depending on the platform. Searching the UI materials requires Python 3. ARC can be installed without Python.
 
-Browser checks through a bridge dispatch require macOS, Google Chrome, and a granted `browser-cdp` service. In Standalone, follow the UI evidence check in the role instructions. For a dispatch prepared through Mixed routing, the runtime checks the evidence before the dispatch can complete. Maintainers refresh the bundled skills with `scripts/update-skills.sh`.
+Browser checks through a bridge dispatch require macOS, Google Chrome, and a granted `browser-cdp` service. In Standalone, follow the UI evidence check in the role instructions. For a dispatch prepared through Mixed routing, the runtime checks the evidence before the dispatch can complete. Maintainers refresh the bundled skills with `scripts/update-skills.sh`. In plan work, only the final Tester checks screens with these skills; task Testers do not receive them.
 
 ### Upgrade notes
 

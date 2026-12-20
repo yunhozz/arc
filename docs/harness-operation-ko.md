@@ -156,7 +156,7 @@ TUI의 강제 종료 흐름에서는 사용자 확인을 받은 뒤 실행 중�
 
 ARC는 웹, 앱, 터미널 작업에 필요한 UI 지침을 포함합니다. 압축 패키지의 크기는 약 2.1 MB입니다. 선택적 `agent-browser` 프로그램은 플랫폼에 따라 약 22~26 MB를 추가로 차지합니다. UI 자료를 검색하려면 Python 3이 필요하며, Python 없이도 ARC를 설치할 수 있습니다.
 
-bridge 디스패치로 브라우저를 확인하려면 macOS, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다.
+bridge 디스패치로 브라우저를 확인하려면 macOS, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다. 계획이 있는 작업에서는 최종 Tester만 이 스킬로 화면을 확인하며, 작업별 Tester에게는 전달하지 않습니다.
 
 ### 관리 및 관찰 도구
 

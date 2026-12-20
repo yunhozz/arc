@@ -226,7 +226,9 @@ test('all four platform profiles include the UI materials and evidence instructi
     assert.equal(profiles.length, 4);
     for (const {path: file} of profiles) {
       const installed = installedTemplate(file);
-      assert.ok(renderAgentProfile(installed.path, installed.bytes, registry).toString().includes(sentence), file);
+      const profile = renderAgentProfile(installed.path, installed.bytes, registry).toString();
+      assert.ok(profile.includes(sentence), file);
+      if (role === 'tester') assert.ok(profile.includes(pinText('RP-1084')), file + ': RP-1084');
     }
   }
 });
