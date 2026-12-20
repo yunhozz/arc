@@ -481,3 +481,9 @@
 - **승인 (사용자 위임).** 이 계획 v1은 사용자가 위임한 Orchestrator 승인으로 승인했다(2026-12-20). 위임 문장: "이번만 spec, plan 나 대신 승인하고 진행해."
 
 (이후 실행 중 진행 기록. T4 1단계의 O2 결과도 여기에 적는다.)
+
+- **T1 인수 (2026-12-20).** 커밋 `6db05533`. Tester 21개 통과.
+- **T2 인수 (2026-12-20).** 커밋 `1c38b4a4`. 첫 Tester가 JSON 재직렬화로 서식 차이가 가려진다는 지적(`check-t2:failure`)을 냈다. Implementer가 원문에서 `recordedAt` 값만 바꾸도록 고쳤고, 재확인 Tester가 R2-C2를 승인 문구 기준으로 통과 판정했다.
+- **T3 인수 (2026-12-20).** 커밋 `e6ef654c`. Tester 24개 통과.
+- **O2 (T4 1단계).** 변경 전 호스트(`TERM=xterm-256color`, `COLORTERM=truecolor`)에서 실패한 두 테스트는 `Configure up/down moves between design tiers in PTY`(`:132`)와 `diagram resize blocks editing and role picker retains pending effort`(`:159`)이다. 근거는 Orchestrator가 `7d2930c8`에서 실행한 전체 테스트 기록이다. Bridge Implementer의 실행 환경은 `TERM=dumb`라 1단계에서 재현되지 않았다.
+- **T4 보정 (Orchestrator).** `:43-46` 테스트는 호스트의 `TERM`을 물려받으므로, `TERM=dumb` 환경에서는 색 경로를 거치지 않아 R5-C2를 만족할 수 없다. 이 테스트의 env에만 `TERM: 'xterm-256color'`를 명시한다. 설계 J-P3("`:43-46`은 색 유지")의 범위 안이다.
