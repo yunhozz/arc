@@ -248,13 +248,9 @@ async function laterAssignmentFixtures(t){
   const saveRevision=async(name,bytes,kind='plan')=>{
    const sourcePath=kind==='plan'?planPath:specPath;
    await fs.writeFile(sourcePath,bytes);
-   let output='';
-   const code=await runCli(['handoff-record','save-revision','--cwd',root,'--slug','fixture','--input','-'],{
-    input:JSON.stringify({sourcePath,contentHash:hash(bytes),name}),output:{write:s=>output+=s},
-   });
-   assert.equal(code,0,output);
-   const result=JSON.parse(output);
-   assert.equal(result.decision,'allow',output);
+   const {exitCode,result}=await executeWorkflowRequest({command:'handoff-record save-revision',cwd:root,slug:'fixture',input:{sourcePath,contentHash:hash(bytes),name}});
+   assert.equal(exitCode,0,JSON.stringify(result));
+   assert.equal(result.decision,'allow',JSON.stringify(result));
    return result.path;
   };
   const approveRevision=(id,n,{affected,revised=[]})=>mutate('record','approval:'+id,{evidence:{kind:'approval',messageRef:id,data:{

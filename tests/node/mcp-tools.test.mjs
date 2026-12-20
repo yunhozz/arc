@@ -32,7 +32,7 @@ import {initInput} from '../harness/mcp-response-capture.mjs';
 const toolNames = [
   'arc_init', 'arc_record', 'arc_status', 'arc_reconcile', 'arc_prepare', 'arc_result',
   'arc_routing_status', 'arc_prepare_dispatch', 'arc_run_dispatch', 'arc_observe', 'arc_resume',
-  'arc_cancel', 'arc_cleanup_dispatches', 'arc_start_host_service', 'arc_handoff_record_write',
+  'arc_cancel', 'arc_cleanup_dispatches', 'arc_start_host_service', 'arc_ui_skills', 'arc_handoff_record_write',
   'arc_handoff_record_save_revision',
 ];
 const viewTools = ['arc_status', 'arc_prepare', 'arc_result', 'arc_reconcile', 'arc_record'];
@@ -87,7 +87,7 @@ async function fixture(t) {
 }
 
 test('tool table matches runtime commands', () => {
-  assert.equal(TOOLS.length, 16);
+  assert.equal(TOOLS.length, 17);
   assert.deepEqual(new Set(TOOLS.map(tool => tool.name)), new Set(toolNames));
   assert.equal(TOOLS.find(tool => tool.name === 'arc_handoff_record_save_revision').command,
     'handoff-record save-revision');
@@ -99,6 +99,9 @@ test('schemas drop dash properties and require the fields in the tool contract',
   assert.equal(Object.hasOwn(schema('arc_handoff_record_write').properties, 'workflow'), false);
   assert.deepEqual(schema('arc_handoff_record_write').required, ['platform', 'cwd', 'slug', 'input']);
   assert.deepEqual(schema('arc_routing_status').required, ['platform', 'cwd', 'input']);
+  assert.deepEqual(schema('arc_ui_skills').required, ['platform', 'cwd', 'input']);
+  assert.equal(Object.hasOwn(schema('arc_ui_skills').properties, 'workflow'), false);
+  assert.equal(Object.hasOwn(schema('arc_ui_skills').properties, 'slug'), false);
   assert.deepEqual(schema('arc_cleanup_dispatches').required, ['platform', 'cwd']);
   assert.deepEqual(schema('arc_status'), {
     type: 'object', additionalProperties: false, required: ['platform', 'cwd', 'workflow'],
@@ -493,7 +496,7 @@ test('each tool matches direct CLI result with full status', async t => {
     await createLease(claudeHome, {...bridge, dispatchId: 'observe'});
     await createLease(claudeHome, {...bridge, dispatchId: 'cleanup'});
     await createLease(claudeHome, {
-      ...native, dispatchId: 'host-service', role: 'arc_tester', gate: {kind: 'tester', mode: 'task'},
+      ...native, dispatchId: 'host-service', role: 'arc_tester', ui: {surfaces: ['none'], evidence: null}, gate: {kind: 'tester', mode: 'task'},
       toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: ['browser-playwright-chromium'], envPresets: []},
     });
 
@@ -516,6 +519,8 @@ test('each tool matches direct CLI result with full status', async t => {
       {mechanism: 'service.browser-playwright-chromium', problem: 'playwright_missing'},
     ]);
 
+    const uiSkills = await allow('ui-skills', {}, {hostPlatform: routing.hostPlatform, role: 'arc_tester', mode: 'task', uiSurfaces: ['none']});
+    assert.equal(uiSkills.uiSkills.delivery, 'none');
     await allow('handoff-record write', slug, {content: '# Handoff\n'});
     await allow('handoff-record save-revision', slug, {sourcePath, contentHash, name: 'plan.v2.md'});
     assert.deepEqual(normal, new Set(toolNames));
@@ -1205,6 +1210,7 @@ const EXPECTED_GUIDES = {
       planRef: {type: 'object', description: 'Required for arc_implementer only.'},
       mode: {enum: MODES, description: 'Required for arc_tester only.'},
       finalScope: {enum: FINAL_SCOPES, description: 'Required for arc_tester with mode final only.'},
+      uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, description: 'Required for arc_implementer and arc_tester only. Use ["none"] for work without UI. arc_tester accepts other values only with mode final and finalScope initial or recheck.'},
     },
   },
   arc_run_dispatch: {
@@ -1217,7 +1223,8 @@ const EXPECTED_GUIDES = {
       ...routeProperties, dispatchId: DISPATCH_ID,
       waitMs: {type: 'integer', minimum: 0, maximum: 600000, description: 'Bridge dispatches only. Above the platform limit use the CLI.'},
       event: {enum: EVENTS, description: 'Native dispatches only, where it is required.'},
-      nativeAgentId: {type: 'string', minLength: 1, maxLength: 256, description: 'Required with event started only.'},
+      nativeAgentId: {type: 'string', minLength: 1, maxLength: 256, description: 'Required with event started only. Use the agent ID returned by the spawn; a placeholder such as pending is denied.'},
+      uiEvidence: {type: 'object', description: 'Native UI dispatches with event completed only, where it is required.'},
     },
   },
   arc_resume: {
@@ -1239,6 +1246,18 @@ const EXPECTED_GUIDES = {
     type: 'object', additionalProperties: false, required: [...ROUTE, 'dispatchId'],
     properties: {...routeProperties, dispatchId: DISPATCH_ID},
   },
+  arc_ui_skills: {
+    type: 'object', additionalProperties: false, required: ['hostPlatform', 'role', 'uiSurfaces'],
+    properties: {
+      hostPlatform: PLATFORM,
+      role: {enum: ['arc_implementer', 'arc_tester']},
+      mode: {enum: MODES},
+      finalScope: {enum: FINAL_SCOPES},
+      uiSurfaces: {type: 'array', items: {enum: ['web', 'app', 'terminal', 'none']}, minItems: 1, uniqueItems: true},
+      allowedPaths: {type: 'array', items: {type: 'string'}},
+      uiEvidence: {type: ['object', 'null']},
+    },
+  },
   arc_handoff_record_write: {type: ['object'], required: ['content'], properties: {content: {type: 'string', minLength: 1}}},
   arc_handoff_record_save_revision: {
     type: 'object', additionalProperties: false, required: ['sourcePath', 'contentHash', 'name'],
@@ -1249,6 +1268,7 @@ const VIEW_SENTENCE = 'Use view "summary" (default) to omit proposedTransition f
   'A repeated requestId returns a replay hold, so request "full" on the first call.';
 const VIEW_DESCRIPTIONS = {
   arc_status: 'Get workflow status. Use view "summary" (default) for key workflow details, "compact" for the decision, revision, target head and branch, open unresolved entries, in-progress intents, open findings, task statuses and change fingerprints, or "full" for the complete runtime result.',
+  arc_ui_skills: 'Prepare UI skill materials for an Implementer or final-mode Tester, or check the returned UI evidence. Read-only.',
   arc_status_batch: 'Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".',
   arc_prepare: 'Prepare a workflow operation. ' + VIEW_SENTENCE,
   arc_result: 'Record an operation result. ' + VIEW_SENTENCE,
@@ -1278,7 +1298,7 @@ test('tools/list advertises the runtime input guides', async t => {
   const {server, token} = await startGuideServer(t, () => ({executeWorkflowRequest() { return {exitCode: 0, result: {}}; }}));
   const list = await mcpRequest(server, token, 'tools/list');
   const tools = Object.fromEntries(list.result.tools.map(tool => [tool.name, tool]));
-  assert.equal(Object.keys(EXPECTED_GUIDES).length, 15);
+  assert.equal(Object.keys(EXPECTED_GUIDES).length, 16);
   for (const [name, guide] of Object.entries(EXPECTED_GUIDES)) {
     assert.deepEqual(tools[name].inputSchema.properties.input, guide, name);
     assert.equal(tools[name].inputSchema.additionalProperties, false, name);
@@ -1301,7 +1321,7 @@ test('HTTP calls pass incomplete input to the runtime', async t => {
   }));
   const list = await mcpRequest(server, token, 'tools/list');
   const tools = list.result.tools.filter(tool => Object.hasOwn(EXPECTED_GUIDES, tool.name));
-  assert.equal(tools.length, 15);
+  assert.equal(tools.length, 16);
   for (const tool of tools) {
     for (const input of [{}, {bogusKey: 1}]) {
       seen.length = 0;
@@ -1389,7 +1409,7 @@ test('workflow guide values match runtime decisions', async t => {
 const hostEnvironments = DEFAULT_PLATFORM_REGISTRY.platforms.flatMap(platform => platform.executionEnvironments ?? []);
 
 async function routingFields(cwd, command, input) {
-  const {result} = await direct({command, cwd, workflowId: 'w1', input}, {env: {}});
+  const {result} = await direct({command, cwd, workflowId: command === 'ui-skills' ? undefined : 'w1', input}, {env: {}});
   return result.invalidFields ?? [];
 }
 
@@ -1397,7 +1417,7 @@ test('routing guides match runtime key checks', async t => {
   const cwd = await createTempGitRepo(t);
   const commands = {
     arc_routing_status: 'routing-status', arc_prepare_dispatch: 'prepare-dispatch', arc_run_dispatch: 'run-dispatch',
-    arc_observe: 'observe', arc_resume: 'resume', arc_cancel: 'cancel', arc_start_host_service: 'start-host-service',
+    arc_observe: 'observe', arc_resume: 'resume', arc_cancel: 'cancel', arc_start_host_service: 'start-host-service', arc_ui_skills: 'ui-skills',
   };
   for (const [name, command] of Object.entries(commands)) {
     const guide = EXPECTED_GUIDES[name];
@@ -1424,13 +1444,13 @@ test('routing guide values match runtime checks', async t => {
   for (const role of dispatchGuide.role.enum) assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role}, 'role'), 0, role);
   assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'bogus'}, 'role'), 1);
   for (const mode of dispatchGuide.mode.enum) {
-    assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', mode}, 'mode'), 0, mode);
+    assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', uiSurfaces: ['none'], mode}, 'mode'), 0, mode);
   }
-  assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', mode: 'bogus'}, 'mode'), 1);
+  assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', uiSurfaces: ['none'], mode: 'bogus'}, 'mode'), 1);
   for (const finalScope of dispatchGuide.finalScope.enum) {
-    assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', mode: 'final', finalScope}, 'finalScope'), 0, finalScope);
+    assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', uiSurfaces: ['none'], mode: 'final', finalScope}, 'finalScope'), 0, finalScope);
   }
-  assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', mode: 'final', finalScope: 'bogus'}, 'finalScope'), 1);
+  assert.equal(await problemsOf('prepare-dispatch', {...prepareInput, role: 'arc_tester', uiSurfaces: ['none'], mode: 'final', finalScope: 'bogus'}, 'finalScope'), 1);
 
   const observeGuide = EXPECTED_GUIDES.arc_observe.properties;
   for (const waitMs of [0, 600000]) assert.equal(await problemsOf('observe', {waitMs}, 'waitMs'), 0, String(waitMs));

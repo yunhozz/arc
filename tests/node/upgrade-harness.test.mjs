@@ -88,7 +88,7 @@ test('static upgrade never opens an acquisition workspace and leaves package unc
  const packageRoot=staticPackageFixture(t),manifest=fs.readFileSync(packageRoot+'/MANIFEST.sha256'),result=await api.upgradeInstalledTargets({packageRoot,state,safeFs:rejectingFs});
  assert.equal(result.results[0].status,'installed');assert.deepEqual(fs.readFileSync(filename),before);assert.equal(work,undefined);assert.deepEqual(fs.readFileSync(packageRoot+'/MANIFEST.sha256'),manifest);
 });
-test('source auto upgrade excludes a regular worktree-local wrapper from verified files and installed trees',async t=>{const home=fixture(t),packageRoot=staticPackageFixture(t),wrapper='scripts/update-superpowers.sh';seed(home,'codex');fs.writeFileSync(packageRoot+'/.git','gitdir: /unfollowed/worktree/metadata\n');fs.writeFileSync(packageRoot+'/'+wrapper,'#!/bin/sh\nexit 99\n');refreshManifest(packageRoot);const bytes=fs.readFileSync(packageRoot+'/'+wrapper),state=stateApi.collectInstalledState({safeFs,userHome:home,env:{},cwd:home}),payload=verifyPayload({packageRoot,safeFs}),result=await api.upgradeInstalledTargets({packageRoot,state,safeFs,acquisition:async()=>assert.fail('automatic acquisition must not run')});assert.equal(result.results[0].status,'installed');assert.equal(payload.files.has(wrapper),false);assert.equal(fs.existsSync(home+'/.codex/skills/arc/'+wrapper),false);assert.deepEqual(fs.readFileSync(home+'/.codex/skills/arc/references/brainstorming.md'),payload.files.get('shared/skill/references/brainstorming.md'));assert.deepEqual(fs.readFileSync(packageRoot+'/'+wrapper),bytes);});
+test('source auto upgrade excludes a regular worktree-local wrapper from verified files and installed trees',async t=>{const home=fixture(t),packageRoot=staticPackageFixture(t),wrapper='scripts/update-skills.sh';seed(home,'codex');fs.writeFileSync(packageRoot+'/.git','gitdir: /unfollowed/worktree/metadata\n');fs.writeFileSync(packageRoot+'/'+wrapper,'#!/bin/sh\nexit 99\n');refreshManifest(packageRoot);const bytes=fs.readFileSync(packageRoot+'/'+wrapper),state=stateApi.collectInstalledState({safeFs,userHome:home,env:{},cwd:home}),payload=verifyPayload({packageRoot,safeFs}),result=await api.upgradeInstalledTargets({packageRoot,state,safeFs,acquisition:async()=>assert.fail('automatic acquisition must not run')});assert.equal(result.results[0].status,'installed');assert.equal(payload.files.has(wrapper),false);assert.equal(fs.existsSync(home+'/.codex/skills/arc/'+wrapper),false);assert.deepEqual(fs.readFileSync(home+'/.codex/skills/arc/references/brainstorming.md'),payload.files.get('shared/skill/references/brainstorming.md'));assert.deepEqual(fs.readFileSync(packageRoot+'/'+wrapper),bytes);});
 
 for(const platform of ['codex','claude'])test(`${platform} canonical profile publication failure restores profiles and settings`,t=>{
  const home=fixture(t),old=seed(home,platform),current=old.target.home+'/agents/arc-implementer.'+(platform==='codex'?'toml':'md'),models=old.target.home+'/skills/arc/models.toml';
@@ -98,19 +98,19 @@ for(const platform of ['codex','claude'])test(`${platform} canonical profile pub
  assert.deepEqual(fs.readFileSync(current),profileBytes);assert.deepEqual(fs.readFileSync(models),modelBytes);
 });
 
-const currentWrapper=sourceRoot+'/scripts/update-superpowers.sh';
+const currentWrapper=sourceRoot+'/scripts/update-skills.sh';
 test('source auto upgrade excludes the current worktree local wrapper',async t=>{
  assert.ok(fs.existsSync(currentWrapper),'required local updater is missing');
  assert.ok(fs.lstatSync(currentWrapper).isFile());
  const home=fixture(t);seed(home,'codex');
  const input={packageRoot:sourceRoot,safeFs},wrapper=fs.readFileSync(currentWrapper),manifest=fs.readFileSync(sourceRoot+'/MANIFEST.sha256'),payload=verifyPayload(input);
- assert.equal(payload.files.has('scripts/update-superpowers.sh'),false);
+ assert.equal(payload.files.has('scripts/update-skills.sh'),false);
  const state=stateApi.collectInstalledState({safeFs,userHome:home,env:{},cwd:home});
  const result=await api.upgradeInstalledTargets({...input,state});
  assert.equal(result.results[0].status,'installed');
  const installed=home+'/.codex/skills/arc';
  assert.deepEqual(fs.readFileSync(installed+'/references/brainstorming.md'),payload.files.get('shared/skill/references/brainstorming.md'));
- assert.equal(fs.existsSync(installed+'/scripts/update-superpowers.sh'),false);
+ assert.equal(fs.existsSync(installed+'/scripts/update-skills.sh'),false);
  assert.equal(fs.existsSync(installed+'/references/superpowers'),false);
  assert.deepEqual(fs.readFileSync(currentWrapper),wrapper);assert.deepEqual(fs.readFileSync(sourceRoot+'/MANIFEST.sha256'),manifest);
  assert.deepEqual(verifyPayload(input).files,payload.files);
@@ -173,4 +173,15 @@ for(const skipped of ['codex','claude'])test(`upgrade output reports ${skipped} 
  const state=stateApi.collectInstalledState({safeFs,userHome:home,env:{},cwd:home});assert.deepEqual(state.residualPaths,[filename]);
  const result=await api.upgradeInstalledTargets({packageRoot:staticPackageFixture(t),state,safeFs});let stdout='',stderr='';const code=report(result,{write:s=>stdout+=s},{write:s=>stderr+=s});
  assert.equal(code,0,stderr);assert.equal(stdout.split('\n').filter(line=>line==='Residual path: '+filename).length,1);assert.match(stdout,new RegExp((installed==='codex'?'Codex':'Claude')+': harness updated'));assert.equal(fs.readFileSync(filename,'utf8'),'user profile');assert.equal(fs.existsSync(path.join(home,'.'+skipped,'skills/arc')),false);
+});
+
+test('an installed __pycache__ does not block upgrade', async t => {
+ const {installedUiCacheFixture} = await import('./fixtures/installed-ui-cache.mjs');
+ const {userHome, packageRoot, arc, cache} = installedUiCacheFixture(t, safeFs);
+ const state = stateApi.collectInstalledState({safeFs, userHome, env: {}, cwd: userHome});
+ const result = await api.upgradeInstalledTargets({packageRoot, state, safeFs});
+ assert.equal(result.results[0].status, 'installed', result.results[0].error?.stack);
+ assert.equal(fs.existsSync(cache), false);
+ const script = 'references/ui-ux-pro-max/scripts/search.py';
+ assert.deepEqual(fs.readFileSync(path.join(arc, script)), fs.readFileSync(path.join(packageRoot, 'shared/skill', script)));
 });

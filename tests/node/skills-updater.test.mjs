@@ -6,7 +6,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {sourceRoot} from './fixtures/static-references.mjs';
 
-const updater = path.join(sourceRoot, 'scripts/update-superpowers.sh');
+const updater = path.join(sourceRoot, 'scripts/update-skills.sh');
 
 function runUpdater(t, {args = [], manifestStatus = 0, refreshFails = false} = {}) {
   assert.ok(fs.existsSync(updater), 'repository updater is missing');
@@ -17,7 +17,7 @@ function runUpdater(t, {args = [], manifestStatus = 0, refreshFails = false} = {
   const cwd = path.join(root, 'another cwd');
   for (const directory of [scripts, installer, cwd]) fs.mkdirSync(directory, {recursive: true});
 
-  const copied = path.join(scripts, 'update-superpowers.sh');
+  const copied = path.join(scripts, 'update-skills.sh');
   fs.copyFileSync(updater, copied);
   fs.chmodSync(copied, fs.statSync(updater).mode & 0o777);
 
@@ -32,7 +32,7 @@ process.exitCode = ${manifestStatus};
   fs.writeFileSync(path.join(installer, 'package-references.mjs'), `${recorder}
 export async function refreshPackageReferences(options) {
   record({step: 'refresh', options});
-  ${refreshFails ? "throw Error('stub refresh failed');" : "return {provenance: {revision: 'stub-rev'}};"}
+  ${refreshFails ? "throw Error('stub refresh failed');" : "return {provenance: {revision: 'stub-rev'}, uiSkills: {'ui-ux-pro-max': {revision: 'ux-rev'}, 'agent-browser': {version: '0.45.1'}}};"}
 }
 `);
 
@@ -47,10 +47,16 @@ export async function refreshPackageReferences(options) {
 test('updater refreshes the manifest before updating references for its own repository', t => {
   const {root, result, calls} = runUpdater(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, 'Updated superpowers references (stub-rev)\n');
+  assert.equal(result.stdout, [
+    'Updated superpowers (stub-rev)',
+    'Updated ui-ux-pro-max (ux-rev)',
+    'Updated agent-browser (0.45.1)',
+    'Run npm ci --ignore-scripts to install the updated dependency in this repository.',
+    '',
+  ].join('\n'));
   assert.deepEqual(calls, [
     {step: 'manifest', args: []},
-    {step: 'refresh', options: {packageRoot: root}},
+    {step: 'refresh', options: {packageRoot: root, signal: {}}},
   ]);
 });
 
@@ -69,7 +75,7 @@ test('updater reports a reference refresh failure', t => {
 test('updater rejects arguments before running any maintenance', t => {
   const {result, calls} = runUpdater(t, {args: ['unexpected argument']});
   assert.equal(result.status, 2, result.stderr);
-  assert.equal(result.stderr, 'usage: scripts/update-superpowers.sh (takes no arguments)\n');
+  assert.equal(result.stderr, 'usage: scripts/update-skills.sh (takes no arguments)\n');
   assert.deepEqual(calls, []);
 });
 
@@ -79,7 +85,5 @@ test('repository ships a single executable updater entry point', () => {
   assert.ok(stat.isFile(), 'updater must be a regular file');
   assert.equal(stat.mode & 0o777, 0o755);
   assert.doesNotMatch(fs.readFileSync(updater, 'utf8'), /\b(?:git|curl|wget|fetch|clone)\b/);
-  assert.doesNotMatch(fs.readFileSync(path.join(sourceRoot, '.gitignore'), 'utf8'), /update-superpowers/);
-  assert.equal(fs.existsSync(path.join(sourceRoot, 'scripts/update-superpowers-local.sh')), false);
-  assert.equal(fs.existsSync(path.join(sourceRoot, 'scripts/update-superpowers.mjs')), false);
+  assert.equal(fs.existsSync(path.join(sourceRoot, 'scripts/update-superpowers.sh')), false);
 });

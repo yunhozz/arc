@@ -65,3 +65,8 @@ test('new reasons and staleReservedMs', async t => {
     assert.equal(DEFAULT_POLICY.staleReservedMs, 86400000);
   });
 });
+
+test('follow-up task Tester hold gives the approved release condition', () => {
+  assert.equal(RELEASE_CONDITIONS.follow_up_task_tester,
+    'This task corrects final findings and takes no mode: task Tester. Recheck final-test findings with a fresh mode: final Tester with finalScope recheck, and final-review findings with the final Reviewer.');
+});

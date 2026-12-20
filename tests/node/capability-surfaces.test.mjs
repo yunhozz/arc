@@ -115,7 +115,7 @@ test('capability off surfaces: Hosts cannot check zeta and editor arrows skip it
   }}}), []);
   const edited = await editRole({registry, roleName: 'Planner', current: {platform: 'codex', model: 'model-a', effort: 'high'}, availabilityOf, loadCatalog: async platform => ({platform, pairs: [{model: 'model-a', effort: 'high'}]}), defaultsFor: async () => ({model: 'model-a', effort: 'high'}), ui: {menu: async (_title, _rows, options) => {
     options.onHorizontal({...state, direction: 'right'});
-    assert.equal(options.renderBody(state).rows[0], 'Platform < Claude >');
+    assert.equal(options.renderBody(state).rows[0], 'Platform ◀ Claude ▶');
     return 3;
   }}});
   assert.equal(edited.platform, 'claude');
@@ -131,9 +131,29 @@ test('capability off surfaces: off platform is absent from the normal diagram', 
 
 test('capability off surfaces: uninstall absent zeta is disabled, traces allow removal', async () => {
   for (const installed of [false, true]) {
-    const events = ['down', 'down', 'down', 'enter', 'down', 'down', 'enter', ...(installed ? ['up', 'enter', 'enter'] : []), 'escape', 'escape'];
+    const events = ['down', 'down', 'enter', ...(installed ? ['up', 'enter', 'enter'] : []), 'escape', 'escape'];
     const screens = []; let prepared;
-    const session = {viewport: () => ({columns: 120, rows: 40}), render(screen) {screens.push(screen); return {selectionEnabled: true};}, nextEvent: async () => ({name: events.shift() ?? 'escape'}), discardInput() {}, setBusy() {}, dispose() {}};
+    let openingUninstall = true;
+    const visited = new Set();
+    const session = {
+      viewport: () => ({columns: 120, rows: 40}),
+      render(screen) {screens.push(screen); return {selectionEnabled: true};},
+      async nextEvent() {
+        if (!openingUninstall) return {name: events.shift() ?? 'escape'};
+        const screen = screens.at(-1);
+        if (screen?.title !== 'ARC' || !screen.rows.includes('Uninstall')) {
+          throw new Error('Expected the ARC home menu to contain Uninstall');
+        }
+        if (screen.rows[screen.selected] === 'Uninstall') {
+          openingUninstall = false;
+          return {name: 'enter'};
+        }
+        if (visited.has(screen.selected)) throw new Error('Could not select Uninstall in the ARC home menu');
+        visited.add(screen.selected);
+        return {name: 'down'};
+      },
+      discardInput() {}, setBusy() {}, dispose() {},
+    };
     await runTui({session, context: createZetaRegistries(ZETA_CAPABILITY_OFF), services: {collectStatus: async () => [{platform: 'zeta', state: installed ? 'incomplete' : 'absent', diagnostics: []}], currentInstallState: () => ({mode: 'standalone', platforms: []}), prepareOperation: async (_ctx, options) => {prepared = options; return {kind: 'uninstall'};}, executeOperation: async () => ({code: 0, results: []})}});
     assert.ok(screens.some(screen => screen.title === 'Uninstall' && screen.rows.includes(installed ? 'Zeta' : 'Zeta  (not installed)')));
     assert.equal(prepared?.target, installed ? 'zeta' : undefined);
@@ -245,7 +265,7 @@ test('Hosts shows auth unverified and reason line appears only when no block', a
 test('effort row fixed for single-effort platform after both arrow keys and diagram', async () => {
   const registry = createZetaRegistries().platforms;
   const value = await editRole({registry, roleName: 'Planner', current: {platform: 'zeta', model: 'zeta-model', effort: 'default'}, availabilityOf: id => id === 'zeta' ? available : unavailable, loadCatalog: async () => ({pairs: [{model: 'zeta-model', effort: 'default'}]}), defaultsFor: async () => ({model: 'zeta-model', effort: 'default'}), ui: {menu: async (_title, _rows, options) => {
-    for (const direction of ['left', 'right']) {options.onHorizontal({...state, selected: 2, direction}); assert.equal(options.renderBody({...state, selected: 2}).rows[2], 'Effort < default >');}
+    for (const direction of ['left', 'right']) {options.onHorizontal({...state, selected: 2, direction}); assert.equal(options.renderBody({...state, selected: 2}).rows[2], 'Effort ◀ default ▶');}
     return 3;
   }}});
   assert.equal(value.effort, 'default');

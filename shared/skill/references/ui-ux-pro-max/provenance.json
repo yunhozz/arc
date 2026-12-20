@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "skill": "ui-ux-pro-max",
+  "source": {
+    "type": "git",
+    "repository": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+    "revision": "babcba7506f82f64221d38b2899698dcd046bced"
+  },
+  "fetchedAt": "2026-12-19T04:50:15.885Z",
+  "files": {
+    "LICENSE": {
+      "source": "LICENSE",
+      "sha256": "738f69dfa83db5c347c678fb9d90e560877059f0de93a327c39001bff92dc014"
+    },
+    "data/app-interface.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/app-interface.csv",
+      "sha256": "331e7cf2c0b222d80c566c5f255c63cb339f65bfd02e471a720f28e4864a9f08"
+    },
+    "data/catalog-summary.json": {
+      "source": ".claude/skills/ui-ux-pro-max/data/catalog-summary.json",
+      "sha256": "d4ca4bdd69182bd45a55a4689ea85a5e64cec2db24de7b179c9463fb01717314"
+    },
+    "data/charts.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/charts.csv",
+      "sha256": "80045f5793cbeca3b1373831851c992444a38967960cbba900c1472f1420e978"
+    },
+    "data/colors.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/colors.csv",
+      "sha256": "f14cc97bc4c3527e6181b2ec3231704271249ca4ad56dcaa9bf562ab795a3dd7"
+    },
+    "data/data-provenance.json": {
+      "source": ".claude/skills/ui-ux-pro-max/data/data-provenance.json",
+      "sha256": "2e3cfbd927d6101abae5ca5e2449bc082d3bb665b9d9c1445f0e04c4ce2ec52c"
+    },
+    "data/google-fonts.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/google-fonts.csv",
+      "sha256": "1c8c3b2ea1faf6a1012da463756def8b3889db33f2226f0343bb4daa80307d03"
+    },
+    "data/icons.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/icons.csv",
+      "sha256": "50816c6012030178195a16ee481ebf58b47bd985d70e8ec58886cc83f6eddafc"
+    },
+    "data/landing.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/landing.csv",
+      "sha256": "9a2edd3bb676c2a58f00ade7a062e285222d4297bfd847c8d5b056f0dbbf52d0"
+    },
+    "data/motion.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/motion.csv",
+      "sha256": "f3fde3b915b2d9eeb7aed034ca728fc0a9cf497421b28ded07154dea69e66933"
+    },
+    "data/products.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/products.csv",
+      "sha256": "2b78d254f0fe0cc137ee811df280215c257868df24d2041264624d01f747f511"
+    },
+    "data/react-performance.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/react-performance.csv",
+      "sha256": "3d925802539abac5afeb63ae8aa1960b7229ad271b3a47caed40ab2d97ad0734"
+    },
+    "data/stacks/angular.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/angular.csv",
+      "sha256": "704be83f2bad30c7e6de01afb113ffa01e0c458762f48b7102f31ba2367b5553"
+    },
+    "data/stacks/astro.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/astro.csv",
+      "sha256": "2c2f55fadaafc05e04cc321c8194a1a28b656e6757fe2ba316f41b16428299c6"
+    },
+    "data/stacks/avalonia.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/avalonia.csv",
+      "sha256": "442fca14675a020683473e7e49f08abb27b9df0765c80efe54aef61f1a4ac258"
+    },
+    "data/stacks/flutter.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/flutter.csv",
+      "sha256": "64dba0ac17349f28bce517a0f5f48c54d9ed2e487ec0c0258303463b382f41a0"
+    },
+    "data/stacks/html-tailwind.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/html-tailwind.csv",
+      "sha256": "d05a581d20af57b8ca0104a6d31d90a07c437d500662a96c3029fc2f9a4678ee"
+    },
+    "data/stacks/javafx.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/javafx.csv",
+      "sha256": "2e819b8d5abdd23ad4dae0991650fdb57af497aabd68b37463aa9c442944c869"
+    },
+    "data/stacks/jetpack-compose.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/jetpack-compose.csv",
+      "sha256": "557d6c6e7be9f68184c546655c65c46831d7558325b7f5652f13b3d1985e7b3f"
+    },
+    "data/stacks/laravel.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/laravel.csv",
+      "sha256": "854ea4daa5fc61292d22235ad33b49ba3fe22423c3de8d3cb03758ffed3b59f9"
+    },
+    "data/stacks/nextjs.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/nextjs.csv",
+      "sha256": "ecd2c27b2ea0127d203ae726060efcdd7335b5e83f96b99e4f3befbbfeebd5a4"
+    },
+    "data/stacks/nuxt-ui.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/nuxt-ui.csv",
+      "sha256": "9c0179d559abe39ad63b958b54cb29c82be1dd20706430476096ea8967bfa328"
+    },
+    "data/stacks/nuxtjs.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/nuxtjs.csv",
+      "sha256": "3d9b54ed2d151bd9c86e9e5609b8a6f88a00c4c52fa601a30af96c49b2c4d176"
+    },
+    "data/stacks/pyside6-qss.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/pyside6-qss.csv",
+      "sha256": "95c9f067dc6b250ea0b0eb6175ec41fc1e366524d6971202a4b71267518ea238"
+    },
+    "data/stacks/react-native.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/react-native.csv",
+      "sha256": "ba31dd9c0c04da6bc02a74448bf121f9c0728ae5ba3b4d47b487778b0a1135b5"
+    },
+    "data/stacks/react.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/react.csv",
+      "sha256": "4dd176a9787e5c6306b5df94158d75955adcdc6edab41ce5286641a5842303c1"
+    },
+    "data/stacks/shadcn.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/shadcn.csv",
+      "sha256": "e56cfde5b74907836ac3582a4779d5b7f3d206a702ab81b8669a1b668c3eeb51"
+    },
+    "data/stacks/svelte.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/svelte.csv",
+      "sha256": "f6e379ba802941ba26b01d4ffbe3cd39120f2587659a1d93851c707f66bc13db"
+    },
+    "data/stacks/swiftui.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/swiftui.csv",
+      "sha256": "55915ff33036871a64bbf2d2375a01ae26cfdcdb2e7634bdcd56966aaaf055a6"
+    },
+    "data/stacks/threejs.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/threejs.csv",
+      "sha256": "1236c91c35ce10ff17ac37b725755014cc9b899be64cce9ce3960b5ce95adc03"
+    },
+    "data/stacks/uno.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/uno.csv",
+      "sha256": "a0474363e4225b5367214d5675fd3e075f137026f9500f0d04357882ef4f6d48"
+    },
+    "data/stacks/uwp.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/uwp.csv",
+      "sha256": "c409f08c1fbba1f1029f1acaa554e7b4471cc85517a5751c9f2e62465badcd5c"
+    },
+    "data/stacks/vue.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/vue.csv",
+      "sha256": "b655f1ebb9dff2652d15981f31b1784c8a6d4759efd2815a14f3088257569f95"
+    },
+    "data/stacks/winui.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/winui.csv",
+      "sha256": "e676dc1c13ee6c205c40b0746f1335150a346c7a49a0616d2545bc3d2c930c85"
+    },
+    "data/stacks/wpf.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/stacks/wpf.csv",
+      "sha256": "9781a9950b20333637b30a02e498b7efca21b618a3eeb8665836f3ac6e974da7"
+    },
+    "data/styles.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/styles.csv",
+      "sha256": "a9b6cadbd1cb9e7cb8398a3b445e0691d01e42ed5e5efa60a5d0c08c99c8100d"
+    },
+    "data/typography.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/typography.csv",
+      "sha256": "321fc446e89024488ebae96dda93efc4d2307bd8bddb240857ad51364f6782c8"
+    },
+    "data/ui-reasoning.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/ui-reasoning.csv",
+      "sha256": "60b8b1a0fc426d65c8d536fbd348e89e6c6484ab9cb54ddbcfe85b4339d960f9"
+    },
+    "data/ux-guidelines.csv": {
+      "source": ".claude/skills/ui-ux-pro-max/data/ux-guidelines.csv",
+      "sha256": "03b89ae5e237ab2f23a2e9a7ecebd5d70e42776341d0d7eb7302393fbd79c26a"
+    },
+    "guide.md": {
+      "source": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "sha256": "e395a1377174ffd6e2aa00a63e7e16df6afe6fcb32c2210bbac2b60117e4e0fd"
+    },
+    "references/pro-rules.md": {
+      "source": ".claude/skills/ui-ux-pro-max/references/pro-rules.md",
+      "sha256": "a70245dd2ddd295d363cb162269aa692fae82ace82f435caf91ef79f5433565f"
+    },
+    "references/quick-reference.md": {
+      "source": ".claude/skills/ui-ux-pro-max/references/quick-reference.md",
+      "sha256": "96abf9945ed3f0b14a304d45a4d0a1453cce37f8130977caad0940415167eb3c"
+    },
+    "scripts/core.py": {
+      "source": ".claude/skills/ui-ux-pro-max/scripts/core.py",
+      "sha256": "009ba08cbb1231c4be465019f8eec04600479f6040ad7c06ab0644e6760936df"
+    },
+    "scripts/design_system.py": {
+      "source": ".claude/skills/ui-ux-pro-max/scripts/design_system.py",
+      "sha256": "3d6d176ce13b64ab3256a3b48f72fb14d7ed06ebe0123ef31e6c4b6986bde253"
+    },
+    "scripts/preview.py": {
+      "source": ".claude/skills/ui-ux-pro-max/scripts/preview.py",
+      "sha256": "f6ecb2a5c653162942accced536e5df25d6de3d2b72d7901943981199195d83b"
+    },
+    "scripts/reasoning_contract.py": {
+      "source": ".claude/skills/ui-ux-pro-max/scripts/reasoning_contract.py",
+      "sha256": "b8bac1af82aa280d3e06f00aabaeac4337e632996b07fed874e2b6ee6e9c5913"
+    },
+    "scripts/search.py": {
+      "source": ".claude/skills/ui-ux-pro-max/scripts/search.py",
+      "sha256": "68757b8dcf314333d771f6931746f01a7944699f2ee9c432168e9b9d1c2eecb8"
+    }
+  }
+}

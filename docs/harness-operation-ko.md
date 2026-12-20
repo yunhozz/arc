@@ -51,9 +51,9 @@
 - Codex는 `model_reasoning_effort`를, Claude·Gemini·Grok은 `effort`를 씁니다. Orchestrator는 대화 모델을 사용합니다.
 - Configure는 패키지에 포함된 후보를 나열합니다. 모델 접근은 계정마다 다릅니다. 카탈로그에 없는 저장된 조합은 계속 표시되며, Apply 전에 다시 선택해야 합니다. 응답 언어 변경은 새 세션에 적용됩니다.
 
-ARC는 로컬 MCP 서버, ARC 패키지 전체 사본, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. MCP가 켜져 있으면 ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. Grok은 ARC 워크플로를 실행하는 호스트로 지원되지 않습니다. 사용자가 직접 만든 `arc` 항목은 그대로 두고 `user entry preserved`로 표시합니다. `arc` → MCP에서 서비스와 등록 상태를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. Server 값을 바꾼 뒤 `Apply`를 누르고 확인해야 적용되며, `Back`은 변경을 버립니다. 끄면 서비스를 중지하고 ARC가 만든 등록을 해제합니다. `~/.arc/mcp`는 남습니다. 환경 값은 설치, 업그레이드, MCP를 켤 때 저장되며 `JAVA_HOME` 등 개발 도구 경로를 바꾸면 Configure → `Apply`를 다시 실행하거나, `arc` → MCP에서 MCP를 껐다가 다시 켜야 합니다. Server 값을 바꾸지 않고 MCP 화면에서 `Apply`를 누르면 저장되지 않습니다. 모든 플랫폼 홈의 `skills/arc/runtime/cli.mjs` 입구가 불러오는 런타임 코어는 `~/.arc/runtime`에 한 번만 설치되고, 관리 작업은 `~/.arc/management.lock`으로 직렬화됩니다.
+ARC는 로컬 MCP 서버, ARC 패키지 전체 사본, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. MCP가 켜져 있으면 ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. Grok은 ARC 워크플로를 실행하는 호스트로 지원되지 않습니다. 사용자가 직접 만든 `arc` 항목은 그대로 두고 `user entry preserved`로 표시합니다. `arc` → Status에서 MCP 연결 지도를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. MCP server 값을 바꾼 뒤 `Apply`를 선택하고 확인하면 적용됩니다. `Back`을 선택하면 변경 사항이 취소됩니다. 끄면 서비스를 중지하고 ARC가 만든 등록을 해제합니다. `~/.arc/mcp`는 남습니다. 환경 값은 설치, 업그레이드, MCP를 켤 때 저장되며 `JAVA_HOME` 등 개발 도구 경로를 바꾸면 Configure → `Apply`를 다시 실행하거나, `arc` → Status에서 MCP를 `Off`로 바꿨다가 다시 `On`으로 바꾸세요. 값을 바꿀 때마다 `Apply`를 선택한 뒤 확인하세요. MCP server 값을 바꾸지 않고 Status 화면에서 `Apply`를 선택하면 환경 값은 저장되지 않습니다. 모든 플랫폼 홈의 `skills/arc/runtime/cli.mjs` 입구가 불러오는 런타임 코어는 `~/.arc/runtime`에 한 번만 설치되고, 관리 작업은 `~/.arc/management.lock`으로 직렬화됩니다.
 
-![이전에 MCP를 끈 적이 없다면 설치 시 ARC MCP 사용자 서비스를 시작하고 Claude, Codex, Gemini에 arc 서버를 등록합니다. arc → MCP에서 켜고 끌 수 있으며, Uninstall로 등록·서비스·~/.arc/mcp를 제거합니다.](images/mcp-lifecycle.svg)
+![이전에 MCP를 끈 적이 없다면 설치 시 ARC MCP 사용자 서비스를 시작하고 Claude, Codex, Gemini에 arc 서버를 등록합니다. arc → Status에서 켜고 끌 수 있으며, Uninstall로 등록·서비스·~/.arc/mcp를 제거합니다.](images/mcp-lifecycle.svg)
 
 ### 설치, 업데이트, 제거
 
@@ -151,6 +151,12 @@ Standalone은 Claude, Codex, Gemini, Grok에서 검증되었습니다. Mixed 라
 ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. ARC MCP는 Orchestrator만 호출합니다. Orchestrator는 로컬 ARC MCP 서버의 도구를 호출하고, 서버는 코어 API를 직접 호출합니다. 여러 워크플로의 상태는 `arc_status_batch`로 조회합니다. CLI는 `event`가 없고 `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는 `observe` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 그 밖의 argv 명령은 `cli_command_not_supported`와 종료 코드 2를 반환합니다. 한도는 거부된 호출 결과의 `limitMs`로도 확인할 수 있습니다. MCP가 Off 상태이거나 연결되지 않으면 `arc` TUI에서 복구하세요.
 
 TUI의 강제 종료 흐름에서는 사용자 확인을 받은 뒤 실행 중인 브리지를 직접 취소하고 항목별 결과를 표시합니다. 저장소 기록을 읽을 수 없는 항목은 ARC 세션에서 `arc_cancel`로 취소한 뒤 다시 시도하세요.
+
+### UI 스킬
+
+ARC는 웹, 앱, 터미널 작업에 필요한 UI 지침을 포함합니다. 압축 패키지의 크기는 약 2.1 MB입니다. 선택적 `agent-browser` 프로그램은 플랫폼에 따라 약 22~26 MB를 추가로 차지합니다. UI 자료를 검색하려면 Python 3이 필요하며, Python 없이도 ARC를 설치할 수 있습니다.
+
+bridge 디스패치로 브라우저를 확인하려면 macOS, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다. 계획이 있는 작업에서는 최종 Tester만 이 스킬로 화면을 확인하며, 작업별 Tester에게는 전달하지 않습니다.
 
 ### 관리 및 관찰 도구
 
@@ -571,4 +577,4 @@ Codex 호스트에서 Orchestrator는 CLI로 `event` 없는 `observe` 대기를 
 | 프로필과 모델 | [Claude](../claude/agents), [Codex](../codex/agents), [Gemini](../gemini/agents), [Grok](../grok/agents), [모델 설정](../README-ko.md#모델과-언어) |
 | CLI와 관리 | [Root](../lib/cli/root.mjs), [TUI](../lib/tui/app.mjs), [operations](../lib/management/operations.mjs), [watch](../lib/watch/index.mjs) |
 | 설치와 라우팅 | [Targets](../lib/installer/targets.mjs), [plans](../lib/installer/plan.mjs), [settings](../lib/installer/runtime-config.mjs), [install](../lib/installer/install.mjs), [remove](../lib/installer/uninstall.mjs), [transactions](../lib/installer/transaction.mjs), [bridge gates](../lib/runtime/role-dispatch-policy.mjs) |
-| 유지보수 확인 | [Updater](../scripts/update-superpowers.sh), [manifest](../scripts/update-manifest.mjs), [생성물 빌드와 확인](../scripts/build.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |
+| 유지보수 확인 | [Updater](../scripts/update-skills.sh), [manifest](../scripts/update-manifest.mjs), [생성물 빌드와 확인](../scripts/build.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |

@@ -125,8 +125,11 @@ test('cellWidth counts box drawing, sparkle and braille as one column',()=>{
 test('cellWidth counts the locked Hosts glyph as one column',()=>{
  assert.equal(api.cellWidth('■'),1);
 });
+test('cellWidth gives one cell to status map symbols',()=>{
+ for(const symbol of '✓⟳◀▶━┄╌─╳┥┤│╭╮╰╯┰┝┕└▁▂▃▄▅▆▇█·●○◌⚠↑→⠹')assert.equal(api.cellWidth(symbol),1,symbol);
+});
 test('cellWidth matches the reference formula across the BMP and edge inputs',()=>{
- const mcpSymbols=new Set(['●','○','◌','⚠']);
+ const mcpSymbols=new Set('●○◌⚠✓⟳◀▶');
  const reference=c=>/[\p{Mark}]/u.test(c)?0:mcpSymbols.has(c)||/[←-↓─-▟■✦✧⠀-⣿]/u.test(c)?1:c.codePointAt(0)>=0x1100?2:1;
  for(let code=0;code<=0xffff;code++){
   const character=String.fromCharCode(code);
@@ -725,7 +728,7 @@ test('diagram escapes controls in role, platform label, model and effort',()=>{
 
 test('arrow values move every 5 frames (400ms) while active without changing width',()=>{
  assert.equal(typeof api.arrowValue,'function');
- for(const [frame,active,want] of [[0,true,'< KR >'],[4,true,'< KR >'],[5,true,' <KR> '],[9,true,' <KR> '],[10,true,'< KR >'],[15,true,' <KR> '],[5,false,'< KR >'],[9,false,'< KR >']]){const value=api.arrowValue('KR',frame,active);assert.equal(value,want);assert.equal(value.length,6);}
+ for(const [frame,active,want] of [[0,true,'◀ KR ▶'],[4,true,'◀ KR ▶'],[5,true,' ◀KR▶ '],[9,true,' ◀KR▶ '],[10,true,'◀ KR ▶'],[15,true,' ◀KR▶ '],[5,false,'◀ KR ▶'],[9,false,'◀ KR ▶']]){const value=api.arrowValue('KR',frame,active);assert.equal(value,want);assert.equal(value.length,6);assert.equal(diagramCells(value),6);}
 });
 
 

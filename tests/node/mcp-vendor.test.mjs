@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
+const devDependencies = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).devDependencies;
 const script = path.join(project, 'scripts/vendor-fastmcp.mjs');
 const bundle = 'vendor/fastmcp/fastmcp.mjs';
 const licensesFile = 'vendor/fastmcp/LICENSES.txt';
@@ -19,7 +20,7 @@ function temporaryRoot(t) {
   return root;
 }
 
-function vendorRoot(t, fastmcp = '4.30.26', packageFiles) {
+function vendorRoot(t, fastmcp = devDependencies.fastmcp, packageFiles) {
   const root = temporaryRoot(t);
   const modules = path.join(root, 'node_modules');
   if (packageFiles) {
@@ -37,7 +38,7 @@ function vendorRoot(t, fastmcp = '4.30.26', packageFiles) {
     fs.symlinkSync(path.join(project, 'node_modules'), modules, 'dir');
   }
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
-    devDependencies: { fastmcp, esbuild: '0.28.2' },
+    devDependencies: { fastmcp, esbuild: devDependencies.esbuild },
   }));
   return root;
 }

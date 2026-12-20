@@ -4138,10 +4138,13 @@
         "codex",
         "claude"
       ],
-      "text": "Final Tester findings retain Implementer → Tester before a new commit.",
+      "text": "Final-mode Tester findings use the same follow-up task order with Implementer → final-mode Tester recheck, without a task-mode Tester, and end in their own focused follow-up commit before the initial final review.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
+      ],
+      "mergedFrom": [
+        "RP-1089"
       ]
     },
     {
@@ -4603,7 +4606,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Plan-level progress records are final verification results, each final Reviewer round's verdict and finding dispositions (including references to user decisions) and overall completion status. Preserving the approved contract, they need no new approval; changing it makes them a plan revision. They are the sole exception to excluding other tasks' records: Orchestrator includes them in that plan's next commit, either a task acceptance commit created by final Reviewer finding work or the final Reviewer follow-up commit. When no implementation work remains, such as a final Reviewer approval without findings or a user decision not to fix a non-blocking finding, Orchestrator creates no commit for them alone: unless a standalone closing commit made for pending revisions carries them, Orchestrator keeps them only in the canonical handoff record, leaves the plan document unchanged and the working tree clean, and states this in the completion report. Plan-level progress records alone never trigger the standalone `docs(plan)` closing commit.",
+      "text": "Plan-level progress records are final verification results, each final Reviewer round's verdict and finding dispositions (including references to user decisions) and overall completion status. Preserving the approved contract, they need no new approval; changing it makes them a plan revision. They are the sole exception to excluding other tasks' records: Orchestrator includes them in that plan's next commit, either a task acceptance commit created by final Reviewer finding work or the final follow-up commit. When no implementation work remains, such as a final Reviewer approval without findings or a user decision not to fix a non-blocking finding, Orchestrator creates no commit for them alone: unless a standalone closing commit made for pending revisions carries them, Orchestrator keeps them only in the canonical handoff record, leaves the plan document unchanged and the working tree clean, and states this in the completion report. Plan-level progress records alone never trigger the standalone `docs(plan)` closing commit.",
       "origin": [
         "tests/node/plan-level-records-contract.test.mjs:14"
       ]
@@ -4663,7 +4666,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Plan-level progress records (final verification results, final Reviewer round verdicts and finding dispositions with user-decision references, and overall completion status) follow [commit](commit.md#execution-time-plan-document-updates): they ride the plan's next task acceptance or final Reviewer follow-up commit, or a standalone closing commit made for pending revisions; otherwise they stay only in the canonical record.",
+      "text": "Plan-level progress records (final verification results, final Reviewer round verdicts and finding dispositions with user-decision references, and overall completion status) follow [commit](commit.md#execution-time-plan-document-updates): they ride the plan's next task acceptance or final follow-up commit, or a standalone closing commit made for pending revisions; otherwise they stay only in the canonical record.",
       "origin": [
         "tests/node/plan-level-records-contract.test.mjs:20"
       ]
@@ -5750,7 +5753,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In task mode, DO NOT search reverse dependencies.",
+      "text": "In task mode, DO NOT search reverse dependencies; the search for pinning tests in this step is required and is not a reverse dependency search.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:14"
       ]
@@ -5871,7 +5874,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Tester records `git status --porcelain` at start and end; a state that is not clean is an environment block that holds final verification.",
+      "text": "Tester records `git status --porcelain` at start and end; a state that is not clean is an environment block that holds final verification, except that a `finalScope: recheck` assignment for a follow-up task expects exactly the staged paths its brief lists, with no unstaged or untracked change.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:19"
       ]
@@ -5901,7 +5904,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A new failure from final verification follows Implementer → Tester; that recheck is a fresh `mode: final` Tester assignment at the fixed HEAD whose scope is the failures being resolved, the related tests of files the fix changed and the re-changed files of the fix commits, because `prepare-dispatch` holds the final Reviewer until a `mode: final` Tester created after the last Implementer finished has completed.",
+      "text": "A new failure from final verification follows Implementer → final-mode Tester recheck without a task-mode Tester: Orchestrator registers the correction as a final follow-up task, its Implementer fixes it, Orchestrator stages it without committing, and a fresh `mode: final` Tester with `finalScope: recheck` verifies the failures being resolved, the related tests of files the fix changed and the re-changed files of the staged correction (`git diff --cached --name-only`), because `prepare-dispatch` holds the final Reviewer until a `mode: final` Tester created after the last Implementer finished has completed. After that recheck passes, Orchestrator accepts the follow-up task and creates one focused follow-up commit before the final Reviewer starts.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:19"
       ]
@@ -5916,7 +5919,7 @@
         "gemini",
         "grok"
       ],
-      "text": "The final Reviewer starts only after final-mode Tester work concludes: the final Tester report is delivered, every new failure is resolved through Implementer → Tester recheck, every new-failure candidate and intermittent candidate is dispositioned, any approved full regression is complete and every undeterminable-scope item is dispositioned under **Undeterminable scope** below. For plan work, `prepare-dispatch` enforces this order for every Reviewer request, except a Reviewer requested during the final Reviewer correction loop.",
+      "text": "The final Reviewer starts only after final-mode Tester work concludes: the final Tester report is delivered, every new failure is resolved through Implementer → final-mode Tester recheck and its follow-up commit, every new-failure candidate and intermittent candidate is dispositioned, any approved full regression is complete and every undeterminable-scope item is dispositioned under **Undeterminable scope** below. For plan work, `prepare-dispatch` enforces this order for every Reviewer request, except a Reviewer requested during the final Reviewer correction loop.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:19"
       ]
@@ -6111,7 +6114,7 @@
         "gemini",
         "grok"
       ],
-      "text": "First, a static check against the approved base: task Tester, which verifies uncommitted work, uses read-only `git diff --name-only <approved base>` plus the untracked files from `git status --porcelain`; final verification Tester uses `git diff --name-only <approved base> HEAD`.",
+      "text": "First, a static check against the approved base: task Tester, which verifies uncommitted work, uses read-only `git diff --name-only <approved base>` plus the untracked files from `git status --porcelain`; final verification Tester uses `git diff --name-only <approved base> HEAD`, and with `finalScope: recheck` uses `git diff --cached --name-only <approved base>` so that the staged correction counts as changed.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:28"
       ]
@@ -6892,7 +6895,7 @@
         "gemini",
         "grok"
       ],
-      "text": "1. Use the shared brief, criteria, Implementer summary and relevant prior findings. Require the field `mode: task | final | baseline` in the brief. One assignment performs one mode. In task mode, independently verify uncommitted work with related tests only: test files directly exercising changed modules or reading a changed file as data, contract tests the change requires updating and matching check scripts; additions within these categories with reasons are authorized; report each selection and reason. In task mode, NEVER run full regression or substitute checks. In task mode, DO NOT search reverse dependencies. Recheck fixes as the current Tester for the same task. In final mode, at the verified HEAD, run all contract tests, all check scripts, the brief's combined related tests as one combined run, the brief's re-changed-file tests not already in that list and substitute checks for applicable triggers, then the brief's final behavior checks. When the brief cites an approved full regression, run its command set in place of the combined run, the re-changed-file tests and the contract tests, and also run the items of those three that the brief lists as not collected by that set. Require `finalScope: initial | shard | recheck` in every final-mode brief and report a missing value as a missing required input. With `finalScope: recheck`, run only the brief's recheck scope: the failures being resolved, the related tests of the files the fix changed and the re-changed files of the fix commits; a recheck brief that cites a full regression command set or a shard manifest is an instruction conflict, so return it to Orchestrator before running any command. With `finalScope: shard`, require `shard: <id> of <n>` and the shard manifest, and return a brief without them to Orchestrator as an instruction conflict. Independently check triggers (1), (3) and (4) from the base..HEAD diff and log and use the brief's integration history for trigger (2). Follow the impact procedure in installed ARC `references/verification.md`. Use approved structural/consistency checks for policy/configuration.",
+      "text": "1. Use the shared brief, criteria, Implementer summary and relevant prior findings. Require the field `mode: task | final | baseline` in the brief. One assignment performs one mode. In task mode, independently verify uncommitted work with related tests only: test files directly exercising changed modules or reading a changed file as data, contract tests the change requires updating and matching check scripts; additions within these categories with reasons are authorized; report each selection and reason. In task mode, NEVER run full regression or substitute checks. In task mode, DO NOT search reverse dependencies; the search for pinning tests in this step is required and is not a reverse dependency search. Recheck fixes as the current Tester for the same task. In final mode, at the verified HEAD, run all contract tests, all check scripts, the brief's combined related tests as one combined run, the brief's re-changed-file tests not already in that list and substitute checks for applicable triggers, then the brief's final behavior checks. When the brief cites an approved full regression, run its command set in place of the combined run, the re-changed-file tests and the contract tests, and also run the items of those three that the brief lists as not collected by that set. Require `finalScope: initial | shard | recheck` in every final-mode brief and report a missing value as a missing required input. With `finalScope: recheck`, run only the brief's recheck scope: the failures being resolved, the related tests of the files the fix changed and the re-changed files of the staged correction; a recheck brief that cites a full regression command set or a shard manifest is an instruction conflict, so return it to Orchestrator before running any command. With `finalScope: shard`, require `shard: <id> of <n>` and the shard manifest, and return a brief without them to Orchestrator as an instruction conflict. Independently check triggers (1), (3) and (4) from the base..HEAD diff and log and use the brief's integration history for trigger (2). Follow the impact procedure in installed ARC `references/verification.md`. Use approved structural/consistency checks for policy/configuration.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:118",
         "docs/superpowers/specs/2026-12-15-final-tester-gate-design.md (7)"
@@ -7210,7 +7213,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In task mode, DO NOT search reverse dependencies.",
+      "text": "In task mode, DO NOT search reverse dependencies; the search for pinning tests in this step is required and is not a reverse dependency search.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:203"
       ]
@@ -8440,7 +8443,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Final-mode Tester results are not cooperative checks; record them in the plan-level progress record and the canonical handoff record.",
+      "text": "Record each `initial` and `recheck` final-mode Tester result as a cooperative `check` with `scope: \"final\"`, `descriptor: {kind: \"final-test\", finalScope}` and no taskId, and also in the plan-level progress record and the canonical handoff record. Merge shard results into the current final-mode Tester's `initial` result. Use `failed` with `unmet` when a new failure or an unmet criterion remains; baseline and unrelated failures alone do not make the result failed.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:406"
       ]
@@ -8500,7 +8503,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Final-mode Tester work, including Implementer → Tester rechecks of its new failures, concludes before this final stage begins.",
+      "text": "Final-mode Tester work, including Implementer → final-mode Tester rechecks of its new failures, concludes before this final stage begins.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:464"
       ]
@@ -9887,7 +9890,7 @@
         "codex",
         "claude"
       ],
-      "text": "Complete required Tester, Tester failure rechecks and final-mode Tester work before the initial final overall Reviewer review; final-mode Tester work concludes when its report is delivered, its new failures are resolved through Implementer → Tester recheck, its new-failure and intermittent candidates are dispositioned, any approved full regression is complete and every undeterminable-scope item is dispositioned.",
+      "text": "Complete required Tester, Tester failure rechecks and final-mode Tester work before the initial final overall Reviewer review; final-mode Tester work concludes when its report is delivered, its new failures are resolved through Implementer → final-mode Tester recheck without a task-mode Tester, its new-failure and intermittent candidates are dispositioned, any approved full regression is complete and every undeterminable-scope item is dispositioned.",
       "origin": [
         "tests/test_arc_policy.py:422"
       ]
@@ -11375,7 +11378,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Tester findings and new failures from final verification follow Implementer → Tester before that review begins.",
+      "text": "Task Tester findings follow Implementer → task Tester, and new failures from final verification follow Implementer → final-mode Tester recheck, before that review begins.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:428",
         "tests/node/test-scope-contract.test.mjs:430",
@@ -14584,7 +14587,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`requiredChecks` MUST contain at least one descriptor, and each descriptor is a check that the plan assigns to the task's Tester, except in a final Reviewer follow-up task below. A documentation-only task registers a light check, such as a document-structure or generated-output check; outside a final Reviewer follow-up task the CLI has no acceptance path without a Tester check.",
+      "text": "`requiredChecks` MUST contain at least one descriptor, and each descriptor is a check that the plan assigns to the task's Tester, except in a final follow-up task below. A documentation-only task registers a light check, such as a document-structure or generated-output check; outside a final follow-up task the CLI has no acceptance path without a Tester check.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S2"
       ]
@@ -14599,7 +14602,7 @@
         "gemini",
         "grok"
       ],
-      "text": "A final Reviewer follow-up task carries a correction for final-review findings after every plan task is committed: Orchestrator registers it with `followUp: {findingIds}` naming those findings, `requiredChecks: []` and paths inside the approved scope that cover the correction and include every approved spec and plan path for that task. Only an Implementer assigned to that task resolves those findings. Orchestrator stages the correction, the pending revisions and the progress records that are already final before recording the resolution, and the Reviewer recheck runs at that fingerprint. Acceptance requires each named finding closed by that recheck at the current fingerprint and no Tester check; the commit that follows is the one focused follow-up commit. A record that becomes final only after the recheck, such as that round's verdict, rides the follow-up commit when staged after the recheck and before acceptance; approved document bytes are outside the final fingerprint, so the recheck stays current. A change after the recheck needs a new resolution and recheck. Final Tester failures keep Implementer → Tester and never use a follow-up task.",
+      "text": "A final follow-up task carries a correction for final findings after every plan task is committed: Orchestrator registers it with `followUp: {findingIds}` naming findings of one origin, either `final-test` or `final-review`, `requiredChecks: []` and paths inside the approved scope that cover the correction and include every approved spec and plan path for that task. Only an Implementer assigned to that task resolves those findings. NEVER assign a `mode: task` Tester to a follow-up task; `prepare-dispatch` holds that request with `follow_up_task_tester`. Orchestrator stages the correction, the pending revisions and the progress records that are already final before recording the resolution, and the recheck runs at that fingerprint: a fresh `mode: final` Tester with `finalScope: recheck` for `final-test` findings, the final Reviewer for `final-review` findings. Acceptance requires each named finding closed by that recheck at the current fingerprint and no task Tester check; the commit that follows is the one focused follow-up commit. When a recheck fails, the same follow-up task continues: its Implementer fixes again, Orchestrator records a new resolution for every finding that is not closed, and the next recheck names all of them. A record that becomes final only after the recheck, such as that round's verdict, rides the follow-up commit when staged after the recheck and before acceptance; approved document bytes are outside the final fingerprint, so the recheck stays current. A change after the recheck needs a new resolution and recheck. Order: record the final check or review, open each finding from it, register the follow-up task, let its assigned Implementer resolve the findings, run the recheck, then accept and commit. A hold reason names the failed condition.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-followup-loopback.md S3"
       ]
@@ -14824,7 +14827,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Require `finalScope: initial | shard | recheck` in every final-mode brief and report a missing value as a missing required input. With `finalScope: recheck`, run only the brief's recheck scope: the failures being resolved, the related tests of the files the fix changed and the re-changed files of the fix commits; a recheck brief that cites a full regression command set or a shard manifest is an instruction conflict, so return it to Orchestrator before running any command. With `finalScope: shard`, require `shard: <id> of <n>` and the shard manifest, and return a brief without them to Orchestrator as an instruction conflict.",
+      "text": "Require `finalScope: initial | shard | recheck` in every final-mode brief and report a missing value as a missing required input. With `finalScope: recheck`, run only the brief's recheck scope: the failures being resolved, the related tests of the files the fix changed and the re-changed files of the staged correction; a recheck brief that cites a full regression command set or a shard manifest is an instruction conflict, so return it to Orchestrator before running any command. With `finalScope: shard`, require `shard: <id> of <n>` and the shard manifest, and return a brief without them to Orchestrator as an instruction conflict.",
       "origin": [
         "docs/superpowers/specs/2026-12-15-final-tester-gate-design.md (7)"
       ]
@@ -15526,6 +15529,461 @@
       "text": "**Runtime call gate:** ARC runtime tools are not available on a Grok host in this release; stop and tell the user to run the workflow from a supported host.",
       "origin": [
         "docs/superpowers/plans/2026-12-18-arc-mcp-only-runtime.md (TF1)"
+      ]
+    },
+    {
+      "id": "RP-1069",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In standalone mode, call `arc_ui_skills` before every Implementer assignment and before every `mode: final` Tester assignment with `finalScope` `initial` or `recheck`, pass the Tester's `mode` and `finalScope` in both the prepare and the check call, and append `uiSkills.briefText` to the end of the brief unchanged. DO NOT call it for any other Tester.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)",
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
+      ]
+    },
+    {
+      "id": "RP-1070",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "DO NOT use the result as acceptance evidence until `arc_ui_skills` returns `allow` with `phase: \"check\"`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)"
+      ]
+    },
+    {
+      "id": "RP-1071",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the worker of a completed native Implementer or `mode: final` Tester UI dispatch continues with a fix or recheck of the same task, check that follow-up result with `arc_ui_skills`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)",
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
+      ]
+    },
+    {
+      "id": "RP-1072",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For `uiSurfaces: [\"none\"]`, the prepare call returns no brief text: append nothing, skip the check call, and the evidence requirement below does not apply.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.4)"
+      ]
+    },
+    {
+      "id": "RP-1073",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a UI dispatch, pass the JSON of the worker's evidence block unchanged as `uiEvidence` with event `completed`; a missing or invalid value is denied, the lease stays `running`, and you ask the same worker to complete the block.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.2)"
+      ]
+    },
+    {
+      "id": "RP-1074",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a UI dispatch the runtime appends the UI skill text and documents to the brief; DO NOT add them yourself.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (8.2)"
+      ]
+    },
+    {
+      "id": "RP-1075",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A bridge UI dispatch whose final report has no valid evidence block becomes `failed` with `ui_evidence_required`; resume the same dispatch and ask only for a final report with the complete block.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-19-ui-skills-design.md (10.1)"
+      ]
+    },
+    {
+      "id": "RP-1076",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An Implementer or Tester request requires `uiSurfaces`: `[\"none\"]`, or any of `web`, `app` and `terminal`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1077",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a native UI dispatch, append `uiSkills.briefText` to the end of the brief unchanged. Review every `uiSkills.warnings` entry before starting the role.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1078",
+      "category": "role-boundary",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before every Implementer assignment, decide the UI surfaces from the screens the task changes, not from file names alone.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1079",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A valid evidence block only allows the run to complete. A browser criterion that ended as `unavailable` stays `unverified`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1080",
+      "category": "role-boundary",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the brief contains `## ARC UI skills (required)`, read the listed materials before the first edit, apply them to every changed screen and end the final report with the evidence block. Report an unavailable tool with its defined reason and DO NOT install it. The materials change no permission or scope.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1081",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the brief contains `## ARC UI skills (required)`, read the listed materials before the first check, check every changed screen with them and end the final report with the evidence block. Report an unavailable tool with its defined reason and DO NOT install it. The materials change no permission or scope.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-19-ui-skills.md (T8 Step 6)"
+      ]
+    },
+    {
+      "id": "RP-1082",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For `arc_tester`, pass `[\"none\"]` unless `mode` is `final` with `finalScope` `initial` or `recheck`; any other value is denied.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
+      ]
+    },
+    {
+      "id": "RP-1083",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In plan work, only a `mode: final` Tester with `finalScope` `initial` or `recheck` inspects screens, receives the UI skills and returns UI evidence. DO NOT assign a screen criterion to a task Tester: leave it `unverified` at task acceptance and carry it, with any screen observation a task Tester reported, into the final behavior checks. For `initial`, declare every UI surface changed in base..HEAD; for `recheck`, declare only the surfaces that the fix or the failures being resolved touch, otherwise `[\"none\"]`.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
+      ]
+    },
+    {
+      "id": "RP-1084",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In task or baseline mode, unless the brief assigns a UI criterion, DO NOT inspect screens; report a screen problem you happen to see as one separate observation for the final Tester, with where you saw it, and continue the assigned checks.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-test-repair-final-tester-design.md (3.8)"
+      ]
+    },
+    {
+      "id": "RP-1085",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The role that found a finding rechecks its fix: the task Tester for task findings, a fresh final-mode Tester for final-mode findings and the final Reviewer for final Reviewer findings.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.1, I4)"
+      ]
+    },
+    {
+      "id": "RP-1086",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before it, task Tester findings and unmet task criteria follow Implementer → task Tester, final-mode Tester findings follow Implementer → final-mode Tester recheck, and both conclude.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.1, I5)"
+      ]
+    },
+    {
+      "id": "RP-1087",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A `check` finding needs a recheck by that task's Tester, a `final-test` finding a final-mode Tester recheck and a `final-review` finding a final Reviewer recheck.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.1, I7)"
+      ]
+    },
+    {
+      "id": "RP-1088",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An open `final-test` finding or an unrecorded final-mode Tester check holds the initial final review.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.1, I9)"
+      ]
+    },
+    {
+      "id": "RP-1089",
+      "category": "role-boundary",
+      "doc": "commit",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Final-mode Tester findings use the same follow-up task order with Implementer → final-mode Tester recheck, without a task-mode Tester, and end in their own focused follow-up commit before the initial final review.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.2, I11)"
+      ],
+      "mergedFrom": [
+        "RP-293"
+      ]
+    },
+    {
+      "id": "RP-1090",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A newly created role has no memory of earlier conversations, including those of a previous instance of the same role. When its work depends on earlier role output, such as a start summary, the brief includes that output verbatim or cites the exact absolute path of an accessible file that holds it; a reference such as \"as you wrote earlier\" supplies no input.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.4, I13)"
+      ]
+    },
+    {
+      "id": "RP-1091",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "To find such tests, search tests and fixtures for each changed path, its file name and its parent directory, and for each output generated, rendered or installed from it, and use the project's own command for this search when one exists, such as `scripts/related-tests.mjs`. Planner, task-mode Testers and final-mode Testers each run or repeat this search and report the paths searched, the pinning tests found and, when there are none, that result.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.3, I14)"
+      ]
+    },
+    {
+      "id": "RP-1092",
+      "category": "role-boundary",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For every task, search tests and fixtures for pinned hashes, snapshots, golden copies and baseline values of each changed path and its generated, rendered or installed outputs, following installed ARC `references/verification.md` Task mode; list each pinning test and fixture in that task's files and checks, or record that the search found none.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.3, I15)"
+      ]
+    },
+    {
+      "id": "RP-1093",
+      "category": "role-boundary",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In task and final mode, before running tests, search tests and fixtures for each changed path, its file name and parent directory and its generated, rendered or installed outputs, or run the project's own command for this search; run each pinning test found that the brief omits, with its reason, and report the search result even when it is empty. A `finalScope: shard` assignment skips this search.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.3, I16)"
+      ]
+    },
+    {
+      "id": "RP-1094",
+      "category": "prohibition",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before running any suite itself, Orchestrator records three facts: the Tester assigned to that suite, that Tester's environment-block report and the user's explicit choice of a host run. When any of them is missing, it assigns the suite to a Tester. Approval of full regression is not a choice of a host run.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.3, I17)"
+      ]
+    },
+    {
+      "id": "RP-1095",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The brief names every external tool the assigned tests need, such as `ps`. A test skipped because a tool is missing is unverified, not passed: Tester reports each such test and the missing tool as an environment block.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.3, I18)"
+      ]
+    },
+    {
+      "id": "RP-1096",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before sending a final-mode Tester brief, Orchestrator fills in every `finalTesterBrief.required` item, every `behaviorCheckFields` value of each check and every `citations` entry that `prepare-dispatch` returns; in standalone mode it uses the fields listed in this section. Entry points, key paths and test data come from code that Orchestrator or Scouter read, and the brief cites the file and line; NEVER guess them. Text to compare verbatim goes in a fenced code block; when the source is a table cell, remove only the one pair of backticks that wraps the whole cell.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.4, I19)"
+      ]
+    },
+    {
+      "id": "RP-1097",
+      "category": "role-boundary",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A `mode: task` Tester request for a task registered with `followUp` in the cooperative state is held with `follow_up_task_tester`. An allowed `mode: final` Tester request returns `finalTesterBrief` with the items its brief must contain.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.4, I20)"
+      ]
+    },
+    {
+      "id": "RP-1098",
+      "category": "prohibition",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "NEVER pass a placeholder such as `pending`: it is denied. When the spawn returns the ID only after the child ends, record `started` with that ID and then the terminal event.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.4, I21)"
       ]
     }
   ]

@@ -14,23 +14,26 @@ const load=async()=>{
 };
 const packageVersion=JSON.parse(readFileSync(new URL('../../package.json',import.meta.url))).version;
 function terminal(events,{columns=120}={}){const screens=[];return{screens,viewport(){return{columns,rows:40};},render(s){screens.push(s);return{selectionEnabled:true};},discardInput(){},setBusy(){},dispose(){this.closed=true;},async nextEvent(){return events.shift()??{name:'eof'};}};}
+const statusFrame=session=>session.screens.find(screen=>screen.title==='Status');
+const mapRowsFor=(screen,names)=>screen.rows.filter(row=>names.some(name=>new RegExp('^ *'+name+' +[●○◌]').test(row)));
+const notesOf=screen=>screen.rows.filter((row,index)=>screen.rowTones[index]==='note');
 const installedStatuses=()=>['claude','codex'].map(platform=>({platform,state:'installed'}));
 const down=n=>Array.from({length:n},()=>({name:'down'})),enter={name:'enter'},back={name:'escape'};
 const downToApply=(columns=120)=>down(columns>=79?6:10);
 test('Grok Status is Not verified without repeated Notes and Uninstall is not installed',async()=>{
  const {getPlatform}=await import('../../lib/runtime/platform-registry.mjs');assert.ok(getPlatform('grok'),'Grok descriptor is required');
  const statuses=[...installedStatuses(),{platform:'grok',state:'absent',authentication:{authStatus:'unknown',reason:'capability_not_verified'},cliVersion:{version:null,reason:'capability_not_verified'},diagnostics:[]}];
- const session=terminal([...down(1),enter,back,...down(2),enter,back,back]);
+ const session=terminal([...down(1),enter,back,...down(1),enter,back,back]);
  const {runTui}=await load();await runTui({session,context:{env:{PATH:fixturePath},...grokOffRegistries()},services:{collectStatus:async()=>statuses,currentInstallState:()=>({mode:'standalone',platforms:[]}),prepareOperation:async()=>{throw Error('offline');}}});
- const status=session.screens.find(s=>s.title==='Status');assert.ok(status);assert.match(status.rows.join('\n'),/Grok +Not verified/);assert.doesNotMatch(status.rows.join('\n'),/capability not verified/);
+ const status=session.screens.find(s=>s.title==='Status');assert.ok(status);assert.match(status.rows.join('\n'),/Grok +● +Not verified/);assert.doesNotMatch(status.rows.join('\n'),/capability not verified/);
  assert.ok(session.screens.some(s=>s.title==='Uninstall'&&s.rows.includes('Grok  (not installed)')));
 });
 test('operational Grok Status is Available with auth unverified without repeated Notes and Uninstall is not installed',async()=>{
  const {getPlatform}=await import('../../lib/runtime/platform-registry.mjs');assert.ok(getPlatform('grok'),'Grok descriptor is required');
  const statuses=[...installedStatuses(),{platform:'grok',state:'absent',authentication:{authStatus:'unknown',reason:'auth_unverified'},cliVersion:{version:'1.0.89'},diagnostics:[]}];
- const session=terminal([...down(1),enter,back,...down(2),enter,back,back]);
+ const session=terminal([...down(1),enter,back,...down(1),enter,back,back]);
  const {runTui}=await load();await runTui({session,context:{env:{PATH:fixturePath}},services:{collectStatus:async()=>statuses,currentInstallState:()=>({mode:'standalone',platforms:[]}),prepareOperation:async()=>{throw Error('offline');}}});
- const status=session.screens.find(s=>s.title==='Status');assert.ok(status);assert.match(status.rows.join('\n'),/Grok +Available · auth unverified/);assert.doesNotMatch(status.rows.join('\n'),/capability not verified/);
+ const status=session.screens.find(s=>s.title==='Status');assert.ok(status);assert.match(status.rows.join('\n'),/Grok +◌ +Available \(auth unverif…/);assert.doesNotMatch(status.rows.join('\n'),/capability not verified/);
  assert.ok(session.screens.some(s=>s.title==='Uninstall'&&s.rows.includes('Grok  (not installed)')));
 });
 const blockingNotice='Force finish marks the native/reserved entries cancelled. Native agents in other sessions are not stopped.';
@@ -39,7 +42,7 @@ const liveBridgeEntry={...blockingEntry,dispatchId:'bridge-running',route:'bridg
 const liveBridgeNotice='* Live bridge is not force finished. Choose "Cancel live bridges and retry" to cancel it first.';
 async function blockedTui({kind='composite',entries=[blockingEntry],events=[enter,enter,back],result,retryResult,forceResult={finished:[blockingEntry.dispatchId],skipped:[],residualPaths:[]},forceError,cancelResult,prepareError,uninstall=false,columns=120}={}){
  const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
- const session=terminal([...(uninstall?[...down(3),enter,enter,{name:'up'},enter]:[enter,...downToApply(columns),enter]),...events],{columns});
+ const session=terminal([...(uninstall?[...down(2),enter,enter,{name:'up'},enter]:[enter,...downToApply(columns),enter]),...events],{columns});
  const requests=[],preparations=[],executions=[],forces=[],cancels=[],order=[];let busy=false;
  session.setBusy=value=>{busy=value;};
  const blocked=result??{code:1,results:[],error:Object.assign(Error('Active dispatches block this operation'),{blockingDispatches:entries})};
@@ -274,20 +277,19 @@ test('skipped or failed force finish reports and does not retry',async t=>{
   assert.equal(run.session.screens.some(screen=>['Result','Operation unavailable'].includes(screen.title)),false);
  });
 });
-for(const columns of [100,40])test('Status groups migration notes and aligns wrapped table values at '+columns+' columns',async()=>{
+for(const columns of [100,40])test('Status groups migration notes and renders the map at '+columns+' columns',async()=>{
  const {runTui}=await load(),session=terminal([...down(1),enter,enter,back]);session.viewport=()=>({columns,rows:40});
  const message='Mixed routing will move to the Claude home the next time you apply Configure.';
  const statuses=['gemini','codex','claude'].map(platform=>({platform,state:'installed',cliVersion:{version:'0.68.0'},authentication:platform==='gemini'?{authStatus:'unknown',reason:'auth_unverified'}:{authStatus:'authenticated'},diagnostics:platform==='gemini'?[]:[{message}]}));
  await runTui({session,context:{env:{PATH:fixturePath}},services:{collectStatus:async()=>statuses,currentInstallState:()=>({mode:'composite',platforms:['claude','codex']}),prepareOperation:async(_context,request)=>{assert.deepEqual(request,{kind:'update'});return statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false});},executeOperation:async()=>assert.fail('Status cannot execute')}});
  const screen=session.screens.find(screen=>screen.title==='Status');
- const notes=columns===100?['• '+message+' (Claude, Codex)']:['• Mixed routing will move to the','  Claude home the next time you apply','  Configure. (Claude, Codex)'];
- const gemini=columns===100?['Gemini         Available · auth unverified']:['Gemini         Available · auth','               unverified'];
- assert.deepEqual(screen.rows,['Installed on   Mixed (Claude + Codex)','','Claude         Available','Codex          Available',...gemini,'','Version        1.0.0 · up to date','','Notes',...notes,'','Back']);
- assert.equal(screen.rows[screen.selected],'Back');assert.equal(session.screens.at(-1).title,'ARC');
- const rendered=renderScreen(screen,session.viewport()),lines=rendered.text.split('\n');
- const colors=rendered.styles.flatMap(style=>style.runs.filter(run=>['ok','warn','error','muted'].includes(run.role)).map(run=>[lines[style.line].slice(run.from,run.to),run.role]));
- assert.deepEqual(colors.slice(0,3),[['Available','ok'],['Available','ok'],['Available','warn']]);
- assert.ok(colors.slice(3).every(([,role])=>role==='warn'));assert.equal(colors.length,3+notes.length);
+ assert.match(screen.rows[0],/^ARC v1\.0\.0 +✓ latest/);
+ if(columns===100)assert.match(screen.rows[0],/Mixed \(Claude \+ Codex\)/);
+ const maps=screen.rows.filter(row=>/Claude +|Codex +|Gemini +/.test(row)&&/[●◌]/.test(row));
+ assert.deepEqual(maps.map(row=>row.match(/(Claude|Codex|Gemini) +([●◌])|([●◌]) (Claude|Codex|Gemini)/).slice(1).filter(Boolean).sort().join(' ')),['Claude ●','Codex ●','Gemini ◌']);
+ assert.equal(notesOf(screen).map(row=>row.trim()).join(' '),'• '+message+' (Claude, Codex)');
+ assert.ok(screen.rows.some((row,index)=>screen.rowSpans[index]?.some(span=>span.role==='warn'&&row.slice(span.from,span.to)==='◌')));
+ assert.equal(session.screens.at(-1).title,'ARC');
 });
 test('Status humanizes and deduplicates authentication notes and omits repeated state reasons',async()=>{
  const {runTui}=await load(),session=terminal([...down(1),enter,back,back]);
@@ -295,7 +297,10 @@ test('Status humanizes and deduplicates authentication notes and omits repeated 
   {platform:'codex',state:'installed',authentication:{authStatus:'unknown',reason:'auth_check_failed'},diagnostics:[{message:'auth check failed'}]},
   {platform:'claude',state:'installed',authentication:{authStatus:'unauthorized',reason:'unauthorized'},diagnostics:[]}
  ]}});
- assert.deepEqual(session.screens.find(screen=>screen.title==='Status').rows,['Installed on   Claude, Codex','','Claude         Unauthorized','Codex          Incomplete','','Version        1.0.0 · up to date','','Notes','• auth check failed (Codex)','','Back']);
+ const screen=statusFrame(session);
+ assert.match(screen.rows[0],/^ARC v1\.0\.0 +✓ latest/);
+ assert.deepEqual(mapRowsFor(screen,['Claude','Codex']).map(row=>row.match(/(Claude|Codex) +● +(Unauthorized|Incomplete)/)?.[0].replace(/ +/g,' ')),['Claude ● Unauthorized','Codex ● Incomplete']);
+ assert.deepEqual(notesOf(screen),['• auth check failed (Codex)']);
 });
 test('Status humanizes embedded authentication codes while preserving diagnostic paths verbatim',async()=>{
  const {runTui}=await load(),session=terminal([...down(1),enter,back,back]);
@@ -314,11 +319,11 @@ for(const platform of ['codex','gemini'])test('Status converts whole diagnostic 
  ]}});
  const rows=session.screens.find(screen=>screen.title==='Status').rows;
  assert.deepEqual(rows.filter(row=>row.startsWith('• ')),platform==='codex'?['• auth unverified (Codex)']:[]);
- assert.equal(rows.includes('Notes'),platform==='codex');
+ assert.equal(notesOf(statusFrame(session)).length,platform==='codex'?1:0);
  assert.doesNotMatch(rows.join('\n'),/auth_unverified/);
 });
 test('uninstall rows follow display order and mark not installed without selecting them',async()=>{
- const {runTui}=await load(),session=terminal([...down(3),enter,enter,...down(1),enter,{name:'up'},enter,enter,back]);let prepared;
+ const {runTui}=await load(),session=terminal([...down(2),enter,enter,...down(1),enter,{name:'up'},enter,enter,back]);let prepared;
  await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[{platform:'codex',state:'incomplete'},{platform:'claude',state:'absent'}],prepareOperation:async(_context,options)=>{prepared=options;return{kind:'uninstall',options};},executeOperation:async()=>({code:0,results:[{platform:'codex',status:'uninstalled'}]})}});
  assert.deepEqual(session.screens.find(screen=>screen.title==='Uninstall').rows,['Claude  (not installed)','Codex','Gemini  (not installed)','Grok  (not installed)','Everything (incl. CLI)','Back']);
  assert.ok(!session.screens.some(screen=>screen.rows.includes('Remove ARC from Claude?')));
@@ -326,14 +331,14 @@ test('uninstall rows follow display order and mark not installed without selecti
  assert.ok(session.screens.some(screen=>screen.title==='Result'&&screen.rows.includes('🧹 Removed ARC from Codex.')));
 });
 test('uninstall uses injected registry display order and labels for four platforms',async()=>{
- const {createTestRegistries}=await import('./fixtures/platforms/zeta.mjs'),{runTui}=await load(),session=terminal([...down(3),enter,...down(2),enter,{name:'up'},enter,enter,back]);let prepared;
+ const {createTestRegistries}=await import('./fixtures/platforms/zeta.mjs'),{runTui}=await load(),session=terminal([...down(2),enter,...down(2),enter,{name:'up'},enter,enter,back]);let prepared;
  await runTui({session,context:{env:{PATH:fixturePath},platforms:createTestRegistries(['eta','zeta','codex','claude']).platforms},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[{platform:'eta',state:'absent'},{platform:'zeta',state:'installed'},{platform:'codex',state:'installed'},{platform:'claude',state:'installed'}],prepareOperation:async(_context,options)=>{prepared=options;return{kind:'uninstall',options};},executeOperation:async()=>({code:0,results:[{platform:'zeta',status:'uninstalled'}]})}});
  assert.deepEqual(session.screens.find(screen=>screen.title==='Uninstall').rows,['Claude','Codex','Zeta','Eta  (not installed)','Everything (incl. CLI)','Back']);
  assert.ok(session.screens.some(screen=>screen.rows[0]==='Remove ARC from Zeta?'));
  assert.equal(prepared.target,'zeta');assert.ok(session.screens.some(screen=>screen.title==='Result'&&screen.rows.includes('🧹 Removed ARC from Zeta.')));
 });
 for(const target of ['zeta','all'])test('uninstall '+target+' outside composite participants does not request a switch',async()=>{
- const {createTestRegistries}=await import('./fixtures/platforms/zeta.mjs'),{runTui}=await load(),session=terminal([...down(3),enter,...down(target==='all'?3:2),enter,{name:'up'},enter,enter,back]);let prepared;
+ const {createTestRegistries}=await import('./fixtures/platforms/zeta.mjs'),{runTui}=await load(),session=terminal([...down(2),enter,...down(target==='all'?3:2),enter,{name:'up'},enter,enter,back]);let prepared;
  await runTui({session,context:{env:{PATH:fixturePath},platforms:createTestRegistries().platforms},services:{currentInstallState:()=>({mode:'composite',platforms:['claude','codex'],anchor:'claude'}),currentInstallMode:()=> 'composite',collectStatus:async()=>[...installedStatuses(),{platform:'zeta',state:'installed'}],prepareOperation:async(_context,options)=>{prepared=options;return{kind:'uninstall',options};},executeOperation:async()=>({code:0,results:[]})}});
  assert.deepEqual(prepared,{kind:'uninstall',target,removeCli:target==='all'});
  const confirmation=session.screens.find(screen=>screen.rows.includes('Remove'));assert.ok(confirmation);assert.deepEqual(confirmation.rows,[target==='all'?'Remove ARC from all platforms and the arc CLI?':'Remove ARC from Zeta?','','Remove','Back']);
@@ -369,8 +374,8 @@ test('failed install result rows prefer result version then supplied version and
  }
 });
 test('Status upgrade success reports the prepared latest version',async()=>{
- const {runTui}=await load();for(const exitSession of [false,true]){const session=terminal([...down(1),enter,{name:'up'},enter,enter,back]);let output='';
- await runTui({session,output:{write:text=>{output+=text;}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'0.3.5',latestVersion:'0.3.6',canUpgrade:true}),executeOperation:async()=>({code:0,exitSession,results:[]})}});
+ const {runTui}=await load();for(const exitSession of [false,true]){const session=terminal([...down(1),enter,...down(2),enter,enter,back]);let output='';
+ await runTui({session,output:{write:text=>{output+=text;}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'0.3.5',latestVersion:'0.3.6',canUpgrade:true}),executeOperation:async()=>({code:0,exitSession,results:[]})}});
  assert.deepEqual(session.screens.find(screen=>screen.title==='Result').rows,['🚀 Upgraded to ARC 0.3.6.','Restart ARC to check.']);if(exitSession)assert.equal(output,'🚀 Upgraded to ARC 0.3.6.\nRestart ARC to check.\n');}
 });
 test('menu reevaluates dynamic info with selection and resized viewport while preserving array info',async()=>{
@@ -385,15 +390,15 @@ for(const target of ['codex','claude'])test('TUI install '+target+' preview read
  const editor=session.screens.find(screen=>screen.title==='Configure');assert.ok(editor);assert.match(editor.rows.join('\n'),/custom-model/);
 });
 
-test('home navigation never executes and retains failure until a new execution',async()=>{const{runTui}=await load();const session=terminal([...down(1),enter,{name:'up'},enter,enter,back,...down(3),enter]);let calls=0;const code=await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>{calls++;return{code:1,results:[{platform:'codex',status:'failed',rollback:'complete',residualPaths:['/tmp/remains']}]};}}});assert.equal(calls,1);assert.equal(code,1);assert.ok(session.screens.some(s=>s.rows.includes('Configure')));assert.ok(session.screens.some(s=>s.title==='Result'&&s.rows.some(r=>r.includes('claude: failed')||r.includes('codex: failed'))));assert.equal(session.closed,true);});
-test('global replacement exits before rendering home again',async()=>{const{runTui}=await load();const session=terminal([...down(1),enter,{name:'up'},enter]);const code=await runTui({session,output:{write(){}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>({code:0,exitSession:true,results:[]})}});assert.equal(code,0);assert.equal(session.screens.filter(s=>s.title==='ARC').length,2);assert.equal(session.screens.at(-1).title,'Result');});
-test('interrupt during Status selection exits 130 without execution',async()=>{const{runTui}=await load();const session=terminal([...down(1),enter,{name:'interrupt'}]);let calls=0;assert.equal(await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>{calls++;}}}),130);assert.equal(calls,0);assert.equal(session.closed,true);});
-test('Ctrl+C during asynchronous execution aborts the service and exits 130',async()=>{const{EventEmitter}=await import('node:events');const{runTui}=await load();const input=new EventEmitter(),session=terminal([...down(1),enter,{name:'up'},enter]);const code=await runTui({input,session,output:{write(){}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async context=>{const waiting=new Promise(resolve=>context.signal?.addEventListener('abort',()=>resolve({code:130,results:[]}),{once:true}));input.emit('data',Buffer.from('\x03'));return Promise.race([waiting,new Promise(resolve=>setTimeout(()=>resolve({code:0,results:[]}),50))]);}}});assert.equal(code,130);assert.equal(input.listenerCount('data'),0);});
+test('home navigation never executes and retains failure until a new execution',async()=>{const{runTui}=await load();const session=terminal([...down(1),enter,...down(2),enter,enter,back,...down(3),enter]);let calls=0;const code=await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>{calls++;return{code:1,results:[{platform:'codex',status:'failed',rollback:'complete',residualPaths:['/tmp/remains']}]};}}});assert.equal(calls,1);assert.equal(code,1);assert.ok(session.screens.some(s=>s.rows.includes('Configure')));assert.ok(session.screens.some(s=>s.title==='Result'&&s.rows.some(r=>r.includes('claude: failed')||r.includes('codex: failed'))));assert.equal(session.closed,true);});
+test('global replacement exits before rendering home again',async()=>{const{runTui}=await load();const session=terminal([...down(1),enter,...down(2),enter]);const code=await runTui({session,output:{write(){}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>({code:0,exitSession:true,results:[]})}});assert.equal(code,0);assert.equal(session.screens.filter(s=>s.title==='ARC').length,2);assert.equal(session.screens.at(-1).title,'Result');});
+test('interrupt during Status selection exits 130 without execution',async()=>{const{runTui}=await load();const session=terminal([...down(1),enter,{name:'interrupt'}]);let calls=0;assert.equal(await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>{calls++;}}}),130);assert.equal(calls,0);assert.equal(session.closed,true);});
+test('Ctrl+C during asynchronous execution aborts the service and exits 130',async()=>{const{EventEmitter}=await import('node:events');const{runTui}=await load();const input=new EventEmitter(),session=terminal([...down(1),enter,...down(2),enter]);const code=await runTui({input,session,output:{write(){}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async context=>{const waiting=new Promise(resolve=>context.signal?.addEventListener('abort',()=>resolve({code:130,results:[]}),{once:true}));input.emit('data',Buffer.from('\x03'));return Promise.race([waiting,new Promise(resolve=>setTimeout(()=>resolve({code:0,results:[]}),50))]);}}});assert.equal(code,130);assert.equal(input.listenerCount('data'),0);});
 test('mixed target result keeps success alongside failed rollback and residual paths',async()=>{
  const{runTui}=await load();
- const session=terminal([...down(1),enter,{name:'up'},enter,enter,...down(3),enter]);
+ const session=terminal([...down(1),enter,...down(2),enter,enter,...down(3),enter]);
  const code=await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',
-  collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),
+  collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),
   executeOperation:async()=>({code:1,exitSession:false,results:[
    {platform:'codex',status:'installed',rollback:'not-needed',residualPaths:[]},
    {platform:'claude',status:'failed',rollback:'complete',residualPaths:['/tmp/claude-residual'],error:Error('fixture target failure')}
@@ -408,34 +413,34 @@ test('mixed target result keeps success alongside failed rollback and residual p
 });
 
 test('global update child diagnostics remain visible in the TUI result',async()=>{
- const{runTui}=await load();const session=terminal([...down(1),enter,{name:'up'},enter]);
- await runTui({session,output:{write(){}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>({code:1,exitSession:true,results:[],stdout:'codex: installed; rollback: not-needed\nclaude: failed; rollback: failed\nResidual path: /tmp/recovery\n',stderr:'Error: restore failed; manual recovery required\n'})}});
+ const{runTui}=await load();const session=terminal([...down(1),enter,...down(2),enter]);
+ await runTui({session,output:{write(){}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>({code:1,exitSession:true,results:[],stdout:'codex: installed; rollback: not-needed\nclaude: failed; rollback: failed\nResidual path: /tmp/recovery\n',stderr:'Error: restore failed; manual recovery required\n'})}});
  const rows=session.screens.at(-1).rows.join('\n');assert.match(rows,/codex: installed/);assert.match(rows,/claude: failed/);assert.match(rows,/Residual path: \/tmp\/recovery/);assert.match(rows,/manual recovery required/);
 });
 test('interrupted execution reports completed cleanup after terminal restoration for Ctrl+C and signals',async()=>{
  const{EventEmitter}=await import('node:events');const{runTui}=await load();
  for(const trigger of ['Ctrl+C','SIGINT','SIGTERM']){
-  const signals=new EventEmitter(),input=new EventEmitter(),session=terminal([...down(1),enter,{name:'up'},enter]);let output='';
-  const code=await runTui({signals,input,session,output:{write(text){assert.equal(session.closed,true);output+=text;}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async context=>{if(trigger==='Ctrl+C')input.emit('data',Buffer.from('\x03'));else signals.emit(trigger);assert.equal(context.signal.aborted,true);return{code:130,results:[{platform:'codex',status:'installed',rollback:'not-needed'},{platform:'claude',status:'failed',rollback:'failed',residualPaths:['/tmp/cancel-recovery'],error:Error('cleanup failed')},{platform:'other',status:'not-started'}]};}}});
+  const signals=new EventEmitter(),input=new EventEmitter(),session=terminal([...down(1),enter,...down(2),enter]);let output='';
+  const code=await runTui({signals,input,session,output:{write(text){assert.equal(session.closed,true);output+=text;}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async context=>{if(trigger==='Ctrl+C')input.emit('data',Buffer.from('\x03'));else signals.emit(trigger);assert.equal(context.signal.aborted,true);return{code:130,results:[{platform:'codex',status:'installed',rollback:'not-needed'},{platform:'claude',status:'failed',rollback:'failed',residualPaths:['/tmp/cancel-recovery'],error:Error('cleanup failed')},{platform:'other',status:'not-started'}]};}}});
   assert.equal(code,130);assert.match(output,new RegExp(`ARC ${packageVersion.replaceAll('.','\\.')} installed for Codex\\.`));assert.match(output,/claude: failed/);assert.match(output,/Residual path: \/tmp\/cancel-recovery/);assert.match(output,/cleanup failed/);assert.match(output,/other: not-started/);assert.match(output,/Exit code: 130/);assert.doesNotMatch(output,/rollback/i);
  }
 });
 test('post-disposal reports escape terminal controls while retaining diagnostic rows',async()=>{
  const{runTui}=await load();
  for(const code of [1,130]){
-  const session=terminal([...down(1),enter,{name:'up'},enter]);let output='';
-  const actualCode=await runTui({session,output:{write(text){assert.equal(session.closed,true);output+=text;}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>({code,exitSession:true,stdout:'codex: installed\nchild: \x1b[2Jkeep\rdiagnostic\n',stderr:'Error: child\x07 failure\n',results:[{platform:'claude',status:'failed',rollback:'failed',residualPaths:['/tmp/\x1b[31mrecovery\rpath'],error:Error('restore\x08 failed')}]})}});
+  const session=terminal([...down(1),enter,...down(2),enter]);let output='';
+  const actualCode=await runTui({session,output:{write(text){assert.equal(session.closed,true);output+=text;}},context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true}),executeOperation:async()=>({code,exitSession:true,stdout:'codex: installed\nchild: \x1b[2Jkeep\rdiagnostic\n',stderr:'Error: child\x07 failure\n',results:[{platform:'claude',status:'failed',rollback:'failed',residualPaths:['/tmp/\x1b[31mrecovery\rpath'],error:Error('restore\x08 failed')}]})}});
   assert.equal(actualCode,code);assert.ok(output.startsWith('codex: installed\nchild: \\x1b[2Jkeep\\x0ddiagnostic\nError: child\\x07 failure\n'));
   assert.ok(output.includes('Residual path: /tmp/\\x1b[31mrecovery\\x0dpath\n'));assert.ok(output.includes('Error: restore\\x08 failed\n'));assert.ok(output.includes('Exit code: '+code+'\n'));
   assert.doesNotMatch(output,/[\x00-\x09\x0b-\x1f\x7f]/);assert.ok(output.endsWith('\n'));
  }
 });
 
-test('home menu shows the MCP summary before its five actions',async()=>{
+test('home menu shows the MCP summary before its four actions',async()=>{
  const{runTui}=await load();const session=terminal([back]);let calls=0;
  const code=await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{calls++;},executeOperation:async()=>{calls++;},listWorkflows:async()=>assert.fail('hidden Workflow must not run')}});
  assert.equal(code,0);assert.equal(calls,0);assert.equal(session.closed,true);assert.equal(session.screens.length,1);
- assert.deepEqual(session.screens[0].rows.slice(session.screens[0].selected),['Configure','Status','MCP','Uninstall','Exit']);assert.equal(session.screens[0].rows[0],'MCP ◌ Not set up');assert.equal(session.screens[0].selected,2);assert.equal(session.screens[0].wordmark,true);assert.equal(session.screens[0].rowTones[0],'warn');assert.doesNotMatch(session.screens[0].rows.join('\n'),/Available|Mode:/);assert.match(session.screens[0].hint,/Esc Exit/);
+ assert.deepEqual(session.screens[0].rows.slice(session.screens[0].selected),['Configure','Status','Uninstall','Exit']);assert.equal(session.screens[0].rows[0],'MCP ◌ Not set up');assert.equal(session.screens[0].selected,2);assert.equal(session.screens[0].wordmark,true);assert.equal(session.screens[0].rowTones[0],'warn');assert.doesNotMatch(session.screens[0].rows.join('\n'),/Available|Mode:/);assert.match(session.screens[0].hint,/Esc Exit/);
 });
 test('install goes straight to diagram',async()=>{
  const{runTui}=await load(),session=terminal([enter,back,back]);
@@ -446,7 +451,7 @@ test('install goes straight to diagram',async()=>{
 
 test('idle Escape uses home control signal from all interface screens',async()=>{const{createTuiInterface}=await load();for(const mode of ['menu','text','page']){const ui=createTuiInterface(terminal([back]));await assert.rejects(()=>ui[mode]('Task',mode==='text'?'100':['One']),{code:'ARC_TUI_HOME'});}assert.equal(await createTuiInterface(terminal([back])).menu('ARC',['Exit'],{backLabel:'exit'}),null);});
 test('Status preparation failure shows a note without exposing Apply or executing',async()=>{
- const{runTui}=await load();const session=terminal([...down(1),enter,{name:'up'},enter,back]);let executes=0;assert.equal(await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{throw Error('fixture preparation failed');},executeOperation:async()=>{executes++;}}}),0);assert.equal(executes,0);assert.ok(session.screens.some(s=>s.rows.includes('• fixture preparation failed')));assert.ok(!session.screens.some(s=>s.title.startsWith('Review ')));
+ const{runTui}=await load();const session=terminal([...down(1),enter,...down(2),enter,back]);let executes=0;assert.equal(await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{throw Error('fixture preparation failed');},executeOperation:async()=>{executes++;}}}),0);assert.equal(executes,0);assert.ok(session.screens.some(s=>s.rows.includes('• fixture preparation failed')));assert.ok(!session.screens.some(s=>s.title.startsWith('Review ')));
 });
 test('all screen types use contextual compact hints while retaining existing navigation',async()=>{
  const{createTuiInterface}=await load();const session=terminal([back,back,back,back,back]);const ui=createTuiInterface(session);
@@ -456,21 +461,30 @@ test('all screen types use contextual compact hints while retaining existing nav
 });
 
 for(const ending of [enter,back])test('Status preserves ordered information and returns home without operations on '+ending.name,async()=>{
- const{runTui}=await load(),session=terminal([...down(1),enter,ending,back]);
+ const{runTui}=await load(),session=terminal([...down(1),enter,...(ending===enter?down(3):[]),ending,back]);
  const code=await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[{platform:'codex',state:'incomplete',diagnostics:[Error('bad config\x1b[2J')]},{platform:'claude',state:'installed',diagnostics:[]}],prepareOperation:async(_context,request)=>{assert.deepEqual(request,{kind:'update'});return statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false});},executeOperation:async()=>assert.fail('Status must not execute')}});
- assert.equal(code,0);const status=session.screens.find(screen=>screen.title==='Status');assert.ok(status);assert.deepEqual(status.rows,['Installed on   Claude','','Claude         Available','Codex          Incomplete','','Version        1.0.0 · up to date','','Notes','• bad config\\x1b[2J (Codex)','','Back']);assert.deepEqual(status.rowTones,[undefined,undefined,'platform-status','platform-status',undefined,undefined,undefined,undefined,'note',undefined,undefined]);assert.equal(status.selected,10);assert.equal(status.wordmark,false);
- assert.equal(session.screens.at(-1).title,'ARC');assert.equal(session.screens.at(-1).rows[session.screens.at(-1).selected],'Status');assert.ok(session.screens.filter(screen=>screen.title==='ARC').every(screen=>screen.rows.length===7&&screen.rows[0]==='MCP ◌ Not set up'&&screen.rowTones[0]==='warn'));
+ assert.equal(code,0);const status=session.screens.find(screen=>screen.title==='Status');assert.ok(status);assert.match(status.rows[0],/^ARC v1\.0\.0 +✓ latest/);
+ assert.match(mapRowsFor(status,['Claude'])[0],/Claude +● +Available/);
+ assert.match(mapRowsFor(status,['Codex'])[0],/Codex +● +Incomplete/);
+ assert.deepEqual(notesOf(status),['• bad config\\x1b[2J (Codex)']);
+ assert.match(status.rows[status.selected],/^MCP server /);assert.equal(status.wordmark,false);
+ assert.equal(session.screens.at(-1).title,'ARC');assert.equal(session.screens.at(-1).rows[session.screens.at(-1).selected],'Status');assert.ok(session.screens.filter(screen=>screen.title==='ARC').every(screen=>screen.rows.length===6&&screen.rows[0]==='MCP ◌ Not set up'&&screen.rowTones[0]==='warn'));
 });
 test('Status with one collected target does not invent the missing target',async()=>{
- const{runTui}=await load(),session=terminal([...down(1),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{prepareOperation:async()=>statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false}),currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[{platform:'codex',state:'absent',diagnostics:[]}]}});assert.deepEqual(session.screens.find(screen=>screen.title==='Status').rows,['Installed on   Not installed','','Codex          Not Available','','Version        1.0.0 · up to date','','Back']);
+ const{runTui}=await load(),session=terminal([...down(1),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{prepareOperation:async()=>statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false}),currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>[{platform:'codex',state:'absent',diagnostics:[]}]}});
+ const screen=statusFrame(session);
+ assert.match(screen.rows[0],/^ARC v1\.0\.0 +✓ latest +◌ run Configure/);
+ assert.match(mapRowsFor(screen,['Codex'])[0],/Codex +○ +Not Available/);
+ assert.equal(mapRowsFor(screen,['Claude']).length,0);
+ assert.equal(screen.rows.at(-1),'Back');
 });
 
-test('home exposes direct lifecycle actions in approved order',async()=>{const{runTui}=await load();const session=terminal([back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[]}});assert.deepEqual(session.screens[0].rows.slice(session.screens[0].selected),['Configure','Status','MCP','Uninstall','Exit']);});
+test('home exposes direct lifecycle actions in approved order',async()=>{const{runTui}=await load();const session=terminal([back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[]}});assert.deepEqual(session.screens[0].rows.slice(session.screens[0].selected),['Configure','Status','Uninstall','Exit']);});
 test('menu keeps actions adjacent and separates info by one blank',async()=>{const{createTuiInterface}=await load();const session=terminal([...down(1),enter]);assert.equal(await createTuiInterface(session).menu('Check',['Upgrade'],{backRow:true,info:['1.9.0 → 1.10.0']}),null);assert.deepEqual(session.screens[0].rows,['1.9.0 → 1.10.0','','Upgrade','Back']);assert.equal(session.screens[0].selected,2);assert.equal(session.screens.at(-1).selected,3);const trailing=terminal([enter]);assert.equal(await createTuiInterface(trailing).menu('Menu',['One'],{info:['A','']}),0);assert.deepEqual(trailing.screens[0].rows,['A','','One']);const plain=terminal([enter]);assert.equal(await createTuiInterface(plain).menu('Menu',['One'],{backRow:true}),0);assert.deepEqual(plain.screens[0].rows,['One','Back']);});
 test('empty actions ignore Enter and navigation with no pointer until Escape',async()=>{const{createTuiInterface}=await load();const session=terminal([enter,...down(1),{name:'up'},back]);await assert.rejects(()=>createTuiInterface(session).menu('Status',[],{info:['Up to date (1.10.0)']}),{code:'ARC_TUI_HOME'});assert.equal(session.screens.length,4);assert.ok(session.screens.every(s=>s.selected===undefined));});
 test('hidden Apply cannot run until resized to show the selected row',async()=>{const{createTuiInterface}=await load();const{renderScreen}=await import('../../lib/tui/render.mjs');const session=terminal([enter,back]);session.viewport=()=>({columns:12,rows:2});session.render=s=>{session.screens.push(s);return renderScreen(s,session.viewport());};await assert.rejects(()=>createTuiInterface(session).menu('Configure',['Run mode','Apply'],{selected:1}),{code:'ARC_TUI_HOME'});});
-test('Status upgrade defaults Back and is a selected row and executes the displayed snapshot without review',async()=>{const{runTui}=await load();const session=terminal([...down(1),enter,{name:'up'},enter,enter,back]);const prepared={kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true};let preparations=0,executed;await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>{preparations++;return prepared;},executeOperation:async(c,p)=>{executed=p;return{code:0,results:[]};}}});assert.equal(preparations,1);assert.equal(executed,prepared);const screen=session.screens.find(s=>s.title==='Status');assert.equal(screen.rows[screen.selected],'Back');assert.deepEqual(screen.rows,['Installed on   Not installed','','','Version        1.9.0 → 1.10.0','','Upgrade','Back']);assert.ok(session.screens.some(s=>s.title==='Status'&&s.rows[s.selected]==='Upgrade'));assert.ok(!session.screens.some(s=>s.title.startsWith('Review')));});
-test('unavailable version selects Back and Enter returns home without execution',async()=>{const{runTui}=await load();for(const latestVersion of ['1.9.0','1.8.0',null]){const session=terminal([...down(1),enter,enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'1.9.0',latestVersion,canUpgrade:false}),executeOperation:async()=>assert.fail('no upgrade')}});for(const screen of session.screens.filter(s=>s.title==='Status')){assert.equal(screen.rows[screen.selected],'Back');assert.deepEqual(screen.rows.slice(-2),['','Back']);assert.ok(!screen.rows.includes('Version Upgrade'));}}});
+test('Status upgrade defaults to MCP server and is a selected row and executes the displayed snapshot without review',async()=>{const{runTui}=await load();const session=terminal([...down(1),enter,...down(2),enter,enter,back]);const prepared={kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true};let preparations=0,executed;await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>{preparations++;return prepared;},executeOperation:async(c,p)=>{executed=p;return{code:0,results:[]};}}});assert.equal(preparations,1);assert.equal(executed,prepared);const screen=session.screens.find(s=>s.title==='Status');assert.match(screen.rows[screen.selected],/^MCP server /);assert.match(screen.rows[0],/^ARC v1\.9\.0 +↑ 1\.10\.0/);assert.ok(session.screens.some(s=>s.title==='Status'&&/^Upgrade +1\.9\.0 → 1\.10\.0$/.test(s.rows[s.selected])));assert.ok(!session.screens.some(s=>s.title.startsWith('Review')));});
+test('unavailable version selects Back and Enter returns home without execution',async()=>{const{runTui}=await load();for(const latestVersion of ['1.9.0','1.8.0',null]){const session=terminal([...down(1),enter,enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'1.9.0',latestVersion,canUpgrade:false}),executeOperation:async()=>assert.fail('no upgrade')}});for(const screen of session.screens.filter(s=>s.title==='Status')){assert.equal(screen.rows[screen.selected],'Back');assert.equal(screen.rows.at(-1),'Back');assert.ok(!screen.rows.some(row=>row.startsWith('Upgrade')));}}});
 
 test('CLI uninstall status and error remain visible beside harness partial results',async()=>{const{resultRows}=await load();const rows=resultRows({code:1,exitSession:true,results:[{platform:'codex',status:'uninstalled'}],cli:{status:'failed',error:Error('npm failure')}}).join('\n');assert.match(rows,/CLI: failed/);assert.match(rows,/npm failure/);assert.match(rows,/CLI removal ended this session/);});
 
@@ -482,8 +496,8 @@ test('input Save returns to Configure without preparing or executing an install'
 test('idle Escape reaches home from every nested lifecycle screen without executing prepared actions',async()=>{
  const{runTui}=await load(),{fileURLToPath}=await import('node:url'),packageRoot=fileURLToPath(new URL('../../',import.meta.url));const scenarios=[
  ['diagram',[enter]],['Configure Run mode',[enter,...down(3),enter]],['chooser',[enter,enter,...down(1),enter]],['input',[enter,...down(5),enter]],
- ['uninstall target',[...down(3),enter]],['global choice',[...down(3),enter,enter]],
- ['error',[...down(1),enter]],['Result',[...down(1),enter,{name:'up'},enter]]
+ ['uninstall target',[...down(2),enter]],['global choice',[...down(2),enter,enter]],
+ ['error',[...down(1),enter]],['Result',[...down(1),enter,...down(2),enter]]
  ];
  for(const[name,events]of scenarios){const session=terminal([...events,back,back]);let executed=0;await runTui({session,context:{env:{PATH:fixturePath},packageRoot},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async(c,o)=>{if(name==='error')throw Error('fixture');return{kind:o.kind,options:o,plans:[],currentVersion:'1.9.0',latestVersion:'1.10.0',canUpgrade:true};},executeOperation:async()=>{executed++;return{code:0,results:[]};}}});assert.equal(executed,name==='Result'?1:0,name);assert.equal(session.screens.at(-1).title,'ARC',name);assert.equal(session.screens.filter((s,i)=>s.title==='ARC'&&session.screens[i-1]?.title!=='ARC').length,2,name);assert.ok(!session.screens.some(s=>s.title==='Operation unavailable')||name==='error',name);}
 });
@@ -497,9 +511,9 @@ test('ordinary page renders its compact row position',async()=>{
 });
 test('ordinary page scrolls wraps escaped text and Enter returns without Back rows',async()=>{const{createTuiInterface}=await load();const session=terminal([...down(50),enter]);session.viewport=()=>({columns:24,rows:8});assert.equal(await createTuiInterface(session).page('Result',['note\x1b[2J',...Array.from({length:20},(_,i)=>'row'+i)]),true);assert.ok(session.screens.some(s=>s.rows.includes('row19')));assert.ok(session.screens.every(s=>!s.rows.includes('Back')));assert.ok(session.screens[0].rows.includes('note\\x1b[2J'));});
 
-for(const platform of [0,1])test('Settings target '+platform+' executes only settings once',async()=>{const{runTui}=await load();const session=terminal([...down(3),enter,...down(platform),enter,{name:'up'},enter,enter,back]);const prepared={kind:'uninstall'};let preparations=0,executions=0;await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async(c,o)=>{preparations++;assert.deepEqual(o,{kind:'uninstall',target:['claude','codex'][platform],removeCli:false});return prepared;},executeOperation:async(c,p)=>{executions++;assert.equal(p,prepared);return{code:0,results:[]};}}});assert.equal(preparations,1);assert.equal(executions,1);assert.deepEqual(session.screens.find(s=>s.title==='Uninstall').rows,['Claude','Codex','Gemini  (not installed)','Grok  (not installed)','Everything (incl. CLI)','Back']);assert.ok(session.screens.some(s=>s.rows[0]===`Remove ARC from ${['Claude','Codex'][platform]}?`&&s.rows.includes('Remove')));assert.ok(!session.screens.some(s=>s.rows.includes('Both targets')));});
-for(const cancel of [[enter],[back]])test('Everything confirmation cancellation '+JSON.stringify(cancel)+' never prepares',async()=>{const{runTui}=await load();const session=terminal([...down(3),enter,...down(4),enter,...cancel,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>assert.fail('cancel cannot prepare')}});const warning=session.screens.find(s=>s.rows[0]==='Remove ARC from all platforms and the arc CLI?');assert.deepEqual(warning.rows,['Remove ARC from all platforms and the arc CLI?','','Remove','Back']);assert.equal(warning.rows[warning.selected],'Back');if(cancel[0]===enter){const menus=session.screens.filter(s=>s.title==='Uninstall'&&s.rows.includes('Everything (incl. CLI)'));assert.equal(menus.at(-1).rows[menus.at(-1).selected],'Everything (incl. CLI)');}else assert.equal(session.screens.at(-1).title,'ARC');});
-test('Everything Remove alone prepares all targets and executes identical snapshot once',async()=>{const{runTui}=await load();const session=terminal([...down(3),enter,...down(4),enter,{name:'up'},enter,enter,back]);const prepared={kind:'uninstall'};let preparations=0,executions=0;await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async(c,o)=>{preparations++;assert.deepEqual(o,{kind:'uninstall',target:'all',removeCli:true});return prepared;},executeOperation:async(c,p)=>{executions++;assert.equal(p,prepared);return{code:0,results:[]};}}});assert.equal(preparations,1);assert.equal(executions,1);});
+for(const platform of [0,1])test('Settings target '+platform+' executes only settings once',async()=>{const{runTui}=await load();const session=terminal([...down(2),enter,...down(platform),enter,{name:'up'},enter,enter,back]);const prepared={kind:'uninstall'};let preparations=0,executions=0;await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async(c,o)=>{preparations++;assert.deepEqual(o,{kind:'uninstall',target:['claude','codex'][platform],removeCli:false});return prepared;},executeOperation:async(c,p)=>{executions++;assert.equal(p,prepared);return{code:0,results:[]};}}});assert.equal(preparations,1);assert.equal(executions,1);assert.deepEqual(session.screens.find(s=>s.title==='Uninstall').rows,['Claude','Codex','Gemini  (not installed)','Grok  (not installed)','Everything (incl. CLI)','Back']);assert.ok(session.screens.some(s=>s.rows[0]===`Remove ARC from ${['Claude','Codex'][platform]}?`&&s.rows.includes('Remove')));assert.ok(!session.screens.some(s=>s.rows.includes('Both targets')));});
+for(const cancel of [[enter],[back]])test('Everything confirmation cancellation '+JSON.stringify(cancel)+' never prepares',async()=>{const{runTui}=await load();const session=terminal([...down(2),enter,...down(4),enter,...cancel,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>assert.fail('cancel cannot prepare')}});const warning=session.screens.find(s=>s.rows[0]==='Remove ARC from all platforms and the arc CLI?');assert.deepEqual(warning.rows,['Remove ARC from all platforms and the arc CLI?','','Remove','Back']);assert.equal(warning.rows[warning.selected],'Back');if(cancel[0]===enter){const menus=session.screens.filter(s=>s.title==='Uninstall'&&s.rows.includes('Everything (incl. CLI)'));assert.equal(menus.at(-1).rows[menus.at(-1).selected],'Everything (incl. CLI)');}else assert.equal(session.screens.at(-1).title,'ARC');});
+test('Everything Remove alone prepares all targets and executes identical snapshot once',async()=>{const{runTui}=await load();const session=terminal([...down(2),enter,...down(4),enter,{name:'up'},enter,enter,back]);const prepared={kind:'uninstall'};let preparations=0,executions=0;await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async(c,o)=>{preparations++;assert.deepEqual(o,{kind:'uninstall',target:'all',removeCli:true});return prepared;},executeOperation:async(c,p)=>{executions++;assert.equal(p,prepared);return{code:0,results:[]};}}});assert.equal(preparations,1);assert.equal(executions,1);});
 test('concise lifecycle result rows preserve diagnostics without rollback',async()=>{const{resultRows}=await load();assert.deepEqual(resultRows({code:0,results:[{platform:'codex',status:'installed',rollback:'not-needed'}]}),['✨ ARC installed for Codex.','Restart ARC to check.']);assert.deepEqual(resultRows({code:0,results:[{platform:'claude',status:'installed'},{platform:'codex',status:'installed'}]}),['✨ ARC installed for Claude, Codex.','Restart ARC to check.']);assert.deepEqual(resultRows({code:0,results:[{platform:'claude',status:'uninstalled',rollback:'restored'}]}),['🧹 Removed ARC from Claude.']);for(const [status,message]of [['removed','👋 ARC and the arc CLI removed.'],['absent','👋 ARC removed.']]){const rows=resultRows({code:0,results:[{platform:'codex',status:'uninstalled'},{platform:'claude',status:'uninstalled'}],cli:{status},exitSession:status==='removed'});assert.ok(rows.includes(message));if(status==='removed')assert.ok(rows.includes('CLI removal ended this session.'));assert.doesNotMatch(rows.join('\n'),/rollback|Run arc again|Open a new agent/);}const rows=resultRows({code:7,stdout:'claude: failed; rollback: failed\nResidual path: /tmp/remains\n',results:[{platform:'claude',status:'failed',rollback:'failed',error:Error('failure'),residualPaths:['/tmp/remains']}]});assert.ok(rows.includes('claude: failed'));assert.ok(rows.includes('Error: failure'));assert.ok(rows.includes('Exit code: 7'));assert.doesNotMatch(rows.join('\n'),/rollback/);});
 
 test('custom editor keeps long model choices selectable at 40 columns',async()=>{
@@ -552,23 +566,23 @@ test('Status shows Available, Not Available and Unauthorized labels',async()=>{
   [[{platform:'claude',state:'installed',diagnostics:[],authentication:{platform:'claude',authStatus:'authenticated'}},{platform:'codex',state:'absent',diagnostics:[]}],['Claude         Available','Codex          Not Available']],
   [[{platform:'codex',state:'installed',diagnostics:[],authentication:{platform:'codex',authStatus:'unknown',reason:'cli_not_found'}},{platform:'claude',state:'installed',diagnostics:[],authentication:{platform:'claude',authStatus:'unauthorized'}}],['Claude         Unauthorized','Codex          Not Available']]
  ];
- for(const [statuses,expected] of cases){const session=terminal([...down(1),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{prepareOperation:async()=>statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false}),currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>statuses}});assert.deepEqual(session.screens.find(screen=>screen.title==='Status').rows.slice(2,4),expected);}
+ for(const [statuses,expected] of cases){const session=terminal([...down(1),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{prepareOperation:async()=>statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false}),currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>statuses}});assert.deepEqual(mapRowsFor(statusFrame(session),['Claude','Codex']).map(row=>row.replace(/^ +/,'').split('│')[0].trimEnd().replace(/ +[●○] +/,' ').replace(/ +/g,' ')),expected.map(row=>row.replace(/ +/g,' ')));}
 });
 
 test('uninstall confirmation during composite adds the turn-off line and switch flag',async()=>{
- const {runTui}=await load(),session=terminal([...down(3),enter,enter,{name:'up'},enter,enter,back]);let prepared;
+ const {runTui}=await load(),session=terminal([...down(2),enter,enter,{name:'up'},enter,enter,back]);let prepared;
  await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'composite',platforms:['claude','codex']}),collectStatus:async()=>installedStatuses(),prepareOperation:async(_ctx,options)=>{prepared=options;return{kind:'uninstall',options};},executeOperation:async()=>({code:0,results:[]})}});
  assert.ok(session.screens.some(s=>s.title==='Uninstall'&&s.rows.includes('Mixed routing will be turned off.')));assert.equal(prepared.switchFromComposite,true);
 });
 
 for(const lookup of ['default','missing','throws','unverified'])test('state lookup '+lookup+' keeps diagram usable and blocks unverified Apply',async()=>{
  const {runTui}=await load(),session=terminal([enter,...downToApply(),enter,back,...down(1),enter,back,back]);
- const services={collectStatus:async()=>[],prepareOperation:async(_context,request)=>{assert.deepEqual(request,{kind:'update'});return statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false});},executeOperation:async()=>assert.fail('unverified cannot execute')};
+ const services={collectStatus:async()=>installedStatuses(),prepareOperation:async(_context,request)=>{assert.deepEqual(request,{kind:'update'});return statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false});},executeOperation:async()=>assert.fail('unverified cannot execute')};
  if(lookup==='missing')services.currentInstallState=undefined;
  if(lookup==='throws')services.currentInstallState=async()=>{throw Error('state inspection failed');};
  if(lookup==='unverified')services.currentInstallState=()=>({mode:'unverified',platforms:[]});
  assert.equal(await runTui({session,context:{packageRoot:fileURLToPath(new URL('../../',import.meta.url)),userHome:'/private/tmp/arc-task16-state-probe',env:{PATH:fixturePath},safeFs:{openRoot(){throw Error('state inspection failed');}}},services}),0);
- assert.ok(session.screens.some(s=>s.title==='Configure'&&s.rows.some(row=>row.includes('Scouter'))));assert.ok(session.screens.some(s=>s.title==='Operation unavailable'&&s.rows.includes('Mixed routing configuration cannot be verified.')));assert.ok(session.screens.find(screen=>screen.title==='Status').rows.includes('Installed on   Unverified'));
+ assert.ok(session.screens.some(s=>s.title==='Configure'&&s.rows.some(row=>row.includes('Scouter'))));assert.ok(session.screens.some(s=>s.title==='Operation unavailable'&&s.rows.includes('Mixed routing configuration cannot be verified.')));assert.ok(session.screens.find(screen=>screen.title==='Status').rows[0].endsWith('· unverified'));
 });
 test('unverified Apply lists real management residual paths without preparing',async t=>{
  const {compositeContext,targets}=await import('./fixtures/install-mode.mjs');
@@ -585,37 +599,66 @@ test('unverified Apply lists real management residual paths without preparing',a
  assert.match(pageText,/Residual path:/);for(const filename of residualPaths)assert.ok(pageText.includes(filename));
  assert.ok(screen.rows.includes('No changes were applied.'));
 });
-test('Status lists each platform and Installed on line',async()=>{
- const {runTui}=await load();for(const [mode,auth,want] of [['composite','authenticated','Installed on   Mixed (Claude + Codex)'],['standalone','authenticated','Installed on   Claude, Codex'],['composite','unauthorized','Installed on   Mixed (Claude + Codex)']]){
+test('Status lists each platform and mixed mode',async()=>{
+ const {runTui}=await load();for(const [mode,auth,want] of [['composite','authenticated','· Mixed (Claude + Codex)'],['standalone','authenticated',''],['composite','unauthorized','· Mixed (Claude + Codex)']]){
   const session=terminal([...down(1),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{prepareOperation:async()=>statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false}),currentInstallState:()=>({mode,platforms:['claude','codex']}),collectStatus:async()=>['codex','claude'].map(platform=>({platform,state:'installed',authentication:{authStatus:platform==='codex'?auth:'authenticated'},diagnostics:platform==='claude'?[{message:'diagnostic'}]:[]}))}});
-  const screen=session.screens.find(screen=>screen.title==='Status');assert.equal(screen.rows[0],want);assert.deepEqual(screen.rows.slice(1,5),['','Claude         Available','Codex          '+(auth==='unauthorized'?'Unauthorized':'Available'),'']);assert.deepEqual(screen.rows.slice(7,9),['Notes','• diagnostic (Claude)']);
+  const screen=session.screens.find(screen=>screen.title==='Status');assert.match(screen.rows[0],/^ARC v1\.0\.0 +✓ latest/);assert.equal(screen.rows[0].includes('Mixed ('),Boolean(want));if(want)assert.ok(screen.rows[0].endsWith(want));
+  assert.match(mapRowsFor(screen,['Claude'])[0],/Claude +● +Available/);
+  assert.match(mapRowsFor(screen,['Codex'])[0],new RegExp('Codex +● +'+(auth==='unauthorized'?'Unauthorized':'Available')));
+  assert.deepEqual(notesOf(screen),['• diagnostic (Claude)']);
  }
 });
 
 test('Working screen has no body text',async()=>{const{createTuiInterface}=await load();const session=terminal([]);assert.equal(await createTuiInterface(session).busy(async()=>42),42);assert.deepEqual(session.screens[0].rows,[]);assert.equal(session.screens[0].hint,'Ctrl+C Interrupt');});
+test('[LD1] busy accepts a title and still defaults to Working',async()=>{
+ const {createTuiInterface}=await load(),session=terminal([]),ui=createTuiInterface(session);
+ assert.equal(await ui.busy(async()=>42,'Loading'),42);
+ await ui.busy(async()=>42);
+ assert.deepEqual(session.screens.map(({title,hint,rows})=>({title,hint,rows})),['Loading','Working'].map(title=>({title,hint:'Ctrl+C Interrupt',rows:[]})));
+});
 test('result rows hide a zero exit code and show nonzero ones',async()=>{const{resultRows}=await load();assert.deepEqual(resultRows({code:0,messages:['done']}),['done']);assert.deepEqual(resultRows({code:1,messages:['failed']}),['failed','Exit code: 1']);});
 test('composite publication without history or residuals has no extra messages',async t=>{const{compositeContext,publish}=await import('./fixtures/install-mode.mjs');const ctx=await compositeContext(t);const result=await publish(ctx);assert.equal(result.code,0,JSON.stringify(result));assert.deepEqual(result.messages,[]);});
-test('Status shows current → latest, Up to date, or the unavailable lines',async()=>{const{runTui}=await load();for(const [latestVersion,canUpgrade,latestError,want] of [['1.10.0',true,undefined,['Installed on   Not installed','','','Version        1.9.0 → 1.10.0','','Upgrade','Back']],['1.9.0',false,undefined,['Installed on   Not installed','','','Version        1.9.0 · up to date','','Back']],[null,false,Error('offline'),['Installed on   Not installed','','','Version        1.9.0 · latest unavailable','','Notes','• offline','','Back']],['1.8.0',false,undefined,['Installed on   Not installed','','','Version        1.9.0 · up to date','','Back']]]){const session=terminal([...down(1),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>[],prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'1.9.0',latestVersion,canUpgrade,latestError})}});assert.deepEqual(session.screens.find(s=>s.title==='Status').rows,want);}});
-for(const target of [0,1,4])test('Esc on confirmation '+target+' returns home',async()=>{const{runTui}=await load();const session=terminal([...down(3),enter,...down(target),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>assert.fail('Esc must not prepare')}});assert.equal(session.screens.at(-1).title,'ARC');assert.equal(session.screens.filter(s=>s.rows.includes('Everything (incl. CLI)')).length,target+1);});
+test('Status shows current → latest, latest, or the unavailable lines',async()=>{
+ const {runTui}=await load();
+ for(const [latestVersion,canUpgrade,latestError,badge] of [
+  ['1.10.0',true,undefined,'↑ 1.10.0'],['1.9.0',false,undefined,'✓ latest'],
+  [null,false,Error('offline'),'? latest unavailable'],['1.8.0',false,undefined,'✓ latest'],
+ ]){
+  const session=terminal([...down(1),enter,back,back]);
+  await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),collectStatus:async()=>installedStatuses(),prepareOperation:async()=>statusPrepared({currentVersion:'1.9.0',latestVersion,canUpgrade,latestError})}});
+  const screen=statusFrame(session);
+  assert.equal(screen.rows[0].trimEnd(),'ARC v1.9.0  '+badge);
+  assert.deepEqual(notesOf(screen),latestError?['• offline']:[]);
+  assert.deepEqual(screen.rows.filter(row=>row.startsWith('Upgrade')),canUpgrade?['Upgrade             1.9.0 → 1.10.0']:[]);
+ }
+});
+for(const target of [0,1,4])test('Esc on confirmation '+target+' returns home',async()=>{const{runTui}=await load();const session=terminal([...down(2),enter,...down(target),enter,back,back]);await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'standalone',platforms:[]}),currentInstallMode:()=>'standalone',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>assert.fail('Esc must not prepare')}});assert.equal(session.screens.at(-1).title,'ARC');assert.equal(session.screens.filter(s=>s.rows.includes('Everything (incl. CLI)')).length,target+1);});
 
 test('unverified operation rejection displays residual paths',async()=>{
- const {runTui}=await load(),session=terminal([...down(3),enter,enter,{name:'up'},enter]);
+ const {runTui}=await load(),session=terminal([...down(2),enter,enter,{name:'up'},enter]);
  const error=Object.assign(Error('Mixed routing configuration cannot be verified.'),{residualPaths:['/tmp/unverified-marker']});
  await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallMode:()=>'unverified',collectStatus:async()=>installedStatuses(),prepareOperation:async()=>{throw error;},executeOperation:async()=>assert.fail('rejected operation must not execute')}});
  const screen=session.screens.find(s=>s.title==='Operation unavailable');assert.ok(screen);assert.ok(screen.rows.includes('Residual path: /tmp/unverified-marker'));assert.ok(screen.rows.includes('No changes were applied.'));
 });
 
 test('home capacity follows wordmarkRows in a 17-row terminal',async()=>{
- const{createTuiInterface}=await load(),session=terminal([...down(4),enter]);let last,screen;session.viewport=()=>({columns:80,rows:17});session.render=value=>{screen=value;last=renderScreen(screen,session.viewport());return last;};
- assert.equal(await createTuiInterface(session).menu('ARC',['Configure','Status','MCP','Uninstall','Exit'],{wordmark:true,info:['Status','Diagnostic','Diagnostic','Diagnostic']}),4);assert.equal(last.selectionEnabled,true);assert.equal(screen.position,undefined);assert.deepEqual(screen.rows.slice(-5),['Configure','Status','MCP','Uninstall','Exit']);
+ const{createTuiInterface}=await load(),session=terminal([...down(3),enter]);let last,screen;session.viewport=()=>({columns:80,rows:17});session.render=value=>{screen=value;last=renderScreen(screen,session.viewport());return last;};
+ assert.equal(await createTuiInterface(session).menu('ARC',['Configure','Status','Uninstall','Exit'],{wordmark:true,info:['Status','Diagnostic','Diagnostic','Diagnostic']}),3);assert.equal(last.selectionEnabled,true);assert.equal(screen.position,undefined);assert.deepEqual(screen.rows.slice(-4),['Configure','Status','Uninstall','Exit']);
 });
 
 test('Status passes platform and note tones without changing the home menu',async()=>{
  const{runTui}=await load(),session=terminal([...down(1),enter,back,back]);
  await runTui({session,context:{env:{PATH:fixturePath}},services:{currentInstallState:()=>({mode:'composite',platforms:['claude','codex']}),currentInstallMode:()=> 'composite',collectStatus:async()=>['claude','codex'].map(platform=>({platform,state:'installed',authentication:{authStatus:'authenticated'},diagnostics:platform==='claude'?[{message:'diagnostic'}]:[]})),prepareOperation:async()=>({kind:'update',state:{targets:[{target:{platform:'codex'}}]},currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false})}});
- const screen=session.screens.find(screen=>screen.title==='Status');assert.deepEqual(screen.rows,['Installed on   Mixed (Claude + Codex)','','Claude         Available','Codex          Available','','Version        1.0.0 · up to date','','Notes','• diagnostic (Claude)','','Back']);assert.deepEqual(screen.rowTones,[undefined,undefined,'platform-status','platform-status',undefined,undefined,undefined,undefined,'note',undefined,undefined]);
+ const screen=session.screens.find(screen=>screen.title==='Status');assert.match(screen.rows[0],/✓ latest +· Mixed \(Claude \+ Codex\)/);
+ assert.deepEqual(notesOf(screen),['• diagnostic (Claude)']);
+ for(const row of mapRowsFor(screen,['Claude','Codex']))assert.ok(screen.rowSpans[screen.rows.indexOf(row)].some(span=>span.role==='ok'&&row.slice(span.from,span.to)==='●'));
  assert.ok(session.screens.filter(screen=>screen.wordmark).every(screen=>screen.rowTones[0]==='warn'));
- const unknown=terminal([...down(1),enter,back,back]);await runTui({session:unknown,context:{env:{PATH:fixturePath}},services:{prepareOperation:async()=>statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false}),currentInstallState:()=>({mode:'unverified',platforms:[]}),collectStatus:async()=>[{platform:'codex',state:'installed',authentication:{authStatus:'unknown',reason:'probe failed'}}]}});assert.deepEqual(unknown.screens.find(screen=>screen.title==='Status').rows,['Installed on   Unverified','','Codex          Incomplete','','Version        1.0.0 · up to date','','Notes','• probe failed (Codex)','','Back']);assert.deepEqual(unknown.screens.find(screen=>screen.title==='Status').rowTones,[undefined,undefined,'platform-status',undefined,undefined,undefined,undefined,'note',undefined,undefined]);
+ const unknown=terminal([...down(1),enter,back,back]);await runTui({session:unknown,context:{env:{PATH:fixturePath}},services:{prepareOperation:async()=>statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false}),currentInstallState:()=>({mode:'unverified',platforms:[]}),collectStatus:async()=>[{platform:'codex',state:'installed',authentication:{authStatus:'unknown',reason:'probe failed'}}]}});
+ const unverified=statusFrame(unknown);
+ assert.match(unverified.rows[0],/✓ latest +· unverified/);
+ assert.deepEqual(notesOf(unverified),['• probe failed (Codex)']);
+ assert.match(mapRowsFor(unverified,['Codex'])[0],/Codex +● +Incomplete/);
+ assert.ok(unverified.rowSpans[unverified.rows.indexOf(mapRowsFor(unverified,['Codex'])[0])].some(span=>span.role==='warn'));
 });
 test('wrapped info keeps tones per display line',async()=>{
  const{createTuiInterface}=await load(),session=terminal([enter]);session.viewport=()=>({columns:30,rows:40});
@@ -666,7 +709,11 @@ for(const ending of ['escape','eof','error'])test('home animation clears its tim
 test('Status uses injected registry labels and display order for four platforms',async()=>{
  const {createTestRegistries}=await import('./fixtures/platforms/zeta.mjs'),{runTui}=await load(),session=terminal([...down(1),enter,back,back]);
  await runTui({session,context:{env:{PATH:fixturePath},platforms:createTestRegistries(['eta','zeta','codex','claude']).platforms},services:{prepareOperation:async()=>statusPrepared({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false}),currentInstallState:()=>({mode:'composite',platforms:['eta','zeta','codex','claude']}),collectStatus:async()=>['eta','zeta','codex','claude'].map(platform=>({platform,state:'installed',diagnostics:[{message:platform+' detail'}]}))}});
- assert.deepEqual(session.screens.find(screen=>screen.title==='Status').rows,['Installed on   Mixed (Claude + Codex + Zeta + Eta)','','Claude         Available','Codex          Available','Zeta           Available · auth unverified','Eta            Not verified','','Version        1.0.0 · up to date','','Notes','• claude detail (Claude)','• codex detail (Codex)','• zeta detail (Zeta)','• eta detail (Eta)','','Back']);
+ const screen=statusFrame(session);
+ assert.match(screen.rows[0],/✓ latest +· Mixed \(Claude \+ Codex \+ Zeta \+ Eta\)/);
+ assert.deepEqual(mapRowsFor(screen,['Claude','Codex','Zeta','Eta']).map(row=>row.trim().split(/ +/)[0]),['Claude','Codex','Zeta','Eta']);
+ for(const [name,pattern] of [['Claude',/● +Available/],['Codex',/● +Available/],['Zeta',/◌ +Available/],['Eta',/● +Not verified/]])assert.match(mapRowsFor(screen,[name])[0],pattern);
+ assert.deepEqual(notesOf(screen),['• claude detail (Claude)','• codex detail (Codex)','• zeta detail (Zeta)','• eta detail (Eta)']);
 });
 test('app loads current composite config and prepares diagram snapshot under busy',async()=>{
  const {runTui}=await load(),roles=Object.fromEntries(['arc_scouter','arc_architect','arc_planner','arc_implementer','arc_tester','arc_reviewer'].map(role=>[role,{platform:'codex',model:'gpt-6-luna',effort:'high'}]));
@@ -791,58 +838,65 @@ async function statusRun({prepared=statusPrepared(),failed,events=[enter,back],e
  session.setBusy=value=>{busy=value;};
  const code=await runTui({session,context:{env:{PATH:fixturePath}},output:{write(){}},services:{
   currentInstallState:()=>({mode:'standalone',platforms:['codex']}),
-  collectStatus:async()=>[{platform:'codex',state:'installed',authentication:{authStatus:'authenticated'},diagnostics:[{message:'platform detail'}]}],
+  collectStatus:async()=>prepared?.state.targets.length===0?[]:[{platform:'codex',state:'installed',authentication:{authStatus:'authenticated'},diagnostics:[{message:'platform detail'}]}],
   prepareOperation:async(_context,request)=>{requests.push({request,busy});if(failed)throw failed;return prepared;},
   executeOperation:async(_context,snapshot)=>{executions.push({snapshot,busy});return{code:0,exitSession,results:[]};}
  }});
  return{code,session,screen:session.screens.find(s=>s.title==='Status'),executions,requests};
 }
-test('home has Configure, Status, MCP, Uninstall, Exit',async()=>{
+test('home has Configure, Status, Uninstall, Exit',async()=>{
  const {runTui}=await load(),session=terminal([back]);
  await runTui({session,context:{env:{PATH:fixturePath}},services:{collectStatus:async()=>[],currentInstallState:()=>({mode:'standalone',platforms:[]})}});
- assert.deepEqual(session.screens[0].rows,['MCP ◌ Not set up','','Configure','Status','MCP','Uninstall','Exit']);
+ assert.deepEqual(session.screens[0].rows,['MCP ◌ Not set up','','Configure','Status','Uninstall','Exit']);
 });
-test('status up to date shows version row and Back only',async()=>{
+test('Status opens the status map once per entry with one update lookup',async()=>{
+ const run=await statusRun({events:[back,back]});
+ assert.deepEqual(run.requests,[{request:{kind:'update'},busy:true}]);
+ assert.equal(run.session.screens.filter(screen=>screen.title==='Status').length,1);
+ assert.ok(run.screen.rows.some(row=>row.includes('╭─ ARC MCP')));
+});
+test('status up to date shows the latest badge and omits Upgrade',async()=>{
  for(const latestVersion of ['0.4.2','0.4.1']){
   const run=await statusRun({prepared:statusPrepared({latestVersion,canUpgrade:false})});
-  assert.ok(run.screen.rows.includes('Version        0.4.2 · up to date'));
-  assert.deepEqual(run.screen.rows.slice(-1),['Back']);assert.equal(run.screen.rows[run.screen.selected],'Back');
-  assert.equal(run.screen.selected,run.screen.rows.length-1);assert.equal(run.executions.length,0);
+  assert.match(run.screen.rows[0],/^ARC v0\.4\.2 +✓ latest/);
+  assert.ok(!run.screen.rows.some(row=>row.startsWith('Upgrade')));
+  assert.equal(run.screen.rows.at(-1),'Back');assert.match(run.screen.rows[run.screen.selected],/^MCP server /);assert.equal(run.executions.length,0);
   assert.deepEqual(run.requests,[{request:{kind:'update'},busy:true}]);
  }
 });
-test('status upgrade available selects Back by default and Upgrade executes the prepared snapshot',async()=>{
+test('status upgrade available selects MCP server by default and Upgrade executes the prepared snapshot',async()=>{
  for(const exitSession of [false,true]){
-  const prepared=statusPrepared(),run=await statusRun({prepared,exitSession,events:[{name:'up'},enter,enter,back]});
-  assert.ok(run.screen.rows.includes('Version        0.4.2 → 0.4.3'));
-  assert.deepEqual(run.screen.rows.slice(-2),['Upgrade','Back']);assert.equal(run.screen.rows[run.screen.selected],'Back');
+  const prepared=statusPrepared(),run=await statusRun({prepared,exitSession,events:[...down(2),enter,enter,back]});
+  assert.match(run.screen.rows[0],/^ARC v0\.4\.2 +↑ 0\.4\.3/);
+  assert.deepEqual(run.screen.rows.slice(-5),['','Upgrade             0.4.2 → 0.4.3','','Apply','Back']);assert.match(run.screen.rows[run.screen.selected],/^MCP server +◀ Off ▶$/);
   assert.equal(run.executions.length,1);assert.equal(run.executions[0].snapshot,prepared);assert.equal(run.executions[0].busy,true);
   assert.equal(run.requests.length,1);assert.equal(run.code,0);
+  assert.deepEqual(run.session.screens.filter(s=>s.mode==='busy').map(s=>s.title),['Loading','Working']);
   assert.deepEqual(run.session.screens.find(s=>s.title==='Result').rows,['🚀 Upgraded to ARC 0.4.3.','Restart ARC to check.']);
   assert.equal(run.session.screens.at(-1).title,exitSession?'Result':'ARC');
  }
- const cancelled=await statusRun();assert.equal(cancelled.executions.length,0);assert.equal(cancelled.screen.rows[cancelled.screen.selected],'Back');
+ const cancelled=await statusRun();assert.equal(cancelled.executions.length,0);assert.equal(cancelled.screen.rows[cancelled.screen.selected].trimEnd(),'MCP server          ◀ Off ▶');
 });
 test('status harness 0 with newer version',async()=>{
  const run=await statusRun({prepared:statusPrepared({canUpgrade:false,state:{targets:[]}})});
- assert.ok(run.screen.rows.includes('Version        0.4.2 → 0.4.3'));
+ assert.match(run.screen.rows[0],/^ARC v0\.4\.2 +↑ 0\.4\.3 +◌ run Configure/);
  assert.ok(run.screen.rows.includes('• No installed ARC harness; run Configure first.'));
- assert.doesNotMatch(run.screen.rows.join('\n'),/up to date/i);assert.equal(run.screen.rows.includes('Upgrade'),false);
+ assert.doesNotMatch(run.screen.rows.join('\n'),/up to date/i);assert.equal(run.screen.rows.some(row=>row.startsWith('Upgrade')),false);
  assert.equal(run.screen.rows[run.screen.selected],'Back');assert.equal(run.executions.length,0);
 });
 test('status latestError',async()=>{
  const run=await statusRun({prepared:statusPrepared({latestVersion:null,canUpgrade:false,latestError:Error('offline\nhidden detail')})});
- assert.ok(run.screen.rows.includes('Version        0.4.2 · latest unavailable'));
+ assert.match(run.screen.rows[0],/^ARC v0\.4\.2 +\? latest unavailable/);
  assert.deepEqual(run.screen.rows.filter(row=>row.startsWith('•')),['• platform detail (Codex)','• offline']);
- assert.doesNotMatch(run.screen.rows.join('\n'),/hidden detail/);assert.equal(run.screen.rows.includes('Upgrade'),false);
+ assert.doesNotMatch(run.screen.rows.join('\n'),/hidden detail/);assert.equal(run.screen.rows.some(row=>row.startsWith('Upgrade')),false);
  assert.equal(run.session.screens.some(s=>s.title==='Operation unavailable'),false);assert.equal(run.executions.length,0);
 });
 test('status prepare exception keeps platform rows',async()=>{
  const run=await statusRun({failed:Error('Run arc from a verified global ARC installation or npx\nhidden detail')});
- assert.ok(run.screen.rows.includes('Codex          Available'));
- assert.ok(run.screen.rows.includes('Version        '+packageVersion+' · latest unavailable'));
+ assert.match(mapRowsFor(run.screen,['Codex'])[0],/Codex +● +Available/);
+ assert.ok(run.screen.rows[0].startsWith('ARC v'+packageVersion+'  ? latest unavailable'));
  assert.deepEqual(run.screen.rows.filter(row=>row.startsWith('•')),['• platform detail (Codex)','• Run arc from a verified global ARC installation or npx']);
- assert.equal(run.session.screens.some(s=>s.title==='Operation unavailable'),false);assert.equal(run.screen.rows.includes('Upgrade'),false);
+ assert.equal(run.session.screens.some(s=>s.title==='Operation unavailable'),false);assert.equal(run.screen.rows.some(row=>row.startsWith('Upgrade')),false);
  assert.equal(run.code,0);assert.equal(run.executions.length,0);
 });
 test('status propagates cancel, eof and home from prepare',async()=>{
@@ -851,71 +905,6 @@ test('status propagates cancel, eof and home from prepare',async()=>{
   assert.equal(run.code,want);assert.equal(run.screen,undefined);assert.equal(run.executions.length,0);
   assert.equal(run.session.screens.some(s=>s.title==='Operation unavailable'),false);assert.equal(run.session.closed,true);
  }
-});
-test('status Installed on uses the home mode value and omits unavailable settings',async()=>{
- const {homeModeLine,statusInfo}=await import('../../lib/tui/mode.mjs');
- const state={mode:'standalone',platforms:[]};
- const empty=statusInfo(state,[]);
- assert.deepEqual(empty.info,['Installed on   Not installed','']);
- const statuses=[{platform:'claude',state:'installed'}];
- const installed=statusInfo({...state,platforms:['claude']},statuses);
- assert.deepEqual(installed.info,['Installed on   Claude','','Claude         Available']);
- assert.equal(installed.info[0].slice(15),homeModeLine({...state,platforms:['claude']},statuses));
-});
-test('status settings rows share the platform and Version value column',async()=>{
- const {statusInfo}=await import('../../lib/tui/mode.mjs');
- const state={mode:'standalone',platforms:['claude']};
- const settings={runMode:'full-auto',language:'ko',limits:{max_total_subagents:100,max_concurrent_subagents:5}};
- const version={currentVersion:'0.4.2',latestVersion:'0.4.3',canUpgrade:true};
- const display=statusInfo(state,[{platform:'claude',state:'installed',settings}],undefined,{version});
- assert.deepEqual(display.info,[
-  'Installed on           Claude',
-  'Run mode               Full Auto',
-  'Language               Korean',
-  'Concurrent subagents   5',
-  '',
-  'Claude                 Available',
-  '',
-  'Version                0.4.2 → 0.4.3'
- ]);
- assert.deepEqual(display.infoTones,[undefined,undefined,undefined,undefined,undefined,'platform-status',undefined,undefined]);
-});
-test('status settings mark only differing values as mixed',async()=>{
- const {statusInfo}=await import('../../lib/tui/mode.mjs');
- const state={mode:'composite',platforms:['claude','codex']};
- const statuses=[
-  {platform:'claude',state:'installed',settings:{runMode:'supervised',language:'en',limits:{max_total_subagents:100,max_concurrent_subagents:5}}},
-  {platform:'codex',state:'installed',settings:{runMode:'full-auto',language:'en',limits:{max_total_subagents:80,max_concurrent_subagents:5}}}
- ];
- assert.deepEqual(statusInfo(state,statuses).info.slice(1,5),[
-  'Run mode               mixed','Language               English','Concurrent subagents   5',''
- ]);
-});
-test('status settings ignore incomplete and absent platforms',async()=>{
- const {statusInfo}=await import('../../lib/tui/mode.mjs');
- const state={mode:'standalone',platforms:['claude']};
- const settings={runMode:'full-auto',language:'ko',limits:{max_total_subagents:80,max_concurrent_subagents:4}};
- const statuses=[
-  {platform:'claude',state:'installed',settings:{runMode:'supervised',language:'en',limits:{max_total_subagents:100,max_concurrent_subagents:5}}},
-  {platform:'codex',state:'incomplete',settings},
-  {platform:'gemini',state:'absent',settings}
- ];
- assert.deepEqual(statusInfo(state,statuses).info.slice(1,5),[
-  'Run mode               Supervised','Language               English','Concurrent subagents   5',''
- ]);
-});
-test('statusInfo aligns Version with platform labels',async()=>{
- const mode=await import('../../lib/tui/mode.mjs'),state={mode:'standalone',platforms:['codex']},statuses=[{platform:'codex',state:'installed'}];
- assert.deepEqual(mode.statusInfo(state,statuses),{info:['Installed on   Codex','','Codex          Available'],infoTones:[undefined,undefined,'platform-status']});
- assert.equal(typeof mode.statusVersion,'function');
- const version=mode.statusVersion({prepared:statusPrepared(),packageVersion}),display=mode.statusInfo(state,statuses,undefined,{version});
- assert.deepEqual(version,{currentVersion:'0.4.2',latestVersion:'0.4.3',canUpgrade:true,newerWithoutHarness:false,message:null});
- assert.deepEqual(display,{info:['Installed on   Codex','','Codex          Available','','Version        0.4.2 → 0.4.3'],infoTones:[undefined,undefined,'platform-status',undefined,undefined]});
- assert.equal(display.info[0].indexOf('Codex'),display.info[4].indexOf('0.4.2'));
- const failed=mode.statusVersion({failed:Error('offline\nprivate'),packageVersion:'0.4.2'});
- assert.deepEqual(failed,{currentVersion:'0.4.2',latestVersion:null,canUpgrade:false,newerWithoutHarness:false,message:'offline'});
- const withNote=mode.statusInfo(state,[{platform:'codex',state:'installed',diagnostics:[{message:'offline'},{message:'offline'}]}],undefined,{version:failed});
- assert.deepEqual(withNote.info.slice(-3),['Notes','• offline (Codex)','• offline']);assert.equal(withNote.infoTones.at(-1),'note');
 });
 test('isNewerVersion preserves numeric triplet ordering',async()=>{
  const update=await import('../../lib/management/update.mjs');assert.equal(typeof update.isNewerVersion,'function');
@@ -934,10 +923,10 @@ test('app screens mark only their specified action rows',async()=>{
  for(const canUpgrade of [true,false]){
   const run=await statusRun({prepared:statusPrepared({canUpgrade})});
   const screen=run.screen;
-  assert.deepEqual(screen.rowKinds,[...screen.rows.slice(0,canUpgrade?-2:-1).map(()=>undefined),...(canUpgrade?['confirm']:[]),'cancel']);
+  assert.deepEqual(screen.rowKinds,screen.rows.map(row=>row==='Back'?'cancel':row==='Apply'||row.startsWith('Upgrade')?'confirm':undefined));
   for(const home of run.session.screens.filter(screen=>screen.title==='ARC'))assert.ok(!home.rowKinds||home.rowKinds.every(kind=>kind===undefined));
  }
- const {runTui}=await load(),session=terminal([...down(3),enter,enter,back,back]);
+ const {runTui}=await load(),session=terminal([...down(2),enter,enter,back,back]);
  await runTui({session,context:{env:{PATH:fixturePath}},services:{collectStatus:async()=>installedStatuses(),currentInstallState:()=>({mode:'standalone',platforms:['claude']})}});
  const screens=session.screens.filter(screen=>screen.title==='Uninstall');
  assert.deepEqual(screens[0].rowKinds,[undefined,undefined,undefined,undefined,undefined,'cancel']);
@@ -1270,7 +1259,54 @@ const gapMenu=(session,extra={})=>import('../../lib/tui/interface.mjs').then(({c
  backRow:true,actionKinds:[undefined,undefined,'confirm'],rowTones:['warn','warn','warn'],infoSpans:()=>[],gapAfterRow:1,...extra,
 }));
 
-test('gapAfterRow adds a blank non-selectable line after that row, aligned across tones, spans and kinds',async()=>{
+const arrayGapMenu=async(session,options={})=>{
+ const {createTuiInterface}=await import('../../lib/tui/interface.mjs');
+ return createTuiInterface(session).menu('Menu',['One','Two','Three','Four'],{
+  backRow:true,gapAfterRow:[1,2],...options,
+ });
+};
+
+test('gapAfterRow array adds every blank line only when all fit',async()=>{
+ for(const [rows,expected] of [
+  [12,['One','Two','','Three','','Four','Back']],
+  [11,['One','Two','Three','Four','Back']],
+ ]){
+  const session=mouseTerminal([enter],{columns:80,rows});
+  await arrayGapMenu(session,{gapAfterRow:[2,1,1,-1,8,1.5]});
+  assert.deepEqual(session.screens[0].rows,expected);
+  assert.equal(session.screens[0].position,undefined);
+ }
+});
+
+test('gapAfterRow array blanks are skipped by arrows and clicks',async()=>{
+ const session=mouseTerminal([...down(3),enter]);
+ assert.equal(await arrayGapMenu(session),3);
+ assert.deepEqual(session.screens.map(screen=>screen.rows[screen.selected]),['One','Two','Three','Four']);
+ const clicks=mouseTerminal([click(3),click(5),click(6)]);
+ assert.equal(await arrayGapMenu(clicks),3);
+});
+
+test('choiceSpans colors a choice row value without changing selection or kinds',async()=>{
+ const session=mouseTerminal([enter]);
+ const spans=[{from:4,to:7,role:'warn'}];
+ assert.equal(await gapMenu(session,{
+  info:['Details'],selected:2,
+  choiceSpans:(action,{selected})=>action===0&&selected===2?spans:undefined,
+  formatRow:row=>row==='One'?'One bad':row,
+ }),2);
+ const screen=session.screens[0],index=screen.rows.indexOf('One bad');
+ assert.deepEqual(screen.rowSpans[index],spans);
+ assert.equal(screen.rowSpans[index+2],undefined);
+ assert.equal(screen.rows[screen.selected],'Three');
+ assert.equal(screen.rowKinds[screen.selected],'confirm');
+ assert.equal(screen.rowKinds.at(-1),'cancel');
+ const rendered=renderScreen(screen,session.viewport()),row=rendered.rowAt.indexOf(index);
+ assert.equal(rendered.text.split('\n')[row],'  One bad');
+ assert.deepEqual(rendered.styles.find(({line})=>line===row)?.runs.map(({from,to,role})=>({from,to,role})),
+  [{from:6,to:9,role:'warn'}]);
+});
+
+test('gapAfterRow integer output is unchanged',async()=>{
  const session=mouseTerminal([click(6)],{columns:80,rows:24});
  assert.equal(await gapMenu(session,{info:['Details']}),2);
  const screen=session.screens[0];

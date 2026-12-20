@@ -150,11 +150,11 @@ test('external result observes checkout HEAD and branch drift before recording s
  for(const key of ['head','branch'])await t.test(key,async t=>{const f=await setup(t),scope=[f.args.cwd],descriptor=descriptors.push;let target={...f.target};f.args.observe=async()=>target;await f.invoke('record',{evidence:{kind:'external-approval',messageRef:'approve',data:{operation:'push',scope,descriptor}}});const p=await f.invoke('prepare',{operation:'push',arguments:{approvalRef:'approve',scope,descriptor}});target={...target,[key]:key==='head'?'c'.repeat(40):'other'};const result={status:'succeeded',messageRef:'reply',data:{operation:'push',scope,descriptor}};assert.equal((await f.invoke('result',{intentId:p.requestId,result})).decision,'hold');const state=JSON.parse(await fs.readFile(f.file));assert.equal(state.intents[0].status,'mismatch');assert.equal(state.results[0].status,'mismatch');assert.equal(state.results[0].data.remoteVerified,false);assert.ok(state.unresolved.some(u=>u.kind==='target-changed'));assert.deepEqual(state.target,f.target);});
 });
 
-for(const [shared,tampered] of [[false,false],[true,false],[true,true]])test(`two actual focused commits retain earlier Tester and allow final review and status (shared=${shared},tampered=${tampered})`,{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
+for(const [shared,tampered,finalOperation] of [[false,false],[true,false],[true,true],[false,false,'check'],[false,false,'review']])test(finalOperation?`actual focused follow-up commit after final ${finalOperation} failure without task Tester`:`two actual focused commits retain earlier Tester and allow final review and status (shared=${shared},tampered=${tampered})`,{skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'},async t=>{
  const {execFileSync}=await import('node:child_process');const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-two-task-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));
- const git=(...args)=>execFileSync('git',['-c','user.name=ARC Fixture','-c','user.email=fixture@example.invalid',...args],{cwd:root,encoding:'utf8',env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_'))),GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}).trim();git('init','-q','-b','main');
+ const git=(...args)=>execFileSync('git',['-c','user.name=ARC Fixture','-c','user.email=fixture@example.invalid',...args],{cwd:root,encoding:'utf8',env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_'))),GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}).trim();git('init','-q','-b','main');if(finalOperation)git('commit','--allow-empty','-qm','initial');
  for(const name of ['spec.md','plan.md'])await fs.writeFile(path.join(root,name),'approved\n');git('add','spec.md','plan.md');git('commit','-qm','docs');const docsCommit=git('rev-parse','HEAD');const {createHash}=await import('node:crypto');const contentHash='sha256:'+createHash('sha256').update('approved\n').digest('hex');
- const args={cwd:root,workflowId:'two-task'},actor={id:'operator',role:'orchestrator'};await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'selected',contentHash:hash}}});let revision=0;const invoke=async(command,input)=>{const out=await runCooperativeCommand({...args,command,input:{requestId:'r'+revision,expectedRevision:revision,actor,...input}});revision=out.revision;assert.equal(out.decision,'allow',JSON.stringify(out));return out;};
+ const args={cwd:root,workflowId:'two-task'},actor={id:'operator',role:'orchestrator'};await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'selected',contentHash:hash}}});let revision=0;const submit=async(command,input)=>{const out=await runCooperativeCommand({...args,command,input:{requestId:'r'+revision,expectedRevision:revision,actor,...input}});revision=out.revision;return out;};const invoke=async(command,input,decision='allow')=>{const out=await submit(command,input);assert.equal(out.decision,decision,JSON.stringify(out));return out;};
  const documents=['spec','plan'].map(kind=>({kind,path:path.join(root,kind+'.md'),gitPath:kind+'.md',contentHash,approvalRef:'approved',commit:docsCommit}));await invoke('record',{evidence:{kind:'approval',messageRef:'approved',data:{approvalVersion:1,documentVersion:1,documents}}});const descriptor={executable:'/usr/bin/true',args:[],cwd:root,env:{},outputs:[]};
  for(const id of ['T1','T2'])await invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+id,data:{kind:'task',task:{id,paths:[path.join(root,(shared?'shared':id)+'.mjs'),...documents.map(d=>d.path),...(shared&&id==='T1'?[path.join(root,'extra.mjs')]:[])],criteria:['works'],requiredChecks:[descriptor],dependencies:id==='T2'?['T1']:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1}}}});
  for(const id of ['T1','T2']){
@@ -163,6 +163,42 @@ for(const [shared,tampered] of [[false,false],[true,false],[true,true]])test(`tw
   const accepted=await invoke('prepare',{operation:'accept',taskId:id,arguments:{messageRef:'accepted:'+id,criteria:['works'],checkIds:[check.requestId],findingIds:[],changeFingerprint}});const intent=await invoke('prepare',{operation:'commit',taskId:id,arguments:{acceptanceId:accepted.requestId}});git('commit','-qm',id);await invoke('reconcile',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'commit:'+id,data:{commit:git('rev-parse','HEAD')}}});assert.equal((await runCooperativeCommand({...args,command:'status'})).decision,tampered&&id==='T2'?'hold':'allow');
  }
  if(tampered)return;
+ if(finalOperation){
+  const status=()=>runCooperativeCommand({...args,command:'status'});
+  const beforeFix=await status(),taskId='FU1',file='correction.mjs',fixPath=path.join(root,file);
+  const isCheck=finalOperation==='check',role=isCheck?'tester':'reviewer';
+  const verify=async(stage,verdict,findingIds)=>{
+   const changeFingerprint=(await status()).changeFingerprints.final,actor={id:`final-${role}:${stage}`,role};
+   const descriptor=isCheck?{kind:'final-test',finalScope:stage}:{kind:'source-review',paths:[root]};
+   const data={scope:'final',actor,descriptor,changeFingerprint};
+   const intent=await invoke('prepare',{operation:finalOperation,arguments:{...data,...(findingIds?{findingIds}:{})}});
+   await invoke('result',{intentId:intent.requestId,result:{status:verdict==='proven'?'succeeded':'failed',messageRef:`final:${stage}`,data:{...data,verdict}}},verdict==='proven'?'allow':'hold');
+   return intent.requestId;
+  };
+  const findingIds=[(await verify('initial','unmet'))+':failure'];
+  const open=(await status()).state.findings.at(-1);
+  assert.equal(open.origin,isCheck?'final-test':'final-review');
+  assert.equal(open.status,'open');
+  const task={id:taskId,paths:[fixPath,...documents.map(d=>d.path)],criteria:['corrected'],requiredChecks:[],dependencies:['T2'],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,followUp:{findingIds}};
+  await invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:follow-up',data:{kind:'task',task}}});
+  const correlation='assignment:follow-up',agentId='implementer:follow-up';
+  const assignment=await invoke('prepare',{operation:'assign-agent',taskId,arguments:{role:'implementer',paths:[fixPath],operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation}});
+  await invoke('result',{intentId:assignment.requestId,result:{status:'succeeded',messageRef:'assigned',data:{correlation,taskId,agentId}}});
+  await fs.writeFile(fixPath,'export default true;\n');
+  git('add',file);
+  const staged=(await status()).changeFingerprints;
+  await invoke('record',{evidence:{kind:'finding',messageRef:'fixed',data:{action:'resolve',id:findingIds[0],actor:{id:agentId,role:'implementer'},changeFingerprint:staged.final}}});
+  await verify('recheck','proven',findingIds);
+  const accepted=await invoke('prepare',{operation:'accept',taskId,arguments:{messageRef:'accepted:follow-up',criteria:task.criteria,checkIds:[],findingIds,changeFingerprint:staged.tasks[taskId]}});
+  const intent=await invoke('prepare',{operation:'commit',taskId,arguments:{acceptanceId:accepted.requestId}});
+  git('commit','-qm','follow-up');
+  await invoke('reconcile',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'commit:follow-up',data:{commit:git('rev-parse','HEAD')}}});
+  const afterFix=await status();
+  if(isCheck)assert.equal(afterFix.decision,'allow',afterFix.reason);
+  assert.equal(afterFix.state.findings.at(-1).status,'closed');
+  assert.equal(afterFix.state.commits.length,beforeFix.state.commits.length+1);
+  assert.deepEqual(afterFix.state.checks.filter(c=>c.scope==='task'),beforeFix.state.checks.filter(c=>c.scope==='task'));
+ }
  const before=await runCooperativeCommand({...args,command:'status'}),reviewer={id:'reviewer',role:'reviewer'},reviewDescriptor={kind:'source-review',paths:[root]},changeFingerprint=before.changeFingerprints.final;const review=await invoke('prepare',{operation:'review',arguments:{scope:'final',actor:reviewer,descriptor:reviewDescriptor,changeFingerprint}});await invoke('result',{intentId:review.requestId,result:{status:'succeeded',messageRef:'review:passed',data:{actor:reviewer,descriptor:reviewDescriptor,scope:'final',changeFingerprint,verdict:'proven'}}});assert.equal((await runCooperativeCommand({...args,command:'status'})).decision,'allow');
 });
 
@@ -170,7 +206,16 @@ for(const unrelated of [false,true])test(`confirmed failed external reconciliati
  const f=await setup(t),scope=[f.args.cwd],descriptor=descriptors.push;await f.invoke('record',{evidence:{kind:'external-approval',messageRef:'approve',data:{operation:'push',scope,descriptor}}});const p=await f.invoke('prepare',{operation:'push',arguments:{approvalRef:'approve',scope,descriptor}}),data={operation:'push',scope,descriptor},failed={status:'failed',messageRef:'operator:confirmed-failure',data};
  assert.equal((await f.invoke('result',{expectedRevision:0,intentId:p.requestId,result:failed})).decision,'hold');
  for(const status of ['unknown','mismatch']){assert.equal((await f.invoke('reconcile',{intentId:p.requestId,result:{...failed,status}})).decision,'hold');const state=JSON.parse(await fs.readFile(f.file));assert.ok(state.unresolved.some(u=>u.kind==='stale-result'&&!u.resolvedBy));}
- if(unrelated)assert.equal((await f.invoke('reconcile',{intentId:'wrong-intent',result:failed})).decision,'hold');
+ if(unrelated){
+  const before=await fs.readFile(f.file);
+  const wrong=await f.invoke('reconcile',{intentId:'wrong-intent',result:failed});
+  assert.equal(wrong.decision,'hold');
+  assert.deepEqual(wrong.ruleIds,['cooperative.result-intent']);
+  assert.deepEqual(await fs.readFile(f.file),before);
+  const stored=JSON.parse(before);
+  stored.unresolved.push({kind:'unmatched-result',requestId:'wrong-intent',revision:stored.revision});
+  await fs.writeFile(f.file,JSON.stringify(stored));
+ }
  assert.equal((await f.invoke('reconcile',{intentId:p.requestId,result:failed})).decision,'allow');const state=JSON.parse(await fs.readFile(f.file));assert.equal(state.intents[0].status,'failed');assert.equal(state.results.at(-1).status,'failed');assert.equal(state.results.at(-1).data.remoteVerified,false);const marker=state.unresolved.find(u=>u.kind==='stale-result');assert.ok(marker.resolvedBy);assert.equal(marker.resolutionEvidence.intentId,p.requestId);assert.equal(state.unresolved.some(u=>u.kind==='unmatched-result'&&!u.resolvedBy),unrelated);assert.equal(state.audit.at(-1).resolution,'failed');assert.equal((await runCooperativeCommand({...f.args,command:'status'})).decision,unrelated?'hold':'allow');
  assert.equal((await f.invoke('prepare',{operation:'push',arguments:{approvalRef:'approve',scope,descriptor}})).decision,'hold');assert.equal((await f.invoke('reconcile',{intentId:p.requestId,result:{...failed,status:'succeeded'}})).decision,'hold');assert.equal(JSON.parse(await fs.readFile(f.file)).intents[0].status,'failed');
 });

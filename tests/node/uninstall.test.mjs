@@ -70,3 +70,12 @@ test('removeRuntimeCoreIfUnused removes the shared core only when no installed h
  assert.equal(removeRuntimeCoreIfUnused({userHome,safeFs,installedHomes:[]}).status,'removed');
  assert.equal(fs.existsSync(runtimeCoreRoot(userHome)),false);assert.equal(fs.existsSync(userHome+'/.arc'),true);
 });
+
+test('an installed __pycache__ does not block uninstall', async t => {
+ const {installedUiCacheFixture} = await import('./fixtures/installed-ui-cache.mjs');
+ const {target, arc} = installedUiCacheFixture(t, safeFs);
+ const result = await api.uninstallTargets([api.buildUninstallPlan({target, safeFs})], {safeFs});
+ assert.equal(result.results[0].status, 'uninstalled', result.results[0].error?.stack);
+ assert.deepEqual(result.results[0].residualPaths, []);
+ assert.equal(fs.existsSync(arc), false);
+});

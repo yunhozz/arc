@@ -45,7 +45,7 @@ test('update-manifest --prune-generated drops missing generated entries', t => {
 });
 
 function verify(root){return api.verifyPayload({packageRoot:root,safeFs});}
-function compositionFixture(t){const root=fixture(t);fs.rmSync(`${root}/scripts/update-superpowers.sh`,{force:true});refresh(root);return root;}
+function compositionFixture(t){const root=fixture(t);fs.rmSync(`${root}/scripts/update-skills.sh`,{force:true});refresh(root);return root;}
 test('payload ignores an unlisted root README.md and rejects a listed one', t => {
  const root = compositionFixture(t);
  const manifest = path.join(root, 'MANIFEST.sha256');
@@ -146,7 +146,7 @@ for(const platform of ['codex','claude'])test(`reintroduced ${platform} imported
 test('reintroduced platform runtime copy fails C1',t=>{for(const platform of ['codex','claude']){const root=compositionFixture(t),name=platform+'/skill/runtime/cli.mjs';fs.mkdirSync(path.dirname(root+'/'+name),{recursive:true});fs.copyFileSync(root+'/shared/skill/runtime/cli.mjs',root+'/'+name);refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/C1/.test(error.message)&&error.message.includes('runtime/cli.mjs'));}});
 for(const prefix of ['shared','codex','claude','gemini','grok'])test(`payload rejects nested ${prefix} reference tree`,t=>{const root=compositionFixture(t),base=root+'/'+prefix+'/skill/references/superpowers';fs.mkdirSync(base,{recursive:true});fs.writeFileSync(base+'/x.md','nested');refresh(root);assert.throws(()=>verify(root),/nested/i);});
 test('payload rejects missing shared/skill tree',t=>{const root=compositionFixture(t);fs.rmSync(root+'/shared/skill',{recursive:true});refresh(root,'--prune-generated');assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&/Required flat reference file is missing/.test(error.message));});
-const localUpdater='scripts/update-superpowers.sh';
+const localUpdater='scripts/update-skills.sh';
 const deployScript = 'scripts/deploy.sh';
 const deployBytes = Buffer.from('#!/bin/sh\nexit 99\n');
 test('auto source mode excludes the maintainer deploy script', t => {
@@ -209,3 +209,47 @@ test('regenerating the manifest cannot hide any required canonical or installed 
 });
 for(const name of ['lib/prompts/agent-fragments.json','lib/prompts/render.mjs'])test(`payload requires fragment asset after manifest regeneration: ${name}`,t=>{const root=fixture(t);fs.unlinkSync(`${root}/${name}`);refresh(root);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});});
 test('payload rejects malformed fragment mapping after manifest regeneration',t=>{const root=fixture(t),name=`${root}/lib/prompts/agent-fragments.json`,registry=JSON.parse(fs.readFileSync(name));registry.targets[0].fragments.reverse();fs.writeFileSync(name,JSON.stringify(registry));refresh(root);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});});
+
+for (const name of ['ui-ux-pro-max/guide.md', 'ui-ux-pro-max/provenance.json', 'agent-browser/core/guide.md']) {
+ test(`payload without ${name} is rejected after manifest refresh`, t => {
+  const root = fixture(t);
+  fs.rmSync(path.join(root, 'shared/skill/references', name));
+  refresh(root);
+  assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION'});
+ });
+}
+
+test('payload without both UI skill folders is rejected after manifest refresh', t => {
+ const root = fixture(t);
+ for (const name of ['ui-ux-pro-max', 'agent-browser']) {
+  fs.rmSync(path.join(root, 'shared/skill/references', name), {recursive: true});
+ }
+ refresh(root);
+ assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION'});
+});
+
+test('payload with changed UI material is rejected after manifest refresh', t => {
+ const root = fixture(t);
+ fs.appendFileSync(path.join(root, 'shared/skill/references/ui-ux-pro-max/guide.md'), '\nchanged\n');
+ refresh(root);
+ assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION', message: /Invalid file record/});
+});
+
+test('payload with a different agent-browser version is rejected after manifest refresh', t => {
+ const root = fixture(t);
+ const packagePath = path.join(root, 'package.json');
+ const pkg = JSON.parse(fs.readFileSync(packagePath));
+ pkg.optionalDependencies['agent-browser'] = '0.0.1';
+ fs.writeFileSync(packagePath, JSON.stringify(pkg));
+ refresh(root);
+ assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION', message: /Invalid provenance.*agent-browser/});
+});
+
+test('related test finder is excluded from the manifest and rejected in package payloads', t => {
+ const finder = 'scripts/related-tests.mjs';
+ const bytes = Buffer.from('// source-only test finder\n');
+ assert.equal(api.renderManifest(new Map([[finder, bytes]])).toString(), '');
+ const root = fixture(t);
+ fs.writeFileSync(path.join(root, finder), bytes);
+ assert.throws(() => verify(root), /Related test finder is forbidden in package payload/);
+});

@@ -442,16 +442,17 @@ test('planner and brief inputs', () => {
   }
 });
 
-test('final-mode results are not cooperative checks', () => {
+test('final-mode results are recorded as cooperative checks', () => {
   for (const platform of platforms) {
     const section = effectiveSection(platform, 'verification', '## Verification lifecycle in the cooperative CLI');
     assertPhrases(section, ['`operation: "review"`', '`scope: "final"`'], platform);
+    assertOccursOnce(section, pinText('RP-580'));
     assertOccursOnce(verification(platform), pinText('RP-983'));
     assertOccursOnce(verification(platform), pinText('RP-984'));
   }
 });
 
-test('canonical final-plan-recheck policy routes final verification failures to Tester', () => {
+test('canonical final-plan-recheck policy routes final verification failures to the final-mode Tester', () => {
   const policy = JSON.parse(readAgent('lib/policy/role-policy.json'));
   const rules = policy.rules.filter(rule => rule.id === finalPlanRecheckId);
   assert.equal(rules.length, 1);
@@ -560,6 +561,19 @@ for (const platform of platforms) {
     assertPhrases(section, [modeField, '`mode: task`', '`mode: final`'], platform);
   });
 
+  test(`${platform} routes task and final Tester findings to their respective rechecks`, () => {
+    const skill = readAgent(`${platform}/skill/SKILL.md`).toString();
+    assertPhrases(skill, [
+      'Task Tester findings remain Implementer → task Tester.',
+      'final-mode Tester findings repeat Implementer → final-mode Tester recheck without a task-mode Tester',
+      'corrections of final findings use a final follow-up task.',
+    ], platform);
+    assertPhrases(readReference('verification.md'), [
+      'Final-mode Tester findings use Implementer → final-mode Tester recheck without a task-mode Tester',
+      'with their follow-up commit, before the initial final review.',
+    ], platform);
+  });
+
   test(`${platform} final Reviewer starts only after final-mode Tester work concludes`, () => {
     const verification = effectiveText(platform, 'verification');
     const finalReview = ['RP-416', 'RP-417', 'RP-418'].map(pinText);
@@ -605,7 +619,7 @@ for (const platform of platforms) {
 
 }
 
-test('cooperative lifecycle states the final Reviewer follow-up task', () => {
+test('cooperative lifecycle states the final follow-up task', () => {
   for (const platform of platforms) {
     assertOccursOnce(verification(platform), pinText('RP-1005'));
     assertOccursOnce(verification(platform), pinText('RP-1006'));

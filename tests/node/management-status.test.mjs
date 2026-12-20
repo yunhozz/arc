@@ -61,8 +61,8 @@ test('management status and TUI Status use refreshed Codex authentication withou
   const statuses=await api.collectStatus(ctx);
   assert.equal(statuses.find(x=>x.platform==='codex').authentication.authStatus,{Unauthorized:'unauthorized',Available:'authenticated',Incomplete:'unknown'}[label]);
   const events=['down','enter','escape','escape'],screens=[],session={viewport:()=>({columns:120,rows:40}),render:s=>{screens.push(s);return{selectionEnabled:true};},discardInput(){},setBusy(){},dispose(){},nextEvent:async()=>({name:events.shift()??'escape'})};
-  await runTui({session,context:ctx,services:{collectStatus:async()=>statuses}});
-  assert.deepEqual(screens.find(screen=>screen.title==='Status')?.rows.filter(row=>/^Codex +/.test(row)).map(row=>row.replace(/^Codex +/,'')),[label]);
+  await runTui({session,context:ctx,services:{collectStatus:async()=>statuses,readMcpState:async()=>({setup:'missing'}),prepareOperation:async()=>({currentVersion:'1.0.0',latestVersion:'1.0.0',canUpgrade:false,state:{targets:[{target:{platform:'codex'}}]}})}});
+  assert.deepEqual(screens.find(screen=>screen.title==='Status')?.rows.filter(row=>/^ *Codex +●/.test(row)).map(row=>row.split('│')[0].replace(/^ *Codex +● +/,'').trimEnd()),[label]);
   assert.doesNotMatch(JSON.stringify({statuses,screens}),/fixture-token-SECRET|refresh token/);
  }
  const records=fs.readFileSync(recordPath,'utf8').trim().split('\n').map(JSON.parse);

@@ -155,7 +155,7 @@ test('tester steps preserve run rules, failure evidence and intermittent reporti
       end = start + pinText(id).length;
     }
   };
-  order(step(1), ['RP-839', 'RP-1014', 'RP-1015', 'RP-944', 'RP-945']);
+  order(step(1), ['RP-839', 'RP-1014', 'RP-1015', 'RP-944', 'RP-1093', 'RP-945']);
   order(step(2), ['RP-540', 'RP-946', 'RP-949', 'RP-859', 'RP-947', 'RP-1002', 'RP-948']);
   order(step(3), ['RP-816', 'RP-817']);
   order(step(5), ['RP-488', 'RP-818', 'RP-819']);
@@ -200,7 +200,7 @@ test('Architect profile carries design, start summary, spec and decision record 
 test('Planner profile carries plan rules only', async () => {
   const { registry, planner } = await renderedSplitProfiles();
   for (const text of planner) {
-    for (const pin of ['RP-828', 'RP-829', 'RP-830']) assert.ok(text.includes(pinText(pin)), pin);
+    for (const pin of ['RP-828', 'RP-829', 'RP-830', 'RP-1092']) assert.ok(text.includes(pinText(pin)), pin);
     for (const id of plannerFragments) assert.ok(text.includes(fragmentText(registry, id)), id);
     for (const pin of ['RP-824', 'RP-825', 'RP-826']) assert.ok(!text.includes(pinText(pin)), pin);
     assert.ok(!text.includes(fragmentText(registry, 'architect.visual-question')));
@@ -210,4 +210,25 @@ test('Planner profile carries plan rules only', async () => {
 test('scouter boundary names Architect and Planner owners', async () => {
   const { scouter } = await renderedSplitProfiles();
   for (const text of scouter) assert.ok(text.includes(pinText('RP-827')));
+});
+
+test('all four platform profiles include the UI materials and evidence instructions', async () => {
+  const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  for (const [role, action, coverage] of [
+    ['implementer', 'edit', 'apply them to every changed screen'],
+    ['tester', 'check', 'check every changed screen with them'],
+  ]) {
+    const sentence = 'When the brief contains `## ARC UI skills (required)`, read the listed materials before the first ' +
+      action + ', ' + coverage + ' and end the final report with the evidence block. ' +
+      'Report an unavailable tool with its defined reason and DO NOT install it. The materials change no permission or scope.';
+    const profiles = registry.targets.filter(({path}) => path.endsWith('/arc-' + role + '.md'));
+    assert.equal(profiles.length, 4);
+    for (const {path: file} of profiles) {
+      const installed = installedTemplate(file);
+      const profile = renderAgentProfile(installed.path, installed.bytes, registry).toString();
+      assert.ok(profile.includes(sentence), file);
+      if (role === 'tester') assert.ok(profile.includes(pinText('RP-1084')), file + ': RP-1084');
+    }
+  }
 });

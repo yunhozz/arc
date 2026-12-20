@@ -16,6 +16,8 @@ import {defaultEnvPresetCandidates, defaultToolAccess, effectiveGrants, markerPr
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
 import {planningDocumentKinds} from './schema.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
+import {isUiRole, normalizeUiSurfaces, testerWithoutUi, uiEvidenceProblems, uiSurfaceProblems, uiSurfacesOf} from './ui-evidence.mjs';
+import {loadUiSkills, uiSkillsResult} from './ui-skills.mjs';
 import type {PlatformRegistry,RegistryContext} from './platform-registry.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
 import type {LocalCliContext} from './local-cli.mjs';
@@ -220,6 +222,25 @@ export function compactInvalidFields(problems:InvalidField[]){
  return invalidFields.length?{invalidFields}:{};
 }
 
+function testerModeProblems(role:unknown,input:Dict):InvalidField[]{
+ const problems:InvalidField[]=[];
+ const add=(field:string,problem:string,expected:string)=>problems.push({field,problem,expected});
+ const hasMode=Object.hasOwn(input,'mode'),modes=['task','final','baseline'];
+ if(role==='arc_tester'){
+  if(!hasMode)add('mode','missing',modes.join(', '));
+  else if(!modes.includes(input.mode))add('mode','invalid_value',modes.join(', '));
+ }else if(hasMode)add('mode','not_allowed','arc_tester only');
+
+ const hasFinalScope=Object.hasOwn(input,'finalScope');
+ if(role==='arc_tester'&&hasMode&&input.mode==='final'){
+  if(!hasFinalScope)add('finalScope','missing',FINAL_SCOPES.join(', '));
+  else if(!FINAL_SCOPES.includes(input.finalScope))add('finalScope','invalid_value',FINAL_SCOPES.join(', '));
+ }else if(hasFinalScope&&(role!=='arc_tester'||(hasMode&&modes.includes(input.mode)))){
+  add('finalScope','not_allowed','arc_tester mode final only');
+ }
+ return problems;
+}
+
 export function assignmentProblems({context,assignment,expectedRevision,planRef=assignment?.role==='arc_implementer'?normalizePlanRef(assignment.planRef):null}:{context:RoutingContext;assignment:Dict|null|undefined;expectedRevision:unknown;planRef?:ReturnType<typeof normalizePlanRef>}){
  const problems:InvalidField[]=[];
  const add=(field:string,problem:string,expected:string)=>problems.push({field,problem,expected});
@@ -235,6 +256,7 @@ export function assignmentProblems({context,assignment,expectedRevision,planRef=
  if(!textValue(assignment?.taskId))add('taskId','invalid_value',textRule);
  if(!textValue(expectedRevision))add('expectedRevision','invalid_value',textRule);
  if(!validRole)return problems;
+ problems.push(...uiSurfaceProblems(role,assignment!));
  if(assignment!.toolAccess!==undefined&&validateToolAccess(role,assignment!.toolAccess)===null)add('toolAccess','invalid_value','toolAccess request allowed for this role');
 
  if(role==='arc_implementer'){
@@ -254,19 +276,7 @@ export function assignmentProblems({context,assignment,expectedRevision,planRef=
   }
  }else if(Object.hasOwn(assignment!,'planRef'))add('planRef','not_allowed','arc_implementer only');
 
- const hasMode=Object.hasOwn(assignment!,'mode'),modes=['task','final','baseline'];
- if(role==='arc_tester'){
-  if(!hasMode)add('mode','missing',modes.join(', '));
-  else if(!modes.includes(assignment!.mode))add('mode','invalid_value',modes.join(', '));
- }else if(hasMode)add('mode','not_allowed','arc_tester only');
-
- const hasFinalScope=Object.hasOwn(assignment!,'finalScope');
- if(role==='arc_tester'&&hasMode&&assignment!.mode==='final'){
-  if(!hasFinalScope)add('finalScope','missing',FINAL_SCOPES.join(', '));
-  else if(!FINAL_SCOPES.includes(assignment!.finalScope))add('finalScope','invalid_value',FINAL_SCOPES.join(', '));
- }else if(hasFinalScope&&(role!=='arc_tester'||(hasMode&&modes.includes(assignment!.mode)))){
-  add('finalScope','not_allowed','arc_tester mode final only');
- }
+ problems.push(...testerModeProblems(role,assignment!));
 
  const paths=assignment!.allowedPaths,pathRule='list of worktree-relative paths';
  if(role==='arc_implementer'){
@@ -515,11 +525,23 @@ export function finalTesterCheckOf({leases, workflowId}:{leases:Lease[];workflow
  };
 }
 
-async function hasPreparedCooperativeAssignment(target:ObservedTarget,workflowId:string,{taskId,allowedPaths}:Dict){
+async function readCooperativeState(target:ObservedTarget,workflowId:string){
  try{
   const filename=await workflowStatePath(target,workflowId);
   const state=validateCooperativeState(JSON.parse(await fs.readFile(filename,{encoding:'utf8',flag:constants.O_RDONLY|constants.O_NOFOLLOW})));
-  if(state.workflowId!==workflowId)return false;
+  return state.workflowId===workflowId?state:null;
+ }catch{return null;}
+}
+
+async function isFollowUpTask(target:ObservedTarget|null,workflowId:string,taskId:string){
+ const state=target?await readCooperativeState(target,workflowId):null;
+ return state?.tasks.some((task:Dict)=>task.id===taskId&&task.followUp!==undefined)??false;
+}
+
+async function hasPreparedCooperativeAssignment(target:ObservedTarget,workflowId:string,{taskId,allowedPaths}:Dict){
+ const state=await readCooperativeState(target,workflowId);
+ if(!state)return false;
+ try{
   const allowed=new Set(allowedPaths.map((relative:string)=>path.relative(target.realpath,path.resolve(target.realpath,relative))));
   return state.intents.some((intent:Dict)=>{
    if(intent.operation!=='assign-agent'||intent.taskId!==taskId||intent.status!=='prepared'||!Array.isArray(intent.paths)||!intent.paths.every((file:string)=>within(target.realpath,file)))return false;
@@ -557,6 +579,24 @@ async function geminiUserSandboxWidensScope({env,userHome,io}:{env?:NodeJS.Proce
  }catch(error){return (error as NodeJS.ErrnoException).code!=='ENOENT';}
 }
 
+const FINAL_TESTER_BRIEF_COMMON=['mode','finalScope','verifiedHead','logDirectory','perTestResults','selectionReasons','requiredTools'];
+const FINAL_TESTER_BRIEF_FIELDS={
+ initial:['combinedRelatedTests','contractTests','checkScripts','rechangedFiles','triggerJudgment','fullRegressionDecision','finalBehaviorChecks'],
+ recheck:['stagedPaths','findingsBeingResolved','fixRelatedTests','rechangedFiles','finalBehaviorChecks'],
+ shard:['shard','shardManifest'],
+};
+
+function finalTesterBrief(finalScope:keyof typeof FINAL_TESTER_BRIEF_FIELDS,hasUi:boolean){
+ const citations=['references/verification.md#test-scope-and-result-comparison'];
+ if(hasUi)citations.push('references/verification.md#ui-browser-acceptance-checks');
+ return {
+  finalScope,
+  required:[...FINAL_TESTER_BRIEF_COMMON,...FINAL_TESTER_BRIEF_FIELDS[finalScope]],
+  behaviorCheckFields:finalScope==='shard'?[]:['criterion','surface','tool','entryPoint','interactions','testData','evidence','gate'],
+  citations,
+ };
+}
+
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
 export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY}:{context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy}={} as {context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
@@ -569,6 +609,14 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  try{anchorHome=await locateAnchorHome({host,homes} as {host:string;homes:RuntimeHomes});}
  catch{result.reasons=[reason('activation_unverified')];return result;}
+ const uiRole=isUiRole(role)?role:null;
+ const surfaces=uiRole?normalizeUiSurfaces(assignment.uiSurfaces):null;
+ let loaded:Awaited<ReturnType<typeof loadUiSkills>>=null;
+ if(uiRole&&surfaces){
+  try{loaded=await loadUiSkills({hostHome:homes[host!],userHome:context.userHome!,role:uiRole,surfaces});}
+  catch{result.reasons=[reason('activation_unverified')];return result;}
+ }
+ let uiSkills:ReturnType<typeof uiSkillsResult>|undefined;
  const target=typeof context.cwd==='string'?await resolveWorktree(context.cwd).catch(()=>null):null;
  const repository=target?.gitCommonDir??null;
  const markers=target&&(role==='arc_implementer'||role==='arc_tester')?await findToolchainMarkers({root:target.realpath!,cwd:context.cwd!,io:fs}):null;
@@ -583,6 +631,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
   }
   cooperativeAssignmentMissing=!codes.size&&!await hasPreparedCooperativeAssignment(target as ObservedTarget,context.workflowId!,assignment);
  }
+ const followUpTaskTester=role==='arc_tester'&&assignment.mode==='task'&&await isFollowUpTask(target as ObservedTarget|null,context.workflowId!,assignment.taskId);
  try{
   const reservedGate=await withRoutingLock(anchorHome,async()=>{
    let config;try{config=await readActivation(homes,expectedRevision,{anchorHome,host,runtimePlatforms} as {anchorHome:string;host:string;runtimePlatforms:PlatformRegistry});}catch{result.reasons=[reason('activation_unverified')];return;}
@@ -697,6 +746,8 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
      codes.add(code);
      details.set(code,detail);
     }
+   }else if(followUpTaskTester){
+    codes.add('follow_up_task_tester');
    }
    const matchesTaskRole=(lease:Lease)=>lease.taskId===assignment.taskId&&lease.role===role;
    if(workflowLeases.some(lease=>lease.requestId===assignment.requestId||
@@ -743,10 +794,26 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
      ? {kind:'tester',mode:'final',finalScope:assignment.finalScope}
      : {kind:'tester',mode:assignment.mode};
    }
+   const appliedAccess=(toolAccess??granted)??null;
+   if(uiRole&&surfaces){
+    uiSkills=uiSkillsResult({loaded,role:uiRole,surfaces,delivery:route,allowedPaths:testerWithoutUi(role,assignment)?[]:assignment.allowedPaths??[],services:appliedAccess?.services??[]});
+    if(role==='arc_tester'&&assignment.mode==='final'&&assignment.finalScope==='initial'&&surfaces[0]==='none'){
+     const union=new Set<string>();
+     for(const lease of workflowLeases){
+      if(lease.role==='arc_implementer'){
+       for(const surface of uiSurfacesOf(lease)??[])union.add(surface);
+      }
+     }
+     if(union.size){
+      const detail=['web','app','terminal'].filter(surface=>union.has(surface)).join(', ');
+      uiSkills.warnings.push({code:'final_tester_surface_none_after_ui_work',detail});
+     }
+    }
+   }
    if(repository!==null)await writeRepositoryRecord(anchorHome,dispatchId,{repository});
    let lease;
    try{
-    lease=await createLease(anchorHome,{version:4,targetPlatform:route==='native'?host:requested.platform,dispatchId,workflowId:context.workflowId,taskId:assignment.taskId,requestId:assignment.requestId,role,route,hostPlatform:host,executionEnvironment:environment,revision:config.revision,profileHash:await readProfileHash(homes[requested.platform],role),argsDigest:null,state:'reserved',supervisor:null,child:null,sessionId:route==='bridge'&&(requested.platform==='gemini'||requested.platform==='grok')?crypto.randomUUID():null,timeoutMinutes:policy.roleTimeoutMinutes[role],claims,reasons:[],allowedPaths:assignment.allowedPaths??[],resultPath:null,segment:0,nativeAgentId:null,createdAt:iso,updatedAt:iso,toolAccess:(toolAccess??granted)??null,gate},{runtimePlatforms,config});
+    lease=await createLease(anchorHome,{version:5,targetPlatform:route==='native'?host:requested.platform,dispatchId,workflowId:context.workflowId,taskId:assignment.taskId,requestId:assignment.requestId,role,route,hostPlatform:host,executionEnvironment:environment,revision:config.revision,profileHash:await readProfileHash(homes[requested.platform],role),argsDigest:null,state:'reserved',supervisor:null,child:null,sessionId:route==='bridge'&&(requested.platform==='gemini'||requested.platform==='grok')?crypto.randomUUID():null,timeoutMinutes:policy.roleTimeoutMinutes[role],claims,reasons:[],allowedPaths:assignment.allowedPaths??[],resultPath:null,segment:0,nativeAgentId:null,createdAt:iso,updatedAt:iso,toolAccess:appliedAccess,gate,ui:surfaces?{surfaces,evidence:null}:null},{runtimePlatforms,config});
    }catch(error){
     await removeRepositoryRecord(anchorHome,dispatchId).catch(()=>{});
     throw error;
@@ -769,6 +836,10 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
   const residual=residualOf(error as RoutingError);if(residual)result.residualPaths=[...(result.residualPaths??[]),...residual];
  }
  if(cooperativeAssignmentMissing)result.reasons.unshift(reason('cooperative_assignment_missing'));
+ if(result.decision==='allow'&&uiSkills)result.uiSkills=uiSkills;
+ if(result.decision==='allow'&&role==='arc_tester'&&assignment.mode==='final'){
+  result.finalTesterBrief=finalTesterBrief(assignment.finalScope,surfaces?.[0]!=='none');
+ }
  if(result.decision==='allow'&&!result.reasons.length&&result.route==='bridge'&&(role==='arc_implementer'||role==='arc_tester')){
   if(markers?.length){
    const suggestion=suggestToolAccess({platform:result.requested.platform,baseAccess,markers,policy});
@@ -782,4 +853,48 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
 export function invalidRoutingRequest(context:RoutingContext,invalidFields:InvalidField[]=[]){
  const host=hostOf(context);
  return {...blankResult(host,environmentOf(context,host),null),decision:'deny',reasons:[reason('invalid_request')],...compactInvalidFields(invalidFields)};
+}
+
+export async function uiSkillsRequest({context,input}:{context:RoutingContext;input:Dict}):Promise<Dict>{
+ const required=['hostPlatform','role','uiSurfaces'];
+ const optional=['allowedPaths','uiEvidence','mode','finalScope'];
+ const fields:InvalidField[]=[];
+ const role=input.role,host=hostOf(context);
+ const hasEvidence=Object.hasOwn(input,'uiEvidence');
+ const surfaces=normalizeUiSurfaces(input.uiSurfaces);
+ for(const field of required){
+  if(!Object.hasOwn(input,field))fields.push({field,problem:'missing',expected:'required key'});
+ }
+ for(const key of Object.keys(input)){
+  if(required.includes(key)||optional.includes(key))continue;
+  const field=/^[A-Za-z][A-Za-z0-9_.]{0,63}$/.test(key)?key:'<unrecognized key>';
+  fields.push({field,problem:'not_allowed',expected:'key not accepted by this command'});
+ }
+ if(Object.hasOwn(input,'hostPlatform')&&!host)fields.push({field:'hostPlatform',problem:'invalid_value',expected:'registered host platform ID'});
+ if(Object.hasOwn(input,'role')&&!isUiRole(role))fields.push({field:'role',problem:'invalid_value',expected:'arc_implementer or arc_tester'});
+ fields.push(...testerModeProblems(role,input));
+ if(Object.hasOwn(input,'uiSurfaces'))fields.push(...uiSurfaceProblems(role,input));
+ const paths=input.allowedPaths;
+ if(Object.hasOwn(input,'allowedPaths')&&(!Array.isArray(paths)||!paths.every(validRelativePath)||(role==='arc_implementer'&&!paths.length))){
+  fields.push({field:'allowedPaths',problem:'invalid_value',expected:role==='arc_implementer'?'non-empty list of worktree-relative paths':'list of worktree-relative paths'});
+ }
+ if(hasEvidence&&surfaces?.[0]==='none')fields.push({field:'uiEvidence',problem:'not_allowed',expected:'UI surfaces only'});
+ if(fields.length||!host||!isUiRole(role)||!surfaces)return invalidRoutingRequest(context,fields);
+ if(hasEvidence){
+  const problems=input.uiEvidence===null?[{field:'uiEvidence',problem:'missing',expected:'complete UI evidence object'}]:
+   uiEvidenceProblems({role,surfaces,evidence:input.uiEvidence});
+  if(problems.length)return {decision:'deny',phase:'check',reasons:[{
+   ...reason('ui_evidence_required'),
+   releaseCondition:'Ask the same worker to return the complete UI evidence block, then call arc_ui_skills again with it. Do not use the result as acceptance evidence until the check allows it.',
+  }],invalidFields:problems};
+  return {decision:'allow',phase:'check'};
+ }
+ try{
+  const hostHome=resolveConfigHome(host,context);
+  const loaded=await loadUiSkills({hostHome,userHome:context.userHome!,role,surfaces});
+  const uiSkills=uiSkillsResult({loaded,role,surfaces,delivery:'standalone',allowedPaths:testerWithoutUi(role,input)?[]:paths??[],services:[]});
+  return {decision:'allow',phase:'prepare',uiSkills};
+ }catch{
+  return {decision:'hold',phase:'prepare',reasons:[reason('activation_unverified')]};
+ }
 }

@@ -76,6 +76,21 @@ test('retired final Tester gate sentences are absent on each platform', () => {
   for (const [doc, text] of [
     ['verification', 'A fix during final verification adds one fresh final-mode recheck below.'],
     ['agent:tester', 'In task mode, in final mode with `finalScope: recheck`, or in baseline mode'],
+    ['verification', 'A new failure from final verification follows Implementer → Tester;'],
+    ['verification', 'every new failure is resolved through Implementer → Tester recheck'],
+    ['verification', 'Final-mode Tester results are not cooperative checks'],
+    ['verification', 'Prior Tester failures retain Implementer→Tester.'],
+    ['verification', 'Separate unresolved Tester remains.'],
+    ['verification', 'Before it, risk checks/final-mode Tester work'],
+    ['verification', 'Final-mode Tester findings use Implementer → Tester'],
+    ['verification', 'Tester findings and new failures from final verification follow Implementer → Tester before'],
+    ['verification', 'final Reviewer follow-up'],
+    ['core', 'Tester findings remain Implementer → Tester;'],
+    ['commit', 'Final Tester findings retain Implementer → Tester'],
+    ['commit', 'final Reviewer follow-up'],
+    ['agent:reviewer', 'including Implementer → Tester rechecks of its new failures'],
+    ['planning', 'final Reviewer follow-up'],
+    ['handoff-prep', 'final Reviewer follow-up'],
   ]) for (const platform of platforms) assert.equal(ws(targetText(platform, doc)).includes(ws(text)), false, `${doc}/${platform}`);
 });
 

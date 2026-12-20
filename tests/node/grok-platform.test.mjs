@@ -9,7 +9,9 @@ import {collectStatus} from '../../lib/management/status.mjs';
 import {prepareOperation, executeOperation} from '../../lib/management/operations.mjs';
 import {homeStatusLine} from '../../lib/tui/mode.mjs';
 import {grokOffRegistries, writeFakeGrokCli} from './fixtures/platforms/grok-off.mjs';
-import {statusInfo} from '../../lib/tui/mode.mjs';
+import {statusSummary} from '../../lib/tui/mode.mjs';
+import {confirmTargets} from '../../lib/tui/mcp.mjs';
+import {mapRows} from '../../lib/tui/status.mjs';
 import {loadStaticModelCatalog} from '../../lib/models/static-catalog.mjs';
 import {discoverModelCatalog} from '../../lib/models/catalog.mjs';
 import {TargetConfigurationError} from '../../lib/installer/target-errors.mjs';
@@ -48,6 +50,13 @@ test('AC-K1 Grok registries agree in anchor and display order with descriptor re
   assert.equal(Object.hasOwn(installer.models, 'discover'), false);
 });
 
+function grokMap(statuses, state) {
+  const summary = statusSummary({mode: 'standalone', platforms: []}, statuses);
+  assert.equal(summary.platforms.find(({runtime}) => runtime.id === 'grok').state, state);
+  return {summary, row: mapRows({summary, state: {setup: 'missing'}, columns: 80})
+    .find(({text}) => /^ *Grok +[○◌]/.test(text)).text};
+}
+
 test('GROK_HOME set throws GROK_HOME is not verified', () => {
   const p = descriptor();
   assert.equal(p.home.resolve({userHome: '/users/test', env: {}}), '/users/test/.grok');
@@ -60,12 +69,21 @@ test('GROK_HOME set does not block other platforms', async t => {
   const statuses = await collectStatus(ctx);
   for (const id of ['claude', 'codex', 'gemini']) assert.equal(statuses.find(s => s.platform === id).state, 'absent');
   assert.equal(statuses.find(s => s.platform === 'grok').state, 'incomplete');
-  const text = statusInfo({mode: 'standalone', platforms: []}, statuses).info.join('\n');
-  assert.match(text, /^Grok +Available · auth unverified$/m);
+  const {summary, row} = grokMap(statuses, 'Available (auth unverified)');
+  assert.match(row, /Grok +○ +Available \(auth unverif…/);
+  const text = [row, ...summary.notes].join('\n');
   assert.doesNotMatch(text, /Unsupported version/);
   assert.match(text, /GROK_HOME is not verified \(Grok\)/);
   assert.doesNotMatch(text, /capability not verified/);
   assert.equal((await prepareOperation(ctx, {kind: 'install', target: 'codex', language: 'en'})).plans[0].target.platform, 'codex');
+});
+
+test('Status confirmation shows the registered Grok config path', () => {
+  const userHome = '/fixture';
+  const home = path.join(userHome, '.grok');
+  const targets = confirmTargets('off', {config: {homes: {grok: home}, registrations: {grok: {state: 'registered'}}}},
+    [{platform: 'grok', state: 'installed'}], {userHome, env: {}}, DEFAULT_INSTALLER_REGISTRY);
+  assert.deepEqual(targets, [{platform: 'grok', path: '~/.grok/config.toml'}]);
 });
 
 test('AC-K2 Grok capabilities match the verified and off contract', () => {
@@ -213,7 +231,7 @@ test('operational Grok status without CLI', async t => {
   const ctx = await compositeContext(t), statuses = await collectStatus(ctx), status = statuses.find(item => item.platform === 'grok');
   assert.deepEqual(status.cliVersion, {version: null, reason: 'cli_not_found'});
   assert.deepEqual(status.authentication, {authStatus: 'unknown', reason: 'auth_unverified'});
-  assert.match(statusInfo({mode: 'standalone', platforms: []}, statuses).info.join('\n'), /Grok +Not Available/);
+  assert.match(grokMap(statuses, 'Not Available').row, /Grok +○ +Not Available/);
 });
 
 test('operational Grok status runs only --version', async t => {
@@ -223,7 +241,7 @@ test('operational Grok status runs only --version', async t => {
   assert.deepEqual(status.cliVersion, {version: '1.0.89'});
   assert.deepEqual(status.authentication, {authStatus: 'unknown', reason: 'auth_unverified'});
   assert.equal(fs.readFileSync(marker, 'utf8'), '--version\n');
-  assert.match(statusInfo({mode: 'standalone', platforms: []}, statuses).info.join('\n'), /Grok +Available · auth unverified/);
+  assert.match(grokMap(statuses, 'Available (auth unverified)').row, /Grok +○ +Available \(auth unverif…/);
   assert.ok(homeStatusLine(statuses).includes('Grok: Available (auth unverified)'));
 });
 
@@ -232,6 +250,6 @@ test('operational Grok status accepts CLI version 1.1.0', async t => {
   writeFakeGrokCli({bin: path.join(ctx.userHome, 'bin'), marker, version: '1.1.0'});
   const statuses = await collectStatus(ctx);
   assert.deepEqual(statuses.find(item => item.platform === 'grok').cliVersion, {version: '1.1.0'});
-  assert.match(statusInfo({mode: 'standalone', platforms: []}, statuses).info.join('\n'), /Grok +Available · auth unverified/);
+  assert.match(grokMap(statuses, 'Available (auth unverified)').row, /Grok +○ +Available \(auth unverif…/);
   assert.equal(fs.readFileSync(marker, 'utf8'), '--version\n');
 });

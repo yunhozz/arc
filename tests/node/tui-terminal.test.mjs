@@ -28,6 +28,16 @@ test('TERM=dumb skips alternate screen on start and dispose',t=>{
  const io=session(t,{env:{TERM:'dumb'}});assert.equal(io.text(),'\x1b[?25l\x1b[?2004h');
  const before=io.text();io.session.dispose();assert.equal(io.text().slice(before.length),'\x1b[0m\x1b[?2004l\x1b[?25h');assert.doesNotMatch(io.text(),/1049/);
 });
+test('TERM=dumb dispose adds one newline only after a full-height frame',t=>{
+ for(const [count,newline] of [[5,''],[23,'\n']]){
+  const io=session(t,{rows:24,env:{TERM:'dumb'}});
+  const frame=io.session.render({title:'Menu',rows:Array(count).fill('Choice'),compactFooter:true});
+  assert.equal(frame.text.split('\n').length,count+1);
+  const before=io.text().length;
+  io.session.dispose();io.session.dispose();
+  assert.equal(io.text().slice(before),'\x1b[0m\x1b[?2004l\x1b[?25h'+newline);
+ }
+});
 for(const [term,kind] of [['xterm','A'],['dumb','M']])test('reports terminal entry and restore in order for TERM='+term,t=>{
  const io=makeTerminal(),timeline=[];
  const write=io.output.write.bind(io.output);
@@ -264,14 +274,11 @@ test('a repaint with no changed line writes nothing',t=>{
 test('full redraw fallbacks',t=>{
  const initial=compactMenu(['One','Two','Three']),changed=compactMenu(['One','Twx','Three']);
  const initialRows=['Menu','  One','  Two','  Three'],changedRows=['Menu','  One','  Twx','  Three'];
- const tall=choices(23),short=choices(9),changedTall=['New',...tall.slice(1)],changedShort=['New',...short.slice(1)];
  const scenarios=[
   ['render',[initial],io=>io.session.render(changed),4,changedRows],
   ['first repaint',[],io=>io.session.repaint(initial),0,initialRows],
   ['resize',[initial],io=>io.resize(80,24),4,initialRows],
   ['line count change',[initial],io=>io.session.repaint(compactMenu(['One','Two','Three','Four'])),4,[...initialRows,'  Four']],
-  ['full screen',[compactMenu(tall)],io=>io.session.repaint(compactMenu(changedTall)),24,['Menu',...changedTall.map(row=>'  '+row)]],
-  ['after scrolling',[compactMenu(tall),compactMenu(short)],io=>io.session.repaint(compactMenu(changedShort)),10,['Menu',...changedShort.map(row=>'  '+row)]],
  ];
  for(const [name,prior,draw,lastLines,rows] of scenarios){
   const io=session(t,{rows:24,env:{NO_COLOR:''}});
@@ -280,8 +287,35 @@ test('full redraw fallbacks',t=>{
   const prefix='\x1b[?2026h'+(lastLines?`\x1b[${lastLines}A\r`:'')+rows.map(row=>'\x1b[2K'+row+'\n').join('');
   const output=io.text().slice(before);
   assert.ok(output.startsWith(prefix),`${name}: ${JSON.stringify(output)}`);
-  if(name==='after scrolling')assert.equal(output,prefix+'\x1b[?2026l');
  }
+});
+for(const scenario of ['first draw','repaint','full to short','short to full','resize'])test(`fits the terminal without scrolling on ${scenario}`,t=>{
+ const io=session(t,{rows:scenario==='resize'?25:24,env:{NO_COLOR:''}});
+ const full=compactMenu(choices(23)),short=compactMenu(choices(9));
+ let expected=full,bytes;
+ if(scenario==='first draw')io.session.render(full);
+ if(scenario==='repaint'){
+  io.session.render(full);
+  expected={...full,title:'Updated',rows:[...full.rows.slice(0,-1),'Last']};
+  const before=io.text().length;
+  io.session.repaint(expected);
+  assert.equal(io.text().slice(before),'\x1b[?2026h\x1b[23A\r\x1b[2KUpdated\n\x1b[22B\x1b[2K  Last\r\x1b[?2026l');
+  const repainted=io.text();io.session.repaint(expected);assert.equal(io.text(),repainted);
+ }
+ if(scenario==='full to short'){
+  io.session.render(full);io.session.render(short);expected=short;
+  const before=io.text().length;
+  expected={...short,title:'Updated'};io.session.repaint(expected);
+  assert.equal(io.text().slice(before),'\x1b[?2026h\x1b[10A\r\x1b[2KUpdated\n\x1b[9B\x1b[?2026l');
+ }
+ if(scenario==='short to full'){io.session.render(short);io.session.render(full);}
+ if(scenario==='resize'){
+  io.session.render(full);const before=io.text().length;
+  io.resize(60,24);
+  bytes='\x1b[23B'+io.text().slice(before);
+ }
+ const visible=[expected.title,...expected.rows.map(row=>'  '+row)];
+ assert.deepEqual(screenModel(bytes??io.text(),24),[...visible,...Array(24-visible.length).fill('')]);
 });
 test('changed-line repaint keeps originRow and rowAt',t=>{
  const options={env:{NO_COLOR:''}},io=session(t,options),fresh=session(t,options);
@@ -505,13 +539,13 @@ test('render result carries rowAt and originRow',t=>{
   for(const draw of [io.session.render,io.session.repaint]){
    const result=draw(screen);
    assert.deepEqual({rowAt:result.rowAt,originRow:result.originRow},{
-    rowAt:[null,...screen.rows.keys()],originRow:count===23?-1:0,
+    rowAt:[null,...screen.rows.keys()],originRow:0,
    });
   }
  }
 });
 
-test('a short frame inherits the scroll from clearing a full-height frame',t=>{
+test('clearing a full-height frame leaves the short frame at row zero',t=>{
  const io=session(t,{rows:24,env:{NO_COLOR:''}});
  const menu=count=>({title:'Menu',rows:Array.from({length:count},(_,index)=>'Choice '+index),compactFooter:true});
  assert.equal(io.session.render(menu(23)).rowAt.length,24);
@@ -519,10 +553,10 @@ test('a short frame inherits the scroll from clearing a full-height frame',t=>{
  const result=io.session.render(short);
  assert.equal(result.rowAt.length,10);
  const painted=result.text.split('\n').map(line=>'\x1b[2K'+line+'\n').join('');
- assert.equal(io.text().slice(before),'\x1b[?2026h\x1b[24A\r'+painted+'\x1b[2K\n'.repeat(14)+'\x1b[14A\r\x1b[?2026l');
- assert.equal(result.originRow,-1);
+ assert.equal(io.text().slice(before),'\x1b[?2026h\x1b[23A\r'+painted+'\x1b[2K\n'.repeat(13)+'\x1b[2K\r\x1b[13A\r\x1b[?2026l');
+ assert.equal(result.originRow,0);
  const after=io.text().length;
- assert.equal(io.session.repaint(short).originRow,-1);
+ assert.equal(io.session.repaint(short).originRow,0);
  assert.equal(io.text().length,after);
 });
 
@@ -532,25 +566,42 @@ test('SGR click selects the visible choice after a menu replaces a full-height f
  const start=io.text().length;
  const choice=createTuiInterface(io.session).menu('Menu',['One','Two']);
  const lines=io.text().slice(start).split('\n');
- assert.match(lines[0],/\x1b\[24A\r/);
- assert.match(lines[2],/Two$/);
- // The clearing newlines scroll frame line 2 up to SGR row 2.
- io.send('\x1b[<0;3;2M');
+ io.send('\x1b[<0;3;3M');
  await new Promise(resolve=>setImmediate(resolve));
  io.send('\r');
  assert.equal(await choice,1);
+ assert.match(lines[0],/\x1b\[23A\r/);
+ assert.match(lines[2],/Two$/);
 });
 
-test('SGR click selects the visible choice after a 24-line menu frame scrolls',async t=>{
+test('SGR click selects the visible choice in a 24-line menu',async t=>{
  const io=session(t,{rows:24,env:{NO_COLOR:''}});
  const start=io.text().length;
  const choice=createTuiInterface(io.session).menu('Menu',Array.from({length:20},(_,index)=>'Choice '+index));
  const lines=io.text().slice(start).split('\n');
- assert.equal(lines.length-1,24);
- assert.match(lines[6],/Choice 5$/);
- // The frame's first line scrolled out, so frame line 6 is terminal row 6 in SGR coordinates.
- io.send('\x1b[<0;3;6M');
+ io.send('\x1b[<0;3;7M');
  await new Promise(resolve=>setImmediate(resolve));
  io.send('\r');
  assert.equal(await choice,5);
+ assert.equal(lines.length,24);
+ assert.match(lines[6],/Choice 5$/);
+});
+
+for(const [count,index] of [[23,0],[23,22],[4,0],[4,3]])test(`SGR hover and click target choice ${index} of ${count}`,async t=>{
+ const io=session(t,{rows:24,env:{TERM:'xterm'}}),rows=choices(count);
+ const choice=createTuiInterface(io.session).menu('Menu',rows,{
+  selected:1,
+  renderBody:()=>({rows,compactFooter:true,rowActions:rows.map((_,index)=>index)}),
+ });
+ const row=index+2,before=io.text();
+ io.send('\x1b[<0;3;1M');
+ await new Promise(resolve=>setImmediate(resolve));
+ io.send(`\x1b[<35;3;${row}M`);
+ await new Promise(resolve=>setImmediate(resolve));
+ const hovered=io.text().slice(before.length);
+ io.send(`\x1b[<0;3;${row}M`);
+ await new Promise(resolve=>setImmediate(resolve));
+ io.send('\r');
+ assert.equal(await choice,index);
+ assert.ok(hovered.includes(`\x1b[0;100m  ${rows[index]}`),JSON.stringify(hovered));
 });

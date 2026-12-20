@@ -90,6 +90,7 @@ const cliEnvironments = byDisplayOrder().flatMap(({executionEnvironments}) => ex
   .filter(environment => environment.endsWith('-cli')).join(' or ');
 
 export const RELEASE_CONDITIONS: Readonly<Record<string,string>> = Object.freeze({
+  follow_up_task_tester: 'This task corrects final findings and takes no mode: task Tester. Recheck final-test findings with a fresh mode: final Tester with finalScope recheck, and final-review findings with the final Reviewer.',
   activation_unverified: 'Verify the active configuration, all prepared markers, installed bytes, host limits and the shared lock, and inspect the lease records in <anchor home>/arc-role-dispatch for unreadable or corrupted files.',
   resume_unverified: 'Update ARC after verifying platform session resume against the recorded session UUID.',
   capability_not_verified: 'Update ARC to a release that verifies this platform capability.',
@@ -108,6 +109,7 @@ export const RELEASE_CONDITIONS: Readonly<Record<string,string>> = Object.freeze
   legacy_role_arc_qa: 'Use arc_tester when preparing a new dispatch.',
   duplicate_dispatch: 'Use a new requestId, or finish the existing dispatch for the same workflow, task and role.',
   prior_native_lease_unobserved: 'An earlier native dispatch of this workflow was reserved but its start was never recorded. For each listed dispatch, record observe started with nativeAgentId and then completed or failed, or record cancelled if it never ran, then prepare again.',
+  ui_evidence_required: 'Return the UI evidence block required for the declared UI surfaces. If the session can be resumed, resume the same dispatch and ask only for a final report with the complete block; otherwise prepare a new dispatch, or leave this dispatch failed.',
   invalid_request: 'Provide a valid request with exactly the documented keys.',
   plan_documents_uncommitted: 'Commit the approved planning documents so HEAD contains each of them with no staged change, keep the working-tree content equal to HEAD or to the declared pendingSha256, then prepare again.',
   plan_documents_unverified: 'Declare the approved SHA-256 of the committed approved version of each document, obtain a revised approval when the committed content changed beyond progress records, or resolve the Git read failure, then prepare again.',

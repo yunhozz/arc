@@ -19,6 +19,10 @@ import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent,
 import {getPlatform, routingProfileFile} from './platform-registry.mjs';
 import {buildToolContext, collectEvidence, createScratch, hasRetainedCleanup, prepareToolchainScratch, removeScratch, toolAccessPreflight, toolAccessReasons, TOOL_ACCESS_ADAPTERS} from './tool-access.mjs';
 import {hostDirFor, startHostService, writeServicesFile} from './host-service.mjs';
+import {isUiRole, parseUiEvidenceBlock, uiEvidenceProblems, uiSurfacesOf} from './ui-evidence.mjs';
+import {copyUiSkills, loadUiSkills, removeLeftoverUiSkills, removeUiSkills} from './ui-skills.mjs';
+import type {UiProblem} from './ui-evidence.mjs';
+import type {UiSkillsCopy} from './ui-skills.mjs';
 import type {FileHandle} from 'node:fs/promises';
 import type {ChildProcessByStdio} from 'node:child_process';
 import type {Readable, Writable} from 'node:stream';
@@ -537,6 +541,27 @@ export async function startSupervisor({codexHome, dispatchId, cwd, userHome, env
   return {pid: child.pid!, startTime};
 }
 
+async function resultUiEvidence(resultPath: string): Promise<ReturnType<typeof parseUiEvidenceBlock>> {
+  try {
+    const file = await fsp.open(resultPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile()) throw Error('Invalid result file');
+      // Keep the preceding byte so the parser can distinguish a partial first line.
+      const bytes = Buffer.alloc(Math.min(stat.size, 65537));
+      let length = 0;
+      while (length < bytes.length) {
+        const {bytesRead} = await file.read(bytes, length, bytes.length - length, stat.size - bytes.length + length);
+        if (bytesRead === 0) break;
+        length += bytesRead;
+      }
+      return parseUiEvidenceBlock(bytes.subarray(0, length));
+    } finally { await file.close(); }
+  } catch {
+    return parseUiEvidenceBlock(Buffer.alloc(0));
+  }
+}
+
 export async function runSupervisor(options:SupervisorOptions) {
   const {codexHome, dispatchId, cwd, userHome, env = process.env, policy = DEFAULT_POLICY} = options;
   const heartbeatMs = options.heartbeatMs ?? policy.heartbeatMs, graceMs = options.graceMs ?? policy.cancelGraceMs;
@@ -616,17 +641,35 @@ export async function runSupervisor(options:SupervisorOptions) {
       return {toolAccess: {conditions, scratch: {path: scratch, removed: collected && removed}, evidence, ...servicesRecord}};
     })();
   };
-  const writeRecord = async (body:Dict) => {
+  const uiSurfaces = uiSurfacesOf(lease), uiRole: unknown = lease.role;
+  let uiCopy: UiSkillsCopy | undefined;
+  let uiCopyFailure: {copied: string[]; removed: boolean} | undefined;
+  let uiRemoval: Promise<boolean> | undefined;
+  const writeRecord = async (body:Dict, childUnobserved = false) => {
     const toolAccessRecord = await finishToolAccess();
+    if (uiCopy && !childUnobserved) await (uiRemoval ??= removeUiSkills(uiCopy));
+    let removed = false;
+    if (uiSurfaces && !childUnobserved) {
+      try { await fsp.lstat(path.join(artifactDir, 'ui-skills')); }
+      catch (error) { removed = (error as NodeJS.ErrnoException).code === 'ENOENT'; }
+    }
+    const uiSkills = uiSurfaces ? {uiSkills: {surfaces: uiSurfaces, copied: uiCopy?.copied ?? uiCopyFailure?.copied ?? [], removed}} : {};
     const file = path.join(artifactDir, 'record.json');
-    await fsp.writeFile(file, JSON.stringify({version: 1, dispatchId, role: lease.role, startedAt, endedAt: new Date().toISOString(), ...body, ...toolAccessRecord}, null, 2) + '\n', {mode: 0o600});
+    await fsp.writeFile(file, JSON.stringify({version: 1, dispatchId, role: lease.role, startedAt, endedAt: new Date().toISOString(), ...body, ...toolAccessRecord, ...uiSkills}, null, 2) + '\n', {mode: 0o600});
     await fsp.chmod(file, 0o600);
   };
-  const commit = async (state:string, codes:string[], claims:Dict|null|undefined, extra:{sessionId?:string;resultPath?:string|null} = {}) => {
+  const commit = async (state:string, codes:string[], claims:Dict|null|undefined, extra:{sessionId?:string;resultPath?:string|null;uiEvidence?:unknown;uiProblems?:UiProblem[]} = {}) => {
     await locked(async () => {
       const current = await readLease(codexHome, dispatchId, {runtimePlatforms});
       if (!current || TERMINAL_STATES.includes(current.state)) return;
-      await writeLease(codexHome, {...current, state, claims: claims ?? current.claims, reasons: [...new Set(codes)].map(reason), sessionId: extra.sessionId ?? current.sessionId, resultPath: extra.resultPath ?? null}, {runtimePlatforms});
+      const reasons = [...new Set(codes)].map(code => {
+        const base = reason(code);
+        if (code !== 'ui_evidence_required' || !extra.uiProblems?.length) return base;
+        const details = extra.uiProblems.slice(0, 8).map(({field, problem}) => `${field} ${problem}`).join('; ');
+        return {...base, releaseCondition: `${base.releaseCondition} Problems: ${details}`};
+      });
+      const ui = uiSurfaces && state === 'completed' ? {ui: {surfaces: uiSurfaces, evidence: extra.uiEvidence}} : {};
+      await writeLease(codexHome, {...current, state, claims: claims ?? current.claims, reasons, sessionId: extra.sessionId ?? current.sessionId, resultPath: extra.resultPath ?? null, ...ui}, {runtimePlatforms});
     });
   };
   let createdGrokProfile:ReturnType<typeof createGrokSandboxProfile>|undefined, grokSandboxProfile:Dict|undefined, spawnAtMs:number|undefined, profileViolation = false;
@@ -781,6 +824,19 @@ export async function runSupervisor(options:SupervisorOptions) {
           }
           await writeServicesFile(scratch, hostServices as Parameters<typeof writeServicesFile>[1]);
         } catch { return await earlyFailure('execution_failed'); }
+      }
+    }
+    if (uiSurfaces && isUiRole(uiRole)) {
+      try {
+        for (let segment = 0; segment < lease.segment; segment++) {
+          await removeLeftoverUiSkills(segmentDirectory(target, lease.workflowId, dispatchId, segment));
+        }
+        const loaded = await loadUiSkills({hostHome: homes[lease.hostPlatform], userHome, role: uiRole, surfaces: uiSurfaces});
+        if (!loaded) throw Error('Missing UI materials');
+        uiCopy = await copyUiSkills({loaded, segmentDirectory: artifactDir});
+      } catch (error) {
+        uiCopyFailure = (error as {uiCopyFailure?: typeof uiCopyFailure}).uiCopyFailure;
+        return await failWithProfileCleanup('execution_failed');
       }
     }
     const extra = invocation.grokSandbox ? [
@@ -966,7 +1022,7 @@ export async function runSupervisor(options:SupervisorOptions) {
     if (exit.unobserved) {
       // The child was signalled but its exit was never observed: the slot stays occupied.
       const claims = {...lease.claims, terminal: {level: 'unverified', source: 'none'}};
-      await writeRecord({state: 'unknown', reasons: [...(terminating === 'timeout' ? ['timeout'] : []), 'terminal_state_unverified'], terminatedBy: terminating, eventsTruncated, ignoredLines: parser.ignored, lineOverflow: parser.overflow, ...retainGrokProfile(), ...escapes}).catch(() => {});
+      await writeRecord({state: 'unknown', reasons: [...(terminating === 'timeout' ? ['timeout'] : []), 'terminal_state_unverified'], terminatedBy: terminating, eventsTruncated, ignoredLines: parser.ignored, lineOverflow: parser.overflow, ...retainGrokProfile(), ...escapes}, true).catch(() => {});
       await locked(async () => {
         const current = await readLease(codexHome, dispatchId, {runtimePlatforms});
         if (current && !TERMINAL_STATES.includes(current.state)) await writeLease(codexHome, {...current, state: 'unknown', claims, reasons: [...(terminating === 'timeout' ? ['timeout'] : []), 'terminal_state_unverified'].map(reason)}, {runtimePlatforms});
@@ -1040,10 +1096,22 @@ export async function runSupervisor(options:SupervisorOptions) {
     }
     if (exit.spawnError && !codes.length) { codes.push('execution_failed'); finalState = 'failed'; }
     if ((finalState === 'completed' || finalState === 'cancelled') && codes.includes('permission_scope_mismatch')) finalState = 'failed';
+    let uiEvidence: unknown;
+    let uiProblems: UiProblem[] | undefined;
+    if (finalState === 'completed' && uiSurfaces && isUiRole(uiRole)) {
+      const parsed = await resultUiEvidence(resultPath!);
+      uiProblems = parsed.problems.length ? parsed.problems : uiEvidenceProblems({role: uiRole, surfaces: uiSurfaces, evidence: parsed.evidence});
+      if (uiProblems.length) {
+        finalState = 'failed';
+        codes.push('ui_evidence_required');
+      } else {
+        uiEvidence = parsed.evidence;
+      }
+    }
     const controlFiles = violations.controlChanged.length ? {controlFiles: {changed: violations.controlChanged}} : {};
     const tolerated = toleratedRecord(violations);
-    await writeRecord({state: finalState, reasons: [...new Set(codes)], exit: {code: exit.code, signal: exit.signal}, terminatedBy: terminating, eventsTruncated, ignoredLines: parser.ignored, lineOverflow: parser.overflow, violations: {changedPaths: violations.changedPaths, headChanged: violations.headChanged, refsChanged: violations.refsChanged}, ...controlFiles, ...(tolerated ? {tolerated} : {}), ...(orphanGroupReaped ? {orphanGroupReaped: true} : {}), argsDigest: invocation.argsDigest, resultPath, ...grokProfileRecord(), ...(platform === 'gemini' ? {unverifiedContracts: {delegation: GEMINI_CONTRACT.delegation}} : platform === 'grok' ? {unverifiedContracts: {delegation: GROK_CONTRACT.delegation}} : {}), ...escapes});
-    await commit(finalState, codes, claims, {sessionId, resultPath});
+    await writeRecord({state: finalState, reasons: [...new Set(codes)], exit: {code: exit.code, signal: exit.signal}, terminatedBy: terminating, eventsTruncated, ignoredLines: parser.ignored, lineOverflow: parser.overflow, violations: {changedPaths: violations.changedPaths, headChanged: violations.headChanged, refsChanged: violations.refsChanged}, ...controlFiles, ...(tolerated ? {tolerated} : {}), ...(orphanGroupReaped ? {orphanGroupReaped: true} : {}), argsDigest: invocation.argsDigest, resultPath, ...grokProfileRecord(), ...(platform === 'gemini' ? {unverifiedContracts: {delegation: GEMINI_CONTRACT.delegation}} : platform === 'grok' ? {unverifiedContracts: {delegation: GROK_CONTRACT.delegation}} : {}), ...escapes, ...(uiProblems ? {uiEvidence: {valid: uiProblems.length === 0, problems: uiProblems}} : {})});
+    await commit(finalState, codes, claims, {sessionId, resultPath, uiEvidence, uiProblems});
   } catch {
     // Unexpected failure after the child started: stop it, then record a failed state if the child is gone.
     const spawnedPid = child?.pid ?? null;
@@ -1057,7 +1125,7 @@ export async function runSupervisor(options:SupervisorOptions) {
     if (stopped) await failWithProfileCleanup('execution_failed', spawnedPid, details).catch(() => {});
     else {
       const codes = ['execution_failed', 'terminal_state_unverified'];
-      await writeRecord({state: 'unknown', reasons: codes, spawned: true, childPid: spawnedPid, ...retainGrokProfile(), ...details}).catch(() => {});
+      await writeRecord({state: 'unknown', reasons: codes, spawned: true, childPid: spawnedPid, ...retainGrokProfile(), ...details}, true).catch(() => {});
       await locked(async () => {
       const current = await readLease(codexHome, dispatchId, {runtimePlatforms});
       if (current && !TERMINAL_STATES.includes(current.state)) await writeLease(codexHome, {...current, state: 'unknown', reasons: codes.map(reason)}, {runtimePlatforms});

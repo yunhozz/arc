@@ -158,8 +158,28 @@ test('uninstall allowed with install capability off when traces exist', async t 
   const off = {...context, ...grokOffRegistries()};
   const status = (await collectStatus(off)).find(item => item.platform === 'grok');
   assert.equal(status.state, 'installed');
-  const screens = [], events = [{name: 'down'}, {name: 'down'}, {name: 'down'}, {name: 'enter'}, {name: 'eof'}];
-  const session = {viewport: () => ({columns: 120, rows: 40}), render: screen => {screens.push(screen); return {selectionEnabled: true};}, discardInput() {}, setBusy() {}, dispose() {}, async nextEvent() {return events.shift() ?? {name: 'eof'};}};
+  const screens = [];
+  let openingUninstall = true;
+  const visited = new Set();
+  const session = {
+    viewport: () => ({columns: 120, rows: 40}),
+    render(screen) {screens.push(screen); return {selectionEnabled: true};},
+    async nextEvent() {
+      if (!openingUninstall) return {name: 'eof'};
+      const screen = screens.at(-1);
+      if (screen?.title !== 'ARC' || !screen.rows.includes('Uninstall')) {
+        throw new Error('Expected the ARC home menu to contain Uninstall');
+      }
+      if (screen.rows[screen.selected] === 'Uninstall') {
+        openingUninstall = false;
+        return {name: 'enter'};
+      }
+      if (visited.has(screen.selected)) throw new Error('Could not select Uninstall in the ARC home menu');
+      visited.add(screen.selected);
+      return {name: 'down'};
+    },
+    discardInput() {}, setBusy() {}, dispose() {},
+  };
   await runTui({session, output: {write() {}}, context: off});
   assert.ok(screens.some(screen => screen.title === 'Uninstall' && screen.rows.includes('Grok')));
   assert.ok(screens.filter(screen => screen.title === 'Uninstall').every(screen => !screen.rows.includes('Grok  (not installed)')));

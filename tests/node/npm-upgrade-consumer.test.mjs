@@ -5,9 +5,15 @@ const source=fs.realpathSync('.');
 function program(options,discover=false,handshake=false){return `import fs from 'node:fs';import path from 'node:path';import {pathToFileURL} from 'node:url';const root=${discover?"path.dirname(path.dirname(fs.realpathSync(process.env.PATH.split(path.delimiter).map(p=>path.join(p,'arc')).find(p=>fs.existsSync(p)))))":"process.argv[1]"};const api=await import(pathToFileURL(root+'/lib/management/operations.mjs'));const ctx=await api.createManagementContext({packageRoot:root});const prepared=await api.prepareOperation(ctx,${JSON.stringify(options)});${handshake?"process.send('prepared');await new Promise(resolve=>process.once('message',resolve));":''}const result=await api.executeOperation(ctx,prepared);for(const text of result.messages??[])process.stdout.write(text);if(result.stdout)process.stdout.write(result.stdout);if(result.stderr)process.stderr.write(result.stderr);for(const item of result.results??[])console.log(item.platform+': '+item.status);if(result.error)console.error(result.error.message);process.exitCode=result.code;`;}
 function run(s,options,onPrepared){return new Promise(resolve=>{const child=spawn(process.execPath,['--input-type=module','-e',program(options,false,Boolean(onPrepared)),s.prefix+'/lib/node_modules/@yunhozz/arc'],{cwd:s.cwd,env:s.env,stdio:['ignore','pipe','pipe',...(onPrepared?['ipc']:[])]});if(onPrepared)child.once('message',()=>{onPrepared();child.send('continue');});let stdout='',stderr='';child.stdout.on('data',bytes=>stdout+=bytes);child.stderr.on('data',bytes=>stderr+=bytes);const timer=setTimeout(()=>child.kill('SIGKILL'),120000);child.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,stdout,stderr});});});}
 test('generated global upgrade preserves settings, reports partial failure, retries newer version and npx applies displayed latest version',async t=>{
+ const {optionalDependencies}=JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
+ const optional=Object.keys(optionalDependencies??{});
  const s=await createNpmSandbox(t),a=await s.packReleaseFixture(source,{version:'0.1.5'}),extraFiles={};for(const platform of ['codex','claude'])extraFiles[platform+'/skill/SKILL.md']=fs.readFileSync(platform+'/skill/SKILL.md','utf8')+'\n<!-- upgrade fixture B -->\n';
  const b=await s.packReleaseFixture(source,{version:'0.1.6',extraFiles}),c=await s.packReleaseFixture(source,{version:'0.1.7',extraFiles});s.addPackage(a);s.addPackage(b);s.addPackage(c);s.setLatest('0.1.5');
  let result=await s.runNpm(['i','-g','@yunhozz/arc@0.1.5','--ignore-scripts']);assert.equal(result.code,0,result.stderr);
+ for(const name of optional){
+  assert.equal(fs.existsSync(path.join(s.prefix,'lib/node_modules/@yunhozz/arc/node_modules',name)),false);
+  assert.equal(fs.existsSync(path.join(s.prefix,'lib/node_modules',name)),false);
+ }
  for(const options of [{kind:'install',target:'codex',language:'ko',maxTotalSubagents:31,maxConcurrentSubagents:3},{kind:'install',target:'claude',language:'en',maxTotalSubagents:27,maxConcurrentSubagents:2}]){result=await run(s,options);assert.equal(result.code,0,result.stdout+result.stderr);}
  const settings=new Map(),native=new Map(),preservedSettings=new Map();for(const platform of ['codex','claude']){const home=s.home+'/.'+platform,filename=home+'/skills/arc/models.toml',models=loadModelConfig(fs.readFileSync(filename),platform);models.roles.arc_implementer.model=platform==='codex'?'gpt-6.2-astra':'sonnet';fs.writeFileSync(filename,serializeModelConfig(models));settings.set(platform,models);const policyPath=home+'/skills/arc/limits.toml',concurrent=platform==='codex'?3:2,total=platform==='codex'?31:27,policy=fs.readFileSync(policyPath,'utf8');assert.match(policy,/^version = 2$/m);assert.doesNotMatch(policy,/max_total_subagents/);assert.match(policy,new RegExp('^max_concurrent_subagents = '+concurrent+'$','m'));
  fs.writeFileSync(policyPath,'version = 1\nmax_total_subagents = '+total+'\nmax_concurrent_subagents = '+concurrent+'\n');
@@ -28,5 +34,8 @@ test('generated global upgrade preserves settings, reports partial failure, retr
  for(const[filename,bytes]of [...native,...preservedSettings])assert.deepEqual(fs.readFileSync(filename),bytes);
  assert.equal(fs.existsSync(s.home+'/.zshrc'),false);
  const completion=spawnSync(process.execPath,[s.prefix+'/lib/node_modules/@yunhozz/arc/bin/arc.mjs','completion','zsh'],{cwd:s.cwd,env:s.env,encoding:'utf8'});assert.equal(completion.status,2);assert.match(completion.stderr,/Unsupported arguments/);
- assert.ok(s.registryAudit.every(item=>item.path.startsWith('/@yunhozz')||item.path.startsWith('/tarballs/')));
+ assert.ok(s.registryAudit.every(({path:url})=>{
+  const pathname=decodeURIComponent(url.split('?')[0]);
+  return pathname.startsWith('/@yunhozz') || pathname.startsWith('/tarballs/') || optional.some(name=>pathname==='/'+name);
+ }));
 });

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 const api=await import('../../lib/runtime/git-evidence.mjs').catch(()=>({}));
 const query=await import('../../lib/runtime/git-query.mjs').catch(()=>({}));
 const policy=JSON.parse(fs.readFileSync(new URL('../../lib/policy/role-policy.json',import.meta.url))).git;
@@ -66,9 +66,9 @@ function runner(overrides={}){
    '["rev-parse","HEAD"]':sha('a')+'\n',
    '["symbolic-ref","--quiet","--short","HEAD"]':'work\n',
    '["ls-files","--stage","-z"]':`100644 ${sha('1')} 0\tplan.md\0`+`100644 ${sha('2')} 0\tspec.md\0`,
-   '["diff","--cached","--name-only","-z","--"]':'spec.md\0plan.md\0',
+   '["diff","--cached","--no-renames","--name-only","-z","--"]':'spec.md\0plan.md\0',
    '["diff","--cached","--binary","--no-ext-diff","--no-textconv","--"]':'observed staged diff',
-   '["diff","--name-only","-z","--no-ext-diff","--no-textconv","--"]':'',
+   '["diff","--no-renames","--name-only","-z","--no-ext-diff","--no-textconv","--"]':'',
    '["ls-files","--others","--exclude-standard","-z"]':'',
    [`["merge-base","--is-ancestor","${sha('b')}","${sha('a')}"]`]:'',
    [`["ls-tree","-r","-z","${sha('b')}","--","spec.md","plan.md"]`]:`100644 blob ${sha('2')}\tspec.md\0`+`100644 blob ${sha('1')}\tplan.md\0`,
@@ -145,9 +145,9 @@ test('default transport fixes GIT_NO_REPLACE_OBJECTS even after an inherited ove
   '["rev-parse","HEAD"]':sha('a')+'\n',
   '["symbolic-ref","--quiet","--short","HEAD"]':'work\n',
   '["ls-files","--stage","-z"]':'',
-  '["diff","--cached","--name-only","-z","--"]':'',
+  '["diff","--cached","--no-renames","--name-only","-z","--"]':'',
   '["diff","--cached","--binary","--no-ext-diff","--no-textconv","--"]':'',
-  '["diff","--name-only","-z","--no-ext-diff","--no-textconv","--"]':'',
+  '["diff","--no-renames","--name-only","-z","--no-ext-diff","--no-textconv","--"]':'',
   '["ls-files","--others","--exclude-standard","-z"]':'',
  };
  const source=`#!/usr/bin/env node
@@ -202,6 +202,39 @@ function planRepo(t){
  };
  return {worktree,file,git,write,commit,observe};
 }
+
+test('staged rename paths match the verified commit result',async t=>{
+ const tempRoot=await fs.promises.mkdtemp(path.join(os.tmpdir(),'arc-git-rename-'));
+ t.after(()=>fs.promises.rm(tempRoot,{recursive:true,force:true}));
+ const root=await fs.promises.realpath(tempRoot);
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')&&key!=='ARC_BRIDGE_CHILD'));
+ Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_AUTHOR_NAME:'ARC fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'ARC fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'});
+ const gitRunner=({args,cwd})=>spawnSync('git',args,{cwd,env,encoding:'utf8'});
+ const git=(...args)=>{
+  const result=gitRunner({args,cwd:root});
+  assert.equal(result.status,0,result.error?.message??result.stderr);
+  return result.stdout.trim();
+ };
+ git('init','--initial-branch=fixture');
+ git('config','core.hooksPath',path.join(root,'no-hooks'));
+ git('config','commit.gpgsign','false');
+ git('config','diff.renames','true');
+ await fs.promises.writeFile(path.join(root,'old.mjs'),'export const value=1;\n');
+ git('add','--','old.mjs');
+ git('commit','-m','base');
+ const target={realpath:root,gitCommonDir:git('rev-parse','--path-format=absolute','--git-common-dir'),head:git('rev-parse','HEAD'),branch:'fixture'};
+
+ git('mv','--','old.mjs','new.mjs');
+ const staged=await api.readGitEvidence({target,gitRunner});
+ assert.deepEqual([...staged.stagedPaths].sort(),['new.mjs','old.mjs']);
+ const expected={parent:target.head,tree:staged.indexTree,paths:staged.stagedPaths};
+
+ git('commit','-m','rename');
+ const commit=git('rev-parse','HEAD');
+ const committed=await api.readCooperativeCommitGitEvidence({target:{...target,head:commit},commit,gitRunner});
+ const result={...committed.commit,target:committed.target,remainingPaths:[...committed.stagedPaths,...committed.workingPaths,...committed.untrackedPaths]};
+ assert.equal(api.validateGitCommitResult({target,expected,result,scope:[root]}),null);
+});
 
 test('plan evidence: not committed',realGit,async t=>{
  const repo=planRepo(t);
@@ -570,7 +603,7 @@ test('rev-list returning 257 commits is approved_not_found',async()=>{
  const result=await observePlanReads([
   ...startReads,
   [['ls-tree','-z','HEAD','--',file],`100644 blob ${sha('b')}\t${file}\0`],
-  [['diff','--cached','--name-only','-z','--',file],''],
+  [['diff','--cached','--no-renames','--name-only','-z','--',file],''],
   [['show',`HEAD:${file}`],'- [x] T2\n'],
   [['rev-list','--max-count=257','HEAD','--',file],history],
   ...startReads,

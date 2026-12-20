@@ -10,6 +10,8 @@ import {pathsOverlap} from './role-observe.mjs';
 import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields, isFinalTesterLease, finalTesterResumeHolds} from './role-routing.mjs';
 import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
+import {isUiRole, uiSurfacesOf, uiEvidenceProblems} from './ui-evidence.mjs';
+import {composeBridgeBrief, loadUiSkills} from './ui-skills.mjs';
 import type {RoutingContext,InvalidField,RoutingError} from './role-routing.mjs';
 import type {Lease} from './role-dispatch-store.mjs';
 import type {WorktreeTarget} from './role-observe.mjs';
@@ -45,7 +47,8 @@ function fromLease(lease:Lease,decision:string=['failed','unknown'].includes(lea
  const role=displayRoleOf(lease);
  const legacy=lease.role!==role;
  const name=legacy&&/^arc[_-]routing[_-]/.test(lease.role)?lease.role:profileName(platform,legacy?'arc_qa':role,{runtimePlatforms});
- return {decision,routeStatus:lease.state,supportStatus:supportOf(lease),dispatchId:lease.dispatchId,route:lease.route,profileName:name,executionEnvironment:lease.executionEnvironment,hostPlatform:lease.hostPlatform,role,requested:{platform,model:lease.claims?.model?.requested??null,effort:lease.claims?.effort?.requested??null},authentication:null,cliVersion:null,claims:lease.claims,reasons:lease.reasons,resultPath:lease.resultPath};
+ return {decision,routeStatus:lease.state,supportStatus:supportOf(lease),dispatchId:lease.dispatchId,route:lease.route,profileName:name,executionEnvironment:lease.executionEnvironment,hostPlatform:lease.hostPlatform,role,requested:{platform,model:lease.claims?.model?.requested??null,effort:lease.claims?.effort?.requested??null},authentication:null,cliVersion:null,claims:lease.claims,reasons:lease.reasons,resultPath:lease.resultPath,
+  ...(lease.version===5&&lease.ui?{ui:{surfaces:lease.ui.surfaces,evidenceRecorded:lease.ui.evidence!==null}}:{})};
 }
 const residualOf=(error:unknown)=>Array.isArray((error as BridgeError|null)?.residualPaths)?(error as BridgeError).residualPaths:undefined;
 const hold=(context:RoutingContext,dispatchId:unknown,code:string,error?:unknown)=>{const result:Dict=blank(context,dispatchId,'hold',code);const residual=residualOf(error);if(residual)result.residualPaths=residual;return result;};
@@ -92,6 +95,24 @@ async function finalTesterHolds({anchorHome,leases,lease,repository}:{anchorHome
  return finalTesterResumeHolds({leases:workflowLeases,workflowId,lease});
 }
 
+async function bridgeUiBrief({lease, context, hostHome, brief, directory, mode, policy}: {
+ lease:Lease;context:RoutingContext;hostHome:string;brief:string;directory:string;mode:'first'|'resume';policy:RoutingPolicy;
+}){
+ const surfaces=uiSurfacesOf(lease),role:unknown=lease.role;
+ if(!surfaces||!isUiRole(role))return {text:brief};
+ let text;
+ try{
+  const loaded=await loadUiSkills({hostHome,userHome:context.userHome!,role,surfaces});
+  if(!loaded)throw Error('Missing UI materials');
+  text=await composeBridgeBrief({brief,loaded,role,surfaces,segmentDirectory:directory,mode});
+ }catch{return {rejection:blank(context,lease.dispatchId,'hold','activation_unverified')};}
+ if(Buffer.byteLength(text)>policy.briefMaxBytes)return {rejection:{
+  ...blank(context,lease.dispatchId,'deny','invalid_request'),
+  invalidFields:[{field:'brief',problem:'out_of_range',expected:'at most 262144 bytes including ARC UI skill text'}],
+ }};
+ return {text};
+}
+
 /** Starts the detached supervisor for a reserved bridge lease; the supervisor, not this function, spawns the child. */
 export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,observeToolContext}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.')||typeof brief!=='string'){return blank(context,dispatchId,'deny','invalid_request');}
@@ -126,9 +147,11 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    }
    if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const directory=artifactDirectory(target,lease.workflowId,dispatchId),resultPath=path.join(directory,'result.md');
+   const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'first',policy});
+   if(composed.rejection){result=composed.rejection;return;}
    let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(directory,0o700);
-   await fsp.writeFile(path.join(directory,'brief.md'),brief,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
+   await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
    if(Object.hasOwn(HOST_SANDBOX_GATES,lease.hostPlatform)){
     const probe=await probeHomeWritable(homes[platform]);
     if(!probe.ok){result=hold(context,dispatchId,probe.code!,probe);return;}
@@ -154,6 +177,11 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
 }
 
 const TEXT=/^[^\p{Cc}]{1,256}$/u;
+const PLACEHOLDER_AGENT_IDS=new Set(['pending','unknown','tbd','todo','placeholder','none','null','undefined','na','n/a']);
+const placeholderAgentId=(value:string)=>{
+ const id=value.trim().toLowerCase();
+ return PLACEHOLDER_AGENT_IDS.has(id)||/^[-?.]+$/.test(id)||id.startsWith('<')&&id.endsWith('>');
+};
 async function recoverLostHostServices(anchorHome:string,cwd:string,lease:Lease,graceMs:number){
  if(!lease.toolAccess?.services.length)return {};
  let hostServiceRecovery='warning';
@@ -186,7 +214,7 @@ async function markLostIfDue(anchorHome:string,lease:Lease,{cwd,now,lostMs,polic
  }
  return {lease:next,...(lost?await recoverLostHostServices(anchorHome,cwd,next!,policy.cancelGraceMs):{})};
 }
-export function observationProblems({context,dispatchId,waitMs,event,nativeAgentId,lease,denied=false,policy=DEFAULT_POLICY}:{context:RoutingContext;dispatchId:string;waitMs?:number;event?:string;nativeAgentId?:string;lease?:Lease|null;denied?:boolean;policy?:RoutingPolicy}){
+export function observationProblems({context,dispatchId,waitMs,event,nativeAgentId,uiEvidence,lease,denied=false,policy=DEFAULT_POLICY}:{context:RoutingContext;dispatchId:string;waitMs?:number;event?:string;nativeAgentId?:string;uiEvidence?:unknown;lease?:Lease|null;denied?:boolean;policy?:RoutingPolicy}){
  const problems:InvalidField[]=[];
  const add=(field:string,problem:string,expected:string)=>problems.push({field,problem,expected});
  if(lease===undefined){
@@ -203,6 +231,7 @@ export function observationProblems({context,dispatchId,waitMs,event,nativeAgent
   }
   if(event!==undefined&&(typeof event!=='string'||!Object.hasOwn(NATIVE_EVENTS,event)))add('event','invalid_value','started, completed, failed, cancelled');
   if(nativeAgentId!==undefined&&(typeof nativeAgentId!=='string'||!TEXT.test(nativeAgentId)))add('nativeAgentId','invalid_value','1 to 256 characters without control characters');
+  else if(event==='started'&&nativeAgentId!==undefined&&placeholderAgentId(nativeAgentId))add('nativeAgentId','invalid_value','the agent ID returned by the spawn, not a placeholder; record started after the spawn returns it');
   if(!denied&&!problems.length)return problems;
  }else if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform){
   add('dispatchId','not_matched','dispatch of this workflow and host');
@@ -220,24 +249,38 @@ export function observationProblems({context,dispatchId,waitMs,event,nativeAgent
  }
  if(event==='started'&&nativeAgentId===undefined)add('nativeAgentId','missing','required with event started');
  if(event!==undefined&&event!=='started'&&nativeAgentId!==undefined)add('nativeAgentId','not_allowed','only with event started');
+ if(lease){
+  const surfaces=uiSurfacesOf(lease);
+  if(uiEvidence!=null){
+   if(lease.route!=='native')add('uiEvidence','not_allowed','native dispatches only');
+   else if(!surfaces)add('uiEvidence','not_allowed','UI dispatches only');
+   else if(event!=='completed')add('uiEvidence','not_allowed','only with event completed');
+   else if(!problems.length&&isUiRole(lease.role))problems.push(...uiEvidenceProblems({role:lease.role,surfaces,evidence:uiEvidence}));
+  }else if(lease.route==='native'&&surfaces&&event==='completed'&&!problems.length){
+   add('uiEvidence','missing','required with event completed for a UI dispatch');
+  }
+ }
  return problems;
 }
 
-async function recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgentId,now,policy,runtimePlatforms}:{context:RoutingContext;anchorHome:string;dispatchId:string;event:string;nativeAgentId?:string;now:number;policy:RoutingPolicy;runtimePlatforms:PlatformRegistry}){
+async function recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgentId,uiEvidence,now,policy,runtimePlatforms}:{context:RoutingContext;anchorHome:string;dispatchId:string;event:string;nativeAgentId?:string;uiEvidence?:unknown;now:number;policy:RoutingPolicy;runtimePlatforms:PlatformRegistry}){
  const view=(lease:Lease,decision?:string)=>fromLease(lease,decision,runtimePlatforms);
  let result!:Dict;
  try{
   await withRoutingLock(anchorHome,async()=>{
    const lease=await readLease(anchorHome,dispatchId,{runtimePlatforms});
    const rule=NATIVE_EVENTS[event];
-   if(!lease||lease.route!=='native'||lease.workflowId!==context.workflowId||!rule[0].includes(lease.state)||(event==='started')!==(nativeAgentId!==undefined)){
-    result={...blank(context,dispatchId,'deny','invalid_request'),...compactInvalidFields(observationProblems({context,dispatchId,event,nativeAgentId,lease,policy}))};
+   const problems=observationProblems({context,dispatchId,event,nativeAgentId,uiEvidence,lease,policy});
+   if(!lease||problems.length){
+    result={...blank(context,dispatchId,'deny','invalid_request'),...compactInvalidFields(problems)};
     return;
    }
    const attested={level:'operator-attested',source:'orchestrator'};
    const claims={...lease.claims,...(event==='started'?{identity:{...attested,observed:nativeAgentId}}:{terminal:{...attested,observed:event}})};
    const stop=event==='started'?null:await stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs});
-   const next=await writeLease(anchorHome,{...lease,state:rule[1],claims,nativeAgentId:nativeAgentId??lease.nativeAgentId,reasons:event==='failed'?[reason('execution_failed')]:[]},{now,runtimePlatforms});
+   const next=await writeLease(anchorHome,{...lease,state:rule[1],claims,nativeAgentId:nativeAgentId??lease.nativeAgentId,
+    reasons:event==='failed'?[reason('execution_failed')]:[],
+    ...(event==='completed'&&uiEvidence!=null?{ui:{...lease.ui,evidence:uiEvidence}}:{})},{now,runtimePlatforms});
    result=stop?{...view(next),toolAccess:stop}:view(next);
   },{retryMs:policy.lockRetryMs});
  }catch(error){return hold(context,dispatchId,classifyLock(error),error);}
@@ -245,12 +288,13 @@ async function recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgen
 }
 
 /** bridge: waits up to waitMs for a terminal or unknown state and marks a lost supervisor unknown. native: records operator events. */
-export async function recordRoleObservation({context,dispatchId,waitMs,event,nativeAgentId,now,lostMs,pollMs=500,policy=DEFAULT_POLICY}:{context:RoutingContext;dispatchId:string;waitMs?:number;event?:string;nativeAgentId?:string;now?:number;lostMs?:number;pollMs?:number;policy?:RoutingPolicy}={} as {context:RoutingContext;dispatchId:string;waitMs?:number;event?:string;nativeAgentId?:string;now?:number;lostMs?:number;pollMs?:number;policy?:RoutingPolicy}){
- const deny=(lease?:Lease|null)=>({...blank(context,dispatchId,'deny','invalid_request'),...compactInvalidFields(observationProblems({context,dispatchId,waitMs,event,nativeAgentId,lease,denied:true,policy}))});
+export async function recordRoleObservation({context,dispatchId,waitMs,event,nativeAgentId,uiEvidence,now,lostMs,pollMs=500,policy=DEFAULT_POLICY}:{context:RoutingContext;dispatchId:string;waitMs?:number;event?:string;nativeAgentId?:string;uiEvidence?:unknown;now?:number;lostMs?:number;pollMs?:number;policy?:RoutingPolicy}={} as {context:RoutingContext;dispatchId:string;waitMs?:number;event?:string;nativeAgentId?:string;uiEvidence?:unknown;now?:number;lostMs?:number;pollMs?:number;policy?:RoutingPolicy}){
+ const deny=(lease?:Lease|null)=>({...blank(context,dispatchId,'deny','invalid_request'),...compactInvalidFields(observationProblems({context,dispatchId,waitMs,event,nativeAgentId,uiEvidence,lease,denied:true,policy}))});
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.'))return deny();
  if(waitMs!==undefined&&(!Number.isInteger(waitMs)||waitMs<0||waitMs>policy.observeMaxWaitMs))return deny();
  if(event!==undefined&&!Object.hasOwn(NATIVE_EVENTS,event))return deny();
  if(nativeAgentId!==undefined&&(typeof nativeAgentId!=='string'||!TEXT.test(nativeAgentId)))return deny();
+ if(event==='started'&&nativeAgentId!==undefined&&placeholderAgentId(nativeAgentId))return deny();
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  const view=(lease:Lease,decision?:string)=>fromLease(lease,decision,runtimePlatforms);
  let anchorHome:string,lease:Lease|null;
@@ -258,9 +302,9 @@ export async function recordRoleObservation({context,dispatchId,waitMs,event,nat
  if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform)return deny(lease);
  if(lease.route==='native'){
   if(waitMs!==undefined||event===undefined)return deny(lease);
-  return recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgentId,now:now??Date.now(),policy,runtimePlatforms});
+  return recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgentId,uiEvidence,now:now??Date.now(),policy,runtimePlatforms});
  }
- if(event!==undefined||nativeAgentId!==undefined)return deny(lease);
+ if(event!==undefined||nativeAgentId!==undefined||uiEvidence!=null)return deny(lease);
  const end=Date.now()+Math.min(waitMs??0,policy.observeWaitCapMs??DEFAULT_POLICY.observeWaitCapMs),lost=lostMs??policy.supervisorLostMs;
  try{
   for(;;){
@@ -338,9 +382,11 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    if(!target){result=blank(context,dispatchId,'hold','activation_unverified');return;}
    if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const segment=lease.segment+1,directory=segmentDirectory(target,lease.workflowId,dispatchId,segment),resultPath=path.join(directory,'result.md');
+   const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'resume',policy});
+   if(composed.rejection){result=composed.rejection;return;}
    let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(path.dirname(directory),0o700);await fsp.chmod(directory,0o700);
-   await fsp.writeFile(path.join(directory,'brief.md'),brief,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
+   await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
    if(Object.hasOwn(HOST_SANDBOX_GATES,lease.hostPlatform)){
     const probe=await probeHomeWritable(homes[platform]);
     if(!probe.ok){result=hold(context,dispatchId,probe.code!,probe);return;}
@@ -357,7 +403,7 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    }
    const claims=lease.claims?{...lease.claims,terminal:{level:'unverified',source:'none'}}:null;
    let next:Lease;
-   try{next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,child:null,argsDigest:invocation.argsDigest,resultPath,segment,claims,reasons:[]},{now,runtimePlatforms});}
+   try{next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,child:null,argsDigest:invocation.argsDigest,resultPath,segment,claims,reasons:[],...(lease.ui?{ui:{...lease.ui,evidence:null}}:{})},{now,runtimePlatforms});}
    catch{
     result=await unrecordedStart({context,dispatchId,supervisor,
      restore:()=>previousRecord?writeWorktreeRecord(anchorHome,dispatchId,previousRecord):removeWorktreeRecord(anchorHome,dispatchId),

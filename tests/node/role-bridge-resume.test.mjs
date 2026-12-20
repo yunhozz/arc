@@ -55,7 +55,7 @@ async function setup(t, {roles = {arc_planner: 'codex'}, hostPlatform = 'claude'
 }
 const claudeSetup = t => setup(t, {roles: {arc_scouter: 'claude'}, hostPlatform: 'codex'});
 const prepare = async (f, role, policy = policyWith()) => {
-  const result = await prepareRoleDispatch({context: f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_tester' ? {mode: 'task'} : {})}, expectedRevision: f.revision, policy});
+  const result = await prepareRoleDispatch({context: f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {})}, expectedRevision: f.revision, policy});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
@@ -124,7 +124,7 @@ test('legacy dispatch resume holds with reason code', async t => {
 test('AC10 resume keeps tester gate', async t => {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const prepared = await prepareRoleDispatch({
-    context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId(), mode: 'final', finalScope: 'initial'},
+    context: f.context(), assignment: {role: 'arc_tester', uiSurfaces: ['none'], requestId: nextId(), taskId: nextId(), mode: 'final', finalScope: 'initial'},
     expectedRevision: f.revision, policy: policyWith(),
   });
   assert.equal(prepared.decision, 'allow');
@@ -161,7 +161,7 @@ async function completedPlanTester(t, extraAssignment = {mode: 'final', finalSco
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   await seedWorkflowLease(f, {dispatchId: 'impl', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(-120000), updatedAt: soon(-60000)});
   const prepared = await prepareRoleDispatch({
-    context: f.context(), assignment: {role: 'arc_tester', requestId: nextId(), taskId: nextId(), ...extraAssignment},
+    context: f.context(), assignment: {role: 'arc_tester', uiSurfaces: ['none'], requestId: nextId(), taskId: nextId(), ...extraAssignment},
     expectedRevision: f.revision, policy: policyWith(),
   });
   assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
@@ -581,7 +581,7 @@ test('cancel and observe recover recorded services before the role CLI starts', 
       const verifiedEvidence = mode.includes('verified recovery evidence');
       const retainedHost = mode.endsWith('before evidence');
       const prepared = await prepareRoleDispatch({context: f.context(), assignment: {
-        role: 'arc_tester', mode: 'task', requestId: nextId(), taskId: nextId(),
+        role: 'arc_tester', uiSurfaces: ['none'], mode: 'task', requestId: nextId(), taskId: nextId(),
         toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: ['browser-cdp'], envPresets: []},
       }, expectedRevision: f.revision, policy});
       assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
@@ -916,7 +916,7 @@ async function completedWorktreeDispatch(t) {
   await f.codex.setScenario(scenario);
   const prepared = await prepareRoleDispatch({
     context: f.context(),
-    assignment: {role: 'arc_implementer', planRef: {depth: 'Scoped', omissionReason: 'test fixture'}, requestId: 'req-fixed-b', taskId: 'TB', allowedPaths: ['src/a.js']},
+    assignment: {role: 'arc_implementer', uiSurfaces: ['none'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}, requestId: 'req-fixed-b', taskId: 'TB', allowedPaths: ['src/a.js']},
     expectedRevision: f.revision,
     policy: policyWith(),
   });

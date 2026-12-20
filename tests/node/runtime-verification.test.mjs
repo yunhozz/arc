@@ -182,7 +182,7 @@ test('discarded agents cannot verify',()=>{
   assert.deepEqual(denied.ruleIds,['cooperative.verification-independence']);
  }
 });
-test('final scope still allows review only',()=>{
+test('final check requires the final-test descriptor',()=>{
  const f=fixture('final','review');
  f.state.tasks[0].status='accepted';
  const descriptor=f.state.tasks[0].requiredChecks[0];
@@ -191,7 +191,7 @@ test('final scope still allows review only',()=>{
  const d=gate({...f,request:check});
  assert.equal(d.decision,'hold');
  assert.deepEqual(d.ruleIds,['cooperative.verification-final']);
- assert.equal(d.reason,'Final scope is review-only; record final-mode Tester results in the plan-level progress record and the canonical handoff record, not as a cooperative check');
+ assert.equal(d.reason,'Final-mode Tester check requires descriptor {kind: "final-test", finalScope: "initial" or "recheck"}');
  assert.equal(gate(f).decision,'allow');
 });
 test('verification holds explain stale revisions, actor roles and final review prerequisites',async t=>{
@@ -554,7 +554,7 @@ test('check on a follow-up task holds with the follow-up reason',()=>{
  const d=gate(f);
  assert.equal(d.decision,'hold');
  assert.deepEqual(d.ruleIds,['cooperative.verification-follow-up']);
- assert.equal(d.reason,'Final Reviewer follow-up task has no Tester check');
+ assert.equal(d.reason,'A follow-up task has no task Tester check; recheck its findings with the role that found them');
 });
 
 test('only the follow-up Implementer resolves its findings',()=>{
@@ -576,7 +576,7 @@ test('task registration explains a missing required check without followUp',()=>
  const d=gate({...f,request:f.registration});
  assert.equal(d.decision,'hold');
  assert.deepEqual(d.ruleIds,['cooperative.task-contract']);
- assert.equal(d.reason,'A task without followUp requires requiredChecks; register a final Reviewer correction as a follow-up task with followUp: {findingIds}');
+ assert.equal(d.reason,'A task without followUp requires requiredChecks; register a correction of final findings as a follow-up task with followUp: {findingIds}');
 });
 
 test('follow-up registration reports contract failures in order',async t=>{
@@ -588,9 +588,9 @@ test('follow-up registration reports contract failures in order',async t=>{
  const checkOrigin=f=>f.state.findings[0].origin='check';
  const closed=f=>f.state.findings[0].status='closed';
  const owned=f=>f.state.tasks.push({...structuredClone(f.task),id:'FU0'});
- const checksReason='A follow-up task requires requiredChecks: []; the final Reviewer recheck replaces Tester checks';
+ const checksReason='A follow-up task requires requiredChecks: []; the final recheck of its findings replaces task Tester checks';
  const uncommittedReason='Commit every plan task before registering a follow-up task; not committed: T1, T2';
- const originReason='Finding F1 is not a final-review finding; record the final review as a cooperative review and open the finding from it';
+ const originReason='Finding F1 is not a final-test or final-review finding; record the final check or review and open the finding from it';
  const formatReason='followUp must be {findingIds} with at least one unique finding ID';
  for(const [name,mutate,reason] of [
   ['required checks',hasChecks,checksReason],
@@ -626,7 +626,7 @@ test('follow-up registration reports contract failures in order',async t=>{
 test('verification preparation explains actor independence failures',async t=>{
  const reusedReason='Verification actor qa1 was already used with another role or, as a Tester, for another task; use a fresh tester';
  for(const [name,mutate,reason] of [
-  ['role mismatch',f=>f.request.arguments.actor.role='reviewer','Verification actor role must be tester for check; final-review findings use a followUp task and a final Reviewer recheck'],
+  ['role mismatch',f=>f.request.arguments.actor.role='reviewer','Verification actor role must be tester for check; final findings use a followUp task and a recheck by the role that found them'],
   ['same actor',f=>f.request.arguments.actor.id=f.request.actor.id,'The verification actor must differ from the Orchestrator actor'],
   ['invalid actor',f=>f.request.arguments.actor.id='','Verification actor must be {id, role} with a non-empty id'],
   ['assigned agent',f=>f.request.arguments.actor.id=f.state.assignments[0].agentId,'Verification actor implementer1 is an assigned agent; use an independent tester'],
@@ -763,4 +763,98 @@ test('tasks without approved document paths keep the previous fingerprint',async
  const withoutDocuments=await f.read();
  assert.equal(withDocuments.tasks.T1,withoutDocuments.tasks.T1);
  assert.deepEqual(withDocuments.taskSnapshots.T1,withoutDocuments.taskSnapshots.T1);
+});
+
+function finalTesterFixture(){
+ const f=fixture('final','check');
+ f.state.tasks[0].status='accepted';
+ f.state.tasks[0].requiredChecks=[];
+ f.request.arguments.descriptor={kind:'final-test',finalScope:'initial'};
+ return f;
+}
+
+test('initial final Tester prepares and records failure or unverified evidence',()=>{
+ for(const [status,verdict] of [['failed','unmet'],['succeeded','unverified']]){
+  const f=finalTesterFixture();
+  const outcome=result(f,prepared(f),status,verdict);
+  assert.equal(outcome.decision,'hold');
+  assert.deepEqual(outcome.proposedTransition.findings.map(x=>x.origin),status==='failed'?['final-test']:[]);
+ }
+ const f=finalTesterFixture();
+ f.state.tasks[0].status='pending';
+ assert.deepEqual(gate(f).ruleIds,['cooperative.verification-final']);
+ f.state.tasks[0].status='accepted';
+ f.state.tasks[0].requiredChecks=fixture().state.tasks[0].requiredChecks;
+ assert.deepEqual(gate(f).ruleIds,['cooperative.verification-final-checks']);
+});
+
+test('final Tester and initial review holds explain the exact prerequisite',()=>{
+ const cases=[
+  ['verification-final','Final-mode Tester check takes no taskId',f=>f.request.taskId='T1'],
+  ['verification-final','finalScope recheck requires findingIds of resolved final-test findings; initial takes no findingIds',f=>f.request.arguments.findingIds=['F1']],
+  ['verification-final-test','The final review has begun; correct final Reviewer findings through Implementer and a final Reviewer recheck',f=>f.state.intents.push({operation:'review',scope:'final'})],
+  ['verification-final-test','Initial final review requires concluded final-mode Tester work; open findings: F1; unrecorded checks: pending',f=>{
+   Object.assign(f.request,fixture('final','review').request);
+   f.state.findings.push({id:'F1',origin:'final-test',status:'open',scope:'final'});
+   f.state.intents.push({requestId:'pending',operation:'check',scope:'final',status:'unknown'});
+  }],
+ ];
+ for(const [rule,reason,mutate] of cases){
+  const f=finalTesterFixture();
+  mutate(f);
+  const out=gate(f);
+  assert.deepEqual(out.ruleIds,['cooperative.'+rule]);
+  assert.equal(out.reason,reason);
+ }
+ const opening=finalTesterFixture();
+ opening.state.intents.push({operation:'review',scope:'final',stale:true});
+ assert.equal(gate(opening).decision,'allow');
+ opening.state.checks.push({id:'check',operation:'check',scope:'final'});
+ opening.state.intents[0].stale=false;
+ const open=gate({...opening,request:{...opening.request,operation:'verification-record',evidence:{kind:'finding',messageRef:'finding',data:{action:'open',id:'F1',checkId:'check',message:'failure'}}}});
+ assert.deepEqual(open.ruleIds,['cooperative.verification-final-test']);
+ assert.equal(open.reason,'The final review has begun; correct final Reviewer findings through Implementer and a final Reviewer recheck');
+ const f=followUpFixture();
+ f.state.findings.push({id:'F2',origin:'final-test',scope:'final',status:'open'});
+ f.task.followUp.findingIds.push('F2');
+ const out=gate({...f,request:f.registration});
+ assert.deepEqual(out.ruleIds,['cooperative.task-contract']);
+ assert.equal(out.reason,'A follow-up task takes findings of one origin; separate final-test and final-review findings');
+});
+
+test('failed final Tester recheck can be corrected with both findings in the same follow-up',()=>{
+ const f=followUpFixture('final','check');
+ const resolver={id:'follow-up-implementer',role:'implementer'};
+ f.state.assignments.push({taskId:f.task.id,agentId:resolver.id,status:'active'});
+ f.state.findings[0].origin='final-test';
+ f.state.tasks.push(f.task);
+ const resolve=id=>{
+  const out=gate({...f,request:{...f.registration,evidence:{kind:'finding',messageRef:'fix',data:{action:'resolve',id,actor:resolver,changeFingerprint:hash}}}});
+  assert.equal(out.decision,'allow',out.reason);
+  f.state.findings[f.state.findings.findIndex(x=>x.id===id)]=out.proposedTransition.finding;
+ };
+ f.request.arguments.descriptor={kind:'final-test',finalScope:'recheck'};
+ f.request.arguments.findingIds=['F1'];
+ resolve('F1');
+ f.state.findings[0].changeFingerprint=other;
+ assert.deepEqual(gate(f).ruleIds,['cooperative.finding-recheck']);
+ resolve('F1');
+ f.request.arguments.actor.role='reviewer';
+ assert.deepEqual(gate(f).ruleIds,['cooperative.verification-independence']);
+ f.request.arguments.actor.role='tester';
+ const first=prepared(f),failed=result(f,first,'failed','unmet');
+ first.status='failed';
+ f.state.findings.push(...failed.proposedTransition.findings);
+ f.request.requestId='second';
+ for(const finding of f.state.findings)resolve(finding.id);
+ assert.deepEqual(gate(f).ruleIds,['cooperative.finding-recheck']);
+ f.request.arguments.findingIds=f.state.findings.map(x=>x.id);
+ const second=prepared(f);
+ const {scope,descriptor,changeFingerprint}=f.request.arguments;
+ const wrongActor=gate({...f,request:{...f.request,operation:'verification-result',intentId:second.requestId,result:{status:'succeeded',messageRef:'wrong-actor',data:{scope,descriptor,changeFingerprint,actor:{id:'reviewer',role:'reviewer'},verdict:'proven'}}}});
+ assert.equal(wrongActor.decision,'hold');
+ assert.deepEqual(wrongActor.proposedTransition.findings,[]);
+ const passed=result(f,second);
+ assert.equal(passed.decision,'allow',passed.reason);
+ assert.deepEqual(passed.proposedTransition.findings.map(x=>[x.status,x.recheckActor.role]),[['closed','tester'],['closed','tester']]);
 });

@@ -447,6 +447,7 @@
         "residualOf",
         "resolveRuntimeHomes",
         "routingStatus",
+        "uiSkillsRequest",
         "versionOf",
         "withRoutingLock"
       ],
@@ -574,15 +575,46 @@
       ],
       "standalone": "ok"
     },
+    "ui-evidence.mjs": {
+      "exports": [
+        "UI_EVIDENCE_EXAMPLES",
+        "isUiRole",
+        "normalizeUiSurfaces",
+        "parseUiEvidenceBlock",
+        "requiredUiMaterials",
+        "testerWithoutUi",
+        "uiEvidenceProblems",
+        "uiSurfaceProblems",
+        "uiSurfacesOf",
+        "validLeaseUi"
+      ],
+      "standalone": "ok"
+    },
+    "ui-skills.mjs": {
+      "exports": [
+        "composeBridgeBrief",
+        "copyUiSkills",
+        "loadUiSkills",
+        "readAgentBrowserProgram",
+        "removeLeftoverUiSkills",
+        "removeUiSkills",
+        "renderUiBrief",
+        "uiDocuments",
+        "uiSkillsResult"
+      ],
+      "standalone": "ok"
+    },
     "verification.mjs": {
       "exports": [
         "affectedClosure",
+        "applyUnresolvedDisposition",
         "applyVersionTransition",
         "approval",
         "describeVersionChange",
         "evaluateCommittedImpact",
         "evaluateCooperativeVerification",
         "evaluateRevisionImpact",
+        "evaluateUnresolvedDisposition",
         "evaluateVersionTransition",
         "invalidateAffectedEvidence",
         "readCooperativeChanges"

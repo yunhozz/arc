@@ -468,3 +468,59 @@ test('worktreeWriters excludes unknown leases only when requested', () => {
   assert.deepEqual(dispatchStore.worktreeWriters(input), [...active, {dispatchId: 'unknown', allowedPaths}]);
   assert.deepEqual(dispatchStore.worktreeWriters({...input, excludeUnknown: true}), active);
 });
+
+const lease5 = (role, state, ui) => lease('v5', {
+  ...v4, version: 5, role, state, ui,
+  gate: role === 'arc_tester' ? testerGate : role === 'arc_implementer' ? planGate : null,
+});
+
+test('version 5 requires evidence only for a completed UI dispatch', () => {
+  const webEvidence = {version: 1, materials: {
+    'ui-ux-pro-max': {status: 'unavailable', reason: 'environment_blocked', detail: 'Blocked'},
+    'agent-browser': {status: 'unavailable', reason: 'browser_missing', detail: 'Browser missing'},
+  }};
+  for (const [role, state, ui, ok] of [
+    ['arc_reviewer', 'running', null, true],
+    ['arc_reviewer', 'running', {surfaces: ['none'], evidence: null}, false],
+    ['arc_tester', 'completed', {surfaces: ['none'], evidence: null}, true],
+    ['arc_tester', 'completed', {surfaces: ['none'], evidence: webEvidence}, false],
+    ['arc_tester', 'running', {surfaces: ['web'], evidence: null}, true],
+    ['arc_tester', 'running', {surfaces: ['web'], evidence: webEvidence}, false],
+    ['arc_tester', 'completed', {surfaces: ['web'], evidence: null}, false],
+    ['arc_tester', 'completed', {surfaces: ['web'], evidence: {version: 1, materials: {}}}, false],
+    ['arc_tester', 'completed', {surfaces: ['web'], evidence: webEvidence}, true],
+    ['arc_implementer', 'running', null, false],
+  ]) {
+    const value = lease5(role, state, ui);
+    if (ok) assert.deepEqual(validateLease(value), value);
+    else assert.throws(() => validateLease(value), /Invalid lease values/);
+  }
+  const value = lease5('arc_tester', 'running', {surfaces: ['web'], evidence: null});
+  assert.throws(() => validateLease({...value, gate: null}), /Invalid lease values/);
+  assert.throws(() => validateLease({...value, toolAccess: {}}), /Invalid lease values/);
+  delete value.ui;
+  assert.throws(() => validateLease(value), /Invalid lease keys/);
+});
+
+test('versions 1 to 4 reject a ui key and keep their own keys', () => {
+  for (const fields of [{version: 1}, v2, v3, v4]) {
+    const value = lease(`v${fields.version}`, fields);
+    assert.deepEqual(validateLease(value), value);
+    assert.throws(() => validateLease({...value, ui: null}), /Invalid lease keys/);
+  }
+});
+
+test('version 5 round-trips and coexists on disk with versions 1 to 4', async t => {
+  const home = await tmp(t);
+  for (const fields of [{version: 1}, v2, v3, v4]) {
+    await createLease(home, lease(`v${fields.version}`, fields));
+  }
+  const value = lease5('arc_tester', 'reserved', {surfaces: ['app'], evidence: null});
+  await createLease(home, value);
+  assert.deepEqual(await readLease(home, value.dispatchId), value);
+  const running = {...value, state: 'running'};
+  await writeLease(home, running, {now: Date.parse(value.updatedAt)});
+  const leases = await listLeases(home);
+  assert.deepEqual(leases.map(entry => entry.version), [1, 2, 3, 4, 5]);
+  assert.deepEqual(leases.at(-1), running);
+});
