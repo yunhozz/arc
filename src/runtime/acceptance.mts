@@ -31,10 +31,11 @@ function checkEvidence(state:JsonInput,task:JsonInput,a:JsonInput,changes:JsonIn
      typeof changes?.final!=='string')return false;
   return task.followUp.findingIds.every((id:JsonInput)=>{
    const finding=state.findings.find((f:JsonInput)=>f.id===id);
-   return finding?.scope==='final'&&finding.origin==='final-review'&&finding.status==='closed'&&
+   const recheckRole=({'final-review':'reviewer','final-test':'tester'} as Record<string,string>)[finding?.origin];
+   return finding?.scope==='final'&&recheckRole&&finding.status==='closed'&&
     text(finding.resolutionRef)&&text(finding.recheckRef)&&finding.resolutionActor?.role==='implementer'&&
     state.assignments.some((x:JsonInput)=>x.taskId===task.id&&x.agentId===finding.resolutionActor?.id&&['active','ended'].includes(x.status))&&
-    canonicalCooperativeRole(finding.recheckActor?.role)==='reviewer'&&finding.changeFingerprint===changes.final;
+    canonicalCooperativeRole(finding.recheckActor?.role)===recheckRole&&finding.changeFingerprint===changes.final;
   });
  }
  if(!same(a.criteria,task.criteria)||!task.criteria.length||!list(a.checkIds)||!list(a.findingIds)||a.changeFingerprint!==changes?.tasks?.[task.id])return false;

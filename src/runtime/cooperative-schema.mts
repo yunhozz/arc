@@ -14,6 +14,11 @@ const isVersions=(value:JsonInput)=>object(value)&&text(value.policy)&&text(valu
 const exactFields=(value:JsonInput,keys:JsonInput)=>object(value)&&Object.keys(value).length===keys.length&&keys.every((key:JsonInput)=>Object.hasOwn(value,key));
 const exactVersions=(value:JsonInput)=>exactFields(value,versionFields)&&isVersions(value);
 const versionTransitionData=(value:JsonInput)=>exactVersions(value.from)&&exactVersions(value.to)&&text(value.approvalRef);
+function validateUnresolvedDisposition(data:JsonInput){
+ if(!exactFields(data,['approvalRef','entries'])||!text(data.approvalRef)||!Array.isArray(data.entries)||!data.entries.length||
+    !data.entries.every((e:JsonInput)=>exactFields(e,['intentId','revision'])&&text(e.intentId)&&revision(e.revision))||
+    new Set(data.entries.map((e:JsonInput)=>JSON.stringify([e.intentId,e.revision]))).size!==data.entries.length)fail('unresolved disposition');
+}
 function validateVersionTransition(data:JsonInput){
  if(!exactFields(data,['from','to','approvalRef'])||!versionTransitionData(data))fail('version transition');
 }
@@ -96,9 +101,10 @@ export function validateCooperativeCommand(command:JsonInput){
   if(input.evidence.kind==='approval'&&input.evidence.data?.documentRevision!==undefined)validateDocumentRevision(input.evidence.data);
   if(input.evidence.kind==='assignment-end')validateAssignmentEnd(input.evidence.data);
   if(input.evidence.kind==='assignment-discard')validateAssignmentDiscard(input.evidence.data,'assignment discard');
+  if(input.evidence.kind==='unresolved-disposition')validateUnresolvedDisposition(input.evidence.data);
   if(input.evidence.kind==='version-transition')validateVersionTransition(input.evidence.data);
   if(input.evidence?.data?.affectedTaskIds!==undefined&&(!Array.isArray(input.evidence.data.affectedTaskIds)||!input.evidence.data.affectedTaskIds.every(text)||new Set(input.evidence.data.affectedTaskIds).size!==input.evidence.data.affectedTaskIds.length))fail('affected task IDs');
-  if(!statement(input.evidence)||!['note','approval','external-approval','document','scope','check','finding','review','acceptance-evidence','planner-stage','planner-evidence','planner-result','planner-review','target-preparation','assignment-end','assignment-discard','version-transition'].includes(input.evidence.kind))fail('evidence');
+  if(!statement(input.evidence)||!['note','approval','external-approval','document','scope','check','finding','review','acceptance-evidence','planner-stage','planner-evidence','planner-result','planner-review','target-preparation','assignment-end','assignment-discard','version-transition','unresolved-disposition'].includes(input.evidence.kind))fail('evidence');
   const depth=input.evidence.data?.targetPreparation?.depth;
   if(input.evidence.kind==='approval'&&typeof depth==='string'&&Object.hasOwn(LEGACY_PLANNING_DEPTHS,depth))fail('planning depth');
  }
@@ -140,6 +146,7 @@ export function validateCooperativeState(state:JsonInput,{allowLegacyOperations=
   if(kind==='assignment-end')validateAssignmentEnd(data);
   if(kind==='assignment-discard')validateAssignmentDiscard(data,'discarded assignment');
   if(kind==='version-transition')validateVersionTransition(data);
+  if(kind==='unresolved-disposition')validateUnresolvedDisposition(data);
  }
  for(const intent of state.intents)if(intent?.discarded!==undefined){
   if(intent.status!=='cancelled'||intent.operation!=='assign-agent')fail('discarded assignment');

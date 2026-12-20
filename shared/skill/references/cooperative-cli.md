@@ -99,6 +99,8 @@ Use the descriptor from registration and the observed staged fingerprint.
 
 Use the check prepare request ID as `intentId`. Match its Tester, descriptor, scope, task and fingerprint, and use the verdict supported by the actual result.
 
+The outer `actor` is always Orchestrator; the Tester or Reviewer appears only in `result.data.actor`. Record each result once.
+
 ```json result
 {
   "requestId": "result-check-t1",
@@ -130,6 +132,47 @@ Use the check prepare request ID as `intentId`. Match its Tester, descriptor, sc
       "taskId": "T1",
       "changeFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "verdict": "proven"
+    }
+  }
+}
+```
+
+### Record a final-mode Tester result
+
+Prepare an initial final check after task acceptance and required task checks. For a recheck, set `finalScope` to `recheck` and include the IDs of every open final Tester finding after the Implementer records their resolution.
+
+```json prepare
+{
+  "requestId": "final-test-1",
+  "expectedRevision": 20,
+  "actor": {"id": "operator", "role": "orchestrator"},
+  "operation": "check",
+  "arguments": {
+    "scope": "final",
+    "actor": {"id": "final-tester-1", "role": "tester"},
+    "descriptor": {"kind": "final-test", "finalScope": "initial"},
+    "changeFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}
+```
+
+Use `failed` and `unmet` for a new failure or unmet criterion. Use `succeeded` and `proven` when the report establishes a pass, or `succeeded` and `unverified` when evidence remains incomplete.
+
+```json result
+{
+  "requestId": "result-final-test-1",
+  "expectedRevision": 21,
+  "actor": {"id": "operator", "role": "orchestrator"},
+  "intentId": "final-test-1",
+  "result": {
+    "status": "failed",
+    "messageRef": "final-tester-report-1",
+    "data": {
+      "scope": "final",
+      "actor": {"id": "final-tester-1", "role": "tester"},
+      "descriptor": {"kind": "final-test", "finalScope": "initial"},
+      "changeFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verdict": "unmet"
     }
   }
 }
@@ -350,6 +393,28 @@ This example is a separate timeline. Task `T1` is still uncommitted and needs a 
 }
 ```
 
+### Dispose of an unmatched result
+
+Ask the user to approve the exact entries before recording this. It marks the entries resolved, keeps all history and authorizes no push or merge.
+
+Provide a fresh approval reference and identify each unresolved `unmatched-result` by its intent ID and revision. Each linked intent must be succeeded, failed or cancelled. Every entry must qualify for the disposition to apply.
+
+```json record
+{
+  "requestId": "dispose-1",
+  "expectedRevision": 41,
+  "actor": {"id": "operator", "role": "orchestrator"},
+  "evidence": {
+    "kind": "unresolved-disposition",
+    "messageRef": "disposition-evidence-1",
+    "data": {
+      "approvalRef": "user-approval-disposition-1",
+      "entries": [{"intentId": "check-t1", "revision": 12}]
+    }
+  }
+}
+```
+
 ## Holds and next actions
 
 Angle-bracket placeholders stand for values from the response. When a stale-revision hold was persisted, resend with a fresh `requestId` and the current `expectedRevision` from the response or a later `status` if the workflow advanced again.
@@ -359,7 +424,25 @@ Angle-bracket placeholders stand for values from the response. When a stale-revi
 | `Stale verification request; resend with expectedRevision <rev>` | Use the current revision and a fresh `requestId` after a persisted hold. |
 | `Orchestrator statement required; actor.role is missing, set actor.role to "orchestrator"` | Have Orchestrator submit the request with its role attestation. |
 | `Orchestrator statement required; actor.role must be "orchestrator"` | Have Orchestrator submit the request with its role attestation. |
-| `Final scope is review-only; record final-mode Tester results in the plan-level progress record and the canonical handoff record, not as a cooperative check` | Put the results in both records. |
+| `Final-mode Tester check requires descriptor {kind: "final-test", finalScope: "initial" or "recheck"}` | Use the final Tester descriptor and select the appropriate final scope. |
+| `finalScope recheck requires findingIds of resolved final-test findings; initial takes no findingIds` | Use recheck with resolved finding IDs, or initial with no findings. |
+| `Final-mode Tester check takes no taskId` | Omit the task ID from the final Tester request. |
+| `Initial final review requires concluded final-mode Tester work; open findings: <ids or none>; unrecorded checks: <ids or none>` | Record the pending checks and close the named Tester findings before preparing final review. |
+| `The final review has begun; correct final Reviewer findings through Implementer and a final Reviewer recheck` | Send the correction to a final Reviewer recheck. |
+| `A follow-up task takes findings of one origin; separate final-test and final-review findings` | Register separate follow-up tasks for each origin. |
+| `No intent <intentId> in this workflow; use the requestId of its prepare request as intentId. Nothing was recorded` | Use the prepare request ID of the intended operation. |
+| `A <operation> result must be submitted with actor.role "orchestrator"; put the Tester or Reviewer only in result.data.actor. Nothing was recorded` | Submit as Orchestrator and attest the verifier in the result data. |
+| `Intent <intentId> already has this result; nothing was recorded` | Use the original result record identified in the response. |
+| `Orchestrator records the disposition` | Have Orchestrator submit the approved disposition. |
+| `No unresolved unmatched-result for intent <intentId> at revision <revision>` | Use an unresolved entry with the exact intent ID and revision. |
+| `Intent <intentId> is missing or not finished; record its actual result first` | Reconcile the linked intent before recording the disposition. |
+| `A new user approval is required for each disposition` | Obtain new approval for the exact entries. |
+| `A task without followUp requires requiredChecks; register a correction of final findings as a follow-up task with followUp: {findingIds}` | Register the appropriate task contract. |
+| `A follow-up task requires requiredChecks: []; the final recheck of its findings replaces task Tester checks` | Leave the task checks empty and prepare the final recheck. |
+| `Finding <id> is not a final-test or final-review finding; record the final check or review and open the finding from it` | Link findings to the recorded final verification. |
+| `A follow-up task has no task Tester check; recheck its findings with the role that found them` | Prepare the final check or review for the originating role. |
+| `Verification actor role must be <role> for <operation>; final findings use a followUp task and a recheck by the role that found them` | Use the required Tester or Reviewer role. |
+| `Implementer resolution and a recheck by the role that found the finding required` | Record the resolution at the current fingerprint and prepare the recheck with the originating role. |
 | `Final review takes no taskId` | Omit `taskId` from the cooperative review request. |
 | `Final review follows accepted tasks and required task checks; not accepted: <ids>` | Finish the named tasks' checks and acceptance before preparing final review. If there are no registered tasks, the reason ends after `checks`. |
 | `Reconcile the existing verification intent <intentId> (status <status>) with result or reconcile before preparing another` | Record the observed outcome of that intent before another prepare. |

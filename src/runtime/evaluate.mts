@@ -1,7 +1,7 @@
 import {evaluateCooperativeExternal,reconcileCooperativeExternal,EXTERNAL_ACTIONS,unresolvedExternal} from './external.mjs';
 export {evaluateCooperativeExternal,reconcileCooperativeExternal};
 import {evaluateCooperativeAcceptance,prepareCooperativeCommit} from './acceptance.mjs';
-import {describeVersionChange,evaluateCooperativeVerification,evaluateVersionTransition} from './verification.mjs';
+import {describeVersionChange,evaluateCooperativeVerification,evaluateUnresolvedDisposition,evaluateVersionTransition} from './verification.mjs';
 import {evaluateAssignmentDiscard,evaluateAssignmentEnd,prepareCooperativeAssignment} from './assignment.mjs';
 /**
  * @typedef {object} GateDecision
@@ -144,6 +144,7 @@ export function evaluateCooperative({policy,state,request,evidence}={} as {polic
  if(request.input&&request.input.expectedRevision!==state.revision)return hold('cooperative.revision','Stale revision');
  if(request.command==='record'&&request.input.evidence.kind==='assignment-end')return evaluateAssignmentEnd({state,request:request.input});
  if(request.command==='record'&&request.input.evidence.kind==='assignment-discard')return evaluateAssignmentDiscard({state,request:request.input});
+ if(request.command==='record'&&request.input.evidence.kind==='unresolved-disposition')return evaluateUnresolvedDisposition({state,request:request.input});
  if(request.command==='record'&&request.input.evidence.kind==='external-approval'&&request.input.actor.role!=='orchestrator')return hold('cooperative.external-approval','Orchestrator records explicit external approval');
  if(request.command==='record'&&request.input.evidence.kind.startsWith('planner-')||request.command==='prepare'&&request.input.operation==='planner-call')return evaluateCooperativePlanner({state,request,evidence});
  if(request.command==='prepare'){
@@ -159,7 +160,7 @@ export function evaluateCooperative({policy,state,request,evidence}={} as {polic
   !t.requiredChecks.every((descriptor:Dict)=>state.checks.some((c:Dict)=>c.scope==='task'&&c.taskId===t.id&&c.operation==='check'&&
    !c.stale&&c.status==='passed'&&c.verdict==='proven'&&typeof c.resultRef==='string'&&c.resultRef.length>0&&
    canonicalCooperativeRole(c.verificationActor?.role)==='tester'&&same(c.descriptor,descriptor)&&c.changeFingerprint===evidence.changes?.tasks?.[t.id])))||
-  state.findings.some((f:Dict)=>f.status!=='closed')||state.checks.some((c:Dict,index:number)=>!(c.scope==='task'&&state.tasks.some((t:Dict)=>t.id===c.taskId&&t.status==='committed'))&&!state.checks.slice(index+1).some((next:Dict)=>next.scope===c.scope&&next.taskId===c.taskId&&same(next.descriptor,c.descriptor))&&(c.stale||c.status!=='passed'||c.changeFingerprint!==(c.scope==='final'?evidence.changes?.final:evidence.changes?.tasks?.[c.taskId])))))return hold('cooperative.verification-stale','Verification or findings require current evidence');
+  state.findings.some((f:Dict)=>f.status!=='closed')||state.checks.some((c:Dict,index:number)=>c.descriptor?.kind!=='final-test'&&!(c.scope==='task'&&state.tasks.some((t:Dict)=>t.id===c.taskId&&t.status==='committed'))&&!state.checks.slice(index+1).some((next:Dict)=>next.scope===c.scope&&next.taskId===c.taskId&&same(next.descriptor,c.descriptor))&&(c.stale||c.status!=='passed'||c.changeFingerprint!==(c.scope==='final'?evidence.changes?.final:evidence.changes?.tasks?.[c.taskId])))))return hold('cooperative.verification-stale','Verification or findings require current evidence');
  return {...base,decision:'allow',ruleIds:['cooperative.recorded'],requiredEvidence:[],nextActions:[],proposedTransition:null};
 }
 

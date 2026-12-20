@@ -607,12 +607,14 @@
     "verification.mjs": {
       "exports": [
         "affectedClosure",
+        "applyUnresolvedDisposition",
         "applyVersionTransition",
         "approval",
         "describeVersionChange",
         "evaluateCommittedImpact",
         "evaluateCooperativeVerification",
         "evaluateRevisionImpact",
+        "evaluateUnresolvedDisposition",
         "evaluateVersionTransition",
         "invalidateAffectedEvidence",
         "readCooperativeChanges"

@@ -410,7 +410,10 @@ test('reconcile retains unmatched actual results and changed HEAD without rebind
 });
 test('stale actual reconciliation is retained as hold without retroactive authorization',async t=>{
  const f=await start(t);await api.runCooperativeCommand({...f.args,command:'record',input:record('newer',0)});
- const result=await api.runCooperativeCommand({...f.args,command:'reconcile',input:{requestId:'late-actual',expectedRevision:0,actor:{id:'operator'},intentId:'missing',result:{status:'mismatch',messageRef:'native:late',data:{actual:'executed after stale decision'}}}});
+ const stateBefore=JSON.parse(await fs.readFile(f.statePath));
+ stateBefore.intents.push({requestId:'pending',status:'prepared',fingerprint:'sha256:'+'c'.repeat(64)});
+ await fs.writeFile(f.statePath,JSON.stringify(stateBefore));
+ const result=await api.runCooperativeCommand({...f.args,command:'reconcile',input:{requestId:'late-actual',expectedRevision:0,actor:{id:'operator'},intentId:'pending',result:{status:'mismatch',messageRef:'native:late',data:{actual:'executed after stale decision'}}}});
  assert.equal(result.decision,'hold');assert.equal(result.persisted,true);const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));assert.equal(state.results.length,1);assert.equal(state.results[0].data.actual,'executed after stale decision');assert.ok(state.unresolved.some(x=>x.kind==='stale-result'));
 });
 test('bootstrap write failure and state symlink never replace an existing file',async t=>{
@@ -1085,4 +1088,96 @@ for(const outsideCode of [false,true])test(outsideCode
  assert.equal(result.decision,'allow',result.reason);
  const marker=(await f.readState()).unresolved.find(u=>u.kind==='scope-changed');
  assert.equal(marker.resolvedBy,outsideCode?undefined:requestId);
+});
+
+for(const command of ['result','reconcile'])test(`${command} leaves state byte-identical for R1, R2 and R3`,async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ const statement={status:'succeeded',messageRef:'original',data:{first:1,second:2}};
+ state.intents.push({requestId:'checked',operation:'check',status:'succeeded',fingerprint:'sha256:'+'c'.repeat(64)});
+ state.results.push({...statement,requestId:'checked',recordRequestId:'original-record',source:'operator-attested'});
+ await f.writeState(state);
+ const before=await fs.readFile(f.statePath);
+ const verify=async(input,decision,rule,reason)=>{
+  const out=await versionCommand(f,command,{result:{...statement,messageRef:'duplicate',data:{second:2,first:1}},...input});
+  assert.equal(out.decision,decision);
+  assert.deepEqual(out.ruleIds,['cooperative.'+rule]);
+  assert.equal(out.reason,reason);
+  assert.deepEqual(await fs.readFile(f.statePath),before);
+  return out;
+ };
+ await verify({intentId:'missing'},'hold','result-intent','No intent missing in this workflow; use the requestId of its prepare request as intentId. Nothing was recorded');
+ await verify({intentId:'checked',actor:{id:'tester',role:'tester'}},'hold','result-actor','A check result must be submitted with actor.role "orchestrator"; put the Tester or Reviewer only in result.data.actor. Nothing was recorded');
+ const duplicate=await verify({intentId:'checked',expectedRevision:0},'allow','result-recorded','Intent checked already has this result; nothing was recorded');
+ assert.deepEqual(duplicate.recordedResult,{recordRequestId:'original-record',messageRef:'original'});
+ const changed=await versionCommand(f,command,{intentId:'checked',result:{...statement,data:{first:3,second:2}}});
+ assert.equal(changed.persisted,true);
+ assert.equal((await f.readState()).unresolved.at(-1).kind,'unmatched-result');
+ for(const operation of ['commit','assign-agent']){
+  const next=await f.readState(),intentId=operation+':finished';
+  next.intents.push({requestId:intentId,operation,status:'succeeded',fingerprint:'sha256:'+'c'.repeat(64)});
+  next.results.push({...statement,requestId:intentId,recordRequestId:'original:'+operation,source:'operator-attested'});
+  await f.writeState(next);
+  for(const actor of [{id:'tester',role:'tester'},{id:'operator',role:'orchestrator'}]){
+   const before=await f.readState();
+   const out=await versionCommand(f,command,{intentId,actor,result:statement});
+   assert.equal(out.persisted,true);
+   assert.ok(!out.ruleIds.some(id=>['cooperative.result-actor','cooperative.result-recorded'].includes(id)));
+   assert.equal((await f.readState()).results.length,before.results.length+1);
+  }
+ }
+});
+
+test('unresolved disposition validates every entry and keeps actual result history',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ const first={intentId:'checked',revision:1},second={intentId:'other',revision:1};
+ for(const {intentId,revision} of [first,second]){
+  state.intents.push({requestId:intentId,operation:'check',status:'succeeded',fingerprint:'sha256:'+'c'.repeat(64)});
+  state.unresolved.push({kind:'unmatched-result',requestId:intentId,revision});
+ }
+ state.results.push({requestId:'checked',recordRequestId:'old-result',status:'succeeded',messageRef:'observed',data:{},source:'operator-attested'});
+ await f.writeState(state);
+ const data={approvalRef:'user:dispose',entries:[first]};
+ const dispose=(data,extra={})=>versionCommand(f,'record',{evidence:{kind:'unresolved-disposition',messageRef:'disposition',data},...extra});
+ const hold=async(reason,data,extra)=>{
+  const out=await dispose(data,extra);
+  assert.deepEqual(out.ruleIds,['cooperative.unresolved-disposition']);
+  assert.equal(out.reason,reason);
+  assert.deepEqual((await f.readState()).unresolved,state.unresolved);
+ };
+ await hold('Orchestrator records the disposition',data,{actor:{id:'tester',role:'tester'}});
+ await hold('No unresolved unmatched-result for intent other at revision 2',{...data,entries:[first,{...second,revision:2}]});
+ state.intents[0].status='prepared';
+ await f.writeState(state);
+ await hold('Intent checked is missing or not finished; record its actual result first',data);
+ state.intents[0].status='succeeded';
+ await f.writeState(state);
+ for(const invalid of [{...data,extra:true},{...data,entries:[]},{...data,entries:[first,first]}]){
+  const before=await fs.readFile(f.statePath);
+  await assert.rejects(dispose(invalid),/disposition/i);
+  assert.deepEqual(await fs.readFile(f.statePath),before);
+ }
+ const moved=await recordVersion(f,await driftVersions(f,['runtimeHash']));
+ assert.equal(moved.decision,'allow',moved.reason);
+ const out=await dispose(data);
+ assert.equal(out.decision,'allow',out.reason);
+ const stored=(await versionStatus(f)).state;
+ assert.deepEqual(stored.results,state.results);
+ assert.deepEqual(stored.unresolved,[{...state.unresolved[0],resolvedBy:out.requestId,disposition:{approvalRef:data.approvalRef,messageRef:'disposition'}},state.unresolved[1]]);
+ const reuse=await dispose({...data,entries:[second]});
+ assert.deepEqual(reuse.ruleIds,['cooperative.unresolved-disposition']);
+ assert.equal(reuse.reason,'A new user approval is required for each disposition');
+ assert.deepEqual((await f.readState()).unresolved,stored.unresolved);
+});
+
+test('status tolerates changed final fingerprint after final Tester follow-up commit but holds for open findings',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState(),current='sha256:'+'a'.repeat(64);
+ state.tasks=state.tasks.slice(0,1);
+ state.commits[0].postCommitFingerprint=current;
+ state.checks=[{id:'recheck',scope:'final',descriptor:{kind:'final-test',finalScope:'recheck'},changeFingerprint:'sha256:'+'b'.repeat(64),status:'passed',source:'operator-attested'}];
+ await f.writeState(state);
+ const status=()=>api.runCooperativeCommand({...f.args,input:undefined,command:'status',readChanges:async()=>({tasks:{T1:current},final:current})});
+ assert.equal((await status()).decision,'allow');
+ state.findings.push({id:'final',origin:'final-test',status:'open',source:'operator-attested'});
+ await f.writeState(state);
+ assert.deepEqual((await status()).ruleIds,['cooperative.verification-stale']);
 });

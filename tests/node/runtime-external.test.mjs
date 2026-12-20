@@ -34,3 +34,16 @@ export {descriptors};
 test('missing approval evidence holds without throwing',()=>{const f=fixture();delete f.approvalEvidence;assert.equal(prepare(f).decision,'hold');});
 
 test('mismatched external result preserves the actual stated descriptor',()=>{const f=ready();f.result.data.descriptor.destination='other';const d=reconcile(f);assert.equal(d.decision,'hold');assert.equal(d.proposedTransition.result.data.descriptor.destination,'other');});
+
+test('unmatched-result disposition restores separately approved push preparation',async()=>{
+ const {evaluateUnresolvedDisposition,applyUnresolvedDisposition}=await import('../../lib/runtime/verification.mjs');
+ const f=fixture();
+ f.state.intents.push({requestId:'check',status:'succeeded'});
+ f.state.unresolved.push({kind:'unmatched-result',requestId:'check',revision:1});
+ assert.equal(prepare(f).decision,'hold');
+ const request={requestId:'dispose',actor:f.request.actor,evidence:{kind:'unresolved-disposition',messageRef:'disposition',data:{approvalRef:'user:dispose',entries:[{intentId:'check',revision:1}]}}};
+ const evaluation=evaluateUnresolvedDisposition({state:f.state,request});
+ assert.equal(evaluation.decision,'allow',evaluation.reason);
+ f.state=applyUnresolvedDisposition({state:f.state,disposition:evaluation.proposedTransition.unresolvedDisposition});
+ assert.equal(prepare(f).decision,'allow');
+});

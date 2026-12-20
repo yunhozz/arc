@@ -85,7 +85,12 @@ function authorized(state:JsonInput,task:JsonInput){
  const a=approval(state,task?.id);
  return task&&!task.invalidated&&a&&a.source==='operator-attested'&&a.targetVersion===state.targetVersion&&task.scopeVersion===a.scopeVersion&&task.targetVersion===state.targetVersion&&task.approvalRef===a.messageRef&&task.approvalVersion===a.data.approvalVersion&&task.documentVersion===a.data.documentVersion;
 }
-function descriptorValid(state:JsonInput,d:JsonInput,operation:JsonInput){
+const FINAL_SCOPES=['initial','recheck'];
+const findingOrigin=(scope:JsonInput,operation:JsonInput)=>scope!=='final'?'check':operation==='review'?'final-review':'final-test';
+const finalReviewBegun=(state:JsonInput)=>state.intents.some((i:JsonInput)=>i.operation==='review'&&i.scope==='final'&&!i.stale);
+const finalReviewBegunReason='The final review has begun; correct final Reviewer findings through Implementer and a final Reviewer recheck';
+function descriptorValid(state:JsonInput,d:JsonInput,operation:JsonInput,scope:JsonInput){
+ if(operation==='check'&&scope==='final')return fields(d,['kind','finalScope'])&&d.kind==='final-test'&&FINAL_SCOPES.includes(d.finalScope);
  if(operation==='review')return fields(d,['kind','paths'])&&d.kind==='source-review'&&list(d.paths)&&d.paths.length>0&&d.paths.every((p:JsonInput)=>absolute(p)&&within(state.target.realpath,p));
  return fields(d,['executable','args','cwd','env','outputs'])&&absolute(d.executable)&&Array.isArray(d.args)&&d.args.every((v:JsonInput)=>typeof v==='string')&&absolute(d.cwd)&&within(state.target.realpath,d.cwd)&&fields(d.env,Object.keys(d.env??{}))&&Object.values(d.env).every(v=>typeof v==='string')&&Array.isArray(d.outputs)&&d.outputs.every((p:JsonInput)=>absolute(p)&&within(state.target.realpath,p));
 }
@@ -153,9 +158,9 @@ function record({state,request,evidence}:{state:JsonInput;request:JsonInput;evid
   if(previous?.invalidated&&(!a||!Number.isSafeInteger(a.revision)||a.revision<minimumRevision||a.scopeVersion!==state.scopeVersion))return hold(state,'task-approval-stale','Invalidated task requires a renewed approval statement');
   if(![t?.approvalVersion,t?.documentVersion].every(v=>Number.isSafeInteger(v)&&v>0))return hold(state,'task-contract','approvalVersion and documentVersion must be positive integers');
   const missingChecks=t?.followUp===undefined&&Array.isArray(t?.requiredChecks)&&t.requiredChecks.length===0;
-  if(!fields(t,['id','paths','criteria','requiredChecks','dependencies','approvalRef','approvalVersion','documentVersion','scopeVersion','targetVersion','status','followUp'])||!text(t.id)||!list(t.paths)||!t.paths.length||!t.paths.every((p:JsonInput)=>absolute(p)&&within(state.target.realpath,p))||!list(t.criteria)||!t.criteria.length||!list(t.dependencies)||t.dependencies.includes(t.id)||t.dependencies.some((id:JsonInput)=>!state.tasks.some((task:JsonInput)=>task.id===id))||!Array.isArray(t.requiredChecks)||missingChecks||!t.requiredChecks.every((c:JsonInput)=>descriptorValid(state,c,'check'))||!['pending',undefined].includes(t.status)||state.tasks.some((task:JsonInput)=>task.id===t.id&&['accepted','committed'].includes(task.status))||!authorized(state,t)){
+  if(!fields(t,['id','paths','criteria','requiredChecks','dependencies','approvalRef','approvalVersion','documentVersion','scopeVersion','targetVersion','status','followUp'])||!text(t.id)||!list(t.paths)||!t.paths.length||!t.paths.every((p:JsonInput)=>absolute(p)&&within(state.target.realpath,p))||!list(t.criteria)||!t.criteria.length||!list(t.dependencies)||t.dependencies.includes(t.id)||t.dependencies.some((id:JsonInput)=>!state.tasks.some((task:JsonInput)=>task.id===id))||!Array.isArray(t.requiredChecks)||missingChecks||!t.requiredChecks.every((c:JsonInput)=>descriptorValid(state,c,'check','task'))||!['pending',undefined].includes(t.status)||state.tasks.some((task:JsonInput)=>task.id===t.id&&['accepted','committed'].includes(task.status))||!authorized(state,t)){
    const reason=missingChecks
-    ?'A task without followUp requires requiredChecks; register a final Reviewer correction as a follow-up task with followUp: {findingIds}'
+    ?'A task without followUp requires requiredChecks; register a correction of final findings as a follow-up task with followUp: {findingIds}'
     :'Current approval and explicit pending task contract required';
    return hold(state,'task-contract',reason);
   }
@@ -164,19 +169,21 @@ function record({state,request,evidence}:{state:JsonInput;request:JsonInput;evid
   if(t.followUp!==undefined){
    if(!fields(t.followUp,['findingIds'])||!list(t.followUp.findingIds)||!t.followUp.findingIds.length)return hold(state,'task-contract','followUp must be {findingIds} with at least one unique finding ID');
    const reasons=[];
-   if(t.requiredChecks.length)reasons.push('A follow-up task requires requiredChecks: []; the final Reviewer recheck replaces Tester checks');
+   if(t.requiredChecks.length)reasons.push('A follow-up task requires requiredChecks: []; the final recheck of its findings replaces task Tester checks');
    const uncommitted=state.tasks.filter((task:JsonInput)=>task.id!==t.id&&!task.followUp&&task.status!=='committed');
    if(uncommitted.length)reasons.push('Commit every plan task before registering a follow-up task; not committed: '+uncommitted.map((task:JsonInput)=>task.id).join(', '));
    t.followUp.findingIds.forEach((id:JsonInput)=>{
     const finding=state.findings.find((f:JsonInput)=>f.id===id);
     if(!finding)reasons.push(`Unknown finding ${id}`);
-    else if(finding.scope!=='final'||finding.origin!=='final-review')reasons.push(`Finding ${id} is not a final-review finding; record the final review as a cooperative review and open the finding from it`);
+    else if(finding.scope!=='final'||!['final-test','final-review'].includes(finding.origin))reasons.push(`Finding ${id} is not a final-test or final-review finding; record the final check or review and open the finding from it`);
     else if(finding.status==='closed')reasons.push(`Finding ${id} is already closed`);
     else{
      const owner=state.tasks.find((task:JsonInput)=>task.id!==t.id&&task.followUp?.findingIds.includes(id));
      if(owner)reasons.push(`Finding ${id} already belongs to follow-up task ${owner.id}`);
     }
    });
+   const origins=new Set(state.findings.filter((f:JsonInput)=>t.followUp.findingIds.includes(f.id)&&['final-test','final-review'].includes(f.origin)).map((f:JsonInput)=>f.origin));
+   if(origins.size>1)reasons.push('A follow-up task takes findings of one origin; separate final-test and final-review findings');
    if(reasons.length)return hold(state,'task-contract',reasons.join('; '));
   }
   return allow(state,{task:{...structuredClone(t),status:'pending',source:'operator-attested',messageRef:entry.messageRef}});
@@ -185,7 +192,9 @@ function record({state,request,evidence}:{state:JsonInput;request:JsonInput;evid
  if(d.action==='open'){
   const check=state.checks.find((c:JsonInput)=>c.id===d.checkId&&!c.stale);
   if(!fields(d,['action','id','checkId','message'])||!text(d.id)||!text(d.message)||state.findings.some((f:JsonInput)=>f.id===d.id)||!check)return hold(state,'finding','Finding must link an existing check or review');
-  return allow(state,{finding:{id:d.id,checkId:check.id,scope:check.scope,taskId:check.taskId,origin:check.scope==='final'&&check.operation==='review'?'final-review':'check',status:'open',message:d.message,messageRef:entry.messageRef,source:'operator-attested'}});
+  const origin=findingOrigin(check.scope,check.operation);
+  if(origin==='final-test'&&finalReviewBegun(state))return hold(state,'verification-final-test',finalReviewBegunReason);
+  return allow(state,{finding:{id:d.id,checkId:check.id,scope:check.scope,taskId:check.taskId,origin,status:'open',message:d.message,messageRef:entry.messageRef,source:'operator-attested'}});
  }
  const finding=state.findings.find((f:JsonInput)=>f.id===d.id);
  const owner=state.tasks.find((t:JsonInput)=>t.followUp?.findingIds.includes(finding?.id));
@@ -212,13 +221,27 @@ export function evaluateCooperativeVerification({state,request,evidence}:{state:
  if(request.operation==='verification-result')return outcome({state,request,evidence});
  if(!['check','review'].includes(request.operation))return hold(state,'unsupported','Unsupported verification operation');
  const a=request.arguments,t=state.tasks.find((t:JsonInput)=>t.id===request.taskId);
- if(!fields(a,['scope','actor','descriptor','changeFingerprint','findingIds'])||!['task','final'].includes(a.scope)||!hash(a.changeFingerprint)||a.changeFingerprint!==current(state,a.scope,request.taskId,evidence?.changes)||!descriptorValid(state,a.descriptor,request.operation))return hold(state,'verification-fingerprint','Exact scope descriptor and current fingerprint required');
- if(a.scope==='task'&&t?.followUp)return hold(state,'verification-follow-up','Final Reviewer follow-up task has no Tester check');
+ if(!fields(a,['scope','actor','descriptor','changeFingerprint','findingIds'])||!['task','final'].includes(a.scope)||!hash(a.changeFingerprint)||a.changeFingerprint!==current(state,a.scope,request.taskId,evidence?.changes)||!(request.operation==='check'&&a.scope==='final')&&!descriptorValid(state,a.descriptor,request.operation,a.scope))return hold(state,'verification-fingerprint','Exact scope descriptor and current fingerprint required');
+ if(a.scope==='task'&&t?.followUp)return hold(state,'verification-follow-up','A follow-up task has no task Tester check; recheck its findings with the role that found them');
  if(a.scope==='task'&&(!authorized(state,t)||t.status==='held'||request.operation==='review'||!t.requiredChecks.some((d:JsonInput)=>same(d,a.descriptor))))return hold(state,'verification-task','Current task approval and exact assigned check required; Reviewer is final only');
- const finalCorrection=a.scope==='final'&&state.findings.some((f:JsonInput)=>f.origin==='final-review'&&f.status==='resolved'&&a.findingIds?.includes(f.id));
+ const origin=findingOrigin('final',request.operation);
+ const finalCorrection=a.scope==='final'&&Array.isArray(a.findingIds)&&state.findings.some((f:JsonInput)=>f.origin===origin&&f.status==='resolved'&&a.findingIds?.includes(f.id));
  if(a.scope==='final'){
-  if(request.operation!=='review')return hold(state,'verification-final','Final scope is review-only; record final-mode Tester results in the plan-level progress record and the canonical handoff record, not as a cooperative check');
-  if(request.taskId!==undefined)return hold(state,'verification-final','Final review takes no taskId');
+  if(request.operation==='check'){
+   if(request.taskId!==undefined)return hold(state,'verification-final','Final-mode Tester check takes no taskId');
+   if(!descriptorValid(state,a.descriptor,request.operation,a.scope))return hold(state,'verification-final','Final-mode Tester check requires descriptor {kind: "final-test", finalScope: "initial" or "recheck"}');
+   const ids=a.findingIds;
+   const valid=a.descriptor.finalScope==='initial'
+    ?ids===undefined||Array.isArray(ids)&&ids.length===0
+    :list(ids)&&ids.length>0&&ids.every((id:JsonInput)=>state.findings.some((f:JsonInput)=>f.id===id&&f.origin==='final-test'&&f.status==='resolved'));
+   if(!valid)return hold(state,'verification-final','finalScope recheck requires findingIds of resolved final-test findings; initial takes no findingIds');
+   if(finalReviewBegun(state))return hold(state,'verification-final-test',finalReviewBegunReason);
+  }else if(request.taskId!==undefined)return hold(state,'verification-final','Final review takes no taskId');
+  if(request.operation==='review'&&!finalCorrection){
+   const findings=state.findings.filter((f:JsonInput)=>f.origin==='final-test'&&f.status!=='closed').map((f:JsonInput)=>f.id);
+   const checks=state.intents.filter((i:JsonInput)=>i.operation==='check'&&i.scope==='final'&&!i.stale&&['prepared','unknown','mismatch'].includes(i.status)).map((i:JsonInput)=>i.requestId);
+   if(findings.length||checks.length)return hold(state,'verification-final-test',`Initial final review requires concluded final-mode Tester work; open findings: ${findings.join(', ')||'none'}; unrecorded checks: ${checks.join(', ')||'none'}`);
+  }
   const unaccepted=state.tasks.filter((t:JsonInput)=>!authorized(state,t)||!(['accepted','committed'].includes(t.status)||finalCorrection&&t.followUp&&t.status==='pending'));
   if(!state.tasks.length||unaccepted.length){
    const reason='Final review follows accepted tasks and required task checks';
@@ -227,13 +250,13 @@ export function evaluateCooperativeVerification({state,request,evidence}:{state:
  }
  if(a.scope==='final'&&!finalCorrection&&state.tasks.some((task:JsonInput)=>task.requiredChecks.some((descriptor:JsonInput)=>!state.checks.some((c:JsonInput)=>c.scope==='task'&&c.taskId===task.id&&c.operation==='check'&&!c.stale&&c.status==='passed'&&c.verdict==='proven'&&text(c.resultRef)&&canonicalCooperativeRole(c.verificationActor?.role)==='tester'&&same(c.descriptor,descriptor)&&(c.changeFingerprint===evidence.changes?.tasks?.[task.id]||task.status==='committed'&&state.commits?.some((commit:JsonInput)=>commit.taskId===task.id&&commit.observationSource==='local-git'&&commit.fingerprint===c.changeFingerprint&&commit.postCommitFingerprint===evidence.changes?.tasks?.[task.id]))))))return hold(state,'verification-final-checks','Initial final review requires current task Tester evidence');
  const expected=request.operation==='review'?'reviewer':'tester';
- if(a.actor?.role!==expected)return hold(state,'verification-independence',`Verification actor role must be ${expected} for ${request.operation}; final-review findings use a followUp task and a final Reviewer recheck`);
+ if(a.actor?.role!==expected)return hold(state,'verification-independence',`Verification actor role must be ${expected} for ${request.operation}; final findings use a followUp task and a recheck by the role that found them`);
  if(a.actor.id===request.actor.id)return hold(state,'verification-independence','The verification actor must differ from the Orchestrator actor');
  const reason=independenceReason(state,a.actor,request.taskId);
  if(reason)return hold(state,'verification-independence',reason);
  const findings=state.findings.filter((f:JsonInput)=>f.status!=='closed'&&(a.scope==='final'||f.scope==='task'&&f.taskId===request.taskId));
  if(a.findingIds!==undefined&&(!list(a.findingIds)||a.findingIds.some((id:JsonInput)=>!findings.some((f:JsonInput)=>f.id===id))))return hold(state,'finding-recheck','Unknown finding recheck');
- if(findings.some((f:JsonInput)=>f.status!=='resolved'||!text(f.resolutionRef)||f.resolutionActor?.role!=='implementer'||f.changeFingerprint!==a.changeFingerprint||!a.findingIds?.includes(f.id)||f.origin==='final-review'&&request.operation!=='review'||f.origin!=='final-review'&&request.operation!=='check'))return hold(state,'finding-recheck','Implementer resolution and the required Tester or final Reviewer recheck required');
+ if(findings.some((f:JsonInput)=>f.status!=='resolved'||!text(f.resolutionRef)||f.resolutionActor?.role!=='implementer'||f.changeFingerprint!==a.changeFingerprint||!a.findingIds?.includes(f.id)||f.origin!==findingOrigin(a.scope,request.operation)))return hold(state,'finding-recheck','Implementer resolution and a recheck by the role that found the finding required');
  const active=state.intents.find((i:JsonInput)=>['check','review'].includes(i.operation)&&['prepared','unknown','mismatch'].includes(i.status)&&i.scope===a.scope&&i.taskId===request.taskId&&same(i.descriptor,a.descriptor)&&!i.stale);
  if(active)return hold(state,'verification-active',`Reconcile the existing verification intent ${active.requestId} (status ${active.status}) with result or reconcile before preparing another`);
  const intent={requestId:request.requestId,operation:request.operation,status:'prepared',scope:a.scope,taskId:request.taskId,verificationActor:structuredClone(a.actor),descriptor:structuredClone(a.descriptor),changeFingerprint:a.changeFingerprint,findingIds:[...(a.findingIds??[])],scopeVersion:state.scopeVersion,targetVersion:state.targetVersion,versions:structuredClone(state.versions),target:structuredClone(state.target),approval:structuredClone(approval(state,request.taskId)),taskFingerprint:fingerprintRequest(a.scope==='final'?state.tasks:t),fingerprint:fingerprintRequest(request),source:'operator-attested'};
@@ -250,7 +273,7 @@ function outcome({state,request,evidence}:{state:JsonInput;request:JsonInput;evi
  const status=!valid?'mismatch':r.status;
  const check={id:intent.requestId,operation:intent.operation,scope:intent.scope,taskId:intent.taskId,descriptor:structuredClone(intent.descriptor),verificationActor:structuredClone(verificationActor),changeFingerprint:intent.changeFingerprint,resultRef:r?.messageRef,verdict:valid?d.verdict:'unverified',status:fresh&&status==='succeeded'&&d.verdict==='proven'?'passed':status==='failed'||d?.verdict==='unmet'?'failed':'unverified',stale:!fresh,source:'operator-attested'};
  const findings=[];
- if(check.status==='failed')findings.push({id:intent.requestId+':failure',checkId:check.id,scope:intent.scope,taskId:intent.taskId,origin:intent.operation==='review'?'final-review':'check',status:'open',source:'operator-attested',messageRef:r.messageRef});
+ if(check.status==='failed')findings.push({id:intent.requestId+':failure',checkId:check.id,scope:intent.scope,taskId:intent.taskId,origin:findingOrigin(intent.scope,intent.operation),status:'open',source:'operator-attested',messageRef:r.messageRef});
  if(check.status==='passed')for(const id of intent.findingIds){const f=state.findings.find((f:JsonInput)=>f.id===id);if(!f||f.status!=='resolved'||f.changeFingerprint!==intent.changeFingerprint)return hold(state,'finding-recheck','Finding changed after prepare');findings.push({...f,status:'closed',recheckRef:r.messageRef,recheckActor:structuredClone(d.actor)});}
  const transition={result:{...structuredClone(r),status,source:'operator-attested'},check,findings};
  return check.status==='passed'?allow(state,transition):{...hold(state,'verification-'+status,'Recorded outcome does not establish passing current evidence'),proposedTransition:transition};
@@ -292,4 +315,26 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
  const excluded=new Set(approvedDocumentPaths(state));
  const includes=(row:JsonInput)=>!excluded.has(row.path);
  return {tasks,taskSnapshots,final:fingerprintRequest({scope:'final',target:state.target,index:indexRows.filter(includes),rows:rows.filter(includes)}),transitionSnapshot};
+}
+
+const matchesUnresolved=(entry:JsonInput,item:JsonInput)=>entry.kind==='unmatched-result'&&!entry.resolvedBy&&entry.requestId===item.intentId&&entry.revision===item.revision;
+
+export function evaluateUnresolvedDisposition({state,request}:{state:JsonInput;request:JsonInput}){
+ const rule='unresolved-disposition';
+ if(request.actor.role!=='orchestrator')return hold(state,rule,'Orchestrator records the disposition');
+ const {messageRef,data:{approvalRef,entries}}=request.evidence;
+ for(const entry of entries)if(!state.unresolved.some((u:JsonInput)=>matchesUnresolved(u,entry)))return hold(state,rule,`No unresolved unmatched-result for intent ${entry.intentId} at revision ${entry.revision}`);
+ for(const {intentId} of entries)if(!state.intents.some((i:JsonInput)=>i.requestId===intentId&&['succeeded','failed','cancelled'].includes(i.status)))return hold(state,rule,`Intent ${intentId} is missing or not finished; record its actual result first`);
+ if(state.records.some((r:JsonInput)=>r.kind==='unresolved-disposition'&&r.data.approvalRef===approvalRef))return hold(state,rule,'A new user approval is required for each disposition');
+ return {...allow(state,{unresolvedDisposition:{requestId:request.requestId,messageRef,approvalRef,entries:structuredClone(entries)}}),ruleIds:['cooperative.'+rule]};
+}
+
+export function applyUnresolvedDisposition({state,disposition}:{state:JsonInput;disposition:JsonInput}){
+ const next=structuredClone(state);
+ const {requestId,messageRef,approvalRef,entries}=disposition;
+ for(const entry of next.unresolved)if(entries.some((item:JsonInput)=>matchesUnresolved(entry,item))){
+  entry.resolvedBy=requestId;
+  entry.disposition={approvalRef,messageRef};
+ }
+ return next;
 }

@@ -22,19 +22,22 @@ test('cooperative CLI examples cover the task lifecycle and pass input validatio
       validateCooperativeCommand({ command, input });
     }
     if (command === 'record') {
+      if (input.evidence.kind === 'unresolved-disposition') examples.add('unresolved disposition');
       if (input.evidence.kind === 'acceptance-evidence') examples.add('task registration');
       if (input.evidence.kind === 'approval' && input.evidence.data.documentRevision) {
         examples.add('document revision approval');
       }
     } else if (command === 'prepare') {
       examples.add(`prepare ${input.operation}`);
+      if (input.arguments?.descriptor?.kind === 'final-test') examples.add('prepare final-mode Tester check');
     } else {
       examples.add(command);
+      if (input.result?.data?.descriptor?.kind === 'final-test') examples.add('record final-mode Tester result');
     }
   }
 
   for (const example of ['task registration', 'document revision approval', 'handoff-record',
-    'prepare check', 'prepare accept', 'prepare commit', 'result', 'reconcile']) {
+    'prepare check', 'prepare final-mode Tester check', 'record final-mode Tester result', 'unresolved disposition', 'prepare accept', 'prepare commit', 'result', 'reconcile']) {
     assert.ok(examples.has(example), `missing example: ${example}`);
   }
 });

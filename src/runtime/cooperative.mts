@@ -1,6 +1,6 @@
 import {EXTERNAL_ACTIONS,reconcileCooperativeExternal,cooperativeSupport} from './external.mjs';
 import {reconcileCooperativeCommit} from './acceptance.mjs';
-import {applyVersionTransition,approval,evaluateCommittedImpact,evaluateCooperativeVerification,evaluateRevisionImpact,invalidateAffectedEvidence,readCooperativeChanges} from './verification.mjs';
+import {applyUnresolvedDisposition,applyVersionTransition,approval,evaluateCommittedImpact,evaluateCooperativeVerification,evaluateRevisionImpact,invalidateAffectedEvidence,readCooperativeChanges} from './verification.mjs';
 import {readApprovedCopy,readAssignmentGitEvidence,readCooperativeCommitGitEvidence} from './git-evidence.mjs';
 import {applyAssignmentDiscard,approvedDocumentsCurrent,completedTask,documentLineage,evaluateDocumentRevisionApproval,lineageRevisions,pendingDocumentRevisions,recordCooperativeAssignmentResult,taskDocumentPaths} from './assignment.mjs';
 import fs from 'node:fs/promises';
@@ -18,6 +18,17 @@ import {expectedCooperativePlanningKinds,hasExactPlanningKinds,preparedTargetInt
 type Dict=Record<string,any>;
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const sameCheckout=(a:Dict,b:Dict)=>['realpath','gitCommonDir','gitDir'].every(k=>a[k]===b[k]);
+function unrecordedResult(state:Dict,input:Dict){
+ const intent=state.intents.find((i:Dict)=>i.requestId===input.intentId);
+ if(!intent)return {decision:'hold',ruleIds:['cooperative.result-intent'],reason:`No intent ${input.intentId} in this workflow; use the requestId of its prepare request as intentId. Nothing was recorded`};
+ if(!['check','review'].includes(intent.operation))return;
+ if(input.actor.role!=='orchestrator')return {decision:'hold',ruleIds:['cooperative.result-actor'],reason:`A ${intent.operation} result must be submitted with actor.role "orchestrator"; put the Tester or Reviewer only in result.data.actor. Nothing was recorded`};
+ const {status,data}=input.result;
+ if(!['succeeded','failed'].includes(intent.status)||intent.status!==status)return;
+ const fingerprint=fingerprintRequest({status,data});
+ const recorded=state.results.find((r:Dict)=>r.requestId===intent.requestId&&fingerprintRequest({status:r.status,data:r.data})===fingerprint);
+ if(recorded)return {decision:'allow',ruleIds:['cooperative.result-recorded'],reason:`Intent ${input.intentId} already has this result; nothing was recorded`,recordedResult:{recordRequestId:recorded.recordRequestId,messageRef:recorded.messageRef}};
+}
 /** Only trusted code may inject observation/storage. CLI JSON cannot set either. */
 export async function runCooperativeCommand({cwd,workflowId,command,input,observe=observeCooperativeTarget,storage={},readGit=readAssignmentGitEvidence,readChanges=readCooperativeChanges,readCommitGit=readCooperativeCommitGitEvidence,readCopy=readApprovedCopy}:{cwd:string;workflowId:string|null|undefined;command:string;input:Dict;observe?:typeof observeCooperativeTarget;storage?:{link?:typeof fs.link;rename?:typeof fs.rename};readGit?:typeof readAssignmentGitEvidence;readChanges?:typeof readCooperativeChanges;readCommitGit?:typeof readCooperativeCommitGitEvidence;readCopy?:typeof readApprovedCopy}){
  validateWorkflowId(workflowId);validateCooperativeCommand({command,input});
@@ -80,6 +91,10 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   const currentTarget:Dict=await validateObservedTarget(cwd,await observe(cwd));
   if(!sameCheckout(state.target,currentTarget))return result(state,{decision:'hold',ruleIds:['cooperative.target']});
   const versions=await cooperativeVersions();
+  if(['reconcile','result'].includes(command)&&input.result&&same(currentTarget,state.target)&&same(versions,state.versions)){
+   const unrecorded=unrecordedResult(state,input);
+   if(unrecorded)return result(state,unrecorded);
+  }
   const readPlanningGit=(documents:Dict[])=>{
    const revisions=Array.isArray(documents)?lineageRevisions(documentLineage({state,documents})):[];
    return readGit({target:currentTarget,documents,...(revisions.length?{revisions}:{})});
@@ -273,6 +288,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
    }
    if(decision.proposedTransition?.assignmentDiscard)state=applyAssignmentDiscard({state,transition:decision.proposedTransition.assignmentDiscard});
    if(decision.proposedTransition?.versionTransition)state=applyVersionTransition({state,transition:decision.proposedTransition.versionTransition});
+   if(decision.proposedTransition?.unresolvedDisposition)state=applyUnresolvedDisposition({state,disposition:decision.proposedTransition.unresolvedDisposition});
    state.records.push(entry);
    if(decision.proposedTransition?.task)for(const marker of state.unresolved.filter((u:Dict)=>u.kind==='scope-changed'&&!u.resolvedBy&&u.scopeVersion<=state.scopeVersion)){
     const ids=(marker.affectedTaskIds?.length?marker.affectedTaskIds:state.tasks.map((t:Dict)=>t.id)).filter((id:string)=>!completedTask(state,id)),proof:Dict[]=[];let ready=ids.length>0;

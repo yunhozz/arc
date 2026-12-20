@@ -475,3 +475,13 @@ test('an unrevised plan accepts new progress after an earlier progress commit',a
   {gitPath:'plan.md',stagedHash:digest(current),approvedHash,approvalRequestId:null},
  ]);
 });
+
+test('follow-up acceptance pairs final-test with Tester and final-review with Reviewer',()=>{
+ for(const [origin,expected] of [['final-test','tester'],['final-review','reviewer']]){
+  for(const role of ['tester','reviewer']){
+   const f=followUpAcceptanceFixture();
+   Object.assign(f.state.findings[0],{origin,recheckActor:{id:'rechecker',role}});
+   assert.equal(accept(f).decision,role===expected?'allow':'hold');
+  }
+ }
+});
