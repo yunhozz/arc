@@ -20,6 +20,7 @@ import * as scratchApi from '../../lib/runtime/tool-access.mjs';
 import {startHostService} from '../../lib/runtime/host-service.mjs';
 import {render as renderGrok, renameForRouting as renameGrok} from '../../lib/platforms/formats/grok-markdown.mjs';
 
+const RESUME_PREAMBLE = 'ARC resume: temporary paths from earlier segments may be gone; create new ones under the current $TMPDIR.\n\n';
 const TERMINAL = ['completed', 'failed', 'cancelled'];
 const SECRET = 'sk-test-SECRET-0123456789abcdef';
 const REAL_PS_SKIP = 'real ps unavailable (sandbox/PATH): identity tests use tests/fixtures/bin/ps stub';
@@ -2384,7 +2385,7 @@ test('bridge preparation delivers UI materials and resume accepts evidence after
   assert.deepEqual(resumed.ui, {surfaces: ['terminal'], evidenceRecorded: false});
   const directory = path.join(b.directory, 'segments/1');
   const brief = await fs.readFile(path.join(directory, 'brief.md'), 'utf8');
-  assert.ok(brief.startsWith('resume brief\n\n## ARC UI skills (required)\n'));
+  assert.ok(brief.startsWith(RESUME_PREAMBLE + 'resume brief\n\n## ARC UI skills (required)\n'));
   assert.ok(brief.includes(path.join(directory, 'ui-skills/ui-ux-pro-max/scripts/search.py')));
   assert.ok(!brief.includes('Fixture full document'));
   await b.supervise();
@@ -2577,7 +2578,7 @@ test('resuming a version 4 bridge skips UI delivery and evidence checks', async 
   assert.equal(Object.hasOwn(lease, 'ui'), false);
   assert.equal(Object.hasOwn(record, 'uiSkills'), false);
   assert.equal(Object.hasOwn(record, 'uiEvidence'), false);
-  assert.equal(await fs.readFile(path.join(b.directory, 'segments/1/brief.md'), 'utf8'), 'original resume');
+  assert.equal(await fs.readFile(path.join(b.directory, 'segments/1/brief.md'), 'utf8'), RESUME_PREAMBLE + 'original resume');
 });
 
 test('a bridge task tester with none receives only the original brief and completes without an evidence block', async t => {

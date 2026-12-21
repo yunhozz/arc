@@ -160,7 +160,7 @@ git diff --stat -- tests/node/fixtures/installed-layout-golden.json tests/node/f
 
 **Interfaces:** export와 스키마는 그대로다. 테스트는 머리말을 리터럴 상수로 둔다.
 
-- [ ] **Step 1: 실패하는 테스트**
+- [x] **Step 1: 실패하는 테스트**
 
 | ID | 위치 | 변경 |
 |---|---|---|
@@ -207,8 +207,8 @@ test('identical commit result after settlement records nothing',async t=>{
 ```
 
   - 실행: `ARC_RUN_GIT_INTEGRATION=1 ARC_MCP_SYSTEM=off node --test tests/node/runtime-cooperative.test.mjs tests/node/runtime-acceptance.test.mjs tests/node/runtime-git.integration.test.mjs tests/node/role-bridge-resume.test.mjs` → exit 1. 실패는 T2-a~T2-g에서만 나온다(T2-e ①은 통과해도 된다).
-- [ ] **Step 2: RT-1 구현.** 상한 검사만 `Buffer.byteLength(RESUME_PREAMBLE+brief,'utf8')`로 바꾸고 `bytes<1`은 원래 `brief`로 검사한다. `:385`에는 `brief:RESUME_PREAMBLE+brief`를 넘긴다.
-- [ ] **Step 3: RT-2 구현.** `cooperative.mts:24-25`만 바꾼다. 나머지 조건은 `:27-31`과 `:95`가 이미 검사한다.
+- [x] **Step 2: RT-1 구현.** 상한 검사만 `Buffer.byteLength(RESUME_PREAMBLE+brief,'utf8')`로 바꾸고 `bytes<1`은 원래 `brief`로 검사한다. `:385`에는 `brief:RESUME_PREAMBLE+brief`를 넘긴다.
+- [x] **Step 3: RT-2 구현.** `cooperative.mts:24-25`만 바꾼다. 나머지 조건은 `:27-31`과 `:95`가 이미 검사한다.
 
 ```ts
  const commit=intent.operation==='commit';
@@ -216,7 +216,7 @@ test('identical commit result after settlement records nothing',async t=>{
  if(input.actor.role!=='orchestrator'){if(commit)return;return {/* 기존 result-actor 응답 그대로 */};}
 ```
 
-- [ ] **Step 4: 생성과 hash 교체**
+- [x] **Step 4: 생성과 hash 교체**
 
 ```bash
 node scripts/build.mjs
@@ -225,7 +225,7 @@ node scripts/update-manifest.mjs
 ```
 
   두 번째 명령의 출력으로 `runtime-versions.test.mjs:11`의 `baselineHash`를 바꾼다. `:9-10`은 그대로 둔다.
-- [ ] **Step 5: 확인**
+- [x] **Step 5: 확인**
 
 ```bash
 node scripts/build.mjs --check

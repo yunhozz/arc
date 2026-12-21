@@ -189,7 +189,9 @@ test('cooperative acceptance reconciles actual focused Git commit and preserves 
    const requestId='r'+revision;await mutate('reconcile',{intentId,result});stored=JSON.parse(await fs.readFile(statePath));
    assert.equal(stored.target.head,commit);assert.equal(stored.tasks[0].status,'committed');assert.equal(stored.commits.length,1);assert.equal(stored.commits[0].commit,commit);assert.equal(stored.checks[0].changeFingerprint,changeFingerprint);
    assert.equal((await cli('status')).state.tasks[0].status,'committed');
-   await cli('reconcile',{requestId,expectedRevision:revision-1,actor,intentId,result},3);await mutate('reconcile',{intentId,result},3);
+   await cli('reconcile',{requestId,expectedRevision:revision-1,actor,intentId,result},3);
+   const repeated=await mutate('reconcile',{intentId,result});
+   assert.deepEqual(repeated.ruleIds,['cooperative.result-recorded']);
    assert.equal(JSON.parse(await fs.readFile(statePath)).commits.length,1);
   }
   assert.equal(git('rev-parse','HEAD'),commit);assert.equal(git('diff','--cached','--name-only'),'');

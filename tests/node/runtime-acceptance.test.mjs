@@ -206,8 +206,11 @@ for(const revised of [false,true])test(revised?'durable commit observes the task
  assert.equal(stored.intents.find(i=>i.requestId==='r1').status,'succeeded');
  const status=await runCooperativeCommand({...args,command:'status',readGit:async()=>({documents:[{gitPath:'plan.md',headHash:V2P}]})});
  assert.equal(status.decision,'allow');
- assert.equal((await invoke('reconcile',{intentId:'r1',result})).decision,'hold');stored=JSON.parse(await fs.readFile(file));assert.equal(stored.commits.length,1);
- assert.deepEqual(observedDocuments,Array(6).fill(revised?[{gitPath:'plan.md',commit:oid('e'),approvedHash:V2,copyPath:'/repo/.git/arc/v2.md',originalHash:V1,retiredCopies:[]}]:undefined));
+ const repeated=await invoke('reconcile',{intentId:'r1',result});
+ assert.equal(repeated.decision,'allow');
+ assert.deepEqual(repeated.ruleIds,['cooperative.result-recorded']);
+ stored=JSON.parse(await fs.readFile(file));assert.equal(stored.commits.length,1);
+ assert.deepEqual(observedDocuments,Array(5).fill(revised?[{gitPath:'plan.md',commit:oid('e'),approvedHash:V2,copyPath:'/repo/.git/arc/v2.md',originalHash:V1,retiredCopies:[]}]:undefined));
  if(revised){
   assert.deepEqual(stored.commits[0].documents,[{gitPath:'plan.md',contentHash:V2P,approvedHash:V2,approvalRequestId:'approval:v2'}]);
   assert.deepEqual(status.pendingRevisions,[]);
