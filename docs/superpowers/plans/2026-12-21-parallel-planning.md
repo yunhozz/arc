@@ -48,7 +48,7 @@
 **Interfaces:**
 - Produces: anchor `parallel-plan-fields`, `bridge-commit-window`, `concurrent-task-overlap`과 brief 필드 `deferredArtifacts`, `concurrentTasks`, `deferredChecks`
 
-- [ ] **Step 1: 실패 테스트를 씁니다** (`tests/node/parallel-plan-contract.test.mjs`)
+- [x] **Step 1: 실패 테스트를 씁니다** (`tests/node/parallel-plan-contract.test.mjs`)
 
 테스트에는 pin 전문을 넣지 않습니다. `rule pin texts appear in no other test file` 검사가 중복을 거부하기 때문입니다.
 
@@ -123,12 +123,12 @@ test('fragments and skills cite the definitions', () => {
 });
 ```
 
-- [ ] **Step 2: RED를 확인합니다**
+- [x] **Step 2: RED를 확인합니다**
 
 Run: `node --test --test-reporter=tap tests/node/parallel-plan-contract.test.mjs`
 Expected: 네 테스트가 모두 실패합니다.
 
-- [ ] **Step 3: `planning-common.md`를 고칩니다**
+- [x] **Step 3: `planning-common.md`를 고칩니다**
 
 `<a id="dependency-and-readiness-record"></a>` 바로 앞에 넣습니다.
 
@@ -186,7 +186,7 @@ Example (ARC repository): `MANIFEST.sha256`, `tests/installer-parity.json` and t
 
 `Take the initial ready batch, predecessors, resources and serialization reasons from the approved plan's Parallel Map and task blocks under [Parallel plan fields](planning-common.md#parallel-plan-fields). When Orchestrator serializes differently from the plan, record the reason; an invalid \`Serial reason\` is corrected in the plan.`
 
-- [ ] **Step 4: `commit-common.md`를 고칩니다**
+- [x] **Step 4: `commit-common.md`를 고칩니다**
 
 :47 문단 다음에 두 문단을 넣습니다.
 
@@ -196,7 +196,7 @@ In a plan with deferred artifacts, a verified intermediate commit means that the
 On the bridge route, commit accepted tasks under the [bridge commit window](coordination-common.md#bridge-commit-window). On the native route, commit each accepted task's paths right after acceptance.
 ```
 
-- [ ] **Step 5: `coordination-common.md`를 고칩니다**
+- [x] **Step 5: `coordination-common.md`를 고칩니다**
 
 1. :214의 `; DO NOT prepare the next dispatch of the same workflow before both are recorded.`를 다음으로 바꿉니다.
    `. An unrecorded terminal event holds only dispatches that depend on that dispatch's result. Prepare and start independent task dispatches of the same ready batch together within capacity.`
@@ -231,7 +231,7 @@ Item 3 also carries these value fields. Omit a field that does not apply, and ci
 `concurrentTasks` lists at most 10 tasks. When one task has more than 20 paths, summarize them as directory prefixes ending in `/` that cover every original path. Above 10 tasks, cite the plan path and its Parallel Map and list only the running task IDs.
 ```
 
-- [ ] **Step 6: `verification-common.md`를 고칩니다**
+- [x] **Step 6: `verification-common.md`를 고칩니다**
 
 :10의 Task mode 문단 다음에 넣습니다.
 
@@ -240,13 +240,13 @@ Item 3 also carries these value fields. Omit a field that does not apply, and ci
 **Concurrent task overlap:** For each other task in the brief's `concurrentTasks` that is not yet accepted, a related test item of this task overlaps when (a) the test file or a fixture it uses is inside that task's paths, (b) the test imports or runs a module inside those paths, or (c) the test reads as data a file inside those paths or an output generated, rendered or installed from one. Apply the required pinning search to those paths as well, and read the imports of the selected test files for (b); this is not a reverse dependency search. Run every item that does not overlap at once. Report each overlapping item as `deferred-overlap` with the item, the overlapping task ID and the criterion. After the overlapping tasks are accepted, Orchestrator reuses the same Tester to run only the remaining items. When tasks overlap each other, including a cycle of three or more, DO NOT wait for acceptance: once every Implementer in the cycle is terminal, run the overlapping items in task order, and rerun them if any of those tasks changes afterward. The task is accepted only after every item has run and passed. A plan puts tasks that clearly overlap each other in different batches with that `Serial reason`; Orchestrator MAY delay a Tester dispatch when the plan already shows the overlap.
 ```
 
-- [ ] **Step 7: 조각과 SKILL을 고칩니다**
+- [x] **Step 7: 조각과 SKILL을 고칩니다**
 
 - `planner.task-shape` 끝에 붙입니다: ` Give every top-level task the \`**Parallel:**\` block and the plan header the Parallel Map and Deferred Artifacts tables, following installed ARC \`references/planning-common.md#parallel-plan-fields\`.`
 - `tester.verification-steps`의 3번 항목 끝에 붙입니다: ` In task mode, when the brief lists \`concurrentTasks\`, follow installed ARC \`references/verification-common.md#concurrent-task-overlap\` and report the paths searched for overlap and each \`deferred-overlap\` item with its task ID and criterion, or "no overlap".`
 - 네 `SKILL.md`의 `Each top-level task (one plan task, ...` 문단 다음에 같은 한 줄을 넣습니다: `At plan execution, start the approved plan's first ready batch concurrently within capacity under [planning](references/planning.md#dependency-and-readiness-record).`
 
-- [ ] **Step 8: `rule-pins.json`을 손으로 갱신합니다**
+- [x] **Step 8: `rule-pins.json`을 손으로 갱신합니다**
 
 이 파일의 재생성 스크립트는 찾지 못했습니다. `pinned-outputs.json`의 갱신 방법도 "Update the pinned instruction text to match the approved rule changes"입니다.
 1. `node --test tests/node/rule-pins.test.mjs`를 실행합니다. `RP-…/platform`으로 실패한 pin은 이번에 바꾼 문장인지 확인하고 그 `text`만 새 문장으로 바꿉니다. 바꾸지 않은 문장이면 원본 편집을 되돌립니다. :307 관련 `RP-853`은 그대로 통과해야 합니다.
@@ -263,14 +263,14 @@ Item 3 also carries these value fields. Omit a field that does not apply, and ci
 | `verification` | `The task is accepted only after every item has run and passed.` | `approval` |
 | `core` | Step 7의 SKILL 한 줄 | `permission` |
 
-- [ ] **Step 9: 공유 생성물을 갱신합니다**
+- [x] **Step 9: 공유 생성물을 갱신합니다**
 
 1. `node scripts/update-manifest.mjs`를 실행합니다. Expected: `Updated manifest (N files)`
 2. `node tests/node/fixtures/installed-layout.mjs --diff`로 바뀐 항목이 이 task의 지침 파일에서 온 것인지 확인한 뒤 `--write`를 실행합니다. 무관한 파일이 있으면 쓰지 않고 보고합니다.
 3. `node --test tests/node/plan.test.mjs`를 실행해 실패한 `renderingBaseline` 키만 actual 값으로 바꿉니다.
 4. `node scripts/update-manifest.mjs`를 다시 실행합니다.
 
-- [ ] **Step 10: GREEN을 확인합니다**
+- [x] **Step 10: GREEN을 확인합니다**
 
 Run: `node --test --test-reporter=tap tests/node/parallel-plan-contract.test.mjs tests/node/rule-pins.test.mjs tests/node/composite-instructions.test.mjs tests/node/agent-fragments.test.mjs tests/node/instruction-layout.test.mjs tests/node/test-scope-contract.test.mjs tests/node/role-policy.test.mjs tests/node/global-config.test.mjs`
 Run: `node --test --test-reporter=tap tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/manifest.test.mjs tests/node/package-references.test.mjs`
@@ -281,7 +281,7 @@ Run: `node scripts/update-manifest.mjs --check`
 Run: `node scripts/check-installer-parity.mjs`
 Expected: 모두 통과합니다. 서로 독립이므로 동시에 실행해도 됩니다.
 
-- [ ] **Step 11:** Orchestrator가 수락 후 커밋합니다: `feat(prompts): 병렬 계획 필드와 묶음 커밋 규칙 추가`
+- [x] **Step 11:** Orchestrator가 수락 후 커밋합니다: `feat(prompts): 병렬 계획 필드와 묶음 커밋 규칙 추가`
 
 **AC:** AC1~AC13
 **고정하는 소비자:** `scripts/related-tests.mjs`가 네 고정값(`manifest`, `installed-layout`, `rendering-baseline`, `rule-pins`)을 확인했습니다. `src/`를 바꾸지 않으므로 `runtime-hash`는 해당하지 않습니다.

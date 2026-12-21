@@ -193,10 +193,57 @@ List only related tests and static checks as required task checks. Full regressi
 
 Include the provisional trigger judgment with the substitute-check list and reasons in the plan's final verification section. The final verification section also lists the combined related tests with each item's source task, all contract tests and check scripts, and the planned final behavior checks with their tools or skills and assumed gate states, or none with the reason. The plan names no full regression command, check or criterion in any section, even when the user's request explicitly asks for full regression; its final verification section states that Orchestrator asks the user whether to run full regression before the final-mode Tester is assigned, or cites the quoted explicit request or refusal already recorded as the workflow's decision, and Orchestrator removes any full regression item from the plan in its review. A plan names a pre-change capture only under [Baseline mode](verification.md#test-scope-and-result-comparison), stating the condition it meets and the acceptance criterion that requires the comparison; a full regression approval, a generic step that records current failures or a wish to compare failures does not qualify, and a full regression baseline needs no plan step. Orchestrator's plan review returns a capture step that states neither condition.
 
+<a id="parallel-plan-fields"></a>
+### Parallel plan fields
+
+Split work that can proceed independently by default. Put this block in every top-level task after `**Files:**` and before `**Interfaces:**`:
+
+```markdown
+**Parallel:**
+- Batch: B1
+- After: none
+- Paths: `src/api/users.ts`, `tests/users.test.ts`
+- Shared: `docs/catalog.json` (deferred), `package-lock.json` (in-task)
+- Serial reason: none
+```
+
+| Field | Format | Rule |
+|---|---|---|
+| `Batch` | `B<integer>` | Tasks of one batch MAY start together once their `After` is met. Numbers follow the possible start order. |
+| `After` | Task IDs or `none` | List only predecessors whose result, contract or artifact the task needs. |
+| `Paths` | Path list | Paths the task's Implementer may change, with the meaning of runtime `allowedPaths`; a trailing `/` is a directory prefix. `Paths` of tasks in one batch MUST NOT overlap. |
+| `Shared` | `<path> (deferred\|in-task)` list or `none` | Shared artifacts, contracts and resources, classified below. |
+| `Serial reason` | Sentence or `none` | Required when `After` is not `none`, and when a task without a dependency is in another batch. A general reason such as list order or safety is invalid. |
+
+After Global Constraints, the plan header carries these two tables:
+
+```markdown
+## Parallel Map
+| Batch | Tasks | Waits for | Reason |
+|---|---|---|---|
+| B1 | T1, T2 | none | — |
+| B2 | T3 | T1 | uses the schema T1 produces |
+| B3 | TI | T1–T3 | integrates shared artifacts |
+
+## Deferred Artifacts
+| Artifact | Regenerate | Check | Integration task |
+|---|---|---|---|
+| `docs/catalog.json` | `<regenerate command>` | `<check command>` | TI |
+```
+
+**Shared artifact classification:** A shared artifact is `deferred` when the checks of every intermediate task that affects it pass without the up-to-date artifact; otherwise it is `in-task`. Judge snapshots and golden files by this test, not by their kind.
+
+- `deferred`: intermediate tasks leave the artifact unchanged, and one final integration task regenerates and checks it once.
+- `in-task`: the task regenerates the artifact itself. Only tasks that hold the same artifact as `in-task` run one after another.
+
+Example (ARC repository): `MANIFEST.sha256`, `tests/installer-parity.json` and the installed baseline hashes are `deferred`; `package-lock.json` in a dependency change and `tests/node/fixtures/rule-pins.json` in a pinned wording change are `in-task`.
+
+**Integration task:** Its `After` lists every task that affects a deferred artifact, its `Paths` are the deferred artifacts, and its steps are the table's Regenerate and Check commands. It follows the normal Implementer, task Tester, acceptance and commit path.
+
 <a id="dependency-and-readiness-record"></a>
 ## Dependency and readiness record
 
-After approval and before first assignment, canonically link every task ID to plan version. Record explicit/implicit predecessors, inputs/outputs/shared contracts, files/conflicting resources, check/Tester paths, ready/held/reasons, initial ready batch and capacity/serialization reasons. Analyze shared APIs/contracts/generated artifacts/resources even across files. Unsettled contracts/incomplete dependencies block affected tasks; same-file concurrent Implementers are forbidden even on different lines. File separation/list order proves no independence.
+After approval and before first assignment, canonically link every task ID to plan version. Record explicit/implicit predecessors, inputs/outputs/shared contracts, files/conflicting resources, check/Tester paths, ready/held/reasons, initial ready batch and capacity/serialization reasons. Analyze shared APIs/contracts/generated artifacts/resources even across files. Unsettled contracts/incomplete dependencies block affected tasks; same-file concurrent Implementers are forbidden even on different lines. File separation/list order proves no independence. Take the initial ready batch, predecessors, resources and serialization reasons from the approved plan's Parallel Map and task blocks under [Parallel plan fields](planning-common.md#parallel-plan-fields). When Orchestrator serializes differently from the plan, record the reason; an invalid `Serial reason` is corrected in the plan.
 
 Ready requires approvals/preparation, settled inputs/contracts, predecessor checks/Orchestrator acceptance/verified commits or accepted no-change, nonconflicting ownership/resources, available checks/Tester and slots under both full-tree ARC and lower actual runtime limits. Read [limits](limits.md); report runtime constraints without claiming capability. Start ready independent tasks concurrently with fresh Implementers within capacity. On the bridge route, independent Implementers that share one checkout MAY run in parallel only when their `allowedPaths` do not overlap, and otherwise run one at a time; no bridge dispatch shares a checkout in which a native Implementer writes, under [coordination](coordination.md#bridge-target-rules). Record holds/serialization rather than silently following order. Preserve risk/Tester/Reviewer/target gates.
 

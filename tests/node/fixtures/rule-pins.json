@@ -15985,6 +15985,126 @@
       "origin": [
         "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.4, I21)"
       ]
+    },
+    {
+      "id": "RP-1099",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A shared artifact is `deferred` when the checks of every intermediate task that affects it pass without the up-to-date artifact; otherwise it is `in-task`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1100",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`Paths` of tasks in one batch MUST NOT overlap.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-1101",
+      "doc": "commit",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In such a plan, DO NOT request or perform push, merge or publish until the integration task is accepted and committed; explicit user authorization is still required.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "external"
+    },
+    {
+      "id": "RP-1102",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An unrecorded terminal event holds only dispatches that depend on that dispatch's result.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1103",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "This applies to every bridge role, including a Tester with empty `allowedPaths` and read-only roles: each dispatch compares `git status` snapshots of its worktree taken before and after its run, and a commit removes the committed paths from that listing, so the running dispatch can record them as its own change and fail as `permission_violation_observed`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1104",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Prepare and start no new dispatch, of any role, whose workspace is that worktree.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1105",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The task is accepted only after every item has run and passed.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-1106",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "At plan execution, start the approved plan's first ready batch concurrently within capacity under [planning](references/planning.md#dependency-and-readiness-record).",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "permission"
     }
   ]
 }
