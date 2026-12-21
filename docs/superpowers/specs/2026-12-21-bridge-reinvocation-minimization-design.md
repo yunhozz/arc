@@ -70,8 +70,8 @@
 | ID | 파일:위치 | 방식 | 내용 |
 |---|---|---|---|
 | D-B2 | `coordination-common.md:73-77` 표 | 행 3개 추가 | 아래 표 참고 |
-| D-L1 | `coordination-common.md:81` 끝 | 덧붙임 | "When the work changes a rule's wording or an identifier, Orchestrator searches that wording and identifier across `shared/`, `lib/prompts/`, `lib/policy/` and `tests/` and lists every hit in the scope." |
-| D-D3 | `handoff-common.md:10` 끝 | 덧붙임 | "When a bridge role returns a hold, resume it once with a brief that fixes the cause; if the next segment holds for the same cause, report the cause and alternatives to the user before resuming again." |
+| D-L1 | `coordination-common.md:81` 끝 | 덧붙임 | "When the work changes a rule's wording or an identifier, Orchestrator searches that wording and identifier across `shared/`, `lib/prompts/`, `lib/policy/` and `tests/` and lists every hit in the scope. Rewrite any sentence the role could read in two ways, such as an argument's direction or "writes nothing", so that only one reading remains." |
+| D-D3 | `handoff-common.md:10` 끝 | 덧붙임 | "Before resuming a bridge role, settle from its evidence or a read-only check of your own whatever does not require that role; never substitute this for a required test run. Resume only for what remains, with every known gap in one brief. If the next segment holds for the same cause, report the cause and alternatives to the user before resuming again." |
 | D-M1 | `verification-common.md:199`와 `handoff-common.md:208` 끝 | 같은 문장 덧붙임 | "`result` and `reconcile` record the same outcome; submit each intent's outcome once. An identical resubmission for a check, review or commit intent records nothing." |
 | D-K1 | `handoff-prep-common.md:37` 끝 | 덧붙임 | "A revision stays pending until a task acceptance commit, a final follow-up commit or the closing `docs(plan)` commit carries it under [commit](commit.md#execution-time-plan-document-updates); NEVER commit it alone." |
 | D-E1 | `cooperative-cli.md` "Prepare the check" 절 뒤 | 새 절 `### Prepare the final review` | 한 줄 설명과 `json prepare` 블록 하나. 블록 내용은 아래 참고 |
@@ -260,6 +260,7 @@ AC14 측정 명령 (final behavior check):
 | U3 | 방식 2 (지침 + 런타임 두 곳) | 1: 지침만 (Orchestrator가 매번 수동 주입), 3: 스키마 필드 추가 (범위가 큼) | RT-1, RT-2 |
 | U4 | 기준값 재생성 도구 포함 | 제외 | 3.4 |
 | U5 | 구현할 때 토큰 효율성 | — | 덧붙이기와 교체 위주, AC14 |
+| U6 | 재개 전에 Orchestrator가 풀 수 있는 것은 직접 해결하고, 브리프의 두 가지로 읽히는 문장을 없앤다. (사용자: "핵심은 Orchestrator의 bridge 재호출 최소화야", "응, 추가해줘") | 보류마다 한 번 재개 (T1 실행에서 불필요한 재개를 권하는 규칙임이 드러남) | D-D3, D-L1 |
 
 **작성자 판단**
 

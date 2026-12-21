@@ -12432,7 +12432,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Redirect each suite command's standard output and standard error to its own log file in the brief's temporary location, use a per-test reporter when the runner already has one (Node `--test-reporter=tap`, pytest `--junitxml=<path>`, Go `go test -json`), and read totals, failing test names and excerpts from those files.",
+      "text": "Redirect the standard output and standard error of each suite command, and of any other command whose output may be long, such as a test search, to its own log file in the brief's temporary location, use a per-test reporter when the runner already has one (Node `--test-reporter=tap`, pytest `--junitxml=<path>`, Go `go test -json`), and read totals, failing test names and excerpts from those files.",
       "origin": [
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-2"
       ],
@@ -16196,6 +16196,156 @@
         "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
       ],
       "category": "role-boundary"
+    },
+    {
+      "id": "RP-1113",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a command you wrote (syntax, key, option, redirection, temporary path) is not a reason to stop unless it left a partial file change: fix it and rerun. Run multi-line scripts from a file and check every exit code. When you hold, name the brief condition or environment fact that requires it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1114",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a command you wrote (syntax, key, option, redirection, temporary path) is not a reason to stop unless it left a partial file change: fix it and rerun. Run multi-line scripts from a file and check every exit code. When you hold, name the brief condition or environment fact that requires it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1115",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Report the calls used against the budget in each return.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-F1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1116",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Cite path:line for every spec statement about runtime behavior; return one you cannot cite as a Scouter lookup request.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-F2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1117",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| Implementer, Tester | `dataShapes` | `{path: key path and one example entry}` | No structured data file is edited or read as data |\n| Tester | `relatedTests` | Confirmed list grouped as pinned / exact path / name reference | Never |\n| Tester | `envDependentTests` | `[{test, condition, isolatedCommand}]` | No known environment-dependent test |",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-B2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1118",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the work changes a rule's wording or an identifier, Orchestrator searches that wording and identifier across `shared/`, `lib/prompts/`, `lib/policy/` and `tests/` and lists every hit in the scope. Rewrite any sentence the role could read in two ways, such as an argument's direction or \"writes nothing\", so that only one reading remains.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-L1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1119",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before resuming a bridge role, settle from its evidence or a read-only check of your own whatever does not require that role; never substitute this for a required test run. Resume only for what remains, with every known gap in one brief. If the next segment holds for the same cause, report the cause and alternatives to the user before resuming again.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-D3"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-1120",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`result` and `reconcile` record the same outcome; submit each intent's outcome once. An identical resubmission for a check, review or commit intent records nothing.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-M1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1121",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`result` and `reconcile` record the same outcome; submit each intent's outcome once. An identical resubmission for a check, review or commit intent records nothing.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-M1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1122",
+      "doc": "handoff-prep",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A revision stays pending until a task acceptance commit, a final follow-up commit or the closing `docs(plan)` commit carries it under [commit](commit.md#execution-time-plan-document-updates); NEVER commit it alone.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-K1"
+      ],
+      "category": "git"
     }
   ]
 }

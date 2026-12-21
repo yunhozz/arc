@@ -75,10 +75,13 @@ Item 3 also carries these value fields. Omit a field that does not apply, and ci
 | Implementer | `deferredArtifacts` | Path list | The task has no deferred artifact |
 | Task Tester | `concurrentTasks` | `[{taskId, paths}]` | No other unaccepted running or ready task shares the worktree |
 | Task Tester | `deferredChecks` | Check command list | No check moved to the integration task |
+| Implementer, Tester | `dataShapes` | `{path: key path and one example entry}` | No structured data file is edited or read as data |
+| Tester | `relatedTests` | Confirmed list grouped as pinned / exact path / name reference | Never |
+| Tester | `envDependentTests` | `[{test, condition, isolatedCommand}]` | No known environment-dependent test |
 
 `concurrentTasks` lists at most 10 tasks. When one task has more than 20 paths, summarize them as directory prefixes ending in `/` that cover every original path. Above 10 tasks, cite the plan path and its Parallel Map and list only the running task IDs.
 
-Before sending a brief, Orchestrator checks it against its sources: every cited path exists, or its parent directory exists when the role is to create it; every procedure reproduces the actual product flow and cites the code location that fixes its call order; every criterion is achievable by design; and the brief states a normalization rule for each value that changes on every run, such as a newly minted token, a timestamp or an absolute path stored in a copied home directory, together with the environment facts the role needs. Orchestrator corrects any gap before dispatch.
+Before sending a brief, Orchestrator checks it against its sources: every cited path exists, or its parent directory exists when the role is to create it; every procedure reproduces the actual product flow and cites the code location that fixes its call order; every criterion is achievable by design; and the brief states a normalization rule for each value that changes on every run, such as a newly minted token, a timestamp or an absolute path stored in a copied home directory, together with the environment facts the role needs. Orchestrator corrects any gap before dispatch. When the work changes a rule's wording or an identifier, Orchestrator searches that wording and identifier across `shared/`, `lib/prompts/`, `lib/policy/` and `tests/` and lists every hit in the scope. Rewrite any sentence the role could read in two ways, such as an argument's direction or "writes nothing", so that only one reading remains.
 
 Before sending the brief, Orchestrator also checks that:
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node ≥22 (`node:test`), TypeScript(`.mts` → 생성 `.mjs`), Python `unittest`
 
-**Spec:** `docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md` v2, SHA-256 `35df054144e2fa0830d3ceb8fcd5fe637106a193d152313721442fc62853ceab` (v1 `951280773eac0dc7404f0953ae40d95966548629248d03872279d182c3492622`은 `user-spec-approval-2026-12-21`로 승인. v2 차이는 plan 승인에 포함)
+**Spec:** `docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md` v3, SHA-256 `ddc2f871571b42769d95ab18198d9841de1f60d7c9fb5be75d07bfa88e45743c` (v1 `951280773eac0dc7404f0953ae40d95966548629248d03872279d182c3492622`은 `user-spec-approval-2026-12-21`로 승인. v2는 `user-plan-approval-2026-12-21`, v3는 `user-revision-approval-2026-12-21`로 승인. v3는 Task 3에만 영향)
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/parallel-planning-scouter-documents`, 시작 HEAD `7698a7b6ac4828c7d82ee7cb767c3162fb2a47ba`
 
@@ -261,16 +261,16 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.t
 
 **데이터 형태:** `agent-fragments.json`은 `{fragments:[{id,text}], targets:[{path,fragments:[id]}]}`이고 `text`는 줄바꿈이 `\n`인 한 줄 문자열이다. 바꿀 `text`는 spec 3.1의 네 id뿐이다. pin 형식은 Task 1과 같다.
 
-- [ ] **Step 1: 기대값 먼저 (RED)**
+- [x] **Step 1: 기대값 먼저 (RED)**
   - `node tests/node/fixtures/rule-pins.mjs next-id` → `RP-1113`. 여기서부터 spec 3.5 표 순서대로 신규 pin 10개를 `rules` 끝에 더한다.
   - D-B2 pin의 `text`는 추가하는 표의 연속한 세 행 전체를 `\n`으로 이은 것이다. 그래야 AC3의 세 필드가 모두 검사된다.
   - `node tests/node/fixtures/rule-pins.mjs set RP-859 '<R-A2 문장>'` (작은따옴표로 감싼다. 문장에 작은따옴표가 없다)
   - `cooperative-cli-examples.test.mjs`의 필수 목록에 `'prepare review'`를 더한다.
   - `node tests/node/fixtures/rule-pins.mjs check` → exit 1, 11개 ID × 4개 플랫폼 = 44줄
   - `node --test tests/node/cooperative-cli-examples.test.mjs` → exit 1, `missing example: prepare review`
-- [ ] **Step 2: 조각 수정.** R-A1(두 곳), R-A2, R-F1, R-F2. `tester.verification-steps` step 2에서 R-A2는 기존 RP-859 자리에 두고 R-A1은 step 2 맨 끝에 둔다(순서 검사 `agent-fragments.test.mjs:159`).
-- [ ] **Step 3: 문서 수정.** D-B2, D-L1, D-D3, D-M1(두 문서), D-K1, D-E1. D-E1은 "Prepare the check" 절과 "Record the check result" 절 사이(`cooperative-cli.md:97`)에 둔다. 최상위 `requestId`, `expectedRevision`, `actor`(orchestrator)는 `:67-74` 예시를 따르고, 작은 객체는 한 줄로 써서 D-E1 전체를 1,100B 이하로 한다.
-- [ ] **Step 4: 재생성**
+- [x] **Step 2: 조각 수정.** R-A1(두 곳), R-A2, R-F1, R-F2. `tester.verification-steps` step 2에서 R-A2는 기존 RP-859 자리에 두고 R-A1은 step 2 맨 끝에 둔다(순서 검사 `agent-fragments.test.mjs:159`).
+- [x] **Step 3: 문서 수정.** D-B2, D-L1, D-D3, D-M1(두 문서), D-K1, D-E1. D-E1은 "Prepare the check" 절과 "Record the check result" 절 사이(`cooperative-cli.md:97`)에 둔다. 최상위 `requestId`, `expectedRevision`, `actor`(orchestrator)는 `:67-74` 예시를 따르고, 작은 객체는 한 줄로 써서 D-E1 전체를 900B 이하로 한다.
+- [x] **Step 4: 재생성**
 
 ```bash
 node tests/node/fixtures/rule-pins.mjs check
@@ -279,7 +279,7 @@ npm run update:baselines
 ```
 
   다른 기존 pin이 `check`에 걸리면 spec 3.5의 마지막 항목을 따른다.
-- [ ] **Step 5: 크기 측정 (AC14).** 아래를 `$TMPDIR/ac14.sh`로 저장하고 `bash "$TMPDIR/ac14.sh"`를 실행한다 → exit 0
+- [x] **Step 5: 크기 측정 (AC14).** 아래를 `$TMPDIR/ac14.sh`로 저장하고 `bash "$TMPDIR/ac14.sh"`를 실행한다 → exit 0
 
 ```bash
 set -euo pipefail
@@ -296,7 +296,7 @@ echo "total $total"; [ "$total" -le 2500 ]
 ```
 
   프로필이 +2%를 넘으면 승인된 문장을 줄이지 말고, 측정표 전체를 붙여 보고한다. 문서 합계가 넘으면 D-E1의 JSON 공백부터 줄인다.
-- [ ] **Step 6: 확인**
+- [x] **Step 6: 확인**
 
 ```bash
 npm run check:baselines

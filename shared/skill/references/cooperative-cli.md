@@ -95,6 +95,26 @@ Use the descriptor from registration and the observed staged fingerprint.
 }
 ```
 
+### Prepare the final review
+
+Use the final fingerprint from `status.changeFingerprints.final`; omit `taskId`.
+The result `data` repeats `actor`, `descriptor`, `scope` and `changeFingerprint` and adds `verdict`; put `findingIds` only in the prepare arguments.
+
+```json prepare
+{
+  "requestId": "review-final",
+  "expectedRevision": 8,
+  "actor": {"id": "operator", "role": "orchestrator"},
+  "operation": "review",
+  "arguments": {
+    "scope": "final",
+    "actor": {"id": "reviewer1", "role": "reviewer"},
+    "descriptor": {"kind": "source-review", "paths": ["/workspace/example"]},
+    "changeFingerprint": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}
+```
+
 ### Record the check result
 
 Use the check prepare request ID as `intentId`. Match its Tester, descriptor, scope, task and fingerprint, and use the verdict supported by the actual result.
