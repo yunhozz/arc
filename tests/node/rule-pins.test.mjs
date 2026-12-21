@@ -1,20 +1,16 @@
 import test from 'node:test';
-import {readAgentTemplate} from './fixtures/agent-source.mjs';
+import { targetText, ws } from './fixtures/rule-pins.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentsBlockBody } from '../../lib/installer/global-config.mjs';
-import { renderAgentProfile } from '../../lib/prompts/render.mjs';
 import { effectiveSection, effectiveText } from './fixtures/effective-doc.mjs';
 import fixture from './fixtures/rule-pins.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
-const registry = JSON.parse(read('lib/prompts/agent-fragments.json'));
-const ws = (text) => text.replace(/\s+/g, ' ');
 const platforms = ['claude', 'codex', 'gemini', 'grok'];
 const categories = ['approval', 'prohibition', 'permission', 'git', 'external', 'role-boundary'];
 const docs = [
@@ -28,17 +24,6 @@ const j32Protected = {
   'RP-284': ['PolicyContractTests.test_commit_checker_preserves_hold_and_reuse_contracts'],
   'RP-676': ['COMMIT_RULE_PATTERN', 'COMMON_CONTRACTS'],
 };
-
-function targetText(platform, doc) {
-  if (doc === 'bootstrap') return agentsBlockBody(`/Users/u/.${platform}`, '/Users/u', 'en', platform);
-  if (doc === 'shared:handoff-worktree') return read('shared/skill/references/handoff-worktree.md');
-  if (doc.startsWith('agent:')) {
-    const ext = platform === 'codex' ? 'toml' : 'md';
-    const name = `arc-${doc.slice('agent:'.length)}.${ext}`;
-    return renderAgentProfile(`${platform}/agents/${name}`, readAgentTemplate(platform, name), registry).toString();
-  }
-  return effectiveText(platform, doc);
-}
 
 test('rule pins follow the schema', () => {
   assert.equal(fixture.version, 1);

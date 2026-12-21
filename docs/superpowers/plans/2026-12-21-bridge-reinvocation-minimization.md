@@ -103,12 +103,12 @@ export function targetText(platform, doc)
 
 공통 규칙: import 시에는 `main`을 실행하지 않는다(`installed-layout.mjs:104` 방식). 잘못된 사용법은 exit 1이고 아무것도 쓰지 않는다.
 
-- [ ] **Step 1: 이동 (순수 리팩터)**
+- [x] **Step 1: 이동 (순수 리팩터)**
   - `payload`, digest 계산, `ws`, `targetText`를 옮기고 테스트에서 import한다. 파일 URL은 `../../`에서 `../../../`로 바뀐다.
   - `Buffer.isBuffer` 단언은 `renderingDigest` 안에 남긴다. `assert.deepEqual(fs.readdirSync(home),[])`는 테스트에 남긴다.
   - 8개 hash는 `plan.test.mjs:227-236`에서 그대로 옮긴다. 이동으로 쓰이지 않게 된 import만 지운다.
   - 실행: `ARC_MCP_SYSTEM=off node --test tests/node/plan.test.mjs tests/node/rule-pins.test.mjs` → 통과, 테스트 이름과 개수 그대로
-- [ ] **Step 2: 실패하는 CLI 테스트** `tests/node/test-baselines.test.mjs`. CLI는 `spawnSync(process.execPath, …)`로 저장소 루트에서 실행하고, 쓰기는 임시 복사본에만 한다.
+- [x] **Step 2: 실패하는 CLI 테스트** `tests/node/test-baselines.test.mjs`. CLI는 `spawnSync(process.execPath, …)`로 저장소 루트에서 실행하고, 쓰기는 임시 복사본에만 한다.
 
 | ID | 테스트 이름 | 단언 |
 |---|---|---|
@@ -119,12 +119,12 @@ export function targetText(platform, doc)
 | T1-e | `installed layout diff exits 1 on drift` | golden 복사본에서 `claude/omit/en`의 hash 하나를 바꿔 `--diff --golden <copy>` → 1, stdout에 `~ claude/omit/en ` |
 
   - 실행: `ARC_MCP_SYSTEM=off node --test tests/node/test-baselines.test.mjs` → exit 1 (CLI 없음)
-- [ ] **Step 3: CLI 구현.** spec 3.4의 G-1, G-4, G-6 그대로 구현한다.
+- [x] **Step 3: CLI 구현.** spec 3.4의 G-1, G-4, G-6 그대로 구현한다.
   - `--profile-bytes`: `renderAgentProfile(\`${platform}/agents/${name}\`, readAgentTemplate(platform, name), registry)`를 기준 registry와 현재 registry로 각각 렌더한다. `current*100 > base*102`이면 초과다.
   - `--write`와 `--diff`는 `fs.realpathSync(fs.mkdtempSync(…))`로 만든 임시 home을 쓰고 끝나면 지운다.
   - Step 2 명령 → exit 0
-- [ ] **Step 4: 등록.** G-7의 `package.json` scripts 두 개와 G-8을 적용한 뒤 `node scripts/update-manifest.mjs`를 실행한다.
-- [ ] **Step 5: 확인**
+- [x] **Step 4: 등록.** G-7의 `package.json` scripts 두 개와 G-8을 적용한 뒤 `node scripts/update-manifest.mjs`를 실행한다.
+- [x] **Step 5: 확인**
 
 ```bash
 npm run check:baselines

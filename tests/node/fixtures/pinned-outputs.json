@@ -24,13 +24,18 @@
       "id": "rendering-baseline",
       "kind": "hash",
       "run": "tests/node/plan.test.mjs",
-      "files": ["tests/node/plan.test.mjs"],
+      "files": [
+        "tests/node/plan.test.mjs",
+        "tests/node/fixtures/rendering-baseline.json",
+        "tests/node/fixtures/rendering-baseline.mjs",
+        "tests/node/test-baselines.test.mjs"
+      ],
       "sources": [
         "lib/installer/", "lib/models/", "lib/platforms/", "lib/policy/", "lib/prompts/",
         "codex/skill/", "codex/agents/", "claude/skill/", "claude/agents/", "shared/skill/references/",
         "src/runtime/git-query.mts", "lib/runtime/git-query.mjs", "shared/skill/runtime/git-query.mjs"
       ],
-      "update": "Set renderingBaseline to the hash of the regenerated rendering"
+      "update": "Run node tests/node/fixtures/rendering-baseline.mjs --write"
     },
     {
       "id": "protected-files",
