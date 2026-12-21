@@ -1103,7 +1103,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 The complete list of contributors can be found at:
 - https://github.com/garycourt/uri-js/graphs/contributors
 
-=== fastmcp@4.30.26 (MIT) ===
+=== fastmcp@4.30.37 (MIT) ===
 
 The MIT License (MIT)
 =====================

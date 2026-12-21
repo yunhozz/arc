@@ -43715,7 +43715,7 @@ var OAuthProvider = class extends AuthProvider {
   }
 };
 
-// node_modules/fastmcp/dist/chunk-GLODVJJ6.js
+// node_modules/fastmcp/dist/chunk-UFEGUDR4.js
 function objectRootSchema(schema) {
   return schema.type === void 0 ? { ...schema, type: "object" } : schema;
 }
@@ -43818,6 +43818,10 @@ function zodOutputSchema(schema, target) {
   });
   return flattenClosedIntersections(jsonSchema2);
 }
+function allowsUnevaluatedProperties(schema) {
+  const unevaluated = schema.unevaluatedProperties;
+  return unevaluated === true || unevaluated !== null && typeof unevaluated === "object" && !Array.isArray(unevaluated);
+}
 function flattenClosedIntersections(node3) {
   const next = { ...node3 };
   for (const keyword of ["allOf", "anyOf", "oneOf"]) {
@@ -43905,7 +43909,7 @@ function mergeClosedOperands(node3) {
   ]) {
     if (keyword in node3) return node3;
   }
-  const properties = {};
+  const properties = /* @__PURE__ */ Object.create(null);
   const required3 = [];
   let closes = false;
   for (const branch of branches) {
@@ -43948,9 +43952,10 @@ function strictSchemaNode(schema, nested, operand, preserve = false) {
   const hasComposition = Boolean(
     $ref || allOf || anyOf || oneOf || hasConditional || hasDependentSchema(schema)
   );
+  const keepsUnevaluatedProperties = allowsUnevaluatedProperties(schema);
   const isObjectSchema = nested ? schema.type === "object" : schema.type === void 0 || schema.type === "object";
   const keepsAdditionalProperties = Object.keys(properties ?? {}).length === 0 && (typeof additionalProperties === "object" || additionalProperties === true || nested && additionalProperties === void 0 && !properties);
-  const closesNode = !operand && !hasComposition && isObjectSchema && !keepsAdditionalProperties && (!preserve || additionalProperties === void 0);
+  const closesNode = !operand && !hasComposition && isObjectSchema && !keepsAdditionalProperties && !keepsUnevaluatedProperties && (!preserve || additionalProperties === void 0);
   const next = {
     ...schema,
     ...closesNode ? { additionalProperties: false } : {}
@@ -43985,6 +43990,15 @@ function strictSchemaNode(schema, nested, operand, preserve = false) {
   if (isSchemaRecord(next.additionalProperties)) {
     next.additionalProperties = strictSchemaNode(
       next.additionalProperties,
+      true,
+      false,
+      true
+    );
+  }
+  const unevaluatedProperties = schema.unevaluatedProperties;
+  if (isSchemaRecord(unevaluatedProperties)) {
+    next.unevaluatedProperties = strictSchemaNode(
+      unevaluatedProperties,
       true,
       false,
       true
@@ -47401,7 +47415,7 @@ var StdioServerTransport = class {
   }
 };
 
-// node_modules/fastmcp/dist/chunk-7UNWK6K7.js
+// node_modules/fastmcp/dist/chunk-DT3DGFXO.js
 import { EventEmitter } from "events";
 import { readFile } from "fs/promises";
 
@@ -88153,14 +88167,14 @@ var startHTTPServer = async ({ apiKey, authenticate, beforeDispatch, cors, creat
   };
 };
 
-// node_modules/fastmcp/dist/chunk-7UNWK6K7.js
+// node_modules/fastmcp/dist/chunk-DT3DGFXO.js
 var import_uri_templates = __toESM(require_uri_templates(), 1);
 import { setTimeout as delay } from "timers/promises";
 
 // node_modules/xsschema/dist/index.js
 init_index_DoHiaFQM();
 
-// node_modules/fastmcp/dist/chunk-7UNWK6K7.js
+// node_modules/fastmcp/dist/chunk-DT3DGFXO.js
 init_esm();
 var MAX_TIMER_DELAY_MS3 = 2147483647;
 var DiscoveryDocumentCache = class {
@@ -88372,18 +88386,64 @@ function toIssue(error63) {
 function unwrapDefault(value) {
   return typeof value === "object" && value !== null && "default" in value ? value.default : value;
 }
-function withUniqueMembers(schema) {
+var SCHEMA_MAP_KEYS = /* @__PURE__ */ new Set([
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+  "patternProperties",
+  "properties"
+]);
+var DATA_KEYS = /* @__PURE__ */ new Set(["const", "default", "enum", "example", "examples"]);
+function withUniqueMembers(schema, mode = "schema") {
   if (Array.isArray(schema)) {
-    return schema.map(withUniqueMembers);
+    return mode === "schema" ? schema.map((item) => withUniqueMembers(item, "schema")) : schema;
   }
   if (typeof schema !== "object" || schema === null) {
     return schema;
   }
+  if (mode === "schemaMap") {
+    return Object.fromEntries(
+      Object.entries(schema).map(([key, value]) => [
+        key,
+        withUniqueMembers(value, "schema")
+      ])
+    );
+  }
+  if (mode === "dependentRequired") {
+    return Object.fromEntries(
+      Object.entries(schema).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? [...new Set(value)] : value
+      ])
+    );
+  }
+  if (mode === "dependencies") {
+    return Object.fromEntries(
+      Object.entries(schema).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? [...new Set(value)] : withUniqueMembers(value, "schema")
+      ])
+    );
+  }
   return Object.fromEntries(
-    Object.entries(schema).map(([key, value]) => [
-      key,
-      ["const", "default", "enum", "examples"].includes(key) ? value : (key === "required" || key === "type") && Array.isArray(value) ? [...new Set(value)] : withUniqueMembers(value)
-    ])
+    Object.entries(schema).map(([key, value]) => {
+      if (DATA_KEYS.has(key)) {
+        return [key, value];
+      }
+      if ((key === "required" || key === "type") && Array.isArray(value)) {
+        return [key, [...new Set(value)]];
+      }
+      if (SCHEMA_MAP_KEYS.has(key)) {
+        return [key, withUniqueMembers(value, "schemaMap")];
+      }
+      if (key === "dependentRequired") {
+        return [key, withUniqueMembers(value, "dependentRequired")];
+      }
+      if (key === "dependencies") {
+        return [key, withUniqueMembers(value, "dependencies")];
+      }
+      return [key, withUniqueMembers(value, "schema")];
+    })
   );
 }
 var MEDIA_FETCH_TIMEOUT_MS = 3e4;
@@ -89746,6 +89806,7 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
               if (!match2) {
                 continue;
               }
+              assertTemplateArguments(resourceTemplate, match2);
               let result;
               try {
                 result = await resourceTemplate.load(
@@ -90147,7 +90208,7 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
             result = ContentResultZodSchema.parse({
               content: [{ text: maybeStringResult, type: "text" }]
             });
-          } else if ("content" in maybeStringResult && Array.isArray(maybeStringResult.content) && (!tool.outputSchema || ContentResultZodSchema.safeParse(maybeStringResult).success)) {
+          } else if ("content" in maybeStringResult && Array.isArray(maybeStringResult.content) && (!tool.outputSchema || ContentResultZodSchema.safeParse(maybeStringResult).success && (maybeStringResult.content.length > 0 || maybeStringResult.structuredContent !== void 0 || maybeStringResult.isError === true))) {
             result = ContentResultZodSchema.parse(maybeStringResult);
             if (result.structuredContent !== void 0 && tool.outputSchema) {
               result.structuredContent = await this.#validateStructuredContent(
@@ -90222,6 +90283,17 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     );
   }
 };
+function assertTemplateArguments(template, match2) {
+  const missing = template.arguments?.find(
+    (argument) => argument.required === true && !Object.hasOwn(match2, argument.name)
+  );
+  if (missing) {
+    throw new McpError(
+      ErrorCode.InvalidParams,
+      "Resource template '".concat(template.name, "' requires argument '").concat(missing.name, "': ").concat(missing.description || "No description provided")
+    );
+  }
+}
 function camelToSnakeCase(str) {
   return str.replace(/[A-Z]/g, (letter) => "_".concat(letter.toLowerCase()));
 }
@@ -90341,6 +90413,17 @@ function parseBooleanSetting(value, source) {
     default:
       throw new Error("".concat(source, ' must be "true" or "false", got "').concat(value, '"'));
   }
+}
+function parsePortSetting(value, source) {
+  if (!value) {
+    return void 0;
+  }
+  if (!/^\d+$/.test(value) || Number(value) > 65535) {
+    throw new Error(
+      "".concat(source, ' must be a whole number from 0 to 65535, got "').concat(value, '"')
+    );
+  }
+  return Number(value);
 }
 function parseTransportSetting(value, source) {
   if (!value) {
@@ -90697,6 +90780,7 @@ var FastMCP = class extends FastMCPEventEmitter {
       if (!params) {
         continue;
       }
+      assertTemplateArguments(template, params);
       const result = await template.load(
         params,
         context2?.session,
@@ -91335,7 +91419,9 @@ var FastMCP = class extends FastMCPEventEmitter {
       try {
         if ((req.method === "GET" || req.method === "HEAD") && url3.pathname === joinPaths(basePath, path)) {
           res.writeHead(healthConfig.status ?? 200, {
-            "Content-Type": "text/plain"
+            // The default body "✓ Ok" is not ASCII, and text/plain without a
+            // charset is read as US-ASCII (RFC 2046) or Latin-1 by clients.
+            "Content-Type": "text/plain; charset=utf-8"
           }).end(
             req.method === "HEAD" ? void 0 : healthConfig.message ?? "\u2713 Ok"
           );
@@ -91873,9 +91959,7 @@ var FastMCP = class extends FastMCPEventEmitter {
     const envHost = process.env.FASTMCP_HOST;
     const transportType = overrides?.transportType || parseTransportSetting(transportArg, "--transport") || parseTransportSetting(envTransport, "FASTMCP_TRANSPORT") || "stdio";
     if (transportType === "httpStream") {
-      const port = parseInt(
-        overrides?.httpStream?.port?.toString() || portArg || envPort || "8080"
-      );
+      const port = overrides?.httpStream?.port ?? parsePortSetting(portArg, "--port") ?? parsePortSetting(envPort, "FASTMCP_PORT") ?? 8080;
       const host = overrides?.httpStream?.host || hostArg || envHost || "localhost";
       const endpoint = overrides?.httpStream?.endpoint || endpointArg || envEndpoint || "/mcp";
       const basePath = normalizeBasePath(
