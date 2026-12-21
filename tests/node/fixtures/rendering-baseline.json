@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "digests": {
+    "codex:en:false": "5869f6ce6950e96494d667b4a40d4adbce4ec48ebb9243015213df20e3b161a1",
+    "codex:en:true": "30d2bdc88c7570df33235173b40aa5cc8686f67c310bafee748bf7a1afe00f94",
+    "codex:ko:false": "104f44e8ed496f7150dd45b3e4acffa8ab80607fea91301af11bfdcaa4199ade",
+    "codex:ko:true": "58e48857070de4fd30a69b4e60259cc1dcc98dc60d2ee75e5f31073e6bc10164",
+    "claude:en:false": "c5a5b62beb9d50b7a8e788eab82eb7475b5a494dc8961d98fff260b0ac4cb5d1",
+    "claude:en:true": "0786aa1e1dac9bf8414d3a2f4a736ea4ead718245d3f04b6616e3fd9b7e40d76",
+    "claude:ko:false": "266103da1a6aa57ab27013f9670ef50b2267ad05bee3f647226b29a84afa5b39",
+    "claude:ko:true": "626a4e91d36edcd2a83479a6908b88740ff0bcc2f3af82a7acc9d0fdeab1a583"
+  }
+}

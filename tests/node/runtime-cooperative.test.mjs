@@ -1117,7 +1117,16 @@ for(const command of ['result','reconcile'])test(`${command} leaves state byte-i
   next.intents.push({requestId:intentId,operation,status:'succeeded',fingerprint:'sha256:'+'c'.repeat(64)});
   next.results.push({...statement,requestId:intentId,recordRequestId:'original:'+operation,source:'operator-attested'});
   await f.writeState(next);
-  for(const actor of [{id:'tester',role:'tester'},{id:'operator',role:'orchestrator'}]){
+  const tester={id:'tester',role:'tester'},orchestrator={id:'operator',role:'orchestrator'};
+  if(operation==='commit'){
+   const before=await fs.readFile(f.statePath);
+   const out=await versionCommand(f,command,{intentId,actor:orchestrator,result:statement});
+   assert.equal(out.decision,'allow');
+   assert.deepEqual(out.ruleIds,['cooperative.result-recorded']);
+   assert.equal((await f.readState()).results.length,next.results.length);
+   assert.deepEqual(await fs.readFile(f.statePath),before);
+  }
+  for(const actor of operation==='commit'?[tester]:[tester,orchestrator]){
    const before=await f.readState();
    const out=await versionCommand(f,command,{intentId,actor,result:statement});
    assert.equal(out.persisted,true);
@@ -1125,6 +1134,56 @@ for(const command of ['result','reconcile'])test(`${command} leaves state byte-i
    assert.equal((await f.readState()).results.length,before.results.length+1);
   }
  }
+});
+
+test('identical commit result after settlement records nothing',async t=>{
+ const f=await unrevisedDocumentsWorkflow(t),readGit=async()=>f.git;
+ const accepted=await f.accept(readGit),intent=await f.prepare('commit',{acceptanceId:accepted.requestId},readGit);
+ const head='c'.repeat(40),target={...f.target,head};
+ const git={...f.git,target,stagedPaths:[],commit:{commit:head,parent:f.target.head,tree:f.git.indexTree,paths:['code.mjs'],head}};
+ let requests=0;
+ const submit=async(command,data,{observed=target,...input}={})=>f.run(command,{
+  requestId:'settle:'+requests++,expectedRevision:(await f.readState()).revision,actor:f.approval.actor,intentId:intent.requestId,
+  result:{status:'succeeded',messageRef:'operator:commit',data},...input,
+ },{observe:async()=>observed,readCommitGit:async()=>git});
+ const unmatched=async()=>(await f.readState()).unresolved.filter(u=>u.kind==='unmatched-result').length;
+ assert.equal((await submit('result',{commit:head})).decision,'allow');
+ const settled=await fs.readFile(f.statePath);
+ for(const input of [{},{expectedRevision:0}]){
+  const repeated=await submit('reconcile',{commit:head},input);
+  assert.equal(repeated.decision,'allow',repeated.reason);
+  assert.deepEqual(repeated.ruleIds,['cooperative.result-recorded']);
+  assert.deepEqual(await fs.readFile(f.statePath),settled);
+ }
+ assert.equal(await unmatched(),0);
+ for(const [data,input] of [
+  [{commit:'d'.repeat(40)},{}],
+  [{commit:head},{actor:{id:'tester',role:'tester'}}],
+  [{commit:head},{observed:{...target,head:'e'.repeat(40)}}],
+ ]){
+  await fs.writeFile(f.statePath,settled);
+  const recorded=await submit('reconcile',data,input);
+  assert.ok(!recorded.ruleIds.includes('cooperative.result-recorded'));
+  assert.equal(await unmatched(),1);
+ }
+});
+
+test('identical failed commit result records nothing',async t=>{
+ const f=await committedWorkflow(t),state=await f.readState();
+ state.tasks[1].status='accepted';
+ const intentId='commit:T2';
+ state.intents.push({requestId:intentId,operation:'commit',taskId:'T2',status:'prepared',fingerprint:'sha256:'+'a'.repeat(64)});
+ await f.writeState(state);
+ const result={status:'failed',messageRef:'operator:not-executed',data:{}};
+ const options={readCommitGit:async()=>({target:f.target})};
+ const failed=await versionCommand(f,'result',{intentId,result},options);
+ assert.equal(failed.decision,'hold');
+ assert.equal((await f.readState()).intents.at(-1).status,'failed');
+ const settled=await fs.readFile(f.statePath);
+ const repeated=await versionCommand(f,'result',{intentId,result},options);
+ assert.equal(repeated.decision,'allow');
+ assert.deepEqual(repeated.ruleIds,['cooperative.result-recorded']);
+ assert.deepEqual(await fs.readFile(f.statePath),settled);
 });
 
 test('repeated conflicting check results are recorded as unmatched results',async t=>{

@@ -12432,7 +12432,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Redirect each suite command's standard output and standard error to its own log file in the brief's temporary location, use a per-test reporter when the runner already has one (Node `--test-reporter=tap`, pytest `--junitxml=<path>`, Go `go test -json`), and read totals, failing test names and excerpts from those files.",
+      "text": "Redirect the standard output and standard error of each suite command, and of any other command whose output may be long, such as a test search, to its own log file in the brief's temporary location, use a per-test reporter when the runner already has one (Node `--test-reporter=tap`, pytest `--junitxml=<path>`, Go `go test -json`), and read totals, failing test names and excerpts from those files.",
       "origin": [
         "docs/superpowers/plans/2026-11-29-harness-doc-refactor-4.md:T2 P1-2"
       ],
@@ -15985,6 +15985,427 @@
       "origin": [
         "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.4, I21)"
       ]
+    },
+    {
+      "id": "RP-1099",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A shared artifact is `deferred` when the checks of every intermediate task that affects it pass without the up-to-date artifact; otherwise it is `in-task`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1100",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`Paths` of tasks in one batch MUST NOT overlap.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-1101",
+      "doc": "commit",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "In such a plan, DO NOT request or perform push, merge or publish until the integration task is accepted and committed; explicit user authorization is still required.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "external"
+    },
+    {
+      "id": "RP-1102",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An unrecorded terminal event holds only dispatches that depend on that dispatch's result.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1103",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "This applies to every bridge role, including a Tester with empty `allowedPaths` and read-only roles: each dispatch compares `git status` snapshots of its worktree taken before and after its run, and a commit removes the committed paths from that listing, so the running dispatch can record them as its own change and fail as `permission_violation_observed`.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1104",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Prepare, start or resume no dispatch, of any role, whose workspace is that worktree.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1",
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1105",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The task is accepted only after every item has run and passed.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-1106",
+      "doc": "core",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "At plan execution, start the approved plan's first ready batch concurrently within capacity under [planning](references/planning.md#dependency-and-readiness-record).",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1107",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Exclude from this test the artifact's own Check command and pinning tests that fail only because of a mismatch with that artifact; the integration task runs them.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1108",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Do not run the checks listed in the brief's `deferredChecks`; report each as `deferred`. Run the required pinning search and the pinning tests it finds as usual. A failure caused only by a mismatch with an artifact listed in the plan's Deferred Artifacts table under [Parallel plan fields](planning-common.md#parallel-plan-fields) is reported as `deferred`, not as a finding; any other failure is a finding. The integration task and the final Tester run these checks.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-1109",
+      "doc": "commit",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, commit accepted tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1110",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Without a starting, running or unknown bridge dispatch in the worktree, commit right after acceptance.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1111",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "After the overlapping tasks are accepted and, while a bridge commit window is open, committed, Orchestrator reuses the same Tester to run only the remaining items.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1112",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Handle `deferredChecks` and failures caused only by artifacts in the plan's Deferred Artifacts table under installed ARC `references/verification-common.md#test-scope-and-result-comparison` (Deferred artifacts).",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1113",
+      "doc": "agent:implementer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a command you wrote (syntax, key, option, redirection, temporary path) is not a reason to stop unless it left a partial file change: fix it and rerun. Run multi-line scripts from a file and check every exit code. When you hold, name the brief condition or environment fact that requires it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1114",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a command you wrote (syntax, key, option, redirection, temporary path) is not a reason to stop unless it left a partial file change: fix it and rerun. Run multi-line scripts from a file and check every exit code. When you hold, name the brief condition or environment fact that requires it.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1115",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Report the calls used against the budget in each return.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-F1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1116",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Cite path:line for every spec statement about runtime behavior; return one you cannot cite as a Scouter lookup request.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-F2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1117",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| Implementer, Tester | `dataShapes` | `{path: key path and one example entry}` | No structured data file is edited or read as data |\n| Tester | `relatedTests` | Confirmed list grouped as pinned / exact path / name reference | Never |\n| Tester | `envDependentTests` | `[{test, condition, isolatedCommand}]` | No known environment-dependent test |",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-B2"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1118",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When the work changes a rule's wording or an identifier, Orchestrator searches that wording and identifier across `shared/`, `lib/prompts/`, `lib/policy/` and `tests/` and lists every hit in the scope. Rewrite any sentence the role could read in two ways, such as an argument's direction or \"writes nothing\", so that only one reading remains.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-L1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1119",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Before resuming a bridge role, settle from its evidence or a read-only check of your own whatever does not require that role; never substitute this for a required test run. Resume only for what remains, with every known gap in one brief. If the next segment holds for the same cause, report the cause and alternatives to the user before resuming again.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-D3"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-1120",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`result` and `reconcile` record the same outcome; submit each intent's outcome once. An identical resubmission for a check, review or commit intent records nothing.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-M1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1121",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "`result` and `reconcile` record the same outcome; submit each intent's outcome once. An identical resubmission for a check, review or commit intent records nothing.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-M1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1122",
+      "doc": "handoff-prep",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "A revision stays pending until a task acceptance commit, a final follow-up commit or the closing `docs(plan)` commit carries it under [commit](commit.md#execution-time-plan-document-updates); NEVER commit it alone.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-K1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1123",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1124",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1125",
+      "doc": "agent:scouter",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1126",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
     }
   ]
 }

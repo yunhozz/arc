@@ -21,8 +21,12 @@ const sameCheckout=(a:Dict,b:Dict)=>['realpath','gitCommonDir','gitDir'].every(k
 function unrecordedResult(state:Dict,input:Dict){
  const intent=state.intents.find((i:Dict)=>i.requestId===input.intentId);
  if(!intent)return {decision:'hold',ruleIds:['cooperative.result-intent'],reason:`No intent ${input.intentId} in this workflow; use the requestId of its prepare request as intentId. Nothing was recorded`};
- if(!['check','review'].includes(intent.operation))return;
- if(input.actor.role!=='orchestrator')return {decision:'hold',ruleIds:['cooperative.result-actor'],reason:`A ${intent.operation} result must be submitted with actor.role "orchestrator"; put the Tester or Reviewer only in result.data.actor. Nothing was recorded`};
+ const commit=intent.operation==='commit';
+ if(!commit&&!['check','review'].includes(intent.operation))return;
+ if(input.actor.role!=='orchestrator'){
+  if(commit)return;
+  return {decision:'hold',ruleIds:['cooperative.result-actor'],reason:`A ${intent.operation} result must be submitted with actor.role "orchestrator"; put the Tester or Reviewer only in result.data.actor. Nothing was recorded`};
+ }
  const {status,data}=input.result;
  if(!['succeeded','failed'].includes(intent.status)||intent.status!==status)return;
  if(state.unresolved.some((entry:Dict)=>entry.kind==='unmatched-result'&&entry.requestId===intent.requestId))return;

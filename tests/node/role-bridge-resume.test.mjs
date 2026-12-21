@@ -16,6 +16,7 @@ import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {serializeRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 
+const RESUME_PREAMBLE = 'ARC resume: temporary paths from earlier segments may be gone; create new ones under the current $TMPDIR.\n\n';
 const TERMINAL = ['completed', 'failed', 'cancelled'];
 const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lockRetryMs: 30000, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
 const hostClaudeGates = {gates: {G2: 'pass'}};
@@ -270,6 +271,26 @@ async function completedClaude(t) {
   return {f, id: prepared.dispatchId};
 }
 
+test('resume preamble stays within 200 bytes', () => {
+  assert.ok(Buffer.byteLength(RESUME_PREAMBLE) <= 200);
+});
+
+test('resume brief limit includes the preamble', async t => {
+  const {f, id} = await completedClaude(t);
+  const max = 262144 - Buffer.byteLength(RESUME_PREAMBLE);
+  for (const brief of ['', 'a'.repeat(max + 1), '가'.repeat(Math.floor(max / 3) + 1)]) {
+    const denied = await resume(f, id, brief);
+    assert.equal(denied.decision, 'deny');
+    assert.deepEqual(codes(denied), ['invalid_request']);
+  }
+  const started = await resume(f, id, 'a'.repeat(max));
+  assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+  const done = await settle(f, id);
+  assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
+  const second = (await records(f.claude)).filter(record => record.argv.includes('-p')).at(-1);
+  assert.equal(Buffer.byteLength(second.stdin), 262144);
+});
+
 test('resume of completed Claude dispatch runs claude -p --resume <sid> with all flags re-specified and writes segments/1', async t => {
   const {f, id} = await completedClaude(t);
   // Resume never gates on the CLI version, including versions far outside any former range.
@@ -286,7 +307,7 @@ test('resume of completed Claude dispatch runs claude -p --resume <sid> with all
   assert.equal(second.argv[0], '-p');
   for (const name of ['--model', '--effort', '--append-system-prompt', '--tools', '--permission-mode']) assert.equal(flag(second.argv, name), flag(first.argv, name), name);
   assert.equal(flag(second.argv, '--effort'), 'low');
-  assert.equal(second.stdin, 'second brief — 한글');
+  assert.equal(second.stdin, RESUME_PREAMBLE + 'second brief — 한글');
   assert.equal(second.argv.some(arg => arg.includes('second brief')), false);
   const segment = path.join(dirOf(f, id), 'segments/1');
   assert.equal(done.segment ?? (await readLease(f.claudeHome, id)).segment, 1);
@@ -294,7 +315,7 @@ test('resume of completed Claude dispatch runs claude -p --resume <sid> with all
   assert.equal(lease.segment, 1);
   assert.equal(lease.resultPath, path.join(segment, 'result.md'));
   assert.equal(await fs.readFile(path.join(segment, 'result.md'), 'utf8'), 'second');
-  assert.equal(await fs.readFile(path.join(segment, 'brief.md'), 'utf8'), 'second brief — 한글');
+  assert.equal(await fs.readFile(path.join(segment, 'brief.md'), 'utf8'), RESUME_PREAMBLE + 'second brief — 한글');
   for (const name of ['brief.md', 'events.jsonl', 'result.md']) assert.equal(await mode(path.join(segment, name)), 0o600, name);
   assert.equal(await fs.readFile(path.join(dirOf(f, id), 'result.md'), 'utf8'), 'first', 'segment 0 artifacts stay');
   assert.equal(lease.sessionId, 'sess-1');
@@ -322,7 +343,7 @@ test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reas
   assert.equal(second.argv.includes('-C'), false);
   assert.equal(second.argv.includes('--sandbox'), false);
   assert.equal(second.argv.at(-1), '-');
-  assert.equal(second.stdin, 'again');
+  assert.equal(second.stdin, RESUME_PREAMBLE + 'again');
   assert.equal(await fs.realpath(second.cwd), await fs.realpath(f.cwd));
   const segment = path.join(dirOf(f, prepared.dispatchId), 'segments/1');
   assert.equal(flag(second.argv, '-o'), path.join(segment, 'result.md'));

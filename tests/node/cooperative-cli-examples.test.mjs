@@ -37,7 +37,7 @@ test('cooperative CLI examples cover the task lifecycle and pass input validatio
   }
 
   for (const example of ['task registration', 'document revision approval', 'handoff-record',
-    'prepare check', 'prepare final-mode Tester check', 'record final-mode Tester result', 'unresolved disposition', 'prepare accept', 'prepare commit', 'result', 'reconcile']) {
+    'prepare check', 'prepare review', 'prepare final-mode Tester check', 'record final-mode Tester result', 'unresolved disposition', 'prepare accept', 'prepare commit', 'result', 'reconcile']) {
     assert.ok(examples.has(example), `missing example: ${example}`);
   }
 });

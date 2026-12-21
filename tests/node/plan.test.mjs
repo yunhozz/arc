@@ -1,12 +1,11 @@
 import{referenceFixture}from'./fixtures/fake-git.mjs';
-import {createHash} from 'node:crypto';
-import {readAgentTemplate} from './fixtures/agent-source.mjs';
+import {payload,renderingDigest} from './fixtures/rendering-baseline.mjs';
+import renderingBaseline from './fixtures/rendering-baseline.json' with {type:'json'};
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';
 import {openRoot} from '../../lib/safe-fs/index.mjs';import {loadNative} from '../../lib/safe-fs/native.mjs';
 import {agentsBlockBody,renderManagedBlock} from '../../lib/installer/global-config.mjs';
 const api=await import('../../lib/installer/plan.mjs').catch(()=>({}));const targets=await import('../../lib/installer/targets.mjs').catch(()=>({}));const native=loadNative({artifactDirectory:'build/native'});const safeFs={openRoot:p=>openRoot(p,{native})};
 function fixture(t){const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-plan-')));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));return home;}
-function payload(){const files=new Map(),modelInputs={};for(const platform of ['codex','claude']){const models=fs.readFileSync(new URL(`../../${platform}/skill/models.toml`,import.meta.url));const profiles=new Map();for(const role of ['scouter','architect','planner','implementer','tester','reviewer']){const name=`arc-${role}.${platform==='codex'?'toml':'md'}`;profiles.set(name,readAgentTemplate(platform,name));}files.set(`${platform}/skill/SKILL.md`,Buffer.from('ARC payload\n{{ARC_OUTPUT_LANGUAGE_POLICY}}\n\n{{ARC_RUN_MODE_POLICY}}'));files.set(`${platform}/skill/models.toml`,models);const commitPath=`${platform}/skill/references/commit.md`;files.set(commitPath,fs.readFileSync(new URL(`../../${commitPath}`,import.meta.url)));modelInputs[platform]={models,profiles};}files.set('shared/skill/runtime/git-query.mjs',fs.readFileSync(new URL('../../shared/skill/runtime/git-query.mjs',import.meta.url)));return{packageRoot:'/verified-package',files,modelInputs,agentRegistry:JSON.parse(fs.readFileSync(new URL('../../lib/prompts/agent-fragments.json',import.meta.url))),snapshot:new Map()};}
 function plan(home,platform='codex',extra={}){return api.buildInstallPlan({payload:payload(),target:targets.resolveTarget(platform,{userHome:home,env:extra.environment??{},cwd:home}),safeFs,...extra});}
 const supervisedPolicy="**Run mode:** Supervised. Every approval and choice gate in this skill and its references requires the user's explicit answer; Orchestrator does not auto-decide gates.";
 const supervisedSettings='version = 1\nlanguage = "en"\n';
@@ -222,30 +221,9 @@ test('installation leaves unsupported profile paths unmanaged',t=>{
  assert.equal(fs.readFileSync(unknown,'utf8'),'user profile');
 });
 
-// Capture public output bytes and iteration order; normalize only the temporary
-// HOME so the baseline is independent of the fixture.
-const renderingBaseline={
- 'codex:en:false':'94928867e23fcbdafc7081caafbded4c86252dce0f945c633d54f62275fad7e4',
- 'codex:en:true':'e935ef3c3baf51f74a2e0b2c00cdbb56db9478fb0dd38d2c0668142b7747c147',
- 'codex:ko:false':'16c7bb1e1322e54cb71fc5a001f41de0d3598652a2360576b82c59e4b5e6a349',
- 'codex:ko:true':'16859a4e9d5a774072617bd3d624f82dc85706c4b1369fd71d062c0598b63d0f',
- 'claude:en:false':'5c86bdbea89a9ace9c73d086204f324ccad65d89e74057c2f26ce46b38565d3f',
- 'claude:en:true':'139fe50d5481ba79a7467cc8b6f22d866b56cd795b16f5780451585e24319052',
- 'claude:ko:false':'724e05f88d2a0b830ce433ef5703c62e0a7df3bf4d5616450a49f74e8091ccee',
- 'claude:ko:true':'205a68ec7d4d60cdd62ad3488435fa0af89a5b9a1494d32e1c5a4819ca89f587',
-};
 for(const platform of ['codex','claude'])for(const language of ['en','ko'])for(const skipGlobal of [false,true])test(`${platform} ${language} skipGlobal=${skipGlobal} preserves public rendering baseline`,t=>{
- const home=fixture(t),target=targets.resolveTarget(platform,{userHome:home,env:{}});
- const limitsPreview=api.previewLimits({target,safeFs}),languagePreview=api.previewLanguage({target,safeFs});
- const result=plan(home,platform,{language,skipGlobal,limitsPreview,languagePreview,limits:{max_total_subagents:2,max_concurrent_subagents:9},concurrentExplicit:true});
- const normalize=value=>value.replaceAll(home,'<HOME>');
- const buffers=entries=>[...entries].map(([name,bytes])=>{assert.ok(Buffer.isBuffer(bytes),name);return[name,normalize(bytes.toString())];});
- const observed={models:normalize(result.generated.models.toString()),profiles:buffers(result.generated.profiles),skill:buffers(result.generated.skill),
-  globalChanges:result.globalChanges.map(({path,original,content,action})=>({path:normalize(path),original,content:normalize(content.toString()),action})),
-  summary:result.summary.map(normalize),snapshot:[...result.snapshot].map(([name,metadata])=>[normalize(name),metadata]),
-  managedPaths:result.managedPaths.map(normalize),externalPaths:result.externalPaths};
- const key=`${platform}:${language}:${skipGlobal}`,digest=createHash('sha256').update(JSON.stringify(observed)).digest('hex');
- assert.equal(digest,renderingBaseline[key]);
+ const home=fixture(t),key=`${platform}:${language}:${skipGlobal}`;
+ assert.equal(renderingDigest({home,platform,language,skipGlobal}),renderingBaseline.digests[key]);
  assert.deepEqual(fs.readdirSync(home),[]);
 });
 test('public planning errors retain validation precedence for multiple invalid inputs',t=>{

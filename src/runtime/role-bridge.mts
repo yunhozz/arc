@@ -25,6 +25,7 @@ type ObserveToolContext=Parameters<typeof buildBridgeInvocation>[0]['observeTool
 
 export const heldRoutingResult=(code:string,releaseCondition:string)=>({decision:'hold',routeStatus:'held',supportStatus:'unverified',route:null,executionEnvironment:null,hostPlatform:null,role:null,requested:null,authentication:null,reasons:[{code,releaseCondition}]});
 
+const RESUME_PREAMBLE='ARC resume: temporary paths from earlier segments may be gone; create new ones under the current $TMPDIR.\n\n';
 const ID=/^[A-Za-z0-9._-]{1,128}$/;
 const v1Platforms: readonly string[] = Object.freeze(['codex', 'claude']);
 const NATIVE_EVENTS:Record<string,[string[],string]>={started:[['reserved'],'running'],completed:[['running'],'completed'],failed:[['running'],'failed'],cancelled:[['running','reserved'],'cancelled']};
@@ -324,7 +325,7 @@ export async function recordRoleObservation({context,dispatchId,waitMs,event,nat
 export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,supervisorImplementations=SUPERVISOR_IMPLEMENTATIONS,observeToolContext}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.')||typeof brief!=='string'){return blank(context,dispatchId,'deny','invalid_request');}
  const bytes=Buffer.byteLength(brief,'utf8');
- if(bytes<1||bytes>policy.briefMaxBytes)return blank(context,dispatchId,'deny','invalid_request');
+ if(bytes<1||Buffer.byteLength(RESUME_PREAMBLE+brief,'utf8')>policy.briefMaxBytes)return blank(context,dispatchId,'deny','invalid_request');
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  const view=(lease:Lease,decision?:string)=>fromLease(lease,decision,runtimePlatforms);
  let anchorHome:string,result!:Dict,residual:string[]|undefined,autoCancelled:Dict|undefined;
@@ -382,7 +383,7 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    if(!target){result=blank(context,dispatchId,'hold','activation_unverified');return;}
    if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const segment=lease.segment+1,directory=segmentDirectory(target,lease.workflowId,dispatchId,segment),resultPath=path.join(directory,'result.md');
-   const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'resume',policy});
+   const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief:RESUME_PREAMBLE+brief,directory,mode:'resume',policy});
    if(composed.rejection){result=composed.rejection;return;}
    let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(path.dirname(directory),0o700);await fsp.chmod(directory,0o700);

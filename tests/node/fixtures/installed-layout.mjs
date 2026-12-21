@@ -73,8 +73,12 @@ export function computeInstalledLayout({packageRoot, safeFs}) {
   return Object.fromEntries(combinations);
 }
 
-function main(mode) {
-  if (!['--write', '--diff'].includes(mode)) throw new Error('Usage: installed-layout.mjs --write | --diff');
+function main([mode, ...args]) {
+  const goldenOverride = args.length === 2 && args[0] === '--golden' && args[1] && !args[1].startsWith('--');
+  if (!['--write', '--diff'].includes(mode) || (args.length && !goldenOverride)) {
+    throw new Error('Usage: installed-layout.mjs --write | --diff [--golden <path>]');
+  }
+  const goldenPath = goldenOverride ? args[1] : GOLDEN_PATH;
   const packageRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-golden-package-')));
   try {
     copyPackageSource(packageRoot);
@@ -82,10 +86,10 @@ function main(mode) {
     const safeFs = {openRoot: p => openRoot(p, {native})};
     const combinations = computeInstalledLayout({packageRoot, safeFs});
     if (mode === '--write') {
-      fs.writeFileSync(GOLDEN_PATH, JSON.stringify({version: 1, combinations}, null, 2) + '\n');
+      fs.writeFileSync(goldenPath, JSON.stringify({version: 1, combinations}, null, 2) + '\n');
       return;
     }
-    const golden = JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8')).combinations;
+    const golden = JSON.parse(fs.readFileSync(goldenPath, 'utf8')).combinations;
     const lines = [];
     for (const key of new Set([...Object.keys(golden), ...Object.keys(combinations)])) {
       const previous = golden[key] ?? {}, current = combinations[key] ?? {};
@@ -96,9 +100,10 @@ function main(mode) {
       }
     }
     for (const line of lines.sort()) console.log(line);
+    if (lines.length) process.exitCode = 1;
   } finally {
     fs.rmSync(packageRoot, {recursive: true, force: true});
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv[2]);
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
