@@ -66,3 +66,48 @@ test('fragments and skills cite the definitions', () => {
     assert.match(read(`${platform}/skill/SKILL.md`), /first ready batch concurrently within capacity.*planning\.md#dependency-and-readiness-record/);
   }
 });
+
+test('AC14 excludes artifact-only checks from shared artifact classification', () => {
+  const planning = section(read(refs + 'planning-common.md'), 'parallel-plan-fields');
+  const classification = planning.split('\n').find(line => line.startsWith('**Shared artifact classification:**'));
+  assert.match(classification, /Exclude .*own Check.*fail only because of a mismatch with that artifact/);
+});
+
+test('AC14 defines deferred check handling once in Task mode and cites it from the Tester fragment', () => {
+  const verification = read(refs + 'verification-common.md');
+  const taskMode = verification.slice(verification.indexOf('**Task mode**'), verification.indexOf('<a id="concurrent-task-overlap">'));
+  const paragraphs = taskMode.split('\n\n').filter(text => text.startsWith('**Deferred artifacts:**'));
+  assert.equal(paragraphs.length, 1);
+  assert.equal(sources.reduce((sum, name) => sum + count(read(name), '**Deferred artifacts:** Do not run'), 0), 1);
+  assert.match(paragraphs[0], /Do not run .*deferredChecks.*report each as `deferred`/);
+  assert.match(paragraphs[0], /Run the required pinning search and the pinning tests/);
+  assert.match(paragraphs[0], /caused only by a mismatch.*as `deferred`/);
+  assert.ok(
+    /Deferred Artifacts table[^.]*\]\(planning-common\.md#parallel-plan-fields\)/.test(paragraphs[0])
+      && !paragraphs[0].includes('artifact in `deferredArtifacts`'),
+    'deferred mismatch handling must use the plan table as its source',
+  );
+  assert.match(paragraphs[0], /any other failure is a finding/);
+  const testerSteps = fragment('tester.verification-steps');
+  assert.match(testerSteps, /deferredChecks.*Deferred Artifacts table.*verification-common\.md#test-scope-and-result-comparison/);
+  assert.doesNotMatch(testerSteps, /deferredArtifacts/);
+});
+
+test('AC15 chooses commit timing from bridge dispatch state in the worktree', () => {
+  const commit = read(refs + 'commit-common.md');
+  assert.doesNotMatch(commit, /On the native route/);
+  assert.match(commit, /bridge dispatch whose workspace is that worktree.*`starting`.*`running`.*`unknown`.*bridge-commit-window.*whatever route.*otherwise commit/);
+  const window = section(read(refs + 'coordination-common.md'), 'bridge-commit-window');
+  assert.match(window, /Without a starting, running or unknown bridge dispatch in the worktree, commit right after acceptance/);
+});
+
+test('AC16 blocks resuming a dispatch in the worktree during its bridge commit window', () => {
+  const window = section(read(refs + 'coordination-common.md'), 'bridge-commit-window');
+  const firstStep = window.split('\n').find(line => line.startsWith('1. '));
+  assert.match(firstStep, /resume no dispatch.*whose workspace is that worktree/);
+});
+
+test('AC16 waits for bridge-window commits before reusing the overlap Tester', () => {
+  const overlap = section(read(refs + 'verification-common.md'), 'concurrent-task-overlap');
+  assert.match(overlap, /accepted and, while a bridge commit window is open, committed.*reuses the same Tester/);
+});

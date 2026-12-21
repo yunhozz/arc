@@ -8,7 +8,7 @@
 
 **Tech Stack:** Markdown 지침, `node --test`, Python `unittest`
 
-**Spec:** `docs/superpowers/specs/2026-12-21-parallel-planning-design.md` (SHA-256 `270805659db7cef8e261075b115e35372600f283d3de8dc449f2166663b40c4a`). 2026-12-21 사용자가 승인한 버전(`bf92d0fb6c7bc84dfc1d9fb975983abad6318585d04d7aad3f2f671f3e37bd40`)에서 사용자 지시로 Scouter 내용을 뺀 것입니다.
+**Spec:** `docs/superpowers/specs/2026-12-21-parallel-planning-design.md` (현재 SHA-256 `19fedc656811d71c441229fd61e552677fcfed2ceb4289c147b89c4bceb181e0`. 처음 승인된 버전은 `270805659db7cef8e261075b115e35372600f283d3de8dc449f2166663b40c4a`이며, D9 수정판을 따로 승인받습니다). 2026-12-21 사용자가 승인한 버전(`bf92d0fb6c7bc84dfc1d9fb975983abad6318585d04d7aad3f2f671f3e37bd40`)에서 사용자 지시로 Scouter 내용을 뺀 것입니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/parallel-planning-scouter-documents`, base `3cd4c10ff0a51e53b512f5235f3e87df35d856bb`
 
@@ -287,6 +287,41 @@ Expected: 모두 통과합니다. 서로 독립이므로 동시에 실행해도 
 **고정하는 소비자:** `scripts/related-tests.mjs`가 네 고정값(`manifest`, `installed-layout`, `rendering-baseline`, `rule-pins`)을 확인했습니다. `src/`를 바꾸지 않으므로 `runtime-hash`는 해당하지 않습니다.
 **task Tester:** Step 10의 명령, `git diff --exit-code 3cd4c10ff0a51e53b512f5235f3e87df35d856bb -- shared/skill/references/writing-plans.md src lib/policy lib/installer claude/agents codex/agents gemini/agents grok/agents`, 바뀐 원천에 대한 `scripts/related-tests.mjs` 대조
 **보류 조건:** 이 계획에 없는 파일의 고정값이 깨지면 편집하지 말고 보고합니다.
+
+
+---
+
+### Follow-up TF1: final Reviewer 지적 수정 (RF-1~RF-3)
+
+**근거:** final Reviewer 보고(`final-review-2`, finding `final-review-2:failure`), spec D9, AC14~AC16. final Reviewer 지적이므로 Implementer → final Reviewer 재검토로 처리하고 task Tester는 배정하지 않습니다. 재검토가 끝날 때까지 커밋하지 않고, 끝나면 수정 커밋 하나를 만듭니다.
+
+**Files:** `shared/skill/references/planning-common.md`, `shared/skill/references/commit-common.md`, `shared/skill/references/coordination-common.md`, `shared/skill/references/verification-common.md`, `lib/prompts/agent-fragments.json`(`tester.verification-steps`), `tests/node/parallel-plan-contract.test.mjs`, `tests/node/fixtures/rule-pins.json`, `tests/node/fixtures/installed-layout-golden.json`, `tests/node/plan.test.mjs`(`renderingBaseline`만), `MANIFEST.sha256`
+
+- [x] **Step 1: 실패 테스트를 씁니다.** `parallel-plan-contract.test.mjs`에 AC14~AC16 단언을 더합니다(pin 전문은 넣지 않음).
+  - 분류 기준 문장에 "own Check"와 "fail only because of a mismatch with that artifact"가 있음
+  - `verification-common.md` Task mode에 `deferredChecks`와 `deferredArtifacts` 처리 문단이 한 번만 있고, `tester.verification-steps`가 그 위치를 인용함
+  - `commit-common.md`에 "On the native route"가 없고, 커밋 방식이 같은 worktree의 bridge dispatch 상태로 정해짐
+  - `bridge-commit-window` 1단계에 `resume`이 있음
+  - 겹침 재사용 문장이 "accepted and, while a bridge commit window is open, committed"를 포함함
+- [x] **Step 2: RED를 확인합니다.** `node --test --test-reporter=tap tests/node/parallel-plan-contract.test.mjs`
+- [x] **Step 3: 지침을 고칩니다.**
+  - `planning-common.md` 분류 기준 끝: ` Exclude from this test the artifact's own Check command and pinning tests that fail only because of a mismatch with that artifact; the integration task runs them.`
+  - `verification-common.md` Task mode 문단 다음, `concurrent-task-overlap` 앞에 새 문단: `**Deferred artifacts:** Do not run the checks listed in the brief's \`deferredChecks\`; report each as \`deferred\`. Run the required pinning search and the pinning tests it finds as usual. A failure caused only by a mismatch with an artifact in \`deferredArtifacts\` is reported as \`deferred\`, not as a finding; any other failure is a finding. The integration task and the final Tester run these checks. Implementers leave those artifacts unchanged under [Parallel plan fields](planning-common.md#parallel-plan-fields).`
+  - `commit-common.md`의 `On the bridge route, ...` 문장을 바꿉니다: `When a bridge dispatch whose workspace is that worktree is \`starting\`, \`running\` or \`unknown\`, commit accepted tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.`
+  - `bridge-commit-window` 1단계: `Prepare, start or resume no dispatch, of any role, whose workspace is that worktree.` 마지막 문단의 native 문장: `A dispatch whose workspace is a different checkout is unaffected. Without a starting, running or unknown bridge dispatch in the worktree, commit right after acceptance.`
+  - `concurrent-task-overlap`의 재사용 문장: `After the overlapping tasks are accepted and, while a bridge commit window is open, committed, Orchestrator reuses the same Tester to run only the remaining items.`
+  - `tester.verification-steps` 3번 끝: ` Handle \`deferredChecks\` and \`deferredArtifacts\` under installed ARC \`references/verification-common.md#test-scope-and-result-comparison\` (Deferred artifacts).`
+- [x] **Step 4: 고정값을 갱신합니다.** `rule-pins.json`에서 바뀐 문장의 pin(RP-1104 등)을 새 문장으로 바꾸고, 새 문장 pin을 더합니다(`origin`: 이 plan의 `:TF1`). 그다음 T1 Step 9와 같은 순서로 매니페스트, installed-layout golden, `renderingBaseline`을 갱신합니다. 기준값은 실패한 테스트를 하나씩 실행해 실제 값을 읽습니다.
+- [x] **Step 5: GREEN을 확인합니다.** T1 Step 10의 명령 전체
+- [ ] **Step 6:** final Reviewer 재검토 뒤 Orchestrator가 수락하고 커밋합니다: `fix(prompts): deferred 검사 처리와 커밋 창 조건 보완`
+
+**AC:** AC14~AC16, 그리고 AC1~AC13 유지
+
+- [x] **Step 7 (재검토 F-1, spec D10):** `verification-common.md`의 Deferred artifacts 문단에서 `A failure caused only by a mismatch with an artifact in \`deferredArtifacts\` is reported as \`deferred\`` 부분을 `A failure caused only by a mismatch with an artifact listed in the plan's Deferred Artifacts table under [Parallel plan fields](planning-common.md#parallel-plan-fields) is reported as \`deferred\``로 바꿉니다. 이 문장을 담은 pin(RP-1108)을 같은 문장으로 갱신하고, 계약 테스트에 "Deferred Artifacts table" 인용 단언을 더한 뒤(RED 확인), T1 Step 9 순서로 기준값을 갱신하고 T1 Step 10 전체로 GREEN을 확인합니다.
+
+- [x] **Step 8 (재검토 N-1, spec D10):** `lib/prompts/agent-fragments.json`의 `tester.verification-steps` 3번 끝 문장을 `Handle \`deferredChecks\` and failures caused only by artifacts in the plan's Deferred Artifacts table under installed ARC \`references/verification-common.md#test-scope-and-result-comparison\` (Deferred artifacts).`로 바꿉니다. `tests/node/parallel-plan-contract.test.mjs`의 해당 정규식은 `deferredChecks`, `Deferred Artifacts table`, `verification-common.md#test-scope-and-result-comparison`을 확인하고 조각에 `deferredArtifacts`가 없음을 단언하도록 고칩니다(RED 확인). 이 문장을 담은 pin이 있으면 같은 문장으로 갱신하고, T1 Step 9 순서로 기준값을 갱신하고 T1 Step 10 전체로 GREEN을 확인합니다.
+
+**승인:** 2026-12-21 사용자 승인(spec D9 수정판과 이 TF1). 런타임 task id `TF1`, `followUp.findingIds: [final-review-2:failure]`, `requiredChecks: []`
 
 ---
 

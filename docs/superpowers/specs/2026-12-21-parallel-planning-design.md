@@ -100,7 +100,7 @@
 
 ### 5.2 공유 생성물 분류와 통합 task (모든 프로젝트 공통)
 
-**분류 기준 (J-P1, 단일 기준):** 어떤 공유 생성물에 대해, 그것을 건드리는 중간 task의 검사가 최신 생성물 없이도 통과하는지 봅니다.
+**분류 기준 (J-P1, 단일 기준):** 어떤 공유 생성물에 대해, 그것을 건드리는 중간 task의 검사가 최신 생성물 없이도 통과하는지 봅니다. 이때 그 생성물 자신의 Check 명령과, 그 생성물과의 불일치만으로 실패하는 고정 테스트(해시, golden, 기준값 비교)는 판정에서 뺍니다. 이 검사들은 통합 task가 맡습니다(RF-1).
 - 통과하면 `deferred`입니다. 중간 task는 그 생성물을 바꾸지 않고, 마지막 통합 task가 한 번 재생성하고 검사합니다.
   - 흔한 예: 파일 해시 매니페스트, 생성 코드, 체인지로그 집계, 번역 카탈로그 추출, 설치 비교 기준 파일.
 - 통과하지 못하면 `in-task`입니다. 생성물이 그 task의 입력과 한 쌍이거나, task 자신의 테스트가 그것을 비교 대상으로 읽는 경우입니다. 그 task 안에서 재생성하고, 같은 생성물을 `in-task`로 가진 task끼리만 차례로 진행합니다.
@@ -142,14 +142,14 @@
 **적용 조건:** 같은 worktree를 workspace로 쓰는 bridge dispatch가 `starting`, `running`, `unknown` 상태일 때 그 worktree의 task가 수락된 경우입니다.
 
 **절차**
-1. 그 worktree를 workspace로 쓰는 새 dispatch(Implementer, Tester, 기타 역할)를 준비하지도 시작하지도 않습니다.
+1. 그 worktree를 workspace로 쓰는 dispatch(Implementer, Tester, 기타 역할)를 새로 준비하거나 시작하지 않고, 기존 dispatch도 재개(`resume`)하지 않습니다(RF-3).
 2. 실행 중인 dispatch가 모두 terminal이 될 때까지 기다립니다. `unknown`은 기존 규칙대로 먼저 해소하고, 해소 전에는 커밋하지 않습니다.
 3. 수락된 task를 수락 순서대로 task마다 하나의 focused commit으로 만듭니다. 각 커밋은 그 task의 경로만 담고(`commit-common.md:45`), 커밋마다 SHA, 내용, HEAD를 검증합니다(:47).
 4. readiness를 다시 평가하고 dispatch를 재개합니다. 방금 커밋으로 풀린 의존 task도 포함합니다.
 
 **적용 범위**
 - 다른 checkout을 workspace로 쓰는 dispatch는 영향받지 않습니다(:307 마지막 문장).
-- native 경로(Claude Agent 등)에는 bridge 감시가 없으므로 지금처럼 수락 즉시 그 task 경로만 커밋합니다(`commit-common.md:45`).
+- 커밋 방식은 수락된 task의 경로(native/bridge)가 아니라 worktree 상태로 정합니다. 같은 worktree에 `starting`, `running`, `unknown`인 bridge dispatch가 있으면 이 창을 따르고, 없으면 지금처럼 수락 즉시 그 task 경로만 커밋합니다(`commit-common.md:45`). Mixed routing에서 native로 진행한 task도 같습니다(RF-2).
 
 ### 5.5 커밋 금지 문구의 이유 명시 (J-P10, 완화하지 않음)
 
@@ -180,7 +180,7 @@
 - 겹치는 항목은 실행하지 않고 `deferred-overlap`으로 보고합니다. 보고에는 항목, 겹친 task ID, 기준 (a)/(b)/(c)를 적습니다.
 - **서로 겹치는 경우:** A와 B의 Tester가 서로를 기다리면 둘 다 수락되지 못합니다. 이때는 수락을 기다리지 않고, 두 task의 Implementer가 모두 terminal이 된 뒤 겹친 항목을 task 순서대로 실행합니다. 그 뒤 어느 한쪽이 수정되면 겹친 항목의 결과를 무효로 하고 다시 실행합니다. 셋 이상이 고리를 이루어도 같습니다.
 - 계획 단계에서 서로 겹치는 것이 분명한 task는 같은 Batch에 두지 않고, 그 이유를 `Serial reason`에 적습니다.
-- 그 밖의 경우 Orchestrator는 겹친 task가 모두 수락된 뒤 같은 Tester를 재사용해 남은 항목만 실행하게 합니다. 이 재사용은 기존 "reusing the current Tester for the same task" 경로와 같은 방식입니다.
+- 그 밖의 경우 Orchestrator는 겹친 task가 모두 수락되고, bridge 커밋 창이 열려 있으면 그 커밋까지 끝난 뒤 같은 Tester를 재사용해 남은 항목만 실행하게 합니다(RF-3). 이 재사용은 기존 "reusing the current Tester for the same task" 경로와 같은 방식입니다.
 - 모든 항목이 실행되고 통과해야 A를 수락합니다.
 - 계획만 보고도 겹침이 분명하면 Orchestrator는 A의 Tester dispatch 자체를 늦출 수 있습니다.
 
@@ -207,6 +207,11 @@
 | task Tester | `concurrentTasks` | `[{taskId, paths}]` | `[{T2, [src/api/]}]` | 같은 worktree에 수락 전 진행 중이거나 ready인 다른 task가 없을 때 |
 | task Tester | `deferredChecks` | 검사 명령 목록 | `[npm run check:manifest]` | 통합 task로 넘긴 일치 검사가 없을 때 |
 | Scouter, Planner, Architect, Reviewer, final Tester | 없음 | — | — | — |
+
+**필드의 의미 (RF-1, 정의는 `verification-common.md`의 Task mode 한 곳)**
+- Implementer는 `deferredArtifacts`의 생성물을 바꾸지 않습니다(`planning-common.md#parallel-plan-fields`의 "intermediate tasks leave the artifact unchanged" 인용).
+- task Tester는 `deferredChecks`의 검사를 실행하지 않고 `deferred`로 보고합니다. 필수 고정 검색은 그대로 하고 찾은 고정 테스트도 실행합니다. 그 실패가 계획서 Deferred Artifacts 표(`planning-common.md#parallel-plan-fields`)에 있는 생성물과의 불일치뿐이면 finding이 아니라 `deferred`로 보고하고, 다른 실패는 평소대로 finding입니다.
+- 통합 task와 final Tester가 이 검사들을 실행합니다.
 
 **축약 규칙**
 - `concurrentTasks`는 최대 10개 task까지 넣습니다. task 하나의 `paths`가 20개를 넘으면 공통 디렉터리 접두어(`/`로 끝남)로 요약합니다. 요약은 원래 경로를 모두 포함해야 합니다(과소 요약 금지).
@@ -237,6 +242,9 @@
 - AC11: brief에 새로 늘어나는 값은 Implementer 1줄, task Tester `concurrentTasks` task당 1줄과 `deferredChecks` 1줄뿐입니다.
 - AC12: `src/`, `lib/policy/`, `lib/installer/`, `*/agents/`에 diff가 없습니다.
 - AC13: `MANIFEST.sha256`과 설치 기준값이 바뀐 지침과 일치하고 7절의 검사가 통과합니다.
+- AC14 (RF-1): `planning-common.md`의 분류 기준이 생성물 자신의 Check와 그 생성물과의 불일치만으로 실패하는 고정 테스트를 판정에서 뺍니다. `verification-common.md` Task mode 한 곳에 `deferredChecks`와 `deferredArtifacts`의 처리(실행 제외, `deferred` 보고, 다른 실패는 finding)가 정의되고, Tester 조각은 그 anchor를 인용합니다.
+- AC15 (RF-2): `commit-common.md`와 `bridge-commit-window`의 커밋 방식이 route가 아니라 "같은 worktree의 bridge dispatch 상태"로 정해집니다.
+- AC16 (RF-3): `bridge-commit-window` 1단계가 재개(`resume`)도 막고, 겹침 재사용 시점이 "수락되고, 창이 열려 있으면 커밋까지 끝난 뒤"입니다.
 
 ## 9. 열린 확인 처리
 
@@ -284,4 +292,6 @@
 | J-P5 (저자) | 디스패치 대기 범위 | 의존 dispatch만 | 현 문구: 전체 직렬화 | 문구만 정렬 |
 | J-P6 (저자) | SKILL.md | 한 줄 인용 | 상세 복제: 중복 | 네 파일 |
 | J-P8 (저자) | 겹침 처리 | 겹치지 않는 항목 먼저, 나머지는 같은 Tester 재사용 | 새 Tester: 슬롯 비용. 전체 대기: 병렬 감소 | 5.6 |
+| D9 (사용자) | final Reviewer 지적 RF-1~RF-3 | 이번 작업에서 수정 | 후속 작업으로 넘기기: RF-1이 남으면 병렬 규칙이 처음 쓰일 때 수정 루프가 끝나지 않음 | 5.2, 5.4, 5.6, 6절, AC14~AC16 |
+| D10 (사용자) | 재검토 지적 F-1: Tester brief에 `deferredArtifacts`가 없음 | Tester 규칙이 계획서 Deferred Artifacts 표를 인용(brief 필드 수 유지) | Tester brief에 `deferredArtifacts` 추가: 필드 증가, AC11 변경 | 6절 |
 | — | builder check | 범위 축소 전에 수행. 남은 절에 새 계약을 더하지 않아 다시 하지 않음 | — | 외부 원본 무변경, 상호 겹침 교착, 커밋 금지 이유의 정확한 표현을 반영함 |

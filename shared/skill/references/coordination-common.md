@@ -321,12 +321,12 @@ GK2 is `approval`.
 
 Use this when a task is accepted while a bridge dispatch whose workspace is the same worktree is `starting`, `running` or `unknown`.
 
-1. Prepare and start no new dispatch, of any role, whose workspace is that worktree.
+1. Prepare, start or resume no dispatch, of any role, whose workspace is that worktree.
 2. Wait until every running dispatch there is terminal. Resolve `unknown` first; make no commit before it is resolved.
 3. Commit accepted tasks in acceptance order, one focused commit per task with only that task's paths, and verify SHA, content and HEAD after each commit under [commit](commit-common.md#shared-checkout-coordination).
 4. Reassess readiness and resume dispatching, including tasks these commits released.
 
-A dispatch whose workspace is a different checkout is unaffected. The native route has no bridge snapshot comparison and commits right after acceptance.
+A dispatch whose workspace is a different checkout is unaffected. Without a starting, running or unknown bridge dispatch in the worktree, commit right after acceptance.
 
 <a id="coordination-bridge-tool-access"></a>
 ### Bridge tool access

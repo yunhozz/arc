@@ -48,6 +48,6 @@ After each normal independent commit verify/record SHA/content/HEAD/remaining st
 
 In a plan with deferred artifacts, a verified intermediate commit means that the task's own checks passed. The consistency check of a deferred artifact moves to the integration task. This exception applies only to artifacts listed in the plan's Deferred Artifacts table under [Parallel plan fields](planning-common.md#parallel-plan-fields). In such a plan, DO NOT request or perform push, merge or publish until the integration task is accepted and committed; explicit user authorization is still required.
 
-On the bridge route, commit accepted tasks under the [bridge commit window](coordination-common.md#bridge-commit-window). On the native route, commit each accepted task's paths right after acceptance.
+When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, commit accepted tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.
 
 Authorization follows [planning](planning.md#authorization-and-scope); completion/limits follow [verification](verification.md#completion-continuity). Add no no-plan commit duty or claim that local commits establish overall completion.

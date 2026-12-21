@@ -16070,9 +16070,10 @@
         "gemini",
         "grok"
       ],
-      "text": "Prepare and start no new dispatch, of any role, whose workspace is that worktree.",
+      "text": "Prepare, start or resume no dispatch, of any role, whose workspace is that worktree.",
       "origin": [
-        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1",
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
       ],
       "category": "git"
     },
@@ -16105,6 +16106,96 @@
         "docs/superpowers/plans/2026-12-21-parallel-planning.md:T1"
       ],
       "category": "permission"
+    },
+    {
+      "id": "RP-1107",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Exclude from this test the artifact's own Check command and pinning tests that fail only because of a mismatch with that artifact; the integration task runs them.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1108",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Do not run the checks listed in the brief's `deferredChecks`; report each as `deferred`. Run the required pinning search and the pinning tests it finds as usual. A failure caused only by a mismatch with an artifact listed in the plan's Deferred Artifacts table under [Parallel plan fields](planning-common.md#parallel-plan-fields) is reported as `deferred`, not as a finding; any other failure is a finding. The integration task and the final Tester run these checks.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "prohibition"
+    },
+    {
+      "id": "RP-1109",
+      "doc": "commit",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, commit accepted tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1110",
+      "doc": "coordination",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Without a starting, running or unknown bridge dispatch in the worktree, commit right after acceptance.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "git"
+    },
+    {
+      "id": "RP-1111",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "After the overlapping tasks are accepted and, while a bridge commit window is open, committed, Orchestrator reuses the same Tester to run only the remaining items.",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "permission"
+    },
+    {
+      "id": "RP-1112",
+      "doc": "agent:tester",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Handle `deferredChecks` and failures caused only by artifacts in the plan's Deferred Artifacts table under installed ARC `references/verification-common.md#test-scope-and-result-comparison` (Deferred artifacts).",
+      "origin": [
+        "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
+      ],
+      "category": "role-boundary"
     }
   ]
 }

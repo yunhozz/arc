@@ -231,7 +231,7 @@ After Global Constraints, the plan header carries these two tables:
 | `docs/catalog.json` | `<regenerate command>` | `<check command>` | TI |
 ```
 
-**Shared artifact classification:** A shared artifact is `deferred` when the checks of every intermediate task that affects it pass without the up-to-date artifact; otherwise it is `in-task`. Judge snapshots and golden files by this test, not by their kind.
+**Shared artifact classification:** A shared artifact is `deferred` when the checks of every intermediate task that affects it pass without the up-to-date artifact; otherwise it is `in-task`. Judge snapshots and golden files by this test, not by their kind. Exclude from this test the artifact's own Check command and pinning tests that fail only because of a mismatch with that artifact; the integration task runs them.
 
 - `deferred`: intermediate tasks leave the artifact unchanged, and one final integration task regenerates and checks it once.
 - `in-task`: the task regenerates the artifact itself. Only tasks that hold the same artifact as `in-task` run one after another.
