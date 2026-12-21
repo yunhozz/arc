@@ -39,7 +39,7 @@
     },
     {
       "id": "common.read-only-no-mutations",
-      "text": "Remain read-only; NEVER edit or execute state-changing commands."
+      "text": "Remain read-only; NEVER edit or execute state-changing commands. An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun."
     },
     {
       "id": "implementer.execution-steps",
@@ -83,7 +83,7 @@
     },
     {
       "id": "drafting.exploration-budget",
-      "text": "- Use brief evidence first. For broad additional facts, return a Scouter lookup request to Orchestrator instead of exploring yourself. Read only what is needed to pin edit locations; DO NOT reread unchanged files already in context.\n- Follow the brief's Read/Grep budget; without one, use about 15 for Scoped and Planned and about 30 for Architectural. If more is needed, stop and return what is missing. Before depth is chosen or for Spike work, expect a number in the brief; if none is given, use about 15. Upstream brainstorming's \"Look Before You Ask\" reading is satisfied within brief evidence and this budget. The exploration budget is not a call-count limit for Architect or Planner. Report the calls used against the budget in each return.\n- Orchestrator MAY set a handback size limit in the brief."
+      "text": "- Use brief evidence first. For broad additional facts, return a Scouter lookup request to Orchestrator instead of exploring yourself. Read only what is needed to pin edit locations; DO NOT reread unchanged files already in context.\n- Follow the brief's Read/Grep budget; without one, use about 15 for Scoped and Planned and about 30 for Architectural. If more is needed, stop and return what is missing. Before depth is chosen or for Spike work, expect a number in the brief; if none is given, use about 15. Upstream brainstorming's \"Look Before You Ask\" reading is satisfied within brief evidence and this budget. The exploration budget is not a call-count limit for Architect or Planner. Report the calls used against the budget in each return. An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.\n- Orchestrator MAY set a handback size limit in the brief."
     },
     {
       "id": "tester.contract-intro",

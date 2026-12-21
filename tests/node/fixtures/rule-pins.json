@@ -16346,6 +16346,66 @@
         "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-K1"
       ],
       "category": "git"
+    },
+    {
+      "id": "RP-1123",
+      "doc": "agent:architect",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1124",
+      "doc": "agent:planner",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1125",
+      "doc": "agent:scouter",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
+    },
+    {
+      "id": "RP-1126",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "An error in a read-only command you wrote (syntax, option, quoting) is not a reason to stop: fix it and rerun.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
+      ],
+      "category": "role-boundary"
     }
   ]
 }
