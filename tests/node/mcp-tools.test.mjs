@@ -928,6 +928,25 @@ test('readConfig failure falls back to start config', async t => {
 });
 
 test('server core state agrees with installer readRuntimeCore', async t => {
+  await t.test('unlisted native file is invalid', async t => {
+    const userHome = await tempUserHome(t);
+    writeSyntheticCore(userHome, {mutate: ({files}) => files.set('native/x.bin', 'native fixture')});
+    const installer = readRuntimeCore(userHome);
+    assert.equal(installer.state, 'invalid');
+    assert.deepEqual(readRuntimeCoreState(userHome), installer);
+  });
+  await t.test('listed native file is ready', async t => {
+    const userHome = await tempUserHome(t);
+    writeSyntheticCore(userHome, {mutate: ({files, manifest}) => {
+      const name = 'native/x.bin';
+      const contents = 'native fixture';
+      files.set(name, contents);
+      manifest.files[name] = sha(contents);
+    }});
+    const installer = readRuntimeCore(userHome);
+    assert.equal(installer.state, 'ready');
+    assert.deepEqual(readRuntimeCoreState(userHome), installer);
+  });
   assert.deepEqual([...RUNTIME_CORE_MODULES], [...COOPERATIVE_RUNTIME_MODULES]);
   const fixtures = {
     ready: {state: 'ready', build: userHome => writeSyntheticCore(userHome)},

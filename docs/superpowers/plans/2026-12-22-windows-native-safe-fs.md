@@ -946,6 +946,33 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 
 ---
 
+### Task F1 (F1): 최종 테스트 결함 수정 — MCP 서버의 runtime 모듈 목록
+
+최종 전체 회귀(HEAD `76a9bae6`)에서 새 실패 22건이 나왔습니다. 변경 전(`83fec0de`) 실패는 0건입니다.
+- 21건: `src/mcp/tools.mts`의 `RUNTIME_CORE_MODULES`가 T2에서 추가한 모듈 2개를 담지 않아, MCP 서버가 설치된 runtime core를 `invalid`로 판단하고 `runtime_unavailable`을 냅니다.
+- 1건: `instruction-contracts.json`에 고정된 `git-evidence.mjs` 해시가 T10 변경 전 값입니다.
+
+**Files:**
+- Modify: `src/mcp/tools.mts`(생성물 `lib/mcp/`), `tests/node/mcp-tools.test.mjs`, `tests/node/fixtures/instruction-contracts.json`, `MANIFEST.sha256`
+
+**Parallel:**
+- After: TI
+- Paths: 위 Files, `lib/mcp/`
+- Shared: none
+
+- [ ] **Step 1: 실패하는 테스트를 씁니다**(`mcp-tools.test.mjs`의 `server core state agrees with installer readRuntimeCore`)
+- 등록되지 않은 `native/x.bin`이 있는 core → 설치기와 MCP 서버가 모두 `invalid`
+- `core.json`에 등록된 `native/` 파일이 있는 core → 둘 다 `ready`
+- [ ] **Step 2: 구현합니다**
+- `RUNTIME_CORE_MODULES`를 `COOPERATIVE_RUNTIME_MODULES`와 같은 순서로 맞춥니다(`host-native.mjs`, `host-path.mjs` 추가).
+- `readRuntimeCoreState`의 미등록 파일 거부를 `lib/installer/runtime-core.mjs`의 `inspectCore`와 같게 합니다(`.mjs`와 `native/`).
+- `node scripts/build.mjs`로 `lib/mcp/`를 다시 만듭니다. T2–T10에서 둔 "`lib/mcp`에 diff가 없어야 한다"는 조건은 이 작업에 적용하지 않습니다.
+- `instruction-contracts.json`의 `protected` 중 `lib/runtime/git-evidence.mjs`와 `shared/skill/runtime/git-evidence.mjs` 해시만 갱신하고, `node scripts/update-manifest.mjs`를 실행합니다.
+- [ ] **Step 3: 확인합니다.** 최종 Tester recheck가 실패했던 22건의 테스트 파일과 바뀐 파일의 관련 테스트, 체크 스크립트를 확인합니다. 전체 회귀는 다시 돌리지 않습니다.
+- [ ] **Step 4: 커밋(Orchestrator)**
+
+---
+
 ## 최종 검증 (모든 task 수락 뒤)
 
 **합친 관련 테스트(출처 task)**
