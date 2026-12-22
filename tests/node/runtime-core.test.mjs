@@ -9,8 +9,8 @@ import {loadNative} from '../../lib/safe-fs/native.mjs';
 import {verifyPayload} from '../../lib/installer/manifest.mjs';
 import {buildInstallPlan,validatePlanSet} from '../../lib/installer/plan.mjs';
 import {installTargets} from '../../lib/installer/install.mjs';
-import {resolveTarget} from '../../lib/installer/targets.mjs';
-import {cooperativeVersions} from '../../lib/runtime/bootstrap.mjs';
+import {resolveTarget,TargetConfigurationError} from '../../lib/installer/targets.mjs';
+import {cooperativeVersions,COOPERATIVE_RUNTIME_MODULES} from '../../lib/runtime/bootstrap.mjs';
 import {dispatchDirectory} from '../../lib/runtime/role-dispatch-store.mjs';
 import {buildRuntimeCorePlan,publishRuntimeCore,readRuntimeCore,removeRuntimeCoreIfUnused,renderRuntimeEntry,runtimeCoreExpansion,runtimeCoreRoot} from '../../lib/installer/runtime-core.mjs';
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
@@ -46,6 +46,85 @@ function walk(root,prefix=''){
  return entries;
 }
 const homeOf=(userHome,platform)=>resolveTarget(platform,{userHome,env:{},cwd:userHome}).home;
+const darwinRuntime={platform:'darwin',arch:'arm64',node:'22.0.0',release:'22.0.0'};
+const windowsRuntime={platform:'win32',arch:'x64',node:'22.0.0',release:'10.0.17763'};
+const linuxRuntime={platform:'linux',arch:'x64',node:'22.0.0',glibc:'2.28'};
+const addon=Buffer.from('addon'),launcher=Buffer.from('launcher'),sandbox=Buffer.from('sandbox');
+const windowsRecord={napi:8,sha256:sha(addon),executables:{'arc-launcher':{file:'arc-launcher.exe',sha256:sha(launcher)}}};
+const linuxRecord={napi:8,sha256:sha(addon)};
+const linuxWithSandbox={...linuxRecord,executables:{'arc-sandbox':{file:'arc-sandbox',sha256:sha(sandbox)}}};
+function nativePayload(linux=linuxRecord){
+ const files=new Map(COOPERATIVE_RUNTIME_MODULES.map(name=>[`shared/skill/runtime/${name}`,Buffer.from(name)]));
+ files.set('shared/skill/runtime/role-policy.json',Buffer.from('{}'));
+ files.set('package.json',Buffer.from('{"version":"0.0.1"}'));
+ files.set('prebuilds/index.json',Buffer.from(JSON.stringify({artifacts:{'darwin-arm64':{napi:8},'win32-x64':windowsRecord,'linux-x64-gnu':linux}})));
+ files.set('prebuilds/win32-x64/arc_safe_fs.node',addon);
+ files.set('prebuilds/win32-x64/arc-launcher.exe',launcher);
+ files.set('prebuilds/linux-x64-gnu/arc_safe_fs.node',addon);
+ files.set('prebuilds/linux-x64-gnu/arc-sandbox',sandbox);
+ return{files};
+}
+const nativeKeys=plan=>[...plan.files.keys()].filter(name=>name.startsWith('native/')).sort();
+
+test('darwin core has no native directory',()=>{
+ const payload=nativePayload(),plan=buildRuntimeCorePlan({payload,userHome:newHome(),safeFs,runtime:darwinRuntime});
+ assert.deepEqual(nativeKeys(plan),[]);
+ const hash=bytes=>`sha256:${sha(bytes)}`;
+ const runtimeFiles=[...payload.files].filter(([name])=>name.startsWith('shared/skill/runtime/'));
+ const modules=COOPERATIVE_RUNTIME_MODULES.map(name=>payload.files.get(`shared/skill/runtime/${name}`));
+ assert.deepEqual(JSON.parse(plan.files.get('core.json')),{
+  schema:1,packageVersion:'0.0.1',runtimeHash:hash(Buffer.concat(modules)),policyHash:hash(Buffer.from('{}')),
+  files:Object.fromEntries(runtimeFiles.map(([name,bytes])=>[name.slice('shared/skill/runtime/'.length),hash(bytes)]))
+ });
+});
+
+test('win32 core carries the addon, launcher and filtered index',()=>{
+ const plan=buildRuntimeCorePlan({payload:nativePayload(),userHome:newHome(),safeFs,runtime:windowsRuntime});
+ assert.deepEqual(nativeKeys(plan),['native/index.json','native/win32-x64/arc-launcher.exe','native/win32-x64/arc_safe_fs.node']);
+ assert.deepEqual(plan.files.get('native/win32-x64/arc_safe_fs.node'),addon);
+ assert.deepEqual(plan.files.get('native/win32-x64/arc-launcher.exe'),launcher);
+ assert.deepEqual(JSON.parse(plan.files.get('native/index.json')),{artifacts:{'win32-x64':windowsRecord}});
+});
+
+test('linux core carries only listed executables',()=>{
+ const userHome=newHome(),build=record=>buildRuntimeCorePlan({payload:nativePayload(record),userHome,safeFs,runtime:linuxRuntime});
+ assert.deepEqual(nativeKeys(build(linuxRecord)),['native/index.json']);
+ const plan=build(linuxWithSandbox);
+ assert.deepEqual(nativeKeys(plan),['native/index.json','native/linux-x64-gnu/arc-sandbox']);
+ assert.deepEqual(plan.files.get('native/linux-x64-gnu/arc-sandbox'),sandbox);
+});
+
+test('missing native file fails before publishing',()=>{
+ const payload=nativePayload(),userHome=newHome();
+ payload.files.delete('prebuilds/win32-x64/arc-launcher.exe');
+ assert.throws(()=>buildRuntimeCorePlan({payload,userHome,safeFs,runtime:windowsRuntime}),{
+  name:new TargetConfigurationError('').name,message:'Runtime core payload is missing native/win32-x64/arc-launcher.exe'
+ });
+ assert.equal(fs.existsSync(runtimeCoreRoot(userHome)),false);
+});
+
+test('runtimeHash does not depend on tuple',()=>{
+ const payload=nativePayload(),userHome=newHome();
+ const build=runtime=>buildRuntimeCorePlan({payload,userHome,safeFs,runtime});
+ assert.equal(build(darwinRuntime).manifest.runtimeHash,build(windowsRuntime).manifest.runtimeHash);
+});
+
+test('unlisted native file makes the core invalid',async()=>{
+ const userHome=newHome(),plan=buildRuntimeCorePlan({payload:nativePayload(),userHome,safeFs,runtime:darwinRuntime});
+ await publishRuntimeCore(plan,{safeFs});
+ assert.equal(readRuntimeCore(userHome).state,'ready');
+ fs.mkdirSync(path.join(plan.root,'native'));
+ fs.writeFileSync(path.join(plan.root,'native/x.bin'),'unlisted');
+ assert.equal(readRuntimeCore(userHome).state,'invalid');
+});
+
+test('executables are installed with mode 0o700',{skip:process.platform==='win32'&&'POSIX file modes'},async()=>{
+ const plan=buildRuntimeCorePlan({payload:nativePayload(linuxWithSandbox),userHome:newHome(),safeFs,runtime:linuxRuntime});
+ await publishRuntimeCore(plan,{safeFs});
+ assert.equal(fs.statSync(path.join(plan.root,'native/linux-x64-gnu/arc-sandbox')).mode&0o777,0o700);
+ assert.equal(fs.statSync(path.join(plan.root,'native/index.json')).mode&0o777,0o600);
+});
+
 function seedLease(home,dispatchId){
  const dir=dispatchDirectory(home),time=new Date().toISOString();fs.mkdirSync(dir,{recursive:true});
  fs.writeFileSync(path.join(dir,dispatchId+'.json'),JSON.stringify({
