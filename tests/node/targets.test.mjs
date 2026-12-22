@@ -8,12 +8,42 @@ test('userHome is validated independently of env.HOME and relative Codex uses ex
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {TargetConfigurationError} from '../../lib/installer/target-errors.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
 const native=loadNative({artifactDirectory:'build/native'});
 import {createTestRegistries} from './fixtures/platforms/zeta.mjs';
 import {installTargets} from '../../lib/installer/install.mjs';
 import {capturePlanSnapshot} from '../../lib/installer/transaction.mjs';
+
+test('win32 inspection walks from the drive root by component',()=>{
+ const absolute='C:\\Users\\x\\.claude\\CLAUDE.md';
+ const openedRoots=[], visited=[], snapshot=new Map();
+ const metadata={dev:1n,ino:2n,mode:0o40700n,size:0n,atimeNs:0n,mtimeNs:0n,ctimeNs:0n};
+ const file={...metadata,ino:3n,mode:0o100600n};
+ const directory={
+  lstat(name){visited.push(name);return name==='CLAUDE.md'?file:metadata;},
+  openDir(){return directory;},
+  stat(){return metadata;},
+  close(){},
+  openFile(){return {stat:()=>file,readAll:()=>Buffer.alloc(0),close(){}};}
+ };
+ const safeFs={openRoot(root){openedRoots.push(root);return directory;}};
+ assert.deepEqual(api.inspectPath(safeFs,absolute,{kind:'file',platform:'win32',snapshot}),{exists:true,type:'file'});
+ assert.deepEqual(openedRoots,['C:\\']);
+ assert.deepEqual(visited,['Users','x','.claude','CLAUDE.md']);
+ assert.deepEqual([...snapshot.keys()],[path.win32.join('C:\\Users\\x','.claude','CLAUDE.md')]);
+});
+
+test('win32 inspection rejects UNC before opening',()=>{
+ const openedRoots=[];
+ const safeFs={openRoot(root){openedRoots.push(root);throw Error('Unexpected root open');}};
+ assert.throws(
+  ()=>api.inspectPath(safeFs,'\\\\server\\share\\CLAUDE.md',{kind:'file',platform:'win32'}),
+  {name:TargetConfigurationError.name,message:'Unsafe destination component'}
+ );
+ assert.deepEqual(openedRoots,[]);
+});
 test('cycle-rule modules do not depend on installer targets or installer platforms',()=>{
  const modules=['lib/models/profiles.mjs','lib/models/codex-catalog.mjs','lib/models/catalog-anthropic.mjs','lib/installer/runtime-config.mjs','lib/installer/global-config.mjs',...fs.readdirSync(new URL('../../lib/platforms/formats/',import.meta.url)).filter(name=>name.endsWith('.mjs')).map(name=>`lib/platforms/formats/${name}`)];
  for(const name of modules){
