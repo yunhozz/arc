@@ -91,17 +91,17 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 **Interfaces:** T3과 T4는 기본값 `claude-opus-5-6` / `medium`을 사용합니다. 함수 시그니처는 바뀌지 않습니다.
 
 **단계:**
-- [ ] 1. 실패하는 테스트를 먼저 작성합니다.
+- [x] 1. 실패하는 테스트를 먼저 작성합니다.
   - `models.test.mjs`: 17행 기본값을 `['claude-opus-5-6','medium']`으로, 234~235행의 88을 68로 바꿉니다. `/^[a-z]+$/`에 맞는 모델이 0개이고, 여섯 기본값이 모두 카탈로그에 있다는 확인을 추가합니다.
   - `role-observe.test.mjs` 411~416행: 카탈로그의 짧은 이름은 `[]`이고, 정렬한 `CATALOG_MODEL_ALIASES`는 `['fable','haiku','opus','sonnet']`이어야 합니다. 403~409행의 alias 일치 테스트는 그대로 둡니다.
   - `tui-setup.test.mjs` 62, 64, 89, 92행: 짧은 이름을 카탈로그에 있는 버전 이름으로 바꿉니다. 실제 정적 카탈로그로 모델 메뉴와 좌우 전환을 끝까지 돌았을 때 네 짧은 이름이 나오지 않고, 기본값 그대로 Apply까지 가는 테스트를 추가합니다.
   - `upgrade-reapply.test.mjs`: Claude 단독 설치의 저장 모델을 `opus`로 바꾸고 재적용합니다. `status`는 `held`, `code`는 1, `applied`는 `[]`이고 `configBytes`가 같아야 합니다. 같은 상태에서 `upgrade()`의 종료 코드도 1이어야 합니다. 모델을 `claude-opus-5-6`으로 바꾼 뒤에는 재적용 코드가 0이어야 합니다.
   - `test_claude_payload.py`: 28~33행의 기본값과, 기본 설정 문구를 찾아 바꾸는 286행과 333행의 `model = "opus"`를 새 기본값으로 바꿉니다. 임의 설정값으로 쓰는 다른 `opus`와 `sonnet`은 그대로 둡니다.
-- [ ] 2. `node --test tests/node/models.test.mjs tests/node/role-observe.test.mjs tests/node/tui-setup.test.mjs tests/node/upgrade-reapply.test.mjs`를 실행해 새 기대값 때문에 실패하는지 확인합니다.
-- [ ] 3. 카탈로그에서 20쌍을 지우고 `models.toml`의 기본값을 바꿉니다. 남은 쌍의 순서는 유지합니다.
-- [ ] 4. `role-dispatch-policy.mts` 49행을 다음 뜻의 영어 주석으로 바꿉니다: `Short names removed from the catalog; kept to verify assignments already recorded with them.`
-- [ ] 5. `node scripts/build.mjs`를 실행하고, `runtime-versions.test.mjs`의 `baselineHash`를 새 런타임 hash로 바꿉니다. `instruction-contracts.json` 183행은 새 `models.toml`의 SHA-256으로 바꿉니다.
-- [ ] 6. 아래 필수 검사를 실행합니다.
+- [x] 2. `node --test tests/node/models.test.mjs tests/node/role-observe.test.mjs tests/node/tui-setup.test.mjs tests/node/upgrade-reapply.test.mjs`를 실행해 새 기대값 때문에 실패하는지 확인합니다.
+- [x] 3. 카탈로그에서 20쌍을 지우고 `models.toml`의 기본값을 바꿉니다. 남은 쌍의 순서는 유지합니다.
+- [x] 4. `role-dispatch-policy.mts` 49행을 다음 뜻의 영어 주석으로 바꿉니다: `Short names removed from the catalog; kept to verify assignments already recorded with them.`
+- [x] 5. `node scripts/build.mjs`를 실행하고, `runtime-versions.test.mjs`의 `baselineHash`를 새 런타임 hash로 바꿉니다. `instruction-contracts.json` 183행은 새 `models.toml`의 SHA-256으로 바꿉니다.
+- [x] 6. 아래 필수 검사를 실행합니다.
 
 **완료 기준:** AC4, AC5, AC6, AC13
 
@@ -119,6 +119,8 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 **고정하는 소비자:** `runtime-versions.test.mjs`, `instruction-contracts.json`, 위 deferred 산출물 3개입니다. `runtime-exports.json`과 bridge 인자 fixture도 원본을 읽지만 값은 바뀌지 않습니다.
 
 **증거와 보류:** 2단계의 실패 결과와 6단계의 통과 결과, 새 hash 두 개를 보고합니다. `src/runtime`에 주석 외 변경이 필요해지거나, 위 목록 밖의 테스트가 짧은 이름 때문에 실패하면 멈추고 Orchestrator에 보고합니다.
+
+**진행 기록 (T1):** 구현 완료, task Tester 판정 AC4, AC5, AC6, AC13 `proven`, 발견 사항 없음. 이름이 길어져 80×24에서는 Claude 기본 Configure 화면이 다이어그램 대신 목록으로 표시되며(80×25, 100×24는 다이어그램), 이 목록 화면의 실제 조작은 최종 동작 확인에서 검사합니다. manifest 검사는 T5로 미룹니다.
 
 ---
 
