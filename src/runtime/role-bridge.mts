@@ -1,4 +1,4 @@
-import {mkdirPrivate} from './host-native.mjs';
+import {mkdirPrivate, processTable} from './host-native.mjs';
 import {runtimeRegistryOf, DEFAULT_PLATFORM_REGISTRY} from './platform-registry.mjs';
 // A caller's JSON, local hook or child process ID cannot authorize execution.
 // run-dispatch only asks the supervisor (the sole child spawner) to start; observe reads and records state under the routing lock.
@@ -10,7 +10,7 @@ import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, 
 import {pathsOverlap} from './role-observe.mjs';
 import {platformSandboxHold} from './role-bridge-args.mjs';
 import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields, isFinalTesterLease, finalTesterResumeHolds} from './role-routing.mjs';
-import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
+import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices, terminateRecordedJob, readJobRecord} from './role-supervisor.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
 import {isUiRole, uiSurfacesOf, uiEvidenceProblems} from './ui-evidence.mjs';
 import {composeBridgeBrief, loadUiSkills} from './ui-skills.mjs';
@@ -56,6 +56,9 @@ function fromLease(lease:Lease,decision:string=['failed','unknown'].includes(lea
 const residualOf=(error:unknown)=>Array.isArray((error as BridgeError|null)?.residualPaths)?(error as BridgeError).residualPaths:undefined;
 const hold=(context:RoutingContext,dispatchId:unknown,code:string,error?:unknown)=>{const result:Dict=blank(context,dispatchId,'hold',code);const residual=residualOf(error);if(residual)result.residualPaths=residual;return result;};
 const classifyLock=(error:unknown)=>{const code=(error as BridgeError|null)?.code==='ARC_ROUTING_LOCK_RELEASE'&&(error as BridgeError).failure?((error as BridgeError).failure as Dict).code:(error as BridgeError|null)?.code;return code==='ARC_HOST_SANDBOX'?'host_sandbox_blocked':'activation_unverified';};
+
+// Only the launcher reasons from a failed supervisor start are reported as such; every other failure stays host_sandbox_blocked.
+const startFailureCode=(error:unknown)=>{const code=(error as {reasonCode?:unknown}|null)?.reasonCode;return code==='launcher_unavailable'||code==='command_line_too_long'?code:'host_sandbox_blocked';};
 
 async function unrecordedStart({context,dispatchId,supervisor,restore,restoredLabel}:{context:RoutingContext;dispatchId:string;supervisor:Dict;restore:()=>unknown;restoredLabel:string}){
  let supervisorCleanup='unverified';
@@ -164,8 +167,8 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    }
    let supervisor:Awaited<ReturnType<typeof startSupervisor>>;
    await writeWorktreeRecord(anchorHome,dispatchId,{segment:lease.segment,worktree:target.realpath});
-   try{supervisor=await starter({codexHome:anchorHome,dispatchId,cwd:target.realpath,userHome:context.userHome!,env:context.env??process.env});}
-   catch{result=blank(context,dispatchId,'hold','host_sandbox_blocked');return;}
+   try{supervisor=await starter({codexHome:anchorHome,dispatchId,cwd:target.realpath,userHome:context.userHome!,env:context.env??process.env,artifactDir:directory,segment:lease.segment});}
+   catch(error){result=blank(context,dispatchId,'hold',startFailureCode(error));return;}
    let next:Lease;
    try{next=await writeLease(anchorHome,{...lease,state:'starting',supervisor,argsDigest:invocation.argsDigest,resultPath},{now,runtimePlatforms});}
    catch{
@@ -404,11 +407,11 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    await writeWorktreeRecord(anchorHome,dispatchId,{segment,worktree:target.realpath});
    await clearCancel(anchorHome,dispatchId);
    let supervisor:Awaited<ReturnType<typeof startSupervisor>>;
-   try{supervisor=await starter({codexHome:anchorHome,dispatchId,cwd:target.realpath,userHome:context.userHome!,env:context.env??process.env});}
-   catch{
+   try{supervisor=await starter({codexHome:anchorHome,dispatchId,cwd:target.realpath,userHome:context.userHome!,env:context.env??process.env,artifactDir:directory,segment});}
+   catch(error){
     if(previousRecord)await writeWorktreeRecord(anchorHome,dispatchId,previousRecord);
     else await removeWorktreeRecord(anchorHome,dispatchId);
-    result=blank(context,dispatchId,'hold','host_sandbox_blocked');return;
+    result=blank(context,dispatchId,'hold',startFailureCode(error));return;
    }
    const claims=lease.claims?{...lease.claims,terminal:{level:'unverified',source:'none'}}:null;
    let next:Lease;
@@ -431,15 +434,18 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
 
 const groupExists=(pid:number)=>{try{process.kill(-pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code!=='ESRCH';}};
 const pidExists=(pid:number)=>{try{process.kill(pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code!=='ESRCH';}};
+// win32 has no process groups: a launcher counts as present while the process table lists its pid, and an unreadable table counts as present.
+const winPidExists=(pid:number,io:HostIo)=>{try{return processTable(io).some(row=>row.pid===pid);}catch{return true;}};
+type HostIo=NonNullable<Parameters<typeof processTable>[0]>;
 const signalGroup=(pid:number,signal:NodeJS.Signals)=>{try{process.kill(-pid,signal);}catch{/* group already gone */}};
 /** Reserved leases have no child and are cleaned up at once. A live supervisor receives a cancel marker and records cancelled itself after observing the exit. An unknown lease (or one whose supervisor is gone) is stopped here only for a process identified by pid and start time, and cancelled only after the group is observed gone. */
-export async function cancelRoleDispatch({context,dispatchId,now=Date.now(),policy=DEFAULT_POLICY}:{context:RoutingContext;dispatchId:string;now?:number;policy?:RoutingPolicy}={} as {context:RoutingContext;dispatchId:string;now?:number;policy?:RoutingPolicy}){
+export async function cancelRoleDispatch({context,dispatchId,now=Date.now(),policy=DEFAULT_POLICY,hostOs=process.platform,native}:{context:RoutingContext;dispatchId:string;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform;native?:HostIo['native']}={} as {context:RoutingContext;dispatchId:string;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform;native?:HostIo['native']}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.'))return blank(context,dispatchId,'deny','invalid_request');
  const homes=resolveRuntimeHomes(context),runtimePlatforms=runtimeRegistryOf(context);
  const view=(lease:Lease,decision?:string)=>fromLease(lease,decision,runtimePlatforms);
  let anchorHome:string,result!:Dict,direct:{lease:Lease;identified:boolean}|null=null as {lease:Lease;identified:boolean}|null,lostLease!:Lease|null,residual:string[]|undefined;
  try{anchorHome=await locateAnchorHome({host:context.hostPlatform,homes});}catch{return blank(context,dispatchId,'hold','activation_unverified');}
- const graceMs=policy.cancelGraceMs;
+ const graceMs=policy.cancelGraceMs,win=hostOs==='win32',io:HostIo={platform:hostOs,native};
  try{
   await withRoutingLock(anchorHome,async()=>{
    const lease=await readLease(anchorHome,dispatchId,{runtimePlatforms});
@@ -454,16 +460,16 @@ export async function cancelRoleDispatch({context,dispatchId,now=Date.now(),poli
    }
    if(TERMINAL_STATES.includes(lease.state)){result=view(lease,'allow');return;}
    if(lease.state==='reserved'){result=view(await writeLease(anchorHome,{...lease,state:'cancelled',reasons:[]},{now,runtimePlatforms}),'allow');return;}
-   const supervisorAlive=lease.supervisor&&processAlive(lease.supervisor);
+   const supervisorAlive=lease.supervisor&&processAlive(lease.supervisor,io);
    const supervised=['starting','running'].includes(lease.state)&&supervisorAlive;
    if(supervised){
     await requestCancel(anchorHome,dispatchId);
-    if(lease.child&&processAlive(lease.child))signalGroup(lease.child.pid,'SIGTERM');
+    if(!win&&lease.child&&processAlive(lease.child))signalGroup(lease.child.pid,'SIGTERM');
     result={...view(lease,'allow'),routeStatus:'cancelling'};return;
    }
    if(!supervisorAlive&&lease.toolAccess?.services.length)lostLease=lease;
-   if(lease.child&&processAlive(lease.child)){signalGroup(lease.child.pid,'SIGTERM');direct={lease,identified:true};}
-   else if(lease.child&&!groupExists(lease.child.pid)&&!pidExists(lease.child.pid))direct={lease,identified:false};
+   if(lease.child&&processAlive(lease.child,io)){if(!win)signalGroup(lease.child.pid,'SIGTERM');direct={lease,identified:true};}
+   else if(lease.child&&(win?!winPidExists(lease.child.pid,io):!groupExists(lease.child.pid)&&!pidExists(lease.child.pid)))direct={lease,identified:false};
    else result=view(lease,'hold');
   },{retryMs:policy.lockRetryMs});
  }catch(error){
@@ -471,13 +477,27 @@ export async function cancelRoleDispatch({context,dispatchId,now=Date.now(),poli
   else return hold(context,dispatchId,classifyLock(error),error);
  }
  if(direct){
-  const pid=direct.lease.child.pid,begin=Date.now();let killed=false,gone=!groupExists(pid);
-  while(!gone&&Date.now()<begin+2*graceMs){
-   if(!killed&&Date.now()>=begin+graceMs){signalGroup(pid,'SIGKILL');killed=true;}
-   await sleep(25);gone=!groupExists(pid);
+  const pid=direct.lease.child.pid,begin=Date.now();let killed=false,gone=win?direct.identified===false:!groupExists(pid);
+  let cleanup:Dict={};
+  if(win){
+   // The recorded Job is ended only for a launcher confirmed by job.json, the lease and the live process table.
+   let outcome:string;
+   try{
+    const target=await resolveWorktree(context.cwd) as BridgeTarget;
+    const directory=segmentDirectory(target,direct.lease.workflowId,dispatchId,direct.lease.segment??0);
+    const lease={dispatchId,segment:direct.lease.segment};
+    // A launcher that is already gone closed its Job; job.json is still checked so an untrusted record is reported.
+    outcome=direct.identified?await terminateRecordedJob(directory,lease,{pid,startTime:direct.lease.child.startTime},'child',io,{graceMs}):(await readJobRecord(directory,lease))?.kind==='child'?'gone':'record_unavailable';
+   }catch{outcome='unverified';}
+   if(direct.identified)gone=outcome==='gone'||outcome==='terminated';
+   if(outcome!=='gone'&&outcome!=='terminated')cleanup={jobCleanup:'warning'};
+  }else{
+   while(!gone&&Date.now()<begin+2*graceMs){
+    if(!killed&&Date.now()>=begin+graceMs){signalGroup(pid,'SIGKILL');killed=true;}
+    await sleep(25);gone=!groupExists(pid);
+   }
   }
-  let cleanup={};
-  if(!direct.lease.supervisor||!processAlive(direct.lease.supervisor)){
+  if(!win&&(!direct.lease.supervisor||!processAlive(direct.lease.supervisor))){
    try{
     const target=await resolveWorktree(context.cwd) as BridgeTarget;
     const directory=segmentDirectory(target,direct.lease.workflowId,dispatchId,direct.lease.segment??0);

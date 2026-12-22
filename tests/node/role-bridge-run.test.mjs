@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import fsSync, {readFileSync} from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import {EventEmitter} from 'node:events';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import childProcess, {spawn, spawnSync} from 'node:child_process';
@@ -2320,6 +2322,9 @@ for (const entry of ['initial run', 'supervisor']) {
       assert.equal(starts, 0);
       assert.deepEqual(await b.lease(), reserved);
     } else {
+      // Behind the Windows launcher the recorded supervisor pid is the launcher, the supervisor's parent.
+      const started = await b.lease();
+      await writeLease(f.claudeHome, {...started, supervisor: {...started.supervisor, pid: process.ppid}});
       await b.supervise({hostOs: 'win32'});
       const held = await b.lease();
       assert.equal(held.state, 'failed');
@@ -2691,4 +2696,100 @@ test('started accepts real native IDs and completed accepts a legacy pending ID'
     const completed = await readLease(f.claudeHome, dispatchId);
     assert.equal(completed.nativeAgentId, nativeAgentId === 'agent-1' ? nativeAgentId : 'pending');
   }
+});
+
+const WIN_FILETIME = '133800000000000000';
+const WIN_LAUNCHER = 'C:\\arc\\prebuilds\\arc-launcher.exe';
+const JOB_NAME = /^Local\\arc-job-.{8}-[0-9a-f]{16}$/;
+function winSupervisorHarness({startTime = WIN_FILETIME} = {}) {
+  const pid = 90000011, log = [], spawns = [];
+  const native = {
+    processTable: () => [{pid, ppid: 1, startTime, ownerSid: null}],
+    jobOpen(name) { log.push(['open', name]); return {name}; },
+    jobTerminate(job) { log.push(['terminate', job.name]); },
+    jobProcessIds: () => [],
+  };
+  return {pid, log, spawns, native, spawn(file, args, spawnOptions, ) {
+    const child = new EventEmitter();
+    Object.assign(child, {pid, unref() { log.push(['unref']); }, kill() { log.push(['kill']); return true; }});
+    spawns.push({file, args, spawnOptions, jobRecord: JSON.parse(readFileSync(path.join(spawns.artifact, 'job.json'), 'utf8'))});
+    setImmediate(() => child.emit('spawn'));
+    return child;
+  }};
+}
+
+test('T5b-job-record: runBridgeDispatch hands the segment artifact directory to the supervisor starter', async t => {
+  const f = await setup(t);
+  const prepared = await prepare(f, 'arc_planner');
+  let seen;
+  const result = await run(f, prepared.dispatchId, 'x', {startSupervisor: async options => { seen = options; return {pid: process.pid, startTime: processStartTime(process.pid)}; }});
+  assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  assert.equal(seen.artifactDir, path.join(f.cwd, '.git/arc/workflows/wf-1/dispatches', prepared.dispatchId));
+  assert.equal(seen.segment, 0);
+});
+
+test('T5b-launcher-spawn: win32 startSupervisor runs the supervisor behind the launcher and records job.json', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-t5b-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const harness = winSupervisorHarness();
+  harness.spawns.artifact = dir;
+  const base = {codexHome: path.join(dir, 'codex'), dispatchId: '0a1b2c3d-1111-4222-8333-444455556666', cwd: dir, userHome: dir, env: {}, artifactDir: dir, segment: 2};
+  const started = await startSupervisor({...base, hostOs: 'win32', native: harness.native, spawn: harness.spawn.bind(harness), resolveLauncher: () => WIN_LAUNCHER});
+  assert.deepEqual(started, {pid: harness.pid, startTime: WIN_FILETIME});
+  const [{file, args, spawnOptions, jobRecord}] = harness.spawns;
+  assert.equal(file, WIN_LAUNCHER);
+  assert.deepEqual([args[0], args[2], args[3], args[4]], ['--job', '--no-window', '--', process.execPath]);
+  assert.match(args[1], JOB_NAME);
+  assert.deepEqual(args.slice(6), [base.codexHome, base.dispatchId, base.cwd, base.userHome]);
+  assert.equal(spawnOptions.windowsHide, true);
+  assert.equal(spawnOptions.detached, false);
+  assert.equal(spawnOptions.stdio, 'ignore');
+  assert.deepEqual(jobRecord, {version: 1, dispatchId: base.dispatchId, segment: 2, kind: 'supervisor', jobName: args[1], launcherPid: null, launcherStartTime: null});
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'job.json'), 'utf8')), {...jobRecord, launcherPid: harness.pid, launcherStartTime: WIN_FILETIME});
+  assert.deepEqual(harness.log, [['unref']]);
+});
+
+test('T5b-failure-reasons: win32 startSupervisor stops the Job when the launcher start time is unavailable', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-t5b-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const harness = winSupervisorHarness({startTime: null});
+  harness.spawns.artifact = dir;
+  const base = {codexHome: dir, dispatchId: '0a1b2c3d-1111-4222-8333-444455556666', cwd: dir, userHome: dir, env: {}, artifactDir: dir, segment: 0};
+  await assert.rejects(startSupervisor({...base, hostOs: 'win32', native: harness.native, spawn: harness.spawn.bind(harness), resolveLauncher: () => WIN_LAUNCHER}), /start time unavailable/);
+  const [{args}] = harness.spawns;
+  assert.deepEqual(harness.log.filter(([name]) => name !== 'unref'), [['open', args[1]], ['terminate', args[1]], ['kill']]);
+  const unavailable = winSupervisorHarness();
+  await assert.rejects(startSupervisor({...base, hostOs: 'win32', native: unavailable.native, spawn: unavailable.spawn.bind(unavailable), resolveLauncher: () => { throw Error('missing launcher'); }}), {reasonCode: 'launcher_unavailable'});
+  assert.equal(unavailable.spawns.length, 0);
+});
+
+test('T5b-failure-reasons: a supervisor start failure keeps only launcher reasons and host_sandbox_blocked otherwise', async t => {
+  for (const [reasonCode, expected] of [['launcher_unavailable', 'launcher_unavailable'], ['command_line_too_long', 'command_line_too_long'], ['job_name_conflict', 'host_sandbox_blocked'], [undefined, 'host_sandbox_blocked']]) {
+    const f = await setup(t);
+    const {dispatchId} = await prepare(f, 'arc_planner');
+    const result = await run(f, dispatchId, 'start', {startSupervisor: async () => { throw Object.assign(Error('start failed'), reasonCode ? {reasonCode} : {}); }});
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(codes(result), [expected], String(reasonCode));
+  }
+});
+
+test('T5b-failure-reasons: startSupervisor attaches the launcher reason codes on win32', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-t5b-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const base = {codexHome: dir, dispatchId: '0a1b2c3d-1111-4222-8333-444455556666', cwd: dir, userHome: dir, env: {}, artifactDir: dir, segment: 0, hostOs: 'win32'};
+  const harness = winSupervisorHarness();
+  await assert.rejects(startSupervisor({...base, native: harness.native, spawn: harness.spawn, resolveLauncher: () => { throw Error('missing'); }}), {reasonCode: 'launcher_unavailable'});
+  await assert.rejects(startSupervisor({...base, native: harness.native, spawn: harness.spawn, resolveLauncher: () => 'C:\\' + 'a'.repeat(33000)}), {reasonCode: 'command_line_too_long'});
+  assert.equal(harness.spawns.length, 0);
+});
+
+test('T5b-failure-reasons: win32 startSupervisor leaves a Job alone when the launcher already ended with the name conflict', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-t5b-'));
+  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  const harness = winSupervisorHarness({startTime: null});
+  harness.spawns.artifact = dir;
+  const conflicting = (...args) => { const child = harness.spawn(...args); child.exitCode = 0xA4C0; return child; };
+  const base = {codexHome: dir, dispatchId: '0a1b2c3d-1111-4222-8333-444455556666', cwd: dir, userHome: dir, env: {}, artifactDir: dir, segment: 0};
+  await assert.rejects(startSupervisor({...base, hostOs: 'win32', native: harness.native, spawn: conflicting, resolveLauncher: () => WIN_LAUNCHER}), /start time unavailable/);
+  assert.deepEqual(harness.log.filter(([name]) => name === 'open' || name === 'terminate'), []);
 });

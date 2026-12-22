@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {accessSync, constants} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {processStartTime} from '../../lib/runtime/role-supervisor.mjs';
+import {processAlive, processStartTime} from '../../lib/runtime/role-supervisor.mjs';
 
 const stub = fileURLToPath(new URL('../fixtures/bin/ps', import.meta.url));
 
@@ -55,4 +55,31 @@ test('installPsStub prepends the stub and node shim only once', async () => {
     installPsStub();
     assert.equal(process.env.PATH, expected);
   });
+});
+
+const FILETIME = '133800000000000000';
+const winNative = rows => ({processTable: () => rows});
+const win32 = native => ({platform: 'win32', native});
+
+test('T5b-process-table: win32 processStartTime returns the FILETIME decimal string from processTable', () => {
+  const native = winNative([
+    {pid: 4242, ppid: 4, startTime: FILETIME, ownerSid: 'S-1-5-21-1'},
+    {pid: 4243, ppid: 4, startTime: null, ownerSid: null},
+  ]);
+  assert.equal(processStartTime(4242, win32(native)), FILETIME);
+  assert.equal(processStartTime(99999, win32(native)), null, 'a pid missing from the table has no start time');
+  assert.equal(processStartTime(4243, win32(native)), null, 'a row without a start time yields null');
+  assert.equal(processStartTime(0, win32(native)), null);
+  assert.equal(processStartTime(4242, win32({processTable() { throw Error('native failure'); }})), null);
+});
+
+test('T5b-process-table: a row without a start time is never treated as the recorded process', () => {
+  const native = winNative([
+    {pid: 4242, ppid: 4, startTime: FILETIME, ownerSid: null},
+    {pid: 4243, ppid: 4, startTime: null, ownerSid: null},
+  ]);
+  assert.equal(processAlive({pid: 4242, startTime: FILETIME}, win32(native)), true);
+  assert.equal(processAlive({pid: 4242, startTime: '133800000000000001'}, win32(native)), false, 'a reused pid does not match');
+  assert.equal(processAlive({pid: 4243, startTime: FILETIME}, win32(native)), false);
+  assert.equal(processAlive({pid: 4243, startTime: null}, win32(native)), false, 'null never matches null');
 });

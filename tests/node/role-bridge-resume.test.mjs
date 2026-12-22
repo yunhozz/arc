@@ -1151,3 +1151,111 @@ test('resume restores the previous worktree record when the supervisor fails to 
   assert.deepEqual(codes(result), ['host_sandbox_blocked']);
   assert.deepEqual(await readWorktreeRecord(f.claudeHome, lease.dispatchId), previous);
 });
+
+test('T5b-failure-reasons: resume keeps only launcher reasons from a failed supervisor start', async t => {
+  for (const [reasonCode, expected] of [['launcher_unavailable', 'launcher_unavailable'], ['command_line_too_long', 'command_line_too_long'], ['job_name_conflict', 'host_sandbox_blocked']]) {
+    const {f, lease} = await completedWorktreeDispatch(t);
+    const result = await resume(f, lease.dispatchId, 'continue', {startSupervisor: async () => { throw Object.assign(Error('start failed'), {reasonCode}); }});
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(codes(result), [expected], reasonCode);
+  }
+});
+
+const WIN_TIME = '133800000000000000';
+const WIN_PID = 90000021;
+const winJob = id => `Local\\arc-job-${id.slice(0, 8)}-0123456789abcdef`;
+function winCancelNative({table = [{pid: WIN_PID, ppid: 1, startTime: WIN_TIME, ownerSid: null}], idsAfterTerminate = [[]]} = {}) {
+  const log = [];
+  let terminated = false, calls = 0;
+  return {log, native: {
+    processTable: () => table,
+    jobOpen(name) { log.push(['open', name]); return {name}; },
+    jobTerminate(job) { log.push(['terminate', job.name]); terminated = true; },
+    jobProcessIds: () => terminated ? idsAfterTerminate[Math.min(calls++, idsAfterTerminate.length - 1)] : [WIN_PID, WIN_PID + 1],
+  }};
+}
+async function winLease(f, {record, child = {pid: WIN_PID, startTime: WIN_TIME}} = {}) {
+  const id = await unknownLease(f, child);
+  const directory = dirOf(f, id);
+  await fs.mkdir(directory, {recursive: true});
+  if (record !== undefined) {
+    const body = record === null ? 'not json' : JSON.stringify({version: 1, dispatchId: id, segment: 0, kind: 'child', jobName: winJob(id), launcherPid: WIN_PID, launcherStartTime: WIN_TIME, ...record});
+    await fs.writeFile(path.join(directory, 'job.json'), body, {mode: 0o600});
+  }
+  return id;
+}
+const winCancel = (f, id, harness) => cancel(f, id, {hostOs: 'win32', native: harness.native});
+
+test('T5b-recovery: win32 cancel terminates the Job only when job.json matches the lease and the live launcher', async t => {
+  const f = await setup(t);
+  const id = await winLease(f, {record: {}});
+  const harness = winCancelNative({idsAfterTerminate: [[WIN_PID + 1], []]});
+  const result = await winCancel(f, id, harness);
+  assert.equal(result.routeStatus, 'cancelled', JSON.stringify(result));
+  assert.deepEqual(harness.log, [['open', winJob(id)], ['terminate', winJob(id)]]);
+  assert.equal((await readLease(f.claudeHome, id)).state, 'cancelled');
+});
+
+test('T5b-recovery: win32 cancel never terminates when the launcher identity differs from the record or the table', async t => {
+  const cases = [
+    ['launcherStartTime differs from the lease', {record: {launcherStartTime: '133800000000000009'}}, {}],
+    ['launcherPid differs from the lease', {record: {launcherPid: WIN_PID + 5}}, {}],
+    ['the pid was reused with another start time', {record: {}}, {table: [{pid: WIN_PID, ppid: 1, startTime: '133800000000000009', ownerSid: null}]}],
+    ['the process table has no start time for the pid', {record: {}}, {table: [{pid: WIN_PID, ppid: 1, startTime: null, ownerSid: null}]}],
+    ['job.json is missing', {}, {}],
+    ['job.json is corrupt', {record: null}, {}],
+    ['job.json belongs to another dispatch', {record: {dispatchId: 'other-dispatch'}}, {}],
+    ['job.json belongs to another segment', {record: {segment: 1}}, {}],
+    ['job.json names a foreign Job', {record: {jobName: 'Local\\someone-else'}}, {}],
+  ];
+  for (const [label, lease, native] of cases) {
+    await t.test(label, async t => {
+      const f = await setup(t);
+      const id = await winLease(f, lease);
+      const harness = winCancelNative(native);
+      const result = await winCancel(f, id, harness);
+      assert.deepEqual(harness.log, [], 'no Job is opened or terminated');
+      assert.equal(result.routeStatus, 'unknown');
+      assert.equal((await readLease(f.claudeHome, id)).state, 'unknown');
+    });
+  }
+});
+
+test('T5b-recovery: win32 cancel reports a cleanup warning when job.json cannot be trusted for a live launcher', async t => {
+  const f = await setup(t);
+  const id = await winLease(f, {record: null});
+  const result = await winCancel(f, id, winCancelNative());
+  assert.equal(result.jobCleanup, 'warning');
+  assert.equal(result.decision, 'hold');
+});
+
+test('T5b-recovery: win32 cancel stays unknown while the Job still has processes', async t => {
+  const f = await setup(t);
+  const id = await winLease(f, {record: {}});
+  const harness = winCancelNative({idsAfterTerminate: [[WIN_PID + 1]]});
+  const result = await winCancel(f, id, harness);
+  assert.equal(harness.log.filter(([name]) => name === 'terminate').length, 1);
+  assert.equal(result.routeStatus, 'unknown');
+  assert.equal((await readLease(f.claudeHome, id)).state, 'unknown');
+});
+
+test('T5b-recovery: win32 cancel of a launcher that is already gone needs no Job termination', async t => {
+  const f = await setup(t);
+  const id = await winLease(f, {record: {}});
+  const harness = winCancelNative({table: []});
+  const result = await winCancel(f, id, harness);
+  assert.equal(result.routeStatus, 'cancelled', JSON.stringify(result));
+  assert.deepEqual(harness.log, []);
+});
+
+test('T5b-recovery: win32 cancel of a vanished launcher still warns about an untrusted job.json without opening a Job', async t => {
+  for (const [label, record, warned] of [['valid record', {}, false], ['missing record', undefined, true], ['corrupt record', null, true], ['supervisor record', {kind: 'supervisor'}, true]]) {
+    const f = await setup(t);
+    const id = await winLease(f, {record});
+    const harness = winCancelNative({table: []});
+    const result = await winCancel(f, id, harness);
+    assert.equal(result.routeStatus, 'cancelled', label);
+    assert.equal(result.jobCleanup, warned ? 'warning' : undefined, label);
+    assert.equal(harness.log.filter(([name]) => name === 'open').length, 0, label);
+  }
+});
