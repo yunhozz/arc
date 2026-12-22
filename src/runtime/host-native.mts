@@ -348,12 +348,22 @@ export function runtimeNativeRoot(): string {
   return path.dirname(fileURLToPath(import.meta.url));
 }
 
+export function runtimeNativeLocation(directory: string, exists = fs.existsSync): NativeOptions {
+  const parent = path.dirname(directory);
+  const root = path.dirname(parent);
+  if (path.basename(directory) === 'runtime' && path.basename(parent) === 'lib' &&
+      exists(path.join(root, 'package.json'))) {
+    return { root, artifactDirectory: 'prebuilds' };
+  }
+  return { root: directory, artifactDirectory: 'native' };
+}
+
 let runtimeNative: object | undefined;
 
 export function loadRuntimeNative(): object {
-  return runtimeNative ??= loadNativeFrom({ root: runtimeNativeRoot(), artifactDirectory: 'native' });
+  return runtimeNative ??= loadNativeFrom(runtimeNativeLocation(runtimeNativeRoot()));
 }
 
 export function resolveRuntimeExecutable(id: ExecutableId): string {
-  return resolveNativeExecutableFrom(id, { root: runtimeNativeRoot(), artifactDirectory: 'native' });
+  return resolveNativeExecutableFrom(id, runtimeNativeLocation(runtimeNativeRoot()));
 }

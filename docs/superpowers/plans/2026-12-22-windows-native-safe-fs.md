@@ -120,7 +120,7 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - `readlink(fd, name)`: POSIX는 `string`, win32는 `{target: string, kind: 'file'|'dir'|'junction'}`.
 - `readDir(fd) -> string[]`
 - `lstat(fd, name) -> Stat`, `fstat(fd) -> Stat`, `sync(fd) -> 0`
-- `setPrivate(fd) -> 0`. POSIX는 디렉터리 `0o700`, 파일 `0o600`으로 `fchmod`합니다.
+- `setPrivate(fd) -> 0`. POSIX는 디렉터리 `0o700`, 파일 `0o600`으로 `fchmod`합니다. win32의 생성 시 지정, 상속, `WRITE_OWNER` 조건은 J77·J78을 따릅니다.
 - `aclDigest(fd) -> string`(64자 소문자 hex). POSIX는 `null`.
 - `ownerIsCurrentUser(fd) -> boolean`
 - `openNoFollowFd(path, flags, mode) -> fd`
@@ -161,7 +161,7 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - 레코드가 없으면(darwin 포함) `ARC_NATIVE_UNAVAILABLE`입니다.
 - runtime 기본값(AJ23)
 - `export function runtimeNativeRoot(): string` — 이 모듈의 디렉터리.
-- `export function loadRuntimeNative(): object` — `loadNativeFrom({root: runtimeNativeRoot(), artifactDirectory: 'native'})`, 1회 캐시.
+- `export function loadRuntimeNative(): object` — core 배치면 `loadNativeFrom({root: runtimeNativeRoot(), artifactDirectory: 'native'})`, 패키지 배치면 `{root: <패키지 루트>, artifactDirectory: 'prebuilds'}`(J76). 1회 캐시. `resolveRuntimeExecutable`도 같은 규칙입니다.
 - `export function resolveRuntimeExecutable(id): string` — 같은 root, `'native'`.
 - lib 래퍼(`lib/safe-fs/native.mjs`)
 - `loadNative({root = packageRoot, runtime, artifactDirectory = 'prebuilds'} = {})`: 기존 시그니처를 유지합니다.
@@ -969,6 +969,40 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - `node scripts/build.mjs`로 `lib/mcp/`를 다시 만듭니다. T2–T10에서 둔 "`lib/mcp`에 diff가 없어야 한다"는 조건은 이 작업에 적용하지 않습니다.
 - `instruction-contracts.json`의 `protected` 중 `lib/runtime/git-evidence.mjs`와 `shared/skill/runtime/git-evidence.mjs` 해시만 갱신하고, `node scripts/update-manifest.mjs`를 실행합니다.
 - [ ] **Step 3: 확인합니다.** 최종 Tester recheck가 실패했던 22건의 테스트 파일과 바뀐 파일의 관련 테스트, 체크 스크립트를 확인합니다. 전체 회귀는 다시 돌리지 않습니다.
+- [ ] **Step 4: 커밋(Orchestrator)**
+
+---
+
+### Task F2 (F2): 최종 리뷰 수정 — win32 권한, 로더 배치, 짧은 경로
+
+최종 리뷰(HEAD `0b7401ac`, request-changes)의 M1~M5, m1, m2, m3, m5를 고칩니다. m4(win32 디렉터리 식별값의 정밀도)와 runtime 모듈 12개 전체의 Windows 테스트는 P2가 맡습니다.
+
+**Files:**
+- Modify: `native/binding_win.c`, `native/launcher_win.c`, `src/runtime/host-native.mts`(생성물 `lib/runtime/`, `shared/skill/runtime/`), `lib/installer/superpowers.mjs`, `lib/installer/global-config.mjs`
+- Test: Create `tests/node/safe-fs-runtime.test.mjs`. Modify `tests/node/safe-fs-win32.test.mjs`, `tests/node/safe-fs-owner.test.mjs`, `tests/node/safe-fs-no-follow.test.mjs`, `tests/node/safe-fs-process-job.test.mjs`, `tests/node/native-loader.test.mjs`, `tests/node/superpowers.test.mjs`, `tests/node/global-config.test.mjs`
+- 고정값: `tests/node/runtime-versions.test.mjs`(`baselineHash`), `tests/node/fixtures/runtime-exports.json`(export가 바뀔 때만), `MANIFEST.sha256`
+
+**Parallel:**
+- After: F1
+- Paths: 위 Files
+- Shared: none
+
+- [ ] **Step 1: 실패하는 테스트를 씁니다**
+- M1(J76): 임시 디렉터리에 core 배치와 패키지 배치를 만들어 runtime 로더가 각각 `native`와 `prebuilds`를 고르는지 봅니다(모든 OS, 주입). core 배치에 산출물이 없으면 상위 경로에 `prebuilds`가 있어도 `ARC_NATIVE_UNAVAILABLE`입니다.
+- M1 win32(`safe-fs-runtime.test.mjs`): `lib/runtime`의 `acquireRoleRoutingLock`을 획득하고 해제하면 잠금 파일이 사라지고 다시 획득됩니다. core 배치 복사본에서 `loadRuntimeNative`와 `openNoFollow`가 동작합니다.
+- M2(J77) win32: `icacls`로 상속을 끊고 현재 사용자에게 "수정"만 준 부모 안에서 `0o700` mkdir, `0o600` 생성, `setPrivate`, 같은 owner의 `copySecurity`가 성공합니다. 이 부모에서 `WRITE_OWNER`가 실제로 거부되는지도 단언해 테스트 전제를 확인합니다.
+- M3(J78) win32: 자식이 있는 디렉터리에 `setPrivate`한 뒤 기존 자식과 새 자식을 읽을 수 있고, 새 자식의 ACE는 상속된 2개입니다. ACE 2개 단언은 유지합니다.
+- M4(J77) win32: 생성 직후의 owner·DACL이 이미 비공개입니다. 생성 뒤 단계가 실패하면 객체가 남지 않습니다(실패 주입이 불가능하면 코드 경로를 보고에 적습니다).
+- J81 win32: 생성할 때 지정한 권한과 `setPrivate`·`copySecurity`로 설정한 권한의 `aclDigest`가 같습니다. ACE가 같고 DACL 보호 플래그만 다르면 `aclDigest`가 다릅니다.
+- M5(J79) win32: 부모에 8.3 짧은 이름이 있는 경로로 `openNoFollow` 읽기와 `O_CREAT` 생성이 성공하고, 마지막 이름이 별칭이면 `EINVAL`입니다.
+- m1·m2(POSIX): 루트 안을 가리키는 `<absolute>/a/../b.md` 절대 링크는 전처럼 허용하고, `userHome`이 `/`일 때 안내 경로는 v0.8.6과 같습니다.
+- m3(J80): `.cmd`·`.bat` 대상은 실행하지 않고 `0xA4C1`로 끝납니다(win32).
+- m5: `failed root traversal releases handles`가 반복 전후의 프로세스 핸들 수를 비교합니다.
+- [ ] **Step 2: 구현합니다**
+- `binding_win.c`: J77·J78·J79·J81. `launcher_win.c`: J80. `host-native.mts`: J76.
+- `superpowers.mjs`·`global-config.mjs`: POSIX는 v0.8.6의 비교와 출력을 유지하고 win32만 C11을 씁니다.
+- `node scripts/build.mjs`, `baselineHash`, MANIFEST를 갱신합니다.
+- [ ] **Step 3: 확인합니다.** 로컬 관련 테스트와 체크 스크립트, Windows CI(`safe-fs*.test.mjs` glob이 새 파일을 포함), 최종 Reviewer 재확인. 전체 회귀는 다시 돌리지 않습니다.
 - [ ] **Step 4: 커밋(Orchestrator)**
 
 ---

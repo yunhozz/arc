@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 const api = await import('../../lib/safe-fs/native.mjs').catch(() => ({}));
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const tuple = api.supportedTuple();
-function fixture(t) { const p = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-loader-')); t.after(() => fs.rmSync(p, { recursive: true, force: true })); return p; }
+function fixture(t) { const p = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-loader-')); t.after(() => fs.rmSync(p, { recursive: true, force: true })); return p; }
 function artifact(t) {
   const p = fixture(t); const base = `${p}/prebuilds`; fs.mkdirSync(`${base}/${tuple}`, { recursive: true });
   const bytes = fs.readFileSync(`${root}/build/native/${tuple}/arc_safe_fs.node`);
@@ -196,4 +196,40 @@ test('win32 rejects a reparse addon path', { skip: process.platform !== 'win32' 
   fs.renameSync(filename, target);
   fs.symlinkSync(target, filename, 'file');
   assert.throws(() => api.loadNative({ root: p }), { code: 'ARC_NATIVE_UNAVAILABLE' });
+});
+
+test('runtime layout selects only the artifact directory belonging to its deployment', async t => {
+  const { runtimeNativeLocation, resolveNativeExecutableFrom } = await import('../../lib/runtime/host-native.mjs');
+  const p = fixture(t);
+  const runtime = { platform: 'linux', arch: 'x64', node: '22.0.0', glibc: '2.28' };
+  const packaged = path.join(p, 'lib', 'runtime');
+  const core = path.join(p, 'core');
+  fs.mkdirSync(packaged, { recursive: true });
+  fs.mkdirSync(core);
+  assert.deepEqual(runtimeNativeLocation(packaged), { root: packaged, artifactDirectory: 'native' });
+  fs.writeFileSync(path.join(p, 'package.json'), '{}');
+  assert.deepEqual(runtimeNativeLocation(packaged), { root: p, artifactDirectory: 'prebuilds' });
+  assert.deepEqual(runtimeNativeLocation(core), { root: core, artifactDirectory: 'native' });
+
+  function executable(artifactRoot) {
+    const name = path.join(artifactRoot, 'linux-x64-gnu', 'arc-sandbox');
+    const elf = Buffer.alloc(64);
+    elf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+    elf.writeUInt16LE(62, 18);
+    fs.mkdirSync(path.dirname(name), { recursive: true });
+    fs.writeFileSync(name, elf);
+    fs.writeFileSync(path.join(artifactRoot, 'index.json'), JSON.stringify({ artifacts: {
+      'linux-x64-gnu': { executables: { 'arc-sandbox': { file: 'arc-sandbox', sha256: sha256(elf) } } },
+    } }));
+    return name;
+  }
+
+  const resolve = directory => resolveNativeExecutableFrom('arc-sandbox', {
+    ...runtimeNativeLocation(directory), runtime,
+  });
+  const packageExecutable = executable(path.join(p, 'prebuilds'));
+  assert.equal(resolve(packaged), packageExecutable);
+  assert.throws(() => resolve(core), nativeUnavailable);
+  const coreExecutable = executable(path.join(core, 'native'));
+  assert.equal(resolve(core), coreExecutable);
 });

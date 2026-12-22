@@ -178,17 +178,21 @@ static HANDLE descriptor(napi_env env, napi_value value) {
   return fd < 0 ? INVALID_HANDLE_VALUE : uv_get_osfhandle(fd);
 }
 
-static napi_value take_descriptor(napi_env env, HANDLE handle) {
+static DWORD dispose(HANDLE file);
+static DWORD close_failed_open(HANDLE handle, BOOL created, DWORD error);
+
+static napi_value take_descriptor(napi_env env, HANDLE handle, BOOL created) {
   int fd = uv_open_osfhandle(handle);
   if (fd < 0) {
-    CloseHandle(handle);
-    return fail(env, ERROR_INVALID_HANDLE, "Convert Windows handle to Node descriptor");
+    DWORD error = close_failed_open(handle, created, ERROR_INVALID_HANDLE);
+    return fail(env, error, "Convert Windows handle to Node descriptor");
   }
   return number(env, fd);
 }
 
-static DWORD relative_open(HANDLE parent, const WCHAR *name, ACCESS_MASK access,
-                           ULONG disposition, ULONG options, HANDLE *result, BOOL *created) {
+static DWORD relative_open_with_security(HANDLE parent, const WCHAR *name, ACCESS_MASK access,
+                                         ULONG disposition, ULONG options, HANDLE *result,
+                                         BOOL *created, PSECURITY_DESCRIPTOR security) {
   if (parent == INVALID_HANDLE_VALUE) return ERROR_INVALID_HANDLE;
   FARPROC address = nt_function("NtCreateFile");
   NtCreate create;
@@ -201,10 +205,31 @@ static DWORD relative_open(HANDLE parent, const WCHAR *name, ACCESS_MASK access,
   attributes.RootDirectory = parent;
   attributes.ObjectName = &filename;
   attributes.Attributes = OBJ_CASE_INSENSITIVE;
+  attributes.SecurityDescriptor = security;
   IO_STATUS_BLOCK io = {0};
   DWORD error = nt_error(create(result, access | SYNCHRONIZE, &attributes, &io, NULL,
       FILE_ATTRIBUTE_NORMAL, share_all, disposition, options | nt_reparse | nt_sync, NULL, 0));
   if (error == ERROR_SUCCESS && created) *created = io.Information == 2; /* FILE_CREATED */
+  return error;
+}
+
+static DWORD relative_open(HANDLE parent, const WCHAR *name, ACCESS_MASK access,
+                           ULONG disposition, ULONG options, HANDLE *result, BOOL *created) {
+  return relative_open_with_security(parent, name, access, disposition, options, result, created, NULL);
+}
+
+static DWORD close_failed_open(HANDLE handle, BOOL created, DWORD error) {
+  if (created) {
+    /* Reopen the same object by handle, without requesting DELETE on existing opens. */
+    HANDLE deletable;
+    DWORD cleanup = relative_open(handle, L"", DELETE, nt_open, 0, &deletable, NULL);
+    if (cleanup == ERROR_SUCCESS) {
+      cleanup = dispose(deletable);
+      CloseHandle(deletable);
+    }
+    if (cleanup != ERROR_SUCCESS) error = cleanup;
+  }
+  CloseHandle(handle);
   return error;
 }
 
@@ -254,13 +279,16 @@ static DWORD check_open_type(HANDLE handle, BOOL directory) {
       ? ERROR_SUCCESS : ERROR_INVALID_PARAMETER;
 }
 
-static DWORD private_security(HANDLE handle);
+typedef struct {
+  SECURITY_DESCRIPTOR descriptor;
+  TOKEN_USER *user;
+  PACL acl;
+} PrivateSecurity;
+
+static DWORD build_private_security(BOOL directory, PrivateSecurity *security);
+static void free_private_security(PrivateSecurity *security);
 
 static DWORD apply_mode(HANDLE handle, int mode) {
-  if ((mode & 0077) == 0) {
-    DWORD error = private_security(handle);
-    if (error != ERROR_SUCCESS) return error;
-  }
   if (mode & 0200) return ERROR_SUCCESS;
   HANDLE writable;
   DWORD error = relative_open(handle, L"", FILE_WRITE_ATTRIBUTES, nt_open, 0, &writable, NULL);
@@ -273,14 +301,27 @@ static DWORD apply_mode(HANDLE handle, int mode) {
 }
 
 static DWORD open_child(HANDLE parent, const WCHAR *name, BOOL directory, ACCESS_MASK access,
-                        ULONG disposition, int mode, BOOL truncate, HANDLE *result) {
-  BOOL created = FALSE;
-  DWORD error = open_named(parent, name, access, disposition, 0, result, &created);
+                        ULONG disposition, ULONG options, int mode, BOOL truncate,
+                        HANDLE *result, BOOL *created) {
+  PrivateSecurity security = {0};
+  PSECURITY_DESCRIPTOR object_security = NULL;
+  DWORD error = ERROR_SUCCESS;
+  *created = FALSE;
+  if (disposition != nt_open && (mode & 0077) == 0) {
+    error = build_private_security(directory, &security);
+    if (error == ERROR_SUCCESS) object_security = &security.descriptor;
+  }
+  if (error == ERROR_SUCCESS) {
+    error = relative_open_with_security(parent, name, access, disposition, options, result, created,
+        object_security);
+  }
+  free_private_security(&security);
   if (error != ERROR_SUCCESS) return error;
-  error = check_open_type(*result, directory);
-  if (error == ERROR_SUCCESS && truncate && !created && !SetEndOfFile(*result)) error = GetLastError();
-  if (error == ERROR_SUCCESS && created) error = apply_mode(*result, mode);
-  if (error != ERROR_SUCCESS) CloseHandle(*result);
+  error = verify_name(*result, name);
+  if (error == ERROR_SUCCESS) error = check_open_type(*result, directory);
+  if (error == ERROR_SUCCESS && truncate && !*created && !SetEndOfFile(*result)) error = GetLastError();
+  if (error == ERROR_SUCCESS && *created) error = apply_mode(*result, mode);
+  if (error != ERROR_SUCCESS) error = close_failed_open(*result, *created, error);
   return error;
 }
 
@@ -352,7 +393,7 @@ static DWORD expand_path_prefix(const WCHAR *path, size_t prefix_length, WCHAR *
 }
 
 static DWORD walk(WCHAR *path, BOOL directory, ACCESS_MASK access, ULONG disposition,
-                  int mode, BOOL truncate, HANDLE *result) {
+                  int mode, BOOL truncate, HANDLE *result, BOOL *created) {
   if (!drive_path(path)) return ERROR_INVALID_NAME;
   for (WCHAR *p = path; *p; p++) if (*p == L'/') *p = L'\\';
   WCHAR root[] = {path[0], L':', L'\\', L'\0'};
@@ -375,7 +416,7 @@ static DWORD walk(WCHAR *path, BOOL directory, ACCESS_MASK access, ULONG disposi
     HANDLE child;
     error = open_child(parent, cursor, terminal ? directory : TRUE,
         terminal ? access : directory_access, terminal ? disposition : nt_open,
-        mode, terminal && truncate, &child);
+        0, mode, terminal && truncate, &child, created);
     if (error != ERROR_SUCCESS) break;
     CloseHandle(parent);
     parent = child;
@@ -409,18 +450,29 @@ static napi_value open_path(napi_env env, napi_callback_info info, BOOL director
   if (flags & UV_FS_O_CREAT) {
     disposition = flags & UV_FS_O_EXCL ? nt_create : nt_open_if;
   }
-  if (directory) {
+  {
     size_t length = normalize_root_path(path);
+    if (!directory && length == 3) {
+      free(path);
+      return fail(env, arc_is_directory, "Open Windows path");
+    }
+    size_t prefix_length = length;
+    if (!directory && length) {
+      const WCHAR *separator = wcsrchr(path, L'\\');
+      prefix_length = separator == path + 2 ? 3 : (size_t)(separator - path);
+    }
     WCHAR *expanded = NULL;
-    DWORD error = length ? expand_path_prefix(path, length, &expanded) : ERROR_INVALID_NAME;
+    DWORD error = length ? expand_path_prefix(path, prefix_length, &expanded) : ERROR_INVALID_NAME;
     free(path);
     if (error != ERROR_SUCCESS) return fail(env, error, "Expand Windows root path");
     path = expanded;
   }
   HANDLE handle = INVALID_HANDLE_VALUE;
-  DWORD error = walk(path, directory, access, disposition, mode, !!(flags & UV_FS_O_TRUNC), &handle);
+  BOOL created = FALSE;
+  DWORD error = walk(path, directory, access, disposition, mode, !!(flags & UV_FS_O_TRUNC),
+      &handle, &created);
   free(path);
-  return error == ERROR_SUCCESS ? take_descriptor(env, handle) : fail(env, error, "Open Windows path");
+  return error == ERROR_SUCCESS ? take_descriptor(env, handle, created) : fail(env, error, "Open Windows path");
 }
 
 static napi_value open_root(napi_env env, napi_callback_info info) { return open_path(env, info, TRUE); }
@@ -438,10 +490,11 @@ static napi_value open_at(napi_env env, napi_callback_info info) {
   if (write && !directory) access |= GENERIC_WRITE;
   ULONG disposition = create ? (integer(env, a[4]) ? nt_create : nt_open_if) : nt_open;
   HANDLE child;
-  DWORD error = open_child(descriptor(env, a[0]), name, directory, access, disposition,
-      integer(env, a[5]), FALSE, &child);
+  BOOL created;
+  DWORD error = open_child(descriptor(env, a[0]), name, directory, access, disposition, 0,
+      integer(env, a[5]), FALSE, &child, &created);
   free(name);
-  return error == ERROR_SUCCESS ? take_descriptor(env, child) : fail(env, error, "Open Windows component");
+  return error == ERROR_SUCCESS ? take_descriptor(env, child, created) : fail(env, error, "Open Windows component");
 }
 
 static DWORD set_native(HANDLE handle, void *value, ULONG bytes, FILE_INFORMATION_CLASS kind) {
@@ -467,13 +520,18 @@ static napi_value mutate(napi_env env, napi_callback_info info) {
   intptr_t operation = (intptr_t)data;
   if (operation == 0 && !a[2]) { free(name); return fail(env, ERROR_INVALID_PARAMETER, "Expected directory mode"); }
   HANDLE child;
-  DWORD error = open_named(descriptor(env, a[0]), name,
-      operation == 0 ? directory_access : DELETE | FILE_READ_ATTRIBUTES,
-      operation == 0 ? nt_create : nt_open, operation == 0 ? nt_directory : 0, &child, NULL);
+  DWORD error;
+  if (operation == 0) {
+    BOOL created;
+    error = open_child(descriptor(env, a[0]), name, TRUE, directory_access,
+        nt_create, nt_directory, integer(env, a[2]), FALSE, &child, &created);
+  } else {
+    error = open_named(descriptor(env, a[0]), name, DELETE | FILE_READ_ATTRIBUTES,
+        nt_open, 0, &child, NULL);
+  }
   free(name);
   if (error == ERROR_SUCCESS) {
-    if (operation == 0) error = apply_mode(child, integer(env, a[2]));
-    else {
+    if (operation != 0) {
       FILE_ATTRIBUTE_TAG_INFO tag;
       error = tag_info(child, &tag);
       if (error == ERROR_SUCCESS) {
@@ -828,13 +886,25 @@ static DWORD read_security(HANDLE handle, SECURITY_INFORMATION fields,
 }
 
 static DWORD write_security(HANDLE handle, PSID owner, PACL dacl, BOOL protect) {
-  HANDLE writable;
-  DWORD error = relative_open(handle, L"", WRITE_DAC | WRITE_OWNER | READ_CONTROL,
-      nt_open, 0, &writable, NULL);
+  PSECURITY_DESCRIPTOR current = NULL;
+  PSID current_owner = NULL;
+  DWORD error = read_security(handle, OWNER_SECURITY_INFORMATION, &current_owner, NULL, &current);
   if (error != ERROR_SUCCESS) return error == ERROR_ACCESS_DENIED ? ERROR_PRIVILEGE_NOT_HELD : error;
-  SECURITY_INFORMATION fields = security_read |
+  BOOL change_owner = !EqualSid(current_owner, owner);
+  LocalFree(current);
+
+  ACCESS_MASK access = WRITE_DAC | READ_CONTROL;
+  SECURITY_INFORMATION fields = DACL_SECURITY_INFORMATION |
       (protect ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION);
-  error = SetSecurityInfo(writable, SE_FILE_OBJECT, fields, owner, NULL, dacl, NULL);
+  if (change_owner) {
+    access |= WRITE_OWNER;
+    fields |= OWNER_SECURITY_INFORMATION;
+  }
+  HANDLE writable;
+  error = relative_open(handle, L"", access, nt_open, 0, &writable, NULL);
+  if (error != ERROR_SUCCESS) return error == ERROR_ACCESS_DENIED ? ERROR_PRIVILEGE_NOT_HELD : error;
+  error = SetSecurityInfo(writable, SE_FILE_OBJECT, fields,
+      change_owner ? owner : NULL, NULL, dacl, NULL);
   CloseHandle(writable);
   return error == ERROR_ACCESS_DENIED ? ERROR_PRIVILEGE_NOT_HELD : error;
 }
@@ -843,6 +913,12 @@ static DWORD security_digest(HANDLE handle, char hash[65]) {
   PSECURITY_DESCRIPTOR security = NULL;
   DWORD error = read_security(handle, security_read, NULL, NULL, &security);
   if (error != ERROR_SUCCESS) return error;
+  // Auto-inheritance records propagation history, not the effective ACL.
+  if (!SetSecurityDescriptorControl(security, SE_DACL_AUTO_INHERITED, 0)) {
+    error = GetLastError();
+    LocalFree(security);
+    return error;
+  }
   PWSTR sddl = NULL;
   BOOL converted = ConvertSecurityDescriptorToStringSecurityDescriptorW(
       security, SDDL_REVISION_1, security_read, &sddl, NULL);
@@ -873,29 +949,44 @@ static napi_value acl_digest(napi_env env, napi_callback_info info) {
   return result;
 }
 
-static DWORD private_security(HANDLE handle) {
-  TOKEN_USER *user = NULL;
-  DWORD error = token_user(&user);
+static DWORD build_private_security(BOOL directory, PrivateSecurity *security) {
+  DWORD error = token_user(&security->user);
   if (error != ERROR_SUCCESS) return error;
   BYTE system_sid[SECURITY_MAX_SID_SIZE];
   DWORD size = (DWORD)sizeof(system_sid);
-  if (!CreateWellKnownSid(WinLocalSystemSid, NULL, system_sid, &size)) {
-    error = GetLastError();
-    free(user);
-    return error;
-  }
-  PSID sid[] = {user->User.Sid, system_sid};
+  if (!CreateWellKnownSid(WinLocalSystemSid, NULL, system_sid, &size)) return GetLastError();
+  PSID sid[] = {security->user->User.Sid, system_sid};
   EXPLICIT_ACCESSW entries[2] = {0};
   for (size_t i = 0; i < ARRAY_LENGTH(entries); i++) {
     entries[i].grfAccessPermissions = FILE_ALL_ACCESS;
     entries[i].grfAccessMode = SET_ACCESS;
+    entries[i].grfInheritance = directory ? SUB_CONTAINERS_AND_OBJECTS_INHERIT : NO_INHERITANCE;
     BuildTrusteeWithSidW(&entries[i].Trustee, sid[i]);
   }
-  PACL acl = NULL;
-  error = SetEntriesInAclW((ULONG)ARRAY_LENGTH(entries), entries, NULL, &acl);
-  if (error == ERROR_SUCCESS) error = write_security(handle, user->User.Sid, acl, TRUE);
-  if (acl) LocalFree(acl);
-  free(user);
+  error = SetEntriesInAclW((ULONG)ARRAY_LENGTH(entries), entries, NULL, &security->acl);
+  if (error != ERROR_SUCCESS) return error;
+  if (!InitializeSecurityDescriptor(&security->descriptor, SECURITY_DESCRIPTOR_REVISION) ||
+      !SetSecurityDescriptorOwner(&security->descriptor, security->user->User.Sid, FALSE) ||
+      !SetSecurityDescriptorDacl(&security->descriptor, TRUE, security->acl, FALSE) ||
+      !SetSecurityDescriptorControl(&security->descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) {
+    return GetLastError();
+  }
+  return ERROR_SUCCESS;
+}
+
+static void free_private_security(PrivateSecurity *security) {
+  if (security->acl) LocalFree(security->acl);
+  free(security->user);
+}
+
+static DWORD private_security(HANDLE handle) {
+  FILE_ATTRIBUTE_TAG_INFO info;
+  DWORD error = tag_info(handle, &info);
+  if (error != ERROR_SUCCESS) return error;
+  PrivateSecurity security = {0};
+  error = build_private_security(!!(info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY), &security);
+  if (error == ERROR_SUCCESS) error = write_security(handle, security.user->User.Sid, security.acl, TRUE);
+  free_private_security(&security);
   return error;
 }
 

@@ -36,6 +36,30 @@ function icacls(...args) {
   return execFileSync('C:\\Windows\\System32\\icacls.exe', args, { encoding: 'utf8' });
 }
 
+const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+function sddl(filename) {
+  return execFileSync(powershell, [
+    '-NoProfile', '-NonInteractive', '-Command', `
+      $ErrorActionPreference = 'Stop'
+      $path = $env:ARC_TEST_ACL_PATH
+      if ([System.IO.Directory]::Exists($path)) {
+        $entry = [System.IO.DirectoryInfo]::new($path)
+      } else {
+        $entry = [System.IO.FileInfo]::new($path)
+      }
+      $sections = [System.Security.AccessControl.AccessControlSections]::Owner -bor
+                  [System.Security.AccessControl.AccessControlSections]::Access
+      $entry.GetAccessControl($sections).GetSecurityDescriptorSddlForm($sections)
+    `,
+  ], { encoding: 'utf8', env: { ...process.env, ARC_TEST_ACL_PATH: filename } }).trim();
+}
+
+function assertMatchingDigests(actual, actualPath, expected, expectedPath) {
+  assert.equal(actual, expected, actual === expected ? undefined :
+    `ACL digest mismatch (${actual} !== ${expected})\n${actualPath}: ${sddl(actualPath)}\n${expectedPath}: ${sddl(expectedPath)}`);
+}
+
 for (const [label, modulePath] of [
   ['lib', '../../lib/safe-fs/owner.mjs'],
   ['runtime', '../../lib/runtime/host-native.mjs'],
@@ -158,4 +182,225 @@ test('owner.mjs accepts a safe-fs Handle', async t => {
   } finally {
     directory.close();
   }
+});
+
+function accessError(filename, access) {
+  const output = execFileSync(powershell, [
+    '-NoProfile', '-NonInteractive', '-Command', `
+      $ErrorActionPreference = 'Stop'
+      Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class ArcTestFileAccess {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
+        IntPtr security, uint disposition, uint flags, IntPtr template);
+    public static int Error(string path, uint access) {
+        using (var handle = CreateFileW(path, access, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
+            return handle.IsInvalid ? Marshal.GetLastWin32Error() : 0;
+        }
+    }
+}
+'@
+      [ArcTestFileAccess]::Error($env:ARC_TEST_ACL_PATH, ${access})
+    `,
+  ], { encoding: 'utf8', env: { ...process.env, ARC_TEST_ACL_PATH: filename } });
+  assert.match(output.trim(), /^\d+$/);
+  return Number(output.trim());
+}
+
+function modifyOnlyParent(root, native, existing, run) {
+  const parent = path.join(root, 'restricted');
+  fs.mkdirSync(parent);
+  const user = '*' + native.currentUserSid();
+  icacls(parent, '/setowner', user);
+  for (const name of existing) {
+    const filename = path.join(parent, name);
+    fs.writeFileSync(filename, name);
+    icacls(filename, '/setowner', user);
+  }
+  try {
+    execFileSync(powershell, [
+      '-NoProfile', '-NonInteractive', '-Command', `
+        $ErrorActionPreference = 'Stop'
+        $directory = [System.IO.DirectoryInfo]::new($env:ARC_TEST_ACL_PATH)
+        $security = $directory.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Access)
+        $modify = [int]([System.Security.AccessControl.FileSystemRights]::Modify -bor
+                       [System.Security.AccessControl.FileSystemRights]::Synchronize)
+        $sddl = 'D:P(A;OICI;0x{0:x};;;{1})' -f $modify, $env:ARC_TEST_ACL_SID
+        $security.SetSecurityDescriptorSddlForm($sddl, [System.Security.AccessControl.AccessControlSections]::Access)
+        $directory.SetAccessControl($security)
+      `,
+    ], { env: { ...process.env, ARC_TEST_ACL_PATH: parent, ARC_TEST_ACL_SID: user.slice(1) } });
+    assert.deepEqual(aceRights(parent), [':(OI)(CI)(M)']);
+    for (const name of existing) icacls(path.join(parent, name), '/reset');
+    for (const filename of [parent, ...existing.map(name => path.join(parent, name))]) {
+      assert.equal(accessError(filename, 0x20000), 0, `READ_CONTROL must succeed for ${filename}`);
+      assert.equal(accessError(filename, 0x80000), 5, `WRITE_OWNER must be denied for ${filename}`);
+    }
+    const fd = native.openRoot(parent);
+    try {
+      run(parent, fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } finally {
+    icacls(parent, '/grant:r', user + ':(OI)(CI)F');
+    icacls(parent, '/inheritance:e');
+  }
+}
+
+test('win32 private mkdir works below a modify-only parent', win32, t => {
+  const { root } = fixture(t);
+  const native = loadNative();
+  modifyOnlyParent(root, native, [], (parent, fd) => {
+    assert.doesNotThrow(() => native.mkdir(fd, 'private', 0o700));
+    assert.ok(fs.statSync(path.join(parent, 'private')).isDirectory());
+  });
+});
+
+test('win32 private file creation works below a modify-only parent', win32, t => {
+  const { root, open } = fixture(t);
+  const native = loadNative();
+  modifyOnlyParent(root, native, [], parent => {
+    const filename = path.join(parent, 'private');
+    const { O_RDWR, O_CREAT, O_EXCL } = fs.constants;
+    const fd = openNoFollowSync(filename, O_RDWR | O_CREAT | O_EXCL, 0o600);
+    try {
+      fs.writeFileSync(fd, 'private');
+    } finally {
+      fs.closeSync(fd);
+    }
+    assert.equal(native.ownerIsCurrentUser(open(filename)), true);
+  });
+});
+
+test('win32 setPrivate works on a same-owner file without WRITE_OWNER', win32, t => {
+  const { root, open } = fixture(t);
+  const native = loadNative();
+  modifyOnlyParent(root, native, ['private'], parent => {
+    const fd = open(path.join(parent, 'private'));
+    assert.equal(native.ownerIsCurrentUser(fd), true);
+    const before = native.aclDigest(fd);
+    assert.doesNotThrow(() => native.setPrivate(fd));
+    assert.notEqual(native.aclDigest(fd), before);
+  });
+});
+
+test('win32 copySecurity works on a same-owner file without WRITE_OWNER', win32, t => {
+  const { root, open } = fixture(t);
+  const native = loadNative();
+  const sourcePath = path.join(root, 'source');
+  const source = openNoFollowSync(sourcePath, fs.constants.O_CREAT | fs.constants.O_EXCL |
+    fs.constants.O_RDWR, 0o600);
+  try {
+    assert.equal(native.ownerIsCurrentUser(source), true);
+    modifyOnlyParent(root, native, ['destination'], parent => {
+      const destinationPath = path.join(parent, 'destination');
+      const destination = open(destinationPath);
+      assert.equal(native.ownerIsCurrentUser(destination), true);
+      assert.notEqual(native.aclDigest(destination), native.aclDigest(source));
+      assert.doesNotThrow(() => native.copySecurity(source, destination));
+      assertMatchingDigests(native.aclDigest(destination), destinationPath, native.aclDigest(source), sourcePath);
+    });
+  } finally {
+    fs.closeSync(source);
+  }
+});
+
+function aceRights(filename) {
+  return icacls(filename).match(/:\([^)\r\n]+\)[^\r\n]*/g)?.map(ace => ace.trim());
+}
+
+test('win32 private directory ACEs inherit to children', win32, t => {
+  const { root } = fixture(t);
+  const native = loadNative();
+  const directory = path.join(root, 'private');
+  const existing = path.join(directory, 'existing.txt');
+  const fresh = path.join(directory, 'fresh.txt');
+  fs.mkdirSync(directory);
+  fs.writeFileSync(existing, 'existing');
+  const fd = native.openRoot(directory);
+  try {
+    native.setPrivate(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  fs.writeFileSync(fresh, 'fresh');
+  assert.equal(fs.readFileSync(existing, 'utf8'), 'existing');
+  assert.equal(fs.readFileSync(fresh, 'utf8'), 'fresh');
+  assert.deepEqual(aceRights(directory), [':(OI)(CI)(F)', ':(OI)(CI)(F)']);
+  assert.deepEqual(aceRights(fresh), [':(I)(F)', ':(I)(F)']);
+});
+
+for (const directory of [false, true]) {
+  test(`win32 private ${directory ? 'directory' : 'file'} creation matches setPrivate security`, win32, t => {
+    const { root } = fixture(t);
+    const native = loadNative();
+    icacls(root, '/grant', '*S-1-5-32-545:(OI)(CI)(RX)');
+    const reference = path.join(root, 'reference');
+    const created = path.join(root, 'created');
+    const parent = native.openRoot(root);
+    let referenceFd, createdFd;
+    try {
+      if (directory) {
+        fs.mkdirSync(reference);
+        native.mkdir(parent, 'created', 0o700);
+        referenceFd = native.openRoot(reference);
+        createdFd = native.openRoot(created);
+      } else {
+        fs.writeFileSync(reference, '');
+        referenceFd = openNoFollowSync(reference, fs.constants.O_RDONLY);
+        createdFd = openNoFollowSync(created, fs.constants.O_RDWR | fs.constants.O_CREAT |
+          fs.constants.O_EXCL, 0o600);
+      }
+      assert.match(icacls(reference), /:\(I\)(?:\(OI\)\(CI\))?\(RX\)/);
+      native.setPrivate(referenceFd);
+      assert.equal(native.ownerIsCurrentUser(createdFd), true);
+      const rights = aceRights(created);
+      assert.equal(rights?.length, 2);
+      for (const ace of rights) assert.match(ace, /^:(?:\(OI\)\(CI\))?\(F\)$/);
+      assertMatchingDigests(native.aclDigest(createdFd), created, native.aclDigest(referenceFd), reference);
+    } finally {
+      if (createdFd !== undefined) fs.closeSync(createdFd);
+      if (referenceFd !== undefined) fs.closeSync(referenceFd);
+      fs.closeSync(parent);
+    }
+  });
+}
+
+test('win32 ACL digest distinguishes DACL protection with identical ACEs', win32, t => {
+  const { root, open } = fixture(t);
+  const native = loadNative();
+  const user = '*' + native.currentUserSid();
+  const parent = path.join(root, 'parent');
+  fs.mkdirSync(parent);
+  const filename = path.join(parent, 'file');
+  const created = openNoFollowSync(filename, fs.constants.O_RDWR | fs.constants.O_CREAT |
+    fs.constants.O_EXCL, 0o600);
+  fs.closeSync(created);
+
+  // No ACE on this parent can be inherited when protection is removed from the file.
+  execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    $directory = [System.IO.DirectoryInfo]::new($env:ARC_TEST_ACL_PATH)
+    $access = [System.Security.AccessControl.AccessControlSections]::Access
+    $security = $directory.GetAccessControl($access)
+    $security.SetSecurityDescriptorSddlForm(('D:P(A;;FA;;;{0})' -f $env:ARC_TEST_ACL_SID), $access)
+    $directory.SetAccessControl($security)
+  `], { env: { ...process.env, ARC_TEST_ACL_PATH: parent, ARC_TEST_ACL_SID: user.slice(1) } });
+
+  const fd = open(filename);
+  const protectedSddl = sddl(filename);
+  const digest = native.aclDigest(fd);
+  icacls(filename, '/inheritance:e');
+  const unprotectedSddl = sddl(filename);
+  assert.match(protectedSddl, /D:P(?:AI)?\(/);
+  assert.match(unprotectedSddl, /D:(?:AI)?\(/);
+  assert.equal(unprotectedSddl.replace(/D:AI(?=\()/, 'D:'),
+    protectedSddl.replace(/D:P(?:AI)?(?=\()/, 'D:'));
+  assert.notEqual(native.aclDigest(fd), digest);
 });

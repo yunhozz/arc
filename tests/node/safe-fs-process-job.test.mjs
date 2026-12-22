@@ -104,6 +104,33 @@ test('win32 launcher distinguishes usage and spawn failures', windows, async t =
   assert.throws(() => native.jobOpen(jobName), {code: 'ENOENT'});
 });
 
+for (const suffix of ['.cmd', '.bat', '.CMD', '.BAT', '.cmd.', '.bat ']) {
+  test(`win32 launcher refuses ${JSON.stringify(suffix)} without running the script`, windows, async t => {
+    const directory = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-job-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const marker = path.join(directory, 'ran.txt');
+    const file = path.join(directory, 'target' + suffix);
+    fs.writeFileSync(file.trimEnd().replace(/\.$/, ''), '@echo off\r\necho ran>"%~dp0ran.txt"\r\n');
+    const result = await launch(t, ['--job', native.createJobName(), '--', file]).done;
+    if (result.error) throw result.error;
+    assert.deepEqual({ code: result.code, ran: fs.existsSync(marker) },
+      { code: 0xA4C1, ran: false }, result.stderr || result.signal);
+  });
+}
+
+for (const ending of ['.', ' ']) {
+  test(`win32 launcher refuses an executable with trailing ${JSON.stringify(ending)}`, windows, async t => {
+    await exited(launch(t, ['--job', native.createJobName(), '--',
+      process.execPath + ending, '-e', 'process.exit(7)']), 0xA4C1);
+  });
+}
+
+test('win32 launcher accepts an uppercase .EXE extension', windows, async t => {
+  assert.match(process.execPath, /\.exe$/i);
+  const file = process.execPath.replace(/\.exe$/i, '.EXE');
+  await exited(launch(t, ['--job', native.createJobName(), '--', file, '-e', 'process.exit(7)']), 7);
+});
+
 test('win32 closing the launcher kills the whole job', windows, async t => {
   const jobName = native.createJobName();
   const run = launchNode(t, `

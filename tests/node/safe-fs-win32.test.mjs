@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { loadNative } from '../../lib/safe-fs/native.mjs';
+import { loadNative, openNoFollowSync } from '../../lib/safe-fs/native.mjs';
 
 function windowsTest(name, run) {
   test(name, { skip: process.platform !== 'win32' }, t => {
@@ -45,9 +45,7 @@ windowsTest('win32 openRoot rejects reparse components', (native, root) => {
   assert.throws(() => native.openRoot(path.join(root, 'junction', 'child')), { code: 'ELOOP' });
 });
 
-function shortDirectory(t, root) {
-  const long = path.join(root, 'directory with a long name');
-  fs.mkdirSync(long);
+function shortPath(t, long) {
   const { stdout, status, error } = spawnSync('cmd.exe', [
     '/d', '/u', '/v:off', '/c', 'for %I in ("%ARC_TEST_LONG_PATH%") do @echo %~sI',
   ], { windowsVerbatimArguments: true, encoding: 'utf16le', env: { ...process.env, ARC_TEST_LONG_PATH: long } });
@@ -59,7 +57,14 @@ function shortDirectory(t, root) {
     t.skip('8.3 names disabled');
     return null;
   }
-  return { short, long };
+  return short;
+}
+
+function shortDirectory(t, root) {
+  const long = path.join(root, 'directory with a long name');
+  fs.mkdirSync(long);
+  const short = shortPath(t, long);
+  return short && { short, long };
 }
 
 windowsTest('win32 openRoot expands 8.3 start paths', (native, root, _dir, keep, t) => {
@@ -161,11 +166,77 @@ windowsTest('win32 round-trips non-ASCII names', (native, root, dir, keep) => {
   assert.deepEqual(native.readDir(dir), [name]);
 });
 
-windowsTest('failed root traversal releases handles', (native, root) => {
+windowsTest('win32 failed root traversal releases handles', (native, root) => {
   fs.mkdirSync(path.join(root, 'real'));
-  for (let count = 0; count < 10000; count++) {
-    assert.throws(() => native.openRoot(path.join(root, 'real', 'missing')), { code: 'ENOENT' });
+  fs.mkdirSync(path.join(root, 'real', 'child'));
+  fs.symlinkSync(path.join(root, 'real'), path.join(root, 'junction'), 'junction');
+  function handleCount() {
+    const { stdout, stderr, status, error } = spawnSync(
+      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${process.pid}).HandleCount`],
+      { encoding: 'utf8' },
+    );
+    if (error) throw error;
+    assert.equal(status, 0, stderr);
+    assert.match(stdout.trim(), /^\d+$/);
+    return Number(stdout.trim());
   }
+  function failTraversal() {
+    assert.throws(() => native.openRoot(path.join(root, 'real', 'missing')), { code: 'ENOENT' });
+    assert.throws(() => native.openRoot(path.join(root, 'junction', 'child')), { code: 'ELOOP' });
+  }
+  failTraversal();
+  handleCount();
+  const before = handleCount();
+  for (let count = 0; count < 10000; count++) {
+    failTraversal();
+  }
+  const after = handleCount();
+  assert.ok(after - before <= 5, `Process handle count grew from ${before} to ${after}`);
+});
+
+windowsTest('win32 openNoFollow reads through a short parent name', (_native, root, _dir, _keep, t) => {
+  const names = shortDirectory(t, root);
+  if (!names) return;
+  fs.writeFileSync(path.join(names.long, 'file.txt'), 'value');
+  const fd = openNoFollowSync(path.join(names.short, 'file.txt'), fs.constants.O_RDONLY);
+  try {
+    assert.equal(fs.readFileSync(fd, 'utf8'), 'value');
+  } finally {
+    fs.closeSync(fd);
+  }
+});
+
+windowsTest('win32 openNoFollow exclusively creates through a short parent name', (_native, root, _dir, _keep, t) => {
+  const names = shortDirectory(t, root);
+  if (!names) return;
+  const { O_RDWR, O_CREAT, O_EXCL } = fs.constants;
+  const fd = openNoFollowSync(path.join(names.short, 'new.txt'), O_RDWR | O_CREAT | O_EXCL, 0o600);
+  try {
+    fs.writeFileSync(fd, 'created');
+  } finally {
+    fs.closeSync(fd);
+  }
+  assert.equal(fs.readFileSync(path.join(names.long, 'new.txt'), 'utf8'), 'created');
+});
+
+windowsTest('win32 openNoFollow rejects a short final name', (_native, root, _dir, _keep, t) => {
+  const filename = path.join(root, 'a file with a long name.txt');
+  fs.writeFileSync(filename, 'value');
+  const short = shortPath(t, filename);
+  if (!short) return;
+  const alias = path.basename(short);
+  assert.notEqual(alias.toLowerCase(), path.basename(filename).toLowerCase());
+  assert.throws(() => openNoFollowSync(path.join(root, alias), fs.constants.O_RDONLY), { code: 'EINVAL' });
+});
+
+windowsTest('win32 openNoFollow still rejects a junction parent', (_native, root) => {
+  const target = path.join(root, 'real');
+  const junction = path.join(root, 'junction');
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, 'file.txt'), 'value');
+  fs.symlinkSync(target, junction, 'junction');
+  assert.throws(() => openNoFollowSync(path.join(junction, 'file.txt'), fs.constants.O_RDONLY), { code: 'ELOOP' });
 });
 
 windowsTest('uv_open_osfhandle fd works with node fs', (native, root, dir, keep) => {

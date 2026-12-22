@@ -223,6 +223,7 @@
         "processTable",
         "resolveNativeExecutableFrom",
         "resolveRuntimeExecutable",
+        "runtimeNativeLocation",
         "runtimeNativeRoot",
         "setPrivate",
         "supportedTuple"

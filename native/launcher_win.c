@@ -130,6 +130,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
   if (!name || !*name || index + 1 >= argc || !*argv[index + 1]) goto cleanup;
   ++index;
 
+  const WCHAR *extension = wcsrchr(argv[index], L'.');
+  if (!extension || (CompareStringOrdinal(extension, -1, L".exe", -1, TRUE) != CSTR_EQUAL &&
+                     CompareStringOrdinal(extension, -1, L".com", -1, TRUE) != CSTR_EQUAL)) goto cleanup;
+
   status = exit_job;
   job = CreateJobObjectW(NULL, name);
   if (!job) goto cleanup;

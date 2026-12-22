@@ -20,3 +20,25 @@ test('composes only the supplied verified static skill files',()=>{assert.equal(
 
 for(const prefix of ['shared','codex','claude'])test(`rejects nested ${prefix} reference payload`,()=>{const files=packageFiles(referenceFixture());files.set(prefix+'/skill/references/superpowers/x.md',Buffer.from('nested'));assert.throws(()=>api.validateFlatReferenceFiles(files),/Unexpected nested reference payload/);});
 test('shared dynamic root rejects nested imported references at the dynamic boundary',()=>{assert.ok(api.DYNAMIC_ROOTS.includes('shared/skill/references/superpowers'));assert.equal(api.isDynamicReferencePath('shared/skill/references/superpowers/x.md'),true);});
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {openRoot} from '../../lib/safe-fs/index.mjs';
+
+test('POSIX absolute acquired links resolve dot segments within their root', {skip: process.platform === 'win32'}, t => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-acquired-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  fs.mkdirSync(path.join(root, 'a'));
+  fs.writeFileSync(path.join(root, 'b.md'), 'reference');
+  fs.symlinkSync(root + '/a/../b.md', path.join(root, 'link.md'));
+  const directory = openRoot(root);
+  try {
+    assert.equal(api.snapshotSkill(directory, root, ['link.md']).entries.get('link.md').target, 'b.md');
+    fs.unlinkSync(path.join(root, 'link.md'));
+    fs.symlinkSync(root + '/a/../../b.md', path.join(root, 'link.md'));
+    assert.throws(() => api.snapshotSkill(directory, root, ['link.md']), /escapes its root/);
+  } finally {
+    directory.close();
+  }
+});

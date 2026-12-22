@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v6. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). 열린 결정 없음.
+- 상태: v8. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). 열린 결정 없음.
 
 ## 1. 목적
 
@@ -225,7 +225,7 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
   - 호출 지점은 지금처럼 `finally`에서 `close()`한다(J63).
 - **POSIX**: 기존과 같이 `fs.constants.O_NOFOLLOW`를 붙여 연다.
 - **win32**
-  - 네이티브 `openNoFollowFd`가 C11로 검증한 경로를 C1 `openRoot` 방식으로 순회해 마지막 컴포넌트를 `FILE_OPEN_REPARSE_POINT`로 연다. reparse point면 `ELOOP` 코드로 거부한다.
+  - 네이티브 `openNoFollowFd`가 C11로 검증한 경로를 C1 `openRoot` 방식으로 순회한다. J75에 따라 부모 경로의 8.3 짧은 이름은 펼치고, 마지막 이름은 펼치지 않고 실제 이름을 검증한다(J79). 마지막 컴포넌트를 `FILE_OPEN_REPARSE_POINT`로 연다. reparse point면 `ELOOP` 코드로 거부한다.
   - HANDLE은 node.exe가 export하는 `uv_open_osfhandle`로 Node·libuv의 CRT fd로 바꿔 반환한다. addon의 `_open_osfhandle`은 쓰지 않는다. CRT가 달라 fd 표가 다를 수 있다.
   - `O_NONBLOCK`과 `O_DIRECTORY`는 win32에서 무시한다. 둘 다 undefined다(W8).
   - C1·C3·C4 export의 `fd` 인자는 libuv CRT fd다. win32 네이티브는 node.exe가 export하는 `uv_get_osfhandle(fd)`로 HANDLE을 얻는다. `openRoot`·`openAt`이 반환하는 디렉터리 fd도 `uv_open_osfhandle`로 만든 CRT fd다. 대안 X를 쓰게 되면 이 규칙은 핸들 래퍼로 바뀐다(J74).
@@ -270,9 +270,12 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
   - win32: `GetSecurityInfo(OWNER) == TokenUser`. `TokenOwner`(관리자 권한 실행 때의 Administrators)는 허용하지 않는다(J50).
   - path 기반 `lstat` 검사를 하던 곳은 C2로 연 뒤 핸들로 검사한다.
 - **`setPrivate(handle)`**
-  - win32: owner를 `TokenUser`로 명시 설정하고, 보호된 DACL(상속 차단)을 설정한다. ACE는 TokenUser 모든 권한, SYSTEM 모든 권한 두 개다.
+  - win32: owner를 `TokenUser`로 하고, 보호된 DACL(상속 차단)을 설정한다. ACE는 TokenUser 모든 권한, SYSTEM 모든 권한 두 개다.
+    - 디렉터리의 두 ACE에는 `SUB_CONTAINERS_AND_OBJECTS_INHERIT`를 지정한다. 그래야 안에 만든 파일과 이미 있던 자식이 접근 권한을 잃지 않는다(J78).
+    - 새로 만드는 객체는 만들 때 `NtCreateFile`의 `SecurityDescriptor`로 owner와 DACL을 함께 지정한다. 상속 권한으로 잠깐이라도 존재하지 않는다. 만든 뒤의 단계가 실패하면 만든 객체를 지운다(J77).
+    - 이미 있는 객체는 owner가 `TokenUser`면 `WRITE_DAC`만 요구하고 DACL만 바꾼다. owner가 다를 때만 `WRITE_OWNER`를 요구한다(J77).
   - POSIX: 기존 `chmod` 값을 그대로 쓴다.
-- **`aclDigest(handle)`**: win32에서 owner와 DACL을 SDDL로 만든 뒤 SHA-256을 계산한다. POSIX에서는 `null`이다.
+- **`aclDigest(handle)`**: win32에서 owner와 DACL을 SDDL로 만든 뒤 SHA-256을 계산한다. 이때 `SE_DACL_AUTO_INHERITED` 제어 비트는 뺀다. DACL 보호 플래그와 ACE 플래그는 그대로 반영한다(J81). POSIX에서는 `null`이다.
 - **교체 위치**
   - `src/runtime/role-supervisor.mts:215,235,284,355,400,404,434,455,509,787,796`
   - `src/runtime/role-dispatch-store.mts:105-110`. win32에서 건너뛰던 검사를 실제 검사로 바꾼다.
@@ -280,7 +283,7 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
   - `src/runtime/native-host-service.mts:64,103,119,132-144,197`
   - `lib/management/mcp.mjs:53-62,306`
 - **`copySecurity(srcFd, dstFd)`**
-  - win32: 원본의 owner, DACL, DACL 보호 플래그를 대상에 설정한다. owner 설정이 거부되면 실패하고 롤백한다.
+  - win32: 원본의 owner, DACL, DACL 보호 플래그를 대상에 설정한다. owner가 이미 같으면 DACL만 바꾸고 `WRITE_OWNER`를 요구하지 않는다(J77). owner 설정이 거부되면 실패하고 롤백한다.
   - POSIX: 호출하지 않는다. 기존 `transaction.mjs:97` 경로를 유지한다. 호출하면 `ARC_UNSUPPORTED_RUNTIME`이다(J66).
 
 ### C4. 프로세스 묶음과 프로세스 표
@@ -290,9 +293,10 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 **win32 묶음**
 - 묶을 대상은 `arc-launcher.exe --job <name> [--no-window] -- <file> <args...>`로 실행한다. 런처는 다음 순서로 동작한다.
   1. `CreateJobObjectW(name)`으로 Job을 만들고 `KILL_ON_JOB_CLOSE`를 설정한다. `GetLastError()==ERROR_ALREADY_EXISTS`면 즉시 종료 코드 `0xA4C0`으로 끝나고, 호출자는 `job_name_conflict`로 실패 처리한다.
-  2. 대상을 `CREATE_SUSPENDED`로 만든다. std 핸들을 상속하고, `--no-window`면 `CREATE_NO_WINDOW`를 붙인다.
-  3. `AssignProcessToJobObject`, 그다음 `ResumeThread`(W7).
-  4. 대상이 끝날 때까지 기다린 뒤 대상의 종료 코드로 끝난다.
+  2. 대상 파일은 확장자가 `.exe`나 `.com`인 것만 받는다. 그 밖은 사용법 오류로 끝낸다. `.cmd`·`.bat`은 `CreateProcessW`가 `cmd.exe`로 실행해 인자가 명령으로 해석될 수 있기 때문이다(J80, J30).
+  3. 대상을 `CREATE_SUSPENDED`로 만든다. std 핸들을 상속하고, `--no-window`면 `CREATE_NO_WINDOW`를 붙인다.
+  4. `AssignProcessToJobObject`, 그다음 `ResumeThread`(W7).
+  5. 대상이 끝날 때까지 기다린 뒤 대상의 종료 코드로 끝난다.
 - 런처가 끝나면 Job 핸들이 닫혀 묶음 전체가 종료된다.
 - breakaway는 허용하지 않는다(W7).
 - **Job 이름**: 위임은 `Local\arc-job-<dispatchId 앞 8자>-<임의 16 hex>`, MCP는 `Local\arc-job-mcp-<임의 16 hex>`다(J53).
@@ -456,7 +460,10 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
   - `inspectCore`는 `native/` 아래에서 `files`에 없는 파일을 발견하면 `invalid`로 판정한다(현재 `:68`은 `.mjs`만 검사).
 - **로더**
   - 신규 `src/runtime/host-native.mts`가 `loadNativeFrom({root, artifactDirectory, runtime})`와 `resolveNativeExecutableFrom(id, {root, artifactDirectory, runtime})`를 둔다. 동작은 현 `lib/safe-fs/native.mjs:31-54`와 C8 검증과 같다.
-  - runtime은 `root`를 자기 디렉터리로, `artifactDirectory`를 `'native'`로 호출한다.
+  - runtime은 자기 디렉터리의 배치에 따라 호출한다(J76).
+    - 설치된 core: `root`는 자기 디렉터리, `artifactDirectory`는 `'native'`다. 기본값이다.
+    - 패키지: 자기 디렉터리가 `<root>/lib/runtime`이고 `<root>/package.json`이 있을 때만 `<root>`와 `'prebuilds'`를 쓴다. 설치기와 관리 기능은 core가 아니라 패키지의 `lib/runtime`을 직접 import한다.
+    - core에 산출물이 없다고 해서 다른 위치로 넘어가지 않는다. 오류는 기존과 같은 `ARC_NATIVE_UNAVAILABLE`이다.
   - `lib/safe-fs/native.mjs`의 `loadNative`·`resolveNativeExecutable`은 같은 함수를 `root=packageRoot`, `'prebuilds'`로 호출하는 래퍼다. 선례는 `runtime-core.mjs:9`의 `../runtime/bootstrap.mjs` import다.
   - import할 때는 파일을 열지 않는다. win32에서 처음 호출될 때 로드한다. darwin·linux에서는 addon을 로드하지 않고 `arc-sandbox`의 경로 해석만 한다.
 - **C11 단일 소스**: 신규 `src/runtime/host-path.mts`가 C11 구현이다. `lib/safe-fs/path-model.mjs`는 `../runtime/host-path.mjs`를 re-export한다(J61).
@@ -1013,6 +1020,12 @@ Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, 
 | J72 | plan마다 산출물·MANIFEST·baseline·pin 재생성, P5는 최종만 | P5 일괄: MANIFEST를 읽는 테스트 40여 개가 중간에 실패 | §17.3 |
 | J74 | 네이티브 `fd` 인자는 CRT fd, win32는 `uv_get_osfhandle`로 HANDLE | addon CRT 변환: fd 표가 다를 수 있음(J55) | C2 |
 | J75 | 호스트 시작 경로의 8.3 짧은 이름은 `GetLongPathNameW`로 펼치고, `openAt` 이름의 별칭만 거부(사용자 선택, CI run 51001801551에서 runner `TEMP`가 `RUNNER~1`) | 모두 거부: 사용자 이름이 긴 계정에서 `TEMP`를 쓰는 설치 단계가 실패. `realpath.native`: junction·symlink까지 풀어 reparse 거부를 우회 | C11, C1 |
+| J76 | runtime 로더가 패키지 배치(`<root>/lib/runtime` → `prebuilds`)와 core 배치(`native`)를 구분 | core 배치만: 설치기·관리 기능이 쓰는 `lib/runtime`에서 addon을 못 찾아 잠금 획득이 실패하고 잠금 파일이 남음. 산출물 존재 여부로 대체 경로 탐색: core 밖의 임의 위치에서 코드를 로드할 수 있음 | C12 |
+| J77 | 비공개 객체는 생성할 때 owner·DACL을 지정하고, 기존 객체는 owner가 같으면 `WRITE_OWNER`를 요구하지 않음 | 생성 뒤 설정: "수정" 권한만 상속한 위치에서 비관리자가 실패하고, 상속 권한으로 잠깐 노출됨 | C1, C3, §5.3 |
+| J78 | 비공개 디렉터리의 ACE는 자식에게 상속됨 | 상속 없음: 관리자 실행이 만든 자식이나 기존 자식을 같은 사용자의 일반 실행이 읽지 못함 | C3 |
+| J79 | `openNoFollow`도 J75를 따름(부모만 펼침) | 펼치지 않음: 짧은 이름이 있는 홈에서 설정 파일 처리만 실패 | C2 |
+| J80 | 런처는 `.exe`·`.com`만 실행 | 제한 없음: `.cmd`·`.bat` 인자가 `cmd.exe` 명령으로 해석될 수 있음 | C4 |
+| J81 | `aclDigest`는 `SE_DACL_AUTO_INHERITED`를 무시 | 포함: `SetSecurityInfo`만 이 비트를 켜므로, 권한이 같은 객체와 `copySecurity`로 복사한 객체의 digest가 달라져 설치 검증이 실패함(CI 51054318340에서 확인) | C3 |
 
 ### 리뷰 기록
 
