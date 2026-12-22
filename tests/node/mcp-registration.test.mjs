@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as globalConfig from '../../lib/installer/global-config.mjs';
+import {runCommand} from '../../lib/management/mcp.mjs';
 import {parseToml} from '../../lib/models/config.mjs';
 import {DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
 
@@ -426,6 +427,17 @@ test('minimum version refuses old clients and allows a failed version lookup', a
   });
   assert.equal((await register(unknown)).state, 'registered');
   assert.deepEqual(argvs(unknown), [claudeVersion, claudeGet, claudeAdd]);
+});
+
+test('Claude registration reports client_not_found when Windows command resolution fails', async t => {
+  const input = fixture(t, 'claude');
+  input.run = (file, args, options) => runCommand(file, args, {
+    ...options, platform: 'win32',
+    exec: () => assert.fail('An unresolved command must prevent execution'),
+  });
+  const result = await register(input);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.reason, 'client_not_found');
 });
 
 test('Grok unsupported skips config path resolution, filesystem and commands', async t => {

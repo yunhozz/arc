@@ -14,7 +14,7 @@ import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {OBSERVE_WAIT_LIMIT_MS, STATUS_BATCH_TOOL, TOOLS} from '../../lib/mcp/tools.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
-import {createMcpStep} from '../../lib/management/mcp.mjs';
+import {createMcpStep, runCommand} from '../../lib/management/mcp.mjs';
 import {validateWatchInput, watchSnapshot} from '../../lib/watch/snapshot.mjs';
 import {writeFakeNpm} from './fixtures/fake-npm.mjs';
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
@@ -36,6 +36,83 @@ const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const packageVersion = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).version;
 const body = response => JSON.parse(response.content[0].text);
 const STARTED = '2026-12-16T00:00:00.000Z';
+
+test('runCommand bypasses resolution for fully qualified Windows paths', async t => {
+  const env = {};
+  const exec = t.mock.fn((file, args, options, callback) => {
+    callback(null, 'output', '');
+    return {};
+  });
+  for (const file of ['C:\\Windows\\System32\\reg.exe', '\\\\host\\share\\reg.exe']) {
+    const args = ['query'];
+    assert.deepEqual(await runCommand(file, args, {
+      env, platform: 'win32', exec,
+      resolve: () => assert.fail('Fully qualified paths must bypass lookup'),
+    }), {code: 0, stdout: 'output', stderr: ''});
+    assert.deepEqual(exec.mock.calls.at(-1).arguments.slice(0, 3), [file, args, {env, timeout: 10000}]);
+  }
+});
+
+test('runCommand resolves Windows commands and prepends launcher arguments', async t => {
+  const env = {Path: 'C:\\bin'};
+  const file = 'C:\\node\\node.exe';
+  const prefixArgs = ['C:\\bin\\claude.js'];
+  const resolve = t.mock.fn(() => ({file, prefixArgs}));
+  const exec = t.mock.fn((file, args, options, callback) => {
+    callback(Object.assign(new Error('failed'), {code: 2}), '', 'error');
+    return {};
+  });
+  for (const command of ['claude', '\\foo']) {
+    assert.deepEqual(await runCommand(command, ['--version'], {
+      env, timeout: 500, platform: 'win32', resolve, exec,
+    }), {code: 2, stdout: '', stderr: 'error'});
+    assert.equal(resolve.mock.calls.at(-1).arguments[0], command);
+    assert.equal(resolve.mock.calls.at(-1).arguments[1].env, env);
+    assert.equal(resolve.mock.calls.at(-1).arguments[1].platform, 'win32');
+    assert.deepEqual(exec.mock.calls.at(-1).arguments.slice(0, 3), [
+      file, [...prefixArgs, '--version'], {env, timeout: 500},
+    ]);
+  }
+});
+
+test('runCommand rejects Windows resolution failures before exec', async () => {
+  for (const [reasonCode, code] of [['cli_not_found', 'ENOENT'], ['cli_unsupported_launcher', undefined]]) {
+    await assert.rejects(runCommand('claude', ['--version'], {
+      env: {}, platform: 'win32', resolve: () => ({reason: reasonCode}),
+      exec: () => assert.fail('Resolution failure must prevent execution'),
+    }), error => {
+      assert.equal(error.reasonCode, reasonCode);
+      assert.equal(error.code, code);
+      return true;
+    });
+  }
+});
+
+test('runCommand checks the final quoted Windows command line before exec', async () => {
+  const file = 'C:\\node.exe';
+  const prefixArgs = ['C:\\bin with spaces\\cli.js'];
+  const arg = 'x'.repeat(32000 - file.length - prefixArgs[0].length - 3);
+  await assert.rejects(runCommand('claude', [arg], {
+    env: {}, platform: 'win32', resolve: () => ({file, prefixArgs}),
+    exec: () => assert.fail('An overlong command line must prevent execution'),
+  }), {reasonCode: 'command_line_too_long'});
+});
+
+test('runCommand preserves the POSIX exec arguments and options', async t => {
+  const env = {PATH: '/bin'};
+  const args = ['--version'];
+  const exec = t.mock.fn((file, args, options, callback) => {
+    callback(null, 'output', '');
+    return {};
+  });
+  assert.deepEqual(await runCommand('claude', args, {
+    env, platform: 'darwin', exec,
+    resolve: () => assert.fail('POSIX must bypass Windows resolution'),
+  }), {code: 0, stdout: 'output', stderr: ''});
+  assert.equal(exec.mock.callCount(), 1);
+  assert.equal(exec.mock.calls[0].arguments[1], args);
+  assert.deepEqual(exec.mock.calls[0].arguments.slice(0, 3), ['claude', args, {env, timeout: 10000}]);
+});
 
 function tempDir(t, prefix = 'arc-mcp-mgmt-') {
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
