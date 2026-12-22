@@ -7,6 +7,7 @@ import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, bridgeGateReaso
 import {displayRoutingRole} from './role-routing-config.mjs';
 import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, readHeartbeat, requestCancel, clearCancel, TERMINAL_STATES, validateLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord, worktreeWriters, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, readRepositoryRecord, sameRepositoryLease} from './role-dispatch-store.mjs';
 import {pathsOverlap} from './role-observe.mjs';
+import {platformSandboxHold} from './role-bridge-args.mjs';
 import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields, isFinalTesterLease, finalTesterResumeHolds} from './role-routing.mjs';
 import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices} from './role-supervisor.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
@@ -33,7 +34,7 @@ const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const hostOf=(context:RoutingContext)=>runtimeRegistryOf(context).isPlatformId(context?.hostPlatform)?context.hostPlatform:null;
 const environmentOf=(context:RoutingContext,host:string)=>runtimeRegistryOf(context).getPlatform(host)?.executionEnvironments.includes(context?.executionEnvironment!)?context.executionEnvironment:null;
 const validContext=(context:RoutingContext):context is RoutingContext&{cwd:string;workflowId:string;hostPlatform:string;executionEnvironment:string}=>{const host=hostOf(context);return Boolean(host&&environmentOf(context,host)&&typeof context.workflowId==='string'&&context.workflowId&&typeof context.cwd==='string');};
-const blank=(context:RoutingContext,dispatchId:unknown,decision:string,code:string)=>({decision,routeStatus:'held',supportStatus:'unverified',dispatchId:typeof dispatchId==='string'&&ID.test(dispatchId)?dispatchId:null,route:null,profileName:null,executionEnvironment:context?.executionEnvironment??null,hostPlatform:context?.hostPlatform??null,role:null,requested:null,authentication:null,cliVersion:null,claims:null,reasons:[reason(code)]});
+const blank=(context:RoutingContext,dispatchId:unknown,decision:string,code:string,releaseCondition?:string)=>({decision,routeStatus:'held',supportStatus:'unverified',dispatchId:typeof dispatchId==='string'&&ID.test(dispatchId)?dispatchId:null,route:null,profileName:null,executionEnvironment:context?.executionEnvironment??null,hostPlatform:context?.hostPlatform??null,role:null,requested:null,authentication:null,cliVersion:null,claims:null,reasons:[releaseCondition===undefined?reason(code):{code,releaseCondition}]});
 export function leaseTargetPlatform(lease:Lease,registry:PlatformRegistry=DEFAULT_PLATFORM_REGISTRY){
  if(lease.version>=2)return lease.targetPlatform;
  if(!v1Platforms.includes(lease.hostPlatform))throw Error('Invalid composite profile: unknown platform');
@@ -115,7 +116,7 @@ async function bridgeUiBrief({lease, context, hostHome, brief, directory, mode, 
 }
 
 /** Starts the detached supervisor for a reserved bridge lease; the supervisor, not this function, spawns the child. */
-export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,observeToolContext}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext}){
+export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,observeToolContext,hostOs=process.platform}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.')||typeof brief!=='string'){return blank(context,dispatchId,'deny','invalid_request');}
  const bytes=Buffer.byteLength(brief,'utf8');
  if(bytes<1||bytes>policy.briefMaxBytes)return blank(context,dispatchId,'deny','invalid_request');
@@ -133,6 +134,8 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    validateLease(lease,{runtimePlatforms,config});
    const capabilities=capabilityReasons({hostPlatform:lease.hostPlatform,targetPlatform:platform,route:lease.route,runtimePlatforms});
    if(capabilities.length){result=blank(context,dispatchId,'hold',capabilities[0]);return;}
+   const sandboxHold=platformSandboxHold({platform,role:lease.role,hostOs});
+   if(sandboxHold){result=blank(context,dispatchId,'hold',sandboxHold.reasonCode,sandboxHold.message);return;}
    let target:BridgeTarget;try{target=await resolveWorktree(context.cwd) as BridgeTarget;}catch{result=blank(context,dispatchId,'hold','activation_unverified');return;}
    if(isFinalTesterLease(lease)){
     const leases=await listLeases(anchorHome,{runtimePlatforms});
@@ -150,7 +153,7 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    const directory=artifactDirectory(target,lease.workflowId,dispatchId),resultPath=path.join(directory,'result.md');
    const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'first',policy});
    if(composed.rejection){result=composed.rejection;return;}
-   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
+   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext,hostOs});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(directory,0o700);
    await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
    if(Object.hasOwn(HOST_SANDBOX_GATES,lease.hostPlatform)){
@@ -322,7 +325,7 @@ export async function recordRoleObservation({context,dispatchId,waitMs,event,nat
 }
 
 /** Continues a completed or failed bridge dispatch in its recorded session. The input carries no session id; only the lease value is used. */
-export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,supervisorImplementations=SUPERVISOR_IMPLEMENTATIONS,observeToolContext}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext}){
+export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,supervisorImplementations=SUPERVISOR_IMPLEMENTATIONS,observeToolContext,hostOs=process.platform}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.')||typeof brief!=='string'){return blank(context,dispatchId,'deny','invalid_request');}
  const bytes=Buffer.byteLength(brief,'utf8');
  if(bytes<1||Buffer.byteLength(RESUME_PREAMBLE+brief,'utf8')>policy.briefMaxBytes)return blank(context,dispatchId,'deny','invalid_request');
@@ -346,6 +349,8 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
     result=blank(context,dispatchId,'hold',active!==null&&active!==lease.revision?'revision_changed':'activation_unverified');return;
    }
    const requested=config.roles[lease.role],platform=requested.platform,codes=new Set<string>();
+   const sandboxHold=platformSandboxHold({platform,role:lease.role,hostOs});
+   if(sandboxHold){result=blank(context,dispatchId,'hold',sandboxHold.reasonCode,sandboxHold.message);return;}
    const {authentication}=await authenticate(platform,context,policy);
    if(authentication.status!=='Available'&&!(runtimePlatforms.getPlatform(platform)!.auth.kind==='none'&&authentication.authStatus==='unknown'&&authentication.reason==='auth_unverified'))codes.add(authentication.status??'Incomplete');
    for(const code of environmentReasons(context.executionEnvironment,policy))codes.add(code);
@@ -385,7 +390,7 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    const segment=lease.segment+1,directory=segmentDirectory(target,lease.workflowId,dispatchId,segment),resultPath=path.join(directory,'result.md');
    const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief:RESUME_PREAMBLE+brief,directory,mode:'resume',policy});
    if(composed.rejection){result=composed.rejection;return;}
-   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
+   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext,hostOs});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(path.dirname(directory),0o700);await fsp.chmod(directory,0o700);
    await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
    if(Object.hasOwn(HOST_SANDBOX_GATES,lease.hostPlatform)){

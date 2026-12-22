@@ -15,7 +15,7 @@ import {CODEX_PROFILE_SANDBOX_TYPE, DEFAULT_POLICY, DESCENDANT_LIMIT, DESCENDANT
 import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES, listLeases, readWorktreeRecord, worktreeWriters} from './role-dispatch-store.mjs';
 import {withRoutingLock, readActivation, resolveRuntimeHomes} from './role-routing.mjs';
 import {resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
-import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, codexConfigHasArcMcpServer} from './role-bridge-args.mjs';
+import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, codexConfigHasArcMcpServer, platformSandboxHold} from './role-bridge-args.mjs';
 import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, evaluateClaudeInit, evaluateCodexContext, readClaudeTranscriptEffort, readCodexTurnContext, classifyFailure, snapshotWorktree, snapshotControlFiles, observeHeadAdvance, detectViolations, toleratedRecord, allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {getPlatform, routingProfileFile} from './platform-registry.mjs';
 import {buildToolContext, collectEvidence, createScratch, hasRetainedCleanup, prepareToolchainScratch, removeScratch, toolAccessPreflight, toolAccessReasons, TOOL_ACCESS_ADAPTERS} from './tool-access.mjs';
@@ -47,7 +47,7 @@ type Exit={code:number|null;signal:NodeJS.Signals|null;spawnError?:boolean;unobs
 type ScratchIo={create:typeof createScratch;collect:typeof collectEvidence;remove:typeof removeScratch;prepare:typeof prepareToolchainScratch};
 type HostServiceIo=NonNullable<Parameters<typeof startHostService>[0]['io']>&{start?:typeof startHostService};
 type HostServiceRecord={id:string;started:boolean;endpoint:object|null;client?:object;stop?:()=>Promise<string>;cleanup?:string};
-type SupervisorOptions={codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv;policy?:RoutingPolicy;heartbeatMs?:number;graceMs?:number;descendantSampleMs?:number;descendantLimit?:number;sampleProcesses?:()=>Promise<ProcessEntry[]|null>;stopSignal?:AbortSignal;eventsMaxBytes?:number;codexWaitMs?:number;lockRetryMs?:number;lockDeadlineMs?:number;scratchIo?:Partial<ScratchIo>;hostServiceIo?:HostServiceIo;runtimePlatforms?:PlatformRegistry;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;killProcess?:typeof process.kill;signalGroup?:typeof process.kill;afterSpawn?:(child:SupervisorChild)=>unknown;timeoutMs?:number};
+type SupervisorOptions={codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv;policy?:RoutingPolicy;heartbeatMs?:number;graceMs?:number;descendantSampleMs?:number;descendantLimit?:number;sampleProcesses?:()=>Promise<ProcessEntry[]|null>;stopSignal?:AbortSignal;eventsMaxBytes?:number;codexWaitMs?:number;lockRetryMs?:number;lockDeadlineMs?:number;scratchIo?:Partial<ScratchIo>;hostServiceIo?:HostServiceIo;runtimePlatforms?:PlatformRegistry;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;killProcess?:typeof process.kill;signalGroup?:typeof process.kill;afterSpawn?:(child:SupervisorChild)=>unknown;timeoutMs?:number;hostOs?:NodeJS.Platform};
 type ObserveOptions={state:Dict;invocation:Dict;homes:RuntimeHomes;requested:Dict;terminalClaim:Dict;lease:Lease;readContext:()=>ReturnType<typeof readCodexTurnContext>;policy:RoutingPolicy};
 type SupervisorImplementation={resume?:string;normalize:(raw:Dict)=>Dict|null|undefined;observe:(options:ObserveOptions)=>Promise<Dict>;resultPath:(state:Dict,resultFile:string)=>Promise<string|null>;session:(state:Dict)=>string|null|undefined};
 
@@ -471,7 +471,7 @@ export const geminiPolicyFile = (homes:RuntimeHomes, role:string) => path.join(h
 export const grokPromptFile = (resultPath:string) => path.join(path.dirname(resultPath), 'prompt.md');
 
 /** Builds the child CLI arguments from the hash-verified target profile. Errors carry reasonCode. */
-export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void}) {
+export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext, hostOs = process.platform}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;hostOs?:NodeJS.Platform}) {
   const fail = (reasonCode:string, message:string) => Object.assign(Error(message), {reasonCode});
   const requested = config.roles[lease.role], platform = lease.version >= 2 ? lease.targetPlatform : requested.platform;
   if (platform !== requested.platform) throw fail('activation_unverified', 'Lease target differs from the active role target');
@@ -483,6 +483,8 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   if ((platform === 'gemini' || platform === 'grok') && lease.segment > 0 && !['on', 'verified'].includes(implementation?.resume!)) throw fail('resume_unverified', platform === 'grok' ? 'Grok resume is not verified' : 'Gemini resume is not verified');
   if (!implementation) throw fail('permission_scope_unverified', 'Invalid composite profile: unknown platform');
   const permissions = ROLE_BRIDGE_PERMISSIONS[platform][lease.role];
+  const sandboxHold = platformSandboxHold({platform, role: lease.role, hostOs});
+  if (sandboxHold) throw fail(sandboxHold.reasonCode, sandboxHold.message);
   if (Array.isArray(lease.allowedPaths) && allowedPathsCoverControl(lease.allowedPaths)) throw fail('permission_scope_unverified', 'allowedPaths cover a control file');
   if (platform === 'claude' && permissions.sandbox) {
     const scopeReason = await claudeProjectSettingsWidenScope(worktree);
@@ -563,7 +565,7 @@ async function resultUiEvidence(resultPath: string): Promise<ReturnType<typeof p
 }
 
 export async function runSupervisor(options:SupervisorOptions) {
-  const {codexHome, dispatchId, cwd, userHome, env = process.env, policy = DEFAULT_POLICY} = options;
+  const {codexHome, dispatchId, cwd, userHome, env = process.env, policy = DEFAULT_POLICY, hostOs = process.platform} = options;
   const heartbeatMs = options.heartbeatMs ?? policy.heartbeatMs, graceMs = options.graceMs ?? policy.cancelGraceMs;
   const descendantSampleMs = options.descendantSampleMs ?? policy.descendantSampleMs ?? DESCENDANT_SAMPLE_MS;
   const descendantLimit = Math.min(options.descendantLimit ?? policy.descendantLimit ?? DESCENDANT_LIMIT, DESCENDANT_LIMIT);
@@ -608,8 +610,11 @@ export async function runSupervisor(options:SupervisorOptions) {
   const timers = new Set<NodeJS.Timeout>();
   let hbBusy = false;
   const beat = async () => { if (hbBusy) return; hbBusy = true; try { await writeHeartbeat(codexHome, dispatchId, {at: Date.now(), pid: process.pid}); } catch { /* heartbeat loss is detected by observe */ } finally { hbBusy = false; } };
-  await beat();
-  timers.add(setInterval(beat, heartbeatMs));
+  const startHeartbeat = async () => {
+    await beat();
+    timers.add(setInterval(beat, heartbeatMs));
+  };
+  if (hostOs !== 'win32') await startHeartbeat();
 
   let createdScratch:ToolContext|undefined, scratchIdentity:Awaited<ReturnType<typeof createScratch>>|undefined, createdHostDir:string|undefined, hostDirIdentity:Identity|undefined, toolAccessResult:Promise<Dict>|undefined;
   let hostServiceRecoveryWarning = false;
@@ -658,12 +663,13 @@ export async function runSupervisor(options:SupervisorOptions) {
     await fsp.writeFile(file, JSON.stringify({version: 1, dispatchId, role: lease.role, startedAt, endedAt: new Date().toISOString(), ...body, ...toolAccessRecord, ...uiSkills}, null, 2) + '\n', {mode: 0o600});
     await fsp.chmod(file, 0o600);
   };
-  const commit = async (state:string, codes:string[], claims:Dict|null|undefined, extra:{sessionId?:string;resultPath?:string|null;uiEvidence?:unknown;uiProblems?:UiProblem[]} = {}) => {
+  const commit = async (state:string, codes:string[], claims:Dict|null|undefined, extra:{sessionId?:string;resultPath?:string|null;uiEvidence?:unknown;uiProblems?:UiProblem[];sandboxHoldMessage?:string} = {}) => {
     await locked(async () => {
       const current = await readLease(codexHome, dispatchId, {runtimePlatforms});
       if (!current || TERMINAL_STATES.includes(current.state)) return;
       const reasons = [...new Set(codes)].map(code => {
         const base = reason(code);
+        if (code === 'platform_sandbox_unmeasured' && extra.sandboxHoldMessage) return {...base, releaseCondition: extra.sandboxHoldMessage};
         if (code !== 'ui_evidence_required' || !extra.uiProblems?.length) return base;
         const details = extra.uiProblems.slice(0, 8).map(({field, problem}) => `${field} ${problem}`).join('; ');
         return {...base, releaseCondition: `${base.releaseCondition} Problems: ${details}`};
@@ -684,15 +690,17 @@ export async function runSupervisor(options:SupervisorOptions) {
     if (grokSandboxProfile?.removed === null) Object.assign(grokSandboxProfile, {removed: false, reason: 'child_unobserved'});
     return grokProfileRecord();
   };
-  const earlyFailure = async (code:string, spawned:number|null = null, extra:Dict = {}) => {
+  const earlyFailure = async (code:string, spawned:number|null = null, extra:Dict = {}, sandboxHoldMessage?:string) => {
     const claims = {...(lease.claims ?? {}), terminal: {level: 'runtime-observed', source: 'supervisor'}};
     const codes = [code];
     if (profileViolation) {
       codes.push('permission_violation_observed');
       claims.permissions = {...claims.permissions, level: 'unverified', details: 'permission violation observed'};
     }
-    await writeRecord({state: 'failed', reasons: codes, spawned: spawned !== null, ...(spawned !== null ? {childPid: spawned} : {}), ...extra}).catch(() => {});
-    await commit('failed', codes, claims);
+    if (code !== 'platform_sandbox_unmeasured') {
+      await writeRecord({state: 'failed', reasons: codes, spawned: spawned !== null, ...(spawned !== null ? {childPid: spawned} : {}), ...extra}).catch(() => {});
+    }
+    await commit('failed', codes, claims, {sandboxHoldMessage});
   };
   const failWithProfileCleanup = (code:string, spawned:number|null = null, extra:Dict = {}) => {
     cleanGrokProfile();
@@ -762,7 +770,14 @@ export async function runSupervisor(options:SupervisorOptions) {
     const implementation = (options.supervisorImplementations ?? SUPERVISOR_IMPLEMENTATIONS).get(platform);
     if (!implementation) throw Error('Invalid composite profile: unknown platform');
     let invocation;
-    try { invocation = await buildBridgeInvocation({lease, config, homes, worktree: target.realpath, resultPath: resultFile, userHome, env, target, runtimePlatforms, policy, supervisorImplementations: options.supervisorImplementations, observeToolContext: options.observeToolContext}); } catch (error) { return await earlyFailure((error as {reasonCode?:string}).reasonCode ?? 'activation_unverified'); }
+    try {
+      invocation = await buildBridgeInvocation({lease, config, homes, worktree: target.realpath, resultPath: resultFile, userHome, env, target, runtimePlatforms, policy, supervisorImplementations: options.supervisorImplementations, observeToolContext: options.observeToolContext, hostOs});
+    } catch (error) {
+      const failure = error as {reasonCode?:string;message?:string};
+      const code = failure.reasonCode ?? 'activation_unverified';
+      return await earlyFailure(code, null, {}, code === 'platform_sandbox_unmeasured' ? failure.message : undefined);
+    }
+    if (hostOs === 'win32') await startHeartbeat();
     if (invocation.argsDigest !== lease.argsDigest) return await earlyFailure('activation_unverified');
     const brief = await fsp.readFile(path.join(artifactDir, 'brief.md'), 'utf8');
     const cli = resolveLocalCli(platform, context) as LocalCliContext&{reason?:string};

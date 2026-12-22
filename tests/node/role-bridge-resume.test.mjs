@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
-import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
+import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture, fixturePidFile} from './role-fixtures.mjs';
+import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {createLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
@@ -836,6 +837,59 @@ test('AC11 resume counts native leases', async t => {
   assert.deepEqual(codes(result), ['capacity_exhausted']);
   assert.deepEqual(result.blockingDispatches, {total: 2, items});
   assert.equal((await readLease(f.claudeHome, prior.dispatchId)).state, 'completed');
+});
+
+test('Windows sandbox hold on a prior segment skips CLI authentication and stale cancellation', async t => {
+  const f = await setup(t, {roles: {arc_implementer: 'codex'}});
+  const prepared = await prepareRoleDispatch({
+    context: f.context(), assignment: {role: 'arc_implementer', requestId: nextId(), taskId: nextId(),
+      uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}},
+    expectedRevision: f.revision, policy: policyWith(),
+  });
+  assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
+  const {dispatchId} = prepared;
+  const reserved = await readLease(f.claudeHome, dispatchId);
+  const previous = await writeLease(f.claudeHome, {...reserved, state: 'completed', segment: 2, sessionId: THREAD(12)});
+  const staleId = 'stale-windows-resume';
+  const stale = await createLease(f.claudeHome, {...reserved, dispatchId: staleId, requestId: staleId,
+    workflowId: 'other-workflow', updatedAt: '2020-01-01T00:00:00.000Z'});
+  const directory = dirOf(f, dispatchId);
+  const priorResult = path.join(directory, 'segments/2/result.md');
+  await fs.mkdir(path.dirname(priorResult), {recursive: true});
+  await fs.writeFile(priorResult, 'prior segment\n');
+  const grokSlot = path.join(f.cwd, '.grok/sandbox.toml');
+  await fs.mkdir(path.dirname(grokSlot));
+  await fs.writeFile(grokSlot, '# pre-existing profile\n');
+  const snapshot = async () => ({
+    worktree: await snapshotWorktree(f.cwd),
+    grok: await fs.readFile(grokSlot, 'utf8'),
+    entries: (await fs.readdir(directory, {recursive: true})).sort(),
+    result: await fs.readFile(priorResult, 'utf8'),
+    cli: await fs.readFile(fixturePidFile(f.base), 'utf8'),
+  });
+  const before = await snapshot();
+  let starts = 0;
+  const launch = hostOs => resume(f, dispatchId, 'continue', {
+    hostOs, startSupervisor: async () => { starts++; return startInProcess()(); },
+  });
+  const held = await launch('win32');
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(held.reasons, [{
+    code: 'platform_sandbox_unmeasured',
+    releaseCondition: "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.",
+  }]);
+  assert.equal(held.autoCancelled, undefined);
+  assert.equal(starts, 0);
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await readLease(f.claudeHome, dispatchId), previous);
+  assert.deepEqual(await readLease(f.claudeHome, staleId), stale);
+
+  const resumed = await launch('darwin');
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.equal(starts, 1);
+  assert.equal((await readLease(f.claudeHome, dispatchId)).segment, 3);
+  assert.equal((await readLease(f.claudeHome, staleId)).state, 'cancelled');
+  assert.notEqual(await fs.readFile(fixturePidFile(f.base), 'utf8'), before.cli);
 });
 
 test('AC16 resume auto-cancels stale reservations', async t => {

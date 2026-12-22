@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import {GROK_CONTRACT} from './grok-stream.mjs';
 import {GEMINI_CONTRACT} from './gemini-stream.mjs';
+import {getPlatform} from './platform-registry.mjs';
 import {CODEX_PROFILE_ARGS_FORM, CODEX_PROFILE_GIT_ENTRIES, DEFAULT_POLICY, effectiveClaudeSandboxSettings} from './role-dispatch-policy.mjs';
 import {TOOL_PATHS, TOOL_UNIX_SOCKETS} from './tool-access.mjs';
 import type {ToolContext, ToolGrants} from './tool-access.mjs';
@@ -42,6 +43,18 @@ export const ROLE_BRIDGE_PERMISSIONS = deepFreeze({
     arc_implementer: {sandboxMode: 'workspace-write', search: false}, arc_tester: {sandboxMode: 'workspace-write', search: false}, arc_reviewer: {sandboxMode: 'read-only', search: false}
   }
 } as Record<string,Record<string,Dict>>);
+
+export function platformSandboxHold({platform, role, hostOs}:{platform:string;role:string;hostOs:NodeJS.Platform}):null|{reasonCode:'platform_sandbox_unmeasured';message:string} {
+  if (hostOs !== 'win32') return null;
+  const permissions = ROLE_BRIDGE_PERMISSIONS[platform]?.[role];
+  if (permissions?.sandbox === true || typeof permissions?.sandbox === 'string' || typeof permissions?.sandboxMode === 'string') {
+    return {
+      reasonCode: 'platform_sandbox_unmeasured',
+      message: `Delegating this role to ${getPlatform(platform)!.label} on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.`,
+    };
+  }
+  return null;
+}
 
 const BRIDGE_IMPLEMENTATIONS = new Map<string,BridgeImplementation>([
   ['claude', {parse: parseClaude, buildArgs: buildClaudeArgs}],

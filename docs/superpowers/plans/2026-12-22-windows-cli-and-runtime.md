@@ -26,6 +26,7 @@
 - T7에 P1이 미룬 runtime 모듈의 Windows 테스트를 넣었습니다.
 - 사유 코드 등록처(`role-dispatch-policy.mts` `RELEASE_CONDITIONS`)를 T4 범위에 넣었습니다.
 - shim 거부 조건의 오류를 고쳤습니다. 공식 shim에 있는 `node.exe` 분기를 거부하도록 적혀 있었습니다.
+- **T4 개정 (구현 착수 후):** Implementer가 resume 경로에서 D14 판정 전에 로그인 확인용 CLI가 실행되는 것을 찾았습니다. spec §15는 보류할 때 외부 실행을 하지 않도록 요구하므로, resume에서 인증 확인 전에도 같은 판정을 하도록 T4를 고쳤습니다. 최초 실행 경로가 판정 전에 UI 자료를 쓸 수 있는 점도 같은 방법으로 고쳤습니다. spec은 바뀌지 않습니다.
 - 여러 task가 `lib/runtime/`을 다시 빌드하므로, 같은 batch라도 Implementer는 한 번에 하나씩 실행합니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/windows-install-support`. 착수 기준은 P2 문서 커밋이고, 그 부모는 P1의 마지막 커밋 `934577dc`입니다. 아래 줄 번호는 `83fec0de` 기준이라 조금 다를 수 있습니다. 각 task가 같은 코드를 grep으로 다시 찾습니다.
@@ -319,7 +320,7 @@ test('POSIX resolution is unchanged and prefixArgs is empty', ...);  // 기존 :
 **Files:**
 - Modify: `src/runtime/role-bridge-args.mts`(판정 함수)
 - Modify: `src/runtime/role-supervisor.mts`(`buildBridgeInvocation` :474-485의 `hostOs`, supervisor 진입부 :765의 전달)
-- Modify: `src/runtime/role-bridge.mts`(:153, :388의 전달)
+- Modify: `src/runtime/role-bridge.mts`(:153, :388의 전달, 최초 실행의 UI 자료 작성 전과 resume의 인증 확인 전 판정)
 - Modify: `src/runtime/role-dispatch-policy.mts`(`RELEASE_CONDITIONS`에 이 plan의 사유 코드 7개와 해제 조건)
 - Test: `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`(최초 :153과 supervisor :765), `tests/node/role-bridge-resume.test.mjs`(:388), `tests/node/role-dispatch-policy.test.mjs`
 - Regenerate(in-task): `lib/runtime/role-bridge-args.mjs`, `lib/runtime/role-supervisor.mjs`, `lib/runtime/role-bridge.mjs`
@@ -357,13 +358,15 @@ test('platformSandboxHold matches spec §15 table on win32 and never holds elsew
 ```
   - **세 경로 테스트** (`role-bridge-run`의 최초·supervisor 경로, `role-bridge-resume`): `hostOs:'win32'`를 주입하고 Codex implementer lease로 실행합니다. 확인할 것은 다음과 같습니다.
     - 사유가 `platform_sandbox_unmeasured`입니다.
-    - CLI spawn stub이 0회 호출됩니다.
-    - worktree와 Grok profile 슬롯의 스냅숏이 실행 전후 같습니다.
+    - CLI spawn stub이 0회 호출됩니다. resume 경로에서는 로그인 확인용 CLI 실행도 0회여야 합니다.
+    - worktree, Grok profile 슬롯, dispatch 폴더의 스냅숏이 실행 전후 같습니다. 최초 실행 경로는 UI surface가 있는 lease로도 확인합니다.
     - 같은 fixture를 `hostOs:'darwin'`으로 실행하면 기존 결과가 나옵니다.
   - resume 경우는 업그레이드 전 lease(`segment > 0`)로 실행합니다(Review Focus 4).
 - [ ] **Step 2: 실패 확인.** `node scripts/build.mjs && node --test tests/node/role-bridge-args.test.mjs tests/node/role-bridge-run.test.mjs tests/node/role-bridge-resume.test.mjs`, 기대 결과: FAIL
 - [ ] **Step 3: 구현.**
   - 판정은 `permissions` 계산 바로 뒤(:485 다음)에 둡니다. `claudeProjectSettingsWidenScope`, Grok 슬롯 검사, profile 읽기보다 앞입니다.
+  - resume 경로(`resumeRoleDispatch`)는 `authenticate`를 부르기 전에 `platformSandboxHold`를 한 번 더 호출합니다. 위치는 `config`에서 `platform`을 구한 직후입니다. 로그인 확인(`probeCodexAuthStatus`)이 CLI를 실행하므로, 공통 판정만으로는 보류되기 전에 CLI가 실행됩니다. 보류되면 `platform_sandbox_unmeasured` 하나만 반환하고, 인증 확인과 오래된 lease 자동 취소를 하지 않습니다. 공통 지점의 판정은 그대로 둡니다.
+  - 최초 실행 경로(`runBridgeDispatch`)도 `bridgeUiBrief`보다 앞에서 같은 판정을 합니다. 위치는 `capabilityReasons` 확인 직후입니다. `bridgeUiBrief`는 UI 자료를 dispatch 폴더에 쓸 수 있으므로, 공통 판정만으로는 보류되기 전에 파일이 생깁니다.
   - 세 호출 지점은 `hostOs`를 전달합니다. `runBridgeDispatch`와 `resumeRoleDispatch`는 인자 객체에서, supervisor는 `options.hostOs`에서 받고 기본값은 `process.platform`입니다.
   - `RELEASE_CONDITIONS`에 사유 코드 7개를 추가합니다. `platform_sandbox_unmeasured`의 해제 조건은 native 플랫폼으로 라우팅하거나 Standalone을 쓰라는 안내입니다.
 - [ ] **Step 4: 통과 확인.** 위 명령에 `tests/node/dispatch-lease-v2.test.mjs tests/node/gemini-platform.test.mjs tests/node/grok-bridge.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/gemini-bridge.test.mjs tests/node/role-dispatch-policy.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/composite-instructions.test.mjs`를 더해 실행합니다. 기대 결과: PASS.

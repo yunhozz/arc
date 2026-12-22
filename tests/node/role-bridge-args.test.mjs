@@ -19,6 +19,20 @@ const CLAUDE_TOOLS = {
   arc_scouter: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], arc_architect: ['Read', 'Grep', 'Glob'], arc_planner: ['Read', 'Grep', 'Glob'],
   arc_implementer: ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'], arc_tester: ['Read', 'Grep', 'Glob', 'Bash'], arc_reviewer: ['Read', 'Grep', 'Glob']
 };
+test('platformSandboxHold follows the Windows role matrix and uses the platform label', () => {
+  const writers = ['arc_implementer', 'arc_tester'];
+  const held = {codex: ROUTING_ROLES, grok: ROUTING_ROLES, claude: writers, gemini: writers};
+  assert.equal(typeof codexArgs.platformSandboxHold, 'function');
+  for (const [platform, roles] of Object.entries(held)) {
+    for (const role of ROUTING_ROLES) {
+      assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs: 'win32'})?.reasonCode ?? null,
+        roles.includes(role) ? 'platform_sandbox_unmeasured' : null);
+      for (const hostOs of ['darwin', 'linux']) assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs}), null);
+    }
+  }
+  assert.equal(codexArgs.platformSandboxHold({platform: 'codex', role: 'arc_planner', hostOs: 'win32'}).message,
+    "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.");
+});
 const SANDBOX = {sandbox: {enabled: true, failIfUnavailable: true}};
 const passPolicy = (extra = {}) => ({...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, G1: 'pass', ...extra}, claudeSandboxSettings: SANDBOX});
 const claudeProfile = role => ({name: profileName('claude', role), description: 'd', model: 'haiku', effort: 'low', tools: CLAUDE_TOOLS[role], instructions: 'Be careful.\nLine two.'});

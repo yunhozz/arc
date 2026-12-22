@@ -6,7 +6,8 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import childProcess, {spawn, spawnSync} from 'node:child_process';
-import {createRoutingFixture, FAKE_CODEX_APP_SERVER} from './role-fixtures.mjs';
+import {createRoutingFixture, FAKE_CODEX_APP_SERVER, fixturePidFile} from './role-fixtures.mjs';
+import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {createLease, readWorktreeRecord, writeWorktreeRecord, staleReservedLease, cleanupEligibleLease} from '../../lib/runtime/role-dispatch-store.mjs';
@@ -2276,6 +2277,64 @@ async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evid
     supervise: (options = {}) => runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd,
       userHome: f.userHome, env: f.env, heartbeatMs: 50, graceMs: 100, ...options}),
   };
+}
+
+async function platformHoldSnapshot({f, directory}) {
+  return {
+    worktree: await snapshotWorktree(f.cwd),
+    grok: await fs.readFile(path.join(f.cwd, '.grok/sandbox.toml'), 'utf8'),
+    files: Object.fromEntries(await Promise.all((await fs.readdir(directory, {recursive: true, withFileTypes: true}))
+      .map(async entry => {
+        const file = path.join(entry.parentPath, entry.name);
+        return [file, entry.isDirectory() ? null : await fs.readFile(file, 'utf8')];
+      }))),
+    cli: await fs.readFile(fixturePidFile(f.base), 'utf8'),
+  };
+}
+
+for (const entry of ['initial run', 'supervisor']) {
+  test(`Windows sandbox hold in ${entry} leaves UI artifacts and CLI untouched`, async t => {
+    const b = await uiBridge(t);
+    const {f, dispatchId, directory} = b;
+    const reserved = await b.lease();
+    const staleId = 'stale-windows-sandbox';
+    const stale = await createLease(f.claudeHome, {...reserved, dispatchId: staleId, requestId: staleId,
+      workflowId: 'other-workflow', updatedAt: '2020-01-01T00:00:00.000Z'});
+    await fs.mkdir(path.join(f.cwd, '.grok'));
+    await fs.writeFile(path.join(f.cwd, '.grok/sandbox.toml'), '# pre-existing profile\n');
+    await fs.mkdir(directory, {recursive: true});
+    let starts = 0;
+    const startSupervisor = async () => { starts++; return b.startSupervisor(); };
+    const launch = hostOs => run(f, dispatchId, 'original brief', {hostOs, startSupervisor});
+    if (entry === 'supervisor') assert.equal((await launch('darwin')).decision, 'allow');
+    const before = await platformHoldSnapshot(b);
+    const heartbeat = await readHeartbeat(f.claudeHome, dispatchId);
+    const reasons = [{
+      code: 'platform_sandbox_unmeasured',
+      releaseCondition: "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.",
+    }];
+    if (entry === 'initial run') {
+      const held = await launch('win32');
+      assert.equal(held.decision, 'hold');
+      assert.deepEqual(held.reasons, reasons);
+      assert.equal(starts, 0);
+      assert.deepEqual(await b.lease(), reserved);
+    } else {
+      await b.supervise({hostOs: 'win32'});
+      const held = await b.lease();
+      assert.equal(held.state, 'failed');
+      assert.deepEqual(held.reasons, reasons);
+    }
+    assert.deepEqual(await platformHoldSnapshot(b), before);
+    assert.deepEqual(await readHeartbeat(f.claudeHome, dispatchId), heartbeat);
+    assert.deepEqual(await readLease(f.claudeHome, staleId), stale);
+    if (entry === 'initial run') {
+      assert.equal((await launch('darwin')).decision, 'allow');
+      await b.supervise({hostOs: 'darwin'});
+      assert.equal((await b.lease()).state, 'completed');
+      assert.equal(starts, 1);
+    }
+  });
 }
 
 test('a UI run appends the shared text and full documents', async t => {
