@@ -16,6 +16,54 @@ function fixture(t) {
   return { root, filename: path.join(root, 'file'), options: { native } };
 }
 
+test('runtime: win32 directory open delegates to openRoot and transfers fd ownership', t => {
+  const { filename } = fixture(t);
+  fs.writeFileSync(filename, '');
+  const directory = 'C:\\parent\\child';
+  const calls = [];
+  const options = { platform: 'win32', native: {
+    openRoot(name) {
+      calls.push(name);
+      return fs.openSync(filename, 'r');
+    },
+  } };
+  const fd = runtime.openDirectoryNoFollowSync(directory, options);
+  try {
+    assert.deepEqual(calls, [directory]);
+    assert.ok(fs.fstatSync(fd).isFile());
+  } finally {
+    fs.closeSync(fd);
+  }
+});
+
+test('runtime: POSIX directory open rejects a symlink and a regular file', {skip: windows}, t => {
+  const { root, filename } = fixture(t);
+  const link = path.join(root, 'link');
+  fs.symlinkSync(root, link, 'dir');
+  fs.writeFileSync(filename, 'file');
+  assert.throws(() => runtime.openDirectoryNoFollowSync(link),
+    error => ['ELOOP', 'ENOTDIR'].includes(error.code));
+  assert.throws(() => runtime.openDirectoryNoFollowSync(filename), { code: 'ENOTDIR' });
+  const { dev, ino } = fs.statSync(root, { bigint: true });
+  assert.deepEqual(runtime.directoryIdentity(root), { dev, ino });
+});
+
+test('runtime: win32 directory identity closes the fd if fstat fails', t => {
+  const { filename } = fixture(t);
+  fs.writeFileSync(filename, '');
+  let fd;
+  const failure = new Error('fstat failed');
+  const options = { platform: 'win32', native: {
+    openRoot() { return fd = fs.openSync(filename, 'r'); },
+    fstat(openFd) {
+      assert.equal(openFd, fd);
+      throw failure;
+    },
+  } };
+  assert.throws(() => runtime.directoryIdentity('C:\\directory', options), error => error === failure);
+  assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+});
+
 for (const [name, api] of [['lib', library], ['runtime', runtime]]) {
   test(`${name}: refuses a symlink leaf with ELOOP`, t => {
     const { root, filename, options } = fixture(t);

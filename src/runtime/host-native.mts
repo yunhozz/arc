@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { splitHostPath } from './host-path.mjs';
+import { joinHostPath, splitHostPath } from './host-path.mjs';
 
 type HostRuntime = { platform: string; arch: string; node?: string; release?: string; glibc?: string };
 type NativeOptions = { root: string; artifactDirectory: string; runtime?: HostRuntime };
@@ -20,6 +20,11 @@ type C2Native = {
   fstat(fd: number): FdIdentity;
 };
 type C2Options = { native?: C2Native; platform?: string };
+type DirectoryNative = {
+  openRoot(directory: string): number;
+  mkdir(parentFd: number, name: string, mode: number): void;
+};
+type DirectoryOptions = { native?: Pick<DirectoryNative, 'openRoot'>; platform?: string };
 type C3Native = {
   currentUserSid(): string;
   ownerIsCurrentUser(fd: number): boolean;
@@ -113,6 +118,53 @@ export async function openNoFollow(filename: string, flags: number, mode?: numbe
   return fs.promises.open(filename, flags | fs.constants.O_NOFOLLOW, mode);
 }
 
+export function openDirectoryNoFollowSync(directory: string, options?: DirectoryOptions): number {
+  const platform = options?.platform ?? process.platform;
+  if (platform !== 'win32') {
+    return fs.openSync(directory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+  }
+  splitHostPath(directory, platform);
+  const native = options?.native ?? loadRuntimeNative() as DirectoryNative;
+  return native.openRoot(directory);
+}
+
+export async function mkdirPrivate(directory: string, { recursive = false } = {},
+  options?: { native?: DirectoryNative; platform?: string }): Promise<void> {
+  const platform = options?.platform ?? process.platform;
+  if (platform !== 'win32') {
+    await fs.promises.mkdir(directory, { recursive, mode: 0o700 });
+    return;
+  }
+
+  const { root, parts } = splitHostPath(directory, platform);
+  const native = options?.native ?? loadRuntimeNative() as DirectoryNative;
+  const openOptions = { native, platform };
+  if (parts.length === 0) {
+    fs.closeSync(openDirectoryNoFollowSync(root, openOptions));
+    if (!recursive) throw Object.assign(new Error(`Directory already exists: ${directory}`), { code: 'EEXIST' });
+    return;
+  }
+
+  const parent = joinHostPath(root, parts.slice(0, -1), platform);
+  let parentFd: number;
+  try {
+    parentFd = openDirectoryNoFollowSync(parent, openOptions);
+  } catch (error) {
+    if (!recursive || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    await mkdirPrivate(parent, { recursive }, openOptions);
+    parentFd = openDirectoryNoFollowSync(parent, openOptions);
+  }
+  try {
+    native.mkdir(parentFd, parts[parts.length - 1], 0o700);
+    return;
+  } catch (error) {
+    if (!recursive || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  } finally {
+    fs.closeSync(parentFd);
+  }
+  fs.closeSync(openDirectoryNoFollowSync(directory, openOptions));
+}
+
 const readFd = promisify(fs.read);
 const readFileFd = promisify(fs.readFile);
 const writeFileFd = promisify(fs.writeFile);
@@ -198,10 +250,22 @@ export class FdHandle {
   }
 }
 
-export function fstatIdentity(fd: number, options?: C2Options): FdIdentity | fs.BigIntStats {
+export function fstatIdentity(fd: number,
+  options?: { native?: Pick<C2Native, 'fstat'>; platform?: string }): FdIdentity | fs.BigIntStats {
   if ((options?.platform ?? process.platform) !== 'win32') return fs.fstatSync(fd, { bigint: true });
   const native = options?.native ?? loadRuntimeNative() as C2Native;
   return native.fstat(fd);
+}
+
+export function directoryIdentity(directory: string,
+  options?: { native?: Pick<DirectoryNative, 'openRoot'> & Pick<C2Native, 'fstat'>; platform?: string }): { dev: bigint; ino: bigint } {
+  const fd = openDirectoryNoFollowSync(directory, options);
+  try {
+    const { dev, ino } = fstatIdentity(fd, options);
+    return { dev, ino };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function ownerNative(options?: C3Options): C3Native {
@@ -244,7 +308,7 @@ export function copySecurity(srcFd: number, dstFd: number, options?: C3Options):
 
 declare const jobBrand: unique symbol;
 type Job = { readonly [jobBrand]: true };
-type ProcessEntry = { pid: number; ppid: number; startTime: string; ownerSid: string | null };
+type ProcessEntry = { pid: number; ppid: number; startTime: string | null; ownerSid: string | null };
 type C4Native = {
   processTable(): ProcessEntry[];
   jobOpen(name: string): Job;

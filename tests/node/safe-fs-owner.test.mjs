@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { openRoot } from '../../lib/safe-fs/index.mjs';
 import { loadNative, openNoFollowSync } from '../../lib/safe-fs/native.mjs';
+import * as runtime from '../../lib/runtime/host-native.mjs';
 
 const exports = ['currentOwner', 'isOwnedByCurrentUser', 'setPrivate', 'aclDigest', 'copySecurity'];
 const posix = { skip: process.platform === 'win32' };
@@ -313,6 +314,97 @@ test('win32 copySecurity works on a same-owner file without WRITE_OWNER', win32,
 function aceRights(filename) {
   return icacls(filename).match(/:\([^)\r\n]+\)[^\r\n]*/g)?.map(ace => ace.trim());
 }
+
+test('runtime: win32 recursive mkdir creates missing directories relative to their parents', async t => {
+  const { root } = fixture(t);
+  const filename = path.join(root, 'fd');
+  fs.writeFileSync(filename, '');
+  const base = 'C:\\base';
+  const parent = base + '\\parent';
+  const child = parent + '\\child';
+  const existing = new Set([base]);
+  const calls = [];
+  let fd;
+  let opened;
+  const options = { platform: 'win32', native: {
+    openRoot(directory) {
+      calls.push(['open', directory]);
+      if (fd !== undefined) assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+      if (!existing.has(directory)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      opened = directory;
+      return fd = fs.openSync(filename, 'r');
+    },
+    mkdir(parentFd, name, mode) {
+      calls.push(['mkdir', opened, name, mode]);
+      assert.equal(parentFd, fd);
+      fs.fstatSync(parentFd);
+      const directory = path.win32.join(opened, name);
+      if (existing.has(directory)) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+      existing.add(directory);
+    },
+  } };
+  await runtime.mkdirPrivate(child, { recursive: true }, options);
+  assert.deepEqual(calls, [
+    ['open', parent], ['open', base], ['mkdir', base, 'parent', 0o700],
+    ['open', parent], ['mkdir', parent, 'child', 0o700],
+  ]);
+  assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+  await runtime.mkdirPrivate(child, { recursive: true }, options);
+  assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+  await assert.rejects(runtime.mkdirPrivate(child, {}, options), { code: 'EEXIST' });
+  assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+});
+
+test('runtime: win32 mkdir closes the parent fd on failure', async t => {
+  const { root } = fixture(t);
+  const filename = path.join(root, 'fd');
+  fs.writeFileSync(filename, '');
+  let fd;
+  const failure = Object.assign(new Error('denied'), { code: 'EACCES' });
+  const options = { platform: 'win32', native: {
+    openRoot() { return fd = fs.openSync(filename, 'r'); },
+    mkdir() { throw failure; },
+  } };
+  await assert.rejects(runtime.mkdirPrivate('C:\\parent\\child', { recursive: true }, options),
+    error => error === failure);
+  assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+});
+
+test('runtime: POSIX mkdirPrivate uses mode 0700 and preserves existing directories', posix, async t => {
+  const { root } = fixture(t);
+  const parent = path.join(root, 'parent');
+  const directory = path.join(parent, 'child');
+  await runtime.mkdirPrivate(directory, { recursive: true });
+  for (const entry of [parent, directory]) {
+    assert.equal(fs.statSync(entry).mode & 0o777, 0o700 & ~process.umask());
+  }
+  await assert.rejects(runtime.mkdirPrivate(directory), { code: 'EEXIST' });
+  fs.chmodSync(directory, 0o755);
+  await runtime.mkdirPrivate(directory, { recursive: true });
+  assert.equal(fs.statSync(directory).mode & 0o777, 0o755);
+});
+
+test('runtime: win32 mkdirPrivate sets owner and two ACEs and directory identity survives rename', win32, async t => {
+  const { root } = fixture(t);
+  const options = { native: buildNative() };
+  const directory = path.join(root, 'private');
+  const renamed = path.join(root, 'renamed');
+  await runtime.mkdirPrivate(directory, {}, options);
+  const fd = runtime.openDirectoryNoFollowSync(directory, options);
+  try {
+    assert.equal(runtime.isOwnedByCurrentUser(fd, options), true);
+  } finally {
+    fs.closeSync(fd);
+  }
+  assert.deepEqual(aceRights(directory), [':(OI)(CI)(F)', ':(OI)(CI)(F)']);
+  const identity = runtime.directoryIdentity(directory, options);
+  assert.equal(typeof identity.dev, 'bigint');
+  assert.equal(typeof identity.ino, 'bigint');
+  fs.renameSync(directory, renamed);
+  await runtime.mkdirPrivate(directory, {}, options);
+  assert.deepEqual(runtime.directoryIdentity(renamed, options), identity);
+  assert.notDeepEqual(runtime.directoryIdentity(directory, options), identity);
+});
 
 test('win32 private directory ACEs inherit to children', win32, t => {
   const { root } = fixture(t);

@@ -177,6 +177,15 @@ test('win32 processTable reports own processes with ownerSid', windows, () => {
   assert.equal('pgid' in entry, false);
 });
 
+test('win32 processTable retains System and rows without creation times', windows, () => {
+  const entries = native.processTable();
+  assert.ok(entries.some(({pid}) => pid === 4));
+  for (const {startTime, ownerSid} of entries) {
+    if (startTime === null) assert.equal(ownerSid, null);
+    else assert.match(startTime, /^\d+$/);
+  }
+});
+
 test('win32 no-window child has no console window', windows, async t => {
   assert.equal(await exited(launchNode(t, 'console.log(process.stdout.isTTY === undefined)', {
     noWindow: true,

@@ -222,12 +222,10 @@ static DWORD close_failed_open(HANDLE handle, BOOL created, DWORD error) {
   if (created) {
     /* Reopen the same object by handle, without requesting DELETE on existing opens. */
     HANDLE deletable;
-    DWORD cleanup = relative_open(handle, L"", DELETE, nt_open, 0, &deletable, NULL);
-    if (cleanup == ERROR_SUCCESS) {
-      cleanup = dispose(deletable);
+    if (relative_open(handle, L"", DELETE, nt_open, 0, &deletable, NULL) == ERROR_SUCCESS) {
+      dispose(deletable);
       CloseHandle(deletable);
     }
-    if (cleanup != ERROR_SUCCESS) error = cleanup;
   }
   CloseHandle(handle);
   return error;
@@ -890,7 +888,7 @@ static DWORD write_security(HANDLE handle, PSID owner, PACL dacl, BOOL protect) 
   PSID current_owner = NULL;
   DWORD error = read_security(handle, OWNER_SECURITY_INFORMATION, &current_owner, NULL, &current);
   if (error != ERROR_SUCCESS) return error == ERROR_ACCESS_DENIED ? ERROR_PRIVILEGE_NOT_HELD : error;
-  BOOL change_owner = !EqualSid(current_owner, owner);
+  BOOL change_owner = !current_owner || !owner || !EqualSid(current_owner, owner);
   LocalFree(current);
 
   ACCESS_MASK access = WRITE_DAC | READ_CONTROL;
@@ -1148,25 +1146,26 @@ static napi_value process_table(napi_env env, napi_callback_info info) {
   uint32_t index = 0;
   for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
-    if (!process) continue;
-    // Without a creation time there is no stable identity to report.
+    napi_value row = NULL, pid = NULL, ppid = NULL, start = NULL, owner = NULL;
+    napi_get_null(env, &start);
+    owner = start;
     FILETIME created = {0}, exited = {0}, kernel = {0}, user = {0};
-    if (GetProcessTimes(process, &created, &exited, &kernel, &user)) {
+    if (process && GetProcessTimes(process, &created, &exited, &kernel, &user)) {
       uint64_t ticks = ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
       char start_time[21];
       snprintf(start_time, sizeof(start_time), "%llu", (unsigned long long)ticks);
-      napi_value row = NULL, pid = NULL, ppid = NULL, start = NULL;
-      napi_create_object(env, &row);
-      napi_create_uint32(env, entry.th32ProcessID, &pid);
-      napi_create_uint32(env, entry.th32ParentProcessID, &ppid);
       napi_create_string_utf8(env, start_time, NAPI_AUTO_LENGTH, &start);
-      napi_set_named_property(env, row, "pid", pid);
-      napi_set_named_property(env, row, "ppid", ppid);
-      napi_set_named_property(env, row, "startTime", start);
-      napi_set_named_property(env, row, "ownerSid", process_sid(env, process, own_user ? own_user->User.Sid : NULL));
-      napi_set_element(env, result, index++, row);
+      owner = process_sid(env, process, own_user ? own_user->User.Sid : NULL);
     }
-    CloseHandle(process);
+    if (process) CloseHandle(process);
+    napi_create_object(env, &row);
+    napi_create_uint32(env, entry.th32ProcessID, &pid);
+    napi_create_uint32(env, entry.th32ParentProcessID, &ppid);
+    napi_set_named_property(env, row, "pid", pid);
+    napi_set_named_property(env, row, "ppid", ppid);
+    napi_set_named_property(env, row, "startTime", start);
+    napi_set_named_property(env, row, "ownerSid", owner);
+    napi_set_element(env, result, index++, row);
   }
   DWORD error = GetLastError();
   free(own_user);
