@@ -219,6 +219,7 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 | 그 밖의 `{platform}/agents/*`, `{platform}/skill/references/*.md`, `gemini/{GEMINI,instructions}.md`, `grok/{AGENTS,instructions}.md` | 변경 없음(E1 해당 문장 없음) | E2 또는 E3이 확인된 파일만 근거와 함께 변경 |
 | `tests/node/fixtures/rule-pins.json` | 변경 | 바뀐 고정 문구 |
 | T2에 적은 Python 테스트 2개와 Node 테스트 3개 | 바뀐 문장을 그대로 고정한 문자열만 변경 | 그런 문자열이 없는 파일은 변경 없음 |
+| `tests/test_claude_payload.py` | 변경 | 533행의 `never broad Git access` 등 바뀐 지침 문장을 고정한 문자열만 변경 |
 | `lib/installer/global-config.mjs` | 변경 없음 | 설계 6절 |
 
 `{platform}/agents/*.md`는 `{{ARC_AGENT_FRAGMENT:…}}` 표시가 있는 템플릿입니다. 역할 문구는 `agent-fragments.json`에서 설치 시 합쳐지고, 관리 블록만 `scripts/update-role-policy.mjs`가 만듭니다.
@@ -226,7 +227,7 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 **Parallel:**
 - Batch: B2
 - After: T1, T2
-- Paths: `claude/skill/SKILL.md`, `codex/skill/SKILL.md`, `gemini/skill/SKILL.md`, `grok/skill/SKILL.md`, `claude/skill/references/`, `codex/skill/references/`, `gemini/skill/references/`, `grok/skill/references/`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, `gemini/GEMINI.md`, `gemini/instructions.md`, `grok/AGENTS.md`, `grok/instructions.md`, `lib/prompts/agent-fragments.json`, `tests/node/fixtures/rule-pins.json`, `tests/test_arc_policy.py`, `tests/test_harness_contract.py`, `tests/node/agent-fragments.test.mjs`, `tests/node/composite-instructions.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`
+- Paths: `claude/skill/SKILL.md`, `codex/skill/SKILL.md`, `gemini/skill/SKILL.md`, `grok/skill/SKILL.md`, `claude/skill/references/`, `codex/skill/references/`, `gemini/skill/references/`, `grok/skill/references/`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, `gemini/GEMINI.md`, `gemini/instructions.md`, `grok/AGENTS.md`, `grok/instructions.md`, `lib/prompts/agent-fragments.json`, `tests/node/fixtures/rule-pins.json`, `tests/test_arc_policy.py`, `tests/test_harness_contract.py`, `tests/node/agent-fragments.test.mjs`, `tests/node/composite-instructions.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`, `tests/test_claude_payload.py`
 - Shared: `MANIFEST.sha256` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rule-pins.json` (in-task)
 - Serial reason: T2가 갱신한 `rule-pins.json`과 고정 문구를 이어서 고치며, 프로필 테스트 `tests/test_claude_payload.py`가 T1의 새 기본값을 읽습니다.
 
@@ -249,11 +250,11 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 유지할 대표 문장은 `do not count`, `do not prove`, `never carry it`, `is never released`, `do not share the ledger`, `Reviewer is never a per-task check`, `handoff.md:55`, `verification.md:4,8`입니다. 관리 블록 안의 `do not edit this managed section manually`도 생성 문구이므로 유지합니다.
 
 **단계:**
-- [ ] 1. T2의 1~3단계와 같은 방법으로 대상 파일을 검색하고 E1과 E2를 고칩니다. 같은 문장이 여러 플랫폼에 있으면 모두 같은 표현으로 고칩니다.
-- [ ] 2. E3은 같은 이름의 플랫폼 문서 네 개에서 완전히 똑같은 문단만 비교합니다. 네 플랫폼에서 적용 범위가 같고 연결할 공통 절이 이미 있을 때만 통합합니다. 그 외에는 원문을 두며, T2 소유인 공통 문서는 고치지 않습니다.
-- [ ] 3. Grok 문서는 규칙의 의미를 유지합니다. 공통 지침과 `grok-cli` 게이트 표의 불일치는 고치지 않고 보고합니다.
-- [ ] 4. 전후 비교표를 작성하고 T2의 6단계와 같은 방법으로 고정 문구를 갱신합니다.
-- [ ] 5. 필수 검사를 실행합니다.
+- [x] 1. T2의 1~3단계와 같은 방법으로 대상 파일을 검색하고 E1과 E2를 고칩니다. 같은 문장이 여러 플랫폼에 있으면 모두 같은 표현으로 고칩니다.
+- [x] 2. E3은 같은 이름의 플랫폼 문서 네 개에서 완전히 똑같은 문단만 비교합니다. 네 플랫폼에서 적용 범위가 같고 연결할 공통 절이 이미 있을 때만 통합합니다. 그 외에는 원문을 두며, T2 소유인 공통 문서는 고치지 않습니다.
+- [x] 3. Grok 문서는 규칙의 의미를 유지합니다. 공통 지침과 `grok-cli` 게이트 표의 불일치는 고치지 않고 보고합니다.
+- [x] 4. 전후 비교표를 작성하고 T2의 6단계와 같은 방법으로 고정 문구를 갱신합니다.
+- [x] 5. 필수 검사를 실행합니다.
 
 **완료 기준:** AC1, AC2, AC3, AC11의 역할 정책과 고정 문구 부분
 
@@ -273,6 +274,8 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 
 **증거와 보류:** T2와 같은 보고에 플랫폼 간 대조 결과를 더합니다. `role-policy.json`에서 고칠 E2 문장을 찾으면 고치지 않고 멈춰 보고합니다. `policyHash`와 관리 블록까지 영향을 주어 계획 변경이 필요하기 때문입니다.
 
+**진행 기록 (T3):** 구현 완료, task Tester 판정 AC1, AC2, AC3, AC11(역할 정책과 고정 문구) `proven`, 발견 사항 없음. 지시문 28곳의 대소문자만 변경했고 E2와 E3 변경은 없습니다. manifest를 확인하는 Python 테스트 2건은 T5로 미룹니다.
+
 ---
 
 ### T4: README와 운영 문서 재구성 (R3)
@@ -286,13 +289,14 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 | `README.md`, `README-ko.md` | 변경 | 각각 90줄 이하, 설계 5.1의 8개 절 |
 | `docs/harness-operation.md`, `docs/harness-operation-ko.md` | 변경 | 설계 5.2의 목차, 5.3의 표와 그림 |
 | `docs/images/mcp-call-path.svg` | 변경 | 틀린 호출 경로 수정 |
+| `docs/images/mode-standalone.svg`, `docs/images/mcp-lifecycle.svg` | 변경 | Grok 설명만 설계 5.4에 맞춤. Standalone 그림에서 Grok 로고와 설명을 빼고, MCP 그림의 `uses the CLI path` 문구를 고침 |
 | 그 밖의 `docs/images/*.svg` | 변경 없음 | 내용이 유효함 |
 | `docs/runtime/planner-hook-context.md`, `docs/superpowers/arc-alignment-brief.md`, `docs/superpowers/owner-reporting-minimum-flow-brief.md` | 변경 없음 | 대상 여부가 불분명함 |
 
 **Parallel:**
 - Batch: B2
 - After: T1
-- Paths: `README.md`, `README-ko.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `docs/images/mcp-call-path.svg`
+- Paths: `README.md`, `README-ko.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `docs/images/mcp-call-path.svg`, `docs/images/mode-standalone.svg`, `docs/images/mcp-lifecycle.svg`
 - Shared: none
 - Serial reason: "모델과 언어" 표에 T1이 확정한 Claude 기본값을 적어야 합니다.
 
@@ -446,3 +450,5 @@ T1~T5가 모두 수락되고 커밋된 뒤 새 final-mode Tester가 실행합니
 |---|---|---|---|---|
 | v1 | 2026-12-22T14:03:21Z | initial | T1~T5 | 최초 승인 |
 | v2 | 2026-12-22T14:09:48Z | contract | T2 | `verification-common.md` 12행의 문구를 고정한 `tests/node/parallel-plan-contract.test.mjs`를 T2 대상과 검사에 추가 |
+| v3 | 2026-12-22T14:59:59Z | contract | T3 | `git-recovery.md`의 문구를 고정한 `tests/test_claude_payload.py`를 T3 대상에 추가 |
+| v4 | 2026-12-22T15:07:40Z | contract | T4 | Grok 설명이 문서와 어긋나는 `mode-standalone.svg`와 `mcp-lifecycle.svg`를 T4 대상에 추가 |

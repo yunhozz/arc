@@ -39,7 +39,7 @@ Shared text for this section: [coordination-common.md#token-discipline-and-hando
 
 ## Context discipline and handoffs
 
-Only Orchestrator creates/assigns specialists. Every `spawn_agent` sets descriptive lowercase snake_case `task_name` as `<role>_<short_task>` (e.g. `planner_scope_review`, `tester_installer_checks`), never random/arbitrary. It identifies the run; `agent_type`/profile determine role/model.
+Only Orchestrator creates/assigns specialists. Every `spawn_agent` sets descriptive lowercase snake_case `task_name` as `<role>_<short_task>` (e.g. `planner_scope_review`, `tester_installer_checks`), NEVER random/arbitrary. It identifies the run; `agent_type`/profile determine role/model.
 
 Shared text for this section: [coordination-common.md#coordination-context-discipline-and-handoffs](coordination-common.md#coordination-context-discipline-and-handoffs). It applies here exactly as if written in place.
 
@@ -51,7 +51,7 @@ Shared text for this section: [coordination-common.md#coordination-context-disci
 - Implementer briefs cite spec/plan task-section line ranges and needed excerpts/criteria/constraints; NEVER request whole-document reading.
 - Follow [Drafting preparation/feedback](planning.md#planner-drafting-preparation-and-consolidated-feedback). Complete the initial brief and whole-draft checklist; directly revise the same spec or plan after the drafting role returns its complete first draft and self-review. Preserve the Architect path for design/brainstorming revisions.
 - Before optional calls name the unresolved question/expected artifact. Skip questions already resolved by evidence/direct inspection.
-- Wait with maximum supported `wait_agent` timeout until completion; timeouts do not justify polling. Use `list_agents` only to resolve unknown names/state, never sleep/short-wait loops. Batch corrections in one complete brief per objective. Long commands use one wait at maximum yield.
+- Wait with maximum supported `wait_agent` timeout until completion; timeouts do not justify polling. Use `list_agents` only to resolve unknown names/state, NEVER sleep/short-wait loops. Batch corrections in one complete brief per objective. Long commands use one wait at maximum yield.
 - Read needed file/output ranges only (`rg -n`, `sed -n`, `head`/`tail`) and cap output. DO NOT reread unchanged context material. Already-read unchanged mandatory references/SKILL.md need no follow-up reread; newly triggered mandatory reads remain required. This reuse holds within one task only; a new task under the SKILL.md Task boundary gate re-reads SKILL.md and its triggered references.
 - At plan completion or before another plan in a long session, record canonical handoff and recommend a new session. If the user continues in the same session instead, apply the SKILL.md Task boundary gate to the next request.
 - Before handoff briefly state role/objective/output; after return combine findings/next stage. NEVER expose hidden reasoning/raw prompts.

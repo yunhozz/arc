@@ -530,7 +530,7 @@ class ClaudePayloadTests(unittest.TestCase):
         plan = self.read_claude('skill/references/planning.md')
         self.assert_all(plan, ('leave runtime compliance unverified',))
         rec = self.read_claude('skill/references/git-recovery.md')
-        self.assert_all(rec, ('never broad Git access', 'concurrent Git activity'))
+        self.assert_all(rec, ('NEVER broad Git access', 'concurrent Git activity'))
         rec = self.read_claude('skill/references/git-recovery.md')
         self.assert_all(rec, ('Branch collision', 'Git metadata write denial', 'lock',
                               'exact command', 'inline'))
