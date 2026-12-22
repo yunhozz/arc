@@ -1490,3 +1490,33 @@ test('toleratedRecord keeps the first 100 attributed paths and marks truncation'
   assert.deepEqual(Object.keys(record).filter(key => key !== 'truncated'), ['refs', 'control', 'commitPaths', 'attributed']);
   assert.equal(roleObserve.toleratedRecord({attributedPaths: []}), null);
 });
+
+test('T5c-bigint-identity: win32 control directories snapshot the exact handle identity', async t => {
+  const {snapshotControlFiles} = await import('../../lib/runtime/role-observe.mjs');
+  const {default: fsp} = await import('node:fs/promises');
+  const {openSync, closeSync} = await import('node:fs');
+  const big = 2n ** 60n + 1n;
+  const key = name => name.replaceAll('/', '\\');
+  const ids = new Map([['C:\\repo\\.git', 1n], ['C:\\repo\\.git\\hooks', 2n], ['C:\\repo\\.git\\hooks\\sub', big]]);
+  const handles = new Map(), opened = [];
+  t.mock.method(fsp, 'lstat', async name => {
+    const ino = ids.get(key(name));
+    if (ino === undefined) throw Object.assign(Error('missing'), {code: 'ENOENT'});
+    return {isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false, dev: 1, ino: Number(ino)};
+  });
+  t.mock.method(fsp, 'readdir', async name => key(name) === 'C:\\repo\\.git\\hooks' ? ['sub'] : []);
+  const native = {
+    openRoot(name) {
+      const fd = openSync('/dev/null', 'r');
+      handles.set(fd, key(name)); opened.push(fd);
+      return fd;
+    },
+    fstat: fd => ({dev: 1n, ino: ids.get(handles.get(fd)), mode: 0n}),
+  };
+  t.mock.method(path, 'isAbsolute', () => true);
+  const entries = await snapshotControlFiles({gitCommonDir: 'C:\\repo\\.git', gitDir: 'C:\\repo\\.git', worktree: 'C:\\repo'},
+    {platform: 'win32', native});
+  assert.equal(entries.get('git:hooks/sub/'), `directory:1:${big}`);
+  assert.equal(String(big), '1152921504606846977');
+  for (const fd of opened) assert.throws(() => closeSync(fd), {code: 'EBADF'});
+});

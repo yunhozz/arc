@@ -1,4 +1,4 @@
-import {openNoFollow, fstatIdentity} from './host-native.mjs';
+import {openNoFollow, openDirectoryNoFollowSync, fstatIdentity} from './host-native.mjs';
 // Pure observation helpers: stream/transcript/rollout normalization, model, permission and failure judgement, and worktree snapshot comparison.
 // The only process started here is read-only `git` for snapshots; no CLI is ever run.
 export {normalizeGeminiStreamEvent} from './gemini-stream.mjs';
@@ -311,8 +311,8 @@ function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
  return a.dev===b.dev&&a.ino===b.ino;
 }
 
-function withFileIdentity<T extends FileIdentity>(stat:T, handle?:{fd:number}) {
- const {dev,ino}=process.platform==='win32'&&handle?fstatIdentity(handle.fd):stat;
+function withFileIdentity<T extends FileIdentity>(stat:T, handle?:{fd:number}, options?:HostOptions) {
+ const {dev,ino}=(options?.platform??process.platform)==='win32'&&handle?fstatIdentity(handle.fd,options):stat;
  return Object.assign(stat,{identity:{dev,ino}});
 }
 
@@ -323,26 +323,37 @@ async function statNamedFile(filename:string) {
  finally{await handle.close();}
 }
 
-const controlStat = (filename:string) => fsp.lstat(filename).then(stat =>
-  process.platform === 'win32' && stat.isFile() ? statNamedFile(filename) : withFileIdentity(stat)
-).catch((error:NodeJS.ErrnoException) => {
+type HostOptions = NonNullable<Parameters<typeof openDirectoryNoFollowSync>[1]> & NonNullable<Parameters<typeof fstatIdentity>[1]>;
+
+// On win32 a directory's identity comes from its open handle as BigInt, never from lstat Numbers.
+function statNamedDirectory(filename:string, stat:fs.Stats, options?:HostOptions) {
+ const fd=openDirectoryNoFollowSync(filename,options);
+ try{return withFileIdentity(stat,{fd},options);}
+ finally{fs.closeSync(fd);}
+}
+
+const controlStat = (filename:string, options?:HostOptions) => fsp.lstat(filename).then(stat => {
+  const win32 = (options?.platform ?? process.platform) === 'win32';
+  if (win32 && stat.isDirectory()) return statNamedDirectory(filename, stat, options);
+  return process.platform === 'win32' && stat.isFile() ? statNamedFile(filename) : withFileIdentity(stat);
+}).catch((error:NodeJS.ErrnoException) => {
   if (missingTree(error)) return null;
   throw error;
 });
 type ControlStat = ReturnType<typeof withFileIdentity<fs.Stats>>;
 const sameControlEntry = (stat:ControlStat, current:ControlStat|null|undefined) =>
   current !== null && current !== undefined && sameFileIdentity(stat.identity, current.identity);
-const entryIntact = async (filename:string, stat:ControlStat) => sameControlEntry(stat, await controlStat(filename));
+const entryIntact = async (filename:string, stat:ControlStat, options?:HostOptions) => sameControlEntry(stat, await controlStat(filename, options));
 const rootIntact = async () => true;
 
-async function controlFileState(filename:string, {project, stat, parentIntact = rootIntact}:{project?:(bytes:Buffer)=>string|null; stat?:ControlStat|null; parentIntact?:()=>Promise<boolean>} = {}) {
+async function controlFileState(filename:string, {project, stat, parentIntact = rootIntact, options}:{project?:(bytes:Buffer)=>string|null; stat?:ControlStat|null; parentIntact?:()=>Promise<boolean>; options?:HostOptions} = {}) {
   let handle, bytes, digest;
   let intact = parentIntact;
   try {
     if (!await parentIntact()) return 'changed';
-    stat ??= await controlStat(filename);
+    stat ??= await controlStat(filename, options);
     if (!stat) return sha256('deleted');
-    intact = async () => await parentIntact() && await entryIntact(filename, stat!);
+    intact = async () => await parentIntact() && await entryIntact(filename, stat!, options);
     if (!await intact()) return 'changed';
     if (stat.isSymbolicLink()) {
       const target = await fsp.readlink(filename);
@@ -371,10 +382,10 @@ async function controlFileState(filename:string, {project, stat, parentIntact = 
   return projection === null ? `${digest ?? sha256(bytes!)}:${stat.identity.dev}:${stat.identity.ino}` : sha256('projection:' + projection);
 }
 
-async function snapshotControlTree(root:string, label:string) {
+async function snapshotControlTree(root:string, label:string, options?:HostOptions) {
   const entries = new Map();
   const walk = async (dir:string, prefix:string, stat:ControlStat, parentIntact:()=>Promise<boolean>):Promise<void> => {
-    const intact = async () => await parentIntact() && await entryIntact(dir, stat);
+    const intact = async () => await parentIntact() && await entryIntact(dir, stat, options);
     const markChanged = () => {
       for (const entry of entries.keys()) if (entry.startsWith(prefix + '/')) entries.delete(entry);
       entries.set(prefix, 'changed');
@@ -397,61 +408,61 @@ async function snapshotControlTree(root:string, label:string) {
       if (!await intact()) return markChanged();
       const filename = path.join(dir, name), entry = `${prefix}/${name}`;
       let state;
-      try { state = await controlStat(filename); } catch {
+      try { state = await controlStat(filename, options); } catch {
         entries.set(entry, sha256('unreadable'));
       }
       if (state?.isDirectory()) {
         entries.set(entry + '/', `directory:${state.identity.dev}:${state.identity.ino}`);
         if (entries.size <= CONTROL_TREE_LIMIT) await walk(filename, entry, state, intact);
       } else if (state) {
-        entries.set(entry, await controlFileState(filename, {stat: state, parentIntact: intact}));
+        entries.set(entry, await controlFileState(filename, {stat: state, parentIntact: intact, options}));
       }
       if (entries.size > CONTROL_TREE_LIMIT) break;
     }
     if (!await intact()) markChanged();
   };
 
-  const stat = await controlStat(root);
+  const stat = await controlStat(root, options);
   if (!stat) return entries;
-  if (!stat.isDirectory()) return new Map([[label, await controlFileState(root, {stat})]]);
+  if (!stat.isDirectory()) return new Map([[label, await controlFileState(root, {stat, options})]]);
   await walk(root, label, stat, rootIntact);
   return entries.size > CONTROL_TREE_LIMIT ? new Map([[label, 'overflow']]) : entries;
 }
 
-async function snapshotWorktreeControlDirectory(worktree:string, name:string, files:string[], entries:Map<string,string>) {
+async function snapshotWorktreeControlDirectory(worktree:string, name:string, files:string[], entries:Map<string,string>, options?:HostOptions) {
   const dir = path.join(worktree, name), label = `worktree:${name}/`;
   let stat;
-  try { stat = await controlStat(dir); } catch {
+  try { stat = await controlStat(dir, options); } catch {
     entries.set(label, sha256('unreadable'));
     return;
   }
   if (stat && !stat.isDirectory()) {
-    entries.set(label, await controlFileState(dir, {stat}));
+    entries.set(label, await controlFileState(dir, {stat, options}));
     return;
   }
-  const intact = async () => stat ? await entryIntact(dir, stat) : (await controlStat(dir)) === null;
+  const intact = async () => stat ? await entryIntact(dir, stat, options) : (await controlStat(dir, options)) === null;
   const states:string[] = [];
   for (const file of files) {
-    states.push(stat ? await controlFileState(path.join(dir, file), {parentIntact: intact}) : sha256('deleted'));
+    states.push(stat ? await controlFileState(path.join(dir, file), {parentIntact: intact, options}) : sha256('deleted'));
   }
   if (!await intact()) entries.set(label, 'changed');
   else files.forEach((file, i) => entries.set(label + file, states[i]));
 }
 
-async function extraControlFileState({path: filename, project}:{path:string; project?:(bytes:Buffer)=>string|null}) {
+async function extraControlFileState({path: filename, project}:{path:string; project?:(bytes:Buffer)=>string|null}, options?:HostOptions) {
   const parent = path.dirname(filename);
-  const stat = await controlStat(parent).catch(() => undefined);
+  const stat = await controlStat(parent, options).catch(() => undefined);
   if (stat === undefined) return sha256('unreadable');
   if (!stat) return sha256('deleted');
 
-  const parentIntact = () => entryIntact(parent, stat).catch(() => false);
+  const parentIntact = () => entryIntact(parent, stat, options).catch(() => false);
   if (stat.isSymbolicLink()) {
     const target = await fsp.readlink(parent).catch(() => null);
     if (!await parentIntact()) return 'parent-changed';
     return target === null ? sha256('unreadable') : `parent-symlink:${target}`;
   }
   if (!stat.isDirectory()) return 'parent-not-directory';
-  const state = await controlFileState(filename, {project, parentIntact});
+  const state = await controlFileState(filename, {project, parentIntact, options});
   return await parentIntact() ? state : 'parent-changed';
 }
 
@@ -516,7 +527,7 @@ export async function claudeUserSettingsWidenScope({userHome, claudeHome, io = f
 }
 
 /** Snapshot of selected Git, worktree and optional platform control files. */
-export async function snapshotControlFiles({gitCommonDir, gitDir, worktree, extra = []}:{gitCommonDir:string; gitDir:string; worktree:string; extra?:{label:string; path:string; project?:(bytes:Buffer)=>string|null}[]}) {
+export async function snapshotControlFiles({gitCommonDir, gitDir, worktree, extra = []}:{gitCommonDir:string; gitDir:string; worktree:string; extra?:{label:string; path:string; project?:(bytes:Buffer)=>string|null}[]}, options?:HostOptions) {
   if (![gitCommonDir, gitDir, worktree].every(dir => typeof dir === 'string' && path.isAbsolute(dir))) {
     throw Error('Control snapshot requires absolute Git and worktree paths');
   }
@@ -526,12 +537,12 @@ export async function snapshotControlFiles({gitCommonDir, gitDir, worktree, extr
     {label: 'git:config.worktree', path: path.join(gitDir, 'config.worktree')},
   ];
   const entries = new Map();
-  for (const file of files) entries.set(file.label, await controlFileState(file.path));
-  await snapshotWorktreeControlDirectory(worktree, '.claude', ['settings.json', 'settings.local.json'], entries);
-  await snapshotWorktreeControlDirectory(worktree, '.codex', ['config.toml'], entries);
-  for (const file of extra) entries.set(file.label, await extraControlFileState(file));
+  for (const file of files) entries.set(file.label, await controlFileState(file.path, {options}));
+  await snapshotWorktreeControlDirectory(worktree, '.claude', ['settings.json', 'settings.local.json'], entries, options);
+  await snapshotWorktreeControlDirectory(worktree, '.codex', ['config.toml'], entries, options);
+  for (const file of extra) entries.set(file.label, await extraControlFileState(file, options));
   for (const tree of ['hooks', 'info']) {
-    for (const [label, state] of await snapshotControlTree(path.join(gitCommonDir, tree), `git:${tree}`)) entries.set(label, state);
+    for (const [label, state] of await snapshotControlTree(path.join(gitCommonDir, tree), `git:${tree}`, options)) entries.set(label, state);
   }
   return entries;
 }

@@ -595,6 +595,9 @@ test('Windows scratch and recovery evidence are created with the current TokenUs
       try { assert.equal(isOwnedByCurrentUser(fd), true, directory); }
       finally { closeSync(fd); }
     }
+    const {directoryIdentity} = await import('../../lib/runtime/host-native.mjs');
+    assert.equal(typeof identity.ino, 'bigint');
+    assert.deepEqual(identity, directoryIdentity(scratch));
     await fs.writeFile(path.join(scratch, 'evidence', 'item.txt'), 'evidence');
     assert.equal((await toolAccess.collectEvidence({scratch, artifactDir, identity, recovery: true})).copied, 1);
     const copy = await openNoFollow(path.join(artifactDir, 'evidence', 'item.txt'), 0);
@@ -602,3 +605,84 @@ test('Windows scratch and recovery evidence are created with the current TokenUs
     finally { await copy.close(); }
     assert.equal(await toolAccess.removeScratch(scratch, {identity, artifactDir}), true);
   });
+
+// Virtual win32 directory table: lstat reports lossy Numbers, the injected native reports exact BigInt identities.
+function virtualWindows(t, dirs) {
+  const key = name => name.replaceAll('/', '\\');
+  const ids = new Map(Object.entries(dirs).map(([name, ino]) => [key(name), ino]));
+  const handles = new Map(), opened = [];
+  let counter = 0n;
+  const missing = () => Object.assign(Error('missing'), {code: 'ENOENT'});
+  t.mock.method(fs, 'lstat', async name => {
+    const ino = ids.get(key(name));
+    if (ino === undefined) throw missing();
+    return {isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false, uid: 0,
+      size: 0, mtimeMs: 0, ctimeMs: 0, dev: 1, ino: Number(ino)};
+  });
+  t.mock.method(fs, 'rename', async (from, to) => { ids.set(key(to), ids.get(key(from))); ids.delete(key(from)); });
+  t.mock.method(fs, 'rm', async name => { ids.delete(key(name)); });
+  t.mock.method(fs, 'rmdir', async name => { ids.delete(key(name)); });
+  t.mock.method(fs, 'readdir', async () => []);
+  t.mock.method(fs, 'mkdir', async () => {});
+  t.mock.method(fs, 'chmod', async () => {});
+  const native = {
+    openRoot(name) {
+      if (!ids.has(key(name))) throw missing();
+      const fd = openSync('/dev/null', 'r');
+      handles.set(fd, key(name));
+      opened.push(fd);
+      return fd;
+    },
+    fstat: fd => ({dev: 1n, ino: ids.get(handles.get(fd)), mode: 0n}),
+    ownerIsCurrentUser: () => true,
+    mkdir(fd, name) { ids.set(handles.get(fd) + '\\' + name, 2n ** 60n + 100n + ++counter); },
+  };
+  return {ids, key, native, options: {platform: 'win32', native}, opened};
+}
+
+const closedAll = opened => opened.every(fd => { try { fstatSync(fd); return false; } catch (error) { return error.code === 'EBADF'; } });
+
+test('T5c-bigint-identity: win32 scratch cleanup compares exact handle identities above 2^53', async t => {
+  const big = 2n ** 60n;
+  const w = virtualWindows(t, {'C:\\base': 5n, 'C:\\base\\scratch': big});
+  const scratch = 'C:\\base\\scratch';
+  assert.equal(Number(big), Number(big + 1n), 'lstat Numbers cannot tell these apart');
+  assert.equal(await toolAccess.removeScratch(scratch, {artifactDir: 'C:\\base', identity: {dev: 1n, ino: big + 1n}}, w.options), false);
+  assert.equal(w.ids.get(w.key(scratch)), big);
+  assert.equal(await toolAccess.removeScratch(scratch, {artifactDir: 'C:\\base', identity: {dev: 1n, ino: big}}, w.options), true);
+  assert.equal(w.ids.has(w.key(scratch)), false);
+  assert.ok(closedAll(w.opened));
+});
+
+test('T5c-bigint-identity: removeScratch without options uses the handle identity as its own source', async t => {
+  const w = virtualWindows(t, {'C:\\base': 5n, 'C:\\base\\scratch': 2n ** 60n + 1n});
+  assert.equal(await toolAccess.removeScratch('C:/base/scratch', undefined, w.options), true);
+  assert.equal(w.ids.has('C:\\base\\scratch'), false);
+  assert.ok(closedAll(w.opened));
+});
+
+test('T5c-bigint-identity: createScratch returns the BigInt handle identity', async t => {
+  const w = virtualWindows(t, {'C:\\base': 5n});
+  const identity = await toolAccess.createScratch({scratch: 'C:\\base\\scratch', parent: null, uid: 'S', artifactDir: 'C:\\base'}, w.options);
+  assert.equal(typeof identity.ino, 'bigint');
+  assert.equal(identity.ino, w.ids.get('C:\\base\\scratch'));
+  assert.equal(identity.dev, 1n);
+  assert.ok(closedAll(w.opened));
+});
+
+test('T5c-bigint-identity: collectEvidence matches the scratch by BigInt identity', async t => {
+  const big = 2n ** 60n;
+  const w = virtualWindows(t, {'C:\\base': 5n, 'C:\\base\\scratch': big, 'C:\\base\\scratch\\evidence': big + 1n});
+  const request = identity => ({scratch: 'C:\\base\\scratch', artifactDir: 'C:\\base', identity});
+  assert.equal((await toolAccess.collectEvidence(request({dev: 1n, ino: big}), w.options)).copied, 0);
+  await assert.rejects(toolAccess.collectEvidence(request({dev: 1n, ino: big + 1n}), w.options), /Scratch directory changed/);
+  assert.ok(closedAll(w.opened));
+});
+
+test('T5c-posix-unchanged: POSIX scratch identity stays a Number pair and cleanup works', {skip: process.platform === 'win32' && 'POSIX identity'}, async t => {
+  const input = await fixture(t);
+  const identity = await toolAccess.createScratch(input);
+  assert.equal(typeof identity.dev, 'number');
+  assert.equal(typeof identity.ino, 'number');
+  assert.equal(await toolAccess.removeScratch(input.scratch, {identity, artifactDir: input.root}), true);
+});

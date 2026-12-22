@@ -16,7 +16,7 @@ import type {Stats} from 'node:fs';
 
 // Native dispatch lease, host-service record and start-host-service result JSON; shapeStartHostServiceResult normalizes the fields before they are returned.
 type Dict=Record<string,any>;
-type Identity={dev:number;ino:number};
+type Identity={dev:number|bigint;ino:number|bigint};
 type NativeEndpoint={wsEndpoint:string;version:string};
 type Quarantine={artifactDir:string;fallbackDir:string;quarantineKey:string};
 type NativeIo=NonNullable<Parameters<typeof createScratch>[1]>&{uid?:number;reap?:typeof reapHostServicesAt;preflight?:typeof hostServicePreflight;createScratch?:typeof createScratch;start?:typeof startHostService;processStartTime?:typeof processStartTime};

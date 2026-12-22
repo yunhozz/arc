@@ -27,6 +27,7 @@
 - 사유 코드 등록처(`role-dispatch-policy.mts` `RELEASE_CONDITIONS`)를 T4 범위에 넣었습니다.
 - shim 거부 조건의 오류를 고쳤습니다. 공식 shim에 있는 `node.exe` 분기를 거부하도록 적혀 있었습니다.
 - **T4 개정 (구현 착수 후):** Implementer가 resume 경로에서 D14 판정 전에 로그인 확인용 CLI가 실행되는 것을 찾았습니다. spec §15는 보류할 때 외부 실행을 하지 않도록 요구하므로, resume에서 인증 확인 전에도 같은 판정을 하도록 T4를 고쳤습니다. 최초 실행 경로가 판정 전에 UI 자료를 쓸 수 있는 점도 같은 방법으로 고쳤습니다. spec은 바뀌지 않습니다.
+- **T5c 개정 (구현 착수 전):** 식별값 타입을 넓히면 `native-host-service.mts`의 `Identity` 타입 선언도 함께 바꿔야 빌드됩니다. 또 win32에서 `ui-skills` 폴더를 일반 방식으로 만들면 관리자 권한에서 소유자가 현재 사용자가 아닐 수 있어, T5a의 소유자 확인 때문에 정리하지 못합니다. 두 가지를 T5c에 추가했습니다. spec은 바뀌지 않습니다.
 - 여러 task가 `lib/runtime/`을 다시 빌드하므로, 같은 batch라도 Implementer는 한 번에 하나씩 실행합니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/windows-install-support`. 착수 기준은 P2 문서 커밋이고, 그 부모는 P1의 마지막 커밋 `934577dc`입니다. 아래 줄 번호는 `83fec0de` 기준이라 조금 다를 수 있습니다. 각 task가 같은 코드를 grep으로 다시 찾습니다.
@@ -508,24 +509,26 @@ NTFS의 파일 번호는 2^53을 넘을 수 있습니다. 지금은 디렉터리
 - Modify: `src/runtime/role-observe.mts`(`controlStat`, `statNamedFile`)
 - Modify: `src/runtime/tool-access.mts`(`createScratch`의 `identity`, `sameEntry`를 쓰는 디렉터리 비교, `evidenceFileStat`)
 - Modify: `src/runtime/ui-skills.mts`(`copyUiSkills`, `removeUiSkills`, `removeLeftoverUiSkills`)
+- Modify: `src/runtime/native-host-service.mts`(`Identity` 타입 선언만. 동작은 바꾸지 않습니다)
 - Test: `tests/node/role-observe.test.mjs`, `tests/node/tool-access-scratch.test.mjs`, `tests/node/ui-skills.test.mjs`
-- Regenerate(in-task): 위 3개 모듈의 `lib/runtime/*.mjs`
+- Regenerate(in-task): 위 4개 모듈의 `lib/runtime/*.mjs`
 
 **Parallel:**
 - Batch: B5
 - After: T5a
-- Paths: `src/runtime/role-observe.mts`, `src/runtime/tool-access.mts`, `src/runtime/ui-skills.mts`, `lib/runtime/`, `shared/skill/runtime/`, `tests/node/role-observe.test.mjs`, `tests/node/tool-access-scratch.test.mjs`, `tests/node/ui-skills.test.mjs`
+- Paths: `src/runtime/role-observe.mts`, `src/runtime/tool-access.mts`, `src/runtime/ui-skills.mts`, `src/runtime/native-host-service.mts`, `lib/runtime/`, `shared/skill/runtime/`, `tests/node/role-observe.test.mjs`, `tests/node/tool-access-scratch.test.mjs`, `tests/node/ui-skills.test.mjs`
 - Shared: `runtime-hash` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: T5a와 같은 `tool-access.mts`를 편집합니다.
 
 **Interfaces:**
-- Consumes: T1b `directoryIdentity`
+- Consumes: T1b `directoryIdentity`, `mkdirPrivate`
 - Produces: win32의 디렉터리 식별값은 `{dev:bigint, ino:bigint}`입니다. `ui-skills.identity.json`에는 win32에서 10진 문자열로 적고, 읽을 때 `/^\d+$/`인지 확인해 BigInt로 바꿉니다. POSIX의 값, 파일 형식, 스냅숏 문자열은 바뀌지 않습니다.
+- win32의 `copyUiSkills`는 `ui-skills` 폴더를 `mkdirPrivate`로 만듭니다(J77). 정리할 때 소유자 확인을 통과해야 하기 때문입니다. 폴더 안의 파일과 하위 폴더는 권한을 상속합니다(J78).
 - 변경 없음: `role-supervisor.mts`의 `validDirIdentity`와 `native-host-service.mts`의 `directoryIdentity`는 win32에서 도달하지 않습니다(D13, AJ-6).
 
-- [ ] **Step 1: 실패 테스트.** 주입한 식별값 `2^60`과 `2^60+1`이 다른 디렉터리로 판정됩니다. win32 형식의 `ui-skills.identity.json`(문자열)으로 `removeLeftoverUiSkills`가 정리에 성공하고, 숫자가 아닌 문자열은 거부합니다. POSIX 파일 형식은 그대로입니다. win32 전용: 실제 scratch를 만들고 지웁니다.
+- [ ] **Step 1: 실패 테스트.** 주입한 식별값 `2^60`과 `2^60+1`이 다른 디렉터리로 판정됩니다. win32 형식의 `ui-skills.identity.json`(문자열)으로 `removeLeftoverUiSkills`가 정리에 성공하고, 숫자가 아닌 문자열은 거부합니다. POSIX 파일 형식은 그대로입니다. win32 전용: 실제 scratch와 `ui-skills` 폴더를 만들고 지웁니다.
 - [ ] **Step 2: 구현**
-- [ ] **Step 3: 통과 확인.** `node scripts/build.mjs && node --test tests/node/role-observe.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/tool-access.test.mjs tests/node/ui-skills.test.mjs tests/node/role-bridge-run.test.mjs tests/node/gemini-bridge.test.mjs tests/node/grok-bridge.test.mjs`
+- [ ] **Step 3: 통과 확인.** `node scripts/build.mjs && node --test tests/node/role-observe.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/tool-access.test.mjs tests/node/ui-skills.test.mjs tests/node/native-host-service.test.mjs tests/node/role-bridge-run.test.mjs tests/node/gemini-bridge.test.mjs tests/node/grok-bridge.test.mjs`
 - [ ] **Step 4: 커밋**
 - **Tester:** 필요합니다.
 
