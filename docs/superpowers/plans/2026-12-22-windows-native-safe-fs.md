@@ -889,12 +889,12 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - `src/runtime/verification.mts:302`
 - T1 dev/ino 사용처는 `fstatIdentity`로 바꿉니다.
 - 생성물(in-task, `node scripts/build.mjs`): `lib/runtime/`, `shared/skill/runtime/`
-- Test: `tests/node/safe-fs-no-follow.test.mjs`(금지 규칙)
+- Test: `tests/node/safe-fs-no-follow.test.mjs`(금지 규칙), `tests/node/tool-access-scratch.test.mjs`(`tool-access.mts:833` 전환에 맞춰 `grew during read`의 주입 지점을 열린 핸들의 `readFile`로 옮김. 단언은 유지)
 
 **Parallel:**
 - Batch: B6
 - After: T8
-- Paths: 위 13개 `src/runtime/*.mts`, `lib/runtime/`, `shared/skill/runtime/`, `tests/node/safe-fs-no-follow.test.mjs`
+- Paths: 위 12개 `src/runtime/*.mts`, `lib/runtime/`, `shared/skill/runtime/`, `tests/node/safe-fs-no-follow.test.mjs`, `tests/node/tool-access-scratch.test.mjs`
 - Shared: `lib/runtime/`·`shared/skill/runtime/` (in-task), `MANIFEST.sha256` (deferred), `pinned-outputs.json` (deferred)
 - Serial reason: in-task `lib/runtime/`을 T8에 이어 다시 만듭니다. 금지 규칙은 C2 모듈 범위가 끝난 상태(T5–T8)에서 확정합니다.
 
@@ -906,7 +906,7 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
   - 대상: `lib/`(`lib/runtime/` 제외)와 `src/`의 `.mjs`/`.mts`.
   - `/O_NOFOLLOW/`이 나타나는 파일 집합이 `['lib/safe-fs/native.mjs','src/runtime/host-native.mts']`의 부분집합이어야 합니다.
   - `/O_NOFOLLOW\s*\?\?\s*0/`은 0건이어야 합니다.
-- `runtime readFile call sites open without following links`: `lib/runtime/role-routing.mjs`를 거치는 기존 공개 함수 중 `:531` 경로를 쓰는 것에 symlink 경로를 주면 `ELOOP`이 납니다. 구체적인 함수 이름은 T1 분류표에서 정합니다.
+- `runtime readFile call sites open without following links`: `lib/runtime/role-routing.mjs`를 거치는 기존 공개 함수 중 `:531` 경로를 쓰는 것에 symlink 상태 파일을 주면 그 내용을 쓰지 않고, 같은 내용의 일반 파일은 받아들입니다. `readCooperativeState`는 모든 읽기 오류를 `null`로 처리하는 기존 동작을 유지하므로 `ELOOP`는 공개 호출로 나오지 않습니다. `ELOOP` 자체는 T5 테스트가 확인합니다.
 - [ ] **Step 2: 실행해 실패를 확인합니다.** `node --test tests/node/safe-fs-no-follow.test.mjs` → FAIL
 - [ ] **Step 3: 구현합니다**
 - 동기 호출 → `openNoFollowSync`, 비동기 호출 → `openNoFollow`. 호출부의 `finally` `close()`는 그대로 둡니다.
@@ -917,18 +917,18 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - `node --test tests/node/safe-fs-no-follow.test.mjs tests/node/runtime-assets.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/role-observe.test.mjs tests/node/role-supervisor-descendants.test.mjs tests/node/grok-sandbox.test.mjs tests/node/tool-access.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/native-host-service.test.mjs tests/node/host-service.test.mjs tests/node/capability-surfaces.test.mjs` → PASS. darwin 기대값은 바뀌지 않습니다(AJ25).
 - [ ] **Step 5: 커밋(Orchestrator)**
 
-**관련 테스트(이유):** 수정한 runtime 모듈 13개의 importer입니다(Q2: 테스트는 `lib/runtime`을 import). 나머지(`cooperative`, `git-evidence`, `handoff-record`, `target-preparation`, `ui-skills`, `verification` 소비자)는 Tester가 Task mode importer로 고릅니다. **Tester:** 로컬 macOS.
+**관련 테스트(이유):** 수정한 runtime 모듈 12개의 importer입니다(Q2: 테스트는 `lib/runtime`을 import). 나머지(`cooperative`, `git-evidence`, `handoff-record`, `target-preparation`, `ui-skills`, `verification` 소비자)는 Tester가 Task mode importer로 고릅니다. **Tester:** 로컬 macOS.
 
 ---
 
 ### Task I (TI): 지연 산출물 통합 (J72)
 
-**Files:** `MANIFEST.sha256`, 설치 baseline fixture, `tests/node/fixtures/pinned-outputs.json`(영향 항목)
+**Files:** `MANIFEST.sha256`, 설치 baseline fixture, `tests/node/fixtures/pinned-outputs.json`(영향 항목), `tests/node/runtime-versions.test.mjs`(`expectedModules`, `baselineHash`), `tests/node/fixtures/platforms/package-root.mjs`(가짜 패키지 파일 목록에 `native/binding_win.c`, `native/launcher_win.c`)
 
 **Parallel:**
 - Batch: B7
 - After: T2, T3, T4, T5, T6, T7, T8, T9, T10
-- Paths: `MANIFEST.sha256`, `tests/node/fixtures/` 아래 baseline 파일, `tests/node/fixtures/pinned-outputs.json`
+- Paths: `MANIFEST.sha256`, `tests/node/fixtures/` 아래 baseline 파일, `tests/node/fixtures/pinned-outputs.json`, `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/platforms/package-root.mjs`
 - Shared: none
 - Serial reason: 지연 산출물에 영향을 주는 모든 task가 끝난 뒤 한 번만 다시 만듭니다.
 
@@ -938,6 +938,7 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - [ ] **Step 2: 확인합니다.** 다음이 모두 성공해야 합니다.
 - `npm run check:manifest && npm run check:baselines && npm run check:role-policy`
 - `node --test tests/node/runtime-versions.test.mjs tests/node/package.test.mjs tests/node/release-artifact.test.mjs tests/node/manifest.test.mjs`
+- `node --test tests/node/mcp-management.test.mjs tests/node/capability-surfaces.test.mjs`(`package-root.mjs` 소비자이며 T5·T10에서 MANIFEST 불일치로 미룬 실패가 0이어야 함)
 - `node scripts/check-installer-parity.mjs`
 - [ ] **Step 3: 커밋(Orchestrator)**
 

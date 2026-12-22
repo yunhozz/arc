@@ -1,3 +1,4 @@
+import {openNoFollow} from './host-native.mjs';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import fs from 'node:fs/promises';
@@ -66,10 +67,10 @@ export function uiDocuments(role: UiRole, surfaces: UiSurface[]): string[] {
 async function regularBytes(directory: string, name: string): Promise<Buffer> {
   const filename = path.join(directory, name);
   if (await fs.realpath(filename) !== filename) throw unverified();
-  const handle = await fs.open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await openNoFollow(filename, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     if (!(await handle.stat()).isFile()) throw unverified();
-    return await handle.readFile();
+    return await handle.readFile() as Buffer;
   } finally {
     await handle.close();
   }

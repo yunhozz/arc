@@ -1,3 +1,4 @@
+import {openNoFollow, fstatIdentity} from './host-native.mjs';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {inspectPath} from './scope.mjs';
@@ -162,7 +163,26 @@ export function validRevisionName(value:unknown){
  return typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,249}\.md$/.test(value)&&!value.includes('..');
 }
 
-const sameFile=(a:Stats,b:Stats)=>a.dev===b.dev&&a.ino===b.ino&&a.mode===b.mode&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function withFileIdentity<T extends FileIdentity>(stat:T, handle?:{fd:number}) {
+ const {dev,ino}=process.platform==='win32'&&handle?fstatIdentity(handle.fd):stat;
+ return Object.assign(stat,{identity:{dev,ino}});
+}
+
+async function statNamedFile(filename:string) {
+ if(process.platform!=='win32')return withFileIdentity(await fs.lstat(filename));
+ const handle=await openNoFollow(filename,constants.O_RDONLY|constants.O_NONBLOCK);
+ try{return withFileIdentity(await handle.stat(),handle);}
+ finally{await handle.close();}
+}
+
+type IdentifiedStat = Stats & {identity:FileIdentity};
+const sameFile=(a:IdentifiedStat,b:IdentifiedStat)=>sameFileIdentity(a.identity,b.identity)&&a.mode===b.mode&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
 
 export async function readApprovedCopy(options:{gitCommonDir:string;copyPath:string;contentHash:string}){
  try{
@@ -173,16 +193,16 @@ export async function readApprovedCopy(options:{gitCommonDir:string;copyPath:str
   if(arc!=='arc'||handoff!=='handoff'||!validRevisionSlug(slug)||revisions!=='plan-revisions'||!validRevisionName(name)||extra.length)return {ok:false};
 
   await inspectPath(copyPath);
-  const named=await fs.lstat(copyPath);
+  const named=await statNamedFile(copyPath);
   if(!named.isFile())return {ok:false};
-  const handle=await fs.open(copyPath,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  const handle=await openNoFollow(copyPath,constants.O_RDONLY|constants.O_NONBLOCK);
   try{
-   const before=await handle.stat();
+   const before=withFileIdentity(await handle.stat(),handle);
    if(!sameFile(named,before))return {ok:false};
-   const bytes=await handle.readFile();
-   if(!sameFile(before,await handle.stat()))return {ok:false};
+   const bytes=await handle.readFile() as Buffer;
+   if(!sameFile(before,withFileIdentity(await handle.stat(),handle)))return {ok:false};
    await inspectPath(copyPath);
-   if(!sameFile(before,await fs.lstat(copyPath))||hash(bytes)!==contentHash)return {ok:false};
+   if(!sameFile(before,await statNamedFile(copyPath))||hash(bytes)!==contentHash)return {ok:false};
    text(bytes);
    return {ok:true,bytes};
   }finally{await handle.close();}

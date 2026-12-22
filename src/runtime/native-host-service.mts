@@ -1,3 +1,4 @@
+import {openNoFollow} from './host-native.mjs';
 import {constants} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,7 +13,6 @@ import type {RoutingError, RoutingContext} from './role-routing.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
 import type {Lease} from './role-dispatch-store.mjs';
 import type {Stats} from 'node:fs';
-import type {FileHandle} from 'node:fs/promises';
 
 // Native dispatch lease, host-service record and start-host-service result JSON; shapeStartHostServiceResult normalizes the fields before they are returned.
 type Dict=Record<string,any>;
@@ -95,10 +95,10 @@ async function writeRecord(artifactDir:string, result:Dict, endpoint:NativeEndpo
 }
 
 async function readEndpoint(scratch:string, uid:number) {
-  let file:FileHandle|undefined;
+  let file:Awaited<ReturnType<typeof openNoFollow>>|undefined;
   try {
     if (!ownedDirectory(await statIfPresent(scratch), uid)) return null;
-    file = await fs.open(path.join(scratch, 'services.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    file = await openNoFollow(path.join(scratch, 'services.json'), constants.O_RDONLY | constants.O_NONBLOCK);
     const stat = await file.stat();
     if (!stat.isFile() || stat.uid !== uid || stat.size > MAX_SERVICES_FILE_BYTES) return null;
     const bytes = Buffer.alloc(MAX_SERVICES_FILE_BYTES + 1);

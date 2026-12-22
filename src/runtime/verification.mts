@@ -1,3 +1,4 @@
+import {openNoFollow, fstatIdentity} from './host-native.mjs';
 // Cooperative workflow state, request, evidence and record JSON; schema validation checks each field before use.
 type JsonInput=any;
 import fs from 'node:fs/promises';
@@ -285,6 +286,23 @@ function defaultRunner({cwd,args}:{cwd:string;args:string[]}){
 }
 /** Read tracked/untracked regular bytes, deletions and modes without staging or execution.
  * The snapshot is cooperative evidence at observation time, not an atomic execution sandbox. */
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function fileIdentity(handle:{fd:number}, stat:FileIdentity) {
+ return process.platform==='win32'?fstatIdentity(handle.fd):stat;
+}
+
+async function namedFileIdentity(filename:string) {
+ if(process.platform!=='win32')return fs.lstat(filename);
+ const handle=await openNoFollow(filename,constants.O_RDONLY|constants.O_NONBLOCK);
+ try{return fstatIdentity(handle.fd);}
+ finally{await handle.close();}
+}
+
 export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{state:JsonInput;gitRunner?:GitRunner}){
  const inventory=await gitRunner({cwd:state.target.realpath,args:['ls-files','--cached','--others','--exclude-standard','-z']});
  if(inventory?.status!==0||inventory.error||!Buffer.isBuffer(inventory.stdout))throw Error('Verification inventory query failed');
@@ -299,7 +317,7 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
  for(const name of names){
   if(!name||name.includes('\\')||name.includes('\n')||name.includes('\r')||path.isAbsolute(name)||name.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Invalid verification path');
   const file=path.join(state.target.realpath,...name.split('/'));
-  try{await inspectPath(file);const handle=await fs.open(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);let stat,bytes;try{stat=await handle.stat();if(!stat.isFile())throw Error('Verification requires regular files');bytes=await handle.readFile();const after=await handle.stat(),named=await fs.lstat(file);if(stat.dev!==after.dev||stat.ino!==after.ino||stat.size!==after.size||stat.mtimeMs!==after.mtimeMs||stat.mode!==after.mode||after.dev!==named.dev||after.ino!==named.ino)throw Error('Verification file changed while reading');}finally{await handle.close();}await inspectPath(file);rows.push({path:file,mode:stat.mode&0o777,hash:'sha256:'+createHash('sha256').update(bytes).digest('hex')});}
+  try{await inspectPath(file);const handle=await openNoFollow(file,constants.O_RDONLY|constants.O_NONBLOCK);let stat,bytes;try{stat=await handle.stat();if(!stat.isFile())throw Error('Verification requires regular files');bytes=await handle.readFile() as Buffer;const after=await handle.stat(),named=await namedFileIdentity(file);if(!sameFileIdentity(fileIdentity(handle,stat),fileIdentity(handle,after))||stat.size!==after.size||stat.mtimeMs!==after.mtimeMs||stat.mode!==after.mode||!sameFileIdentity(fileIdentity(handle,after),named))throw Error('Verification file changed while reading');}finally{await handle.close();}await inspectPath(file);rows.push({path:file,mode:stat.mode&0o777,hash:'sha256:'+createHash('sha256').update(bytes).digest('hex')});}
   catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;rows.push({path:file,deleted:true});}
  }
  const tasks:Record<string,JsonInput>={},taskSnapshots:Record<string,JsonInput>={};

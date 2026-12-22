@@ -435,13 +435,20 @@ test('corepack shim skips invalid entries', async t => {
         await fs.writeFile(filename, Buffer.alloc(kind === 'oversized' ? 65537 : 65536));
       }
       let read = false;
-      const io = {...fs, async readFile(file) {
-        assert.equal(file, filename);
-        read = true;
-        return Buffer.alloc(65537);
-      }};
+      const open = fs.open;
+      t.mock.method(fs, 'open', async (file, ...args) => {
+        const handle = await open(file, ...args);
+        if (file === filename) {
+          t.mock.method(handle, 'readFile', async () => {
+            assert.equal(file, filename);
+            read = true;
+            return Buffer.alloc(65537);
+          });
+        }
+        return handle;
+      });
       const before = await hostDigest(...hostRoots);
-      const result = await prepare(['pnpm'], io);
+      const result = await prepare(['pnpm']);
       assert.equal(await hostDigest(...hostRoots), before);
       assert.deepEqual(result, {created: []});
       assert.equal(read, kind === 'grew during read');

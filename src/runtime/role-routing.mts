@@ -1,3 +1,4 @@
+import {openNoFollow, fstatIdentity} from './host-native.mjs';
 import {runtimeRegistryOf, routingProfileFile} from './platform-registry.mjs';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
@@ -32,35 +33,54 @@ export type RoutingContext=RegistryContext&{cwd?:string;userHome?:string;env?:No
 export type InvalidField={field:string;problem:string;expected:string};
 export type RoutingError=Error&{code?:string;residualPaths?:string[];failure?:unknown;value?:unknown};
 type ObservedTarget=WorktreeTarget&{realpath:string;gitCommonDir:string};
-type StatSnapshot=Array<{filename:string;stat:BigIntStats}>;
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function withFileIdentity<T extends FileIdentity>(stat:T, handle?:{fd:number}) {
+ const {dev,ino}=process.platform==='win32'&&handle?fstatIdentity(handle.fd):stat;
+ return Object.assign(stat,{identity:{dev,ino}});
+}
+
+type RoutingFileStat=ReturnType<typeof withFileIdentity<BigIntStats>>;
+type StatSnapshot=Array<{filename:string;stat:RoutingFileStat}>;
+
+async function routingFileStat(filename:string){
+ if(process.platform!=='win32')return withFileIdentity(await fs.lstat(filename,{bigint:true}));
+ const handle=await openNoFollow(filename,constants.O_RDONLY);
+ try{return withFileIdentity(await handle.stat({bigint:true}),handle);}
+ finally{await handle.close();}
+}
 
 const exact=(value:unknown,keys:string[])=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const hash=(bytes:Buffer)=>'sha256:'+crypto.createHash('sha256').update(bytes).digest('hex');
-const equalStat=(a:BigIntStats,b:BigIntStats)=>(['dev','ino','mode','size','mtimeNs','ctimeNs'] as const).every(key=>a[key]===b[key]);
+const equalStat=(a:RoutingFileStat,b:RoutingFileStat)=>sameFileIdentity(a.identity,b.identity)&&(['mode','size','mtimeNs','ctimeNs'] as const).every(key=>a[key]===b[key]);
 const validHash=(value:unknown)=>typeof value==='string'&&/^sha256:[a-f0-9]{64}$/.test(value);
 const FINAL_SCOPES = ['initial', 'shard', 'recheck'];
 
 async function readStable(filename:string,snapshot:StatSnapshot){
  await inspectPath(filename);
- const before=await fs.lstat(filename,{bigint:true});
+ const before=await routingFileStat(filename);
  if(!before.isFile()||before.isSymbolicLink()||before.size>10485760n)throw Error('Unsafe file');
- const handle=await fs.open(filename,constants.O_RDONLY|constants.O_NOFOLLOW);
+ const handle=await openNoFollow(filename,constants.O_RDONLY);
  try{
-  const opened=await handle.stat({bigint:true});if(!equalStat(before,opened))throw Error('File changed');
-  const bytes=await handle.readFile();const after=await handle.stat({bigint:true});const named=await fs.lstat(filename,{bigint:true});
+  const opened=withFileIdentity(await handle.stat({bigint:true}),handle);if(!equalStat(before,opened))throw Error('File changed');
+  const bytes=await handle.readFile() as Buffer;const after=withFileIdentity(await handle.stat({bigint:true}),handle);const named=await routingFileStat(filename);
   if(!equalStat(opened,after)||!equalStat(after,named))throw Error('File changed');
   snapshot.push({filename,stat:named});return bytes;
  }finally{await handle.close();}
 }
 async function checkSnapshot(snapshot:StatSnapshot){
- for(const entry of snapshot){await inspectPath(entry.filename);if(!equalStat(entry.stat,await fs.lstat(entry.filename,{bigint:true})))throw Error('File changed');}
+ for(const entry of snapshot){await inspectPath(entry.filename);if(!equalStat(entry.stat,await routingFileStat(entry.filename)))throw Error('File changed');}
 }
 export async function acquireRoleRoutingLock(home:string){
  await inspectPath(home,{directory:true});
  const filename=path.join(home,'arc-role-platform-routing.lock'),operationId=crypto.randomUUID();
- const handle=await fs.open(filename,'wx',0o600);let identity:BigIntStats|undefined,closed=false;
+ const handle=await fs.open(filename,'wx',0o600);let identity:RoutingFileStat|undefined,closed=false;
  try{
-  identity=await handle.stat({bigint:true});
+  identity=withFileIdentity(await handle.stat({bigint:true}),handle);
   if(!identity.isFile())throw Error('Created lock is not a regular file');
   await handle.writeFile(JSON.stringify({version:1,operationId,pid:process.pid,createdAt:new Date().toISOString()})+'\n');
   await handle.sync();
@@ -69,8 +89,8 @@ export async function acquireRoleRoutingLock(home:string){
   let residual=true;
   try{
    if(!identity?.isFile())throw Error('Created lock identity is unavailable');
-   const opened=await handle.stat({bigint:true}),named=await fs.lstat(filename,{bigint:true});
-   if(!opened.isFile()||!named.isFile()||named.isSymbolicLink()||opened.dev!==identity.dev||opened.ino!==identity.ino||named.dev!==identity.dev||named.ino!==identity.ino)throw Error('Created lock identity changed');
+   const opened=withFileIdentity(await handle.stat({bigint:true}),handle),named=await routingFileStat(filename);
+   if(!opened.isFile()||!named.isFile()||named.isSymbolicLink()||!sameFileIdentity(opened.identity,identity.identity)||!sameFileIdentity(named.identity,identity.identity))throw Error('Created lock identity changed');
    await fs.unlink(filename);residual=false;
   }catch{}
   if(!closed)try{await handle.close();}catch{}
@@ -79,11 +99,11 @@ export async function acquireRoleRoutingLock(home:string){
  }
  return async()=>{
   try{
-   const stat=await fs.lstat(filename,{bigint:true});
-   if(!stat.isFile()||stat.isSymbolicLink()||stat.dev!==identity!.dev||stat.ino!==identity!.ino)return false;
+   const stat=await routingFileStat(filename);
+   if(!stat.isFile()||stat.isSymbolicLink()||!sameFileIdentity(stat.identity,identity!.identity))return false;
    const data=JSON.parse(await fs.readFile(filename,'utf8'));
    if(!exact(data,['version','operationId','pid','createdAt'])||data.version!==1||data.operationId!==operationId||data.pid!==process.pid)return false;
-   const current=await fs.lstat(filename,{bigint:true});if(current.dev!==identity!.dev||current.ino!==identity!.ino)return false;
+   const current=await routingFileStat(filename);if(!sameFileIdentity(current.identity,identity!.identity))return false;
    await fs.unlink(filename);return true;
   }catch{return false;}
  };
@@ -140,7 +160,7 @@ export async function probeHomeWritable(home:string, {unlink = fs.unlink}:{unlin
  const file = path.join(home, '.arc-host-probe-' + crypto.randomUUID());
  let handle;
  try {
-  handle = await fs.open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  handle = await openNoFollow(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
  } catch (error) {
   return {ok: false, code: HOST_ERRORS.includes((error as NodeJS.ErrnoException|null)?.code!) ? 'host_sandbox_blocked' : 'activation_unverified'};
  }
@@ -528,8 +548,11 @@ export function finalTesterCheckOf({leases, workflowId}:{leases:Lease[];workflow
 async function readCooperativeState(target:ObservedTarget,workflowId:string){
  try{
   const filename=await workflowStatePath(target,workflowId);
-  const state=validateCooperativeState(JSON.parse(await fs.readFile(filename,{encoding:'utf8',flag:constants.O_RDONLY|constants.O_NOFOLLOW})));
-  return state.workflowId===workflowId?state:null;
+  const handle=await openNoFollow(filename,constants.O_RDONLY);
+  try{
+   const state=validateCooperativeState(JSON.parse(await handle.readFile('utf8') as string));
+   return state.workflowId===workflowId?state:null;
+  }finally{await handle.close();}
  }catch{return null;}
 }
 

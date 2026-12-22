@@ -1,3 +1,4 @@
+import {openNoFollow, fstatIdentity} from './host-native.mjs';
 import path from 'node:path';
 import {constants} from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -830,8 +831,13 @@ async function corepackVersionTable(io:FsIo, root:string) {
   try {
     const stat = await io.lstat(filename);
     if (!stat.isFile() || stat.size > limit) return null;
-    const bytes = await io.readFile(filename, {flag: constants.O_RDONLY | constants.O_NOFOLLOW});
-    return bytes.length <= limit ? bytes : null;
+    const handle = await openNoFollow(filename, constants.O_RDONLY);
+    try {
+      const bytes = await handle.readFile();
+      return bytes.length <= limit ? bytes : null;
+    } finally {
+      await handle.close();
+    }
   } catch {
     return null;
   }
@@ -957,11 +963,33 @@ const sameEntry = (a:Identity|null|undefined, b:Identity) => a && a.dev === b.de
 const sameVersion = (a:Stats|null|undefined, b:Stats) => sameEntry(a, b) && a!.size === b.size && a!.mtimeMs === b.mtimeMs && a!.ctimeMs === b.ctimeMs;
 const ownedDirectory = (stat:Stats|null|undefined, identity?:Identity|null) => stat?.isDirectory() && stat.uid === process.geteuid!() && identity && sameEntry(stat, identity);
 
-async function readEvidenceFile(filename:string, stat:Stats, maxBytes:number, parentIntact:()=>Promise<unknown>) {
-  const source = await fsp.open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function withFileIdentity<T extends FileIdentity>(stat:T, handle?:{fd:number}) {
+ const {dev,ino}=process.platform==='win32'&&handle?fstatIdentity(handle.fd):stat;
+ return Object.assign(stat,{identity:{dev,ino}});
+}
+
+async function asyncEvidenceFileStat(filename:string) {
+ const handle=await openNoFollow(filename,constants.O_RDONLY|constants.O_NONBLOCK);
+ try{return withFileIdentity(await handle.stat(),handle);}
+ finally{await handle.close();}
+}
+
+type EvidenceFileStat = ReturnType<typeof withFileIdentity<Stats>>;
+
+const evidenceFileStat = (filename:string, stat:Stats) =>
+  process.platform === 'win32' ? asyncEvidenceFileStat(filename) : withFileIdentity(stat);
+
+async function readEvidenceFile(filename:string, stat:EvidenceFileStat, maxBytes:number, parentIntact:()=>Promise<unknown>) {
+  const source = await openNoFollow(filename, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    const current = await source.stat();
-    if (!current.isFile() || !sameEntry(current, stat) || !await parentIntact()) return {skipped: true};
+    const current = withFileIdentity(await source.stat(), source);
+    if (!current.isFile() || !sameFileIdentity(current.identity, stat.identity) || !await parentIntact()) return {skipped: true};
     if (current.size > maxBytes) return {truncated: true};
     // Read at most one extra byte so a file that grows during collection cannot bypass the limits.
     const buffer = Buffer.alloc(current.size + 1);
@@ -1051,16 +1079,22 @@ export async function collectEvidence({scratch, artifactDir, limits = EVIDENCE_L
         await walk(source, entry, intact, depth + 1);
         if (result.truncated) return;
       } else if (entry?.isFile()) {
+        const file = await evidenceFileStat(source, entry);
+        if (!file.isFile()) { skip(relative); continue; }
         const maxBytes = Math.min(limits.fileBytes, limits.totalBytes - totalBytes);
-        if (entry.size > maxBytes) { skip(relative, true); return; }
-        const {bytes, truncated} = await readEvidenceFile(source, entry, maxBytes, intact);
+        if (file.size > maxBytes) { skip(relative, true); return; }
+        const {bytes, truncated} = await readEvidenceFile(source, file, maxBytes, intact);
         if (truncated) { skip(relative, true); return; }
         if (!bytes) { skip(relative); continue; }
         if (verifyExisting) {
-          const copy = await lstatIfPresent(destination);
+          const namedCopy = await lstatIfPresent(destination);
+          const copy = namedCopy?.isFile() ? await evidenceFileStat(destination, namedCopy) : null;
           if (!copy?.isFile() || copy.uid !== process.geteuid!() || copy.size !== bytes.length) throw unverified();
           const {bytes: copied} = await readEvidenceFile(destination, copy, bytes.length, intact);
-          if (!copied?.equals(bytes) || !sameVersion(await lstatIfPresent(source), entry)) throw unverified();
+          const current = await lstatIfPresent(source);
+          const version = current?.isFile() ? await evidenceFileStat(source, current) : null;
+          if (!copied?.equals(bytes) || !version || !sameFileIdentity(version.identity, file.identity) ||
+              version.size !== file.size || version.mtimeMs !== file.mtimeMs || version.ctimeMs !== file.ctimeMs) throw unverified();
         } else {
           const output = await fsp.open(destination, 'wx', 0o600);
           try {

@@ -1,3 +1,4 @@
+import {openNoFollow} from './host-native.mjs';
 // Detached supervisor for bridge dispatches: the only code that starts a bridge child CLI.
 // It records state transitions under the routing lock, observes the child stream, enforces timeout/cancel, and writes the terminal state only after the child's exit is observed.
 import fs from 'node:fs';
@@ -23,7 +24,6 @@ import {isUiRole, parseUiEvidenceBlock, uiEvidenceProblems, uiSurfacesOf} from '
 import {copyUiSkills, loadUiSkills, removeLeftoverUiSkills, removeUiSkills} from './ui-skills.mjs';
 import type {UiProblem} from './ui-evidence.mjs';
 import type {UiSkillsCopy} from './ui-skills.mjs';
-import type {FileHandle} from 'node:fs/promises';
 import type {ChildProcessByStdio} from 'node:child_process';
 import type {Readable, Writable} from 'node:stream';
 import type {PlatformRegistry} from './platform-registry.mjs';
@@ -277,12 +277,12 @@ const DESCENDANT_START = new RegExp(`^${LSTART.source}$`);
 export const descendantRecord = (stats:DescendantStats|null|undefined) => stats && (stats.observed > 0 || stats.truncated) ? {escapedDescendants: stats} : {};
 
 export async function reapRecordedDescendants(artifactDir:string, lease:Lease, options?:Parameters<typeof reapDescendants>[1]) {
-  let file:FileHandle|undefined;
+  let file:Awaited<ReturnType<typeof openNoFollow>>|undefined;
   try {
-    file = await fsp.open(path.join(artifactDir, DESCENDANTS_FILE), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    file = await openNoFollow(path.join(artifactDir, DESCENDANTS_FILE), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     const stat = await file.stat();
     if (!stat.isFile() || stat.uid !== process.geteuid?.() || stat.size > 65536) return {};
-    const snapshot = JSON.parse(await file.readFile('utf8'));
+    const snapshot = JSON.parse(await file.readFile('utf8') as string);
     const {version, dispatchId, segment, rootPid, rootPgid, rootStartTime, truncated, entries} = snapshot;
     // Bind the snapshot to its lease. Tampering by a user with the same UID is outside this boundary.
     if (Object.keys(snapshot).length !== 8 || version !== 1 || dispatchId !== lease.dispatchId || segment !== (lease.segment ?? 0) || !validPid(rootPid) || rootPid !== lease.child?.pid || rootPgid !== rootPid) return {};
@@ -393,13 +393,13 @@ const quarantineOptions = (artifactDir:string, anchorHome:string, lease:Lease) =
 });
 
 export async function reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs, pendingPgid}:{artifactDir:string;lease:Lease;scratch:string;scratchParent?:string|null;anchorHome:string;graceMs:number;pendingPgid?:number}) {
-  let file:FileHandle|undefined, evidence:Awaited<ReturnType<typeof collectEvidence>>|null = null;
+  let file:Awaited<ReturnType<typeof openNoFollow>>|undefined, evidence:Awaited<ReturnType<typeof collectEvidence>>|null = null;
   const warning = () => ({cleanup: 'warning', evidence});
   try {
     const requested = lease.toolAccess.services;
     const uid = process.geteuid!();
     const hostDir = hostDirFor(lease.dispatchId);
-    file = await fsp.open(path.join(artifactDir, HOST_SERVICES_FILE), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    file = await openNoFollow(path.join(artifactDir, HOST_SERVICES_FILE), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     const stat = await file.stat();
     if (!stat.isFile() || stat.uid !== uid || stat.size > HOST_SERVICES_MAX_BYTES) return warning();
     const bytes = Buffer.alloc(HOST_SERVICES_MAX_BYTES + 1);
@@ -543,7 +543,7 @@ export async function startSupervisor({codexHome, dispatchId, cwd, userHome, env
 
 async function resultUiEvidence(resultPath: string): Promise<ReturnType<typeof parseUiEvidenceBlock>> {
   try {
-    const file = await fsp.open(resultPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const file = await openNoFollow(resultPath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     try {
       const stat = await file.stat();
       if (!stat.isFile()) throw Error('Invalid result file');

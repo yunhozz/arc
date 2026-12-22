@@ -1,3 +1,4 @@
+import {openNoFollow, fstatIdentity} from './host-native.mjs';
 // Pure observation helpers: stream/transcript/rollout normalization, model, permission and failure judgement, and worktree snapshot comparison.
 // The only process started here is read-only `git` for snapshots; no CLI is ever run.
 export {normalizeGeminiStreamEvent} from './gemini-stream.mjs';
@@ -304,15 +305,37 @@ async function contentDigest(filename:string) {
 
 const missingTree = (error:NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR';
 const CONTROL_TREE_LIMIT = 1000;
-const controlStat = (filename:string) => fsp.lstat(filename).catch((error:NodeJS.ErrnoException) => {
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function withFileIdentity<T extends FileIdentity>(stat:T, handle?:{fd:number}) {
+ const {dev,ino}=process.platform==='win32'&&handle?fstatIdentity(handle.fd):stat;
+ return Object.assign(stat,{identity:{dev,ino}});
+}
+
+async function statNamedFile(filename:string) {
+ if(process.platform!=='win32')return withFileIdentity(await fsp.lstat(filename));
+ const handle=await openNoFollow(filename,fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+ try{return withFileIdentity(await handle.stat(),handle);}
+ finally{await handle.close();}
+}
+
+const controlStat = (filename:string) => fsp.lstat(filename).then(stat =>
+  process.platform === 'win32' && stat.isFile() ? statNamedFile(filename) : withFileIdentity(stat)
+).catch((error:NodeJS.ErrnoException) => {
   if (missingTree(error)) return null;
   throw error;
 });
-const sameControlEntry = (stat:fs.Stats, current:fs.Stats|null|undefined) => current?.dev === stat.dev && current?.ino === stat.ino;
-const entryIntact = async (filename:string, stat:fs.Stats) => sameControlEntry(stat, await controlStat(filename));
+type ControlStat = ReturnType<typeof withFileIdentity<fs.Stats>>;
+const sameControlEntry = (stat:ControlStat, current:ControlStat|null|undefined) =>
+  current !== null && current !== undefined && sameFileIdentity(stat.identity, current.identity);
+const entryIntact = async (filename:string, stat:ControlStat) => sameControlEntry(stat, await controlStat(filename));
 const rootIntact = async () => true;
 
-async function controlFileState(filename:string, {project, stat, parentIntact = rootIntact}:{project?:(bytes:Buffer)=>string|null; stat?:fs.Stats|null; parentIntact?:()=>Promise<boolean>} = {}) {
+async function controlFileState(filename:string, {project, stat, parentIntact = rootIntact}:{project?:(bytes:Buffer)=>string|null; stat?:ControlStat|null; parentIntact?:()=>Promise<boolean>} = {}) {
   let handle, bytes, digest;
   let intact = parentIntact;
   try {
@@ -328,11 +351,11 @@ async function controlFileState(filename:string, {project, stat, parentIntact = 
     if (!stat.isFile()) return sha256('directory');
 
     // Refuse a replacement symlink and verify the opened file before reading bytes.
-    const {O_RDONLY, O_NOFOLLOW, O_NONBLOCK} = fs.constants;
-    handle = await fsp.open(filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    if (!sameControlEntry(stat, await handle.stat()) || !await intact()) return 'changed';
+    const {O_RDONLY, O_NONBLOCK} = fs.constants;
+    handle = await openNoFollow(filename, O_RDONLY | O_NONBLOCK);
+    if (!sameControlEntry(stat, withFileIdentity(await handle.stat(), handle)) || !await intact()) return 'changed';
     if (project) {
-      bytes = await handle.readFile();
+      bytes = await handle.readFile() as Buffer;
     } else {
       const hash = crypto.createHash('sha256');
       for await (const chunk of handle.createReadStream({autoClose: false})) hash.update(chunk);
@@ -345,12 +368,12 @@ async function controlFileState(filename:string, {project, stat, parentIntact = 
     if (handle) await handle.close();
   }
   const projection = project ? project(bytes!) : null;
-  return projection === null ? `${digest ?? sha256(bytes!)}:${stat.dev}:${stat.ino}` : sha256('projection:' + projection);
+  return projection === null ? `${digest ?? sha256(bytes!)}:${stat.identity.dev}:${stat.identity.ino}` : sha256('projection:' + projection);
 }
 
 async function snapshotControlTree(root:string, label:string) {
   const entries = new Map();
-  const walk = async (dir:string, prefix:string, stat:fs.Stats, parentIntact:()=>Promise<boolean>):Promise<void> => {
+  const walk = async (dir:string, prefix:string, stat:ControlStat, parentIntact:()=>Promise<boolean>):Promise<void> => {
     const intact = async () => await parentIntact() && await entryIntact(dir, stat);
     const markChanged = () => {
       for (const entry of entries.keys()) if (entry.startsWith(prefix + '/')) entries.delete(entry);
@@ -378,7 +401,7 @@ async function snapshotControlTree(root:string, label:string) {
         entries.set(entry, sha256('unreadable'));
       }
       if (state?.isDirectory()) {
-        entries.set(entry + '/', `directory:${state.dev}:${state.ino}`);
+        entries.set(entry + '/', `directory:${state.identity.dev}:${state.identity.ino}`);
         if (entries.size <= CONTROL_TREE_LIMIT) await walk(filename, entry, state, intact);
       } else if (state) {
         entries.set(entry, await controlFileState(filename, {stat: state, parentIntact: intact}));

@@ -149,3 +149,62 @@ test('lock no longer weakens O_NOFOLLOW', () => {
   const source = fs.readFileSync(new URL('../../lib/management/lock.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /O_NOFOLLOW/);
 });
+
+test('O_NOFOLLOW is used only inside the C2 modules', () => {
+  const root = new URL('../../', import.meta.url);
+  const allowed = new Set(['lib/safe-fs/native.mjs', 'src/runtime/host-native.mts']);
+  const outsideC2 = [];
+  const weakened = [];
+  function scan(directory) {
+    for (const entry of fs.readdirSync(new URL(directory + '/', root), {withFileTypes: true})) {
+      const relative = directory + '/' + entry.name;
+      if (relative === 'lib/runtime') continue;
+      if (entry.isDirectory()) scan(relative);
+      if (!entry.isFile() || !/\.(?:mjs|mts)$/.test(entry.name)) continue;
+      const source = fs.readFileSync(new URL(relative, root), 'utf8');
+      if (/O_NOFOLLOW/.test(source) && !allowed.has(relative)) outsideC2.push(relative);
+      if (/O_NOFOLLOW\s*\?\?\s*0/.test(source)) weakened.push(relative);
+    }
+  }
+  scan('lib');
+  scan('src');
+  assert.deepEqual({outsideC2: outsideC2.sort(), weakened: weakened.sort()}, {outsideC2: [], weakened: []});
+});
+
+test('runtime readFile call sites open without following links', {skip: windows}, async t => {
+  const {createRoutingFixture} = await import('./role-fixtures.mjs');
+  const {prepareCooperativeAssignmentFixture} = await import('./fixtures/cooperative-assignment.mjs');
+  const {prepareRoleDispatch} = await import('../../lib/runtime/role-routing.mjs');
+  const {createHash} = await import('node:crypto');
+  const {execFileSync} = await import('node:child_process');
+  const fixture = await createRoutingFixture(t);
+  await fixture.cli('claude', {version: '2.1.322 (Claude Code)'});
+  await fixture.cli('codex', {version: 'codex-cli 0.167.0'});
+  const git = (...args) => execFileSync('git', args, {cwd: fixture.cwd, encoding: 'utf8'}).trim();
+  const documents = ['design', 'plan'].map(kind => {
+    const filename = kind + '.md';
+    const bytes = '# ' + kind + '\n';
+    fs.writeFileSync(path.join(fixture.cwd, filename), bytes);
+    return {kind, path: filename, approvedSha256: 'sha256:' + createHash('sha256').update(bytes).digest('hex')};
+  });
+  git('add', '--', 'design.md', 'plan.md');
+  git('commit', '-qm', 'Add routing documents');
+  const context = fixture.context();
+  const assignment = {
+    role: 'arc_implementer', requestId: 'state-link', taskId: 'T1', uiSurfaces: ['none'],
+    allowedPaths: ['src/file.js'], planRef: {depth: 'Planned', approvalRef: 'fixture:approval', documents},
+  };
+  await prepareCooperativeAssignmentFixture({cwd: fixture.cwd, workflowId: context.workflowId, assignment, commit: git('rev-parse', 'HEAD')});
+  const state = path.join(fixture.cwd, '.git', 'arc', 'workflows', context.workflowId, 'state.json');
+  const target = state + '.fixture';
+  fs.renameSync(state, target);
+  fs.symlinkSync(target, state);
+  const dispatch = () => prepareRoleDispatch({context, assignment, expectedRevision: fixture.revision});
+  const refused = await dispatch();
+  assert.equal(refused.decision, 'hold');
+  assert.deepEqual(refused.reasons.map(reason => reason.code), ['cooperative_assignment_missing']);
+  fs.unlinkSync(state);
+  fs.renameSync(target, state);
+  const accepted = await dispatch();
+  assert.equal(accepted.decision, 'allow');
+});

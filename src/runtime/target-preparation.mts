@@ -1,8 +1,26 @@
+import {openNoFollow, fstatIdentity} from './host-native.mjs';
 // Cooperative workflow state, request, evidence and record JSON; schema validation checks each field before use.
 type JsonInput=any;
 const same=(a:JsonInput,b:JsonInput)=>JSON.stringify(a)===JSON.stringify(b);
 const text=(value:JsonInput)=>typeof value==='string'&&value.length>0;
 const relative=(value:JsonInput)=>text(value)&&!/[\\\x00\r\n:]/.test(value)&&!value.startsWith('/')&&!value.split('/').some((part:JsonInput)=>!part||part==='.'||part==='..');
+
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function fileIdentity(handle:{fd:number}, stat:FileIdentity) {
+ return process.platform==='win32'?fstatIdentity(handle.fd):stat;
+}
+
+async function namedFileIdentity(filename:string) {
+ if(process.platform!=='win32')return fs.lstat(filename);
+ const handle=await openNoFollow(filename,constants.O_RDONLY|constants.O_NONBLOCK);
+ try{return fstatIdentity(handle.fd);}
+ finally{await handle.close();}
+}
 
 export async function readTargetPreparationEvidence({state,targetIntent,destination,observe=observeCooperativeTarget,readChanges=readCooperativeChanges,gitRunner}:{state:JsonInput;targetIntent:JsonInput;destination:JsonInput;observe?:typeof observeCooperativeTarget;readChanges?:typeof readCooperativeChanges;gitRunner?:GitRunner}={} as {state:JsonInput;targetIntent:JsonInput;destination:JsonInput;observe?:typeof observeCooperativeTarget;readChanges?:typeof readCooperativeChanges;gitRunner?:GitRunner}){
  const sourceTarget=await observe(state.target.realpath);
@@ -25,9 +43,9 @@ export async function readTargetPreparationEvidence({state,targetIntent,destinat
   if(!relative(destination.path))throw Error('Invalid destination path');
   const filename=path.join(target.realpath!,...destination.path.split('/'));
   if(!within(target.realpath!,filename))throw Error('Destination path escapes workspace');
-  await inspectPath(filename);const handle=await fs.open(filename,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  await inspectPath(filename);const handle=await openNoFollow(filename,constants.O_RDONLY|constants.O_NONBLOCK);
   let bytes,after;
-  try{const before=await handle.stat();if(!before.isFile())throw Error('Destination must be a regular file');bytes=await handle.readFile();after=await handle.stat();const named=await fs.lstat(filename);if(before.dev!==after.dev||before.ino!==after.ino||before.size!==after.size||before.mtimeMs!==after.mtimeMs||before.mode!==after.mode||after.dev!==named.dev||after.ino!==named.ino)throw Error('Destination changed while reading');}finally{await handle.close();}
+  try{const before=await handle.stat();if(!before.isFile())throw Error('Destination must be a regular file');bytes=await handle.readFile() as Buffer;after=await handle.stat();const named=await namedFileIdentity(filename);if(!sameFileIdentity(fileIdentity(handle,before),fileIdentity(handle,after))||before.size!==after.size||before.mtimeMs!==after.mtimeMs||before.mode!==after.mode||!sameFileIdentity(fileIdentity(handle,after),named))throw Error('Destination changed while reading');}finally{await handle.close();}
   await inspectPath(filename);if(!within(target.realpath!,await fs.realpath(filename)))throw Error('Destination path escapes workspace');
   result.document={path:destination.path,hash:'sha256:'+createHash('sha256').update(bytes).digest('hex'),mode:0o100000|(after.mode&0o777),verification:{status:'verified',source:'local-bytes'}};
  }
