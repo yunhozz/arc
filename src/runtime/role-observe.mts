@@ -8,8 +8,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
-import {execFile, spawnSync} from 'node:child_process';
-import {promisify} from 'node:util';
+import {execGit, spawnGitSync} from './local-cli.mjs';
 import {DEFAULT_POLICY, CATALOG_MODEL_ALIASES} from './role-dispatch-policy.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
 import {hostPath, observeCooperativeTarget} from './scope.mjs';
@@ -17,7 +16,6 @@ import {hostPath, observeCooperativeTarget} from './scope.mjs';
 // Platform CLI stream events and rollout/transcript lines (Claude, Codex, Gemini JSON); fields are checked with isObject/text before use.
 type CliEvent=Record<string,any>;
 
-const execFileAsync = promisify(execFile);
 const isObject = (value:unknown):value is CliEvent => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value:unknown) => typeof value === 'string' && value !== '' ? value : undefined;
 const defined = (object:CliEvent) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
@@ -262,7 +260,7 @@ const gitEnv = () => {
   return Object.assign(env, {GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0'});
 };
 const runGit = (cwd:string, args:string[], env = gitEnv()) =>
-  execFileAsync('git', ['--no-optional-locks', '--no-pager', '-c', 'core.fsmonitor=false', ...args], {cwd, env, encoding: 'utf8', timeout: 60000, maxBuffer: 256 * 1024 * 1024});
+  execGit(['--no-optional-locks', '--no-pager', '-c', 'core.fsmonitor=false', ...args], {cwd, env, encoding: 'utf8', timeout: 60000, maxBuffer: 256 * 1024 * 1024});
 const git = async (cwd:string, args:string[], {allowFailure = false, allowUnsupportedZ = false}:{allowFailure?:boolean; allowUnsupportedZ?:boolean} = {}) => {
   const env = gitEnv();
   if (allowUnsupportedZ) env.LC_ALL = 'C';
@@ -287,7 +285,7 @@ const sha256 = (value:string | Uint8Array) => crypto.createHash('sha256').update
 
 /** Resolve the worktree root for a cwd that may be a subdirectory. */
 export async function resolveWorktree(cwd:string) {
-  const result = spawnSync('git', ['--no-pager', 'rev-parse', '--show-toplevel'], {cwd, env: gitEnv(), encoding: 'utf8', timeout: 10000});
+  const result = spawnGitSync(['--no-pager', 'rev-parse', '--show-toplevel'], {cwd, env: gitEnv(), encoding: 'utf8', timeout: 10000});
   if (result.error || result.status !== 0 || !result.stdout.endsWith('\n')) throw Error('Worktree root unavailable');
   // Git prints C:/dir on Windows; observeCooperativeTarget needs the native form.
   return observeCooperativeTarget(hostPath(result.stdout.slice(0, -1)));

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawnGitSync} from './local-cli.mjs';
 type ObservedTarget={realpath:string|null;gitCommonDir:string|null;gitDir:string|null;head:string|null;branch:string|null};
 export const absolute=(value:unknown):value is string=>typeof value==='string'&&path.isAbsolute(value)&&path.normalize(value)===value;
 export const within=(base:string,file:string)=>absolute(file)&&!path.relative(base,file).split(path.sep).includes('..')&&!path.isAbsolute(path.relative(base,file));
@@ -25,7 +25,7 @@ export async function observeCooperativeTarget(cwd:string){
  if(!absolute(cwd))throw Error('Absolute workspace required');await inspectPath(cwd,{directory:true});
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_OPTIONAL_LOCKS:'0',GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'});
- const query=(args:string[],detached=false)=>{const r=spawnSync('git',['--no-pager','-c','core.fsmonitor=false',...args],{cwd,env,encoding:'utf8',timeout:10000,maxBuffer:1024*1024});if(detached&&r.status===1&&!r.error)return null;if(r.status!==0||r.error||!r.stdout.endsWith('\n')||r.stdout.slice(0,-1).includes('\n'))throw Error('Git target observation failed');return r.stdout.slice(0,-1);};
+ const query=(args:string[],detached=false)=>{const r=spawnGitSync(['--no-pager','-c','core.fsmonitor=false',...args],{cwd,env,encoding:'utf8',timeout:10000,maxBuffer:1024*1024});if(detached&&r.status===1&&!r.error)return null;if(r.status!==0||r.error||!r.stdout.endsWith('\n')||r.stdout.slice(0,-1).includes('\n'))throw Error('Git target observation failed');return r.stdout.slice(0,-1);};
  const target={realpath:hostPath(query(['rev-parse','--show-toplevel'])!),gitCommonDir:hostPath(query(['rev-parse','--path-format=absolute','--git-common-dir'])!),gitDir:hostPath(query(['rev-parse','--absolute-git-dir'])!),head:query(['rev-parse','HEAD']),branch:query(['symbolic-ref','--quiet','--short','HEAD'],true)};
  await validateObservedTarget(cwd,target);return target;
 }

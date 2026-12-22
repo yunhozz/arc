@@ -164,6 +164,17 @@ test('Codex home rejects win32 drive roots', () => {
   }
 });
 
+test('F1-R5: win32 rejects the user home itself case-insensitively; POSIX comparison stays exact', () => {
+  const {home} = getPlatform('codex');
+  for (const value of ['C:\\Users\\test', 'c:\\users\\TEST', 'C:/USERS/test']) {
+    assert.throws(() => home.resolve({hostOS: 'win32', userHome: 'C:\\Users\\test', env: {CODEX_HOME: value}}), {
+      message: 'Target home must not be the filesystem or user-home root',
+    });
+  }
+  assert.equal(home.resolve({hostOS: 'win32', userHome: 'C:\\Users\\test', env: {CODEX_HOME: 'c:\\users\\test\\.codex'}}), 'c:\\users\\test\\.codex');
+  assert.equal(home.resolve({hostOS: 'darwin', userHome: '/users/test', env: {CODEX_HOME: '/users/TEST'}}), '/users/TEST');
+});
+
 test('Codex home accepts a win32 subdirectory', () => {
   const {home} = getPlatform('codex');
   const context = {hostOS: 'win32', userHome: 'C:\\Users\\test', cwd: 'C:\\work'};

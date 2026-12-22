@@ -435,7 +435,8 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
 const groupExists=(pid:number)=>{try{process.kill(-pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code!=='ESRCH';}};
 const pidExists=(pid:number)=>{try{process.kill(pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code!=='ESRCH';}};
 // win32 has no process groups: a launcher counts as present while the process table lists its pid, and an unreadable table counts as present.
-const winPidExists=(pid:number,io:HostIo)=>{try{return processTable(io).some(row=>row.pid===pid);}catch{return true;}};
+// A listed pid whose known start time differs from the record is a reused pid, so the launcher is gone.
+const winPidExists=({pid,startTime}:{pid:number;startTime?:string|null},io:HostIo)=>{try{return processTable(io).some(row=>row.pid===pid&&(row.startTime===null||row.startTime===startTime));}catch{return true;}};
 type HostIo=NonNullable<Parameters<typeof processTable>[0]>;
 const signalGroup=(pid:number,signal:NodeJS.Signals)=>{try{process.kill(-pid,signal);}catch{/* group already gone */}};
 /** Reserved leases have no child and are cleaned up at once. A live supervisor receives a cancel marker and records cancelled itself after observing the exit. An unknown lease (or one whose supervisor is gone) is stopped here only for a process identified by pid and start time, and cancelled only after the group is observed gone. */
@@ -469,7 +470,7 @@ export async function cancelRoleDispatch({context,dispatchId,now=Date.now(),poli
    }
    if(!supervisorAlive&&lease.toolAccess?.services.length)lostLease=lease;
    if(lease.child&&processAlive(lease.child,io)){if(!win)signalGroup(lease.child.pid,'SIGTERM');direct={lease,identified:true};}
-   else if(lease.child&&(win?!winPidExists(lease.child.pid,io):!groupExists(lease.child.pid)&&!pidExists(lease.child.pid)))direct={lease,identified:false};
+   else if(lease.child&&(win?!winPidExists(lease.child,io):!groupExists(lease.child.pid)&&!pidExists(lease.child.pid)))direct={lease,identified:false};
    else result=view(lease,'hold');
   },{retryMs:policy.lockRetryMs});
  }catch(error){

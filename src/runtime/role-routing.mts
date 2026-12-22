@@ -14,6 +14,7 @@ import {NON_TERMINAL_STATES, TERMINAL_STATES, createLease, listLeases, pruneTerm
 import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, claudeUserSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {grokUserConfigWidensScope} from './grok-sandbox.mjs';
 import {defaultEnvPresetCandidates, defaultToolAccess, effectiveGrants, markerPreset, suggestToolAccess, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
+import {platformSandboxHold} from './role-bridge-args.mjs';
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
 import {planningDocumentKinds} from './schema.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
@@ -621,7 +622,7 @@ function finalTesterBrief(finalScope:keyof typeof FINAL_TESTER_BRIEF_FIELDS,hasU
 }
 
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
-export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY}:{context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy}={} as {context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy}){
+export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY,hostOs=process.platform}:{context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform}={} as {context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
  const result:Dict=blankResult(host,environment,role);
  if(typeof assignment?.role==='string'&&Object.hasOwn(LEGACY_ROUTING_ROLES,assignment.role)){result.decision='deny';result.reasons=[reason('legacy_role_arc_qa')];return result;}
@@ -660,6 +661,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    let config;try{config=await readActivation(homes,expectedRevision,{anchorHome,host,runtimePlatforms} as {anchorHome:string;host:string;runtimePlatforms:PlatformRegistry});}catch{result.reasons=[reason('activation_unverified')];return;}
    const requested=config.roles[role],route=requested.platform===host?'native':'bridge';
    result.requested={...requested};result.route=route;result.profileName=profileName(requested.platform,role,{runtimePlatforms});
+   if(route==='bridge'){const hold=platformSandboxHold({platform:requested.platform,role,hostOs});if(hold){result.reasons=[{...reason(hold.reasonCode),releaseCondition:hold.message}];return;}}
    if(route==='bridge'&&allowedPathsCoverControl(assignment.allowedPaths??[])){result.reasons=[reason('permission_scope_unverified')];return;}
    const toolAccess=assignment.toolAccess===undefined?undefined:validateToolAccess(role,assignment.toolAccess);
    let granted;

@@ -1,9 +1,10 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
-import { spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import {runtimeRegistryOf} from './platform-registry.mjs';
-import type {ChildProcessByStdio} from 'node:child_process';
+import type {ChildProcessByStdio, ExecFileOptionsWithStringEncoding, SpawnSyncOptionsWithBufferEncoding, SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns} from 'node:child_process';
 import type {Readable} from 'node:stream';
 import type {HomeContext,RegistryContext} from './platform-registry.mjs';
 
@@ -79,6 +80,27 @@ export function resolveCommand(name:string, {env, cwd, platform = process.platfo
     }
   }
   return {reason: 'cli_not_found'};
+}
+type GitDeps = {platform?:NodeJS.Platform;io?:CommandIo};
+/** win32 runs only the PATH-resolved absolute git; POSIX keeps the bare name. null means not found (J83). */
+export function resolveGit(env:NodeJS.ProcessEnv, {platform = process.platform, io = fs}:GitDeps = {}):string|null {
+  if (platform !== 'win32') return 'git';
+  const command = resolveCommand('git', {env, platform, io});
+  return 'reason' in command || command.prefixArgs.length ? null : command.file;
+}
+const gitNotFound = (args:string[]) => Object.assign(Error('spawn git ENOENT'), {code: 'ENOENT', errno: -4058, syscall: 'spawn git', path: 'git', spawnargs: args});
+export function spawnGitSync(args:string[], options:SpawnSyncOptionsWithStringEncoding, deps?:GitDeps&{spawn?:typeof spawnSync}):SpawnSyncReturns<string>;
+export function spawnGitSync(args:string[], options:SpawnSyncOptionsWithBufferEncoding, deps?:GitDeps&{spawn?:typeof spawnSync}):SpawnSyncReturns<Buffer>;
+export function spawnGitSync(args:string[], options:any, deps:GitDeps&{spawn?:typeof spawnSync} = {}):any {
+  const file = resolveGit(options.env ?? process.env, deps);
+  if (file === null) return {error: gitNotFound(args), status: null, signal: null, output: null, pid: 0, stdout: null, stderr: null};
+  return (deps.spawn ?? spawnSync)(file, args, options);
+}
+export async function execGit(args:string[], options:ExecFileOptionsWithStringEncoding, deps:GitDeps&{execFile?:(file:string,args:string[],options:ExecFileOptionsWithStringEncoding)=>Promise<{stdout:string;stderr:string}>} = {}):Promise<{stdout:string;stderr:string}> {
+  const file = resolveGit(options.env ?? process.env, deps);
+  if (file === null) throw gitNotFound(args);
+  // promisify per call so a patched child_process.execFile is honoured.
+  return (deps.execFile ?? promisify(execFile))(file, args, options);
 }
 export const WINDOWS_COMMAND_LINE_LIMIT = 32000;
 export function windowsCommandLineLength(file:string, args:readonly string[]):number {

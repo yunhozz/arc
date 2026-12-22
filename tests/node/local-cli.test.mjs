@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {test} from 'node:test';
-import {checkWindowsCommandLine, resolveCommand, resolveLocalCli, windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
+import {fileURLToPath} from 'node:url';
+import {checkWindowsCommandLine, execGit, resolveCommand, resolveGit, resolveLocalCli, spawnGitSync, windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
 
 const npmDir = 'C:\\npm';
 const fixtures = Object.fromEntries(['claude', 'codex', 'gemini'].map(name =>
@@ -193,4 +194,71 @@ test('win32 the fixture fake CLI resolves through resolveLocalCli and answers th
   const version = spawnSync(context.executable, [...context.prefixArgs, '--version'], {encoding: 'utf8', env, shell: false, windowsHide: true, timeout: 30000});
   assert.equal(version.stdout, 'codex-cli 0.167.0', `status=${version.status} stderr=${version.stderr}`);
   assert.deepEqual(await probeCodexAuthStatus(context, {timeoutMs: 20000}), {platform: 'codex', authStatus: 'authenticated'});
+});
+
+// J83: win32 runs git only through the absolute PATH-resolved file; POSIX keeps the bare name.
+const gitIo = files => ({
+  statSync(file) { if (files.includes(file)) return {isFile: () => true}; throw new Error(`Missing file: ${file}`); },
+  readFileSync: () => '',
+  realpathSync: file => file,
+});
+const gitExe = 'C:\\Program Files\\Git\\cmd\\git.exe';
+test('resolveGit keeps the bare name on POSIX and resolves the absolute PATH file on win32', () => {
+  assert.equal(resolveGit({PATH: '/usr/bin'}, {platform: 'linux'}), 'git');
+  assert.equal(resolveGit({PATH: '/usr/bin'}, {platform: 'darwin'}), 'git');
+  assert.equal(resolveGit({Path: 'C:\\Program Files\\Git\\cmd'}, {platform: 'win32', io: gitIo([gitExe])}), gitExe);
+});
+test('resolveGit on win32 ignores a git.exe that exists only in cwd and skips empty and relative PATH entries', () => {
+  const visited = [];
+  const io = {...gitIo(['C:\\repo\\git.exe', '.\\git.exe', 'git.exe']), statSync(file) { visited.push(file); return gitIo(['C:\\repo\\git.exe', '.\\git.exe', 'git.exe']).statSync(file); }};
+  assert.equal(resolveGit({Path: ';.;bin;C:\\other'}, {platform: 'win32', io}), null);
+  assert.deepEqual(visited.filter(file => !file.startsWith('C:\\other')), []);
+  assert.equal(resolveGit({Path: ';.;bin;C:\\Program Files\\Git\\cmd'}, {platform: 'win32', io: gitIo([gitExe, 'C:\\repo\\git.exe'])}), gitExe);
+  assert.equal(resolveGit({}, {platform: 'win32', io: gitIo([gitExe])}), null);
+});
+test('resolveGit on win32 refuses a git shim that needs prefix arguments', () => {
+  const shim = 'C:\\npm\\git.cmd';
+  const io = {statSync: file => { if (file === shim || file === 'C:\\npm\\node_modules\\git.js') return {isFile: () => true}; throw new Error('missing'); },
+    readFileSync: () => '"%dp0%\\node_modules\\git.js" %*', realpathSync: file => file};
+  assert.deepEqual(resolveCommand('git', {env: {Path: 'C:\\npm'}, platform: 'win32', io}).prefixArgs?.length, 1);
+  assert.equal(resolveGit({Path: 'C:\\npm'}, {platform: 'win32', io}), null);
+});
+test('spawnGitSync and execGit pass the resolved absolute file and the unchanged args on win32', async () => {
+  const calls = [];
+  const env = {Path: 'C:\\Program Files\\Git\\cmd'};
+  const io = gitIo([gitExe]);
+  const ran = spawnGitSync(['rev-parse'], {env, cwd: 'C:\\repo', encoding: 'utf8'}, {platform: 'win32', io, spawn: (...call) => { calls.push(call); return {status: 0, stdout: 'ok'}; }});
+  assert.equal(ran.stdout, 'ok');
+  await execGit(['status'], {env, cwd: 'C:\\repo', encoding: 'utf8'}, {platform: 'win32', io, execFile: async (...call) => { calls.push(call); return {stdout: 'x', stderr: ''}; }});
+  assert.deepEqual(calls.map(([file, args]) => [file, args]), [[gitExe, ['rev-parse']], [gitExe, ['status']]]);
+});
+test('a git that win32 cannot resolve fails like a missing git: ENOENT, never a bare-name run', async () => {
+  const bare = () => { throw Error('git must not be run by name'); };
+  const env = {Path: 'C:\\nowhere'};
+  const sync = spawnGitSync(['rev-parse'], {env, encoding: 'utf8'}, {platform: 'win32', io: gitIo([]), spawn: bare});
+  assert.equal(sync.error.code, 'ENOENT');
+  assert.equal(sync.status, null);
+  await assert.rejects(execGit(['rev-parse'], {env, encoding: 'utf8'}, {platform: 'win32', io: gitIo([]), execFile: bare}), {code: 'ENOENT'});
+});
+test('POSIX spawnGitSync still runs git by name', () => {
+  const calls = [];
+  spawnGitSync(['--version'], {env: {PATH: '/nowhere'}, encoding: 'utf8'}, {platform: 'linux', spawn: (...call) => { calls.push(call); return {status: 0}; }});
+  assert.deepEqual(calls[0].slice(0, 2), ['git', ['--version']]);
+});
+test('src, lib/management and lib/watch never run git by bare name (lib/installer is P3 scope)', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const files = [];
+  for (const dir of ['src', 'lib/management', 'lib/watch']) {
+    const walk = current => { for (const entry of fs.readdirSync(current, {withFileTypes: true})) {
+      const file = path.join(current, entry.name);
+      if (entry.isDirectory()) walk(file); else if (/\.m?[jt]s$/.test(entry.name)) files.push(file);
+    } };
+    walk(path.join(root, dir));
+  }
+  assert.ok(files.length > 50);
+  const bare = [];
+  for (const file of files) fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (/\b(?:spawn|spawnSync|execFile|execFileSync|execFileAsync|execa)\(\s*['"`]git['"`]/.test(line)) bare.push(`${path.relative(root, file)}:${i + 1}`);
+  });
+  assert.deepEqual(bare, []);
 });

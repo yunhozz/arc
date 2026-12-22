@@ -9,9 +9,14 @@ import {syncBuiltinESMExports} from 'node:module';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import zlib from 'node:zlib';
+import {observeWorkspace} from '../../lib/management/workflow.mjs';
+import {createGitRunner} from '../../lib/watch/git.mjs';
+import {observeCooperativeTarget} from '../../lib/runtime/scope.mjs';
+import {readCooperativeChanges} from '../../lib/runtime/verification.mjs';
 import {DEFAULT_POLICY, CODEX_DELEGATION_CALL_NAMES} from '../../lib/runtime/role-dispatch-policy.mjs';
 import * as dispatchPolicy from '../../lib/runtime/role-dispatch-policy.mjs';
 import {grokConfigSecurityProjection} from '../../lib/runtime/grok-sandbox.mjs';
+import {resolveGit} from '../../lib/runtime/local-cli.mjs';
 import * as roleObserve from '../../lib/runtime/role-observe.mjs';
 import {
   createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, matchModel, evaluateClaudeInit,
@@ -474,9 +479,13 @@ test('snapshotWorktree identifies the real target root and the checked-out branc
 async function withWorktreeListOverride(scenario, onWorktreeList, check) {
   const original = childProcess.execFile;
   const execute = promisify(original);
+  // win32 runs the absolute PATH git (J83), POSIX the bare name; resolveGit gives both.
+  const gitFile = resolveGit(process.env);
+  let hits = 0;
   const override = {
     async [promisify.custom](file, args, options) {
-      if (file === 'git' && args.includes('worktree') && args.includes('list')) {
+      if (file === gitFile && args.includes('worktree') && args.includes('list')) {
+        hits++;
         const stdout = onWorktreeList(args);
         if (stdout !== undefined) return {stdout};
       }
@@ -488,6 +497,7 @@ async function withWorktreeListOverride(scenario, onWorktreeList, check) {
   try {
     const isolated = await import(`../../lib/runtime/role-observe.mjs?worktree-list=${scenario}`);
     await check(isolated.snapshotWorktree);
+    assert.ok(hits > 0, 'the worktree list override was reached');
   } finally {
     childProcess.execFile = original;
     syncBuiltinESMExports();
@@ -1530,4 +1540,32 @@ test('resolveWorktree returns the worktree root in the native path form from a s
   assert.equal(target.realpath, await fs.realpath(dir));
   assert.equal(path.normalize(target.realpath), target.realpath);
   assert.equal(path.isAbsolute(target.gitCommonDir), true);
+});
+
+// F1-R1 (J83), real Windows only: a node binary planted as git.exe in the repository root must never be run.
+test('F1-R1: win32 Git observation runs the PATH git, never a git.exe planted in the repository root', {skip: process.platform !== 'win32' && 'Windows only: cwd is searched before PATH only on win32'}, async t => {
+  const parent = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'arc-f1-git-')));
+  t.after(() => fs.rm(parent, {recursive: true, force: true}));
+  const repo = path.join(parent, 'repo');
+  await fs.mkdir(repo);
+  const git = (...args) => { const result = spawnSync('git', ['-C', repo, ...args], {cwd: parent, encoding: 'utf8'}); assert.equal(result.status, 0, result.stderr); return result; };
+  git('init', '-q');
+  git('config', 'user.email', 'f1@example.invalid');
+  git('config', 'user.name', 'f1');
+  await fs.writeFile(path.join(repo, 'a.txt'), 'one');
+  git('add', 'a.txt');
+  git('commit', '-q', '-m', 'init');
+  // The planted binary is excluded so it does not show up as an untracked file in the observed inventory.
+  await fs.appendFile(path.join(repo, '.git', 'info', 'exclude'), 'git.exe\n');
+  await fs.copyFile(process.execPath, path.join(repo, 'git.exe'));
+  const bare = spawnSync('git', ['--version'], {cwd: repo, encoding: 'utf8', timeout: 20000});
+  t.diagnostic(`control: bare-name git in the repository ran ${bare.error ? `nothing (${bare.error.code})` : `status=${bare.status} stdout=${JSON.stringify((bare.stdout ?? '').slice(0, 60))} stderr=${JSON.stringify((bare.stderr ?? '').slice(0, 60))}`}`);
+  const target = await roleObserve.resolveWorktree(repo);
+  assert.equal(target.realpath, repo);
+  assert.equal((await observeCooperativeTarget(repo)).realpath, repo);
+  assert.equal((await observeWorkspace(repo)).realpath, repo);
+  const changes = await readCooperativeChanges({state: {target, tasks: []}});
+  assert.deepEqual(changes.transitionSnapshot.files.map(file => file.path), ['a.txt']);
+  const runner = createGitRunner();
+  assert.equal(typeof await runner(repo, ['rev-parse', '--show-toplevel']), 'string');
 });

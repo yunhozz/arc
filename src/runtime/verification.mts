@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {spawnSync} from 'node:child_process';
+import {spawnGitSync} from './local-cli.mjs';
 import {fingerprintRequest} from './store.mjs';
 import {absolute,within,inspectPath} from './scope.mjs';
 import {legacyCooperativeRoleDenial,sameCooperativeVersions} from './cooperative-schema.mjs';
@@ -282,7 +282,7 @@ function outcome({state,request,evidence}:{state:JsonInput;request:JsonInput;evi
 function defaultRunner({cwd,args}:{cwd:string;args:string[]}){
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_OPTIONAL_LOCKS:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'});
- return spawnSync('git',['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false',...args],{cwd,env,encoding:'buffer',timeout:10000,maxBuffer:16*1024*1024});
+ return spawnGitSync(['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false',...args],{cwd,env,encoding:'buffer',timeout:10000,maxBuffer:16*1024*1024});
 }
 /** Read tracked/untracked regular bytes, deletions and modes without staging or execution.
  * The snapshot is cooperative evidence at observation time, not an atomic execution sandbox. */

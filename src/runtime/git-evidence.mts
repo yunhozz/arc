@@ -4,7 +4,7 @@ import {constants} from 'node:fs';
 import {inspectPath,hostPath} from './scope.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawnGitSync} from './local-cli.mjs';
 import type {Stats} from 'node:fs';
 
 // Observed Git target, approved-document and evidence JSON; each field is validated before use.
@@ -31,7 +31,7 @@ function paths(bytes:Uint8Array){
 function defaultRunner({args,cwd}:{args:string[];cwd:string}){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_OPTIONAL_LOCKS:'0',GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'});
- return spawnSync('git',['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.untrackedCache=false',...args],{cwd,env,encoding:'buffer',maxBuffer:16*1024*1024,timeout:10000,windowsHide:true});
+ return spawnGitSync(['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.untrackedCache=false',...args],{cwd,env,encoding:'buffer',maxBuffer:16*1024*1024,timeout:10000,windowsHide:true});
 }
 /** Construct Git tree object IDs in memory from the complete stage-0 index.
  * No write-tree/hash-object -w or other repository mutation is needed. */

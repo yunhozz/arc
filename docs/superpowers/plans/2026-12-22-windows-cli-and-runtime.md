@@ -16,7 +16,7 @@
 
 **Tech Stack:** TypeScript(`src/runtime/*.mts` → `scripts/build.mjs` → `lib/runtime/*.mjs`), Node 22 `node:test`, GitHub Actions(`windows-2025`, `ubuntu-24.04`, macOS)
 
-**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v9. 이 plan과 같은 문서 커밋에 들어갑니다. 이 plan의 v5 기준 초안은 사용자가 승인했습니다("승인"). 아래 "착수 전 개정"은 사용자가 위임한 문서 개정 승인 범위에서 반영했습니다.
+**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v9(F1은 v10). 이 plan과 같은 문서 커밋에 들어갑니다. 이 plan의 v5 기준 초안은 사용자가 승인했습니다("승인"). 아래 "착수 전 개정"은 사용자가 위임한 문서 개정 승인 범위에서 반영했습니다.
 
 **착수 전 개정 (P1 완료 후, HEAD `934577dc` 기준)**
 - P1이 만든 실제 export 이름으로 계약을 고쳤습니다. 런처 충돌 코드는 기존 `JOB_NAME_CONFLICT_EXIT`를 쓰고 새 상수를 만들지 않습니다.
@@ -31,6 +31,7 @@
 - **T6·TI 개정 (구현 착수 전):** `stopNativeHostServices`는 정리할 기록이 없어도 먼저 scratch 경로를 구합니다. win32에서 `%TEMP%` 확인이 실패하면 네이티브 위임의 완료나 취소를 기록하지 못하므로, 기록이 있을 때만 경로를 구하도록 T6에 추가했습니다. TI의 새 export 목록에는 T5a와 T5b에서 추가된 함수를 넣었습니다. spec은 바뀌지 않습니다.
 - **T7 개정 (구현 착수 전):** 테스트용 가짜 `ps`와 공용 fixture도 POSIX 전용이라 T7 범위에 넣었습니다. T2~T6은 이미 커밋됐으므로, Windows CI에서 드러난 제품 결함은 T7 안에서 고치고 TI의 고정값도 함께 갱신합니다. spec은 바뀌지 않습니다.
 - **T7 개정 (Windows CI 결과 반영):** 실제 Windows에서 제품 결함이 드러나 수정 범위를 `src/runtime/` 전체로 넓혔습니다. 확인된 결함과 처리는 T7의 "Windows CI에서 확인한 내용"에 적었습니다. C2 모듈 테스트 5개 파일을 CI에 추가하고, 설치 트랜잭션이 필요한 테스트 26개를 P3에 넘깁니다. AJ-7은 위임 대상 CLI의 런처에만 적용되도록 분명히 했습니다. 지원 범위와 보안 수준, spec은 바뀌지 않습니다.
+- **F1 추가 (최종 리뷰 반영):** 최종 리뷰가 major 1건과 minor 3건을 지적해 수정 task F1을 추가했습니다. 핵심은 Windows에서 대상 저장소의 `git.exe`가 실행될 수 있는 문제입니다. spec v10(C5 8번, J83, §15)에 규칙을 추가했습니다. 지원 범위는 바뀌지 않고 보안은 강화됩니다.
 - 여러 task가 `lib/runtime/`을 다시 빌드하므로, 같은 batch라도 Implementer는 한 번에 하나씩 실행합니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/windows-install-support`. 착수 기준은 P2 문서 커밋이고, 그 부모는 P1의 마지막 커밋 `934577dc`입니다. 아래 줄 번호는 `83fec0de` 기준이라 조금 다를 수 있습니다. 각 task가 같은 코드를 grep으로 다시 찾습니다.
@@ -87,6 +88,7 @@
 | B5b | T6 | T5c | T5c와 같은 `tool-access.mts`를 편집합니다 |
 | B6 | TI | T1b–T6 | 이 plan 변경분의 산출물, MANIFEST, baseline, pin을 다시 만듭니다(§17.3) |
 | B7 | T7 | TI | Windows CI 테스트 목록에 P2 테스트가 모두 있어야 합니다 |
+| B8 | F1 | T7 | 최종 리뷰의 수정입니다 |
 
 ## Deferred Artifacts
 
@@ -659,6 +661,45 @@ NTFS의 파일 번호는 2^53을 넘을 수 있습니다. 지금은 디렉터리
   - `%TEMP%` 소유자 측정: 일반 사용자, 관리자 사용자의 필터된 토큰, 관리자 사용자의 전체 토큰에서는 모두 본인 소유입니다. 내장 Administrator 계정만 Administrators 소유이며 `scratch_unverified`로 거부합니다. 일반적인 설치에서는 거부되지 않으므로 제품 검사는 바꾸지 않습니다.
   - **P3 인계:** `mcp-management`에서 실제 설치 트랜잭션이 필요한 테스트 26개를 win32에서 건너뜁니다(`P3_INSTALL`). P3가 이 skip을 제거하고 Windows CI에서 통과시켜야 합니다. 첫 원인은 폴더 핸들의 `fchmod` EPERM(`lib/safe-fs/index.mjs`의 `chmod`, `lib/installer/transaction.mjs`의 `finishDirectory`)이고, 이어서 기록되지 않은 `prepared-*` 항목 때문에 stage 정리도 실패합니다.
 - **Tester:** macOS에서는 관련 테스트의 회귀를 확인하고, Windows는 CI 결과로 확인합니다.
+
+---
+
+### Task F1 (F1): 최종 리뷰 수정
+
+**Files:**
+- Modify: `src/runtime/local-cli.mts`(`git` 해석 helper), `src/runtime/{scope,role-observe,git-evidence,target-preparation,verification}.mts`, `lib/management/workflow.mjs`, `lib/watch/git.mjs`
+- Modify: `src/runtime/role-routing.mts`, `src/runtime/role-bridge.mts`, `src/runtime/platform-registry.mts`
+- Modify: `lib/runtime/`, `shared/skill/runtime/`, `MANIFEST.sha256`, `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/`(TI와 같은 방법의 갱신)
+- Test: `tests/node/`의 관련 테스트, `.github/workflows/native-prebuilds.yml`(테스트 파일을 추가할 때만)
+
+**Parallel:**
+- Batch: B8
+- After: T7
+- Paths: 위 Files와 같음
+- Shared: none
+- Serial reason: 앞 task가 바꾼 파일을 다시 편집합니다.
+
+**요구사항**
+- **R1. `git` 실행 (major, J83)**
+  - win32에서는 `resolveCommand`로 찾은 절대 경로로만 `git`을 실행합니다. 공통 helper 하나를 Files의 모든 호출부(8곳)에 적용합니다.
+  - `prefixArgs`가 있는 결과는 쓰지 않습니다. 찾지 못하면 이름만으로 실행하지 않으며, 각 호출부는 지금 `git`이 없을 때와 같은 방식으로 실패합니다.
+  - 해석에는 실제로 `git`에 넘기는 env를 씁니다.
+  - POSIX의 실행 파일 이름, 인자, 오류는 바꾸지 않습니다.
+  - `src/`, `lib/management/`, `lib/watch/`에서 이름만으로 `git`을 실행하는 코드가 다시 생기면 실패하는 정적 테스트를 추가합니다. `lib/installer/`는 P3 범위라 제외하고 이유를 적습니다.
+- **R2. `observeWorkspace`의 경로 표기:** `lib/management/workflow.mjs`가 Git 출력을 `hostPath`로 바꾼 뒤 `observeCooperativeTarget`에 넘깁니다(T7과 같은 결함).
+- **R3. 준비 단계의 D14 판정:** `prepare`에서 route가 bridge로 정해지면 `platformSandboxHold`를 적용합니다. 인증 확인, 버전 확인, lease 생성, 홈 쓰기 확인보다 앞섭니다. 사유는 `platform_sandbox_unmeasured`이고 안내 문구는 기존과 같습니다. 호스트 OS는 테스트에서만 주입할 수 있고 요청 입력으로는 바꿀 수 없습니다. run, resume, supervisor의 판정은 그대로 둡니다.
+- **R4. 재사용된 pid의 취소:** win32에서 lease의 launcher pid가 프로세스 표에 있어도, 시작 시각이 null이 아니고 기록과 다르면 launcher가 없는 것으로 봅니다. null이거나 표를 읽지 못하면 지금처럼 보류합니다. 다른 프로세스를 종료하지 않습니다.
+- **R5. 사용자 홈 비교:** win32의 `resolveHome`은 사용자 홈과 같은 폴더인지 대소문자를 구분하지 않고 비교합니다. POSIX 비교는 바꾸지 않습니다.
+
+- [ ] **Step 1: 실패하는 테스트.** R1~R5마다 주입으로 확인하는 테스트를 추가합니다. R1은 PATH에 없고 `cwd`에만 `git.exe`가 있는 경우, PATH에 있는 경우, 빈 항목과 상대 항목을 다룹니다.
+- [ ] **Step 2: 실제 Windows 테스트 (CI 전용).** 임시 저장소 루트에 다른 실행 파일(예: `process.execPath` 복사본)을 `git.exe`로 두고 다음을 확인합니다.
+  - 대조: 이름만으로 `spawnSync('git', …, {cwd})`를 실행하면 어느 파일이 실행되는지 기록합니다. 결과가 예상과 달라도 실패로 처리하지 않고 진단으로 남깁니다.
+  - 제품: `resolveWorktree`, `observeCooperativeTarget`, `observeWorkspace`, `readCooperativeChanges`, watch의 Git runner가 PATH의 Git으로 정상 동작합니다.
+- [ ] **Step 3: 구현.** 산출물과 고정값은 TI와 같은 방법으로 갱신합니다. 새 export는 `git` helper만 예상합니다. 모듈 수는 바뀌지 않습니다.
+- [ ] **Step 4: 확인.** 관련 테스트, `update-runtime-assets --check`, `check:manifest`, `check:baselines`, `check:role-policy`가 통과합니다.
+- [ ] **Step 5: 커밋.** Windows CI 통과 뒤에 수락합니다.
+- **P3 인계:** `lib/installer/acquisition.mjs`의 `git`, `npm`, `python3` 실행에 J83의 원칙을 적용합니다.
+- **Tester:** 필요합니다. 보안 경계 변경입니다. 최종 재확인(recheck)은 이 task의 변경 범위를 대상으로 합니다.
 
 ---
 

@@ -131,11 +131,11 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {inspectPath,within,observeCooperativeTarget,hostPath} from './scope.mjs';
 import {readCooperativeChanges} from './verification.mjs';
-import {spawnSync} from 'node:child_process';
+import {spawnGitSync} from './local-cli.mjs';
 import {PLANNING_DEPTHS,canonicalPlanningDepth} from './operations.mjs';import {hasExactPlanningKinds,planningDocumentKinds} from './schema.mjs';
 import type {GitRunner} from './git-evidence.mjs';
 function defaultRunner({cwd,args}:{cwd:string;args:string[]}){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_OPTIONAL_LOCKS:'0',GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'});
- return spawnSync('git',['--no-pager','-c','core.fsmonitor=false',...args],{cwd,env,encoding:'buffer',timeout:10000,maxBuffer:1024*1024});
+ return spawnGitSync(['--no-pager','-c','core.fsmonitor=false',...args],{cwd,env,encoding:'buffer',timeout:10000,maxBuffer:1024*1024});
 }

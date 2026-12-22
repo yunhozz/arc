@@ -1,3 +1,4 @@
+import {killTracked, trackPid} from './fixtures/pid-guard.mjs';
 import test from 'node:test';
 import {describeDispatch as describeDispatchWith} from './fixtures/dispatch-diagnostics.mjs';
 import assert from 'node:assert/strict';
@@ -41,7 +42,7 @@ const bases = [];
 const cleanup = ctx => {
   if (!ctx.f) return;
   spawnSync('pkill', ['-KILL', '-f', ctx.f.base]);
-  for (const pid of ctx.pids ?? []) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+  for (const entry of ctx.pids ?? []) killTracked(entry);
 };
 test.after(() => {
   if (!psAvailable()) {
@@ -70,8 +71,9 @@ async function setup(t, options = {}) {
 }
 const hostBase = f => f.claudeTarget ? {hostPlatform: 'codex', executionEnvironment: 'codex-cli'} : {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
 const hostClaudeGates = {gates: {G2: 'pass'}};
-const prepare = async (f, role, {extra = {}, policy = policyWith(), context} = {}) => {
-  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy: f.claudeTarget ? {...policy, gates: {...policy.gates, ...hostClaudeGates.gates}} : policy});
+// hostOs only reaches prepareRoleDispatch as a test seam; the workflow command never accepts it.
+const prepare = async (f, role, {extra = {}, policy = policyWith(), context, hostOs} = {}) => {
+  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy: f.claudeTarget ? {...policy, gates: {...policy.gates, ...hostClaudeGates.gates}} : policy, ...(hostOs ? {hostOs} : {})});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
@@ -124,7 +126,7 @@ for (const mismatch of [false, true]) {
     await withPath(ORIGINAL_PATH, async () => {
       const {pid} = spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)'], {detached: true, stdio: 'ignore'});
       assert.ok(pid > 0);
-      f.ctx.pids.push(pid);
+      f.ctx.pids.push(trackPid(pid));
       const identity = {pid, startTime: processStartTime(pid)};
       assert.ok(processAlive(identity));
       const result = await run(f, dispatchId, 'start', {
@@ -278,7 +280,7 @@ test('startSupervisor kills the detached supervisor when ps cannot determine its
   );
   const pid = Number((await fs.readFile(pidFile, 'utf8')).trim());
   assert.ok(Number.isInteger(pid) && pid > 0, 'ps recorded the supervisor PID');
-  f.ctx.pids.push(pid);
+  f.ctx.pids.push(trackPid(pid));
   assert.ok(await waitDead(pid), 'the detached supervisor exits');
 });
 
@@ -293,7 +295,7 @@ test('run-dispatch holds when ps fails and leaves the lease reserved without a r
   assert.deepEqual(codes(result), ['host_sandbox_blocked']);
   const pid = Number((await fs.readFile(pidFile, 'utf8')).trim());
   assert.ok(Number.isInteger(pid) && pid > 0, 'ps recorded the supervisor PID');
-  f.ctx.pids.push(pid);
+  f.ctx.pids.push(trackPid(pid));
   const lease = await readLease(f.claudeHome, dispatchId);
   assert.equal(lease.state, 'reserved');
   assert.equal(lease.supervisor, null);
@@ -2286,7 +2288,8 @@ async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evid
     schemaVersion: 1, skill: 'agent-browser', source: {type: 'npm', package: 'agent-browser', version: '1.0.0'},
     fetchedAt: '2026-12-19T00:00:00Z', files: browserFiles,
   }));
-  const prepared = await prepare(f, role, {extra: {
+  // Prepared as on a POSIX host: the tests below inject win32 at run and supervise, where D14 holds.
+  const prepared = await prepare(f, role, {hostOs: 'darwin', extra: {
     ...(version === 5 ? {uiSurfaces: surfaces} : {}),
     ...(role === 'arc_tester' && testerMode === 'final' ? {mode: 'final', finalScope: 'initial'} : {}),
     toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []},
@@ -2852,7 +2855,9 @@ async function startProbeSupervisor(t, {segment = 0} = {}) {
   const state = {dir, dispatchId, lease, probeFile, started: null, probe: null};
   t.after(async () => {
     try { if (state.started) await terminateRecordedJob(dir, lease, state.started, 'supervisor', {}, {graceMs: 3000}); } catch { /* best effort */ }
-    for (const pid of [state.started?.pid, state.probe?.pid, state.probe?.grandchild]) { if (pid) try { process.kill(pid); } catch { /* already gone */ } }
+    // The Job is already ended, so a pid may have been reused: signal only a process that started before the probe file was written.
+    const registered = (await fs.stat(probeFile).catch(() => null))?.mtimeMs;
+    for (const pid of [state.started?.pid, state.probe?.pid, state.probe?.grandchild]) { if (pid && registered !== undefined) killTracked(trackPid(pid, registered), 'SIGTERM'); }
     await fs.rm(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
   });
   state.started = await startSupervisor({codexHome: dir, dispatchId, cwd: dir, userHome: dir, env: process.env, artifactDir: dir, segment, spawn: spawnProbe});

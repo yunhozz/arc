@@ -8,6 +8,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {CLAUDE_TARGET, claudeTargetOptions, codexAlias} from './fixtures/bridge-claude-target.mjs';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture, fixturePidFile, writeOwned} from './role-fixtures.mjs';
 import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
+import {killTracked, trackPid} from './fixtures/pid-guard.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {createLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
@@ -34,7 +35,7 @@ const bases = [];
 const cleanup = ctx => {
   if (!ctx.f) return;
   spawnSync('pkill', ['-KILL', '-f', ctx.f.base]);
-  for (const pid of ctx.pids) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  for (const entry of ctx.pids) killTracked(entry, 'SIGKILL', {group: true});
 };
 test.after(() => {
   if (!psAvailable()) {
@@ -543,7 +544,7 @@ async function unknownLease(f, child) {
 }
 const startStray = (f, ignoreTerm = false) => {
   const child = spawn(process.execPath, ['-e', `${ignoreTerm ? "process.on('SIGTERM',()=>{});" : ''}setInterval(()=>{},1000)`, f.base], {detached: true, stdio: 'ignore'});
-  f.ctx.pids.push(child.pid); child.unref();
+  f.ctx.pids.push(trackPid(child.pid)); child.unref();
   return child;
 };
 
@@ -568,11 +569,14 @@ test('cancel of unknown keeps unknown when the process cannot be identified, and
   assert.equal((await readLease(f.claudeHome, noChild)).state, 'unknown');
   const stray = startStray(f);
   await sleep(200);
-  const reused = await unknownLease(f, {pid: stray.pid, startTime: 'Mon Jan  1 00:00:00 2001'});
+  // win32 records the process creation FILETIME as a decimal string (F1-R4: a differing known start time means the launcher is gone).
+  const win = process.platform === 'win32';
+  const reused = await unknownLease(f, {pid: stray.pid, startTime: win ? '133800000000000000' : 'Mon Jan  1 00:00:00 2001'});
   result = await cancel(f, reused);
-  assert.equal(result.routeStatus, 'unknown');
+  const expected = win ? 'cancelled' : 'unknown';
+  assert.equal(result.routeStatus, expected);
   assert.equal(alive(stray.pid), true, 'a process with a different start time is not signalled');
-  assert.equal((await readLease(f.claudeHome, reused)).state, 'unknown');
+  assert.equal((await readLease(f.claudeHome, reused)).state, expected);
   const gone = await unknownLease(f, {pid: 999999, startTime: 'Mon Jan  1 00:00:00 2001'});
   result = await cancel(f, gone);
   assert.equal(result.routeStatus, 'cancelled', 'an exited pid is observed gone');
@@ -851,7 +855,7 @@ test('Windows sandbox hold on a prior segment skips CLI authentication and stale
   const prepared = await prepareRoleDispatch({
     context: f.context(), assignment: {role: 'arc_implementer', requestId: nextId(), taskId: nextId(),
       uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}},
-    expectedRevision: f.revision, policy: policyWith(),
+    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin', // prepared as on a POSIX host; win32 is injected at resume, where D14 holds
   });
   assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
   const {dispatchId} = prepared;
@@ -1024,7 +1028,7 @@ test('AC-B2 resume unrecorded start restores the previous record and keeps the t
   await withPath(ORIGINAL_PATH, async () => {
     const {pid} = spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)'], {detached: true, stdio: 'ignore'});
     assert.ok(pid > 0);
-    f.ctx.pids.push(pid);
+    f.ctx.pids.push(trackPid(pid));
     const startTime = processStartTime(pid);
     assert.ok(startTime);
     const result = await resume(f, dispatchId, 'continue', {startSupervisor: async () => ({pid, startTime, extra: 1})});
@@ -1207,7 +1211,6 @@ test('T5b-recovery: win32 cancel never terminates when the launcher identity dif
   const cases = [
     ['launcherStartTime differs from the lease', {record: {launcherStartTime: '133800000000000009'}}, {}],
     ['launcherPid differs from the lease', {record: {launcherPid: WIN_PID + 5}}, {}],
-    ['the pid was reused with another start time', {record: {}}, {table: [{pid: WIN_PID, ppid: 1, startTime: '133800000000000009', ownerSid: null}]}],
     ['the process table has no start time for the pid', {record: {}}, {table: [{pid: WIN_PID, ppid: 1, startTime: null, ownerSid: null}]}],
     ['job.json is missing', {}, {}],
     ['job.json is corrupt', {record: null}, {}],
@@ -1226,6 +1229,55 @@ test('T5b-recovery: win32 cancel never terminates when the launcher identity dif
       assert.equal((await readLease(f.claudeHome, id)).state, 'unknown');
     });
   }
+});
+
+test('F1-R3: prepare holds a D14 target on win32 before authentication, version checks and lease creation; hostOs is not request input', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex', arc_reviewer: 'codex'}, hostPlatform: 'claude'});
+  bases.push(f.base);
+  await f.cli('codex', {version: 'codex-cli 0.167.0'});
+  const assignment = {role: 'arc_implementer', requestId: nextId(), taskId: nextId(), uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}};
+  const held = await prepareRoleDispatch({context: f.context(), assignment, expectedRevision: f.revision, policy: policyWith(), hostOs: 'win32'});
+  assert.equal(held.decision, 'hold', JSON.stringify(held));
+  assert.deepEqual(codes(held), ['platform_sandbox_unmeasured']);
+  assert.equal(held.reasons[0].releaseCondition, "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.");
+  assert.equal(held.authentication, null, 'authentication is not probed');
+  assert.equal(held.cliVersion, null, 'the version is not probed');
+  assert.equal(held.dispatchId, null);
+  assert.deepEqual(await listLeases(f.claudeHome), [], 'no lease is reserved');
+  // On a POSIX host the same D14 target is not held by this judgement (it only checks that darwin is unaffected).
+  const allowed = await prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_reviewer', requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin'});
+  assert.ok(!codes(allowed).includes('platform_sandbox_unmeasured'), JSON.stringify(allowed.reasons));
+  // A target allowed on win32 (Codex host, Claude Reviewer) passes the win32 judgement and reserves a lease.
+  const g = await claudeSetup(t);
+  const ok = await prepareRoleDispatch({context: g.context(), assignment: {role: 'arc_scouter', requestId: nextId(), taskId: nextId()}, expectedRevision: g.revision, policy: policyWith(hostClaudeGates), hostOs: 'win32'});
+  assert.equal(ok.decision, 'allow', JSON.stringify(ok.reasons));
+  assert.ok(!codes(ok).includes('platform_sandbox_unmeasured'));
+  assert.equal((await listLeases(g.claudeHome)).filter(lease => lease.dispatchId === ok.dispatchId).length, 1, 'the lease is reserved');
+  // hostOs is a test seam only: the workflow command rejects it as an input key.
+  const input = {hostPlatform: 'claude', executionEnvironment: f.context().executionEnvironment, role: 'arc_reviewer', expectedRevision: f.revision, requestId: nextId(), taskId: nextId()};
+  const control = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: f.cwd, workflowId: 'wf-1', input}, {env: f.env});
+  assert.notEqual(control.exitCode, 2, JSON.stringify(control.result));
+  const {exitCode, result} = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: f.cwd, workflowId: 'wf-1', input: {...input, requestId: nextId(), hostOs: 'darwin'}}, {env: f.env});
+  assert.equal(exitCode, 2);
+  assert.equal(result.decision, 'deny');
+  assert.deepEqual(codes(result), ['invalid_request']);
+});
+
+test('F1-R4: win32 cancel treats a reused launcher pid (different known start time) as gone and ends no process', async t => {
+  const reused = {table: [{pid: WIN_PID, ppid: 1, startTime: '133800000000000009', ownerSid: null}]};
+  const f = await setup(t);
+  const id = await winLease(f, {record: {}});
+  const harness = winCancelNative(reused);
+  const result = await winCancel(f, id, harness);
+  assert.equal(result.routeStatus, 'cancelled', JSON.stringify(result));
+  assert.deepEqual(harness.log, [], 'the unrelated process owning the pid is never opened or terminated');
+  assert.equal((await readLease(f.claudeHome, id)).state, 'cancelled');
+  const g = await setup(t);
+  const missing = await winLease(g, {});
+  const noRecord = winCancelNative(reused);
+  const held = await winCancel(g, missing, noRecord);
+  assert.equal(held.jobCleanup, 'warning', 'a reused pid without a trusted job.json still reports the untrusted record');
+  assert.deepEqual(noRecord.log, []);
 });
 
 test('T5b-recovery: win32 cancel reports a cleanup warning when job.json cannot be trusted for a live launcher', async t => {

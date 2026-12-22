@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v9. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). 열린 결정 없음.
+- 상태: v10. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). 열린 결정 없음.
 
 ## 1. 목적
 
@@ -348,6 +348,10 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
    - 테스트는 W16에서 수집한 3개 shim 원본을 fixture로 쓴다.
 6. **`cmd.exe` 래핑 금지**: 인자에 임의 텍스트가 들어가 인젝션 위험이 있다(J30).
 7. **길이 한도**: win32에서 Windows 인용 규칙으로 계산한 전체 명령줄(`file`, `prefixArgs`, args)이 32,000자를 넘으면 spawn 전에 `command_line_too_long`(W18, J32).
+8. **`git`**: win32에서는 ARC가 실행하는 `git`도 2번과 3번 규칙으로 찾은 절대 경로로만 실행한다(J83).
+   - 이름만으로 실행하면 Windows가 PATH보다 현재 폴더를 먼저 찾을 수 있다. 현재 폴더는 대상 저장소이므로, 저장소에 들어 있는 `git.exe`가 실행될 수 있다.
+   - 찾은 결과에 `prefixArgs`가 있으면(shim) 쓰지 않는다. 찾지 못하면 이름만으로 실행하지 않고, `git`이 없을 때와 같은 실패로 처리한다.
+   - POSIX는 지금처럼 `git`으로 실행한다.
 
 **`LocalCliContext` 확장**: `src/runtime/local-cli.mts:12`에 `prefixArgs: readonly string[]`를 추가한다. spawn 지점(`src/runtime/local-cli.mts:56,149,207,232`, `src/runtime/role-supervisor.mts:874`)은 `[...prefixArgs, ...args]`로 실행한다.
 
@@ -355,6 +359,8 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 - `src/runtime/local-cli.mts:37-44`
 - `lib/management/mcp.mjs:20`(`runCommand`). `lib/installer/mcp-registration.mjs:8-25,33`이 이것을 거친다.
 - `src/runtime/role-supervisor.mts:874`
+- `git` 실행: `src/runtime/{scope,role-observe,git-evidence,target-preparation,verification}.mts`, `lib/management/workflow.mjs`, `lib/watch/git.mjs`
+- 설치기의 `git`, `npm`, `python3` 실행(`lib/installer/acquisition.mjs`)은 P3가 같은 원칙을 적용한다.
 
 **POSIX 동작**: 빈 PATH 항목을 cwd로 해석하는 기존 동작은 macOS 불변 원칙에 따라 이번에 바꾸지 않는다. 후속 과제로 기록한다.
 
@@ -912,6 +918,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 - **판정 위치**
   - 판정은 `buildBridgeInvocation` 안의 공통 지점에 둔다. 그래서 세 호출 경로가 모두 같은 판정을 거친다: `src/runtime/role-bridge.mts:153`, `:388`(resume), `src/runtime/role-supervisor.mts:765`.
   - hold는 bridge 프로세스를 띄우기 전에 판정하고, 파일 변경이나 외부 실행을 하지 않는다.
+  - 위임 준비(`prepare-dispatch`)도 route가 bridge로 정해지면 같은 판정을 한다. 인증 확인과 lease 생성보다 앞선다. 시작할 수 없는 위임의 예약이 남아 다시 준비하는 것을 막지 않게 하기 위해서다.
   - 판정 함수는 호스트 OS를 인자로 받는다. 테스트는 이 인자를 주입한다.
 - **안내 문구**: "Delegating this role to <platform> on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone."
 - 측정이 끝나면 win32 판정을 별도 작업으로 추가한다.
@@ -1029,6 +1036,7 @@ Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, 
 | J80 | 런처는 `.exe`·`.com`만 실행 | 제한 없음: `.cmd`·`.bat` 인자가 `cmd.exe` 명령으로 해석될 수 있음 | C4 |
 | J81 | `aclDigest`는 `SE_DACL_AUTO_INHERITED`를 무시 | 포함: `SetSecurityInfo`만 이 비트를 켜므로, 권한이 같은 객체와 `copySecurity`로 복사한 객체의 digest가 달라져 설치 검증이 실패함(CI 51054318340에서 확인) | C3 |
 | J82 | win32 디렉터리 식별값은 BigInt, JSON에는 10진 문자열 | Number: NTFS 파일 번호가 2^53을 넘으면 다른 디렉터리를 같다고 보거나, 안전한 정수 검사에서 걸려 정리하지 못함 | C2, C3 |
+| J83 | win32에서 `git`은 PATH의 절대 경로로만 실행 | 이름만으로 실행: 대상 저장소에 심은 `git.exe`가 실행될 수 있음. `NoDefaultCurrentDirectoryInExePath` 설정에 의존: Node와 libuv 버전에 따라 동작이 달라질 수 있음 | C5 |
 
 ### 리뷰 기록
 

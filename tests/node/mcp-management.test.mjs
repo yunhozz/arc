@@ -1,3 +1,4 @@
+import {killTracked, trackPid} from './fixtures/pid-guard.mjs';
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -971,7 +972,8 @@ function npmFixture(t, source) {
   const marks = {started: path.join(root, 'started'), release: path.join(root, 'release'), ran: path.join(root, 'ran'), cwd: path.join(root, 'cwd')};
   t.after(() => {
     try { fs.writeFileSync(marks.release, ''); } catch {}
-    try { process.kill(Number(fs.readFileSync(marks.started, 'utf8')), 'SIGKILL'); } catch {}
+    // The pid was registered when the fake npm wrote the file; a later process reusing it is never signalled.
+    try { killTracked(trackPid(Number(fs.readFileSync(marks.started, 'utf8')), fs.statSync(marks.started).mtimeMs)); } catch {}
     fs.rmSync(root, {recursive: true, force: true});
   });
   const fake = writeFakeNpm(root, source(marks));

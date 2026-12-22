@@ -93,7 +93,7 @@ function resolveHome(platform:string, {userHome, env = {}, cwd, hostOS = process
     home = path.join(userHome, '.claude'); const raw = env.CLAUDE_CONFIG_DIR;
     if (raw !== undefined && (typeof raw !== 'string' || !raw.trim() || !path.isAbsolute(expand(raw)) || path.resolve(expand(raw)) !== home)) throw Error('CLAUDE_CONFIG_DIR must select the default ~/.claude directory');
   }
-  if (home === '/' || home === userHome || (hostOS === 'win32' && isHostRoot(home, 'win32'))) throw Error('Target home must not be the filesystem or user-home root');
+  if (home === '/' || home === userHome || (hostOS === 'win32' && home.toLowerCase() === userHome.toLowerCase()) || (hostOS === 'win32' && isHostRoot(home, 'win32'))) throw Error('Target home must not be the filesystem or user-home root');
   return home;
 }
 
