@@ -203,8 +203,12 @@
     "host-native.mjs": {
       "exports": [
         "FdHandle",
+        "aclDigest",
+        "copySecurity",
+        "currentOwner",
         "fstatIdentity",
         "hostRuntime",
+        "isOwnedByCurrentUser",
         "loadNativeFrom",
         "loadRuntimeNative",
         "openNoFollow",
@@ -212,6 +216,7 @@
         "resolveNativeExecutableFrom",
         "resolveRuntimeExecutable",
         "runtimeNativeRoot",
+        "setPrivate",
         "supportedTuple"
       ],
       "standalone": "ok"

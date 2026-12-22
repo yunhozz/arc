@@ -20,6 +20,14 @@ type C2Native = {
   fstat(fd: number): FdIdentity;
 };
 type C2Options = { native?: C2Native; platform?: string };
+type C3Native = {
+  currentUserSid(): string;
+  ownerIsCurrentUser(fd: number): boolean;
+  setPrivate(fd: number): void;
+  aclDigest(fd: number): string;
+  copySecurity(srcFd: number, dstFd: number): void;
+};
+type C3Options = { native?: C3Native; platform?: string };
 
 export function hostRuntime(): HostRuntime {
   const header = process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined;
@@ -194,6 +202,44 @@ export function fstatIdentity(fd: number, options?: C2Options): FdIdentity | fs.
   if ((options?.platform ?? process.platform) !== 'win32') return fs.fstatSync(fd, { bigint: true });
   const native = options?.native ?? loadRuntimeNative() as C2Native;
   return native.fstat(fd);
+}
+
+function ownerNative(options?: C3Options): C3Native {
+  return options?.native ?? loadRuntimeNative() as C3Native;
+}
+
+export function currentOwner(options?: C3Options & { real?: boolean }): number | string {
+  if ((options?.platform ?? process.platform) === 'win32') {
+    return ownerNative(options).currentUserSid();
+  }
+  return options?.real ? process.getuid!() : process.geteuid!();
+}
+
+export function isOwnedByCurrentUser(fd: number, options?: C3Options): boolean {
+  if ((options?.platform ?? process.platform) === 'win32') {
+    return ownerNative(options).ownerIsCurrentUser(fd);
+  }
+  return fs.fstatSync(fd).uid === currentOwner();
+}
+
+export function setPrivate(fd: number, mode?: number, options?: C3Options): void {
+  if ((options?.platform ?? process.platform) === 'win32') {
+    ownerNative(options).setPrivate(fd);
+  } else {
+    fs.fchmodSync(fd, mode ?? (fs.fstatSync(fd).isDirectory() ? 0o700 : 0o600));
+  }
+}
+
+export function aclDigest(fd: number, options?: C3Options): string | null {
+  if ((options?.platform ?? process.platform) !== 'win32') return null;
+  return ownerNative(options).aclDigest(fd);
+}
+
+export function copySecurity(srcFd: number, dstFd: number, options?: C3Options): void {
+  if ((options?.platform ?? process.platform) !== 'win32') {
+    throw runtimeError('copySecurity requires Windows');
+  }
+  ownerNative(options).copySecurity(srcFd, dstFd);
 }
 
 function readBinary(descriptor: number, expectedInode?: bigint): Buffer {
