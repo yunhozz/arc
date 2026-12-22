@@ -741,3 +741,85 @@ test('launcher without a lifetime argument runs until SIGTERM', async t => {
   assert.deepEqual(await exited, [0, null]);
   assert.equal(await fs.readFile(closeFile, 'utf8'), 'c');
 });
+
+const winTemp = 'C:\\Users\\u\\AppData\\Local\\Temp';
+const winInject = (overrides = {}) => ({tmpdir: () => winTemp, realpath: x => x, owned: () => true, ...overrides});
+
+test('T6-arc-temp-root: darwin and linux keep /private/tmp, win32 returns the verified Temp', async () => {
+  const {arcTempRoot} = await hostService();
+  assert.equal(arcTempRoot('darwin'), '/private/tmp');
+  assert.equal(arcTempRoot('linux'), '/private/tmp');
+  assert.equal(arcTempRoot('win32', winInject()), winTemp);
+  const seen = [];
+  assert.equal(arcTempRoot('win32', winInject({realpath: x => (seen.push(x), x.toUpperCase())})), winTemp.toUpperCase());
+  assert.deepEqual(seen, [winTemp]);
+});
+
+test('T6-arc-temp-root: win32 rejects UNC, relative, non-owned and failing sources with scratch_unverified', async () => {
+  const {arcTempRoot} = await hostService();
+  const boom = () => { throw Error('boom'); };
+  const cases = {
+    unc: winInject({tmpdir: () => '\\\\srv\\share\\Temp'}),
+    relative: winInject({tmpdir: () => 'Temp\\x'}),
+    posix: winInject({tmpdir: () => '/tmp'}),
+    'realpath result is UNC': winInject({realpath: () => '\\\\srv\\share\\Temp'}),
+    'not owned': winInject({owned: () => false}),
+    'tmpdir throws': winInject({tmpdir: boom}),
+    'realpath throws': winInject({realpath: boom}),
+    'owned throws': winInject({owned: boom}),
+  };
+  for (const [name, injection] of Object.entries(cases)) {
+    assert.throws(() => arcTempRoot('win32', injection), {reasonCode: 'scratch_unverified'}, name);
+  }
+});
+
+test('T6-arc-temp-root: path format is checked before the owner', async () => {
+  const {arcTempRoot} = await hostService();
+  let owner = 0;
+  assert.throws(() => arcTempRoot('win32', winInject({tmpdir: () => '\\\\srv\\s', owned: () => { owner += 1; return true; }})),
+    {reasonCode: 'scratch_unverified'});
+  assert.equal(owner, 0);
+});
+
+test('T6-arc-temp-root: Playwright probe cwd is arcTempRoot', async () => {
+  const {resolveGlobalPlaywright} = await hostService();
+  let cwd;
+  const run = (command, args, options) => { cwd = options.cwd; return {status: 1, stdout: '', stderr: ''}; };
+  assert.equal(resolveGlobalPlaywright({run, platform: 'darwin'}), null);
+  assert.equal(cwd, '/private/tmp');
+  assert.equal(resolveGlobalPlaywright({run, platform: 'win32', temp: winInject()}), null);
+  assert.equal(cwd, winTemp);
+});
+
+test('T6-arc-temp-root: an unverified Temp fails the Playwright probe with scratch_unverified and preflight reports it missing', async () => {
+  const {resolveGlobalPlaywright, hostServicePreflight} = await hostService();
+  const temp = winInject({owned: () => false});
+  const run = () => assert.fail('npm must not run when Temp is unverified');
+  assert.throws(() => resolveGlobalPlaywright({run, platform: 'win32', temp}), {reasonCode: 'scratch_unverified'});
+  const io = {access: async () => {}, resolveGlobalPlaywright: () => resolveGlobalPlaywright({run, platform: 'win32', temp})};
+  assert.deepEqual(await hostServicePreflight({services: [playwright], userHome: '/home/u', io}),
+    unavailableService(playwright, 'playwright_missing'));
+});
+
+test('T6-arc-temp-root: real Windows %TEMP% passes arcTempRoot',
+  {skip: process.platform !== 'win32' && 'requires a real Windows %TEMP%'}, async () => {
+    const {arcTempRoot} = await hostService();
+    let root, failure;
+    try { root = arcTempRoot(); } catch (error) { failure = error; }
+    assert.equal(failure, undefined, `arcTempRoot failed: reasonCode=${failure?.reasonCode} message=${failure?.message} tmpdir=${tmpdir()}`);
+    assert.ok(path.win32.isAbsolute(root), `root=${root}`);
+  });
+
+test('T6-arc-temp-root: the default owner check closes its fd when owned, not owned or throwing', async t => {
+  const {arcTempRoot} = await hostService();
+  const sentinel = path.join(await scratchDir(t), 'fd');
+  await fs.writeFile(sentinel, '');
+  const {openSync, fstatSync} = await import('node:fs');
+  for (const [name, owner, ok] of [['owned', () => true, true], ['not owned', () => false, false], ['throws', () => { throw Error('boom'); }, false]]) {
+    let fd;
+    const native = {openRoot() { fd = openSync(path.dirname(sentinel), 'r'); return fd; }, ownerIsCurrentUser: owner};
+    const call = () => arcTempRoot('win32', {tmpdir: () => winTemp, realpath: x => x, native});
+    if (ok) assert.equal(call(), winTemp, name); else assert.throws(call, {reasonCode: 'scratch_unverified'}, name);
+    assert.throws(() => fstatSync(fd), {code: 'EBADF'}, name);
+  }
+});

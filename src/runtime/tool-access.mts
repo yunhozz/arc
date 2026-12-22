@@ -5,7 +5,8 @@ import {randomUUID} from 'node:crypto';
 import fsp from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {resolveWorktree} from './role-observe.mjs';
-import {hostDirFor, hostServicePreflight} from './host-service.mjs';
+import {arcTempRoot, hostDirFor, hostServicePreflight} from './host-service.mjs';
+import type {TempOptions} from './host-service.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
 import type {Stats} from 'node:fs';
 
@@ -24,7 +25,7 @@ type EvidenceLimits={totalBytes:number;fileBytes:number;entries:number;depth:num
 type Identity={dev:number|bigint;ino:number|bigint};
 type EntryStat=Omit<Stats,'dev'|'ino'>&Identity;
 type Adapter={
-  scratchRoot:null|((value:{id8:string;uid:number|string})=>string);scratchParent:null|((value:{uid:number|string})=>string);
+  scratchRoot:null|((value:{id8:string;uid:number|string;platform?:NodeJS.Platform;temp?:TempOptions})=>string);scratchParent:null|((value:{uid:number|string})=>string);
   extraMechanisms:(grants:Dict)=>string[];preflight:Array<(context:PreflightContext,options?:Dict)=>unknown>;
   gates:Record<string,string>;conditions:Record<string,string>;
 };
@@ -275,6 +276,9 @@ async function claudeAllowWriteDirsExist({grants, io}:PreflightContext, {toolPat
   return null;
 }
 
+// The one place that joins a scratch name onto the OS-specific Temp root.
+const scratchPathIn = (platform:NodeJS.Platform, temp:TempOptions|undefined, name:string) =>
+  path[platform === 'win32' ? 'win32' : 'posix'].join(arcTempRoot(platform, temp), name);
 const noAdapter: Omit<Adapter,'gates'> = {scratchRoot: null, scratchParent: null, extraMechanisms: () => [], preflight: [], conditions: {}};
 const claudeScratchParent = ({uid}:{uid:number|string}) => `/private/tmp/claude-${uid}`;
 const toolchainConditions = {
@@ -327,7 +331,7 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze<Record<string,Adapter>>({
       codexProfile: 'profile mode requires worktree .git and .codex read entries (verified by MI-1/MI-3)',
       'network.domains': 'tools that ignore the network proxy (for example npm) fail (B2); external read denials verified by MI-9',
     },
-    scratchRoot: ({id8}) => `/private/tmp/arc-bridge-${id8}`,
+    scratchRoot: ({id8, platform = process.platform, temp}) => scratchPathIn(platform, temp, `arc-bridge-${id8}`),
     extraMechanisms: grants => (grants.network !== null || grants.paths.length || grants.unixSockets.length) ? ['codexProfile'] : [],
     preflight: [codexUserProfileConflict, checkHostServices, hostPathPreflight],
   },
@@ -616,7 +620,8 @@ export function renderEnv(presetIds:readonly string[], scratch:string, hostPaths
   return [...values.keys()].sort().map(key => [key, values.get(key)]);
 }
 
-export const nativeScratchFor = (dispatchId:string) => `/private/tmp/arc-native-${dispatchId.replaceAll('-', '').slice(0, 8)}`;
+export const nativeScratchFor = (dispatchId:string, platform:NodeJS.Platform = process.platform, temp?:TempOptions) =>
+  scratchPathIn(platform, temp, `arc-native-${dispatchId.replaceAll('-', '').slice(0, 8)}`);
 
 export function protectedWriteOverlap(forbidden:{write:PathEntry[]}, directory:string) {
   return forbidden.write.some(({path: filename}) => containsPath(filename, directory) || containsPath(directory, filename));
@@ -651,11 +656,11 @@ export async function validateToolPaths(toolPaths:Record<string,unknown>, {forbi
   return violations;
 }
 
-export function buildToolContext({platform, role, dispatchId, toolAccess, uid, userHome, homes, env, envNames = [], worktree, gitDir, gitCommonDir, policy}:{platform:string;role:string;dispatchId:string;toolAccess?:Dict|null;uid:number|string;userHome:string;homes:Homes;env?:NodeJS.ProcessEnv;envNames?:string[];worktree:string;gitDir?:string;gitCommonDir?:string;policy?:GatePolicy}) {
+export function buildToolContext({platform, role, dispatchId, toolAccess, uid, userHome, homes, env, envNames = [], worktree, gitDir, gitCommonDir, policy, hostPlatform, temp}:{platform:string;hostPlatform?:NodeJS.Platform;temp?:TempOptions;role:string;dispatchId:string;toolAccess?:Dict|null;uid:number|string;userHome:string;homes:Homes;env?:NodeJS.ProcessEnv;envNames?:string[];worktree:string;gitDir?:string;gitCommonDir?:string;policy?:GatePolicy}) {
   const grants = effectiveGrants(platform, role, toolAccess ?? null);
   if (grants === null) return null;
   const adapter = TOOL_ACCESS_ADAPTERS[platform];
-  const scratch = adapter.scratchRoot!({id8: dispatchId.replaceAll('-', '').slice(0, 8), uid});
+  const scratch = adapter.scratchRoot!({id8: dispatchId.replaceAll('-', '').slice(0, 8), uid, platform: hostPlatform, temp});
   const forbidden = resolveForbidden({worktree, userHome, homes, env});
   const hostDir = grants.services.length ? hostDirFor(dispatchId) : null;
   if (hostDir && protectedWriteOverlap(forbidden, hostDir)) {

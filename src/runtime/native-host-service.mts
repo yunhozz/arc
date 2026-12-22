@@ -9,6 +9,7 @@ import {dispatchDirectory, readLease, writeLease} from './role-dispatch-store.mj
 import {classifyRoutingError, invalidRoutingRequest, locateAnchorHome, residualOf, resolveRuntimeHomes, withRoutingLock} from './role-routing.mjs';
 import {processStartTime, reapHostServicesAt, writeHostServicesSnapshot, writeServicesFile} from './role-supervisor.mjs';
 import {createScratch, hasRetainedCleanup, nativeScratchFor, protectedWriteOverlap, removeScratch, resolveForbidden, toolAccessReasons} from './tool-access.mjs';
+import type {TempOptions} from './host-service.mjs';
 import type {RoutingError, RoutingContext} from './role-routing.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
 import type {Lease} from './role-dispatch-store.mjs';
@@ -19,7 +20,7 @@ type Dict=Record<string,any>;
 type Identity={dev:number|bigint;ino:number|bigint};
 type NativeEndpoint={wsEndpoint:string;version:string};
 type Quarantine={artifactDir:string;fallbackDir:string;quarantineKey:string};
-type NativeIo=NonNullable<Parameters<typeof createScratch>[1]>&{uid?:number;reap?:typeof reapHostServicesAt;preflight?:typeof hostServicePreflight;createScratch?:typeof createScratch;start?:typeof startHostService;processStartTime?:typeof processStartTime};
+type NativeIo=NonNullable<Parameters<typeof createScratch>[1]>&{temp?:TempOptions;uid?:number;reap?:typeof reapHostServicesAt;preflight?:typeof hostServicePreflight;createScratch?:typeof createScratch;start?:typeof startHostService;processStartTime?:typeof processStartTime};
 
 const SERVICE = 'browser-playwright-chromium';
 const MAX_LIFETIME_MS = 2147483647;
@@ -129,7 +130,6 @@ async function readEndpoint(scratch:string, uid:number|string|undefined, io:Nati
 
 export async function stopNativeHostServices(anchorHome:string, lease:Lease, {graceMs = DEFAULT_POLICY.cancelGraceMs, io = {}, pendingPgid}:{graceMs?:number;io?:NativeIo;pendingPgid?:number} = {}) {
   const artifactDir = nativeRecordDirectory(anchorHome, lease.dispatchId);
-  const scratch = nativeScratchFor(lease.dispatchId);
   const uid = io.uid ?? ((io.platform ?? process.platform) === 'win32' ? undefined : currentOwner());
   const warning = {hostServices: [{id: SERVICE, started: false, cleanup: 'warning'}],
     evidence: null, artifactDir, hostServiceRecovery: 'warning'};
@@ -141,6 +141,10 @@ export async function stopNativeHostServices(anchorHome:string, lease:Lease, {gr
     if (!directory || await statIfPresent(path.join(artifactDir, 'record.json'))) return null;
     if (!ownedDirectory(artifactDir, directory, uid, io)) return warning;
   } catch { return warning; }
+
+  // Resolved only once a record needs cleanup, so an unverifiable %TEMP% cannot fail a finished or absent record.
+  let scratch:string;
+  try { scratch = nativeScratchFor(lease.dispatchId, io.platform as NodeJS.Platform|undefined, io.temp); } catch { return warning; }
 
   // The reaper removes the scratch directory after collecting evidence.
   const endpoint = await readEndpoint(scratch, uid, io);
@@ -202,7 +206,9 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
       const {cwd: worktree, userHome, env} = context;
       const preflight = await (io.preflight ?? hostServicePreflight)({services, userHome, env});
       if (preflight) return hold('permission_scope_unverified', {toolAccess: {unavailable: preflight.unavailable}});
-      const scratch = nativeScratchFor(dispatchId), hostDir = hostDirFor(dispatchId);
+      let scratch:string;
+      try { scratch = nativeScratchFor(dispatchId, io.platform as NodeJS.Platform|undefined, io.temp); } catch { return hold('scratch_unverified'); }
+      const hostDir = hostDirFor(dispatchId);
       const forbidden = resolveForbidden({worktree, userHome, homes, env} as Parameters<typeof resolveForbidden>[0]);
       if (protectedWriteOverlap(forbidden, scratch) || protectedWriteOverlap(forbidden, hostDir)) {
         return hold('permission_scope_unverified');

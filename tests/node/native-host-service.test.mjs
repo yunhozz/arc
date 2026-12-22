@@ -696,3 +696,66 @@ test('win32 service recovery rejects a foreign owner on the open snapshot fd', a
   assert.ok(Number.isInteger(checked), 'the open snapshot fd must be checked');
   assert.throws(() => fstatSync(checked), {code: 'EBADF'});
 });
+
+const unverifiedTemp = {tmpdir: () => '\\\\srv\\share\\Temp', realpath: x => x, owned: () => true};
+
+async function winStopFixture(t, present) {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-temp-'));
+  t.after(() => fs.rm(home, {recursive: true, force: true}));
+  const dirStat = await fs.stat(home);
+  const lstat = fs.lstat;
+  t.mock.method(fs, 'lstat', async filename => {
+    if (!String(filename).startsWith('C:')) return lstat(filename);
+    if (present(String(filename))) return dirStat;
+    throw Object.assign(Error('missing'), {code: 'ENOENT'});
+  });
+  const opened = [];
+  const native = {
+    openRoot() { const fd = openSync(home, 'r'); opened.push(fd); return fd; },
+    ownerIsCurrentUser: () => true,
+  };
+  return {native, opened};
+}
+
+for (const [name, present] of [['no record root', () => false], ['finished record', () => true]]) {
+  test(`T6-native-stop-without-temp: ${name} returns null even when Temp is unverified`, async t => {
+    const stop = await nativeExport('stopNativeHostServices');
+    const {native} = await winStopFixture(t, present);
+    const result = await stop('C:/arc-test', {dispatchId: 'dispatch'}, {io: {platform: 'win32', native, temp: unverifiedTemp}});
+    assert.equal(result, null);
+  });
+}
+
+test('T6-native-stop-without-temp: a pending record with unverified Temp returns the cleanup warning', async t => {
+  const stop = await nativeExport('stopNativeHostServices');
+  const {native} = await winStopFixture(t, file => !file.endsWith('record.json'));
+  const result = await stop('C:/arc-test', {dispatchId: 'dispatch'}, {io: {platform: 'win32', native, temp: unverifiedTemp}});
+  assert.equal(result?.hostServiceRecovery, 'warning');
+  assert.equal(result?.hostServices?.[0]?.cleanup, 'warning');
+});
+
+test('T6-native-stop-without-temp: real Windows native scratch is created and removed in %TEMP%',
+  {skip: process.platform !== 'win32' && 'requires a real Windows %TEMP%'}, async () => {
+    const {createScratch, removeScratch} = await import('../../lib/runtime/tool-access.mjs');
+    const scratch = nativeScratchFor(randomUUID());
+    let identity;
+    try {
+      identity = await createScratch({scratch, parent: null, uid: undefined});
+      assert.ok(identity, `createScratch returned no identity for ${scratch}`);
+    } catch (error) {
+      assert.fail(`createScratch failed for ${scratch}: reasonCode=${error.reasonCode} message=${error.message}`);
+    } finally {
+      if (identity) assert.equal(await removeScratch(scratch, {identity}), true, `removeScratch failed for ${scratch}`);
+    }
+  });
+
+test('T6-native-stop-without-temp: start holds with scratch_unverified before creating any record when Temp is unverified', async t => {
+  const f = await setup(t);
+  const lease = await seed(t, f, {state: 'running'});
+  const {artifactDir} = paths(f.anchorHome, lease.dispatchId);
+  const io = {...successfulIO(), platform: 'win32', temp: unverifiedTemp};
+  const result = await start(f, lease, io);
+  assert.equal(result.decision, 'hold');
+  assert.equal(result.reasons[0].code, 'scratch_unverified');
+  await assert.rejects(fs.lstat(artifactDir), {code: 'ENOENT'});
+});

@@ -1,8 +1,11 @@
 import childProcess from 'node:child_process';
-import {constants, readFileSync, realpathSync} from 'node:fs';
+import {closeSync, constants, fstatSync, readFileSync, realpathSync} from 'node:fs';
+import os from 'node:os';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {isOwnedByCurrentUser, openDirectoryNoFollowSync} from './host-native.mjs';
+import {splitHostPath} from './host-path.mjs';
 import {CANCEL_GRACE_MS, PROBE_TIMEOUT_MS} from './role-dispatch-policy.mjs';
 import type {ChildProcess} from 'node:child_process';
 import type {Readable} from 'node:stream';
@@ -62,8 +65,29 @@ process.on("SIGINT", close);
 `;
 export const hostDirFor = (dispatchId:string) => `/private/tmp/arc-host-${dispatchId.replaceAll('-', '').slice(0, 8)}`;
 
-export function resolveGlobalPlaywright({run = childProcess.spawnSync, env = process.env}:{run?:typeof childProcess.spawnSync;env?:NodeJS.ProcessEnv} = {}) {
-  const probe = run('npm', ['root', '-g'], {cwd: '/private/tmp', encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, env});
+type TempNative=NonNullable<Parameters<typeof isOwnedByCurrentUser>[1]>['native']&NonNullable<Parameters<typeof openDirectoryNoFollowSync>[1]>['native'];
+export type TempOptions={tmpdir?:()=>string;realpath?:(p:string)=>string;owned?:(dir:string)=>boolean;native?:TempNative};
+
+
+// win32 Temp must be a C11 drive path, a directory and owned by the current user (spec 9.7).
+export function arcTempRoot(platform:NodeJS.Platform = process.platform, {tmpdir = os.tmpdir, realpath = realpathSync.native, owned, native}:TempOptions = {}):string {
+  if (platform !== 'win32') return '/private/tmp';
+  const defaultOwned = (dir:string) => {
+    const fd = openDirectoryNoFollowSync(dir, {platform, native});
+    try { return fstatSync(fd).isDirectory() && isOwnedByCurrentUser(fd, {platform, native}); } finally { closeSync(fd); }
+  };
+  try {
+    const root = realpath(tmpdir());
+    splitHostPath(root, 'win32');
+    if (!(owned ?? defaultOwned)(root)) throw Error('Temp directory is not owned by the current user');
+    return root;
+  } catch (cause) {
+    throw Object.assign(Error('Temp directory could not be verified', {cause}), {reasonCode: 'scratch_unverified'});
+  }
+}
+
+export function resolveGlobalPlaywright({run = childProcess.spawnSync, env = process.env, platform = process.platform, temp}:{run?:typeof childProcess.spawnSync;env?:NodeJS.ProcessEnv;platform?:NodeJS.Platform;temp?:TempOptions} = {}) {
+  const probe = run('npm', ['root', '-g'], {cwd: arcTempRoot(platform, temp), encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, env});
   const root = probe.stdout?.trim();
   if (probe.status !== 0 || !root || !path.isAbsolute(root)) return null;
   for (const name of ['playwright', 'playwright-core']) {

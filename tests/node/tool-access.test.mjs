@@ -242,7 +242,7 @@ test('native toolAccessPreflight runs only checkHostServices', async () => {
 test('nativeScratchFor and protectedWriteOverlap', async () => {
   const {buildToolContext, nativeScratchFor, protectedWriteOverlap} = await toolAccess();
   const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
-  assert.equal(nativeScratchFor(dispatchId), '/private/tmp/arc-native-12345678');
+  assert.equal(nativeScratchFor(dispatchId, 'darwin'), '/private/tmp/arc-native-12345678');
   const forbidden = {write: [{path: '/fixture/protected', kind: 'dir'}]};
   assert.equal(protectedWriteOverlap(forbidden, '/fixture/protected/subdir'), true);
   assert.equal(protectedWriteOverlap(forbidden, '/fixture'), true);
@@ -992,3 +992,84 @@ test('suggestion toolAccess null when only unavailable', async () => {
     markers: [mavenMarker], missingEnvPresets: [], toolAccess: null, unavailable: [{envPreset: 'maven', gate: 'held'}],
   });
 });
+
+const winTemp = 'C:\\Users\\u\\AppData\\Local\\Temp';
+const winInject = (overrides = {}) => ({tmpdir: () => winTemp, realpath: x => x, owned: () => true, ...overrides});
+
+test('T6-win32-scratch-paths: native scratch and Codex scratchRoot sit under the verified Temp', async () => {
+  const {buildToolContext, nativeScratchFor} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  assert.equal(nativeScratchFor(dispatchId, 'win32', winInject()), `${winTemp}\\arc-native-12345678`);
+  const build = (extra = {}) => buildToolContext({
+    platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 'S-1-5-21-1',
+    userHome: 'C:\\Users\\u', homes: {codex: 'C:\\Users\\u\\.codex'}, worktree: 'C:\\w', ...extra,
+  });
+  assert.equal(build({hostPlatform: 'win32', temp: winInject()}).scratch, `${winTemp}\\arc-bridge-12345678`);
+  assert.equal(build({hostPlatform: 'darwin'}).scratch, '/private/tmp/arc-bridge-12345678');
+  assert.throws(() => build({hostPlatform: 'win32', temp: winInject({owned: () => false})}), {reasonCode: 'scratch_unverified'});
+  assert.throws(() => nativeScratchFor(dispatchId, 'win32', winInject({tmpdir: () => '\\\\srv\\share'})), {reasonCode: 'scratch_unverified'});
+});
+
+test('T6-posix-unchanged: darwin and linux scratch strings are the same as before', async () => {
+  const {buildToolContext, nativeScratchFor} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  for (const platform of ['darwin', 'linux']) {
+    assert.equal(nativeScratchFor(dispatchId, platform), '/private/tmp/arc-native-12345678', platform);
+    const context = buildToolContext({
+      platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 501, hostPlatform: platform,
+      userHome: '/fixture/u', homes: {codex: '/fixture/codex'}, worktree: '/fixture/w',
+    });
+    assert.equal(context.scratch, '/private/tmp/arc-bridge-12345678', platform);
+  }
+});
+
+test('T6-win32-scratch-paths: createScratch and removeScratch work in the real Windows Temp',
+  {skip: process.platform !== 'win32' && 'requires a real Windows %TEMP%'}, async () => {
+    const {nativeScratchFor, createScratch, removeScratch} = await toolAccess();
+    const id = '00000000-0000-4000-8000-' + String(Date.now()).padStart(12, '0');
+    let scratch, identity;
+    try { scratch = nativeScratchFor(id); } catch (error) {
+      assert.fail(`nativeScratchFor failed: reasonCode=${error.reasonCode} message=${error.message} tmpdir=${tmpdir()}`);
+    }
+    try {
+      identity = await createScratch({scratch, parent: null, uid: undefined});
+      assert.ok(identity, `createScratch returned no identity for ${scratch}`);
+    } finally {
+      const removed = await removeScratch(scratch, {identity});
+      assert.equal(removed, true, `removeScratch failed for ${scratch}`);
+    }
+    await assert.rejects(stat(scratch), {code: 'ENOENT'}, `scratch still exists: ${scratch}`);
+  });
+
+async function withProcessPlatform(value, body) {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', {...original, value});
+  try { return await body(); } finally { Object.defineProperty(process, 'platform', original); }
+}
+
+test('T6-win32-scratch-paths: omitted platform uses process.platform for both Temp and join', async () => {
+  const {TOOL_ACCESS_ADAPTERS, buildToolContext} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  const expected = `${winTemp}\\arc-bridge-12345678`;
+  await withProcessPlatform('win32', () => {
+    assert.equal(TOOL_ACCESS_ADAPTERS.codex.scratchRoot({id8: '12345678', uid: 'S-1', temp: winInject()}), expected);
+    assert.equal(buildToolContext({
+      platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 'S-1', temp: winInject(),
+      userHome: 'C:\\Users\\u', homes: {codex: 'C:\\Users\\u\\.codex'}, worktree: 'C:\\w',
+    }).scratch, expected);
+  });
+  await withProcessPlatform('darwin', () => {
+    assert.equal(TOOL_ACCESS_ADAPTERS.codex.scratchRoot({id8: '12345678', uid: 501}), '/private/tmp/arc-bridge-12345678');
+  });
+});
+
+test('T6-win32-scratch-paths: real Windows scratchRoot without platform is a normalized win32 path',
+  {skip: process.platform !== 'win32' && 'requires a real Windows %TEMP%'}, async () => {
+    const {TOOL_ACCESS_ADAPTERS} = await toolAccess();
+    let root;
+    try { root = TOOL_ACCESS_ADAPTERS.codex.scratchRoot({id8: '12345678', uid: 'S-1'}); } catch (error) {
+      assert.fail(`scratchRoot failed: reasonCode=${error.reasonCode} message=${error.message} tmpdir=${tmpdir()}`);
+    }
+    assert.equal(root, path.win32.normalize(root), `scratchRoot=${root}`);
+    assert.ok(root.endsWith('\\arc-bridge-12345678'), `scratchRoot=${root}`);
+  });

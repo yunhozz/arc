@@ -28,6 +28,7 @@
 - shim 거부 조건의 오류를 고쳤습니다. 공식 shim에 있는 `node.exe` 분기를 거부하도록 적혀 있었습니다.
 - **T4 개정 (구현 착수 후):** Implementer가 resume 경로에서 D14 판정 전에 로그인 확인용 CLI가 실행되는 것을 찾았습니다. spec §15는 보류할 때 외부 실행을 하지 않도록 요구하므로, resume에서 인증 확인 전에도 같은 판정을 하도록 T4를 고쳤습니다. 최초 실행 경로가 판정 전에 UI 자료를 쓸 수 있는 점도 같은 방법으로 고쳤습니다. spec은 바뀌지 않습니다.
 - **T5c 개정 (구현 착수 전):** 식별값 타입을 넓히면 `native-host-service.mts`의 `Identity` 타입 선언도 함께 바꿔야 빌드됩니다. 또 win32에서 `ui-skills` 폴더를 일반 방식으로 만들면 관리자 권한에서 소유자가 현재 사용자가 아닐 수 있어, T5a의 소유자 확인 때문에 정리하지 못합니다. 두 가지를 T5c에 추가했습니다. spec은 바뀌지 않습니다.
+- **T6·TI 개정 (구현 착수 전):** `stopNativeHostServices`는 정리할 기록이 없어도 먼저 scratch 경로를 구합니다. win32에서 `%TEMP%` 확인이 실패하면 네이티브 위임의 완료나 취소를 기록하지 못하므로, 기록이 있을 때만 경로를 구하도록 T6에 추가했습니다. TI의 새 export 목록에는 T5a와 T5b에서 추가된 함수를 넣었습니다. spec은 바뀌지 않습니다.
 - 여러 task가 `lib/runtime/`을 다시 빌드하므로, 같은 batch라도 Implementer는 한 번에 하나씩 실행합니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/windows-install-support`. 착수 기준은 P2 문서 커밋이고, 그 부모는 P1의 마지막 커밋 `934577dc`입니다. 아래 줄 번호는 `83fec0de` 기준이라 조금 다를 수 있습니다. 각 task가 같은 코드를 grep으로 다시 찾습니다.
@@ -539,8 +540,9 @@ NTFS의 파일 번호는 2^53을 넘을 수 있습니다. 지금은 디렉터리
 **Files:**
 - Modify: `src/runtime/host-service.mts`(`arcTempRoot` 추가, :66 Playwright probe cwd)
 - Modify: `src/runtime/tool-access.mts`(:325 Codex `scratchRoot`, :614 `nativeScratchFor`, `buildToolContext`의 `platform` 전달)
+- Modify: `src/runtime/native-host-service.mts`(`stopNativeHostServices`에서 scratch 경로를 구하는 시점)
 - Test: `tests/node/host-service.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/native-host-service.test.mjs`
-- Regenerate(in-task): `lib/runtime/host-service.mjs`, `lib/runtime/tool-access.mjs`
+- Regenerate(in-task): `lib/runtime/host-service.mjs`, `lib/runtime/tool-access.mjs`, `lib/runtime/native-host-service.mjs`
 - 변경 없음
   - `tool-access.mts:274`: win32는 D14 때문에 쓰지 않고, Linux는 P4가 맡습니다.
   - `host-service.mts:63`: P4가 맡습니다(J49).
@@ -548,7 +550,7 @@ NTFS의 파일 번호는 2^53을 넘을 수 있습니다. 지금은 디렉터리
 **Parallel:**
 - Batch: B5b
 - After: T5c
-- Paths: `src/runtime/host-service.mts`, `src/runtime/tool-access.mts`, `lib/runtime/host-service.mjs`, `lib/runtime/tool-access.mjs`, `tests/node/host-service.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/native-host-service.test.mjs`
+- Paths: `src/runtime/host-service.mts`, `src/runtime/tool-access.mts`, `src/runtime/native-host-service.mts`, `lib/runtime/host-service.mjs`, `lib/runtime/tool-access.mjs`, `lib/runtime/native-host-service.mjs`, `tests/node/host-service.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/native-host-service.test.mjs`
 - Shared: `tests/node/fixtures/runtime-exports.json` (deferred), `runtime-hash` (deferred)
 - Serial reason: T5c와 같은 `tool-access.mts`를 편집하고, T5a의 핸들 소유자 검사를 씁니다.
 - **P4 순서:** `host-service.mts`, `tool-access.mts`, `native-host-service` 테스트는 P4의 같은 파일 task와 동시에 편집하지 않습니다. P2가 먼저입니다. P4는 이 task가 정의한 `arcTempRoot`에 Linux 행을 추가하고 `:63`을 바꿉니다.
@@ -572,6 +574,7 @@ NTFS의 파일 번호는 2^53을 넘을 수 있습니다. 지금은 디렉터리
     - `owned:()=>false`
   - `tool-access`: win32 주입 시 native scratch와 Codex `scratchRoot`가 `C:\…\Temp\arc-bridge-<id8>` 아래에 생깁니다. darwin 값은 지금과 같습니다.
   - `host-service`: :66 probe cwd가 `arcTempRoot`입니다.
+  - `native-host-service`: 기록 폴더가 없거나 이미 끝난 기록이면 `%TEMP%` 확인이 실패하는 win32에서도 `stopNativeHostServices`가 예외 없이 `null`을 반환합니다. 정리할 기록이 있는데 확인이 실패하면 정리 경고를 반환합니다.
   - 테스트 `:25-26`의 macOS 하드코딩은 OS 주입형으로 바꿉니다. darwin 기대값은 그대로입니다(§12.1).
 - [ ] **Step 2: 실패 확인.** `node scripts/build.mjs && node --test tests/node/host-service.test.mjs tests/node/tool-access.test.mjs`, 기대 결과: FAIL
 - [ ] **Step 3: 구현.** 위 시그니처대로 구현하고 이름 규칙은 유지합니다. `tool-access.mts`는 `host-service.mjs`에서 `arcTempRoot`를 import합니다(기존 :6 import에 추가).
@@ -599,7 +602,7 @@ NTFS의 파일 번호는 2^53을 넘을 수 있습니다. 지금은 디렉터리
 - Serial reason: deferred 산출물에 영향을 주는 모든 task가 끝나야 합니다.
 
 - [ ] **Step 1:** `node scripts/build.mjs && node scripts/update-runtime-assets.mjs`
-- [ ] **Step 2:** `runtime-exports.json`에 새 export를 반영합니다. 대상은 `resolveCommand`, `WINDOWS_COMMAND_LINE_LIMIT`, `windowsCommandLineLength`, `checkWindowsCommandLine`, `platformSandboxHold`, `openDirectoryNoFollowSync`, `mkdirPrivate`, `directoryIdentity`, `arcTempRoot`입니다. 모듈 수는 P1 이후의 43개를 유지하며, P2는 모듈을 추가하지 않습니다. 그래서 `src/mcp/tools.mts`의 `RUNTIME_CORE_MODULES`도 바뀌지 않습니다. 이 목록 밖의 차이가 나오면 멈추고 보고합니다.
+- [ ] **Step 2:** `runtime-exports.json`에 새 export를 반영합니다. 대상은 `resolveCommand`, `WINDOWS_COMMAND_LINE_LIMIT`, `windowsCommandLineLength`, `checkWindowsCommandLine`, `platformSandboxHold`, `openDirectoryNoFollowSync`, `mkdirPrivate`, `directoryIdentity`, `arcTempRoot`, `writeServicesFile`(role-supervisor), `writeJobRecord`, `readJobRecord`, `terminateRecordedJob`입니다. 모듈 수는 P1 이후의 43개를 유지하며, P2는 모듈을 추가하지 않습니다. 그래서 `src/mcp/tools.mts`의 `RUNTIME_CORE_MODULES`도 바뀌지 않습니다. 이 목록 밖의 차이가 나오면 멈추고 보고합니다.
 - [ ] **Step 3:** `runtime-hash` `baselineHash`를 다시 만든 값으로 설정합니다.
 - [ ] **Step 4:** `node scripts/update-manifest.mjs`, `npm run update:baselines`를 실행합니다. `bridge-args` 차이가 있으면(예상하지 않음) 멈추고 보고합니다.
 - [ ] **Step 5: 확인.** `node scripts/update-runtime-assets.mjs --check && npm run check:manifest && npm run check:baselines && node --test tests/node/runtime-ts-contract.test.mjs tests/node/runtime-versions.test.mjs tests/node/bridge-args-golden.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/instruction-layout.test.mjs tests/node/mcp-tools.test.mjs`. 기대 결과: 모두 PASS.
