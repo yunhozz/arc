@@ -114,7 +114,7 @@ Unknown Claude or Codex auth probe results block participation.
 | `Unauthorized` | Permanently rejected auth refresh |
 | `Incomplete` | Inconclusive check, never `Available` |
 | `Not verified`, `Unverified` | Verification/installation consistency unresolved |
-| `Unsupported version` | CLI version outside the supported range |
+| `Unsupported version` (Status: `Unsupported CLI`) | CLI version outside the supported range |
 
 | Platform | Authentication check |
 | --- | --- |

@@ -114,7 +114,7 @@ Claude나 Codex 인증 확인 결과가 불명이면 참여가 막힙니다.
 | `Unauthorized` | 인증 갱신이 영구적으로 거부됨 |
 | `Incomplete` | 확인 결과가 결론 나지 않음, `Available`이 되지 않음 |
 | `Not verified`, `Unverified` | 검증·설치 일관성이 해결되지 않음 |
-| `Unsupported version` | CLI 버전이 지원 범위를 벗어남 |
+| `Unsupported version` (Status 표시: `Unsupported CLI`) | CLI 버전이 지원 범위를 벗어남 |
 
 | 플랫폼 | 인증 확인 |
 | --- | --- |

@@ -585,7 +585,7 @@ test('Configure cycles Run mode and Language and pulses only the selected row',a
 });
 
 for(const state of ['locked','unavailable','mixed'])test(`Hosts ${state} rows suppress cursor reasons until Enter when none can change`,async()=>{
- const notice='No host can be changed now: all platforms are used by roles or unavailable.';
+ const notice='No host can be changed now.';
  const {DEFAULT_INSTALLER_REGISTRY}=await import('../../lib/platforms/index.mjs');
  const rolePlatforms=state==='locked'?DEFAULT_INSTALLER_REGISTRY.platformIds():state==='mixed'?['claude']:[];
  const availabilityOf=id=>({selectable:state==='locked'||state==='mixed'&&id==='claude',reason:state==='locked'||state==='mixed'&&id==='claude'?null:'unauthorized',status:{authentication:{reason:'fixture denial'}}});
@@ -642,11 +642,11 @@ test('Hosts identifies roles in install order and locked Enter explains how to r
  draft.roles.arc_tester=installRoles('codex').arc_tester;
  const steps=[['Configure',6],['Hosts — CLIs where you start ARC sessions',1,(rows,options)=>{
   assert.equal(rows[1],'[■] Codex   (used by Planner, Tester)');
-  assert.deepEqual(options.notice({selected:1}),['No host can be changed now: all platforms are used by roles or unavailable.']);
+  assert.deepEqual(options.notice({selected:1}),['No host can be changed now.']);
   assert.equal(options.hint,'checklist');
  }],['Hosts — CLIs where you start ARC sessions',4,(rows,options)=>{
   assert.equal(rows[1],'[■] Codex   (used by Planner, Tester)');
-  assert.deepEqual(options.notice({selected:1}),['No host can be changed now: all platforms are used by roles or unavailable.',"Change those roles' platform to remove Codex."]);
+  assert.deepEqual(options.notice({selected:1}),['No host can be changed now.',"Change those roles' platform to remove Codex."]);
   assert.equal(options.info,undefined);
  }],['Configure',null]];
  await installFlow({statuses:[...installStatuses,absentGrok],draft,ui:scripted(steps)});assert.equal(steps.length,0);
@@ -695,10 +695,10 @@ test('operational Grok chooser and role editor expose auth unverified', async ()
  const availabilityOf=id=>platformAvailability(id,{registry,usage:'role',status:id==='grok'?status:{platform:id,state:'installed',cliVersion:{version:'0.68.0'},authentication:{authStatus:'authenticated'}}});
  assert.equal(await selectPlatform({registry,roleName:'Planner',current:'grok',availabilityOf,ui:{menu:async(_title,rows,options)=>{
   assert.equal(rows[3],'Grok');
-  assert.deepEqual(options.notice({selected:3}),['Grok: auth unverified — ARC cannot confirm Grok CLI login.']);return 3;
+  assert.deepEqual(options.notice({selected:3}),['Grok: auth unverified; check its CLI login.']);return 3;
  }}}),'grok');
  const value=await editRole({registry,roleName:'Planner',current:{platform:'grok',model:'grok-4.6',effort:'default'},availabilityOf,loadCatalog:async()=>({pairs:[{model:'grok-4.6',effort:'default'}]}),defaultsFor:async()=>({model:'grok-4.6',effort:'default'}),ui:{menu:async(_title,_rows,options)=>{
-  assert.deepEqual(options.notice({selected:0}),['Grok: auth unverified — ARC cannot confirm Grok CLI login.']);return 3;
+  assert.deepEqual(options.notice({selected:0}),['Grok: auth unverified; check its CLI login.']);return 3;
  }}});
  assert.equal(value.platform,'grok');
  await setup.editHosts({registry,hosts:['grok'],rolePlatforms:[],availabilityOf,ui:{menu:async(_title,rows)=>{assert.match(rows[3],/Grok +\(auth unverified\)$/);return null;}}});
