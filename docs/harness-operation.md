@@ -7,19 +7,46 @@
 - [Guide](#guide)
   - [Overview](#overview)
   - [What ARC installs](#what-arc-installs)
+    - [Platform homes and files](#platform-homes-and-files)
+    - [ARC MCP service](#arc-mcp-service)
   - [Install, update, remove](#install-update-remove)
+    - [Upgrade and downgrade](#upgrade-and-downgrade)
+    - [Legacy migration](#legacy-migration)
+    - [Uninstall](#uninstall)
   - [Status and authentication](#status-and-authentication)
   - [Routing modes](#routing-modes)
+    - [Bridge dispatch lifecycle](#bridge-dispatch-lifecycle)
   - [Execution support](#execution-support)
+    - [ARC MCP calls](#arc-mcp-calls)
+    - [Host environments](#host-environments)
+  - [Management and observation tools](#management-and-observation-tools)
+  - [UI skills](#ui-skills)
   - [Working alongside a running bridge](#working-alongside-a-running-bridge)
   - [Watch](#watch)
+    - [Event kinds](#event-kinds)
   - [Workflow contracts](#workflow-contracts)
+    - [Difficulty levels](#difficulty-levels)
+    - [From approval to acceptance](#from-approval-to-acceptance)
 - [Reference](#reference)
   - [Mixed routing](#mixed-routing)
   - [Bridge contracts](#bridge-contracts)
   - [Post-run detection limits](#post-run-detection-limits)
   - [Bridge tool access](#bridge-tool-access)
+    - [Platform defaults](#platform-defaults)
+    - [Tool categories](#tool-categories)
+    - [Access mechanisms](#access-mechanisms)
+    - [How to evaluate access](#how-to-evaluate-access)
+    - [Request contract](#request-contract)
+    - [Toolchain preset defaults and suggestions](#toolchain-preset-defaults-and-suggestions)
+    - [User-level CLI permissions](#user-level-cli-permissions)
+    - [Dispatch cleanup after upgrade](#dispatch-cleanup-after-upgrade)
+    - [Gates and conditions](#gates-and-conditions)
+    - [Operational limits and findings](#operational-limits-and-findings)
+    - [Playwright Chromium setup](#playwright-chromium-setup)
+    - [Codex host approvals](#codex-host-approvals)
+    - [Host service recovery](#host-service-recovery)
   - [Maintenance and source map](#maintenance-and-source-map)
+    - [Development commands](#development-commands)
 
 ## Guide
 
@@ -34,6 +61,8 @@ Open a new session after changing settings.
 ### What ARC installs
 
 Install, routing publication, and routing locks reject symlinked platform homes and parents.
+
+#### Platform homes and files
 
 ![One platform home contains the ARC skill and settings, specialist profiles, and managed platform instructions](images/install-layout.svg)
 
@@ -51,13 +80,26 @@ Install, routing publication, and routing locks reject symlinked platform homes 
 - Codex uses `model_reasoning_effort`. Claude, Gemini, and Grok use `effort`. The Orchestrator uses the conversation model.
 - Configure lists packaged candidates. Model access varies by account. Saved pairs missing from the catalog stay visible and require reselection before Apply. Response language changes apply to new sessions.
 
-ARC installs its local MCP server, a full copy of the ARC package, configuration, and access token under `~/.arc/mcp`. ARC MCP is on after the first install. Install or Apply keeps any earlier Off choice. When MCP is on, ARC runs it as a user service (launchd on macOS, systemd on Linux) on `127.0.0.1` and registers server `arc` with installed Claude Code, Codex, and Gemini CLI. Grok is unsupported as a host for ARC workflows. An `arc` entry you created yourself is left untouched and shown as `user entry preserved`. Use `arc` → Status to view the MCP connection map or turn ARC MCP on or off. Change the MCP server value, then choose Apply and confirm to apply it; Back discards the change. Off stops the service and removes ARC's registrations; `~/.arc/mcp` stays. Environment values, including development tool paths such as `JAVA_HOME`, are saved when you install, upgrade, or turn MCP on; after changing them, run Configure → Apply again, or set MCP to Off and then On in `arc` → Status, applying and confirming each change. Applying an unchanged MCP server value in Status does not save them. The runtime core that every platform home's `skills/arc/runtime/cli.mjs` entry loads is installed once in `~/.arc/runtime`, and management operations are serialized through `~/.arc/management.lock`.
+#### ARC MCP service
+
+| Situation | Behavior |
+|---|---|
+| Install | ARC installs its local MCP server, a full copy of the ARC package, configuration, and access token under `~/.arc/mcp`. ARC MCP is on after the first install. Install or Apply keeps any earlier Off choice. |
+| MCP is on | ARC runs it as a user service (launchd on macOS, systemd on Linux) on `127.0.0.1`, accepts connections only there, and registers server `arc` with installed Claude Code, Codex, and Gemini CLI. |
+| Grok | ARC can be installed on Grok, and Grok can be used as a bridge target. ARC MCP is not supported in a Grok session, so a Grok session cannot run an ARC workflow. |
+| An `arc` entry you created yourself | Left untouched and shown as `user entry preserved`. |
+| View or switch | Use `arc` → Status to view the MCP connection map or turn ARC MCP on or off. Change the MCP server value, then choose Apply and confirm to apply it; Back discards the change. |
+| Off | Stops the service and removes ARC's registrations; `~/.arc/mcp` stays. |
+| Environment values | Values, including development tool paths such as `JAVA_HOME`, are saved when you install, upgrade, or turn MCP on. After changing them, run Configure → Apply again, or set MCP to Off and then On in `arc` → Status, applying and confirming each change. Applying an unchanged MCP server value in Status does not save them. |
+| Shared runtime core | The runtime core that every platform home's `skills/arc/runtime/cli.mjs` entry loads is installed once in `~/.arc/runtime`. Management operations are serialized through `~/.arc/management.lock`. |
 
 ![Install starts the ARC MCP user service and registers server arc with Claude, Codex, and Gemini unless you turned MCP off earlier; arc → Status turns it on or off, and Uninstall removes registrations, the service, and ~/.arc/mcp](images/mcp-lifecycle.svg)
 
 ### Install, update, remove
 
 Run `npm install --global @yunhozz/arc` then `arc`, or use `npx --yes @yunhozz/arc`. See [Install](../README.md#install) for requirements. Management and watch require interactive input and output, including watch with `--json`. `arc --help`, `arc --version`, and `arc watch --help` work without a terminal.
+
+From a checkout, run `./install.command`. If `node_modules` is missing, it installs dependencies with `npm ci --ignore-scripts`, which requires network access. It then checks generated files and rebuilds them if needed before starting ARC.
 
 | Operation or mode | Action and confirmation |
 |---|---|
@@ -86,6 +128,8 @@ Restart ARC to check.
 | Reapplication held, interrupted, or unknown, or first npx upgrade from 0.4.6 or earlier | Use Configure → Apply. If the state is unknown, inspect the reported paths before retrying. |
 | Native concurrency drift | Automatic reapplication holds only when the request omits a concurrency limit and the existing native value differs from the platform's saved ARC limit. For example, it omits the limit when Mixed participants have different saved values. If held, select the limit explicitly in Configure before Apply. |
 | Downgrade from Full Auto | Switch to Supervised and Apply first. Older CLIs read v2 `settings.toml` as incomplete. After downgrading, run Configure in the older version to restore its composite layout. |
+| After upgrading | Restart the MCP server in `arc` → Status. Set `MCP server` to `Off`, select `Apply`, and confirm. Then set it to `On`, select `Apply`, and confirm again. |
+| MCP is Off or unreachable | Workflows stop. Use `arc` → Status to recover, or select `Upgrade` there if an update is available. |
 
 #### Legacy migration
 
@@ -133,6 +177,9 @@ The selected role platforms and hosts determine the routing mode.
 | Mixed | Two or more platforms participate. A supported host routes each role to its assigned platform. |
 | Unverified | Apply is blocked. Inspect the reported paths. |
 
+![Standalone example with the Orchestrator assigning roles on one platform](images/mode-standalone.svg)
+![Mixed example with the Orchestrator assigning roles across four platforms](images/mode-mixed.svg)
+
 See [Mixed routing](#mixed-routing) for participants, anchor selection, and activation.
 
 #### Bridge dispatch lifecycle
@@ -146,21 +193,60 @@ If the supervisor starts but its start cannot be recorded, the dispatch holds wi
 
 ### Execution support
 
-Standalone is verified for Claude, Codex, Gemini, and Grok. In Mixed routing, use the host rules below and check each dispatch result.
-
-The ARC MCP server runs outside the host CLI sandbox with your user account permissions. Turning on ARC MCP authorizes this execution mode. Only the Orchestrator calls ARC MCP. The Orchestrator calls tools on the local ARC MCP server, which calls the core API directly. Use `arc_status_batch` to read several workflows at once. Use the CLI only for an `observe` wait without an `event` when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. Other argv commands return `cli_command_not_supported` with exit code 2. A rejected call also reports the limit in `limitMs`. When MCP is Off or unreachable, use the `arc` TUI to recover.
+Standalone is verified for Claude, Codex, and Gemini. In Mixed routing, use the [host rules](#host-environments) and check each dispatch result.
 
 In the TUI force-finish flow, confirm cancellation to let the TUI cancel live bridges directly and show the result for each item. If ARC cannot read an item’s repository record, cancel it with `arc_cancel` in an ARC session and retry.
 
-### UI skills
+#### ARC MCP calls
 
-ARC includes UI guidance for web, app, and terminal work. The compressed package is about 2.1 MB. The optional `agent-browser` program adds about 22 to 26 MB, depending on the platform. Searching the UI materials requires Python 3. ARC can be installed without Python.
+![The Orchestrator calls the local ARC MCP server, which runs the ARC runtime; the CLI is only for long observe waits, and workflows stop when MCP is off or not connected](images/mcp-call-path.svg)
 
-Browser checks through a bridge dispatch require macOS, Google Chrome, and a granted `browser-cdp` service. In Standalone, follow the UI evidence check in the role instructions. For a dispatch prepared through Mixed routing, the runtime checks the evidence before the dispatch can complete. Maintainers refresh the bundled skills with `scripts/update-skills.sh`. In plan work, only the final Tester checks screens with these skills; task Testers do not receive them.
+| Topic | Rule |
+|---|---|
+| Where the server runs | Outside the host CLI sandbox with your user account permissions. Turning on ARC MCP authorizes this execution mode. |
+| Who calls | Only the Orchestrator. It calls tools on the local ARC MCP server, which calls the core API directly. |
+| Several workflows | Use `arc_status_batch` to read them at once. |
+| CLI use | Only for an `observe` wait without an `event` when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. A rejected call also reports the limit in `limitMs`. |
+| Other argv commands | Return `cli_command_not_supported` with exit code 2. |
+| MCP Off or unreachable | The workflow stops. Use the `arc` TUI to recover. |
+
+#### Host environments
+
+**Routes the gates permit**
+
+N = native, all roles. B = bridge, all roles. R = bridge, read roles only. H = held. Read roles are Scouter, Architect, Planner, and Reviewer. Write roles are Implementer and Tester.
+
+| executionEnvironment | Claude | Codex | Gemini | Grok |
+| --- | --- | --- | --- | --- |
+| `claude-cli` | N | B | R | B |
+| `codex-cli` | B | N | R | B |
+| `grok-cli` \* | B | B | R | N |
+| `gemini-cli`, `claude-desktop`, `codex-desktop` | H | H | H | H |
+
+\* The `grok-cli` row lists routes the gates permit. A permitted route does not provide ARC MCP. ARC can be installed on Grok, and Grok can be used as a bridge target. ARC MCP is not supported in a Grok session, so a Grok session cannot run an ARC workflow.
+
+- R holds Implementer and Tester as `permission_scope_unverified`.
+- H holds the Gemini CLI host as `capability_not_verified` and both Desktop hosts as `environment_unverified`.
+
+| Host | Runtime approval and target home checks |
+|---|---|
+| Claude | ARC applies no per-call approval gate or target home probe. |
+| Codex | Requires user escalation approval each time the CLI runs an event-free `observe` wait. MCP calls do not go through the host sandbox approval procedure. The Orchestrator obtains approval. Refusal or a denied write holds as `host_sandbox_blocked`. See [Codex host approvals](#codex-host-approvals). |
+| Gemini | CLI host held pending live measurement. |
+| Grok | ARC can be installed on Grok, and Grok can be used as a bridge target. ARC MCP is not supported in a Grok session, so a Grok session cannot run an ARC workflow. |
+
+See [Bridge contracts](#bridge-contracts) for gate outcomes and target rules.
 
 ### Management and observation tools
 
-Four more MCP tools let the Orchestrator read or change the installation. `arc_system_status` (read-only) reports the server, the runtime core, the installation and platforms, the observe wait limit, and `management.lock`. `arc_watch_events` (read-only) returns a snapshot of recent session events for the working directory. `arc_configure_preview` (read-only) shows what a Configure change would do and returns a fingerprint. `arc_configure_apply` applies that change in place, and only when you explicitly ask for it and the preview has been checked.
+Four more MCP tools let the Orchestrator read or change the installation.
+
+| Tool | Use | Writes |
+|---|---|---|
+| `arc_system_status` | Reports the server, the runtime core, the installation and platforms, the observe wait limit, and `management.lock`. | No (read-only) |
+| `arc_watch_events` | Returns a snapshot of recent session events for the working directory. | No (read-only) |
+| `arc_configure_preview` | Shows what a Configure change would do and returns a fingerprint. | No (read-only) |
+| `arc_configure_apply` | Applies that change in place, and only when you explicitly ask for it and the preview has been checked. | Yes |
 
 - If `arc_configure_apply` times out or the connection drops, the Orchestrator does not resend it. It checks `management.lock` in `arc_system_status` and the installation state, then follows Stop-and-inspect.
 - `management.lock` is `{schema, pid, holder, operation, startedAt, stale}` when readable and `{corrupt: true, path, stale}` when the file is empty or unparsable; `pid` and `holder` are unknown for a corrupt lock. When `stale` is true, the next management operation reclaims the lock. In a `management_busy` denial, `lock` may omit `stale`, and it may be `null` when the lock was released right after the denial or the lock path is not a regular file.
@@ -170,26 +256,11 @@ Four more MCP tools let the Orchestrator read or change the installation. `arc_s
 - The management tools run from the ARC package copy in `~/.arc/mcp/server`. Clearing the npx cache, or updating or removing the npm package outside ARC, does not affect them. The npm package stays installed because the `arc` command, upgrades, and removal use it. If the copy is damaged or its version differs from the running server, these tools return `management_unavailable`; run `arc` → Configure → Apply, or `npx --yes @yunhozz/arc` if the `arc` command is missing.
 - `arc_system_status` also lists up to 20 recent MCP call errors since the server started. It checks npm for a new ARC version only when asked (`checkUpdate`), for up to 10 seconds. Upgrade from `arc` → Status.
 
-N = native, all roles. B = bridge, all roles. R = bridge, read roles only. H = held. Read roles are Scouter, Architect, Planner, and Reviewer. Write roles are Implementer and Tester.
+### UI skills
 
-| executionEnvironment | Claude | Codex | Gemini | Grok |
-| --- | --- | --- | --- | --- |
-| `claude-cli` | N | B | R | B |
-| `codex-cli` | B | N | R | B |
-| `grok-cli` | B | B | R | N |
-| `gemini-cli`, `claude-desktop`, `codex-desktop` | H | H | H | H |
+ARC includes UI guidance for web, app, and terminal work. The compressed package is about 2.1 MB. The optional `agent-browser` program adds about 22 to 26 MB, depending on the platform. Searching the UI materials requires Python 3. ARC can be installed without Python.
 
-- R holds Implementer and Tester as `permission_scope_unverified`.
-- H holds the Gemini CLI host as `capability_not_verified` and both Desktop hosts as `environment_unverified`.
-
-| Host | Runtime approval and target home checks |
-|---|---|
-| Claude | ARC applies no per-call approval gate or target home probe. |
-| Codex | Requires user approval on every runtime call, including native calls. The Orchestrator obtains approval. Refusal or a denied write holds as `host_sandbox_blocked`. |
-| Gemini | CLI host held pending live measurement. |
-| Grok | Runtime calls require ask mode and per-call user approval. Start with `grok --permission-mode default`, keep the host sandbox off, and select `Allow once`. `Always allow` saves `permission_mode = "always-approve"` to the Grok config. A denied write holds as `host_sandbox_blocked`. ARC cannot detect whether the host sandbox is on. |
-
-See [Bridge contracts](#bridge-contracts) for gate outcomes and target rules.
+Browser checks through a bridge dispatch require macOS, Google Chrome, and a granted `browser-cdp` service. In Standalone, follow the UI evidence check in the role instructions. For a dispatch prepared through Mixed routing, the runtime checks the evidence before the dispatch can complete. Maintainers refresh the bundled skills with `scripts/update-skills.sh`. In plan work, only the final Tester checks screens with these skills; task Testers do not receive them.
 
 ### Working alongside a running bridge
 
@@ -292,7 +363,11 @@ With color enabled in a TTY, watch renders Markdown in AGENT and PROMPT messages
 
 The conversation Orchestrator owns routing, approvals, integration, acceptance, and commits. Classify design depth and verification risk separately.
 
-![Workflow gates from classification and approval through implementation, verification, review, and acceptance, with a recovery loop for verification failures](images/workflow-gates.svg)
+#### Difficulty levels
+
+Before work starts, the Orchestrator classifies each request into one of seven levels and briefs the level and its basis.
+
+![Difficulty levels](images/difficulty-levels.svg)
 
 | Level | When | Flow |
 |---|---|---|
@@ -304,8 +379,13 @@ The conversation Orchestrator owns routing, approvals, integration, acceptance, 
 | L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or multiple verification paths | Short design → plan → approve the plan; commit the design with the plan |
 | L6 Architectural | Several tasks must share a new contract, or the work changes a stored data format, a migration or a public interface | Confirm the start → spec → approve the spec → plan → approve the plan |
 
+Choose the first level whose conditions all hold. When no level's conditions all hold, the level is L5 Planned.
+
 A workflow started before this upgrade with a plan-only `Planned` document set may hold; start a new workflow.
-If no level's conditions all hold, the level is L5 Planned.
+
+#### From approval to acceptance
+
+![Workflow gates from classification and approval through implementation, verification, review, and acceptance, with a recovery loop for verification failures](images/workflow-gates.svg)
 
 The Architect drafts the design and first complete spec. The Planner drafts the first complete plan. Verify the source and explicit target choice before drafting the first required document. Prepare the target before saving it for review. Before implementation handoff, verify the approved documents, document commit, and actual workspace. Targets include the current checkout, a new task branch, and a managed worktree on each platform.
 
@@ -330,7 +410,6 @@ Use the installed skill and its references for role ownership, approvals, limits
 | Participant files | `arc-role-platform-routing.prepared.json` points to active file; `agents/arc-routing-*` for assigned roles; host-only marker has an empty profile map |
 | Activation | Host marker discovers anchor; runtime revalidates active config/all markers under lock and requires matching installed bytes. Historical v1 is migration-only; markers prove no login/permissions/model/effort. Apply publishes; reload in a new session |
 
-
 ### Bridge contracts
 
 | Contract | Result and operational impact | Gate |
@@ -341,7 +420,7 @@ Use the installed skill and its references for role ownership, approvals, limits
 | Gemini roles | Implementer and Tester hold as `permission_scope_unverified`. Read roles remain supported. | GG1 `fail` |
 | Grok write roles | Require a per-dispatch sandbox profile and a verified `ProfileApplied` event. Live evidence covers Grok 1.0.89 on macOS. Unlisted home paths, session files, and temporary directories remain writable. Reads and network access are allowed. | GK1 `pass` |
 | Versions | Routing reports CLI versions. Configure and Status use the registry's supported ranges, and Configure blocks composite platform selection outside those ranges. | — |
-| Target home probe | On Gemini or Grok hosts, bridge prepare/run/resume probe the target home. A denial holds as `host_sandbox_blocked`, a missing home as `activation_unverified`, and a failed cleanup reports `residualPaths`. The probe covers the home directory itself. | — |
+| Target home probe | On Gemini or Grok hosts, bridge prepare/run/resume probe the target home. A denial holds as `host_sandbox_blocked`, a missing home as `activation_unverified`, and a failed cleanup reports `residualPaths`. The probe covers the home directory itself. This is gate behavior; a Grok session still cannot run an ARC workflow. | — |
 | Child guard | `ARC_BRIDGE_CHILD` blocks routing commands. Shell launches of a platform CLI fall outside `delegation_observed` detection. Bridge child sessions start with ARC MCP turned off. | — |
 
 For bridge target rules and the control files they cover, see [Claude](../claude/skill/references/coordination.md#bridge-target-rules) · [Codex](../codex/skill/references/coordination.md#bridge-target-rules) · [Gemini](../gemini/skill/references/coordination.md#bridge-target-rules) · [Grok](../grok/skill/references/coordination.md#bridge-target-rules).
@@ -402,19 +481,112 @@ Before every `prepare-dispatch` for a bridge Tester, in every mode, the Orchestr
 | C18 | Long-running background processes | – / ○ / ● | Allowed during the dispatch. The process group is terminated at terminal state. |
 | C19 | Evidence artifacts | – / ○ / ● | Copied from M1 `evidence/` to the artifact directory. |
 | C20 | Read-role web lookup | ● / – / – | Claude Scouter web tools allowed. Existing Codex behavior kept. |
-| C21 | Read-role tool execution | ● / – / – | Existing role tool scope applies. | — |
+| C21 | Read-role tool execution | ● / – / – | Existing role tool scope applies. |
 
 #### Access mechanisms
 
-| Mechanism | Grants | Key limits |
-| --- | --- | --- |
-| M1 scratch | 0700 scratch with `tmp/`, `cache/`, `sock/`, and `evidence/` per Claude or Codex bridge write role. Use `ARC_SCRATCH_DIR` for temporary files and `ARC_EVIDENCE_DIR` for retained files. | Claude uses `/private/tmp/claude-<uid>/arc-bridge-<id8>`, owned by the current user. Codex uses `/private/tmp/arc-bridge-<id8>`. At exit, copy only regular files and directories to the artifact's `evidence/` (64 MiB total, 16 MiB per file, 256 entries, depth 8). Overflow records `truncated`. Cleanup and recovery verify owner and dev/ino of scratch and hostDir, `rename` them outside role write scope, verify again, and delete recursively. Quarantine under the segment artifact first, or use the anchor home's `arc-role-dispatch/` on cross-volume `EXDEV`. Failed moves at both locations leave files in place. Failed verification or deletion after moving leaves files in quarantine under `.cleanup-*` and keeps the warning on retry. |
-| M2 env preset | `base` passes temporary, cache, and socket paths, three `ARC_*` variables, and prompt, telemetry, and update settings. `caches` redirects npm, Python, uv, Yarn, pip, Poetry, Go build, and Homebrew caches to scratch. | Both apply automatically to supported write roles. Request `ci` for non-interactive execution, `daemon-off` to stop Nx and Gradle daemons, or `polling` for tools that support it. Claude uses settings `env`; Codex uses `shell_environment_policy.set`. Toolchain presets reuse readable host caches and redirect cache and wrapper writes to scratch where needed. `gradle` can be combined with `daemon-off` and requires `loopback` even with `--no-daemon`. See the gates table for execution conditions. Verify `caches` entries outside B4's measurement scope on the host only. Bridge Implementer and Tester defaults include each marker-detected toolchain preset that passes its gate and preflight, except `dotnet`, which remains requestable. |
-| M3 registered paths | Write access to existing directories via Claude `sandbox.filesystem.allowWrite` or Codex profile `"write"`. | `paths` accepts only registered IDs (0 registered). Require an absolute realpath strictly below a `TOOL_HOST_PATHS` root. Reject the root itself, symlinks, the user home and its ancestors, overlap with CLI homes, and overlap in either direction with `FORBIDDEN.write` or `FORBIDDEN.readWhenExternal`. Reject `init.d`, `bin`, `wrapper`, `*.properties`, `config*`, `settings*` and `credentials*` directly under the root and paths below them. Adding an ID requires a toolchain measurement and separate user approval. |
-| M4 network and Unix sockets | For service requests, `network` set to `null` takes effect as `loopback`. Any effective value other than `null` allows scratch `sock/`. Claude uses sandbox `allowedDomains`, `allowLocalBinding`, and `allowUnixSockets`. Codex uses `arc_bridge` for network or registered paths and sockets. | Additional sockets require registered IDs (0 registered). New Codex runs and resume pass `default_permissions` and add `features.network_proxy` for network (MI-1). The profile marks absolute worktree `.git` and `.codex` paths read-only (MI-1·MI-3). Existing `permissions.arc_bridge` in user or worktree config holds requests due to merge risk (MI-2). |
-| M5 never granted | Blocks sensitive writes and sockets. Under `domains`, blocks reads of 10 auth and config paths and CLI home, and clears env variables matching credential patterns. | `FORBIDDEN` covers writes to worktree `.git` and `.codex`, each platform CLI home, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, shell startup files (`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, and `~/Library/Keychains`. Forbidden sockets include `/var/run/docker.sock`, `~/.docker`, `~/.colima`, the target of `$SSH_AUTH_SOCK`, and `~/.gnupg`. Check scratch, registered paths and sockets, and host service directories for overlap. Claude uses sandbox `denyRead`, `Read` deny rules, and empty env values. Codex uses filesystem `"none"` and env `exclude`. |
-| M6 host services | Tester reads service endpoints by ID from `services.json` at `ARC_HOST_SERVICES_FILE`. CDP launches Chrome with an isolated profile and temporary user data directory. | Start after scratch creation and before CLI launch. Stop and clean up on every terminal path. Services run neither repository code nor worktree `node_modules`. Inside `sandbox-exec`, the Chromium service uses a launcher written to the service directory that loads the host-global `playwright` package and calls `chromium.launchServer`. The launcher outputs `{"wsEndpoint","version"}` on one line. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. D-f allows metadata-only reads of home ancestor directories of allowed paths. Firefox and WebKit remain held. Startup failures record `execution_failed`. Cleanup failures record a warning. Measured on macOS with Playwright 1.65.2. |
-| M7 host only | The Orchestrator runs host checks within its existing permissions. | Host only covers inspecting other processes (e.g. `ps` and `pgrep`), Docker, real CLI auth and config writes, dependency installs and their remote fetches, Git writes, Cypress, and keychain operations. Blocked bridge roles report "environment limit (host only)" with blocked checks and unverified scope. |
+| Mechanism | Grants in short |
+|---|---|
+| M1 scratch | Private per-role scratch directory |
+| M2 env preset | Environment presets |
+| M3 registered paths | Writes to registered directories |
+| M4 network and Unix sockets | Network and Unix sockets |
+| M5 never granted | Blocks sensitive writes and sockets |
+| M6 host services | Browser host services for the Tester |
+| M7 host only | Checks the Orchestrator runs on the host |
+
+**M1 scratch**
+
+- Grants:
+  - 0700 scratch with `tmp/`, `cache/`, `sock/`, and `evidence/` per Claude or Codex bridge write role.
+  - Use `ARC_SCRATCH_DIR` for temporary files and `ARC_EVIDENCE_DIR` for retained files.
+- Key limits:
+  - Claude uses `/private/tmp/claude-<uid>/arc-bridge-<id8>`, owned by the current user.
+  - Codex uses `/private/tmp/arc-bridge-<id8>`.
+  - At exit, copy only regular files and directories to the artifact's `evidence/` (64 MiB total, 16 MiB per file, 256 entries, depth 8).
+  - Overflow records `truncated`.
+  - Cleanup and recovery verify owner and dev/ino of scratch and hostDir, `rename` them outside role write scope, verify again, and delete recursively.
+  - Quarantine under the segment artifact first, or use the anchor home's `arc-role-dispatch/` on cross-volume `EXDEV`.
+  - Failed moves at both locations leave files in place.
+  - Failed verification or deletion after moving leaves files in quarantine under `.cleanup-*` and keeps the warning on retry.
+
+**M2 env preset**
+
+- Grants:
+  - `base` passes temporary, cache, and socket paths, three `ARC_*` variables, and prompt, telemetry, and update settings.
+  - `caches` redirects npm, Python, uv, Yarn, pip, Poetry, Go build, and Homebrew caches to scratch.
+- Key limits:
+  - Both apply automatically to supported write roles.
+  - Request `ci` for non-interactive execution, `daemon-off` to stop Nx and Gradle daemons, or `polling` for tools that support it.
+  - Claude uses settings `env`; Codex uses `shell_environment_policy.set`.
+  - Toolchain presets reuse readable host caches and redirect cache and wrapper writes to scratch where needed.
+  - `gradle` can be combined with `daemon-off` and requires `loopback` even with `--no-daemon`.
+  - See the gates table for execution conditions.
+  - Verify `caches` entries outside B4's measurement scope on the host only.
+  - Bridge Implementer and Tester defaults include each marker-detected toolchain preset that passes its gate and preflight, except `dotnet`, which remains requestable.
+
+**M3 registered paths**
+
+- Grants:
+  - Write access to existing directories via Claude `sandbox.filesystem.allowWrite` or Codex profile `"write"`.
+- Key limits:
+  - `paths` accepts only registered IDs (0 registered).
+  - Require an absolute realpath strictly below a `TOOL_HOST_PATHS` root.
+  - Reject the root itself, symlinks, the user home and its ancestors, overlap with CLI homes, and overlap in either direction with `FORBIDDEN.write` or `FORBIDDEN.readWhenExternal`.
+  - Reject `init.d`, `bin`, `wrapper`, `*.properties`, `config*`, `settings*` and `credentials*` directly under the root and paths below them.
+  - Adding an ID requires a toolchain measurement and separate user approval.
+
+**M4 network and Unix sockets**
+
+- Grants:
+  - For service requests, `network` set to `null` takes effect as `loopback`.
+  - Any effective value other than `null` allows scratch `sock/`.
+  - Claude uses sandbox `allowedDomains`, `allowLocalBinding`, and `allowUnixSockets`.
+  - Codex uses `arc_bridge` for network or registered paths and sockets.
+- Key limits:
+  - Additional sockets require registered IDs (0 registered).
+  - New Codex runs and resume pass `default_permissions` and add `features.network_proxy` for network (MI-1).
+  - The profile marks absolute worktree `.git` and `.codex` paths read-only (MI-1·MI-3).
+  - Existing `permissions.arc_bridge` in user or worktree config holds requests due to merge risk (MI-2).
+
+**M5 never granted**
+
+- Grants:
+  - Blocks sensitive writes and sockets.
+  - Under `domains`, blocks reads of 10 auth and config paths and CLI home, and clears env variables matching credential patterns.
+- Key limits:
+  - `FORBIDDEN` covers writes to worktree `.git` and `.codex`, each platform CLI home, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, shell startup files (`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, and `~/Library/Keychains`.
+  - Forbidden sockets include `/var/run/docker.sock`, `~/.docker`, `~/.colima`, the target of `$SSH_AUTH_SOCK`, and `~/.gnupg`.
+  - Check scratch, registered paths and sockets, and host service directories for overlap.
+  - Claude uses sandbox `denyRead`, `Read` deny rules, and empty env values.
+  - Codex uses filesystem `"none"` and env `exclude`.
+
+**M6 host services**
+
+- Grants:
+  - Tester reads service endpoints by ID from `services.json` at `ARC_HOST_SERVICES_FILE`.
+  - CDP launches Chrome with an isolated profile and temporary user data directory.
+- Key limits:
+  - Start after scratch creation and before CLI launch.
+  - Stop and clean up on every terminal path.
+  - Services run neither repository code nor worktree `node_modules`.
+  - Inside `sandbox-exec`, the Chromium service uses a launcher written to the service directory that loads the host-global `playwright` package and calls `chromium.launchServer`.
+  - The launcher outputs `{"wsEndpoint","version"}` on one line.
+  - The server Playwright version must match the measured major.minor, or preflight holds the request.
+  - The client must use the same major.minor, or the connection fails.
+  - D-f allows metadata-only reads of home ancestor directories of allowed paths.
+  - Firefox and WebKit remain held.
+  - Startup failures record `execution_failed`.
+  - Cleanup failures record a warning.
+  - Measured on macOS with Playwright 1.65.2.
+
+**M7 host only**
+
+- Grants:
+  - The Orchestrator runs host checks within its existing permissions.
+- Key limits:
+  - Host only covers inspecting other processes (e.g. `ps` and `pgrep`), Docker, real CLI auth and config writes, dependency installs and their remote fetches, Git writes, Cypress, and keychain operations.
+  - Blocked bridge roles report "environment limit (host only)" with blocked checks and unverified scope.
 
 #### How to evaluate access
 
@@ -530,6 +702,8 @@ Values follow `TOOL_ACCESS_GATES`. `—` means no gate is defined for that platf
 - **Playwright Chromium** — The service is macOS (Apple Silicon) only. Files outside home, such as `/etc/hosts`, remain readable through `file://`. The browser can reach every host loopback port. The `wsEndpoint` has a GUID path and no authentication. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. The sandbox allows metadata-only reads of home ancestor directories of allowed paths.
 - **Read-role reporting and scope** — Claude roles without Bash report shell-dependent checks as unverified. Grok read roles rely on role instructions and post-run change detection.
 
+#### Playwright Chromium setup
+
 **Native Playwright Chromium**
 
 For native Playwright Chromium verification, the Orchestrator starts the browser service with `start-host-service`.
@@ -552,11 +726,11 @@ Check `toolAccess.unavailable` for the `problem` when preflight returns `permiss
 | `browser_missing` | The Chromium executable or, for CDP, `CHROME_EXECUTABLE` cannot run. |
 | `service_unmeasured` | The requested service is outside the measured scope, such as Firefox or WebKit. |
 
-**Codex host approvals**
+#### Codex host approvals
 
 On a Codex host, the Orchestrator obtains separate escalation approval each time it runs an event-free `observe` wait through the CLI. MCP calls run outside the host sandbox approval procedure. If the host sandbox blocks browser access, the Tester requests escalation approval for each browser command. If the Tester cannot request approval or approval is refused, the Tester reports “environment constraint (host only)” and records the blocked checks and what remains unverified. The Orchestrator performs host verification within existing authority.
 
-**Host service recovery**
+#### Host service recovery
 
 If cleanup cannot be confirmed, ARC keeps the scratch files and reports `hostServiceRecovery: "warning"`; check the reported paths.
 
@@ -578,3 +752,13 @@ If cleanup cannot be confirmed, ARC keeps the scratch files and reports `hostSer
 | CLI and management | [Root](../lib/cli/root.mjs), [TUI](../lib/tui/app.mjs), [operations](../lib/management/operations.mjs), [watch](../lib/watch/index.mjs) |
 | Installation and routing | [Targets](../lib/installer/targets.mjs), [plans](../lib/installer/plan.mjs), [settings](../lib/installer/runtime-config.mjs), [install](../lib/installer/install.mjs), [remove](../lib/installer/uninstall.mjs), [transactions](../lib/installer/transaction.mjs), [bridge gates](../lib/runtime/role-dispatch-policy.mjs) |
 | Maintenance checks | [Updater](../scripts/update-skills.sh), [manifest](../scripts/update-manifest.mjs), [build and check generated files](../scripts/build.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |
+
+#### Development commands
+
+```sh
+npm ci --ignore-scripts
+node scripts/build.mjs
+npm test
+```
+
+Install dependencies, build, then run the tests. Run `node scripts/build.mjs` before running an individual test file directly.

@@ -7,19 +7,46 @@
 - [가이드](#가이드)
   - [개요](#개요)
   - [ARC가 설치하는 항목](#arc가-설치하는-항목)
+    - [플랫폼 홈과 파일](#플랫폼-홈과-파일)
+    - [ARC MCP 서비스](#arc-mcp-서비스)
   - [설치, 업데이트, 제거](#설치-업데이트-제거)
+    - [업그레이드와 다운그레이드](#업그레이드와-다운그레이드)
+    - [레거시 마이그레이션](#레거시-마이그레이션)
+    - [제거](#제거)
   - [상태와 인증](#상태와-인증)
   - [라우팅 모드](#라우팅-모드)
+    - [Bridge 디스패치 수명 주기](#bridge-디스패치-수명-주기)
   - [실행 지원](#실행-지원)
+    - [ARC MCP 호출](#arc-mcp-호출)
+    - [호스트 환경](#호스트-환경)
+  - [관리 및 관찰 도구](#관리-및-관찰-도구)
+  - [UI 스킬](#ui-스킬)
   - [실행 중인 bridge와 함께 작업하기](#실행-중인-bridge와-함께-작업하기)
   - [Watch](#watch)
+    - [이벤트 종류](#이벤트-종류)
   - [워크플로 계약](#워크플로-계약)
+    - [난이도](#난이도)
+    - [승인부터 수락까지](#승인부터-수락까지)
 - [참조](#참조)
   - [Mixed 라우팅](#mixed-라우팅)
   - [Bridge 계약](#bridge-계약)
   - [실행 후 감지 한계](#실행-후-감지-한계)
   - [Bridge 도구 접근](#bridge-도구-접근)
+    - [플랫폼 기본값](#플랫폼-기본값)
+    - [도구 범주](#도구-범주)
+    - [접근 메커니즘](#접근-메커니즘)
+    - [접근 평가 방법](#접근-평가-방법)
+    - [요청 계약](#요청-계약)
+    - [툴체인 preset 기본값과 제안](#툴체인-preset-기본값과-제안)
+    - [사용자 수준 CLI 권한](#사용자-수준-cli-권한)
+    - [업그레이드 후 배정 정리](#업그레이드-후-배정-정리)
+    - [게이트와 조건](#게이트와-조건)
+    - [운영 한계와 발견 사항](#운영-한계와-발견-사항)
+    - [Playwright Chromium 설정](#playwright-chromium-설정)
+    - [Codex 호스트 승인](#codex-호스트-승인)
+    - [호스트 서비스 복구](#호스트-서비스-복구)
   - [유지보수와 소스 맵](#유지보수와-소스-맵)
+    - [개발 명령](#개발-명령)
 
 ## 가이드
 
@@ -34,6 +61,8 @@
 ### ARC가 설치하는 항목
 
 설치, 라우팅 게시, 라우팅 잠금은 심볼릭 링크로 된 플랫폼 홈과 그 상위 디렉터리를 거부합니다.
+
+#### 플랫폼 홈과 파일
 
 ![한 플랫폼 홈에 ARC 스킬과 설정, 전문 역할 프로필, 관리되는 플랫폼 지침이 들어 있음](images/install-layout.svg)
 
@@ -51,13 +80,26 @@
 - Codex는 `model_reasoning_effort`를, Claude·Gemini·Grok은 `effort`를 씁니다. Orchestrator는 대화 모델을 사용합니다.
 - Configure는 패키지에 포함된 후보를 나열합니다. 모델 접근은 계정마다 다릅니다. 카탈로그에 없는 저장된 조합은 계속 표시되며, Apply 전에 다시 선택해야 합니다. 응답 언어 변경은 새 세션에 적용됩니다.
 
-ARC는 로컬 MCP 서버, ARC 패키지 전체 사본, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. MCP가 켜져 있으면 ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. Grok은 ARC 워크플로를 실행하는 호스트로 지원되지 않습니다. 사용자가 직접 만든 `arc` 항목은 그대로 두고 `user entry preserved`로 표시합니다. `arc` → Status에서 MCP 연결 지도를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. MCP server 값을 바꾼 뒤 `Apply`를 선택하고 확인하면 적용됩니다. `Back`을 선택하면 변경 사항이 취소됩니다. 끄면 서비스를 중지하고 ARC가 만든 등록을 해제합니다. `~/.arc/mcp`는 남습니다. 환경 값은 설치, 업그레이드, MCP를 켤 때 저장되며 `JAVA_HOME` 등 개발 도구 경로를 바꾸면 Configure → `Apply`를 다시 실행하거나, `arc` → Status에서 MCP를 `Off`로 바꿨다가 다시 `On`으로 바꾸세요. 값을 바꿀 때마다 `Apply`를 선택한 뒤 확인하세요. MCP server 값을 바꾸지 않고 Status 화면에서 `Apply`를 선택하면 환경 값은 저장되지 않습니다. 모든 플랫폼 홈의 `skills/arc/runtime/cli.mjs` 입구가 불러오는 런타임 코어는 `~/.arc/runtime`에 한 번만 설치되고, 관리 작업은 `~/.arc/management.lock`으로 직렬화됩니다.
+#### ARC MCP 서비스
+
+| 상황 | 동작 |
+|---|---|
+| 설치 | ARC는 로컬 MCP 서버, ARC 패키지 전체 사본, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. |
+| MCP가 켜짐 | ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고 그 주소에서만 연결을 받으며, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. |
+| Grok | Grok에는 ARC를 설치할 수 있고 Grok을 bridge 대상으로 쓸 수 있습니다. Grok 세션에서는 ARC MCP를 지원하지 않으므로 ARC 워크플로를 실행할 수 없습니다. |
+| 사용자가 직접 만든 `arc` 항목 | 그대로 두고 `user entry preserved`로 표시합니다. |
+| 확인과 전환 | `arc` → Status에서 MCP 연결 지도를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. MCP server 값을 바꾼 뒤 `Apply`를 선택하고 확인하면 적용됩니다. `Back`을 선택하면 변경 사항이 취소됩니다. |
+| 끔 | 서비스를 중지하고 ARC가 만든 등록을 해제합니다. `~/.arc/mcp`는 남습니다. |
+| 환경 값 | 환경 값은 설치, 업그레이드, MCP를 켤 때 저장됩니다. `JAVA_HOME` 등 개발 도구 경로를 바꾸면 Configure → `Apply`를 다시 실행하거나, `arc` → Status에서 MCP를 `Off`로 바꿨다가 다시 `On`으로 바꾸세요. 값을 바꿀 때마다 `Apply`를 선택한 뒤 확인하세요. MCP server 값을 바꾸지 않고 Status 화면에서 `Apply`를 선택하면 환경 값은 저장되지 않습니다. |
+| 공유 런타임 코어 | 모든 플랫폼 홈의 `skills/arc/runtime/cli.mjs` 입구가 불러오는 런타임 코어는 `~/.arc/runtime`에 한 번만 설치됩니다. 관리 작업은 `~/.arc/management.lock`으로 직렬화됩니다. |
 
 ![이전에 MCP를 끈 적이 없다면 설치 시 ARC MCP 사용자 서비스를 시작하고 Claude, Codex, Gemini에 arc 서버를 등록합니다. arc → Status에서 켜고 끌 수 있으며, Uninstall로 등록·서비스·~/.arc/mcp를 제거합니다.](images/mcp-lifecycle.svg)
 
 ### 설치, 업데이트, 제거
 
 `npm install --global @yunhozz/arc`를 실행한 뒤 `arc`를 실행하거나, `npx --yes @yunhozz/arc`를 사용하세요. 요구 사항은 [설치](../README-ko.md#설치)를 참고하세요. 관리 기능과 watch는 `--json`을 쓰는 watch를 포함해 대화형 입출력이 필요합니다. `arc --help`, `arc --version`, `arc watch --help`는 터미널 없이도 동작합니다.
+
+체크아웃에서는 `./install.command`를 실행합니다. `node_modules`가 없으면 `npm ci --ignore-scripts`로 의존성을 설치하며, 이때 네트워크가 필요합니다. 이어서 생성물을 확인하고 필요하면 다시 빌드한 뒤 ARC를 시작합니다.
 
 | 작업 또는 모드 | 동작과 확인 |
 |---|---|
@@ -86,6 +128,8 @@ Restart ARC to check.
 | 재적용이 보류·중단·불명 상태이거나, 0.4.6 이하에서 처음 npx로 업그레이드하는 경우 | Configure → Apply를 사용하세요. 상태가 불명이면 다시 시도하기 전에 보고된 경로를 확인하세요. |
 | 네이티브 동시성 불일치 | 자동 재적용은 요청에 동시성 한도가 없고, 기존 네이티브 값이 그 플랫폼에 저장된 ARC 한도와 다를 때만 보류됩니다. 예를 들어 Mixed 참여 플랫폼들의 저장 값이 서로 다르면 요청에서 한도가 빠집니다. 보류되면 Apply 전에 Configure에서 한도를 명시적으로 선택하세요. |
 | Full Auto에서 다운그레이드 | 먼저 Supervised로 바꾸고 Apply하세요. 이전 CLI는 v2 `settings.toml`을 불완전한 설정으로 읽습니다. 다운그레이드한 뒤 이전 버전에서 Configure를 실행해 그 버전의 composite 구성을 복원하세요. |
+| 업그레이드한 뒤 | `arc` → Status에서 MCP 서버를 재시작하세요. `MCP server`를 `Off`로 바꾸고 `Apply`를 선택한 뒤 확인하세요. 그런 다음 `On`으로 바꾸고 다시 `Apply`를 선택한 뒤 확인하세요. |
+| MCP가 Off이거나 연결되지 않음 | 워크플로가 중단됩니다. `arc` → Status에서 복구하거나, 업데이트가 있으면 같은 화면에서 `Upgrade`를 선택하세요. |
 
 #### 레거시 마이그레이션
 
@@ -133,6 +177,9 @@ Claude나 Codex 인증 확인 결과가 불명이면 참여가 막힙니다.
 | Mixed | 둘 이상의 플랫폼이 참여합니다. 지원되는 호스트가 각 역할을 배정된 플랫폼으로 라우팅합니다. |
 | Unverified | Apply가 차단됩니다. 보고된 경로를 확인하세요. |
 
+![한 플랫폼에서 Orchestrator가 역할을 배정하는 Standalone 예시](images/mode-standalone.svg)
+![Orchestrator가 네 플랫폼에 걸쳐 역할을 배정하는 Mixed 예시](images/mode-mixed.svg)
+
 참여 플랫폼, anchor 선택, 활성화는 [Mixed 라우팅](#mixed-라우팅)을 참고하세요.
 
 #### Bridge 디스패치 수명 주기
@@ -146,21 +193,60 @@ supervisor는 시작했지만 시작 기록에 실패하면 `dispatch_start_unre
 
 ### 실행 지원
 
-Standalone은 Claude, Codex, Gemini, Grok에서 검증되었습니다. Mixed 라우팅에서는 아래 호스트 규칙을 따르고 각 디스패치 결과를 확인하세요.
-
-ARC MCP 서버는 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. ARC MCP는 Orchestrator만 호출합니다. Orchestrator는 로컬 ARC MCP 서버의 도구를 호출하고, 서버는 코어 API를 직접 호출합니다. 여러 워크플로의 상태는 `arc_status_batch`로 조회합니다. CLI는 `event`가 없고 `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는 `observe` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 그 밖의 argv 명령은 `cli_command_not_supported`와 종료 코드 2를 반환합니다. 한도는 거부된 호출 결과의 `limitMs`로도 확인할 수 있습니다. MCP가 Off 상태이거나 연결되지 않으면 `arc` TUI에서 복구하세요.
+Standalone은 Claude, Codex, Gemini에서 검증되었습니다. Mixed 라우팅에서는 [호스트 규칙](#호스트-환경)을 따르고 각 디스패치 결과를 확인하세요.
 
 TUI의 강제 종료 흐름에서는 사용자 확인을 받은 뒤 실행 중인 브리지를 직접 취소하고 항목별 결과를 표시합니다. 저장소 기록을 읽을 수 없는 항목은 ARC 세션에서 `arc_cancel`로 취소한 뒤 다시 시도하세요.
 
-### UI 스킬
+#### ARC MCP 호출
 
-ARC는 웹, 앱, 터미널 작업에 필요한 UI 지침을 포함합니다. 압축 패키지의 크기는 약 2.1 MB입니다. 선택적 `agent-browser` 프로그램은 플랫폼에 따라 약 22~26 MB를 추가로 차지합니다. UI 자료를 검색하려면 Python 3이 필요하며, Python 없이도 ARC를 설치할 수 있습니다.
+![Orchestrator가 로컬 ARC MCP 서버를 호출하고 서버가 ARC 런타임을 실행함. CLI는 긴 observe 대기에만 쓰며, MCP가 꺼지거나 연결되지 않으면 워크플로가 중단됨](images/mcp-call-path.svg)
 
-bridge 디스패치로 브라우저를 확인하려면 macOS, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다. 계획이 있는 작업에서는 최종 Tester만 이 스킬로 화면을 확인하며, 작업별 Tester에게는 전달하지 않습니다.
+| 항목 | 규칙 |
+|---|---|
+| 서버 실행 위치 | 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. |
+| 호출 주체 | Orchestrator만 호출합니다. Orchestrator는 로컬 ARC MCP 서버의 도구를 호출하고, 서버는 코어 API를 직접 호출합니다. |
+| 여러 워크플로 | `arc_status_batch`로 상태를 조회합니다. |
+| CLI 사용 | `event`가 없고 `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는 `observe` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 거부된 호출 결과의 `limitMs`로도 확인할 수 있습니다. |
+| 그 밖의 argv 명령 | `cli_command_not_supported`와 종료 코드 2를 반환합니다. |
+| MCP Off 또는 연결 불가 | 워크플로가 중단됩니다. `arc` TUI에서 복구하세요. |
+
+#### 호스트 환경
+
+**게이트가 허용하는 경로**
+
+N = 네이티브, 모든 역할. B = bridge, 모든 역할. R = bridge, 읽기 역할만. H = 보류. 읽기 역할은 Scouter, Architect, Planner, Reviewer입니다. 쓰기 역할은 Implementer와 Tester입니다.
+
+| executionEnvironment | Claude | Codex | Gemini | Grok |
+| --- | --- | --- | --- | --- |
+| `claude-cli` | N | B | R | B |
+| `codex-cli` | B | N | R | B |
+| `grok-cli` \* | B | B | R | N |
+| `gemini-cli`, `claude-desktop`, `codex-desktop` | H | H | H | H |
+
+\* `grok-cli` 행은 게이트가 허용하는 경로입니다. 경로가 허용돼도 ARC MCP가 생기지는 않습니다. Grok에는 ARC를 설치할 수 있고 Grok을 bridge 대상으로 쓸 수 있습니다. Grok 세션에서는 ARC MCP를 지원하지 않으므로 ARC 워크플로를 실행할 수 없습니다.
+
+- R은 Implementer와 Tester를 `permission_scope_unverified`로 보류합니다.
+- H는 Gemini CLI 호스트를 `capability_not_verified`로, 두 Desktop 호스트를 `environment_unverified`로 보류합니다.
+
+| 호스트 | 런타임 승인과 대상 홈 확인 |
+|---|---|
+| Claude | ARC는 호출별 승인 게이트나 대상 홈 확인을 적용하지 않습니다. |
+| Codex | CLI로 `event` 없는 `observe` 대기를 실행할 때마다 사용자의 승격 승인이 필요합니다. MCP 호출은 호스트 샌드박스 승인 절차를 거치지 않습니다. 승인은 Orchestrator가 받습니다. 거부하거나 쓰기가 거부되면 `host_sandbox_blocked`로 보류됩니다. [Codex 호스트 승인](#codex-호스트-승인)을 참고하세요. |
+| Gemini | CLI 호스트는 실측 전까지 보류됩니다. |
+| Grok | Grok에는 ARC를 설치할 수 있고 Grok을 bridge 대상으로 쓸 수 있습니다. Grok 세션에서는 ARC MCP를 지원하지 않으므로 ARC 워크플로를 실행할 수 없습니다. |
+
+게이트 결과와 대상 규칙은 [Bridge 계약](#bridge-계약)을 참고하세요.
 
 ### 관리 및 관찰 도구
 
-Orchestrator는 MCP 도구 4개를 더 사용해 설치 상태를 읽거나 바꿀 수 있습니다. `arc_system_status`(읽기 전용)는 서버, 런타임 코어, 설치와 플랫폼, observe 대기 한도, `management.lock`을 보고합니다. `arc_watch_events`(읽기 전용)는 작업 디렉터리 범위의 최근 세션 이벤트 스냅샷을 돌려줍니다. `arc_configure_preview`(읽기 전용)는 Configure 변경이 무엇을 하는지 보여 주고 fingerprint를 돌려줍니다. `arc_configure_apply`는 그 변경을 그 자리에서 적용하며, 사용자가 명시적으로 요청했고 preview를 확인한 뒤에만 호출합니다.
+Orchestrator는 MCP 도구 4개를 더 사용해 설치 상태를 읽거나 바꿀 수 있습니다.
+
+| 도구 | 용도 | 쓰기 여부 |
+|---|---|---|
+| `arc_system_status` | 서버, 런타임 코어, 설치와 플랫폼, observe 대기 한도, `management.lock`을 보고합니다. | 아니요(읽기 전용) |
+| `arc_watch_events` | 작업 디렉터리 범위의 최근 세션 이벤트 스냅샷을 돌려줍니다. | 아니요(읽기 전용) |
+| `arc_configure_preview` | Configure 변경이 무엇을 하는지 보여 주고 fingerprint를 돌려줍니다. | 아니요(읽기 전용) |
+| `arc_configure_apply` | 그 변경을 그 자리에서 적용하며, 사용자가 명시적으로 요청했고 preview를 확인한 뒤에만 호출합니다. | 예 |
 
 - `arc_configure_apply`가 timeout되거나 연결이 끊기면 Orchestrator는 다시 보내지 않습니다. `arc_system_status`의 `management.lock`과 설치 상태를 확인한 뒤 Stop-and-inspect를 따릅니다.
 - `management.lock`은 정상이면 `{schema, pid, holder, operation, startedAt, stale}`이고, 파일이 비었거나 읽을 수 없으면 `{corrupt: true, path, stale}`입니다. 손상된 잠금에서는 `pid`와 `holder`를 알 수 없습니다. `stale`이 true이면 다음 관리 작업이 잠금을 회수합니다. `management_busy` 거부의 `lock`에는 `stale`이 없을 수 있습니다. 거부 직후 잠금이 풀렸거나 잠금 경로가 일반 파일이 아니면 `lock`이 `null`일 수 있습니다.
@@ -170,26 +256,11 @@ Orchestrator는 MCP 도구 4개를 더 사용해 설치 상태를 읽거나 바�
 - 관리 도구는 `~/.arc/mcp/server`의 ARC 패키지 사본으로 실행됩니다. npx 캐시를 지우거나 ARC 밖에서 npm 패키지를 갱신·삭제해도 영향을 받지 않습니다. `arc` 명령, 업그레이드, 제거가 npm 패키지를 쓰므로 npm 패키지는 그대로 남습니다. 사본이 손상됐거나 실행 중인 서버와 버전이 다르면 이 도구들은 `management_unavailable`을 돌려줍니다. 이때는 `arc` → Configure → Apply를 실행하고, `arc` 명령이 없으면 `npx --yes @yunhozz/arc`를 실행하세요.
 - `arc_system_status`는 서버가 시작된 뒤의 최근 MCP 호출 오류도 최대 20개 보여 줍니다. 새 ARC 버전은 요청할 때만(`checkUpdate`) npm에서 최대 10초 동안 확인합니다. 업그레이드는 `arc` → Status에서 합니다.
 
-N = 네이티브, 모든 역할. B = bridge, 모든 역할. R = bridge, 읽기 역할만. H = 보류. 읽기 역할은 Scouter, Architect, Planner, Reviewer입니다. 쓰기 역할은 Implementer와 Tester입니다.
+### UI 스킬
 
-| executionEnvironment | Claude | Codex | Gemini | Grok |
-| --- | --- | --- | --- | --- |
-| `claude-cli` | N | B | R | B |
-| `codex-cli` | B | N | R | B |
-| `grok-cli` | B | B | R | N |
-| `gemini-cli`, `claude-desktop`, `codex-desktop` | H | H | H | H |
+ARC는 웹, 앱, 터미널 작업에 필요한 UI 지침을 포함합니다. 압축 패키지의 크기는 약 2.1 MB입니다. 선택적 `agent-browser` 프로그램은 플랫폼에 따라 약 22~26 MB를 추가로 차지합니다. UI 자료를 검색하려면 Python 3이 필요하며, Python 없이도 ARC를 설치할 수 있습니다.
 
-- R은 Implementer와 Tester를 `permission_scope_unverified`로 보류합니다.
-- H는 Gemini CLI 호스트를 `capability_not_verified`로, 두 Desktop 호스트를 `environment_unverified`로 보류합니다.
-
-| 호스트 | 런타임 승인과 대상 홈 확인 |
-|---|---|
-| Claude | ARC는 호출별 승인 게이트나 대상 홈 확인을 적용하지 않습니다. |
-| Codex | 네이티브 호출을 포함해 모든 런타임 호출마다 사용자 승인이 필요합니다. 승인은 Orchestrator가 받습니다. 거부하거나 쓰기가 거부되면 `host_sandbox_blocked`로 보류됩니다. |
-| Gemini | CLI 호스트는 실측 전까지 보류됩니다. |
-| Grok | 런타임 호출에는 ask 모드와 호출별 사용자 승인이 필요합니다. `grok --permission-mode default`로 시작하고, 호스트 샌드박스를 끈 채로 두고, `Allow once`를 선택하세요. `Always allow`는 Grok 설정에 `permission_mode = "always-approve"`를 저장합니다. 쓰기가 거부되면 `host_sandbox_blocked`로 보류됩니다. ARC는 호스트 샌드박스가 켜져 있는지 감지할 수 없습니다. |
-
-게이트 결과와 대상 규칙은 [Bridge 계약](#bridge-계약)을 참고하세요.
+bridge 디스패치로 브라우저를 확인하려면 macOS, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다. 계획이 있는 작업에서는 최종 Tester만 이 스킬로 화면을 확인하며, 작업별 Tester에게는 전달하지 않습니다.
 
 ### 실행 중인 bridge와 함께 작업하기
 
@@ -292,7 +363,11 @@ TTY에서 색상이 켜져 있으면 watch는 AGENT와 PROMPT 메시지의 Markd
 
 대화 Orchestrator가 라우팅, 승인, 통합, 수락, 커밋을 맡습니다. 설계 깊이와 검증 위험은 따로 분류합니다.
 
-![분류와 승인부터 구현, 검증, 리뷰, 수락까지의 워크플로 게이트와 검증 실패 시 복구 루프](images/workflow-gates.svg)
+#### 난이도
+
+작업을 시작하기 전에 Orchestrator는 요청을 일곱 난이도 중 하나로 분류하고, 난이도와 그 근거를 브리핑합니다.
+
+![난이도](images/difficulty-levels.svg)
 
 | 난이도 | 조건 | 흐름 |
 |---|---|---|
@@ -304,8 +379,13 @@ TTY에서 색상이 켜져 있으면 watch는 AGENT와 PROMPT 메시지의 Markd
 | L5 Planned | 의존 단계, 컴포넌트 간 통합이나 공유 상태, 수명 주기·통합 순서 문제, 또는 여러 검증 경로 | 짧은 설계 → plan → plan 승인, 설계를 plan과 함께 커밋 |
 | L6 Architectural | 여러 작업이 새 계약을 공유해야 하거나, 저장 데이터 형식·마이그레이션·공개 인터페이스가 바뀜 | 시작 확인 → spec → spec 승인 → plan → plan 승인 |
 
+조건을 모두 만족하는 첫 난이도를 고릅니다. 모든 조건을 만족하는 난이도가 없으면 L5 Planned입니다.
+
 이 업그레이드 전에 시작한 워크플로에서 `Planned` 문서 세트에 plan만 있으면 보류될 수 있습니다. 새 워크플로를 시작하세요.
-모든 조건을 만족하는 난이도가 없으면 L5 Planned입니다.
+
+#### 승인부터 수락까지
+
+![분류와 승인부터 구현, 검증, 리뷰, 수락까지의 워크플로 게이트와 검증 실패 시 복구 루프](images/workflow-gates.svg)
 
 Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성 plan을 작성합니다. 첫 필수 문서를 작성하기 전에 소스와 명시적인 대상 선택을 확인합니다. 리뷰를 위해 저장하기 전에 대상을 준비합니다. 구현을 인계하기 전에 승인된 문서, 문서 커밋, 실제 작업 공간을 확인합니다. 대상에는 현재 체크아웃, 새 작업 브랜치, 각 플랫폼의 관리 worktree가 있습니다.
 
@@ -330,7 +410,6 @@ Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성
 | 참여 플랫폼 파일 | `arc-role-platform-routing.prepared.json`은 활성 파일을 가리킵니다. 배정된 역할마다 `agents/arc-routing-*`가 있습니다. 호스트 전용 marker는 빈 프로필 맵을 가집니다 |
 | 활성화 | 호스트 marker가 anchor를 찾습니다. 런타임은 잠금 아래에서 활성 설정과 모든 marker를 다시 검증하고, 설치된 바이트가 일치해야 합니다. 과거 v1은 마이그레이션 전용입니다. marker는 로그인·권한·모델·effort를 증명하지 않습니다. Apply가 게시하고, 새 세션에서 다시 불러옵니다 |
 
-
 ### Bridge 계약
 
 | 계약 | 결과와 운영 영향 | 게이트 |
@@ -341,7 +420,7 @@ Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성
 | Gemini 역할 | Implementer와 Tester는 `permission_scope_unverified`로 보류됩니다. 읽기 역할은 계속 지원됩니다. | GG1 `fail` |
 | Grok 쓰기 역할 | 디스패치별 샌드박스 프로필과 검증된 `ProfileApplied` 이벤트가 필요합니다. 실측 증거는 macOS의 Grok 1.0.89입니다. 목록에 없는 홈 경로, 세션 파일, 임시 디렉터리는 계속 쓸 수 있습니다. 읽기와 네트워크 접근은 허용됩니다. | GK1 `pass` |
 | 버전 | 라우팅은 CLI 버전을 보고합니다. Configure와 Status는 레지스트리의 지원 범위를 사용하며, Configure는 범위를 벗어난 composite 플랫폼 선택을 막습니다. | — |
-| 대상 홈 확인 | Gemini나 Grok 호스트에서 bridge prepare/run/resume은 대상 홈을 확인합니다. 거부되면 `host_sandbox_blocked`, 홈이 없으면 `activation_unverified`로 보류되고, 정리에 실패하면 `residualPaths`를 보고합니다. 확인 범위는 홈 디렉터리 자체입니다. | — |
+| 대상 홈 확인 | Gemini나 Grok 호스트에서 bridge prepare/run/resume은 대상 홈을 확인합니다. 거부되면 `host_sandbox_blocked`, 홈이 없으면 `activation_unverified`로 보류되고, 정리에 실패하면 `residualPaths`를 보고합니다. 확인 범위는 홈 디렉터리 자체입니다. 이는 게이트 동작이며, Grok 세션에서는 여전히 ARC 워크플로를 실행할 수 없습니다. | — |
 | 하위 가드 | `ARC_BRIDGE_CHILD`는 라우팅 명령을 막습니다. 셸에서 플랫폼 CLI를 실행하는 것은 `delegation_observed` 감지 범위 밖입니다. bridge 자식 세션은 ARC MCP가 꺼진 상태로 시작합니다. | — |
 
 bridge 대상 규칙과 해당 제어 파일은 [Claude](../claude/skill/references/coordination.md#bridge-target-rules) · [Codex](../codex/skill/references/coordination.md#bridge-target-rules) · [Gemini](../gemini/skill/references/coordination.md#bridge-target-rules) · [Grok](../grok/skill/references/coordination.md#bridge-target-rules)을 참고하세요.
@@ -402,19 +481,108 @@ Orchestrator는 모든 모드에서 bridge Tester를 `prepare-dispatch`하기 �
 | C18 | 오래 실행되는 백그라운드 프로세스 | – / ○ / ● | 디스패치 동안 허용. 종료 상태에서 프로세스 그룹을 종료. |
 | C19 | 증거 산출물 | – / ○ / ● | M1 `evidence/`에서 산출물 디렉터리로 복사. |
 | C20 | 읽기 역할 웹 조회 | ● / – / – | Claude Scouter 웹 도구 허용. 기존 Codex 동작 유지. |
-| C21 | 읽기 역할 도구 실행 | ● / – / – | 기존 역할 도구 범위 적용. | — |
+| C21 | 읽기 역할 도구 실행 | ● / – / – | 기존 역할 도구 범위 적용. |
 
 #### 접근 메커니즘
 
-| 메커니즘 | 허용 | 주요 한계 |
-| --- | --- | --- |
-| M1 scratch | Claude 또는 Codex bridge 쓰기 역할마다 `tmp/`, `cache/`, `sock/`, `evidence/`가 있는 0700 scratch. 임시 파일은 `ARC_SCRATCH_DIR`, 보관할 파일은 `ARC_EVIDENCE_DIR`를 사용합니다. | Claude는 현재 사용자 소유의 `/private/tmp/claude-<uid>/arc-bridge-<id8>`, Codex는 `/private/tmp/arc-bridge-<id8>`을 사용합니다. 종료 시 일반 파일과 디렉터리만 산출물의 `evidence/`로 복사합니다(총 64 MiB, 파일당 16 MiB, 256개 항목, 깊이 8). 초과분은 `truncated`로 기록합니다. 정리와 복구는 scratch와 hostDir의 소유자와 dev/ino를 확인하고, 역할 쓰기 범위 밖으로 `rename`한 뒤 다시 확인하고 재귀 삭제합니다. 먼저 세그먼트 산출물 아래에 격리하고, 볼륨이 달라 `EXDEV`가 나면 anchor 홈의 `arc-role-dispatch/`를 사용합니다. 두 위치 모두 이동에 실패하면 파일은 그대로 남습니다. 이동 후 확인이나 삭제에 실패하면 파일은 `.cleanup-*` 아래 격리 상태로 남고, 재시도해도 경고가 유지됩니다. |
-| M2 env preset | `base`는 임시·캐시·소켓 경로, `ARC_*` 변수 세 개, 프롬프트·텔레메트리·업데이트 설정을 전달합니다. `caches`는 npm, Python, uv, Yarn, pip, Poetry, Go build, Homebrew 캐시를 scratch로 돌립니다. | 둘 다 지원되는 쓰기 역할에 자동 적용됩니다. 비대화형 실행에는 `ci`, Nx·Gradle 데몬 중지에는 `daemon-off`, 지원하는 도구에는 `polling`을 요청하세요. Claude는 설정 `env`, Codex는 `shell_environment_policy.set`을 사용합니다. 툴체인 preset은 호스트 캐시를 읽어 재사용하고 필요한 캐시·래퍼 쓰기를 scratch로 돌립니다. `gradle`은 `daemon-off`와 함께 요청할 수 있으며 `--no-daemon`을 써도 `loopback`이 필요합니다. 아래 게이트 표에서 실행 조건을 확인하세요. B4에서 측정하지 않은 `caches` 항목은 호스트 전용으로 검증합니다. bridge Implementer·Tester 기본값에는 marker로 찾은 툴체인 preset 중 게이트와 preflight를 통과한 것이 자동으로 들어가고, `dotnet`은 빠집니다(명시 요청 가능). |
-| M3 등록 경로 | Claude `sandbox.filesystem.allowWrite` 또는 Codex 프로필 `"write"`로 기존 디렉터리에 쓰기 접근. | `paths`는 등록된 ID만 받습니다(등록 0개). 경로는 `TOOL_HOST_PATHS` 루트의 엄격한 하위 디렉터리이며 절대 realpath여야 합니다. 루트 자체, 심볼릭 링크, 사용자 홈이나 그 상위 경로, CLI 홈과 겹치는 경로, `FORBIDDEN.write`나 `FORBIDDEN.readWhenExternal`과 어느 방향으로든 겹치는 경로는 거부합니다. 루트 바로 아래의 `init.d`, `bin`, `wrapper`, `*.properties`, `config*`, `settings*`, `credentials*`와 그 하위 경로도 거부합니다. ID 추가에는 해당 툴체인 측정과 별도 사용자 승인이 필요합니다. |
-| M4 네트워크와 Unix 소켓 | 서비스 요청에서 `network`가 `null`이면 `loopback`으로 적용됩니다. 실효 값이 `null`이 아니면 scratch `sock/`을 허용합니다. Claude는 샌드박스 `allowedDomains`, `allowLocalBinding`, `allowUnixSockets`를, Codex는 네트워크나 등록 경로·소켓에 `arc_bridge`를 사용합니다. | 추가 소켓은 등록 ID가 필요합니다(등록 0개). 새 Codex 실행과 resume은 `default_permissions`를 전달하고, 네트워크에는 `features.network_proxy`를 추가합니다(MI-1). 프로필은 worktree의 절대 `.git`과 `.codex` 경로를 읽기 전용으로 표시합니다(MI-1·MI-3). 사용자나 worktree 설정에 기존 `permissions.arc_bridge`가 있으면 병합 위험 때문에 요청을 보류합니다(MI-2). |
-| M5 절대 허용 안 함 | 민감한 쓰기와 소켓을 차단합니다. `domains`에서는 인증·설정 경로 10개와 CLI 홈의 읽기를 막고, 자격 증명 패턴과 일치하는 env 변수를 비웁니다. | `FORBIDDEN`은 worktree `.git`과 `.codex`, 각 플랫폼 CLI 홈, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, 셸 시작 파일(`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, `~/Library/Keychains`에 대한 쓰기를 포함합니다. 금지 소켓은 `/var/run/docker.sock`, `~/.docker`, `~/.colima`, `$SSH_AUTH_SOCK`의 대상, `~/.gnupg`입니다. scratch, 등록 경로·소켓, 호스트 서비스 디렉터리와의 겹침을 확인합니다. Claude는 샌드박스 `denyRead`, `Read` deny 규칙, 빈 env 값을, Codex는 파일 시스템 `"none"`과 env `exclude`를 사용합니다. |
-| M6 호스트 서비스 | Tester는 `ARC_HOST_SERVICES_FILE`의 `services.json`에서 ID로 서비스 엔드포인트를 읽습니다. CDP는 격리된 프로필과 임시 사용자 데이터 디렉터리로 Chrome을 실행합니다. | scratch 생성 후, CLI 실행 전에 시작합니다. 모든 종료 경로에서 중지하고 정리합니다. 서비스는 저장소 코드나 worktree `node_modules`를 실행하지 않습니다. Chromium 서비스는 서비스 디렉터리에 작성한 런처를 `sandbox-exec` 안에서 실행합니다. 런처는 호스트 전역 `playwright` 패키지를 로드해 `chromium.launchServer`를 호출하고 `{"wsEndpoint","version"}`을 한 줄로 출력합니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다. Firefox와 WebKit은 계속 보류됩니다. 시작 실패는 `execution_failed`, 정리 실패는 경고로 기록합니다. macOS에서 Playwright 1.65.2로 측정했습니다. |
-| M7 호스트 전용 | Orchestrator가 기존 권한 안에서 호스트 확인을 실행합니다. | 호스트 전용 범위는 다른 프로세스 조회(예: `ps`, `pgrep`), Docker, 실제 CLI 인증·설정 쓰기, 의존성 설치와 원격 fetch, Git 쓰기, Cypress, keychain 작업입니다. 막힌 bridge 역할은 막힌 확인과 미검증 범위와 함께 "environment limit (host only)"를 보고합니다. |
+| 메커니즘 | 허용 요약 |
+|---|---|
+| M1 scratch | 역할별 전용 scratch 디렉터리 |
+| M2 env preset | 환경 변수 preset |
+| M3 등록 경로 | 등록 디렉터리 쓰기 |
+| M4 네트워크와 Unix 소켓 | 네트워크와 Unix 소켓 |
+| M5 절대 허용 안 함 | 민감한 쓰기와 소켓 차단 |
+| M6 호스트 서비스 | Tester용 브라우저 호스트 서비스 |
+| M7 호스트 전용 | Orchestrator가 호스트에서 실행하는 확인 |
+
+**M1 scratch**
+
+- 허용:
+  - Claude 또는 Codex bridge 쓰기 역할마다 `tmp/`, `cache/`, `sock/`, `evidence/`가 있는 0700 scratch.
+  - 임시 파일은 `ARC_SCRATCH_DIR`, 보관할 파일은 `ARC_EVIDENCE_DIR`를 사용합니다.
+- 주요 한계:
+  - Claude는 현재 사용자 소유의 `/private/tmp/claude-<uid>/arc-bridge-<id8>`, Codex는 `/private/tmp/arc-bridge-<id8>`을 사용합니다.
+  - 종료 시 일반 파일과 디렉터리만 산출물의 `evidence/`로 복사합니다(총 64 MiB, 파일당 16 MiB, 256개 항목, 깊이 8).
+  - 초과분은 `truncated`로 기록합니다.
+  - 정리와 복구는 scratch와 hostDir의 소유자와 dev/ino를 확인하고, 역할 쓰기 범위 밖으로 `rename`한 뒤 다시 확인하고 재귀 삭제합니다.
+  - 먼저 세그먼트 산출물 아래에 격리하고, 볼륨이 달라 `EXDEV`가 나면 anchor 홈의 `arc-role-dispatch/`를 사용합니다.
+  - 두 위치 모두 이동에 실패하면 파일은 그대로 남습니다.
+  - 이동 후 확인이나 삭제에 실패하면 파일은 `.cleanup-*` 아래 격리 상태로 남고, 재시도해도 경고가 유지됩니다.
+
+**M2 env preset**
+
+- 허용:
+  - `base`는 임시·캐시·소켓 경로, `ARC_*` 변수 세 개, 프롬프트·텔레메트리·업데이트 설정을 전달합니다.
+  - `caches`는 npm, Python, uv, Yarn, pip, Poetry, Go build, Homebrew 캐시를 scratch로 돌립니다.
+- 주요 한계:
+  - 둘 다 지원되는 쓰기 역할에 자동 적용됩니다.
+  - 비대화형 실행에는 `ci`, Nx·Gradle 데몬 중지에는 `daemon-off`, 지원하는 도구에는 `polling`을 요청하세요.
+  - Claude는 설정 `env`, Codex는 `shell_environment_policy.set`을 사용합니다.
+  - 툴체인 preset은 호스트 캐시를 읽어 재사용하고 필요한 캐시·래퍼 쓰기를 scratch로 돌립니다.
+  - `gradle`은 `daemon-off`와 함께 요청할 수 있으며 `--no-daemon`을 써도 `loopback`이 필요합니다.
+  - 아래 게이트 표에서 실행 조건을 확인하세요.
+  - B4에서 측정하지 않은 `caches` 항목은 호스트 전용으로 검증합니다.
+  - bridge Implementer·Tester 기본값에는 marker로 찾은 툴체인 preset 중 게이트와 preflight를 통과한 것이 자동으로 들어가고, `dotnet`은 빠집니다(명시 요청 가능).
+
+**M3 등록 경로**
+
+- 허용:
+  - Claude `sandbox.filesystem.allowWrite` 또는 Codex 프로필 `"write"`로 기존 디렉터리에 쓰기 접근.
+- 주요 한계:
+  - `paths`는 등록된 ID만 받습니다(등록 0개).
+  - 경로는 `TOOL_HOST_PATHS` 루트의 엄격한 하위 디렉터리이며 절대 realpath여야 합니다.
+  - 루트 자체, 심볼릭 링크, 사용자 홈이나 그 상위 경로, CLI 홈과 겹치는 경로, `FORBIDDEN.write`나 `FORBIDDEN.readWhenExternal`과 어느 방향으로든 겹치는 경로는 거부합니다.
+  - 루트 바로 아래의 `init.d`, `bin`, `wrapper`, `*.properties`, `config*`, `settings*`, `credentials*`와 그 하위 경로도 거부합니다.
+  - ID 추가에는 해당 툴체인 측정과 별도 사용자 승인이 필요합니다.
+
+**M4 네트워크와 Unix 소켓**
+
+- 허용:
+  - 서비스 요청에서 `network`가 `null`이면 `loopback`으로 적용됩니다.
+  - 실효 값이 `null`이 아니면 scratch `sock/`을 허용합니다.
+  - Claude는 샌드박스 `allowedDomains`, `allowLocalBinding`, `allowUnixSockets`를, Codex는 네트워크나 등록 경로·소켓에 `arc_bridge`를 사용합니다.
+- 주요 한계:
+  - 추가 소켓은 등록 ID가 필요합니다(등록 0개).
+  - 새 Codex 실행과 resume은 `default_permissions`를 전달하고, 네트워크에는 `features.network_proxy`를 추가합니다(MI-1).
+  - 프로필은 worktree의 절대 `.git`과 `.codex` 경로를 읽기 전용으로 표시합니다(MI-1·MI-3).
+  - 사용자나 worktree 설정에 기존 `permissions.arc_bridge`가 있으면 병합 위험 때문에 요청을 보류합니다(MI-2).
+
+**M5 절대 허용 안 함**
+
+- 허용:
+  - 민감한 쓰기와 소켓을 차단합니다.
+  - `domains`에서는 인증·설정 경로 10개와 CLI 홈의 읽기를 막고, 자격 증명 패턴과 일치하는 env 변수를 비웁니다.
+- 주요 한계:
+  - `FORBIDDEN`은 worktree `.git`과 `.codex`, 각 플랫폼 CLI 홈, `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.gitconfig`, 셸 시작 파일(`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`), `~/Library/LaunchAgents`, `~/Library/Keychains`에 대한 쓰기를 포함합니다.
+  - 금지 소켓은 `/var/run/docker.sock`, `~/.docker`, `~/.colima`, `$SSH_AUTH_SOCK`의 대상, `~/.gnupg`입니다.
+  - scratch, 등록 경로·소켓, 호스트 서비스 디렉터리와의 겹침을 확인합니다.
+  - Claude는 샌드박스 `denyRead`, `Read` deny 규칙, 빈 env 값을, Codex는 파일 시스템 `"none"`과 env `exclude`를 사용합니다.
+
+**M6 호스트 서비스**
+
+- 허용:
+  - Tester는 `ARC_HOST_SERVICES_FILE`의 `services.json`에서 ID로 서비스 엔드포인트를 읽습니다.
+  - CDP는 격리된 프로필과 임시 사용자 데이터 디렉터리로 Chrome을 실행합니다.
+- 주요 한계:
+  - scratch 생성 후, CLI 실행 전에 시작합니다.
+  - 모든 종료 경로에서 중지하고 정리합니다.
+  - 서비스는 저장소 코드나 worktree `node_modules`를 실행하지 않습니다.
+  - Chromium 서비스는 서비스 디렉터리에 작성한 런처를 `sandbox-exec` 안에서 실행합니다.
+  - 런처는 호스트 전역 `playwright` 패키지를 로드해 `chromium.launchServer`를 호출하고 `{"wsEndpoint","version"}`을 한 줄로 출력합니다.
+  - Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다.
+  - 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다.
+  - D-f는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다.
+  - Firefox와 WebKit은 계속 보류됩니다.
+  - 시작 실패는 `execution_failed`, 정리 실패는 경고로 기록합니다.
+  - macOS에서 Playwright 1.65.2로 측정했습니다.
+
+**M7 호스트 전용**
+
+- 허용:
+  - Orchestrator가 기존 권한 안에서 호스트 확인을 실행합니다.
+- 주요 한계:
+  - 호스트 전용 범위는 다른 프로세스 조회(예: `ps`, `pgrep`), Docker, 실제 CLI 인증·설정 쓰기, 의존성 설치와 원격 fetch, Git 쓰기, Cypress, keychain 작업입니다.
+  - 막힌 bridge 역할은 막힌 확인과 미검증 범위와 함께 "environment limit (host only)"를 보고합니다.
 
 #### 접근 평가 방법
 
@@ -530,6 +698,8 @@ Claude·Grok·Gemini의 사용자 sandbox 설정으로 추가한 권한은 인�
 - **Playwright Chromium** — macOS(Apple Silicon) 전용 서비스입니다. `/etc/hosts` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. 샌드박스는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다.
 - **읽기 역할 보고와 범위** — Bash가 없는 Claude 역할은 셸에 의존하는 확인을 미검증으로 보고합니다. Grok 읽기 역할은 역할 지침과 실행 후 변경 감지에 의존합니다.
 
+#### Playwright Chromium 설정
+
 **native Playwright Chromium**
 
 네이티브 Playwright Chromium으로 검증할 때 Orchestrator는 `start-host-service`로 브라우저 서비스를 시작합니다.
@@ -552,11 +722,11 @@ preflight가 `permission_scope_unverified`를 반환하면 `toolAccess.unavailab
 | `browser_missing` | Chromium 실행 파일 또는 CDP의 `CHROME_EXECUTABLE`을 실행할 수 없습니다. |
 | `service_unmeasured` | Firefox나 WebKit처럼 요청한 서비스가 측정 범위 밖입니다. |
 
-**Codex 호스트 승인**
+#### Codex 호스트 승인
 
 Codex 호스트에서 Orchestrator는 CLI로 `event` 없는 `observe` 대기를 실행할 때마다 승격 승인을 받습니다. MCP 호출은 호스트 샌드박스 승인 절차를 거치지 않습니다. 호스트 샌드박스가 브라우저 접근을 막으면 Tester는 브라우저 명령마다 승격 승인을 요청합니다. Tester가 승인을 요청할 수 없거나 승인이 거부되면 “environment constraint (host only)”로 보고하고 막힌 검사와 미검증 범위를 기록합니다. Orchestrator는 기존 권한 범위에서 호스트 검증을 수행합니다.
 
-**호스트 서비스 복구**
+#### 호스트 서비스 복구
 
 정리를 확인할 수 없으면 ARC는 scratch 파일을 보존하고 `hostServiceRecovery: "warning"`을 보고합니다. 보고된 경로를 확인하세요.
 
@@ -578,3 +748,13 @@ Codex 호스트에서 Orchestrator는 CLI로 `event` 없는 `observe` 대기를 
 | CLI와 관리 | [Root](../lib/cli/root.mjs), [TUI](../lib/tui/app.mjs), [operations](../lib/management/operations.mjs), [watch](../lib/watch/index.mjs) |
 | 설치와 라우팅 | [Targets](../lib/installer/targets.mjs), [plans](../lib/installer/plan.mjs), [settings](../lib/installer/runtime-config.mjs), [install](../lib/installer/install.mjs), [remove](../lib/installer/uninstall.mjs), [transactions](../lib/installer/transaction.mjs), [bridge gates](../lib/runtime/role-dispatch-policy.mjs) |
 | 유지보수 확인 | [Updater](../scripts/update-skills.sh), [manifest](../scripts/update-manifest.mjs), [생성물 빌드와 확인](../scripts/build.mjs), [harness tests](../tests/test_harness_contract.py), [Node tests](../tests/node) |
+
+#### 개발 명령
+
+```sh
+npm ci --ignore-scripts
+node scripts/build.mjs
+npm test
+```
+
+의존성을 설치하고 빌드한 뒤 테스트를 실행합니다. 단일 테스트 파일을 직접 실행할 때도 먼저 `node scripts/build.mjs`를 실행합니다.

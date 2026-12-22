@@ -46,7 +46,7 @@ const isRecordedObject = (value:unknown):value is Dict => value !== null && type
 export const CLAUDE_SANDBOX_SETTINGS = BRIDGE_GATE_RESULTS.G1 === 'pass' && isRecordedObject(RECORDED_CLAUDE_SANDBOX_SETTINGS) ? RECORDED_CLAUDE_SANDBOX_SETTINGS : null;
 /** G1 counts as passed only with an explicitly recorded settings object; otherwise the settings are null. */
 export const effectiveClaudeSandboxSettings = (policy?:{gates?:Record<string,string>;claudeSandboxSettings?:unknown}|null) => policy?.gates?.G1 === 'pass' && isRecordedObject(policy.claudeSandboxSettings) ? policy.claudeSandboxSettings : null;
-// Short Claude model aliases of the lib/models Claude catalog (claude-models.json). The runtime cannot import lib/models, so they are fixed here; a test keeps both in sync.
+// Short names removed from the catalog; kept to verify assignments already recorded with them.
 export const CATALOG_MODEL_ALIASES = Object.freeze(['fable', 'opus', 'sonnet', 'haiku']);
 export const CODEX_DELEGATION_CALL_NAMES = Object.freeze(['spawn_agent', 'wait_agent']);
 export const DESKTOP_CHECKLIST_PASSED: Readonly<Record<string,boolean>> = Object.freeze({'claude-desktop': false, 'codex-desktop': false});

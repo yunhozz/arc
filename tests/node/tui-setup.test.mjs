@@ -59,9 +59,9 @@ test('picker explains catalog models without effort capabilities',async()=>{
 });
 
 for(const target of ['codex','claude'])for(const source of ['draft','installed','package'])test(`install ${target} initial roles prefer ${source}`,async()=>{
- const installed=structuredClone(models[target].roles);installed.arc_scouter.model=target==='codex'?'gpt-6-luna':'sonnet';
+ const installed=structuredClone(models[target].roles);installed.arc_scouter.model=target==='codex'?'gpt-6-luna':'claude-sonnet-5-6';
  const saved=source==='package'?[]:[{platform:target,state:'installed',settings:{modelConfig:{platform:target,version:4,roles:installed}}}];
- const draft=source==='draft'?installDraft(target):{};if(draft.roles)draft.roles.arc_scouter.model=target==='codex'?'gpt-6-astra':'fable';
+ const draft=source==='draft'?installDraft(target):{};if(draft.roles)draft.roles.arc_scouter.model=target==='codex'?'gpt-6-astra':'claude-fable-5-2';
  // An absent alternate platform keeps package fallback deterministic for both targets.
  const statuses=[...saved,...(source==='package'?[{platform:target,state:'absent',authentication:{authStatus:'authenticated'},cliVersion:{version:'1.0.0'}}]:[]),{platform:target==='codex'?'claude':'codex',state:'absent',authentication:{authStatus:'unauthorized'}}];
  const ui=scripted([['Configure',null,(_rows,options)=>{const text=installBody(options).rows.join('\n');assert.match(text,new RegExp(source==='draft'?draft.roles.arc_scouter.model:source==='installed'?installed.arc_scouter.model:models[target].roles.arc_scouter.model));}]]);
@@ -86,10 +86,10 @@ test('Back traverses role, platform, model, effort, hosts and Configure inputs w
  await installFlow({ui,prepare:()=>assert.fail('Back cannot prepare')});assert.equal(steps.length,0);
 });
 test('Configure input Back discards unconfirmed text and keeps language and role draft',async()=>{
- const {createTuiInterface}=await import('../../lib/tui/app.mjs'),draft=installDraft('claude');draft.roles.arc_scouter={platform:'claude',model:'fable',effort:'low'};
+ const {createTuiInterface}=await import('../../lib/tui/app.mjs'),draft=installDraft('claude');draft.roles.arc_scouter={platform:'claude',model:'claude-fable-5-2',effort:'low'};
  const steps=[['Configure',8],['Configure',9],['Configure',null]],ui=scripted(steps);
  ui.text=async(title,initial)=>{const events=[{name:'text',text:'999'},{name:'down'},{name:'enter'}],screens=[];const result=await createTuiInterface({viewport:()=>({columns:120,rows:40}),render:s=>{screens.push(s);return{selectionEnabled:true};},nextEvent:async()=>events.shift()}).text(title,initial);assert.equal(screens.at(-1).rows[0],'5999');return result;};
- await installFlow({draft,ui,prepare:()=>assert.fail('Back cannot prepare')});assert.equal(draft.settings.language,'ko');assert.equal(draft.settings.maxConcurrentSubagents,5);assert.deepEqual(draft.roles.arc_scouter,{platform:'claude',model:'fable',effort:'low'});
+ await installFlow({draft,ui,prepare:()=>assert.fail('Back cannot prepare')});assert.equal(draft.settings.language,'ko');assert.equal(draft.settings.maxConcurrentSubagents,5);assert.deepEqual(draft.roles.arc_scouter,{platform:'claude',model:'claude-fable-5-2',effort:'low'});
 });
 test('Configure validates limits and composite Apply sends settings to S',async()=>{
  const steps=[['Configure',8],['Configure',ROLES.length+3],['Configure',10]],pages=[],ui=scripted(steps,pages),inputs=['0','-1','１２','9007199254740992','3'];
@@ -105,12 +105,31 @@ for(const platform of ['codex','claude'])test(platform+' edited role serializes 
  const result=await installFlow({draft:installDraft(platform),ui:scripted(steps)});assert.deepEqual(result.roles.arc_scouter,{model:catalogs[platform].pairs[0].model,[platform==='codex'?'model_reasoning_effort':'effort']:catalogs[platform].pairs[0].effort});assert.deepEqual(models[platform],before);
 });
 
+// A short name left in the catalog or in a default must fail this flow.
+test('Claude model menu and arrows offer no short names and the package defaults Apply unchanged',async()=>{
+ const expected=[...new Set(catalogs.claude.pairs.map(pair=>pair.model))],menu=[],cycled={left:[],right:[]};
+ const steps=[['Configure',0],['Scouter',1],['Model — Scouter',null,rows=>menu.push(...rows)],['Scouter',null,(_rows,options)=>{
+  for(const direction of ['left','right'])for(let index=0;index<expected.length;index++){
+   options.onHorizontal({selected:1,direction});
+   cycled[direction].push(options.renderBody({selected:0,columns:120,rows:40}).rows[1].replace(/^Model [^ ]+ (.+) [^ ]+$/,'$1'));
+  }
+ }],['Configure',null]];
+ await installFlow({draft:installDraft('claude'),ui:scripted(steps)});assert.equal(steps.length,0);
+ assert.deepEqual(menu,expected);
+ for(const direction of ['left','right'])assert.deepEqual([...cycled[direction]].sort(),[...expected].sort(),direction);
+ for(const name of ['fable','opus','sonnet','haiku'])for(const offered of [menu,cycled.left,cycled.right])assert.equal(offered.includes(name),false,name);
+ const applied=await installFlow({draft:installDraft('claude'),ui:scripted([['Configure',10]])});
+ assert.deepEqual(applied.roles,Object.fromEntries(roles.map(role=>[role,{model:'claude-opus-5-6',effort:'medium'}])));
+});
+
 // Task 15: missing diagram entry, wrong gates, or lost settings must fail these flows.
 const installStatuses=statuses.map(status=>({...status,authentication:{authStatus:'authenticated'},cliVersion:{version:'1.0.0'}}));
 const absentGemini={platform:'gemini',state:'absent',cliVersion:{reason:'cli_not_found'}};
 const absentGrok={platform:'grok',state:'absent',cliVersion:{reason:'cli_not_found'}};
 const installRoles=platform=>Object.fromEntries(roles.map(role=>[role,{platform,model:models[platform].roles[role].model,effort:models[platform].roles[role][platform==='codex'?'model_reasoning_effort':'effort']} ]));
 const installDraft=(platform='codex',hosts=[platform])=>({roles:installRoles(platform),hosts});
+// The 80x24 diagram needs "model · effort" on one card line; versioned catalog names wrap there.
+const narrowDraft=()=>{const draft=installDraft('claude');for(const role of roles)draft.roles[role].model='claude-test';return draft;};
 function installFlow(options){
  assert.equal(typeof setup.runInstallFlow,'function','Task 15 exports the install flow');
  return setup.runInstallFlow({statuses:installStatuses,draft:{},installState:{mode:'standalone',platforms:[]},loadRoleDefaults:p=>structuredClone(models[p].roles),loadCatalog:async p=>({status:'ready',catalog:catalogs[p]}),prepare:async options=>options,...options});
@@ -432,7 +451,7 @@ test('initial platform is Claude when both standalone',async()=>{
 });
 
 test('Configure compact and guard boundaries preserve access to the controls',async()=>{
- await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+ await installFlow({draft:narrowDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
   for(const [columns,rows] of [[40,18],[60,20],[80,21]]){
    const body=installBody(options,10,columns,rows);assert.match(body.rows[0],/^Scouter +Claude +/);assert.match(body.rows[5],/^Reviewer +Claude +/);assert.deepEqual(options.notice,[]);assert.deepEqual(body.rows.slice(6),['','Hosts                 Claude','Run mode              ◀ Supervised ▶','Language              ◀ English ▶','Concurrent subagents  5','Apply — Claude','Back']);assert.equal(body.rows[body.selected],'Apply — Claude');assert.ok(body.rows.length+5<=rows);
   }
@@ -473,8 +492,8 @@ test('role editor Done updates the diagram draft and standalone prepare roles',a
   options.onHorizontal({selected:1,direction:'right'});
   options.onHorizontal({selected:1,direction:'right'});
   options.onHorizontal({selected:1,direction:'right'});
- }],['Configure',10,(_rows,options)=>assert.match(installBody(options).rows.join('\n'),/claude-fable-5-2/)] ];
- const result=await installFlow({draft,ui:scripted(steps)});assert.equal(result.roles.arc_scouter.model,'claude-fable-5-2');assert.equal(draft.roles.arc_scouter.model,'claude-fable-5-2');assert.deepEqual(result.roles.arc_planner,models.claude.roles.arc_planner);
+ }],['Configure',10,(_rows,options)=>assert.match(installBody(options).rows.join('\n'),/claude-opus-4-8/)] ];
+ const result=await installFlow({draft,ui:scripted(steps)});assert.equal(result.roles.arc_scouter.model,'claude-opus-4-8');assert.equal(draft.roles.arc_scouter.model,'claude-opus-4-8');assert.deepEqual(result.roles.arc_planner,models.claude.roles.arc_planner);
 });
 
 test('composite gates distinguish role and host usage and standalone ignores authentication',async()=>{
@@ -501,7 +520,7 @@ test('Configure ↑/↓ follows screen tiers in Large and Medium',async()=>{
   [6,'up',3],[11,'down',1],[6,'down',undefined],[11,'up',undefined],
  ];
  for(const selected of [7,8,9,10])moves.push([selected,'up',undefined],[selected,'down',undefined]);
- await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+ await installFlow({draft:narrowDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
   for(const [columns,rows] of [[120,40],[80,24]]){
    installBody(options,0,columns,rows);
    for(const [selected,direction,expected] of moves){
@@ -536,7 +555,7 @@ test('Configure arrow navigation skips the blank row in full and compact modes',
    :[...Array(6).fill('down'),...Array(7).fill('up'),'enter'];
   const screens=[];
   const ui=createTuiInterface({viewport:()=>viewport,render(screen){screens.push(screen);return renderScreen(screen,viewport);},nextEvent:async()=>({name:events.shift()??'eof'})});
-  assert.equal(await installFlow({ui}),null);
+  assert.equal(await installFlow({draft:narrowDraft(),ui}),null);
   const [reviewer,hosts,backToRole]=full?screens.slice(3,6):screens.slice(5,8);
   assert.match(reviewer.rows[reviewer.selected],/Reviewer/);
   assert.match(hosts.rows[hosts.selected],/^Hosts +Claude$/);
@@ -710,7 +729,7 @@ test('Architect display name and first roles in each full diagram row', async ()
  const values=names.map(role=>({role,platform:'claude',model:'opus',effort:'medium'}));
  assert.match(diagramRows(values,{selectedRole:1}).rows[0],/┏━ > Architect /);
  assert.match(diagramRows(values,{selectedRole:3}).rows[8],/^┏━ > Implementer /);
- await installFlow({ui:scripted([['Configure',null,(_rows,options)=>{
+ await installFlow({draft:narrowDraft(),ui:scripted([['Configure',null,(_rows,options)=>{
   const full=installBody(options,5,80,24);
   assert.equal(full.selected,8);assert.match(full.rows[full.selected],/┏━ > Reviewer /);
   for(const [selected,columns,rows] of [[5,80,24],[5,40,16],[11,40,16],[0,39,16]]){

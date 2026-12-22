@@ -408,11 +408,12 @@ test('matchModel accepts only catalog short aliases for the alias rule', () => {
   assert.equal(matchModel('latest', 'claude-haiku-latest'), false);
 });
 
-test('the policy alias list equals the short model names of the Claude catalog', async () => {
+test('the Claude catalog has no short names and the policy still verifies recorded aliases', async () => {
   const {CATALOG_MODEL_ALIASES} = await import('../../lib/runtime/role-dispatch-policy.mjs');
   const catalog = JSON.parse(await fs.readFile(new URL('../../lib/models/claude-models.json', import.meta.url), 'utf8'));
   const shortNames = [...new Set(catalog.pairs.map(pair => pair.model).filter(model => /^[a-z]+$/.test(model)))].sort();
-  assert.deepEqual([...CATALOG_MODEL_ALIASES].sort(), shortNames);
+  assert.deepEqual(shortNames, []);
+  assert.deepEqual([...CATALOG_MODEL_ALIASES].sort(), ['fable', 'haiku', 'opus', 'sonnet']);
 });
 
 test('snapshotWorktree records refs and detectViolations rejects unchecked-out branch creation, deletion and movement for every role', async t => {
