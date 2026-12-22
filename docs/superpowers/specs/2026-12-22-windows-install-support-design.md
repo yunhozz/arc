@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v8. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). 열린 결정 없음.
+- 상태: v9. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). 열린 결정 없음.
 
 ## 1. 목적
 
@@ -268,7 +268,9 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 - **`isOwnedByCurrentUser(handle)`**: 열린 핸들을 받는다.
   - POSIX: `fstat(handle).uid === currentOwner()`.
   - win32: `GetSecurityInfo(OWNER) == TokenUser`. `TokenOwner`(관리자 권한 실행 때의 Administrators)는 허용하지 않는다(J50).
-  - path 기반 `lstat` 검사를 하던 곳은 C2로 연 뒤 핸들로 검사한다.
+  - path 기반 `lstat` 검사를 하던 곳은 C2로 연 뒤 핸들로 검사한다. win32의 C2 `openNoFollow`는 파일만 열므로, 디렉터리는 `openDirectoryNoFollowSync`로 연다.
+  - win32에서 나중에 소유자를 검사할 디렉터리는 `mkdirPrivate`로 만든다. 관리자 권한 실행에서는 새 객체의 기본 owner가 `TokenUser`가 아니기 때문이다(J50).
+  - win32에서 디렉터리가 같은지는 핸들에서 읽은 `{dev, ino}` BigInt로 비교한다. JSON에는 10진 문자열로 적는다(J82).
 - **`setPrivate(handle)`**
   - win32: owner를 `TokenUser`로 하고, 보호된 DACL(상속 차단)을 설정한다. ACE는 TokenUser 모든 권한, SYSTEM 모든 권한 두 개다.
     - 디렉터리의 두 ACE에는 `SUB_CONTAINERS_AND_OBJECTS_INHERIT`를 지정한다. 그래야 안에 만든 파일과 이미 있던 자식이 접근 권한을 잃지 않는다(J78).
@@ -313,7 +315,7 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 - 런처의 pid와 생성 시각을 함께 기록해 pid 재사용을 구별한다.
 
 **win32 프로세스 표**
-- `processTable()`이 `{pid, ppid, startTime, ownerSid}[]`를 반환한다(Toolhelp32 + `GetProcessTimes` + 토큰 사용자). 다른 사용자의 프로세스는 `ownerSid: null`이다.
+- `processTable()`이 `{pid, ppid, startTime, ownerSid}[]`를 반환한다(Toolhelp32 + `GetProcessTimes` + 토큰 사용자). 다른 사용자의 프로세스는 `ownerSid: null`이다. 열 수 없는 프로세스도 빼지 않고 `startTime`과 `ownerSid`를 `null`로 돌려준다.
 - `startTime`은 생성 시각 FILETIME의 10진 문자열이다.
 - `pgid` 필드는 없다. 묶음 소속은 `jobProcessIds`로 판정한다.
 
@@ -1026,6 +1028,7 @@ Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, 
 | J79 | `openNoFollow`도 J75를 따름(부모만 펼침) | 펼치지 않음: 짧은 이름이 있는 홈에서 설정 파일 처리만 실패 | C2 |
 | J80 | 런처는 `.exe`·`.com`만 실행 | 제한 없음: `.cmd`·`.bat` 인자가 `cmd.exe` 명령으로 해석될 수 있음 | C4 |
 | J81 | `aclDigest`는 `SE_DACL_AUTO_INHERITED`를 무시 | 포함: `SetSecurityInfo`만 이 비트를 켜므로, 권한이 같은 객체와 `copySecurity`로 복사한 객체의 digest가 달라져 설치 검증이 실패함(CI 51054318340에서 확인) | C3 |
+| J82 | win32 디렉터리 식별값은 BigInt, JSON에는 10진 문자열 | Number: NTFS 파일 번호가 2^53을 넘으면 다른 디렉터리를 같다고 보거나, 안전한 정수 검사에서 걸려 정리하지 못함 | C2, C3 |
 
 ### 리뷰 기록
 
