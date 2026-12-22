@@ -109,7 +109,7 @@ jobs:
           installed.artifacts['win32-x64'] = built.artifacts['win32-x64'];
           fs.writeFileSync('prebuilds/index.json', JSON.stringify(installed, null, 2) + '\n');
           '@ | node
-      - run: node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs
+      - run: node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs tests/node/targets.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: native-win32-x64
