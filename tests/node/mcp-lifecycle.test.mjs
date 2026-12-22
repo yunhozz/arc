@@ -138,7 +138,7 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   const f = fixture(t);
   const mcp = createMcpStep(f.options);
   const installed = await mcp.ensure(f.context);
-  assert.deepEqual(installed.rows, ['MCP: On · Claude registered · Codex registered · Gemini not installed · Grok not supported']);
+  assert.deepEqual(installed.rows, []);
   assert.deepEqual(f.calls.slice(0, 4).map(call => call[1] ?? call[0]), ['enable', 'print', 'bootstrap', 'health']);
   assert.equal(f.config().packageVersion, version);
   assert.equal(typeof f.config().packageVersion, 'string');
@@ -229,7 +229,7 @@ test('install reports when it narrows permissions on an existing client config',
 
   const reapplied = await mcp.ensure(f.context);
   assert.equal(reapplied.status, 'ok');
-  assert.equal(reapplied.rows.length, 1);
+  assert.deepEqual(reapplied.rows, []);
 });
 
 test('remove one platform', async t => {
@@ -340,6 +340,7 @@ test('disable with failed unregister keeps ownership and a later removeAll remov
   const disabled = await mcp.disable(f.context);
   assert.equal(disabled.status, 'failed');
   assert.ok(disabled.rows.includes('MCP: failed (unregister_failed)'));
+  assert.ok(disabled.rows.includes('MCP: Claude failed (unregister_failed)'));
   assert.equal(f.config().enabled, false);
   assert.equal(f.config().registrations.claude.state, 'failed');
   assert.equal(f.config().registrations.claude.reason, 'unregister_failed');
@@ -385,12 +386,13 @@ test('on/off transactions and partial failure', async t => {
   assert.equal(f.config().enabled, true);
   assert.equal(enabled.status, 'failed');
   assert.equal(f.config().registrations.codex.state, 'failed');
-  assert.match(enabled.rows[0], /Codex failed \(verify_failed\)/);
+  assert.equal(enabled.rows[0], 'MCP: Codex failed (verify_failed)');
+  assert.ok(enabled.rows.every(row => !row.includes(' · ')));
   fs.unlinkSync(f.codex);
   assert.equal((await mcp.ensure(f.context)).status, 'ok');
   f.calls.length = 0;
   const disabled = await mcp.disable(f.context);
-  assert.match(disabled.rows[0], /^MCP: Off · Claude not registered · Codex not registered/);
+  assert.deepEqual(disabled.rows, []);
   assert.ok(f.calls.some(call => call[2] === 'remove'));
   assert.deepEqual(f.calls.slice(-2), [
     ['launchctl', 'bootout', 'gui/501/dev.arc.mcp'],
@@ -1133,4 +1135,18 @@ test('a stage holding a server folder is kept while the server copy is missing',
   assert.equal(result.reason, 'server_copy_failed');
   assert.deepEqual(result.rows, ['MCP: failed (server_copy_failed) — ' + path.join(bad.root, 'lib/a.mjs')]);
   assert.equal(fs.lstatSync(path.join(f.paths.root, 'server.tmp-x/server')).isDirectory(), true);
+});
+
+test('user entry is reported only while MCP is on', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const mcp = createMcpStep(f.options);
+  fs.writeFileSync(f.codex, '[mcp_servers.arc]\nurl = "https://example.org/mcp"\n');
+  const line = 'MCP: Codex not registered (user entry preserved)';
+  const enabled = await mcp.ensure(f.context);
+  assert.equal(enabled.status, 'ok');
+  assert.equal(enabled.rows.filter(row => row === line).length, 1);
+  const disabled = await mcp.disable(f.context);
+  assert.equal(disabled.status, 'ok');
+  assert.ok(!disabled.rows.includes(line));
 });

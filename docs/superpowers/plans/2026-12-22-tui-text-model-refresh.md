@@ -62,15 +62,15 @@
 
 #### 묶음 A: Claude 모델 (C1)
 
-- [ ] **A1. 실패 테스트** (`models.test.mjs`, 새 테스트 `Claude catalog lists the 5-6 models first in their families`)
+- [x] **A1. 실패 테스트** (`models.test.mjs`, 새 테스트 `Claude catalog lists the 5-6 models first in their families`)
   - `lib/models/claude-models.json`의 `pairs`가 88개이고 `model/effort` 조합에 중복이 없다.
   - `claude-opus-5-6`과 `claude-sonnet-5-6`의 effort가 각각 `['low','medium','high','xhigh','max']` 순서다.
   - 중복을 뺀 모델 순서에서 `claude-opus-5-6` 바로 다음이 `claude-opus-5-5`이고, `claude-sonnet-5-6` 바로 다음이 `claude-sonnet-5-5`다.
-- [ ] **A2. 구현:** `claude-opus-5-5` 첫 항목(`:145` 부근) 앞과 `claude-sonnet-5-5` 첫 항목(`:225` 부근) 앞에 다섯 쌍씩 넣습니다. 기존 항목의 형식과 들여쓰기를 따릅니다.
+- [x] **A2. 구현:** `claude-opus-5-5` 첫 항목(`:145` 부근) 앞과 `claude-sonnet-5-5` 첫 항목(`:225` 부근) 앞에 다섯 쌍씩 넣습니다. 기존 항목의 형식과 들여쓰기를 따릅니다.
 
 #### 묶음 B: Status 화면 (C2)
 
-- [ ] **B1. 새 실패 테스트** (`tui-status.test.mjs`). `mixed`는 `'Mixed (Claude + Codex)'`, 설정은 기존 `settings`를 씁니다.
+- [x] **B1. 새 실패 테스트** (`tui-status.test.mjs`). `mixed`는 `'Mixed (Claude + Codex)'`, 설정은 기존 `settings`를 씁니다.
   - `[settings] rows and folded line`
     - `lines`의 text: `'Run mode    Supervised'`, `'Language    Korean'`, `'Subagents   4'`, `'Routing     Mixed (Claude + Codex)'`
     - `folded.text`: `'Supervised · Korean · 4 subagents · Mixed'`
@@ -93,7 +93,7 @@
   - `[layout] minimal screen shows run Configure below the version`: 플랫폼이 모두 미설치, `state: {setup: 'missing'}`, 80×14, `choiceCount: 1`이면 text가 버전 줄, `'◌ run Configure'`(role `warn`), MCP 줄 순서다.
   - `[layout] minimal screen keeps folded settings when a row is free`: 설치된 플랫폼과 Mixed, 80×16, `choiceCount: 5`이면 버전 줄, 접힌 줄, MCP 줄 순서다. 메뉴 전체가 들어가지 않는 높이에서는 접힌 줄이 빠지고 지금과 같은 화면이 나온다.
   - `[labels] short labels are never cut`: 80열과 60열에서 `Available (auth unverified)`(상태 `unset`)는 `auth unverified`, `Unsupported version`(등록됨, 최근 오류 표시 `⚠` 포함)은 `Unsupported CLI`로 나오고 두 줄 모두 `…`가 없다.
-- [ ] **B2. 기존 기대값 갱신** (`tui-status.test.mjs`)
+- [x] **B2. 기존 기대값 갱신** (`tui-status.test.mjs`)
 
   | 위치 | 바꿀 내용 |
   |---|---|
@@ -106,7 +106,7 @@
   | `:534-583` | 설정 세 줄만큼 색인 +3: `infoSpans(3)` → `(6)`, `[3]` → `[6]`, `[6]` → `[9]` |
   | `:800-809` `[layout-*]` | 80×24: 버전 줄, 설정 세 줄, 빈 줄, 지도. 60×24와 60×20: 버전 줄, 접힌 줄, 지도(빈 줄 없음). 80×24 메뉴는 60×24와 같이 `Upgrade` 앞에만 빈 줄이 있음(`render.mjs:124-129`가 남은 한 행을 첫 확인 동작 앞에 넣음) |
 
-- [ ] **B3. 다른 파일의 Status 기대값 갱신**
+- [x] **B3. 다른 파일의 Status 기대값 갱신**
 
   | 파일 | 위치와 내용 |
   |---|---|
@@ -120,7 +120,7 @@
   | `tui-mcp` | `:239`: `rows[0]`에 `run Configure`가 없고 상자 행에 `run Configure`가 있음 |
   | `grok-platform` | `:73`, `:244`, `:253` → `/Grok +○ +auth unverified/` |
 
-- [ ] **B4. 구현** (`lib/tui/status.mjs`)
+- [x] **B4. 구현** (`lib/tui/status.mjs`)
   1. `connection()`에서만 표시 라벨을 바꿉니다: `Available (auth unverified)` → `auth unverified`, `Unsupported version` → `Unsupported CLI`. 설치되지 않은 플랫폼 등이 쓰는 `none.label`과 마지막 `{...link, label}` 두 곳에 적용합니다. `dotRoles` 조회와 `label !== 'Available'` 비교는 원래 문자열을 씁니다.
   2. `settingRows`: 라벨은 12칸으로 맞춥니다. 색은 `muted`, `unverified` 값만 `warn`입니다. Routing 값은 `mixed`가 있으면 `summary.mixed` 그대로, 없고 `unverified`면 `unverified`입니다. 외부 값은 `external()`을 거치고 각 행을 `fitRow(…, Math.max(2, columns - 3))`로 맞춥니다.
   3. `statusLayout`은 다음 후보 중 처음으로 맞는 것을 씁니다. 남는 행은 `available - (버전 1 + 설정 영역 + 지도 + 오류 1 + 구분 1) - choiceCount`입니다. 메뉴 사이 빈 줄은 `interface.mjs`가 이미 먼저 없애므로 바꾸지 않습니다.
@@ -134,22 +134,22 @@
 
      Notes 표시와 최소 화면 판정은 고른 후보의 행 수로 지금과 같은 식을 씁니다. 3과 4의 설정 영역은 지금의 빈 줄과 같은 한 행이므로 최소 화면 경계가 유지됩니다.
   4. 최소 화면: 버전 줄, `mcpHomeLine`, 자리가 있으면 오류 줄로 지금 구성을 유지합니다. 그 뒤에도 메뉴 전체가 들어갈 때만, 곧 `available - (기존 줄 수 + 추가 줄 1 + 구분 1) >= choiceCount`일 때만 버전 바로 아래에 한 줄을 넣습니다. `installedCount === 0`이면 `◌ run Configure`(`warn`), 아니면 비어 있지 않은 `folded`입니다. 오류 줄이 이 줄보다 우선합니다.
-- [ ] **B5. T13 구현** (`lib/tui/mode.mjs:83-85`): `newerWithoutHarness` 메모를 없애고 `latestVersion === null`일 때의 `version.message`만 남깁니다.
+- [x] **B5. T13 구현** (`lib/tui/mode.mjs:83-85`): `newerWithoutHarness` 메모를 없애고 `latestVersion === null`일 때의 `version.message`만 남깁니다.
 
 #### 묶음 C: MCP 결과 줄 (C3, T1–T3)
 
-- [ ] **C1. 실패 테스트** (`mcp-lifecycle.test.mjs`)
+- [x] **C1. 실패 테스트** (`mcp-lifecycle.test.mjs`)
   - `:141`, `:232`: `rows`가 `[]`
   - `:388`: `enabled.rows[0] === 'MCP: Codex failed (verify_failed)'`이고 어느 줄에도 ` · `로 이은 플랫폼 목록이 없다.
   - `:393`: `disabled.rows`가 `[]`
   - `:342`: 기존 `MCP: failed (unregister_failed)`를 유지하고 `MCP: Claude failed (unregister_failed)`도 확인한다.
   - 새 테스트 `user entry is reported only while MCP is on`: Codex에 사용자가 만든 `arc` 항목을 둔 뒤 `ensure`하면 status가 `ok`이고 `MCP: Codex not registered (user entry preserved)`가 한 번 나온다. 이어서 `disable`하면 이 줄이 없다.
   - 권한 변경(`:227`), 남은 사본, 건너뜀 기대값은 바꾸지 않는다.
-- [ ] **C2. 구현** (`lib/management/mcp.mjs:248-277`): `lifecycleResult`가 `PLATFORMS` 순서로 `failed`는 `MCP: <라벨> failed (<reason>)`, `enabled`일 때의 `user_entry`는 `MCP: <라벨> not registered (user entry preserved)`를 만듭니다. `failure`가 있으면 기존 실패 줄 뒤에 붙입니다. `status`, `reason`, `registrations`는 그대로 둡니다. `:335`가 `registrationLabels`의 키로 저장된 상태를 검증하므로 여섯 상태의 검증을 유지합니다(라벨 값이 필요 없으면 상태 집합으로 바꿈).
+- [x] **C2. 구현** (`lib/management/mcp.mjs:248-277`): `lifecycleResult`가 `PLATFORMS` 순서로 `failed`는 `MCP: <라벨> failed (<reason>)`, `enabled`일 때의 `user_entry`는 `MCP: <라벨> not registered (user entry preserved)`를 만듭니다. `failure`가 있으면 기존 실패 줄 뒤에 붙입니다. `status`, `reason`, `registrations`는 그대로 둡니다. `:335`가 `registrationLabels`의 키로 저장된 상태를 검증하므로 여섯 상태의 검증을 유지합니다(라벨 값이 필요 없으면 상태 집합으로 바꿈).
 
 #### 묶음 D: 나머지 문구 (C4, T4–T12)
 
-- [ ] **D1. 기대값을 먼저 바꾸고 실패 확인**
+- [x] **D1. 기대값을 먼저 바꾸고 실패 확인**
 
   | ID | 테스트 | 새 기대값 |
   |---|---|---|
@@ -163,7 +163,7 @@
   | T11 | `tui-app:39`, `:142` | `Force finish only marks entries cancelled; native agents in other sessions keep running.` `:142`의 80열 줄바꿈은 `…in other sessions` / `keep running.` |
   | T12 | `tui-mcp:58`, `:67`, `tui-status:617` | `ARC workflows stop while MCP is off.` |
 
-- [ ] **D2. 구현**
+- [x] **D2. 구현**
   - T4 `lib/tui/app.mjs:51`: `result.error.code === 'ARC_MANAGEMENT_BUSY'`이고 `messages`가 비어 있지 않을 때만 최상위 `Error:` 줄을 뺍니다. `:29`의 `MCP: ` 필터는 유지합니다.
   - T10, T11 `lib/tui/app.mjs:103-104`
   - T5 `lib/management/update.mjs:39`, `:73`, `:82` 세 곳
@@ -173,8 +173,8 @@
 
 #### 묶음 E: 문서와 매니페스트 (C5)
 
-- [ ] **E1.** `docs/harness-operation.md:117` 첫 칸을 `` `Unsupported version` (Status: `Unsupported CLI`) ``로, `docs/harness-operation-ko.md:117` 첫 칸을 `` `Unsupported version` (Status 표시: `Unsupported CLI`) ``로 바꿉니다. 설명 칸은 그대로 둡니다.
-- [ ] **E2.** 모든 편집이 끝난 뒤 `node scripts/update-manifest.mjs`, `npm run check:manifest`를 실행합니다. 매니페스트 diff에 이번에 바꾼 파일의 항목만 있는지 확인합니다. 이후 매니페스트 대상 파일을 고치면 다시 실행합니다. 구현 중 `mcp-lifecycle`이 해시 불일치로 실패하면 매니페스트를 재생성하고 다시 실행합니다.
+- [x] **E1.** `docs/harness-operation.md:117` 첫 칸을 `` `Unsupported version` (Status: `Unsupported CLI`) ``로, `docs/harness-operation-ko.md:117` 첫 칸을 `` `Unsupported version` (Status 표시: `Unsupported CLI`) ``로 바꿉니다. 설명 칸은 그대로 둡니다.
+- [x] **E2.** 모든 편집이 끝난 뒤 `node scripts/update-manifest.mjs`, `npm run check:manifest`를 실행합니다. 매니페스트 diff에 이번에 바꾼 파일의 항목만 있는지 확인합니다. 이후 매니페스트 대상 파일을 고치면 다시 실행합니다. 구현 중 `mcp-lifecycle`이 해시 불일치로 실패하면 매니페스트를 재생성하고 다시 실행합니다.
 
 **선행:** 설계와 계획 승인, 브랜치 준비, 계획 문서 커밋.
 

@@ -34,7 +34,7 @@ test('Status runs only grok --version through Status Configure and Uninstall in 
  writeFakeGrokCli({bin:context.userHome+'/bin',marker});
  const observe=`const {collectStatus:collectGrokStatus}=await import(${JSON.stringify(new URL('../../lib/management/status.mjs',import.meta.url).href)});const {safeFs:statusSafeFs}=await import(${JSON.stringify(new URL('./fixtures/install-mode.mjs',import.meta.url).href)});statuses.push((await collectGrokStatus({...${JSON.stringify({userHome:context.userHome,cwd:context.cwd,env:context.env})},safeFs:statusSafeFs})).find(status=>status.platform==='grok'));`;
  const output=await drive(t,'down\nenter\nexpect -exact {Status}\nexpect -exact {Esc Home}\nback\nexpect -exact {Esc Exit}\nsend -- "\\033\\[A"\nafter 80\nexpect -exact {Esc Exit}\n'+entry+'back\nexpect -exact {Esc Exit}\ndown\ndown\nenter\nexpect -exact {Grok  (not installed)}\nexpect -exact {Esc Home}\nback\nexpect -exact {Esc Exit}\nback',{observe,env:{...process.env,PATH:context.env.PATH}});
- assert.match(output,/Grok +◌ +Available \(auth unverif…/);assert.match(output,/Grok  \(not installed\)/);assert.match(output,/CODE=0 CALLS=0 PREPARES=1/);const lines=fs.readFileSync(marker,'utf8').trimEnd().split('\n');assert.ok(lines.length>=1);assert.ok(lines.every(line=>line==='--version'));
+ assert.match(output,/Grok +◌ +auth unverified/);assert.match(output,/Grok  \(not installed\)/);assert.match(output,/CODE=0 CALLS=0 PREPARES=1/);const lines=fs.readFileSync(marker,'utf8').trimEnd().split('\n');assert.ok(lines.length>=1);assert.ok(lines.every(line=>line==='--version'));
 });
 const input=entry+moves(5)+'expect -exact {> Concurrent subagents}\nexpect -exact {Esc Home}\nenter\nexpect -exact {Type/Paste Input}\n';
 const clear='send -- "\\177"\nexpect -exact {Type/Paste Input}\n';
@@ -44,7 +44,7 @@ test('actual app Status returns home and restores PTY with no execution',{skip:!
  // Status spans contain SGR codes: synchronize on the footer and assert the stripped content below.
  const {output,raw}=await drive(t,'down\nenter\nexpect -exact {Status}\nexpect -exact {Esc Home}\nback\nexpect -exact {Esc Exit}\nback',{env:{...process.env,PATH:fixturePath,NO_COLOR:undefined,TERM:'xterm-256color'},withRaw:true});
  assert.match(raw, /\x1b\[(?!0?m)[0-9;]+m/);
- assert.match(output,/CODE=0 CALLS=0 PREPARES=1/);assert.match(output,/ARC v1\.9\.0 +↑ 1\.10\.0/);assert.match(output,/Claude +● +Available[\s\S]*Codex +● +Available/);assert.match(output,/Supervised · English · 5 subagents/);assert.doesNotMatch(output,/Total subagents/);assert.match(withoutLineClears(output),/[\r\n] *>? *Configure[^\S\r\n]*[\r\n]+ *Status[^\S\r\n]*[\r\n]+ *Uninstall[^\S\r\n]*[\r\n]+ *Exit/);
+ assert.match(output,/CODE=0 CALLS=0 PREPARES=1/);assert.match(output,/ARC v1\.9\.0 +↑ 1\.10\.0/);assert.match(output,/Claude +● +Available[\s\S]*Codex +● +Available/);assert.match(output,/Run mode +Supervised/);assert.match(output,/Language +English/);assert.match(output,/Subagents +5/);assert.doesNotMatch(output,/Total subagents/);assert.match(withoutLineClears(output),/[\r\n] *>? *Configure[^\S\r\n]*[\r\n]+ *Status[^\S\r\n]*[\r\n]+ *Uninstall[^\S\r\n]*[\r\n]+ *Exit/);
 });
 test('legacy Apply preview shows the move line in PTY',{skip:!available},async t=>{
  const output=await drive(t,'enter\nexpect -exact {Mixed routing files will move to the Claude home.}\nback\nexpect -exact {Esc Exit}\nback',{
@@ -166,7 +166,7 @@ test('diagram resize blocks editing and role picker retains pending effort',{ski
 
 test('composite Status keeps platform status and mixed mode in display order',{skip:!available},async t=>{
  const output=await drive(t,'down\nenter\nexpect -exact {Status}\nexpect -exact {Esc Home}\nback\nexpect -exact {Esc Exit}\nback',{installState:{mode:'composite',platforms:['claude','codex'],anchor:'claude'},codexAuth:'unauthorized'});
- assert.match(withoutSgr(output),/Claude +● +Available[\s\S]*Codex +● +Unauthorized/);assert.match(output,/· Mixed \(Claude \+ Codex\)/);assert.doesNotMatch(withoutSgr(output),/Claude & Codex: Available/);assert.match(output,/CODE=0 CALLS=0 PREPARES=1/);
+ assert.match(withoutSgr(output),/Claude +● +Available[\s\S]*Codex +● +Unauthorized/);assert.match(output,/Routing +Mixed \(Claude \+ Codex\)|· Mixed/);assert.doesNotMatch(withoutSgr(output),/Claude & Codex: Available/);assert.match(output,/CODE=0 CALLS=0 PREPARES=1/);
 });
 
 

@@ -55,7 +55,7 @@ const off = {setup: 'ok', config: {...config, enabled: false}, enabled: false};
 const targets = [
   {platform: 'claude', path: '~/.claude.json'}, {platform: 'codex', path: '~/.codex/config.toml'},
 ];
-const offDisclosure = 'ARC workflows stop while MCP is off. Turn it on again in Status to resume.';
+const offDisclosure = 'ARC workflows stop while MCP is off.';
 const onDisclosure = 'MCP calls run outside the host CLI sandbox with your user permissions.';
 test('[C] shows the affected files and danger action', async () => {
   const {mcpConfirmRows} = await load();
@@ -64,7 +64,7 @@ test('[C] shows the affected files and danger action', async () => {
     rows: [
       'Stop the local MCP server and remove its registration from:',
       '  Claude   ~/.claude.json', '  Codex    ~/.codex/config.toml',
-      'ARC workflows stop while MCP is off. Turn it on again in Status to resume.',
+      'ARC workflows stop while MCP is off.',
     ],
     compactRows: [offDisclosure],
     action: {label: 'Turn off', tone: 'danger'},
@@ -236,7 +236,8 @@ test('no ARC installation shows only the Configure instruction and no toggle', a
   f.options.statuses = [];
   await runStatusScreen(f.options);
   for (const {screen} of f.screens) {
-    assert.match(screen.rows[0], /◌ run Configure$/);
+    assert.doesNotMatch(screen.rows[0], /run Configure/);
+    assert.ok(screen.rows.some(row => row.includes('run Configure')));
     assert.ok(screen.rows.some(row => row.includes('◌ NOT SET UP')));
     assert.ok(!screen.rows.some(row => row.startsWith('MCP server')));
     assert.ok(!screen.hint.includes('Change'));
@@ -327,7 +328,7 @@ for (const [label, state, disclosure, intro] of [
       assert.ok(frame.lines.includes('  ' + label), `${columns}x12 action`);
       assert.ok(frame.lines.some(line => line.trimEnd() === '> Back'), `${columns}x12 Back`);
       assert.ok(!frame.lines.some(line => line.includes(intro) || line.includes('~/.claude.json')));
-      const info = frame.lines.slice(2, 2 + (columns === 60 ? 2 : 1));
+      const info = frame.lines.slice(2, 2 + (state === off && columns === 60 ? 2 : 1));
       assert.equal(info.map(line => line.trim()).join(' '), disclosure);
       assert.equal(frame.lines[2 + info.length].trim(), '');
       if (state === off) {

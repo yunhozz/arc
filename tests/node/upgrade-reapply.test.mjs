@@ -211,7 +211,7 @@ test('standalone child reports the applied platforms when interrupted before the
  assert.ok(interrupted);
  assert.deepEqual(prepared,['claude']);
  assert.equal(result.code,130);
- assert.equal(result.stderr,'Configuration was re-applied only for: Claude.\nInterrupted before the remaining platforms were re-applied.\nRun arc → Configure → Apply to re-apply the configuration.\n');
+ assert.equal(result.stderr,'Configuration was re-applied only for: Claude.\nInterrupted before the remaining platforms were re-applied.\nRun arc → Configure → Apply.\n');
  assert.doesNotMatch(result.stdout,/Configuration re-applied:/);
 });
 

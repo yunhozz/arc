@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
-import {cellWidth, fitChoiceRow, renderScreen} from '../../lib/tui/render.mjs';
+import {cellWidth, renderScreen} from '../../lib/tui/render.mjs';
 import {createTuiInterface} from '../../lib/tui/interface.mjs';
 import {stateLabel, statusSummary} from '../../lib/tui/mode.mjs';
 import {
   MAP_WIDTH, NARROW_BELOW, addSample, createPulses, errorLine, mapRows, pulseCell,
-  recentErrorsValue, runStatusScreen, sparkline, statusHeader, statusLayout, trackCalls,
+  recentErrorsValue, runStatusScreen, settingRows, sparkline, statusHeader, statusLayout, trackCalls,
 } from '../../lib/tui/status.mjs';
 
 const now = Date.parse('2026-12-14T14:14:00Z');
@@ -75,16 +75,15 @@ test('[map-80] §4-2 through §4-5 at the specified cell coordinates', () => {
   for (const [state, version, claude, codex, grok, body, errorText] of cases) {
     const info = statusLayout({...input, state, version}, {columns: 80, rows: 24, choiceCount: 5, noticeCount: 0});
     const {text} = renderScreen({title: 'Status', titleDetails: {rule: true}, rows: info.map(row => row.text)}, {columns: 80, rows: 24});
-    const actual = text.split('\n').slice(2, 11);
-    if (state.enabled) actual[3] = actual[3].slice(0, 57) + ' '.repeat(10) + actual[3].slice(67);
+    const actual = text.split('\n').slice(2, 14);
+    if (state.enabled) actual[6] = actual[6].slice(0, 57) + ' '.repeat(10) + actual[6].slice(67);
     assert.deepEqual(actual, [
-      '  ' + (version.canUpgrade ? 'ARC v0.9.2  ↑ 0.9.3' : 'ARC v0.9.2  ✓ latest').padEnd(29) +
-        'Supervised · Korean · 4 subagents', '  ', ' '.repeat(40) + top,
+      '  ' + (version.canUpgrade ? 'ARC v0.9.2  ↑ 0.9.3' : 'ARC v0.9.2  ✓ latest'), '  Run mode    Supervised', '  Language    Korean', '  Subagents   4', '  ', ' '.repeat(40) + top,
       line80('Claude', '●', claude, body[0]), line80('Codex', '●', codex, body[1]),
       line80('Gemini', '○', noLine, body[2]), line80('Grok', '●', grok, body[3]),
       ' '.repeat(40) + bottom, errorText,
     ]);
-    assert.ok(info.slice(2, 8).every(row => width(row.text) <= 67 && width(row.text) <= 77));
+    assert.ok(info.slice(5, 11).every(row => width(row.text) <= 67 && width(row.text) <= 77));
   }
 });
 
@@ -135,7 +134,7 @@ test('[line] registration, state label precedence and segment colors', () => {
     ['user_entry', 'Available', '╌', 'user entry', '┤', 'warn'],
     ['failed', 'Available', '━', 'link failed', '┥', 'error'],
     ['unsupported', 'Available', '', 'not supported', '│', 'muted'],
-    ['registered', 'Unsupported version', '━', 'Unsupported versi…', '┥', 'ok', 12],
+    ['registered', 'Unsupported version', '━', 'Unsupported CLI', '┥', 'ok', 12],
     ['registered', 'Unauthorized', '━', 'Unauthorized', '┥', 'ok', 12],
   ];
   for (const [registration, state, ch, label, join, role, age] of cases) {
@@ -241,21 +240,15 @@ test('[pulse-static] only the flashed stroke brightens until the next poll', () 
   assert.notDeepEqual(style(mapRows({...input, pulses, motion: false})[1], 12).fg, [240, 255, 248]);
 });
 
-test('[header] badges, width, mixed, unverified and setup', () => {
-  const opts = {summary, installedCount: 3, columns: 80, horizontal: true};
+test('[header] shows only the version and badge', () => {
   for (const [version, badge, role] of [
     [input.version, '↑ 0.9.3', 'warn'], [latest, '✓ latest', 'ok'],
     [{...latest, latestVersion: null}, '? latest unavailable', 'muted'],
   ]) {
-    const row = statusHeader({...opts, version});
-    if (version.latestVersion !== null) assert.equal(row.text.indexOf('Supervised'), 29);
+    const row = statusHeader({version, columns: 80});
+    assert.equal(row.text, 'ARC v0.9.2  ' + badge);
     assert.equal(style(row, row.text.indexOf(badge)).role, role);
   }
-  assert.equal(statusHeader({...opts, version, columns: 60, horizontal: false}).text,
-    fitChoiceRow('ARC v0.9.2  ↑ 0.9.3'.padEnd(24) + 'Supervised · Korean · 4 subagents', 60));
-  assert.match(statusHeader({...opts, version, summary: {...summary, settings: null, mixed: 'Claude + Codex', unverified: true}}).text,
-    /· Claude \+ Codex · unverified/);
-  assert.match(statusHeader({...opts, version, installedCount: 0}).text, /◌ run Configure/);
 });
 
 test('[layout] wrapping and Notes are budgeted before dropping the fourth box row', () => {
@@ -348,7 +341,7 @@ test('[F2] map box edges stay aligned with single-cell ellipses at 70, 71 and 80
     assert.ok(rows.every(line => width(line) <= columns - 3));
     assert.equal(displayedWidth(rows[4].split('◌')[0].trimStart()), 8);
     assert.match(rows[4], /Grok wi…/);
-    assert.match(state === unset ? rows[4] : rows[2], state === unset ? /Available \(auth unverif…/ : /Unsupported versi…/);
+    assert.match(state === unset ? rows[4] : rows[2], state === unset ? /auth unverified/ : /Unsupported CLI/);
   }
 });
 
@@ -472,7 +465,9 @@ test('[rows] choice order, gaps, default selection and Back-only mode', async ()
       assert.equal(f.active(), actions.length > 0);
       if (!actions.length) {
         const info = options.info({columns: 80, rows: 24});
-        assert.match(info.join('\n'), /run Configure[\s\S]*NOT SET UP/);
+        assert.match(info.join('\n'), /NOT SET UP[\s\S]*run Configure/);
+        assert.match(info[0], /^ARC v[\d.]+ +✓ latest$/);
+        assert.ok(!info.some(line => line.startsWith('Run mode')));
         assert.deepEqual(options.titleDetails(), {rule: true});
       } else {
         assert.deepEqual(options.actionKinds, actions.map(row => ['Upgrade', 'Apply'].includes(row) ? 'confirm' : undefined));
@@ -531,7 +526,7 @@ test('[spark/pulse/outage] samples and call baseline survive errors and reset on
     let menus = 0;
     f.options.ui = {async menu(title, _rows, options) {
       const draw = () => options.info({columns: 80, rows: 24});
-      const flash = () => options.infoSpans(3).some(span => span.fg?.join() === '240,255,248');
+      const flash = () => options.infoSpans(6).some(span => span.fg?.join() === '240,255,248');
       if (title === 'Recent errors') {
         assert.match(draw().join('\n'), /arc_record/);
         assert.ok(f.active());
@@ -541,32 +536,32 @@ test('[spark/pulse/outage] samples and call baseline survive errors and reset on
       }
       const first = draw();
       if (++menus === 1) {
-        assert.match(first[3], /··········/);
+        assert.match(first[6], /··········/);
         await f.tick();
         draw();
         assert.equal(flash(), false);
         await f.tick();
         const increased = draw();
         assert.equal(flash(), true);
-        assert.equal(increased[3].includes('●━'), motion);
+        assert.equal(increased[6].includes('●━'), motion);
         if (motion) {
           time += 80;
-          assert.match(draw()[3], /━━●━/);
+          assert.match(draw()[6], /━━●━/);
         }
         return 1;
       }
       if (menus === 2) {
         assert.equal(options.selected, 1);
-        assert.match(first[3], /·······▁▁╳/);
-        assert.match(first[3], new RegExp(broken('━', '┥')));
-        assert.match(first[6], new RegExp(broken('┄', '┤')));
+        assert.match(first[6], /·······▁▁╳/);
+        assert.match(first[6], new RegExp(broken('━', '┥')));
+        assert.match(first[9], new RegExp(broken('┄', '┤')));
         assert.doesNotMatch(first.join('\n'), /arc_record|call in progress/);
         assert.match(options.formatRow('Recent errors', {}), /—$/);
         await f.tick();
         draw();
         assert.equal(flash(), true);
       } else {
-        assert.match(first[3], /··········/);
+        assert.match(first[6], /··········/);
         assert.equal(flash(), false);
       }
       return 4;
@@ -580,7 +575,7 @@ test('[spark/pulse/outage] samples and call baseline survive errors and reset on
 test('[outage] first read without activity keeps unknown registered lines solid', async () => {
   const f = runner({initialState: outage});
   f.options.ui = {menu(_title, rows, options) {
-    assert.match(options.info({columns: 80, rows: 24})[6], new RegExp(broken('━', '┥')));
+    assert.match(options.info({columns: 80, rows: 24})[9], new RegExp(broken('━', '┥')));
     return rows.length;
   }};
   await runStatusScreen(f.options);
@@ -614,7 +609,7 @@ test('[apply/errors] confirms changes, preserves local state and shows failures'
         assert.equal(calls, index === 4 || index === 6 ? 0 : index === 8 ? 1 : 2);
         assert.equal(options.selected, 1);
         if (index !== 11) assert.equal(options.info.at(-1),
-          'ARC workflows stop while MCP is off. Turn it on again in Status to resume.');
+          'ARC workflows stop while MCP is off.');
       } else {
         if (index === 1 || index === 3) assert.deepEqual(options.notice(), ['No changes to apply.']);
         if (index === 3) {
@@ -799,12 +794,13 @@ for (const [columns, rows] of [[80, 24], [60, 24], [60, 20]]) test(`[layout-${co
   assert.ok(actual.length <= rows);
   assert.deepEqual(actual, [
     title, titleRule,
-    '  ' + (horizontal ? 'ARC v0.9.2  ↑ 0.9.3'.padEnd(29) + 'Supervised · Korean · 4 subagents'
-      : fitChoiceRow('ARC v0.9.2  ↑ 0.9.3'.padEnd(24) + 'Supervised · Korean · 4 subagents', 60)),
-    '', ...expectedMap, ' '.repeat(horizontal ? 4 : 2) + '⚠ Codex · arc_record · runtime error · 11m ago', '',
+    '  ARC v0.9.2  ↑ 0.9.3',
+    ...(horizontal ? ['  Run mode    Supervised', '  Language    Korean', '  Subagents   4', '']
+      : ['  Supervised · Korean · 4 subagents']),
+    ...expectedMap, ' '.repeat(horizontal ? 4 : 2) + '⚠ Codex · arc_record · runtime error · 11m ago', '',
     '> MCP server          ◀ On ▶', ...(rows === 20 ? ['1-1/5'] : ['  Recent errors       1 · newest 11m ago',
     '', '  Upgrade             0.9.2 → 0.9.3',
-    ...(horizontal ? [''] : []), '  Apply', '  Back']), '', bottomRule,
+    '  Apply', '  Back']), '', bottomRule,
     '↑/↓ Select · ←/→ Change · Enter Continue · Esc Home',
   ]);
 });
@@ -881,4 +877,106 @@ for (const failed of [false, true]) test('[feedback] rendered ' + (failed ? 'fai
   assert.equal(operations, 1);
   assert.equal(reads, 2);
   assert.equal(events.length, 0);
+});
+
+const mixedSummary = {...summary, mixed: 'Mixed (Claude + Codex)'};
+const mixedLines = ['Run mode    Supervised', 'Language    Korean', 'Subagents   4',
+  'Routing     Mixed (Claude + Codex)'];
+const mixedFolded = 'Supervised · Korean · 4 subagents · Mixed';
+const layoutAt = (columns, rows, choiceCount, overrides = {}) =>
+  statusLayout({...input, summary: mixedSummary, ...overrides}, {columns, rows, choiceCount})
+    .map(row => row.text);
+
+test('[settings] rows and folded line', () => {
+  const opts = {summary: mixedSummary, installedCount: 3, columns: 80};
+  const result = settingRows(opts);
+  assert.deepEqual(result.lines.map(row => row.text), mixedLines);
+  assert.equal(result.folded.text, mixedFolded);
+  const standalone = settingRows({...opts, summary});
+  assert.deepEqual(standalone.lines.map(row => row.text), mixedLines.slice(0, 3));
+  assert.equal(standalone.folded.text, 'Supervised · Korean · 4 subagents');
+  const unknown = settingRows({...opts, summary: {...summary, unverified: true}});
+  assert.equal(unknown.lines.at(-1).text, 'Routing     unverified');
+  assert.match(unknown.folded.text, / · unverified$/);
+  for (const row of [unknown.lines.at(-1), unknown.folded]) {
+    assert.equal(style(row, row.text.indexOf('unverified')).role, 'warn');
+  }
+  const noSettings = settingRows({...opts, summary: {...summary, settings: null, unverified: true}});
+  assert.deepEqual(noSettings.lines.map(row => row.text), ['Routing     unverified']);
+  assert.equal(noSettings.folded.text, 'unverified');
+  const missing = settingRows({...opts, installedCount: 0});
+  assert.deepEqual(missing.lines, []);
+  assert.equal(missing.folded.text, '');
+});
+
+test('[layout] order of dropped rows at 80 columns', () => {
+  const layout = rows => layoutAt(80, rows, 5);
+  assert.deepEqual(layout(25).slice(1, 6), [...mixedLines, '']);
+  assert.match(layout(25)[6], /╭─ ARC MCP/);
+  assert.deepEqual(layout(24).slice(1, 5), mixedLines);
+  assert.match(layout(24)[5], /╭─ ARC MCP/);
+  assert.equal(layout(23)[1], mixedFolded);
+  assert.match(layout(23)[2], /╭─ ARC MCP/);
+  assert.ok(layout(17).some(line => line.includes('╭─ ARC MCP')));
+  assert.ok(!layout(16).some(line => line.includes('╭─ ARC MCP')));
+});
+
+test('[layout] order of dropped rows at 60 columns', () => {
+  assert.deepEqual(layoutAt(60, 27, 4).slice(1, 5), mixedLines);
+  assert.equal(layoutAt(60, 26, 4)[1], mixedFolded);
+  assert.equal(layoutAt(60, 24, 4)[1], mixedFolded);
+  assert.ok(layoutAt(60, 24, 4).some(line => line.includes('call in progress')));
+  assert.deepEqual(layoutAt(60, 28, 5).slice(1, 5), mixedLines);
+  assert.equal(layoutAt(60, 27, 5)[1], mixedFolded);
+  assert.equal(layoutAt(60, 24, 5)[1], mixedFolded);
+  assert.ok(!layoutAt(60, 24, 5).some(line => line.includes('call in progress')));
+  assert.ok(layoutAt(60, 20, 5).some(line => line.includes('╭─ ARC MCP')));
+  assert.ok(!layoutAt(60, 19, 5).some(line => line.includes('╭─ ARC MCP')));
+});
+
+test('[layout] Notes reserve up to two rows before settings fold', () => {
+  const layout = (rows, notes) => layoutAt(80, rows, 5, {summary: {...mixedSummary, notes}});
+  assert.equal(layout(24, ['• A'])[1], mixedFolded);
+  assert.equal(layout(24, ['• A']).at(-1), '• A');
+  for (const [rows, notes, visible] of [
+    [25, ['• A'], ['• A']], [26, ['• A', '• B', '• C'], ['• A', '… +2 more']],
+  ]) {
+    const lines = layout(rows, notes);
+    assert.deepEqual(lines.slice(1, 5), mixedLines);
+    assert.match(lines[5], /╭─ ARC MCP/);
+    assert.deepEqual(lines.slice(-visible.length), visible);
+  }
+});
+
+test('[layout] minimal screen shows run Configure below the version', () => {
+  const missing = {...summary, platforms: platforms.map(platform => ({
+    ...platform, status: {...platform.status, state: 'absent'},
+  }))};
+  const lines = statusLayout({...input, summary: missing, state: unset},
+    {columns: 80, rows: 14, choiceCount: 1});
+  assert.equal(lines[0].text, 'ARC v0.9.2  ↑ 0.9.3');
+  assert.equal(lines[1].text, '◌ run Configure');
+  assert.equal(style(lines[1], 0).role, 'warn');
+  assert.match(lines[2].text, /MCP/);
+});
+
+test('[layout] minimal screen keeps folded settings when a row is free', () => {
+  assert.equal(layoutAt(80, 16, 5)[1], mixedFolded);
+  assert.match(layoutAt(80, 16, 5)[2], /MCP/);
+  assert.match(layoutAt(80, 14, 5)[1], /MCP/);
+});
+
+test('[labels] short labels are never cut', () => {
+  const fixture = {...summary, platforms: [
+    {...platforms[3], state: 'Available (auth unverified)'},
+    {...platforms[1], state: 'Unsupported version'},
+  ]};
+  for (const columns of [80, 60]) {
+    const label = (state, platform) => mapRows({...input, state, columns, summary: fixture})
+      .find(row => row.text.includes(platform)).text;
+    assert.match(label(unset, 'Grok'), /auth unverified/);
+    assert.doesNotMatch(label(unset, 'Grok'), /…/);
+    assert.match(label(on, 'Codex'), /Unsupported CLI ⚠/);
+    assert.doesNotMatch(label(on, 'Codex'), /…/);
+  }
 });

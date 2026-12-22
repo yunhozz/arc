@@ -226,3 +226,18 @@ test('default models.toml files copy arc_planner into arc_architect', () => {
   assert.deepEqual(roles.arc_architect, roles.arc_planner, platform);
  }
 });
+
+test('Claude catalog lists the 5-6 models first in their families', async () => {
+ const result = await loadStaticModelCatalog('claude');
+ assert.equal(result.status, 'ready');
+ const {pairs} = result.catalog;
+ assert.equal(pairs.length, 88);
+ assert.equal(new Set(pairs.map(({model, effort}) => JSON.stringify([model, effort]))).size, 88);
+ const models = [...new Set(pairs.map(({model}) => model))];
+ for (const family of ['opus', 'sonnet']) {
+  const model = `claude-${family}-5-6`;
+  assert.deepEqual(pairs.filter(pair => pair.model === model).map(({effort}) => effort),
+   ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(models[models.indexOf(model) + 1], `claude-${family}-5-5`);
+ }
+});

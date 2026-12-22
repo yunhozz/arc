@@ -70,7 +70,7 @@ test('GROK_HOME set does not block other platforms', async t => {
   for (const id of ['claude', 'codex', 'gemini']) assert.equal(statuses.find(s => s.platform === id).state, 'absent');
   assert.equal(statuses.find(s => s.platform === 'grok').state, 'incomplete');
   const {summary, row} = grokMap(statuses, 'Available (auth unverified)');
-  assert.match(row, /Grok +○ +Available \(auth unverif…/);
+  assert.match(row, /Grok +○ +auth unverified/);
   const text = [row, ...summary.notes].join('\n');
   assert.doesNotMatch(text, /Unsupported version/);
   assert.match(text, /GROK_HOME is not verified \(Grok\)/);
@@ -241,7 +241,7 @@ test('operational Grok status runs only --version', async t => {
   assert.deepEqual(status.cliVersion, {version: '1.0.89'});
   assert.deepEqual(status.authentication, {authStatus: 'unknown', reason: 'auth_unverified'});
   assert.equal(fs.readFileSync(marker, 'utf8'), '--version\n');
-  assert.match(grokMap(statuses, 'Available (auth unverified)').row, /Grok +○ +Available \(auth unverif…/);
+  assert.match(grokMap(statuses, 'Available (auth unverified)').row, /Grok +○ +auth unverified/);
   assert.ok(homeStatusLine(statuses).includes('Grok: Available (auth unverified)'));
 });
 
@@ -250,6 +250,6 @@ test('operational Grok status accepts CLI version 1.1.0', async t => {
   writeFakeGrokCli({bin: path.join(ctx.userHome, 'bin'), marker, version: '1.1.0'});
   const statuses = await collectStatus(ctx);
   assert.deepEqual(statuses.find(item => item.platform === 'grok').cliVersion, {version: '1.1.0'});
-  assert.match(grokMap(statuses, 'Available (auth unverified)').row, /Grok +○ +Available \(auth unverif…/);
+  assert.match(grokMap(statuses, 'Available (auth unverified)').row, /Grok +○ +auth unverified/);
   assert.equal(fs.readFileSync(marker, 'utf8'), '--version\n');
 });
