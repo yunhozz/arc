@@ -48,7 +48,7 @@ Shared text for this section: [coordination-common.md#coordination-context-disci
 - Follow-ups send changed fields only; mark others `unchanged` relative to a received brief. Restarts follow handoff; fresh specialists receive other fields in full.
 - Send a self-contained needed subset and accessible artifacts. Omit full history/repeated instructions/raw logs. No-findings reports MAY be brief; requested full drafts remain complete. Cite locations/commands/links, investigating gaps only.
 - Use only an actually available user-question tool and its verified input schema; Gemini user-question APIs are unverified.
-- Start installed `arc-*` names with scoped briefs only, never inheriting the parent conversation history; claim fresh isolation only with evidence. Reuse valid related context, not unrelated/bloated context. Role gate governs Implementer/Tester freshness.
+- Start installed `arc-*` names with scoped briefs only, NEVER inheriting the parent conversation history; claim fresh isolation only with evidence. Reuse valid related context, not unrelated/bloated context. Role gate governs Implementer/Tester freshness.
 - Brief absolute local ARC SKILL.md paths: `test-driven-development` for Implementer, `brainstorming` for Architect and `writing-plans` for Planner. Read before dependent work.
 - Write final base..HEAD diff/changed-file list to `<git-common-dir>/arc/review/<slug>.diff`, using handoff slug/approved base HEAD. Inline if small or write denied. Reviewer reads and states limits; follow verification.
 - Implementer briefs cite spec/plan task-section line ranges and needed excerpts/criteria/constraints; NEVER request whole-document reading.

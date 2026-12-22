@@ -239,7 +239,7 @@ test('operational status and home wording remain unchanged with an off injected 
 
 test('auth unverified bottom notice appears in platform picker and role editor', async () => {
   const registry = createZetaRegistries().platforms, statuses = ['claude', 'codex', 'zeta'].map(id => statusOf(id)), availability = availabilityOf(registry, statuses);
-  const expected = ['Zeta: auth unverified — ARC cannot confirm Zeta CLI login.'];
+  const expected = ['Zeta: auth unverified; check its CLI login.'];
   await selectPlatform({registry, roleName: 'Planner', current: 'zeta', availabilityOf: availability, ui: {menu: async (_title, _rows, options) => {
     assert.deepEqual(options.notice({...state, selected: 2}), expected); return null;
   }}});

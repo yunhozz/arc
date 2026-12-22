@@ -9,6 +9,7 @@ import {collectStatus} from '../../lib/management/status.mjs';
 import {runChild} from '../../lib/management/update.mjs';
 import {collectInstalledState} from '../../lib/installer/upgrade-state.mjs';
 import {ROLES} from '../../lib/models/config.mjs';
+import {loadModelConfig,serializeModelConfig} from '../../lib/models/index.mjs';
 import {DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
 import {loadStaticModelCatalog} from '../../lib/models/static-catalog.mjs';
 import {loadRoleDefaults, runInstallFlow} from '../../lib/tui/setup.mjs';
@@ -211,7 +212,7 @@ test('standalone child reports the applied platforms when interrupted before the
  assert.ok(interrupted);
  assert.deepEqual(prepared,['claude']);
  assert.equal(result.code,130);
- assert.equal(result.stderr,'Configuration was re-applied only for: Claude.\nInterrupted before the remaining platforms were re-applied.\nRun arc → Configure → Apply to re-apply the configuration.\n');
+ assert.equal(result.stderr,'Configuration was re-applied only for: Claude.\nInterrupted before the remaining platforms were re-applied.\nRun arc → Configure → Apply.\n');
  assert.doesNotMatch(result.stdout,/Configuration re-applied:/);
 });
 
@@ -295,6 +296,32 @@ test('standalone catalog failure preserves that home and records the successful 
  assert.match(result.error.message,/Model catalog unavailable for Codex/);
  assert.doesNotMatch(fs.readFileSync(appliedSkill,'utf8'),/stale fixture/);
  assert.deepEqual(bytes(failed,tracked),before);
+});
+
+test('a saved short model name holds reapply until a versioned model is saved',async t=>{
+ const context=await compositeContext(t);
+ await installStandalone(context,['claude']);
+ const home=targets(context).claude.home,filename=path.join(home,'skills/arc/models.toml');
+ const save=model=>{
+  const config=loadModelConfig(fs.readFileSync(filename),'claude');
+  for(const role of ROLES)config.roles[role]={model,effort:'medium'};
+  fs.writeFileSync(filename,serializeModelConfig(config));
+ };
+ save('opus');
+ const before=configBytes(home);
+ const held=await reapply(context);
+ assert.equal(held.status,'held');
+ assert.equal(held.code,1);
+ assert.deepEqual(held.applied??[],[]);
+ assert.deepEqual(configBytes(home),before);
+ const upgraded=await upgrade(context);
+ assert.equal(upgraded.code,1,upgraded.stderr);
+ assert.match(upgraded.stderr,/^Configuration was not re-applied\.\n/);
+ assert.deepEqual(configBytes(home),before);
+ save('claude-opus-5-6');
+ const applied=await reapply(context);
+ assert.equal(applied.code,0,applied.error?.message);
+ assert.deepEqual(applied.platforms,['claude']);
 });
 
 test('reapply skips an empty HOME',async t=>{

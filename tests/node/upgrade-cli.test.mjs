@@ -10,7 +10,7 @@ const api={runChild};
 test('incomplete harness update directs the user to Configure',()=>{
  let stderr='';
  assert.equal(update.report({version:'1.2.3',results:[{platform:'codex',status:'failed'}]},{write(){}},{write:text=>{stderr+=text;}}),1);
- assert.equal(stderr,'Harness update did not complete. Run arc again and choose Configure to retry the harness update.\n');
+ assert.equal(stderr,'Harness update did not complete. Run arc → Configure to retry.\n');
 });
 function io(){let out='',err='';return{output:{write:s=>{out+=s;}},error:{write:s=>{err+=s;}},text:()=>out+err};}
 const lockHomes=[];process.on('exit',()=>{for(const home of lockHomes)fs.rmSync(home,{recursive:true,force:true});});
@@ -75,7 +75,7 @@ test('child gives Configure Apply guidance on stderr when interrupted after harn
  };
  assert.equal(await fixture.run(),130);
  assert.deepEqual(fixture.deps.events,['harness']);
- assert.equal(stderr,'Configuration was not re-applied.\nRun arc → Configure → Apply to re-apply the configuration.\n');
+ assert.equal(stderr,'Configuration was not re-applied.\nRun arc → Configure → Apply.\n');
 });
 
 test('child reports held reapply with active dispatches and exits 1',async()=>{
@@ -89,7 +89,7 @@ test('child reports partial standalone reapply and exits 1',async()=>{
  const fixture=childFixture();
  fixture.reapplyWith({status:'held',mode:'standalone',code:1,applied:['codex'],error:Error('Model catalog unavailable for Claude'),residualPaths:[]});
  assert.equal(await fixture.run(),1);
- assert.match(fixture.streams.text(),/Configuration was re-applied only for: Codex\.\nConfiguration was not re-applied\.\nError: Model catalog unavailable for Claude\nRun arc → Configure → Apply to re-apply the configuration\.\n/);
+ assert.match(fixture.streams.text(),/Configuration was re-applied only for: Codex\.\nError: Model catalog unavailable for Claude\nRun arc → Configure → Apply\.\n/);
 });
 
 test('child reports other reapply errors with exit 1 and interrupt with 130',async()=>{

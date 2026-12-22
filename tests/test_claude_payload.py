@@ -25,12 +25,12 @@ EXPECTED = {
 }
 # Package models.toml defaults applied by apply-models.
 BALANCED_PRESET = {
-    'scouter': ('opus', 'medium'),
-    'architect': ('opus', 'medium'),
-    'planner': ('opus', 'medium'),
-    'implementer': ('opus', 'medium'),
-    'tester': ('opus', 'medium'),
-    'reviewer': ('opus', 'medium'),
+    'scouter': ('claude-opus-5-6', 'medium'),
+    'architect': ('claude-opus-5-6', 'medium'),
+    'planner': ('claude-opus-5-6', 'medium'),
+    'implementer': ('claude-opus-5-6', 'medium'),
+    'tester': ('claude-opus-5-6', 'medium'),
+    'reviewer': ('claude-opus-5-6', 'medium'),
 }
 
 
@@ -283,7 +283,7 @@ class ClaudePayloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = self.fixture(Path(tmp).resolve())
             config = target / 'skills/arc/models.toml'
-            config.write_text(config.read_text().replace('model = "opus"', 'model = "haiku"'))
+            config.write_text(config.read_text().replace('model = "claude-opus-5-6"', 'model = "haiku"'))
             before = {p.relative_to(target): (p.read_bytes(), p.stat().st_mode) for p in target.rglob('*') if p.is_file()}
             for flag in ('--check', '--dry-run'):
                 result = subprocess.run([sys.executable, '-B', str(target / 'skills/arc/scripts/apply-models.py'), flag], capture_output=True, text=True)
@@ -330,7 +330,7 @@ class ClaudePayloadTests(unittest.TestCase):
             codex.parent.mkdir(parents=True)
             codex.write_bytes(b'unchanged')
             config = target / 'skills/arc/models.toml'
-            config.write_text(config.read_text().replace('model = "opus"', 'model = "haiku"'))
+            config.write_text(config.read_text().replace('model = "claude-opus-5-6"', 'model = "haiku"'))
             profiles = list((target / 'agents').glob('*.md'))
             for profile in profiles:
                 profile.chmod(0o640)
@@ -530,7 +530,7 @@ class ClaudePayloadTests(unittest.TestCase):
         plan = self.read_claude('skill/references/planning.md')
         self.assert_all(plan, ('leave runtime compliance unverified',))
         rec = self.read_claude('skill/references/git-recovery.md')
-        self.assert_all(rec, ('never broad Git access', 'concurrent Git activity'))
+        self.assert_all(rec, ('NEVER broad Git access', 'concurrent Git activity'))
         rec = self.read_claude('skill/references/git-recovery.md')
         self.assert_all(rec, ('Branch collision', 'Git metadata write denial', 'lock',
                               'exact command', 'inline'))

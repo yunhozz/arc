@@ -14,7 +14,7 @@ const roles = ['arc_scouter','arc_architect','arc_planner','arc_implementer','ar
 const legacyRole = role => role === 'arc_tester' ? 'arc_qa' : role === 'arc_architect' ? 'arc_planner' : role;
 const defaults = {
  codex: roles.map(()=>['gpt-6.2-sol','medium']),
- claude: roles.map(()=>['opus','medium']),
+ claude: roles.map(()=>['claude-opus-5-6','medium']),
 };
 const legacyV3 = () => fs.readFileSync(new URL('../../claude/skill/models.toml', import.meta.url), 'utf8')
  .replace(/^version = \d+$/m, 'version = 3')
@@ -224,5 +224,23 @@ test('default models.toml files copy arc_planner into arc_architect', () => {
   const {roles} = api.loadModelConfig(source, platform);
   assert.ok(roles.arc_architect, platform);
   assert.deepEqual(roles.arc_architect, roles.arc_planner, platform);
+ }
+});
+
+test('Claude catalog lists the 5-6 models first in their families', async () => {
+ const result = await loadStaticModelCatalog('claude');
+ assert.equal(result.status, 'ready');
+ const {pairs} = result.catalog;
+ assert.equal(pairs.length, 68);
+ assert.equal(new Set(pairs.map(({model, effort}) => JSON.stringify([model, effort]))).size, 68);
+ const models = [...new Set(pairs.map(({model}) => model))];
+ assert.deepEqual(models.filter(model => /^[a-z]+$/.test(model)), []);
+ const defaultRoles = api.loadModelConfig(fs.readFileSync(new URL('../../claude/skill/models.toml', import.meta.url), 'utf8'), 'claude').roles;
+ for (const role of roles) assert.ok(pairs.some(pair => pair.model === defaultRoles[role].model && pair.effort === defaultRoles[role].effort), role);
+ for (const family of ['opus', 'sonnet']) {
+  const model = `claude-${family}-5-6`;
+  assert.deepEqual(pairs.filter(pair => pair.model === model).map(({effort}) => effort),
+   ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(models[models.indexOf(model) + 1], `claude-${family}-5-5`);
  }
 });

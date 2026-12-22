@@ -22,7 +22,7 @@ Hold affected work for material changes to scope, method or risk, and report the
 - **FU5**: The task's target, canonical handoff record and approvals remain valid under [choice lifetime](handoff.md#choice-lifetime-and-reuse); actual identity, branch or detached HEAD, HEAD, change state and ownership match the record.
 - **FU6**: The user has not framed it as new work.
 
-Post a Pre-action gate record line with `class: follow-up fix of <task slug>`, `path: Direct` or `path: Small`, the FU1–FU6 verdicts and the applied risk, then the difficulty briefing below it. The fix reuses the task's approval as unchanged scope. For Small this replaces the briefing agreement; the briefing is still posted, and a user objection holds the fix. The target is reused after the choice-lifetime comparison. Direct follows the [direct path](handoff.md#orchestrator-direct-path-for-small-tasks) and its gates. Small continues with the current Implementer of the plan task that owns the paths, or of the request without a plan, while that context remains valid. A fresh Implementer starts only when none exists, the context is invalid or the paths span several plan tasks. Tester follows the same rule. Required checks are the union of the completed task's risk and flow obligations and the fix level's obligations. If the task required Tester or Reviewer (including a plan's final Reviewer), the fix needs them over the fix and the affected criteria even on Direct; Small always needs Tester. The fix still applies the common handoff gate, TDD for behavior fixes, acceptance, a new focused commit (never amend), the canonical record update and a new completion report. External actions still need their own authorization. If any condition fails or is unverified, the request is a new task under the SKILL.md Task boundary gate.
+Post a Pre-action gate record line with `class: follow-up fix of <task slug>`, `path: Direct` or `path: Small`, the FU1–FU6 verdicts and the applied risk, then the difficulty briefing below it. The fix reuses the task's approval as unchanged scope. For Small this replaces the briefing agreement; the briefing is still posted, and a user objection holds the fix. The target is reused after the choice-lifetime comparison. Direct follows the [direct path](handoff.md#orchestrator-direct-path-for-small-tasks) and its gates. Small continues with the current Implementer of the plan task that owns the paths, or of the request without a plan, while that context remains valid. A fresh Implementer starts only when none exists, the context is invalid or the paths span several plan tasks. Tester follows the same rule. Required checks are the union of the completed task's risk and flow obligations and the fix level's obligations. If the task required Tester or Reviewer (including a plan's final Reviewer), the fix needs them over the fix and the affected criteria even on Direct; Small always needs Tester. The fix still applies the common handoff gate, TDD for behavior fixes, acceptance, a new focused commit (NEVER amend), the canonical record update and a new completion report. External actions still need their own authorization. If any condition fails or is unverified, the request is a new task under the SKILL.md Task boundary gate.
 
 <a id="probe-scope"></a>
 ### Probe scope
@@ -43,7 +43,7 @@ For Korean requests and briefs, the drafting role uses Korean titles and prose u
 <a id="planner-drafting-preparation-and-consolidated-feedback"></a>
 ## Drafting preparation and consolidated feedback
 
-The drafting role (Architect or Planner) reports initial/revision progress only to Orchestrator: brief stage/feedback/blocker/next step, never body/excerpts/incremental drafts. Return complete draft/self-review. Raw responses may appear in app/tool surfaces; prompt policy cannot hide them. User updates stay brief/status-based without draft content. At approval present integrated/saved/reviewed Markdown without repeating its body in chat.
+The drafting role (Architect or Planner) reports initial/revision progress only to Orchestrator: brief stage/feedback/blocker/next step, NEVER body/excerpts/incremental drafts. Return complete draft/self-review. Raw responses may appear in app/tool surfaces; prompt policy cannot hide them. User updates stay brief/status-based without draft content. At approval present integrated/saved/reviewed Markdown without repeating its body in chat.
 
 Before dispatching a drafting role, evaluate F1–F8 direct-path eligibility, Small eligibility under [difficulty levels](#difficulty-levels) and Scoped (plan-omission) eligibility independently. Enter each path only when all of that path's existing conditions are proven; if no path qualifies, use normal full evaluation. Orchestrator can read a few already identified files directly; route material research and broad static exploration to Scouter.
 
@@ -59,7 +59,7 @@ For design and brainstorming, converse under [design conversation](planning.md#d
 <a id="design-conversation"></a>
 ### Design conversation
 
-These rules apply to feature/design/behavior design and brainstorming. Spike, Direct (F1–F8), Small and non-behavior docs/config work keep their existing rules and need no conversation. Architect never talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.
+These rules apply to feature/design/behavior design and brainstorming. Spike, Direct (F1–F8), Small and non-behavior docs/config work keep their existing rules and need no conversation. Architect NEVER talks to the user directly: Architect → Orchestrator → user → Orchestrator → the same Architect.
 
 Follow this order:
 
@@ -143,7 +143,7 @@ Without A1/A2, high risk does not raise to L6; risk sets verification strength o
 3. Record the unmet condition IDs each time the level is raised.
 4. If a condition is unverified, quickly read a few files to verify it, then classify. An unverified condition alone does not raise the level. Preserve the F1–F8 verdict semantics in the [fast gate](handoff.md#orchestrator-direct-path-for-small-tasks).
 5. Keep F4's low-risk requirement for L2 and Small's excluded areas for L3. Otherwise risk does not raise the level; only open decisions (U2 or U3 unmet), Small's excluded areas or L5/L6 entry conditions do.
-6. Classify every new task from item 1; never carry over a previous task's level, plan depth or verification strength. A follow-up fix under [task boundary](#task-boundary) classifies the fix alone.
+6. Classify every new task from item 1; NEVER carry over a previous task's level, plan depth or verification strength. A follow-up fix under [task boundary](#task-boundary) classifies the fix alone.
 
 ### Briefing and records
 
@@ -211,7 +211,7 @@ Split work that can proceed independently by default. Put this block in every to
 |---|---|---|
 | `Batch` | `B<integer>` | Tasks of one batch MAY start together once their `After` is met. Numbers follow the possible start order. |
 | `After` | Task IDs or `none` | List only predecessors whose result, contract or artifact the task needs. |
-| `Paths` | Path list | Paths the task's Implementer may change, with the meaning of runtime `allowedPaths`; a trailing `/` is a directory prefix. `Paths` of tasks in one batch MUST NOT overlap. |
+| `Paths` | Path list | Paths the task's Implementer MAY change, with the meaning of runtime `allowedPaths`; a trailing `/` is a directory prefix. `Paths` of tasks in one batch MUST NOT overlap. |
 | `Shared` | `<path> (deferred\|in-task)` list or `none` | Shared artifacts, contracts and resources, classified below. |
 | `Serial reason` | Sentence or `none` | Required when `After` is not `none`, and when a task without a dependency is in another batch. A general reason such as list order or safety is invalid. |
 

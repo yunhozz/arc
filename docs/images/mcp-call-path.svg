@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 410" width="1120" height="410" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 500" width="1120" height="500" role="img" aria-labelledby="title description">
   <title id="title">ARC MCP call path</title>
-  <desc id="description">The Orchestrator in Claude Code, Codex, or Gemini CLI calls arc_* tools with a token on the local ARC MCP server at 127.0.0.1. The server runs outside the host CLI sandbox with your user account permissions and runs the same ARC runtime commands as the CLI. When MCP is off or unreachable, or on a Grok host, the Orchestrator uses the CLI path. It also uses the CLI for long waits on dispatch results. Specialists and bridge child sessions do not call ARC MCP.</desc>
+  <desc id="description">The Orchestrator in Claude Code, Codex, or Gemini CLI calls arc_* tools with a token on the local ARC MCP server at 127.0.0.1. The server runs outside the host CLI sandbox with your user account permissions and runs the same ARC runtime commands as the CLI. The CLI is used only for long observe waits. When MCP is off or not connected, the workflow stops and is repaired in arc. Specialists and bridge child sessions do not call ARC MCP.</desc>
   <defs>
     <style>
       text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
@@ -14,7 +14,7 @@
       <path d="M0 0 L10 5 L0 10 Z" fill="#526675"/>
     </marker>
   </defs>
-  <rect width="1120" height="410" rx="24" fill="#f4f6f5"/>
+  <rect width="1120" height="500" rx="24" fill="#f4f6f5"/>
   <text x="40" y="53" class="heading">ARC MCP call path</text>
   <rect x="40" y="76" width="288" height="164" rx="16" fill="#e9f1f7" stroke="#526675" stroke-width="2" stroke-dasharray="8 6"/>
   <text x="64" y="113" class="detail">Host CLI sandbox</text>
@@ -31,13 +31,14 @@
     <text x="964" y="223" class="detail">as the CLI</text>
     <rect x="348" y="264" width="352" height="90" rx="14" class="card"/>
     <text x="524" y="298" class="label">CLI path</text>
-    <text x="524" y="321" class="detail">MCP off or unreachable, or Grok</text>
-    <text x="524" y="343" class="detail">Long waits on dispatch results</text>
+    <text x="524" y="333" class="detail">Long observe waits only</text>
     <text x="420" y="159" class="detail">arc_* tools + token</text>
+    <rect x="40" y="374" width="1040" height="56" rx="14" class="card"/>
+    <text x="560" y="409" class="detail">MCP off or not connected: the workflow stops. Repair it in arc.</text>
   </g>
   <path class="flow" marker-end="url(#arrow)" d="M312 177 H512"/>
   <path class="flow" marker-end="url(#arrow)" d="M804 177 H848"/>
   <path class="flow" marker-end="url(#arrow)" d="M184 218 V305 H348"/>
   <path class="flow" marker-end="url(#arrow)" d="M700 305 H964 V239"/>
-  <text x="40" y="382" class="detail">Specialists and bridge child sessions do not call ARC MCP.</text>
+  <text x="40" y="472" class="detail">Specialists and bridge child sessions do not call ARC MCP.</text>
 </svg>
