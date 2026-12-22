@@ -1,6 +1,7 @@
-import {openNoFollow, fstatIdentity} from './host-native.mjs';
+import {currentOwner, isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, openNoFollow, fstatIdentity} from './host-native.mjs';
 import path from 'node:path';
-import {constants} from 'node:fs';
+import {closeSync, constants, fstatSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import fsp from 'node:fs/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {resolveWorktree} from './role-observe.mjs';
@@ -16,11 +17,13 @@ type PathEntry={path:string;kind:string};
 type HostPathDefinition={env:string|null;default:string|Record<string,string>};
 type GatePolicy=(RoutingPolicy&{toolAccessGates?:Record<string,Record<string,string>>})|null;
 type PreflightContext={grants:Dict;userHome:string;homes:Homes;env?:NodeJS.ProcessEnv;worktree:string;io:FsIo};
+type OwnershipOptions = NonNullable<Parameters<typeof mkdirPrivate>[2]> & NonNullable<Parameters<typeof openNoFollow>[3]>
+  & NonNullable<Parameters<typeof isOwnedByCurrentUser>[1]>;
 type ScratchCleanup={artifactDir?:string;fallbackDir?:string;quarantineKey?:string};
 type EvidenceLimits={totalBytes:number;fileBytes:number;entries:number;depth:number};
 type Identity={dev:number;ino:number};
 type Adapter={
-  scratchRoot:null|((value:{id8:string;uid:number})=>string);scratchParent:null|((value:{uid:number})=>string);
+  scratchRoot:null|((value:{id8:string;uid:number|string})=>string);scratchParent:null|((value:{uid:number|string})=>string);
   extraMechanisms:(grants:Dict)=>string[];preflight:Array<(context:PreflightContext,options?:Dict)=>unknown>;
   gates:Record<string,string>;conditions:Record<string,string>;
 };
@@ -272,7 +275,7 @@ async function claudeAllowWriteDirsExist({grants, io}:PreflightContext, {toolPat
 }
 
 const noAdapter: Omit<Adapter,'gates'> = {scratchRoot: null, scratchParent: null, extraMechanisms: () => [], preflight: [], conditions: {}};
-const claudeScratchParent = ({uid}:{uid:number}) => `/private/tmp/claude-${uid}`;
+const claudeScratchParent = ({uid}:{uid:number|string}) => `/private/tmp/claude-${uid}`;
 const toolchainConditions = {
   'env.gradle': 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin JVM plugin builds measured, G1b-K)',
   'env.maven': 'host caches must be pre-warmed (dependencies and plugins in the host ~/.m2/repository; wrapper distributions extracted under ~/.m2/wrapper/dists in bin or only-script layout); Maven 3.9+ (maven.repo.local.tail); run with -o; host settings.xml, settings-security.xml and .mavenrc are not applied',
@@ -647,7 +650,7 @@ export async function validateToolPaths(toolPaths:Record<string,unknown>, {forbi
   return violations;
 }
 
-export function buildToolContext({platform, role, dispatchId, toolAccess, uid, userHome, homes, env, envNames = [], worktree, gitDir, gitCommonDir, policy}:{platform:string;role:string;dispatchId:string;toolAccess?:Dict|null;uid:number;userHome:string;homes:Homes;env?:NodeJS.ProcessEnv;envNames?:string[];worktree:string;gitDir?:string;gitCommonDir?:string;policy?:GatePolicy}) {
+export function buildToolContext({platform, role, dispatchId, toolAccess, uid, userHome, homes, env, envNames = [], worktree, gitDir, gitCommonDir, policy}:{platform:string;role:string;dispatchId:string;toolAccess?:Dict|null;uid:number|string;userHome:string;homes:Homes;env?:NodeJS.ProcessEnv;envNames?:string[];worktree:string;gitDir?:string;gitCommonDir?:string;policy?:GatePolicy}) {
   const grants = effectiveGrants(platform, role, toolAccess ?? null);
   if (grants === null) return null;
   const adapter = TOOL_ACCESS_ADAPTERS[platform];
@@ -681,35 +684,51 @@ async function lstatIfPresent(filename:string) {
   }
 }
 
-export async function createScratch({scratch, parent, uid, artifactDir = path.dirname(scratch), fallbackDir, quarantineKey}:{scratch:string;parent?:string|null;uid:number}&ScratchCleanup) {
+export async function createScratch({scratch, parent, uid, artifactDir = path.dirname(scratch), fallbackDir, quarantineKey}:{scratch:string;parent?:string|null;uid:number|string}&ScratchCleanup, options?:OwnershipOptions) {
+  const windows = (options?.platform ?? process.platform) === 'win32';
+  const makeDirectory = (directory:string) => windows ? mkdirPrivate(directory, {}, options) : fsp.mkdir(directory, {mode: 0o700});
   let identity;
   try {
     if (parent) {
       let madeParent = false;
-      try { await fsp.mkdir(parent, {mode: 0o700}); madeParent = true; } catch (error) {
+      try { await makeDirectory(parent); madeParent = true; } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
-      const stat = await fsp.lstat(parent);
-      if (!stat.isDirectory() || stat.uid !== uid) {
+      if (!await ownedDirectoryStat(parent, uid, options).catch(error => {
+        if (!windows) throw error;
+        return null;
+      })) {
         throw Object.assign(Error('Scratch parent must be an owned directory'), {reasonCode: 'permission_scope_unverified'});
       }
-      if (madeParent) await fsp.chmod(parent, 0o700);
+      if (madeParent && !windows) await fsp.chmod(parent, 0o700);
     }
-    await fsp.mkdir(scratch, {mode: 0o700});
-    const stat = await fsp.lstat(scratch);
-    if (!stat.isDirectory() || stat.uid !== uid) throw Error('Scratch directory changed during creation');
+    await makeDirectory(scratch);
+    const stat = await ownedDirectoryStat(scratch, uid, options);
+    if (!stat) throw Error('Scratch directory changed during creation');
     identity = {dev: stat.dev, ino: stat.ino};
-    await fsp.chmod(scratch, 0o700);
+    if (!windows) await fsp.chmod(scratch, 0o700);
     for (const name of ['tmp', 'cache', 'sock', 'evidence']) {
       const directory = path.join(scratch, name);
-      await fsp.mkdir(directory, {mode: 0o700});
-      await fsp.chmod(directory, 0o700);
+      await makeDirectory(directory);
+      if (!windows) await fsp.chmod(directory, 0o700);
     }
     return identity;
   } catch (error) {
-    if (identity) await removeScratch(scratch, {identity, artifactDir, fallbackDir, quarantineKey});
+    if (identity) await removeScratch(scratch, {identity, artifactDir, fallbackDir, quarantineKey}, options);
     throw Object.assign(error as {reasonCode?:string}, {reasonCode: (error as {reasonCode?:string}).reasonCode ?? 'execution_failed'});
   }
+}
+
+async function ownedDirectoryStat(directory:string, uid:number|string, options?:OwnershipOptions) {
+  if ((options?.platform ?? process.platform) === 'win32') return windowsOwnedDirectoryStat(directory, options);
+  const stat = await fsp.lstat(directory);
+  return stat.isDirectory() && stat.uid === uid ? stat : null;
+}
+
+function windowsOwnedDirectoryStat(directory:string, options?:OwnershipOptions) {
+  const fd = openDirectoryNoFollowSync(directory, options);
+  try { return isOwnedByCurrentUser(fd, options) ? fstatSync(fd) : null; }
+  finally { closeSync(fd); }
 }
 
 export const TOOLCHAIN_SHIM_LIMIT = 64;
@@ -902,29 +921,32 @@ export async function prepareToolchainScratch({scratch, grants, hostPaths, io = 
   return {created: created.sort()};
 }
 
-function verifyQuarantineRoot(stat:Stats|null) {
-  if (!stat?.isDirectory() || stat.uid !== process.geteuid!()) throw Error('Unverified quarantine root');
+function verifyQuarantineRoot(root:string, stat:Stats|null, options?:OwnershipOptions) {
+  if (!directoryOwnerMatches(root, stat, options)) throw Error('Unverified quarantine root');
 }
 
-async function hasRetainedQuarantine(root:string, prefix:string) {
+async function hasRetainedQuarantine(root:string, prefix:string, options?:OwnershipOptions) {
   const stat = await lstatIfPresent(root);
   if (!stat) return false;
-  verifyQuarantineRoot(stat);
+  verifyQuarantineRoot(root, stat, options);
   return (await fsp.readdir(root)).some(name => name.startsWith(prefix));
 }
 
 const quarantinePrefix = (source:string, key?:string) => key ? `.cleanup-${key}-${path.basename(source)}-` : '.cleanup-';
 
-export async function hasRetainedCleanup(source:string, {artifactDir, fallbackDir, quarantineKey}:{artifactDir:string;fallbackDir?:string;quarantineKey?:string}) {
+export async function hasRetainedCleanup(source:string, {artifactDir, fallbackDir, quarantineKey}:{artifactDir:string;fallbackDir?:string;quarantineKey?:string}, options?:OwnershipOptions) {
   const prefix = quarantinePrefix(source, quarantineKey);
-  return await hasRetainedQuarantine(artifactDir, prefix)
-    || Boolean(fallbackDir && await hasRetainedQuarantine(fallbackDir, prefix));
+  return await hasRetainedQuarantine(artifactDir, prefix, options)
+    || Boolean(fallbackDir && await hasRetainedQuarantine(fallbackDir, prefix, options));
 }
 
-async function quarantineAndRemove(source:string, identity:Identity|null|undefined, root:string, prefix:string) {
-  if (containsPath(source, root) || !ownedDirectory(await lstatIfPresent(source), identity)) return false;
-  verifyQuarantineRoot(await fsp.lstat(root));
-  const quarantine = await fsp.mkdtemp(path.join(root, prefix));
+async function quarantineAndRemove(source:string, identity:Identity|null|undefined, root:string, prefix:string, options?:OwnershipOptions) {
+  if (containsPath(source, root) || !ownedDirectory(source, await lstatIfPresent(source), identity, options)) return false;
+  verifyQuarantineRoot(root, await fsp.lstat(root), options);
+  const prefixPath = path.join(root, prefix);
+  const windows = (options?.platform ?? process.platform) === 'win32';
+  const quarantine = windows ? prefixPath + randomUUID() : await fsp.mkdtemp(prefixPath);
+  if (windows) await mkdirPrivate(quarantine, {}, options);
   try {
     const moved = path.join(quarantine, 'tree');
     try { await fsp.rename(source, moved); }
@@ -932,7 +954,7 @@ async function quarantineAndRemove(source:string, identity:Identity|null|undefin
       if ((error as NodeJS.ErrnoException).code === 'EXDEV') return 'cross-device';
       throw error;
     }
-    if (!ownedDirectory(await fsp.lstat(moved), identity)) return false;
+    if (!ownedDirectory(moved, await fsp.lstat(moved), identity, options)) return false;
     await fsp.rm(moved, {recursive: true, force: false});
     return true;
   } finally {
@@ -941,17 +963,17 @@ async function quarantineAndRemove(source:string, identity:Identity|null|undefin
   }
 }
 
-export async function removeScratch(scratch:string, options?:ScratchCleanup&{missingOk?:boolean;identity?:Identity|null}) {
+export async function removeScratch(scratch:string, options?:ScratchCleanup&{missingOk?:boolean;identity?:Identity|null}, ownership?:OwnershipOptions) {
   const {artifactDir = path.dirname(scratch), fallbackDir, quarantineKey, missingOk = false} = options ?? {} as ScratchCleanup&{missingOk?:boolean;identity?:Identity|null};
   const prefix = quarantinePrefix(scratch, quarantineKey);
   try {
     const source = await lstatIfPresent(scratch);
-    if (missingOk && await hasRetainedCleanup(scratch, {artifactDir, fallbackDir, quarantineKey})) return false;
+    if (missingOk && await hasRetainedCleanup(scratch, {artifactDir, fallbackDir, quarantineKey}, ownership)) return false;
     if (!source) return missingOk;
     const identity = options ? options.identity : source;
-    const removed = await quarantineAndRemove(scratch, identity, artifactDir, prefix);
+    const removed = await quarantineAndRemove(scratch, identity, artifactDir, prefix, ownership);
     if (removed === 'cross-device' && fallbackDir) {
-      return await quarantineAndRemove(scratch, identity, fallbackDir, prefix) === true;
+      return await quarantineAndRemove(scratch, identity, fallbackDir, prefix, ownership) === true;
     }
     return removed === true;
   } catch {
@@ -961,7 +983,14 @@ export async function removeScratch(scratch:string, options?:ScratchCleanup&{mis
 
 const sameEntry = (a:Identity|null|undefined, b:Identity) => a && a.dev === b.dev && a.ino === b.ino;
 const sameVersion = (a:Stats|null|undefined, b:Stats) => sameEntry(a, b) && a!.size === b.size && a!.mtimeMs === b.mtimeMs && a!.ctimeMs === b.ctimeMs;
-const ownedDirectory = (stat:Stats|null|undefined, identity?:Identity|null) => stat?.isDirectory() && stat.uid === process.geteuid!() && identity && sameEntry(stat, identity);
+function directoryOwnerMatches(directory:string, stat:Stats|null|undefined, options?:OwnershipOptions) {
+  if (!stat?.isDirectory()) return false;
+  if ((options?.platform ?? process.platform) === 'win32') return sameEntry(windowsOwnedDirectoryStat(directory, options), stat);
+  return stat.uid === currentOwner();
+}
+
+const ownedDirectory = (directory:string, stat:Stats|null|undefined, identity?:Identity|null, options?:OwnershipOptions) =>
+  directoryOwnerMatches(directory, stat, options) && identity && sameEntry(stat, identity);
 
 type FileIdentity = {dev: number | bigint; ino: number | bigint};
 
@@ -985,11 +1014,12 @@ type EvidenceFileStat = ReturnType<typeof withFileIdentity<Stats>>;
 const evidenceFileStat = (filename:string, stat:Stats) =>
   process.platform === 'win32' ? asyncEvidenceFileStat(filename) : withFileIdentity(stat);
 
-async function readEvidenceFile(filename:string, stat:EvidenceFileStat, maxBytes:number, parentIntact:()=>Promise<unknown>) {
+async function readEvidenceFile(filename:string, stat:EvidenceFileStat, maxBytes:number, parentIntact:()=>Promise<unknown>, verifyOwner = false) {
   const source = await openNoFollow(filename, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const current = withFileIdentity(await source.stat(), source);
     if (!current.isFile() || !sameFileIdentity(current.identity, stat.identity) || !await parentIntact()) return {skipped: true};
+    if (verifyOwner && !isOwnedByCurrentUser(source.fd)) return {skipped: true};
     if (current.size > maxBytes) return {truncated: true};
     // Read at most one extra byte so a file that grows during collection cannot bypass the limits.
     const buffer = Buffer.alloc(current.size + 1);
@@ -1014,7 +1044,7 @@ export async function collectEvidence({scratch, artifactDir, limits = EVIDENCE_L
   };
   const sourceRoot = path.join(scratch, 'evidence');
   const scratchStat = await lstatIfPresent(scratch);
-  if (identity && scratchStat && !ownedDirectory(scratchStat, identity)) throw Error('Scratch directory changed before evidence collection');
+  if (identity && scratchStat && !ownedDirectory(scratch, scratchStat, identity)) throw Error('Scratch directory changed before evidence collection');
   if (!scratchStat?.isDirectory()) return result;
   const sourceStat = await lstatIfPresent(sourceRoot);
   if (!sourceStat) return result;
@@ -1025,9 +1055,10 @@ export async function collectEvidence({scratch, artifactDir, limits = EVIDENCE_L
   const unverified = () => Error('Existing recovery evidence could not be verified');
   const verifyDirectory = async (filename:string) => {
     const stat = await lstatIfPresent(filename);
-    if (!stat?.isDirectory() || stat.uid !== process.geteuid!()) throw unverified();
+    if (!directoryOwnerMatches(filename, stat)) throw unverified();
   };
   const makeDirectory = async (filename:string) => {
+    if (process.platform === 'win32') return mkdirPrivate(filename);
     await fsp.mkdir(filename, {mode: 0o700});
     await fsp.chmod(filename, 0o700);
   };
@@ -1089,17 +1120,19 @@ export async function collectEvidence({scratch, artifactDir, limits = EVIDENCE_L
         if (verifyExisting) {
           const namedCopy = await lstatIfPresent(destination);
           const copy = namedCopy?.isFile() ? await evidenceFileStat(destination, namedCopy) : null;
-          if (!copy?.isFile() || copy.uid !== process.geteuid!() || copy.size !== bytes.length) throw unverified();
-          const {bytes: copied} = await readEvidenceFile(destination, copy, bytes.length, intact);
+          if (!copy?.isFile() || (process.platform !== 'win32' && copy.uid !== currentOwner()) || copy.size !== bytes.length) throw unverified();
+          const {bytes: copied} = await readEvidenceFile(destination, copy, bytes.length, intact, process.platform === 'win32');
           const current = await lstatIfPresent(source);
           const version = current?.isFile() ? await evidenceFileStat(source, current) : null;
           if (!copied?.equals(bytes) || !version || !sameFileIdentity(version.identity, file.identity) ||
               version.size !== file.size || version.mtimeMs !== file.mtimeMs || version.ctimeMs !== file.ctimeMs) throw unverified();
         } else {
-          const output = await fsp.open(destination, 'wx', 0o600);
+          const output = process.platform === 'win32'
+            ? await openNoFollow(destination, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600)
+            : await fsp.open(destination, 'wx', 0o600);
           try {
             await output.writeFile(bytes);
-            await output.chmod(0o600);
+            if ('chmod' in output) await output.chmod(0o600);
           } finally { await output.close(); }
         }
         totalBytes += bytes.length;

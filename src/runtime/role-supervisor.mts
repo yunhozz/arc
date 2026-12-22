@@ -1,4 +1,4 @@
-import {openNoFollow} from './host-native.mjs';
+import {currentOwner, isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, openNoFollow, openNoFollowSync} from './host-native.mjs';
 // Detached supervisor for bridge dispatches: the only code that starts a bridge child CLI.
 // It records state transitions under the routing lock, observes the child stream, enforces timeout/cancel, and writes the terminal state only after the child's exit is observed.
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSI
 import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, evaluateClaudeInit, evaluateCodexContext, readClaudeTranscriptEffort, readCodexTurnContext, classifyFailure, snapshotWorktree, snapshotControlFiles, observeHeadAdvance, detectViolations, toleratedRecord, allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {getPlatform, routingProfileFile} from './platform-registry.mjs';
 import {buildToolContext, collectEvidence, createScratch, hasRetainedCleanup, prepareToolchainScratch, removeScratch, toolAccessPreflight, toolAccessReasons, TOOL_ACCESS_ADAPTERS} from './tool-access.mjs';
-import {hostDirFor, startHostService, writeServicesFile} from './host-service.mjs';
+import {hostDirFor, startHostService, writeServicesFile as writePosixServicesFile} from './host-service.mjs';
 import {isUiRole, parseUiEvidenceBlock, uiEvidenceProblems, uiSurfacesOf} from './ui-evidence.mjs';
 import {copyUiSkills, loadUiSkills, removeLeftoverUiSkills, removeUiSkills} from './ui-skills.mjs';
 import type {UiProblem} from './ui-evidence.mjs';
@@ -44,6 +44,7 @@ type SupervisorTarget=WorktreeTarget&{realpath:string;gitCommonDir:string;gitDir
 type ProcessIdentity={pid:number;startTime:string};
 type SupervisorChild=ChildProcessByStdio<Writable,Readable,Readable>;
 type Exit={code:number|null;signal:NodeJS.Signals|null;spawnError?:boolean;unobserved?:boolean};
+type OwnershipOptions = Parameters<typeof createScratch>[1];
 type ScratchIo={create:typeof createScratch;collect:typeof collectEvidence;remove:typeof removeScratch;prepare:typeof prepareToolchainScratch};
 type HostServiceIo=NonNullable<Parameters<typeof startHostService>[0]['io']>&{start?:typeof startHostService};
 type HostServiceRecord={id:string;started:boolean;endpoint:object|null;client?:object;stop?:()=>Promise<string>;cleanup?:string};
@@ -212,7 +213,7 @@ export function createDescendantTracker({rootPid, rootPgid, selfPid, limit = DES
 
 export async function reapDescendants(entries:ProcessEntry[], {sample = sampleProcessTable, kill = process.kill, graceMs = DEFAULT_POLICY.cancelGraceMs, timeoutMs = 500, truncated = false}:{sample?:()=>Promise<ProcessEntry[]|null>;kill?:typeof process.kill;graceMs?:number;timeoutMs?:number;truncated?:boolean} = {}) {
   const observed = entries.length, denied = new Set<number>();
-  const uid = process.geteuid?.();
+  const uid = currentOwner();
   const readSample = async () => {
     try {
       const table = await sample();
@@ -281,7 +282,7 @@ export async function reapRecordedDescendants(artifactDir:string, lease:Lease, o
   try {
     file = await openNoFollow(path.join(artifactDir, DESCENDANTS_FILE), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     const stat = await file.stat();
-    if (!stat.isFile() || stat.uid !== process.geteuid?.() || stat.size > 65536) return {};
+    if (!stat.isFile() || !fileOwnedByCurrentUser(stat, file.fd) || stat.size > 65536) return {};
     const snapshot = JSON.parse(await file.readFile('utf8') as string);
     const {version, dispatchId, segment, rootPid, rootPgid, rootStartTime, truncated, entries} = snapshot;
     // Bind the snapshot to its lease. Tampering by a user with the same UID is outside this boundary.
@@ -300,6 +301,32 @@ export async function reapRecordedDescendants(artifactDir:string, lease:Lease, o
   finally { await file?.close().catch(() => {}); }
 }
 
+function fileOwnedByCurrentUser(stat:fs.Stats, fd:number, owner?:number|string, options?:OwnershipOptions) {
+  return (options?.platform ?? process.platform) === 'win32' ? isOwnedByCurrentUser(fd, options) : stat.uid === (owner ?? currentOwner());
+}
+
+function directoryOwnedByCurrentUser(directory:string, stat:fs.Stats, owner?:number|string, options?:OwnershipOptions) {
+  if (!stat.isDirectory()) return false;
+  if ((options?.platform ?? process.platform) !== 'win32') return stat.uid === (owner ?? currentOwner());
+  const fd = openDirectoryNoFollowSync(directory, options);
+  try {
+    const opened = fs.fstatSync(fd);
+    return opened.dev === stat.dev && opened.ino === stat.ino && isOwnedByCurrentUser(fd, options);
+  } finally { fs.closeSync(fd); }
+}
+
+const CREATE_PRIVATE_FILE = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL;
+
+export async function writeServicesFile(scratch:string, records:Parameters<typeof writePosixServicesFile>[1]) {
+  if (process.platform !== 'win32') return writePosixServicesFile(scratch, records);
+  const endpoints = Object.fromEntries(records.map(({id, endpoint, client}) => [
+    id, client ? {...endpoint, client} : endpoint,
+  ]));
+  const file = await openNoFollow(path.join(scratch, 'services.json'), CREATE_PRIVATE_FILE, 0o600);
+  try { await file.writeFile(JSON.stringify(endpoints) + '\n'); }
+  finally { await file.close(); }
+}
+
 const HOST_SERVICES_FILE = 'host-services.json';
 const HOST_SERVICES_MAX_BYTES = 16384;
 const dirIdentity = ({dev, ino}:Identity) => ({dev, ino});
@@ -312,7 +339,14 @@ export function writeHostServicesSnapshot(artifactDir:string, snapshot:Dict) {
   const filename = path.join(artifactDir, HOST_SERVICES_FILE);
   const temporary = `${filename}.${crypto.randomUUID()}.tmp`;
   try {
-    fs.writeFileSync(temporary, JSON.stringify(snapshot) + '\n', {mode: 0o600, flag: 'wx'});
+    const bytes = JSON.stringify(snapshot) + '\n';
+    if (process.platform === 'win32') {
+      const fd = openNoFollowSync(temporary, CREATE_PRIVATE_FILE, 0o600);
+      try { fs.writeFileSync(fd, bytes); }
+      finally { fs.closeSync(fd); }
+    } else {
+      fs.writeFileSync(temporary, bytes, {mode: 0o600, flag: 'wx'});
+    }
     fs.renameSync(temporary, filename);
   } finally {
     try { fs.unlinkSync(temporary); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
@@ -352,7 +386,7 @@ async function reapHostServiceGroup(entry:ProcessEntry, graceMs:number, supervis
   const safeMembers = (table:ProcessTable) => {
     const lineage = supervisorLineage(table, process.pid);
     const members = groupMembers(table);
-    if (members.some(row => row.uid !== process.geteuid!() || lineage.has(row.pid))) throw Error('Unverified service group');
+    if (members.some(row => row.uid !== currentOwner() || lineage.has(row.pid))) throw Error('Unverified service group');
     return members;
   };
   const signal = (name:NodeJS.Signals) => {
@@ -392,16 +426,16 @@ const quarantineOptions = (artifactDir:string, anchorHome:string, lease:Lease) =
   artifactDir, fallbackDir: dispatchDirectory(anchorHome), quarantineKey: `${lease.dispatchId}-${lease.segment ?? 0}`,
 });
 
-export async function reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs, pendingPgid}:{artifactDir:string;lease:Lease;scratch:string;scratchParent?:string|null;anchorHome:string;graceMs:number;pendingPgid?:number}) {
+export async function reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs, pendingPgid}:{artifactDir:string;lease:Lease;scratch:string;scratchParent?:string|null;anchorHome:string;graceMs:number;pendingPgid?:number}, options?:OwnershipOptions) {
   let file:Awaited<ReturnType<typeof openNoFollow>>|undefined, evidence:Awaited<ReturnType<typeof collectEvidence>>|null = null;
   const warning = () => ({cleanup: 'warning', evidence});
   try {
     const requested = lease.toolAccess.services;
-    const uid = process.geteuid!();
+    const uid = (options?.platform ?? process.platform) === 'win32' ? undefined : currentOwner();
     const hostDir = hostDirFor(lease.dispatchId);
-    file = await openNoFollow(path.join(artifactDir, HOST_SERVICES_FILE), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    file = await openNoFollow(path.join(artifactDir, HOST_SERVICES_FILE), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK, undefined, options);
     const stat = await file.stat();
-    if (!stat.isFile() || stat.uid !== uid || stat.size > HOST_SERVICES_MAX_BYTES) return warning();
+    if (!stat.isFile() || !fileOwnedByCurrentUser(stat, file.fd, uid, options) || stat.size > HOST_SERVICES_MAX_BYTES) return warning();
     const bytes = Buffer.alloc(HOST_SERVICES_MAX_BYTES + 1);
     const {bytesRead} = await file.read(bytes, 0, bytes.length, 0);
     if (bytesRead !== stat.size) return warning();
@@ -431,10 +465,10 @@ export async function reapHostServicesAt({artifactDir, lease, scratch, scratchPa
     if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return warning();
     if (scratchParent) {
       const parentStat = await fsp.lstat(scratchParent);
-      if (!parentStat.isDirectory() || parentStat.uid !== uid) return warning();
+      if (!directoryOwnedByCurrentUser(scratchParent, parentStat, uid, options)) return warning();
     }
     const cleanup = {...quarantineOptions(artifactDir, anchorHome, lease), missingOk: true};
-    if (await hasRetainedCleanup(scratch, cleanup) || await hasRetainedCleanup(hostDir, cleanup)) return warning();
+    if (await hasRetainedCleanup(scratch, cleanup, options) || await hasRetainedCleanup(hostDir, cleanup, options)) return warning();
     evidence = await collectEvidence({scratch, artifactDir, identity: snapshot.scratch, recovery: true});
     if (nativePending) {
       if (hostServiceGroupStatus(pendingPgid!) !== 'gone') return warning();
@@ -442,8 +476,8 @@ export async function reapHostServicesAt({artifactDir, lease, scratch, scratchPa
       await recoveryProcessTable(lease.supervisor);
     }
     if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return warning();
-    const scratchRemoved = await removeScratch(scratch, {...cleanup, identity: snapshot.scratch});
-    const hostRemoved = await removeScratch(hostDir, {...cleanup, identity: snapshot.hostDir});
+    const scratchRemoved = await removeScratch(scratch, {...cleanup, identity: snapshot.scratch}, options);
+    const hostRemoved = await removeScratch(hostDir, {...cleanup, identity: snapshot.hostDir}, options);
     return {cleanup: hostRemoved && scratchRemoved ? 'ok' : 'warning', evidence};
   } catch { return warning(); }
   finally { await file?.close().catch(() => {}); }
@@ -452,7 +486,7 @@ export async function reapHostServicesAt({artifactDir, lease, scratch, scratchPa
 export async function reapRecordedHostServices(artifactDir:string, lease:Lease, {anchorHome, graceMs = DEFAULT_POLICY.cancelGraceMs}:{anchorHome:string;graceMs?:number} = {} as {anchorHome:string;graceMs?:number}) {
   try {
     const adapter = TOOL_ACCESS_ADAPTERS[lease.targetPlatform];
-    const uid = process.geteuid!(), id8 = lease.dispatchId.replaceAll('-', '').slice(0, 8);
+    const uid = currentOwner(), id8 = lease.dispatchId.replaceAll('-', '').slice(0, 8);
     const scratch = adapter?.scratchRoot?.({id8, uid});
     if (!scratch) return 'warning';
     const scratchParent = adapter.scratchParent?.({uid});
@@ -508,7 +542,7 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   if (toolAccess !== undefined && cli.reason) throw fail('permission_scope_unverified', 'Tool access requires a local CLI');
   const cliEnv = cli.reason ? env : localCliEnvironment(cli);
   const toolContext = buildToolContext({
-    platform, role: lease.role, dispatchId: lease.dispatchId, toolAccess, uid: process.getuid!(),
+    platform, role: lease.role, dispatchId: lease.dispatchId, toolAccess, uid: currentOwner({real: true}),
     userHome, homes, env: cliEnv, envNames: Object.keys(cliEnv), worktree, gitDir: target.gitDir, gitCommonDir: target.gitCommonDir, policy,
   });
   if (toolContext) {
@@ -729,7 +763,13 @@ export async function runSupervisor(options:SupervisorOptions) {
     const file = path.join(artifactDir, DESCENDANTS_FILE);
     const temporary = `${file}.${crypto.randomUUID()}.tmp`;
     try {
-      await fsp.writeFile(temporary, snapshot, {mode: 0o600, flag: 'wx'});
+      if (process.platform === 'win32') {
+        const output = await openNoFollow(temporary, CREATE_PRIVATE_FILE, 0o600);
+        try { await output.writeFile(snapshot); }
+        finally { await output.close(); }
+      } else {
+        await fsp.writeFile(temporary, snapshot, {mode: 0o600, flag: 'wx'});
+      }
       await fsp.rename(temporary, file);
       savedSnapshot = snapshot;
     } finally { await fsp.unlink(temporary).catch(() => {}); }
@@ -799,16 +839,17 @@ export async function runSupervisor(options:SupervisorOptions) {
     }
     if (invocation.toolContext) {
       const {scratch, parent, hostDir, grants} = invocation.toolContext;
-      try { scratchIdentity = await scratchIo.create({scratch, parent, uid: process.getuid!(), ...quarantine}); }
+      try { scratchIdentity = await scratchIo.create({scratch, parent, uid: currentOwner({real: true}), ...quarantine}); }
       catch (error) { return await earlyFailure((error as {reasonCode?:string}).reasonCode ?? 'execution_failed'); }
       createdScratch = invocation.toolContext;
       try { await scratchIo.prepare({scratch, grants, hostPaths: invocation.toolContext.hostPaths, io: fsp}); }
       catch { return await earlyFailure('execution_failed'); }
       if (hostDir) {
         try {
-          await fsp.mkdir(hostDir, {mode: 0o700});
+          if (process.platform === 'win32') await mkdirPrivate(hostDir);
+          else await fsp.mkdir(hostDir, {mode: 0o700});
           const stat = fs.lstatSync(hostDir);
-          if (!stat.isDirectory() || stat.uid !== process.geteuid!()) throw Error('Host directory changed during creation');
+          if (!directoryOwnedByCurrentUser(hostDir, stat)) throw Error('Host directory changed during creation');
           hostDirIdentity = dirIdentity(stat);
           createdHostDir = hostDir;
           const recovery:Dict = {version: 1, dispatchId, segment: lease.segment ?? 0,

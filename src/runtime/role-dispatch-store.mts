@@ -4,6 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
+import {currentOwner, isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, setPrivate} from './host-native.mjs';
 import {runtimeRegistryOf} from './platform-registry.mjs';
 import {displayRoutingRole} from './role-routing-config.mjs';
 import {validateToolAccess} from './tool-access.mjs';
@@ -102,12 +103,23 @@ export function validateLease(value:Lease, options?:LeaseOptions) {
   return structuredClone(value);
 }
 /** Creates the lease directory when missing. An existing one must be a real directory owned by the current user and has its group and other access removed (0700 when the owner has full access); anything else is refused. */
-export async function ensureDispatchDirectory(codexHome:string, {uid = process.getuid?.()}:{uid?:number} = {}) {
+export async function ensureDispatchDirectory(codexHome:string, options:{uid?:number}
+  & NonNullable<Parameters<typeof mkdirPrivate>[2]> & NonNullable<Parameters<typeof setPrivate>[2]> = {}) {
   const directory = dispatchDirectory(codexHome);
+  if ((options.platform ?? process.platform) === 'win32') {
+    await mkdirPrivate(directory, {recursive: true}, options);
+    const fd = openDirectoryNoFollowSync(directory, options);
+    try {
+      if (!isOwnedByCurrentUser(fd, options)) throw Error('Dispatch directory is not owned by the current user');
+      setPrivate(fd, undefined, options);
+    } finally { fs.closeSync(fd); }
+    return directory;
+  }
+  const uid = options.uid ?? currentOwner({real: true});
   await fsp.mkdir(directory, {recursive: true, mode: 0o700});
   const stat = await fsp.lstat(directory);
   if (!stat.isDirectory()) throw Error('Dispatch path is not a directory');
-  if (uid !== undefined && stat.uid !== uid) throw Error('Dispatch directory is not owned by the current user');
+  if (stat.uid !== uid) throw Error('Dispatch directory is not owned by the current user');
   if ((stat.mode & 0o077) !== 0) await fsp.chmod(directory, stat.mode & 0o700); // only tightens: owner bits are never widened, so a sandbox-restricted directory still fails on write
   return directory;
 }

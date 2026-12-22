@@ -1,3 +1,4 @@
+import {mkdirPrivate} from './host-native.mjs';
 import {runtimeRegistryOf, DEFAULT_PLATFORM_REGISTRY} from './platform-registry.mjs';
 // A caller's JSON, local hook or child process ID cannot authorize execution.
 // run-dispatch only asks the supervisor (the sole child spawner) to start; observe reads and records state under the routing lock.
@@ -154,8 +155,9 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'first',policy});
    if(composed.rejection){result=composed.rejection;return;}
    let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext,hostOs});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
-   await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(directory,0o700);
-   await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
+   if(process.platform==='win32')await mkdirPrivate(directory,{recursive:true});
+   else{await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(directory,0o700);}
+   await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});if(process.platform!=='win32')await fsp.chmod(path.join(directory,'brief.md'),0o600);
    if(Object.hasOwn(HOST_SANDBOX_GATES,lease.hostPlatform)){
     const probe=await probeHomeWritable(homes[platform]);
     if(!probe.ok){result=hold(context,dispatchId,probe.code!,probe);return;}
@@ -391,8 +393,9 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief:RESUME_PREAMBLE+brief,directory,mode:'resume',policy});
    if(composed.rejection){result=composed.rejection;return;}
    let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext,hostOs});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
-   await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(path.dirname(directory),0o700);await fsp.chmod(directory,0o700);
-   await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});await fsp.chmod(path.join(directory,'brief.md'),0o600);
+   if(process.platform==='win32')await mkdirPrivate(directory,{recursive:true});
+   else{await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(path.dirname(directory),0o700);await fsp.chmod(directory,0o700);}
+   await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});if(process.platform!=='win32')await fsp.chmod(path.join(directory,'brief.md'),0o600);
    if(Object.hasOwn(HOST_SANDBOX_GATES,lease.hostPlatform)){
     const probe=await probeHomeWritable(homes[platform]);
     if(!probe.ok){result=hold(context,dispatchId,probe.code!,probe);return;}

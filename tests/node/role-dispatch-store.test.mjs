@@ -1,3 +1,4 @@
+import {openSync, fstatSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -20,7 +21,7 @@ test('state sets are disjoint and complete', () => {
   assert.deepEqual([...TERMINAL_STATES].sort(), ['cancelled', 'completed', 'failed']);
 });
 
-test('lease create/read/write keeps 0600 file and 0700 directory and exact keys', async t => {
+test('lease create/read/write keeps 0600 file and 0700 directory and exact keys', {skip: process.platform === 'win32' && 'POSIX mode bits'}, async t => {
   const home = await tmp(t), created = await createLease(home, lease('d1'));
   assert.equal(created.dispatchId, 'd1');
   const file = path.join(dispatchDirectory(home), 'd1.json');
@@ -254,7 +255,7 @@ test('pruneTerminalLeases removes only terminal leases older than 30 days', asyn
   assert.deepEqual(await pruneTerminalLeases(path.join(home, 'none'), {now, retentionMs: 30 * DAY}), {removed: 0, errors: 0});
 });
 
-test('pruneTerminalLeases counts unlink errors without throwing', async t => {
+test('pruneTerminalLeases counts unlink errors without throwing', {skip: process.platform === 'win32' && 'POSIX mode bits'}, async t => {
   if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
   const home = await tmp(t), now = Date.parse('2026-06-30T00:00:00.000Z');
   await createLease(home, lease('old', {state: 'completed', updatedAt: new Date(now - 40 * DAY).toISOString()}));
@@ -292,7 +293,7 @@ test('readHostLimits accepts serializeLimits output and comments, rejects unknow
   await fs.rm(file); assert.throws(() => readHostLimits(home));
 });
 
-test('a lease directory that is too open and owned by the current user is corrected to 0700; a foreign-owned or symlinked one is refused', async t => {
+test('a lease directory that is too open and owned by the current user is corrected to 0700; a foreign-owned or symlinked one is refused', {skip: process.platform === 'win32' && 'POSIX uid and mode bits'}, async t => {
   const home = await tmp(t);
   await fs.mkdir(dispatchDirectory(home), {recursive: true, mode: 0o755});
   await fs.chmod(dispatchDirectory(home), 0o777);
@@ -308,7 +309,7 @@ test('a lease directory that is too open and owned by the current user is correc
   await assert.rejects(createLease(other, lease('linked')), /directory/i);
 });
 
-test('worktree record round-trips with 0600 and rejects malformed records', async t => {
+test('worktree record round-trips with 0600 and rejects malformed records', {skip: process.platform === 'win32' && 'POSIX mode bits'}, async t => {
   const home = await tmp(t);
   await ensureDispatchDirectory(home);
   const record = {version: 1, dispatchId: 'd1', segment: 0, worktree: '/worktree'};
@@ -353,7 +354,7 @@ test('worktree record files are not listed as leases and are pruned with their l
   assert.deepEqual(await fs.readdir(dispatchDirectory(home)), ['active.json', 'active.worktree']);
 });
 
-test('repository record round-trips with 0600 and rejects malformed records', async t => {
+test('repository record round-trips with 0600 and rejects malformed records', {skip: process.platform === 'win32' && 'POSIX mode bits'}, async t => {
   const home = await tmp(t);
   const record = {version: 1, dispatchId: 'd1', repository: '/work/a/.git'};
   const file = path.join(dispatchDirectory(home), 'd1.repository');
@@ -523,4 +524,36 @@ test('version 5 round-trips and coexists on disk with versions 1 to 4', async t 
   const leases = await listLeases(home);
   assert.deepEqual(leases.map(entry => entry.version), [1, 2, 3, 4, 5]);
   assert.deepEqual(leases.at(-1), running);
+});
+
+test('win32 dispatch directory rejects another SID before changing permissions and closes its fd', async t => {
+  const home = await tmp(t);
+  const sentinel = path.join(home, 'fd');
+  await fs.writeFile(sentinel, '');
+  t.mock.method(fs, 'mkdir', async () => {});
+  t.mock.method(fs, 'lstat', fs.stat.bind(fs, home));
+  const events = [];
+  let fd, owned = false;
+  const native = {
+    openRoot() { return fd = openSync(sentinel, 'r'); },
+    mkdir() { throw Object.assign(Error('exists'), {code: 'EEXIST'}); },
+    ownerIsCurrentUser(handle) {
+      assert.equal(handle, fd);
+      fstatSync(handle);
+      events.push('owner');
+      return owned;
+    },
+    setPrivate(handle) {
+      assert.equal(handle, fd);
+      fstatSync(handle);
+      events.push('private');
+    },
+  };
+  await assert.rejects(ensureDispatchDirectory('C:/arc-test', {platform: 'win32', native}), /not owned/i);
+  assert.deepEqual(events, ['owner']);
+  assert.throws(() => fstatSync(fd), {code: 'EBADF'});
+  owned = true;
+  assert.equal(await ensureDispatchDirectory('C:/arc-test', {platform: 'win32', native}), dispatchDirectory('C:/arc-test'));
+  assert.deepEqual(events, ['owner', 'owner', 'private']);
+  assert.throws(() => fstatSync(fd), {code: 'EBADF'});
 });

@@ -1,3 +1,4 @@
+import {openSync, fstatSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -266,7 +267,7 @@ test('start-host-service denies a terminal or already started dispatch', async t
   }
 });
 
-test('start-host-service allow writes the native record, scratch, evidence and services.json', async t => {
+test('start-host-service allow writes the native record, scratch, evidence and services.json', {skip: process.platform === 'win32' && 'POSIX browser start and mode bits'}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f, {state: 'running'});
   const {artifactDir, scratch, hostDir, servicesFile, evidenceDir} = paths(f.anchorHome, lease.dispatchId);
@@ -458,7 +459,7 @@ test('start-host-service holds before spawning with an out-of-range lifetime', a
 });
 
 test('start-host-service reports host_sandbox_blocked when the anchor home is not writable',
-  {skip: process.getuid?.() === 0}, async t => {
+  {skip: process.platform === 'win32' ? 'POSIX mode bits' : process.getuid?.() === 0}, async t => {
     const f = await setup(t);
     const lease = await seed(t, f);
     await fs.chmod(f.anchorHome, 0o500);
@@ -632,4 +633,66 @@ test('native completion for lease versions 1 to 4 omits ui', async t => {
     assert.equal(stored.state, 'completed');
     assert.equal(Object.hasOwn(stored, 'ui'), false);
   }
+});
+
+test('win32 native stop rejects a record directory owned by another SID', async t => {
+  const stop = await nativeExport('stopNativeHostServices');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-owner-'));
+  t.after(() => fs.rm(home, {recursive: true, force: true}));
+  const sentinel = path.join(home, 'fd');
+  await fs.writeFile(sentinel, '');
+  const rootStat = await fs.stat(home);
+  t.mock.method(fs, 'lstat', async filename => {
+    if (path.basename(filename) === 'arc-role-dispatch-native') return rootStat;
+    throw Object.assign(Error('missing'), {code: 'ENOENT'});
+  });
+  let checked;
+  const native = {
+    openRoot() { return openSync(sentinel, 'r'); },
+    ownerIsCurrentUser(fd) { checked = fd; fstatSync(fd); return false; },
+  };
+  const result = await stop('C:/arc-test', {dispatchId: 'dispatch'}, {io: {platform: 'win32', native}});
+  assert.equal(result?.hostServiceRecovery, 'warning');
+  assert.throws(() => fstatSync(checked), {code: 'EBADF'});
+});
+
+test('Windows service files and recovery snapshots are created with the current TokenUser',
+  {skip: process.platform !== 'win32' && 'requires Windows security descriptors'}, async t => {
+    const {isOwnedByCurrentUser, mkdirPrivate, openNoFollow} = await import('../../lib/runtime/host-native.mjs');
+    const {writeHostServicesSnapshot, writeServicesFile} = await import('../../lib/runtime/role-supervisor.mjs');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-services-'));
+    t.after(() => fs.rm(root, {recursive: true, force: true}));
+    const directory = path.join(root, 'private');
+    await mkdirPrivate(directory);
+    await writeServicesFile(directory, [{id: service, endpoint}]);
+    writeHostServicesSnapshot(directory, {version: 1});
+    for (const [name, contents] of [['services.json', {[service]: endpoint}], ['host-services.json', {version: 1}]]) {
+      const file = await openNoFollow(path.join(directory, name), 0);
+      try {
+        assert.equal(isOwnedByCurrentUser(file.fd), true, name);
+        assert.deepEqual(JSON.parse(await file.readFile('utf8')), contents);
+      } finally { await file.close(); }
+    }
+  });
+
+test('win32 service recovery rejects a foreign owner on the open snapshot fd', async t => {
+  const {reapHostServicesAt} = await import('../../lib/runtime/role-supervisor.mjs');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-snapshot-'));
+  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  const file = path.join(root, 'snapshot.json');
+  await fs.writeFile(file, '{}');
+  let checked;
+  const native = {
+    openNoFollowFd(filename) {
+      assert.equal(path.basename(filename), 'host-services.json');
+      return openSync(file, 'r');
+    },
+    ownerIsCurrentUser(fd) { checked = fd; fstatSync(fd); return false; },
+  };
+  assert.deepEqual(await reapHostServicesAt({
+    artifactDir: 'C:/arc-test', lease: {dispatchId: 'dispatch', toolAccess: {services: [service]}},
+    scratch: 'C:/scratch', anchorHome: 'C:/arc-home',
+  }, {platform: 'win32', native}), {cleanup: 'warning', evidence: null});
+  assert.ok(Number.isInteger(checked), 'the open snapshot fd must be checked');
+  assert.throws(() => fstatSync(checked), {code: 'EBADF'});
 });

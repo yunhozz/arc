@@ -1,13 +1,13 @@
-import {openNoFollow} from './host-native.mjs';
-import {constants} from 'node:fs';
+import {currentOwner, isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, openNoFollow} from './host-native.mjs';
+import {closeSync, constants, fstatSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {hostDirFor, hostServicePreflight, startHostService, writeServicesFile} from './host-service.mjs';
+import {hostDirFor, hostServicePreflight, startHostService} from './host-service.mjs';
 import {runtimeRegistryOf} from './platform-registry.mjs';
 import {DEFAULT_POLICY, reason} from './role-dispatch-policy.mjs';
 import {dispatchDirectory, readLease, writeLease} from './role-dispatch-store.mjs';
 import {classifyRoutingError, invalidRoutingRequest, locateAnchorHome, residualOf, resolveRuntimeHomes, withRoutingLock} from './role-routing.mjs';
-import {processStartTime, reapHostServicesAt, writeHostServicesSnapshot} from './role-supervisor.mjs';
+import {processStartTime, reapHostServicesAt, writeHostServicesSnapshot, writeServicesFile} from './role-supervisor.mjs';
 import {createScratch, hasRetainedCleanup, nativeScratchFor, protectedWriteOverlap, removeScratch, resolveForbidden, toolAccessReasons} from './tool-access.mjs';
 import type {RoutingError, RoutingContext} from './role-routing.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
@@ -19,7 +19,7 @@ type Dict=Record<string,any>;
 type Identity={dev:number;ino:number};
 type NativeEndpoint={wsEndpoint:string;version:string};
 type Quarantine={artifactDir:string;fallbackDir:string;quarantineKey:string};
-type NativeIo={uid?:number;reap?:typeof reapHostServicesAt;preflight?:typeof hostServicePreflight;createScratch?:typeof createScratch;start?:typeof startHostService;processStartTime?:typeof processStartTime};
+type NativeIo=NonNullable<Parameters<typeof createScratch>[1]>&{uid?:number;reap?:typeof reapHostServicesAt;preflight?:typeof hostServicePreflight;createScratch?:typeof createScratch;start?:typeof startHostService;processStartTime?:typeof processStartTime};
 
 const SERVICE = 'browser-playwright-chromium';
 const MAX_LIFETIME_MS = 2147483647;
@@ -61,22 +61,35 @@ async function statIfPresent(filename:string) {
 }
 
 const directoryIdentity = (stat:Stats) => ({dev: stat.dev, ino: stat.ino});
-const ownedDirectory = (stat:Stats|null|undefined, uid:number) => stat?.isDirectory() && stat.uid === uid;
-const sameDirectory = (stat:Stats, other:Stats, uid:number) => ownedDirectory(stat, uid) && other.dev === stat.dev && other.ino === stat.ino;
+function ownedDirectory(directory:string, stat:Stats|null|undefined, uid:number|string|undefined, io:NativeIo) {
+  if (!stat?.isDirectory()) return false;
+  if ((io.platform ?? process.platform) !== 'win32') return stat.uid === uid;
+  const fd = openDirectoryNoFollowSync(directory, io);
+  try {
+    if (!isOwnedByCurrentUser(fd, io)) return false;
+    const opened = fstatSync(fd);
+    return opened.dev === stat.dev && opened.ino === stat.ino;
+  } finally { closeSync(fd); }
+}
 
-async function createRecordDirectory(artifactDir:string, uid:number) {
+const createPrivateDirectory = (directory:string, io:NativeIo) =>
+  (io.platform ?? process.platform) === 'win32' ? mkdirPrivate(directory, {}, io) : fs.mkdir(directory, {mode: 0o700});
+
+async function createRecordDirectory(artifactDir:string, uid:number|string|undefined, io:NativeIo) {
   const root = path.dirname(artifactDir);
   let createdRoot:boolean|undefined, rootStat:Stats|undefined;
   try {
-    try { await fs.mkdir(root, {mode: 0o700}); createdRoot = true; }
+    try { await createPrivateDirectory(root, io); createdRoot = true; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
     rootStat = await fs.lstat(root);
-    if (!ownedDirectory(rootStat, uid)) throw Error('Unverified native record root');
-    await fs.mkdir(artifactDir, {mode: 0o700});
+    if (!ownedDirectory(root, rootStat, uid, io)) throw Error('Unverified native record root');
+    await createPrivateDirectory(artifactDir, io);
   } catch (error) {
-    if (createdRoot && ownedDirectory(rootStat, uid)) {
+    if (createdRoot && ownedDirectory(root, rootStat, uid, io)) {
       const current = await statIfPresent(root).catch(() => null);
-      if (sameDirectory(current!, rootStat!, uid)) await fs.rmdir(root).catch(() => {});
+      if (ownedDirectory(root, current, uid, io) && current!.dev === rootStat!.dev && current!.ino === rootStat!.ino) {
+        await fs.rmdir(root).catch(() => {});
+      }
     }
     throw error;
   }
@@ -94,13 +107,14 @@ async function writeRecord(artifactDir:string, result:Dict, endpoint:NativeEndpo
   }
 }
 
-async function readEndpoint(scratch:string, uid:number) {
+async function readEndpoint(scratch:string, uid:number|string|undefined, io:NativeIo) {
   let file:Awaited<ReturnType<typeof openNoFollow>>|undefined;
   try {
-    if (!ownedDirectory(await statIfPresent(scratch), uid)) return null;
-    file = await openNoFollow(path.join(scratch, 'services.json'), constants.O_RDONLY | constants.O_NONBLOCK);
+    if (!ownedDirectory(scratch, await statIfPresent(scratch), uid, io)) return null;
+    file = await openNoFollow(path.join(scratch, 'services.json'), constants.O_RDONLY | constants.O_NONBLOCK, undefined, io);
     const stat = await file.stat();
-    if (!stat.isFile() || stat.uid !== uid || stat.size > MAX_SERVICES_FILE_BYTES) return null;
+    if (!stat.isFile() || ((io.platform ?? process.platform) === 'win32' ? !isOwnedByCurrentUser(file.fd, io) : stat.uid !== uid)
+      || stat.size > MAX_SERVICES_FILE_BYTES) return null;
     const bytes = Buffer.alloc(MAX_SERVICES_FILE_BYTES + 1);
     const {bytesRead} = await file.read(bytes, 0, bytes.length, 0);
     if (bytesRead !== stat.size) return null;
@@ -116,23 +130,23 @@ async function readEndpoint(scratch:string, uid:number) {
 export async function stopNativeHostServices(anchorHome:string, lease:Lease, {graceMs = DEFAULT_POLICY.cancelGraceMs, io = {}, pendingPgid}:{graceMs?:number;io?:NativeIo;pendingPgid?:number} = {}) {
   const artifactDir = nativeRecordDirectory(anchorHome, lease.dispatchId);
   const scratch = nativeScratchFor(lease.dispatchId);
-  const uid = io.uid ?? process.geteuid!();
+  const uid = io.uid ?? ((io.platform ?? process.platform) === 'win32' ? undefined : currentOwner());
   const warning = {hostServices: [{id: SERVICE, started: false, cleanup: 'warning'}],
     evidence: null, artifactDir, hostServiceRecovery: 'warning'};
   try {
     const root = await statIfPresent(path.dirname(artifactDir));
     if (!root) return null;
-    if (!ownedDirectory(root, uid)) return warning;
+    if (!ownedDirectory(path.dirname(artifactDir), root, uid, io)) return warning;
     const directory = await statIfPresent(artifactDir);
     if (!directory || await statIfPresent(path.join(artifactDir, 'record.json'))) return null;
-    if (!ownedDirectory(directory, uid)) return warning;
+    if (!ownedDirectory(artifactDir, directory, uid, io)) return warning;
   } catch { return warning; }
 
   // The reaper removes the scratch directory after collecting evidence.
-  const endpoint = await readEndpoint(scratch, uid);
+  const endpoint = await readEndpoint(scratch, uid, io);
   let recovery;
   try {
-    recovery = await (io.reap ?? reapHostServicesAt)({artifactDir, lease, scratch, scratchParent: null, anchorHome, graceMs, pendingPgid});
+    recovery = await (io.reap ?? reapHostServicesAt)({artifactDir, lease, scratch, scratchParent: null, anchorHome, graceMs, pendingPgid}, io);
   } catch {
     recovery = {cleanup: 'warning', evidence: null};
   }
@@ -194,8 +208,8 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
         return hold('permission_scope_unverified');
       }
 
-      const uid = io.uid ?? process.geteuid!();
-      await createRecordDirectory(artifactDir, uid);
+      const uid = io.uid ?? currentOwner(io);
+      await createRecordDirectory(artifactDir, uid, io);
       const quarantine = {artifactDir, fallbackDir: dispatchDirectory(anchorHome), quarantineKey: `${dispatchId}-0`};
       const maxLifetimeMs = lease.timeoutMinutes * 60000;
       let scratchIdentity:Identity|undefined, hostDirIdentity:Identity|undefined, hostDirCreated = false, snapshotWritten = false, started:Awaited<ReturnType<typeof startHostService>>|undefined, pendingPgid:number|undefined;
@@ -204,11 +218,11 @@ export async function startNativeHostServices({context, dispatchId, now = Date.n
         if (!Number.isSafeInteger(maxLifetimeMs) || maxLifetimeMs <= 0 || maxLifetimeMs > MAX_LIFETIME_MS) {
           throw Error('Host service lifetime is out of range');
         }
-        scratchIdentity = await (io.createScratch ?? createScratch)({scratch, parent: null, uid, ...quarantine});
-        await fs.mkdir(hostDir, {mode: 0o700});
+        scratchIdentity = await (io.createScratch ?? createScratch)({scratch, parent: null, uid, ...quarantine}, io);
+        await createPrivateDirectory(hostDir, io);
         hostDirCreated = true;
         const stat = await fs.lstat(hostDir);
-        if (!ownedDirectory(stat, uid)) throw Error('Host directory changed during creation');
+        if (!ownedDirectory(hostDir, stat, uid, io)) throw Error('Host directory changed during creation');
         hostDirIdentity = directoryIdentity(stat);
 
         const snapshot:Dict = {version: 1, dispatchId, segment: 0, hostDir: hostDirIdentity,

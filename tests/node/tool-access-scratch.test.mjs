@@ -1,3 +1,4 @@
+import {openSync, fstatSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -7,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import * as toolAccess from '../../lib/runtime/tool-access.mjs';
 
-const uid = process.getuid();
+const uid = process.getuid?.();
 const mode = async filename => (await fs.lstat(filename)).mode & 0o777;
 const api = name => {
   assert.equal(typeof toolAccess[name], 'function', `${name} implements the scratch contract`);
@@ -20,7 +21,7 @@ async function fixture(t) {
   return {root, scratch: path.join(root, 'scratch'), parent: null, uid};
 }
 
-test('createScratch makes 0700 root and four 0700 subdirectories', async t => {
+test('createScratch makes 0700 root and four 0700 subdirectories', {skip: process.platform === 'win32' && 'POSIX uid or mode bits'}, async t => {
   const createScratch = api('createScratch');
   const input = await fixture(t);
   const previous = process.umask(0o777);
@@ -49,7 +50,7 @@ test('createScratch refuses pre-existing path of any type', async t => {
   assert.equal(await fs.readlink(link), directory);
 });
 
-test('Claude scratch parent must be an owned real directory', async t => {
+test('Claude scratch parent must be an owned real directory', {skip: process.platform === 'win32' && 'POSIX uid or mode bits'}, async t => {
   const createScratch = api('createScratch');
   const {root} = await fixture(t);
   const target = path.join(root, 'target'), parent = path.join(root, 'claude');
@@ -76,7 +77,7 @@ test('collectEvidence copies only regular entries within limits', async t => {
     return {root, scratch, evidence, artifactDir, output: path.join(artifactDir, 'evidence')};
   }
 
-  await t.test('skips special entries and stops at the per-file byte limit', async t => {
+  await t.test('skips special entries and stops at the per-file byte limit', {skip: process.platform === 'win32' && 'POSIX FIFO and mode bits'}, async t => {
     const {root, scratch, evidence, artifactDir, output} = await prepare(t);
     const secret = path.join(root, 'secret');
     await fs.writeFile(secret, 'secret');
@@ -141,7 +142,7 @@ test('collectEvidence copies only regular entries within limits', async t => {
   });
 });
 
-test('removeScratch removes the tree without following symlinks and reports false on failure', async t => {
+test('removeScratch removes the tree without following symlinks and reports false on failure', {skip: process.platform === 'win32' && 'POSIX uid or mode bits'}, async t => {
   const removeScratch = api('removeScratch');
   const {root, scratch} = await fixture(t);
   const outside = path.join(root, 'outside');
@@ -221,7 +222,7 @@ async function wrapperDist(host, name, hash, dist, marker = true) {
   return target;
 }
 
-test('gradle shim mirrors valid wrapper dists only', async t => {
+test('gradle shim mirrors valid wrapper dists only', {skip: process.platform === 'win32' && 'POSIX uid or mode bits'}, async t => {
   const {root, scratch, hostPaths, prepare} = await shimFixture(t);
   const name = 'gradle-9.7.1-bin', dist = 'gradle-9.7.1';
   const valid = await wrapperDist(hostPaths.gradle, name, 'abc123', dist);
@@ -532,7 +533,7 @@ test('new shims leave host tree unchanged and survive removeScratch', async t =>
   assert.equal(await hostDigest(...roots), before);
 });
 
-test('unreadable host entries are skipped', async t => {
+test('unreadable host entries are skipped', {skip: process.platform === 'win32' && 'POSIX uid or mode bits'}, async t => {
   const {scratch, hostPaths, prepare} = await shimFixture(t);
   await wrapperDist(hostPaths.gradle, 'gradle-9-bin', 'h1', 'gradle-9');
   const io = {...fs, readdir: async () => { throw Object.assign(Error('unreadable fixture'), {code: 'EACCES'}); }};
@@ -551,3 +552,53 @@ test('host tree unchanged and survives removeScratch', async t => {
   assert.ok((await fs.lstat(target)).isDirectory());
   assert.equal(await hostDigest(hostPaths.gradle), before);
 });
+
+test('win32 scratch checks the parent SID on its open fd before creating the scratch', async t => {
+  const {root} = await fixture(t);
+  const sentinel = path.join(root, 'fd');
+  await fs.writeFile(sentinel, '');
+  t.mock.method(fs, 'mkdir', async () => {});
+  t.mock.method(fs, 'chmod', async () => {});
+  t.mock.method(fs, 'lstat', fs.stat.bind(fs, root));
+  const names = [];
+  let checked;
+  const native = {
+    openRoot() { return openSync(sentinel, 'r'); },
+    mkdir(fd, name, mode) {
+      fstatSync(fd);
+      assert.equal(mode, 0o700);
+      names.push(name);
+    },
+    ownerIsCurrentUser(fd) {
+      fstatSync(fd);
+      checked = fd;
+      return false;
+    },
+  };
+  await assert.rejects(toolAccess.createScratch({scratch: 'C:/base/parent/scratch', parent: 'C:/base/parent', uid},
+    {platform: 'win32', native}), {reasonCode: 'permission_scope_unverified'});
+  assert.deepEqual(names, ['parent']);
+  assert.throws(() => fstatSync(checked), {code: 'EBADF'});
+});
+
+test('Windows scratch and recovery evidence are created with the current TokenUser',
+  {skip: process.platform !== 'win32' && 'requires Windows security descriptors'}, async t => {
+    const {closeSync} = await import('node:fs');
+    const {currentOwner, isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, openNoFollow} =
+      await import('../../lib/runtime/host-native.mjs');
+    const {root, scratch} = await fixture(t);
+    const artifactDir = path.join(root, 'artifact');
+    await mkdirPrivate(artifactDir);
+    const identity = await toolAccess.createScratch({scratch, uid: currentOwner(), artifactDir});
+    for (const directory of [scratch, ...['tmp', 'cache', 'sock', 'evidence'].map(name => path.join(scratch, name))]) {
+      const fd = openDirectoryNoFollowSync(directory);
+      try { assert.equal(isOwnedByCurrentUser(fd), true, directory); }
+      finally { closeSync(fd); }
+    }
+    await fs.writeFile(path.join(scratch, 'evidence', 'item.txt'), 'evidence');
+    assert.equal((await toolAccess.collectEvidence({scratch, artifactDir, identity, recovery: true})).copied, 1);
+    const copy = await openNoFollow(path.join(artifactDir, 'evidence', 'item.txt'), 0);
+    try { assert.equal(isOwnedByCurrentUser(copy.fd), true); }
+    finally { await copy.close(); }
+    assert.equal(await toolAccess.removeScratch(scratch, {identity, artifactDir}), true);
+  });
