@@ -188,6 +188,30 @@
       ],
       "standalone": "ok"
     },
+    "host-path.mjs": {
+      "exports": [
+        "assertHostComponent",
+        "hostSep",
+        "hostSepFor",
+        "isHostRoot",
+        "isWithinHostPath",
+        "joinHostPath",
+        "splitHostPath"
+      ],
+      "standalone": "ok"
+    },
+    "host-native.mjs": {
+      "exports": [
+        "hostRuntime",
+        "loadNativeFrom",
+        "loadRuntimeNative",
+        "resolveNativeExecutableFrom",
+        "resolveRuntimeExecutable",
+        "runtimeNativeRoot",
+        "supportedTuple"
+      ],
+      "standalone": "ok"
+    },
     "host-service.mjs": {
       "exports": [
         "CHROME_EXECUTABLE",

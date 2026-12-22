@@ -386,13 +386,14 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - `lib/installer/manifest.mjs`(`:62`): 필수 목록에 `lib/safe-fs/path-model.mjs`를 추가합니다(Δ13).
 - `tests/node/native-loader.test.mjs`
 - `tests/node/runtime-ts-contract.test.mjs`(`:10-12`의 41 → 43)
+- `tests/node/runtime-assets.test.mjs`(`:7-16` `expectedPaths`에 두 모듈 경로 추가, 실행 중 개정)
 - `tests/node/fixtures/runtime-exports.json`
 - 생성물(in-task, `node scripts/build.mjs`): `lib/runtime/`, `shared/skill/runtime/`
 
 **Parallel:**
 - Batch: B1
 - After: none
-- Paths: `src/runtime/host-path.mts`, `src/runtime/host-native.mts`, `src/runtime/bootstrap.mts`, `lib/safe-fs/path-model.mjs`, `lib/safe-fs/native.mjs`, `lib/installer/runtime-assets.mjs`, `lib/installer/manifest.mjs`, `lib/runtime/`, `shared/skill/runtime/`, `tests/node/safe-fs-path-model.test.mjs`, `tests/node/native-loader.test.mjs`, `tests/node/runtime-ts-contract.test.mjs`, `tests/node/fixtures/runtime-exports.json`
+- Paths: `src/runtime/host-path.mts`, `src/runtime/host-native.mts`, `src/runtime/bootstrap.mts`, `lib/safe-fs/path-model.mjs`, `lib/safe-fs/native.mjs`, `lib/installer/runtime-assets.mjs`, `lib/installer/manifest.mjs`, `lib/runtime/`, `shared/skill/runtime/`, `tests/node/safe-fs-path-model.test.mjs`, `tests/node/native-loader.test.mjs`, `tests/node/runtime-ts-contract.test.mjs`, `tests/node/runtime-assets.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - Shared: `lib/runtime/`·`shared/skill/runtime/` (in-task), `MANIFEST.sha256` (deferred), `tests/node/fixtures/pinned-outputs.json` (deferred)
 - Serial reason: none
 
@@ -463,7 +464,7 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 
 **고정 소비자:**
 - `native-loader.test.mjs:82`(기대값 변경)
-- `runtime-exports.json`, `runtime-ts-contract.test.mjs:10-12`(in-task)
+- `runtime-exports.json`, `runtime-ts-contract.test.mjs:10-12`, `runtime-assets.test.mjs:7-16`(in-task)
 - `pinned-outputs.json:5-11` runtime-hash(deferred, TI)
 - `MANIFEST.sha256`(deferred)
 
