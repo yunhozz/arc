@@ -4,6 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { splitHostPath } from './host-path.mjs';
 
 type HostRuntime = { platform: string; arch: string; node?: string; release?: string; glibc?: string };
 type NativeOptions = { root: string; artifactDirectory: string; runtime?: HostRuntime };
@@ -12,6 +14,12 @@ type ArtifactRecord = { napi?: number; sha256?: string; executables?: Partial<Re
   file: string;
   sha256: string;
 }>> };
+type FdIdentity = { dev: bigint; ino: bigint; mode: bigint; [key: string]: bigint };
+type C2Native = {
+  openNoFollowFd(filename: string, flags: number, mode: number): number;
+  fstat(fd: number): FdIdentity;
+};
+type C2Options = { native?: C2Native; platform?: string };
 
 export function hostRuntime(): HostRuntime {
   const header = process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined;
@@ -76,9 +84,116 @@ function verifyBinary(bytes: Buffer, hash: string, tuple: string) {
   verifyHeader(bytes, tuple);
 }
 
-// T5 replaces the temporary executable open with the shared C2 operation.
-function openNoFollowSync(filename: string) {
-  return fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+const binaryReadFlags = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
+
+export function openNoFollowSync(filename: string, flags: number, mode?: number,
+  options?: C2Options & { io?: Pick<typeof fs, 'openSync'> }): number {
+  const platform = options?.platform ?? process.platform;
+  if (platform !== 'win32') {
+    return (options?.io ?? fs).openSync(filename, flags | fs.constants.O_NOFOLLOW, mode);
+  }
+  splitHostPath(filename, platform);
+  const native = options?.native ?? loadRuntimeNative() as C2Native;
+  return native.openNoFollowFd(filename, flags & ~(fs.constants.O_NONBLOCK | fs.constants.O_DIRECTORY), mode ?? 0o666);
+}
+
+export async function openNoFollow(filename: string, flags: number, mode?: number,
+  options?: C2Options): Promise<fs.promises.FileHandle | FdHandle> {
+  if ((options?.platform ?? process.platform) === 'win32') {
+    return new FdHandle(openNoFollowSync(filename, flags, mode, options));
+  }
+  return fs.promises.open(filename, flags | fs.constants.O_NOFOLLOW, mode);
+}
+
+const readFd = promisify(fs.read);
+const readFileFd = promisify(fs.readFile);
+const writeFileFd = promisify(fs.writeFile);
+const syncFd = promisify(fs.fsync);
+const closeFd = promisify(fs.close);
+
+export class FdHandle {
+  #fd: number;
+  #closing?: Promise<void>;
+
+  constructor(fd: number) {
+    this.#fd = fd;
+  }
+
+  get fd(): number {
+    return this.#closing ? -1 : this.#fd;
+  }
+
+  read<T extends NodeJS.ArrayBufferView>(buffer: T, offset = 0, length = buffer.byteLength - offset,
+    position: number | null = null) {
+    return readFd(this.fd, buffer, offset, length, position);
+  }
+
+  readFile(options?: Parameters<typeof readFileFd>[1]) {
+    return readFileFd(this.fd, options);
+  }
+
+  write(data: string, position?: number | null, encoding?: BufferEncoding): Promise<{ bytesWritten: number; buffer: string }>;
+  write<T extends NodeJS.ArrayBufferView>(data: T, offset?: number, length?: number,
+    position?: number | null): Promise<{ bytesWritten: number; buffer: T }>;
+  write(data: string | NodeJS.ArrayBufferView, offsetOrPosition?: number | null,
+    lengthOrEncoding?: number | BufferEncoding, position: number | null = null) {
+    return new Promise((resolve, reject) => {
+      const done = (error: NodeJS.ErrnoException | null, bytesWritten: number, buffer: typeof data) => {
+        if (error) reject(error);
+        else resolve({ bytesWritten, buffer });
+      };
+      if (typeof data === 'string') {
+        fs.write(this.fd, data, offsetOrPosition ?? null, (lengthOrEncoding as BufferEncoding) ?? 'utf8', done);
+      } else {
+        const offset = offsetOrPosition ?? 0;
+        const length = (lengthOrEncoding as number) ?? data.byteLength - offset;
+        fs.write(this.fd, data, offset, length, position, done);
+      }
+    });
+  }
+
+  writeFile(data: string | NodeJS.ArrayBufferView, options?: fs.WriteFileOptions) {
+    return writeFileFd(this.fd, data, options);
+  }
+
+  stat(options: { bigint: true }): Promise<fs.BigIntStats>;
+  stat(options?: { bigint?: false }): Promise<fs.Stats>;
+  stat(options: { bigint?: boolean }): Promise<fs.Stats | fs.BigIntStats>;
+  stat(options?: { bigint?: boolean }): Promise<fs.Stats | fs.BigIntStats> {
+    return new Promise((resolve, reject) => {
+      fs.fstat(this.fd, options, (error, stat) => {
+        if (error) reject(error);
+        else resolve(stat);
+      });
+    });
+  }
+
+  createReadStream(options?: Omit<fs.ReadStreamOptions, 'fd' | 'fs'>): fs.ReadStream {
+    return fs.createReadStream('', {
+      ...options,
+      fd: this.fd,
+      fs: {
+        read: fs.read,
+        close: (_fd: number, callback: (error: NodeJS.ErrnoException | null) => void) => {
+          void this.close().then(() => callback(null), callback);
+        },
+      },
+    });
+  }
+
+  sync() {
+    return syncFd(this.fd);
+  }
+
+  close(): Promise<void> {
+    return this.#closing ??= closeFd(this.#fd);
+  }
+}
+
+export function fstatIdentity(fd: number, options?: C2Options): FdIdentity | fs.BigIntStats {
+  if ((options?.platform ?? process.platform) !== 'win32') return fs.fstatSync(fd, { bigint: true });
+  const native = options?.native ?? loadRuntimeNative() as C2Native;
+  return native.fstat(fd);
 }
 
 function readBinary(descriptor: number, expectedInode?: bigint): Buffer {
@@ -105,7 +220,7 @@ export function loadNativeFrom({ root, artifactDirectory, runtime = hostRuntime(
       if (!stat.isFile()) throw new Error('Native artifact is not a regular file');
       bytes = readBinary(fs.openSync(binaryPath, 'r'), stat.ino);
     } else {
-      bytes = readBinary(openNoFollowSync(binaryPath));
+      bytes = readBinary(openNoFollowSync(binaryPath, binaryReadFlags, undefined, { platform: runtime.platform }));
     }
     verifyBinary(bytes, record.sha256, tuple);
     // Package code is trusted. Replacement between verification and require
@@ -125,7 +240,11 @@ export function resolveNativeExecutableFrom(id: ExecutableId, { root, artifactDi
       : runtime.platform === 'linux' && id === 'arc-sandbox' ? 'arc-sandbox' : undefined;
     if (!expectedFile || record?.file !== expectedFile || !validHash(record.sha256)) throw new Error('Invalid native executable record');
     const filename = path.join(artifactRoot, tuple, record.file);
-    verifyBinary(readBinary(openNoFollowSync(filename)), record.sha256, tuple);
+    const openOptions: C2Options = {
+      platform: runtime.platform,
+      get native() { return loadNativeFrom({ root, artifactDirectory, runtime }) as C2Native; },
+    };
+    verifyBinary(readBinary(openNoFollowSync(filename, binaryReadFlags, undefined, openOptions)), record.sha256, tuple);
     return filename;
   } catch (cause) {
     throw unavailable(cause);

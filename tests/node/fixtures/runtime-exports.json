@@ -202,9 +202,13 @@
     },
     "host-native.mjs": {
       "exports": [
+        "FdHandle",
+        "fstatIdentity",
         "hostRuntime",
         "loadNativeFrom",
         "loadRuntimeNative",
+        "openNoFollow",
+        "openNoFollowSync",
         "resolveNativeExecutableFrom",
         "resolveRuntimeExecutable",
         "runtimeNativeRoot",
