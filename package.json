@@ -47,6 +47,7 @@
     "vendor/",
     "prebuilds/",
     "native/binding.c",
+    "native/binding_win.c",
     "native/binding.gyp",
     "shared/skill/",
     "codex/skill/",

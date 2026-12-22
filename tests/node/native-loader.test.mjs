@@ -138,6 +138,22 @@ test('loadNativeFrom reads a runtime native directory', async t => {
   assert.throws(() => loadNativeFrom(options), { ...nativeUnavailable, message: /index unavailable/ });
   assert.throws(() => api.loadNative(options), { ...nativeUnavailable, message: /index unavailable/ });
   fs.renameSync(base, path.join(p, 'native'));
+  // A Windows process holds its loaded DLL until exit, including during fixture cleanup.
+  if (process.platform === 'win32') {
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { pathToFileURL } from 'node:url';
+      const { loadNative } = await import(pathToFileURL(process.argv[1]));
+      const { loadNativeFrom } = await import(pathToFileURL(process.argv[2]));
+      const options = { root: process.argv[3], artifactDirectory: 'native' };
+      const native = loadNativeFrom(options);
+      assert.equal(typeof native.openRoot, 'function');
+      assert.equal(loadNative(options), native);
+    `, path.join(root, 'lib/safe-fs/native.mjs'), path.join(root, 'lib/runtime/host-native.mjs'), p],
+    { encoding: 'utf8' });
+    assert.equal(child.status, 0, child.stderr);
+    return;
+  }
   const native = loadNativeFrom(options);
   assert.equal(typeof native.openRoot, 'function');
   assert.equal(api.loadNative(options), native);
@@ -171,4 +187,13 @@ test('resolveNativeExecutableFrom rejects missing, tampered and wrong-format exe
     if (message) assert.throws(() => resolve(linux), { ...nativeUnavailable, message });
     else assert.equal(resolve(linux), binary);
   }
+});
+
+test('win32 rejects a reparse addon path', { skip: process.platform !== 'win32' }, t => {
+  const { p, base } = artifact(t);
+  const filename = path.join(base, tuple, 'arc_safe_fs.node');
+  const target = path.join(p, 'real.node');
+  fs.renameSync(filename, target);
+  fs.symlinkSync(target, filename, 'file');
+  assert.throws(() => api.loadNative({ root: p }), { code: 'ARC_NATIVE_UNAVAILABLE' });
 });

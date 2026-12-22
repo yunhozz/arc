@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v5. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). 열린 결정 없음.
+- 상태: v6. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). 열린 결정 없음.
 
 ## 1. 목적
 
@@ -152,7 +152,9 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
   - 문자 `< > : " / \ | ? *`와 코드 0–31을 포함한 것. `:`을 막으므로 ADS도 차단된다.
   - 끝이 `.`이나 공백인 것
   - 확장자와 무관하게 대소문자를 무시한 `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`
-- 8.3 짧은 이름은 C1 `openAt`이 열 때마다 실제 이름을 검증해 막는다(아래 C1).
+- 8.3 짧은 이름은 두 경우로 나눈다(J75).
+  - 호스트가 넘긴 시작 경로(`openRoot` 인자, C11로 컴포넌트를 걷는 호스트 절대 경로): 열기 전에 `GetLongPathNameW`로 긴 이름으로 펼친다. reparse point는 따라가지 않으므로 펼친 뒤의 컴포넌트 검사와 reparse 거부는 그대로 적용된다. 사용자 이름이 긴 계정의 `TEMP`(`C:\Users\LONGUS~1\...`)가 이 경우다.
+  - 그 안에서 여는 이름: C1 `openAt`이 열 때마다 실제 이름을 검증해 막는다(아래 C1).
 
 **적용 위치**
 - 확인된 위치: §2.1 "경로 순회"의 위치 전부와 `lib/installer/transaction.mjs:28`(`path.dirname` 재열기).
@@ -171,7 +173,7 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 
 | export | win32 구현 | 근거 |
 |---|---|---|
-| `openRoot(path)` | C11 `splitHostPath`로 나눈 뒤 드라이브 루트를 열고, 컴포넌트마다 `NtCreateFile`(RootDirectory=이전 핸들, `FILE_DIRECTORY_FILE`)로 연다. 각 컴포넌트가 reparse point면 거부한다 | W10 |
+| `openRoot(path)` | 먼저 `GetLongPathNameW`로 8.3 짧은 이름을 펼친다(J75, reparse point는 따라가지 않음). C11 `splitHostPath`로 나눈 뒤 드라이브 루트를 열고, 컴포넌트마다 `NtCreateFile`(RootDirectory=이전 핸들, `FILE_DIRECTORY_FILE`)로 연다. 각 컴포넌트가 reparse point면 거부한다 | W10 |
 | `openAt(fd, name, dir, create, exclusive, mode, write)` | `name`은 단일 컴포넌트여야 한다(C11 규칙). `NtCreateFile` RootDirectory 상대로 열고 타입을 검사한다. `create`/`exclusive`는 `FILE_OPEN_IF`/`FILE_CREATE`에 대응시키고, mode는 §5.3으로 적용한다 | W10 |
 | `mkdir(fd, name, mode)` | `FILE_CREATE`와 `FILE_DIRECTORY_FILE`, 그다음 §5.3 | W10 |
 | `unlink`/`rmdir` | 대상을 `DELETE` 권한으로 상대 열기 한 뒤 `FileDispositionInfoEx`(`FILE_DISPOSITION_DELETE\|FILE_DISPOSITION_POSIX_SEMANTICS\|FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE`) | W10 |
@@ -704,7 +706,7 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
 |---|---|---|---|
 | `ARC_UNSUPPORTED_RUNTIME`(문구 추가) | C9 | Windows build < 17763 | Windows 10 1809 이상 필요 |
 | `ARC_NATIVE_UNAVAILABLE`(기존) | C8 | PE/ELF 검증 실패, 실행 파일 해시 불일치 | 패키지 재설치 |
-| `Unsafe destination component`(기존 문구 재사용) | C11, C1 | 금지 컴포넌트, UNC, 8.3 별칭 | 경로 확인 |
+| `Unsafe destination component`(기존 문구 재사용) | C11, C1 | 금지 컴포넌트, UNC, `openAt` 이름의 8.3 별칭(시작 경로는 J75로 펼침) | 경로 확인 |
 | `symlink_privilege_required` | §5.2 | 개발자 모드 꺼짐 + symlink 필요 | 개발자 모드 켜기 또는 링크 정리 |
 | `file_in_use` | §5.4 | 공유 위반 | 프로그램을 닫고 다시 실행 |
 | `Path case alias detected` | C10 | win32 대소문자 별칭 | 경로 정리 |
@@ -1010,6 +1012,7 @@ Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, 
 | J71 | README-ko에 한국어 문장 1개 추가 | 16행만 수정: 언어별 안내가 어긋남 | §10 |
 | J72 | plan마다 산출물·MANIFEST·baseline·pin 재생성, P5는 최종만 | P5 일괄: MANIFEST를 읽는 테스트 40여 개가 중간에 실패 | §17.3 |
 | J74 | 네이티브 `fd` 인자는 CRT fd, win32는 `uv_get_osfhandle`로 HANDLE | addon CRT 변환: fd 표가 다를 수 있음(J55) | C2 |
+| J75 | 호스트 시작 경로의 8.3 짧은 이름은 `GetLongPathNameW`로 펼치고, `openAt` 이름의 별칭만 거부(사용자 선택, CI run 51001801551에서 runner `TEMP`가 `RUNNER~1`) | 모두 거부: 사용자 이름이 긴 계정에서 `TEMP`를 쓰는 설치 단계가 실패. `realpath.native`: junction·symlink까지 풀어 reparse 거부를 우회 | C11, C1 |
 
 ### 리뷰 기록
 

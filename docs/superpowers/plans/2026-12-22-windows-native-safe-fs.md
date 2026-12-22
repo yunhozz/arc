@@ -111,7 +111,7 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 
 **C1 네이티브 export (`arc_safe_fs.node`)**
 - 인자의 `fd`는 libuv CRT fd(number)입니다. win32는 내부에서 `uv_get_osfhandle(fd)`로 HANDLE을 얻고, 반환 fd는 `uv_open_osfhandle`로 만듭니다(J74). 대안 X일 때는 T1 결과에 따라 Orchestrator가 이 절을 고칩니다.
-- `openRoot(path: string) -> fd`
+- `openRoot(path: string) -> fd`. win32는 걷기 전에 `GetLongPathNameW`로 8.3 짧은 이름을 펼칩니다(J75).
 - `openAt(fd, name, dir: 0|1, create: 0|1, exclusive: 0|1, mode: number, write: 0|1) -> fd`
 - `mkdir(fd, name, mode) -> 0`, `unlink(fd, name) -> 0`, `rmdir(fd, name) -> 0`
 - `rename(srcFd, name, dstFd, newName) -> 0`, `renameExclusive(srcFd, name, dstFd, newName) -> 0`
@@ -126,6 +126,7 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - `openNoFollowFd(path, flags, mode) -> fd`
 - win32 전용
 - `currentUserSid() -> string`(AJ1)
+- `longPath(path: string) -> string`(J75): 존재하는 가장 긴 앞부분을 `GetLongPathNameW`로 펼치고 나머지 컴포넌트는 그대로 붙입니다. reparse point는 따라가지 않습니다. 앞부분이 하나도 없으면 입력을 그대로 반환합니다.
 - `copySecurity(srcFd, dstFd) -> 0`(J66): owner, DACL, DACL 보호 플래그를 복사합니다. owner 설정이 거부되면 `EPERM`입니다.
 - 대안 X일 때만: `setReadOnly(fd, readonly: boolean) -> 0`(J67)
 - C4: `processTable() -> ProcessEntry[]`, `jobOpen(name) -> Job`(napi external, finalizer가 `CloseHandle`, AJ2), `jobTerminate(job, exitCode = 1) -> 0`, `jobProcessIds(job) -> number[]`
@@ -135,13 +136,14 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - `mode` 권한 비트: 파일은 READONLY가 없으면 `0o666`, 있으면 `0o444`이고, 디렉터리는 `0o777`입니다.
 - 오류: `Error`에 `code`가 붙습니다. 값은 `ENOENT EEXIST EACCES EPERM ELOOP ENOTDIR EISDIR EINVAL EBADF ENOSPC EXDEV ENOTEMPTY EIO EBUSY`, 그 밖은 `ERR_SAFE_FS`입니다.
 - 대응: `ERROR_SHARING_VIOLATION`과 `ERROR_LOCK_VIOLATION` → `EBUSY`, `ERROR_PRIVILEGE_NOT_HELD` → `EPERM`, `STATUS_OBJECT_NAME_COLLISION` → `EEXIST`, `STATUS_DIRECTORY_NOT_EMPTY` → `ENOTEMPTY`.
-- 별칭 거부와 금지 컴포넌트는 `EINVAL` code에 메시지 `Unsafe destination component`입니다.
+- 별칭 거부와 금지 컴포넌트는 `EINVAL` code에 메시지 `Unsafe destination component`입니다. 별칭 거부는 `openAt` 계열 이름에만 적용하고, 시작 경로는 J75로 펼칩니다.
 
 **C1 JS (`lib/safe-fs/index.mjs`)**
 - `DirectoryHandle.symlink(target, name, kind = 'file')`. 이것만 바뀝니다.
 - `DirectoryHandle.readlink(name) -> string`. 모든 OS에서 target 문자열을 반환하고, win32 kind는 `lstat(name).linkKind`로 얻습니다(AJ5).
 - `export function descriptorOf(handle): {fd: number, native: object}`(AJ6)
 - `openRoot(path, {native})`: win32에서 `splitHostPath`로 검증하고 정규화한 문자열을 넘깁니다.
+- `export function expandHostPath(path, {native} = {}) -> string`(J75): win32는 정규화 뒤 `native.longPath`, POSIX는 입력을 그대로 반환하고 네이티브를 불러오지 않습니다.
 
 **C9·C8·C12 로더 — `src/runtime/host-native.mts`** (lib: `lib/safe-fs/native.mjs`)
 - `export function hostRuntime(): {platform, arch, node, release, glibc}`
@@ -548,10 +550,13 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 
 - [ ] **Step 1: 실패하는 테스트를 씁니다**
 - `tests/node/safe-fs-win32.test.mjs`. 파일 전체에 `{skip: process.platform!=='win32'}`를 겁니다. 네이티브는 `loadNative({artifactDirectory:'build/native'})`입니다.
-  - `win32 exports the twelve base and added functions`: 12개와 `fstat sync setPrivate aclDigest ownerIsCurrentUser currentUserSid copySecurity openNoFollowFd`가 모두 함수
+  - `win32 exports the twelve base and added functions`: 12개와 `fstat sync setPrivate aclDigest ownerIsCurrentUser currentUserSid copySecurity openNoFollowFd longPath`가 모두 함수
   - `win32 relative open rejects symlink and junction leaves with ELOOP`
   - `win32 openRoot rejects reparse components`
   - `win32 accepts case-only variants and rejects 8.3 aliases`: 별칭 열기 → `{code:'EINVAL', message:/Unsafe destination component/}`
+  - `win32 openRoot expands 8.3 start paths`(J75): 짧은 이름이 있는 디렉터리를 `GetShortPathName`과 같은 별칭 경로(`fsutil` 없이 `cmd /c for %I in ("<path>") do @echo %~sI`)로 `openRoot` → 성공하고 `fstat` ino가 긴 경로로 연 것과 같음. 짧은 이름이 없는 볼륨이면 `t.skip('8.3 names disabled')`
+  - `win32 longPath expands the existing prefix only`: `<short>\\missing\\leaf` → `<long>\\missing\\leaf`, junction 컴포넌트는 그대로 유지
+  - 테스트 fixture 루트는 `fs.realpathSync.native(os.tmpdir())`에서 만듭니다(runner `TEMP`가 `RUNNER~1`, CI run 51001801551).
   - `win32 deletes and replaces READONLY entries`
   - `win32 held directory handle does not block its own rename`
   - `win32 creates and reads a junction through the parent handle`: `{kind:'junction'}`, `linkKind==='junction'`, 타입 `0o120000n`
@@ -591,6 +596,7 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
   - `sync`: `FlushFileBuffers`.
   - C3: `setPrivate`, `aclDigest`(SDDL → BCrypt SHA-256), `copySecurity`(모두 AJ12 재열기), `ownerIsCurrentUser`, `currentUserSid`.
   - `openNoFollowFd`: 공개 계약 flags 대응.
+  - `openRoot`·`longPath`: J75. `GetLongPathNameW`는 버퍼 크기를 먼저 묻고, 실패하면 Win32 오류를 그대로 대응합니다. `openRoot`는 펼친 경로를 걷습니다.
   - 대안 X일 때만 `setReadOnly`를 둡니다.
 - `native/binding.gyp`: `conditions`에 `['OS=="win"', {sources:['binding_win.c'], libraries:['advapi32.lib','bcrypt.lib'], defines:[AJ18]}]`를 추가합니다.
 - `scripts/build-native.mjs` win32 분기
@@ -603,11 +609,12 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
   - `symlink(target, name, kind='file')`: junction이면 target을 `splitHostPath(target,'win32')`로 검증합니다.
   - `readlink`: win32는 `.target`을 반환합니다.
   - `openRoot`: win32 정규화.
+  - `expandHostPath` export(J75).
   - `descriptorOf` export를 추가합니다.
 - `.github/workflows/native-prebuilds.yml`
   - `windows` job(`windows-2025`) 단계: checkout, setup-node 22, `npm ci --ignore-scripts`, `shell: cmd` vswhere(`-latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) + `vcvarsall.bat x64`, `node scripts/build.mjs`, `node scripts/build-native.mjs --tuple win32-x64 --output build/native/win32-x64`.
   - 이어서 AJ13 복사·병합 단계를 둡니다.
-  - 테스트: `node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs tests/node/targets.test.mjs`. upload-artifact는 `native-win32-x64`, `build/native/`.
+  - 테스트: `node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs`. upload-artifact는 `native-win32-x64`, `build/native/`. `targets.test.mjs`는 T7이 이 단계에 추가합니다(기존 POSIX 전제 케이스와 8.3 경로를 T7이 정리하기 전에는 win32에서 실패).
   - 기존 macOS와 Linux job의 테스트 명령은 `"tests/node/safe-fs*.test.mjs"` glob으로 바꿉니다.
   - `pull_request.paths`에 `src/runtime/host-*.mts`, `lib/installer/targets.mjs`, `lib/installer/runtime-core.mjs`, `tests/node/safe-fs*.test.mjs`를 추가합니다.
 - J70 세 곳에 `native/binding_win.c`를 추가합니다.
@@ -715,15 +722,18 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 ### Task 7 (T7): C10 win32 snapshot 메타데이터와 대소문자 별칭 검사
 
 **Files:**
-- Modify: `lib/installer/targets.mjs`(`:21-23`, `inspectPath` 끝에서 `assertNoCaseAliases` 호출)
+- Modify:
+- `lib/installer/targets.mjs`(`:21-23`, `inspectPath` 끝에서 `assertNoCaseAliases` 호출, J75 시작 경로 펼침)
+- J75: 드라이브 루트부터 컴포넌트를 걷는 호스트 경로 순회 `lib/installer/transaction.mjs:31-33`, `lib/installer/role-routing.mjs:194-196`도 걷기 전에 `expandHostPath`를 부릅니다.
+- `.github/workflows/native-prebuilds.yml`: `windows` job 테스트 단계에 `tests/node/targets.test.mjs`를 추가합니다.
 - Test: `tests/node/targets.test.mjs`
 
 **Parallel:**
 - Batch: B3
 - After: T3, T4
-- Paths: `lib/installer/targets.mjs`, `tests/node/targets.test.mjs`
+- Paths: `lib/installer/targets.mjs`, `lib/installer/transaction.mjs`, `lib/installer/role-routing.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/targets.test.mjs`
 - Shared: `MANIFEST.sha256` (deferred)
-- Serial reason: T3이 같은 파일을 먼저 바꾸고, win32 `aclDigest` 값은 T4 Stat에서 옵니다.
+- Serial reason: T3이 같은 파일을 먼저 바꾸고, win32 `aclDigest` 값과 `expandHostPath`는 T4에서 옵니다.
 
 **Interfaces:**
 - Consumes: T4 Stat `aclDigest`
@@ -735,6 +745,8 @@ in-task 산출물은 다음과 같고, 이 표에 넣지 않습니다.
 - `win32 case alias fails`: 같은 `dev`와 `ino`의 `C:\\a\\File`과 `C:\\a\\file` → `/Path case alias detected: /`
 - `win32 hard links are allowed`: 같은 `dev`와 `ino`의 `C:\\a\\x`와 `C:\\a\\y` → no throw
 - `no case alias check on darwin and linux`
+- `win32 inspection expands an 8.3 start path`(J75, 가짜 native): `expandHostPath`가 돌려준 긴 경로의 컴포넌트로 걷습니다.
+- 기존 POSIX 전제 케이스(CI run 51001801551에서 win32 실패: `Codex resolves default, tilde and relative CODEX_HOME` 등 6건)는 `platform` 주입으로 바꾸거나 `{skip: process.platform==='win32' && '<사유>'}`를 붙이고, 실제 파일 시스템을 쓰는 케이스의 임시 루트는 `fs.realpathSync.native(os.tmpdir())`에서 만듭니다.
 - [ ] **Step 2: 실행해 실패를 확인합니다.** `node --test tests/node/targets.test.mjs` → FAIL
 - [ ] **Step 3: 공개 계약 C10을 구현합니다.** `inspectPath`는 win32에서 성공해 반환하기 전에 `assertNoCaseAliases(snapshot,'win32')`를 부릅니다.
 - [ ] **Step 4: 실행해 통과를 확인합니다**
