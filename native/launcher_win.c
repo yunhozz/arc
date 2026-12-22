@@ -1,0 +1,169 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+#include <stdlib.h>
+#include <wchar.h>
+
+enum {
+  exit_conflict = 0xA4C0,
+  exit_usage = 0xA4C1,
+  exit_spawn = 0xA4C2,
+  exit_job = 0xA4C3,
+  command_capacity = 32767
+};
+
+static BOOL append(WCHAR **next, const WCHAR *end, WCHAR character, size_t count) {
+  if (count > (size_t)(end - *next)) return FALSE;
+  while (count-- > 0) *(*next)++ = character;
+  return TRUE;
+}
+
+static BOOL quote_arg(WCHAR **next, const WCHAR *end, const WCHAR *arg) {
+  if (!append(next, end, L'"', 1)) return FALSE;
+  for (;;) {
+    size_t slashes = 0;
+    while (*arg == L'\\') {
+      ++slashes;
+      ++arg;
+    }
+    // A literal quote needs an escape. Before the closing quote, double
+    // trailing backslashes so they cannot escape that closing quote.
+    size_t count = *arg == L'"' ? slashes * 2 + 1 : *arg ? slashes : slashes * 2;
+    if (!append(next, end, L'\\', count)) return FALSE;
+    if (!*arg) break;
+    if (!append(next, end, *arg++, 1)) return FALSE;
+  }
+  return append(next, end, L'"', 1);
+}
+
+static BOOL build_command(WCHAR *command, int argc, WCHAR **argv) {
+  WCHAR *next = command;
+  const WCHAR *end = command + command_capacity - 1;
+  for (int i = 0; i < argc; ++i) {
+    if (i && !append(&next, end, L' ', 1)) return FALSE;
+    if (!quote_arg(&next, end, argv[i])) return FALSE;
+  }
+  *next = L'\0';
+  return TRUE;
+}
+
+static BOOL spawn_suspended(const WCHAR *file, WCHAR *command, BOOL no_window,
+                            PROCESS_INFORMATION *child) {
+  STARTUPINFOEXW startup = {0};
+  const DWORD ids[] = {STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+  HANDLE handles[3] = {NULL};
+  DWORD count = 0;
+  SIZE_T bytes = 0;
+  BOOL initialized = FALSE;
+  BOOL created = FALSE;
+  DWORD flags = CREATE_SUSPENDED | (no_window ? CREATE_NO_WINDOW : 0);
+  startup.StartupInfo.cb = sizeof(STARTUPINFOW);
+
+  // Duplicate only standard handles, and let the explicit handle list
+  // control inheritance. The Job handle is never included.
+  HANDLE *slots[] = {&startup.StartupInfo.hStdInput, &startup.StartupInfo.hStdOutput,
+                     &startup.StartupInfo.hStdError};
+  for (size_t i = 0; i < ARRAYSIZE(ids); ++i) {
+    HANDLE source = GetStdHandle(ids[i]);
+    if (!source || source == INVALID_HANDLE_VALUE) continue;
+    HANDLE current = GetCurrentProcess();
+    if (!DuplicateHandle(current, source, current, &handles[count], 0, TRUE,
+                         DUPLICATE_SAME_ACCESS)) goto cleanup;
+    *slots[i] = handles[count++];
+  }
+  if (count) {
+    SECURITY_ATTRIBUTES security = {sizeof(security), NULL, TRUE};
+    for (size_t i = 0; i < ARRAYSIZE(slots); ++i) {
+      if (*slots[i]) continue;
+      HANDLE handle = CreateFileW(L"NUL", i == 0 ? GENERIC_READ : GENERIC_WRITE,
+          FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, 0, NULL);
+      if (handle == INVALID_HANDLE_VALUE) goto cleanup;
+      *slots[i] = handles[count++] = handle;
+    }
+    InitializeProcThreadAttributeList(NULL, 1, 0, &bytes);
+    if (!bytes) goto cleanup;
+    startup.lpAttributeList = malloc(bytes);
+    if (!startup.lpAttributeList ||
+        !InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &bytes)) goto cleanup;
+    initialized = TRUE;
+    if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                  handles, count * sizeof(*handles), NULL, NULL)) goto cleanup;
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    flags |= EXTENDED_STARTUPINFO_PRESENT;
+  }
+  created = CreateProcessW(file, command, NULL, NULL, count != 0, flags,
+                          NULL, NULL, &startup.StartupInfo, child);
+
+cleanup:
+  if (initialized) DeleteProcThreadAttributeList(startup.lpAttributeList);
+  free(startup.lpAttributeList);
+  while (count) CloseHandle(handles[--count]);
+  return created;
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int show) {
+  (void)instance;
+  (void)previous;
+  (void)command;
+  (void)show;
+  int argc = 0;
+  WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+  if (!argv) return exit_usage;
+  const WCHAR *name = NULL;
+  BOOL no_window = FALSE;
+  int index = 1;
+  DWORD status = exit_usage;
+  HANDLE job = NULL;
+  WCHAR *child_command = NULL;
+  PROCESS_INFORMATION child = {0};
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
+  for (; index < argc && wcscmp(argv[index], L"--"); ++index) {
+    if (!wcscmp(argv[index], L"--job") && !name && index + 1 < argc) {
+      name = argv[++index];
+    } else if (!wcscmp(argv[index], L"--no-window") && !no_window) {
+      no_window = TRUE;
+    } else {
+      goto cleanup;
+    }
+  }
+  if (!name || !*name || index + 1 >= argc || !*argv[index + 1]) goto cleanup;
+  ++index;
+
+  status = exit_job;
+  job = CreateJobObjectW(NULL, name);
+  if (!job) goto cleanup;
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    status = exit_conflict;
+    goto cleanup;
+  }
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) goto cleanup;
+
+  status = exit_spawn;
+  child_command = malloc(command_capacity * sizeof(*child_command));
+  if (!child_command || !build_command(child_command, argc - index, argv + index) ||
+      !spawn_suspended(argv[index], child_command, no_window, &child)) goto cleanup;
+
+  status = exit_job;
+  if (!AssignProcessToJobObject(job, child.hProcess) || ResumeThread(child.hThread) == (DWORD)-1) {
+    if (TerminateProcess(child.hProcess, exit_job)) WaitForSingleObject(child.hProcess, INFINITE);
+    goto cleanup;
+  }
+
+  status = exit_spawn;
+  if (WaitForSingleObject(child.hProcess, INFINITE) == WAIT_OBJECT_0) {
+    DWORD child_exit = 0;
+    if (GetExitCodeProcess(child.hProcess, &child_exit)) status = child_exit;
+  }
+  // Finish any descendants even when another process holds a Job handle.
+  TerminateJobObject(job, exit_job);
+
+cleanup:
+  if (child.hThread) CloseHandle(child.hThread);
+  if (child.hProcess) CloseHandle(child.hProcess);
+  if (job) CloseHandle(job);
+  free(child_command);
+  LocalFree(argv);
+  return (int)status;
+}

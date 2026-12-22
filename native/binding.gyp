@@ -11,5 +11,20 @@
       "defines": ["_WIN32_WINNT=0x0A00", "NTDDI_VERSION=0x0A000006"],
       "msvs_settings": {"VCCLCompilerTool": {"WarningLevel": 4}}
     }]]
+  }, {
+    "target_name": "arc-launcher",
+    "conditions": [["OS=='win'", {
+      "type": "executable",
+      "sources": ["launcher_win.c"],
+      "libraries": ["shell32.lib"],
+      "defines": ["_WIN32_WINNT=0x0A00", "NTDDI_VERSION=0x0A000006"],
+      "msvs_settings": {
+        "VCCLCompilerTool": {"WarningLevel": 4},
+        "VCLinkerTool": {
+          "SubSystem": 2,
+          "AdditionalOptions": ["/SUBSYSTEM:WINDOWS", "/ENTRY:wWinMainCRTStartup"]
+        }
+      }
+    }, {"type": "none"}]]
   }]
 }

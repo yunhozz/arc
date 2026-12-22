@@ -1,5 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <tlhelp32.h>
+#include <stdio.h>
 #include <winternl.h>
 #include <winioctl.h>
 #include <aclapi.h>
@@ -791,9 +793,9 @@ static napi_value symlink_at(napi_env env, napi_callback_info info) {
   return error == ERROR_SUCCESS ? number(env, 0) : fail(env, error, "Create Windows link");
 }
 
-static DWORD token_user(TOKEN_USER **user) {
-  HANDLE token;
-  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return GetLastError();
+static DWORD process_token_user(HANDLE process, TOKEN_USER **user) {
+  HANDLE token = NULL;
+  if (!OpenProcessToken(process, TOKEN_QUERY, &token)) return GetLastError();
   DWORD bytes = 0;
   GetTokenInformation(token, TokenUser, NULL, 0, &bytes);
   DWORD error = GetLastError();
@@ -809,6 +811,10 @@ static DWORD token_user(TOKEN_USER **user) {
   }
   CloseHandle(token);
   return error;
+}
+
+static DWORD token_user(TOKEN_USER **user) {
+  return process_token_user(GetCurrentProcess(), user);
 }
 
 static DWORD read_security(HANDLE handle, SECURITY_INFORMATION fields,
@@ -1024,6 +1030,140 @@ static napi_value stat_at(napi_env env, napi_callback_info info) {
   return result;
 }
 
+static napi_value process_sid(napi_env env, HANDLE process, PSID own_sid) {
+  napi_value result = NULL;
+  napi_get_null(env, &result);
+  TOKEN_USER *user = NULL;
+  LPWSTR sid = NULL;
+  if (own_sid && process_token_user(process, &user) == ERROR_SUCCESS && user &&
+      EqualSid(user->User.Sid, own_sid) && ConvertSidToStringSidW(user->User.Sid, &sid)) {
+    napi_create_string_utf16(env, (const char16_t *)sid, NAPI_AUTO_LENGTH, &result);
+    LocalFree(sid);
+  }
+  free(user);
+  return result;
+}
+
+static napi_value process_table(napi_env env, napi_callback_info info) {
+  (void)info;
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) return fail(env, GetLastError(), "Snapshot processes");
+  TOKEN_USER *own_user = NULL;
+  token_user(&own_user);
+  napi_value result = NULL;
+  napi_create_array(env, &result);
+  PROCESSENTRY32W entry = {0};
+  entry.dwSize = sizeof(entry);
+  uint32_t index = 0;
+  for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+    if (!process) continue;
+    // Without a creation time there is no stable identity to report.
+    FILETIME created = {0}, exited = {0}, kernel = {0}, user = {0};
+    if (GetProcessTimes(process, &created, &exited, &kernel, &user)) {
+      uint64_t ticks = ((uint64_t)created.dwHighDateTime << 32) | created.dwLowDateTime;
+      char start_time[21];
+      snprintf(start_time, sizeof(start_time), "%llu", (unsigned long long)ticks);
+      napi_value row = NULL, pid = NULL, ppid = NULL, start = NULL;
+      napi_create_object(env, &row);
+      napi_create_uint32(env, entry.th32ProcessID, &pid);
+      napi_create_uint32(env, entry.th32ParentProcessID, &ppid);
+      napi_create_string_utf8(env, start_time, NAPI_AUTO_LENGTH, &start);
+      napi_set_named_property(env, row, "pid", pid);
+      napi_set_named_property(env, row, "ppid", ppid);
+      napi_set_named_property(env, row, "startTime", start);
+      napi_set_named_property(env, row, "ownerSid", process_sid(env, process, own_user ? own_user->User.Sid : NULL));
+      napi_set_element(env, result, index++, row);
+    }
+    CloseHandle(process);
+  }
+  DWORD error = GetLastError();
+  free(own_user);
+  CloseHandle(snapshot);
+  return error == ERROR_NO_MORE_FILES ? result : fail(env, error, "Enumerate processes");
+}
+
+static void finalize_job(napi_env env, void *handle, void *hint) {
+  (void)env;
+  (void)hint;
+  CloseHandle((HANDLE)handle);
+}
+
+static napi_value job_open(napi_env env, napi_callback_info info) {
+  napi_value values[1];
+  if (!args(env, info, 1, 1, values, NULL)) return NULL;
+  WCHAR *name = text(env, values[0]);
+  if (!name) return NULL;
+  HANDLE job = OpenJobObjectW(JOB_OBJECT_QUERY | JOB_OBJECT_TERMINATE, FALSE, name);
+  DWORD error = job ? ERROR_SUCCESS : GetLastError();
+  free(name);
+  if (!job) return fail(env, error, "Open Job");
+  napi_value result = NULL;
+  if (napi_create_external(env, job, finalize_job, NULL, &result) != napi_ok) {
+    CloseHandle(job);
+    return fail(env, ERROR_GEN_FAILURE, "Wrap Job handle");
+  }
+  return result;
+}
+
+static HANDLE job_handle(napi_env env, napi_value value) {
+  void *handle = NULL;
+  if (napi_get_value_external(env, value, &handle) != napi_ok || !handle) {
+    napi_throw_type_error(env, NULL, "Expected a Job handle");
+    return NULL;
+  }
+  return (HANDLE)handle;
+}
+
+static napi_value job_terminate(napi_env env, napi_callback_info info) {
+  napi_value values[2] = {NULL};
+  if (!args(env, info, 2, 1, values, NULL)) return NULL;
+  HANDLE job = job_handle(env, values[0]);
+  if (!job) return NULL;
+  uint32_t exit_code = 1;
+  if (values[1]) {
+    napi_valuetype type = napi_undefined;
+    if (napi_typeof(env, values[1], &type) != napi_ok ||
+        (type != napi_undefined && napi_get_value_uint32(env, values[1], &exit_code) != napi_ok)) {
+      napi_throw_type_error(env, NULL, "Expected a Job exit code");
+      return NULL;
+    }
+  }
+  if (!TerminateJobObject(job, exit_code)) return fail(env, GetLastError(), "Terminate Job");
+  return number(env, 0);
+}
+
+static napi_value job_process_ids(napi_env env, napi_callback_info info) {
+  napi_value values[1];
+  if (!args(env, info, 1, 1, values, NULL)) return NULL;
+  HANDLE job = job_handle(env, values[0]);
+  if (!job) return NULL;
+  const size_t offset = offsetof(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList);
+  DWORD capacity = 16;
+  for (;;) {
+    DWORD bytes = (DWORD)(offset + capacity * sizeof(ULONG_PTR));
+    JOBOBJECT_BASIC_PROCESS_ID_LIST *list = malloc(bytes);
+    if (!list) return fail(env, ERROR_OUTOFMEMORY, "Allocate Job process list");
+    if (QueryInformationJobObject(job, JobObjectBasicProcessIdList, list, bytes, NULL)) {
+      napi_value result = NULL;
+      napi_create_array_with_length(env, list->NumberOfProcessIdsInList, &result);
+      for (DWORD i = 0; i < list->NumberOfProcessIdsInList; ++i) {
+        napi_value pid = NULL;
+        napi_create_uint32(env, (uint32_t)list->ProcessIdList[i], &pid);
+        napi_set_element(env, result, i, pid);
+      }
+      free(list);
+      return result;
+    }
+    DWORD error = GetLastError();
+    free(list);
+    if (error != ERROR_MORE_DATA || capacity > (MAXDWORD - offset) / sizeof(ULONG_PTR) / 2) {
+      return fail(env, error, "Query Job processes");
+    }
+    capacity *= 2;
+  }
+}
+
 static napi_value init(napi_env env, napi_value exports) {
   const napi_property_descriptor functions[] = {
     {"openRoot", NULL, open_root, NULL, NULL, NULL, napi_default_jsproperty, NULL},
@@ -1046,6 +1186,10 @@ static napi_value init(napi_env env, napi_value exports) {
     {"ownerIsCurrentUser", NULL, owner_is_current_user, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"currentUserSid", NULL, current_user_sid, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"copySecurity", NULL, copy_security, NULL, NULL, NULL, napi_default_jsproperty, NULL},
+    {"processTable", NULL, process_table, NULL, NULL, NULL, napi_default_jsproperty, NULL},
+    {"jobOpen", NULL, job_open, NULL, NULL, NULL, napi_default_jsproperty, NULL},
+    {"jobTerminate", NULL, job_terminate, NULL, NULL, NULL, napi_default_jsproperty, NULL},
+    {"jobProcessIds", NULL, job_process_ids, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"openNoFollowFd", NULL, open_no_follow, NULL, NULL, NULL, napi_default_jsproperty, NULL}
   };
   if (napi_define_properties(env, exports, ARRAY_LENGTH(functions), functions) != napi_ok) return NULL;

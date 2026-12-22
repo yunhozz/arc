@@ -242,6 +242,53 @@ export function copySecurity(srcFd: number, dstFd: number, options?: C3Options):
   ownerNative(options).copySecurity(srcFd, dstFd);
 }
 
+declare const jobBrand: unique symbol;
+type Job = { readonly [jobBrand]: true };
+type ProcessEntry = { pid: number; ppid: number; startTime: string; ownerSid: string | null };
+type C4Native = {
+  processTable(): ProcessEntry[];
+  jobOpen(name: string): Job;
+  jobTerminate(job: Job): number;
+  jobProcessIds(job: Job): number[];
+};
+type C4Options = { native?: C4Native; platform?: string };
+
+export const JOB_NAME_CONFLICT_EXIT = 0xA4C0;
+export const LAUNCHER_EXIT = { usage: 0xA4C1, spawn: 0xA4C2, job: 0xA4C3 } as const;
+
+export function createJobName({ dispatchId }: { dispatchId?: string } = {}): string {
+  return `Local\\arc-job-${dispatchId === undefined ? 'mcp' : dispatchId.slice(0, 8)}-${crypto.randomBytes(8).toString('hex')}`;
+}
+
+export function launcherInvocation({ launcher, jobName, noWindow = false, file, args = [] }: {
+  launcher: string; jobName: string; noWindow?: boolean; file: string; args?: string[];
+}): { file: string; args: string[] } {
+  return { file: launcher, args: ['--job', jobName, ...(noWindow ? ['--no-window'] : []), '--', file, ...args] };
+}
+
+function jobNative(options?: C4Options): C4Native {
+  if ((options?.platform ?? process.platform) !== 'win32') {
+    throw runtimeError('Process and Job operations require Windows');
+  }
+  return options?.native ?? loadRuntimeNative() as C4Native;
+}
+
+export function processTable(options?: C4Options): ProcessEntry[] {
+  return jobNative(options).processTable();
+}
+
+export function jobOpen(name: string, options?: C4Options): Job {
+  return jobNative(options).jobOpen(name);
+}
+
+export function jobTerminate(job: Job, options?: C4Options): void {
+  jobNative(options).jobTerminate(job);
+}
+
+export function jobProcessIds(job: Job, options?: C4Options): number[] {
+  return jobNative(options).jobProcessIds(job);
+}
+
 function readBinary(descriptor: number, expectedInode?: bigint): Buffer {
   try {
     const stat = fs.fstatSync(descriptor, { bigint: true });

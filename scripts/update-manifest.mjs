@@ -44,7 +44,7 @@ async function updateManifest() {
     } else if (stat.isFile() && !mutable.has(relative)) files.set(relative,fs.readFileSync(filename));
     else if (!stat.isFile()) throw new Error(`Protected payload is not regular: ${relative}`);
   }
-  for (const entry of ['install.command', 'package.json', 'bin', 'lib', 'native/binding.c','native/binding_win.c', 'native/binding.gyp', 'scripts', 'vendor', 'prebuilds', 'shared/skill', 'codex/skill', 'codex/agents', 'claude/skill', 'claude/agents', 'gemini', 'grok']) visit(entry);
+  for (const entry of ['install.command', 'package.json', 'bin', 'lib', 'native/binding.c','native/binding_win.c', 'native/launcher_win.c', 'native/binding.gyp', 'scripts', 'vendor', 'prebuilds', 'shared/skill', 'codex/skill', 'codex/agents', 'claude/skill', 'claude/agents', 'gemini', 'grok']) visit(entry);
   const content = renderManifest(files);
   if (process.argv.includes('--check')) {
     if (!fs.existsSync(manifest) || !fs.readFileSync(manifest).equals(content)) { console.error('Protected payload manifest is stale'); process.exitCode = 1; }
