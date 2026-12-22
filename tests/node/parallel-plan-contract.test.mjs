@@ -78,8 +78,8 @@ test('AC14 defines deferred check handling once in Task mode and cites it from t
   const taskMode = verification.slice(verification.indexOf('**Task mode**'), verification.indexOf('<a id="concurrent-task-overlap">'));
   const paragraphs = taskMode.split('\n\n').filter(text => text.startsWith('**Deferred artifacts:**'));
   assert.equal(paragraphs.length, 1);
-  assert.equal(sources.reduce((sum, name) => sum + count(read(name), '**Deferred artifacts:** Do not run'), 0), 1);
-  assert.match(paragraphs[0], /Do not run .*deferredChecks.*report each as `deferred`/);
+  assert.equal(sources.reduce((sum, name) => sum + count(read(name), '**Deferred artifacts:** DO NOT run'), 0), 1);
+  assert.match(paragraphs[0], /DO NOT run .*deferredChecks.*report each as `deferred`/);
   assert.match(paragraphs[0], /Run the required pinning search and the pinning tests/);
   assert.match(paragraphs[0], /caused only by a mismatch.*as `deferred`/);
   assert.ok(

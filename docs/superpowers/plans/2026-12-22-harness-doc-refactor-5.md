@@ -135,12 +135,13 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 | `shared/skill/references/{arc-visual-companion-common,cooperative-cli,builder-check-prompt}.md` | 변경 없음(해당 문장 없음) | 남은 소문자는 설명 또는 오류 메시지 |
 | `tests/node/fixtures/rule-pins.json` | 변경 | 바뀐 문장의 고정 문구 |
 | `tests/test_arc_policy.py`, `tests/test_harness_contract.py`, `tests/node/{agent-fragments,composite-instructions,cooperative-cli-examples}.test.mjs` | 바뀐 문장을 그대로 고정한 문자열만 변경 | 그런 문자열이 없는 파일은 변경 없음 |
+| `tests/node/parallel-plan-contract.test.mjs` | 변경 | 81~82행의 `Do not run` 고정 문자열만 `DO NOT run`으로 변경 |
 | `brainstorming.md`, `test-driven-development.md`, `writing-good-tests.md`, `writing-plans.md`, `visual-companion.md`, `agent-browser/**`, `ui-ux-pro-max/**` | 변경 없음 | 외부 원본 |
 
 **Parallel:**
 - Batch: B1
 - After: none
-- Paths: `shared/skill/references/commit-common.md`, `shared/skill/references/coordination-common.md`, `shared/skill/references/handoff-common.md`, `shared/skill/references/handoff-prep-common.md`, `shared/skill/references/handoff-worktree.md`, `shared/skill/references/planning-common.md`, `shared/skill/references/verification-common.md`, `tests/node/fixtures/rule-pins.json`, `tests/test_arc_policy.py`, `tests/test_harness_contract.py`, `tests/node/agent-fragments.test.mjs`, `tests/node/composite-instructions.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`
+- Paths: `shared/skill/references/commit-common.md`, `shared/skill/references/coordination-common.md`, `shared/skill/references/handoff-common.md`, `shared/skill/references/handoff-prep-common.md`, `shared/skill/references/handoff-worktree.md`, `shared/skill/references/planning-common.md`, `shared/skill/references/verification-common.md`, `tests/node/fixtures/rule-pins.json`, `tests/test_arc_policy.py`, `tests/test_harness_contract.py`, `tests/node/agent-fragments.test.mjs`, `tests/node/composite-instructions.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/parallel-plan-contract.test.mjs`
 - Shared: `MANIFEST.sha256` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rule-pins.json` (in-task)
 - Serial reason: none
 
@@ -170,13 +171,13 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 **문맥 확인 결과** (Orchestrator가 문장 전체를 읽고 확정): `verification-common.md:81`은 Orchestrator에게 이전 판정을 재사용하지 말라는 지시이고 `:160`은 재기록을 허가하므로 변경합니다. `coordination-common.md:230`, `limits-common.md:28,33`, `git-recovery-common.md:19`, `verification-common.md:156`은 런타임 동작이나 상태를 설명하므로 유지합니다.
 
 **단계:**
-- [ ] 1. 대상 파일에서 `must`, `should`, `may`, `never`, `do not`을 대소문자 구분 없이 다시 찾습니다. 한 줄에 여러 개 있을 수 있으므로 모두 확인하고, 위 표에 없는 것은 같은 규칙으로 판정합니다. 표와 다르게 판정하면 근거를 보고합니다.
-- [ ] 2. E1 문장을 고칩니다. 조동사의 종류는 바꾸지 않습니다.
-- [ ] 3. 같은 파일을 읽으며 E2를 찾습니다. 누가, 언제, 무엇을 하는지 빠져 있고 같은 절, 연결된 절 또는 코드에서 의도를 확인한 경우만 고칩니다. 확인할 수 없으면 원문을 두고 보고합니다.
-- [ ] 4. E3은 공통 문서 안에서 똑같은 문단만 찾습니다. 역할, 플랫폼, 시점, 예외가 모두 같을 때만 `Shared text for this section: [...]. It applies here exactly as if written in place.`로 연결합니다. 조금이라도 불확실하면 그대로 둡니다.
-- [ ] 5. 모든 변경을 `파일:줄 | 이전 | 이후 | 유형 | 의미 유지 근거`로 기록하고 설계 3.2의 네 항목을 대조합니다.
-- [ ] 6. `node tests/node/fixtures/rule-pins.mjs check`가 출력한 ID마다 5단계를 통과한 문장인지 확인하고 `rule-pins.mjs set <id> <text>`로 갱신합니다. 테스트에 적힌 같은 문구도 갱신합니다.
-- [ ] 7. 필수 검사를 실행합니다.
+- [x] 1. 대상 파일에서 `must`, `should`, `may`, `never`, `do not`을 대소문자 구분 없이 다시 찾습니다. 한 줄에 여러 개 있을 수 있으므로 모두 확인하고, 위 표에 없는 것은 같은 규칙으로 판정합니다. 표와 다르게 판정하면 근거를 보고합니다.
+- [x] 2. E1 문장을 고칩니다. 조동사의 종류는 바꾸지 않습니다.
+- [x] 3. 같은 파일을 읽으며 E2를 찾습니다. 누가, 언제, 무엇을 하는지 빠져 있고 같은 절, 연결된 절 또는 코드에서 의도를 확인한 경우만 고칩니다. 확인할 수 없으면 원문을 두고 보고합니다.
+- [x] 4. E3은 공통 문서 안에서 똑같은 문단만 찾습니다. 역할, 플랫폼, 시점, 예외가 모두 같을 때만 `Shared text for this section: [...]. It applies here exactly as if written in place.`로 연결합니다. 조금이라도 불확실하면 그대로 둡니다.
+- [x] 5. 모든 변경을 `파일:줄 | 이전 | 이후 | 유형 | 의미 유지 근거`로 기록하고 설계 3.2의 네 항목을 대조합니다.
+- [x] 6. `node tests/node/fixtures/rule-pins.mjs check`가 출력한 ID마다 5단계를 통과한 문장인지 확인하고 `rule-pins.mjs set <id> <text>`로 갱신합니다. 테스트에 적힌 같은 문구도 갱신합니다.
+- [x] 7. 필수 검사를 실행합니다.
 
 **완료 기준:** AC1, AC2, AC3의 공통 문서 부분, AC11의 고정 문구 부분
 
@@ -187,12 +188,15 @@ T4는 T1이 수락되면 T2를 기다리지 않고 시작할 수 있습니다.
 | `node tests/node/fixtures/rule-pins.mjs check`, `node --test tests/node/rule-pins.test.mjs` | 고정 문구 |
 | `python3 -m unittest tests/test_arc_policy.py tests/test_harness_contract.py` | 공통 문서의 규칙 문구 |
 | `node --test tests/node/{agent-fragments,anchor-flip,composite-instructions,cooperative-cli-examples,instruction-layout,global-config}.test.mjs` | 공통 문서와 그 링크를 읽는 테스트 |
+| `node --test tests/node/parallel-plan-contract.test.mjs` | 12행 문구를 고정하는 계약 테스트 |
 | `git diff --name-only`와 외부 원본 목록 대조 | AC3 |
 | 전후 비교표와 실제 diff의 전수 대조, 남은 소문자 조동사 재검색 | AC1, AC2 |
 
 **고정하는 소비자:** `rule-pins.json`, 위 Python 테스트 2개, deferred 산출물 3개입니다.
 
 **증거와 보류:** 전후 비교표, 유지한 소문자의 이유, E2 미확인 문장, 갱신한 고정 문구 ID를 보고합니다. 의미가 달라질 수 있거나 Paths 밖의 테스트를 고쳐야 하면 그 문장은 원문으로 두고 Orchestrator에 보고합니다.
+
+**진행 기록 (T2):** 구현 완료, task Tester 판정 AC1, AC2, AC3, AC11(고정 문구) `proven`, 발견 사항 없음. 조동사 35곳의 대소문자만 변경했고 E2와 E3 변경은 없습니다. manifest 검사는 T5로 미룹니다.
 
 ---
 
@@ -433,3 +437,10 @@ T1~T5가 모두 수락되고 커밋된 뒤 새 final-mode Tester가 실행합니
 ## 미결정 사항
 
 없습니다.
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| v1 | 2026-12-22T14:03:21Z | initial | T1~T5 | 최초 승인 |
+| v2 | 2026-12-22T14:09:48Z | contract | T2 | `verification-common.md` 12행의 문구를 고정한 `tests/node/parallel-plan-contract.test.mjs`를 T2 대상과 검사에 추가 |
