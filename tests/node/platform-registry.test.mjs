@@ -154,6 +154,34 @@ test('resolveConfigHome delegates without behavior change', () => {
   assert.equal(resolveConfigHome('zeta', {...context, runtimePlatforms: createTestRuntimeRegistry(), env: {ZETA_HOME: '/zeta'}}), '/zeta');
 });
 
+test('Codex home rejects win32 drive roots', () => {
+  const {home} = getPlatform('codex');
+  for (const value of ['C:\\', 'C:/']) {
+    assert.throws(() => home.resolve({hostOS: 'win32', userHome: 'C:\\Users\\test', env: {CODEX_HOME: value}}), {
+      message: 'Target home must not be the filesystem or user-home root',
+    });
+  }
+});
+
+test('Codex home accepts a win32 subdirectory', () => {
+  const {home} = getPlatform('codex');
+  const context = {hostOS: 'win32', userHome: 'C:\\Users\\test', cwd: 'C:\\work'};
+  for (const [value, expected] of [
+    ['C:/config', 'C:\\config'],
+    ['~/config', 'C:\\Users\\test\\config'],
+    ['config', 'C:\\work\\config'],
+  ]) {
+    assert.equal(home.resolve({...context, env: {CODEX_HOME: value}}), expected);
+  }
+});
+
+test('Codex home rejects the darwin root with the existing message', () => {
+  const {home} = getPlatform('codex');
+  assert.throws(() => home.resolve({hostOS: 'darwin', userHome: '/users/test', env: {CODEX_HOME: '/'}}), {
+    message: 'Target home must not be the filesystem or user-home root',
+  });
+});
+
 test('resolveTarget lists the default platforms for an unknown id', () => {
   assert.throws(() => resolveTarget('zeta'), {
     name: TargetConfigurationError.name,

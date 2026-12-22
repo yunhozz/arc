@@ -1,6 +1,7 @@
-import path from 'node:path';
+import nodePath from 'node:path';
+import {isHostRoot} from './host-path.mjs';
 
-export type HomeContext={userHome?:string;env?:NodeJS.ProcessEnv;cwd?:string};
+export type HomeContext={userHome?:string;env?:NodeJS.ProcessEnv;cwd?:string;hostOS?:NodeJS.Platform};
 export type PlatformDescriptor={
   id:string;label:string;displayOrder:number;anchorOrder:number;
   home:{env:string;resolve:(context:HomeContext)=>string};
@@ -69,7 +70,8 @@ export function createPlatformRegistry(descriptors:PlatformDescriptorInput[]) {
   });
 }
 
-function resolveHome(platform:string, {userHome, env = {}, cwd}:HomeContext = {}) {
+function resolveHome(platform:string, {userHome, env = {}, cwd, hostOS = process.platform}:HomeContext = {}) {
+  const path = hostOS === 'win32' ? nodePath.win32 : nodePath;
   if (typeof userHome !== 'string' || !path.isAbsolute(userHome) || !userHome.trim()) throw Error('userHome must be an absolute user directory');
   userHome = path.resolve(userHome);
   if (!env || typeof env !== 'object') throw Error('env must be an environment object');
@@ -91,7 +93,7 @@ function resolveHome(platform:string, {userHome, env = {}, cwd}:HomeContext = {}
     home = path.join(userHome, '.claude'); const raw = env.CLAUDE_CONFIG_DIR;
     if (raw !== undefined && (typeof raw !== 'string' || !raw.trim() || !path.isAbsolute(expand(raw)) || path.resolve(expand(raw)) !== home)) throw Error('CLAUDE_CONFIG_DIR must select the default ~/.claude directory');
   }
-  if (home === '/' || home === userHome) throw Error('Target home must not be the filesystem or user-home root');
+  if (home === '/' || home === userHome || (hostOS === 'win32' && isHostRoot(home, 'win32'))) throw Error('Target home must not be the filesystem or user-home root');
   return home;
 }
 
