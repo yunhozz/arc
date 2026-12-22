@@ -83,6 +83,8 @@ jobs:
   windows:
     runs-on: windows-2025
     steps:
+      - name: Keep LF line endings on checkout
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -109,9 +111,62 @@ jobs:
           installed.artifacts['win32-x64'] = built.artifacts['win32-x64'];
           fs.writeFileSync('prebuilds/index.json', JSON.stringify(installed, null, 2) + '\n');
           '@ | node
+      - name: Refresh MANIFEST for the test artifact index
+        run: node scripts/update-manifest.mjs
       - run: node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs tests/node/targets.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: native-win32-x64
           path: build/native/
           if-no-files-found: error
+      - name: Use a Temp folder owned by the current user
+        # The runner account is the built-in Administrator, so folders it creates are owned by the Administrators group.
+        # ARC requires Temp to be owned by the user, as on a normal install, so create one and set the owner explicitly.
+        shell: pwsh
+        run: |
+          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+          $dir = Join-Path $env:RUNNER_TEMP 'arc-user-temp'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          icacls $dir /setowner "*$($sid.Value)" | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Error "icacls /setowner failed with $LASTEXITCODE"; exit 1 }
+          icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*$($sid.Value):(OI)(CI)F" | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Error "icacls /grant failed with $LASTEXITCODE"; exit 1 }
+          $owner = (Get-Acl -LiteralPath $dir).GetOwner([System.Security.Principal.SecurityIdentifier])
+          if ($owner.Value -ne $sid.Value) { Write-Error "Temp owner is $($owner.Value), expected $($sid.Value)"; exit 1 }
+          $long = (Get-Item -LiteralPath $dir).FullName
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$long"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$long"
+          Write-Host "TEMP=$long owner=$($owner.Value)"
+      - name: Windows CLI and runtime tests (P2 T7)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        run: >-
+          node --test --test-timeout=240000
+          tests/node/local-cli.test.mjs
+          tests/node/platform-registry.test.mjs
+          tests/node/role-dispatch-store.test.mjs
+          tests/node/role-supervisor-descendants.test.mjs
+          tests/node/role-bridge-args.test.mjs
+          tests/node/role-bridge-run.test.mjs
+          tests/node/role-bridge-resume.test.mjs
+          tests/node/tool-access.test.mjs
+          tests/node/tool-access-scratch.test.mjs
+          tests/node/ui-skills.test.mjs
+          tests/node/role-observe.test.mjs
+          tests/node/host-service.test.mjs
+          tests/node/native-host-service.test.mjs
+          tests/node/mcp-management.test.mjs
+      - name: Windows C2 module coverage (P2 T7 Step 2)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        run: >-
+          node --test --test-timeout=240000
+          tests/node/runtime-cooperative.test.mjs
+          tests/node/runtime-git-evidence.test.mjs
+          tests/node/runtime-handoff-record.test.mjs
+          tests/node/runtime-target-preparation.test.mjs
+          tests/node/runtime-verification.test.mjs

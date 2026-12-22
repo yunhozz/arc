@@ -251,6 +251,13 @@ function parseIdentity(value: unknown, windows: boolean): UiSkillsCopy['identity
     ? {dev, ino} : null;
 }
 
+/** Creates a new private file; win32 uses the native creator so later owner checks see the current user. */
+async function createPrivateFile(file: string, bytes: string | Buffer, options?: UiHostOptions) {
+  if (!isWindows(options)) { await fs.writeFile(file, bytes, {mode: 0o600, flag: 'wx'}); return; }
+  const handle = await openNoFollow(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600, options as Parameters<typeof openNoFollow>[3]);
+  try { await handle.writeFile(bytes); } finally { await handle.close(); }
+}
+
 export async function copyUiSkills({loaded, segmentDirectory}: {
   loaded: LoadedUi; segmentDirectory: string;
 }, options?: UiHostOptions): Promise<UiSkillsCopy> {
@@ -261,14 +268,15 @@ export async function copyUiSkills({loaded, segmentDirectory}: {
   const {dev, ino} = isWindows(options) ? directoryIdentity(directory, options) : await fs.lstat(directory);
   const copy: UiSkillsCopy = {directory, identity: {dev, ino}, copied: []};
   try {
-    await fs.writeFile(path.join(segmentDirectory, uiIdentityFile), identityJson(copy.identity), {mode: 0o600, flag: 'wx'});
+    await createPrivateFile(path.join(segmentDirectory, uiIdentityFile), identityJson(copy.identity), options);
     for (const material of loaded.materials) {
       for (const entry of material.files) {
         const name = material.id + '/' + entry.path;
         const bytes = await verifiedMaterialBytes(loaded, name);
         const target = path.join(directory, name);
-        await fs.mkdir(path.dirname(target), {recursive: true, mode: 0o700});
-        await fs.writeFile(target, bytes, {mode: 0o600, flag: 'wx'});
+        if (isWindows(options)) await mkdirPrivate(path.dirname(target), {recursive: true}, options);
+        else await fs.mkdir(path.dirname(target), {recursive: true, mode: 0o700});
+        await createPrivateFile(target, bytes, options);
         copy.copied.push(name);
       }
     }

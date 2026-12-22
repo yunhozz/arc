@@ -35,7 +35,7 @@ export async function readTargetPreparationEvidence({state,targetIntent,destinat
   if(query?.status!==0||query.error||!Buffer.isBuffer(query.stdout))throw Error('Worktree registration query failed');
   const raw=new TextDecoder('utf-8',{fatal:true}).decode(query.stdout);if(raw&&!raw.endsWith('\0\0'))throw Error('Incomplete worktree registration');
   const entries=raw?raw.slice(0,-2).split('\0\0').map(entry=>entry.split('\0')):[];
-  result.registered=entries.some(entry=>entry.includes('worktree '+target.realpath)&&entry.includes('HEAD '+target.head)&&entry.includes('branch refs/heads/'+target.branch));
+  result.registered=entries.some(entry=>entry.some((line:string)=>line.startsWith('worktree ')&&hostPath(line.slice(9))===target.realpath)&&entry.includes('HEAD '+target.head)&&entry.includes('branch refs/heads/'+target.branch));
   const attachment=state.records?.find((r:JsonInput)=>r.kind==='note'&&r.messageRef===destination.attachmentRef&&r.targetVersion===state.targetVersion&&r.source==='operator-attested'&&r.data?.type==='worktree-attachment'&&r.data.realpath===target.realpath&&r.data.gitDir===target.gitDir&&r.data.gitCommonDir===target.gitCommonDir);
   if(attachment)result.attachmentRef=attachment.messageRef;
  }
@@ -47,10 +47,13 @@ export async function readTargetPreparationEvidence({state,targetIntent,destinat
   let bytes,after;
   try{const before=await handle.stat();if(!before.isFile())throw Error('Destination must be a regular file');bytes=await handle.readFile() as Buffer;after=await handle.stat();const named=await namedFileIdentity(filename);if(!sameFileIdentity(fileIdentity(handle,before),fileIdentity(handle,after))||before.size!==after.size||before.mtimeMs!==after.mtimeMs||before.mode!==after.mode||!sameFileIdentity(fileIdentity(handle,after),named))throw Error('Destination changed while reading');}finally{await handle.close();}
   await inspectPath(filename);if(!within(target.realpath!,await fs.realpath(filename)))throw Error('Destination path escapes workspace');
-  result.document={path:destination.path,hash:'sha256:'+createHash('sha256').update(bytes).digest('hex'),mode:0o100000|(after.mode&0o777),verification:{status:'verified',source:'local-bytes'}};
+  result.document={path:destination.path,hash:'sha256:'+createHash('sha256').update(bytes).digest('hex'),mode:observedFileMode(after.mode),verification:{status:'verified',source:'local-bytes'}};
  }
  return {source,destination:result};
 }
+
+/** Git mode of an observed regular file; Windows has no execute bit and Git records new files there as 100644. */
+export function observedFileMode(mode:number,platform:string=process.platform){return platform==='win32'?0o100644:0o100000|(mode&0o777);}
 
 export function validateTargetPreparationRecord(kind:JsonInput,data:JsonInput){
  if(!data||data.type!==kind||!['intent','checkpoint','transition','destination'].includes(kind))throw Error('Invalid target preparation type');
@@ -126,7 +129,7 @@ import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {inspectPath,within,observeCooperativeTarget} from './scope.mjs';
+import {inspectPath,within,observeCooperativeTarget,hostPath} from './scope.mjs';
 import {readCooperativeChanges} from './verification.mjs';
 import {spawnSync} from 'node:child_process';
 import {PLANNING_DEPTHS,canonicalPlanningDepth} from './operations.mjs';import {hasExactPlanningKinds,planningDocumentKinds} from './schema.mjs';

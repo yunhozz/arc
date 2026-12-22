@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {hostPath} from './fixtures/host-path.mjs';
+const gitForm=filename=>filename.replaceAll('\\','/');
 import * as api from '../../lib/runtime/cooperative.mjs';
 import * as bootstrap from '../../lib/runtime/bootstrap.mjs';
 import {validateCooperativeState} from '../../lib/runtime/cooperative-schema.mjs';
@@ -14,7 +16,7 @@ test('preservation snapshot uses relative paths, indexed modes and observed work
  const f=await fixture(t);await fs.writeFile(path.join(f.cwd,'spec.md'),'draft');
  const gitRunner=async({args})=>({status:0,stdout:Buffer.from(args.includes('--stage')?'100644 '+'a'.repeat(40)+' 0\tspec.md\0':'spec.md\0')});
  const result=await readCooperativeChanges({state:{target:f.target,tasks:[]},gitRunner});
- assert.deepEqual(result.transitionSnapshot,{index:[{path:'spec.md',mode:'100644',blob:'a'.repeat(40),stage:0}],files:[{path:'spec.md',mode:0o644,hash:'sha256:7743ce348d9284d677a185f33295b92266cc435a5b5f775029b300066d26693a'}]});
+ assert.deepEqual(result.transitionSnapshot,{index:[{path:'spec.md',mode:'100644',blob:'a'.repeat(40),stage:0}],files:[{path:'spec.md',mode:process.platform==='win32'?0o666:0o644,hash:'sha256:7743ce348d9284d677a185f33295b92266cc435a5b5f775029b300066d26693a'}]});
 });
 test('branch preservation is established by matching stored content snapshot, not target fingerprint',async t=>{
  const f=await fixture(t),snapshot={index:[],files:[]},changed={index:[],files:[{path:'other',deleted:true}]};
@@ -28,10 +30,10 @@ test('worktree registration and operator attachment are independently required',
  const f=await fixture(t),worktree=path.join(f.dir,'worktree');await fs.mkdir(worktree);
  const target={...f.target,realpath:worktree,gitDir:path.join(f.dir,'git-worktree'),branch:'feature'},snapshot={index:[],files:[]};
  const state={target:f.target,targetVersion:1,tasks:[],records:[{kind:'note',messageRef:'attachment',targetVersion:1,source:'operator-attested',data:{type:'worktree-attachment',realpath:worktree,gitDir:target.gitDir,gitCommonDir:target.gitCommonDir}}]};
- const opts={state,targetIntent:{sourceSnapshot:snapshot},destination:{realpath:worktree,attachmentRef:'attachment'},observe:async cwd=>cwd===f.cwd?f.target:target,readChanges:async()=>({final:'hash',transitionSnapshot:snapshot}),gitRunner:async()=>({status:0,stdout:Buffer.from(`worktree ${f.cwd}\0HEAD ${f.target.head}\0branch refs/heads/main\0\0worktree ${worktree}\0HEAD ${target.head}\0branch refs/heads/feature\0\0`)})};
+ const opts={state,targetIntent:{sourceSnapshot:snapshot},destination:{realpath:worktree,attachmentRef:'attachment'},observe:async cwd=>cwd===f.cwd?f.target:target,readChanges:async()=>({final:'hash',transitionSnapshot:snapshot}),gitRunner:async()=>({status:0,stdout:Buffer.from(`worktree ${gitForm(f.cwd)}\0HEAD ${f.target.head}\0branch refs/heads/main\0\0worktree ${gitForm(worktree)}\0HEAD ${target.head}\0branch refs/heads/feature\0\0`)})};
  let evidence=await preparation.readTargetPreparationEvidence(opts);
  assert.equal(evidence.destination.registered,true);assert.equal(evidence.destination.attachmentRef,'attachment');
- opts.gitRunner=async()=>({status:0,stdout:Buffer.from(`worktree ${f.cwd}\0HEAD ${f.target.head}\0branch refs/heads/main\0\0`)});
+ opts.gitRunner=async()=>({status:0,stdout:Buffer.from(`worktree ${gitForm(f.cwd)}\0HEAD ${f.target.head}\0branch refs/heads/main\0\0`)});
  evidence=await preparation.readTargetPreparationEvidence(opts);assert.equal(evidence.destination.registered,false);
  opts.state=structuredClone(state);opts.state.records=[];
  evidence=await preparation.readTargetPreparationEvidence(opts);assert.equal(evidence.destination.attachmentRef,undefined);
@@ -56,25 +58,25 @@ test('all preparation records reject missing required fields and unsafe paths',(
   assert.throws(()=>preparation.validateTargetPreparationRecord(kind,invalid));
  }
  for(const invalid of ['../spec.md','/spec.md','docs/../spec.md','docs//spec.md'])assert.throws(()=>preparation.validateTargetPreparationRecord('destination',{...records.destination,path:invalid}));
- const intent={type:'intent',id:'i',workflowId:'w',sourceTarget:{realpath:'/source',gitCommonDir:'/common',gitDir:'/common',head:'a'.repeat(40),branch:'main'},sourceTargetVersion:1,selectionRef:'selection',kind:'branch',candidate:'feature',base:'a'.repeat(40),firstStageId:'s',documents:[{kind:'spec',path:'spec.md'}]};
+ const intent={type:'intent',id:'i',workflowId:'w',sourceTarget:{realpath:hostPath('/source'),gitCommonDir:hostPath('/common'),gitDir:hostPath('/common'),head:'a'.repeat(40),branch:'main'},sourceTargetVersion:1,selectionRef:'selection',kind:'branch',candidate:'feature',base:'a'.repeat(40),firstStageId:'s',documents:[{kind:'spec',path:'spec.md'}]};
  assert.doesNotThrow(()=>preparation.validateTargetPreparationRecord('intent',intent));
  for(const invalid of [{...intent,sourceTarget:{}},{...intent,sourceTargetVersion:0},{...intent,documents:[{kind:'spec',path:'same'},{kind:'plan',path:'same'}]}])assert.throws(()=>preparation.validateTargetPreparationRecord('intent',invalid));
 });
 test('destination document requires observed bytes and current full review and approval',()=>{
- const hash='sha256:'+'a'.repeat(64),target={realpath:'/dest',gitCommonDir:'/common',gitDir:'/common',head:'b'.repeat(40),branch:'feature'};
+ const hash='sha256:'+'a'.repeat(64),target={realpath:hostPath('/dest'),gitCommonDir:hostPath('/common'),gitDir:hostPath('/common'),head:'b'.repeat(40),branch:'feature'};
  const request={type:'destination',intentId:'i',transitionRef:'transition',stageId:'s',resultRef:'result',selfReviewRef:'self',path:'spec.md',hash,mode:0o100644,reviewRef:'review',approvalRef:'approval',targetVersion:2};
  const state={target,targetVersion:2,targetIntents:[{id:'i',firstStageId:'s',documents:[{kind:'spec',path:'spec.md'}]}],targetCheckpoints:[{intentId:'i',messageRef:'checkpoint',stageId:'s',resultRef:'result',selfReviewRef:'self'}],targetTransitions:[{intentId:'i',checkpointRef:'checkpoint',messageRef:'transition',targetVersion:2,target}],plannerLedger:{stages:[{id:'s',targetIntentId:'i',criteria:[{id:'C1'}],result:{ref:'result',status:'succeeded',chatDraft:{intentId:'i',complete:true,selfReviewRef:'self'}}}]},records:[{kind:'planner-review',messageRef:'review',targetVersion:2,source:'operator-attested',data:{resultRef:'result',full:true,complete:true,hash,criteria:[{id:'C1',status:'resolved',judgmentRef:'judgment'}]}},{kind:'approval',messageRef:'approval',targetVersion:2,source:'operator-attested',data:{kind:'spec',contentHash:hash,path:'spec.md'}}]};
  const evidence={destination:{target,document:{path:'spec.md',hash,mode:0o100644,verification:{status:'verified',source:'local-bytes'}}}};
  state.scopeVersion=0;state.records.forEach(r=>r.scopeVersion=0);state.plannerLedger.stages[0].scopeVersion=0;
  const decision=evaluateTargetPreparation({state,request,evidence});assert.equal(decision.decision,'allow');assert.equal(decision.proposedTransition.destination.sourceLink,'operator-attested');assert.equal(decision.proposedTransition.destination.bytesEqual,undefined);
- const absoluteApproval=structuredClone(state);absoluteApproval.records[1].data.path='/dest/spec.md';assert.equal(evaluateTargetPreparation({state:absoluteApproval,request,evidence}).decision,'allow');
+ const absoluteApproval=structuredClone(state);absoluteApproval.records[1].data.path=hostPath('/dest/spec.md');assert.equal(evaluateTargetPreparation({state:absoluteApproval,request,evidence}).decision,'allow');
  const staleScope=structuredClone(state);staleScope.scopeVersion=1;assert.equal(evaluateTargetPreparation({state:staleScope,request,evidence}).decision,'hold');
  for(const mutate of [e=>e.destination.document.hash='sha256:'+'b'.repeat(64),e=>e.destination.document.mode=0o100755,e=>e.destination.document.verification.status='unverified']){const copy=structuredClone(evidence);mutate(copy);assert.equal(evaluateTargetPreparation({state,request,evidence:copy}).decision,'hold');}
  for(const mutate of [s=>s.records[0].data.full=false,s=>s.records[1].targetVersion=1,s=>s.plannerLedger.stages[0].result.chatDraft.complete=false]){const copy=structuredClone(state);mutate(copy);assert.equal(evaluateTargetPreparation({state:copy,request,evidence}).decision,'hold');}
 });
 
 test('applying a branch transition clones state once and replay has no authority',()=>{
- const source={realpath:'/source',gitCommonDir:'/common',gitDir:'/common',head:'a'.repeat(40),branch:'main'};
+ const source={realpath:hostPath('/source'),gitCommonDir:hostPath('/common'),gitDir:hostPath('/common'),head:'a'.repeat(40),branch:'main'};
  const target={...source,branch:'feature'};
  const state={target,targetVersion:2,targetTransitions:[{intentId:'i'}],plannerLedger:{stages:[{id:'s',ready:false,calls:[{requestId:'c'}]}]},approvals:[{ref:'a'}]};
  const before=structuredClone(state);
@@ -396,7 +398,7 @@ function bindScopeApproval(state){
  (state.records??=[]).push({kind:'approval',messageRef:'scope',scopeVersion:0,targetVersion:1,actor:{role:'orchestrator'},source:'operator-attested'});
 }
 test('checkpoint requires the complete current chat result and independently observed source',()=>{
- const target={realpath:'/source',gitCommonDir:'/common',gitDir:'/common',head:'a'.repeat(40),branch:'main'};
+ const target={realpath:hostPath('/source'),gitCommonDir:hostPath('/common'),gitDir:hostPath('/common'),head:'a'.repeat(40),branch:'main'};
  const intent={id:'intent-1',sourceTarget:target,sourceTargetVersion:1,kind:'branch',candidate:'feature',base:target.head,firstStageId:'stage'};
  const stage={id:'stage',targetIntentId:'intent-1',ready:false,pending:null,inputVersion:1,calls:[{requestId:'call',status:'succeeded'}],result:{ref:'result',requestId:'call',status:'succeeded',chatDraft:{intentId:'intent-1',draftRef:'draft',selfReviewRef:'self',complete:true}}};
  const state={workflowId:'workflow',revision:3,targetVersion:1,target,plannerLedger:{stages:[stage]},targetIntents:[intent],intents:[],unresolved:[]};
@@ -416,7 +418,7 @@ test('checkpoint requires the complete current chat result and independently obs
  ]){const copy=structuredClone(state);mutate(copy);assert.equal(evaluateTargetPreparation({state:copy,request,evidence}).decision,'hold');}
 });
 test('branch transition requires independently observed identity and preserves source history',()=>{
- const source={realpath:'/source',gitCommonDir:'/common',gitDir:'/common',head:'a'.repeat(40),branch:'main'};
+ const source={realpath:hostPath('/source'),gitCommonDir:hostPath('/common'),gitDir:hostPath('/common'),head:'a'.repeat(40),branch:'main'};
  const destination={...source,branch:'feature'};
  const intent={id:'i',sourceTarget:source,sourceTargetVersion:1,kind:'branch',candidate:'feature',base:source.head,firstStageId:'stage',sourceFingerprint:'sha256:'+'c'.repeat(64)};
  const stage={id:'stage',targetIntentId:'i',ready:false,calls:[{requestId:'call',status:'succeeded'}],result:{ref:'result',requestId:'call',status:'succeeded',chatDraft:{intentId:'i',draftRef:'draft',selfReviewRef:'self',complete:true}}};
@@ -432,11 +434,11 @@ test('branch transition requires independently observed identity and preserves s
  const changedIntent=structuredClone(state),changedEvidence=structuredClone(evidence);changedIntent.targetIntents[0].candidate='other';changedEvidence.source.target.branch='other';changedEvidence.destination.target.branch='other';assert.equal(evaluateTargetPreparation({state:changedIntent,request,evidence:changedEvidence}).decision,'hold');
  const next=preparation.applyTargetPreparationTransition({state,decision});
  assert.equal(next.targetVersion,2);assert.deepEqual(next.target,destination);assert.deepEqual(next.plannerLedger,state.plannerLedger);assert.equal(state.targetVersion,1);
- for(const change of [e=>e.destination.target.gitCommonDir='/other',e=>e.destination.target.branch='other',e=>e.destination.target.head='b'.repeat(40),e=>e.source.preserved=false]){const copy=structuredClone(evidence);change(copy);assert.equal(evaluateTargetPreparation({state,request,evidence:copy}).decision,'hold');}
+ for(const change of [e=>e.destination.target.gitCommonDir=hostPath('/other'),e=>e.destination.target.branch='other',e=>e.destination.target.head='b'.repeat(40),e=>e.source.preserved=false]){const copy=structuredClone(evidence);change(copy);assert.equal(evaluateTargetPreparation({state,request,evidence:copy}).decision,'hold');}
  const replay=structuredClone(state);replay.targetTransitions.push({intentId:'i'});assert.equal(evaluateTargetPreparation({state:replay,request,evidence}).decision,'hold');
 });
 test('current and managed worktree transitions require correct identity, registration and attachment',()=>{
- const source={realpath:'/source',gitCommonDir:'/common',gitDir:'/common',head:'a'.repeat(40),branch:'main'},destination={...source,realpath:'/worktree',gitDir:'/worktree-git',branch:'feature'};
+ const source={realpath:hostPath('/source'),gitCommonDir:hostPath('/common'),gitDir:hostPath('/common'),head:'a'.repeat(40),branch:'main'},destination={...source,realpath:hostPath('/worktree'),gitDir:hostPath('/worktree-git'),branch:'feature'};
  const state={revision:4,targetVersion:1,target:source,versions:{runtime:'v'},targetIntents:[{id:'i',sourceTarget:source,sourceTargetVersion:1,firstStageId:'stage',kind:'current',candidate:'main',base:source.head}],targetCheckpoints:[{intentId:'i',messageRef:'checkpoint',stageId:'stage',resultRef:'result',selfReviewRef:'self',candidate:'main',base:source.head}],plannerLedger:{stages:[{id:'stage',targetIntentId:'i',calls:[{requestId:'call',status:'succeeded'}],result:{ref:'result',requestId:'call',status:'succeeded',chatDraft:{intentId:'i',draftRef:'draft',selfReviewRef:'self',complete:true}}}]},targetTransitions:[],intents:[],assignments:[],unresolved:[],records:[{kind:'note',messageRef:'attachment',targetVersion:1,source:'operator-attested',data:{type:'worktree-attachment',realpath:destination.realpath,gitDir:destination.gitDir,gitCommonDir:destination.gitCommonDir}}]};
  bindScopeApproval(state);
  const request={type:'transition',intentId:'i',checkpointRef:'checkpoint',expectedRevision:4},evidence={versions:state.versions,source:{target:source,preserved:true},destination:{target:source}};
@@ -445,8 +447,8 @@ test('current and managed worktree transitions require correct identity, registr
  const stale={...request,expectedRevision:3};assert.equal(evaluateTargetPreparation({state,request:stale,evidence}).decision,'hold');
  state.targetIntents[0].kind='worktree';state.targetIntents[0].candidate='feature';state.targetCheckpoints[0].candidate='feature';evidence.destination={target:destination,registered:true,attachmentRef:'attachment'};
  assert.equal(evaluateTargetPreparation({state,request,evidence}).decision,'allow');
- const pendingTask=structuredClone(state);pendingTask.tasks=[{id:'pending',paths:['/source/file']}];assert.equal(evaluateTargetPreparation({state:pendingTask,request,evidence}).decision,'hold');
- for(const mutate of [e=>e.destination.registered=false,e=>delete e.destination.attachmentRef,e=>e.destination.target.gitCommonDir='/other',e=>e.destination.target.gitDir=source.gitDir,e=>e.destination.target.head='b'.repeat(40),e=>e.source.target.head='b'.repeat(40)]){const copy=structuredClone(evidence);mutate(copy);assert.equal(evaluateTargetPreparation({state,request,evidence:copy}).decision,'hold');}
+ const pendingTask=structuredClone(state);pendingTask.tasks=[{id:'pending',paths:[hostPath('/source/file')]}];assert.equal(evaluateTargetPreparation({state:pendingTask,request,evidence}).decision,'hold');
+ for(const mutate of [e=>e.destination.registered=false,e=>delete e.destination.attachmentRef,e=>e.destination.target.gitCommonDir=hostPath('/other'),e=>e.destination.target.gitDir=source.gitDir,e=>e.destination.target.head='b'.repeat(40),e=>e.source.target.head='b'.repeat(40)]){const copy=structuredClone(evidence);mutate(copy);assert.equal(evaluateTargetPreparation({state,request,evidence:copy}).decision,'hold');}
 });
 test('target intent is recorded before a Planner stage without saving or approving a document',async t=>{
  const {f,state:before}=await intentStart(t);
@@ -644,7 +646,7 @@ async function readinessAfterApproval(t,depth){
  state.records.push({kind:'approval',messageRef:'docs:approved',actor:{id:'operator',role:'orchestrator'},source:'operator-attested',revision:++state.revision,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1,documents}});
  await fs.writeFile(f.statePath,JSON.stringify(state));
  f.args.readGit=async()=>({target:state.target,docsCommit:{commit,documents,paths:documents.map(d=>d.gitPath)},documents:documents.map(d=>({...d,observedHash:d.contentHash,currentHash:d.contentHash}))});
- const task={id:'T1',paths:[path.join(f.cwd,'code.mjs'),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[{executable:'/bin/check',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
+ const task={id:'T1',paths:[path.join(f.cwd,'code.mjs'),...documents.map(d=>d.path)],criteria:['works'],requiredChecks:[{executable:hostPath('/bin/check'),args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
  const result=await f.send('acceptance-evidence',{kind:'task',task},'task:current');
  assert.equal(result.decision,'allow',result.reason);
  return JSON.parse(await fs.readFile(f.statePath,'utf8')).unresolved.find(marker=>marker.kind==='scope-changed');
@@ -666,7 +668,7 @@ async function readinessAfterProgressCommit(t,progressOnly){
  const documents=['design','plan'].map(kind=>({kind,path:path.join(f.cwd,kind+'.md'),gitPath:kind+'.md',contentHash:'sha256:'+'a'.repeat(64),approvalRef:'docs:approved',commit}));
  const approval={kind:'approval',messageRef:'docs:approved',actor:{id:'operator',role:'orchestrator'},source:'operator-attested',revision:++state.revision,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1,documents}};
  state.records.push(approval);
- const task={id:'T1',paths:[path.join(f.cwd,'code.mjs'),path.join(f.cwd,'plan.md')],criteria:['works'],requiredChecks:[{executable:'/bin/check',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
+ const task={id:'T1',paths:[path.join(f.cwd,'code.mjs'),path.join(f.cwd,'plan.md')],criteria:['works'],requiredChecks:[{executable:hostPath('/bin/check'),args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies:[],approvalRef:'docs:approved',approvalVersion:1,documentVersion:1,scopeVersion:state.scopeVersion,targetVersion:state.targetVersion};
  state.tasks.push({...task,status:'committed',messageRef:'task:previous'});
  state.commits.push({commit:C1,paths:['code.mjs','plan.md'],observationSource:'local-git',requestId:'commit1',acceptanceId:'accept1',taskId:'T1',source:'operator-attested'});
  state.intents.push({operation:'commit',requestId:'commit1',taskId:'T1',status:'succeeded',fingerprint:newHash,source:'operator-attested'});
@@ -749,4 +751,13 @@ test('prepared target intent still holds a document revision approval',async t=>
  },'approval:v2');
  assert.equal(decision.decision,'hold');
  assert.deepEqual(decision.ruleIds,['cooperative.target-preparation']);
+});
+
+test('observedFileMode keeps the POSIX bits and records 100644 for Windows files',()=>{
+ assert.equal(preparation.observedFileMode(0o100755,'linux'),0o100755);
+ assert.equal(preparation.observedFileMode(0o100644,'darwin'),0o100644);
+ assert.equal(preparation.observedFileMode(0o100600,'darwin'),0o100600);
+ for(const mode of [0o100666,0o100444,0o100777])assert.equal(preparation.observedFileMode(mode,'win32'),0o100644);
+ // A 100755 request never matches a Windows observation.
+ assert.notEqual(preparation.observedFileMode(0o100666,'win32'),0o100755);
 });

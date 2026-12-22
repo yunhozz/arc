@@ -87,9 +87,10 @@ test('Gemini result status determines terminal errors without legacy result fiel
 async function fixture(t, extraEnv = {}) {
   const base = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'arc-gemini-'));
   t.after(async () => {
-    const {fixturePidFile, reapFixtureProcesses} = await import('./role-fixtures.mjs');
+    const {fixturePidFile, fixturePidTimesFile, reapFixtureProcesses} = await import('./role-fixtures.mjs');
     await reapFixtureProcesses(base);
     await fs.rm(fixturePidFile(base), {force: true});
+    await fs.rm(fixturePidTimesFile(base), {force: true});
     spawnSync('chmod', ['-R', 'u+rwx', base]);
     await fs.rm(base, {recursive: true, force: true});
   });

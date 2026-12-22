@@ -210,7 +210,16 @@ const permissionsFor = (platform:string, role:string) => {
 };
 const requireText = (value:unknown, label:string):string => { if (typeof value !== 'string' || value === '') throw Error(`Missing ${label}`); return value; };
 
-function claudeSettingsFor(base:Dict, toolContext:ToolContext|null) {
+/** Claude permission rule for reading one path; win32 paths use the //c/dir form Claude matches after POSIX conversion. */
+export function claudeReadRule(name:string, kind:string, platform:string=process.platform) {
+  const suffix = kind === 'dir' ? '/**' : '';
+  if (platform !== 'win32') return `Read(/${name}${suffix})`;
+  const match = /^([A-Za-z]):[\\/](.*)$/.exec(name);
+  if (!match) throw Object.assign(Error('Claude Read rules need a drive-letter path on Windows'), {reasonCode: 'permission_scope_unverified'});
+  return `Read(//${match[1].toLowerCase()}/${match[2].replaceAll('\\', '/')}${suffix})`;
+}
+
+function claudeSettingsFor(base:Dict, toolContext:ToolContext|null, hostOs:string=process.platform) {
   if (toolContext === null) return {...base};
   const {grants, scratch, forbidden, secretEnvNames} = toolContext;
   const permissions = {...base.permissions};
@@ -218,7 +227,7 @@ function claudeSettingsFor(base:Dict, toolContext:ToolContext|null) {
   if (grants.network === 'domains') {
     const reads = [...forbidden.readWhenExternal].sort((a, b) => a.path < b.path ? -1 : Number(a.path > b.path));
     // Claude 2.1.327, 2026-11-24, MI-7
-    const readRules = reads.map(({path: name, kind}) => `Read(/${name}${kind === 'dir' ? '/**' : ''})`);
+    const readRules = reads.map(({path: name, kind}) => claudeReadRule(name, kind, hostOs));
     permissions.deny = [...permissions.deny, ...readRules];
     // Claude 2.1.327, 2026-11-24, MI-9
     filesystem.denyRead = reads.map(entry => entry.path);
@@ -239,7 +248,7 @@ function claudeSettingsFor(base:Dict, toolContext:ToolContext|null) {
   return {permissions, sandbox, env};
 }
 
-export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null}) {
+export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:string}) {
   const permissions = permissionsFor('claude', role);
   if (!Array.isArray(profile?.tools) || profile.tools.length === 0) throw Error('Claude profile tools are required');
   const args = ['-p', '--safe-mode', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
@@ -251,7 +260,7 @@ export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAU
   if (permissions.sandbox) {
     const settings = effectiveClaudeSandboxSettings(policy);
     if (settings === null) throw Error('Claude sandbox settings are not available for this role');
-    args.push('--settings', JSON.stringify(claudeSettingsFor(settings, toolContext)));
+    args.push('--settings', JSON.stringify(claudeSettingsFor(settings, toolContext, hostOs)));
   }
   args.push('--strict-mcp-config');
   if (sessionId !== null) args.push('--resume', requireText(sessionId, 'sessionId'));

@@ -4,6 +4,8 @@ import {spawnSync} from 'node:child_process';
 type ObservedTarget={realpath:string|null;gitCommonDir:string|null;gitDir:string|null;head:string|null;branch:string|null};
 export const absolute=(value:unknown):value is string=>typeof value==='string'&&path.isAbsolute(value)&&path.normalize(value)===value;
 export const within=(base:string,file:string)=>absolute(file)&&!path.relative(base,file).split(path.sep).includes('..')&&!path.isAbsolute(path.relative(base,file));
+/** Git prints Windows paths as C:/dir; convert to the native form and upper-case the drive letter. */
+export const hostPath=(value:string,platform:string=process.platform)=>platform==='win32'?path.win32.normalize(value).replace(/^[a-z]:/,drive=>drive.toUpperCase()):value;
 /** Inspect every component, including ancestors outside the ARC namespace. */
 export async function inspectPath(filename:string,{missing=false,directory=false}={}){
  if(!absolute(filename))throw Error('Unsafe absolute path');
@@ -24,11 +26,11 @@ export async function observeCooperativeTarget(cwd:string){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_OPTIONAL_LOCKS:'0',GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'});
  const query=(args:string[],detached=false)=>{const r=spawnSync('git',['--no-pager','-c','core.fsmonitor=false',...args],{cwd,env,encoding:'utf8',timeout:10000,maxBuffer:1024*1024});if(detached&&r.status===1&&!r.error)return null;if(r.status!==0||r.error||!r.stdout.endsWith('\n')||r.stdout.slice(0,-1).includes('\n'))throw Error('Git target observation failed');return r.stdout.slice(0,-1);};
- const target={realpath:query(['rev-parse','--show-toplevel']),gitCommonDir:query(['rev-parse','--path-format=absolute','--git-common-dir']),gitDir:query(['rev-parse','--absolute-git-dir']),head:query(['rev-parse','HEAD']),branch:query(['symbolic-ref','--quiet','--short','HEAD'],true)};
+ const target={realpath:hostPath(query(['rev-parse','--show-toplevel'])!),gitCommonDir:hostPath(query(['rev-parse','--path-format=absolute','--git-common-dir'])!),gitDir:hostPath(query(['rev-parse','--absolute-git-dir'])!),head:query(['rev-parse','HEAD']),branch:query(['symbolic-ref','--quiet','--short','HEAD'],true)};
  await validateObservedTarget(cwd,target);return target;
 }
 export async function validateObservedTarget(cwd:string,target:ObservedTarget){
- if(!absolute(cwd)||!target||target.realpath!==cwd||!absolute(target.gitCommonDir)||!absolute(target.gitDir)||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(target.head!)||!(target.branch===null||typeof target.branch==='string'&&target.branch))throw Error('Invalid observed target');
+ if(!absolute(cwd)||!target||target.realpath!==hostPath(cwd)||!absolute(target.gitCommonDir)||!absolute(target.gitDir)||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(target.head!)||!(target.branch===null||typeof target.branch==='string'&&target.branch))throw Error('Invalid observed target');
  await inspectPath(cwd,{directory:true});await inspectPath(target.gitCommonDir,{directory:true});
  return target;
 }

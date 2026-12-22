@@ -7,6 +7,7 @@ import path from 'node:path';
 import childProcess, {spawnSync} from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
 import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import zlib from 'node:zlib';
 import {DEFAULT_POLICY, CODEX_DELEGATION_CALL_NAMES} from '../../lib/runtime/role-dispatch-policy.mjs';
 import * as dispatchPolicy from '../../lib/runtime/role-dispatch-policy.mjs';
@@ -18,17 +19,17 @@ import {
   snapshotControlFiles, allowedPathsCoverControl
 } from '../../lib/runtime/role-observe.mjs';
 
-const FIXTURES = new URL('./fixtures/role-bridge/', import.meta.url).pathname;
+const FIXTURES = fileURLToPath(new URL('./fixtures/role-bridge/', import.meta.url));
 const fixtureLines = async name => (await fs.readFile(path.join(FIXTURES, name), 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
 const tempDir = async t => {
   const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'arc-observe-'));
-  t.after(async () => { spawnSync('chmod', ['-R', 'u+rwx', dir]); await fs.rm(dir, {recursive: true, force: true}); });
+  t.after(async () => { spawnSync('chmod', ['-R', 'u+rwx', dir]); await fs.rm(dir, {recursive: true, force: true, ...(process.platform === 'win32' ? {maxRetries: 10, retryDelay: 200} : {})}); });
   return dir;
 };
 const git = (cwd, ...args) => {
   const env = {...process.env, HOME: path.dirname(cwd), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
   const r = spawnSync('git', ['--no-optional-locks', ...args], {cwd, env, encoding: 'utf8'});
-  if (r.status !== 0) throw Error(r.stderr);
+  if (r.status !== 0) throw Error(r.stderr || `git ${args.join(' ')} exited ${r.status} in ${cwd}: ${r.error?.message ?? ''} ${r.stdout}`);
   return r.stdout;
 };
 const makeRepo = async t => {
@@ -44,7 +45,9 @@ const makeRepo = async t => {
 
 test('fixture git uses a temporary HOME and disables global and system config', async t => {
   const dir = await makeRepo(t);
-  const env = git(dir, '-c', 'alias.fixture-env=!printf "%s\\n" "$HOME" "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_NOSYSTEM"', 'fixture-env');
+  // Git's shell maps a Windows HOME to an MSYS path (/c/..., or /tmp for Temp); cygpath -w gives the real one.
+  const home = process.platform === 'win32' ? '$(cygpath -w "$HOME")' : '$HOME';
+  const env = git(dir, '-c', `alias.fixture-env=!printf "%s\\n" "${home}" "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_NOSYSTEM"`, 'fixture-env');
   assert.deepEqual(env.trimEnd().split('\n'), [path.dirname(dir), '/dev/null', '1']);
 });
 
@@ -508,7 +511,7 @@ test('snapshotWorktree tries -z before falling back to line-based porcelain', as
   });
 });
 
-test('snapshotWorktree returns null for an unknown NUL-delimited worktree attribute', async t => {
+test('snapshotWorktree returns null for an unknown NUL-delimited worktree attribute', {skip: process.platform === 'win32' && 'win32 cannot create a directory whose name contains a newline, so the worktree fixture cannot be built'}, async t => {
   const {main} = await makeLinkedRepo(t, 'linked\nunrecognized line');
   const raw = git(main, 'worktree', 'list', '--porcelain', '-z');
   await withWorktreeListOverride('unknown-attribute', () => raw.replace('branch refs/heads/main\0', 'branch refs/heads/main\0unknown\0'), async snapshot => {
@@ -516,7 +519,7 @@ test('snapshotWorktree returns null for an unknown NUL-delimited worktree attrib
   });
 });
 
-test('snapshotWorktree preserves a newline path with a colliding directory name', async t => {
+test('snapshotWorktree preserves a newline path with a colliding directory name', {skip: process.platform === 'win32' && 'win32 cannot create a directory whose name contains a newline, so the worktree fixture cannot be built'}, async t => {
   const {main, linked} = await makeLinkedRepo(t, 'linked\nlocked for Tester');
   await fs.mkdir(path.join(path.dirname(main), 'linked'));
   const snap = await snapshotWorktree(main);
@@ -535,7 +538,7 @@ test('snapshotWorktree keeps the original prunable path and tolerates another wo
   assertToleratedBranch(result, 'refs/heads/other-wt');
 });
 
-test('snapshotWorktree fallback rejects non-prunable paths that cannot resolve to a directory', async t => {
+test('snapshotWorktree fallback rejects non-prunable paths that cannot resolve to a directory', {skip: process.platform === 'win32' && 'win32 cannot create a directory whose name contains a newline, so the worktree fixture cannot be built'}, async t => {
   const {main, linked} = await makeLinkedRepo(t, 'linked\nlocked for Tester');
   const truncated = path.join(path.dirname(linked), 'linked');
   await withWorktreeListOverride('legacy-invalid-path', args => {
@@ -1273,7 +1276,7 @@ test('snapshotControlFiles rejects relative paths, a missing gitCommonDir and an
     await assert.rejects(snapshotControlFiles({...target, [key]: 'relative'}));
   }
   await assert.rejects(snapshotControlFiles({...target, gitCommonDir: path.join(dir, 'missing')}));
-  await t.test('unreadable hooks directory', {skip: process.getuid?.() === 0}, async () => {
+  await t.test('unreadable hooks directory', {skip: process.platform === 'win32' ? 'POSIX-only: directory mode 0o000 makes the hooks directory unreadable' : process.getuid?.() === 0}, async () => {
     const hooks = path.join(target.gitCommonDir, 'hooks'), {mode} = await fs.stat(hooks);
     await fs.chmod(hooks, 0o000);
     try {
@@ -1284,7 +1287,7 @@ test('snapshotControlFiles rejects relative paths, a missing gitCommonDir and an
   });
 });
 
-test('snapshotControlFiles records an unreadable hooks subdirectory as a control change', {skip: process.getuid?.() === 0}, async t => {
+test('snapshotControlFiles records an unreadable hooks subdirectory as a control change', {skip: process.platform === 'win32' ? 'POSIX-only: directory mode 0o000 makes the subdirectory unreadable' : process.getuid?.() === 0}, async t => {
   const dir = await makeRepo(t), target = controlTarget(dir);
   const subdir = path.join(target.gitCommonDir, 'hooks/x'), label = 'git:hooks/x/';
   await t.test('unreadable subtree', async t => {
@@ -1507,7 +1510,7 @@ test('T5c-bigint-identity: win32 control directories snapshot the exact handle i
   t.mock.method(fsp, 'readdir', async name => key(name) === 'C:\\repo\\.git\\hooks' ? ['sub'] : []);
   const native = {
     openRoot(name) {
-      const fd = openSync('/dev/null', 'r');
+      const fd = openSync(os.devNull, 'r');
       handles.set(fd, key(name)); opened.push(fd);
       return fd;
     },
@@ -1519,4 +1522,12 @@ test('T5c-bigint-identity: win32 control directories snapshot the exact handle i
   assert.equal(entries.get('git:hooks/sub/'), `directory:1:${big}`);
   assert.equal(String(big), '1152921504606846977');
   for (const fd of opened) assert.throws(() => closeSync(fd), {code: 'EBADF'});
+});
+
+test('resolveWorktree returns the worktree root in the native path form from a subdirectory', async t => {
+  const dir = await makeRepo(t);
+  const target = await roleObserve.resolveWorktree(path.join(dir, 'src'));
+  assert.equal(target.realpath, await fs.realpath(dir));
+  assert.equal(path.normalize(target.realpath), target.realpath);
+  assert.equal(path.isAbsolute(target.gitCommonDir), true);
 });

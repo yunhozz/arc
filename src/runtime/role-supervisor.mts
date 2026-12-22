@@ -653,7 +653,8 @@ export async function startSupervisor({codexHome, dispatchId, cwd, userHome, env
   const jobName = launch.args[1];
   const record:JobRecord = {version: 1, dispatchId, segment, kind: 'supervisor', jobName, launcherPid: null, launcherStartTime: null};
   writeJobRecord(artifactDir, record);
-  const child = spawnProcess(launch.file, launch.args, {detached: false, windowsHide: true, stdio: 'ignore', env, cwd});
+  // detached: the supervisor must outlive the command that started it; libuv would tie a non-detached child to this process's Job.
+  const child = spawnProcess(launch.file, launch.args, {detached: true, windowsHide: true, stdio: 'ignore', env, cwd});
   await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
   child.unref();
   const startTime = processStartTime(child.pid!, io);
@@ -1052,6 +1053,7 @@ export async function runSupervisor(options:SupervisorOptions) {
       if (checkWindowsCommandLine(spawnFile, spawnArgs, hostOs)) return await failWithProfileCleanup('command_line_too_long');
       try { writeJobRecord(artifactDir, {version: 1, dispatchId, segment: lease.segment ?? 0, kind: 'child', jobName, launcherPid: null, launcherStartTime: null}); }
       catch { return await failWithProfileCleanup('execution_failed'); }
+      // Not detached: this launcher and its Job must end with the supervisor (AJ-7), and it needs the stdio pipes.
       Object.assign(spawnOptions, {detached: false, windowsHide: true});
     }
     child = (options.spawn ?? spawn)(spawnFile, spawnArgs, spawnOptions) as SupervisorChild;

@@ -229,7 +229,8 @@
         "runtimeNativeLocation",
         "runtimeNativeRoot",
         "setPrivate",
-        "supportedTuple"
+        "supportedTuple",
+        "syncDirectory"
       ],
       "standalone": "ok"
     },
@@ -338,6 +339,7 @@
         "buildCodexArgs",
         "buildGeminiArgs",
         "buildGrokArgs",
+        "claudeReadRule",
         "codexConfigHasArcMcpServer",
         "codexFilesystemEntries",
         "parseCompositeProfile",
@@ -553,6 +555,7 @@
     "scope.mjs": {
       "exports": [
         "absolute",
+        "hostPath",
         "inspectPath",
         "observeCooperativeTarget",
         "validateObservedTarget",
@@ -576,6 +579,7 @@
       "exports": [
         "applyTargetPreparationTransition",
         "evaluateTargetPreparation",
+        "observedFileMode",
         "readTargetPreparationEvidence",
         "validateTargetPreparationRecord"
       ],

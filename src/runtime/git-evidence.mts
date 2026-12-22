@@ -1,7 +1,7 @@
 import {openNoFollow, fstatIdentity} from './host-native.mjs';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {inspectPath} from './scope.mjs';
+import {inspectPath,hostPath} from './scope.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -74,8 +74,8 @@ export async function readGitEvidence({target,documents=[],gitRunner=defaultRunn
  };
  const line=async (args:string[])=>{const output=text(await run(args));if(!output.endsWith('\n')||output.slice(0,-1).includes('\n'))throw Error('Invalid Git scalar output');return output.slice(0,-1);};
  const observeTarget=async()=>{
-  const realpath=await line(['rev-parse','--show-toplevel']);
-  const gitCommonDir=await line(['rev-parse','--path-format=absolute','--git-common-dir']);
+  const realpath=hostPath(await line(['rev-parse','--show-toplevel']));
+  const gitCommonDir=hostPath(await line(['rev-parse','--path-format=absolute','--git-common-dir']));
   const head=await line(['rev-parse','HEAD']);
   // Detached HEAD is deliberately represented as null, never silently rebound.
   let branch;

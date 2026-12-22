@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {test} from 'node:test';
 import {checkWindowsCommandLine, resolveCommand, resolveLocalCli, windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
 
@@ -114,4 +115,82 @@ test('POSIX resolution is unchanged and prefixArgs is empty', {skip: process.pla
   assert.deepEqual(cli.prefixArgs, []);
   assert.ok(Object.isFrozen(cli));
   assert.ok(Object.isFrozen(cli.prefixArgs));
+});
+
+// T7 (CI only): the C5 rules against real files, real shims and real processes on Windows.
+const realWindows = {skip: process.platform !== 'win32' && 'requires a real Windows file system and process creation'};
+
+test('win32 real npm .cmd shims and .exe files resolve and run without a shell', realWindows, async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-local-cli-win-')));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const shimTargetDirs = {
+    codex: ['node_modules', '@openai', 'codex', 'bin'],
+    gemini: ['node_modules', '@google', 'gemini-cli', 'bundle'],
+    claude: ['node_modules', '@anthropic-ai', 'claude-code', 'bin'],
+  };
+  // A script run sees argv = [node, script, ...args]; the .exe probe runs with -p and sees [node, ...args].
+  // -p prints the expression value after the write, so end with an empty string to keep stdout pure JSON.
+  const probe = "process.stdout.write(JSON.stringify(process.argv.slice(1))) && ''";
+  const scriptProbe = 'process.stdout.write(JSON.stringify(process.argv.slice(2)))';
+  for (const [name, parts] of Object.entries(shimTargetDirs)) {
+    fs.mkdirSync(path.join(dir, ...parts), {recursive: true});
+    fs.writeFileSync(path.join(dir, `${name}.cmd`), fixtures[name]);
+  }
+  fs.writeFileSync(path.join(dir, ...shimTargetDirs.codex, 'codex.js'), scriptProbe);
+  fs.writeFileSync(path.join(dir, ...shimTargetDirs.gemini, 'gemini.js'), scriptProbe);
+  fs.copyFileSync(process.execPath, path.join(dir, ...shimTargetDirs.claude, 'claude.exe'));
+  fs.copyFileSync(path.join(dir, ...shimTargetDirs.claude, 'claude.exe'), path.join(dir, 'plain.exe'));
+  const env = {Path: dir, SystemRoot: process.env.SystemRoot};
+  const run = (resolved, args) => spawnSync(resolved.file, [...resolved.prefixArgs, ...args], {encoding: 'utf8', shell: false, windowsHide: true, timeout: 30000});
+
+  const codex = resolveCommand('codex', {env, cwd: dir});
+  assert.deepEqual(codex, {file: process.execPath, prefixArgs: [path.join(dir, ...shimTargetDirs.codex, 'codex.js')]}, JSON.stringify(codex));
+  const gemini = resolveCommand('gemini', {env, cwd: dir});
+  assert.deepEqual(gemini, {file: process.execPath, prefixArgs: [path.join(dir, ...shimTargetDirs.gemini, 'gemini.js')]}, JSON.stringify(gemini));
+  const claude = resolveCommand('claude', {env, cwd: dir});
+  assert.deepEqual(claude, {file: path.join(dir, ...shimTargetDirs.claude, 'claude.exe'), prefixArgs: []}, JSON.stringify(claude));
+  const plain = resolveCommand('plain', {env, cwd: dir});
+  assert.deepEqual(plain, {file: path.join(dir, 'plain.exe'), prefixArgs: []}, JSON.stringify(plain));
+
+  for (const [name, resolved] of [['codex', codex], ['gemini', gemini]]) {
+    const result = run(resolved, ['--flag', 'two words', 'quote"d']);
+    assert.equal(result.status, 0, `${name}: status=${result.status} error=${result.error?.message} stderr=${result.stderr}`);
+    assert.deepEqual(JSON.parse(result.stdout), ['--flag', 'two words', 'quote"d'], name);
+  }
+  for (const [name, resolved] of [['claude', claude], ['plain', plain]]) {
+    const result = run(resolved, ['-p', probe, '--', 'x y']);
+    assert.equal(result.status, 0, `${name}: status=${result.status} error=${result.error?.message} stderr=${result.stderr}`);
+    assert.deepEqual(JSON.parse(result.stdout), ['x y'], name);
+  }
+  const missing = resolveCommand('absent', {env, cwd: dir});
+  assert.deepEqual(missing, {reason: 'cli_not_found'});
+});
+
+test('win32 a real shim that points outside its directory or at a missing file is refused', realWindows, t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-local-cli-win-')));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  fs.writeFileSync(path.join(dir, 'escape.cmd'), '"%dp0%\\..\\other.exe" %*\r\n');
+  fs.writeFileSync(path.join(dir, 'missing.cmd'), '"%dp0%\\absent.js" %*\r\n');
+  fs.writeFileSync(path.join(dir, 'batch.cmd'), '"%dp0%\\inner.bat" %*\r\n');
+  fs.writeFileSync(path.join(dir, 'inner.bat'), '@echo off\r\n');
+  for (const name of ['escape', 'missing', 'batch']) {
+    assert.deepEqual(resolveCommand(name, {env: {Path: dir}, cwd: dir}), {reason: 'cli_unsupported_launcher'}, name);
+  }
+});
+
+test('win32 the fixture fake CLI resolves through resolveLocalCli and answers the Codex auth probe', realWindows, async t => {
+  const {installFakeCli, WINDOWS_BASE_ENV} = await import('./role-fixtures.mjs');
+  const {probeCodexAuthStatus, resolveLocalCli} = await import('../../lib/runtime/local-cli.mjs');
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-fake-cli-')));
+  t.after(() => fs.rmSync(base, {recursive: true, force: true, maxRetries: 10, retryDelay: 200}));
+  const binDir = path.join(base, 'bin');
+  const cli = await installFakeCli(t, binDir, 'codex', {version: 'codex-cli 0.167.0'});
+  const env = {Path: binDir, ...WINDOWS_BASE_ENV, [cli.envName]: cli.scenarioPath};
+  const context = resolveLocalCli('codex', {cwd: base, userHome: base, env});
+  assert.equal(context.reason, undefined, JSON.stringify(context));
+  assert.equal(context.executable, process.execPath);
+  assert.deepEqual(context.prefixArgs, [path.join(binDir, 'codex.js')]);
+  const version = spawnSync(context.executable, [...context.prefixArgs, '--version'], {encoding: 'utf8', env, shell: false, windowsHide: true, timeout: 30000});
+  assert.equal(version.stdout, 'codex-cli 0.167.0', `status=${version.status} stderr=${version.stderr}`);
+  assert.deepEqual(await probeCodexAuthStatus(context, {timeoutMs: 20000}), {platform: 'codex', authStatus: 'authenticated'});
 });

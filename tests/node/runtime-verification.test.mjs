@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import {hostPath} from './fixtures/host-path.mjs';
 const api=await import('../../lib/runtime/verification.mjs').catch(()=>({}));
 const hash='sha256:'+'a'.repeat(64), other='sha256:'+'b'.repeat(64);
 function fixture(scope='task',operation='check'){
- const state={mode:'plan',revision:1,targetVersion:1,scopeVersion:0,target:{realpath:'/workspace'},versions:{runtimeHash:hash},records:[],tasks:[{id:'T1',paths:['/workspace/a'],criteria:['works'],requiredChecks:[{executable:'/bin/check',args:[],cwd:'/workspace',env:{},outputs:[]}],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,status:'pending'}],assignments:[{taskId:'T1',agentId:'implementer1',status:'active',source:'operator-attested'}],checks:[],findings:[],intents:[],acceptances:[]};
+ const state={mode:'plan',revision:1,targetVersion:1,scopeVersion:0,target:{realpath:hostPath('/workspace')},versions:{runtimeHash:hash},records:[],tasks:[{id:'T1',paths:[hostPath('/workspace/a')],criteria:['works'],requiredChecks:[{executable:hostPath('/bin/check'),args:[],cwd:hostPath('/workspace'),env:{},outputs:[]}],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,status:'pending'}],assignments:[{taskId:'T1',agentId:'implementer1',status:'active',source:'operator-attested'}],checks:[],findings:[],intents:[],acceptances:[]};
  state.records.push({kind:'approval',messageRef:'approved',source:'operator-attested',scopeVersion:0,targetVersion:1,data:{approvalVersion:1,documentVersion:1}});
- const request={requestId:'verify',expectedRevision:1,actor:{id:'operator',role:'orchestrator'},taskId:scope==='task'?'T1':undefined,operation,arguments:{scope,actor:{id:operation==='review'?'reviewer1':'qa1',role:operation==='review'?'reviewer':'tester'},descriptor:operation==='review'?{kind:'source-review',paths:['/workspace/a']}:structuredClone(state.tasks[0].requiredChecks[0]),changeFingerprint:hash}};
+ const request={requestId:'verify',expectedRevision:1,actor:{id:'operator',role:'orchestrator'},taskId:scope==='task'?'T1':undefined,operation,arguments:{scope,actor:{id:operation==='review'?'reviewer1':'qa1',role:operation==='review'?'reviewer':'tester'},descriptor:operation==='review'?{kind:'source-review',paths:[hostPath('/workspace/a')]}:structuredClone(state.tasks[0].requiredChecks[0]),changeFingerprint:hash}};
  if(scope==='final')delete request.taskId;
  const evidence={changes:{tasks:{T1:hash},final:hash}};
  return {state,request,evidence};
@@ -13,7 +15,7 @@ function fixture(scope='task',operation='check'){
 function gate(f){assert.equal(typeof api.evaluateCooperativeVerification,'function','verification gate must exist');return api.evaluateCooperativeVerification(f);}
 function taskRecord(f,{approvalVersion,documentVersion}){
  Object.assign(f.state.records[0].data,{approvalVersion,documentVersion});
- const task={id:'T2',paths:['/workspace/a'],criteria:['works'],requiredChecks:[structuredClone(f.state.tasks[0].requiredChecks[0])],dependencies:[],approvalRef:'approved',approvalVersion,documentVersion,scopeVersion:0,targetVersion:1,status:'pending'};
+ const task={id:'T2',paths:[hostPath('/workspace/a')],criteria:['works'],requiredChecks:[structuredClone(f.state.tasks[0].requiredChecks[0])],dependencies:[],approvalRef:'approved',approvalVersion,documentVersion,scopeVersion:0,targetVersion:1,status:'pending'};
  f.request={requestId:'task',expectedRevision:1,actor:{id:'operator',role:'orchestrator'},operation:'verification-record',evidence:{kind:'acceptance-evidence',messageRef:'task:T2',data:{kind:'task',task}}};
  return f;
 }
@@ -246,7 +248,7 @@ test('initial final review requires current successful task checks even after ta
 test('stale task contracts cannot dispatch and Implementer result statements cannot cross tasks',async()=>{
  const {prepareCooperativeAssignment,recordCooperativeAssignmentResult}=await import('../../lib/runtime/assignment.mjs');
  const f=fixture();f.state.tasks[0].invalidated=true;
- const args={role:'implementer',paths:['/workspace/a'],operations:['edit'],documents:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'dispatch'};
+ const args={role:'implementer',paths:[hostPath('/workspace/a')],operations:['edit'],documents:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'dispatch'};
  const decision=prepareCooperativeAssignment({state:f.state,request:{requestId:'assign',expectedRevision:1,operation:'assign-agent',taskId:'T1',arguments:args},observations:{target:f.state.target,git:{target:f.state.target}}});assert.deepEqual(decision.ruleIds,['cooperative.task-stale']);
  f.state.assignments.push({taskId:'T0',agentId:'reused',status:'active'});
  const intent={operation:'assign-agent',taskId:'T1',requestId:'assign',status:'prepared',correlation:'dispatch',target:f.state.target};
@@ -320,12 +322,12 @@ test('unsupported finding correction role is held without changing its statement
 
 test('revision impact requires dependents, resolved commits and accepted document owners',()=>{
  const {state}=fixture();
- const plan={kind:'plan',gitPath:'docs/plan.md',path:'/workspace/docs/plan.md'};
+ const plan={kind:'plan',gitPath:'docs/plan.md',path:hostPath('/workspace/docs/plan.md')};
  state.commits=[];
  state.tasks.push(
-  {id:'T2',status:'pending',paths:['/workspace/b'],dependencies:[]},
-  {id:'T3',status:'pending',paths:['/workspace/c'],dependencies:['T2']},
-  {id:'T5',status:'accepted',paths:['/workspace/docs'],dependencies:[]},
+  {id:'T2',status:'pending',paths:[hostPath('/workspace/b')],dependencies:[]},
+  {id:'T3',status:'pending',paths:[hostPath('/workspace/c')],dependencies:['T2']},
+  {id:'T5',status:'accepted',paths:[hostPath('/workspace/docs')],dependencies:[]},
  );
  const data={affectedTaskIds:['T2'],documents:[plan],documentRevision:{documents:[{kind:'plan',gitPath:plan.gitPath}]}};
  const evaluate=()=>api.evaluateRevisionImpact({state,data});
@@ -485,7 +487,7 @@ function followUpFixture(scope='task',operation='check'){
  f.state.commits=[{taskId:'T1',requestId:'commit:T1',observationSource:'local-git',commit:'c'.repeat(40)}];
  f.state.intents.push({taskId:'T1',requestId:'commit:T1',operation:'commit',status:'succeeded'});
  f.state.findings.push({id:'F1',origin:'final-review',scope:'final',status:'open'});
- const task={...structuredClone(f.state.tasks[0]),id:'FU1',paths:['/workspace/b'],status:'pending',requiredChecks:[],followUp:{findingIds:['F1']}};
+ const task={...structuredClone(f.state.tasks[0]),id:'FU1',paths:[hostPath('/workspace/b')],status:'pending',requiredChecks:[],followUp:{findingIds:['F1']}};
  const registration={requestId:'task:FU1',expectedRevision:1,actor:f.request.actor,operation:'verification-record',evidence:{kind:'acceptance-evidence',messageRef:'task:FU1',data:{kind:'task',task}}};
  f.evidence.changes.tasks.FU1=hash;
  return {...f,task,registration};
@@ -642,18 +644,18 @@ test('verification preparation explains actor independence failures',async t=>{
  });
 });
 
-const planningDocuments=(dir='/workspace')=>['plan','spec'].map(kind=>({
- kind,path:dir+'/'+kind+'.md',gitPath:kind+'.md',commit:'a'.repeat(40),contentHash:hash,approvalRef:'approved',
+const planningDocuments=(dir=hostPath('/workspace'))=>['plan','spec'].map(kind=>({
+ kind,path:path.join(dir,kind+'.md'),gitPath:kind+'.md',commit:'a'.repeat(40),contentHash:hash,approvalRef:'approved',
 }));
 
 test('taskDocumentPaths and approvedDocumentPaths read approval documents',async()=>{
  const {taskDocumentPaths,approvedDocumentPaths}=await import('../../lib/runtime/assignment.mjs');
  const state={records:[
-  {kind:'approval',data:{documents:[{path:'/w/spec.md'},{path:'/w/plan.md'}]}},
-  {kind:'approval',data:{affectedTaskIds:['T9'],documents:[{path:'/w/plan2.md'},{path:'/w/plan.md'}]}},
+  {kind:'approval',data:{documents:[{path:hostPath('/w/spec.md')},{path:hostPath('/w/plan.md')}]}},
+  {kind:'approval',data:{affectedTaskIds:['T9'],documents:[{path:hostPath('/w/plan2.md')},{path:hostPath('/w/plan.md')}]}},
  ]};
- assert.deepEqual(taskDocumentPaths(state,'T1'),['/w/spec.md','/w/plan.md']);
- assert.deepEqual(approvedDocumentPaths(state),['/w/plan.md','/w/plan2.md','/w/spec.md']);
+ assert.deepEqual(taskDocumentPaths(state,'T1'),[hostPath('/w/spec.md'),hostPath('/w/plan.md')]);
+ assert.deepEqual(approvedDocumentPaths(state),[hostPath('/w/plan.md'),hostPath('/w/plan2.md'),hostPath('/w/spec.md')]);
  assert.deepEqual(taskDocumentPaths({records:[]},'T1'),[]);
  assert.deepEqual(approvedDocumentPaths({records:[]}),[]);
 });
@@ -668,7 +670,7 @@ test('task registration holds when task paths omit an approved planning document
  const f=taskRecord(fixture(),{approvalVersion:1,documentVersion:1});
  f.state.records[0].data.documents=planningDocuments().reverse();
  const task=f.request.evidence.data.task;
- task.paths.push('/workspace/plan.md');
+ task.paths.push(hostPath('/workspace/plan.md'));
  assertMissingDocuments(gate(f),'spec.md');
  task.paths.pop();
  assertMissingDocuments(gate(f),'plan.md, spec.md');
@@ -677,11 +679,11 @@ test('task registration holds when task paths omit an approved planning document
 test('task registration accepts all approved documents including directory bases',()=>{
  const f=taskRecord(fixture(),{approvalVersion:1,documentVersion:1});
  for(const [dir,paths] of [
-  ['/workspace',['/workspace/plan.md','/workspace/spec.md']],
-  ['/workspace/docs',['/workspace/docs']],
+  [hostPath('/workspace'),[hostPath('/workspace/plan.md'),hostPath('/workspace/spec.md')]],
+  [hostPath('/workspace/docs'),[hostPath('/workspace/docs')]],
  ]){
   f.state.records[0].data.documents=planningDocuments(dir);
-  f.request.evidence.data.task.paths=['/workspace/a',...paths];
+  f.request.evidence.data.task.paths=[hostPath('/workspace/a'),...paths];
   const d=gate(f);
   assert.equal(d.decision,'allow',d.reason);
  }
@@ -690,7 +692,7 @@ test('task registration accepts all approved documents including directory bases
 test('follow-up task registration enforces approved planning documents',()=>{
  const f=followUpFixture();
  f.state.records[0].data.documents=planningDocuments();
- f.task.paths.push('/workspace/plan.md');
+ f.task.paths.push(hostPath('/workspace/plan.md'));
  assertMissingDocuments(gate({...f,request:f.registration}),'spec.md');
 });
 
@@ -699,7 +701,7 @@ test('re-registration of an invalidated task enforces approved planning document
  const task=f.request.evidence.data.task;
  Object.assign(f.state.records[0],{revision:2,data:{...f.state.records[0].data,documents:planningDocuments()}});
  f.state.tasks.push({...task,approvalVersion:1,documentVersion:1,status:'held',invalidated:true,invalidatedAt:2});
- task.paths=['/workspace/a','/workspace/plan.md'];
+ task.paths=[hostPath('/workspace/a'),hostPath('/workspace/plan.md')];
  assertMissingDocuments(gate(f),'spec.md');
 });
 
@@ -710,11 +712,11 @@ async function documentSnapshotFixture(t,files,dir=''){
  const root=await createTempGitRepo(t,{files});
  const {state}=fixture();
  state.target.realpath=root;
- const documents=planningDocuments(root+dir).map(d=>({...d,gitPath:d.path.slice(root.length+1)}));
+ const documents=planningDocuments(path.join(root,dir)).map(d=>({...d,gitPath:path.relative(root,d.path).split(path.sep).join('/')}));
  state.records[0].data.documents=documents;
  return {state,root,documents,read:()=>api.readCooperativeChanges({state}),
   async edit(name,staged=false){
-   await writeFile(root+'/'+name,'edited');
+   await writeFile(path.join(root,name),'edited');
    if(staged)execFileSync('git',['add','--',name],{cwd:root,env:isolatedGitEnv()});
   },
  };
@@ -722,10 +724,10 @@ async function documentSnapshotFixture(t,files,dir=''){
 
 test('task snapshot excludes approved documents and keeps paths',async t=>{
  const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'});
- const paths=f.state.tasks[0].paths=[f.root+'/code.mjs',...f.documents.map(d=>d.path)];
+ const paths=f.state.tasks[0].paths=[path.join(f.root,'code.mjs'),...f.documents.map(d=>d.path)];
  const before=await f.read(),snapshot=before.taskSnapshots.T1;
  assert.deepEqual(snapshot.paths,paths);
- for(const key of ['index','rows'])assert.deepEqual(snapshot[key].map(row=>row.path),[f.root+'/code.mjs']);
+ for(const key of ['index','rows'])assert.deepEqual(snapshot[key].map(row=>row.path),[path.join(f.root,'code.mjs')]);
  await f.edit('plan.md',true);
  assert.equal((await f.read()).tasks.T1,before.tasks.T1);
  await f.edit('code.mjs');
@@ -735,14 +737,14 @@ test('task snapshot excludes approved documents and keeps paths',async t=>{
 test('task snapshot excludes approved documents under a directory base',async t=>{
  const f=await documentSnapshotFixture(t,{'docs/plan.md':'plan','docs/note.md':'note'},'/docs');
  f.state.records[0].data.documents=f.documents.slice(0,1);
- f.state.tasks[0].paths=[f.root+'/docs'];
+ f.state.tasks[0].paths=[path.join(f.root,'docs')];
  const {taskSnapshots:{T1}}=await f.read();
- for(const key of ['index','rows'])assert.deepEqual(T1[key].map(row=>row.path),[f.root+'/docs/note.md']);
+ for(const key of ['index','rows'])assert.deepEqual(T1[key].map(row=>row.path),[path.join(f.root,'docs','note.md')]);
 });
 
 test('final fingerprint excludes every approved document',async t=>{
  const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'});
- f.state.tasks[0].paths=[f.root+'/code.mjs'];
+ f.state.tasks[0].paths=[path.join(f.root,'code.mjs')];
  f.state.records.push({kind:'approval',data:{affectedTaskIds:['T9'],documents:[f.documents[1]]}});
  f.state.records[0].data.documents=[f.documents[0]];
  const before=await f.read();
@@ -757,7 +759,7 @@ test('final fingerprint excludes every approved document',async t=>{
 
 test('tasks without approved document paths keep the previous fingerprint',async t=>{
  const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'});
- f.state.tasks[0].paths=[f.root+'/code.mjs'];
+ f.state.tasks[0].paths=[path.join(f.root,'code.mjs')];
  const withDocuments=await f.read();
  delete f.state.records[0].data.documents;
  const withoutDocuments=await f.read();

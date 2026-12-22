@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {mkdirPrivate} from '../../lib/runtime/host-native.mjs';
 import {parseUiEvidenceBlock, uiEvidenceProblems} from '../../lib/runtime/ui-evidence.mjs';
 
 const implementation = () => import('../../lib/runtime/ui-skills.mjs').catch(error => {
@@ -21,7 +22,7 @@ const combinations = [['none'], ['web'], ['app'], ['terminal'], ['web', 'app'],
   ['web', 'terminal'], ['app', 'terminal'], ['web', 'app', 'terminal']];
 
 function fixture(t, revision = 'a'.repeat(40)) {
-  const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "arc o'home-"));
+  const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "arc o'home-"));
   t.after(() => fs.rmSync(home, {recursive: true, force: true}));
   const hostHome = path.join(home, '.codex');
   const references = path.join(hostHome, 'skills/arc/references');
@@ -103,7 +104,7 @@ for (const [name, damage] of Object.entries({
     fs.symlinkSync(target, f.executable);
   },
 })) {
-  test(`a ${name} browser program is missing`, async t => {
+  test(`a ${name} browser program is missing`, {skip: name === 'non-executable' && process.platform === 'win32' && 'POSIX-only: file mode bits decide executability, chmod has no effect on win32'}, async t => {
     const f = fixture(t);
     const {readAgentBrowserProgram} = await implementation();
     assert.deepEqual(await readAgentBrowserProgram(f.home), f.program);
@@ -131,7 +132,7 @@ test('brief heading, size and examples hold for all roles and surfaces', async t
   }
 });
 
-test('a home with spaces and quotes yields a runnable search command', async t => {
+test('a home with spaces and quotes yields a runnable search command', {skip: process.platform === 'win32' && "POSIX-only: the command is a POSIX sh line with single-quote escaping run through sh -c"}, async t => {
   const {references, program} = fixture(t);
   const {renderUiBrief} = await implementation();
   const options = {role: tester, surfaces: ['web'], references, program};
@@ -199,7 +200,7 @@ function standaloneCall(f, input, viaMcp, extra = {}, env = {}) {
   `;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', script,
     JSON.stringify({home: f.home, input, viaMcp, extra})], {encoding: 'utf8',
-    env: {...process.env, HOME: f.home, CODEX_HOME: f.hostHome, ARC_BRIDGE_CHILD: '', ...env}});
+    env: {...process.env, HOME: f.home, ...(process.platform === 'win32' ? {USERPROFILE: f.home} : {}), CODEX_HOME: f.hostHome, ARC_BRIDGE_CHILD: '', ...env}});
   assert.equal(child.status, 0, child.stderr);
   return JSON.parse(child.stdout);
 }
@@ -267,48 +268,59 @@ test('Standalone is unsupported through the CLI command entry point', async () =
   assert.equal(JSON.parse(text).reasonCode, 'cli_command_not_supported');
 });
 
+// The segment directory is the cleanup quarantine root, so it must be owned by the current user: private on win32.
+async function privateSegment(f) {
+  if (process.platform !== 'win32') return f.home;
+  const segment = path.join(f.home, 'segment');
+  await mkdirPrivate(segment);
+  return segment;
+}
+
 test('bridge material copies contain only verified files with private modes', async t => {
   const f = fixture(t);
+  const segment = await privateSegment(f);
   const {loadUiSkills, copyUiSkills, removeUiSkills} = await implementation();
   const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: tester, surfaces: ['web']});
   fs.writeFileSync(path.join(f.references, ux, 'unlisted.md'), 'unlisted');
-  const copy = await copyUiSkills({loaded, segmentDirectory: f.home});
-  assert.equal(copy.directory, path.join(f.home, 'ui-skills'));
-  assert.equal(fs.statSync(copy.directory).mode & 0o777, 0o700);
-  assert.equal(fs.statSync(path.join(copy.directory, browser, 'core')).mode & 0o777, 0o700);
-  assert.equal(fs.statSync(path.join(copy.directory, ux, 'guide.md')).mode & 0o777, 0o600);
+  const copy = await copyUiSkills({loaded, segmentDirectory: segment});
+  assert.equal(copy.directory, path.join(segment, 'ui-skills'));
+  if (process.platform !== 'win32') assert.equal(fs.statSync(copy.directory).mode & 0o777, 0o700);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(copy.directory, browser, 'core')).mode & 0o777, 0o700);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(copy.directory, ux, 'guide.md')).mode & 0o777, 0o600);
   assert.equal(fs.readFileSync(path.join(copy.directory, browser, 'core/guide.md'), 'utf8'), '# Core');
   assert.equal(fs.existsSync(path.join(copy.directory, ux, 'unlisted.md')), false);
   assert.equal(fs.existsSync(path.join(copy.directory, ux, 'provenance.json')), false);
-  await assert.rejects(copyUiSkills({loaded, segmentDirectory: f.home}), {code: 'EEXIST'});
+  await assert.rejects(copyUiSkills({loaded, segmentDirectory: segment}), {code: 'EEXIST'});
   assert.equal(await removeUiSkills(copy), true);
   assert.equal(fs.existsSync(copy.directory), false);
 });
 
 test('bridge material copy failure removes its partial directory', async t => {
   const f = fixture(t);
+  const segment = await privateSegment(f);
   const {loadUiSkills, copyUiSkills} = await implementation();
   const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: implementer, surfaces: ['terminal']});
   fs.writeFileSync(path.join(f.references, ux, 'scripts/search.py'), 'damaged after load');
-  await assert.rejects(copyUiSkills({loaded, segmentDirectory: f.home}));
-  assert.equal(fs.existsSync(path.join(f.home, 'ui-skills')), false);
+  await assert.rejects(copyUiSkills({loaded, segmentDirectory: segment}));
+  assert.equal(fs.existsSync(path.join(segment, 'ui-skills')), false);
 });
 
 test('bridge cleanup uses the original identity for current and leftover materials', async t => {
   const f = fixture(t);
+  const segment = await privateSegment(f);
   const {loadUiSkills, copyUiSkills, removeUiSkills, removeLeftoverUiSkills} = await implementation();
   const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: implementer, surfaces: ['terminal']});
-  assert.equal(await removeLeftoverUiSkills(f.home), true);
-  const copy = await copyUiSkills({loaded, segmentDirectory: f.home});
+  assert.equal(await removeLeftoverUiSkills(segment), true);
+  const copy = await copyUiSkills({loaded, segmentDirectory: segment});
   fs.renameSync(copy.directory, copy.directory + '-old');
   fs.mkdirSync(copy.directory);
   fs.writeFileSync(path.join(copy.directory, 'keep'), 'replacement');
   assert.equal(await removeUiSkills(copy), false);
-  assert.equal(await removeLeftoverUiSkills(f.home), false);
+  assert.equal(await removeLeftoverUiSkills(segment), false);
   assert.equal(fs.readFileSync(path.join(copy.directory, 'keep'), 'utf8'), 'replacement');
   fs.renameSync(copy.directory, copy.directory + '-replacement');
   fs.renameSync(copy.directory + '-old', copy.directory);
-  assert.equal(await removeLeftoverUiSkills(f.home), true);
+  assert.equal(await removeLeftoverUiSkills(segment), true);
   assert.equal(fs.existsSync(copy.directory), false);
 });
 
@@ -386,27 +398,60 @@ function virtualSegment(t, state = {identityFile: null}) {
   t.mock.method(fsp, 'rm', async name => { ids.delete(key(name)); });
   t.mock.method(fsp, 'rmdir', async name => { ids.delete(key(name)); });
   const mkdirs = [];
+  const created = new Map();
+  const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-virtual-segment-'));
+  t.after(() => fs.rmSync(scratchDir, {recursive: true, force: true}));
   const native = {
     openRoot(name) {
       if (!ids.has(key(name))) throw missing();
-      const fd = fs.openSync('/dev/null', 'r');
+      const fd = fs.openSync(os.devNull, 'r');
       handles.set(fd, key(name)); opened.push(fd);
       return fd;
     },
     fstat: fd => ({dev: 1n, ino: ids.get(handles.get(fd)), mode: 0n}),
     ownerIsCurrentUser: () => true,
+    // New private files land in a real temp file so the written bytes can be read back.
+    openNoFollowFd(name) {
+      const file = path.join(scratchDir, String(created.size));
+      created.set(key(name), file);
+      return fs.openSync(file, 'w+');
+    },
     mkdir(fd, name, mode) { mkdirs.push({name, mode}); ids.set(handles.get(fd) + '\\' + name, 2n ** 60n + 2n); },
   };
-  return {state, segment, ids, native, options: {platform: 'win32', native}, opened, written, unlinked, mkdirs};
+  return {state, segment, ids, native, options: {platform: 'win32', native}, opened, written, unlinked, mkdirs,
+    read: name => created.has(name) ? fs.readFileSync(created.get(name), 'utf8') : written.get(name)};
 }
 
-test('T5c-ui-identity-file: win32 leftover cleanup reads decimal strings as BigInt', async t => {
+test('T5c-ui-identity-file: win32 leftover cleanup reads decimal strings as BigInt', {skip: process.platform === 'win32' && 'the virtual segment mocks fs.promises.open, but on a real win32 host the identity file is read through the native openNoFollow'}, async t => {
   const {removeLeftoverUiSkills} = await implementation();
   const w = virtualSegment(t, {identityFile: JSON.stringify({dev: '1', ino: String(2n ** 60n + 1n)})});
   assert.equal(await removeLeftoverUiSkills(w.segment, w.options), true);
   assert.equal(w.ids.has(w.segment + '\\ui-skills'), false);
   assert.deepEqual(w.unlinked, [w.segment + '\\ui-skills.identity.json']);
   for (const fd of w.opened) assert.throws(() => fs.closeSync(fd), {code: 'EBADF'});
+});
+
+test('T5c-ui-identity-file: real win32 files with a decimal identity file are cleaned up as BigInt', {skip: process.platform !== 'win32' && 'real Windows folders and identities only'}, async t => {
+  const {removeLeftoverUiSkills} = await implementation();
+  const {mkdirPrivate, directoryIdentity} = await import('../../lib/runtime/host-native.mjs');
+  // realpath: the product compares the segment with its realpath, so an 8.3 Temp (RUNNER~1) would never match.
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-ui-')));
+  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  const segment = path.join(base, 'segment');
+  await mkdirPrivate(segment);
+  const directory = path.join(segment, 'ui-skills');
+  await mkdirPrivate(directory);
+  const {dev, ino} = directoryIdentity(directory);
+  const identityFile = path.join(segment, 'ui-skills.identity.json');
+  fs.writeFileSync(identityFile, JSON.stringify({dev: String(dev), ino: String(ino)}), {mode: 0o600});
+  assert.equal(await removeLeftoverUiSkills(segment), true, `segment=${segment} realpath=${fs.realpathSync(segment)} dir=${fs.existsSync(directory)} identity=${JSON.stringify({dev: String(dev), ino: String(ino)})}`);
+  assert.equal(fs.existsSync(directory), false);
+  assert.equal(fs.existsSync(identityFile), false);
+  // A wrong identity must keep the folder.
+  await mkdirPrivate(directory);
+  fs.writeFileSync(identityFile, JSON.stringify({dev: String(dev), ino: String(ino + 1n)}), {mode: 0o600});
+  assert.equal(await removeLeftoverUiSkills(segment), false);
+  assert.equal(fs.existsSync(directory), true);
 });
 
 test('T5c-ui-identity-file: win32 leftover cleanup rejects non-decimal or numeric identity files', async t => {
@@ -429,7 +474,7 @@ test('T5c-ui-identity-file: win32 copy writes decimal strings and cleanup uses t
   w.ids.delete(w.segment + '\\ui-skills');
   const copy = await copyUiSkills({loaded: {references: '', materials: [], program: null}, segmentDirectory: w.segment}, w.options);
   assert.equal(typeof copy.identity.ino, 'bigint');
-  const file = JSON.parse(w.written.get(w.segment + '\\ui-skills.identity.json'));
+  const file = JSON.parse(w.read(w.segment + '\\ui-skills.identity.json'));
   assert.deepEqual(file, {dev: '1', ino: String(copy.identity.ino)});
   assert.match(file.ino, /^\d+$/);
 });
@@ -443,7 +488,7 @@ test('T5c-ui-private-directory: win32 copy creates ui-skills with mkdirPrivate',
   for (const fd of w.opened) assert.throws(() => fs.closeSync(fd), {code: 'EBADF'});
 });
 
-test('T5c-posix-unchanged: POSIX identity file keeps JSON numbers and rejects strings', async t => {
+test('T5c-posix-unchanged: POSIX identity file keeps JSON numbers and rejects strings', {skip: process.platform === 'win32' && "POSIX-only: numeric identity JSON comes from fs.lstat numbers; a real win32 host writes BigInt decimal strings (covered by the T5c-ui-identity-file tests)"}, async t => {
   const f = fixture(t);
   const {loadUiSkills, copyUiSkills, removeLeftoverUiSkills} = await implementation();
   const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: implementer, surfaces: ['terminal']});
@@ -457,7 +502,7 @@ test('T5c-posix-unchanged: POSIX identity file keeps JSON numbers and rejects st
   assert.equal(await removeLeftoverUiSkills(f.home), true);
 });
 
-test('T5c-posix-unchanged: POSIX removal also deletes the identity file when ino exceeds 2^53', async t => {
+test('T5c-posix-unchanged: POSIX removal also deletes the identity file when ino exceeds 2^53', {skip: process.platform === 'win32' && "POSIX-only: injects an inode above 2^53 through a numeric lstat; a real win32 host reads the identity through the native BigInt path"}, async t => {
   const f = fixture(t);
   const {loadUiSkills, copyUiSkills, removeUiSkills} = await implementation();
   const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: implementer, surfaces: ['terminal']});

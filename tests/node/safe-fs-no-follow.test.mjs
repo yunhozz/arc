@@ -36,6 +36,39 @@ test('runtime: win32 directory open delegates to openRoot and transfers fd owner
   }
 });
 
+test('runtime: win32 syncDirectory flushes through native sync and closes the fd', t => {
+  const { filename } = fixture(t);
+  fs.writeFileSync(filename, '');
+  const calls = [];
+  let opened;
+  const native = {
+    openRoot(name) { calls.push(['open', name]); return opened = fs.openSync(filename, 'r'); },
+    sync(fd) { calls.push(['sync', fd === opened]); return 0; },
+  };
+  return runtime.syncDirectory('C:\\parent\\child', { platform: 'win32', native }).then(() => {
+    assert.deepEqual(calls, [['open', 'C:\\parent\\child'], ['sync', true]]);
+    assert.throws(() => fs.fstatSync(opened), { code: 'EBADF' });
+  });
+});
+
+test('runtime: win32 syncDirectory reports a native sync error and still closes the fd', async t => {
+  const { filename } = fixture(t);
+  fs.writeFileSync(filename, '');
+  let opened;
+  const native = {
+    openRoot() { return opened = fs.openSync(filename, 'r'); },
+    sync() { throw Object.assign(new Error('flush failed'), { code: 'EIO' }); },
+  };
+  await assert.rejects(runtime.syncDirectory('C:\\parent', { platform: 'win32', native }), { code: 'EIO' });
+  assert.throws(() => fs.fstatSync(opened), { code: 'EBADF' });
+});
+
+test('runtime: POSIX syncDirectory flushes a real directory', {skip: windows}, async t => {
+  const { root } = fixture(t);
+  await runtime.syncDirectory(root);
+  await assert.rejects(runtime.syncDirectory(path.join(root, 'missing')), { code: 'ENOENT' });
+});
+
 test('runtime: POSIX directory open rejects a symlink and a regular file', {skip: windows}, t => {
   const { root, filename } = fixture(t);
   const link = path.join(root, 'link');
@@ -219,7 +252,7 @@ test('O_NOFOLLOW is used only inside the C2 modules', () => {
   assert.deepEqual({outsideC2: outsideC2.sort(), weakened: weakened.sort()}, {outsideC2: [], weakened: []});
 });
 
-test('runtime readFile call sites open without following links', {skip: windows}, async t => {
+test('runtime readFile call sites open without following links', async t => {
   const {createRoutingFixture} = await import('./role-fixtures.mjs');
   const {prepareCooperativeAssignmentFixture} = await import('./fixtures/cooperative-assignment.mjs');
   const {prepareRoleDispatch} = await import('../../lib/runtime/role-routing.mjs');
@@ -245,9 +278,26 @@ test('runtime readFile call sites open without following links', {skip: windows}
   await prepareCooperativeAssignmentFixture({cwd: fixture.cwd, workflowId: context.workflowId, assignment, commit: git('rev-parse', 'HEAD')});
   const state = path.join(fixture.cwd, '.git', 'arc', 'workflows', context.workflowId, 'state.json');
   const target = state + '.fixture';
-  fs.renameSync(state, target);
-  fs.symlinkSync(target, state);
   const dispatch = () => prepareRoleDispatch({context, assignment, expectedRevision: fixture.revision});
+  if (windows) {
+    // A junction needs no privilege: a linked parent directory must be refused like a linked leaf.
+    const directory = path.dirname(state), moved = directory + '.moved';
+    fs.renameSync(directory, moved);
+    fs.symlinkSync(moved, directory, 'junction');
+    const refusedJunction = await dispatch();
+    assert.equal(refusedJunction.decision, 'hold', JSON.stringify(refusedJunction.reasons));
+    assert.deepEqual(refusedJunction.reasons.map(reason => reason.code), ['cooperative_assignment_missing'], `junction parent ${directory}`);
+    fs.rmdirSync(directory);
+    fs.renameSync(moved, directory);
+  }
+  fs.renameSync(state, target);
+  try {
+    fs.symlinkSync(target, state, 'file');
+  } catch (error) {
+    fs.renameSync(target, state);
+    if (windows && (error.code === 'EPERM' || error.code === 'EACCES')) return t.skip(`a file symlink needs the symlink privilege on Windows: ${error.code}`);
+    throw error;
+  }
   const refused = await dispatch();
   assert.equal(refused.decision, 'hold');
   assert.deepEqual(refused.reasons.map(reason => reason.code), ['cooperative_assignment_missing']);

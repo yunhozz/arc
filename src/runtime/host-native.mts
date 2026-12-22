@@ -24,6 +24,7 @@ type DirectoryNative = {
   openRoot(directory: string): number;
   mkdir(parentFd: number, name: string, mode: number): void;
 };
+type SyncNative = DirectoryNative & { sync(fd: number): number };
 type DirectoryOptions = { native?: Pick<DirectoryNative, 'openRoot'>; platform?: string };
 type C3Native = {
   currentUserSid(): string;
@@ -126,6 +127,20 @@ export function openDirectoryNoFollowSync(directory: string, options?: Directory
   splitHostPath(directory, platform);
   const native = options?.native ?? loadRuntimeNative() as DirectoryNative;
   return native.openRoot(directory);
+}
+
+/** Flush a directory entry change; Windows cannot fsync a read-only fd, so use the native handle flush. */
+export async function syncDirectory(directory: string,
+  options?: { native?: Pick<SyncNative, 'openRoot' | 'sync'>; platform?: string }): Promise<void> {
+  const platform = options?.platform ?? process.platform;
+  if (platform !== 'win32') {
+    const handle = await fs.promises.open(directory, 'r');
+    try { await handle.sync(); } finally { await handle.close(); }
+    return;
+  }
+  const native = options?.native ?? loadRuntimeNative() as SyncNative;
+  const fd = openDirectoryNoFollowSync(directory, { native, platform });
+  try { native.sync(fd); } finally { fs.closeSync(fd); }
 }
 
 export async function mkdirPrivate(directory: string, { recursive = false } = {},

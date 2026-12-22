@@ -7,8 +7,9 @@ import {PassThrough} from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {createRoutingFixture, reapFixtureProcesses} from './role-fixtures.mjs';
+import {createRoutingFixture, installScriptCli, reapFixtureProcesses} from './role-fixtures.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
@@ -20,6 +21,7 @@ import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-a
 import * as geminiProfile from '../../lib/platforms/formats/gemini-markdown.mjs';
 import * as grokProfile from '../../lib/platforms/formats/grok-markdown.mjs';
 
+const POSIX_GROUPS = {skip: process.platform === 'win32' && 'POSIX process groups, ps and descendants.json: win32 binds every descendant with the Job (AJ-5), covered by the T5b tests'};
 const REAL_PS_SKIP = 'real ps unavailable (sandbox/PATH): identity tests use tests/fixtures/bin/ps stub';
 const START = 'Sat Nov 21 12:00:00 2026';
 const REUSED = 'Sat Nov 21 12:00:01 2026';
@@ -211,7 +213,7 @@ test('F2 group signals require every current member to be an eligible tracked id
   assert.deepEqual(signals, [[leader.pid, 'SIGTERM'], [member.pid, 'SIGTERM'], [leader.pid, 'SIGKILL']]);
 });
 
-test('F1 recorded escapes require the same dispatch, segment and child identity', async t => {
+test('F1 recorded escapes require the same dispatch, segment and child identity', POSIX_GROUPS, async t => {
   const artifact = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-descendants-record-'));
   t.after(() => fs.rm(artifact, {recursive: true, force: true}));
   const file = path.join(artifact, 'descendants.json');
@@ -288,9 +290,7 @@ async function setup(t, platform) {
 
 async function installReplay(f, platform, role) {
   const home = path.join(f.userHome, `.${platform}`);
-  const executable = path.join(f.binDir, platform);
-  await fs.copyFile(new URL(`./fixtures/${platform}/fake-${platform}.mjs`, import.meta.url), executable);
-  await fs.chmod(executable, 0o755);
+  await installScriptCli(f.binDir, platform, await fs.readFile(new URL(`./fixtures/${platform}/fake-${platform}.mjs`, import.meta.url), 'utf8'), {extension: '.mjs'});
   await fs.mkdir(path.join(home, 'agents'), {recursive: true});
   await fs.cp(path.join(f.claudeHome, 'skills'), path.join(home, 'skills'), {recursive: true});
   const model = `${platform}-test`, effort = 'default';
@@ -314,7 +314,7 @@ async function installReplay(f, platform, role) {
   await fs.writeFile(markerFile(home), JSON.stringify({...claudeMarker, platform, targetHome: home, configHash, profiles: {[role]: {path: relative, hash: digest(content)}}}));
   Object.assign(f.env, {
     PATH: [f.binDir, path.dirname(process.execPath), ORIGINAL_PATH].join(path.delimiter),
-    ARC_FAKE_GEMINI_FIXTURE: new URL('./fixtures/gemini/stream-ok.jsonl', import.meta.url).pathname,
+    ARC_FAKE_GEMINI_FIXTURE: fileURLToPath(new URL('./fixtures/gemini/stream-ok.jsonl', import.meta.url)),
     [`ARC_FAKE_${platform.toUpperCase()}_RECORD`]: path.join(f.base, 'child.json'),
   });
 }
@@ -368,7 +368,7 @@ function manualTimeout(t, milliseconds) {
   };
 }
 
-test('F3 finished group handling blocks pending KILL and late supervisor TERM', async t => {
+test('F3 finished group handling blocks pending KILL and late supervisor TERM', POSIX_GROUPS, async t => {
   const graceMs = 41237;
   const timer = manualTimeout(t, graceMs);
   const allSignals = [];
@@ -400,7 +400,7 @@ test('F3 finished group handling blocks pending KILL and late supervisor TERM', 
   assert.deepEqual(allSignals, [['SIGTERM'], []]);
 });
 
-test('F4 the execution deadline cannot turn a completed CLI into a timeout during cleanup', async t => {
+test('F4 the execution deadline cannot turn a completed CLI into a timeout during cleanup', POSIX_GROUPS, async t => {
   const timeoutMs = 41238;
   const timer = manualTimeout(t, timeoutMs);
   const f = await setup(t, 'codex');
@@ -447,8 +447,8 @@ async function until(find, message, timeoutMs = 10000) {
 }
 
 test.after(() => {
-  if (!psAvailable()) {
-    console.log('Skipping leftover fixture process check: real ps unavailable (sandbox/PATH)');
+  if (!psAvailable() || process.platform === 'win32') {
+    console.log('Skipping leftover fixture process check: real ps unavailable (sandbox/PATH or win32)');
     return;
   }
   const leftovers = processRows().filter(entry => running(entry) && bases.some(base => entry.command.includes(base)));
@@ -456,7 +456,7 @@ test.after(() => {
 });
 
 for (const platform of ['codex', 'claude', 'gemini', 'grok']) {
-  test(`${platform} reaps a sampled escaped grandchild when the CLI exits normally`, async t => {
+  test(`${platform} reaps a sampled escaped grandchild when the CLI exits normally`, POSIX_GROUPS, async t => {
     if (!psAvailable()) return t.skip(REAL_PS_SKIP);
     const f = await setup(t, platform);
     const pidFile = f.env.ARC_FAKE_ESCAPE_PID_FILE = path.join(f.base, 'escaped.pid');
@@ -528,7 +528,7 @@ function liveGroup(pid) {
 }
 
 for (const signal of ['SIGTERM', 'SIGKILL']) {
-  test(`detached supervisor ${signal} ${signal === 'SIGTERM' ? 'reaps the child group and escaped descendant' : 'leaves escapes alive until explicit cancel'}`, async t => {
+  test(`detached supervisor ${signal} ${signal === 'SIGTERM' ? 'reaps the child group and escaped descendant' : 'leaves escapes alive until explicit cancel'}`, POSIX_GROUPS, async t => {
     if (!psAvailable()) return t.skip(REAL_PS_SKIP);
     const f = await setup(t, 'gemini');
     await withPath(ORIGINAL_PATH, async () => {
@@ -558,7 +558,7 @@ for (const signal of ['SIGTERM', 'SIGKILL']) {
   });
 }
 
-test('surviving escaped descendants do not change the lease state or reasons', async t => {
+test('surviving escaped descendants do not change the lease state or reasons', POSIX_GROUPS, async t => {
   const clean = await setup(t, 'codex');
   const baseline = await start(clean);
   await supervise(clean, baseline.dispatchId, {sampleProcesses: async () => []});
@@ -696,13 +696,19 @@ test('T5b-launcher-spawn: the CLI runs behind arc-launcher with a hidden window 
   assert.match(args[1], JOB_NAME);
   assert.equal(args[2], '--no-window');
   assert.equal(args[3], '--');
-  assert.equal(path.basename(args[4]), 'claude');
+  // On win32 the fixture CLI is an npm-style shim, so the launcher runs node with the shim's script as its first argument.
+  if (process.platform === 'win32') {
+    assert.equal(args[4], process.execPath);
+    assert.equal(path.basename(args[5]), 'claude.js', JSON.stringify(args));
+  } else {
+    assert.equal(path.basename(args[4]), 'claude');
+  }
   assert.equal(spawnOptions.windowsHide, true);
   assert.equal(spawnOptions.detached, false);
   assert.equal(spawnOptions.shell, false);
   assert.deepEqual(spawnOptions.stdio, ['pipe', 'pipe', 'pipe']);
   // The launcher prefix is added after the digest, so the lease digest is that of the bare CLI arguments.
-  assert.equal(argsDigest(args.slice(5)), lease.argsDigest);
+  assert.equal(argsDigest(args.slice(process.platform === 'win32' ? 6 : 5)), lease.argsDigest, JSON.stringify(args));
 });
 
 test('T5b-failure-reasons: launcher failures and long command lines map to their reasons', async t => {
@@ -787,7 +793,7 @@ test('T5b-termination: a Job that is not created yet falls back to stopping the 
   assert.ok(reasonCodes(lease).includes('timeout'));
 });
 
-test('T5b-posix-unchanged: POSIX spawns the CLI directly in its own group and writes no job.json', async t => {
+test('T5b-posix-unchanged: POSIX spawns the CLI directly in its own group and writes no job.json', {skip: process.platform === 'win32' && 'POSIX-only: win32 spawns the CLI behind the launcher'}, async t => {
   const f = await setup(t, 'claude');
   const dispatch = await start(f);
   const calls = [];

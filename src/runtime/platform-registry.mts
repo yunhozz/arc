@@ -71,7 +71,7 @@ export function createPlatformRegistry(descriptors:PlatformDescriptorInput[]) {
 }
 
 function resolveHome(platform:string, {userHome, env = {}, cwd, hostOS = process.platform}:HomeContext = {}) {
-  const path = hostOS === 'win32' ? nodePath.win32 : nodePath;
+  const path = hostOS === 'win32' ? nodePath.win32 : nodePath.posix;
   if (typeof userHome !== 'string' || !path.isAbsolute(userHome) || !userHome.trim()) throw Error('userHome must be an absolute user directory');
   userHome = path.resolve(userHome);
   if (!env || typeof env !== 'object') throw Error('env must be an environment object');

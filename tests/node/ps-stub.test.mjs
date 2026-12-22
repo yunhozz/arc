@@ -7,45 +7,46 @@ import {fileURLToPath} from 'node:url';
 import {processAlive, processStartTime} from '../../lib/runtime/role-supervisor.mjs';
 
 const stub = fileURLToPath(new URL('../fixtures/bin/ps', import.meta.url));
+const posixOnly = {skip: process.platform === 'win32' && 'POSIX ps stub: win32 reads the native process table, not ps'};
 
-test('ps stub is executable', () => {
+test('ps stub is executable', posixOnly, () => {
   accessSync(stub, constants.X_OK);
 });
 
 const runPs = (...args) => spawnSync(process.execPath, [stub, ...args], {encoding: 'utf8', env: {...process.env, NODE_NO_WARNINGS: '1'}});
 
-test('ps stub reports a stable identity for a live PID', () => {
+test('ps stub reports a stable identity for a live PID', posixOnly, () => {
   const result = runPs('-o', 'lstart=', '-p', String(process.pid));
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, `stub ${process.pid}\n`);
 });
 
-test('processStartTime runs the ps stub through the node shim', async () => {
+test('processStartTime runs the ps stub through the node shim', posixOnly, async () => {
   const {psStubPath, withPath} = await import('./fixtures/ps-stub.mjs');
   const identity = await withPath(psStubPath('/usr/bin:/bin'), () => processStartTime(process.pid));
   assert.equal(identity, `stub ${process.pid}`);
 });
 
-test('ps stub fails for a nonexistent PID', () => {
+test('ps stub fails for a nonexistent PID', posixOnly, () => {
   const result = runPs('-o', 'lstart=', '-p', '2147483000');
   assert.equal(result.status, 1, result.stderr);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, '');
 });
 
-test('ps stub rejects unsupported arguments', () => {
+test('ps stub rejects unsupported arguments', posixOnly, () => {
   const result = runPs('-axo', 'pid=,command=');
   assert.equal(result.status, 2, result.stderr);
   assert.equal(result.stderr, 'ps stub: unsupported arguments\n');
 });
 
-test('psStubPath puts the stub and node shim before the base PATH', async () => {
+test('psStubPath puts the stub and node shim before the base PATH', posixOnly, async () => {
   const {NODE_SHIM_DIR, psStubPath} = await import('./fixtures/ps-stub.mjs');
   const base = '/usr/bin:/bin';
   assert.equal(psStubPath(base), [path.dirname(stub), NODE_SHIM_DIR, base].join(path.delimiter));
 });
 
-test('installPsStub prepends the stub and node shim only once', async () => {
+test('installPsStub prepends the stub and node shim only once', posixOnly, async () => {
   const {NODE_SHIM_DIR, installPsStub, withPath} = await import('./fixtures/ps-stub.mjs');
   const base = '/usr/bin:/bin';
   await withPath(base, () => {

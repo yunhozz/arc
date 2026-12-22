@@ -6,6 +6,7 @@ import {applyTargetPreparationTransition} from './target-preparation.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {syncDirectory} from './host-native.mjs';
 import {validateWorkflowState, validateRequest} from './schema.mjs';
 /** Hash complete normalized decision inputs at the trusted caller boundary, never a tool-supplied hash. */
 export function fingerprintRequest(input:JsonInput){
@@ -73,7 +74,7 @@ export async function saveDurableState({statePath,state,create=false,storage={}}
   try{await handle.writeFile(JSON.stringify(state,null,2)+'\n');await handle.sync();}finally{await handle.close();}
   if(create){await (storage.link??fs.link)(temporary,statePath);await fs.unlink(temporary);}else await (storage.rename??fs.rename)(temporary,statePath);
   exists=false;
-  const directory=await fs.open(parent,'r');try{await directory.sync();}finally{await directory.close();}
+  await syncDirectory(parent);
  }finally{if(exists)await fs.unlink(temporary).catch(()=>{});}
 }
 

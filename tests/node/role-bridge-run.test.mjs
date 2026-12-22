@@ -1,14 +1,16 @@
 import test from 'node:test';
+import {describeDispatch as describeDispatchWith} from './fixtures/dispatch-diagnostics.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import fsSync, {readFileSync} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {EventEmitter} from 'node:events';
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import childProcess, {spawn, spawnSync} from 'node:child_process';
-import {createRoutingFixture, FAKE_CODEX_APP_SERVER, fixturePidFile} from './role-fixtures.mjs';
+import {CLAUDE_TARGET, claudeTargetOptions, codexAlias} from './fixtures/bridge-claude-target.mjs';
+import {createRoutingFixture, fakeCliFile, FAKE_CODEX_APP_SERVER, fixturePidFile, installScriptCli, mkdirOwned, writeOwned} from './role-fixtures.mjs';
 import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
@@ -16,7 +18,8 @@ import {createLease, readWorktreeRecord, writeWorktreeRecord, staleReservedLease
 import {readLease, writeLease, requestCancel, cancelRequested, readHeartbeat, writeHeartbeat, listLeases, dispatchDirectory, NON_TERMINAL_STATES as NON_TERMINAL} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, withRoutingLock} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation, cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
-import {buildBridgeInvocation, runSupervisor, startSupervisor, processAlive, processStartTime} from '../../lib/runtime/role-supervisor.mjs';
+import {buildBridgeInvocation, readJobRecord, runSupervisor, startSupervisor, processAlive, processStartTime, terminateRecordedJob} from '../../lib/runtime/role-supervisor.mjs';
+import {JOB_NAME_CONFLICT_EXIT, createJobName, jobOpen, jobProcessIds, jobTerminate, launcherInvocation, processTable, resolveRuntimeExecutable} from '../../lib/runtime/host-native.mjs';
 import {executeWorkflowRequest, runWorkflowCommand} from '../../lib/runtime/command.mjs';
 import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import * as scratchApi from '../../lib/runtime/tool-access.mjs';
@@ -49,7 +52,9 @@ test.after(() => {
   assert.deepEqual(list, [], 'leftover fixture processes');
 });
 
-async function setup(t, {roles = {arc_planner: 'codex'}, hostPlatform = 'claude', limits, codexScenario = {}, claudeScenario = {}} = {}) {
+async function setup(t, options = {}) {
+  const adapted = CLAUDE_TARGET ? claudeTargetOptions(options) : null;
+  const {roles = {arc_planner: 'codex'}, hostPlatform = 'claude', limits, codexScenario = {}, claudeScenario = {}} = adapted ?? options;
   const ctx = {pids: []};
   t.after(() => cleanup(ctx));
   const f = ctx.f = await createRoutingFixture(t, {roles, hostPlatform, ...(limits ? {limits} : {})});
@@ -60,11 +65,13 @@ async function setup(t, {roles = {arc_planner: 'codex'}, hostPlatform = 'claude'
     const cli = f[name] = await f.cli(name, {version, ...scenario}), set = cli.setScenario;
     cli.setScenario = value => set({version, ...value});
   }
+  if (adapted) { f.codex = codexAlias(f, roles); f.claudeTarget = true; }
   return f;
 }
+const hostBase = f => f.claudeTarget ? {hostPlatform: 'codex', executionEnvironment: 'codex-cli'} : {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
 const hostClaudeGates = {gates: {G2: 'pass'}};
 const prepare = async (f, role, {extra = {}, policy = policyWith(), context} = {}) => {
-  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy});
+  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy: f.claudeTarget ? {...policy, gates: {...policy.gates, ...hostClaudeGates.gates}} : policy});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
@@ -101,7 +108,9 @@ const artifactOf = result => path.dirname(result.resultPath);
 const dirOf = (f, dispatchId) => path.join(f.cwd, '.git/arc/workflows/wf-1/dispatches', dispatchId);
 const gitIn = (f, ...args) => { const r = spawnSync('git', ['--no-optional-locks', ...args], {cwd: f.cwd, encoding: 'utf8'}); if (r.status !== 0) throw Error(r.stderr); return r.stdout; };
 const mode = async file => (await fs.stat(file)).mode & 0o777;
-const startInProcess = f => async () => ({pid: process.pid, startTime: processStartTime(process.pid)});
+// An in-process supervisor is registered under its launcher (parent) pid on win32, the pid it recognises as its own record.
+const supervisorPid = () => process.platform === 'win32' ? process.ppid : process.pid;
+const startInProcess = f => async () => ({pid: supervisorPid(), startTime: processStartTime(supervisorPid())});
 
 for (const mismatch of [false, true]) {
   const name = mismatch
@@ -128,12 +137,14 @@ for (const mismatch of [false, true]) {
       assert.deepEqual(await readLease(f.claudeHome, dispatchId), before);
       assert.equal(await readWorktreeRecord(f.claudeHome, dispatchId), null);
       if (!mismatch) assert.ok(await waitDead(pid), 'supervisor exits within five seconds');
-      assert.equal(processAlive(identity), mismatch);
+      // The process table can list a terminated process for a moment after kill(pid, 0) already fails, so poll the same identity check.
+      if (mismatch) assert.equal(processAlive(identity), true);
+      else await waitUntil(() => !processAlive(identity), () => `pid ${pid} still listed with the recorded start time; kill(pid, 0) alive=${alive(pid)} start=${processStartTime(pid)}`, 5000);
     });
   });
 }
 
-test('AC-B1 run-dispatch unrecorded start reports unverified when the start time cannot be read', async t => {
+test('AC-B1 run-dispatch unrecorded start reports unverified when the start time cannot be read', {skip: process.platform === 'win32' && 'POSIX-only: injects a failing ps executable; win32 reads the native process table, not ps'}, async t => {
   const f = await setup(t);
   const {dispatchId} = await prepare(f, 'arc_planner');
   const before = await readLease(f.claudeHome, dispatchId);
@@ -161,7 +172,7 @@ test('AC-B1 run-dispatch unrecorded start reports unverified when the start time
   assert.equal(await readWorktreeRecord(f.claudeHome, dispatchId), null);
 });
 
-test('AC-B3 run-dispatch record removal failure reports failed without throwing', {skip: process.getuid?.() === 0}, async t => {
+test('AC-B3 run-dispatch record removal failure reports failed without throwing', {skip: process.platform === 'win32' ? 'POSIX-only: directory mode 0o500 makes the removal fail' : process.getuid?.() === 0}, async t => {
   let directory;
   const restore = () => directory && fs.chmod(directory, 0o700);
   t.after(restore);
@@ -212,7 +223,7 @@ test('AC-B6 a starter failure keeps host_sandbox_blocked', async t => {
   assert.equal(Object.hasOwn(result, 'startCleanup'), false);
 });
 
-test('AC-B6 a worktree record write failure keeps activation_unverified', {skip: process.getuid?.() === 0}, async t => {
+test('AC-B6 a worktree record write failure keeps activation_unverified', {skip: process.platform === 'win32' ? 'POSIX-only: directory mode 0o500 makes the write fail' : process.getuid?.() === 0}, async t => {
   let directory;
   const restore = () => directory && fs.chmod(directory, 0o700);
   t.after(restore);
@@ -236,7 +247,7 @@ for (const state of ['reserved', 'starting']) {
     const {dispatchId} = await prepare(f, 'arc_planner');
     const prepared = await readLease(f.claudeHome, dispatchId);
     const before = state === 'reserved' ? prepared : await writeLease(f.claudeHome, {
-      ...prepared, state, supervisor: {pid: process.ppid, startTime: 'x'},
+      ...prepared, state, supervisor: {pid: process.platform === 'win32' ? process.pid : process.ppid, startTime: 'x'}, // win32 supervisors own the record under their launcher (parent) pid
     });
     const create = t.mock.fn();
 
@@ -251,7 +262,7 @@ for (const state of ['reserved', 'starting']) {
   });
 }
 
-test('startSupervisor kills the detached supervisor when ps cannot determine its start time', async t => {
+test('startSupervisor kills the detached supervisor when ps cannot determine its start time', {skip: process.platform === 'win32' && 'POSIX-only: injects a failing ps executable; win32 reads the native process table, not ps'}, async t => {
   const f = await setup(t);
   const psDir = await fs.mkdtemp(path.join(f.base, 'failing-ps-'));
   const pidFile = path.join(psDir, 'pid');
@@ -271,7 +282,7 @@ test('startSupervisor kills the detached supervisor when ps cannot determine its
   assert.ok(await waitDead(pid), 'the detached supervisor exits');
 });
 
-test('run-dispatch holds when ps fails and leaves the lease reserved without a registered supervisor', async t => {
+test('run-dispatch holds when ps fails and leaves the lease reserved without a registered supervisor', {skip: process.platform === 'win32' && 'POSIX-only: injects a failing ps executable; win32 reads the native process table, not ps'}, async t => {
   const f = await setup(t);
   const {dispatchId} = await prepare(f, 'arc_planner');
   const psDir = await fs.mkdtemp(path.join(f.base, 'failing-ps-'));
@@ -301,18 +312,23 @@ test('run-dispatch starts a detached supervisor and reaches completed with resul
   assert.equal(started.dispatchId, prepared.dispatchId);
   const done = await settle(f, prepared.dispatchId);
   assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
-  // User config (MCP servers) is not controlled for a Codex child, so permissions stay operator-attested and support never becomes verified.
-  assert.equal(done.claims.permissions.level, 'operator-attested');
-  assert.match(done.claims.permissions.details, /user-config-mcp-not-controlled/);
-  assert.equal(done.supportStatus, 'unverified');
+  if (f.claudeTarget) {
+    // A Claude child reports its tools and permission mode in the init event, so the permissions are runtime-observed.
+    assert.equal(done.claims.permissions.level, 'runtime-observed');
+  } else {
+    // User config (MCP servers) is not controlled for a Codex child, so permissions stay operator-attested and support never becomes verified.
+    assert.equal(done.claims.permissions.level, 'operator-attested');
+    assert.match(done.claims.permissions.details, /user-config-mcp-not-controlled/);
+    assert.equal(done.supportStatus, 'unverified');
+  }
   const [record] = await records(f.codex);
   assert.equal(record.stdin, 'brief — 한글 body');
   assert.equal(record.bridgeChild, prepared.dispatchId);
   assert.equal(record.argv.includes('brief'), false);
   assert.equal(await fs.readFile(done.resultPath, 'utf8'), 'RESULT TEXT');
   const dir = artifactOf(done);
-  assert.equal(await mode(dir), 0o700);
-  for (const name of ['brief.md', 'events.jsonl', 'record.json', 'result.md']) assert.equal(await mode(path.join(dir, name)), 0o600, name);
+  if (process.platform !== 'win32') assert.equal(await mode(dir), 0o700);
+  if (process.platform !== 'win32') for (const name of ['brief.md', 'events.jsonl', 'record.json', 'result.md']) assert.equal(await mode(path.join(dir, name)), 0o600, name);
   assert.equal(await fs.readFile(path.join(dir, 'brief.md'), 'utf8'), 'brief — 한글 body');
   const lease = await readLease(f.claudeHome, prepared.dispatchId);
   assert.equal(lease.state, 'completed');
@@ -363,7 +379,7 @@ test('profile changed after prepare holds activation_unverified without spawning
   const f = await setup(t);
   await f.codex.setScenario(codexOk(f, 4));
   const prepared = await prepare(f, 'arc_planner');
-  const file = path.join(f.codexHome, 'agents/arc-routing-planner.toml');
+  const file = f.claudeTarget ? path.join(f.claudeHome, 'agents/arc-routing-planner.md') : path.join(f.codexHome, 'agents/arc-routing-planner.toml');
   await fs.writeFile(file, Buffer.concat([await fs.readFile(file), Buffer.from('\n# changed\n')]));
   const result = await run(f, prepared.dispatchId);
   assert.equal(result.decision, 'hold');
@@ -419,7 +435,7 @@ test('missing transcript effort completes with effort unverified and supportStat
   assert.equal(done.supportStatus, 'unverified');
 });
 
-test('Codex rollout sandbox mismatch fails permission_scope_mismatch; spawn_agent call fails delegation_observed', async t => {
+test('Codex rollout sandbox mismatch fails permission_scope_mismatch; spawn_agent call fails delegation_observed', {skip: process.platform === 'win32' && "asserts Codex rollout-file sandbox and spawn_agent checks, which have no Claude equivalent"}, async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex', arc_reviewer: 'codex'}});
   await f.codex.setScenario({...codexOk(f, 5, {}, {sandbox: 'workspace-write'}), hang: true});
   const mismatch = await prepare(f, 'arc_planner');
@@ -473,7 +489,7 @@ test('timeout kills the process group including a grandchild and records failed 
   assert.equal(alive(lease.child.pid), false);
 });
 
-test('child ignoring SIGTERM is SIGKILLed after grace', async t => {
+test('child ignoring SIGTERM is SIGKILLed after grace', {skip: process.platform === 'win32' && 'POSIX-only: SIGTERM then SIGKILL escalation; win32 ends the Job in one step (T5b-termination)'}, async t => {
   const f = await setup(t);
   await f.codex.setScenario({...codexOk(f, 10), hang: true, ignoreSigterm: true});
   const prepared = await prepare(f, 'arc_planner');
@@ -512,10 +528,12 @@ test('killed supervisor leads observe to unknown terminal_state_unverified and t
 test('processStartTime uses real ps lstart', {skip: psAvailable() ? false : REAL_PS_SKIP}, async () => {
   await withPath(ORIGINAL_PATH, () => {
     const own = processStartTime(process.pid);
-    assert.match(own, /^\w{3} \w{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/);
+    // win32 reads the process creation FILETIME as a decimal string; POSIX reads the ps lstart text.
+    if (process.platform === 'win32') assert.match(own, /^\d{15,19}$/);
+    else assert.match(own, /^\w{3} \w{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/);
     assert.equal(processStartTime(2147483000), null);
     assert.equal(processAlive({pid: process.pid, startTime: own}), true);
-    assert.equal(processAlive({pid: process.pid, startTime: 'Thu Jan  1 00:00:00 1970'}), false);
+    assert.equal(processAlive({pid: process.pid, startTime: process.platform === 'win32' ? '1' : 'Thu Jan  1 00:00:00 1970'}), false);
   });
 });
 
@@ -674,7 +692,7 @@ test('secret environment values never appear in argv record, lease, heartbeat, d
   f.env = {...f.env, ARC_TEST_SECRET: SECRET, OPENAI_API_KEY: SECRET};
   await f.codex.setScenario(codexOk(f, 12, {events: codexEvents(THREAD(12), [{type: 'error', message: `leak ${SECRET}`}, {type: 'turn.completed'}])}));
   const prepared = await prepare(f, 'arc_planner');
-  const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
+  const base = hostBase(f);
   const started = await runRequest(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId, brief: 'plain brief'});
   assert.equal(started.code, 0, started.stderr);
   let observed;
@@ -708,7 +726,7 @@ test('events.jsonl holds only normalized fields and truncates at the configured 
   assert.equal(record.eventsTruncated, true);
 });
 
-test('non-JSON lines and missing result event produce failed invalid_output without crashing', async t => {
+test('non-JSON lines and missing result event produce failed invalid_output without crashing', {skip: process.platform === 'win32' && "feeds Codex JSONL streams (plain text, truncated JSON, a 1.2 MiB line, a bare crash exit) and expects the Codex invalid_output classification; no Claude stream version is written"}, async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex', arc_reviewer: 'codex'}});
   await f.codex.setScenario(codexOk(f, 14, {events: ['plain text, not json', '{"broken', 'x'.repeat(1.2 * 1024 * 1024), {type: 'thread.started', thread_id: THREAD(14)}], outputFile: undefined}));
   const first = await prepare(f, 'arc_planner');
@@ -726,7 +744,7 @@ test('non-JSON lines and missing result event produce failed invalid_output with
   assert.deepEqual(codes(crashed), ['invalid_output']);
 });
 
-test('auth, model and effort error streams classify to distinct failed reasons; no retry or substitution', async t => {
+test('auth, model and effort error streams classify to distinct failed reasons; no retry or substitution', {skip: process.platform === 'win32' && "classifies Codex turn.failed messages into auth/model/effort reasons; the Claude stream has no such events"}, async t => {
   const f = await setup(t);
   const cases = [['401 Unauthorized: please log in', 'auth_rejected'], ['The model `gpt-x` does not exist', 'model_rejected'], ['reasoning effort xhigh is not supported', 'effort_rejected']];
   let expected = 0;
@@ -746,7 +764,7 @@ test('auth, model and effort error streams classify to distinct failed reasons; 
   assert.deepEqual(codes(await settle(f, odd.dispatchId)), ['execution_failed']);
 });
 
-test('supervisor lease writes during concurrent prepare-dispatch never surface activation_unverified', async t => {
+test('supervisor lease writes during concurrent prepare-dispatch never surface activation_unverified', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the writer-role limits under test need a writer lease"}, async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex', arc_tester: 'codex'}, limits: {total: 200, concurrent: 100}});
   await f.codex.setScenario(codexOk(f, 40, {delayMs: 1200}));
   const first = await prepare(f, 'arc_planner');
@@ -759,6 +777,7 @@ test('supervisor lease writes during concurrent prepare-dispatch never surface a
   assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons) + await fs.readFile(path.join(dirOf(f, first.dispatchId), 'record.json'), 'utf8').catch(() => ''));
 });
 
+const RESUME_CLAUDE_TARGET = process.platform === 'win32';
 async function seedTerminalPathLease(f, dispatchId, extra = {}) {
   const timestamp = '2026-01-01T00:00:00.000Z';
   return createLease(f.claudeHome, {
@@ -773,8 +792,8 @@ async function seedTerminalPathLease(f, dispatchId, extra = {}) {
 const nativeServiceDirectory = (f, dispatchId) => path.join(f.claudeHome, 'arc-role-dispatch-native', dispatchId);
 async function seedNativeServiceSnapshot(f, dispatchId) {
   const directory = nativeServiceDirectory(f, dispatchId);
-  await fs.mkdir(directory, {recursive: true, mode: 0o700});
-  await fs.writeFile(path.join(directory, 'host-services.json'), JSON.stringify({services: [], pending: null}), {mode: 0o600});
+  await mkdirOwned(directory, {recursive: true, mode: 0o700});
+  await writeOwned(path.join(directory, 'host-services.json'), JSON.stringify({services: [], pending: null}), 0o600);
   return path.join(directory, 'record.json');
 }
 
@@ -804,15 +823,18 @@ test('native terminal event without services keeps the previous result', async t
 });
 
 test('resume auto-cancel stops stale native host services', async t => {
-  const f = await createRoutingFixture(t, {roles: {arc_planner: 'codex'}});
+  // Codex targets are held on win32 (D14) before resume reaches the auto-cancel, so win32 uses a Claude target under a Codex host.
+  const claudeTarget = RESUME_CLAUDE_TARGET;
+  const f = await createRoutingFixture(t, claudeTarget ? {roles: {arc_planner: 'claude'}, hostPlatform: 'codex'} : {roles: {arc_planner: 'codex'}});
+  const host = claudeTarget ? {hostPlatform: 'codex', executionEnvironment: 'codex-cli'} : {};
   const bridge = await seedTerminalPathLease(f, 'resume-bridge', {
-    role: 'arc_planner', route: 'bridge', state: 'completed', sessionId: 'seed-session',
+    role: 'arc_planner', route: 'bridge', state: 'completed', sessionId: 'seed-session', ...host,
   });
-  const native = await seedTerminalPathLease(f, 'resume-stale-native');
+  const native = await seedTerminalPathLease(f, 'resume-stale-native', host);
   const record = await seedNativeServiceSnapshot(f, native.dispatchId);
   const now = Date.parse(native.updatedAt) + DEFAULT_POLICY.staleReservedMs;
   const result = await resumeRoleDispatch({context: f.context(), dispatchId: bridge.dispatchId, brief: 'continue', now, policy: policyWith()});
-  assert.deepEqual(result.autoCancelled?.map(({dispatchId}) => dispatchId), [native.dispatchId]);
+  assert.deepEqual(result.autoCancelled?.map(({dispatchId}) => dispatchId), [native.dispatchId], JSON.stringify({decision: result.decision, reasons: result.reasons}));
   assert.equal((await readLease(f.claudeHome, native.dispatchId)).state, 'cancelled');
   assert.equal(JSON.parse(await fs.readFile(record, 'utf8')).hostServiceRecovery, 'warning');
 });
@@ -857,7 +879,7 @@ test('observe reports each rejected value without echoing inputs', async t => {
   const wait = 'integer from 0 to 600000', agent = '1 to 256 characters without control characters';
   for (const [id, extra, expected] of [
     [bridge.dispatchId, {context: f.context({hostPlatform: 'bogus'})}, [['hostPlatform', 'invalid_value', 'registered host platform ID']]],
-    [bridge.dispatchId, {context: f.context({executionEnvironment: 'codex-cli'})}, [['executionEnvironment', 'invalid_value', 'execution environment of hostPlatform']]],
+    [bridge.dispatchId, {context: f.context({executionEnvironment: f.claudeTarget ? 'claude-cli' : 'codex-cli'})}, [['executionEnvironment', 'invalid_value', 'execution environment of hostPlatform']]],
     [bridge.dispatchId, {context: f.context({workflowId: ''})}, [['workflow', 'invalid_value', 'workflow ID']]],
     [bridge.dispatchId, {context: f.context({cwd: null})}, [['cwd', 'invalid_value', 'absolute workspace path']]],
     [bridge.dispatchId, {waitMs: 600001}, [['waitMs', 'out_of_range', wait]]],
@@ -900,7 +922,8 @@ test('cwd in a subdirectory uses the worktree root for -C and snapshots', async 
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
   const done = await settle(f, prepared.dispatchId, {context});
   const [record] = await records(f.codex);
-  assert.equal(record.argv[record.argv.indexOf('-C') + 1], f.cwd);
+  // Only the Codex CLI takes the worktree root as -C; a Claude child is started with it as its cwd.
+  if (!f.claudeTarget) assert.equal(record.argv[record.argv.indexOf('-C') + 1], f.cwd);
   assert.equal(record.cwd, f.cwd);
   assert.equal(done.routeStatus, 'failed');
   assert.deepEqual(codes(done), ['permission_violation_observed']);
@@ -911,7 +934,7 @@ test('cwd in a subdirectory uses the worktree root for -C and snapshots', async 
 test('installed cli maps run-dispatch and observe results to exit codes and validates exact keys', async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex'}});
   await f.codex.setScenario(codexOk(f, 60));
-  const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
+  const base = hostBase(f);
   const prepared = await prepare(f, 'arc_planner');
   const extraKey = await runRequest(f, 'run-dispatch', {...base, dispatchId: prepared.dispatchId, brief: 'x', extra: 1});
   assert.equal(extraKey.code, 2);
@@ -939,7 +962,7 @@ test('installed cli maps run-dispatch and observe results to exit codes and vali
 
 test('routing commands report missing keys, unknown keys and values in one response', async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex'}});
-  const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
+  const base = hostBase(f);
   const combined = await runRequest(f, 'observe', {...base, nope: 1, 'bad key\n': 2, 'other bad': 3, waitMs: 600001});
   assert.equal(combined.code, 2);
   assert.deepEqual(problems(combined.json), [
@@ -969,7 +992,7 @@ test('store heartbeat and cancel marker files stay out of lease listings and are
   await requestCancel(f.claudeHome, prepared.dispatchId);
   assert.equal(await cancelRequested(f.claudeHome, prepared.dispatchId), true);
   assert.deepEqual((await listLeases(f.claudeHome)).map(lease => lease.dispatchId), [prepared.dispatchId]);
-  assert.equal(await mode(path.join(dispatchDirectory(f.claudeHome), `${prepared.dispatchId}.heartbeat.json`)), 0o600);
+  if (process.platform !== 'win32') assert.equal(await mode(path.join(dispatchDirectory(f.claudeHome), `${prepared.dispatchId}.heartbeat.json`)), 0o600);
 });
 
 test('cancel marker stops the child group and the supervisor records cancelled only after the exit is observed', async t => {
@@ -1003,13 +1026,13 @@ process.stdout.write(JSON.stringify({type:'thread.started',thread_id:${JSON.stri
 setInterval(()=>{},1000);
 }
 `;
-  await fs.writeFile(path.join(f.binDir, 'codex'), script, {mode: 0o755});
+  await installScriptCli(f.binDir, 'codex', script);
   await fs.mkdir(path.join(f.codexHome, 'sessions/2026/11/10'), {recursive: true});
   const rollout = rolloutFile(f, THREAD(80));
   await fs.writeFile(rollout.path, rollout.content);
 }
 for (const path_ of ['timeout', 'cancel']) {
-  test(`${path_}: grandchild ignoring SIGTERM is killed after the leader already exited, and the terminal state follows the group exit`, async t => {
+  test(`${path_}: grandchild ignoring SIGTERM is killed after the leader already exited, and the terminal state follows the group exit`, {skip: process.platform === 'win32' && 'POSIX-only: SIGTERM-ignoring grandchild in a process group (win32 ends the Job)'}, async t => {
     const f = await setup(t);
     const gcFile = path.join(f.base, 'gc.pid');
     await installStubbornGrandchild(f, gcFile);
@@ -1031,7 +1054,7 @@ for (const path_ of ['timeout', 'cancel']) {
   });
 }
 
-test('missing session id with a result event records unknown execution_identity_unverified and keeps the slot and resultPath', async t => {
+test('missing session id with a result event records unknown execution_identity_unverified and keeps the slot and resultPath', {skip: process.platform === 'win32' && "relies on a Codex thread.started event without a thread id; the Claude init event always carries a session id"}, async t => {
   const f = await setup(t, {limits: {total: 100, concurrent: 1}});
   await f.codex.setScenario({events: [{type: 'turn.completed'}], outputFile: 'RESULT WITHOUT IDENTITY'});
   const prepared = await prepare(f, 'arc_planner');
@@ -1045,7 +1068,7 @@ test('missing session id with a result event records unknown execution_identity_
   assert.ok(codes(next).includes('capacity_exhausted'), 'unknown keeps the slot');
 });
 
-test('Claude init permissionMode mismatch and mcp tool exposure fail permission_scope_mismatch; Codex approval_policy mismatch too', async t => {
+test('Claude init permissionMode mismatch and mcp tool exposure fail permission_scope_mismatch; Codex approval_policy mismatch too', {skip: process.platform === 'win32' && "mixes a Codex target with a Claude target and the Codex part is held on win32 (D14)"}, async t => {
   const f = await setup(t, {roles: {arc_scouter: 'claude', arc_planner: 'codex'}, hostPlatform: 'codex'});
   const tools = claudeTools(f, 'scouter');
   const gates = policyWith(hostClaudeGates);
@@ -1059,7 +1082,7 @@ test('Claude init permissionMode mismatch and mcp tool exposure fail permission_
   }
 });
 
-test('Codex turn_context approval_policy mismatch fails permission_scope_mismatch', async t => {
+test('Codex turn_context approval_policy mismatch fails permission_scope_mismatch', {skip: process.platform === 'win32' && "asserts the Codex rollout turn_context approval policy, which has no Claude equivalent"}, async t => {
   const f = await setup(t);
   await f.codex.setScenario({...codexOk(f, 81, {}, {sandbox: 'read-only', approval: 'on-request'}), hang: true});
   const prepared = await prepare(f, 'arc_planner');
@@ -1070,7 +1093,7 @@ test('Codex turn_context approval_policy mismatch fails permission_scope_mismatc
 });
 
 for (const survives of [false, true]) {
-  test(`post-spawn exception ${survives ? 'with a surviving child records unknown' : 'with a stopped child records failed'} in record.json with spawned and childPid`, async t => {
+  test(`post-spawn exception ${survives ? 'with a surviving child records unknown' : 'with a stopped child records failed'} in record.json with spawned and childPid`, {skip: process.platform === 'win32' && 'POSIX-only: process-group kill(-pid) of the spawned child (win32 binds the group with the Job)'}, async t => {
     const f = await setup(t);
     await f.codex.setScenario({...codexOk(f, survives ? 91 : 90), hang: true});
     const prepared = await prepare(f, 'arc_planner');
@@ -1080,7 +1103,7 @@ for (const survives of [false, true]) {
       afterSpawn: async child => { spawnedPid = child.pid; throw Error('injected'); }, ...(survives ? {signalGroup: () => {}} : {})});
     const lease = await readLease(f.claudeHome, prepared.dispatchId);
     const record = JSON.parse(await fs.readFile(path.join(dirOf(f, prepared.dispatchId), 'record.json'), 'utf8'));
-    assert.equal(await mode(path.join(dirOf(f, prepared.dispatchId), 'record.json')), 0o600);
+    if (process.platform !== 'win32') assert.equal(await mode(path.join(dirOf(f, prepared.dispatchId), 'record.json')), 0o600);
     assert.equal(record.spawned, true);
     assert.equal(record.childPid, spawnedPid);
     t.after(() => { try { process.kill(-spawnedPid, 'SIGKILL'); } catch { /* gone */ } });
@@ -1118,7 +1141,7 @@ while(!fs.existsSync(${JSON.stringify(readyFile)}))Atomics.wait(new Int32Array(n
 process.stdout.write(JSON.stringify({type:'thread.started',thread_id:${JSON.stringify(THREAD(thread))}})+'\\n'+JSON.stringify({type:'turn.completed'})+'\\n');
 }
 `;
-  await fs.writeFile(path.join(f.binDir, 'codex'), script, {mode: 0o755});
+  await installScriptCli(f.binDir, 'codex', script);
   const rollout = rolloutFile(f, THREAD(thread));
   await fs.mkdir(path.dirname(rollout.path), {recursive: true});
   await fs.writeFile(rollout.path, rollout.content);
@@ -1135,7 +1158,7 @@ for (const {name, role, toolAccess, gate} of [
   {name: 'v4 bridge lease with toolAccess null runs like a v2 lease', role: 'arc_planner', gate: null},
   {name: 'v4 with toolAccess runs like v3', role: 'arc_tester', gate: {kind: 'tester', mode: 'task'},
     toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: ['ci']}},
-]) test(name, async t => {
+]) test(name, {skip: process.platform === 'win32' && role === 'arc_tester' && 'arc_tester is a writer role and is held on win32 for every target (D14); the toolAccess lease under test is a tester lease'}, async t => {
   const f = await setup(t, {roles: {[role]: 'codex'}});
   const {dispatchId} = await prepare(f, role, {extra: toolAccess ? {toolAccess} : {}});
   const reserved = await readLease(f.claudeHome, dispatchId);
@@ -1178,7 +1201,7 @@ async function scratchDispatch(t, {role = 'arc_implementer', hang = false, snaps
   if (preExisting) await fs.mkdir(scratch);
   await f.codex.setScenario({...codexOk(f, 110, {}, {sandbox: role === 'arc_planner' ? 'read-only' : 'workspace-write'}), hang});
   if (role !== 'arc_planner') {
-    const filename = path.join(f.binDir, 'codex');
+    const filename = fakeCliFile(f.binDir, 'codex');
     const source = await fs.readFile(filename, 'utf8');
     const marker = "let stdin='';";
     assert.ok(source.includes(marker));
@@ -1213,7 +1236,7 @@ async function scratchDispatch(t, {role = 'arc_implementer', hang = false, snaps
   return {f, dispatchId, scratch, supervise};
 }
 
-test('supervisor prepares toolchain scratch after create', async t => {
+test('supervisor prepares toolchain scratch after create', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const {f, dispatchId, scratch, supervise} = await scratchDispatch(t);
   const calls = [];
   const scratchIo = {
@@ -1234,7 +1257,7 @@ test('supervisor prepares toolchain scratch after create', async t => {
   assert.equal(record.state, 'completed');
 });
 
-test('supervisor prepare failure is execution_failed and removes scratch', async t => {
+test('supervisor prepare failure is execution_failed and removes scratch', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const {scratch, supervise} = await scratchDispatch(t);
   const removed = [];
   const record = await supervise({scratchIo: {
@@ -1251,7 +1274,7 @@ test('supervisor prepare failure is execution_failed and removes scratch', async
   await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
 });
 
-test('scratch exists during the child and is removed after completion', async t => {
+test('scratch exists during the child and is removed after completion', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const {f, dispatchId, scratch, supervise} = await scratchDispatch(t);
   const record = await supervise();
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
@@ -1437,7 +1460,7 @@ if (option !== '-o' || field !== 'lstart=' || selector !== '-p' || !/^[1-9][0-9]
     record: await recordOf(f, dispatchId), servicesFile};
 }
 
-test('normal cleanup quarantines scratch and hostDir and refuses unsafe recursive deletion', async t => {
+test('normal cleanup quarantines scratch and hostDir and refuses unsafe recursive deletion', {skip: process.platform === 'win32' && "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target"}, async t => {
   for (const failure of [null, 'EXDEV', 'changed identity']) {
     await t.test(failure ?? 'verified directories', async t => {
       const {record, scratch, hostDir, quarantines, treeDeletes} = await serviceDispatch(t, {quarantineFailure: failure});
@@ -1452,7 +1475,7 @@ test('normal cleanup quarantines scratch and hostDir and refuses unsafe recursiv
   }
 });
 
-test('artifact EXDEV uses the anchor quarantine and leaves the dispatch resumable', async t => {
+test('artifact EXDEV uses the anchor quarantine and leaves the dispatch resumable', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14)"}, async t => {
   const {f, dispatchId, scratch, hostDir, quarantines, treeDeletes, record, supervise, policy} =
     await serviceDispatch(t, {quarantineFailure: 'artifact EXDEV'});
   assert.equal(record.state, 'completed');
@@ -1471,7 +1494,7 @@ test('artifact EXDEV uses the anchor quarantine and leaves the dispatch resumabl
   assert.equal((await recordOf(f, dispatchId, 1)).state, 'completed');
 });
 
-test('replaced hostDir fails before service spawn and preserves the replacement', async t => {
+test('replaced hostDir fails before service spawn and preserves the replacement', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
   const {record, hostDir, replacement, events, quarantines} = await serviceDispatch(t, {replacedHostDir: true});
   assert.equal(record.state, 'failed');
   assert.deepEqual(record.reasons, ['execution_failed']);
@@ -1482,7 +1505,7 @@ test('replaced hostDir fails before service spawn and preserves the replacement'
   assert.deepEqual(await fs.readdir(replacement), []);
 });
 
-test('service recovery recording failures warn without failing a ready service', async t => {
+test('service recovery recording failures warn without failing a ready service', {skip: process.platform === 'win32' && "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target"}, async t => {
   for (const failure of ['startTimeUnavailable', 'snapshotWriteFails']) {
     await t.test(failure, async t => {
       const {events, endpoint, record} = await serviceDispatch(t, {[failure]: true});
@@ -1495,12 +1518,12 @@ test('service recovery recording failures warn without failing a ready service',
   }
 });
 
-test('supervisor records the host service group and directory identities in the segment artifact', async t => {
+test('supervisor records the host service group and directory identities in the segment artifact', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
   const {f, dispatchId, serviceProcess, record} = await serviceDispatch(t);
   assert.equal(record.state, 'completed');
   const filename = path.join(dirOf(f, dispatchId), 'host-services.json');
   const snapshot = JSON.parse(await fs.readFile(filename, 'utf8'));
-  assert.equal((await fs.stat(filename)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(filename)).mode & 0o777, 0o600);
   assert.equal(snapshot.dispatchId, dispatchId);
   assert.equal(snapshot.segment, 0);
   assert.equal(snapshot.pending, null);
@@ -1515,7 +1538,7 @@ test('supervisor records the host service group and directory identities in the 
   }
 });
 
-test('services start before spawn and stop before scratch removal', async t => {
+test('services start before spawn and stop before scratch removal', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
   const {scratch, hostDir, endpoint, events, record} = await serviceDispatch(t);
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.deepEqual(events, ['start service', 'spawn CLI', 'stop service', 'collect', 'remove scratch', 'remove host dir']);
@@ -1524,7 +1547,7 @@ test('services start before spawn and stop before scratch removal', async t => {
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});
 });
 
-test('bridge chromium services.json carries client while record.json hostServices keep their keys', async t => {
+test('bridge chromium services.json carries client while record.json hostServices keep their keys', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
   const {f, endpoint, record, servicesFile} = await serviceDispatch(t, {chromiumOnly: true});
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.deepEqual(servicesFile, {'browser-playwright-chromium': {...endpoint, client: {
@@ -1533,7 +1556,7 @@ test('bridge chromium services.json carries client while record.json hostService
   assert.deepEqual(Object.keys(record.toolAccess.hostServices[0]).sort(), ['cleanup', 'endpoint', 'id', 'started']);
 });
 
-test('claude target tester with chromium runs and writes services.json', async t => {
+test('claude target tester with chromium runs and writes services.json', {skip: process.platform === 'win32' && "arc_tester is a writer role held on win32 for every target (D14), and its chromium host service is held explicitly on win32 (D13)"}, async t => {
   const {f, scratch, endpoint, record, servicesFile} = await serviceDispatch(t, {chromiumOnly: true, targetPlatform: 'claude'});
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.deepEqual(servicesFile, {'browser-playwright-chromium': {...endpoint, client: {
@@ -1546,7 +1569,7 @@ test('claude target tester with chromium runs and writes services.json', async t
   assert.deepEqual(record.toolAccess.hostServices, [{id: 'browser-playwright-chromium', started: true, endpoint, cleanup: 'ok'}]);
 });
 
-test('service start failure is execution_failed without spawn', async t => {
+test('service start failure is execution_failed without spawn', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14)"}, async t => {
   const {f, scratch, hostDir, events, record} = await serviceDispatch(t, {startFails: true});
   assert.equal(record.state, 'failed');
   assert.deepEqual(record.reasons, ['execution_failed']);
@@ -1557,14 +1580,14 @@ test('service start failure is execution_failed without spawn', async t => {
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});
 });
 
-test('service cleanup warning keeps completed state', async t => {
+test('service cleanup warning keeps completed state', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14)"}, async t => {
   const {endpoint, record} = await serviceDispatch(t, {cleanupFails: true});
   assert.equal(record.state, 'completed');
   assert.deepEqual(record.reasons, []);
   assert.deepEqual(record.toolAccess.hostServices, [{id: 'browser-cdp', started: true, endpoint, cleanup: 'warning'}]);
 });
 
-test('multiple host services stop in reverse order before evidence and directory cleanup', async t => {
+test('multiple host services stop in reverse order before evidence and directory cleanup', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
   const {scratch, hostDir, events, record} = await serviceDispatch(t, {fakeServices: ['browser-playwright-chromium']});
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.deepEqual(events, [
@@ -1575,7 +1598,7 @@ test('multiple host services stop in reverse order before evidence and directory
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});
 });
 
-test('later host service start failure stops prior services in reverse order without spawning CLI', async t => {
+test('later host service start failure stops prior services in reverse order without spawning CLI', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
   const {f, scratch, hostDir, events, record} = await serviceDispatch(t, {
     fakeServices: ['browser-playwright-chromium'], failedService: 'browser-playwright-chromium',
   });
@@ -1590,7 +1613,7 @@ test('later host service start failure stops prior services in reverse order wit
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});
 });
 
-test('Codex fake child receives env set items and argsDigest matches across run and supervisor', async t => {
+test('Codex fake child receives env set items and argsDigest matches across run and supervisor', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14)"}, async t => {
   const {f, dispatchId, supervise} = await scratchDispatch(t, {
     toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: ['ci']},
   });
@@ -1604,7 +1627,7 @@ test('Codex fake child receives env set items and argsDigest matches across run 
   assert.equal(result.argsDigest, reservedDigest);
 });
 
-test('supervisor rejects toolchain preset when host path violates rule', async t => {
+test('supervisor rejects toolchain preset when host path violates rule', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const root = await fs.realpath(f.base);
   const valid = path.join(root, 'gradle');
@@ -1645,7 +1668,7 @@ test('supervisor rejects toolchain preset when host path violates rule', async t
   }
 });
 
-test('supervisor rejects cargo when its shim host path violates a rule', async t => {
+test('supervisor rejects cargo when its shim host path violates a rule', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const valid = path.join(f.base, 'cargo');
   const cliChild = path.join(f.codexHome, 'cache');
@@ -1679,7 +1702,7 @@ test('supervisor rejects cargo when its shim host path violates a rule', async t
   }
 });
 
-test('supervisor rejects pnpm when present corepack host path violates rule', async t => {
+test('supervisor rejects pnpm when present corepack host path violates rule', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const root = await fs.realpath(f.base);
   const valid = path.join(root, 'corepack');
@@ -1703,7 +1726,7 @@ test('supervisor rejects pnpm when present corepack host path violates rule', as
   }
 });
 
-test('Claude fake child receives settings env and supervisor argsDigest matches run-dispatch', async t => {
+test('Claude fake child receives settings env and supervisor argsDigest matches run-dispatch', {skip: process.platform === 'win32' && "the settings env under test is rendered only for a Claude arc_tester/arc_implementer toolContext, which is held on win32 (D14)"}, async t => {
   const f = await claudeSetup(t, {roles: {arc_tester: 'claude'}});
   const policy = policyWith(hostClaudeGates);
   const toolAccess = {network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: ['ci']};
@@ -1734,7 +1757,7 @@ test('Claude fake child receives settings env and supervisor argsDigest matches 
   assert.equal(record.argsDigest, reservedDigest);
 });
 
-test('Codex resume re-applies profile args', async t => {
+test('Codex resume re-applies profile args', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14)"}, async t => {
   const {f, dispatchId, supervise} = await scratchDispatch(t, {
     toolAccess: {network: 'loopback', domains: [], unixSockets: [], paths: [], services: [], envPresets: []},
   });
@@ -1756,7 +1779,7 @@ test('Codex resume re-applies profile args', async t => {
   assert.equal(second.argsDigest, lease.argsDigest);
 });
 
-test('run, resume and both supervisor segments compute the same scratch toolContext', async t => {
+test('run, resume and both supervisor segments compute the same scratch toolContext', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const contexts = [];
   const capture = phase => toolContext => contexts.push({phase, toolContext});
   const {f, dispatchId, supervise} = await scratchDispatch(t, {
@@ -1782,7 +1805,7 @@ test('run, resume and both supervisor segments compute the same scratch toolCont
   for (const {phase, toolContext} of contexts.slice(1)) assert.deepEqual(toolContext, expected, phase);
 });
 
-test('scratch is cleaned on earlyFailure, cancel and timeout', async t => {
+test('scratch is cleaned on earlyFailure, cancel and timeout', {skip: process.platform === 'win32' && "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target"}, async t => {
   for (const [kind, state, reasons] of [
     ['earlyFailure', 'failed', ['execution_failed']], ['cancel', 'cancelled', []], ['timeout', 'failed', ['timeout']],
   ]) {
@@ -1801,7 +1824,7 @@ test('scratch is cleaned on earlyFailure, cancel and timeout', async t => {
   }
 });
 
-test('scratch removal failure is a warning only', async t => {
+test('scratch removal failure is a warning only', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const {scratch, supervise} = await scratchDispatch(t, {removeFails: true});
   const record = await supervise();
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
@@ -1810,7 +1833,7 @@ test('scratch removal failure is a warning only', async t => {
   assert.ok((await fs.lstat(scratch)).isDirectory());
 });
 
-test('pre-existing scratch fails execution_failed without spawn', async t => {
+test('pre-existing scratch fails execution_failed without spawn', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const {f, scratch, supervise} = await scratchDispatch(t, {preExisting: true});
   const record = await supervise();
   assert.equal(record.state, 'failed');
@@ -1821,7 +1844,7 @@ test('pre-existing scratch fails execution_failed without spawn', async t => {
   assert.deepEqual(await fs.readdir(scratch), []);
 });
 
-test('scratch outside the worktree leaves changedPaths and controlChanged empty', async t => {
+test('scratch outside the worktree leaves changedPaths and controlChanged empty', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); toolchain scratch and tool access are prepared only for writer roles"}, async t => {
   const {supervise} = await scratchDispatch(t);
   const record = await supervise();
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
@@ -1836,6 +1859,8 @@ test('read roles and grok create no scratch', async t => {
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.equal(record.toolAccess, undefined);
   await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
+  // Grok is held on win32 for every role (D14), so buildBridgeInvocation cannot reach the no-scratch result there.
+  if (process.platform === 'win32') return;
 
   const role = 'arc_implementer', grokHome = path.join(f.userHome, '.grok');
   const profile = renameGrok(renderGrok('---\nname: arc-implementer\ndescription: Role instructions\nmodel: grok-test\n---\nImplement the task\n', role, {model: 'grok-test', effort: 'default'}), role, f.revision);
@@ -1851,7 +1876,7 @@ test('read roles and grok create no scratch', async t => {
   assert.equal(invocation.toolContext, null);
 });
 
-test('a leader that exits by itself leaves no grandchild: the group is reaped, the lease completes and the record notes orphanGroupReaped', async t => {
+test('a leader that exits by itself leaves no grandchild: the group is reaped, the lease completes and the record notes orphanGroupReaped', {skip: process.platform === 'win32' && "orphaned POSIX process-group reaping (setsid/pgid) with a shebang CLI; win32 uses a Job object that is emptied at exit"}, async t => {
   const f = await setup(t);
   const gcFile = path.join(f.base, 'gc.pid');
   await installOrphaningCodex(f, {gcFile, readyFile: path.join(f.base, 'ready')});
@@ -1866,7 +1891,7 @@ test('a leader that exits by itself leaves no grandchild: the group is reaped, t
   assert.equal(record.state, 'completed');
 });
 
-test('the post-run snapshot is taken after the orphaned group is reaped', async t => {
+test('the post-run snapshot is taken after the orphaned group is reaped', {skip: process.platform === 'win32' && "orphaned POSIX process-group reaping with a SIGTERM handler; not reachable behind a Job object"}, async t => {
   const f = await setup(t);
   const gcFile = path.join(f.base, 'gc.pid');
   await installOrphaningCodex(f, {gcFile, readyFile: path.join(f.base, 'ready'), termWrite: path.join(f.cwd, 'late-write.txt')});
@@ -1879,7 +1904,7 @@ test('the post-run snapshot is taken after the orphaned group is reaped', async 
   assert.equal(record.orphanGroupReaped, true);
 });
 
-test('an orphaned group that cannot be reaped leaves unknown terminal_state_unverified and keeps the slot', async t => {
+test('an orphaned group that cannot be reaped leaves unknown terminal_state_unverified and keeps the slot', {skip: process.platform === 'win32' && "orphaned POSIX process-group reaping with an ignored SIGTERM; win32 Job termination is covered by the T5b tests"}, async t => {
   const f = await setup(t);
   const gcFile = path.join(f.base, 'gc.pid');
   await installOrphaningCodex(f, {gcFile, readyFile: path.join(f.base, 'ready'), ignoreTerm: true});
@@ -1908,7 +1933,7 @@ for (const [n, name, gitArgs, expectedTolerated, committedFile, headChanged = fa
   [105, 'out-of-scope fast-forward fails with its committed path', ['commit', '-m', 'add docs'], null, 'docs/new.txt', true],
   [106, 'amend of the dispatch branch fails', ['commit', '--amend', '--allow-empty', '-m', 'rewrite'], null, null, true],
 ]) {
-  test(`bridge post-run detection: ${name}`, async t => {
+  test(`bridge post-run detection: ${name}`, {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
     const f = await setup(t, {roles: {arc_planner: 'codex', arc_implementer: 'codex'}});
     const args = typeof gitArgs === 'function' ? gitArgs(f) : gitArgs;
     const tolerated = typeof expectedTolerated === 'function' ? expectedTolerated(f) : expectedTolerated;
@@ -1945,7 +1970,7 @@ git(${JSON.stringify(args)});
 process.stdout.write(JSON.stringify({type:'thread.started',thread_id:${JSON.stringify(THREAD(n))}})+'\\n'+JSON.stringify({type:'turn.completed'})+'\\n');
 }
 `;
-    await fs.writeFile(path.join(f.binDir, 'codex'), script, {mode: 0o755});
+    await installScriptCli(f.binDir, 'codex', script);
     const rollout = rolloutFile(f, THREAD(n), {sandbox: 'workspace-write'});
     await fs.mkdir(path.dirname(rollout.path), {recursive: true}); await fs.writeFile(rollout.path, rollout.content);
     const prepared = await prepare(f, 'arc_implementer');
@@ -1967,7 +1992,7 @@ process.stdout.write(JSON.stringify({type:'thread.started',thread_id:${JSON.stri
   });
 }
 
-test('writing role changing a git hook fails permission_violation_observed with a controlFiles label and keeps the file', async t => {
+test('writing role changing a git hook fails permission_violation_observed with a controlFiles label and keeps the file', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
   const f = await setup(t, {roles: {arc_implementer: 'codex'}});
   const hook = path.join(f.cwd, '.git/hooks/pre-commit');
   const content = '# Changed by the fake child\n';
@@ -2000,7 +2025,7 @@ test('read role creating .claude/settings.local.json fails permission_violation_
   assert.equal(await fs.readFile(file, 'utf8'), '{}');
 });
 
-test('unreadable hooks directory before spawn fails execution_failed without spawning', {skip: process.getuid?.() === 0}, async t => {
+test('unreadable hooks directory before spawn fails execution_failed without spawning', {skip: process.platform === 'win32' ? 'POSIX-only: directory mode 0o000 makes the hooks directory unreadable' : process.getuid?.() === 0}, async t => {
   const f = await setup(t);
   await f.codex.setScenario(codexOk(f, 94));
   const prepared = await prepare(f, 'arc_planner');
@@ -2022,7 +2047,7 @@ test('unreadable hooks directory before spawn fails execution_failed without spa
 test('clean run with git status inside the child completes', async t => {
   const f = await setup(t);
   await f.codex.setScenario(codexOk(f, 95));
-  const cli = path.join(f.binDir, 'codex');
+  const cli = fakeCliFile(f.binDir, 'codex');
   const source = await fs.readFile(cli, 'utf8');
   const marker = "let stdin='';";
   assert.ok(source.includes(marker));
@@ -2039,7 +2064,7 @@ test('clean run with git status inside the child completes', async t => {
 
 test('routing commands are denied inside a bridge child (ARC_BRIDGE_CHILD set) and nothing is reserved or started', async t => {
   const f = await setup(t);
-  const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
+  const base = hostBase(f);
   const inputs = {'routing-status': base, 'prepare-dispatch': {...base, role: 'arc_planner', expectedRevision: f.revision, requestId: 'bc-1', taskId: 'bc-t'}, 'run-dispatch': {...base, dispatchId: 'nope', brief: 'x'}, observe: {...base, dispatchId: 'nope'}, resume: {...base, dispatchId: 'nope', brief: 'x'}, cancel: {...base, dispatchId: 'nope'}};
   for (const [command, input] of Object.entries(inputs)) {
     const {exitCode: code, result: json} = await executeWorkflowRequest(
@@ -2092,7 +2117,7 @@ async function assertRunHeldUnchanged(t, f, dispatchId, code, suffix) {
   await assert.rejects(fs.stat(path.join(dirOf(f, dispatchId), 'brief.md')), {code: 'ENOENT'});
 }
 
-test('run final Tester holds a stale reservation and allows a fresh recheck after cancellation', async t => {
+test('run final Tester holds a stale reservation and allows a fresh recheck after cancellation', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const f = await setupFinalTester(t, {completedFinal: true});
   const {dispatchId} = await prepareFinalTester(f, 'shard');
   const reservedAt = Date.parse((await readLease(f.claudeHome, dispatchId)).createdAt);
@@ -2107,7 +2132,7 @@ test('run final Tester holds a stale reservation and allows a fresh recheck afte
   assert.equal(result.routeStatus, 'starting', JSON.stringify(result.reasons));
 });
 
-test('run final Tester holds in the Reviewer correction loop while task Tester can start', async t => {
+test('run final Tester holds in the Reviewer correction loop while task Tester can start', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const f = await setupFinalTester(t, {completedFinal: true});
   const {dispatchId} = await prepareFinalTester(f, 'shard');
   const reservedAt = Date.parse((await readLease(f.claudeHome, dispatchId)).createdAt);
@@ -2120,7 +2145,7 @@ test('run final Tester holds in the Reviewer correction loop while task Tester c
   assert.equal(result.routeStatus, 'starting', JSON.stringify(result.reasons));
 });
 
-test('run final Tester allows current initial reservations', async t => {
+test('run final Tester allows current initial reservations', {skip: process.platform === 'win32' && "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target"}, async t => {
   for (const [label, plan, laterWorkflow] of [
     ['no later fix', true, null],
     ['fix in another workflow', true, 'wf-other'],
@@ -2157,7 +2182,7 @@ async function seedWorktreeWriter(f, dispatchId, {
   }
 }
 
-test('run holds allowed_paths_overlap while an overlapping bridge writer is active in the same worktree', async t => {
+test('run holds allowed_paths_overlap while an overlapping bridge writer is active in the same worktree', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
   const f = await setup(t, {roles: {arc_implementer: 'codex'}});
   const {dispatchId} = await prepare(f, 'arc_implementer', {extra: {allowedPaths: ['src/a.js']}});
   await seedWorktreeWriter(f, dispatchId);
@@ -2174,7 +2199,7 @@ test('run holds allowed_paths_overlap while an overlapping bridge writer is acti
   await assert.rejects(fs.stat(dirOf(f, dispatchId)), {code: 'ENOENT'});
 });
 
-test('run starts and records the worktree when no active writer overlaps', async t => {
+test('run starts and records the worktree when no active writer overlaps', {skip: process.platform === 'win32' && "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target"}, async t => {
   for (const [label, owner, role = 'arc_implementer'] of [
     ['writer in a different worktree', {worktree: '/different-worktree'}],
     ['disjoint allowedPaths', {allowedPaths: ['docs/']}],
@@ -2197,7 +2222,7 @@ test('run starts and records the worktree when no active writer overlaps', async
   }
 });
 
-test('supervisor attributes owned paths and fails on unowned paths', async t => {
+test('supervisor attributes owned paths and fails on unowned paths', {skip: process.platform === 'win32' && "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target"}, async t => {
   const attributed = [{path: 'owned/y', owners: ['fixed-a']}];
   for (const [label, owner, stray, changedPaths, expected] of [
     ['active writer and stray path', {}, true, ['stray/z'], attributed],
@@ -2213,7 +2238,7 @@ test('supervisor attributes owned paths and fails on unowned paths', async t => 
       await f.codex.setScenario(codexOk(f, 94, {writes}, {sandbox: 'workspace-write'}));
       const {dispatchId} = await prepare(f, 'arc_implementer', {extra: {allowedPaths: ['mine/']}});
       await seedWorktreeWriter(f, dispatchId, {allowedPaths: ['owned/'], ...owner});
-      const base = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', dispatchId};
+      const base = {...hostBase(f), dispatchId};
       const started = await runRequest(f, 'run-dispatch', {...base, brief: 'x'});
       assert.equal(started.json.routeStatus, 'starting', started.stdout);
       let observed;
@@ -2333,7 +2358,8 @@ for (const entry of ['initial run', 'supervisor']) {
     assert.deepEqual(await platformHoldSnapshot(b), before);
     assert.deepEqual(await readHeartbeat(f.claudeHome, dispatchId), heartbeat);
     assert.deepEqual(await readLease(f.claudeHome, staleId), stale);
-    if (entry === 'initial run') {
+    // Injecting darwin and then running the fake Codex CLI to the end has no meaning on a real Windows host.
+    if (entry === 'initial run' && process.platform !== 'win32') {
       assert.equal((await launch('darwin')).decision, 'allow');
       await b.supervise({hostOs: 'darwin'});
       assert.equal((await b.lease()).state, 'completed');
@@ -2342,7 +2368,7 @@ for (const entry of ['initial run', 'supervisor']) {
   });
 }
 
-test('a UI run appends the shared text and full documents', async t => {
+test('a UI run appends the shared text and full documents', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const b = await uiBridge(t);
   const started = await b.start();
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
@@ -2352,7 +2378,7 @@ test('a UI run appends the shared text and full documents', async t => {
   assert.ok(brief.includes(path.join(b.directory, 'ui-skills/ui-ux-pro-max/scripts/search.py')));
 });
 
-test('a combined brief over 262144 bytes is denied and stays reserved', async t => {
+test('a combined brief over 262144 bytes is denied and stays reserved', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14)"}, async t => {
   const b = await uiBridge(t);
   const started = await b.start('가'.repeat(87000));
   assert.deepEqual(started.invalidFields, [{field: 'brief', problem: 'out_of_range', expected: 'at most 262144 bytes including ARC UI skill text'}]);
@@ -2360,7 +2386,7 @@ test('a combined brief over 262144 bytes is denied and stays reserved', async t 
   assert.equal(fsSync.existsSync(b.directory), false);
 });
 
-test('materials damaged after preparation hold the run without a supervisor', async t => {
+test('materials damaged after preparation hold the run without a supervisor', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14)"}, async t => {
   const b = await uiBridge(t);
   await fs.writeFile(path.join(b.material, 'scripts/search.py'), 'damaged');
   assert.deepEqual(codes(await b.start()), ['activation_unverified']);
@@ -2369,7 +2395,7 @@ test('materials damaged after preparation hold the run without a supervisor', as
 });
 
 for (const [name, opts] of [['none', {surfaces: ['none']}], ['version 4', {version: 4}]]) {
-  test(`a ${name} lease sends the original brief only`, async t => {
+  test(`a ${name} lease sends the original brief only`, {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14)"}, async t => {
     const b = await uiBridge(t, opts);
     const started = await b.start();
     assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
@@ -2383,7 +2409,7 @@ for (const [name, opts] of [['none', {surfaces: ['none']}], ['version 4', {versi
   });
 }
 
-test('missing evidence fails the dispatch and frees the slot', async t => {
+test('missing evidence fails the dispatch and frees the slot', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const b = await uiBridge(t, {outputFile: 'No evidence'});
   assert.equal((await b.start()).decision, 'allow');
   await b.supervise();
@@ -2399,7 +2425,7 @@ test('missing evidence fails the dispatch and frees the slot', async t => {
   assert.equal(NON_TERMINAL.includes(lease.state), false);
 });
 
-test('bridge completion rejects an applied item copied from the UI brief', async t => {
+test('bridge completion rejects an applied item copied from the UI brief', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const example = {version: 1, materials: {'ui-ux-pro-max': {
     status: 'used', search: {status: 'not_required', detail: 'Terminal'},
     applied: [{rule: 'keyboard-navigation', change: 'Added arrow-key navigation'},
@@ -2417,7 +2443,7 @@ test('bridge completion rejects an applied item copied from the UI brief', async
     [['uiEvidence.materials.ui-ux-pro-max.applied[1]', 'invalid_value']]);
 });
 
-test('valid evidence is stored in the same write as completed', async t => {
+test('valid evidence is stored in the same write as completed', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const b = await uiBridge(t);
   assert.equal((await b.start()).decision, 'allow');
   await b.supervise();
@@ -2432,7 +2458,7 @@ test('valid evidence is stored in the same write as completed', async t => {
   assert.equal(fsSync.existsSync(path.join(b.directory, 'ui-skills')), false);
 });
 
-test('bridge preparation delivers UI materials and resume accepts evidence after completion is refused', async t => {
+test('bridge preparation delivers UI materials and resume accepts evidence after completion is refused', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const b = await uiBridge(t, {outputFile: 'No evidence'});
   assert.equal(b.prepared.uiSkills.delivery, 'runtime');
   assert.equal(b.prepared.uiSkills.briefText, null);
@@ -2459,7 +2485,7 @@ test('bridge preparation delivers UI materials and resume accepts evidence after
 });
 
 for (const scenario of ['existing folder', 'copy failure', 'failure before start', 'copy write failure', 'replaced folder', 'cancel', 'nonzero exit', 'unobserved exit']) {
-  test(`UI material lifecycle preserves the outcome for ${scenario}`, async t => {
+  test(`UI material lifecycle preserves the outcome for ${scenario}`, {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
     const b = await uiBridge(t, {outputFile: scenario === 'replaced folder' ? t7Block(t7Evidence) : 'No evidence',
       exitCode: scenario === 'nonzero exit' ? 1 : undefined});
     const directory = path.join(b.directory, 'ui-skills');
@@ -2489,8 +2515,8 @@ for (const scenario of ['existing folder', 'copy failure', 'failure before start
       });
     }
     if (scenario === 'replaced folder') options.afterSpawn = async () => {
-      assert.equal(await mode(directory), 0o700);
-      assert.equal(await mode(path.join(directory, 'ui-ux-pro-max/scripts/search.py')), 0o600);
+      if (process.platform !== 'win32') assert.equal(await mode(directory), 0o700);
+      if (process.platform !== 'win32') assert.equal(await mode(path.join(directory, 'ui-ux-pro-max/scripts/search.py')), 0o600);
       assert.equal(fsSync.existsSync(path.join(directory, 'agent-browser')), false);
       await fs.rename(directory, directory + '-original');
       await fs.mkdir(directory);
@@ -2538,14 +2564,14 @@ for (const scenario of ['existing folder', 'copy failure', 'failure before start
   });
 }
 
-test('a web Tester child can read the copied agent-browser documents', async t => {
+test('a web Tester child can read the copied agent-browser documents', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const evidence = {version: 1, materials: {...t7Evidence.materials,
     'agent-browser': {status: 'unavailable', reason: 'program_missing', detail: 'Fixture environment'},
   }};
   const b = await uiBridge(t, {role: 'arc_tester', surfaces: ['web'], outputFile: t7Block(evidence)});
   const input = path.join(b.directory, 'ui-skills/agent-browser/core/guide.md');
   const output = path.join(b.f.base, 't7-child-read');
-  const cli = path.join(b.f.binDir, 'codex');
+  const cli = fakeCliFile(b.f.binDir, 'codex');
   const source = await fs.readFile(cli, 'utf8');
   const marker = "let stdin='';";
   assert.ok(source.includes(marker));
@@ -2557,7 +2583,7 @@ test('a web Tester child can read the copied agent-browser documents', async t =
   assert.equal((await b.lease()).state, 'completed');
 });
 
-test('UI resume clears stored evidence and removes owned folders from multiple earlier segments', async t => {
+test('UI resume clears stored evidence and removes owned folders from multiple earlier segments', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const b = await uiBridge(t);
   assert.equal((await b.start()).decision, 'allow');
   const resume = () => resumeRoleDispatch({context: b.f.context(), dispatchId: b.dispatchId,
@@ -2605,7 +2631,7 @@ for (const [label, outputFile, valid, problem] of [
     applied: Array.from({length: 6}, () => ({rule: '', change: ''})),
   }}}), false, 'out_of_range'],
 ]) {
-  test(`bridge evidence handles ${label}`, async t => {
+  test(`bridge evidence handles ${label}`, {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
     const b = await uiBridge(t, {outputFile});
     assert.equal((await b.start()).decision, 'allow');
     await b.supervise();
@@ -2626,7 +2652,7 @@ for (const [label, outputFile, valid, problem] of [
   });
 }
 
-test('resuming a version 4 bridge skips UI delivery and evidence checks', async t => {
+test('resuming a version 4 bridge skips UI delivery and evidence checks', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const b = await uiBridge(t, {version: 4, outputFile: 'No evidence'});
   assert.equal((await b.start()).decision, 'allow');
   await b.supervise();
@@ -2645,7 +2671,7 @@ test('resuming a version 4 bridge skips UI delivery and evidence checks', async 
   assert.equal(await fs.readFile(path.join(b.directory, 'segments/1/brief.md'), 'utf8'), RESUME_PREAMBLE + 'original resume');
 });
 
-test('a bridge task tester with none receives only the original brief and completes without an evidence block', async t => {
+test('a bridge task tester with none receives only the original brief and completes without an evidence block', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); UI material delivery under test requires an implementer or tester lease"}, async t => {
   const b = await uiBridge(t, {role: 'arc_tester', testerMode: 'task', surfaces: ['none'], outputFile: 'Final report'});
   assert.equal((await b.start()).decision, 'allow');
   assert.equal(await fs.readFile(path.join(b.directory, 'brief.md'), 'utf8'), 'original brief');
@@ -2722,7 +2748,7 @@ test('T5b-job-record: runBridgeDispatch hands the segment artifact directory to 
   const f = await setup(t);
   const prepared = await prepare(f, 'arc_planner');
   let seen;
-  const result = await run(f, prepared.dispatchId, 'x', {startSupervisor: async options => { seen = options; return {pid: process.pid, startTime: processStartTime(process.pid)}; }});
+  const result = await run(f, prepared.dispatchId, 'x', {startSupervisor: async options => { seen = options; return {pid: supervisorPid(), startTime: processStartTime(supervisorPid())}; }});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   assert.equal(seen.artifactDir, path.join(f.cwd, '.git/arc/workflows/wf-1/dispatches', prepared.dispatchId));
   assert.equal(seen.segment, 0);
@@ -2742,7 +2768,8 @@ test('T5b-launcher-spawn: win32 startSupervisor runs the supervisor behind the l
   assert.match(args[1], JOB_NAME);
   assert.deepEqual(args.slice(6), [base.codexHome, base.dispatchId, base.cwd, base.userHome]);
   assert.equal(spawnOptions.windowsHide, true);
-  assert.equal(spawnOptions.detached, false);
+  // The supervisor launcher must outlive the command that started it; libuv ties a non-detached child to its parent's Job.
+  assert.equal(spawnOptions.detached, true);
   assert.equal(spawnOptions.stdio, 'ignore');
   assert.deepEqual(jobRecord, {version: 1, dispatchId: base.dispatchId, segment: 2, kind: 'supervisor', jobName: args[1], launcherPid: null, launcherStartTime: null});
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'job.json'), 'utf8')), {...jobRecord, launcherPid: harness.pid, launcherStartTime: WIN_FILETIME});
@@ -2792,4 +2819,172 @@ test('T5b-failure-reasons: win32 startSupervisor leaves a Job alone when the lau
   const base = {codexHome: dir, dispatchId: '0a1b2c3d-1111-4222-8333-444455556666', cwd: dir, userHome: dir, env: {}, artifactDir: dir, segment: 0};
   await assert.rejects(startSupervisor({...base, hostOs: 'win32', native: harness.native, spawn: conflicting, resolveLauncher: () => WIN_LAUNCHER}), /start time unavailable/);
   assert.deepEqual(harness.log.filter(([name]) => name === 'open' || name === 'terminate'), []);
+});
+
+// T7 (CI only): real arc-launcher.exe, Job objects and process table on Windows, without injected natives.
+const REAL_WINDOWS = {skip: process.platform !== 'win32' && 'requires a real Windows process table, Job objects and arc-launcher.exe', timeout: 240000};
+const PROBE_SOURCE = "const fs=require('node:fs'),cp=require('node:child_process');" +
+  "const gc=cp.spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});" +
+  "fs.writeFileSync(process.argv[1]+'.tmp',JSON.stringify({pid:process.pid,ppid:process.ppid,grandchild:gc.pid}));" +
+  "fs.renameSync(process.argv[1]+'.tmp',process.argv[1]);setInterval(()=>{},1000);";
+
+async function waitUntil(check, message, ms = 20000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) assert.fail(typeof message === 'function' ? await message() : message);
+    await sleep(50);
+  }
+}
+const readyJson = async file => waitUntil(async () => fsSync.existsSync(file) && JSON.parse(await fs.readFile(file, 'utf8')), `no probe file at ${file} within 20s`);
+// Lease, supervisor-side files and the CLI stderr of one dispatch, attached to failure messages so a CI log can be judged without a rerun.
+const describeDispatch = (f, dispatchId) => describeDispatchWith(f, dispatchId, readLease);
+const tableRow = pid => processTable().find(row => row.pid === pid);
+
+// Starts the real launcher with a stand-in supervisor: only the target after `--` is replaced, so the launcher, the Job and the process table are real.
+async function startProbeSupervisor(t, {segment = 0} = {}) {
+  const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'arc-t7-launcher-'));
+  const dispatchId = randomUUID();
+  const probeFile = path.join(dir, 'probe.json');
+  const lease = {dispatchId, segment};
+  const spawnProbe = (file, args, options) => spawn(file, [...args.slice(0, args.indexOf('--') + 1), process.execPath, '-e', PROBE_SOURCE, '--', probeFile], options);
+  const state = {dir, dispatchId, lease, probeFile, started: null, probe: null};
+  t.after(async () => {
+    try { if (state.started) await terminateRecordedJob(dir, lease, state.started, 'supervisor', {}, {graceMs: 3000}); } catch { /* best effort */ }
+    for (const pid of [state.started?.pid, state.probe?.pid, state.probe?.grandchild]) { if (pid) try { process.kill(pid); } catch { /* already gone */ } }
+    await fs.rm(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+  });
+  state.started = await startSupervisor({codexHome: dir, dispatchId, cwd: dir, userHome: dir, env: process.env, artifactDir: dir, segment, spawn: spawnProbe});
+  state.probe = await readyJson(probeFile);
+  return state;
+}
+
+test('T7-launcher: startSupervisor runs the supervisor behind the real arc-launcher and records its identity in job.json', REAL_WINDOWS, async t => {
+  const s = await startProbeSupervisor(t);
+  const {started, probe, dir, lease} = s;
+  assert.equal(probe.ppid, started.pid, `supervisor ppid=${probe.ppid} but the launcher pid is ${started.pid}`);
+  assert.notEqual(probe.pid, started.pid, 'the supervisor must be a child of the launcher, not the launcher itself');
+  const row = tableRow(started.pid);
+  assert.equal(row?.startTime, started.startTime, `process table row for launcher ${started.pid}: ${JSON.stringify(row)}`);
+  const record = await readJobRecord(dir, lease);
+  assert.deepEqual({...record, jobName: undefined}, {version: 1, dispatchId: s.dispatchId, segment: 0, kind: 'supervisor', jobName: undefined, launcherPid: started.pid, launcherStartTime: started.startTime}, JSON.stringify(record));
+  assert.match(record.jobName, /^Local\\arc-job-[^\\/\s]{8}-[0-9a-f]{16}$/);
+  assert.ok(record.jobName.startsWith(`Local\\arc-job-${s.dispatchId.slice(0, 8)}-`), record.jobName);
+  const members = jobProcessIds(jobOpen(record.jobName));
+  assert.ok(members.includes(probe.pid) && members.includes(probe.grandchild), `Job ${record.jobName} members ${JSON.stringify(members)} lack supervisor ${probe.pid} or grandchild ${probe.grandchild}`);
+});
+
+test('T7-launcher: terminateRecordedJob ends the supervisor and its grandchild and leaves nothing in the Job', REAL_WINDOWS, async t => {
+  const s = await startProbeSupervisor(t);
+  const {started, probe, dir, lease} = s;
+  const record = await readJobRecord(dir, lease);
+  const result = await terminateRecordedJob(dir, lease, started, 'supervisor', {}, {graceMs: 5000});
+  assert.equal(result, 'terminated', `terminateRecordedJob returned ${result} for launcher ${started.pid}`);
+  await waitUntil(() => !tableRow(probe.pid) && !tableRow(probe.grandchild), `pid ${probe.pid} or ${probe.grandchild} still in the process table after the Job was terminated: ${JSON.stringify([tableRow(probe.pid), tableRow(probe.grandchild)])}`, 10000);
+  await waitUntil(() => !tableRow(started.pid), `launcher ${started.pid} still running after its Job was terminated`, 10000);
+  const again = await terminateRecordedJob(dir, lease, started, 'supervisor', {}, {graceMs: 1000});
+  assert.equal(again, 'gone', `second call for the vanished launcher ${started.pid} on ${record.jobName}`);
+});
+
+test('T7-launcher: terminateRecordedJob never touches the Job when the identity or the kind does not match', REAL_WINDOWS, async t => {
+  const s = await startProbeSupervisor(t);
+  const {started, probe, dir, lease} = s;
+  const wrongStart = await terminateRecordedJob(dir, lease, {pid: started.pid, startTime: '1'}, 'supervisor', {}, {graceMs: 500});
+  assert.equal(wrongStart, 'unverified', 'a different start time');
+  const wrongPid = await terminateRecordedJob(dir, lease, {pid: probe.pid, startTime: started.startTime}, 'supervisor', {}, {graceMs: 500});
+  assert.equal(wrongPid, 'unverified', 'a different pid');
+  const wrongKind = await terminateRecordedJob(dir, lease, started, 'child', {}, {graceMs: 500});
+  assert.equal(wrongKind, 'record_unavailable', 'a different record kind');
+  const wrongLease = await terminateRecordedJob(dir, {dispatchId: randomUUID(), segment: 0}, started, 'supervisor', {}, {graceMs: 500});
+  assert.equal(wrongLease, 'record_unavailable', 'a record bound to another dispatch');
+  assert.ok(tableRow(probe.pid) && tableRow(probe.grandchild) && tableRow(started.pid), `a process was ended by a mismatched request: ${JSON.stringify([started.pid, probe.pid, probe.grandchild].map(tableRow))}`);
+});
+
+test('T7-launcher: a crashed launcher closes the Job, leaves job.json stale and later recovery reports gone', REAL_WINDOWS, async t => {
+  const s = await startProbeSupervisor(t);
+  const {started, probe, dir, lease} = s;
+  process.kill(started.pid);
+  await waitUntil(() => !tableRow(probe.pid) && !tableRow(probe.grandchild) && !tableRow(started.pid), `after killing launcher ${started.pid} these remain: ${JSON.stringify([started.pid, probe.pid, probe.grandchild].map(tableRow))}`, 15000);
+  assert.equal(await terminateRecordedJob(dir, lease, started, 'supervisor', {}, {graceMs: 1000}), 'gone');
+  // A crash between the spawn and the second job.json write leaves no launcher identity, so nothing may be terminated.
+  const record = await readJobRecord(dir, lease);
+  await fs.writeFile(path.join(dir, 'job.json'), JSON.stringify({...record, launcherPid: null, launcherStartTime: null}));
+  assert.equal(await terminateRecordedJob(dir, lease, started, 'supervisor', {}, {graceMs: 500}), 'unverified');
+});
+
+test('T7-launcher: a second launcher with the same Job name exits 0xA4C0 and leaves the first Job running', REAL_WINDOWS, async t => {
+  const launcher = resolveRuntimeExecutable('arc-launcher');
+  const jobName = createJobName({dispatchId: randomUUID()});
+  const hold = launcherInvocation({launcher, jobName, noWindow: true, file: process.execPath, args: ['-e', 'setInterval(()=>{},1000)']});
+  const first = spawn(hold.file, hold.args, {stdio: 'ignore', windowsHide: true});
+  t.after(() => { try { jobTerminate(jobOpen(jobName)); } catch { /* no Job */ } try { first.kill(); } catch { /* gone */ } });
+  const before = await waitUntil(() => { try { const ids = jobProcessIds(jobOpen(jobName)); return ids.length ? ids : null; } catch { return null; } }, `Job ${jobName} was not created by launcher ${first.pid}`);
+  const rival = launcherInvocation({launcher, jobName, noWindow: true, file: process.execPath, args: ['-e', 'process.exit(0)']});
+  const second = spawnSync(rival.file, rival.args, {encoding: 'utf8', timeout: 30000, windowsHide: true});
+  assert.equal(second.status, JOB_NAME_CONFLICT_EXIT, `second launcher status=${second.status} signal=${second.signal} stderr=${second.stderr} error=${second.error?.message}`);
+  const after = jobProcessIds(jobOpen(jobName));
+  assert.deepEqual(after.sort(), before.sort(), `the first Job's members changed: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`);
+  assert.ok(tableRow(first.pid), `the first launcher ${first.pid} was ended by the conflicting one`);
+});
+
+test('T7-end-to-end: a Claude scouter completes through the real supervisor, launcher and CLI shim, and no process is left', REAL_WINDOWS, async t => {
+  const f = await claudeSetup(t);
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter')), claudeResult()], writes: [transcript(f)]});
+  const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
+  const started = await run(f, prepared.dispatchId);
+  assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+  const done = await settle(f, prepared.dispatchId);
+  assert.equal(done.routeStatus, 'completed', JSON.stringify({status: done.routeStatus, reasons: done.reasons}));
+  assert.equal(await fs.readFile(done.resultPath, 'utf8'), 'claude done');
+  const lease = await readLease(f.claudeHome, prepared.dispatchId);
+  assert.equal(lease.state, 'completed', JSON.stringify(lease.reasons));
+  const job = await readJobRecord(artifactOf(done), lease);
+  assert.ok(job, `job.json missing or invalid in ${artifactOf(done)}`);
+  assert.equal(job.kind, 'child');
+  assert.equal(job.launcherPid, lease.child.pid, `job.json launcher ${job.launcherPid} vs lease child ${lease.child.pid}`);
+  assert.equal(job.launcherStartTime, lease.child.startTime);
+  assert.ok(await waitDead(lease.supervisor.pid), `supervisor launcher ${lease.supervisor.pid} still running`);
+  const registered = (await fs.readFile(fixturePidFile(f.base), 'utf8').catch(() => '')).split(/\s+/).filter(Boolean).map(Number);
+  assert.ok(registered.length > 0, 'the fake CLI never registered itself');
+  await waitUntil(() => registered.every(pid => !tableRow(pid)), `fixture processes still running: ${JSON.stringify(registered.map(tableRow).filter(Boolean))}`, 10000);
+  await waitUntil(() => { try { jobOpen(job.jobName); return false; } catch (error) { return error.code === 'ENOENT'; } }, `Job ${job.jobName} still exists after completion`, 10000);
+});
+
+test('T7-detached: a supervisor started by a separate process outlives it and completes the delegation', REAL_WINDOWS, async t => {
+  const f = await claudeSetup(t);
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter')), claudeResult()], writes: [transcript(f)]});
+  const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
+  const module = pathToFileURL(path.join(process.cwd(), 'lib/runtime/role-bridge.mjs')).href;
+  const script = `import {runBridgeDispatch} from ${JSON.stringify(module)};
+const result = await runBridgeDispatch(JSON.parse(process.argv[1]));
+process.stdout.write(JSON.stringify({decision: result.decision, reasons: result.reasons}));`;
+  const input = JSON.stringify({context: f.context(), dispatchId: prepared.dispatchId, brief: 'do the task', policy: policyWith()});
+  // This process ends right after starting the supervisor; its Job must not take the supervisor with it.
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, input], {encoding: 'utf8', env: f.env, timeout: 60000});
+  assert.equal(child.status, 0, `starter failed: ${child.stderr}`);
+  assert.equal(JSON.parse(child.stdout).decision, 'allow', child.stdout);
+  const done = await settle(f, prepared.dispatchId);
+  assert.equal(done.routeStatus, 'completed', JSON.stringify({status: done.routeStatus, reasons: done.reasons}) + '\n' + await describeDispatch(f, prepared.dispatchId));
+  assert.equal(await fs.readFile(done.resultPath, 'utf8'), 'claude done');
+});
+
+test('T7-end-to-end: cancelling a running Claude scouter ends its whole Job', REAL_WINDOWS, async t => {
+  const f = await claudeSetup(t);
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter'))], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
+  const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
+  const started = await run(f, prepared.dispatchId);
+  assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+  const running = await waitUntil(async () => { const lease = await readLease(f.claudeHome, prepared.dispatchId); return lease.state === 'running' && fsSync.existsSync(path.join(f.base, 'gc.pid')) && lease; }, 'the dispatch never reached running with its grandchild', 60000);
+  const grandchild = Number((await fs.readFile(path.join(f.base, 'gc.pid'), 'utf8')).trim());
+  assert.ok(tableRow(grandchild), `grandchild ${grandchild} is not running before the cancel`);
+  const cancelled = await cancelRoleDispatch({context: f.context(), dispatchId: prepared.dispatchId, policy: policyWith(hostClaudeGates)});
+  // A live supervisor records cancelled itself after it observes the Job empty, so the first answer is cancelling.
+  assert.equal(cancelled.routeStatus, 'cancelling', JSON.stringify({status: cancelled.routeStatus, reasons: cancelled.reasons}));
+  const started0 = Date.now();
+  await waitUntil(async () => (await readLease(f.claudeHome, prepared.dispatchId)).state === 'cancelled',
+    async () => `lease still not cancelled ${Date.now() - started0}ms after the cancel: ${await describeDispatch(f, prepared.dispatchId)}`, 30000);
+  await waitUntil(() => !tableRow(grandchild) && !tableRow(running.child.pid), `after the cancel, grandchild ${grandchild} or launcher ${running.child.pid} is still running`, 15000);
+  const registered = (await fs.readFile(fixturePidFile(f.base), 'utf8').catch(() => '')).split(/\s+/).filter(Boolean).map(Number);
+  await waitUntil(() => registered.every(pid => !tableRow(pid)), `fixture processes still running: ${JSON.stringify(registered.map(tableRow).filter(Boolean))}`, 10000);
 });

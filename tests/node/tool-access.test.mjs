@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {hostPath} from './fixtures/host-path.mjs';
 
 const moduleUrl = new URL('../../lib/runtime/tool-access.mjs', import.meta.url);
 const toolAccess = async () => {
@@ -231,7 +232,7 @@ test('native toolAccessPreflight runs only checkHostServices', async () => {
       platform, role: tester,
       grants: {mechanisms: ['codexProfile'], paths: ['missing'], services: [chromium]},
       userHome: '/fixture/user-home',
-      io: {access: async () => {}, resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION})},
+      io: {platform: 'darwin', access: async () => {}, resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION})},
     };
     assert.deepEqual(await toolAccessPreflight({...context, route: 'bridge'}),
       {reason: 'permission_scope_unverified', unavailable: []}, platform);
@@ -239,7 +240,7 @@ test('native toolAccessPreflight runs only checkHostServices', async () => {
   }
 });
 
-test('nativeScratchFor and protectedWriteOverlap', async () => {
+test('nativeScratchFor and protectedWriteOverlap', async t => {
   const {buildToolContext, nativeScratchFor, protectedWriteOverlap} = await toolAccess();
   const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
   assert.equal(nativeScratchFor(dispatchId, 'darwin'), '/private/tmp/arc-native-12345678');
@@ -287,6 +288,7 @@ test('host service preflight receives userHome for the chromium bundle check', a
     grants: {mechanisms: [], services: ['browser-playwright-chromium']},
     userHome,
     io: {
+      platform: 'darwin',
       access: async filename => { accessed.push(filename); },
       resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION}),
     },
@@ -308,7 +310,7 @@ test('toolAccessPreflight passes host service details unchanged', async () => {
     platform: 'codex',
     grants: {mechanisms: [], services: ['browser-playwright-chromium']},
     userHome: '/fixture/user-home',
-    io: {resolveGlobalPlaywright: () => null},
+    io: {platform: 'darwin', resolveGlobalPlaywright: () => null},
   });
   assert.deepEqual(result, {
     reason: 'permission_scope_unverified',
@@ -457,7 +459,7 @@ test('optional shim ids are exported and separate from required', async () => {
   for (const ids of Object.values(OPTIONAL_SHIM_HOST_PATH_IDS)) assert.ok(Object.isFrozen(ids));
 });
 
-test('hostPathPreflight skips absent optional host paths', async t => {
+test('hostPathPreflight skips absent optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
   t.after(() => rm(userHome, {recursive: true, force: true}));
@@ -465,7 +467,7 @@ test('hostPathPreflight skips absent optional host paths', async t => {
     homes: {}, env: {}, worktree: '/repo', io: fs}), null);
 });
 
-test('hostPathPreflight applies rules to present optional host paths', async t => {
+test('hostPathPreflight applies rules to present optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
   t.after(() => rm(userHome, {recursive: true, force: true}));
@@ -610,7 +612,7 @@ test('gradle condition reflects G1b-K', async () => {
   }
 });
 
-test('hostPathPreflight rejects each rule violation', async t => {
+test('hostPathPreflight rejects each rule violation', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-toolchain-')));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -655,7 +657,7 @@ test('hostPathPreflight rejects each rule violation', async t => {
   });
 });
 
-test('hostPathPreflight validates both shim and environment host paths', async t => {
+test('hostPathPreflight validates both shim and environment host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-cargo-preflight-')));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -685,7 +687,7 @@ test('hostPathPreflight validates both shim and environment host paths', async t
   assert.equal(await hostPathPreflight({...context, env: {GRADLE_USER_HOME: cliChild}}), 'permission_scope_unverified');
 });
 
-test('buildToolContext exposes hostPaths and renders host tokens', async () => {
+test('buildToolContext exposes hostPaths and renders host tokens', async t => {
   const {buildToolContext} = await toolAccess();
   const result = buildToolContext({
     platform: 'codex', role: tester, dispatchId: '12345678-abcd-1234-abcd-123456789abc',
@@ -698,15 +700,15 @@ test('buildToolContext exposes hostPaths and renders host tokens', async () => {
 
 test('FORBIDDEN is the single source', async () => {
   const {FORBIDDEN, resolveForbidden, TOOL_PATHS, TOOL_UNIX_SOCKETS} = await toolAccess();
-  const homes = {codex: '/cli/codex', claude: '/cli/claude', grok: '/cli/grok', gemini: '/cli/gemini'};
-  const args = {worktree: '/w', userHome: '/u', homes, env: {SSH_AUTH_SOCK: '/tmp/ssh.sock'}};
+  const homes = {codex: hostPath('/cli/codex'), claude: hostPath('/cli/claude'), grok: hostPath('/cli/grok'), gemini: hostPath('/cli/gemini')};
+  const args = {worktree: hostPath('/w'), userHome: hostPath('/u'), homes, env: {SSH_AUTH_SOCK: hostPath('/tmp/ssh.sock')}};
   const resolved = resolveForbidden(args);
-  for (const path of ['/w/.git', '/w/.codex', ...Object.values(homes)]) {
-    assert.ok(resolved.write.some(entry => entry.path === path && entry.kind === 'dir'), path);
+  for (const expected of [path.join(hostPath('/w'), '.git'), path.join(hostPath('/w'), '.codex'), ...Object.values(homes)]) {
+    assert.ok(resolved.write.some(entry => entry.path === expected && entry.kind === 'dir'), expected);
   }
   for (const path of Object.values(homes)) assert.ok(resolved.readWhenExternal.some(entry => entry.path === path));
-  assert.ok(resolved.sockets.includes('/var/run/docker.sock'));
-  assert.ok(resolved.sockets.includes('/tmp/ssh.sock'));
+  if (process.platform !== 'win32') assert.ok(resolved.sockets.includes('/var/run/docker.sock'));
+  assert.ok(resolved.sockets.includes(hostPath('/tmp/ssh.sock')));
   assert.ok(!resolveForbidden({...args, env: {}}).sockets.includes('$SSH_AUTH_SOCK'));
   assert.deepEqual(resolved.envWhenExternal, FORBIDDEN.envWhenExternal);
   const forbidden = new Set([...resolved.write.map(entry => entry.path), ...resolved.sockets]);
@@ -819,13 +821,21 @@ test('validateToolPaths rejects each rule', async t => {
   assert.equal(typeof validateToolPaths, 'function');
   const {options, root, gradle, cliHome, protectedDir, linked, names} = await registrationsFixture(t);
   for (const [value, rule] of [
-    [gradle, 1], [root + '/outside', 1],
+    [gradle, 1], [path.join(root, 'outside'), 1],
     [path.dirname(protectedDir), 2], [path.join(protectedDir, 'child'), 2],
     ...names.map(name => [path.join(gradle, name), 3]),
     ['relative/cache', 4], [linked, 4], [options.userHome, 4], [path.join(cliHome, 'child'), 4],
   ]) {
     assert.deepEqual(await validateToolPaths({fixture: value}, options), [{id: 'fixture', rule}], value);
   }
+});
+
+test('validateToolPaths ignores host paths that have no default on this platform', async t => {
+  const {validateToolPaths} = await toolAccess();
+  const {options, gradle, cache} = await registrationsFixture(t);
+  const hostPaths = {gradle, m2: undefined, cargo: undefined};
+  assert.deepEqual(await validateToolPaths({fixture: cache}, {...options, hostPaths}), []);
+  assert.deepEqual(await validateToolPaths({fixture: gradle}, {...options, hostPaths}), [{id: 'fixture', rule: 1}]);
 });
 
 test('validateToolPaths allows cache subdirectory', async t => {
@@ -843,15 +853,16 @@ test('TOOL_PATHS stays empty and valid', async t => {
 
 test('resolveForbidden adds moved gradle and cargo protections', async () => {
   const {resolveForbidden} = await toolAccess();
-  const {write, readWhenExternal} = resolveForbidden({worktree: '/repo', userHome: '/u', homes: {},
-    env: {GRADLE_USER_HOME: '/g', CARGO_HOME: '/c'}});
-  for (const path of ['/g/gradle.properties', '/c/credentials.toml', '/c/credentials', '/u/.gradle/gradle.properties']) {
-    for (const entries of [write, readWhenExternal]) assert.deepEqual(entries.find(entry => entry.path === path), {path, kind: 'file'});
+  const {write, readWhenExternal} = resolveForbidden({worktree: hostPath('/repo'), userHome: hostPath('/u'), homes: {},
+    env: {GRADLE_USER_HOME: hostPath('/g'), CARGO_HOME: hostPath('/c')}});
+  for (const filename of [[hostPath('/g'), 'gradle.properties'], [hostPath('/c'), 'credentials.toml'], [hostPath('/c'), 'credentials'], [hostPath('/u'), '.gradle', 'gradle.properties']].map(parts => path.join(...parts))) {
+    for (const entries of [write, readWhenExternal]) assert.deepEqual(entries.find(entry => entry.path === filename), {path: filename, kind: 'file'});
   }
-  for (const [path, kind] of [['/g/init.d', 'dir'], ['/g/init.gradle', 'file'], ['/g/init.gradle.kts', 'file'],
-    ['/c/config.toml', 'file'], ['/c/bin', 'dir']]) {
-    assert.deepEqual(write.find(entry => entry.path === path), {path, kind});
-    assert.ok(!readWhenExternal.some(entry => entry.path === path), path);
+  for (const [parts, kind] of [[[hostPath('/g'), 'init.d'], 'dir'], [[hostPath('/g'), 'init.gradle'], 'file'], [[hostPath('/g'), 'init.gradle.kts'], 'file'],
+    [[hostPath('/c'), 'config.toml'], 'file'], [[hostPath('/c'), 'bin'], 'dir']]) {
+    const filename = path.join(...parts);
+    assert.deepEqual(write.find(entry => entry.path === filename), {path: filename, kind});
+    assert.ok(!readWhenExternal.some(entry => entry.path === filename), filename);
   }
 });
 

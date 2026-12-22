@@ -12,6 +12,7 @@ import type {Readable} from 'node:stream';
 
 type HostService={kind?:string;browser?:string};
 type HostIo={
+  platform?:NodeJS.Platform;
   access?:(filename:string,mode?:number)=>Promise<void>;
   resolveGlobalPlaywright?:(options:{env?:NodeJS.ProcessEnv})=>ReturnType<typeof resolveGlobalPlaywright>;
   spawn?:typeof childProcess.spawn;
@@ -117,12 +118,16 @@ async function hostServiceProblem(service:HostService|undefined, userHome:unknow
     } catch { return false; }
   }
 
+  // D13: the host services depend on macOS Chrome.app and sandbox-exec; hold them explicitly on win32.
+  const windows = (io.platform ?? process.platform) === 'win32';
   if (service?.kind === 'cdp') {
+    if (windows) return 'browser_missing';
     if (!await executable(CHROME_EXECUTABLE)) return 'browser_missing';
     if (!await executable(SANDBOX_EXEC)) return 'sandbox_exec_missing';
     return null;
   }
   if (service?.kind !== 'playwright' || service.browser !== 'chromium') return 'service_unmeasured';
+  if (windows) return 'sandbox_exec_missing';
 
   let playwright;
   try { playwright = (io.resolveGlobalPlaywright ?? resolveGlobalPlaywright)({env}); }

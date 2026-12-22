@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {serializeLimits} from '../../lib/installer/limits.mjs';
+import {hostPath} from './fixtures/host-path.mjs';
 import * as dispatchStore from '../../lib/runtime/role-dispatch-store.mjs';
 import {createLease, ensureDispatchDirectory, dispatchDirectory, listLeases, pruneTerminalLeases, readHostLimits, readLease, validateLease, writeLease, NON_TERMINAL_STATES, TERMINAL_STATES} from '../../lib/runtime/role-dispatch-store.mjs';
 
@@ -21,19 +22,19 @@ test('state sets are disjoint and complete', () => {
   assert.deepEqual([...TERMINAL_STATES].sort(), ['cancelled', 'completed', 'failed']);
 });
 
-test('lease create/read/write keeps 0600 file and 0700 directory and exact keys', {skip: process.platform === 'win32' && 'POSIX mode bits'}, async t => {
+test('lease create/read/write keeps 0600 file and 0700 directory and exact keys', async t => {
   const home = await tmp(t), created = await createLease(home, lease('d1'));
   assert.equal(created.dispatchId, 'd1');
   const file = path.join(dispatchDirectory(home), 'd1.json');
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
-  assert.equal((await fs.stat(dispatchDirectory(home))).mode & 0o777, 0o700);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(dispatchDirectory(home))).mode & 0o777, 0o700);
   assert.deepEqual(await readLease(home, 'd1'), created);
   assert.equal(await readLease(home, 'missing'), null);
   await assert.rejects(createLease(home, lease('d1')), {code: 'EEXIST'});
   const written = await writeLease(home, {...created, state: 'running'});
   assert.equal(written.state, 'running');
   assert.notEqual(written.updatedAt, created.updatedAt);
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   assert.deepEqual((await fs.readdir(dispatchDirectory(home))), ['d1.json']);
   assert.throws(() => validateLease({...lease('d2'), extra: 1}));
   const missing = lease('d3'); delete missing.segment;
@@ -309,13 +310,13 @@ test('a lease directory that is too open and owned by the current user is correc
   await assert.rejects(createLease(other, lease('linked')), /directory/i);
 });
 
-test('worktree record round-trips with 0600 and rejects malformed records', {skip: process.platform === 'win32' && 'POSIX mode bits'}, async t => {
+test('worktree record round-trips with 0600 and rejects malformed records', async t => {
   const home = await tmp(t);
   await ensureDispatchDirectory(home);
   const record = {version: 1, dispatchId: 'd1', segment: 0, worktree: '/worktree'};
   const file = path.join(dispatchDirectory(home), 'd1.worktree');
   await dispatchStore.writeWorktreeRecord(home, 'd1', record);
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   assert.equal(await fs.readFile(file, 'utf8'), JSON.stringify(record) + '\n');
   assert.deepEqual(await dispatchStore.readWorktreeRecord(home, 'd1'), record);
   for (const bytes of [
@@ -354,12 +355,12 @@ test('worktree record files are not listed as leases and are pruned with their l
   assert.deepEqual(await fs.readdir(dispatchDirectory(home)), ['active.json', 'active.worktree']);
 });
 
-test('repository record round-trips with 0600 and rejects malformed records', {skip: process.platform === 'win32' && 'POSIX mode bits'}, async t => {
+test('repository record round-trips with 0600 and rejects malformed records', async t => {
   const home = await tmp(t);
-  const record = {version: 1, dispatchId: 'd1', repository: '/work/a/.git'};
+  const record = {version: 1, dispatchId: 'd1', repository: hostPath('/work/a/.git')};
   const file = path.join(dispatchDirectory(home), 'd1.repository');
   await dispatchStore.writeRepositoryRecord(home, 'd1', {repository: record.repository});
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   assert.equal(await fs.readFile(file, 'utf8'), JSON.stringify(record) + '\n');
   assert.deepEqual(await dispatchStore.readRepositoryRecord(home, 'd1'), record);
   for (const bytes of [
@@ -369,8 +370,8 @@ test('repository record round-trips with 0600 and rejects malformed records', {s
       {version: 2},
       {dispatchId: 'wrong'},
       {repository: 'relative'},
-      {repository: '/work/a/../a/.git'},
-      {repository: '/work/a\0/.git'},
+      {repository: hostPath('/work/a') + path.sep + '..' + path.sep + 'a' + path.sep + '.git'},
+      {repository: hostPath('/work/a') + '\0' + path.sep + '.git'},
       {repository: '/' + 'a'.repeat(4096)},
     ].map(change => JSON.stringify({...record, ...change})),
   ]) {
@@ -386,7 +387,7 @@ test('repository record round-trips with 0600 and rejects malformed records', {s
 test('removeRepositoryRecord removes only the sidecar and ignores a missing record', async t => {
   const home = await tmp(t);
   const item = await createLease(home, lease('d1'));
-  await dispatchStore.writeRepositoryRecord(home, item.dispatchId, {repository: '/work/a/.git'});
+  await dispatchStore.writeRepositoryRecord(home, item.dispatchId, {repository: hostPath('/work/a/.git')});
 
   await dispatchStore.removeRepositoryRecord(home, item.dispatchId);
 
@@ -400,7 +401,7 @@ test('repository record files are not listed as leases and are pruned with their
   const old = await createLease(home, lease('old', {state: 'completed'}));
   const active = await createLease(home, lease('active', {state: 'running'}));
   for (const dispatchId of [old.dispatchId, active.dispatchId, 'orphan']) {
-    await dispatchStore.writeRepositoryRecord(home, dispatchId, {repository: '/work/a/.git'});
+    await dispatchStore.writeRepositoryRecord(home, dispatchId, {repository: hostPath('/work/a/.git')});
   }
   assert.deepEqual(await listLeases(home), [active, old]);
   assert.deepEqual(await pruneTerminalLeases(home, {now: Date.parse(old.updatedAt) + 31 * DAY, retentionMs: 30 * DAY}), {removed: 1, errors: 0});
@@ -408,18 +409,19 @@ test('repository record files are not listed as leases and are pruned with their
 });
 
 test('sameRepositoryLease applies record, resultPath and unknown rules in order', () => {
-  const repository = '/work/a/.git';
+  const repository = hostPath('/work/a/.git');
   const sameRecord = {repository};
-  const otherRecord = {repository: '/work/b/.git'};
-  const sameResult = '/work/a/.git/arc/workflows/wf-1/dispatches/d1/segments/2/result.md';
+  const otherRecord = {repository: hostPath('/work/b/.git')};
+  const resultIn = (repo, ...rest) => path.join(repo, 'arc', 'workflows', 'wf-1', 'dispatches', 'd1', ...rest);
+  const sameResult = resultIn(repository, 'segments', '2', 'result.md');
   const cases = [
     [sameRecord, null, repository, true],
     [otherRecord, null, repository, false],
     [null, sameResult, repository, true],
-    [null, '/work/b/.git/arc/workflows/wf-1/dispatches/d1/result.md', repository, false],
+    [null, resultIn(hostPath('/work/b/.git'), 'result.md'), repository, false],
     [null, null, repository, true],
     [otherRecord, null, null, true],
-    [null, '/work/a/.git2/arc/workflows/wf-1/dispatches/d1/result.md', repository, false],
+    [null, resultIn(hostPath('/work/a/.git2'), 'result.md'), repository, false],
     [otherRecord, sameResult, repository, false],
   ];
   for (const [record, resultPath, currentRepository, expected] of cases) {

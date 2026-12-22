@@ -636,7 +636,8 @@ export async function validateToolPaths(toolPaths:Record<string,unknown>, {forbi
       violations.push({id, rule: 4});
       continue;
     }
-    const roots = Object.values(hostPaths).filter(root => containsPath(root, value));
+    // A host path that has no default on this platform is undefined and cannot contain anything.
+    const roots = Object.values(hostPaths).filter(root => typeof root === 'string' && containsPath(root, value));
     if (roots.length === 0 || roots.includes(value)) violations.push({id, rule: 1});
     else if (Object.values(homes).some(home => containsPath(home, value) || containsPath(value, home))) {
       violations.push({id, rule: 4});
@@ -1086,7 +1087,7 @@ export async function collectEvidence({scratch, artifactDir, limits = EVIDENCE_L
     if (!directoryOwnerMatches(filename, stat, ownership)) throw unverified();
   };
   const makeDirectory = async (filename:string) => {
-    if (process.platform === 'win32') return mkdirPrivate(filename);
+    if ((ownership?.platform ?? process.platform) === 'win32') return mkdirPrivate(filename, {}, ownership);
     await fsp.mkdir(filename, {mode: 0o700});
     await fsp.chmod(filename, 0o700);
   };

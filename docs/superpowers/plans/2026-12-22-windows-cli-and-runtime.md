@@ -29,6 +29,8 @@
 - **T4 개정 (구현 착수 후):** Implementer가 resume 경로에서 D14 판정 전에 로그인 확인용 CLI가 실행되는 것을 찾았습니다. spec §15는 보류할 때 외부 실행을 하지 않도록 요구하므로, resume에서 인증 확인 전에도 같은 판정을 하도록 T4를 고쳤습니다. 최초 실행 경로가 판정 전에 UI 자료를 쓸 수 있는 점도 같은 방법으로 고쳤습니다. spec은 바뀌지 않습니다.
 - **T5c 개정 (구현 착수 전):** 식별값 타입을 넓히면 `native-host-service.mts`의 `Identity` 타입 선언도 함께 바꿔야 빌드됩니다. 또 win32에서 `ui-skills` 폴더를 일반 방식으로 만들면 관리자 권한에서 소유자가 현재 사용자가 아닐 수 있어, T5a의 소유자 확인 때문에 정리하지 못합니다. 두 가지를 T5c에 추가했습니다. spec은 바뀌지 않습니다.
 - **T6·TI 개정 (구현 착수 전):** `stopNativeHostServices`는 정리할 기록이 없어도 먼저 scratch 경로를 구합니다. win32에서 `%TEMP%` 확인이 실패하면 네이티브 위임의 완료나 취소를 기록하지 못하므로, 기록이 있을 때만 경로를 구하도록 T6에 추가했습니다. TI의 새 export 목록에는 T5a와 T5b에서 추가된 함수를 넣었습니다. spec은 바뀌지 않습니다.
+- **T7 개정 (구현 착수 전):** 테스트용 가짜 `ps`와 공용 fixture도 POSIX 전용이라 T7 범위에 넣었습니다. T2~T6은 이미 커밋됐으므로, Windows CI에서 드러난 제품 결함은 T7 안에서 고치고 TI의 고정값도 함께 갱신합니다. spec은 바뀌지 않습니다.
+- **T7 개정 (Windows CI 결과 반영):** 실제 Windows에서 제품 결함이 드러나 수정 범위를 `src/runtime/` 전체로 넓혔습니다. 확인된 결함과 처리는 T7의 "Windows CI에서 확인한 내용"에 적었습니다. C2 모듈 테스트 5개 파일을 CI에 추가하고, 설치 트랜잭션이 필요한 테스트 26개를 P3에 넘깁니다. AJ-7은 위임 대상 CLI의 런처에만 적용되도록 분명히 했습니다. 지원 범위와 보안 수준, spec은 바뀌지 않습니다.
 - 여러 task가 `lib/runtime/`을 다시 빌드하므로, 같은 batch라도 Implementer는 한 번에 하나씩 실행합니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/windows-install-support`. 착수 기준은 P2 문서 커밋이고, 그 부모는 P1의 마지막 커밋 `934577dc`입니다. 아래 줄 번호는 `83fec0de` 기준이라 조금 다를 수 있습니다. 각 task가 같은 코드를 grep으로 다시 찾습니다.
@@ -486,7 +488,7 @@ test('platformSandboxHold matches spec §15 table on win32 and never holds elsew
 - [ ] **Step 3: 구현.**
   - win32 분기만 추가합니다.
   - `killGroup`/`groupAlive`/`reapGroup`은 win32에서 Job을 즉시 종료하는 한 단계로 처리합니다(J37).
-  - spawn 옵션은 `detached:false`, `windowsHide:true`이고 stdio pipe는 그대로 둡니다(AJ-7).
+  - spawn 옵션은 `detached:false`, `windowsHide:true`이고 stdio pipe는 그대로 둡니다. 위임 대상 CLI의 런처에만 해당합니다(AJ-7).
   - 런처 앞인자는 `argsDigest`를 계산한 뒤에 붙입니다(AJ-8).
 - [ ] **Step 4: 통과 확인.** 위 4개에 `tests/node/native-host-service.test.mjs tests/node/grok-bridge.test.mjs tests/node/bridge-args-golden.test.mjs tests/node/gemini-bridge.test.mjs tests/node/role-dispatch-cleanup.test.mjs tests/node/role-bridge-observe-wait.test.mjs`를 더해 실행합니다. 기대 결과: PASS.
 - [ ] **Step 5: 커밋**
@@ -618,19 +620,44 @@ NTFS의 파일 번호는 2^53을 넘을 수 있습니다. 지금은 디렉터리
 - Modify: `tests/node/role-fixtures.mjs`(`installFakeCli`가 win32에서는 npm 형식 `.cmd` shim을 만듭니다)
 - Modify: `tests/node/safe-fs-no-follow.test.mjs`(`runtime readFile call sites open without following links`의 win32 건너뛰기 제거)
 - Modify: 목록에 넣은 T2–T6 테스트 파일의 fixture 중 Windows에서 성립하지 않는 부분
+- Modify: `tests/node/fixtures/ps-stub.mjs`와 목록의 테스트가 쓰는 `tests/node/fixtures/`의 공용 fixture(POSIX 전용 스크립트, `chmod`, symlink, `URL.pathname` 경로)
+- Modify(Windows CI에서 제품 결함이 확인될 때만): `src/runtime/` 모듈과 `lib/management/mcp.mjs`. 이때는 `MANIFEST.sha256`, `tests/node/runtime-versions.test.mjs`(`baselineHash`), `tests/node/fixtures/runtime-exports.json`도 TI와 같은 방법으로 갱신합니다.
 
 **Parallel:**
 - Batch: B7
 - After: TI
-- Paths: 위 Files와 `tests/node/`의 T1b–T6 테스트 파일
+- Paths: `.github/workflows/native-prebuilds.yml`, `tests/node/`, `src/runtime/`, `lib/management/mcp.mjs`, `lib/runtime/`, `shared/skill/runtime/`, `MANIFEST.sha256`
 - Shared: none
 - Serial reason: 목록에 넣을 P2 테스트 파일이 모두 있어야 합니다.
 
 - [ ] **Step 1:** Windows job에 `local-cli`, `platform-registry`, `role-dispatch-store`, `role-supervisor-descendants`, `role-bridge-args`, `role-bridge-run`, `role-bridge-resume`, `tool-access`, `tool-access-scratch`, `ui-skills`, `role-observe`, `host-service`, `native-host-service`, `mcp-management`를 추가합니다.
-- [ ] **Step 2:** P1이 미룬 확인입니다. C2를 쓰는 runtime 모듈 12개(`cooperative`, `git-evidence`, `grok-sandbox`, `handoff-record`, `native-host-service`, `role-observe`, `role-routing`, `role-supervisor`, `target-preparation`, `tool-access`, `ui-skills`, `verification`)의 파일 열기가 실제 Windows에서 각각 한 번 이상 실행되어야 합니다. D13·D14 때문에 win32에서 도달하지 않는 모듈은 이유를 적습니다.
-- [ ] **Step 3:** Windows에서 성립하지 않는 POSIX 전용 케이스는 사유를 적어 건너뜁니다. 제품 결함으로 실패하는 케이스는 건너뛰지 않고 해당 task의 구현으로 돌립니다.
-- [ ] **Step 4:** 실제 `arc-launcher.exe`로 위임 spawn과 취소를 확인합니다(T5b의 CI 전용 항목).
+  - 별도 step으로 `runtime-cooperative`, `runtime-git-evidence`, `runtime-handoff-record`, `runtime-target-preparation`, `runtime-verification`도 실행합니다(Step 2의 C2 모듈 확인).
+  - checkout 전에 `core.autocrlf false`를 설정합니다. 줄바꿈이 바뀌면 파일 해시와 fixture가 달라집니다.
+  - 로컬 빌드를 `prebuilds/index.json`에 넣은 뒤 MANIFEST를 다시 만듭니다(CI 작업 폴더 안에서만).
+  - 러너 계정은 내장 Administrator라 `%TEMP%`가 Administrators 소유입니다. 일반 설치와 같게, 현재 사용자가 소유한 폴더를 만들어 `TEMP`와 `TMP`로 지정합니다.
+- [ ] **Step 2:** P1이 미룬 확인입니다. C2를 쓰는 runtime 모듈 12개(`cooperative`, `git-evidence`, `grok-sandbox`, `handoff-record`, `native-host-service`, `role-observe`, `role-routing`, `role-supervisor`, `target-preparation`, `tool-access`, `ui-skills`, `verification`)의 파일 열기가 실제 Windows에서 각각 한 번 이상 실행되어야 합니다. D13·D14 때문에 win32에서 도달하지 않는 모듈은 이유를 적습니다. `role-supervisor`의 `validDirIdentity`(안전한 정수만 허용)와 `native-host-service` 스냅숏의 `JSON.stringify`는 BigInt 식별값을 처리하지 못합니다. AJ-6에 따라 win32에서 도달하지 않는다는 것을 테스트나 코드 근거로 확인해 적습니다.
+- [ ] **Step 3:** Windows에서 성립하지 않는 POSIX 전용 케이스는 사유를 적어 건너뜁니다. 제품 결함으로 실패하는 케이스는 건너뛰지 않습니다. Implementer가 원인과 수정안을 보고하고 Orchestrator가 확인한 뒤 이 task에서 고칩니다. 다음은 고치지 않고 멈춥니다.
+  - `native/`를 바꿔야 하는 결함
+  - 사용자에게 보이는 동작이나 지원 범위, 보안 수준이 달라지는 수정(사용자 결정)
+  - 일반적인 설치에서 `%TEMP%` 소유자 확인이 거부되는 경우(T6, 사용자 결정)
+  - 건너뛰는 케이스는 테스트 이름과 이유를 모두 보고합니다. 파일 전체나 여러 케이스를 이유 없이 한꺼번에 건너뛰지 않습니다.
+- [ ] **Step 4:** 실제 Windows에서만 확인할 수 있는 항목을 목 없이 실행합니다. 각 task의 "CI 전용" 항목이 모두 포함됩니다.
+  - 실제 `arc-launcher.exe`로 위임 spawn과 취소를 확인합니다. supervisor의 `process.ppid`가 런처의 PID인지, 취소 뒤 Job에 남은 프로세스가 없는지, Job 이름 충돌 시 다른 Job이 종료되지 않는지 봅니다(T5b).
+  - `%TEMP%` 소유자 확인과 scratch 생성·정리(T6), 디렉터리 식별값의 왕복(T5c), 관리자 권한 실행에서의 소유자 확인(T5a)
+  - 실제 npm 형식 `.cmd` shim의 해석과 실행(T2)
 - [ ] **Step 5: 커밋.** Windows CI 통과 뒤에 수락합니다.
+- **Windows CI에서 확인한 내용**
+  - 고친 제품 결함
+    - `store`: 상태 저장 마지막의 폴더 sync가 EPERM으로 실패했습니다. win32는 네이티브 `sync`를 씁니다(`host-native`의 `syncDirectory`).
+    - `scope`, `git-evidence`, `target-preparation`, `role-observe`: Git이 출력하는 `C:/…`를 네이티브 형식으로 바꿔 비교합니다(`hostPath`).
+    - `role-supervisor`: supervisor 런처를 `detached:true`로 시작합니다. `false`이면 위임을 시작한 명령이 끝날 때 supervisor도 종료됩니다.
+    - `target-preparation`: win32에서 관찰한 일반 파일의 모드를 Git과 같은 `100644`로 봅니다.
+    - `role-bridge-args`: Claude Read 거부 규칙을 win32에서 `//c/…` 형식으로 만듭니다. D14 때문에 지금은 win32에서 도달하지 않는 예방 수정입니다.
+    - `ui-skills`: win32에서 복사 파일과 하위 폴더도 개인 소유로 만듭니다.
+    - `host-service`: D13 보류를 win32에서 명시적으로 판정합니다.
+    - `tool-access`, `platform-registry`: 값이 없는 호스트 경로를 건너뛰고, 주입한 플랫폼 값을 그대로 씁니다.
+  - `%TEMP%` 소유자 측정: 일반 사용자, 관리자 사용자의 필터된 토큰, 관리자 사용자의 전체 토큰에서는 모두 본인 소유입니다. 내장 Administrator 계정만 Administrators 소유이며 `scratch_unverified`로 거부합니다. 일반적인 설치에서는 거부되지 않으므로 제품 검사는 바꾸지 않습니다.
+  - **P3 인계:** `mcp-management`에서 실제 설치 트랜잭션이 필요한 테스트 26개를 win32에서 건너뜁니다(`P3_INSTALL`). P3가 이 skip을 제거하고 Windows CI에서 통과시켜야 합니다. 첫 원인은 폴더 핸들의 `fchmod` EPERM(`lib/safe-fs/index.mjs`의 `chmod`, `lib/installer/transaction.mjs`의 `finishDirectory`)이고, 이어서 기록되지 않은 `prepared-*` 항목 때문에 stage 정리도 실패합니다.
 - **Tester:** macOS에서는 관련 테스트의 회귀를 확인하고, Windows는 CI 결과로 확인합니다.
 
 ---
@@ -645,7 +672,7 @@ NTFS의 파일 번호는 2^53을 넘을 수 있습니다. 지금은 디렉터리
 | AJ-4 | D14 문구의 `<platform>`에 registry `label` 사용 | 사용자에게 보이는 이름과 맞습니다 |
 | AJ-5 | win32에서는 `descendants.json`과 이탈 자손 추적을 쓰지 않음 | breakaway를 허용하지 않는 Job(W7, C4)이 모든 자손을 묶습니다. `jobTerminate`가 전체를 종료합니다 |
 | AJ-6 | `host-services.json`의 win32 형식은 바꾸지 않음 | win32 cdp(D13)와 Playwright(J47)가 hold라 이 파일이 기록되지 않습니다 |
-| AJ-7 | 위임 런처는 `--no-window`, `windowsHide:true`, `detached:false`로 실행 | 콘솔 창이 뜨지 않게 하면서 std pipe 상속을 유지합니다(C4 2단계) |
+| AJ-7 | 위임 대상 CLI의 런처는 `--no-window`, `windowsHide:true`, `detached:false`로 실행. supervisor 런처는 `detached:true` | CLI 런처는 콘솔 창 없이 std pipe를 상속하고 supervisor와 함께 끝나야 합니다(C4 2단계). supervisor는 자신을 시작한 명령보다 오래 살아야 합니다 |
 | AJ-8 | 런처 앞인자는 `argsDigest` 계산 뒤에 붙임 | lease의 `argsDigest`와 `bridge-args` golden이 OS와 무관하게 유지됩니다 |
 
 ## 최종 검증

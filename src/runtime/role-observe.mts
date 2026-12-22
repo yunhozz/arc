@@ -12,7 +12,7 @@ import {execFile, spawnSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {DEFAULT_POLICY, CATALOG_MODEL_ALIASES} from './role-dispatch-policy.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
-import {observeCooperativeTarget} from './scope.mjs';
+import {hostPath, observeCooperativeTarget} from './scope.mjs';
 
 // Platform CLI stream events and rollout/transcript lines (Claude, Codex, Gemini JSON); fields are checked with isObject/text before use.
 type CliEvent=Record<string,any>;
@@ -289,7 +289,8 @@ const sha256 = (value:string | Uint8Array) => crypto.createHash('sha256').update
 export async function resolveWorktree(cwd:string) {
   const result = spawnSync('git', ['--no-pager', 'rev-parse', '--show-toplevel'], {cwd, env: gitEnv(), encoding: 'utf8', timeout: 10000});
   if (result.error || result.status !== 0 || !result.stdout.endsWith('\n')) throw Error('Worktree root unavailable');
-  return observeCooperativeTarget(result.stdout.slice(0, -1));
+  // Git prints C:/dir on Windows; observeCooperativeTarget needs the native form.
+  return observeCooperativeTarget(hostPath(result.stdout.slice(0, -1)));
 }
 
 async function contentDigest(filename:string) {
@@ -554,7 +555,7 @@ export function allowedPathsCoverControl(allowedPaths:string[]) {
   });
 }
 
-const realpathOrOriginal = (filename:string) => fsp.realpath(filename).catch(() => filename);
+const realpathOrOriginal = (filename:string) => fsp.realpath(filename).then(hostPath, () => hostPath(filename));
 
 async function snapshotWorktreeBranches(root:string) {
   const args = ['worktree', 'list', '--porcelain'];
@@ -589,7 +590,8 @@ async function snapshotWorktreeBranches(root:string) {
       const stat = resolved && await fsp.stat(resolved).catch(() => null);
       if (!(stat as fs.Stats|null)?.isDirectory()) return null;
     }
-    const worktree = resolved ?? filename;
+    // Git prints C:/dir on Windows; keep resolved and unresolved (prunable) paths in the same native form.
+    const worktree = hostPath(resolved ?? filename);
     if (branches.has(worktree)) return null;
     branches.set(worktree, branch);
   }
