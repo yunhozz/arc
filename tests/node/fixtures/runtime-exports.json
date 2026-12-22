@@ -209,6 +209,7 @@
         "copySecurity",
         "createJobName",
         "currentOwner",
+        "directoryIdentity",
         "fstatIdentity",
         "hostRuntime",
         "isOwnedByCurrentUser",
@@ -218,6 +219,8 @@
         "launcherInvocation",
         "loadNativeFrom",
         "loadRuntimeNative",
+        "mkdirPrivate",
+        "openDirectoryNoFollowSync",
         "openNoFollow",
         "openNoFollowSync",
         "processTable",
@@ -241,6 +244,7 @@
         "PLAYWRIGHT_MEASURED_VERSION",
         "PREFLIGHT_PROBLEMS",
         "SANDBOX_EXEC",
+        "arcTempRoot",
         "hostDirFor",
         "hostServicePreflight",
         "playwrightVersionMatches",
@@ -260,14 +264,18 @@
     },
     "local-cli.mjs": {
       "exports": [
+        "WINDOWS_COMMAND_LINE_LIMIT",
+        "checkWindowsCommandLine",
         "localCliEnvironment",
         "probeCliVersion",
         "probeCodexAuthStatus",
         "probeCodexLoginStatus",
         "probePlatformAuth",
+        "resolveCommand",
         "resolveConfigHome",
         "resolveLocalCli",
-        "unknownPlatformMessage"
+        "unknownPlatformMessage",
+        "windowsCommandLineLength"
       ],
       "standalone": "ok"
     },
@@ -334,6 +342,7 @@
         "codexFilesystemEntries",
         "parseCompositeProfile",
         "parseGrok",
+        "platformSandboxHold",
         "renderCodexTable"
       ],
       "standalone": "ok"
@@ -508,6 +517,7 @@
         "parseProcessTable",
         "processAlive",
         "processStartTime",
+        "readJobRecord",
         "reapDescendants",
         "reapHostServicesAt",
         "reapRecordedDescendants",
@@ -517,7 +527,10 @@
         "sampleProcessTable",
         "segmentDirectory",
         "startSupervisor",
-        "writeHostServicesSnapshot"
+        "terminateRecordedJob",
+        "writeHostServicesSnapshot",
+        "writeJobRecord",
+        "writeServicesFile"
       ],
       "standalone": "ok"
     },
