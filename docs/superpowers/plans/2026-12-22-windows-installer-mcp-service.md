@@ -143,19 +143,19 @@
   - `code: 'ARC_INSTALL_FAILED'`, `reason: 'symlink_privilege_required'`. 메시지 `Symbolic link creation requires Developer Mode: enable Developer Mode in Windows Settings or remove the link.`
   - 롤백 자체가 실패하면 기존 `ARC_INSTALL_RECOVERY`·`ARC_INSTALL_CLEANUP`이 우선합니다.
 
-- [ ] **Step 1: 실패 테스트 작성**
+- [x] **Step 1: 실패 테스트 작성**
   - 공통(대역 주입): 링크 kind 기록과 복원, `EBUSY` → `file_in_use`와 롤백과 재시도 없음, 대상 rename의 `EACCES` → `file_in_use`, 스테이징 단계의 `EACCES`는 `ARC_INSTALL_FAILED` 유지, 스테이징 링크 생성의 `EPERM` → `symlink_privilege_required`와 대상 무변경, `copySecurity` 거부 → 롤백, POSIX에서는 `copySecurity`를 부르지 않음.
   - win32: 본인 전용 폴더 검증, 재설치 뒤 기존 파일의 명시 ACE 유지, READONLY 파일의 교체와 제거, ACL만 바뀐 변경 감지, PowerShell이 스킬 폴더 안 파일을 공유 없이 연 상태의 `file_in_use`와 원본 보존과 `.arc-stage-*` 없음.
-- [ ] **Step 2: 실패 확인**: macOS에서 세 파일을 실행해 새 공통 케이스만 실패하는지 봅니다.
-- [ ] **Step 3: 구현**
+- [x] **Step 2: 실패 확인**: macOS에서 세 파일을 실행해 새 공통 케이스만 실패하는지 봅니다.
+- [x] **Step 3: 구현**
   - `writeTree`: `entry.linkKind`를 `symlink`에 넘깁니다. win32의 `EPERM`은 `symlink_privilege_required`로 바꿉니다.
   - `finishDirectory`와 파일 검증: win32는 mode 비트 대신 `isPrivate`(요청이 본인 전용일 때)와 파일 READONLY를 봅니다.
   - 기존 파일 보존: win32는 `copySecurity(prior, prepared)` 뒤 `aclDigest`가 같은지 확인하고 READONLY를 맞춥니다.
   - `metadataEqual`·`equalMoved`에 `aclDigest`를 추가합니다. POSIX에서는 양쪽 모두 `undefined`라 결과가 같습니다.
   - 공유 위반은 대상을 옮기는 rename(보존, 게시)에서 난 오류인지 구분해 판정합니다.
-- [ ] **Step 4: 생성물 갱신**: T1 Step 4와 같습니다.
-- [ ] **Step 5: 통과 확인**: macOS에서 세 파일과 `node --test tests/node/targets.test.mjs tests/node/install.test.mjs tests/node/uninstall.test.mjs tests/node/manifest.test.mjs`. Windows CI에서 세 파일 PASS. 임시 수정본에서 실패한 케이스(부모 폴더 교체 3개, 알 수 없는 스테이지 항목 1개)는 제품 문제인지 테스트 형식 문제인지 근거를 적습니다.
-- [ ] **Step 6: Orchestrator 수락 후 커밋**
+- [x] **Step 4: 생성물 갱신**: T1 Step 4와 같습니다.
+- [x] **Step 5: 통과 확인**: macOS에서 세 파일과 `node --test tests/node/targets.test.mjs tests/node/install.test.mjs tests/node/uninstall.test.mjs tests/node/manifest.test.mjs`. Windows CI에서 세 파일 PASS. 임시 수정본에서 실패한 케이스(부모 폴더 교체 3개, 알 수 없는 스테이지 항목 1개)는 제품 문제인지 테스트 형식 문제인지 근거를 적습니다.
+- [x] **Step 6: Orchestrator 수락 후 커밋**
 
 **필수 확인**: Tester. 관련 테스트는 `transaction`, `transaction-readonly`, `transaction-drift`, `targets`, `install`, `uninstall`, `manifest`이고 check script는 `check:manifest`, `check:baselines`입니다.
 

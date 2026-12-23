@@ -252,3 +252,6 @@ jobs:
           node --test --test-timeout=240000
           tests/node/safe-fs-win32.test.mjs
           tests/node/safe-fs-owner.test.mjs
+          tests/node/transaction.test.mjs
+          tests/node/transaction-readonly.test.mjs
+          tests/node/transaction-drift.test.mjs
