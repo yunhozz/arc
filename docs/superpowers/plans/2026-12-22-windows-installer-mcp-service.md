@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node.js 22 ESM, `node --test`, TypeScript(`src/mcp/*.mts`→`lib/mcp/*.mjs`), C(N-API, Win32), GitHub Actions `windows-2025`
 
-**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v18. 범위는 §17.1 P3 행, 산출물 규칙은 §17.3입니다.
+**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v19. 범위는 §17.1 P3 행, 산출물 규칙은 §17.3입니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/windows-install-support`, 시작 HEAD `f41734c474290afb0d2b3de7c3d44164da7c1896`(P4 완료, 작업 트리 clean).
 
@@ -344,6 +344,32 @@ win32 메서드:
 
 ---
 
+### Task F2 (F2): 최종 리뷰 지적 수정 (C2, C7, J95)
+
+최종 리뷰는 승인됐습니다. minor 1건, 질문 1건, 기존 결함 1건을 사용자 결정("3건 모두 지금 고치기")에 따라 고칩니다.
+
+**Files:**
+- Modify: `lib/safe-fs/private-dir.mjs`, `src/mcp/safe-fs.d.mts`, `src/mcp/server.mts`, `lib/installer/mcp-service.mjs`, `src/runtime/role-supervisor.mts`, `.github/workflows/native-prebuilds.yml`
+- 생성물: `lib/mcp`, `lib/runtime`, `shared/skill/runtime`, `MANIFEST.sha256`
+- Test: `tests/node/mcp-auth.test.mjs`, `tests/node/mcp-env.test.mjs`, `tests/node/mcp-service.test.mjs`, `tests/node/safe-fs-owner.test.mjs`, `tests/node/native-host-service.test.mjs`
+- 고정값: `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures`(이 변경으로 값이 달라지는 항목만)
+
+**Parallel:**
+- Batch: B8
+- After: F1
+- Paths: 위 파일
+- Shared: 없음
+- Serial reason: 최종 리뷰 결과의 수정입니다.
+
+- [x] **Step 1**: 로그 회전. win32는 `lib/safe-fs/private-dir.mjs`의 새 helper로 같은 폴더 안에서 네이티브 `rename`을 합니다. POSIX 경로는 바꾸지 않습니다. 로그 파일을 연 handle이 남아 있는 상태에서 두 번 회전한 뒤에도 새 줄이 기록되는지 확인하는 테스트를 추가합니다.
+- [x] **Step 2**: `stop`. `readService()`가 `null`이면 Run 값을 삭제한 뒤 `deleteFiles(launcherFiles())`를 실행하고, 남은 파일이 있으면 `command_failed`를 돌려줍니다. Run 값 삭제 실패가 우선합니다. 손상된 파일에서 런처가 남는 경우, 지워지는 경우, 레지스트리 실패를 테스트합니다.
+- [x] **Step 3**: `role-supervisor.mts`의 `writePrivateFileAtomic`은 쓰기나 교체가 실패하면 원래 오류를 던지고 임시 파일 삭제 오류는 무시합니다. 둘 다 실패하는 테스트를 추가합니다.
+- [x] **Step 4**: `mcp-auth.test.mjs`를 "Windows installer tests (P3)" 목록에 넣습니다. 바뀐 원본과 생성물이 가리키는 고정값을 `scripts/related-tests.mjs`로 모두 찾아 갱신합니다.
+
+**필수 확인**: macOS 관련 테스트와 check script, Windows CI, 최종 Reviewer 재확인. Tester는 다시 배정하지 않습니다.
+
+---
+
 ## 최종 검증
 
 - **관련 테스트**: T1–T6의 "필수 확인" 목록 전체를 macOS와 Windows CI에서 실행합니다. POSIX 회귀는 같은 workflow의 macOS·Linux job 결과로도 확인합니다.
@@ -358,6 +384,11 @@ win32 메서드:
 - 전체 회귀: 사용자가 실행을 승인했습니다. HEAD `38cb7571`, Node 6,217 통과·2 실패·185 건너뜀, Python 218 통과, git 통합 62 통과. 변경 전 `eb0341c2`는 Node 6,097 통과·0 실패·145 건너뜀, Python 218 통과입니다.
 - 새 실패 2건은 F1에서 고쳤고 final-mode Tester 재확인을 통과했습니다. 전체 회귀는 다시 실행하지 않았습니다.
 - Windows CI 51321258486: 실패 0, `windows-e2e` 6/6 통과. `darwin-arm64` job은 실행기 부족으로 취소됐습니다.
+
+- 샌드박스가 막은 테스트 16개: Orchestrator가 같은 Mac에서 직접 실행해 모두 통과했습니다(6개 파일 383 통과·0 실패·10 건너뜀).
+- 최종 Reviewer: 승인. 사용자 결정으로 F2에서 3건을 고쳤고 같은 Reviewer가 재확인에서 승인했습니다(새 지적 없음).
+- F2 Windows CI: 51356802917은 F2 테스트의 기대값 1건이 실패해 고쳤고, 51360365337에서 F2 검사가 모두 통과했습니다. `windows-e2e` 6/6, `darwin-arm64` 포함 나머지 job도 성공입니다.
+- 51360365337의 실패 1건은 F2와 무관한 `version-check.test.mjs:96`의 뒷정리입니다(51303171319에서도 실패). 끝난 프로세스의 작업 폴더를 지울 때 `EBUSY`가 났고, Node 22의 `fs.rmSync`는 `maxRetries`가 있어도 첫 `rmdir`의 `EBUSY`를 재시도하지 않습니다. 제품 결함이 아니며 P5에서 고칩니다.
 
 ## 원본 초안에서 바꾼 점
 
@@ -377,6 +408,7 @@ win32 메서드:
 | (v8) T6에 상태 파일 교체 경쟁과 계획 단계의 사용 중 파일 수정 추가 | 간헐 실패의 원인이 테스트가 아니라 제품의 Windows 결함으로 확인됨. 실제 PC에서도 정상 위임이 실패할 수 있음. E2E에서 완전히 잠긴 파일이 §5.4와 다르게 보고됨. 범위는 그대로 |
 | (v9) T6에 `store.mts`와 `runtime-versions.test.mjs` 추가 | workflow 상태 저장도 같은 방식의 교체라 같은 결함이 있음. `src/runtime`이 바뀌어 runtimeHash 고정값을 갱신해야 함 |
 | (v10) 후속 수정 F1 추가 | 전체 회귀에서 갱신하지 않은 고정값 2건을 발견함. T6의 관련 테스트 목록에 `instruction-layout`과 `related-tests`가 빠져 있었음. 제품 코드와 범위는 그대로 |
+| (v11) 후속 수정 F2 추가 | 최종 리뷰에서 나온 작은 문제 3건을 지금 고치기로 사용자가 결정함(spec v19). 지원 범위는 그대로 |
 
 ## 작성자 판단
 

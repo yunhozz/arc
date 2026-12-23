@@ -83,6 +83,31 @@ test('T-3: the same-port gate authenticates every HTTP path before fastmcp', asy
   assert.equal(log.includes(token), false);
 });
 
+test('server log keeps rotating while an earlier log file is still held open', async t => {
+  const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-rotate-'));
+  t.after(() => fs.rm(userHome, {recursive: true, force: true}));
+  const logFile = path.join(userHome, '.arc', 'mcp', 'logs', 'server.log');
+  await fs.mkdir(path.dirname(logFile), {recursive: true});
+  await fs.writeFile(logFile, Buffer.alloc(1048576));
+  // Stands in for the server's stdout and stderr, which keep the first log file open until it exits.
+  const held = await fs.open(logFile, 'a');
+  t.after(() => held.close());
+
+  const server = await startArcMcpServer({
+    userHome, token: createToken(), config: {schema: 1, enabled: true, port: 0, packageVersion: '0.8.0'},
+  });
+  try {
+    await fs.appendFile(logFile, Buffer.alloc(1048576 - (await fs.stat(logFile)).size, 'x'));
+  } finally {
+    await server.close();
+  }
+
+  const rotated = await fs.readFile(logFile + '.1', 'utf8');
+  assert.equal(rotated.length, 1048576);
+  assert.match(rotated, /started/);
+  assert.match(await fs.readFile(logFile, 'utf8'), /stopped/);
+});
+
 test('T-3: startup fails closed if the fastmcp request handler is unavailable', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-closed-'));
   t.after(() => fs.rm(userHome, {recursive: true, force: true}));

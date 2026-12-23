@@ -501,7 +501,7 @@ const privateDir = () => import('../../lib/safe-fs/private-dir.mjs');
 
 test('private-dir exports the private folder and file helpers', async () => {
   const api = await privateDir();
-  for (const name of ['isPrivate', 'ensurePrivateDirectory', 'writePrivateFileAtomic']) {
+  for (const name of ['isPrivate', 'ensurePrivateDirectory', 'writePrivateFileAtomic', 'renameInDirectory']) {
     assert.equal(typeof api[name], 'function', name);
   }
 });
@@ -574,4 +574,18 @@ test('win32 writePrivateFileAtomic replaces privately and removes its temporary 
   fs.mkdirSync(path.join(directory, 'occupied'));
   assert.throws(() => api.writePrivateFileAtomic(directory, 'occupied', Buffer.from('value')));
   assert.deepEqual(fs.readdirSync(directory).sort(), ['occupied', 'token']);
+});
+
+test('win32 renameInDirectory replaces a file that is still open', win32, async t => {
+  const { root } = fixture(t);
+  const api = await privateDir();
+  const filename = path.join(root, 'log');
+  const target = filename + '.1';
+  fs.writeFileSync(filename, 'second');
+  fs.writeFileSync(target, 'first');
+  const held = fs.openSync(target, 'a');
+  t.after(() => fs.closeSync(held));
+  api.renameInDirectory(root, 'log', 'log.1');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'second');
+  assert.deepEqual(fs.readdirSync(root), ['log.1']);
 });

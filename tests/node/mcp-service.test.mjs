@@ -768,6 +768,37 @@ test('windows stop reports registry failures', async t => {
   assert.deepEqual(rootless.calls, []);
 });
 
+test('windows stop without a readable service.json fails while a launcher cannot be deleted', async t => {
+  for (const code of [0, 1]) {
+    const w = windows(t, { reg: args => args[0] === 'query' ? code : 0 });
+    await w.manager.write(w.inputs);
+    writeFileSync(w.serviceFile, '{broken');
+    // Stands in for the locked exe of a running launcher.
+    const stuck = path.join(w.serviceDir, 'arc-launcher-000000000000.exe');
+    mkdirSync(stuck);
+    w.calls.length = 0;
+    assert.deepEqual(await w.manager.stop(), failed(w, 'command_failed'), `query ${code}`);
+    assert.equal(w.elapsed(), 5000);
+    assert.deepEqual(w.calls.map(call => call[1]), code === 0 ? ['query', 'delete'] : ['query']);
+  }
+});
+
+test('windows stop without a readable service.json succeeds once the launchers are deleted', async t => {
+  const w = windows(t);
+  await w.manager.write(w.inputs);
+  writeFileSync(w.serviceFile, '{broken');
+  assert.deepEqual(await w.manager.stop(), { ok: true });
+  assert.deepEqual(readdirSync(w.serviceDir).filter(name => name.endsWith('.exe')), []);
+});
+
+test('windows stop without a readable service.json reports the registry failure first', async t => {
+  const w = windows(t, { reg: args => args[0] === 'delete' ? 1 : 0 });
+  mkdirSync(path.join(w.serviceDir, 'arc-launcher-000000000000.exe'), { recursive: true });
+  assert.deepEqual(await w.manager.stop(), failed(w, 'registry_remove_failed',
+    [REG, 'delete', RUN_KEY, '/v', 'ARC MCP', '/f'], 1));
+  assert.equal(w.elapsed(), 0);
+});
+
 test('windows remove deletes only service.json and hashed launchers', async t => {
   const w = windows(t);
   assert.deepEqual(await w.manager.remove(), { ok: true });
@@ -867,7 +898,23 @@ setInterval(() => {}, 1000);
   assert.deepEqual(await manager.restart(), { ok: true });
   await started(4);
   assert.equal(existsSync(config.launcher), false);
+  // Without a readable service.json the running launcher, which cannot be deleted, shows the server is up.
+  const recorded = readFileSync(serviceFile);
+  const running = JSON.parse(recorded).launcher;
+  try {
+    writeFileSync(serviceFile, '{broken');
+    assert.deepEqual(await manager.stop(),
+      { ok: false, reason: 'command_failed', command: [], exitCode: null, path: serviceFile });
+    assert.equal(existsSync(running), true);
+    assert.notEqual(spawnSync(reg, ['query', runKey, '/v', 'ARC MCP']).status, 0);
+  } finally {
+    // The cleanup needs the Job name to end the server.
+    writeFileSync(serviceFile, recorded);
+  }
   assert.deepEqual(await manager.stop(), { ok: true });
   assert.notEqual(spawnSync(reg, ['query', runKey, '/v', 'ARC MCP']).status, 0);
+  writeFileSync(serviceFile, '{broken');
+  assert.deepEqual(await manager.stop(), { ok: true });
+  assert.equal(existsSync(running), false);
   assert.deepEqual(await manager.remove(), { ok: true });
 });

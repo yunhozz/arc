@@ -1,4 +1,4 @@
-import {openSync, fstatSync} from 'node:fs';
+import fsSync, {openSync, fstatSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -677,6 +677,21 @@ test('Windows service files and recovery snapshots are created with the current 
       } finally { await file.close(); }
     }
   });
+
+test('a failed snapshot replacement keeps its error when the temporary file cannot be removed', async t => {
+  const {writeHostServicesSnapshot} = await import('../../lib/runtime/role-supervisor.mjs');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-replace-'));
+  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  // A directory in the way makes the replacement fail.
+  await fs.mkdir(path.join(root, 'host-services.json'));
+  const unlink = t.mock.method(fsSync, 'unlinkSync', () => {
+    throw Object.assign(Error('cleanup denied'), {code: 'EACCES'});
+  });
+  // win32 replaces through the native rename, whose error carries no syscall.
+  assert.throws(() => writeHostServicesSnapshot(root, {version: 1}), error => error.message !== 'cleanup denied' &&
+    (process.platform === 'win32' ? error.message === 'Rename Windows component' : error.syscall === 'rename'));
+  assert.equal(unlink.mock.callCount(), 1);
+});
 
 test('win32 service recovery rejects a foreign owner on the open snapshot fd', async t => {
   const {reapHostServicesAt} = await import('../../lib/runtime/role-supervisor.mjs');

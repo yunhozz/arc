@@ -6,7 +6,7 @@ import type {IncomingHttpHeaders, IncomingMessage, RequestListener, Server, Serv
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {ensurePrivateDirectory} from '../../lib/safe-fs/private-dir.mjs';
+import {ensurePrivateDirectory, renameInDirectory} from '../../lib/safe-fs/private-dir.mjs';
 import {FastMCP, jsonSchemaAdapter} from '../../vendor/fastmcp/fastmcp.mjs';
 import {createActivity} from './activity.mjs';
 import type {ErrorKind} from './activity.mjs';
@@ -121,7 +121,11 @@ function writeLog(logFile: string, now: () => number, event: string) {
       protectedLogDirectories.add(directory);
     }
     const size = fs.statSync(logFile, {throwIfNoEntry: false})?.size ?? 0;
-    if (size + Buffer.byteLength(line) > LOG_MAX_BYTES) fs.renameSync(logFile, logFile + '.1');
+    if (size + Buffer.byteLength(line) > LOG_MAX_BYTES) {
+      // On win32 the server's own output keeps an earlier log open, which fs.renameSync cannot replace.
+      if (process.platform !== 'win32') fs.renameSync(logFile, logFile + '.1');
+      else renameInDirectory(directory, path.basename(logFile), path.basename(logFile) + '.1');
+    }
     fs.appendFileSync(logFile, line, {mode: 0o600});
   } catch {
     // An unavailable log must not change the outcome of a request.

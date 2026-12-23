@@ -350,8 +350,9 @@ function writePrivateFileAtomic(filename:string, bytes:string) {
       fs.writeFileSync(temporary, bytes, {mode: 0o600, flag: 'wx'});
     }
     replaceFileSync(temporary, filename);
-  } finally {
-    try { fs.unlinkSync(temporary); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  } catch (error) {
+    try { fs.unlinkSync(temporary); } catch {}
+    throw error;
   }
 }
 
