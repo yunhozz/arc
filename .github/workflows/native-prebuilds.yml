@@ -230,7 +230,6 @@ jobs:
           tests/node/role-observe.test.mjs
           tests/node/host-service.test.mjs
           tests/node/native-host-service.test.mjs
-          tests/node/mcp-management.test.mjs
       - name: Windows C2 module coverage (P2 T7 Step 2)
         if: ${{ !cancelled() }}
         timeout-minutes: 30
@@ -245,7 +244,7 @@ jobs:
           tests/node/runtime-verification.test.mjs
       - name: Windows installer tests (P3)
         if: ${{ !cancelled() }}
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           ARC_MCP_SYSTEM: 'off'
         run: >-
@@ -255,3 +254,6 @@ jobs:
           tests/node/transaction.test.mjs
           tests/node/transaction-readonly.test.mjs
           tests/node/transaction-drift.test.mjs
+          tests/node/mcp-env.test.mjs
+          tests/node/mcp-management.test.mjs
+          tests/node/mcp-lifecycle.test.mjs

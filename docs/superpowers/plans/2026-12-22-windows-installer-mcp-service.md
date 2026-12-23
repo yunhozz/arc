@@ -168,14 +168,15 @@
 - Create: `src/mcp/safe-fs.d.mts`(`*/lib/safe-fs/private-dir.mjs` 선언)
 - 생성물: `lib/mcp/config.mjs`, `lib/mcp/server.mjs`
 - Modify: `lib/management/mcp.mjs`(`checkPrivateDirectories`, `stageAndSwap`, `pickEnv` 호출), `lib/management/lock.mjs`(잠금 폴더 보호, 잠금 경로가 폴더일 때 win32 `EINVAL`을 다른 비정상 파일처럼 `null`로 처리)
+- Modify: `lib/safe-fs/native.mjs`(기본 네이티브 모듈을 프로세스마다 한 번만 로드)
 - Modify: `.github/workflows/native-prebuilds.yml`
-- Test: `tests/node/mcp-env.test.mjs`, `mcp-management.test.mjs`, `mcp-lifecycle.test.mjs`
+- Test: `tests/node/mcp-env.test.mjs`, `mcp-management.test.mjs`, `mcp-lifecycle.test.mjs`, `native-loader.test.mjs`, 테스트 준비 파일 `tests/node/fixtures/platforms/package-root.mjs`(win32 `PATH` 구분자와 기본 환경 변수)
 - 생성물(in-task): `MANIFEST.sha256`, 조건부 `tests/node/fixtures/installed-layout-golden.json`
 
 **Parallel:**
 - Batch: B3
 - After: T2
-- Paths: `src/mcp/config.mts`, `src/mcp/server.mts`, `src/mcp/safe-fs.d.mts`, `lib/mcp/config.mjs`, `lib/mcp/server.mjs`, `lib/management/mcp.mjs`, `lib/management/lock.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/mcp-env.test.mjs`, `tests/node/mcp-management.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+- Paths: `src/mcp/config.mts`, `src/mcp/server.mts`, `src/mcp/safe-fs.d.mts`, `lib/mcp/config.mjs`, `lib/mcp/server.mjs`, `lib/management/mcp.mjs`, `lib/management/lock.mjs`, `lib/safe-fs/native.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/mcp-env.test.mjs`, `tests/node/mcp-management.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `tests/node/native-loader.test.mjs`, `tests/node/fixtures/platforms/package-root.mjs`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
 - Shared: `MANIFEST.sha256` (in-task), `lib/mcp/*` (in-task), `tests/node/fixtures/installed-layout-golden.json` (in-task), `.github/workflows/native-prebuilds.yml` (task 순서대로)
 - Serial reason: `mcp-management` 테스트가 T2의 설치 트랜잭션을 실제로 실행합니다.
 
@@ -183,18 +184,19 @@
 - Consumes: T1 `ensurePrivateDirectory`, `writePrivateFileAtomic`, `isPrivate`.
 - Produces: `pickEnv(env, platform = process.platform)`, `WIN32_ENV_WHITELIST`(13개). win32는 대소문자를 무시해 비교하고, 원래 키 이름을 유지하며, 대소문자만 다른 중복은 처음 나온 키를 남깁니다.
 
-- [ ] **Step 1: 실패 테스트 작성**
+- [x] **Step 1: 실패 테스트 작성**
   - `pickEnv`: win32의 `Path`·`SystemRoot` 유지, 중복 키, 13개 키, POSIX 결과 불변.
   - `createMcpStep`이 주입된 platform을 `pickEnv`에 넘기는지.
   - win32: `.arc`, `.arc\mcp`, `server`, `token`, `config.json`이 모두 `isPrivate`이고, addon을 로드한 서버가 실행 중일 때 서버 복사본 교체가 성공하는지.
-- [ ] **Step 2: 실패 확인**: macOS에서 세 테스트 파일을 실행해 새 케이스만 실패하는지 봅니다.
-- [ ] **Step 3: 구현**: win32 분기는 helper만 부릅니다. 서버 복사본의 파일은 본인 전용 폴더의 상속 권한(`OICI`)으로 충분하므로 `server` 폴더만 본인 전용으로 만들고 파일마다 권한을 쓰지 않습니다.
-- [ ] **Step 4: `P3_INSTALL` 제거**: skip 상수와 사용처 26개를 없애고 Windows에서 통과시킵니다. 파일 단위 240초 제한을 넘으면 큰 문자열 비교 diff 때문인지 먼저 보고, 필요한 경우에만 CI 제한 시간을 늘립니다.
-- [ ] **Step 5: 생성물 갱신**: T1 Step 4와 같고, `node scripts/build.mjs`를 다시 실행했을 때 diff가 없어야 합니다.
-- [ ] **Step 6: 통과 확인**: macOS에서 세 파일과 `node --test tests/node/mcp-build.test.mjs tests/node/manifest.test.mjs`. Windows CI에서 세 파일 PASS.
-- [ ] **Step 7: Orchestrator 수락 후 커밋**
+- [x] **Step 2: 실패 확인**: macOS에서 세 테스트 파일을 실행해 새 케이스만 실패하는지 봅니다.
+- [x] **Step 3: 구현**: win32 분기는 helper만 부릅니다. 서버 복사본의 파일은 본인 전용 폴더의 상속 권한(`OICI`)으로 충분하므로 `server` 폴더만 본인 전용으로 만들고 파일마다 권한을 쓰지 않습니다.
+- [x] **Step 4: `P3_INSTALL` 제거**: skip 상수와 사용처 26개를 없애고 Windows에서 통과시킵니다. 파일 단위 240초 제한을 넘으면 큰 문자열 비교 diff 때문인지 먼저 보고, 필요한 경우에만 CI 제한 시간을 늘립니다.
+- [x] **Step 4-1: 서버 복사 시간**: win32에서 `lib/safe-fs/native.mjs`의 `libraryNativeOptions`가 파일을 열 때마다 addon을 다시 읽고 해시를 확인해, 서버 복사 한 번에 약 24초가 걸립니다(CI 51276674096, 파일당 약 60ms). 기본 네이티브 모듈을 한 번만 로드해 재사용합니다. `src/runtime`의 `loadRuntimeNative`와 `lib/safe-fs/index.mjs`의 `defaultNative`가 이미 쓰는 방식입니다. `loadNative()`를 직접 부르면 지금처럼 매번 확인합니다. 원인을 고친 뒤 CI 제한 시간은 파일당 240초로 되돌리고, 넘으면 실제 시간을 근거로 정합니다.
+- [x] **Step 5: 생성물 갱신**: T1 Step 4와 같고, `node scripts/build.mjs`를 다시 실행했을 때 diff가 없어야 합니다.
+- [x] **Step 6: 통과 확인**: macOS에서 세 파일과 `node --test tests/node/mcp-build.test.mjs tests/node/manifest.test.mjs`. Windows CI에서 세 파일 PASS.
+- [x] **Step 7: Orchestrator 수락 후 커밋**
 
-**필수 확인**: Tester. 관련 테스트는 `mcp-env`, `mcp-management`, `mcp-lifecycle`, `mcp-build`, `manifest`이고 check script는 `check:manifest`, `check:baselines`입니다. `P3_INSTALL`이 저장소에 남지 않았는지 확인합니다.
+**필수 확인**: Tester. 관련 테스트는 `mcp-env`, `mcp-management`, `mcp-lifecycle`, `mcp-build`, `manifest`, `native-loader`, `safe-fs`이고 check script는 `check:manifest`, `check:baselines`입니다. `P3_INSTALL`이 저장소에 남지 않았는지 확인합니다.
 
 ---
 
@@ -300,7 +302,7 @@ win32 메서드:
   - MCP: 설치 프로세스가 끝난 뒤에도 health가 true, Run 값이 `renderRunCommand` 결과와 같음, Job 안에 node 2개, 서버를 종료하면 다시 살아남, 끄고 켜기, 제거 뒤 런처 사본과 Run 값이 없음. 실제 Run 값은 시작 전에 없었는지 확인하고 `finally`에서 지웁니다.
   - 설치된 전역 패키지에서 `inspectNpmContext`가 `global`을 반환.
   - 실제 `@anthropic-ai/claude-code`를 임시 prefix에 설치해 MCP 등록, 조회, 제거. 인증이 필요해 실패하면 이 케이스만 skip하고 §12.3 #7로 옮깁니다.
-- [ ] **Step 2: 간헐 실패 진단**: 과거에 실패한 네 지점(`role-bridge-resume` "resume is denied…", `role-bridge-run` "killed supervisor leads…"·"Claude init with extra tool…", `role-observe` "T3 accepts an in-scope commit…")의 단정 메시지에 lease 사유, 자식 종료 코드, 바뀐 경로를 넣습니다. 단정 조건과 재시도는 바꾸지 않습니다.
+- [ ] **Step 2: 간헐 실패 진단**: 과거에 실패한 다섯 지점(`role-bridge-resume` "resume is denied…", `role-bridge-run` "killed supervisor leads…"·"Claude init with extra tool…", `role-observe` "T3 accepts an in-scope commit…", `role-bridge-run` "T7-end-to-end: cancelling a running Claude scouter…")의 단정 메시지에 lease 상태와 사유, 자식 종료 코드, 바뀐 경로를 넣습니다. CI 51264640442의 실패는 `processAlive(lease.supervisor)`가 false일 때만 나오는 결과이므로, supervisor의 기록된 pid·시작 시각, 실패 시점의 프로세스 표 행, 표 조회 오류도 넣어 실제 종료와 조회 실패를 구분합니다. 단정 조건과 재시도는 바꾸지 않습니다.
 - [ ] **Step 3: 실행 확인**: Windows CI에서 E2E와 windows job 전체 PASS. macOS에서는 E2E가 skip이고 세 role 테스트 파일이 PASS여야 합니다.
 - [ ] **Step 4: Orchestrator 수락 후 커밋**
 
@@ -327,6 +329,7 @@ win32 메서드:
 | 링크 시험 생성 삭제 | 스테이징에서 만드는 링크가 같은 역할을 하고 대상은 아직 바뀌지 않음 |
 | 설치 테스트 26개 복구, npm 해석, 간헐 실패 진단 추가 | P2와 P4에서 넘어온 항목 |
 | `acquisition.mjs` 제외 | 메인테이너 전용이고 승인된 §1의 범위 밖 |
+| (v3) T3에 `lib/safe-fs/native.mjs`와 테스트 준비 파일 추가, T6 진단 항목 보강 | Windows CI에서 서버 복사 한 번에 약 24초가 걸리는 원인과 테스트 준비 파일의 `PATH` 문제를 확인함. 범위와 동작 계약은 그대로 |
 
 ## 작성자 판단
 

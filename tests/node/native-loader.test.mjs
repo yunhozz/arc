@@ -233,3 +233,29 @@ test('runtime layout selects only the artifact directory belonging to its deploy
   const coreExecutable = executable(path.join(core, 'native'));
   assert.equal(resolve(core), coreExecutable);
 });
+
+test('default native is loaded once per module and never overrides options.native', async t => {
+  const library = await import('../../lib/safe-fs/native.mjs?default-native');
+  const index = path.join(root, 'prebuilds', 'index.json');
+  let loads = 0;
+  let failures = 1;
+  const readFileSync = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (filename, ...rest) => {
+    if (filename === index) {
+      loads += 1;
+      if (failures-- > 0) throw new Error('injected load failure');
+    }
+    return readFileSync(filename, ...rest);
+  });
+  const open = native => library.openNoFollowSync('C:\\arc-absent', fs.constants.O_RDONLY, undefined, { platform: 'win32', native });
+  assert.equal(open({ openNoFollowFd: () => 7 }), 7);
+  assert.equal(loads, 0);
+  assert.throws(open, nativeUnavailable);
+  // The call still throws: the file is absent on win32, and POSIX addons have no openNoFollowFd.
+  for (let call = 0; call < 3; call++) assert.throws(() => open(), error => error.code !== nativeUnavailable.code);
+  assert.equal(loads, 2);
+  assert.equal(open({ openNoFollowFd: () => 8 }), 8);
+  library.loadNative();
+  library.loadNative();
+  assert.equal(loads, 4);
+});

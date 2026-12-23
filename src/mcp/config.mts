@@ -1,6 +1,7 @@
 import {randomBytes, randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {ensurePrivateDirectory, writePrivateFileAtomic} from '../../lib/safe-fs/private-dir.mjs';
 
 export const PLATFORMS = Object.freeze(['claude', 'codex', 'gemini', 'grok'] as const);
 export const DEFAULT_PORT = 51790;
@@ -17,6 +18,11 @@ export const ENV_WHITELIST = Object.freeze([
   'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS', 'XAI_API_KEY',
   'JAVA_HOME', 'GRADLE_USER_HOME', 'CARGO_HOME', 'NUGET_PACKAGES', 'COREPACK_HOME', 'DENO_DIR',
   'POETRY_VIRTUALENVS_PATH', 'RUSTUP_HOME', 'DOTNET_ROOT', 'ANDROID_HOME', 'ANDROID_SDK_ROOT',
+]);
+
+export const WIN32_ENV_WHITELIST = Object.freeze([
+  'SystemRoot', 'SystemDrive', 'windir', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PATHEXT', 'ComSpec', 'TEMP', 'TMP',
+  'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData',
 ]);
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
@@ -55,11 +61,18 @@ export function runtimeCorePaths(userHome: string) {
   return {root, manifest: path.join(root, 'core.json'), command: path.join(root, 'command.mjs')};
 }
 
-export function pickEnv(env: Record<string, unknown>) {
+export function pickEnv(env: Record<string, unknown>, platform: string = process.platform) {
+  // Windows names are case-insensitive: compare upper-cased and keep the first spelling found.
+  const fold = platform === 'win32' ? (name: string) => name.toUpperCase() : (name: string) => name;
+  const names = (platform === 'win32' ? [...ENV_WHITELIST, ...WIN32_ENV_WHITELIST] : ENV_WHITELIST).map(fold);
+  const seen = new Set<string>();
   const picked: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (typeof value !== 'string' || value.length === 0) continue;
-    if (ENV_WHITELIST.includes(key)) picked[key] = value;
+    const name = fold(key);
+    if (!names.includes(name) || seen.has(name)) continue;
+    seen.add(name);
+    picked[key] = value;
   }
   return picked;
 }
@@ -79,6 +92,11 @@ export function readMcpConfig(userHome: string): ConfigReadResult {
 }
 
 function writePrivateFile(root: string, filename: string, content: string) {
+  if (process.platform === 'win32') {
+    for (const directory of [path.dirname(root), root]) ensurePrivateDirectory(directory);
+    writePrivateFileAtomic(root, path.basename(filename), Buffer.from(content));
+    return;
+  }
   for (const directory of [path.dirname(root), root]) {
     fs.mkdirSync(directory, {recursive: true, mode: 0o700});
     fs.chmodSync(directory, 0o700);

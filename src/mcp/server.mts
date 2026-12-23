@@ -6,6 +6,7 @@ import type {IncomingHttpHeaders, IncomingMessage, RequestListener, Server, Serv
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {ensurePrivateDirectory} from '../../lib/safe-fs/private-dir.mjs';
 import {FastMCP, jsonSchemaAdapter} from '../../vendor/fastmcp/fastmcp.mjs';
 import {createActivity} from './activity.mjs';
 import type {ErrorKind} from './activity.mjs';
@@ -99,10 +100,26 @@ function selectStatusRegistrations(currentValue: unknown, startupValue: unknown)
   return registrations;
 }
 
+// Log folders this process has already made current-user-only (win32).
+const protectedLogDirectories = new Set<string>();
+
+// Creates each missing folder current-user-only and narrows the folder itself when it already exists.
+function protectDirectory(directory: string) {
+  const parent = path.dirname(directory);
+  if (parent !== directory && !fs.existsSync(parent)) protectDirectory(parent);
+  ensurePrivateDirectory(directory);
+}
+
 function writeLog(logFile: string, now: () => number, event: string) {
   const line = new Date(now()).toISOString() + ' ' + event + '\n';
   try {
-    fs.mkdirSync(path.dirname(logFile), {recursive: true, mode: 0o700});
+    const directory = path.dirname(logFile);
+    if (process.platform !== 'win32') fs.mkdirSync(directory, {recursive: true, mode: 0o700});
+    else if (!protectedLogDirectories.has(directory) || !fs.existsSync(directory)) {
+      // Every request logs, so a folder is checked only the first time and when it was removed.
+      protectDirectory(directory);
+      protectedLogDirectories.add(directory);
+    }
     const size = fs.statSync(logFile, {throwIfNoEntry: false})?.size ?? 0;
     if (size + Buffer.byteLength(line) > LOG_MAX_BYTES) fs.renameSync(logFile, logFile + '.1');
     fs.appendFileSync(logFile, line, {mode: 0o600});

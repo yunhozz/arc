@@ -6,6 +6,7 @@ import {staticPackageFixture, refreshManifest} from '../static-references.mjs';
 import {createTestRegistries} from './zeta.mjs';
 import {installFakeCli} from '../../role-fixtures.mjs';
 import {safeFs} from '../install-mode.mjs';
+import {SYSTEM_PATH, WINDOWS_BASE_ENV} from '../system-path.mjs';
 import {renderManifest, verifyPayload, LOCAL_UPDATER_PATH} from '../../../../lib/installer/manifest.mjs';
 import {resolveTarget} from '../../../../lib/installer/targets.mjs';
 import {buildInstallPlan} from '../../../../lib/installer/plan.mjs';
@@ -38,7 +39,7 @@ export async function zetaContext(t) {
   const bin = path.join(userHome, 'bin');
   for (const id of ['codex', 'claude']) await installFakeCli(t, bin, id);
   fs.writeFileSync(path.join(bin, 'zeta'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
-  return {packageRoot: zetaPackageFixture(t), userHome, cwd: userHome, safeFs, ...createTestRegistries(), env: {HOME: userHome, CODEX_HOME: path.join(userHome, '.codex'), ZETA_HOME: path.join(userHome, '.zeta'), PATH: `${bin}:/usr/bin:/bin`}};
+  return {packageRoot: zetaPackageFixture(t), userHome, cwd: userHome, safeFs, ...createTestRegistries(), env: {HOME: userHome, CODEX_HOME: path.join(userHome, '.codex'), ZETA_HOME: path.join(userHome, '.zeta'), PATH: `${bin}${path.delimiter}${SYSTEM_PATH}`, ...WINDOWS_BASE_ENV}};
 }
 
 export async function installAll(ctx, ids) {
