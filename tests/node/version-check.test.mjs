@@ -12,7 +12,7 @@ const windows = process.platform === 'win32';
 
 function tmp(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc version check ')));
-  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   return root;
 }
 const answer = (version, name = '@yunhozz/arc') => `console.log(JSON.stringify(${JSON.stringify({name, version})}));`;

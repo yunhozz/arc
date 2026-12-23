@@ -25,6 +25,7 @@ import {COOPERATIVE_RUNTIME_MODULES} from '../../lib/runtime/bootstrap.mjs';
 import {createHash} from 'node:crypto';
 import {mkdirSync, statSync, writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const native = loadNative({artifactDirectory: 'build/native'});
 const safeFs = {openRoot: target => openRoot(target, {native})};
@@ -136,7 +137,7 @@ test('re-read config env never passes names outside the whitelist to the runtime
   const server = await startArcMcpServer({userHome, token, config: start});
   t.after(async () => {
     await server.close();
-    await fs.rm(userHome, {recursive: true, force: true});
+    await removeTree(userHome);
   });
   writeMcpConfig(userHome, {...start, env: {PATH: '/bin', OPENAI_API_KEY: 'allowed', SECRET_TOKEN: 'x', ARC_BRIDGE_CHILD: '1'}});
   const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
@@ -227,7 +228,7 @@ test('win32 server creates and narrows its log folder to the current user', {
   const config = {schema: 1, enabled: true, port: 0, packageVersion: '0.8.0', homes: {}, env: {}};
   for (const existing of [false, true]) {
     const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-log-'));
-    t.after(() => fs.rm(userHome, {recursive: true, force: true}));
+    t.after(() => removeTree(userHome));
     const {logsDir, root} = mcpPaths(userHome);
     if (existing) {
       mkdirSync(logsDir, {recursive: true});
@@ -259,7 +260,7 @@ test('MCP status, server log and TUI rows omit environment values', async t => {
     try {
       await server?.close();
     } finally {
-      await fs.rm(userHome, {recursive: true, force: true});
+      await removeTree(userHome);
     }
   });
   server = await startArcMcpServer({userHome, config, token});
@@ -301,7 +302,7 @@ test('watch output omits environment fields from MCP transcript entries', () => 
 
 test('config and token round-trip in private directories and files', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-config-'));
-  t.after(() => fs.rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const paths = mcpPaths(userHome);
   assert.equal(paths.root, path.join(userHome, '.arc', 'mcp'));
   assert.equal(paths.entry, path.join(paths.root, 'server', 'lib', 'mcp', 'server.mjs'));

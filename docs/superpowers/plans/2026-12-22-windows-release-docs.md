@@ -59,6 +59,7 @@
 | B1 | T1, T3 | F0 | 경로가 겹치지 않습니다. `README.md`는 MANIFEST 대상이 아니라서 T1의 MANIFEST 재생성과 충돌하지 않습니다. T1은 T0과 `windows-e2e.test.mjs`가 겹치므로 T0 뒤에 시작합니다 |
 | B2 | T2 | T1 | T1과 같은 `lib/installer/manifest.mjs`·`MANIFEST.sha256`(in-task)를 바꿉니다. 재빌드의 `sourceCommit`은 T1 커밋입니다 |
 | B3 | T4 | T1, T2, T3 | 최종 재생성과 검사(J72) |
+| B3 | T5 | T0, T2 | T4와 경로가 겹치지 않습니다(테스트 파일만) |
 
 ## Deferred Artifacts
 
@@ -398,18 +399,18 @@ exit /b %ERRORLEVEL%
 
 **관련 테스트와 이유:** Deferred Artifacts 표의 Check 명령, 그리고 T1·T2에서 deferred로 남긴 케이스입니다.
 
-- [ ] **Step 0: MCP 설명 그림에 Windows를 넣습니다** (`docs/images/mcp-lifecycle.svg`)
+- [x] **Step 0: MCP 설명 그림에 Windows를 넣습니다** (`docs/images/mcp-lifecycle.svg`)
   - `:3` desc의 `with launchd on macOS or systemd on Linux`를 `with launchd on macOS, systemd on Linux, or a sign-in startup entry on Windows`로 바꿉니다(T3 운영 문서와 같은 표현).
   - `:30`의 `launchd or systemd`를 세 OS에 모두 맞고 상자 폭(224)에 들어가는 `Starts at sign-in`으로 바꿉니다.
   - 다른 부분은 바꾸지 않고, 렌더링해서 글자가 상자를 넘지 않는지 확인합니다.
-- [ ] **Step 1: 재생성합니다** (순서 고정)
+- [x] **Step 1: 재생성합니다** (순서 고정)
   1. `node scripts/build.mjs`
   2. `node scripts/update-runtime-assets.mjs`
   3. `node scripts/update-manifest.mjs`
   4. `npm run update:baselines`
   - `lib/runtime/`, `shared/skill/runtime/`, `MANIFEST.sha256`에 diff가 없으면 "변경 없음(P1~P4, T1·T2에서 갱신됨)"으로 기록합니다.
   - diff가 있으면 Orchestrator에게 원인을 보고합니다. 다른 plan이 재생성을 빠뜨렸을 수 있습니다.
-- [ ] **Step 2: 확인합니다** (로컬 macOS)
+- [x] **Step 2: 확인합니다** (로컬 macOS)
   - Run
     - `node scripts/build.mjs --check`
     - `node scripts/update-runtime-assets.mjs --check`
@@ -421,7 +422,7 @@ exit /b %ERRORLEVEL%
   - Run: T1 Step 5와 T2 Step 6의 테스트 명령
   - Expected: 전부 PASS
   - `git diff --stat`에서 Paths 밖의 변경이 없어야 합니다.
-- [ ] **Step 3: Commit** (Orchestrator, task 수락 후. diff가 없으면 커밋하지 않고 변경 없음으로 수락)
+- [x] **Step 3: Commit** (Orchestrator, task 수락 후. diff가 없으면 커밋하지 않고 변경 없음으로 수락)
 
 **완료 기준:** Step 2의 검사가 모두 exit 0이고 테스트가 모두 PASS입니다.
 
@@ -429,9 +430,30 @@ exit /b %ERRORLEVEL%
 
 ---
 
+### Task 5 (T5): Windows에서 도는 테스트의 정리 코드 전체 교체
+
+**이유:** T2의 CI(run 51382182052)에서 `tests/node/npm-context.test.mjs:189`가 끝난 뒤 `node.exe`를 지우다 `EBUSY`로 실패했습니다. T0은 `maxRetries`를 쓰던 곳만 바꿨습니다. 같은 형태의 정리 코드가 Windows에서 도는 테스트에 약 70곳 더 있어, 어디서든 같은 실패가 날 수 있습니다.
+
+**Files:**
+- Modify: `native-prebuilds.yml`의 Windows job이 실행하는 테스트 파일과, 그 테스트가 쓰는 fixture 3개(`tests/node/fixtures/`의 `temp-git-repo.mjs`, `install-mode.mjs`, `static-references.mjs`). 테스트가 끝날 때(`t.after`, `after`, `finally`) 임시 폴더를 재귀로 지우는 코드만 바꿉니다.
+
+**Parallel:**
+- Batch: B3
+- After: T0, T2
+- Paths: 위 파일
+- Shared: none
+
+- [x] **Step 1**: 정리 코드를 `removeTree`로 바꿉니다. 훅이 promise를 기다리게 합니다. 정리 순서, 권한 복구, 프로세스 종료, 오류를 무시하던 처리(`.catch`)는 그대로 둡니다. 테스트 본문에서 상태를 만들기 위해 지우는 코드와 단언은 바꾸지 않습니다.
+- [x] **Step 2**: 바꾼 파일이 macOS에서 통과해야 합니다. 남은 재귀 삭제는 본문에서 쓰는 것뿐이어야 합니다.
+- [ ] **Step 3**: 최종 CI의 Windows job에서 확인합니다.
+
+**수락 전 필수 검사:** 바꾼 테스트 파일 전체(로컬 macOS). 남은 재귀 삭제 목록을 대조합니다.
+
+---
+
 ## 최종 검증
 
-T4가 수락된 뒤 새 `mode: final` Tester가 HEAD에서 검사합니다.
+T4와 T5가 수락된 뒤 새 `mode: final` Tester가 HEAD에서 검사합니다.
 
 **전체 회귀:** 배정하기 전에 Orchestrator가 사용자에게 전체 회귀 실행 여부를 묻습니다. 기록된 사용자 결정은 아직 없고, spec §12.1도 정하지 않았습니다.
 
@@ -522,3 +544,15 @@ T4가 수락된 뒤 새 `mode: final` Tester가 HEAD에서 검사합니다.
 | T2 범위에 `tests/node/manifest.test.mjs` 추가 | 필수 목록이 늘어 fixture에 새 필수 파일의 더미가 필요함 |
 | T2 Step 1의 4개를 win32에서 skip | 네이티브 코드를 바꾸는 PR의 Windows CI에서 잘못 실패하지 않게 함 |
 | T4에 MCP 설명 그림 추가 | T3에서 그림에 Windows가 빠진 것을 확인함 |
+
+## v4에서 바꾼 점 (2026-12-24)
+
+| 변경 | 이유 |
+|---|---|
+| T5 추가 | T2의 Windows CI에서 T0과 같은 정리 실패가 다른 파일에서도 확인됨 |
+
+## v5에서 바꾼 점 (2026-12-24)
+
+| 변경 | 이유 |
+|---|---|
+| T5 파일에 `install-mode.mjs`, `static-references.mjs` 추가 | `mcp-lifecycle`, `mcp-management`, `platform-registry`가 Windows에서 이 fixture의 정리 코드를 실행함 |

@@ -6,11 +6,12 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const loadWriter = () => import('../../lib/runtime/handoff-record.mjs');
 
 async function linkedWorktree(t) {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'arc-handoff-')));
-  t.after(() => fs.rm(directory, {recursive: true, force: true}));
+  t.after(() => removeTree(directory));
   const repo = path.join(directory, 'repo');
   const cwd = path.join(directory, 'linked');
   const git = (...args) => execFileSync('git', args, {cwd: directory, stdio: 'pipe'});

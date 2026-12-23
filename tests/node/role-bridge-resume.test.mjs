@@ -19,6 +19,7 @@ import {runSupervisor, processStartTime} from '../../lib/runtime/role-supervisor
 import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {serializeRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const RESUME_PREAMBLE = 'ARC resume: temporary paths from earlier segments may be gone; create new ones under the current $TMPDIR.\n\n';
 const TERMINAL = ['completed', 'failed', 'cancelled'];
@@ -632,7 +633,7 @@ test('cancel and observe recover recorded services before the role CLI starts', 
       const scratch = `/private/tmp/arc-bridge-${dispatchId.slice(0, 8)}`;
       for (const dir of [hostDir, scratch]) {
         await fs.mkdir(dir, {mode: 0o700});
-        t.after(() => fs.rm(dir, {recursive: true, force: true}));
+        t.after(() => removeTree(dir));
       }
       await fs.mkdir(path.join(scratch, 'evidence'));
       await fs.writeFile(path.join(scratch, 'evidence', 'child.txt'), 'from crashed dispatch');

@@ -12,6 +12,7 @@ import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {hostRuntime, loadNative} from '../../lib/safe-fs/native.mjs';
 import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const darwin = {platform: 'darwin', arch: 'arm64'};
 const windows = process.platform === 'win32';
@@ -20,7 +21,7 @@ const safeFs = {openRoot: directory => openRoot(directory, {native})};
 
 function temporaryRoot(t) {
  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-browser-record-')));
- t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+ t.after(() => removeTree(root));
  return root;
 }
 

@@ -12,6 +12,7 @@ import {executeOperation, prepareOperation} from '../../lib/management/operation
 import {installerRegistryOf} from '../../lib/platforms/index.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'))).version;
@@ -32,9 +33,9 @@ function isPrivatePath(target) {
 }
 
 // win32 cannot delete a native addon that this process loaded from a server copy.
-function removeHome(directory) {
+async function removeHome(directory) {
   try {
-    fs.rmSync(directory, {recursive: true, force: true});
+    await removeTree(directory);
   } catch (error) {
     if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
   }
@@ -42,7 +43,7 @@ function removeHome(directory) {
 
 function miniPackage(t, {version = '1.0.0', files = {}} = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mini-')));
-  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  t.after(() => removeTree(base));
   const root = path.join(base, 'arc 패키지');
   const content = {
     'package.json': JSON.stringify({name: 'arc', version}),

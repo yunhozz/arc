@@ -23,7 +23,7 @@ import {
 
 function tempHome(t) {
   const userHome = mkdtempSync(path.join(tmpdir(), 'arc-mcp-service-'));
-  t.after(() => rmSync(userHome, { recursive: true, force: true }));
+  t.after(() => removeTree(userHome));
   return userHome;
 }
 

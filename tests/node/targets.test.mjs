@@ -23,6 +23,7 @@ const nativeSafeFs={openRoot:p=>openRoot(p,{native}),expandHostPath:p=>expandHos
 import {createTestRegistries} from './fixtures/platforms/zeta.mjs';
 import {installTargets} from '../../lib/installer/install.mjs';
 import {capturePlanSnapshot} from '../../lib/installer/transaction.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const statFixture={dev:1n,ino:2n,mode:0o40700n,size:0n,atimeNs:0n,mtimeNs:0n,ctimeNs:0n,aclDigest:'acl'};
 const caseAliases=()=>new Map([['C:\\a\\File',statFixture],['C:\\a\\file',statFixture]]);
@@ -149,7 +150,7 @@ test('resolveTarget uses injected registry',()=>{
 });
 test('install order follows anchorOrder',async t=>{
  const userHome=tempRoot('arc-anchor-order-');
- t.after(()=>fs.rmSync(userHome,{recursive:true,force:true}));
+ t.after(()=>removeTree(userHome));
  const {platforms}=createTestRegistries(),safeFs=nativeSafeFs;
  const plans=['zeta','claude','codex'].map(platform=>{
   const home=path.join(userHome,'.'+platform),plan={target:{platform,home,userHome},skipGlobal:true,generated:{skill:new Map([['SKILL.md',Buffer.from(platform)]]),profiles:new Map()},globalChanges:[],managedPaths:[path.join(home,'skills','arc')],externalPaths:[],snapshot:new Map(),summary:[]};
@@ -161,12 +162,12 @@ test('install order follows anchorOrder',async t=>{
  for(const platform of ['codex','claude','zeta'])assert.equal(fs.readFileSync(path.join(userHome,'.'+platform,'skills/arc/SKILL.md'),'utf8'),platform);
 });
 test('ancestor sibling changes do not invalidate the opened directory identity',t=>{
- const base=tempRoot('arc-ancestor-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));fs.mkdirSync(base+'/ancestor');fs.mkdirSync(base+'/ancestor/target');let changed=false;
+ const base=tempRoot('arc-ancestor-');t.after(()=>removeTree(base));fs.mkdirSync(base+'/ancestor');fs.mkdirSync(base+'/ancestor/target');let changed=false;
  function wrap(handle){return new Proxy(handle,{get(target,key){if(key==='openDir')return name=>{if(name==='ancestor'&&!changed){changed=true;fs.mkdirSync(base+'/ancestor/sibling');}return wrap(target.openDir(name));};const member=target[key];return typeof member==='function'?member.bind(target):member;}});}
  const result=api.inspectPath({...nativeSafeFs,openRoot:p=>wrap(nativeSafeFs.openRoot(p))},base+'/ancestor/target',{kind:'directory'});assert.equal(result.exists,true);assert.equal(changed,true);
 });
 test('ancestor replacement and symlink swaps remain rejected',t=>{
- const base=tempRoot('arc-ancestor-swap-');t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const base=tempRoot('arc-ancestor-swap-');t.after(()=>removeTree(base));
  for(const symlink of [false,true]){fs.mkdirSync(base+'/ancestor');fs.mkdirSync(base+'/ancestor/target');fs.mkdirSync(base+'/outside');let swapped=false;
  function wrap(handle){return new Proxy(handle,{get(target,key){if(key==='openDir')return name=>{if(name==='ancestor'&&!swapped){swapped=true;fs.renameSync(base+'/ancestor',base+'/saved');if(symlink)fs.symlinkSync(windows?path.join(base,'outside'):'outside',base+'/ancestor',windows?'junction':'dir');else{fs.mkdirSync(base+'/ancestor');fs.mkdirSync(base+'/ancestor/target');}}return wrap(target.openDir(name));};const member=target[key];return typeof member==='function'?member.bind(target):member;}});}
  assert.throws(()=>api.inspectPath({...nativeSafeFs,openRoot:p=>wrap(nativeSafeFs.openRoot(p))},base+'/ancestor/target',{kind:'directory'}),{code:'ARC_TARGET_CONFIGURATION'});fs.rmSync(base+'/ancestor',{recursive:true,force:true});fs.rmSync(base+'/saved',{recursive:true});fs.rmSync(base+'/outside',{recursive:true});}

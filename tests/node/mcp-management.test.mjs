@@ -23,6 +23,7 @@ import {writeFakeNpm} from './fixtures/fake-npm.mjs';
 import {SYSTEM_PATH, WINDOWS_BASE_ENV} from './fixtures/system-path.mjs';
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const configureModule = await import('../../lib/management/configure-api.mjs').catch(() => ({}));
 const {previewConfigure, applyConfigure, canonicalJson, validateConfigureInput} = configureModule;
@@ -120,7 +121,7 @@ test('runCommand preserves the POSIX exec arguments and options', async t => {
 
 function tempDir(t, prefix = 'arc-mcp-mgmt-') {
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-  t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  t.after(() => removeTree(directory));
   return directory;
 }
 
@@ -992,11 +993,11 @@ test('a server started from the copy serves all management tools after the sourc
 function npmFixture(t, source) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-npm-')));
   const marks = {started: path.join(root, 'started'), release: path.join(root, 'release'), ran: path.join(root, 'ran'), cwd: path.join(root, 'cwd')};
-  t.after(() => {
+  t.after(async () => {
     try { fs.writeFileSync(marks.release, ''); } catch {}
     // The pid was registered when the fake npm wrote the file; a later process reusing it is never signalled.
     try { killTracked(trackPid(Number(fs.readFileSync(marks.started, 'utf8')), fs.statSync(marks.started).mtimeMs)); } catch {}
-    fs.rmSync(root, {recursive: true, force: true});
+    await removeTree(root);
   });
   const fake = writeFakeNpm(root, source(marks));
   return {root, marks, binDir: fake.binDir};

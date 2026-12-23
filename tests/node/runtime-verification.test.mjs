@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {hostPath} from './fixtures/host-path.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const api=await import('../../lib/runtime/verification.mjs').catch(()=>({}));
 const hash='sha256:'+'a'.repeat(64), other='sha256:'+'b'.repeat(64);
 function fixture(scope='task',operation='check'){
@@ -130,7 +131,7 @@ test('prepare check accepts tester and rejects qa',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');
  const {initializeCooperativeWorkflow}=await import('../../lib/runtime/bootstrap.mjs'),{runCooperativeCommand}=await import('../../lib/runtime/cooperative.mjs'),{workflowStatePath}=await import('../../lib/runtime/scope.mjs');
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-actor-')));
- t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ t.after(()=>removeTree(root));
  const cwd=path.join(root,'workspace'),common=path.join(root,'common');
  await fs.mkdir(cwd);
  await fs.mkdir(common);
@@ -234,7 +235,7 @@ test('task registration requires current approval and cannot manufacture accepta
 test('finding resolution requires assigned Implementer and current correction fingerprint',()=>{const f=fixture();f.state.findings.push({id:'F',scope:'task',taskId:'T1',status:'open',origin:'check'});f.request={requestId:'resolve',expectedRevision:1,actor:{id:'operator',role:'orchestrator'},operation:'verification-record',evidence:{kind:'finding',messageRef:'implementer:fix',data:{action:'resolve',id:'F',actor:{id:'implementer1',role:'implementer'},changeFingerprint:hash}}};assert.equal(gate(f).decision,'allow');f.request.evidence.data.actor.id='unassigned';assert.equal(gate(f).decision,'hold');});
 test('read-only snapshot separates task and final changes and includes untracked/deleted bytes',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');
- const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-')));t.after(()=>removeTree(root));
  await fs.writeFile(path.join(root,'a'),'one');await fs.writeFile(path.join(root,'b'),'two');
  const f=fixture();f.state.target.realpath=root;f.state.tasks[0].paths=[path.join(root,'a')];
  assert.equal(typeof api.readCooperativeChanges,'function');
@@ -258,7 +259,7 @@ test('stale task contracts cannot dispatch and Implementer result statements can
 test('durable Implementer correction and Tester recheck supersede failed historical checks without rewriting them',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');
  const {initializeCooperativeWorkflow}=await import('../../lib/runtime/bootstrap.mjs'),{runCooperativeCommand}=await import('../../lib/runtime/cooperative.mjs'),{workflowStatePath}=await import('../../lib/runtime/scope.mjs');
- const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-loop-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));const cwd=path.join(root,'workspace'),common=path.join(root,'common');await fs.mkdir(cwd);await fs.mkdir(common);
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-loop-')));t.after(()=>removeTree(root));const cwd=path.join(root,'workspace'),common=path.join(root,'common');await fs.mkdir(cwd);await fs.mkdir(common);
  const target={realpath:cwd,gitCommonDir:common,gitDir:common,head:'a'.repeat(40),branch:'main'},actor={id:'operator',role:'orchestrator'},args={cwd,workflowId:'loop',observe:async()=>target,readChanges:async()=>({tasks:{T1:hash},final:hash})};
  await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'target',contentHash:hash}}});
  const file=await workflowStatePath(target,'loop'),state=JSON.parse(await fs.readFile(file));const f=fixture();state.tasks=f.state.tasks;state.tasks[0].paths=[path.join(cwd,'a')];state.tasks[0].requiredChecks[0].cwd=cwd;state.assignments=f.state.assignments;state.records=f.state.records.map(r=>({...r,actor}));await fs.writeFile(file,JSON.stringify(state));
@@ -281,13 +282,13 @@ test('invalidated task cannot revive using its old approval and unrelated task r
  f.request.taskId='T2';f.evidence.changes.tasks.T2=hash;assert.equal(gate(f).decision,'allow');
 });
 test('snapshot tracks index changes independently from unchanged working bytes',async t=>{
- const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-index-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));await fs.writeFile(path.join(root,'a'),'working');const f=fixture();f.state.target.realpath=root;f.state.tasks[0].paths=[path.join(root,'a')];
+ const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-index-')));t.after(()=>removeTree(root));await fs.writeFile(path.join(root,'a'),'working');const f=fixture();f.state.target.realpath=root;f.state.tasks[0].paths=[path.join(root,'a')];
  let oid='a'.repeat(40);const gitRunner=({args})=>({status:0,stdout:Buffer.from(args.includes('--stage')?`100644 ${oid} 0\ta\0`:'a\0')});
  const first=await api.readCooperativeChanges({state:f.state,gitRunner});oid='b'.repeat(40);const second=await api.readCooperativeChanges({state:f.state,gitRunner});assert.notEqual(first.tasks.T1,second.tasks.T1);assert.notEqual(first.final,second.final);
 });
 test('result target drift and revision mismatch never record a passing current check',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const {initializeCooperativeWorkflow}=await import('../../lib/runtime/bootstrap.mjs'),{runCooperativeCommand}=await import('../../lib/runtime/cooperative.mjs'),{workflowStatePath}=await import('../../lib/runtime/scope.mjs');
- const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-drift-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));const cwd=path.join(root,'workspace'),common=path.join(root,'common');await fs.mkdir(cwd);await fs.mkdir(common);
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-drift-')));t.after(()=>removeTree(root));const cwd=path.join(root,'workspace'),common=path.join(root,'common');await fs.mkdir(cwd);await fs.mkdir(common);
  for(const drift of ['target','revision']){
  let target={realpath:cwd,gitCommonDir:common,gitDir:common,head:'a'.repeat(40),branch:'main'};const actor={id:'operator',role:'orchestrator'},args={cwd,workflowId:drift,observe:async()=>target,readChanges:async()=>({tasks:{T1:hash},final:hash})};await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'target',contentHash:hash}}});
  const file=await workflowStatePath(target,drift),state=JSON.parse(await fs.readFile(file)),f=fixture();state.tasks=f.state.tasks;state.tasks[0].paths=[path.join(cwd,'a')];state.tasks[0].requiredChecks[0].cwd=cwd;state.assignments=f.state.assignments;state.records=f.state.records.map(r=>({...r,actor}));await fs.writeFile(file,JSON.stringify(state));
@@ -310,7 +311,7 @@ test('Implementer native actor cannot reuse a recorded Tester or Reviewer identi
 test('a truthful result for a changed diff preserves execution status without granting fresh evidence',()=>{const f=fixture(),intent=prepared(f);f.evidence.changes.tasks.T1=other;const d=result(f,intent);assert.equal(d.decision,'hold');assert.equal(d.proposedTransition.result.status,'succeeded');assert.equal(d.proposedTransition.check.stale,true);assert.notEqual(d.proposedTransition.check.status,'passed');});
 
 test('task snapshot survives verified HEAD advancement but tracks branch and bytes',async t=>{
- const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-head-snapshot-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));await fs.writeFile(path.join(root,'a'),'one');const f=fixture();f.state.target.realpath=root;f.state.tasks[0].paths=[path.join(root,'a')];const gitRunner=({args})=>({status:0,stdout:Buffer.from(args.includes('--stage')?'':'a\0')});
+ const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-head-snapshot-')));t.after(()=>removeTree(root));await fs.writeFile(path.join(root,'a'),'one');const f=fixture();f.state.target.realpath=root;f.state.tasks[0].paths=[path.join(root,'a')];const gitRunner=({args})=>({status:0,stdout:Buffer.from(args.includes('--stage')?'':'a\0')});
  const first=await api.readCooperativeChanges({state:f.state,gitRunner});f.state.target.head='b'.repeat(40);const advanced=await api.readCooperativeChanges({state:f.state,gitRunner});assert.equal(first.tasks.T1,advanced.tasks.T1);assert.notEqual(first.final,advanced.final);f.state.target.branch='other';assert.notEqual((await api.readCooperativeChanges({state:f.state,gitRunner})).tasks.T1,first.tasks.T1);
 });
 

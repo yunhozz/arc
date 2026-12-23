@@ -7,12 +7,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { acquireRoleRoutingLock } from '../../lib/runtime/role-routing.mjs';
 import { supportedTuple } from '../../lib/runtime/host-native.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-runtime-native-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTree(root));
   return root;
 }
 

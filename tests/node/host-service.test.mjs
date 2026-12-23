@@ -14,6 +14,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {CANCEL_GRACE_MS} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {TOOL_ACCESS_SERVICES, toolAccessPreflight} from '../../lib/runtime/tool-access.mjs';
 import {SYSTEM_PATH} from './fixtures/system-path.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const moduleUrl = new URL('../../lib/runtime/host-service.mjs', import.meta.url);
 async function hostService() {
@@ -202,7 +203,7 @@ test('preflight reports one closed problem per unavailable service', async () =>
 
 async function scratchDir(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'arc-t1-playwright-')));
-  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  t.after(() => removeTree(dir));
   return dir;
 }
 
@@ -401,7 +402,7 @@ async function playwrightFixture(t, {respond = child => child.stdout.write(ready
   const dispatchId = randomUUID();
   const hostDir = hostDirFor(dispatchId);
   await fs.mkdir(hostDir, {mode: 0o700});
-  t.after(() => fs.rm(hostDir, {recursive: true, force: true}));
+  t.after(() => removeTree(hostDir));
   const userHome = await scratchDir(t);
   const root = path.join(userHome, 'global');
   const name = 'playwright';
@@ -487,7 +488,7 @@ test('persist is refused for cdp without spawning', {skip: macStartSkip}, async 
   const hostDir = hostDirFor(dispatchId);
   const userHome = await scratchDir(t);
   await fs.mkdir(hostDir, {mode: 0o700});
-  t.after(() => fs.rm(hostDir, {recursive: true, force: true}));
+  t.after(() => removeTree(hostDir));
   const spawn = t.mock.fn(() => { throw Error('unexpected spawn'); });
   await assert.rejects(startHostService({id: cdp, dispatchId, userHome, persist: {maxLifetimeMs: 100}, io: {platform: 'darwin', spawn}}),
     startupFailure);
@@ -847,7 +848,7 @@ test('T6-arc-temp-root: real Windows Temp owned by Administrators is rejected wi
   {skip: process.platform !== 'win32' && 'requires a real Windows Temp owner'}, async t => {
     const {arcTempRoot} = await hostService();
     const dir = await fs.mkdtemp(path.join(await fs.realpath(tmpdir()), 'arc-owner-'));
-    t.after(() => fs.rm(dir, {recursive: true, force: true}));
+    t.after(() => removeTree(dir));
     const probe = childProcess.spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       '[System.IO.Directory]::GetAccessControl($env:ARC_PROBE_DIR).GetOwner([System.Security.Principal.NTAccount]).Value'],
     {encoding: 'utf8', env: {...process.env, PSModulePath: undefined, ARC_PROBE_DIR: dir}}); // drop the pwsh 7 module path; Windows PowerShell 5.1 uses its own
@@ -1819,7 +1820,7 @@ async function linuxCdpFixture(t, {browser = fakeBrowser(), onSpawn, spawnFails 
   const dispatchId = randomUUID();
   const hostDir = hostDirFor(dispatchId, {platform: 'linux'});
   await fs.mkdir(hostDir, {mode: 0o700});
-  t.after(() => fs.rm(hostDir, {recursive: true, force: true}));
+  t.after(() => removeTree(hostDir));
   const child = new EventEmitter();
   Object.assign(child, spawnFails ? {} : {pid: 424242, stdio: [null, null, null, browser.toBrowser, browser.fromBrowser]});
   const servers = t.mock.method(http, 'createServer');
@@ -1962,7 +1963,7 @@ test('linux cdp blocks home and external network through relay',
     // The browser stops before its directory is removed.
     t.after(async () => {
       await record?.stop();
-      await fs.rm(hostDir, {recursive: true, force: true});
+      await removeTree(hostDir);
     });
     const marker = path.join(os.homedir(), `arc-cdp-marker-${dispatchId}.txt`);
     await fs.writeFile(marker, 'arc-home-marker', {flag: 'wx'});

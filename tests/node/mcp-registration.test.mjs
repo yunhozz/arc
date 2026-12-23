@@ -9,6 +9,7 @@ import {parseToml} from '../../lib/models/config.mjs';
 import {DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const registrationPath = '../../lib/installer/mcp-registration.mjs';
 const registration = await import(registrationPath).catch(error => {
@@ -33,7 +34,7 @@ function unregister(input) {
 
 function fixture(t, platform, reply = () => ({code: 0, stdout: ''})) {
   const userHome = fs.mkdtempSync(path.join(tmpdir(), 'arc-mcp-registration-'));
-  t.after(() => fs.rmSync(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const home = path.join(userHome, 'platform');
   fs.mkdirSync(home);
   const env = {HOME: userHome, CLAUDE_CONFIG_DIR: home};

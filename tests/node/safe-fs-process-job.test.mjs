@@ -100,7 +100,7 @@ test('win32 launcher returns the target exit code', windows, async t => {
 test('win32 launcher distinguishes usage and spawn failures', windows, async t => {
   await exited(launch(t, ['--no-window']), 0xA4C1);
   const directory = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-job-'));
-  t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  t.after(() => removeTree(directory));
   const jobName = native.createJobName();
   await exited(launch(t, ['--job', jobName, '--', path.join(directory, 'missing.exe')]), 0xA4C2);
   assert.throws(() => native.jobOpen(jobName), {code: 'ENOENT'});
@@ -109,7 +109,7 @@ test('win32 launcher distinguishes usage and spawn failures', windows, async t =
 for (const suffix of ['.cmd', '.bat', '.CMD', '.BAT', '.cmd.', '.bat ']) {
   test(`win32 launcher refuses ${JSON.stringify(suffix)} without running the script`, windows, async t => {
     const directory = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-job-'));
-    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    t.after(() => removeTree(directory));
     const marker = path.join(directory, 'ran.txt');
     const file = path.join(directory, 'target' + suffix);
     fs.writeFileSync(file.trimEnd().replace(/\.$/, ''), '@echo off\r\necho ran>"%~dp0ran.txt"\r\n');

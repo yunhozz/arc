@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import {lstat, mkdir, mkdtemp, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile} from 'node:fs/promises';
+import {lstat, mkdir, mkdtemp, readFile, realpath, rmdir, stat, symlink, unlink, writeFile} from 'node:fs/promises';
 import fs from 'node:fs/promises';
 import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {hostPath} from './fixtures/host-path.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const moduleUrl = new URL('../../lib/runtime/tool-access.mjs', import.meta.url);
 const toolAccess = async () => {
@@ -466,7 +467,7 @@ test('optional shim ids are exported and separate from required', async () => {
 test('hostPathPreflight skips absent optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
-  t.after(() => rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   assert.equal(await hostPathPreflight({grants: {envPresets: ['pnpm', 'poetry', 'deno']}, userHome,
     homes: {}, env: {}, worktree: '/repo', io: fs}), null);
 });
@@ -474,7 +475,7 @@ test('hostPathPreflight skips absent optional host paths', {skip: process.platfo
 test('hostPathPreflight applies rules to present optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
-  t.after(() => rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const valid = path.join(userHome, 'valid'), space = path.join(userHome, 'has space');
   const link = path.join(userHome, 'link'), file = path.join(userHome, 'file');
   const protectedDir = path.join(userHome, '.ssh/corepack');
@@ -619,7 +620,7 @@ test('gradle condition reflects G1b-K', async () => {
 test('hostPathPreflight rejects each rule violation', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-toolchain-')));
-  t.after(() => rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const userHome = path.join(root, 'home');
   const gradle = path.join(userHome, '.gradle');
   const codex = path.join(root, 'cli', 'codex');
@@ -664,7 +665,7 @@ test('hostPathPreflight rejects each rule violation', {skip: process.platform ==
 test('hostPathPreflight validates both shim and environment host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-cargo-preflight-')));
-  t.after(() => rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const userHome = path.join(root, 'home');
   const codex = path.join(root, 'cli');
   const valid = path.join(userHome, '.cargo');
@@ -803,7 +804,7 @@ test('forbidden write includes toolchain config and exec points', async () => {
 async function registrationsFixture(t) {
   const {resolveHostPaths} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-tool-paths-')));
-  t.after(() => rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const userHome = path.join(root, 'home');
   const gradle = path.join(root, 'gradle');
   const cliHome = path.join(gradle, 'cli');

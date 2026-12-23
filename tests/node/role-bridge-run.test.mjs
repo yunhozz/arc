@@ -1391,8 +1391,8 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
     }
     return rm(filename, options);
   });
-  t.after(async () => rm(scratch, {recursive: true, force: true}));
-  t.after(async () => rm(hostDir, {recursive: true, force: true}));
+  t.after(() => removeTree(scratch));
+  t.after(() => removeTree(hostDir));
   const scratchIo = {
     create: scratchApi.createScratch,
     collect(input) {
@@ -2773,7 +2773,7 @@ test('T5b-job-record: runBridgeDispatch hands the segment artifact directory to 
 
 test('T5b-launcher-spawn: win32 startSupervisor runs the supervisor behind the launcher and records job.json', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-t5b-'));
-  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  t.after(() => removeTree(dir));
   const harness = winSupervisorHarness();
   harness.spawns.artifact = dir;
   const base = {codexHome: path.join(dir, 'codex'), dispatchId: '0a1b2c3d-1111-4222-8333-444455556666', cwd: dir, userHome: dir, env: {}, artifactDir: dir, segment: 2};
@@ -2795,7 +2795,7 @@ test('T5b-launcher-spawn: win32 startSupervisor runs the supervisor behind the l
 
 test('T5b-failure-reasons: win32 startSupervisor stops the Job when the launcher start time is unavailable', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-t5b-'));
-  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  t.after(() => removeTree(dir));
   const harness = winSupervisorHarness({startTime: null});
   harness.spawns.artifact = dir;
   const base = {codexHome: dir, dispatchId: '0a1b2c3d-1111-4222-8333-444455556666', cwd: dir, userHome: dir, env: {}, artifactDir: dir, segment: 0};
@@ -2819,7 +2819,7 @@ test('T5b-failure-reasons: a supervisor start failure keeps only launcher reason
 
 test('T5b-failure-reasons: startSupervisor attaches the launcher reason codes on win32', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-t5b-'));
-  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  t.after(() => removeTree(dir));
   const base = {codexHome: dir, dispatchId: '0a1b2c3d-1111-4222-8333-444455556666', cwd: dir, userHome: dir, env: {}, artifactDir: dir, segment: 0, hostOs: 'win32'};
   const harness = winSupervisorHarness();
   await assert.rejects(startSupervisor({...base, native: harness.native, spawn: harness.spawn, resolveLauncher: () => { throw Error('missing'); }}), {reasonCode: 'launcher_unavailable'});
@@ -2829,7 +2829,7 @@ test('T5b-failure-reasons: startSupervisor attaches the launcher reason codes on
 
 test('T5b-failure-reasons: win32 startSupervisor leaves a Job alone when the launcher already ended with the name conflict', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-t5b-'));
-  t.after(() => fs.rm(dir, {recursive: true, force: true}));
+  t.after(() => removeTree(dir));
   const harness = winSupervisorHarness({startTime: null});
   harness.spawns.artifact = dir;
   const conflicting = (...args) => { const child = harness.spawn(...args); child.exitCode = 0xA4C0; return child; };

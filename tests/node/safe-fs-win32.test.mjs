@@ -9,15 +9,16 @@ import { descriptorOf, openRoot } from '../../lib/safe-fs/index.mjs';
 import {
   createJobName, launcherInvocation, loadNative, openNoFollowSync, resolveNativeExecutable,
 } from '../../lib/safe-fs/native.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 function windowsTest(name, run) {
   test(name, { skip: process.platform !== 'win32' }, t => {
     const native = loadNative({ artifactDirectory: 'build/native' });
     const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-win-'));
     const descriptors = [];
-    t.after(() => {
+    t.after(async () => {
       for (const fd of descriptors.reverse()) fs.closeSync(fd);
-      fs.rmSync(root, { recursive: true, force: true });
+      await removeTree(root);
     });
     const keep = fd => { descriptors.push(fd); return fd; };
     return run(native, root, keep(native.openRoot(root)), keep, t);

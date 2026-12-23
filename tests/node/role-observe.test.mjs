@@ -1550,7 +1550,7 @@ test('resolveWorktree returns the worktree root in the native path form from a s
 // F1-R1 (J83), real Windows only: a node binary planted as git.exe in the repository root must never be run.
 test('F1-R1: win32 Git observation runs the PATH git, never a git.exe planted in the repository root', {skip: process.platform !== 'win32' && 'Windows only: cwd is searched before PATH only on win32'}, async t => {
   const parent = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'arc-f1-git-')));
-  t.after(() => fs.rm(parent, {recursive: true, force: true}));
+  t.after(() => removeTree(parent));
   const repo = path.join(parent, 'repo');
   await fs.mkdir(repo);
   const git = (...args) => { const result = spawnSync('git', ['-C', repo, ...args], {cwd: parent, encoding: 'utf8'}); assert.equal(result.status, 0, result.stderr); return result; };

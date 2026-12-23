@@ -20,6 +20,7 @@ import {windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
 import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import * as geminiProfile from '../../lib/platforms/formats/gemini-markdown.mjs';
 import * as grokProfile from '../../lib/platforms/formats/grok-markdown.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const POSIX_GROUPS = {skip: process.platform === 'win32' && 'POSIX process groups, ps and descendants.json: win32 binds every descendant with the Job (AJ-5), covered by the T5b tests'};
 const REAL_PS_SKIP = 'real ps unavailable (sandbox/PATH): identity tests use tests/fixtures/bin/ps stub';
@@ -215,7 +216,7 @@ test('F2 group signals require every current member to be an eligible tracked id
 
 test('F1 recorded escapes require the same dispatch, segment and child identity', POSIX_GROUPS, async t => {
   const artifact = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-descendants-record-'));
-  t.after(() => fs.rm(artifact, {recursive: true, force: true}));
+  t.after(() => removeTree(artifact));
   const file = path.join(artifact, 'descendants.json');
   const lease = {dispatchId: 'current-dispatch', segment: 2, child: {pid: ROOT_PID, startTime: ' Sat  Nov 21 12:00:00 2026\n'}};
   const escaped = row(ROOT_PID + 1, ROOT_PID);

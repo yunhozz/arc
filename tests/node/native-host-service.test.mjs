@@ -15,6 +15,7 @@ import {processStartTime} from '../../lib/runtime/role-supervisor.mjs';
 import {NATIVE_CLIENT_CONDITION, NATIVE_HOST_SERVICE_ACCESS, nativeScratchFor} from '../../lib/runtime/tool-access.mjs';
 import {ORIGINAL_PATH, psAvailable, withPath} from './fixtures/ps-stub.mjs';
 import {createRoutingFixture, mkdirOwned, writeOwned} from './role-fixtures.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const service = 'browser-playwright-chromium';
 const endpoint = {wsEndpoint: 'ws://127.0.0.1:1234/test', version: '159.0.8154.6'};
@@ -55,8 +56,8 @@ async function seed(t, f, overrides = {}) {
   const dispatchId = randomUUID();
   const {scratch, hostDir} = paths(f.anchorHome, dispatchId);
   t.after(async () => {
-    await fs.rm(scratch, {recursive: true, force: true});
-    await fs.rm(hostDir, {recursive: true, force: true});
+    await removeTree(scratch);
+    await removeTree(hostDir);
   });
   return createLease(f.anchorHome, {
     version: 4, dispatchId, workflowId: 'wf-1', taskId: 'test', requestId: 'test',
@@ -641,7 +642,7 @@ test('native completion for lease versions 1 to 4 omits ui', async t => {
 test('win32 native stop rejects a record directory owned by another SID', async t => {
   const stop = await nativeExport('stopNativeHostServices');
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-owner-'));
-  t.after(() => fs.rm(home, {recursive: true, force: true}));
+  t.after(() => removeTree(home));
   const sentinel = path.join(home, 'fd');
   await fs.writeFile(sentinel, '');
   const rootStat = await fs.stat(home);
@@ -664,7 +665,7 @@ test('Windows service files and recovery snapshots are created with the current 
     const {isOwnedByCurrentUser, mkdirPrivate, openNoFollow} = await import('../../lib/runtime/host-native.mjs');
     const {writeHostServicesSnapshot, writeServicesFile} = await import('../../lib/runtime/role-supervisor.mjs');
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-services-'));
-    t.after(() => fs.rm(root, {recursive: true, force: true}));
+    t.after(() => removeTree(root));
     const directory = path.join(root, 'private');
     await mkdirPrivate(directory);
     await writeServicesFile(directory, [{id: service, endpoint}]);
@@ -681,7 +682,7 @@ test('Windows service files and recovery snapshots are created with the current 
 test('a failed snapshot replacement keeps its error when the temporary file cannot be removed', async t => {
   const {writeHostServicesSnapshot} = await import('../../lib/runtime/role-supervisor.mjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-replace-'));
-  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   // A directory in the way makes the replacement fail.
   await fs.mkdir(path.join(root, 'host-services.json'));
   const unlink = t.mock.method(fsSync, 'unlinkSync', () => {
@@ -696,7 +697,7 @@ test('a failed snapshot replacement keeps its error when the temporary file cann
 test('win32 service recovery rejects a foreign owner on the open snapshot fd', async t => {
   const {reapHostServicesAt} = await import('../../lib/runtime/role-supervisor.mjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-snapshot-'));
-  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const file = path.join(root, 'snapshot.json');
   await fs.writeFile(file, '{}');
   let checked;
@@ -719,7 +720,7 @@ const unverifiedTemp = {tmpdir: () => '\\\\srv\\share\\Temp', realpath: x => x, 
 
 async function winStopFixture(t, present) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-temp-'));
-  t.after(() => fs.rm(home, {recursive: true, force: true}));
+  t.after(() => removeTree(home));
   const dirStat = await fs.stat(home);
   const lstat = fs.lstat;
   t.mock.method(fs, 'lstat', async filename => {

@@ -14,6 +14,7 @@ import {serializeLimits} from '../../lib/installer/limits.mjs';
 import {hostPath} from './fixtures/host-path.mjs';
 import * as dispatchStore from '../../lib/runtime/role-dispatch-store.mjs';
 import {createLease, ensureDispatchDirectory, dispatchDirectory, listLeases, pruneTerminalLeases, readHostLimits, readLease, validateLease, writeLease, NON_TERMINAL_STATES, TERMINAL_STATES} from '../../lib/runtime/role-dispatch-store.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const DAY = 86400000;
 const lease = (id, extra = {}) => ({
@@ -21,7 +22,7 @@ const lease = (id, extra = {}) => ({
   revision: 'rev-1', profileHash: 'sha256:' + 'a'.repeat(64), argsDigest: null, state: 'reserved', supervisor: null, child: null, sessionId: null, timeoutMinutes: 30,
   claims: null, reasons: [], allowedPaths: [], resultPath: null, segment: 0, nativeAgentId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...extra
 });
-const tmp = async t => { const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-store-')); t.after(async () => { await fs.chmod(path.join(dir, 'arc-role-dispatch'), 0o700).catch(() => {}); await fs.rm(dir, {recursive: true, force: true}); }); return dir; };
+const tmp = async t => { const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-store-')); t.after(async () => { await fs.chmod(path.join(dir, 'arc-role-dispatch'), 0o700).catch(() => {}); await removeTree(dir); }); return dir; };
 
 test('state sets are disjoint and complete', () => {
   assert.deepEqual([...NON_TERMINAL_STATES].sort(), ['reserved', 'running', 'starting', 'unknown']);
@@ -311,7 +312,7 @@ test('a lease directory that is too open and owned by the current user is correc
   assert.equal((await fs.stat(dispatchDirectory(home))).mode & 0o777, 0o700, 'writeLease also corrects the directory');
   await assert.rejects(ensureDispatchDirectory(home, {uid: process.getuid() + 1}), /not owned/i);
   const other = await tmp(t), target = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-store-target-'));
-  t.after(() => fs.rm(target, {recursive: true, force: true}));
+  t.after(() => removeTree(target));
   await fs.symlink(target, dispatchDirectory(other));
   await assert.rejects(createLease(other, lease('linked')), /directory/i);
 });

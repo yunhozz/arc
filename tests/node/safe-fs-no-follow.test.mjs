@@ -5,13 +5,14 @@ import path from 'node:path';
 import test from 'node:test';
 import * as library from '../../lib/safe-fs/native.mjs';
 import * as runtime from '../../lib/runtime/host-native.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const windows = process.platform === 'win32';
 const { O_RDONLY, O_RDWR, O_CREAT, O_EXCL, O_NONBLOCK, O_DIRECTORY } = fs.constants;
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-no-follow-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTree(root));
   const native = windows ? library.loadNative({ artifactDirectory: 'build/native' }) : undefined;
   return { root, filename: path.join(root, 'file'), options: { native } };
 }

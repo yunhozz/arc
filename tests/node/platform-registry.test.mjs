@@ -13,6 +13,7 @@ import {
 import {resolveConfigHome, resolveLocalCli, localCliEnvironment} from '../../lib/runtime/local-cli.mjs';
 import {resolveTarget, TargetConfigurationError} from '../../lib/installer/targets.mjs';
 import {ZETA_RUNTIME, createTestRuntimeRegistry} from './fixtures/platforms/zeta.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 function sourceFiles(relative) {
   const root = new URL('../../' + relative + '/', import.meta.url);
@@ -203,7 +204,7 @@ test('resolveTarget lists the default platforms for an unknown id', () => {
 
 test('resolveLocalCli uses registry for ids', t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-registry-')));
-  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const runtimePlatforms = createTestRuntimeRegistry();
   const options = {cwd: root, userHome: root, env: {PATH: root}, runtimePlatforms};
   assert.equal(resolveLocalCli('zeta', options).reason, 'cli_not_found');

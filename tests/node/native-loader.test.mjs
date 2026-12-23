@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const api = await import('../../lib/safe-fs/native.mjs').catch(() => ({}));
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const tuple = api.supportedTuple();
-function fixture(t) { const p = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-loader-')); t.after(() => fs.rmSync(p, { recursive: true, force: true })); return p; }
+function fixture(t) { const p = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-loader-')); t.after(() => removeTree(p)); return p; }
 function artifact(t) {
   const p = fixture(t); const base = `${p}/prebuilds`; fs.mkdirSync(`${base}/${tuple}`, { recursive: true });
   const bytes = fs.readFileSync(`${root}/build/native/${tuple}/arc_safe_fs.node`);

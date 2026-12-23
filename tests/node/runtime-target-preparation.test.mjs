@@ -11,6 +11,7 @@ import {validateCooperativeState} from '../../lib/runtime/cooperative-schema.mjs
 import {evaluateTargetPreparation} from '../../lib/runtime/target-preparation.mjs';
 import * as preparation from '../../lib/runtime/target-preparation.mjs';
 import {readCooperativeChanges} from '../../lib/runtime/verification.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 test('preservation snapshot uses relative paths, indexed modes and observed working bytes',async t=>{
  const f=await fixture(t);await fs.writeFile(path.join(f.cwd,'spec.md'),'draft');
@@ -108,7 +109,7 @@ test('destination observation rejects escaping and symlink document paths',async
  for(const invalid of ['../outside.md','link.md'])await assert.rejects(preparation.readTargetPreparationEvidence({...args,destination:{realpath:f.cwd,path:invalid}}));
 });
 async function fixture(t){
- const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-')));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-')));t.after(()=>removeTree(dir));
  const cwd=path.join(dir,'workspace'),gitCommonDir=path.join(dir,'common');await fs.mkdir(cwd);await fs.mkdir(gitCommonDir);
  const target={realpath:cwd,gitCommonDir,gitDir:gitCommonDir,head:'a'.repeat(40),branch:'main'};
  const observe=async()=>({...target});

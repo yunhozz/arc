@@ -7,6 +7,7 @@ import test from 'node:test';
 import { openRoot } from '../../lib/safe-fs/index.mjs';
 import { loadNative, openNoFollowSync } from '../../lib/safe-fs/native.mjs';
 import * as runtime from '../../lib/runtime/host-native.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const exports = ['currentOwner', 'isOwnedByCurrentUser', 'setPrivate', 'aclDigest', 'copySecurity'];
 const posix = { skip: process.platform === 'win32' };
@@ -15,9 +16,9 @@ const win32 = { skip: process.platform !== 'win32' };
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-owner-'));
   const descriptors = [];
-  t.after(() => {
+  t.after(async () => {
     for (const fd of descriptors.reverse()) fs.closeSync(fd);
-    fs.rmSync(root, { recursive: true, force: true });
+    await removeTree(root);
   });
   return {
     root,

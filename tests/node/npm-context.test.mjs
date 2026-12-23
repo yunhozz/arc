@@ -8,10 +8,11 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {SYSTEM_PATH,WINDOWS_BASE_ENV} from './fixtures/system-path.mjs';
 import {runNpxUpgrade} from '../../lib/npm/upgrade.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const windows=process.platform==='win32';
 const api=await import('../../lib/npm/context.mjs').catch(()=>({}));
 const processApi=await import('../../lib/npm/process.mjs').catch(()=>({}));
-function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc npm context ')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const npm=path.join(root,'npm');fs.mkdirSync(npm+'/bin',{recursive:true});fs.writeFileSync(npm+'/package.json','{"name":"npm"}');fs.writeFileSync(npm+'/bin/npm-cli.js','');return{root,npmCli:path.join(npm,'bin','npm-cli.js')};}
+function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc npm context ')));t.after(()=>removeTree(root));const npm=path.join(root,'npm');fs.mkdirSync(npm+'/bin',{recursive:true});fs.writeFileSync(npm+'/package.json','{"name":"npm"}');fs.writeFileSync(npm+'/bin/npm-cli.js','');return{root,npmCli:path.join(npm,'bin','npm-cli.js')};}
 function installed(f,where){const packageRoot=path.join(f.root,where);fs.mkdirSync(packageRoot+'/bin',{recursive:true});fs.writeFileSync(packageRoot+'/package.json','{"name":"@yunhozz/arc"}');fs.writeFileSync(packageRoot+'/bin/arc.mjs','');return{packageRoot,entryPath:packageRoot+'/bin/arc.mjs'};}
 function inspect(f,location,extra={}){return api.inspectNpmContext({...location,cwd:f.root,env:{npm_execpath:f.npmCli,...extra.env},runNpm:async(_npm,args)=>({code:0,signal:null,stdout:args[0]==='prefix'?f.root+'/prefix\n':args[0]==='root'?f.root+'/prefix/lib/node_modules\n':f.root+'/cache\n',stderr:''}),...extra});}
 test('global requires actual final package location matching npm prefix and root',async t=>{const f=fixture(t),location=installed(f,'prefix/lib/node_modules/@yunhozz/arc');assert.equal(typeof api.inspectNpmContext,'function');const result=await inspect(f,location);assert.equal(result.kind,'global');assert.equal(result.prefix,path.join(f.root,'prefix'));assert.equal(result.npmCli,f.npmCli);});

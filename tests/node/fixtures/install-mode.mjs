@@ -6,6 +6,7 @@ import path from 'node:path';
 import {openRoot} from '../../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../../lib/safe-fs/native.mjs';
 import {staticPackageFixture,sourceRoot} from './static-references.mjs';
+import {removeTree} from './remove-tree.mjs';
 import {installFakeCli} from '../role-fixtures.mjs';
 import {SYSTEM_PATH,WINDOWS_BASE_ENV} from './system-path.mjs';
 import * as api from '../../../lib/management/operations.mjs';
@@ -22,7 +23,7 @@ const native=loadNative({artifactDirectory:'build/native'}),safeFs={openRoot:p=>
 const legacyRoles=['scouter','planner','implementer','tester','reviewer'];
 const roles=['scouter','architect','planner','implementer','tester','reviewer'];
 async function compositeContext(t){
- const userHome=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-mode-')));t.after(()=>fs.rmSync(userHome,{recursive:true,force:true}));
+ const userHome=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-mode-')));t.after(()=>removeTree(userHome));
  const context={packageRoot:staticPackageFixture(t),userHome,cwd:userHome,env:{PATH:userHome+'/bin'+path.delimiter+SYSTEM_PATH,...WINDOWS_BASE_ENV},safeFs};
  for(const platform of ['codex','claude'])await installFakeCli(t,userHome+'/bin',platform);
  return context;

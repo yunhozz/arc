@@ -8,11 +8,12 @@ import {once} from 'node:events';
 import {openRoot,DirectoryHandle,FileHandle} from '../../lib/safe-fs/index.mjs';
 import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const native=loadNative({artifactDirectory:'build/native'});
 
 test('T5 prerequisite: a destination appearing after inspection must retain its bytes', t => {
   const directory=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-transaction-race-')));
-  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  t.after(()=>removeTree(directory));
   fs.mkdirSync(path.join(directory,'stage'));
   fs.writeFileSync(path.join(directory,'stage','prepared'),'installer bytes');
   const target=openRoot(directory,{native}),stage=target.openDir('stage');
@@ -29,7 +30,7 @@ const {installTargets}=await import('../../lib/installer/install.mjs');
 const transaction=await import('../../lib/installer/transaction.mjs').catch(()=>({}));
 const safeFs={openRoot:p=>openRoot(p,{native})};
 export function transactionFixture(t,platform='codex'){
- const userHome=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-t5-')));t.after(()=>fs.rmSync(userHome,{recursive:true,force:true}));
+ const userHome=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-t5-')));t.after(()=>removeTree(userHome));
  const home=userHome+'/'+(platform==='codex'?'.codex':'.claude');fs.mkdirSync(home+'/agents',{recursive:true});fs.mkdirSync(home+'/skills/arc',{recursive:true});
  fs.writeFileSync(home+'/skills/arc/SKILL.md','old skill');fs.writeFileSync(home+'/agents/arc-implementer.'+(platform==='codex'?'toml':'md'),'old profile',{mode:0o640});fs.writeFileSync(home+'/agents/user-profile','user-owned');
  const target={platform,home,userHome,profileNames:['arc-implementer.'+(platform==='codex'?'toml':'md')],globalPaths:[],externalPolicy:{skills:[],includeShared:false}};

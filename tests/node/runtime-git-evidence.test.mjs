@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {hostPath} from './fixtures/host-path.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const api=await import('../../lib/runtime/git-evidence.mjs').catch(()=>({}));
 const query=await import('../../lib/runtime/git-query.mjs').catch(()=>({}));
 const policy=JSON.parse(fs.readFileSync(new URL('../../lib/policy/role-policy.json',import.meta.url))).git;
@@ -139,7 +140,7 @@ for(const [command,allowed] of [
 // Exercise the real default child-process transport with a harmless executable
 // probe. This writes only test-owned temporary files and never invokes Git.
 test('default transport fixes GIT_NO_REPLACE_OBJECTS even after an inherited override',{skip:process.platform==='win32'},async t=>{
- const temp=fs.mkdtempSync(path.join(os.tmpdir(),'arc-git-env-'));t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'arc-git-env-'));t.after(()=>removeTree(temp));
  const root=fs.realpathSync(temp);const record=path.join(root,'environment.jsonl');
  const answers={
   '["rev-parse","--show-toplevel"]':root+'\n',
@@ -181,7 +182,7 @@ const planDocument={kind:'plan',path:'docs/plan.md',approvedSha256:hash(approved
 const realGit={skip:process.platform==='win32'};
 function planRepo(t){
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'arc-plan-evidence-'));
- t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ t.after(()=>removeTree(temp));
  const worktree=fs.realpathSync(temp);
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'});
@@ -209,7 +210,7 @@ function planRepo(t){
 const nativeGitPath=value=>process.platform==='win32'?path.win32.normalize(value).replace(/^[a-z]:/,drive=>drive.toUpperCase()):value;
 test('staged rename paths match the verified commit result',async t=>{
  const tempRoot=await fs.promises.mkdtemp(path.join(os.tmpdir(),'arc-git-rename-'));
- t.after(()=>fs.promises.rm(tempRoot,{recursive:true,force:true}));
+ t.after(()=>removeTree(tempRoot));
  const root=await fs.promises.realpath(tempRoot);
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')&&key!=='ARC_BRIDGE_CHILD'));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_AUTHOR_NAME:'ARC fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'ARC fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'});

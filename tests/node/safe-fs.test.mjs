@@ -5,6 +5,7 @@ import nodeFs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const module = await import('../../lib/safe-fs/index.mjs').catch(() => ({}));
 const loader = await import('../../lib/safe-fs/native.mjs').catch(() => ({}));
 let native;
@@ -12,7 +13,7 @@ try { native = loader.loadNative({ artifactDirectory: 'build/native' }); } catch
 const api = { openRoot: typeof module.openRoot === 'function' ? p => module.openRoot(p, { native }) : undefined };
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-safe-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTree(root));
   return root;
 }
 test('safe filesystem exports the descriptor root API', () => assert.equal(typeof api.openRoot, 'function'));

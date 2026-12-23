@@ -8,10 +8,11 @@ import {createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {MANAGEMENT_TOOLS} from '../../lib/mcp/management.mjs';
 import {TOOLS} from '../../lib/mcp/tools.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 test('T-3: the same-port gate authenticates every HTTP path before fastmcp', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-auth-'));
-  t.after(() => fs.rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const token = createToken();
   const logFile = path.join(userHome, '.arc', 'mcp', 'logs', 'server.log');
   await fs.mkdir(path.dirname(logFile), {recursive: true});
@@ -85,7 +86,7 @@ test('T-3: the same-port gate authenticates every HTTP path before fastmcp', asy
 
 test('server log keeps rotating while an earlier log file is still held open', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-rotate-'));
-  t.after(() => fs.rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const logFile = path.join(userHome, '.arc', 'mcp', 'logs', 'server.log');
   await fs.mkdir(path.dirname(logFile), {recursive: true});
   await fs.writeFile(logFile, Buffer.alloc(1048576));
@@ -110,7 +111,7 @@ test('server log keeps rotating while an earlier log file is still held open', a
 
 test('T-3: startup fails closed if the fastmcp request handler is unavailable', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-closed-'));
-  t.after(() => fs.rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const createServer = http.createServer;
   let boundServer;
   t.mock.method(http, 'createServer', (...args) => {

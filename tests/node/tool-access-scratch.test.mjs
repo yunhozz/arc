@@ -9,6 +9,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {mkdirPrivate} from '../../lib/runtime/host-native.mjs';
 import {execFileSync} from 'node:child_process';
 import * as toolAccess from '../../lib/runtime/tool-access.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const uid = process.getuid?.();
 const mode = async filename => (await fs.lstat(filename)).mode & 0o777;
 const api = name => {
@@ -22,7 +23,7 @@ async function fixture(t) {
   let made = base + randomUUID().slice(0, 8);
   if (process.platform === 'win32') await mkdirPrivate(made); else made = await fs.mkdtemp(base);
   const root = await fs.realpath(made);
-  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   return {root, scratch: path.join(root, 'scratch'), parent: null, uid};
 }
 

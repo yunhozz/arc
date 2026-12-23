@@ -105,7 +105,7 @@ test('checkWindowsCommandLine rejects above 32000 on win32 only', () => {
 
 test('POSIX resolution is unchanged and prefixArgs is empty', {skip: process.platform === 'win32'}, t => {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-local-cli-')));
-  t.after(() => fs.rmSync(cwd, {recursive: true, force: true}));
+  t.after(() => removeTree(cwd));
   const file = path.join(cwd, 'codex');
   const env = {PATH: ''};
   fs.writeFileSync(file, '', {mode: 0o600});
@@ -124,7 +124,7 @@ const realWindows = {skip: process.platform !== 'win32' && 'requires a real Wind
 
 test('win32 real npm .cmd shims and .exe files resolve and run without a shell', realWindows, async t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-local-cli-win-')));
-  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  t.after(() => removeTree(dir));
   const shimTargetDirs = {
     codex: ['node_modules', '@openai', 'codex', 'bin'],
     gemini: ['node_modules', '@google', 'gemini-cli', 'bundle'],
@@ -170,7 +170,7 @@ test('win32 real npm .cmd shims and .exe files resolve and run without a shell',
 
 test('win32 a real shim that points outside its directory or at a missing file is refused', realWindows, t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-local-cli-win-')));
-  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  t.after(() => removeTree(dir));
   fs.writeFileSync(path.join(dir, 'escape.cmd'), '"%dp0%\\..\\other.exe" %*\r\n');
   fs.writeFileSync(path.join(dir, 'missing.cmd'), '"%dp0%\\absent.js" %*\r\n');
   fs.writeFileSync(path.join(dir, 'batch.cmd'), '"%dp0%\\inner.bat" %*\r\n');

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const api=await import('../../lib/runtime/cooperative.mjs').catch(()=>({}));
 const bootstrap=await import('../../lib/runtime/bootstrap.mjs').catch(()=>({}));
 const schema=await import('../../lib/runtime/cooperative-schema.mjs').catch(()=>({}));
 const provider=await import('../../lib/runtime/schema.mjs');
 async function fixture(t){
- const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-')));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-')));t.after(()=>removeTree(dir));
  const cwd=path.join(dir,'workspace'),gitCommonDir=path.join(dir,'common');await fs.mkdir(cwd);await fs.mkdir(gitCommonDir);
  const target={realpath:cwd,gitCommonDir,gitDir:gitCommonDir,head:'a'.repeat(40),branch:'main'};
  const observe=async()=>({...target});

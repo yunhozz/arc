@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {mkdirPrivate} from '../../lib/runtime/host-native.mjs';
 import {parseUiEvidenceBlock, uiEvidenceProblems} from '../../lib/runtime/ui-evidence.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const implementation = () => import('../../lib/runtime/ui-skills.mjs').catch(error => {
   if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.url?.endsWith('/ui-skills.mjs')) throw error;
@@ -23,7 +24,7 @@ const combinations = [['none'], ['web'], ['app'], ['terminal'], ['web', 'app'],
 
 function fixture(t, revision = 'a'.repeat(40)) {
   const home = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "arc o'home-"));
-  t.after(() => fs.rmSync(home, {recursive: true, force: true}));
+  t.after(() => removeTree(home));
   const hostHome = path.join(home, '.codex');
   const references = path.join(hostHome, 'skills/arc/references');
   for (const [id, entries] of [
@@ -382,6 +383,7 @@ function virtualSegment(t, state = {identityFile: null}) {
   const ids = new Map([[segment, 5n], [segment + '\\ui-skills', 2n ** 60n + 1n]]);
   const handles = new Map(), opened = [], written = new Map(), unlinked = [];
   const missing = () => Object.assign(Error('missing'), {code: 'ENOENT'});
+  const realRm = fsp.rm;
   t.mock.method(fsp, 'realpath', async name => name);
   t.mock.method(fsp, 'lstat', async name => {
     const ino = ids.get(key(name));
@@ -400,7 +402,8 @@ function virtualSegment(t, state = {identityFile: null}) {
   const mkdirs = [];
   const created = new Map();
   const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arc-virtual-segment-'));
-  t.after(() => fs.rmSync(scratchDir, {recursive: true, force: true}));
+  // Hooks still see the fsp.rm mock above, so this removal is given the real one.
+  t.after(() => removeTree(scratchDir, {rm: target => realRm(target, {recursive: true, force: true})}));
   const native = {
     openRoot(name) {
       if (!ids.has(key(name))) throw missing();
@@ -436,7 +439,7 @@ test('T5c-ui-identity-file: real win32 files with a decimal identity file are cl
   const {mkdirPrivate, directoryIdentity} = await import('../../lib/runtime/host-native.mjs');
   // realpath: the product compares the segment with its realpath, so an 8.3 Temp (RUNNER~1) would never match.
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-ui-')));
-  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  t.after(() => removeTree(base));
   const segment = path.join(base, 'segment');
   await mkdirPrivate(segment);
   const directory = path.join(segment, 'ui-skills');
@@ -529,7 +532,7 @@ test('T5c-ui-private-directory: real Windows copy, identity file and cleanup',
     const loaded = await loadUiSkills({hostHome: f.hostHome, userHome: f.home, role: implementer, surfaces: ['terminal']});
     const segment = path.join(await fs.promises.realpath(os.tmpdir()), 'arc-ui-seg-' + process.pid + '-' + Date.now());
     await mkdirPrivate(segment);
-    t.after(() => fs.rmSync(segment, {recursive: true, force: true}));
+    t.after(() => removeTree(segment));
     const identityFile = path.join(segment, 'ui-skills.identity.json');
     const copy = await copyUiSkills({loaded, segmentDirectory: segment});
     const written = JSON.parse(fs.readFileSync(identityFile, 'utf8'));
