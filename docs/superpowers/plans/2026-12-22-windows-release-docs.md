@@ -228,12 +228,12 @@ exit /b %ERRORLEVEL%
   - `lib/installer/manifest.mjs`(`:65` 필수 tuple과 실행 파일)
   - `MANIFEST.sha256`(in-task 재생성)
 - Create: `prebuilds/win32-x64/arc_safe_fs.node`, `prebuilds/win32-x64/arc-launcher.exe`, `prebuilds/linux-x64-gnu/arc-sandbox`, `prebuilds/linux-arm64-gnu/arc-sandbox`
-- Test: `tests/node/native-loader.test.mjs`
+- Test: `tests/node/native-loader.test.mjs`, `tests/node/manifest.test.mjs`(fixture)
 
 **Parallel:**
 - Batch: B2
 - After: T1
-- Paths: `prebuilds/`, `.github/workflows/native-prebuilds.yml`, `lib/installer/manifest.mjs`, `MANIFEST.sha256`, `tests/node/native-loader.test.mjs`
+- Paths: `prebuilds/`, `.github/workflows/native-prebuilds.yml`, `lib/installer/manifest.mjs`, `MANIFEST.sha256`, `tests/node/native-loader.test.mjs`, `tests/node/manifest.test.mjs`
 - Shared: `MANIFEST.sha256` (in-task), `tests/installer-parity.json` (deferred)
 - Serial reason: T1과 같은 `lib/installer/manifest.mjs`와 `MANIFEST.sha256`(in-task)을 바꿉니다. 재빌드는 최신 MANIFEST를 가진 T1 커밋을 `sourceCommit`으로 삼아야 합니다.
 
@@ -251,10 +251,12 @@ exit /b %ERRORLEVEL%
 
 **고정값을 잡는 소비자:**
 - `lib/installer/manifest.mjs:65`: tuple 4개가 하드코딩되어 있습니다.
+- `tests/node/manifest.test.mjs:10`의 `fixture`: tuple 4개의 더미 `.node`만 만듭니다. 필수 목록이 늘면 23건이 실패하므로 `win32-x64`와 실행 파일 3개의 더미를 추가합니다. 테스트의 단언은 바꾸지 않습니다.
 - `MANIFEST.sha256`: prebuild 해시를 담습니다(이 task에서 갱신).
 - `sourceCommit`, `nativeInputDigest`를 grep했을 때 테스트나 스크립트 소비자는 없었습니다. `scripts/build-native.mjs:30`만 나왔습니다.
 
-- [ ] **Step 1: 실패하는 테스트를 씁니다** (`tests/node/native-loader.test.mjs`. 저장소의 실제 `prebuilds/index.json`을 읽습니다)
+- [x] **Step 1: 실패하는 테스트를 씁니다** (`tests/node/native-loader.test.mjs`. 저장소의 실제 `prebuilds/index.json`을 읽습니다)
+  - Windows CI는 네이티브 입력이 바뀐 PR에서 `win32-x64`를 방금 빌드한 것으로 바꾸므로, 이 4개는 win32에서 skip하고 macOS·Linux job에서 확인합니다.
   - `committed prebuilds cover five tuples`: `Object.keys(artifacts).sort()`가 `['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu','win32-x64']`인지 확인합니다.
   - `committed prebuild records share one source commit`
     - 5개 레코드의 `sourceCommit`이 한 값이고, `nativeInputDigest`도 한 값인지 확인합니다.
@@ -266,10 +268,10 @@ exit /b %ERRORLEVEL%
     - darwin 두 개: `executables` 없음
     - 모든 `.node`와 실행 파일의 sha256이 레코드와 같은지
   - `linux executables keep the executable bit`: `fs.statSync('prebuilds/linux-*-gnu/arc-sandbox').mode & 0o111`이 0이 아닌지 확인합니다.
-- [ ] **Step 2: 실패를 확인합니다** (로컬 macOS)
+- [x] **Step 2: 실패를 확인합니다** (로컬 macOS)
   - Run: `node --test tests/node/native-loader.test.mjs`
   - Expected: 새 케이스 FAIL. 키가 4개이고 `win32-x64`가 없습니다.
-- [ ] **Step 3: 원격 빌드** (Orchestrator)
+- [x] **Step 3: 원격 빌드** (Orchestrator)
   - T1 커밋 자체를 임시 브랜치 `ci/windows-p5-prebuilds`로 push하고 그 ref로 workflow를 실행합니다. 합성 커밋을 쓰지 않으므로 `sourceCommit`은 feature 브랜치에 있는 커밋입니다. 끝나면 임시 브랜치를 지웁니다.
   - 빌드 직전에 확인합니다.
     - 작업 트리가 clean인지(`git status --porcelain --untracked-files=no`가 빈 값이어야 `sourceDirty: false`가 됩니다)
@@ -279,14 +281,14 @@ exit /b %ERRORLEVEL%
     - 5개 job(macos 2, linux 2, windows 1)이 모두 success여야 합니다. Windows job에는 T1의 `windows-e2e` 케이스가 들어 있습니다.
     - 실패가 있으면 원인을 먼저 확인합니다. 실행기 부족으로 취소된 job만 같은 run에서 다시 실행합니다. `sourceCommit`이 같으므로 J40을 지킵니다.
   - 내려받기: `gh run download <run-id> -n native-<tuple> -D <scratchpad>/p5-artifacts/<tuple>`. tuple마다 새 빈 디렉터리를 씁니다.
-- [ ] **Step 4: provenance를 검사합니다** (읽기 전용)
+- [x] **Step 4: provenance를 검사합니다** (읽기 전용)
   - 5개 레코드의 `sourceCommit`이 push한 HEAD와 같아야 합니다.
   - `nativeInputDigest`가 5개 모두 같아야 합니다.
   - `sourceDirty === false`여야 합니다.
   - linux 레코드의 `buildImage`가 null이 아니어야 합니다.
   - 각 파일의 sha256이 레코드와 같아야 합니다.
   - 하나라도 다르면 hold하고 보고합니다.
-- [ ] **Step 5: 구현합니다** (Implementer)
+- [x] **Step 5: 구현합니다** (Implementer)
   - 각 artifact의 `<tuple>/` 아래 바이너리와 실행 파일을 `prebuilds/<tuple>/`로 복사합니다. `provenance.json`은 복사하지 않습니다(PJ3).
   - `prebuilds/linux-{x64,arm64}-gnu/arc-sandbox`의 mode를 `0o755`로 설정합니다.
   - `prebuilds/index.json`은 artifact별 `index.json`의 레코드 5개를 모아 다시 씁니다.
@@ -296,11 +298,11 @@ exit /b %ERRORLEVEL%
   - 같은 위치에 실행 파일 필수 항목 세 개를 추가합니다(J70): `prebuilds/win32-x64/arc-launcher.exe`, `prebuilds/linux-x64-gnu/arc-sandbox`, `prebuilds/linux-arm64-gnu/arc-sandbox`
   - MANIFEST를 다시 만듭니다: `node scripts/update-manifest.mjs`
   - `native-prebuilds.yml`의 Windows 단계 `Add the local build to the test artifact index`를 고칩니다. 커밋된 `win32-x64` 레코드의 `nativeInputDigest`가 방금 빌드한 것과 같으면 커밋된 파일을 그대로 검사하고, 다르면 기존 폴더를 지운 뒤 방금 빌드한 것으로 바꿉니다. 폴더가 겹쳐 복사되면 안 됩니다.
-- [ ] **Step 6: 통과를 확인합니다** (로컬 macOS)
+- [x] **Step 6: 통과를 확인합니다** (로컬 macOS)
   - Run: `npm run check:manifest`
   - Run: `node --test tests/node/native-loader.test.mjs tests/node/safe-fs.test.mjs tests/node/native-readdir.test.mjs tests/node/manifest.test.mjs tests/node/runtime-installed-entry.test.mjs` 그리고 P1 runtime core 테스트 파일
   - Expected: PASS. darwin-arm64(이 Mac)에서는 새 `.node`가 로드됩니다.
-- [ ] **Step 7: Commit** (Orchestrator, task 수락 후)
+- [x] **Step 7: Commit** (Orchestrator, task 수락 후)
   - 커밋 전에 `git ls-files -s prebuilds/linux-x64-gnu/arc-sandbox prebuilds/linux-arm64-gnu/arc-sandbox`가 `100755`인지 확인합니다.
 
 **완료 기준:**
@@ -381,11 +383,12 @@ exit /b %ERRORLEVEL%
   - 기준값 파일(`tests/node/fixtures/installed-layout-golden.json`, 렌더링 기준값)
   - `tests/installer-parity.json`
   - `lib/runtime/*.mjs`, `shared/skill/runtime/*`
+- Modify (직접 수정): `docs/images/mcp-lifecycle.svg`
 
 **Parallel:**
 - Batch: B3
 - After: T1, T2, T3
-- Paths: `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`, 렌더링 기준값, `tests/installer-parity.json`, `lib/runtime/`, `shared/skill/runtime/`
+- Paths: `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`, 렌더링 기준값, `tests/installer-parity.json`, `lib/runtime/`, `shared/skill/runtime/`, `docs/images/mcp-lifecycle.svg`
 - Shared: none
 - Serial reason: T1~T3이 deferred 생성물(golden, parity)에 영향을 줍니다. 모두 끝난 뒤 한 번만 다시 만듭니다.
 
@@ -395,6 +398,10 @@ exit /b %ERRORLEVEL%
 
 **관련 테스트와 이유:** Deferred Artifacts 표의 Check 명령, 그리고 T1·T2에서 deferred로 남긴 케이스입니다.
 
+- [ ] **Step 0: MCP 설명 그림에 Windows를 넣습니다** (`docs/images/mcp-lifecycle.svg`)
+  - `:3` desc의 `with launchd on macOS or systemd on Linux`를 `with launchd on macOS, systemd on Linux, or a sign-in startup entry on Windows`로 바꿉니다(T3 운영 문서와 같은 표현).
+  - `:30`의 `launchd or systemd`를 세 OS에 모두 맞고 상자 폭(224)에 들어가는 `Starts at sign-in`으로 바꿉니다.
+  - 다른 부분은 바꾸지 않고, 렌더링해서 글자가 상자를 넘지 않는지 확인합니다.
 - [ ] **Step 1: 재생성합니다** (순서 고정)
   1. `node scripts/build.mjs`
   2. `node scripts/update-runtime-assets.mjs`
@@ -507,3 +514,11 @@ T4가 수락된 뒤 새 `mode: final` Tester가 HEAD에서 검사합니다.
 | T2에서 Windows CI의 복사 단계 수정 | 커밋된 바이너리가 생기면 폴더가 겹치고, 커밋된 파일이 검사되지 않음 |
 | Ubuntu 안내와 실제 PC 확인 2개 추가 | P3·P4에서 넘어온 항목 |
 | README에 브라우저 문장을 넣지 않음 | README가 정리되어 원문이 운영 문서에만 있음(spec v20 J71) |
+
+## v3에서 바꾼 점 (2026-12-24)
+
+| 변경 | 이유 |
+|---|---|
+| T2 범위에 `tests/node/manifest.test.mjs` 추가 | 필수 목록이 늘어 fixture에 새 필수 파일의 더미가 필요함 |
+| T2 Step 1의 4개를 win32에서 skip | 네이티브 코드를 바꾸는 PR의 Windows CI에서 잘못 실패하지 않게 함 |
+| T4에 MCP 설명 그림 추가 | T3에서 그림에 Windows가 빠진 것을 확인함 |

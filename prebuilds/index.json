@@ -1,12 +1,12 @@
 {
   "artifacts": {
     "darwin-arm64": {
-      "sha256": "208c65cfde244d39ce45c3cf1b0acb128f04d21199b6b3fb5466e62db5b64af9",
-      "sourceCommit": "f4386726e133922676aeb2f8d9d73b2b87afbf96",
-      "nativeInputDigest": "831a685a17634789f84f9f16077e2f0ce28f79e99714d54b7bc122b40b5139cf",
+      "sha256": "9581a6386fdedffc15ea956a07116350cc3a65b7dcccc55085434f082564f063",
+      "sourceCommit": "0974db1da4e3124a01941649598a2aa8c8e69e8c",
+      "nativeInputDigest": "e697bbe8c0d04330b48cbab196deb537dba74c08b613b1252c6a3ae7428947b0",
       "napi": 8,
-      "nodeHeaders": "22.23.2",
-      "nodeHeadersDigest": "6f8b5e0047e9d15a28da9aead4236cebf5171031359b2f6a1d9fdf05f8f04bf3",
+      "nodeHeaders": "22.24.0",
+      "nodeHeadersDigest": "0eb7fac1b9d92c58e656268066bd1adb6b00f489f7789aa43f86816ca44a5675",
       "sourceDirty": false,
       "buildImage": null,
       "libc": null,
@@ -16,12 +16,12 @@
       "tuple": "darwin-arm64"
     },
     "darwin-x64": {
-      "sha256": "572887ac794d10a8b921d8168ea2328e31f05b45987611ff02c83114dba901af",
-      "sourceCommit": "f4386726e133922676aeb2f8d9d73b2b87afbf96",
-      "nativeInputDigest": "831a685a17634789f84f9f16077e2f0ce28f79e99714d54b7bc122b40b5139cf",
+      "sha256": "badf24421b38204df6b9734dbed7010a5d85093a75d5b1574aae452188771c65",
+      "sourceCommit": "0974db1da4e3124a01941649598a2aa8c8e69e8c",
+      "nativeInputDigest": "e697bbe8c0d04330b48cbab196deb537dba74c08b613b1252c6a3ae7428947b0",
       "napi": 8,
-      "nodeHeaders": "22.23.2",
-      "nodeHeadersDigest": "6f8b5e0047e9d15a28da9aead4236cebf5171031359b2f6a1d9fdf05f8f04bf3",
+      "nodeHeaders": "22.24.0",
+      "nodeHeadersDigest": "0eb7fac1b9d92c58e656268066bd1adb6b00f489f7789aa43f86816ca44a5675",
       "sourceDirty": false,
       "buildImage": null,
       "libc": null,
@@ -31,34 +31,67 @@
       "tuple": "darwin-x64"
     },
     "linux-arm64-gnu": {
-      "sha256": "b98bb4ac757ebd6e8f8fc1eb7a6a4389e3a8199984baf6bb1c327a6f952c2c0d",
-      "sourceCommit": "f4386726e133922676aeb2f8d9d73b2b87afbf96",
-      "nativeInputDigest": "831a685a17634789f84f9f16077e2f0ce28f79e99714d54b7bc122b40b5139cf",
+      "sha256": "2c579022bf2a8f155c2d43e2e0a9dc42d877dc69c60978b05654da91ff1e4301",
+      "sourceCommit": "0974db1da4e3124a01941649598a2aa8c8e69e8c",
+      "nativeInputDigest": "e697bbe8c0d04330b48cbab196deb537dba74c08b613b1252c6a3ae7428947b0",
       "napi": 8,
-      "nodeHeaders": "22.23.3",
-      "nodeHeadersDigest": "b1c10d710bb872f0d5d9f53756bb0c6cebe4b6441722268a7a2d0889e1df59ce",
+      "nodeHeaders": "22.24.0",
+      "nodeHeadersDigest": "0eb7fac1b9d92c58e656268066bd1adb6b00f489f7789aa43f86816ca44a5675",
       "sourceDirty": false,
-      "buildImage": "quay.io/pypa/manylinux_2_28_aarch64@sha256:abd1230aa9e4058a74b89d27cd14ba18c0db036d7bfe6e6f219a29ea63c24eb6",
+      "buildImage": "quay.io/pypa/manylinux_2_28_aarch64@sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6",
       "libc": "glibc 2.28",
       "compiler": "cc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-11)\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
       "sysroot": "/",
       "deploymentTarget": "glibc-2.28",
-      "tuple": "linux-arm64-gnu"
+      "tuple": "linux-arm64-gnu",
+      "executables": {
+        "arc-sandbox": {
+          "file": "arc-sandbox",
+          "sha256": "c8e94d1236e185b22e76d7746a55c9d115f53e3f42393bd1fa75887f9f0a4daa"
+        }
+      }
     },
     "linux-x64-gnu": {
-      "sha256": "9f8c2c1e328ee287355bc36afc3173c00ed062611fbd1262e4d30fca83e979dc",
-      "sourceCommit": "f4386726e133922676aeb2f8d9d73b2b87afbf96",
-      "nativeInputDigest": "831a685a17634789f84f9f16077e2f0ce28f79e99714d54b7bc122b40b5139cf",
+      "sha256": "3b0337b340f3f4fd6e18ab074d9e6deaac4ea870297cf6400e0b377443230c65",
+      "sourceCommit": "0974db1da4e3124a01941649598a2aa8c8e69e8c",
+      "nativeInputDigest": "e697bbe8c0d04330b48cbab196deb537dba74c08b613b1252c6a3ae7428947b0",
       "napi": 8,
-      "nodeHeaders": "22.23.3",
-      "nodeHeadersDigest": "b1c10d710bb872f0d5d9f53756bb0c6cebe4b6441722268a7a2d0889e1df59ce",
+      "nodeHeaders": "22.23.5",
+      "nodeHeadersDigest": "48b890208387246f261397086403c44f8778b6043cb86fb024d0cbad8058a025",
       "sourceDirty": false,
-      "buildImage": "quay.io/pypa/manylinux_2_28_x86_64@sha256:4131ddd7acb9c6c966af02fe7e71edc51e078c2d41f475966697676430bfa2ae",
+      "buildImage": "quay.io/pypa/manylinux_2_28_x86_64@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7",
       "libc": "glibc 2.28",
       "compiler": "cc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-11)\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
       "sysroot": "/",
       "deploymentTarget": "glibc-2.28",
-      "tuple": "linux-x64-gnu"
+      "tuple": "linux-x64-gnu",
+      "executables": {
+        "arc-sandbox": {
+          "file": "arc-sandbox",
+          "sha256": "f4ca21a8f5144eb75edd4819252a78f78bb1c95edfcad2c60266d32a8d4df157"
+        }
+      }
+    },
+    "win32-x64": {
+      "sha256": "2edff63a5e2a12078cd0e369ab1041a9e7a8cae238d30f94ec07a14cd0a38560",
+      "sourceCommit": "0974db1da4e3124a01941649598a2aa8c8e69e8c",
+      "nativeInputDigest": "e697bbe8c0d04330b48cbab196deb537dba74c08b613b1252c6a3ae7428947b0",
+      "napi": 8,
+      "nodeHeaders": "22.24.0",
+      "nodeHeadersDigest": "21c05f171f84656a49f2952ced89818fc5ec10bbcbe081d0d8abfb250118cd7e",
+      "sourceDirty": false,
+      "buildImage": null,
+      "libc": null,
+      "compiler": "Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37032 for x64",
+      "sysroot": "10.0.26100.0",
+      "deploymentTarget": "windows-10.0.17763",
+      "tuple": "win32-x64",
+      "executables": {
+        "arc-launcher": {
+          "file": "arc-launcher.exe",
+          "sha256": "1612f6353afb834904fa5cafd4fa862800665e17685faf7133addfdc35ccdb4e"
+        }
+      }
     }
   }
 }

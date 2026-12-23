@@ -173,16 +173,25 @@ jobs:
           call "%ARC_VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
           node scripts/build.mjs || exit /b 1
           node scripts/build-native.mjs --tuple win32-x64 --output build/native/win32-x64
-      - name: Add the local build to the test artifact index
+      - name: Use the local build when the committed win32 prebuild is stale
         shell: pwsh
         run: |
-          Copy-Item build/native/win32-x64 prebuilds/win32-x64 -Recurse
           @'
           const fs = require('node:fs');
-          const installed = JSON.parse(fs.readFileSync('prebuilds/index.json', 'utf8'));
-          const built = JSON.parse(fs.readFileSync('build/native/index.json', 'utf8'));
-          installed.artifacts['win32-x64'] = built.artifacts['win32-x64'];
-          fs.writeFileSync('prebuilds/index.json', JSON.stringify(installed, null, 2) + '\n');
+          const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+          const installed = read('prebuilds/index.json');
+          const built = read('build/native/index.json').artifacts['win32-x64'];
+          if (installed.artifacts['win32-x64']?.nativeInputDigest === built.nativeInputDigest) {
+            console.log('win32-x64 prebuild: committed files kept (native inputs unchanged)');
+          } else {
+            fs.rmSync('prebuilds/win32-x64', { recursive: true, force: true });
+            fs.cpSync('build/native/win32-x64', 'prebuilds/win32-x64', { recursive: true });
+            // provenance.json is a build output and is never committed with the prebuild.
+            fs.rmSync('prebuilds/win32-x64/provenance.json', { force: true });
+            installed.artifacts['win32-x64'] = built;
+            fs.writeFileSync('prebuilds/index.json', JSON.stringify(installed, null, 2) + '\n');
+            console.log('win32-x64 prebuild: replaced with the local build');
+          }
           '@ | node
       - name: Refresh MANIFEST for the test artifact index
         run: node scripts/update-manifest.mjs
@@ -263,6 +272,7 @@ jobs:
           tests/node/agent-browser-record.test.mjs
           tests/node/npm-context.test.mjs
           tests/node/version-check.test.mjs
+          tests/node/remove-tree.test.mjs
       - name: Windows end-to-end tests (P3 T6)
         # Installs the packed package, uses the real HKCU Run value and downloads @anthropic-ai/claude-code.
         if: ${{ !cancelled() }}

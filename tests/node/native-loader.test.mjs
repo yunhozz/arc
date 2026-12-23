@@ -259,3 +259,47 @@ test('default native is loaded once per module and never overrides options.nativ
   library.loadNative();
   assert.equal(loads, 4);
 });
+
+// Windows CI swaps the committed win32-x64 record for its own build when native inputs change, so these are POSIX only.
+const committedOnly = { skip: process.platform === 'win32' && 'Windows CI replaces the committed win32-x64 prebuild with its own build' };
+const tuples = ['darwin-arm64', 'darwin-x64', 'linux-arm64-gnu', 'linux-x64-gnu', 'win32-x64'];
+const committed = () => JSON.parse(fs.readFileSync(path.join(root, 'prebuilds', 'index.json'), 'utf8')).artifacts;
+
+test('committed prebuilds cover five tuples', committedOnly, () => {
+  assert.deepEqual(Object.keys(committed()).sort(), tuples);
+});
+
+test('committed prebuild records share one source commit', committedOnly, () => {
+  const artifacts = committed();
+  const records = tuples.map(name => artifacts[name]);
+  assert.equal(new Set(records.map(record => record?.sourceCommit)).size, 1);
+  assert.equal(new Set(records.map(record => record?.nativeInputDigest)).size, 1);
+  for (const [name, record] of Object.entries(artifacts)) {
+    assert.equal(record.sourceDirty, false, name);
+    assert.equal(record.tuple, name);
+  }
+});
+
+test('committed prebuild records follow C8', committedOnly, () => {
+  const artifacts = committed();
+  const windows = artifacts['win32-x64'];
+  assert.equal(windows?.libc, null);
+  assert.equal(windows.deploymentTarget, 'windows-10.0.17763');
+  assert.equal(windows.executables['arc-launcher'].file, 'arc-launcher.exe');
+  for (const name of ['linux-arm64-gnu', 'linux-x64-gnu']) {
+    assert.equal(artifacts[name].executables?.['arc-sandbox'].file, 'arc-sandbox', name);
+    assert.equal(artifacts[name].libc, 'glibc 2.28', name);
+  }
+  for (const name of ['darwin-arm64', 'darwin-x64']) assert.equal(artifacts[name].executables, undefined, name);
+  for (const name of tuples) {
+    const digest = file => sha256(fs.readFileSync(path.join(root, 'prebuilds', name, file)));
+    assert.equal(digest('arc_safe_fs.node'), artifacts[name].sha256, name);
+    for (const { file, sha256: expected } of Object.values(artifacts[name].executables ?? {})) assert.equal(digest(file), expected, file);
+  }
+});
+
+test('linux executables keep the executable bit', committedOnly, () => {
+  for (const name of ['linux-arm64-gnu', 'linux-x64-gnu']) {
+    assert.notEqual(fs.statSync(path.join(root, 'prebuilds', name, 'arc-sandbox')).mode & 0o111, 0, name);
+  }
+});
