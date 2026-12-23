@@ -120,6 +120,14 @@
       "update": "Update the bridge argument fixtures to match the approved command arguments"
     },
     {
+      "id": "npx-upgrade-args",
+      "kind": "hash",
+      "run": "tests/node/npm-context.test.mjs",
+      "files": ["tests/node/npm-context.test.mjs"],
+      "sources": ["lib/npm/upgrade.mjs"],
+      "update": "For an approved POSIX npx argument change, set the hash to the SHA-256 of JSON.stringify(args) from the test inputs with execPath '/node'"
+    },
+    {
       "id": "manifest",
       "kind": "hash",
       "run": "npm run check:manifest",

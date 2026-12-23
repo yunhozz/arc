@@ -322,6 +322,28 @@ win32 메서드:
 
 ---
 
+### Task F1 (F1): 최종 테스트의 고정값 수정
+
+전체 회귀(HEAD `38cb7571`)에서 새 실패 2건이 나왔습니다. 변경 전 `eb0341c2`의 같은 실행은 실패가 없습니다. 둘 다 제품 동작이 아니라 갱신하지 않은 고정값입니다.
+
+**Files:**
+- Modify: `tests/node/fixtures/instruction-contracts.json`, `tests/node/fixtures/pinned-outputs.json`
+
+**Parallel:**
+- Batch: B7
+- After: T6
+- Paths: 위 두 파일
+- Shared: 없음
+- Serial reason: 최종 테스트 결과의 수정입니다.
+
+- [x] **Step 1**: `instruction-contracts.json`의 `protected`에서 T6이 바꾼 `store.mjs` 두 사본의 SHA-256을 현재 파일 값으로 갱신합니다. 다른 항목은 값이 다를 때 그 원인이 P3의 승인된 변경인지 확인한 뒤에만 갱신합니다.
+- [x] **Step 2**: `pinned-outputs.json`에 T5가 `npm-context.test.mjs`에 추가한 POSIX npx 인자 해시를 등록합니다. `sources`는 그 인자를 만드는 파일입니다.
+- [x] **Step 3**: `instruction-layout`, `related-tests`, `npm-context`가 통과하고, `scripts/related-tests.mjs`가 두 고정값을 바뀐 원본에서 찾아야 합니다.
+
+**필수 확인**: final-mode Tester(`finalScope: recheck`). 전체 회귀는 다시 실행하지 않습니다.
+
+---
+
 ## 최종 검증
 
 - **관련 테스트**: T1–T6의 "필수 확인" 목록 전체를 macOS와 Windows CI에서 실행합니다. POSIX 회귀는 같은 workflow의 macOS·Linux job 결과로도 확인합니다.
@@ -330,6 +352,12 @@ win32 메서드:
 - **전체 회귀**: final-mode Tester를 배정하기 전에 사용자에게 실행 여부를 한 번 묻습니다.
 - **Reviewer**: 모든 task를 수락한 뒤 최종 변경을 한 번 리뷰합니다. DACL, Job, 레지스트리 argv, 프로세스 종료, macOS 불변을 중점으로 봅니다.
 - **실제 PC 확인(출시 전)**: 표준 계정, 방화벽, 개발자 모드 OFF, Windows 10 1809, 콘솔 창은 spec §12.3으로 넘깁니다.
+
+### 실행 기록 (2026-12-23)
+
+- 전체 회귀: 사용자가 실행을 승인했습니다. HEAD `38cb7571`, Node 6,217 통과·2 실패·185 건너뜀, Python 218 통과, git 통합 62 통과. 변경 전 `eb0341c2`는 Node 6,097 통과·0 실패·145 건너뜀, Python 218 통과입니다.
+- 새 실패 2건은 F1에서 고쳤고 final-mode Tester 재확인을 통과했습니다. 전체 회귀는 다시 실행하지 않았습니다.
+- Windows CI 51321258486: 실패 0, `windows-e2e` 6/6 통과. `darwin-arm64` job은 실행기 부족으로 취소됐습니다.
 
 ## 원본 초안에서 바꾼 점
 
@@ -348,6 +376,7 @@ win32 메서드:
 | (v7) npx 명령을 `--call`과 절대 경로로 전달 | v6의 이름만 넘기는 방식은 현재 폴더나 프로젝트 `.bin`의 다른 `node`를 실행할 수 있음. npm 10.9.4와 11.21.3 소스에서 `--call`은 그대로 실행되고 npm 10은 위치 인자의 경로를 감싸지 않음을 확인함 |
 | (v8) T6에 상태 파일 교체 경쟁과 계획 단계의 사용 중 파일 수정 추가 | 간헐 실패의 원인이 테스트가 아니라 제품의 Windows 결함으로 확인됨. 실제 PC에서도 정상 위임이 실패할 수 있음. E2E에서 완전히 잠긴 파일이 §5.4와 다르게 보고됨. 범위는 그대로 |
 | (v9) T6에 `store.mts`와 `runtime-versions.test.mjs` 추가 | workflow 상태 저장도 같은 방식의 교체라 같은 결함이 있음. `src/runtime`이 바뀌어 runtimeHash 고정값을 갱신해야 함 |
+| (v10) 후속 수정 F1 추가 | 전체 회귀에서 갱신하지 않은 고정값 2건을 발견함. T6의 관련 테스트 목록에 `instruction-layout`과 `related-tests`가 빠져 있었음. 제품 코드와 범위는 그대로 |
 
 ## 작성자 판단
 
