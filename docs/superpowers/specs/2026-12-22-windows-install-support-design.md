@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v12. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음.
+- 상태: v14. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음. v13: P4 최종 리뷰 반영. seccomp `socketpair()`의 type 제한(J84, 위임 승인), Linux 기동 실패 사유(J85, 사용자 선택 "spec을 구현에 맞춤"), relay 연결별 세션(J86, 사용자 선택 "지금 고치기"). v14: J86에 다른 연결의 세션 이벤트를 버리는 규칙을 추가(위임 승인).
 
 ## 1. 목적
 
@@ -614,7 +614,7 @@ POSIX mode를 win32 DACL에 다음처럼 대응시킨다.
      - `AF_UNIX`이고 `type & ~(SOCK_CLOEXEC|SOCK_NONBLOCK)`가 `SOCK_STREAM` 또는 `SOCK_SEQPACKET`(연결형). `SOCK_DGRAM`은 거부한다. 주소를 지정한 `sendto`/`sendmsg`로 외부 소켓에 닿는 경로를 막기 위해서다.
      - `AF_INET`, `AF_INET6`, `AF_VSOCK`, `AF_BLUETOOTH`, `AF_TIPC` 등은 모두 거부된다.
    - `connect()`: 모든 fd에 대해 `EACCES`. IP는 `socket()` 단계에서 이미 막히고, 이 규칙으로 pathname·abstract unix 소켓 접속(D-Bus, systemd user manager, ssh-agent 등)이 막힌다. 연결형 unix 소켓은 `connect()` 없이 외부에 닿을 수 없다.
-   - `socketpair()`: domain `AF_UNIX`만 허용한다. Chrome 내부 IPC용이다.
+   - `socketpair()`: domain `AF_UNIX`이고 type이 `socket()`과 같은 연결형(`SOCK_STREAM`, `SOCK_SEQPACKET`)일 때만 허용하고 그 밖은 `EACCES`. Chrome 내부 IPC용이다. 짝지어진 `SOCK_DGRAM`·`SOCK_RAW` 소켓도 주소를 지정한 `sendto`로 외부 pathname 소켓에 닿는 것을 확인했다(run 51252523058, J84).
    - `io_uring_setup`, `io_uring_enter`, `io_uring_register`: `ENOSYS`.
 5. Chrome을 `execve`한다.
    - 인자: `--headless=new --remote-debugging-pipe --user-data-dir=<dataDir> --no-first-run --no-default-browser-check --disable-extensions --no-sandbox --use-gl=swiftshader about:blank`
@@ -631,7 +631,7 @@ POSIX mode를 win32 DACL에 다음처럼 대응시킨다.
 - ABI 4 미만이면 Landlock TCP 규칙을 생략한다. 네트워크 차단은 seccomp가 맡는다.
 - 실측(Spike 5차, run 50978478581): ABI 4 제한에서 이 규칙(SEQPACKET 거부판)으로 Chrome 기동, CDP pipe, 홈 file:// 차단, 외부 HTTP·WebSocket 차단, 정리 후 잔존 0을 확인했다(L-S4). ABI 8에서는 SEQPACKET 거부 시 Chrome이 멈췄고 SEQPACKET 허용 진단에서 기동·CDP가 동작했다(L-S3). 그래서 SEQPACKET을 허용한다. ABI 8 + SEQPACKET 허용 조합은 plan 4 T1(run 51207861407, Chrome 158, kernel 7.0)에서 확인했다. ABI 8과 ABI 4 제한에서 각각 3회 모두 기동·CDP 성공, 홈 `net::ERR_ACCESS_DENIED`, 외부 HTTP·WebSocket `net::ERR_INTERNET_DISCONNECTED`, 정리 후 잔존 0이었고, 격리 없는 대조군은 세 대상에 모두 도달했다.
 - **시작 대기 시간**: 새 runner에서 첫 격리 기동이 `Browser.getVersion` 응답까지 18.3초 걸렸다(이후 기동은 0.2초 미만). 그래서 Linux cdp의 시작 대기는 최소 30초로 둔다. macOS 값은 바꾸지 않는다.
-- Chrome이 이 규칙에서 기동하지 못하는 환경에서는 D6에 따라 Linux cdp를 `isolation_unavailable`로 hold하고 사용자에게 보고한다. 이 규칙보다 거부를 완화하는 대안은 사용자 결정 없이 채택하지 않는다.
+- 격리 수단을 준비하거나 확인하지 못하면 preflight에서 위 사유나 `isolation_unavailable`로 hold한다. preflight를 통과한 뒤 Chrome이 기동하지 못하면 `execution_failed`로 끝난다. 기동 실패의 원인이 격리인지 단정할 수 없기 때문이다(J85). 어느 경우에도 격리 없이 실행하지 않는다(D6). 이 규칙보다 거부를 완화하는 대안은 사용자 결정 없이 채택하지 않는다.
 
 **프로세스 정리**: 기존 Linux 경로(detached + `kill(-pid)`, `src/runtime/host-service.mts:244-273`)를 쓴다. 정리 후 잔존 0을 확인했다(L-R1).
 
@@ -650,6 +650,7 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
 - 인증은 macOS와 같이 두지 않는다(R-1 조건 유지).
 - relay는 Chrome 종료 또는 stop 때 닫는다.
 - relay의 활성 WebSocket은 1개다. 연결이 열려 있는 동안의 추가 upgrade는 HTTP 409로 거부하고, 닫힌 뒤에는 다시 받는다. §14 #4에서 동시 연결이 2개 이상 필요하다고 나오면 Linux cdp를 hold하고 이 규칙을 다시 결정한다(J68).
+- 연결마다 Chrome의 `Target.attachToBrowserTarget`으로 별도 세션을 만들고, 연결이 끊기면 `Target.detachFromTarget`으로 그 세션을 해제한다. 클라이언트에는 이 세션을 드러내지 않는다. `setAutoAttach`, 탭 세션, `disposeOnDetach` 컨텍스트 같은 이전 연결의 상태가 다음 연결에 남지 않으며, macOS에서 WebSocket이 닫힐 때와 같다(J86). 이벤트는 연결 세션과 그 연결에서 `Target.attachedToTarget`으로 알려진 하위 세션의 것만 전달하고 나머지는 버린다. 그래서 브라우저가 이전 세션의 이벤트를 늦게 보내도 다음 연결에 전달되지 않는다.
 
 ### 9.5 tool-access 조건 문구
 
@@ -732,7 +733,7 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
 | `job_name_conflict` | C4 | 런처 종료 코드 `0xA4C0` | 다시 시도 안내 |
 | `client_unsupported_launcher` / `cli_unsupported_launcher` | C5, §7.1 | npm 형식이 아닌 `.cmd`, 대상 0개 또는 2개 이상 | 다른 설치 방법 안내 |
 | `command_line_too_long` | C5 | 32,000자 초과 | 원인 출력 |
-| `isolation_unavailable` | §9.1, §9.3 | win32 cdp, Linux에서 §9.3 규칙 아래 Chrome 기동 실패 | §9.1 문구 |
+| `isolation_unavailable` | §9.1, §9.3 | win32 cdp, Linux에서 `arc-sandbox`를 해석하거나 확인하지 못함 | §9.1 문구 |
 | `landlock_unavailable` | §9.3 | ABI < 3 또는 LSM 비활성 | 커널 요구 사항 안내 |
 | `seccomp_unavailable` | §9.3 | seccomp 설치 실패 | 원인 출력 |
 | `scratch_unverified` | §9.7 | 임시 루트 검증 실패, Linux Claude scratch 규칙 불일치 | 원인 출력 |
@@ -1040,6 +1041,9 @@ Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, 
 | J81 | `aclDigest`는 `SE_DACL_AUTO_INHERITED`를 무시 | 포함: `SetSecurityInfo`만 이 비트를 켜므로, 권한이 같은 객체와 `copySecurity`로 복사한 객체의 digest가 달라져 설치 검증이 실패함(CI 51054318340에서 확인) | C3 |
 | J82 | win32 디렉터리 식별값은 BigInt, JSON에는 10진 문자열 | Number: NTFS 파일 번호가 2^53을 넘으면 다른 디렉터리를 같다고 보거나, 안전한 정수 검사에서 걸려 정리하지 못함 | C2, C3 |
 | J83 | win32에서 `git`은 PATH의 절대 경로로만 실행 | 이름만으로 실행: 대상 저장소에 심은 `git.exe`가 실행될 수 있음. `NoDefaultCurrentDirectoryInExePath` 설정에 의존: Node와 libuv 버전에 따라 동작이 달라질 수 있음 | C5 |
+| J84 | `socketpair()`도 연결형 type만 허용(위임 승인) | domain만 검사: 짝지어진 DGRAM으로 외부 소켓에 전송됨 | §9.3 |
+| J85 | Linux 기동 실패는 `execution_failed`(사용자 결정) | `isolation_unavailable`: 원인이 격리라고 단정할 수 없음 | §9.3, §11 |
+| J86 | relay 연결별 브라우저 세션(사용자 결정: 지금 고침) | 끊길 때 설정을 하나씩 해제: 빠진 상태가 남음. 문서에 제한으로 기록 | §9.4 |
 
 ### 리뷰 기록
 

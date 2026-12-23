@@ -957,12 +957,26 @@ test('playwright launcher registers signal handlers before announcing', {skip: p
 
 const relayVersion = {protocolVersion: '1.3', product: 'Chrome/158.0.8127.37', revision: '@r', userAgent: 'UA', jsVersion: '15.8'};
 
+// The requests the relay makes for itself, one browser session per client connection (spec 9.4, J86).
+const ATTACH = 'Target.attachToBrowserTarget', DETACH = 'Target.detachFromTarget';
+const fromClients = received => received.filter(({method}) => !['Browser.getVersion', ATTACH, DETACH].includes(method));
+
 // A CDP pipe peer: reads NUL-delimited JSON from toBrowser and answers on fromBrowser.
+// While `hold` is set the session requests wait for the test to call answer().
 function fakeBrowser({silent = false, version = relayVersion} = {}) {
   const toBrowser = new PassThrough(), fromBrowser = new PassThrough();
   const received = [];
-  let parts = [];
+  let parts = [], sessions = 0;
   const emit = message => fromBrowser.write(JSON.stringify(message) + '\0');
+  const browser = {toBrowser, fromBrowser, received, emit, hold: false};
+  // Like Chrome, the root session announces an attach or detach before answering it.
+  browser.answer = ({id, method, params}) => {
+    const attach = method === ATTACH;
+    const sessionId = attach ? `browser-${++sessions}` : params.sessionId;
+    emit({method: attach ? 'Target.attachedToTarget' : 'Target.detachedFromTarget', params: {sessionId}});
+    emit({id, result: attach ? {sessionId} : {}});
+    return sessionId;
+  };
   const read = chunk => {
     let at = 0;
     for (let end = chunk.indexOf(0, at); end !== -1; end = chunk.indexOf(0, at)) {
@@ -971,6 +985,11 @@ function fakeBrowser({silent = false, version = relayVersion} = {}) {
       parts = [];
       at = end + 1;
       received.push(message);
+      // Answers are asynchronous, as they are on a real pipe.
+      if (message.method === ATTACH || message.method === DETACH) {
+        if (!browser.hold) queueMicrotask(() => browser.answer(message));
+        continue;
+      }
       if (silent) continue;
       emit(message.method === 'Browser.getVersion' ? {id: message.id, result: version}
         : {id: message.id, ...(message.sessionId && {sessionId: message.sessionId}), result: {echo: message.method}});
@@ -978,7 +997,7 @@ function fakeBrowser({silent = false, version = relayVersion} = {}) {
     if (at < chunk.length) parts.push(chunk.subarray(at));
   };
   toBrowser.on('data', read);
-  return {toBrowser, fromBrowser, received, emit};
+  return browser;
 }
 
 async function startRelay(t, options) {
@@ -987,7 +1006,7 @@ async function startRelay(t, options) {
   const relay = await startCdpRelay({toBrowser: browser.toBrowser, fromBrowser: browser.fromBrowser, timeoutMs: 5000});
   t.after(() => relay.close());
   const {pathname} = new URL(JSON.parse((await httpGet(relay.port, '/json/version')).body).webSocketDebuggerUrl);
-  return {...browser, relay, port: relay.port, path: pathname};
+  return Object.assign(browser, {relay, port: relay.port, path: pathname});
 }
 
 function httpGet(port, requestPath, {method = 'GET', headers = {}, setHost = true} = {}) {
@@ -1185,6 +1204,8 @@ test('relay forwards CDP messages with id remapping', async t => {
   relay.emit({id: ids[0], result: relayVersion});
   relay.emit({id: 999, result: {}});
   relay.fromBrowser.write('not json\0null\0');
+  relay.emit({method: 'Target.attachedToTarget', sessionId: 'browser-1', params: {sessionId: 'S'}});
+  assert.deepEqual(await client.nextJson(), {method: 'Target.attachedToTarget', params: {sessionId: 'S'}});
   relay.emit({method: 'Target.targetCreated', params: {x: 1}, sessionId: 'S'});
   assert.deepEqual(await client.nextJson(), {method: 'Target.targetCreated', params: {x: 1}, sessionId: 'S'});
 });
@@ -1201,14 +1222,15 @@ test('relay never delivers a closed connection response to the next one', async 
   const address = {port: started.port, path: pathname};
   const first = await connected(t, address);
   first.sendJson({id: 7, method: 'A.a'});
-  await eventually(() => browser.received.length === 2, 'first request');
+  await eventually(() => fromClients(browser.received).length === 1, 'first request');
   first.send(8, Buffer.from([3, 232]));
   assert.equal(await first.nextClose(), 1000);
   const second = await connected(t, address);
   second.sendJson({id: 7, method: 'B.b'});
-  await eventually(() => browser.received.length === 3, 'second request');
-  browser.emit({id: browser.received[1].id, result: {stale: true}});
-  browser.emit({id: browser.received[2].id, result: {fresh: true}});
+  await eventually(() => fromClients(browser.received).length === 2, 'second request');
+  const [stale, fresh] = fromClients(browser.received);
+  browser.emit({id: stale.id, sessionId: stale.sessionId, result: {stale: true}});
+  browser.emit({id: fresh.id, sessionId: fresh.sessionId, result: {fresh: true}});
   assert.deepEqual(await second.nextJson(), {id: 7, result: {fresh: true}});
 });
 
@@ -1295,7 +1317,7 @@ test('relay enforces frame rules', async t => {
     ['empty close', [clientFrame(8)], null],
     ['close code echo', [clientFrame(8, Buffer.from([15, 160]))], 4000],
   ];
-  const before = relay.received.length;
+  const before = fromClients(relay.received).length;
   for (const [name, frames, code] of cases) {
     const client = await connected(t, relay);
     // A valid message after the violation must be ignored.
@@ -1303,7 +1325,7 @@ test('relay enforces frame rules', async t => {
     assert.equal(await client.nextClose(), code, name);
     assert.equal(await client.next(), null, `${name}: socket closed`);
   }
-  assert.equal(relay.received.length, before, 'nothing reached the browser');
+  assert.equal(fromClients(relay.received).length, before, 'nothing reached the browser');
   const client = await connected(t, relay);
   client.send(10, Buffer.from('unsolicited'));
   client.send(9, Buffer.from('payload'));
@@ -1316,10 +1338,14 @@ test('relay drops an oversized browser message and closes the client with 1009',
   const first = await connected(t, relay);
   // The same chunk is written repeatedly, so the test itself stays small.
   const chunk = Buffer.alloc(1024 * 1024, 'a');
+  // Nothing may be answered while the oversized message is still unterminated.
+  relay.hold = true;
   for (let size = 0; size <= max; size += chunk.length) relay.fromBrowser.write(chunk);
   assert.equal(await first.nextClose(), 1009);
   const second = await connected(t, relay);
-  relay.fromBrowser.write('tail of the oversized message\0{"method":"next"}\0');
+  relay.fromBrowser.write('tail of the oversized message\0');
+  relay.answer(relay.received.findLast(message => message.method === ATTACH));
+  relay.fromBrowser.write('{"method":"next"}\0');
   assert.deepEqual(await second.nextJson(), {method: 'next'});
 });
 
@@ -1442,6 +1468,234 @@ test('relay serves a standard WebSocket client', async t => {
   const closed = once(socket, 'close');
   socket.close(1000);
   assert.equal((await closed)[0].code, 1000);
+});
+
+const sessionRequests = (relay, method) => relay.received.filter(message => message.method === method);
+const detached = relay => sessionRequests(relay, DETACH).map(message => message.params.sessionId);
+
+async function closeNormally(client) {
+  client.send(8, Buffer.from([3, 232]));
+  assert.equal(await client.nextClose(), 1000);
+}
+
+test('relay attaches one browser session per connection and queues messages until it answers', async t => {
+  const relay = await startRelay(t);
+  relay.hold = true;
+  const head = Buffer.concat([clientFrame(9, Buffer.from('h')), clientFrame(1, Buffer.from('{"id":1,"method":"A.a"}'))]);
+  const client = await rawUpgrade(t, relay.port, relay.path, {head});
+  assert.equal(client.status, 101);
+  assert.equal((await client.next()).opcode, 10, 'a ping sent with the upgrade is answered at once');
+  client.sendJson({id: 2, method: 'B.b'});
+  client.send(9, Buffer.from('p'));
+  client.sendJson({id: 3, method: 'C.c', sessionId: 'tab'});
+  await sleep(50);
+  const [attach, ...more] = sessionRequests(relay, ATTACH);
+  assert.equal(more.length, 0);
+  assert.equal(attach.sessionId, undefined);
+  assert.equal(fromClients(relay.received).length, 0, 'nothing is forwarded before the session exists');
+  const session = relay.answer(attach);
+  await eventually(() => fromClients(relay.received).length === 3, 'queued messages');
+  assert.deepEqual(fromClients(relay.received).map(({method, sessionId}) => [method, sessionId]),
+    [['A.a', session], ['B.b', session], ['C.c', 'tab']]);
+  assert.deepEqual(await client.nextJson(), {id: 1, result: {echo: 'A.a'}});
+  // The ping that waited in the socket is answered once reading resumes.
+  const rest = [await client.next(), await client.next(), await client.next()];
+  assert.deepEqual(rest.filter(frame => frame.opcode === 10).map(frame => String(frame.payload)), ['p']);
+  assert.deepEqual(rest.filter(frame => frame.opcode === 1).map(frame => JSON.parse(frame.payload)),
+    [{id: 2, result: {echo: 'B.b'}}, {id: 3, sessionId: 'tab', result: {echo: 'C.c'}}]);
+  assert.equal(sessionRequests(relay, ATTACH).length, 1);
+});
+
+test('relay hides the connection session from the client', async t => {
+  const relay = await startRelay(t);
+  const client = await connected(t, relay);
+  // An empty sessionId would reach Chrome's root session, whose state outlives the connection.
+  for (const [id, sessionId] of [[1, undefined], [2, ''], [3, null]]) {
+    client.sendJson({id, method: 'M.m', sessionId});
+    assert.deepEqual(await client.nextJson(), {id, result: {echo: 'M.m'}});
+  }
+  assert.deepEqual(fromClients(relay.received).map(message => message.sessionId), ['browser-1', 'browser-1', 'browser-1']);
+  relay.emit({method: 'Target.attachedToTarget', sessionId: 'browser-1', params: {sessionId: 'tab'}});
+  assert.deepEqual(await client.nextJson(), {method: 'Target.attachedToTarget', params: {sessionId: 'tab'}});
+  relay.emit({method: 'Target.detachedFromTarget', sessionId: 'browser-1', params: {sessionId: 'tab'}});
+  assert.deepEqual(await client.nextJson(), {method: 'Target.detachedFromTarget', params: {sessionId: 'tab'}});
+  // The relay's own attach and detach announcements stay on the host.
+  relay.emit({method: 'Target.attachedToTarget', params: {sessionId: 'other'}});
+  relay.emit({method: 'Target.detachedFromTarget', params: {sessionId: 'other'}});
+  relay.emit({method: 'Target.attachedToTarget', sessionId: 'browser-1', params: {sessionId: 'tab'}});
+  assert.deepEqual(await client.nextJson(), {method: 'Target.attachedToTarget', params: {sessionId: 'tab'}});
+  relay.emit({method: 'E.e', sessionId: 'tab'});
+  assert.deepEqual(await client.nextJson(), {method: 'E.e', sessionId: 'tab'});
+});
+
+test('relay detaches the connection session exactly once however the connection ends', async t => {
+  for (const [name, end] of [
+    ['close frame', async client => { await closeNormally(client); client.socket.destroy(); }],
+    ['socket destroyed', client => { client.socket.destroy(); }],
+    ['socket ended', client => { client.socket.end(); }],
+    ['protocol error', async client => { client.send(3); assert.equal(await client.nextClose(), 1002); }],
+    ['oversized browser message', async (client, relay) => {
+      const chunk = Buffer.alloc(1024 * 1024, 'a');
+      for (let size = 0; size <= 134217728; size += chunk.length) relay.fromBrowser.write(chunk);
+      relay.fromBrowser.write('\0');
+      assert.equal(await client.nextClose(), 1009);
+    }],
+  ]) {
+    await t.test(name, async t => {
+      const relay = await startRelay(t);
+      const client = await connected(t, relay);
+      await end(client, relay);
+      await eventually(() => detached(relay).length, 'detach');
+      await sleep(20);
+      assert.deepEqual(detached(relay), ['browser-1']);
+      assert.equal(sessionRequests(relay, DETACH)[0].sessionId, undefined, 'detached from the root session');
+      const ids = relay.received.map(message => message.id);
+      assert.equal(new Set(ids).size, ids.length);
+      await relay.relay.close();
+      assert.deepEqual(detached(relay), ['browser-1']);
+    });
+  }
+});
+
+test('relay detaches a session whose connection ended before the attach answer', async t => {
+  for (const [name, open] of [
+    ['closed', async (t, relay) => {
+      const client = await rawUpgrade(t, relay.port, relay.path,
+        {head: Buffer.concat([clientFrame(1, Buffer.from('{"id":1,"method":"A.a"}')), clientFrame(8, Buffer.from([3, 232]))])});
+      assert.equal(await client.nextClose(), 1000);
+    }],
+    // A paused socket notices a vanished client only after the answer resumes it.
+    ['vanished', async (t, relay) => { (await connected(t, relay)).socket.destroy(); }],
+  ]) {
+    await t.test(name, async t => {
+      const relay = await startRelay(t);
+      relay.hold = true;
+      await open(t, relay);
+      assert.deepEqual(detached(relay), []);
+      relay.answer(sessionRequests(relay, ATTACH)[0]);
+      await eventually(() => detached(relay).length, 'detach');
+      await sleep(20);
+      assert.deepEqual(detached(relay), ['browser-1']);
+      assert.deepEqual(fromClients(relay.received), [], 'nothing is sent for a connection that has ended');
+    });
+  }
+});
+
+test('relay sends no detach while it is closing', async t => {
+  for (const [name, stop] of [['close', relay => relay.relay.close()], ['pipe end', relay => relay.fromBrowser.end()]]) {
+    await t.test(name, async t => {
+      const relay = await startRelay(t);
+      const client = await connected(t, relay);
+      await stop(relay);
+      await client.nextClose();
+      client.socket.end();
+      await relay.relay.closed;
+      assert.deepEqual(detached(relay), []);
+    });
+  }
+});
+
+test('relay keeps the previous connection session away from the next one', async t => {
+  const relay = await startRelay(t);
+  const first = await connected(t, relay);
+  await closeNormally(first);
+  relay.hold = true;
+  const second = await connected(t, relay);
+  // What Chrome still had queued for the first session, and a root event, arrive before the new session exists.
+  relay.emit({method: 'Target.attachedToTarget', sessionId: 'browser-1', params: {sessionId: 'old-tab'}});
+  relay.emit({method: 'Runtime.consoleAPICalled', sessionId: 'old-tab'});
+  relay.emit({method: 'E.early'});
+  relay.answer(sessionRequests(relay, ATTACH)[1]);
+  relay.emit({method: 'E.e', sessionId: 'browser-2'});
+  assert.deepEqual(await second.nextJson(), {method: 'E.e'});
+});
+
+test('relay drops events of an earlier connection that arrive after the new session exists', async t => {
+  const relay = await startRelay(t);
+  const first = await connected(t, relay);
+  relay.emit({method: 'Target.attachedToTarget', sessionId: 'browser-1', params: {sessionId: 'old-tab'}});
+  assert.equal((await first.nextJson()).method, 'Target.attachedToTarget');
+  await closeNormally(first);
+  relay.hold = true;
+  const second = await connected(t, relay);
+  relay.answer(sessionRequests(relay, ATTACH)[1]);
+  relay.emit({method: 'E.connection', sessionId: 'browser-1'});
+  relay.emit({method: 'E.tab', sessionId: 'old-tab'});
+  // An unknown session cannot make another one known.
+  relay.emit({method: 'Target.attachedToTarget', sessionId: 'old-tab', params: {sessionId: 'old-child'}});
+  relay.emit({method: 'E.child', sessionId: 'old-child'});
+  relay.emit({method: 'E.e', sessionId: 'browser-2'});
+  assert.deepEqual(await second.nextJson(), {method: 'E.e'});
+});
+
+test('relay forwards events of this connection tabs and nested sessions until they detach', async t => {
+  const relay = await startRelay(t);
+  const client = await connected(t, relay);
+  client.sendJson({id: 1, method: 'M.m'});
+  await client.nextJson();
+  const forwarded = async (message, expected = message) => {
+    relay.emit(message);
+    assert.deepEqual(await client.nextJson(), expected);
+  };
+  await forwarded({method: 'Target.attachedToTarget', sessionId: 'browser-1', params: {sessionId: 'tab'}},
+    {method: 'Target.attachedToTarget', params: {sessionId: 'tab'}});
+  await forwarded({method: 'Target.attachedToTarget', sessionId: 'tab', params: {sessionId: 'child'}});
+  await forwarded({method: 'E.tab', sessionId: 'tab'});
+  await forwarded({method: 'E.child', sessionId: 'child'});
+  await forwarded({method: 'Target.detachedFromTarget', sessionId: 'tab', params: {sessionId: 'child'}});
+  relay.emit({method: 'E.child', sessionId: 'child'});
+  await forwarded({method: 'E.tab', sessionId: 'tab'});
+  await forwarded({method: 'Target.detachedFromTarget', sessionId: 'browser-1', params: {sessionId: 'tab'}},
+    {method: 'Target.detachedFromTarget', params: {sessionId: 'tab'}});
+  relay.emit({method: 'E.tab', sessionId: 'tab'});
+  await forwarded({method: 'E.root'});
+});
+
+test('relay closes with 1011 when the browser session cannot be kept', async t => {
+  for (const [name, answer] of [['error', {error: {code: -32000}}], ['no session', {result: {}}]]) {
+    await t.test(name, async t => {
+      const relay = await startRelay(t);
+      relay.hold = true;
+      const first = await connected(t, relay);
+      relay.emit({id: sessionRequests(relay, ATTACH)[0].id, ...answer});
+      assert.equal(await first.nextClose(), 1011);
+      relay.hold = false;
+      const second = await connected(t, relay);
+      second.sendJson({id: 1, method: 'M.m'});
+      assert.deepEqual(await second.nextJson(), {id: 1, result: {echo: 'M.m'}});
+      assert.equal(sessionRequests(relay, ATTACH).length, 2);
+      assert.deepEqual(detached(relay), []);
+    });
+  }
+  await t.test('detached by Chrome', async t => {
+    const relay = await startRelay(t);
+    const client = await connected(t, relay);
+    relay.emit({method: 'Target.detachedFromTarget', params: {sessionId: 'browser-1'}});
+    assert.equal(await client.nextClose(), 1011);
+    client.socket.destroy();
+    await sleep(20);
+    assert.deepEqual(detached(relay), [], 'the session is already gone');
+  });
+});
+
+test('relay does not read a client before its session, even when the browser pipe drains', async t => {
+  const relay = await startRelay(t);
+  const data = 'a'.repeat(256 * 1024), count = 64;
+  const first = await connected(t, relay);
+  relay.toBrowser.pause();
+  for (let n = 0; n < count; n++) first.sendJson({id: n, method: 'M.m', params: {data}});
+  await sleep(50);
+  relay.hold = true;
+  relay.emit({method: 'Target.detachedFromTarget', params: {sessionId: 'browser-1'}});
+  assert.equal(await first.nextClose(), 1011);
+  first.socket.destroy();
+  const second = await connected(t, relay);
+  for (let n = 0; n < count; n++) second.sendJson({id: n, method: 'N.n', params: {data}});
+  relay.toBrowser.resume();
+  await sleep(200);
+  assert.ok(second.socket.writableLength > data.length, 'the client is still not being read');
+  relay.answer(sessionRequests(relay, ATTACH)[1]);
+  for (let n = 0; n < count; n++) assert.equal((await second.nextJson()).id, n);
 });
 
 const chromeCandidates = ['/opt/google/chrome/chrome', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'];
@@ -1720,16 +1974,33 @@ test('linux cdp blocks home and external network through relay',
     record = await startHostService({id: cdp, dispatchId, userHome: os.homedir(), onSpawn: value => { pid = value; },
       io: {resolveSandbox: () => process.env.ARC_SANDBOX_BIN}});
     const {webSocketDebuggerUrl} = await (await fetch(`${record.endpoint.url}/json/version`)).json();
-    const socket = new WebSocket(webSocketDebuggerUrl);
-    t.after(() => socket.close());
-    await new Promise((resolve, reject) => {
-      socket.addEventListener('open', resolve);
-      socket.addEventListener('error', () => reject(Error('relay connection failed')));
-    });
+    const open = async () => {
+      const socket = new WebSocket(webSocketDebuggerUrl);
+      t.after(() => socket.close());
+      await new Promise((resolve, reject) => {
+        socket.addEventListener('open', resolve);
+        socket.addEventListener('error', () => reject(Error('relay connection failed')));
+      });
+      return socket;
+    };
+    // A first client leaves auto-attach on; none of it may reach the next connection (J86).
+    const first = await open();
+    const enabled = new Promise(resolve => first.addEventListener('message', event => {
+      if (JSON.parse(event.data).id === 1) resolve();
+    }));
+    first.send(JSON.stringify({id: 1, method: 'Target.setAutoAttach',
+      params: {autoAttach: true, waitForDebuggerOnStart: true, flatten: true}}));
+    await enabled;
+    const firstClosed = once(first, 'close');
+    first.close(1000);
+    await firstClosed;
+
+    const socket = await open();
     const pending = new Map();
-    let lastId = 0;
+    let lastId = 0, attached = 0;
     socket.addEventListener('message', event => {
       const message = JSON.parse(event.data);
+      if (message.method === 'Target.attachedToTarget') attached++;
       pending.get(message.id)?.(message);
       pending.delete(message.id);
     });
@@ -1744,6 +2015,7 @@ test('linux cdp blocks home and external network through relay',
     const {targetId} = await send('Target.createTarget', {url: 'about:blank'});
     const {sessionId} = await send('Target.attachToTarget', {targetId, flatten: true});
     await send('Page.enable', {}, sessionId);
+    assert.equal(attached, 1, 'only the explicit attach is announced');
     const {result} = await send('Runtime.evaluate', {returnByValue: true, awaitPromise: true, expression: `new Promise(resolve => {
       const socket = new WebSocket('ws://example.com');
       let opened = 0, errors = 0;

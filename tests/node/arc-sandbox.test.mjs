@@ -99,10 +99,15 @@ probe('unixStream', lambda: socket.socket(socket.AF_UNIX, S))
 probe('unixSeqpacket', lambda: socket.socket(socket.AF_UNIX, Q))
 probe('netlinkRoute', lambda: socket.socket(socket.AF_NETLINK, R, 0))
 probe('unixPair', lambda: socket.socketpair(socket.AF_UNIX, S))
+probe('unixPairSeqpacket', lambda: socket.socketpair(socket.AF_UNIX, Q))
+probe('unixPairDgram', lambda: socket.socketpair(socket.AF_UNIX, D))
+probe('unixPairDgramNonblock', lambda: socket.socketpair(socket.AF_UNIX, D | socket.SOCK_NONBLOCK))
+probe('unixPairRaw', lambda: socket.socketpair(socket.AF_UNIX, R))
 `);
   assert.deepEqual(result, {
     inetStream: 13, inetDgram: 13, inet6: 13, vsock: 13, unixDgram: 13, unixDgramNonblock: 13,
     netlinkAudit: 13, inetPair: 13, unixStream: 0, unixSeqpacket: 0, netlinkRoute: 0, unixPair: 0,
+    unixPairSeqpacket: 0, unixPairDgram: 13, unixPairDgramNonblock: 13, unixPairRaw: 13,
   });
 });
 

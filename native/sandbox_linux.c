@@ -218,10 +218,14 @@ static int install_seccomp(void) {
         /* connect(): never. */
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARC_SYS_CONNECT, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, ARC_RET_ERRNO | EACCES),
-        /* socketpair(): AF_UNIX only. */
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARC_SYS_SOCKETPAIR, 0, 4),
+        /* socketpair(): connection-oriented AF_UNIX only; a paired datagram socket can still sendto a pathname. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARC_SYS_SOCKETPAIR, 0, 8),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, ARC_DATA_ARG(0)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARC_AF_UNIX, 1, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARC_AF_UNIX, 0, 4),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, ARC_DATA_ARG(1)),
+        BPF_STMT(BPF_ALU | BPF_AND | BPF_K, ~ARC_SOCK_FLAGS),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARC_SOCK_STREAM, 2, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARC_SOCK_SEQPACKET, 1, 0),
         BPF_STMT(BPF_RET | BPF_K, ARC_RET_ERRNO | EACCES),
         BPF_STMT(BPF_RET | BPF_K, ARC_RET_ALLOW),
         /* io_uring would bypass the socket rules. */

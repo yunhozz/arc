@@ -407,10 +407,14 @@ function webSocketReader(live:()=>boolean, on:(opcode:number, payload:Buffer)=>v
 }
 
 // Host-side bridge between one loopback WebSocket client and Chrome's CDP pipe (spec 9.4, J68).
+// Each connection gets its own browser session, so no CDP state outlives it (J86). The client never sees that session.
 // Tokens and message contents are never logged.
 export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrowser:NodeJS.WritableStream;fromBrowser:NodeJS.ReadableStream;timeoutMs:number}):Promise<{port:number;url:string;close():Promise<void>;closed:Promise<void>}> {
   const browserPath = `/devtools/browser/${randomBytes(16).toString('hex')}`;
-  let active:{socket:Socket;ids:Map<number,number>}|undefined;
+  // queue holds client messages until the connection has its session. children are the sessions announced under it.
+  type Connection = {socket:Socket;ids:Map<number,number>;session?:string;children:Set<unknown>;queue:Buffer[]};
+  let active:Connection|undefined;
+  const attaching = new Map<number,Connection>();
   let nextId = 0, port = 0, versionBody = '', draining = false, closing = false;
   let onVersion:((result?:Record<string,string>)=>void)|undefined;
   let resolveClosed!:()=>void;
@@ -419,10 +423,20 @@ export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrows
   const server = http.createServer({requireHostHeader: false});
   server.maxHeadersCount = 0;
 
+  const request = (method:string, params?:object) => {
+    const id = ++nextId;
+    toBrowser.write(JSON.stringify({id, method, params}) + '\0');
+    return id;
+  };
+  // Called when a connection stops being the active one, or when its session arrives after that.
+  const detach = (sessionId:string|undefined) => {
+    if (sessionId && !closing) request('Target.detachFromTarget', {sessionId});
+  };
   const drop = (status:number|Buffer) => {
     const current = active;
     if (!current) return;
     active = undefined;
+    detach(current.session);
     // Keep reading both sides so the close handshake and later browser output are consumed.
     fromBrowser.resume();
     current.socket.resume();
@@ -441,16 +455,53 @@ export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrows
   const send = (payload:Buffer) => {
     if (active && !active.socket.write(webSocketFrame(1, payload))) fromBrowser.pause();
   };
+  const attached = (connection:Connection, sessionId:unknown) => {
+    const session = typeof sessionId === 'string' && sessionId ? sessionId : undefined;
+    if (active !== connection) return detach(session);
+    if (!session) return drop(1011);
+    connection.session = session;
+    for (const payload of connection.queue.splice(0)) {
+      if (active !== connection) return;
+      fromClient(connection, payload);
+    }
+    if (!draining) connection.socket.resume();
+  };
   const fromPipe = (bytes:Buffer) => {
     try {
       const message = JSON.parse(bytes.toString());
       if (!message || typeof message !== 'object') return;
-      if (message.id === undefined) return send(bytes);
       if (message.id === 1) return onVersion?.(message.result);
-      const clientId = active?.ids.get(message.id);
-      if (clientId === undefined) return;
-      active!.ids.delete(message.id);
-      message.id = clientId;
+      const waiting = attaching.get(message.id);
+      if (waiting) {
+        attaching.delete(message.id);
+        return attached(waiting, message.result?.sessionId);
+      }
+      // Nothing reaches a client before its session: it would belong to an earlier connection.
+      const session = active?.session;
+      if (!session) return;
+      if (message.id === undefined) {
+        // Root session announcements of attach and detach are about the relay's own sessions.
+        if (message.sessionId === undefined && message.method === 'Target.attachedToTarget') return;
+        if (message.sessionId === undefined && message.method === 'Target.detachedFromTarget') {
+          if (message.params?.sessionId !== session) return;
+          active!.session = undefined;
+          return drop(1011);
+        }
+        // A session event is forwarded only if this connection knows the session; an earlier connection's may arrive late.
+        if (message.sessionId !== undefined) {
+          const {children} = active!;
+          if (message.sessionId !== session && !children.has(message.sessionId)) return;
+          if (message.method === 'Target.attachedToTarget') children.add(message.params?.sessionId);
+          if (message.method === 'Target.detachedFromTarget') children.delete(message.params?.sessionId);
+        }
+        if (message.sessionId !== session) return send(bytes);
+      } else {
+        const clientId = active!.ids.get(message.id);
+        if (clientId === undefined) return;
+        active!.ids.delete(message.id);
+        message.id = clientId;
+      }
+      if (message.sessionId === session) delete message.sessionId;
       send(Buffer.from(JSON.stringify(message)));
     } catch { /* Unreadable browser output is not forwarded. */ }
   };
@@ -477,7 +528,8 @@ export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrows
   for (const event of ['end', 'close', 'error']) fromBrowser.on(event, browserGone);
   for (const event of ['close', 'error']) toBrowser.on(event, browserGone);
 
-  const fromClient = (connection:NonNullable<typeof active>, payload:Buffer) => {
+  const fromClient = (connection:Connection, payload:Buffer) => {
+    if (!connection.session) return void connection.queue.push(payload);
     if (!isUtf8(payload)) return drop(1007);
     let text:string;
     try {
@@ -485,6 +537,8 @@ export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrows
       if (!Number.isSafeInteger(message?.id)) return drop(1008);
       connection.ids.set(++nextId, message.id);
       message.id = nextId;
+      // An empty sessionId would address Chrome's root session.
+      message.sessionId ||= connection.session;
       text = JSON.stringify(message);
     } catch { return drop(1007); }
     if (!toBrowser.write(text + '\0')) {
@@ -493,13 +547,13 @@ export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrows
         draining = true;
         toBrowser.once('drain', () => {
           draining = false;
-          active?.socket.resume();
+          if (active?.session) active.socket.resume();
         });
       }
     }
   };
   const connect = (socket:Socket, head:Buffer) => {
-    const connection = {socket, ids: new Map<number,number>()};
+    const connection:Connection = {socket, ids: new Map<number,number>(), children: new Set(), queue: []};
     active = connection;
     const live = () => active === connection;
     const read = webSocketReader(live, (opcode, payload) => {
@@ -514,6 +568,7 @@ export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrows
     const gone = () => {
       if (live()) {
         active = undefined;
+        detach(connection.session);
         fromBrowser.resume();
       }
       socket.destroy();
@@ -522,11 +577,15 @@ export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrows
     socket.on('drain', () => {
       if (!live()) return;
       fromBrowser.resume();
-      socket.resume();
+      if (connection.session) socket.resume();
     });
     // A dropped connection has already sent its own end; let endSocket finish flushing it.
     socket.on('end', () => { if (live()) gone(); });
     socket.on('close', gone);
+    // Read nothing more until the session exists, so the queue stays bounded.
+    socket.pause();
+    attaching.set(nextId + 1, connection);
+    request('Target.attachToBrowserTarget');
     if (head.length) read(head);
   };
 

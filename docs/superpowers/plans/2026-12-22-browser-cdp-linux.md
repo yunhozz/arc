@@ -20,8 +20,8 @@
 - node-gyp `binding.gyp`
 - GitHub Actions: `ubuntu-24.04`, `ubuntu-24.04-arm`
 
-**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v12
-- SHA-256: `3b9a64d59281435b541784dfd01c5b3a1628b36eebe33a41d8940b4074e12d59`
+**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v14
+- SHA-256: `2aa16724414ed3c61d8ca50b5eed4ff9c62c0ee91d50277480bcac029374c04c`
 - 개정: 2026-12-23. 승인본(SHA-256 `1f45d77a…`)을 P1·P2가 끝난 코드(`645dc7b3`, v0.8.8)에 맞췄다. 바뀐 점은 [개정 내역](#개정-내역)에 있다.
 
 **Plan 간 의존 (spec §17.2 #5)**
@@ -77,6 +77,13 @@
 |---|---|---|
 | 후속 task TF1 추가 | 테스트용 패키지 파일 목록 두 곳에 `native/sandbox_linux.c`를 넣는다 | 최초 final-mode Tester에서 93개가 실패했다. T3가 보호 파일을 추가하면서 테스트 fixture의 목록을 빠뜨렸다. 제품 코드의 목록에는 들어 있다 |
 
+### 최종 리뷰 뒤 개정 (2026-12-23)
+
+| 항목 | 개정 | 이유 |
+|---|---|---|
+| 후속 task TF2 추가 | seccomp `socketpair()` type 제한과 relay 연결별 세션 | 최종 Reviewer의 F-1(blocking)과 F-3. F-1은 run 51252523058에서 재현했고 수정 뒤 Chrome과 agent-browser가 동작했다. F-3은 사용자가 지금 고치기로 했다 |
+| 기동 실패 사유(F-2) | spec §9.3·§11을 구현에 맞춤, 코드 변경 없음 | 사용자 결정 |
+
 ## Global Constraints
 
 - **macOS 동작 불변**(완료 기준 8). darwin에서 다음 값과 경로는 그대로다.
@@ -99,7 +106,7 @@
   | x32 bit | `KILL_PROCESS` |
   | `socket()` | `AF_NETLINK`+`NETLINK_ROUTE`, `AF_UNIX` STREAM·SEQPACKET만 허용. 그 밖은 `EACCES` |
   | `connect()` | 항상 `EACCES` |
-  | `socketpair()` | `AF_UNIX`만 허용 |
+  | `socketpair()` | `AF_UNIX`이고 type이 `SOCK_STREAM` 또는 `SOCK_SEQPACKET`일 때만 허용(TF2) |
   | `io_uring_*` | `ENOSYS` |
 
 - **Landlock**(§9.3)
@@ -108,7 +115,7 @@
   - ABI ≥ 6이면 abstract unix socket과 signal을 scope로 막는다.
   - ABI ≥ 9면 `RESOLVE_UNIX`를 handled에 넣고 어떤 경로에도 주지 않는다.
   - `MAKE_SOCK`는 data-dir에만 준다.
-- **완화 금지**: 거부를 완화하는 대안은 사용자 결정 없이 채택하지 않는다. Chrome이 이 규칙에서 기동하지 않으면 Linux cdp는 `isolation_unavailable`로 hold한다(§9.3, D6).
+- **완화 금지**: 거부를 완화하는 대안은 사용자 결정 없이 채택하지 않는다. 격리를 준비하거나 확인하지 못하면 preflight에서 hold하고, 그 뒤 Chrome이 기동하지 못하면 `execution_failed`로 끝난다(§9.3, D6, J85).
 - **Linux cdp 시작 대기**: `startHostService`가 linux cdp에서 `Math.max(timeoutMs, LINUX_CDP_START_TIMEOUT_MS)`를 쓴다. 값은 30000이다. 호출부(`role-supervisor.mts:979`, 10초 전달)와 macOS 값은 바꾸지 않는다.
 - **Windows 안내 문구**(unavailable 항목의 `message`): "Chrome connection is not available on Windows yet: no isolation equivalent to macOS was verified (home-read blocking)."
 - **relay**(§9.4, J68)
@@ -789,6 +796,51 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
 - recheck: 19개 파일 545개와 추가 9개 파일이 모두 통과. 실패했던 93개는 이름별로 통과 확인. 기준 모두 충족.
 - CI run 51244299203: 6개 job 성공(macOS arm64는 runner 부족으로 두 번 취소된 뒤 세 번째에 통과). 실제 Chrome 격리와 agent-browser 연결 통과.
 - 전체 회귀: 실행하지 않음(사용자 결정). Windows CI의 기존 간헐 실패는 P3에서 처리한다(사용자 결정).
+
+---
+
+### Task TF2: 최종 리뷰 후속 — `socketpair()` type 제한과 relay 연결별 세션(§9.3 J84, §9.4 J86)
+
+**Files:**
+- Modify: `native/sandbox_linux.c`, `tests/node/arc-sandbox.test.mjs`
+- Modify: `src/runtime/host-service.mts`(`startCdpRelay`만), `tests/node/host-service.test.mjs`
+- Modify(재생성): `MANIFEST.sha256`, `tests/node/runtime-versions.test.mjs`(`baselineHash`)
+
+**Parallel:**
+- Batch: 최종 리뷰 후속
+- After: TF1
+- Paths: 위 여섯 파일
+- Shared: none
+- Serial reason: none
+
+**Interfaces:** export와 `startCdpRelay` 서명은 바꾸지 않는다.
+
+**Steps**
+- [x] **Step 1: RED.** 다음 테스트를 먼저 쓰고 실패를 확인한다.
+  - `arc-sandbox.test.mjs`의 `socket rules`: `socketpair(AF_UNIX, …)`가 DGRAM, DGRAM|NONBLOCK, RAW에서 13, STREAM과 SEQPACKET에서 0. Linux 전용이므로 RED와 GREEN은 CI 또는 Linux 컨테이너에서 확인한다.
+  - `host-service.test.mjs` relay 테스트
+    - 연결마다 `Target.attachToBrowserTarget`을 한 번 보내고, 응답 전에 온 클라이언트 메시지는 순서대로 그 세션으로 보낸다.
+    - `sessionId`가 없는 클라이언트 메시지에는 연결 세션을 붙인다. 연결 세션으로 온 응답과 이벤트에서는 `sessionId`를 뺀다. 그 밖의 `sessionId`는 그대로 전달한다.
+    - 연결이 어떤 이유로 끊기든 그 세션에 `Target.detachFromTarget`을 정확히 한 번 보낸다. attach 응답 전에 끊겨도 응답을 받으면 해제한다. relay가 닫히는 중이면 보내지 않는다.
+    - 이전 연결의 이벤트와 응답은 다음 연결에 전달되지 않는다. relay 자신의 attach·detach 이벤트도 클라이언트에 보이지 않는다.
+    - `sessionId`가 있는 이벤트는 연결 세션 또는 이 연결이 받은 `Target.attachedToTarget`의 `params.sessionId`에 속할 때만 전달한다. 이전 연결 세션이나 이전 탭 세션의 이벤트가 새 attach 응답 뒤에 와도 버린다. (2026-12-23 추가: Tester가 가짜 브라우저로 재현. 실제 Chrome 재연결 60회에서는 생기지 않았지만 순서에 기대지 않는다)
+    - attach가 오류로 끝나면 그 연결을 1011로 닫고, 다음 연결은 다시 시도한다.
+  - 실제 Chrome E2E(`linux cdp blocks home…`): 첫 연결이 `Target.setAutoAttach {autoAttach:true, waitForDebuggerOnStart:true, flatten:true}`를 켜고 끊은 뒤, 두 번째 연결이 만든 탭에서 `Target.attachedToTarget`이 한 번만 오고 `Runtime.evaluate`가 응답한다.
+- [x] **Step 2: 구현.** seccomp의 `socketpair()`에 `socket()`과 같은 type 검사를 넣는다. relay의 backpressure, 크기 상한, id 재번호, 409 규칙은 유지한다. 대기 중인 메시지 때문에 메모리가 무한히 늘지 않도록 attach 응답 전에는 클라이언트 읽기를 멈춘다.
+- [x] **Step 3: 재생성.** TI와 같은 명령을 쓴다.
+- [x] **Step 4: 확인.** `host-service`, `arc-sandbox`, `runtime-versions`, `runtime-ts-contract`, `manifest`, `installed-layout-golden`과 TI Step 2의 검사 스크립트가 PASS한다. 임시 브랜치의 `native-prebuilds.yml`에서 `linux` 2개와 `linux-cdp`가 성공하고 E2E가 skip되지 않는다.
+- [x] **Step 5: Commit(Orchestrator, 같은 Reviewer의 재확인과 수락 후).** `git commit -m "fix(runtime): Linux cdp 격리의 socketpair 제한과 연결별 세션"`
+
+**완료 기준**
+- F-1: 격리 안에서 DGRAM·RAW `socketpair()`가 `EACCES`이고 실제 Chrome과 agent-browser가 동작한다.
+- F-3: 이전 연결의 CDP 상태가 다음 연결에 남지 않는다.
+- 기존 relay 테스트와 darwin 동작은 바뀌지 않는다.
+
+**결과** (2026-12-23)
+- 최종 Reviewer: 최초 `changes required`(F-1 필수, F-2·F-3 비필수) → TF2 수정 뒤 `approve`. 재확인에서 나온 비필수 지적 N-1(E2E 대기 방식)과 N-2(spec 해시)는 반영했다. N-3(spec §9.4의 필터 문구가 `sessionId` 없는 root 이벤트까지 버리는 것처럼 읽힘, 구현은 전달)은 P3의 spec 개정에서 고친다.
+- Tester: 처음에는 새 attach 응답 뒤에 온 이전 세션의 이벤트가 전달되는 것을 가짜 브라우저로 재현했다. relay가 연결에 속한 세션의 이벤트만 전달하도록 고친 뒤 세 기준을 모두 입증했다. 관련 6개 파일 291개 중 277 pass, 0 fail, 14 skip.
+- 실제 macOS Chrome: 재연결 60회에서 새 클라이언트로 전달된 이전 이벤트 0개. 클라이언트가 만든 `Target.attachToBrowserTarget` 세션과 그 아래 탭의 이벤트는 전달됐다.
+- CI run 51257229130: `linux` 2개와 `linux-cdp` 성공. 실제 Chrome E2E와 agent-browser 연결 통과.
 
 ---
 
