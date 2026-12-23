@@ -60,6 +60,7 @@
 | B2 | T2 | T1 | T1과 같은 `lib/installer/manifest.mjs`·`MANIFEST.sha256`(in-task)를 바꿉니다. 재빌드의 `sourceCommit`은 T1 커밋입니다 |
 | B3 | T4 | T1, T2, T3 | 최종 재생성과 검사(J72) |
 | B3 | T5 | T0, T2 | T4와 경로가 겹치지 않습니다(테스트 파일만) |
+| B4 | T6 | T1, T2, T5 | 최종 Reviewer 지적 4건 수정 |
 
 ## Deferred Artifacts
 
@@ -445,15 +446,81 @@ exit /b %ERRORLEVEL%
 
 - [x] **Step 1**: 정리 코드를 `removeTree`로 바꿉니다. 훅이 promise를 기다리게 합니다. 정리 순서, 권한 복구, 프로세스 종료, 오류를 무시하던 처리(`.catch`)는 그대로 둡니다. 테스트 본문에서 상태를 만들기 위해 지우는 코드와 단언은 바꾸지 않습니다.
 - [x] **Step 2**: 바꾼 파일이 macOS에서 통과해야 합니다. 남은 재귀 삭제는 본문에서 쓰는 것뿐이어야 합니다.
-- [ ] **Step 3**: 최종 CI의 Windows job에서 확인합니다.
+- [x] **Step 3**: 최종 CI의 Windows job에서 확인합니다(run 51390522782, 실패 0).
 
 **수락 전 필수 검사:** 바꾼 테스트 파일 전체(로컬 macOS). 남은 재귀 삭제 목록을 대조합니다.
 
 ---
 
+### Task 6 (T6): 최종 Reviewer 지적 수정
+
+**이유:** 최종 Reviewer가 결함 4건을 찾았습니다.
+
+1. (Important) `core.autocrlf=true`인 Windows에서 clone하면 텍스트 파일이 CRLF로 바뀌어 `verifyPayload`의 해시가 맞지 않고, 문서대로 `.\install.cmd`를 실행해도 설치가 막힙니다. CI는 변환을 꺼 두어 이 문제를 가립니다. F0의 "영향을 받지 않습니다"는 npm 설치에만 맞습니다.
+2. `if errorlevel 1`은 음수 종료 코드(비정상 종료)를 성공으로 봅니다.
+3. `cmd.exe`는 현재 폴더의 `node`를 PATH보다 먼저 실행합니다. spec J83이 `git`에 대해 막은 위험과 같습니다.
+4. Windows CI가 커밋된 바이너리를 로컬 빌드로 바꿔도 눈에 띄는 표시가 없습니다.
+
+**Files:**
+- Create: `.gitattributes`
+- Modify: `install.cmd`, `.github/workflows/native-prebuilds.yml`, `MANIFEST.sha256`(생성물)
+- Test: `tests/node/windows-e2e.test.mjs`, `tests/node/package.test.mjs`
+
+**Parallel:**
+- Batch: B4
+- After: T1, T2, T5
+- Paths: 위 파일
+- Shared: `MANIFEST.sha256`(T1, T2)
+
+- [x] **Step 1: 줄바꿈** `.gitattributes`에 `* -text`를 넣어 모든 파일을 커밋된 바이트 그대로 받게 합니다. 이미 CRLF로 커밋된 파일 3개도 그대로입니다. `package.test.mjs`에 이 규칙이 있는지 보는 테스트를 추가합니다. 배포 목록에는 넣지 않습니다.
+- [x] **Step 2: CI가 실제로 검사하게 합니다.** Windows job은 checkout 전에 `core.autocrlf true`(Git for Windows의 흔한 설정)로 두고, checkout 뒤에 `false`로 되돌립니다(테스트가 만드는 임시 저장소는 지금처럼 변환하지 않음). `MANIFEST`를 다시 만들기 전에 `node scripts/update-manifest.mjs --check`를 실행합니다. 줄바꿈이 바뀌었으면 여기서 실패합니다.
+- [x] **Step 3: `install.cmd`** 전문은 다음과 같습니다. T1의 전문을 대신합니다.
+
+```bat
+@echo off
+setlocal DisableDelayedExpansion
+set "ARC_ROOT=%~dp0"
+rem cmd.exe runs a node in the current folder before the one on PATH, so take node.exe from PATH only.
+set "ARC_NODE="
+for %%I in (node.exe) do set "ARC_NODE=%%~$PATH:I"
+if not defined ARC_NODE echo node.exe was not found on PATH. 1>&2
+if not defined ARC_NODE exit /b 1
+rem cmd.exe can lose the code of an exit inside a block, so a failure is noted there and the exit is outside.
+set "ARC_FAILED="
+if exist "%ARC_ROOT%scripts\build.mjs" if not exist "%ARC_ROOT%node_modules\" (
+  pushd "%ARC_ROOT%"
+  call npm ci --ignore-scripts 1>&2 || set "ARC_FAILED=1"
+  popd
+)
+if not defined ARC_FAILED if exist "%ARC_ROOT%scripts\build.mjs" (
+  "%ARC_NODE%" "%ARC_ROOT%scripts\build.mjs" --check >nul 2>&1 || (
+    "%ARC_NODE%" "%ARC_ROOT%scripts\build.mjs" 1>&2 || set "ARC_FAILED=1"
+  )
+)
+if defined ARC_FAILED exit /b 1
+"%ARC_NODE%" "%ARC_ROOT%bin\arc.mjs" %*
+exit /b %ERRORLEVEL%
+```
+
+`||`는 0이 아닌 모든 종료 코드에 반응합니다. `npm`은 `pushd` 뒤에 실행되므로 현재 폴더가 ARC 폴더입니다.
+
+- [x] **Step 4: Windows 테스트** `windows-e2e.test.mjs`에 추가합니다.
+  - 빌드 stub이 음수 코드로 끝나면 `install.cmd`가 1로 끝나고 ARC를 시작하지 않습니다. `--check`가 음수로 끝나면 다시 빌드합니다.
+  - `node_modules`가 없고 PATH의 stub `npm.cmd`가 실패하면 1로 끝나고 빌드와 ARC를 시작하지 않습니다.
+  - 다른 폴더에서 실행할 때 그 폴더의 `node.cmd`와 `node.exe`를 실행하지 않습니다.
+  - PATH에 `node.exe`가 없으면 안내를 stderr에 쓰고 1로 끝납니다.
+- [x] **Step 5: CI 표시** 로컬 빌드로 바꿀 때 `::warning::`을 남깁니다. `pull_request.paths`에 `.gitattributes`, `install.cmd`, `tests/node/windows-e2e.test.mjs`를 추가합니다.
+- [x] **Step 6: 재생성과 검사** `node scripts/update-manifest.mjs`, `npm run check:manifest`, `npm run check:baselines`, 아래 테스트.
+
+**수락 전 필수 검사:** `tests/node/package.test.mjs`, `tests/node/manifest.test.mjs`, `tests/node/windows-e2e.test.mjs`(로컬은 skip), Windows CI.
+
+**남기는 것:** 커밋된 바이너리가 현재 입력과 다르면 배포를 막는 검사는 넣지 않습니다. `nativeInputDigest`에 버전이 든 `package-lock.json`이 들어가 버전을 올릴 때마다 다시 빌드해야 하므로, 배포 절차를 정하는 결정이 필요합니다. 완료 보고에 적습니다.
+
+---
+
 ## 최종 검증
 
-T4와 T5가 수락된 뒤 새 `mode: final` Tester가 HEAD에서 검사합니다.
+T4, T5, T6이 수락된 뒤 새 `mode: final` Tester가 HEAD에서 검사합니다.
 
 **전체 회귀:** 배정하기 전에 Orchestrator가 사용자에게 전체 회귀 실행 여부를 묻습니다. 기록된 사용자 결정은 아직 없고, spec §12.1도 정하지 않았습니다.
 
@@ -556,3 +623,15 @@ T4와 T5가 수락된 뒤 새 `mode: final` Tester가 HEAD에서 검사합니다
 | 변경 | 이유 |
 |---|---|
 | T5 파일에 `install-mode.mjs`, `static-references.mjs` 추가 | `mcp-lifecycle`, `mcp-management`, `platform-registry`가 Windows에서 이 fixture의 정리 코드를 실행함 |
+
+## v6에서 바꾼 점 (2026-12-24)
+
+| 변경 | 이유 |
+|---|---|
+| T6 추가 | 최종 Reviewer 지적 4건(줄바꿈, 음수 종료 코드, 현재 폴더의 `node`, CI 표시) |
+
+## v7에서 바꾼 점 (2026-12-24)
+
+| 변경 | 이유 |
+|---|---|
+| T6 `install.cmd`가 실패를 변수에 적고 블록 밖에서 종료 | Windows CI(run 51402772128)에서 `npm`이 실패했을 때 멈추기는 했지만 종료 코드가 0이었음. 같은 형태의 `node` 확인도 함께 바꾸고 테스트를 추가 |

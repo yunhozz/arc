@@ -232,11 +232,13 @@ const succeeded = (value, status) => {
 
 // `install.cmd` takes `node` from PATH. It is named relatively from its own folder because cmd.exe does not read
 // Node's argument quoting; a `&` or a space in that folder still reaches the script through `%~dp0`.
-function entryRuns(directory, env) {
+// `onlyPath` replaces the whole search path, including the folder of this node.
+function entryRuns(directory, env, firstOnPath = [], onlyPath) {
   const pathKey = Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'Path';
-  const options = {cwd: directory, env: {...env, [pathKey]: path.dirname(process.execPath) + ';' + env[pathKey]}};
+  const searched = (onlyPath ?? [...firstOnPath, path.dirname(process.execPath), env[pathKey]]).join(';');
+  const options = {cwd: directory, env: {...env, [pathKey]: searched}};
   return {
-    shim: args => execute(process.env.ComSpec ?? systemFile('cmd.exe'), ['/d', '/c', 'install.cmd', ...args], options),
+    shim: (args, script = 'install.cmd') => execute(process.env.ComSpec ?? systemFile('cmd.exe'), ['/d', '/c', script, ...args], options),
     direct: args => execute(process.execPath, ['bin/arc.mjs', ...args], options),
   };
 }
@@ -279,6 +281,97 @@ process.exitCode = check ? 1 : 0;
   assert.equal(built.stdout, expected.stdout, describe(built));
   assert.match(built.stderr, /stub build output/, describe(built));
   assert.equal(fs.readFileSync(calls, 'utf8'), 'check;build;', describe(built));
+});
+
+// A copy of the installed package with a stub `scripts/build.mjs`, which records each run and ends with the given code.
+function stubbedCopy(packageRoot, copy) {
+  fs.cpSync(packageRoot, copy, {recursive: true});
+  fs.mkdirSync(path.join(copy, 'node_modules'), {recursive: true});
+  const calls = path.join(copy, 'build-calls');
+  const stubBuild = (checkCode, buildCode) => {
+    fs.rmSync(calls, {force: true});
+    fs.writeFileSync(path.join(copy, 'scripts', 'build.mjs'), `import fs from 'node:fs';
+const check = process.argv.includes('--check');
+fs.appendFileSync(new URL('../build-calls', import.meta.url), check ? 'check;' : 'build;');
+process.exit(check ? ${checkCode} : ${buildCode});
+`);
+  };
+  const ran = () => fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '';
+  return {stubBuild, ran};
+}
+// STATUS_ACCESS_VIOLATION: a crashed process ends with a negative code in cmd.exe.
+const crashed = -1073741819;
+
+windowsTest('install.cmd treats a negative exit code of the build as a failure', 600000, async () => {
+  const {pkg, env} = await sandbox('arc e2e cmd home ');
+  const copy = path.join(temporary('arc e2e cmd '), 'arc');
+  const {stubBuild, ran} = stubbedCopy(pkg.packageRoot, copy);
+  const {shim, direct} = entryRuns(copy, env);
+  const expected = await direct(['--version']);
+  assert.equal(expected.code, 0, describe(expected));
+
+  stubBuild(crashed, 0);
+  const rebuilt = await shim(['--version']);
+  assert.deepEqual([rebuilt.code, rebuilt.stdout], [0, expected.stdout], describe(rebuilt));
+  assert.equal(ran(), 'check;build;', describe(rebuilt));
+
+  stubBuild(crashed, crashed);
+  const failed = await shim(['--version']);
+  assert.deepEqual([failed.code, failed.stdout], [1, ''], describe(failed));
+  assert.equal(ran(), 'check;build;', describe(failed));
+});
+
+windowsTest('install.cmd stops when npm ci fails', 600000, async () => {
+  const {pkg, env} = await sandbox('arc e2e cmd home ');
+  const root = temporary('arc e2e cmd ');
+  const copy = path.join(root, 'arc'), stubs = path.join(root, 'stubs');
+  const {stubBuild, ran} = stubbedCopy(pkg.packageRoot, copy);
+  stubBuild(0, 0);
+  fs.rmSync(path.join(copy, 'node_modules'), {recursive: true, force: true});
+  fs.mkdirSync(stubs);
+  fs.writeFileSync(path.join(stubs, 'npm.cmd'), '@echo %*>>"%~dp0npm-calls"\r\n@exit /b 1\r\n');
+  const {shim} = entryRuns(copy, {...env, npm_config_offline: 'true'}, [stubs]);
+  const failed = await shim(['--version']);
+  assert.deepEqual([failed.code, failed.stdout], [1, ''], describe(failed));
+  assert.equal(fs.readFileSync(path.join(stubs, 'npm-calls'), 'utf8').trim(), 'ci --ignore-scripts', describe(failed));
+  assert.equal(ran(), '', describe(failed));
+});
+
+windowsTest('install.cmd does not run a node from the current folder', 600000, async () => {
+  const {pkg, env} = await sandbox('arc e2e cmd home ');
+  // No space or `&` in these names: cmd.exe reads the relative path to `install.cmd` without quoting.
+  const root = temporary('arc-e2e-current-');
+  const copy = path.join(root, 'arc'), current = path.join(root, 'current');
+  const {stubBuild, ran} = stubbedCopy(pkg.packageRoot, copy);
+  stubBuild(0, 0);
+  fs.mkdirSync(current);
+  fs.writeFileSync(path.join(current, 'node.cmd'), '@echo run>>"%~dp0node-cmd-ran"\r\n@exit /b 9\r\n');
+  const expected = await entryRuns(copy, env).direct(['--version']);
+  assert.equal(expected.code, 0, describe(expected));
+  const {shim} = entryRuns(current, env);
+  const run = () => shim(['--version'], '..\\arc\\install.cmd');
+  const assertOwnNode = async () => {
+    const actual = await run();
+    assert.deepEqual(outcome(actual), outcome(expected), describe(actual));
+    assert.equal(fs.existsSync(path.join(current, 'node-cmd-ran')), false, describe(actual));
+  };
+  await assertOwnNode();
+  assert.equal(ran(), 'check;');
+  // A `node.exe` there must not be picked up either; this one is another program.
+  fs.copyFileSync(systemFile('where.exe'), path.join(current, 'node.exe'));
+  await assertOwnNode();
+});
+
+windowsTest('install.cmd stops when node.exe is not on PATH', 600000, async () => {
+  const {pkg, env} = await sandbox('arc e2e cmd home ');
+  const copy = path.join(temporary('arc e2e cmd '), 'arc');
+  const {stubBuild, ran} = stubbedCopy(pkg.packageRoot, copy);
+  stubBuild(0, 0);
+  const {shim} = entryRuns(copy, env, [], [systemFile()]);
+  const failed = await shim(['--version']);
+  assert.deepEqual([failed.code, failed.stdout], [1, ''], describe(failed));
+  assert.match(failed.stderr, /node\.exe was not found on PATH\./, describe(failed));
+  assert.equal(ran(), '', describe(failed));
 });
 
 windowsTest('the packed package carries this build of the win32 prebuild and verifies the npm global context', 600000, async () => {

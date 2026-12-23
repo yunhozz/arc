@@ -50,3 +50,9 @@ test('the npm package contains both UI skills and excludes the updater and Pytho
  assert.equal(packed.has('scripts/update-skills.sh'), false);
  assert.ok(![...packed].some(name => name.split('/').includes('__pycache__')));
 });
+// A converted line ending changes a payload hash, so a checkout with core.autocrlf=true could not install.
+test('git checks out every file as committed and the package leaves that rule out',()=>{
+ const rules=fs.readFileSync('.gitattributes','utf8').split('\n').filter(line=>line&&!line.startsWith('#'));
+ assert.deepEqual(rules,['* -text']);
+ const result=pack();assert.equal(result.status,0,result.stderr);assert.ok(!packRecord(result.stdout).files.some(file=>file.path==='.gitattributes'));
+});

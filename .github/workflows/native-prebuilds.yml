@@ -16,6 +16,9 @@ on:
       - scripts/build-native.mjs
       - package.json
       - package-lock.json
+      - .gitattributes
+      - install.cmd
+      - tests/node/windows-e2e.test.mjs
       - .github/workflows/native-prebuilds.yml
 permissions:
   contents: read
@@ -156,11 +159,14 @@ jobs:
   windows:
     runs-on: windows-2025
     steps:
-      - name: Keep LF line endings on checkout
-        run: git config --global core.autocrlf false
+      # The common Git for Windows setting. .gitattributes must keep the committed bytes under it.
+      - name: Check out with line ending conversion turned on
+        run: git config --global core.autocrlf true
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Turn line ending conversion off for the repositories the tests create
+        run: git config --global core.autocrlf false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -173,6 +179,9 @@ jobs:
           call "%ARC_VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
           node scripts/build.mjs || exit /b 1
           node scripts/build-native.mjs --tuple win32-x64 --output build/native/win32-x64
+      # After the build, which creates the generated files MANIFEST lists, and before prebuilds/ can be replaced.
+      - name: Verify the checked-out files against MANIFEST
+        run: node scripts/update-manifest.mjs --check
       - name: Use the local build when the committed win32 prebuild is stale
         shell: pwsh
         run: |
@@ -190,7 +199,7 @@ jobs:
             fs.rmSync('prebuilds/win32-x64/provenance.json', { force: true });
             installed.artifacts['win32-x64'] = built;
             fs.writeFileSync('prebuilds/index.json', JSON.stringify(installed, null, 2) + '\n');
-            console.log('win32-x64 prebuild: replaced with the local build');
+            console.log('::warning::The committed win32-x64 prebuild is older than the native inputs; testing the local build instead');
           }
           '@ | node
       - name: Refresh MANIFEST for the test artifact index
