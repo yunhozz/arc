@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460" role="img" aria-labelledby="title description">
   <title id="title">ARC MCP setup and removal</title>
-  <desc id="description">Install or Apply writes the server and configuration under ~/.arc/mcp and creates an access token there if one is missing. ARC MCP is on by default, and Install or Apply preserves any earlier Off choice. Only when ARC MCP is on does ARC start a user service with launchd on macOS or systemd on Linux and register server arc with Claude Code, Codex, and Gemini CLI. Grok sessions are not supported and cannot run ARC workflows. An arc entry you created is kept. arc → Status shows the MCP connection map and turns MCP on or off; Off stops the service and removes ARC registrations. Uninstalling one platform removes its registration; removing the last platform or Everything stops and removes the service, removes all ARC registrations, and deletes ~/.arc/mcp. npm uninstall -g alone leaves them in place.</desc>
+  <desc id="description">Install or Apply writes the server and configuration under ~/.arc/mcp and creates an access token there if one is missing. ARC MCP is on by default, and Install or Apply preserves any earlier Off choice. Only when ARC MCP is on does ARC start a user service with launchd on macOS, systemd on Linux, or a sign-in startup entry on Windows and register server arc with Claude Code, Codex, and Gemini CLI. Grok sessions are not supported and cannot run ARC workflows. An arc entry you created is kept. arc → Status shows the MCP connection map and turns MCP on or off; Off stops the service and removes ARC registrations. Uninstalling one platform removes its registration; removing the last platform or Everything stops and removes the service, removes all ARC registrations, and deletes ~/.arc/mcp. npm uninstall -g alone leaves them in place.</desc>
   <defs>
     <style>
       text{font-family:Arial,Helvetica,sans-serif;fill:#203442}
@@ -27,7 +27,7 @@
     <text x="414" y="186" class="detail">Server, config, token</text>
     <rect x="548" y="124" width="224" height="82" rx="14" class="card"/>
     <text x="660" y="158" class="label">User service</text>
-    <text x="660" y="186" class="detail">launchd or systemd</text>
+    <text x="660" y="186" class="detail">Starts at sign-in</text>
     <rect x="798" y="124" width="258" height="82" rx="14" class="card"/>
     <text x="927" y="158" class="label">Register arc</text>
     <text x="927" y="186" class="detail">Claude · Codex · Gemini</text>
