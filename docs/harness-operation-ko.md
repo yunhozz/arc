@@ -85,7 +85,8 @@
 | 상황 | 동작 |
 |---|---|
 | 설치 | ARC는 로컬 MCP 서버, ARC 패키지 전체 사본, 설정, 액세스 토큰을 `~/.arc/mcp`에 설치합니다. 처음 설치하면 ARC MCP가 켜집니다. 이전에 껐다면 Install이나 Apply 후에도 꺼진 상태가 유지됩니다. |
-| MCP가 켜짐 | ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd)를 실행하고 그 주소에서만 연결을 받으며, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. |
+| MCP가 켜짐 | ARC는 `127.0.0.1`에서 사용자 서비스(macOS는 launchd, Linux는 systemd, Windows는 로그인 시작 항목)를 실행하고 그 주소에서만 연결을 받으며, 설치된 Claude Code, Codex, Gemini CLI에 `arc` 서버를 등록합니다. |
+| Windows | 로그인하면 현재 사용자의 `HKCU` Run 항목으로 서버가 콘솔 창 없이 시작되고, 비정상 종료하면 2초 뒤 다시 시작합니다. 관리자 권한은 필요 없습니다. |
 | Grok | Grok에는 ARC를 설치할 수 있고 Grok을 bridge 대상으로 쓸 수 있습니다. Grok 세션에서는 ARC MCP를 지원하지 않으므로 ARC 워크플로를 실행할 수 없습니다. |
 | 사용자가 직접 만든 `arc` 항목 | 그대로 두고 `user entry preserved`로 표시합니다. |
 | 확인과 전환 | `arc` → Status에서 MCP 연결 지도를 확인하거나 ARC MCP를 켜고 끌 수 있습니다. MCP server 값을 바꾼 뒤 `Apply`를 선택하고 확인하면 적용됩니다. `Back`을 선택하면 변경 사항이 취소됩니다. |
@@ -99,7 +100,9 @@
 
 `npm install --global @yunhozz/arc`를 실행한 뒤 `arc`를 실행하거나, `npx --yes @yunhozz/arc`를 사용하세요. 요구 사항은 [설치](../README-ko.md#설치)를 참고하세요. 관리 기능과 watch는 `--json`을 쓰는 watch를 포함해 대화형 입출력이 필요합니다. `arc --help`, `arc --version`, `arc watch --help`는 터미널 없이도 동작합니다.
 
-체크아웃에서는 `./install.command`를 실행합니다. `node_modules`가 없으면 `npm ci --ignore-scripts`로 의존성을 설치하며, 이때 네트워크가 필요합니다. 이어서 생성물을 확인하고 필요하면 다시 빌드한 뒤 ARC를 시작합니다.
+체크아웃에서는 `./install.command`를, Windows에서는 `.\install.cmd`를 실행합니다. `node_modules`가 없으면 `npm ci --ignore-scripts`로 의존성을 설치하며, 이때 네트워크가 필요합니다. 이어서 생성물을 확인하고 필요하면 다시 빌드한 뒤 ARC를 시작합니다.
+
+Windows에서 개발자 모드가 꺼져 있으면 파일이나 디렉터리 심볼릭 링크가 필요한 변경은 `symlink_privilege_required`로 보류됩니다. 개발자 모드를 켜거나 링크를 제거하세요. 일반적인 ARC 설치에는 링크가 없습니다.
 
 | 작업 또는 모드 | 동작과 확인 |
 |---|---|
@@ -260,7 +263,7 @@ Orchestrator는 MCP 도구 4개를 더 사용해 설치 상태를 읽거나 바�
 
 ARC는 웹, 앱, 터미널 작업에 필요한 UI 지침을 포함합니다. 압축 패키지의 크기는 약 2.1 MB입니다. 선택적 `agent-browser` 프로그램은 플랫폼에 따라 약 22~26 MB를 추가로 차지합니다. UI 자료를 검색하려면 Python 3이 필요하며, Python 없이도 ARC를 설치할 수 있습니다.
 
-bridge 디스패치로 브라우저를 확인하려면 macOS, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다. 계획이 있는 작업에서는 최종 Tester만 이 스킬로 화면을 확인하며, 작업별 Tester에게는 전달하지 않습니다.
+bridge 디스패치로 브라우저를 확인하려면 macOS 또는 Linux, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Windows에서는 보류됩니다(`isolation_unavailable`). Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다. 계획이 있는 작업에서는 최종 Tester만 이 스킬로 화면을 확인하며, 작업별 Tester에게는 전달하지 않습니다.
 
 ### 실행 중인 bridge와 함께 작업하기
 
@@ -423,6 +426,10 @@ Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성
 | 대상 홈 확인 | Gemini나 Grok 호스트에서 bridge prepare/run/resume은 대상 홈을 확인합니다. 거부되면 `host_sandbox_blocked`, 홈이 없으면 `activation_unverified`로 보류되고, 정리에 실패하면 `residualPaths`를 보고합니다. 확인 범위는 홈 디렉터리 자체입니다. 이는 게이트 동작이며, Grok 세션에서는 여전히 ARC 워크플로를 실행할 수 없습니다. | — |
 | 하위 가드 | `ARC_BRIDGE_CHILD`는 라우팅 명령을 막습니다. 셸에서 플랫폼 CLI를 실행하는 것은 `delegation_observed` 감지 범위 밖입니다. bridge 자식 세션은 ARC MCP가 꺼진 상태로 시작합니다. | — |
 
+Windows에서는 CLI 샌드박스를 아직 측정하지 않아, 샌드박스에 의존하는 bridge 위임은 `platform_sandbox_unmeasured`로 보류됩니다. Codex와 Grok은 모든 역할, Claude와 Gemini는 Implementer와 Tester가 해당합니다. 안내 문구는 `Delegating this role to <platform> on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.`입니다. 네이티브 역할과 Standalone은 영향이 없습니다.
+
+Linux에서는 기본 설정 `kernel.apparmor_restrict_unprivileged_userns=1`인 Ubuntu 24.04 CI runner에서 Claude 샌드박스 명령이 실행되지 않았습니다. ARC는 이 설정을 바꾸지 않습니다.
+
 bridge 대상 규칙과 해당 제어 파일은 [Claude](../claude/skill/references/coordination.md#bridge-target-rules) · [Codex](../codex/skill/references/coordination.md#bridge-target-rules) · [Gemini](../gemini/skill/references/coordination.md#bridge-target-rules) · [Grok](../grok/skill/references/coordination.md#bridge-target-rules)을 참고하세요.
 
 ### 실행 후 감지 한계
@@ -444,7 +451,7 @@ supervisor는 Git에 보이는 경로, HEAD, 브랜치, ref, bridge 대상 규�
 
 Orchestrator는 그 bridge 디스패치를 검증하는 데 필요한 접근만 요청합니다.
 
-Orchestrator는 모든 모드에서 bridge Tester를 `prepare-dispatch`하기 전에 `Access check` 목록을 작성합니다. brief의 각 명령과 동작 확인마다 외부 도메인, 브라우저 사용, 쓰는 경로, 호스트 전용 작업을 기록하며, 알 수 없으면 `unknown`으로 씁니다. 기본 부여는 loopback과 툴체인 preset만 포함하므로 이 점검의 증거가 아닙니다. 외부 도메인은 `full`이 아니라 `network: "domains"`와 정확한 이름으로 요청합니다. 브라우저는 `agent-browser`에는 `browser-cdp`, Playwright client에는 `browser-playwright-chromium`으로 요청하며, Tester는 브라우저를 직접 실행하지 않습니다. `--cdp`로 파일 다운로드 저장, 비밀 환경 변수, 프록시를 쓰지 않는 명령처럼 부여로 해결되지 않는 항목은 brief에 호스트 전용으로 적습니다.
+Orchestrator는 모든 모드에서 bridge Tester를 `prepare-dispatch`하기 전에 `Access check` 목록을 작성합니다. brief의 각 명령과 동작 확인마다 외부 도메인, 브라우저 사용, 쓰는 경로, 호스트 전용 작업을 기록하며, 알 수 없으면 `unknown`으로 씁니다. 기본 부여는 loopback과 툴체인 preset만 포함하므로 이 점검의 증거가 아닙니다. 외부 도메인은 `full`이 아니라 `network: "domains"`와 정확한 이름으로 요청합니다. 브라우저는 `agent-browser`에는 `browser-cdp`, Playwright client에는 `browser-playwright-chromium`으로 요청하며, Tester는 브라우저를 직접 실행하지 않습니다. `browser-cdp`는 macOS와 Linux에서, `browser-playwright-chromium`은 macOS에서만 요청할 수 있고, Windows에서는 둘 다 보류됩니다. `--cdp`로 파일 다운로드 저장, 비밀 환경 변수, 프록시를 쓰지 않는 명령처럼 부여로 해결되지 않는 항목은 brief에 호스트 전용으로 적습니다.
 
 #### 플랫폼 기본값
 
@@ -608,6 +615,8 @@ Orchestrator는 모든 모드에서 bridge Tester를 `prepare-dispatch`하기 �
 | `services` | — | `[]` | `browser-cdp`, `browser-playwright-chromium`, `browser-playwright-firefox`, `browser-playwright-webkit` |
 | `envPresets` | — | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `pnpm`, `poetry`, `polling`, `uv` | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `pnpm`, `poetry`, `polling`, `uv` |
 
+`browser-cdp`는 호스트 OS에 따라 다릅니다. macOS에서는 `sandbox-exec` 안에서 Chrome을 실행합니다. Linux에서는 bridge 디스패치로만 동작하며 `/opt/google/chrome`의 Google Chrome, Landlock ABI 3 이상, seccomp가 필요합니다. Windows에서는 보류됩니다.
+
 도메인은 점이 하나 이상 있는 소문자 ASCII 이름이어야 합니다. 전체 길이는 최대 253자, 각 라벨은 최대 63자이며, 최상위 라벨은 2–63자의 영문자 또는 유효한 `xn--` 이름입니다. 와일드카드, IP 리터럴, `localhost`와 그 하위 도메인, `.local`·`.internal`·`.home.arpa`로 끝나는 이름, 스킴, 포트, 경로, 끝의 점, 대문자, 공백은 거부됩니다.
 
 형식이 유효한 요청이라도 해당하는 모든 게이트가 `pass` 또는 `conditional`일 때만 허용됩니다. `held`, `unmeasured`, 필수 사전 확인 실패는 `permission_scope_unverified`입니다. 조건부 허용의 범위는 결과의 `toolAccess.conditions`에 기록됩니다. 현재 게이트는 `network.full`과 Playwright Firefox·WebKit 서비스를 보류합니다.
@@ -681,7 +690,7 @@ Claude·Grok·Gemini의 사용자 sandbox 설정으로 추가한 권한은 인�
 | `paths` | pass | pass | held | unmeasured | 등록 ID 0개 |
 | `network.domains` | conditional | conditional | held | unmeasured | 프록시를 무시하는 도구는 실패; Claude Read 도구와 디렉터리 읽기 제한, Codex 외부 읽기 제한 확인 |
 | `network.full` | held | held | held | unmeasured | 도메인을 좁힐 수 있는 Claude와 Codex에서 보류 |
-| `service.browser-cdp` | conditional | conditional | held | unmeasured | 홈과 `~/Library` 읽기 거부. `/etc` 같은 홈 밖 파일은 `file://`로 접근 가능. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있음 |
+| `service.browser-cdp` | conditional | conditional | held | unmeasured | 홈과 `~/Library` 읽기 거부. `/etc` 같은 홈 밖 파일은 `file://`로 접근 가능. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있음. Linux에서는 Landlock이 허용 목록의 경로만 열어 홈을 비롯한 나머지 경로를 거부. seccomp는 `NETLINK_ROUTE`와 `AF_UNIX` stream·seqpacket 소켓(`socketpair` 포함)을 뺀 모든 소켓과, 브라우저 안의 모든 `connect()`를 차단. 호스트 relay가 여는 loopback CDP 포트는 인증이 없으며 `Origin` 헤더가 있거나 `Host`가 다른 요청은 거부. 이 확인을 통과하지 못한 호스트는 `landlock_unavailable`, `seccomp_unavailable`, `isolation_unavailable` 중 하나로 보류. Windows에서는 보류(`isolation_unavailable`) |
 | `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | Chromium 번들과 전역 Playwright 패키지 디렉터리, Node 실행 파일을 제외한 홈과 `~/Library` 읽기는 거부됩니다. 샌드박스는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다. `/etc` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. native Tester의 `toolAccess`에는 `services`만 채우고 `start-host-service`를 사용합니다. 브라우저 프로세스만 격리됩니다. |
 | `service.browser-playwright-firefox` | held | held | held | unmeasured | Chromium만 측정했으므로 미측정 |
 | `service.browser-playwright-webkit` | held | held | held | unmeasured | Chromium만 측정했으므로 미측정 |
@@ -694,7 +703,7 @@ Claude·Grok·Gemini의 사용자 sandbox 설정으로 추가한 권한은 인�
 - **실행 후 변경 감지**는 worktree와 선택된 제어 파일을 비교합니다. 그 범위를 벗어난 저장소 밖 쓰기는 감지할 수 없습니다. `wide`는 Codex `workspace-write`가 실행 후 감지 범위 밖인 worktree 너머까지 닿을 수 있음을 기록합니다.
 - **증거 무결성** — 동시에 실행되는 쓰기 디스패치가 이 디스패치의 `evidence/`와 hostDir에 쓸 수 있습니다. 역할이 제공한 증거에는 무결성 보장이 없습니다.
 - **파일 감시** — Node의 재귀 `fs.watch`는 `EMFILE`로 실패했습니다. `polling` preset은 Node 직접 호출에는 영향을 주지 않습니다. 프로세스 조회는 M7과 C12를 참고하세요.
-- **Chrome CDP** — 로컬 페이지와 스크린샷을 확인했고, 홈과 `~/Library`의 파일 읽기는 거부되었습니다. `file:///etc/hosts`는 읽을 수 있었습니다. 샌드박스는 외부 네트워크 트래픽을 localhost로 제한합니다. 실제 Chrome에서는 기본 컨텍스트와 프록시 설정을 바꾼 컨텍스트 모두에서 외부 연결이 차단되었습니다. 같은 규칙의 `sandbox-exec` 아래에서 더미 소켓과 `getaddrinfo`로 Unix 소켓 연결과 DNS 거부를 측정했으며, Chrome 자체의 DNS 질의는 관찰하지 않았습니다. Docker 같은 호스트 소켓 접근은 금지됩니다. WebRTC 경로는 따로 측정해야 합니다. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있습니다. `--use-mock-keychain`은 keychain 접근 시 멈춤을 피합니다.
+- **Chrome CDP (macOS)** — 로컬 페이지와 스크린샷을 확인했고, 홈과 `~/Library`의 파일 읽기는 거부되었습니다. `file:///etc/hosts`는 읽을 수 있었습니다. 샌드박스는 외부 네트워크 트래픽을 localhost로 제한합니다. 실제 Chrome에서는 기본 컨텍스트와 프록시 설정을 바꾼 컨텍스트 모두에서 외부 연결이 차단되었습니다. 같은 규칙의 `sandbox-exec` 아래에서 더미 소켓과 `getaddrinfo`로 Unix 소켓 연결과 DNS 거부를 측정했으며, Chrome 자체의 DNS 질의는 관찰하지 않았습니다. Docker 같은 호스트 소켓 접근은 금지됩니다. WebRTC 경로는 따로 측정해야 합니다. 동시에 실행 중인 다른 loopback 디스패치가 인증 없는 CDP 포트에 연결할 수 있습니다. `--use-mock-keychain`은 keychain 접근 시 멈춤을 피합니다.
 - **Playwright Chromium** — macOS(Apple Silicon) 전용 서비스입니다. `/etc/hosts` 같은 홈 밖 파일은 `file://`로 읽을 수 있습니다. 브라우저는 호스트의 모든 loopback 포트에 연결할 수 있습니다. `wsEndpoint`에는 GUID 경로가 있고 인증은 없습니다. Playwright 서버 버전은 측정된 major.minor와 같아야 하며, 다르면 preflight에서 요청을 보류합니다. 클라이언트도 같은 major.minor를 사용해야 하며, 다르면 연결에 실패합니다. 샌드박스는 허용 경로의 홈 아래 상위 디렉터리에서 메타데이터 읽기만 허용합니다.
 - **읽기 역할 보고와 범위** — Bash가 없는 Claude 역할은 셸에 의존하는 확인을 미검증으로 보고합니다. Grok 읽기 역할은 역할 지침과 실행 후 변경 감지에 의존합니다.
 
@@ -717,9 +726,13 @@ preflight가 `permission_scope_unverified`를 반환하면 `toolAccess.unavailab
 |---|---|
 | `playwright_missing` | preflight가 전역 Playwright 설치본을 찾지 못했습니다. |
 | `playwright_version_mismatch` | 설치된 Playwright의 major.minor가 측정한 버전과 다릅니다. |
-| `sandbox_exec_missing` | `SANDBOX_EXEC`를 실행할 수 없습니다. |
+| `sandbox_exec_missing` | `SANDBOX_EXEC`를 실행할 수 없습니다. Windows에서는 Playwright Chromium이 이 값으로 보고됩니다. |
 | `user_home_unverified` | `userHome`이 절대 경로가 아닙니다. |
-| `browser_missing` | Chromium 실행 파일 또는 CDP의 `CHROME_EXECUTABLE`을 실행할 수 없습니다. |
+| `browser_missing` | Chromium 실행 파일 또는 CDP의 `CHROME_EXECUTABLE`을 실행할 수 없습니다. Linux에서는 `/opt/google/chrome` 아래에 실행할 수 있는 Google Chrome이 없습니다. |
+| `isolation_unavailable` | Windows의 CDP이거나, Linux 샌드박스 확인이 다른 이유로 실패했습니다. |
+| `landlock_unavailable` | Linux의 CDP에서 Landlock ABI 3 이상을 쓸 수 없습니다. |
+| `seccomp_unavailable` | Linux의 CDP에서 seccomp를 쓸 수 없습니다. |
+| `scratch_unverified` | Linux의 CDP에서 임시 디렉터리를 검증할 수 없습니다. |
 | `service_unmeasured` | Firefox나 WebKit처럼 요청한 서비스가 측정 범위 밖입니다. |
 
 #### Codex 호스트 승인

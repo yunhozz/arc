@@ -342,17 +342,17 @@ exit /b %ERRORLEVEL%
 - 문서 내용을 잡는 테스트는 없습니다. `tests/node/fixtures`에서 `docs/harness-operation*`, `README*` 문자열 pin을 grep한 결과가 0건이었습니다.
 - `README.md`는 installed layout에 들어가므로 T4의 `check:baselines`로 확인합니다.
 
-- [ ] **Step 1: 시스템 줄을 바꿉니다**
+- [x] **Step 1: 시스템 줄을 바꿉니다**
   - `README.md:18` → `| Systems | macOS 13+ or Linux with glibc 2.28+, on arm64 or x64; Windows 10 1809+ / 11 (x64) |`
   - `README-ko.md:18` → `| 시스템 | macOS 13+ 또는 glibc 2.28+ Linux, arm64 또는 x64; Windows 10 1809+ / 11 (x64) |`
-- [ ] **Step 2: 브라우저 요구 문장을 바꿉니다** (Linux `browser-cdp`는 bridge 경로만 해당, 완료 기준 6·J69)
+- [x] **Step 2: 브라우저 요구 문장을 바꿉니다** (Linux `browser-cdp`는 bridge 경로만 해당, 완료 기준 6·J69)
   - `docs/harness-operation.md:263`의 첫 문장을 다음으로 바꿉니다: `Browser checks through a bridge dispatch require macOS or Linux, Google Chrome, and a granted \`browser-cdp\` service; on Windows they are held (\`isolation_unavailable\`).`
   - `docs/harness-operation-ko.md:263`의 첫 문장을 다음으로 바꿉니다: `bridge 디스패치로 브라우저를 확인하려면 macOS 또는 Linux, Google Chrome, 그리고 부여된 \`browser-cdp\` 서비스가 필요합니다. Windows에서는 보류됩니다(\`isolation_unavailable\`).`
-- [ ] **Step 3: Windows MCP 자동 실행, 개발자 모드, D14 안내를 넣습니다** (`docs/harness-operation*.md:88` 표와 그 아래)
+- [x] **Step 3: Windows MCP 자동 실행, 개발자 모드, D14 안내를 넣습니다** (`docs/harness-operation*.md:88` 표와 그 아래)
   - MCP 자동 실행(영문): `On Windows, the ARC MCP server starts at sign-in from the current user's HKCU Run entry without a console window, restarts 2 seconds after an abnormal exit, and can be turned on or off from \`arc\` Status. No administrator rights are needed.` 한국어판은 같은 내용으로 씁니다.
   - 개발자 모드(§5.2): `A change that needs a file or directory symlink on Windows is held as \`symlink_privilege_required\` while Developer Mode is off; turn on Developer Mode or remove the link. Regular ARC installs contain no links.`
   - D14(§15): §15 안내 문구를 인용합니다. hold되는 구성은 §15 표와 같이 한 줄로 적습니다. Codex·Grok은 전 역할, Claude·Gemini는 Implementer와 Tester입니다.
-- [ ] **Step 4: `browser-cdp` 절에 Linux 조건을 넣습니다** (영문 `:447`, `:612`, `:688`, 한국어 `:447`, `:608`, `:684`)
+- [x] **Step 4: `browser-cdp` 절에 Linux 조건을 넣습니다** (영문 `:447`, `:612`, `:688`, 한국어 `:447`, `:608`, `:684`)
   - Access check 문단: `browser-cdp`는 macOS와 Linux에서 요청할 수 있고 Windows에서는 hold된다는 한 구절을 추가합니다.
   - `services` 행: 표 값은 그대로 둡니다. 표 아래 주석에 플랫폼 조건을 적습니다.
     - macOS
@@ -360,12 +360,12 @@ exit /b %ERRORLEVEL%
     - Windows: hold
   - `service.browser-cdp` 행: 기존 macOS 문구를 유지하고 `src/runtime/tool-access.mts:228`의 Linux 조건을 문서의 말투로 덧붙입니다. 사유 코드 `landlock_unavailable`, `seccomp_unavailable`, `isolation_unavailable`을 함께 적습니다.
   - Ubuntu 안내: Ubuntu 24.04의 기본 설정(`kernel.apparmor_restrict_unprivileged_userns=1`)에서는 Claude sandbox 명령이 실행되지 않았다는 사실과, ARC가 이 설정을 바꾸지 않는다는 점을 한 줄로 적습니다(spec D6).
-- [ ] **Step 5: 확인합니다** (로컬)
+- [x] **Step 5: 확인합니다** (로컬)
   - `git diff --check -- README.md README-ko.md docs/harness-operation.md docs/harness-operation-ko.md` → 출력 없음
   - `grep -c 'Windows 10 1809+ / 11 (x64)' README.md README-ko.md` → 파일마다 1
   - `grep -n 'macOS or Linux' docs/harness-operation.md` → 1줄 이상
   - `grep -n 'macOS 또는 Linux' docs/harness-operation-ko.md` → 1줄 이상
-- [ ] **Step 6: Commit** (Orchestrator, task 수락 후)
+- [x] **Step 6: Commit** (Orchestrator, task 수락 후)
 
 **완료 기준:** spec §10의 문서 항목이 두 언어 모두에 반영되어 있습니다(J71 포함). Step 5가 통과합니다.
 

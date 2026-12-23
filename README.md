@@ -9,13 +9,16 @@ ARC coordinates specialist assignments, handoffs, and verification in Claude Cod
 ```sh
 npm install --global @yunhozz/arc && arc   # run arc in an interactive terminal
 npx --yes @yunhozz/arc                     # one-off use
-./install.command                          # from a checkout
+./install.command                          # from a checkout (macOS, Linux)
+.\install.cmd                              # from a checkout (Windows)
 ```
+
+Windows PowerShell 5.1 does not support `&&`; run the two commands separately.
 
 | Requirements | Supported |
 |---|---|
 | Tools | Node.js 22+, npm, Git, and network access |
-| Systems | macOS 13+ or Linux with glibc 2.28+, on arm64 or x64 |
+| Systems | macOS 13+ or Linux with glibc 2.28+, on arm64 or x64; Windows 10 1809+ / 11 (x64) |
 
 ARC also installs a local MCP server. See [what ARC installs](docs/harness-operation.md#what-arc-installs).
 
@@ -68,6 +71,8 @@ The Orchestrator uses the conversation model. Configure sets each specialist’s
 | Codex | Yes | Standalone and Mixed host | All specialists |
 | Gemini | Yes | Standalone; Mixed host held | Read roles only |
 | Grok | Yes | No | All specialists |
+
+On Windows, some roles cannot be delegated over the bridge yet. See [bridge contracts](docs/harness-operation.md#bridge-contracts).
 
 ARC can be installed on Grok, and Grok can be used as a bridge target. ARC MCP is not supported in a Grok session, so a Grok session cannot run an ARC workflow. See [host environments](docs/harness-operation.md#host-environments) and [bridge tool access](docs/harness-operation.md#bridge-tool-access).
 

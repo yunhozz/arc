@@ -85,7 +85,8 @@ Install, routing publication, and routing locks reject symlinked platform homes 
 | Situation | Behavior |
 |---|---|
 | Install | ARC installs its local MCP server, a full copy of the ARC package, configuration, and access token under `~/.arc/mcp`. ARC MCP is on after the first install. Install or Apply keeps any earlier Off choice. |
-| MCP is on | ARC runs it as a user service (launchd on macOS, systemd on Linux) on `127.0.0.1`, accepts connections only there, and registers server `arc` with installed Claude Code, Codex, and Gemini CLI. |
+| MCP is on | ARC runs it as a user service (launchd on macOS, systemd on Linux, a sign-in startup entry on Windows) on `127.0.0.1`, accepts connections only there, and registers server `arc` with installed Claude Code, Codex, and Gemini CLI. |
+| Windows | The server starts at sign-in from the current user's `HKCU` Run entry without a console window and restarts 2 seconds after an abnormal exit. No administrator rights are needed. |
 | Grok | ARC can be installed on Grok, and Grok can be used as a bridge target. ARC MCP is not supported in a Grok session, so a Grok session cannot run an ARC workflow. |
 | An `arc` entry you created yourself | Left untouched and shown as `user entry preserved`. |
 | View or switch | Use `arc` → Status to view the MCP connection map or turn ARC MCP on or off. Change the MCP server value, then choose Apply and confirm to apply it; Back discards the change. |
@@ -99,7 +100,9 @@ Install, routing publication, and routing locks reject symlinked platform homes 
 
 Run `npm install --global @yunhozz/arc` then `arc`, or use `npx --yes @yunhozz/arc`. See [Install](../README.md#install) for requirements. Management and watch require interactive input and output, including watch with `--json`. `arc --help`, `arc --version`, and `arc watch --help` work without a terminal.
 
-From a checkout, run `./install.command`. If `node_modules` is missing, it installs dependencies with `npm ci --ignore-scripts`, which requires network access. It then checks generated files and rebuilds them if needed before starting ARC.
+From a checkout, run `./install.command`, or `.\install.cmd` on Windows. If `node_modules` is missing, it installs dependencies with `npm ci --ignore-scripts`, which requires network access. It then checks generated files and rebuilds them if needed before starting ARC.
+
+On Windows, a change that needs a file or directory symlink is held as `symlink_privilege_required` while Developer Mode is off; turn on Developer Mode or remove the link. A regular ARC install contains no links.
 
 | Operation or mode | Action and confirmation |
 |---|---|
@@ -260,7 +263,7 @@ Four more MCP tools let the Orchestrator read or change the installation.
 
 ARC includes UI guidance for web, app, and terminal work. The compressed package is about 2.1 MB. The optional `agent-browser` program adds about 22 to 26 MB, depending on the platform. Searching the UI materials requires Python 3. ARC can be installed without Python.
 
-Browser checks through a bridge dispatch require macOS, Google Chrome, and a granted `browser-cdp` service. In Standalone, follow the UI evidence check in the role instructions. For a dispatch prepared through Mixed routing, the runtime checks the evidence before the dispatch can complete. Maintainers refresh the bundled skills with `scripts/update-skills.sh`. In plan work, only the final Tester checks screens with these skills; task Testers do not receive them.
+Browser checks through a bridge dispatch require macOS or Linux, Google Chrome, and a granted `browser-cdp` service; on Windows they are held (`isolation_unavailable`). In Standalone, follow the UI evidence check in the role instructions. For a dispatch prepared through Mixed routing, the runtime checks the evidence before the dispatch can complete. Maintainers refresh the bundled skills with `scripts/update-skills.sh`. In plan work, only the final Tester checks screens with these skills; task Testers do not receive them.
 
 ### Working alongside a running bridge
 
@@ -423,6 +426,10 @@ Use the installed skill and its references for role ownership, approvals, limits
 | Target home probe | On Gemini or Grok hosts, bridge prepare/run/resume probe the target home. A denial holds as `host_sandbox_blocked`, a missing home as `activation_unverified`, and a failed cleanup reports `residualPaths`. The probe covers the home directory itself. This is gate behavior; a Grok session still cannot run an ARC workflow. | — |
 | Child guard | `ARC_BRIDGE_CHILD` blocks routing commands. Shell launches of a platform CLI fall outside `delegation_observed` detection. Bridge child sessions start with ARC MCP turned off. | — |
 
+On Windows, the CLI sandboxes have not been measured, so bridge delegation that relies on them is held as `platform_sandbox_unmeasured`: every Codex and Grok role, and Claude and Gemini Implementer and Tester. The message reads `Delegating this role to <platform> on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.` Native roles and Standalone are not affected.
+
+On Linux, Claude sandbox commands did not run on an Ubuntu 24.04 CI runner with the default `kernel.apparmor_restrict_unprivileged_userns=1`. ARC does not change this setting.
+
 For bridge target rules and the control files they cover, see [Claude](../claude/skill/references/coordination.md#bridge-target-rules) · [Codex](../codex/skill/references/coordination.md#bridge-target-rules) · [Gemini](../gemini/skill/references/coordination.md#bridge-target-rules) · [Grok](../grok/skill/references/coordination.md#bridge-target-rules).
 
 ### Post-run detection limits
@@ -444,7 +451,7 @@ A changed path outside the dispatch's own `allowedPaths` that lies within the `a
 
 The Orchestrator requests only the access needed to verify that bridge dispatch.
 
-Before every `prepare-dispatch` for a bridge Tester, in every mode, the Orchestrator writes an `Access check` list. For each command and behavior check in the brief, it records external domains, browser use, written paths and host-only operations, writing `unknown` when it cannot tell. The default grant covers only loopback and toolchain presets, so it is never evidence of this check. External domains are requested by exact name with `network: "domains"`, never `full`. A browser is requested as `browser-cdp` for `agent-browser` or `browser-playwright-chromium` for a Playwright client; the Tester never launches a browser itself. A check that needs an item the grant cannot provide, such as a file download over `--cdp`, a secret environment variable or a command that does not use the proxy, is listed in the brief as host-only.
+Before every `prepare-dispatch` for a bridge Tester, in every mode, the Orchestrator writes an `Access check` list. For each command and behavior check in the brief, it records external domains, browser use, written paths and host-only operations, writing `unknown` when it cannot tell. The default grant covers only loopback and toolchain presets, so it is never evidence of this check. External domains are requested by exact name with `network: "domains"`, never `full`. A browser is requested as `browser-cdp` for `agent-browser` or `browser-playwright-chromium` for a Playwright client; the Tester never launches a browser itself. `browser-cdp` can be requested on macOS and Linux and `browser-playwright-chromium` on macOS only; Windows holds both. A check that needs an item the grant cannot provide, such as a file download over `--cdp`, a secret environment variable or a command that does not use the proxy, is listed in the brief as host-only.
 
 #### Platform defaults
 
@@ -612,6 +619,8 @@ When you use the optional `prepare-dispatch` key `toolAccess`, pass all six keys
 | `services` | — | `[]` | `browser-cdp`, `browser-playwright-chromium`, `browser-playwright-firefox`, `browser-playwright-webkit` |
 | `envPresets` | — | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `pnpm`, `poetry`, `polling`, `uv` | `bundler`, `cargo`, `ci`, `daemon-off`, `deno`, `dotnet`, `go`, `gradle`, `maven`, `pnpm`, `poetry`, `polling`, `uv` |
 
+`browser-cdp` depends on the host OS. On macOS it runs Chrome under `sandbox-exec`. On Linux it works only through a bridge dispatch and needs Google Chrome under `/opt/google/chrome`, Landlock ABI 3 or later, and seccomp. Windows holds it.
+
 A domain must be a lowercase ASCII name with at least one dot. The total length is at most 253 characters and each label at most 63, and the top-level label is 2–63 letters or a valid `xn--` name. Wildcards, IP literals, `localhost` and its subdomains, names ending in `.local`, `.internal` or `.home.arpa`, schemes, ports, paths, trailing dots, uppercase letters and whitespace are refused.
 
 Even a validly shaped request is granted only when every applicable gate is `pass` or `conditional`. `held`, `unmeasured` or a failed required precheck is `permission_scope_unverified`. The scope of a conditional grant is recorded in the result's `toolAccess.conditions`. The gates currently hold `network.full` and the Playwright Firefox and WebKit services.
@@ -685,7 +694,7 @@ Values follow `TOOL_ACCESS_GATES`. `—` means no gate is defined for that platf
 | `paths` | pass | pass | held | unmeasured | 0 registered IDs |
 | `network.domains` | conditional | conditional | held | unmeasured | Tools that ignore the proxy fail; Claude Read tool and directory read limits and Codex external read limits confirmed |
 | `network.full` | held | held | held | unmeasured | Held on Claude and Codex, where domains can be narrowed |
-| `service.browser-cdp` | conditional | conditional | held | unmeasured | Reads of home and `~/Library` denied. Files outside home such as `/etc` are reachable through `file://`. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port |
+| `service.browser-cdp` | conditional | conditional | held | unmeasured | Reads of home and `~/Library` denied. Files outside home such as `/etc` are reachable through `file://`. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port. On Linux, Landlock allows only listed paths, so home and other unlisted paths are denied; seccomp blocks every socket except `NETLINK_ROUTE` and `AF_UNIX` stream or seqpacket sockets (including `socketpair`), and every `connect()` inside the browser. The host relay opens an unauthenticated loopback CDP port that rejects requests with an `Origin` header or a foreign `Host`. A host that fails these checks is held as `landlock_unavailable`, `seccomp_unavailable` or `isolation_unavailable`. Windows holds it (`isolation_unavailable`). |
 | `service.browser-playwright-chromium` | conditional | conditional | held | unmeasured | Home and `~/Library` reads are denied except for the Chromium bundle and global Playwright package directories and the Node executable file. The sandbox allows metadata-only reads of home ancestor directories of allowed paths. Files outside home such as `/etc` remain readable through `file://`. The browser can reach every host loopback port. The `wsEndpoint` has an unauthenticated GUID path. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. Native Tester requests `toolAccess` with only `services` populated and uses `start-host-service`. Isolation applies only to the browser process. |
 | `service.browser-playwright-firefox` | held | held | held | unmeasured | Unmeasured because only Chromium was measured |
 | `service.browser-playwright-webkit` | held | held | held | unmeasured | Unmeasured because only Chromium was measured |
@@ -698,7 +707,7 @@ Values follow `TOOL_ACCESS_GATES`. `—` means no gate is defined for that platf
 - **Post-run change detection** compares the worktree and the selected control files. Writes outside the repository beyond that scope cannot be detected. `wide` records that Codex `workspace-write` may reach beyond the worktree, outside post-run detection.
 - **Evidence integrity** — Concurrent write dispatches can write to this dispatch's `evidence/` and hostDir. Role-provided evidence has no integrity guarantee.
 - **File watching** — Node's recursive `fs.watch` failed with `EMFILE`. The `polling` preset leaves direct Node calls unaffected. For process inspection, see M7 and C12.
-- **Chrome CDP** — Checks confirmed local pages and screenshots, and denied file reads in home and `~/Library`. `file:///etc/hosts` was readable. The sandbox limits outbound network traffic to localhost. Checks in real Chrome confirmed external connections are blocked in both the default context and a context with changed proxy settings. A separate check measured Unix socket connections and DNS denial with a dummy socket and `getaddrinfo` under `sandbox-exec` with the same rules; Chrome's own DNS queries were not observed. Access to host sockets such as Docker is forbidden. WebRTC paths need separate measurement. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port. `--use-mock-keychain` avoids hangs on keychain access.
+- **Chrome CDP (macOS)** — Checks confirmed local pages and screenshots, and denied file reads in home and `~/Library`. `file:///etc/hosts` was readable. The sandbox limits outbound network traffic to localhost. Checks in real Chrome confirmed external connections are blocked in both the default context and a context with changed proxy settings. A separate check measured Unix socket connections and DNS denial with a dummy socket and `getaddrinfo` under `sandbox-exec` with the same rules; Chrome's own DNS queries were not observed. Access to host sockets such as Docker is forbidden. WebRTC paths need separate measurement. Another loopback dispatch running at the same time can connect to the unauthenticated CDP port. `--use-mock-keychain` avoids hangs on keychain access.
 - **Playwright Chromium** — The service is macOS (Apple Silicon) only. Files outside home, such as `/etc/hosts`, remain readable through `file://`. The browser can reach every host loopback port. The `wsEndpoint` has a GUID path and no authentication. The server Playwright version must match the measured major.minor, or preflight holds the request. The client must use the same major.minor, or the connection fails. The sandbox allows metadata-only reads of home ancestor directories of allowed paths.
 - **Read-role reporting and scope** — Claude roles without Bash report shell-dependent checks as unverified. Grok read roles rely on role instructions and post-run change detection.
 
@@ -721,9 +730,13 @@ Check `toolAccess.unavailable` for the `problem` when preflight returns `permiss
 |---|---|
 | `playwright_missing` | Preflight cannot locate a global Playwright installation. |
 | `playwright_version_mismatch` | The installed Playwright major.minor differs from the measured version. |
-| `sandbox_exec_missing` | `SANDBOX_EXEC` cannot run. |
+| `sandbox_exec_missing` | `SANDBOX_EXEC` cannot run. Windows reports this for Playwright Chromium. |
 | `user_home_unverified` | `userHome` is not an absolute path. |
-| `browser_missing` | The Chromium executable or, for CDP, `CHROME_EXECUTABLE` cannot run. |
+| `browser_missing` | The Chromium executable or, for CDP, `CHROME_EXECUTABLE` cannot run. On Linux, no Google Chrome under `/opt/google/chrome` can run. |
+| `isolation_unavailable` | CDP on Windows, or the Linux sandbox check fails for another reason. |
+| `landlock_unavailable` | CDP on Linux without Landlock ABI 3 or later. |
+| `seccomp_unavailable` | CDP on Linux without usable seccomp. |
+| `scratch_unverified` | CDP on Linux without a verifiable temporary directory. |
 | `service_unmeasured` | The requested service is outside the measured scope, such as Firefox or WebKit. |
 
 #### Codex host approvals
