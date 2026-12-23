@@ -36,6 +36,7 @@
     "scripts/build-native.mjs",
     "scripts/build-mcp.mjs",
     "scripts/check-installer-parity.mjs",
+    "scripts/native-input-digest.mjs",
     "scripts/pack-release.mjs",
     "scripts/postinstall.mjs",
     "scripts/update-manifest.mjs",

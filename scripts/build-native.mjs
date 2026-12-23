@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { supportedTuple } from '../lib/safe-fs/native.mjs';
+import { nativeInputDigest } from './native-input-digest.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 function argument(name, fallback) { const i = process.argv.indexOf(name); return i < 0 ? fallback : process.argv[i + 1]; }
 const tuple = argument('--tuple', supportedTuple());
@@ -14,8 +15,6 @@ const headerCache = path.join(root, 'build/node-headers');
 const build = spawnSync(process.execPath, [path.join(root, 'node_modules/node-gyp/bin/node-gyp.js'), 'rebuild', '--devdir', headerCache, '--directory', path.join(root, 'native')], { stdio: 'inherit', env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '13.0' } });
 if (build.status !== 0) process.exit(build.status ?? 1);
 const binary = fs.readFileSync(path.join(root, 'native/build/Release/arc_safe_fs.node'));
-const digest = crypto.createHash('sha256');
-for (const name of ['native/binding.c', 'native/binding_win.c', 'native/launcher_win.c', 'native/sandbox_linux.c', 'native/binding.gyp', 'scripts/build-native.mjs', 'package-lock.json']) digest.update(name).update('\0').update(fs.readFileSync(path.join(root, name))).update('\0');
 const command = (cmd, args) => { const r = spawnSync(cmd, args, { cwd: root, encoding: 'utf8' }); if (r.status !== 0) throw new Error(`Cannot identify build input: ${cmd}`); return r.stdout.trim(); };
 const headerDigest = crypto.createHash('sha256');
 function hashTree(directory, relative = '') {
@@ -43,7 +42,7 @@ if (windows) {
   sysroot = process.platform === 'darwin' ? command('xcrun', ['--show-sdk-path']) : command('cc', ['-print-sysroot']) || '/';
   deploymentTarget = process.platform === 'darwin' ? '13.0' : 'glibc-2.28';
 }
-const record = { sha256: crypto.createHash('sha256').update(binary).digest('hex'), sourceCommit: command('git', ['rev-parse', 'HEAD']), nativeInputDigest: digest.digest('hex'), napi: 8, nodeHeaders: process.versions.node, nodeHeadersDigest: headerDigest.digest('hex'), sourceDirty: Boolean(command('git', ['status', '--porcelain', '--untracked-files=no'])), buildImage: process.env.ARC_BUILD_IMAGE ?? null, libc, compiler, sysroot, deploymentTarget, tuple };
+const record = { sha256: crypto.createHash('sha256').update(binary).digest('hex'), sourceCommit: command('git', ['rev-parse', 'HEAD']), nativeInputDigest: nativeInputDigest(root), napi: 8, nodeHeaders: process.versions.node, nodeHeadersDigest: headerDigest.digest('hex'), sourceDirty: Boolean(command('git', ['status', '--porcelain', '--untracked-files=no'])), buildImage: process.env.ARC_BUILD_IMAGE ?? null, libc, compiler, sysroot, deploymentTarget, tuple };
 fs.mkdirSync(output, { recursive: true }); fs.writeFileSync(path.join(output, 'arc_safe_fs.node'), binary);
 const executable = windows ? { id: 'arc-launcher', file: 'arc-launcher.exe' }
   : process.platform === 'linux' ? { id: 'arc-sandbox', file: 'arc-sandbox' } : null;
