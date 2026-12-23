@@ -181,17 +181,21 @@ export async function probeHomeWritable(home:string, {unlink = fs.unlink}:{unlin
 
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const lockFile=(codexHome:string)=>path.join(codexHome,'arc-role-platform-routing.lock');
-/** Runs fn under the shared routing lock. Only EEXIST is retried; the lock file is never removed except by its owner. */
-export async function withRoutingLock<T>(codexHome:string,fn:()=>Promise<T>|T,{retryMs=DEFAULT_POLICY.lockRetryMs}:{retryMs?:number}={}){
+// Windows refuses to create the lock while the previous one is still being deleted (J94).
+const LOCK_REMOVAL_ERRORS=['EPERM','EACCES','EBUSY'];
+/** Runs fn under the shared routing lock. EEXIST, and on win32 a denial that may come from a lock being removed, is retried; the lock file is never removed except by its owner. */
+export async function withRoutingLock<T>(codexHome:string,fn:()=>Promise<T>|T,{retryMs=DEFAULT_POLICY.lockRetryMs,platform=process.platform,acquire=acquireRoleRoutingLock}:{retryMs?:number;platform?:string;acquire?:typeof acquireRoleRoutingLock}={}){
  const deadline=Date.now()+retryMs;let release!:()=>Promise<boolean>;
  for(;;){
-  try{release=await acquireRoleRoutingLock(codexHome);break;}
+  try{release=await acquire(codexHome);break;}
   catch(error){
    if((error as RoutingError|null)?.code==='EEXIST'){
     if(Date.now()>=deadline){const busy=new Error('Routing lock is busy; inspect the residual path',{cause:error}) as RoutingError;busy.code='ARC_ROUTING_LOCK_BUSY';busy.residualPaths=[lockFile(codexHome)];throw busy;}
     await sleep(50);continue;
    }
-   if(HOST_ERRORS.includes((error as RoutingError|null)?.code!)){const denied=new Error('The host denied access to the routing lock',{cause:error}) as RoutingError;denied.code='ARC_HOST_SANDBOX';throw denied;}
+   const removing=platform==='win32'&&LOCK_REMOVAL_ERRORS.includes((error as RoutingError|null)?.code!);
+   if(removing&&Date.now()<deadline){await sleep(50);continue;}
+   if(removing||HOST_ERRORS.includes((error as RoutingError|null)?.code!)){const denied=new Error('The host denied access to the routing lock',{cause:error}) as RoutingError;denied.code='ARC_HOST_SANDBOX';throw denied;}
    throw error;
   }
  }

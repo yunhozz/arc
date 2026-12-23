@@ -26,6 +26,8 @@ type DirectoryNative = {
 };
 type SyncNative = DirectoryNative & { sync(fd: number): number };
 type DirectoryOptions = { native?: Pick<DirectoryNative, 'openRoot'>; platform?: string };
+type ReplaceNative = Pick<DirectoryNative, 'openRoot'> & { rename(fromFd: number, name: string, toFd: number, newName: string): unknown };
+type ReplaceOptions = { native?: ReplaceNative; platform?: string };
 type C3Native = {
   currentUserSid(): string;
   ownerIsCurrentUser(fd: number): boolean;
@@ -127,6 +129,35 @@ export function openDirectoryNoFollowSync(directory: string, options?: Directory
   splitHostPath(directory, platform);
   const native = options?.native ?? loadRuntimeNative() as DirectoryNative;
   return native.openRoot(directory);
+}
+
+// Node's rename fails with EPERM while another process reads the target and can show it as missing;
+// the native rename replaces it with POSIX semantics (J94). Both names must be in one directory.
+function replaceInDirectory(temporary: string, target: string, platform: string, native?: ReplaceNative): void {
+  const from = splitHostPath(temporary, platform);
+  const to = splitHostPath(target, platform);
+  const name = from.parts.pop();
+  const newName = to.parts.pop();
+  const directory = joinHostPath(from.root, from.parts, platform);
+  if (!name || !newName || directory !== joinHostPath(to.root, to.parts, platform)) {
+    throw Object.assign(new Error('A replacement must stay in one directory'), { code: 'EXDEV' });
+  }
+  const binding = native ?? loadRuntimeNative() as ReplaceNative;
+  const fd = openDirectoryNoFollowSync(directory, { native: binding, platform });
+  try { binding.rename(fd, name, fd, newName); } finally { fs.closeSync(fd); }
+}
+
+/** Replace a state file that other processes may be reading with a finished temporary file beside it. */
+export function replaceFileSync(temporary: string, target: string, options?: ReplaceOptions): void {
+  const platform = options?.platform ?? process.platform;
+  if (platform !== 'win32') return fs.renameSync(temporary, target);
+  replaceInDirectory(temporary, target, platform, options?.native);
+}
+
+export async function replaceFile(temporary: string, target: string, options?: ReplaceOptions): Promise<void> {
+  const platform = options?.platform ?? process.platform;
+  if (platform !== 'win32') return fs.promises.rename(temporary, target);
+  replaceInDirectory(temporary, target, platform, options?.native);
 }
 
 /** Flush a directory entry change; Windows cannot fsync a read-only fd, so use the native handle flush. */

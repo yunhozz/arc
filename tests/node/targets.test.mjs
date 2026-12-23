@@ -4,6 +4,7 @@ const windows=process.platform==='win32';
 const absoluteFixture=(...parts)=>path.join(windows?'C:\\':'/',...parts);
 const tempRoot=prefix=>fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),prefix));
 const api=await import('../../lib/installer/targets.mjs').catch(()=>({}));
+import * as targetErrors from '../../lib/installer/target-errors.mjs';
 test('Codex resolves default, tilde and relative CODEX_HOME',()=>{assert.equal(typeof api.resolveTarget,'function');assert.equal(api.resolveTarget('codex',{userHome:absoluteFixture('users','test'),env:{}}).home,absoluteFixture('users','test','.codex'));assert.equal(api.resolveTarget('codex',{userHome:absoluteFixture('users','test'),env:{CODEX_HOME:'~/custom'}}).home,absoluteFixture('users','test','custom'));assert.equal(api.resolveTarget('codex',{userHome:absoluteFixture('users','test'),env:{CODEX_HOME:'relative'},cwd:absoluteFixture('work')}).home,absoluteFixture('work','relative'));assert.throws(()=>api.resolveTarget('codex',{userHome:absoluteFixture('users','test'),env:{CODEX_HOME:' '}}),{code:'ARC_TARGET_CONFIGURATION'});});
 test('Claude accepts only its default equivalent absolute config root',()=>{for(const value of [undefined,absoluteFixture('users','test','.claude'),'~/.claude'])assert.equal(api.resolveTarget('claude',{userHome:absoluteFixture('users','test'),env:value===undefined?{}:{CLAUDE_CONFIG_DIR:value}}).home,absoluteFixture('users','test','.claude'));for(const value of ['', 'relative',absoluteFixture('elsewhere')])assert.throws(()=>api.resolveTarget('claude',{userHome:absoluteFixture('users','test'),env:{CLAUDE_CONFIG_DIR:value}}),{code:'ARC_TARGET_CONFIGURATION'});});
 for(const platform of ['codex','claude'])test(`${platform} does not read the other environment setting`,()=>{const forbidden=platform==='codex'?'CLAUDE_CONFIG_DIR':'CODEX_HOME';const env=new Proxy({userHome:absoluteFixture('users','test'),env:{}},{get(target,key){if(key===forbidden||key==='HOME')throw Error('Other platform inspected');return target[key];},has(target,key){if(key===forbidden||key==='HOME')throw Error('Other platform inspected');return key in target;}});assert.equal(api.resolveTarget(platform,{userHome:absoluteFixture('users','test'),env,cwd:absoluteFixture('work')}).platform,platform);});
@@ -169,4 +170,42 @@ test('ancestor replacement and symlink swaps remain rejected',t=>{
  for(const symlink of [false,true]){fs.mkdirSync(base+'/ancestor');fs.mkdirSync(base+'/ancestor/target');fs.mkdirSync(base+'/outside');let swapped=false;
  function wrap(handle){return new Proxy(handle,{get(target,key){if(key==='openDir')return name=>{if(name==='ancestor'&&!swapped){swapped=true;fs.renameSync(base+'/ancestor',base+'/saved');if(symlink)fs.symlinkSync(windows?path.join(base,'outside'):'outside',base+'/ancestor',windows?'junction':'dir');else{fs.mkdirSync(base+'/ancestor');fs.mkdirSync(base+'/ancestor/target');}}return wrap(target.openDir(name));};const member=target[key];return typeof member==='function'?member.bind(target):member;}});}
  assert.throws(()=>api.inspectPath({...nativeSafeFs,openRoot:p=>wrap(nativeSafeFs.openRoot(p))},base+'/ancestor/target',{kind:'directory'}),{code:'ARC_TARGET_CONFIGURATION'});fs.rmSync(base+'/ancestor',{recursive:true,force:true});fs.rmSync(base+'/saved',{recursive:true});fs.rmSync(base+'/outside',{recursive:true});}
+});
+
+// A fake folder chain whose one file cannot be opened, as a file held without sharing.
+function lockedSafeFs(lockedName,code){
+ const fileStat={...statFixture,mode:0o100600n,ino:3n};
+ const tree={'C:\\':['a'],a:['free','sub'],sub:['locked']};
+ const directory=name=>({
+  lstat:child=>['free','locked'].includes(child)?fileStat:statFixture,
+  openDir:child=>directory(child),stat:()=>statFixture,readDir:()=>tree[name],close(){},
+  openFile(child){
+   if(child===lockedName)throw Object.assign(Error(`injected ${code}`),{code});
+   return{stat:()=>fileStat,readAll:()=>Buffer.from('x'),close(){}};
+  },
+ });
+ return{expandHostPath:p=>p,openRoot:()=>directory('C:\\')};
+}
+for(const[label,filename,options]of[['a file target','C:\\a\\sub\\locked',{kind:'file',read:true}],['a file inside an inspected tree','C:\\a',{kind:'directory',tree:true}]])test(`win32 EBUSY on ${label} reports file_in_use with the locked file`,()=>{
+ let error;try{api.inspectPath(lockedSafeFs('locked','EBUSY'),filename,{...options,platform:'win32'});}catch(caught){error=caught;}
+ assert.ok(error instanceof api.TargetConfigurationError,String(error));
+ assert.equal(error.code,'ARC_INSTALL_FILE_IN_USE',error.message);
+ assert.equal(error.reason,'file_in_use');
+ assert.equal(error.path,'C:\\a\\sub\\locked');
+ assert.equal(error.message,'File in use: C:\\a\\sub\\locked. Close the program using it and run again.');
+ assert.equal(error.cause.code,'EBUSY');
+});
+test('other inspection failures and POSIX EBUSY stay configuration errors',()=>{
+ for(const[platform,code,filename]of[['win32','EACCES','C:\\a'],['linux','EBUSY','/a']]){
+  assert.throws(()=>api.inspectPath(lockedSafeFs('locked',code),filename,{kind:'directory',tree:true,platform}),error=>{
+   assert.equal(error.code,'ARC_TARGET_CONFIGURATION');assert.equal(error.reason,undefined);
+   assert.equal(error.message,`Cannot inspect destination ${filename}: injected ${code}`);return true;
+  });
+ }
+});
+test('the file_in_use error carries the shared notice',()=>{
+ const cause=Object.assign(Error('busy'),{code:'EBUSY'}),error=new targetErrors.TargetFileInUseError('C:\\a\\x',cause);
+ assert.ok(error instanceof api.TargetConfigurationError);
+ assert.equal(error.message,targetErrors.fileInUseMessage('C:\\a\\x'));
+ assert.equal(error.cause,cause);
 });

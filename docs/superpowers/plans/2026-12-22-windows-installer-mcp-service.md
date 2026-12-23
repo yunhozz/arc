@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node.js 22 ESM, `node --test`, TypeScript(`src/mcp/*.mts`→`lib/mcp/*.mjs`), C(N-API, Win32), GitHub Actions `windows-2025`
 
-**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v16. 범위는 §17.1 P3 행, 산출물 규칙은 §17.3입니다.
+**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v18. 범위는 §17.1 P3 행, 산출물 규칙은 §17.3입니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/windows-install-support`, 시작 HEAD `f41734c474290afb0d2b3de7c3d44164da7c1896`(P4 완료, 작업 트리 clean).
 
@@ -44,7 +44,7 @@
 - 서버 주소, `waitForHealth`, `write`→`restart`/`start` 순서는 바꾸지 않습니다.
 - win32 env 추가 키는 `SystemRoot`, `SystemDrive`, `windir`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATHEXT`, `ComSpec`, `TEMP`, `TMP`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramData`입니다.
 - 오류 코드는 spec §11 그대로 씁니다. 공유 위반은 재시도하지 않고 롤백합니다(J20).
-- `src/runtime`은 바꾸지 않습니다. runtime 모듈 수와 runtimeHash pin도 그대로입니다.
+- `src/runtime`은 T6의 Step 2b(J94)에서만 바꿉니다. runtime 모듈 수는 그대로이고, runtimeHash pin은 T6에서 한 번 갱신합니다.
 - 패키지 파일을 바꾸는 task는 `lib/mcp/*` 생성물, `MANIFEST.sha256`, 필요하면 `tests/node/fixtures/installed-layout-golden.json`을 task 안에서 다시 만듭니다(J72). 새 파일을 추가하면 `tests/node/fixtures/platforms/package-root.mjs`, `pinned-outputs.json`, `runtime-versions.test.mjs`의 영향도 확인합니다.
 - `prebuilds/`는 바꾸지 않습니다. 재빌드는 P5입니다.
 - 기존 테스트가 POSIX 형식 경로(`home + '/skills'`, `new URL().pathname`)를 써서 Windows에서 실패하면 테스트를 `path.join`·`fileURLToPath`로 고칩니다. 단정을 약하게 만들지 않습니다. POSIX에서만 의미가 있는 경우만 사유를 적어 skip하고, 같은 의도의 win32 케이스를 둡니다.
@@ -284,32 +284,41 @@ win32 메서드:
 
 ---
 
-### Task 6 (T6): Windows E2E와 간헐 실패 진단 (§12.1, 완료 기준 2·3·4)
+### Task 6 (T6): Windows E2E와 간헐 실패 수정 (C2, §5.4, §12.1, 완료 기준 2·3·4)
 
 **Files:**
 - Create: `tests/node/windows-e2e.test.mjs`(win32에서만 실행)
 - Modify: `.github/workflows/native-prebuilds.yml`
 - Modify: `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/role-observe.test.mjs`, `tests/node/role-fixtures.mjs`(진단 정보만)
-- 생성물: 없음. `tests/`와 `.github/`는 MANIFEST 대상이 아닙니다.
+- Modify(간헐 실패, v8): `src/runtime/host-native.mts`, `src/runtime/role-dispatch-store.mts`, `src/runtime/role-routing.mts`, `src/runtime/role-supervisor.mts`, `src/runtime/handoff-record.mts`, `src/runtime/store.mts`(v9)
+- Modify(사용 중 파일, v8): `lib/installer/target-errors.mjs`, `lib/installer/targets.mjs`, `lib/installer/transaction.mjs`, `lib/management/reapply.mjs`
+- Test(v8): `tests/node/role-dispatch-store.test.mjs`, `tests/node/runtime-handoff-record.test.mjs`, `tests/node/targets.test.mjs`, `tests/node/transaction.test.mjs`, `tests/node/upgrade-reapply.test.mjs`
+- 생성물(in-task): `MANIFEST.sha256`, `tests/node/runtime-versions.test.mjs`의 `baselineHash`(v9), 조건부 `tests/node/fixtures/runtime-exports.json`, `tests/node/fixtures/installed-layout-golden.json`, `tests/node/fixtures/pinned-outputs.json`
 
 **Parallel:**
 - Batch: B6
 - After: T5
-- Paths: `tests/node/windows-e2e.test.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/role-observe.test.mjs`, `tests/node/role-fixtures.mjs`
-- Shared: none
+- Paths: `tests/node/windows-e2e.test.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/role-observe.test.mjs`, `tests/node/role-fixtures.mjs`, 위 v8의 수정·테스트·생성물 파일
+- Shared: `MANIFEST.sha256` (in-task)
 - Serial reason: 설치 패키지가 T1–T5 동작 전체를 필요로 합니다.
 
-- [ ] **Step 1: E2E 작성**: `npm pack` 결과를 임시 prefix에 설치하고, 설치된 패키지의 모듈을 별도 node 프로세스에서 실행합니다. 임시 `USERPROFILE`을 씁니다.
+- [x] **Step 1: E2E 작성**: `npm pack` 결과를 임시 prefix에 설치하고, 설치된 패키지의 모듈을 별도 node 프로세스에서 실행합니다. 임시 `USERPROFILE`을 씁니다.
   - install → reapply → preset 전환 → uninstall. 단계마다 파일을 확인하고, `.arc-stage-*`가 없고 마지막에 ARC 관리 파일이 0개여야 합니다.
   - 스킬 폴더 안 파일이 열려 있을 때 `file_in_use`와 원본 보존.
   - MCP: 설치 프로세스가 끝난 뒤에도 health가 true, Run 값이 `renderRunCommand` 결과와 같음, Job 안에 node 2개, 서버를 종료하면 다시 살아남, 끄고 켜기, 제거 뒤 런처 사본과 Run 값이 없음. 실제 Run 값은 시작 전에 없었는지 확인하고 `finally`에서 지웁니다.
   - 설치된 전역 패키지에서 `inspectNpmContext`가 `global`을 반환.
   - 실제 `@anthropic-ai/claude-code`를 임시 prefix에 설치해 MCP 등록, 조회, 제거. 인증이 필요해 실패하면 이 케이스만 skip하고 §12.3 #7로 옮깁니다.
-- [ ] **Step 2: 간헐 실패 진단**: 과거에 실패한 여섯 지점(`role-bridge-resume` "resume is denied…", `role-bridge-run` "killed supervisor leads…"·"Claude init with extra tool…", `role-observe` "T3 accepts an in-scope commit…", `role-bridge-run` "T7-end-to-end: cancelling a running Claude scouter…"·"second run-dispatch for the same dispatch…")의 단정 메시지에 lease 상태와 사유, 자식 종료 코드, 바뀐 경로를 넣습니다. CI 51264640442의 실패는 `processAlive(lease.supervisor)`가 false일 때만 나오는 결과이므로, supervisor의 기록된 pid·시작 시각, 실패 시점의 프로세스 표 행, 표 조회 오류도 넣어 실제 종료와 조회 실패를 구분합니다. CI 51284904333의 `unknown`은 heartbeat가 끊긴 뒤에만 나오므로 supervisor가 시작 직후 종료했을 수 있습니다. supervisor의 종료 코드, stderr, 마지막 heartbeat 시각도 남깁니다. 테스트 준비용 `git` 명령이 출력 없이 실패한 두 지점(`role-observe` "extra entry records a parent replacement after reading", CI 51290952733의 `role-fixtures.mjs` `createRoutingFixture`)에는 명령, 종료 코드(16진수 포함), signal, spawn 오류, stderr를 넣습니다. 자식 프로세스가 출력 없이 바로 끝난다는 공통점이 있어 Windows 러너의 자원 부족으로 프로세스 초기화가 실패했을 가능성을 의심하며, 실패 시점의 여유 메모리와 프로세스 수도 남겨 확인합니다. 단정 조건과 재시도는 바꾸지 않습니다.
-- [ ] **Step 3: 실행 확인**: Windows CI에서 E2E와 windows job 전체 PASS. macOS에서는 E2E가 skip이고 세 role 테스트 파일이 PASS여야 합니다.
-- [ ] **Step 4: Orchestrator 수락 후 커밋**
+- [x] **Step 2: 간헐 실패 진단**: 과거에 실패한 여섯 지점(`role-bridge-resume` "resume is denied…", `role-bridge-run` "killed supervisor leads…"·"Claude init with extra tool…", `role-observe` "T3 accepts an in-scope commit…", `role-bridge-run` "T7-end-to-end: cancelling a running Claude scouter…"·"second run-dispatch for the same dispatch…")의 단정 메시지에 lease 상태와 사유, 자식 종료 코드, 바뀐 경로를 넣습니다. CI 51264640442의 실패는 `processAlive(lease.supervisor)`가 false일 때만 나오는 결과이므로, supervisor의 기록된 pid·시작 시각, 실패 시점의 프로세스 표 행, 표 조회 오류도 넣어 실제 종료와 조회 실패를 구분합니다. CI 51284904333의 `unknown`은 heartbeat가 끊긴 뒤에만 나오므로 supervisor가 시작 직후 종료했을 수 있습니다. supervisor의 종료 코드, stderr, 마지막 heartbeat 시각도 남깁니다. 테스트 준비용 `git` 명령이 출력 없이 실패한 두 지점(`role-observe` "extra entry records a parent replacement after reading", CI 51290952733의 `role-fixtures.mjs` `createRoutingFixture`)에는 명령, 종료 코드(16진수 포함), signal, spawn 오류, stderr를 넣습니다. 자식 프로세스가 출력 없이 바로 끝난다는 공통점이 있어 Windows 러너의 자원 부족으로 프로세스 초기화가 실패했을 가능성을 의심하며, 실패 시점의 여유 메모리와 프로세스 수도 남겨 확인합니다. 단정 조건과 재시도는 바꾸지 않습니다.
+- [x] **Step 2b: 상태 파일 교체 경쟁 수정(v8, C2, J94)**: CI 51312105927에서 supervisor가 lease를 `running`으로 바꾸지 못해 정상 작업을 중단했고(`terminatedBy: internal`), CI 51315420675에서 읽는 도중의 교체가 `EPERM`으로 실패하는 것을 재현했습니다.
+  - `host-native.mts`에 `replaceFile`(비동기)과 `replaceFileSync`를 둡니다. win32는 대상 폴더를 열어 네이티브 `rename`을 쓰고, POSIX는 기존 `fsp.rename`과 `fs.renameSync`를 그대로 부릅니다. 네이티브 소스는 바꾸지 않습니다.
+  - `role-dispatch-store`의 교체 4곳, `role-supervisor`의 2곳, `handoff-record`의 1곳, `store`의 `saveDurableState` 1곳(v9)에 씁니다.
+  - `withRoutingLock`은 win32의 `EPERM`·`EACCES`·`EBUSY`를 `EEXIST`처럼 제한 시간까지 다시 시도합니다. 제한 시간 뒤 결과는 `ARC_HOST_SANDBOX` 그대로입니다.
+  - 테스트: 다른 프로세스가 계속 읽는 동안 lease와 heartbeat를 반복해 쓰고 읽어, 쓰기 실패와 `null` 읽기가 0건인지 확인합니다(win32 실제 실행, POSIX에서도 실행). 잠금은 platform과 오류 주입으로 두 결과를 확인합니다.
+- [x] **Step 2c: 계획 단계의 사용 중 파일(v8, §5.4)**: `inspectPath`가 win32에서 `EBUSY`를 만나면 `ARC_INSTALL_FILE_IN_USE`, `reason: file_in_use`, 실제 파일 경로와 안내를 담은 `TargetConfigurationError` 계열 오류를 냅니다. 기존의 `instanceof` 분기와 롤백 상태는 그대로여야 합니다. `reapplyConfiguration`은 이 이유로 `incomplete`인 플랫폼이 있으면 `skipped`가 아니라 그 오류로 끝납니다.
+- [x] **Step 3: 실행 확인**: Windows CI에서 E2E와 windows job 전체 PASS. macOS에서는 E2E가 skip이고 나머지 관련 테스트가 PASS여야 합니다.
+- [x] **Step 4: Orchestrator 수락 후 커밋**
 
-**필수 확인**: Tester. 관련 테스트는 `windows-e2e`, `role-bridge-run`, `role-bridge-resume`, `role-observe`입니다.
+**필수 확인**: Tester. 관련 테스트는 `windows-e2e`, `role-bridge-run`, `role-bridge-resume`, `role-observe`, `role-dispatch-store`, `runtime-handoff-record`, `targets`, `transaction`, `upgrade-reapply`, `manifest`, `runtime-versions`입니다.
 
 ---
 
@@ -337,6 +346,8 @@ win32 메서드:
 | (v5) T5에 `mcp-lifecycle.test.mjs`·`version-check.test.mjs`, T6에 `role-fixtures.mjs`와 진단 지점 두 곳 추가 | 권한 축소 케이스의 win32 skip이 `mcp-lifecycle`에 있고 새 버전 확인은 `version-check`가 검사함. 새 간헐 실패가 테스트 준비 단계에서 나옴. 범위와 동작 계약은 그대로 |
 | (v6) T5에 `fixtures/fake-npm.mjs`와 npx 명령 전달 방식 추가 | 가짜 npm 준비 파일이 POSIX 배치만 만들어 Windows 업데이트 확인 테스트가 실제 npm을 찾음. npm 버전에 따라 `npm exec`가 공백이 있는 Node 경로(`C:\Program Files\nodejs`)를 감싸지 않을 수 있음. 범위는 그대로 |
 | (v7) npx 명령을 `--call`과 절대 경로로 전달 | v6의 이름만 넘기는 방식은 현재 폴더나 프로젝트 `.bin`의 다른 `node`를 실행할 수 있음. npm 10.9.4와 11.21.3 소스에서 `--call`은 그대로 실행되고 npm 10은 위치 인자의 경로를 감싸지 않음을 확인함 |
+| (v8) T6에 상태 파일 교체 경쟁과 계획 단계의 사용 중 파일 수정 추가 | 간헐 실패의 원인이 테스트가 아니라 제품의 Windows 결함으로 확인됨. 실제 PC에서도 정상 위임이 실패할 수 있음. E2E에서 완전히 잠긴 파일이 §5.4와 다르게 보고됨. 범위는 그대로 |
+| (v9) T6에 `store.mts`와 `runtime-versions.test.mjs` 추가 | workflow 상태 저장도 같은 방식의 교체라 같은 결함이 있음. `src/runtime`이 바뀌어 runtimeHash 고정값을 갱신해야 함 |
 
 ## 작성자 판단
 

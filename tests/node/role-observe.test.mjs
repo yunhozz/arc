@@ -23,6 +23,7 @@ import {
   readClaudeTranscriptEffort, readCodexTurnContext, evaluateCodexContext, classifyFailure, snapshotWorktree, detectViolations,
   snapshotControlFiles, allowedPathsCoverControl
 } from '../../lib/runtime/role-observe.mjs';
+import {describeFailure, withDiagnostics} from './role-fixtures.mjs';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/role-bridge/', import.meta.url));
 const fixtureLines = async name => (await fs.readFile(path.join(FIXTURES, name), 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
@@ -34,7 +35,7 @@ const tempDir = async t => {
 const git = (cwd, ...args) => {
   const env = {...process.env, HOME: path.dirname(cwd), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'};
   const r = spawnSync('git', ['--no-optional-locks', ...args], {cwd, env, encoding: 'utf8'});
-  if (r.status !== 0) throw Error(r.stderr || `git ${args.join(' ')} exited ${r.status} in ${cwd}: ${r.error?.message ?? ''} ${r.stdout}`);
+  if (r.status !== 0) throw Error(`${r.stderr || `git ${args.join(' ')} exited ${r.status} in ${cwd}`}\n${describeFailure({command: {file: 'git', args, cwd, result: r}})}`);
   return r.stdout;
 };
 const makeRepo = async t => {
@@ -780,18 +781,20 @@ test('T3 Git log NUL framing and merge-base exit statuses', async t => {
   assert.equal(ancestry('no-such-object', after), 128);
 });
 
-test('T3 accepts an in-scope commit on a branch with a same-named tag', async t => {
+test('T3 accepts an in-scope commit on a branch with a same-named tag', withDiagnostics(async (t, subject) => {
   const dir = await makeRepo(t);
+  subject.repo = dir;
   const branch = (await snapshotWorktree(dir)).branch;
   git(dir, 'tag', branch);
   const result = await detectHeadAdvance(dir, async () => {
     await fs.writeFile(path.join(dir, 'src/a.txt'), 'changed');
     git(dir, 'commit', '-qm', 'update source', '--', 'src/a.txt');
   }, 'arc_implementer', ['src/']);
+  subject.values = result;
   assertToleratedBranch(result, `refs/heads/${branch}`);
   assert.deepEqual(result.toleratedCommitPaths, ['src/a.txt']);
   assert.equal(result.headAdvance.commits, 1);
-});
+}));
 
 for (const revert of [false, true]) {
   test(`T3 reports committed out-of-scope paths once (revert: ${revert})`, async t => {

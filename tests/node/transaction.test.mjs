@@ -23,6 +23,7 @@ test('T5 prerequisite: a destination appearing after inspection must retain its 
   assert.throws(()=>stage.renameNoReplaceTo('prepared',target,'profile'),{code:'EEXIST'});
   assert.equal(fs.readFileSync(path.join(directory,'profile'),'utf8'),'new user bytes');
 });
+import {TargetFileInUseError} from '../../lib/installer/target-errors.mjs';
 const windows=process.platform==='win32';
 const {installTargets}=await import('../../lib/installer/install.mjs');
 const transaction=await import('../../lib/installer/transaction.mjs').catch(()=>({}));
@@ -111,6 +112,8 @@ function assertInUse(error,target,code){
  assert.equal(error.code,'ARC_INSTALL_FILE_IN_USE',error.message);assert.equal(error.reason,'file_in_use');assert.equal(path.normalize(error.path),target);
  assert.equal(error.message,`File in use: ${error.path}. Close the program using it and run again.`);assert.equal(error.cause.code,code);
 }
+// A real Windows run names the file the planning read could not open; other hosts only know the managed path.
+const unreadPath=f=>windows?path.join(skillPath(f),'SKILL.md'):skillPath(f);
 const isPreserve=name=>(_,newName)=>newName===name,isPublish=name=>from=>from===name;
 
 test('symlink entries are restored with their recorded link kind',t=>{
@@ -137,13 +140,13 @@ test('win32 EBUSY while verifying targets reports file_in_use before staging',t=
  const mocked=t.mock.method(FileHandle.prototype,'readAll',()=>{throw nativeError('EBUSY');});
  const error=failureOf(()=>transaction.applyTransaction(plan,{safeFs:win32SafeFs(),platform:'win32'}));
  mocked.mock.restore();
- assertInUse(error,skillPath(f),'EBUSY');assert.equal(error.rollback,'not-needed');assertUntouched(f);
+ assertInUse(error,unreadPath(f),'EBUSY');assert.equal(error.rollback,'not-needed');assertUntouched(f);
 });
 test('snapshot check reports file_in_use for a win32 sharing violation and drift on POSIX',t=>{
  const{f,plan}=captured(t);
  t.mock.method(FileHandle.prototype,'readAll',()=>{throw nativeError('EBUSY');});
  const error=failureOf(()=>transaction.assertPlanSnapshot(plan,{safeFs,platform:'win32'}));
- assertInUse(error,skillPath(f),'EBUSY');assert.equal(error.rollback,'not-needed');assert.deepEqual(error.residualPaths,[]);
+ assertInUse(error,unreadPath(f),'EBUSY');assert.equal(error.rollback,'not-needed');assert.deepEqual(error.residualPaths,[]);
  const posix=failureOf(()=>transaction.assertPlanSnapshot(plan,{safeFs,platform:'linux'}));
  assert.equal(posix.code,'ARC_INSTALL_DRIFT');assert.equal(posix.reason,undefined);
 });
@@ -151,7 +154,15 @@ test('win32 EBUSY while rechecking targets after staging keeps the target path a
  const{f,plan}=captured(t),original=FileHandle.prototype.readAll;let armed=false;
  t.mock.method(FileHandle.prototype,'readAll',function(){if(armed){armed=false;throw nativeError('EBUSY');}return original.call(this);});
  const error=failureOf(()=>transaction.applyTransaction(plan,{safeFs:win32SafeFs(),platform:'win32',hooks:{fault(event){if(event.phase==='after-stage'&&path.normalize(event.path)===profilePath(f))armed=true;}}}));
- assertInUse(error,skillPath(f),'EBUSY');assert.equal(error.rollback,'restored');assertUntouched(f);
+ assertInUse(error,unreadPath(f),'EBUSY');assert.equal(error.rollback,'restored');assertUntouched(f);
+});
+test('a planning read that reports file_in_use keeps its file through the snapshot check',t=>{
+ const{f,plan}=captured(t),locked=path.join(skillPath(f),'SKILL.md');
+ t.mock.method(FileHandle.prototype,'readAll',()=>{throw new TargetFileInUseError(locked,nativeError('EBUSY'));});
+ for(const action of[()=>transaction.assertPlanSnapshot(plan,{safeFs,platform:'win32'}),()=>transaction.applyTransaction(plan,{safeFs:win32SafeFs(),platform:'win32'})]){
+  const error=failureOf(action);
+  assertInUse(error,locked,'EBUSY');assert.equal(error.rollback,'not-needed');assert.deepEqual(error.residualPaths,[]);
+ }
 });
 test('win32 rollback failure takes precedence over file_in_use',t=>{
  const{plan}=captured(t);failRename(t,(from,to)=>from==='prepared-1'||to==='rollback-installed-0','EBUSY');
@@ -227,7 +238,7 @@ test('win32 cleanup keeps a staged item whose permissions changed',win32Only,t=>
  assert.equal(result.cleanupError?.code,'ARC_INSTALL_CLEANUP');assert.equal(fs.readFileSync(changed,'utf8'),'old skill');
 });
 // FileShare None blocks reading, so the check fails first; Read lets checks pass and only the folder rename fails.
-for(const[share,rollback]of[['None','not-needed'],['Read','restored']])test(`win32 a file held open with FileShare ${share} reports file_in_use and keeps the originals`,win32Only,async t=>{
+for(const[share,rollback,inUsePath]of[['None','not-needed',f=>path.join(skillPath(f),'SKILL.md')],['Read','restored',skillPath]])test(`win32 a file held open with FileShare ${share} reports file_in_use and keeps the originals`,win32Only,async t=>{
  const f=transactionFixture(t),plan=simplePlan(f);
  // installTargets accepts only normalized paths.
  plan.managedPaths=plan.managedPaths.map(filename=>path.normalize(filename));transaction.capturePlanSnapshot(plan,{safeFs});
@@ -245,7 +256,7 @@ for(const[share,rollback]of[['None','not-needed'],['Read','restored']])test(`win
   const line=await Promise.race([once(child.stdout,'data').then(([chunk])=>chunk.toString().trim()),stopped.then(()=>stderr)]);
   assert.equal(line,'locked');
   const error=failureOf(()=>transaction.applyTransaction(plan,{safeFs}));
-  assert.equal(error.code,'ARC_INSTALL_FILE_IN_USE',error.message);assert.equal(error.reason,'file_in_use');assert.equal(path.normalize(error.path),skillPath(f));assert.equal(error.rollback,rollback);
+  assert.equal(error.code,'ARC_INSTALL_FILE_IN_USE',error.message);assert.equal(error.reason,'file_in_use');assert.equal(path.normalize(error.path),inUsePath(f));assert.equal(error.rollback,rollback);
   const installed=await installTargets([plan],{safeFs});
   assert.equal(installed.results[0].status,'failed');assert.equal(installed.results[0].error.code,'ARC_INSTALL_FILE_IN_USE',installed.results[0].error.message);
  }finally{child.stdin.end();await stopped;}

@@ -224,6 +224,8 @@
         "openNoFollow",
         "openNoFollowSync",
         "processTable",
+        "replaceFile",
+        "replaceFileSync",
         "resolveNativeExecutableFrom",
         "resolveRuntimeExecutable",
         "runtimeNativeLocation",

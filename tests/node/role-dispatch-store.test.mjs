@@ -1,5 +1,11 @@
 import {openSync, fstatSync} from 'node:fs';
 import test from 'node:test';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {pathToFileURL, fileURLToPath} from 'node:url';
+import * as hostNative from '../../lib/runtime/host-native.mjs';
+import {withRoutingLock} from '../../lib/runtime/role-routing.mjs';
+import {saveDurableState} from '../../lib/runtime/store.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -558,4 +564,160 @@ test('win32 dispatch directory rejects another SID before changing permissions a
   assert.equal(await ensureDispatchDirectory('C:/arc-test', {platform: 'win32', native}), dispatchDirectory('C:/arc-test'));
   assert.deepEqual(events, ['owner', 'owner', 'private']);
   assert.throws(() => fstatSync(fd), {code: 'EBADF'});
+});
+
+// A reader process that repeats `body` without a pause until stdin closes, then reports what it saw.
+const reader = (setup, body) => `
+  const argv = process.argv.slice(1);
+  ${setup}
+  const seen = {reads: 0, errors: []};
+  let stopped = false;
+  process.stdin.on('end', () => { stopped = true; }).resume();
+  process.stdout.write('ready\\n');
+  while (!stopped) {
+    ${body}
+    seen.reads += 1;
+  }
+  process.stdout.write(JSON.stringify(seen));
+`;
+
+// Repeats `write` for three seconds while the reader process runs; returns what both sides saw.
+async function writeWhileAnotherProcessReads(t, script, args, write) {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script, ...args], {stdio: ['pipe', 'pipe', 'pipe']});
+  t.after(() => child.kill());
+  let stdout = '', stderr = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  const closed = once(child, 'close');
+  while (!stdout.startsWith('ready\n')) {
+    assert.equal(child.exitCode, null, stderr);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const failures = [], deadline = Date.now() + 3000;
+  let writes = 0;
+  for (; Date.now() < deadline; writes++) {
+    await write(writes, (label, run) => run().catch(error => { failures.push(`${label} ${error.code ?? error.message}`); }));
+  }
+  child.stdin.end();
+  const [code] = await closed;
+  assert.equal(code, 0, stderr);
+  const seen = JSON.parse(stdout.slice('ready\n'.length));
+  assert.ok(seen.reads > 0 && writes > 0, `reads ${seen.reads}, writes ${writes}`);
+  assert.deepEqual(failures, [], `${failures.length} failures in ${writes} rounds`);
+  return seen;
+}
+
+const libUrl = name => pathToFileURL(fileURLToPath(new URL(`../../lib/runtime/${name}`, import.meta.url))).href;
+
+test('lease and heartbeat replacement never fails or reads as missing while another process reads them', {timeout: 60000}, async t => {
+  const home = await tmp(t);
+  let current = await createLease(home, lease('busy'));
+  await dispatchStore.writeHeartbeat(home, 'busy', {at: 0, pid: process.pid});
+  const script = reader(`
+    const {readLease, readHeartbeat} = await import(argv[0]);
+    let missingLease = 0, missingHeartbeat = 0;`, `
+    try { if (await readLease(argv[1], 'busy') === null) missingLease += 1; }
+    catch (error) { seen.errors.push(String(error.code ?? error.message)); }
+    if (await readHeartbeat(argv[1], 'busy') === null) missingHeartbeat += 1;
+    Object.assign(seen, {missingLease, missingHeartbeat});`);
+  const seen = await writeWhileAnotherProcessReads(t, script, [libUrl('role-dispatch-store.mjs'), home], async (round, attempt) => {
+    await attempt('lease', async () => { current = await writeLease(home, {...current, timeoutMinutes: 30 + round % 7}); });
+    await attempt('heartbeat', () => dispatchStore.writeHeartbeat(home, 'busy', {at: round, pid: process.pid}));
+  });
+  assert.deepEqual({missingLease: seen.missingLease, missingHeartbeat: seen.missingHeartbeat, errors: seen.errors},
+    {missingLease: 0, missingHeartbeat: 0, errors: []}, `${seen.reads} reads`);
+});
+
+test('workflow state replacement never fails, goes missing or reads as broken JSON while another process reads it', {timeout: 60000}, async t => {
+  const statePath = path.join(await tmp(t), 'state.json');
+  const state = revision => ({revision, filler: 'x'.repeat(4096)});
+  await saveDurableState({statePath, state: state(0)});
+  const script = reader(`
+    const {readFile} = await import('node:fs/promises');`, `
+    try { JSON.parse(await readFile(argv[0], 'utf8')); }
+    catch (error) { seen.errors.push(String(error.code ?? error.message)); }`);
+  const seen = await writeWhileAnotherProcessReads(t, script, [statePath], async (round, attempt) => {
+    await attempt('state', () => saveDurableState({statePath, state: state(round + 1)}));
+  });
+  assert.deepEqual(seen.errors, [], `${seen.errors.length} of ${seen.reads} reads failed`);
+});
+
+// The win32 branch runs on every host: the folder handle is a real fd so that closing it can be observed.
+function replaceNative(t, fail) {
+  const calls = [], opened = [];
+  const native = {
+    openRoot(directory) { calls.push(['openRoot', directory]); const fd = openSync(fileURLToPath(import.meta.url), 'r'); opened.push(fd); return fd; },
+    rename(...args) { calls.push(['rename', ...args]); if (fail) throw fail; },
+  };
+  return {calls, opened, options: {platform: 'win32', native}};
+}
+
+for (const [name, run] of [['replaceFile', (...args) => hostNative.replaceFile(...args)], ['replaceFileSync', async (...args) => hostNative.replaceFileSync(...args)]]) {
+  test(`${name} renames within the open folder handle on win32 and closes it`, async t => {
+    const {calls, opened, options} = replaceNative(t);
+    await run('C:\\state\\.a.tmp', 'C:\\state\\a.json', options);
+    assert.deepEqual(calls, [['openRoot', 'C:\\state'], ['rename', opened[0], '.a.tmp', opened[0], 'a.json']]);
+    assert.throws(() => fstatSync(opened[0]), {code: 'EBADF'});
+  });
+
+  test(`${name} keeps the native error code and closes the folder handle on failure`, async t => {
+    const {opened, options} = replaceNative(t, Object.assign(Error('denied'), {code: 'EACCES'}));
+    await assert.rejects(run('C:\\state\\.a.tmp', 'C:\\state\\a.json', options), {code: 'EACCES'});
+    assert.throws(() => fstatSync(opened[0]), {code: 'EBADF'});
+  });
+
+  test(`${name} refuses a replacement across folders on win32`, async t => {
+    const {calls, options} = replaceNative(t);
+    await assert.rejects(run('C:\\other\\.a.tmp', 'C:\\state\\a.json', options), {code: 'EXDEV'});
+    assert.deepEqual(calls, []);
+  });
+
+  test(`${name} uses the Node rename on POSIX`, async t => {
+    const home = await tmp(t), source = path.join(home, 'source'), target = path.join(home, 'target');
+    await fs.writeFile(source, 'next');
+    await fs.writeFile(target, 'previous');
+    const native = {openRoot: () => assert.fail('native folder open'), rename: () => assert.fail('native rename')};
+    await run(source, target, {platform: 'linux', native});
+    assert.equal(await fs.readFile(target, 'utf8'), 'next');
+  });
+}
+
+const failingAcquire = (codes, released) => {
+  let attempts = 0;
+  const acquire = async () => {
+    const code = codes[Math.min(attempts++, codes.length - 1)];
+    if (code) throw Object.assign(Error(`open ${code}`), {code});
+    return async () => { released.push(true); return true; };
+  };
+  return {acquire, attempts: () => attempts};
+};
+
+for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+  test(`win32 retries ${code} from lock creation while the previous lock is being removed`, async () => {
+    const released = [], lock = failingAcquire([code, code, null], released);
+    assert.equal(await withRoutingLock('C:\\state', () => 'done', {retryMs: 5000, platform: 'win32', acquire: lock.acquire}), 'done');
+    assert.equal(lock.attempts(), 3);
+    assert.equal(released.length, 1);
+  });
+}
+
+for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+  test(`win32 lock creation that keeps failing with ${code} ends as ARC_HOST_SANDBOX after the time limit`, async () => {
+    const lock = failingAcquire([code], []), started = Date.now();
+    await assert.rejects(withRoutingLock('C:\\state', () => assert.fail('ran without a lock'), {retryMs: 120, platform: 'win32', acquire: lock.acquire}), {code: 'ARC_HOST_SANDBOX'});
+    assert.ok(lock.attempts() > 1, `${lock.attempts()} attempts`);
+    assert.ok(Date.now() - started >= 120);
+  });
+}
+
+test('POSIX lock creation does not retry a denial', async () => {
+  const lock = failingAcquire(['EPERM', null], []);
+  await assert.rejects(withRoutingLock('/state', () => 'done', {retryMs: 5000, platform: 'linux', acquire: lock.acquire}), {code: 'ARC_HOST_SANDBOX'});
+  assert.equal(lock.attempts(), 1);
+});
+
+test('win32 does not retry a lock initialization failure', async () => {
+  const lock = failingAcquire(['ARC_ROUTING_LOCK_INITIALIZATION', null], []);
+  await assert.rejects(withRoutingLock('C:\\state', () => 'done', {retryMs: 5000, platform: 'win32', acquire: lock.acquire}), {code: 'ARC_ROUTING_LOCK_INITIALIZATION'});
+  assert.equal(lock.attempts(), 1);
 });

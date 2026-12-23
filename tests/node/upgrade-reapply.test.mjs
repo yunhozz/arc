@@ -17,6 +17,8 @@ import {cooperativeVersions} from '../../lib/runtime/bootstrap.mjs';
 import {routingStatus} from '../../lib/runtime/role-routing.mjs';
 import {createLease} from '../../lib/runtime/role-dispatch-store.mjs';
 
+import * as targetErrors from '../../lib/installer/target-errors.mjs';
+import {FileHandle} from '../../lib/safe-fs/index.mjs';
 const activeName='arc-role-platform-routing.json';
 const markerName='arc-role-platform-routing.prepared.json';
 const settings={language:'ko',runMode:'full-auto',maxTotalSubagents:23,maxConcurrentSubagents:3};
@@ -327,4 +329,53 @@ test('a saved short model name holds reapply until a versioned model is saved',a
 test('reapply skips an empty HOME',async t=>{
  const context=await compositeContext(t);
  assert.deepEqual(await reapply({...context,loadCatalog:()=>assert.fail('empty HOME should not load catalogs')}),{status:'skipped'});
+});
+
+// Makes one installed file unreadable the way a planning read reports a held file on Windows.
+function holdSkillFile(t,home){
+ const locked=path.join(home,'skills/arc/SKILL.md'),marker='\n<!-- held open -->\n',original=FileHandle.prototype.readAll;
+ fs.appendFileSync(locked,marker);
+ t.mock.method(FileHandle.prototype,'readAll',function(){
+  const value=original.call(this);
+  if(value.includes(marker))throw new targetErrors.TargetFileInUseError(locked,Object.assign(Error('busy'),{code:'EBUSY'}));
+  return value;
+ });
+ return locked;
+}
+function assertHeldByFile(result,locked){
+ assert.equal(result.status,'held');
+ assert.equal(result.code,1);
+ assert.equal(result.error.reason,'file_in_use',result.error.message);
+ assert.equal(result.error.code,'ARC_INSTALL_FILE_IN_USE');
+ assert.equal(result.error.path,locked);
+ assert.equal(result.applied,undefined);
+}
+
+for(const ids of [['claude'],['codex','claude']])test(`standalone reapply of ${ids.join(' and ')} ends with file_in_use and applies nothing`,async t=>{
+ const context=await compositeContext(t);
+ await installStandalone(context,ids);
+ const homes=targets(context),locked=holdSkillFile(t,homes.claude.home);
+ const other=ids.includes('codex')?configBytes(homes.codex.home):undefined;
+ assertHeldByFile(await reapply({...context,loadCatalog:()=>assert.fail('a held file must stop before any catalog load')}),locked);
+ if(other)assert.deepEqual(configBytes(homes.codex.home),other);
+});
+
+test('composite reapply ends with file_in_use and publishes nothing',async t=>{
+ const fixture=await installedComposite(t),{context,homes}=fixture;
+ const before=routingBytes(fixture),locked=holdSkillFile(t,homes.codex);
+ assertHeldByFile(await reapply({...context,loadCatalog:()=>assert.fail('a held file must stop before any catalog load')}),locked);
+ assert.deepEqual(routingBytes(fixture),before);
+});
+
+test('the upgrade child exits with the file_in_use notice instead of skipping re-apply',async t=>{
+ const context=await compositeContext(t);
+ await installStandalone(context,['claude']);
+ const state=collectInstalledState(context),version=json(path.join(context.packageRoot,'package.json')).version;
+ let stderr='',locked;
+ const code=await runChild({protocol:1,expectedVersion:version,invocationCwd:context.cwd,expectedStateToken:state.stateToken},
+  {env:context.env,output:{write(){}},error:{write:text=>stderr+=text}},
+  {...context,inspectNpmContext:async()=>({kind:'global',packageRoot:context.packageRoot}),
+   reapplyConfiguration:options=>{locked=holdSkillFile(t,targets(context).claude.home);return reapply(options);}});
+ assert.equal(code,1,stderr);
+ assert.equal(stderr,`Configuration was not re-applied.\nError: File in use: ${locked}. Close the program using it and run again.\nRun arc → Configure → Apply.\n`);
 });

@@ -1,4 +1,4 @@
-import {JOB_NAME_CONFLICT_EXIT, LAUNCHER_EXIT, createJobName, currentOwner, isOwnedByCurrentUser, jobOpen, jobProcessIds, jobTerminate, launcherInvocation, mkdirPrivate, openDirectoryNoFollowSync, openNoFollow, openNoFollowSync, processTable, resolveRuntimeExecutable} from './host-native.mjs';
+import {JOB_NAME_CONFLICT_EXIT, LAUNCHER_EXIT, createJobName, currentOwner, isOwnedByCurrentUser, jobOpen, jobProcessIds, jobTerminate, launcherInvocation, mkdirPrivate, openDirectoryNoFollowSync, openNoFollow, openNoFollowSync, processTable, replaceFile, replaceFileSync, resolveRuntimeExecutable} from './host-native.mjs';
 // Detached supervisor for bridge dispatches: the only code that starts a bridge child CLI.
 // It records state transitions under the routing lock, observes the child stream, enforces timeout/cancel, and writes the terminal state only after the child's exit is observed.
 import fs from 'node:fs';
@@ -349,7 +349,7 @@ function writePrivateFileAtomic(filename:string, bytes:string) {
     } else {
       fs.writeFileSync(temporary, bytes, {mode: 0o600, flag: 'wx'});
     }
-    fs.renameSync(temporary, filename);
+    replaceFileSync(temporary, filename);
   } finally {
     try { fs.unlinkSync(temporary); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
@@ -865,7 +865,7 @@ export async function runSupervisor(options:SupervisorOptions) {
       } else {
         await fsp.writeFile(temporary, snapshot, {mode: 0o600, flag: 'wx'});
       }
-      await fsp.rename(temporary, file);
+      await replaceFile(temporary, file);
       savedSnapshot = snapshot;
     } finally { await fsp.unlink(temporary).catch(() => {}); }
   };

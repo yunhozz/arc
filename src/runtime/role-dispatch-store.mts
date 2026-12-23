@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {currentOwner, isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, setPrivate} from './host-native.mjs';
+import {currentOwner, isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, replaceFile, setPrivate} from './host-native.mjs';
 import {runtimeRegistryOf} from './platform-registry.mjs';
 import {displayRoutingRole} from './role-routing-config.mjs';
 import {validateToolAccess} from './tool-access.mjs';
@@ -144,7 +144,7 @@ export async function writeLease(codexHome:string, lease:Lease, {now = Date.now(
   try {
     const handle = await fsp.open(temp, 'wx', 0o600);
     try { await handle.writeFile(JSON.stringify(value, null, 2) + '\n'); await handle.sync(); } finally { await handle.close(); }
-    await fsp.rename(temp, target);
+    await replaceFile(temp, target);
   } catch (error) { await fsp.unlink(temp).catch(() => {}); throw error; }
   return value;
 }
@@ -253,7 +253,7 @@ export async function writeWorktreeRecord(codexHome:string, dispatchId:string, {
   try {
     const handle = await fsp.open(temp, 'wx', 0o600);
     try { await handle.writeFile(JSON.stringify({version: 1, dispatchId, segment, worktree}) + '\n'); } finally { await handle.close(); }
-    await fsp.rename(temp, target);
+    await replaceFile(temp, target);
   } catch (error) { await fsp.unlink(temp).catch(() => {}); throw error; }
 }
 
@@ -283,7 +283,7 @@ export async function writeRepositoryRecord(codexHome:string, dispatchId:string,
   try {
     const handle = await fsp.open(temp, 'wx', 0o600);
     try { await handle.writeFile(JSON.stringify({version: 1, dispatchId, repository}) + '\n'); } finally { await handle.close(); }
-    await fsp.rename(temp, target);
+    await replaceFile(temp, target);
   } catch (error) { await fsp.unlink(temp).catch(() => {}); throw error; }
 }
 
@@ -333,7 +333,7 @@ export async function writeHeartbeat(codexHome:string, dispatchId:string, {at, p
   try {
     const handle = await fsp.open(temp, 'wx', 0o600);
     try { await handle.writeFile(JSON.stringify({at, pid}) + '\n'); } finally { await handle.close(); }
-    await fsp.rename(temp, target);
+    await replaceFile(temp, target);
   } catch (error) { await fsp.unlink(temp).catch(() => {}); throw error; }
 }
 export async function readHeartbeat(codexHome:string, dispatchId:string) {

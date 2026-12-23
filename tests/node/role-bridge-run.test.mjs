@@ -11,7 +11,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import childProcess, {spawn, spawnSync} from 'node:child_process';
 import {CLAUDE_TARGET, claudeTargetOptions, codexAlias} from './fixtures/bridge-claude-target.mjs';
-import {createRoutingFixture, fakeCliFile, FAKE_CODEX_APP_SERVER, fixturePidFile, installScriptCli, mkdirOwned, writeOwned} from './role-fixtures.mjs';
+import {createRoutingFixture, fakeCliFile, FAKE_CODEX_APP_SERVER, fixturePidFile, installScriptCli, mkdirOwned, supervisorProbe, withDiagnostics, writeOwned} from './role-fixtures.mjs';
 import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
@@ -364,18 +364,20 @@ test('run-dispatch denies non-reserved, native, empty, non-string and 262145-byt
   assert.equal(again.decision, 'deny', 'terminal dispatch cannot be run again');
 });
 
-test('second run-dispatch for the same dispatch is denied and no second child is spawned', async t => {
+test('second run-dispatch for the same dispatch is denied and no second child is spawned', withDiagnostics(async (t, subject) => {
   const f = await setup(t);
+  subject.f = f;
+  const probe = subject.supervisor = supervisorProbe(f.base);
   await f.codex.setScenario(codexOk(f, 3, {delayMs: 600}));
   const prepared = await prepare(f, 'arc_planner');
-  const [a, b] = await Promise.all([run(f, prepared.dispatchId), run(f, prepared.dispatchId)]);
+  const [a, b] = await Promise.all([run(f, prepared.dispatchId, undefined, probe), run(f, prepared.dispatchId, undefined, probe)]);
   assert.deepEqual([a.decision, b.decision].sort(), ['allow', 'deny']);
-  const third = await run(f, prepared.dispatchId);
+  const third = await run(f, prepared.dispatchId, undefined, probe);
   assert.equal(third.decision, 'deny');
   assert.deepEqual(codes(third), ['invalid_request']);
   assert.equal((await settle(f, prepared.dispatchId)).routeStatus, 'completed');
   assert.equal((await records(f.codex)).length, 1);
-});
+}));
 
 test('profile changed after prepare holds activation_unverified without spawning', async t => {
   const f = await setup(t);
@@ -390,11 +392,13 @@ test('profile changed after prepare holds activation_unverified without spawning
   assert.equal((await records(f.codex)).length, 0);
 });
 
-test('Claude init with extra tool kills the child group and records failed permission_scope_mismatch', async t => {
+test('Claude init with extra tool kills the child group and records failed permission_scope_mismatch', withDiagnostics(async (t, subject) => {
   const f = await claudeSetup(t);
+  subject.f = f;
+  const probe = subject.supervisor = supervisorProbe(f.base);
   await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit([...claudeTools(f, 'scouter'), 'Bash'])], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
-  await run(f, prepared.dispatchId);
+  await run(f, prepared.dispatchId, undefined, probe);
   const done = await settle(f, prepared.dispatchId);
   assert.equal(done.routeStatus, 'failed');
   assert.equal(codes(done)[0], 'permission_scope_mismatch');
@@ -402,7 +406,7 @@ test('Claude init with extra tool kills the child group and records failed permi
   assert.equal(alive(lease.child.pid), false);
   const grandchild = Number(await fs.readFile(path.join(f.base, 'gc.pid'), 'utf8'));
   assert.ok(await waitDead(grandchild), 'grandchild in the process group is gone');
-});
+}));
 
 test('Claude init model mismatch fails model_effort_mismatch; alias haiku with claude-haiku-5-5 completes with model runtime-observed', async t => {
   const f = await claudeSetup(t);
@@ -505,11 +509,13 @@ test('child ignoring SIGTERM is SIGKILLed after grace', {skip: process.platform 
   assert.equal(alive(lease.child.pid), false);
 });
 
-test('killed supervisor leads observe to unknown terminal_state_unverified and the lease still counts toward capacity', async t => {
+test('killed supervisor leads observe to unknown terminal_state_unverified and the lease still counts toward capacity', withDiagnostics(async (t, subject) => {
   const f = await setup(t, {roles: {arc_planner: 'codex', arc_reviewer: 'codex'}, limits: {total: 100, concurrent: 1}});
+  subject.f = f;
+  const probe = subject.supervisor = supervisorProbe(f.base);
   await f.codex.setScenario({...codexOk(f, 11), hang: true});
   const prepared = await prepare(f, 'arc_planner');
-  await run(f, prepared.dispatchId);
+  await run(f, prepared.dispatchId, undefined, probe);
   let lease;
   for (const end = Date.now() + 20000; ;) { lease = await readLease(f.claudeHome, prepared.dispatchId); if (lease.state === 'running' || Date.now() > end) break; await sleep(100); }
   assert.equal(lease.state, 'running');
@@ -525,7 +531,7 @@ test('killed supervisor leads observe to unknown terminal_state_unverified and t
   assert.equal(next.decision, 'hold');
   assert.ok(codes(next).includes('capacity_exhausted'));
   assert.equal((await readLease(f.claudeHome, prepared.dispatchId)).state, 'unknown');
-});
+}));
 
 test('processStartTime uses real ps lstart', {skip: psAvailable() ? false : REAL_PS_SKIP}, async () => {
   await withPath(ORIGINAL_PATH, () => {
@@ -2981,11 +2987,13 @@ process.stdout.write(JSON.stringify({decision: result.decision, reasons: result.
   assert.equal(await fs.readFile(done.resultPath, 'utf8'), 'claude done');
 });
 
-test('T7-end-to-end: cancelling a running Claude scouter ends its whole Job', REAL_WINDOWS, async t => {
+test('T7-end-to-end: cancelling a running Claude scouter ends its whole Job', REAL_WINDOWS, withDiagnostics(async (t, subject) => {
   const f = await claudeSetup(t);
+  subject.f = f;
+  const probe = subject.supervisor = supervisorProbe(f.base);
   await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter'))], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
-  const started = await run(f, prepared.dispatchId);
+  const started = await run(f, prepared.dispatchId, undefined, probe);
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
   const running = await waitUntil(async () => { const lease = await readLease(f.claudeHome, prepared.dispatchId); return lease.state === 'running' && fsSync.existsSync(path.join(f.base, 'gc.pid')) && lease; }, 'the dispatch never reached running with its grandchild', 60000);
   const grandchild = Number((await fs.readFile(path.join(f.base, 'gc.pid'), 'utf8')).trim());
@@ -2999,4 +3007,4 @@ test('T7-end-to-end: cancelling a running Claude scouter ends its whole Job', RE
   await waitUntil(() => !tableRow(grandchild) && !tableRow(running.child.pid), `after the cancel, grandchild ${grandchild} or launcher ${running.child.pid} is still running`, 15000);
   const registered = (await fs.readFile(fixturePidFile(f.base), 'utf8').catch(() => '')).split(/\s+/).filter(Boolean).map(Number);
   await waitUntil(() => registered.every(pid => !tableRow(pid)), `fixture processes still running: ${JSON.stringify(registered.map(tableRow).filter(Boolean))}`, 10000);
-});
+}));

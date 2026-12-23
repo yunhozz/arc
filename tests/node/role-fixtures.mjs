@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {spawnSync} from 'node:child_process';
-import {closeSync, constants as fsConstants, existsSync, writeSync} from 'node:fs';
+import {spawn, spawnSync} from 'node:child_process';
+import {closeSync, constants as fsConstants, existsSync, openSync, readdirSync, readFileSync, writeSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {installPsStub, nativeProcessRows, psAvailable, psStubPath, realPs, WINDOWS} from './fixtures/ps-stub.mjs';
@@ -18,6 +18,7 @@ import {ROUTING_ROLES, serializeRoleRoutingConfig, validateRoleRoutingConfig} fr
 import {cooperativeVersions} from '../../lib/runtime/bootstrap.mjs';
 import {runtimeRegistryOf} from '../../lib/runtime/platform-registry.mjs';
 import {dispatchDirectory, readHostLimits} from '../../lib/runtime/role-dispatch-store.mjs';
+import {startSupervisor} from '../../lib/runtime/role-supervisor.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const digest = bytes => 'sha256:' + crypto.createHash('sha256').update(bytes).digest('hex');
@@ -41,6 +42,101 @@ export async function writeOwned(file, data, mode) {
   } finally {
     closeSync(fd);
   }
+}
+
+// Failure-only context for the intermittent CI failures. Every section is collected on its own, so a failed
+// query is reported as its own line and never replaces the original error. Environment values are never read.
+export function describeFailure({f, supervisor, command, repo, values} = {}) {
+  const lines = ['--- failure diagnostics ---'];
+  const section = (name, read) => {
+    try { lines.push(`${name}: ${read()}`); } catch (error) { lines.push(`${name}: unavailable: ${error?.message}`); }
+  };
+  const readText = file => readFileSync(file, 'utf8').slice(0, 2000);
+  if (command) {
+    const {file, args, cwd, result} = command;
+    section('command', () => `${JSON.stringify([file, ...args])} in ${cwd}`);
+    section('exit', () => `status=${result.status}${Number.isInteger(result.status) ? ` (0x${(result.status >>> 0).toString(16)})` : ''} signal=${result.signal} spawnError=${result.error ? `${result.error.code} ${result.error.message}` : 'none'}`);
+    section('stderr', () => JSON.stringify(result.stderr));
+    section('stdout', () => JSON.stringify(result.stdout));
+  }
+  section('memory', () => `free=${os.freemem()} total=${os.totalmem()}`);
+  section('processes', () => {
+    if (WINDOWS) return String(nativeProcessRows().length);
+    const result = realPs(['-axo', 'pid=']);
+    if (result.status !== 0) throw result.error ?? Error(result.stderr);
+    return String(result.stdout.split('\n').filter(Boolean).length);
+  });
+  const tableRow = pid => {
+    if (WINDOWS) {
+      const row = nativeProcessRows().find(entry => entry.pid === pid);
+      return row ? JSON.stringify({pid: row.pid, ppid: row.ppid, startTime: row.startTime}) : 'no row';
+    }
+    const result = realPs(['-o', 'pid=,ppid=,stat=,lstart=', '-p', String(pid)]);
+    if (result.error) throw result.error;
+    return result.stdout.trim() || `no row (ps status ${result.status})`;
+  };
+  if (f) section('dispatches', () => {
+    const directory = dispatchDirectory(f.claudeHome);
+    for (const name of readdirSync(directory).filter(entry => entry.endsWith('.json') && !entry.startsWith('.'))) {
+      section(name, () => readText(path.join(directory, name)));
+      if (name.endsWith('.heartbeat.json')) {
+        section(name + ' last beat', () => { const {at} = JSON.parse(readText(path.join(directory, name))); return `${new Date(at).toISOString()}, ${Date.now() - at}ms ago`; });
+        continue;
+      }
+      let lease;
+      try { lease = JSON.parse(readFileSync(path.join(directory, name), 'utf8')); } catch { continue; }
+      for (const role of ['supervisor', 'child']) {
+        const recorded = lease[role];
+        if (recorded) section(`${name} ${role} recorded pid=${recorded.pid} startTime=${recorded.startTime}, table row`, () => tableRow(recorded.pid));
+      }
+      section(name + ' artifacts', () => {
+        const artifacts = path.join(f.cwd, '.git/arc/workflows/wf-1/dispatches', name.slice(0, -5));
+        return readdirSync(artifacts, {recursive: true}).filter(file => /\.(json|jsonl|log|txt|md)$/.test(file))
+          .map(file => `\n  ${file}=${readText(path.join(artifacts, file))}`).join('') || 'none';
+      });
+    }
+    return 'listed';
+  });
+  for (const [index, entry] of (supervisor?.observed ?? []).entries()) {
+    section(`supervisor ${index} pid=${entry.pid}`, () => entry.exit ? `exited code=${entry.exit.code} signal=${entry.exit.signal}` : 'no exit observed');
+    section(`supervisor ${index} stderr`, () => JSON.stringify(readText(entry.stderrFile)));
+  }
+  if (repo) for (const args of [['status', '--porcelain', '--untracked-files=all'], ['log', '--name-status', '--format=%h %s', '-5']]) {
+    section('git ' + args[0], () => { const result = spawnSync('git', ['--no-optional-locks', ...args], {cwd: repo, encoding: 'utf8'}); return `status=${result.status}\n${result.stdout}${result.stderr}`; });
+  }
+  if (values !== undefined) section('values', () => JSON.stringify(values));
+  return lines.join('\n');
+}
+
+/** Test body wrapper: `subject` is filled by the body and read only when it fails; the original error is rethrown. */
+export const withDiagnostics = body => async t => {
+  const subject = {};
+  try {
+    await body(t, subject);
+  } catch (error) {
+    try { error.message += '\n' + describeFailure(subject); } catch { /* keep the original error */ }
+    throw error;
+  }
+};
+
+/** A startSupervisor seam that runs the real one and only keeps the supervisor's stderr and exit for a failure message. */
+export function supervisorProbe(directory) {
+  const observed = [];
+  const spawnKept = (file, args, options) => {
+    const stderrFile = path.join(directory, `supervisor-${observed.length}.stderr`);
+    let fd;
+    try { fd = openSync(stderrFile, 'w'); } catch { /* run as without the probe */ }
+    try {
+      const child = spawn(file, args, fd === undefined ? options : {...options, stdio: ['ignore', 'ignore', fd]});
+      const entry = {stderrFile, pid: child.pid, exit: null};
+      observed.push(entry);
+      child.once('exit', (code, signal) => { entry.exit = {code, signal}; });
+      return child;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  };
+  return {observed, startSupervisor: options => startSupervisor({...options, spawn: spawnKept})};
 }
 
 export const legacyDispatchCases = [
@@ -238,7 +334,7 @@ export async function createRoutingFixture(t, {roles = {}, hostPlatform = 'claud
   const cwd = path.join(base, 'repo'), binDir = path.join(base, 'bin');
   for (const dir of [codexHome, claudeHome, cwd, binDir]) await fs.mkdir(dir, {recursive: true});
   for (const args of [['init', '-q'], ['config', 'user.email', 't@example.com'], ['config', 'user.name', 't'], ['commit', '-q', '--allow-empty', '-m', 'init']]) {
-    const r = spawnSync('git', args, {cwd, encoding: 'utf8'}); if (r.status !== 0) throw Error(r.stderr);
+    const r = spawnSync('git', args, {cwd, encoding: 'utf8'}); if (r.status !== 0) throw Error(`${r.stderr ?? ''}\n${describeFailure({command: {file: 'git', args, cwd, result: r}})}`);
   }
   const homes = {codex: codexHome, claude: claudeHome};
   const platforms = runtimeRegistryOf({runtimePlatforms}).byAnchorOrder().map(platform => platform.id).filter(id => Object.hasOwn(homes, id));

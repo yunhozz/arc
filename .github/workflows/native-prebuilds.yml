@@ -262,3 +262,11 @@ jobs:
           tests/node/agent-browser-record.test.mjs
           tests/node/npm-context.test.mjs
           tests/node/version-check.test.mjs
+      - name: Windows end-to-end tests (P3 T6)
+        # Installs the packed package, uses the real HKCU Run value and downloads @anthropic-ai/claude-code.
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        # Node 22 also applies --test-timeout to the whole file, so it sits just under the step limit; each case has its own.
+        run: node --test --test-timeout=1680000 tests/node/windows-e2e.test.mjs

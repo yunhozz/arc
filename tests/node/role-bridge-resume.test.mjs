@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {CLAUDE_TARGET, claudeTargetOptions, codexAlias} from './fixtures/bridge-claude-target.mjs';
-import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture, fixturePidFile, writeOwned} from './role-fixtures.mjs';
+import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture, fixturePidFile, supervisorProbe, withDiagnostics, writeOwned} from './role-fixtures.mjs';
 import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
 import {killTracked, trackPid} from './fixtures/pid-guard.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
@@ -360,8 +360,10 @@ test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reas
   assert.equal((await readLease(f.claudeHome, prepared.dispatchId)).segment, 1);
 });
 
-test('resume is denied for reserved, running, unknown and cancelled; held revision_changed after a new revision is active; held execution_identity_unverified without sessionId', async t => {
+test('resume is denied for reserved, running, unknown and cancelled; held revision_changed after a new revision is active; held execution_identity_unverified without sessionId', withDiagnostics(async (t, subject) => {
   const f = await setup(t);
+  subject.f = f;
+  const probe = subject.supervisor = supervisorProbe(f.base);
   await f.codex.setScenario({...codexOk(f, 2), hang: true});
   const reserved = await prepare(f, 'arc_planner');
   const before = (await records(f.codex)).length;
@@ -369,7 +371,7 @@ test('resume is denied for reserved, running, unknown and cancelled; held revisi
   assert.equal(result.decision, 'deny');
   assert.deepEqual(codes(result), ['invalid_request']);
   const running = await prepare(f, 'arc_planner');
-  await run(f, running.dispatchId);
+  await run(f, running.dispatchId, undefined, probe);
   await waitState(f, running.dispatchId, 'running');
   result = await resume(f, running.dispatchId);
   assert.equal(result.decision, 'deny');
@@ -387,7 +389,7 @@ test('resume is denied for reserved, running, unknown and cancelled; held revisi
 
   await f.codex.setScenario(codexOk(f, 3));
   const done = await prepare(f, 'arc_planner');
-  await run(f, done.dispatchId);
+  await run(f, done.dispatchId, undefined, probe);
   assert.equal((await settle(f, done.dispatchId)).routeStatus, 'completed');
   const completed = await readLease(f.claudeHome, done.dispatchId), count = (await records(f.codex)).length;
   await writeLease(f.claudeHome, {...completed, sessionId: null});
@@ -401,7 +403,7 @@ test('resume is denied for reserved, running, unknown and cancelled; held revisi
   assert.deepEqual(codes(result), ['revision_changed']);
   assert.equal((await records(f.codex)).length, count, 'no child for held or denied resumes');
   assert.equal((await readLease(f.claudeHome, done.dispatchId)).state, 'completed');
-});
+}));
 
 test('resume input cannot carry a session id', async t => {
   const {f, id} = await completedClaude(t);
