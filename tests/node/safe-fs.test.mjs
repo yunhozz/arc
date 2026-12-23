@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import nodeFs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -165,4 +166,16 @@ test('posix added exports match lstat shape', { skip: process.platform === 'win3
   } finally {
     fs.closeSync(dir);
   }
+});
+
+test('posix chmod still calls fchmod with the requested mode', { skip: process.platform === 'win32' && 'POSIX permission bits' }, t => {
+  const p = fixture(t); const d = api.openRoot(p); const f = d.openFile('file', { createExclusive: true });
+  t.after(() => { f.close(); d.close(); });
+  const spy = t.mock.method(nodeFs, 'fchmodSync');
+  for (const [handle, mode] of [[f, 0o400], [f, 0o644], [d, 0o700], [d, 0o755]]) {
+    handle.chmod(mode);
+    assert.equal(spy.mock.calls.at(-1).arguments[1], mode);
+    assert.equal(Number(handle.stat().mode & 0o777n), mode);
+  }
+  assert.equal(spy.mock.callCount(), 4);
 });

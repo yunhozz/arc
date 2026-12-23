@@ -883,7 +883,7 @@ static DWORD read_security(HANDLE handle, SECURITY_INFORMATION fields,
   return error;
 }
 
-static DWORD write_security(HANDLE handle, PSID owner, PACL dacl, BOOL protect) {
+static DWORD write_security(HANDLE handle, PSID owner, PACL dacl, BOOL protect, BOOL exact) {
   PSECURITY_DESCRIPTOR current = NULL;
   PSID current_owner = NULL;
   DWORD error = read_security(handle, OWNER_SECURITY_INFORMATION, &current_owner, NULL, &current);
@@ -901,28 +901,30 @@ static DWORD write_security(HANDLE handle, PSID owner, PACL dacl, BOOL protect) 
   HANDLE writable;
   error = relative_open(handle, L"", access, nt_open, 0, &writable, NULL);
   if (error != ERROR_SUCCESS) return error == ERROR_ACCESS_DENIED ? ERROR_PRIVILEGE_NOT_HELD : error;
-  error = SetSecurityInfo(writable, SE_FILE_OBJECT, fields,
-      change_owner ? owner : NULL, NULL, dacl, NULL);
+  if (!exact) {
+    /* Propagates the DACL to existing children, which narrowing a directory needs. */
+    error = SetSecurityInfo(writable, SE_FILE_OBJECT, fields,
+        change_owner ? owner : NULL, NULL, dacl, NULL);
+  } else {
+    /* SetSecurityInfo recomputes inherited ACEs from the parent, which can add access
+     * the source never had, so a copy stores the DACL as given. */
+    SECURITY_DESCRIPTOR stored;
+    if (!InitializeSecurityDescriptor(&stored, SECURITY_DESCRIPTOR_REVISION) ||
+        !SetSecurityDescriptorDacl(&stored, TRUE, dacl, FALSE) ||
+        (change_owner && !SetSecurityDescriptorOwner(&stored, owner, FALSE)) ||
+        (protect && !SetSecurityDescriptorControl(&stored, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) ||
+        !SetKernelObjectSecurity(writable, fields, &stored)) error = GetLastError();
+  }
   CloseHandle(writable);
   return error == ERROR_ACCESS_DENIED ? ERROR_PRIVILEGE_NOT_HELD : error;
 }
 
-static DWORD security_digest(HANDLE handle, char hash[65]) {
-  PSECURITY_DESCRIPTOR security = NULL;
-  DWORD error = read_security(handle, security_read, NULL, NULL, &security);
-  if (error != ERROR_SUCCESS) return error;
+static DWORD descriptor_digest(PSECURITY_DESCRIPTOR security, char hash[65]) {
   // Auto-inheritance records propagation history, not the effective ACL.
-  if (!SetSecurityDescriptorControl(security, SE_DACL_AUTO_INHERITED, 0)) {
-    error = GetLastError();
-    LocalFree(security);
-    return error;
-  }
+  if (!SetSecurityDescriptorControl(security, SE_DACL_AUTO_INHERITED, 0)) return GetLastError();
   PWSTR sddl = NULL;
-  BOOL converted = ConvertSecurityDescriptorToStringSecurityDescriptorW(
-      security, SDDL_REVISION_1, security_read, &sddl, NULL);
-  error = converted ? ERROR_SUCCESS : GetLastError();
-  LocalFree(security);
-  if (error != ERROR_SUCCESS) return error;
+  if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(
+      security, SDDL_REVISION_1, security_read, &sddl, NULL)) return GetLastError();
   BYTE digest[32];
   NTSTATUS status = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, NULL, 0, (PUCHAR)sddl,
       (ULONG)(wcslen(sddl) * sizeof(WCHAR)), digest, (ULONG)sizeof(digest));
@@ -935,6 +937,15 @@ static DWORD security_digest(HANDLE handle, char hash[65]) {
   }
   hash[64] = '\0';
   return ERROR_SUCCESS;
+}
+
+static DWORD security_digest(HANDLE handle, char hash[65]) {
+  PSECURITY_DESCRIPTOR security = NULL;
+  DWORD error = read_security(handle, security_read, NULL, NULL, &security);
+  if (error != ERROR_SUCCESS) return error;
+  error = descriptor_digest(security, hash);
+  LocalFree(security);
+  return error;
 }
 
 static napi_value acl_digest(napi_env env, napi_callback_info info) {
@@ -983,7 +994,7 @@ static DWORD private_security(HANDLE handle) {
   if (error != ERROR_SUCCESS) return error;
   PrivateSecurity security = {0};
   error = build_private_security(!!(info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY), &security);
-  if (error == ERROR_SUCCESS) error = write_security(handle, security.user->User.Sid, security.acl, TRUE);
+  if (error == ERROR_SUCCESS) error = write_security(handle, security.user->User.Sid, security.acl, TRUE, FALSE);
   free_private_security(&security);
   return error;
 }
@@ -993,6 +1004,31 @@ static napi_value set_private(napi_env env, napi_callback_info info) {
   if (!args(env, info, ARRAY_LENGTH(a), ARRAY_LENGTH(a), a, NULL)) return NULL;
   DWORD error = private_security(descriptor(env, a[0]));
   return error == ERROR_SUCCESS ? number(env, 0) : fail(env, error, "Set private Windows security");
+}
+
+/* Compares with the descriptor itself: SDDL built in JS would miss aliases such as LA. */
+static DWORD matches_private_security(HANDLE handle, BOOL *matches) {
+  FILE_ATTRIBUTE_TAG_INFO info;
+  DWORD error = tag_info(handle, &info);
+  if (error != ERROR_SUCCESS) return error;
+  char expected[65], actual[65];
+  PrivateSecurity security = {0};
+  error = build_private_security(!!(info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY), &security);
+  if (error == ERROR_SUCCESS) error = descriptor_digest(&security.descriptor, expected);
+  free_private_security(&security);
+  if (error == ERROR_SUCCESS) error = security_digest(handle, actual);
+  if (error == ERROR_SUCCESS) *matches = strcmp(expected, actual) == 0;
+  return error;
+}
+
+static napi_value is_private(napi_env env, napi_callback_info info) {
+  napi_value a[1], result = NULL;
+  if (!args(env, info, ARRAY_LENGTH(a), ARRAY_LENGTH(a), a, NULL)) return NULL;
+  BOOL matches = FALSE;
+  DWORD error = matches_private_security(descriptor(env, a[0]), &matches);
+  if (error != ERROR_SUCCESS) return fail(env, error, "Check private Windows security");
+  napi_get_boolean(env, matches != FALSE, &result);
+  return result;
 }
 
 static napi_value copy_security(napi_env env, napi_callback_info info) {
@@ -1006,7 +1042,7 @@ static napi_value copy_security(napi_env env, napi_callback_info info) {
     SECURITY_DESCRIPTOR_CONTROL control;
     DWORD revision;
     if (!GetSecurityDescriptorControl(security, &control, &revision)) error = GetLastError();
-    else error = write_security(descriptor(env, a[1]), owner, dacl, !!(control & SE_DACL_PROTECTED));
+    else error = write_security(descriptor(env, a[1]), owner, dacl, !!(control & SE_DACL_PROTECTED), TRUE);
   }
   if (security) LocalFree(security);
   return error == ERROR_SUCCESS ? number(env, 0) : fail(env, error, "Copy Windows security");
@@ -1173,10 +1209,20 @@ static napi_value process_table(napi_env env, napi_callback_info info) {
   return error == ERROR_NO_MORE_FILES ? result : fail(env, error, "Enumerate processes");
 }
 
-static void finalize_job(napi_env env, void *handle, void *hint) {
+typedef struct {
+  HANDLE handle; /* NULL after jobClose */
+} Job;
+
+static void close_job(Job *job) {
+  if (job->handle) CloseHandle(job->handle);
+  job->handle = NULL;
+}
+
+static void finalize_job(napi_env env, void *data, void *hint) {
   (void)env;
   (void)hint;
-  CloseHandle((HANDLE)handle);
+  close_job(data);
+  free(data);
 }
 
 static napi_value job_open(napi_env env, napi_callback_info info) {
@@ -1188,21 +1234,44 @@ static napi_value job_open(napi_env env, napi_callback_info info) {
   DWORD error = job ? ERROR_SUCCESS : GetLastError();
   free(name);
   if (!job) return fail(env, error, "Open Job");
-  napi_value result = NULL;
-  if (napi_create_external(env, job, finalize_job, NULL, &result) != napi_ok) {
+  Job *wrapper = malloc(sizeof(*wrapper));
+  if (!wrapper) {
     CloseHandle(job);
+    return fail(env, ERROR_OUTOFMEMORY, "Allocate Job handle");
+  }
+  wrapper->handle = job;
+  napi_value result = NULL;
+  if (napi_create_external(env, wrapper, finalize_job, NULL, &result) != napi_ok) {
+    CloseHandle(job);
+    free(wrapper);
     return fail(env, ERROR_GEN_FAILURE, "Wrap Job handle");
   }
   return result;
 }
 
-static HANDLE job_handle(napi_env env, napi_value value) {
-  void *handle = NULL;
-  if (napi_get_value_external(env, value, &handle) != napi_ok || !handle) {
+static Job *job_wrapper(napi_env env, napi_value value) {
+  void *job = NULL;
+  if (napi_get_value_external(env, value, &job) != napi_ok || !job) {
     napi_throw_type_error(env, NULL, "Expected a Job handle");
     return NULL;
   }
-  return (HANDLE)handle;
+  return job;
+}
+
+static HANDLE job_handle(napi_env env, napi_value value) {
+  Job *job = job_wrapper(env, value);
+  if (!job) return NULL;
+  if (!job->handle) napi_throw_type_error(env, NULL, "Job handle is closed");
+  return job->handle;
+}
+
+static napi_value job_close(napi_env env, napi_callback_info info) {
+  napi_value values[1];
+  if (!args(env, info, 1, 1, values, NULL)) return NULL;
+  Job *job = job_wrapper(env, values[0]);
+  if (!job) return NULL;
+  close_job(job);
+  return number(env, 0);
 }
 
 static napi_value job_terminate(napi_env env, napi_callback_info info) {
@@ -1272,6 +1341,7 @@ static napi_value init(napi_env env, napi_value exports) {
     {"fstat", NULL, stat_fd, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"sync", NULL, sync_fd, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"setPrivate", NULL, set_private, NULL, NULL, NULL, napi_default_jsproperty, NULL},
+    {"isPrivate", NULL, is_private, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"aclDigest", NULL, acl_digest, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"ownerIsCurrentUser", NULL, owner_is_current_user, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"currentUserSid", NULL, current_user_sid, NULL, NULL, NULL, napi_default_jsproperty, NULL},
@@ -1280,6 +1350,7 @@ static napi_value init(napi_env env, napi_value exports) {
     {"jobOpen", NULL, job_open, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"jobTerminate", NULL, job_terminate, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"jobProcessIds", NULL, job_process_ids, NULL, NULL, NULL, napi_default_jsproperty, NULL},
+    {"jobClose", NULL, job_close, NULL, NULL, NULL, napi_default_jsproperty, NULL},
     {"openNoFollowFd", NULL, open_no_follow, NULL, NULL, NULL, napi_default_jsproperty, NULL}
   };
   if (napi_define_properties(env, exports, ARRAY_LENGTH(functions), functions) != napi_ok) return NULL;

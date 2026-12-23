@@ -496,3 +496,82 @@ test('win32 ACL digest distinguishes DACL protection with identical ACEs', win32
     protectedSddl.replace(/D:P(?:AI)?(?=\()/, 'D:'));
   assert.notEqual(native.aclDigest(fd), digest);
 });
+
+const privateDir = () => import('../../lib/safe-fs/private-dir.mjs');
+
+test('private-dir exports the private folder and file helpers', async () => {
+  const api = await privateDir();
+  for (const name of ['isPrivate', 'ensurePrivateDirectory', 'writePrivateFileAtomic']) {
+    assert.equal(typeof api[name], 'function', name);
+  }
+});
+
+function privateState(api, filename) {
+  const parent = openRoot(path.dirname(filename), { native: buildNative() });
+  try {
+    const name = path.basename(filename);
+    const handle = fs.statSync(filename).isDirectory() ? parent.openDir(name) : parent.openFile(name);
+    try {
+      return api.isPrivate(handle);
+    } finally {
+      handle.close();
+    }
+  } finally {
+    parent.close();
+  }
+}
+
+test('win32 ensurePrivateDirectory creates and narrows a private directory', win32, async t => {
+  const { root } = fixture(t);
+  const api = await privateDir();
+  icacls(root, '/grant', '*S-1-5-32-545:(OI)(CI)(RX)');
+  const created = path.join(root, 'created');
+  api.ensurePrivateDirectory(created);
+  api.ensurePrivateDirectory(created);
+  assert.equal(privateState(api, created), true);
+
+  const existing = path.join(root, 'existing');
+  fs.mkdirSync(existing);
+  fs.writeFileSync(path.join(existing, 'child'), 'value');
+  assert.equal(privateState(api, existing), false);
+  api.ensurePrivateDirectory(existing);
+  assert.equal(privateState(api, existing), true);
+  assert.deepEqual(aceRights(path.join(existing, 'child')), [':(I)(F)', ':(I)(F)']);
+});
+
+test('win32 ensurePrivateDirectory rejects files, links and missing parents', win32, async t => {
+  const { root } = fixture(t);
+  const api = await privateDir();
+  const file = path.join(root, 'file');
+  fs.writeFileSync(file, 'value');
+  assert.throws(() => api.ensurePrivateDirectory(file), { code: 'ENOTDIR' });
+  assert.throws(() => api.ensurePrivateDirectory(path.join(root, 'missing', 'leaf')), { code: 'ENOENT' });
+  assert.equal(fs.existsSync(path.join(root, 'missing')), false);
+  const target = path.join(root, 'target');
+  fs.mkdirSync(target);
+  const before = sddl(target);
+  for (const [name, type] of [['junction', 'junction'], ['symbolic', 'dir']]) {
+    fs.symlinkSync(target, path.join(root, name), type);
+    assert.throws(() => api.ensurePrivateDirectory(path.join(root, name)), { code: 'ELOOP' });
+  }
+  assert.equal(sddl(target), before);
+});
+
+test('win32 writePrivateFileAtomic replaces privately and removes its temporary file', win32, async t => {
+  const { root } = fixture(t);
+  const api = await privateDir();
+  const directory = path.join(root, 'private');
+  api.ensurePrivateDirectory(directory);
+  const filename = path.join(directory, 'token');
+  fs.writeFileSync(filename, 'previous and longer');
+  api.writePrivateFileAtomic(directory, 'token', Buffer.from('first'));
+  assert.equal(fs.readFileSync(filename, 'utf8'), 'first');
+  api.writePrivateFileAtomic(directory, 'token', Buffer.from('second'));
+  assert.equal(fs.readFileSync(filename, 'utf8'), 'second');
+  assert.equal(privateState(api, filename), true);
+  assert.deepEqual(fs.readdirSync(directory), ['token']);
+
+  fs.mkdirSync(path.join(directory, 'occupied'));
+  assert.throws(() => api.writePrivateFileAtomic(directory, 'occupied', Buffer.from('value')));
+  assert.deepEqual(fs.readdirSync(directory).sort(), ['occupied', 'token']);
+});

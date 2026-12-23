@@ -243,3 +243,12 @@ jobs:
           tests/node/runtime-handoff-record.test.mjs
           tests/node/runtime-target-preparation.test.mjs
           tests/node/runtime-verification.test.mjs
+      - name: Windows installer tests (P3)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        run: >-
+          node --test --test-timeout=240000
+          tests/node/safe-fs-win32.test.mjs
+          tests/node/safe-fs-owner.test.mjs

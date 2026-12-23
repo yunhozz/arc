@@ -103,7 +103,7 @@
     - `writePrivateFileAtomic(directory, name, bytes) -> void`: 임시 파일을 `createExclusive`·`0o600`으로 만들어 쓰고, sync한 뒤 `renameTo`합니다. 실패하면 임시 파일을 지웁니다.
   - win32 `Handle.chmod(mode)`: `(mode & 0o077) === 0`이면 `native.setPrivate(fd)`. 파일은 owner write 비트에 맞춰 READONLY를 켜거나 끄고, 폴더는 READONLY를 건드리지 않습니다.
 
-- [ ] **Step 1: 실패 테스트 작성**
+- [x] **Step 1: 실패 테스트 작성**
   - `win32 copySecurity never adds access`: 상속, 명시 ACE, 본인 전용 원본을 본인 전용 폴더 안의 새 파일에 복사하면 `aclDigest`가 같아야 합니다. 부모 폴더에 `(CI)` 쓰기 ACE를 둔 경우도 같습니다.
   - `win32 setPrivate on a directory narrows existing children`: J78 회귀 확인입니다.
   - `win32 isPrivate` 케이스: 본인 전용 파일·폴더는 true, 상속 파일, ACE가 하나 더 있는 파일, 보호가 풀린 DACL, 다른 owner는 false.
@@ -111,11 +111,11 @@
   - `win32 chmod` 케이스: 0o600, 0o644(DACL 유지), 0o400과 복원, 폴더 0o700.
   - `private-dir` 케이스: 생성, 기존 폴더 축소, `ENOTDIR`, 링크 거부, 원자 교체, 실패 시 임시 파일 정리.
   - `posix chmod still calls fchmod with the requested mode`
-- [ ] **Step 2: 실패 확인**: macOS에서 `node --test tests/node/safe-fs.test.mjs tests/node/safe-fs-win32.test.mjs tests/node/safe-fs-owner.test.mjs`. win32 케이스는 skip이고 새 import는 실패해야 합니다.
-- [ ] **Step 3: 구현**: `copy_security`만 `SetKernelObjectSecurity`로 기록합니다. `setPrivate`의 `SetSecurityInfo`는 바꾸지 않습니다(J78). owner 거부의 `EPERM` 변환과 "같은 owner면 `WRITE_OWNER`를 요구하지 않음"(J77)을 유지합니다.
-- [ ] **Step 4: 생성물 갱신**: `node scripts/build.mjs && node scripts/update-manifest.mjs`, `npm run check:manifest`, `npm run check:baselines`(diff가 이 task 때문이면 `npm run update:baselines`).
-- [ ] **Step 5: 통과 확인**: macOS에서 Step 2 명령과 `node --test tests/node/manifest.test.mjs`. Windows CI에서 win32 케이스 PASS.
-- [ ] **Step 6: Orchestrator 수락 후 커밋**
+- [x] **Step 2: 실패 확인**: macOS에서 `node --test tests/node/safe-fs.test.mjs tests/node/safe-fs-win32.test.mjs tests/node/safe-fs-owner.test.mjs`. win32 케이스는 skip이고 새 import는 실패해야 합니다.
+- [x] **Step 3: 구현**: `copy_security`만 `SetKernelObjectSecurity`로 기록합니다. `setPrivate`의 `SetSecurityInfo`는 바꾸지 않습니다(J78). owner 거부의 `EPERM` 변환과 "같은 owner면 `WRITE_OWNER`를 요구하지 않음"(J77)을 유지합니다.
+- [x] **Step 4: 생성물 갱신**: `node scripts/build.mjs && node scripts/update-manifest.mjs`, `npm run check:manifest`, `npm run check:baselines`(diff가 이 task 때문이면 `npm run update:baselines`).
+- [x] **Step 5: 통과 확인**: macOS에서 Step 2 명령과 `node --test tests/node/manifest.test.mjs`. Windows CI에서 win32 케이스 PASS.
+- [x] **Step 6: Orchestrator 수락 후 커밋**
 
 **필수 확인**: Tester. 관련 테스트는 `safe-fs`, `safe-fs-win32`, `safe-fs-owner`, `manifest`, `native-loader`이고 check script는 `check:manifest`, `check:baselines`입니다. Windows CI 로그를 증거로 냅니다.
 

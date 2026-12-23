@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { loadNative, openNoFollowSync } from '../../lib/safe-fs/native.mjs';
+import { descriptorOf, openRoot } from '../../lib/safe-fs/index.mjs';
+import {
+  createJobName, launcherInvocation, loadNative, openNoFollowSync, resolveNativeExecutable,
+} from '../../lib/safe-fs/native.mjs';
 
 function windowsTest(name, run) {
   test(name, { skip: process.platform !== 'win32' }, t => {
@@ -25,7 +28,7 @@ windowsTest('win32 exports the twelve base and added functions', native => {
   for (const name of [
     'openRoot', 'openAt', 'mkdir', 'unlink', 'rmdir', 'rename', 'renameExclusive',
     'setTimes', 'symlink', 'readlink', 'readDir', 'lstat', 'fstat', 'sync',
-    'setPrivate', 'aclDigest', 'ownerIsCurrentUser', 'currentUserSid', 'copySecurity', 'openNoFollowFd', 'longPath',
+    'setPrivate', 'aclDigest', 'ownerIsCurrentUser', 'currentUserSid', 'copySecurity', 'openNoFollowFd', 'longPath', 'isPrivate', 'jobClose',
   ]) assert.equal(typeof native[name], 'function', name);
 });
 
@@ -303,5 +306,150 @@ windowsTest('win32 maps sharing violation to EBUSY', async (native, root, dir) =
   } finally {
     child.stdin.end();
     await stopped;
+  }
+});
+
+function icacls(...args) {
+  return execFileSync('C:\\Windows\\System32\\icacls.exe', args, { encoding: 'utf8' });
+}
+
+function aceRights(filename) {
+  return icacls(filename).match(/:\([^)\r\n]+\)[^\r\n]*/g)?.map(ace => ace.trim());
+}
+
+windowsTest('win32 copySecurity never adds access', (native, root, _dir, keep) => {
+  for (const writable of [false, true]) {
+    for (const kind of ['inherited', 'explicit', 'private']) {
+      const label = `${kind}${writable ? '-ci-write' : ''}`;
+      const parentPath = path.join(root, label);
+      fs.mkdirSync(parentPath);
+      if (writable) icacls(parentPath, '/grant', '*S-1-5-32-545:(CI)(WD,AD)');
+      const filename = path.join(parentPath, 'a.txt');
+      fs.writeFileSync(filename, 'old');
+      if (kind === 'explicit') icacls(filename, '/grant', '*S-1-5-32-545:(R)');
+      const parent = keep(native.openRoot(parentPath));
+      const prior = keep(native.openAt(parent, 'a.txt', 0, 0, 0, 0, 0));
+      if (kind === 'private') native.setPrivate(prior);
+      const expected = native.aclDigest(prior);
+      native.mkdir(parent, 'stage', 0o700);
+      const stage = keep(native.openAt(parent, 'stage', 1, 0, 0, 0, 0));
+      const next = keep(native.openAt(stage, 'new.txt', 0, 1, 1, 0o600, 1));
+      native.copySecurity(prior, next);
+      assert.equal(native.aclDigest(next), expected, `${label}: staged copy`);
+      native.renameExclusive(parent, 'a.txt', stage, 'previous');
+      native.renameExclusive(stage, 'new.txt', parent, 'a.txt');
+      native.copySecurity(prior, next);
+      assert.equal(native.aclDigest(next), expected, `${label}: published copy`);
+      assert.equal(native.aclDigest(prior), expected, `${label}: source unchanged`);
+    }
+  }
+});
+
+windowsTest('win32 setPrivate on a directory narrows existing children', (native, root, _dir, keep) => {
+  icacls(root, '/grant', '*S-1-5-32-545:(OI)(CI)(RX)');
+  const directory = path.join(root, 'private');
+  const file = path.join(directory, 'file.txt');
+  const child = path.join(directory, 'child');
+  fs.mkdirSync(child, { recursive: true });
+  fs.writeFileSync(file, 'value');
+  for (const filename of [file, child]) assert.match(icacls(filename), /\(RX\)/);
+  native.setPrivate(keep(native.openRoot(directory)));
+  assert.deepEqual(aceRights(file), [':(I)(F)', ':(I)(F)']);
+  assert.deepEqual(aceRights(child), [':(I)(OI)(CI)(F)', ':(I)(OI)(CI)(F)']);
+});
+
+windowsTest('win32 isPrivate accepts only the setPrivate security', (native, root, dir, keep) => {
+  const open = name => keep(native.openAt(dir, name, 0, 0, 0, 0, 0));
+  const file = name => {
+    fs.writeFileSync(path.join(root, name), name);
+    return open(name);
+  };
+  const narrowed = name => {
+    const fd = file(name);
+    native.setPrivate(fd);
+    assert.equal(native.isPrivate(fd), true, name);
+    return fd;
+  };
+  narrowed('private');
+  assert.equal(native.isPrivate(keep(native.openAt(dir, 'created', 0, 1, 1, 0o600, 1))), true);
+  native.mkdir(dir, 'directory', 0o700);
+  assert.equal(native.isPrivate(keep(native.openAt(dir, 'directory', 1, 0, 0, 0, 0))), true);
+  assert.equal(native.isPrivate(file('inherited')), false);
+  const extra = narrowed('extra');
+  icacls(path.join(root, 'extra'), '/grant', '*S-1-5-32-545:(R)');
+  assert.equal(native.isPrivate(extra), false);
+  const unprotected = narrowed('unprotected');
+  icacls(path.join(root, 'unprotected'), '/inheritance:e');
+  assert.equal(native.isPrivate(unprotected), false);
+  const owned = narrowed('owned');
+  icacls(path.join(root, 'owned'), '/setowner', '*S-1-5-32-544');
+  assert.equal(native.isPrivate(owned), false);
+});
+
+windowsTest('win32 jobClose releases the Job name', async (native, _root, _dir, _keep, t) => {
+  const launcher = resolveNativeExecutable('arc-launcher');
+  const jobName = createJobName();
+  const launch = code => {
+    const { args } = launcherInvocation({
+      launcher, jobName, noWindow: true, file: process.execPath, args: ['-e', code],
+    });
+    const child = spawn(launcher, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 20000 });
+    const closed = once(child, 'close');
+    t.after(async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await closed;
+    });
+    return { child, closed };
+  };
+  const holder = launch('console.log("ready"); setInterval(() => {}, 1000)');
+  await Promise.race([
+    once(holder.child.stdout, 'data'),
+    holder.closed.then(([code]) => assert.fail(`Launcher exited early with ${code}`)),
+  ]);
+  const job = native.jobOpen(jobName);
+  native.jobTerminate(job);
+  await holder.closed;
+  assert.equal((await launch('process.exit(0)').closed)[0], 0xA4C0);
+  assert.equal(native.jobClose(job), 0);
+  assert.equal(native.jobClose(job), 0);
+  assert.throws(() => native.jobTerminate(job), TypeError);
+  assert.throws(() => native.jobProcessIds(job), TypeError);
+  assert.equal((await launch('process.exit(0)').closed)[0], 0);
+});
+
+windowsTest('win32 chmod maps private and read-only modes', (native, root) => {
+  fs.writeFileSync(path.join(root, 'file'), 'value');
+  fs.writeFileSync(path.join(root, 'shared'), 'value');
+  fs.mkdirSync(path.join(root, 'directory'));
+  const parent = openRoot(root, { native });
+  const file = parent.openFile('file');
+  const shared = parent.openFile('shared');
+  const directory = parent.openDir('directory');
+  const isPrivate = handle => native.isPrivate(descriptorOf(handle).fd);
+  const permissions = handle => handle.stat().mode & 0o777n;
+
+  try {
+    file.chmod(0o600);
+    assert.equal(isPrivate(file), true);
+    assert.equal(permissions(file), 0o666n);
+
+    const inherited = shared.stat().aclDigest;
+    shared.chmod(0o644);
+    assert.equal(shared.stat().aclDigest, inherited);
+    assert.equal(permissions(shared), 0o666n);
+
+    file.chmod(0o400);
+    assert.equal(isPrivate(file), true);
+    assert.equal(permissions(file), 0o444n);
+    file.chmod(0o600);
+    assert.equal(permissions(file), 0o666n);
+
+    directory.chmod(0o700);
+    assert.equal(isPrivate(directory), true);
+    directory.chmod(0o500);
+    assert.equal(permissions(directory), 0o777n);
+  } finally {
+    file.chmod(0o600);
+    for (const handle of [directory, shared, file, parent]) handle.close();
   }
 });
