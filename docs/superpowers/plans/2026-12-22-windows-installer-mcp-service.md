@@ -254,13 +254,13 @@ win32 메서드:
 **Files:**
 - Modify: `lib/installer/mcp-registration.mjs`, `lib/installer/agent-browser.mjs`, `lib/npm/context.mjs`, `lib/npm/upgrade.mjs`(npx bootstrap), `lib/management/version-check.mjs`
 - Modify: `.github/workflows/native-prebuilds.yml`
-- Test: `tests/node/mcp-registration.test.mjs`, `agent-browser-record.test.mjs`, `npm-context.test.mjs`
+- Test: `tests/node/mcp-registration.test.mjs`, `agent-browser-record.test.mjs`, `npm-context.test.mjs`, `version-check.test.mjs`, `mcp-lifecycle.test.mjs`(권한 축소 케이스의 win32 skip 제거), `fixtures/fake-npm.mjs`(win32 npm 배치)
 - 생성물(in-task): `MANIFEST.sha256`, 조건부 `tests/node/fixtures/installed-layout-golden.json`
 
 **Parallel:**
 - Batch: B5
 - After: T4
-- Paths: `lib/installer/mcp-registration.mjs`, `lib/installer/agent-browser.mjs`, `lib/npm/context.mjs`, `lib/npm/upgrade.mjs`, `lib/management/version-check.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/mcp-registration.test.mjs`, `tests/node/agent-browser-record.test.mjs`, `tests/node/npm-context.test.mjs`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+- Paths: `lib/installer/mcp-registration.mjs`, `lib/installer/agent-browser.mjs`, `lib/npm/context.mjs`, `lib/npm/upgrade.mjs`, `lib/management/version-check.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/mcp-registration.test.mjs`, `tests/node/agent-browser-record.test.mjs`, `tests/node/npm-context.test.mjs`, `tests/node/version-check.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `tests/node/fixtures/fake-npm.mjs`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
 - Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (in-task), `.github/workflows/native-prebuilds.yml` (task 순서대로)
 - Serial reason: `MANIFEST.sha256`과 workflow를 앞 task와 함께 갖습니다. 코드 의존은 T1뿐입니다.
 
@@ -271,16 +271,16 @@ win32 메서드:
   - win32 설정 권한 축소는 mode 비트가 아니라 `isPrivate`로 판정하고 `narrowedMode: 0o600`을 보고합니다. 이미 본인 전용인 파일을 다시 쓰면 본인 전용을 유지합니다.
   - `resolveAgentBrowser({packageRoot, runtime, runVersion})`: win32 x64는 `cli-win32-x64-msvc`의 `bin/agent-browser.exe`이고 `--version` 실행으로 판정합니다. win32 arm64는 `null`입니다.
   - `npmExecutable(env, platform = process.platform)`: win32는 `npm_execpath`, 그다음 `PATH`(대소문자 무시) 각 절대 경로의 `node_modules\npm\bin\npm-cli.js` 순서입니다. 패키지 이름과 경로 검사는 그대로 합니다.
-  - npx bootstrap: win32는 PATH의 `.bin` 폴더 중 `arc.cmd`가 있는 곳에서 `..\@yunhozz\arc\bin\arc.mjs`를 찾습니다. 이름, 버전, 진입점 검사는 그대로 합니다.
+  - npx bootstrap: win32는 PATH의 `.bin` 폴더 중 `arc.cmd`가 있는 곳에서 `..\@yunhozz\arc\bin\arc.mjs`를 찾습니다. 이름, 버전, 진입점 검사는 그대로 합니다. win32의 `npm exec`는 명령을 `cmd.exe`로 실행하므로 스크립트를 한 줄로 넘깁니다. 실행 파일은 `process.execPath` 절대 경로를 씁니다. 이름만 넘기면 현재 폴더나 프로젝트 `.bin`의 다른 `node`가 실행될 수 있기 때문입니다. npm 10은 위치 인자의 실행 파일 경로를 감싸지 않으므로, 전체 명령을 cmd.exe 규칙으로 이스케이프해 `--call` 한 인자로 넘기고 `--script-shell`은 `<SystemRoot>\System32\cmd.exe`로 고정합니다. 자식 `PATH`는 바꾸지 않습니다. Node가 공백이 있는 폴더에 있을 때 실제 `npm exec`(오프라인, 로컬 패키지)로 확인합니다.
 
-- [ ] **Step 1: 실패 테스트 작성**: 위 동작마다 platform 주입 케이스를 두고, win32에서는 축소가 한 번만 일어나는지, 기록 파일이 본인 전용이고 현재 기록으로 인식되는지, 실제 `Path`에서 `npmExecutable`이 성공하는지 확인합니다. 현재 폴더와 상대 PATH 항목은 후보가 아니어야 합니다.
-- [ ] **Step 2: 실패 확인**: macOS에서 세 테스트 파일. 새 케이스만 실패해야 합니다.
-- [ ] **Step 3: 구현**
-- [ ] **Step 4: 생성물 갱신**: T1 Step 4와 같습니다.
-- [ ] **Step 5: 통과 확인**: macOS에서 세 파일과 `node --test "tests/node/npm-lifecycle*.test.mjs" tests/node/mcp-management.test.mjs tests/node/manifest.test.mjs`. Windows CI에서 세 파일 PASS.
-- [ ] **Step 6: Orchestrator 수락 후 커밋**
+- [x] **Step 1: 실패 테스트 작성**: 위 동작마다 platform 주입 케이스를 두고, win32에서는 축소가 한 번만 일어나는지, 기록 파일이 본인 전용이고 현재 기록으로 인식되는지, 실제 `Path`에서 `npmExecutable`이 성공하는지 확인합니다. 현재 폴더와 상대 PATH 항목은 후보가 아니어야 합니다.
+- [x] **Step 2: 실패 확인**: macOS에서 세 테스트 파일. 새 케이스만 실패해야 합니다.
+- [x] **Step 3: 구현**
+- [x] **Step 4: 생성물 갱신**: T1 Step 4와 같습니다.
+- [x] **Step 5: 통과 확인**: macOS에서 세 파일과 `node --test "tests/node/npm-lifecycle*.test.mjs" tests/node/mcp-management.test.mjs tests/node/manifest.test.mjs`. Windows CI에서 세 파일 PASS.
+- [x] **Step 6: Orchestrator 수락 후 커밋**
 
-**필수 확인**: Tester. 관련 테스트는 `mcp-registration`, `agent-browser-record`, `npm-context`, `npm-lifecycle*`, `mcp-management`(업데이트 확인), `manifest`이고 check script는 `check:manifest`, `check:baselines`입니다.
+**필수 확인**: Tester. 관련 테스트는 `mcp-registration`, `agent-browser-record`, `npm-context`, `version-check`, `mcp-lifecycle`, `npm-lifecycle*`, `mcp-management`(업데이트 확인), `manifest`이고 check script는 `check:manifest`, `check:baselines`입니다.
 
 ---
 
@@ -289,13 +289,13 @@ win32 메서드:
 **Files:**
 - Create: `tests/node/windows-e2e.test.mjs`(win32에서만 실행)
 - Modify: `.github/workflows/native-prebuilds.yml`
-- Modify: `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/role-observe.test.mjs`(진단 정보만)
+- Modify: `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/role-observe.test.mjs`, `tests/node/role-fixtures.mjs`(진단 정보만)
 - 생성물: 없음. `tests/`와 `.github/`는 MANIFEST 대상이 아닙니다.
 
 **Parallel:**
 - Batch: B6
 - After: T5
-- Paths: `tests/node/windows-e2e.test.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/role-observe.test.mjs`
+- Paths: `tests/node/windows-e2e.test.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/role-observe.test.mjs`, `tests/node/role-fixtures.mjs`
 - Shared: none
 - Serial reason: 설치 패키지가 T1–T5 동작 전체를 필요로 합니다.
 
@@ -305,7 +305,7 @@ win32 메서드:
   - MCP: 설치 프로세스가 끝난 뒤에도 health가 true, Run 값이 `renderRunCommand` 결과와 같음, Job 안에 node 2개, 서버를 종료하면 다시 살아남, 끄고 켜기, 제거 뒤 런처 사본과 Run 값이 없음. 실제 Run 값은 시작 전에 없었는지 확인하고 `finally`에서 지웁니다.
   - 설치된 전역 패키지에서 `inspectNpmContext`가 `global`을 반환.
   - 실제 `@anthropic-ai/claude-code`를 임시 prefix에 설치해 MCP 등록, 조회, 제거. 인증이 필요해 실패하면 이 케이스만 skip하고 §12.3 #7로 옮깁니다.
-- [ ] **Step 2: 간헐 실패 진단**: 과거에 실패한 여섯 지점(`role-bridge-resume` "resume is denied…", `role-bridge-run` "killed supervisor leads…"·"Claude init with extra tool…", `role-observe` "T3 accepts an in-scope commit…", `role-bridge-run` "T7-end-to-end: cancelling a running Claude scouter…"·"second run-dispatch for the same dispatch…")의 단정 메시지에 lease 상태와 사유, 자식 종료 코드, 바뀐 경로를 넣습니다. CI 51264640442의 실패는 `processAlive(lease.supervisor)`가 false일 때만 나오는 결과이므로, supervisor의 기록된 pid·시작 시각, 실패 시점의 프로세스 표 행, 표 조회 오류도 넣어 실제 종료와 조회 실패를 구분합니다. CI 51284904333의 `unknown`은 heartbeat가 끊긴 뒤에만 나오므로 supervisor가 시작 직후 종료했을 수 있습니다. supervisor의 종료 코드, stderr, 마지막 heartbeat 시각도 남깁니다. 단정 조건과 재시도는 바꾸지 않습니다.
+- [ ] **Step 2: 간헐 실패 진단**: 과거에 실패한 여섯 지점(`role-bridge-resume` "resume is denied…", `role-bridge-run` "killed supervisor leads…"·"Claude init with extra tool…", `role-observe` "T3 accepts an in-scope commit…", `role-bridge-run` "T7-end-to-end: cancelling a running Claude scouter…"·"second run-dispatch for the same dispatch…")의 단정 메시지에 lease 상태와 사유, 자식 종료 코드, 바뀐 경로를 넣습니다. CI 51264640442의 실패는 `processAlive(lease.supervisor)`가 false일 때만 나오는 결과이므로, supervisor의 기록된 pid·시작 시각, 실패 시점의 프로세스 표 행, 표 조회 오류도 넣어 실제 종료와 조회 실패를 구분합니다. CI 51284904333의 `unknown`은 heartbeat가 끊긴 뒤에만 나오므로 supervisor가 시작 직후 종료했을 수 있습니다. supervisor의 종료 코드, stderr, 마지막 heartbeat 시각도 남깁니다. 테스트 준비용 `git` 명령이 출력 없이 실패한 두 지점(`role-observe` "extra entry records a parent replacement after reading", CI 51290952733의 `role-fixtures.mjs` `createRoutingFixture`)에는 명령, 종료 코드(16진수 포함), signal, spawn 오류, stderr를 넣습니다. 자식 프로세스가 출력 없이 바로 끝난다는 공통점이 있어 Windows 러너의 자원 부족으로 프로세스 초기화가 실패했을 가능성을 의심하며, 실패 시점의 여유 메모리와 프로세스 수도 남겨 확인합니다. 단정 조건과 재시도는 바꾸지 않습니다.
 - [ ] **Step 3: 실행 확인**: Windows CI에서 E2E와 windows job 전체 PASS. macOS에서는 E2E가 skip이고 세 role 테스트 파일이 PASS여야 합니다.
 - [ ] **Step 4: Orchestrator 수락 후 커밋**
 
@@ -334,6 +334,9 @@ win32 메서드:
 | `acquisition.mjs` 제외 | 메인테이너 전용이고 승인된 §1의 범위 밖 |
 | (v3) T3에 `lib/safe-fs/native.mjs`와 테스트 준비 파일 추가, T6 진단 항목 보강 | Windows CI에서 서버 복사 한 번에 약 24초가 걸리는 원인과 테스트 준비 파일의 `PATH` 문제를 확인함. 범위와 동작 계약은 그대로 |
 | (v4) T4에 `native/launcher_win.c`와 `launcher.args` 추가, T6 진단 지점 추가 | Run 값의 260자 제한(Microsoft 문서)을 사용자 이름 8자에서도 넘어 자동 시작이 조용히 실패할 수 있음(J93). 런처 재빌드는 T1의 네이티브 변경과 함께 P5에서 함 |
+| (v5) T5에 `mcp-lifecycle.test.mjs`·`version-check.test.mjs`, T6에 `role-fixtures.mjs`와 진단 지점 두 곳 추가 | 권한 축소 케이스의 win32 skip이 `mcp-lifecycle`에 있고 새 버전 확인은 `version-check`가 검사함. 새 간헐 실패가 테스트 준비 단계에서 나옴. 범위와 동작 계약은 그대로 |
+| (v6) T5에 `fixtures/fake-npm.mjs`와 npx 명령 전달 방식 추가 | 가짜 npm 준비 파일이 POSIX 배치만 만들어 Windows 업데이트 확인 테스트가 실제 npm을 찾음. npm 버전에 따라 `npm exec`가 공백이 있는 Node 경로(`C:\Program Files\nodejs`)를 감싸지 않을 수 있음. 범위는 그대로 |
+| (v7) npx 명령을 `--call`과 절대 경로로 전달 | v6의 이름만 넘기는 방식은 현재 폴더나 프로젝트 `.bin`의 다른 `node`를 실행할 수 있음. npm 10.9.4와 11.21.3 소스에서 `--call`은 그대로 실행되고 npm 10은 위치 인자의 경로를 감싸지 않음을 확인함 |
 
 ## 작성자 판단
 

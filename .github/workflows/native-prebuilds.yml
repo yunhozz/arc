@@ -258,3 +258,7 @@ jobs:
           tests/node/mcp-service.test.mjs
           tests/node/mcp-management.test.mjs
           tests/node/mcp-lifecycle.test.mjs
+          tests/node/mcp-registration.test.mjs
+          tests/node/agent-browser-record.test.mjs
+          tests/node/npm-context.test.mjs
+          tests/node/version-check.test.mjs

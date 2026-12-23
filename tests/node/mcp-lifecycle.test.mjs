@@ -236,19 +236,19 @@ test('Linux passes current user bus variables only to systemctl and keeps them o
   assert.deepEqual(f.config().env, configEnv);
 });
 
-test('install reports when it narrows permissions on an existing client config', {
-  skip: process.platform === 'win32' && 'narrowing is judged by POSIX mode bits; the win32 DACL rule (spec §7.3) is P3 T5',
-}, async t => {
+test('install reports when it narrows permissions on an existing client config', async t => {
   const {createMcpStep} = await loadStep();
   const f = fixture(t, {installed: ['codex']});
   fs.writeFileSync(f.codex, 'model = "keep"\n');
   fs.chmodSync(f.codex, 0o644);
   const mcp = createMcpStep(f.options);
+  if (process.platform === 'win32') assert.equal(isPrivatePath(f.codex), false);
 
   const installed = await mcp.ensure(f.context);
   assert.equal(installed.status, 'ok');
   assert.ok(installed.rows.includes('MCP: Codex config permissions narrowed to 0600'));
-  assert.equal(fs.statSync(f.codex).mode & 0o777, 0o600);
+  if (process.platform === 'win32') assert.equal(isPrivatePath(f.codex), true);
+  else assert.equal(fs.statSync(f.codex).mode & 0o777, 0o600);
 
   const reapplied = await mcp.ensure(f.context);
   assert.equal(reapplied.status, 'ok');
@@ -694,7 +694,6 @@ test('a server that holds the native addon does not block the server copy swap',
     await exited;
   });
   const {createMcpStep} = await loadStep();
-  // Claude only: on win32 a second ensure also reports narrowing an existing Codex config (P3 T5).
   const f = fixture(t, {installed: ['claude']});
   const mcp = createMcpStep(f.options);
   assert.equal((await mcp.ensure(f.context)).status, 'ok');
