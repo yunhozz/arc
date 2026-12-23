@@ -71,6 +71,12 @@
 | runtime hash의 위치(TI) | `pinned-outputs.json`이 아니라 `tests/node/runtime-versions.test.mjs`의 `baselineHash`를 바꾼다 | `pinned-outputs.json`은 갱신 안내만 담고 있고 값은 테스트 파일에 있다 |
 | TI의 변경 파일 | `MANIFEST.sha256`, `tests/node/runtime-versions.test.mjs`로 확정 | T5 커밋의 사본에서 재생성해 확인했다. baseline과 golden은 바뀌지 않고 `lib/runtime`과 `shared/skill/runtime`은 Git이 추적하지 않는다 |
 
+### 최종 검증 뒤 개정 (2026-12-23)
+
+| 항목 | 개정 | 이유 |
+|---|---|---|
+| 후속 task TF1 추가 | 테스트용 패키지 파일 목록 두 곳에 `native/sandbox_linux.c`를 넣는다 | 최초 final-mode Tester에서 93개가 실패했다. T3가 보호 파일을 추가하면서 테스트 fixture의 목록을 빠뜨렸다. 제품 코드의 목록에는 들어 있다 |
+
 ## Global Constraints
 
 - **macOS 동작 불변**(완료 기준 8). darwin에서 다음 값과 경로는 그대로다.
@@ -750,6 +756,39 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
 **완료 기준**: Step 2가 모두 PASS한다. diff는 재생성 결과뿐이다.
 
 **필요 검사**: fresh Tester(task mode)가 Step 2를 실행한다. 이어서 T3 Step 6에서 미룬 `manifest.test.mjs` 실패가 해소됐는지 확인한다.
+
+---
+
+### Task TF1: 테스트용 패키지 목록에 `native/sandbox_linux.c` 추가(최종 검증 후속)
+
+**Files:**
+- Modify: `tests/node/fixtures/platforms/package-root.mjs`(복사 목록), `tests/node/fixtures/pinned-outputs.json`(`manifest` 항목의 `sources`)
+- 제품 코드, `MANIFEST.sha256`, runtime hash는 바꾸지 않는다.
+
+**Parallel:**
+- Batch: 최종 검증 후속
+- After: TI
+- Paths: 위 두 파일
+- Shared: none
+- Serial reason: none
+
+**Steps**
+- [x] **Step 1: RED 확인.** `node --test tests/node/anchor-flip.test.mjs`가 `Missing entry or hash mismatch: native/sandbox_linux.c`로 실패한다.
+- [x] **Step 2: 수정.** 두 목록의 `native/launcher_win.c` 뒤에 `native/sandbox_linux.c`를 넣는다.
+- [x] **Step 3: 확인.** 실패했던 9개 파일과 `related-tests`, `test-baselines`가 PASS하고 `npm run check:manifest`, `npm run check:baselines`가 종료 코드 0이다.
+- [x] **Step 4: Commit(Orchestrator, final-mode recheck와 수락 후).** `git commit -m "test: 테스트용 패키지 목록에 sandbox_linux.c 추가"`
+
+**완료 기준**
+- 최초 최종 검증에서 실패한 93개 테스트가 이름별로 모두 통과한다.
+- 두 파일 밖의 구현 변경이 없다.
+
+**관련 테스트·검사**: `anchor-flip`, `anchor-migration`, `capability-surfaces`, `gemini-composite`, `hardcoding-residual`, `install-mode-n-platform`, `management-status`, `mcp-management`, `upgrade-reapply`(실패했던 파일), `related-tests`, `test-baselines`(`pinned-outputs.json`을 읽음). 새 final-mode Tester가 `finalScope: recheck`로 확인한다.
+
+**최종 검증 결과** (2026-12-23, HEAD 6b99e434)
+- 최초 final-mode Tester: 관련 테스트 151개 파일에서 93개 실패(이 task의 원인), 그 밖의 실패 없음. 검사 스크립트 6개 통과.
+- recheck: 19개 파일 545개와 추가 9개 파일이 모두 통과. 실패했던 93개는 이름별로 통과 확인. 기준 모두 충족.
+- CI run 51244299203: 6개 job 성공(macOS arm64는 runner 부족으로 두 번 취소된 뒤 세 번째에 통과). 실제 Chrome 격리와 agent-browser 연결 통과.
+- 전체 회귀: 실행하지 않음(사용자 결정). Windows CI의 기존 간헐 실패는 P3에서 처리한다(사용자 결정).
 
 ---
 
