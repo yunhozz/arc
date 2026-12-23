@@ -64,6 +64,13 @@
 | `isolation_unavailable`의 문구(T5) | `message`는 win32에서만 붙인다 | Linux도 같은 코드를 쓰게 되는데 문구는 Windows 전용이다 |
 | `role-bridge-run.test.mjs`(T5) | T5의 Paths와 검사에 추가 | service fixture가 Linux에서 macOS 시작 경로를 mock으로 통과시킨다 |
 
+### T5 뒤 개정 (2026-12-23)
+
+| 항목 | 개정 | 이유 |
+|---|---|---|
+| runtime hash의 위치(TI) | `pinned-outputs.json`이 아니라 `tests/node/runtime-versions.test.mjs`의 `baselineHash`를 바꾼다 | `pinned-outputs.json`은 갱신 안내만 담고 있고 값은 테스트 파일에 있다 |
+| TI의 변경 파일 | `MANIFEST.sha256`, `tests/node/runtime-versions.test.mjs`로 확정 | T5 커밋의 사본에서 재생성해 확인했다. baseline과 golden은 바뀌지 않고 `lib/runtime`과 `shared/skill/runtime`은 Git이 추적하지 않는다 |
+
 ## Global Constraints
 
 - **macOS 동작 불변**(완료 기준 8). darwin에서 다음 값과 경로는 그대로다.
@@ -148,7 +155,7 @@
 | `lib/runtime/*.mjs`, `shared/skill/runtime/*` | `node scripts/build.mjs && node scripts/update-runtime-assets.mjs` | `node scripts/update-runtime-assets.mjs --check` | TI |
 | `MANIFEST.sha256` | `node scripts/update-manifest.mjs` | `npm run check:manifest` | TI |
 | 설치 baseline(`update:baselines` 출력) | `npm run update:baselines` | `npm run check:baselines` | TI |
-| `tests/node/fixtures/pinned-outputs.json` `runtime-hash` | 다시 계산한 runtime hash를 `baselineHash`에 넣는다(`pinned-outputs.json:5-11`) | `node --test tests/node/runtime-versions.test.mjs` | TI |
+| `tests/node/runtime-versions.test.mjs` `baselineHash` | 다시 계산한 runtime hash를 넣는다(안내: `pinned-outputs.json:5-11`) | `node --test tests/node/runtime-versions.test.mjs` | TI |
 | `prebuilds/index.json`, `prebuilds/linux-{x64,arm64}-gnu/arc-sandbox`, `manifest.mjs` 필수 실행 파일 목록 | 5개 tuple 재빌드(J40, J70) | `node --test tests/node/native-loader.test.mjs` | P5(plan 외부) |
 | `README*.md`, `docs/harness-operation*.md`(browser-cdp Linux 조건) | 수동 편집 | `npm run check:baselines` | P5(plan 외부, §10 문서) |
 
@@ -713,13 +720,14 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
 ### Task TI: P4 산출물·MANIFEST·baseline·pin 재생성(§17.3, J72)
 
 **Files:**
-- Modify (재생성 결과만): `lib/runtime/*.mjs`, `shared/skill/runtime/*`, `MANIFEST.sha256`, `tests/node/fixtures/pinned-outputs.json`(`runtime-hash`), `npm run update:baselines`가 쓰는 baseline 파일, `tests/node/fixtures/installed-layout-golden.json`과 그 hash pin
-  - baseline 파일의 정확한 경로는 Orchestrator가 TI brief에 확정한다. 대상은 `rendering-baseline.mjs`와 `installed-layout.mjs`의 출력이다.
+- Modify (재생성 결과만): `MANIFEST.sha256`, `tests/node/runtime-versions.test.mjs`(`baselineHash`)
+  - 재생성 명령은 Git이 추적하지 않는 `lib/runtime/*.mjs`와 `shared/skill/runtime/*`도 쓴다.
+  - `rendering-baseline.json`과 `installed-layout-golden.json`은 바뀌지 않아야 한다. 바뀌면 멈추고 보고한다.
 
 **Parallel:**
 - Batch: B5
 - After: T2, T3, T4, T5
-- Paths: `lib/runtime/`, `shared/skill/runtime/`, `MANIFEST.sha256`, `tests/node/fixtures/pinned-outputs.json`, baseline 출력 파일(brief 확정)
+- Paths: `MANIFEST.sha256`, `tests/node/runtime-versions.test.mjs`
 - Shared: 위 deferred artifact 전부 (in-task)
 - Serial reason: deferred artifact에 영향을 주는 모든 P4 task가 끝난 뒤 한 번 재생성한다.
 
@@ -728,16 +736,16 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
 - Produces: P4 변경분이 반영된 green 브랜치
 
 **Steps**
-- [ ] **Step 1: 재생성.** 다음을 차례로 실행한다.
+- [x] **Step 1: 재생성.** 다음을 차례로 실행한다.
   ```
   node scripts/build.mjs && node scripts/update-runtime-assets.mjs && node scripts/update-manifest.mjs && npm run update:baselines
   ```
-  `pinned-outputs.json` `runtime-hash`의 `baselineHash`는 다시 계산한 값으로 바꾼다. `host-service.mjs`와 `tool-access.mjs`가 `COOPERATIVE_RUNTIME_MODULES`(`bootstrap.mts:15`)에 들어 있기 때문이다.
-- [ ] **Step 2: 확인.** 다음이 모두 PASS해야 한다.
+  `runtime-versions.test.mjs`의 `baselineHash`는 다시 계산한 값으로 바꾸고, 그 뒤 `node scripts/update-manifest.mjs`를 한 번 더 실행한다. `host-service.mjs`와 `tool-access.mjs`가 `COOPERATIVE_RUNTIME_MODULES`(`bootstrap.mts:15`)에 들어 있기 때문이다.
+- [x] **Step 2: 확인.** 다음이 모두 PASS해야 한다.
   ```
   node scripts/update-runtime-assets.mjs --check && npm run check:manifest && npm run check:baselines && npm run check:role-policy && node --test tests/node/runtime-versions.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs
   ```
-- [ ] **Step 3: Commit(Orchestrator, 수락 후).** `git add <Paths> && git commit -m "chore: P4 runtime 산출물과 manifest 재생성"`
+- [x] **Step 3: Commit(Orchestrator, 수락 후).** `git add <Paths> && git commit -m "chore: P4 runtime 산출물과 manifest 재생성"`
 
 **완료 기준**: Step 2가 모두 PASS한다. diff는 재생성 결과뿐이다.
 
@@ -773,7 +781,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
 - `runtime-exports.json`: T2 → T4 → T5
 - `native-prebuilds.yml`: T3 → T5
 - `package.json`, `scripts/update-manifest.mjs`, `lib/installer/manifest.mjs`: T3 → P5
-- `pinned-outputs.json`: TI
+- `runtime-versions.test.mjs`: TI
 
 **trigger 판정(임시)**
 - 판정: 해당한다. 보안 경계를 재구현하는 고위험 변경이고 공유 runtime 파일을 바꾸므로 final-mode Tester가 필요하다고 본다.
