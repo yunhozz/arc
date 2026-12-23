@@ -608,7 +608,7 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   const cliEnv = cli.reason ? env : localCliEnvironment(cli);
   const toolContext = buildToolContext({
     platform, role: lease.role, dispatchId: lease.dispatchId, toolAccess, uid: currentOwner({real: true}),
-    userHome, homes, env: cliEnv, envNames: Object.keys(cliEnv), worktree, gitDir: target.gitDir, gitCommonDir: target.gitCommonDir, policy,
+    userHome, homes, env: cliEnv, envNames: Object.keys(cliEnv), worktree, gitDir: target.gitDir, gitCommonDir: target.gitCommonDir, policy, hostPlatform: hostOs,
   });
   if (toolContext) {
     const preflight = await toolAccessPreflight({platform, role: lease.role, grants: toolContext.grants, worktree, userHome, homes, env, io: fsp} as Parameters<typeof toolAccessPreflight>[0]) as {reason:string}|null;
@@ -629,7 +629,9 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
       sandboxMode: toolContext?.grants.mechanisms.includes('codexProfile') ? CODEX_PROFILE_SANDBOX_TYPE : permissions.sandboxMode,
       approvalPolicy: 'never'};
   observeToolContext?.(structuredClone(toolContext));
-  return {platform, args, argsDigest: argsDigest(args), expected, requested, toolContext, ...(platform === 'gemini' ? {stdinInstructions: profile.instructions} : {}), ...(platform === 'grok' ? {promptFile: {path: grokPromptFile(resultPath), instructions: profile.instructions}, childEnv: GROK_CONTRACT.childEnv} : {}), ...(grokSandbox ? {grokSandbox} : {})};
+  // D16: without this the linux Claude sandbox cannot write its scratch, which sits in <temp root>/claude-<uid>.
+  const claudeChildEnv = platform === 'claude' && hostOs === 'linux' && toolContext ? {CLAUDE_CODE_TMPDIR: path.posix.dirname(toolContext.parent!)} : undefined;
+  return {platform, args, argsDigest: argsDigest(args), expected, requested, toolContext, ...(platform === 'gemini' ? {stdinInstructions: profile.instructions} : {}), ...(platform === 'grok' ? {promptFile: {path: grokPromptFile(resultPath), instructions: profile.instructions}, childEnv: GROK_CONTRACT.childEnv} : {}), ...(claudeChildEnv ? {childEnv: claudeChildEnv} : {}), ...(grokSandbox ? {grokSandbox} : {})};
 }
 
 /** Starts this module as a detached supervisor process (own session, stdio ignored, unref'd). env defaults to the inherited environment. On win32 it runs behind the Job launcher and its Job name goes to job.json in artifactDir. */

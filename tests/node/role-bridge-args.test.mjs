@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {realpathSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {createRoutingFixture} from './role-fixtures.mjs';
@@ -38,7 +40,10 @@ const claudeProfile = role => ({name: profileName('claude', role), description: 
 const codexProfile = role => ({name: profileName('codex', role), description: 'd', model: 'gpt-6-luna', effort: 'low', tools: null, instructions: 'Codex "quoted" \\ instructions\nline two'});
 const flagValue = (args, flag) => args[args.indexOf(flag) + 1];
 const toolAccess = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});
+// Linux scratch roots follow os.tmpdir(); the POSIX literals below are the darwin values, so linux injects darwin.
+const posixPins = process.platform === 'linux' ? {hostPlatform: 'darwin'} : {};
 const codexContext = (role, worktree, access) => buildToolContext({
+  ...posixPins,
   platform: 'codex', role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
   userHome: '/home/test', homes: {codex: '/config/codex'}, worktree,
   gitDir: '/main/.git/worktrees/test', gitCommonDir: '/main/.git', toolAccess: access,
@@ -50,10 +55,13 @@ const loopbackContext = () => codexContext(codexInput.role, codexInput.worktree,
 test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && "asserts Codex permissions.arc_bridge.filesystem entries with POSIX path literals; Codex is held on win32 (D14) so no Windows entry form exists to assert"}, () => {
   const toolContext = codexContext(codexInput.role, codexInput.worktree, toolAccess({services: ['browser-cdp']}));
   const args = buildCodexArgs({...codexInput, toolContext});
-  assert.ok(args.includes('permissions.arc_bridge.filesystem={"/w/.git"="read","/w/.codex"="read","/private/tmp/arc-host-01234567"="read"}'));
+  // The host directory follows the running OS; linux uses the verified temp root and uid.
+  const hostDir = process.platform === 'linux' ? `${realpathSync(tmpdir())}/arc-host-${process.geteuid()}-01234567` : '/private/tmp/arc-host-01234567';
+  assert.ok(args.includes(`permissions.arc_bridge.filesystem={"/w/.git"="read","/w/.codex"="read","${hostDir}"="read"}`));
 });
 const claudeScratch = '/private/tmp/claude-501/arc-bridge-01234567';
 const claudeContext = (role, access, envNames, homes = {claude: '/config/claude'}) => buildToolContext({
+  ...posixPins,
   platform: 'claude', role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
   userHome: '/home/test', homes, worktree: '/w', toolAccess: access, envNames,
 });
@@ -254,6 +262,30 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
   }
 });
 
+test('linux claude child env sets CLAUDE_CODE_TMPDIR to the scratch root', {skip: process.platform === 'win32' && 'the linux temp root must be a POSIX path, and sandboxed Claude roles are held on win32 (D14)'}, async t => {
+  const build = async ({role = 'arc_tester', platform = 'claude', hostOs = 'linux', segment = 0} = {}) => {
+    const hostPlatform = platform === 'claude' ? 'codex' : 'claude';
+    const f = await createRoutingFixture(t, {hostPlatform, roles: {[role]: platform}});
+    const name = `arc-routing-${role.slice('arc_'.length)}.${platform === 'claude' ? 'md' : 'toml'}`;
+    const profile = await fs.readFile(path.join(platform === 'claude' ? f.claudeHome : f.codexHome, 'agents', name));
+    return buildBridgeInvocation({
+      lease: {version: 2, role, route: 'bridge', hostPlatform, targetPlatform: platform, segment,
+        dispatchId: '01234567-1111-4111-8111-111111111111', sessionId: segment ? '11111111-1111-4111-8111-111111111111' : null,
+        profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
+      config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env, hostOs,
+    });
+  };
+  for (const segment of [0, 1]) {
+    const invocation = await build({segment});
+    assert.deepEqual(invocation.childEnv, {CLAUDE_CODE_TMPDIR: path.dirname(invocation.toolContext.parent)}, `segment ${segment}`);
+    assert.equal(invocation.childEnv.CLAUDE_CODE_TMPDIR, await fs.realpath(tmpdir()));
+  }
+  for (const options of [{hostOs: 'darwin'}, {hostOs: 'win32', role: 'arc_scouter'}, {role: 'arc_scouter'}, {platform: 'codex'}]) {
+    const invocation = await build(options);
+    assert.equal(Object.hasOwn(invocation, 'childEnv'), false, JSON.stringify(options));
+  }
+});
+
 test('default tool access yields loopback binding arguments', async () => {
   const {DEFAULT_TOOL_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
   assert.ok(DEFAULT_TOOL_ACCESS);
@@ -290,6 +322,7 @@ test('toolchain default Implementer lease with go and uv renders preset env', ()
 
 test('codex and claude render identical toolchain env', {skip: process.platform === 'win32' && "compares a Codex argv env with Claude settings using POSIX scratch paths; the Codex half is held on win32 (D14)"}, () => {
   const buildContext = gradleHome => buildToolContext({
+    ...posixPins,
     platform: 'codex', role: codexInput.role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
     userHome: '/home/test', homes: {codex: '/config/codex', claude: '/config/claude'}, worktree: '/w',
     env: {GRADLE_USER_HOME: gradleHome}, toolAccess: toolAccess({network: 'loopback', envPresets: ['daemon-off', 'gradle', 'maven']}),

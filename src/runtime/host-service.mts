@@ -1,5 +1,5 @@
 import childProcess from 'node:child_process';
-import {closeSync, constants, fstatSync, readFileSync, realpathSync} from 'node:fs';
+import {closeSync, constants, fstatSync, readFileSync, realpathSync, statSync} from 'node:fs';
 import os from 'node:os';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -30,8 +30,9 @@ export const HOST_SERVICES: Readonly<Record<string,Readonly<HostService>>> = Obj
 });
 export const PREFLIGHT_PROBLEMS = Object.freeze([
   'playwright_missing', 'playwright_version_mismatch', 'sandbox_exec_missing',
-  'user_home_unverified', 'browser_missing', 'service_unmeasured',
+  'user_home_unverified', 'browser_missing', 'service_unmeasured', 'isolation_unavailable', 'scratch_unverified',
 ]);
+export const WINDOWS_CDP_UNAVAILABLE_MESSAGE = 'Chrome connection is not available on Windows yet: no isolation equivalent to macOS was verified (home-read blocking).';
 export const CHROME_EXECUTABLE = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
 export const PLAYWRIGHT_MEASURED_VERSION = '1.65.2';
@@ -52,33 +53,36 @@ const server = await playwright.chromium.launchServer({
   proxy: {server: "127.0.0.1:9", bypass: "127.0.0.1,localhost"},
 });
 const version = load(path.join(root, name, "package.json")).version;
-process.stdout.on("error", () => {});
-process.stdout.write(JSON.stringify({wsEndpoint: server.wsEndpoint(), version}) + "\\n");
 let closing = false;
 const close = async () => {
   if (closing) return;
   closing = true;
   try { await server.close(); } finally { process.exit(0); }
 };
-if (maxLifetimeMs > 0) setTimeout(close, maxLifetimeMs);
 process.on("SIGTERM", close);
 process.on("SIGINT", close);
+if (maxLifetimeMs > 0) setTimeout(close, maxLifetimeMs);
+process.stdout.on("error", () => {});
+process.stdout.write(JSON.stringify({wsEndpoint: server.wsEndpoint(), version}) + "\\n");
 `;
-export const hostDirFor = (dispatchId:string) => `/private/tmp/arc-host-${dispatchId.replaceAll('-', '').slice(0, 8)}`;
 
 type TempNative=NonNullable<Parameters<typeof isOwnedByCurrentUser>[1]>['native']&NonNullable<Parameters<typeof openDirectoryNoFollowSync>[1]>['native'];
-export type TempOptions={tmpdir?:()=>string;realpath?:(p:string)=>string;owned?:(dir:string)=>boolean;native?:TempNative};
+export type TempOptions={tmpdir?:()=>string;realpath?:(p:string)=>string;owned?:(dir:string)=>boolean;isDirectory?:(dir:string)=>boolean;native?:TempNative};
 
 
-// win32 Temp must be a C11 drive path, a directory and owned by the current user (spec 9.7).
-export function arcTempRoot(platform:NodeJS.Platform = process.platform, {tmpdir = os.tmpdir, realpath = realpathSync.native, owned, native}:TempOptions = {}):string {
-  if (platform !== 'win32') return '/private/tmp';
+// win32 Temp must be a C11 drive path, a directory and owned by the current user; linux Temp an absolute directory (spec 9.7).
+export function arcTempRoot(platform:NodeJS.Platform = process.platform, {tmpdir = os.tmpdir, realpath = realpathSync.native, owned, isDirectory = (dir:string) => statSync(dir).isDirectory(), native}:TempOptions = {}):string {
+  if (platform !== 'win32' && platform !== 'linux') return '/private/tmp';
   const defaultOwned = (dir:string) => {
     const fd = openDirectoryNoFollowSync(dir, {platform, native});
     try { return fstatSync(fd).isDirectory() && isOwnedByCurrentUser(fd, {platform, native}); } finally { closeSync(fd); }
   };
   try {
     const root = realpath(tmpdir());
+    if (platform === 'linux') {
+      if (!path.posix.isAbsolute(root) || !isDirectory(root)) throw Error('Temp directory is not an absolute directory');
+      return root;
+    }
     splitHostPath(root, 'win32');
     if (!(owned ?? defaultOwned)(root)) throw Error('Temp directory is not owned by the current user');
     return root;
@@ -87,8 +91,21 @@ export function arcTempRoot(platform:NodeJS.Platform = process.platform, {tmpdir
   }
 }
 
+export function hostDirFor(dispatchId:string, {platform = process.platform, uid, temp}:{platform?:NodeJS.Platform;uid?:number;temp?:TempOptions} = {}) {
+  const id8 = dispatchId.replaceAll('-', '').slice(0, 8);
+  if (platform !== 'linux') return `/private/tmp/arc-host-${id8}`;
+  return path.posix.join(arcTempRoot('linux', temp), `arc-host-${uid ?? process.geteuid!()}-${id8}`);
+}
+
 export function resolveGlobalPlaywright({run = childProcess.spawnSync, env = process.env, platform = process.platform, temp}:{run?:typeof childProcess.spawnSync;env?:NodeJS.ProcessEnv;platform?:NodeJS.Platform;temp?:TempOptions} = {}) {
-  const probe = run('npm', ['root', '-g'], {cwd: arcTempRoot(platform, temp), encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, env});
+  let cwd;
+  try { cwd = arcTempRoot(platform, temp); }
+  catch (error) {
+    // An unverified linux temp root only makes Playwright unavailable; win32 keeps reporting scratch_unverified.
+    if (platform !== 'linux') throw error;
+    return null;
+  }
+  const probe = run('npm', ['root', '-g'], {cwd, encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, env});
   const root = probe.stdout?.trim();
   if (probe.status !== 0 || !root || !path.isAbsolute(root)) return null;
   for (const name of ['playwright', 'playwright-core']) {
@@ -121,7 +138,7 @@ async function hostServiceProblem(service:HostService|undefined, userHome:unknow
   // D13: the host services depend on macOS Chrome.app and sandbox-exec; hold them explicitly on win32.
   const windows = (io.platform ?? process.platform) === 'win32';
   if (service?.kind === 'cdp') {
-    if (windows) return 'browser_missing';
+    if (windows) return 'isolation_unavailable';
     if (!await executable(CHROME_EXECUTABLE)) return 'browser_missing';
     if (!await executable(SANDBOX_EXEC)) return 'sandbox_exec_missing';
     return null;
@@ -142,10 +159,12 @@ async function hostServiceProblem(service:HostService|undefined, userHome:unknow
 }
 
 export async function hostServicePreflight({services, userHome, env, io = {}}:{services:string[];userHome?:unknown;env?:NodeJS.ProcessEnv;io?:HostIo}) {
-  const unavailable = [];
+  const unavailable:{mechanism:string;problem:string;message?:string}[] = [];
   for (const id of services) {
     const problem = await hostServiceProblem(HOST_SERVICES[id], userHome, env, io);
-    if (problem !== null) unavailable.push({mechanism: `service.${id}`, problem});
+    if (problem === null) continue;
+    // Only the win32 cdp hold reports isolation_unavailable here, and it carries its guidance text.
+    unavailable.push({mechanism: `service.${id}`, problem, ...(problem === 'isolation_unavailable' ? {message: WINDOWS_CDP_UNAVAILABLE_MESSAGE} : {})});
   }
   return unavailable.length ? {reason: 'permission_scope_unverified', unavailable} : null;
 }

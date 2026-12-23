@@ -100,7 +100,7 @@ export const RELEASE_CONDITIONS: Readonly<Record<string,string>> = Object.freeze
   platform_sandbox_unmeasured: 'Route this role to a native platform or use Standalone.',
   launcher_unavailable: 'Reinstall ARC with the Windows launcher and try again.',
   job_name_conflict: 'Retry the dispatch to create a new Windows Job.',
-  scratch_unverified: 'Set TEMP to a local directory owned by the current user, then try again.',
+  scratch_unverified: 'Set TMPDIR (TEMP on Windows) to a local directory owned by the current user, then try again.',
   'Not Available': 'Install the target platform CLI so that it is found on PATH.',
   Unauthorized: 'Authenticate the target platform CLI.',
   Incomplete: 'Make the target platform CLI authentication status check complete successfully.',

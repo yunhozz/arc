@@ -28,6 +28,9 @@ const sandbox = '/usr/bin/sandbox-exec';
 const port = 41999;
 const endpoint = {port, url: 'http://127.0.0.1:41999'};
 const startupFailure = {reasonCode: 'execution_failed'};
+const macStartSkip = process.platform === 'win32'
+  ? 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'
+  : process.platform === 'linux' && 'macOS-only: startHostService needs the fixed /private/tmp host directory and sandbox-exec, and the spawn path asserted here is the darwin one';
 
 test('HOST_SERVICES keys equal TOOL_ACCESS_SERVICES', async () => {
   const {HOST_SERVICES} = await hostService();
@@ -65,8 +68,14 @@ test('preflight holds when Chrome, sandbox-exec or global playwright is missing'
 
 test('D13: win32 holds cdp and playwright explicitly even when every macOS path looks available', async () => {
   const {hostServicePreflight} = await hostService();
-  const io = {platform: 'win32', access: async () => {}, resolveGlobalPlaywright: () => ({root: '/r', name: 'playwright', version: '1.65.2'})};
-  assert.deepEqual(await hostServicePreflight({services: [cdp], userHome: '/home', io}), unavailableService(cdp, 'browser_missing'));
+  const {WINDOWS_CDP_UNAVAILABLE_MESSAGE} = await hostService();
+  let accessed = 0;
+  const io = {platform: 'win32', access: async () => { accessed += 1; }, resolveGlobalPlaywright: () => ({root: '/r', name: 'playwright', version: '1.65.2'})};
+  assert.equal(WINDOWS_CDP_UNAVAILABLE_MESSAGE, 'Chrome connection is not available on Windows yet: no isolation equivalent to macOS was verified (home-read blocking).');
+  assert.deepEqual(await hostServicePreflight({services: [cdp], userHome: '/home', io}), {reason: hold, unavailable: [
+    {mechanism: 'service.' + cdp, problem: 'isolation_unavailable', message: WINDOWS_CDP_UNAVAILABLE_MESSAGE},
+  ]});
+  assert.equal(accessed, 0, 'D13: win32 cdp is held before any browser lookup');
   assert.deepEqual(await hostServicePreflight({services: [playwright], userHome: '/home', io}), unavailableService(playwright, 'sandbox_exec_missing'));
   assert.equal((await hostServicePreflight({services: [cdp, playwright], userHome: '/home', io})).reason, hold);
 });
@@ -235,7 +244,7 @@ async function cdpFixture(t, {source, removeFails = false} = {}) {
   return {start, dir, dataDir, home, signals, get child() { return child; }};
 }
 
-test('cdp start reads DevToolsActivePort and returns endpoint', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('cdp start reads DevToolsActivePort and returns endpoint', {skip: macStartSkip}, async t => {
   const {start, dir, dataDir, home} = await cdpFixture(t);
   const record = await start();
   try {
@@ -254,7 +263,7 @@ test('cdp start reads DevToolsActivePort and returns endpoint', {skip: process.p
   await assert.rejects(fs.lstat(dir), {code: 'ENOENT'});
 });
 
-test('start failure and timeout are execution_failed and clean up the group', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('start failure and timeout are execution_failed and clean up the group', {skip: macStartSkip}, async t => {
   for (const [name, source, timeout, expectedSignals] of [
     ['exit', 'process.exit(1)', 2000, [0]],
     ['timeout', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);", 250, ['SIGTERM', 'SIGKILL']],
@@ -268,7 +277,7 @@ test('start failure and timeout are execution_failed and clean up the group', {s
   }
 });
 
-test('stop skips termination signals when the exited CDP group no longer exists', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('stop skips termination signals when the exited CDP group no longer exists', {skip: macStartSkip}, async t => {
   const fixture = await cdpFixture(t);
   const record = await fixture.start();
   const exit = once(fixture.child, 'exit');
@@ -279,7 +288,7 @@ test('stop skips termination signals when the exited CDP group no longer exists'
   await assert.rejects(fs.lstat(fixture.dir), {code: 'ENOENT'});
 });
 
-test('stop returns warning when removal fails', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('stop returns warning when removal fails', {skip: macStartSkip}, async t => {
   const {start} = await cdpFixture(t, {removeFails: true});
   assert.equal(await (await start()).stop(), 'warning');
 });
@@ -424,7 +433,7 @@ async function playwrightFixture(t, {respond = child => child.stdout.write(ready
   return {start, hostDir, dir, spawn, signals, pid: child.pid, root, name, userHome, child, destroy};
 }
 
-test('without persist the playwright spawn arguments and listeners are unchanged', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('without persist the playwright spawn arguments and listeners are unchanged', {skip: macStartSkip}, async t => {
   const {start, hostDir, dir, spawn, root, name, child, destroy} = await playwrightFixture(t, {respond(child) {
     child.stdout.write(readyLine.slice(0, 10));
     child.stdout.write(readyLine.slice(10) + 'ignored second line\n');
@@ -449,7 +458,7 @@ test('without persist the playwright spawn arguments and listeners are unchanged
   }
 });
 
-test('persist detaches the playwright child after the endpoint', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('persist detaches the playwright child after the endpoint', {skip: macStartSkip}, async t => {
   const {start, spawn, child, destroy} = await playwrightFixture(t);
   child.unref.mock.mockImplementation(() => {
     assert.equal(destroy.mock.callCount(), 1);
@@ -466,7 +475,7 @@ test('persist detaches the playwright child after the endpoint', {skip: process.
   }
 });
 
-test('persist is refused for cdp without spawning', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('persist is refused for cdp without spawning', {skip: macStartSkip}, async t => {
   const {hostDirFor, startHostService} = await hostService();
   const dispatchId = randomUUID();
   const hostDir = hostDirFor(dispatchId);
@@ -480,7 +489,7 @@ test('persist is refused for cdp without spawning', {skip: process.platform === 
   assert.deepEqual(await fs.readdir(hostDir), []);
 });
 
-test('persist requires a positive safe integer lifetime', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('persist requires a positive safe integer lifetime', {skip: macStartSkip}, async t => {
   const {start, hostDir, spawn} = await playwrightFixture(t);
   for (const persist of [{}, {maxLifetimeMs: 0}, {maxLifetimeMs: -1}, {maxLifetimeMs: 1.5},
     {maxLifetimeMs: '100'}, {maxLifetimeMs: Number.MAX_SAFE_INTEGER + 1}]) {
@@ -490,14 +499,14 @@ test('persist requires a positive safe integer lifetime', {skip: process.platfor
   assert.deepEqual(await fs.readdir(hostDir), []);
 });
 
-test('persist rejects a lifetime above the timer limit before spawning', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('persist rejects a lifetime above the timer limit before spawning', {skip: macStartSkip}, async t => {
   const {start, hostDir, spawn} = await playwrightFixture(t);
   await assert.rejects(start(2000, undefined, {maxLifetimeMs: 2147483648}).then(record => record.stop()), startupFailure);
   assert.equal(spawn.mock.callCount(), 0);
   assert.deepEqual(await fs.readdir(hostDir), []);
 });
 
-test('playwright start returns the client package path and name', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('playwright start returns the client package path and name', {skip: macStartSkip}, async t => {
   const {start, root} = await playwrightFixture(t);
   const record = await start();
   try {
@@ -518,7 +527,7 @@ test('services file adds client only to playwright entries', async t => {
   });
 });
 
-test('chromium start allows only the real Node executable when it is inside home', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('chromium start allows only the real Node executable when it is inside home', {skip: macStartSkip}, async t => {
   for (const scenario of ['inside home', 'outside home', 'symlinked home']) {
     await t.test(scenario, async t => {
       const {start, dir, userHome, spawn} = await playwrightFixture(t);
@@ -555,7 +564,7 @@ test('chromium start allows only the real Node executable when it is inside home
   }
 });
 
-test('chromium launcher receives the command environment with the browser override removed', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('chromium launcher receives the command environment with the browser override removed', {skip: macStartSkip}, async t => {
   const env = {PATH: '/arc-fixture/bin', PLAYWRIGHT_BROWSERS_PATH: '/arc-fixture/browsers'};
   const {start, spawn} = await playwrightFixture(t, {env});
   const record = await start();
@@ -567,7 +576,7 @@ test('chromium launcher receives the command environment with the browser overri
   }
 });
 
-test('chromium start removes PLAYWRIGHT_BROWSERS_PATH from only the launcher environment', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('chromium start removes PLAYWRIGHT_BROWSERS_PATH from only the launcher environment', {skip: macStartSkip}, async t => {
   const {start, spawn, userHome} = await playwrightFixture(t);
   const override = path.join(userHome, 'other-browsers');
   const previous = process.env.PLAYWRIGHT_BROWSERS_PATH;
@@ -588,7 +597,7 @@ test('chromium start removes PLAYWRIGHT_BROWSERS_PATH from only the launcher env
   }
 });
 
-test('chromium start is execution_failed and kills the group on timeout, early exit, invalid JSON or a non-loopback endpoint', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('chromium start is execution_failed and kills the group on timeout, early exit, invalid JSON or a non-loopback endpoint', {skip: macStartSkip}, async t => {
   for (const [label, respond] of [
     ['timeout', () => {}],
     ['early exit', child => child.emit('exit', 1, null)],
@@ -606,7 +615,7 @@ test('chromium start is execution_failed and kills the group on timeout, early e
   }
 });
 
-test('chromium stop returns ok, and warning on non-ESRCH signal failure or removal failure', {skip: process.platform === 'win32' && 'macOS-only: startHostService uses the fixed /private/tmp host directory and sandbox-exec; cdp and playwright are held on win32 (D13), so it is never reached'}, async t => {
+test('chromium stop returns ok, and warning on non-ESRCH signal failure or removal failure', {skip: macStartSkip}, async t => {
   for (const [label, options, expected] of [
     ['success', {}, 'ok'],
     ['signal failure', {signalFails: true}, 'warning'],
@@ -639,7 +648,7 @@ test('launcher source imports only node builtins and the global package', async 
   assert.match(source, /\.chromium\.launchServer\(/);
 });
 
-async function launchPlaywrightFixture(t, lifetimeArgs = [], {ipc = false, reportTimer = false} = {}) {
+async function launchPlaywrightFixture(t, lifetimeArgs = [], {ipc = false, reportTimer = false, signalOnAnnounce = false} = {}) {
   const {PLAYWRIGHT_LAUNCHER_SOURCE} = await hostService();
   const dir = await scratchDir(t);
   const root = path.join(dir, 'node_modules');
@@ -656,6 +665,13 @@ globalThis.setTimeout = (callback, delay, ...args) => {
   const timer = schedule(callback, delay, ...args);
   process.stderr.write(String(delay) + '\\n');
   return timer;
+};` : ''}
+${signalOnAnnounce ? `const write = process.stdout.write;
+process.stdout.write = function (...args) {
+  const written = write.apply(this, args);
+  // Signal inside the announcing write: without a registered handler the default action kills the process here.
+  process.kill(process.pid, 'SIGTERM');
+  return written;
 };` : ''}
 exports.chromium = {async launchServer() {
   const handle = setInterval(() => {}, 1000);
@@ -757,10 +773,9 @@ test('launcher without a lifetime argument runs until SIGTERM', {skip: process.p
 const winTemp = 'C:\\Users\\u\\AppData\\Local\\Temp';
 const winInject = (overrides = {}) => ({tmpdir: () => winTemp, realpath: x => x, owned: () => true, ...overrides});
 
-test('T6-arc-temp-root: darwin and linux keep /private/tmp, win32 returns the verified Temp', async () => {
+test('T6-arc-temp-root: darwin keeps /private/tmp, win32 returns the verified Temp', async () => {
   const {arcTempRoot} = await hostService();
   assert.equal(arcTempRoot('darwin'), '/private/tmp');
-  assert.equal(arcTempRoot('linux'), '/private/tmp');
   assert.equal(arcTempRoot('win32', winInject()), winTemp);
   const seen = [];
   assert.equal(arcTempRoot('win32', winInject({realpath: x => (seen.push(x), x.toUpperCase())})), winTemp.toUpperCase());
@@ -865,3 +880,71 @@ test('T7-win32-real: no host service passes preflight on Windows, so no BigInt h
       assert.equal(result.unavailable.length, 1, JSON.stringify(result));
     }
   });
+
+const linuxTemp = (overrides = {}) => ({tmpdir: () => '/t/link', realpath: () => '/t/real', isDirectory: () => true, ...overrides});
+
+test('arcTempRoot linux resolves os.tmpdir realpath', async () => {
+  const {arcTempRoot} = await hostService();
+  const seen = [];
+  assert.equal(arcTempRoot('linux', linuxTemp({realpath: x => (seen.push(x), '/t/real'), isDirectory: dir => dir === '/t/real'})), '/t/real');
+  assert.deepEqual(seen, ['/t/link']);
+});
+
+test('arcTempRoot linux default checks use the real temp directory', {skip: process.platform === 'win32' && 'POSIX paths: the linux row rejects win32 drive paths'}, async t => {
+  const {arcTempRoot} = await hostService();
+  const dir = await scratchDir(t);
+  const file = path.join(dir, 'file');
+  await fs.writeFile(file, '');
+  assert.equal(arcTempRoot('linux', {tmpdir: () => dir}), dir);
+  for (const source of [file, path.join(dir, 'missing')]) {
+    assert.throws(() => arcTempRoot('linux', {tmpdir: () => source}), {reasonCode: 'scratch_unverified'}, source);
+  }
+});
+
+test('arcTempRoot linux rejects relative, missing, file and non-absolute realpath', async () => {
+  const {arcTempRoot} = await hostService();
+  const boom = () => { throw Object.assign(Error('missing'), {code: 'ENOENT'}); };
+  const cases = {
+    relative: linuxTemp({tmpdir: () => 'tmp', realpath: x => x}),
+    missing: linuxTemp({realpath: boom}),
+    file: linuxTemp({isDirectory: () => false}),
+    'stat fails': linuxTemp({isDirectory: boom}),
+    'non-absolute realpath': linuxTemp({realpath: () => 't/real'}),
+    'tmpdir throws': linuxTemp({tmpdir: boom}),
+  };
+  for (const [name, injection] of Object.entries(cases)) {
+    assert.throws(() => arcTempRoot('linux', injection),
+      {reasonCode: 'scratch_unverified', message: 'Temp directory could not be verified'}, name);
+  }
+});
+
+test('hostDirFor keeps darwin name and adds uid on linux', async () => {
+  const {hostDirFor} = await hostService();
+  const id = 'ab-cd-ef12-3456';
+  assert.equal(hostDirFor(id, {platform: 'darwin'}), '/private/tmp/arc-host-abcdef12');
+  assert.equal(hostDirFor(id, {platform: 'win32'}), '/private/tmp/arc-host-abcdef12');
+  assert.equal(hostDirFor(id, {platform: 'linux', uid: 1001, temp: linuxTemp()}), '/t/real/arc-host-1001-abcdef12');
+  assert.throws(() => hostDirFor(id, {platform: 'linux', uid: 1001, temp: linuxTemp({isDirectory: () => false})}),
+    {reasonCode: 'scratch_unverified'});
+});
+
+test('PREFLIGHT_PROBLEMS includes new codes', async () => {
+  const {PREFLIGHT_PROBLEMS} = await hostService();
+  for (const code of ['isolation_unavailable', 'scratch_unverified']) assert.ok(PREFLIGHT_PROBLEMS.includes(code), code);
+});
+
+test('linux playwright probe returns null when temp root is unverified', async () => {
+  const {resolveGlobalPlaywright} = await hostService();
+  const run = () => assert.fail('npm must not run when the temp root is unverified');
+  assert.equal(resolveGlobalPlaywright({run, platform: 'linux', temp: linuxTemp({isDirectory: () => false})}), null);
+});
+
+test('playwright launcher registers signal handlers before announcing', {skip: process.platform === 'win32' && "POSIX-only: asserts the launcher's SIGTERM handler; on win32 kill() ends the process without running handlers and this launcher is never started (D13, J47)"}, async t => {
+  for (const [name, lifetimeArgs] of [['no lifetime', []], ['elapsing lifetime', ['1']]]) {
+    await t.test(name, async t => {
+      const {closeFile, exit} = await launchPlaywrightFixture(t, lifetimeArgs, {signalOnAnnounce: true});
+      assert.deepEqual(await exit(), [0, null]);
+      assert.equal(await fs.readFile(closeFile, 'utf8'), 'c');
+    });
+  }
+});

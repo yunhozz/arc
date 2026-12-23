@@ -20,8 +20,8 @@
 - node-gyp `binding.gyp`
 - GitHub Actions: `ubuntu-24.04`, `ubuntu-24.04-arm`
 
-**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v11
-- SHA-256: `98d40f42852921c4a1c6d0485175847697868ad7718abb3177997a129fa13f14`
+**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v12
+- SHA-256: `3b9a64d59281435b541784dfd01c5b3a1628b36eebe33a41d8940b4074e12d59`
 - 개정: 2026-12-23. 승인본(SHA-256 `1f45d77a…`)을 P1·P2가 끝난 코드(`645dc7b3`, v0.8.8)에 맞췄다. 바뀐 점은 [개정 내역](#개정-내역)에 있다.
 
 **Plan 간 의존 (spec §17.2 #5)**
@@ -45,6 +45,16 @@
 | T1 실행 방법 | probe 전용 workflow | probe 브랜치의 `native-prebuilds.yml`을 `workflow_dispatch`로 실행 | 사용자가 위임한 범위가 이 workflow다 |
 | T1 #13 | 정적 확인만 | 로그인 없는 실행의 경로 관찰 추가 | 배포본이 실행 파일이라 코드 조각만으로 판단하기 어렵다. 인증 정보는 쓰지 않는다 |
 | Windows CI | 언급 없음 | T2·T5가 기존 Windows job도 통과해야 한다 | 이 job이 같은 테스트 파일을 실행한다 |
+
+### T1 측정 뒤 개정 (2026-12-23)
+
+| 항목 | 개정 | 근거(run 51207861407) |
+|---|---|---|
+| Claude Linux scratch(#13) | 분기 A·B 대신 `<arcTempRoot>/claude-<uid>`를 쓰고 Claude 자식 환경에 `CLAUDE_CODE_TMPDIR`을 지정한다(spec D16, 사용자 결정) | run 51209497146: sandbox 안에서 이 변수를 지정했을 때만 `<S>`에 쓸 수 있었다 |
+| Linux cdp 시작 대기 | 최소 30초 | 첫 격리 기동 18.3초와 10.3초(run 51209497146), 제품 제한 10초 |
+| mask 표 | T3에 값으로 고정 | S-native, S-abi4 |
+| relay 범위(#4) | 변경 없음 | 두 경로, 동시 연결 1개, 409 상황에서도 동작 |
+| 업데이터(#8) | 규칙 변경 없음 | `cron/google-chrome` 스크립트만 있고, 격리 안에는 셸 실행 권한이 없다 |
 
 ## Global Constraints
 
@@ -78,6 +88,7 @@
   - ABI ≥ 9면 `RESOLVE_UNIX`를 handled에 넣고 어떤 경로에도 주지 않는다.
   - `MAKE_SOCK`는 data-dir에만 준다.
 - **완화 금지**: 거부를 완화하는 대안은 사용자 결정 없이 채택하지 않는다. Chrome이 이 규칙에서 기동하지 않으면 Linux cdp는 `isolation_unavailable`로 hold한다(§9.3, D6).
+- **Linux cdp 시작 대기**: `startHostService`가 linux cdp에서 `Math.max(timeoutMs, LINUX_CDP_START_TIMEOUT_MS)`를 쓴다. 값은 30000이다. 호출부(`role-supervisor.mts:979`, 10초 전달)와 macOS 값은 바꾸지 않는다.
 - **Windows 안내 문구**(unavailable 항목의 `message`): "Chrome connection is not available on Windows yet: no isolation equivalent to macOS was verified (home-read blocking)."
 - **relay**(§9.4, J68)
   - `Host`가 정확히 `127.0.0.1:<port>` 또는 `localhost:<port>`가 아니면 403.
@@ -154,9 +165,9 @@
 | PJ9 | 메시지 최대 128 MiB, 넘으면 1009. binary는 1003. mask 없는 프레임은 1002. ping에는 pong | RFC 6455 기본 처리다 |
 | PJ10 | §9.5 문장은 기존 문구 뒤에 `'; '`로 잇는다 | 기존 조건 문구가 `;`로 구분되어 있다 |
 | PJ11 | Linux에서 `arcTempRoot`가 실패하면 `resolveGlobalPlaywright`는 `null`을 반환한다(결과는 `playwright_missing`) | §9.7 "probe가 실패하지 않게"를 따른다. Playwright는 J47로 hold다 |
-| PJ12 | #13 정적 확인이 모호하면 "다름"으로 보고 hold한다 | §9.7, D5 |
+| PJ12 | Claude Linux scratch의 루트는 Codex와 같은 `arcTempRoot`로 통일하고, 사용자가 지정한 `CLAUDE_CODE_TMPDIR`은 위임한 Claude 자식에서만 덮어쓴다 | D16. 경로 규칙이 하나면 복구 때도 같은 값을 계산한다 |
 | PJ13 | Linux에서 준비 완료는 relay가 pipe로 보낸 `Browser.getVersion`이 `timeoutMs` 안에 성공하는 것으로 판단한다 | pipe 모드에서는 `DevToolsActivePort`가 없다 |
-| PJ14 | 테스트에서 호스트 OS는 `HostIo.platform`과 `buildToolContext({hostPlatform, temp})`로 주입한다. 기본값은 `process.platform` | §12.1 OS 주입형 테스트. `role-supervisor.mts`는 바꾸지 않는다 |
+| PJ14 | 테스트에서 호스트 OS는 `HostIo.platform`과 `buildToolContext({hostPlatform, temp})`로 주입한다. 기본값은 `process.platform` | §12.1 OS 주입형 테스트 |
 | PJ15 | `tests/node/fixtures/rule-pins.json`은 변경하지 않는다 | 검색해 보니 §9.5 문구를 고정한 pin이 없다. 이 문구를 고정한 곳은 `tool-access.test.mjs:736-738`(T5)과 `docs/harness-operation.md`(P5)다 |
 
 ---
@@ -238,8 +249,8 @@
 | 결과 | 처리 |
 |---|---|
 | #10 실패(기동 실패·멈춤, 홈 읽기 성공, 외부 응답 수신 중 하나) | T3~T5·TI를 hold한다. Orchestrator가 사용자에게 보고한다(§9.3). 개정 plan은 T2와 "linux cdp preflight → `isolation_unavailable`"로 줄어든다 |
-| #13이 `/tmp/claude-<uid>`와 정확히 일치 | T2 분기 A |
-| #13이 다르거나 모호함(PJ12) | T2 분기 B. Claude bridge Linux cdp를 `scratch_unverified`로 hold한다 |
+| #13이 가정과 다름(측정 결과 이 행에 해당) | 사용자 결정 D16에 따라 T2에서 `CLAUDE_CODE_TMPDIR`을 지정한다 |
+| #13이 모호함 | Claude bridge Linux cdp를 `scratch_unverified`로 hold한다 |
 | #4에서 `/json/list`나 page WebSocket이 필요함 | T4·T5를 hold하고 §9.4 재결정을 Orchestrator에 반환한다 |
 | #4에서 동시 연결이 2개 이상 필요함 | J68에 따라 Linux cdp를 hold하고 재결정한다 |
 | #8에서 Chrome 디렉터리 안에 업데이터 실행 파일이 있음 | 기록하고 Orchestrator에 보고한다 |
@@ -263,7 +274,9 @@
 - Modify: `src/runtime/tool-access.mts`
   - `:283` `claudeScratchParent`
   - `:375-376` Claude `scratchRoot`·`scratchParent`
-  - 분기 B면 `checkHostServices`
+  - `Adapter` 타입과 `buildToolContext`에서 `scratchParent`로 `platform`, `temp` 전달
+- Modify: `src/runtime/role-supervisor.mts`
+  - `buildBridgeInvocation`이 `buildToolContext`에 `hostPlatform: hostOs`를 넘기고, Linux의 Claude 위임이며 `toolContext`가 있으면 `childEnv: {CLAUDE_CODE_TMPDIR: <arcTempRoot>}`를 반환한다. Grok `childEnv`는 그대로다.
 - Modify: `src/runtime/role-dispatch-policy.mts:103`(`scratch_unverified` 해제 안내)
 - Modify: `tests/node/fixtures/runtime-exports.json`(새 export `WINDOWS_CDP_UNAVAILABLE_MESSAGE`)
 - Test: `tests/node/host-service.test.mjs`, `tests/node/tool-access-scratch.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/role-dispatch-policy.test.mjs`
@@ -271,10 +284,10 @@
 **Parallel:**
 - Batch: B2
 - After: T1
-- Paths: `src/runtime/host-service.mts`, `src/runtime/tool-access.mts`, `src/runtime/role-dispatch-policy.mts`, `tests/node/host-service.test.mjs`, `tests/node/tool-access-scratch.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/role-dispatch-policy.test.mjs`, `tests/node/fixtures/runtime-exports.json`
+- Paths: `src/runtime/host-service.mts`, `src/runtime/tool-access.mts`, `src/runtime/role-supervisor.mts`, `src/runtime/role-dispatch-policy.mts`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/host-service.test.mjs`, `tests/node/tool-access-scratch.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/role-dispatch-policy.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - Shared: `tests/node/fixtures/runtime-exports.json` (in-task), `lib/runtime/*.mjs` (deferred), `MANIFEST.sha256` (deferred), `tests/node/fixtures/pinned-outputs.json` (deferred)
 - Serial reason:
-  - T1 #13 결과가 Claude scratch 분기를 정한다.
+  - T1 #13 결과가 Claude scratch 규칙을 정한다.
 
 **Interfaces:**
 - Consumes (P2에서 구현됨)
@@ -294,10 +307,14 @@
     - win32: 기존 값. host 서비스가 모두 hold되므로 쓰이지 않는다.
     - 호출부는 인자를 바꾸지 않는다. Linux에서 `arcTempRoot`가 실패하면 `scratch_unverified`가 그대로 전달되어야 한다.
   - `PREFLIGHT_PROBLEMS`에 `'isolation_unavailable'`, `'scratch_unverified'`
+  - `claudeScratchParent({uid, platform = process.platform, temp})`
+    - darwin·win32: 기존 값.
+    - linux: `${arcTempRoot('linux', temp)}/claude-${uid}`.
+    - 알려진 한계: 복구(`reapRecordedHostServices`)는 현재 프로세스의 `os.tmpdir()`로 경로를 다시 계산한다. 위임을 시작한 세션과 `TMPDIR`이 다르면 scratch와 host 폴더가 남을 수 있다. 프로세스 정리에는 영향이 없다.
   - `WINDOWS_CDP_UNAVAILABLE_MESSAGE`(§9.1 문구). win32 cdp의 unavailable 항목은 `{mechanism, problem, message}`다. 다른 항목은 `{mechanism, problem}` 그대로다.
 
 **Steps**
-- [ ] **Step 1: 실패하는 테스트 작성.**
+- [x] **Step 1: 실패하는 테스트 작성.**
   - `tests/node/host-service.test.mjs`
     - `arcTempRoot linux resolves os.tmpdir realpath`: 주입 `tmpdir:()=>'/t/link'`, `realpath:()=>'/t/real'`, `isDirectory:()=>true`이면 `'/t/real'`.
     - `arcTempRoot linux rejects relative, missing, file and non-absolute realpath`: 각각 `reasonCode==='scratch_unverified'`로 throw한다.
@@ -317,10 +334,12 @@
     - `linux scratch roots use arcTempRoot`: `temp`를 주입한 `buildToolContext({platform:'codex', hostPlatform:'linux', temp, …}).scratch`가 `<root>/arc-bridge-<id8>`이고 `nativeScratchFor`가 `<root>/arc-native-<id8>`다. `tool-access.test.mjs:1026-1038`의 `T6-posix-unchanged`에서 linux 부분만 새 값으로 바꾸고 darwin은 그대로 둔다.
     - `tool-access-scratch.test.mjs:199-210`은 Linux에서 실행해도 통과하도록 OS별 기대값을 쓴다.
     - darwin 기대값은 그대로 둔다.
-    - 분기 A: `claude scratchParent linux is /tmp/claude-<uid>`
-    - 분기 B: `claude linux browser-cdp holds scratch_unverified`. Claude adapter preflight에 `io.platform:'linux'`를 주면 unavailable에 `{mechanism:'service.browser-cdp', problem:'scratch_unverified'}`가 들어간다.
-- [ ] **Step 2: 실패 확인.** `node scripts/build.mjs && node --test tests/node/host-service.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/tool-access.test.mjs tests/node/role-dispatch-policy.test.mjs` → 새 테스트가 FAIL한다.
-- [ ] **Step 3: 구현.**
+    - `claude scratchParent on linux uses arcTempRoot`: 주입한 루트 아래 `claude-<uid>`와 `claude-<uid>/arc-bridge-<id8>`이고, 검증 실패는 `scratch_unverified`다. darwin은 그대로다.
+  - `buildBridgeInvocation` 테스트(기존 파일에 추가)
+    - `linux claude child env sets CLAUDE_CODE_TMPDIR to the scratch root`: 값이 `path.dirname(toolContext.parent)`와 같다. 첫 실행과 resume 모두 해당한다.
+    - darwin·win32의 Claude, Linux의 Codex, `toolContext`가 없는 Claude에는 이 변수가 없다.
+- [x] **Step 2: 실패 확인.** `node scripts/build.mjs && node --test tests/node/host-service.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/tool-access.test.mjs tests/node/role-dispatch-policy.test.mjs` → 새 테스트가 FAIL한다.
+- [x] **Step 3: 구현.**
   - win32이고 `kind==='cdp'`이면 탐색 전에 `'isolation_unavailable'`을 반환한다.
   - linux `resolveGlobalPlaywright`는 `arcTempRoot`가 실패하면 `null`을 반환한다.
   - `hostDirFor`, `claudeScratchParent`, Claude `scratchRoot`·`scratchParent`를 위 시그니처로 바꾼다. platform 기본값은 `process.platform`이다.
@@ -328,15 +347,15 @@
   - `scratch_unverified` 안내: "Set TMPDIR (TEMP on Windows) to a local directory owned by the current user, then try again."
   - 기존 인자 없는 호출(`role-supervisor.mts:500,555`, `native-host-service.mts:211`, `tool-access.mts:666`)은 기본값으로 동작한다.
   - `runtime-exports.json`을 직접 갱신한다.
-- [ ] **Step 4: 통과 확인.**
+- [x] **Step 4: 통과 확인.**
   - Step 2 명령과 `node --test tests/node/runtime-ts-contract.test.mjs` → PASS.
   - darwin pin 소비자 `node --test tests/node/native-host-service.test.mjs tests/node/role-bridge-args.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/role-bridge-run.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/tui-app.test.mjs` → 기대값을 바꾸지 않고 PASS.
-- [ ] **Step 5: Commit(Orchestrator, 수락 후).** `git add src/runtime/host-service.mts src/runtime/tool-access.mts src/runtime/role-dispatch-policy.mts tests/node/role-dispatch-policy.test.mjs tests/node/host-service.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/tool-access.test.mjs tests/node/fixtures/runtime-exports.json && git commit -m "feat(runtime): Linux arcTempRoot 경로와 Windows cdp hold"`
+- [x] **Step 5: Commit(Orchestrator, 수락 후).** `git add src/runtime/host-service.mts src/runtime/tool-access.mts src/runtime/role-supervisor.mts src/runtime/role-dispatch-policy.mts tests/node/role-bridge-run.test.mjs tests/node/role-bridge-args.test.mjs tests/node/role-dispatch-policy.test.mjs tests/node/host-service.test.mjs tests/node/tool-access-scratch.test.mjs tests/node/tool-access.test.mjs tests/node/fixtures/runtime-exports.json && git commit -m "feat(runtime): Linux arcTempRoot 경로와 Windows cdp hold"`
 
 **완료 기준**
 - Step 4의 테스트가 모두 PASS한다.
 - darwin pin 소비자의 기대값이 바뀌지 않는다.
-- `role-supervisor.mts`와 `native-host-service.mts`는 편집하지 않는다.
+- `role-supervisor.mts`는 위 `buildBridgeInvocation` 변경만 하고, `native-host-service.mts`는 편집하지 않는다.
 
 **필요 검사**: fresh Tester(task mode)가 로컬 macOS에서 Step 4의 명령을 실행하고, `git diff`로 darwin 문자열이 바뀌지 않았는지 확인한다.
 
@@ -348,7 +367,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
 
 **변경 없음**
 - `native-host-service.mts`: J69, Δ12.
-- `role-supervisor.mts`: 기본 인자로 충분하다.
+- `role-supervisor.mts`의 supervisor·정리 경로: 기본 인자로 충분하다.
 
 ---
 
@@ -397,7 +416,18 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
   - 테스트 항목
     - `check reports landlock abi >= 3`
     - `print-rules matches the T1 mask table`
-      - 고정 경로별 mask가 T1 (b)와 같다. 존재하지 않는 경로는 행이 없다.
+      - 고정 경로별 mask가 다음과 같다(T1 (b)).
+
+        | 경로 | mask |
+        |---|---|
+        | exec-root, `/lib`, `/lib64`, `/usr/lib`, `/usr/lib64`, `/usr/local/lib` | `0xd` |
+        | data-dir | `0x73be` |
+        | `/dev` | ABI ≥ 5 `0x800c`, 그 밖 `0xc` |
+        | `/dev/null` | `0x2` |
+        | `/proc`, `/sys/devices/system/cpu`, `/etc/fonts`, `/usr/share/fonts`, `/usr/share/fontconfig`, `/usr/share/glib-2.0/schemas` | `0xc` |
+        | `/etc/ld.so.cache`, `/etc/resolv.conf`, `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/localtime` | `0x4` |
+
+      - 존재하는 경로는 모두 행이 있다. 존재하지 않는 경로는 행이 없다.
       - data-dir 행에는 `MAKE_SOCK(0x200)`이 있다. 그 밖의 행에는 `0x200`이 없다.
       - exec-root 행은 `EXECUTE|READ_FILE|READ_DIR`뿐이다.
     - `socket rules`
@@ -577,6 +607,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
 - Produces
   - `LINUX_CHROME_CANDIDATES = ['/opt/google/chrome/chrome','/usr/bin/google-chrome-stable','/usr/bin/google-chrome']`
   - `LINUX_CHROME_DIR = '/opt/google/chrome'`
+  - `LINUX_CDP_START_TIMEOUT_MS = 30000`
   - `resolveLinuxChrome(io?: {realpath?: (p:string)=>Promise<string>; access?: HostIo['access']}): Promise<string|null>`
   - `linuxCdpArgs(dataDir: string): string[]`
   - `HostIo.resolveSandbox?: () => string`. 기본값은 위 호출이다.
@@ -609,6 +640,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
       - options: `detached:true`, `shell:false`, `stdio:['ignore','ignore','ignore','pipe','pipe']`, `cwd: udd`, `env`는 전달받은 값에 `TMPDIR`·`XDG_CONFIG_HOME`·`XDG_CACHE_HOME`을 `udd`로 덮어쓴 값
       - endpoint는 키가 정확히 `{port, url}`이다.
       - `chrome.sb`를 만들지 않는다.
+    - `linux cdp waits at least 30 seconds to start`: `timeoutMs: 10000`을 넘겨도 relay에 30000이 전달된다. darwin은 넘긴 값 그대로다.
     - `linux cdp stop is idempotent`: `stop()`을 두 번 불러도 같은 결과다. 호출 순서는 relay close → `kill(-pid,'SIGTERM')` → 대기 → `kill(-pid,'SIGKILL')`이다.
     - `linux cdp persist is rejected`: `execution_failed`.
     - `linux cdp start failure cleans up`: relay 준비가 실패하면 그룹을 종료하고 `execution_failed`와 `cleanup`을 돌려준다.
@@ -632,7 +664,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
     1. `udd`를 0o700으로 만든다.
     2. spawn한다.
     3. `exit`가 오면 relay를 닫는다.
-    4. `startCdpRelay({toBrowser: child.stdio[3], fromBrowser: child.stdio[4], timeoutMs})`를 시작한다.
+    4. `startCdpRelay({toBrowser: child.stdio[3], fromBrowser: child.stdio[4], timeoutMs})`를 시작한다. 여기서 `timeoutMs`는 위 최소 30초 규칙을 적용한 값이다. 브라우저가 먼저 종료하면 기다리지 않고 실패한다.
   - `stop()`은 relay를 먼저 닫고 기존 그룹 종료(`:275-297`)를 한다.
   - darwin 분기는 그대로 둔다.
   - `:228` 문구를 바꾸고, `runtime-exports.json`을 갱신한다.
@@ -773,7 +805,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
    | C12 사용 | T5 |
 
    P5에 남는 범위: 바이너리 재빌드, 필수 tuple 목록, 문서. 미대응 항목은 없다.
-2. **step 점검**: 고정 경로 mask는 T1 (b) 표가 값이므로 T3가 T1에 의존한다. TI의 baseline 출력 경로는 brief에서 확정한다.
+2. **step 점검**: 고정 경로 mask는 T1 측정값을 T3 표에 적었다. TI의 baseline 출력 경로는 brief에서 확정한다.
 3. **타입 일관성**: 다음 이름을 모든 task에서 같은 형태로 쓴다. `arcTempRoot`(P2 시그니처 + `isDirectory`), `hostDirFor(dispatchId,{platform,uid,temp})`, `scratchRoot({id8,uid,platform})`, `buildToolContext({hostPlatform, temp})`, `startCdpRelay({toBrowser,fromBrowser,timeoutMs})`, `resolveLinuxChrome`, `linuxCdpArgs`, `HostIo.platform`·`resolveSandbox`·`runSandboxCheck`, `resolveRuntimeExecutable`, 종료 코드 64~67과 127.
 4. **Review Focus**: 다섯 항목 모두 담당 task의 테스트를 지정했다.
 5. **분량**: 시그니처, 상수, 단언 중심으로 썼다. 상수는 spec이 "소스에 직접 정의"하라고 한 값이다.

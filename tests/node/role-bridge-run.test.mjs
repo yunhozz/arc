@@ -1196,6 +1196,9 @@ for (const {name, role, toolAccess, gate} of [
   assert.deepEqual(await execute(), previous);
 });
 
+// Linux scratch roots follow os.tmpdir(); darwin keeps /private/tmp.
+const posixScratchRoot = process.platform === 'linux' ? fsSync.realpathSync(os.tmpdir()) : '/private/tmp';
+
 async function scratchDispatch(t, {role = 'arc_implementer', hang = false, snapshotFailure = false, removeFails = false, preExisting = false, toolAccess, observeToolContext} = {}) {
   const f = await setup(t, {roles: {[role]: 'codex'}});
   const {dispatchId} = await prepare(f, role, {extra: toolAccess ? {toolAccess} : {}});
@@ -1213,7 +1216,7 @@ async function scratchDispatch(t, {role = 'arc_implementer', hang = false, snaps
   let snapshotRead;
   const scratchIo = {
     async create(input) {
-      assert.equal(input.scratch, `/private/tmp/arc-bridge-${dispatchId.slice(0, 8)}`);
+      assert.equal(input.scratch, `${posixScratchRoot}/arc-bridge-${dispatchId.slice(0, 8)}`);
       const identity = await scratchApi.createScratch({...input, scratch, parent: null});
       if (snapshotFailure) {
         const readdir = fs.readdir;
@@ -1251,7 +1254,7 @@ test('supervisor prepares toolchain scratch after create', {skip: process.platfo
     },
   };
   const record = await supervise({scratchIo});
-  const expectedScratch = '/private/tmp/arc-bridge-' + dispatchId.slice(0, 8);
+  const expectedScratch = posixScratchRoot + '/arc-bridge-' + dispatchId.slice(0, 8);
   assert.deepEqual(calls, [
     ['create', expectedScratch],
     ['prepare', expectedScratch, ['base', 'caches'], scratchApi.resolveHostPaths({env: f.env, userHome: f.userHome}), fs],
@@ -1326,9 +1329,10 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
   }
   const toolAccess = {network: null, domains: [], unixSockets: [], paths: [], services: [service, ...fakeServices], envPresets: []};
   const {dispatchId} = await prepare(f, 'arc_tester', {extra: {toolAccess}, policy});
-  const scratchParent = claudeTarget ? `/private/tmp/claude-${process.getuid()}` : '/private/tmp';
+  const scratchParent = claudeTarget ? `${posixScratchRoot}/claude-${process.getuid()}` : posixScratchRoot;
   const scratch = path.join(scratchParent, `arc-bridge-${dispatchId.slice(0, 8)}`);
-  const hostDir = `/private/tmp/arc-host-${dispatchId.slice(0, 8)}`;
+  // Linux host directories also carry the uid (spec 9.7).
+  const hostDir = `${posixScratchRoot}/arc-host-${process.platform === 'linux' ? `${process.geteuid()}-` : ''}${dispatchId.slice(0, 8)}`;
   if (claudeTarget) {
     await f.claude.setScenario({events: [claudeInit(claudeTools(f, 'tester')), claudeResult()], writes: [transcript(f)]});
   } else {
@@ -1624,7 +1628,7 @@ test('Codex fake child receives env set items and argsDigest matches across run 
   assert.equal(result.state, 'completed', JSON.stringify(result.reasons));
   const [{argv}] = await records(f.codex);
   assert.ok(argv.includes('shell_environment_policy.set.CI="1"'));
-  assert.ok(argv.includes(`shell_environment_policy.set.TMPDIR="/private/tmp/arc-bridge-${dispatchId.slice(0, 8)}/tmp"`));
+  assert.ok(argv.includes(`shell_environment_policy.set.TMPDIR="${posixScratchRoot}/arc-bridge-${dispatchId.slice(0, 8)}/tmp"`));
   assert.equal(argsDigest(argv), reservedDigest);
   assert.equal(result.argsDigest, reservedDigest);
 });
@@ -1753,7 +1757,7 @@ test('Claude fake child receives settings env and supervisor argsDigest matches 
   const {env} = JSON.parse(rawSettings);
   assert.equal(env.CI, '1');
   assert.equal(env.ARC_FAKE_TOKEN, '');
-  assert.equal(env.TMPDIR, `/private/tmp/claude-${process.getuid()}/arc-bridge-${dispatchId.slice(0, 8)}/tmp`);
+  assert.equal(env.TMPDIR, `${posixScratchRoot}/claude-${process.getuid()}/arc-bridge-${dispatchId.slice(0, 8)}/tmp`);
   assert.ok(!rawSettings.includes(SECRET));
   assert.equal(argsDigest(argv), reservedDigest);
   assert.equal(record.argsDigest, reservedDigest);
@@ -1798,7 +1802,7 @@ test('run, resume and both supervisor segments compute the same scratch toolCont
 
   assert.deepEqual(contexts.map(({phase}) => phase), ['run', 'supervisor', 'resume', 'resumed supervisor']);
   const expected = contexts[0].toolContext;
-  const scratch = `/private/tmp/arc-bridge-${dispatchId.slice(0, 8)}`;
+  const scratch = `${posixScratchRoot}/arc-bridge-${dispatchId.slice(0, 8)}`;
   assert.equal(expected.scratch, scratch);
   assert.ok(Array.isArray(expected.env));
   assert.equal(Object.fromEntries(expected.env).TMPDIR, `${scratch}/tmp`);
@@ -2361,10 +2365,11 @@ for (const entry of ['initial run', 'supervisor']) {
     assert.deepEqual(await platformHoldSnapshot(b), before);
     assert.deepEqual(await readHeartbeat(f.claudeHome, dispatchId), heartbeat);
     assert.deepEqual(await readLease(f.claudeHome, staleId), stale);
-    // Injecting darwin and then running the fake Codex CLI to the end has no meaning on a real Windows host.
+    // Running the fake Codex CLI to the end has no meaning on a real Windows host; elsewhere it needs the real
+    // platform, because the scratch root differs between darwin and linux.
     if (entry === 'initial run' && process.platform !== 'win32') {
-      assert.equal((await launch('darwin')).decision, 'allow');
-      await b.supervise({hostOs: 'darwin'});
+      assert.equal((await launch(process.platform)).decision, 'allow');
+      await b.supervise({hostOs: process.platform});
       assert.equal((await b.lease()).state, 'completed');
       assert.equal(starts, 1);
     }

@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v11. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). 열린 결정 없음.
+- 상태: v12. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음.
 
 ## 1. 목적
 
@@ -629,7 +629,8 @@ POSIX mode를 win32 DACL에 다음처럼 대응시킨다.
 - Landlock ABI가 3 미만이거나 LSM이 비활성이면 `landlock_unavailable`(J46).
 - seccomp 필터를 설치하지 못하면 `seccomp_unavailable`.
 - ABI 4 미만이면 Landlock TCP 규칙을 생략한다. 네트워크 차단은 seccomp가 맡는다.
-- 실측(Spike 5차, run 50978478581): ABI 4 제한에서 이 규칙(SEQPACKET 거부판)으로 Chrome 기동, CDP pipe, 홈 file:// 차단, 외부 HTTP·WebSocket 차단, 정리 후 잔존 0을 확인했다(L-S4). ABI 8에서는 SEQPACKET 거부 시 Chrome이 멈췄고 SEQPACKET 허용 진단에서 기동·CDP가 동작했다(L-S3). 그래서 SEQPACKET을 허용한다. ABI 8 + SEQPACKET 허용 조합의 홈·네트워크 판정은 plan 4 첫 작업에서 다시 확인한다.
+- 실측(Spike 5차, run 50978478581): ABI 4 제한에서 이 규칙(SEQPACKET 거부판)으로 Chrome 기동, CDP pipe, 홈 file:// 차단, 외부 HTTP·WebSocket 차단, 정리 후 잔존 0을 확인했다(L-S4). ABI 8에서는 SEQPACKET 거부 시 Chrome이 멈췄고 SEQPACKET 허용 진단에서 기동·CDP가 동작했다(L-S3). 그래서 SEQPACKET을 허용한다. ABI 8 + SEQPACKET 허용 조합은 plan 4 T1(run 51207861407, Chrome 158, kernel 7.0)에서 확인했다. ABI 8과 ABI 4 제한에서 각각 3회 모두 기동·CDP 성공, 홈 `net::ERR_ACCESS_DENIED`, 외부 HTTP·WebSocket `net::ERR_INTERNET_DISCONNECTED`, 정리 후 잔존 0이었고, 격리 없는 대조군은 세 대상에 모두 도달했다.
+- **시작 대기 시간**: 새 runner에서 첫 격리 기동이 `Browser.getVersion` 응답까지 18.3초 걸렸다(이후 기동은 0.2초 미만). 그래서 Linux cdp의 시작 대기는 최소 30초로 둔다. macOS 값은 바꾸지 않는다.
 - Chrome이 이 규칙에서 기동하지 못하는 환경에서는 D6에 따라 Linux cdp를 `isolation_unavailable`로 hold하고 사용자에게 보고한다. 이 규칙보다 거부를 완화하는 대안은 사용자 결정 없이 채택하지 않는다.
 
 **프로세스 정리**: 기존 Linux 경로(detached + `kill(-pid)`, `src/runtime/host-service.mts:244-273`)를 쓴다. 정리 후 잔존 0을 확인했다(L-R1).
@@ -679,7 +680,8 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
 - `src/runtime/tool-access.mts:614`(`nativeScratchFor`)
 
 `src/runtime/tool-access.mts:274`(`claudeScratchParent`, `/private/tmp/claude-<uid>`)는 Claude Code 샌드박스의 임시 경로 규칙을 따른다.
-- Linux: `/tmp/claude-<uid>`로 가정한다(미확인). plan 4 첫 작업에서 확인하고, 다르면 Claude bridge 경로의 Linux cdp는 `scratch_unverified`로 hold한다.
+- Linux: `<arcTempRoot>/claude-<uid>`를 쓰고, Claude를 실행하는 자식 프로세스 환경에 `CLAUDE_CODE_TMPDIR=<arcTempRoot>`를 지정한다(D16). plan 4 T1에서 Claude Code 2.1.356의 sandbox 안에서 직접 확인했다. 이 변수가 없으면 ARC가 설정 `env`로 넘기는 `TMPDIR=<S>/tmp` 때문에 쓰기 허용 위치가 `<S>/tmp/claude-<uid>`로 옮겨져 `<S>`에 쓸 수 없다. 변수를 지정하면 그 아래 `claude-<uid>`에 쓸 수 있고, 사용자가 `TMPDIR`을 따로 지정해도 같다. sandbox 밖 쓰기 거부는 두 경우 모두 그대로였다.
+  - Ubuntu 24.04 기본 설정(`kernel.apparmor_restrict_unprivileged_userns=1`)의 runner에서는 Claude sandbox 명령이 실행되지 않았다. ARC는 이 설정을 바꾸지 않는다(D6).
 - win32: D14로 sandbox 의존 Claude 위임이 hold이므로 이 값을 쓰지 않는다.
 
 **경계**: Linux에서 바뀌는 것은 위 경로의 루트뿐이다. 각 mechanism의 판정값(`src/runtime/tool-access.mts:178-216`)은 바꾸지 않는다. 이 변경으로 Linux bridge 위임의 scratch 생성 전반이 동작하게 된다. 지금은 `/private/tmp`가 없어 실패하는 경로다.
@@ -792,7 +794,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 3. 개발자 모드 OFF에서 §5.2 hold가 동작하는지.
 4. Windows 10 1809 클라이언트 SKU에서 설치와 MCP 실행.
 5. 로그인 직후 콘솔 창이 육안으로 보이지 않는지(W13).
-6. 일반 Ubuntu 24.04 데스크톱(kernel 6.8, Landlock ABI 4)에서 Linux cdp 동작.
+6. 일반 Ubuntu 24.04 데스크톱(kernel 6.8, Landlock ABI 4)에서 Linux cdp 동작과 Claude bridge 위임의 scratch 쓰기.
 7. §12.1 E2E에서 옮겨진 경우, 인증된 Claude Code로 MCP 등록.
 
 ## 13. 변경 범위
@@ -879,16 +881,16 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 | 1 | host-service, MCP, local-cli, D14 사유 코드 집합이 runtime-checked schema(MCP 응답 스키마 등)에 속하는지 | plan 1 착수 전 Scouter |
 | 2 | snapshot 메타데이터와 `ProcessEntry`가 영속 파일(upgrade-state, dispatch 기록)에 저장되는지 | plan 1, plan 2 착수 전 Scouter |
 | 3 | 디스패치 인자 최대 길이(`src/runtime/role-supervisor.mts:765` `buildBridgeInvocation`) | plan 2 착수 전 Scouter |
-| 4 | agent-browser가 `/json/version`과 browser WebSocket만으로 동작하는지 | plan 4 첫 작업(CI) |
+| 4 | agent-browser가 `/json/version`과 browser WebSocket만으로 동작하는지 | 해결: 0.45.1이 두 경로와 동시 연결 1개로 동작(plan 4 T1) |
 | 5 | Landlock ABI 3~5 커널에서 §9.3 동작 | plan 4 CI(가능하면 구 커널 이미지), 아니면 §12.3 #6 |
 | 6 | `CLAUDE_CONFIG_DIR` 재정의와 Grok 설정 경로(`%USERPROFILE%\.grok`) | plan 2 착수 전 Scouter |
 | 7 | README-ko.md의 README.md:71 대응 문단 위치 | 해결: 대응 문단 없음, J71 |
-| 8 | Linux 업데이터 차단 해당 여부(§9.6) | plan 4 |
+| 8 | Linux 업데이터 차단 해당 여부(§9.6) | 해결: `/opt/google/chrome/cron/google-chrome` 스크립트가 있으나 격리 안에는 셸 실행 권한이 없고, 별도 업데이터 실행 파일은 없다(plan 4 T1) |
 | 9 | 표준 계정, 방화벽, 개발자 모드 OFF, Win10 1809, 콘솔 창 | §12.3 실제 PC |
-| 10 | §9.3 seccomp 규칙(ABI 8 + SEQPACKET 허용)의 홈·네트워크 판정. ABI 4는 Spike 5차 L-S4로 확인됨 | plan 4 첫 작업. 실패하면 Linux cdp hold(§9.3) |
+| 10 | §9.3 seccomp 규칙(ABI 8 + SEQPACKET 허용)의 홈·네트워크 판정 | 해결: ABI 8과 ABI 4 제한에서 확인(plan 4 T1) |
 | 11 | C1의 IGNORE_READONLY·공유 모드·junction 핸들 생성·`FileNormalizedNameInfo` 검증, C2의 `uv_open_osfhandle` fd | plan 1 첫 작업. 실패하면 C2는 대안 X, C1은 해당 항목 hold |
 | 12 | 실행 중 exe 교체 회피(C7 해시 파일명) | plan 3 첫 작업 |
-| 13 | Linux Claude 샌드박스 scratch 경로(`/tmp/claude-<uid>` 가정, §9.7) | plan 4 첫 작업 |
+| 13 | Linux Claude 샌드박스 scratch 경로(§9.7) | 해결: `CLAUDE_CODE_TMPDIR` 지정으로 고정(D16, plan 4 T1) |
 | 14 | C11 grep 분류 전체 목록 | plan 1 첫 작업 |
 | 15 | win32에서 다른 프로세스가 core addon을 로드했을 때 core 교체가 되는지, 거부되면 J20 롤백과 안내가 나오는지 | plan 1 첫 작업 |
 | 16 | `verification.mts:302` 분류와 비동기 사용처의 `FileHandle` 메서드 목록(`FdHandle` 범위) | plan 1 첫 작업 |
@@ -948,6 +950,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 | D13 | Windows cdp | A: 이번에는 hold하고 안내 | B(전용 계정 조사): 관리자 설정, 계정 관리, 551MB 사본이 필요하고 성공이 불확실하다. C(약화 격리): D5와 충돌 | §9.1 |
 | D14 | Windows Mixed CLI 샌드박스 의존 위임 | A: 측정 전까지 hold, 샌드박스 미의존 위임은 허용 | B(실제 PC 실측 후 결정): 결정이 늦어진다. C(macOS 값 적용): D5와 충돌 | §15. v3에서 영향 범위를 실제 구성 기준으로 정정했고 사용자가 v3와 함께 승인했다 |
 | D15 | Linux cdp 격리 규칙 보완 | A: AF_UNIX 연결형 소켓 생성은 data-dir에서만 허용하고 `connect()`를 전면 거부("보완 규칙으로 5차 측정 진행해") | B(Linux cdp도 hold): 기능이 빠진다. C(AF_UNIX 무제한 허용): 같은 사용자 서비스 접속이 열려 D5와 충돌 | §9.3 |
+| D16 | Linux Claude 위임의 scratch | Claude 자식 환경에 `CLAUDE_CODE_TMPDIR`을 지정해 지원("변수를 지정해 지원") | Claude로 위임하는 Linux cdp를 hold: 다른 Linux Claude 위임도 scratch에 쓰지 못하는 문제가 남는다 | §9.7 |
 
 Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, Actions, 원격 삭제)은 사용자가 각각 승인했다.
 

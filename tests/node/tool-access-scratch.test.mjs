@@ -197,17 +197,19 @@ test('buildToolContext is deterministic for the same inputs and null for read ro
   const context = buildToolContext(input);
   assert.deepEqual(context, buildToolContext({...input}));
   // On win32 the scratch lives under the user's private Temp, not under /private/tmp.
-  assert.equal(context.scratch, process.platform === 'win32' ? path.join(realpathSync.native(os.tmpdir()), 'arc-bridge-aabbccdd') : '/private/tmp/arc-bridge-aabbccdd');
+  // linux uses the verified os.tmpdir() as well (spec 9.7).
+  const posixRoot = process.platform === 'linux' ? realpathSync.native(os.tmpdir()) : '/private/tmp';
+  assert.equal(context.scratch, process.platform === 'win32' ? path.join(realpathSync.native(os.tmpdir()), 'arc-bridge-aabbccdd') : `${posixRoot}/arc-bridge-aabbccdd`);
   assert.equal(context.parent, null);
   assert.equal(context.hostDir, null);
   assert.deepEqual(context.secretEnvNames, []);
-  // The Claude scratch parent /private/tmp/claude-<uid> is a POSIX location; no Windows parent is defined, so only POSIX asserts it.
+  // The Claude scratch parent <root>/claude-<uid> is a POSIX location; no Windows parent is defined, so only POSIX asserts it.
   if (process.platform !== 'win32') {
     const claude = buildToolContext({...input, platform: 'claude', toolAccess: {
       network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: ['ci'],
     }});
-    assert.equal(claude.parent, `/private/tmp/claude-${uid}`);
-    assert.equal(claude.scratch, `/private/tmp/claude-${uid}/arc-bridge-aabbccdd`);
+    assert.equal(claude.parent, `${posixRoot}/claude-${uid}`);
+    assert.equal(claude.scratch, `${posixRoot}/claude-${uid}/arc-bridge-aabbccdd`);
     assert.deepEqual(claude.secretEnvNames, ['AWS_REGION', 'Z_TOKEN']);
     assert.equal(Object.fromEntries(claude.env).CI, '1');
   }

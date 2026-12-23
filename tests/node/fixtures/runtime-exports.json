@@ -245,6 +245,7 @@
         "PLAYWRIGHT_MEASURED_VERSION",
         "PREFLIGHT_PROBLEMS",
         "SANDBOX_EXEC",
+        "WINDOWS_CDP_UNAVAILABLE_MESSAGE",
         "arcTempRoot",
         "hostDirFor",
         "hostServicePreflight",

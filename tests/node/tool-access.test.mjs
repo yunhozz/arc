@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {lstat, mkdir, mkdtemp, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile} from 'node:fs/promises';
 import fs from 'node:fs/promises';
+import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -251,7 +252,10 @@ test('nativeScratchFor and protectedWriteOverlap', async t => {
   assert.throws(() => buildToolContext({
     platform: 'codex', role: tester, dispatchId, toolAccess: request({services: [chromium]}),
     userHome: '/fixture/user-home', worktree: '/fixture/worktree',
-    homes: {codex: '/private/tmp/arc-host-12345678/protected'},
+    // buildToolContext derives the host directory from the running OS; linux uses the verified temp root and uid.
+    homes: {codex: process.platform === 'linux'
+      ? `${realpathSync(tmpdir())}/arc-host-${process.geteuid()}-12345678/protected`
+      : '/private/tmp/arc-host-12345678/protected'},
   }), {message: 'Host service directory overlaps a protected path', reasonCode: 'permission_scope_unverified'});
 });
 
@@ -748,14 +752,16 @@ test('measured host service gates expose the MI-A and MI-B conditions', async ()
 
 test('host directory rejects protected paths in both containment directions', async t => {
   const {buildToolContext} = await toolAccess();
-  const hostDir = '/private/tmp/arc-host-01234567';
+  // buildToolContext derives the host directory from the running OS; linux uses the verified temp root and uid.
+  const linuxRoot = process.platform === 'linux' ? await realpath(tmpdir()) : null;
+  const hostDir = linuxRoot ? `${linuxRoot}/arc-host-${process.geteuid()}-01234567` : '/private/tmp/arc-host-01234567';
   const build = protectedHome => buildToolContext({
     platform: 'codex', role: tester, dispatchId: '01234567-1111-4111-8111-111111111111',
     toolAccess: request({services: ['browser-cdp']}), uid: 501, userHome: '/users/test',
     homes: {codex: protectedHome}, worktree: '/worktree',
   });
   for (const [name, home] of [
-    ['protected path contains host directory', '/private/tmp'],
+    ['protected path contains host directory', linuxRoot ?? '/private/tmp'],
     ['host directory contains protected path', hostDir + '/codex'],
   ]) {
     await t.test(name, () => {
@@ -1021,16 +1027,47 @@ test('T6-win32-scratch-paths: native scratch and Codex scratchRoot sit under the
   assert.throws(() => nativeScratchFor(dispatchId, 'win32', winInject({tmpdir: () => '\\\\srv\\share'})), {reasonCode: 'scratch_unverified'});
 });
 
-test('T6-posix-unchanged: darwin and linux scratch strings are the same as before', async () => {
+test('T6-posix-unchanged: darwin scratch strings are the same as before', async () => {
   const {buildToolContext, nativeScratchFor} = await toolAccess();
   const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
-  for (const platform of ['darwin', 'linux']) {
-    assert.equal(nativeScratchFor(dispatchId, platform), '/private/tmp/arc-native-12345678', platform);
-    const context = buildToolContext({
-      platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 501, hostPlatform: platform,
-      userHome: '/fixture/u', homes: {codex: '/fixture/codex'}, worktree: '/fixture/w',
-    });
-    assert.equal(context.scratch, '/private/tmp/arc-bridge-12345678', platform);
+  assert.equal(nativeScratchFor(dispatchId, 'darwin'), '/private/tmp/arc-native-12345678');
+  const context = buildToolContext({
+    platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 501, hostPlatform: 'darwin',
+    userHome: '/fixture/u', homes: {codex: '/fixture/codex'}, worktree: '/fixture/w',
+  });
+  assert.equal(context.scratch, '/private/tmp/arc-bridge-12345678');
+});
+
+const linuxTemp = (overrides = {}) => ({tmpdir: () => '/t/link', realpath: () => '/t/real', isDirectory: () => true, ...overrides});
+
+test('linux scratch roots use arcTempRoot', async () => {
+  const {buildToolContext, nativeScratchFor} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  const build = temp => buildToolContext({
+    platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 501, hostPlatform: 'linux', temp,
+    userHome: '/fixture/u', homes: {codex: '/fixture/codex'}, worktree: '/fixture/w',
+  });
+  assert.equal(build(linuxTemp()).scratch, '/t/real/arc-bridge-12345678');
+  assert.equal(nativeScratchFor(dispatchId, 'linux', linuxTemp()), '/t/real/arc-native-12345678');
+  assert.throws(() => build(linuxTemp({isDirectory: () => false})), {reasonCode: 'scratch_unverified'});
+});
+
+test('claude scratchParent on linux uses arcTempRoot', async () => {
+  const {buildToolContext, TOOL_ACCESS_ADAPTERS} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  const build = (hostPlatform, temp) => buildToolContext({
+    platform: 'claude', role: tester, dispatchId, toolAccess: request(), uid: 501, hostPlatform, temp,
+    userHome: '/fixture/u', homes: {claude: '/fixture/claude'}, worktree: '/fixture/w',
+  });
+  const linux = build('linux', linuxTemp());
+  assert.equal(linux.parent, '/t/real/claude-501');
+  assert.equal(linux.scratch, '/t/real/claude-501/arc-bridge-12345678');
+  assert.equal(TOOL_ACCESS_ADAPTERS.claude.scratchParent({uid: 501, platform: 'linux', temp: linuxTemp()}), '/t/real/claude-501');
+  assert.throws(() => build('linux', linuxTemp({isDirectory: () => false})), {reasonCode: 'scratch_unverified'});
+  for (const platform of ['darwin', 'win32']) {
+    const context = build(platform);
+    assert.equal(context.parent, '/private/tmp/claude-501', platform);
+    assert.equal(context.scratch, '/private/tmp/claude-501/arc-bridge-12345678', platform);
   }
 });
 
