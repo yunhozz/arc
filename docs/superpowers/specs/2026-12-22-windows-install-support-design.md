@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v10. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). 열린 결정 없음.
+- 상태: v11. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). 열린 결정 없음.
 
 ## 1. 목적
 
@@ -578,7 +578,7 @@ POSIX mode를 win32 DACL에 다음처럼 대응시킨다.
 ### 9.1 Windows
 
 - `hostServiceProblem`(`src/runtime/host-service.mts:87-100`)은 win32이고 `kind==='cdp'`이면 `isolation_unavailable`을 반환한다.
-- 안내 문구: "Chrome connection is not available on Windows yet: no isolation equivalent to macOS was verified (home-read blocking)."
+- 안내 문구: "Chrome connection is not available on Windows yet: no isolation equivalent to macOS was verified (home-read blocking)." 이 문구는 `toolAccess.unavailable` 항목의 `message`로 전달한다. 다른 항목의 형식은 바꾸지 않는다.
 - Chrome 탐색 코드는 추가하지 않는다(D13).
 
 ### 9.2 Linux 탐색
@@ -655,7 +655,7 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
 `src/runtime/tool-access.mts:222`의 `service.browser-cdp` 문구 뒤에 다음 문장을 추가한다.
 "Linux: Landlock allowlist denies home and other unlisted paths; seccomp denies all sockets except NETLINK_ROUTE, AF_UNIX stream/seqpacket creation and socketpair, and denies every connect() inside the browser; the host relay exposes an unauthenticated loopback CDP port that rejects requests with an Origin header or a foreign Host (R-1). Windows: held (isolation_unavailable)."
 
-관련 rule pin(`tests/node/fixtures/rule-pins.json`)도 함께 갱신한다.
+이 문구를 고정한 곳은 `tests/node/tool-access.test.mjs`이며 함께 갱신한다. `tests/node/fixtures/rule-pins.json`에는 해당 pin이 없다.
 
 ### 9.6 업데이터
 
@@ -736,7 +736,6 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
 | `scratch_unverified` | §9.7 | 임시 루트 검증 실패, Linux Claude scratch 규칙 불일치 | 원인 출력 |
 | `browser_missing`(기존) | §9.2 | Chrome 없음 | Google Chrome 설치 |
 | `platform_sandbox_unmeasured` | §15 | D14 대상 구성 | §15 문구 |
-| D15 | Linux cdp 격리 규칙 보완 | A: AF_UNIX 연결형 소켓 생성은 data-dir에서만 허용하고 `connect()`를 전면 거부("보완 규칙으로 5차 측정 진행해") | B(Linux cdp도 hold): 기능이 빠진다. C(AF_UNIX 무제한 허용): 같은 사용자 서비스 접속이 열려 D5와 충돌 | §9.3 |
 
 - `isolation_unavailable`, `landlock_unavailable`, `seccomp_unavailable`, `scratch_unverified`는 `PREFLIGHT_PROBLEMS`(`src/runtime/host-service.mts:27-30`)에 추가한다.
 - 기존 코드는 유지한다: `unit_write_failed`, `unit_remove_failed`, `command_failed`, `service_manager_unavailable`, `unload_timeout`(`lib/installer/mcp-service.mjs:79-178`), `client_not_found`, `lookup_failed`, `remove_failed`(`lib/installer/mcp-registration.mjs:42-51`), `cli_not_found`(`src/runtime/local-cli.mts:43`).
@@ -948,6 +947,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 | D12 | S6 빌드와 문서 | 승인(README-ko.md 포함) | — | §10 |
 | D13 | Windows cdp | A: 이번에는 hold하고 안내 | B(전용 계정 조사): 관리자 설정, 계정 관리, 551MB 사본이 필요하고 성공이 불확실하다. C(약화 격리): D5와 충돌 | §9.1 |
 | D14 | Windows Mixed CLI 샌드박스 의존 위임 | A: 측정 전까지 hold, 샌드박스 미의존 위임은 허용 | B(실제 PC 실측 후 결정): 결정이 늦어진다. C(macOS 값 적용): D5와 충돌 | §15. v3에서 영향 범위를 실제 구성 기준으로 정정했고 사용자가 v3와 함께 승인했다 |
+| D15 | Linux cdp 격리 규칙 보완 | A: AF_UNIX 연결형 소켓 생성은 data-dir에서만 허용하고 `connect()`를 전면 거부("보완 규칙으로 5차 측정 진행해") | B(Linux cdp도 hold): 기능이 빠진다. C(AF_UNIX 무제한 허용): 같은 사용자 서비스 접속이 열려 D5와 충돌 | §9.3 |
 
 Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, Actions, 원격 삭제)은 사용자가 각각 승인했다.
 
