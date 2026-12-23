@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v19. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음. v13: P4 최종 리뷰 반영. seccomp `socketpair()`의 type 제한(J84, 위임 승인), Linux 기동 실패 사유(J85, 사용자 선택 "spec을 구현에 맞춤"), relay 연결별 세션(J86, 사용자 선택 "지금 고치기"). v14: J86에 다른 연결의 세션 이벤트를 버리는 규칙을 추가(위임 승인). v15: P3 실행 시작. Windows 측정(CI 51260160857, 51261891547, 51262303941)을 반영해 `copySecurity`의 기록 방식(J87), `isPrivate`와 `jobClose`(J88, J89), 서비스 생존 판정(J90), 공유 위반 판정(J91), npm 위치 해석(J92)을 정하고, C5와 §1의 `acquisition.mjs` 범위 불일치를 §1 기준으로 정리(위임 승인, 지원 범위 변경 없음). v16: Run 값의 260자 제한 때문에 런처 인자를 파일로 옮김(J93, 위임 승인, 사용자에게 보이는 동작 변경 없음). v17: Windows 간헐 실패의 원인으로 확인된 상태 파일 교체와 잠금 생성의 경쟁을 고침(J94, 위임 승인, 지원 범위 변경 없음). v18: J94의 대상에 workflow 상태 파일을 추가(위임 승인). v19: P3 최종 리뷰 반영. win32 로그 회전의 교체 방식(C7), `service.json`이 손상됐을 때의 `stop`(J95), 상태 파일 교체 실패의 원래 오류 유지(C2)(사용자 선택 "3건 모두 지금 고치기").
+- 상태: v20. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음. v13: P4 최종 리뷰 반영. seccomp `socketpair()`의 type 제한(J84, 위임 승인), Linux 기동 실패 사유(J85, 사용자 선택 "spec을 구현에 맞춤"), relay 연결별 세션(J86, 사용자 선택 "지금 고치기"). v14: J86에 다른 연결의 세션 이벤트를 버리는 규칙을 추가(위임 승인). v15: P3 실행 시작. Windows 측정(CI 51260160857, 51261891547, 51262303941)을 반영해 `copySecurity`의 기록 방식(J87), `isPrivate`와 `jobClose`(J88, J89), 서비스 생존 판정(J90), 공유 위반 판정(J91), npm 위치 해석(J92)을 정하고, C5와 §1의 `acquisition.mjs` 범위 불일치를 §1 기준으로 정리(위임 승인, 지원 범위 변경 없음). v16: Run 값의 260자 제한 때문에 런처 인자를 파일로 옮김(J93, 위임 승인, 사용자에게 보이는 동작 변경 없음). v17: Windows 간헐 실패의 원인으로 확인된 상태 파일 교체와 잠금 생성의 경쟁을 고침(J94, 위임 승인, 지원 범위 변경 없음). v18: J94의 대상에 workflow 상태 파일을 추가(위임 승인). v19: P3 최종 리뷰 반영. win32 로그 회전의 교체 방식(C7), `service.json`이 손상됐을 때의 `stop`(J95), 상태 파일 교체 실패의 원래 오류 유지(C2)(사용자 선택 "3건 모두 지금 고치기"). v20: P5 실행 시작. README가 `f8dbb957`에서 정리되어 브라우저 문장이 운영 문서에만 남았으므로 §10 문서 항목과 J71을 현재 위치에 맞춤(위임 승인, 동작 결정 변경 없음).
 
 ## 1. 목적
 
@@ -727,10 +727,10 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
   - `MANIFEST.sha256`, 빌드 산출물, 설치 baseline, 영향받는 pin은 §17.3 규칙으로 다시 만든다.
 - **빌드 산출물**: `lib/runtime/*.mjs`(src 빌드 산출, `scripts/update-runtime-assets.mjs:16`이 읽음)와 `shared/skill/runtime/*`는 기존 `scripts/build.mjs`와 `scripts/update-runtime-assets.mjs`로 다시 만든다.
 - **문서**
-  - `README.md:16`, `README-ko.md:16`: "Windows 10 1809+ / 11 (x64)"를 추가한다.
-  - `README.md:71`, `docs/harness-operation.md:159`, `docs/harness-operation-ko.md:159`: "macOS 또는 Linux, Windows는 hold"로 바꾼다. `README-ko.md`에는 대응 문단이 없다(관련 행은 `:16`, `:110`뿐). 그래서 같은 내용의 한국어 문장 1개를 `README.md:71`과 같은 절 위치에 추가한다(J71).
-  - `docs/harness-operation.md:54`, `docs/harness-operation-ko.md:54`에 Windows MCP 자동 실행을 추가한다.
-  - `docs/harness-operation*.md`의 `browser-cdp` 절(`:368,440,516`)에 Linux 조건을 추가한다.
+  - `README.md:18`, `README-ko.md:18`: "Windows 10 1809+ / 11 (x64)"를 추가한다.
+  - `docs/harness-operation.md:263`, `docs/harness-operation-ko.md:263`: "macOS 또는 Linux, Windows는 hold"로 바꾼다. README에는 두 언어 모두 대응 문장이 없으므로 추가하지 않는다(J71).
+  - `docs/harness-operation.md:88`, `docs/harness-operation-ko.md:88`에 Windows MCP 자동 실행을 추가한다.
+  - `docs/harness-operation*.md`의 `browser-cdp` 절(영문 `:447,612,688`, 한국어 `:447,608,684`)에 Linux 조건을 추가한다.
   - 개발자 모드 안내(§5.2)와 D14 hold 안내(§15)를 넣는다.
 
 ## 11. 오류와 hold 사유 코드
@@ -901,7 +901,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 | 4 | agent-browser가 `/json/version`과 browser WebSocket만으로 동작하는지 | 해결: 0.45.1이 두 경로와 동시 연결 1개로 동작(plan 4 T1) |
 | 5 | Landlock ABI 3~5 커널에서 §9.3 동작 | plan 4 CI(가능하면 구 커널 이미지), 아니면 §12.3 #6 |
 | 6 | `CLAUDE_CONFIG_DIR` 재정의와 Grok 설정 경로(`%USERPROFILE%\.grok`) | plan 2 착수 전 Scouter |
-| 7 | README-ko.md의 README.md:71 대응 문단 위치 | 해결: 대응 문단 없음, J71 |
+| 7 | README-ko.md의 README.md:71 대응 문단 위치 | 해결: README의 원문이 운영 문서로 옮겨짐, J71 |
 | 8 | Linux 업데이터 차단 해당 여부(§9.6) | 해결: `/opt/google/chrome/cron/google-chrome` 스크립트가 있으나 격리 안에는 셸 실행 권한이 없고, 별도 업데이터 실행 파일은 없다(plan 4 T1) |
 | 9 | 표준 계정, 방화벽, 개발자 모드 OFF, Win10 1809, 콘솔 창 | §12.3 실제 PC |
 | 10 | §9.3 seccomp 규칙(ABI 8 + SEQPACKET 허용)의 홈·네트워크 판정 | 해결: ABI 8과 ABI 4 제한에서 확인(plan 4 T1) |
@@ -1045,7 +1045,7 @@ Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, 
 | J68 | relay 활성 WebSocket 1개, 추가 연결은 409 | 무제한: 공격 표면 확대 | §9.4 |
 | J69 | Linux cdp는 bridge 경로만, 완료 기준 6 정정(사용자 승인) | native 경로 신설: macOS에도 없는 새 기능 | §1, §9.2 |
 | J70 | ROOTS 밖 파일은 만드는 task에서 FIXED·목록·`files`를 함께 갱신, 필수 tuple은 산출물을 커밋할 때 추가 | P5 일괄 처리: 중간 브랜치에서 `renderManifest`·`verifyPayload` 실패 | §10 |
-| J71 | README-ko에 한국어 문장 1개 추가 | 16행만 수정: 언어별 안내가 어긋남 | §10 |
+| J71 | README에는 브라우저 문장을 넣지 않고 운영 문서 두 언어만 수정 | README-ko에 문장 추가(v5~v19): `f8dbb957`에서 README의 원문이 운영 문서로 옮겨져 전제가 없어짐 | §10 |
 | J72 | plan마다 산출물·MANIFEST·baseline·pin 재생성, P5는 최종만 | P5 일괄: MANIFEST를 읽는 테스트 40여 개가 중간에 실패 | §17.3 |
 | J74 | 네이티브 `fd` 인자는 CRT fd, win32는 `uv_get_osfhandle`로 HANDLE | addon CRT 변환: fd 표가 다를 수 있음(J55) | C2 |
 | J75 | 호스트 시작 경로의 8.3 짧은 이름은 `GetLongPathNameW`로 펼치고, `openAt` 이름의 별칭만 거부(사용자 선택, CI run 51001801551에서 runner `TEMP`가 `RUNNER~1`) | 모두 거부: 사용자 이름이 긴 계정에서 `TEMP`를 쓰는 설치 단계가 실패. `realpath.native`: junction·symlink까지 풀어 reparse 거부를 우회 | C11, C1 |
