@@ -12,8 +12,9 @@ import * as native from '../../lib/safe-fs/native.mjs';
 const windows = {skip: process.platform !== 'win32'};
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
-function launch(t, args) {
-  const child = spawn(native.resolveNativeExecutable('arc-launcher'), args, {
+function launch(t, args, {launcher = native.resolveNativeExecutable('arc-launcher'), cwd} = {}) {
+  const child = spawn(launcher, args, {
+    cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -190,6 +191,87 @@ test('win32 no-window child has no console window', windows, async t => {
   assert.equal(await exited(launchNode(t, 'console.log(process.stdout.isTTY === undefined)', {
     noWindow: true,
   }), 0), 'true');
+});
+
+// A copy of the launcher in a folder of its own, where it looks for launcher.args (J93).
+function launcherCopy(t) {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-args-'));
+  t.after(() => fs.rmSync(base, {recursive: true, force: true, maxRetries: 10, retryDelay: 200}));
+  const directory = path.join(base, "l 한글 %TEMP% 'q'");
+  const cwd = path.join(base, 'cwd');
+  fs.mkdirSync(directory);
+  fs.mkdirSync(cwd);
+  const launcher = path.join(directory, 'arc-launcher.exe');
+  fs.copyFileSync(native.resolveNativeExecutable('arc-launcher'), launcher);
+  const argsFile = path.join(directory, 'launcher.args');
+  return {directory, cwd, argsFile, run: (args = []) => launch(t, args, {launcher, cwd})};
+}
+
+const argsText = (code, jobName = native.createJobName()) =>
+  `--job ${jobName} --no-window -- "${process.execPath}" -e process.exit(${code})`;
+const utf16 = text => Buffer.from(text, 'utf16le');
+
+test('win32 launcher without arguments runs launcher.args beside itself', windows, async t => {
+  const copy = launcherCopy(t);
+  const script = path.join(copy.directory, "script 한글 %TEMP% 'q'.cjs");
+  fs.writeFileSync(script, 'console.log(JSON.stringify(process.argv.slice(2))); process.exitCode = 7;');
+  const args = ['with space', '한글', '%TEMP%', "'q'", 'trailing\\'];
+  const jobName = native.createJobName();
+  fs.writeFileSync(copy.argsFile, utf16(`--job ${jobName} --no-window -- "${process.execPath}" "${script}" `
+    + '"with space" 한글 %TEMP% \'q\' trailing\\'));
+  fs.writeFileSync(path.join(copy.cwd, 'launcher.args'), utf16(argsText(9)));
+  assert.deepEqual(JSON.parse(await exited(copy.run(), 7)), args);
+});
+
+test('win32 launcher does not look for launcher.args in the working folder', windows, async t => {
+  const copy = launcherCopy(t);
+  fs.writeFileSync(path.join(copy.cwd, 'launcher.args'), utf16(argsText(9)));
+  await exited(copy.run(), 0xA4C1);
+});
+
+test('win32 launcher accepts 32766 characters in launcher.args and refuses 32767', windows, async t => {
+  const copy = launcherCopy(t);
+  fs.writeFileSync(copy.argsFile, utf16(argsText(7).padEnd(32766, ' ')));
+  await exited(copy.run(), 7);
+  fs.writeFileSync(copy.argsFile, utf16(argsText(7).padEnd(32767, ' ')));
+  await exited(copy.run(), 0xA4C1);
+});
+
+for (const [name, bytes] of [
+  ['an empty file', Buffer.alloc(0)],
+  ['an odd size', Buffer.concat([utf16(argsText(7)), Buffer.from(' ')])],
+  ['a NUL in the middle', utf16(argsText(7) + '\0 tail')],
+  ['only spaces', utf16('   ')],
+]) {
+  test(`win32 launcher refuses launcher.args with ${name}`, windows, async t => {
+    const copy = launcherCopy(t);
+    fs.writeFileSync(copy.argsFile, bytes);
+    await exited(copy.run(), 0xA4C1);
+  });
+}
+
+test('win32 launcher refuses a launcher.args that is a folder or a link', windows, async t => {
+  const copy = launcherCopy(t);
+  fs.mkdirSync(copy.argsFile);
+  await exited(copy.run(), 0xA4C1);
+  fs.rmdirSync(copy.argsFile);
+  const target = path.join(copy.directory, 'target.args');
+  fs.writeFileSync(target, utf16(argsText(7)));
+  try {
+    fs.symlinkSync(target, copy.argsFile, 'file');
+  } catch (error) {
+    if (error.code !== 'EPERM') throw error;
+    t.diagnostic('file link not checked: creating it needs Developer Mode or administrator rights');
+    return;
+  }
+  await exited(copy.run(), 0xA4C1);
+});
+
+test('win32 launcher does not read launcher.args when it has arguments', windows, async t => {
+  const copy = launcherCopy(t);
+  fs.writeFileSync(copy.argsFile, utf16(argsText(9)));
+  await exited(copy.run(['--job', native.createJobName(), '--', process.execPath, '-e', 'process.exit(7)']), 7);
+  await exited(copy.run(['--no-window']), 0xA4C1);
 });
 
 test('win32 resolveNativeExecutable returns the built launcher', windows, () => {

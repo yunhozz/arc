@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node.js 22 ESM, `node --test`, TypeScript(`src/mcp/*.mts`→`lib/mcp/*.mjs`), C(N-API, Win32), GitHub Actions `windows-2025`
 
-**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v15. 범위는 §17.1 P3 행, 산출물 규칙은 §17.3입니다.
+**Spec:** `docs/superpowers/specs/2026-12-22-windows-install-support-design.md` v16. 범위는 §17.1 P3 행, 산출물 규칙은 §17.3입니다.
 
 **대상:** `/Users/ma-24-007/Desktop/workspace/arc`, 브랜치 `feat/windows-install-support`, 시작 HEAD `f41734c474290afb0d2b3de7c3d44164da7c1896`(P4 완료, 작업 트리 clean).
 
@@ -38,7 +38,7 @@
 - macOS·Linux 동작과 기존 테스트 기대값을 바꾸지 않습니다(완료 기준 8). win32 동작은 `platform === 'win32'` 분기 안에만 둡니다.
 - ARC는 관리자 명령을 실행하지 않습니다(D6). `cmd.exe` 래핑(J30)과 작업 스케줄러(J26)를 쓰지 않습니다.
 - 레지스트리 실행 파일은 `<SystemRoot>\System32\reg.exe` 절대 경로와 고정 argv입니다. 키는 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, 값 이름은 `ARC MCP`입니다. 테스트는 실제 Run 키 대신 테스트 키를 쓰고, E2E만 실제 키를 쓰며 끝나면 지웁니다.
-- Run 값은 `"<launcher>" --job <jobName> --no-window -- "<nodePath>" "<supervisor>" "<service.json>"`입니다.
+- Run 값은 `"<launcher>"`뿐이고 259자를 넘지 않습니다. 인자 `--job <jobName> --no-window -- "<nodePath>" "<supervisor>" "<service.json>"`은 같은 폴더의 `launcher.args`(UTF-16LE, BOM 없음)에 씁니다(J93).
 - `unitPath`는 `%USERPROFILE%\.arc\mcp\service\service.json`, 런처 사본은 `arc-launcher-<sha256 앞 12자>.exe`, Job 이름은 `createJobName()`이 만드는 `Local\arc-job-mcp-<16 hex>`입니다.
 - 감시 프로그램은 서버가 0이 아닌 코드나 신호로 끝나면 2초 뒤 다시 실행하고, 0이면 함께 끝납니다.
 - 서버 주소, `waitForHealth`, `write`→`restart`/`start` 순서는 바꾸지 않습니다.
@@ -205,14 +205,15 @@
 **Files:**
 - Create: `src/mcp/supervisor.mts` → 생성물 `lib/mcp/supervisor.mjs`
 - Modify: `lib/installer/mcp-service.mjs`, `lib/management/mcp.mjs`(`write`·`remove`를 기다림, 경고 행, 재시작 뒤 이전 서버 복사본 정리)
+- Modify: `native/launcher_win.c`(인자 없이 실행하면 `launcher.args`를 읽음, C4·J93)
 - Modify: `.github/workflows/native-prebuilds.yml`
-- Test: `tests/node/mcp-service.test.mjs`, `mcp-management.test.mjs`, `mcp-lifecycle.test.mjs`
+- Test: `tests/node/mcp-service.test.mjs`, `mcp-management.test.mjs`, `mcp-lifecycle.test.mjs`, `safe-fs-process-job.test.mjs`(런처)
 - 생성물(in-task): `MANIFEST.sha256`, 조건부 `tests/node/fixtures/installed-layout-golden.json`
 
 **Parallel:**
 - Batch: B4
 - After: T3
-- Paths: `src/mcp/supervisor.mts`, `lib/mcp/supervisor.mjs`, `lib/installer/mcp-service.mjs`, `lib/management/mcp.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/mcp-service.test.mjs`, `tests/node/mcp-management.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+- Paths: `src/mcp/supervisor.mts`, `lib/mcp/supervisor.mjs`, `lib/installer/mcp-service.mjs`, `lib/management/mcp.mjs`, `native/launcher_win.c`, `tests/node/safe-fs-process-job.test.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/mcp-service.test.mjs`, `tests/node/mcp-management.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
 - Shared: `MANIFEST.sha256` (in-task), `lib/mcp/supervisor.mjs` (in-task), `tests/node/fixtures/installed-layout-golden.json` (in-task), `.github/workflows/native-prebuilds.yml` (task 순서대로)
 - Serial reason: T3과 같은 `lib/management/mcp.mjs`를 편집합니다.
 
@@ -221,28 +222,30 @@
 - Produces:
   - `RESTART_DELAY_MS = 2000`, `superviseServer({nodePath, entry}, {spawn, sleep, stdio}) -> Promise<number>`. 스크립트로 실행하면 `node supervisor.mjs <service.json>`이고, 경로 세 개가 절대 경로가 아니면 exit 2입니다. 네이티브를 import하지 않습니다.
   - `serviceLayout({platform: 'win32', userHome})` → `{kind: 'windows-run', unitPath, runKey, runValue: 'ARC MCP'}`.
-  - `renderRunCommand({launcher, jobName, nodePath, supervisor, serviceFile}) -> string`.
+  - `renderRunCommand({launcher}) -> string`, `renderLauncherArgs({jobName, nodePath, supervisor, serviceFile}) -> string`.
   - `createServiceManager({..., native, spawnDetached, runKey})`: 뒤의 세 값은 테스트 주입용입니다. win32 결과에 `warnings: string[]`가 있을 수 있습니다.
 
 win32 메서드:
-- `write`: 서비스 폴더와 로그 폴더를 본인 전용으로 만들고, 검증한 런처를 해시 이름으로 복사하고(같은 이름에 다른 바이트면 `launcher_unavailable`), `service.json`(`unit_write_failed`)과 Run 값(`registry_write_failed`)을 씁니다. 유효한 `jobName`은 다시 씁니다.
-- `start`: Job 안에 프로세스가 있으면 끝입니다. 없으면 작업 폴더를 사용자 홈으로 해서 분리 실행하고, Job에 프로세스가 나타날 때까지 기다립니다. 런처가 먼저 끝나면 `command_failed`와 종료 코드를 보고합니다.
+- `write`: 서비스 폴더와 로그 폴더를 본인 전용으로 만들고, 검증한 런처를 해시 이름으로 복사하고(같은 이름에 다른 바이트면 `launcher_unavailable`), `service.json`과 `launcher.args`(`unit_write_failed`), Run 값(`registry_write_failed`, 259자 초과 포함)을 씁니다. 유효한 `jobName`은 다시 씁니다.
+- `start`: Job 안에 프로세스가 있으면 끝입니다. 없으면 Run 값과 같은 명령(인자 없는 런처)을 작업 폴더를 사용자 홈으로 해서 분리 실행하고, Job에 프로세스가 나타날 때까지 기다립니다. 런처가 먼저 끝나면 종료 코드와 함께 `command_failed`를 보고하고, `0xA4C0`이면 `job_name_conflict`입니다.
 - `restart`: 종료, `jobClose`, 이름이 사라질 때까지 대기(기존 `unloadTimeoutMs`·폴링 간격, 넘으면 `unload_timeout`), `start`, 쓰지 않는 런처 사본 삭제 순서입니다. 지우지 못한 파일은 `warnings`에 넣습니다.
-- `stop`: 묶음을 종료하고, `reg query`가 exit 0일 때만 `reg delete`를 실행합니다. 실패하면 `registry_remove_failed`입니다.
-- `remove`: `service.json`과 `/^arc-launcher-[0-9a-f]{12}\.exe$/`에 맞는 파일만 지웁니다. 잠겨 있으면 제한 시간 안에서 다시 시도합니다.
+- `stop`: 묶음을 종료하고 Job 이름이 사라질 때까지 제한 시간 안에서 기다린 뒤, `reg query`가 exit 0일 때만 `reg delete`를 실행합니다. 실패하면 `registry_remove_failed`입니다.
+- `remove`: `service.json`, `launcher.args`와 `/^arc-launcher-[0-9a-f]{12}\.exe$/`에 맞는 파일만 지웁니다. 잠겨 있으면 제한 시간 안에서 다시 시도합니다.
 
-- [ ] **Step 1: 실패 테스트 작성**
+- [x] **Step 1: 실패 테스트 작성**
   - 감시 프로그램: 종료 코드 `[1, null, 0]`에서 spawn 3회와 대기 `[2000, 2000]`, `[0]`에서 spawn 1회, 상대 경로는 exit 2, 서버 출력이 `logFile`에 기록됨.
   - 서비스(대역 주입, 모든 OS): 위 메서드별 성공과 실패, `reg.exe` 절대 경로와 argv, `SystemRoot` 없음, `jobName` 재사용, 핸들을 모든 경로에서 닫는지, 다른 이름의 파일을 지우지 않는지.
+  - 런처(win32): 인자 없이 실행하면 `launcher.args`대로 실행하는지(공백·한글·`%`·`'` 경로), 파일이 없음·빈 파일·홀수 크기·중간 NUL이면 `0xA4C1`, 인자가 있으면 파일을 읽지 않는지.
+  - 길이: 사용자 이름 20자와 nvm 경로의 Node에서도 Run 값이 259자 이하이고, 넘는 경로는 `registry_write_failed`이며 `reg add`를 실행하지 않는지.
   - win32: 테스트 키로 공백·한글·`%`·`'`가 있는 경로 왕복, 같은 프로세스에서 `restart` 두 번 성공, 실행 중인 런처가 있을 때 새 해시로 `write` 성공 뒤 이전 사본 삭제.
   - 관리: `warnings`가 `MCP: old launcher not removed — <path>` 행이 되고, 재시작 뒤 지워진 이전 서버 복사본은 경고로 남지 않는지.
-- [ ] **Step 2: 실패 확인**: macOS에서 세 테스트 파일. 기존 launchd·systemd 케이스는 통과해야 합니다.
-- [ ] **Step 3: 구현**
-- [ ] **Step 4: 생성물 갱신**: T1 Step 4와 같습니다. `MANIFEST.sha256`에 `lib/mcp/supervisor.mjs`가 있어야 서버 복사본에 포함됩니다.
-- [ ] **Step 5: 통과 확인**: macOS에서 세 파일과 `node --test tests/node/mcp-build.test.mjs tests/node/manifest.test.mjs`. Windows CI에서 세 파일 PASS. launchd·systemd 전용 케이스는 Windows에서 사유를 적어 skip합니다.
-- [ ] **Step 6: Orchestrator 수락 후 커밋**
+- [x] **Step 2: 실패 확인**: macOS에서 세 테스트 파일. 기존 launchd·systemd 케이스는 통과해야 합니다.
+- [x] **Step 3: 구현**
+- [x] **Step 4: 생성물 갱신**: T1 Step 4와 같습니다. `MANIFEST.sha256`에 `lib/mcp/supervisor.mjs`가 있어야 서버 복사본에 포함됩니다.
+- [x] **Step 5: 통과 확인**: macOS에서 세 파일과 `node --test tests/node/mcp-build.test.mjs tests/node/manifest.test.mjs`. Windows CI에서 세 파일 PASS. launchd·systemd 전용 케이스는 Windows에서 사유를 적어 skip합니다.
+- [x] **Step 6: Orchestrator 수락 후 커밋**
 
-**필수 확인**: Tester. 관련 테스트는 `mcp-service`, `mcp-management`, `mcp-lifecycle`, `mcp-build`, `manifest`이고 check script는 `check:manifest`, `check:baselines`입니다.
+**필수 확인**: Tester. 관련 테스트는 `mcp-service`, `mcp-management`, `mcp-lifecycle`, `mcp-build`, `manifest`, `safe-fs-process-job`이고 check script는 `check:manifest`, `check:baselines`입니다.
 
 ---
 
@@ -302,7 +305,7 @@ win32 메서드:
   - MCP: 설치 프로세스가 끝난 뒤에도 health가 true, Run 값이 `renderRunCommand` 결과와 같음, Job 안에 node 2개, 서버를 종료하면 다시 살아남, 끄고 켜기, 제거 뒤 런처 사본과 Run 값이 없음. 실제 Run 값은 시작 전에 없었는지 확인하고 `finally`에서 지웁니다.
   - 설치된 전역 패키지에서 `inspectNpmContext`가 `global`을 반환.
   - 실제 `@anthropic-ai/claude-code`를 임시 prefix에 설치해 MCP 등록, 조회, 제거. 인증이 필요해 실패하면 이 케이스만 skip하고 §12.3 #7로 옮깁니다.
-- [ ] **Step 2: 간헐 실패 진단**: 과거에 실패한 다섯 지점(`role-bridge-resume` "resume is denied…", `role-bridge-run` "killed supervisor leads…"·"Claude init with extra tool…", `role-observe` "T3 accepts an in-scope commit…", `role-bridge-run` "T7-end-to-end: cancelling a running Claude scouter…")의 단정 메시지에 lease 상태와 사유, 자식 종료 코드, 바뀐 경로를 넣습니다. CI 51264640442의 실패는 `processAlive(lease.supervisor)`가 false일 때만 나오는 결과이므로, supervisor의 기록된 pid·시작 시각, 실패 시점의 프로세스 표 행, 표 조회 오류도 넣어 실제 종료와 조회 실패를 구분합니다. 단정 조건과 재시도는 바꾸지 않습니다.
+- [ ] **Step 2: 간헐 실패 진단**: 과거에 실패한 여섯 지점(`role-bridge-resume` "resume is denied…", `role-bridge-run` "killed supervisor leads…"·"Claude init with extra tool…", `role-observe` "T3 accepts an in-scope commit…", `role-bridge-run` "T7-end-to-end: cancelling a running Claude scouter…"·"second run-dispatch for the same dispatch…")의 단정 메시지에 lease 상태와 사유, 자식 종료 코드, 바뀐 경로를 넣습니다. CI 51264640442의 실패는 `processAlive(lease.supervisor)`가 false일 때만 나오는 결과이므로, supervisor의 기록된 pid·시작 시각, 실패 시점의 프로세스 표 행, 표 조회 오류도 넣어 실제 종료와 조회 실패를 구분합니다. CI 51284904333의 `unknown`은 heartbeat가 끊긴 뒤에만 나오므로 supervisor가 시작 직후 종료했을 수 있습니다. supervisor의 종료 코드, stderr, 마지막 heartbeat 시각도 남깁니다. 단정 조건과 재시도는 바꾸지 않습니다.
 - [ ] **Step 3: 실행 확인**: Windows CI에서 E2E와 windows job 전체 PASS. macOS에서는 E2E가 skip이고 세 role 테스트 파일이 PASS여야 합니다.
 - [ ] **Step 4: Orchestrator 수락 후 커밋**
 
@@ -330,6 +333,7 @@ win32 메서드:
 | 설치 테스트 26개 복구, npm 해석, 간헐 실패 진단 추가 | P2와 P4에서 넘어온 항목 |
 | `acquisition.mjs` 제외 | 메인테이너 전용이고 승인된 §1의 범위 밖 |
 | (v3) T3에 `lib/safe-fs/native.mjs`와 테스트 준비 파일 추가, T6 진단 항목 보강 | Windows CI에서 서버 복사 한 번에 약 24초가 걸리는 원인과 테스트 준비 파일의 `PATH` 문제를 확인함. 범위와 동작 계약은 그대로 |
+| (v4) T4에 `native/launcher_win.c`와 `launcher.args` 추가, T6 진단 지점 추가 | Run 값의 260자 제한(Microsoft 문서)을 사용자 이름 8자에서도 넘어 자동 시작이 조용히 실패할 수 있음(J93). 런처 재빌드는 T1의 네이티브 변경과 함께 P5에서 함 |
 
 ## 작성자 판단
 

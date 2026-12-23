@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v15. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음. v13: P4 최종 리뷰 반영. seccomp `socketpair()`의 type 제한(J84, 위임 승인), Linux 기동 실패 사유(J85, 사용자 선택 "spec을 구현에 맞춤"), relay 연결별 세션(J86, 사용자 선택 "지금 고치기"). v14: J86에 다른 연결의 세션 이벤트를 버리는 규칙을 추가(위임 승인). v15: P3 실행 시작. Windows 측정(CI 51260160857, 51261891547, 51262303941)을 반영해 `copySecurity`의 기록 방식(J87), `isPrivate`와 `jobClose`(J88, J89), 서비스 생존 판정(J90), 공유 위반 판정(J91), npm 위치 해석(J92)을 정하고, C5와 §1의 `acquisition.mjs` 범위 불일치를 §1 기준으로 정리(위임 승인, 지원 범위 변경 없음).
+- 상태: v16. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음. v13: P4 최종 리뷰 반영. seccomp `socketpair()`의 type 제한(J84, 위임 승인), Linux 기동 실패 사유(J85, 사용자 선택 "spec을 구현에 맞춤"), relay 연결별 세션(J86, 사용자 선택 "지금 고치기"). v14: J86에 다른 연결의 세션 이벤트를 버리는 규칙을 추가(위임 승인). v15: P3 실행 시작. Windows 측정(CI 51260160857, 51261891547, 51262303941)을 반영해 `copySecurity`의 기록 방식(J87), `isPrivate`와 `jobClose`(J88, J89), 서비스 생존 판정(J90), 공유 위반 판정(J91), npm 위치 해석(J92)을 정하고, C5와 §1의 `acquisition.mjs` 범위 불일치를 §1 기준으로 정리(위임 승인, 지원 범위 변경 없음). v16: Run 값의 260자 제한 때문에 런처 인자를 파일로 옮김(J93, 위임 승인, 사용자에게 보이는 동작 변경 없음).
 
 ## 1. 목적
 
@@ -301,6 +301,7 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
   3. 대상을 `CREATE_SUSPENDED`로 만든다. std 핸들을 상속하고, `--no-window`면 `CREATE_NO_WINDOW`를 붙인다.
   4. `AssignProcessToJobObject`, 그다음 `ResumeThread`(W7).
   5. 대상이 끝날 때까지 기다린 뒤 대상의 종료 코드로 끝난다.
+- 런처를 인자 없이 실행하면 자기 실행 파일과 같은 폴더의 `launcher.args`에서 인자를 읽는다(J93). 내용은 UTF-16LE(BOM 없음) 문자열 `--job <name> [--no-window] -- <file> <args...>`이고, 명령줄과 같은 규칙으로 해석해 위 순서를 그대로 따른다. 파일이 없거나, reparse point거나, 비었거나, 크기가 홀수이거나, 32,766자를 넘거나, 중간에 NUL이 있으면 사용법 오류 `0xA4C1`로 끝낸다. 인자가 하나라도 있으면 이 파일을 읽지 않는다.
 - 런처가 끝나면 Job 핸들이 닫혀 묶음 전체가 종료된다.
 - breakaway는 허용하지 않는다(W7).
 - **Job 이름**: 위임은 `Local\arc-job-<dispatchId 앞 8자>-<임의 16 hex>`, MCP는 `Local\arc-job-mcp-<임의 16 hex>`다(J53).
@@ -384,7 +385,8 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 `serviceLayout`(`lib/installer/mcp-service.mjs:59-67`)에 win32 분기를 추가한다.
 - **반환값**: `{kind: 'windows-run', unitPath: <%USERPROFILE%\.arc\mcp\service\service.json>, runKey: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', runValue: 'ARC MCP'}`
 - **`service.json`**: `{launcher, nodePath, supervisor, entry, logFile, jobName}`을 담는다. 경로는 절대 경로다.
-- **Run 값**: `"<launcher>" --job <jobName> --no-window -- "<nodePath>" "<supervisor>" "<service.json>"`. C4 `launcherInvocation`의 인자 순서와 같다.
+- **Run 값**: `"<launcher>"`. Windows는 Run 값의 명령줄을 260자까지만 지원하고, 넘으면 로그인할 때 오류 없이 실행하지 않을 수 있다. 인자를 모두 넣으면 Node가 `C:\Program Files\nodejs`에 있고 사용자 이름이 8자일 때 이미 266자다(J93). Run 값이 259자를 넘으면 쓰지 않고 `registry_write_failed`.
+- **`launcher.args`**: `%USERPROFILE%\.arc\mcp\service\launcher.args`. 내용은 `--job <jobName> --no-window -- "<nodePath>" "<supervisor>" "<service.json>"`이고 형식은 C4를 따른다. C4 `launcherInvocation`의 인자 순서와 같다.
 - **`jobName`**: 첫 `write` 때 C4 규칙으로 만들고, 그 뒤에는 유효한 `service.json`의 값을 다시 쓴다.
 - **생존 판정**: `jobName`의 Job이 열리고 안에 프로세스가 있으면 실행 중이다. 로그인할 때 Windows가 직접 시작한 런처도 같은 방법으로 찾는다. pid 파일은 두지 않는다(J90).
 - **레지스트리 조작**: `"%SystemRoot%\System32\reg.exe"` 절대 경로와 고정 argv로 실행한다. `SystemRoot`는 아래 화이트리스트로 전달된 값을 쓰고, 없으면 `registry_write_failed`.
@@ -393,11 +395,11 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 
 | 메서드 | win32 동작 |
 |---|---|
-| `write` | C8로 검증한 런처를 `%USERPROFILE%\.arc\mcp\service\arc-launcher-<sha256 앞 12자>.exe`로 복사한다. 같은 이름이 있고 해시가 같으면 복사하지 않는다(J52). 실행 중인 파일을 덮어쓰지 않는다. 이어서 `service.json`(C1 원자 교체)과 Run 값을 기록한다. 실패하면 `launcher_unavailable`/`unit_write_failed`/`registry_write_failed` |
+| `write` | C8로 검증한 런처를 `%USERPROFILE%\.arc\mcp\service\arc-launcher-<sha256 앞 12자>.exe`로 복사한다. 같은 이름이 있고 해시가 같으면 복사하지 않는다(J52). 실행 중인 파일을 덮어쓰지 않는다. 이어서 `service.json`과 `launcher.args`(둘 다 C1 원자 교체), Run 값을 기록한다. `launcher.args` 기록 실패는 `unit_write_failed`다. 실패하면 `launcher_unavailable`/`unit_write_failed`/`registry_write_failed` |
 | `start` | 실행 중이 아니면 Run 값과 같은 명령을 분리 실행한다(`windowsHide: true`). 작업 폴더는 사용자 홈이다. MCP 서버 폴더를 작업 폴더로 쓰면 서버 복사본을 교체할 수 없다 |
 | `restart` | 묶음을 종료(C4 `jobOpen`+`jobTerminate`+`jobClose`)하고 Job 이름이 사라질 때까지 기다린 뒤 `start`. 기다리는 시간을 넘기면 `unload_timeout`. 새 런처가 시작되면 `service.json`이 가리키지 않는 `arc-launcher-*.exe`를 지운다. 지우지 못한 파일은 경고로 보고하고 실패로 처리하지 않는다 |
-| `stop` | 런처 묶음을 종료하고 Run 값을 삭제한다. 실패하면 `registry_remove_failed` |
-| `remove` | `service.json`과 모든 `arc-launcher-*.exe`를 지운다. 방금 끝난 런처 파일은 잠시 잠겨 있을 수 있어 정해진 시간 안에서 다시 시도한다 |
+| `stop` | 런처 묶음을 종료하고 Job 이름이 사라질 때까지 정해진 시간 안에서 기다린 뒤 Run 값을 삭제한다. 시간을 넘겨도 Run 값은 삭제한다. 삭제에 실패하면 `registry_remove_failed` |
+| `remove` | `service.json`, `launcher.args`와 모든 `arc-launcher-*.exe`를 지운다. 방금 끝난 런처 파일은 잠시 잠겨 있을 수 있어 정해진 시간 안에서 다시 시도한다 |
 
 `lib/management/mcp.mjs:450-453`의 `write`→`restart`/`start` 순서는 바꾸지 않는다. `write`와 `remove`는 비동기가 되므로 호출하는 쪽이 기다린다. 해시가 붙은 파일명이라 `write`가 실행 중인 런처와 충돌하지 않는다.
 
@@ -858,7 +860,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
   - `lib/installer/runtime-core.mjs`(C12), `lib/installer/runtime-assets.mjs`(모듈 수), `lib/installer/manifest.mjs`(J70)
   - 테스트 fixture `tests/node/fixtures/runtime-exports.json`, `tests/node/fixtures/pinned-outputs.json`(runtime-hash)
 - 빌드 산출물(기존 명령으로 재생성): `lib/runtime/*.mjs`, `shared/skill/runtime/*`
-- plan 3 추가(J87~J92): `native/binding_win.c`, `lib/npm/context.mjs`, `lib/npm/upgrade.mjs`, `lib/management/version-check.mjs`, `lib/management/lock.mjs`(win32에서 잠금 경로가 폴더일 때의 처리), 신규 `src/mcp/safe-fs.d.mts`
+- plan 3 추가(J87~J93): `native/binding_win.c`, `native/launcher_win.c`, `lib/npm/context.mjs`, `lib/npm/upgrade.mjs`, `lib/management/version-check.mjs`, `lib/management/lock.mjs`(win32에서 잠금 경로가 폴더일 때의 처리), 신규 `src/mcp/safe-fs.d.mts`
 - 테스트: §12.1 테스트 파일, `tests/node/fixtures/rule-pins.json`, 신규 `tests/node/local-cli.test.mjs`, 신규 `tests/node/windows-e2e.test.mjs`, W16 shim fixture
 - 배포: 신규 `install.cmd`, `scripts/update-manifest.mjs`, `package.json`(`files`), `MANIFEST.sha256`(재생성)
 - 문서: `README.md`, `README-ko.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`
@@ -1057,6 +1059,7 @@ Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, 
 | J90 | 서비스 생존은 Job으로 판정하고 pid 파일을 두지 않음 | pid 파일: 로그인할 때 Windows가 시작한 런처는 기록되지 않음 | C7 |
 | J91 | 대상 rename의 `EACCES`/`EPERM`도 `file_in_use`로 보고 | `EBUSY`만: 폴더 안 파일이 열린 가장 흔한 경우를 안내하지 못함. 같은 부모의 스테이징이 이미 성공한 뒤라 폴더 권한 문제일 가능성은 낮고, 원래 오류도 함께 남김 | §5.4 |
 | J92 | win32 npm은 `node_modules\npm\bin\npm-cli.js`로 찾음 | `npm.cmd` 실행: `cmd.exe`가 필요함(J30). 지금 방식: 심볼릭 링크를 전제해 항상 실패함(CI 51261891547) | §7.1 |
+| J93 | Run 값에는 런처 경로만 넣고 인자는 런처 옆 `launcher.args`에서 읽음 | 인자를 Run 값에 모두 넣기: Microsoft 문서의 260자 제한을 흔한 환경에서 넘고, 등록은 성공한 채 자동 시작만 실패함. `service.json` 인자만 빼기: nvm·fnm의 Node 경로에서 여전히 넘음. `.cmd`·스크립트 경유: `cmd.exe` 래핑 금지(J30)와 콘솔 창 | C4, C7 |
 
 ### 리뷰 기록
 

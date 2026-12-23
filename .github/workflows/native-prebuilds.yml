@@ -255,5 +255,6 @@ jobs:
           tests/node/transaction-readonly.test.mjs
           tests/node/transaction-drift.test.mjs
           tests/node/mcp-env.test.mjs
+          tests/node/mcp-service.test.mjs
           tests/node/mcp-management.test.mjs
           tests/node/mcp-lifecycle.test.mjs

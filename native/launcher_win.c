@@ -102,6 +102,56 @@ cleanup:
   return created;
 }
 
+// A Run value holds at most 260 characters, so a launcher started without
+// arguments reads them from launcher.args beside its own executable.
+static WCHAR **read_arguments(int *argc) {
+  static const WCHAR leaf[] = L"launcher.args";
+  // CommandLineToArgvW reads its first token as a program name, by other rules.
+  static const WCHAR program[] = L"arc-launcher ";
+  const size_t prefix = ARRAYSIZE(program) - 1;
+  // Room for one character more than the limit, so a longer file fills it.
+  const DWORD capacity = (DWORD)(command_capacity * sizeof(WCHAR));
+  WCHAR **argv = NULL;
+  HANDLE file = INVALID_HANDLE_VALUE;
+  BY_HANDLE_FILE_INFORMATION information;
+  WCHAR *slash = NULL;
+  DWORD length = 0;
+  DWORD total = 0;
+  DWORD read = 0;
+  size_t count = 0;
+  WCHAR *path = malloc(command_capacity * sizeof(*path));
+  WCHAR *text = malloc((prefix + command_capacity) * sizeof(*text));
+  if (!path || !text) goto cleanup;
+
+  length = GetModuleFileNameW(NULL, path, command_capacity);
+  if (!length || length >= (DWORD)command_capacity) goto cleanup;
+  slash = wcsrchr(path, L'\\');
+  if (!slash || (size_t)(slash + 1 - path) > command_capacity - ARRAYSIZE(leaf)) goto cleanup;
+  wmemcpy(slash + 1, leaf, ARRAYSIZE(leaf));
+
+  // Delete sharing lets a writer replace the file while it is being read.
+  file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                     NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+  if (file == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(file, &information) ||
+      (information.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) goto cleanup;
+  do {
+    if (!ReadFile(file, (BYTE *)(text + prefix) + total, capacity - total, &read, NULL)) goto cleanup;
+    total += read;
+  } while (read && total < capacity);
+  if (!total || total == capacity || total % sizeof(WCHAR)) goto cleanup;
+  count = total / sizeof(WCHAR);
+  if (wmemchr(text + prefix, L'\0', count)) goto cleanup;
+  text[prefix + count] = L'\0';
+  wmemcpy(text, program, prefix);
+  argv = CommandLineToArgvW(text, argc);
+
+cleanup:
+  if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+  free(path);
+  free(text);
+  return argv;
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int show) {
   (void)instance;
   (void)previous;
@@ -110,6 +160,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
   int argc = 0;
   WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   if (!argv) return exit_usage;
+  if (argc == 1) {
+    LocalFree(argv);
+    argv = read_arguments(&argc);
+    if (!argv) return exit_usage;
+  }
   const WCHAR *name = NULL;
   BOOL no_window = FALSE;
   int index = 1;

@@ -1289,3 +1289,122 @@ test('user entry is reported only while MCP is on', async t => {
   assert.equal(disabled.status, 'ok');
   assert.ok(!disabled.rows.includes(line));
 });
+
+// The win32 service on any host: stand-ins for the launcher, its Job and reg.exe.
+function windowsService(t, f, {registry = () => 0} = {}) {
+  const source = path.join(f.context.userHome, 'arc-launcher.exe');
+  fs.writeFileSync(source, 'launcher');
+  const jobs = new Set();
+  const registryCalls = [];
+  const spawns = [];
+  let elapsed = 0;
+  const serviceOptions = {
+    clock: () => elapsed,
+    sleep: async ms => { elapsed += ms; },
+    native: {
+      resolveNativeExecutable: () => source,
+      jobOpen: name => {
+        if (!jobs.has(name)) throw Object.assign(Error('missing'), {code: 'ENOENT'});
+        return name;
+      },
+      jobProcessIds: () => [1],
+      jobTerminate: name => jobs.delete(name),
+      jobClose: () => {},
+    },
+    spawnDetached: file => {
+      spawns.push(file);
+      jobs.add(fs.readFileSync(path.join(path.dirname(file), 'launcher.args'), 'utf16le').split(' ')[1]);
+      return {once: () => {}, unref: () => {}};
+    },
+  };
+  const run = async (file, args, options) => {
+    if (!file.endsWith('reg.exe')) return f.options.run(file, args, options);
+    registryCalls.push(args[0]);
+    return {code: registry(args)};
+  };
+  return {
+    registryCalls,
+    spawns,
+    serviceDir: path.join(f.paths.root, 'service'),
+    context: {...f.context, env: {...f.context.env, SystemRoot: 'C:\\Windows'}},
+    options: {...f.options, platform: 'win32', run, serviceOptions, fetchImpl: async () => ({status: 200})},
+  };
+}
+
+test('windows-run launchers that cannot be deleted become warning rows', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const w = windowsService(t, f);
+  const mcp = createMcpStep(w.options);
+  const first = await mcp.ensure(w.context);
+  assert.equal(first.status, 'ok', JSON.stringify(first));
+  assert.deepEqual(first.rows, []);
+  const stuck = path.join(w.serviceDir, 'arc-launcher-000000000000.exe');
+  fs.mkdirSync(stuck);
+  const row = 'MCP: old launcher not removed — ' + stuck;
+  const again = await mcp.ensure(w.context, {restart: true});
+  assert.equal(again.status, 'ok', JSON.stringify(again));
+  assert.deepEqual(again.rows, [row]);
+  const removed = await mcp.removePlatform(w.context, 'claude');
+  assert.equal(removed.status, 'ok', JSON.stringify(removed));
+  assert.deepEqual(removed.rows, [row]);
+});
+
+test('windows-run write and remove are awaited, and Off leftovers still lose their Run value', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  let addFails = true;
+  let deleteFails = false;
+  const w = windowsService(t, f, {registry: args =>
+    args[0] === 'add' && addFails || args[0] === 'delete' && deleteFails ? 1 : 0});
+  const mcp = createMcpStep(w.options);
+  const denied = await mcp.ensure(w.context);
+  assert.equal(denied.reason, 'registry_write_failed', JSON.stringify(denied));
+  addFails = false;
+  assert.equal((await mcp.ensure(w.context)).status, 'ok');
+  deleteFails = true;
+  const off = await mcp.disable(w.context);
+  assert.equal(off.reason, 'registry_remove_failed', JSON.stringify(off));
+  assert.equal(f.config().enabled, false);
+  deleteFails = false;
+  w.registryCalls.length = 0;
+  const removed = await mcp.removeAll(w.context);
+  assert.equal(removed.status, 'ok', JSON.stringify(removed));
+  assert.deepEqual(w.registryCalls, ['query', 'delete']);
+  assert.equal(fs.existsSync(f.paths.root), false);
+});
+
+test('a previous server copy removed after the restart is not reported', async t => {
+  const f = fixture(t, {installed: ['claude']});
+  const w = windowsService(t, f);
+  const createMcpStep = await installed(t, {...f, context: w.context, options: w.options});
+  const S = f.paths.serverDir;
+  const next = miniPackage(t, {version: '2.0.0'});
+  const before = w.spawns.length;
+  const restarted = () => w.spawns.length > before;
+  // The old server holds its copy until the restart.
+  failRemove(t, target => target.startsWith(S + '.previous-') && !restarted());
+  const result = await createMcpStep({...w.options, packageRoot: next.root}).ensure(w.context);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.ok(restarted());
+  assert.deepEqual(leftoverEntries(f), []);
+  assert.deepEqual(result.rows.filter(row => row.includes('old server copy not removed')), []);
+});
+
+test('launchd does not retry a failed previous copy removal after the restart', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const next = miniPackage(t, {version: '2.0.0'});
+  const restarted = () => f.calls.some(call => call[0] === 'launchctl' && call[1] === 'bootstrap');
+  // A retry after the restart would succeed.
+  failRemove(t, target => target.startsWith(S + '.previous-') && !restarted());
+  f.calls.length = 0;
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.ok(restarted());
+  const stuck = leftoverEntries(f);
+  assert.equal(stuck.length, 1);
+  assert.deepEqual(result.rows.filter(row => row.includes('old server copy not removed')),
+    ['MCP: old server copy not removed — ' + path.join(f.paths.root, stuck[0])]);
+});
