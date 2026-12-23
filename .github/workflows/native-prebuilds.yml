@@ -9,6 +9,7 @@ on:
       - lib/installer/targets.mjs
       - lib/installer/runtime-core.mjs
       - tests/node/safe-fs*.test.mjs
+      - tests/node/arc-sandbox.test.mjs
       - scripts/build-native.mjs
       - package.json
       - package-lock.json
@@ -74,6 +75,15 @@ jobs:
             -e PYTHON=/opt/python/cp311-cp311/bin/python3 -e ARC_BUILD_IMAGE="$image_digest" \
             -e BUILD_TUPLE="$BUILD_TUPLE" "$image_digest" /bin/bash -c \
             'export PATH="/opt/node/bin:/opt/python/cp311-cp311/bin:$PATH" && git config --global --add safe.directory /work && npm ci --ignore-scripts && node scripts/build.mjs && node scripts/build-native.mjs --tuple "$BUILD_TUPLE" --output "build/native/$BUILD_TUPLE" && node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs'
+      - name: Self-test arc-sandbox on the host kernel
+        shell: bash
+        env:
+          BUILD_TUPLE: ${{ matrix.tuple }}
+          ARC_MCP_SYSTEM: 'off'
+        # The container wrote the build output as root, so changing its mode needs sudo.
+        run: |
+          sudo chmod +x "build/native/$BUILD_TUPLE/arc-sandbox"
+          ARC_SANDBOX_BIN="$PWD/build/native/$BUILD_TUPLE/arc-sandbox" node --test tests/node/arc-sandbox.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.tuple }}

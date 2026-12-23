@@ -26,5 +26,11 @@
         }
       }
     }, {"type": "none"}]]
+  }, {
+    "target_name": "arc-sandbox",
+    "conditions": [["OS=='linux'", {
+      "type": "executable",
+      "sources": ["sandbox_linux.c"]
+    }, {"type": "none"}]]
   }]
 }

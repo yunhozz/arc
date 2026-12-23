@@ -410,7 +410,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
   종료 코드는 PJ3를 따른다.
 
 **Steps**
-- [ ] **Step 1: 실패하는 테스트 작성.** 파일은 `tests/node/arc-sandbox.test.mjs`다.
+- [x] **Step 1: 실패하는 테스트 작성.** 파일은 `tests/node/arc-sandbox.test.mjs`다.
   - 대상 바이너리는 `process.env.ARC_SANDBOX_BIN`이다. 값이 없거나 Linux가 아니면 `{skip:'linux arc-sandbox binary required'}`.
   - 격리 실행 형식: `arc-sandbox --exec-root /usr --data-dir <tmp>/dd -- /bin/sh -c 'exec python3 -I -S -c "<script>"'`. 스크립트는 결과를 JSON 한 줄로 출력한다.
   - 테스트 항목
@@ -440,8 +440,8 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
     - `x32 syscall kills (x86_64 only)`: `syscall(39|0x40000000)`을 부르면 자식이 SIGSYS로 끝난다.
     - `program outside exec-root exits 67`
     - `usage error exits 64`
-- [ ] **Step 2: 실패 확인.** 로컬 macOS에서 `node --test tests/node/arc-sandbox.test.mjs`가 skipped인지 확인한다. Linux에서의 실패는 CI에서 확인한다.
-- [ ] **Step 3: `native/sandbox_linux.c` 구현.**
+- [x] **Step 2: 실패 확인.** 로컬 macOS에서 `node --test tests/node/arc-sandbox.test.mjs`가 skipped인지 확인한다. Linux에서의 실패는 CI에서 확인한다.
+- [x] **Step 3: `native/sandbox_linux.c` 구현.**
   - 근거는 T1에서 확정한 probe 브랜치의 `ci-probe/linux/landlock.c`다. 참고만 하고 제품 코드는 새로 작성한다.
   - 소스에 직접 정의할 상수(§9.3)
     - Landlock syscall(x86_64와 aarch64 공통): `create_ruleset 444`, `add_rule 445`, `restrict_self 446`
@@ -474,19 +474,19 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
     - Landlock이 ENOSYS·EOPNOTSUPP이거나 ABI<3이면 65.
     - seccomp 설치에 실패하면 66.
     - `--check`는 fork한 자식에서 seccomp 설치를 시험한다.
-- [ ] **Step 4: 빌드와 배포 목록.**
+- [x] **Step 4: 빌드와 배포 목록.**
   - `binding.gyp` `OS=="linux"` 조건에 `{"target_name":"arc-sandbox","type":"executable","sources":["sandbox_linux.c"]}`를 추가한다.
   - `build-native.mjs`가 `arc-sandbox`를 산출하고 sha256을 기록하게 한다.
   - `native/sandbox_linux.c`를 `update-manifest.mjs`, `package.json` `files`, `manifest.mjs` `FIXED`에 추가한다.
   - darwin·win32 산출은 바꾸지 않는다.
-- [ ] **Step 5: CI.** linux matrix job에서 컨테이너 빌드가 끝난 뒤 호스트 커널에서 다음 step을 실행한다. `ubuntu-24.04`와 `ubuntu-24.04-arm` 둘 다 대상이다.
+- [x] **Step 5: CI.** linux matrix job에서 컨테이너 빌드가 끝난 뒤 호스트 커널에서 다음 step을 실행한다. `ubuntu-24.04`와 `ubuntu-24.04-arm` 둘 다 대상이다.
   ```
   chmod +x build/native/$TUPLE/arc-sandbox && ARC_SANDBOX_BIN=$PWD/build/native/$TUPLE/arc-sandbox node --test tests/node/arc-sandbox.test.mjs
   ```
-- [ ] **Step 6: 통과 확인.**
+- [x] **Step 6: 통과 확인.**
   - CI(위임된 임시 브랜치): `linux (ubuntu-24.04, linux-x64-gnu)`, `linux (ubuntu-24.04-arm, linux-arm64-gnu)` → `arc-sandbox.test.mjs` 전부 PASS. arm에서는 x32 테스트만 skip이다. 기존 `safe-fs`·`native-loader` 테스트와 macos·windows job도 PASS.
   - 로컬: `node --test tests/node/safe-fs.test.mjs tests/node/native-loader.test.mjs tests/node/manifest.test.mjs` → PASS. 단 `MANIFEST.sha256` 해시가 낡아서 생긴 실패만 TI로 미룬다. FIXED나 허용 목록 관련 실패는 T3 결함이다.
-- [ ] **Step 7: Commit(Orchestrator, 수락 후).** `git add native/sandbox_linux.c native/binding.gyp scripts/build-native.mjs scripts/update-manifest.mjs package.json lib/installer/manifest.mjs .github/workflows/native-prebuilds.yml tests/node/arc-sandbox.test.mjs && git commit -m "feat(native): Linux arc-sandbox Landlock·seccomp 런처"`
+- [x] **Step 7: Commit(Orchestrator, 수락 후).** `git add native/sandbox_linux.c native/binding.gyp scripts/build-native.mjs scripts/update-manifest.mjs package.json lib/installer/manifest.mjs .github/workflows/native-prebuilds.yml tests/node/arc-sandbox.test.mjs && git commit -m "feat(native): Linux arc-sandbox Landlock·seccomp 런처"`
 
 **완료 기준**
 - 두 Linux CI job에서 자체 검사가 PASS한다.
