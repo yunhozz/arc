@@ -5,11 +5,13 @@ import {EventEmitter, once} from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
-import {tmpdir} from 'node:os';
+import os, {tmpdir} from 'node:os';
 import path from 'node:path';
 import {PassThrough} from 'node:stream';
+import {pathToFileURL} from 'node:url';
 import test from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {CANCEL_GRACE_MS} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {TOOL_ACCESS_SERVICES, toolAccessPreflight} from '../../lib/runtime/tool-access.mjs';
 import {SYSTEM_PATH} from './fixtures/system-path.mjs';
 
@@ -217,6 +219,7 @@ async function cdpFixture(t, {source, removeFails = false} = {}) {
   const signals = [];
   let child;
   const io = {
+    platform: 'darwin',
     spawn(executable, args, options) {
       assert.equal(executable, sandbox);
       assert.equal(options.cwd, hostDir);
@@ -419,6 +422,7 @@ async function playwrightFixture(t, {respond = child => child.stdout.write(ready
   const start = (timeoutMs = 2000, home = userHome, persist = null) => startHostService({
     id: playwright, dispatchId, userHome: home, timeoutMs, persist, env,
     io: {
+      platform: 'darwin',
       resolveGlobalPlaywright: () => ({root, name, version: playwrightEndpoint.version}),
       spawn,
       kill(pid, signal) {
@@ -485,7 +489,7 @@ test('persist is refused for cdp without spawning', {skip: macStartSkip}, async 
   await fs.mkdir(hostDir, {mode: 0o700});
   t.after(() => fs.rm(hostDir, {recursive: true, force: true}));
   const spawn = t.mock.fn(() => { throw Error('unexpected spawn'); });
-  await assert.rejects(startHostService({id: cdp, dispatchId, userHome, persist: {maxLifetimeMs: 100}, io: {spawn}}),
+  await assert.rejects(startHostService({id: cdp, dispatchId, userHome, persist: {maxLifetimeMs: 100}, io: {platform: 'darwin', spawn}}),
     startupFailure);
   assert.equal(spawn.mock.callCount(), 0);
   assert.deepEqual(await fs.readdir(hostDir), []);
@@ -1439,3 +1443,324 @@ test('relay serves a standard WebSocket client', async t => {
   socket.close(1000);
   assert.equal((await closed)[0].code, 1000);
 });
+
+const chromeCandidates = ['/opt/google/chrome/chrome', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'];
+const fakeSandbox = '/arc/native/linux-x64-gnu/arc-sandbox';
+const linuxPathSkip = process.platform === 'win32' && 'POSIX paths: the injected linux branch needs an absolute POSIX Temp directory';
+
+// Replaces the realpath of the Chrome candidates only; a candidate without an entry does not exist.
+function mockChrome(t, installed = {[chromeCandidates[0]]: chromeCandidates[0]}) {
+  const realpath = fs.realpath;
+  t.mock.method(fs, 'realpath', async (filename, ...args) => {
+    if (!chromeCandidates.includes(filename)) return realpath(filename, ...args);
+    if (installed[filename]) return installed[filename];
+    throw Object.assign(Error('missing'), {code: 'ENOENT'});
+  });
+}
+
+function setTmpdir(t, value) {
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = value;
+  t.after(() => {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  });
+}
+
+test('linux chrome discovery requires realpath under /opt/google/chrome', {skip: linuxPathSkip}, async t => {
+  const {hostServicePreflight, resolveLinuxChrome, LINUX_CHROME_CANDIDATES, LINUX_CHROME_DIR, linuxCdpArgs} = await hostService();
+  assert.deepEqual([...LINUX_CHROME_CANDIDATES], chromeCandidates);
+  assert.equal(LINUX_CHROME_DIR, '/opt/google/chrome');
+  assert.deepEqual(linuxCdpArgs('/d/udd'), ['--headless=new', '--remote-debugging-pipe', '--user-data-dir=/d/udd', '--no-first-run',
+    '--no-default-browser-check', '--disable-extensions', '--no-sandbox', '--use-gl=swiftshader', 'about:blank']);
+  const lookup = installed => ({
+    realpath: async filename => {
+      if (installed[filename]) return installed[filename];
+      throw Object.assign(Error('missing'), {code: 'ENOENT'});
+    },
+    access: async () => {},
+  });
+  assert.equal(await resolveLinuxChrome(lookup({[chromeCandidates[1]]: '/opt/google/chrome/google-chrome'})),
+    '/opt/google/chrome/google-chrome');
+  for (const outside of ['/snap/bin/chromium', '/opt/google/chromex/chrome', '/opt/google/chrome']) {
+    assert.equal(await resolveLinuxChrome(lookup({[chromeCandidates[2]]: outside})), null, outside);
+  }
+  // A candidate that is not executable is passed over.
+  assert.equal(await resolveLinuxChrome({
+    ...lookup({[chromeCandidates[0]]: chromeCandidates[0], [chromeCandidates[1]]: '/opt/google/chrome/google-chrome'}),
+    access: async filename => {
+      if (filename === chromeCandidates[0]) throw Object.assign(Error('denied'), {code: 'EACCES'});
+    },
+  }), '/opt/google/chrome/google-chrome');
+
+  mockChrome(t, {[chromeCandidates[2]]: '/snap/bin/chromium'});
+  assert.deepEqual(await hostServicePreflight({services: [cdp], io: {platform: 'linux', access: async () => {}}}),
+    unavailableService(cdp, 'browser_missing'));
+});
+
+test('linux cdp preflight order', {skip: linuxPathSkip}, async t => {
+  const {hostServicePreflight, PREFLIGHT_PROBLEMS} = await hostService();
+  for (const code of ['landlock_unavailable', 'seccomp_unavailable']) assert.ok(PREFLIGHT_PROBLEMS.includes(code), code);
+  const installed = {[chromeCandidates[0]]: chromeCandidates[0]};
+  mockChrome(t, installed);
+  const temp = os.tmpdir();
+  setTmpdir(t, temp);
+  const accessed = [], checked = [];
+  const run = (overrides = {}) => hostServicePreflight({services: [cdp], io: {
+    platform: 'linux',
+    access: async filename => { accessed.push(filename); },
+    resolveSandbox: () => fakeSandbox,
+    runSandboxCheck: file => (checked.push(file), {status: 0, stdout: 'landlock-abi 8\n'}),
+    ...overrides,
+  }});
+  const fails = () => { throw Error('no sandbox'); };
+  // Every row also breaks what comes later, so only the order decides the problem.
+  process.env.TMPDIR = path.join(temp, 'arc-missing-' + randomUUID());
+  delete installed[chromeCandidates[0]];
+  assert.deepEqual(await run({resolveSandbox: fails}), unavailableService(cdp, 'browser_missing'));
+  installed[chromeCandidates[0]] = chromeCandidates[0];
+  assert.deepEqual(await run({resolveSandbox: fails}), unavailableService(cdp, 'isolation_unavailable'));
+  assert.deepEqual(checked, []);
+  for (const [status, problem] of [[65, 'landlock_unavailable'], [66, 'seccomp_unavailable'], [1, 'isolation_unavailable'],
+    [67, 'isolation_unavailable'], [null, 'isolation_unavailable']]) {
+    assert.deepEqual(await run({runSandboxCheck: () => ({status, stdout: ''})}), unavailableService(cdp, problem), String(status));
+  }
+  assert.deepEqual(await run(), unavailableService(cdp, 'scratch_unverified'));
+  process.env.TMPDIR = temp;
+  assert.equal(await run(), null);
+  assert.deepEqual(checked, [fakeSandbox, fakeSandbox]);
+  assert.equal(accessed.includes(sandbox), false);
+  assert.equal(accessed.includes(chrome), false);
+
+  const spawnSync = t.mock.method(childProcess, 'spawnSync', () => ({status: 65, stdout: ''}));
+  assert.deepEqual(await run({runSandboxCheck: undefined}), unavailableService(cdp, 'landlock_unavailable'));
+  assert.deepEqual(spawnSync.mock.calls.map(call => call.arguments),
+    [[fakeSandbox, ['--check'], {timeout: 10000, encoding: 'utf8', shell: false}]]);
+});
+
+test('linux cdp preflight without core native artifacts holds isolation_unavailable', {skip: linuxPathSkip}, async t => {
+  const {hostServicePreflight} = await hostService();
+  const {resolveNativeExecutableFrom} = await import('../../lib/runtime/host-native.mjs');
+  mockChrome(t);
+  const root = await scratchDir(t);
+  await fs.mkdir(path.join(root, 'native'));
+  await fs.writeFile(path.join(root, 'native', 'index.json'), JSON.stringify({artifacts: {'linux-x64-gnu': {}}}));
+  let resolved = 0;
+  const resolveSandbox = () => {
+    resolved++;
+    return resolveNativeExecutableFrom('arc-sandbox', {root, artifactDirectory: 'native',
+      runtime: {platform: 'linux', arch: 'x64', node: '22.0.0', release: '6.8.0', glibc: '2.28'}});
+  };
+  assert.throws(resolveSandbox, {code: 'ARC_NATIVE_UNAVAILABLE'});
+  const runSandboxCheck = () => assert.fail('no executable to check');
+  assert.deepEqual(await hostServicePreflight({services: [cdp], io: {platform: 'linux', access: async () => {}, resolveSandbox, runSandboxCheck}}),
+    unavailableService(cdp, 'isolation_unavailable'));
+  assert.equal(resolved, 2);
+});
+
+// The injected linux start: a fake arc-sandbox child whose fd 3 and 4 are wired to the fake CDP pipe browser.
+async function linuxCdpFixture(t, {browser = fakeBrowser(), onSpawn, spawnFails = false} = {}) {
+  const {hostDirFor, startHostService} = await hostService();
+  mockChrome(t);
+  const dispatchId = randomUUID();
+  const hostDir = hostDirFor(dispatchId, {platform: 'linux'});
+  await fs.mkdir(hostDir, {mode: 0o700});
+  t.after(() => fs.rm(hostDir, {recursive: true, force: true}));
+  const child = new EventEmitter();
+  Object.assign(child, spawnFails ? {} : {pid: 424242, stdio: [null, null, null, browser.toBrowser, browser.fromBrowser]});
+  const servers = t.mock.method(http, 'createServer');
+  const events = [];
+  const spawn = t.mock.fn(() => {
+    if (spawnFails) process.nextTick(() => child.emit('error', Object.assign(Error('spawn ENOENT'), {code: 'ENOENT'})));
+    else if (onSpawn) setImmediate(() => onSpawn(child));
+    return child;
+  });
+  const io = {
+    platform: 'linux',
+    access: async () => {},
+    resolveSandbox: () => fakeSandbox,
+    spawn,
+    kill: (pid, signal) => { events.push([pid, signal, servers.mock.calls[0]?.result.listening]); },
+    sleep: async ms => { events.push(['sleep', ms]); },
+  };
+  const dir = path.join(hostDir, cdp);
+  const start = async (options = {}) => {
+    const record = await startHostService({id: cdp, dispatchId, userHome: '/home/arc', io, ...options});
+    t.after(() => record.stop());
+    return record;
+  };
+  return {start, spawn, child, browser, events, servers, hostDir, dir, udd: path.join(dir, 'udd')};
+}
+
+test('linux cdp start spawns arc-sandbox with pipe stdio', {skip: linuxPathSkip}, async t => {
+  const {start, spawn, browser, dir, udd} = await linuxCdpFixture(t);
+  const pids = [];
+  const env = {PATH: '/usr/bin', TMPDIR: '/elsewhere', XDG_CONFIG_HOME: '/elsewhere', XDG_CACHE_HOME: '/elsewhere'};
+  const record = await start({env, onSpawn: pid => pids.push(pid)});
+  assert.deepEqual(spawn.mock.calls.map(call => call.arguments), [[fakeSandbox, [
+    '--exec-root', '/opt/google/chrome', '--data-dir', udd, '--', chromeCandidates[0],
+    '--headless=new', '--remote-debugging-pipe', '--user-data-dir=' + udd, '--no-first-run',
+    '--no-default-browser-check', '--disable-extensions', '--no-sandbox', '--use-gl=swiftshader', 'about:blank',
+  ], {
+    detached: true, shell: false, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], cwd: udd,
+    env: {PATH: '/usr/bin', TMPDIR: udd, XDG_CONFIG_HOME: udd, XDG_CACHE_HOME: udd},
+  }]]);
+  assert.equal(env.TMPDIR, '/elsewhere');
+  assert.deepEqual(pids, [424242]);
+  assert.deepEqual(Object.keys(record.endpoint), ['port', 'url']);
+  assert.deepEqual({id: record.id, started: record.started}, {id: cdp, started: true});
+  assert.equal(record.endpoint.url, `http://127.0.0.1:${record.endpoint.port}`);
+  assert.equal((await httpGet(record.endpoint.port, '/json/version')).status, 200);
+  assert.equal(browser.received[0].method, 'Browser.getVersion');
+  assert.deepEqual(await fs.readdir(dir), ['udd']);
+  assert.equal((await fs.stat(udd)).mode & 0o777, 0o700);
+});
+
+test('linux cdp waits at least 30 seconds to start', {skip: linuxPathSkip}, async t => {
+  for (const [given, expected] of [[10000, 30000], [45000, 45000]]) {
+    await t.test(String(given), async t => {
+      const {start} = await linuxCdpFixture(t);
+      const timers = t.mock.method(globalThis, 'setTimeout');
+      await start({timeoutMs: given});
+      const delays = timers.mock.calls.map(call => call.arguments[1]);
+      assert.ok(delays.includes(expected), String(delays));
+      if (given !== expected) assert.equal(delays.includes(given), false, String(delays));
+    });
+  }
+});
+
+test('cdp start on darwin keeps the given start timeout', {skip: macStartSkip}, async t => {
+  const {start} = await cdpFixture(t, {source: 'setInterval(() => {}, 1000);'});
+  const started = performance.now();
+  await assert.rejects(start(100), startupFailure);
+  assert.ok(performance.now() - started < 8000);
+});
+
+test('linux cdp stop is idempotent', {skip: linuxPathSkip}, async t => {
+  const {start, events, browser, servers} = await linuxCdpFixture(t);
+  const record = await start();
+  const first = record.stop();
+  assert.equal(record.stop(), first);
+  assert.equal(await first, 'ok');
+  assert.equal(await record.stop(), 'ok');
+  // The relay is already closed when the group is signalled.
+  assert.deepEqual(events, [[-424242, 'SIGTERM', false], ['sleep', CANCEL_GRACE_MS], [-424242, 'SIGKILL', false]]);
+  assert.equal(servers.mock.callCount(), 1);
+  assert.equal(browser.toBrowser.destroyed, true);
+  assert.equal(browser.fromBrowser.destroyed, true);
+  await assert.rejects(httpGet(record.endpoint.port, '/json/version'), {code: 'ECONNREFUSED'});
+});
+
+test('linux cdp persist is rejected', async t => {
+  const {startHostService} = await hostService();
+  const spawn = t.mock.fn();
+  await assert.rejects(startHostService({id: cdp, dispatchId: randomUUID(), userHome: '/home/arc',
+    persist: {maxLifetimeMs: 100}, io: {platform: 'linux', spawn}}), startupFailure);
+  assert.equal(spawn.mock.callCount(), 0);
+});
+
+test('linux cdp start failure cleans up', {skip: linuxPathSkip, timeout: 20000}, async t => {
+  const refusing = () => {
+    const browser = fakeBrowser({silent: true});
+    browser.toBrowser.once('data', chunk => browser.emit({id: JSON.parse(chunk.subarray(0, -1)).id, error: {code: -1}}));
+    return browser;
+  };
+  for (const [name, options, signals] of [
+    ['relay not ready', {browser: refusing()}, ['SIGTERM', 'SIGKILL']],
+    ['browser exits first', {browser: fakeBrowser({silent: true}), onSpawn: child => child.emit('exit', 67, null)}, [0, 'SIGTERM', 'SIGKILL']],
+    ['spawn error', {spawnFails: true}, []],
+  ]) {
+    await t.test(name, async t => {
+      const fixture = await linuxCdpFixture(t, options);
+      const started = performance.now();
+      await assert.rejects(fixture.start(), {...startupFailure, cleanup: 'ok'});
+      // Nothing waits for the 30 second start timeout.
+      assert.ok(performance.now() - started < 10000);
+      assert.deepEqual(fixture.events.filter(([first]) => first !== 'sleep').map(([, signal]) => signal), signals);
+      assert.ok(fixture.servers.mock.calls.every(call => !call.result.listening));
+      if (!options.spawnFails) assert.equal(fixture.browser.fromBrowser.destroyed, true);
+    });
+  }
+});
+
+test('linux cdp closes the relay when the browser exits, even while the pipe is paused', {skip: linuxPathSkip}, async t => {
+  const {start, child, browser} = await linuxCdpFixture(t);
+  const record = await start();
+  const {port} = record.endpoint;
+  const {pathname} = new URL(JSON.parse((await httpGet(port, '/json/version')).body).webSocketDebuggerUrl);
+  const client = await rawUpgrade(t, port, pathname);
+  assert.equal(client.status, 101);
+  client.socket.pause();
+  for (let n = 0; n < 64; n++) browser.emit({method: 'E.e', params: {data: 'a'.repeat(256 * 1024)}});
+  await eventually(() => browser.fromBrowser.isPaused(), 'relay did not pause the pipe');
+  child.emit('exit', 0, null);
+  await assert.rejects(httpGet(port, '/json/version'), {code: 'ECONNREFUSED'});
+  assert.equal(await record.stop(), 'ok');
+});
+
+test('linux cdp blocks home and external network through relay',
+  {skip: (process.platform !== 'linux' || !process.env.ARC_LINUX_CDP_E2E) && 'requires linux, Chrome, arc-sandbox and ARC_LINUX_CDP_E2E', timeout: 180000}, async t => {
+    const {hostDirFor, startHostService} = await hostService();
+    const dispatchId = randomUUID();
+    const hostDir = hostDirFor(dispatchId);
+    await fs.mkdir(hostDir, {mode: 0o700});
+    let record;
+    // The browser stops before its directory is removed.
+    t.after(async () => {
+      await record?.stop();
+      await fs.rm(hostDir, {recursive: true, force: true});
+    });
+    const marker = path.join(os.homedir(), `arc-cdp-marker-${dispatchId}.txt`);
+    await fs.writeFile(marker, 'arc-home-marker', {flag: 'wx'});
+    t.after(() => fs.rm(marker, {force: true}));
+    // The host process can read the marker, so a failed navigation is the isolation's doing.
+    assert.equal(await fs.readFile(marker, 'utf8'), 'arc-home-marker');
+
+    let pid;
+    record = await startHostService({id: cdp, dispatchId, userHome: os.homedir(), onSpawn: value => { pid = value; },
+      io: {resolveSandbox: () => process.env.ARC_SANDBOX_BIN}});
+    const {webSocketDebuggerUrl} = await (await fetch(`${record.endpoint.url}/json/version`)).json();
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    t.after(() => socket.close());
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve);
+      socket.addEventListener('error', () => reject(Error('relay connection failed')));
+    });
+    const pending = new Map();
+    let lastId = 0;
+    socket.addEventListener('message', event => {
+      const message = JSON.parse(event.data);
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    });
+    const send = async (method, params, sessionId) => {
+      const id = ++lastId;
+      const answer = new Promise(resolve => pending.set(id, resolve));
+      socket.send(JSON.stringify({id, method, params, sessionId}));
+      const message = await answer;
+      assert.equal(message.error, undefined, method);
+      return message.result;
+    };
+    const {targetId} = await send('Target.createTarget', {url: 'about:blank'});
+    const {sessionId} = await send('Target.attachToTarget', {targetId, flatten: true});
+    await send('Page.enable', {}, sessionId);
+    const {result} = await send('Runtime.evaluate', {returnByValue: true, awaitPromise: true, expression: `new Promise(resolve => {
+      const socket = new WebSocket('ws://example.com');
+      let opened = 0, errors = 0;
+      socket.onopen = () => { opened++; resolve({opened, errors}); };
+      socket.onerror = () => { errors++; };
+      socket.onclose = () => resolve({opened, errors});
+    })`}, sessionId);
+    assert.deepEqual(result.value, {opened: 0, errors: 1});
+    const navigate = async url => (await send('Page.navigate', {url}, sessionId)).errorText;
+    assert.equal(await navigate(pathToFileURL(marker).href), 'net::ERR_ACCESS_DENIED');
+    assert.equal(await navigate('http://example.com/'), 'net::ERR_INTERNET_DISCONNECTED');
+
+    assert.equal(await record.stop(), 'ok');
+    const groupRows = () => childProcess.spawnSync('ps', ['-eo', 'pgid='], {encoding: 'utf8'}).stdout.split('\n')
+      .filter(row => Number(row) === pid);
+    await eventually(() => {
+      try { process.kill(-pid, 0); return false; }
+      catch (error) { return error.code === 'ESRCH' && groupRows().length === 0; }
+    }, 'the browser process group survived stop');
+  });

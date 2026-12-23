@@ -623,7 +623,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
   - `HostIo.runSandboxCheck?: (file:string) => {status:number|null; stdout:string}`
 
 **Steps**
-- [ ] **Step 1: 실패하는 테스트 작성.**
+- [x] **Step 1: 실패하는 테스트 작성.**
   - `host-service.test.mjs`(주입형, 로컬)
     - `linux chrome discovery requires realpath under /opt/google/chrome`
       - 둘째 후보의 realpath가 `/opt/google/chrome/google-chrome`이면 채택한다.
@@ -670,8 +670,8 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
   - `tool-access.test.mjs:736-738`: pin을 "기존 문구 + `'; '` + §9.5 문장"으로 바꾼다. §9.5 문장 전문은 다음과 같다.
 
     "Linux: Landlock allowlist denies home and other unlisted paths; seccomp denies all sockets except NETLINK_ROUTE, AF_UNIX stream/seqpacket creation and socketpair, and denies every connect() inside the browser; the host relay exposes an unauthenticated loopback CDP port that rejects requests with an Origin header or a foreign Host (R-1). Windows: held (isolation_unavailable)."
-- [ ] **Step 2: 실패 확인.** `node scripts/build.mjs && node --test tests/node/host-service.test.mjs tests/node/tool-access.test.mjs` → FAIL. E2E는 macOS에서 skip이다.
-- [ ] **Step 3: 구현.**
+- [x] **Step 2: 실패 확인.** `node scripts/build.mjs && node --test tests/node/host-service.test.mjs tests/node/tool-access.test.mjs` → FAIL. E2E는 macOS에서 skip이다.
+- [x] **Step 3: 구현.**
   - linux `cdp`의 `hostServiceProblem`은 Step 1 순서로 판정한다. `runSandboxCheck` 기본값은 `spawnSync(file,['--check'],{timeout: PROBE_TIMEOUT_MS, encoding:'utf8', shell:false})`다.
   - `startHostService` linux `cdp` 순서
     1. `udd`를 0o700으로 만든다.
@@ -681,7 +681,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
   - `stop()`은 relay를 먼저 닫고 기존 그룹 종료(`:275-297`)를 한다.
   - darwin 분기는 그대로 둔다.
   - `:228` 문구를 바꾸고, `runtime-exports.json`을 갱신한다.
-- [ ] **Step 4: CI job `linux-cdp`.**
+- [x] **Step 4: CI job `linux-cdp`.**
   - 실행 환경: `runs-on: ubuntu-24.04`, `needs: linux`.
   - 준비: artifact `native-linux-x64-gnu`를 받아 `chmod +x`한다. 이어서 `npm ci --ignore-scripts && node scripts/build.mjs`.
   - 테스트: `ARC_SANDBOX_BIN=<artifact>/arc-sandbox ARC_LINUX_CDP_E2E=1 node --test tests/node/host-service.test.mjs tests/node/arc-sandbox.test.mjs`
@@ -689,10 +689,10 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
     1. agent-browser 0.45.1을 설치한다.
     2. 인라인 `node -e`로 `startHostService`를 띄운다. 이 스크립트는 workflow 안에만 둔다.
     3. `agent-browser --cdp <url> open about:blank`와 `agent-browser --cdp <url> snapshot`이 종료 0인지 확인한다.
-- [ ] **Step 5: 통과 확인.**
+- [x] **Step 5: 통과 확인.**
   - 로컬: Step 2 명령, `runtime-ts-contract.test.mjs`, darwin pin 소비자(`native-host-service`, `role-bridge-args`, `role-bridge-resume`, `role-bridge-run`, `role-routing-dispatch`, `tool-access-scratch`, `tui-app`) → 기대값을 바꾸지 않고 PASS.
   - CI(위임된 임시 브랜치): `linux-cdp` PASS, agent-browser 0, 기존 `linux`·`macos`·`windows` job PASS.
-- [ ] **Step 6: Commit(Orchestrator, 수락 후).** `git add src/runtime/host-service.mts src/runtime/tool-access.mts src/runtime/role-routing.mts tests/node/role-routing-dispatch.test.mjs tests/node/role-bridge-run.test.mjs .github/workflows/native-prebuilds.yml tests/node/host-service.test.mjs tests/node/tool-access.test.mjs tests/node/fixtures/runtime-exports.json && git commit -m "feat(runtime): Linux browser-cdp를 arc-sandbox와 relay로 실행"`
+- [x] **Step 6: Commit(Orchestrator, 수락 후).** `git add src/runtime/host-service.mts src/runtime/tool-access.mts src/runtime/role-routing.mts tests/node/role-routing-dispatch.test.mjs tests/node/role-bridge-run.test.mjs .github/workflows/native-prebuilds.yml tests/node/host-service.test.mjs tests/node/tool-access.test.mjs tests/node/fixtures/runtime-exports.json && git commit -m "feat(runtime): Linux browser-cdp를 arc-sandbox와 relay로 실행"`
 
 **완료 기준**
 - 로컬 테스트가 PASS하고 darwin 기대값이 바뀌지 않는다.

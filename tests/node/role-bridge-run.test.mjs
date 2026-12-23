@@ -1290,6 +1290,8 @@ test('scratch exists during the child and is removed after completion', {skip: p
   await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
 });
 
+// The cdp fixture drives the macOS start path (DevToolsActivePort, sandbox-exec); the linux path cannot be injected into the preflight.
+const linuxCdpSkip = process.platform === 'linux' && 'macOS-only: the cdp service fixture asserts the darwin preflight and start path';
 async function serviceDispatch(t, {startFails = false, cleanupFails = false, startTimeUnavailable = false,
   snapshotWriteFails = false, quarantineFailure = null, replacedHostDir = false, fakeServices = [], failedService,
   chromiumOnly = false, targetPlatform = 'codex'} = {}) {
@@ -1466,7 +1468,7 @@ if (option !== '-o' || field !== 'lstart=' || selector !== '-p' || !/^[1-9][0-9]
     record: await recordOf(f, dispatchId), servicesFile};
 }
 
-test('normal cleanup quarantines scratch and hostDir and refuses unsafe recursive deletion', {skip: process.platform === 'win32' && "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target"}, async t => {
+test('normal cleanup quarantines scratch and hostDir and refuses unsafe recursive deletion', {skip: process.platform === 'win32' ? "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target" : linuxCdpSkip}, async t => {
   for (const failure of [null, 'EXDEV', 'changed identity']) {
     await t.test(failure ?? 'verified directories', async t => {
       const {record, scratch, hostDir, quarantines, treeDeletes} = await serviceDispatch(t, {quarantineFailure: failure});
@@ -1481,7 +1483,7 @@ test('normal cleanup quarantines scratch and hostDir and refuses unsafe recursiv
   }
 });
 
-test('artifact EXDEV uses the anchor quarantine and leaves the dispatch resumable', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14)"}, async t => {
+test('artifact EXDEV uses the anchor quarantine and leaves the dispatch resumable', {skip: process.platform === 'win32' ? "arc_tester is a writer role and is held on win32 for every target (D14)" : linuxCdpSkip}, async t => {
   const {f, dispatchId, scratch, hostDir, quarantines, treeDeletes, record, supervise, policy} =
     await serviceDispatch(t, {quarantineFailure: 'artifact EXDEV'});
   assert.equal(record.state, 'completed');
@@ -1500,7 +1502,7 @@ test('artifact EXDEV uses the anchor quarantine and leaves the dispatch resumabl
   assert.equal((await recordOf(f, dispatchId, 1)).state, 'completed');
 });
 
-test('replaced hostDir fails before service spawn and preserves the replacement', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
+test('replaced hostDir fails before service spawn and preserves the replacement', {skip: process.platform === 'win32' ? "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer" : linuxCdpSkip}, async t => {
   const {record, hostDir, replacement, events, quarantines} = await serviceDispatch(t, {replacedHostDir: true});
   assert.equal(record.state, 'failed');
   assert.deepEqual(record.reasons, ['execution_failed']);
@@ -1511,7 +1513,7 @@ test('replaced hostDir fails before service spawn and preserves the replacement'
   assert.deepEqual(await fs.readdir(replacement), []);
 });
 
-test('service recovery recording failures warn without failing a ready service', {skip: process.platform === 'win32' && "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target"}, async t => {
+test('service recovery recording failures warn without failing a ready service', {skip: process.platform === 'win32' ? "its subtests build host-service, scratch or tester leases that are held on win32 (D14) and cannot be expressed with a Claude target" : linuxCdpSkip}, async t => {
   for (const failure of ['startTimeUnavailable', 'snapshotWriteFails']) {
     await t.test(failure, async t => {
       const {events, endpoint, record} = await serviceDispatch(t, {[failure]: true});
@@ -1524,7 +1526,7 @@ test('service recovery recording failures warn without failing a ready service',
   }
 });
 
-test('supervisor records the host service group and directory identities in the segment artifact', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
+test('supervisor records the host service group and directory identities in the segment artifact', {skip: process.platform === 'win32' ? "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer" : linuxCdpSkip}, async t => {
   const {f, dispatchId, serviceProcess, record} = await serviceDispatch(t);
   assert.equal(record.state, 'completed');
   const filename = path.join(dirOf(f, dispatchId), 'host-services.json');
@@ -1544,7 +1546,7 @@ test('supervisor records the host service group and directory identities in the 
   }
 });
 
-test('services start before spawn and stop before scratch removal', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
+test('services start before spawn and stop before scratch removal', {skip: process.platform === 'win32' ? "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer" : linuxCdpSkip}, async t => {
   const {scratch, hostDir, endpoint, events, record} = await serviceDispatch(t);
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.deepEqual(events, ['start service', 'spawn CLI', 'stop service', 'collect', 'remove scratch', 'remove host dir']);
@@ -1575,7 +1577,7 @@ test('claude target tester with chromium runs and writes services.json', {skip: 
   assert.deepEqual(record.toolAccess.hostServices, [{id: 'browser-playwright-chromium', started: true, endpoint, cleanup: 'ok'}]);
 });
 
-test('service start failure is execution_failed without spawn', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14)"}, async t => {
+test('service start failure is execution_failed without spawn', {skip: process.platform === 'win32' ? "arc_tester is a writer role and is held on win32 for every target (D14)" : linuxCdpSkip}, async t => {
   const {f, scratch, hostDir, events, record} = await serviceDispatch(t, {startFails: true});
   assert.equal(record.state, 'failed');
   assert.deepEqual(record.reasons, ['execution_failed']);
@@ -1586,14 +1588,14 @@ test('service start failure is execution_failed without spawn', {skip: process.p
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});
 });
 
-test('service cleanup warning keeps completed state', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14)"}, async t => {
+test('service cleanup warning keeps completed state', {skip: process.platform === 'win32' ? "arc_tester is a writer role and is held on win32 for every target (D14)" : linuxCdpSkip}, async t => {
   const {endpoint, record} = await serviceDispatch(t, {cleanupFails: true});
   assert.equal(record.state, 'completed');
   assert.deepEqual(record.reasons, []);
   assert.deepEqual(record.toolAccess.hostServices, [{id: 'browser-cdp', started: true, endpoint, cleanup: 'warning'}]);
 });
 
-test('multiple host services stop in reverse order before evidence and directory cleanup', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
+test('multiple host services stop in reverse order before evidence and directory cleanup', {skip: process.platform === 'win32' ? "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer" : linuxCdpSkip}, async t => {
   const {scratch, hostDir, events, record} = await serviceDispatch(t, {fakeServices: ['browser-playwright-chromium']});
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.deepEqual(events, [
@@ -1604,7 +1606,7 @@ test('multiple host services stop in reverse order before evidence and directory
   await assert.rejects(fs.lstat(hostDir), {code: 'ENOENT'});
 });
 
-test('later host service start failure stops prior services in reverse order without spawning CLI', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer"}, async t => {
+test('later host service start failure stops prior services in reverse order without spawning CLI', {skip: process.platform === 'win32' ? "arc_tester is a writer role and is held on win32 for every target (D14); host services (D13) are unavailable and the role that starts them is a writer" : linuxCdpSkip}, async t => {
   const {f, scratch, hostDir, events, record} = await serviceDispatch(t, {
     fakeServices: ['browser-playwright-chromium'], failedService: 'browser-playwright-chromium',
   });

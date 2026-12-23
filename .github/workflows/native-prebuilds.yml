@@ -6,6 +6,9 @@ on:
       - native/**
       - lib/safe-fs/**
       - src/runtime/host-*.mts
+      - src/runtime/host-service.mts
+      - src/runtime/tool-access.mts
+      - tests/node/host-service.test.mjs
       - lib/installer/targets.mjs
       - lib/installer/runtime-core.mjs
       - tests/node/safe-fs*.test.mjs
@@ -89,6 +92,66 @@ jobs:
           name: native-${{ matrix.tuple }}
           path: build/native/
           if-no-files-found: error
+
+  linux-cdp:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ARC_MCP_SYSTEM: 'off'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-linux-x64-gnu
+          path: build/native/
+      - run: chmod +x build/native/linux-x64-gnu/arc-sandbox
+      - run: npm ci --ignore-scripts && node scripts/build.mjs
+      - name: Run Chrome through arc-sandbox and the CDP relay
+        shell: bash
+        run: |
+          ARC_SANDBOX_BIN="$PWD/build/native/linux-x64-gnu/arc-sandbox" ARC_LINUX_CDP_E2E=1 \
+            node --test tests/node/host-service.test.mjs tests/node/arc-sandbox.test.mjs
+      - name: Drive the browser with agent-browser
+        shell: bash
+        run: |
+          npm install -g agent-browser@0.45.1
+          # The relay lives in this Node process, so agent-browser must run without blocking its event loop.
+          ARC_SANDBOX_BIN="$PWD/build/native/linux-x64-gnu/arc-sandbox" node --input-type=module -e '
+          import {spawn} from "node:child_process";
+          import {randomUUID} from "node:crypto";
+          import {once} from "node:events";
+          import fs from "node:fs/promises";
+          import os from "node:os";
+          const {hostDirFor, startHostService} = await import("./lib/runtime/host-service.mjs");
+          const dispatchId = randomUUID();
+          const hostDir = hostDirFor(dispatchId);
+          await fs.mkdir(hostDir, {mode: 0o700});
+          let service;
+          const agentBrowser = async args => {
+            const child = spawn("agent-browser", args, {stdio: "inherit", timeout: 60000});
+            const [status, signal] = await once(child, "exit");
+            if (status !== 0) throw Error(`agent-browser ${args.at(-1)} ended with ${status ?? signal}`);
+          };
+          try {
+            service = await startHostService({id: "browser-cdp", dispatchId, userHome: os.homedir(),
+              io: {resolveSandbox: () => process.env.ARC_SANDBOX_BIN}});
+            try {
+              await agentBrowser(["--cdp", service.endpoint.url, "open", "about:blank"]);
+              await agentBrowser(["--cdp", service.endpoint.url, "snapshot"]);
+            } finally {
+              await agentBrowser(["close"]).catch(error => console.error(error.message));
+            }
+          } finally {
+            await service?.stop();
+            await fs.rm(hostDir, {recursive: true, force: true});
+          }
+          '
 
   windows:
     runs-on: windows-2025

@@ -739,7 +739,8 @@ test('measured host service gates expose the MI-A and MI-B conditions', async ()
   for (const platform of ['codex', 'claude']) {
     assert.equal(TOOL_ACCESS_GATES['service.browser-cdp'][platform], 'conditional');
     assert.equal(TOOL_ACCESS_CONDITIONS['service.browser-cdp'][platform],
-      'home and ~/Library reads denied (MI-A); files outside home such as /etc remain readable through file://; concurrent loopback dispatches can connect to the unauthenticated CDP port (R-1)');
+      'home and ~/Library reads denied (MI-A); files outside home such as /etc remain readable through file://; concurrent loopback dispatches can connect to the unauthenticated CDP port (R-1)' +
+      '; ' + 'Linux: Landlock allowlist denies home and other unlisted paths; seccomp denies all sockets except NETLINK_ROUTE, AF_UNIX stream/seqpacket creation and socketpair, and denies every connect() inside the browser; the host relay exposes an unauthenticated loopback CDP port that rejects requests with an Origin header or a foreign Host (R-1). Windows: held (isolation_unavailable).');
     assert.equal(TOOL_ACCESS_CONDITIONS['service.browser-playwright-chromium'][platform],
       'home and ~/Library reads denied except the Chromium bundle and global Playwright package directories and the Node executable file (MI-B); additional reads allowed: metadata-only reads of home ancestor directories of allowed paths (D-f); files outside home such as /etc remain readable through file://; the browser can reach every host loopback port; the wsEndpoint has a GUID path but no authentication; the server Playwright version must match the measured major.minor (mismatch holds at preflight) and the client must use the same major.minor (a client mismatch fails at connect)');
     for (const engine of ['firefox', 'webkit']) {

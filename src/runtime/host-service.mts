@@ -7,7 +7,7 @@ import os from 'node:os';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {isOwnedByCurrentUser, openDirectoryNoFollowSync} from './host-native.mjs';
+import {isOwnedByCurrentUser, openDirectoryNoFollowSync, resolveRuntimeExecutable} from './host-native.mjs';
 import {splitHostPath} from './host-path.mjs';
 import {CANCEL_GRACE_MS, PROBE_TIMEOUT_MS} from './role-dispatch-policy.mjs';
 import type {ChildProcess} from 'node:child_process';
@@ -23,6 +23,8 @@ type HostIo={
   sleep?:(ms:number)=>Promise<unknown>;
   kill?:(pid:number,signal:string|number)=>unknown;
   removeDir?:(dir:string)=>Promise<unknown>;
+  resolveSandbox?:()=>string;
+  runSandboxCheck?:(file:string)=>{status:number|null;stdout:string};
 };
 type SandboxProfileOptions={kind:string;browser?:string;userHome:string;dataDir:string;bundleDirs?:string[];readFiles?:string[]};
 
@@ -35,10 +37,14 @@ export const HOST_SERVICES: Readonly<Record<string,Readonly<HostService>>> = Obj
 export const PREFLIGHT_PROBLEMS = Object.freeze([
   'playwright_missing', 'playwright_version_mismatch', 'sandbox_exec_missing',
   'user_home_unverified', 'browser_missing', 'service_unmeasured', 'isolation_unavailable', 'scratch_unverified',
+  'landlock_unavailable', 'seccomp_unavailable',
 ]);
 export const WINDOWS_CDP_UNAVAILABLE_MESSAGE = 'Chrome connection is not available on Windows yet: no isolation equivalent to macOS was verified (home-read blocking).';
 export const CHROME_EXECUTABLE = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
+export const LINUX_CHROME_CANDIDATES = Object.freeze(['/opt/google/chrome/chrome', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome']);
+export const LINUX_CHROME_DIR = '/opt/google/chrome';
+export const LINUX_CDP_START_TIMEOUT_MS = 30000;
 export const PLAYWRIGHT_MEASURED_VERSION = '1.65.2';
 export const PLAYWRIGHT_BROWSERS_DIR = 'Library/Caches/ms-playwright';
 export const PLAYWRIGHT_CHROMIUM_BUNDLES = Object.freeze(['chromium_headless_shell-1255']);
@@ -130,6 +136,43 @@ export function playwrightVersionMatches(version:unknown) {
   return Boolean(match && `${match[1]}.${match[2]}` === measured);
 }
 
+// The first executable Chrome whose real path is inside its install directory; this excludes Chromium and snap.
+export async function resolveLinuxChrome(io:{realpath?:(p:string)=>Promise<string>;access?:HostIo['access']} = {}) {
+  const realpath = io.realpath ?? fsp.realpath, access = io.access ?? fsp.access;
+  for (const candidate of LINUX_CHROME_CANDIDATES) {
+    try {
+      const resolved = await realpath(candidate);
+      if (!isInside(resolved, LINUX_CHROME_DIR)) continue;
+      await access(resolved, constants.X_OK);
+      return resolved;
+    } catch { /* The next candidate. */ }
+  }
+  return null;
+}
+
+export function linuxCdpArgs(dataDir:string) {
+  return ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${dataDir}`, '--no-first-run',
+    '--no-default-browser-check', '--disable-extensions', '--no-sandbox', '--use-gl=swiftshader', 'about:blank'];
+}
+
+const resolveArcSandbox = () => resolveRuntimeExecutable('arc-sandbox');
+
+async function linuxCdpProblem(io:HostIo) {
+  if (!await resolveLinuxChrome({access: io.access})) return 'browser_missing';
+  let status:number|null;
+  try {
+    const file = (io.resolveSandbox ?? resolveArcSandbox)();
+    ({status} = (io.runSandboxCheck ?? (filename => childProcess.spawnSync(filename, ['--check'],
+      {timeout: PROBE_TIMEOUT_MS, encoding: 'utf8', shell: false})))(file));
+  } catch { return 'isolation_unavailable'; }
+  if (status === 65) return 'landlock_unavailable';
+  if (status === 66) return 'seccomp_unavailable';
+  if (status !== 0) return 'isolation_unavailable';
+  try { arcTempRoot('linux'); }
+  catch { return 'scratch_unverified'; }
+  return null;
+}
+
 async function hostServiceProblem(service:HostService|undefined, userHome:unknown, env:NodeJS.ProcessEnv|undefined, io:HostIo) {
   const access = io.access ?? fsp.access;
   async function executable(filename:string) {
@@ -140,9 +183,10 @@ async function hostServiceProblem(service:HostService|undefined, userHome:unknow
   }
 
   // D13: the host services depend on macOS Chrome.app and sandbox-exec; hold them explicitly on win32.
-  const windows = (io.platform ?? process.platform) === 'win32';
+  const platform = io.platform ?? process.platform, windows = platform === 'win32';
   if (service?.kind === 'cdp') {
     if (windows) return 'isolation_unavailable';
+    if (platform === 'linux') return linuxCdpProblem(io);
     if (!await executable(CHROME_EXECUTABLE)) return 'browser_missing';
     if (!await executable(SANDBOX_EXEC)) return 'sandbox_exec_missing';
     return null;
@@ -167,8 +211,9 @@ export async function hostServicePreflight({services, userHome, env, io = {}}:{s
   for (const id of services) {
     const problem = await hostServiceProblem(HOST_SERVICES[id], userHome, env, io);
     if (problem === null) continue;
-    // Only the win32 cdp hold reports isolation_unavailable here, and it carries its guidance text.
-    unavailable.push({mechanism: `service.${id}`, problem, ...(problem === 'isolation_unavailable' ? {message: WINDOWS_CDP_UNAVAILABLE_MESSAGE} : {})});
+    // The win32 cdp hold carries its guidance text; linux reports the same problem without it.
+    const guided = problem === 'isolation_unavailable' && (io.platform ?? process.platform) === 'win32';
+    unavailable.push({mechanism: `service.${id}`, problem, ...(guided ? {message: WINDOWS_CDP_UNAVAILABLE_MESSAGE} : {})});
   }
   return unavailable.length ? {reason: 'permission_scope_unverified', unavailable} : null;
 }
@@ -556,13 +601,23 @@ export async function startHostService({id, dispatchId, userHome, env = process.
   const maxLifetimeMs = persist?.maxLifetimeMs as number;
   if (persist !== null && (kind !== 'playwright' || !Number.isSafeInteger(maxLifetimeMs) ||
       maxLifetimeMs <= 0 || maxLifetimeMs > MAX_TIMER_DELAY_MS)) throw startFailed();
-  const hostDir = hostDirFor(dispatchId);
+  const platform = io.platform ?? process.platform;
+  const linuxCdp = kind === 'cdp' && platform === 'linux';
+  const hostDir = hostDirFor(dispatchId, {platform});
   const dir = path.join(hostDir, id);
   const spawn = io.spawn ?? childProcess.spawn;
   const wait = io.sleep ?? sleep, kill = io.kill ?? process.kill;
   let child!:ChildProcess, created = false, exited = false, cleanup:Promise<string>|undefined;
+  let relay:Awaited<ReturnType<typeof startCdpRelay>>|undefined;
+  // Destroying the linux CDP pipes closes the relay even while it has them paused and cannot see their end.
+  const closePipes = () => {
+    for (const pipe of [child?.stdio?.[3], child?.stdio?.[4]]) (pipe as Readable|null|undefined)?.destroy();
+  };
   const stop = () => cleanup ??= (async () => {
     let warning = false;
+    if (relay) {
+      try { await relay.close(); } catch { warning = true; }
+    }
     const signalGroup = (signal:string|number) => {
       try { kill(-child.pid!, signal); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') warning = true; }
     };
@@ -578,6 +633,7 @@ export async function startHostService({id, dispatchId, userHome, env = process.
       try { await wait(CANCEL_GRACE_MS); } catch { warning = true; }
       signalGroup('SIGKILL');
     }
+    if (linuxCdp) closePipes();
     // The supervisor removes the complete hostDir after collecting evidence.
     if (created && io.removeDir) {
       try { await io.removeDir(dir); } catch { warning = true; }
@@ -608,6 +664,15 @@ export async function startHostService({id, dispatchId, userHome, env = process.
       const args = ['-f', profile, execPath, launcher, root, name, browser!, dir];
       if (persist !== null) args.push(String(maxLifetimeMs));
       child = spawn(SANDBOX_EXEC, args, {...options, stdio: ['ignore', 'pipe', 'ignore'], env: launcherEnv});
+    } else if (linuxCdp) {
+      dataDir = path.join(dir, 'udd');
+      await fsp.mkdir(dataDir, {mode: 0o700});
+      const chrome = await resolveLinuxChrome({access: io.access});
+      if (!chrome) throw startFailed();
+      child = spawn((io.resolveSandbox ?? resolveArcSandbox)(),
+        ['--exec-root', LINUX_CHROME_DIR, '--data-dir', dataDir, '--', chrome, ...linuxCdpArgs(dataDir)],
+        {...options, cwd: dataDir, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+          env: {...env, TMPDIR: dataDir, XDG_CONFIG_HOME: dataDir, XDG_CACHE_HOME: dataDir}});
     } else {
       dataDir = path.join(dir, 'udd');
       const profile = path.join(dir, 'chrome.sb');
@@ -624,6 +689,10 @@ export async function startHostService({id, dispatchId, userHome, env = process.
     const markExited = () => { exited = true; };
     child.once('error', markExited);
     child.once('exit', markExited);
+    if (linuxCdp) {
+      child.once('error', closePipes);
+      child.once('exit', closePipes);
+    }
     if (child.pid) onSpawn?.(child.pid);
     if (kind === 'playwright') {
       const endpoint = await waitForPlaywrightEndpoint(child, timeoutMs);
@@ -634,6 +703,12 @@ export async function startHostService({id, dispatchId, userHome, env = process.
         child.unref();
       }
       return {id, started: true, endpoint, client, stop};
+    }
+    if (linuxCdp) {
+      // The first isolated start on a fresh machine has taken 18 seconds.
+      relay = await startCdpRelay({toBrowser: child.stdio[3] as NodeJS.WritableStream, fromBrowser: child.stdio[4] as NodeJS.ReadableStream,
+        timeoutMs: Math.max(timeoutMs, LINUX_CDP_START_TIMEOUT_MS)});
+      return {id, started: true, endpoint: {port: relay.port, url: relay.url}, stop};
     }
     const port = await waitForCdpPort(dataDir!, timeoutMs, () => exited, wait);
     return {id, started: true, endpoint: {port, url: `http://127.0.0.1:${port}`}, stop};

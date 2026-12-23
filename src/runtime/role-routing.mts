@@ -18,6 +18,7 @@ import {platformSandboxHold} from './role-bridge-args.mjs';
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
 import {planningDocumentKinds} from './schema.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
+import {hostServicePreflight} from './host-service.mjs';
 import {isUiRole, normalizeUiSurfaces, testerWithoutUi, uiEvidenceProblems, uiSurfaceProblems, uiSurfacesOf} from './ui-evidence.mjs';
 import {loadUiSkills, uiSkillsResult} from './ui-skills.mjs';
 import type {PlatformRegistry,RegistryContext} from './platform-registry.mjs';
@@ -661,7 +662,16 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    let config;try{config=await readActivation(homes,expectedRevision,{anchorHome,host,runtimePlatforms} as {anchorHome:string;host:string;runtimePlatforms:PlatformRegistry});}catch{result.reasons=[reason('activation_unverified')];return;}
    const requested=config.roles[role],route=requested.platform===host?'native':'bridge';
    result.requested={...requested};result.route=route;result.profileName=profileName(requested.platform,role,{runtimePlatforms});
-   if(route==='bridge'){const hold=platformSandboxHold({platform:requested.platform,role,hostOs});if(hold){result.reasons=[{...reason(hold.reasonCode),releaseCondition:hold.message}];return;}}
+   if(route==='bridge'){const hold=platformSandboxHold({platform:requested.platform,role,hostOs});if(hold){
+    result.reasons=[{...reason(hold.reasonCode),releaseCondition:hold.message}];
+    // The sandbox hold comes first, so the Windows browser-cdp guidance is reported beside it.
+    const services=(assignment.toolAccess as {services?:unknown}|null|undefined)?.services;
+    if(hostOs==='win32'&&Array.isArray(services)&&services.includes('browser-cdp')){
+     const preflight=await hostServicePreflight({services:['browser-cdp'],io:{platform:hostOs}});
+     result.toolAccess={conditions:[],unavailable:preflight!.unavailable};
+    }
+    return;
+   }}
    if(route==='bridge'&&allowedPathsCoverControl(assignment.allowedPaths??[])){result.reasons=[reason('permission_scope_unverified')];return;}
    const toolAccess=assignment.toolAccess===undefined?undefined:validateToolAccess(role,assignment.toolAccess);
    let granted;
