@@ -236,6 +236,7 @@
     },
     "host-service.mjs": {
       "exports": [
+        "CDP_RELAY_MAX_MESSAGE_BYTES",
         "CHROME_EXECUTABLE",
         "HOST_SERVICES",
         "PLAYWRIGHT_BROWSERS_DIR",
@@ -252,6 +253,7 @@
         "playwrightVersionMatches",
         "renderSandboxProfile",
         "resolveGlobalPlaywright",
+        "startCdpRelay",
         "startHostService",
         "writeServicesFile"
       ],

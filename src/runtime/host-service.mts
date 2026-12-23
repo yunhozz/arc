@@ -1,5 +1,8 @@
+import {isUtf8} from 'node:buffer';
 import childProcess from 'node:child_process';
+import {createHash, randomBytes} from 'node:crypto';
 import {closeSync, constants, fstatSync, readFileSync, realpathSync, statSync} from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +11,7 @@ import {isOwnedByCurrentUser, openDirectoryNoFollowSync} from './host-native.mjs
 import {splitHostPath} from './host-path.mjs';
 import {CANCEL_GRACE_MS, PROBE_TIMEOUT_MS} from './role-dispatch-policy.mjs';
 import type {ChildProcess} from 'node:child_process';
+import type {AddressInfo, Socket} from 'node:net';
 import type {Readable} from 'node:stream';
 
 type HostService={kind?:string;browser?:string};
@@ -277,6 +281,272 @@ function waitForPlaywrightEndpoint(child:ChildProcess, timeoutMs:number) {
     stdout.once('error', fail);
     stdout.setEncoding('utf8').on('data', read);
   });
+}
+
+export const CDP_RELAY_MAX_MESSAGE_BYTES = 134217728;
+const CDP_RELAY_CLOSE_GRACE_MS = 1000;
+const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+function webSocketFrame(opcode:number, payload:Buffer) {
+  const {length} = payload, extended = length < 126 ? 0 : length < 65536 ? 2 : 8;
+  const header = Buffer.alloc(2 + extended);
+  header[0] = 0x80 | opcode;
+  header[1] = extended === 0 ? length : extended === 2 ? 126 : 127;
+  if (extended === 2) header.writeUInt16BE(length, 2);
+  if (extended === 8) header.writeBigUInt64BE(BigInt(length), 2);
+  return Buffer.concat([header, payload]);
+}
+
+// Ends a socket without waiting forever for a peer that never reads or never closes its side.
+function endSocket(socket:Socket, data:Buffer|string) {
+  if (socket.destroyed) return;
+  const timer = setTimeout(() => socket.destroy(), CDP_RELAY_CLOSE_GRACE_MS);
+  socket.once('close', () => clearTimeout(timer));
+  socket.end(data);
+}
+
+// Reads client-to-server frames (RFC 6455 section 5): masked, no extensions, text messages only.
+function webSocketReader(live:()=>boolean, on:(opcode:number, payload:Buffer)=>void, fail:(code:number)=>void) {
+  const header = Buffer.alloc(14);
+  let have = 0, frame:{fin:boolean;opcode:number;mask:Buffer;length:number}|undefined;
+  let pieces:Buffer[] = [], got = 0, message:Buffer[] = [], messageBytes = 0, fragmented = false;
+  return (chunk:Buffer) => {
+    for (let at = 0; live();) {
+      if (!frame) {
+        const short = header[1] & 127;
+        const need = have < 2 ? 2 : short === 126 ? 8 : short === 127 ? 14 : 6;
+        const copied = chunk.copy(header, have, at, at + need - have);
+        have += copied;
+        at += copied;
+        if (have < need) return;
+        const fin = header[0] >= 128, opcode = header[0] & 15, length = header[1] & 127;
+        if (need === 2) {
+          // Judge the first two bytes before waiting for the rest of the header.
+          if (header[0] & 0x70 || !(header[1] & 128) || ![0, 1, 2, 8, 9, 10].includes(opcode) ||
+              (opcode >= 8 ? !fin || length > 125 : (opcode === 0) !== fragmented)) return fail(1002);
+          if (opcode === 2) return fail(1003);
+          continue;
+        }
+        // The declared length is judged before any payload is buffered.
+        const declared = need === 14 ? header.readBigUInt64BE(2) : BigInt(need === 8 ? header.readUInt16BE(2) : length);
+        if (declared + BigInt(opcode < 8 ? messageBytes : 0) > BigInt(CDP_RELAY_MAX_MESSAGE_BYTES)) return fail(1009);
+        frame = {fin, opcode, mask: Buffer.from(header.subarray(need - 4, need)), length: Number(declared)};
+        have = 0;
+        header[1] = 0;
+      }
+      const part = chunk.subarray(at, at + frame.length - got);
+      if (part.length) pieces.push(part);
+      got += part.length;
+      at += part.length;
+      if (got < frame.length) return;
+      const {fin, opcode, mask} = frame;
+      const payload = Buffer.concat(pieces, got);
+      for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+      frame = undefined;
+      pieces = [];
+      got = 0;
+      if (opcode >= 8) {
+        on(opcode, payload);
+        continue;
+      }
+      if (payload.length) message.push(payload);
+      messageBytes += payload.length;
+      fragmented = !fin;
+      if (!fin) continue;
+      const complete = message.length === 1 ? message[0] : Buffer.concat(message, messageBytes);
+      message = [];
+      messageBytes = 0;
+      on(1, complete);
+    }
+  };
+}
+
+// Host-side bridge between one loopback WebSocket client and Chrome's CDP pipe (spec 9.4, J68).
+// Tokens and message contents are never logged.
+export async function startCdpRelay({toBrowser, fromBrowser, timeoutMs}:{toBrowser:NodeJS.WritableStream;fromBrowser:NodeJS.ReadableStream;timeoutMs:number}):Promise<{port:number;url:string;close():Promise<void>;closed:Promise<void>}> {
+  const browserPath = `/devtools/browser/${randomBytes(16).toString('hex')}`;
+  let active:{socket:Socket;ids:Map<number,number>}|undefined;
+  let nextId = 0, port = 0, versionBody = '', draining = false, closing = false;
+  let onVersion:((result?:Record<string,string>)=>void)|undefined;
+  let resolveClosed!:()=>void;
+  const closed = new Promise<void>(resolve => { resolveClosed = resolve; });
+  // requireHostHeader and maxHeadersCount: every request, with all of its headers, reaches the Host and Origin checks.
+  const server = http.createServer({requireHostHeader: false});
+  server.maxHeadersCount = 0;
+
+  const drop = (status:number|Buffer) => {
+    const current = active;
+    if (!current) return;
+    active = undefined;
+    // Keep reading both sides so the close handshake and later browser output are consumed.
+    fromBrowser.resume();
+    current.socket.resume();
+    endSocket(current.socket, webSocketFrame(8, typeof status === 'number' ? Buffer.from([status >> 8, status & 255]) : status));
+  };
+  const shutdown = (code:number) => {
+    if (closing) return closed;
+    closing = true;
+    onVersion?.();
+    server.close(() => resolveClosed());
+    drop(code);
+    server.closeAllConnections();
+    return closed;
+  };
+
+  const send = (payload:Buffer) => {
+    if (active && !active.socket.write(webSocketFrame(1, payload))) fromBrowser.pause();
+  };
+  const fromPipe = (bytes:Buffer) => {
+    try {
+      const message = JSON.parse(bytes.toString());
+      if (!message || typeof message !== 'object') return;
+      if (message.id === undefined) return send(bytes);
+      if (message.id === 1) return onVersion?.(message.result);
+      const clientId = active?.ids.get(message.id);
+      if (clientId === undefined) return;
+      active!.ids.delete(message.id);
+      message.id = clientId;
+      send(Buffer.from(JSON.stringify(message)));
+    } catch { /* Unreadable browser output is not forwarded. */ }
+  };
+  let parts:Buffer[] = [], size = 0;
+  fromBrowser.on('data', (chunk:Buffer) => {
+    for (let at = 0; !closing && at < chunk.length;) {
+      const end = chunk.indexOf(0, at), stop = end === -1 ? chunk.length : end;
+      const before = size;
+      size += stop - at;
+      // An oversized message is discarded up to its delimiter and costs the current client its connection.
+      if (size <= CDP_RELAY_MAX_MESSAGE_BYTES) parts.push(chunk.subarray(at, stop));
+      else if (before <= CDP_RELAY_MAX_MESSAGE_BYTES) {
+        parts = [];
+        drop(1009);
+      }
+      if (end === -1) return;
+      if (size <= CDP_RELAY_MAX_MESSAGE_BYTES) fromPipe(Buffer.concat(parts, size));
+      parts = [];
+      size = 0;
+      at = end + 1;
+    }
+  });
+  const browserGone = () => { void shutdown(1011); };
+  for (const event of ['end', 'close', 'error']) fromBrowser.on(event, browserGone);
+  for (const event of ['close', 'error']) toBrowser.on(event, browserGone);
+
+  const fromClient = (connection:NonNullable<typeof active>, payload:Buffer) => {
+    if (!isUtf8(payload)) return drop(1007);
+    let text:string;
+    try {
+      const message = JSON.parse(payload.toString());
+      if (!Number.isSafeInteger(message?.id)) return drop(1008);
+      connection.ids.set(++nextId, message.id);
+      message.id = nextId;
+      text = JSON.stringify(message);
+    } catch { return drop(1007); }
+    if (!toBrowser.write(text + '\0')) {
+      connection.socket.pause();
+      if (!draining) {
+        draining = true;
+        toBrowser.once('drain', () => {
+          draining = false;
+          active?.socket.resume();
+        });
+      }
+    }
+  };
+  const connect = (socket:Socket, head:Buffer) => {
+    const connection = {socket, ids: new Map<number,number>()};
+    active = connection;
+    const live = () => active === connection;
+    const read = webSocketReader(live, (opcode, payload) => {
+      if (opcode === 1) return fromClient(connection, payload);
+      if (opcode === 9 && !socket.write(webSocketFrame(10, payload))) socket.pause();
+      if (opcode !== 8) return;
+      if (!payload.length) return drop(payload);
+      const code = payload.length > 1 ? payload.readUInt16BE(0) : 0;
+      if (!(code >= 1000 && code <= 1003 || code >= 1007 && code <= 1014 || code >= 3000 && code <= 4999)) return drop(1002);
+      drop(isUtf8(payload.subarray(2)) ? payload.subarray(0, 2) : 1007);
+    }, drop);
+    const gone = () => {
+      if (live()) {
+        active = undefined;
+        fromBrowser.resume();
+      }
+      socket.destroy();
+    };
+    socket.on('data', read);
+    socket.on('drain', () => {
+      if (!live()) return;
+      fromBrowser.resume();
+      socket.resume();
+    });
+    // A dropped connection has already sent its own end; let endSocket finish flushing it.
+    socket.on('end', () => { if (live()) gone(); });
+    socket.on('close', gone);
+    if (head.length) read(head);
+  };
+
+  // Host, Origin, method and path, then the single-connection rule; 0 means the request may proceed.
+  const refusal = (request:http.IncomingMessage, paths:string[]) => {
+    const values = (name:string) => request.rawHeaders.filter((_, i) => i % 2 === 1 && request.rawHeaders[i - 1].toLowerCase() === name);
+    const hosts = values('host');
+    if (hosts.length !== 1 || (hosts[0] !== `127.0.0.1:${port}` && hosts[0] !== `localhost:${port}`)) return 403;
+    if (values('origin').length) return 403;
+    if (request.method !== 'GET' || !paths.includes(request.url!)) return 404;
+    return request.url === browserPath && active ? 409 : 0;
+  };
+  server.on('connection', socket => socket.on('error', () => {}));
+  server.on('request', (request, response) => {
+    // A plain request on the browser path is an invalid handshake.
+    const status = refusal(request, ['/json/version', browserPath]) || (request.url === browserPath ? 400 : 200);
+    response.writeHead(status, status === 200 ? {'Content-Type': 'application/json; charset=UTF-8'} : {'Content-Length': 0});
+    response.end(status === 200 ? versionBody : undefined);
+  });
+  server.on('upgrade', (request, socket:Socket, head:Buffer) => {
+    const key = request.headers['sec-websocket-key'] ?? '';
+    const status = refusal(request, [browserPath]) || (request.httpVersion === '1.1' &&
+      request.headers.upgrade?.toLowerCase() === 'websocket' && request.headers['sec-websocket-version'] === '13' &&
+      /^[A-Za-z0-9+/]{22}==$/.test(key) ? 101 : 400);
+    if (status !== 101) {
+      socket.resume();
+      return endSocket(socket, `HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    }
+    const accept = createHash('sha1').update(key + WEBSOCKET_GUID).digest('base64');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    connect(socket, head);
+  });
+
+  let timer:NodeJS.Timeout|undefined;
+  try {
+    const version = await new Promise<Record<string,string>>((resolve, reject) => {
+      timer = setTimeout(() => reject(startFailed()), timeoutMs);
+      onVersion = result => result ? resolve(result) : reject(startFailed());
+      nextId = 1;
+      toBrowser.write(JSON.stringify({id: nextId, method: 'Browser.getVersion'}) + '\0');
+    });
+    onVersion = undefined;
+    if (closing) throw startFailed();
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    // The pipe may have ended while the server was still starting to listen.
+    if (closing) {
+      server.close();
+      throw startFailed();
+    }
+    port = (server.address() as AddressInfo).port;
+    versionBody = JSON.stringify({
+      Browser: version.product, 'Protocol-Version': version.protocolVersion, 'User-Agent': version.userAgent,
+      'V8-Version': version.jsVersion, 'WebKit-Version': version.revision,
+      webSocketDebuggerUrl: `ws://127.0.0.1:${port}${browserPath}`,
+    });
+  } catch {
+    void shutdown(1011);
+    throw startFailed();
+  } finally {
+    clearTimeout(timer);
+  }
+  return {port, url: `http://127.0.0.1:${port}`, close: () => shutdown(1001), closed};
 }
 
 export async function startHostService({id, dispatchId, userHome, env = process.env, timeoutMs = PROBE_TIMEOUT_MS, onSpawn, persist = null, io = {}}:{id:string;dispatchId:string;userHome:string;env?:NodeJS.ProcessEnv;timeoutMs?:number;onSpawn?:(pid:number)=>void;persist?:{maxLifetimeMs?:number}|null;io?:HostIo}) {

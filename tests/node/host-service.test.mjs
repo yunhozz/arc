@@ -3,6 +3,8 @@ import childProcess, {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {EventEmitter, once} from 'node:events';
 import fs from 'node:fs/promises';
+import http from 'node:http';
+import net from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {PassThrough} from 'node:stream';
@@ -947,4 +949,493 @@ test('playwright launcher registers signal handlers before announcing', {skip: p
       assert.equal(await fs.readFile(closeFile, 'utf8'), 'c');
     });
   }
+});
+
+const relayVersion = {protocolVersion: '1.3', product: 'Chrome/158.0.8127.37', revision: '@r', userAgent: 'UA', jsVersion: '15.8'};
+
+// A CDP pipe peer: reads NUL-delimited JSON from toBrowser and answers on fromBrowser.
+function fakeBrowser({silent = false, version = relayVersion} = {}) {
+  const toBrowser = new PassThrough(), fromBrowser = new PassThrough();
+  const received = [];
+  let parts = [];
+  const emit = message => fromBrowser.write(JSON.stringify(message) + '\0');
+  const read = chunk => {
+    let at = 0;
+    for (let end = chunk.indexOf(0, at); end !== -1; end = chunk.indexOf(0, at)) {
+      parts.push(chunk.subarray(at, end));
+      const message = JSON.parse(Buffer.concat(parts).toString());
+      parts = [];
+      at = end + 1;
+      received.push(message);
+      if (silent) continue;
+      emit(message.method === 'Browser.getVersion' ? {id: message.id, result: version}
+        : {id: message.id, ...(message.sessionId && {sessionId: message.sessionId}), result: {echo: message.method}});
+    }
+    if (at < chunk.length) parts.push(chunk.subarray(at));
+  };
+  toBrowser.on('data', read);
+  return {toBrowser, fromBrowser, received, emit};
+}
+
+async function startRelay(t, options) {
+  const {startCdpRelay} = await hostService();
+  const browser = fakeBrowser(options);
+  const relay = await startCdpRelay({toBrowser: browser.toBrowser, fromBrowser: browser.fromBrowser, timeoutMs: 5000});
+  t.after(() => relay.close());
+  const {pathname} = new URL(JSON.parse((await httpGet(relay.port, '/json/version')).body).webSocketDebuggerUrl);
+  return {...browser, relay, port: relay.port, path: pathname};
+}
+
+function httpGet(port, requestPath, {method = 'GET', headers = {}, setHost = true} = {}) {
+  return new Promise((resolve, reject) => {
+    const request = http.request({host: '127.0.0.1', port, path: requestPath, method, headers, setHost, agent: false}, response => {
+      let body = '';
+      response.setEncoding('utf8').on('data', chunk => { body += chunk; });
+      response.on('end', () => resolve({status: response.statusCode, body}));
+    });
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+function clientFrame(opcode, payload = Buffer.alloc(0), {fin = true, mask = true, rsv = 0, declared = payload.length} = {}) {
+  const extended = declared < 126 ? 0 : declared < 65536 ? 2 : 8;
+  const header = Buffer.alloc(2 + extended + (mask ? 4 : 0));
+  header[0] = (fin ? 0x80 : 0) | (rsv << 4) | opcode;
+  header[1] = (mask ? 0x80 : 0) | (extended === 0 ? declared : extended === 2 ? 126 : 127);
+  if (extended === 2) header.writeUInt16BE(declared, 2);
+  if (extended === 8) header.writeBigUInt64BE(BigInt(declared), 2);
+  if (!mask) return Buffer.concat([header, payload]);
+  const key = Buffer.from([1, 2, 3, 4]);
+  key.copy(header, 2 + extended);
+  const masked = Buffer.from(payload);
+  for (let i = 0; i < masked.length; i++) masked[i] ^= key[i & 3];
+  return Buffer.concat([header, masked]);
+}
+
+// Sends one raw upgrade request; resolves with the status and, on 101, a minimal frame client.
+function rawUpgrade(t, port, requestPath, {host = `127.0.0.1:${port}`, headers = {}, method = 'GET', version = '1.1', head} = {}) {
+  const lines = {
+    ...(host === null ? {} : {Host: host}), Upgrade: 'websocket', Connection: 'Upgrade',
+    'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers,
+  };
+  const request = [`${method} ${requestPath} HTTP/${version}`,
+    ...Object.entries(lines).filter(([, value]) => value !== null).map(([name, value]) => `${name}: ${value}`), '', ''].join('\r\n');
+  const socket = net.connect(port, '127.0.0.1');
+  t.after(() => socket.destroy());
+  let chunks = [], total = 0, status, wake = () => {}, ended = false;
+  const take = length => {
+    const buffer = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+    chunks = [buffer.subarray(length)];
+    total -= length;
+    return buffer.subarray(0, length);
+  };
+  socket.on('data', chunk => { chunks.push(chunk); total += chunk.length; wake(); });
+  socket.on('error', () => {});
+  socket.on('close', () => { ended = true; wake(); });
+  const until = async predicate => {
+    for (;;) {
+      const value = predicate();
+      if (value !== undefined) return value;
+      if (ended) return null;
+      await new Promise(resolve => { wake = resolve; });
+    }
+  };
+  let need = 2;
+  const next = () => until(() => {
+    if (total < need) return undefined;
+    const head = chunks[0].length >= 10 ? chunks[0] : (chunks = [Buffer.concat(chunks)])[0];
+    const short = head[1] & 127;
+    const offset = short === 126 ? 4 : short === 127 ? 10 : 2;
+    if (head.length < offset) return undefined;
+    const length = short === 126 ? head.readUInt16BE(2) : short === 127 ? Number(head.readBigUInt64BE(2)) : short;
+    if (total < offset + length) { need = offset + length; return undefined; }
+    need = 2;
+    const frame = take(offset + length);
+    return {opcode: frame[0] & 15, fin: Boolean(frame[0] & 128), masked: Boolean(frame[1] & 128), payload: frame.subarray(offset)};
+  });
+  socket.write(head ? Buffer.concat([Buffer.from(request), head]) : request);
+  return until(() => {
+    const buffer = Buffer.concat(chunks);
+    const end = buffer.indexOf('\r\n\r\n');
+    if (end === -1) return undefined;
+    const text = take(end + 4).toString();
+    status = Number(text.split(' ')[1]);
+    return text;
+  }).then(response => ({
+    status, response, socket, next,
+    send: (opcode, payload, options) => socket.write(clientFrame(opcode, payload, options)),
+    sendJson: message => socket.write(clientFrame(1, Buffer.from(JSON.stringify(message)))),
+    nextJson: async () => {
+      const frame = await next();
+      assert.equal(frame?.opcode, 1);
+      return JSON.parse(frame.payload.toString());
+    },
+    nextClose: async () => {
+      const frame = await next();
+      assert.equal(frame?.opcode, 8);
+      return frame.payload.length ? frame.payload.readUInt16BE(0) : null;
+    },
+  }));
+}
+
+async function connected(t, relay) {
+  const client = await rawUpgrade(t, relay.port, relay.path);
+  assert.equal(client.status, 101);
+  return client;
+}
+
+async function eventually(predicate, message) {
+  const deadline = performance.now() + 5000;
+  while (!predicate()) {
+    assert.ok(performance.now() < deadline, message);
+    await sleep(5);
+  }
+}
+
+test('relay serves /json/version with tokenized browser url', async t => {
+  const relay = await startRelay(t);
+  assert.equal(relay.relay.url, `http://127.0.0.1:${relay.port}`);
+  for (const host of [`127.0.0.1:${relay.port}`, `localhost:${relay.port}`]) {
+    const {status, body} = await httpGet(relay.port, '/json/version', {headers: {Host: host}});
+    assert.equal(status, 200, host);
+    const version = JSON.parse(body);
+    assert.match(version.webSocketDebuggerUrl, new RegExp(`^ws://127\\.0\\.0\\.1:${relay.port}/devtools/browser/[0-9a-f]{32}$`));
+    assert.deepEqual({...version, webSocketDebuggerUrl: undefined}, {
+      Browser: 'Chrome/158.0.8127.37', 'Protocol-Version': '1.3', 'User-Agent': 'UA', 'V8-Version': '15.8',
+      'WebKit-Version': '@r', webSocketDebuggerUrl: undefined,
+    });
+  }
+  assert.equal(relay.received.filter(message => message.method === 'Browser.getVersion').length, 1);
+});
+
+test('relay rejects foreign Host and any Origin', async t => {
+  const relay = await startRelay(t);
+  const {port} = relay;
+  const hosts = [null, '', `LOCALHOST:${port}`, `127.0.0.1:${port + 1}`, `[::1]:${port}`, '127.0.0.1', `example.com:${port}`];
+  for (const host of hosts) {
+    const options = {setHost: false, headers: host === null ? {} : {Host: host}};
+    assert.equal((await httpGet(port, '/json/version', options)).status, 403, `request Host ${host}`);
+    assert.equal((await rawUpgrade(t, port, relay.path, {host})).status, 403, `upgrade Host ${host}`);
+  }
+  for (const origin of [`http://127.0.0.1:${port}`, 'null', '']) {
+    assert.equal((await httpGet(port, '/json/version', {headers: {Origin: origin}})).status, 403, `request Origin ${origin}`);
+    assert.equal((await rawUpgrade(t, port, relay.path, {headers: {oRiGiN: origin}})).status, 403, `upgrade Origin ${origin}`);
+  }
+  const duplicate = `127.0.0.1:${port}\r\nHost: 127.0.0.1:${port}`;
+  assert.equal((await rawUpgrade(t, port, relay.path, {host: duplicate})).status, 403, 'duplicate Host');
+  assert.equal((await rawUpgrade(t, port, relay.path, {host: null, version: '1.0'})).status, 403, 'HTTP/1.0 without Host');
+  // An Origin after many headers must not be truncated away before the check.
+  const filler = Object.fromEntries(Array.from({length: 2100}, (_, i) => [`a${i.toString(36)}`, '']));
+  assert.equal((await rawUpgrade(t, port, relay.path, {headers: {...filler, Origin: 'null'}})).status, 403, 'late Origin');
+  // Host and Origin are judged before the path, the single-connection rule and the handshake.
+  assert.equal((await rawUpgrade(t, port, '/nope', {host: 'evil'})).status, 403);
+  await connected(t, relay);
+  assert.equal((await rawUpgrade(t, port, relay.path, {headers: {Origin: 'x'}})).status, 403);
+});
+
+test('relay returns 404 for other paths and tokens', async t => {
+  const relay = await startRelay(t);
+  const {port} = relay;
+  const wrong = `/devtools/browser/${'0'.repeat(32)}`;
+  for (const requestPath of ['/json/list', '/json', '/json/version?x=1', '/json/version/', '/devtools/page/abc', wrong, '/']) {
+    assert.equal((await httpGet(port, requestPath)).status, 404, requestPath);
+  }
+  assert.equal((await httpGet(port, '/json/version', {method: 'POST'})).status, 404);
+  for (const requestPath of [wrong, `${relay.path}?x=1`, '/devtools/page/abc', '/json/version']) {
+    assert.equal((await rawUpgrade(t, port, requestPath)).status, 404, requestPath);
+  }
+  assert.equal((await rawUpgrade(t, port, relay.path, {method: 'POST'})).status, 404);
+});
+
+test('relay answers 400 to invalid handshakes and survives CONNECT', async t => {
+  const relay = await startRelay(t);
+  const {port} = relay;
+  assert.equal((await httpGet(port, relay.path)).status, 400, 'no upgrade');
+  for (const headers of [{Upgrade: 'h2c'}, {'Sec-WebSocket-Version': '8'}, {'Sec-WebSocket-Version': null},
+    {'Sec-WebSocket-Key': null}, {'Sec-WebSocket-Key': 'short'}]) {
+    assert.equal((await rawUpgrade(t, port, relay.path, {headers})).status, 400, JSON.stringify(headers));
+  }
+  assert.equal((await rawUpgrade(t, port, relay.path, {version: '1.0'})).status, 400, 'HTTP/1.0');
+  const tunnel = await rawUpgrade(t, port, 'example.com:443', {method: 'CONNECT'});
+  assert.equal(tunnel.response, null);
+  const client = await connected(t, relay);
+  assert.match(client.response, /Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=\r\n/i);
+  // The single-connection rule comes before handshake validity.
+  assert.equal((await rawUpgrade(t, port, relay.path, {headers: {'Sec-WebSocket-Key': null}})).status, 409);
+  assert.equal((await httpGet(port, relay.path)).status, 409);
+});
+
+test('relay forwards CDP messages with id remapping', async t => {
+  const relay = await startRelay(t);
+  const client = await connected(t, relay);
+  client.sendJson({id: 1, method: 'Target.getTargets'});
+  assert.deepEqual(await client.nextJson(), {id: 1, result: {echo: 'Target.getTargets'}});
+  client.sendJson({id: 1, method: 'Runtime.enable', sessionId: 'S', params: {a: 1}});
+  assert.deepEqual(await client.nextJson(), {id: 1, sessionId: 'S', result: {echo: 'Runtime.enable'}});
+  const ids = relay.received.map(message => message.id);
+  assert.equal(new Set(ids).size, ids.length, 'relay ids are unique, including its own startup request');
+  const {id, ...forwarded} = relay.received.at(-1);
+  assert.deepEqual(forwarded, {method: 'Runtime.enable', sessionId: 'S', params: {a: 1}});
+  // Unknown ids (including a second copy of the startup answer) are dropped; events pass unchanged.
+  relay.emit({id: ids[0], result: relayVersion});
+  relay.emit({id: 999, result: {}});
+  relay.fromBrowser.write('not json\0null\0');
+  relay.emit({method: 'Target.targetCreated', params: {x: 1}, sessionId: 'S'});
+  assert.deepEqual(await client.nextJson(), {method: 'Target.targetCreated', params: {x: 1}, sessionId: 'S'});
+});
+
+test('relay never delivers a closed connection response to the next one', async t => {
+  const {startCdpRelay} = await hostService();
+  const browser = fakeBrowser({silent: true});
+  const starting = startCdpRelay({toBrowser: browser.toBrowser, fromBrowser: browser.fromBrowser, timeoutMs: 5000});
+  await eventually(() => browser.received.length === 1, 'startup request');
+  browser.emit({id: browser.received[0].id, result: relayVersion});
+  const started = await starting;
+  t.after(() => started.close());
+  const {pathname} = new URL(JSON.parse((await httpGet(started.port, '/json/version')).body).webSocketDebuggerUrl);
+  const address = {port: started.port, path: pathname};
+  const first = await connected(t, address);
+  first.sendJson({id: 7, method: 'A.a'});
+  await eventually(() => browser.received.length === 2, 'first request');
+  first.send(8, Buffer.from([3, 232]));
+  assert.equal(await first.nextClose(), 1000);
+  const second = await connected(t, address);
+  second.sendJson({id: 7, method: 'B.b'});
+  await eventually(() => browser.received.length === 3, 'second request');
+  browser.emit({id: browser.received[1].id, result: {stale: true}});
+  browser.emit({id: browser.received[2].id, result: {fresh: true}});
+  assert.deepEqual(await second.nextJson(), {id: 7, result: {fresh: true}});
+});
+
+test('relay frames large, fragmented and split messages', async t => {
+  const relay = await startRelay(t);
+  const client = await connected(t, relay);
+  for (const size of [100, 70000, 70 * 1024, 5 * 1024 * 1024]) {
+    const data = 'a'.repeat(size);
+    client.sendJson({id: size, method: 'M.m', params: {data}});
+    assert.deepEqual(await client.nextJson(), {id: size, result: {echo: 'M.m'}});
+    assert.equal(relay.received.at(-1).params.data.length, size);
+    relay.emit({method: 'E.e', params: {data}});
+    const frame = await client.next();
+    assert.equal(frame.masked, false);
+    assert.equal(frame.fin, true);
+    assert.equal(JSON.parse(frame.payload).params.data, data);
+  }
+
+  // Three fragments with a ping in between, split at every byte, including inside a multi-byte character.
+  const bytes = Buffer.from(JSON.stringify({id: 3, method: 'M.m', params: {data: '한글'}}));
+  const cut = bytes.indexOf(Buffer.from('한')) + 1;
+  const wire = Buffer.concat([
+    clientFrame(1, bytes.subarray(0, cut), {fin: false}), clientFrame(9, Buffer.from('p')),
+    clientFrame(0, bytes.subarray(cut, cut + 2), {fin: false}), clientFrame(0, bytes.subarray(cut + 2)),
+  ]);
+  client.socket.setNoDelay(true);
+  for (const byte of wire) {
+    client.socket.write(Buffer.from([byte]));
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual(await client.next(), {opcode: 10, fin: true, masked: false, payload: Buffer.from('p')});
+  assert.deepEqual(await client.nextJson(), {id: 3, result: {echo: 'M.m'}});
+  assert.equal(relay.received.at(-1).params.data, '한글');
+
+  // Two messages in one chunk, then one message over three chunks splitting a character.
+  relay.fromBrowser.write('{"method":"one"}\0{"method":"two"}\0');
+  assert.deepEqual(await client.nextJson(), {method: 'one'});
+  assert.deepEqual(await client.nextJson(), {method: 'two'});
+  const event = Buffer.from('{"method":"셋"}\0');
+  const at = event.indexOf(Buffer.from('셋'));
+  for (const part of [event.subarray(0, at + 1), event.subarray(at + 1, at + 2), event.subarray(at + 2)]) relay.fromBrowser.write(part);
+  assert.deepEqual(await client.nextJson(), {method: '셋'});
+
+  // Many small chunks must stay linear.
+  const large = Buffer.from(JSON.stringify({method: 'big', params: {data: 'b'.repeat(5 * 1024 * 1024)}}) + '\0');
+  for (let offset = 0; offset < large.length; offset += 512) relay.fromBrowser.write(large.subarray(offset, offset + 512));
+  assert.equal((await client.nextJson()).params.data.length, 5 * 1024 * 1024);
+});
+
+test('relay accepts a frame sent together with the upgrade request', async t => {
+  const relay = await startRelay(t);
+  const client = await rawUpgrade(t, relay.port, relay.path, {head: clientFrame(1, Buffer.from('{"id":4,"method":"H.h"}'))});
+  assert.deepEqual(await client.nextJson(), {id: 4, result: {echo: 'H.h'}});
+});
+
+test('relay enforces frame rules', async t => {
+  const {CDP_RELAY_MAX_MESSAGE_BYTES: max} = await hostService();
+  assert.equal(max, 134217728);
+  const relay = await startRelay(t);
+  const text = Buffer.from('{"id":1,"method":"M.m"}');
+  const cases = [
+    ['unmasked', [clientFrame(1, text, {mask: false})], 1002],
+    ['unmasked empty', [clientFrame(1, Buffer.alloc(0), {mask: false})], 1002],
+    ['rsv', [clientFrame(1, text, {rsv: 4})], 1002],
+    ['unknown opcode', [clientFrame(3, text)], 1002],
+    ['unknown control opcode', [clientFrame(11, text)], 1002],
+    ['binary', [clientFrame(2, text)], 1003],
+    ['long ping', [clientFrame(9, Buffer.alloc(126))], 1002],
+    ['fragmented ping', [clientFrame(9, Buffer.alloc(0), {fin: false})], 1002],
+    ['continuation without start', [clientFrame(0, text)], 1002],
+    ['text inside a fragmented message', [clientFrame(1, text, {fin: false}), clientFrame(1, text)], 1002],
+    ['declared length over the maximum', [clientFrame(1, Buffer.alloc(0), {declared: max + 1})], 1009],
+    ['declared length with high bits', [clientFrame(1, Buffer.alloc(0), {declared: 2 ** 63})], 1009],
+    ['accumulated length over the maximum', [clientFrame(1, Buffer.from('a'), {fin: false}), clientFrame(0, Buffer.alloc(0), {declared: max})], 1009],
+    ['invalid UTF-8', [clientFrame(1, Buffer.from([0x22, 0xff, 0x22]))], 1007],
+    ['invalid JSON', [clientFrame(1, Buffer.from('{'))], 1007],
+    ['unserializable nesting', [clientFrame(1, Buffer.from(`{"id":1,"params":${'['.repeat(1e6)}${']'.repeat(1e6)}}`))], 1007],
+    ['no id', [clientFrame(1, Buffer.from('{"method":"M.m"}'))], 1008],
+    ['non-integer id', [clientFrame(1, Buffer.from('{"id":"1","method":"M.m"}'))], 1008],
+    ['not an object', [clientFrame(1, Buffer.from('null'))], 1008],
+    ['one byte close payload', [clientFrame(8, Buffer.alloc(1))], 1002],
+    ['reserved close code', [clientFrame(8, Buffer.from([3, 237]))], 1002],
+    ['invalid close reason', [clientFrame(8, Buffer.from([3, 232, 0xff]))], 1007],
+    ['empty close', [clientFrame(8)], null],
+    ['close code echo', [clientFrame(8, Buffer.from([15, 160]))], 4000],
+  ];
+  const before = relay.received.length;
+  for (const [name, frames, code] of cases) {
+    const client = await connected(t, relay);
+    // A valid message after the violation must be ignored.
+    client.socket.write(Buffer.concat([...frames, ...(name.startsWith('declared') || name.startsWith('accumulated') ? [] : [clientFrame(1, text)])]));
+    assert.equal(await client.nextClose(), code, name);
+    assert.equal(await client.next(), null, `${name}: socket closed`);
+  }
+  assert.equal(relay.received.length, before, 'nothing reached the browser');
+  const client = await connected(t, relay);
+  client.send(10, Buffer.from('unsolicited'));
+  client.send(9, Buffer.from('payload'));
+  assert.deepEqual(await client.next(), {opcode: 10, fin: true, masked: false, payload: Buffer.from('payload')});
+});
+
+test('relay drops an oversized browser message and closes the client with 1009', async t => {
+  const {CDP_RELAY_MAX_MESSAGE_BYTES: max} = await hostService();
+  const relay = await startRelay(t);
+  const first = await connected(t, relay);
+  // The same chunk is written repeatedly, so the test itself stays small.
+  const chunk = Buffer.alloc(1024 * 1024, 'a');
+  for (let size = 0; size <= max; size += chunk.length) relay.fromBrowser.write(chunk);
+  assert.equal(await first.nextClose(), 1009);
+  const second = await connected(t, relay);
+  relay.fromBrowser.write('tail of the oversized message\0{"method":"next"}\0');
+  assert.deepEqual(await second.nextJson(), {method: 'next'});
+});
+
+test('relay allows one active websocket', async t => {
+  const relay = await startRelay(t);
+  const first = await connected(t, relay);
+  assert.equal((await rawUpgrade(t, relay.port, relay.path)).status, 409);
+  first.send(8);
+  assert.equal(await first.nextClose(), null);
+  const second = await connected(t, relay);
+  // A client that vanishes without a close frame also frees the slot.
+  second.socket.destroy();
+  let status;
+  const deadline = performance.now() + 5000;
+  do {
+    status = (await rawUpgrade(t, relay.port, relay.path)).status;
+  } while (status === 409 && performance.now() < deadline);
+  assert.equal(status, 101);
+});
+
+test('relay applies backpressure in both directions', async t => {
+  const relay = await startRelay(t);
+  const client = await connected(t, relay);
+  const data = 'a'.repeat(256 * 1024), count = 64;
+  client.socket.pause();
+  for (let n = 0; n < count; n++) relay.emit({method: 'E.e', params: {n, data}});
+  await eventually(() => relay.fromBrowser.isPaused(), 'browser pipe is paused while the client does not read');
+  assert.ok(relay.fromBrowser.readableLength > data.length, 'messages wait in the source');
+  client.socket.resume();
+  for (let n = 0; n < count; n++) assert.equal((await client.nextJson()).params.n, n);
+
+  relay.toBrowser.pause();
+  for (let n = 0; n < count; n++) client.sendJson({id: n, method: 'M.m', params: {data}});
+  await sleep(100);
+  assert.ok(relay.toBrowser.writableLength + relay.toBrowser.readableLength < 16 * data.length, 'client socket is paused');
+  relay.toBrowser.resume();
+  for (let n = 0; n < count; n++) assert.equal((await client.nextJson()).id, n);
+});
+
+test('relay closes when the browser pipe ends', async t => {
+  for (const [name, stop] of [
+    ['end', relay => relay.fromBrowser.end()],
+    ['read error', relay => relay.fromBrowser.destroy(Error('EPIPE'))],
+    ['write error', relay => relay.toBrowser.destroy(Error('EPIPE'))],
+  ]) {
+    const relay = await startRelay(t);
+    const client = await connected(t, relay);
+    let resolved = 0;
+    void relay.relay.closed.then(() => { resolved++; });
+    stop(relay);
+    assert.equal(await client.nextClose(), 1011, name);
+    client.socket.end();
+    await relay.relay.closed;
+    await assert.rejects(httpGet(relay.port, '/json/version'), {code: 'ECONNREFUSED'}, name);
+    await relay.relay.close();
+    assert.equal(resolved, 1);
+  }
+});
+
+test('relay close is idempotent and does not wait for an unresponsive client', async t => {
+  const relay = await startRelay(t);
+  const client = await connected(t, relay);
+  const idle = net.connect(relay.port, '127.0.0.1');
+  idle.on('error', () => {});
+  t.after(() => idle.destroy());
+  await once(idle, 'connect');
+  client.socket.pause();
+  for (let n = 0; n < 64; n++) relay.emit({method: 'E.e', params: {data: 'a'.repeat(256 * 1024)}});
+  const started = performance.now();
+  const closing = relay.relay.close();
+  assert.equal(relay.relay.close(), closing);
+  await closing;
+  await relay.relay.closed;
+  assert.ok(performance.now() - started < 4000);
+  await assert.rejects(httpGet(relay.port, '/json/version'), {code: 'ECONNREFUSED'});
+});
+
+test('relay close sends 1001 to a responsive client', async t => {
+  const relay = await startRelay(t);
+  const client = await connected(t, relay);
+  const closing = relay.relay.close();
+  assert.equal(await client.nextClose(), 1001);
+  await closing;
+});
+
+test('relay start fails when Browser.getVersion times out', async t => {
+  const {startCdpRelay} = await hostService();
+  // Watches only the servers created here; other tests' servers may still be closing.
+  const createServer = t.mock.method(http, 'createServer');
+  for (const [name, arrange] of [
+    ['timeout', () => {}],
+    ['pipe end', browser => browser.fromBrowser.end()],
+    ['error answer', browser => browser.toBrowser.once('data', chunk => browser.emit({id: JSON.parse(chunk.subarray(0, -1)).id, error: {code: -1}}))],
+  ]) {
+    const browser = fakeBrowser({silent: true});
+    arrange(browser);
+    await assert.rejects(startCdpRelay({toBrowser: browser.toBrowser, fromBrowser: browser.fromBrowser, timeoutMs: name === 'timeout' ? 20 : 5000}),
+      startupFailure, name);
+  }
+  const servers = createServer.mock.calls.map(call => call.result);
+  t.after(() => servers.forEach(server => server.close()));
+  assert.equal(servers.length, 3);
+  // A listen started just before the rejection would have completed by now.
+  await sleep(20);
+  assert.deepEqual(servers.map(server => server.listening), [false, false, false]);
+});
+
+test('relay serves a standard WebSocket client', async t => {
+  const relay = await startRelay(t);
+  const socket = new WebSocket(`ws://127.0.0.1:${relay.port}${relay.path}`);
+  t.after(() => socket.close());
+  const opened = await new Promise(resolve => {
+    socket.addEventListener('open', () => resolve('open'));
+    socket.addEventListener('error', () => resolve('error'));
+  });
+  assert.equal(opened, 'open');
+  const message = new Promise(resolve => socket.addEventListener('message', event => resolve(JSON.parse(event.data))));
+  socket.send(JSON.stringify({id: 2, method: 'W.w'}));
+  assert.deepEqual(await message, {id: 2, result: {echo: 'W.w'}});
+  const closed = once(socket, 'close');
+  socket.close(1000);
+  assert.equal((await closed)[0].code, 1000);
 });

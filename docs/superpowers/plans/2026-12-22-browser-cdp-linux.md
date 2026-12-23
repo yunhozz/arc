@@ -56,6 +56,14 @@
 | relay 범위(#4) | 변경 없음 | 두 경로, 동시 연결 1개, 409 상황에서도 동작 |
 | 업데이터(#8) | 규칙 변경 없음 | `cron/google-chrome` 스크립트만 있고, 격리 안에는 셸 실행 권한이 없다 |
 
+### T2 뒤 개정 (2026-12-23)
+
+| 항목 | 개정 | 이유 |
+|---|---|---|
+| Windows 안내 문구의 전달(T5) | 샌드박스 hold(D14)의 우선순위와 `reasons`는 그대로 두고, `browser-cdp`를 요청했으면 같은 응답의 `toolAccess.unavailable`에 `isolation_unavailable` 항목과 문구를 함께 넣는다 | D14 hold가 service preflight보다 먼저 반환해 안내 문구가 사용자에게 도달하지 않는다(완료 기준 7) |
+| `isolation_unavailable`의 문구(T5) | `message`는 win32에서만 붙인다 | Linux도 같은 코드를 쓰게 되는데 문구는 Windows 전용이다 |
+| `role-bridge-run.test.mjs`(T5) | T5의 Paths와 검사에 추가 | service fixture가 Linux에서 macOS 시작 경로를 mock으로 통과시킨다 |
+
 ## Global Constraints
 
 - **macOS 동작 불변**(완료 기준 8). darwin에서 다음 값과 경로는 그대로다.
@@ -530,7 +538,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
   - `CDP_RELAY_MAX_MESSAGE_BYTES = 134217728`
 
 **Steps**
-- [ ] **Step 1: 실패하는 테스트 작성(`host-service.test.mjs`).**
+- [x] **Step 1: 실패하는 테스트 작성(`host-service.test.mjs`).**
   - 가짜 브라우저: PassThrough 두 개로 만든다. `\0` 구분 JSON을 읽는다. `Browser.getVersion`에는 `{protocolVersion:'1.3', product:'Chrome/158.0.8127.37', revision:'@r', userAgent:'UA', jsVersion:'15.8'}`로, 그 밖의 메서드에는 `{id, result:{echo: method}}`로 응답한다.
   - `relay serves /json/version with tokenized browser url`
     - 응답은 200이다.
@@ -554,15 +562,15 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
   - `relay allows one active websocket`(J68, Δ15): 첫 연결이 열린 동안 두 번째 upgrade는 409이고, 첫 연결이 닫힌 뒤에는 연결된다.
   - `relay closes when the browser pipe ends`: 클라이언트가 1011을 받는다. `closed`가 resolve된다. 새 연결은 ECONNREFUSED다.
   - `relay start fails when Browser.getVersion times out`: `reasonCode==='execution_failed'`로 실패하고, 서버는 닫혀 있다.
-- [ ] **Step 2: 실패 확인.** `node scripts/build.mjs && node --test tests/node/host-service.test.mjs` → FAIL.
-- [ ] **Step 3: 구현.**
+- [x] **Step 2: 실패 확인.** `node scripts/build.mjs && node --test tests/node/host-service.test.mjs` → FAIL.
+- [x] **Step 3: 구현.**
   - `node:http` `request`·`upgrade`에서 Host·Origin을 먼저 검사한 뒤 경로를 판정한다.
   - 토큰은 `randomBytes(16).toString('hex')`다.
   - handshake는 `Sec-WebSocket-Version: 13`과 key가 있어야 한다. 없으면 400이다. accept는 SHA-1(key + RFC 6455 GUID)의 base64다.
   - pipe 쪽은 `\0` 단위로 버퍼링하고, 보낼 때는 `JSON + '\0'`로 쓴다.
   - id는 relay 카운터와 `Map<relayId, clientId>`로 다시 매핑한다. 연결이 닫히면 그 연결의 매핑을 버린다.
-- [ ] **Step 4: 통과 확인.** Step 2 명령과 `node --test tests/node/runtime-ts-contract.test.mjs` → PASS. `runtime-exports.json`은 직접 갱신한다.
-- [ ] **Step 5: Commit(Orchestrator, 수락 후).** `git add src/runtime/host-service.mts tests/node/host-service.test.mjs tests/node/fixtures/runtime-exports.json && git commit -m "feat(runtime): Linux CDP pipe relay"`
+- [x] **Step 4: 통과 확인.** Step 2 명령과 `node --test tests/node/runtime-ts-contract.test.mjs` → PASS. `runtime-exports.json`은 직접 갱신한다.
+- [x] **Step 5: Commit(Orchestrator, 수락 후).** `git add src/runtime/host-service.mts tests/node/host-service.test.mjs tests/node/fixtures/runtime-exports.json && git commit -m "feat(runtime): Linux CDP pipe relay"`
 
 **완료 기준**
 - macOS 로컬에서 PASS한다.
@@ -582,17 +590,18 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
   - linux `hostServiceProblem`과 `startHostService`
   - `PREFLIGHT_PROBLEMS`에 `landlock_unavailable`, `seccomp_unavailable` 추가
   - `HostIo.resolveSandbox`, `HostIo.runSandboxCheck`
-- Modify: `src/runtime/tool-access.mts`(`:228` 문구)
+- Modify: `src/runtime/tool-access.mts`(cdp 조건 문구)
+- Modify: `src/runtime/role-routing.mts`(`platformSandboxHold` 분기의 `toolAccess.unavailable`)
 - Modify: `.github/workflows/native-prebuilds.yml`
   - job `linux-cdp`를 추가한다.
   - trigger paths에 `src/runtime/host-service.mts`, `src/runtime/tool-access.mts`, `tests/node/host-service.test.mjs`를 추가한다.
 - Modify: `tests/node/fixtures/runtime-exports.json`
-- Test: `tests/node/host-service.test.mjs`, `tests/node/tool-access.test.mjs`(`:736-738`)
+- Test: `tests/node/host-service.test.mjs`, `tests/node/tool-access.test.mjs`(cdp 문구 pin), `tests/node/role-routing-dispatch.test.mjs`, `tests/node/role-bridge-run.test.mjs`
 
 **Parallel:**
 - Batch: B4
 - After: T3, T4
-- Paths: `src/runtime/host-service.mts`, `src/runtime/tool-access.mts`, `.github/workflows/native-prebuilds.yml`, `tests/node/host-service.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/fixtures/runtime-exports.json`
+- Paths: `src/runtime/host-service.mts`, `src/runtime/tool-access.mts`, `src/runtime/role-routing.mts`, `tests/node/role-routing-dispatch.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `.github/workflows/native-prebuilds.yml`, `tests/node/host-service.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - Shared: `tests/node/fixtures/runtime-exports.json` (in-task), `lib/runtime/*.mjs` (deferred), `tests/node/fixtures/pinned-outputs.json` (deferred), `docs/harness-operation*.md` (P5)
 - Serial reason:
   - T3의 CLI·CI 산출물과 T4의 relay를 통합한다.
@@ -654,6 +663,10 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
       - `http://example.com/` → `'net::ERR_INTERNET_DISCONNECTED'`
       - `ws://example.com` → `onerror`, open 0회
       - `stop()` 뒤 `kill(-pid,0)`이 ESRCH이고 해당 pgid 행이 없다.
+  - `role-routing-dispatch.test.mjs`
+    - `windows sandbox hold also reports the browser-cdp guidance`: `hostOs:'win32'`에서 bridge Tester가 `browser-cdp`를 요청하면 `reasons`는 기존 `platform_sandbox_unmeasured` 하나이고 `toolAccess`는 `{conditions: [], unavailable: [{mechanism:'service.browser-cdp', problem:'isolation_unavailable', message}]}`다. lease는 만들어지지 않는다.
+    - `browser-cdp`를 요청하지 않으면 응답이 지금과 같다.
+  - `host-service.test.mjs`: linux의 `isolation_unavailable` 항목에는 `message`가 없다.
   - `tool-access.test.mjs:736-738`: pin을 "기존 문구 + `'; '` + §9.5 문장"으로 바꾼다. §9.5 문장 전문은 다음과 같다.
 
     "Linux: Landlock allowlist denies home and other unlisted paths; seccomp denies all sockets except NETLINK_ROUTE, AF_UNIX stream/seqpacket creation and socketpair, and denies every connect() inside the browser; the host relay exposes an unauthenticated loopback CDP port that rejects requests with an Origin header or a foreign Host (R-1). Windows: held (isolation_unavailable)."
@@ -679,7 +692,7 @@ darwin 값은 바꾸지 않고 다시 실행한다. Linux 값을 고정한 곳�
 - [ ] **Step 5: 통과 확인.**
   - 로컬: Step 2 명령, `runtime-ts-contract.test.mjs`, darwin pin 소비자(`native-host-service`, `role-bridge-args`, `role-bridge-resume`, `role-bridge-run`, `role-routing-dispatch`, `tool-access-scratch`, `tui-app`) → 기대값을 바꾸지 않고 PASS.
   - CI(위임된 임시 브랜치): `linux-cdp` PASS, agent-browser 0, 기존 `linux`·`macos`·`windows` job PASS.
-- [ ] **Step 6: Commit(Orchestrator, 수락 후).** `git add src/runtime/host-service.mts src/runtime/tool-access.mts .github/workflows/native-prebuilds.yml tests/node/host-service.test.mjs tests/node/tool-access.test.mjs tests/node/fixtures/runtime-exports.json && git commit -m "feat(runtime): Linux browser-cdp를 arc-sandbox와 relay로 실행"`
+- [ ] **Step 6: Commit(Orchestrator, 수락 후).** `git add src/runtime/host-service.mts src/runtime/tool-access.mts src/runtime/role-routing.mts tests/node/role-routing-dispatch.test.mjs tests/node/role-bridge-run.test.mjs .github/workflows/native-prebuilds.yml tests/node/host-service.test.mjs tests/node/tool-access.test.mjs tests/node/fixtures/runtime-exports.json && git commit -m "feat(runtime): Linux browser-cdp를 arc-sandbox와 relay로 실행"`
 
 **완료 기준**
 - 로컬 테스트가 PASS하고 darwin 기대값이 바뀌지 않는다.
