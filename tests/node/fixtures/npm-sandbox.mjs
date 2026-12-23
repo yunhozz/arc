@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {buildReleaseArtifact} from '../../../lib/release/artifact.mjs';
 import {isolatedPath} from './isolated-path.mjs';
+import {removeTree} from './remove-tree.mjs';
 import {writeFakeGrokCli} from './platforms/grok-off.mjs';
 const quote=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
 const sourceRoot=fileURLToPath(new URL('../../../',import.meta.url));
@@ -25,7 +26,7 @@ export async function createNpmSandbox(t){
   }res.statusCode=404;res.end('{}');
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const registry=`http://127.0.0.1:${server.address().port}`;
- t.after(async()=>{await new Promise(resolve=>server.close(resolve));fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
+ t.after(async()=>{await new Promise(resolve=>server.close(resolve));await removeTree(root);});
  fs.writeFileSync(root+'/user.npmrc',`registry=${registry}/\nprefix=${prefix}\ncache=${cache}\nforeground-scripts=false\naudit=false\nfund=false\nupdate-notifier=false\n`);fs.writeFileSync(root+'/global.npmrc','');fs.writeFileSync(root+'/gitconfig','');
  const env={PATH:isolatedPath(bin),HOME:home,ZDOTDIR:home,CODEX_HOME:home+'/.codex',CLAUDE_CONFIG_DIR:home+'/.claude',SHELL:'/bin/bash',TERM:'xterm',NODE_DISABLE_COMPILE_CACHE:'1',LANG:'C.UTF-8',TMPDIR:root,npm_config_userconfig:root+'/user.npmrc',npm_config_globalconfig:root+'/global.npmrc',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:root+'/gitconfig'};
  fs.writeFileSync(bin+'/git',`#!/bin/sh\nexec ${quote(process.execPath)} ${quote(sourceRoot+'tests/node/fixtures/fake-git.mjs')} valid "$@"\n`,{mode:0o755});

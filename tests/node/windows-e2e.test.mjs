@@ -12,6 +12,7 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {npmExecutable, searchPath} from '../../lib/npm/context.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const WIN32 = process.platform === 'win32';
 const windowsTest = (name, timeout, run) => test(name, {skip: !WIN32 && 'Windows end-to-end only', timeout}, run);
@@ -29,10 +30,10 @@ const tail = text => redact(text).slice(-6000);
 
 let shared;
 const scratch = [];
-after(() => {
+after(async () => {
   for (const directory of scratch.reverse()) {
     try {
-      fs.rmSync(directory, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+      await removeTree(directory);
     } catch (error) {
       console.log('# leftover ' + directory + ': ' + error.message);
     }

@@ -24,12 +24,13 @@ import {
   snapshotControlFiles, allowedPathsCoverControl
 } from '../../lib/runtime/role-observe.mjs';
 import {describeFailure, withDiagnostics} from './role-fixtures.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/role-bridge/', import.meta.url));
 const fixtureLines = async name => (await fs.readFile(path.join(FIXTURES, name), 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
 const tempDir = async t => {
   const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'arc-observe-'));
-  t.after(async () => { spawnSync('chmod', ['-R', 'u+rwx', dir]); await fs.rm(dir, {recursive: true, force: true, ...(process.platform === 'win32' ? {maxRetries: 10, retryDelay: 200} : {})}); });
+  t.after(async () => { spawnSync('chmod', ['-R', 'u+rwx', dir]); await removeTree(dir); });
   return dir;
 };
 const git = (cwd, ...args) => {

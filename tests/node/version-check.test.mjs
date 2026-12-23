@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {writeFakeNpm} from './fixtures/fake-npm.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const api = await import('../../lib/management/version-check.mjs');
 const windows = process.platform === 'win32';
@@ -97,10 +98,10 @@ test('an npm that ignores SIGTERM still times out', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc version check ')));
   const pidFile = path.join(root, 'npm.pid');
   // One hook: the child is killed before its folder is removed.
-  t.after(() => {
+  t.after(async () => {
     try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch {}
     // win32 keeps the folder busy until the aborted child, whose cwd it is, has ended.
-    fs.rmSync(root, {recursive: true, force: true, ...(windows ? {maxRetries: 10, retryDelay: 200} : {})});
+    await removeTree(root);
   });
   const source = `process.on('SIGTERM', () => {});
 require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));

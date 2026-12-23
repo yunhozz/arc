@@ -15,6 +15,7 @@ import { promisify } from 'node:util';
 import * as mcpService from '../../lib/installer/mcp-service.mjs';
 import { jobOpen, jobProcessIds, jobTerminate, loadNative, resolveNativeExecutable } from '../../lib/safe-fs/native.mjs';
 import { WINDOWS_BASE_ENV } from './fixtures/system-path.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 import {
   choosePort, createServiceManager, renderLaunchAgent, renderSystemdUnit, serviceLayout,
   waitForHealth,
@@ -366,7 +367,7 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function realHome(t) {
   const userHome = realpathSync(mkdtempSync(path.join(tmpdir(), 'arc-mcp-service-')));
-  t.after(() => rmSync(userHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeTree(userHome));
   return userHome;
 }
 
@@ -863,7 +864,7 @@ setInterval(() => {}, 1000);
     await manager.remove();
     spawnSync(reg, ['delete', runKey, '/f']);
     await delay(500);
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeTree(base);
   });
   const started = async count => {
     const deadline = Date.now() + 30000;

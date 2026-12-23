@@ -12,6 +12,7 @@ import {isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, openNoFol
 import {locateAnchorHome, readActivation, resolveRuntimeHomes} from '../../lib/runtime/role-routing.mjs';
 import {SYSTEM_PATH, WINDOWS_BASE_ENV} from './fixtures/system-path.mjs';
 import {readAgentTemplate} from './fixtures/agent-source.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 import {loadModelConfig, renderProfiles, resolveModelSettings} from '../../lib/models/index.mjs';
 import {renameCompositeProfile} from '../../lib/installer/role-routing.mjs';
 import {ROUTING_ROLES, serializeRoleRoutingConfig, validateRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
@@ -328,7 +329,7 @@ export async function createRoutingFixture(t, {roles = {}, hostPlatform = 'claud
     await fs.rm(fixturePidFile(base), {force: true});
     await fs.rm(fixturePidTimesFile(base), {force: true});
     if (!WINDOWS) spawnSync('chmod', ['-R', 'u+rwx', base]);
-    await fs.rm(base, {recursive: true, force: true, ...(WINDOWS ? {maxRetries: 10, retryDelay: 200} : {})});
+    await removeTree(base);
   });
   const userHome = path.join(base, 'home'), codexHome = path.join(userHome, '.codex'), claudeHome = path.join(userHome, '.claude');
   const cwd = path.join(base, 'repo'), binDir = path.join(base, 'bin');

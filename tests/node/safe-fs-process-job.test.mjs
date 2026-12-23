@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as native from '../../lib/safe-fs/native.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const windows = {skip: process.platform !== 'win32'};
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -196,7 +197,7 @@ test('win32 no-window child has no console window', windows, async t => {
 // A copy of the launcher in a folder of its own, where it looks for launcher.args (J93).
 function launcherCopy(t) {
   const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'arc-args-'));
-  t.after(() => fs.rmSync(base, {recursive: true, force: true, maxRetries: 10, retryDelay: 200}));
+  t.after(() => removeTree(base));
   const directory = path.join(base, "l 한글 %TEMP% 'q'");
   const cwd = path.join(base, 'cwd');
   fs.mkdirSync(directory);

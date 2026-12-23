@@ -6,6 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {checkWindowsCommandLine, execGit, resolveCommand, resolveGit, resolveLocalCli, spawnGitSync, windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const npmDir = 'C:\\npm';
 const fixtures = Object.fromEntries(['claude', 'codex', 'gemini'].map(name =>
@@ -183,7 +184,7 @@ test('win32 the fixture fake CLI resolves through resolveLocalCli and answers th
   const {installFakeCli, WINDOWS_BASE_ENV} = await import('./role-fixtures.mjs');
   const {probeCodexAuthStatus, resolveLocalCli} = await import('../../lib/runtime/local-cli.mjs');
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-fake-cli-')));
-  t.after(() => fs.rmSync(base, {recursive: true, force: true, maxRetries: 10, retryDelay: 200}));
+  t.after(() => removeTree(base));
   const binDir = path.join(base, 'bin');
   const cli = await installFakeCli(t, binDir, 'codex', {version: 'codex-cli 0.167.0'});
   const env = {Path: binDir, ...WINDOWS_BASE_ENV, [cli.envName]: cli.scenarioPath};

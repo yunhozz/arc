@@ -1,4 +1,5 @@
 import {killTracked, trackPid} from './fixtures/pid-guard.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 import test from 'node:test';
 import {describeDispatch as describeDispatchWith} from './fixtures/dispatch-diagnostics.mjs';
 import assert from 'node:assert/strict';
@@ -2871,7 +2872,7 @@ async function startProbeSupervisor(t, {segment = 0} = {}) {
     // The Job is already ended, so a pid may have been reused: signal only a process that started before the probe file was written.
     const registered = (await fs.stat(probeFile).catch(() => null))?.mtimeMs;
     for (const pid of [state.started?.pid, state.probe?.pid, state.probe?.grandchild]) { if (pid && registered !== undefined) killTracked(trackPid(pid, registered), 'SIGTERM'); }
-    await fs.rm(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+    await removeTree(dir);
   });
   state.started = await startSupervisor({codexHome: dir, dispatchId, cwd: dir, userHome: dir, env: process.env, artifactDir: dir, segment, spawn: spawnProbe});
   state.probe = await readyJson(probeFile);
