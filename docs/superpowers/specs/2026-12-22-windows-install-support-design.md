@@ -6,7 +6,7 @@
 - 기준: `master` `83fec0de` (v0.8.6)
 - 작업 브랜치: `feat/windows-install-support`
 - 이후 계획: §17의 5개 plan
-- 상태: v14. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음. v13: P4 최종 리뷰 반영. seccomp `socketpair()`의 type 제한(J84, 위임 승인), Linux 기동 실패 사유(J85, 사용자 선택 "spec을 구현에 맞춤"), relay 연결별 세션(J86, 사용자 선택 "지금 고치기"). v14: J86에 다른 연결의 세션 이벤트를 버리는 규칙을 추가(위임 승인).
+- 상태: v15. v3 사용자 승인("승인, 4차 측정도 진행해"), v4 사용자 승인("승인") 후 plan 초안 교차 검토로 드러난 공백을 메움(C12, J60~J72, J74, 완료 기준 6 정정). v5 변경안 사용자 승인("승인"). v6: 시작 경로의 8.3 짧은 이름을 긴 이름으로 펼침(J75, 사용자 선택 "시작 경로만 펼치기"). v7: P1 최종 리뷰의 수정 사항 반영(J76~J80, 사용자 승인). v8: `aclDigest`에서 자동 상속 표시 제외(J81, 위임 승인). v9: P2 실행 시작. runtime의 디렉터리 열기·비공개 생성과 식별값 정밀도 추가(J82, 위임 승인). v10: P2 최종 리뷰 반영. win32의 `git` 실행 규칙(J83)과 D14의 준비 단계 판정 추가(위임 승인). v11: P4 실행 시작. D15 행을 §11에서 §16으로 옮기고, §9.5의 pin 위치와 §9.1의 안내 문구 전달 방식을 실제 코드에 맞춤(위임 승인, 동작 결정 변경 없음). v12: P4 T1 측정 반영(§9.3 확인 결과와 시작 대기 시간, §9.7 Claude 임시 경로 규칙, §14 #4·#8·#10·#13, 위임 승인)과 D16(사용자 결정). 열린 결정 없음. v13: P4 최종 리뷰 반영. seccomp `socketpair()`의 type 제한(J84, 위임 승인), Linux 기동 실패 사유(J85, 사용자 선택 "spec을 구현에 맞춤"), relay 연결별 세션(J86, 사용자 선택 "지금 고치기"). v14: J86에 다른 연결의 세션 이벤트를 버리는 규칙을 추가(위임 승인). v15: P3 실행 시작. Windows 측정(CI 51260160857, 51261891547, 51262303941)을 반영해 `copySecurity`의 기록 방식(J87), `isPrivate`와 `jobClose`(J88, J89), 서비스 생존 판정(J90), 공유 위반 판정(J91), npm 위치 해석(J92)을 정하고, C5와 §1의 `acquisition.mjs` 범위 불일치를 §1 기준으로 정리(위임 승인, 지원 범위 변경 없음).
 
 ## 1. 목적
 
@@ -287,6 +287,8 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 - **`copySecurity(srcFd, dstFd)`**
   - win32: 원본의 owner, DACL, DACL 보호 플래그를 대상에 설정한다. owner가 이미 같으면 DACL만 바꾸고 `WRITE_OWNER`를 요구하지 않는다(J77). owner 설정이 거부되면 실패하고 롤백한다.
   - POSIX: 호출하지 않는다. 기존 `transaction.mjs:97` 경로를 유지한다. 호출하면 `ARC_UNSUPPORTED_RUNTIME`이다(J66).
+  - DACL은 `SetKernelObjectSecurity`로 원본 그대로 기록한다. `SetSecurityInfo`는 상속 항목을 부모에서 다시 계산하므로, 원본에 없던 쓰기 권한이 파일에 붙을 수 있다(J87). `setPrivate`는 `SetSecurityInfo`를 유지한다. 폴더 권한을 좁힐 때 이미 있는 자식에 다시 상속시켜야 하기 때문이다(J78).
+- **`isPrivate(handle)`**: win32에서 owner와 DACL이 `setPrivate`가 만드는 값과 같은지 네이티브에서 비교한다. 파일과 디렉터리는 기대값이 다르다(J88).
 
 ### C4. 프로세스 묶음과 프로세스 표
 
@@ -312,7 +314,8 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 
 **win32 종료**
 - `jobOpen(name)`과 `jobTerminate`로 묶음 전체를 즉시 종료한다. SIGTERM, 유예, SIGKILL 단계는 win32에서 즉시 종료 한 단계로 처리한다(J37).
-- 런처의 pid와 생성 시각을 함께 기록해 pid 재사용을 구별한다.
+- 런처의 pid와 생성 시각을 함께 기록해 pid 재사용을 구별한다. MCP 서비스는 무작위 Job 이름으로 구별하므로 pid를 기록하지 않는다(J90).
+- `jobClose(job)`는 Job 핸들을 즉시 닫는다. 핸들이 남아 있으면 Job 이름도 남아, 같은 이름의 새 런처가 `0xA4C0`으로 끝난다(J89).
 
 **win32 프로세스 표**
 - `processTable()`이 `{pid, ppid, startTime, ownerSid}[]`를 반환한다(Toolhelp32 + `GetProcessTimes` + 토큰 사용자). 다른 사용자의 프로세스는 `ownerSid: null`이다. 열 수 없는 프로세스도 빼지 않고 `startTime`과 `ownerSid`를 `null`로 돌려준다.
@@ -360,7 +363,6 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 - `lib/management/mcp.mjs:20`(`runCommand`). `lib/installer/mcp-registration.mjs:8-25,33`이 이것을 거친다.
 - `src/runtime/role-supervisor.mts:874`
 - `git` 실행: `src/runtime/{scope,role-observe,git-evidence,target-preparation,verification}.mts`, `lib/management/workflow.mjs`, `lib/watch/git.mjs`
-- 설치기의 `git`, `npm`, `python3` 실행(`lib/installer/acquisition.mjs`)은 P3가 같은 원칙을 적용한다.
 
 **POSIX 동작**: 빈 PATH 항목을 cwd로 해석하는 기존 동작은 macOS 불변 원칙에 따라 이번에 바꾸지 않는다. 후속 과제로 기록한다.
 
@@ -382,8 +384,9 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 `serviceLayout`(`lib/installer/mcp-service.mjs:59-67`)에 win32 분기를 추가한다.
 - **반환값**: `{kind: 'windows-run', unitPath: <%USERPROFILE%\.arc\mcp\service\service.json>, runKey: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', runValue: 'ARC MCP'}`
 - **`service.json`**: `{launcher, nodePath, supervisor, entry, logFile, jobName}`을 담는다. 경로는 절대 경로다.
-- **Run 값**: `"<launcher>" --no-window --job <jobName> -- "<nodePath>" "<supervisor>" "<service.json>"`
-- **`jobName`**: `write` 때 C4 규칙으로 한 번 만든다.
+- **Run 값**: `"<launcher>" --job <jobName> --no-window -- "<nodePath>" "<supervisor>" "<service.json>"`. C4 `launcherInvocation`의 인자 순서와 같다.
+- **`jobName`**: 첫 `write` 때 C4 규칙으로 만들고, 그 뒤에는 유효한 `service.json`의 값을 다시 쓴다.
+- **생존 판정**: `jobName`의 Job이 열리고 안에 프로세스가 있으면 실행 중이다. 로그인할 때 Windows가 직접 시작한 런처도 같은 방법으로 찾는다. pid 파일은 두지 않는다(J90).
 - **레지스트리 조작**: `"%SystemRoot%\System32\reg.exe"` 절대 경로와 고정 argv로 실행한다. `SystemRoot`는 아래 화이트리스트로 전달된 값을 쓰고, 없으면 `registry_write_failed`.
 
 `createServiceManager`(`lib/installer/mcp-service.mjs:69-178`)의 win32 동작은 다음과 같다.
@@ -391,12 +394,12 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 | 메서드 | win32 동작 |
 |---|---|
 | `write` | C8로 검증한 런처를 `%USERPROFILE%\.arc\mcp\service\arc-launcher-<sha256 앞 12자>.exe`로 복사한다. 같은 이름이 있고 해시가 같으면 복사하지 않는다(J52). 실행 중인 파일을 덮어쓰지 않는다. 이어서 `service.json`(C1 원자 교체)과 Run 값을 기록한다. 실패하면 `launcher_unavailable`/`unit_write_failed`/`registry_write_failed` |
-| `start` | 기록된 런처 pid(`service.pid.json` `{pid, startTime}`)가 살아 있지 않으면 Run 값과 같은 명령을 분리 실행한다(`windowsHide: true`) |
-| `restart` | 기록된 런처 묶음을 종료(C4 `jobOpen`+`jobTerminate`)한 뒤 `start`. 새 런처가 시작되면 `service.json`이 가리키지 않는 `arc-launcher-*.exe`를 지운다. 지우지 못한 파일은 경고로 보고하고 실패로 처리하지 않는다 |
+| `start` | 실행 중이 아니면 Run 값과 같은 명령을 분리 실행한다(`windowsHide: true`). 작업 폴더는 사용자 홈이다. MCP 서버 폴더를 작업 폴더로 쓰면 서버 복사본을 교체할 수 없다 |
+| `restart` | 묶음을 종료(C4 `jobOpen`+`jobTerminate`+`jobClose`)하고 Job 이름이 사라질 때까지 기다린 뒤 `start`. 기다리는 시간을 넘기면 `unload_timeout`. 새 런처가 시작되면 `service.json`이 가리키지 않는 `arc-launcher-*.exe`를 지운다. 지우지 못한 파일은 경고로 보고하고 실패로 처리하지 않는다 |
 | `stop` | 런처 묶음을 종료하고 Run 값을 삭제한다. 실패하면 `registry_remove_failed` |
-| `remove` | `service.json`, 모든 `arc-launcher-*.exe`, pid 기록을 지운다 |
+| `remove` | `service.json`과 모든 `arc-launcher-*.exe`를 지운다. 방금 끝난 런처 파일은 잠시 잠겨 있을 수 있어 정해진 시간 안에서 다시 시도한다 |
 
-`lib/management/mcp.mjs:450-453`의 `write`→`restart`/`start` 순서는 바꾸지 않는다. 해시가 붙은 파일명이라 `write`가 실행 중인 런처와 충돌하지 않는다.
+`lib/management/mcp.mjs:450-453`의 `write`→`restart`/`start` 순서는 바꾸지 않는다. `write`와 `remove`는 비동기가 되므로 호출하는 쪽이 기다린다. 해시가 붙은 파일명이라 `write`가 실행 중인 런처와 충돌하지 않는다.
 
 **감시 프로그램** `lib/mcp/supervisor.mjs`(신규)
 - 서버(`entry`)를 자식으로 실행한다.
@@ -495,10 +498,10 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 
 ### 5.2 링크
 
-- 백업 tree(`lib/installer/transaction.mjs:65-71`)는 `readlink`가 반환한 `kind`를 함께 기록한다.
+- 백업 tree(`lib/installer/transaction.mjs:65-71`)는 `lstat`이 반환한 `linkKind`를 함께 기록한다.
 - 복원(`:81`)할 때 같은 `kind`로 C1 `symlink`를 호출한다.
 - junction은 특권 없이 만들 수 있다.
-- `file`/`dir` symlink가 필요한 변경은 변경 전 preflight에서 판정한다. 개발자 모드가 꺼져 있으면(`SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE` 시험 생성이 `ERROR_PRIVILEGE_NOT_HELD`) `symlink_privilege_required`로 hold하고 개발자 모드 안내를 출력한다.
+- `file`/`dir` symlink가 필요한 변경은 대상을 바꾸기 전, 스테이징에서 판정한다. 개발자 모드가 꺼져 있으면(스테이징의 링크 생성이 `ERROR_PRIVILEGE_NOT_HELD`) `symlink_privilege_required`로 hold하고 개발자 모드 안내를 출력한다.
 - 현재 ARC payload에는 링크가 없으므로(`shared/skill/references/superpowers-provenance.json:25`) 일반 설치는 이 경로를 타지 않는다.
 
 ### 5.3 권한
@@ -511,19 +514,21 @@ POSIX mode를 win32 DACL에 다음처럼 대응시킨다.
 | group 또는 other 비트가 있음 | DACL을 바꾸지 않고 상속을 유지 |
 | owner write 비트가 없음 | READONLY 속성을 설정 |
 
-- 검증(`lib/installer/transaction.mjs:75`)은 win32에서 `aclDigest`와 READONLY 비트를 비교한다.
+- 검증(`lib/installer/transaction.mjs:75`)은 win32에서 요청 mode가 본인 전용이면 `isPrivate`를, 기존 권한을 보존했으면 `aclDigest`를 확인하고, 파일은 READONLY 비트도 비교한다. READONLY는 파일에만 적용한다.
+- 변경 감지(`metadataEqual`, `equalMoved`)는 win32에서 `aclDigest`도 비교한다.
 - 기존 파일의 권한을 보존할 때(`:97`)는 C3 `copySecurity`로 원본의 owner와 DACL을 복사한다.
 - READONLY 설정과 해제는 C2 fd가 CRT fd이면 `fs.fchmodSync(fd, 0o444|0o666)`로 한다. §14 #11 결과 대안 X이면 C1 추가 export `setReadOnly(fd, readonly)`로 한다(J67).
 - READONLY 파일의 삭제와 교체는 C1의 IGNORE_READONLY 플래그로 처리한다. `tests/node/transaction-readonly.test.mjs`를 win32에서도 실행한다.
 
 ### 5.4 공유 위반
 
-- `ERROR_SHARING_VIOLATION`/`ERROR_LOCK_VIOLATION`(EBUSY/EPERM)이 나면 재시도하지 않는다.
+- 공유 위반이 나면 재시도하지 않는다. 판정은 `EBUSY`, 그리고 대상을 옮기는 rename의 `EACCES`/`EPERM`이다. 폴더 안의 파일이 열려 있으면 폴더 rename이 접근 거부로 실패하기 때문이다(J91).
 - 기존 롤백 경로로 되돌린 뒤 `file_in_use`와 해당 경로, 그리고 "해당 프로그램을 닫고 다시 실행하세요" 안내를 출력한다.
 
 ### 5.5 MCP 디렉터리
 
 - `checkPrivateDirectories`(`lib/management/mcp.mjs:53-62`)의 `mkdirSync`/`chmodSync(0o700)`는 win32에서 C1 `mkdir` + `setPrivate`로 바꾼다.
+- 실행 중인 서버가 addon을 로드한 상태에서도 서버 폴더의 rename 교체는 성공한다(CI 51260160857). 이전 복사본의 addon은 이전 서버가 끝나야 지울 수 있으므로, 새 서버가 시작된 뒤 이전 복사본을 다시 정리한다.
 - `lib/mcp/config.mjs:65`의 `mkdirSync(..., {mode: 0o700})`와 `lib/management/mcp.mjs:207-216`의 복사도 같다.
 
 ## 6. ARC MCP 자동 실행 (S3)
@@ -546,6 +551,7 @@ POSIX mode를 win32 DACL에 다음처럼 대응시킨다.
 - `lib/installer/mcp-registration.mjs:46`은 ENOENT만 `client_not_found`로 분기한다. 여기에 C5 결과 `cli_not_found`→`client_not_found`, `cli_unsupported_launcher`→`client_unsupported_launcher`, `command_line_too_long`을 추가한다.
 - `clientIsTooOld`(`lib/installer/mcp-registration.mjs:8-25`)가 실행에 실패하면 false를 반환하는 동작은 유지한다.
 - `run`의 env는 C7의 win32 화이트리스트를 거친다. 그래서 `Path`와 `SystemRoot`가 전달된다.
+- ARC 업데이트와 CLI 제거가 쓰는 npm 위치(`lib/npm/context.mjs`)는 win32에서 `PATH` 키를 대소문자 무시로 찾고, 각 폴더의 `node_modules\npm\bin\npm-cli.js`를 후보로 본다. 기존 패키지 신원 검사는 그대로 한다. `npx` 업데이트는 `.bin` 폴더 옆의 패키지 진입점을 찾는다(J92).
 
 ### 7.2 등록 방식
 
@@ -650,7 +656,7 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
 - 인증은 macOS와 같이 두지 않는다(R-1 조건 유지).
 - relay는 Chrome 종료 또는 stop 때 닫는다.
 - relay의 활성 WebSocket은 1개다. 연결이 열려 있는 동안의 추가 upgrade는 HTTP 409로 거부하고, 닫힌 뒤에는 다시 받는다. §14 #4에서 동시 연결이 2개 이상 필요하다고 나오면 Linux cdp를 hold하고 이 규칙을 다시 결정한다(J68).
-- 연결마다 Chrome의 `Target.attachToBrowserTarget`으로 별도 세션을 만들고, 연결이 끊기면 `Target.detachFromTarget`으로 그 세션을 해제한다. 클라이언트에는 이 세션을 드러내지 않는다. `setAutoAttach`, 탭 세션, `disposeOnDetach` 컨텍스트 같은 이전 연결의 상태가 다음 연결에 남지 않으며, macOS에서 WebSocket이 닫힐 때와 같다(J86). 이벤트는 연결 세션과 그 연결에서 `Target.attachedToTarget`으로 알려진 하위 세션의 것만 전달하고 나머지는 버린다. 그래서 브라우저가 이전 세션의 이벤트를 늦게 보내도 다음 연결에 전달되지 않는다.
+- 연결마다 Chrome의 `Target.attachToBrowserTarget`으로 별도 세션을 만들고, 연결이 끊기면 `Target.detachFromTarget`으로 그 세션을 해제한다. 클라이언트에는 이 세션을 드러내지 않는다. `setAutoAttach`, 탭 세션, `disposeOnDetach` 컨텍스트 같은 이전 연결의 상태가 다음 연결에 남지 않으며, macOS에서 WebSocket이 닫힐 때와 같다(J86). `sessionId`가 있는 이벤트는 연결 세션과 그 연결에서 `Target.attachedToTarget`으로 알려진 하위 세션의 것만 전달하고 나머지는 버린다. 그래서 브라우저가 이전 세션의 이벤트를 늦게 보내도 다음 연결에 전달되지 않는다.
 
 ### 9.5 tool-access 조건 문구
 
@@ -852,6 +858,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
   - `lib/installer/runtime-core.mjs`(C12), `lib/installer/runtime-assets.mjs`(모듈 수), `lib/installer/manifest.mjs`(J70)
   - 테스트 fixture `tests/node/fixtures/runtime-exports.json`, `tests/node/fixtures/pinned-outputs.json`(runtime-hash)
 - 빌드 산출물(기존 명령으로 재생성): `lib/runtime/*.mjs`, `shared/skill/runtime/*`
+- plan 3 추가(J87~J92): `native/binding_win.c`, `lib/npm/context.mjs`, `lib/npm/upgrade.mjs`, `lib/management/version-check.mjs`, `lib/management/lock.mjs`(win32에서 잠금 경로가 폴더일 때의 처리), 신규 `src/mcp/safe-fs.d.mts`
 - 테스트: §12.1 테스트 파일, `tests/node/fixtures/rule-pins.json`, 신규 `tests/node/local-cli.test.mjs`, 신규 `tests/node/windows-e2e.test.mjs`, W16 shim fixture
 - 배포: 신규 `install.cmd`, `scripts/update-manifest.mjs`, `package.json`(`files`), `MANIFEST.sha256`(재생성)
 - 문서: `README.md`, `README-ko.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`
@@ -862,7 +869,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
   - `lib/management/update.mjs`, `operations.mjs`
 - 패키지 안의 상대 키만 `'/'`로 다룬다(C11 분류 규칙): `superpowers.mjs`, `skill-sources.mjs`, `ui-skills.mjs`.
 - `lib/installer/shell-completion.mjs`: 코드 변경이 없다. `:17`의 `inspectPath`가 C11로 `%USERPROFILE%\.zshrc` 부재를 처리하므로 win32에서는 정리할 것이 없다.
-- `lib/installer/acquisition.mjs`: 메인테이너 전용이고 범위 밖이다.
+- `lib/installer/acquisition.mjs`: `scripts/update-skills.sh`에서만 호출되는 메인테이너 전용 경로라 범위 밖이다(§1). J83도 적용하지 않는다.
 - `lib/platforms/{claude,codex,gemini,grok}.mjs`: `versionCommand` 이름을 C5가 해석한다.
 - `lib/watch/*`: `process.execPath`를 spawn하고(`lib/watch/supervisor.mjs:23,37`) POSIX 의존이 없다.
 - `lib/watch/git.mjs`, `lib/management/workflow.mjs`, `src/runtime/{git-query,scope}.mts`: `NUL` 분기가 이미 있고 C2 사용처가 없다.
@@ -890,12 +897,12 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 | 9 | 표준 계정, 방화벽, 개발자 모드 OFF, Win10 1809, 콘솔 창 | §12.3 실제 PC |
 | 10 | §9.3 seccomp 규칙(ABI 8 + SEQPACKET 허용)의 홈·네트워크 판정 | 해결: ABI 8과 ABI 4 제한에서 확인(plan 4 T1) |
 | 11 | C1의 IGNORE_READONLY·공유 모드·junction 핸들 생성·`FileNormalizedNameInfo` 검증, C2의 `uv_open_osfhandle` fd | plan 1 첫 작업. 실패하면 C2는 대안 X, C1은 해당 항목 hold |
-| 12 | 실행 중 exe 교체 회피(C7 해시 파일명) | plan 3 첫 작업 |
+| 12 | 실행 중 exe 교체 회피(C7 해시 파일명) | 해결: 4차 측정 W-S3, 회귀 테스트는 plan 3 |
 | 13 | Linux Claude 샌드박스 scratch 경로(§9.7) | 해결: `CLAUDE_CODE_TMPDIR` 지정으로 고정(D16, plan 4 T1) |
 | 14 | C11 grep 분류 전체 목록 | plan 1 첫 작업 |
 | 15 | win32에서 다른 프로세스가 core addon을 로드했을 때 core 교체가 되는지, 거부되면 J20 롤백과 안내가 나오는지 | plan 1 첫 작업 |
 | 16 | `verification.mts:302` 분류와 비동기 사용처의 `FileHandle` 메서드 목록(`FdHandle` 범위) | plan 1 첫 작업 |
-| 17 | `src/mcp/*.mts`가 `../safe-fs/*.mjs`를 import할 때 tsc `rootDir`(`tsconfig.mcp.json:7`)가 허용하는지. MCP 서버 디렉터리에서 addon이 로드된 상태로 교체되는지 | plan 3 첫 작업 |
+| 17 | `src/mcp/*.mts`가 `../safe-fs/*.mjs`를 import할 때 tsc `rootDir`(`tsconfig.mcp.json:7`)가 허용하는지. MCP 서버 디렉터리에서 addon이 로드된 상태로 교체되는지 | 해결: import는 선언 파일을 추가하면 허용되고, 교체는 성공한다(§5.5) |
 
 ## 15. Windows Mixed 위임의 CLI 샌드박스 (D14)
 
@@ -1044,6 +1051,12 @@ Spike 1~3차 실행(브랜치 `ci/windows-probe`, `ci/windows-probe-2`의 push, 
 | J84 | `socketpair()`도 연결형 type만 허용(위임 승인) | domain만 검사: 짝지어진 DGRAM으로 외부 소켓에 전송됨 | §9.3 |
 | J85 | Linux 기동 실패는 `execution_failed`(사용자 결정) | `isolation_unavailable`: 원인이 격리라고 단정할 수 없음 | §9.3, §11 |
 | J86 | relay 연결별 브라우저 세션(사용자 결정: 지금 고침) | 끊길 때 설정을 하나씩 해제: 빠진 상태가 남음. 문서에 제한으로 기록 | §9.4 |
+| J87 | `copySecurity`는 `SetKernelObjectSecurity`로 원본 DACL을 그대로 기록(위임 승인) | `SetSecurityInfo` 유지: 상속 권한이 있는 파일에 일반 사용자 그룹의 쓰기 권한이 추가되는 것을 확인함(CI 51261891547). 바꾼 뒤 모든 경우에서 digest가 같음(CI 51262303941) | C3 |
+| J88 | `isPrivate`를 네이티브에서 비교 | JS로 SDDL 재구성: Windows가 일부 SID를 `LA` 같은 별칭으로 적어 값이 달라짐 | C3 |
+| J89 | `jobClose` 추가 | GC에 맡김: 같은 프로세스의 재시작이 `0xA4C0`으로 실패함(CI 51261891547). 매번 새 이름: Run 값과 `service.json`을 다시 쓰고 이전 이름도 추적해야 함 | C4 |
+| J90 | 서비스 생존은 Job으로 판정하고 pid 파일을 두지 않음 | pid 파일: 로그인할 때 Windows가 시작한 런처는 기록되지 않음 | C7 |
+| J91 | 대상 rename의 `EACCES`/`EPERM`도 `file_in_use`로 보고 | `EBUSY`만: 폴더 안 파일이 열린 가장 흔한 경우를 안내하지 못함. 같은 부모의 스테이징이 이미 성공한 뒤라 폴더 권한 문제일 가능성은 낮고, 원래 오류도 함께 남김 | §5.4 |
+| J92 | win32 npm은 `node_modules\npm\bin\npm-cli.js`로 찾음 | `npm.cmd` 실행: `cmd.exe`가 필요함(J30). 지금 방식: 심볼릭 링크를 전제해 항상 실패함(CI 51261891547) | §7.1 |
 
 ### 리뷰 기록
 
