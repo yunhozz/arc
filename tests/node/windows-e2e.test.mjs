@@ -230,6 +230,57 @@ const succeeded = (value, status) => {
   assert.deepEqual(value.result.results.filter(item => item.platform === 'codex').map(item => item.status), [status], value.detail);
 };
 
+// `install.cmd` takes `node` from PATH. It is named relatively from its own folder because cmd.exe does not read
+// Node's argument quoting; a `&` or a space in that folder still reaches the script through `%~dp0`.
+function entryRuns(directory, env) {
+  const pathKey = Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'Path';
+  const options = {cwd: directory, env: {...env, [pathKey]: path.dirname(process.execPath) + ';' + env[pathKey]}};
+  return {
+    shim: args => execute(process.env.ComSpec ?? systemFile('cmd.exe'), ['/d', '/c', 'install.cmd', ...args], options),
+    direct: args => execute(process.execPath, ['bin/arc.mjs', ...args], options),
+  };
+}
+const outcome = ({code, stdout, stderr}) => ({code, stdout, stderr});
+
+windowsTest('install.cmd matches direct arc entry', 600000, async () => {
+  const root = temporary('arc e2e cmd ');
+  const env = sandboxEnv(path.join(root, 'home'), {prefix: path.join(root, 'prefix'), npmRootDirectory: root});
+  // The checkout has `scripts/build.mjs`, so the shim also runs `build.mjs --check`; CI has built it already.
+  const {shim, direct} = entryRuns(sourceRoot, env);
+  for (const [args, code] of [[['--version'], 0], [['--bad'], 2]]) {
+    const expected = await direct(args), actual = await shim(args);
+    assert.equal(expected.code, code, describe(expected));
+    assert.deepEqual(outcome(actual), outcome(expected), describe(actual));
+  }
+});
+
+windowsTest('install.cmd runs from a path with spaces', 600000, async () => {
+  const {pkg, env} = await sandbox('arc e2e cmd home ');
+  const copy = path.join(temporary('arc e2e cmd '), 'arc src &copy');
+  fs.cpSync(pkg.packageRoot, copy, {recursive: true});
+  const {shim, direct} = entryRuns(copy, env);
+  const expected = await direct(['--version']);
+  assert.equal(expected.code, 0, describe(expected));
+  const packaged = await shim(['--version']);
+  assert.deepEqual(outcome(packaged), outcome(expected), describe(packaged));
+
+  // A stale source tree: the stub fails `--check`, so the shim rebuilds and keeps the build output off stdout.
+  // `node_modules` exists, so `npm ci` (network) is not run here.
+  fs.mkdirSync(path.join(copy, 'node_modules'), {recursive: true});
+  const calls = path.join(copy, 'build-calls');
+  fs.writeFileSync(path.join(copy, 'scripts', 'build.mjs'), `import fs from 'node:fs';
+const check = process.argv.includes('--check');
+fs.appendFileSync(new URL('../build-calls', import.meta.url), check ? 'check;' : 'build;');
+console.log('stub build output');
+process.exitCode = check ? 1 : 0;
+`);
+  const built = await shim(['--version']);
+  assert.equal(built.code, 0, describe(built));
+  assert.equal(built.stdout, expected.stdout, describe(built));
+  assert.match(built.stderr, /stub build output/, describe(built));
+  assert.equal(fs.readFileSync(calls, 'utf8'), 'check;build;', describe(built));
+});
+
 windowsTest('the packed package carries this build of the win32 prebuild and verifies the npm global context', 600000, async () => {
   const {pkg, completed} = await sandbox('arc e2e npm ');
   const packed = path.join(pkg.packageRoot, 'prebuilds'), source = path.join(sourceRoot, 'prebuilds');

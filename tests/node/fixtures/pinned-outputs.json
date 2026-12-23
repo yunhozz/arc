@@ -133,7 +133,7 @@
       "run": "npm run check:manifest",
       "files": ["MANIFEST.sha256"],
       "sources": [
-        "install.command", "package.json", "bin/", "lib/", "native/binding.c", "native/binding_win.c", "native/launcher_win.c", "native/sandbox_linux.c", "native/binding.gyp",
+        "install.command", "install.cmd", "package.json", "bin/", "lib/", "native/binding.c", "native/binding_win.c", "native/launcher_win.c", "native/sandbox_linux.c", "native/binding.gyp",
         "scripts/", "vendor/", "prebuilds/", "shared/skill/", "codex/", "claude/", "gemini/", "grok/",
         "src/runtime/", "src/mcp/"
       ],

@@ -60,6 +60,7 @@
     "grok/",
     "MANIFEST.sha256",
     "install.command",
+    "install.cmd",
     "!**/__pycache__/**",
     "!**/*.pyc"
   ],

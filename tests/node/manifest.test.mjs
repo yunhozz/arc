@@ -7,7 +7,7 @@ import {DEFAULT_PLATFORM_REGISTRY} from '../../lib/runtime/platform-registry.mjs
 const api=await import('../../lib/installer/manifest.mjs').catch(()=>({}));
 const native=loadNative({artifactDirectory:'build/native'}); const safeFs={openRoot:p=>openRoot(p,{native})};
 const source=new URL('../../',import.meta.url).pathname;
-function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-payload-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));for(const name of ['install.command','package.json','package-lock.json','bin','lib','scripts','vendor','shared','codex','claude','gemini','grok'])fs.cpSync(path.join(source,name),path.join(root,name),{recursive:true,filter:from=>!api.SOURCE_ONLY_FILES.has(path.relative(source,from).split(path.sep).join('/'))});flattenFixtureReferences(root);fs.mkdirSync(`${root}/prebuilds`);const artifacts={};for(const tuple of ['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu']){fs.mkdirSync(`${root}/prebuilds/${tuple}`);fs.writeFileSync(`${root}/prebuilds/${tuple}/arc_safe_fs.node`,'native fixture');artifacts[tuple]={napi:8};}fs.writeFileSync(`${root}/prebuilds/index.json`,JSON.stringify({artifacts}));refresh(root);return root;}
+function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-payload-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));for(const name of ['install.command','install.cmd','package.json','package-lock.json','bin','lib','scripts','vendor','shared','codex','claude','gemini','grok'])fs.cpSync(path.join(source,name),path.join(root,name),{recursive:true,filter:from=>!api.SOURCE_ONLY_FILES.has(path.relative(source,from).split(path.sep).join('/'))});flattenFixtureReferences(root);fs.mkdirSync(`${root}/prebuilds`);const artifacts={};for(const tuple of ['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu']){fs.mkdirSync(`${root}/prebuilds/${tuple}`);fs.writeFileSync(`${root}/prebuilds/${tuple}/arc_safe_fs.node`,'native fixture');artifacts[tuple]={napi:8};}fs.writeFileSync(`${root}/prebuilds/index.json`,JSON.stringify({artifacts}));refresh(root);return root;}
 function refresh(root,...args){const r=spawnSync(process.execPath,[`${source}/scripts/update-manifest.mjs`,'--root',root,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);}
 function unbuiltFixture(t) {
  const root = fixture(t);
@@ -17,6 +17,18 @@ function unbuiltFixture(t) {
  }
  return root;
 }
+
+test('payload manifest lists install.cmd', t => {
+ const root = fixture(t);
+ fs.writeFileSync(path.join(root, 'install.cmd'), '@echo off\n');
+ refresh(root);
+ const manifest = path.join(root, 'MANIFEST.sha256');
+ const listed = fs.readFileSync(manifest, 'utf8');
+ assert.match(listed, /  install\.cmd\n/);
+ assert.ok(verify(root).files.has('install.cmd'));
+ fs.writeFileSync(manifest, listed.split('\n').filter(line => !line.endsWith('  install.cmd')).join('\n'));
+ assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION'});
+});
 
 test('update-manifest fails before build with a build hint', t => {
  const root = unbuiltFixture(t);

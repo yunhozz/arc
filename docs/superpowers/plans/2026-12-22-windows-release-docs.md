@@ -147,7 +147,7 @@
 - `install.command`라는 이름을 담은 곳: `pinned-outputs.json:128`, `package-root.mjs:30`, `installed-layout.mjs:26`, `manifest.test.mjs:10,109-125`, `native-loader.test.mjs:62-65`, `cli.test.mjs:18`, `static-references.mjs:12`
 - 해시를 담은 곳: `MANIFEST.sha256`(이 task), installed layout golden(T4)
 
-- [ ] **Step 1: 실패하는 테스트를 씁니다**
+- [x] **Step 1: 실패하는 테스트를 씁니다**
   - `tests/node/manifest.test.mjs`에 `payload manifest lists install.cmd`를 추가합니다.
     - fixture root에 `install.cmd`를 만듭니다.
     - `refresh(root)`를 실행한 뒤 `MANIFEST.sha256`에 `  install.cmd`가 있는지 단언합니다.
@@ -161,10 +161,10 @@
     - `install.cmd runs from a path with spaces`
       - 소스 사본을 `arc src &copy` 디렉터리에 둡니다.
       - `--version`의 status가 0인지, 출력이 직접 실행과 같은지 확인합니다.
-- [ ] **Step 2: 실패를 확인합니다** (로컬 macOS)
+- [x] **Step 2: 실패를 확인합니다** (로컬 macOS)
   - Run: `node --test tests/node/manifest.test.mjs tests/node/package.test.mjs`
   - Expected: 새 케이스 2개가 FAIL. manifest는 `Invalid protected manifest file`(`lib/installer/manifest.mjs:25`) 또는 목록 누락으로, package는 `files` 누락으로 실패합니다.
-- [ ] **Step 3: 구현합니다**
+- [x] **Step 3: 구현합니다**
   - `install.cmd`를 세 곳에 넣습니다. 위치는 기존 `install.command` 바로 뒤입니다.
     - `scripts/update-manifest.mjs:47` 목록
     - `package.json` `files`
@@ -197,16 +197,16 @@ node "%ARC_ROOT%bin\arc.mjs" %*
 exit /b %ERRORLEVEL%
 ```
 
-- [ ] **Step 4: MANIFEST를 다시 만듭니다** (in-task)
+- [x] **Step 4: MANIFEST를 다시 만듭니다** (in-task)
   - Run: `node scripts/update-manifest.mjs` 다음에 `npm run check:manifest`
   - Expected: `Protected payload manifest verified`
-- [ ] **Step 5: 통과를 확인합니다** (로컬 macOS)
+- [x] **Step 5: 통과를 확인합니다** (로컬 macOS)
   - Run: `node --test tests/node/manifest.test.mjs tests/node/package.test.mjs tests/node/cli.test.mjs tests/node/native-loader.test.mjs tests/node/release-artifact.test.mjs tests/node/release-artifact-process.test.mjs`
   - Expected: PASS. installed layout golden과 비교해서만 실패하는 케이스는 deferred로 기록하고 T4에서 확인합니다.
-- [ ] **Step 6: CI 확인 대상을 기록합니다**
+- [x] **Step 6: CI 확인 대상을 기록합니다**
   - `windows-e2e.test.mjs`의 새 케이스 2개는 T2 Step 3의 CI 실행(`windows-2025` job)에서 처음 실행됩니다. 최종 검증 CI에서 다시 확인합니다.
   - Tester는 로컬에서 실행할 수 없다고 보고하고 deferredChecks로 남깁니다.
-- [ ] **Step 7: Commit** (Orchestrator, task 수락 후)
+- [x] **Step 7: Commit** (Orchestrator, task 수락 후)
 
 **완료 기준:**
 - `install.cmd`가 세 곳, `:62`, fixture 세 곳에 모두 있습니다.

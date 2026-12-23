@@ -23,7 +23,7 @@ export const COMBINATIONS = Object.freeze(['codex', 'claude', 'gemini', 'grok'].
 
 export function copyPackageSource(destination) {
   const entries = [
-    'README.md', 'install.command', 'package.json', 'package-lock.json',
+    'README.md', 'install.command', 'install.cmd', 'package.json', 'package-lock.json',
     'bin', 'lib', 'scripts', 'vendor', 'prebuilds', 'native', 'codex', 'claude', 'gemini', 'grok',
   ];
   if (fs.existsSync(path.join(sourceRoot, 'shared'))) entries.push('shared');
