@@ -607,18 +607,18 @@ node "$copy/scripts/update-manifest.mjs" --root "$copy"
 
 **관련 테스트:** T1과 T2에서 미룬 검사, MANIFEST나 저장소 payload를 읽는 테스트
 
-- [ ] **Step 1: 현재 MANIFEST가 오래됐는지 확인한다**
+- [x] **Step 1: 현재 MANIFEST가 오래됐는지 확인한다**
   - Run: `node scripts/update-manifest.mjs --check`
   - Expected: 종료 1, `Protected payload manifest is stale`
-- [ ] **Step 2: 다시 만든다**
+- [x] **Step 2: 다시 만든다**
   - Run: `node scripts/build.mjs && node scripts/update-manifest.mjs && node scripts/update-manifest.mjs --check`
   - Expected: `Updated manifest (N files)`에 이어 `Protected payload manifest verified (N files)`
   - `git diff MANIFEST.sha256`에는 `lib/installer/mcp-service.mjs`, `lib/management/mcp.mjs`, `package.json`, `scripts/check-prebuilds.mjs`(추가), `scripts/native-input-digest.mjs`의 다섯 줄만 있어야 한다. 다른 줄이 있으면 멈추고 보고한다.
-- [ ] **Step 3: 미룬 테스트를 실행한다**
+- [x] **Step 3: 미룬 테스트를 실행한다**
   - Run: `<env> node --test tests/node/mcp-lifecycle.test.mjs tests/node/mcp-management.test.mjs tests/node/mcp-service.test.mjs tests/node/manifest.test.mjs tests/node/release-artifact.test.mjs tests/node/release-artifact-process.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/package.test.mjs tests/node/native-loader.test.mjs`
   - Expected: PASS
   - `node scripts/check-prebuilds.mjs`는 아직 **종료 1**이고 5종을 모두 표시한다. T5에서 해결된다.
-- [ ] **Step 4: Commit** (Orchestrator, 수락 후)
+- [x] **Step 4: Commit** (Orchestrator, 수락 후)
   - 메시지: `chore(manifest): 배포 검사와 MCP 서비스 복구를 반영해 MANIFEST 갱신`
 
 **완료 기준:** MANIFEST가 최신이고 Step 3의 테스트가 통과한다. 검사 스크립트의 실패는 위의 예상과 같다.
