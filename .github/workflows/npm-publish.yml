@@ -63,6 +63,8 @@ jobs:
         run: node scripts/build.mjs
       - name: Check source manifest
         run: node scripts/update-manifest.mjs --check
+      - name: Check committed prebuilds
+        run: node scripts/check-prebuilds.mjs
       - name: Rehearse version bump
         run: |
           if [ -n "$BUMP" ]; then
@@ -111,6 +113,8 @@ jobs:
           fi
       - name: Check source manifest
         run: node scripts/update-manifest.mjs --check
+      - name: Check committed prebuilds
+        run: node scripts/check-prebuilds.mjs
       - name: Bump version
         run: npm version "$BUMP" --no-git-tag-version --ignore-scripts
       - name: Rebuild generated outputs
@@ -183,6 +187,9 @@ jobs:
       - name: Check source manifest
         if: steps.published.outputs.published == 'false'
         run: node scripts/update-manifest.mjs --check
+      - name: Check committed prebuilds
+        if: steps.published.outputs.published == 'false'
+        run: node scripts/check-prebuilds.mjs
       - name: Pack release
         if: steps.published.outputs.published == 'false'
         run: npm run pack:release -- --out-dir "$RUNNER_TEMP/arc-release"

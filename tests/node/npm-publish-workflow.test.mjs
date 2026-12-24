@@ -182,7 +182,7 @@ test('publication skips all later steps when the version is already published', 
   assert.ok(published >= 0);
   assert.match(steps[published], /node \.github\/scripts\/release-plan.mjs published/);
   const later = steps.slice(published + 1);
-  assert.equal(later.length, 5);
+  assert.equal(later.length, 6);
   for (const step of later) assert.match(step, /if: steps.published.outputs.published == 'false'/);
   ordered(publish, ['release-plan.mjs published', '[ "$(node -p \'require("./package.json").version\')" = "$VERSION" ]', 'node scripts/update-manifest.mjs --check']);
 });
@@ -198,4 +198,22 @@ test('no expression interpolation inside run blocks', () => {
   const blocks = runBlocks(workflow);
   assert.ok(blocks.length > 0);
   for (const block of blocks) assert.ok(!block.includes('${{'), block);
+});
+
+test('committed prebuilds are checked before the version bump and before packing', () => {
+  const gate = "if: steps.published.outputs.published == 'false'";
+  for (const [name, next, condition] of [
+    ['rehearse', 'Rehearse version bump', []],
+    ['release', 'Bump version', []],
+    ['publish', 'Pack release', [gate]],
+  ]) {
+    const steps = job(name).split(/^      - /m).slice(1);
+    const index = steps.findIndex(step => step.startsWith('name: Check committed prebuilds\n'));
+    assert.ok(index > 0, name);
+    assert.deepEqual(steps[index].trim().split('\n').map(line => line.trim()),
+      ['name: Check committed prebuilds', ...condition, 'run: node scripts/check-prebuilds.mjs'], name);
+    assert.ok(steps[index - 1].startsWith('name: Check source manifest\n'), name);
+    assert.ok(steps[index + 1].startsWith(`name: ${next}\n`), name);
+  }
+  assert.equal((workflow.match(/check-prebuilds\.mjs/g) ?? []).length, 3);
 });

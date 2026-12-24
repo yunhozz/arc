@@ -100,7 +100,7 @@
 | `tests/node/release-artifact.test.mjs`, `tests/node/manifest.test.mjs` | `files`와 payload를 읽는다. T3에서 실행한다 |
 | `prebuilds/index.json` | 이전 규칙의 digest를 담고 있다. T5에서 바꾼다 |
 
-- [ ] **Step 1: digest 테스트를 쓴다** (`native-input-digest.test.mjs`)
+- [x] **Step 1: digest 테스트를 쓴다** (`native-input-digest.test.mjs`)
 
 기존 테스트 3개는 단언을 바꾸지 않는다. 두 번째 테스트의 이름만 `the node-gyp version or integrity changes the native input digest`로 바꾸고 다음을 추가한다.
 
@@ -125,11 +125,11 @@ test('a lock without node-gyp or with broken JSON names package-lock.json', t =>
 });
 ```
 
-- [ ] **Step 2: 실패를 확인한다**
+- [x] **Step 2: 실패를 확인한다**
   - Run: `<env> node --test tests/node/native-input-digest.test.mjs`
   - Expected: 새 테스트 2개만 FAIL. 첫 번째는 digest가 달라지고, 두 번째는 예외가 없다(`Missing expected exception`).
 
-- [ ] **Step 3: digest 규칙을 바꾼다** (`scripts/native-input-digest.mjs`의 `content`만 교체)
+- [x] **Step 3: digest 규칙을 바꾼다** (`scripts/native-input-digest.mjs`의 `content`만 교체)
 
 ```js
 function content(root, name) {
@@ -146,11 +146,11 @@ function content(root, name) {
 }
 ```
 
-- [ ] **Step 4: 통과를 확인한다**
+- [x] **Step 4: 통과를 확인한다**
   - Run: Step 2와 같다.
   - Expected: 5개 PASS
 
-- [ ] **Step 5: 검사 스크립트의 테스트를 쓴다** (`check-prebuilds.test.mjs`)
+- [x] **Step 5: 검사 스크립트의 테스트를 쓴다** (`check-prebuilds.test.mjs`)
 
 **fixture:** 임시 폴더에 digest 입력 7개를 짧은 임의 내용으로 만든다. `package-lock.json`에는 `version`, `packages['']`, `packages['node_modules/node-gyp']`, 다른 패키지 하나를 넣는다. `prebuilds/index.json`에는 필수 tuple 5개를 `{nativeInputDigest: nativeInputDigest(root)}`로 기록한다. 스크립트는 `spawnSync(process.execPath, [script, '--root', root], {encoding: 'utf8'})`로 실행한다. 정리는 `removeTree`를 쓴다.
 
@@ -173,22 +173,22 @@ Rebuild all 5 tuples with the "Native installer prebuilds" workflow and commit t
 
 저장소의 실제 `prebuilds/`가 최신인지는 테스트로 고정하지 않는다. 고정하면 재빌드하려는 PR까지 막는다(D4).
 
-- [ ] **Step 6: 실패를 확인한다**
+- [x] **Step 6: 실패를 확인한다**
   - Run: `<env> node --test tests/node/check-prebuilds.test.mjs`
   - Expected: 모두 FAIL(스크립트가 없어 `Cannot find module`)
 
-- [ ] **Step 7: `scripts/check-prebuilds.mjs`를 구현한다**
+- [x] **Step 7: `scripts/check-prebuilds.mjs`를 구현한다**
   - Node 내장 모듈과 `nativeInputDigest`만 import하고 파일을 쓰지 않는다.
   - 인자는 `node:util`의 `parseArgs`로 `root` 문자열 하나만 받는다. 모르는 인자는 stderr에 원인을 쓰고 종료 1이다.
   - `artifacts`가 배열이 아닌 객체인지 확인한다. 아니면 `Cannot read prebuilds/index.json: artifacts is not an object`다.
   - 오래된 목록은 모든 기록 중 `record?.nativeInputDigest`가 기대값과 다른 이름을 정렬한 것이다. 누락 목록은 필수 tuple 중 키가 없는 것이다. 구분자는 `, `다.
   - 성공 문구의 숫자는 비교한 기록 수다.
 
-- [ ] **Step 8: 통과를 확인한다**
+- [x] **Step 8: 통과를 확인한다**
   - Run: Step 6과 같다.
   - Expected: 모두 PASS
 
-- [ ] **Step 9: workflow와 패키지 테스트를 쓴다**
+- [x] **Step 9: workflow와 패키지 테스트를 쓴다**
 
 `npm-publish-workflow.test.mjs`에 추가한다.
 
@@ -215,11 +215,11 @@ test('committed prebuilds are checked before the version bump and before packing
 - `:185`의 `later.length` 기대값을 5에서 6으로 바꾼다. `published` 뒤에 단계가 하나 늘기 때문이다. 모든 뒤쪽 단계에 같은 조건이 있는지 보는 `:186`은 그대로 둔다.
 - `package.test.mjs:23`의 `rootScripts`에서 `'check-installer-parity.mjs'` 뒤에 `'check-prebuilds.mjs'`를 추가한다.
 
-- [ ] **Step 10: 실패를 확인한다**
+- [x] **Step 10: 실패를 확인한다**
   - Run: `<env> node --test tests/node/npm-publish-workflow.test.mjs tests/node/package.test.mjs`
   - Expected: 3개 FAIL. 새 workflow 테스트, `publication skips all later steps…`(5와 6), `npm pack preserves all root scripts…`(목록 불일치)
 
-- [ ] **Step 11: workflow와 `package.json`을 고친다**
+- [x] **Step 11: workflow와 `package.json`을 고친다**
 
 `rehearse`와 `release`의 `Check source manifest` 바로 뒤에 넣는다.
 
@@ -238,13 +238,13 @@ test('committed prebuilds are checked before the version bump and before packing
 
 `package.json`의 `files`에서 `"scripts/check-installer-parity.mjs",` 뒤에 `"scripts/check-prebuilds.mjs",`를 넣는다.
 
-- [ ] **Step 12: 전체 관련 테스트와 중간 상태를 확인한다**
+- [x] **Step 12: 전체 관련 테스트와 중간 상태를 확인한다**
   - Run: `<env> node --test tests/node/native-input-digest.test.mjs tests/node/check-prebuilds.test.mjs tests/node/npm-publish-workflow.test.mjs tests/node/package.test.mjs tests/node/release-plan.test.mjs tests/node/native-loader.test.mjs`
   - Expected: PASS. `native-loader`는 기록끼리만 비교하므로 통과한다.
   - Run: `node scripts/check-prebuilds.mjs`
   - Expected: **종료 1**과 `Stale prebuilds: darwin-arm64, darwin-x64, linux-arm64-gnu, linux-x64-gnu, win32-x64`. digest 규칙이 바뀌었으므로 T5 전까지 정상이다.
 
-- [ ] **Step 13: Commit** (Orchestrator, 수락 후)
+- [x] **Step 13: Commit** (Orchestrator, 수락 후)
   - 메시지: `feat(release): 오래된 네이티브 바이너리가 있으면 배포를 멈추게 수정`
 
 **완료 기준:**

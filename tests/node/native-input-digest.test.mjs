@@ -34,7 +34,7 @@ test('the ARC version does not change the native input digest', t => {
   assert.equal(nativeInputDigest(root), before);
 });
 
-test('a dependency version or integrity changes the native input digest', t => {
+test('the node-gyp version or integrity changes the native input digest', t => {
   for (const field of ['version', 'integrity']) {
     const root = fixture(t);
     const before = nativeInputDigest(root);
@@ -54,4 +54,23 @@ test('each native source and build script changes the native input digest', t =>
     fs.appendFileSync(path.join(root, name), '\n');
     assert.notEqual(nativeInputDigest(root), before, name);
   }
+});
+
+test('other packages do not change the native input digest', t => {
+  const root = fixture(t);
+  const before = nativeInputDigest(root);
+  editLock(root, lock => {
+    lock.packages['node_modules/esbuild'].version = '999.0.0';
+    lock.packages['node_modules/arc-unrelated'] = {version: '1.0.0'};
+    lock.packages[''].devDependencies.esbuild = '999.0.0';
+  });
+  assert.equal(nativeInputDigest(root), before);
+});
+
+test('a lock without node-gyp or with broken JSON names package-lock.json', t => {
+  const root = fixture(t);
+  editLock(root, lock => { delete lock.packages['node_modules/node-gyp']; });
+  assert.throws(() => nativeInputDigest(root), /package-lock\.json: .*node_modules\/node-gyp/);
+  fs.writeFileSync(path.join(root, 'package-lock.json'), '{broken');
+  assert.throws(() => nativeInputDigest(root), /Cannot read package-lock\.json: /);
 });
