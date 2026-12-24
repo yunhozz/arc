@@ -405,6 +405,71 @@ test('a failed operation keeps the changed value after the result page closes', 
   assert.ok(mainScreens(f).at(-1).lines.some(line => /MCP server +◀ Off ▶/.test(line)));
 });
 
+// Runs the Status screen with queued operation results; `after` is the state read back once an operation ends.
+async function operationRun(state, events, {results = [], after = state} = {}) {
+  const f = fixture(state, events);
+  const calls = [];
+  for (const name of ['enable', 'disable']) f.options.api[name] = async () => {
+    calls.push(name);
+    return {status: results.shift() ?? 'ok', rows: ['Operation failed.']};
+  };
+  f.options.readState = async () => after;
+  await runStatusScreen(f.options);
+  assert.equal(events.length, 0, 'every event is consumed');
+  return {f, calls};
+}
+const applyToggled = [right, down, down, enter, up, enter];
+const confirmAgain = [enter, up, enter];
+const closePage = enter, leave = [down, enter];
+const toggleTwiceAndApply = [up, up, right, right, down, down, enter];
+const noChanges = f => mainScreens(f).at(-1).lines.some(line => line.includes('No changes to apply.'));
+
+for (const [name, operation, state, after] of [['Off', 'disable', on, off], ['On', 'enable', off, on]]) {
+  test('a failed ' + name + ' runs again on every Apply until it succeeds', async () => {
+    const {f, calls} = await operationRun(state,
+      [...applyToggled, closePage, ...confirmAgain, closePage, ...confirmAgain, enter, ...leave],
+      {results: ['failed', 'failed', 'ok'], after});
+    assert.deepEqual(calls, [operation, operation, operation]);
+    assert.equal(screensOf(f, 'Turn ' + name.toLowerCase() + ' MCP').filter(({screen}) => screen.rows[screen.selected] === 'Back').length, 3,
+      'each run goes through the confirmation');
+    assert.ok(noChanges(f));
+  });
+}
+
+test('a successful retry of On forgets the failure', async () => {
+  const {f, calls} = await operationRun(off,
+    [...applyToggled, closePage, ...confirmAgain, ...toggleTwiceAndApply, ...leave],
+    {results: ['failed', 'ok'], after: on});
+  assert.deepEqual(calls, ['enable', 'enable']);
+  assert.ok(noChanges(f));
+});
+
+test('a reopened screen can run Off again after On and back to Off', async () => {
+  const {calls} = await operationRun(off, [right, right, down, down, enter, up, enter, ...leave]);
+  assert.deepEqual(calls, ['disable']);
+});
+
+test('On and back to Off without a setup has nothing to apply', async () => {
+  const {f, calls} = await operationRun({setup: 'missing'}, [right, right, down, down, enter, ...leave]);
+  assert.deepEqual(calls, []);
+  assert.ok(noChanges(f));
+});
+
+test('Off and back to On while running has nothing to apply', async () => {
+  const {f, calls} = await operationRun(on, [right, right, down, down, enter, ...leave]);
+  assert.deepEqual(calls, []);
+  assert.ok(noChanges(f));
+});
+
+for (const [name, state, operation] of [['Off', on, 'disable'], ['On', {setup: 'missing'}, 'enable']]) {
+  test('changing back after a failed ' + name + ' runs nothing', async () => {
+    const {f, calls} = await operationRun(state,
+      [...applyToggled, closePage, up, up, right, down, down, enter, ...leave], {results: ['failed']});
+    assert.deepEqual(calls, [operation]);
+    assert.ok(noChanges(f));
+  });
+}
+
 test('Back discards the change and reopening shows the current server value', async () => {
   const events = [right, up, enter], f = fixture(on, events);
   await runStatusScreen(f.options);
