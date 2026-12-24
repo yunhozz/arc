@@ -62,15 +62,17 @@
 - **실행:** `node scripts/check-prebuilds.mjs [--root <폴더>]`. 기본값은 저장소 루트이고 `--root`는 테스트용이다. npm script나 공개 명령은 추가하지 않는다.
 - **필수 tuple:** `darwin-arm64`, `darwin-x64`, `linux-arm64-gnu`, `linux-x64-gnu`, `win32-x64`
 - **비교:** `prebuilds/index.json`의 모든 기록에 있는 `nativeInputDigest`를 `nativeInputDigest(root)`와 비교한다. 필수 목록에 없는 기록도 비교한다.
+- **파일 해시:** 기록된 `sha256`을 `prebuilds/<tuple>/`의 `arc_safe_fs.node`와 실행 파일의 실제 해시와 비교한다. `win32-x64`는 `arc-launcher.exe`, 두 linux tuple은 `arc-sandbox` 기록이 있어야 한다(병합 전 추가, 사용자 승인 2026-12-24).
 
 | 상황 | 출력 | 종료 코드 |
 |---|---|---|
 | 모두 일치 | stdout: `Prebuilds match the native inputs (5 tuples)` | 0 |
 | digest가 다르거나 기록에 digest가 없음 | stderr: `Stale prebuilds: <tuple 목록>` | 1 |
 | 필수 tuple 기록 없음 | stderr: `Missing prebuild records: <tuple 목록>` | 1 |
+| 파일이 없거나 해시가 다름, 해시나 실행 파일 기록이 없음 | stderr: `Mismatched prebuild files: <tuple>/<파일> 목록` | 1 |
 | index, 네이티브 입력, `node-gyp` 항목을 읽을 수 없음 | stderr: 대상 파일과 원인 | 1 |
 
-오래된 기록과 누락이 함께 있으면 둘 다 출력한다. 두 경우에는 `Native installer prebuilds` workflow로 5종을 다시 빌드해 함께 커밋하라는 안내를 붙인다.
+문제가 여러 가지면 모두 출력한다. 이 세 경우에는 `Native installer prebuilds` workflow로 5종을 다시 빌드해 함께 커밋하라는 안내를 붙인다.
 
 ### `npm-publish.yml` 삽입 위치
 
@@ -147,6 +149,7 @@
 | `registry_remove_failed` | Run 값을 지우지 못함 | 같은 동작을 다시 실행할 수 있다 |
 
 - 끄기가 실패해도 지금처럼 설정에는 `enabled: false`가 저장된다. 이 상태에서도 끄기, 켜기, 전체 제거는 서비스 단계를 다시 실행한다.
+- 관리 화면에서는 끄기나 켜기가 실패한 직후 Apply로 같은 동작을 다시 실행할 수 있다. 화면을 다시 연 뒤에는 MCP server를 On으로 바꿨다가 Off로 되돌리고 Apply하면 끄기를 다시 실행한다(병합 전 추가, 사용자 승인 2026-12-24).
 - 켜기가 실패하면 지금처럼 `enabled: true`가 저장되고 결과는 실패로 보고된다.
 - 실패 reason 값은 새로 만들지 않는다.
 
@@ -205,4 +208,4 @@
 - 두 파일을 모두 쓸 수 없고 서버가 실행 중이면 ARC가 서버를 직접 끝낼 수 없다. 로그아웃이 필요하다.
 - 런처 exe를 다른 폴더로 옮긴 경우는 찾지 못한다.
 - `dry-run`은 `master`에서만 실행할 수 있어, 병합 전에는 스크립트와 workflow 테스트로만 C1을 확인한다.
-- 끄기가 실패해 `enabled: false`가 저장된 뒤 관리 화면이 끄기를 다시 보여 주는지는 확인하지 않았다. 보이지 않아도 켜기나 전체 제거로 다시 시도할 수 있다.
+- 끄기가 실패해도 관리 화면에는 꺼짐으로 표시된다. 화면을 다시 열면 실패했다는 표시는 남지 않는다.

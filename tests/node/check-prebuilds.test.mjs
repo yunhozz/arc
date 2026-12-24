@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {nativeInputDigest} from '../../scripts/native-input-digest.mjs';
@@ -36,7 +37,18 @@ function fixture(t) {
     packages: {'': {version: '1.0.0'}, 'node_modules/node-gyp': {version: '1.0.0'}, 'node_modules/other': {version: '1.0.0'}},
   }));
   const digest = nativeInputDigest(root);
-  write('prebuilds/index.json', JSON.stringify({artifacts: Object.fromEntries(tuples.map(name => [name, {nativeInputDigest: digest}]))}));
+  const binary = (tuple, file) => {
+    const text = `${tuple}/${file}\n`;
+    write(`prebuilds/${tuple}/${file}`, text);
+    return createHash('sha256').update(text).digest('hex');
+  };
+  const record = tuple => {
+    const value = {nativeInputDigest: digest, sha256: binary(tuple, 'arc_safe_fs.node')};
+    const [name, file] = tuple === 'win32-x64' ? ['arc-launcher', 'arc-launcher.exe'] : tuple.startsWith('linux-') ? ['arc-sandbox', 'arc-sandbox'] : [];
+    if (name) value.executables = {[name]: {file, sha256: binary(tuple, file)}};
+    return value;
+  };
+  write('prebuilds/index.json', JSON.stringify({artifacts: Object.fromEntries(tuples.map(name => [name, record(name)]))}));
   return root;
 }
 
@@ -93,6 +105,78 @@ test('missing and stale records are both reported', t => {
   const root = fixture(t);
   editIndex(root, records => { delete records['darwin-arm64']; records['win32-x64'].nativeInputDigest = 'stale'; });
   rejected(root, 'Stale prebuilds: win32-x64\n', 'Missing prebuild records: darwin-arm64\n');
+});
+
+const mismatch = (...files) => `Mismatched prebuild files: ${files.join(', ')}\n`;
+const binaryFile = (root, name) => path.join(root, 'prebuilds', name);
+
+test('changed binaries are named in sorted order', t => {
+  const root = fixture(t);
+  const changed = ['win32-x64/arc-launcher.exe', 'linux-x64-gnu/arc-sandbox', 'darwin-arm64/arc_safe_fs.node'];
+  for (const name of changed) fs.appendFileSync(binaryFile(root, name), 'changed');
+  rejected(root, mismatch(...changed.toSorted()));
+});
+
+test('absent and unreadable binaries are mismatched', t => {
+  const root = fixture(t);
+  fs.rmSync(binaryFile(root, 'darwin-x64/arc_safe_fs.node'));
+  fs.rmSync(binaryFile(root, 'linux-arm64-gnu/arc-sandbox'));
+  fs.mkdirSync(binaryFile(root, 'linux-arm64-gnu/arc-sandbox'));
+  rejected(root, mismatch('darwin-x64/arc_safe_fs.node', 'linux-arm64-gnu/arc-sandbox'));
+});
+
+test('records without a hash are mismatched', t => {
+  const root = fixture(t);
+  editIndex(root, records => {
+    delete records['darwin-arm64'].sha256;
+    delete records['win32-x64'].executables['arc-launcher'].sha256;
+  });
+  rejected(root, mismatch('darwin-arm64/arc_safe_fs.node', 'win32-x64/arc-launcher.exe'));
+});
+
+test('required executable records must exist', t => {
+  const root = fixture(t);
+  editIndex(root, records => {
+    delete records['win32-x64'].executables;
+    delete records['linux-arm64-gnu'].executables;
+    records['linux-x64-gnu'].executables = {};
+  });
+  rejected(root, mismatch('linux-arm64-gnu/arc-sandbox', 'linux-x64-gnu/arc-sandbox', 'win32-x64/arc-launcher.exe'));
+});
+
+test('malformed executables are mismatched without crashing', t => {
+  const root = fixture(t);
+  editIndex(root, records => {
+    records['darwin-arm64'].executables = null;
+    records['darwin-x64'].executables = [];
+    records['linux-arm64-gnu'].executables['arc-sandbox'] = null;
+    records['linux-x64-gnu'].executables['arc-sandbox'].file = 7;
+  });
+  rejected(root, mismatch('darwin-arm64/executables', 'darwin-x64/executables', 'linux-arm64-gnu/arc-sandbox', 'linux-x64-gnu/arc-sandbox'));
+});
+
+test('a file that is not a plain name is not read', t => {
+  for (const file of ['../win32-x64/arc-launcher.exe', '..\\win32-x64\\arc-launcher.exe', '..', '.', '']) {
+    const root = fixture(t);
+    editIndex(root, records => {
+      const {sha256} = records['win32-x64'].executables['arc-launcher'];
+      records['darwin-arm64'].executables = {helper: {file, sha256}};
+    });
+    rejected(root, mismatch('darwin-arm64/helper'));
+  }
+});
+
+test('hashes of an extra record are compared too', t => {
+  const root = fixture(t);
+  editIndex(root, records => { records['freebsd-x64'] = {...records['darwin-x64']}; });
+  rejected(root, mismatch('freebsd-x64/arc_safe_fs.node'));
+});
+
+test('stale, missing and mismatched prebuilds are all reported', t => {
+  const root = fixture(t);
+  editIndex(root, records => { delete records['linux-x64-gnu']; records['win32-x64'].nativeInputDigest = 'stale'; });
+  fs.appendFileSync(binaryFile(root, 'darwin-x64/arc_safe_fs.node'), 'changed');
+  rejected(root, 'Stale prebuilds: win32-x64\n', 'Missing prebuild records: linux-x64-gnu\n', mismatch('darwin-x64/arc_safe_fs.node'));
 });
 
 test('unreadable inputs name the file and the cause', t => {
