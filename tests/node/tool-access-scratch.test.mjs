@@ -1,13 +1,16 @@
+import {openSync, fstatSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import {realpathSync} from 'node:fs';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
+import {mkdirPrivate} from '../../lib/runtime/host-native.mjs';
 import {execFileSync} from 'node:child_process';
 import * as toolAccess from '../../lib/runtime/tool-access.mjs';
-
-const uid = process.getuid();
+import {removeTree} from './fixtures/remove-tree.mjs';
+const uid = process.getuid?.();
 const mode = async filename => (await fs.lstat(filename)).mode & 0o777;
 const api = name => {
   assert.equal(typeof toolAccess[name], 'function', `${name} implements the scratch contract`);
@@ -15,8 +18,12 @@ const api = name => {
 };
 
 async function fixture(t) {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'arc-tool-access-')));
-  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  // win32: owner-checked cleanup needs a root owned by the current user, so create it privately.
+  const base = path.join(os.tmpdir(), 'arc-tool-access-');
+  let made = base + randomUUID().slice(0, 8);
+  if (process.platform === 'win32') await mkdirPrivate(made); else made = await fs.mkdtemp(base);
+  const root = await fs.realpath(made);
+  t.after(() => removeTree(root));
   return {root, scratch: path.join(root, 'scratch'), parent: null, uid};
 }
 
@@ -25,12 +32,12 @@ test('createScratch makes 0700 root and four 0700 subdirectories', async t => {
   const input = await fixture(t);
   const previous = process.umask(0o777);
   try { await createScratch(input); } finally { process.umask(previous); }
-  assert.equal(await mode(input.scratch), 0o700);
+  if (process.platform !== 'win32') assert.equal(await mode(input.scratch), 0o700);
   assert.deepEqual((await fs.readdir(input.scratch)).sort(), ['cache', 'evidence', 'sock', 'tmp']);
   for (const name of ['cache', 'evidence', 'sock', 'tmp']) {
     const stat = await fs.lstat(path.join(input.scratch, name));
     assert.ok(stat.isDirectory(), name);
-    assert.equal(stat.mode & 0o777, 0o700, name);
+    if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, 0o700, name);
   }
 });
 
@@ -49,7 +56,7 @@ test('createScratch refuses pre-existing path of any type', async t => {
   assert.equal(await fs.readlink(link), directory);
 });
 
-test('Claude scratch parent must be an owned real directory', async t => {
+test('Claude scratch parent must be an owned real directory', {skip: process.platform === 'win32' && 'POSIX uid: the test creates a foreign owner with uid + 1'}, async t => {
   const createScratch = api('createScratch');
   const {root} = await fixture(t);
   const target = path.join(root, 'target'), parent = path.join(root, 'claude');
@@ -61,8 +68,8 @@ test('Claude scratch parent must be an owned real directory', async t => {
   assert.deepEqual(await fs.readdir(target), []);
   await fs.unlink(parent);
   await createScratch({scratch, parent, uid});
-  assert.equal(await mode(parent), 0o700);
-  assert.equal(await mode(scratch), 0o700);
+  if (process.platform !== 'win32') assert.equal(await mode(parent), 0o700);
+  if (process.platform !== 'win32') assert.equal(await mode(scratch), 0o700);
 });
 
 test('collectEvidence copies only regular entries within limits', async t => {
@@ -76,7 +83,7 @@ test('collectEvidence copies only regular entries within limits', async t => {
     return {root, scratch, evidence, artifactDir, output: path.join(artifactDir, 'evidence')};
   }
 
-  await t.test('skips special entries and stops at the per-file byte limit', async t => {
+  await t.test('skips special entries and stops at the per-file byte limit', {skip: process.platform === 'win32' && 'POSIX FIFO (mkfifo)'}, async t => {
     const {root, scratch, evidence, artifactDir, output} = await prepare(t);
     const secret = path.join(root, 'secret');
     await fs.writeFile(secret, 'secret');
@@ -92,7 +99,7 @@ test('collectEvidence copies only regular entries within limits', async t => {
     assert.ok(result.skipped.includes('c-fifo'));
     assert.deepEqual(await fs.readdir(output), ['a.txt']);
     assert.equal(await fs.readFile(path.join(output, 'a.txt'), 'utf8'), 'keep');
-    assert.equal(await mode(path.join(output, 'a.txt')), 0o600);
+    if (process.platform !== 'win32') assert.equal(await mode(path.join(output, 'a.txt')), 0o600);
     assert.equal(await fs.readFile(secret, 'utf8'), 'secret');
   });
 
@@ -150,12 +157,13 @@ test('removeScratch removes the tree without following symlinks and reports fals
   await fs.symlink(outside, scratch);
   assert.equal(await removeScratch(scratch), false);
   await fs.unlink(scratch);
-  await fs.mkdir(scratch);
+  if (process.platform === 'win32') await mkdirPrivate(scratch); else await fs.mkdir(scratch);
   await fs.symlink(outside, path.join(scratch, 'link'));
   assert.equal(await removeScratch(scratch), true);
   await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
   assert.equal(await fs.readFile(path.join(outside, 'keep'), 'utf8'), 'preserve');
-  if (uid !== 0) {
+  // A read-only parent directory (mode 0o500) is POSIX-only and root ignores it.
+  if (process.platform !== 'win32' && uid !== 0) {
     const parent = path.join(root, 'locked'), locked = path.join(parent, 'scratch');
     await fs.mkdir(locked, {recursive: true});
     await fs.chmod(parent, 0o500);
@@ -189,17 +197,23 @@ test('buildToolContext is deterministic for the same inputs and null for read ro
   };
   const context = buildToolContext(input);
   assert.deepEqual(context, buildToolContext({...input}));
-  assert.equal(context.scratch, '/private/tmp/arc-bridge-aabbccdd');
+  // On win32 the scratch lives under the user's private Temp, not under /private/tmp.
+  // linux uses the verified os.tmpdir() as well (spec 9.7).
+  const posixRoot = process.platform === 'linux' ? realpathSync.native(os.tmpdir()) : '/private/tmp';
+  assert.equal(context.scratch, process.platform === 'win32' ? path.join(realpathSync.native(os.tmpdir()), 'arc-bridge-aabbccdd') : `${posixRoot}/arc-bridge-aabbccdd`);
   assert.equal(context.parent, null);
   assert.equal(context.hostDir, null);
   assert.deepEqual(context.secretEnvNames, []);
-  const claude = buildToolContext({...input, platform: 'claude', toolAccess: {
-    network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: ['ci'],
-  }});
-  assert.equal(claude.parent, `/private/tmp/claude-${uid}`);
-  assert.equal(claude.scratch, `/private/tmp/claude-${uid}/arc-bridge-aabbccdd`);
-  assert.deepEqual(claude.secretEnvNames, ['AWS_REGION', 'Z_TOKEN']);
-  assert.equal(Object.fromEntries(claude.env).CI, '1');
+  // The Claude scratch parent <root>/claude-<uid> is a POSIX location; no Windows parent is defined, so only POSIX asserts it.
+  if (process.platform !== 'win32') {
+    const claude = buildToolContext({...input, platform: 'claude', toolAccess: {
+      network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: ['ci'],
+    }});
+    assert.equal(claude.parent, `${posixRoot}/claude-${uid}`);
+    assert.equal(claude.scratch, `${posixRoot}/claude-${uid}/arc-bridge-aabbccdd`);
+    assert.deepEqual(claude.secretEnvNames, ['AWS_REGION', 'Z_TOKEN']);
+    assert.equal(Object.fromEntries(claude.env).CI, '1');
+  }
   assert.equal(buildToolContext({...input, role: 'arc_scouter'}), null);
   for (const platform of ['grok', 'gemini']) assert.equal(buildToolContext({...input, platform}), null);
 });
@@ -209,7 +223,11 @@ async function shimFixture(t) {
   const {root, scratch} = input;
   const hostPaths = Object.fromEntries(['gradle', 'm2', 'cargo', 'corepack', 'poetry-venvs', 'deno'].map(id => [id, path.join(root, id)]));
   await toolAccess.createScratch(input);
-  const prepare = (envPresets, io) => api('prepareToolchainScratch')({scratch, grants: {envPresets}, hostPaths, io});
+  // `created` is internal bookkeeping built with path.join; compare it in the POSIX form on win32.
+  const prepare = async (envPresets, io) => {
+    const result = await api('prepareToolchainScratch')({scratch, grants: {envPresets}, hostPaths, io});
+    return process.platform === 'win32' ? {...result, created: result.created.map(item => item.replaceAll('\\', '/')).sort()} : result;
+  };
   return {root, scratch, hostPaths, prepare};
 }
 
@@ -237,12 +255,12 @@ test('gradle shim mirrors valid wrapper dists only', async t => {
   assert.deepEqual(await prepare(['gradle']), {created: [folder + '/' + dist]});
   const dir = path.join(scratch, folder);
   assert.ok((await fs.lstat(dir)).isDirectory());
-  assert.equal(await mode(dir), 0o700);
+  if (process.platform !== 'win32') assert.equal(await mode(dir), 0o700);
   assert.equal(await fs.readlink(path.join(dir, dist)), valid);
   const marker = await fs.lstat(path.join(dir, name + '.zip.ok'));
   assert.ok(marker.isFile());
   assert.equal(marker.size, 0);
-  assert.equal(marker.mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(marker.mode & 0o777, 0o600);
   assert.deepEqual(await fs.readdir(path.dirname(dir)), ['abc123']);
 });
 
@@ -251,7 +269,7 @@ test('gradle shim writes exact gradle.properties', async t => {
   await prepare(['gradle']);
   const filename = path.join(scratch, 'cache/gradle/gradle.properties');
   assert.equal(await fs.readFile(filename, 'utf8'), 'org.gradle.vfs.watch=false\nkotlin.compiler.execution.strategy=in-process\n');
-  assert.equal(await mode(filename), 0o600);
+  if (process.platform !== 'win32') assert.equal(await mode(filename), 0o600);
 });
 
 test('gradle shim caps entries at 64', async t => {
@@ -283,9 +301,9 @@ test('maven bin shim links the exact regular zip without changing the host tree'
   const zip = path.join(path.dirname(extracted), name + '.zip');
   await fs.writeFile(zip, 'zip fixture');
   const before = await hostDigest(m2);
-  const relative = path.join('cache/maven/wrapper/dists', name, 'valid');
+  const relative = path.posix.join('cache/maven/wrapper/dists', name, 'valid');
   assert.deepEqual(await prepare(['maven']), {
-    created: [path.join(relative, dist), path.join(relative, name + '.zip')],
+    created: [path.posix.join(relative, dist), path.posix.join(relative, name + '.zip')],
   });
   assert.equal(await fs.readlink(path.join(scratch, relative, name + '.zip')), await fs.realpath(zip));
   assert.equal(await hostDigest(m2), before);
@@ -301,7 +319,7 @@ test('maven bin shim skips a zip symlink, directory, or wrong name', async t => 
   await fs.mkdir(path.join(path.dirname(directory), name + '.zip'));
   await fs.symlink(wrongZip, path.join(path.dirname(symlink), name + '.zip'));
   assert.deepEqual(await prepare(['maven']), {
-    created: hashes.map(hash => path.join('cache/maven/wrapper/dists', name, hash, dist)),
+    created: hashes.map(hash => path.posix.join('cache/maven/wrapper/dists', name, hash, dist)),
   });
 });
 
@@ -346,7 +364,7 @@ test('maven only-script shim links hash directory', async t => {
   assert.deepEqual(await prepare(['maven']), {created: [`${name}/abc123`]});
   const directory = path.join(scratch, name);
   assert.ok((await fs.lstat(directory)).isDirectory());
-  assert.equal(await mode(directory), 0o700);
+  if (process.platform !== 'win32') assert.equal(await mode(directory), 0o700);
   const link = path.join(directory, 'abc123');
   assert.ok((await fs.lstat(link)).isSymbolicLink());
   assert.equal(await fs.readlink(link), target);
@@ -390,7 +408,7 @@ test('maven shims share cap 64', async t => {
   }
   const {created} = await prepare(['maven']);
   assert.equal(created.length, 64);
-  const zip = path.join(mavenRelative, bin, '00', bin + '.zip');
+  const zip = path.posix.join(mavenRelative, bin, '00', bin + '.zip');
   assert.ok(created.includes(zip));
   assert.ok((await fs.lstat(path.join(scratch, zip))).isSymbolicLink());
   const links = (await fs.readdir(path.join(scratch, mavenRelative), {recursive: true, withFileTypes: true}))
@@ -409,18 +427,18 @@ test('corepack shim links versions and copies lastKnownGood', async t => {
   for (const version of versions) {
     const link = path.join(cache, version);
     assert.ok((await fs.lstat(path.dirname(link))).isDirectory());
-    assert.equal(await mode(path.dirname(link)), 0o700);
+    if (process.platform !== 'win32') assert.equal(await mode(path.dirname(link)), 0o700);
     assert.equal(await fs.readlink(link), path.join(corepack, version));
   }
   const copy = path.join(cache, 'lastKnownGood.json');
   assert.ok((await fs.lstat(copy)).isFile());
-  assert.equal(await mode(copy), 0o600);
+  if (process.platform !== 'win32') assert.equal(await mode(copy), 0o600);
   assert.deepEqual(await fs.readFile(copy), bytes);
 });
 
 test('corepack shim skips invalid entries', async t => {
   for (const kind of ['oversized', 'symlink', 'grew during read']) {
-    await t.test(kind, async t => {
+    await t.test(kind, {skip: process.platform === 'win32' && kind === 'grew during read' && 'the size race is injected by mocking fs.promises.open, which win32 bypasses by opening through the native openNoFollow'}, async t => {
       const {root, hostPaths: {corepack}, prepare} = await shimFixture(t);
       for (const name of ['v1/bun/1.0', 'v1/pnpm/9 15']) await fs.mkdir(path.join(corepack, name), {recursive: true});
       await fs.symlink(path.join(corepack, 'v1/bun/1.0'), path.join(corepack, 'v1/pnpm/9.15'));
@@ -435,13 +453,20 @@ test('corepack shim skips invalid entries', async t => {
         await fs.writeFile(filename, Buffer.alloc(kind === 'oversized' ? 65537 : 65536));
       }
       let read = false;
-      const io = {...fs, async readFile(file) {
-        assert.equal(file, filename);
-        read = true;
-        return Buffer.alloc(65537);
-      }};
+      const open = fs.open;
+      t.mock.method(fs, 'open', async (file, ...args) => {
+        const handle = await open(file, ...args);
+        if (file === filename) {
+          t.mock.method(handle, 'readFile', async () => {
+            assert.equal(file, filename);
+            read = true;
+            return Buffer.alloc(65537);
+          });
+        }
+        return handle;
+      });
       const before = await hostDigest(...hostRoots);
-      const result = await prepare(['pnpm'], io);
+      const result = await prepare(['pnpm']);
       assert.equal(await hostDigest(...hostRoots), before);
       assert.deepEqual(result, {created: []});
       assert.equal(read, kind === 'grew during read');
@@ -543,4 +568,138 @@ test('host tree unchanged and survives removeScratch', async t => {
   assert.equal(await toolAccess.removeScratch(scratch), true);
   assert.ok((await fs.lstat(target)).isDirectory());
   assert.equal(await hostDigest(hostPaths.gradle), before);
+});
+
+test('win32 scratch checks the parent SID on its open fd before creating the scratch', async t => {
+  const {root} = await fixture(t);
+  const sentinel = path.join(root, 'fd');
+  await fs.writeFile(sentinel, '');
+  t.mock.method(fs, 'mkdir', async () => {});
+  t.mock.method(fs, 'chmod', async () => {});
+  t.mock.method(fs, 'lstat', fs.stat.bind(fs, root));
+  const names = [];
+  let checked;
+  const native = {
+    openRoot() { return openSync(sentinel, 'r'); },
+    mkdir(fd, name, mode) {
+      fstatSync(fd);
+      assert.equal(mode, 0o700);
+      names.push(name);
+    },
+    ownerIsCurrentUser(fd) {
+      fstatSync(fd);
+      checked = fd;
+      return false;
+    },
+  };
+  await assert.rejects(toolAccess.createScratch({scratch: 'C:/base/parent/scratch', parent: 'C:/base/parent', uid},
+    {platform: 'win32', native}), {reasonCode: 'permission_scope_unverified'});
+  assert.deepEqual(names, ['parent']);
+  assert.throws(() => fstatSync(checked), {code: 'EBADF'});
+});
+
+test('Windows scratch and recovery evidence are created with the current TokenUser',
+  {skip: process.platform !== 'win32' && 'requires Windows security descriptors'}, async t => {
+    const {closeSync} = await import('node:fs');
+    const {currentOwner, isOwnedByCurrentUser, mkdirPrivate, openDirectoryNoFollowSync, openNoFollow} =
+      await import('../../lib/runtime/host-native.mjs');
+    const {root, scratch} = await fixture(t);
+    const artifactDir = path.join(root, 'artifact');
+    await mkdirPrivate(artifactDir);
+    const identity = await toolAccess.createScratch({scratch, uid: currentOwner(), artifactDir});
+    for (const directory of [scratch, ...['tmp', 'cache', 'sock', 'evidence'].map(name => path.join(scratch, name))]) {
+      const fd = openDirectoryNoFollowSync(directory);
+      try { assert.equal(isOwnedByCurrentUser(fd), true, directory); }
+      finally { closeSync(fd); }
+    }
+    const {directoryIdentity} = await import('../../lib/runtime/host-native.mjs');
+    assert.equal(typeof identity.ino, 'bigint');
+    assert.deepEqual(identity, directoryIdentity(scratch));
+    await fs.writeFile(path.join(scratch, 'evidence', 'item.txt'), 'evidence');
+    assert.equal((await toolAccess.collectEvidence({scratch, artifactDir, identity, recovery: true})).copied, 1);
+    const copy = await openNoFollow(path.join(artifactDir, 'evidence', 'item.txt'), 0);
+    try { assert.equal(isOwnedByCurrentUser(copy.fd), true); }
+    finally { await copy.close(); }
+    assert.equal(await toolAccess.removeScratch(scratch, {identity, artifactDir}), true);
+  });
+
+// Virtual win32 directory table: lstat reports lossy Numbers, the injected native reports exact BigInt identities.
+function virtualWindows(t, dirs) {
+  const key = name => name.replaceAll('/', '\\');
+  const ids = new Map(Object.entries(dirs).map(([name, ino]) => [key(name), ino]));
+  const handles = new Map(), opened = [];
+  let counter = 0n;
+  const missing = () => Object.assign(Error('missing'), {code: 'ENOENT'});
+  t.mock.method(fs, 'lstat', async name => {
+    const ino = ids.get(key(name));
+    if (ino === undefined) throw missing();
+    return {isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false, uid: 0,
+      size: 0, mtimeMs: 0, ctimeMs: 0, dev: 1, ino: Number(ino)};
+  });
+  t.mock.method(fs, 'rename', async (from, to) => { ids.set(key(to), ids.get(key(from))); ids.delete(key(from)); });
+  t.mock.method(fs, 'rm', async name => { ids.delete(key(name)); });
+  t.mock.method(fs, 'rmdir', async name => { ids.delete(key(name)); });
+  t.mock.method(fs, 'readdir', async () => []);
+  t.mock.method(fs, 'mkdir', async () => {});
+  t.mock.method(fs, 'chmod', async () => {});
+  const native = {
+    openRoot(name) {
+      if (!ids.has(key(name))) throw missing();
+      const fd = openSync(os.devNull, 'r');
+      handles.set(fd, key(name));
+      opened.push(fd);
+      return fd;
+    },
+    fstat: fd => ({dev: 1n, ino: ids.get(handles.get(fd)), mode: 0n}),
+    ownerIsCurrentUser: () => true,
+    mkdir(fd, name) { ids.set(handles.get(fd) + '\\' + name, 2n ** 60n + 100n + ++counter); },
+  };
+  return {ids, key, native, options: {platform: 'win32', native}, opened};
+}
+
+const closedAll = opened => opened.every(fd => { try { fstatSync(fd); return false; } catch (error) { return error.code === 'EBADF'; } });
+
+test('T5c-bigint-identity: win32 scratch cleanup compares exact handle identities above 2^53', async t => {
+  const big = 2n ** 60n;
+  const w = virtualWindows(t, {'C:\\base': 5n, 'C:\\base\\scratch': big});
+  const scratch = 'C:\\base\\scratch';
+  assert.equal(Number(big), Number(big + 1n), 'lstat Numbers cannot tell these apart');
+  assert.equal(await toolAccess.removeScratch(scratch, {artifactDir: 'C:\\base', identity: {dev: 1n, ino: big + 1n}}, w.options), false);
+  assert.equal(w.ids.get(w.key(scratch)), big);
+  assert.equal(await toolAccess.removeScratch(scratch, {artifactDir: 'C:\\base', identity: {dev: 1n, ino: big}}, w.options), true);
+  assert.equal(w.ids.has(w.key(scratch)), false);
+  assert.ok(closedAll(w.opened));
+});
+
+test('T5c-bigint-identity: removeScratch without options uses the handle identity as its own source', async t => {
+  const w = virtualWindows(t, {'C:\\base': 5n, 'C:\\base\\scratch': 2n ** 60n + 1n});
+  assert.equal(await toolAccess.removeScratch('C:/base/scratch', undefined, w.options), true);
+  assert.equal(w.ids.has('C:\\base\\scratch'), false);
+  assert.ok(closedAll(w.opened));
+});
+
+test('T5c-bigint-identity: createScratch returns the BigInt handle identity', async t => {
+  const w = virtualWindows(t, {'C:\\base': 5n});
+  const identity = await toolAccess.createScratch({scratch: 'C:\\base\\scratch', parent: null, uid: 'S', artifactDir: 'C:\\base'}, w.options);
+  assert.equal(typeof identity.ino, 'bigint');
+  assert.equal(identity.ino, w.ids.get('C:\\base\\scratch'));
+  assert.equal(identity.dev, 1n);
+  assert.ok(closedAll(w.opened));
+});
+
+test('T5c-bigint-identity: collectEvidence matches the scratch by BigInt identity', async t => {
+  const big = 2n ** 60n;
+  const w = virtualWindows(t, {'C:\\base': 5n, 'C:\\base\\scratch': big, 'C:\\base\\scratch\\evidence': big + 1n});
+  const request = identity => ({scratch: 'C:\\base\\scratch', artifactDir: 'C:\\base', identity});
+  assert.equal((await toolAccess.collectEvidence(request({dev: 1n, ino: big}), w.options)).copied, 0);
+  await assert.rejects(toolAccess.collectEvidence(request({dev: 1n, ino: big + 1n}), w.options), /Scratch directory changed/);
+  assert.ok(closedAll(w.opened));
+});
+
+test('T5c-posix-unchanged: POSIX scratch identity stays a Number pair and cleanup works', {skip: process.platform === 'win32' && 'POSIX identity'}, async t => {
+  const input = await fixture(t);
+  const identity = await toolAccess.createScratch(input);
+  assert.equal(typeof identity.dev, 'number');
+  assert.equal(typeof identity.ino, 'number');
+  assert.equal(await toolAccess.removeScratch(input.scratch, {identity, artifactDir: input.root}), true);
 });

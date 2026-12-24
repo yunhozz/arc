@@ -10,19 +10,38 @@ import {prepareOperation, executeOperation} from '../../lib/management/operation
 import {runtimeCoreRoot} from '../../lib/installer/runtime-core.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {hostRuntime, loadNative} from '../../lib/safe-fs/native.mjs';
+import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const darwin = {platform: 'darwin', arch: 'arm64'};
+const windows = process.platform === 'win32';
 const native = loadNative({artifactDirectory: 'build/native'});
 const safeFs = {openRoot: directory => openRoot(directory, {native})};
 
 function temporaryRoot(t) {
  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-browser-record-')));
- t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+ t.after(() => removeTree(root));
  return root;
 }
 
+// The win32 program has to run `--version`, so the real fixture is a copy of Node; injected cases only need bytes.
+function addWindowsProgram(packageRoot, {nested = false, version = '0.45.1', runnable = windows} = {}) {
+ const wrapper = path.join(packageRoot, 'node_modules/agent-browser');
+ const modules = nested ? path.join(wrapper, 'node_modules') : path.join(packageRoot, 'node_modules');
+ const platformPackage = path.join(modules, '@agent-browser/cli-win32-x64-msvc');
+ const executable = path.join(platformPackage, 'bin', 'agent-browser.exe');
+ fs.mkdirSync(wrapper, {recursive: true});
+ fs.writeFileSync(path.join(wrapper, 'package.json'), JSON.stringify({version}));
+ fs.mkdirSync(path.dirname(executable), {recursive: true});
+ fs.writeFileSync(path.join(platformPackage, 'package.json'), '{}');
+ if (runnable) fs.copyFileSync(process.execPath, executable);
+ else fs.writeFileSync(executable, 'exit 1', {mode: 0o755});
+ return {version, executable, sha256: 'sha256:' + createHash('sha256').update(fs.readFileSync(executable)).digest('hex')};
+}
+
 function addProgram(packageRoot, {runtime = darwin, nested = false, version = '0.45.1'} = {}) {
+ if (runtime.platform === 'win32') return addWindowsProgram(packageRoot, {nested, version});
  const wrapper = path.join(packageRoot, 'node_modules/agent-browser');
  const modules = nested ? path.join(wrapper, 'node_modules') : path.join(packageRoot, 'node_modules');
  const suffix = runtime.platform === 'linux' ? '-gnu' : '';
@@ -81,6 +100,8 @@ test('unsupported, missing and non-executable programs resolve to null', t => {
  const {executable} = addProgram(packageRoot);
  assert.equal(resolveAgentBrowser({packageRoot, runtime: {...darwin, arch: 'ia32'}}), null);
  assert.equal(resolveAgentBrowser({packageRoot, runtime: {platform: 'linux', arch: 'x64'}}), null);
+ // win32 has no execute bit; its `--version` cases are below.
+ if (windows) return;
  fs.chmodSync(executable, 0o644);
  assert.equal(resolveAgentBrowser({packageRoot, runtime: darwin}), null);
 });
@@ -107,7 +128,8 @@ test('record has exact keys and mode 0600 and unchanged content keeps its timest
  assert.equal(result.status, 'written');
  assert.equal(result.path, path.join(userHome, '.arc/agent-browser.json'));
  assert.deepEqual(readRecord(result.path), {schema: 1, ...program, recordedAt: '2026-12-19T00:00:00.000Z'});
- assert.equal(fs.statSync(result.path).mode & 0o777, 0o600);
+ if (windows) assert.equal(isPrivatePath(result.path), true);
+ else assert.equal(fs.statSync(result.path).mode & 0o777, 0o600);
  assert.equal(syncAgentBrowserRecord({userHome, program, now: 0}).status, 'unchanged');
  assert.equal(readRecord(result.path).recordedAt, '2026-12-19T00:00:00.000Z');
 });
@@ -139,7 +161,8 @@ test('Configure records the program and refreshes it with an unchanged runtime c
  const {recordedAt, ...record} = readRecord(recordPath);
  assert.deepEqual(record, {schema: 1, ...program});
  assert.ok(Number.isFinite(Date.parse(recordedAt)));
- const bytes = '#!/bin/sh\n# replacement\n';
+ // Appended bytes keep the win32 copy runnable.
+ const bytes = windows ? Buffer.concat([fs.readFileSync(program.executable), Buffer.from('replacement')]) : '#!/bin/sh\n# replacement\n';
  fs.writeFileSync(program.executable, bytes);
  const next = await prepare('install', 'codex');
  assert.equal(next.plans[0].runtimeCore.unchanged, true);
@@ -180,4 +203,65 @@ test('the record stays while another ARC home remains', async t => {
 test('record paths are scoped to the supplied user home', t => {
  const userHome = temporaryRoot(t);
  assert.equal(agentBrowserRecordPath(userHome), path.join(userHome, '.arc/agent-browser.json'));
+});
+
+function isPrivatePath(target) {
+ const root = openRoot(path.dirname(target));
+ try {
+  const handle = root.openFile(path.basename(target));
+  try { return isPrivate(handle); } finally { handle.close(); }
+ } finally { root.close(); }
+}
+
+const win32 = {platform: 'win32', arch: 'x64'};
+
+test('win32 x64 resolves bin/agent-browser.exe only after --version runs', t => {
+ const packageRoot = temporaryRoot(t);
+ const expected = addWindowsProgram(packageRoot, {runnable: false});
+ const asked = [];
+ assert.deepEqual(resolveAgentBrowser({packageRoot, runtime: win32, runVersion: file => asked.push(file)}), expected);
+ assert.deepEqual(asked, [expected.executable]);
+ assert.equal(resolveAgentBrowser({packageRoot, runtime: win32, runVersion: () => { throw Error('exit 1'); }}), null);
+ // The default runner cannot start this file.
+ assert.equal(resolveAgentBrowser({packageRoot, runtime: win32}), null);
+});
+
+test('win32 arm64 has no program and POSIX never runs --version', t => {
+ const packageRoot = temporaryRoot(t);
+ addWindowsProgram(packageRoot, {runnable: false});
+ const never = () => assert.fail('--version must not run');
+ assert.equal(resolveAgentBrowser({packageRoot, runtime: {platform: 'win32', arch: 'arm64'}, runVersion: never}), null);
+ const posix = temporaryRoot(t);
+ const expected = addProgram(posix);
+ assert.deepEqual(resolveAgentBrowser({packageRoot: posix, runtime: darwin, runVersion: never}), expected);
+});
+
+test('win32 record is judged and written by privacy, not by mode bits', t => {
+ const userHome = temporaryRoot(t);
+ const program = {version: '0.45.1', executable: 'C:\\agent-browser.exe', sha256: 'sha256:00'};
+ const restricted = new Set(), calls = [];
+ const privacy = {
+  ensureDirectory: directory => { calls.push('directory'); fs.mkdirSync(directory, {recursive: true}); },
+  isPrivate: filename => restricted.has(filename),
+  write: (filename, bytes) => { calls.push('write'); fs.writeFileSync(filename, bytes); fs.chmodSync(filename, 0o666); restricted.add(filename); },
+ };
+ const sync = () => syncAgentBrowserRecord({userHome, program, now: 0, platform: 'win32', privacy});
+ const first = sync();
+ assert.equal(first.status, 'written', first.reason);
+ assert.equal(sync().status, 'unchanged');
+ restricted.clear();
+ assert.equal(sync().status, 'written');
+ assert.deepEqual(calls, ['directory', 'write', 'directory', 'directory', 'write']);
+});
+
+test('real win32 DACL: the record is private and recognized as current', {
+ skip: !windows && 'the DACL exists only on win32',
+}, t => {
+ const userHome = temporaryRoot(t);
+ const program = addWindowsProgram(userHome);
+ assert.deepEqual(resolveAgentBrowser({packageRoot: userHome, runtime: win32}), program);
+ const first = syncAgentBrowserRecord({userHome, program});
+ assert.equal(first.status, 'written', first.reason);
+ assert.equal(isPrivatePath(first.path), true);
+ assert.equal(syncAgentBrowserRecord({userHome, program}).status, 'unchanged');
 });

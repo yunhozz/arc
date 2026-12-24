@@ -1,3 +1,4 @@
+import {directoryIdentity, mkdirPrivate, openNoFollow} from './host-native.mjs';
 import {createHash} from 'node:crypto';
 import {constants} from 'node:fs';
 import fs from 'node:fs/promises';
@@ -66,10 +67,10 @@ export function uiDocuments(role: UiRole, surfaces: UiSurface[]): string[] {
 async function regularBytes(directory: string, name: string): Promise<Buffer> {
   const filename = path.join(directory, name);
   if (await fs.realpath(filename) !== filename) throw unverified();
-  const handle = await fs.open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await openNoFollow(filename, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     if (!(await handle.stat()).isFile()) throw unverified();
-    return await handle.readFile();
+    return await handle.readFile() as Buffer;
   } finally {
     await handle.close();
   }
@@ -202,7 +203,9 @@ export function uiSkillsResult({loaded, role, surfaces, delivery, allowedPaths, 
   return {surfaces, delivery: delivery === 'bridge' ? 'runtime' : 'brief', materials, warnings, briefText};
 }
 
-export type UiSkillsCopy = {directory: string; identity: {dev: number; ino: number}; copied: string[]};
+export type UiSkillsCopy = {directory: string; identity: {dev: number | bigint; ino: number | bigint}; copied: string[]};
+type UiHostOptions = NonNullable<Parameters<typeof removeScratch>[2]>;
+const isWindows = (options?: UiHostOptions) => (options?.platform ?? process.platform) === 'win32';
 
 async function verifiedMaterialBytes(loaded: LoadedUi, name: string): Promise<Buffer> {
   const separator = name.indexOf('/');
@@ -234,43 +237,66 @@ ${(await verifiedMaterialBytes(loaded, name)).toString('utf8')}`);
 }
 
 const uiIdentityFile = 'ui-skills.identity.json';
+// win32 identities are BigInt and travel as decimal strings; POSIX keeps JSON numbers.
+const identityJson = ({dev, ino}: UiSkillsCopy['identity']) =>
+  JSON.stringify(typeof dev === 'bigint' || typeof ino === 'bigint' ? {dev: String(dev), ino: String(ino)} : {dev, ino});
+function parseIdentity(value: unknown, windows: boolean): UiSkillsCopy['identity'] | null {
+  if (!object(value) || !exact(value, ['dev', 'ino'])) return null;
+  const {dev, ino} = value;
+  if (windows) {
+    return typeof dev === 'string' && /^\d+$/.test(dev) && typeof ino === 'string' && /^\d+$/.test(ino)
+      ? {dev: BigInt(dev), ino: BigInt(ino)} : null;
+  }
+  return typeof dev === 'number' && Number.isSafeInteger(dev) && typeof ino === 'number' && Number.isSafeInteger(ino)
+    ? {dev, ino} : null;
+}
+
+/** Creates a new private file; win32 uses the native creator so later owner checks see the current user. */
+async function createPrivateFile(file: string, bytes: string | Buffer, options?: UiHostOptions) {
+  if (!isWindows(options)) { await fs.writeFile(file, bytes, {mode: 0o600, flag: 'wx'}); return; }
+  const handle = await openNoFollow(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600, options as Parameters<typeof openNoFollow>[3]);
+  try { await handle.writeFile(bytes); } finally { await handle.close(); }
+}
 
 export async function copyUiSkills({loaded, segmentDirectory}: {
   loaded: LoadedUi; segmentDirectory: string;
-}): Promise<UiSkillsCopy> {
+}, options?: UiHostOptions): Promise<UiSkillsCopy> {
   if (await fs.realpath(segmentDirectory) !== segmentDirectory) throw unverified();
   const directory = path.join(segmentDirectory, 'ui-skills');
-  await fs.mkdir(directory, {mode: 0o700});
-  const {dev, ino} = await fs.lstat(directory);
+  if (isWindows(options)) await mkdirPrivate(directory, {}, options);
+  else await fs.mkdir(directory, {mode: 0o700});
+  const {dev, ino} = isWindows(options) ? directoryIdentity(directory, options) : await fs.lstat(directory);
   const copy: UiSkillsCopy = {directory, identity: {dev, ino}, copied: []};
   try {
-    await fs.writeFile(path.join(segmentDirectory, uiIdentityFile), JSON.stringify(copy.identity), {mode: 0o600, flag: 'wx'});
+    await createPrivateFile(path.join(segmentDirectory, uiIdentityFile), identityJson(copy.identity), options);
     for (const material of loaded.materials) {
       for (const entry of material.files) {
         const name = material.id + '/' + entry.path;
         const bytes = await verifiedMaterialBytes(loaded, name);
         const target = path.join(directory, name);
-        await fs.mkdir(path.dirname(target), {recursive: true, mode: 0o700});
-        await fs.writeFile(target, bytes, {mode: 0o600, flag: 'wx'});
+        if (isWindows(options)) await mkdirPrivate(path.dirname(target), {recursive: true}, options);
+        else await fs.mkdir(path.dirname(target), {recursive: true, mode: 0o700});
+        await createPrivateFile(target, bytes, options);
         copy.copied.push(name);
       }
     }
     return copy;
   } catch (error) {
-    const removed = await removeUiSkills(copy);
+    const removed = await removeUiSkills(copy, options);
     throw Object.assign(Error('Could not copy ARC UI skills.', {cause: error}), {uiCopyFailure: {copied: copy.copied, removed}});
   }
 }
 
-export async function removeUiSkills(copy: UiSkillsCopy): Promise<boolean> {
+export async function removeUiSkills(copy: UiSkillsCopy, options?: UiHostOptions): Promise<boolean> {
   try {
     const segmentDirectory = path.dirname(copy.directory);
     if (await fs.realpath(segmentDirectory) !== segmentDirectory) return false;
-    const removed = await removeScratch(copy.directory, {artifactDir: segmentDirectory, identity: copy.identity});
+    const removed = await removeScratch(copy.directory, {artifactDir: segmentDirectory, identity: copy.identity}, options);
     if (removed) {
       try {
-        const identity = JSON.parse((await regularBytes(segmentDirectory, uiIdentityFile)).toString('utf8'));
-        if (identity.dev === copy.identity.dev && identity.ino === copy.identity.ino) {
+        const raw = JSON.parse((await regularBytes(segmentDirectory, uiIdentityFile)).toString('utf8'));
+        const identity = isWindows(options) ? parseIdentity(raw, true) : raw;
+        if (identity && identity.dev === copy.identity.dev && identity.ino === copy.identity.ino) {
           await fs.unlink(path.join(segmentDirectory, uiIdentityFile));
         }
       } catch { /* identity file cleanup cannot change the outcome */ }
@@ -281,16 +307,14 @@ export async function removeUiSkills(copy: UiSkillsCopy): Promise<boolean> {
   }
 }
 
-export async function removeLeftoverUiSkills(segmentDirectory: string): Promise<boolean> {
+export async function removeLeftoverUiSkills(segmentDirectory: string, options?: UiHostOptions): Promise<boolean> {
   try {
     const directory = path.join(segmentDirectory, 'ui-skills');
     try { await fs.lstat(directory); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true; throw error; }
-    const identity: unknown = JSON.parse((await regularBytes(segmentDirectory, uiIdentityFile)).toString('utf8'));
-    if (!object(identity) || !exact(identity, ['dev', 'ino']) ||
-        typeof identity.dev !== 'number' || !Number.isSafeInteger(identity.dev) ||
-        typeof identity.ino !== 'number' || !Number.isSafeInteger(identity.ino)) return false;
-    return await removeUiSkills({directory, identity: {dev: identity.dev, ino: identity.ino}, copied: []});
+    const identity = parseIdentity(JSON.parse((await regularBytes(segmentDirectory, uiIdentityFile)).toString('utf8')), isWindows(options));
+    if (!identity) return false;
+    return await removeUiSkills({directory, identity, copied: []}, options);
   } catch {
     return false;
   }

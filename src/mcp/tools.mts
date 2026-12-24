@@ -257,7 +257,8 @@ export const RUNTIME_CORE_MODULES: readonly string[] = Object.freeze([
   'local-cli.mjs', 'role-routing-config.mjs', 'role-routing.mjs', 'role-bridge.mjs',
   'role-dispatch-policy.mjs', 'role-dispatch-store.mjs', 'role-bridge-args.mjs', 'role-observe.mjs',
   'role-supervisor.mjs', 'platform-registry.mjs', 'gemini-stream.mjs', 'grok-stream.mjs', 'grok-sandbox.mjs',
-  'tool-access.mjs', 'host-service.mjs', 'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs',
+  'tool-access.mjs', 'host-native.mjs', 'host-path.mjs', 'host-service.mjs',
+  'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs',
 ]);
 
 const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -310,7 +311,9 @@ export function readRuntimeCoreState(userHome: string): RuntimeCoreState {
     const manifest: unknown = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
     if (!validManifest(manifest)) return invalid;
     const present = walk(root).filter(rel => rel !== 'core.json');
-    if (present.some(rel => rel.endsWith('.mjs') && !Object.hasOwn(manifest.files, rel))) return invalid;
+    if (present.some(rel => (rel.endsWith('.mjs') || rel.startsWith('native/')) && !Object.hasOwn(manifest.files, rel))) {
+      return invalid;
+    }
     const contents = new Map<string, Buffer>();
     for (const [rel, hash] of Object.entries(manifest.files)) {
       const file = path.join(root, rel);

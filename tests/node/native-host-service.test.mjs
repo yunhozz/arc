@@ -1,3 +1,4 @@
+import fsSync, {openSync, fstatSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -13,7 +14,8 @@ import {prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
 import {processStartTime} from '../../lib/runtime/role-supervisor.mjs';
 import {NATIVE_CLIENT_CONDITION, NATIVE_HOST_SERVICE_ACCESS, nativeScratchFor} from '../../lib/runtime/tool-access.mjs';
 import {ORIGINAL_PATH, psAvailable, withPath} from './fixtures/ps-stub.mjs';
-import {createRoutingFixture} from './role-fixtures.mjs';
+import {createRoutingFixture, mkdirOwned, writeOwned} from './role-fixtures.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const service = 'browser-playwright-chromium';
 const endpoint = {wsEndpoint: 'ws://127.0.0.1:1234/test', version: '159.0.8154.6'};
@@ -24,6 +26,9 @@ const evidence = {copied: 1, skipped: [], truncated: false};
 const keys = ['workflowId', 'decision', 'hostPlatform', 'executionEnvironment', 'dispatchId',
   'hostServices', 'servicesFile', 'scratch', 'evidenceDir', 'artifactDir', 'maxLifetimeMs', 'toolAccess', 'reasons'];
 const REAL_PS_SKIP = 'real ps unavailable (sandbox/PATH)';
+const REAL_GROUP_SKIP = process.platform === 'win32'
+  ? 'POSIX-only: a detached process group and kill(-pid); win32 never starts host services (D13, J47)'
+  : psAvailable() ? false : REAL_PS_SKIP;
 
 async function nativeExport(name) {
   const api = await import('../../lib/runtime/native-host-service.mjs').catch(error => {
@@ -51,8 +56,8 @@ async function seed(t, f, overrides = {}) {
   const dispatchId = randomUUID();
   const {scratch, hostDir} = paths(f.anchorHome, dispatchId);
   t.after(async () => {
-    await fs.rm(scratch, {recursive: true, force: true});
-    await fs.rm(hostDir, {recursive: true, force: true});
+    await removeTree(scratch);
+    await removeTree(hostDir);
   });
   return createLease(f.anchorHome, {
     version: 4, dispatchId, workflowId: 'wf-1', taskId: 'test', requestId: 'test',
@@ -109,9 +114,9 @@ test('stop runs reap, collect, remove, record.json in order', async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
   const {artifactDir, record, scratch, servicesFile} = paths(f.anchorHome, lease.dispatchId);
-  await fs.mkdir(artifactDir, {recursive: true, mode: 0o700});
-  await fs.mkdir(scratch, {mode: 0o700});
-  await fs.writeFile(servicesFile, JSON.stringify({[service]: {...endpoint, client}}), {mode: 0o600});
+  await mkdirOwned(artifactDir, {recursive: true, mode: 0o700});
+  await mkdirOwned(scratch, {mode: 0o700});
+  await writeOwned(servicesFile, JSON.stringify({[service]: {...endpoint, client}}), 0o600);
   const order = [];
   const writeFile = fs.writeFile;
   t.mock.method(fs, 'writeFile', async (file, bytes, options) => {
@@ -136,7 +141,7 @@ test('stop runs reap, collect, remove, record.json in order', async t => {
   assert.deepEqual(order, ['reap', 'collect', 'remove', 'record.json']);
   assert.deepEqual(result, {hostServices: [{id: service, started: true, cleanup: 'ok'}], evidence, artifactDir});
   assert.deepEqual(await readJson(record), {...result, hostServices: [{...result.hostServices[0], endpoint}]});
-  assert.equal(await mode(record), 0o600);
+  if (process.platform !== 'win32') assert.equal(await mode(record), 0o600);
 });
 
 test('stop returns null without a record directory or with record.json', async t => {
@@ -146,8 +151,8 @@ test('stop returns null without a record directory or with record.json', async t
   const {artifactDir, record} = paths(f.anchorHome, lease.dispatchId);
   const options = {io: {reap: () => assert.fail('unexpected recovery')}};
   assert.equal(await stop(f.anchorHome, lease, options), null);
-  await fs.mkdir(artifactDir, {recursive: true, mode: 0o700});
-  await fs.writeFile(record, '{}', {mode: 0o600});
+  await mkdirOwned(artifactDir, {recursive: true, mode: 0o700});
+  await writeOwned(record, '{}', 0o600);
   assert.equal(await stop(f.anchorHome, lease, options), null);
   assert.deepEqual(await readJson(record), {});
 });
@@ -157,7 +162,7 @@ test('stop warning still writes record.json with hostServiceRecovery', async t =
   const f = await setup(t);
   const lease = await seed(t, f);
   const {artifactDir, record} = paths(f.anchorHome, lease.dispatchId);
-  await fs.mkdir(artifactDir, {recursive: true, mode: 0o700});
+  await mkdirOwned(artifactDir, {recursive: true, mode: 0o700});
   const result = await stop(f.anchorHome, lease, {io: {reap: async () => ({cleanup: 'warning', evidence: null})}});
   assert.equal(result.hostServiceRecovery, 'warning');
   assert.equal(result.hostServices[0].cleanup, 'warning');
@@ -177,11 +182,11 @@ async function registerBrowserProcess(t, f, lease) {
     if (error.code === 'EPERM') return null;
     throw error;
   }
-  await fs.mkdir(artifactDir, {recursive: true, mode: 0o700});
-  await fs.mkdir(scratch, {mode: 0o700});
-  await fs.mkdir(hostDir, {mode: 0o700});
-  await fs.mkdir(evidenceDir, {mode: 0o700});
-  await fs.writeFile(path.join(evidenceDir, 'test.txt'), 'evidence');
+  await mkdirOwned(artifactDir, {recursive: true, mode: 0o700});
+  await mkdirOwned(scratch, {mode: 0o700});
+  await mkdirOwned(hostDir, {mode: 0o700});
+  await mkdirOwned(evidenceDir, {mode: 0o700});
+  await writeOwned(path.join(evidenceDir, 'test.txt'), 'evidence');
   const identity = async dir => {
     const {dev, ino} = await fs.stat(dir);
     return {dev, ino};
@@ -189,16 +194,16 @@ async function registerBrowserProcess(t, f, lease) {
   await withPath(ORIGINAL_PATH, async () => {
     const time = processStartTime(child.pid);
     assert.ok(time);
-    await fs.writeFile(path.join(artifactDir, 'host-services.json'), JSON.stringify({
+    await writeOwned(path.join(artifactDir, 'host-services.json'), JSON.stringify({
       version: 1, dispatchId: lease.dispatchId, segment: 0, hostDir: await identity(hostDir),
       scratch: await identity(scratch), services: [{id: service, pid: child.pid, pgid: child.pid, startTime: time}],
       pending: null,
-    }), {mode: 0o600});
+    }), 0o600);
   });
   return {pid: child.pid, exited};
 }
 
-test('stop reaps a real detached group', {skip: psAvailable() ? false : REAL_PS_SKIP}, async t => {
+test('stop reaps a real detached group', {skip: REAL_GROUP_SKIP}, async t => {
   const stop = await nativeExport('stopNativeHostServices');
   const f = await setup(t);
   const lease = await seed(t, f);
@@ -238,7 +243,7 @@ test('start-host-service denies every precondition failure', async t => {
   const bridge = await seed(t, f, {route: 'bridge', targetPlatform: 'codex'});
   const noService = await seed(t, f, {toolAccess: null});
   const existing = await seed(t, f);
-  await fs.mkdir(paths(f.anchorHome, existing.dispatchId).artifactDir, {recursive: true, mode: 0o700});
+  await mkdirOwned(paths(f.anchorHome, existing.dispatchId).artifactDir, {recursive: true, mode: 0o700});
   const invalidState = 'native dispatch with requested host services and no started services';
   const notMatched = 'dispatch of this workflow and host';
   for (const [id, problem, expected] of [
@@ -254,7 +259,7 @@ test('start-host-service denies every precondition failure', async t => {
   }
 });
 
-test('start-host-service denies a terminal or already started dispatch', async t => {
+test('start-host-service denies a terminal or already started dispatch', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; the test needs a first start to succeed"}, async t => {
   const f = await setup(t);
   const active = await seed(t, f);
   assert.equal((await start(f, active)).decision, 'allow');
@@ -266,7 +271,7 @@ test('start-host-service denies a terminal or already started dispatch', async t
   }
 });
 
-test('start-host-service allow writes the native record, scratch, evidence and services.json', async t => {
+test('start-host-service allow writes the native record, scratch, evidence and services.json', {skip: process.platform === 'win32' && 'POSIX browser start and mode bits'}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f, {state: 'running'});
   const {artifactDir, scratch, hostDir, servicesFile, evidenceDir} = paths(f.anchorHome, lease.dispatchId);
@@ -284,13 +289,13 @@ test('start-host-service allow writes the native record, scratch, evidence and s
   const snapshot = await readJson(path.join(artifactDir, 'host-services.json'));
   assert.equal(snapshot.pending, null);
   assert.deepEqual(snapshot.services, [{id: service, pid: 12345, pgid: 12345, startTime}]);
-  for (const dir of [artifactDir, scratch, hostDir, evidenceDir]) assert.equal(await mode(dir), 0o700);
-  assert.equal(await mode(servicesFile), 0o600);
+  if (process.platform !== 'win32') for (const dir of [artifactDir, scratch, hostDir, evidenceDir]) assert.equal(await mode(dir), 0o700);
+  if (process.platform !== 'win32') assert.equal(await mode(servicesFile), 0o600);
   const saved = await readLease(f.anchorHome, lease.dispatchId);
   assert.deepEqual(saved, {...lease, updatedAt: '2026-01-01T00:00:01.000Z'});
 });
 
-test('native host service receives the command environment for preflight and start', async t => {
+test('native host service receives the command environment for preflight and start', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; it asserts the env passed to a started service"}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
   const env = {...f.env, PATH: '/arc-fixture/bin'};
@@ -316,7 +321,7 @@ test('start-host-service preflight hold lists unavailable without paths', async 
   await absent(paths(f.anchorHome, lease.dispatchId).artifactDir);
 });
 
-test('hold before the record directory allows a later call', async t => {
+test('hold before the record directory allows a later call', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; the later call must start a service"}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
   assert.equal((await start(f, lease, {preflight: async () => preflightHold})).decision, 'hold');
@@ -334,7 +339,7 @@ test('start-host-service holds when scratch overlaps a protected path', async t 
   await absent(artifactDir);
 });
 
-test('start-host-service can retry a record directory creation failure', async t => {
+test('start-host-service can retry a record directory creation failure', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; the retry must start a service (and the failure is injected by mocking fs.mkdir, which win32 bypasses with mkdirPrivate)"}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
   const {artifactDir} = paths(f.anchorHome, lease.dispatchId);
@@ -352,7 +357,7 @@ test('start-host-service can retry a record directory creation failure', async t
   assert.equal((await start(f, lease)).decision, 'allow');
 });
 
-test('start-host-service reports how to close a started service after lock release fails', async t => {
+test('start-host-service reports how to close a started service after lock release fails', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; it needs a started service to report how to close"}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
   const lock = path.join(f.anchorHome, 'arc-role-platform-routing.lock');
@@ -376,11 +381,11 @@ test('start-host-service reports how to close a started service after lock relea
   assert.equal((await readJson(paths(f.anchorHome, lease.dispatchId).servicesFile))[service].wsEndpoint, endpoint.wsEndpoint);
 });
 
-test('start failure before the snapshot removes created directories', async t => {
+test('start failure before the snapshot removes created directories', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; it pre-creates the POSIX host directory"}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
   const {artifactDir, hostDir, scratch, record} = paths(f.anchorHome, lease.dispatchId);
-  await fs.mkdir(hostDir, {mode: 0o700});
+  await mkdirOwned(hostDir, {mode: 0o700});
   await fs.writeFile(path.join(hostDir, 'sentinel'), 'existing');
   const result = await start(f, lease);
   assert.equal(result.decision, 'hold');
@@ -393,7 +398,7 @@ test('start failure before the snapshot removes created directories', async t =>
   assert.equal((await command(f, request(lease.dispatchId))).code, 2);
 });
 
-test('start failure after spawn stops through stopNativeHostServices', async t => {
+test('start failure after spawn stops through stopNativeHostServices', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; it needs a spawn after the snapshot"}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
   const {artifactDir, record} = paths(f.anchorHome, lease.dispatchId);
@@ -415,7 +420,7 @@ test('start failure after spawn stops through stopNativeHostServices', async t =
   assert.equal(saved.hostServices[0].cleanup, 'ok');
 });
 
-test('start removes native pending directories only after the failed spawn group is gone', async t => {
+test('start removes native pending directories only after the failed spawn group is gone', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; it needs a spawn and a process group"}, async t => {
   for (const [status, cleanup] of [['ESRCH', 'ok'], ['EPERM', 'warning']]) {
     await t.test(status, async t => {
       const f = await setup(t);
@@ -458,7 +463,7 @@ test('start-host-service holds before spawning with an out-of-range lifetime', a
 });
 
 test('start-host-service reports host_sandbox_blocked when the anchor home is not writable',
-  {skip: process.getuid?.() === 0}, async t => {
+  {skip: process.platform === 'win32' ? 'POSIX mode bits' : process.getuid?.() === 0}, async t => {
     const f = await setup(t);
     const lease = await seed(t, f);
     await fs.chmod(f.anchorHome, 0o500);
@@ -472,7 +477,7 @@ test('start-host-service reports host_sandbox_blocked when the anchor home is no
     }
   });
 
-test('start-host-service output keys are exact for every decision', async t => {
+test('start-host-service output keys are exact for every decision', {skip: process.platform === 'win32' && "native host services cannot start on win32 (D13): hostDirFor yields a POSIX /private/tmp path and the chromium service is held, so this start path is unreachable; one of the decisions is an allowed start"}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f);
   const input = request(lease.dispatchId);
@@ -521,7 +526,7 @@ function assertObservationDenied(response, problems) {
   assert.deepEqual(response.result.invalidFields, problems);
 }
 
-test('a UI dispatch without evidence stays running and keeps its browser', {skip: psAvailable() ? false : REAL_PS_SKIP}, async t => {
+test('a UI dispatch without evidence stays running and keeps its browser', {skip: REAL_GROUP_SKIP}, async t => {
   const f = await setup(t);
   const lease = await seed(t, f, {version: 5, state: 'running', ui: webUi});
   const browser = await registerBrowserProcess(t, f, lease);
@@ -632,4 +637,144 @@ test('native completion for lease versions 1 to 4 omits ui', async t => {
     assert.equal(stored.state, 'completed');
     assert.equal(Object.hasOwn(stored, 'ui'), false);
   }
+});
+
+test('win32 native stop rejects a record directory owned by another SID', async t => {
+  const stop = await nativeExport('stopNativeHostServices');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-owner-'));
+  t.after(() => removeTree(home));
+  const sentinel = path.join(home, 'fd');
+  await fs.writeFile(sentinel, '');
+  const rootStat = await fs.stat(home);
+  t.mock.method(fs, 'lstat', async filename => {
+    if (path.basename(filename) === 'arc-role-dispatch-native') return rootStat;
+    throw Object.assign(Error('missing'), {code: 'ENOENT'});
+  });
+  let checked;
+  const native = {
+    openRoot() { return openSync(sentinel, 'r'); },
+    ownerIsCurrentUser(fd) { checked = fd; fstatSync(fd); return false; },
+  };
+  const result = await stop('C:/arc-test', {dispatchId: 'dispatch'}, {io: {platform: 'win32', native}});
+  assert.equal(result?.hostServiceRecovery, 'warning');
+  assert.throws(() => fstatSync(checked), {code: 'EBADF'});
+});
+
+test('Windows service files and recovery snapshots are created with the current TokenUser',
+  {skip: process.platform !== 'win32' && 'requires Windows security descriptors'}, async t => {
+    const {isOwnedByCurrentUser, mkdirPrivate, openNoFollow} = await import('../../lib/runtime/host-native.mjs');
+    const {writeHostServicesSnapshot, writeServicesFile} = await import('../../lib/runtime/role-supervisor.mjs');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-services-'));
+    t.after(() => removeTree(root));
+    const directory = path.join(root, 'private');
+    await mkdirPrivate(directory);
+    await writeServicesFile(directory, [{id: service, endpoint}]);
+    writeHostServicesSnapshot(directory, {version: 1});
+    for (const [name, contents] of [['services.json', {[service]: endpoint}], ['host-services.json', {version: 1}]]) {
+      const file = await openNoFollow(path.join(directory, name), 0);
+      try {
+        assert.equal(isOwnedByCurrentUser(file.fd), true, name);
+        assert.deepEqual(JSON.parse(await file.readFile('utf8')), contents);
+      } finally { await file.close(); }
+    }
+  });
+
+test('a failed snapshot replacement keeps its error when the temporary file cannot be removed', async t => {
+  const {writeHostServicesSnapshot} = await import('../../lib/runtime/role-supervisor.mjs');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-replace-'));
+  t.after(() => removeTree(root));
+  // A directory in the way makes the replacement fail.
+  await fs.mkdir(path.join(root, 'host-services.json'));
+  const unlink = t.mock.method(fsSync, 'unlinkSync', () => {
+    throw Object.assign(Error('cleanup denied'), {code: 'EACCES'});
+  });
+  // win32 replaces through the native rename, whose error carries no syscall.
+  assert.throws(() => writeHostServicesSnapshot(root, {version: 1}), error => error.message !== 'cleanup denied' &&
+    (process.platform === 'win32' ? error.message === 'Rename Windows component' : error.syscall === 'rename'));
+  assert.equal(unlink.mock.callCount(), 1);
+});
+
+test('win32 service recovery rejects a foreign owner on the open snapshot fd', async t => {
+  const {reapHostServicesAt} = await import('../../lib/runtime/role-supervisor.mjs');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-snapshot-'));
+  t.after(() => removeTree(root));
+  const file = path.join(root, 'snapshot.json');
+  await fs.writeFile(file, '{}');
+  let checked;
+  const native = {
+    openNoFollowFd(filename) {
+      assert.equal(path.basename(filename), 'host-services.json');
+      return openSync(file, 'r');
+    },
+    ownerIsCurrentUser(fd) { checked = fd; fstatSync(fd); return false; },
+  };
+  assert.deepEqual(await reapHostServicesAt({
+    artifactDir: 'C:/arc-test', lease: {dispatchId: 'dispatch', toolAccess: {services: [service]}},
+    scratch: 'C:/scratch', anchorHome: 'C:/arc-home',
+  }, {platform: 'win32', native}), {cleanup: 'warning', evidence: null});
+  assert.ok(Number.isInteger(checked), 'the open snapshot fd must be checked');
+  assert.throws(() => fstatSync(checked), {code: 'EBADF'});
+});
+
+const unverifiedTemp = {tmpdir: () => '\\\\srv\\share\\Temp', realpath: x => x, owned: () => true};
+
+async function winStopFixture(t, present) {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-native-temp-'));
+  t.after(() => removeTree(home));
+  const dirStat = await fs.stat(home);
+  const lstat = fs.lstat;
+  t.mock.method(fs, 'lstat', async filename => {
+    if (!String(filename).startsWith('C:')) return lstat(filename);
+    if (present(String(filename))) return dirStat;
+    throw Object.assign(Error('missing'), {code: 'ENOENT'});
+  });
+  const opened = [];
+  const native = {
+    openRoot() { const fd = openSync(home, 'r'); opened.push(fd); return fd; },
+    ownerIsCurrentUser: () => true,
+  };
+  return {native, opened};
+}
+
+for (const [name, present] of [['no record root', () => false], ['finished record', () => true]]) {
+  test(`T6-native-stop-without-temp: ${name} returns null even when Temp is unverified`, async t => {
+    const stop = await nativeExport('stopNativeHostServices');
+    const {native} = await winStopFixture(t, present);
+    const result = await stop('C:/arc-test', {dispatchId: 'dispatch'}, {io: {platform: 'win32', native, temp: unverifiedTemp}});
+    assert.equal(result, null);
+  });
+}
+
+test('T6-native-stop-without-temp: a pending record with unverified Temp returns the cleanup warning', async t => {
+  const stop = await nativeExport('stopNativeHostServices');
+  const {native} = await winStopFixture(t, file => !file.endsWith('record.json'));
+  const result = await stop('C:/arc-test', {dispatchId: 'dispatch'}, {io: {platform: 'win32', native, temp: unverifiedTemp}});
+  assert.equal(result?.hostServiceRecovery, 'warning');
+  assert.equal(result?.hostServices?.[0]?.cleanup, 'warning');
+});
+
+test('T6-native-stop-without-temp: real Windows native scratch is created and removed in %TEMP%',
+  {skip: process.platform !== 'win32' && 'requires a real Windows %TEMP%'}, async () => {
+    const {createScratch, removeScratch} = await import('../../lib/runtime/tool-access.mjs');
+    const scratch = nativeScratchFor(randomUUID());
+    let identity;
+    try {
+      identity = await createScratch({scratch, parent: null, uid: undefined});
+      assert.ok(identity, `createScratch returned no identity for ${scratch}`);
+    } catch (error) {
+      assert.fail(`createScratch failed for ${scratch}: reasonCode=${error.reasonCode} message=${error.message}`);
+    } finally {
+      if (identity) assert.equal(await removeScratch(scratch, {identity}), true, `removeScratch failed for ${scratch}`);
+    }
+  });
+
+test('T6-native-stop-without-temp: start holds with scratch_unverified before creating any record when Temp is unverified', async t => {
+  const f = await setup(t);
+  const lease = await seed(t, f, {state: 'running'});
+  const {artifactDir} = paths(f.anchorHome, lease.dispatchId);
+  const io = {...successfulIO(), platform: 'win32', temp: unverifiedTemp};
+  const result = await start(f, lease, io);
+  assert.equal(result.decision, 'hold');
+  assert.equal(result.reasons[0].code, 'scratch_unverified');
+  await assert.rejects(fs.lstat(artifactDir), {code: 'ENOENT'});
 });

@@ -1,3 +1,4 @@
+#ifndef _WIN32
 #define _GNU_SOURCE
 #include <node_api.h>
 #include <sys/stat.h>
@@ -104,7 +105,8 @@ static napi_value set_times(napi_env e,napi_callback_info info) {
   return number(e,0);
 }
 static napi_value symlink_at(napi_env e,napi_callback_info info) {
-  napi_value a[3]; size_t n=3; napi_get_cb_info(e,info,&n,a,NULL,NULL);
+  napi_value a[4]={0}; size_t n=4; napi_get_cb_info(e,info,&n,a,NULL,NULL);
+  if(n<3) { napi_throw_type_error(e,NULL,"Expected descriptor, name and target"); return NULL; }
   char *name=component(e,a[1]); if(!name)return NULL;
   char *target=string(e,a[2]); if(!target) { free(name); return NULL; }
   int rc=symlinkat(target,integer(e,a[0]),name); int saved=errno; free(name); free(target);
@@ -129,29 +131,70 @@ static napi_value list(napi_env e,napi_callback_info info) {
   }
   closedir(d); if(saved) { errno=saved; return fail(e,"read directory"); } return result;
 }
-static napi_value stat_at(napi_env e,napi_callback_info info) {
-  napi_value a[2],o; size_t n=2; napi_get_cb_info(e,info,&n,a,NULL,NULL); char *s=component(e,a[1]); if(!s)return NULL;
-  struct stat st; int rc=fstatat(integer(e,a[0]),s,&st,AT_SYMLINK_NOFOLLOW); int saved=errno; free(s); if(rc<0) { errno=saved; return fail(e,"lstat"); }
+static napi_value stat_object(napi_env e,const struct stat *st) {
+  napi_value o;
   napi_create_object(e,&o);
 #define FIELD(k,value) { napi_value v; napi_create_bigint_int64(e,(int64_t)(value),&v); napi_set_named_property(e,o,k,v); }
-  FIELD("dev",st.st_dev); FIELD("ino",st.st_ino); FIELD("mode",st.st_mode); FIELD("size",st.st_size);
-  FIELD("nlink",st.st_nlink); FIELD("uid",st.st_uid); FIELD("gid",st.st_gid);
+  FIELD("dev",st->st_dev); FIELD("ino",st->st_ino); FIELD("mode",st->st_mode); FIELD("size",st->st_size);
+  FIELD("nlink",st->st_nlink); FIELD("uid",st->st_uid); FIELD("gid",st->st_gid);
 #ifdef __APPLE__
-  int64_t atime=(int64_t)st.st_atimespec.tv_sec*1000000000+st.st_atimespec.tv_nsec;
-  int64_t mtime=(int64_t)st.st_mtimespec.tv_sec*1000000000+st.st_mtimespec.tv_nsec;
-  int64_t ctime=(int64_t)st.st_ctimespec.tv_sec*1000000000+st.st_ctimespec.tv_nsec;
-  FIELD("birthtimeNs",(int64_t)st.st_birthtimespec.tv_sec*1000000000+st.st_birthtimespec.tv_nsec);
+  int64_t atime=(int64_t)st->st_atimespec.tv_sec*1000000000+st->st_atimespec.tv_nsec;
+  int64_t mtime=(int64_t)st->st_mtimespec.tv_sec*1000000000+st->st_mtimespec.tv_nsec;
+  int64_t ctime=(int64_t)st->st_ctimespec.tv_sec*1000000000+st->st_ctimespec.tv_nsec;
+  FIELD("birthtimeNs",(int64_t)st->st_birthtimespec.tv_sec*1000000000+st->st_birthtimespec.tv_nsec);
 #else
-  int64_t atime=(int64_t)st.st_atim.tv_sec*1000000000+st.st_atim.tv_nsec;
-  int64_t mtime=(int64_t)st.st_mtim.tv_sec*1000000000+st.st_mtim.tv_nsec;
-  int64_t ctime=(int64_t)st.st_ctim.tv_sec*1000000000+st.st_ctim.tv_nsec;
+  int64_t atime=(int64_t)st->st_atim.tv_sec*1000000000+st->st_atim.tv_nsec;
+  int64_t mtime=(int64_t)st->st_mtim.tv_sec*1000000000+st->st_mtim.tv_nsec;
+  int64_t ctime=(int64_t)st->st_ctim.tv_sec*1000000000+st->st_ctim.tv_nsec;
 #endif
   FIELD("atimeNs",atime); FIELD("mtimeNs",mtime); FIELD("ctimeNs",ctime);
   FIELD("atimeMs",atime/1000000); FIELD("mtimeMs",mtime/1000000); FIELD("ctimeMs",ctime/1000000);
   return o;
 }
+#undef FIELD
+static napi_value stat_at(napi_env e,napi_callback_info info) {
+  napi_value a[2]; size_t n=2; napi_get_cb_info(e,info,&n,a,NULL,NULL); char *s=component(e,a[1]); if(!s)return NULL;
+  struct stat st; int rc=fstatat(integer(e,a[0]),s,&st,AT_SYMLINK_NOFOLLOW); int saved=errno; free(s); if(rc<0) { errno=saved; return fail(e,"lstat"); }
+  return stat_object(e,&st);
+}
+static napi_value stat_fd(napi_env e,napi_callback_info info) {
+  napi_value a[1]={0}; size_t n=1; napi_get_cb_info(e,info,&n,a,NULL,NULL);
+  struct stat st; if(fstat(integer(e,a[0]),&st)<0)return fail(e,"fstat");
+  return stat_object(e,&st);
+}
+static napi_value sync_fd(napi_env e,napi_callback_info info) {
+  napi_value a[1]={0}; size_t n=1; napi_get_cb_info(e,info,&n,a,NULL,NULL);
+  if(fsync(integer(e,a[0]))<0)return fail(e,"fsync");
+  return number(e,0);
+}
+static napi_value set_private(napi_env e,napi_callback_info info) {
+  napi_value a[1]={0}; size_t n=1; napi_get_cb_info(e,info,&n,a,NULL,NULL);
+  int fd=integer(e,a[0]); struct stat st;
+  if(fstat(fd,&st)<0 || fchmod(fd,S_ISDIR(st.st_mode)?0700:0600)<0)return fail(e,"set private");
+  return number(e,0);
+}
+static napi_value acl_digest(napi_env e,napi_callback_info info) {
+  (void)info;
+  napi_value v; napi_get_null(e,&v); return v;
+}
+static napi_value owner_is_current_user(napi_env e,napi_callback_info info) {
+  napi_value a[1]={0},v; size_t n=1; napi_get_cb_info(e,info,&n,a,NULL,NULL);
+  struct stat st; if(fstat(integer(e,a[0]),&st)<0)return fail(e,"read owner");
+  napi_get_boolean(e,st.st_uid==geteuid(),&v); return v;
+}
+static napi_value open_no_follow(napi_env e,napi_callback_info info) {
+  napi_value a[3]={0}; size_t n=3; napi_get_cb_info(e,info,&n,a,NULL,NULL);
+  if(n<2) { napi_throw_type_error(e,NULL,"Expected path and flags"); return NULL; }
+  char *p=string(e,a[0]); if(!p)return NULL;
+  int fd=open(p,integer(e,a[1])|O_NOFOLLOW|O_CLOEXEC,n<3?0666:(mode_t)integer(e,a[2]));
+  int saved=errno; free(p); if(fd<0) { errno=saved; return fail(e,"open without following links"); }
+  return number(e,fd);
+}
 static napi_value init(napi_env e,napi_value exports) {
-  struct { const char *name; napi_callback cb; intptr_t data; } f[]={ {"openRoot",open_root,0},{"openAt",open_at,0},{"mkdir",mutate,0},{"unlink",mutate,1},{"rmdir",mutate,2},{"rename",mutate,3},{"renameExclusive",rename_exclusive,0},{"setTimes",set_times,0},{"symlink",symlink_at,0},{"readlink",read_link,0},{"readDir",list,0},{"lstat",stat_at,0} };
+  struct { const char *name; napi_callback cb; intptr_t data; } f[]={ {"openRoot",open_root,0},{"openAt",open_at,0},{"mkdir",mutate,0},{"unlink",mutate,1},{"rmdir",mutate,2},{"rename",mutate,3},{"renameExclusive",rename_exclusive,0},{"setTimes",set_times,0},{"symlink",symlink_at,0},{"readlink",read_link,0},{"readDir",list,0},{"lstat",stat_at,0},
+    {"fstat",stat_fd,0},{"sync",sync_fd,0},{"setPrivate",set_private,0},{"aclDigest",acl_digest,0},
+    {"ownerIsCurrentUser",owner_is_current_user,0},{"openNoFollowFd",open_no_follow,0} };
   for(unsigned i=0;i<sizeof(f)/sizeof(f[0]);i++) { napi_value v; napi_create_function(e,f[i].name,NAPI_AUTO_LENGTH,f[i].cb,(void*)f[i].data,&v); napi_set_named_property(e,exports,f[i].name,v); } return exports;
 }
 NAPI_MODULE(NODE_GYP_MODULE_NAME,init)
+#endif

@@ -1,3 +1,4 @@
+import {openNoFollow, openDirectoryNoFollowSync, fstatIdentity} from './host-native.mjs';
 // Pure observation helpers: stream/transcript/rollout normalization, model, permission and failure judgement, and worktree snapshot comparison.
 // The only process started here is read-only `git` for snapshots; no CLI is ever run.
 export {normalizeGeminiStreamEvent} from './gemini-stream.mjs';
@@ -7,16 +8,14 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
-import {execFile, spawnSync} from 'node:child_process';
-import {promisify} from 'node:util';
+import {execGit, spawnGitSync} from './local-cli.mjs';
 import {DEFAULT_POLICY, CATALOG_MODEL_ALIASES} from './role-dispatch-policy.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
-import {observeCooperativeTarget} from './scope.mjs';
+import {hostPath, observeCooperativeTarget} from './scope.mjs';
 
 // Platform CLI stream events and rollout/transcript lines (Claude, Codex, Gemini JSON); fields are checked with isObject/text before use.
 type CliEvent=Record<string,any>;
 
-const execFileAsync = promisify(execFile);
 const isObject = (value:unknown):value is CliEvent => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value:unknown) => typeof value === 'string' && value !== '' ? value : undefined;
 const defined = (object:CliEvent) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
@@ -261,7 +260,7 @@ const gitEnv = () => {
   return Object.assign(env, {GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0'});
 };
 const runGit = (cwd:string, args:string[], env = gitEnv()) =>
-  execFileAsync('git', ['--no-optional-locks', '--no-pager', '-c', 'core.fsmonitor=false', ...args], {cwd, env, encoding: 'utf8', timeout: 60000, maxBuffer: 256 * 1024 * 1024});
+  execGit(['--no-optional-locks', '--no-pager', '-c', 'core.fsmonitor=false', ...args], {cwd, env, encoding: 'utf8', timeout: 60000, maxBuffer: 256 * 1024 * 1024});
 const git = async (cwd:string, args:string[], {allowFailure = false, allowUnsupportedZ = false}:{allowFailure?:boolean; allowUnsupportedZ?:boolean} = {}) => {
   const env = gitEnv();
   if (allowUnsupportedZ) env.LC_ALL = 'C';
@@ -286,9 +285,10 @@ const sha256 = (value:string | Uint8Array) => crypto.createHash('sha256').update
 
 /** Resolve the worktree root for a cwd that may be a subdirectory. */
 export async function resolveWorktree(cwd:string) {
-  const result = spawnSync('git', ['--no-pager', 'rev-parse', '--show-toplevel'], {cwd, env: gitEnv(), encoding: 'utf8', timeout: 10000});
+  const result = spawnGitSync(['--no-pager', 'rev-parse', '--show-toplevel'], {cwd, env: gitEnv(), encoding: 'utf8', timeout: 10000});
   if (result.error || result.status !== 0 || !result.stdout.endsWith('\n')) throw Error('Worktree root unavailable');
-  return observeCooperativeTarget(result.stdout.slice(0, -1));
+  // Git prints C:/dir on Windows; observeCooperativeTarget needs the native form.
+  return observeCooperativeTarget(hostPath(result.stdout.slice(0, -1)));
 }
 
 async function contentDigest(filename:string) {
@@ -304,22 +304,55 @@ async function contentDigest(filename:string) {
 
 const missingTree = (error:NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR';
 const CONTROL_TREE_LIMIT = 1000;
-const controlStat = (filename:string) => fsp.lstat(filename).catch((error:NodeJS.ErrnoException) => {
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function withFileIdentity<T extends FileIdentity>(stat:T, handle?:{fd:number}, options?:HostOptions) {
+ const {dev,ino}=(options?.platform??process.platform)==='win32'&&handle?fstatIdentity(handle.fd,options):stat;
+ return Object.assign(stat,{identity:{dev,ino}});
+}
+
+async function statNamedFile(filename:string) {
+ if(process.platform!=='win32')return withFileIdentity(await fsp.lstat(filename));
+ const handle=await openNoFollow(filename,fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+ try{return withFileIdentity(await handle.stat(),handle);}
+ finally{await handle.close();}
+}
+
+type HostOptions = NonNullable<Parameters<typeof openDirectoryNoFollowSync>[1]> & NonNullable<Parameters<typeof fstatIdentity>[1]>;
+
+// On win32 a directory's identity comes from its open handle as BigInt, never from lstat Numbers.
+function statNamedDirectory(filename:string, stat:fs.Stats, options?:HostOptions) {
+ const fd=openDirectoryNoFollowSync(filename,options);
+ try{return withFileIdentity(stat,{fd},options);}
+ finally{fs.closeSync(fd);}
+}
+
+const controlStat = (filename:string, options?:HostOptions) => fsp.lstat(filename).then(stat => {
+  const win32 = (options?.platform ?? process.platform) === 'win32';
+  if (win32 && stat.isDirectory()) return statNamedDirectory(filename, stat, options);
+  return process.platform === 'win32' && stat.isFile() ? statNamedFile(filename) : withFileIdentity(stat);
+}).catch((error:NodeJS.ErrnoException) => {
   if (missingTree(error)) return null;
   throw error;
 });
-const sameControlEntry = (stat:fs.Stats, current:fs.Stats|null|undefined) => current?.dev === stat.dev && current?.ino === stat.ino;
-const entryIntact = async (filename:string, stat:fs.Stats) => sameControlEntry(stat, await controlStat(filename));
+type ControlStat = ReturnType<typeof withFileIdentity<fs.Stats>>;
+const sameControlEntry = (stat:ControlStat, current:ControlStat|null|undefined) =>
+  current !== null && current !== undefined && sameFileIdentity(stat.identity, current.identity);
+const entryIntact = async (filename:string, stat:ControlStat, options?:HostOptions) => sameControlEntry(stat, await controlStat(filename, options));
 const rootIntact = async () => true;
 
-async function controlFileState(filename:string, {project, stat, parentIntact = rootIntact}:{project?:(bytes:Buffer)=>string|null; stat?:fs.Stats|null; parentIntact?:()=>Promise<boolean>} = {}) {
+async function controlFileState(filename:string, {project, stat, parentIntact = rootIntact, options}:{project?:(bytes:Buffer)=>string|null; stat?:ControlStat|null; parentIntact?:()=>Promise<boolean>; options?:HostOptions} = {}) {
   let handle, bytes, digest;
   let intact = parentIntact;
   try {
     if (!await parentIntact()) return 'changed';
-    stat ??= await controlStat(filename);
+    stat ??= await controlStat(filename, options);
     if (!stat) return sha256('deleted');
-    intact = async () => await parentIntact() && await entryIntact(filename, stat!);
+    intact = async () => await parentIntact() && await entryIntact(filename, stat!, options);
     if (!await intact()) return 'changed';
     if (stat.isSymbolicLink()) {
       const target = await fsp.readlink(filename);
@@ -328,11 +361,11 @@ async function controlFileState(filename:string, {project, stat, parentIntact = 
     if (!stat.isFile()) return sha256('directory');
 
     // Refuse a replacement symlink and verify the opened file before reading bytes.
-    const {O_RDONLY, O_NOFOLLOW, O_NONBLOCK} = fs.constants;
-    handle = await fsp.open(filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    if (!sameControlEntry(stat, await handle.stat()) || !await intact()) return 'changed';
+    const {O_RDONLY, O_NONBLOCK} = fs.constants;
+    handle = await openNoFollow(filename, O_RDONLY | O_NONBLOCK);
+    if (!sameControlEntry(stat, withFileIdentity(await handle.stat(), handle)) || !await intact()) return 'changed';
     if (project) {
-      bytes = await handle.readFile();
+      bytes = await handle.readFile() as Buffer;
     } else {
       const hash = crypto.createHash('sha256');
       for await (const chunk of handle.createReadStream({autoClose: false})) hash.update(chunk);
@@ -345,13 +378,13 @@ async function controlFileState(filename:string, {project, stat, parentIntact = 
     if (handle) await handle.close();
   }
   const projection = project ? project(bytes!) : null;
-  return projection === null ? `${digest ?? sha256(bytes!)}:${stat.dev}:${stat.ino}` : sha256('projection:' + projection);
+  return projection === null ? `${digest ?? sha256(bytes!)}:${stat.identity.dev}:${stat.identity.ino}` : sha256('projection:' + projection);
 }
 
-async function snapshotControlTree(root:string, label:string) {
+async function snapshotControlTree(root:string, label:string, options?:HostOptions) {
   const entries = new Map();
-  const walk = async (dir:string, prefix:string, stat:fs.Stats, parentIntact:()=>Promise<boolean>):Promise<void> => {
-    const intact = async () => await parentIntact() && await entryIntact(dir, stat);
+  const walk = async (dir:string, prefix:string, stat:ControlStat, parentIntact:()=>Promise<boolean>):Promise<void> => {
+    const intact = async () => await parentIntact() && await entryIntact(dir, stat, options);
     const markChanged = () => {
       for (const entry of entries.keys()) if (entry.startsWith(prefix + '/')) entries.delete(entry);
       entries.set(prefix, 'changed');
@@ -374,61 +407,61 @@ async function snapshotControlTree(root:string, label:string) {
       if (!await intact()) return markChanged();
       const filename = path.join(dir, name), entry = `${prefix}/${name}`;
       let state;
-      try { state = await controlStat(filename); } catch {
+      try { state = await controlStat(filename, options); } catch {
         entries.set(entry, sha256('unreadable'));
       }
       if (state?.isDirectory()) {
-        entries.set(entry + '/', `directory:${state.dev}:${state.ino}`);
+        entries.set(entry + '/', `directory:${state.identity.dev}:${state.identity.ino}`);
         if (entries.size <= CONTROL_TREE_LIMIT) await walk(filename, entry, state, intact);
       } else if (state) {
-        entries.set(entry, await controlFileState(filename, {stat: state, parentIntact: intact}));
+        entries.set(entry, await controlFileState(filename, {stat: state, parentIntact: intact, options}));
       }
       if (entries.size > CONTROL_TREE_LIMIT) break;
     }
     if (!await intact()) markChanged();
   };
 
-  const stat = await controlStat(root);
+  const stat = await controlStat(root, options);
   if (!stat) return entries;
-  if (!stat.isDirectory()) return new Map([[label, await controlFileState(root, {stat})]]);
+  if (!stat.isDirectory()) return new Map([[label, await controlFileState(root, {stat, options})]]);
   await walk(root, label, stat, rootIntact);
   return entries.size > CONTROL_TREE_LIMIT ? new Map([[label, 'overflow']]) : entries;
 }
 
-async function snapshotWorktreeControlDirectory(worktree:string, name:string, files:string[], entries:Map<string,string>) {
+async function snapshotWorktreeControlDirectory(worktree:string, name:string, files:string[], entries:Map<string,string>, options?:HostOptions) {
   const dir = path.join(worktree, name), label = `worktree:${name}/`;
   let stat;
-  try { stat = await controlStat(dir); } catch {
+  try { stat = await controlStat(dir, options); } catch {
     entries.set(label, sha256('unreadable'));
     return;
   }
   if (stat && !stat.isDirectory()) {
-    entries.set(label, await controlFileState(dir, {stat}));
+    entries.set(label, await controlFileState(dir, {stat, options}));
     return;
   }
-  const intact = async () => stat ? await entryIntact(dir, stat) : (await controlStat(dir)) === null;
+  const intact = async () => stat ? await entryIntact(dir, stat, options) : (await controlStat(dir, options)) === null;
   const states:string[] = [];
   for (const file of files) {
-    states.push(stat ? await controlFileState(path.join(dir, file), {parentIntact: intact}) : sha256('deleted'));
+    states.push(stat ? await controlFileState(path.join(dir, file), {parentIntact: intact, options}) : sha256('deleted'));
   }
   if (!await intact()) entries.set(label, 'changed');
   else files.forEach((file, i) => entries.set(label + file, states[i]));
 }
 
-async function extraControlFileState({path: filename, project}:{path:string; project?:(bytes:Buffer)=>string|null}) {
+async function extraControlFileState({path: filename, project}:{path:string; project?:(bytes:Buffer)=>string|null}, options?:HostOptions) {
   const parent = path.dirname(filename);
-  const stat = await controlStat(parent).catch(() => undefined);
+  const stat = await controlStat(parent, options).catch(() => undefined);
   if (stat === undefined) return sha256('unreadable');
   if (!stat) return sha256('deleted');
 
-  const parentIntact = () => entryIntact(parent, stat).catch(() => false);
+  const parentIntact = () => entryIntact(parent, stat, options).catch(() => false);
   if (stat.isSymbolicLink()) {
     const target = await fsp.readlink(parent).catch(() => null);
     if (!await parentIntact()) return 'parent-changed';
     return target === null ? sha256('unreadable') : `parent-symlink:${target}`;
   }
   if (!stat.isDirectory()) return 'parent-not-directory';
-  const state = await controlFileState(filename, {project, parentIntact});
+  const state = await controlFileState(filename, {project, parentIntact, options});
   return await parentIntact() ? state : 'parent-changed';
 }
 
@@ -493,7 +526,7 @@ export async function claudeUserSettingsWidenScope({userHome, claudeHome, io = f
 }
 
 /** Snapshot of selected Git, worktree and optional platform control files. */
-export async function snapshotControlFiles({gitCommonDir, gitDir, worktree, extra = []}:{gitCommonDir:string; gitDir:string; worktree:string; extra?:{label:string; path:string; project?:(bytes:Buffer)=>string|null}[]}) {
+export async function snapshotControlFiles({gitCommonDir, gitDir, worktree, extra = []}:{gitCommonDir:string; gitDir:string; worktree:string; extra?:{label:string; path:string; project?:(bytes:Buffer)=>string|null}[]}, options?:HostOptions) {
   if (![gitCommonDir, gitDir, worktree].every(dir => typeof dir === 'string' && path.isAbsolute(dir))) {
     throw Error('Control snapshot requires absolute Git and worktree paths');
   }
@@ -503,12 +536,12 @@ export async function snapshotControlFiles({gitCommonDir, gitDir, worktree, extr
     {label: 'git:config.worktree', path: path.join(gitDir, 'config.worktree')},
   ];
   const entries = new Map();
-  for (const file of files) entries.set(file.label, await controlFileState(file.path));
-  await snapshotWorktreeControlDirectory(worktree, '.claude', ['settings.json', 'settings.local.json'], entries);
-  await snapshotWorktreeControlDirectory(worktree, '.codex', ['config.toml'], entries);
-  for (const file of extra) entries.set(file.label, await extraControlFileState(file));
+  for (const file of files) entries.set(file.label, await controlFileState(file.path, {options}));
+  await snapshotWorktreeControlDirectory(worktree, '.claude', ['settings.json', 'settings.local.json'], entries, options);
+  await snapshotWorktreeControlDirectory(worktree, '.codex', ['config.toml'], entries, options);
+  for (const file of extra) entries.set(file.label, await extraControlFileState(file, options));
   for (const tree of ['hooks', 'info']) {
-    for (const [label, state] of await snapshotControlTree(path.join(gitCommonDir, tree), `git:${tree}`)) entries.set(label, state);
+    for (const [label, state] of await snapshotControlTree(path.join(gitCommonDir, tree), `git:${tree}`, options)) entries.set(label, state);
   }
   return entries;
 }
@@ -520,7 +553,7 @@ export function allowedPathsCoverControl(allowedPaths:string[]) {
   });
 }
 
-const realpathOrOriginal = (filename:string) => fsp.realpath(filename).catch(() => filename);
+const realpathOrOriginal = (filename:string) => fsp.realpath(filename).then(hostPath, () => hostPath(filename));
 
 async function snapshotWorktreeBranches(root:string) {
   const args = ['worktree', 'list', '--porcelain'];
@@ -555,7 +588,8 @@ async function snapshotWorktreeBranches(root:string) {
       const stat = resolved && await fsp.stat(resolved).catch(() => null);
       if (!(stat as fs.Stats|null)?.isDirectory()) return null;
     }
-    const worktree = resolved ?? filename;
+    // Git prints C:/dir on Windows; keep resolved and unresolved (prunable) paths in the same native form.
+    const worktree = hostPath(resolved ?? filename);
     if (branches.has(worktree)) return null;
     branches.set(worktree, branch);
   }

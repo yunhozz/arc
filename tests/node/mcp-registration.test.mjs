@@ -4,8 +4,12 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as globalConfig from '../../lib/installer/global-config.mjs';
+import {runCommand} from '../../lib/management/mcp.mjs';
 import {parseToml} from '../../lib/models/config.mjs';
 import {DEFAULT_INSTALLER_REGISTRY} from '../../lib/platforms/index.mjs';
+import {openRoot} from '../../lib/safe-fs/index.mjs';
+import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const registrationPath = '../../lib/installer/mcp-registration.mjs';
 const registration = await import(registrationPath).catch(error => {
@@ -15,6 +19,8 @@ const registration = await import(registrationPath).catch(error => {
 const url = 'http://127.0.0.1:51790/mcp';
 const token = '<t>';
 const authorization = 'Bearer <t>';
+const windows = process.platform === 'win32';
+const posixModes = {skip: windows && 'mode bits do not limit access on win32; the win32 DACL cases below cover this'};
 
 function register(input) {
   assert.equal(typeof registration.registerPlatform, 'function');
@@ -28,7 +34,7 @@ function unregister(input) {
 
 function fixture(t, platform, reply = () => ({code: 0, stdout: ''})) {
   const userHome = fs.mkdtempSync(path.join(tmpdir(), 'arc-mcp-registration-'));
-  t.after(() => fs.rmSync(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const home = path.join(userHome, 'platform');
   fs.mkdirSync(home);
   const env = {HOME: userHome, CLAUDE_CONFIG_DIR: home};
@@ -135,7 +141,7 @@ for (const [platform, source, mode, expectedMode] of [
   ['codex', 'model = "keep"\n', 0o600, 0o600],
   ['gemini', '{}\n', 0o404, 0o400],
 ]) {
-  test(`${platform} registration writes the token with mode ${expectedMode.toString(8)} from ${mode.toString(8)}`, async t => {
+  test(`${platform} registration writes the token with mode ${expectedMode.toString(8)} from ${mode.toString(8)}`, posixModes, async t => {
     const input = fixture(t, platform);
     if (platform === 'grok') {
       input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
@@ -153,7 +159,7 @@ for (const [platform, config] of [
   ['gemini', address => JSON.stringify({mcpServers: {arc: {httpUrl: address, headers: {Authorization: authorization}}}})],
   ['grok', address => `[mcp_servers.arc]\nurl = "${address}"\nheaders = { Authorization = "${authorization}" }\n`],
 ]) {
-  test(`${platform} narrows permissions without rewriting an unchanged ARC entry`, async t => {
+  test(`${platform} narrows permissions without rewriting an unchanged ARC entry`, posixModes, async t => {
     const input = fixture(t, platform);
     if (platform === 'grok') {
       input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
@@ -174,7 +180,7 @@ for (const [platform, config] of [
     assert.deepEqual(fs.readFileSync(input.file), source);
   });
 
-  test(`${platform} leaves the permissions of a user entry unchanged`, async t => {
+  test(`${platform} leaves the permissions of a user entry unchanged`, posixModes, async t => {
     const input = fixture(t, platform);
     if (platform === 'grok') {
       input.descriptor = {...input.descriptor, mcp: {...input.descriptor.mcp, supported: true}};
@@ -428,6 +434,17 @@ test('minimum version refuses old clients and allows a failed version lookup', a
   assert.deepEqual(argvs(unknown), [claudeVersion, claudeGet, claudeAdd]);
 });
 
+test('Claude registration reports client_not_found when Windows command resolution fails', async t => {
+  const input = fixture(t, 'claude');
+  input.run = (file, args, options) => runCommand(file, args, {
+    ...options, platform: 'win32',
+    exec: () => assert.fail('An unresolved command must prevent execution'),
+  });
+  const result = await register(input);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.reason, 'client_not_found');
+});
+
 test('Grok unsupported skips config path resolution, filesystem and commands', async t => {
   const input = fixture(t, 'grok');
   assert.equal(input.descriptor.mcp?.supported, false);
@@ -518,4 +535,159 @@ test('installer MCP descriptors expose frozen metadata and expected paths', t =>
     assert.deepEqual(mcp.versionCommand, [platform, '--version']);
     assert.equal(mcp.configFile(input), input.file);
   }
+});
+
+// Stands in for the win32 DACL on any host: privacy follows the file object, not its name.
+function fakePrivacy({onOpen} = {}) {
+  const restricted = new Set();
+  const identity = stat => stat.dev + ':' + stat.ino;
+  const created = [];
+  return {
+    created,
+    has: filename => restricted.has(identity(fs.statSync(filename))),
+    open(filename, {create = false} = {}) {
+      onOpen?.(filename, create);
+      const fd = fs.openSync(filename, create ? 'wx' : 'r');
+      const id = identity(fs.fstatSync(fd));
+      if (create) {
+        restricted.add(id);
+        created.push(fs.fstatSync(fd).size);
+      }
+      return {fd, isPrivate: () => restricted.has(id), restrict: () => restricted.add(id), close: () => fs.closeSync(fd)};
+    },
+  };
+}
+
+function win32Fixture(t, platform, privacy = fakePrivacy()) {
+  return {...fixture(t, platform), hostPlatform: 'win32', privacy};
+}
+
+const arcEntry = {
+  codex: `[mcp_servers.arc]\nurl = "${url}"\nhttp_headers = { Authorization = "${authorization}" }\n`,
+  gemini: JSON.stringify({mcpServers: {arc: {httpUrl: url, headers: {Authorization: authorization}}}}),
+};
+
+for (const platform of ['codex', 'gemini']) {
+  test(`win32 ${platform} narrows an exposed unchanged entry exactly once`, async t => {
+    const input = win32Fixture(t, platform);
+    fs.writeFileSync(input.file, arcEntry[platform]);
+    const before = fs.statSync(input.file);
+    const first = await register(input);
+    assert.equal(first.state, 'registered');
+    assert.equal(first.narrowedMode, 0o600);
+    assert.equal(input.privacy.has(input.file), true);
+    assert.equal(fs.statSync(input.file).ino, before.ino);
+    assert.equal(fs.readFileSync(input.file, 'utf8'), arcEntry[platform]);
+    const second = await register(input);
+    assert.equal(second.state, 'registered');
+    assert.equal(Object.hasOwn(second, 'narrowedMode'), false);
+  });
+}
+
+test('win32 rewrites an exposed file through a temporary file that is private before it has content', async t => {
+  const input = win32Fixture(t, 'codex');
+  fs.writeFileSync(input.file, 'model = "keep"\n');
+  const first = await register(input);
+  assert.equal(first.state, 'registered');
+  assert.equal(first.narrowedMode, 0o600);
+  assert.deepEqual(input.privacy.created, [0]);
+  assert.equal(input.privacy.has(input.file), true);
+  assert.ok(fs.readFileSync(input.file, 'utf8').includes(authorization));
+  assert.equal(Object.hasOwn(await register(input), 'narrowedMode'), false);
+});
+
+test('win32 new and already private files stay private without a narrowing report', async t => {
+  const input = win32Fixture(t, 'codex');
+  const added = await register(input);
+  assert.equal(added.state, 'registered');
+  assert.equal(Object.hasOwn(added, 'narrowedMode'), false);
+  assert.equal(input.privacy.has(input.file), true);
+  assert.equal((await unregister(input)).state, 'not_registered');
+  assert.equal(input.privacy.has(input.file), true);
+  assert.deepEqual(input.privacy.created, [0, 0]);
+});
+
+test('win32 leaves a user entry and a linked configuration untouched', async t => {
+  const input = win32Fixture(t, 'codex');
+  const source = '[mcp_servers.arc]\nurl = "https://example.com/mcp"\n';
+  fs.writeFileSync(input.file, source);
+  assert.equal((await register(input)).state, 'user_entry');
+  assert.equal(input.privacy.has(input.file), false);
+
+  const linked = win32Fixture(t, 'codex');
+  const target = path.join(linked.userHome, 'target.toml');
+  fs.writeFileSync(target, 'model = "keep"\n');
+  fs.symlinkSync(target, linked.file);
+  const result = await register(linked);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.reason, 'read_failed');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'model = "keep"\n');
+});
+
+test('win32 narrowing does not restrict a configuration that changed after it was read', async t => {
+  let opens = 0;
+  const privacy = fakePrivacy({onOpen: filename => {
+    if (++opens === 2) fs.writeFileSync(filename, 'model = "changed"\n' + arcEntry.codex);
+  }});
+  const input = win32Fixture(t, 'codex', privacy);
+  fs.writeFileSync(input.file, arcEntry.codex);
+  const result = await register(input);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.reason, 'config_changed');
+  assert.equal(privacy.has(input.file), false);
+});
+
+const resolutionError = reasonCode => Object.assign(new Error('claude: ' + reasonCode), {reasonCode},
+  reasonCode === 'cli_not_found' ? {code: 'ENOENT'} : {});
+const owned = {code: 0, stdout: `arc:\n  URL: ${url}\n`};
+
+for (const [reasonCode, reason] of [
+  ['cli_not_found', 'client_not_found'],
+  ['cli_unsupported_launcher', 'client_unsupported_launcher'],
+  ['command_line_too_long', 'command_line_too_long'],
+]) {
+  for (const [step, replies] of [
+    ['get', {}],
+    ['remove', {get: owned}],
+    ['add-json', {get: absentClaudeServer}],
+    ['add', {get: absentClaudeServer, 'add-json': {code: 1, stderr: 'Invalid JSON'}}],
+  ]) {
+    test(`Claude ${step} reports ${reason} when the command cannot be resolved`, async t => {
+      const input = fixture(t, 'claude', ([first, command]) => {
+        if (first === '--version') return {code: 0, stdout: '2.1.0 (Claude Code)'};
+        if (command === step) throw resolutionError(reasonCode);
+        return replies[command];
+      });
+      const result = await register({...input, previous: {state: 'registered'}});
+      assert.equal(result.state, 'failed');
+      assert.equal(result.reason, reason);
+      assert.equal(input.calls.at(-1).argv[2], step);
+      assert.ok(!JSON.stringify(result).includes(token));
+    });
+  }
+}
+
+function isPrivatePath(target) {
+  const root = openRoot(path.dirname(target));
+  try {
+    const handle = root.openFile(path.basename(target));
+    try { return isPrivate(handle); } finally { handle.close(); }
+  } finally { root.close(); }
+}
+
+test('real win32 DACL: exposed files are narrowed once and ARC writes stay private', {
+  skip: !windows && 'the DACL exists only on win32',
+}, async t => {
+  const exposed = fixture(t, 'codex');
+  fs.writeFileSync(exposed.file, arcEntry.codex);
+  assert.equal(isPrivatePath(exposed.file), false);
+  assert.equal((await register(exposed)).narrowedMode, 0o600);
+  assert.equal(isPrivatePath(exposed.file), true);
+  assert.equal(Object.hasOwn(await register(exposed), 'narrowedMode'), false);
+
+  const added = fixture(t, 'gemini');
+  assert.equal(Object.hasOwn(await register(added), 'narrowedMode'), false);
+  assert.equal(isPrivatePath(added.file), true);
+  assert.equal((await unregister(added)).state, 'not_registered');
+  assert.equal(isPrivatePath(added.file), true);
 });

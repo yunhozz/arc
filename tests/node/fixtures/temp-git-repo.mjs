@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {removeTree} from './remove-tree.mjs';
 
 export function isolatedGitEnv() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
@@ -10,7 +11,7 @@ export function isolatedGitEnv() {
 
 export async function createTempGitRepo(t, {files = {}} = {}) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-test-repo-'));
-  t.after(() => fs.rm(cwd, {recursive: true, force: true}));
+  t.after(() => removeTree(cwd));
 
   for (const [name, content] of Object.entries(files)) {
     const filename = path.join(cwd, name);

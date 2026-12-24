@@ -9,13 +9,16 @@ ARC는 Claude Code, Codex, Gemini CLI에서 전문 역할 배정, 인계, 검증
 ```sh
 npm install --global @yunhozz/arc && arc   # arc는 대화형 터미널에서 실행
 npx --yes @yunhozz/arc                     # 한 번만 쓸 때
-./install.command                          # 체크아웃에서
+./install.command                          # 체크아웃에서 (macOS, Linux)
+.\install.cmd                              # 체크아웃에서 (Windows)
 ```
+
+Windows PowerShell 5.1은 `&&`를 지원하지 않으므로 두 명령을 따로 실행하세요.
 
 | 요구 사항 | 지원 |
 |---|---|
 | 도구 | Node.js 22+, npm, Git, 네트워크 접근 |
-| 시스템 | macOS 13+ 또는 glibc 2.28+ Linux, arm64 또는 x64 |
+| 시스템 | macOS 13+ 또는 glibc 2.28+ Linux, arm64 또는 x64; Windows 10 1809+ / 11 (x64) |
 
 ARC는 로컬 MCP 서버도 설치합니다. [ARC가 설치하는 항목](docs/harness-operation-ko.md#arc가-설치하는-항목)을 참고하세요.
 
@@ -68,6 +71,8 @@ Orchestrator는 대화 모델을 사용합니다. Configure는 각 전문 역할
 | Codex | 예 | Standalone과 Mixed 호스트 | 모든 전문 역할 |
 | Gemini | 예 | Standalone, Mixed 호스트는 보류 | 읽기 역할만 |
 | Grok | 예 | 아니요 | 모든 전문 역할 |
+
+Windows에서는 일부 역할을 아직 bridge로 위임할 수 없습니다. [Bridge 계약](docs/harness-operation-ko.md#bridge-계약)을 참고하세요.
 
 Grok에는 ARC를 설치할 수 있고 Grok을 bridge 대상으로 쓸 수 있습니다. Grok 세션에서는 ARC MCP를 지원하지 않으므로 ARC 워크플로를 실행할 수 없습니다. [호스트 환경](docs/harness-operation-ko.md#호스트-환경)과 [Bridge 도구 접근](docs/harness-operation-ko.md#bridge-도구-접근)을 참고하세요.
 

@@ -7,7 +7,7 @@ import {DEFAULT_PLATFORM_REGISTRY} from '../../lib/runtime/platform-registry.mjs
 const api=await import('../../lib/installer/manifest.mjs').catch(()=>({}));
 const native=loadNative({artifactDirectory:'build/native'}); const safeFs={openRoot:p=>openRoot(p,{native})};
 const source=new URL('../../',import.meta.url).pathname;
-function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-payload-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));for(const name of ['install.command','package.json','package-lock.json','bin','lib','scripts','vendor','shared','codex','claude','gemini','grok'])fs.cpSync(path.join(source,name),path.join(root,name),{recursive:true,filter:from=>!api.SOURCE_ONLY_FILES.has(path.relative(source,from).split(path.sep).join('/'))});flattenFixtureReferences(root);fs.mkdirSync(`${root}/prebuilds`);const artifacts={};for(const tuple of ['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu']){fs.mkdirSync(`${root}/prebuilds/${tuple}`);fs.writeFileSync(`${root}/prebuilds/${tuple}/arc_safe_fs.node`,'native fixture');artifacts[tuple]={napi:8};}fs.writeFileSync(`${root}/prebuilds/index.json`,JSON.stringify({artifacts}));refresh(root);return root;}
+function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'arc-payload-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));for(const name of ['install.command','install.cmd','package.json','package-lock.json','bin','lib','scripts','vendor','shared','codex','claude','gemini','grok'])fs.cpSync(path.join(source,name),path.join(root,name),{recursive:true,filter:from=>!api.SOURCE_ONLY_FILES.has(path.relative(source,from).split(path.sep).join('/'))});flattenFixtureReferences(root);fs.mkdirSync(`${root}/prebuilds`);const artifacts={};for(const tuple of ['darwin-arm64','darwin-x64','linux-arm64-gnu','linux-x64-gnu','win32-x64']){fs.mkdirSync(`${root}/prebuilds/${tuple}`);fs.writeFileSync(`${root}/prebuilds/${tuple}/arc_safe_fs.node`,'native fixture');artifacts[tuple]={napi:8};}for(const name of ['win32-x64/arc-launcher.exe','linux-x64-gnu/arc-sandbox','linux-arm64-gnu/arc-sandbox'])fs.writeFileSync(`${root}/prebuilds/${name}`,'executable fixture');fs.writeFileSync(`${root}/prebuilds/index.json`,JSON.stringify({artifacts}));refresh(root);return root;}
 function refresh(root,...args){const r=spawnSync(process.execPath,[`${source}/scripts/update-manifest.mjs`,'--root',root,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);}
 function unbuiltFixture(t) {
  const root = fixture(t);
@@ -17,6 +17,18 @@ function unbuiltFixture(t) {
  }
  return root;
 }
+
+test('payload manifest lists install.cmd', t => {
+ const root = fixture(t);
+ fs.writeFileSync(path.join(root, 'install.cmd'), '@echo off\n');
+ refresh(root);
+ const manifest = path.join(root, 'MANIFEST.sha256');
+ const listed = fs.readFileSync(manifest, 'utf8');
+ assert.match(listed, /  install\.cmd\n/);
+ assert.ok(verify(root).files.has('install.cmd'));
+ fs.writeFileSync(manifest, listed.split('\n').filter(line => !line.endsWith('  install.cmd')).join('\n'));
+ assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION'});
+});
 
 test('update-manifest fails before build with a build hint', t => {
  const root = unbuiltFixture(t);
@@ -206,6 +218,10 @@ test('regenerating the manifest cannot hide any required canonical or installed 
  const root=fixture(t);const required=['shared/skill/runtime/role-policy.json',...requiredRuntimePaths,...requiredRuntimePaths.map(name=>'shared/skill/runtime/'+name.slice('lib/runtime/'.length)),'lib/installer/runtime-assets.mjs'];
  for(const name of required){const file=path.join(root,name);assert.ok(fs.existsSync(file),name);const bytes=fs.readFileSync(file);fs.unlinkSync(file);refresh(root,'--prune-generated');assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&error.message.includes('Required runtime asset is missing: '+name),name);fs.writeFileSync(file,bytes);}
  refresh(root);assert.ok(verify(root).files instanceof Map);
+});
+test('regenerating the manifest cannot hide a missing win32 prebuild or packaged executable',t=>{
+ const root=fixture(t);
+ for(const name of ['prebuilds/win32-x64/arc_safe_fs.node','prebuilds/win32-x64/arc-launcher.exe','prebuilds/linux-x64-gnu/arc-sandbox','prebuilds/linux-arm64-gnu/arc-sandbox']){const file=path.join(root,name),bytes=fs.readFileSync(file);fs.unlinkSync(file);refresh(root);assert.throws(()=>verify(root),error=>error.code==='ARC_PAYLOAD_VALIDATION'&&error.message.includes('Required runtime asset is missing: '+name),name);fs.writeFileSync(file,bytes);}
 });
 for(const name of ['lib/prompts/agent-fragments.json','lib/prompts/render.mjs'])test(`payload requires fragment asset after manifest regeneration: ${name}`,t=>{const root=fixture(t);fs.unlinkSync(`${root}/${name}`);refresh(root);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});});
 test('payload rejects malformed fragment mapping after manifest regeneration',t=>{const root=fixture(t),name=`${root}/lib/prompts/agent-fragments.json`,registry=JSON.parse(fs.readFileSync(name));registry.targets[0].fragments.reverse();fs.writeFileSync(name,JSON.stringify(registry));refresh(root);assert.throws(()=>verify(root),{code:'ARC_PAYLOAD_VALIDATION'});});

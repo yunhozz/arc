@@ -1,3 +1,4 @@
+import {openNoFollowSync} from './host-native.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -192,7 +193,7 @@ export function createGrokSandboxProfile({worktree, bytes}:{worktree:string;byte
     if (!parent.isDirectory()) throw Error('.grok is not a real directory');
     profile.directoryIdentity = identityOf(parent);
     // During creation, the parent .grok can become a symlink between its identity lstat and open.
-    fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o444);
+    fd = openNoFollowSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o444);
     try {
       const opened = fs.fstatSync(fd);
       if (!opened.isFile()) throw Error('Grok sandbox profile is not a regular file');
@@ -237,7 +238,7 @@ export function verifyGrokSandboxProfile(profile:GrokProfile) {
   const {path: file, sha256, fileIdentity} = profile;
   try {
     checkProfileEntries(profile);
-    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const fd = openNoFollowSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     try {
       const opened = fs.fstatSync(fd);
       if (!opened.isFile() || !sameEntry(opened, fileIdentity!) || digest(fs.readFileSync(fd)) !== sha256) return false;
@@ -331,7 +332,7 @@ export function readGrokProfileApplied({grokHome, baseline, spawnAtMs, name, wor
     const issue = eventsFileIssue(baseline, current, EVENTS_MAX_BYTES);
     if (issue) return unapplied(issue);
 
-    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const fd = openNoFollowSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     try {
       const opened = fs.fstatSync(fd);
       if (!sameEntry(opened, stat!)) return unapplied('rotated');

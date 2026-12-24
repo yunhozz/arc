@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {
   CAPABILITY_KEYS, createPlatformRegistry, DEFAULT_PLATFORM_REGISTRY, RUNTIME_PLATFORMS,
   platformIds, getPlatform, byDisplayOrder, byAnchorOrder, isPlatformId,
@@ -12,12 +13,13 @@ import {
 import {resolveConfigHome, resolveLocalCli, localCliEnvironment} from '../../lib/runtime/local-cli.mjs';
 import {resolveTarget, TargetConfigurationError} from '../../lib/installer/targets.mjs';
 import {ZETA_RUNTIME, createTestRuntimeRegistry} from './fixtures/platforms/zeta.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 function sourceFiles(relative) {
   const root = new URL('../../' + relative + '/', import.meta.url);
   return fs.readdirSync(root, {recursive: true, withFileTypes: true})
     .filter(entry => entry.isFile())
-    .map(entry => path.relative(new URL('../../', import.meta.url).pathname, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .map(entry => path.relative(fileURLToPath(new URL('../../', import.meta.url)), path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
     .sort();
 }
 
@@ -139,7 +141,7 @@ test('test registry orders zeta after claude', () => {
 });
 
 test('resolveConfigHome delegates without behavior change', () => {
-  const context = {userHome: '/users/test', cwd: '/work', env: {}};
+  const context = {userHome: '/users/test', cwd: '/work', env: {}, hostOS: 'darwin'};
   assert.equal(resolveConfigHome('codex', context), '/users/test/.codex');
   assert.equal(resolveConfigHome('claude', context), '/users/test/.claude');
   for (const [value, want] of [['relative', '/work/relative'], ['~/custom', '/users/test/custom'], ['/custom', '/custom']]) assert.equal(resolveConfigHome('codex', {...context, env: {CODEX_HOME: value}}), want);
@@ -151,7 +153,46 @@ test('resolveConfigHome delegates without behavior change', () => {
   assert.throws(() => resolveConfigHome('codex', {...context, cwd: 'relative', env: {CODEX_HOME: 'relative'}}), {message: 'cwd must be absolute for relative CODEX_HOME'});
   for (const value of ['/', '/users/test']) assert.throws(() => resolveConfigHome('codex', {...context, env: {CODEX_HOME: value}}), {message: 'Target home must not be the filesystem or user-home root'});
   assert.throws(() => resolveConfigHome('zeta', context), {name: 'Error', message: 'Unknown platform: zeta. Known platforms: claude, codex, gemini, grok'});
-  assert.equal(resolveConfigHome('zeta', {...context, runtimePlatforms: createTestRuntimeRegistry(), env: {ZETA_HOME: '/zeta'}}), '/zeta');
+  assert.equal(resolveConfigHome('zeta', {...context, runtimePlatforms: createTestRuntimeRegistry(), env: {ZETA_HOME: '/zeta'}}), path.resolve('/zeta')); // the zeta fixture resolver uses the host path module
+});
+
+test('Codex home rejects win32 drive roots', () => {
+  const {home} = getPlatform('codex');
+  for (const value of ['C:\\', 'C:/']) {
+    assert.throws(() => home.resolve({hostOS: 'win32', userHome: 'C:\\Users\\test', env: {CODEX_HOME: value}}), {
+      message: 'Target home must not be the filesystem or user-home root',
+    });
+  }
+});
+
+test('F1-R5: win32 rejects the user home itself case-insensitively; POSIX comparison stays exact', () => {
+  const {home} = getPlatform('codex');
+  for (const value of ['C:\\Users\\test', 'c:\\users\\TEST', 'C:/USERS/test']) {
+    assert.throws(() => home.resolve({hostOS: 'win32', userHome: 'C:\\Users\\test', env: {CODEX_HOME: value}}), {
+      message: 'Target home must not be the filesystem or user-home root',
+    });
+  }
+  assert.equal(home.resolve({hostOS: 'win32', userHome: 'C:\\Users\\test', env: {CODEX_HOME: 'c:\\users\\test\\.codex'}}), 'c:\\users\\test\\.codex');
+  assert.equal(home.resolve({hostOS: 'darwin', userHome: '/users/test', env: {CODEX_HOME: '/users/TEST'}}), '/users/TEST');
+});
+
+test('Codex home accepts a win32 subdirectory', () => {
+  const {home} = getPlatform('codex');
+  const context = {hostOS: 'win32', userHome: 'C:\\Users\\test', cwd: 'C:\\work'};
+  for (const [value, expected] of [
+    ['C:/config', 'C:\\config'],
+    ['~/config', 'C:\\Users\\test\\config'],
+    ['config', 'C:\\work\\config'],
+  ]) {
+    assert.equal(home.resolve({...context, env: {CODEX_HOME: value}}), expected);
+  }
+});
+
+test('Codex home rejects the darwin root with the existing message', () => {
+  const {home} = getPlatform('codex');
+  assert.throws(() => home.resolve({hostOS: 'darwin', userHome: '/users/test', env: {CODEX_HOME: '/'}}), {
+    message: 'Target home must not be the filesystem or user-home root',
+  });
 });
 
 test('resolveTarget lists the default platforms for an unknown id', () => {
@@ -163,17 +204,19 @@ test('resolveTarget lists the default platforms for an unknown id', () => {
 
 test('resolveLocalCli uses registry for ids', t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-registry-')));
-  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const runtimePlatforms = createTestRuntimeRegistry();
   const options = {cwd: root, userHome: root, env: {PATH: root}, runtimePlatforms};
   assert.equal(resolveLocalCli('zeta', options).reason, 'cli_not_found');
   assert.equal(resolveLocalCli('eta', options).reason, 'unsupported_platform');
   assert.equal(resolveLocalCli('zeta', {...options, runtimePlatforms: undefined}).reason, 'unsupported_platform');
-  fs.writeFileSync(path.join(root, 'zeta-command'), '#!/bin/sh\nexit 0\n', {mode: 0o700});
+  // win32 resolves only .exe, .com and npm .cmd shims (C5), so the fixture command is a stand-in .exe there.
+  const commandFile = path.join(root, process.platform === 'win32' ? 'zeta-command.exe' : 'zeta-command');
+  fs.writeFileSync(commandFile, '#!/bin/sh\nexit 0\n', {mode: 0o700});
   const custom = createPlatformRegistry([{...ZETA_RUNTIME, cli: {command: 'zeta-command', supportedVersions: null}}]);
   const context = resolveLocalCli('zeta', {...options, runtimePlatforms: custom, env: {PATH: root, ZETA_HOME: path.join(root, 'custom')}});
   assert.equal(context.reason, undefined);
-  assert.equal(context.executable, path.join(root, 'zeta-command'));
+  assert.equal(context.executable, commandFile);
   assert.equal(context.configHome, path.join(root, 'custom'));
   assert.deepEqual(localCliEnvironment(context), {PATH: root, ZETA_HOME: path.join(root, 'custom')});
 });
@@ -263,7 +306,7 @@ test('installer descriptors expose format and leaf-module behavior', async () =>
     assert.equal(p.runtimeConfig.readConcurrency(out.content), 3);
     assert.deepEqual(p.runtimeConfig.renderConcurrency(out.content, 3), {content: out.content, action: 'unchanged'});
     assert.equal(p.runtimeConfig.extraRender === null, id === 'claude');
-    assert.deepEqual(p.isolationEnv('/work'), id === 'codex' ? {CODEX_HOME: '/work/codex-runtime'} : {});
+    assert.deepEqual(p.isolationEnv('/work'), id === 'codex' ? {CODEX_HOME: path.join('/work', 'codex-runtime')} : {});
   }
   assert.equal(isOwnedStandaloneProfile(Buffer.from(''), 'missing', 'arc_planner'), false);
   const zeta = fixtureRegistries.createTestRegistries().platforms.getPlatform('zeta');

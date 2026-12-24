@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
+import {hostPath} from './fixtures/host-path.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const api=await import('../../lib/runtime/git-evidence.mjs').catch(()=>({}));
 const query=await import('../../lib/runtime/git-query.mjs').catch(()=>({}));
 const policy=JSON.parse(fs.readFileSync(new URL('../../lib/policy/role-policy.json',import.meta.url))).git;
@@ -12,8 +14,9 @@ const sha=c=>c.repeat(40);
 const hash=s=>'sha256:'+crypto.createHash('sha256').update(s).digest('hex');
 const treeBytes=Buffer.concat([Buffer.from('100644 plan.md\0'),Buffer.from(sha('1'),'hex'),Buffer.from('100644 spec.md\0'),Buffer.from(sha('2'),'hex')]);
 const indexTree=crypto.createHash('sha1').update(Buffer.concat([Buffer.from(`tree ${treeBytes.length}\0`),treeBytes])).digest('hex');
-const target={realpath:'/workspace',gitCommonDir:'/repo/.git',branch:'work',head:sha('a')};
-const documents=['spec','plan'].map(kind=>({kind,path:`/workspace/${kind}.md`,gitPath:`${kind}.md`,contentHash:hash(kind),commit:sha('b'),approvalRef:kind}));
+const gitForm=posix=>hostPath(posix).replaceAll('\\','/');
+const target={realpath:hostPath('/workspace'),gitCommonDir:hostPath('/repo/.git'),branch:'work',head:sha('a')};
+const documents=['spec','plan'].map(kind=>({kind,path:path.join(hostPath('/workspace'),`${kind}.md`),gitPath:`${kind}.md`,contentHash:hash(kind),commit:sha('b'),approvalRef:kind}));
 test('progress record shape accepts only ticks and added lines',()=>{
  assert.equal(typeof api.progressRecordsOnly,'function');
  const B=s=>Buffer.from(s);
@@ -61,8 +64,8 @@ function runner(overrides={}){
   calls.push({args,cwd,env});assert.equal(cwd,target.realpath);assert.ok(Array.isArray(args));
   const key=JSON.stringify(args);
   const values={
-   '["rev-parse","--show-toplevel"]':'/workspace\n',
-   '["rev-parse","--path-format=absolute","--git-common-dir"]':'/repo/.git\n',
+   '["rev-parse","--show-toplevel"]':gitForm('/workspace')+'\n',
+   '["rev-parse","--path-format=absolute","--git-common-dir"]':gitForm('/repo/.git')+'\n',
    '["rev-parse","HEAD"]':sha('a')+'\n',
    '["symbolic-ref","--quiet","--short","HEAD"]':'work\n',
    '["ls-files","--stage","-z"]':`100644 ${sha('1')} 0\tplan.md\0`+`100644 ${sha('2')} 0\tspec.md\0`,
@@ -137,7 +140,7 @@ for(const [command,allowed] of [
 // Exercise the real default child-process transport with a harmless executable
 // probe. This writes only test-owned temporary files and never invokes Git.
 test('default transport fixes GIT_NO_REPLACE_OBJECTS even after an inherited override',{skip:process.platform==='win32'},async t=>{
- const temp=fs.mkdtempSync(path.join(os.tmpdir(),'arc-git-env-'));t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'arc-git-env-'));t.after(()=>removeTree(temp));
  const root=fs.realpathSync(temp);const record=path.join(root,'environment.jsonl');
  const answers={
   '["rev-parse","--show-toplevel"]':root+'\n',
@@ -179,7 +182,7 @@ const planDocument={kind:'plan',path:'docs/plan.md',approvedSha256:hash(approved
 const realGit={skip:process.platform==='win32'};
 function planRepo(t){
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'arc-plan-evidence-'));
- t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ t.after(()=>removeTree(temp));
  const worktree=fs.realpathSync(temp);
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'});
@@ -203,9 +206,11 @@ function planRepo(t){
  return {worktree,file,git,write,commit,observe};
 }
 
+// Git prints C:/dir on Windows; the product compares the native form.
+const nativeGitPath=value=>process.platform==='win32'?path.win32.normalize(value).replace(/^[a-z]:/,drive=>drive.toUpperCase()):value;
 test('staged rename paths match the verified commit result',async t=>{
  const tempRoot=await fs.promises.mkdtemp(path.join(os.tmpdir(),'arc-git-rename-'));
- t.after(()=>fs.promises.rm(tempRoot,{recursive:true,force:true}));
+ t.after(()=>removeTree(tempRoot));
  const root=await fs.promises.realpath(tempRoot);
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')&&key!=='ARC_BRIDGE_CHILD'));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_AUTHOR_NAME:'ARC fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'ARC fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'});
@@ -222,7 +227,7 @@ test('staged rename paths match the verified commit result',async t=>{
  await fs.promises.writeFile(path.join(root,'old.mjs'),'export const value=1;\n');
  git('add','--','old.mjs');
  git('commit','-m','base');
- const target={realpath:root,gitCommonDir:git('rev-parse','--path-format=absolute','--git-common-dir'),head:git('rev-parse','HEAD'),branch:'fixture'};
+ const target={realpath:root,gitCommonDir:nativeGitPath(git('rev-parse','--path-format=absolute','--git-common-dir')),head:git('rev-parse','HEAD'),branch:'fixture'};
 
  git('mv','--','old.mjs','new.mjs');
  const staged=await api.readGitEvidence({target,gitRunner});
@@ -625,4 +630,10 @@ for(const [name,reads] of [
   head:sha('a'),
   documents:planDocs.map(({path,kind})=>({path,kind,status:'git_failed'})),
  });
+});
+test('hostPath converts Git output to the native Windows form and leaves POSIX paths alone',async()=>{
+ const {hostPath:convert}=await import('../../lib/runtime/scope.mjs');
+ assert.equal(convert('c:/Users/me/repo/.git','win32'),'C:\\Users\\me\\repo\\.git');
+ assert.equal(convert('C:\\Users\\me','win32'),'C:\\Users\\me');
+ assert.equal(convert('/repo/.git','darwin'),'/repo/.git');
 });

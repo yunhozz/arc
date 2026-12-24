@@ -13,6 +13,28 @@ test('Codex profile argv uses the accepted exec form', () => {
   assert.equal(CODEX_PROFILE_ARGS_FORM, 'B');
 });
 
+test('Windows runtime reasons provide release conditions', () => {
+  const actions = {
+    cli_not_found: /^Install /,
+    cli_unsupported_launcher: /^Install /,
+    command_line_too_long: /^Shorten /,
+    platform_sandbox_unmeasured: /^Route this role to a native platform or use Standalone\.$/,
+    launcher_unavailable: /^Reinstall /,
+    job_name_conflict: /^Retry /,
+    scratch_unverified: /^Set /,
+  };
+  for (const [code, action] of Object.entries(actions)) {
+    assert.match(reason(code).releaseCondition, action);
+  }
+});
+
+test('scratch_unverified release condition names TMPDIR and TEMP', () => {
+  const {releaseCondition} = reason('scratch_unverified');
+  assert.match(releaseCondition, /^Set /);
+  assert.match(releaseCondition, /\bTMPDIR\b/);
+  assert.match(releaseCondition, /\bTEMP\b/);
+});
+
 test('dispatch_start_unrecorded release condition', () => {
   assert.equal(reason('dispatch_start_unrecorded').releaseCondition,
     'The supervisor start was not recorded in the lease; the started supervisor was stopped and the worktree record restored as reported in startCleanup. Make the dispatch store in the anchor home writable, then run run-dispatch or resume again for the same dispatch, or cancel it.');

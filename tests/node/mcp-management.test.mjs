@@ -1,3 +1,4 @@
+import {killTracked, trackPid} from './fixtures/pid-guard.mjs';
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -13,12 +14,16 @@ import {createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {OBSERVE_WAIT_LIMIT_MS, STATUS_BATCH_TOOL, TOOLS} from '../../lib/mcp/tools.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
+import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
+import {withManagementLock} from '../../lib/management/lock.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
-import {createMcpStep} from '../../lib/management/mcp.mjs';
+import {createMcpStep, runCommand} from '../../lib/management/mcp.mjs';
 import {validateWatchInput, watchSnapshot} from '../../lib/watch/snapshot.mjs';
 import {writeFakeNpm} from './fixtures/fake-npm.mjs';
+import {SYSTEM_PATH, WINDOWS_BASE_ENV} from './fixtures/system-path.mjs';
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const configureModule = await import('../../lib/management/configure-api.mjs').catch(() => ({}));
 const {previewConfigure, applyConfigure, canonicalJson, validateConfigureInput} = configureModule;
@@ -37,9 +42,86 @@ const packageVersion = JSON.parse(fs.readFileSync(path.join(packageRoot, 'packag
 const body = response => JSON.parse(response.content[0].text);
 const STARTED = '2026-12-16T00:00:00.000Z';
 
+test('runCommand bypasses resolution for fully qualified Windows paths', async t => {
+  const env = {};
+  const exec = t.mock.fn((file, args, options, callback) => {
+    callback(null, 'output', '');
+    return {};
+  });
+  for (const file of ['C:\\Windows\\System32\\reg.exe', '\\\\host\\share\\reg.exe']) {
+    const args = ['query'];
+    assert.deepEqual(await runCommand(file, args, {
+      env, platform: 'win32', exec,
+      resolve: () => assert.fail('Fully qualified paths must bypass lookup'),
+    }), {code: 0, stdout: 'output', stderr: ''});
+    assert.deepEqual(exec.mock.calls.at(-1).arguments.slice(0, 3), [file, args, {env, timeout: 10000}]);
+  }
+});
+
+test('runCommand resolves Windows commands and prepends launcher arguments', async t => {
+  const env = {Path: 'C:\\bin'};
+  const file = 'C:\\node\\node.exe';
+  const prefixArgs = ['C:\\bin\\claude.js'];
+  const resolve = t.mock.fn(() => ({file, prefixArgs}));
+  const exec = t.mock.fn((file, args, options, callback) => {
+    callback(Object.assign(new Error('failed'), {code: 2}), '', 'error');
+    return {};
+  });
+  for (const command of ['claude', '\\foo']) {
+    assert.deepEqual(await runCommand(command, ['--version'], {
+      env, timeout: 500, platform: 'win32', resolve, exec,
+    }), {code: 2, stdout: '', stderr: 'error'});
+    assert.equal(resolve.mock.calls.at(-1).arguments[0], command);
+    assert.equal(resolve.mock.calls.at(-1).arguments[1].env, env);
+    assert.equal(resolve.mock.calls.at(-1).arguments[1].platform, 'win32');
+    assert.deepEqual(exec.mock.calls.at(-1).arguments.slice(0, 3), [
+      file, [...prefixArgs, '--version'], {env, timeout: 500},
+    ]);
+  }
+});
+
+test('runCommand rejects Windows resolution failures before exec', async () => {
+  for (const [reasonCode, code] of [['cli_not_found', 'ENOENT'], ['cli_unsupported_launcher', undefined]]) {
+    await assert.rejects(runCommand('claude', ['--version'], {
+      env: {}, platform: 'win32', resolve: () => ({reason: reasonCode}),
+      exec: () => assert.fail('Resolution failure must prevent execution'),
+    }), error => {
+      assert.equal(error.reasonCode, reasonCode);
+      assert.equal(error.code, code);
+      return true;
+    });
+  }
+});
+
+test('runCommand checks the final quoted Windows command line before exec', async () => {
+  const file = 'C:\\node.exe';
+  const prefixArgs = ['C:\\bin with spaces\\cli.js'];
+  const arg = 'x'.repeat(32000 - file.length - prefixArgs[0].length - 3);
+  await assert.rejects(runCommand('claude', [arg], {
+    env: {}, platform: 'win32', resolve: () => ({file, prefixArgs}),
+    exec: () => assert.fail('An overlong command line must prevent execution'),
+  }), {reasonCode: 'command_line_too_long'});
+});
+
+test('runCommand preserves the POSIX exec arguments and options', async t => {
+  const env = {PATH: '/bin'};
+  const args = ['--version'];
+  const exec = t.mock.fn((file, args, options, callback) => {
+    callback(null, 'output', '');
+    return {};
+  });
+  assert.deepEqual(await runCommand('claude', args, {
+    env, platform: 'darwin', exec,
+    resolve: () => assert.fail('POSIX must bypass Windows resolution'),
+  }), {code: 0, stdout: 'output', stderr: ''});
+  assert.equal(exec.mock.callCount(), 1);
+  assert.equal(exec.mock.calls[0].arguments[1], args);
+  assert.deepEqual(exec.mock.calls[0].arguments.slice(0, 3), ['claude', args, {env, timeout: 10000}]);
+});
+
 function tempDir(t, prefix = 'arc-mcp-mgmt-') {
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-  t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  t.after(() => removeTree(directory));
   return directory;
 }
 
@@ -99,6 +181,29 @@ test('arc_system_status result matches the §5.6 schema', async t => {
   }
   assert.deepEqual(result.management, {lock: null});
   JSON.stringify(result);
+});
+
+test('management lock creates a missing user home', async t => {
+  const userHome = path.join(tempDir(t), 'missing', 'home');
+  await withManagementLock({userHome, cwd: userHome, env: {}}, {holder: 'tui', operation: 'install'},
+    () => assert.ok(fs.statSync(path.join(userHome, '.arc', 'management.lock')).isFile()));
+});
+
+test('win32 management lock folder is current-user-only from creation', {
+  skip: process.platform !== 'win32' && 'the lock folder DACL exists only on win32',
+}, async t => {
+  const userHome = tempDir(t);
+  const directory = path.join(userHome, '.arc');
+  const mkdir = t.mock.method(fs, 'mkdirSync');
+  await withManagementLock({userHome, cwd: userHome, env: {}}, {holder: 'tui', operation: 'install'}, () => {
+    const root = openRoot(userHome);
+    try {
+      const handle = root.openDir('.arc');
+      try { assert.equal(isPrivate(handle), true); } finally { handle.close(); }
+    } finally { root.close(); }
+  });
+  // mkdirSync would create the folder with the inherited permissions first.
+  assert.deepEqual(mkdir.mock.calls.filter(call => String(call.arguments[0]) === directory), []);
 });
 
 test('management lock is reported with its stale flag', async t => {
@@ -351,7 +456,7 @@ function treeHash(userHome) {
           }
           content = content.slice(0, offset) + '"<RECORDED_AT>"' + content.slice(offset + recordedAt.length);
         }
-        lines.push('f ' + rel + ' ' + content.split(userHome).join('<HOME>'));
+        lines.push('f ' + rel + ' ' + content.split(userHome).join('<HOME>').split(userHome.replaceAll(path.sep, '/')).join('<HOME>'));
       }
     }
   };
@@ -783,6 +888,16 @@ test('anchor move (legacy codex anchor to claude): apply moves the active config
 });
 
 test('a server started from the copy serves all management tools after the source package is deleted', async t => {
+  // Registered before the temp folders: win32 cannot delete the native addon while the child holds it.
+  let child;
+  let exited;
+  t.after(async () => {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    child.kill('SIGTERM');
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+    await exited;
+    clearTimeout(timer);
+  });
   const {userHome} = await installedHome(t, ['codex']);
   const cwd = await createTempGitRepo(t);
   const source = tempDir(t, 'arc-mcp-source-');
@@ -793,7 +908,7 @@ test('a server started from the copy serves all management tools after the sourc
     fetchImpl: async () => ({status: 200}), run: async () => ({code: 0, stdout: '9.9.9'}),
   });
   const context = await createManagementContext({
-    cwd: userHome, userHome, env: {HOME: userHome, PATH: `${emptyBin}:/usr/bin:/bin`}});
+    cwd: userHome, userHome, env: {HOME: userHome, PATH: `${emptyBin}${path.delimiter}${SYSTEM_PATH}`}});
   const ensured = await step.ensure(context);
   assert.equal(ensured.status, 'ok', JSON.stringify(ensured));
   fs.rmSync(source, {recursive: true, force: true});
@@ -808,15 +923,6 @@ test('a server started from the copy serves all management tools after the sourc
     process.once('SIGTERM', () => server.close());
     console.log(JSON.stringify({port: server.port}));
   `;
-  let child;
-  let exited;
-  t.after(async () => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    child.kill('SIGTERM');
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
-    await exited;
-    clearTimeout(timer);
-  });
   child = spawn(process.execPath, ['--input-type=module', '-e', script, userHome,
     pathToFileURL(path.join(serverDir, 'lib/mcp/server.mjs')).href,
     pathToFileURL(path.join(serverDir, 'lib/mcp/config.mjs')).href], {
@@ -887,10 +993,11 @@ test('a server started from the copy serves all management tools after the sourc
 function npmFixture(t, source) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-npm-')));
   const marks = {started: path.join(root, 'started'), release: path.join(root, 'release'), ran: path.join(root, 'ran'), cwd: path.join(root, 'cwd')};
-  t.after(() => {
+  t.after(async () => {
     try { fs.writeFileSync(marks.release, ''); } catch {}
-    try { process.kill(Number(fs.readFileSync(marks.started, 'utf8')), 'SIGKILL'); } catch {}
-    fs.rmSync(root, {recursive: true, force: true});
+    // The pid was registered when the fake npm wrote the file; a later process reusing it is never signalled.
+    try { killTracked(trackPid(Number(fs.readFileSync(marks.started, 'utf8')), fs.statSync(marks.started).mtimeMs)); } catch {}
+    await removeTree(root);
   });
   const fake = writeFakeNpm(root, source(marks));
   return {root, marks, binDir: fake.binDir};
@@ -898,7 +1005,7 @@ function npmFixture(t, source) {
 const answerWith = version => `console.log(JSON.stringify({name: '@yunhozz/arc', version: ${JSON.stringify(version)}}));`;
 const markRun = marks => `const fs = require('node:fs');fs.writeFileSync(${JSON.stringify(marks.ran)}, '');` +
   `fs.writeFileSync(${JSON.stringify(marks.cwd)}, process.cwd());`;
-const npmEnv = binDir => ({PATH: binDir + path.delimiter + '/usr/bin:/bin'});
+const npmEnv = binDir => ({PATH: binDir + path.delimiter + SYSTEM_PATH, ...WINDOWS_BASE_ENV});
 const INVALID = {workflowId: null, decision: 'deny', reasonCode: 'invalid_request'};
 
 async function realServer(t, {env = {}, homes = {claude: null}} = {}) {

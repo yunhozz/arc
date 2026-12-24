@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {writeFakeNpm} from './fixtures/fake-npm.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const api = await import('../../lib/management/version-check.mjs');
+const windows = process.platform === 'win32';
 
 function tmp(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc version check ')));
-  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   return root;
 }
 const answer = (version, name = '@yunhozz/arc') => `console.log(JSON.stringify(${JSON.stringify({name, version})}));`;
@@ -95,9 +98,10 @@ test('an npm that ignores SIGTERM still times out', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc version check ')));
   const pidFile = path.join(root, 'npm.pid');
   // One hook: the child is killed before its folder is removed.
-  t.after(() => {
+  t.after(async () => {
     try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch {}
-    fs.rmSync(root, {recursive: true, force: true});
+    // win32 keeps the folder busy until the aborted child, whose cwd it is, has ended.
+    await removeTree(root);
   });
   const source = `process.on('SIGTERM', () => {});
 require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
@@ -106,7 +110,14 @@ setInterval(() => {}, 1000);`;
   const result = await api.checkUpdate({currentVersion: '0.8.1', env: {PATH: binDir}, cwd: root, timeoutMs: 5000});
   assert.deepEqual(result, unknown('0.8.1', 'timeout'));
   assert.equal(fs.existsSync(pidFile), true);
-  assert.doesNotThrow(() => process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0));
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  if (!windows) assert.doesNotThrow(() => process.kill(pid, 0));
+  else {
+    // win32 has no SIGTERM to ignore: the abort ends the child, which may take a moment.
+    const alive = () => { try { return process.kill(pid, 0); } catch { return false; } };
+    for (const deadline = Date.now() + 5000; alive() && Date.now() < deadline;) await delay(50);
+    assert.throws(() => process.kill(pid, 0), {code: 'ESRCH'});
+  }
 });
 
 test('npm runs in the given cwd with only the given environment', async t => {
@@ -125,11 +136,16 @@ test('npm runs in the given cwd with only the given environment', async t => {
   delete seen.env.__CF_USER_TEXT_ENCODING;
   assert.deepEqual(seen.argv, ['view', '@yunhozz/arc@latest', '--json']);
   assert.equal(seen.cwd, fs.realpathSync(cwd));
-  assert.deepEqual(seen.env, env);
+  // win32 process creation adds required system variables to any environment.
+  if (windows) for (const [key, value] of Object.entries(env)) assert.equal(seen.env[key], value);
+  else assert.deepEqual(seen.env, env);
   assert.equal('ARC_PARENT_ONLY' in seen.env, false);
 });
 
 test('npm is found through PATH first and then next to Node', async t => {
+  // Hooks run in registration order: leave root/relative before tmp removes it (win32 cannot remove a cwd).
+  const previous = process.cwd();
+  t.after(() => process.chdir(previous));
   const root = tmp(t);
   const sub = name => { const dir = path.join(root, name); fs.mkdirSync(dir); return dir; };
   const script = sub('script');
@@ -138,9 +154,7 @@ test('npm is found through PATH first and then next to Node', async t => {
   const nextToNode = writeFakeNpm(sub('next-to-node'), answer('0.10.0'));
   const execpath = writeFakeNpm(sub('execpath'), answer('7.7.7'));
   const relative = writeFakeNpm(sub('relative'), answer('8.8.8'));
-  const previous = process.cwd();
   process.chdir(path.join(root, 'relative'));
-  t.after(() => process.chdir(previous));
   const execPath = path.join(nextToNode.binDir, 'node');
   const base = {currentVersion: '0.8.1', cwd: root, execPath};
   const found = (latest) => ({state: 'available', currentVersion: '0.8.1', latestVersion: latest, reason: null});
@@ -153,4 +167,11 @@ test('npm is found through PATH first and then next to Node', async t => {
   const noPath = await api.checkUpdate({...base, env: {npm_execpath}});
   assert.deepEqual(noPath, found('0.10.0'));
   assert.ok(relative.binDir);
+});
+
+test('real win32 Path casing takes part in the lookup', {skip: !windows && 'environment names are case-sensitive on POSIX'}, async t => {
+  const root = tmp(t);
+  const {binDir} = writeFakeNpm(root, answer('0.9.0'));
+  const result = await api.checkUpdate({currentVersion: '0.8.1', env: {Path: binDir}, cwd: root, execPath: path.join(root, 'none', 'node')});
+  assert.deepEqual(result, {state: 'available', currentVersion: '0.8.1', latestVersion: '0.9.0', reason: null});
 });

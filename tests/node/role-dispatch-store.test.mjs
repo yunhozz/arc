@@ -1,11 +1,20 @@
+import {openSync, fstatSync} from 'node:fs';
 import test from 'node:test';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {pathToFileURL, fileURLToPath} from 'node:url';
+import * as hostNative from '../../lib/runtime/host-native.mjs';
+import {withRoutingLock} from '../../lib/runtime/role-routing.mjs';
+import {saveDurableState} from '../../lib/runtime/store.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {serializeLimits} from '../../lib/installer/limits.mjs';
+import {hostPath} from './fixtures/host-path.mjs';
 import * as dispatchStore from '../../lib/runtime/role-dispatch-store.mjs';
 import {createLease, ensureDispatchDirectory, dispatchDirectory, listLeases, pruneTerminalLeases, readHostLimits, readLease, validateLease, writeLease, NON_TERMINAL_STATES, TERMINAL_STATES} from '../../lib/runtime/role-dispatch-store.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const DAY = 86400000;
 const lease = (id, extra = {}) => ({
@@ -13,7 +22,7 @@ const lease = (id, extra = {}) => ({
   revision: 'rev-1', profileHash: 'sha256:' + 'a'.repeat(64), argsDigest: null, state: 'reserved', supervisor: null, child: null, sessionId: null, timeoutMinutes: 30,
   claims: null, reasons: [], allowedPaths: [], resultPath: null, segment: 0, nativeAgentId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...extra
 });
-const tmp = async t => { const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-store-')); t.after(async () => { await fs.chmod(path.join(dir, 'arc-role-dispatch'), 0o700).catch(() => {}); await fs.rm(dir, {recursive: true, force: true}); }); return dir; };
+const tmp = async t => { const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-store-')); t.after(async () => { await fs.chmod(path.join(dir, 'arc-role-dispatch'), 0o700).catch(() => {}); await removeTree(dir); }); return dir; };
 
 test('state sets are disjoint and complete', () => {
   assert.deepEqual([...NON_TERMINAL_STATES].sort(), ['reserved', 'running', 'starting', 'unknown']);
@@ -24,15 +33,15 @@ test('lease create/read/write keeps 0600 file and 0700 directory and exact keys'
   const home = await tmp(t), created = await createLease(home, lease('d1'));
   assert.equal(created.dispatchId, 'd1');
   const file = path.join(dispatchDirectory(home), 'd1.json');
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
-  assert.equal((await fs.stat(dispatchDirectory(home))).mode & 0o777, 0o700);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(dispatchDirectory(home))).mode & 0o777, 0o700);
   assert.deepEqual(await readLease(home, 'd1'), created);
   assert.equal(await readLease(home, 'missing'), null);
   await assert.rejects(createLease(home, lease('d1')), {code: 'EEXIST'});
   const written = await writeLease(home, {...created, state: 'running'});
   assert.equal(written.state, 'running');
   assert.notEqual(written.updatedAt, created.updatedAt);
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   assert.deepEqual((await fs.readdir(dispatchDirectory(home))), ['d1.json']);
   assert.throws(() => validateLease({...lease('d2'), extra: 1}));
   const missing = lease('d3'); delete missing.segment;
@@ -254,7 +263,7 @@ test('pruneTerminalLeases removes only terminal leases older than 30 days', asyn
   assert.deepEqual(await pruneTerminalLeases(path.join(home, 'none'), {now, retentionMs: 30 * DAY}), {removed: 0, errors: 0});
 });
 
-test('pruneTerminalLeases counts unlink errors without throwing', async t => {
+test('pruneTerminalLeases counts unlink errors without throwing', {skip: process.platform === 'win32' && 'POSIX mode bits'}, async t => {
   if (process.getuid?.() === 0) return t.skip('root ignores directory permissions');
   const home = await tmp(t), now = Date.parse('2026-06-30T00:00:00.000Z');
   await createLease(home, lease('old', {state: 'completed', updatedAt: new Date(now - 40 * DAY).toISOString()}));
@@ -292,7 +301,7 @@ test('readHostLimits accepts serializeLimits output and comments, rejects unknow
   await fs.rm(file); assert.throws(() => readHostLimits(home));
 });
 
-test('a lease directory that is too open and owned by the current user is corrected to 0700; a foreign-owned or symlinked one is refused', async t => {
+test('a lease directory that is too open and owned by the current user is corrected to 0700; a foreign-owned or symlinked one is refused', {skip: process.platform === 'win32' && 'POSIX uid and mode bits'}, async t => {
   const home = await tmp(t);
   await fs.mkdir(dispatchDirectory(home), {recursive: true, mode: 0o755});
   await fs.chmod(dispatchDirectory(home), 0o777);
@@ -303,7 +312,7 @@ test('a lease directory that is too open and owned by the current user is correc
   assert.equal((await fs.stat(dispatchDirectory(home))).mode & 0o777, 0o700, 'writeLease also corrects the directory');
   await assert.rejects(ensureDispatchDirectory(home, {uid: process.getuid() + 1}), /not owned/i);
   const other = await tmp(t), target = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-store-target-'));
-  t.after(() => fs.rm(target, {recursive: true, force: true}));
+  t.after(() => removeTree(target));
   await fs.symlink(target, dispatchDirectory(other));
   await assert.rejects(createLease(other, lease('linked')), /directory/i);
 });
@@ -314,7 +323,7 @@ test('worktree record round-trips with 0600 and rejects malformed records', asyn
   const record = {version: 1, dispatchId: 'd1', segment: 0, worktree: '/worktree'};
   const file = path.join(dispatchDirectory(home), 'd1.worktree');
   await dispatchStore.writeWorktreeRecord(home, 'd1', record);
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   assert.equal(await fs.readFile(file, 'utf8'), JSON.stringify(record) + '\n');
   assert.deepEqual(await dispatchStore.readWorktreeRecord(home, 'd1'), record);
   for (const bytes of [
@@ -355,10 +364,10 @@ test('worktree record files are not listed as leases and are pruned with their l
 
 test('repository record round-trips with 0600 and rejects malformed records', async t => {
   const home = await tmp(t);
-  const record = {version: 1, dispatchId: 'd1', repository: '/work/a/.git'};
+  const record = {version: 1, dispatchId: 'd1', repository: hostPath('/work/a/.git')};
   const file = path.join(dispatchDirectory(home), 'd1.repository');
   await dispatchStore.writeRepositoryRecord(home, 'd1', {repository: record.repository});
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   assert.equal(await fs.readFile(file, 'utf8'), JSON.stringify(record) + '\n');
   assert.deepEqual(await dispatchStore.readRepositoryRecord(home, 'd1'), record);
   for (const bytes of [
@@ -368,8 +377,8 @@ test('repository record round-trips with 0600 and rejects malformed records', as
       {version: 2},
       {dispatchId: 'wrong'},
       {repository: 'relative'},
-      {repository: '/work/a/../a/.git'},
-      {repository: '/work/a\0/.git'},
+      {repository: hostPath('/work/a') + path.sep + '..' + path.sep + 'a' + path.sep + '.git'},
+      {repository: hostPath('/work/a') + '\0' + path.sep + '.git'},
       {repository: '/' + 'a'.repeat(4096)},
     ].map(change => JSON.stringify({...record, ...change})),
   ]) {
@@ -385,7 +394,7 @@ test('repository record round-trips with 0600 and rejects malformed records', as
 test('removeRepositoryRecord removes only the sidecar and ignores a missing record', async t => {
   const home = await tmp(t);
   const item = await createLease(home, lease('d1'));
-  await dispatchStore.writeRepositoryRecord(home, item.dispatchId, {repository: '/work/a/.git'});
+  await dispatchStore.writeRepositoryRecord(home, item.dispatchId, {repository: hostPath('/work/a/.git')});
 
   await dispatchStore.removeRepositoryRecord(home, item.dispatchId);
 
@@ -399,7 +408,7 @@ test('repository record files are not listed as leases and are pruned with their
   const old = await createLease(home, lease('old', {state: 'completed'}));
   const active = await createLease(home, lease('active', {state: 'running'}));
   for (const dispatchId of [old.dispatchId, active.dispatchId, 'orphan']) {
-    await dispatchStore.writeRepositoryRecord(home, dispatchId, {repository: '/work/a/.git'});
+    await dispatchStore.writeRepositoryRecord(home, dispatchId, {repository: hostPath('/work/a/.git')});
   }
   assert.deepEqual(await listLeases(home), [active, old]);
   assert.deepEqual(await pruneTerminalLeases(home, {now: Date.parse(old.updatedAt) + 31 * DAY, retentionMs: 30 * DAY}), {removed: 1, errors: 0});
@@ -407,18 +416,19 @@ test('repository record files are not listed as leases and are pruned with their
 });
 
 test('sameRepositoryLease applies record, resultPath and unknown rules in order', () => {
-  const repository = '/work/a/.git';
+  const repository = hostPath('/work/a/.git');
   const sameRecord = {repository};
-  const otherRecord = {repository: '/work/b/.git'};
-  const sameResult = '/work/a/.git/arc/workflows/wf-1/dispatches/d1/segments/2/result.md';
+  const otherRecord = {repository: hostPath('/work/b/.git')};
+  const resultIn = (repo, ...rest) => path.join(repo, 'arc', 'workflows', 'wf-1', 'dispatches', 'd1', ...rest);
+  const sameResult = resultIn(repository, 'segments', '2', 'result.md');
   const cases = [
     [sameRecord, null, repository, true],
     [otherRecord, null, repository, false],
     [null, sameResult, repository, true],
-    [null, '/work/b/.git/arc/workflows/wf-1/dispatches/d1/result.md', repository, false],
+    [null, resultIn(hostPath('/work/b/.git'), 'result.md'), repository, false],
     [null, null, repository, true],
     [otherRecord, null, null, true],
-    [null, '/work/a/.git2/arc/workflows/wf-1/dispatches/d1/result.md', repository, false],
+    [null, resultIn(hostPath('/work/a/.git2'), 'result.md'), repository, false],
     [otherRecord, sameResult, repository, false],
   ];
   for (const [record, resultPath, currentRepository, expected] of cases) {
@@ -523,4 +533,192 @@ test('version 5 round-trips and coexists on disk with versions 1 to 4', async t 
   const leases = await listLeases(home);
   assert.deepEqual(leases.map(entry => entry.version), [1, 2, 3, 4, 5]);
   assert.deepEqual(leases.at(-1), running);
+});
+
+test('win32 dispatch directory rejects another SID before changing permissions and closes its fd', async t => {
+  const home = await tmp(t);
+  const sentinel = path.join(home, 'fd');
+  await fs.writeFile(sentinel, '');
+  t.mock.method(fs, 'mkdir', async () => {});
+  t.mock.method(fs, 'lstat', fs.stat.bind(fs, home));
+  const events = [];
+  let fd, owned = false;
+  const native = {
+    openRoot() { return fd = openSync(sentinel, 'r'); },
+    mkdir() { throw Object.assign(Error('exists'), {code: 'EEXIST'}); },
+    ownerIsCurrentUser(handle) {
+      assert.equal(handle, fd);
+      fstatSync(handle);
+      events.push('owner');
+      return owned;
+    },
+    setPrivate(handle) {
+      assert.equal(handle, fd);
+      fstatSync(handle);
+      events.push('private');
+    },
+  };
+  await assert.rejects(ensureDispatchDirectory('C:/arc-test', {platform: 'win32', native}), /not owned/i);
+  assert.deepEqual(events, ['owner']);
+  assert.throws(() => fstatSync(fd), {code: 'EBADF'});
+  owned = true;
+  assert.equal(await ensureDispatchDirectory('C:/arc-test', {platform: 'win32', native}), dispatchDirectory('C:/arc-test'));
+  assert.deepEqual(events, ['owner', 'owner', 'private']);
+  assert.throws(() => fstatSync(fd), {code: 'EBADF'});
+});
+
+// A reader process that repeats `body` without a pause until stdin closes, then reports what it saw.
+const reader = (setup, body) => `
+  const argv = process.argv.slice(1);
+  ${setup}
+  const seen = {reads: 0, errors: []};
+  let stopped = false;
+  process.stdin.on('end', () => { stopped = true; }).resume();
+  process.stdout.write('ready\\n');
+  while (!stopped) {
+    ${body}
+    seen.reads += 1;
+  }
+  process.stdout.write(JSON.stringify(seen));
+`;
+
+// Repeats `write` for three seconds while the reader process runs; returns what both sides saw.
+async function writeWhileAnotherProcessReads(t, script, args, write) {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script, ...args], {stdio: ['pipe', 'pipe', 'pipe']});
+  t.after(() => child.kill());
+  let stdout = '', stderr = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  const closed = once(child, 'close');
+  while (!stdout.startsWith('ready\n')) {
+    assert.equal(child.exitCode, null, stderr);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const failures = [], deadline = Date.now() + 3000;
+  let writes = 0;
+  for (; Date.now() < deadline; writes++) {
+    await write(writes, (label, run) => run().catch(error => { failures.push(`${label} ${error.code ?? error.message}`); }));
+  }
+  child.stdin.end();
+  const [code] = await closed;
+  assert.equal(code, 0, stderr);
+  const seen = JSON.parse(stdout.slice('ready\n'.length));
+  assert.ok(seen.reads > 0 && writes > 0, `reads ${seen.reads}, writes ${writes}`);
+  assert.deepEqual(failures, [], `${failures.length} failures in ${writes} rounds`);
+  return seen;
+}
+
+const libUrl = name => pathToFileURL(fileURLToPath(new URL(`../../lib/runtime/${name}`, import.meta.url))).href;
+
+test('lease and heartbeat replacement never fails or reads as missing while another process reads them', {timeout: 60000}, async t => {
+  const home = await tmp(t);
+  let current = await createLease(home, lease('busy'));
+  await dispatchStore.writeHeartbeat(home, 'busy', {at: 0, pid: process.pid});
+  const script = reader(`
+    const {readLease, readHeartbeat} = await import(argv[0]);
+    let missingLease = 0, missingHeartbeat = 0;`, `
+    try { if (await readLease(argv[1], 'busy') === null) missingLease += 1; }
+    catch (error) { seen.errors.push(String(error.code ?? error.message)); }
+    if (await readHeartbeat(argv[1], 'busy') === null) missingHeartbeat += 1;
+    Object.assign(seen, {missingLease, missingHeartbeat});`);
+  const seen = await writeWhileAnotherProcessReads(t, script, [libUrl('role-dispatch-store.mjs'), home], async (round, attempt) => {
+    await attempt('lease', async () => { current = await writeLease(home, {...current, timeoutMinutes: 30 + round % 7}); });
+    await attempt('heartbeat', () => dispatchStore.writeHeartbeat(home, 'busy', {at: round, pid: process.pid}));
+  });
+  assert.deepEqual({missingLease: seen.missingLease, missingHeartbeat: seen.missingHeartbeat, errors: seen.errors},
+    {missingLease: 0, missingHeartbeat: 0, errors: []}, `${seen.reads} reads`);
+});
+
+test('workflow state replacement never fails, goes missing or reads as broken JSON while another process reads it', {timeout: 60000}, async t => {
+  const statePath = path.join(await tmp(t), 'state.json');
+  const state = revision => ({revision, filler: 'x'.repeat(4096)});
+  await saveDurableState({statePath, state: state(0)});
+  const script = reader(`
+    const {readFile} = await import('node:fs/promises');`, `
+    try { JSON.parse(await readFile(argv[0], 'utf8')); }
+    catch (error) { seen.errors.push(String(error.code ?? error.message)); }`);
+  const seen = await writeWhileAnotherProcessReads(t, script, [statePath], async (round, attempt) => {
+    await attempt('state', () => saveDurableState({statePath, state: state(round + 1)}));
+  });
+  assert.deepEqual(seen.errors, [], `${seen.errors.length} of ${seen.reads} reads failed`);
+});
+
+// The win32 branch runs on every host: the folder handle is a real fd so that closing it can be observed.
+function replaceNative(t, fail) {
+  const calls = [], opened = [];
+  const native = {
+    openRoot(directory) { calls.push(['openRoot', directory]); const fd = openSync(fileURLToPath(import.meta.url), 'r'); opened.push(fd); return fd; },
+    rename(...args) { calls.push(['rename', ...args]); if (fail) throw fail; },
+  };
+  return {calls, opened, options: {platform: 'win32', native}};
+}
+
+for (const [name, run] of [['replaceFile', (...args) => hostNative.replaceFile(...args)], ['replaceFileSync', async (...args) => hostNative.replaceFileSync(...args)]]) {
+  test(`${name} renames within the open folder handle on win32 and closes it`, async t => {
+    const {calls, opened, options} = replaceNative(t);
+    await run('C:\\state\\.a.tmp', 'C:\\state\\a.json', options);
+    assert.deepEqual(calls, [['openRoot', 'C:\\state'], ['rename', opened[0], '.a.tmp', opened[0], 'a.json']]);
+    assert.throws(() => fstatSync(opened[0]), {code: 'EBADF'});
+  });
+
+  test(`${name} keeps the native error code and closes the folder handle on failure`, async t => {
+    const {opened, options} = replaceNative(t, Object.assign(Error('denied'), {code: 'EACCES'}));
+    await assert.rejects(run('C:\\state\\.a.tmp', 'C:\\state\\a.json', options), {code: 'EACCES'});
+    assert.throws(() => fstatSync(opened[0]), {code: 'EBADF'});
+  });
+
+  test(`${name} refuses a replacement across folders on win32`, async t => {
+    const {calls, options} = replaceNative(t);
+    await assert.rejects(run('C:\\other\\.a.tmp', 'C:\\state\\a.json', options), {code: 'EXDEV'});
+    assert.deepEqual(calls, []);
+  });
+
+  test(`${name} uses the Node rename on POSIX`, async t => {
+    const home = await tmp(t), source = path.join(home, 'source'), target = path.join(home, 'target');
+    await fs.writeFile(source, 'next');
+    await fs.writeFile(target, 'previous');
+    const native = {openRoot: () => assert.fail('native folder open'), rename: () => assert.fail('native rename')};
+    await run(source, target, {platform: 'linux', native});
+    assert.equal(await fs.readFile(target, 'utf8'), 'next');
+  });
+}
+
+const failingAcquire = (codes, released) => {
+  let attempts = 0;
+  const acquire = async () => {
+    const code = codes[Math.min(attempts++, codes.length - 1)];
+    if (code) throw Object.assign(Error(`open ${code}`), {code});
+    return async () => { released.push(true); return true; };
+  };
+  return {acquire, attempts: () => attempts};
+};
+
+for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+  test(`win32 retries ${code} from lock creation while the previous lock is being removed`, async () => {
+    const released = [], lock = failingAcquire([code, code, null], released);
+    assert.equal(await withRoutingLock('C:\\state', () => 'done', {retryMs: 5000, platform: 'win32', acquire: lock.acquire}), 'done');
+    assert.equal(lock.attempts(), 3);
+    assert.equal(released.length, 1);
+  });
+}
+
+for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+  test(`win32 lock creation that keeps failing with ${code} ends as ARC_HOST_SANDBOX after the time limit`, async () => {
+    const lock = failingAcquire([code], []), started = Date.now();
+    await assert.rejects(withRoutingLock('C:\\state', () => assert.fail('ran without a lock'), {retryMs: 120, platform: 'win32', acquire: lock.acquire}), {code: 'ARC_HOST_SANDBOX'});
+    assert.ok(lock.attempts() > 1, `${lock.attempts()} attempts`);
+    assert.ok(Date.now() - started >= 120);
+  });
+}
+
+test('POSIX lock creation does not retry a denial', async () => {
+  const lock = failingAcquire(['EPERM', null], []);
+  await assert.rejects(withRoutingLock('/state', () => 'done', {retryMs: 5000, platform: 'linux', acquire: lock.acquire}), {code: 'ARC_HOST_SANDBOX'});
+  assert.equal(lock.attempts(), 1);
+});
+
+test('win32 does not retry a lock initialization failure', async () => {
+  const lock = failingAcquire(['ARC_ROUTING_LOCK_INITIALIZATION', null], []);
+  await assert.rejects(withRoutingLock('C:\\state', () => 'done', {retryMs: 5000, platform: 'win32', acquire: lock.acquire}), {code: 'ARC_ROUTING_LOCK_INITIALIZATION'});
+  assert.equal(lock.attempts(), 1);
 });

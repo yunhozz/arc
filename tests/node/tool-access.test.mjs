@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import {lstat, mkdir, mkdtemp, readFile, realpath, rm, rmdir, stat, symlink, unlink, writeFile} from 'node:fs/promises';
+import {lstat, mkdir, mkdtemp, readFile, realpath, rmdir, stat, symlink, unlink, writeFile} from 'node:fs/promises';
 import fs from 'node:fs/promises';
+import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {hostPath} from './fixtures/host-path.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const moduleUrl = new URL('../../lib/runtime/tool-access.mjs', import.meta.url);
 const toolAccess = async () => {
@@ -231,7 +234,7 @@ test('native toolAccessPreflight runs only checkHostServices', async () => {
       platform, role: tester,
       grants: {mechanisms: ['codexProfile'], paths: ['missing'], services: [chromium]},
       userHome: '/fixture/user-home',
-      io: {access: async () => {}, resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION})},
+      io: {platform: 'darwin', access: async () => {}, resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION})},
     };
     assert.deepEqual(await toolAccessPreflight({...context, route: 'bridge'}),
       {reason: 'permission_scope_unverified', unavailable: []}, platform);
@@ -239,10 +242,10 @@ test('native toolAccessPreflight runs only checkHostServices', async () => {
   }
 });
 
-test('nativeScratchFor and protectedWriteOverlap', async () => {
+test('nativeScratchFor and protectedWriteOverlap', async t => {
   const {buildToolContext, nativeScratchFor, protectedWriteOverlap} = await toolAccess();
   const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
-  assert.equal(nativeScratchFor(dispatchId), '/private/tmp/arc-native-12345678');
+  assert.equal(nativeScratchFor(dispatchId, 'darwin'), '/private/tmp/arc-native-12345678');
   const forbidden = {write: [{path: '/fixture/protected', kind: 'dir'}]};
   assert.equal(protectedWriteOverlap(forbidden, '/fixture/protected/subdir'), true);
   assert.equal(protectedWriteOverlap(forbidden, '/fixture'), true);
@@ -250,7 +253,10 @@ test('nativeScratchFor and protectedWriteOverlap', async () => {
   assert.throws(() => buildToolContext({
     platform: 'codex', role: tester, dispatchId, toolAccess: request({services: [chromium]}),
     userHome: '/fixture/user-home', worktree: '/fixture/worktree',
-    homes: {codex: '/private/tmp/arc-host-12345678/protected'},
+    // buildToolContext derives the host directory from the running OS; linux uses the verified temp root and uid.
+    homes: {codex: process.platform === 'linux'
+      ? `${realpathSync(tmpdir())}/arc-host-${process.geteuid()}-12345678/protected`
+      : '/private/tmp/arc-host-12345678/protected'},
   }), {message: 'Host service directory overlaps a protected path', reasonCode: 'permission_scope_unverified'});
 });
 
@@ -287,6 +293,7 @@ test('host service preflight receives userHome for the chromium bundle check', a
     grants: {mechanisms: [], services: ['browser-playwright-chromium']},
     userHome,
     io: {
+      platform: 'darwin',
       access: async filename => { accessed.push(filename); },
       resolveGlobalPlaywright: () => ({version: PLAYWRIGHT_MEASURED_VERSION}),
     },
@@ -308,7 +315,7 @@ test('toolAccessPreflight passes host service details unchanged', async () => {
     platform: 'codex',
     grants: {mechanisms: [], services: ['browser-playwright-chromium']},
     userHome: '/fixture/user-home',
-    io: {resolveGlobalPlaywright: () => null},
+    io: {platform: 'darwin', resolveGlobalPlaywright: () => null},
   });
   assert.deepEqual(result, {
     reason: 'permission_scope_unverified',
@@ -457,18 +464,18 @@ test('optional shim ids are exported and separate from required', async () => {
   for (const ids of Object.values(OPTIONAL_SHIM_HOST_PATH_IDS)) assert.ok(Object.isFrozen(ids));
 });
 
-test('hostPathPreflight skips absent optional host paths', async t => {
+test('hostPathPreflight skips absent optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
-  t.after(() => rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   assert.equal(await hostPathPreflight({grants: {envPresets: ['pnpm', 'poetry', 'deno']}, userHome,
     homes: {}, env: {}, worktree: '/repo', io: fs}), null);
 });
 
-test('hostPathPreflight applies rules to present optional host paths', async t => {
+test('hostPathPreflight applies rules to present optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
-  t.after(() => rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const valid = path.join(userHome, 'valid'), space = path.join(userHome, 'has space');
   const link = path.join(userHome, 'link'), file = path.join(userHome, 'file');
   const protectedDir = path.join(userHome, '.ssh/corepack');
@@ -610,10 +617,10 @@ test('gradle condition reflects G1b-K', async () => {
   }
 });
 
-test('hostPathPreflight rejects each rule violation', async t => {
+test('hostPathPreflight rejects each rule violation', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-toolchain-')));
-  t.after(() => rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const userHome = path.join(root, 'home');
   const gradle = path.join(userHome, '.gradle');
   const codex = path.join(root, 'cli', 'codex');
@@ -655,10 +662,10 @@ test('hostPathPreflight rejects each rule violation', async t => {
   });
 });
 
-test('hostPathPreflight validates both shim and environment host paths', async t => {
+test('hostPathPreflight validates both shim and environment host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-cargo-preflight-')));
-  t.after(() => rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const userHome = path.join(root, 'home');
   const codex = path.join(root, 'cli');
   const valid = path.join(userHome, '.cargo');
@@ -685,7 +692,7 @@ test('hostPathPreflight validates both shim and environment host paths', async t
   assert.equal(await hostPathPreflight({...context, env: {GRADLE_USER_HOME: cliChild}}), 'permission_scope_unverified');
 });
 
-test('buildToolContext exposes hostPaths and renders host tokens', async () => {
+test('buildToolContext exposes hostPaths and renders host tokens', async t => {
   const {buildToolContext} = await toolAccess();
   const result = buildToolContext({
     platform: 'codex', role: tester, dispatchId: '12345678-abcd-1234-abcd-123456789abc',
@@ -698,15 +705,15 @@ test('buildToolContext exposes hostPaths and renders host tokens', async () => {
 
 test('FORBIDDEN is the single source', async () => {
   const {FORBIDDEN, resolveForbidden, TOOL_PATHS, TOOL_UNIX_SOCKETS} = await toolAccess();
-  const homes = {codex: '/cli/codex', claude: '/cli/claude', grok: '/cli/grok', gemini: '/cli/gemini'};
-  const args = {worktree: '/w', userHome: '/u', homes, env: {SSH_AUTH_SOCK: '/tmp/ssh.sock'}};
+  const homes = {codex: hostPath('/cli/codex'), claude: hostPath('/cli/claude'), grok: hostPath('/cli/grok'), gemini: hostPath('/cli/gemini')};
+  const args = {worktree: hostPath('/w'), userHome: hostPath('/u'), homes, env: {SSH_AUTH_SOCK: hostPath('/tmp/ssh.sock')}};
   const resolved = resolveForbidden(args);
-  for (const path of ['/w/.git', '/w/.codex', ...Object.values(homes)]) {
-    assert.ok(resolved.write.some(entry => entry.path === path && entry.kind === 'dir'), path);
+  for (const expected of [path.join(hostPath('/w'), '.git'), path.join(hostPath('/w'), '.codex'), ...Object.values(homes)]) {
+    assert.ok(resolved.write.some(entry => entry.path === expected && entry.kind === 'dir'), expected);
   }
   for (const path of Object.values(homes)) assert.ok(resolved.readWhenExternal.some(entry => entry.path === path));
-  assert.ok(resolved.sockets.includes('/var/run/docker.sock'));
-  assert.ok(resolved.sockets.includes('/tmp/ssh.sock'));
+  if (process.platform !== 'win32') assert.ok(resolved.sockets.includes('/var/run/docker.sock'));
+  assert.ok(resolved.sockets.includes(hostPath('/tmp/ssh.sock')));
   assert.ok(!resolveForbidden({...args, env: {}}).sockets.includes('$SSH_AUTH_SOCK'));
   assert.deepEqual(resolved.envWhenExternal, FORBIDDEN.envWhenExternal);
   const forbidden = new Set([...resolved.write.map(entry => entry.path), ...resolved.sockets]);
@@ -733,7 +740,8 @@ test('measured host service gates expose the MI-A and MI-B conditions', async ()
   for (const platform of ['codex', 'claude']) {
     assert.equal(TOOL_ACCESS_GATES['service.browser-cdp'][platform], 'conditional');
     assert.equal(TOOL_ACCESS_CONDITIONS['service.browser-cdp'][platform],
-      'home and ~/Library reads denied (MI-A); files outside home such as /etc remain readable through file://; concurrent loopback dispatches can connect to the unauthenticated CDP port (R-1)');
+      'home and ~/Library reads denied (MI-A); files outside home such as /etc remain readable through file://; concurrent loopback dispatches can connect to the unauthenticated CDP port (R-1)' +
+      '; ' + 'Linux: Landlock allowlist denies home and other unlisted paths; seccomp denies all sockets except NETLINK_ROUTE, AF_UNIX stream/seqpacket creation and socketpair, and denies every connect() inside the browser; the host relay exposes an unauthenticated loopback CDP port that rejects requests with an Origin header or a foreign Host (R-1). Windows: held (isolation_unavailable).');
     assert.equal(TOOL_ACCESS_CONDITIONS['service.browser-playwright-chromium'][platform],
       'home and ~/Library reads denied except the Chromium bundle and global Playwright package directories and the Node executable file (MI-B); additional reads allowed: metadata-only reads of home ancestor directories of allowed paths (D-f); files outside home such as /etc remain readable through file://; the browser can reach every host loopback port; the wsEndpoint has a GUID path but no authentication; the server Playwright version must match the measured major.minor (mismatch holds at preflight) and the client must use the same major.minor (a client mismatch fails at connect)');
     for (const engine of ['firefox', 'webkit']) {
@@ -746,14 +754,16 @@ test('measured host service gates expose the MI-A and MI-B conditions', async ()
 
 test('host directory rejects protected paths in both containment directions', async t => {
   const {buildToolContext} = await toolAccess();
-  const hostDir = '/private/tmp/arc-host-01234567';
+  // buildToolContext derives the host directory from the running OS; linux uses the verified temp root and uid.
+  const linuxRoot = process.platform === 'linux' ? await realpath(tmpdir()) : null;
+  const hostDir = linuxRoot ? `${linuxRoot}/arc-host-${process.geteuid()}-01234567` : '/private/tmp/arc-host-01234567';
   const build = protectedHome => buildToolContext({
     platform: 'codex', role: tester, dispatchId: '01234567-1111-4111-8111-111111111111',
     toolAccess: request({services: ['browser-cdp']}), uid: 501, userHome: '/users/test',
     homes: {codex: protectedHome}, worktree: '/worktree',
   });
   for (const [name, home] of [
-    ['protected path contains host directory', '/private/tmp'],
+    ['protected path contains host directory', linuxRoot ?? '/private/tmp'],
     ['host directory contains protected path', hostDir + '/codex'],
   ]) {
     await t.test(name, () => {
@@ -794,7 +804,7 @@ test('forbidden write includes toolchain config and exec points', async () => {
 async function registrationsFixture(t) {
   const {resolveHostPaths} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-tool-paths-')));
-  t.after(() => rm(root, {recursive: true, force: true}));
+  t.after(() => removeTree(root));
   const userHome = path.join(root, 'home');
   const gradle = path.join(root, 'gradle');
   const cliHome = path.join(gradle, 'cli');
@@ -819,13 +829,21 @@ test('validateToolPaths rejects each rule', async t => {
   assert.equal(typeof validateToolPaths, 'function');
   const {options, root, gradle, cliHome, protectedDir, linked, names} = await registrationsFixture(t);
   for (const [value, rule] of [
-    [gradle, 1], [root + '/outside', 1],
+    [gradle, 1], [path.join(root, 'outside'), 1],
     [path.dirname(protectedDir), 2], [path.join(protectedDir, 'child'), 2],
     ...names.map(name => [path.join(gradle, name), 3]),
     ['relative/cache', 4], [linked, 4], [options.userHome, 4], [path.join(cliHome, 'child'), 4],
   ]) {
     assert.deepEqual(await validateToolPaths({fixture: value}, options), [{id: 'fixture', rule}], value);
   }
+});
+
+test('validateToolPaths ignores host paths that have no default on this platform', async t => {
+  const {validateToolPaths} = await toolAccess();
+  const {options, gradle, cache} = await registrationsFixture(t);
+  const hostPaths = {gradle, m2: undefined, cargo: undefined};
+  assert.deepEqual(await validateToolPaths({fixture: cache}, {...options, hostPaths}), []);
+  assert.deepEqual(await validateToolPaths({fixture: gradle}, {...options, hostPaths}), [{id: 'fixture', rule: 1}]);
 });
 
 test('validateToolPaths allows cache subdirectory', async t => {
@@ -843,15 +861,16 @@ test('TOOL_PATHS stays empty and valid', async t => {
 
 test('resolveForbidden adds moved gradle and cargo protections', async () => {
   const {resolveForbidden} = await toolAccess();
-  const {write, readWhenExternal} = resolveForbidden({worktree: '/repo', userHome: '/u', homes: {},
-    env: {GRADLE_USER_HOME: '/g', CARGO_HOME: '/c'}});
-  for (const path of ['/g/gradle.properties', '/c/credentials.toml', '/c/credentials', '/u/.gradle/gradle.properties']) {
-    for (const entries of [write, readWhenExternal]) assert.deepEqual(entries.find(entry => entry.path === path), {path, kind: 'file'});
+  const {write, readWhenExternal} = resolveForbidden({worktree: hostPath('/repo'), userHome: hostPath('/u'), homes: {},
+    env: {GRADLE_USER_HOME: hostPath('/g'), CARGO_HOME: hostPath('/c')}});
+  for (const filename of [[hostPath('/g'), 'gradle.properties'], [hostPath('/c'), 'credentials.toml'], [hostPath('/c'), 'credentials'], [hostPath('/u'), '.gradle', 'gradle.properties']].map(parts => path.join(...parts))) {
+    for (const entries of [write, readWhenExternal]) assert.deepEqual(entries.find(entry => entry.path === filename), {path: filename, kind: 'file'});
   }
-  for (const [path, kind] of [['/g/init.d', 'dir'], ['/g/init.gradle', 'file'], ['/g/init.gradle.kts', 'file'],
-    ['/c/config.toml', 'file'], ['/c/bin', 'dir']]) {
-    assert.deepEqual(write.find(entry => entry.path === path), {path, kind});
-    assert.ok(!readWhenExternal.some(entry => entry.path === path), path);
+  for (const [parts, kind] of [[[hostPath('/g'), 'init.d'], 'dir'], [[hostPath('/g'), 'init.gradle'], 'file'], [[hostPath('/g'), 'init.gradle.kts'], 'file'],
+    [[hostPath('/c'), 'config.toml'], 'file'], [[hostPath('/c'), 'bin'], 'dir']]) {
+    const filename = path.join(...parts);
+    assert.deepEqual(write.find(entry => entry.path === filename), {path: filename, kind});
+    assert.ok(!readWhenExternal.some(entry => entry.path === filename), filename);
   }
 });
 
@@ -992,3 +1011,115 @@ test('suggestion toolAccess null when only unavailable', async () => {
     markers: [mavenMarker], missingEnvPresets: [], toolAccess: null, unavailable: [{envPreset: 'maven', gate: 'held'}],
   });
 });
+
+const winTemp = 'C:\\Users\\u\\AppData\\Local\\Temp';
+const winInject = (overrides = {}) => ({tmpdir: () => winTemp, realpath: x => x, owned: () => true, ...overrides});
+
+test('T6-win32-scratch-paths: native scratch and Codex scratchRoot sit under the verified Temp', async () => {
+  const {buildToolContext, nativeScratchFor} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  assert.equal(nativeScratchFor(dispatchId, 'win32', winInject()), `${winTemp}\\arc-native-12345678`);
+  const build = (extra = {}) => buildToolContext({
+    platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 'S-1-5-21-1',
+    userHome: 'C:\\Users\\u', homes: {codex: 'C:\\Users\\u\\.codex'}, worktree: 'C:\\w', ...extra,
+  });
+  assert.equal(build({hostPlatform: 'win32', temp: winInject()}).scratch, `${winTemp}\\arc-bridge-12345678`);
+  assert.equal(build({hostPlatform: 'darwin'}).scratch, '/private/tmp/arc-bridge-12345678');
+  assert.throws(() => build({hostPlatform: 'win32', temp: winInject({owned: () => false})}), {reasonCode: 'scratch_unverified'});
+  assert.throws(() => nativeScratchFor(dispatchId, 'win32', winInject({tmpdir: () => '\\\\srv\\share'})), {reasonCode: 'scratch_unverified'});
+});
+
+test('T6-posix-unchanged: darwin scratch strings are the same as before', async () => {
+  const {buildToolContext, nativeScratchFor} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  assert.equal(nativeScratchFor(dispatchId, 'darwin'), '/private/tmp/arc-native-12345678');
+  const context = buildToolContext({
+    platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 501, hostPlatform: 'darwin',
+    userHome: '/fixture/u', homes: {codex: '/fixture/codex'}, worktree: '/fixture/w',
+  });
+  assert.equal(context.scratch, '/private/tmp/arc-bridge-12345678');
+});
+
+const linuxTemp = (overrides = {}) => ({tmpdir: () => '/t/link', realpath: () => '/t/real', isDirectory: () => true, ...overrides});
+
+test('linux scratch roots use arcTempRoot', async () => {
+  const {buildToolContext, nativeScratchFor} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  const build = temp => buildToolContext({
+    platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 501, hostPlatform: 'linux', temp,
+    userHome: '/fixture/u', homes: {codex: '/fixture/codex'}, worktree: '/fixture/w',
+  });
+  assert.equal(build(linuxTemp()).scratch, '/t/real/arc-bridge-12345678');
+  assert.equal(nativeScratchFor(dispatchId, 'linux', linuxTemp()), '/t/real/arc-native-12345678');
+  assert.throws(() => build(linuxTemp({isDirectory: () => false})), {reasonCode: 'scratch_unverified'});
+});
+
+test('claude scratchParent on linux uses arcTempRoot', async () => {
+  const {buildToolContext, TOOL_ACCESS_ADAPTERS} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  const build = (hostPlatform, temp) => buildToolContext({
+    platform: 'claude', role: tester, dispatchId, toolAccess: request(), uid: 501, hostPlatform, temp,
+    userHome: '/fixture/u', homes: {claude: '/fixture/claude'}, worktree: '/fixture/w',
+  });
+  const linux = build('linux', linuxTemp());
+  assert.equal(linux.parent, '/t/real/claude-501');
+  assert.equal(linux.scratch, '/t/real/claude-501/arc-bridge-12345678');
+  assert.equal(TOOL_ACCESS_ADAPTERS.claude.scratchParent({uid: 501, platform: 'linux', temp: linuxTemp()}), '/t/real/claude-501');
+  assert.throws(() => build('linux', linuxTemp({isDirectory: () => false})), {reasonCode: 'scratch_unverified'});
+  for (const platform of ['darwin', 'win32']) {
+    const context = build(platform);
+    assert.equal(context.parent, '/private/tmp/claude-501', platform);
+    assert.equal(context.scratch, '/private/tmp/claude-501/arc-bridge-12345678', platform);
+  }
+});
+
+test('T6-win32-scratch-paths: createScratch and removeScratch work in the real Windows Temp',
+  {skip: process.platform !== 'win32' && 'requires a real Windows %TEMP%'}, async () => {
+    const {nativeScratchFor, createScratch, removeScratch} = await toolAccess();
+    const id = '00000000-0000-4000-8000-' + String(Date.now()).padStart(12, '0');
+    let scratch, identity;
+    try { scratch = nativeScratchFor(id); } catch (error) {
+      assert.fail(`nativeScratchFor failed: reasonCode=${error.reasonCode} message=${error.message} tmpdir=${tmpdir()}`);
+    }
+    try {
+      identity = await createScratch({scratch, parent: null, uid: undefined});
+      assert.ok(identity, `createScratch returned no identity for ${scratch}`);
+    } finally {
+      const removed = await removeScratch(scratch, {identity});
+      assert.equal(removed, true, `removeScratch failed for ${scratch}`);
+    }
+    await assert.rejects(stat(scratch), {code: 'ENOENT'}, `scratch still exists: ${scratch}`);
+  });
+
+async function withProcessPlatform(value, body) {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', {...original, value});
+  try { return await body(); } finally { Object.defineProperty(process, 'platform', original); }
+}
+
+test('T6-win32-scratch-paths: omitted platform uses process.platform for both Temp and join', async () => {
+  const {TOOL_ACCESS_ADAPTERS, buildToolContext} = await toolAccess();
+  const dispatchId = '12345678-abcd-1234-abcd-123456789abc';
+  const expected = `${winTemp}\\arc-bridge-12345678`;
+  await withProcessPlatform('win32', () => {
+    assert.equal(TOOL_ACCESS_ADAPTERS.codex.scratchRoot({id8: '12345678', uid: 'S-1', temp: winInject()}), expected);
+    assert.equal(buildToolContext({
+      platform: 'codex', role: tester, dispatchId, toolAccess: request(), uid: 'S-1', temp: winInject(),
+      userHome: 'C:\\Users\\u', homes: {codex: 'C:\\Users\\u\\.codex'}, worktree: 'C:\\w',
+    }).scratch, expected);
+  });
+  await withProcessPlatform('darwin', () => {
+    assert.equal(TOOL_ACCESS_ADAPTERS.codex.scratchRoot({id8: '12345678', uid: 501}), '/private/tmp/arc-bridge-12345678');
+  });
+});
+
+test('T6-win32-scratch-paths: real Windows scratchRoot without platform is a normalized win32 path',
+  {skip: process.platform !== 'win32' && 'requires a real Windows %TEMP%'}, async () => {
+    const {TOOL_ACCESS_ADAPTERS} = await toolAccess();
+    let root;
+    try { root = TOOL_ACCESS_ADAPTERS.codex.scratchRoot({id8: '12345678', uid: 'S-1'}); } catch (error) {
+      assert.fail(`scratchRoot failed: reasonCode=${error.reasonCode} message=${error.message} tmpdir=${tmpdir()}`);
+    }
+    assert.equal(root, path.win32.normalize(root), `scratchRoot=${root}`);
+    assert.ok(root.endsWith('\\arc-bridge-12345678'), `scratchRoot=${root}`);
+  });

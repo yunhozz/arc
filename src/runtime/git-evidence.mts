@@ -1,9 +1,10 @@
+import {openNoFollow, fstatIdentity} from './host-native.mjs';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {inspectPath} from './scope.mjs';
+import {inspectPath,hostPath} from './scope.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawnGitSync} from './local-cli.mjs';
 import type {Stats} from 'node:fs';
 
 // Observed Git target, approved-document and evidence JSON; each field is validated before use.
@@ -30,7 +31,7 @@ function paths(bytes:Uint8Array){
 function defaultRunner({args,cwd}:{args:string[];cwd:string}){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_')));
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_OPTIONAL_LOCKS:'0',GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'});
- return spawnSync('git',['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.untrackedCache=false',...args],{cwd,env,encoding:'buffer',maxBuffer:16*1024*1024,timeout:10000,windowsHide:true});
+ return spawnGitSync(['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.untrackedCache=false',...args],{cwd,env,encoding:'buffer',maxBuffer:16*1024*1024,timeout:10000,windowsHide:true});
 }
 /** Construct Git tree object IDs in memory from the complete stage-0 index.
  * No write-tree/hash-object -w or other repository mutation is needed. */
@@ -73,8 +74,8 @@ export async function readGitEvidence({target,documents=[],gitRunner=defaultRunn
  };
  const line=async (args:string[])=>{const output=text(await run(args));if(!output.endsWith('\n')||output.slice(0,-1).includes('\n'))throw Error('Invalid Git scalar output');return output.slice(0,-1);};
  const observeTarget=async()=>{
-  const realpath=await line(['rev-parse','--show-toplevel']);
-  const gitCommonDir=await line(['rev-parse','--path-format=absolute','--git-common-dir']);
+  const realpath=hostPath(await line(['rev-parse','--show-toplevel']));
+  const gitCommonDir=hostPath(await line(['rev-parse','--path-format=absolute','--git-common-dir']));
   const head=await line(['rev-parse','HEAD']);
   // Detached HEAD is deliberately represented as null, never silently rebound.
   let branch;
@@ -162,7 +163,26 @@ export function validRevisionName(value:unknown){
  return typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,249}\.md$/.test(value)&&!value.includes('..');
 }
 
-const sameFile=(a:Stats,b:Stats)=>a.dev===b.dev&&a.ino===b.ino&&a.mode===b.mode&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function withFileIdentity<T extends FileIdentity>(stat:T, handle?:{fd:number}) {
+ const {dev,ino}=process.platform==='win32'&&handle?fstatIdentity(handle.fd):stat;
+ return Object.assign(stat,{identity:{dev,ino}});
+}
+
+async function statNamedFile(filename:string) {
+ if(process.platform!=='win32')return withFileIdentity(await fs.lstat(filename));
+ const handle=await openNoFollow(filename,constants.O_RDONLY|constants.O_NONBLOCK);
+ try{return withFileIdentity(await handle.stat(),handle);}
+ finally{await handle.close();}
+}
+
+type IdentifiedStat = Stats & {identity:FileIdentity};
+const sameFile=(a:IdentifiedStat,b:IdentifiedStat)=>sameFileIdentity(a.identity,b.identity)&&a.mode===b.mode&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
 
 export async function readApprovedCopy(options:{gitCommonDir:string;copyPath:string;contentHash:string}){
  try{
@@ -173,16 +193,16 @@ export async function readApprovedCopy(options:{gitCommonDir:string;copyPath:str
   if(arc!=='arc'||handoff!=='handoff'||!validRevisionSlug(slug)||revisions!=='plan-revisions'||!validRevisionName(name)||extra.length)return {ok:false};
 
   await inspectPath(copyPath);
-  const named=await fs.lstat(copyPath);
+  const named=await statNamedFile(copyPath);
   if(!named.isFile())return {ok:false};
-  const handle=await fs.open(copyPath,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  const handle=await openNoFollow(copyPath,constants.O_RDONLY|constants.O_NONBLOCK);
   try{
-   const before=await handle.stat();
+   const before=withFileIdentity(await handle.stat(),handle);
    if(!sameFile(named,before))return {ok:false};
-   const bytes=await handle.readFile();
-   if(!sameFile(before,await handle.stat()))return {ok:false};
+   const bytes=await handle.readFile() as Buffer;
+   if(!sameFile(before,withFileIdentity(await handle.stat(),handle)))return {ok:false};
    await inspectPath(copyPath);
-   if(!sameFile(before,await fs.lstat(copyPath))||hash(bytes)!==contentHash)return {ok:false};
+   if(!sameFile(before,await statNamedFile(copyPath))||hash(bytes)!==contentHash)return {ok:false};
    text(bytes);
    return {ok:true,bytes};
   }finally{await handle.close();}

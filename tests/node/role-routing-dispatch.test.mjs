@@ -1876,6 +1876,30 @@ test('services preflight hold', async t => {
   assert.equal(await leaseCount(f), 0);
 });
 
+test('windows sandbox hold also reports the browser-cdp guidance', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const {WINDOWS_CDP_UNAVAILABLE_MESSAGE} = await import('../../lib/runtime/host-service.mjs');
+  const held = toolAccess => prepareRoleDispatch({context: f.context(), expectedRevision: f.revision, policy: policyWith(),
+    hostOs: 'win32', assignment: request('arc_tester', toolAccess === undefined ? {} : {toolAccess})});
+  const plain = await held();
+  assert.deepEqual(codes(plain), ['platform_sandbox_unmeasured']);
+  assert.equal(Object.hasOwn(plain, 'toolAccess'), false);
+  const result = await held(toolAccessRequest({services: ['browser-cdp']}));
+  assert.equal(result.decision, 'hold');
+  assert.deepEqual(result.reasons, plain.reasons);
+  assert.deepEqual(result.toolAccess, {conditions: [], unavailable: [
+    {mechanism: 'service.browser-cdp', problem: 'isolation_unavailable', message: WINDOWS_CDP_UNAVAILABLE_MESSAGE},
+  ]});
+  for (const other of [toolAccessRequest({services: ['browser-playwright-chromium']}), toolAccessRequest()]) {
+    assert.deepEqual(await held(other), plain);
+  }
+  for (const malformed of [null, 1, 'browser-cdp', {}, {services: 'browser-cdp'}, {services: null}]) {
+    assert.equal(Object.hasOwn(await held(malformed), 'toolAccess'), false, JSON.stringify(malformed));
+  }
+  assert.equal(await leaseCount(f), 0);
+});
+
 test('bridge prepare-dispatch service hold reports toolAccess.unavailable', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);

@@ -188,10 +188,62 @@
       ],
       "standalone": "ok"
     },
+    "host-path.mjs": {
+      "exports": [
+        "assertHostComponent",
+        "hostSep",
+        "hostSepFor",
+        "isHostRoot",
+        "isWithinHostPath",
+        "joinHostPath",
+        "splitHostPath"
+      ],
+      "standalone": "ok"
+    },
+    "host-native.mjs": {
+      "exports": [
+        "FdHandle",
+        "JOB_NAME_CONFLICT_EXIT",
+        "LAUNCHER_EXIT",
+        "aclDigest",
+        "copySecurity",
+        "createJobName",
+        "currentOwner",
+        "directoryIdentity",
+        "fstatIdentity",
+        "hostRuntime",
+        "isOwnedByCurrentUser",
+        "jobOpen",
+        "jobProcessIds",
+        "jobTerminate",
+        "launcherInvocation",
+        "loadNativeFrom",
+        "loadRuntimeNative",
+        "mkdirPrivate",
+        "openDirectoryNoFollowSync",
+        "openNoFollow",
+        "openNoFollowSync",
+        "processTable",
+        "replaceFile",
+        "replaceFileSync",
+        "resolveNativeExecutableFrom",
+        "resolveRuntimeExecutable",
+        "runtimeNativeLocation",
+        "runtimeNativeRoot",
+        "setPrivate",
+        "supportedTuple",
+        "syncDirectory"
+      ],
+      "standalone": "ok"
+    },
     "host-service.mjs": {
       "exports": [
+        "CDP_RELAY_MAX_MESSAGE_BYTES",
         "CHROME_EXECUTABLE",
         "HOST_SERVICES",
+        "LINUX_CDP_START_TIMEOUT_MS",
+        "LINUX_CHROME_CANDIDATES",
+        "LINUX_CHROME_DIR",
         "PLAYWRIGHT_BROWSERS_DIR",
         "PLAYWRIGHT_CHROMIUM_BUNDLES",
         "PLAYWRIGHT_CHROMIUM_EXECUTABLE",
@@ -199,11 +251,16 @@
         "PLAYWRIGHT_MEASURED_VERSION",
         "PREFLIGHT_PROBLEMS",
         "SANDBOX_EXEC",
+        "WINDOWS_CDP_UNAVAILABLE_MESSAGE",
+        "arcTempRoot",
         "hostDirFor",
         "hostServicePreflight",
+        "linuxCdpArgs",
         "playwrightVersionMatches",
         "renderSandboxProfile",
         "resolveGlobalPlaywright",
+        "resolveLinuxChrome",
+        "startCdpRelay",
         "startHostService",
         "writeServicesFile"
       ],
@@ -218,14 +275,21 @@
     },
     "local-cli.mjs": {
       "exports": [
+        "WINDOWS_COMMAND_LINE_LIMIT",
+        "checkWindowsCommandLine",
+        "execGit",
         "localCliEnvironment",
         "probeCliVersion",
         "probeCodexAuthStatus",
         "probeCodexLoginStatus",
         "probePlatformAuth",
+        "resolveCommand",
         "resolveConfigHome",
+        "resolveGit",
         "resolveLocalCli",
-        "unknownPlatformMessage"
+        "spawnGitSync",
+        "unknownPlatformMessage",
+        "windowsCommandLineLength"
       ],
       "standalone": "ok"
     },
@@ -288,10 +352,12 @@
         "buildCodexArgs",
         "buildGeminiArgs",
         "buildGrokArgs",
+        "claudeReadRule",
         "codexConfigHasArcMcpServer",
         "codexFilesystemEntries",
         "parseCompositeProfile",
         "parseGrok",
+        "platformSandboxHold",
         "renderCodexTable"
       ],
       "standalone": "ok"
@@ -466,6 +532,7 @@
         "parseProcessTable",
         "processAlive",
         "processStartTime",
+        "readJobRecord",
         "reapDescendants",
         "reapHostServicesAt",
         "reapRecordedDescendants",
@@ -475,7 +542,10 @@
         "sampleProcessTable",
         "segmentDirectory",
         "startSupervisor",
-        "writeHostServicesSnapshot"
+        "terminateRecordedJob",
+        "writeHostServicesSnapshot",
+        "writeJobRecord",
+        "writeServicesFile"
       ],
       "standalone": "ok"
     },
@@ -498,6 +568,7 @@
     "scope.mjs": {
       "exports": [
         "absolute",
+        "hostPath",
         "inspectPath",
         "observeCooperativeTarget",
         "validateObservedTarget",
@@ -521,6 +592,7 @@
       "exports": [
         "applyTargetPreparationTransition",
         "evaluateTargetPreparation",
+        "observedFileMode",
         "readTargetPreparationEvidence",
         "validateTargetPreparationRecord"
       ],

@@ -1,15 +1,19 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
-import { spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import {runtimeRegistryOf} from './platform-registry.mjs';
-import type {ChildProcessByStdio} from 'node:child_process';
+import type {ChildProcessByStdio, ExecFileOptionsWithStringEncoding, SpawnSyncOptionsWithBufferEncoding, SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns} from 'node:child_process';
 import type {Readable} from 'node:stream';
 import type {HomeContext,RegistryContext} from './platform-registry.mjs';
 
 // Codex app-server JSON-RPC replies; classify() checks each field before use.
 type Dict=Record<string,any>;
-export type LocalCliContext=Readonly<{platform:string;executable:string;cwd:string;configHome:string}>;
+export type LocalCliContext=Readonly<{platform:string;executable:string;prefixArgs:readonly string[];cwd:string;configHome:string}>;
+export type ResolvedCommand = {file:string;prefixArgs:readonly string[]};
+export type CommandResolution = ResolvedCommand | {reason:'cli_not_found'|'cli_unsupported_launcher'};
+type CommandIo = {statSync:typeof fs.statSync;readFileSync:typeof fs.readFileSync;realpathSync:(p:string)=>string};
 type CliContext=Partial<LocalCliContext&{reason:string}>;
 type Pending={id:number;method:string;resolve:(value:unknown)=>void;reject:()=>void};
 const environments = new WeakMap<object,NodeJS.ProcessEnv>();
@@ -26,6 +30,103 @@ export function resolveConfigHome(platform:unknown, context:HomeContext&Registry
   if (!descriptor) throw Error(unknownPlatformMessage(platform, registry.byDisplayOrder().map(({id}) => id)));
   return descriptor.home.resolve(context);
 }
+function isCommandFile(file:string, io:CommandIo) {
+  try { return io.statSync(file).isFile(); } catch { return false; }
+}
+function isInsideWindowsDirectory(dir:string, file:string) {
+  const relative = path.win32.relative(dir, file);
+  return !!relative && relative !== '..' && !relative.startsWith('..\\') && !path.win32.isAbsolute(relative);
+}
+function resolveWindowsShim(shim:string, io:CommandIo):CommandResolution {
+  const unsupported = {reason: 'cli_unsupported_launcher'} as const;
+  try {
+    const targets = io.readFileSync(shim, 'utf8').split(/\r?\n/)
+      .flatMap(line => Array.from(line.matchAll(/"(%dp0%|%~dp0)\\([^"]+)"/g), match => match[2]))
+      .filter(target => path.win32.basename(target).toLowerCase() !== 'node.exe');
+    if (targets.length !== 1 || path.win32.parse(targets[0]).root) return unsupported;
+    const dir = path.win32.dirname(shim);
+    const target = path.win32.resolve(dir, targets[0]);
+    if (!isInsideWindowsDirectory(dir, target)) return unsupported;
+    const file = io.realpathSync(target);
+    if (!isInsideWindowsDirectory(io.realpathSync(dir), file) || !isCommandFile(file, io)) return unsupported;
+    const ext = path.win32.extname(file).toLowerCase();
+    if (ext === '.exe' || ext === '.com') return {file, prefixArgs: []};
+    if (ext === '.js' || ext === '.cjs' || ext === '.mjs') return {file: process.execPath, prefixArgs: [file]};
+  } catch { return unsupported; }
+  return unsupported;
+}
+export function resolveCommand(name:string, {env, cwd, platform = process.platform, io = fs}:{
+  env:NodeJS.ProcessEnv;cwd?:string;platform?:NodeJS.Platform;io?:CommandIo;
+}):CommandResolution {
+  if (platform === 'win32') {
+    const key = Object.keys(env).find(key => key.toLowerCase() === 'path');
+    for (const dir of (key === undefined ? '' : env[key] ?? '').split(';')) {
+      if (!path.win32.isAbsolute(dir) || path.win32.parse(dir).root.length === 1) continue;
+      for (const ext of ['.exe', '.com', '.cmd']) {
+        const file = path.win32.join(dir, name + ext);
+        if (isCommandFile(file, io)) return ext === '.cmd' ? resolveWindowsShim(file, io) : {file, prefixArgs: []};
+      }
+    }
+  } else {
+    const dirs = typeof env.PATH === 'string' ? env.PATH.split(path.delimiter) : [];
+    for (const dir of dirs) {
+      const file = path.resolve(cwd ?? process.cwd(), dir || '.', name);
+      try {
+        if (io.statSync(file).isFile()) {
+          fs.accessSync(file, fs.constants.X_OK);
+          return {file, prefixArgs: []};
+        }
+      } catch { /* continue PATH search */ }
+    }
+  }
+  return {reason: 'cli_not_found'};
+}
+type GitDeps = {platform?:NodeJS.Platform;io?:CommandIo};
+/** win32 runs only the PATH-resolved absolute git; POSIX keeps the bare name. null means not found (J83). */
+export function resolveGit(env:NodeJS.ProcessEnv, {platform = process.platform, io = fs}:GitDeps = {}):string|null {
+  if (platform !== 'win32') return 'git';
+  const command = resolveCommand('git', {env, platform, io});
+  return 'reason' in command || command.prefixArgs.length ? null : command.file;
+}
+const gitNotFound = (args:string[]) => Object.assign(Error('spawn git ENOENT'), {code: 'ENOENT', errno: -4058, syscall: 'spawn git', path: 'git', spawnargs: args});
+export function spawnGitSync(args:string[], options:SpawnSyncOptionsWithStringEncoding, deps?:GitDeps&{spawn?:typeof spawnSync}):SpawnSyncReturns<string>;
+export function spawnGitSync(args:string[], options:SpawnSyncOptionsWithBufferEncoding, deps?:GitDeps&{spawn?:typeof spawnSync}):SpawnSyncReturns<Buffer>;
+export function spawnGitSync(args:string[], options:any, deps:GitDeps&{spawn?:typeof spawnSync} = {}):any {
+  const file = resolveGit(options.env ?? process.env, deps);
+  if (file === null) return {error: gitNotFound(args), status: null, signal: null, output: null, pid: 0, stdout: null, stderr: null};
+  return (deps.spawn ?? spawnSync)(file, args, options);
+}
+export async function execGit(args:string[], options:ExecFileOptionsWithStringEncoding, deps:GitDeps&{execFile?:(file:string,args:string[],options:ExecFileOptionsWithStringEncoding)=>Promise<{stdout:string;stderr:string}>} = {}):Promise<{stdout:string;stderr:string}> {
+  const file = resolveGit(options.env ?? process.env, deps);
+  if (file === null) throw gitNotFound(args);
+  // promisify per call so a patched child_process.execFile is honoured.
+  return (deps.execFile ?? promisify(execFile))(file, args, options);
+}
+export const WINDOWS_COMMAND_LINE_LIMIT = 32000;
+export function windowsCommandLineLength(file:string, args:readonly string[]):number {
+  let length = args.length;
+  for (const arg of [file, ...args]) {
+    length += arg.length;
+    if (arg.length !== 0 && !/[ \t"]/.test(arg)) continue;
+    length += 2;
+    let backslashes = 0;
+    for (const char of arg) {
+      if (char === '\\') {
+        backslashes++;
+      } else {
+        if (char === '"') length += backslashes + 1;
+        backslashes = 0;
+      }
+    }
+    length += backslashes;
+  }
+  return length;
+}
+export function checkWindowsCommandLine(file:string, args:readonly string[], platform = process.platform):null|{reason:'command_line_too_long'} {
+  return platform === 'win32' && windowsCommandLineLength(file, args) > WINDOWS_COMMAND_LINE_LIMIT
+    ? {reason: 'command_line_too_long'}
+    : null;
+}
 export function resolveLocalCli(platform:unknown, { cwd, userHome, env = process.env, runtimePlatforms }:HomeContext&RegistryContext = {}) {
   const descriptor = runtimeRegistryOf({runtimePlatforms}).getPlatform(platform);
   if (!descriptor) return { platform, reason: 'unsupported_platform' };
@@ -34,14 +135,9 @@ export function resolveLocalCli(platform:unknown, { cwd, userHome, env = process
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || path.resolve(cwd) !== cwd || !fs.statSync(cwd).isDirectory()) return { platform, reason: 'invalid_cwd' };
     home = resolveConfigHome(platform, { cwd, userHome, env, runtimePlatforms });
   } catch { return { platform, reason: 'invalid_context' }; }
-  const dirs = typeof env.PATH === 'string' ? env.PATH.split(path.delimiter) : [];
-  let executable;
-  for (const dir of dirs) {
-    const candidate = path.resolve(cwd, dir || '.', descriptor.cli.command);
-    try { if (fs.statSync(candidate).isFile()) { fs.accessSync(candidate, fs.constants.X_OK); executable = candidate; break; } } catch { /* continue PATH search */ }
-  }
-  if (!executable) return { platform, reason: 'cli_not_found' };
-  const context = Object.freeze({ platform, executable, cwd, configHome: home } as LocalCliContext);
+  const command = resolveCommand(descriptor.cli.command, {env, cwd});
+  if ('reason' in command) return { platform, reason: command.reason };
+  const context = Object.freeze({ platform, executable: command.file, prefixArgs: Object.freeze(command.prefixArgs), cwd, configHome: home } as LocalCliContext);
   environments.set(context, Object.freeze({ ...env, [descriptor.home.env]: home }));
   authKinds.set(context, descriptor.auth.kind);
   return context;
@@ -53,7 +149,10 @@ export async function probeCodexAuthStatus(context:CliContext, { signal, timeout
   if (!environments.has(context) || context.platform !== 'codex') return result('unknown', context?.reason ?? 'invalid_context');
   if (signal?.aborted) return result('unknown', 'aborted');
   let child;
-  try { child = spawn(context.executable!, ['app-server'], { cwd: context.cwd, env: localCliEnvironment(context), stdio: ['pipe', 'pipe', 'pipe'], shell: false }); }
+  const args = [...context.prefixArgs!, 'app-server'];
+  const tooLong = checkWindowsCommandLine(context.executable!, args);
+  if (tooLong) return result('unknown', tooLong.reason);
+  try { child = spawn(context.executable!, args, { cwd: context.cwd, env: localCliEnvironment(context), stdio: ['pipe', 'pipe', 'pipe'], shell: false }); }
   catch { return result('unknown', 'cli_execution_error'); }
   let closed = false, failure:string|undefined, pending:Pending|null|undefined, nextId = 0, buffer = '', outputBytes = 0;
   const decoder = new StringDecoder('utf8');
@@ -146,7 +245,10 @@ export async function probeCodexLoginStatus(context:CliContext, { signal, timeou
   if (!environments.has(context) || context.platform !== 'codex') return result('unknown', context?.reason ?? 'invalid_context');
   if (signal?.aborted) return result('unknown', 'aborted');
   let child;
-  try { child = spawn(context.executable!, ['login', 'status'], { cwd: context.cwd, env: localCliEnvironment(context), stdio: ['ignore', 'pipe', 'pipe'], shell: false }); }
+  const args = [...context.prefixArgs!, 'login', 'status'];
+  const tooLong = checkWindowsCommandLine(context.executable!, args);
+  if (tooLong) return result('unknown', tooLong.reason);
+  try { child = spawn(context.executable!, args, { cwd: context.cwd, env: localCliEnvironment(context), stdio: ['ignore', 'pipe', 'pipe'], shell: false }); }
   catch { return result('unknown', 'status_command_failed'); }
   let closed = false, stderr = '', outputBytes = 0, timer:ReturnType<typeof setTimeout>, resolveClosed!:()=>void;
   const closedPromise = new Promise<void>(resolve => { resolveClosed = resolve; });
@@ -198,13 +300,16 @@ export async function probePlatformAuth(context:CliContext, { signal, timeoutMs 
   if (platform !== 'claude') return result('unknown', 'invalid_context');
   if (!environments.has(context)) return result('unknown', context?.reason ?? 'invalid_context');
   if (signal?.aborted) return result('unknown', 'aborted');
+  const args = [...context.prefixArgs!, 'auth', 'status', '--json'];
+  const tooLong = checkWindowsCommandLine(context.executable!, args);
+  if (tooLong) return result('unknown', tooLong.reason);
   return new Promise(resolve => {
     let child:ChildProcessByStdio<null,Readable,Readable>|undefined, output = '', stderr = '', overflow = false, done = false, reason;
     const finish = (value:unknown) => { if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', abort); resolve(value); };
     const abort = () => { reason = 'aborted'; child?.kill(); finish(result('unknown', reason)); };
     const timer = setTimeout(() => { reason = 'timeout'; child?.kill(); finish(result('unknown', reason)); }, Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 10000);
     signal?.addEventListener('abort', abort, { once: true });
-    try { child = spawn(context.executable!, ['auth', 'status', '--json'], { cwd: context.cwd, env: localCliEnvironment(context), stdio: ['ignore', 'pipe', 'pipe'], shell: false }); }
+    try { child = spawn(context.executable!, args, { cwd: context.cwd, env: localCliEnvironment(context), stdio: ['ignore', 'pipe', 'pipe'], shell: false }); }
     catch { finish(result('unknown', 'cli_execution_error')); return; }
     child.stdout.on('data', chunk => { if (output.length + chunk.length > 65536) overflow = true; else if (!overflow) output += chunk.toString(); });
     child.stderr.on('data', chunk => { if (stderr.length + chunk.length > 65536) overflow = true; else if (!overflow) stderr += chunk.toString(); });
@@ -223,13 +328,16 @@ export async function probePlatformAuth(context:CliContext, { signal, timeoutMs 
 export async function probeCliVersion(context:CliContext, { signal, timeoutMs = 10000 }:{signal?:AbortSignal;timeoutMs?:number} = {}) {
   const result = (version:string|null, reason?:string) => ({ version, ...(reason ? { reason } : {}) });
   if (!environments.has(context) || signal?.aborted) return result(null, 'cli_execution_error');
+  const args = [...context.prefixArgs!, '--version'];
+  const tooLong = checkWindowsCommandLine(context.executable!, args);
+  if (tooLong) return result(null, tooLong.reason);
   return new Promise(resolve => {
     let child:ChildProcessByStdio<null,Readable,Readable>|undefined, output = '', overflow = false, done = false;
     const finish = (value:unknown) => { if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', abort); resolve(value); };
     const abort = () => { child?.kill(); finish(result(null, 'cli_execution_error')); };
     const timer = setTimeout(() => { child?.kill(); finish(result(null, 'timeout')); }, Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 10000);
     signal?.addEventListener('abort', abort, { once: true });
-    try { child = spawn(context.executable!, ['--version'], { cwd: context.cwd, env: localCliEnvironment(context), stdio: ['ignore', 'pipe', 'pipe'], shell: false }); }
+    try { child = spawn(context.executable!, args, { cwd: context.cwd, env: localCliEnvironment(context), stdio: ['ignore', 'pipe', 'pipe'], shell: false }); }
     catch { finish(result(null, 'cli_execution_error')); return; }
     child.stdout.on('data', chunk => { if (output.length + chunk.length > 65536) overflow = true; else if (!overflow) output += chunk.toString(); });
     child.stderr.on('data', chunk => { if (chunk.length > 65536) overflow = true; });

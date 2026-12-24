@@ -1,3 +1,4 @@
+import {JOB_NAME_CONFLICT_EXIT, LAUNCHER_EXIT, createJobName, currentOwner, isOwnedByCurrentUser, jobOpen, jobProcessIds, jobTerminate, launcherInvocation, mkdirPrivate, openDirectoryNoFollowSync, openNoFollow, openNoFollowSync, processTable, replaceFile, replaceFileSync, resolveRuntimeExecutable} from './host-native.mjs';
 // Detached supervisor for bridge dispatches: the only code that starts a bridge child CLI.
 // It records state transitions under the routing lock, observes the child stream, enforces timeout/cancel, and writes the terminal state only after the child's exit is observed.
 import fs from 'node:fs';
@@ -13,17 +14,16 @@ import {GEMINI_CONTRACT, normalizeGeminiStreamEvent, evaluateGeminiObservation} 
 import {CODEX_PROFILE_SANDBOX_TYPE, DEFAULT_POLICY, DESCENDANT_LIMIT, DESCENDANT_SAMPLE_MS, reason, bridgeGateReasons} from './role-dispatch-policy.mjs';
 import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES, listLeases, readWorktreeRecord, worktreeWriters} from './role-dispatch-store.mjs';
 import {withRoutingLock, readActivation, resolveRuntimeHomes} from './role-routing.mjs';
-import {resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
-import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, codexConfigHasArcMcpServer} from './role-bridge-args.mjs';
+import {checkWindowsCommandLine, resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
+import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, codexConfigHasArcMcpServer, platformSandboxHold} from './role-bridge-args.mjs';
 import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, evaluateClaudeInit, evaluateCodexContext, readClaudeTranscriptEffort, readCodexTurnContext, classifyFailure, snapshotWorktree, snapshotControlFiles, observeHeadAdvance, detectViolations, toleratedRecord, allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {getPlatform, routingProfileFile} from './platform-registry.mjs';
 import {buildToolContext, collectEvidence, createScratch, hasRetainedCleanup, prepareToolchainScratch, removeScratch, toolAccessPreflight, toolAccessReasons, TOOL_ACCESS_ADAPTERS} from './tool-access.mjs';
-import {hostDirFor, startHostService, writeServicesFile} from './host-service.mjs';
+import {hostDirFor, startHostService, writeServicesFile as writePosixServicesFile} from './host-service.mjs';
 import {isUiRole, parseUiEvidenceBlock, uiEvidenceProblems, uiSurfacesOf} from './ui-evidence.mjs';
 import {copyUiSkills, loadUiSkills, removeLeftoverUiSkills, removeUiSkills} from './ui-skills.mjs';
 import type {UiProblem} from './ui-evidence.mjs';
 import type {UiSkillsCopy} from './ui-skills.mjs';
-import type {FileHandle} from 'node:fs/promises';
 import type {ChildProcessByStdio} from 'node:child_process';
 import type {Readable, Writable} from 'node:stream';
 import type {PlatformRegistry} from './platform-registry.mjs';
@@ -44,10 +44,12 @@ type SupervisorTarget=WorktreeTarget&{realpath:string;gitCommonDir:string;gitDir
 type ProcessIdentity={pid:number;startTime:string};
 type SupervisorChild=ChildProcessByStdio<Writable,Readable,Readable>;
 type Exit={code:number|null;signal:NodeJS.Signals|null;spawnError?:boolean;unobserved?:boolean};
+type OwnershipOptions = Parameters<typeof createScratch>[1];
+type HostOptions = NonNullable<Parameters<typeof processTable>[0]>;
 type ScratchIo={create:typeof createScratch;collect:typeof collectEvidence;remove:typeof removeScratch;prepare:typeof prepareToolchainScratch};
 type HostServiceIo=NonNullable<Parameters<typeof startHostService>[0]['io']>&{start?:typeof startHostService};
 type HostServiceRecord={id:string;started:boolean;endpoint:object|null;client?:object;stop?:()=>Promise<string>;cleanup?:string};
-type SupervisorOptions={codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv;policy?:RoutingPolicy;heartbeatMs?:number;graceMs?:number;descendantSampleMs?:number;descendantLimit?:number;sampleProcesses?:()=>Promise<ProcessEntry[]|null>;stopSignal?:AbortSignal;eventsMaxBytes?:number;codexWaitMs?:number;lockRetryMs?:number;lockDeadlineMs?:number;scratchIo?:Partial<ScratchIo>;hostServiceIo?:HostServiceIo;runtimePlatforms?:PlatformRegistry;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;killProcess?:typeof process.kill;signalGroup?:typeof process.kill;afterSpawn?:(child:SupervisorChild)=>unknown;timeoutMs?:number};
+type SupervisorOptions={codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv;policy?:RoutingPolicy;heartbeatMs?:number;graceMs?:number;descendantSampleMs?:number;descendantLimit?:number;sampleProcesses?:()=>Promise<ProcessEntry[]|null>;stopSignal?:AbortSignal;eventsMaxBytes?:number;codexWaitMs?:number;lockRetryMs?:number;lockDeadlineMs?:number;scratchIo?:Partial<ScratchIo>;hostServiceIo?:HostServiceIo;runtimePlatforms?:PlatformRegistry;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;killProcess?:typeof process.kill;signalGroup?:typeof process.kill;afterSpawn?:(child:SupervisorChild)=>unknown;timeoutMs?:number;hostOs?:NodeJS.Platform;native?:HostOptions['native'];spawn?:typeof spawn;resolveLauncher?:()=>string};
 type ObserveOptions={state:Dict;invocation:Dict;homes:RuntimeHomes;requested:Dict;terminalClaim:Dict;lease:Lease;readContext:()=>ReturnType<typeof readCodexTurnContext>;policy:RoutingPolicy};
 type SupervisorImplementation={resume?:string;normalize:(raw:Dict)=>Dict|null|undefined;observe:(options:ObserveOptions)=>Promise<Dict>;resultPath:(state:Dict,resultFile:string)=>Promise<string|null>;session:(state:Dict)=>string|null|undefined};
 
@@ -114,15 +116,18 @@ export const SUPERVISOR_PLATFORM_IDS = Object.freeze([...SUPERVISOR_IMPLEMENTATI
 
 const normalizePsWhitespace = (value:string) => value.trim().replace(/\s+/g, ' ');
 
-/** `ps -o lstart=` start time; used with the pid to tell a live process from a reused pid. Null when ps is unavailable or the pid is gone. */
-export function processStartTime(pid:number) {
+/** `ps -o lstart=` start time (win32: FILETIME decimal string from the process table); used with the pid to tell a live process from a reused pid. Null when the source is unavailable, the pid is gone or the start time is unknown. */
+export function processStartTime(pid:number, options?:HostOptions) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
+  if ((options?.platform ?? process.platform) === 'win32') {
+    try { return processTable(options).find(row => row.pid === pid)?.startTime ?? null; } catch { return null; }
+  }
   const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {encoding: 'utf8', env: {PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C'}, timeout: 5000});
   if (result.error || result.status !== 0) return null;
   return normalizePsWhitespace(result.stdout) || null;
 }
-export function processAlive({pid, startTime}:{pid:number;startTime:string} = {} as {pid:number;startTime:string}) {
-  const current = processStartTime(pid);
+export function processAlive({pid, startTime}:{pid:number;startTime:string} = {} as {pid:number;startTime:string}, options?:HostOptions) {
+  const current = processStartTime(pid, options);
   return current !== null && current === startTime;
 }
 
@@ -212,7 +217,7 @@ export function createDescendantTracker({rootPid, rootPgid, selfPid, limit = DES
 
 export async function reapDescendants(entries:ProcessEntry[], {sample = sampleProcessTable, kill = process.kill, graceMs = DEFAULT_POLICY.cancelGraceMs, timeoutMs = 500, truncated = false}:{sample?:()=>Promise<ProcessEntry[]|null>;kill?:typeof process.kill;graceMs?:number;timeoutMs?:number;truncated?:boolean} = {}) {
   const observed = entries.length, denied = new Set<number>();
-  const uid = process.geteuid?.();
+  const uid = currentOwner();
   const readSample = async () => {
     try {
       const table = await sample();
@@ -277,12 +282,12 @@ const DESCENDANT_START = new RegExp(`^${LSTART.source}$`);
 export const descendantRecord = (stats:DescendantStats|null|undefined) => stats && (stats.observed > 0 || stats.truncated) ? {escapedDescendants: stats} : {};
 
 export async function reapRecordedDescendants(artifactDir:string, lease:Lease, options?:Parameters<typeof reapDescendants>[1]) {
-  let file:FileHandle|undefined;
+  let file:Awaited<ReturnType<typeof openNoFollow>>|undefined;
   try {
-    file = await fsp.open(path.join(artifactDir, DESCENDANTS_FILE), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    file = await openNoFollow(path.join(artifactDir, DESCENDANTS_FILE), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     const stat = await file.stat();
-    if (!stat.isFile() || stat.uid !== process.geteuid?.() || stat.size > 65536) return {};
-    const snapshot = JSON.parse(await file.readFile('utf8'));
+    if (!stat.isFile() || !fileOwnedByCurrentUser(stat, file.fd) || stat.size > 65536) return {};
+    const snapshot = JSON.parse(await file.readFile('utf8') as string);
     const {version, dispatchId, segment, rootPid, rootPgid, rootStartTime, truncated, entries} = snapshot;
     // Bind the snapshot to its lease. Tampering by a user with the same UID is outside this boundary.
     if (Object.keys(snapshot).length !== 8 || version !== 1 || dispatchId !== lease.dispatchId || segment !== (lease.segment ?? 0) || !validPid(rootPid) || rootPid !== lease.child?.pid || rootPgid !== rootPid) return {};
@@ -300,6 +305,32 @@ export async function reapRecordedDescendants(artifactDir:string, lease:Lease, o
   finally { await file?.close().catch(() => {}); }
 }
 
+function fileOwnedByCurrentUser(stat:fs.Stats, fd:number, owner?:number|string, options?:OwnershipOptions) {
+  return (options?.platform ?? process.platform) === 'win32' ? isOwnedByCurrentUser(fd, options) : stat.uid === (owner ?? currentOwner());
+}
+
+function directoryOwnedByCurrentUser(directory:string, stat:fs.Stats, owner?:number|string, options?:OwnershipOptions) {
+  if (!stat.isDirectory()) return false;
+  if ((options?.platform ?? process.platform) !== 'win32') return stat.uid === (owner ?? currentOwner());
+  const fd = openDirectoryNoFollowSync(directory, options);
+  try {
+    const opened = fs.fstatSync(fd);
+    return opened.dev === stat.dev && opened.ino === stat.ino && isOwnedByCurrentUser(fd, options);
+  } finally { fs.closeSync(fd); }
+}
+
+const CREATE_PRIVATE_FILE = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL;
+
+export async function writeServicesFile(scratch:string, records:Parameters<typeof writePosixServicesFile>[1]) {
+  if (process.platform !== 'win32') return writePosixServicesFile(scratch, records);
+  const endpoints = Object.fromEntries(records.map(({id, endpoint, client}) => [
+    id, client ? {...endpoint, client} : endpoint,
+  ]));
+  const file = await openNoFollow(path.join(scratch, 'services.json'), CREATE_PRIVATE_FILE, 0o600);
+  try { await file.writeFile(JSON.stringify(endpoints) + '\n'); }
+  finally { await file.close(); }
+}
+
 const HOST_SERVICES_FILE = 'host-services.json';
 const HOST_SERVICES_MAX_BYTES = 16384;
 const dirIdentity = ({dev, ino}:Identity) => ({dev, ino});
@@ -308,15 +339,84 @@ const hasKeys = (value:unknown, keys:string[]) => value && typeof value === 'obj
 const validDirIdentity = (value:Dict) => hasKeys(value, ['dev', 'ino']) && Number.isSafeInteger(value.dev)
   && Number.isSafeInteger(value.ino) && value.ino > 0;
 
-export function writeHostServicesSnapshot(artifactDir:string, snapshot:Dict) {
-  const filename = path.join(artifactDir, HOST_SERVICES_FILE);
+function writePrivateFileAtomic(filename:string, bytes:string) {
   const temporary = `${filename}.${crypto.randomUUID()}.tmp`;
   try {
-    fs.writeFileSync(temporary, JSON.stringify(snapshot) + '\n', {mode: 0o600, flag: 'wx'});
-    fs.renameSync(temporary, filename);
-  } finally {
-    try { fs.unlinkSync(temporary); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    if (process.platform === 'win32') {
+      const fd = openNoFollowSync(temporary, CREATE_PRIVATE_FILE, 0o600);
+      try { fs.writeFileSync(fd, bytes); }
+      finally { fs.closeSync(fd); }
+    } else {
+      fs.writeFileSync(temporary, bytes, {mode: 0o600, flag: 'wx'});
+    }
+    replaceFileSync(temporary, filename);
+  } catch (error) {
+    try { fs.unlinkSync(temporary); } catch {}
+    throw error;
   }
+}
+
+export function writeHostServicesSnapshot(artifactDir:string, snapshot:Dict) {
+  writePrivateFileAtomic(path.join(artifactDir, HOST_SERVICES_FILE), JSON.stringify(snapshot) + '\n');
+}
+
+const JOB_FILE = 'job.json';
+const JOB_MAX_BYTES = 4096;
+const JOB_NAME = /^Local\\arc-job-[^\\/\s]{8}-[0-9a-f]{16}$/;
+const FILETIME_TEXT = /^\d{1,20}$/;
+type JobRecord = {version:1;dispatchId:string;segment:number;kind:'child'|'supervisor';jobName:string;launcherPid:number|null;launcherStartTime:string|null};
+
+/** win32 only: records the Job name (J64) so a later cleanup can open the Job without guessing. */
+export function writeJobRecord(artifactDir:string, record:JobRecord) {
+  writePrivateFileAtomic(path.join(artifactDir, JOB_FILE), JSON.stringify(record) + '\n');
+}
+
+/** Reads job.json through an opened descriptor and returns it only when every field is well formed and bound to the lease. */
+export async function readJobRecord(artifactDir:string, lease:{dispatchId:string;segment?:number}):Promise<JobRecord|null> {
+  let file:Awaited<ReturnType<typeof openNoFollow>>|undefined;
+  try {
+    file = await openNoFollow(path.join(artifactDir, JOB_FILE), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    const stat = await file.stat();
+    if (!stat.isFile() || !fileOwnedByCurrentUser(stat, file.fd) || stat.size > JOB_MAX_BYTES) return null;
+    const bytes = Buffer.alloc(JOB_MAX_BYTES + 1);
+    const {bytesRead} = await file.read(bytes, 0, bytes.length, 0);
+    if (bytesRead !== stat.size) return null;
+    const record = JSON.parse(bytes.toString('utf8', 0, bytesRead));
+    if (!hasKeys(record, ['version', 'dispatchId', 'segment', 'kind', 'jobName', 'launcherPid', 'launcherStartTime'])
+      || record.version !== 1 || record.dispatchId !== lease.dispatchId || record.segment !== (lease.segment ?? 0)
+      || (record.kind !== 'child' && record.kind !== 'supervisor')
+      || typeof record.jobName !== 'string' || !JOB_NAME.test(record.jobName) || !record.jobName.startsWith(`Local\\arc-job-${lease.dispatchId.slice(0, 8)}-`)
+      || (record.launcherPid !== null && !validPid(record.launcherPid))
+      || (record.launcherStartTime !== null && (typeof record.launcherStartTime !== 'string' || !FILETIME_TEXT.test(record.launcherStartTime)))
+      || (record.launcherPid === null && record.launcherStartTime !== null)) return null;
+    return record;
+  } catch { return null; }
+  finally { await file?.close().catch(() => {}); }
+}
+
+const isNoJob = (error:unknown) => (error as NodeJS.ErrnoException|null)?.code === 'ENOENT';
+
+/** Terminates the Job named in job.json after verifying the recorded launcher; no Job is opened for any other process. 'gone': the launcher is no longer running. 'unverified': identity or emptiness could not be established. 'record_unavailable': job.json is missing, corrupt or not bound to this dispatch. */
+export async function terminateRecordedJob(artifactDir:string, lease:{dispatchId:string;segment?:number}, identity:{pid:number;startTime:string|null}, kind:'child'|'supervisor', io:HostOptions, {graceMs = DEFAULT_POLICY.cancelGraceMs}:{graceMs?:number} = {}) {
+  const record = await readJobRecord(artifactDir, lease);
+  if (!record || record.kind !== kind) return 'record_unavailable' as const;
+  if (record.launcherPid !== identity.pid || record.launcherStartTime === null || record.launcherStartTime !== identity.startTime) return 'unverified' as const;
+  let row;
+  try { row = processTable(io).find(entry => entry.pid === identity.pid); } catch { return 'unverified' as const; }
+  // The Job closed with its launcher, which ends every member (KILL_ON_JOB_CLOSE).
+  if (!row) return 'gone' as const;
+  if (row.startTime === null) return 'unverified' as const;
+  if (row.startTime !== record.launcherStartTime) return 'gone' as const;
+  try {
+    const job = jobOpen(record.jobName, io);
+    jobTerminate(job, io);
+    const deadline = Date.now() + Math.max(graceMs, 500);
+    for (;;) {
+      if (jobProcessIds(job, io).length === 0) return 'terminated' as const;
+      if (Date.now() >= deadline) return 'unverified' as const;
+      await sleep(25);
+    }
+  } catch (error) { return isNoJob(error) ? 'gone' as const : 'unverified' as const; }
 }
 
 function hostServiceGroupStatus(pgid:number) {
@@ -352,7 +452,7 @@ async function reapHostServiceGroup(entry:ProcessEntry, graceMs:number, supervis
   const safeMembers = (table:ProcessTable) => {
     const lineage = supervisorLineage(table, process.pid);
     const members = groupMembers(table);
-    if (members.some(row => row.uid !== process.geteuid!() || lineage.has(row.pid))) throw Error('Unverified service group');
+    if (members.some(row => row.uid !== currentOwner() || lineage.has(row.pid))) throw Error('Unverified service group');
     return members;
   };
   const signal = (name:NodeJS.Signals) => {
@@ -392,16 +492,16 @@ const quarantineOptions = (artifactDir:string, anchorHome:string, lease:Lease) =
   artifactDir, fallbackDir: dispatchDirectory(anchorHome), quarantineKey: `${lease.dispatchId}-${lease.segment ?? 0}`,
 });
 
-export async function reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs, pendingPgid}:{artifactDir:string;lease:Lease;scratch:string;scratchParent?:string|null;anchorHome:string;graceMs:number;pendingPgid?:number}) {
-  let file:FileHandle|undefined, evidence:Awaited<ReturnType<typeof collectEvidence>>|null = null;
+export async function reapHostServicesAt({artifactDir, lease, scratch, scratchParent, anchorHome, graceMs, pendingPgid}:{artifactDir:string;lease:Lease;scratch:string;scratchParent?:string|null;anchorHome:string;graceMs:number;pendingPgid?:number}, options?:OwnershipOptions) {
+  let file:Awaited<ReturnType<typeof openNoFollow>>|undefined, evidence:Awaited<ReturnType<typeof collectEvidence>>|null = null;
   const warning = () => ({cleanup: 'warning', evidence});
   try {
     const requested = lease.toolAccess.services;
-    const uid = process.geteuid!();
+    const uid = (options?.platform ?? process.platform) === 'win32' ? undefined : currentOwner();
     const hostDir = hostDirFor(lease.dispatchId);
-    file = await fsp.open(path.join(artifactDir, HOST_SERVICES_FILE), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    file = await openNoFollow(path.join(artifactDir, HOST_SERVICES_FILE), fs.constants.O_RDONLY | fs.constants.O_NONBLOCK, undefined, options);
     const stat = await file.stat();
-    if (!stat.isFile() || stat.uid !== uid || stat.size > HOST_SERVICES_MAX_BYTES) return warning();
+    if (!stat.isFile() || !fileOwnedByCurrentUser(stat, file.fd, uid, options) || stat.size > HOST_SERVICES_MAX_BYTES) return warning();
     const bytes = Buffer.alloc(HOST_SERVICES_MAX_BYTES + 1);
     const {bytesRead} = await file.read(bytes, 0, bytes.length, 0);
     if (bytesRead !== stat.size) return warning();
@@ -431,10 +531,10 @@ export async function reapHostServicesAt({artifactDir, lease, scratch, scratchPa
     if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return warning();
     if (scratchParent) {
       const parentStat = await fsp.lstat(scratchParent);
-      if (!parentStat.isDirectory() || parentStat.uid !== uid) return warning();
+      if (!directoryOwnedByCurrentUser(scratchParent, parentStat, uid, options)) return warning();
     }
     const cleanup = {...quarantineOptions(artifactDir, anchorHome, lease), missingOk: true};
-    if (await hasRetainedCleanup(scratch, cleanup) || await hasRetainedCleanup(hostDir, cleanup)) return warning();
+    if (await hasRetainedCleanup(scratch, cleanup, options) || await hasRetainedCleanup(hostDir, cleanup, options)) return warning();
     evidence = await collectEvidence({scratch, artifactDir, identity: snapshot.scratch, recovery: true});
     if (nativePending) {
       if (hostServiceGroupStatus(pendingPgid!) !== 'gone') return warning();
@@ -442,8 +542,8 @@ export async function reapHostServicesAt({artifactDir, lease, scratch, scratchPa
       await recoveryProcessTable(lease.supervisor);
     }
     if (lease.child && hostServiceGroupStatus(lease.child.pid) !== 'gone') return warning();
-    const scratchRemoved = await removeScratch(scratch, {...cleanup, identity: snapshot.scratch});
-    const hostRemoved = await removeScratch(hostDir, {...cleanup, identity: snapshot.hostDir});
+    const scratchRemoved = await removeScratch(scratch, {...cleanup, identity: snapshot.scratch}, options);
+    const hostRemoved = await removeScratch(hostDir, {...cleanup, identity: snapshot.hostDir}, options);
     return {cleanup: hostRemoved && scratchRemoved ? 'ok' : 'warning', evidence};
   } catch { return warning(); }
   finally { await file?.close().catch(() => {}); }
@@ -452,7 +552,7 @@ export async function reapHostServicesAt({artifactDir, lease, scratch, scratchPa
 export async function reapRecordedHostServices(artifactDir:string, lease:Lease, {anchorHome, graceMs = DEFAULT_POLICY.cancelGraceMs}:{anchorHome:string;graceMs?:number} = {} as {anchorHome:string;graceMs?:number}) {
   try {
     const adapter = TOOL_ACCESS_ADAPTERS[lease.targetPlatform];
-    const uid = process.geteuid!(), id8 = lease.dispatchId.replaceAll('-', '').slice(0, 8);
+    const uid = currentOwner(), id8 = lease.dispatchId.replaceAll('-', '').slice(0, 8);
     const scratch = adapter?.scratchRoot?.({id8, uid});
     if (!scratch) return 'warning';
     const scratchParent = adapter.scratchParent?.({uid});
@@ -471,7 +571,7 @@ export const geminiPolicyFile = (homes:RuntimeHomes, role:string) => path.join(h
 export const grokPromptFile = (resultPath:string) => path.join(path.dirname(resultPath), 'prompt.md');
 
 /** Builds the child CLI arguments from the hash-verified target profile. Errors carry reasonCode. */
-export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void}) {
+export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext, hostOs = process.platform}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;hostOs?:NodeJS.Platform}) {
   const fail = (reasonCode:string, message:string) => Object.assign(Error(message), {reasonCode});
   const requested = config.roles[lease.role], platform = lease.version >= 2 ? lease.targetPlatform : requested.platform;
   if (platform !== requested.platform) throw fail('activation_unverified', 'Lease target differs from the active role target');
@@ -483,6 +583,8 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   if ((platform === 'gemini' || platform === 'grok') && lease.segment > 0 && !['on', 'verified'].includes(implementation?.resume!)) throw fail('resume_unverified', platform === 'grok' ? 'Grok resume is not verified' : 'Gemini resume is not verified');
   if (!implementation) throw fail('permission_scope_unverified', 'Invalid composite profile: unknown platform');
   const permissions = ROLE_BRIDGE_PERMISSIONS[platform][lease.role];
+  const sandboxHold = platformSandboxHold({platform, role: lease.role, hostOs});
+  if (sandboxHold) throw fail(sandboxHold.reasonCode, sandboxHold.message);
   if (Array.isArray(lease.allowedPaths) && allowedPathsCoverControl(lease.allowedPaths)) throw fail('permission_scope_unverified', 'allowedPaths cover a control file');
   if (platform === 'claude' && permissions.sandbox) {
     const scopeReason = await claudeProjectSettingsWidenScope(worktree);
@@ -506,8 +608,8 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   if (toolAccess !== undefined && cli.reason) throw fail('permission_scope_unverified', 'Tool access requires a local CLI');
   const cliEnv = cli.reason ? env : localCliEnvironment(cli);
   const toolContext = buildToolContext({
-    platform, role: lease.role, dispatchId: lease.dispatchId, toolAccess, uid: process.getuid!(),
-    userHome, homes, env: cliEnv, envNames: Object.keys(cliEnv), worktree, gitDir: target.gitDir, gitCommonDir: target.gitCommonDir, policy,
+    platform, role: lease.role, dispatchId: lease.dispatchId, toolAccess, uid: currentOwner({real: true}),
+    userHome, homes, env: cliEnv, envNames: Object.keys(cliEnv), worktree, gitDir: target.gitDir, gitCommonDir: target.gitCommonDir, policy, hostPlatform: hostOs,
   });
   if (toolContext) {
     const preflight = await toolAccessPreflight({platform, role: lease.role, grants: toolContext.grants, worktree, userHome, homes, env, io: fsp} as Parameters<typeof toolAccessPreflight>[0]) as {reason:string}|null;
@@ -528,22 +630,50 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
       sandboxMode: toolContext?.grants.mechanisms.includes('codexProfile') ? CODEX_PROFILE_SANDBOX_TYPE : permissions.sandboxMode,
       approvalPolicy: 'never'};
   observeToolContext?.(structuredClone(toolContext));
-  return {platform, args, argsDigest: argsDigest(args), expected, requested, toolContext, ...(platform === 'gemini' ? {stdinInstructions: profile.instructions} : {}), ...(platform === 'grok' ? {promptFile: {path: grokPromptFile(resultPath), instructions: profile.instructions}, childEnv: GROK_CONTRACT.childEnv} : {}), ...(grokSandbox ? {grokSandbox} : {})};
+  // D16: without this the linux Claude sandbox cannot write its scratch, which sits in <temp root>/claude-<uid>.
+  const claudeChildEnv = platform === 'claude' && hostOs === 'linux' && toolContext ? {CLAUDE_CODE_TMPDIR: path.posix.dirname(toolContext.parent!)} : undefined;
+  return {platform, args, argsDigest: argsDigest(args), expected, requested, toolContext, ...(platform === 'gemini' ? {stdinInstructions: profile.instructions} : {}), ...(platform === 'grok' ? {promptFile: {path: grokPromptFile(resultPath), instructions: profile.instructions}, childEnv: GROK_CONTRACT.childEnv} : {}), ...(claudeChildEnv ? {childEnv: claudeChildEnv} : {}), ...(grokSandbox ? {grokSandbox} : {})};
 }
 
-/** Starts this module as a detached supervisor process (own session, stdio ignored, unref'd). env defaults to the inherited environment. */
-export async function startSupervisor({codexHome, dispatchId, cwd, userHome, env = process.env}:{codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv}) {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), codexHome, dispatchId, cwd, userHome], {detached: true, stdio: 'ignore', env, cwd});
+/** Starts this module as a detached supervisor process (own session, stdio ignored, unref'd). env defaults to the inherited environment. On win32 it runs behind the Job launcher and its Job name goes to job.json in artifactDir. */
+export async function startSupervisor({codexHome, dispatchId, cwd, userHome, env = process.env, artifactDir, segment = 0, hostOs = process.platform, native, spawn: spawnProcess = spawn, resolveLauncher = () => resolveRuntimeExecutable('arc-launcher')}:{codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv;artifactDir?:string;segment?:number;hostOs?:NodeJS.Platform;native?:HostOptions['native'];spawn?:typeof spawn;resolveLauncher?:()=>string}) {
+  const moduleArgs = [fileURLToPath(import.meta.url), codexHome, dispatchId, cwd, userHome];
+  if (hostOs !== 'win32') {
+    const child = spawnProcess(process.execPath, moduleArgs, {detached: true, stdio: 'ignore', env, cwd});
+    await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+    child.unref();
+    const startTime = processStartTime(child.pid!);
+    if (startTime === null) { try { process.kill(child.pid!, 'SIGKILL'); } catch { /* already gone */ } throw Error('Supervisor start time unavailable'); }
+    return {pid: child.pid!, startTime};
+  }
+  const io:HostOptions = {platform: hostOs, native};
+  if (!artifactDir) throw Error('Supervisor job record location unavailable');
+  const startFailure = (message:string, reasonCode:string) => Object.assign(Error(message), {reasonCode});
+  let launcher:string;
+  try { launcher = resolveLauncher(); } catch { throw startFailure('Supervisor launcher unavailable', 'launcher_unavailable'); }
+  const launch = launcherInvocation({launcher, jobName: createJobName({dispatchId}), noWindow: true, file: process.execPath, args: moduleArgs});
+  if (checkWindowsCommandLine(launch.file, launch.args, hostOs)) throw startFailure('Supervisor command line too long', 'command_line_too_long');
+  const jobName = launch.args[1];
+  const record:JobRecord = {version: 1, dispatchId, segment, kind: 'supervisor', jobName, launcherPid: null, launcherStartTime: null};
+  writeJobRecord(artifactDir, record);
+  // detached: the supervisor must outlive the command that started it; libuv would tie a non-detached child to this process's Job.
+  const child = spawnProcess(launch.file, launch.args, {detached: true, windowsHide: true, stdio: 'ignore', env, cwd});
   await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
   child.unref();
-  const startTime = processStartTime(child.pid!);
-  if (startTime === null) { try { process.kill(child.pid!, 'SIGKILL'); } catch { /* already gone */ } throw Error('Supervisor start time unavailable'); }
+  const startTime = processStartTime(child.pid!, io);
+  if (startTime === null) {
+    // This launcher was started here under a name only this call knows, so its Job may be ended by name, unless the launcher already lost the name race.
+    if (child.exitCode !== JOB_NAME_CONFLICT_EXIT) try { jobTerminate(jobOpen(jobName, io), io); } catch { /* the launcher may not have created the Job yet */ }
+    try { child.kill(); } catch { /* already gone */ }
+    throw Error('Supervisor start time unavailable');
+  }
+  writeJobRecord(artifactDir, {...record, launcherPid: child.pid!, launcherStartTime: startTime});
   return {pid: child.pid!, startTime};
 }
 
 async function resultUiEvidence(resultPath: string): Promise<ReturnType<typeof parseUiEvidenceBlock>> {
   try {
-    const file = await fsp.open(resultPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const file = await openNoFollow(resultPath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     try {
       const stat = await file.stat();
       if (!stat.isFile()) throw Error('Invalid result file');
@@ -563,7 +693,8 @@ async function resultUiEvidence(resultPath: string): Promise<ReturnType<typeof p
 }
 
 export async function runSupervisor(options:SupervisorOptions) {
-  const {codexHome, dispatchId, cwd, userHome, env = process.env, policy = DEFAULT_POLICY} = options;
+  const {codexHome, dispatchId, cwd, userHome, env = process.env, policy = DEFAULT_POLICY, hostOs = process.platform} = options;
+  const win = hostOs === 'win32', hostIo:HostOptions = {platform: hostOs, native: options.native};
   const heartbeatMs = options.heartbeatMs ?? policy.heartbeatMs, graceMs = options.graceMs ?? policy.cancelGraceMs;
   const descendantSampleMs = options.descendantSampleMs ?? policy.descendantSampleMs ?? DESCENDANT_SAMPLE_MS;
   const descendantLimit = Math.min(options.descendantLimit ?? policy.descendantLimit ?? DESCENDANT_LIMIT, DESCENDANT_LIMIT);
@@ -593,7 +724,8 @@ export async function runSupervisor(options:SupervisorOptions) {
   let lease = await readLease(codexHome, dispatchId, {runtimePlatforms}) as Lease;
   if (!lease || lease.route !== 'bridge') return;
   const artifactDir = segmentDirectory(target, lease.workflowId, dispatchId, lease.segment), resultFile = path.join(artifactDir, 'result.md');
-  const mine = (current:Lease|null) => current && current.state === 'starting' && current.supervisor?.pid === process.pid;
+  // Behind the win32 launcher the lease records the launcher pid, and the launcher is this process's parent for its whole life.
+  const mine = (current:Lease|null) => current && current.state === 'starting' && current.supervisor?.pid === (win ? process.ppid : process.pid);
   let config!:Awaited<ReturnType<typeof readActivation>>|null;
   const guarded = await locked(async () => {
     const current = await readLease(codexHome, dispatchId, {runtimePlatforms});
@@ -608,8 +740,11 @@ export async function runSupervisor(options:SupervisorOptions) {
   const timers = new Set<NodeJS.Timeout>();
   let hbBusy = false;
   const beat = async () => { if (hbBusy) return; hbBusy = true; try { await writeHeartbeat(codexHome, dispatchId, {at: Date.now(), pid: process.pid}); } catch { /* heartbeat loss is detected by observe */ } finally { hbBusy = false; } };
-  await beat();
-  timers.add(setInterval(beat, heartbeatMs));
+  const startHeartbeat = async () => {
+    await beat();
+    timers.add(setInterval(beat, heartbeatMs));
+  };
+  if (hostOs !== 'win32') await startHeartbeat();
 
   let createdScratch:ToolContext|undefined, scratchIdentity:Awaited<ReturnType<typeof createScratch>>|undefined, createdHostDir:string|undefined, hostDirIdentity:Identity|undefined, toolAccessResult:Promise<Dict>|undefined;
   let hostServiceRecoveryWarning = false;
@@ -658,12 +793,13 @@ export async function runSupervisor(options:SupervisorOptions) {
     await fsp.writeFile(file, JSON.stringify({version: 1, dispatchId, role: lease.role, startedAt, endedAt: new Date().toISOString(), ...body, ...toolAccessRecord, ...uiSkills}, null, 2) + '\n', {mode: 0o600});
     await fsp.chmod(file, 0o600);
   };
-  const commit = async (state:string, codes:string[], claims:Dict|null|undefined, extra:{sessionId?:string;resultPath?:string|null;uiEvidence?:unknown;uiProblems?:UiProblem[]} = {}) => {
+  const commit = async (state:string, codes:string[], claims:Dict|null|undefined, extra:{sessionId?:string;resultPath?:string|null;uiEvidence?:unknown;uiProblems?:UiProblem[];sandboxHoldMessage?:string} = {}) => {
     await locked(async () => {
       const current = await readLease(codexHome, dispatchId, {runtimePlatforms});
       if (!current || TERMINAL_STATES.includes(current.state)) return;
       const reasons = [...new Set(codes)].map(code => {
         const base = reason(code);
+        if (code === 'platform_sandbox_unmeasured' && extra.sandboxHoldMessage) return {...base, releaseCondition: extra.sandboxHoldMessage};
         if (code !== 'ui_evidence_required' || !extra.uiProblems?.length) return base;
         const details = extra.uiProblems.slice(0, 8).map(({field, problem}) => `${field} ${problem}`).join('; ');
         return {...base, releaseCondition: `${base.releaseCondition} Problems: ${details}`};
@@ -684,15 +820,17 @@ export async function runSupervisor(options:SupervisorOptions) {
     if (grokSandboxProfile?.removed === null) Object.assign(grokSandboxProfile, {removed: false, reason: 'child_unobserved'});
     return grokProfileRecord();
   };
-  const earlyFailure = async (code:string, spawned:number|null = null, extra:Dict = {}) => {
+  const earlyFailure = async (code:string, spawned:number|null = null, extra:Dict = {}, sandboxHoldMessage?:string) => {
     const claims = {...(lease.claims ?? {}), terminal: {level: 'runtime-observed', source: 'supervisor'}};
     const codes = [code];
     if (profileViolation) {
       codes.push('permission_violation_observed');
       claims.permissions = {...claims.permissions, level: 'unverified', details: 'permission violation observed'};
     }
-    await writeRecord({state: 'failed', reasons: codes, spawned: spawned !== null, ...(spawned !== null ? {childPid: spawned} : {}), ...extra}).catch(() => {});
-    await commit('failed', codes, claims);
+    if (code !== 'platform_sandbox_unmeasured') {
+      await writeRecord({state: 'failed', reasons: codes, spawned: spawned !== null, ...(spawned !== null ? {childPid: spawned} : {}), ...extra}).catch(() => {});
+    }
+    await commit('failed', codes, claims, {sandboxHoldMessage});
   };
   const failWithProfileCleanup = (code:string, spawned:number|null = null, extra:Dict = {}) => {
     cleanGrokProfile();
@@ -721,8 +859,14 @@ export async function runSupervisor(options:SupervisorOptions) {
     const file = path.join(artifactDir, DESCENDANTS_FILE);
     const temporary = `${file}.${crypto.randomUUID()}.tmp`;
     try {
-      await fsp.writeFile(temporary, snapshot, {mode: 0o600, flag: 'wx'});
-      await fsp.rename(temporary, file);
+      if (process.platform === 'win32') {
+        const output = await openNoFollow(temporary, CREATE_PRIVATE_FILE, 0o600);
+        try { await output.writeFile(snapshot); }
+        finally { await output.close(); }
+      } else {
+        await fsp.writeFile(temporary, snapshot, {mode: 0o600, flag: 'wx'});
+      }
+      await replaceFile(temporary, file);
       savedSnapshot = snapshot;
     } finally { await fsp.unlink(temporary).catch(() => {}); }
   };
@@ -742,8 +886,29 @@ export async function runSupervisor(options:SupervisorOptions) {
     })().catch(() => ({}));
     return descendantCleanup;
   };
-  const killGroup = (signal:NodeJS.Signals) => { if (originalGroupGone === undefined && child?.pid) { try { (options.signalGroup ?? process.kill)(-child.pid, signal); } catch { /* group already gone */ } } };
-  const groupAlive = () => { try { process.kill(-child!.pid!, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
+  // win32 has one termination step: the whole Job ends at once, so the signal name and the grace stages do not apply (J37).
+  // After a name conflict (0xA4C0) the Job under that name is not ours: it is never opened, queried or terminated.
+  let jobName:string|undefined, job:ReturnType<typeof jobOpen>|undefined, jobTerminated = false, exited = false, jobForeign = false;
+  const openJob = () => job ??= jobOpen(jobName!, hostIo);
+  const killJob = () => {
+    if (jobTerminated || jobForeign) return;
+    try { jobTerminate(openJob(), hostIo); jobTerminated = true; }
+    catch (error) { if (isNoJob(error)) { try { child?.kill(); } catch { /* already gone */ } } }
+  };
+  const jobAlive = () => {
+    if (jobForeign) return false;
+    try { return jobProcessIds(openJob(), hostIo).length > 0; }
+    catch (error) { return isNoJob(error) ? !exited : true; }
+  };
+  const killGroup = (signal:NodeJS.Signals) => {
+    if (originalGroupGone !== undefined || !child?.pid) return;
+    if (win) return killJob();
+    try { (options.signalGroup ?? process.kill)(-child.pid, signal); } catch { /* group already gone */ }
+  };
+  const groupAlive = () => {
+    if (win) return jobAlive();
+    try { process.kill(-child!.pid!, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+  };
   // Terminal states are recorded only after the whole process group is observed gone: SIGKILL goes to the group after the grace period even when the leader already exited.
   const reapGroup = async () => {
     if (!child?.pid || !termAt) return true;
@@ -762,7 +927,14 @@ export async function runSupervisor(options:SupervisorOptions) {
     const implementation = (options.supervisorImplementations ?? SUPERVISOR_IMPLEMENTATIONS).get(platform);
     if (!implementation) throw Error('Invalid composite profile: unknown platform');
     let invocation;
-    try { invocation = await buildBridgeInvocation({lease, config, homes, worktree: target.realpath, resultPath: resultFile, userHome, env, target, runtimePlatforms, policy, supervisorImplementations: options.supervisorImplementations, observeToolContext: options.observeToolContext}); } catch (error) { return await earlyFailure((error as {reasonCode?:string}).reasonCode ?? 'activation_unverified'); }
+    try {
+      invocation = await buildBridgeInvocation({lease, config, homes, worktree: target.realpath, resultPath: resultFile, userHome, env, target, runtimePlatforms, policy, supervisorImplementations: options.supervisorImplementations, observeToolContext: options.observeToolContext, hostOs});
+    } catch (error) {
+      const failure = error as {reasonCode?:string;message?:string};
+      const code = failure.reasonCode ?? 'activation_unverified';
+      return await earlyFailure(code, null, {}, code === 'platform_sandbox_unmeasured' ? failure.message : undefined);
+    }
+    if (hostOs === 'win32') await startHeartbeat();
     if (invocation.argsDigest !== lease.argsDigest) return await earlyFailure('activation_unverified');
     const brief = await fsp.readFile(path.join(artifactDir, 'brief.md'), 'utf8');
     const cli = resolveLocalCli(platform, context) as LocalCliContext&{reason?:string};
@@ -784,16 +956,17 @@ export async function runSupervisor(options:SupervisorOptions) {
     }
     if (invocation.toolContext) {
       const {scratch, parent, hostDir, grants} = invocation.toolContext;
-      try { scratchIdentity = await scratchIo.create({scratch, parent, uid: process.getuid!(), ...quarantine}); }
+      try { scratchIdentity = await scratchIo.create({scratch, parent, uid: currentOwner({real: true}), ...quarantine}); }
       catch (error) { return await earlyFailure((error as {reasonCode?:string}).reasonCode ?? 'execution_failed'); }
       createdScratch = invocation.toolContext;
       try { await scratchIo.prepare({scratch, grants, hostPaths: invocation.toolContext.hostPaths, io: fsp}); }
       catch { return await earlyFailure('execution_failed'); }
       if (hostDir) {
         try {
-          await fsp.mkdir(hostDir, {mode: 0o700});
+          if (process.platform === 'win32') await mkdirPrivate(hostDir);
+          else await fsp.mkdir(hostDir, {mode: 0o700});
           const stat = fs.lstatSync(hostDir);
-          if (!stat.isDirectory() || stat.uid !== process.geteuid!()) throw Error('Host directory changed during creation');
+          if (!directoryOwnedByCurrentUser(hostDir, stat)) throw Error('Host directory changed during creation');
           hostDirIdentity = dirIdentity(stat);
           createdHostDir = hostDir;
           const recovery:Dict = {version: 1, dispatchId, segment: lease.segment ?? 0,
@@ -871,12 +1044,28 @@ export async function runSupervisor(options:SupervisorOptions) {
       spawnAtMs = Date.now();
     }
     // The child is a process-group leader so one signal reaches its descendants. The prompt uses the platform-specific input channel.
-    child = spawn(cli.executable, invocation.args, {cwd: target.realpath, env: {...childEnv, ARC_BRIDGE_CHILD: dispatchId}, detached: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false});
-    if (child.pid) tracker = createDescendantTracker({rootPid: child.pid, rootPgid: child.pid, selfPid: process.pid, limit: descendantLimit});
-    let exitResolve!:(exit:Exit)=>void, exited = false;
+    // On win32 the launcher binds the CLI and every descendant to one Job instead; the launcher prefix is added after the args digest (AJ-8).
+    let spawnFile = cli.executable, spawnArgs = invocation.args;
+    const spawnOptions:Parameters<typeof spawn>[2] = {cwd: target.realpath, env: {...childEnv, ARC_BRIDGE_CHILD: dispatchId}, detached: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false};
+    if (win) {
+      let launcher:string;
+      try { launcher = (options.resolveLauncher ?? (() => resolveRuntimeExecutable('arc-launcher')))(); }
+      catch { return await failWithProfileCleanup('launcher_unavailable'); }
+      jobName = createJobName({dispatchId});
+      ({file: spawnFile, args: spawnArgs} = launcherInvocation({launcher, jobName, noWindow: true, file: cli.executable, args: [...cli.prefixArgs, ...invocation.args]}));
+      if (checkWindowsCommandLine(spawnFile, spawnArgs, hostOs)) return await failWithProfileCleanup('command_line_too_long');
+      try { writeJobRecord(artifactDir, {version: 1, dispatchId, segment: lease.segment ?? 0, kind: 'child', jobName, launcherPid: null, launcherStartTime: null}); }
+      catch { return await failWithProfileCleanup('execution_failed'); }
+      // Not detached: this launcher and its Job must end with the supervisor (AJ-7), and it needs the stdio pipes.
+      Object.assign(spawnOptions, {detached: false, windowsHide: true});
+    }
+    child = (options.spawn ?? spawn)(spawnFile, spawnArgs, spawnOptions) as SupervisorChild;
+    if (child.pid && !win) tracker = createDescendantTracker({rootPid: child.pid, rootPgid: child.pid, selfPid: process.pid, limit: descendantLimit});
+    let exitResolve!:(exit:Exit)=>void;
     const exitPromise = new Promise<Exit>(resolve => { exitResolve = resolve; });
     const observeExit = (exit:Exit) => {
       exited = true;
+      if (win && exit.code === JOB_NAME_CONFLICT_EXIT) jobForeign = true;
       clearTimeout(executionTimer);
       exitResolve(exit);
     };
@@ -887,6 +1076,8 @@ export async function runSupervisor(options:SupervisorOptions) {
     if (platform === 'grok') child.stdin.end();
     else child.stdin.end(invocation.stdinInstructions === undefined ? brief : `${invocation.stdinInstructions}\n\n${brief}`);
     const stdoutClosed = new Promise(resolve => { child!.stdout.on('close', resolve); child!.stdout.on('error', resolve); });
+    let outputBytes = 0;
+    child.stdout.on('data', chunk => { outputBytes += chunk.length; });
 
     const state:Dict = {init: null, initEval: null, threadId: null, codexEval: null, terminal: false, terminalError: false, resultText: undefined, messages: [], mismatch: null, internal: null};
     let eventsBytes = 0, eventsTruncated = false, stderrLength = 0, contextTask = null;
@@ -991,16 +1182,20 @@ export async function runSupervisor(options:SupervisorOptions) {
 
     // Output listeners must be attached before any await: Node drains and discards unread stdio once the child exits.
     try {
-      const startTime = child.pid ? processStartTime(child.pid) ?? 'unavailable' : null;
+      const startTime = child.pid ? processStartTime(child.pid, hostIo) ?? 'unavailable' : null;
       if (startTime === null) throw Error('Child did not start');
+      if (win) writeJobRecord(artifactDir, {version: 1, dispatchId, segment: lease.segment ?? 0, kind: 'child', jobName: jobName!, launcherPid: child.pid!, launcherStartTime: startTime === 'unavailable' ? null : startTime});
       await locked(async () => {
         const current = await readLease(codexHome, dispatchId, {runtimePlatforms});
         if (!mine(current)) throw Error('Lease changed before the child was recorded');
         await writeLease(codexHome, {...current, state: 'running', child: {pid: child!.pid, startTime}}, {runtimePlatforms});
       });
-      queueDescendantSample();
-      descendantTimer = setInterval(queueDescendantSample, descendantSampleMs);
-      timers.add(descendantTimer);
+      // The Job already binds every descendant on win32, so no descendant record is kept (AJ-5).
+      if (!win) {
+        queueDescendantSample();
+        descendantTimer = setInterval(queueDescendantSample, descendantSampleMs);
+        timers.add(descendantTimer);
+      }
     } catch { state.internal = 'execution_failed'; terminate('internal'); }
 
     let exit = await exitPromise;
@@ -1028,6 +1223,13 @@ export async function runSupervisor(options:SupervisorOptions) {
         if (current && !TERMINAL_STATES.includes(current.state)) await writeLease(codexHome, {...current, state: 'unknown', claims, reasons: [...(terminating === 'timeout' ? ['timeout'] : []), 'terminal_state_unverified'].map(reason)}, {runtimePlatforms});
       });
       return;
+    }
+
+    if (win) {
+      // 0xA4C0 is always a Job name conflict; the usage, spawn and job codes count only when the CLI produced no output, so a CLI that happens to end with the same code is not misread.
+      const launcherFailure = exit.code === JOB_NAME_CONFLICT_EXIT ? 'job_name_conflict'
+        : !terminating && exit.code !== null && (Object.values(LAUNCHER_EXIT) as number[]).includes(exit.code) && outputBytes + stderrLength === 0 ? 'launcher_unavailable' : null;
+      if (launcherFailure) return await failWithProfileCleanup(launcherFailure, child.pid ?? null, {exit: {code: exit.code, signal: exit.signal}});
     }
 
     let after = null;

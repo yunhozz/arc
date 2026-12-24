@@ -1,3 +1,4 @@
+import {openNoFollow, fstatIdentity} from './host-native.mjs';
 import {EXTERNAL_ACTIONS,reconcileCooperativeExternal,cooperativeSupport} from './external.mjs';
 import {reconcileCooperativeCommit} from './acceptance.mjs';
 import {applyUnresolvedDisposition,applyVersionTransition,approval,evaluateCommittedImpact,evaluateCooperativeVerification,evaluateRevisionImpact,invalidateAffectedEvidence,readCooperativeChanges} from './verification.mjs';
@@ -320,14 +321,31 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
  }finally{if(plannerLock){await plannerLock.close();await fs.unlink(path.join(target.gitCommonDir!,'arc','planner.lock'));}if(lock){await lock.close();await fs.unlink(statePath+'.lock');}}
 }
 
+type FileIdentity = {dev: number | bigint; ino: number | bigint};
+
+function sameFileIdentity(a:FileIdentity, b:FileIdentity) {
+ return a.dev===b.dev&&a.ino===b.ino;
+}
+
+function fileIdentity(handle:{fd:number}, stat:FileIdentity) {
+ return process.platform==='win32'?fstatIdentity(handle.fd):stat;
+}
+
+async function namedFileIdentity(filename:string) {
+ if(process.platform!=='win32')return fs.lstat(filename);
+ const handle=await openNoFollow(filename,constants.O_RDONLY|constants.O_NONBLOCK);
+ try{return fstatIdentity(handle.fd);}
+ finally{await handle.close();}
+}
+
 async function readPlannerArtifacts(state:Dict,newRecord:Dict|undefined){
  const entries=(state.plannerLedger?.stages??[]).flatMap((s:Dict)=>(s.artifacts??[]).map((a:Dict)=>({...a,stageId:s.id})));
  if(newRecord)entries.push({...newRecord.data,ref:newRecord.messageRef});
  return Promise.all(entries.map(async (artifact:Dict)=>{
   try{
    if(!absolute(artifact.path)||!within(state.target.realpath,artifact.path))throw Error('Artifact path escapes workspace');
-   await inspectPath(artifact.path);const handle=await fs.open(artifact.path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);let bytes;
-   try{const before=await handle.stat();if(!before.isFile())throw Error('Artifact must be a regular file');bytes=await handle.readFile();const after=await handle.stat(),named=await fs.lstat(artifact.path);if(before.dev!==after.dev||before.ino!==after.ino||before.size!==after.size||before.mtimeMs!==after.mtimeMs||after.dev!==named.dev||after.ino!==named.ino)throw Error('Artifact changed while reading');}finally{await handle.close();}
+   await inspectPath(artifact.path);const handle=await openNoFollow(artifact.path,constants.O_RDONLY|constants.O_NONBLOCK);let bytes;
+   try{const before=await handle.stat();if(!before.isFile())throw Error('Artifact must be a regular file');bytes=await handle.readFile() as Buffer;const after=await handle.stat(),named=await namedFileIdentity(artifact.path);if(!sameFileIdentity(fileIdentity(handle,before),fileIdentity(handle,after))||before.size!==after.size||before.mtimeMs!==after.mtimeMs||!sameFileIdentity(fileIdentity(handle,after),named))throw Error('Artifact changed while reading');}finally{await handle.close();}
    await inspectPath(artifact.path);if(!within(state.target.realpath,await fs.realpath(artifact.path)))throw Error('Artifact realpath escapes workspace');
    const hash='sha256:'+createHash('sha256').update(bytes).digest('hex');
    if(artifact.hash&&artifact.hash!==hash||artifact.contentHash&&artifact.contentHash!==hash)throw Error('Artifact hash mismatch');

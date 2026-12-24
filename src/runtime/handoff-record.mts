@@ -1,3 +1,4 @@
+import {openNoFollow, replaceFile} from './host-native.mjs';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {isUtf8} from 'node:buffer';
@@ -45,7 +46,7 @@ export async function writeHandoffRecord({cwd, slug, content}:{cwd:string;slug:u
     } finally {
       await file.close();
     }
-    await fs.rename(temporaryFile, filename);
+    await replaceFile(temporaryFile, filename);
     temporaryFile = undefined;
     return {decision: 'allow', path: filename, created};
   } catch (error) {
@@ -63,10 +64,10 @@ export async function writeHandoffRecord({cwd, slug, content}:{cwd:string;slug:u
 }
 
 async function readRevisionBytes(filename:string) {
-  const file = await fs.open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const file = await openNoFollow(filename, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     if (!(await file.stat()).isFile()) throw Error('Expected a regular revision file.');
-    return await file.readFile();
+    return await file.readFile() as Buffer;
   } finally {
     await file.close();
   }

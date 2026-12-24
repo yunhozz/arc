@@ -5,9 +5,21 @@ on:
     paths:
       - native/**
       - lib/safe-fs/**
+      - src/runtime/host-*.mts
+      - src/runtime/host-service.mts
+      - src/runtime/tool-access.mts
+      - tests/node/host-service.test.mjs
+      - lib/installer/targets.mjs
+      - lib/installer/runtime-core.mjs
+      - tests/node/safe-fs*.test.mjs
+      - tests/node/arc-sandbox.test.mjs
       - scripts/build-native.mjs
+      - scripts/native-input-digest.mjs
       - package.json
       - package-lock.json
+      - .gitattributes
+      - install.cmd
+      - tests/node/windows-e2e.test.mjs
       - .github/workflows/native-prebuilds.yml
 permissions:
   contents: read
@@ -32,7 +44,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node scripts/build.mjs
       - run: node scripts/build-native.mjs --tuple ${{ matrix.tuple }} --output build/native/${{ matrix.tuple }}
-      - run: node --test tests/node/safe-fs.test.mjs tests/node/native-loader.test.mjs
+      - run: node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.tuple }}
@@ -69,9 +81,213 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -v "$node_home:/opt/node:ro" -w /work \
             -e PYTHON=/opt/python/cp311-cp311/bin/python3 -e ARC_BUILD_IMAGE="$image_digest" \
             -e BUILD_TUPLE="$BUILD_TUPLE" "$image_digest" /bin/bash -c \
-            'export PATH="/opt/node/bin:/opt/python/cp311-cp311/bin:$PATH" && git config --global --add safe.directory /work && npm ci --ignore-scripts && node scripts/build.mjs && node scripts/build-native.mjs --tuple "$BUILD_TUPLE" --output "build/native/$BUILD_TUPLE" && node --test tests/node/safe-fs.test.mjs tests/node/native-loader.test.mjs'
+            'export PATH="/opt/node/bin:/opt/python/cp311-cp311/bin:$PATH" && git config --global --add safe.directory /work && npm ci --ignore-scripts && node scripts/build.mjs && node scripts/build-native.mjs --tuple "$BUILD_TUPLE" --output "build/native/$BUILD_TUPLE" && node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs'
+      - name: Self-test arc-sandbox on the host kernel
+        shell: bash
+        env:
+          BUILD_TUPLE: ${{ matrix.tuple }}
+          ARC_MCP_SYSTEM: 'off'
+        # The container wrote the build output as root, so changing its mode needs sudo.
+        run: |
+          sudo chmod +x "build/native/$BUILD_TUPLE/arc-sandbox"
+          ARC_SANDBOX_BIN="$PWD/build/native/$BUILD_TUPLE/arc-sandbox" node --test tests/node/arc-sandbox.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.tuple }}
           path: build/native/
           if-no-files-found: error
+
+  linux-cdp:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ARC_MCP_SYSTEM: 'off'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-linux-x64-gnu
+          path: build/native/
+      - run: chmod +x build/native/linux-x64-gnu/arc-sandbox
+      - run: npm ci --ignore-scripts && node scripts/build.mjs
+      - name: Run Chrome through arc-sandbox and the CDP relay
+        shell: bash
+        run: |
+          ARC_SANDBOX_BIN="$PWD/build/native/linux-x64-gnu/arc-sandbox" ARC_LINUX_CDP_E2E=1 \
+            node --test tests/node/host-service.test.mjs tests/node/arc-sandbox.test.mjs
+      - name: Drive the browser with agent-browser
+        shell: bash
+        run: |
+          npm install -g agent-browser@0.45.1
+          # The relay lives in this Node process, so agent-browser must run without blocking its event loop.
+          ARC_SANDBOX_BIN="$PWD/build/native/linux-x64-gnu/arc-sandbox" node --input-type=module -e '
+          import {spawn} from "node:child_process";
+          import {randomUUID} from "node:crypto";
+          import {once} from "node:events";
+          import fs from "node:fs/promises";
+          import os from "node:os";
+          const {hostDirFor, startHostService} = await import("./lib/runtime/host-service.mjs");
+          const dispatchId = randomUUID();
+          const hostDir = hostDirFor(dispatchId);
+          await fs.mkdir(hostDir, {mode: 0o700});
+          let service;
+          const agentBrowser = async args => {
+            const child = spawn("agent-browser", args, {stdio: "inherit", timeout: 60000});
+            const [status, signal] = await once(child, "exit");
+            if (status !== 0) throw Error(`agent-browser ${args.at(-1)} ended with ${status ?? signal}`);
+          };
+          try {
+            service = await startHostService({id: "browser-cdp", dispatchId, userHome: os.homedir(),
+              io: {resolveSandbox: () => process.env.ARC_SANDBOX_BIN}});
+            try {
+              await agentBrowser(["--cdp", service.endpoint.url, "open", "about:blank"]);
+              await agentBrowser(["--cdp", service.endpoint.url, "snapshot"]);
+            } finally {
+              await agentBrowser(["close"]).catch(error => console.error(error.message));
+            }
+          } finally {
+            await service?.stop();
+            await fs.rm(hostDir, {recursive: true, force: true});
+          }
+          '
+
+  windows:
+    runs-on: windows-2025
+    steps:
+      # The common Git for Windows setting. .gitattributes must keep the committed bytes under it.
+      - name: Check out with line ending conversion turned on
+        run: git config --global core.autocrlf true
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Turn line ending conversion off for the repositories the tests create
+        run: git config --global core.autocrlf false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Build with Visual Studio x64
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "ARC_VS=%%i"
+          if not defined ARC_VS exit /b 1
+          call "%ARC_VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          node scripts/build.mjs || exit /b 1
+          node scripts/build-native.mjs --tuple win32-x64 --output build/native/win32-x64
+      # After the build, which creates the generated files MANIFEST lists, and before prebuilds/ can be replaced.
+      - name: Verify the checked-out files against MANIFEST
+        run: node scripts/update-manifest.mjs --check
+      - name: Use the local build when the committed win32 prebuild is stale
+        shell: pwsh
+        run: |
+          @'
+          const fs = require('node:fs');
+          const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+          const installed = read('prebuilds/index.json');
+          const built = read('build/native/index.json').artifacts['win32-x64'];
+          if (installed.artifacts['win32-x64']?.nativeInputDigest === built.nativeInputDigest) {
+            console.log('win32-x64 prebuild: committed files kept (native inputs unchanged)');
+          } else {
+            fs.rmSync('prebuilds/win32-x64', { recursive: true, force: true });
+            fs.cpSync('build/native/win32-x64', 'prebuilds/win32-x64', { recursive: true });
+            // provenance.json is a build output and is never committed with the prebuild.
+            fs.rmSync('prebuilds/win32-x64/provenance.json', { force: true });
+            installed.artifacts['win32-x64'] = built;
+            fs.writeFileSync('prebuilds/index.json', JSON.stringify(installed, null, 2) + '\n');
+            console.log('::warning::The committed win32-x64 prebuild is older than the native inputs; testing the local build instead');
+          }
+          '@ | node
+      - name: Refresh MANIFEST for the test artifact index
+        run: node scripts/update-manifest.mjs
+      - run: node --test "tests/node/safe-fs*.test.mjs" tests/node/native-loader.test.mjs tests/node/targets.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-win32-x64
+          path: build/native/
+          if-no-files-found: error
+      - name: Use a Temp folder owned by the current user
+        # The runner account is the built-in Administrator, so folders it creates are owned by the Administrators group.
+        # ARC requires Temp to be owned by the user, as on a normal install, so create one and set the owner explicitly.
+        shell: pwsh
+        run: |
+          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+          $dir = Join-Path $env:RUNNER_TEMP 'arc-user-temp'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          icacls $dir /setowner "*$($sid.Value)" | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Error "icacls /setowner failed with $LASTEXITCODE"; exit 1 }
+          icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*$($sid.Value):(OI)(CI)F" | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Error "icacls /grant failed with $LASTEXITCODE"; exit 1 }
+          $owner = (Get-Acl -LiteralPath $dir).GetOwner([System.Security.Principal.SecurityIdentifier])
+          if ($owner.Value -ne $sid.Value) { Write-Error "Temp owner is $($owner.Value), expected $($sid.Value)"; exit 1 }
+          $long = (Get-Item -LiteralPath $dir).FullName
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$long"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$long"
+          Write-Host "TEMP=$long owner=$($owner.Value)"
+      - name: Windows CLI and runtime tests (P2 T7)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        run: >-
+          node --test --test-timeout=240000
+          tests/node/local-cli.test.mjs
+          tests/node/platform-registry.test.mjs
+          tests/node/role-dispatch-store.test.mjs
+          tests/node/role-supervisor-descendants.test.mjs
+          tests/node/role-bridge-args.test.mjs
+          tests/node/role-bridge-run.test.mjs
+          tests/node/role-bridge-resume.test.mjs
+          tests/node/tool-access.test.mjs
+          tests/node/tool-access-scratch.test.mjs
+          tests/node/ui-skills.test.mjs
+          tests/node/role-observe.test.mjs
+          tests/node/host-service.test.mjs
+          tests/node/native-host-service.test.mjs
+      - name: Windows C2 module coverage (P2 T7 Step 2)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        run: >-
+          node --test --test-timeout=240000
+          tests/node/runtime-cooperative.test.mjs
+          tests/node/runtime-git-evidence.test.mjs
+          tests/node/runtime-handoff-record.test.mjs
+          tests/node/runtime-target-preparation.test.mjs
+          tests/node/runtime-verification.test.mjs
+      - name: Windows installer tests (P3)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        run: >-
+          node --test --test-timeout=240000
+          tests/node/safe-fs-win32.test.mjs
+          tests/node/safe-fs-owner.test.mjs
+          tests/node/transaction.test.mjs
+          tests/node/transaction-readonly.test.mjs
+          tests/node/transaction-drift.test.mjs
+          tests/node/mcp-auth.test.mjs
+          tests/node/mcp-env.test.mjs
+          tests/node/mcp-service.test.mjs
+          tests/node/mcp-management.test.mjs
+          tests/node/mcp-lifecycle.test.mjs
+          tests/node/mcp-registration.test.mjs
+          tests/node/agent-browser-record.test.mjs
+          tests/node/npm-context.test.mjs
+          tests/node/version-check.test.mjs
+          tests/node/remove-tree.test.mjs
+      - name: Windows end-to-end tests (P3 T6)
+        # Installs the packed package, uses the real HKCU Run value and downloads @anthropic-ai/claude-code.
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        # Node 22 also applies --test-timeout to the whole file, so it sits just under the step limit; each case has its own.
+        run: node --test --test-timeout=1680000 tests/node/windows-e2e.test.mjs

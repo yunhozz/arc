@@ -1,21 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {existsSync as fsExists, readFileSync} from 'node:fs';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {createRoutingFixture, reapFixtureProcesses} from './role-fixtures.mjs';
+import {createRoutingFixture, installScriptCli, reapFixtureProcesses} from './role-fixtures.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
 import {readLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {cancelRoleDispatch, recordRoleObservation, runBridgeDispatch} from '../../lib/runtime/role-bridge.mjs';
 import * as supervisor from '../../lib/runtime/role-supervisor.mjs';
-import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
+import {windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
+import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import * as geminiProfile from '../../lib/platforms/formats/gemini-markdown.mjs';
 import * as grokProfile from '../../lib/platforms/formats/grok-markdown.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
+const POSIX_GROUPS = {skip: process.platform === 'win32' && 'POSIX process groups, ps and descendants.json: win32 binds every descendant with the Job (AJ-5), covered by the T5b tests'};
 const REAL_PS_SKIP = 'real ps unavailable (sandbox/PATH): identity tests use tests/fixtures/bin/ps stub';
 const START = 'Sat Nov 21 12:00:00 2026';
 const REUSED = 'Sat Nov 21 12:00:01 2026';
@@ -207,9 +214,9 @@ test('F2 group signals require every current member to be an eligible tracked id
   assert.deepEqual(signals, [[leader.pid, 'SIGTERM'], [member.pid, 'SIGTERM'], [leader.pid, 'SIGKILL']]);
 });
 
-test('F1 recorded escapes require the same dispatch, segment and child identity', async t => {
+test('F1 recorded escapes require the same dispatch, segment and child identity', POSIX_GROUPS, async t => {
   const artifact = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-descendants-record-'));
-  t.after(() => fs.rm(artifact, {recursive: true, force: true}));
+  t.after(() => removeTree(artifact));
   const file = path.join(artifact, 'descendants.json');
   const lease = {dispatchId: 'current-dispatch', segment: 2, child: {pid: ROOT_PID, startTime: ' Sat  Nov 21 12:00:00 2026\n'}};
   const escaped = row(ROOT_PID + 1, ROOT_PID);
@@ -284,9 +291,7 @@ async function setup(t, platform) {
 
 async function installReplay(f, platform, role) {
   const home = path.join(f.userHome, `.${platform}`);
-  const executable = path.join(f.binDir, platform);
-  await fs.copyFile(new URL(`./fixtures/${platform}/fake-${platform}.mjs`, import.meta.url), executable);
-  await fs.chmod(executable, 0o755);
+  await installScriptCli(f.binDir, platform, await fs.readFile(new URL(`./fixtures/${platform}/fake-${platform}.mjs`, import.meta.url), 'utf8'), {extension: '.mjs'});
   await fs.mkdir(path.join(home, 'agents'), {recursive: true});
   await fs.cp(path.join(f.claudeHome, 'skills'), path.join(home, 'skills'), {recursive: true});
   const model = `${platform}-test`, effort = 'default';
@@ -310,7 +315,7 @@ async function installReplay(f, platform, role) {
   await fs.writeFile(markerFile(home), JSON.stringify({...claudeMarker, platform, targetHome: home, configHash, profiles: {[role]: {path: relative, hash: digest(content)}}}));
   Object.assign(f.env, {
     PATH: [f.binDir, path.dirname(process.execPath), ORIGINAL_PATH].join(path.delimiter),
-    ARC_FAKE_GEMINI_FIXTURE: new URL('./fixtures/gemini/stream-ok.jsonl', import.meta.url).pathname,
+    ARC_FAKE_GEMINI_FIXTURE: fileURLToPath(new URL('./fixtures/gemini/stream-ok.jsonl', import.meta.url)),
     [`ARC_FAKE_${platform.toUpperCase()}_RECORD`]: path.join(f.base, 'child.json'),
   });
 }
@@ -364,7 +369,7 @@ function manualTimeout(t, milliseconds) {
   };
 }
 
-test('F3 finished group handling blocks pending KILL and late supervisor TERM', async t => {
+test('F3 finished group handling blocks pending KILL and late supervisor TERM', POSIX_GROUPS, async t => {
   const graceMs = 41237;
   const timer = manualTimeout(t, graceMs);
   const allSignals = [];
@@ -396,7 +401,7 @@ test('F3 finished group handling blocks pending KILL and late supervisor TERM', 
   assert.deepEqual(allSignals, [['SIGTERM'], []]);
 });
 
-test('F4 the execution deadline cannot turn a completed CLI into a timeout during cleanup', async t => {
+test('F4 the execution deadline cannot turn a completed CLI into a timeout during cleanup', POSIX_GROUPS, async t => {
   const timeoutMs = 41238;
   const timer = manualTimeout(t, timeoutMs);
   const f = await setup(t, 'codex');
@@ -443,8 +448,8 @@ async function until(find, message, timeoutMs = 10000) {
 }
 
 test.after(() => {
-  if (!psAvailable()) {
-    console.log('Skipping leftover fixture process check: real ps unavailable (sandbox/PATH)');
+  if (!psAvailable() || process.platform === 'win32') {
+    console.log('Skipping leftover fixture process check: real ps unavailable (sandbox/PATH or win32)');
     return;
   }
   const leftovers = processRows().filter(entry => running(entry) && bases.some(base => entry.command.includes(base)));
@@ -452,7 +457,7 @@ test.after(() => {
 });
 
 for (const platform of ['codex', 'claude', 'gemini', 'grok']) {
-  test(`${platform} reaps a sampled escaped grandchild when the CLI exits normally`, async t => {
+  test(`${platform} reaps a sampled escaped grandchild when the CLI exits normally`, POSIX_GROUPS, async t => {
     if (!psAvailable()) return t.skip(REAL_PS_SKIP);
     const f = await setup(t, platform);
     const pidFile = f.env.ARC_FAKE_ESCAPE_PID_FILE = path.join(f.base, 'escaped.pid');
@@ -524,7 +529,7 @@ function liveGroup(pid) {
 }
 
 for (const signal of ['SIGTERM', 'SIGKILL']) {
-  test(`detached supervisor ${signal} ${signal === 'SIGTERM' ? 'reaps the child group and escaped descendant' : 'leaves escapes alive until explicit cancel'}`, async t => {
+  test(`detached supervisor ${signal} ${signal === 'SIGTERM' ? 'reaps the child group and escaped descendant' : 'leaves escapes alive until explicit cancel'}`, POSIX_GROUPS, async t => {
     if (!psAvailable()) return t.skip(REAL_PS_SKIP);
     const f = await setup(t, 'gemini');
     await withPath(ORIGINAL_PATH, async () => {
@@ -554,7 +559,7 @@ for (const signal of ['SIGTERM', 'SIGKILL']) {
   });
 }
 
-test('surviving escaped descendants do not change the lease state or reasons', async t => {
+test('surviving escaped descendants do not change the lease state or reasons', POSIX_GROUPS, async t => {
   const clean = await setup(t, 'codex');
   const baseline = await start(clean);
   await supervise(clean, baseline.dispatchId, {sampleProcesses: async () => []});
@@ -580,4 +585,252 @@ test('surviving escaped descendants do not change the lease state or reasons', a
   assert.equal(actual.state, expected.state);
   assert.deepEqual(actual.reasons, expected.reasons);
   assert.deepEqual(record.reasons, baselineRecord.reasons);
+});
+
+// T5b: win32 Job launcher, job.json and Job termination, driven through injected native, spawn and launcher.
+const FILETIME = '133800000000000000';
+const WIN_LAUNCHER = 'C:\\arc\\prebuilds\\arc-launcher.exe';
+const JOB_NAME = /^Local\\arc-job-.{8}-[0-9a-f]{16}$/;
+
+function fakeLauncherChild(pid) {
+  const child = new EventEmitter();
+  Object.assign(child, {pid, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough()});
+  child.finish = (code, signal = null, output = '') => {
+    if (output) child.stdout.write(output);
+    child.stdout.end();
+    child.stderr.end();
+    child.emit('exit', code, signal);
+  };
+  return child;
+}
+
+// `script` receives the fake child and the recorded spawn call and decides how the launcher ends.
+function winHarness({script, startTime = FILETIME, pids = [], jobExists = true, idsAfterTerminate = [[]]} = {}) {
+  const launcherPid = 80000123;
+  const log = [];
+  const spawns = [];
+  let terminated = false, idCalls = 0;
+  const native = {
+    processTable: () => [{pid: launcherPid, ppid: process.pid, startTime, ownerSid: null}],
+    jobOpen(name) {
+      log.push(['open', name]);
+      if (!jobExists) throw Object.assign(new Error('no such job'), {code: 'ENOENT'});
+      return {name};
+    },
+    jobTerminate(job) {
+      log.push(['terminate', job.name]);
+      terminated = true;
+      harness.onTerminate?.();
+    },
+    jobProcessIds() {
+      const ids = terminated ? idsAfterTerminate[Math.min(idCalls++, idsAfterTerminate.length - 1)] : pids;
+      log.push(['ids', ids.length]);
+      harness.onIds?.(ids);
+      return ids;
+    },
+  };
+  const harness = {
+    log, spawns, native, launcherPid,
+    options: {
+      hostOs: 'win32', native,
+      resolveLauncher: () => WIN_LAUNCHER,
+      spawn(file, args, spawnOptions) {
+        const child = fakeLauncherChild(launcherPid);
+        harness.child = child;
+        const call = {file, args, spawnOptions, jobRecord: readJobIfPresent(harness.artifact)};
+        spawns.push(call);
+        log.push(['spawn']);
+        setImmediate(() => script?.(child, call));
+        return child;
+      },
+    },
+  };
+  return harness;
+}
+function readJobIfPresent(artifact) {
+  try { return JSON.parse(readFileSync(path.join(artifact, 'job.json'), 'utf8')); } catch { return null; }
+}
+const reasonCodes = lease => lease.reasons.map(entry => entry.code);
+async function winRun(t, harness, extra = {}) {
+  const f = await setup(t, 'claude');
+  // Behind the launcher the lease records the launcher pid, which is the supervisor's parent.
+  const dispatch = await start(f, async () => ({pid: process.ppid, startTime: 'fixture-supervisor'}));
+  harness.artifact = dispatch.artifact;
+  await supervise(f, dispatch.dispatchId, {...harness.options, afterSpawn: undefined, ...extra});
+  return {f, dispatch, lease: await dispatch.read()};
+}
+
+test('T5b-process-table: win32 sampling leaves the CLI descendants untracked', async t => {
+  const harness = winHarness({script: child => child.finish(0xA4C0)});
+  const {dispatch} = await winRun(t, harness);
+  assert.equal(await readIfPresent(path.join(dispatch.artifact, 'descendants.json')), null);
+});
+
+test('T5b-job-record: job.json names the Job before spawn and gets the launcher identity after', async t => {
+  const harness = winHarness({script: child => child.finish(0xA4C0)});
+  const {dispatch, lease} = await winRun(t, harness);
+  assert.equal(harness.spawns.length, 1);
+  const before = harness.spawns[0].jobRecord;
+  assert.deepEqual(Object.keys(before).sort(), ['dispatchId', 'jobName', 'kind', 'launcherPid', 'launcherStartTime', 'segment', 'version']);
+  assert.equal(before.version, 1);
+  assert.equal(before.dispatchId, dispatch.dispatchId);
+  assert.equal(before.segment, 0);
+  assert.equal(before.kind, 'child');
+  assert.match(before.jobName, JOB_NAME);
+  assert.equal(before.launcherPid, null);
+  assert.equal(before.launcherStartTime, null);
+  const after = await readJson(path.join(dispatch.artifact, 'job.json'));
+  assert.deepEqual(after, {...before, launcherPid: harness.launcherPid, launcherStartTime: FILETIME});
+  assert.equal(lease.child.pid, harness.launcherPid);
+  assert.equal(lease.child.startTime, FILETIME);
+  if (process.platform !== 'win32') assert.equal((await fs.stat(path.join(dispatch.artifact, 'job.json'))).mode & 0o777, 0o600);
+  assert.deepEqual((await fs.readdir(dispatch.artifact)).filter(name => name.includes('.tmp')), []);
+});
+
+test('T5b-launcher-spawn: the CLI runs behind arc-launcher with a hidden window and no detach', async t => {
+  const harness = winHarness({script: child => child.finish(0xA4C0)});
+  const {lease} = await winRun(t, harness);
+  const [{file, args, spawnOptions, jobRecord}] = harness.spawns;
+  assert.equal(file, WIN_LAUNCHER);
+  assert.equal(args[0], '--job');
+  assert.equal(args[1], jobRecord.jobName);
+  assert.match(args[1], JOB_NAME);
+  assert.equal(args[2], '--no-window');
+  assert.equal(args[3], '--');
+  // On win32 the fixture CLI is an npm-style shim, so the launcher runs node with the shim's script as its first argument.
+  if (process.platform === 'win32') {
+    assert.equal(args[4], process.execPath);
+    assert.equal(path.basename(args[5]), 'claude.js', JSON.stringify(args));
+  } else {
+    assert.equal(path.basename(args[4]), 'claude');
+  }
+  assert.equal(spawnOptions.windowsHide, true);
+  assert.equal(spawnOptions.detached, false);
+  assert.equal(spawnOptions.shell, false);
+  assert.deepEqual(spawnOptions.stdio, ['pipe', 'pipe', 'pipe']);
+  // The launcher prefix is added after the digest, so the lease digest is that of the bare CLI arguments.
+  assert.equal(argsDigest(args.slice(process.platform === 'win32' ? 6 : 5)), lease.argsDigest, JSON.stringify(args));
+});
+
+test('T5b-failure-reasons: launcher failures and long command lines map to their reasons', async t => {
+  await t.test('launcher verification failure spawns nothing', async t => {
+    const harness = winHarness({});
+    harness.options.resolveLauncher = () => { throw Object.assign(new Error('native unavailable'), {code: 'ARC_NATIVE_UNAVAILABLE'}); };
+    const {lease} = await winRun(t, harness);
+    assert.equal(harness.spawns.length, 0);
+    assert.equal(lease.state, 'failed');
+    assert.deepEqual(reasonCodes(lease), ['launcher_unavailable']);
+  });
+  await t.test('the 32000 and 32001 character boundary applies to the final launcher argv', async t => {
+    const probe = winHarness({script: child => child.finish(0xA4C0)});
+    await winRun(t, probe);
+    const fixed = windowsCommandLineLength(WIN_LAUNCHER, probe.spawns[0].args) - WIN_LAUNCHER.length;
+    const launcherOf = total => 'C:\\' + 'a'.repeat(total - fixed - 3);
+    const atLimit = winHarness({script: child => child.finish(0xA4C0)});
+    atLimit.options.resolveLauncher = () => launcherOf(32000);
+    await winRun(t, atLimit);
+    assert.equal(atLimit.spawns.length, 1);
+    assert.equal(windowsCommandLineLength(launcherOf(32000), atLimit.spawns[0].args), 32000);
+    const over = winHarness({});
+    over.options.resolveLauncher = () => launcherOf(32001);
+    const {lease} = await winRun(t, over);
+    assert.equal(over.spawns.length, 0);
+    assert.equal(lease.state, 'failed');
+    assert.deepEqual(reasonCodes(lease), ['command_line_too_long']);
+  });
+  await t.test('exit 0xA4C0 is a Job name conflict', async t => {
+    const harness = winHarness({script: child => child.finish(0xA4C0)});
+    const {lease} = await winRun(t, harness);
+    assert.equal(lease.state, 'failed');
+    assert.deepEqual(reasonCodes(lease), ['job_name_conflict']);
+  });
+  for (const code of [0xA4C1, 0xA4C2, 0xA4C3]) {
+    await t.test(`exit 0x${code.toString(16).toUpperCase()} without output is launcher_unavailable`, async t => {
+      const harness = winHarness({script: child => child.finish(code)});
+      const {lease} = await winRun(t, harness);
+      assert.deepEqual(reasonCodes(lease), ['launcher_unavailable']);
+    });
+  }
+  await t.test('the same exit code after CLI output is not a launcher failure', async t => {
+    const harness = winHarness({script: child => child.finish(0xA4C2, null, '{"type":"unrelated"}\n')});
+    const {lease} = await winRun(t, harness);
+    assert.equal(lease.state, 'failed');
+    assert.equal(reasonCodes(lease).includes('launcher_unavailable'), false);
+    assert.equal(reasonCodes(lease).includes('job_name_conflict'), false);
+  });
+});
+
+test('T5b-termination: a timeout terminates the Job once and records the terminal state after it is empty', async t => {
+  const harness = winHarness({pids: [4242, 4243], idsAfterTerminate: [[4243], []], script: () => {}});
+  harness.onTerminate = () => setImmediate(() => harness.child.finish(1, null));
+  const seen = [];
+  harness.onIds = ids => seen.push([ids.length, fsExists(path.join(harness.artifact, 'record.json'))]);
+  const {dispatch, lease} = await winRun(t, harness, {timeoutMs: 100, graceMs: 100});
+  assert.equal(harness.log.filter(([name]) => name === 'terminate').length, 1);
+  const names = harness.log.map(([name]) => name);
+  assert.ok(names.indexOf('terminate') > names.indexOf('spawn'));
+  assert.deepEqual(seen.filter(([count]) => count === 0).length >= 1, true);
+  assert.ok(seen.every(([, hasRecord]) => hasRecord === false), 'record.json is written only after the Job is empty');
+  assert.equal(harness.log.at(-1)[0], 'ids');
+  assert.equal(lease.state, 'failed');
+  assert.deepEqual(reasonCodes(lease), ['timeout']);
+  assert.equal(await readIfPresent(path.join(dispatch.artifact, 'descendants.json')), null);
+});
+
+test('T5b-termination: a Job that never empties leaves the lease unknown', async t => {
+  const harness = winHarness({pids: [4242], idsAfterTerminate: [[4242]], script: () => {}});
+  harness.onTerminate = () => setImmediate(() => harness.child.finish(1, null));
+  const {lease} = await winRun(t, harness, {timeoutMs: 100, graceMs: 50});
+  assert.equal(harness.log.filter(([name]) => name === 'terminate').length, 1);
+  assert.equal(lease.state, 'unknown');
+  assert.ok(reasonCodes(lease).includes('terminal_state_unverified'));
+});
+
+test('T5b-termination: a Job that is not created yet falls back to stopping the launcher itself', async t => {
+  const harness = winHarness({jobExists: false, script: () => {}});
+  const {lease} = await winRun(t, harness, {timeoutMs: 100, graceMs: 100, afterSpawn: child => { child.kill = () => { setImmediate(() => child.finish(1, 'SIGTERM')); return true; }; }});
+  assert.equal(harness.log.filter(([name]) => name === 'terminate').length, 0);
+  assert.equal(lease.state, 'failed');
+  assert.ok(reasonCodes(lease).includes('timeout'));
+});
+
+test('T5b-posix-unchanged: POSIX spawns the CLI directly in its own group and writes no job.json', {skip: process.platform === 'win32' && 'POSIX-only: win32 spawns the CLI behind the launcher'}, async t => {
+  const f = await setup(t, 'claude');
+  const dispatch = await start(f);
+  const calls = [];
+  const {spawn: realSpawn} = await import('node:child_process');
+  await supervise(f, dispatch.dispatchId, {spawn(file, args, spawnOptions) { calls.push({file, args, spawnOptions}); return realSpawn(file, args, spawnOptions); }});
+  assert.equal(calls.length, 1);
+  const [{file, args, spawnOptions}] = calls;
+  assert.equal(path.basename(file), 'claude');
+  assert.equal(argsDigest(args), (await dispatch.read()).argsDigest);
+  assert.equal(spawnOptions.detached, true);
+  assert.equal(spawnOptions.windowsHide, undefined);
+  assert.deepEqual(spawnOptions.stdio, ['pipe', 'pipe', 'pipe']);
+  assert.equal(await readIfPresent(path.join(dispatch.artifact, 'job.json')), null);
+});
+
+test('T5b-supervisor-identity: on win32 the supervisor recognises the launcher pid, not its own, as its record', async t => {
+  const own = winHarness({script: child => child.finish(0xA4C0)});
+  const f = await setup(t, 'claude');
+  const dispatch = await start(f);
+  own.artifact = dispatch.artifact;
+  await supervise(f, dispatch.dispatchId, {...own.options, afterSpawn: undefined});
+  assert.equal(own.spawns.length, 0);
+  assert.equal((await dispatch.read()).state, 'starting');
+  const launched = winHarness({script: child => child.finish(0xA4C0)});
+  await winRun(t, launched);
+  assert.equal(launched.spawns.length, 1);
+});
+
+test('T5b-failure-reasons: a launcher that lost the Job name race never touches the other Job', async t => {
+  for (const overlap of ['none', 'timeout']) {
+    // The Job under that name belongs to someone else and still has a live process.
+    const harness = winHarness({pids: [4242], jobExists: true, script: child => child.finish(0xA4C0)});
+    const {lease} = await winRun(t, harness, overlap === 'timeout' ? {timeoutMs: 1, graceMs: 50} : {});
+    assert.equal(harness.log.filter(([name]) => name === 'terminate').length, 0, overlap);
+    assert.equal(harness.log.filter(([name]) => name === 'open').length, 0, overlap);
+    assert.equal(lease.state, 'failed', overlap);
+    assert.ok(reasonCodes(lease).includes('job_name_conflict'), overlap);
+  }
 });

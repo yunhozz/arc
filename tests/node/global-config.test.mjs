@@ -90,3 +90,9 @@ test('no instruction surface names Planner as design or spec author', () => {
       name);
   }
 });
+
+test('POSIX root user home keeps the absolute skill guide path', {skip: process.platform === 'win32'}, () => {
+  const text = api.agentsBlockBody('/.codex', '/');
+  assert.ok(text.includes('load and follow `/.codex/skills/arc/SKILL.md`'));
+  assert.doesNotMatch(text, /Resolve `~`/);
+});

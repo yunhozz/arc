@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
-import {ENV_WHITELIST, arcUrl, createToken, mcpPaths, pickEnv, readMcpConfig, readToken, writeMcpConfig, writeToken} from '../../lib/mcp/config.mjs';
+import {ENV_WHITELIST, WIN32_ENV_WHITELIST, arcUrl, createToken, mcpPaths, pickEnv, readMcpConfig, readToken, writeMcpConfig, writeToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {readMcpState} from '../../lib/mcp/status-client.mjs';
 import {createToolHandler, createRuntimeLoader} from '../../lib/mcp/tools.mjs';
@@ -17,18 +17,30 @@ import {createCodexState, normalizeCodexLine} from '../../lib/watch/normalize-co
 import {renderJson} from '../../lib/watch/render.mjs';
 import {createRoutingFixture} from './role-fixtures.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
+import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
 import {verifyPayload} from '../../lib/installer/manifest.mjs';
 import {buildRuntimeCorePlan, publishRuntimeCore, runtimeCoreRoot} from '../../lib/installer/runtime-core.mjs';
 import {COOPERATIVE_RUNTIME_MODULES} from '../../lib/runtime/bootstrap.mjs';
 import {createHash} from 'node:crypto';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, statSync, writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const native = loadNative({artifactDirectory: 'build/native'});
 const safeFs = {openRoot: target => openRoot(target, {native})};
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const packageVersion = JSON.parse(await fs.readFile(path.join(packageRoot, 'package.json'), 'utf8')).version;
+
+// True when the file or folder carries the current-user-only DACL (win32).
+function isPrivatePath(target) {
+  const root = openRoot(path.dirname(target));
+  try {
+    const name = path.basename(target);
+    const handle = statSync(target).isDirectory() ? root.openDir(name) : root.openFile(name);
+    try { return isPrivate(handle); } finally { handle.close(); }
+  } finally { root.close(); }
+}
 
 async function publishCore(userHome) {
   const corePlan = buildRuntimeCorePlan({payload: verifyPayload({packageRoot, safeFs}), userHome, safeFs});
@@ -125,7 +137,7 @@ test('re-read config env never passes names outside the whitelist to the runtime
   const server = await startArcMcpServer({userHome, token, config: start});
   t.after(async () => {
     await server.close();
-    await fs.rm(userHome, {recursive: true, force: true});
+    await removeTree(userHome);
   });
   writeMcpConfig(userHome, {...start, env: {PATH: '/bin', OPENAI_API_KEY: 'allowed', SECRET_TOKEN: 'x', ARC_BRIDGE_CHILD: '1'}});
   const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
@@ -149,10 +161,10 @@ test('pickEnv whitelist', () => {
     CODEX_HOME: '/codex', CLAUDE_CONFIG_DIR: '/claude', GEMINI_CLI_HOME: '/gemini', GROK_HOME: '/grok',
     XDG_CONFIG_HOME: '/config', XDG_DATA_HOME: '/data', XDG_STATE_HOME: '/state', XDG_CACHE_HOME: '/cache',
   };
-  assert.deepEqual(pickEnv({...allowed, ARC_BRIDGE_CHILD: '1', SECRET: 'secret'}), allowed);
+  assert.deepEqual(pickEnv({...allowed, ARC_BRIDGE_CHILD: '1', SECRET: 'secret'}, 'linux'), allowed);
   assert.deepEqual(pickEnv({
     PATH: '', HOME: undefined, USER: 'tester', OPENAI_API_KEY: 42, HTTP_PROXY: false, XAI_API_KEY: null,
-  }), {USER: 'tester'});
+  }, 'linux'), {USER: 'tester'});
 });
 
 test('pickEnv allows the specified network and authentication names', () => {
@@ -166,7 +178,7 @@ test('pickEnv allows the specified network and authentication names', () => {
     GOOGLE_API_KEY: 'google-test', GOOGLE_CLOUD_PROJECT: 'project-test', GOOGLE_CLOUD_LOCATION: 'us-central1',
     GOOGLE_GENAI_USE_VERTEXAI: 'true', GOOGLE_APPLICATION_CREDENTIALS: '/credentials.json', XAI_API_KEY: 'xai-test',
   };
-  assert.deepEqual(pickEnv(allowed), allowed);
+  assert.deepEqual(pickEnv(allowed, 'linux'), allowed);
 });
 
 test('pickEnv allows development tool path names', () => {
@@ -175,7 +187,7 @@ test('pickEnv allows development tool path names', () => {
     COREPACK_HOME: '/corepack', DENO_DIR: '/deno', POETRY_VIRTUALENVS_PATH: '/poetry', RUSTUP_HOME: '/rustup',
     DOTNET_ROOT: '/dotnet', ANDROID_HOME: '/android', ANDROID_SDK_ROOT: '/android-sdk',
   };
-  assert.deepEqual(pickEnv(allowed), allowed);
+  assert.deepEqual(pickEnv(allowed, 'linux'), allowed);
 });
 
 test('pickEnv excludes host session markers and names outside the whitelist', () => {
@@ -187,7 +199,54 @@ test('pickEnv excludes host session markers and names outside the whitelist', ()
     CODEX_API_KEY: 'codex-test', GROK_API_KEY: 'grok-test', OPENAI_ORG_ID: 'org-test',
     Https_Proxy: 'mixed-case', HTTPS_PROXY_EXTRA: 'not-exact', SSL_CERT_PATH: '/not-allowed',
     openai_api_key: 'wrong-case', MY_OPENAI_API_KEY: 'embedded-prefix',
-  }), {});
+  }, 'linux'), {});
+});
+
+const WIN32_NAMES = [
+  'SystemRoot', 'SystemDrive', 'windir', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PATHEXT', 'ComSpec', 'TEMP', 'TMP',
+  'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData',
+];
+
+test('pickEnv on win32 adds the Windows names and keeps the original key spelling', () => {
+  assert.deepEqual([...WIN32_ENV_WHITELIST], WIN32_NAMES);
+  const windows = Object.fromEntries(WIN32_NAMES.map(name => [name, 'value of ' + name]));
+  assert.deepEqual(pickEnv(windows, 'win32'), windows);
+  const mixed = {Path: 'C:\\bin', systemroot: 'C:\\Windows', Https_Proxy: 'http://proxy', SECRET: 'x', PathExtra: 'x'};
+  assert.deepEqual(pickEnv(mixed, 'win32'), {Path: 'C:\\bin', systemroot: 'C:\\Windows', Https_Proxy: 'http://proxy'});
+  for (const platform of ['linux', 'darwin']) assert.deepEqual(pickEnv({...windows, ...mixed, PATH: '/bin'}, platform), {PATH: '/bin'});
+});
+
+test('pickEnv on win32 keeps only the first of the names that differ in case', () => {
+  assert.deepEqual(pickEnv({Path: 'first', PATH: 'second', path: 'third'}, 'win32'), {Path: 'first'});
+  assert.deepEqual(pickEnv({PATH: 'first', Path: 'second'}, 'win32'), {PATH: 'first'});
+  assert.deepEqual(pickEnv({Path: '', PATH: 'used'}, 'win32'), {PATH: 'used'});
+});
+
+test('win32 server creates and narrows its log folder to the current user', {
+  skip: process.platform !== 'win32' && 'the log folder DACL exists only on win32',
+}, async t => {
+  const config = {schema: 1, enabled: true, port: 0, packageVersion: '0.8.0', homes: {}, env: {}};
+  for (const existing of [false, true]) {
+    const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-log-'));
+    t.after(() => removeTree(userHome));
+    const {logsDir, root} = mcpPaths(userHome);
+    if (existing) {
+      mkdirSync(logsDir, {recursive: true});
+      // Built-in Users, inherited by new files: the folder an older install could have left.
+      execFileSync('C:\\Windows\\System32\\icacls.exe', [logsDir, '/grant', '*S-1-5-32-545:(OI)(CI)(RX)']);
+      assert.equal(isPrivatePath(logsDir), false);
+    }
+    const server = await startArcMcpServer({userHome, config, token: createToken()});
+    try {
+      assert.equal(isPrivatePath(logsDir), true);
+      if (!existing) for (const directory of [root, path.dirname(root)]) assert.equal(isPrivatePath(directory), true, directory);
+      // A log folder removed while the server runs is created and protected again.
+      await fs.rm(logsDir, {recursive: true});
+    } finally {
+      await server.close();
+    }
+    assert.equal(isPrivatePath(logsDir), true);
+  }
 });
 
 test('MCP status, server log and TUI rows omit environment values', async t => {
@@ -201,7 +260,7 @@ test('MCP status, server log and TUI rows omit environment values', async t => {
     try {
       await server?.close();
     } finally {
-      await fs.rm(userHome, {recursive: true, force: true});
+      await removeTree(userHome);
     }
   });
   server = await startArcMcpServer({userHome, config, token});
@@ -243,7 +302,7 @@ test('watch output omits environment fields from MCP transcript entries', () => 
 
 test('config and token round-trip in private directories and files', async t => {
   const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'arc-mcp-config-'));
-  t.after(() => fs.rm(userHome, {recursive: true, force: true}));
+  t.after(() => removeTree(userHome));
   const paths = mcpPaths(userHome);
   assert.equal(paths.root, path.join(userHome, '.arc', 'mcp'));
   assert.equal(paths.entry, path.join(paths.root, 'server', 'lib', 'mcp', 'server.mjs'));
@@ -263,18 +322,21 @@ test('config and token round-trip in private directories and files', async t => 
     updatedAt: '2026-12-14T00:00:00.000Z',
   };
   writeMcpConfig(userHome, config);
-  const initial = await fs.stat(paths.configFile);
-  assert.equal(initial.mode & 0o777, 0o600);
+  // Windows file IDs exceed 2^53, so Number inodes of different files can compare equal.
+  const initial = await fs.stat(paths.configFile, {bigint: true});
+  const assertPrivate = async (target, mode) => {
+    if (process.platform === 'win32') assert.equal(isPrivatePath(target), true, target);
+    else assert.equal((await fs.stat(target)).mode & 0o777, mode, target);
+  };
+  await assertPrivate(paths.configFile, 0o600);
   const disabled = {...config, enabled: false};
   writeMcpConfig(userHome, disabled);
   assert.deepEqual(readMcpConfig(userHome), {config: disabled, problem: null});
-  const replacement = await fs.stat(paths.configFile);
+  const replacement = await fs.stat(paths.configFile, {bigint: true});
   assert.notEqual(replacement.ino, initial.ino);
-  assert.equal(replacement.mode & 0o777, 0o600);
-  assert.equal((await fs.stat(paths.tokenFile)).mode & 0o777, 0o600);
-  for (const directory of [paths.root, path.dirname(paths.root)]) {
-    assert.equal((await fs.stat(directory)).mode & 0o777, 0o700);
-  }
+  await assertPrivate(paths.configFile, 0o600);
+  await assertPrivate(paths.tokenFile, 0o600);
+  for (const directory of [paths.root, path.dirname(paths.root)]) await assertPrivate(directory, 0o700);
   assert.deepEqual((await fs.readdir(paths.root)).sort(), ['config.json', 'token']);
   for (const invalid of ['{', 'null', '[]', '{"schema":2,"enabled":true}']) {
     await fs.writeFile(paths.configFile, invalid);

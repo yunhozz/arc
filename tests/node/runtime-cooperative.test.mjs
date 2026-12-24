@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {removeTree} from './fixtures/remove-tree.mjs';
 const api=await import('../../lib/runtime/cooperative.mjs').catch(()=>({}));
 const bootstrap=await import('../../lib/runtime/bootstrap.mjs').catch(()=>({}));
 const schema=await import('../../lib/runtime/cooperative-schema.mjs').catch(()=>({}));
 const provider=await import('../../lib/runtime/schema.mjs');
 async function fixture(t){
- const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-')));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-cooperative-')));t.after(()=>removeTree(dir));
  const cwd=path.join(dir,'workspace'),gitCommonDir=path.join(dir,'common');await fs.mkdir(cwd);await fs.mkdir(gitCommonDir);
  const target={realpath:cwd,gitCommonDir,gitDir:gitCommonDir,head:'a'.repeat(40),branch:'main'};
  const observe=async()=>({...target});
@@ -20,12 +21,14 @@ async function fixture(t){
 const record=(id,revision,evidence={kind:'note',messageRef:'message:1',data:{text:'observed'}})=>({requestId:id,expectedRevision:revision,actor:{id:'operator'},evidence});
 async function start(t){const f=await fixture(t);assert.equal(typeof bootstrap.initializeCooperativeWorkflow,'function','bootstrap service must be implemented');await bootstrap.initializeCooperativeWorkflow(f.args);return f;}
 
+// Any absolute executable path will do; the check is only recorded here, never run.
+const CHECK_EXECUTABLE=process.platform==='win32'?process.execPath:'/usr/bin/true';
 async function committedWorkflow(t){
  const f=await start(t),actor={id:'operator',role:'orchestrator'};
  const readState=async()=>JSON.parse(await fs.readFile(f.statePath,'utf8'));
  const writeState=state=>fs.writeFile(f.statePath,JSON.stringify(state));
  const state=await readState(),code=path.join(f.cwd,'code.mjs');
- const task=(id,dependencies,status)=>({id,paths:[code],criteria:['works'],requiredChecks:[{executable:'/usr/bin/true',args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies,approvalRef:'a1',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:state.targetVersion,status});
+ const task=(id,dependencies,status)=>({id,paths:[code],criteria:['works'],requiredChecks:[{executable:CHECK_EXECUTABLE,args:[],cwd:f.cwd,env:{},outputs:[]}],dependencies,approvalRef:'a1',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:state.targetVersion,status});
  state.revision=1;
  state.records.push({kind:'approval',messageRef:'a1',requestId:'approval:a1',revision:1,actor,source:'operator-attested',scopeVersion:0,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1}});
  state.tasks.push(task('T1',[],'committed'),task('T2',['T1'],'pending'),task('T3',['T2'],'pending'));

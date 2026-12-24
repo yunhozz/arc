@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {realpathSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {createRoutingFixture} from './role-fixtures.mjs';
@@ -14,18 +16,34 @@ import {buildToolContext, resolveForbidden} from '../../lib/runtime/tool-access.
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
 
 import {bridgeArgsCases} from './fixtures/bridge-args-golden.mjs';
-
 const CLAUDE_TOOLS = {
   arc_scouter: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], arc_architect: ['Read', 'Grep', 'Glob'], arc_planner: ['Read', 'Grep', 'Glob'],
   arc_implementer: ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'], arc_tester: ['Read', 'Grep', 'Glob', 'Bash'], arc_reviewer: ['Read', 'Grep', 'Glob']
 };
+test('platformSandboxHold follows the Windows role matrix and uses the platform label', () => {
+  const writers = ['arc_implementer', 'arc_tester'];
+  const held = {codex: ROUTING_ROLES, grok: ROUTING_ROLES, claude: writers, gemini: writers};
+  assert.equal(typeof codexArgs.platformSandboxHold, 'function');
+  for (const [platform, roles] of Object.entries(held)) {
+    for (const role of ROUTING_ROLES) {
+      assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs: 'win32'})?.reasonCode ?? null,
+        roles.includes(role) ? 'platform_sandbox_unmeasured' : null);
+      for (const hostOs of ['darwin', 'linux']) assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs}), null);
+    }
+  }
+  assert.equal(codexArgs.platformSandboxHold({platform: 'codex', role: 'arc_planner', hostOs: 'win32'}).message,
+    "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.");
+});
 const SANDBOX = {sandbox: {enabled: true, failIfUnavailable: true}};
 const passPolicy = (extra = {}) => ({...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, G1: 'pass', ...extra}, claudeSandboxSettings: SANDBOX});
 const claudeProfile = role => ({name: profileName('claude', role), description: 'd', model: 'haiku', effort: 'low', tools: CLAUDE_TOOLS[role], instructions: 'Be careful.\nLine two.'});
 const codexProfile = role => ({name: profileName('codex', role), description: 'd', model: 'gpt-6-luna', effort: 'low', tools: null, instructions: 'Codex "quoted" \\ instructions\nline two'});
 const flagValue = (args, flag) => args[args.indexOf(flag) + 1];
 const toolAccess = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});
+// Linux scratch roots follow os.tmpdir(); the POSIX literals below are the darwin values, so linux injects darwin.
+const posixPins = process.platform === 'linux' ? {hostPlatform: 'darwin'} : {};
 const codexContext = (role, worktree, access) => buildToolContext({
+  ...posixPins,
   platform: 'codex', role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
   userHome: '/home/test', homes: {codex: '/config/codex'}, worktree,
   gitDir: '/main/.git/worktrees/test', gitCommonDir: '/main/.git', toolAccess: access,
@@ -34,13 +52,16 @@ const envItems = context => context.env.flatMap(([key, value]) => ['-c', `shell_
 const codexInput = {role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/w', resultPath: '/result'};
 const loopbackContext = () => codexContext(codexInput.role, codexInput.worktree, toolAccess({network: 'loopback'}));
 
-test('Codex services grant adds host dir read entry after protection entries', () => {
+test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && "asserts Codex permissions.arc_bridge.filesystem entries with POSIX path literals; Codex is held on win32 (D14) so no Windows entry form exists to assert"}, () => {
   const toolContext = codexContext(codexInput.role, codexInput.worktree, toolAccess({services: ['browser-cdp']}));
   const args = buildCodexArgs({...codexInput, toolContext});
-  assert.ok(args.includes('permissions.arc_bridge.filesystem={"/w/.git"="read","/w/.codex"="read","/private/tmp/arc-host-01234567"="read"}'));
+  // The host directory follows the running OS; linux uses the verified temp root and uid.
+  const hostDir = process.platform === 'linux' ? `${realpathSync(tmpdir())}/arc-host-${process.geteuid()}-01234567` : '/private/tmp/arc-host-01234567';
+  assert.ok(args.includes(`permissions.arc_bridge.filesystem={"/w/.git"="read","/w/.codex"="read","${hostDir}"="read"}`));
 });
 const claudeScratch = '/private/tmp/claude-501/arc-bridge-01234567';
 const claudeContext = (role, access, envNames, homes = {claude: '/config/claude'}) => buildToolContext({
+  ...posixPins,
   platform: 'claude', role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
   userHome: '/home/test', homes, worktree: '/w', toolAccess: access, envNames,
 });
@@ -194,7 +215,7 @@ test('Claude bridge invocation holds when an allowed tool is absent from the res
   await assert.rejects(buildBridgeInvocation(invocation), {reasonCode: 'permission_scope_unverified', message: 'Profile arguments unavailable'});
 });
 
-test('Codex bridge invocation detects ARC MCP registration in the dispatch home', async t => {
+test('Codex bridge invocation detects ARC MCP registration in the dispatch home', {skip: process.platform === 'win32' && "builds a Codex invocation, which buildBridgeInvocation holds on win32 with platform_sandbox_unmeasured (D14)"}, async t => {
   const role = 'arc_scouter';
   const f = await createRoutingFixture(t, {hostPlatform: 'claude', roles: {[role]: 'codex'}});
   const profile = await fs.readFile(path.join(f.codexHome, 'agents/arc-routing-scouter.toml'));
@@ -241,6 +262,30 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
   }
 });
 
+test('linux claude child env sets CLAUDE_CODE_TMPDIR to the scratch root', {skip: process.platform === 'win32' && 'the linux temp root must be a POSIX path, and sandboxed Claude roles are held on win32 (D14)'}, async t => {
+  const build = async ({role = 'arc_tester', platform = 'claude', hostOs = 'linux', segment = 0} = {}) => {
+    const hostPlatform = platform === 'claude' ? 'codex' : 'claude';
+    const f = await createRoutingFixture(t, {hostPlatform, roles: {[role]: platform}});
+    const name = `arc-routing-${role.slice('arc_'.length)}.${platform === 'claude' ? 'md' : 'toml'}`;
+    const profile = await fs.readFile(path.join(platform === 'claude' ? f.claudeHome : f.codexHome, 'agents', name));
+    return buildBridgeInvocation({
+      lease: {version: 2, role, route: 'bridge', hostPlatform, targetPlatform: platform, segment,
+        dispatchId: '01234567-1111-4111-8111-111111111111', sessionId: segment ? '11111111-1111-4111-8111-111111111111' : null,
+        profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
+      config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env, hostOs,
+    });
+  };
+  for (const segment of [0, 1]) {
+    const invocation = await build({segment});
+    assert.deepEqual(invocation.childEnv, {CLAUDE_CODE_TMPDIR: path.dirname(invocation.toolContext.parent)}, `segment ${segment}`);
+    assert.equal(invocation.childEnv.CLAUDE_CODE_TMPDIR, await fs.realpath(tmpdir()));
+  }
+  for (const options of [{hostOs: 'darwin'}, {hostOs: 'win32', role: 'arc_scouter'}, {role: 'arc_scouter'}, {platform: 'codex'}]) {
+    const invocation = await build(options);
+    assert.equal(Object.hasOwn(invocation, 'childEnv'), false, JSON.stringify(options));
+  }
+});
+
 test('default tool access yields loopback binding arguments', async () => {
   const {DEFAULT_TOOL_ACCESS} = await import('../../lib/runtime/tool-access.mjs');
   assert.ok(DEFAULT_TOOL_ACCESS);
@@ -275,8 +320,9 @@ test('toolchain default Implementer lease with go and uv renders preset env', ()
   }
 });
 
-test('codex and claude render identical toolchain env', () => {
+test('codex and claude render identical toolchain env', {skip: process.platform === 'win32' && "compares a Codex argv env with Claude settings using POSIX scratch paths; the Codex half is held on win32 (D14)"}, () => {
   const buildContext = gradleHome => buildToolContext({
+    ...posixPins,
     platform: 'codex', role: codexInput.role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
     userHome: '/home/test', homes: {codex: '/config/codex', claude: '/config/claude'}, worktree: '/w',
     env: {GRADLE_USER_HOME: gradleHome}, toolAccess: toolAccess({network: 'loopback', envPresets: ['daemon-off', 'gradle', 'maven']}),
@@ -293,7 +339,7 @@ test('codex and claude render identical toolchain env', () => {
   assert.notEqual(argsDigest(argv), argsDigest(buildCodexArgs({...codexInput, toolContext: buildContext('/host/other-gradle')})));
 });
 
-test('codex and claude render identical env for new presets', () => {
+test('codex and claude render identical env for new presets', {skip: process.platform === 'win32' && "compares a Codex argv env with Claude settings using POSIX scratch paths; the Codex half is held on win32 (D14)"}, () => {
   const role = 'arc_tester';
   const context = codexContext(role, '/w', toolAccess({envPresets: ['deno', 'pnpm', 'poetry', 'uv']}));
   const codexEnv = codexEnvFromArgs(buildCodexArgs({...codexInput, toolContext: context}));
@@ -333,24 +379,24 @@ function assertDomainsDenyReads(files, {directories = [], env} = {}) {
   }
 }
 
-test('domains mode denies toolchain credential reads', () => {
+test('domains mode denies toolchain credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
   assertDomainsDenyReads(credentialReadPaths);
 });
 
-test('domains mode denies new stack credential reads', () => {
+test('domains mode denies new stack credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
   assertDomainsDenyReads(newCredentialFiles, {directories: [uvCredentials]});
 });
 
-test('domains mode denies moved gradle and cargo credential reads', () => {
+test('domains mode denies moved gradle and cargo credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
   assertDomainsDenyReads(['/host/gradle/gradle.properties', '/host/cargo/credentials.toml', '/host/cargo/credentials'], {
     env: {GRADLE_USER_HOME: '/host/gradle', CARGO_HOME: '/host/cargo'},
   });
 });
 
-test('Claude network settings for loopback, domains and sockets', () => {
+test('Claude network settings for loopback, domains and sockets', {skip: process.platform === 'win32' && "asserts the exact Claude settings JSON with POSIX Read(//<path>) deny rules; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
   const role = 'arc_tester';
   const loopback = claudeContext(role, toolAccess({network: 'loopback'}));
-  const loopbackNetwork = {allowedDomains: ['localhost', '127.0.0.1'], allowLocalBinding: true, allowUnixSockets: [`${claudeScratch}/sock`]};
+  const loopbackNetwork = {allowedDomains: ['localhost', '127.0.0.1'], allowLocalBinding: true, allowUnixSockets: [path.join(claudeScratch, 'sock')]};
   assert.equal(flagValue(claudeArgs(role, loopback), '--settings'), JSON.stringify({
     ...d2Prime, sandbox: {...d2Prime.sandbox, network: loopbackNetwork}, env: Object.fromEntries(loopback.env),
   }));
@@ -384,7 +430,7 @@ test('claude tester chromium args enable sandbox network and the scratch socket 
   assert.equal(sandbox.allowUnsandboxedCommands, false);
   assert.deepEqual(sandbox.network.allowedDomains, ['localhost', '127.0.0.1']);
   assert.equal(sandbox.network.allowLocalBinding, true);
-  assert.deepEqual(sandbox.network.allowUnixSockets, [`${claudeScratch}/sock`]);
+  assert.deepEqual(sandbox.network.allowUnixSockets, [path.join(claudeScratch, 'sock')]);
   assert.equal(Object.hasOwn(sandbox.filesystem, 'denyRead'), false);
 });
 
@@ -495,7 +541,7 @@ test('Codex writer sandbox mode argv equals base plus sorted env items', () => {
   }
 });
 
-test('Codex profile mode omits sandbox_mode and starts filesystem with R1 entries', () => {
+test('Codex profile mode omits sandbox_mode and starts filesystem with R1 entries', {skip: process.platform === 'win32' && "asserts the Codex profile argv with POSIX filesystem entries; Codex is held on win32 (D14)"}, () => {
   const args = buildCodexArgs({...codexInput, toolContext: loopbackContext()});
   assert.ok(!args.some(arg => arg.startsWith('sandbox_mode=')));
   assert.deepEqual(args.slice(4, 8), ['-c', 'default_permissions="arc_bridge"', '-c', 'features.network_proxy=true']);
@@ -516,7 +562,7 @@ const MI1_PROFILE_SETTINGS = [
   '-c', 'approval_policy="never"',
   '-c', 'shell_environment_policy.set.TMPDIR="/private/tmp/arc-bridge-01234567/tmp"',
 ];
-test('Codex profile argv matches MI-1 recorded form', () => {
+test('Codex profile argv matches MI-1 recorded form', {skip: process.platform === 'win32' && "asserts the recorded Codex argv form with POSIX paths; Codex is held on win32 (D14)"}, () => {
   const toolContext = {...loopbackContext(), env: [['TMPDIR', '/private/tmp/arc-bridge-01234567/tmp']]};
   const model = ['-m', 'gpt-6-luna', '-c', 'model_reasoning_effort="low"', '-c',
     `developer_instructions=${JSON.stringify(codexInput.profile.instructions)}`];
@@ -531,7 +577,7 @@ test('missing protection entries throw', () => {
     {message: 'Codex profile protection entries missing'});
 });
 
-test('paths-only grant uses profile mode without network keys', () => {
+test('paths-only grant uses profile mode without network keys', {skip: process.platform === 'win32' && "asserts Codex profile-mode argv with POSIX paths; Codex is held on win32 (D14)"}, () => {
   const toolContext = codexContext(codexInput.role, '/w', toolAccess({paths: ['first', 'second']}));
   const args = buildCodexArgs({...codexInput, toolContext}, {toolPaths: {first: '/z/output', second: '/a/output'}});
   assert.ok(args.includes('default_permissions="arc_bridge"'));
@@ -539,7 +585,7 @@ test('paths-only grant uses profile mode without network keys', () => {
   assert.ok(!args.some(arg => arg === '--enable' || arg.includes('network_proxy') || arg.startsWith('permissions.arc_bridge.network.')));
 });
 
-test('domains renders none entries for readWhenExternal and env exclude', () => {
+test('domains renders none entries for readWhenExternal and env exclude', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries for POSIX paths; Codex is held on win32 (D14)"}, () => {
   const toolContext = codexContext(codexInput.role, '/w', toolAccess({network: 'domains', domains: ['z.example.com', 'a.example.com']}));
   const forbidden = resolveForbidden({worktree: '/w', userHome: '/home/test', homes: {codex: '/config/codex'}});
   const denied = forbidden.readWhenExternal.map(entry => JSON.stringify(entry.path)).sort().map(key => `${key}="none"`);
@@ -549,7 +595,7 @@ test('domains renders none entries for readWhenExternal and env exclude', () => 
   assert.deepEqual(args.slice(-5, -3), ['-c', `shell_environment_policy.exclude=${JSON.stringify(forbidden.envWhenExternal)}`]);
 });
 
-test('git entries follow CODEX_PROFILE_GIT_ENTRIES', () => {
+test('git entries follow CODEX_PROFILE_GIT_ENTRIES', {skip: process.platform === 'win32' && "asserts Codex git filesystem entries for POSIX paths; Codex is held on win32 (D14)"}, () => {
   // Codex 0.170.0, 2026-11-24, MI-3
   assert.equal(dispatchPolicy.CODEX_PROFILE_GIT_ENTRIES, false);
   assert.deepEqual(codexArgs.codexFilesystemEntries(loopbackContext()), [['/w/.git', 'read'], ['/w/.codex', 'read']]);
@@ -618,4 +664,32 @@ test('arc_architect bridge args equal arc_planner per platform', () => {
     if (inputs.role !== 'arc_planner') continue;
     assert.deepEqual(buildBridgeArgs(platform, {...inputs, role: 'arc_architect'}), buildBridgeArgs(platform, inputs), key);
   }
+});
+
+test('claudeReadRule uses the //c/dir form on win32 and keeps the POSIX bytes elsewhere', () => {
+  const {claudeReadRule} = codexArgs;
+  assert.equal(claudeReadRule('C:\\Users\\alice\\.aws', 'dir', 'win32'), 'Read(//c/Users/alice/.aws/**)');
+  assert.equal(claudeReadRule('D:\\Users\\alice\\.gitconfig', 'file', 'win32'), 'Read(//d/Users/alice/.gitconfig)');
+  assert.equal(claudeReadRule('c:/Users/alice/.netrc', 'file', 'win32'), 'Read(//c/Users/alice/.netrc)');
+  for (const unc of ['\\\\server\\share\\x', '//server/share/x', '\\Users\\alice', 'relative\\x']) {
+    assert.throws(() => claudeReadRule(unc, 'file', 'win32'), {reasonCode: 'permission_scope_unverified'}, unc);
+  }
+  for (const platform of ['darwin', 'linux']) {
+    assert.equal(claudeReadRule('/home/test/.aws', 'dir', platform), 'Read(//home/test/.aws/**)');
+    assert.equal(claudeReadRule('/home/test/.gitconfig', 'file', platform), 'Read(//home/test/.gitconfig)');
+  }
+});
+
+test('Claude settings render win32 deny rules and leave denyRead paths unchanged', () => {
+  const role = 'arc_tester';
+  const reads = [{path: 'C:\\Users\\alice\\.aws', kind: 'dir'}, {path: 'C:\\Users\\alice\\.gitconfig', kind: 'file'}];
+  const toolContext = {
+    grants: {network: 'domains', domains: ['example.com'], paths: [], unixSockets: []}, scratch: 'C:\\scratch', env: [], secretEnvNames: [],
+    forbidden: {readWhenExternal: reads},
+  };
+  const settings = JSON.parse(flagValue(buildClaudeArgs({role, profile: claudeProfile(role), toolContext, hostOs: 'win32'}), '--settings'));
+  assert.deepEqual(settings.permissions.deny, ['Edit(./.git/**)', 'Read(//c/Users/alice/.aws/**)', 'Read(//c/Users/alice/.gitconfig)']);
+  assert.deepEqual(settings.sandbox.filesystem.denyRead, reads.map(entry => entry.path));
+  assert.throws(() => buildClaudeArgs({role, profile: claudeProfile(role), hostOs: 'win32',
+    toolContext: {...toolContext, forbidden: {readWhenExternal: [{path: '\\\\srv\\share\\x', kind: 'file'}]}}}), {reasonCode: 'permission_scope_unverified'});
 });

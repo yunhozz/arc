@@ -1,10 +1,14 @@
 import test from 'node:test';
+import {describeDispatch as describeDispatchWith} from './fixtures/dispatch-diagnostics.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
-import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
+import {CLAUDE_TARGET, claudeTargetOptions, codexAlias} from './fixtures/bridge-claude-target.mjs';
+import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture, fixturePidFile, supervisorProbe, withDiagnostics, writeOwned} from './role-fixtures.mjs';
+import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
+import {killTracked, trackPid} from './fixtures/pid-guard.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {createLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord} from '../../lib/runtime/role-dispatch-store.mjs';
@@ -15,6 +19,7 @@ import {runSupervisor, processStartTime} from '../../lib/runtime/role-supervisor
 import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {serializeRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const RESUME_PREAMBLE = 'ARC resume: temporary paths from earlier segments may be gone; create new ones under the current $TMPDIR.\n\n';
 const TERMINAL = ['completed', 'failed', 'cancelled'];
@@ -31,7 +36,7 @@ const bases = [];
 const cleanup = ctx => {
   if (!ctx.f) return;
   spawnSync('pkill', ['-KILL', '-f', ctx.f.base]);
-  for (const pid of ctx.pids) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  for (const entry of ctx.pids) killTracked(entry, 'SIGKILL', {group: true});
 };
 test.after(() => {
   if (!psAvailable()) {
@@ -42,7 +47,9 @@ test.after(() => {
   assert.deepEqual(list, [], 'leftover fixture processes');
 });
 
-async function setup(t, {roles = {arc_planner: 'codex'}, hostPlatform = 'claude', limits} = {}) {
+async function setup(t, options = {}) {
+  const adapted = CLAUDE_TARGET ? claudeTargetOptions(options) : null;
+  const {roles = {arc_planner: 'codex'}, hostPlatform = 'claude', limits} = adapted ?? options;
   const ctx = {pids: []};
   t.after(() => cleanup(ctx));
   const f = ctx.f = await createRoutingFixture(t, {roles, hostPlatform, ...(limits ? {limits} : {})});
@@ -52,11 +59,12 @@ async function setup(t, {roles = {arc_planner: 'codex'}, hostPlatform = 'claude'
     const cli = f[name] = await f.cli(name, {version}), set = cli.setScenario;
     cli.setScenario = value => set({version, ...value});
   }
+  if (adapted) { f.codex = codexAlias(f, roles); f.claudeTarget = true; }
   return f;
 }
 const claudeSetup = t => setup(t, {roles: {arc_scouter: 'claude'}, hostPlatform: 'codex'});
 const prepare = async (f, role, policy = policyWith()) => {
-  const result = await prepareRoleDispatch({context: f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {})}, expectedRevision: f.revision, policy});
+  const result = await prepareRoleDispatch({context: f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {})}, expectedRevision: f.revision, policy: f.claudeTarget ? {...policy, gates: {...policy.gates, ...hostClaudeGates.gates}} : policy});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
@@ -75,7 +83,8 @@ async function waitState(f, dispatchId, state, ms = 20000) {
   return readLease(f.claudeHome, dispatchId);
 }
 const records = async cli => (await fs.readFile(cli.recordPath, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line));
-const startInProcess = () => async () => ({pid: process.pid, startTime: processStartTime(process.pid)});
+const supervisorPid = () => process.platform === 'win32' ? process.ppid : process.pid; // win32 supervisors own the record under their launcher pid
+const startInProcess = () => async () => ({pid: supervisorPid(), startTime: processStartTime(supervisorPid())});
 const THREAD = n => `01a1c596-43f9-77a0-b0bb-${String(n).padStart(12, '0')}`;
 const rolloutFile = (f, thread) => ({
   path: path.join(f.codexHome, 'sessions/2026/11/10', `rollout-2026-11-10T00-00-00-${thread}.jsonl`),
@@ -87,6 +96,7 @@ const claudeInit = (tools, over = {}) => ({type: 'system', subtype: 'init', sess
 const claudeResult = (text = 'claude done') => ({type: 'result', subtype: 'success', is_error: false, session_id: 'sess-1', result: text});
 const transcript = f => ({path: path.join(f.claudeHome, 'projects/proj/sess-1.jsonl'), content: JSON.stringify({type: 'assistant', output_config: {effort: 'low'}}) + '\n'});
 const dirOf = (f, dispatchId) => path.join(f.cwd, '.git/arc/workflows/wf-1/dispatches', dispatchId);
+const describeDispatch = (f, dispatchId) => describeDispatchWith(f, dispatchId, readLease);
 const mode = async file => (await fs.stat(file)).mode & 0o777;
 const flag = (argv, name) => argv[argv.indexOf(name) + 1];
 
@@ -122,7 +132,7 @@ test('legacy dispatch resume holds with reason code', async t => {
   }
 });
 
-test('AC10 resume keeps tester gate', async t => {
+test('AC10 resume keeps tester gate', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const prepared = await prepareRoleDispatch({
     context: f.context(), assignment: {role: 'arc_tester', uiSurfaces: ['none'], requestId: nextId(), taskId: nextId(), mode: 'final', finalScope: 'initial'},
@@ -190,13 +200,13 @@ async function assertHeldUnchanged(f, dispatchId, expectedCodes, suffix) {
   await assert.rejects(fs.stat(path.join(dirOf(f, dispatchId), 'segments', String(before.segment + 1))), {code: 'ENOENT'});
 }
 
-test('resume AC10 final tester after a fix holds final_scope_mismatch', async t => {
+test('resume AC10 final tester after a fix holds final_scope_mismatch', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(30000), updatedAt: soon(60000)});
   await assertHeldUnchanged(f, dispatchId, ['final_scope_mismatch'], ' An Implementer finished after this final Tester was created.');
 });
 
-test('resume AC10 final tester in a correction loop holds final_review_loop_active', async t => {
+test('resume AC10 final tester in a correction loop holds final_review_loop_active', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', createdAt: soon(30000), updatedAt: soon(40000)});
   await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(50000), updatedAt: soon(60000)});
@@ -204,13 +214,13 @@ test('resume AC10 final tester in a correction loop holds final_review_loop_acti
 });
 
 // Resuming would move the Tester completion past the reservation, so the Reviewer could no longer open a correction loop.
-test('resume final tester with a reserved reviewer holds final_review_reserved', async t => {
+test('resume final tester with a reserved reviewer holds final_review_reserved', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', state: 'reserved', nativeAgentId: null, createdAt: soon(30000), updatedAt: soon(30000)});
   await assertHeldUnchanged(f, dispatchId, ['final_review_reserved'], ' Reserved Reviewer: reviewer.');
 });
 
-test('resume final tester ignores cancelled and other workflow reviewer reservations', async t => {
+test('resume final tester ignores cancelled and other workflow reviewer reservations', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   const reviewer = {role: 'arc_reviewer', nativeAgentId: null, createdAt: soon(30000), updatedAt: soon(30000)};
   await seedWorkflowLease(f, {...reviewer, dispatchId: 'cancelled-reviewer', state: 'cancelled'});
@@ -218,13 +228,13 @@ test('resume final tester ignores cancelled and other workflow reviewer reservat
   assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
 });
 
-test('resume ignores other workflow implementer', async t => {
+test('resume ignores other workflow implementer', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14)"}, async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   await seedWorkflowLease(f, {dispatchId: 'other-fix', role: 'arc_implementer', gate: planGateFixture, workflowId: 'wf-other', createdAt: soon(30000), updatedAt: soon(60000)});
   assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
 });
 
-test('resume of task tester in a correction loop is allowed', async t => {
+test('resume of task tester in a correction loop is allowed', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const {f, dispatchId} = await completedPlanTester(t, {mode: 'task'});
   await seedWorkflowLease(f, {dispatchId: 'final', role: 'arc_tester', gate: {kind: 'tester', mode: 'final', finalScope: 'initial'}, createdAt: soon(10000), updatedAt: soon(20000)});
   await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', createdAt: soon(30000), updatedAt: soon(40000)});
@@ -232,7 +242,7 @@ test('resume of task tester in a correction loop is allowed', async t => {
   assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
 });
 
-test('resume segment uses arc_tester 60 minute timeout', async t => {
+test('resume segment uses arc_tester 60 minute timeout', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const {dispatchId} = await prepare(f, 'arc_tester');
   const scenario = codexOk(f, 24);
@@ -267,7 +277,7 @@ async function completedClaude(t) {
   const prepared = await prepare(f, 'arc_scouter', policyWith(hostClaudeGates));
   await run(f, prepared.dispatchId, 'first brief');
   const done = await settle(f, prepared.dispatchId);
-  assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
+  assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons) + '\n' + await describeDispatch(f, prepared.dispatchId));
   return {f, id: prepared.dispatchId};
 }
 
@@ -316,12 +326,12 @@ test('resume of completed Claude dispatch runs claude -p --resume <sid> with all
   assert.equal(lease.resultPath, path.join(segment, 'result.md'));
   assert.equal(await fs.readFile(path.join(segment, 'result.md'), 'utf8'), 'second');
   assert.equal(await fs.readFile(path.join(segment, 'brief.md'), 'utf8'), RESUME_PREAMBLE + 'second brief — 한글');
-  for (const name of ['brief.md', 'events.jsonl', 'result.md']) assert.equal(await mode(path.join(segment, name)), 0o600, name);
+  if (process.platform !== 'win32') for (const name of ['brief.md', 'events.jsonl', 'result.md']) assert.equal(await mode(path.join(segment, name)), 0o600, name);
   assert.equal(await fs.readFile(path.join(dirOf(f, id), 'result.md'), 'utf8'), 'first', 'segment 0 artifacts stay');
   assert.equal(lease.sessionId, 'sess-1');
 });
 
-test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reasoning_effort and sandbox_mode, without -C or --sandbox', async t => {
+test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reasoning_effort and sandbox_mode, without -C or --sandbox', {skip: process.platform === 'win32' && "asserts the Codex `exec resume` argument list (-m, model_reasoning_effort, sandbox_mode)"}, async t => {
   const f = await setup(t);
   await f.codex.setScenario({events: [{type: 'thread.started', thread_id: THREAD(1)}], exitCode: 1, writes: [rolloutFile(f, THREAD(1))]});
   const prepared = await prepare(f, 'arc_planner');
@@ -351,8 +361,10 @@ test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reas
   assert.equal((await readLease(f.claudeHome, prepared.dispatchId)).segment, 1);
 });
 
-test('resume is denied for reserved, running, unknown and cancelled; held revision_changed after a new revision is active; held execution_identity_unverified without sessionId', async t => {
+test('resume is denied for reserved, running, unknown and cancelled; held revision_changed after a new revision is active; held execution_identity_unverified without sessionId', withDiagnostics(async (t, subject) => {
   const f = await setup(t);
+  subject.f = f;
+  const probe = subject.supervisor = supervisorProbe(f.base);
   await f.codex.setScenario({...codexOk(f, 2), hang: true});
   const reserved = await prepare(f, 'arc_planner');
   const before = (await records(f.codex)).length;
@@ -360,7 +372,7 @@ test('resume is denied for reserved, running, unknown and cancelled; held revisi
   assert.equal(result.decision, 'deny');
   assert.deepEqual(codes(result), ['invalid_request']);
   const running = await prepare(f, 'arc_planner');
-  await run(f, running.dispatchId);
+  await run(f, running.dispatchId, undefined, probe);
   await waitState(f, running.dispatchId, 'running');
   result = await resume(f, running.dispatchId);
   assert.equal(result.decision, 'deny');
@@ -378,7 +390,7 @@ test('resume is denied for reserved, running, unknown and cancelled; held revisi
 
   await f.codex.setScenario(codexOk(f, 3));
   const done = await prepare(f, 'arc_planner');
-  await run(f, done.dispatchId);
+  await run(f, done.dispatchId, undefined, probe);
   assert.equal((await settle(f, done.dispatchId)).routeStatus, 'completed');
   const completed = await readLease(f.claudeHome, done.dispatchId), count = (await records(f.codex)).length;
   await writeLease(f.claudeHome, {...completed, sessionId: null});
@@ -392,7 +404,7 @@ test('resume is denied for reserved, running, unknown and cancelled; held revisi
   assert.deepEqual(codes(result), ['revision_changed']);
   assert.equal((await records(f.codex)).length, count, 'no child for held or denied resumes');
   assert.equal((await readLease(f.claudeHome, done.dispatchId)).state, 'completed');
-});
+}));
 
 test('resume input cannot carry a session id', async t => {
   const {f, id} = await completedClaude(t);
@@ -408,7 +420,7 @@ test('resume input cannot carry a session id', async t => {
   assert.equal((await readLease(f.claudeHome, id)).segment, 0);
 });
 
-test('cancel running dispatch sends SIGTERM to the group and records cancelled only after exit', async t => {
+test('cancel running dispatch sends SIGTERM to the group and records cancelled only after exit', {skip: process.platform === 'win32' && 'POSIX-only: SIGTERM to a process group (win32 ends the Job, see the T5b-recovery tests)'}, async t => {
   const f = await setup(t);
   const gcFile = path.join(f.base, 'gc.pid');
   await f.codex.setScenario({...codexOk(f, 4), hang: true, grandchild: true, grandchildPidFile: gcFile});
@@ -428,7 +440,7 @@ test('cancel running dispatch sends SIGTERM to the group and records cancelled o
   assert.ok(await waitDead((await readLease(f.claudeHome, prepared.dispatchId)).supervisor.pid));
 });
 
-test('cancel of TERM-ignoring child escalates to SIGKILL after grace', async t => {
+test('cancel of TERM-ignoring child escalates to SIGKILL after grace', {skip: process.platform === 'win32' && 'POSIX-only: SIGTERM then SIGKILL escalation (win32 ends the Job in one step)'}, async t => {
   const f = await setup(t);
   await f.codex.setScenario({...codexOk(f, 5), hang: true, ignoreSigterm: true});
   const prepared = await prepare(f, 'arc_planner');
@@ -500,7 +512,7 @@ test('cancel and the observe cancelled event release a reserved native lease; th
   assert.equal((await readLease(f.claudeHome, third.dispatchId)).state, 'reserved');
 });
 
-test('cancel of an unknown lease keeps its recorded reasons on the cancelled lease', async t => {
+test('cancel of an unknown lease keeps its recorded reasons on the cancelled lease', {skip: process.platform === 'win32' && "POSIX-only: cancels a stray child identified by pid and start time; on win32 only a Job confirmed by job.json is ended, so a stray pid stays unknown (see the T5b-recovery tests)"}, async t => {
   const f = await setup(t);
   const child = startStray(f);
   await sleep(200);
@@ -535,11 +547,11 @@ async function unknownLease(f, child) {
 }
 const startStray = (f, ignoreTerm = false) => {
   const child = spawn(process.execPath, ['-e', `${ignoreTerm ? "process.on('SIGTERM',()=>{});" : ''}setInterval(()=>{},1000)`, f.base], {detached: true, stdio: 'ignore'});
-  f.ctx.pids.push(child.pid); child.unref();
+  f.ctx.pids.push(trackPid(child.pid)); child.unref();
   return child;
 };
 
-test('cancel of unknown terminates a live child identified by pid and start time, then records cancelled after the group is gone', async t => {
+test('cancel of unknown terminates a live child identified by pid and start time, then records cancelled after the group is gone', {skip: process.platform === 'win32' && "POSIX-only: signals a stray child group by pid and start time; win32 cancel needs a job.json that matches the lease (T5b-recovery tests cover the Job path)"}, async t => {
   const f = await setup(t);
   const child = startStray(f, true);
   await sleep(200);
@@ -560,17 +572,20 @@ test('cancel of unknown keeps unknown when the process cannot be identified, and
   assert.equal((await readLease(f.claudeHome, noChild)).state, 'unknown');
   const stray = startStray(f);
   await sleep(200);
-  const reused = await unknownLease(f, {pid: stray.pid, startTime: 'Mon Jan  1 00:00:00 2001'});
+  // win32 records the process creation FILETIME as a decimal string (F1-R4: a differing known start time means the launcher is gone).
+  const win = process.platform === 'win32';
+  const reused = await unknownLease(f, {pid: stray.pid, startTime: win ? '133800000000000000' : 'Mon Jan  1 00:00:00 2001'});
   result = await cancel(f, reused);
-  assert.equal(result.routeStatus, 'unknown');
+  const expected = win ? 'cancelled' : 'unknown';
+  assert.equal(result.routeStatus, expected);
   assert.equal(alive(stray.pid), true, 'a process with a different start time is not signalled');
-  assert.equal((await readLease(f.claudeHome, reused)).state, 'unknown');
+  assert.equal((await readLease(f.claudeHome, reused)).state, expected);
   const gone = await unknownLease(f, {pid: 999999, startTime: 'Mon Jan  1 00:00:00 2001'});
   result = await cancel(f, gone);
   assert.equal(result.routeStatus, 'cancelled', 'an exited pid is observed gone');
 });
 
-test('cancel and observe recover recorded services before the role CLI starts', async t => {
+test('cancel and observe recover recorded services before the role CLI starts', {skip: process.platform === 'win32' && 'POSIX-only: process-group signals, a fake ps census and process.geteuid(); win32 never records host services (D13, J47)'}, async t => {
   const hasRealPs = psAvailable();
   const f = await setup(t, {roles: {arc_tester: 'codex'}});
   const access = fs.access;
@@ -618,7 +633,7 @@ test('cancel and observe recover recorded services before the role CLI starts', 
       const scratch = `/private/tmp/arc-bridge-${dispatchId.slice(0, 8)}`;
       for (const dir of [hostDir, scratch]) {
         await fs.mkdir(dir, {mode: 0o700});
-        t.after(() => fs.rm(dir, {recursive: true, force: true}));
+        t.after(() => removeTree(dir));
       }
       await fs.mkdir(path.join(scratch, 'evidence'));
       await fs.writeFile(path.join(scratch, 'evidence', 'child.txt'), 'from crashed dispatch');
@@ -838,7 +853,60 @@ test('AC11 resume counts native leases', async t => {
   assert.equal((await readLease(f.claudeHome, prior.dispatchId)).state, 'completed');
 });
 
-test('AC16 resume auto-cancels stale reservations', async t => {
+test('Windows sandbox hold on a prior segment skips CLI authentication and stale cancellation', async t => {
+  const f = await setup(t, {roles: {arc_implementer: 'codex'}});
+  const prepared = await prepareRoleDispatch({
+    context: f.context(), assignment: {role: 'arc_implementer', requestId: nextId(), taskId: nextId(),
+      uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}},
+    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin', // prepared as on a POSIX host; win32 is injected at resume, where D14 holds
+  });
+  assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
+  const {dispatchId} = prepared;
+  const reserved = await readLease(f.claudeHome, dispatchId);
+  const previous = await writeLease(f.claudeHome, {...reserved, state: 'completed', segment: 2, sessionId: THREAD(12)});
+  const staleId = 'stale-windows-resume';
+  const stale = await createLease(f.claudeHome, {...reserved, dispatchId: staleId, requestId: staleId,
+    workflowId: 'other-workflow', updatedAt: '2020-01-01T00:00:00.000Z'});
+  const directory = dirOf(f, dispatchId);
+  const priorResult = path.join(directory, 'segments/2/result.md');
+  await fs.mkdir(path.dirname(priorResult), {recursive: true});
+  await fs.writeFile(priorResult, 'prior segment\n');
+  const grokSlot = path.join(f.cwd, '.grok/sandbox.toml');
+  await fs.mkdir(path.dirname(grokSlot));
+  await fs.writeFile(grokSlot, '# pre-existing profile\n');
+  const snapshot = async () => ({
+    worktree: await snapshotWorktree(f.cwd),
+    grok: await fs.readFile(grokSlot, 'utf8'),
+    entries: (await fs.readdir(directory, {recursive: true})).sort(),
+    result: await fs.readFile(priorResult, 'utf8'),
+    cli: await fs.readFile(fixturePidFile(f.base), 'utf8'),
+  });
+  const before = await snapshot();
+  let starts = 0;
+  const launch = hostOs => resume(f, dispatchId, 'continue', {
+    hostOs, startSupervisor: async () => { starts++; return startInProcess()(); },
+  });
+  const held = await launch('win32');
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(held.reasons, [{
+    code: 'platform_sandbox_unmeasured',
+    releaseCondition: "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.",
+  }]);
+  assert.equal(held.autoCancelled, undefined);
+  assert.equal(starts, 0);
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await readLease(f.claudeHome, dispatchId), previous);
+  assert.deepEqual(await readLease(f.claudeHome, staleId), stale);
+
+  const resumed = await launch('darwin');
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.equal(starts, 1);
+  assert.equal((await readLease(f.claudeHome, dispatchId)).segment, 3);
+  assert.equal((await readLease(f.claudeHome, staleId)).state, 'cancelled');
+  assert.notEqual(await fs.readFile(fixturePidFile(f.base), 'utf8'), before.cli);
+});
+
+test('AC16 resume auto-cancels stale reservations', {skip: process.platform === 'win32' && "seeds Codex-target leases directly, which are held on win32 (D14) and invalid under the Claude configuration"}, async t => {
   const {f, prior} = await resumableCapacityFixture(t);
   const now = Date.parse('2026-06-30T00:00:00.000Z');
   const updatedAt = '2026-06-29T00:00:00.000Z';
@@ -883,7 +951,7 @@ test('resume segment whose observed session id differs from the lease is unknown
   assert.equal((await readLease(g.claudeHome, p.dispatchId)).sessionId, THREAD(13));
 });
 
-test('resume of a Codex Scouter dispatch passes top-level --search before exec; Planner resume has none', async t => {
+test('resume of a Codex Scouter dispatch passes top-level --search before exec; Planner resume has none', {skip: process.platform === 'win32' && "asserts the Codex top-level --search argument order"}, async t => {
   const f = await setup(t, {roles: {arc_scouter: 'codex', arc_planner: 'codex'}});
   await f.codex.setScenario(codexOk(f, 21));
   const scouter = await prepare(f, 'arc_scouter');
@@ -954,7 +1022,7 @@ async function completedWorktreeDispatch(t) {
 
 const invalidSupervisor = async () => ({pid: 2147483000, startTime: 'absent', extra: 1});
 
-test('AC-B2 resume unrecorded start restores the previous record and keeps the terminal lease', {skip: !psAvailable() && 'real ps unavailable (sandbox/PATH)'}, async t => {
+test('AC-B2 resume unrecorded start restores the previous record and keeps the terminal lease', {skip: process.platform === 'win32' ? "arc_implementer is a writer role and is held on win32 for every target (D14); the start-failure restore logic under test is written for a writer segment with a worktree record" : !psAvailable() && 'real ps unavailable (sandbox/PATH)'}, async t => {
   const {f, lease} = await completedWorktreeDispatch(t);
   const {dispatchId} = lease;
   const previous = {version: 1, dispatchId, segment: lease.segment, worktree: '/previous-worktree'};
@@ -963,7 +1031,7 @@ test('AC-B2 resume unrecorded start restores the previous record and keeps the t
   await withPath(ORIGINAL_PATH, async () => {
     const {pid} = spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)'], {detached: true, stdio: 'ignore'});
     assert.ok(pid > 0);
-    f.ctx.pids.push(pid);
+    f.ctx.pids.push(trackPid(pid));
     const startTime = processStartTime(pid);
     assert.ok(startTime);
     const result = await resume(f, dispatchId, 'continue', {startSupervisor: async () => ({pid, startTime, extra: 1})});
@@ -977,7 +1045,7 @@ test('AC-B2 resume unrecorded start restores the previous record and keeps the t
   });
 });
 
-test('AC-B2 resume unrecorded start reports unverified when the start time cannot be read', async t => {
+test('AC-B2 resume unrecorded start reports unverified when the start time cannot be read', {skip: process.platform === 'win32' && 'POSIX-only: injects a failing ps executable; win32 reads the native process table, not ps'}, async t => {
   const {f, lease} = await completedWorktreeDispatch(t);
   const {dispatchId} = lease;
   const previous = {version: 1, dispatchId, segment: lease.segment, worktree: '/previous-worktree'};
@@ -1006,7 +1074,7 @@ test('AC-B2 resume unrecorded start reports unverified when the start time canno
   assert.deepEqual(await readWorktreeRecord(f.claudeHome, dispatchId), previous);
 });
 
-test('AC-B2 resume unrecorded start without a previous record removes the record', async t => {
+test('AC-B2 resume unrecorded start without a previous record removes the record', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); the start-failure restore logic under test is written for a writer segment with a worktree record"}, async t => {
   const {f, lease} = await completedWorktreeDispatch(t);
   const {dispatchId} = lease;
   await removeWorktreeRecord(f.claudeHome, dispatchId);
@@ -1019,7 +1087,7 @@ test('AC-B2 resume unrecorded start without a previous record removes the record
   assert.equal(await readWorktreeRecord(f.claudeHome, dispatchId), null);
 });
 
-test('AC-B3 resume record restore failure reports failed', {skip: process.getuid?.() === 0}, async t => {
+test('AC-B3 resume record restore failure reports failed', {skip: process.platform === 'win32' ? 'POSIX-only: directory mode 0o500 makes the restore fail' : process.getuid?.() === 0}, async t => {
   let directory;
   const restore = () => directory && fs.chmod(directory, 0o700);
   t.after(restore);
@@ -1039,7 +1107,7 @@ test('AC-B3 resume record restore failure reports failed', {skip: process.getuid
   assert.deepEqual(await readLease(f.claudeHome, dispatchId), lease);
 });
 
-test('AC-B5 resume retry after an unrecorded start succeeds', async t => {
+test('AC-B5 resume retry after an unrecorded start succeeds', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); the start-failure restore logic under test is written for a writer segment with a worktree record"}, async t => {
   const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
   const {dispatchId} = lease;
   const previous = await readWorktreeRecord(f.claudeHome, dispatchId);
@@ -1057,7 +1125,7 @@ test('AC-B5 resume retry after an unrecorded start succeeds', async t => {
   assert.equal(retried.segment, lease.segment + 1);
 });
 
-test('resume holds allowed_paths_overlap while an overlapping bridge writer is active', async t => {
+test('resume holds allowed_paths_overlap while an overlapping bridge writer is active', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
   const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
   await createLease(f.claudeHome, {
     ...lease, dispatchId: 'fixed-a', requestId: 'req-fixed-a', taskId: 'TA', state: 'running',
@@ -1072,7 +1140,7 @@ test('resume holds allowed_paths_overlap while an overlapping bridge writer is a
   assert.deepEqual(await readLease(f.claudeHome, lease.dispatchId), lease);
 });
 
-test('resume rewrites the worktree record with the next segment', async t => {
+test('resume rewrites the worktree record with the next segment', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
   const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
   await writeWorktreeRecord(f.claudeHome, lease.dispatchId, {segment: lease.segment, worktree: '/previous-worktree'});
   const started = await resume(f, lease.dispatchId, 'continue', {startSupervisor});
@@ -1084,7 +1152,7 @@ test('resume rewrites the worktree record with the next segment', async t => {
   });
 });
 
-test('resume restores the previous worktree record when the supervisor fails to start', async t => {
+test('resume restores the previous worktree record when the supervisor fails to start', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
   const {f, lease} = await completedWorktreeDispatch(t);
   const previous = {version: 1, dispatchId: lease.dispatchId, segment: lease.segment, worktree: '/previous-worktree'};
   await writeWorktreeRecord(f.claudeHome, lease.dispatchId, previous);
@@ -1096,4 +1164,160 @@ test('resume restores the previous worktree record when the supervisor fails to 
   assert.equal(result.decision, 'hold');
   assert.deepEqual(codes(result), ['host_sandbox_blocked']);
   assert.deepEqual(await readWorktreeRecord(f.claudeHome, lease.dispatchId), previous);
+});
+
+test('T5b-failure-reasons: resume keeps only launcher reasons from a failed supervisor start', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); the start-failure restore logic under test is written for a writer segment with a worktree record"}, async t => {
+  for (const [reasonCode, expected] of [['launcher_unavailable', 'launcher_unavailable'], ['command_line_too_long', 'command_line_too_long'], ['job_name_conflict', 'host_sandbox_blocked']]) {
+    const {f, lease} = await completedWorktreeDispatch(t);
+    const result = await resume(f, lease.dispatchId, 'continue', {startSupervisor: async () => { throw Object.assign(Error('start failed'), {reasonCode}); }});
+    assert.equal(result.decision, 'hold');
+    assert.deepEqual(codes(result), [expected], reasonCode);
+  }
+});
+
+const WIN_TIME = '133800000000000000';
+const WIN_PID = 90000021;
+const winJob = id => `Local\\arc-job-${id.slice(0, 8)}-0123456789abcdef`;
+function winCancelNative({table = [{pid: WIN_PID, ppid: 1, startTime: WIN_TIME, ownerSid: null}], idsAfterTerminate = [[]]} = {}) {
+  const log = [];
+  let terminated = false, calls = 0;
+  return {log, native: {
+    processTable: () => table,
+    jobOpen(name) { log.push(['open', name]); return {name}; },
+    jobTerminate(job) { log.push(['terminate', job.name]); terminated = true; },
+    jobProcessIds: () => terminated ? idsAfterTerminate[Math.min(calls++, idsAfterTerminate.length - 1)] : [WIN_PID, WIN_PID + 1],
+  }};
+}
+async function winLease(f, {record, child = {pid: WIN_PID, startTime: WIN_TIME}} = {}) {
+  const id = await unknownLease(f, child);
+  const directory = dirOf(f, id);
+  await fs.mkdir(directory, {recursive: true});
+  if (record !== undefined) {
+    const body = record === null ? 'not json' : JSON.stringify({version: 1, dispatchId: id, segment: 0, kind: 'child', jobName: winJob(id), launcherPid: WIN_PID, launcherStartTime: WIN_TIME, ...record});
+    await writeOwned(path.join(directory, 'job.json'), body, 0o600);
+  }
+  return id;
+}
+const winCancel = (f, id, harness) => cancel(f, id, {hostOs: 'win32', native: harness.native});
+
+test('T5b-recovery: win32 cancel terminates the Job only when job.json matches the lease and the live launcher', async t => {
+  const f = await setup(t);
+  const id = await winLease(f, {record: {}});
+  const harness = winCancelNative({idsAfterTerminate: [[WIN_PID + 1], []]});
+  const result = await winCancel(f, id, harness);
+  assert.equal(result.routeStatus, 'cancelled', JSON.stringify(result));
+  assert.deepEqual(harness.log, [['open', winJob(id)], ['terminate', winJob(id)]]);
+  assert.equal((await readLease(f.claudeHome, id)).state, 'cancelled');
+});
+
+test('T5b-recovery: win32 cancel never terminates when the launcher identity differs from the record or the table', async t => {
+  const cases = [
+    ['launcherStartTime differs from the lease', {record: {launcherStartTime: '133800000000000009'}}, {}],
+    ['launcherPid differs from the lease', {record: {launcherPid: WIN_PID + 5}}, {}],
+    ['the process table has no start time for the pid', {record: {}}, {table: [{pid: WIN_PID, ppid: 1, startTime: null, ownerSid: null}]}],
+    ['job.json is missing', {}, {}],
+    ['job.json is corrupt', {record: null}, {}],
+    ['job.json belongs to another dispatch', {record: {dispatchId: 'other-dispatch'}}, {}],
+    ['job.json belongs to another segment', {record: {segment: 1}}, {}],
+    ['job.json names a foreign Job', {record: {jobName: 'Local\\someone-else'}}, {}],
+  ];
+  for (const [label, lease, native] of cases) {
+    await t.test(label, async t => {
+      const f = await setup(t);
+      const id = await winLease(f, lease);
+      const harness = winCancelNative(native);
+      const result = await winCancel(f, id, harness);
+      assert.deepEqual(harness.log, [], 'no Job is opened or terminated');
+      assert.equal(result.routeStatus, 'unknown');
+      assert.equal((await readLease(f.claudeHome, id)).state, 'unknown');
+    });
+  }
+});
+
+test('F1-R3: prepare holds a D14 target on win32 before authentication, version checks and lease creation; hostOs is not request input', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex', arc_reviewer: 'codex'}, hostPlatform: 'claude'});
+  bases.push(f.base);
+  await f.cli('codex', {version: 'codex-cli 0.167.0'});
+  const assignment = {role: 'arc_implementer', requestId: nextId(), taskId: nextId(), uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}};
+  const held = await prepareRoleDispatch({context: f.context(), assignment, expectedRevision: f.revision, policy: policyWith(), hostOs: 'win32'});
+  assert.equal(held.decision, 'hold', JSON.stringify(held));
+  assert.deepEqual(codes(held), ['platform_sandbox_unmeasured']);
+  assert.equal(held.reasons[0].releaseCondition, "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.");
+  assert.equal(held.authentication, null, 'authentication is not probed');
+  assert.equal(held.cliVersion, null, 'the version is not probed');
+  assert.equal(held.dispatchId, null);
+  assert.deepEqual(await listLeases(f.claudeHome), [], 'no lease is reserved');
+  // On a POSIX host the same D14 target is not held by this judgement (it only checks that darwin is unaffected).
+  const allowed = await prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_reviewer', requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin'});
+  assert.ok(!codes(allowed).includes('platform_sandbox_unmeasured'), JSON.stringify(allowed.reasons));
+  // A target allowed on win32 (Codex host, Claude Reviewer) passes the win32 judgement and reserves a lease.
+  const g = await claudeSetup(t);
+  const ok = await prepareRoleDispatch({context: g.context(), assignment: {role: 'arc_scouter', requestId: nextId(), taskId: nextId()}, expectedRevision: g.revision, policy: policyWith(hostClaudeGates), hostOs: 'win32'});
+  assert.equal(ok.decision, 'allow', JSON.stringify(ok.reasons));
+  assert.ok(!codes(ok).includes('platform_sandbox_unmeasured'));
+  assert.equal((await listLeases(g.claudeHome)).filter(lease => lease.dispatchId === ok.dispatchId).length, 1, 'the lease is reserved');
+  // hostOs is a test seam only: the workflow command rejects it as an input key.
+  const input = {hostPlatform: 'claude', executionEnvironment: f.context().executionEnvironment, role: 'arc_reviewer', expectedRevision: f.revision, requestId: nextId(), taskId: nextId()};
+  const control = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: f.cwd, workflowId: 'wf-1', input}, {env: f.env});
+  assert.notEqual(control.exitCode, 2, JSON.stringify(control.result));
+  const {exitCode, result} = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: f.cwd, workflowId: 'wf-1', input: {...input, requestId: nextId(), hostOs: 'darwin'}}, {env: f.env});
+  assert.equal(exitCode, 2);
+  assert.equal(result.decision, 'deny');
+  assert.deepEqual(codes(result), ['invalid_request']);
+});
+
+test('F1-R4: win32 cancel treats a reused launcher pid (different known start time) as gone and ends no process', async t => {
+  const reused = {table: [{pid: WIN_PID, ppid: 1, startTime: '133800000000000009', ownerSid: null}]};
+  const f = await setup(t);
+  const id = await winLease(f, {record: {}});
+  const harness = winCancelNative(reused);
+  const result = await winCancel(f, id, harness);
+  assert.equal(result.routeStatus, 'cancelled', JSON.stringify(result));
+  assert.deepEqual(harness.log, [], 'the unrelated process owning the pid is never opened or terminated');
+  assert.equal((await readLease(f.claudeHome, id)).state, 'cancelled');
+  const g = await setup(t);
+  const missing = await winLease(g, {});
+  const noRecord = winCancelNative(reused);
+  const held = await winCancel(g, missing, noRecord);
+  assert.equal(held.jobCleanup, 'warning', 'a reused pid without a trusted job.json still reports the untrusted record');
+  assert.deepEqual(noRecord.log, []);
+});
+
+test('T5b-recovery: win32 cancel reports a cleanup warning when job.json cannot be trusted for a live launcher', async t => {
+  const f = await setup(t);
+  const id = await winLease(f, {record: null});
+  const result = await winCancel(f, id, winCancelNative());
+  assert.equal(result.jobCleanup, 'warning');
+  assert.equal(result.decision, 'hold');
+});
+
+test('T5b-recovery: win32 cancel stays unknown while the Job still has processes', async t => {
+  const f = await setup(t);
+  const id = await winLease(f, {record: {}});
+  const harness = winCancelNative({idsAfterTerminate: [[WIN_PID + 1]]});
+  const result = await winCancel(f, id, harness);
+  assert.equal(harness.log.filter(([name]) => name === 'terminate').length, 1);
+  assert.equal(result.routeStatus, 'unknown');
+  assert.equal((await readLease(f.claudeHome, id)).state, 'unknown');
+});
+
+test('T5b-recovery: win32 cancel of a launcher that is already gone needs no Job termination', async t => {
+  const f = await setup(t);
+  const id = await winLease(f, {record: {}});
+  const harness = winCancelNative({table: []});
+  const result = await winCancel(f, id, harness);
+  assert.equal(result.routeStatus, 'cancelled', JSON.stringify(result));
+  assert.deepEqual(harness.log, []);
+});
+
+test('T5b-recovery: win32 cancel of a vanished launcher still warns about an untrusted job.json without opening a Job', async t => {
+  for (const [label, record, warned] of [['valid record', {}, false], ['missing record', undefined, true], ['corrupt record', null, true], ['supervisor record', {kind: 'supervisor'}, true]]) {
+    const f = await setup(t);
+    const id = await winLease(f, {record});
+    const harness = winCancelNative({table: []});
+    const result = await winCancel(f, id, harness);
+    assert.equal(result.routeStatus, 'cancelled', label);
+    assert.equal(result.jobCleanup, warned ? 'warning' : undefined, label);
+    assert.equal(harness.log.filter(([name]) => name === 'open').length, 0, label);
+  }
 });

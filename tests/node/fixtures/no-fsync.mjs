@@ -1,7 +1,7 @@
-import {FileHandle, DirectoryHandle} from '../../../lib/safe-fs/index.mjs';
+import {FileHandle, DirectoryHandle, descriptorOf} from '../../../lib/safe-fs/index.mjs';
 
 function sync() {
-  this.stat();
+  descriptorOf(this);
 }
 
 FileHandle.prototype.sync = sync;

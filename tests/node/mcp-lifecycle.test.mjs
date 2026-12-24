@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import fs, {statSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -10,6 +10,9 @@ import {mcpPaths, readMcpConfig, writeMcpConfig} from '../../lib/mcp/config.mjs'
 import {compositeContext} from './fixtures/install-mode.mjs';
 import {executeOperation, prepareOperation} from '../../lib/management/operations.mjs';
 import {installerRegistryOf} from '../../lib/platforms/index.mjs';
+import {openRoot} from '../../lib/safe-fs/index.mjs';
+import {isPrivate} from '../../lib/safe-fs/private-dir.mjs';
+import {removeTree} from './fixtures/remove-tree.mjs';
 
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'))).version;
@@ -19,9 +22,28 @@ const loadStep = () => import('../../lib/management/mcp.mjs');
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const MODEL_FILES = installerRegistryOf().byAnchorOrder().map(({payloadPrefix}) => `${payloadPrefix}/skill/models.toml`);
 
+// True when the file or folder carries the current-user-only DACL (win32).
+function isPrivatePath(target) {
+  const root = openRoot(path.dirname(target));
+  try {
+    const name = path.basename(target);
+    const handle = statSync(target).isDirectory() ? root.openDir(name) : root.openFile(name);
+    try { return isPrivate(handle); } finally { handle.close(); }
+  } finally { root.close(); }
+}
+
+// win32 cannot delete a native addon that this process loaded from a server copy.
+async function removeHome(directory) {
+  try {
+    await removeTree(directory);
+  } catch (error) {
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+  }
+}
+
 function miniPackage(t, {version = '1.0.0', files = {}} = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mini-')));
-  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  t.after(() => removeTree(base));
   const root = path.join(base, 'arc 패키지');
   const content = {
     'package.json': JSON.stringify({name: 'arc', version}),
@@ -67,7 +89,7 @@ const repoManifestFiles = () => fs.readFileSync(path.join(packageRoot, 'MANIFEST
 
 function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
   const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'arc-mcp-lifecycle-')));
-  t.after(() => fs.rmSync(userHome, {recursive: true, force: true}));
+  t.after(() => removeHome(userHome));
   const context = {userHome, packageRoot, cwd: userHome, env: {HOME: userHome, PATH: '/usr/bin', ARC_BRIDGE_CHILD: '1'}};
   const paths = mcpPaths(userHome);
   const unit = path.join(userHome, 'Library/LaunchAgents/dev.arc.mcp.plist');
@@ -161,9 +183,9 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   await mcp.disable(f.context);
   f.calls.length = 0;
   f.context.env.LANG = 'ko_KR.UTF-8';
-  const inoBeforeOff = fs.statSync(f.paths.serverDir).ino;
+  const inoBeforeOff = fs.statSync(f.paths.serverDir, {bigint: true}).ino;
   assert.equal((await mcp.ensure(f.context, {restart: true})).status, 'ok');
-  assert.notEqual(fs.statSync(f.paths.serverDir).ino, inoBeforeOff);
+  assert.notEqual(fs.statSync(f.paths.serverDir, {bigint: true}).ino, inoBeforeOff);
   assert.deepEqual(f.calls, []);
   assert.equal(f.config().enabled, false);
   assert.equal(f.config().env.LANG, 'ko_KR.UTF-8');
@@ -221,11 +243,13 @@ test('install reports when it narrows permissions on an existing client config',
   fs.writeFileSync(f.codex, 'model = "keep"\n');
   fs.chmodSync(f.codex, 0o644);
   const mcp = createMcpStep(f.options);
+  if (process.platform === 'win32') assert.equal(isPrivatePath(f.codex), false);
 
   const installed = await mcp.ensure(f.context);
   assert.equal(installed.status, 'ok');
   assert.ok(installed.rows.includes('MCP: Codex config permissions narrowed to 0600'));
-  assert.equal(fs.statSync(f.codex).mode & 0o777, 0o600);
+  if (process.platform === 'win32') assert.equal(isPrivatePath(f.codex), true);
+  else assert.equal(fs.statSync(f.codex).mode & 0o777, 0o600);
 
   const reapplied = await mcp.ensure(f.context);
   assert.equal(reapplied.status, 'ok');
@@ -496,8 +520,14 @@ test('permissions', async t => {
   const {createMcpStep} = await loadStep();
   const f = fixture(t);
   await createMcpStep(f.options).ensure(f.context);
-  for (const dir of [path.dirname(f.paths.root), f.paths.root]) assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
-  for (const file of [f.paths.configFile, f.paths.tokenFile]) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const directories = [path.dirname(f.paths.root), f.paths.root];
+  const files = [f.paths.configFile, f.paths.tokenFile];
+  if (process.platform === 'win32') {
+    for (const target of [...directories, f.paths.serverDir, ...files]) assert.equal(isPrivatePath(target), true, target);
+  } else {
+    for (const dir of directories) assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    for (const file of files) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  }
   assert.equal(fs.readFileSync(f.paths.tokenFile, 'utf8').length, 43);
 });
 
@@ -577,7 +607,7 @@ test('in-place ensure calls no copyServer and no service write/start/restart and
   assert.deepEqual(after.env, before.env);
   assert.equal(after.nodePath, before.nodePath);
   assert.equal(after.packageVersion, before.packageVersion);
-  assert.equal(after.packageRoot, '/missing-package-root');
+  assert.equal(after.packageRoot, path.resolve('/missing-package-root'));
   assert.deepEqual(Object.keys(after.homes).sort(), ['codex', 'gemini']);
   assert.equal(after.registrations.gemini.state, 'registered');
   assert.deepEqual(fs.readFileSync(f.unit), unitBefore);
@@ -650,7 +680,70 @@ test('server copy contains exactly the manifest payload with private modes', asy
   assert.deepEqual(tree.filter(entry => entry.kind === 'file').map(entry => entry.path).sort(), expectedServerFiles());
   assert.deepEqual(tree.filter(entry => entry.kind === 'link'), []);
   assert.ok(tree.some(entry => entry.path === '' && entry.kind === 'dir'));
-  for (const entry of tree) assert.equal(entry.mode, entry.kind === 'dir' ? 0o700 : 0o600, entry.path);
+  // On win32 the files inherit the current-user-only DACL of the server folder.
+  if (process.platform === 'win32') assert.equal(isPrivatePath(f.paths.serverDir), true);
+  else for (const entry of tree) assert.equal(entry.mode, entry.kind === 'dir' ? 0o700 : 0o600, entry.path);
+});
+
+test('a server that holds the native addon does not block the server copy swap', async t => {
+  // Registered before the fixture: the child must exit before its home is removed.
+  let child;
+  let exited;
+  t.after(async () => {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    child.kill('SIGKILL');
+    await exited;
+  });
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const mcp = createMcpStep(f.options);
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  const script = `
+    import path from 'node:path';
+    import {pathToFileURL} from 'node:url';
+    const [userHome, serverDir] = process.argv.slice(1);
+    const load = name => import(pathToFileURL(path.join(serverDir, name)).href);
+    const {loadNative} = await load('lib/safe-fs/native.mjs');
+    const {startArcMcpServer} = await load('lib/mcp/server.mjs');
+    const {readMcpConfig, readToken} = await load('lib/mcp/config.mjs');
+    loadNative();
+    await startArcMcpServer({userHome, config: {...readMcpConfig(userHome).config, port: 0}, token: readToken(userHome)});
+    console.log('ready');
+  `;
+  child = spawn(process.execPath, ['--input-type=module', '-e', script, f.context.userHome, f.paths.serverDir], {
+    cwd: f.context.userHome, env: {PATH: process.env.PATH, HOME: f.context.userHome, ARC_MCP_SYSTEM: 'off'},
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  exited = new Promise(resolve => child.once('exit', resolve));
+  let errors = '';
+  child.stderr.on('data', chunk => { errors += chunk; });
+  await new Promise((resolve, reject) => {
+    child.stdout.once('data', resolve);
+    exited.then(() => reject(new Error('server did not start\n' + errors)));
+  });
+  const ino = fs.statSync(f.paths.serverDir, {bigint: true}).ino;
+  const result = await mcp.ensure(f.context);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.equal(child.exitCode, null, errors);
+  assert.notEqual(fs.statSync(f.paths.serverDir, {bigint: true}).ino, ino);
+  const leftovers = leftoverEntries(f).map(entry => path.join(f.paths.root, entry));
+  // win32 keeps the previous copy because the running server holds its addon.
+  assert.equal(leftovers.length, process.platform === 'win32' ? 1 : 0, JSON.stringify(leftovers));
+  assert.deepEqual(result.rows, leftovers.map(entry => 'MCP: old server copy not removed — ' + entry));
+  if (process.platform === 'win32') assert.equal(isPrivatePath(f.paths.serverDir), true);
+});
+
+test('the service step picks the environment for its injected platform', async t => {
+  const {createMcpStep} = await loadStep();
+  for (const [platform, expected] of [
+    ['win32', {Path: 'C:\\bin', SystemRoot: 'C:\\Windows'}],
+    ['darwin', {}],
+  ]) {
+    const f = fixture(t, {installed: []});
+    const context = {...f.context, env: {Path: 'C:\\bin', SystemRoot: 'C:\\Windows'}};
+    assert.equal((await createMcpStep({...f.options, platform}).disable(context)).status, 'ok');
+    assert.deepEqual(f.config().env, expected, platform);
+  }
 });
 
 test('server copy verifies its payload and loads the packaged native module', async t => {
@@ -942,6 +1035,16 @@ test('an undeletable previous copy is still reported when a later step throws', 
   failRemove(t, target => target.startsWith(S + '.previous-'));
   failRename(t, (from, to) => to === f.paths.configFile || from === f.paths.configFile
     || from.startsWith(f.paths.configFile + '.') || to.startsWith(f.paths.configFile + '.'));
+  if (process.platform === 'win32') {
+    const root = openRoot(f.paths.root);
+    const directory = Object.getPrototypeOf(root);
+    root.close();
+    const renameTo = directory.renameTo;
+    t.mock.method(directory, 'renameTo', function (name, destination, newName) {
+      if (newName === path.basename(f.paths.configFile)) throw injected(f.paths.configFile);
+      return renameTo.call(this, name, destination, newName);
+    });
+  }
   const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
   assert.equal(result.status, 'failed');
   assert.equal(result.reason, 'mcp_step_failed');
@@ -1090,6 +1193,42 @@ test('a stage that cannot be removed does not mask the original failure', async 
   assert.deepEqual(leftoverEntries(f), []);
 });
 
+test('an existing stage folder fails the copy and is not reused', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const beforeTree = treeOf(S);
+  const stage = S + '.tmp-' + process.pid;
+  fs.mkdirSync(stage);
+  fs.writeFileSync(path.join(stage, 'keep.txt'), 'keep');
+  failRemove(t, target => target === stage);
+  const next = miniPackage(t, {version: '2.0.0'});
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.deepEqual(fs.readdirSync(stage), ['keep.txt']);
+  assert.deepEqual(treeOf(S), beforeTree);
+});
+
+test('win32 creates the stage folder current-user-only', {
+  skip: process.platform !== 'win32' && 'the stage folder DACL exists only on win32',
+}, async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const prefix = path.basename(f.paths.serverDir) + '.tmp-';
+  const root = openRoot(f.context.userHome);
+  const directory = Object.getPrototypeOf(root);
+  root.close();
+  const mkdir = directory.mkdir;
+  const born = [];
+  t.mock.method(directory, 'mkdir', function (name, mode) {
+    mkdir.call(this, name, mode);
+    if (name.startsWith(prefix)) born.push(isPrivatePath(path.join(f.paths.root, name)));
+  });
+  assert.equal((await createMcpStep(f.options).ensure(f.context)).status, 'ok');
+  assert.deepEqual(born, [true]);
+});
+
 test('replacing a symlinked server keeps the link target', async t => {
   const {createMcpStep} = await loadStep();
   const f = fixture(t);
@@ -1149,4 +1288,247 @@ test('user entry is reported only while MCP is on', async t => {
   const disabled = await mcp.disable(f.context);
   assert.equal(disabled.status, 'ok');
   assert.ok(!disabled.rows.includes(line));
+});
+
+// The win32 service on any host: stand-ins for the launcher, its Job and reg.exe.
+function windowsService(t, f, {registry = () => 0, elevated = () => false} = {}) {
+  const source = path.join(f.context.userHome, 'arc-launcher.exe');
+  fs.writeFileSync(source, 'launcher');
+  const jobs = new Set();
+  const registryCalls = [];
+  const spawns = [];
+  const events = [];
+  let elapsed = 0;
+  const serviceOptions = {
+    clock: () => elapsed,
+    sleep: async ms => { elapsed += ms; },
+    native: {
+      resolveNativeExecutable: () => source,
+      jobOpen: name => {
+        if (!jobs.has(name)) throw Object.assign(Error('missing'), {code: 'ENOENT'});
+        if (elevated()) throw Object.assign(Error('denied'), {code: 'EACCES'});
+        return name;
+      },
+      jobProcessIds: () => [1],
+      jobTerminate: name => {
+        events.push('terminate');
+        return jobs.delete(name);
+      },
+      jobClose: () => {},
+    },
+    spawnDetached: file => {
+      events.push('spawn');
+      spawns.push(file);
+      jobs.add(fs.readFileSync(path.join(path.dirname(file), 'launcher.args'), 'utf16le').split(' ')[1]);
+      return {once: () => {}, unref: () => {}};
+    },
+  };
+  const run = async (file, args, options) => {
+    if (!file.endsWith('reg.exe')) return f.options.run(file, args, options);
+    registryCalls.push(args[0]);
+    return {code: registry(args)};
+  };
+  return {
+    registryCalls,
+    spawns,
+    events,
+    jobs,
+    serviceDir: path.join(f.paths.root, 'service'),
+    context: {...f.context, env: {...f.context.env, SystemRoot: 'C:\\Windows'}},
+    options: {...f.options, platform: 'win32', run, serviceOptions, fetchImpl: async () => ({status: 200})},
+  };
+}
+
+test('windows-run launchers that cannot be deleted become warning rows', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const w = windowsService(t, f);
+  const mcp = createMcpStep(w.options);
+  const first = await mcp.ensure(w.context);
+  assert.equal(first.status, 'ok', JSON.stringify(first));
+  assert.deepEqual(first.rows, []);
+  const stuck = path.join(w.serviceDir, 'arc-launcher-000000000000.exe');
+  fs.mkdirSync(stuck);
+  const row = 'MCP: old launcher not removed — ' + stuck;
+  const again = await mcp.ensure(w.context, {restart: true});
+  assert.equal(again.status, 'ok', JSON.stringify(again));
+  assert.deepEqual(again.rows, [row]);
+  const removed = await mcp.removePlatform(w.context, 'claude');
+  assert.equal(removed.status, 'ok', JSON.stringify(removed));
+  assert.deepEqual(removed.rows, [row]);
+});
+
+test('windows-run write and remove are awaited, and Off leftovers still lose their Run value', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  let addFails = true;
+  let deleteFails = false;
+  const w = windowsService(t, f, {registry: args =>
+    args[0] === 'add' && addFails || args[0] === 'delete' && deleteFails ? 1 : 0});
+  const mcp = createMcpStep(w.options);
+  const denied = await mcp.ensure(w.context);
+  assert.equal(denied.reason, 'registry_write_failed', JSON.stringify(denied));
+  addFails = false;
+  assert.equal((await mcp.ensure(w.context)).status, 'ok');
+  deleteFails = true;
+  const off = await mcp.disable(w.context);
+  assert.equal(off.reason, 'registry_remove_failed', JSON.stringify(off));
+  assert.equal(f.config().enabled, false);
+  deleteFails = false;
+  w.registryCalls.length = 0;
+  const removed = await mcp.removeAll(w.context);
+  assert.equal(removed.status, 'ok', JSON.stringify(removed));
+  assert.deepEqual(w.registryCalls, ['query', 'delete']);
+  assert.equal(fs.existsSync(f.paths.root), false);
+});
+
+async function windowsRecovery(t, options) {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const w = windowsService(t, f, options);
+  const mcp = createMcpStep({...w.options, packageRoot: miniPackage(t).root});
+  const serviceFile = path.join(w.serviceDir, 'service.json');
+  return {f, w, mcp, serviceFile, jobName: () => JSON.parse(fs.readFileSync(serviceFile, 'utf8')).jobName};
+}
+
+const SERVICE_DAMAGE = [
+  ['missing', file => fs.rmSync(file)],
+  ['corrupt', file => fs.writeFileSync(file, '{broken')],
+];
+
+for (const [name, damage] of SERVICE_DAMAGE) {
+  test(`windows-run recovery: Off ends the server (${name})`, async t => {
+    const {f, w, mcp, serviceFile} = await windowsRecovery(t);
+    assert.equal((await mcp.ensure(w.context)).status, 'ok');
+    damage(serviceFile);
+    w.events.length = w.registryCalls.length = 0;
+    const off = await mcp.disable(w.context);
+    assert.equal(off.status, 'ok', JSON.stringify(off));
+    assert.deepEqual(w.events, ['terminate']);
+    assert.equal(w.jobs.size, 0);
+    assert.deepEqual(w.registryCalls, ['query', 'delete']);
+    assert.equal(f.config().enabled, false);
+  });
+
+  test(`windows-run recovery: On replaces the server once under the same Job name (${name})`, async t => {
+    const {w, mcp, serviceFile, jobName} = await windowsRecovery(t);
+    assert.equal((await mcp.ensure(w.context)).status, 'ok');
+    const previous = jobName();
+    damage(serviceFile);
+    w.events.length = 0;
+    const on = await mcp.ensure(w.context, {restart: true});
+    assert.equal(on.status, 'ok', JSON.stringify(on));
+    assert.deepEqual(w.events, ['terminate', 'spawn']);
+    assert.deepEqual([...w.jobs], [previous]);
+  });
+
+  test(`windows-run recovery: an unknown running launcher fails Off, On and removal (${name})`, async t => {
+    const {f, w, mcp, serviceFile} = await windowsRecovery(t);
+    assert.equal((await mcp.ensure(w.context)).status, 'ok');
+    const argsFile = path.join(w.serviceDir, 'launcher.args');
+    const damageBoth = () => {
+      damage(serviceFile);
+      fs.writeFileSync(argsFile, 'broken');
+    };
+    damageBoth();
+    // Stands in for the locked exe of a running launcher.
+    const stuck = path.join(w.serviceDir, 'arc-launcher-000000000000.exe');
+    fs.mkdirSync(stuck);
+    w.events.length = 0;
+    for (const [action, enabled] of [['disable', false], ['enable', true], ['removeAll']]) {
+      const result = await mcp[action](w.context);
+      assert.equal(result.reason, 'command_failed', action + ' ' + JSON.stringify(result));
+      assert.deepEqual(w.events, [], action);
+      if (enabled !== undefined) assert.equal(f.config().enabled, enabled, action);
+    }
+    assert.equal(fs.existsSync(f.paths.root), true);
+    fs.rmdirSync(stuck);
+    // Stands in for logging out, which ends the server.
+    w.jobs.clear();
+    const on = await mcp.enable(w.context);
+    assert.equal(on.status, 'ok', JSON.stringify(on));
+    damageBoth();
+    w.jobs.clear();
+    const removed = await mcp.removeAll(w.context);
+    assert.equal(removed.status, 'ok', JSON.stringify(removed));
+    assert.equal(fs.existsSync(f.paths.root), false);
+  });
+}
+
+test('windows-run: a server started as administrator gives access_denied with advice', async t => {
+  let elevated = false;
+  const {f, w, mcp, serviceFile} = await windowsRecovery(t, {elevated: () => elevated});
+  assert.equal((await mcp.ensure(w.context)).status, 'ok');
+  elevated = true;
+  const advice = 'MCP: stopping the running server needs administrator rights. ' +
+    'Try again from an administrator terminal, or sign out, sign in and try again.';
+  w.events.length = 0;
+  for (const [action, args, enabled] of [
+    ['removePlatform', ['claude'], true], ['disable', [], false], ['enable', [], true], ['removeAll', [], false],
+  ]) {
+    const result = await mcp[action](w.context, ...args);
+    assert.equal(result.reason, 'access_denied', action + ' ' + JSON.stringify(result));
+    assert.deepEqual(result.rows.slice(0, 2), ['MCP: failed (access_denied) — ' + serviceFile, advice], action);
+    assert.equal(f.config().enabled, enabled, action);
+  }
+  assert.deepEqual(w.events, []);
+  // Stands in for signing out and in, which ends the server.
+  w.jobs.clear();
+  const off = await mcp.disable(w.context);
+  assert.equal(off.status, 'ok', JSON.stringify(off));
+  assert.ok(!off.rows.includes(advice));
+});
+
+test('windows-run recovery: On restarts exactly once', async t => {
+  const {w, mcp, jobName} = await windowsRecovery(t);
+  assert.equal((await mcp.ensure(w.context, {restart: true})).status, 'ok');
+  assert.deepEqual(w.events, ['spawn']);
+  assert.equal((await mcp.disable(w.context)).status, 'ok');
+  // A server that is still up although Off reported success.
+  w.jobs.add(jobName());
+  w.events.length = 0;
+  assert.equal((await mcp.enable(w.context)).status, 'ok');
+  assert.deepEqual(w.events, ['terminate', 'spawn']);
+});
+
+test('windows-run recovery: removal without an installed service succeeds', async t => {
+  const {w, mcp} = await windowsRecovery(t, {registry: () => 1});
+  const removed = await mcp.removeAll(w.context);
+  assert.equal(removed.status, 'ok', JSON.stringify(removed));
+  assert.deepEqual(w.registryCalls, ['query']);
+});
+
+test('a previous server copy removed after the restart is not reported', async t => {
+  const f = fixture(t, {installed: ['claude']});
+  const w = windowsService(t, f);
+  const createMcpStep = await installed(t, {...f, context: w.context, options: w.options});
+  const S = f.paths.serverDir;
+  const next = miniPackage(t, {version: '2.0.0'});
+  const before = w.spawns.length;
+  const restarted = () => w.spawns.length > before;
+  // The old server holds its copy until the restart.
+  failRemove(t, target => target.startsWith(S + '.previous-') && !restarted());
+  const result = await createMcpStep({...w.options, packageRoot: next.root}).ensure(w.context);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.ok(restarted());
+  assert.deepEqual(leftoverEntries(f), []);
+  assert.deepEqual(result.rows.filter(row => row.includes('old server copy not removed')), []);
+});
+
+test('launchd does not retry a failed previous copy removal after the restart', async t => {
+  const f = fixture(t);
+  const createMcpStep = await installed(t, f);
+  const S = f.paths.serverDir;
+  const next = miniPackage(t, {version: '2.0.0'});
+  const restarted = () => f.calls.some(call => call[0] === 'launchctl' && call[1] === 'bootstrap');
+  // A retry after the restart would succeed.
+  failRemove(t, target => target.startsWith(S + '.previous-') && !restarted());
+  f.calls.length = 0;
+  const result = await createMcpStep({...f.options, packageRoot: next.root}).ensure(f.context);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.ok(restarted());
+  const stuck = leftoverEntries(f);
+  assert.equal(stuck.length, 1);
+  assert.deepEqual(result.rows.filter(row => row.includes('old server copy not removed')),
+    ['MCP: old server copy not removed — ' + path.join(f.paths.root, stuck[0])]);
 });
