@@ -286,7 +286,7 @@ test('committed prebuilds are checked before the version bump and before packing
 
 기존 spec을 읽는 테스트는 검색에서 나오지 않았다.
 
-- [ ] **Step 1: `mcp-service.test.mjs`의 도구를 준비한다**
+- [x] **Step 1: `mcp-service.test.mjs`의 도구를 준비한다**
   - `windows()`에 `opened` 배열을 추가한다. `jobOpen(name)`의 첫 줄에서 `opened.push(name)`을 실행하고 반환 객체에 넣는다.
   - `symlinkSync`가 import되어 있지 않으면 추가한다.
   - 다음 상수를 추가한다.
@@ -298,7 +298,7 @@ const SERVICE_DAMAGE = [
 ];
 ```
 
-- [ ] **Step 2: 기존 테스트의 기대값을 바꾼다**
+- [x] **Step 2: 기존 테스트의 기대값을 바꾼다**
 
 | 위치 | 바꿀 내용 | 이유 |
 |---|---|---|
@@ -311,7 +311,7 @@ const SERVICE_DAMAGE = [
 
 `:772-801`의 세 테스트는 단언을 바꾸지 않는다. 첫 테스트는 이제 `launcher.args`의 Job이 없는데 런처가 남은 경우(D6)를 확인한다.
 
-- [ ] **Step 3: 복구 테스트를 추가한다** (`mcp-service.test.mjs`)
+- [x] **Step 3: 복구 테스트를 추가한다** (`mcp-service.test.mjs`)
 
 ```js
 for (const [name, damage] of SERVICE_DAMAGE) {
@@ -382,7 +382,7 @@ test('windows stop reports the registry failure, then unload_timeout, then a rem
 });
 ```
 
-- [ ] **Step 4: `launcher.args` 검증 테스트를 추가한다**
+- [x] **Step 4: `launcher.args` 검증 테스트를 추가한다**
 
 ```js
 const utf16 = edit => (text, w) => Buffer.from(edit(text, w), 'utf16le');
@@ -423,7 +423,7 @@ for (const [name, bytes, used = false] of [
 
 `windows launcher.args that is a link or a folder is ignored`도 추가한다. 정상 파일을 `launcher.args.real`로 옮긴 뒤 파일 symlink를 만든 경우와, `launcher.args`가 폴더인 경우에 `stop`이 `{ok: true}`이고 `opened`가 빈 값인지 확인한다.
 
-- [ ] **Step 5: 실제 Windows 테스트를 바꾼다** (`:902-920`)
+- [x] **Step 5: 실제 Windows 테스트를 바꾼다** (`:902-920`)
 
 `:902`의 주석부터 `:919`까지를 다음 순서로 교체하고 마지막 `remove` 단언은 유지한다. 테스트 이름 끝에 ` and recovers from damaged service files`를 붙인다.
 
@@ -436,7 +436,7 @@ for (const [name, bytes, used = false] of [
 5. `service.json`을 삭제한다. `stop()`이 `{ ok: true }`이고, `jobOpen(jobName)`이 `ENOENT`를 던지고, `running`과 Run 값이 없다.
 6. 두 파일을 모두 손상시킨다. `stop()`과 `write`가 성공하고 새 `jobName`이 이전과 다르다.
 
-- [ ] **Step 6: 실패를 확인한다**
+- [x] **Step 6: 실패를 확인한다**
   - Run: `<env> node --test tests/node/mcp-service.test.mjs`
   - Expected: 다음만 FAIL이다. 실제 Windows 테스트는 macOS에서 skip된다.
     - `windows write copies the launcher…`(이름이 새로 만들어짐), `windows write refuses other bytes…`(두 파일이 없는 사례가 `launcher_unavailable`)
@@ -444,7 +444,7 @@ for (const [name, bytes, used = false] of [
     - Step 3의 7개, Step 4의 `unchanged`와 `65,532 bytes`
   - 거부 사례는 지금도 통과한다. 현재 코드가 `launcher.args`를 읽지 않기 때문이며, 구현 뒤에 잘못 받아들이는 것을 막는 테스트다.
 
-- [ ] **Step 7: `lib/installer/mcp-service.mjs`를 구현한다**
+- [x] **Step 7: `lib/installer/mcp-service.mjs`를 구현한다**
 
 상수 `launcherArgsLimit = 65532`를 추가하고, `createWindowsServiceManager` 안의 `readService` 뒤에 넣는다.
 
@@ -499,11 +499,11 @@ return ok;
 
 `start`, `restart`, `remove`, `released`, `guarded`는 바꾸지 않는다.
 
-- [ ] **Step 8: 통과를 확인한다**
+- [x] **Step 8: 통과를 확인한다**
   - Run: Step 6과 같다.
   - Expected: PASS, 실제 Windows 테스트는 skip
 
-- [ ] **Step 9: 호출부 테스트를 추가한다** (`mcp-lifecycle.test.mjs`)
+- [x] **Step 9: 호출부 테스트를 추가한다** (`mcp-lifecycle.test.mjs`)
 
 **준비:** `windowsService`에 `events`를 추가한다. `jobTerminate`는 `'terminate'`, `spawnDetached`는 `'spawn'`을 기록한다. `jobs`와 `events`를 반환한다. 새 테스트는 `createMcpStep({...w.options, packageRoot: miniPackage(t).root})`를 쓴다. 그래야 T3 전에도 MANIFEST와 무관하게 실행된다. 이름은 모두 `windows-run recovery:`로 시작한다. 손상은 `missing`(삭제)과 `corrupt`(`{broken`)로 반복한다.
 
@@ -518,11 +518,11 @@ return ok;
 
 기존 `windows-run launchers that cannot be deleted become warning rows`(`:1334`)는 바꾸지 않는다. `restart`를 한 번만 실행해도 경고가 한 줄로 유지되는지 확인한다.
 
-- [ ] **Step 10: 실패를 확인한다**
+- [x] **Step 10: 실패를 확인한다**
   - Run: `<env> node --test --test-name-pattern='windows-run recovery' tests/node/mcp-lifecycle.test.mjs`
   - Expected: FAIL. Step 7을 이미 구현했으므로 남은 실패는 `Off ends the server (missing)`, `On restarts exactly once`, `an unknown running launcher… (missing)`, `removal without…`이다. 나머지는 통과할 수 있다.
 
-- [ ] **Step 11: `lib/management/mcp.mjs`를 구현한다**
+- [x] **Step 11: `lib/management/mcp.mjs`를 구현한다**
 
 `finishProvision`(`:493-496`):
 
@@ -545,7 +545,7 @@ const shouldStop = layout.kind === 'windows-run' ||
 
 `restartService()`가 경고를 모으므로 경고 처리 코드는 바꾸지 않는다. `removePlatform`도 바꾸지 않는다.
 
-- [ ] **Step 12: 통과를 확인한다**
+- [x] **Step 12: 통과를 확인한다**
   - Run: Step 10과 같다. Expected: PASS
   - 저장소를 패키지로 쓰는 기존 사례는 MANIFEST를 갱신한 복사본에서 확인한다. 저장소의 `MANIFEST.sha256`은 바꾸지 않는다.
 
@@ -561,7 +561,7 @@ node "$copy/scripts/update-manifest.mjs" --root "$copy"
   - Expected: PASS. launchd와 systemd 사례의 기대값에 diff가 없어야 한다(C4).
   - 복사본 자체의 문제로 실패하면 원인을 보고하고, 해당 사례는 T3에서 확인한다.
 
-- [ ] **Step 13: 기존 spec을 고친다**
+- [x] **Step 13: 기존 spec을 고친다**
 
 문안은 설계 5절을 글자 그대로 쓴다.
 
@@ -577,7 +577,7 @@ node "$copy/scripts/update-manifest.mjs" --root "$copy"
 
 별도 개정 이력 표는 없다. J30, J90, J93은 바꾸지 않는다.
 
-- [ ] **Step 14: Commit** (Orchestrator, 수락 후)
+- [x] **Step 14: Commit** (Orchestrator, 수락 후)
   - 메시지: `fix(mcp): Windows에서 service.json이 손상돼도 실제 서버를 끄고 켜게 수정`
 
 **완료 기준:**

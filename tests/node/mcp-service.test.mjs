@@ -3,8 +3,8 @@ import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
-  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync,
-  statSync, writeFileSync,
+  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync,
+  rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -467,6 +467,7 @@ function windows(t, {
   const events = [];
   const spawns = [];
   const calls = [];
+  const opened = [];
   let handles = 0;
   let elapsed = 0;
   const native = {
@@ -475,6 +476,7 @@ function windows(t, {
       return resolve ? resolve() : launcherSource;
     },
     jobOpen(name) {
+      opened.push(name);
       if (openError) throw Object.assign(new Error('open'), { code: openError });
       if (!jobs.has(name)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
       handles += 1;
@@ -528,11 +530,16 @@ function windows(t, {
   const serviceJson = () => JSON.parse(readFileSync(serviceFile, 'utf8'));
   return {
     userHome, manager, calls, spawns, events, jobs, inputs, serviceDir, serviceFile, serviceJson, launcherSource,
-    argsFile, launcherName, elapsed: () => elapsed,
+    argsFile, launcherName, opened, elapsed: () => elapsed,
   };
 }
 
 const failed = (w, reason, command = [], exitCode = null) => ({ ok: false, reason, command, exitCode, path: w.serviceFile });
+
+const SERVICE_DAMAGE = [
+  ['missing', w => rmSync(w.serviceFile)],
+  ['corrupt', w => writeFileSync(w.serviceFile, '{broken')],
+];
 
 test('windows service layout and Run command', t => {
   const userHome = tempHome(t);
@@ -572,6 +579,7 @@ test('windows write refuses a Run value over 259 characters without running reg 
 test('windows write copies the launcher, records service.json and adds the Run value', async t => {
   const w = windows(t);
   assert.deepEqual(await w.manager.write(w.inputs), { ok: true });
+  assert.equal(w.elapsed(), 0);
   const config = w.serviceJson();
   const launcher = path.join(w.serviceDir, w.launcherName('launcher-v1'));
   const supervisor = path.join(path.dirname(w.inputs.entry), 'supervisor.mjs');
@@ -596,18 +604,25 @@ test('windows write copies the launcher, records service.json and adds the Run v
   assert.equal(w.serviceJson().jobName, config.jobName);
   writeFileSync(w.serviceFile, JSON.stringify({ ...config, jobName: 'Local\\other' }));
   assert.deepEqual(await w.manager.write(w.inputs), { ok: true });
-  assert.notEqual(w.serviceJson().jobName, 'Local\\other');
-  assert.match(w.serviceJson().jobName, /^Local\\arc-job-mcp-[0-9a-f]{16}$/);
+  assert.equal(w.serviceJson().jobName, config.jobName);
 });
 
 test('windows write refuses other bytes under the launcher name and a launcher that does not verify', async t => {
   const w = windows(t);
   const launcher = path.join(w.serviceDir, w.launcherName('launcher-v1'));
-  mkdirSync(w.serviceDir, { recursive: true });
+  assert.deepEqual(await w.manager.write(w.inputs), { ok: true });
   writeFileSync(launcher, 'tampered');
+  w.calls.length = 0;
   assert.deepEqual(await w.manager.write(w.inputs), failed(w, 'launcher_unavailable'));
   assert.equal(readFileSync(launcher, 'utf8'), 'tampered');
   assert.deepEqual(w.calls, []);
+  // Without service.json and launcher.args, a launcher that can be deleted is not running and is copied again.
+  const unrecorded = windows(t);
+  const copy = path.join(unrecorded.serviceDir, unrecorded.launcherName('launcher-v1'));
+  mkdirSync(unrecorded.serviceDir, { recursive: true });
+  writeFileSync(copy, 'tampered');
+  assert.deepEqual(await unrecorded.manager.write(unrecorded.inputs), { ok: true });
+  assert.equal(readFileSync(copy, 'utf8'), 'launcher-v1');
   const missing = windows(t, { resolve: () => { throw new Error('unavailable'); } });
   assert.deepEqual(await missing.manager.write(missing.inputs), failed(missing, 'launcher_unavailable'));
   assert.equal(existsSync(missing.serviceFile), false);
@@ -744,7 +759,7 @@ test('windows stop terminates the Job and deletes an existing Run value', async 
   assert.deepEqual(w.calls, [[REG, 'query', RUN_KEY, '/v', 'ARC MCP']]);
 });
 
-for (const [lingering, waited] of [[3, 600], [Infinity, 5000]]) {
+for (const [lingering, waited, released] of [[3, 600, true], [Infinity, 5000, false]]) {
   test(`windows stop waits for the Job name before deleting the Run value: ${lingering}`, async t => {
     let waitedAtQuery;
     const w = windows(t, { lingering, reg: args => {
@@ -754,9 +769,15 @@ for (const [lingering, waited] of [[3, 600], [Infinity, 5000]]) {
     await w.manager.write(w.inputs);
     await w.manager.start();
     w.calls.length = 0;
-    assert.deepEqual(await w.manager.stop(), { ok: true });
+    assert.deepEqual(await w.manager.stop(), released ? { ok: true } : failed(w, 'unload_timeout'));
     assert.equal(waitedAtQuery, waited);
     assert.deepEqual(w.calls.map(call => call[1]), ['query', 'delete']);
+    if (released) return;
+    // Both files stay, so the same stop can be tried again.
+    assert.equal(existsSync(w.serviceFile), true);
+    assert.equal(existsSync(w.argsFile), true);
+    w.jobs.clear();
+    assert.deepEqual(await w.manager.stop(), { ok: true });
   });
 }
 
@@ -800,6 +821,131 @@ test('windows stop without a readable service.json reports the registry failure 
   assert.equal(w.elapsed(), 0);
 });
 
+for (const [name, damage] of SERVICE_DAMAGE) {
+  test(`windows stop ends the server named by launcher.args: service.json ${name}`, async t => {
+    const w = windows(t);
+    await w.manager.write(w.inputs);
+    await w.manager.start();
+    damage(w);
+    w.events.length = w.calls.length = 0;
+    assert.deepEqual(await w.manager.stop(), { ok: true });
+    assert.deepEqual(w.events, ['terminate']);
+    assert.equal(w.jobs.size, 0);
+    assert.deepEqual(w.calls.map(call => call[1]), ['query', 'delete']);
+    assert.deepEqual(readdirSync(w.serviceDir).filter(file => file.endsWith('.exe')), []);
+    assert.deepEqual(await w.manager.stop(), { ok: true });
+  });
+
+  test(`windows write keeps the Job name in launcher.args: service.json ${name}`, async t => {
+    const w = windows(t);
+    await w.manager.write(w.inputs);
+    const { jobName } = w.serviceJson();
+    await w.manager.start();
+    damage(w);
+    assert.deepEqual(await w.manager.write(w.inputs), { ok: true });
+    assert.equal(w.serviceJson().jobName, jobName);
+    assert.deepEqual(await w.manager.restart(), { ok: true });
+    assert.deepEqual(w.events, ['spawn', 'terminate', 'spawn']);
+  });
+
+  test(`windows write and stop rely on the launchers when both files are unusable: ${name}`, async t => {
+    const w = windows(t);
+    await w.manager.write(w.inputs);
+    const { jobName } = w.serviceJson();
+    damage(w);
+    writeFileSync(w.argsFile, 'broken');
+    // Stands in for the locked exe of a running launcher.
+    const stuck = path.join(w.serviceDir, 'arc-launcher-000000000000.exe');
+    mkdirSync(stuck);
+    w.calls.length = w.opened.length = 0;
+    assert.deepEqual(await w.manager.write(w.inputs), failed(w, 'command_failed'));
+    assert.equal(w.elapsed(), 5000);
+    assert.deepEqual(w.calls, []);
+    assert.equal(existsSync(path.join(w.serviceDir, w.launcherName('launcher-v1'))), false);
+    assert.equal(existsSync(w.serviceFile), name === 'corrupt');
+    assert.equal(readFileSync(w.argsFile, 'utf8'), 'broken');
+    assert.deepEqual(await w.manager.stop(), failed(w, 'command_failed'));
+    assert.deepEqual(w.calls.map(call => call[1]), ['query', 'delete']);
+    assert.deepEqual(w.opened, []);
+    rmSync(stuck, { recursive: true });
+    assert.deepEqual(await w.manager.stop(), { ok: true });
+    assert.deepEqual(await w.manager.write(w.inputs), { ok: true });
+    assert.match(w.serviceJson().jobName, /^Local\\arc-job-mcp-[0-9a-f]{16}$/);
+    assert.notEqual(w.serviceJson().jobName, jobName);
+  });
+}
+
+test('windows stop reports the registry failure, then unload_timeout, then a remaining launcher', async t => {
+  for (const [deleteCode, reason] of [[1, 'registry_remove_failed'], [0, 'unload_timeout']]) {
+    const w = windows(t, { lingering: Infinity, reg: args => args[0] === 'delete' ? deleteCode : 0 });
+    await w.manager.write(w.inputs);
+    await w.manager.start();
+    writeFileSync(w.serviceFile, '{broken');
+    mkdirSync(path.join(w.serviceDir, 'arc-launcher-000000000000.exe'));
+    assert.equal((await w.manager.stop()).reason, reason);
+    assert.equal(w.elapsed(), 5000, 'the launchers are not probed after an earlier failure');
+    assert.equal(existsSync(path.join(w.serviceDir, w.launcherName('launcher-v1'))), true);
+  }
+});
+
+const utf16 = edit => (text, w) => Buffer.from(edit(text, w), 'utf16le');
+// Lengthens nodePath until the whole text has this many UTF-16 units.
+const resized = length => utf16((text, w) => text.replace(`"${w.inputs.nodePath}"`,
+  () => `"${w.inputs.nodePath}${'a'.repeat(length - text.length)}"`));
+
+for (const [name, bytes, used = false] of [
+  ['unchanged', utf16(text => text), true],
+  ['65,532 bytes', resized(32766), true],
+  ['65,534 bytes', resized(32767)],
+  ['empty', () => Buffer.alloc(0)],
+  ['an odd length', text => Buffer.concat([Buffer.from(text, 'utf16le'), Buffer.alloc(1)])],
+  ['UTF-8', text => Buffer.from(text)],
+  ['a BOM', utf16(text => '\uFEFF' + text)],
+  ['a trailing line break', utf16(text => text + '\r\n')],
+  ['an extra argument', utf16(text => text + ' "x"')],
+  ['no --no-window', utf16(text => text.replace(' --no-window', ''))],
+  ['another Job prefix', utf16(text => text.replace('arc-job-mcp-', 'other-job-'))],
+  ['an uppercase Job name', utf16(text => text.replace(/mcp-[0-9a-f]{16}/, 'mcp-' + 'A'.repeat(16)))],
+  ['a relative nodePath', utf16((text, w) => text.replace(w.inputs.nodePath, 'node'))],
+  ['a relative supervisor', utf16((text, w) =>
+    text.replace(path.join(path.dirname(w.inputs.entry), 'supervisor.mjs'), 'supervisor.mjs'))],
+  ['another service file', utf16((text, w) => text.replace(w.serviceFile, w.serviceFile + '.old'))],
+]) {
+  test(`windows launcher.args with ${name} is ${used ? 'used' : 'ignored'}`, async t => {
+    const w = windows(t);
+    await w.manager.write(w.inputs);
+    const { jobName } = w.serviceJson();
+    rmSync(w.serviceFile);
+    writeFileSync(w.argsFile, bytes(readFileSync(w.argsFile, 'utf16le'), w));
+    w.opened.length = 0;
+    assert.deepEqual(await w.manager.stop(), { ok: true });
+    assert.deepEqual([...new Set(w.opened)], used ? [jobName] : []);
+  });
+}
+
+test('windows launcher.args that is a link or a folder is ignored', async t => {
+  for (const kind of ['link', 'folder']) {
+    const w = windows(t);
+    await w.manager.write(w.inputs);
+    rmSync(w.serviceFile);
+    const real = w.argsFile + '.real';
+    renameSync(w.argsFile, real);
+    if (kind === 'folder') mkdirSync(w.argsFile);
+    else {
+      try {
+        symlinkSync(real, w.argsFile, 'file');
+      } catch (error) {
+        // A file link on Windows needs a privilege that not every account has.
+        if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+        continue;
+      }
+    }
+    w.opened.length = 0;
+    assert.deepEqual(await w.manager.stop(), { ok: true }, kind);
+    assert.deepEqual(w.opened, [], kind);
+  }
+});
+
 test('windows remove deletes only service.json and hashed launchers', async t => {
   const w = windows(t);
   assert.deepEqual(await w.manager.remove(), { ok: true });
@@ -828,7 +974,7 @@ const REAL_WINDOWS = {
   skip: process.platform !== 'win32' && 'requires reg.exe, Job objects and the win32 arc-launcher.exe', timeout: 180000,
 };
 
-test('win32 service round-trips the Run value, restarts twice and replaces a running launcher', REAL_WINDOWS, async t => {
+test('win32 service round-trips the Run value, restarts twice, replaces a running launcher and recovers from damaged service files', REAL_WINDOWS, async t => {
   const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'arc-mcp-win-')));
   const userHome = path.join(base, "u 한글 %TEMP% 'q'");
   const serverLib = path.join(userHome, '.arc', 'mcp', 'server', 'lib', 'mcp');
@@ -899,23 +1045,41 @@ setInterval(() => {}, 1000);
   assert.deepEqual(await manager.restart(), { ok: true });
   await started(4);
   assert.equal(existsSync(config.launcher), false);
-  // Without a readable service.json the running launcher, which cannot be deleted, shows the server is up.
+  // With neither file usable the running launcher, which cannot be deleted, shows the server is up.
+  const argsFile = path.join(path.dirname(serviceFile), 'launcher.args');
   const recorded = readFileSync(serviceFile);
-  const running = JSON.parse(recorded).launcher;
+  const recordedArgs = readFileSync(argsFile);
+  const { launcher: running, jobName } = JSON.parse(recorded);
+  const runValue = () => spawnSync(reg, ['query', runKey, '/v', 'ARC MCP']).status;
+  const jobNameNow = () => JSON.parse(readFileSync(serviceFile, 'utf8')).jobName;
   try {
     writeFileSync(serviceFile, '{broken');
-    assert.deepEqual(await manager.stop(),
-      { ok: false, reason: 'command_failed', command: [], exitCode: null, path: serviceFile });
+    writeFileSync(argsFile, 'broken');
+    const unknown = { ok: false, reason: 'command_failed', command: [], exitCode: null, path: serviceFile };
+    assert.deepEqual(await manager.stop(), unknown);
+    assert.deepEqual(await manager.write({ nodePath: process.execPath }), unknown);
     assert.equal(existsSync(running), true);
-    assert.notEqual(spawnSync(reg, ['query', runKey, '/v', 'ARC MCP']).status, 0);
+    assert.notEqual(runValue(), 0);
+    assert.equal(readFileSync(serviceFile, 'utf8'), '{broken');
   } finally {
     // The cleanup needs the Job name to end the server.
     writeFileSync(serviceFile, recorded);
+    writeFileSync(argsFile, recordedArgs);
   }
-  assert.deepEqual(await manager.stop(), { ok: true });
-  assert.notEqual(spawnSync(reg, ['query', runKey, '/v', 'ARC MCP']).status, 0);
   writeFileSync(serviceFile, '{broken');
+  assert.deepEqual(await manager.write({ nodePath: process.execPath }), { ok: true });
+  assert.equal(jobNameNow(), jobName);
+  assert.deepEqual(await manager.restart(), { ok: true });
+  await started(5);
+  rmSync(serviceFile);
   assert.deepEqual(await manager.stop(), { ok: true });
+  assert.throws(() => jobOpen(jobName), { code: 'ENOENT' });
   assert.equal(existsSync(running), false);
+  assert.notEqual(runValue(), 0);
+  writeFileSync(serviceFile, '{broken');
+  writeFileSync(argsFile, 'broken');
+  assert.deepEqual(await manager.stop(), { ok: true });
+  assert.deepEqual(await manager.write({ nodePath: process.execPath }), { ok: true });
+  assert.notEqual(jobNameNow(), jobName);
   assert.deepEqual(await manager.remove(), { ok: true });
 });

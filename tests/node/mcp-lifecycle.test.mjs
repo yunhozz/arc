@@ -1297,6 +1297,7 @@ function windowsService(t, f, {registry = () => 0} = {}) {
   const jobs = new Set();
   const registryCalls = [];
   const spawns = [];
+  const events = [];
   let elapsed = 0;
   const serviceOptions = {
     clock: () => elapsed,
@@ -1308,10 +1309,14 @@ function windowsService(t, f, {registry = () => 0} = {}) {
         return name;
       },
       jobProcessIds: () => [1],
-      jobTerminate: name => jobs.delete(name),
+      jobTerminate: name => {
+        events.push('terminate');
+        return jobs.delete(name);
+      },
       jobClose: () => {},
     },
     spawnDetached: file => {
+      events.push('spawn');
       spawns.push(file);
       jobs.add(fs.readFileSync(path.join(path.dirname(file), 'launcher.args'), 'utf16le').split(' ')[1]);
       return {once: () => {}, unref: () => {}};
@@ -1325,6 +1330,8 @@ function windowsService(t, f, {registry = () => 0} = {}) {
   return {
     registryCalls,
     spawns,
+    events,
+    jobs,
     serviceDir: path.join(f.paths.root, 'service'),
     context: {...f.context, env: {...f.context.env, SystemRoot: 'C:\\Windows'}},
     options: {...f.options, platform: 'win32', run, serviceOptions, fetchImpl: async () => ({status: 200})},
@@ -1372,6 +1379,98 @@ test('windows-run write and remove are awaited, and Off leftovers still lose the
   assert.equal(removed.status, 'ok', JSON.stringify(removed));
   assert.deepEqual(w.registryCalls, ['query', 'delete']);
   assert.equal(fs.existsSync(f.paths.root), false);
+});
+
+async function windowsRecovery(t, options) {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, {installed: ['claude']});
+  const w = windowsService(t, f, options);
+  const mcp = createMcpStep({...w.options, packageRoot: miniPackage(t).root});
+  const serviceFile = path.join(w.serviceDir, 'service.json');
+  return {f, w, mcp, serviceFile, jobName: () => JSON.parse(fs.readFileSync(serviceFile, 'utf8')).jobName};
+}
+
+const SERVICE_DAMAGE = [
+  ['missing', file => fs.rmSync(file)],
+  ['corrupt', file => fs.writeFileSync(file, '{broken')],
+];
+
+for (const [name, damage] of SERVICE_DAMAGE) {
+  test(`windows-run recovery: Off ends the server (${name})`, async t => {
+    const {f, w, mcp, serviceFile} = await windowsRecovery(t);
+    assert.equal((await mcp.ensure(w.context)).status, 'ok');
+    damage(serviceFile);
+    w.events.length = w.registryCalls.length = 0;
+    const off = await mcp.disable(w.context);
+    assert.equal(off.status, 'ok', JSON.stringify(off));
+    assert.deepEqual(w.events, ['terminate']);
+    assert.equal(w.jobs.size, 0);
+    assert.deepEqual(w.registryCalls, ['query', 'delete']);
+    assert.equal(f.config().enabled, false);
+  });
+
+  test(`windows-run recovery: On replaces the server once under the same Job name (${name})`, async t => {
+    const {w, mcp, serviceFile, jobName} = await windowsRecovery(t);
+    assert.equal((await mcp.ensure(w.context)).status, 'ok');
+    const previous = jobName();
+    damage(serviceFile);
+    w.events.length = 0;
+    const on = await mcp.ensure(w.context, {restart: true});
+    assert.equal(on.status, 'ok', JSON.stringify(on));
+    assert.deepEqual(w.events, ['terminate', 'spawn']);
+    assert.deepEqual([...w.jobs], [previous]);
+  });
+
+  test(`windows-run recovery: an unknown running launcher fails Off, On and removal (${name})`, async t => {
+    const {f, w, mcp, serviceFile} = await windowsRecovery(t);
+    assert.equal((await mcp.ensure(w.context)).status, 'ok');
+    const argsFile = path.join(w.serviceDir, 'launcher.args');
+    const damageBoth = () => {
+      damage(serviceFile);
+      fs.writeFileSync(argsFile, 'broken');
+    };
+    damageBoth();
+    // Stands in for the locked exe of a running launcher.
+    const stuck = path.join(w.serviceDir, 'arc-launcher-000000000000.exe');
+    fs.mkdirSync(stuck);
+    w.events.length = 0;
+    for (const [action, enabled] of [['disable', false], ['enable', true], ['removeAll']]) {
+      const result = await mcp[action](w.context);
+      assert.equal(result.reason, 'command_failed', action + ' ' + JSON.stringify(result));
+      assert.deepEqual(w.events, [], action);
+      if (enabled !== undefined) assert.equal(f.config().enabled, enabled, action);
+    }
+    assert.equal(fs.existsSync(f.paths.root), true);
+    fs.rmdirSync(stuck);
+    // Stands in for logging out, which ends the server.
+    w.jobs.clear();
+    const on = await mcp.enable(w.context);
+    assert.equal(on.status, 'ok', JSON.stringify(on));
+    damageBoth();
+    w.jobs.clear();
+    const removed = await mcp.removeAll(w.context);
+    assert.equal(removed.status, 'ok', JSON.stringify(removed));
+    assert.equal(fs.existsSync(f.paths.root), false);
+  });
+}
+
+test('windows-run recovery: On restarts exactly once', async t => {
+  const {w, mcp, jobName} = await windowsRecovery(t);
+  assert.equal((await mcp.ensure(w.context, {restart: true})).status, 'ok');
+  assert.deepEqual(w.events, ['spawn']);
+  assert.equal((await mcp.disable(w.context)).status, 'ok');
+  // A server that is still up although Off reported success.
+  w.jobs.add(jobName());
+  w.events.length = 0;
+  assert.equal((await mcp.enable(w.context)).status, 'ok');
+  assert.deepEqual(w.events, ['terminate', 'spawn']);
+});
+
+test('windows-run recovery: removal without an installed service succeeds', async t => {
+  const {w, mcp} = await windowsRecovery(t, {registry: () => 1});
+  const removed = await mcp.removeAll(w.context);
+  assert.equal(removed.status, 'ok', JSON.stringify(removed));
+  assert.deepEqual(w.registryCalls, ['query']);
 });
 
 test('a previous server copy removed after the restart is not reported', async t => {
