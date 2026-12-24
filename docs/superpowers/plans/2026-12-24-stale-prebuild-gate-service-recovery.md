@@ -642,18 +642,18 @@ node "$copy/scripts/update-manifest.mjs" --root "$copy"
 - Consumes: T3 커밋 SHA(`<source-sha>`)
 - Produces: `<scratch>/native-artifacts/<tuple>/`의 artifact 5개, run ID, 검사 결과
 
-- [ ] **Step 1: push한다**
+- [x] **Step 1: push한다**
   - 확인: `git status --porcelain --untracked-files=no`가 빈 값이고 HEAD가 T3 커밋이다.
   - Run: `git push origin feat/windows-install-support`
-- [ ] **Step 2: workflow 결과를 확인한다**
+- [x] **Step 2: workflow 결과를 확인한다**
   - Run: `gh run list --workflow native-prebuilds.yml --commit <source-sha> --json databaseId,headSha,event,status,conclusion`
   - PR 실행이 없으면 `gh workflow run native-prebuilds.yml --ref feat/windows-install-support`로 실행한다.
   - Expected: 모든 job이 success다. Windows job에 "committed win32-x64 prebuild is older" 경고가 나오는 것은 정상이다.
   - Windows job 로그에서 `mcp-service.test.mjs`의 실제 Windows 테스트가 skip되지 않고 통과했는지 확인한다(C2, C3).
   - 실패하면 멈추고 원인을 확인한다. 실행기 문제로 취소된 job만 같은 run에서 다시 실행한다.
-- [ ] **Step 3: artifact를 받는다**
+- [x] **Step 3: artifact를 받는다**
   - tuple마다 새 빈 폴더에 받는다: `gh run download <run-id> -n native-<tuple> -D <scratch>/native-artifacts/<tuple>`
-- [ ] **Step 4: 기록을 검사한다**
+- [x] **Step 4: 기록을 검사한다**
 
 다음 파일을 artifact와 다른 폴더인 `<scratch>/tools/verify-artifacts.mjs`에 만들고 실행한다.
 
@@ -722,23 +722,23 @@ console.log('5 artifacts verified');
 - `tests/node/manifest.test.mjs`, `tests/node/runtime-core.test.mjs`: 필수 파일과 `index.json`
 - `MANIFEST.sha256`: 이 task에서 갱신
 
-- [ ] **Step 1: 바꾸기 전 실패를 확인한다**
+- [x] **Step 1: 바꾸기 전 실패를 확인한다**
   - Run: `node scripts/check-prebuilds.mjs`
   - Expected: 종료 1, 5종이 모두 오래됨
-- [ ] **Step 2: 복사하고 기록을 합친다**
+- [x] **Step 2: 복사하고 기록을 합친다**
   - 각 artifact의 `<tuple>/`에서 `provenance.json`을 뺀 파일을 `prebuilds/<tuple>/`에 덮어쓴다.
   - 두 `arc-sandbox`의 mode를 `0o755`로 설정한다. 다른 파일의 mode는 지금과 같게 둔다.
   - `prebuilds/index.json`은 기존 키 순서를 유지하고 5개 기록만 교체한다. 형식은 `JSON.stringify(index, null, 2) + '\n'`이다.
-- [ ] **Step 3: MANIFEST를 갱신한다**
+- [x] **Step 3: MANIFEST를 갱신한다**
   - Run: `node scripts/update-manifest.mjs && node scripts/update-manifest.mjs --check`
   - Expected: `Protected payload manifest verified (N files)`. diff는 `prebuilds/` 줄만 있다.
-- [ ] **Step 4: 통과를 확인한다**
+- [x] **Step 4: 통과를 확인한다**
   - Run: `node scripts/check-prebuilds.mjs`
   - Expected: `Prebuilds match the native inputs (5 tuples)`, 종료 0
   - Run: `<env> node --test tests/node/native-loader.test.mjs tests/node/package.test.mjs tests/node/safe-fs.test.mjs tests/node/native-readdir.test.mjs tests/node/manifest.test.mjs tests/node/runtime-core.test.mjs`
   - Expected: PASS
   - `git status --porcelain`의 추적 파일 변경은 `prebuilds/`와 `MANIFEST.sha256`뿐이고, `provenance.json`이 없다.
-- [ ] **Step 5: Commit** (Orchestrator, 수락 후)
+- [x] **Step 5: Commit** (Orchestrator, 수락 후)
   - stage한 뒤 `git ls-files -s prebuilds/linux-x64-gnu/arc-sandbox prebuilds/linux-arm64-gnu/arc-sandbox`가 `100755`인지 확인한다.
   - 메시지: `feat(native): node-gyp만 비교하는 새 기준으로 네이티브 바이너리 5종 다시 빌드`
 

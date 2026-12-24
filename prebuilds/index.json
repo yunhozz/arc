@@ -1,9 +1,9 @@
 {
   "artifacts": {
     "darwin-arm64": {
-      "sha256": "afb75c2a823d7fd5f3aee006be0baef7e269223f4419cf1063931e942d24c5d6",
-      "sourceCommit": "1da6cfb5021718c5c02560f500afce1a3b0f2bc8",
-      "nativeInputDigest": "33553283ac90468de3bbcb6a877a5133ec342298d99f13215eb16959e084e170",
+      "sha256": "848cd1e4a3a5ff3564790951360dc7ce3aa48fc4b8250cbdc98596ba2f459a93",
+      "sourceCommit": "f9bd7d057b8e77d40d2b228ec83c1baab49a8abf",
+      "nativeInputDigest": "a6465655b5e4f7127967090689c2ee5962a6e34a4c2287ea4351c73a47834be4",
       "napi": 8,
       "nodeHeaders": "22.24.0",
       "nodeHeadersDigest": "0eb7fac1b9d92c58e656268066bd1adb6b00f489f7789aa43f86816ca44a5675",
@@ -16,9 +16,9 @@
       "tuple": "darwin-arm64"
     },
     "darwin-x64": {
-      "sha256": "2b1639ceb694a31a492b24c11b876b3c81227501bababc43fafafaadccec5ee5",
-      "sourceCommit": "1da6cfb5021718c5c02560f500afce1a3b0f2bc8",
-      "nativeInputDigest": "33553283ac90468de3bbcb6a877a5133ec342298d99f13215eb16959e084e170",
+      "sha256": "99b8c5e31617cb4c5d34b5325d7ff991949541ee9f0c8f757406cf55ffa7d0ea",
+      "sourceCommit": "f9bd7d057b8e77d40d2b228ec83c1baab49a8abf",
+      "nativeInputDigest": "a6465655b5e4f7127967090689c2ee5962a6e34a4c2287ea4351c73a47834be4",
       "napi": 8,
       "nodeHeaders": "22.24.0",
       "nodeHeadersDigest": "0eb7fac1b9d92c58e656268066bd1adb6b00f489f7789aa43f86816ca44a5675",
@@ -32,8 +32,8 @@
     },
     "linux-arm64-gnu": {
       "sha256": "2c579022bf2a8f155c2d43e2e0a9dc42d877dc69c60978b05654da91ff1e4301",
-      "sourceCommit": "1da6cfb5021718c5c02560f500afce1a3b0f2bc8",
-      "nativeInputDigest": "33553283ac90468de3bbcb6a877a5133ec342298d99f13215eb16959e084e170",
+      "sourceCommit": "f9bd7d057b8e77d40d2b228ec83c1baab49a8abf",
+      "nativeInputDigest": "a6465655b5e4f7127967090689c2ee5962a6e34a4c2287ea4351c73a47834be4",
       "napi": 8,
       "nodeHeaders": "22.24.0",
       "nodeHeadersDigest": "0eb7fac1b9d92c58e656268066bd1adb6b00f489f7789aa43f86816ca44a5675",
@@ -53,8 +53,8 @@
     },
     "linux-x64-gnu": {
       "sha256": "3b0337b340f3f4fd6e18ab074d9e6deaac4ea870297cf6400e0b377443230c65",
-      "sourceCommit": "1da6cfb5021718c5c02560f500afce1a3b0f2bc8",
-      "nativeInputDigest": "33553283ac90468de3bbcb6a877a5133ec342298d99f13215eb16959e084e170",
+      "sourceCommit": "f9bd7d057b8e77d40d2b228ec83c1baab49a8abf",
+      "nativeInputDigest": "a6465655b5e4f7127967090689c2ee5962a6e34a4c2287ea4351c73a47834be4",
       "napi": 8,
       "nodeHeaders": "22.23.5",
       "nodeHeadersDigest": "48b890208387246f261397086403c44f8778b6043cb86fb024d0cbad8058a025",
@@ -73,9 +73,9 @@
       }
     },
     "win32-x64": {
-      "sha256": "29504050956b7ff0f09275fdbf36f5c516d7cecf4856699392786c81334e7c25",
-      "sourceCommit": "1da6cfb5021718c5c02560f500afce1a3b0f2bc8",
-      "nativeInputDigest": "33553283ac90468de3bbcb6a877a5133ec342298d99f13215eb16959e084e170",
+      "sha256": "2dfafd44d99f07902b73f5e5682def0ba7984fb17da2d6cffb16d3be2e43ee8d",
+      "sourceCommit": "f9bd7d057b8e77d40d2b228ec83c1baab49a8abf",
+      "nativeInputDigest": "a6465655b5e4f7127967090689c2ee5962a6e34a4c2287ea4351c73a47834be4",
       "napi": 8,
       "nodeHeaders": "22.24.0",
       "nodeHeadersDigest": "21c05f171f84656a49f2952ced89818fc5ec10bbcbe081d0d8abfb250118cd7e",
@@ -89,7 +89,7 @@
       "executables": {
         "arc-launcher": {
           "file": "arc-launcher.exe",
-          "sha256": "b7555b83cfd7eb54a22ce1a235b1ec3ce7f292204f3aae2119f8913cbcec0ecc"
+          "sha256": "ed81009af7f1c21bc568337ea1cceb2fbedc6823414ad8ae101f2069225fa872"
         }
       }
     }
