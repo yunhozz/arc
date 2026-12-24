@@ -1291,7 +1291,7 @@ test('user entry is reported only while MCP is on', async t => {
 });
 
 // The win32 service on any host: stand-ins for the launcher, its Job and reg.exe.
-function windowsService(t, f, {registry = () => 0} = {}) {
+function windowsService(t, f, {registry = () => 0, elevated = () => false} = {}) {
   const source = path.join(f.context.userHome, 'arc-launcher.exe');
   fs.writeFileSync(source, 'launcher');
   const jobs = new Set();
@@ -1306,6 +1306,7 @@ function windowsService(t, f, {registry = () => 0} = {}) {
       resolveNativeExecutable: () => source,
       jobOpen: name => {
         if (!jobs.has(name)) throw Object.assign(Error('missing'), {code: 'ENOENT'});
+        if (elevated()) throw Object.assign(Error('denied'), {code: 'EACCES'});
         return name;
       },
       jobProcessIds: () => [1],
@@ -1453,6 +1454,30 @@ for (const [name, damage] of SERVICE_DAMAGE) {
     assert.equal(fs.existsSync(f.paths.root), false);
   });
 }
+
+test('windows-run: a server started as administrator gives access_denied with advice', async t => {
+  let elevated = false;
+  const {f, w, mcp, serviceFile} = await windowsRecovery(t, {elevated: () => elevated});
+  assert.equal((await mcp.ensure(w.context)).status, 'ok');
+  elevated = true;
+  const advice = 'MCP: stopping the running server needs administrator rights. ' +
+    'Try again from an administrator terminal, or sign out, sign in and try again.';
+  w.events.length = 0;
+  for (const [action, args, enabled] of [
+    ['removePlatform', ['claude'], true], ['disable', [], false], ['enable', [], true], ['removeAll', [], false],
+  ]) {
+    const result = await mcp[action](w.context, ...args);
+    assert.equal(result.reason, 'access_denied', action + ' ' + JSON.stringify(result));
+    assert.deepEqual(result.rows.slice(0, 2), ['MCP: failed (access_denied) — ' + serviceFile, advice], action);
+    assert.equal(f.config().enabled, enabled, action);
+  }
+  assert.deepEqual(w.events, []);
+  // Stands in for signing out and in, which ends the server.
+  w.jobs.clear();
+  const off = await mcp.disable(w.context);
+  assert.equal(off.status, 'ok', JSON.stringify(off));
+  assert.ok(!off.rows.includes(advice));
+});
 
 test('windows-run recovery: On restarts exactly once', async t => {
   const {w, mcp, jobName} = await windowsRecovery(t);

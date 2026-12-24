@@ -86,7 +86,7 @@ Install, routing publication, and routing locks reject symlinked platform homes 
 |---|---|
 | Install | ARC installs its local MCP server, a full copy of the ARC package, configuration, and access token under `~/.arc/mcp`. ARC MCP is on after the first install. Install or Apply keeps any earlier Off choice. |
 | MCP is on | ARC runs it as a user service (launchd on macOS, systemd on Linux, a sign-in startup entry on Windows) on `127.0.0.1`, accepts connections only there, and registers server `arc` with installed Claude Code, Codex, and Gemini CLI. |
-| Windows | The server starts at sign-in from the current user's `HKCU` Run entry without a console window and restarts 2 seconds after an abnormal exit. No administrator rights are needed. |
+| Windows | The server starts at sign-in from the current user's `HKCU` Run entry without a console window and restarts 2 seconds after an abnormal exit. No administrator rights are needed. A server turned on from an administrator terminal cannot be stopped from a normal one: turn it off from an administrator terminal, or turn it off from a normal one, then sign out and sign in again. |
 | Grok | ARC can be installed on Grok, and Grok can be used as a bridge target. ARC MCP is not supported in a Grok session, so a Grok session cannot run an ARC workflow. |
 | An `arc` entry you created yourself | Left untouched and shown as `user entry preserved`. |
 | View or switch | Use `arc` → Status to view the MCP connection map or turn ARC MCP on or off. Change the MCP server value, then choose Apply and confirm to apply it; Back discards the change. |

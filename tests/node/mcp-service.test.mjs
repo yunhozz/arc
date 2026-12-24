@@ -530,7 +530,7 @@ function windows(t, {
   const serviceJson = () => JSON.parse(readFileSync(serviceFile, 'utf8'));
   return {
     userHome, manager, calls, spawns, events, jobs, inputs, serviceDir, serviceFile, serviceJson, launcherSource,
-    argsFile, launcherName, opened, elapsed: () => elapsed,
+    argsFile, launcherName, opened, native, elapsed: () => elapsed,
   };
 }
 
@@ -696,12 +696,69 @@ for (const [launch, reason, exitCode] of [
 }
 
 test('windows start and restart report an unreadable Job or service file', async t => {
-  const w = windows(t, { openError: 'EACCES' });
-  assert.equal((await w.manager.start()).reason, 'command_failed');
+  for (const [openError, reason] of [['EACCES', 'access_denied'], ['EIO', 'command_failed']]) {
+    const w = windows(t, { openError });
+    assert.equal((await w.manager.start()).reason, 'command_failed', 'no service.json yet');
+    await w.manager.write(w.inputs);
+    assert.deepEqual(await w.manager.start(), failed(w, reason));
+    assert.deepEqual(await w.manager.restart(), failed(w, reason));
+    assert.equal(w.spawns.length, 0);
+  }
+});
+
+// Makes one Job call fail as it does on a server started from an administrator terminal.
+function failJob(w, step, code) {
+  const error = () => { throw Object.assign(new Error(step), { code }); };
+  const { jobOpen, jobTerminate } = w.native;
+  if (step === 'open') w.native.jobOpen = error;
+  if (step === 'terminate') w.native.jobTerminate = error;
+  // The name is still there, and asking for it again is what fails.
+  if (step === 'wait') {
+    w.native.jobTerminate = job => {
+      jobTerminate(job);
+      w.native.jobOpen = error;
+    };
+  }
+  return () => Object.assign(w.native, { jobOpen, jobTerminate });
+}
+
+for (const step of ['open', 'terminate', 'wait']) {
+  for (const [name, damage] of [['intact', () => {}], ...SERVICE_DAMAGE]) {
+    test(`windows stop deletes the Run value and reports access_denied: ${step}, service.json ${name}`, async t => {
+      const w = windows(t, { lingering: 3 });
+      await w.manager.write(w.inputs);
+      await w.manager.start();
+      damage(w);
+      const files = readdirSync(w.serviceDir).sort();
+      const restore = failJob(w, step, 'EACCES');
+      w.calls.length = 0;
+      assert.deepEqual(await w.manager.stop(), failed(w, 'access_denied'));
+      assert.deepEqual(w.calls.map(call => call[1]), ['query', 'delete']);
+      assert.deepEqual(readdirSync(w.serviceDir).sort(), files);
+      restore();
+      w.jobs.clear();
+      assert.deepEqual(await w.manager.stop(), { ok: true });
+    });
+  }
+
+  test(`windows stop leaves the Run value on another Job error: ${step}`, async t => {
+    const w = windows(t, { lingering: 3 });
+    await w.manager.write(w.inputs);
+    await w.manager.start();
+    failJob(w, step, 'EIO');
+    w.calls.length = 0;
+    assert.deepEqual(await w.manager.stop(), failed(w, 'command_failed'));
+    assert.deepEqual(w.calls, []);
+  });
+}
+
+test('windows stop reports the registry failure before access_denied', async t => {
+  const w = windows(t, { reg: args => args[0] === 'delete' ? 1 : 0 });
   await w.manager.write(w.inputs);
-  assert.equal((await w.manager.start()).reason, 'command_failed');
-  assert.equal((await w.manager.restart()).reason, 'command_failed');
-  assert.equal(w.spawns.length, 0);
+  await w.manager.start();
+  failJob(w, 'open', 'EACCES');
+  assert.deepEqual(await w.manager.stop(), failed(w, 'registry_remove_failed',
+    [REG, 'delete', RUN_KEY, '/v', 'ARC MCP', '/f'], 1));
 });
 
 test('windows restart terminates, waits for the name, starts and removes unused launchers', async t => {

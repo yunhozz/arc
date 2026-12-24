@@ -123,8 +123,9 @@
 
 - `start`와 `restart`의 코드는 바꾸지 않는다. 켜기는 항상 `write`가 `service.json`을 복구한 뒤 이들을 호출한다.
 - `write`의 런처 확인은 런처를 복사하기 **전에** 한다. 런처가 하나도 없는 첫 설치에서는 기다리지 않는다.
-- `stop`의 실패 우선순위는 `registry_remove_failed`, `unload_timeout`, `command_failed`(런처 남음) 순이다. Job 이름이 시간 안에 사라지지 않아도 Run 값은 삭제한다.
-- Job을 열거나 종료하는 호출이 오류를 내면 지금처럼 바로 `command_failed`다.
+- `stop`의 실패 우선순위는 `registry_remove_failed`, `access_denied`, `unload_timeout`, `command_failed`(런처 남음) 순이다. Job 이름이 시간 안에 사라지지 않아도 Run 값은 삭제한다.
+- Job을 열거나 종료하는 호출이 권한 부족(`EACCES`)으로 실패하면 `start`, `restart`, `stop`은 `access_denied`를 반환한다. 관리자 터미널에서 켠 서버를 일반 터미널에서 다룰 때 생긴다. `stop`은 이때도 Run 값을 삭제하므로, 다시 로그인하면 서버가 시작되지 않는다. 일반 터미널에 관리자 서버를 종료할 권한을 주지는 않는다(병합 전 추가, 사용자 승인 2026-12-24).
+- 그 밖의 Job 오류는 지금처럼 바로 `command_failed`다.
 
 ### `lib/management/mcp.mjs` 호출부
 
@@ -147,6 +148,7 @@
 | `unload_timeout` | Job 이름이 시간 안에 사라지지 않음 | 같은 동작을 다시 실행할 수 있다. `service.json`과 `launcher.args`가 남아 있다 |
 | `command_failed`(둘 다 불가) | 런처가 실행 중이지만 Job 이름을 모름 | 끄기를 한 번 실행해 Run 값을 지운다. 로그아웃하고 다시 로그인한 뒤 원하는 동작을 다시 실행한다 |
 | `registry_remove_failed` | Run 값을 지우지 못함 | 같은 동작을 다시 실행할 수 있다 |
+| `access_denied` | 실행 중인 서버를 종료할 권한이 없음 | 관리자 터미널에서 다시 실행하거나, 로그아웃하고 다시 로그인한 뒤 다시 실행한다. 결과 화면에 같은 안내를 보여 준다 |
 
 - 끄기가 실패해도 지금처럼 설정에는 `enabled: false`가 저장된다. 이 상태에서도 끄기, 켜기, 전체 제거는 서비스 단계를 다시 실행한다.
 - 관리 화면에서는 끄기나 켜기가 실패한 직후 Apply로 같은 동작을 다시 실행할 수 있다. 화면을 다시 연 뒤에는 MCP server를 On으로 바꿨다가 Off로 되돌리고 Apply하면 끄기를 다시 실행한다(병합 전 추가, 사용자 승인 2026-12-24).

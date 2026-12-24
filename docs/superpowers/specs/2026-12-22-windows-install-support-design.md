@@ -402,8 +402,8 @@ Spike run은 50952866280, 50955309334, 50969373079이다. 실행 환경은 다�
 |---|---|
 | `write` | Job 이름을 알 수 없으면 먼저 `arc-launcher-*.exe`를 정해진 시간 안에서 지워 본다. 남은 파일이 있으면 아무것도 기록하지 않고 `command_failed`로 실패한다(J95). C8로 검증한 런처를 `%USERPROFILE%\.arc\mcp\service\arc-launcher-<sha256 앞 12자>.exe`로 복사한다. 같은 이름이 있고 해시가 같으면 복사하지 않는다(J52). 실행 중인 파일을 덮어쓰지 않는다. 이어서 `service.json`과 `launcher.args`(둘 다 C1 원자 교체), Run 값을 기록한다. `launcher.args` 기록 실패는 `unit_write_failed`다. 실패하면 `launcher_unavailable`/`unit_write_failed`/`registry_write_failed` |
 | `start` | 실행 중이 아니면 Run 값과 같은 명령을 분리 실행한다(`windowsHide: true`). 작업 폴더는 사용자 홈이다. MCP 서버 폴더를 작업 폴더로 쓰면 서버 복사본을 교체할 수 없다 |
-| `restart` | 묶음을 종료(C4 `jobOpen`+`jobTerminate`+`jobClose`)하고 Job 이름이 사라질 때까지 기다린 뒤 `start`. 기다리는 시간을 넘기면 `unload_timeout`. 새 런처가 시작되면 `service.json`이 가리키지 않는 `arc-launcher-*.exe`를 지운다. 지우지 못한 파일은 경고로 보고하고 실패로 처리하지 않는다 |
-| `stop` | 런처 묶음을 종료하고 Job 이름이 사라질 때까지 정해진 시간 안에서 기다린 뒤 Run 값을 삭제한다. 시간을 넘겨도 Run 값은 삭제하고 `unload_timeout`으로 실패를 보고한다. Run 값 삭제에 실패하면 `registry_remove_failed`가 우선한다. `service.json`이 없거나 잘못됐으면 `launcher.args`의 Job 이름을 쓰고, 그것도 쓸 수 없으면 종료 단계를 건너뛴다. 두 경우 모두 마지막에 `arc-launcher-*.exe`를 정해진 시간 안에서 지워 보고, 남은 파일이 있으면 `command_failed`, 모두 지워지면 성공이다(J95). |
+| `restart` | 묶음을 종료(C4 `jobOpen`+`jobTerminate`+`jobClose`)하고 Job 이름이 사라질 때까지 기다린 뒤 `start`. 기다리는 시간을 넘기면 `unload_timeout`, 종료할 권한이 없으면 `access_denied`. 새 런처가 시작되면 `service.json`이 가리키지 않는 `arc-launcher-*.exe`를 지운다. 지우지 못한 파일은 경고로 보고하고 실패로 처리하지 않는다 |
+| `stop` | 런처 묶음을 종료하고 Job 이름이 사라질 때까지 정해진 시간 안에서 기다린 뒤 Run 값을 삭제한다. 시간을 넘기거나 종료할 권한이 없어도 Run 값은 삭제하고 `unload_timeout` 또는 `access_denied`로 실패를 보고한다. Run 값 삭제에 실패하면 `registry_remove_failed`가 우선한다. `service.json`이 없거나 잘못됐으면 `launcher.args`의 Job 이름을 쓰고, 그것도 쓸 수 없으면 종료 단계를 건너뛴다. 두 경우 모두 앞 단계가 실패하지 않았으면 마지막에 `arc-launcher-*.exe`를 정해진 시간 안에서 지워 보고, 남은 파일이 있으면 `command_failed`, 모두 지워지면 성공이다(J95). |
 | `remove` | `service.json`, `launcher.args`와 모든 `arc-launcher-*.exe`를 지운다. 방금 끝난 런처 파일은 잠시 잠겨 있을 수 있어 정해진 시간 안에서 다시 시도한다 |
 
 `lib/management/mcp.mjs`는 win32에서 `write` 뒤 항상 `restart`를 한 번 실행한다. 다른 플랫폼의 `write`→`restart`/`start` 순서는 바꾸지 않는다. win32의 끄기와 전체 제거는 `service.json`이 없어도 `stop`을 호출한다. `write`와 `remove`는 비동기가 되므로 호출하는 쪽이 기다린다. 해시가 붙은 파일명이라 `write`가 실행 중인 런처와 충돌하지 않는다.
@@ -744,6 +744,7 @@ Linux에서 호스트 프로세스(격리 밖)가 다음을 한다.
 | `file_in_use` | §5.4 | 공유 위반 | 프로그램을 닫고 다시 실행 |
 | `Path case alias detected` | C10 | win32 대소문자 별칭 | 경로 정리 |
 | `registry_write_failed` / `registry_remove_failed` | C7 | `reg.exe` 실패 또는 `SystemRoot` 없음 | 원인 출력 |
+| `access_denied` | C7 | 관리자 권한으로 실행 중인 서버를 일반 권한으로 종료하려 함(Job 열기 `EACCES`) | 관리자 터미널에서 다시 실행하거나 다시 로그인 |
 | `launcher_unavailable` | C4, C7 | `resolveNativeExecutable('arc-launcher')` 실패 또는 서비스 디렉터리로의 복사 실패 | 패키지 재설치 |
 | `job_name_conflict` | C4 | 런처 종료 코드 `0xA4C0` | 다시 시도 안내 |
 | `client_unsupported_launcher` / `cli_unsupported_launcher` | C5, §7.1 | npm 형식이 아닌 `.cmd`, 대상 0개 또는 2개 이상 | 다른 설치 방법 안내 |
