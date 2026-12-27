@@ -455,6 +455,10 @@ class ClaudePayloadTests(unittest.TestCase):
                         for part in _document_parts('claude', 'coordination')
                         for line in composite_dispatch.sub('', part).splitlines()
                     )
+                elif path == PAYLOAD / 'skill/references/planning.md':
+                    local, *common = _document_parts('claude', 'planning')
+                    local = local.replace('managed worktree on Claude and Codex', '', 1)
+                    content = '\n'.join((local, *common))
                 self.assertNotRegex(content, forbidden)
 
     def read_claude(self, *parts):
@@ -537,8 +541,8 @@ class ClaudePayloadTests(unittest.TestCase):
 
     def test_claude_skill_brief_requires_review_artifact_external_skills_and_waits(self):
         core = self.read_claude('skill/references/coordination.md')  # briefing and wait rules live here; SKILL.md indexes them
-        self.assert_all(core, ('<git-common-dir>/arc/review/<slug>.diff',
-                               'run_in_background',
+        self.assertIn('<git-common-dir>/arc/review/<slug>.diff', _effective('claude', 'verification'))
+        self.assert_all(core, ('run_in_background',
                                'poll/sleep-poll for timeout/delay'))
         for stale in ('single blocking wait', 'yield', 'repeated short waits'):
             for relative in ('skill/SKILL.md', 'skill/references/coordination.md'):

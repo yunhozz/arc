@@ -243,7 +243,7 @@ Procedure, in order:
 | `claude-desktop` | Held (`environment_unverified`) | Held (`environment_unverified`) | Held (`environment_unverified`) | Held (`environment_unverified`) |
 | `codex-desktop` | Held (`environment_unverified`) | Held (`environment_unverified`) | Held (`environment_unverified`) | Held (`environment_unverified`) |
 
-Read roles are Scouter, Architect, Planner and Reviewer. The table shows which routes the recorded gates permit; apply the host rules and check each dispatch result.
+Read roles are Scouter, Architect, Planner and Reviewer. The table shows which routes the recorded gates permit; apply the host rules and check each dispatch result. In this release a Grok session cannot host ARC because the ARC runtime tools are not available there; the `grok-cli` row only records measured routes.
 
 **Claude**
 

@@ -227,6 +227,10 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
   ```text
   | Design | Design approval and its reference, complete Architect draft/self-review, Orchestrator review, ownership and absolute path. Planned only |
   ```
+- 항목 9, `R/planning-common.md:53`의 "Orchestrator saves and reviews it against the fixed checklist"를 바꾼다. 콜론부터 뒤는 그대로다.
+  > Orchestrator reviews it, a spec or plan after saving it and a design before any save, against the fixed checklist
+- 항목 9, `R/planning-common.md:264`의 "Saving for review requires no prior document approval"을 바꾼다. 쉼표부터 뒤는 그대로다.
+  > Saving a spec or plan for review requires no prior document approval
 - 항목 30, `R/planning-common.md:118`의 `(security/permissions, data loss)`를 `(security/permissions, public interfaces, data loss/migration)`으로 바꾼다. CLI와 runtime이 검사하는 schema 변경은 지금처럼 A2다.
 
 ### 5.7 뜻은 그대로고 표현만 분명히 하는 문장
@@ -435,6 +439,9 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 | `tests/node/test-scope-contract.test.mjs:440` | 변경: `mode` 필드는 verification 본문에서, handoff-prep에서는 링크를 확인 |
 | 같은 파일 `:601-606`, `:608-612` | 변경: 플랫폼 파일을 직접 읽는 대신 `effectiveText`, `effectiveSection`을 사용. 링크 수는 문단이 옮겨 간 절에서 센다 |
 | `tests/test_harness_contract.py:17-20,198` | 변경: 5.1절의 새 문장으로 바꿈 |
+| `tests/test_claude_payload.py:458` | 변경(HF-03): Claude planning에서 "managed worktree on Claude and Codex" 문구 하나만 "Codex" 금지에서 제외. HF-07이 표를 공통 파일로 옮기면 이 예외를 지운다 |
+| `tests/test_claude_payload.py:538` | 변경(HF-03): 검토 자료 경로를 coordination 대신 verification 적용 본문에서 확인 |
+| `tests/test_claude_payload.py`, `tests/test_harness_contract.py`, `tests/node/instruction-layout.test.mjs`(HF-06), `tests/node/composite-instructions.test.mjs`(HF-07) | 필요할 때 변경: 문단이 공통 파일로 옮겨져 실패한 검사의 문장 찾는 위치만 바꿈. 확인하는 내용을 줄이거나 지워야 하면 멈추고 돌려준다. 앞의 두 파일은 HF-06과 HF-07에서 모두 고칠 수 있다 |
 | `tests/test_arc_policy.py:438` | 변경: 위험도 표를 `_effective("codex", "verification")`에서 읽음 |
 | `tests/test_arc_policy.py:1009-1020` | 변경: 예외 문장의 위치를 `planning-common.md`로 바꿈 |
 | `tests/node/fixtures/cooperative-assignment.mjs` | 변경: 문서 여러 개를 만들 수 있게 함 |
@@ -445,14 +452,14 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 | `tests/node/fixtures/rendering-baseline.json`, `installed-layout-golden.json`, `MANIFEST.sha256` | 변경: 명령으로 다시 생성 |
 | `tests/node/fixtures/pinned-outputs.json` | 변경 없음(손으로 관리하는 목록이고 새 고정 파일이 없음) |
 | `tests/node/run-mode-contract.test.mjs` | 변경 없음(제목과 anchor는 플랫폼 파일에 남고 표는 `effectiveSection`으로 읽음) |
-| `tests/node/instruction-layout.test.mjs`, `instruction-language.test.mjs`, `parallel-plan-contract.test.mjs` | 변경 없음(적용 본문이나 파일 목록을 읽고, 확인하는 문장을 바꾸지 않음) |
+| `tests/node/instruction-language.test.mjs`, `parallel-plan-contract.test.mjs` | 변경 없음(적용 본문이나 파일 목록을 읽고, 확인하는 문장을 바꾸지 않음) |
 | `tests/node/role-routing-dispatch.test.mjs`, `mcp-tools.test.mjs`, `fixtures/runtime-exports.json` | 변경 없음(해당 동작과 export가 그대로임) |
 
 rule pin 규칙:
 
 - pin ID는 지우지 않는다. 문장이 바뀌면 `node tests/node/fixtures/rule-pins.mjs set <id> <text>`로 바꾼다. 문장이 다른 문서로 옮겨지면 JSON의 `doc` 값을 바꾼다(`set`은 `text`만 바꾼다, `tests/node/fixtures/rule-pins.mjs:36-42`). 문장이 합쳐지면 남은 문장을 가리키게 한다.
-- 문장 변경: RP-134, RP-239, RP-269, RP-271, RP-326, RP-350, RP-351, RP-360, RP-370, RP-520, RP-902, RP-909, RP-1085. RP-295와 RP-298은 D-3 뒤에 남는 문장으로 연결한다.
-- 위치 변경 또는 남은 문장으로 연결: RP-327, RP-328(handoff), RP-670, RP-1121(verification), RP-640, RP-641, RP-656, RP-658, RP-679, RP-894, RP-895(planning).
+- 문장 변경: RP-134, RP-239, RP-269, RP-271, RP-313, RP-326, RP-350, RP-351, RP-360, RP-370, RP-520, RP-598, RP-902, RP-909, RP-1085. RP-295와 RP-298은 D-3 뒤에 남는 문장으로 연결한다.
+- 위치 변경 또는 남은 문장으로 연결: RP-327, RP-328(handoff), RP-314, RP-670, RP-1121(verification), RP-640, RP-641, RP-656, RP-658, RP-679, RP-894, RP-895(planning).
 - 새 pin: 5.2, 5.3, 5.4, 5.5절의 새 문장과 5.6절의 `Design` 행. ID는 `next-id`로 정한다.
 
 위 목록에 없는 검사가 깨지면, 옮긴 문단을 플랫폼 파일에서 직접 읽었거나 이 문서가 바꾸기로 한 문장을 고정했기 때문일 때만 고치고 대조표에 적는다. 다른 이유면 구현을 멈추고 돌려준다.
@@ -565,6 +572,7 @@ rule pin 규칙:
 | O-6 | 함께 바뀌는 rule pin 5개와 계약 테스트 두 곳, 역할 프롬프트의 변경 범위, coordination:32의 설명을 실제 소스에 맞췄다 | 6.5, 8, 9 |
 | O-7 | 생성물은 마지막에 한 번 만들고, 겹치지 않는 작업의 동시 실행을 허용했다 | 11 |
 | O-8 | `git-evidence.mts`를 변경 파일로 옮겼다. HF-01 구현 중 `documentInput`이 두 번째 plan을 거부하는 것이 확인되었고, 3.2절의 허용 사례에 필요하다. 사용자가 2026-12-27에 승인했다 | 3.3, 8, 9, 11 |
+| O-9 | 5.6절의 저장 규칙과 반대로 읽히는 `R/planning-common.md:53,264`를 함께 고친다. HF-03 구현 중 확인되었다. 문장 위치를 직접 읽는 테스트 파일도 변경 목록에 더했다. 사용자가 2026-12-27에 승인했다 | 5.6, 8 |
 
 ## 13. 열린 결정
 
@@ -576,3 +584,4 @@ rule pin 규칙:
 |---|---|---|---|---|
 | 1 | 2026-12-27 18:23 +0900 | initial | HF-01–HF-08 | 첫 승인 |
 | 2 | 2026-12-27 18:31 +0900 | contract | HF-01 | `src/runtime/git-evidence.mts:62`가 두 번째 plan을 거부해 HF-01의 수정 파일에 추가 |
+| 3 | 2026-12-27 19:05 +0900 | contract | HF-03, HF-06, HF-07 | 설계 저장 시점이 어긋난 두 문장을 고치고, 문장 위치를 확인하는 테스트 파일을 수정 범위에 추가 |

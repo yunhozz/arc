@@ -1,8 +1,6 @@
 <a id="planning-contract"></a>
 # Planning contract
 
-Read before depth judgments, spec or plan drafting and approval, and first saves.
-
 <a id="authorization-and-scope"></a>
 ## Authorization and scope
 
@@ -145,11 +143,11 @@ Shared text for this section: [planning-common.md#approved-cooperative-execution
 <a id="full-auto-run-mode"></a>
 ## Full Auto run mode
 
-Applies only when the installed SKILL.md contains `**Run mode:** Full Auto.` and the user has not asked in this chat to stop auto-deciding or to use Supervised. Orchestrator first completes every review obligation of the gate, then selects the recommended option. Without a recommendation and supporting evidence, ask the user (fail-safe). Gates not listed as auto stay with the user. `user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Architect options and questions`, `AskUserQuestion`) answers only questions that none of them covers; otherwise ask the user.
+Applies only when the installed SKILL.md contains `**Run mode:** Full Auto.` and the user has not asked in this chat to stop auto-deciding or to use Supervised. Orchestrator first completes every review obligation of the gate, then selects the recommended option. Without a recommendation and supporting evidence, ask the user (fail-safe). Gates not listed as auto stay with the user. `user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Architect options and questions`, User-question tool) answers only questions that none of them covers; otherwise ask the user.
 
 | Gate | Full Auto | Rule |
 |---|---|---|
-| Execution-target choice | auto | Clean work tree → new task branch in the current checkout; unrelated changes present → managed worktree; detached HEAD, unknown state or unclear ownership → user |
+| Execution-target choice | auto | Clean work tree → new task branch in the current checkout; unrelated changes present → managed worktree on Claude and Codex, user on Gemini and Grok, whose attachment method is not verified; detached HEAD, unknown state or unclear ownership → user |
 | Branch name collision | auto | Next numeric suffix (`-2`, `-3`, …) |
 | Architect options and questions | auto | Recommended option; record assumptions in the brief |
 | Design and short-design approval | auto | After Orchestrator review |
@@ -162,7 +160,7 @@ Applies only when the installed SKILL.md contains `**Run mode:** Full Auto.` and
 | Full regression question before final-mode assignment | auto | Not asked; an explicit user request or approval recorded before final mode runs once at the HEAD where final mode starts; otherwise not run: record `auto-decided (Full Auto)` and report "full regression not run (Full Auto auto-decision)" |
 | Direct-path F1–F8 scope approval | auto | All F1–F8 still proven; otherwise user |
 | Small briefing scope approval | auto | All L3 Small conditions still proven; otherwise user |
-| `AskUserQuestion` | auto | Recommended option |
+| User-question tool | auto | Recommended option |
 | Visual companion offer | skipped | Not offered |
 | Visual interpretation approval ([verification](verification.md#visual-evidence-and-adjudication)) | user | Not an auto gate |
 | New product decision outside the original request | user | — |

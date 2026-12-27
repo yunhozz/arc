@@ -1,7 +1,7 @@
 <a id="handoff-preparation-contract"></a>
 # Handoff preparation contract
 
-Read before choice requests and preparation Git mutations. Full gates/evidence/lifetime follow [handoff](handoff.md#implementer-handoff-gate).
+Offer three options: current checkout, new task branch in that checkout, or new managed worktree and task branch. NEVER create/attach worktrees as fallback; explicit selection and verified preparation are required before dependent work.
 
 <a id="workspace-handoff"></a>
 ## Workspace handoff

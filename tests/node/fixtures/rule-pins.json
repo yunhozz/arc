@@ -1868,7 +1868,7 @@
         "codex",
         "claude"
       ],
-      "text": "Plans review once at final relevant state after task acceptances/checks and concluded final-mode Tester work; no-plan Reviewer follows Tester before acceptance.",
+      "text": "Plans that require a Reviewer get one review at final relevant state after task acceptances/checks and concluded final-mode Tester work; no-plan Reviewer follows Tester before acceptance.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:54",
         "tests/node/fixtures/instruction-contracts.json:166"
@@ -3351,7 +3351,7 @@
         "codex",
         "claude"
       ],
-      "text": "Before the first Architectural spec save or any plan save, read this and record accessible brief/canonical evidence.",
+      "text": "Before the first Architectural spec save, any Planned design save or any plan save, read this and record accessible brief/canonical evidence.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:96",
         "tests/node/fixtures/instruction-contracts.json:215",
@@ -3395,7 +3395,7 @@
         "codex",
         "claude"
       ],
-      "text": "Saving for review requires no prior document approval, but does require valid target choice/actual preparation.",
+      "text": "Saving a spec or plan for review requires no prior document approval, but does require valid target choice/actual preparation.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:96",
         "tests/node/fixtures/instruction-contracts.json:215",
@@ -4387,7 +4387,7 @@
       "platforms": [
         "claude"
       ],
-      "text": "Write final base..",
+      "text": "- Reviewer artifact: [verification](verification.md#task-acceptance-and-final-plan-acceptance).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:180"
       ]
@@ -4395,11 +4395,11 @@
     {
       "id": "RP-314",
       "category": "approval",
-      "doc": "coordination",
+      "doc": "verification",
       "platforms": [
         "claude"
       ],
-      "text": "HEAD diff/changed-file list to `<git-common-dir>/arc/review/<slug>.diff`, using handoff slug/approved base HEAD.",
+      "text": "Orchestrator writes approved-base final base..HEAD diff/changed-file list to `<git-common-dir>/arc/review/<slug>.diff`, using handoff slug and absolute brief citation; inline if small/write denied.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:180"
       ]
@@ -4546,7 +4546,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
+      "text": "Call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
       ]
@@ -4908,7 +4908,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Architect options and questions`, `AskUserQuestion`) answers only questions that none of them covers; otherwise ask the user.",
+      "text": "`user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Architect options and questions`, User-question tool) answers only questions that none of them covers; otherwise ask the user.",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -4923,7 +4923,7 @@
         "gemini",
         "grok"
       ],
-      "text": "| Execution-target choice | auto | Clean work tree → new task branch in the current checkout; unrelated changes present → managed worktree; detached HEAD, unknown state or unclear ownership → user |",
+      "text": "| Execution-target choice | auto | Clean work tree → new task branch in the current checkout; unrelated changes present → managed worktree on Claude and Codex, user on Gemini and Grok, whose attachment method is not verified; detached HEAD, unknown state or unclear ownership → user |",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -5063,7 +5063,7 @@
         "gemini",
         "grok"
       ],
-      "text": "| `AskUserQuestion` | auto | Recommended option |",
+      "text": "| User-question tool | auto | Recommended option |",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -5213,7 +5213,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- Completion report: list every auto decision.",
+      "text": "- Completion report: list every auto decision under [Completion continuity](verification.md#completion-continuity).",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -8688,7 +8688,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Orchestrator saves and reviews it against the fixed checklist: scope/evidence; targets/ownership/paths; policy/conflicts; task boundaries/dependencies/criteria; checks/evidence/holds; roles/approval/commit boundaries; completeness; builder check (Architectural spec: performed when needed under [builder check](planning.md#builder-check), or its skip reason recorded); inventory/scope notation (final design, Architectural start summary and Architectural spec: complete [decision inventory](planning.md#decision-inventory); every document: every file or contract marked change or no change (reason), no ambiguous scope wording).",
+      "text": "Orchestrator reviews it, a spec or plan after saving it and a design before any save, against the fixed checklist: scope/evidence; targets/ownership/paths; policy/conflicts; task boundaries/dependencies/criteria; checks/evidence/holds; roles/approval/commit boundaries; completeness; builder check (Architectural spec: performed when needed under [builder check](planning.md#builder-check), or its skip reason recorded); inventory/scope notation (final design, Architectural start summary and Architectural spec: complete [decision inventory](planning.md#decision-inventory); every document: every file or contract marked change or no change (reason), no ambiguous scope wording).",
       "origin": [
         "tests/test_arc_policy.py:464"
       ]
@@ -15783,7 +15783,7 @@
         "gemini",
         "grok"
       ],
-      "text": "The role that found a finding rechecks its fix: the task Tester for task findings, a fresh final-mode Tester for final-mode findings and the final Reviewer for final Reviewer findings.",
+      "text": "The role that found a finding rechecks its fix: the task Tester for task findings, a fresh final-mode Tester for final-mode findings and the final Reviewer for final Reviewer findings, on work with or without a plan.",
       "origin": [
         "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.1, I4)"
       ]
@@ -16406,6 +16406,81 @@
         "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
       ],
       "category": "role-boundary"
+    },
+    {
+      "id": "RP-1127",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For work without a plan, write the working-tree diff against the recorded start HEAD instead and append the full content of that work's new untracked files; list unrelated changes by path only.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.4"
+      ]
+    },
+    {
+      "id": "RP-1128",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On work without a plan, a behavior-changing fix goes Implementer → Tester → Reviewer and any other fix goes Implementer → Reviewer; the review ends when Reviewer confirms that every finding is resolved or dispositioned.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.4"
+      ]
+    },
+    {
+      "id": "RP-1129",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On work without a plan, Orchestrator routes a behavior-changing correction through Implementer and Tester and any other correction through Implementer, and you confirm each resolution.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.4"
+      ]
+    },
+    {
+      "id": "RP-1130",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "**Blocking findings:** A Reviewer finding tagged `critical` or `high`, or one that leaves an approved criterion unmet, blocks completion until a rechecked fix or an approved criterion or scope change clears it; a no-fix disposition, including one in Full Auto, never does. The user decides `medium` and `low` findings; Full Auto follows [its disposition row](planning.md#full-auto-run-mode). Only Reviewer changes a severity.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.5"
+      ]
+    },
+    {
+      "id": "RP-1131",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| Design | Design approval and its reference, complete Architect draft/self-review, Orchestrator review, ownership and absolute path. Planned only |",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.6"
+      ]
     }
   ]
 }

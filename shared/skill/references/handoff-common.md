@@ -61,7 +61,7 @@ Changed scope/workspace/repository/target/candidate needs fresh choice before de
 
 Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
 
-In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it. This user-approved ARC runtime command respects `scope.non-escalation` by writing only to `<git-common-dir>/arc/handoff/<slug>.md` and leaving permissions and sandbox settings unchanged.
+Call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it. This user-approved ARC runtime command respects `scope.non-escalation` by writing only to `<git-common-dir>/arc/handoff/<slug>.md` and leaving permissions and sandbox settings unchanged.
 
 Unavailable/denied record writes require reason/full inline record in every Implementer brief, without deltas or record-file `unchanged`; inline satisfies accessibility.
 
@@ -157,7 +157,7 @@ Entry installation/update migrates no common-directory state or approvals. Prese
 
 Use one workflow per plan. Run `init` once at the planning commit HEAD and register all tasks in dependency order in that workflow. Include only one workflow’s approved document pair (spec and plan, or design and plan) in the docs-only planning commit. An approval after `init` holds if that commit contains documents for several plans.
 
-For every task commit, use the same workflow and run Tester check `prepare` and `result`, then `prepare accept`, `prepare commit`, `git commit`, and `reconcile` in that order. NEVER commit a task directly outside that sequence, run `init` again when HEAD changes, or revert approved documents or create a separate docs commit to avoid a document hold.
+Once `init` has run, for every task commit use the same workflow and run Tester check `prepare` and `result`, then `prepare accept`, `prepare commit`, `git commit`, and `reconcile` in that order. NEVER commit a task directly outside that sequence, run `init` again when HEAD changes, or revert approved documents or create a separate docs commit to avoid a document hold.
 
 1. Verify the approved planning-document docs-only commit (Architectural spec/plan; Planned design/plan), exact set/Git objects/current bytes. Only then run `init`, approval `record`, `prepare`, even if approval preceded commit. Before the first Implementer assignment, apply the [canonical handoff record check](coordination-common.md#coordination-context-discipline-and-handoffs).
 2. At final HEAD `init` with `mode: "plan"`, `actor: {id: "operator"}`, `selection: {messageRef, contentHash}`.

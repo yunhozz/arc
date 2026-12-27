@@ -344,38 +344,41 @@ Expected: 현재 동작을 확인하는 테스트이므로 첫 실행에서 통�
 **Goal:** spec 5.4, 5.5, 5.6, 5.7절을 반영한다. (항목 5, 6, 8, 9, 10, 11, 12, 13, 14, 21, 25, 26, 29, 30, 31, 33. AC-6, AC-7)
 
 **Files:**
-- Modify: `R/verification-common.md`(77, 80, 83, 109, 127, 134), `R/planning-common.md`(100, 118, 257, 261, 330, 346), `R/coordination-common.md:246`, `R/handoff-common.md`(64, 160), `R/handoff-prep-common.md:40`
+- Modify: `R/verification-common.md`(77, 80, 83, 109, 127, 134), `R/planning-common.md`(53, 100, 118, 257, 261, 264, 330, 346), `R/coordination-common.md:246`, `R/handoff-common.md`(64, 160), `R/handoff-prep-common.md:40`
 - Modify: `P/coordination.md`("Write final base..HEAD diff …" 항목) 4개, `P/planning.md`(Full Auto 도입문과 표) 4개, `codex/skill/references/handoff-prep.md:4`
 - Modify: `lib/prompts/agent-fragments.json:46,74,102`, `tests/node/fixtures/rule-pins.json`
+- Test: `tests/test_claude_payload.py:458,538`
 - 변경 없음: 관련 생성물 세 개 — HF-08에서 만든다
 
 **Parallel:**
 - Batch: B2
 - After: HF-01
-- Paths: 위 Modify의 16개 파일
+- Paths: 위 Modify와 Test의 17개 파일
 - Shared: `tests/node/fixtures/rule-pins.json` (in-task), `tests/node/fixtures/rendering-baseline.json` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: 확인 단계의 `instruction-layout.test.mjs`가 HF-01이 바꾸는 빌드 결과와 `instruction-contracts.json`의 해시를 비교한다
 
-**고정하는 곳:** RP-134(항목 31), RP-1085(5.4), RP-239(항목 9), RP-326(항목 21), RP-370(항목 33), RP-350과 RP-360(항목 25), RP-351(항목 8). 조각 문장 46, 74, 102행을 직접 고정한 테스트는 찾지 못했다. 렌더 결과는 `rendering-baseline.json`이 고정한다.
+**고정하는 곳:** RP-134(항목 31), RP-1085(5.4), RP-239와 RP-598(항목 9), RP-313과 RP-314(항목 5, RP-314는 `doc`을 `verification`으로), RP-326(항목 21), RP-370(항목 33), RP-350과 RP-360(항목 25), RP-351(항목 8). 조각 문장 46, 74, 102행을 직접 고정한 테스트는 찾지 못했다. 렌더 결과는 `rendering-baseline.json`이 고정한다.
 
-- [ ] **1. pin을 먼저 바꾼다** — 위 pin의 `text`를 spec 문안으로 바꾼다. RP-327과 RP-328은 해당 문장이 HF-06까지 남으므로 그대로 둔다. 새 pin을 `next-id`로 더한다: 5.4절의 새 문장 각각, 5.5절 문단, 5.6절 `Design` 행. `category`는 같은 절의 기존 pin을 따르고 `origin`은 `docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#<절>`이다.
+- [x] **1. pin을 먼저 바꾼다** — 위 pin의 `text`를 spec 문안으로 바꾼다. RP-327과 RP-328은 해당 문장이 HF-06까지 남으므로 그대로 둔다. 새 pin을 `next-id`로 더한다: 5.4절의 새 문장 각각, 5.5절 문단, 5.6절 `Design` 행. `category`는 같은 절의 기존 pin을 따르고 `origin`은 `docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#<절>`이다.
 
 Run: `node tests/node/fixtures/rule-pins.mjs check`. Expected: 바꾸거나 더한 pin이 본문에 없다고 실패한다.
 
-- [ ] **2. 5.4, 5.5절 문안을 넣는다.** `agent-fragments.json:102`에서 뒤의 "Continue reviewing …"은 그대로 둔다.
-- [ ] **3. 5.6절을 넣는다.** 항목 8의 행은 네 플랫폼 표에 모두 넣는다. 항목 30의 운영 문서 부분은 HF-04가 고친다.
-- [ ] **4. 5.7절을 넣는다.** 항목 7에 해당하는 링크는 HF-07에서 고친다. 항목 25의 대상은 Full Auto 도입문과 표뿐이다. `claude/skill/references/coordination.md`의 `AskUserQuestion` 형식 설명(RP-309)은 그대로 둔다. 항목 26의 `codex/skill/references/planning.md:4` 삭제도 여기서 한다.
-- [ ] **5. 확인**
+`tests/test_claude_payload.py`는 spec 8절의 두 줄만 바꾼다.
+
+- [x] **2. 5.4, 5.5절 문안을 넣는다.** `agent-fragments.json:102`에서 뒤의 "Continue reviewing …"은 그대로 둔다.
+- [x] **3. 5.6절을 넣는다.** 항목 8의 행은 네 플랫폼 표에 모두 넣는다. 항목 30의 운영 문서 부분은 HF-04가 고친다.
+- [x] **4. 5.7절을 넣는다.** 항목 7에 해당하는 링크는 HF-07에서 고친다. 항목 25의 대상은 Full Auto 도입문과 표뿐이다. `claude/skill/references/coordination.md`의 `AskUserQuestion` 형식 설명(RP-309)은 그대로 둔다. 항목 26의 `codex/skill/references/planning.md:4` 삭제도 여기서 한다.
+- [x] **5. 확인**
 
 ```bash
 node tests/node/fixtures/rule-pins.mjs check
 ARC_MCP_SYSTEM=off node --test tests/node/rule-pins.test.mjs tests/node/run-mode-contract.test.mjs tests/node/test-scope-contract.test.mjs tests/node/instruction-layout.test.mjs tests/node/instruction-language.test.mjs tests/node/composite-instructions.test.mjs tests/node/parallel-plan-contract.test.mjs tests/node/agent-fragments.test.mjs
-python3 -m unittest tests.test_arc_policy tests.test_harness_contract
+python3 -m unittest tests.test_arc_policy tests.test_harness_contract tests.test_claude_payload
 ```
 
 `related-tests.mjs`가 더 출력한 파일도 실행한다. Expected: `deferredChecks` 말고 실패 0.
 
-- [ ] **6. 문장 대조 명령과 분량 명령을 실행하고 대조표와 측정값을 돌려준다.** 이 시점에는 분량이 기준을 넘을 수 있다. AC-9는 HF-07에서 판정한다.
+- [x] **6. 문장 대조 명령과 분량 명령을 실행하고 대조표와 측정값을 돌려준다.** 이 시점에는 분량이 기준을 넘을 수 있다. AC-9는 HF-07에서 판정한다.
 
 **Criteria:** spec 5.4부터 5.7절의 모든 문안이 지정한 자리에 있다. 대조 명령의 출력이 모두 대조표에 있다. 5절에 없는 의미 변경이 없다.
 
@@ -487,12 +490,13 @@ shasum -a 256 shared/skill/runtime/role-policy.json lib/policy/role-policy.json
 - Modify: `R/{verification,commit,handoff,handoff-prep,git-recovery}-common.md` 5개
 - Modify: `P/{verification,handoff,handoff-prep,git-recovery,worktree-creation}.md` 20개
 - Test: `tests/node/test-scope-contract.test.mjs:440,571-574,601-606,608-612`, `tests/test_arc_policy.py:438`, `tests/node/fixtures/rule-pins.json`
+- 필요할 때 Modify: `tests/test_claude_payload.py`, `tests/test_harness_contract.py`, `tests/node/instruction-layout.test.mjs` — 문단이 옮겨져 실패한 검사의 문장 찾는 위치만 바꾼다. 확인하는 내용을 줄이거나 지워야 하면 멈추고 돌려준다
 - 변경 없음: `P/commit.md` — 커밋 메시지 문단은 C2에 따라 둔다
 
 **Parallel:**
 - Batch: B5
 - After: HF-04
-- Paths: 위 28개 파일
+- Paths: 위 31개 파일
 - Shared: `tests/node/fixtures/rule-pins.json` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: HF-04와 같은 지시 파일, `rule-pins.json`을 고친다
 
@@ -515,7 +519,7 @@ shasum -a 256 shared/skill/runtime/role-policy.json lib/policy/role-policy.json
 - [ ] **2. 6.2절 문단을 옮긴다** — 네 플랫폼에서 글자가 같은지 `cmp`로 확인한 문단만 옮긴다. 다르면 옮기지 말고 돌려준다. 새 공통 절의 제목과 단계는 플랫폼 제목과 같게 쓴다(`effectiveSection`이 같은 제목을 합친다). 새 절은 `### New task branch naming`, `### Verification brief inputs`다. C3, C4, C5를 따른다. `verification.md:6,8,13,15`는 그대로 둔다. `<a id="risk-scaled-execution"></a>` 바로 앞의 연결 문장도 그대로 둔다(`test-scope-contract.test.mjs:552-557`).
 - [ ] **3. 항목 15** — `verification.md:4`를 옮긴다. Codex에 새로 적용되는 문장은 이 문단뿐이다.
 - [ ] **4. 항목 19, 20, 27, D-1, D-2, D-3을 spec 6.3절 표대로 반영한다.** 남길 문장이 지울 문장과 역할, 플랫폼, 시점, 예외까지 같은지 먼저 확인하고 대조표에 적는다.
-- [ ] **5. 확인** — `rule-pins`, `test-scope-contract`, `instruction-layout`, `composite-instructions`, `cooperative-cli-examples`, `parallel-plan-contract` 테스트, 두 Python 모듈, `rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0. 깨진 링크와 anchor는 `tests/test_harness_contract.py:750-786`이 찾는다.
+- [ ] **5. 확인** — `rule-pins`, `test-scope-contract`, `instruction-layout`, `composite-instructions`, `cooperative-cli-examples`, `parallel-plan-contract` 테스트, 세 Python 모듈(`tests.test_claude_payload` 포함), `rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0. 깨진 링크와 anchor는 `tests/test_harness_contract.py:750-786`이 찾는다.
 - [ ] **6. 문장 대조와 분량 명령을 실행한다.** 출력된 줄은 이 task 또는 앞 task의 대조표에 있어야 한다.
 
 **Criteria:** 6.2절의 해당 행과 6.3절의 여섯 항목이 반영된다. 옮긴 문장은 공백을 빼고 같다. 새 의미 변경이 없다. UI 확인과 브라우저 도구 문장이 적용 본문에 그대로 있다(AC-10).
@@ -531,12 +535,13 @@ shasum -a 256 shared/skill/runtime/role-policy.json lib/policy/role-policy.json
 **Files:**
 - Modify: `R/{planning,coordination,handoff}-common.md` 3개
 - Modify: `P/{planning,coordination}.md` 8개
-- Test: `tests/test_arc_policy.py:1009-1020`, `tests/node/fixtures/rule-pins.json`
+- Test: `tests/test_arc_policy.py:1009-1020`, `tests/test_claude_payload.py`(HF-03이 넣은 "Codex" 예외 삭제), `tests/node/fixtures/rule-pins.json`
+- 필요할 때 Modify: `tests/test_claude_payload.py`, `tests/test_harness_contract.py`, `tests/node/composite-instructions.test.mjs` — 문단이 옮겨져 실패한 검사의 문장 찾는 위치만 바꾼다. 확인하는 내용을 줄이거나 지워야 하면 멈추고 돌려준다
 
 **Parallel:**
 - Batch: B6
 - After: HF-06
-- Paths: 위 13개 파일
+- Paths: 위 16개 파일
 - Shared: `tests/node/fixtures/rule-pins.json` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: HF-06과 `R/handoff-common.md`, `tests/test_arc_policy.py`, `rule-pins.json`을 함께 고치고 서로 링크한다
 
@@ -550,7 +555,7 @@ Run: `node tests/node/fixtures/rule-pins.mjs check`. Expected: `doc`을 바꾼 p
 - [ ] **3. coordination 문단을 옮긴다** — 6.2절의 세 행을 옮긴다. `### Shared dispatch rules`는 새 절이다. `:122`는 6.5절에 따라 옮기지 않는다.
 - [ ] **4. 항목 16** — Codex에 ARC 한도(claude `coordination.md:21`에 해당하는 Gemini와 Grok의 문장)를 더한다. 역할별 반환(`:32`)은 세 플랫폼의 문장이 같으므로 `coordination-common.md#instruction-and-execution-adapter`로 옮겨 Codex에도 적용한다. 명령 실행 금지 문장은 Codex에 넣지 않고 세 플랫폼에 남긴다.
 - [ ] **5. 항목 7, 18, 28** — `coordination-common.md:50-53`의 규칙을 지우고 `planning.md#formal-drafting-boundary` 링크로 바꾼다. 플랫폼의 `token-discipline-and-handoffs` anchor는 `## Context discipline and handoffs` 바로 위에 둔다. `handoff-common.md:215`의 링크는 spec 6.3절의 값으로 바꾼다. 항목 28은 `coordination-common.md:116`을 문장마다 나눠 배정 규칙은 planning에, 조사 경계와 예산은 coordination에 둔다.
-- [ ] **6. 확인** — `rule-pins`, `run-mode-contract`, `test-scope-contract`, `instruction-layout`, `composite-instructions`, `parallel-plan-contract`, `instruction-language` 테스트, 두 Python 모듈, `rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0.
+- [ ] **6. 확인** — `rule-pins`, `run-mode-contract`, `test-scope-contract`, `instruction-layout`, `composite-instructions`, `parallel-plan-contract`, `instruction-language` 테스트, 세 Python 모듈(`tests.test_claude_payload` 포함), `rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0.
 - [ ] **7. 분량 판정**
 
 | 플랫폼 | 최대 바이트 |
@@ -668,7 +673,7 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 
 **검사 스크립트:** `npm run check:role-policy`, `npm run check:baselines`, `npm run check:manifest`.
 
-**여러 task가 고치는 파일:** `rule-pins.json`(HF-03, 04, 06, 07), `instruction-contracts.json`(HF-01, 04), `runtime-workflow.integration.test.mjs`(HF-01, 02), `agent-fragments.json`(HF-03, 05), `tests/test_arc_policy.py`(HF-06, 07), `R/{verification,planning,coordination,handoff,handoff-prep,commit}-common.md`와 `P/{planning,coordination,handoff-prep,verification}.md`(HF-03부터 07 중 둘 이상). 뒤 task의 변경으로 앞 task의 검사가 달라질 수 있으므로 최종 Tester가 다시 실행한다.
+**여러 task가 고치는 파일:** `rule-pins.json`(HF-03, 04, 06, 07), `instruction-contracts.json`(HF-01, 04), `runtime-workflow.integration.test.mjs`(HF-01, 02), `agent-fragments.json`(HF-03, 05), `tests/test_arc_policy.py`(HF-06, 07), `tests/test_claude_payload.py`(HF-03, 06, 07), `tests/test_harness_contract.py`(HF-04, 06, 07), `R/{verification,planning,coordination,handoff,handoff-prep,commit}-common.md`와 `P/{planning,coordination,handoff-prep,verification}.md`(HF-03부터 07 중 둘 이상). 뒤 task의 변경으로 앞 task의 검사가 달라질 수 있으므로 최종 Tester가 다시 실행한다.
 
 **잠정 trigger 판단:** 해당한다. 공유 상태 규칙(`src/runtime/`), 역할 계약, 생성물이 함께 바뀐다. 전체 회귀를 하지 않을 때의 대체 검사는 위 관련 테스트, 계약 테스트, 검사 스크립트와 `related-tests.mjs`에 BASE부터 바뀐 전체 경로를 넣은 결과다. runtime은 파일별 관련 테스트로, 문장은 적용 본문 검사와 대조표로 확인할 수 있기 때문이다.
 
@@ -709,3 +714,4 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 |---|---|---|---|---|
 | 1 | 2026-12-27 18:23 +0900 | initial | HF-01–HF-08 | 첫 승인 |
 | 2 | 2026-12-27 18:31 +0900 | contract | HF-01 | `src/runtime/git-evidence.mts:62`가 두 번째 plan을 거부해 HF-01의 수정 파일에 추가 |
+| 3 | 2026-12-27 19:05 +0900 | contract | HF-03, HF-06, HF-07 | 설계 저장 시점이 어긋난 두 문장을 고치고, 문장 위치를 확인하는 테스트 파일을 수정 범위에 추가 |
