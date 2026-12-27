@@ -53,7 +53,7 @@ Architect/Planner/Reviewer/Scouter return findings/questions/actions/path issues
 <a id="local-superpowers-references"></a>
 ### Local Superpowers references
 
-Supply absolute paths under the selected installed ARC directory. Architect reads `references/brainstorming.md` and Planner reads `references/writing-plans.md`; Implementer reads `references/test-driven-development.md` and required relative references. Resolve relatives within skill directories. Runtime needs no global discovery/external Skill call/automatic download. Missing/damaged files stop dependent work; report paths without global fallback. Preserve ARC approvals, ownership, TDD exceptions and executor adapters.
+Supply absolute paths under the selected installed ARC directory. Architect reads `references/superpowers/brainstorming.md` and Planner reads `references/superpowers/writing-plans.md`; Implementer reads `references/superpowers/test-driven-development.md` and required relative references. Resolve relatives within skill directories. Runtime needs no global discovery/external Skill call/automatic download. Missing/damaged files stop dependent work; report paths without global fallback. Preserve ARC approvals, ownership, TDD exceptions and executor adapters.
 
 First required drafts follow [formal drafting boundary](planning.md#formal-drafting-boundary).
 

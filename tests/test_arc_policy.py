@@ -792,27 +792,35 @@ class InternalSuperpowersContractTests(unittest.TestCase):
         for platform in ("codex", "claude"):
             core = _effective(platform, "coordination")
             for name in ('brainstorming', 'writing-plans', 'test-driven-development'):
-                self.assertIn(f'references/{name}.md', core)
+                self.assertIn(f'references/superpowers/{name}.md', core)
             self.assertIn('references/arc-visual-companion.md', (REPO / f'{platform}/skill/SKILL.md').read_text())
             self.assertFalse((REPO / f'{platform}/skill/references/superpowers').exists())
-        self.assertFalse((REPO / 'shared/skill/references/superpowers').exists())
+        imported = REPO / 'shared/skill/references/superpowers'
+        self.assertEqual({path.relative_to(imported).as_posix() for path in imported.rglob('*') if not path.is_dir()},
+                         {'brainstorming.md', 'writing-plans.md', 'test-driven-development.md', 'writing-good-tests.md',
+                          'visual-companion.md', 'builder-check-prompt.md', 'scripts/start-server.sh',
+                          'scripts/stop-server.sh', 'scripts/server.cjs', 'scripts/helper.js',
+                          'scripts/frame-template.html', 'LICENSE', 'provenance.json'})
 
     def test_flat_imported_assets_match_original_provenance_and_both_platforms(self):
         mapping = {'brainstorming/SKILL.md': 'brainstorming.md', 'writing-plans/SKILL.md': 'writing-plans.md',
                    'test-driven-development/SKILL.md': 'test-driven-development.md',
                    'brainstorming/visual-companion.md': 'visual-companion.md',
                    'brainstorming/builder-check-prompt.md': 'builder-check-prompt.md',
-                   'test-driven-development/writing-good-tests.md': 'writing-good-tests.md', 'LICENSE': 'superpowers-LICENSE'}
+                   'test-driven-development/writing-good-tests.md': 'writing-good-tests.md', 'LICENSE': 'LICENSE'}
         mapping.update({f'brainstorming/scripts/{name}': f'scripts/{name}' for name in
                         ('start-server.sh', 'stop-server.sh', 'server.cjs', 'helper.js', 'frame-template.html')})
-        base = REPO / 'shared/skill/references'
-        provenance = json.loads((base / 'superpowers-provenance.json').read_bytes())
+        base = REPO / 'shared/skill/references/superpowers'
+        provenance = json.loads((base / 'provenance.json').read_bytes())
         self.assertEqual(set(provenance['files']), set(mapping))
         for source, destination in mapping.items():
             actual = (base / destination).read_bytes()
             self.assertEqual(hashlib.sha256(actual).hexdigest(), provenance['files'][source])
+            legacy = {'LICENSE': 'superpowers-LICENSE'}.get(destination, destination)
+            for owner in ('codex', 'claude', 'shared'):
+                self.assertFalse((REPO / f'{owner}/skill/references/{legacy}').exists())
             for platform in ('codex', 'claude'):
-                self.assertFalse((REPO / f'{platform}/skill/references/{destination}').exists())
+                self.assertFalse((REPO / f'{platform}/skill/references/superpowers/{destination}').exists())
         for platform in ('codex', 'claude'):
             self.assertNotEqual((REPO / f'{platform}/skill/references/arc-visual-companion.md').read_bytes(), (base / 'visual-companion.md').read_bytes())
 

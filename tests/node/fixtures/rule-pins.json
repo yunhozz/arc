@@ -518,7 +518,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In the Architectural plan stage, whose brief cites the reviewed spec's path, version and SHA-256, always read brief-cited `references/writing-plans.md`, regardless of size, locality or risk. NEVER edit the spec; return needed spec changes under the question classification above.",
+      "text": "In the Architectural plan stage, whose brief cites the reviewed spec's path, version and SHA-256, always read brief-cited `references/superpowers/writing-plans.md`, regardless of size, locality or risk. NEVER edit the spec; return needed spec changes under the question classification above.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:100"
       ]
@@ -2080,7 +2080,7 @@
         "codex",
         "claude"
       ],
-      "text": "Read cited `references/test-driven-development.md`, preserving exceptions.",
+      "text": "Read cited `references/superpowers/test-driven-development.md`, preserving exceptions.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:54",
         "tests/node/fixtures/instruction-contracts.json:166"

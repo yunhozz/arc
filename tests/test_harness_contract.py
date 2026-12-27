@@ -754,6 +754,7 @@ class DocumentationContractTests(unittest.TestCase):
     def test_maintained_local_links_resolve(self) -> None:
         paths = []
         paths.extend((REPO / "shared/skill/references").glob("*.md"))
+        paths.extend((REPO / "shared/skill/references/superpowers").glob("*.md"))
         for platform in PLATFORMS:
             paths.append(REPO / platform / "skill/SKILL.md")
             paths.extend((REPO / platform / "skill/references").glob("*.md"))
@@ -792,6 +793,7 @@ class DocumentationContractTests(unittest.TestCase):
     def test_stale_png_is_unreferenced(self) -> None:
         paths = []
         paths.extend((REPO / "shared/skill/references").glob("*.md"))
+        paths.extend((REPO / "shared/skill/references/superpowers").glob("*.md"))
         for platform in PLATFORMS:
             paths.extend((REPO / platform / "skill").rglob("*.md"))
             paths.extend((REPO / platform / "agents").iterdir())

@@ -632,11 +632,11 @@ class InternalSuperpowersContractTests(unittest.TestCase):
     def test_local_superpowers_contract(self):
         core = ' '.join(_effective('claude', 'coordination').split())  # "Local superpowers references"
         for name in ('brainstorming', 'writing-plans', 'test-driven-development'):
-            self.assertIn(f'references/{name}.md', core)
+            self.assertIn(f'references/superpowers/{name}.md', core)
         for role, name in [('architect', 'brainstorming'), ('planner', 'writing-plans'),
                            ('implementer', 'test-driven-development')]:
             text = read_payload_text(PAYLOAD / f'agents/arc-{role}.md')
-            self.assertIn(f'references/{name}.md', text)
+            self.assertIn(f'references/superpowers/{name}.md', text)
 
 if __name__ == '__main__':
     unittest.main()

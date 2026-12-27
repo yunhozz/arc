@@ -399,7 +399,7 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 
 - 모든 파일의 바이트를 유지한다. 출처 기록의 원본 경로와 해시도 그대로다. 원문의 상대 링크와 스크립트는 함께 옮기므로 그대로 이어진다.
 - 위치는 `lib/installer/superpowers.mjs`의 `REFERENCE_PATH_MAP`이 정한다. 하위 폴더를 막던 두 검사(`validateFlatReferenceFiles`, `composeStaticArcSkillTree`)는 `shared`의 정해진 13개 파일만 허용한다. 그 밖의 파일과 플랫폼 폴더의 `superpowers/`는 계속 거부한다.
-- 원문을 가리키는 ARC 경로는 `references/superpowers/<이름>.md`로 바꾼다. ARC 자체 파일인 `arc-visual-companion.md`는 옮기지 않는다.
+- 원문을 가리키는 ARC 경로는 `references/superpowers/<이름>.md`로 바꾼다. ARC 자체 파일인 `arc-visual-companion.md`는 옮기지 않는다. 원문의 상대 경로를 푸는 기준 폴더를 적은 두 문장(`planning-common.md`의 "resolving relatives from installed", `arc-visual-companion-common.md`의 "Run upstream relative commands from")도 `references/superpowers/`로 바꾼다.
 - 설치와 업그레이드는 ARC 폴더를 통째로 바꾸므로 옛 위치의 파일이 남지 않아야 한다. 테스트로 확인한다.
 
 ## 7. 34개 항목의 결론
@@ -497,6 +497,8 @@ rule pin 규칙:
 |---|---|
 | `tests/node/fixtures/static-references.mjs`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion,all-targets,install}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py` | 옛 경로를 새 경로로 바꿈. 하위 폴더가 없다고 확인하던 곳은 정해진 13개 파일만 있다고 확인하도록 바꿈 |
 | `tests/node/fixtures/rule-pins.json` | 원문 경로를 담은 pin의 경로만 바꿈 |
+| `tests/test_harness_contract.py` | 링크 검사와 `role-flow.png` 검사가 `shared/skill/references/superpowers/*.md`도 읽게 함(이동 전과 같은 원문 6개를 계속 확인) |
+| `tests/node/grok-install.test.mjs` | "run Configure again" 문장이 HF-07에서 공통 파일로 옮겨졌으므로 설치된 `coordination.md`와 `coordination-common.md`를 합친 본문에서 찾음 |
 | `superpowers.test.mjs` | 추가: 정해지지 않은 파일과 플랫폼 폴더의 `superpowers/`를 거부 |
 | `upgrade-harness.test.mjs` | 추가: 옛 위치의 13개 파일이 있는 설치본을 업그레이드하면 옛 파일이 사라지고 새 파일이 생김 |
 
@@ -633,3 +635,4 @@ rule pin 규칙:
 | 6 | 2026-12-27 20:52 +0900 | contract | HF-06 | 항목 20에서 `git-recovery-common.md`에 넣을 링크 문장을 정하고, 빠진 링크를 새 Implementer가 고치도록 함 |
 | 7 | 2026-12-27 21:10 +0900 | contract | HF-07 | 공통 파일로 옮긴 문단을 읽는 `test-scope-contract.test.mjs`를 수정 파일에 더하고, `test_claude_payload.py`의 문구 예외를 지우지 않고 공통 파일로 옮김. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
 | 8 | 2026-12-27 21:22 +0900 | contract | HF-07, HF-09 | `composite-instructions.test.mjs`가 이름 매핑을 `### Execution mode` 절 안에서 확인하도록 정하고, 옛 경로를 쓰는 `all-targets`, `install` 테스트를 HF-09 수정 파일에 추가. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
+| 9 | 2026-12-27 22:06 +0900 | contract | HF-09 | 상대 경로의 기준 폴더를 적은 두 문장을 새 폴더로 바꾸고, `test_harness_contract.py`가 옮긴 원문을 계속 확인하게 하며, HF-07이 옮긴 문장을 찾는 `grok-install` 테스트의 위치를 맞춤. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |

@@ -587,22 +587,22 @@ Run: `node tests/node/fixtures/rule-pins.mjs check`. Expected: `doc`을 바꾼 p
 **Files:**
 - Move: `R/{brainstorming,writing-plans,test-driven-development,writing-good-tests,visual-companion,builder-check-prompt}.md`, `R/scripts/{start-server.sh,stop-server.sh,server.cjs,helper.js,frame-template.html}` → `R/superpowers/` 아래 같은 이름. `R/superpowers-LICENSE` → `R/superpowers/LICENSE`, `R/superpowers-provenance.json` → `R/superpowers/provenance.json`
 - Modify: `lib/installer/superpowers.mjs`, `lib/prompts/agent-fragments.json`, `R/{planning,coordination,verification,arc-visual-companion}-common.md`
-- Test: `tests/node/fixtures/{static-references.mjs,rule-pins.json}`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion,all-targets,install}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py`
+- Test: `tests/node/fixtures/{static-references.mjs,rule-pins.json}`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion,all-targets,install,grok-install}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py`, `tests/test_harness_contract.py`
 
 **Parallel:**
 - Batch: B7
 - After: HF-07
-- Paths: 이동 전후 26개 경로와 위 19개 파일
+- Paths: 이동 전후 26개 경로와 위 21개 파일
 - Shared: `tests/node/fixtures/rule-pins.json` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: HF-06, HF-07과 `R/{planning,coordination,verification}-common.md`, `rule-pins.json`을 함께 고친다
 
 **고정하는 곳:** `referencePaths`(`static-references.mjs`), `REFERENCE_PATH_MAP`, 경로를 담은 pin(`RP-039`, `RP-149`), `test_arc_policy.py`와 `test_claude_payload.py`의 `InternalSuperpowersContractTests`.
 
-- [ ] **1. 테스트를 먼저 바꾼다** — fixture의 목적지, 경로를 직접 적은 테스트와 pin을 새 경로로 바꾼다. 하위 폴더가 없다고 확인하던 곳은 `shared`에 정해진 13개 파일만 있고 플랫폼 폴더에는 없다고 확인하게 한다. spec 8절의 추가 테스트 두 가지를 넣는다. Expected: 새 경로를 찾지 못해 실패.
-- [ ] **2. 파일을 옮긴다** — `git mv`를 쓰지 않고 파일만 옮긴다(stage는 Orchestrator가 한다). 옮기기 전후의 SHA-256과 실행 권한이 같은지 확인한다. 빈 `R/scripts/`는 남기지 않는다.
-- [ ] **3. `lib/installer/superpowers.mjs`** — `REFERENCE_PATH_MAP`의 목적지를 `superpowers/` 아래로 바꾼다. `validateFlatReferenceFiles`와 `composeStaticArcSkillTree`는 정해진 13개 목적지만 허용하고 나머지는 계속 거부한다.
-- [ ] **4. 지침의 경로** — 역할 조각 세 곳과 공통 지침 네 파일의 `references/<원문>.md`를 `references/superpowers/<원문>.md`로 바꾼다. 경로 말고 다른 말은 바꾸지 않는다. `arc-visual-companion.md`와 `docs/superpowers/` 경로는 그대로 둔다.
-- [ ] **5. 확인**
+- [x] **1. 테스트를 먼저 바꾼다** — fixture의 목적지, 경로를 직접 적은 테스트와 pin을 새 경로로 바꾼다. 하위 폴더가 없다고 확인하던 곳은 `shared`에 정해진 13개 파일만 있고 플랫폼 폴더에는 없다고 확인하게 한다. spec 8절의 추가 테스트 두 가지를 넣는다. Expected: 새 경로를 찾지 못해 실패.
+- [x] **2. 파일을 옮긴다** — `git mv`를 쓰지 않고 파일만 옮긴다(stage는 Orchestrator가 한다). 옮기기 전후의 SHA-256과 실행 권한이 같은지 확인한다. 빈 `R/scripts/`는 남기지 않는다.
+- [x] **3. `lib/installer/superpowers.mjs`** — `REFERENCE_PATH_MAP`의 목적지를 `superpowers/` 아래로 바꾼다. `validateFlatReferenceFiles`와 `composeStaticArcSkillTree`는 정해진 13개 목적지만 허용하고 나머지는 계속 거부한다.
+- [x] **4. 지침의 경로** — 역할 조각 세 곳과 공통 지침 네 파일의 `references/<원문>.md`를 `references/superpowers/<원문>.md`로 바꾼다. 상대 경로의 기준 폴더를 적은 두 문장도 바꾼다(spec 6.7절). 경로 말고 다른 말은 바꾸지 않는다. `arc-visual-companion.md`와 `docs/superpowers/` 경로는 그대로 둔다.
+- [x] **5. 확인**
 
 ```bash
 git grep -nE "references/(brainstorming|writing-plans|test-driven-development|writing-good-tests|visual-companion|builder-check-prompt)\.md|references/scripts/|superpowers-(LICENSE|provenance)" -- lib scripts shared claude codex gemini grok tests ':!tests/node/fixtures/installed-layout-golden.json'
@@ -611,7 +611,7 @@ npm run check:role-policy
 for p in claude codex gemini grok; do printf '%s ' "$p"; cat $p/skill/references/*.md shared/skill/references/*.md shared/skill/references/superpowers/*.md | wc -c; done
 ```
 
-위 테스트 파일과 `package`, `install`, `uninstall`, `all-targets`, `skills-updater`, `release-artifact`, `superpowers-lifecycle`, `runtime-core`, `rule-pins`, `agent-fragments`, `instruction-layout`, `instruction-language` 테스트, 세 Python 모듈, `related-tests.mjs`가 출력한 파일을 실행한다. Expected: 첫 명령은 옛 설치본을 만드는 업그레이드 테스트 말고 출력이 없다. `deferredChecks` 말고 실패 0. 분량은 HF-07 7번 표 이하다.
+위 테스트 파일과 `package`, `install`, `uninstall`, `all-targets`, `skills-updater`, `release-artifact`, `superpowers-lifecycle`, `runtime-core`, `rule-pins`, `agent-fragments`, `instruction-layout`, `instruction-language` 테스트, 세 Python 모듈, `related-tests.mjs`가 출력한 파일을 실행한다. Expected: 첫 명령은 옛 설치본을 만드는 업그레이드 테스트와 옛 파일이 없는지 확인하는 `tests/test_arc_policy.py` 말고 출력이 없다. `deferredChecks` 말고 실패 0. 분량은 HF-07 7번 표 이하다.
 
 **Criteria:** 13개 파일의 바이트가 같고 옛 위치에 없다. 정해지지 않은 파일은 거부된다. 지침의 모든 원문 경로가 있는 파일을 가리킨다. 업그레이드 뒤 옛 위치의 파일이 없다. 분량이 기준 이하다.
 
@@ -768,3 +768,4 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 | 6 | 2026-12-27 20:52 +0900 | contract | HF-06 | 항목 20에서 `git-recovery-common.md`에 넣을 링크 문장을 정하고, 빠진 링크를 새 Implementer가 고치도록 함 |
 | 7 | 2026-12-27 21:10 +0900 | contract | HF-07 | 공통 파일로 옮긴 문단을 읽는 `test-scope-contract.test.mjs`를 수정 파일에 더하고, `test_claude_payload.py`의 문구 예외를 지우지 않고 공통 파일로 옮김. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
 | 8 | 2026-12-27 21:22 +0900 | contract | HF-07, HF-09 | `composite-instructions.test.mjs`가 이름 매핑을 `### Execution mode` 절 안에서 확인하도록 정하고, 옛 경로를 쓰는 `all-targets`, `install` 테스트를 HF-09 수정 파일에 추가. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
+| 9 | 2026-12-27 22:06 +0900 | contract | HF-09 | 상대 경로의 기준 폴더를 적은 두 문장을 새 폴더로 바꾸고, `test_harness_contract.py`가 옮긴 원문을 계속 확인하게 하며, HF-07이 옮긴 문장을 찾는 `grok-install` 테스트의 위치를 맞춤. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |

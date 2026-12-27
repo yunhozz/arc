@@ -90,7 +90,7 @@ Ordinary/significant tasks need fresh Tester before acceptance. Low risk require
 
 Record which risk/instruction/approved obligations each check satisfies. DO NOT automatically assign Tester/Reviewer for clear low-risk scope with sufficient evidence and no requirement. Metadata counts alone prove no significance; one permission/loss rule may. Vague file deletion is not low-risk evidence; reclassify installer/manifest impacts. Confirm cleanup targets unused, required materials intact, ignore patterns scoped and diff approved before focused-check-only acceptance. In a cooperative plan workflow every task except a final follow-up task needs a passed Tester check even at low risk; put small documentation edits in the task they belong to.
 
-Distinguish environment failures from code failures and report exact limits and gaps. Use Planner/Scouter only for unresolved planning/discovery. Reviewer covers substantial correctness/factual/security/data/interface risks. Orchestrator assigns support as needed. Claim only verified outputs. Read cited `references/test-driven-development.md`, preserving exceptions.
+Distinguish environment failures from code failures and report exact limits and gaps. Use Planner/Scouter only for unresolved planning/discovery. Reviewer covers substantial correctness/factual/security/data/interface risks. Orchestrator assigns support as needed. Claim only verified outputs. Read cited `references/superpowers/test-driven-development.md`, preserving exceptions.
 
 <a id="final-plan-reviewer-correction-loop"></a>
 ### Final plan Reviewer correction loop
