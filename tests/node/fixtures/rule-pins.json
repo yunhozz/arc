@@ -3791,7 +3791,7 @@
         "codex",
         "claude"
       ],
-      "text": "After acceptance, Orchestrator records that task's progress (checkboxes, notes, results, evidence and status) and includes it with that task's implementation work in the same commit.",
+      "text": "After the task's required checks pass and before acceptance, Orchestrator records that task's progress (checkboxes, notes, results, evidence and status) and stages it with that task's implementation work for the same commit.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229",
@@ -3820,7 +3820,7 @@
         "codex",
         "claude"
       ],
-      "text": "After acceptance, check Git state/scope, stage and commit.",
+      "text": "After acceptance, check Git state/scope and commit exactly that staged content.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
@@ -8533,7 +8533,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Whole-plan Reviewer is part of final verification;",
+      "text": "When the plan requires a Reviewer, the whole-plan Reviewer is part of final verification;",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:557"
       ]
@@ -9704,7 +9704,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Verify the approved planning-document docs-only commit (Architectural spec/plan; Planned design/plan)",
+      "text": "Verify the approved planning-document docs-only commit (Architectural spec and every plan; Planned design and every plan)",
       "origin": [
         "tests/test_arc_policy.py:1733"
       ]
@@ -9719,7 +9719,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`documents` is exactly the prepared document set (spec/plan for Architectural, design/plan for Planned) with ",
+      "text": "`documents` is exactly the prepared document set (spec and every plan for Architectural, design and every plan for Planned) with ",
       "origin": [
         "tests/test_arc_policy.py:1734"
       ]
@@ -11665,7 +11665,7 @@
       "platforms": [
         "codex"
       ],
-      "text": "Whole-plan Reviewer is part of final verification; task commits prove no unperformed final checks.",
+      "text": "When the plan requires a Reviewer, the whole-plan Reviewer is part of final verification; task commits prove no unperformed final checks.",
       "origin": [
         "tests/test_arc_policy.py:98"
       ]
@@ -13081,11 +13081,14 @@
         "gemini",
         "grok"
       ],
-      "text": "The user decides each known failure, individually or in bulk, as fix now, follow-up task or accepted known failure; until all are decided final acceptance is held, but the final Reviewer and independent work are not, and Full Auto never auto-decides them.",
+      "text": "The user decides each known failure, individually or in bulk, as fix now, separate later task or accepted known failure, and Full Auto never auto-decides them. On plan work Orchestrator asks once the final-mode Tester report is delivered and its failures are classified; the final Reviewer and final acceptance are held until every known failure has a recorded decision and every fix now is committed, while independent work continues. For each failure the question names the files that a fix is expected to change and, when they exceed the approved plan scope, the exact lines to add to the plan; a fix now answer then also approves exactly that change, and any other change needs its own approval. Fix now on plan work follows the final follow-up task order under [Verification lifecycle](verification.md#verification-lifecycle-in-the-cooperative-cli). On work without a plan, final acceptance is held until all are decided, but the final Reviewer and independent work are not; fix now becomes a task with its Tester, and a change made after the final Reviewer started also gets a Reviewer recheck. A separate later task or an accepted known failure opens no finding; record it in the canonical handoff record. A decision covers the same test name and normalized failure reason for the rest of the workflow.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
       ],
-      "category": "approval"
+      "category": "approval",
+      "mergedFrom": [
+        "RP-1132"
+      ]
     },
     {
       "id": "RP-903",
@@ -13187,7 +13190,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Fix now becomes a task with its Tester, under plan revision for plan work, and a change made after the final Reviewer started also gets a Reviewer recheck; a follow-up task is recorded in the canonical handoff record.",
+      "text": "fix now becomes a task with its Tester, and a change made after the final Reviewer started also gets a Reviewer recheck",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
       ],
@@ -13428,7 +13431,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`Planned` for Planned (design and plan) work",
+      "text": "`Planned` for Planned (design and one or more plans) work",
       "origin": [
         "shared/skill/references/planning-common.md:280"
       ]
@@ -16481,6 +16484,69 @@
       "origin": [
         "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.6"
       ]
+    },
+    {
+      "id": "RP-1132",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The user decides each known failure, individually or in bulk, as fix now, separate later task or accepted known failure, and Full Auto never auto-decides them. On plan work Orchestrator asks once the final-mode Tester report is delivered and its failures are classified; the final Reviewer and final acceptance are held until every known failure has a recorded decision and every fix now is committed, while independent work continues. For each failure the question names the files that a fix is expected to change and, when they exceed the approved plan scope, the exact lines to add to the plan; a fix now answer then also approves exactly that change, and any other change needs its own approval. Fix now on plan work follows the final follow-up task order under [Verification lifecycle](verification.md#verification-lifecycle-in-the-cooperative-cli). On work without a plan, final acceptance is held until all are decided, but the final Reviewer and independent work are not; fix now becomes a task with its Tester, and a change made after the final Reviewer started also gets a Reviewer recheck. A separate later task or an accepted known failure opens no finding; record it in the canonical handoff record. A decision covers the same test name and normalized failure reason for the rest of the workflow.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md:178"
+      ],
+      "category": "approval",
+      "mergedFrom": [
+        "RP-902"
+      ]
+    },
+    {
+      "id": "RP-1133",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On plan work the final Reviewer also waits for the known-failure decisions under **Result comparison** below.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md:180"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-1134",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a fix now decision on a known failure, open its finding from the latest non-stale final-mode check, even when that check passed, before recording an approved plan change, because that record makes final checks stale; when a recorded `scope` does not cover the files, record the extended `scope` before the approval; list only the new follow-up task's ID in the `affectedTaskIds` of both, then register one follow-up task that names every such finding and continue in the order above.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md:182"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-1135",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Use one workflow per approved document set: exactly one spec (Architectural) or one design (Planned) and one or more plans, at most 16 documents, each path once. Run `init` once at the planning commit HEAD and register the tasks of every plan in dependency order in that workflow. Start each task ID with its plan's name, express a dependency between plans as a task dependency, and run tasks that change the same file in sequence. Put exactly that set in one docs-only planning commit under one approval, and add no plan document after `init`. Before the final-mode Tester, compare the registered tasks with the task list of every plan; that Tester and the final Reviewer cover all plans once. When only one plan changes, list only its affected tasks in `affectedTaskIds`: tasks of the other plans keep their acceptances and commits, and only final checks become stale for them. DO NOT continue a workflow with several plans on an ARC version that supports only one.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md:189"
+      ],
+      "category": "prohibition"
     }
   ]
 }

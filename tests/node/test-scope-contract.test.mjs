@@ -581,6 +581,7 @@ for (const platform of platforms) {
     assert.ok(findParagraph(testScope(platform), '**Final mode**')
       .endsWith([
         pinText('RP-415'), finalReview[0], pinText('RP-1003'), pinText('RP-1016'), ...finalReview.slice(1),
+        pinText('RP-1133'),
       ].join(' ')));
   });
 

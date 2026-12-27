@@ -433,31 +433,34 @@ base="$(mktemp -d)"; git archive 250dc6eed9d4b5b129638b6b5076e6323d9f081e lib cl
 **Goal:** spec 5.1, 5.2, 5.3절과 운영 문서를 반영한다. (항목 1, 2, 3, 4. AC-6, AC-7, AC-11, AC-13)
 
 **Files:**
-- Modify: `R/commit-common.md:8,21`, `R/planning-common.md:293`, `R/verification-common.md:17,63,158`, `R/handoff-common.md:158,162,164`, `R/coordination-common.md:222`, `R/cooperative-cli.md`
+- Modify: `R/commit-common.md:8,21`, `R/planning-common.md:46,293,334`, `R/verification-common.md:17,63,158`, `R/handoff-common.md:158,162,164`, `R/coordination-common.md:222`, `R/cooperative-cli.md`
 - Modify: `lib/policy/role-policy.json:143`
+- Modify: `P/verification.md:54`(codex는 `:52`) — 자동 생성 구간 밖의 한 문장
 - Generate: `P/{planning,handoff-prep,verification,commit}.md`의 자동 생성 구간 16개 파일
 - Modify: `docs/harness-operation.md:381,393,397`, `docs/harness-operation-ko.md:381,393,397`
-- Test: `tests/test_harness_contract.py:17-21,198`, `tests/node/fixtures/instruction-contracts.json:190,195`, `tests/node/fixtures/rule-pins.json`
+- Test: `tests/test_harness_contract.py:17-21,198,499`, `tests/node/test-scope-contract.test.mjs:577-585`, `tests/node/fixtures/instruction-contracts.json:190,195`, `tests/node/fixtures/rule-pins.json`
 - 변경 없음: `{claude,codex,gemini,grok}/agents/*.md` — 바뀌는 policy 문장이 들어 있지 않다
 
 **Parallel:**
 - Batch: B4
 - After: HF-01, HF-02, HF-03, HF-05
-- Paths: 위 28개 파일
+- Paths: 위 29개 파일
 - Shared: 빌드 결과 `lib/`와 `shared/skill/runtime/` (in-task), `tests/node/fixtures/instruction-contracts.json` (in-task), `tests/node/fixtures/rule-pins.json` (in-task), `tests/node/fixtures/rendering-baseline.json` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: 5.2절은 HF-02의 통과가 필요하고 5.3절은 HF-01의 동작을 설명한다. HF-03과 같은 지시 파일과 `rule-pins.json`을 고친다. `update:role-policy`는 HF-05가 고치는 agent 파일을 읽는다
 
 **고정하는 곳:** RP-269와 RP-271(5.1), RP-902와 RP-909(5.2), `test_harness_contract.py:17-21,198`, `instruction-contracts.json:190,195`. RP-676은 "one focused implementation commit"이 남으므로 그대로다. `docs/harness-operation*.md`를 고정한 테스트는 확인하지 못했으므로 `related-tests.mjs`로 먼저 찾는다.
 
-- [ ] **1. 검사를 먼저 바꾼다**
+- [x] **1. 검사를 먼저 바꾼다**
   - `COMMIT_RULE_PATTERN`의 마지막 부분을 `before acceptance orchestrator stages that task's own progress records`로 바꾼다. `:198`은 5.1절 둘째 문장을 확인하게 한다.
   - RP-269, RP-271, RP-902를 새 문장으로 바꾼다. RP-909는 5.2절에 남는 `fix now becomes a task with its Tester, and a change made after the final Reviewer started also gets a Reviewer recheck`로 연결한다.
   - 5.2절의 세 문안과 5.3절 `handoff-common.md:158`, `cooperative-cli.md` 문안의 새 pin을 더한다. `cooperative-cli`는 pin의 `doc` 목록(`rule-pins.test.mjs:16-21`)에 없으므로 이 문안은 pin 없이 diff로 확인한다.
 
 Run: `node tests/node/fixtures/rule-pins.mjs check`와 `python3 -m unittest tests.test_harness_contract`. Expected: 새 문장이 없어 실패.
 
-- [ ] **2. 5.1, 5.2, 5.3절 문안을 넣는다.** `handoff-common.md:158`은 문단 전체를 바꾼다. 기존의 "only one workflow's approved document pair" 문장이 남지 않는다.
-- [ ] **3. policy를 바꾸고 생성한다**
+  - RP-586, RP-808, RP-925를 spec 5.3절과 5.7절의 새 문장으로 바꾼다. `test_harness_contract.py:499`와 `test-scope-contract.test.mjs:577-585`는 spec 8절대로 바꾼다.
+
+- [x] **2. 5.1, 5.2, 5.3절 문안과 5.6절, 5.7절에서 HF-04로 적힌 문안을 넣는다.** `handoff-common.md:158`은 문단 전체를 바꾼다. 기존의 "only one workflow's approved document pair" 문장이 남지 않는다.
+- [x] **3. policy를 바꾸고 생성한다**
 
 ```bash
 npm run update:role-policy && node scripts/build.mjs && npm run check:role-policy
@@ -466,13 +469,13 @@ shasum -a 256 shared/skill/runtime/role-policy.json lib/policy/role-policy.json
 
 첫 해시는 `instruction-contracts.json:190`, 둘째는 `:195`에 넣는다. 다른 항목은 바꾸지 않는다.
 
-- [ ] **4. 운영 문서 두 개를 같은 내용으로 바꾼다**
+- [x] **4. 운영 문서 두 개를 같은 내용으로 바꾼다**
   - 381행: L4 제외 영역을 security/permissions, public interfaces, data loss/migration으로 적는다.
   - 393행: 문서 집합 하나에 workflow 하나, spec 또는 design 1개와 plan 1개 이상, 최대 16개, 문서 커밋 하나, `init` 뒤 plan 추가 불가.
   - 397행: cooperative plan task는 저위험도 Tester 검사가 필요하고, 기존 실패는 최종 Reviewer 전에 사용자가 정한다.
 
-- [ ] **5. 확인** — `rule-pins`, `role-policy`, `instruction-layout`, `test-scope-contract`, `cooperative-cli-examples`, `composite-instructions`, `run-mode-contract` 테스트, 두 Python 모듈, `node tests/node/fixtures/rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0.
-- [ ] **6. 문장 대조와 분량 명령을 실행하고 결과를 돌려준다.**
+- [x] **5. 확인** — `rule-pins`, `role-policy`, `instruction-layout`, `test-scope-contract`, `cooperative-cli-examples`, `composite-instructions`, `run-mode-contract` 테스트, 두 Python 모듈, `node tests/node/fixtures/rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0.
+- [x] **6. 문장 대조와 분량 명령을 실행하고 결과를 돌려준다.**
 
 **Criteria:** 5.1부터 5.3절 문안이 적용 본문에 있다. 두 운영 문서의 세 줄이 같은 뜻이다. `npm run check:role-policy` 통과.
 
@@ -715,3 +718,4 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 | 1 | 2026-12-27 18:23 +0900 | initial | HF-01–HF-08 | 첫 승인 |
 | 2 | 2026-12-27 18:31 +0900 | contract | HF-01 | `src/runtime/git-evidence.mts:62`가 두 번째 plan을 거부해 HF-01의 수정 파일에 추가 |
 | 3 | 2026-12-27 19:05 +0900 | contract | HF-03, HF-06, HF-07 | 설계 저장 시점이 어긋난 두 문장을 고치고, 문장 위치를 확인하는 테스트 파일을 수정 범위에 추가 |
+| 4 | 2026-12-27 19:46 +0900 | contract | HF-04 | 설계 5.2절의 새 문장이 붙는 문단 끝을 확인하는 테스트 파일을 수정 범위에 추가하고, 새 규칙과 어긋나는 문장 세 개를 고침 |

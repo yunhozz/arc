@@ -344,6 +344,8 @@ This example is a separate timeline. Task `T1` is still uncommitted and needs a 
 }
 ```
 
+With several plans, `documents` holds one entry per plan, each with `kind: "plan"` and its own `path` and `gitPath`; `documentRevision.documents` lists only the revised plans.
+
 ### End the previous assignment
 
 ```json record

@@ -190,6 +190,10 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 - `R/handoff-common.md:162`의 괄호를 `(Architectural spec and every plan; Planned design and every plan)`으로 바꾼다.
 - `R/handoff-common.md:164`의 괄호를 `(spec and every plan for Architectural, design and every plan for Planned)`으로 바꾼다.
 - `R/coordination-common.md:222`의 `documents` 설명을 ``with `documents` holding `design` and every `plan` for `Planned` and `spec` and every `plan` for `Architectural` ``로 바꾼다.
+- `R/planning-common.md:334`의 "`Planned` for Planned (design and plan) work"와 "keeps the spec-and-plan requirement"를 바꾼다. 줄의 나머지는 그대로다.
+  > `Planned` for Planned (design and one or more plans) work
+
+  > keeps the requirement of a spec and one or more plans
 - `R/cooperative-cli.md`의 승인 기록 예시 바로 뒤에 넣는다.
   > With several plans, `documents` holds one entry per plan, each with `kind: "plan"` and its own `path` and `gitPath`; `documentRevision.documents` lists only the revised plans.
 
@@ -231,6 +235,8 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
   > Orchestrator reviews it, a spec or plan after saving it and a design before any save, against the fixed checklist
 - 항목 9, `R/planning-common.md:264`의 "Saving for review requires no prior document approval"을 바꾼다. 쉼표부터 뒤는 그대로다.
   > Saving a spec or plan for review requires no prior document approval
+- 항목 9, `R/planning-common.md:46`의 마지막 문장 "At approval present integrated/saved/reviewed Markdown without repeating its body in chat."를 바꾼다. HF-04에서 반영한다.
+  > At approval present a spec or plan as integrated/saved/reviewed Markdown without repeating its body in chat, and present an integrated and reviewed design before any save.
 - 항목 30, `R/planning-common.md:118`의 `(security/permissions, data loss)`를 `(security/permissions, public interfaces, data loss/migration)`으로 바꾼다. CLI와 runtime이 검사하는 schema 변경은 지금처럼 A2다.
 
 ### 5.7 뜻은 그대로고 표현만 분명히 하는 문장
@@ -251,6 +257,8 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 - 항목 26, `codex/skill/references/handoff-prep.md:4`를 다른 세 플랫폼의 4행 문장으로 바꾼다. `codex/skill/references/planning.md:4`는 지운다. 읽는 시점은 `SKILL.md` 표가 정한다.
 - 항목 29, `lib/prompts/agent-fragments.json:46,74`의 "one local change"를 "one change unit (U1, U4, U5)"로 바꾼다.
 - 항목 31, `R/verification-common.md:77`의 "Plans review once at final relevant state"를 "Plans that require a Reviewer get one review at final relevant state"로 바꾼다.
+- 항목 31, `P/verification.md:54`(codex는 `:52`)의 "Whole-plan Reviewer is part of final verification;"을 바꾼다. 세미콜론부터 뒤는 그대로다. HF-04에서 반영한다.
+  > When the plan requires a Reviewer, the whole-plan Reviewer is part of final verification;
 - 항목 33, `R/verification-common.md:134` 다음에 새 문단을 넣는다.
   > **Completion report items:** changes and commits; each criterion's verdict with evidence; checks run, omitted and unverified; known failures and finding dispositions with their decisions; the full regression line under **Approved full regression**; where plan-level progress records are kept under [commit](commit.md#execution-time-plan-document-updates); every Full Auto decision; and the closing line above.
 
@@ -439,6 +447,8 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 | `tests/node/test-scope-contract.test.mjs:440` | 변경: `mode` 필드는 verification 본문에서, handoff-prep에서는 링크를 확인 |
 | 같은 파일 `:601-606`, `:608-612` | 변경: 플랫폼 파일을 직접 읽는 대신 `effectiveText`, `effectiveSection`을 사용. 링크 수는 문단이 옮겨 간 절에서 센다 |
 | `tests/test_harness_contract.py:17-20,198` | 변경: 5.1절의 새 문장으로 바꿈 |
+| `tests/test_harness_contract.py:499` | 변경(HF-04): 5.6절의 `R/planning-common.md:46` 새 문장으로 바꿈 |
+| `tests/node/test-scope-contract.test.mjs:577-585` | 변경(HF-04): "Final mode" 문단의 끝에 5.2절의 새 문장(새 pin)을 더해 확인. 기존 확인 내용은 줄이지 않음 |
 | `tests/test_claude_payload.py:458` | 변경(HF-03): Claude planning에서 "managed worktree on Claude and Codex" 문구 하나만 "Codex" 금지에서 제외. HF-07이 표를 공통 파일로 옮기면 이 예외를 지운다 |
 | `tests/test_claude_payload.py:538` | 변경(HF-03): 검토 자료 경로를 coordination 대신 verification 적용 본문에서 확인 |
 | `tests/test_claude_payload.py`, `tests/test_harness_contract.py`, `tests/node/instruction-layout.test.mjs`(HF-06), `tests/node/composite-instructions.test.mjs`(HF-07) | 필요할 때 변경: 문단이 공통 파일로 옮겨져 실패한 검사의 문장 찾는 위치만 바꿈. 확인하는 내용을 줄이거나 지워야 하면 멈추고 돌려준다. 앞의 두 파일은 HF-06과 HF-07에서 모두 고칠 수 있다 |
@@ -458,7 +468,7 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 rule pin 규칙:
 
 - pin ID는 지우지 않는다. 문장이 바뀌면 `node tests/node/fixtures/rule-pins.mjs set <id> <text>`로 바꾼다. 문장이 다른 문서로 옮겨지면 JSON의 `doc` 값을 바꾼다(`set`은 `text`만 바꾼다, `tests/node/fixtures/rule-pins.mjs:36-42`). 문장이 합쳐지면 남은 문장을 가리키게 한다.
-- 문장 변경: RP-134, RP-239, RP-269, RP-271, RP-313, RP-326, RP-350, RP-351, RP-360, RP-370, RP-520, RP-598, RP-902, RP-909, RP-1085. RP-295와 RP-298은 D-3 뒤에 남는 문장으로 연결한다.
+- 문장 변경: RP-134, RP-239, RP-269, RP-271, RP-313, RP-326, RP-350, RP-351, RP-360, RP-370, RP-520, RP-586, RP-598, RP-671, RP-672, RP-808, RP-902, RP-909, RP-925, RP-1085. RP-295와 RP-298은 D-3 뒤에 남는 문장으로 연결한다.
 - 위치 변경 또는 남은 문장으로 연결: RP-327, RP-328(handoff), RP-314, RP-670, RP-1121(verification), RP-640, RP-641, RP-656, RP-658, RP-679, RP-894, RP-895(planning).
 - 새 pin: 5.2, 5.3, 5.4, 5.5절의 새 문장과 5.6절의 `Design` 행. ID는 `next-id`로 정한다.
 
@@ -573,6 +583,7 @@ rule pin 규칙:
 | O-7 | 생성물은 마지막에 한 번 만들고, 겹치지 않는 작업의 동시 실행을 허용했다 | 11 |
 | O-8 | `git-evidence.mts`를 변경 파일로 옮겼다. HF-01 구현 중 `documentInput`이 두 번째 plan을 거부하는 것이 확인되었고, 3.2절의 허용 사례에 필요하다. 사용자가 2026-12-27에 승인했다 | 3.3, 8, 9, 11 |
 | O-9 | 5.6절의 저장 규칙과 반대로 읽히는 `R/planning-common.md:53,264`를 함께 고친다. HF-03 구현 중 확인되었다. 문장 위치를 직접 읽는 테스트 파일도 변경 목록에 더했다. 사용자가 2026-12-27에 승인했다 | 5.6, 8 |
+| O-10 | 새 규칙과 어긋나는 `R/planning-common.md:46,334`와 `P/verification.md:54`의 문장을 함께 고친다. 5.2절의 문장이 붙는 문단 끝을 확인하는 `test-scope-contract.test.mjs`도 변경 목록에 더했다. HF-03과 HF-04에서 확인되었다. 사용자가 2026-12-27에 승인했다 | 5.3, 5.6, 5.7, 8 |
 
 ## 13. 열린 결정
 
@@ -585,3 +596,4 @@ rule pin 규칙:
 | 1 | 2026-12-27 18:23 +0900 | initial | HF-01–HF-08 | 첫 승인 |
 | 2 | 2026-12-27 18:31 +0900 | contract | HF-01 | `src/runtime/git-evidence.mts:62`가 두 번째 plan을 거부해 HF-01의 수정 파일에 추가 |
 | 3 | 2026-12-27 19:05 +0900 | contract | HF-03, HF-06, HF-07 | 설계 저장 시점이 어긋난 두 문장을 고치고, 문장 위치를 확인하는 테스트 파일을 수정 범위에 추가 |
+| 4 | 2026-12-27 19:46 +0900 | contract | HF-04 | 설계 5.2절의 새 문장이 붙는 문단 끝을 확인하는 테스트 파일을 수정 범위에 추가하고, 새 규칙과 어긋나는 문장 세 개를 고침 |
