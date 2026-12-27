@@ -100,6 +100,7 @@ HF-03부터 HF-07까지의 Implementer는 보고에 `파일:줄 | 이전 | 이�
 | B6 | HF-07 | HF-06 | 단독 |
 | B7 | HF-09 | HF-07 | 단독 |
 | B8 | HF-08 | HF-01, HF-02, HF-03, HF-04, HF-05, HF-06, HF-07, HF-09 | 단독 |
+| B9 | HF-10 | HF-08, 최종 Reviewer 지적 | 단독 |
 
 ## Deferred Artifacts
 
@@ -668,6 +669,33 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 
 ---
 
+### HF-10: 최종 검토 지적 FR-1 수정
+
+**Goal:** bridge dispatch가 실행 중일 때 진행 기록과 stage를 하기 전에 기다리도록, 새 커밋 순서와 `Bridge commit window`를 맞춘다. (AC-7, AC-9, AC-11)
+
+**Files:** `R/commit-common.md`, `R/coordination-common.md`, `tests/node/fixtures/rule-pins.json`, `tests/node/parallel-plan-contract.test.mjs`, `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+
+**Parallel:**
+- Batch: B9
+- After: HF-08과 최종 Reviewer의 첫 검토
+- Paths: 위 6개 파일
+- Shared: `installed-layout-golden.json`, `MANIFEST.sha256` (이 task가 직접 다시 만든다)
+- Serial reason: 최종 검토 지적을 고치는 follow-up task다
+
+- [x] **1. 테스트 먼저** — `parallel-plan-contract.test.mjs`의 AC15에 세 확인을 더한다. window 절의 첫 문장이 `before recording a verified task's progress while a bridge dispatch`를, 3단계가 `record, stage, accept and commit`을, `commit-common.md`가 `record, stage, accept and commit tasks under the [bridge commit window]`를 담는다. 지금은 실패해야 한다. 기존 확인은 지우지 않는다.
+- [x] **2. 문장 수정** — spec 5.1절의 세 문안을 그대로 넣고, `rule-pins.json`의 `RP-1109` 문장을 같게 맞춘다. pin을 지우거나 더하지 않는다.
+- [x] **3. 생성물** — `npm run update:baselines && node scripts/update-manifest.mjs`. 바뀌는 생성물은 위 두 파일뿐이다.
+- [x] **4. 확인** — `check:role-policy`, `check:baselines`, `check:manifest`, 바뀐 파일의 관련 Node 테스트, Python 세 모듈이 모두 통과한다. 분량이 AC-9 기준 이하다(예상 +14바이트).
+- [x] **5. 재검토와 커밋** — 최종 Reviewer가 이 수정만 다시 확인한 뒤 수락하고 커밋한다.
+
+**Criteria:** 1번의 테스트가 수정 전에 실패하고 수정 뒤 통과한다. 2번의 문장이 spec과 같다. 3번과 4번이 기대와 같다.
+
+**Reviewer:** 최종 Reviewer. 따로 `mode: task`나 최종 Tester를 배정하지 않는다.
+
+**Hold:** 분량이 기준을 넘거나, 위 6개 밖의 파일이 바뀌거나, 기존 테스트의 확인 내용을 줄여야 하면 멈추고 돌려준다.
+
+---
+
 ## 항목 추적표
 
 | 항목 | Task | 항목 | Task | 항목 | Task |
@@ -769,3 +797,4 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 | 7 | 2026-12-27 21:10 +0900 | contract | HF-07 | 공통 파일로 옮긴 문단을 읽는 `test-scope-contract.test.mjs`를 수정 파일에 더하고, `test_claude_payload.py`의 문구 예외를 지우지 않고 공통 파일로 옮김. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
 | 8 | 2026-12-27 21:22 +0900 | contract | HF-07, HF-09 | `composite-instructions.test.mjs`가 이름 매핑을 `### Execution mode` 절 안에서 확인하도록 정하고, 옛 경로를 쓰는 `all-targets`, `install` 테스트를 HF-09 수정 파일에 추가. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
 | 9 | 2026-12-27 22:06 +0900 | contract | HF-09 | 상대 경로의 기준 폴더를 적은 두 문장을 새 폴더로 바꾸고, `test_harness_contract.py`가 옮긴 원문을 계속 확인하게 하며, HF-07이 옮긴 문장을 찾는 `grok-install` 테스트의 위치를 맞춤. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
+| 10 | 2026-12-27 23:36 +0900 | contract | HF-10 | 최종 Reviewer 지적 FR-1에 따라, bridge 작업이 실행 중일 때 진행 기록과 stage 전에 기다리도록 문장 세 곳을 고치는 HF-10을 추가. 사용자가 승인함 |

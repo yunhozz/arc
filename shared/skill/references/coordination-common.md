@@ -335,11 +335,11 @@ GK2 is `approval`.
 <a id="bridge-commit-window"></a>
 #### Bridge commit window
 
-Use this when a task is accepted while a bridge dispatch whose workspace is the same worktree is `starting`, `running` or `unknown`.
+Use this before recording a verified task's progress while a bridge dispatch whose workspace is the same worktree is `starting`, `running` or `unknown`.
 
 1. Prepare, start or resume no dispatch, of any role, whose workspace is that worktree.
 2. Wait until every running dispatch there is terminal. Resolve `unknown` first; make no commit before it is resolved.
-3. Commit accepted tasks in acceptance order, one focused commit per task with only that task's paths, and verify SHA, content and HEAD after each commit under [commit](commit-common.md#shared-checkout-coordination).
+3. One task at a time, record, stage, accept and commit only that task's paths, and verify SHA, content and HEAD after each commit under [commit](commit-common.md#shared-checkout-coordination).
 4. Reassess readiness and resume dispatching, including tasks these commits released.
 
 A dispatch whose workspace is a different checkout is unaffected. Without a starting, running or unknown bridge dispatch in the worktree, commit right after acceptance.

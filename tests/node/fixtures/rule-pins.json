@@ -16185,7 +16185,7 @@
         "gemini",
         "grok"
       ],
-      "text": "When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, commit accepted tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.",
+      "text": "When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, record, stage, accept and commit tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.",
       "origin": [
         "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
       ],

@@ -172,6 +172,13 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
   > Before acceptance Orchestrator stages that task's own records with its implementation work for the same focused commit, excluding other tasks.
 - `lib/policy/role-policy.json:143`, "Orchestrator accepts, then includes … in that commit," 부분을 바꾼다. "without a separate docs/fixup commit" 이후는 그대로다.
   > Before acceptance Orchestrator stages that task's own progress records (checkboxes, notes, results, evidence and status) with its implementation work, then accepts and commits them together,
+- 같은 worktree에서 bridge dispatch가 실행 중이면 진행 기록보다 먼저 기다린다. 기록과 stage도 실행 전후 비교에 변경으로 잡히기 때문이다(`src/runtime/role-observe.mts:610-616,734-751`). 아래 세 곳의 문장을 바꾼다.
+  - `R/coordination-common.md`의 `Bridge commit window` 첫 문장에서 "when a task is accepted"를 바꾼다.
+    > before recording a verified task's progress
+  - 같은 절의 3단계에서 "Commit accepted tasks in acceptance order, one focused commit per task with only that task's paths"를 바꾼다.
+    > One task at a time, record, stage, accept and commit only that task's paths
+  - `R/commit-common.md:51`에서 "commit accepted tasks under"를 바꾼다. "otherwise" 이후는 그대로다.
+    > record, stage, accept and commit tasks under
 
 ### 5.2 기존 실패(항목 3)
 
@@ -618,6 +625,7 @@ rule pin 규칙:
 | O-9 | 5.6절의 저장 규칙과 반대로 읽히는 `R/planning-common.md:53,264`를 함께 고친다. HF-03 구현 중 확인되었다. 문장 위치를 직접 읽는 테스트 파일도 변경 목록에 더했다. 사용자가 2026-12-27에 승인했다 | 5.6, 8 |
 | O-10 | 새 규칙과 어긋나는 `R/planning-common.md:46,334`와 `P/verification.md:54`의 문장을 함께 고친다. 5.2절의 문장이 붙는 문단 끝을 확인하는 `test-scope-contract.test.mjs`도 변경 목록에 더했다. HF-03과 HF-04에서 확인되었다. 사용자가 2026-12-27에 승인했다 | 5.3, 5.6, 5.7, 8 |
 | O-11 | `superpowers` 폴더 정리를 더했다(U-9). 사용자가 2026-12-27에 승인했다. 수정 파일은 임시 복사본에서 옮겨 보고 실패한 테스트로 확인했다 | 1, 2, 6.6, 6.7, 8, 9, 10, 11 |
+| O-12 | 진행 기록을 수락 전에 stage하는 새 순서에 맞춰 `Bridge commit window`의 시작 조건과 순서를 바꾼다. 최종 Reviewer의 지적 FR-1이다. 사용자가 2026-12-27에 수정을 승인했다 | 5.1 |
 
 ## 13. 열린 결정
 
@@ -636,3 +644,4 @@ rule pin 규칙:
 | 7 | 2026-12-27 21:10 +0900 | contract | HF-07 | 공통 파일로 옮긴 문단을 읽는 `test-scope-contract.test.mjs`를 수정 파일에 더하고, `test_claude_payload.py`의 문구 예외를 지우지 않고 공통 파일로 옮김. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
 | 8 | 2026-12-27 21:22 +0900 | contract | HF-07, HF-09 | `composite-instructions.test.mjs`가 이름 매핑을 `### Execution mode` 절 안에서 확인하도록 정하고, 옛 경로를 쓰는 `all-targets`, `install` 테스트를 HF-09 수정 파일에 추가. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
 | 9 | 2026-12-27 22:06 +0900 | contract | HF-09 | 상대 경로의 기준 폴더를 적은 두 문장을 새 폴더로 바꾸고, `test_harness_contract.py`가 옮긴 원문을 계속 확인하게 하며, HF-07이 옮긴 문장을 찾는 `grok-install` 테스트의 위치를 맞춤. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
+| 10 | 2026-12-27 23:36 +0900 | contract | HF-10 | 최종 Reviewer 지적 FR-1에 따라, bridge 작업이 실행 중일 때 진행 기록과 stage 전에 기다리도록 문장 세 곳을 고치는 HF-10을 추가. 사용자가 승인함 |
