@@ -1006,7 +1006,7 @@ class DesignConversationPolicyTests(unittest.TestCase):
             "review only",
             "if needed",
         )
-        planning_refs = {REPO / platform / "skill/references/planning.md" for platform in self.PLATFORMS}
+        planning_common = REPO / "shared/skill/references/planning-common.md"
         fragments = REPO / "lib/prompts/agent-fragments.json"
         paths = [path for platform in self.PLATFORMS
                  for path in (REPO / platform / "skill").rglob("*") if path.is_file()]
@@ -1015,7 +1015,7 @@ class DesignConversationPolicyTests(unittest.TestCase):
         scope_notation = W2_RULE_PINS["RP-708"]
         for path in paths:
             content = path.read_text()
-            if path in planning_refs:
+            if path == planning_common:
                 before, anchor, after = content.partition('<a id="decision-inventory"></a>')
                 content = before + anchor + after.replace(scope_notation, "", 1)
             if path == fragments:

@@ -540,28 +540,28 @@ shasum -a 256 shared/skill/runtime/role-policy.json lib/policy/role-policy.json
 **Files:**
 - Modify: `R/{planning,coordination,handoff}-common.md` 3개
 - Modify: `P/{planning,coordination}.md` 8개
-- Test: `tests/test_arc_policy.py:1009-1020`, `tests/test_claude_payload.py`(HF-03이 넣은 "Codex" 예외 삭제), `tests/node/fixtures/rule-pins.json`
+- Test: `tests/test_arc_policy.py:1009-1020`, `tests/test_claude_payload.py`(HF-03이 넣은 "Codex" 예외의 위치를 공통 파일로), `tests/node/test-scope-contract.test.mjs:610`(planning 링크를 옮겨 간 문단에서 확인), `tests/node/fixtures/rule-pins.json`
 - 필요할 때 Modify: `tests/test_claude_payload.py`, `tests/test_harness_contract.py`, `tests/node/composite-instructions.test.mjs` — 문단이 옮겨져 실패한 검사의 문장 찾는 위치만 바꾼다. 확인하는 내용을 줄이거나 지워야 하면 멈추고 돌려준다
 
 **Parallel:**
 - Batch: B6
 - After: HF-06
-- Paths: 위 16개 파일
+- Paths: 위 17개 파일
 - Shared: `tests/node/fixtures/rule-pins.json` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: HF-06과 `R/handoff-common.md`, `tests/test_arc_policy.py`, `rule-pins.json`을 함께 고치고 서로 링크한다
 
 **고정하는 곳:** RP-520(항목 7의 링크), RP-640, RP-641, RP-656, RP-658, RP-679, RP-894, RP-895(항목 28, `doc`을 `planning`으로), `test_arc_policy.py:1009-1020`(예외 위치를 `planning-common.md`로), `test_arc_policy.py:104-108,657`(적용 본문의 "Choice lifetime and restart record"를 읽음).
 
-- [ ] **1. 위 pin과 테스트를 먼저 바꾼다.** RP-658의 문장은 `planning-common.md:52`의 표현과 다르다. 두 문장의 뜻이 같으면 남는 문장으로 연결하고, 다르면 coordination의 문장을 planning으로 옮긴다. 판단을 대조표에 적는다.
+- [x] **1. 위 pin과 테스트를 먼저 바꾼다.** RP-658의 문장은 `planning-common.md:52`의 표현과 다르다. 두 문장의 뜻이 같으면 남는 문장으로 연결하고, 다르면 coordination의 문장을 planning으로 옮긴다. 판단을 대조표에 적는다.
 
 Run: `node tests/node/fixtures/rule-pins.mjs check`. Expected: `doc`을 바꾼 pin과 RP-520이 실패.
 
-- [ ] **2. planning 문단을 옮긴다** — `### Decision inventory and question classification`의 본문은 새 절 `decision-inventory`로, R0부터 R6, `:79`, `:108`, Full Auto 도입문과 표는 6.2절의 도착 anchor로 옮긴다. Full Auto 제목, anchor와 설치 때 바뀌는 Run mode 문구는 플랫폼 파일에 남긴다.
-- [ ] **3. coordination 문단을 옮긴다** — 6.2절의 세 행을 옮긴다. `### Shared dispatch rules`는 새 절이다. `:122`는 6.5절에 따라 옮기지 않는다.
-- [ ] **4. 항목 16** — Codex에 ARC 한도(claude `coordination.md:21`에 해당하는 Gemini와 Grok의 문장)를 더한다. 역할별 반환(`:32`)은 세 플랫폼의 문장이 같으므로 `coordination-common.md#instruction-and-execution-adapter`로 옮겨 Codex에도 적용한다. 명령 실행 금지 문장은 Codex에 넣지 않고 세 플랫폼에 남긴다.
-- [ ] **5. 항목 7, 18, 28** — `coordination-common.md:50-53`의 규칙을 지우고 `planning.md#formal-drafting-boundary` 링크로 바꾼다. 플랫폼의 `token-discipline-and-handoffs` anchor는 `## Context discipline and handoffs` 바로 위에 둔다. `handoff-common.md:215`의 링크는 spec 6.3절의 값으로 바꾼다. 항목 28은 `coordination-common.md:116`을 문장마다 나눠 배정 규칙은 planning에, 조사 경계와 예산은 coordination에 둔다.
-- [ ] **6. 확인** — `rule-pins`, `run-mode-contract`, `test-scope-contract`, `instruction-layout`, `composite-instructions`, `parallel-plan-contract`, `instruction-language` 테스트, 세 Python 모듈(`tests.test_claude_payload` 포함), `rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0.
-- [ ] **7. 분량 판정**
+- [x] **2. planning 문단을 옮긴다** — `### Decision inventory and question classification`의 본문은 새 절 `decision-inventory`로, R0부터 R6, `:79`, `:108`, Full Auto 도입문과 표는 6.2절의 도착 anchor로 옮긴다. Full Auto 제목, anchor와 설치 때 바뀌는 Run mode 문구는 플랫폼 파일에 남긴다.
+- [x] **3. coordination 문단을 옮긴다** — 6.2절의 세 행을 옮긴다. `### Shared dispatch rules`는 새 절이다. `:122`는 6.5절에 따라 옮기지 않는다.
+- [x] **4. 항목 16** — Codex에 ARC 한도(claude `coordination.md:21`에 해당하는 Gemini와 Grok의 문장)를 더한다. 역할별 반환(`:32`)은 세 플랫폼의 문장이 같으므로 `coordination-common.md#instruction-and-execution-adapter`로 옮겨 Codex에도 적용한다. 명령 실행 금지 문장은 Codex에 넣지 않고 세 플랫폼에 남긴다.
+- [x] **5. 항목 7, 18, 28** — `coordination-common.md:50-53`의 규칙을 지우고 `planning.md#formal-drafting-boundary` 링크로 바꾼다. 플랫폼의 `token-discipline-and-handoffs` anchor는 `## Context discipline and handoffs` 바로 위에 둔다. `handoff-common.md:215`의 링크는 spec 6.3절의 값으로 바꾼다. 항목 28은 `coordination-common.md:116`을 문장마다 나눠 배정 규칙은 planning에, 조사 경계와 예산은 coordination에 둔다.
+- [x] **6. 확인** — `rule-pins`, `run-mode-contract`, `test-scope-contract`, `instruction-layout`, `composite-instructions`, `parallel-plan-contract`, `instruction-language` 테스트, 세 Python 모듈(`tests.test_claude_payload` 포함), `rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0.
+- [x] **7. 분량 판정**
 
 | 플랫폼 | 최대 바이트 |
 |---|---|
@@ -570,7 +570,7 @@ Run: `node tests/node/fixtures/rule-pins.mjs check`. Expected: `doc`을 바꾼 p
 | gemini | 448,445 |
 | grok | 449,871 |
 
-- [ ] **8. 문장 대조 명령을 실행하고 6.4절의 네 확인 결과를 돌려준다.**
+- [x] **8. 문장 대조 명령을 실행하고 6.4절의 네 확인 결과를 돌려준다.**
 
 **Criteria:** 네 플랫폼이 모두 7번 표 이하다. 6.5절에서 "유지"인 줄이 그대로다. 옮긴 문장이 같다.
 
@@ -587,12 +587,12 @@ Run: `node tests/node/fixtures/rule-pins.mjs check`. Expected: `doc`을 바꾼 p
 **Files:**
 - Move: `R/{brainstorming,writing-plans,test-driven-development,writing-good-tests,visual-companion,builder-check-prompt}.md`, `R/scripts/{start-server.sh,stop-server.sh,server.cjs,helper.js,frame-template.html}` → `R/superpowers/` 아래 같은 이름. `R/superpowers-LICENSE` → `R/superpowers/LICENSE`, `R/superpowers-provenance.json` → `R/superpowers/provenance.json`
 - Modify: `lib/installer/superpowers.mjs`, `lib/prompts/agent-fragments.json`, `R/{planning,coordination,verification,arc-visual-companion}-common.md`
-- Test: `tests/node/fixtures/{static-references.mjs,rule-pins.json}`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py`
+- Test: `tests/node/fixtures/{static-references.mjs,rule-pins.json}`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion,all-targets,install}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py`
 
 **Parallel:**
 - Batch: B7
 - After: HF-07
-- Paths: 이동 전후 26개 경로와 위 17개 파일
+- Paths: 이동 전후 26개 경로와 위 19개 파일
 - Shared: `tests/node/fixtures/rule-pins.json` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: HF-06, HF-07과 `R/{planning,coordination,verification}-common.md`, `rule-pins.json`을 함께 고친다
 
@@ -766,3 +766,5 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 | 4 | 2026-12-27 19:46 +0900 | contract | HF-04 | 설계 5.2절의 새 문장이 붙는 문단 끝을 확인하는 테스트 파일을 수정 범위에 추가하고, 새 규칙과 어긋나는 문장 세 개를 고침 |
 | 5 | 2026-12-27 19:55 +0900 | scope | HF-08, HF-09 | `superpowers` 파일을 한 폴더로 모으는 HF-09를 더하고, HF-08이 그 결과를 반영하도록 함 |
 | 6 | 2026-12-27 20:52 +0900 | contract | HF-06 | 항목 20에서 `git-recovery-common.md`에 넣을 링크 문장을 정하고, 빠진 링크를 새 Implementer가 고치도록 함 |
+| 7 | 2026-12-27 21:10 +0900 | contract | HF-07 | 공통 파일로 옮긴 문단을 읽는 `test-scope-contract.test.mjs`를 수정 파일에 더하고, `test_claude_payload.py`의 문구 예외를 지우지 않고 공통 파일로 옮김. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
+| 8 | 2026-12-27 21:22 +0900 | contract | HF-07, HF-09 | `composite-instructions.test.mjs`가 이름 매핑을 `### Execution mode` 절 안에서 확인하도록 정하고, 옛 경로를 쓰는 `all-targets`, `install` 테스트를 HF-09 수정 파일에 추가. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |

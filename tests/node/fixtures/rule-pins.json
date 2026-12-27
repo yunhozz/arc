@@ -7493,7 +7493,7 @@
         "claude",
         "codex"
       ],
-      "text": "The brief sent to `run-dispatch` or `resume` keeps the fixed brief order from [coordination](coordination.md#token-discipline-and-handoffs) and is delivered on stdin only: NEVER put it in argv, environment variables or a positional prompt, and keep it at most 256 KiB.",
+      "text": "The brief sent to `run-dispatch` or `resume` keeps the fixed brief order from [coordination](coordination-common.md#coordination-context-discipline-and-handoffs) and is delivered on stdin only: NEVER put it in argv, environment variables or a positional prompt, and keep it at most 256 KiB.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:248"
       ]
@@ -9256,7 +9256,7 @@
     {
       "id": "RP-640",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
@@ -9271,14 +9271,14 @@
     {
       "id": "RP-641",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "Reuse the same Architect only in the design/brainstorming stage while role, context and source remain valid and for the Architectural continuation after [start confirmation](planning.md#architectural-start-confirmation), when the Architect continues as the spec author.",
+      "text": "Reuse the same Architect only within the design/brainstorming stage while role, context and source remain valid. Within the design/brainstorming stage, reuse one Architect instance for every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call. On the Architectural path, the Architect returns the start summary instead of a final design and, after [start confirmation](planning.md#architectural-start-confirmation), continues as the spec author through a spec-stage delta brief while role, context and source remain valid.",
       "origin": [
         "tests/test_arc_policy.py:1954"
       ]
@@ -9488,24 +9488,30 @@
         "gemini",
         "grok"
       ],
-      "text": "In the design stage, [design conversation](planning.md#design-conversation) responses are expected returns and use no correction opportunity.",
+      "text": "In the design stage, [design conversation](planning.md#design-conversation) responses are expected returns and use no correction opportunity; calls after the final-design correction still need new input.",
       "origin": [
         "tests/test_arc_policy.py:1796"
+      ],
+      "mergedFrom": [
+        "RP-656"
       ]
     },
     {
       "id": "RP-656",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "In the design stage, conversation responses are expected returns and use no correction opportunity; calls after the final-design correction still need new input.",
+      "text": "In the design stage, [design conversation](planning.md#design-conversation) responses are expected returns and use no correction opportunity; calls after the final-design correction still need new input.",
       "origin": [
         "tests/test_arc_policy.py:1796"
+      ],
+      "mergedFrom": [
+        "RP-655"
       ]
     },
     {
@@ -9526,16 +9532,19 @@
     {
       "id": "RP-658",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "Within the design/brainstorming stage one Architect handles every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call.",
+      "text": "Within the design/brainstorming stage, reuse one Architect instance for every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call.",
       "origin": [
         "tests/test_arc_policy.py:1796"
+      ],
+      "mergedFrom": [
+        "RP-659"
       ]
     },
     {
@@ -9551,6 +9560,9 @@
       "text": "Within the design/brainstorming stage, reuse one Architect instance for every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call.",
       "origin": [
         "tests/test_arc_policy.py:1796"
+      ],
+      "mergedFrom": [
+        "RP-658"
       ]
     },
     {
@@ -9820,7 +9832,7 @@
     {
       "id": "RP-679",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
@@ -12978,7 +12990,7 @@
     },
     {
       "id": "RP-894",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
@@ -12993,7 +13005,7 @@
     },
     {
       "id": "RP-895",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",

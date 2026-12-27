@@ -456,9 +456,9 @@ class ClaudePayloadTests(unittest.TestCase):
                         for line in composite_dispatch.sub('', part).splitlines()
                     )
                 elif path == PAYLOAD / 'skill/references/planning.md':
-                    local, *common = _document_parts('claude', 'planning')
-                    local = local.replace('managed worktree on Claude and Codex', '', 1)
-                    content = '\n'.join((local, *common))
+                    local, common = _document_parts('claude', 'planning')
+                    common = common.replace('managed worktree on Claude and Codex', '', 1)
+                    content = '\n'.join((local, common))
                 self.assertNotRegex(content, forbidden)
 
     def read_claude(self, *parts):

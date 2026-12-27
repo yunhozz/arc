@@ -607,7 +607,11 @@ for (const platform of platforms) {
 
   test(`${platform} handoff, planning and handoff preparation link to test scope`, () => {
     assertTestScopeLink(effectiveText(platform, 'handoff'), 'handoff');
-    assertTestScopeLink(readReference('planning.md'), 'planning');
+    const substeps = effectiveText(platform, 'planning').split('\n\n')
+      .filter(paragraph => paragraph.startsWith('Substeps/checkboxes'));
+    assert.equal(substeps.length, 1, `${platform} planning must contain one substeps paragraph`);
+    assertTestScopeLink(substeps[0], 'planning');
+    assert.equal([...readReference('planning.md').matchAll(testScopeLink)].length, 0, `${platform} planning.md must leave the test-scope link to the shared file`);
     assertTestScopeLink(effectiveSection(platform, 'handoff-prep', '### Verification brief inputs'), 'handoff-prep');
   });
 

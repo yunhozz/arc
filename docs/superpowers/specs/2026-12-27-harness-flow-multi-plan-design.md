@@ -462,13 +462,13 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 |---|---|
 | `tests/node/agent-fragments.test.mjs:45,47` | 변경: 조각 수 29 → 28. 대상별 개수는 네 플랫폼 모두 `8, 11, 14, 10, 12, 11` |
 | `tests/node/test-scope-contract.test.mjs:440` | 변경: `mode` 필드는 verification 본문에서, handoff-prep에서는 링크를 확인 |
-| 같은 파일 `:601-606`, `:608-612` | 변경: 플랫폼 파일을 직접 읽는 대신 `effectiveText`, `effectiveSection`을 사용. 링크 수는 문단이 옮겨 간 절에서 센다 |
+| 같은 파일 `:601-606`, `:608-612` | 변경: 플랫폼 파일을 직접 읽는 대신 `effectiveText`, `effectiveSection`을 사용. 링크 수는 문단이 옮겨 간 절에서 센다. planning의 링크는 HF-07이 옮긴 "Substeps/checkboxes" 문단에서 정확히 1개인지 센다 |
 | `tests/test_harness_contract.py:17-20,198` | 변경: 5.1절의 새 문장으로 바꿈 |
 | `tests/test_harness_contract.py:499` | 변경(HF-04): 5.6절의 `R/planning-common.md:46` 새 문장으로 바꿈 |
 | `tests/node/test-scope-contract.test.mjs:577-585` | 변경(HF-04): "Final mode" 문단의 끝에 5.2절의 새 문장(새 pin)을 더해 확인. 기존 확인 내용은 줄이지 않음 |
-| `tests/test_claude_payload.py:458` | 변경(HF-03): Claude planning에서 "managed worktree on Claude and Codex" 문구 하나만 "Codex" 금지에서 제외. HF-07이 표를 공통 파일로 옮기면 이 예외를 지운다 |
+| `tests/test_claude_payload.py:458` | 변경(HF-03): Claude planning에서 "managed worktree on Claude and Codex" 문구 하나만 "Codex" 금지에서 제외. 이 테스트는 공통 파일까지 합쳐 읽으므로 HF-07이 표를 옮긴 뒤에도 같은 문구 하나만 `planning-common.md` 본문에서 제외한다 |
 | `tests/test_claude_payload.py:538` | 변경(HF-03): 검토 자료 경로를 coordination 대신 verification 적용 본문에서 확인 |
-| `tests/test_claude_payload.py`, `tests/test_harness_contract.py`, `tests/node/instruction-layout.test.mjs`(HF-06), `tests/node/composite-instructions.test.mjs`(HF-07) | 필요할 때 변경: 문단이 공통 파일로 옮겨져 실패한 검사의 문장 찾는 위치만 바꿈. 확인하는 내용을 줄이거나 지워야 하면 멈추고 돌려준다. 앞의 두 파일은 HF-06과 HF-07에서 모두 고칠 수 있다 |
+| `tests/test_claude_payload.py`, `tests/test_harness_contract.py`, `tests/node/instruction-layout.test.mjs`(HF-06), `tests/node/composite-instructions.test.mjs`(HF-07) | 필요할 때 변경: 문단이 공통 파일로 옮겨져 실패한 검사의 문장 찾는 위치만 바꿈. 확인하는 내용을 줄이거나 지워야 하면 멈추고 돌려준다. 앞의 두 파일은 HF-06과 HF-07에서 모두 고칠 수 있다. `composite-instructions.test.mjs`는 이름 매핑(`Composite native names`)이 `effectiveSection`으로 읽은 `### Execution mode` 절 안에 있는지 확인해, 옮기기 전의 위치 제약을 유지한다 |
 | `tests/test_arc_policy.py:438` | 변경: 위험도 표를 `_effective("codex", "verification")`에서 읽음 |
 | `tests/test_arc_policy.py:1009-1020` | 변경: 예외 문장의 위치를 `planning-common.md`로 바꿈 |
 | `tests/node/fixtures/cooperative-assignment.mjs` | 변경: 문서 여러 개를 만들 수 있게 함 |
@@ -495,7 +495,7 @@ rule pin 규칙:
 
 | 파일 | 변경 |
 |---|---|
-| `tests/node/fixtures/static-references.mjs`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py` | 옛 경로를 새 경로로 바꿈. 하위 폴더가 없다고 확인하던 곳은 정해진 13개 파일만 있다고 확인하도록 바꿈 |
+| `tests/node/fixtures/static-references.mjs`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion,all-targets,install}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py` | 옛 경로를 새 경로로 바꿈. 하위 폴더가 없다고 확인하던 곳은 정해진 13개 파일만 있다고 확인하도록 바꿈 |
 | `tests/node/fixtures/rule-pins.json` | 원문 경로를 담은 pin의 경로만 바꿈 |
 | `superpowers.test.mjs` | 추가: 정해지지 않은 파일과 플랫폼 폴더의 `superpowers/`를 거부 |
 | `upgrade-harness.test.mjs` | 추가: 옛 위치의 13개 파일이 있는 설치본을 업그레이드하면 옛 파일이 사라지고 새 파일이 생김 |
@@ -631,3 +631,5 @@ rule pin 규칙:
 | 4 | 2026-12-27 19:46 +0900 | contract | HF-04 | 설계 5.2절의 새 문장이 붙는 문단 끝을 확인하는 테스트 파일을 수정 범위에 추가하고, 새 규칙과 어긋나는 문장 세 개를 고침 |
 | 5 | 2026-12-27 19:55 +0900 | scope | HF-08, HF-09 | `superpowers` 파일을 한 폴더로 모으는 HF-09를 더하고, HF-08이 그 결과를 반영하도록 함 |
 | 6 | 2026-12-27 20:52 +0900 | contract | HF-06 | 항목 20에서 `git-recovery-common.md`에 넣을 링크 문장을 정하고, 빠진 링크를 새 Implementer가 고치도록 함 |
+| 7 | 2026-12-27 21:10 +0900 | contract | HF-07 | 공통 파일로 옮긴 문단을 읽는 `test-scope-contract.test.mjs`를 수정 파일에 더하고, `test_claude_payload.py`의 문구 예외를 지우지 않고 공통 파일로 옮김. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
+| 8 | 2026-12-27 21:22 +0900 | contract | HF-07, HF-09 | `composite-instructions.test.mjs`가 이름 매핑을 `### Execution mode` 절 안에서 확인하도록 정하고, 옛 경로를 쓰는 `all-targets`, `install` 테스트를 HF-09 수정 파일에 추가. 사용자가 맡긴 개정 승인에 따라 Orchestrator가 승인함 |
