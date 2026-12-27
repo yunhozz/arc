@@ -267,7 +267,7 @@ Browser checks through a bridge dispatch require macOS or Linux, Google Chrome, 
 
 ### Domain guides
 
-ARC includes guides for game, data, AI, backend, infrastructure, embedded, and library work. The Orchestrator picks at most two per task and follows a common procedure when none fits. A guide lists what to settle in design, how to check the result, what the environment cannot do, and which risks need approval. Approval, testing, and permission rules still apply.
+ARC includes guides for game, data, AI, backend, frontend, infrastructure, embedded, and library work. The Orchestrator picks at most two per task and follows a common procedure when none fits. A guide lists what to settle in design, how to check the result, what the environment cannot do, and which risks need approval. Approval, testing, and permission rules still apply.
 
 ### Working alongside a running bridge
 

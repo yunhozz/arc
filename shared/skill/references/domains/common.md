@@ -15,7 +15,7 @@ Choose by what the request changes. Use at most two guides: first the domain who
 | Cloud resources, CI/CD, containers, networking or deployment configuration | [infra](infra.md) |
 | Firmware, drivers, boards, sensors or robots | [embedded](embedded.md) |
 | Packages, SDKs, command-line tools, plugins, compilers or performance work | [library](library.md) |
-| Web, app or terminal screens only | none; the UI rules apply |
+| Web, app or terminal screens | [frontend](frontend.md) |
 | Documents or policy only | none |
 
 For a game, menus and HUD are a UI surface of type `app`; scenes or rendering alone are UI type `none`.

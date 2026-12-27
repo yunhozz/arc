@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const directory = new URL('../../shared/skill/references/domains/', import.meta.url);
-const DOMAINS = ['ai', 'backend', 'data', 'embedded', 'game', 'infra', 'library'];
+const DOMAINS = ['ai', 'backend', 'data', 'embedded', 'frontend', 'game', 'infra', 'library'];
 const HEADINGS = ['Applies to', 'Settle in design', 'Checks and evidence', 'Hard to test first', 'Environment limits', 'Risks that need approval'];
 const files = DOMAINS.map(name => `${name}.md`);
 const read = name => fs.readFileSync(new URL(name, directory), 'utf8');
 
-test('domain guides are eight short English files', () => {
+test('domain guides are nine short English files', () => {
   assert.deepEqual(fs.readdirSync(directory).sort(), [...files, 'common.md'].sort());
   for (const name of [...files, 'common.md']) {
     const text = read(name);
