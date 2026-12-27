@@ -809,6 +809,87 @@ test('an ignored new file enters the task fingerprint only when it is staged',as
  assert.equal(await task(),staged);
 });
 
+test('changes report the final fingerprint from before a recorded correction commit',async t=>{
+ const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'}),{state}=f;
+ state.tasks[0].paths=[path.join(f.root,'code.mjs')];
+ state.target.head='a'.repeat(40);
+ const reviewed=await f.read();
+ assert.equal(Object.hasOwn(reviewed,'finalBeforeCommit'),false);
+ state.tasks[0].followUp={findingIds:['F1']};
+ state.target.head='b'.repeat(40);
+ state.commits=[{taskId:'T1',commit:state.target.head,observationSource:'local-git',acceptanceId:'accept1'}];
+ state.acceptances=[{id:'accept1',taskId:'T1',finalFingerprint:reviewed.final,descriptor:{parent:'a'.repeat(40)}}];
+ const committed=await f.read();
+ assert.notEqual(committed.final,reviewed.final);
+ assert.equal(committed.finalBeforeCommit,reviewed.final);
+ assert.deepEqual(api.committedFinalCorrection(state),{parent:'a'.repeat(40),finalFingerprint:reviewed.final});
+ for(const mutate of [
+  s=>{s.commits[0].observationSource='operator';},
+  s=>{s.commits[0].commit='c'.repeat(40);},
+  s=>{delete s.tasks[0].followUp;},
+  s=>{s.commits[0].acceptanceId='missing';},
+  s=>{delete s.acceptances[0].finalFingerprint;},
+  s=>{delete s.acceptances[0].descriptor.parent;},
+  s=>{s.commits=[];},
+ ]){
+  const changed=structuredClone(state);
+  mutate(changed);
+  assert.equal(api.committedFinalCorrection(changed),null);
+ }
+ await f.edit('code.mjs');
+ assert.notEqual((await f.read()).finalBeforeCommit,reviewed.final);
+});
+
+test('only status may use the fingerprint from before the correction commit',async t=>{
+ const resolved={status:'resolved',resolutionRef:'fix',resolutionActor:{id:'implementer2',role:'implementer'},changeFingerprint:hash};
+ await t.test('correction recheck',()=>{
+  const f=followUpFixture('final','review');
+  f.evidence.changes.finalBeforeCommit=other;
+  f.state.tasks.push(f.task);
+  Object.assign(f.state.findings[0],resolved);
+  f.request.arguments.findingIds=['F1'];
+  assert.equal(gate(f).decision,'allow');
+  f.request.arguments.changeFingerprint=other;
+  assert.deepEqual(gate(f).ruleIds,['cooperative.verification-fingerprint']);
+ });
+ await t.test('initial final review',()=>{
+  const f=fixture('final','review');
+  f.evidence.changes.finalBeforeCommit=other;
+  f.state.tasks[0].status='accepted';
+  f.state.checks=[{id:'c1',scope:'task',taskId:'T1',operation:'check',status:'passed',verdict:'proven',resultRef:'tester',verificationActor:{id:'qa1',role:'tester'},descriptor:f.state.tasks[0].requiredChecks[0],changeFingerprint:hash}];
+  const allowed=gate(f);
+  assert.equal(allowed.decision,'allow',allowed.reason);
+  f.request.arguments.changeFingerprint=other;
+  assert.deepEqual(gate(f).ruleIds,['cooperative.verification-fingerprint']);
+ });
+ await t.test('finding resolution',()=>{
+  const f=followUpFixture();
+  f.evidence.changes.finalBeforeCommit=other;
+  f.state.tasks.push(f.task);
+  f.state.assignments.push({taskId:'FU1',agentId:'implementer2',status:'active',source:'operator-attested'});
+  const data={action:'resolve',id:'F1',actor:{id:'implementer2',role:'implementer'},changeFingerprint:hash};
+  f.request={requestId:'resolve:FU1',expectedRevision:1,actor:f.request.actor,operation:'verification-record',evidence:{kind:'finding',messageRef:'fix',data}};
+  assert.equal(gate(f).decision,'allow');
+  data.changeFingerprint=other;
+  assert.deepEqual(gate(f).ruleIds,['cooperative.finding-resolution']);
+ });
+ await t.test('follow-up acceptance',async()=>{
+  const {evaluateCooperativeAcceptance}=await import('../../lib/runtime/acceptance.mjs');
+  const f=followUpFixture();
+  f.evidence.changes.finalBeforeCommit=other;
+  f.state.tasks.push(f.task);
+  f.state.assignments.push({taskId:'FU1',agentId:'implementer2',status:'active',source:'operator-attested'});
+  Object.assign(f.state.findings[0],resolved,{status:'closed',recheckRef:'review',recheckActor:{id:'reviewer1',role:'reviewer'}});
+  const request={requestId:'accept',expectedRevision:1,actor:f.request.actor,taskId:'FU1',operation:'accept',arguments:{messageRef:'accepted',criteria:f.task.criteria,checkIds:[],findingIds:['F1'],changeFingerprint:hash}};
+  const accept=()=>evaluateCooperativeAcceptance({state:f.state,request,evidence:f.evidence});
+  assert.equal(accept().reason,'Actual Git target index diff and exact paths required','current evidence reaches the Git check');
+  f.state.findings[0].changeFingerprint=other;
+  const held=accept();
+  assert.deepEqual(held.ruleIds,['cooperative.acceptance']);
+  assert.equal(held.reason,'Exact criteria, current required Tester checks and closed findings required');
+ });
+});
+
 function finalTesterFixture(){
  const f=fixture('final','check');
  f.state.tasks[0].status='accepted';

@@ -682,6 +682,7 @@
         "applyUnresolvedDisposition",
         "applyVersionTransition",
         "approval",
+        "committedFinalCorrection",
         "describeVersionChange",
         "evaluateCommittedImpact",
         "evaluateCooperativeVerification",

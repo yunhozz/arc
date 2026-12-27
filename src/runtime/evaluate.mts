@@ -1,7 +1,7 @@
 import {evaluateCooperativeExternal,reconcileCooperativeExternal,EXTERNAL_ACTIONS,unresolvedExternal} from './external.mjs';
 export {evaluateCooperativeExternal,reconcileCooperativeExternal};
 import {evaluateCooperativeAcceptance,prepareCooperativeCommit} from './acceptance.mjs';
-import {describeVersionChange,evaluateCooperativeVerification,evaluateUnresolvedDisposition,evaluateVersionTransition} from './verification.mjs';
+import {committedFinalCorrection,describeVersionChange,evaluateCooperativeVerification,evaluateUnresolvedDisposition,evaluateVersionTransition} from './verification.mjs';
 import {evaluateAssignmentDiscard,evaluateAssignmentEnd,prepareCooperativeAssignment} from './assignment.mjs';
 /**
  * @typedef {object} GateDecision
@@ -155,12 +155,16 @@ export function evaluateCooperative({policy,state,request,evidence}={} as {polic
   return request.input.operation==='assign-agent'?prepareCooperativeAssignment({policy,state,request:request.input,observations:{target:evidence.target,git:evidence.git}}):evaluateCooperativeVerification({state,request:request.input,evidence});
  }
  if(request.command==='record'&&(['check','review','finding'].includes(request.input.evidence.kind)||request.input.evidence.kind==='acceptance-evidence'&&request.input.evidence.data.kind==='task'))return evaluateCooperativeVerification({state,request:{...request.input,operation:'verification-record'},evidence});
+ const correction=request.command==='status'?committedFinalCorrection(state):null;
+ const currentCheck=(c:Dict)=>c.scope!=='final'?c.changeFingerprint===evidence.changes?.tasks?.[c.taskId]
+  :c.changeFingerprint===evidence.changes?.final||c.operation==='review'&&correction!==null&&
+   c.changeFingerprint===correction.finalFingerprint&&evidence.changes?.finalBeforeCommit===correction.finalFingerprint;
  if(request.command==='status'&&(state.tasks.some((t:Dict)=>t.invalidated||t.status==='committed'&&
   !state.commits.some((c:Dict)=>c.taskId===t.id&&c.postCommitFingerprint===evidence.changes?.tasks?.[t.id])&&
   !t.requiredChecks.every((descriptor:Dict)=>state.checks.some((c:Dict)=>c.scope==='task'&&c.taskId===t.id&&c.operation==='check'&&
    !c.stale&&c.status==='passed'&&c.verdict==='proven'&&typeof c.resultRef==='string'&&c.resultRef.length>0&&
    canonicalCooperativeRole(c.verificationActor?.role)==='tester'&&same(c.descriptor,descriptor)&&c.changeFingerprint===evidence.changes?.tasks?.[t.id])))||
-  state.findings.some((f:Dict)=>f.status!=='closed')||state.checks.some((c:Dict,index:number)=>c.descriptor?.kind!=='final-test'&&!(c.scope==='task'&&state.tasks.some((t:Dict)=>t.id===c.taskId&&t.status==='committed'))&&!state.checks.slice(index+1).some((next:Dict)=>next.scope===c.scope&&next.taskId===c.taskId&&same(next.descriptor,c.descriptor))&&(c.stale||c.status!=='passed'||c.changeFingerprint!==(c.scope==='final'?evidence.changes?.final:evidence.changes?.tasks?.[c.taskId])))))return hold('cooperative.verification-stale','Verification or findings require current evidence');
+  state.findings.some((f:Dict)=>f.status!=='closed')||state.checks.some((c:Dict,index:number)=>c.descriptor?.kind!=='final-test'&&!(c.scope==='task'&&state.tasks.some((t:Dict)=>t.id===c.taskId&&t.status==='committed'))&&!state.checks.slice(index+1).some((next:Dict)=>next.scope===c.scope&&next.taskId===c.taskId&&same(next.descriptor,c.descriptor))&&(c.stale||c.status!=='passed'||!currentCheck(c)))))return hold('cooperative.verification-stale','Verification or findings require current evidence');
  return {...base,decision:'allow',ruleIds:['cooperative.recorded'],requiredEvidence:[],nextActions:[],proposedTransition:null};
 }
 

@@ -317,6 +317,16 @@ async function namedFileIdentity(filename:string) {
  finally{await handle.close();}
 }
 
+/** The latest commit, when it is a reviewed final correction: its parent HEAD and the accepted final fingerprint. */
+export function committedFinalCorrection(state:JsonInput){
+ const commit=state.commits?.at(-1);
+ if(commit?.observationSource!=='local-git'||commit.commit!==state.target.head)return null;
+ if(!state.tasks.find((task:JsonInput)=>task.id===commit.taskId)?.followUp)return null;
+ const acceptance=state.acceptances?.find((entry:JsonInput)=>entry.id===commit.acceptanceId);
+ const parent=acceptance?.descriptor?.parent,finalFingerprint=acceptance?.finalFingerprint;
+ return text(parent)&&hash(finalFingerprint)?{parent,finalFingerprint}:null;
+}
+
 export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{state:JsonInput;gitRunner?:GitRunner}){
  const inventory=await gitRunner({cwd:state.target.realpath,args:['ls-files','--cached','--others','--exclude-standard','-z']});
  if(inventory?.status!==0||inventory.error||!Buffer.isBuffer(inventory.stdout))throw Error('Verification inventory query failed');
@@ -346,7 +356,11 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
  const transitionSnapshot={index:transitionIndex.sort((a,b)=>a.path.localeCompare(b.path)),files:rows.map(row=>({...row,path:path.relative(state.target.realpath,row.path).split(path.sep).join('/')}))};
  const excluded=new Set(approvedDocumentPaths(state));
  const includes=(row:JsonInput)=>!excluded.has(row.path);
- return {tasks,taskSnapshots,final:fingerprintRequest({scope:'final',target:state.target,index:indexRows.filter(includes),rows:rows.filter(includes)}),transitionSnapshot};
+ const finalRows={index:indexRows.filter(includes),rows:rows.filter(includes)};
+ const finalFingerprint=(target:JsonInput)=>fingerprintRequest({scope:'final',target,...finalRows});
+ const correction=committedFinalCorrection(state);
+ return {tasks,taskSnapshots,final:finalFingerprint(state.target),transitionSnapshot,
+  ...(correction?{finalBeforeCommit:finalFingerprint({...state.target,head:correction.parent})}:{})};
 }
 
 const matchesUnresolved=(entry:JsonInput,item:JsonInput)=>entry.kind==='unmatched-result'&&!entry.resolvedBy&&entry.requestId===item.intentId&&entry.revision===item.revision;

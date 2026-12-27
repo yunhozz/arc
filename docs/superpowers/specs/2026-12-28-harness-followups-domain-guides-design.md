@@ -1,6 +1,6 @@
 # ARC 하네스 후속 작업과 분야별 안내서 설계
 
-- 버전: **v1**
+- 버전: **v2** (v1에서 바뀐 것: 7절 `coordination-common.md:333` 문안의 "there"를 대상이 분명한 표현으로 바꿈)
 - 작성일: 2026-12-28
 - 기준: branch `feat/harness-flow-multi-plan`, HEAD `e647190175a861519d718fc053bc77a58e5c6b0d`
 - 난이도: Architectural, 위험: significant
@@ -346,7 +346,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 | `cooperative-cli.md:9` | 3단계 교체 | "3. Review the Implementer result and leave the task's implementation paths unstaged. Read `status.changeFingerprints.tasks[taskId]` with `arc_status` `view: \"compact\"` for check `prepare`." |
 | `cooperative-cli.md:11` | 5단계 교체 | "5. After Tester passes, stage the task's implementation paths, its progress records and all pending approved document revisions it must carry. Prepare acceptance." |
 | `cooperative-cli.md:65` | 문장 교체 | "Use the descriptor from registration and the observed task fingerprint." |
-| `coordination-common.md:333` | 추가 | "Orchestrator also stages nothing there: a changed `git status` code counts as a dispatch change." |
+| `coordination-common.md:333` | 추가 | "Orchestrator also stages nothing in a worktree that a bridge dispatch is using: a changed `git status` code counts as a dispatch change." |
 | `coordination-common.md:241` | 추가 | "After the child returns, compare the `arc-routing rev: <revision>` line of its final report with the lease revision. On a mismatch, record the terminal event, reject the result, hold the role as `native_profile_reload_unverified` and apply Stop and inspect to any file change. A missing line is recorded as unverified without a hold. The line is `operator-attested`, does not replace the comparison before spawning and is omitted from text relayed to the user." |
 | `coordination-common.md:63-70` 목록 | 항목 추가 | "- Domain guides: give each native role the absolute path of every guide chosen under [domain guides](domains/common.md) that its work needs; append the full guide text to a bridge brief, because some bridge sandboxes cannot read installed references." |
 | `planning-common.md:179` | 첫 문장 뒤에 추가 | "Before that assignment and before a Small briefing, choose at most two [domain guides](domains/common.md)." |
@@ -444,7 +444,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 | AC-13 | 8.2의 파일에 diff가 없다 | `git diff --name-only` |
 | AC-14 | rule pin, 역할 정책, runtime export, protected-files, runtime 해시, 설치 결과, 렌더링 기준, `MANIFEST.sha256` 확인이 통과한다 | `runtime-ts-contract`, `instruction-layout`, `runtime-versions`, `plan` 테스트, golden을 쓰는 테스트, manifest 확인 |
 
-7절 문안을 현재 파일의 교체 대상과 대조해 계산한 증가량은 1,787바이트다. 네 플랫폼이 같은 공통 파일을 쓰므로 증가량도 같다. AC-12는 실제 파일로 다시 잰다.
+7절 문안을 현재 파일의 교체 대상과 대조해 계산한 증가량은 1,827바이트다. 네 플랫폼이 같은 공통 파일을 쓰므로 증가량도 같다. AC-12는 실제 파일로 다시 잰다.
 
 ## 11. 작업 순서와 의존
 

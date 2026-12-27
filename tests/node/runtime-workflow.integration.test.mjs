@@ -197,7 +197,7 @@ for(const [shared,tampered,finalOperation] of [[false,false],[true,false],[true,
   git('commit','-qm','follow-up');
   await invoke('reconcile',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'commit:follow-up',data:{commit:git('rev-parse','HEAD')}}});
   const afterFix=await status();
-  if(isCheck)assert.equal(afterFix.decision,'allow',afterFix.reason);
+  assert.equal(afterFix.decision,'allow',afterFix.reason);
   assert.equal(afterFix.state.findings.at(-1).status,'closed');
   assert.equal(afterFix.state.commits.length,beforeFix.state.commits.length+1);
   assert.deepEqual(afterFix.state.checks.filter(c=>c.scope==='task'),beforeFix.state.checks.filter(c=>c.scope==='task'));
@@ -458,6 +458,58 @@ async function committedMultiPlanRepo(t,scoped=false){
  assert.equal(check.stale,false);
  return {f,checkId,state};
 }
+
+async function reviewFinal(f,stage,verdict,findingIds){
+ const changeFingerprint=(await f.status()).changeFingerprints.final;
+ const data={scope:'final',actor:{id:'final-reviewer:'+stage,role:'reviewer'},descriptor:{kind:'source-review',paths:[f.root]},changeFingerprint};
+ const intent=await f.invoke('prepare',{operation:'review',arguments:{...data,...(findingIds?{findingIds}:{})}});
+ const passed=verdict==='proven';
+ const out=await f.submit('result',{intentId:intent.requestId,result:{status:passed?'succeeded':'failed',messageRef:'final-review:'+stage,data:{...data,verdict}}});
+ assert.equal(out.decision,passed?'allow':'hold',out.reason);
+ return intent.requestId;
+}
+async function commitReviewedCorrection(f,id,progress={}){
+ const findingIds=[(await reviewFinal(f,id+':found','unmet'))+':failure'],filename=id+'.mjs';
+ const {state}=await f.status();
+ const task={id,paths:[path.join(f.root,filename),...f.documents.map(doc=>doc.path)],criteria:['corrected'],requiredChecks:[],dependencies:state.tasks.map(task=>task.id),
+  approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,followUp:{findingIds}};
+ await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+id,data:{kind:'task',task}}});
+ const agentId=await f.assign(task);
+ await f.write(filename,'export default "corrected";\n');
+ for(const [name,bytes] of Object.entries(progress))await f.write(name,bytes);
+ f.git('add',filename,...Object.keys(progress));
+ const {changeFingerprints}=await f.status();
+ await f.invoke('record',{evidence:{kind:'finding',messageRef:'resolve:'+id,data:{action:'resolve',id:findingIds[0],actor:{id:agentId,role:'implementer'},changeFingerprint:changeFingerprints.final}}});
+ await reviewFinal(f,id+':recheck','proven',findingIds);
+ const accepted=await f.invoke('prepare',{operation:'accept',taskId:id,arguments:{messageRef:'accepted:'+id,criteria:task.criteria,checkIds:[],findingIds,changeFingerprint:changeFingerprints.tasks[id]}});
+ await f.commitTask(id,accepted.requestId);
+ return changeFingerprints.final;
+}
+for(const count of [1,2])test(`W4: status allows ${count} reviewed correction commit(s)`,multiPlanGit,async t=>{
+ const {f}=await committedMultiPlanRepo(t);
+ for(let index=1;index<=count;index++){
+  const reviewed=await commitReviewedCorrection(f,'FU'+index,index===1?{'plan-a.md':'- [x] alpha-T1\n'}:{});
+  const status=await f.status();
+  assert.notEqual(status.changeFingerprints.final,reviewed);
+  assert.equal(status.decision,'allow',status.reason);
+ }
+});
+test('W4: changes after the reviewed correction commit are held',multiPlanGit,async t=>{
+ const {f}=await committedMultiPlanRepo(t);
+ await commitReviewedCorrection(f,'FU1');
+ const rules=async()=>{const {decision,ruleIds}=await f.status();return decision==='allow'?[]:ruleIds;};
+ assert.deepEqual(await rules(),[]);
+ await f.write('stray.mjs','stray\n');
+ assert.deepEqual(await rules(),['cooperative.verification-stale']);
+ await fs.rm(path.join(f.root,'stray.mjs'));
+ assert.deepEqual(await rules(),[]);
+ f.git('update-index','--chmod=+x','alpha-T1.mjs');
+ assert.deepEqual(await rules(),['cooperative.verification-stale']);
+ f.git('update-index','--chmod=-x','alpha-T1.mjs');
+ assert.deepEqual(await rules(),[]);
+ f.git('commit','--allow-empty','-qm','outside');
+ assert.deepEqual(await rules(),['cooperative.target']);
+});
 
 async function openKnownFailures(f,checkId){
  for(const id of knownFindingIds)await f.invoke('record',openKnownFailure(checkId,id));

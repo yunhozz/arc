@@ -1,9 +1,9 @@
 # ARC 하네스 후속 작업과 분야별 안내서 구현 계획
 
-- 버전: **v1**
+- 버전: **v2** (v1에서 바뀐 것: 명세 v2의 `coordination-common.md:333` 문안을 FD-05에서 적용)
 - 작성일: 2026-12-28
-- 명세: `docs/superpowers/specs/2026-12-28-harness-followups-domain-guides-design.md` v1, SHA-256 `9bd12b1784d447fd8835aa4b92ee52c76ecc15ef17456ddedace7de38b6e8a80`
-- 명세 승인: `spec-approval-20261228`. pending spec diff 없음
+- 명세: `docs/superpowers/specs/2026-12-28-harness-followups-domain-guides-design.md` v2, SHA-256 `b3f5faaf852cf5b77bd6ac6e579c64d56cb4f514b70976a5b13b5fec3aec7759`
+- 명세 승인: v1 `spec-approval-20261228`, v2 `delegated-revision-approval-20261228-v2`
 - 대상: `/Users/yunho/Desktop/project/arc`, branch `feat/harness-flow-multi-plan`, BASE `e647190175a861519d718fc053bc77a58e5c6b0d`
 - 난이도: Architectural, 위험: significant
 
@@ -518,7 +518,7 @@ test('common.md links every domain guide and has no broken link', () => {
 
 ### 단계
 
-- [ ] **1. 단위 테스트를 쓴다.** `runtime-verification.test.mjs`의 FD-01 테스트 뒤에 넣는다.
+- [x] **1. 단위 테스트를 쓴다.** `runtime-verification.test.mjs`의 FD-01 테스트 뒤에 넣는다.
 
 ```js
 test('changes report the final fingerprint from before a recorded correction commit',async t=>{
@@ -603,7 +603,7 @@ test('only status may use the fingerprint from before the correction commit',asy
 });
 ```
 
-- [ ] **2. `status` hold 사례를 쓴다.** `runtime-cooperative.test.mjs:459` 뒤에 넣는다.
+- [x] **2. `status` hold 사례를 쓴다.** `runtime-cooperative.test.mjs:459` 뒤에 넣는다.
 
 ```js
 test('status accepts a committed correction only as reviewed and accepted',async t=>{
@@ -640,7 +640,7 @@ test('status accepts a committed correction only as reviewed and accepted',async
 });
 ```
 
-- [ ] **3. 통합 테스트를 쓴다.** `runtime-workflow.integration.test.mjs:200`을 `assert.equal(afterFix.decision,'allow',afterFix.reason);`로 바꾼다. `committedMultiPlanRepo` 뒤에 다음을 넣는다.
+- [x] **3. 통합 테스트를 쓴다.** `runtime-workflow.integration.test.mjs:200`을 `assert.equal(afterFix.decision,'allow',afterFix.reason);`로 바꾼다. `committedMultiPlanRepo` 뒤에 다음을 넣는다.
 
 ```js
 async function reviewFinal(f,stage,verdict,findingIds){
@@ -697,9 +697,9 @@ test('W4: changes after the reviewed correction commit are held',multiPlanGit,as
 });
 ```
 
-- [ ] **4. RED를 확인한다.** 새 단위 테스트는 `committedFinalCorrection`이 없어 실패하고, `:200`의 review 사례와 `W4:` 테스트는 `cooperative.verification-stale`로 실패한다. "only status may use…" 테스트는 기존 동작을 고정하므로 처음부터 통과할 수 있다. 작업 보고에 그렇게 적는다.
+- [x] **4. RED를 확인한다.** 새 단위 테스트는 `committedFinalCorrection`이 없어 실패하고, `:200`의 review 사례와 `W4:` 테스트는 `cooperative.verification-stale`로 실패한다. "only status may use…" 테스트는 기존 동작을 고정하므로 처음부터 통과할 수 있다. 작업 보고에 그렇게 적는다.
 
-- [ ] **5. `verification.mts`를 고친다.** `readCooperativeChanges` 앞에 넣는다.
+- [x] **5. `verification.mts`를 고친다.** `readCooperativeChanges` 앞에 넣는다.
 
 ```ts
 /** The latest commit, when it is a reviewed final correction: its parent HEAD and the accepted final fingerprint. */
@@ -722,7 +722,7 @@ export function committedFinalCorrection(state:JsonInput){
   ...(correction?{finalBeforeCommit:finalFingerprint({...state.target,head:correction.parent})}:{})};
 ```
 
-- [ ] **6. `evaluate.mts`를 고친다.** `./verification.mjs` import에 `committedFinalCorrection`을 더한다. `:158` 앞에 넣는다.
+- [x] **6. `evaluate.mts`를 고친다.** `./verification.mjs` import에 `committedFinalCorrection`을 더한다. `:158` 앞에 넣는다.
 
 ```ts
  const correction=request.command==='status'?committedFinalCorrection(state):null;
@@ -733,9 +733,9 @@ export function committedFinalCorrection(state:JsonInput){
 
 `:163`의 `c.changeFingerprint!==(c.scope==='final'?evidence.changes?.final:evidence.changes?.tasks?.[c.taskId])`를 `!currentCheck(c)`로 바꾼다. 같은 줄의 다른 조건은 바꾸지 않는다.
 
-- [ ] **7. 지침을 고친다.** 명세 7절의 `verification-common.md:171`과 `:192` 행을 적용한다.
-- [ ] **8. 고정값을 갱신한다.** 빌드 뒤 `runtime-exports.json`의 `verification.mjs`에 `committedFinalCorrection`을 넣고 `baselineHash`를 실제 값으로 바꾼다. `shasum -a 256 lib/runtime/evaluate.mjs shared/skill/runtime/evaluate.mjs`의 값으로 `instruction-contracts.json` protected map의 두 해시만 바꾼다. 기존 값의 표기 형식을 유지한다.
-- [ ] **9. GREEN을 확인한다.** 필수 검사를 실행한다. `rg -n 'finalBeforeCommit' src`의 결과는 `verification.mts`의 반환 1곳과 `evaluate.mts`의 비교 1곳뿐이어야 한다.
+- [x] **7. 지침을 고친다.** 명세 7절의 `verification-common.md:171`과 `:192` 행을 적용한다.
+- [x] **8. 고정값을 갱신한다.** 빌드 뒤 `runtime-exports.json`의 `verification.mjs`에 `committedFinalCorrection`을 넣고 `baselineHash`를 실제 값으로 바꾼다. `shasum -a 256 lib/runtime/evaluate.mjs shared/skill/runtime/evaluate.mjs`의 값으로 `instruction-contracts.json` protected map의 두 해시만 바꾼다. 기존 값의 표기 형식을 유지한다.
+- [x] **9. GREEN을 확인한다.** 필수 검사를 실행한다. `rg -n 'finalBeforeCommit' src`의 결과는 `verification.mts`의 반환 1곳과 `evaluate.mts`의 비교 1곳뿐이어야 한다.
 
 **완료 기준:** AC-4, AC-6, AC-7. AC-8 중 W4 문안.
 
@@ -901,7 +901,7 @@ export const revisionBodyLine = (revision:unknown) => `ARC routing revision: \`$
 **범위:** 명세 6.4, 7절의 남은 행과 운영 문서 표.
 
 **Files:**
-- 변경: `shared/skill/references/verification-common.md`(`:25`의 두 행), `coordination-common.md`(`:63-70` 목록), `planning-common.md`(`:179`)
+- 변경: `shared/skill/references/verification-common.md`(`:25`의 두 행), `coordination-common.md`(`:63-70` 목록, `:333`의 문장 하나), `planning-common.md`(`:179`)
 - 변경: `docs/harness-operation-ko.md`, `docs/harness-operation.md`
 - 변경: `tests/node/fixtures/rule-pins.json`(`RP-973`의 `text`)
 - 변경 없음: 네 `SKILL.md`(크기 제한에 가까워 연결 문장을 `planning-common.md`에 둔다), README(설명 범위가 같다)
@@ -923,7 +923,7 @@ export const revisionBodyLine = (revision:unknown) => `ARC routing revision: \`$
 - [ ] **2. `verification-common.md:25`를 고친다.** 명세 7절의 두 행(목록 교체, 문장 추가)을 적용한다.
 - [ ] **3. RED를 확인한다.** `node tests/node/fixtures/rule-pins.mjs check`가 `RP-973` 하나만 실패로 보고해야 한다. 다른 ID가 나오면 멈춘다.
 - [ ] **4. `RP-973`을 갱신한다.** `rg -n -A4 '"RP-973"' tests/node/fixtures/rule-pins.json`으로 현재 `text`를 읽는다. 그 문장에서 괄호 안 목록만 명세의 새 목록으로 바꾼 값을 `node tests/node/fixtures/rule-pins.mjs set RP-973 '<새 text>'`로 넣는다. 다시 `check`를 실행하면 통과한다.
-- [ ] **5. 나머지 연결 문장을 넣는다.** `coordination-common.md`의 `:63-70` 목록 끝에 `Domain guides` 항목을 더하고, `planning-common.md:179`의 첫 문장 뒤에 명세의 문장을 더한다.
+- [ ] **5. 나머지 연결 문장을 넣는다.** `coordination-common.md`의 `:63-70` 목록 끝에 `Domain guides` 항목을 더하고, `planning-common.md:179`의 첫 문장 뒤에 명세의 문장을 더한다. FD-01이 `coordination-common.md:333` 끝에 넣은 `Orchestrator also stages nothing there: …` 문장은 명세 v2의 문장으로 바꾼다.
 - [ ] **6. 운영 문서 두 판을 고친다.** 명세 7절의 운영 문서 표 3행을 적용한다. 새 절은 UI 스킬 절(`:262-266`) 뒤, 다음 제목 앞에 둔다. 두 판의 위치와 문단 수를 같게 한다.
 - [ ] **7. 명세 7절 전체를 대조한다.** 표의 지침 17행과 운영 문서 3행마다 파일과 줄 번호를 작업 보고에 적는다. 교체 전의 문장이 남아 있지 않아야 한다.
 
@@ -981,7 +981,7 @@ rg -o 'references/domains/[a-z]+\.md' tests/node/fixtures/installed-layout-golde
 rg -o 'references/verification-common\.md' tests/node/fixtures/installed-layout-golden.json | wc -l
 ```
 
-- [ ] **4. 지침 크기를 잰다.** 기준값과의 차이가 플랫폼마다 0 이상 2,000 이하여야 한다. 명세의 계산값은 1,787이다.
+- [ ] **4. 지침 크기를 잰다.** 기준값과의 차이가 플랫폼마다 0 이상 2,000 이하여야 한다. 명세의 계산값은 1,827이다.
 
 ```bash
 for p in claude:544267 codex:540989 gemini:541274 grok:542788; do

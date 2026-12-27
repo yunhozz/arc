@@ -458,6 +458,39 @@ test('status accepts current Tester evidence for every required check of a commi
  assert.equal(rechecked.decision,'allow',rechecked.reason);
 });
 
+test('status accepts a committed correction only as reviewed and accepted',async t=>{
+ const {evaluateCooperative}=await import('../../lib/runtime/evaluate.mjs');
+ const f=await committedWorkflow(t),state=await f.readState(),digest=n=>'sha256:'+String(n).repeat(64),reviewed=digest(4);
+ state.tasks=[state.tasks[0],{...state.tasks[0],id:'FU1',requiredChecks:[],dependencies:['T1'],followUp:{findingIds:['F1']}}];
+ state.commits[0].postCommitFingerprint=digest(6);
+ state.commits.push({...state.commits[0],taskId:'FU1',requestId:'commit2',acceptanceId:'accept2',commit:state.target.head,paths:['fix.mjs'],postCommitFingerprint:digest(7)});
+ state.acceptances.push({id:'accept2',taskId:'FU1',source:'operator-attested',finalFingerprint:reviewed,descriptor:{parent:'b'.repeat(40)}});
+ state.checks.push({id:'review2',scope:'final',operation:'review',status:'passed',verdict:'proven',stale:false,descriptor:{kind:'source-review',paths:[f.cwd]},
+  changeFingerprint:reviewed,verificationActor:{id:'reviewer',role:'reviewer'},resultRef:'review',source:'operator-attested'});
+ const changes={tasks:{T1:digest(6),FU1:digest(7)},final:digest(5),finalBeforeCommit:reviewed};
+ const status=(mutate=()=>{})=>{
+  const input=structuredClone({state,changes});
+  mutate(input);
+  return evaluateCooperative({state:input.state,request:{command:'status'},evidence:{target:input.state.target,versions:input.state.versions,changes:input.changes}});
+ };
+ const accepted=status();
+ assert.equal(accepted.decision,'allow',accepted.reason);
+ for(const [name,mutate] of Object.entries({
+  'files or index changed':({changes})=>{changes.finalBeforeCommit=digest(8);},
+  'no recomputed fingerprint':({changes})=>{delete changes.finalBeforeCommit;},
+  'another task committed last':({state})=>{state.commits.push({...state.commits[0],requestId:'commit3',commit:state.target.head});},
+  'stale review':({state})=>{state.checks.at(-1).stale=true;},
+  'review did not pass':({state})=>{state.checks.at(-1).status='failed';},
+  'accepted fingerprint differs from the review':({state})=>{state.acceptances.at(-1).finalFingerprint=digest(8);},
+  'reviewed fingerprint differs from the acceptance':({state})=>{state.checks.at(-1).changeFingerprint=digest(8);},
+  'open finding':({state})=>{state.findings.push({id:'F2',scope:'final',origin:'final-review',status:'open',source:'operator-attested'});},
+ }))await t.test(name,()=>{
+  const held=status(mutate);
+  assert.equal(held.decision,'hold');
+  assert.deepEqual(held.ruleIds,['cooperative.verification-stale']);
+ });
+});
+
 async function plannerStart(t){
  const f=await start(t);f.call=async(command,input)=>api.runCooperativeCommand({...f.args,command,input});
  f.send=async(kind,data,messageRef)=>{const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));return f.call('record',{requestId:'record:'+messageRef,expectedRevision:state.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind,messageRef,data}});};
