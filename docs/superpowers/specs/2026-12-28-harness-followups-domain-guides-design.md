@@ -1,6 +1,6 @@
 # ARC 하네스 후속 작업과 분야별 안내서 설계
 
-- 버전: **v3** (v2에서 바뀐 것: W2로 기대값이 바뀌는 `grok-bridge.test.mjs`를 8.1과 9절에 더함. v1에서 바뀐 것: 7절 `coordination-common.md:333` 문안의 "there"를 대상이 분명한 표현으로 바꿈)
+- 버전: **v6** (v5에서 바뀐 것: 재검토 지적 F4를 반영해 3.4의 실행 파일 이름 변경 절차를 고침. v4에서 바뀐 것: 재검토 지적 F3을 반영해 3.4와 7절에 실행 파일의 이름 변경을 더함. v3에서 바뀐 것: 최종 검토 지적 F1, F2를 반영해 3.2, 3.4, 7절, 8.1, 10절을 보완. v2에서 바뀐 것: W2로 기대값이 바뀌는 `grok-bridge.test.mjs`를 8.1과 9절에 더함. v1에서 바뀐 것: 7절 `coordination-common.md:333` 문안의 "there"를 대상이 분명한 표현으로 바꿈)
 - 작성일: 2026-12-28
 - 기준: branch `feat/harness-flow-multi-plan`, HEAD `e647190175a861519d718fc053bc77a58e5c6b0d`
 - 난이도: Architectural, 위험: significant
@@ -54,14 +54,24 @@ export function taskFingerprint(snapshot){
 | 새 파일, 내용 수정, 삭제, 이름 변경, 실행 권한 변경 | 셋 다 같다 |
 | 내용, 권한, 존재 여부가 다시 바뀜 | 달라진다 |
 
+**실행 권한을 무시하는 저장소(`core.fileMode=false`)**: `git diff`가 index와 작업 파일의 권한 차이를 알리지 않으므로, 3.3의 검사만으로는 검사 뒤에 index에서만 바뀐 실행 권한을 막지 못한다. 이 저장소에서만 index의 실행 권한을 task 지문에 넣는다.
+- `readCooperativeChanges`가 같은 runner로 `git config --type=bool --get core.fileMode`를 읽는다. 출력이 `false`일 때만 적용한다. 값이 없으면(종료 코드 1) Git의 기본값인 `true`로 본다. 그 밖의 실패는 오류로 끝낸다.
+- 적용할 때 index에서 `100755`인 경로의 task 행에 `indexMode:'100755'`를 더한다. `100644`이거나 index에 없는 새 파일의 행은 그대로다. 이 설정에서는 새 파일이 `100644`로 stage되므로 stage 전후의 지문이 같다.
+- 이 필드는 `taskSnapshots`의 행에만 넣는다. `final` 계산과 `transitionSnapshot`은 바꾸지 않는다.
+- 이 설정에서 `100755` 파일을 가진 옛 커밋 기록은 전환 뒤 새 지문과 맞지 않아 hold될 수 있다. 3.5의 Tester 재검사로 풀린다.
+
 ### 3.3 stage한 내용과 검사한 내용이 같다는 보장
-지문이 index를 보지 않아도 다음 검사가 다른 내용의 수락과 커밋을 막는다. 이 코드는 바꾸지 않는다.
+지문이 index를 보지 않아도(3.2의 실행 권한 예외 제외) 다음 검사가 다른 내용의 수락과 커밋을 막는다. 이 코드는 바꾸지 않는다.
 - 수락과 커밋을 준비할 때 `validateGitPreflight`가 범위 안의 unstaged, untracked 파일을 거부한다(`src/runtime/acceptance.mts:82-84`, `:110`, `src/runtime/git-evidence.mts:438-443`).
 - 다른 task의 파일이 stage되어 있으면 `Index includes another task changes`로 hold한다(`acceptance.mts:52-58`, `:84`, `:111`).
 - 커밋 기록 때 index tree와 커밋 tree를 비교한다(`acceptance.mts:129`).
 
 ### 3.4 예외와 순서
-- **Git이 무시하는 파일**을 새로 추가하거나 추적에서만 빼는 경우에는 목록에 나타나는지가 stage에 따라 달라진다. 이런 경로만 지문을 읽기 전에 stage한다. 잊으면 수락 때 지문이 달라 hold되므로 잘못 통과하지 않는다(`acceptance.mts:41`).
+- **Git이 무시하는 파일**을 새로 추가하거나 추적에서만 빼는 경우에는 목록에 나타나는지가 stage에 따라 달라진다. 이런 경로는 지문을 읽기 전에 stage한다. 잊으면 수락 때 지문이 달라 hold되므로 잘못 통과하지 않는다(`acceptance.mts:41`).
+- **파일과 폴더가 서로 바뀐 경로**: stage하기 전에는 지문을 읽을 수 없어 오류로 끝난다. 없어진 경로와 새 경로를 모두 지문을 읽기 전에 stage한다.
+- **대소문자만 바뀐 이름**: `core.ignorecase=true`에서는 stage 전후의 경로 표기가 달라 지문이 달라진다. 지문을 읽기 전에 stage한다. 잊으면 수락 때 hold된다.
+- **`core.fileMode=false`에서 실행 권한 변경**: index에서만 바꿀 수 있으므로 지문을 읽기 전에 stage한다.
+- **`core.fileMode=false`에서 실행 파일의 이름 변경**: `git add -A`로 stage하면 새 경로가 `100644`로 들어가 실행 권한이 빠진다. 작업 폴더에서 이미 이름을 바꿨다면 `git mv`는 원본이 없어 실패한다. 지문을 읽기 전에 두 경로를 stage하고 새 경로에 `git update-index --chmod=+x`를 적용하면 권한이 유지되고 지문에도 들어간다.
 - **검사 결과 기록 순서**: 검사 결과는 준비 때의 HEAD가 현재 HEAD와 같아야 현재 증거로 남는다(`verification.mts:273`). 실행 중인 task 검사 결과를 모두 기록한 뒤 다른 task를 커밋한다.
 - **효과의 범위**: Tester는 다른 task의 stage나 커밋을 기다리지 않는다. 커밋은 지금처럼 실행 중인 bridge가 끝난 뒤 한 번에 하나씩 한다.
 
@@ -333,7 +343,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 
 | 위치 | 방식 | 새 영어 문안 |
 |---|---|---|
-| `verification-common.md:161` | 앞 두 문장 교체. `See [Cooperative CLI examples]…` 문장은 유지 | "The task fingerprint covers file content, mode and presence, not the index: leave the task's implementation paths unstaged until its checks pass. Before sampling it, stage only a path whose tracking Git hides: an ignored file that the task adds or untracks. The final fingerprint still covers the index and HEAD. Record all running task check results before committing another task; a result recorded after HEAD changes is stale." |
+| `verification-common.md:161` | 앞 두 문장 교체. `See [Cooperative CLI examples]…` 문장은 유지 | "The task fingerprint covers file content, mode and presence, not the index: leave the task's implementation paths unstaged until its checks pass. Before sampling it, stage only an ignored file that the task adds or untracks, a file and directory that replace each other, a case-only rename, or a mode change or executable rename when `core.fileMode` is false. The final fingerprint still covers the index and HEAD. Record all running task check results before committing another task; a result recorded after HEAD changes is stale." |
 | `verification-common.md:165` | 문장 교체 | "For a task Tester recheck, first record the previous intent's result, then prepare a new check at the current fingerprint and resume the Tester." |
 | `verification-common.md:171` | 추가 | "Keep the review `paths` identical in every recheck; `status` replaces an earlier check only with a later one of the same descriptor." |
 | `verification-common.md:184` | 문장 교체 | "Stage the task's implementation paths together with its progress records after Tester passes and before acceptance." |
@@ -367,7 +377,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 
 | 파일 | 내용 |
 |---|---|
-| `src/runtime/verification.mts` | W1 `taskFingerprint`와 옛 기록 변환, W4 `committedFinalCorrection`과 `finalBeforeCommit` |
+| `src/runtime/verification.mts` | W1 `taskFingerprint`, `core.fileMode=false`의 실행 권한, 옛 기록 변환, W4 `committedFinalCorrection`과 `finalBeforeCommit` |
 | `src/runtime/cooperative.mts` | W1: `:238`의 두 지문 계산 |
 | `src/runtime/evaluate.mts` | W4: `:163`의 final 검토 비교 |
 | `src/runtime/role-dispatch-policy.mts` | W2: `revisionBodyLine` |
@@ -431,7 +441,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 | ID | 완료 기준 | 확인 방법 |
 |---|---|---|
 | AC-1 | 새 파일, 내용 수정, 삭제, 이름 변경, 권한 변경의 5개 사례에서 task 지문이 stage 전, stage 후, 커밋 후에 같다. 각 사례에서 내용, 권한, 존재를 다시 바꾸면 달라진다 | `runtime-verification.test.mjs`, 실제 임시 Git 저장소 |
-| AC-2 | stage한 내용과 작업 파일이 다름, 범위 안의 unstaged 파일, 범위 안의 untracked 파일, 다른 task의 staged 파일이라는 4개 사례에서 수락 준비가 hold된다 | `runtime-workflow.integration.test.mjs`(통합) |
+| AC-2 | stage한 내용과 작업 파일이 다름, 범위 안의 unstaged 파일, 범위 안의 untracked 파일, 다른 task의 staged 파일, `core.fileMode=false`에서 검사 뒤 index의 실행 권한만 바뀜(추가와 제거)이라는 사례에서 수락 준비가 hold된다. 같은 설정에서 권한을 먼저 stage하고 검사한 변경은 수락된다 | `runtime-workflow.integration.test.mjs`(통합) |
 | AC-3 | 옛 지문의 커밋이 전환 뒤 새 지문이 되고 `status`의 해당 hold가 없다. snapshot이 없거나 근거가 맞지 않는 커밋은 바뀌지 않는다. 전환 뒤 파일이 바뀐 커밋은 hold된다. 변환하지 못한 task는 Tester 재검사로 풀린다. 버전은 `cooperative-9`다 | `runtime-cooperative.test.mjs`, `runtime-verification.test.mjs` |
 | AC-4 | `final` 지문의 계산식과 `RP-414`, `RP-416`, `RP-430`, `RP-483`, `RP-1006`, `RP-1021` 문장이 바뀌지 않는다. 검토 준비, finding 해결, 최초 final 검토, 후속 수락은 `changes.final`만 비교한다. 이 네 곳에 `finalBeforeCommit`과만 같은 지문을 주면 hold된다 | `runtime-verification.test.mjs`, `node tests/node/fixtures/rule-pins.mjs check` |
 | AC-5 | stage하지 않은 두 task의 검사 결과를 모두 기록한 뒤, 재검사 없이 차례로 stage, 수락, 커밋할 수 있다 | `runtime-workflow.integration.test.mjs`(통합) |
@@ -445,7 +455,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 | AC-13 | 8.2의 파일에 diff가 없다 | `git diff --name-only` |
 | AC-14 | rule pin, 역할 정책, runtime export, protected-files, runtime 해시, 설치 결과, 렌더링 기준, `MANIFEST.sha256` 확인이 통과한다 | `runtime-ts-contract`, `instruction-layout`, `runtime-versions`, `plan` 테스트, golden을 쓰는 테스트, manifest 확인 |
 
-7절 문안을 현재 파일의 교체 대상과 대조해 계산한 증가량은 1,827바이트다. 네 플랫폼이 같은 공통 파일을 쓰므로 증가량도 같다. AC-12는 실제 파일로 다시 잰다.
+7절 문안을 현재 파일의 교체 대상과 대조해 계산한 증가량은 1,929바이트다. 네 플랫폼이 같은 공통 파일을 쓰므로 증가량도 같다. AC-12는 실제 파일로 다시 잰다.
 
 ## 11. 작업 순서와 의존
 
@@ -527,6 +537,9 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 | "A" | W1: task 지문에서 index를 빼고 수락 직전에만 stage |
 | "이 작업도 문서 개정 승인은 나 대신 진행해" | 첫 승인 뒤, 정해진 목표 안의 문서 개정만 Orchestrator가 승인. 시작 확인, 명세 승인, 계획 승인은 사용자가 한다 |
 | "지난 작업의 상태가 hold로 남은 문제 해결도 포함해줘. 현재 브랜치에서 계속 진행해." | W4 추가, 시작 요약 확인, 현재 브랜치에서 진행 |
+| "승인" (최종 검토 지적 F1은 프로그램 수정, F2는 지침 수정으로 진행할지 물은 데 대한 답) | v4의 3.2, 3.4, 7절, 10절 보완 |
+| "응" (재검토 지적 F3도 지침을 고칠지 물은 데 대한 답) | v5의 3.4, 7절 보완 |
+| "승인" (재검토 지적 F4의 명세 문장을 고치고 재검토 통과 시 커밋할지 물은 데 대한 답) | v6의 3.4 보완 |
 
 ## 작성자 판단 목록
 
@@ -553,6 +566,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 | J19 | 시작 단계의 문안 초안을 줄였다. 의미는 같다 | 2,000바이트 한도 |
 | J20 | 안내서 7개의 최종 영어 문장은 6.3을 바탕으로 Implementer가 쓴다 | 내용은 이 명세가 정하고 AC-11로 대조한다 |
 | J21 | 변환 기록의 `commit`에는 그 커밋 자신의 SHA를 넣는다 | 다른 커밋이 원인이 아니며, 기존 키만 쓴다. Orchestrator가 검토에서 정했다 |
+| J22 | `core.fileMode=false`에서 `100755`일 때만 필드를 더한다 | 실행 권한이 없는 파일의 옛 기록과 새 파일의 지문이 그대로 맞는다 |
 
 ## 남은 위험
 

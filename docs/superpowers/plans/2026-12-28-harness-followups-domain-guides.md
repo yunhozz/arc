@@ -1,9 +1,9 @@
 # ARC 하네스 후속 작업과 분야별 안내서 구현 계획
 
-- 버전: **v3** (v2에서 바뀐 것: FD-04에 `grok-bridge.test.mjs`를 더함. v1에서 바뀐 것: 명세 v2의 `coordination-common.md:333` 문안을 FD-05에서 적용)
+- 버전: **v6** (v5에서 바뀐 것: 재검토 지적 F4를 FD-07에 더함. v4에서 바뀐 것: 재검토 지적 F3을 FD-07에 더함. v3에서 바뀐 것: 최종 검토 지적 F1, F2를 고치는 FD-07을 더함. v2에서 바뀐 것: FD-04에 `grok-bridge.test.mjs`를 더함. v1에서 바뀐 것: 명세 v2의 `coordination-common.md:333` 문안을 FD-05에서 적용)
 - 작성일: 2026-12-28
-- 명세: `docs/superpowers/specs/2026-12-28-harness-followups-domain-guides-design.md` v3, SHA-256 `656796bebae384cf4e3d74355f9f13eb206d7191386386e3d3482ff252241c2c`
-- 명세 승인: v1 `spec-approval-20261228`, v2 `delegated-revision-approval-20261228-v2`, v3 `delegated-revision-approval-20261228-v3`
+- 명세: `docs/superpowers/specs/2026-12-28-harness-followups-domain-guides-design.md` v6, SHA-256 `20b7175e4ccf393163b011db2a2ee2d273ca583f701b9136c7038b816d1100fd`
+- 명세 승인: v1 `spec-approval-20261228`, v2 `delegated-revision-approval-20261228-v2`, v3 `delegated-revision-approval-20261228-v3`, v4 `user-revision-approval-20261228-v4`, v5 `user-revision-approval-20261228-v5`, v6 `user-revision-approval-20261228-v6`
 - 대상: `/Users/yunho/Desktop/project/arc`, branch `feat/harness-flow-multi-plan`, BASE `e647190175a861519d718fc053bc77a58e5c6b0d`
 - 난이도: Architectural, 위험: significant
 
@@ -1027,6 +1027,44 @@ done
 
 ---
 
+## FD-07. 최종 검토 지적 수정 (F1, F2, F3, F4)
+
+**목표:** `core.fileMode=false`에서 검사하지 않은 실행 권한이 수락되지 않게 하고, 먼저 stage해야 하는 경로를 지침에 모두 적는다. 최종 검토 뒤의 후속 task다.
+
+**Files:**
+- 변경: `src/runtime/verification.mts`, `tests/node/runtime-verification.test.mjs`, `tests/node/runtime-workflow.integration.test.mjs`, `tests/node/runtime-versions.test.mjs`, `shared/skill/references/verification-common.md`
+- 생성물: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+
+**Parallel:**
+- Batch: B6
+- After: FD-06
+- Paths: 위 파일 전부
+- Shared: none
+- Serial reason: 앞의 task가 바꾼 파일을 다시 고친다.
+
+### 단계
+
+- [x] **1. 실패하는 테스트를 먼저 쓴다.**
+  - 단위(`runtime-verification.test.mjs`): `core.fileMode=false`에서 내용만 바꾼 기존 파일, 새 파일, 이미 `100755`인 파일의 task 지문이 stage 전, 후, 커밋 후에 같다. `git update-index --chmod`로 실행 권한을 더하거나 빼면 task 지문이 달라진다. `core.fileMode=true`에서는 index 권한만 바뀌어도 task 지문이 그대로이고 행에 `indexMode`가 없다. 설정이 없을 때는 `true`와 같다. 설정 조회가 종료 코드 1이 아닌 값으로 실패하면 오류다. `final`과 `transitionSnapshot`에 `indexMode`가 들어가지 않는다.
+  - 통합(`runtime-workflow.integration.test.mjs`): `W1: acceptance is held`에 `core.fileMode=false`에서 검사 뒤 권한을 더한 사례와 뺀 사례를 더한다. 같은 설정에서 권한을 먼저 stage하고 검사하면 수락과 커밋이 되고 커밋 뒤 지문이 같은 사례도 더한다.
+- [x] **2. RED를 확인한다.** 새 권한 사례가 수락되거나 지문이 같아서 실패해야 한다.
+- [x] **3. 명세 3.2의 실행 권한 처리를 구현한다.** 새 export를 만들지 않는다. 명세 8.2의 파일은 고치지 않는다.
+- [x] **4. 지침을 고친다.** `verification-common.md:161`의 `Before sampling it, …` 문장을 명세 7절의 새 문장으로 바꾼다.
+- [x] **5. 고정값과 생성물을 갱신한다.** `runtime-versions.test.mjs`의 `baselineHash`를 새 값으로 바꾸고, `node scripts/build.mjs`, `npm run update:baselines`, `node scripts/update-manifest.mjs`를 차례로 실행한다. golden의 차이는 `verification-common.md`뿐이고, MANIFEST의 차이는 `verification-common.md`와 `verification.mjs` 두 곳뿐이어야 한다.
+- [x] **6. 관련 테스트를 실행하고 지침 크기를 잰다.** 플랫폼별 증가는 1,908바이트여야 한다.
+- [x] **7. 재검토 지적 F3을 고친다.** `verification-common.md:161`의 `or a mode change when`을 명세 7절의 새 문안 `or a mode change or executable rename when`으로 바꾸고, 5단계의 생성 명령을 다시 실행한다. runtime과 테스트 코드는 바꾸지 않는다. 지침 계약 묶음과 FD-06의 필수 검사 1~5, 7~8을 다시 실행한다. 플랫폼별 증가는 1,929바이트여야 한다.
+- [x] **8. 재검토 지적 F4를 고친다.** Orchestrator가 명세 3.4의 실행 파일 이름 변경 절차만 고친다. 지침, 코드, 생성물은 바꾸지 않으므로 테스트를 다시 실행하지 않는다.
+
+**완료 기준:** FD-07-filemode-red-green, FD-07-wording-matches-spec, FD-07-checks-pass. AC-1~AC-7, AC-12~AC-14를 계속 만족한다.
+
+**검사(Implementer):** `runtime-verification`, `runtime-cooperative`, `runtime-target-preparation`, `runtime-git-evidence`, `runtime-versions`, `runtime-ts-contract`, 실제 Git 통합 3개 파일, 지침 계약 묶음, FD-06의 필수 검사 1~5와 7~8. `scripts/related-tests.mjs`로 빠진 테스트가 없는지 확인한다.
+
+Tester는 배정하지 않는다. 같은 최종 Reviewer가 같은 `paths`로 다시 확인한다.
+
+**커밋 제목:** `fix(runtime): 실행 권한을 무시하는 저장소의 수락 우회 차단`
+
+---
+
 ## 완료 기준 추적
 
 | AC | task | 확인 |
@@ -1103,3 +1141,6 @@ done
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | v1 | 2026-12-28 | 첫 초안. Orchestrator가 승인 요청 전에 관련 테스트 목록과 행 수를 바로잡음 |
+| v4 | 2026-12-28 | 최종 검토 지적 F1, F2를 고치는 FD-07 추가. 사용자가 수정 방향을 승인 |
+| v5 | 2026-12-28 | 재검토 지적 F3을 FD-07의 7단계로 추가. 사용자가 지침 수정을 승인 |
+| v6 | 2026-12-28 | 재검토 지적 F4를 FD-07의 8단계로 추가. 사용자가 명세 수정을 승인 |

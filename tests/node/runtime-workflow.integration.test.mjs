@@ -330,6 +330,13 @@ async function registerWith(f,template,extra){
  return task;
 }
 const remaining=/Unstaged or untracked task changes invalidate acceptance/;
+const outdated=/current required Tester checks/;
+async function stageExecutable(f){
+ f.git('config','core.fileMode','false');
+ await f.write('alpha-T1.mjs','export default "alpha-T1";\n');
+ f.git('add','alpha-T1.mjs');
+ f.git('update-index','--chmod=+x','alpha-T1.mjs');
+}
 const heldCases={
  'staged bytes differ from the checked file':{reason:remaining,
   prepare:async f=>{
@@ -367,6 +374,22 @@ const heldCases={
    f.git('add','alpha-T1.mjs','beta-T1.mjs');
    return request;
   },fix:f=>f.git('rm','-q','--cached','beta-T1.mjs')},
+ 'executable mode added after the check with core.fileMode=false':{reason:outdated,
+  prepare:async f=>{
+   f.git('config','core.fileMode','false');
+   const request=await checkUnstaged(f,await f.register('alpha-T1'));
+   f.git('add','alpha-T1.mjs');
+   f.git('update-index','--chmod=+x','alpha-T1.mjs');
+   return request;
+  },fix:f=>f.git('update-index','--chmod=-x','alpha-T1.mjs')},
+ 'executable mode removed after the check with core.fileMode=false':{reason:outdated,
+  prepare:async f=>{
+   const task=await f.register('alpha-T1');
+   await stageExecutable(f);
+   const request=await checkUnstaged(f,task);
+   f.git('update-index','--chmod=-x','alpha-T1.mjs');
+   return request;
+  },fix:f=>f.git('update-index','--chmod=+x','alpha-T1.mjs')},
 };
 for(const [name,{prepare,reason,fix}] of Object.entries(heldCases))test(`W1: acceptance is held (${name})`,multiPlanGit,async t=>{
  const f=await multiPlanRepo(t),request=await prepare(f);
@@ -376,6 +399,19 @@ for(const [name,{prepare,reason,fix}] of Object.entries(heldCases))test(`W1: acc
  assert.match(held.reason,reason);
  fix(f);
  await f.invoke('prepare',request);
+});
+test('W1: an executable mode staged before the check is accepted and committed with core.fileMode=false',multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t),task=await f.register('alpha-T1');
+ await f.assign(task);
+ await stageExecutable(f);
+ const request=await checkUnstaged(f,task);
+ const accepted=await f.invoke('prepare',request);
+ await f.commitTask(task.id,accepted.requestId);
+ const status=await f.status();
+ assert.equal(status.decision,'allow',status.reason);
+ assert.match(f.git('ls-tree','HEAD','alpha-T1.mjs'),/^100755 /);
+ assert.equal(status.changeFingerprints.tasks[task.id],request.arguments.changeFingerprint);
+ assert.equal(status.state.commits[0].postCommitFingerprint,request.arguments.changeFingerprint);
 });
 for(const planningDepth of ['Architectural','Planned'])test(`T-6: ${planningDepth} assigns and commits tasks from both plans`,multiPlanGit,async t=>{
  const f=await multiPlanRepo(t,{planningDepth});

@@ -782,7 +782,7 @@ async function stageFixture(t,files){
  const f=await documentSnapshotFixture(t,files);
  f.state.tasks[0].paths=[path.join(f.root,'src')];
  const git=(...args)=>execFileSync('git',['-c','user.name=ARC Fixture','-c','user.email=fixture@example.invalid',...args],{cwd:f.root,env:isolatedGitEnv()});
- return {fs,git,at:name=>path.join(f.root,'src',name),task:async()=>(await f.read()).tasks.T1};
+ return {fs,git,at:name=>path.join(f.root,'src',name),read:f.read,state:f.state,task:async()=>(await f.read()).tasks.T1};
 }
 for(const [name,{change,again}] of Object.entries(stageCases))test(`task fingerprint is equal before staging, after staging and after commit (${name})`,{skip:name==='mode'&&process.platform==='win32'},async t=>{
  const {fs,git,at,task}=await stageFixture(t,{'src/code.mjs':'code\n','src/keep.mjs':'keep\n'});
@@ -796,6 +796,61 @@ for(const [name,{change,again}] of Object.entries(stageCases))test(`task fingerp
  assert.equal(await task(),unstaged);
  await again(fs,at);
  assert.notEqual(await task(),unstaged);
+});
+const ignoredModeCases={
+ 'content of a 100644 file':{change:(fs,at)=>fs.writeFile(at('code.mjs'),'changed\n')},
+ 'new file':{change:(fs,at)=>fs.writeFile(at('new.mjs'),'new\n')},
+ 'content of a 100755 file':{executable:true,change:(fs,at)=>fs.writeFile(at('code.mjs'),'changed\n')},
+};
+for(const [name,{executable,change}] of Object.entries(ignoredModeCases))test(`core.fileMode=false keeps the task fingerprint equal through staging and commit (${name})`,async t=>{
+ const {fs,git,at,task}=await stageFixture(t,{'src/code.mjs':'code\n'});
+ git('config','core.fileMode','false');
+ if(executable){
+  git('update-index','--chmod=+x','src/code.mjs');
+  git('commit','-qm','executable');
+ }
+ const original=await task();
+ await change(fs,at);
+ const unstaged=await task();
+ assert.notEqual(unstaged,original);
+ git('add','-A','--','src');
+ assert.equal(await task(),unstaged);
+ git('commit','-qm','change');
+ assert.equal(await task(),unstaged);
+});
+test('core.fileMode=false puts the executable index mode in task rows only',async t=>{
+ const {git,at,read}=await stageFixture(t,{'src/code.mjs':'code\n','src/keep.mjs':'keep\n'});
+ git('config','core.fileMode','false');
+ const plain=await read();
+ git('update-index','--chmod=+x','src/code.mjs');
+ const executable=await read();
+ assert.notEqual(executable.tasks.T1,plain.tasks.T1);
+ assert.deepEqual(executable.taskSnapshots.T1.rows.map(row=>[row.path,row.indexMode]),[[at('code.mjs'),'100755'],[at('keep.mjs'),undefined]]);
+ assert.equal(JSON.stringify(executable.transitionSnapshot).includes('indexMode'),false);
+ git('config','core.fileMode','true');
+ const observed=await read();
+ assert.equal(executable.final,observed.final);
+ assert.deepEqual(executable.transitionSnapshot,observed.transitionSnapshot);
+ git('config','core.fileMode','false');
+ git('update-index','--chmod=-x','src/code.mjs');
+ assert.equal((await read()).tasks.T1,plain.tasks.T1);
+});
+for(const [name,args] of Object.entries({'true':['core.fileMode','true'],'unset':['--unset-all','core.fileMode']}))test(`core.fileMode ${name} keeps the index mode out of the task fingerprint`,async t=>{
+ const {git,read}=await stageFixture(t,{'src/code.mjs':'code\n'});
+ git('config','core.fileMode','true');
+ git('config',...args);
+ const before=await read();
+ git('update-index','--chmod=+x','src/code.mjs');
+ const after=await read();
+ assert.equal(after.tasks.T1,before.tasks.T1);
+ assert.notEqual(after.final,before.final);
+ assert.equal(after.taskSnapshots.T1.rows.some(row=>Object.hasOwn(row,'indexMode')),false);
+});
+test('a failed core.fileMode query stops the verification read',async t=>{
+ const {state}=await stageFixture(t,{'src/code.mjs':'code\n'});
+ const read=config=>api.readCooperativeChanges({state,gitRunner:({args})=>args.includes('core.fileMode')?config:{status:0,stdout:Buffer.from(args.includes('--stage')?`100644 ${'a'.repeat(40)} 0\tsrc/code.mjs\0`:'src/code.mjs\0')}});
+ for(const failed of [{status:128},{status:null},{status:1,error:Error('spawn')},{status:0,error:Error('timeout'),stdout:Buffer.from('true\n')},{status:0,stdout:undefined}])await assert.rejects(read({stdout:Buffer.alloc(0),...failed}),/file mode query failed/);
+ assert.ok((await read({status:1,stdout:Buffer.alloc(0)})).tasks.T1);
 });
 test('an ignored new file enters the task fingerprint only when it is staged',async t=>{
  const {fs,git,at,task}=await stageFixture(t,{'.gitignore':'src/ignored.mjs\n','src/code.mjs':'code\n'});
