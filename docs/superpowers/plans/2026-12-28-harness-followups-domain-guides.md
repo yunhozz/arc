@@ -976,21 +976,21 @@ export const revisionBodyLine = (revision:unknown) => `ARC routing revision: \`$
 
 ### 단계
 
-- [ ] **1. 바뀔 항목을 먼저 본다.** `node scripts/build.mjs` 뒤 `npm run check:baselines`를 실행한다. 실패가 정상이다. 차이는 다음 원본에서만 나와야 한다.
+- [x] **1. 바뀔 항목을 먼저 본다.** `node scripts/build.mjs` 뒤 `npm run check:baselines`를 실행한다. 실패가 정상이다. 차이는 다음 원본에서만 나와야 한다.
   - 지침 5개: `verification-common.md`, `handoff-common.md`, `cooperative-cli.md`, `coordination-common.md`, `planning-common.md`
   - `references/domains/`의 8개
   - runtime 4개: `verification.mjs`, `cooperative.mjs`, `evaluate.mjs`, `role-dispatch-policy.mjs`
   - routing 역할 파일의 본문 줄
   - 그 밖의 파일이 있으면 갱신하지 말고 멈춘다.
-- [ ] **2. 다시 만든다.** `npm run update:baselines`를 실행하고 이어서 `node scripts/update-manifest.mjs`를 실행한다. `rendering-baseline.json`에 차이가 없으면 그대로 두고 그 사실을 보고한다.
-- [ ] **3. 설치 결과의 안내서를 확인한다.** 아래 첫 명령은 이름 8개를 같은 횟수로 보여야 한다. 그 횟수는 둘째 명령의 값과 같아야 한다.
+- [x] **2. 다시 만든다.** `npm run update:baselines`를 실행하고 이어서 `node scripts/update-manifest.mjs`를 실행한다. `rendering-baseline.json`에 차이가 없으면 그대로 두고 그 사실을 보고한다.
+- [x] **3. 설치 결과의 안내서를 확인한다.** 아래 첫 명령은 이름 8개를 같은 횟수로 보여야 한다. 그 횟수는 둘째 명령의 값과 같아야 한다.
 
 ```bash
 rg -o 'references/domains/[a-z]+\.md' tests/node/fixtures/installed-layout-golden.json | sort | uniq -c
 rg -o 'references/verification-common\.md' tests/node/fixtures/installed-layout-golden.json | wc -l
 ```
 
-- [ ] **4. 지침 크기를 잰다.** 기준값과의 차이가 플랫폼마다 0 이상 2,000 이하여야 한다. 명세의 계산값은 1,827이다.
+- [x] **4. 지침 크기를 잰다.** 기준값과의 차이가 플랫폼마다 0 이상 2,000 이하여야 한다. 명세의 계산값은 1,827이다.
 
 ```bash
 for p in claude:544267 codex:540989 gemini:541274 grok:542788; do
@@ -1000,7 +1000,7 @@ for p in claude:544267 codex:540989 gemini:541274 grok:542788; do
 done
 ```
 
-- [ ] **5. 변경 범위를 확인한다.** `git diff --name-only e647190175a861519d718fc053bc77a58e5c6b0d`의 결과에 현재 작업의 파일을 더해, 명세 8.1의 파일과 명세, 계획 문서만 있는지 본다. 네 `SKILL.md`와 8.2의 파일이 없어야 한다.
+- [x] **5. 변경 범위를 확인한다.** `git diff --name-only e647190175a861519d718fc053bc77a58e5c6b0d`의 결과에 현재 작업의 파일을 더해, 명세 8.1의 파일과 명세, 계획 문서만 있는지 본다. 네 `SKILL.md`와 8.2의 파일이 없어야 한다.
 
 **완료 기준:** AC-10의 설치 부분, AC-12, AC-13, AC-14.
 
