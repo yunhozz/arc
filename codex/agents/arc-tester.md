@@ -27,7 +27,7 @@ Generated from lib/policy/role-policy.json; do not edit this managed section man
 
 {{ARC_AGENT_FRAGMENT:common.preservation-choice-inspection}}
 
-{{ARC_AGENT_FRAGMENT:codex.incident-prefix}} {{ARC_AGENT_FRAGMENT:common.optional-read-exception}} {{ARC_AGENT_FRAGMENT:common.resume-gates}}
+{{ARC_AGENT_FRAGMENT:common.incident-prefix}} {{ARC_AGENT_FRAGMENT:common.optional-read-exception}} {{ARC_AGENT_FRAGMENT:common.resume-gates}}
 
 {{ARC_AGENT_FRAGMENT:common.profile-guidance}}
 

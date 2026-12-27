@@ -406,13 +406,13 @@ python3 -m unittest tests.test_arc_policy tests.test_harness_contract tests.test
 
 **고정하는 곳:** `agent-fragments.test.mjs:45,47`, `render.mjs`의 `EXPECTED`, `rendering-baseline.json`과 `installed-layout-golden.json`(HF-08).
 
-- [ ] **1. 테스트를 먼저 바꾼다** — `:45`의 29를 28로, `:47`의 대상별 개수를 네 플랫폼 모두 `8, 11, 14, 10, 12, 11`로 바꾼다. `:46`의 대상 24개는 그대로다.
+- [x] **1. 테스트를 먼저 바꾼다** — `:45`의 29를 28로, `:47`의 대상별 개수를 네 플랫폼 모두 `8, 11, 14, 10, 12, 11`로 바꾼다. `:46`의 대상 24개는 그대로다.
 
 Run: `ARC_MCP_SYSTEM=off node --test tests/node/agent-fragments.test.mjs`. Expected: 조각 수와 대상별 개수에서 실패.
 
-- [ ] **2. 조각을 바꾼다** — `claude.incident-prefix`를 `common.incident-prefix`로 이름만 바꾸고 `codex.incident-prefix`를 지운다. 대상별 목록과 `EXPECTED`를 같은 순서로 바꾼다.
-- [ ] **3. agent 파일을 바꾼다** — claude와 codex 12개는 표시 이름만 바꾼다. gemini와 grok 12개는 `{{ARC_AGENT_FRAGMENT:common.optional-read-exception}}` 앞의 복사문을 `{{ARC_AGENT_FRAGMENT:common.incident-prefix}}`로, 그 뒤의 안내 문단을 `{{ARC_AGENT_FRAGMENT:common.profile-guidance}}`로 바꾼다. 순서는 preservation, incident-prefix, optional-read, resume-gates, profile-guidance다. 역할별로 복사문이 조각과 다르면 바꾸지 말고 돌려준다.
-- [ ] **4. 렌더 비교** — BASE를 임시 폴더에 푼다.
+- [x] **2. 조각을 바꾼다** — `claude.incident-prefix`를 `common.incident-prefix`로 이름만 바꾸고 `codex.incident-prefix`를 지운다. 대상별 목록과 `EXPECTED`를 같은 순서로 바꾼다.
+- [x] **3. agent 파일을 바꾼다** — claude와 codex 12개는 표시 이름만 바꾼다. gemini와 grok 12개는 `{{ARC_AGENT_FRAGMENT:common.optional-read-exception}}` 앞의 복사문을 `{{ARC_AGENT_FRAGMENT:common.incident-prefix}}`로, 그 뒤의 안내 문단을 `{{ARC_AGENT_FRAGMENT:common.profile-guidance}}`로 바꾼다. 순서는 preservation, incident-prefix, optional-read, resume-gates, profile-guidance다. 역할별로 복사문이 조각과 다르면 바꾸지 말고 돌려준다.
+- [x] **4. 렌더 비교** — BASE를 임시 폴더에 푼다.
 
 ```bash
 base="$(mktemp -d)"; git archive 250dc6eed9d4b5b129638b6b5076e6323d9f081e lib claude/agents codex/agents gemini/agents grok/agents | tar -x -C "$base"
@@ -420,7 +420,7 @@ base="$(mktemp -d)"; git archive 250dc6eed9d4b5b129638b6b5076e6323d9f081e lib cl
 
 두 `lib/prompts/render.mjs`를 import해 24개 결과를 비교한다. 호출 방법은 `agent-fragments.test.mjs`와 같다. Expected: claude, gemini, grok은 항목 12와 29의 문장만 다르다. codex는 여기에 "DO NOT retry or fall back automatically." 삭제가 더해진다.
 
-- [ ] **5. 확인** — `agent-fragments`, `test-scope-contract`, `composite-instructions`, `role-policy`, `rule-pins` 테스트와 두 Python 모듈, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0.
+- [x] **5. 확인** — `agent-fragments`, `test-scope-contract`, `composite-instructions`, `role-policy`, `rule-pins` 테스트와 두 Python 모듈, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0.
 
 **Criteria:** 조각 28개. 4번의 차이가 기대와 같다. 자동 생성 구간에 diff가 없다.
 
