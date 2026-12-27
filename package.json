@@ -25,7 +25,7 @@
     "fastmcp": "4.30.37",
     "node-gyp": "13.2.0",
     "smol-toml": "1.9.1",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "bin": {
     "arc": "bin/arc.mjs"
