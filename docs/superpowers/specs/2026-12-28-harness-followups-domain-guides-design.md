@@ -1,6 +1,6 @@
 # ARC 하네스 후속 작업과 분야별 안내서 설계
 
-- 버전: **v2** (v1에서 바뀐 것: 7절 `coordination-common.md:333` 문안의 "there"를 대상이 분명한 표현으로 바꿈)
+- 버전: **v3** (v2에서 바뀐 것: W2로 기대값이 바뀌는 `grok-bridge.test.mjs`를 8.1과 9절에 더함. v1에서 바뀐 것: 7절 `coordination-common.md:333` 문안의 "there"를 대상이 분명한 표현으로 바꿈)
 - 작성일: 2026-12-28
 - 기준: branch `feat/harness-flow-multi-plan`, HEAD `e647190175a861519d718fc053bc77a58e5c6b0d`
 - 난이도: Architectural, 위험: significant
@@ -378,7 +378,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 | `tests/node/runtime-verification.test.mjs` | W1, W4 단위 사례와 9절의 기대값 |
 | `tests/node/runtime-cooperative.test.mjs` | W1 옛 상태 변환, W4 hold 사례 |
 | `tests/node/runtime-workflow.integration.test.mjs` | W1 두 task 흐름, W4 후속 커밋 |
-| `tests/node/platform-registry.test.mjs`, `gemini-platform.test.mjs`, `grok-platform.test.mjs`, `role-routing-install.test.mjs` | W2 기대값과 추가 확인 |
+| `tests/node/platform-registry.test.mjs`, `gemini-platform.test.mjs`, `grok-platform.test.mjs`, `grok-bridge.test.mjs`, `role-routing-install.test.mjs` | W2 기대값과 추가 확인 |
 | `tests/node/runtime-versions.test.mjs` | `baselineHash` 갱신 |
 | `tests/node/domain-guides.test.mjs` | 새 파일. 안내서 구조 확인 |
 | `tests/node/fixtures/rule-pins.json` | `RP-973`의 `text`를 `verification-common.md:25`의 새 목록에 맞춤. 새 pin은 추가하지 않음 |
@@ -415,6 +415,7 @@ Implementer는 아래 항목을 모두 담아 영어로 쓴다. 항목을 빼거
 | `platform-registry.test.mjs:299` codex 기대값 | `developer_instructions = "body"\r\n` | `developer_instructions = """\r\n<줄>\r\n\r\nbody\r\n"""\r\n` | 새 줄 반영 |
 | `platform-registry.test.mjs:299` 나머지 기대값 | `---\r\nbody\r\n` | `---\r\n\r\n<줄>\r\nbody\r\n` | 새 줄 반영 |
 | `gemini-platform.test.mjs:249,251`, `grok-platform.test.mjs:121` | 이름과 태그만 되돌려 원본과 비교 | 본문 줄이 정확히 한 번 있음을 확인하고 그 줄까지 되돌려 원본과 비교 | 새 줄 반영 |
+| `grok-bridge.test.mjs:158,222,275` | 전달된 본문이 `Private role instructions…`와 정확히 같음 | 본문 앞에 `\n<줄>\n`이 붙은 전체 문자열과 정확히 같음(revision `t12`) | 새 줄 반영 |
 | `runtime-versions.test.mjs`의 `baselineHash` | 현재 runtime 해시 | 새 runtime 해시 | 고정값 갱신 |
 
 `<줄>`은 revision `rev-1`일 때 ``ARC routing revision: `rev-1`. Write `arc-routing rev: rev-1` as the first line of your final report.``이다.

@@ -12,7 +12,7 @@ import * as observeApi from '../../lib/runtime/role-observe.mjs';
 import * as supervisorApi from '../../lib/runtime/role-supervisor.mjs';
 import {grokOffRegistries, writeFakeGrokCli} from './fixtures/platforms/grok-off.mjs';
 import {GROK_CONTRACT} from '../../lib/runtime/grok-stream.mjs';
-import {DEFAULT_POLICY, BRIDGE_GATE_RESULTS, bridgeGateReasons} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {DEFAULT_POLICY, BRIDGE_GATE_RESULTS, bridgeGateReasons, revisionBodyLine} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {DEFAULT_PLATFORM_REGISTRY, createPlatformRegistry} from '../../lib/runtime/platform-registry.mjs';
 import {COOPERATIVE_RUNTIME_MODULES, cooperativeVersions} from '../../lib/runtime/bootstrap.mjs';
 import {ROUTING_ROLES} from '../../lib/runtime/role-routing-config.mjs';
@@ -155,7 +155,7 @@ for (const [scenario, want] of [
   const child = JSON.parse(await fs.readFile(f.record, 'utf8'));
   assert.equal(child.argv[child.argv.indexOf('--session-id') + 1], reserved.sessionId);
   assert.equal(forbidden.some(flag => child.argv.includes(flag)), false);
-  assert.equal(child.stdin, ''); assert.equal(child.prompt, 'Private role instructions\n\n\nPrivate task brief');
+  assert.equal(child.stdin, ''); assert.equal(child.prompt, `\n${revisionBodyLine('t12')}\nPrivate role instructions\n\n\nPrivate task brief`);
   assert.equal(child.mode, 0o600); assert.equal(child.autoUpdater, '1');
   const directory = path.dirname(child.argv[child.argv.indexOf('--prompt-file') + 1]);
   const record = JSON.parse(await fs.readFile(path.join(directory, 'record.json'), 'utf8'));
@@ -219,7 +219,7 @@ test('prompt permissions use the opened file when its path becomes a symlink', a
   assert.equal((await fs.stat(target)).mode & 0o777, 0o644);
   assert.equal((await fs.stat(opened)).mode & 0o777, 0o600);
   assert.equal(await fs.readFile(target, 'utf8'), 'preserved');
-  assert.equal(await fs.readFile(opened, 'utf8'), 'Private role instructions\n\n\nPrivate task brief');
+  assert.equal(await fs.readFile(opened, 'utf8'), `\n${revisionBodyLine('t12')}\nPrivate role instructions\n\n\nPrivate task brief`);
 });
 
 test('AC-K6 Implementer/Tester hold without spawning when GK1 fails', async t => {
@@ -272,7 +272,7 @@ test('Grok invocation reserves prompt path without writing; existing Claude invo
   const resultPath = path.join(f.base, 'segment', 'result.md');
   const invocation = await supervisorApi.buildBridgeInvocation({lease, config: f.config, homes: f.homes, worktree: f.context.cwd, resultPath, policy});
   assert.equal(invocation.promptFile.path, path.join(f.base, 'segment', 'prompt.md'));
-  assert.equal(invocation.promptFile.instructions, 'Private role instructions\n');
+  assert.equal(invocation.promptFile.instructions, `\n${revisionBodyLine('t12')}\nPrivate role instructions\n`);
   assert.deepEqual(invocation.childEnv, {
     GROK_DISABLE_AUTOUPDATER: '1',
     GROK_CLAUDE_AGENTS_ENABLED: 'false',

@@ -295,12 +295,15 @@ test('installer descriptors expose format and leaf-module behavior', async () =>
         assert.equal(p.profiles.isOwnedStandalone(Buffer.from(bytes.toString().replace(ownershipMarker, '')), role), false);
       }
     }
-    const source = id === 'codex' ? 'name = "arc_planner" # keep\r\ndescription = "Plan" # note\r\ndeveloper_instructions = "body"\r\n' : '---\r\nname: arc-planner\r\ndescription: Plan\r\n---\r\nbody\r\n';
-    const expected = id === 'codex' ? 'name = "arc_routing_planner" # keep\r\ndescription = "Plan [arc-routing rev rev-1]" # note\r\ndeveloper_instructions = "body"\r\n' : '---\r\nname: arc-routing-planner\r\ndescription: Plan [arc-routing rev rev-1]\r\n---\r\nbody\r\n';
+    const line = 'ARC routing revision: `rev-1`. Write `arc-routing rev: rev-1` as the first line of your final report.';
+    const source = id === 'codex' ? 'name = "arc_planner" # keep\r\ndescription = "Plan" # note\r\ndeveloper_instructions = """\r\nbody\r\n"""\r\n' : '---\r\nname: arc-planner\r\ndescription: Plan\r\n---\r\nbody\r\n';
+    const expected = id === 'codex' ? `name = "arc_routing_planner" # keep\r\ndescription = "Plan [arc-routing rev rev-1]" # note\r\ndeveloper_instructions = """\r\n${line}\r\n\r\nbody\r\n"""\r\n` : `---\r\nname: arc-routing-planner\r\ndescription: Plan [arc-routing rev rev-1]\r\n---\r\n\r\n${line}\r\nbody\r\n`;
     assert.deepEqual(p.profiles.renameForRouting(Buffer.from(source), 'arc_planner', 'rev-1'), Buffer.from(expected));
     assert.deepEqual(renameCompositeProfile(Buffer.from(source), id, 'arc_planner', 'rev-1'), Buffer.from(expected));
     assert.throws(() => p.profiles.renameForRouting(Buffer.from(source), 'arc_planner', 'bad revision'), {name: 'TargetConfigurationError', message: 'Composite revision cannot be tagged'});
     assert.throws(() => p.profiles.renameForRouting(Buffer.from(source.replace('description', 'other')), 'arc_planner', 'rev-1'), {name: 'TargetConfigurationError', message: 'Composite revision cannot be tagged'});
+    if (id === 'codex') assert.throws(() => p.profiles.renameForRouting(Buffer.from('name = "arc_planner"\ndescription = "Plan"\ndeveloper_instructions = "body"\n'), 'arc_planner', 'rev-1'), {name: 'TargetConfigurationError', message: 'Composite revision cannot be tagged'});
+    if (id !== 'codex') assert.throws(() => p.profiles.renameForRouting(Buffer.from('---\r\nname: arc-planner\r\ndescription: Plan\r\nbody\r\n'), 'arc_planner', 'rev-1'), {name: 'TargetConfigurationError', message: 'Composite revision cannot be tagged'});
     assert.equal(p.runtimeConfig.readConcurrency(null), null);
     const out = p.runtimeConfig.renderConcurrency(null, 3);
     assert.equal(p.runtimeConfig.readConcurrency(out.content), 3);

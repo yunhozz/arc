@@ -410,6 +410,7 @@
         "initialClaims",
         "profileName",
         "reason",
+        "revisionBodyLine",
         "revisionTag"
       ],
       "standalone": "ok"

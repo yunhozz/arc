@@ -17,6 +17,8 @@ import {discoverModelCatalog} from '../../lib/models/catalog.mjs';
 import {TargetConfigurationError} from '../../lib/installer/target-errors.mjs';
 import {compositeContext, mixedConfig, safeFs} from './fixtures/install-mode.mjs';
 import {homeBytes} from './fixtures/legacy-composite.mjs';
+import {revisionBodyLine} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {ZETA_CAPABILITY_OFF, ZETA_AUTH_NONE, createZetaRegistries} from './fixtures/platforms/zeta.mjs';
 
 const descriptor = () => {const value = getPlatform('grok'); assert.ok(value, 'Grok descriptor is required'); return value;};
@@ -118,7 +120,11 @@ test('AC-K9 Grok render ownership and routing round trip uses exactly three fron
     assert.match(routing.toString(), /name: arc-routing-planner/);
     assert.match(routing.toString(), /description: Plan carefully \[arc-routing rev t3-revision\]/);
     assert.equal(format.isOwnedStandalone(routing, 'arc_planner'), false);
-    assert.deepEqual(format.render(routing.toString().replace('name: arc-routing-planner', 'name: arc-planner').replace(' [arc-routing rev t3-revision]', ''), 'arc_planner', setting), rendered);
+    const line = revisionBodyLine('t3-revision'), inserted = `${eol}${line}${eol}`;
+    assert.equal(routing.toString().split(line).length - 1, 1);
+    assert.equal(parseCompositeProfile('grok', routing).instructions.split(line).length - 1, 1);
+    assert.ok(routing.toString().includes(`${eol}---${eol}${inserted}`));
+    assert.deepEqual(format.render(routing.toString().replace(inserted, '').replace('name: arc-routing-planner', 'name: arc-planner').replace(' [arc-routing rev t3-revision]', ''), 'arc_planner', setting), rendered);
   }
 });
 

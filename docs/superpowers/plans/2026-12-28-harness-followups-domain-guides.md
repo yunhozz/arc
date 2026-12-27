@@ -1,9 +1,9 @@
 # ARC 하네스 후속 작업과 분야별 안내서 구현 계획
 
-- 버전: **v2** (v1에서 바뀐 것: 명세 v2의 `coordination-common.md:333` 문안을 FD-05에서 적용)
+- 버전: **v3** (v2에서 바뀐 것: FD-04에 `grok-bridge.test.mjs`를 더함. v1에서 바뀐 것: 명세 v2의 `coordination-common.md:333` 문안을 FD-05에서 적용)
 - 작성일: 2026-12-28
-- 명세: `docs/superpowers/specs/2026-12-28-harness-followups-domain-guides-design.md` v2, SHA-256 `b3f5faaf852cf5b77bd6ac6e579c64d56cb4f514b70976a5b13b5fec3aec7759`
-- 명세 승인: v1 `spec-approval-20261228`, v2 `delegated-revision-approval-20261228-v2`
+- 명세: `docs/superpowers/specs/2026-12-28-harness-followups-domain-guides-design.md` v3, SHA-256 `656796bebae384cf4e3d74355f9f13eb206d7191386386e3d3482ff252241c2c`
+- 명세 승인: v1 `spec-approval-20261228`, v2 `delegated-revision-approval-20261228-v2`, v3 `delegated-revision-approval-20261228-v3`
 - 대상: `/Users/yunho/Desktop/project/arc`, branch `feat/harness-flow-multi-plan`, BASE `e647190175a861519d718fc053bc77a58e5c6b0d`
 - 난이도: Architectural, 위험: significant
 
@@ -766,23 +766,23 @@ export function committedFinalCorrection(state:JsonInput){
 **Files:**
 - 변경: `src/runtime/role-dispatch-policy.mts`, `lib/platforms/formats/markdown.mjs`, `toml.mjs`, `gemini-markdown.mjs`, `grok-markdown.mjs`
 - 변경: `shared/skill/references/coordination-common.md`(`:241`)
-- 변경: `tests/node/platform-registry.test.mjs`, `gemini-platform.test.mjs`, `grok-platform.test.mjs`, `role-routing-install.test.mjs`, `runtime-versions.test.mjs`, `tests/node/fixtures/runtime-exports.json`
+- 변경: `tests/node/platform-registry.test.mjs`, `gemini-platform.test.mjs`, `grok-platform.test.mjs`, `grok-bridge.test.mjs`, `role-routing-install.test.mjs`, `runtime-versions.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - 변경 없음: `lib/platforms/formats/codex-markdown.mjs`(이미 여러 줄 문자열을 만든다), `src/runtime/role-bridge-args.mts`(본문을 그대로 읽는다), `lib/installer/role-routing.mjs`(이름을 바꾼 뒤의 바이트로 해시한다)
 
 **Parallel:**
 - Batch: B3
 - After: FD-03
-- Paths: `src/runtime/role-dispatch-policy.mts`, `lib/platforms/formats/markdown.mjs`, `lib/platforms/formats/toml.mjs`, `lib/platforms/formats/gemini-markdown.mjs`, `lib/platforms/formats/grok-markdown.mjs`, `shared/skill/references/coordination-common.md`, `tests/node/platform-registry.test.mjs`, `tests/node/gemini-platform.test.mjs`, `tests/node/grok-platform.test.mjs`, `tests/node/role-routing-install.test.mjs`, `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/runtime-exports.json`
+- Paths: `src/runtime/role-dispatch-policy.mts`, `lib/platforms/formats/markdown.mjs`, `lib/platforms/formats/toml.mjs`, `lib/platforms/formats/gemini-markdown.mjs`, `lib/platforms/formats/grok-markdown.mjs`, `shared/skill/references/coordination-common.md`, `tests/node/platform-registry.test.mjs`, `tests/node/gemini-platform.test.mjs`, `tests/node/grok-platform.test.mjs`, `tests/node/grok-bridge.test.mjs`, `tests/node/role-routing-install.test.mjs`, `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - Shared: `lib/runtime/` (in-task), `shared/skill/runtime/` (in-task), `tests/node/runtime-versions.test.mjs` (in-task), `tests/node/fixtures/runtime-exports.json` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: `baselineHash`는 모든 runtime 파일을 묶은 값 하나라서 FD-03의 최종 runtime 위에서만 맞게 계산된다.
 
 **Interfaces:** `revisionBodyLine(revision)` → 명세 5.1의 한 줄. 형식 파일 네 개와 테스트가 쓴다.
 
-**바뀌는 값을 고정하는 테스트:** `platform-registry.test.mjs:298-303`, `gemini-platform.test.mjs:249,251`, `grok-platform.test.mjs:121`, `baselineHash`, `runtime-ts-contract.test.mjs`. `bridge-args-golden.test.mjs`는 bridge 인자를 고정하므로 바뀌지 않아야 한다.
+**바뀌는 값을 고정하는 테스트:** `platform-registry.test.mjs:298-303`, `gemini-platform.test.mjs:249,251`, `grok-platform.test.mjs:121`, `grok-bridge.test.mjs:158,222,275`, `baselineHash`, `runtime-ts-contract.test.mjs`. `bridge-args-golden.test.mjs`는 bridge 인자를 고정하므로 바뀌지 않아야 한다.
 
 ### 단계
 
-- [ ] **1. 테스트를 먼저 쓴다.**
+- [x] **1. 테스트를 먼저 쓴다.**
 
 `platform-registry.test.mjs:298-299`를 다음으로 바꾼다. `:300-303`은 그대로 둔다.
 
@@ -821,6 +821,15 @@ export function committedFinalCorrection(state:JsonInput){
     assert.deepEqual(format.render(routing.toString().replace(inserted, '').replace('name: arc-routing-planner', 'name: arc-planner').replace(' [arc-routing rev t3-revision]', ''), 'arc_planner', setting), rendered);
 ```
 
+`grok-bridge.test.mjs`는 `:15` import에 `revisionBodyLine`을 더하고 세 기대값의 앞에만 새 줄을 넣는다. 전체 문자열의 정확한 비교는 유지한다.
+
+```js
+// :158, :222
+`\n${revisionBodyLine('t12')}\nPrivate role instructions\n\n\nPrivate task brief`
+// :275
+`\n${revisionBodyLine('t12')}\nPrivate role instructions\n`
+```
+
 `role-routing-install.test.mjs`의 `:12` import에 `revisionBodyLine`을 더하고 `parseCompositeProfile`을 import한다. `:71` 뒤에 넣는다.
 
 ```js
@@ -837,15 +846,15 @@ export function committedFinalCorrection(state:JsonInput){
     for (const [name, bytes] of rendered) for (const text of ['[arc-routing rev', 'ARC routing revision:']) assert.ok(!bytes.toString('utf8').includes(text), name);
 ```
 
-- [ ] **2. RED를 확인한다.** `ARC_MCP_SYSTEM=off node --test tests/node/platform-registry.test.mjs tests/node/gemini-platform.test.mjs tests/node/grok-platform.test.mjs tests/node/role-routing-install.test.mjs`. platform-registry는 기대 바이트 차이로, 나머지는 `revisionBodyLine` export가 없어서 실패한다.
+- [x] **2. RED를 확인한다.** `ARC_MCP_SYSTEM=off node --test tests/node/platform-registry.test.mjs tests/node/gemini-platform.test.mjs tests/node/grok-platform.test.mjs tests/node/role-routing-install.test.mjs`. platform-registry는 기대 바이트 차이로, 나머지는 `revisionBodyLine` export가 없어서 실패한다.
 
-- [ ] **3. `role-dispatch-policy.mts`의 `revisionTag` 뒤에 넣는다.**
+- [x] **3. `role-dispatch-policy.mts`의 `revisionTag` 뒤에 넣는다.**
 
 ```ts
 export const revisionBodyLine = (revision:unknown) => `ARC routing revision: \`${revision}\`. Write \`arc-routing rev: ${revision}\` as the first line of your final report.`;
 ```
 
-- [ ] **4. `markdown.mjs`와 `toml.mjs`를 고친다.** 두 파일의 import를 `import {revisionBodyLine, revisionTag} from '../../runtime/role-dispatch-policy.mjs';`로 바꾼다. `tagDescription`의 `return lines.join('\n');` 앞에 넣는다.
+- [x] **4. `markdown.mjs`와 `toml.mjs`를 고친다.** 두 파일의 import를 `import {revisionBodyLine, revisionTag} from '../../runtime/role-dispatch-policy.mjs';`로 바꾼다. `tagDescription`의 `return lines.join('\n');` 앞에 넣는다.
 
 `markdown.mjs`:
 
@@ -863,7 +872,7 @@ export const revisionBodyLine = (revision:unknown) => `ARC routing revision: \`$
  lines.splice(end+1,0,`${revisionBodyLine(revision)}${cr}`,cr);
 ```
 
-- [ ] **5. `gemini-markdown.mjs`와 `grok-markdown.mjs`를 고친다.** import에 `revisionBodyLine`을 더하고 `renameForRouting`의 마지막 `return`을 다음으로 바꾼다.
+- [x] **5. `gemini-markdown.mjs`와 `grok-markdown.mjs`를 고친다.** import에 `revisionBodyLine`을 더하고 `renameForRouting`의 마지막 `return`을 다음으로 바꾼다.
 
 ```js
   const start = text.indexOf('\n') + 1;
@@ -871,9 +880,9 @@ export const revisionBodyLine = (revision:unknown) => `ARC routing revision: \`$
   return Buffer.from(text.slice(0, start) + renamed + rest);
 ```
 
-- [ ] **6. 지침을 고친다.** 명세 7절의 `coordination-common.md:241` 행을 그 항목 끝에 더한다.
-- [ ] **7. 고정값을 갱신한다.** `runtime-exports.json`의 `role-dispatch-policy.mjs`에서 `reason`과 `revisionTag` 사이에 `revisionBodyLine`을 넣는다. 빌드 뒤 `baselineHash`를 실제 값으로 바꾼다.
-- [ ] **8. GREEN을 확인한다.** 필수 검사를 실행한다.
+- [x] **6. 지침을 고친다.** 명세 7절의 `coordination-common.md:241` 행을 그 항목 끝에 더한다.
+- [x] **7. 고정값을 갱신한다.** `runtime-exports.json`의 `role-dispatch-policy.mjs`에서 `reason`과 `revisionTag` 사이에 `revisionBodyLine`을 넣는다. 빌드 뒤 `baselineHash`를 실제 값으로 바꾼다.
+- [x] **8. GREEN을 확인한다.** 필수 검사를 실행한다.
 
 **완료 기준:** AC-9. AC-8 중 W2 문안.
 

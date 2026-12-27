@@ -147,6 +147,7 @@ export const reason = (code:string) => {
 export type RoutingReason = ReturnType<typeof reason>;
 export const profileName = (platform:string, role:string, options?:{runtimePlatforms?:PlatformRegistry}) => runtimeRegistryOf(options).getPlatform(platform)!.profile.routingName(role);
 export const revisionTag = (revision:unknown) => `[arc-routing rev ${revision}]`;
+export const revisionBodyLine = (revision:unknown) => `ARC routing revision: \`${revision}\`. Write \`arc-routing rev: ${revision}\` as the first line of your final report.`;
 
 export function capabilityReasons({hostPlatform, targetPlatform, route, runtimePlatforms}:{hostPlatform:unknown; targetPlatform:unknown; route?:string; runtimePlatforms?:PlatformRegistry}) {
   const registry = runtimeRegistryOf({runtimePlatforms});
