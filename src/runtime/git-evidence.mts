@@ -59,7 +59,7 @@ function documentInput(documents:unknown,target:Dict){
  for(const d of documents){
   if(!d||!['spec','plan','design'].includes(d.kind)||!gitPath(d.gitPath)||!absolute(d.path)||d.path!==path.join(target.realpath,...d.gitPath.split('/'))||!/^sha256:[a-f0-9]{64}$/.test(d.contentHash)||typeof d.approvalRef!=='string'||!d.approvalRef||(d.commit!==undefined&&!oid(d.commit)))throw Error('Invalid approved document');
  }
- if(!unique(documents.map(d=>d.gitPath))||!unique(documents.map(d=>d.kind)))throw Error('Duplicate document');
+ if(!unique(documents.map(d=>d.gitPath))||!unique(documents.map(d=>d.kind).filter(kind=>kind!=='plan')))throw Error('Duplicate document');
  const commits=new Set(documents.map(d=>d.commit));if(commits.size>1)throw Error('Documents must share a single commit');
 }
 /** Read actual objects/index and compare approved documents. gitRunner is a

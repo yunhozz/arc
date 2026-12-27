@@ -136,7 +136,8 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   let decision:Dict=evaluateCooperative({state,request:{command,input},evidence:{target:currentTarget,versions,git,changes,requestFingerprint,plannerArtifacts,...plannerHistory,reviewedSpec}});
   if(isVersionTransition&&input.expectedRevision!==state.revision)return result(state,decision);
   if(command==='record'&&input.evidence.kind==='planner-review'){
-   const data=input.evidence.data,stage=state.plannerLedger?.stages.find((s:Dict)=>s.id===data.stageId),intent=state.targetIntents?.find((i:Dict)=>i.id===stage?.targetIntentId),transition=state.targetTransitions?.find((t:Dict)=>t.intentId===intent?.id&&t.targetVersion===state.targetVersion),document=intent?.documents.find((d:Dict)=>d.kind===stage?.document.kind);
+   const data=input.evidence.data,stage=state.plannerLedger?.stages.find((s:Dict)=>s.id===data.stageId),intent=state.targetIntents?.find((i:Dict)=>i.id===stage?.targetIntentId),transition=state.targetTransitions?.find((t:Dict)=>t.intentId===intent?.id&&t.targetVersion===state.targetVersion);
+   const document=intent?.documents.find((d:Dict)=>d.kind===stage?.document.kind&&path.join(intent.sourceTarget.realpath,d.path)===stage.document.path);
    if(transition&&document){
     let observed;try{observed=await readTargetPreparationEvidence({state,targetIntent:intent,destination:{realpath:state.target.realpath,path:document.path},observe,readChanges});}catch{}
     const valid=input.actor.role==='orchestrator'&&stage.scopeVersion===state.scopeVersion&&same(versions,state.versions)&&same(currentTarget,state.target)&&!stage.pending&&stage.result?.status==='succeeded'&&stage.result.ref===data.resultRef&&stage.result.chatDraft?.complete===true&&data.full===true&&data.complete===true&&observed?.destination?.document?.hash===data.hash&&Array.isArray(data.criteria)&&data.criteria.length===stage.criteria.length&&new Set(data.criteria.map((c:Dict)=>c.id)).size===stage.criteria.length&&data.criteria.every((c:Dict)=>stage.criteria.some((s:Dict)=>s.id===c.id)&&c.status==='resolved'&&typeof c.judgmentRef==='string'&&c.judgmentRef);
@@ -152,23 +153,25 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   if(command==='record'&&input.evidence.kind==='approval'){
    const data=input.evidence.data,intent=state.targetIntents?.find((i:Dict)=>state.targetTransitions?.some((t:Dict)=>t.intentId===i.id&&t.targetVersion===state.targetVersion)&&i.documents.some((d:Dict)=>d.kind===data.kind));
    if(intent){
-    const document=intent.documents.find((d:Dict)=>d.kind===data.kind),firstStage=state.plannerLedger?.stages.find((s:Dict)=>s.id===intent.firstStageId);
-    const stage=firstStage?.document.kind===data.kind?firstStage:state.plannerLedger?.stages.find((s:Dict)=>s.document.kind===data.kind&&s.document.path===path.join(state.target.realpath,document.path)&&s.targetVersion===state.targetVersion);
+    const document=intent.documents.find((d:Dict)=>d.kind===data.kind&&[d.path,path.join(state.target.realpath,d.path)].includes(data.path));
+    const firstStage=state.plannerLedger?.stages.find((s:Dict)=>s.id===intent.firstStageId);
+    const stage=document&&(firstStage?.document.kind===data.kind&&firstStage.document.path===path.join(intent.sourceTarget.realpath,document.path)?firstStage:state.plannerLedger?.stages.find((s:Dict)=>s.document.kind===data.kind&&s.document.path===path.join(state.target.realpath,document.path)&&s.targetVersion===state.targetVersion));
     const review=state.records.findLast((r:Dict)=>r.kind==='planner-review'&&r.scopeVersion===state.scopeVersion&&r.targetVersion===state.targetVersion&&r.data?.stageId===stage?.id&&r.data?.resultRef===stage?.result?.ref&&r.data?.full===true&&r.data?.complete===true&&r.data?.hash===data.contentHash);
-    let observed;try{observed=await readTargetPreparationEvidence({state,targetIntent:intent,destination:{realpath:state.target.realpath,path:document.path},observe,readChanges});}catch{}
-    if((data.kind!=='design'&&(stage?.scopeVersion!==state.scopeVersion||!review))||![document.path,path.join(state.target.realpath,document.path)].includes(data.path)||observed?.destination?.document?.hash!==data.contentHash||!same(currentTarget,state.target)||!same(versions,state.versions)||input.actor.role!=='orchestrator')decision={decision:'hold',ruleIds:['cooperative.target-preparation'],reason:'Current reviewed destination bytes required for approval'};
+    let observed;
+    if(document){try{observed=await readTargetPreparationEvidence({state,targetIntent:intent,destination:{realpath:state.target.realpath,path:document.path},observe,readChanges});}catch{}}
+    if(!document||(data.kind!=='design'&&(stage?.scopeVersion!==state.scopeVersion||!review))||observed?.destination?.document?.hash!==data.contentHash||!same(currentTarget,state.target)||!same(versions,state.versions)||input.actor.role!=='orchestrator')decision={decision:'hold',ruleIds:['cooperative.target-preparation'],reason:'Current reviewed destination bytes required for approval'};
    }
   }
   if(command==='record'&&input.evidence.kind==='approval'&&Array.isArray(input.evidence.data.documents)&&decision.decision==='allow'){
    const intent=preparedTargetIntent(state),documents=input.evidence.data.documents;
    if(intent){
-    let valid=input.evidence.data.documentRevision===undefined&&input.actor.role==='orchestrator'&&same(currentTarget,state.target)&&same(versions,state.versions)&&hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state));
+    let valid=input.evidence.data.documentRevision===undefined&&input.actor.role==='orchestrator'&&same(currentTarget,state.target)&&same(versions,state.versions)&&documents.length===intent.documents.length&&hasExactPlanningKinds(documents,expectedCooperativePlanningKinds(state));
+    const firstStage=state.plannerLedger?.stages.find((s:Dict)=>s.id===intent.firstStageId);
     for(const doc of intent.documents){
      if(!valid)break;
      const absolutePath=path.join(state.target.realpath,doc.path);
      const entry=documents.find((d:Dict)=>d.kind===doc.kind&&[doc.path,absolutePath].includes(d.path));
-     const firstStage=state.plannerLedger?.stages.find((s:Dict)=>s.id===intent.firstStageId);
-     const stage=firstStage?.document.kind===doc.kind?firstStage:state.plannerLedger?.stages.find((s:Dict)=>s.document.kind===doc.kind&&s.document.path===absolutePath&&s.targetVersion===state.targetVersion);
+     const stage=firstStage?.document.kind===doc.kind&&firstStage.document.path===path.join(intent.sourceTarget.realpath,doc.path)?firstStage:state.plannerLedger?.stages.find((s:Dict)=>s.document.kind===doc.kind&&s.document.path===absolutePath&&s.targetVersion===state.targetVersion);
      const review=entry&&state.records.findLast((r:Dict)=>r.kind==='planner-review'&&r.source==='operator-attested'&&r.scopeVersion===state.scopeVersion&&r.targetVersion===state.targetVersion&&r.data?.stageId===stage?.id&&r.data?.resultRef===stage?.result?.ref&&r.data?.full===true&&r.data?.complete===true&&r.data?.hash===entry.contentHash);
      if(!entry||(doc.kind!=='design'&&(!review||stage?.scopeVersion!==state.scopeVersion))){valid=false;break;}
      let observed;

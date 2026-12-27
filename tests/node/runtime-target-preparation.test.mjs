@@ -223,8 +223,8 @@ test('a required spec must be the first source draft before a plan',async t=>{
 
 
 
-async function approvedDepthIntent(t,{approvalDepth='Planned',depth='Planned',documents=plannedDocuments}={}){
- const f=await startDeclared(t,'Planned');
+async function approvedDepthIntent(t,{approvalDepth='Planned',depth='Planned',documents=plannedDocuments,declaredDepth='Planned'}={}){
+ const f=await startDeclared(t,declaredDepth);
  const read=async()=>JSON.parse(await fs.readFile(f.statePath,'utf8'));
  const state=await read();
  const send=async(kind,messageRef,data)=>{
@@ -324,6 +324,28 @@ test('architectural intent with a design document is held',async t=>{
  const {f}=await intentStart(t);
  const stored=JSON.parse(await fs.readFile(f.statePath,'utf8'));
  assert.deepEqual(stored.targetIntents[0].documents,architecturalDocuments);
+});
+
+test('T-1: target intent accepts several plans and rejects invalid document sets',async t=>{
+ const [design,plan]=plannedDocuments,[spec]=architecturalDocuments;
+ const secondPlan={kind:'plan',path:'plan-b.md'};
+ const plans=count=>Array.from({length:count},(_,i)=>({kind:'plan',path:`plan-${i}.md`}));
+ const incomplete='Approved depth requires its complete document set',invalid='Invalid target preparation record';
+ for(const [name,documents,reason,depth='Planned'] of [
+  ['design and two plans',[design,plan,secondPlan]],
+  ['spec and two plans',[spec,plan,secondPlan],undefined,'Architectural'],
+  ['sixteen documents',[design,...plans(15)]],
+  ['seventeen documents',[design,...plans(16)],incomplete],
+  ['no plan',[design],incomplete],
+  ['two designs',[design,{...design,path:'design-b.md'},plan],invalid],
+  ['two specs',[spec,{...spec,path:'spec-b.md'},plan],invalid,'Architectural'],
+  ['same path twice',[design,plan,plan],invalid],
+ ])await t.test(name,async t=>{
+  const {send,intent}=await approvedDepthIntent(t,{documents,depth,declaredDepth:depth});
+  const result=await send('target-preparation','intent',intent);
+  assert.equal(result.decision,reason?'hold':'allow',result.reason);
+  if(reason)assert.equal(result.reason,reason);
+ });
 });
 
 test('intent record validation accepts design and rejects unknown kinds',async t=>{

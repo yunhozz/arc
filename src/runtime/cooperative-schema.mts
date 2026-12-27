@@ -42,9 +42,10 @@ function validateDocumentRevision(data:JsonInput){
  if(!object(revision)||Object.keys(revision).length!==1||!Array.isArray(revision.documents)||!revision.documents.length||
    !Array.isArray(data.documents)||!Array.isArray(data.affectedTaskIds))fail('document revision');
  const documents=revision.documents;
+ const singleKinds=documents.map((doc:JsonInput)=>doc?.kind).filter((kind:JsonInput)=>kind!=='plan');
  if(documents.some((doc:JsonInput)=>!object(doc)||Object.keys(doc).length!==4||
    !['spec','plan','design'].includes(doc.kind)||!text(doc.gitPath)||!hash(doc.contentHash)||!absolute(doc.copyPath))||
-   new Set(documents.map((doc:JsonInput)=>doc.kind)).size!==documents.length||
+   new Set(singleKinds).size!==singleKinds.length||
    new Set(documents.map((doc:JsonInput)=>doc.gitPath)).size!==documents.length)fail('document revision');
 }
 function validDocumentEvidence(documents:JsonInput,contentField:JsonInput){

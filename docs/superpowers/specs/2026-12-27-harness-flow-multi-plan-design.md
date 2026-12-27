@@ -80,6 +80,7 @@
 | `src/runtime/cooperative.mts:153-159` | 승인 문서와 stage를 `kind`로 찾음 | 문서는 `kind`와 경로(상대 또는 현재 대상 기준 절대 경로)로 찾는다. `kind`는 있는데 경로가 맞는 문서가 없으면 지금과 같은 이유로 `hold`한다 |
 | `src/runtime/cooperative.mts:156,171` | 첫 stage의 `kind`만 같으면 첫 stage를 씀 | 첫 stage의 `kind`가 같고 경로가 `path.join(intent.sourceTarget.realpath, doc.path)`와 같을 때만 첫 stage를 쓴다. 아니면 기존처럼 현재 대상의 경로로 찾는다 |
 | `src/runtime/cooperative.mts:165` | 종류만 비교 | 종류 비교에 더해 `documents.length===intent.documents.length`를 요구한다 |
+| `src/runtime/git-evidence.mts:62` `documentInput` | `kind` 중복 거부 | `plan`만 여러 번 허용. 다른 `kind` 중복과 `gitPath` 중복 거부는 유지 |
 | `src/runtime/evaluate.mts:241` | Planned는 첫 plan stage만 spec 없이 허용 | 첫 stage 조건은 유지한다. 준비가 끝난 intent의 `depth`가 Planned이고 문서 집합이 유효하면 이후 plan stage도 허용한다. 경로가 집합에 없으면 `:238`이 지금처럼 보류한다 |
 
 `hasExactPlanningKinds(documents, kinds)`의 새 규칙:
@@ -437,7 +438,7 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 | `tests/test_arc_policy.py:438` | 변경: 위험도 표를 `_effective("codex", "verification")`에서 읽음 |
 | `tests/test_arc_policy.py:1009-1020` | 변경: 예외 문장의 위치를 `planning-common.md`로 바꿈 |
 | `tests/node/fixtures/cooperative-assignment.mjs` | 변경: 문서 여러 개를 만들 수 있게 함 |
-| `tests/node/fixtures/instruction-contracts.json:175,178,179,182,190,195` | 변경: 승인된 `evaluate.mjs`, `schema.mjs`, `role-policy.json` 변경에 맞춰 해시 6개 갱신 |
+| `tests/node/fixtures/instruction-contracts.json:175,178,179,182,188,190,195,200` | 변경: 승인된 `evaluate.mjs`, `schema.mjs`, `git-evidence.mjs`, `role-policy.json` 변경에 맞춰 해시 8개 갱신 |
 | `tests/node/runtime-versions.test.mjs:11` | 변경: runtime 전체 해시 `baselineHash`를 승인된 runtime 변경에 맞춰 갱신. `:9`, `:10`은 그대로 |
 | `tests/node/test-scope-contract.test.mjs:559-562`, `:571-574` | 변경: 항목 27과 D-1이 지우거나 옮기는 문장을 남는 곳에서 확인 |
 | `tests/node/fixtures/rule-pins.json` | 변경: 아래 규칙 |
@@ -462,9 +463,9 @@ rule pin 규칙:
 
 | 파일 | 상태 |
 |---|---|
-| `src/runtime/{schema,cooperative-schema,target-preparation,cooperative,evaluate}.mts` | 변경(3.3) |
+| `src/runtime/{schema,cooperative-schema,target-preparation,cooperative,evaluate,git-evidence}.mts` | 변경(3.3) |
 | `src/runtime/{assignment,gate}.mts` | 변경 없음(바뀐 `hasExactPlanningKinds`를 그대로 호출. 문서를 뺀 배정은 문서 커밋의 정확한 집합 비교가 막음. T-4가 통과하지 않으면 멈추고 돌려준다) |
-| `src/runtime/{git-evidence,acceptance,verification}.mts` | 변경 없음(문서 수를 제한하지 않음) |
+| `src/runtime/{acceptance,verification}.mts` | 변경 없음(문서 수를 제한하지 않음) |
 | `src/runtime/{role-routing,role-dispatch-store}.mts`, `src/mcp/tools.mts` | 변경 없음(`normalizePlanRef`가 이미 문서 16개까지 받음, `src/runtime/role-routing.mts:216-239`) |
 | `src/runtime/{ui-evidence,ui-skills}.mts` | 변경 없음(화면 규칙은 이 단계의 대상이 아님) |
 | `R/{planning,handoff,verification,coordination,commit,handoff-prep,git-recovery}-common.md`, `R/cooperative-cli.md` | 변경 |
@@ -502,7 +503,7 @@ rule pin 규칙:
 
 | 순서 | 내용 | 주요 파일 | 의존 |
 |---|---|---|---|
-| S1 | 여러 plan runtime과 T-1부터 T-7 | `src/runtime/` 5개, runtime 테스트, 해시 fixture | 없음 |
+| S1 | 여러 plan runtime과 T-1부터 T-7 | `src/runtime/` 6개, runtime 테스트, 해시 fixture | 없음 |
 | S2 | 기존 실패 순서 재현 T-8. runtime 변경 없음 | `tests/node/runtime-workflow.integration.test.mjs` | S1(같은 테스트 파일) |
 | S3 | 5절의 문장 변경, policy 문장, 조각 문장, 운영 문서 | `R/`, `P/`, `lib/policy/`, `lib/prompts/agent-fragments.json`, `docs/` | S1, S2 |
 | S4 | 프롬프트 조각 공통화(항목 17) | `lib/prompts/`, agents 24개, `agent-fragments.test.mjs` | S3(같은 파일) |
@@ -563,7 +564,15 @@ rule pin 규칙:
 | O-5 | 명령으로 다시 만드는 파일은 `pinned-outputs.json`이 아니라 `rendering-baseline.json`이다 | 8, 11 |
 | O-6 | 함께 바뀌는 rule pin 5개와 계약 테스트 두 곳, 역할 프롬프트의 변경 범위, coordination:32의 설명을 실제 소스에 맞췄다 | 6.5, 8, 9 |
 | O-7 | 생성물은 마지막에 한 번 만들고, 겹치지 않는 작업의 동시 실행을 허용했다 | 11 |
+| O-8 | `git-evidence.mts`를 변경 파일로 옮겼다. HF-01 구현 중 `documentInput`이 두 번째 plan을 거부하는 것이 확인되었고, 3.2절의 허용 사례에 필요하다. 사용자가 2026-12-27에 승인했다 | 3.3, 8, 9, 11 |
 
 ## 13. 열린 결정
 
 없음.
+
+## 변경 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| 1 | 2026-12-27 18:23 +0900 | initial | HF-01–HF-08 | 첫 승인 |
+| 2 | 2026-12-27 18:31 +0900 | contract | HF-01 | `src/runtime/git-evidence.mts:62`가 두 번째 plan을 거부해 HF-01의 수정 파일에 추가 |

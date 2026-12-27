@@ -238,7 +238,8 @@ export function evaluateCooperativePlanner({state,request,evidence}={} as {state
   if(preparedIntent&&data.document.kind==='plan'&&!preparedIntent.documents.some((d:Dict)=>d.kind==='plan'&&path.join(state.target.realpath,d.path)===data.document.path))return result('hold','Plan path must match the prepared target intent');
   if(data.targetIntentId){const intent=state.targetIntents?.find((i:Dict)=>i.id===data.targetIntentId);if(!intent||intent.firstStageId!==data.id||intent.sourceTargetVersion!==state.targetVersion||intent.documents.some((d:Dict)=>d.kind==='spec')&&data.document.kind!=='spec'||!intent.documents.some((d:Dict)=>d.kind===data.document.kind&&path.join(state.target.realpath,d.path)===data.document.path))return result('hold','Current target intent and matching first document required');}
   const targetIntent=state.targetIntents?.find((i:Dict)=>i.id===data.targetIntentId);
-  const approvedOmission=canonicalPlanningDepth(targetIntent?.depth)==='Planned'&&targetIntent.firstStageId===data.id&&hasExactPlanningKinds(targetIntent.documents,planningDocumentKinds('Planned'));
+  const plannedSet=(intent:Dict|undefined)=>canonicalPlanningDepth(intent?.depth)==='Planned'&&hasExactPlanningKinds(intent!.documents,planningDocumentKinds('Planned'));
+  const approvedOmission=(targetIntent?.firstStageId===data.id&&plannedSet(targetIntent))||plannedSet(preparedIntent);
   if(data.document.kind==='plan'&&!approvedOmission){
    const refs=approval.data.prerequisiteRefs;
    const current=(r:Dict)=>r.source==='operator-attested'&&r.scopeVersion===state.scopeVersion&&r.targetVersion===state.targetVersion;

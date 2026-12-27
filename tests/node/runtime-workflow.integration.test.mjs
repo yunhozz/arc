@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {initializeCooperativeWorkflow} from '../../lib/runtime/bootstrap.mjs';
 import {runCooperativeCommand} from '../../lib/runtime/cooperative.mjs';
 import {workflowStatePath} from '../../lib/runtime/scope.mjs';
+import {saveRevisionCopy} from '../../lib/runtime/handoff-record.mjs';
 const hash='sha256:'+'a'.repeat(64);
 const descriptors={push:{repository:'repo',destination:'origin',refspec:'main:main',sourceOid:'a'.repeat(40),expectedRemoteOid:'b'.repeat(40)},merge:{repository:'repo',changeRef:'change/1',targetRef:'main',expectedTargetOid:'b'.repeat(40)},deploy:{service:'host',project:'app',environment:'production',artifactId:'build-1',destination:'region-1'},publish:{service:'registry',namespace:'team',name:'app',version:'1.0',artifactHash:hash,destination:'registry'}};
 async function setup(t,extraInput={}){const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-external-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));const cwd=path.join(root,'workspace'),common=path.join(root,'common');await fs.mkdir(cwd);await fs.mkdir(common);const target={realpath:cwd,gitCommonDir:common,gitDir:common,head:'a'.repeat(40),branch:'main'};const args={cwd,workflowId:'external',observe:async()=>target};const actor={id:'operator',role:'orchestrator'};await initializeCooperativeWorkflow({...args,input:{mode:'plan',actor,selection:{messageRef:'target',contentHash:hash},...extraInput}});let revision=0;return {args,actor,target,file:await workflowStatePath(target,'external'),invoke:async(command,input)=>{const out=await runCooperativeCommand({...args,command,input:{requestId:'r'+revision,expectedRevision:revision,actor,...input}});revision=out.revision;return out;}};}
@@ -200,6 +203,143 @@ for(const [shared,tampered,finalOperation] of [[false,false],[true,false],[true,
   assert.deepEqual(afterFix.state.checks.filter(c=>c.scope==='task'),beforeFix.state.checks.filter(c=>c.scope==='task'));
  }
  const before=await runCooperativeCommand({...args,command:'status'}),reviewer={id:'reviewer',role:'reviewer'},reviewDescriptor={kind:'source-review',paths:[root]},changeFingerprint=before.changeFingerprints.final;const review=await invoke('prepare',{operation:'review',arguments:{scope:'final',actor:reviewer,descriptor:reviewDescriptor,changeFingerprint}});await invoke('result',{intentId:review.requestId,result:{status:'succeeded',messageRef:'review:passed',data:{actor:reviewer,descriptor:reviewDescriptor,scope:'final',changeFingerprint,verdict:'proven'}}});assert.equal((await runCooperativeCommand({...args,command:'status'})).decision,'allow');
+});
+
+async function multiPlanRepo(t,{planningDepth='Architectural'}={}){
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-multi-plan-')));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_'))),GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'};
+ const git=(...args)=>execFileSync('git',['-c','user.name=ARC Fixture','-c','user.email=fixture@example.invalid',...args],{cwd:root,encoding:'utf8',env}).trim();
+ const write=(filename,bytes)=>fs.writeFile(path.join(root,filename),bytes);
+ const digest=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
+ const basis=planningDepth==='Planned'?'design':'spec';
+ const originals=[[basis,basis+'.md','approved\n'],['plan','plan-a.md','- [ ] alpha-T1\n'],['plan','plan-b.md','- [ ] beta-T1\n']];
+ git('init','-q','-b','main');
+ git('commit','--allow-empty','-qm','initial');
+ for(const [,filename,bytes] of originals)await write(filename,bytes);
+ git('add',...originals.map(([,filename])=>filename));
+ git('commit','-qm','docs');
+ const commit=git('rev-parse','HEAD');
+ const documents=originals.map(([kind,gitPath,bytes])=>({kind,path:path.join(root,gitPath),gitPath,contentHash:digest(bytes),approvalRef:'approved',commit}));
+ const args={cwd:root,workflowId:'multi-plan'},actor={id:'operator',role:'orchestrator'};
+ const initialized=await initializeCooperativeWorkflow({...args,input:{mode:'plan',planningDepth,actor,selection:{messageRef:'selected',contentHash:hash}}});
+ assert.equal(initialized.decision,'allow',initialized.reason);
+ let revision=initialized.revision,nextRequest=1;
+ const submit=async(command,input)=>{
+  const out=await runCooperativeCommand({...args,command,input:{requestId:'r'+nextRequest++,expectedRevision:revision,actor,...input}});
+  revision=out.revision;
+  return out;
+ };
+ const invoke=async(command,input)=>{
+  const out=await submit(command,input);
+  assert.equal(out.decision,'allow',out.reason);
+  return out;
+ };
+ const status=()=>runCooperativeCommand({...args,command:'status'});
+ const initialApproval={approvalRef:'approved',approvalVersion:1,documentVersion:1};
+ await invoke('record',{evidence:{kind:'approval',messageRef:initialApproval.approvalRef,data:{approvalVersion:1,documentVersion:1,documents}}});
+ const descriptor={executable:process.execPath,args:['--version'],cwd:root,env:{},outputs:[]};
+ const register=async(id,approval=initialApproval)=>{
+  const code=path.join(root,id+'.mjs');
+  const task={id,paths:[code,...documents.map(doc=>doc.path)],criteria:['works'],requiredChecks:[descriptor],dependencies:[],...approval,scopeVersion:0,targetVersion:1};
+  await invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+id,data:{kind:'task',task}}});
+  return task;
+ };
+ const assign=async task=>{
+  const taskId=task.id,correlation='assignment:'+taskId;
+  const intent=await invoke('prepare',{operation:'assign-agent',taskId,arguments:{role:'implementer',paths:task.paths.slice(0,1),operations:['edit'],documents,...initialApproval,correlation}});
+  await invoke('result',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'assigned:'+taskId,data:{correlation,taskId,agentId:'implementer:'+taskId}}});
+ };
+ const verify=async({taskId,...data})=>{
+  const task=taskId?{taskId}:{};
+  const intent=await invoke('prepare',{operation:'check',...task,arguments:data});
+  await invoke('result',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'checked:'+intent.requestId,data:{...data,...task,verdict:'proven'}}});
+  return intent.requestId;
+ };
+ const checkAndAccept=async(task,staged=[])=>{
+  const taskId=task.id,filename=taskId+'.mjs';
+  await write(filename,`export default ${JSON.stringify(taskId)};\n`);
+  git('add',filename,...staged);
+  const changeFingerprint=(await status()).changeFingerprints.tasks[taskId];
+  const checkId=await verify({scope:'task',taskId,actor:{id:'tester:'+taskId,role:'tester'},descriptor,changeFingerprint});
+  const accepted=await invoke('prepare',{operation:'accept',taskId,arguments:{messageRef:'accepted:'+taskId,criteria:task.criteria,checkIds:[checkId],findingIds:[],changeFingerprint}});
+  return accepted.requestId;
+ };
+ const commitTask=async(taskId,acceptanceId)=>{
+  const intent=await invoke('prepare',{operation:'commit',taskId,arguments:{acceptanceId}});
+  git('commit','-qm',taskId);
+  return invoke('reconcile',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'commit:'+taskId,data:{commit:git('rev-parse','HEAD')}}});
+ };
+ const finalCheck=async()=>verify({scope:'final',actor:{id:'final-tester',role:'tester'},descriptor:{kind:'final-test',finalScope:'initial'},changeFingerprint:(await status()).changeFingerprints.final});
+ const revise=async(changed,affectedTaskIds)=>{
+  const revised=[];
+  for(const [gitPath,bytes] of Object.entries(changed)){
+   const {kind,path:sourcePath}=documents.find(doc=>doc.gitPath===gitPath),contentHash=digest(bytes);
+   await write(gitPath,bytes);
+   const copy=await saveRevisionCopy({cwd:root,slug:args.workflowId,sourcePath,contentHash,name:gitPath+'.v2.md'});
+   assert.equal(copy.decision,'allow',copy.message);
+   revised.push({kind,gitPath,contentHash,copyPath:copy.path});
+  }
+  return submit('record',{evidence:{kind:'approval',messageRef:'revised',data:{approvalVersion:2,documentVersion:2,documents:documents.map(doc=>({...doc,approvalRef:'revised'})),affectedTaskIds,documentRevision:{documents:revised}}}});
+ };
+ return {root,git,args,invoke,submit,status,documents,register,assign,checkAndAccept,commitTask,finalCheck,revise,write};
+}
+
+const multiPlanGit={skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'};
+for(const planningDepth of ['Architectural','Planned'])test(`T-6: ${planningDepth} assigns and commits tasks from both plans`,multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t,{planningDepth});
+ const tasks=[await f.register('alpha-T1'),await f.register('beta-T1')];
+ for(const task of tasks){
+  await f.assign(task);
+  await f.commitTask(task.id,await f.checkAndAccept(task));
+ }
+ const {state}=await f.status();
+ assert.deepEqual(state.tasks.map(({id,status})=>[id,status]),[['alpha-T1','committed'],['beta-T1','committed']]);
+});
+
+test('T-6: revising plan B preserves the committed plan A task and stales final evidence',multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t),alpha=await f.register('alpha-T1'),beta=await f.register('beta-T1');
+ await f.assign(alpha);
+ await f.write('plan-a.md','- [x] alpha-T1\n');
+ await f.commitTask(alpha.id,await f.checkAndAccept(alpha,['plan-a.md']));
+ assert.equal(f.git('show','HEAD:plan-a.md'),'- [x] alpha-T1');
+ await f.assign(beta);
+ await f.commitTask(beta.id,await f.checkAndAccept(beta));
+ const checkId=await f.finalCheck(),before=(await f.status()).state;
+ assert.equal(before.checks.find(check=>check.id===checkId).status,'passed');
+ const revision=await f.revise({'plan-b.md':'- [ ] beta-T1\n- [ ] beta-T2\n'},['beta-T2']);
+ assert.equal(revision.decision,'allow',revision.reason);
+ const {state:after}=await f.status();
+ assert.deepEqual(after.tasks.find(task=>task.id===alpha.id),before.tasks.find(task=>task.id===alpha.id));
+ for(const key of ['acceptances','commits'])assert.deepEqual(after[key].filter(entry=>entry.taskId===alpha.id),before[key].filter(entry=>entry.taskId===alpha.id));
+ assert.equal(after.checks.find(check=>check.id===checkId).stale,true);
+});
+
+test('T-6: revising plan B is held while its path belongs to an uncommitted accepted task',multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t),alpha=await f.register('alpha-T1'),beta=await f.register('beta-T1');
+ await f.checkAndAccept(alpha);
+ const revision=await f.revise({'plan-b.md':'- [ ] beta-T1\nNew work\n'},[beta.id]);
+ assert.equal(revision.decision,'hold');
+ assert.match(revision.reason,/Accepted tasks that own a revised document/);
+});
+
+test('T-6: one approval stores revisions to both plans',multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t),alpha=await f.register('alpha-T1'),beta=await f.register('beta-T1');
+ const revision=await f.revise({'plan-a.md':'- [ ] alpha-T1\nNew A\n','plan-b.md':'- [ ] beta-T1\nNew B\n'},[alpha.id,beta.id]);
+ assert.equal(revision.decision,'allow',revision.reason);
+ const {state}=await f.status();
+ assert.deepEqual(state.records.find(record=>record.messageRef==='revised').data.documentRevision.documents.map(doc=>doc.gitPath),['plan-a.md','plan-b.md']);
+});
+
+test('T-6: the first accepted task carries an approved revision to the other plan',multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t),alpha=await f.register('alpha-T1'),beta=await f.register('beta-T1');
+ const revision=await f.revise({'plan-b.md':'- [ ] beta-T1\nNew work\n'},[beta.id]);
+ assert.equal(revision.decision,'allow',revision.reason);
+ await f.assign(alpha);
+ await f.commitTask(alpha.id,await f.checkAndAccept(alpha,['plan-b.md']));
+ assert.equal(f.git('show','HEAD:plan-b.md'),'- [ ] beta-T1\nNew work');
+ const {state}=await f.status();
+ assert.deepEqual(state.commits.find(commit=>commit.taskId===alpha.id).documents.map(doc=>doc.gitPath),['plan-b.md']);
 });
 
 for(const unrelated of [false,true])test(`confirmed failed external reconciliation resolves only the same stale result and consumes approval (${unrelated})`,async t=>{

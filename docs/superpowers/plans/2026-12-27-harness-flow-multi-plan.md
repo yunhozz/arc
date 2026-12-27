@@ -129,15 +129,15 @@ HF-01부터 HF-07까지는 이 세 파일을 고치지 않는다. 이 파일들�
 **Goal:** spec 3절을 구현하고 T-1부터 T-7까지로 고정한다. (AC-1, AC-2, AC-3, AC-4, 항목 4의 runtime 부분)
 
 **Files:**
-- Modify: `src/runtime/schema.mts:76-80`, `src/runtime/cooperative-schema.mts:40-49`, `src/runtime/target-preparation.mts:60`, `src/runtime/cooperative.mts:139,152-171`, `src/runtime/evaluate.mts:241`
+- Modify: `src/runtime/schema.mts:76-80`, `src/runtime/cooperative-schema.mts:40-49`, `src/runtime/target-preparation.mts:60`, `src/runtime/cooperative.mts:139,152-171`, `src/runtime/evaluate.mts:241`, `src/runtime/git-evidence.mts:62`
 - Test: `tests/node/runtime-target-preparation.test.mjs`, `tests/node/runtime-cooperative.test.mjs`, `tests/node/runtime-assignment.test.mjs`, `tests/node/runtime-git-evidence.test.mjs`, `tests/node/runtime-workflow.integration.test.mjs`
-- Modify: `tests/node/fixtures/cooperative-assignment.mjs`, `tests/node/fixtures/instruction-contracts.json:175,178,179,182`, `tests/node/runtime-versions.test.mjs:11`
-- 변경 없음(이유): `src/runtime/{assignment,gate,git-evidence,acceptance,verification,role-routing,role-dispatch-store}.mts`, `src/mcp/tools.mts` — 문서 수를 제한하지 않거나 바뀐 함수를 그대로 호출한다. `src/runtime/{ui-evidence,ui-skills}.mts` — 범위 밖
+- Modify: `tests/node/fixtures/cooperative-assignment.mjs`, `tests/node/fixtures/instruction-contracts.json:175,178,179,182,188,200`, `tests/node/runtime-versions.test.mjs:11`
+- 변경 없음(이유): `src/runtime/{assignment,gate,acceptance,verification,role-routing,role-dispatch-store}.mts`, `src/mcp/tools.mts` — 문서 수를 제한하지 않거나 바뀐 함수를 그대로 호출한다. `src/runtime/{ui-evidence,ui-skills}.mts` — 범위 밖
 
 **Parallel:**
 - Batch: B1
 - After: none
-- Paths: 위 Modify와 Test의 13개 파일
+- Paths: 위 Modify와 Test의 14개 파일
 - Shared: 빌드 결과 `lib/`와 `shared/skill/runtime/` (in-task), `tests/node/fixtures/instruction-contracts.json` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `MANIFEST.sha256` (deferred)
 - Serial reason: none
 
@@ -146,7 +146,7 @@ HF-01부터 HF-07까지는 이 세 파일을 고치지 않는다. 이 파일들�
 
 **고정하는 곳:** `instruction-contracts.json:174-203`의 해시(검사: `instruction-layout.test.mjs:107-109`), `runtime-versions.test.mjs:11`의 전체 runtime 해시. `npm run update:baselines`는 둘 다 갱신하지 않는다.
 
-- [ ] **1. T-1 작성** — `runtime-target-preparation.test.mjs`의 기존 표 테스트(`:299`)는 기대값을 바꾸지 않고 새 테스트를 더한다.
+- [x] **1. T-1 작성** — `runtime-target-preparation.test.mjs`의 기존 표 테스트(`:299`)는 기대값을 바꾸지 않고 새 테스트를 더한다.
 
 ```js
 const secondPlan={kind:'plan',path:'plan-b.md'};
@@ -174,14 +174,14 @@ test('target intent accepts several plans and rejects invalid document sets',asy
 });
 ```
 
-- [ ] **2. T-2, T-3 helper 작성** — `runtime-cooperative.test.mjs`에 이 파일 전용 helper `preparedPlans(t,{depth,documents,first,movedSource})`를 둔다. `runtime-target-preparation.test.mjs:336-619`의 호출 순서를 따른다.
+- [x] **2. T-2, T-3 helper 작성** — `runtime-cooperative.test.mjs`에 이 파일 전용 helper `preparedPlans(t,{depth,documents,first,movedSource})`를 둔다. `runtime-target-preparation.test.mjs:336-619`의 호출 순서를 따른다.
   1. `start(t)` 뒤 `f.args.readChanges=async()=>({tasks:{},final:hash,transitionSnapshot:{index:[],files:[]}})`를 넣는다.
   2. 준비 승인, intent, 첫 stage 승인과 등록, `planner-call`, `chatDraft` 결과, checkpoint, branch transition을 기록한다. Planned의 첫 stage는 `first` 경로의 plan, Architectural은 spec이다.
   3. `movedSource`가 참이면 transition 뒤 저장 상태에서 세 값을 `path.join(f.dir,'source')` 기준으로 바꾼다. `targetIntents[0].sourceTarget.realpath`, 같은 준비 승인 기록의 `data.targetPreparation.sourceTarget.realpath`, 첫 stage의 `document.path`다. worktree로 옮긴 workflow가 남기는 모양이다.
   4. 문서마다 서로 다른 내용을 현재 대상에 쓰고, 첫 stage를 `planner-review`로 확인한다. 나머지 plan은 stage 승인과 등록, `planner-call`, `planner-evidence` 둘, `planner-result`, `planner-review`를 거친다. Architectural은 spec의 `destination` 기록과 `prerequisiteRefs`도 넣는다.
   5. `{f, send, documents}`를 돌려준다. `documents`는 `{kind, path(절대), contentHash}` 배열이다. 해시는 `node:crypto`의 `createHash('sha256')`로 계산한다.
 
-- [ ] **3. T-2 사례 작성** — spec+plan 둘을 준비하고 다음을 단언한다.
+- [x] **3. T-2 사례 작성** — spec+plan 둘을 준비하고 다음을 단언한다.
 
 | 승인 입력 | 결과와 이유 |
 |---|---|
@@ -193,16 +193,16 @@ test('target intent accepts several plans and rejects invalid document sets',asy
 | 단일 승인 `{kind:'plan', path:'plan-c.md'}` | `hold`, `Current reviewed destination bytes required for approval` |
 | 단일 승인 `{kind:'plan', path:'plan-b.md'}`와 현재 해시 | `allow` |
 
-- [ ] **4. T-3 사례 작성**
+- [x] **4. T-3 사례 작성**
   - Planned `[design, plan-b.md, plan.md]`에서 `first:'plan.md'`, `movedSource:true`: 첫 stage 확인, `plan-b.md` stage 등록, 세 문서 승인이 모두 `allow`.
   - 같은 상태에서 `plan-c.md` stage 등록은 `hold`, `Plan path must match the prepared target intent`.
   - Architectural에서 spec `destination` 기록이 없으면 두 plan stage 모두 `hold`, `Reviewed spec prerequisite is required for plan drafting`.
 
-- [ ] **5. T-4 작성** — `runtime-assignment.test.mjs`의 `fixture()`에 문서 목록 인자를 더하고 기본값은 지금의 `spec.md`, `plan.md`로 둔다. plan 둘을 모두 적은 배정은 `allow`다. `arguments.documents`에서 하나를 빼고 `git.docsCommit`은 셋으로 두면 `assertDocumentHold`로 확인한다. 이유 문자열은 `assignment.mts`의 `documentReason` 값이다.
+- [x] **5. T-4 작성** — `runtime-assignment.test.mjs`의 `fixture()`에 문서 목록 인자를 더하고 기본값은 지금의 `spec.md`, `plan.md`로 둔다. plan 둘을 모두 적은 배정은 `allow`다. `arguments.documents`에서 하나를 빼고 `git.docsCommit`은 셋으로 두면 `assertDocumentHold`로 확인한다. 이유 문자열은 `assignment.mts`의 `documentReason` 값이다.
 
-- [ ] **6. T-5 작성** — `runtime-git-evidence.test.mjs`에서 문서 셋을 읽도록 `runner`의 `ls-files`, `ls-tree`, `diff-tree`, `show` 응답을 넘긴다. 문서 셋만 든 커밋은 통과하고, `code.mjs`가 섞이면 reject된다.
+- [x] **6. T-5 작성** — `runtime-git-evidence.test.mjs`에서 문서 셋을 읽도록 `runner`의 `ls-files`, `ls-tree`, `diff-tree`, `show` 응답을 넘긴다. 문서 셋만 든 커밋은 통과하고, `code.mjs`가 섞이면 reject된다.
 
-- [ ] **7. T-6 작성** — `runtime-workflow.integration.test.mjs`에 `multiPlanRepo(t,{scope})` helper를 둔다. `:153-165`의 실제 Git 방식으로 `spec.md`, `plan-a.md`(`- [ ] alpha-T1\n`), `plan-b.md`(`- [ ] beta-T1\n`)를 한 커밋에 넣고 한 workflow에서 승인한다. helper는 `{root, git, args, invoke, submit, status, documents, register, checkAndAccept, commitTask, revise}`를 돌려준다. `revise`는 바꾼 plan마다 `saveRevisionCopy`(`lib/runtime/handoff-record.mjs`)로 사본을 저장한 뒤 `documentRevision`이 든 승인을 기록한다. 모든 테스트는 기존과 같은 `ARC_RUN_GIT_INTEGRATION` 조건을 쓴다.
+- [x] **7. T-6 작성** — `runtime-workflow.integration.test.mjs`에 `multiPlanRepo(t,{scope})` helper를 둔다. `:153-165`의 실제 Git 방식으로 `spec.md`, `plan-a.md`(`- [ ] alpha-T1\n`), `plan-b.md`(`- [ ] beta-T1\n`)를 한 커밋에 넣고 한 workflow에서 승인한다. helper는 `{root, git, args, invoke, submit, status, documents, register, checkAndAccept, commitTask, revise}`를 돌려준다. `revise`는 바꾼 plan마다 `saveRevisionCopy`(`lib/runtime/handoff-record.mjs`)로 사본을 저장한 뒤 `documentRevision`이 든 승인을 기록한다. 모든 테스트는 기존과 같은 `ARC_RUN_GIT_INTEGRATION` 조건을 쓴다.
 
 | 사례 | 단언 |
 |---|---|
@@ -212,9 +212,9 @@ test('target intent accepts several plans and rejects invalid document sets',asy
 | 커밋 전 두 plan을 함께 변경 | `documentRevision.documents` 둘인 승인 `allow` |
 | `plan-b.md` 변경 뒤 `alpha-T1`을 먼저 수락 | B의 변경이 `alpha-T1` 커밋에 실리고 `reconcile`이 `allow` |
 
-- [ ] **8. T-7 작성** — `runtime-cooperative.test.mjs`에 BASE가 저장하는 2문서 상태를 `revisionWorkflow`와 같은 필드의 literal로 둔다. `versions`만 현재 값으로 채운다. `status`가 `allow`이고 읽은 `records`, `tasks`, `commits`가 입력과 같으며, 다음 단계인 plan 변경 승인이 `allow`인지 단언한다.
+- [x] **8. T-7 작성** — `runtime-cooperative.test.mjs`에 BASE가 저장하는 2문서 상태를 `revisionWorkflow`와 같은 필드의 literal로 둔다. `versions`만 현재 값으로 채운다. `status`가 `allow`이고 읽은 `records`, `tasks`, `commits`가 입력과 같으며, 다음 단계인 plan 변경 승인이 `allow`인지 단언한다.
 
-- [ ] **9. 실패 확인**
+- [x] **9. 실패 확인**
 
 ```bash
 node scripts/build.mjs
@@ -223,7 +223,7 @@ ARC_RUN_GIT_INTEGRATION=1 ARC_MCP_SYSTEM=off node --test tests/node/runtime-targ
 
 Expected: plan이 둘 이상인 문서 집합을 `allow`로 기대한 사례가 실패한다. T-1은 `Invalid target preparation record`, T-4는 `documentReason` 보류, 두 plan 동시 변경은 `Cooperative schema` 오류다. T-5, T-7, 거부 사례와 기존 테스트는 구현 전에도 통과할 수 있다. 이들은 현재 동작을 고정하는 테스트라고 보고에 적는다.
 
-- [ ] **10. runtime 구현**
+- [x] **10. runtime 구현**
 
 ```ts
 // src/runtime/schema.mts
@@ -266,11 +266,13 @@ const plannedSet=(intent:Dict|undefined)=>canonicalPlanningDepth(intent?.depth)=
 const approvedOmission=plannedSet(targetIntent)&&targetIntent!.firstStageId===data.id||plannedSet(preparedIntent);
 ```
 
-- [ ] **11. 통과 확인** — 9번 명령을 다시 실행한다. Expected: 실패 0, `runtime-workflow.integration.test.mjs`의 Git 사례가 skip되지 않는다.
+`src/runtime/git-evidence.mts:62`의 `kind` 중복 검사도 `plan`을 뺀 `kind`에만 적용한다. 같은 줄의 `gitPath` 중복 검사는 그대로 둔다.
 
-- [ ] **12. fixture와 해시 갱신** — `cooperative-assignment.mjs`가 문서 셋의 배정을 만들 수 있게 한다. 이미 `planRef.documents`를 그대로 옮기므로 막는 곳만 고치고, 없으면 "변경 없음(이미 지원)"으로 보고한다. `shasum -a 256 shared/skill/runtime/evaluate.mjs shared/skill/runtime/schema.mjs lib/runtime/evaluate.mjs lib/runtime/schema.mjs`의 값으로 `instruction-contracts.json:175,178,179,182`만 바꾼다. `runtime-versions.test.mjs:11`의 `baselineHash`는 실패 출력의 실제 값으로 바꾸고 `:9`, `:10`은 그대로 둔다.
+- [x] **11. 통과 확인** — 9번 명령을 다시 실행한다. Expected: 실패 0, `runtime-workflow.integration.test.mjs`의 Git 사례가 skip되지 않는다.
 
-- [ ] **13. 관련 테스트** — 위 다섯 파일에 `runtime-versions`, `instruction-layout`, `runtime-ts-contract`, `role-routing-dispatch`, `mcp-tools`와 `related-tests.mjs`가 바뀐 경로에 대해 출력한 파일을 더해 실행한다. Expected: 실패 0.
+- [x] **12. fixture와 해시 갱신** — `cooperative-assignment.mjs`가 문서 셋의 배정을 만들 수 있게 한다. 이미 `planRef.documents`를 그대로 옮기므로 막는 곳만 고치고, 없으면 "변경 없음(이미 지원)"으로 보고한다. `shasum -a 256 {shared/skill,lib}/runtime/{evaluate,schema,git-evidence}.mjs`의 값으로 `instruction-contracts.json:175,178,179,182,188,200`만 바꾼다. `runtime-versions.test.mjs:11`의 `baselineHash`는 실패 출력의 실제 값으로 바꾸고 `:9`, `:10`은 그대로 둔다.
+
+- [x] **13. 관련 테스트** — 위 다섯 파일에 `runtime-versions`, `instruction-layout`, `runtime-ts-contract`, `role-routing-dispatch`, `mcp-tools`와 `related-tests.mjs`가 바뀐 경로에 대해 출력한 파일을 더해 실행한다. Expected: 실패 0.
 
 **Criteria:** T-1부터 T-7 통과. 기존 2문서 테스트의 기대값에 diff 없음. "변경 없음" 파일에 diff 없음. `runtime-exports.json`에 diff 없음.
 
@@ -703,6 +705,7 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 
 ## 변경 이력
 
-| 버전 | 날짜 | 내용 |
-|---|---|---|
-| 1 | 2026-12-27 | 첫 완성본 |
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| 1 | 2026-12-27 18:23 +0900 | initial | HF-01–HF-08 | 첫 승인 |
+| 2 | 2026-12-27 18:31 +0900 | contract | HF-01 | `src/runtime/git-evidence.mts:62`가 두 번째 plan을 거부해 HF-01의 수정 파일에 추가 |

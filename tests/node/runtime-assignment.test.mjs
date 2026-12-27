@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 const plannerApi=await import('../../lib/runtime/evaluate.mjs');
 const api=await import('../../lib/runtime/assignment.mjs').catch(()=>({}));
 const hash='sha256:'+'a'.repeat(64),commit='b'.repeat(40);
-function fixture(){
+function fixture(planningDocuments=[['spec','spec.md'],['plan','plan.md']]){
  const target={realpath:'/workspace',gitCommonDir:'/common',gitDir:'/common',head:commit,branch:'main'};
- const documents=['spec','plan'].map(kind=>({kind,path:'/workspace/'+kind+'.md',gitPath:kind+'.md',contentHash:hash,approvalRef:'approved',commit}));
+ const documents=planningDocuments.map(([kind,gitPath])=>({kind,path:'/workspace/'+gitPath,gitPath,contentHash:hash,approvalRef:'approved',commit}));
  const arguments_={role:'implementer',paths:['/workspace/code.mjs'],operations:['edit'],documents,approvalRef:'approved',approvalVersion:1,documentVersion:1,correlation:'native:1'};
  const state={mode:'plan',target,targetVersion:1,scopeVersion:0,revision:1,tasks:[{id:'T1',paths:['/workspace/code.mjs'],status:'pending',criteria:['works'],requiredChecks:[],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1}],intents:[],assignments:[],records:[{kind:'approval',messageRef:'approved',source:'operator-attested',targetVersion:1,scopeVersion:0,data:{approvalVersion:1,documentVersion:1,documents}}]};
  const request={requestId:'assign1',expectedRevision:1,actor:{id:'operator'},operation:'assign-agent',taskId:'T1',arguments:arguments_};
- const observations={target,git:{target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit,paths:['spec.md','plan.md'],documents}}};
+ const observations={target,git:{target,documents:documents.map(d=>({...d,observedHash:hash,currentHash:hash})),docsCommit:{commit,paths:documents.map(d=>d.gitPath),documents}}};
  return {state,request,observations};
 }
 const prepare=f=>{assert.equal(typeof api.prepareCooperativeAssignment,'function','assignment gate must exist');return api.prepareCooperativeAssignment(f);};
@@ -42,6 +42,18 @@ test('first assignment with approved current bytes needs no history observations
  const result=prepare(fixture());
  assert.equal(result.decision,'allow',result.reason);
  assert.deepEqual(result.ruleIds,['cooperative.assignment-prepared']);
+});
+test('T-4: assignment requires both approved plans',async t=>{
+ const planningDocuments=[['spec','spec.md'],['plan','plan.md'],['plan','plan-b.md']];
+ await t.test('complete document set allows assignment',()=>{
+  const result=prepare(fixture(planningDocuments));
+  assert.equal(result.decision,'allow',result.reason);
+ });
+ await t.test('omitting a plan holds assignment',()=>{
+  const f=fixture(planningDocuments);
+  f.request.arguments.documents=f.request.arguments.documents.slice(0,2);
+  assertDocumentHold(f,'Exact committed planning documents for the declared depth plus current bytes must match approval');
+ });
 });
 test('changed document without touching commits is held',()=>{
  const f=laterFixture();

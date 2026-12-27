@@ -73,10 +73,15 @@ export function validateWorkflowState(s:Dict,{allowLegacyOperations=true,preserv
 export function planningDocumentKinds(depth:unknown){
  return canonicalPlanningDepth(depth)==='Planned'?['design','plan']:['plan','spec'];
 }
+const MAX_PLANNING_DOCUMENTS=16;
 export function hasExactPlanningKinds(documents:unknown,kinds:string[]){
- if(!Array.isArray(documents)||documents.length!==kinds.length)return false;
- const actual=documents.map(d=>d?.kind).sort();
- return kinds.every((kind,index)=>kind===actual[index]);
+ if(!Array.isArray(documents)||documents.length>MAX_PLANNING_DOCUMENTS||!documents.every(d=>kinds.includes(d?.kind)))return false;
+ const paths=documents.map(d=>d.gitPath??d.path).filter(p=>p!==undefined);
+ if(new Set(paths).size!==paths.length)return false;
+ return kinds.every(kind=>{
+  const count=documents.filter(d=>d.kind===kind).length;
+  return kind==='plan'?count>=1:count===1;
+ });
 }
 export function preparedTargetIntent(state:Dict){
  return state.targetIntents?.find((i:Dict)=>state.targetTransitions?.some((t:Dict)=>t.intentId===i.id&&t.targetVersion===state.targetVersion));

@@ -104,6 +104,34 @@ test('approved document input accepts design kind',async()=>{
  await assert.rejects(api.readGitEvidence({target,documents:[{...approved[0],kind:'code'},approved[1]],gitRunner:invalid.gitRunner}),/Invalid approved document/);
  assert.equal(invalid.calls.length,0);
 });
+test('T-5: document commit contains exactly the spec and both approved plans',async()=>{
+ const approved=[...documents,{...documents[1],path:path.join(target.realpath,'plan-b.md'),gitPath:'plan-b.md',contentHash:hash('plan-b')}];
+ const paths=approved.map(doc=>doc.gitPath),objects=[sha('2'),sha('1'),sha('3')];
+ const key=(...args)=>JSON.stringify(args);
+ const diff=key('diff-tree','--no-commit-id','--name-only','-r','-z',sha('b'),'--');
+ const overrides={
+  [key('ls-files','--stage','-z')]:paths.map((file,i)=>`100644 ${objects[i]} 0\t${file}\0`).join(''),
+  [key('ls-tree','-r','-z',sha('b'),'--',...paths)]:paths.map((file,i)=>`100644 blob ${objects[i]}\t${file}\0`).join(''),
+  [key('show',`${sha('b')}:plan-b.md`)]:'plan-b',
+  [diff]:paths.join('\0')+'\0',
+ };
+ const read=responses=>api.readGitEvidence({target,documents:approved,gitRunner:runner(responses).gitRunner});
+ const {docsCommit}=await read(overrides);
+ assert.deepEqual(docsCommit.paths,paths);
+ assert.deepEqual(docsCommit.documents,approved);
+ await assert.rejects(read({...overrides,[diff]:overrides[diff]+'code.mjs\0'}),/Document commit must contain the exact approved document set/);
+});
+test('T-5: duplicate plan paths and duplicate spec kinds are rejected before Git reads',async()=>{
+ const [spec,plan]=documents;
+ for(const approved of [
+  [spec,plan,{...plan}],
+  [spec,plan,{...spec,path:path.join(target.realpath,'spec-b.md'),gitPath:'spec-b.md'}],
+ ]){
+  const {gitRunner,calls}=runner();
+  await assert.rejects(api.readGitEvidence({target,documents:approved,gitRunner}),/Duplicate document/);
+  assert.equal(calls.length,0);
+ }
+});
 for(const [name,overrides] of [
  ['missing document',{[`["show","${sha('b')}:spec.md"]`]:new Error('missing blob')}],
  ['changed approved document',{[`["show","${sha('b')}:plan.md"]`]:'tampered'}],
