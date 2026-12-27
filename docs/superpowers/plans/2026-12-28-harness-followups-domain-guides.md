@@ -417,7 +417,7 @@ export function taskFingerprint(snapshot:JsonInput){
 
 ### 단계
 
-- [ ] **1. `tests/node/domain-guides.test.mjs`를 먼저 쓴다.**
+- [x] **1. `tests/node/domain-guides.test.mjs`를 먼저 쓴다.**
 
 ```js
 import test from 'node:test';
@@ -455,9 +455,9 @@ test('common.md links every domain guide and has no broken link', () => {
 });
 ```
 
-- [ ] **2. RED를 확인한다.** `node --test tests/node/domain-guides.test.mjs`가 `ENOENT`로 실패한다.
-- [ ] **3. `common.md`를 쓴다.** 명세 6.2의 코드 블록 안을 글자 그대로 옮긴다. 바깥의 코드 블록 표시는 넣지 않는다.
-- [ ] **4. 분야별 7개를 쓴다.** 제목은 `# Game guide`, `# Data guide`, `# AI guide`, `# Backend guide`, `# Infrastructure guide`, `# Embedded guide`, `# Library guide`다. 다음 규칙을 따른다.
+- [x] **2. RED를 확인한다.** `node --test tests/node/domain-guides.test.mjs`가 `ENOENT`로 실패한다.
+- [x] **3. `common.md`를 쓴다.** 명세 6.2의 코드 블록 안을 글자 그대로 옮긴다. 바깥의 코드 블록 표시는 넣지 않는다.
+- [x] **4. 분야별 7개를 쓴다.** 제목은 `# Game guide`, `# Data guide`, `# AI guide`, `# Backend guide`, `# Infrastructure guide`, `# Embedded guide`, `# Library guide`다. 다음 규칙을 따른다.
   - 6.1의 틀과 제목 순서를 그대로 쓴다.
   - 6.3 표의 각 행을 해당 제목 아래에 쓴다. 쉼표나 마침표로 나뉜 항목마다 글머리표 하나를 쓰고, 표의 순서를 지킨다.
   - `Applies to`는 한두 문장으로 쓴다.
@@ -472,8 +472,8 @@ test('common.md links every domain guide and has no broken link', () => {
 - Do not report software-rendered results as the performance of a real device.
 ```
 
-- [ ] **5. GREEN을 확인한다.** 같은 명령에서 3개 테스트가 통과한다.
-- [ ] **6. AC-11 대조표를 만든다.** 7개 분야 × 6개 제목의 42개 칸마다 6.3의 항목 수와 파일의 대응 줄 번호를 작업 보고에 적는다. 빠지거나 더한 항목은 0개여야 한다.
+- [x] **5. GREEN을 확인한다.** 같은 명령에서 3개 테스트가 통과한다.
+- [x] **6. AC-11 대조표를 만든다.** 7개 분야 × 6개 제목의 42개 칸마다 6.3의 항목 수와 파일의 대응 줄 번호를 작업 보고에 적는다. 빠지거나 더한 항목은 0개여야 한다.
 
 **완료 기준:** AC-10의 소스 부분, AC-11.
 
