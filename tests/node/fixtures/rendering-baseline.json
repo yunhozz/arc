@@ -1,13 +1,13 @@
 {
   "version": 1,
   "digests": {
-    "codex:en:false": "020fe6093ae9d37ab7b9c5b775e26ce3ef3092b976ef4f6a3aaa5e8dc7e213c3",
-    "codex:en:true": "31027b8b6e64b8cbfc34c54f2ad86fdeee4d12d3fdaebeb929e4badcf7686da7",
-    "codex:ko:false": "e03d925369ec47ec3fe0272982095aa9868476ef2f1564c9902215ac9d08128c",
-    "codex:ko:true": "33e24cf69b90404789bb48bac2607ba0416d07aca84b3dda509da42a602427cd",
-    "claude:en:false": "f47b6343d407c28e4b79f6fe976828609bf033eb1646726c9f7b6732cbdcd969",
-    "claude:en:true": "18d8147235733b945eb28bb711706957deb14cc62d7d4789b37c7d4f8720d7d5",
-    "claude:ko:false": "7ce7247b749bce949022daf3453d59e4828645d1bd43663dfa6b858f2e0713a5",
-    "claude:ko:true": "52ae98d95aa7c4180c13f1dfc657b1f615af4873a3a2065f9d37c50509170b57"
+    "codex:en:false": "62adfc8af47c5413784ea2a3d39f67a6597e973adf25e0195c9c2429699b0ce2",
+    "codex:en:true": "87cd640253e91349a1f88bc9d74e1100fe2f114573ea094c1ca3b4dab39222b0",
+    "codex:ko:false": "dfb2fa0f133d4030672de9f0f2ecfe5a48c2efe39b912730676cc78716d6081b",
+    "codex:ko:true": "da6fac006f9036a33ff50ae41c026f510b1f9071a7a3123104fe2d1cdf321df8",
+    "claude:en:false": "574423a614a239c018022ecfeb0268cee3eb0989670684307c40ff13247652ca",
+    "claude:en:true": "36ed84ed514519a6c30557fca79561be40d57400eb4c653789388af3626c41a3",
+    "claude:ko:false": "d6ff03fccb97a3eb52030a01fb2caa9c30af7bcdd928f65a4c2d5c38208bcf59",
+    "claude:ko:true": "3d83ad3437548c6d3ad2d146a37a0a7f074afbc0f062b0eaf4688e614f82f1ec"
   }
 }

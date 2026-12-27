@@ -634,13 +634,13 @@ for p in claude codex gemini grok; do printf '%s ' "$p"; cat $p/skill/references
 - Shared: 위 3개 파일 (deferred 생성물의 통합 task)
 - Serial reason: 앞의 모든 변경을 반영해야 한다
 
-- [ ] **1. Regenerate**
+- [x] **1. Regenerate**
 
 ```bash
 node scripts/build.mjs && npm run update:baselines && node scripts/update-manifest.mjs
 ```
 
-- [ ] **2. Check**
+- [x] **2. Check**
 
 ```bash
 npm run check:role-policy && npm run check:baselines && npm run check:manifest
@@ -649,7 +649,7 @@ ARC_MCP_SYSTEM=off node --test tests/node/installed-layout-golden.test.mjs tests
 
 Expected: 모두 종료 코드 0.
 
-- [ ] **3. 범위 확인**
+- [x] **3. 범위 확인**
 
 ```bash
 git diff --name-only 250dc6eed9d4b5b129638b6b5076e6323d9f081e
