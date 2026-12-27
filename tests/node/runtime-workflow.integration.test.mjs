@@ -205,7 +205,7 @@ for(const [shared,tampered,finalOperation] of [[false,false],[true,false],[true,
  const before=await runCooperativeCommand({...args,command:'status'}),reviewer={id:'reviewer',role:'reviewer'},reviewDescriptor={kind:'source-review',paths:[root]},changeFingerprint=before.changeFingerprints.final;const review=await invoke('prepare',{operation:'review',arguments:{scope:'final',actor:reviewer,descriptor:reviewDescriptor,changeFingerprint}});await invoke('result',{intentId:review.requestId,result:{status:'succeeded',messageRef:'review:passed',data:{actor:reviewer,descriptor:reviewDescriptor,scope:'final',changeFingerprint,verdict:'proven'}}});assert.equal((await runCooperativeCommand({...args,command:'status'})).decision,'allow');
 });
 
-async function multiPlanRepo(t,{planningDepth='Architectural'}={}){
+async function multiPlanRepo(t,{planningDepth='Architectural',initialScopeFiles=[]}={}){
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-multi-plan-')));
  t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.toUpperCase().startsWith('GIT_'))),GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'};
@@ -232,27 +232,40 @@ async function multiPlanRepo(t,{planningDepth='Architectural'}={}){
  };
  const invoke=async(command,input)=>{
   const out=await submit(command,input);
-  assert.equal(out.decision,'allow',out.reason);
+  if(out.decision!=='allow'){
+   const {state}=await status();
+   assert.fail(JSON.stringify({step:input.operation??input.evidence?.messageRef??`${command}:${input.intentId}`,
+    ruleIds:out.ruleIds,reason:out.reason,revision:state.revision,scopeVersion:state.scopeVersion,
+    tasks:state.tasks.map(({id,status})=>[id,status]),findings:state.findings.map(({id,status})=>[id,status]),
+    checks:state.checks.map(({id,status,stale})=>[id,status,stale]),unresolved:state.unresolved}));
+  }
   return out;
  };
  const status=()=>runCooperativeCommand({...args,command:'status'});
+ const recordScope=(paths,messageRef,affectedTaskIds)=>invoke('record',{evidence:{kind:'scope',messageRef,
+  data:{paths,...(affectedTaskIds?{affectedTaskIds}:{})}}});
+ const initialScopePaths=initialScopeFiles.map(file=>path.join(root,file));
+ if(initialScopePaths.length)await recordScope(initialScopePaths,'initial-scope');
+ const scopeVersion=initialScopePaths.length?1:0;
  const initialApproval={approvalRef:'approved',approvalVersion:1,documentVersion:1};
  await invoke('record',{evidence:{kind:'approval',messageRef:initialApproval.approvalRef,data:{approvalVersion:1,documentVersion:1,documents}}});
  const descriptor={executable:process.execPath,args:['--version'],cwd:root,env:{},outputs:[]};
  const register=async(id,approval=initialApproval)=>{
   const code=path.join(root,id+'.mjs');
-  const task={id,paths:[code,...documents.map(doc=>doc.path)],criteria:['works'],requiredChecks:[descriptor],dependencies:[],...approval,scopeVersion:0,targetVersion:1};
+  const task={id,paths:[code,...documents.map(doc=>doc.path)],criteria:['works'],requiredChecks:[descriptor],dependencies:[],...approval,scopeVersion,targetVersion:1};
   await invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+id,data:{kind:'task',task}}});
   return task;
  };
- const assign=async task=>{
+ const assign=async(task,approvedDocuments=documents)=>{
   const taskId=task.id,correlation='assignment:'+taskId;
-  const intent=await invoke('prepare',{operation:'assign-agent',taskId,arguments:{role:'implementer',paths:task.paths.slice(0,1),operations:['edit'],documents,...initialApproval,correlation}});
-  await invoke('result',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'assigned:'+taskId,data:{correlation,taskId,agentId:'implementer:'+taskId}}});
+  const {approvalRef,approvalVersion,documentVersion}=task,agentId='implementer:'+taskId;
+  const intent=await invoke('prepare',{operation:'assign-agent',taskId,arguments:{role:'implementer',paths:task.paths.slice(0,1),operations:['edit'],documents:approvedDocuments,approvalRef,approvalVersion,documentVersion,correlation}});
+  await invoke('result',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'assigned:'+taskId,data:{correlation,taskId,agentId}}});
+  return agentId;
  };
- const verify=async({taskId,...data})=>{
+ const verify=async({taskId,findingIds,...data})=>{
   const task=taskId?{taskId}:{};
-  const intent=await invoke('prepare',{operation:'check',...task,arguments:data});
+  const intent=await invoke('prepare',{operation:'check',...task,arguments:{...data,...(findingIds?{findingIds}:{})}});
   await invoke('result',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'checked:'+intent.requestId,data:{...data,...task,verdict:'proven'}}});
   return intent.requestId;
  };
@@ -282,7 +295,7 @@ async function multiPlanRepo(t,{planningDepth='Architectural'}={}){
   }
   return submit('record',{evidence:{kind:'approval',messageRef:'revised',data:{approvalVersion:2,documentVersion:2,documents:documents.map(doc=>({...doc,approvalRef:'revised'})),affectedTaskIds,documentRevision:{documents:revised}}}});
  };
- return {root,git,args,invoke,submit,status,documents,register,assign,checkAndAccept,commitTask,finalCheck,revise,write};
+ return {root,git,args,invoke,submit,status,documents,register,assign,checkAndAccept,commitTask,finalCheck,revise,write,recordScope,verify};
 }
 
 const multiPlanGit={skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'};
@@ -340,6 +353,137 @@ test('T-6: the first accepted task carries an approved revision to the other pla
  assert.equal(f.git('show','HEAD:plan-b.md'),'- [ ] beta-T1\nNew work');
  const {state}=await f.status();
  assert.deepEqual(state.commits.find(commit=>commit.taskId===alpha.id).documents.map(doc=>doc.gitPath),['plan-b.md']);
+});
+
+const followUpId='follow-up-1';
+const knownFindingIds=['known-1','known-2'];
+const reviseForKnownFailures=f=>f.revise({'plan-a.md':'- [ ] alpha-T1\n- [ ] follow-up-1: correct known failures in correction.mjs\n'},[followUpId]);
+const openKnownFailure=(checkId,id)=>({evidence:{kind:'finding',messageRef:'open:'+id,
+ data:{action:'open',id,checkId,message:'Existing failure '+id}}});
+
+async function committedMultiPlanRepo(t,scoped=false){
+ const taskIds=['alpha-T1','beta-T1'];
+ const f=await multiPlanRepo(t,{initialScopeFiles:scoped?taskIds.map(id=>id+'.mjs'):[]});
+ for(const id of taskIds){
+  const task=await f.register(id);
+  assert.equal(task.scopeVersion,scoped?1:0);
+  await f.assign(task);
+  await f.commitTask(task.id,await f.checkAndAccept(task));
+ }
+ const checkId=await f.finalCheck();
+ const {state}=await f.status();
+ assert.deepEqual(state.tasks.map(({id,status})=>[id,status]),taskIds.map(id=>[id,'committed']));
+ const check=state.checks.find(check=>check.id===checkId);
+ assert.deepEqual(check.descriptor,{kind:'final-test',finalScope:'initial'});
+ assert.equal(check.status,'passed');
+ assert.equal(check.verdict,'proven');
+ assert.equal(check.stale,false);
+ return {f,checkId,state};
+}
+
+async function openKnownFailures(f,checkId){
+ for(const id of knownFindingIds)await f.invoke('record',openKnownFailure(checkId,id));
+ const {state}=await f.status();
+ assert.deepEqual(state.findings.map(({id,origin,status})=>[id,origin,status]),
+  knownFindingIds.map(id=>[id,'final-test','open']));
+}
+
+async function stageKnownFailureCorrection(f,filename,stagedPlans=[]){
+ const {state}=await f.status();
+ const approval=state.records.findLast(record=>record.kind==='approval');
+ const {approvalVersion,documentVersion,documents}=approval.data;
+ const task={id:followUpId,paths:[path.join(f.root,filename),...documents.map(doc=>doc.path)],
+  criteria:['Known failures corrected'],requiredChecks:[],dependencies:state.tasks.map(({id})=>id),
+  approvalRef:approval.messageRef,approvalVersion,documentVersion,scopeVersion:state.scopeVersion,
+  targetVersion:state.targetVersion,followUp:{findingIds:knownFindingIds}};
+ await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+task.id,data:{kind:'task',task}}});
+ const agentId=await f.assign(task,documents);
+ await f.write(filename,'export default "corrected";\n');
+ f.git('add',filename,...stagedPlans);
+ const {changeFingerprints}=await f.status();
+ for(const id of knownFindingIds)await f.invoke('record',{evidence:{kind:'finding',messageRef:'resolve:'+id,
+  data:{action:'resolve',id,actor:{id:agentId,role:'implementer'},changeFingerprint:changeFingerprints.final}}});
+ const accept={operation:'accept',taskId:task.id,arguments:{messageRef:'accepted:'+task.id,criteria:task.criteria,
+  checkIds:[],findingIds:knownFindingIds,changeFingerprint:changeFingerprints.tasks[task.id]}};
+ const recheck={scope:'final',actor:{id:'final-tester:recheck',role:'tester'},
+  descriptor:{kind:'final-test',finalScope:'recheck'},changeFingerprint:changeFingerprints.final};
+ return {accept,recheck};
+}
+
+async function findingStatuses(f){
+ return (await f.status()).state.findings.map(({status})=>status);
+}
+
+for(const scenario of ['inside','outside','outside-scoped'])test(`T-8: existing failures are corrected before final review (${scenario})`,multiPlanGit,async t=>{
+ const outside=scenario!=='inside',scoped=scenario==='outside-scoped';
+ const {f,checkId,state:before}=await committedMultiPlanRepo(t,scoped);
+ const filename=outside?'correction.mjs':'alpha-T1.mjs';
+ await openKnownFailures(f,checkId);
+ if(scoped){
+  const paths=[...before.scopes[0].data.paths,path.join(f.root,filename)];
+  await f.recordScope(paths,'expanded-scope',[followUpId]);
+  const {state}=await f.status();
+  assert.equal(state.scopeVersion,2);
+  assert.deepEqual(state.scopes.at(-1).data,{paths,affectedTaskIds:[followUpId]});
+ }else assert.equal(before.scopes.length,0);
+ if(outside){
+  const revision=await reviseForKnownFailures(f);
+  const {state}=await f.status();
+  assert.equal(revision.decision,'allow',JSON.stringify({step:'revise',ruleIds:revision.ruleIds,reason:revision.reason,
+   revision:state.revision,scopeVersion:state.scopeVersion,tasks:state.tasks,findings:state.findings}));
+  assert.deepEqual(state.tasks,before.tasks);
+  assert.deepEqual(state.commits,before.commits);
+  assert.equal(state.checks.find(check=>check.id===checkId).stale,true);
+  assert.equal(state.scopes.length,scoped?2:0);
+ }
+ const {accept,recheck}=await stageKnownFailureCorrection(f,filename,outside?['plan-a.md']:[]);
+ const resolved=await findingStatuses(f);
+ assert.deepEqual(resolved,['resolved','resolved']);
+ await f.verify({...recheck,findingIds:knownFindingIds});
+ const closed=await findingStatuses(f);
+ assert.deepEqual(closed,['closed','closed']);
+ t.diagnostic(`Finding statuses at recheck: ${resolved.join(', ')} -> ${closed.join(', ')}`);
+ const accepted=await f.invoke('prepare',accept);
+ await f.commitTask(followUpId,accepted.requestId);
+ const {state:committed,changeFingerprints}=await f.status();
+ assert.equal(committed.tasks.find(task=>task.id===followUpId).status,'committed');
+ assert.equal(committed.commits.length,before.commits.length+1);
+ assert.deepEqual(committed.commits.at(-1).paths,(outside?[filename,'plan-a.md']:[filename]).sort());
+ assert.deepEqual(committed.findings.map(({status})=>status),['closed','closed']);
+ const review={scope:'final',actor:{id:'final-reviewer',role:'reviewer'},
+  descriptor:{kind:'source-review',paths:[f.root]},changeFingerprint:changeFingerprints.final};
+ const intent=await f.invoke('prepare',{operation:'review',arguments:review});
+ await f.invoke('result',{intentId:intent.requestId,result:{status:'succeeded',messageRef:'final-review:passed',data:{...review,verdict:'proven'}}});
+ assert.equal((await f.status()).state.checks.find(check=>check.id===intent.requestId).status,'passed');
+});
+
+test('T-8: approving the revised plan before opening findings makes the initial check stale',multiPlanGit,async t=>{
+ const {f,checkId}=await committedMultiPlanRepo(t);
+ const revision=await reviseForKnownFailures(f);
+ assert.equal(revision.decision,'allow',revision.reason);
+ const {state}=await f.status();
+ assert.equal(state.checks.find(check=>check.id===checkId).stale,true);
+ const rejected=await f.submit('record',openKnownFailure(checkId,knownFindingIds[0]));
+ assert.equal(rejected.decision,'hold',rejected.reason);
+ assert.deepEqual(rejected.ruleIds,['cooperative.finding']);
+ assert.deepEqual((await f.status()).state.findings,[]);
+ t.diagnostic(`${rejected.ruleIds.join(', ')}: ${rejected.reason}`);
+});
+
+test('T-8: attempting to recheck only one of two known failures blocks acceptance',multiPlanGit,async t=>{
+ const {f,checkId}=await committedMultiPlanRepo(t);
+ await openKnownFailures(f,checkId);
+ const {accept,recheck}=await stageKnownFailureCorrection(f,'alpha-T1.mjs');
+ const partial=await f.submit('prepare',{operation:'check',arguments:{...recheck,findingIds:[knownFindingIds[0]]}});
+ assert.equal(partial.decision,'hold',partial.reason);
+ assert.deepEqual(partial.ruleIds,['cooperative.finding-recheck']);
+ assert.deepEqual(await findingStatuses(f),['resolved','resolved']);
+ const rejected=await f.submit('prepare',accept);
+ assert.equal(rejected.decision,'hold',rejected.reason);
+ assert.deepEqual(rejected.ruleIds,['cooperative.acceptance']);
+ assert.match(rejected.reason,/closed findings required/);
+ t.diagnostic(`${partial.ruleIds.join(', ')}: ${partial.reason}`);
+ t.diagnostic(`${rejected.ruleIds.join(', ')}: ${rejected.reason}`);
 });
 
 for(const unrelated of [false,true])test(`confirmed failed external reconciliation resolves only the same stale result and consumes approval (${unrelated})`,async t=>{

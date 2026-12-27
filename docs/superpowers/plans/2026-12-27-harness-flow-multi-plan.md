@@ -303,7 +303,7 @@ const approvedOmission=plannedSet(targetIntent)&&targetIntent!.firstStageId===da
 
 **고정하는 곳:** 없음. 이 파일을 해시로 고정한 fixture는 찾지 못했다.
 
-- [ ] **1. 순서 테스트 작성** — 세 경우 `inside`, `outside`, `outside-scoped`를 한 표로 돌린다. `outside-scoped`는 첫 승인 전에 기존 task 파일만 든 `scope`를 기록하고 task의 `scopeVersion`을 1로 등록한다. 모든 task를 커밋한 뒤 다음을 단언한다.
+- [x] **1. 순서 테스트 작성** — 세 경우 `inside`, `outside`, `outside-scoped`를 한 표로 돌린다. `outside-scoped`는 첫 승인 전에 기존 task 파일만 든 `scope`를 기록하고 task의 `scopeVersion`을 1로 등록한다. 모든 task를 커밋한 뒤 다음을 단언한다.
   1. `{kind:'final-test',finalScope:'initial'}` 검사를 `succeeded`, `proven`으로 기록한다.
   2. 그 검사 ID로 finding 둘 `known-1`, `known-2`를 연다. 둘 다 `allow`, `origin==='final-test'`.
   3. `outside-scoped`만 기존 경로에 `correction.mjs`를 더한 `scope`를 `affectedTaskIds:['follow-up-1']`로 기록한다. `allow`.
@@ -314,11 +314,11 @@ const approvedOmission=plannedSet(targetIntent)&&targetIntent!.firstStageId===da
   8. 수락, 커밋, `reconcile`이 `allow`이고 두 finding이 `closed`다.
   9. 최종 `review` 준비와 결과가 `allow`다.
 
-- [ ] **2. 거부 사례 작성**
+- [x] **2. 거부 사례 작성**
   - `outside` 상태에서 승인을 먼저 기록하면 1번 검사로 finding을 여는 요청이 `hold`, `ruleIds:['cooperative.finding']`이다.
   - finding 둘 중 하나만 recheck한 상태에서 수락은 `hold`다.
 
-- [ ] **3. 실행**
+- [x] **3. 실행**
 
 ```bash
 ARC_RUN_GIT_INTEGRATION=1 ARC_MCP_SYSTEM=off node --test tests/node/runtime-workflow.integration.test.mjs
