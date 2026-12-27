@@ -281,10 +281,10 @@ test('invalidated task cannot revive using its old approval and unrelated task r
  assert.equal(gate({...f,request:r}).decision,'hold');
  f.request.taskId='T2';f.evidence.changes.tasks.T2=hash;assert.equal(gate(f).decision,'allow');
 });
-test('snapshot tracks index changes independently from unchanged working bytes',async t=>{
+test('final snapshot tracks index changes while the task fingerprint ignores them',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-index-')));t.after(()=>removeTree(root));await fs.writeFile(path.join(root,'a'),'working');const f=fixture();f.state.target.realpath=root;f.state.tasks[0].paths=[path.join(root,'a')];
  let oid='a'.repeat(40);const gitRunner=({args})=>({status:0,stdout:Buffer.from(args.includes('--stage')?`100644 ${oid} 0\ta\0`:'a\0')});
- const first=await api.readCooperativeChanges({state:f.state,gitRunner});oid='b'.repeat(40);const second=await api.readCooperativeChanges({state:f.state,gitRunner});assert.notEqual(first.tasks.T1,second.tasks.T1);assert.notEqual(first.final,second.final);
+ const first=await api.readCooperativeChanges({state:f.state,gitRunner});oid='b'.repeat(40);const second=await api.readCooperativeChanges({state:f.state,gitRunner});assert.equal(first.tasks.T1,second.tasks.T1);assert.notEqual(first.final,second.final);
 });
 test('result target drift and revision mismatch never record a passing current check',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const {initializeCooperativeWorkflow}=await import('../../lib/runtime/bootstrap.mjs'),{runCooperativeCommand}=await import('../../lib/runtime/cooperative.mjs'),{workflowStatePath}=await import('../../lib/runtime/scope.mjs');
@@ -766,6 +766,47 @@ test('tasks without approved document paths keep the previous fingerprint',async
  const withoutDocuments=await f.read();
  assert.equal(withDocuments.tasks.T1,withoutDocuments.tasks.T1);
  assert.deepEqual(withDocuments.taskSnapshots.T1,withoutDocuments.taskSnapshots.T1);
+});
+
+const stageCases={
+ 'new file':{change:(fs,at)=>fs.writeFile(at('new.mjs'),'new\n'),again:(fs,at)=>fs.writeFile(at('new.mjs'),'newer\n')},
+ 'content':{change:(fs,at)=>fs.writeFile(at('code.mjs'),'changed\n'),again:(fs,at)=>fs.writeFile(at('code.mjs'),'changed again\n')},
+ 'deletion':{change:(fs,at)=>fs.rm(at('code.mjs')),again:(fs,at)=>fs.writeFile(at('code.mjs'),'back\n')},
+ 'rename':{change:(fs,at)=>fs.rename(at('code.mjs'),at('moved.mjs')),again:(fs,at)=>fs.rm(at('moved.mjs'))},
+ 'mode':{change:(fs,at)=>fs.chmod(at('code.mjs'),0o755),again:(fs,at)=>fs.chmod(at('code.mjs'),0o644)},
+};
+async function stageFixture(t,files){
+ const fs=await import('node:fs/promises');
+ const {execFileSync}=await import('node:child_process');
+ const {isolatedGitEnv}=await import('./fixtures/temp-git-repo.mjs');
+ const f=await documentSnapshotFixture(t,files);
+ f.state.tasks[0].paths=[path.join(f.root,'src')];
+ const git=(...args)=>execFileSync('git',['-c','user.name=ARC Fixture','-c','user.email=fixture@example.invalid',...args],{cwd:f.root,env:isolatedGitEnv()});
+ return {fs,git,at:name=>path.join(f.root,'src',name),task:async()=>(await f.read()).tasks.T1};
+}
+for(const [name,{change,again}] of Object.entries(stageCases))test(`task fingerprint is equal before staging, after staging and after commit (${name})`,{skip:name==='mode'&&process.platform==='win32'},async t=>{
+ const {fs,git,at,task}=await stageFixture(t,{'src/code.mjs':'code\n','src/keep.mjs':'keep\n'});
+ const original=await task();
+ await change(fs,at);
+ const unstaged=await task();
+ assert.notEqual(unstaged,original);
+ git('add','-A','--','src');
+ assert.equal(await task(),unstaged);
+ git('commit','-qm','change');
+ assert.equal(await task(),unstaged);
+ await again(fs,at);
+ assert.notEqual(await task(),unstaged);
+});
+test('an ignored new file enters the task fingerprint only when it is staged',async t=>{
+ const {fs,git,at,task}=await stageFixture(t,{'.gitignore':'src/ignored.mjs\n','src/code.mjs':'code\n'});
+ const original=await task();
+ await fs.writeFile(at('ignored.mjs'),'ignored\n');
+ assert.equal(await task(),original);
+ git('add','-f','--','src/ignored.mjs');
+ const staged=await task();
+ assert.notEqual(staged,original);
+ git('commit','-qm','ignored');
+ assert.equal(await task(),staged);
 });
 
 function finalTesterFixture(){

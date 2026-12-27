@@ -1,7 +1,7 @@
 import {openNoFollow, fstatIdentity} from './host-native.mjs';
 import {EXTERNAL_ACTIONS,reconcileCooperativeExternal,cooperativeSupport} from './external.mjs';
 import {reconcileCooperativeCommit} from './acceptance.mjs';
-import {applyUnresolvedDisposition,applyVersionTransition,approval,evaluateCommittedImpact,evaluateCooperativeVerification,evaluateRevisionImpact,invalidateAffectedEvidence,readCooperativeChanges} from './verification.mjs';
+import {applyUnresolvedDisposition,applyVersionTransition,approval,evaluateCommittedImpact,evaluateCooperativeVerification,evaluateRevisionImpact,invalidateAffectedEvidence,readCooperativeChanges,taskFingerprint} from './verification.mjs';
 import {readApprovedCopy,readAssignmentGitEvidence,readCooperativeCommitGitEvidence} from './git-evidence.mjs';
 import {applyAssignmentDiscard,approvedDocumentsCurrent,completedTask,documentLineage,evaluateDocumentRevisionApproval,lineageRevisions,pendingDocumentRevisions,recordCooperativeAssignmentResult,taskDocumentPaths} from './assignment.mjs';
 import fs from 'node:fs/promises';
@@ -235,7 +235,8 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
        const snapshot=prior.snapshotConnections?.at(-1)?.snapshot??prior.snapshot,current=committedChanges.taskSnapshots[prior.taskId];
        if(!snapshot||!current||!changedPaths.some((p:string)=>snapshot.paths.some((base:string)=>within(base,p))))continue;
        const projected=structuredClone(snapshot);for(const key of ['index','rows'])projected[key]=[...snapshot[key].filter((row:Dict)=>!changedPaths.includes(row.path)),...current[key].filter((row:Dict)=>changedPaths.includes(row.path))].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
-       prior.snapshotConnections??=[];prior.snapshotConnections.push({commit:commit.commit,requestId:input.requestId,snapshot:projected,fingerprint:fingerprintRequest(projected)});prior.postCommitFingerprint=fingerprintRequest(projected);
+       const fingerprint=taskFingerprint(projected);
+       prior.snapshotConnections??=[];prior.snapshotConnections.push({commit:commit.commit,requestId:input.requestId,snapshot:projected,fingerprint});prior.postCommitFingerprint=fingerprint;
       }
      }
      for(const entry of state.unresolved)if(entry.kind==='target-changed'&&entry.intentId===input.intentId)entry.resolvedBy=input.requestId;

@@ -689,7 +689,8 @@
         "evaluateUnresolvedDisposition",
         "evaluateVersionTransition",
         "invalidateAffectedEvidence",
-        "readCooperativeChanges"
+        "readCooperativeChanges",
+        "taskFingerprint"
       ],
       "standalone": "ok"
     }

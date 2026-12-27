@@ -1007,6 +1007,74 @@ async function versionCommand(f,command,input,options={}){
  }});
 }
 
+async function legacyFingerprintWorkflow(t,mutate=()=>{}){
+ const {fingerprintRequest}=await import('../../lib/runtime/store.mjs');
+ const {taskFingerprint}=await import('../../lib/runtime/verification.mjs');
+ const f=await committedWorkflow(t),versions=await driftVersions(f,['runtimeHash']),state=await f.readState();
+ const code=path.join(f.cwd,'code.mjs'),gone=path.join(f.cwd,'gone.mjs');
+ const snapshot={scope:'task',taskId:'T1',target:Object.fromEntries(Object.entries(state.target).filter(([key])=>key!=='head')),paths:[code,gone],
+  index:[{path:code,entry:`100644 ${'d'.repeat(40)} 0\tcode.mjs`}],
+  rows:[{path:code,mode:0o644,hash:'sha256:'+'e'.repeat(64)},{path:gone,deleted:true}]};
+ const legacy=fingerprintRequest(snapshot),current=taskFingerprint(snapshot);
+ assert.notEqual(legacy,current);
+ Object.assign(state.commits[0],{fingerprint:legacy,postCommitFingerprint:legacy,snapshot});
+ mutate(state.commits[0],{current,taskFingerprint,fingerprintRequest});
+ await f.writeState(state);
+ const before=await f.readState(),recorded=await recordVersion(f,versions);
+ assert.equal(recorded.decision,'allow',recorded.reason);
+ const readChanges=T1=>async()=>({tasks:{T1},final:'sha256:'+'f'.repeat(64)});
+ const status=T1=>api.runCooperativeCommand({cwd:f.cwd,workflowId:f.args.workflowId,observe:f.observe,readChanges:readChanges(T1),command:'status'});
+ return {...f,before,after:await f.readState(),snapshot,legacy,current,status,readChanges};
+}
+const otherFingerprint='sha256:'+'9'.repeat(64);
+
+test('version transition converts a committed task fingerprint from its own snapshot',async t=>{
+ const f=await legacyFingerprintWorkflow(t),[commit]=f.after.commits;
+ assert.equal(f.after.versions.runtime,'cooperative-9');
+ assert.equal(commit.postCommitFingerprint,f.current);
+ assert.equal(commit.fingerprint,f.legacy);
+ assert.deepEqual(commit.snapshot,f.snapshot);
+ assert.deepEqual(commit.snapshotConnections,[{commit:commit.commit,requestId:f.after.versionHistory.at(-1).requestId,snapshot:f.snapshot,fingerprint:f.current}]);
+ assert.deepEqual(f.after.checks,f.before.checks);
+ const unchanged=await f.status(f.current);
+ assert.equal(unchanged.decision,'allow',unchanged.reason);
+ assert.deepEqual((await f.status(otherFingerprint)).ruleIds,['cooperative.verification-stale']);
+});
+test('version transition converts from the latest connected snapshot',async t=>{
+ let latest;
+ const f=await legacyFingerprintWorkflow(t,(commit,{fingerprintRequest})=>{
+  latest={...structuredClone(commit.snapshot),rows:commit.snapshot.rows.slice(0,1)};
+  const fingerprint=fingerprintRequest(latest);
+  commit.snapshotConnections=[{commit:'d'.repeat(40),requestId:'commit2',snapshot:latest,fingerprint}];
+  commit.postCommitFingerprint=fingerprint;
+ });
+ const [commit]=f.after.commits;
+ assert.equal(commit.snapshotConnections.length,2);
+ assert.deepEqual(commit.snapshotConnections[1].snapshot,latest);
+ assert.equal(commit.postCommitFingerprint,commit.snapshotConnections[1].fingerprint);
+});
+for(const [name,mutate] of Object.entries({
+ 'no snapshot':commit=>{delete commit.snapshot;},
+ 'snapshot does not match the fingerprint':commit=>{commit.postCommitFingerprint=otherFingerprint;},
+ 'already current':(commit,{current})=>{commit.postCommitFingerprint=current;},
+}))test(`version transition keeps the commit record (${name})`,async t=>{
+ const f=await legacyFingerprintWorkflow(t,mutate);
+ assert.deepEqual(f.after.commits,f.before.commits);
+});
+test('a Tester recheck releases a committed task that could not be converted',async t=>{
+ const f=await legacyFingerprintWorkflow(t,commit=>{delete commit.snapshot;}),now=otherFingerprint;
+ assert.deepEqual((await f.status(now)).ruleIds,['cooperative.verification-stale']);
+ const data={scope:'task',actor:{id:'tester:again',role:'tester'},descriptor:f.after.tasks[0].requiredChecks[0],changeFingerprint:now};
+ const options={readChanges:f.readChanges(now)};
+ const {revision}=await f.readState();
+ const prepared=await versionCommand(f,'prepare',{operation:'check',taskId:'T1',arguments:data},options);
+ assert.equal(prepared.decision,'allow',prepared.reason);
+ const recorded=await versionCommand(f,'result',{intentId:'versions:'+revision,result:{status:'succeeded',messageRef:'tester:again',data:{...data,taskId:'T1',verdict:'proven'}}},options);
+ assert.equal(recorded.decision,'allow',recorded.reason);
+ const released=await f.status(now);
+ assert.equal(released.decision,'allow',released.reason);
+});
+
 test('version transition accepts changed policy and runtime hashes',async t=>{
  for(const keys of [['policyHash'],['runtimeHash'],['policyHash','runtimeHash']]){
   const f=await committedWorkflow(t),versions=await driftVersions(f,keys),before=await f.readState();

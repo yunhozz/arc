@@ -299,6 +299,84 @@ async function multiPlanRepo(t,{planningDepth='Architectural',initialScopeFiles=
 }
 
 const multiPlanGit={skip:process.env.ARC_RUN_GIT_INTEGRATION!=='1'};
+async function checkUnstaged(f,task){
+ const taskId=task.id;
+ await f.write(taskId+'.mjs',`export default ${JSON.stringify(taskId)};\n`);
+ const changeFingerprint=(await f.status()).changeFingerprints.tasks[taskId];
+ const checkId=await f.verify({scope:'task',taskId,actor:{id:'tester:'+taskId,role:'tester'},descriptor:task.requiredChecks[0],changeFingerprint});
+ return {operation:'accept',taskId,arguments:{messageRef:'accepted:'+taskId,criteria:task.criteria,checkIds:[checkId],findingIds:[],changeFingerprint}};
+}
+test('W1: two unstaged tasks are checked first, then staged, accepted and committed in turn',multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t),tasks=[await f.register('alpha-T1'),await f.register('beta-T1')],requests=[];
+ for(const task of tasks){
+  await f.assign(task);
+  requests.push(await checkUnstaged(f,task));
+ }
+ assert.equal(f.git('diff','--cached','--name-only'),'');
+ for(const [index,task] of tasks.entries()){
+  f.git('add',task.id+'.mjs');
+  const accepted=await f.invoke('prepare',requests[index]);
+  await f.commitTask(task.id,accepted.requestId);
+ }
+ const status=await f.status();
+ assert.equal(status.decision,'allow',status.reason);
+ assert.deepEqual(status.state.tasks.map(({status})=>status),['committed','committed']);
+ assert.equal(status.state.checks.length,2);
+});
+
+async function registerWith(f,template,extra){
+ const task={...template,id:'alpha-T1',paths:[path.join(f.root,'alpha-T1.mjs'),path.join(f.root,extra),...f.documents.map(doc=>doc.path)]};
+ await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:alpha-T1',data:{kind:'task',task}}});
+ return task;
+}
+const remaining=/Unstaged or untracked task changes invalidate acceptance/;
+const heldCases={
+ 'staged bytes differ from the checked file':{reason:remaining,
+  prepare:async f=>{
+   const task=await f.register('alpha-T1'),request=await checkUnstaged(f,task),checked=await fs.readFile(path.join(f.root,'alpha-T1.mjs'));
+   await f.write('alpha-T1.mjs','stale\n');
+   f.git('add','alpha-T1.mjs');
+   await f.write('alpha-T1.mjs',checked);
+   return request;
+  },fix:f=>f.git('add','alpha-T1.mjs')},
+ 'unstaged file in scope':{reason:remaining,
+  prepare:async f=>{
+   const beta=await f.register('beta-T1');
+   await f.assign(beta);
+   await f.commitTask(beta.id,await f.checkAndAccept(beta));
+   const task=await registerWith(f,beta,'beta-T1.mjs');
+   await f.write('beta-T1.mjs','changed by alpha\n');
+   const request=await checkUnstaged(f,task);
+   f.git('add','alpha-T1.mjs');
+   return request;
+  },fix:f=>f.git('add','beta-T1.mjs')},
+ 'untracked file in scope':{reason:remaining,
+  prepare:async f=>{
+   const task=await registerWith(f,await f.register('beta-T1'),'extra.mjs');
+   await f.write('extra.mjs','extra\n');
+   const request=await checkUnstaged(f,task);
+   f.git('add','alpha-T1.mjs');
+   return request;
+  },fix:f=>f.git('add','extra.mjs')},
+ 'staged file of another task':{reason:/another task/,
+  prepare:async f=>{
+   const task=await f.register('alpha-T1');
+   await f.register('beta-T1');
+   const request=await checkUnstaged(f,task);
+   await f.write('beta-T1.mjs','beta\n');
+   f.git('add','alpha-T1.mjs','beta-T1.mjs');
+   return request;
+  },fix:f=>f.git('rm','-q','--cached','beta-T1.mjs')},
+};
+for(const [name,{prepare,reason,fix}] of Object.entries(heldCases))test(`W1: acceptance is held (${name})`,multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t),request=await prepare(f);
+ const held=await f.submit('prepare',request);
+ assert.equal(held.decision,'hold');
+ assert.deepEqual(held.ruleIds,['cooperative.acceptance']);
+ assert.match(held.reason,reason);
+ fix(f);
+ await f.invoke('prepare',request);
+});
 for(const planningDepth of ['Architectural','Planned'])test(`T-6: ${planningDepth} assigns and commits tasks from both plans`,multiPlanGit,async t=>{
  const f=await multiPlanRepo(t,{planningDepth});
  const tasks=[await f.register('alpha-T1'),await f.register('beta-T1')];

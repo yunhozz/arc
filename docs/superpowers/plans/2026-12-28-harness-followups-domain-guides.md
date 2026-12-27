@@ -127,7 +127,7 @@ FD-06 전까지 실패할 수 있는 검사이므로 FD-01~FD-05의 필수 검�
 
 ### 단계
 
-- [ ] **1. 단위 테스트를 먼저 쓴다.** `runtime-verification.test.mjs:284`의 제목을 `final snapshot tracks index changes while the task fingerprint ignores them`으로 바꾸고, `:287`의 `assert.notEqual(first.tasks.T1,second.tasks.T1)`을 `assert.equal(first.tasks.T1,second.tasks.T1)`로 바꾼다. `final`의 `notEqual`은 그대로 둔다. `:769` 뒤에 다음을 넣는다.
+- [x] **1. 단위 테스트를 먼저 쓴다.** `runtime-verification.test.mjs:284`의 제목을 `final snapshot tracks index changes while the task fingerprint ignores them`으로 바꾸고, `:287`의 `assert.notEqual(first.tasks.T1,second.tasks.T1)`을 `assert.equal(first.tasks.T1,second.tasks.T1)`로 바꾼다. `final`의 `notEqual`은 그대로 둔다. `:769` 뒤에 다음을 넣는다.
 
 ```js
 const stageCases={
@@ -172,7 +172,7 @@ test('an ignored new file enters the task fingerprint only when it is staged',as
 });
 ```
 
-- [ ] **2. 옛 기록 변환 테스트를 쓴다.** `runtime-cooperative.test.mjs`의 `versionCommand` 함수 뒤에 넣는다.
+- [x] **2. 옛 기록 변환 테스트를 쓴다.** `runtime-cooperative.test.mjs`의 `versionCommand` 함수 뒤에 넣는다.
 
 ```js
 async function legacyFingerprintWorkflow(t,mutate=()=>{}){
@@ -244,7 +244,7 @@ test('a Tester recheck releases a committed task that could not be converted',as
 });
 ```
 
-- [ ] **3. 통합 테스트를 쓴다.** `runtime-workflow.integration.test.mjs`의 `multiPlanGit` 선언 뒤에 넣는다.
+- [x] **3. 통합 테스트를 쓴다.** `runtime-workflow.integration.test.mjs`의 `multiPlanGit` 선언 뒤에 넣는다.
 
 ```js
 async function checkUnstaged(f,task){
@@ -327,13 +327,13 @@ for(const [name,{prepare,reason,fix}] of Object.entries(heldCases))test(`W1: acc
 });
 ```
 
-- [ ] **4. RED를 확인한다.**
+- [x] **4. RED를 확인한다.**
   - `ARC_MCP_SYSTEM=off node --test tests/node/runtime-verification.test.mjs`: 반전한 테스트와 stage 사례가 실패한다.
   - `ARC_MCP_SYSTEM=off node --test tests/node/runtime-cooperative.test.mjs`: `taskFingerprint is not a function`으로 새 테스트가 실패한다.
   - 통합 명령으로 `runtime-workflow.integration.test.mjs`: `W1:` 테스트가 옛 지문 때문에 실패한다.
   - 다른 이유로 실패하면 테스트를 먼저 바로잡는다.
 
-- [ ] **5. `verification.mts`를 고친다.** `applyVersionTransition` 앞에 함수를 넣는다.
+- [x] **5. `verification.mts`를 고친다.** `applyVersionTransition` 앞에 함수를 넣는다.
 
 ```ts
 /** The index and deletion rows change when the same bytes are staged, so the task fingerprint omits both. */
@@ -358,18 +358,18 @@ export function taskFingerprint(snapshot:JsonInput){
 
 `readCooperativeChanges`의 `tasks[task.id]=fingerprintRequest(taskSnapshots[task.id]);`를 `tasks[task.id]=taskFingerprint(taskSnapshots[task.id]);`로 바꾼다.
 
-- [ ] **6. `cooperative.mts:238`을 고친다.** `./verification.mjs` import에 `taskFingerprint`를 더하고 해당 줄을 다음으로 바꾼다.
+- [x] **6. `cooperative.mts:238`을 고친다.** `./verification.mjs` import에 `taskFingerprint`를 더하고 해당 줄을 다음으로 바꾼다.
 
 ```ts
        const fingerprint=taskFingerprint(projected);
        prior.snapshotConnections??=[];prior.snapshotConnections.push({commit:commit.commit,requestId:input.requestId,snapshot:projected,fingerprint});prior.postCommitFingerprint=fingerprint;
 ```
 
-- [ ] **7. 지침을 고친다.** 명세 7절 표에서 다음 행을 그대로 적용한다: `verification-common.md:161`, `:165`, `:184`, `:186`; `handoff-common.md:169`, `:182`; `cooperative-cli.md:9`, `:11`, `:65`; `coordination-common.md:333`. `verification-common.md:173`의 final 수정 순서는 그대로 둔다. 줄 번호가 밀렸으면 명세의 교체 대상 문장으로 위치를 찾는다.
+- [x] **7. 지침을 고친다.** 명세 7절 표에서 다음 행을 그대로 적용한다: `verification-common.md:161`, `:165`, `:184`, `:186`; `handoff-common.md:169`, `:182`; `cooperative-cli.md:9`, `:11`, `:65`; `coordination-common.md:333`. `verification-common.md:173`의 final 수정 순서는 그대로 둔다. 줄 번호가 밀렸으면 명세의 교체 대상 문장으로 위치를 찾는다.
 
-- [ ] **8. 고정값을 갱신한다.** `runtime-exports.json`의 `verification.mjs` 목록에 `taskFingerprint`를 알파벳순으로 넣는다. `node scripts/build.mjs` 뒤 `runtime-versions.test.mjs`를 실행해 실패 출력의 실제 값을 `baselineHash`에 넣는다. `historicalRuntimeHash`와 `previousRuntimeHash`는 바꾸지 않는다.
+- [x] **8. 고정값을 갱신한다.** `runtime-exports.json`의 `verification.mjs` 목록에 `taskFingerprint`를 알파벳순으로 넣는다. `node scripts/build.mjs` 뒤 `runtime-versions.test.mjs`를 실행해 실패 출력의 실제 값을 `baselineHash`에 넣는다. `historicalRuntimeHash`와 `previousRuntimeHash`는 바꾸지 않는다.
 
-- [ ] **9. GREEN과 AC-8을 확인한다.** 아래 필수 검사를 실행한다. 이어서 `rg -n -i 'stag(e|ed|es|ing)' claude/skill codex/skill gemini/skill grok/skill shared/skill --glob '*.md'`를 실행한다. task 파일을 Tester 전에 stage하라는 문장이 0개여야 한다. 명세 7절에 없는 위치에서 그런 문장이 나오면 고치지 말고 Orchestrator에게 돌려준다.
+- [x] **9. GREEN과 AC-8을 확인한다.** 아래 필수 검사를 실행한다. 이어서 `rg -n -i 'stag(e|ed|es|ing)' claude/skill codex/skill gemini/skill grok/skill shared/skill --glob '*.md'`를 실행한다. task 파일을 Tester 전에 stage하라는 문장이 0개여야 한다. 명세 7절에 없는 위치에서 그런 문장이 나오면 고치지 말고 Orchestrator에게 돌려준다.
 
 **완료 기준:** AC-1, AC-2, AC-3, AC-5. AC-8 중 W1 문안과 stage 문장.
 

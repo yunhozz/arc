@@ -63,6 +63,12 @@ export function evaluateVersionTransition({state,request,versions}:{state:JsonIn
  return {...base(state),decision:'allow',ruleIds:['cooperative.version-transition'],proposedTransition:{versionTransition}};
 }
 
+/** The index and deletion rows change when the same bytes are staged, so the task fingerprint omits both. */
+export function taskFingerprint(snapshot:JsonInput){
+ const {index,rows,...rest}=snapshot;
+ return fingerprintRequest({...rest,rows:rows.filter((row:JsonInput)=>!row.deleted)});
+}
+
 export function applyVersionTransition({state,transition}:{state:JsonInput;transition:JsonInput}){
  const next=structuredClone(state),{requestId}=transition;
  next.versions=versionSnapshot(transition.to);
@@ -78,6 +84,14 @@ export function applyVersionTransition({state,transition}:{state:JsonInput;trans
  for(const check of next.checks)if(check.scope==='final'||uncommitted.has(check.taskId))stale(check);
  for(const acceptance of next.acceptances)if(uncommitted.has(acceptance.taskId))stale(acceptance);
  for(const intent of next.intents)if(intent.operation==='check'&&(intent.scope==='final'||uncommitted.has(intent.taskId))||intent.operation==='review'&&intent.scope==='final')intent.stale=true;
+ for(const commit of next.commits??[]){
+  const latest=commit.snapshotConnections?.at(-1)?.snapshot??commit.snapshot;
+  if(!latest||fingerprintRequest(latest)!==commit.postCommitFingerprint)continue;
+  const fingerprint=taskFingerprint(latest);
+  commit.snapshotConnections??=[];
+  commit.snapshotConnections.push({commit:commit.commit,requestId,snapshot:structuredClone(latest),fingerprint});
+  commit.postCommitFingerprint=fingerprint;
+ }
  return next;
 }
 
@@ -327,7 +341,7 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
   const includes=(row:JsonInput)=>!excluded.has(row.path)&&task.paths.some((p:JsonInput)=>within(p,row.path));
   taskSnapshots[task.id]={scope:'task',taskId:task.id,target:Object.fromEntries(Object.entries(state.target).filter(([key])=>key!=='head')),
    paths:task.paths,index:indexRows.filter(includes),rows:rows.filter(includes)};
-  tasks[task.id]=fingerprintRequest(taskSnapshots[task.id]);
+  tasks[task.id]=taskFingerprint(taskSnapshots[task.id]);
  }
  const transitionSnapshot={index:transitionIndex.sort((a,b)=>a.path.localeCompare(b.path)),files:rows.map(row=>({...row,path:path.relative(state.target.realpath,row.path).split(path.sep).join('/')}))};
  const excluded=new Set(approvedDocumentPaths(state));
