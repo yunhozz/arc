@@ -5,9 +5,13 @@ This file holds text shared by every platform's handoff.md. Each part belongs to
 <a id="instruction-sources-bounded-read-recovery-visual-evidence-and-resumption"></a>
 ## Instruction sources, bounded read recovery, visual evidence and resumption
 
+Keep shared brief field order, recording source/status within fields. Distinguish user instructions, discovered workspace instructions, installed references and inputs by source/applicability/version or approval/access. A missing root AGENTS.md does not negate user instructions. Missing required skills/references/approved inputs and conflicts hold dependent work.
+
 Visual briefs include exact approved source/version/approval/access, criterion IDs/properties/method and actual-output identity/revision/basis. Implementer reports differ from fresh Tester comparison. Report pass/mismatch/unverified with evidence/limits; return new UI interpretations/substitutions.
 
 Resume briefs preserve valid approval for unchanged scope, completed work, failures and their resolution, valid and invalid evidence, holds and the next objective. Record changed facts and revalidate gates without repeating completed work. Preserve role/Git/Tester/final Reviewer/acceptance/commit boundaries. Before resuming a bridge role, settle from its evidence or a read-only check of your own whatever does not require that role; NEVER substitute this for a required test run. Resume only for what remains, with every known gap in one brief. If the next segment holds for the same cause, report the cause and alternatives to the user before resuming again.
+
+Optional alternatives need exact locator, material identity, approved version, purpose, method, preconditions, equivalent evidence and return conditions pre-authorized in the brief. Verify alternate locations identify the same material/version. Only side-effect-free reads; no chained search, guessed paths, mutation retries or environment/dependency/permission changes. Return required-input omissions, authority/target/ownership mismatches, partial changes, unknown states and unapproved/ambiguous/failed alternatives immediately. Report first failure/alternative/observations/limits and held dependent/independent work. Orchestrator validates scope/evidence before independent release; unresolved required checks still block acceptance.
 
 <a id="checkout-approval"></a>
 ### Checkout approval
@@ -38,6 +42,16 @@ Before the first direct edit, use approved scope records and the same gates. Any
 <a id="handoff-evidence"></a>
 ### Handoff evidence
 
+One canonical record includes:
+
+- Document-save gate/results, choice readiness and each mutation's pre-evidence/post-result.
+- Absolute workspace, prior branch/detached HEAD/base/state/preservation/ownership, checkout approval/evidence/selected path.
+- Final branch, attempted creation/switch results and post-selection path/branch/HEAD/state.
+- Document SHA/message/paths/approved content; reused versus batch commits or valid absence/depth rationale.
+- Absolute approved artifacts, full set/versions/coverage/dependencies/order and no pending writing/approval.
+- Final verification, failures/partial completion/recovery and each start/restart's approval/choice/reuse.
+- Each plan task ID and current Implementer conversation ID, status, last result and reuse/replacement decision. Before same-task replacement, record the prior ID and status, allowed reason and supporting evidence; hold if the reason is not established. Record the returned ID after a successful initial or replacement call, and reconcile an uncertain call result before another assignment.
+
 Give all six roles the same actual workspace/selected checkout, preparation evidence and absolute artifacts. Roles stay there and report missing/inaccessible/conflicting paths/unexpected branches before dependent work, NEVER create/switch workspaces/branches. Tell Implementer others share the repository and unrelated work MUST be preserved.
 
 <a id="task-readiness-at-every-assignment"></a>
@@ -56,8 +70,7 @@ Unchanged-document restarts reuse valid commits/choice with fresh state checks. 
 
 Changed scope/workspace/repository/target/candidate needs fresh choice before dependent work. Failures invalidating target trust need new choice after resolution. Resolution alone needs none if choice remains valid. Mismatches/unresolved failures hold edits through full revalidation; NEVER fallback.
 
-<a id="choice-lifetime-and-restart-record-2"></a>
-## Choice lifetime and restart record
+Maintain one accessible initial canonical record, not a separate service. Resolve `git rev-parse --path-format=absolute --git-common-dir`; write `<git-common-dir>/arc/handoff/<plan-or-task-slug>.md` with scope/version/identity/evidence. Use a unique dated-plan stem or no-plan spec/task slug; NEVER overwrite another record. It is outside working tree, shared by linked worktrees, not a Git mutation, never staged/committed, secret-free. Give every brief its absolute path; update task ID/SHA/state after accepted commits. NEVER delete automatically.
 
 Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
 
@@ -77,8 +90,12 @@ Use [planning](planning.md#authorization-and-scope), recording scope/criteria/co
 
 Before feature/bug/behavior edits use local `test-driven-development` except explicit ARC exceptions. Full rules live in the profile. Waiver requires all low-risk and plan-skip/direct conditions, recorded scope/justification/criteria/checks before work. User/task-specific TDD overrides it; only qualifying tasks override local generic triggers without changing skills. Ordinary multistep/significant/high-risk work is ineligible.
 
+Waiver skips RED-GREEN only, preserving focused checks/risk-scaled Tester/Reviewer; NEVER claim TDD. Follow an applicable higher-priority prohibition on adding or running tests; when precedence and scope are clear, DO NOT report a conflict on that basis or ask permission to violate it. TDD remains applicable to permitted test work. Record unperformed verification and its limits; if precedence or scope is genuinely unclear, or required verification is blocked, hold only affected work and acceptance and report the evidence. Other blocked required steps need recorded decision/required human approval, not internal substitutes. Non-behavior docs/config use specifically approved exceptions only, NEVER generalize to behavior. Test scope follows [verification](verification.md#test-scope-and-result-comparison) and takes precedence over upstream TDD's per-task project-suite instruction.
+
 <a id="orchestrator-direct-path-for-small-tasks"></a>
 ## Orchestrator direct path for small tasks
+
+Record target choice/reuse before first edit; scope approval alone selects no target. Direct edits without Architect/Planner/Implementer need every low-risk/plan-skip condition: one change unit (U1–U5 under [difficulty levels](planning.md#difficulty-levels)), no dependent stages/cross-component shared state/lifecycle/integration-order concerns, one check path and no significant trigger. Exclude Spike/Architectural, ordinary behavior/significant/high/unclear risk and active Implementer file overlaps. File count proves no eligibility.
 
 1. Record scope/files, every condition's justification, criteria/checks, not brainstorming. A specific existing request MAY authorize under [planning](planning.md#authorization-and-scope); otherwise obtain explicit approval. Silence/ambiguity/other approvals are insufficient.
 2. Read this/[preparation](handoff-prep.md), pass full gate before edit and edit approved files surgically, preserving others. No unrelated refactoring/unapproved dependencies.
@@ -91,6 +108,17 @@ Add no plans/automatic commits to omission paths; follow guidance/user requests.
 
 <a id="handoff-fast-gate"></a>
 ### Fast gate
+
+Select the existing direct path only when all eight conditions are `proven`. Record each as `proven`, `unmet`, or `unverified` with evidence; any `unmet`, `unverified`, missing or ambiguous condition requires full evaluation. Missing required inputs or operational failure also holds dependent work; full evaluation is no bypass.
+
+- **F1**: Scope authorization identifies outcome, scope, criteria and edit boundaries, with no unresolved material behavior, method or risk decision.
+- **F2**: One change unit (U1–U5), understood and reversible, with understood impact and outcome.
+- **F3**: No dependent stages, cross-component shared state, lifecycle or integration-order concerns.
+- **F4**: Meets [risk-scaled execution](verification.md#risk-scaled-execution) low-risk conditions and no existing direct-path exclusion applies.
+- **F5**: One focused verification path covers criteria and identifies required independent Tester/Reviewer.
+- **F6**: Explicit target choice or valid reuse, current workspace and change state, preservation and no active ownership conflict are established.
+- **F7**: Applicable TDD is identified; any waiver or non-behavior exception meets existing conditions and is recorded beforehand. Explicit user/task TDD overrides waiver.
+- **F8**: Applicable instruction source-set and approval, target, criteria and verification evidence are accessible, consistent and unambiguous.
 
 Security/permissions and public-interface changes are never eligible under the existing significant-risk exclusions. File count, LOC and apparent simplicity prove none of F2–F5. This gate does not replace the first direct edit gate, Implementer start/restart gate, target choice, TDD, independent Tester and Reviewer, acceptance or commit; existing triggers determine whether each gate applies. The fast path does not add untriggered role, Tester/Reviewer, acceptance or commit obligations. Preserve all existing platform restrictions. The change-unit criteria U1–U5 ([difficulty levels](planning.md#difficulty-levels)) are the observable evidence for F2's one change unit.
 
@@ -140,8 +168,6 @@ Supported plan-mode handoffs include registered task contract, exact check descr
 
 Include every approved spec/plan path in each cooperative `task.paths`; registration holds a task contract that omits any approved planning document of its current approval (directory bases count). Several tasks MAY share the same approved document paths; staged approved documents never count as another task's changes, and Orchestrator reads the diff so that only this task's progress records and eligible plan-level records ride its commit. Stage implementation paths before Tester and stage this task's progress records after Tester passes and before acceptance; approved document bytes are outside the change fingerprint, so the check stays current. Acceptance compares staged approved documents with the approved copy or original document and allows only progress records, whether or not a revision exists. The cooperative CLI does not support the standalone `docs(plan)` closing commit, so include pending revisions in task or follow-up commits. When `task.paths` includes the plan path, the cooperative CLI holds R-8 separation commits (staging progress records without revision hunks) at both preflight and result verification; while revisions are pending, the first task accepted against the current approved documents whose `task.paths` include every revised document carries them all, even when `affectedTaskIds` does not list it. An affected task without those paths or a task with only some of them holds. Plan-level progress records follow the same `task.paths` rule; when no task or follow-up commit follows, they stay only in the canonical record, and the cooperative CLI adds no support for them.
 
-Orchestrator reviews the Implementer result, stages the target paths, runs check `prepare` and then sends the Tester.
-
 On scope/docs/approval changes inspect `affectedTaskIds`/dependencies, preserve history and supply current approval/contracts. Once any task is committed, list `affectedTaskIds` explicitly; a list or dependency closure that contains a committed task holds, so add a new task for further work. After a scope change, include every uncommitted task that still needs assignment. NEVER reuse checks across fingerprints. Link findings to same-version Implementer resolution/Tester rechecks; only plan-final Reviewer findings use Implementer→Reviewer. No task-level Reviewer prerequisite. Detailed fields/holds follow [verification](verification.md#verification-lifecycle-in-the-cooperative-cli); unsupported omission is no policy violation/document obligation. Because every task owns the approved documents, an accepted but uncommitted task outside `affectedTaskIds` holds a document revision record; commit it first or list it in `affectedTaskIds`.
 
 <a id="initial-implementer-assignment-through-the-cooperative-cli"></a>
@@ -184,30 +210,6 @@ After an ARC update holds a workflow with `cooperative.versions`, first confirm 
 A new workflow cannot take over the approvals or committed tasks of another workflow. Prefer the version transition. When the workflow record is missing or the work moves to another machine, write a new plan that covers only the remaining work, obtain its approvals, commit it and start a new workflow from that HEAD.
 
 Approval/assignment are `operator-attested`, not native identity/event authentication. CLI blocks no outside direct call; new workflow legitimizes no historical omission. Preserve trusted-adapter provenance.
-
-<a id="external-operations-and-recovery-in-the-cooperative-cli"></a>
-## External operations and recovery in the cooperative CLI
-
-Three phases cover state/documents/assignment; scope/verification/acceptance/focused commits; external approval/results/audit recovery. Inspect nine areas/limits with `status.support`. Support is `plan` mode with the Architectural spec+plan or Planned design+plan set, not no-plan/omission. CLI executes no native/provider/push/merge/deploy/publish calls.
-
-Operator-confirmed approvals/results are `operator-attested`, `nativeVerified: false`, `remoteVerified: false`; no outside-call blocking or independent remote verification.
-
-Record already confirmed external approval using `evidence: {kind: "external-approval", messageRef, data: {operation, scope, descriptor}}`. `scope` is unique absolute checkout paths. Local commit approval grants no external approval. Record exact action/scope/target and all descriptor fields:
-
-| operation | descriptor fields |
-|---|---|
-| push | repository, destination, refspec, sourceOid, expectedRemoteOid |
-| merge | repository, changeRef, targetRef, expectedTargetOid |
-| deploy | service, project, environment, artifactId, destination |
-| publish | service, namespace, name, version, artifactHash, destination |
-
-Git OIDs are full lowercase 40/64-character hex; artifactHash is `sha256:<64-hex>`. Without remote observation OIDs are asserted expectations, not verified state. Destination is secret-free. No URL userinfo/query/fragment/password/token/credentials. Recognized secrets are rejected before persistence, but arbitrary-string secrecy cannot be guaranteed.
-
-`prepare` accepts `{requestId, expectedRevision, actor: {id, role: "orchestrator"}, operation, arguments: {approvalRef, scope, descriptor}}`; approvalRef matches external approval messageRef. Persist only exact approval/scope/target/runtime versions with no unresolved effects. After `allow`/`persisted: true`, Orchestrator executes separately approved scope; CLI expands no authority.
-
-`result`/`reconcile` accept `{requestId, expectedRevision, actor, intentId, result: {status, messageRef, data: {operation, scope, descriptor}}}`, with prepare requestId as intentId. Mismatch/unknown/stale outcomes hold while preserving attestations. After interruption inspect intent/`state.requests`/`state.audit`/`state.results` through `status` and investigate actual effects. Reconcile that same intent, not fresh preparation or replayed approvals. `result` and `reconcile` record the same outcome; submit each intent's outcome once. An identical resubmission for a check, review or commit intent records nothing.
-
-Cancellation also requires `notExecutedEvidence: {messageRef}`; approval remains consumed. No automatic update/migration/renewed permission to fix drift. Report holds. Succeeded results remain attestations, not remote proof. `audit` links request→decision→intent→result→resolution but is locally editable, not tamper-proof. NEVER retry uncertain external outcomes.
 
 <a id="composite-bridge-results-and-briefs"></a>
 ## Composite bridge results and briefs

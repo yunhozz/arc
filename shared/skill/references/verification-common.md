@@ -67,10 +67,18 @@ A suspected dynamic reference goes directly to step 5.
 <a id="risk-scaled-execution"></a>
 ## Risk-scaled execution
 
+Behavior work follows meaningful failing test observation → minimal implementation → focused success → scoped checks under [Test scope and result comparison](#test-scope-and-result-comparison). Report skill/test constraints before edits. Waivers need recorded narrow/understood/reversible scope, no dependent/cross-component lifecycle stages and one check path. Docs exceptions permit named structural checks only, never TDD claims. Report side effects within scope. Reviewer does not run commands for verification and requests runtime checks. Local tests prove neither remote models nor effort application. Policy prose needs independent role/approval review; text presence proves no compliance. Unexpected failure triggers diagnosis/holds; expected RED grants no unrelated repairs.
+
 The [fast gate](handoff.md#orchestrator-direct-path-for-small-tasks) references this risk definition; refresh affected evidence when inputs change and preserve independent verification boundaries.
 
-<a id="risk-scaled-execution-2"></a>
-## Risk-scaled execution
+Edits belong to Implementer except the [small direct path](handoff.md#orchestrator-direct-path-for-small-tasks). Orchestrator determines behavior, risk and minimum meaningful checks.
+
+| Risk | Minimum flow |
+|---|---|
+| Low risk, not the Small level | Implementer or direct edit → Orchestrator focused checks → acceptance |
+| Ordinary behavior | Implementer → independent Tester → acceptance |
+| Significant/high risk, no plan | Implementer → Tester/rechecks → final full-change Reviewer → acceptance |
+| Significant/high risk, plan | Per task Implementer → required fresh Tester → acceptance/commit; final independent whole-change Reviewer once after all accepted tasks/required checks/rechecks and concluded final-mode Tester work |
 
 Ordinary/significant tasks need fresh Tester before acceptance. Low risk requires narrow/understood/reversible/focused-verifiable work. Changing files that tests read as data, such as pinned strings, documentation or configuration read by tests, fixtures, golden files and manifests, is not low risk. Ordinary behavior fails these without significant triggers. Shared role/behavior contracts/state, lifecycle/integration order, security/permissions, data loss/migration, public interfaces and costly install/deploy/rollback are significant. Substantial behavior/contracts are significant regardless of file count. Unclear risk requires investigation/higher flow. Environment failure waives no check or depth judgment. Risk sets verification strength only, never the difficulty level, except Direct's low-risk requirement (F4) and Small's excluded areas; Small excludes only security/permissions, public interfaces and data loss/migration ([difficulty levels](planning.md#difficulty-levels)).
 
@@ -103,19 +111,22 @@ Existing commit evidence links remain valid because history is unchanged. For a 
 
 Task acceptance differs from final verification/acceptance. Connect criteria/observations/current checks/findings, not checkboxes/reports/passing commands alone. Use fresh Tester where required or low-risk focused checks. For same-task Tester findings and required Tester rechecks, reuse the current Tester while scope/workspace/ownership/context remain valid. Final overall Reviewer findings on plan work follow Implementer → Reviewer without Tester reassignment; see the [final plan Reviewer correction loop](verification.md#final-plan-reviewer-correction-loop).
 
-<a id="reviewer-timing-and-task-acceptance-2"></a>
-## Task acceptance and final plan acceptance
+DO NOT delay independently acceptable tasks solely for final-only checks or defer currently required checks to accept early. State final integration scope/timing separately. When the plan requires a Reviewer, the whole-plan Reviewer is part of final verification; task commits prove no unperformed final checks. Orchestrator decides final acceptance with Tester/Reviewer/integration evidence/findings and unverified/disposition records. Shared evidence MUST satisfy all reuse rules. Before the overall completion report and any push, PR or merge authorization request, Orchestrator verifies that plan-level progress records are carried by the verified next commit of the plan or, when none follows, recorded only in the canonical handoff record with the plan document unchanged and a clean working tree. While a user decision on a non-blocking final Reviewer finding is pending, hold overall completion; a fix decision follows plan revision and a new task whose accepted commit carries the records, and a no-fix disposition stays canonical only when no later commit follows.
 
 Orchestrator writes approved-base final base..HEAD diff/changed-file list to `<git-common-dir>/arc/review/<slug>.diff`, using handoff slug and absolute brief citation; inline if small/write denied. Reviewer reads artifact, not Git commands, stating limits. For work without a plan, write the working-tree diff against the recorded start HEAD instead and append the full content of that work's new untracked files; list unrelated changes by path only.
 
 <a id="ui-browser-acceptance-checks"></a>
 ### UI browser acceptance checks
 
+With assigned criteria/cited prerequisites, Tester uses browser tools its platform actually provides; without one, it launches/exercises apps/URLs through the shell only, following installed browser-skill CLI guidance.
+
 Briefs MUST supply workspace, existing launch command/URL, account/test-data scope, allowed interactions and this section's accessible citation. Use existing approved environment/tool/browser-skill instructions. No source/docs/tests/config edits, dependencies or environment changes. Missing prerequisites/tools/environment leave exact reported limits/unverified criteria. For `browser-playwright-chromium` checks and bridge `browser-cdp` checks, connect to the service and write evidence as described in [Bridge tool access](coordination-common.md#coordination-bridge-tool-access). These rules also apply to final behavior checks that launch an app or a browser.
 
 A valid evidence block only allows the run to complete. A browser criterion that ended as `unavailable` stays `unverified`.
 
 In plan work, only a `mode: final` Tester with `finalScope` `initial` or `recheck` inspects screens, receives the UI skills and returns UI evidence. DO NOT assign a screen criterion to a task Tester: leave it `unverified` at task acceptance and carry it, with any screen observation a task Tester reported, into the final behavior checks. For `initial`, declare every UI surface changed in base..HEAD; for `recheck`, declare only the surfaces that the fix or the failures being resolved touch, otherwise `["none"]`.
+
+For each criterion record command/URL, test state/viewport or inapplicability, interactions, expected/observed results and evidence. Startup/page-load/static checks alone prove no complete UI. Clean only Tester-created processes/sessions; preserve shared services/sessions.
 
 <a id="criterion-evidence-and-finding-handoff"></a>
 ### Criterion evidence and finding handoff
@@ -183,7 +194,7 @@ NEVER rewrite Tester fingerprints after commit. Separate post-commit observation
 <a id="external-operations-and-recovery-in-the-cooperative-cli"></a>
 ## External operations and recovery in the cooperative CLI
 
-Three phases cover state/documents/assignment; scope/verification/acceptance/focused commits; external approval/results/audit recovery. Inspect nine areas/limits with `status.support`. Support is spec+plan `plan`, not no-plan/omission. CLI executes no native/provider/push/merge/deploy/publish calls.
+Three phases cover state/documents/assignment; scope/verification/acceptance/focused commits; external approval/results/audit recovery. Inspect nine areas/limits with `status.support`. Support is `plan` mode with the Architectural spec+plan or Planned design+plan set, not no-plan/omission. CLI executes no native/provider/push/merge/deploy/publish calls.
 
 Operator-confirmed approvals/results are `operator-attested`, `nativeVerified: false`, `remoteVerified: false`; no outside-call blocking or independent remote verification.
 

@@ -12,10 +12,10 @@ Invalid names, creation/switch failures, lookup errors or unexpected branches re
 
 Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
 
-In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.
-
-Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
+Write the canonical record under [handoff](handoff.md#choice-lifetime-and-restart-record).
 
 To save an approved plan or spec revision, call `arc_handoff_record_save_revision` with the host `platform`, absolute `cwd`, `slug`, and an `input` object containing `sourcePath`, `contentHash` and `name`. The runtime copies exact bytes to `<git-common-dir>/arc/handoff/<slug>/plan-revisions/<name>` and never overwrites different content. If saving fails, stop and inspect before recording the revision approval. The approval requires the saved copy.
 
 Failed profile reapplication MUST restore replaced bytes/modes. If rollback fails, preserve recovery files/paths; NEVER claim clean state or remove recovery material.
+
+If canonical-record writing is denied/unavailable, stop it and report path/error. NEVER change permissions or bypass sandbox. Use [handoff](handoff.md)'s inline fallback.

@@ -6,10 +6,6 @@ Orchestrator reads this before every first-start or restart preparation; Impleme
 <a id="instruction-sources-bounded-read-recovery-visual-evidence-and-resumption"></a>
 ## Instruction sources, bounded read recovery, visual evidence and resumption
 
-Keep shared brief field order, recording source/status within fields. Distinguish user instructions, discovered workspace instructions, installed references and inputs by source/applicability/version or approval/access. A missing root AGENTS.md does not negate user instructions. Missing required skills/references/approved inputs and conflicts hold dependent work.
-
-Optional alternatives need exact locator, material identity, approved version, purpose, method, preconditions, equivalent evidence and return conditions pre-authorized in the brief. Verify alternate locations identify the same material/version. Only side-effect-free reads; no chained search, guessed paths, mutation retries or environment/dependency/permission changes. Return required-input omissions, authority/target/ownership mismatches, partial changes, unknown states and unapproved/ambiguous/failed alternatives immediately. Report first failure/alternative/observations/limits and held dependent/independent work. Orchestrator validates scope/evidence before independent release; unresolved required checks still block acceptance.
-
 Shared text for this section: [handoff-common.md#instruction-sources-bounded-read-recovery-visual-evidence-and-resumption](handoff-common.md#instruction-sources-bounded-read-recovery-visual-evidence-and-resumption). It applies here exactly as if written in place.
 
 <a id="workspace-handoff"></a>
@@ -28,15 +24,6 @@ Shared text for this section: [handoff-common.md#implementer-handoff-gate](hando
 <a id="handoff-evidence"></a>
 ### Handoff evidence
 
-One canonical record includes:
-
-- Document-save gate/results, choice readiness and each mutation's pre-evidence/post-result.
-- Absolute workspace, prior branch/detached HEAD/base/state/preservation/ownership, checkout approval/evidence/selected path.
-- Final branch, attempted creation/switch results and post-selection path/branch/HEAD/state.
-- Document SHA/message/paths/approved content; reused versus batch commits or valid absence/depth rationale.
-- Absolute approved artifacts, full set/versions/coverage/dependencies/order and no pending writing/approval.
-- Final verification, failures/partial completion/recovery and each start/restart's approval/choice/reuse.
-- Each plan task ID and current Implementer conversation ID, status, last result and reuse/replacement decision. Before same-task replacement, record the prior ID and status, allowed reason and supporting evidence; hold if the reason is not established. Record the returned ID after a successful initial or replacement call, and reconcile an uncertain call result before another assignment.
 - Worktree source/target paths/common directory/base/branch/name/`.grok/worktrees/<name>` path/a verified native attachment mechanism attachment evidence/registration/source preservation/transfer evidence. No automatic recreation/cleanup/removal.
 
 Shared text for this section: [handoff-common.md#handoff-evidence](handoff-common.md#handoff-evidence). It applies here exactly as if written in place.
@@ -51,10 +38,6 @@ Shared text for this section: [handoff-common.md#task-readiness-at-every-assignm
 ## Choice lifetime and restart record
 
 Shared text for this section: [handoff-common.md#choice-lifetime-and-restart-record](handoff-common.md#choice-lifetime-and-restart-record). It applies here exactly as if written in place.
-
-Maintain one accessible initial canonical record, not a separate service. Resolve `git rev-parse --path-format=absolute --git-common-dir`; write `<git-common-dir>/arc/handoff/<plan-or-task-slug>.md` with scope/version/identity/evidence. Use a unique dated-plan stem or no-plan spec/task slug; NEVER overwrite another record. It is outside working tree, shared by linked worktrees, not a Git mutation, never staged/committed, secret-free. Give every brief its absolute path; update task ID/SHA/state after accepted commits. NEVER delete automatically.
-
-Shared text for this section: [handoff-common.md#choice-lifetime-and-restart-record-2](handoff-common.md#choice-lifetime-and-restart-record-2). It applies here exactly as if written in place.
 
 <a id="authorization-continuity"></a>
 ## Authorization continuity
@@ -72,28 +55,13 @@ Selected worktrees require common directory, registration, a verified native att
 
 Shared text for this section: [handoff-common.md#implementer-tdd-and-constraints](handoff-common.md#implementer-tdd-and-constraints). It applies here exactly as if written in place.
 
-Waiver skips RED-GREEN only, preserving focused checks/risk-scaled Tester/Reviewer; NEVER claim TDD. Follow an applicable higher-priority prohibition on adding or running tests; when precedence and scope are clear, DO NOT report a conflict on that basis or ask permission to violate it. TDD remains applicable to permitted test work. Record unperformed verification and its limits; if precedence or scope is genuinely unclear, or required verification is blocked, hold only affected work and acceptance and report the evidence. Other blocked required steps need recorded decision/required human approval, not internal substitutes. Non-behavior docs/config use specifically approved exceptions only, NEVER generalize to behavior. Test scope follows [verification](verification.md#test-scope-and-result-comparison) and takes precedence over upstream TDD's per-task project-suite instruction.
-
 <a id="orchestrator-direct-path-for-small-tasks"></a>
 ## Orchestrator direct path for small tasks
-
-Record target choice/reuse before first edit; scope approval alone selects no target. Direct edits without Architect/Planner/Implementer need every low-risk/plan-skip condition: one change unit (U1–U5 under [difficulty levels](planning.md#difficulty-levels)), no dependent stages/cross-component shared state/lifecycle/integration-order concerns, one check path and no significant trigger. Exclude Spike/Architectural, ordinary behavior/significant/high/unclear risk and active Implementer file overlaps. File count proves no eligibility.
 
 Shared text for this section: [handoff-common.md#orchestrator-direct-path-for-small-tasks](handoff-common.md#orchestrator-direct-path-for-small-tasks). It applies here exactly as if written in place.
 
 
 ### Fast gate
-
-Select the existing direct path only when all eight conditions are `proven`. Record each as `proven`, `unmet`, or `unverified` with evidence; any `unmet`, `unverified`, missing or ambiguous condition requires full evaluation. Missing required inputs or operational failure also holds dependent work; full evaluation is no bypass.
-
-- **F1**: Scope authorization identifies outcome, scope, criteria and edit boundaries, with no unresolved material behavior, method or risk decision.
-- **F2**: One change unit (U1–U5), understood and reversible, with understood impact and outcome.
-- **F3**: No dependent stages, cross-component shared state, lifecycle or integration-order concerns.
-- **F4**: Meets [risk-scaled execution](verification.md#risk-scaled-execution) low-risk conditions and no existing direct-path exclusion applies.
-- **F5**: One focused verification path covers criteria and identifies required independent Tester/Reviewer.
-- **F6**: Explicit target choice or valid reuse, current workspace and change state, preservation and no active ownership conflict are established.
-- **F7**: Applicable TDD is identified; any waiver or non-behavior exception meets existing conditions and is recorded beforehand. Explicit user/task TDD overrides waiver.
-- **F8**: Applicable instruction source-set and approval, target, criteria and verification evidence are accessible, consistent and unambiguous.
 
 Shared text for this section: [handoff-common.md#handoff-fast-gate](handoff-common.md#handoff-fast-gate). It applies here exactly as if written in place.
 
@@ -133,7 +101,7 @@ Shared text for this section: [handoff-common.md#initial-implementer-assignment-
 <a id="external-operations-and-recovery-in-the-cooperative-cli"></a>
 ## External operations and recovery in the cooperative CLI
 
-Shared text for this section: [handoff-common.md#external-operations-and-recovery-in-the-cooperative-cli](handoff-common.md#external-operations-and-recovery-in-the-cooperative-cli). It applies here exactly as if written in place.
+Shared text for this section: [verification-common.md#external-operations-and-recovery-in-the-cooperative-cli](verification-common.md#external-operations-and-recovery-in-the-cooperative-cli). It applies here exactly as if written in place.
 
 <a id="composite-bridge-results-and-briefs"></a>
 ## Composite bridge results and briefs

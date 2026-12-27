@@ -667,7 +667,7 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
         mutation_heading = "### Git mutation evidence gate"
         self.assertIn(request_heading, text)
         self.assertIn(mutation_heading, text)
-        gate = text.split(request_heading, 1)[1].split(mutation_heading, 1)[0]
+        gate = _effective_section("claude", "handoff-prep", request_heading)
         option_fields = re.search(r"(?m)^- .+(?:\n- .+)*", gate)
         self.assertIsNotNone(option_fields)
         presentation = " ".join(gate[:option_fields.end()].lower().split())
@@ -709,8 +709,7 @@ class ClaudeStrictRoleTests(unittest.TestCase):
 
 class FastDirectProofTests(unittest.TestCase):
     def test_fast_gate_retains_security_and_public_interface_exclusions(self):
-        text = _effective('claude', 'handoff')
-        section = text.split('### Fast gate', 1)[1].split('### Instruction fingerprint', 1)[0]
+        section = _effective_section('claude', 'handoff', '### Fast gate')
         self.assertRegex(section, r'(?s)F1.*F2.*F3.*F4.*F5.*F6.*F7.*F8')
 
 

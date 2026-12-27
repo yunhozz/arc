@@ -435,7 +435,7 @@ class CeoDirectPathTests(unittest.TestCase):
     def test_ownership_and_flows_name_the_direct_path_exception(self) -> None:
         core = policy_text("core")
         ownership = policy_text("coordination").split("## ownership", 1)[1].split("## instruction", 1)[0]
-        row = next(line for line in (REPO / "codex/skill/references/verification.md").read_text().lower().splitlines()
+        row = next(line for line in _effective("codex", "verification").lower().splitlines()
                    if line.startswith("| low risk, not the small level"))
         gate = policy_text("handoff").split("## common handoff gate", 1)[1].split("## implementer tdd", 1)[0]
         planning = policy_text("planning")

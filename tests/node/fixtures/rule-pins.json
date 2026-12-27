@@ -4128,6 +4128,9 @@
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
+      ],
+      "mergedFrom": [
+        "RP-600"
       ]
     },
     {
@@ -4170,7 +4173,7 @@
         "codex",
         "claude"
       ],
-      "text": "NEVER amend planning or implementation commits.",
+      "text": "NEVER amend planning or implementation commits, reset, replay or rewrite their history.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
@@ -4212,7 +4215,7 @@
         "codex",
         "claude"
       ],
-      "text": "NEVER amend planning or implementation commits or retroactively authorize past work.",
+      "text": "NEVER retroactively authorize past work.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
@@ -4549,36 +4552,48 @@
       "text": "Call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
+      ],
+      "mergedFrom": [
+        "RP-327",
+        "RP-328"
       ]
     },
     {
       "id": "RP-327",
       "category": "git",
-      "doc": "git-recovery",
+      "doc": "handoff",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
+      "text": "Call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
+      ],
+      "mergedFrom": [
+        "RP-326",
+        "RP-328"
       ]
     },
     {
       "id": "RP-328",
       "category": "git",
-      "doc": "worktree-creation",
+      "doc": "handoff",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
+      "text": "Call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
+      ],
+      "mergedFrom": [
+        "RP-326",
+        "RP-327"
       ]
     },
     {
@@ -6482,7 +6497,7 @@
     {
       "id": "RP-455",
       "category": "role-boundary",
-      "doc": "handoff-prep",
+      "doc": "verification",
       "platforms": [
         "claude",
         "codex",
@@ -6497,7 +6512,7 @@
     {
       "id": "RP-456",
       "category": "approval",
-      "doc": "handoff-prep",
+      "doc": "verification",
       "platforms": [
         "claude",
         "codex",
@@ -6508,6 +6523,9 @@
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30",
         "tests/node/test-scope-contract.test.mjs:13"
+      ],
+      "mergedFrom": [
+        "RP-506"
       ]
     },
     {
@@ -7246,6 +7264,9 @@
       "text": "One assignment performs one mode.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:13"
+      ],
+      "mergedFrom": [
+        "RP-456"
       ]
     },
     {
@@ -8709,15 +8730,18 @@
     {
       "id": "RP-600",
       "category": "role-boundary",
-      "doc": "verification",
+      "doc": "commit",
       "platforms": [
         "codex",
         "claude"
       ],
-      "text": "Reuse/assign independent Reviewer and repeat Implementer → Reviewer until resolved, then accept/commit one focused follow-up.",
+      "text": "Reuse/assign an independent Reviewer; repeat Implementer → Reviewer without Tester reassignment until resolved, then accept and create one focused follow-up commit.",
       "origin": [
         "tests/test_arc_policy.py:394",
         "tests/test_arc_policy.py:261"
+      ],
+      "mergedFrom": [
+        "RP-292"
       ]
     },
     {
@@ -9682,7 +9706,7 @@
     {
       "id": "RP-670",
       "category": "prohibition",
-      "doc": "handoff",
+      "doc": "verification",
       "platforms": [
         "claude",
         "codex",
@@ -9924,12 +9948,12 @@
     {
       "id": "RP-689",
       "category": "git",
-      "doc": "verification",
+      "doc": "commit",
       "platforms": [
         "codex",
         "claude"
       ],
-      "text": "No automatic amend/reset/duplicate originals; scope growth retains planning/approvals.",
+      "text": "NEVER automatically amend/reset/duplicate original implementation commits. Scope expansion retains planning/approval duties.",
       "origin": [
         "tests/test_arc_policy.py:411"
       ]
@@ -16318,11 +16342,14 @@
       "origin": [
         "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-M1"
       ],
-      "category": "role-boundary"
+      "category": "role-boundary",
+      "mergedFrom": [
+        "RP-1121"
+      ]
     },
     {
       "id": "RP-1121",
-      "doc": "handoff",
+      "doc": "verification",
       "platforms": [
         "claude",
         "codex",
@@ -16333,7 +16360,10 @@
       "origin": [
         "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-M1"
       ],
-      "category": "role-boundary"
+      "category": "role-boundary",
+      "mergedFrom": [
+        "RP-1120"
+      ]
     },
     {
       "id": "RP-1122",

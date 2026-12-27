@@ -16,6 +16,7 @@
 - G2. 전체 회귀나 최종 테스트에서 나온 기존 실패를 최종 Reviewer 전에 사용자가 정하고, 고치기로 한 것은 그 전에 커밋한다.
 - G3. 흐름 조사에서 나온 34개 항목을 모두 결론짓고 반영한다.
 - G4. 뜻과 적용 범위가 완전히 같은 문장만 공통 파일로 모은다. 뜻이 바뀌는 곳은 이 문서에 바뀐 뒤의 문장을 적는다.
+- G5. `superpowers`에서 가져온 파일을 다른 외부 스킬처럼 폴더 하나로 관리한다.
 
 ### 범위 밖
 
@@ -36,7 +37,7 @@
 | AC-6 | 34개 항목이 7절의 결론대로 반영된다 | 7절 표와 diff 대조 |
 | AC-7 | 5절의 영어 문안이 네 플랫폼의 적용 본문에 있다 | `node tests/node/fixtures/rule-pins.mjs check`, diff 대조 |
 | AC-8 | 공통화에서 빠지거나 뜻이 바뀐 문장이 없다 | 6.4절 대조표와 네 가지 확인 |
-| AC-9 | 플랫폼별 설치 참조 합계가 변경 전 이하다. claude 451,438 / codex 446,774 / gemini 448,445 / grok 449,871바이트 | 플랫폼마다 `cat <platform>/skill/references/*.md shared/skill/references/*.md \| wc -c` |
+| AC-9 | 플랫폼별 설치 참조 합계가 변경 전 이하다. claude 451,438 / codex 446,774 / gemini 448,445 / grok 449,871바이트 | 플랫폼마다 `cat <platform>/skill/references/*.md shared/skill/references/*.md \| wc -c`. HF-09부터는 `shared/skill/references/superpowers/*.md`를 더한다 |
 | AC-10 | 웹/앱 규칙이 약해지지 않는다. UI 확인, 브라우저 도구 접근, `uiSurfaces` 문장이 그대로고 `src/runtime/ui-evidence.mts`, `src/runtime/ui-skills.mts`에 diff가 없다 | 대조표, `git diff --stat` |
 | AC-11 | 생성물과 원본이 일치한다 | `npm run check:role-policy`, `npm run check:baselines`, `npm run check:manifest` |
 | AC-12 | 9절의 "변경 없음" 파일에 diff가 없다 | `git diff --name-only` 대조 |
@@ -317,7 +318,7 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 | 7 | `R/planning-common.md:37`의 초안 규칙 | `R/coordination-common.md:50-53`의 같은 규칙. 링크로 바꾼다 |
 | 18 | `R/coordination-common.md:227` | `:228` |
 | 19 | `R/verification-common.md:179-201`. 지원 범위 문장은 `R/handoff-common.md:191`의 문장을 쓴다 | `R/handoff-common.md:188-210`. `P/handoff.md`의 연결 문장은 `verification-common.md`의 같은 이름 anchor를 가리킨다 |
-| 20 | `R/handoff-common.md:64` | `R/git-recovery-common.md:15`와 중복된 `:17`, `P/worktree-creation.md:6-8`. `handoff.md#choice-lifetime-and-restart-record` 링크로 바꾼다 |
+| 20 | `R/handoff-common.md:64` | `R/git-recovery-common.md:15`와 중복된 `:17`, `P/worktree-creation.md:6-8`. 두 파일 모두 `handoff.md#choice-lifetime-and-restart-record` 링크로 바꾼다. `git-recovery-common.md`에서는 지운 문장 자리에 "Write the canonical record under [handoff](handoff.md#choice-lifetime-and-restart-record)."를 넣는다 |
 | 27 | `R/verification-common.md:8` | `handoff-prep.md:80`의 첫 두 문장. "Every Tester brief states its `mode` as the verification contract cited below defines."로 바꾼다. 같은 문단의 verification 링크는 하나로 유지한다 |
 | 28 | 역할 재사용, 새 배정, brief 내용, 순서 위반 처리는 `R/planning-common.md:48-52` | `R/coordination-common.md:116`의 같은 문장. planning에 없는 문장은 그 자리로 옮긴다. 결과적으로 이 내용은 planning에만 있다 |
 | 28 | 자료 조사 경계, 탐색 예산, 예산 보류, 반환 크기는 `R/coordination-common.md:116,118` | 옮기지 않는다. planning에서 링크한다 |
@@ -383,7 +384,23 @@ T-8에서 다음 중 하나가 나오면 구현을 멈추고 Orchestrator에게 
 | Grok(+90) | 약 −1,500 |
 | Codex(항목 15, 16, 26으로 +1,300) | 약 −300 |
 
-이동 자체는 플랫폼별 합계를 바꾸지 않는다. Codex의 여유가 가장 작다. 측정값이 기준을 넘으면 문장의 뜻을 줄여 맞추지 않고 멈춘 뒤 Orchestrator에게 측정값을 돌려준다.
+6.7절의 이동은 경로가 길어져 플랫폼마다 약 100바이트를 늘린다. 이동 자체는 플랫폼별 합계를 바꾸지 않는다. Codex의 여유가 가장 작다. 측정값이 기준을 넘으면 문장의 뜻을 줄여 맞추지 않고 멈춘 뒤 Orchestrator에게 측정값을 돌려준다.
+
+### 6.7 `superpowers` 폴더
+
+`shared/skill/references/`와 그 아래 `scripts/`에 흩어진 13개 파일을 `shared/skill/references/superpowers/`로 옮긴다. 설치된 위치는 `references/superpowers/`가 된다.
+
+| 지금 | 옮긴 뒤(`superpowers/` 아래) |
+|---|---|
+| `brainstorming.md`, `writing-plans.md`, `test-driven-development.md`, `writing-good-tests.md`, `visual-companion.md`, `builder-check-prompt.md` | 같은 이름 |
+| `scripts/{start-server.sh,stop-server.sh,server.cjs,helper.js,frame-template.html}` | 같은 이름 |
+| `superpowers-LICENSE` | `LICENSE` |
+| `superpowers-provenance.json` | `provenance.json` |
+
+- 모든 파일의 바이트를 유지한다. 출처 기록의 원본 경로와 해시도 그대로다. 원문의 상대 링크와 스크립트는 함께 옮기므로 그대로 이어진다.
+- 위치는 `lib/installer/superpowers.mjs`의 `REFERENCE_PATH_MAP`이 정한다. 하위 폴더를 막던 두 검사(`validateFlatReferenceFiles`, `composeStaticArcSkillTree`)는 `shared`의 정해진 13개 파일만 허용한다. 그 밖의 파일과 플랫폼 폴더의 `superpowers/`는 계속 거부한다.
+- 원문을 가리키는 ARC 경로는 `references/superpowers/<이름>.md`로 바꾼다. ARC 자체 파일인 `arc-visual-companion.md`는 옮기지 않는다.
+- 설치와 업그레이드는 ARC 폴더를 통째로 바꾸므로 옛 위치의 파일이 남지 않아야 한다. 테스트로 확인한다.
 
 ## 7. 34개 항목의 결론
 
@@ -474,6 +491,15 @@ rule pin 규칙:
 
 위 목록에 없는 검사가 깨지면, 옮긴 문단을 플랫폼 파일에서 직접 읽었거나 이 문서가 바꾸기로 한 문장을 고정했기 때문일 때만 고치고 대조표에 적는다. 다른 이유면 구현을 멈추고 돌려준다.
 
+`superpowers` 폴더(6.7, HF-09)의 테스트는 다음과 같다.
+
+| 파일 | 변경 |
+|---|---|
+| `tests/node/fixtures/static-references.mjs`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py` | 옛 경로를 새 경로로 바꿈. 하위 폴더가 없다고 확인하던 곳은 정해진 13개 파일만 있다고 확인하도록 바꿈 |
+| `tests/node/fixtures/rule-pins.json` | 원문 경로를 담은 pin의 경로만 바꿈 |
+| `superpowers.test.mjs` | 추가: 정해지지 않은 파일과 플랫폼 폴더의 `superpowers/`를 거부 |
+| `upgrade-harness.test.mjs` | 추가: 옛 위치의 13개 파일이 있는 설치본을 업그레이드하면 옛 파일이 사라지고 새 파일이 생김 |
+
 관련 테스트는 `scripts/related-tests.mjs`로 바뀐 파일마다 찾는다.
 
 ## 9. 파일별 변경
@@ -486,18 +512,20 @@ rule pin 규칙:
 | `src/runtime/{role-routing,role-dispatch-store}.mts`, `src/mcp/tools.mts` | 변경 없음(`normalizePlanRef`가 이미 문서 16개까지 받음, `src/runtime/role-routing.mts:216-239`) |
 | `src/runtime/{ui-evidence,ui-skills}.mts` | 변경 없음(화면 규칙은 이 단계의 대상이 아님) |
 | `R/{planning,handoff,verification,coordination,commit,handoff-prep,git-recovery}-common.md`, `R/cooperative-cli.md` | 변경 |
-| `R/{limits,arc-visual-companion}-common.md`, `R/handoff-worktree.md` | 변경 없음(해당 항목 없음) |
+| `R/arc-visual-companion-common.md` | 변경: 원문 경로만(6.7) |
+| `R/limits-common.md`, `R/handoff-worktree.md` | 변경 없음(해당 항목 없음) |
 | `P/{coordination,planning,handoff,handoff-prep,verification,worktree-creation}.md` | 변경 |
 | `P/git-recovery.md` | 변경: claude 29행에 해당하는 문장만 공통으로 옮김 |
 | `P/commit.md` | 변경: 자동 생성 구간만 |
 | `P/{limits,arc-visual-companion}.md` | 변경 없음(해당 항목 없음) |
 | `{claude,codex,gemini,grok}/agents/*.md` 24개 | 변경: 조각 표시만(바뀌는 policy 문장이 자동 생성 구간에 없음) |
-| `lib/prompts/agent-fragments.json`, `lib/prompts/render.mjs` | 변경(항목 12, 17, 29) |
+| `lib/prompts/agent-fragments.json`, `lib/prompts/render.mjs` | 변경(항목 12, 17, 29, 6.7의 원문 경로) |
 | `lib/policy/role-policy.json` | 변경: `git.orchestrator-accept-commit` 문장만 |
 | `docs/harness-operation.md`, `docs/harness-operation-ko.md` | 변경: 381행(L4 조건), 393행(여러 plan), 397행(저위험 Tester, 기존 실패 시점) |
 | `{claude,codex,gemini,grok}/skill/SKILL.md` | 변경 없음(읽기 표와 역할 규칙이 그대로임) |
-| `brainstorming`, `writing-plans`, `test-driven-development`, `writing-good-tests`, `visual-companion`, `builder-check-prompt` 원문 | 변경 없음(외부 원문) |
-| 플랫폼 전역 지시 파일, `lib/installer/`, `scripts/`, `package.json`, README, `docs/images/workflow-gates.svg` | 변경 없음(관련 문장 없음) |
+| `brainstorming`, `writing-plans`, `test-driven-development`, `writing-good-tests`, `visual-companion`, `builder-check-prompt` 원문과 스크립트, LICENSE, 출처 기록 | 위치만 이동(6.7). 바이트는 그대로 |
+| `lib/installer/superpowers.mjs` | 변경(6.7) |
+| 플랫폼 전역 지시 파일, `lib/installer/`의 나머지, `scripts/`, `package.json`, README, `docs/images/workflow-gates.svg` | 변경 없음(관련 문장 없음) |
 | 과거 spec과 plan | 변경 없음(범위 밖) |
 | `lib/runtime/`, `shared/skill/runtime/` | 직접 고치지 않음(Git이 추적하지 않는 빌드 결과). `node scripts/build.mjs`로 생성 |
 
@@ -512,6 +540,7 @@ rule pin 규칙:
 | 기존 실패 순서가 runtime에서 막힘 | 안내 문장을 바꾸기 전에 T-8을 먼저 실행. 4.3절에 따라 멈춤 |
 | 공통화 중 규칙이 빠지거나 약해짐 | 6.4절 대조, rule pin, 의미 수정과 공통화를 다른 커밋으로 분리 |
 | Codex 분량 초과 | 6.6절에 따라 멈추고 돌려줌 |
+| 폴더를 옮긴 뒤 옛 경로가 남거나 역할이 원문을 찾지 못함 | 옛 경로 검색, 업그레이드 테스트, 역할 안내문 경로 테스트 |
 | 새 버전 설치 뒤 진행 중 workflow 보류 | 진행 중인 작업이 없을 때 설치. 이 작업은 설치를 하지 않음 |
 
 되돌리기는 task 커밋을 새 revert 커밋으로 되돌린다. 저장 기록은 변환하지 않는다. 여러 plan으로 시작한 workflow는 되돌린 버전에서 이어 가지 않고 현재 버전에서 끝낸다.
@@ -526,9 +555,10 @@ rule pin 규칙:
 | S4 | 프롬프트 조각 공통화(항목 17) | `lib/prompts/`, agents 24개, `agent-fragments.test.mjs` | S3(같은 파일) |
 | S5 | verification, commit, handoff, handoff-prep, git-recovery, worktree-creation 공통화 | 해당 `R/`, `P/`, 계약 테스트 | S3 |
 | S6 | planning, coordination 공통화 | 해당 `R/`, `P/`, 계약 테스트 | S5(서로 링크하는 문단과 같은 테스트 파일) |
-| S7 | 대조표 완성, 분량 측정, 생성물 최종 일치 확인 | fixtures, `MANIFEST.sha256` | S1–S6 |
+| S7 | `superpowers` 폴더 정리(6.7) | `shared/skill/references/superpowers/`, `lib/installer/superpowers.mjs`, 경로를 적은 지침과 테스트 | S6(같은 지침 파일) |
+| S8 | 대조표 완성, 분량 측정, 생성물 최종 일치 확인 | fixtures, `MANIFEST.sha256` | S1–S7 |
 
-`rendering-baseline.json`, `installed-layout-golden.json`, `MANIFEST.sha256`은 거의 모든 순서의 영향을 받으므로 S7에서 한 번 만든다. `rule-pins.json`을 바꾸는 작업은 순서대로 실행한다. 계획은 위 의존을 지키는 범위에서 S3을 나눌 수 있고, 파일과 빌드 결과가 겹치지 않는 작업은 동시에 실행할 수 있다.
+`rendering-baseline.json`, `installed-layout-golden.json`, `MANIFEST.sha256`은 거의 모든 순서의 영향을 받으므로 S8에서 한 번 만든다. `rule-pins.json`을 바꾸는 작업은 순서대로 실행한다. 계획은 위 의존을 지키는 범위에서 S3을 나눌 수 있고, 파일과 빌드 결과가 겹치지 않는 작업은 동시에 실행할 수 있다.
 
 ## 12. 결정 기록
 
@@ -544,6 +574,7 @@ rule pin 규칙:
 | U-6 | 같은 뜻의 문장만 공통화하고 34개 항목을 결론짓는다 | 비슷한 문장까지 통합: 플랫폼별 동작이 바뀜 | 6, 7 |
 | U-7 | 최대 16개, plan B의 변경이 plan A의 커밋에 실릴 수 있음, 이전 버전으로 이어 가지 않음 | 새 필드와 기록 변환 추가: 변경과 위험이 커짐 | 3.1, 3.4, 3.5 |
 | U-8 | 현재 checkout의 새 branch에서 작업한다 | worktree, 현재 branch | 저장 전에 branch 생성 |
+| U-9 | `superpowers` 파일을 폴더 하나로 모은다 | 지금처럼 펼쳐 둠: 다른 두 스킬과 관리 방식이 다르고 파일이 흩어짐 | 6.7. 펼쳐 두기로 한 `2026-10-25-flat-superpowers-references-design.md`의 배치 결정을 대신함 |
 
 ### 중요한 작성자 판단
 
@@ -584,6 +615,7 @@ rule pin 규칙:
 | O-8 | `git-evidence.mts`를 변경 파일로 옮겼다. HF-01 구현 중 `documentInput`이 두 번째 plan을 거부하는 것이 확인되었고, 3.2절의 허용 사례에 필요하다. 사용자가 2026-12-27에 승인했다 | 3.3, 8, 9, 11 |
 | O-9 | 5.6절의 저장 규칙과 반대로 읽히는 `R/planning-common.md:53,264`를 함께 고친다. HF-03 구현 중 확인되었다. 문장 위치를 직접 읽는 테스트 파일도 변경 목록에 더했다. 사용자가 2026-12-27에 승인했다 | 5.6, 8 |
 | O-10 | 새 규칙과 어긋나는 `R/planning-common.md:46,334`와 `P/verification.md:54`의 문장을 함께 고친다. 5.2절의 문장이 붙는 문단 끝을 확인하는 `test-scope-contract.test.mjs`도 변경 목록에 더했다. HF-03과 HF-04에서 확인되었다. 사용자가 2026-12-27에 승인했다 | 5.3, 5.6, 5.7, 8 |
+| O-11 | `superpowers` 폴더 정리를 더했다(U-9). 사용자가 2026-12-27에 승인했다. 수정 파일은 임시 복사본에서 옮겨 보고 실패한 테스트로 확인했다 | 1, 2, 6.6, 6.7, 8, 9, 10, 11 |
 
 ## 13. 열린 결정
 
@@ -597,3 +629,5 @@ rule pin 규칙:
 | 2 | 2026-12-27 18:31 +0900 | contract | HF-01 | `src/runtime/git-evidence.mts:62`가 두 번째 plan을 거부해 HF-01의 수정 파일에 추가 |
 | 3 | 2026-12-27 19:05 +0900 | contract | HF-03, HF-06, HF-07 | 설계 저장 시점이 어긋난 두 문장을 고치고, 문장 위치를 확인하는 테스트 파일을 수정 범위에 추가 |
 | 4 | 2026-12-27 19:46 +0900 | contract | HF-04 | 설계 5.2절의 새 문장이 붙는 문단 끝을 확인하는 테스트 파일을 수정 범위에 추가하고, 새 규칙과 어긋나는 문장 세 개를 고침 |
+| 5 | 2026-12-27 19:55 +0900 | scope | HF-08, HF-09 | `superpowers` 파일을 한 폴더로 모으는 HF-09를 더하고, HF-08이 그 결과를 반영하도록 함 |
+| 6 | 2026-12-27 20:52 +0900 | contract | HF-06 | 항목 20에서 `git-recovery-common.md`에 넣을 링크 문장을 정하고, 빠진 링크를 새 Implementer가 고치도록 함 |

@@ -98,7 +98,8 @@ HF-03부터 HF-07까지의 Implementer는 보고에 `파일:줄 | 이전 | 이�
 | B4 | HF-04 | HF-01, HF-02, HF-03, HF-05 | 단독 |
 | B5 | HF-06 | HF-04 | 단독 |
 | B6 | HF-07 | HF-06 | 단독 |
-| B7 | HF-08 | HF-01, HF-02, HF-03, HF-04, HF-05, HF-06, HF-07 | 단독 |
+| B7 | HF-09 | HF-07 | 단독 |
+| B8 | HF-08 | HF-01, HF-02, HF-03, HF-04, HF-05, HF-06, HF-07, HF-09 | 단독 |
 
 ## Deferred Artifacts
 
@@ -108,7 +109,7 @@ HF-03부터 HF-07까지의 Implementer는 보고에 `파일:줄 | 이전 | 이�
 | `tests/node/fixtures/rendering-baseline.json` | `npm run update:baselines` | `npm run check:baselines` | HF-08 |
 | `MANIFEST.sha256` | `node scripts/update-manifest.mjs` | `npm run check:manifest` | HF-08 |
 
-HF-01부터 HF-07까지는 이 세 파일을 고치지 않는다. 이 파일들의 불일치만으로 실패하는 `installed-layout-golden.test.mjs`, `plan.test.mjs`, `test-baselines.test.mjs`, `npm run check:baselines`, `npm run check:manifest`는 Tester 지시의 `deferredChecks`에 넣는다. 다른 이유의 실패는 그 task의 실패다. HF-08이 커밋될 때까지 push, merge, publish를 요청하지 않는다.
+HF-08을 뺀 모든 task는 이 세 파일을 고치지 않는다. 이 파일들의 불일치만으로 실패하는 `installed-layout-golden.test.mjs`, `plan.test.mjs`, `test-baselines.test.mjs`, `npm run check:baselines`, `npm run check:manifest`는 Tester 지시의 `deferredChecks`에 넣는다. 다른 이유의 실패는 그 task의 실패다. HF-08이 커밋될 때까지 push, merge, publish를 요청하지 않는다.
 
 `rule-pins.json`, `instruction-contracts.json`, `runtime-versions.test.mjs`는 미루지 않고 바꾼 task 안에서 맞춘다.
 
@@ -518,12 +519,13 @@ shasum -a 256 shared/skill/runtime/role-policy.json lib/policy/role-policy.json
 | 같은 파일 `:601-606`, `:608-612` | `effectiveText`, `effectiveSection` 사용 |
 | `test_arc_policy.py:438` | `_effective("codex", "verification")` 사용 |
 
-- [ ] **1. 위 표의 테스트와 pin을 먼저 바꾼다.** 적용 본문을 읽는 검사는 이동 전에도 통과할 수 있다. `doc`을 바꾼 RP-670과 RP-1121은 이동 전에 실패할 수 있다. 실제 결과를 보고한다.
-- [ ] **2. 6.2절 문단을 옮긴다** — 네 플랫폼에서 글자가 같은지 `cmp`로 확인한 문단만 옮긴다. 다르면 옮기지 말고 돌려준다. 새 공통 절의 제목과 단계는 플랫폼 제목과 같게 쓴다(`effectiveSection`이 같은 제목을 합친다). 새 절은 `### New task branch naming`, `### Verification brief inputs`다. C3, C4, C5를 따른다. `verification.md:6,8,13,15`는 그대로 둔다. `<a id="risk-scaled-execution"></a>` 바로 앞의 연결 문장도 그대로 둔다(`test-scope-contract.test.mjs:552-557`).
-- [ ] **3. 항목 15** — `verification.md:4`를 옮긴다. Codex에 새로 적용되는 문장은 이 문단뿐이다.
-- [ ] **4. 항목 19, 20, 27, D-1, D-2, D-3을 spec 6.3절 표대로 반영한다.** 남길 문장이 지울 문장과 역할, 플랫폼, 시점, 예외까지 같은지 먼저 확인하고 대조표에 적는다.
-- [ ] **5. 확인** — `rule-pins`, `test-scope-contract`, `instruction-layout`, `composite-instructions`, `cooperative-cli-examples`, `parallel-plan-contract` 테스트, 세 Python 모듈(`tests.test_claude_payload` 포함), `rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0. 깨진 링크와 anchor는 `tests/test_harness_contract.py:750-786`이 찾는다.
-- [ ] **6. 문장 대조와 분량 명령을 실행한다.** 출력된 줄은 이 task 또는 앞 task의 대조표에 있어야 한다.
+- [x] **1. 위 표의 테스트와 pin을 먼저 바꾼다.** 적용 본문을 읽는 검사는 이동 전에도 통과할 수 있다. `doc`을 바꾼 RP-670과 RP-1121은 이동 전에 실패할 수 있다. 실제 결과를 보고한다.
+- [x] **2. 6.2절 문단을 옮긴다** — 네 플랫폼에서 글자가 같은지 `cmp`로 확인한 문단만 옮긴다. 다르면 옮기지 말고 돌려준다. 새 공통 절의 제목과 단계는 플랫폼 제목과 같게 쓴다(`effectiveSection`이 같은 제목을 합친다). 새 절은 `### New task branch naming`, `### Verification brief inputs`다. C3, C4, C5를 따른다. `verification.md:6,8,13,15`는 그대로 둔다. `<a id="risk-scaled-execution"></a>` 바로 앞의 연결 문장도 그대로 둔다(`test-scope-contract.test.mjs:552-557`).
+- [x] **3. 항목 15** — `verification.md:4`를 옮긴다. Codex에 새로 적용되는 문장은 이 문단뿐이다.
+- [x] **4. 항목 19, 20, 27, D-1, D-2, D-3을 spec 6.3절 표대로 반영한다.** 남길 문장이 지울 문장과 역할, 플랫폼, 시점, 예외까지 같은지 먼저 확인하고 대조표에 적는다.
+- [x] **4-1. 항목 20의 빠진 링크(v6)** — 새 Implementer가 `R/git-recovery-common.md#handoff-record-write-denial`에 spec 6.3절 항목 20의 문장을 넣는다. 다른 파일은 바꾸지 않는다. Tester가 이 링크와 등록된 필수 검사 3개를 다시 확인한다.
+- [x] **5. 확인** — `rule-pins`, `test-scope-contract`, `instruction-layout`, `composite-instructions`, `cooperative-cli-examples`, `parallel-plan-contract` 테스트, 세 Python 모듈(`tests.test_claude_payload` 포함), `rule-pins.mjs check`, `related-tests.mjs` 출력 파일을 실행한다. Expected: `deferredChecks` 말고 실패 0. 깨진 링크와 anchor는 `tests/test_harness_contract.py:750-786`이 찾는다.
+- [x] **6. 문장 대조와 분량 명령을 실행한다.** 출력된 줄은 이 task 또는 앞 task의 대조표에 있어야 한다.
 
 **Criteria:** 6.2절의 해당 행과 6.3절의 여섯 항목이 반영된다. 옮긴 문장은 공백을 빼고 같다. 새 의미 변경이 없다. UI 확인과 브라우저 도구 문장이 적용 본문에 그대로 있다(AC-10).
 
@@ -578,6 +580,47 @@ Run: `node tests/node/fixtures/rule-pins.mjs check`. Expected: `doc`을 바꾼 p
 
 ---
 
+### HF-09: `superpowers` 폴더 정리
+
+**Goal:** spec 6.7절대로 13개 파일을 `R/superpowers/`로 옮기고 경로를 쓰는 코드, 지침, 테스트를 맞춘다. (AC-9)
+
+**Files:**
+- Move: `R/{brainstorming,writing-plans,test-driven-development,writing-good-tests,visual-companion,builder-check-prompt}.md`, `R/scripts/{start-server.sh,stop-server.sh,server.cjs,helper.js,frame-template.html}` → `R/superpowers/` 아래 같은 이름. `R/superpowers-LICENSE` → `R/superpowers/LICENSE`, `R/superpowers-provenance.json` → `R/superpowers/provenance.json`
+- Modify: `lib/installer/superpowers.mjs`, `lib/prompts/agent-fragments.json`, `R/{planning,coordination,verification,arc-visual-companion}-common.md`
+- Test: `tests/node/fixtures/{static-references.mjs,rule-pins.json}`, `tests/node/{superpowers,manifest,package-references,management-operations,upgrade-harness,consumer,visual-companion}.test.mjs`, `tests/test_arc_policy.py`, `tests/test_claude_payload.py`
+
+**Parallel:**
+- Batch: B7
+- After: HF-07
+- Paths: 이동 전후 26개 경로와 위 17개 파일
+- Shared: `tests/node/fixtures/rule-pins.json` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred), `MANIFEST.sha256` (deferred)
+- Serial reason: HF-06, HF-07과 `R/{planning,coordination,verification}-common.md`, `rule-pins.json`을 함께 고친다
+
+**고정하는 곳:** `referencePaths`(`static-references.mjs`), `REFERENCE_PATH_MAP`, 경로를 담은 pin(`RP-039`, `RP-149`), `test_arc_policy.py`와 `test_claude_payload.py`의 `InternalSuperpowersContractTests`.
+
+- [ ] **1. 테스트를 먼저 바꾼다** — fixture의 목적지, 경로를 직접 적은 테스트와 pin을 새 경로로 바꾼다. 하위 폴더가 없다고 확인하던 곳은 `shared`에 정해진 13개 파일만 있고 플랫폼 폴더에는 없다고 확인하게 한다. spec 8절의 추가 테스트 두 가지를 넣는다. Expected: 새 경로를 찾지 못해 실패.
+- [ ] **2. 파일을 옮긴다** — `git mv`를 쓰지 않고 파일만 옮긴다(stage는 Orchestrator가 한다). 옮기기 전후의 SHA-256과 실행 권한이 같은지 확인한다. 빈 `R/scripts/`는 남기지 않는다.
+- [ ] **3. `lib/installer/superpowers.mjs`** — `REFERENCE_PATH_MAP`의 목적지를 `superpowers/` 아래로 바꾼다. `validateFlatReferenceFiles`와 `composeStaticArcSkillTree`는 정해진 13개 목적지만 허용하고 나머지는 계속 거부한다.
+- [ ] **4. 지침의 경로** — 역할 조각 세 곳과 공통 지침 네 파일의 `references/<원문>.md`를 `references/superpowers/<원문>.md`로 바꾼다. 경로 말고 다른 말은 바꾸지 않는다. `arc-visual-companion.md`와 `docs/superpowers/` 경로는 그대로 둔다.
+- [ ] **5. 확인**
+
+```bash
+git grep -nE "references/(brainstorming|writing-plans|test-driven-development|writing-good-tests|visual-companion|builder-check-prompt)\.md|references/scripts/|superpowers-(LICENSE|provenance)" -- lib scripts shared claude codex gemini grok tests ':!tests/node/fixtures/installed-layout-golden.json'
+node tests/node/fixtures/rule-pins.mjs check
+npm run check:role-policy
+for p in claude codex gemini grok; do printf '%s ' "$p"; cat $p/skill/references/*.md shared/skill/references/*.md shared/skill/references/superpowers/*.md | wc -c; done
+```
+
+위 테스트 파일과 `package`, `install`, `uninstall`, `all-targets`, `skills-updater`, `release-artifact`, `superpowers-lifecycle`, `runtime-core`, `rule-pins`, `agent-fragments`, `instruction-layout`, `instruction-language` 테스트, 세 Python 모듈, `related-tests.mjs`가 출력한 파일을 실행한다. Expected: 첫 명령은 옛 설치본을 만드는 업그레이드 테스트 말고 출력이 없다. `deferredChecks` 말고 실패 0. 분량은 HF-07 7번 표 이하다.
+
+**Criteria:** 13개 파일의 바이트가 같고 옛 위치에 없다. 정해지지 않은 파일은 거부된다. 지침의 모든 원문 경로가 있는 파일을 가리킨다. 업그레이드 뒤 옛 위치의 파일이 없다. 분량이 기준 이하다.
+
+**Tester:** 새 `mode: task` Tester. 5번과 이동 전후 해시.
+
+**Hold:** 목록에 없는 제품 파일을 고쳐야 하거나, 원문을 바꿔야 하거나, 분량이 넘으면 멈추고 돌려준다.
+
+---
+
 ### HF-08: 생성물 통합
 
 **Goal:** 미뤄 둔 생성물을 한 번 만들고 전체 일치와 파일 범위를 확인한다. (AC-9, AC-10, AC-11, AC-12)
@@ -585,8 +628,8 @@ Run: `node tests/node/fixtures/rule-pins.mjs check`. Expected: `doc`을 바꾼 p
 **Files:** `tests/node/fixtures/installed-layout-golden.json`, `tests/node/fixtures/rendering-baseline.json`, `MANIFEST.sha256`
 
 **Parallel:**
-- Batch: B7
-- After: HF-01, HF-02, HF-03, HF-04, HF-05, HF-06, HF-07
+- Batch: B8
+- After: HF-01, HF-02, HF-03, HF-04, HF-05, HF-06, HF-07, HF-09
 - Paths: 위 3개 파일
 - Shared: 위 3개 파일 (deferred 생성물의 통합 task)
 - Serial reason: 앞의 모든 변경을 반영해야 한다
@@ -613,7 +656,7 @@ git diff --name-only 250dc6eed9d4b5b129638b6b5076e6323d9f081e
 git diff --stat 250dc6eed9d4b5b129638b6b5076e6323d9f081e -- src/runtime/ui-evidence.mts src/runtime/ui-skills.mts
 ```
 
-Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec 9절의 "변경 없음" 파일이 없다. 둘째는 출력이 없다. 분량과 문장 대조 명령도 다시 실행한다.
+Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec 9절의 "변경 없음" 파일이 없다. 둘째는 출력이 없다. 분량(HF-09 5번의 명령)과 문장 대조 명령도 다시 실행한다.
 
 **고정하는 곳:** 세 파일 자체가 생성물이다.
 
@@ -621,7 +664,7 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 
 **Tester:** 새 `mode: task` Tester. 2번과 3번.
 
-**Hold:** 렌더 기준값의 변경이 HF-03, HF-05의 승인된 문장으로 설명되지 않으면 멈추고 원인 task를 돌려준다.
+**Hold:** 렌더 기준값의 변경이 HF-03, HF-05의 승인된 문장이나 HF-09의 경로로 설명되지 않으면 멈추고 원인 task를 돌려준다.
 
 ---
 
@@ -648,7 +691,7 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 모든 task가 수락되고 커밋된 뒤 진행한다. 개별 task의 수락 조건이 아니다.
 
 **순서**
-1. Orchestrator가 등록된 task와 이 계획의 HF-01부터 HF-08을 대조한다.
+1. Orchestrator가 등록된 task와 이 계획의 HF-01부터 HF-09를 대조한다.
 2. Orchestrator가 사용자에게 전체 회귀 실행 여부를 묻고 답을 기록한다. 이 답이 있어야 최종 Tester를 배정한다. 이 계획은 전체 회귀를 검사나 기준으로 정하지 않는다.
 3. 새 `mode: final`, `finalScope: initial` Tester가 아래를 실행한다.
 4. 새 실패는 Implementer → 최종 Tester recheck로 해결한다. 기존 실패는 최종 Reviewer 전에 사용자에게 묻는다.
@@ -667,8 +710,9 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 | `instruction-language`, `run-mode-contract` | HF-03, HF-07 |
 | `parallel-plan-contract` | HF-03, HF-06, HF-07 |
 | `role-policy`, `cooperative-cli-examples` | HF-04, HF-06 |
+| `superpowers`, `manifest`, `package-references`, `management-operations`, `upgrade-harness`, `consumer`, `visual-companion`, `package`, `install`, `uninstall`, `all-targets`, `skills-updater`, `release-artifact`, `superpowers-lifecycle`, `runtime-core` | HF-09 |
 | `installed-layout-golden`, `plan`, `test-baselines` | HF-08 |
-| `python3 -m unittest tests.test_arc_policy tests.test_harness_contract tests.test_claude_payload` | HF-03부터 HF-07 |
+| `python3 -m unittest tests.test_arc_policy tests.test_harness_contract tests.test_claude_payload` | HF-03부터 HF-07, HF-09 |
 
 각 task에서 `related-tests.mjs`가 더 출력한 파일도 합친다.
 
@@ -676,7 +720,7 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 
 **검사 스크립트:** `npm run check:role-policy`, `npm run check:baselines`, `npm run check:manifest`.
 
-**여러 task가 고치는 파일:** `rule-pins.json`(HF-03, 04, 06, 07), `instruction-contracts.json`(HF-01, 04), `runtime-workflow.integration.test.mjs`(HF-01, 02), `agent-fragments.json`(HF-03, 05), `tests/test_arc_policy.py`(HF-06, 07), `tests/test_claude_payload.py`(HF-03, 06, 07), `tests/test_harness_contract.py`(HF-04, 06, 07), `R/{verification,planning,coordination,handoff,handoff-prep,commit}-common.md`와 `P/{planning,coordination,handoff-prep,verification}.md`(HF-03부터 07 중 둘 이상). 뒤 task의 변경으로 앞 task의 검사가 달라질 수 있으므로 최종 Tester가 다시 실행한다.
+**여러 task가 고치는 파일:** `rule-pins.json`(HF-03, 04, 06, 07, 09), `instruction-contracts.json`(HF-01, 04), `runtime-workflow.integration.test.mjs`(HF-01, 02), `agent-fragments.json`(HF-03, 05, 09), `tests/test_arc_policy.py`(HF-06, 07, 09), `tests/test_claude_payload.py`(HF-03, 06, 07, 09), `tests/test_harness_contract.py`(HF-04, 06, 07), `R/{verification,planning,coordination,handoff,handoff-prep,commit}-common.md`와 `P/{planning,coordination,handoff-prep,verification}.md`(HF-03부터 07 중 둘 이상). 뒤 task의 변경으로 앞 task의 검사가 달라질 수 있으므로 최종 Tester가 다시 실행한다.
 
 **잠정 trigger 판단:** 해당한다. 공유 상태 규칙(`src/runtime/`), 역할 계약, 생성물이 함께 바뀐다. 전체 회귀를 하지 않을 때의 대체 검사는 위 관련 테스트, 계약 테스트, 검사 스크립트와 `related-tests.mjs`에 BASE부터 바뀐 전체 경로를 넣은 결과다. runtime은 파일별 관련 테스트로, 문장은 적용 본문 검사와 대조표로 확인할 수 있기 때문이다.
 
@@ -710,6 +754,7 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 | PJ-4 | 대조표를 저장소 파일로 두지 않음 | spec 9절에 새 파일이 없다 |
 | PJ-5 | T-3의 원래 checkout은 저장 상태의 경로를 바꿔 재현함 | 비교할 값은 저장된 경로다. 실제 worktree 이동은 기존 통합 테스트가 확인한다 |
 | PJ-6 | 운영 문서의 세 줄을 HF-04에서 한 번에 고침 | 같은 두 파일을 두 task가 고치지 않게 한다 |
+| PJ-7 | HF-09를 HF-07과 HF-08 사이에 둠. `tests/node/live-upstream.mjs`는 고치지 않음 | 같은 지침 파일을 순서대로 고치고 생성물은 한 번만 만든다. 이 스크립트는 네트워크가 필요한 수동 도구이고 이전 폴더 구조를 전제로 이미 맞지 않는다 |
 
 ## 변경 이력
 
@@ -719,3 +764,5 @@ Expected: 첫 목록은 이 계획의 `Paths`와 두 계획 문서뿐이고 spec
 | 2 | 2026-12-27 18:31 +0900 | contract | HF-01 | `src/runtime/git-evidence.mts:62`가 두 번째 plan을 거부해 HF-01의 수정 파일에 추가 |
 | 3 | 2026-12-27 19:05 +0900 | contract | HF-03, HF-06, HF-07 | 설계 저장 시점이 어긋난 두 문장을 고치고, 문장 위치를 확인하는 테스트 파일을 수정 범위에 추가 |
 | 4 | 2026-12-27 19:46 +0900 | contract | HF-04 | 설계 5.2절의 새 문장이 붙는 문단 끝을 확인하는 테스트 파일을 수정 범위에 추가하고, 새 규칙과 어긋나는 문장 세 개를 고침 |
+| 5 | 2026-12-27 19:55 +0900 | scope | HF-08, HF-09 | `superpowers` 파일을 한 폴더로 모으는 HF-09를 더하고, HF-08이 그 결과를 반영하도록 함 |
+| 6 | 2026-12-27 20:52 +0900 | contract | HF-06 | 항목 20에서 `git-recovery-common.md`에 넣을 링크 문장을 정하고, 빠진 링크를 새 Implementer가 고치도록 함 |

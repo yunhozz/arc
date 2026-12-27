@@ -22,17 +22,6 @@ Shared text for this section: [verification-common.md#test-scope-and-result-comp
 
 Shared text for this section: [verification-common.md#risk-scaled-execution](verification-common.md#risk-scaled-execution). It applies here exactly as if written in place.
 
-Edits belong to Implementer except the [small direct path](handoff.md#orchestrator-direct-path-for-small-tasks). Orchestrator determines behavior, risk and minimum meaningful checks.
-
-| Risk | Minimum flow |
-|---|---|
-| Low risk, not the Small level | Implementer or direct edit → Orchestrator focused checks → acceptance |
-| Ordinary behavior | Implementer → independent Tester → acceptance |
-| Significant/high risk, no plan | Implementer → Tester/rechecks → final full-change Reviewer → acceptance |
-| Significant/high risk, plan | Per task Implementer → required fresh Tester → acceptance/commit; final independent whole-change Reviewer once after all accepted tasks/required checks/rechecks and concluded final-mode Tester work |
-
-Shared text for this section: [verification-common.md#risk-scaled-execution-2](verification-common.md#risk-scaled-execution-2). It applies here exactly as if written in place.
-
 <a id="final-plan-reviewer-correction-loop"></a>
 ### Final plan Reviewer correction loop
 
@@ -49,20 +38,13 @@ Shared text for this section: [verification-common.md#evidence-after-plan-revisi
 
 Shared text for this section: [verification-common.md#reviewer-timing-and-task-acceptance](verification-common.md#reviewer-timing-and-task-acceptance). It applies here exactly as if written in place.
 
-DO NOT delay independently acceptable tasks solely for final-only checks or defer currently required checks to accept early. State final integration scope/timing separately. When the plan requires a Reviewer, the whole-plan Reviewer is part of final verification; task commits prove no unperformed final checks. Orchestrator decides final acceptance with Tester/Reviewer/integration evidence/findings and unverified/disposition records. Shared evidence MUST satisfy all reuse rules. Before the overall completion report and any push, PR or merge authorization request, Orchestrator verifies that plan-level progress records are carried by the verified next commit of the plan or, when none follows, recorded only in the canonical handoff record with the plan document unchanged and a clean working tree. While a user decision on a non-blocking final Reviewer finding is pending, hold overall completion; a fix decision follows plan revision and a new task whose accepted commit carries the records, and a no-fix disposition stays canonical only when no later commit follows.
 
-Committed-plan final Reviewer findings need a follow-up task/planning/approvals. Keep corrections uncommitted; refresh committed state plus uncommitted diff/files in Reviewer artifacts/briefs. Reuse/assign independent Reviewer and repeat Implementer → Reviewer until resolved, then accept/commit one focused follow-up. Final-mode Tester findings use Implementer → final-mode Tester recheck without a task-mode Tester and conclude, with their follow-up commit, before the initial final review. No automatic amend/reset/duplicate originals; scope growth retains planning/approvals.
-
-Shared text for this section: [verification-common.md#reviewer-timing-and-task-acceptance-2](verification-common.md#reviewer-timing-and-task-acceptance-2). It applies here exactly as if written in place.
+Corrections on committed plan work follow [commit](commit.md#automatic-commit-after-plan-task-acceptance).
 
 <a id="ui-browser-acceptance-checks"></a>
 ### UI browser acceptance checks
 
-With assigned criteria/cited prerequisites, Tester uses browser tools its platform actually provides; without one, it launches/exercises apps/URLs through the shell only, following installed browser-skill CLI guidance.
-
 Shared text for this section: [verification-common.md#ui-browser-acceptance-checks](verification-common.md#ui-browser-acceptance-checks). It applies here exactly as if written in place.
-
-For each criterion record command/URL, test state/viewport or inapplicability, interactions, expected/observed results and evidence. Startup/page-load/static checks alone prove no complete UI. Clean only Tester-created processes/sessions; preserve shared services/sessions.
 
 <a id="criterion-evidence-and-finding-handoff"></a>
 ### Criterion evidence and finding handoff

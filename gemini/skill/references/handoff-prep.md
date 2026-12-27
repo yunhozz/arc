@@ -9,13 +9,6 @@ Offer three options: current checkout, new task branch in that checkout, or new 
 <a id="execution-target-request-gate"></a>
 ### Execution-target request gate
 
-Before requesting choice, verify/record planned document scope, absolute paths/coverage, design/plan depth/valid omissions, dependencies and order. Completed documents/approvals are not yet required; unfinished drafts alone do not block asking. Include required artifacts, not mandatory specs everywhere. Settle scope/dependencies needed to identify the target without requiring choice evidence before asking.
-
-Present each supported option with:
-
-- Planned documents, coverage, expected relative paths, dependencies/order and pending drafting/approval.
-- Verified absolute workspace/repository, branch or detached HEAD, base HEAD, validated offered branch candidate/collision, staged/unstaged/untracked state, preservation/ownership.
-
 Shared text for this section: [handoff-prep-common.md#execution-target-request-gate](handoff-prep-common.md#execution-target-request-gate). It applies here exactly as if written in place.
 
 Present current checkout (current branch/detached HEAD), new task branch in that checkout, or new managed worktree and task branch at `.gemini/worktrees/<name>`. Planning approval/silence chooses none. Before offering managed worktrees, verify/present source absolute path/repository/common directory, source branch/detached HEAD/full SHA, approved candidate/collision, name/path, planned documents and existing approved transfer/commit scope. Validate naming/collision and source unrelated staging/approved document HEAD/index/working bytes. NEVER substitute/fetch remote/default base. Only after explicit selection read [handoff-worktree](handoff-worktree.md), before creation/branch/transfer. Preserve unrelated work; no preparation stash/reset/clean.
@@ -29,25 +22,7 @@ Shared text for this section: [handoff-prep-common.md#git-mutation-evidence-gate
 <a id="new-task-branch-naming"></a>
 ### New task branch naming
 
-Create the explicitly approved candidate from approved base in the current checkout, e.g. `git switch -c <branch>`. Use `<type>/<short-kebab-case-topic>`: lowercase main-purpose prefix and short specific lowercase topic without spaces. Mixed work uses its main purpose.
-
-| Prefix | Purpose |
-|---|---|
-| feat/ | Feature |
-| fix/ | Bug fix |
-| refactor/ | Structure, preserving behavior |
-| docs/ | Documentation |
-| test/ | Tests |
-| build/ | Build/packaging/dependencies |
-| ci/ | CI |
-| perf/ | Performance |
-| style/ | Non-behavior formatting/style |
-| chore/ | Policy/tools/maintenance |
-| revert/ | Revert prior change |
-
-Validate name/collision before creation. NEVER add suffixes automatically; approve new candidates. NEVER reuse/delete/overwrite existing branches. Only the [managed-path exception](handoff-worktree.md) permits narrowly verified approved-branch reuse. Distinguish lookup errors from absence.
-
-Immediately recheck workspace, branch/detached HEAD, base and candidate. Changed target/collision candidate requires fresh explicit approval before creation/switch; otherwise block handoff. Detached HEAD is allowed when resolved and approved. After success verify actual branch equals candidate, HEAD equals base, unchanged absolute checkout and preserved changes. Failures follow Stop and inspect, NEVER automatic checkout/worktree fallback.
+Shared text for this section: [handoff-prep-common.md#new-task-branch-naming](handoff-prep-common.md#new-task-branch-naming). It applies here exactly as if written in place.
 
 <a id="current-checkout"></a>
 ### Current checkout
@@ -57,15 +32,7 @@ Shared text for this section: [handoff-prep-common.md#current-checkout](handoff-
 <a id="planning-document-commit"></a>
 ### Planning document commit
 
-Begin after target preparation and all applicable documents are written and approved. Architectural paths permit no document commit before the plan approval that covers the current spec, including any attached spec diff, and every plan, and spec approval alone permits none; after plan approval, record the spec and every plan in one planning-document commit. Planned work commits its approved short design and plans in one planning-document commit. Plan-less paths commit their own approved document set. Verify full set/evidence/versions before staging/commit. New branches require successful switch, actual branch, unchanged path/preservation. Current checkout requires selected branch/detached HEAD/path/changes.
 For worktrees verify actual registration/a verified native attachment mechanism session attachment/identity/base/branch and directly written documents or protected legacy/restart transfers before target docs commits. Commit remaining approvals once at target; no automatic source docs commit.
-
-1. Verify already committed approvals by SHA, actual message/paths/content and selected-checkout validity; reuse without recommitting.
-2. Record remaining approved versions/paths. Finalize a specific Conventional Commit message under [commit](commit.md#automatic-commit-after-plan-task-acceptance) before the first commit.
-3. Batch all remaining approved documents into one focused docs commit. Staged paths/diff MUST match exactly; unrelated staging blocks commit. No implementation files.
-4. If all validly committed, verify only. NEVER duplicate/empty-commit/amend/reset/recommit merely to combine SHAs. DO NOT use temporary messages followed by routine `git commit --amend`.
-5. Failure/staged-content mismatch stops handoff. Inspect branch/HEAD/index/partial completion and resolve before resuming; NEVER commit implementation instead.
-6. Verify SHA/message/paths/content, post-commit HEAD/branch and remaining state in the brief, including selected base and actual order/deviations. Command success alone proves no preparation. Docs commit is neither implementation acceptance nor push approval; no push without separate explicit request.
 
 Shared text for this section: [handoff-prep-common.md#planning-document-commit](handoff-prep-common.md#planning-document-commit). It applies here exactly as if written in place.
 
@@ -77,7 +44,7 @@ Shared text for this section: [handoff-prep-common.md#execution-time-plan-revisi
 <a id="verification-brief-inputs"></a>
 ### Verification brief inputs
 
-Tester briefs MUST include the required field `mode: task | final | baseline`. One assignment performs one mode. Implementer and Tester briefs that assign checks MUST include the approved base revision, the base worktree path and its prerequisite state when one already exists (prepared, or not prepared with the needed commands), the related-test list with reasons, the known failure list when one is recorded and the intermittent-failure isolated rerun limit under [verification](verification.md#test-scope-and-result-comparison). A `mode: task` brief cites those inputs for uncommitted task work, plus the full regression baseline log paths and state when present. A `mode: final` brief also cites the provisional trigger judgment with reasons, integration history, reused evidence with its commit or tree hash, the full regression baseline dispatch, log paths and state when present, and the re-changed-file list. Every `mode: final` brief states `finalScope: initial`, `finalScope: shard` or `finalScope: recheck` with the value recorded in the prepared `gate`; without runtime routing, Orchestrator chooses it by the same rule as `prepare-dispatch`. The same brief also cites the combined related-test list with each item's source task, the final behavior check list with each item's tool or skill and gate state, or none with the reason, and the recorded full regression decision: approved with its command set and the related tests that set does not collect, refused or Full Auto auto-decision; a final-mode recheck brief instead states that the recheck runs only its recheck scope and cites no full regression command set. A `mode: baseline` brief also cites either the plan step that approves the capture, with its exact commands and expected outputs, or the full regression approval record with the suite commands and any shard manifest, and the temporary location for logs and captures.
+Shared text for this section: [handoff-prep-common.md#verification-brief-inputs](handoff-prep-common.md#verification-brief-inputs). It applies here exactly as if written in place.
 
 <a id="recovery-prerequisite"></a>
 ### Recovery prerequisite
