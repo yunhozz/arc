@@ -191,7 +191,7 @@ Claude나 Codex 인증 확인 결과가 불명이면 참여가 막힙니다.
 
 ![bridge 디스패치가 lease를 예약하고, supervisor를 시작하고, 상태와 결과 경로를 보고하고, 가능하면 같은 세션을 재개함](images/bridge-dispatch.svg)
 
-네이티브 경로는 프로필 revision을 확인하고, 호스트의 네이티브 에이전트 도구로 실행하고, `observe`로 수명 주기 이벤트를 기록합니다. bridge는 `run-dispatch`가 supervisor를 시작하고, `observe`가 상태와 결과 경로를 보고하며, 조건을 만족하는 `resume`이 새 세그먼트에서 세션을 이어 갑니다. 입력, 상태, 취소는 [composite 디스패치](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch)를 참고하세요.
+네이티브 경로는 프로필 revision을 확인하고, 호스트의 네이티브 에이전트 도구로 실행하고, `observe`로 수명 주기 이벤트를 기록합니다. native 역할은 최종 보고 첫 줄에 프로필 revision을 적고, Orchestrator는 이 값을 준비할 때 기록한 값과 비교합니다. bridge는 `run-dispatch`가 supervisor를 시작하고, `observe`가 상태와 결과 경로를 보고하며, 조건을 만족하는 `resume`이 새 세그먼트에서 세션을 이어 갑니다. 입력, 상태, 취소는 [composite 디스패치](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch)를 참고하세요.
 supervisor는 시작했지만 시작 기록에 실패하면 `dispatch_start_unrecorded`로 보류됩니다. ARC는 신원이 확인된 supervisor를 종료하고 worktree 기록 복원을 시도합니다.
 
 ### 실행 지원
@@ -265,9 +265,13 @@ ARC는 웹, 앱, 터미널 작업에 필요한 UI 지침을 포함합니다. 압
 
 bridge 디스패치로 브라우저를 확인하려면 macOS 또는 Linux, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Windows에서는 보류됩니다(`isolation_unavailable`). Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다. 계획이 있는 작업에서는 최종 Tester만 이 스킬로 화면을 확인하며, 작업별 Tester에게는 전달하지 않습니다.
 
+### 분야별 안내서
+
+게임, 데이터, AI, 서버, 인프라, 임베디드, 라이브러리 작업에는 분야별 안내서를 씁니다. Orchestrator가 작업마다 최대 두 개를 고르고, 맞는 안내서가 없으면 공통 절차를 따릅니다. 안내서는 설계에서 정할 것, 확인 방법, 실행 환경의 한계, 승인이 필요한 위험을 알려 줍니다. 승인, 테스트, 권한 규칙은 그대로 적용됩니다.
+
 ### 실행 중인 bridge와 함께 작업하기
 
-Orchestrator는 어떤 worktree를 작업 공간으로 쓰는 bridge 디스패치가 `starting`, `running`, `unknown` 상태인 동안 그 worktree에서 커밋, 브랜치 이동, 기타 ref 변경을 하지 않습니다.
+Orchestrator는 어떤 worktree를 작업 공간으로 쓰는 bridge 디스패치가 `starting`, `running`, `unknown` 상태인 동안 그 worktree에서 커밋, 브랜치 이동, 기타 ref 변경을 하지 않습니다. 그 worktree에서 파일을 stage하지도 않습니다.
 
 | 허용 | 피할 것 |
 |---|---|

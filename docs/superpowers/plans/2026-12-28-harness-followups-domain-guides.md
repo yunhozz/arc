@@ -928,13 +928,13 @@ export const revisionBodyLine = (revision:unknown) => `ARC routing revision: \`$
 
 ### 단계
 
-- [ ] **1. 운영 문서를 읽는 테스트를 찾는다.** `node scripts/related-tests.mjs docs/harness-operation.md docs/harness-operation-ko.md`를 실행하고 출력을 작업 보고에 적는다. Deferred Artifacts에 없는 파일은 이 task의 검사 묶음에 더한다. 계획 검토 때 실행한 결과는 0개였다.
-- [ ] **2. `verification-common.md:25`를 고친다.** 명세 7절의 두 행(목록 교체, 문장 추가)을 적용한다.
-- [ ] **3. RED를 확인한다.** `node tests/node/fixtures/rule-pins.mjs check`가 `RP-973` 하나만 실패로 보고해야 한다. 다른 ID가 나오면 멈춘다.
-- [ ] **4. `RP-973`을 갱신한다.** `rg -n -A4 '"RP-973"' tests/node/fixtures/rule-pins.json`으로 현재 `text`를 읽는다. 그 문장에서 괄호 안 목록만 명세의 새 목록으로 바꾼 값을 `node tests/node/fixtures/rule-pins.mjs set RP-973 '<새 text>'`로 넣는다. 다시 `check`를 실행하면 통과한다.
-- [ ] **5. 나머지 연결 문장을 넣는다.** `coordination-common.md`의 `:63-70` 목록 끝에 `Domain guides` 항목을 더하고, `planning-common.md:179`의 첫 문장 뒤에 명세의 문장을 더한다. FD-01이 `coordination-common.md:333` 끝에 넣은 `Orchestrator also stages nothing there: …` 문장은 명세 v2의 문장으로 바꾼다.
-- [ ] **6. 운영 문서 두 판을 고친다.** 명세 7절의 운영 문서 표 3행을 적용한다. 새 절은 UI 스킬 절(`:262-266`) 뒤, 다음 제목 앞에 둔다. 두 판의 위치와 문단 수를 같게 한다.
-- [ ] **7. 명세 7절 전체를 대조한다.** 표의 지침 17행과 운영 문서 3행마다 파일과 줄 번호를 작업 보고에 적는다. 교체 전의 문장이 남아 있지 않아야 한다.
+- [x] **1. 운영 문서를 읽는 테스트를 찾는다.** `node scripts/related-tests.mjs docs/harness-operation.md docs/harness-operation-ko.md`를 실행하고 출력을 작업 보고에 적는다. Deferred Artifacts에 없는 파일은 이 task의 검사 묶음에 더한다. 계획 검토 때 실행한 결과는 0개였다.
+- [x] **2. `verification-common.md:25`를 고친다.** 명세 7절의 두 행(목록 교체, 문장 추가)을 적용한다.
+- [x] **3. RED를 확인한다.** `node tests/node/fixtures/rule-pins.mjs check`가 `RP-973` 하나만 실패로 보고해야 한다. 다른 ID가 나오면 멈춘다.
+- [x] **4. `RP-973`을 갱신한다.** `rg -n -A4 '"RP-973"' tests/node/fixtures/rule-pins.json`으로 현재 `text`를 읽는다. 그 문장에서 괄호 안 목록만 명세의 새 목록으로 바꾼 값을 `node tests/node/fixtures/rule-pins.mjs set RP-973 '<새 text>'`로 넣는다. 다시 `check`를 실행하면 통과한다.
+- [x] **5. 나머지 연결 문장을 넣는다.** `coordination-common.md`의 `:63-70` 목록 끝에 `Domain guides` 항목을 더하고, `planning-common.md:179`의 첫 문장 뒤에 명세의 문장을 더한다. FD-01이 `coordination-common.md:333` 끝에 넣은 `Orchestrator also stages nothing there: …` 문장은 명세 v2의 문장으로 바꾼다.
+- [x] **6. 운영 문서 두 판을 고친다.** 명세 7절의 운영 문서 표 3행을 적용한다. 새 절은 UI 스킬 절(`:262-266`) 뒤, 다음 제목 앞에 둔다. 두 판의 위치와 문단 수를 같게 한다.
+- [x] **7. 명세 7절 전체를 대조한다.** 표의 지침 17행과 운영 문서 3행마다 파일과 줄 번호를 작업 보고에 적는다. 교체 전의 문장이 남아 있지 않아야 한다.
 
 **완료 기준:** AC-8 전체. `rg -n 'domains/common\.md' shared/skill/references`에서 링크가 3개이고 모두 있는 파일을 가리킨다.
 

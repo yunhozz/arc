@@ -14197,7 +14197,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Orchestrator builds the list from the user-observable criteria of the plan or spec and the changed surfaces (web UI, TUI, CLI, API or library, documents or policy) and cites it in the brief; each item states the criterion ID, surface, tool or skill, command or entry point, allowed interactions, test-data scope, evidence to keep (screenshot, screen capture or output log) and gate state.",
+      "text": "Orchestrator builds the list from the user-observable criteria of the plan or spec and the changed surfaces (web UI, TUI, CLI, API or library, data or model output, rendered scene, service or infrastructure state, device behavior, documents or policy) and cites it in the brief; each item states the criterion ID, surface, tool or skill, command or entry point, allowed interactions, test-data scope, evidence to keep (screenshot, screen capture or output log) and gate state.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
       ]
