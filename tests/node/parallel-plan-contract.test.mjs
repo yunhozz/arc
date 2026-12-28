@@ -99,6 +99,11 @@ test('AC15 chooses commit timing from bridge dispatch state in the worktree', ()
   assert.match(commit, /bridge dispatch whose workspace is that worktree.*`starting`.*`running`.*`unknown`.*bridge-commit-window.*whatever route.*otherwise commit/);
   const window = section(read(refs + 'coordination-common.md'), 'bridge-commit-window');
   assert.match(window, /Without a starting, running or unknown bridge dispatch in the worktree, commit right after acceptance/);
+  const intro = window.split('\n').find(line => line.startsWith('Use this '));
+  assert.ok(intro?.includes("before recording a verified task's progress while a bridge dispatch"), 'the window must open before progress is recorded');
+  const thirdStep = window.split('\n').find(line => line.startsWith('3. '));
+  assert.ok(thirdStep?.includes('record, stage, accept and commit'), 'the third step must cover the whole commit order');
+  assert.ok(commit.includes('record, stage, accept and commit tasks under the [bridge commit window]'), 'commit guidance must match the window order');
 });
 
 test('AC16 blocks resuming a dispatch in the worktree during its bridge commit window', () => {

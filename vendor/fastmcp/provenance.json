@@ -1,7 +1,7 @@
 {
   "bundle": {
     "path": "vendor/fastmcp/fastmcp.mjs",
-    "sha256": "e384054ee8b3fc9288aecde2ca62507229276157ff436935592129cde1be4ecb"
+    "sha256": "d096c5cf2bfd1f09f57571babb2448f9c0ff98c57cabc5d06a2eddfb3af13935"
   },
   "normalization": {
     "text": "strip-trailing-horizontal-whitespace-v1",
@@ -102,7 +102,7 @@
     },
     {
       "name": "fastmcp",
-      "version": "4.30.37",
+      "version": "4.30.42",
       "license": "MIT",
       "licenseSource": "LICENSE"
     },

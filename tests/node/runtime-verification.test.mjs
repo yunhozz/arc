@@ -281,10 +281,10 @@ test('invalidated task cannot revive using its old approval and unrelated task r
  assert.equal(gate({...f,request:r}).decision,'hold');
  f.request.taskId='T2';f.evidence.changes.tasks.T2=hash;assert.equal(gate(f).decision,'allow');
 });
-test('snapshot tracks index changes independently from unchanged working bytes',async t=>{
+test('final snapshot tracks index changes while the task fingerprint ignores them',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'arc-verification-index-')));t.after(()=>removeTree(root));await fs.writeFile(path.join(root,'a'),'working');const f=fixture();f.state.target.realpath=root;f.state.tasks[0].paths=[path.join(root,'a')];
  let oid='a'.repeat(40);const gitRunner=({args})=>({status:0,stdout:Buffer.from(args.includes('--stage')?`100644 ${oid} 0\ta\0`:'a\0')});
- const first=await api.readCooperativeChanges({state:f.state,gitRunner});oid='b'.repeat(40);const second=await api.readCooperativeChanges({state:f.state,gitRunner});assert.notEqual(first.tasks.T1,second.tasks.T1);assert.notEqual(first.final,second.final);
+ const first=await api.readCooperativeChanges({state:f.state,gitRunner});oid='b'.repeat(40);const second=await api.readCooperativeChanges({state:f.state,gitRunner});assert.equal(first.tasks.T1,second.tasks.T1);assert.notEqual(first.final,second.final);
 });
 test('result target drift and revision mismatch never record a passing current check',async t=>{
  const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');const {initializeCooperativeWorkflow}=await import('../../lib/runtime/bootstrap.mjs'),{runCooperativeCommand}=await import('../../lib/runtime/cooperative.mjs'),{workflowStatePath}=await import('../../lib/runtime/scope.mjs');
@@ -766,6 +766,183 @@ test('tasks without approved document paths keep the previous fingerprint',async
  const withoutDocuments=await f.read();
  assert.equal(withDocuments.tasks.T1,withoutDocuments.tasks.T1);
  assert.deepEqual(withDocuments.taskSnapshots.T1,withoutDocuments.taskSnapshots.T1);
+});
+
+const stageCases={
+ 'new file':{change:(fs,at)=>fs.writeFile(at('new.mjs'),'new\n'),again:(fs,at)=>fs.writeFile(at('new.mjs'),'newer\n')},
+ 'content':{change:(fs,at)=>fs.writeFile(at('code.mjs'),'changed\n'),again:(fs,at)=>fs.writeFile(at('code.mjs'),'changed again\n')},
+ 'deletion':{change:(fs,at)=>fs.rm(at('code.mjs')),again:(fs,at)=>fs.writeFile(at('code.mjs'),'back\n')},
+ 'rename':{change:(fs,at)=>fs.rename(at('code.mjs'),at('moved.mjs')),again:(fs,at)=>fs.rm(at('moved.mjs'))},
+ 'mode':{change:(fs,at)=>fs.chmod(at('code.mjs'),0o755),again:(fs,at)=>fs.chmod(at('code.mjs'),0o644)},
+};
+async function stageFixture(t,files){
+ const fs=await import('node:fs/promises');
+ const {execFileSync}=await import('node:child_process');
+ const {isolatedGitEnv}=await import('./fixtures/temp-git-repo.mjs');
+ const f=await documentSnapshotFixture(t,files);
+ f.state.tasks[0].paths=[path.join(f.root,'src')];
+ const git=(...args)=>execFileSync('git',['-c','user.name=ARC Fixture','-c','user.email=fixture@example.invalid',...args],{cwd:f.root,env:isolatedGitEnv()});
+ return {fs,git,at:name=>path.join(f.root,'src',name),read:f.read,state:f.state,task:async()=>(await f.read()).tasks.T1};
+}
+for(const [name,{change,again}] of Object.entries(stageCases))test(`task fingerprint is equal before staging, after staging and after commit (${name})`,{skip:name==='mode'&&process.platform==='win32'},async t=>{
+ const {fs,git,at,task}=await stageFixture(t,{'src/code.mjs':'code\n','src/keep.mjs':'keep\n'});
+ const original=await task();
+ await change(fs,at);
+ const unstaged=await task();
+ assert.notEqual(unstaged,original);
+ git('add','-A','--','src');
+ assert.equal(await task(),unstaged);
+ git('commit','-qm','change');
+ assert.equal(await task(),unstaged);
+ await again(fs,at);
+ assert.notEqual(await task(),unstaged);
+});
+const ignoredModeCases={
+ 'content of a 100644 file':{change:(fs,at)=>fs.writeFile(at('code.mjs'),'changed\n')},
+ 'new file':{change:(fs,at)=>fs.writeFile(at('new.mjs'),'new\n')},
+ 'content of a 100755 file':{executable:true,change:(fs,at)=>fs.writeFile(at('code.mjs'),'changed\n')},
+};
+for(const [name,{executable,change}] of Object.entries(ignoredModeCases))test(`core.fileMode=false keeps the task fingerprint equal through staging and commit (${name})`,async t=>{
+ const {fs,git,at,task}=await stageFixture(t,{'src/code.mjs':'code\n'});
+ git('config','core.fileMode','false');
+ if(executable){
+  git('update-index','--chmod=+x','src/code.mjs');
+  git('commit','-qm','executable');
+ }
+ const original=await task();
+ await change(fs,at);
+ const unstaged=await task();
+ assert.notEqual(unstaged,original);
+ git('add','-A','--','src');
+ assert.equal(await task(),unstaged);
+ git('commit','-qm','change');
+ assert.equal(await task(),unstaged);
+});
+test('core.fileMode=false puts the executable index mode in task rows only',async t=>{
+ const {git,at,read}=await stageFixture(t,{'src/code.mjs':'code\n','src/keep.mjs':'keep\n'});
+ git('config','core.fileMode','false');
+ const plain=await read();
+ git('update-index','--chmod=+x','src/code.mjs');
+ const executable=await read();
+ assert.notEqual(executable.tasks.T1,plain.tasks.T1);
+ assert.deepEqual(executable.taskSnapshots.T1.rows.map(row=>[row.path,row.indexMode]),[[at('code.mjs'),'100755'],[at('keep.mjs'),undefined]]);
+ assert.equal(JSON.stringify(executable.transitionSnapshot).includes('indexMode'),false);
+ git('config','core.fileMode','true');
+ const observed=await read();
+ assert.equal(executable.final,observed.final);
+ assert.deepEqual(executable.transitionSnapshot,observed.transitionSnapshot);
+ git('config','core.fileMode','false');
+ git('update-index','--chmod=-x','src/code.mjs');
+ assert.equal((await read()).tasks.T1,plain.tasks.T1);
+});
+for(const [name,args] of Object.entries({'true':['core.fileMode','true'],'unset':['--unset-all','core.fileMode']}))test(`core.fileMode ${name} keeps the index mode out of the task fingerprint`,async t=>{
+ const {git,read}=await stageFixture(t,{'src/code.mjs':'code\n'});
+ git('config','core.fileMode','true');
+ git('config',...args);
+ const before=await read();
+ git('update-index','--chmod=+x','src/code.mjs');
+ const after=await read();
+ assert.equal(after.tasks.T1,before.tasks.T1);
+ assert.notEqual(after.final,before.final);
+ assert.equal(after.taskSnapshots.T1.rows.some(row=>Object.hasOwn(row,'indexMode')),false);
+});
+test('a failed core.fileMode query stops the verification read',async t=>{
+ const {state}=await stageFixture(t,{'src/code.mjs':'code\n'});
+ const read=config=>api.readCooperativeChanges({state,gitRunner:({args})=>args.includes('core.fileMode')?config:{status:0,stdout:Buffer.from(args.includes('--stage')?`100644 ${'a'.repeat(40)} 0\tsrc/code.mjs\0`:'src/code.mjs\0')}});
+ for(const failed of [{status:128},{status:null},{status:1,error:Error('spawn')},{status:0,error:Error('timeout'),stdout:Buffer.from('true\n')},{status:0,stdout:undefined}])await assert.rejects(read({stdout:Buffer.alloc(0),...failed}),/file mode query failed/);
+ assert.ok((await read({status:1,stdout:Buffer.alloc(0)})).tasks.T1);
+});
+test('an ignored new file enters the task fingerprint only when it is staged',async t=>{
+ const {fs,git,at,task}=await stageFixture(t,{'.gitignore':'src/ignored.mjs\n','src/code.mjs':'code\n'});
+ const original=await task();
+ await fs.writeFile(at('ignored.mjs'),'ignored\n');
+ assert.equal(await task(),original);
+ git('add','-f','--','src/ignored.mjs');
+ const staged=await task();
+ assert.notEqual(staged,original);
+ git('commit','-qm','ignored');
+ assert.equal(await task(),staged);
+});
+
+test('changes report the final fingerprint from before a recorded correction commit',async t=>{
+ const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'}),{state}=f;
+ state.tasks[0].paths=[path.join(f.root,'code.mjs')];
+ state.target.head='a'.repeat(40);
+ const reviewed=await f.read();
+ assert.equal(Object.hasOwn(reviewed,'finalBeforeCommit'),false);
+ state.tasks[0].followUp={findingIds:['F1']};
+ state.target.head='b'.repeat(40);
+ state.commits=[{taskId:'T1',commit:state.target.head,observationSource:'local-git',acceptanceId:'accept1'}];
+ state.acceptances=[{id:'accept1',taskId:'T1',finalFingerprint:reviewed.final,descriptor:{parent:'a'.repeat(40)}}];
+ const committed=await f.read();
+ assert.notEqual(committed.final,reviewed.final);
+ assert.equal(committed.finalBeforeCommit,reviewed.final);
+ assert.deepEqual(api.committedFinalCorrection(state),{parent:'a'.repeat(40),finalFingerprint:reviewed.final});
+ for(const mutate of [
+  s=>{s.commits[0].observationSource='operator';},
+  s=>{s.commits[0].commit='c'.repeat(40);},
+  s=>{delete s.tasks[0].followUp;},
+  s=>{s.commits[0].acceptanceId='missing';},
+  s=>{delete s.acceptances[0].finalFingerprint;},
+  s=>{delete s.acceptances[0].descriptor.parent;},
+  s=>{s.commits=[];},
+ ]){
+  const changed=structuredClone(state);
+  mutate(changed);
+  assert.equal(api.committedFinalCorrection(changed),null);
+ }
+ await f.edit('code.mjs');
+ assert.notEqual((await f.read()).finalBeforeCommit,reviewed.final);
+});
+
+test('only status may use the fingerprint from before the correction commit',async t=>{
+ const resolved={status:'resolved',resolutionRef:'fix',resolutionActor:{id:'implementer2',role:'implementer'},changeFingerprint:hash};
+ await t.test('correction recheck',()=>{
+  const f=followUpFixture('final','review');
+  f.evidence.changes.finalBeforeCommit=other;
+  f.state.tasks.push(f.task);
+  Object.assign(f.state.findings[0],resolved);
+  f.request.arguments.findingIds=['F1'];
+  assert.equal(gate(f).decision,'allow');
+  f.request.arguments.changeFingerprint=other;
+  assert.deepEqual(gate(f).ruleIds,['cooperative.verification-fingerprint']);
+ });
+ await t.test('initial final review',()=>{
+  const f=fixture('final','review');
+  f.evidence.changes.finalBeforeCommit=other;
+  f.state.tasks[0].status='accepted';
+  f.state.checks=[{id:'c1',scope:'task',taskId:'T1',operation:'check',status:'passed',verdict:'proven',resultRef:'tester',verificationActor:{id:'qa1',role:'tester'},descriptor:f.state.tasks[0].requiredChecks[0],changeFingerprint:hash}];
+  const allowed=gate(f);
+  assert.equal(allowed.decision,'allow',allowed.reason);
+  f.request.arguments.changeFingerprint=other;
+  assert.deepEqual(gate(f).ruleIds,['cooperative.verification-fingerprint']);
+ });
+ await t.test('finding resolution',()=>{
+  const f=followUpFixture();
+  f.evidence.changes.finalBeforeCommit=other;
+  f.state.tasks.push(f.task);
+  f.state.assignments.push({taskId:'FU1',agentId:'implementer2',status:'active',source:'operator-attested'});
+  const data={action:'resolve',id:'F1',actor:{id:'implementer2',role:'implementer'},changeFingerprint:hash};
+  f.request={requestId:'resolve:FU1',expectedRevision:1,actor:f.request.actor,operation:'verification-record',evidence:{kind:'finding',messageRef:'fix',data}};
+  assert.equal(gate(f).decision,'allow');
+  data.changeFingerprint=other;
+  assert.deepEqual(gate(f).ruleIds,['cooperative.finding-resolution']);
+ });
+ await t.test('follow-up acceptance',async()=>{
+  const {evaluateCooperativeAcceptance}=await import('../../lib/runtime/acceptance.mjs');
+  const f=followUpFixture();
+  f.evidence.changes.finalBeforeCommit=other;
+  f.state.tasks.push(f.task);
+  f.state.assignments.push({taskId:'FU1',agentId:'implementer2',status:'active',source:'operator-attested'});
+  Object.assign(f.state.findings[0],resolved,{status:'closed',recheckRef:'review',recheckActor:{id:'reviewer1',role:'reviewer'}});
+  const request={requestId:'accept',expectedRevision:1,actor:f.request.actor,taskId:'FU1',operation:'accept',arguments:{messageRef:'accepted',criteria:f.task.criteria,checkIds:[],findingIds:['F1'],changeFingerprint:hash}};
+  const accept=()=>evaluateCooperativeAcceptance({state:f.state,request,evidence:f.evidence});
+  assert.equal(accept().reason,'Actual Git target index diff and exact paths required','current evidence reaches the Git check');
+  f.state.findings[0].changeFingerprint=other;
+  const held=accept();
+  assert.deepEqual(held.ruleIds,['cooperative.acceptance']);
+  assert.equal(held.reason,'Exact criteria, current required Tester checks and closed findings required');
+ });
 });
 
 function finalTesterFixture(){

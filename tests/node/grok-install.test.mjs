@@ -250,7 +250,11 @@ test('models.toml defaults', async t => {
 test('grok coordination says run Configure again', async t => {
   const context = await contextFor(t);
   await install(context);
-  assert.match(fs.readFileSync(path.join(context.userHome, '.grok/skills/arc/references/coordination.md'), 'utf8'), /run Configure again/);
+  const references = path.join(context.userHome, '.grok/skills/arc/references');
+  const coordination = fs.readFileSync(path.join(references, 'coordination.md'), 'utf8');
+  assert.match(coordination, /\]\(coordination-common\.md#/);
+  const effective = coordination + fs.readFileSync(path.join(references, 'coordination-common.md'), 'utf8');
+  assert.equal(effective.match(/run Configure again/g)?.length, 1);
 });
 
 test('role policy renders grok outputs and leaves claude/codex/gemini bytes unchanged', t => {

@@ -410,6 +410,7 @@
         "initialClaims",
         "profileName",
         "reason",
+        "revisionBodyLine",
         "revisionTag"
       ],
       "standalone": "ok"
@@ -682,6 +683,7 @@
         "applyUnresolvedDisposition",
         "applyVersionTransition",
         "approval",
+        "committedFinalCorrection",
         "describeVersionChange",
         "evaluateCommittedImpact",
         "evaluateCooperativeVerification",
@@ -689,7 +691,8 @@
         "evaluateUnresolvedDisposition",
         "evaluateVersionTransition",
         "invalidateAffectedEvidence",
-        "readCooperativeChanges"
+        "readCooperativeChanges",
+        "taskFingerprint"
       ],
       "standalone": "ok"
     }

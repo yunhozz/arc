@@ -1,7 +1,6 @@
 <a id="verification-and-acceptance"></a>
 # Verification and acceptance
 
-Behavior work follows meaningful failing test observation → minimal implementation → focused success → scoped checks under [Test scope and result comparison](#test-scope-and-result-comparison). Report skill/test constraints before edits. Waivers need recorded narrow/understood/reversible scope, no dependent/cross-component lifecycle stages and one check path. Docs exceptions permit named structural checks only, never TDD claims. Report side effects within scope. Reviewer does not run commands for verification and requests runtime checks. Local tests prove neither remote models nor effort application. Policy prose needs independent role/approval review; text presence proves no compliance. Unexpected failure triggers diagnosis/holds; expected RED grants no unrelated repairs.
 
 Read before verification design, Tester/Reviewer assignment, correction rechecks or UI acceptance. Tester/Reviewer use their profiles and brief-cited sections only. Design companions differ from UI acceptance.
 
@@ -24,17 +23,6 @@ Shared text for this section: [verification-common.md#test-scope-and-result-comp
 
 Shared text for this section: [verification-common.md#risk-scaled-execution](verification-common.md#risk-scaled-execution). It applies here exactly as if written in place.
 
-Edits belong to Implementer except the [small direct path](handoff.md#orchestrator-direct-path-for-small-tasks). Orchestrator determines behavior, risk and minimum meaningful checks.
-
-| Risk | Minimum flow |
-|---|---|
-| Low risk, not the Small level | Implementer or direct edit → Orchestrator focused checks → acceptance |
-| Ordinary behavior | Implementer → independent Tester → acceptance |
-| Significant/high risk, no plan | Implementer → Tester/rechecks → final full-change Reviewer → acceptance |
-| Significant/high risk, plan | Per task Implementer → required fresh Tester → acceptance/commit; final independent whole-change Reviewer once after all accepted tasks/required checks/rechecks and concluded final-mode Tester work |
-
-Shared text for this section: [verification-common.md#risk-scaled-execution-2](verification-common.md#risk-scaled-execution-2). It applies here exactly as if written in place.
-
 <a id="final-plan-reviewer-correction-loop"></a>
 ### Final plan Reviewer correction loop
 
@@ -51,20 +39,13 @@ Shared text for this section: [verification-common.md#evidence-after-plan-revisi
 
 Shared text for this section: [verification-common.md#reviewer-timing-and-task-acceptance](verification-common.md#reviewer-timing-and-task-acceptance). It applies here exactly as if written in place.
 
-DO NOT delay independently acceptable tasks solely for final-only checks or defer currently required checks to accept early. State final integration scope/timing separately. Whole-plan Reviewer is part of final verification; task commits prove no unperformed final checks. Orchestrator decides final acceptance with Tester/Reviewer/integration evidence/findings and unverified/disposition records. Shared evidence MUST satisfy all reuse rules. Before the overall completion report and any push, PR or merge authorization request, Orchestrator verifies that plan-level progress records are carried by the verified next commit of the plan or, when none follows, recorded only in the canonical handoff record with the plan document unchanged and a clean working tree. While a user decision on a non-blocking final Reviewer finding is pending, hold overall completion; a fix decision follows plan revision and a new task whose accepted commit carries the records, and a no-fix disposition stays canonical only when no later commit follows.
 
-Committed-plan final Reviewer findings need a follow-up task/planning/approvals. Keep corrections uncommitted; refresh committed state plus uncommitted diff/files in Reviewer artifacts/briefs. Reuse/assign independent Reviewer and repeat Implementer → Reviewer until resolved, then accept/commit one focused follow-up. Final-mode Tester findings use Implementer → final-mode Tester recheck without a task-mode Tester and conclude, with their follow-up commit, before the initial final review. No automatic amend/reset/duplicate originals; scope growth retains planning/approvals.
-
-Shared text for this section: [verification-common.md#reviewer-timing-and-task-acceptance-2](verification-common.md#reviewer-timing-and-task-acceptance-2). It applies here exactly as if written in place.
+Corrections on committed plan work follow [commit](commit.md#automatic-commit-after-plan-task-acceptance).
 
 <a id="ui-browser-acceptance-checks"></a>
 ### UI browser acceptance checks
 
-With assigned criteria/cited prerequisites, Tester uses browser tools its platform actually provides; without one, it launches/exercises apps/URLs through the shell only, following installed browser-skill CLI guidance.
-
 Shared text for this section: [verification-common.md#ui-browser-acceptance-checks](verification-common.md#ui-browser-acceptance-checks). It applies here exactly as if written in place.
-
-For each criterion record command/URL, test state/viewport or inapplicability, interactions, expected/observed results and evidence. Startup/page-load/static checks alone prove no complete UI. Clean only Tester-created processes/sessions; preserve shared services/sessions.
 
 <a id="criterion-evidence-and-finding-handoff"></a>
 ### Criterion evidence and finding handoff
@@ -88,7 +69,7 @@ Shared text for this section: [verification-common.md#task-acceptance-and-focuse
 
 [ARC role policy: contract begin]
 Generated from lib/policy/role-policy.json; do not edit this managed section manually.
-- [git.orchestrator-accept-commit] Only Orchestrator accepts work and performs Git mutations. One approved top-level plan task becomes one focused implementation commit after criteria, required checks and findings are satisfied. Orchestrator accepts, then includes that task's own progress records made after task completion (checkboxes, notes, results, evidence and status) with its implementation work in that commit, without a separate docs/fixup commit or planning-commit amendment for those records. Exclude other tasks; pending approved spec/plan revisions follow planning.plan-revision and preserve the no-change path without empty commits. Plan-level progress records (final verification results, final Reviewer verdicts and finding dispositions, overall completion status) are the sole exception: include them in the plan's next task acceptance or final follow-up commit; when no implementation work remains and no standalone closing commit for pending revisions is made, keep them only in the canonical handoff record without changing the plan document or creating a commit. Orchestrator commits without separate user commit approval. Reports, passing checks and Reviewer opinions do not replace acceptance. Preserve unrelated changes and ownership; verify the resulting SHA, content, HEAD and remaining changes. Existing small-task direct and plan-omission paths remain unchanged.
+- [git.orchestrator-accept-commit] Only Orchestrator accepts work and performs Git mutations. One approved top-level plan task becomes one focused implementation commit after criteria, required checks and findings are satisfied. Before acceptance Orchestrator stages that task's own progress records (checkboxes, notes, results, evidence and status) with its implementation work, then accepts and commits them together, without a separate docs/fixup commit or planning-commit amendment for those records. Exclude other tasks; pending approved spec/plan revisions follow planning.plan-revision and preserve the no-change path without empty commits. Plan-level progress records (final verification results, final Reviewer verdicts and finding dispositions, overall completion status) are the sole exception: include them in the plan's next task acceptance or final follow-up commit; when no implementation work remains and no standalone closing commit for pending revisions is made, keep them only in the canonical handoff record without changing the plan document or creating a commit. Orchestrator commits without separate user commit approval. Reports, passing checks and Reviewer opinions do not replace acceptance. Preserve unrelated changes and ownership; verify the resulting SHA, content, HEAD and remaining changes. Existing small-task direct and plan-omission paths remain unchanged.
 - [review.significant-no-plan] Significant/high-risk work without a plan follows Implementer → Tester and required Tester rechecks → Reviewer of the final full change → Orchestrator acceptance. DO NOT omit Reviewer because no plan exists. This adds no plan obligation.
 - [review.significant-plan] Significant/high-risk plan work follows Implementer → required fresh Tester → Orchestrator acceptance and focused commit for each task. After all tasks are accepted and required Tester is complete, Reviewer reviews the final full change once. Reviewer is not a per-task or per-commit gate. Preserve required checks and necessary finding rechecks.
 - [review.final-plan-recheck] Complete required Tester, Tester failure rechecks and final-mode Tester work before the initial final overall Reviewer review; final-mode Tester work concludes when its report is delivered, its new failures are resolved through Implementer → final-mode Tester recheck without a task-mode Tester, its new-failure and intermittent candidates are dispositioned, any approved full regression is complete and every undeterminable-scope item is dispositioned. Once that review begins on plan work, every final Reviewer finding, including behavior, follows Implementer → Reviewer without Tester reassignment until resolved. Keep corrections uncommitted through Reviewer rechecks, then accept and create one focused follow-up commit. Task Tester findings follow Implementer → task Tester, and new failures from final verification follow Implementer → final-mode Tester recheck, before that review begins. Preserve required Tester outside this final Reviewer exception.

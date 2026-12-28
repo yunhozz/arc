@@ -59,11 +59,15 @@ test('execution mode precedes standalone names and forbids standalone names in c
   for (const harness of Object.keys(harnesses)) {
     const text = await read(harness, 'coordination.md');
     const mode = text.indexOf('### Execution mode'), standalone = text.indexOf(harness === 'claude' ? 'Standalone native names:' : 'Standalone aliases:');
-    const composite = text.indexOf('Composite native names'), adapter = text.indexOf('<a id="instruction-and-execution-adapter"');
-    assert.ok(mode > 0 && mode < standalone && standalone < composite && composite < adapter, harness);
+    const adapterAnchor = '<a id="instruction-and-execution-adapter"', adapter = text.indexOf(adapterAnchor);
+    assert.ok(mode > 0 && mode < standalone && standalone < adapter, harness);
     assert.ok(text.includes('`../../arc-role-platform-routing.prepared.json`'), harness);
     assert.doesNotMatch(text, /Claude native names:|\nAliases:/);
     const section = effectiveSection(harness, 'coordination', '### Execution mode');
+    const composite = section.indexOf('Composite native names');
+    assert.equal(text.split('Composite native names').length - 1, 1, harness);
+    assert.doesNotMatch(await readFile(new URL(`../../${harness}/skill/references/coordination.md`, import.meta.url), 'utf8'), /Composite native names/, `${harness} platform file must leave the name mapping to the shared file`);
+    assert.ok(composite > section.indexOf('Standalone ') && composite < section.lastIndexOf(adapterAnchor), harness);
     assert.ok(section.includes('(#composite-platform-role-dispatch)'), harness);
     assert.ok(section.includes('`routing-status`'), harness);
     const skill = await readFile(new URL(`../../${harness}/skill/SKILL.md`, import.meta.url), 'utf8');
@@ -85,7 +89,7 @@ test('both coordination references define Composite Platform Role Dispatch with 
     // exit codes, gates, limits
     assert.match(body, /allow 0, deny 2, hold 3, error 1/);
     for (const needle of ['permission_scope_unverified', 'host_sandbox_blocked', 'delegation_observed', 'environment_unverified', 'native_profile_reload_unverified', 'new session', 'rev ', 'Active bridge dispatches', '60 minutes', '20 minutes', '30 days', 'cancelling', 'terminal_state_unverified', '`completed`', '`failed`']) assert.ok(body.includes(needle), harness + ' needle ' + needle);
-    const names = text.slice(0, text.indexOf('<a id="instruction-and-execution-adapter"')).match(/Composite native names[^\n]*/);
+    const names = effectiveSection(harness, 'coordination', '### Execution mode').match(/Composite native names[^\n]*/);
     assert.ok(names && names[0].includes('arc-routing-<suffix>') && names[0].includes('arc_routing_<suffix>'), harness + ' native name mapping near ownership names');
   }
 });

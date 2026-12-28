@@ -9,7 +9,8 @@ import {loadModelConfig, renderProfiles, resolveModelSettings} from '../../lib/m
 import {parseToml} from '../../lib/models/config.mjs';
 import {prepareCompositeFiles, publishCompositeFiles, renameCompositeProfile} from '../../lib/installer/role-routing.mjs';
 import {ROUTING_ROLES} from '../../lib/runtime/role-routing-config.mjs';
-import {revisionTag} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {revisionBodyLine, revisionTag} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {routingStatus} from '../../lib/runtime/role-routing.mjs';
 import {readAgentTemplate} from './fixtures/agent-source.mjs';
 import {createRoutingFixture} from './role-fixtures.mjs';
@@ -69,6 +70,11 @@ test('composite profiles carry the revision tag on both platforms and markers ha
   const claudeBytes = await fs.readFile(path.join(s.f.claudeHome, 'agents/arc-routing-planner.md'));
   const line = claudeBytes.toString('utf8').split('\n').find(l => l.startsWith('description:'));
   assert.ok(line.endsWith(` ${tag}`));
+  const bodyLine = revisionBodyLine(rev);
+  for (const [platform, bytes] of [['codex', codexQa], ['claude', claudeBytes]]) {
+    assert.equal(bytes.toString('utf8').split(bodyLine).length - 1, 1, platform);
+    assert.equal(parseCompositeProfile(platform, bytes).instructions.split(bodyLine).length - 1, 1, platform);
+  }
   for (const platform of ['codex', 'claude']) {
     const home = s.f.homes[platform], marker = JSON.parse(await fs.readFile(path.join(home, 'arc-role-platform-routing.prepared.json'), 'utf8'));
     assert.ok(Object.keys(marker.profiles).length > 0);
@@ -106,7 +112,7 @@ test('rendered standalone profiles have no composite revision tag', {timeout: 60
   await install(s);
   for (const platform of ['codex', 'claude']) {
     const settings = resolveModelSettings(s.modelConfigs[platform]), rendered = renderProfiles(s.profileInputs[platform], settings);
-    for (const [name, bytes] of rendered) assert.ok(!bytes.toString('utf8').includes('[arc-routing rev'), name);
+    for (const [name, bytes] of rendered) for (const text of ['[arc-routing rev', 'ARC routing revision:']) assert.ok(!bytes.toString('utf8').includes(text), name);
   }
 });
 

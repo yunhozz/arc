@@ -57,7 +57,11 @@ export function observedFileMode(mode:number,platform:string=process.platform){r
 
 export function validateTargetPreparationRecord(kind:JsonInput,data:JsonInput){
  if(!data||data.type!==kind||!['intent','checkpoint','transition','destination'].includes(kind))throw Error('Invalid target preparation type');
- if(kind==='intent'&&(!text(data.id)||!text(data.workflowId)||!data.sourceTarget||!Number.isSafeInteger(data.sourceTargetVersion)||!text(data.selectionRef)||!['current','branch','worktree'].includes(data.kind)||!text(data.candidate)||!text(data.base)||!text(data.firstStageId)||!Array.isArray(data.documents)||!data.documents.length||data.documents.some((d:JsonInput)=>!['spec','plan','design'].includes(d.kind)||!relative(d.path))||new Set(data.documents.map((d:JsonInput)=>d.kind)).size!==data.documents.length))throw Error('Invalid target preparation intent');
+ if(kind==='intent'){
+  if(!text(data.id)||!text(data.workflowId)||!data.sourceTarget||!Number.isSafeInteger(data.sourceTargetVersion)||!text(data.selectionRef)||!['current','branch','worktree'].includes(data.kind)||!text(data.candidate)||!text(data.base)||!text(data.firstStageId)||!Array.isArray(data.documents)||!data.documents.length||data.documents.some((d:JsonInput)=>!['spec','plan','design'].includes(d.kind)||!relative(d.path)))throw Error('Invalid target preparation intent');
+  const singleKinds=data.documents.map((d:JsonInput)=>d.kind).filter((kind:JsonInput)=>kind!=='plan');
+  if(new Set(singleKinds).size!==singleKinds.length)throw Error('Invalid target preparation intent');
+ }
  if(kind==='intent'&&(!Number.isSafeInteger(data.sourceTargetVersion)||data.sourceTargetVersion<1||!['realpath','gitCommonDir','gitDir'].every(k=>typeof data.sourceTarget[k]==='string'&&path.isAbsolute(data.sourceTarget[k])&&path.normalize(data.sourceTarget[k])===data.sourceTarget[k])||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(data.sourceTarget.head)||!(data.sourceTarget.branch===null||text(data.sourceTarget.branch))||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(data.base)||new Set(data.documents.map((d:JsonInput)=>d.path)).size!==data.documents.length))throw Error('Invalid target preparation intent identity');
  if(kind==='checkpoint'&&(!text(data.intentId)||!text(data.stageId)||!text(data.resultRef)||!text(data.selfReviewRef)))throw Error('Invalid target preparation checkpoint');
  if(kind==='transition'&&(!text(data.intentId)||!text(data.checkpointRef)||!Number.isSafeInteger(data.expectedRevision)||data.expectedRevision<0))throw Error('Invalid target preparation transition');

@@ -455,6 +455,10 @@ class ClaudePayloadTests(unittest.TestCase):
                         for part in _document_parts('claude', 'coordination')
                         for line in composite_dispatch.sub('', part).splitlines()
                     )
+                elif path == PAYLOAD / 'skill/references/planning.md':
+                    local, common = _document_parts('claude', 'planning')
+                    common = common.replace('managed worktree on Claude and Codex', '', 1)
+                    content = '\n'.join((local, common))
                 self.assertNotRegex(content, forbidden)
 
     def read_claude(self, *parts):
@@ -537,8 +541,8 @@ class ClaudePayloadTests(unittest.TestCase):
 
     def test_claude_skill_brief_requires_review_artifact_external_skills_and_waits(self):
         core = self.read_claude('skill/references/coordination.md')  # briefing and wait rules live here; SKILL.md indexes them
-        self.assert_all(core, ('<git-common-dir>/arc/review/<slug>.diff',
-                               'run_in_background',
+        self.assertIn('<git-common-dir>/arc/review/<slug>.diff', _effective('claude', 'verification'))
+        self.assert_all(core, ('run_in_background',
                                'poll/sleep-poll for timeout/delay'))
         for stale in ('single blocking wait', 'yield', 'repeated short waits'):
             for relative in ('skill/SKILL.md', 'skill/references/coordination.md'):
@@ -628,11 +632,11 @@ class InternalSuperpowersContractTests(unittest.TestCase):
     def test_local_superpowers_contract(self):
         core = ' '.join(_effective('claude', 'coordination').split())  # "Local superpowers references"
         for name in ('brainstorming', 'writing-plans', 'test-driven-development'):
-            self.assertIn(f'references/{name}.md', core)
+            self.assertIn(f'references/superpowers/{name}.md', core)
         for role, name in [('architect', 'brainstorming'), ('planner', 'writing-plans'),
                            ('implementer', 'test-driven-development')]:
             text = read_payload_text(PAYLOAD / f'agents/arc-{role}.md')
-            self.assertIn(f'references/{name}.md', text)
+            self.assertIn(f'references/superpowers/{name}.md', text)
 
 if __name__ == '__main__':
     unittest.main()
@@ -663,7 +667,7 @@ class WorkspaceBeforeDocumentsTests(unittest.TestCase):
         mutation_heading = "### Git mutation evidence gate"
         self.assertIn(request_heading, text)
         self.assertIn(mutation_heading, text)
-        gate = text.split(request_heading, 1)[1].split(mutation_heading, 1)[0]
+        gate = _effective_section("claude", "handoff-prep", request_heading)
         option_fields = re.search(r"(?m)^- .+(?:\n- .+)*", gate)
         self.assertIsNotNone(option_fields)
         presentation = " ".join(gate[:option_fields.end()].lower().split())
@@ -705,8 +709,7 @@ class ClaudeStrictRoleTests(unittest.TestCase):
 
 class FastDirectProofTests(unittest.TestCase):
     def test_fast_gate_retains_security_and_public_interface_exclusions(self):
-        text = _effective('claude', 'handoff')
-        section = text.split('### Fast gate', 1)[1].split('### Instruction fingerprint', 1)[0]
+        section = _effective_section('claude', 'handoff', '### Fast gate')
         self.assertRegex(section, r'(?s)F1.*F2.*F3.*F4.*F5.*F6.*F7.*F8')
 
 

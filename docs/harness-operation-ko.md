@@ -191,7 +191,7 @@ Claude나 Codex 인증 확인 결과가 불명이면 참여가 막힙니다.
 
 ![bridge 디스패치가 lease를 예약하고, supervisor를 시작하고, 상태와 결과 경로를 보고하고, 가능하면 같은 세션을 재개함](images/bridge-dispatch.svg)
 
-네이티브 경로는 프로필 revision을 확인하고, 호스트의 네이티브 에이전트 도구로 실행하고, `observe`로 수명 주기 이벤트를 기록합니다. bridge는 `run-dispatch`가 supervisor를 시작하고, `observe`가 상태와 결과 경로를 보고하며, 조건을 만족하는 `resume`이 새 세그먼트에서 세션을 이어 갑니다. 입력, 상태, 취소는 [composite 디스패치](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch)를 참고하세요.
+네이티브 경로는 프로필 revision을 확인하고, 호스트의 네이티브 에이전트 도구로 실행하고, `observe`로 수명 주기 이벤트를 기록합니다. native 역할은 최종 보고 첫 줄에 프로필 revision을 적고, Orchestrator는 이 값을 준비할 때 기록한 값과 비교합니다. bridge는 `run-dispatch`가 supervisor를 시작하고, `observe`가 상태와 결과 경로를 보고하며, 조건을 만족하는 `resume`이 새 세그먼트에서 세션을 이어 갑니다. 입력, 상태, 취소는 [composite 디스패치](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch)를 참고하세요.
 supervisor는 시작했지만 시작 기록에 실패하면 `dispatch_start_unrecorded`로 보류됩니다. ARC는 신원이 확인된 supervisor를 종료하고 worktree 기록 복원을 시도합니다.
 
 ### 실행 지원
@@ -265,9 +265,13 @@ ARC는 웹, 앱, 터미널 작업에 필요한 UI 지침을 포함합니다. 압
 
 bridge 디스패치로 브라우저를 확인하려면 macOS 또는 Linux, Google Chrome, 그리고 부여된 `browser-cdp` 서비스가 필요합니다. Windows에서는 보류됩니다(`isolation_unavailable`). Standalone에서는 역할 지침에 따라 UI 증거를 확인하세요. Mixed 라우팅을 통해 준비한 디스패치는 런타임이 증거를 확인한 뒤에 완료할 수 있습니다. 유지보수자는 `scripts/update-skills.sh`로 번들 스킬을 갱신합니다. 계획이 있는 작업에서는 최종 Tester만 이 스킬로 화면을 확인하며, 작업별 Tester에게는 전달하지 않습니다.
 
+### 분야별 안내서
+
+게임, 데이터, AI, 서버, 프런트엔드, 인프라, 임베디드, 라이브러리 작업에는 분야별 안내서를 씁니다. Orchestrator가 작업마다 최대 두 개를 고르고, 맞는 안내서가 없으면 공통 절차를 따릅니다. 안내서는 설계에서 정할 것, 확인 방법, 실행 환경의 한계, 승인이 필요한 위험을 알려 줍니다. 승인, 테스트, 권한 규칙은 그대로 적용됩니다.
+
 ### 실행 중인 bridge와 함께 작업하기
 
-Orchestrator는 어떤 worktree를 작업 공간으로 쓰는 bridge 디스패치가 `starting`, `running`, `unknown` 상태인 동안 그 worktree에서 커밋, 브랜치 이동, 기타 ref 변경을 하지 않습니다.
+Orchestrator는 어떤 worktree를 작업 공간으로 쓰는 bridge 디스패치가 `starting`, `running`, `unknown` 상태인 동안 그 worktree에서 커밋, 브랜치 이동, 기타 ref 변경을 하지 않습니다. 그 worktree에서 파일을 stage하지도 않습니다.
 
 | 허용 | 피할 것 |
 |---|---|
@@ -378,7 +382,7 @@ TTY에서 색상이 켜져 있으면 watch는 AGENT와 PROMPT 메시지의 Markd
 | L1 Spike | 질문과 방법을 정의할 수 있는 실현 가능성·동작 탐색이며, 제품 변경을 남기지 않음 | 질문과 방법 승인 → 탐색 → 보고 → 후속 구현 재분류 |
 | L2 Direct | 직접 경로 확인을 통과하는 작고 위험이 낮은 변경 하나 | Orchestrator가 직접 수정 |
 | L3 Small | 변경 단위 하나와 검증 경로 하나이며, 열린 결정, 의존 단계, 컴포넌트 간 공유 상태, 수명 주기·통합 순서 문제가 없음. 동작 변경도 해당될 수 있음. 보안, 권한, 공개 인터페이스, 데이터 손실, 마이그레이션은 제외 | 브리핑 동의로 범위 승인 → 새 Implementer가 TDD로 수행 → 새 Tester. 위험도에 따라 Reviewer 추가 |
-| L4 Scoped | 열린 결정이나 Small에서 제외되는 영역(보안·권한, 데이터 손실)만이 Small을 막음 | Architect가 짧은 설계 작성 → 설계 승인 → Implementer |
+| L4 Scoped | 열린 결정이나 Small에서 제외되는 영역(보안·권한, 공개 인터페이스, 데이터 손실·마이그레이션)만이 Small을 막음 | Architect가 짧은 설계 작성 → 설계 승인 → Implementer |
 | L5 Planned | 의존 단계, 컴포넌트 간 통합이나 공유 상태, 수명 주기·통합 순서 문제, 또는 여러 검증 경로 | 짧은 설계 → plan → plan 승인, 설계를 plan과 함께 커밋 |
 | L6 Architectural | 여러 작업이 새 계약을 공유해야 하거나, 저장 데이터 형식·마이그레이션·공개 인터페이스가 바뀜 | 시작 확인 → spec → spec 승인 → plan → plan 승인 |
 
@@ -390,11 +394,11 @@ TTY에서 색상이 켜져 있으면 watch는 AGENT와 PROMPT 메시지의 Markd
 
 ![분류와 승인부터 구현, 검증, 리뷰, 수락까지의 워크플로 게이트와 검증 실패 시 복구 루프](images/workflow-gates.svg)
 
-Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성 plan을 작성합니다. 첫 필수 문서를 작성하기 전에 소스와 명시적인 대상 선택을 확인합니다. 리뷰를 위해 저장하기 전에 대상을 준비합니다. 구현을 인계하기 전에 승인된 문서, 문서 커밋, 실제 작업 공간을 확인합니다. 대상에는 현재 체크아웃, 새 작업 브랜치, 각 플랫폼의 관리 worktree가 있습니다.
+Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성 plan을 작성합니다. 첫 필수 문서를 작성하기 전에 소스와 명시적인 대상 선택을 확인합니다. 리뷰를 위해 저장하기 전에 대상을 준비합니다. 승인된 문서 집합마다 워크플로 하나를 사용합니다. 각 집합에는 spec(Architectural) 또는 설계(Planned) 하나와 plan 하나 이상을 포함하며, 최대 16개 문서를 계획 커밋 하나에 담습니다. `init` 뒤에는 plan을 추가할 수 없습니다. 구현을 인계하기 전에 승인된 문서, 문서 커밋, 실제 작업 공간을 확인합니다. 대상에는 현재 체크아웃, 새 작업 브랜치, 각 플랫폼의 관리 worktree가 있습니다.
 
 소유권, 입력, 수락된 선행 작업, 용량을 확인한 뒤 준비된 최상위 작업마다 새 Implementer를 배정합니다. 동시성·런타임 한도 안에서 슬롯을 예약합니다. 같은 파일을 동시에 수정하지 않도록 합니다. 전문 역할은 Orchestrator에게 보고하고, Orchestrator는 수락 후 의존 작업을 풀어 주며 진행에 따라 준비 상태를 다시 평가합니다.
 
-위험이 낮은 작업은 집중 확인을 사용합니다. 일반·중대한 작업은 새 Tester의 검증과 기준별 증거가 필요합니다. 계획된 각 작업을 수락하고 집중 커밋을 만들거나 변경 없음을 기록합니다. 중대한 계획 작업은 작업 수락 후 전체 변경 Reviewer 리뷰를 받습니다. 중대한 비계획 작업은 수락 전에 Reviewer 리뷰를 받습니다. 검증이 실패하면 영향받는 작업을 보류하고, 실패를 확인·해결한 뒤 다시 검증하고 진행합니다.
+위험이 낮은 작업은 집중 확인을 사용하며, cooperative plan의 각 작업에는 Tester 확인이 필요합니다. 계획 작업에서는 최종 Reviewer가 시작하기 전에 사용자가 기존 실패마다 처리 방법을 결정합니다. 일반·중대한 작업은 새 Tester의 검증과 기준별 증거가 필요합니다. 계획된 각 작업을 수락하고 집중 커밋을 만들거나 변경 없음을 기록합니다. 중대한 계획 작업은 작업 수락 후 전체 변경 Reviewer 리뷰를 받습니다. 중대한 비계획 작업은 수락 전에 Reviewer 리뷰를 받습니다. 검증이 실패하면 영향받는 작업을 보류하고, 실패를 확인·해결한 뒤 다시 검증하고 진행합니다.
 
 저장소 커밋 설명은 간결한 한국어로 씁니다.
 

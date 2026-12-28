@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
+import {setTimeout as wait} from 'node:timers/promises';
 import zlib from 'node:zlib';
 import {execGit, spawnGitSync} from './local-cli.mjs';
 import {DEFAULT_POLICY, CATALOG_MODEL_ALIASES} from './role-dispatch-policy.mjs';
@@ -291,15 +292,38 @@ export async function resolveWorktree(cwd:string) {
   return observeCooperativeTarget(hostPath(result.stdout.slice(0, -1)));
 }
 
-async function contentDigest(filename:string) {
+const SNAPSHOT_RETRY_DELAYS = [10, 50, 200];
+
+async function retrySnapshotRead<T>(read:() => Promise<T>, delays = SNAPSHOT_RETRY_DELAYS):Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await read(); } catch (error) {
+      if (attempt >= delays.length) throw error;
+      await wait(delays[attempt]);
+    }
+  }
+}
+
+async function readContentDigest(filename:string) {
   let stat;
-  try { stat = await fsp.lstat(filename); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? sha256('deleted') : sha256('unreadable'); }
-  if (stat.isSymbolicLink()) { try { return sha256('link:' + await fsp.readlink(filename)); } catch { return sha256('unreadable'); } }
+  try { stat = await fsp.lstat(filename); } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return sha256('deleted');
+    throw error;
+  }
+  if (stat.isSymbolicLink()) return sha256('link:' + await fsp.readlink(filename));
   if (!stat.isFile()) return sha256('directory');
-  return await new Promise(resolve => {
+  return await new Promise<string>((resolve, reject) => {
     const hash = crypto.createHash('sha256'), stream = fs.createReadStream(filename);
-    stream.on('data', chunk => hash.update(chunk)); stream.on('end', () => resolve(hash.digest('hex'))); stream.on('error', () => resolve(sha256('unreadable')));
+    stream.on('data', chunk => hash.update(chunk)); stream.on('end', () => resolve(hash.digest('hex'))); stream.on('error', reject);
   });
+}
+
+async function contentDigest(filename:string, retries:{available:boolean}) {
+  try {
+    return await retrySnapshotRead(() => readContentDigest(filename), retries.available ? SNAPSHOT_RETRY_DELAYS : []);
+  } catch {
+    retries.available = false;
+    return sha256('unreadable');
+  }
 }
 
 const missingTree = (error:NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR';
@@ -553,7 +577,7 @@ export function allowedPathsCoverControl(allowedPaths:string[]) {
   });
 }
 
-const realpathOrOriginal = (filename:string) => fsp.realpath(filename).then(hostPath, () => hostPath(filename));
+const realpathOrOriginal = (filename:string) => retrySnapshotRead(() => fsp.realpath(filename)).then(hostPath, () => hostPath(filename));
 
 async function snapshotWorktreeBranches(root:string) {
   const args = ['worktree', 'list', '--porcelain'];
@@ -583,12 +607,18 @@ async function snapshotWorktreeBranches(root:string) {
       }
     }
     if (branch === undefined) return null;
-    const resolved = await fsp.realpath(filename).catch(() => null);
+    let resolved: string | null = null;
+    try {
+      resolved = prunable ? await fsp.realpath(filename) : await retrySnapshotRead(() => fsp.realpath(filename));
+    } catch (error) {
+      // An unresolved existing path could alias another entry and evade the duplicate check.
+      if (!prunable && (!error || !missingTree(error as NodeJS.ErrnoException))) return null;
+    }
     if (fallback && !prunable) {
       const stat = resolved && await fsp.stat(resolved).catch(() => null);
       if (!(stat as fs.Stats|null)?.isDirectory()) return null;
     }
-    // Git prints C:/dir on Windows; keep resolved and unresolved (prunable) paths in the same native form.
+    // Git prints C:/dir on Windows; keep resolved and unresolved paths in the same native form.
     const worktree = hostPath(resolved ?? filename);
     if (branches.has(worktree)) return null;
     branches.set(worktree, branch);
@@ -609,11 +639,12 @@ export async function snapshotWorktree(worktree:string) {
   }
   const status = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']) as string;
   const tokens = status.split('\0'), entries = new Map();
+  const contentRetries = {available: true};
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     if (token === '') continue;
     const code = token.slice(0, 2), file = token.slice(3);
-    entries.set(file, `${code}:${await contentDigest(path.join(root, file))}`);
+    entries.set(file, `${code}:${await contentDigest(path.join(root, file), contentRetries)}`);
     if (code.includes('R') || code.includes('C')) { const origin = tokens[++i]; if (origin) entries.set(origin, `${code}:${sha256('deleted')}`); }
   }
   return {head, branch, branchRef, refs, entries, worktreeRoot: root, worktreeBranches: await snapshotWorktreeBranches(root)};

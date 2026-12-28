@@ -63,6 +63,12 @@ export function evaluateVersionTransition({state,request,versions}:{state:JsonIn
  return {...base(state),decision:'allow',ruleIds:['cooperative.version-transition'],proposedTransition:{versionTransition}};
 }
 
+/** The index and deletion rows change when the same bytes are staged, so the task fingerprint omits both. */
+export function taskFingerprint(snapshot:JsonInput){
+ const {index,rows,...rest}=snapshot;
+ return fingerprintRequest({...rest,rows:rows.filter((row:JsonInput)=>!row.deleted)});
+}
+
 export function applyVersionTransition({state,transition}:{state:JsonInput;transition:JsonInput}){
  const next=structuredClone(state),{requestId}=transition;
  next.versions=versionSnapshot(transition.to);
@@ -78,6 +84,14 @@ export function applyVersionTransition({state,transition}:{state:JsonInput;trans
  for(const check of next.checks)if(check.scope==='final'||uncommitted.has(check.taskId))stale(check);
  for(const acceptance of next.acceptances)if(uncommitted.has(acceptance.taskId))stale(acceptance);
  for(const intent of next.intents)if(intent.operation==='check'&&(intent.scope==='final'||uncommitted.has(intent.taskId))||intent.operation==='review'&&intent.scope==='final')intent.stale=true;
+ for(const commit of next.commits??[]){
+  const latest=commit.snapshotConnections?.at(-1)?.snapshot??commit.snapshot;
+  if(!latest||fingerprintRequest(latest)!==commit.postCommitFingerprint)continue;
+  const fingerprint=taskFingerprint(latest);
+  commit.snapshotConnections??=[];
+  commit.snapshotConnections.push({commit:commit.commit,requestId,snapshot:structuredClone(latest),fingerprint});
+  commit.postCommitFingerprint=fingerprint;
+ }
  return next;
 }
 
@@ -303,6 +317,16 @@ async function namedFileIdentity(filename:string) {
  finally{await handle.close();}
 }
 
+/** The latest commit, when it is a reviewed final correction: its parent HEAD and the accepted final fingerprint. */
+export function committedFinalCorrection(state:JsonInput){
+ const commit=state.commits?.at(-1);
+ if(commit?.observationSource!=='local-git'||commit.commit!==state.target.head)return null;
+ if(!state.tasks.find((task:JsonInput)=>task.id===commit.taskId)?.followUp)return null;
+ const acceptance=state.acceptances?.find((entry:JsonInput)=>entry.id===commit.acceptanceId);
+ const parent=acceptance?.descriptor?.parent,finalFingerprint=acceptance?.finalFingerprint;
+ return text(parent)&&hash(finalFingerprint)?{parent,finalFingerprint}:null;
+}
+
 export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{state:JsonInput;gitRunner?:GitRunner}){
  const inventory=await gitRunner({cwd:state.target.realpath,args:['ls-files','--cached','--others','--exclude-standard','-z']});
  if(inventory?.status!==0||inventory.error||!Buffer.isBuffer(inventory.stdout))throw Error('Verification inventory query failed');
@@ -313,6 +337,10 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
  const indexText=new TextDecoder('utf-8',{fatal:true}).decode(index.stdout),indexRows=[],transitionIndex=[];
  if(indexText&&!indexText.endsWith('\0'))throw Error('Incomplete verification index');
  for(const entry of indexText?indexText.slice(0,-1).split('\0'):[]){const match=/^(100644|100755) ([a-f0-9]{40}|[a-f0-9]{64}) 0\t([\s\S]+)$/.exec(entry);if(!match||!match[3]||/[\\\x00\r\n:]/.test(match[3])||match[3].startsWith('/')||match[3].split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Verification requires regular stage-0 index entries');indexRows.push({path:path.join(state.target.realpath,match[3]),entry});transitionIndex.push({path:match[3],mode:match[1],blob:match[2],stage:0});}
+ const fileMode=await gitRunner({cwd:state.target.realpath,args:['config','--type=bool','--get','core.fileMode']});
+ if(!fileMode||fileMode.error||fileMode.status!==1&&(fileMode.status!==0||!Buffer.isBuffer(fileMode.stdout)))throw Error('Verification file mode query failed');
+ const ignoresFileMode=fileMode.status===0&&fileMode.stdout!.toString().trim()==='false';
+ const executable=new Set(ignoresFileMode?transitionIndex.filter(row=>row.mode==='100755').map(row=>path.join(state.target.realpath,row.path)):[]);
  const names=[...new Set(raw?raw.slice(0,-1).split('\0'):[])].sort(),rows=[];
  for(const name of names){
   if(!name||name.includes('\\')||name.includes('\n')||name.includes('\r')||path.isAbsolute(name)||name.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Invalid verification path');
@@ -320,19 +348,24 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
   try{await inspectPath(file);const handle=await openNoFollow(file,constants.O_RDONLY|constants.O_NONBLOCK);let stat,bytes;try{stat=await handle.stat();if(!stat.isFile())throw Error('Verification requires regular files');bytes=await handle.readFile() as Buffer;const after=await handle.stat(),named=await namedFileIdentity(file);if(!sameFileIdentity(fileIdentity(handle,stat),fileIdentity(handle,after))||stat.size!==after.size||stat.mtimeMs!==after.mtimeMs||stat.mode!==after.mode||!sameFileIdentity(fileIdentity(handle,after),named))throw Error('Verification file changed while reading');}finally{await handle.close();}await inspectPath(file);rows.push({path:file,mode:stat.mode&0o777,hash:'sha256:'+createHash('sha256').update(bytes).digest('hex')});}
   catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;rows.push({path:file,deleted:true});}
  }
+ // With core.fileMode=false Git never reports a mode difference, so task rows carry the executable index mode.
  const tasks:Record<string,JsonInput>={},taskSnapshots:Record<string,JsonInput>={};
  for(const task of state.tasks){
   if(!list(task.paths)||!task.paths.every((p:JsonInput)=>absolute(p)&&within(state.target.realpath,p)))throw Error('Invalid task paths');
   const excluded=new Set(taskDocumentPaths(state,task.id));
   const includes=(row:JsonInput)=>!excluded.has(row.path)&&task.paths.some((p:JsonInput)=>within(p,row.path));
   taskSnapshots[task.id]={scope:'task',taskId:task.id,target:Object.fromEntries(Object.entries(state.target).filter(([key])=>key!=='head')),
-   paths:task.paths,index:indexRows.filter(includes),rows:rows.filter(includes)};
-  tasks[task.id]=fingerprintRequest(taskSnapshots[task.id]);
+   paths:task.paths,index:indexRows.filter(includes),rows:rows.filter(includes).map(row=>executable.has(row.path)?{...row,indexMode:'100755'}:row)};
+  tasks[task.id]=taskFingerprint(taskSnapshots[task.id]);
  }
  const transitionSnapshot={index:transitionIndex.sort((a,b)=>a.path.localeCompare(b.path)),files:rows.map(row=>({...row,path:path.relative(state.target.realpath,row.path).split(path.sep).join('/')}))};
  const excluded=new Set(approvedDocumentPaths(state));
  const includes=(row:JsonInput)=>!excluded.has(row.path);
- return {tasks,taskSnapshots,final:fingerprintRequest({scope:'final',target:state.target,index:indexRows.filter(includes),rows:rows.filter(includes)}),transitionSnapshot};
+ const finalRows={index:indexRows.filter(includes),rows:rows.filter(includes)};
+ const finalFingerprint=(target:JsonInput)=>fingerprintRequest({scope:'final',target,...finalRows});
+ const correction=committedFinalCorrection(state);
+ return {tasks,taskSnapshots,final:finalFingerprint(state.target),transitionSnapshot,
+  ...(correction?{finalBeforeCommit:finalFingerprint({...state.target,head:correction.parent})}:{})};
 }
 
 const matchesUnresolved=(entry:JsonInput,item:JsonInput)=>entry.kind==='unmatched-result'&&!entry.resolvedBy&&entry.requestId===item.intentId&&entry.revision===item.revision;

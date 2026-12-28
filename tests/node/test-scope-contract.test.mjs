@@ -105,10 +105,10 @@ function assertPhrases(text, phrases, source) {
 
 test('mode field and single-mode assignment', () => {
   for (const platform of platforms) {
-    const brief = readPlatformReference(platform, 'handoff-prep').split('### Verification brief inputs\n\n')[1] ?? '';
+    const brief = effectiveSection(platform, 'handoff-prep', '### Verification brief inputs');
+    assertTestScopeLink(brief, platform);
     for (const [name, content] of [
       ['verification test scope', testScope(platform)],
-      ['Verification brief inputs', brief],
       ['rendered Tester', renderPlatformProfile(platform, 'tester')],
     ]) {
       assertPhrases(content, [modeField], `${platform} ${name}`);
@@ -437,7 +437,8 @@ test('planner and brief inputs', () => {
   for (const platform of platforms) {
     assertProfileTestScope(renderPlatformProfile(platform, 'planner'), 'planner');
     const brief = effectiveSection(platform, 'handoff-prep', '### Verification brief inputs');
-    assert.ok(brief.includes(modeField), platform);
+    assert.ok(effectiveText(platform, 'verification').includes(modeField), platform);
+    assertTestScopeLink(brief, platform);
     assert.ok(brief.includes(['RP-459', 'RP-1020', 'RP-993'].map(pinText).join(' ')), platform);
   }
 });
@@ -558,7 +559,9 @@ for (const platform of platforms) {
 
   test(`${platform} handoff-prep brief inputs cite the approved base`, () => {
     const section = effectiveSection(platform, 'handoff-prep', '### Verification brief inputs');
-    assertPhrases(section, [modeField, '`mode: task`', '`mode: final`'], platform);
+    assertPhrases(effectiveText(platform, 'verification'), [modeField], platform);
+    assertPhrases(section, ['`mode: task`', '`mode: final`'], platform);
+    assertTestScopeLink(section, platform);
   });
 
   test(`${platform} routes task and final Tester findings to their respective rechecks`, () => {
@@ -568,10 +571,7 @@ for (const platform of platforms) {
       'final-mode Tester findings repeat Implementer → final-mode Tester recheck without a task-mode Tester',
       'corrections of final findings use a final follow-up task.',
     ], platform);
-    assertPhrases(readReference('verification.md'), [
-      'Final-mode Tester findings use Implementer → final-mode Tester recheck without a task-mode Tester',
-      'with their follow-up commit, before the initial final review.',
-    ], platform);
+    assertPhrases(effectiveText(platform, 'commit'), [pinText('RP-293')], platform);
   });
 
   test(`${platform} final Reviewer starts only after final-mode Tester work concludes`, () => {
@@ -581,6 +581,7 @@ for (const platform of platforms) {
     assert.ok(findParagraph(testScope(platform), '**Final mode**')
       .endsWith([
         pinText('RP-415'), finalReview[0], pinText('RP-1003'), pinText('RP-1016'), ...finalReview.slice(1),
+        pinText('RP-1133'),
       ].join(' ')));
   });
 
@@ -599,16 +600,19 @@ for (const platform of platforms) {
   });
 
   test(`${platform} final plan acceptance places the whole-plan Reviewer within final verification`, () => {
-    const reference = readReference('verification.md');
-    assertOccursOnce(reference, wholePlanReviewerRule);
-    const acceptanceSection = reference.split('## Task acceptance and final plan acceptance\n')[1]?.split('\n<a id="')[0];
+    assertOccursOnce(effectiveText(platform, 'verification'), wholePlanReviewerRule);
+    const acceptanceSection = effectiveSection(platform, 'verification', '## Task acceptance and final plan acceptance');
     assert.ok(acceptanceSection?.includes(`State final integration scope/timing separately. ${wholePlanReviewerRule} task commits`));
   });
 
   test(`${platform} handoff, planning and handoff preparation link to test scope`, () => {
-    for (const name of ['handoff.md', 'planning.md', 'handoff-prep.md']) {
-      assertTestScopeLink(readReference(name), name);
-    }
+    assertTestScopeLink(effectiveText(platform, 'handoff'), 'handoff');
+    const substeps = effectiveText(platform, 'planning').split('\n\n')
+      .filter(paragraph => paragraph.startsWith('Substeps/checkboxes'));
+    assert.equal(substeps.length, 1, `${platform} planning must contain one substeps paragraph`);
+    assertTestScopeLink(substeps[0], 'planning');
+    assert.equal([...readReference('planning.md').matchAll(testScopeLink)].length, 0, `${platform} planning.md must leave the test-scope link to the shared file`);
+    assertTestScopeLink(effectiveSection(platform, 'handoff-prep', '### Verification brief inputs'), 'handoff-prep');
   });
 
   for (const role of Object.keys(profileSteps)) {

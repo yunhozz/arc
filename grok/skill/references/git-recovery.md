@@ -26,7 +26,6 @@ Shared text for this section: [git-recovery-common.md#branch-collision-and-inval
 
 Shared text for this section: [git-recovery-common.md#handoff-record-write-denial](git-recovery-common.md#handoff-record-write-denial). It applies here exactly as if written in place.
 
-If canonical-record writing is denied/unavailable, stop it and report path/error. NEVER change permissions or bypass sandbox. Use [handoff](handoff.md)'s inline fallback.
 
 Orchestrator inspects related processes/ACLs read-only itself or assigns Tester; Scouter/Architect/Planner/Reviewer cannot execute commands.
 

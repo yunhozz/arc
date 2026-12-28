@@ -149,8 +149,9 @@ export function toolInputSchema(tool: ToolDefinition) {
 }
 
 export interface InputGuide {
-  readonly type: 'object' | readonly ['object'];
+  readonly type: 'object';
   readonly additionalProperties?: false;
+  readonly unevaluatedProperties?: true;
   readonly required?: readonly string[];
   readonly properties: Readonly<Record<string, object>>;
 }
@@ -160,9 +161,9 @@ export function inputGuide(required: Record<string, object>, optional: Record<st
   {open = false}: {open?: boolean} = {}): InputGuide {
   const names = Object.keys(required);
   return {
-    // fastmcp closes nested type "object" nodes that have properties; type ['object'] means the same and stays open.
-    type: open ? ['object'] as const : 'object',
-    ...(open ? {} : {additionalProperties: false as const}),
+    // fastmcp adds additionalProperties: false to nested object nodes with properties, and unevaluatedProperties: true keeps the node open.
+    type: 'object',
+    ...(open ? {unevaluatedProperties: true as const} : {additionalProperties: false as const}),
     ...(names.length ? {required: names} : {}),
     properties: {...required, ...optional},
   };

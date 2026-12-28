@@ -3,9 +3,7 @@
 
 Use this procedure only under the [managed-worktree handoff contract](handoff-worktree.md) after explicit new-managed-worktree selection. The app chooses the actual path; DO NOT propose siblings or require user-specified paths.
 
-Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
-
-In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it. Use `arc_handoff_record_save_revision` with `input.sourcePath`, `input.contentHash`, and `input.name` to save an approved document revision.
+Follow [the canonical handoff record procedure](handoff.md#choice-lifetime-and-restart-record) and [the approved revision save procedure](git-recovery.md#handoff-record-write-denial).
 
 Use only the app tool:
 

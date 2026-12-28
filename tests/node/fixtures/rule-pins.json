@@ -518,7 +518,7 @@
         "gemini",
         "grok"
       ],
-      "text": "In the Architectural plan stage, whose brief cites the reviewed spec's path, version and SHA-256, always read brief-cited `references/writing-plans.md`, regardless of size, locality or risk. NEVER edit the spec; return needed spec changes under the question classification above.",
+      "text": "In the Architectural plan stage, whose brief cites the reviewed spec's path, version and SHA-256, always read brief-cited `references/superpowers/writing-plans.md`, regardless of size, locality or risk. NEVER edit the spec; return needed spec changes under the question classification above.",
       "origin": [
         "tests/node/agent-fragments.test.mjs:100"
       ]
@@ -1868,7 +1868,7 @@
         "codex",
         "claude"
       ],
-      "text": "Plans review once at final relevant state after task acceptances/checks and concluded final-mode Tester work; no-plan Reviewer follows Tester before acceptance.",
+      "text": "Plans that require a Reviewer get one review at final relevant state after task acceptances/checks and concluded final-mode Tester work; no-plan Reviewer follows Tester before acceptance.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:54",
         "tests/node/fixtures/instruction-contracts.json:166"
@@ -2080,7 +2080,7 @@
         "codex",
         "claude"
       ],
-      "text": "Read cited `references/test-driven-development.md`, preserving exceptions.",
+      "text": "Read cited `references/superpowers/test-driven-development.md`, preserving exceptions.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:54",
         "tests/node/fixtures/instruction-contracts.json:166"
@@ -3351,7 +3351,7 @@
         "codex",
         "claude"
       ],
-      "text": "Before the first Architectural spec save or any plan save, read this and record accessible brief/canonical evidence.",
+      "text": "Before the first Architectural spec save, any Planned design save or any plan save, read this and record accessible brief/canonical evidence.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:96",
         "tests/node/fixtures/instruction-contracts.json:215",
@@ -3395,7 +3395,7 @@
         "codex",
         "claude"
       ],
-      "text": "Saving for review requires no prior document approval, but does require valid target choice/actual preparation.",
+      "text": "Saving a spec or plan for review requires no prior document approval, but does require valid target choice/actual preparation.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:96",
         "tests/node/fixtures/instruction-contracts.json:215",
@@ -3791,7 +3791,7 @@
         "codex",
         "claude"
       ],
-      "text": "After acceptance, Orchestrator records that task's progress (checkboxes, notes, results, evidence and status) and includes it with that task's implementation work in the same commit.",
+      "text": "After the task's required checks pass and before acceptance, Orchestrator records that task's progress (checkboxes, notes, results, evidence and status) and stages it with that task's implementation work for the same commit.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229",
@@ -3820,7 +3820,7 @@
         "codex",
         "claude"
       ],
-      "text": "After acceptance, check Git state/scope, stage and commit.",
+      "text": "After acceptance, check Git state/scope and commit exactly that staged content.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
@@ -4128,6 +4128,9 @@
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
+      ],
+      "mergedFrom": [
+        "RP-600"
       ]
     },
     {
@@ -4170,7 +4173,7 @@
         "codex",
         "claude"
       ],
-      "text": "NEVER amend planning or implementation commits.",
+      "text": "NEVER amend planning or implementation commits, reset, replay or rewrite their history.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
@@ -4212,7 +4215,7 @@
         "codex",
         "claude"
       ],
-      "text": "NEVER amend planning or implementation commits or retroactively authorize past work.",
+      "text": "NEVER retroactively authorize past work.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:110",
         "tests/node/fixtures/instruction-contracts.json:229"
@@ -4387,7 +4390,7 @@
       "platforms": [
         "claude"
       ],
-      "text": "Write final base..",
+      "text": "- Reviewer artifact: [verification](verification.md#task-acceptance-and-final-plan-acceptance).",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:180"
       ]
@@ -4395,11 +4398,11 @@
     {
       "id": "RP-314",
       "category": "approval",
-      "doc": "coordination",
+      "doc": "verification",
       "platforms": [
         "claude"
       ],
-      "text": "HEAD diff/changed-file list to `<git-common-dir>/arc/review/<slug>.diff`, using handoff slug/approved base HEAD.",
+      "text": "Orchestrator writes approved-base final base..HEAD diff/changed-file list to `<git-common-dir>/arc/review/<slug>.diff`, using handoff slug and absolute brief citation; inline if small/write denied.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:180"
       ]
@@ -4546,39 +4549,51 @@
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
+      "text": "Call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
+      ],
+      "mergedFrom": [
+        "RP-327",
+        "RP-328"
       ]
     },
     {
       "id": "RP-327",
       "category": "git",
-      "doc": "git-recovery",
+      "doc": "handoff",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
+      "text": "Call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
+      ],
+      "mergedFrom": [
+        "RP-326",
+        "RP-328"
       ]
     },
     {
       "id": "RP-328",
       "category": "git",
-      "doc": "worktree-creation",
+      "doc": "handoff",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
+      "text": "Call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it.",
       "origin": [
         "tests/node/fixtures/instruction-contracts.json:243"
+      ],
+      "mergedFrom": [
+        "RP-326",
+        "RP-327"
       ]
     },
     {
@@ -4908,7 +4923,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Architect options and questions`, `AskUserQuestion`) answers only questions that none of them covers; otherwise ask the user.",
+      "text": "`user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Architect options and questions`, User-question tool) answers only questions that none of them covers; otherwise ask the user.",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -4923,7 +4938,7 @@
         "gemini",
         "grok"
       ],
-      "text": "| Execution-target choice | auto | Clean work tree → new task branch in the current checkout; unrelated changes present → managed worktree; detached HEAD, unknown state or unclear ownership → user |",
+      "text": "| Execution-target choice | auto | Clean work tree → new task branch in the current checkout; unrelated changes present → managed worktree on Claude and Codex, user on Gemini and Grok, whose attachment method is not verified; detached HEAD, unknown state or unclear ownership → user |",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -5063,7 +5078,7 @@
         "gemini",
         "grok"
       ],
-      "text": "| `AskUserQuestion` | auto | Recommended option |",
+      "text": "| User-question tool | auto | Recommended option |",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -5213,7 +5228,7 @@
         "gemini",
         "grok"
       ],
-      "text": "- Completion report: list every auto decision.",
+      "text": "- Completion report: list every auto decision under [Completion continuity](verification.md#completion-continuity).",
       "origin": [
         "tests/node/run-mode-contract.test.mjs:72"
       ]
@@ -6482,7 +6497,7 @@
     {
       "id": "RP-455",
       "category": "role-boundary",
-      "doc": "handoff-prep",
+      "doc": "verification",
       "platforms": [
         "claude",
         "codex",
@@ -6497,7 +6512,7 @@
     {
       "id": "RP-456",
       "category": "approval",
-      "doc": "handoff-prep",
+      "doc": "verification",
       "platforms": [
         "claude",
         "codex",
@@ -6508,6 +6523,9 @@
       "origin": [
         "tests/node/test-scope-contract.test.mjs:30",
         "tests/node/test-scope-contract.test.mjs:13"
+      ],
+      "mergedFrom": [
+        "RP-506"
       ]
     },
     {
@@ -7246,6 +7264,9 @@
       "text": "One assignment performs one mode.",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:13"
+      ],
+      "mergedFrom": [
+        "RP-456"
       ]
     },
     {
@@ -7472,7 +7493,7 @@
         "claude",
         "codex"
       ],
-      "text": "The brief sent to `run-dispatch` or `resume` keeps the fixed brief order from [coordination](coordination.md#token-discipline-and-handoffs) and is delivered on stdin only: NEVER put it in argv, environment variables or a positional prompt, and keep it at most 256 KiB.",
+      "text": "The brief sent to `run-dispatch` or `resume` keeps the fixed brief order from [coordination](coordination-common.md#coordination-context-discipline-and-handoffs) and is delivered on stdin only: NEVER put it in argv, environment variables or a positional prompt, and keep it at most 256 KiB.",
       "origin": [
         "tests/node/composite-instructions.test.mjs:248"
       ]
@@ -8533,7 +8554,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Whole-plan Reviewer is part of final verification;",
+      "text": "When the plan requires a Reviewer, the whole-plan Reviewer is part of final verification;",
       "origin": [
         "tests/node/test-scope-contract.test.mjs:557"
       ]
@@ -8688,7 +8709,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Orchestrator saves and reviews it against the fixed checklist: scope/evidence; targets/ownership/paths; policy/conflicts; task boundaries/dependencies/criteria; checks/evidence/holds; roles/approval/commit boundaries; completeness; builder check (Architectural spec: performed when needed under [builder check](planning.md#builder-check), or its skip reason recorded); inventory/scope notation (final design, Architectural start summary and Architectural spec: complete [decision inventory](planning.md#decision-inventory); every document: every file or contract marked change or no change (reason), no ambiguous scope wording).",
+      "text": "Orchestrator reviews it, a spec or plan after saving it and a design before any save, against the fixed checklist: scope/evidence; targets/ownership/paths; policy/conflicts; task boundaries/dependencies/criteria; checks/evidence/holds; roles/approval/commit boundaries; completeness; builder check (Architectural spec: performed when needed under [builder check](planning.md#builder-check), or its skip reason recorded); inventory/scope notation (final design, Architectural start summary and Architectural spec: complete [decision inventory](planning.md#decision-inventory); every document: every file or contract marked change or no change (reason), no ambiguous scope wording).",
       "origin": [
         "tests/test_arc_policy.py:464"
       ]
@@ -8709,15 +8730,18 @@
     {
       "id": "RP-600",
       "category": "role-boundary",
-      "doc": "verification",
+      "doc": "commit",
       "platforms": [
         "codex",
         "claude"
       ],
-      "text": "Reuse/assign independent Reviewer and repeat Implementer → Reviewer until resolved, then accept/commit one focused follow-up.",
+      "text": "Reuse/assign an independent Reviewer; repeat Implementer → Reviewer without Tester reassignment until resolved, then accept and create one focused follow-up commit.",
       "origin": [
         "tests/test_arc_policy.py:394",
         "tests/test_arc_policy.py:261"
+      ],
+      "mergedFrom": [
+        "RP-292"
       ]
     },
     {
@@ -9232,7 +9256,7 @@
     {
       "id": "RP-640",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
@@ -9247,14 +9271,14 @@
     {
       "id": "RP-641",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "Reuse the same Architect only in the design/brainstorming stage while role, context and source remain valid and for the Architectural continuation after [start confirmation](planning.md#architectural-start-confirmation), when the Architect continues as the spec author.",
+      "text": "Reuse the same Architect only within the design/brainstorming stage while role, context and source remain valid. Within the design/brainstorming stage, reuse one Architect instance for every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call. On the Architectural path, the Architect returns the start summary instead of a final design and, after [start confirmation](planning.md#architectural-start-confirmation), continues as the spec author through a spec-stage delta brief while role, context and source remain valid.",
       "origin": [
         "tests/test_arc_policy.py:1954"
       ]
@@ -9464,24 +9488,30 @@
         "gemini",
         "grok"
       ],
-      "text": "In the design stage, [design conversation](planning.md#design-conversation) responses are expected returns and use no correction opportunity.",
+      "text": "In the design stage, [design conversation](planning.md#design-conversation) responses are expected returns and use no correction opportunity; calls after the final-design correction still need new input.",
       "origin": [
         "tests/test_arc_policy.py:1796"
+      ],
+      "mergedFrom": [
+        "RP-656"
       ]
     },
     {
       "id": "RP-656",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "In the design stage, conversation responses are expected returns and use no correction opportunity; calls after the final-design correction still need new input.",
+      "text": "In the design stage, [design conversation](planning.md#design-conversation) responses are expected returns and use no correction opportunity; calls after the final-design correction still need new input.",
       "origin": [
         "tests/test_arc_policy.py:1796"
+      ],
+      "mergedFrom": [
+        "RP-655"
       ]
     },
     {
@@ -9502,16 +9532,19 @@
     {
       "id": "RP-658",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
         "gemini",
         "grok"
       ],
-      "text": "Within the design/brainstorming stage one Architect handles every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call.",
+      "text": "Within the design/brainstorming stage, reuse one Architect instance for every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call.",
       "origin": [
         "tests/test_arc_policy.py:1796"
+      ],
+      "mergedFrom": [
+        "RP-659"
       ]
     },
     {
@@ -9527,6 +9560,9 @@
       "text": "Within the design/brainstorming stage, reuse one Architect instance for every [design conversation](planning.md#design-conversation) response, the final design, its consolidated correction and any eligible further call.",
       "origin": [
         "tests/test_arc_policy.py:1796"
+      ],
+      "mergedFrom": [
+        "RP-658"
       ]
     },
     {
@@ -9682,7 +9718,7 @@
     {
       "id": "RP-670",
       "category": "prohibition",
-      "doc": "handoff",
+      "doc": "verification",
       "platforms": [
         "claude",
         "codex",
@@ -9704,7 +9740,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Verify the approved planning-document docs-only commit (Architectural spec/plan; Planned design/plan)",
+      "text": "Verify the approved planning-document docs-only commit (Architectural spec and every plan; Planned design and every plan)",
       "origin": [
         "tests/test_arc_policy.py:1733"
       ]
@@ -9719,7 +9755,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`documents` is exactly the prepared document set (spec/plan for Architectural, design/plan for Planned) with ",
+      "text": "`documents` is exactly the prepared document set (spec and every plan for Architectural, design and every plan for Planned) with ",
       "origin": [
         "tests/test_arc_policy.py:1734"
       ]
@@ -9796,7 +9832,7 @@
     {
       "id": "RP-679",
       "category": "role-boundary",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
@@ -9924,12 +9960,12 @@
     {
       "id": "RP-689",
       "category": "git",
-      "doc": "verification",
+      "doc": "commit",
       "platforms": [
         "codex",
         "claude"
       ],
-      "text": "No automatic amend/reset/duplicate originals; scope growth retains planning/approvals.",
+      "text": "NEVER automatically amend/reset/duplicate original implementation commits. Scope expansion retains planning/approval duties.",
       "origin": [
         "tests/test_arc_policy.py:411"
       ]
@@ -11665,7 +11701,7 @@
       "platforms": [
         "codex"
       ],
-      "text": "Whole-plan Reviewer is part of final verification; task commits prove no unperformed final checks.",
+      "text": "When the plan requires a Reviewer, the whole-plan Reviewer is part of final verification; task commits prove no unperformed final checks.",
       "origin": [
         "tests/test_arc_policy.py:98"
       ]
@@ -12954,7 +12990,7 @@
     },
     {
       "id": "RP-894",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
@@ -12969,7 +13005,7 @@
     },
     {
       "id": "RP-895",
-      "doc": "coordination",
+      "doc": "planning",
       "platforms": [
         "claude",
         "codex",
@@ -13081,11 +13117,14 @@
         "gemini",
         "grok"
       ],
-      "text": "The user decides each known failure, individually or in bulk, as fix now, follow-up task or accepted known failure; until all are decided final acceptance is held, but the final Reviewer and independent work are not, and Full Auto never auto-decides them.",
+      "text": "The user decides each known failure, individually or in bulk, as fix now, separate later task or accepted known failure, and Full Auto never auto-decides them. On plan work Orchestrator asks once the final-mode Tester report is delivered and its failures are classified; the final Reviewer and final acceptance are held until every known failure has a recorded decision and every fix now is committed, while independent work continues. For each failure the question names the files that a fix is expected to change and, when they exceed the approved plan scope, the exact lines to add to the plan; a fix now answer then also approves exactly that change, and any other change needs its own approval. Fix now on plan work follows the final follow-up task order under [Verification lifecycle](verification.md#verification-lifecycle-in-the-cooperative-cli). On work without a plan, final acceptance is held until all are decided, but the final Reviewer and independent work are not; fix now becomes a task with its Tester, and a change made after the final Reviewer started also gets a Reviewer recheck. A separate later task or an accepted known failure opens no finding; record it in the canonical handoff record. A decision covers the same test name and normalized failure reason for the rest of the workflow.",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T1"
       ],
-      "category": "approval"
+      "category": "approval",
+      "mergedFrom": [
+        "RP-1132"
+      ]
     },
     {
       "id": "RP-903",
@@ -13187,7 +13226,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Fix now becomes a task with its Tester, under plan revision for plan work, and a change made after the final Reviewer started also gets a Reviewer recheck; a follow-up task is recorded in the canonical handoff record.",
+      "text": "fix now becomes a task with its Tester, and a change made after the final Reviewer started also gets a Reviewer recheck",
       "origin": [
         "docs/superpowers/plans/2026-11-30-verification-failure-accumulation.md#T3"
       ],
@@ -13428,7 +13467,7 @@
         "gemini",
         "grok"
       ],
-      "text": "`Planned` for Planned (design and plan) work",
+      "text": "`Planned` for Planned (design and one or more plans) work",
       "origin": [
         "shared/skill/references/planning-common.md:280"
       ]
@@ -14158,7 +14197,7 @@
         "gemini",
         "grok"
       ],
-      "text": "Orchestrator builds the list from the user-observable criteria of the plan or spec and the changed surfaces (web UI, TUI, CLI, API or library, documents or policy) and cites it in the brief; each item states the criterion ID, surface, tool or skill, command or entry point, allowed interactions, test-data scope, evidence to keep (screenshot, screen capture or output log) and gate state.",
+      "text": "Orchestrator builds the list from the user-observable criteria of the plan or spec and the changed surfaces (web UI, TUI, CLI, API or library, data or model output, rendered scene, service or infrastructure state, device behavior, documents or policy) and cites it in the brief; each item states the criterion ID, surface, tool or skill, command or entry point, allowed interactions, test-data scope, evidence to keep (screenshot, screen capture or output log) and gate state.",
       "origin": [
         "docs/superpowers/plans/2026-12-06-final-tester-scope.md:100"
       ]
@@ -15783,7 +15822,7 @@
         "gemini",
         "grok"
       ],
-      "text": "The role that found a finding rechecks its fix: the task Tester for task findings, a fresh final-mode Tester for final-mode findings and the final Reviewer for final Reviewer findings.",
+      "text": "The role that found a finding rechecks its fix: the task Tester for task findings, a fresh final-mode Tester for final-mode findings and the final Reviewer for final Reviewer findings, on work with or without a plan.",
       "origin": [
         "docs/superpowers/specs/2026-12-20-final-fix-loop-and-mistake-guards-design.md (8.1, I4)"
       ]
@@ -16146,7 +16185,7 @@
         "gemini",
         "grok"
       ],
-      "text": "When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, commit accepted tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.",
+      "text": "When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, record, stage, accept and commit tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.",
       "origin": [
         "docs/superpowers/plans/2026-12-21-parallel-planning.md:TF1"
       ],
@@ -16315,11 +16354,14 @@
       "origin": [
         "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-M1"
       ],
-      "category": "role-boundary"
+      "category": "role-boundary",
+      "mergedFrom": [
+        "RP-1121"
+      ]
     },
     {
       "id": "RP-1121",
-      "doc": "handoff",
+      "doc": "verification",
       "platforms": [
         "claude",
         "codex",
@@ -16330,7 +16372,10 @@
       "origin": [
         "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:D-M1"
       ],
-      "category": "role-boundary"
+      "category": "role-boundary",
+      "mergedFrom": [
+        "RP-1120"
+      ]
     },
     {
       "id": "RP-1122",
@@ -16406,6 +16451,144 @@
         "docs/superpowers/specs/2026-12-21-bridge-reinvocation-minimization-design.md:R-A1"
       ],
       "category": "role-boundary"
+    },
+    {
+      "id": "RP-1127",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For work without a plan, write the working-tree diff against the recorded start HEAD instead and append the full content of that work's new untracked files; list unrelated changes by path only.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.4"
+      ]
+    },
+    {
+      "id": "RP-1128",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On work without a plan, a behavior-changing fix goes Implementer → Tester → Reviewer and any other fix goes Implementer → Reviewer; the review ends when Reviewer confirms that every finding is resolved or dispositioned.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.4"
+      ]
+    },
+    {
+      "id": "RP-1129",
+      "category": "role-boundary",
+      "doc": "agent:reviewer",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On work without a plan, Orchestrator routes a behavior-changing correction through Implementer and Tester and any other correction through Implementer, and you confirm each resolution.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.4"
+      ]
+    },
+    {
+      "id": "RP-1130",
+      "category": "role-boundary",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "**Blocking findings:** A Reviewer finding tagged `critical` or `high`, or one that leaves an approved criterion unmet, blocks completion until a rechecked fix or an approved criterion or scope change clears it; a no-fix disposition, including one in Full Auto, never does. The user decides `medium` and `low` findings; Full Auto follows [its disposition row](planning.md#full-auto-run-mode). Only Reviewer changes a severity.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.5"
+      ]
+    },
+    {
+      "id": "RP-1131",
+      "category": "approval",
+      "doc": "planning",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "| Design | Design approval and its reference, complete Architect draft/self-review, Orchestrator review, ownership and absolute path. Planned only |",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md#5.6"
+      ]
+    },
+    {
+      "id": "RP-1132",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "The user decides each known failure, individually or in bulk, as fix now, separate later task or accepted known failure, and Full Auto never auto-decides them. On plan work Orchestrator asks once the final-mode Tester report is delivered and its failures are classified; the final Reviewer and final acceptance are held until every known failure has a recorded decision and every fix now is committed, while independent work continues. For each failure the question names the files that a fix is expected to change and, when they exceed the approved plan scope, the exact lines to add to the plan; a fix now answer then also approves exactly that change, and any other change needs its own approval. Fix now on plan work follows the final follow-up task order under [Verification lifecycle](verification.md#verification-lifecycle-in-the-cooperative-cli). On work without a plan, final acceptance is held until all are decided, but the final Reviewer and independent work are not; fix now becomes a task with its Tester, and a change made after the final Reviewer started also gets a Reviewer recheck. A separate later task or an accepted known failure opens no finding; record it in the canonical handoff record. A decision covers the same test name and normalized failure reason for the rest of the workflow.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md:178"
+      ],
+      "category": "approval",
+      "mergedFrom": [
+        "RP-902"
+      ]
+    },
+    {
+      "id": "RP-1133",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "On plan work the final Reviewer also waits for the known-failure decisions under **Result comparison** below.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md:180"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-1134",
+      "doc": "verification",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "For a fix now decision on a known failure, open its finding from the latest non-stale final-mode check, even when that check passed, before recording an approved plan change, because that record makes final checks stale; when a recorded `scope` does not cover the files, record the extended `scope` before the approval; list only the new follow-up task's ID in the `affectedTaskIds` of both, then register one follow-up task that names every such finding and continue in the order above.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md:182"
+      ],
+      "category": "approval"
+    },
+    {
+      "id": "RP-1135",
+      "doc": "handoff",
+      "platforms": [
+        "claude",
+        "codex",
+        "gemini",
+        "grok"
+      ],
+      "text": "Use one workflow per approved document set: exactly one spec (Architectural) or one design (Planned) and one or more plans, at most 16 documents, each path once. Run `init` once at the planning commit HEAD and register the tasks of every plan in dependency order in that workflow. Start each task ID with its plan's name, express a dependency between plans as a task dependency, and run tasks that change the same file in sequence. Put exactly that set in one docs-only planning commit under one approval, and add no plan document after `init`. Before the final-mode Tester, compare the registered tasks with the task list of every plan; that Tester and the final Reviewer cover all plans once. When only one plan changes, list only its affected tasks in `affectedTaskIds`: tasks of the other plans keep their acceptances and commits, and only final checks become stale for them. DO NOT continue a workflow with several plans on an ARC version that supports only one.",
+      "origin": [
+        "docs/superpowers/specs/2026-12-27-harness-flow-multi-plan-design.md:189"
+      ],
+      "category": "prohibition"
     }
   ]
 }

@@ -3,9 +3,7 @@
 
 Use this procedure only under the [managed-worktree handoff contract](handoff-worktree.md) after explicit new-managed-worktree selection. Orchestrator creates the approved path, then attaches the session with `EnterWorktree`; directory existence alone proves no attachment.
 
-Prefer the MCP path under [Runtime invocation path](coordination-common.md#coordination-runtime-invocation-path).
-
-In a worktree session, call `arc_handoff_record_write` with the host `platform`, absolute `cwd`, `slug`, and a nonempty `input.content` string containing the full Markdown record. Use the existing inline fallback when the result requests it. Use `arc_handoff_record_save_revision` with `input.sourcePath`, `input.contentHash`, and `input.name` to save an approved document revision.
+Follow [the canonical handoff record procedure](handoff.md#choice-lifetime-and-restart-record) and [the approved revision save procedure](git-recovery.md#handoff-record-write-denial).
 
 1. **Selection gate.** Obtain explicit selection of the third path, a new managed worktree and task branch. Before requesting choice, present the source absolute path/repository/common directory, source branch or detached HEAD/full SHA, approved branch candidate and collision status, name/path `.claude/worktrees/<name>` and document scope. Use the verified full source HEAD SHA, NEVER remote HEAD/default branch or automatic fetch.
 2. **Pre-creation recheck.** Immediately before creation recheck source state, base SHA, candidate/collision, the absent destination path and availability of `EnterWorktree`. Verify `.claude/worktrees/` is ignored with `git check-ignore`; if not ignored, add `.claude/worktrees/` to `.git/info/exclude` under the approved preparation scope and verify exclusion. Failed checks block creation; changed inputs require fresh explicit choice.

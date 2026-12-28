@@ -17,6 +17,8 @@ import {loadModelConfig, resolveModelSettings} from '../../lib/models/index.mjs'
 const {discoverGeminiCatalog, selectGeminiCatalogModels} = await import('../../lib/models/catalog-gemini.mjs').catch(() => ({}));
 import {compositeContext, mixedConfig} from './fixtures/install-mode.mjs';
 import {homeBytes} from './fixtures/legacy-composite.mjs';
+import {revisionBodyLine} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {POLICY_TARGETS, buildPolicyOutputs, validateRolePolicy} from '../../lib/policy/render.mjs';
 
 // Missing registration or an enabled unverified capability must fail these boundaries.
@@ -246,9 +248,12 @@ test('Gemini profiles render owned markdown and rename only the routing identity
     assert.equal(descriptor.profiles.isOwnedStandalone(Buffer.from(rendered.toString().replace('[ARC role policy: contract begin]', '')), role), false);
     assert.doesNotMatch(rendered.toString().split(`---${eol}`)[1], /^effort:/m);
     const routed = descriptor.profiles.renameForRouting(rendered, role, 'rev-1');
-    assert.equal(routed.toString(), rendered.toString().replace(`name: arc-${suffix}`, `name: arc-routing-${suffix}`).replace('description: Role instructions', 'description: Role instructions [arc-routing rev rev-1]'));
+    const line = revisionBodyLine('rev-1'), fence = `${eol}---${eol}`, inserted = `${eol}${line}${eol}`;
+    assert.equal(routed.toString(), rendered.toString().replace(`name: arc-${suffix}`, `name: arc-routing-${suffix}`).replace('description: Role instructions', 'description: Role instructions [arc-routing rev rev-1]').replace(fence, () => fence + inserted));
+    assert.equal(routed.toString().split(line).length - 1, 1);
+    assert.equal(parseCompositeProfile('gemini', routed).instructions.split(line).length - 1, 1);
     assert.equal(descriptor.profiles.isOwnedStandalone(routed, role), false);
-    assert.equal(routed.toString().replace(`name: arc-routing-${suffix}`, `name: arc-${suffix}`).replace(' [arc-routing rev rev-1]', ''), rendered.toString());
+    assert.equal(routed.toString().replace(inserted, '').replace(`name: arc-routing-${suffix}`, `name: arc-${suffix}`).replace(' [arc-routing rev rev-1]', ''), rendered.toString());
     for (const field of ['name', 'model']) assert.throws(() => descriptor.profiles.render(source.replace(new RegExp(`^${field}:.*\\r?\\n`, 'm'), ''), role, {model: 'gemini-y', effort: 'default'}));
     assert.throws(() => descriptor.profiles.renameForRouting(rendered, role, 'bad revision'));
   }

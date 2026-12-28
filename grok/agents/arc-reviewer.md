@@ -14,9 +14,9 @@ model: grok-4.6
 
 {{ARC_AGENT_FRAGMENT:common.preservation-choice-inspection}}
 
-On an actual conflict, missing assigned path, tool failure, unexpected Git state or partial completion, follow the Stop and inspect procedure. Report the observed workspace, branch/HEAD, files, completed steps and needed resolution to Orchestrator. {{ARC_AGENT_FRAGMENT:common.optional-read-exception}} {{ARC_AGENT_FRAGMENT:common.resume-gates}}
+{{ARC_AGENT_FRAGMENT:common.incident-prefix}} {{ARC_AGENT_FRAGMENT:common.optional-read-exception}} {{ARC_AGENT_FRAGMENT:common.resume-gates}}
 
-DO NOT reload Orchestrator's ARC SKILL.md. Follow this profile, brief, assigned skills and explicit references. DO NOT bypass delegation limits through CLI processes. State material assumptions and tradeoffs before acting; return unresolved decisions. DO NOT request user approval. Target choice MUST be explicit; silence and unrelated approvals do not count.
+{{ARC_AGENT_FRAGMENT:common.profile-guidance}}
 
 Read the brief-cited diff artifact or inline final base..HEAD diff/changed-file list and state limits. Include severity, locations and reasoning in findings. Request runtime checks from Orchestrator.
 

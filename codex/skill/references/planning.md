@@ -1,8 +1,6 @@
 <a id="planning-contract"></a>
 # Planning contract
 
-Read before depth judgments, spec or plan drafting and approval, and first saves.
-
 <a id="authorization-and-scope"></a>
 ## Authorization and scope
 
@@ -41,12 +39,7 @@ Shared text for this section: [planning-common.md#builder-check](planning-common
 <a id="decision-inventory"></a>
 ### Decision inventory and question classification
 
-1. Decision inventory: before returning the final design or Architectural start summary, Architect lists what spec and plan drafting MUST decide, such as changed files, data formats, table notation, tests and generated artifacts, and classifies each item as a user decision (asked in the conversation; the answer is recorded in the design, or for Architectural in the start summary and then the spec), an author judgment (a minor item that does not change the deliverable; record "my judgment" and the reason) or already answered (cite the existing source or conversation). Scoped and Planned short designs carry a proportional inventory of a few lines; the per-file scope notation stays mandatory.
-2. Scope notation: designs, specs and plans mark every file or contract "change" or "no change (reason)". DO NOT use ambiguous scope wording such as "review only" or "if needed".
-3. Final design: the final design and its design approval request attach the author-judgment list. On the Architectural path the start summary and its start-confirmation request attach it, and the spec records the user decisions and author judgments.
-4. Spec and plan questions: the Architect (spec author) and the Planner (plan author) each classify each question raised while drafting. Answered by the design (Architectural: the confirmed start summary): follow it and cite the basis. Minor: decide it as an author judgment and record it in the document's author-judgment list with ID, judgment and reason; it is not an open decision. Genuinely new decision (changes the deliverable and is absent from the design or confirmed start summary): return it as an open decision with why the design review or start confirmation missed it; Orchestrator routes it to the user.
-5. Approval attachments: the Architectural spec approval request attaches the spec's complete author-judgment list and the builder-check judgments, and the plan approval request attaches the complete author-judgment list of every plan and the judgments any spec diff adds ([spec and plan approvals](#architectural-combined-approval)); the Planned plan approval request attaches the author judgments made since design approval. Attachments do not change the approval units.
-6. Full Auto: author judgments are not open decisions when [Full Auto](#full-auto-run-mode) counts zero open decisions.
+Shared text for this section: [planning-common.md#decision-inventory](planning-common.md#decision-inventory). It applies here exactly as if written in place.
 
 <a id="difficulty-levels"></a>
 ## Difficulty levels
@@ -63,24 +56,12 @@ Shared text for this section: [planning-common.md#design-path-and-plan-depth](pl
 <a id="architectural-combined-approval"></a>
 ## Architectural spec and plan approvals
 
-1. Sequential drafting (R0): Assign the fresh plan Planner only after the Architect (spec author) returned the complete draft and self-review, Orchestrator saved it in the prepared target, reviewed it and made needed revisions, the user approved that spec under R1, and the approved spec's path, version and SHA-256 and its spec approval reference are fixed and cited in the plan brief; a plan Planner assigned after a spec change under R3 also receives the current spec version and SHA-256 with its pending spec diff. NEVER draft a plan early or dispatch the Architect for the spec and the Planner for the plan in parallel. Request no other approval between the spec and plan stages.
-2. Approval units (R1): Request spec approval for the exact spec version and SHA-256 after Orchestrator's review and any needed builder check are complete, attaching the builder-check judgments and the spec's complete author-judgment list ([decision inventory](#decision-inventory)); record it in the canonical handoff record and cite it in the plan approval request. Before requesting plan approval, verify spec↔plan consistency: every spec requirement and acceptance criterion maps to plan tasks or final verification, and the plan cites the current spec version and SHA-256, which is the approved version unless a spec diff under R3 is attached. Request one plan approval for the exact versions and SHA-256 of every in-scope plan and of the current spec, attaching the complete author-judgment list of every plan and any spec diff under R3; record it once and make every document's `approvalRef` cite it.
-3. Partial answers (R2): A reply that approves only part of the spec, or only part of the plans and any attached spec diff, is a revision request. Orchestrator revises the documents directly, asking the user first for decisions outside approved scope; after any spec change it rechecks spec↔plan consistency; then it requests the same approval again for the whole revised spec or plan set. Partial approvals never carry over.
-4. Invalidation (R3): Any content change to a document after its approval request voids that request; request that approval again for the current version. A spec change after spec approval enters approval only through the plan approval request, which attaches the spec diff: the approved spec version and SHA-256 → the current version and SHA-256, the changed hunks, the reason, whether each change stays within the confirmed start scope, and the author judgments the change adds. Orchestrator records the change in the spec's decision record and adds no revision-history row before the planning-document commit.
-5. Spec ownership in the plan stage (R4): The plan Planner NEVER edits the spec; it returns needed spec changes classified under [question classification](#decision-inventory). Within the confirmed start scope Orchestrator revises the spec directly; a genuinely new decision outside it needs user input, which Orchestrator records in the spec; it then rechecks spec↔plan consistency and the affected documents are redrafted.
-6. Rework (R5): If spec rejection requires substantive plan rework, use a fresh plan Planner under the normal Planner gate; Orchestrator handles formatting, re-expression, save and patch errors.
-7. Commit and Implementer (R6): Before plan approval, commit no planning document and start no Implementer; spec approval alone authorizes neither. After plan approval, make one planning-document commit for the current spec and every approved plan under [handoff-prep](handoff-prep.md#planning-document-commit).
-
 Shared text for this section: [planning-common.md#architectural-combined-approval](planning-common.md#architectural-combined-approval). It applies here exactly as if written in place.
 
 <a id="top-level-plan-tasks"></a>
 ## Top-level plan tasks
 
 Shared text for this section: [planning-common.md#top-level-plan-tasks](planning-common.md#top-level-plan-tasks). It applies here exactly as if written in place.
-
-Substeps/checkboxes/RED-GREEN/commands are not commits. One top-level task becomes one focused commit after acceptance; [commit](commit.md) governs no-change/hold/resume. Reviewer is never a per-task check. Final whole verification has separate scope/timing; significant work lists one Reviewer after all task acceptances/risk checks and concluded final-mode Tester work. Task boundaries alone add no Tester. Apply only to required plans; omission paths gain no plan obligation. Plans list per-task related tests with reasons and a final verification section per [verification](verification.md#test-scope-and-result-comparison).
-
-Shared text for this section: [planning-common.md#top-level-plan-tasks-2](planning-common.md#top-level-plan-tasks-2). It applies here exactly as if written in place.
 
 <a id="dependency-and-readiness-record"></a>
 ## Dependency and readiness record
@@ -107,8 +88,6 @@ Shared text for this section: [planning-common.md#plan-updates-during-execution]
 
 Shared text for this section: [planning-common.md#evidence-refresh-and-limits](planning-common.md#evidence-refresh-and-limits). It applies here exactly as if written in place.
 
-NEVER retroactively call early saves/commits compliant or approved. Record actual order/gaps. Structure proves authored contracts only; absent role/approval/save/Git execution records leave runtime compliance unverified. Add no runtime infrastructure or external-skill changes for checks. Only the narrow cooperative exception below applies.
-
 <a id="local-planning-references"></a>
 ## Local planning references
 
@@ -127,7 +106,7 @@ Shared text for this section: [planning-common.md#managed-worktree-preparation](
 
 [ARC role policy: contract begin]
 Generated from lib/policy/role-policy.json; do not edit this managed section manually.
-- [git.orchestrator-accept-commit] Only Orchestrator accepts work and performs Git mutations. One approved top-level plan task becomes one focused implementation commit after criteria, required checks and findings are satisfied. Orchestrator accepts, then includes that task's own progress records made after task completion (checkboxes, notes, results, evidence and status) with its implementation work in that commit, without a separate docs/fixup commit or planning-commit amendment for those records. Exclude other tasks; pending approved spec/plan revisions follow planning.plan-revision and preserve the no-change path without empty commits. Plan-level progress records (final verification results, final Reviewer verdicts and finding dispositions, overall completion status) are the sole exception: include them in the plan's next task acceptance or final follow-up commit; when no implementation work remains and no standalone closing commit for pending revisions is made, keep them only in the canonical handoff record without changing the plan document or creating a commit. Orchestrator commits without separate user commit approval. Reports, passing checks and Reviewer opinions do not replace acceptance. Preserve unrelated changes and ownership; verify the resulting SHA, content, HEAD and remaining changes. Existing small-task direct and plan-omission paths remain unchanged.
+- [git.orchestrator-accept-commit] Only Orchestrator accepts work and performs Git mutations. One approved top-level plan task becomes one focused implementation commit after criteria, required checks and findings are satisfied. Before acceptance Orchestrator stages that task's own progress records (checkboxes, notes, results, evidence and status) with its implementation work, then accepts and commits them together, without a separate docs/fixup commit or planning-commit amendment for those records. Exclude other tasks; pending approved spec/plan revisions follow planning.plan-revision and preserve the no-change path without empty commits. Plan-level progress records (final verification results, final Reviewer verdicts and finding dispositions, overall completion status) are the sole exception: include them in the plan's next task acceptance or final follow-up commit; when no implementation work remains and no standalone closing commit for pending revisions is made, keep them only in the canonical handoff record without changing the plan document or creating a commit. Orchestrator commits without separate user commit approval. Reports, passing checks and Reviewer opinions do not replace acceptance. Preserve unrelated changes and ownership; verify the resulting SHA, content, HEAD and remaining changes. Existing small-task direct and plan-omission paths remain unchanged.
 - [approval.run-mode] The installed ARC Run mode is Supervised unless the installed skill states Full Auto. In Full Auto, an Orchestrator decision recorded as `auto-decided (Full Auto)` with gate, choice, reason and evidence counts as the explicit choice or approval for that listed gate only; briefs cite it as `full-auto:<doc>@<version>` or the recorded decision. It never authorizes new product decisions outside the original request, external actions, resolution of failures, holds, unknown state or ownership conflicts, preservation-rule Git actions, permission or sandbox changes, or unknown slots and exhausted capacity, and it changes no plan-depth, commit, Tester, Reviewer or acceptance rule. A user request to stop or use Supervised applies from the next gate.
 - [review.significant-no-plan] Significant/high-risk work without a plan follows Implementer → Tester and required Tester rechecks → Reviewer of the final full change → Orchestrator acceptance. DO NOT omit Reviewer because no plan exists. This adds no plan obligation.
 - [review.significant-plan] Significant/high-risk plan work follows Implementer → required fresh Tester → Orchestrator acceptance and focused commit for each task. After all tasks are accepted and required Tester is complete, Reviewer reviews the final full change once. Reviewer is not a per-task or per-commit gate. Preserve required checks and necessary finding rechecks.
@@ -144,33 +123,5 @@ Shared text for this section: [planning-common.md#approved-cooperative-execution
 
 <a id="full-auto-run-mode"></a>
 ## Full Auto run mode
-
-Applies only when the installed SKILL.md contains `**Run mode:** Full Auto.` and the user has not asked in this chat to stop auto-deciding or to use Supervised. Orchestrator first completes every review obligation of the gate, then selects the recommended option. Without a recommendation and supporting evidence, ask the user (fail-safe). Gates not listed as auto stay with the user. `user` and `unchanged` rows, and user conditions inside an `auto` row's Rule (`→ user`, `otherwise user`), take precedence over `auto` rows: an auto question row (`Architect options and questions`, `AskUserQuestion`) answers only questions that none of them covers; otherwise ask the user.
-
-| Gate | Full Auto | Rule |
-|---|---|---|
-| Execution-target choice | auto | Clean work tree → new task branch in the current checkout; unrelated changes present → managed worktree; detached HEAD, unknown state or unclear ownership → user |
-| Branch name collision | auto | Next numeric suffix (`-2`, `-3`, …) |
-| Architect options and questions | auto | Recommended option; record assumptions in the brief |
-| Design and short-design approval | auto | After Orchestrator review |
-| Architectural start confirmation | auto | Scope only within the original request, otherwise user; target follows the Execution-target choice row |
-| Architectural spec approval | auto | Only with zero open decisions; otherwise user |
-| Architectural plan approval (with any spec diff) | auto | Only with zero open decisions, including the attached spec diff; otherwise user |
-| Plan approval | auto | Only with zero open decisions; otherwise user |
-| Spec/plan revision within the original scope | auto | Scope-expanding revisions → user |
-| Non-blocking final Reviewer finding disposition | auto | Fix or no-fix decision only: recommended disposition within approved scope; scope-expanding fixes → user; Reviewer recheck and acceptance stay unchanged |
-| Full regression question before final-mode assignment | auto | Not asked; an explicit user request or approval recorded before final mode runs once at the HEAD where final mode starts; otherwise not run: record `auto-decided (Full Auto)` and report "full regression not run (Full Auto auto-decision)" |
-| Direct-path F1–F8 scope approval | auto | All F1–F8 still proven; otherwise user |
-| Small briefing scope approval | auto | All L3 Small conditions still proven; otherwise user |
-| `AskUserQuestion` | auto | Recommended option |
-| Visual companion offer | skipped | Not offered |
-| Visual interpretation approval ([verification](verification.md#visual-evidence-and-adjudication)) | user | Not an auto gate |
-| New product decision outside the original request | user | — |
-| Push, merge, deploy, publish, external messages | user | — |
-| Failure, partial completion, hold, unknown state, ownership conflict | user | — |
-| Preservation-rule Git actions | unchanged | Still prohibited; stop and report |
-| Permission or sandbox approval | user | — |
-| Unknown slot or exhausted capacity | user | — |
-| Plan depth, local commit, Tester, Reviewer, acceptance | unchanged | — |
 
 Shared text for this section: [planning-common.md#full-auto-run-mode](planning-common.md#full-auto-run-mode). It applies here exactly as if written in place.

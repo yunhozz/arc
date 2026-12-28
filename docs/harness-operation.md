@@ -191,7 +191,7 @@ Check `routing-status` for the active revision and route. Successful `prepare-di
 
 ![A bridge dispatch reserves a lease, starts a supervisor, reports status and a result path, and resumes the same session when eligible](images/bridge-dispatch.svg)
 
-For native routes, verify the profile revision, launch with the host's native agent tool, and record lifecycle events with `observe`. For bridges, `run-dispatch` starts the supervisor, `observe` reports status and result path, and eligible `resume` continues the session in a new segment. See [composite dispatch](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch) for inputs, states, and cancellation.
+For native routes, verify the profile revision, launch with the host's native agent tool, and record lifecycle events with `observe`. A native role writes its profile revision on the first line of its final report, and the Orchestrator compares it with the value recorded at preparation. For bridges, `run-dispatch` starts the supervisor, `observe` reports status and result path, and eligible `resume` continues the session in a new segment. See [composite dispatch](../shared/skill/references/coordination-common.md#composite-platform-role-dispatch) for inputs, states, and cancellation.
 If the supervisor starts but its start cannot be recorded, the dispatch holds with `dispatch_start_unrecorded`. ARC stops the supervisor if its identity is confirmed and attempts to restore the worktree record.
 
 ### Execution support
@@ -265,9 +265,13 @@ ARC includes UI guidance for web, app, and terminal work. The compressed package
 
 Browser checks through a bridge dispatch require macOS or Linux, Google Chrome, and a granted `browser-cdp` service; on Windows they are held (`isolation_unavailable`). In Standalone, follow the UI evidence check in the role instructions. For a dispatch prepared through Mixed routing, the runtime checks the evidence before the dispatch can complete. Maintainers refresh the bundled skills with `scripts/update-skills.sh`. In plan work, only the final Tester checks screens with these skills; task Testers do not receive them.
 
+### Domain guides
+
+ARC includes guides for game, data, AI, backend, frontend, infrastructure, embedded, and library work. The Orchestrator picks at most two per task and follows a common procedure when none fits. A guide lists what to settle in design, how to check the result, what the environment cannot do, and which risks need approval. Approval, testing, and permission rules still apply.
+
 ### Working alongside a running bridge
 
-The Orchestrator makes no commit, branch move, or other ref change in a worktree while a bridge dispatch whose workspace is that worktree is `starting`, `running`, or `unknown`.
+The Orchestrator makes no commit, branch move, or other ref change in a worktree while a bridge dispatch whose workspace is that worktree is `starting`, `running`, or `unknown`. It also stages no files there.
 
 | Allowed | Avoid |
 |---|---|
@@ -378,7 +382,7 @@ Before work starts, the Orchestrator classifies each request into one of seven l
 | L1 Spike | Feasibility or behavior probe with a definable question and method and no retained product changes | Approve the question and method → probe → report → reclassify any follow-up implementation |
 | L2 Direct | One small, low-risk change that passes the direct-path checks | The Orchestrator edits directly |
 | L3 Small | One change unit and one verification path, with no open decisions, dependent stages, cross-component shared state, lifecycle or integration-order concerns. Behavior changes are eligible. Security, permissions, public interfaces, data loss, and migration are excluded. | Approve scope through briefing agreement → fresh Implementer with TDD → fresh Tester. Add Reviewer if risk requires. |
-| L4 Scoped | Only open decisions or Small's excluded areas (security/permissions, data loss) bar Small | Architect drafts a short design → approve the design → Implementer |
+| L4 Scoped | Only open decisions or Small's excluded areas (security/permissions, public interfaces, data loss/migration) bar Small | Architect drafts a short design → approve the design → Implementer |
 | L5 Planned | Dependent stages, cross-component integration or shared state, lifecycle or integration-order concerns, or multiple verification paths | Short design → plan → approve the plan; commit the design with the plan |
 | L6 Architectural | Several tasks must share a new contract, or the work changes a stored data format, a migration or a public interface | Confirm the start → spec → approve the spec → plan → approve the plan |
 
@@ -390,11 +394,11 @@ A workflow started before this upgrade with a plan-only `Planned` document set m
 
 ![Workflow gates from classification and approval through implementation, verification, review, and acceptance, with a recovery loop for verification failures](images/workflow-gates.svg)
 
-The Architect drafts the design and first complete spec. The Planner drafts the first complete plan. Verify the source and explicit target choice before drafting the first required document. Prepare the target before saving it for review. Before implementation handoff, verify the approved documents, document commit, and actual workspace. Targets include the current checkout, a new task branch, and a managed worktree on each platform.
+The Architect drafts the design and first complete spec. The Planner drafts the first complete plan. Verify the source and explicit target choice before drafting the first required document. Prepare the target before saving it for review. Use one workflow per approved document set. Each set contains one spec (Architectural) or one design (Planned) and one or more plans, with at most 16 documents in one planning commit. Add no plan after `init`. Before implementation handoff, verify the approved documents, document commit, and actual workspace. Targets include the current checkout, a new task branch, and a managed worktree on each platform.
 
 Verify ownership, inputs, accepted predecessors, and capacity, then assign a fresh Implementer per ready top-level task. Reserve slots within concurrency and runtime limits. Avoid concurrent edits to the same file. Specialists report to the Orchestrator, who releases dependents after acceptance and reassesses readiness as work proceeds.
 
-Low-risk work uses focused checks. Ordinary and significant work require fresh Tester verification and evidence for each criterion. Accept each planned task and create a focused commit or record a no-change result. Significant planned work gets a whole-change Reviewer review after task acceptance. Significant unplanned work gets Reviewer review before acceptance. If verification fails, hold the affected work, inspect and resolve the failure, and revalidate before proceeding.
+Low-risk work uses focused checks, including a Tester check for every cooperative plan task. For plan work, the user decides each known failure before the final Reviewer starts. Ordinary and significant work require fresh Tester verification and evidence for each criterion. Accept each planned task and create a focused commit or record a no-change result. Significant planned work gets a whole-change Reviewer review after task acceptance. Significant unplanned work gets Reviewer review before acceptance. If verification fails, hold the affected work, inspect and resolve the failure, and revalidate before proceeding.
 
 Repository commit descriptions are concise Korean.
 

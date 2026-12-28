@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import {renameSync} from 'node:fs';
+import nodeFs, {renameSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import childProcess, {spawnSync} from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
+import {Readable} from 'node:stream';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import zlib from 'node:zlib';
@@ -627,11 +628,153 @@ test('detectViolations tolerates a main worktree commit when a linked worktree i
   assertToleratedBranch(result, 'refs/heads/main');
 });
 
-test('detectViolations tolerates a branch created with a newly registered worktree', async t => {
+test('detectViolations tolerates a branch created with a newly registered worktree', withDiagnostics(async (t, subject) => {
   const main = await makeRepo(t);
   const linked = path.join(path.dirname(main), 'new-linked');
-  const result = await observeRefChange(main, () => git(main, 'worktree', 'add', '-b', 'new-wt', linked));
+  const before = await snapshotWorktree(main);
+  const diagnosticSnapshot = ({worktreeRoot, branchRef, worktreeBranches, refs, entries}) =>
+    ({worktreeRoot, branchRef, worktreeBranches, refs, entries: Object.fromEntries(entries)});
+  subject.values = {before: diagnosticSnapshot(before)};
+  git(main, 'worktree', 'add', '-b', 'new-wt', linked);
+  const after = await snapshotWorktree(main);
+  const result = detectViolations({role: 'arc_reviewer', before, after});
+  Object.assign(subject.values, {after: diagnosticSnapshot(after), result});
   assertToleratedBranch(result, 'refs/heads/new-wt');
+}));
+
+const fsError = code => Object.assign(new Error(`Injected ${code}`), {code});
+
+for (const [lookup, code] of [[1, 'EPERM'], [2, 'EPERM'], [3, 'EPERM'], [4, 'EPERM'], [5, 'EPERM'], [2, 'ENOENT']]) {
+  test(`detectViolations tolerates a new worktree after lookup ${lookup} fails once with ${code}`, async t => {
+    const main = await makeRepo(t);
+    const base = path.dirname(main);
+    const linked = path.join(base, 'new-linked');
+    const alias = path.join(await tempDir(t), 'alias');
+    await fs.symlink(base, alias, 'junction');
+    const realpath = fs.realpath;
+    let calls = 0, injected = false;
+    t.mock.method(fs, 'realpath', async (filename, ...args) => {
+      if (++calls === lookup) {
+        injected = true;
+        throw fsError(code);
+      }
+      const resolved = await realpath(filename, ...args);
+      return path.join(alias, path.relative(base, resolved));
+    });
+    const result = await observeRefChange(main, () => git(main, 'worktree', 'add', '-b', 'new-wt', linked));
+    assert.ok(injected, 'the requested lookup failed');
+    assertToleratedBranch(result, 'refs/heads/new-wt');
+  });
+}
+
+test('detectViolations rejects another worktree commit after lasting EPERM resolving its path', async t => {
+  const {main, linked} = await makeLinkedRepo(t);
+  const before = await snapshotWorktree(main);
+  git(linked, 'commit', '--allow-empty', '-m', 'other commit');
+  const realpath = fs.realpath;
+  let attempts = 0;
+  t.mock.method(fs, 'realpath', async (filename, ...args) => {
+    if (path.normalize(filename) === linked) { attempts++; throw fsError('EPERM'); }
+    return realpath(filename, ...args);
+  });
+  const after = await snapshotWorktree(main);
+  const result = detectViolations({role: 'arc_reviewer', before, after});
+  assert.equal(after.worktreeBranches, null);
+  assert.equal(result.reason, 'permission_violation_observed');
+  assert.equal(result.refsChanged, true);
+  assert.equal(attempts, 4);
+});
+
+test('detectViolations rejects branch creation after lasting EPERM resolving the target root', async t => {
+  const main = await makeRepo(t);
+  const before = await snapshotWorktree(main);
+  git(main, 'branch', 'side');
+  const realpath = fs.realpath;
+  let attempts = 0;
+  t.mock.method(fs, 'realpath', async (filename, ...args) => {
+    if (path.normalize(filename) === main) { attempts++; throw fsError('EPERM'); }
+    return realpath(filename, ...args);
+  });
+  const after = await snapshotWorktree(main);
+  const result = detectViolations({role: 'arc_reviewer', before, after});
+  assert.equal(after.worktreeRoot, main);
+  assert.equal(result.reason, 'permission_violation_observed');
+  assert.equal(result.refsChanged, true);
+  assert.equal(attempts, 8, 'four root lookups and four listed target lookups');
+});
+
+test('detectViolations tolerates another commit with a locked worktree missing from disk', async t => {
+  const {main, linked} = await makeLinkedRepo(t);
+  const missing = path.join(path.dirname(main), 'missing');
+  git(main, 'worktree', 'add', '--lock', '-b', 'missing-wt', missing);
+  await fs.rm(missing, {recursive: true});
+  const before = await snapshotWorktree(main);
+  assert.equal(before.worktreeBranches[missing], 'refs/heads/missing-wt');
+  git(linked, 'commit', '--allow-empty', '-m', 'other commit');
+  const after = await snapshotWorktree(main);
+  assert.equal(after.worktreeBranches[missing], 'refs/heads/missing-wt');
+  assertToleratedBranch(detectViolations({role: 'arc_reviewer', before, after}), 'refs/heads/other-wt');
+});
+
+function failedRead() {
+  return Readable.from((async function* () {
+    yield Buffer.from('partial read');
+    throw fsError('EPERM');
+  })());
+}
+
+for (const [failure, changed, violation] of [
+  ['one stream error', false, false],
+  ['one lstat EPERM', false, false],
+  ['lasting stream errors', false, true],
+  ['one stream error', true, true],
+]) {
+  test(`snapshotWorktree compares ${changed ? 'changed' : 'unchanged'} dirty content after ${failure}`, async t => {
+    const main = await makeRepo(t);
+    const dirty = path.join(main, 'dirty.txt');
+    const before = await snapshotWorktree(main);
+    if (changed) await fs.writeFile(dirty, 'different dirty content\n');
+    const {lstat} = fs;
+    const {createReadStream} = nodeFs;
+    let injected = 0, stats = 0;
+    t.mock.method(fs, 'lstat', async (filename, ...args) => {
+      if (filename === dirty) {
+        stats++;
+        if (failure === 'one lstat EPERM' && injected === 0) { injected++; throw fsError('EPERM'); }
+      }
+      return lstat(filename, ...args);
+    });
+    t.mock.method(nodeFs, 'createReadStream', (filename, ...args) => {
+      if (filename === dirty && (failure === 'lasting stream errors' || (failure === 'one stream error' && injected === 0))) {
+        injected++;
+        return failedRead();
+      }
+      return createReadStream(filename, ...args);
+    });
+    const after = await snapshotWorktree(main);
+    const result = detectViolations({role: 'arc_reviewer', before, after});
+    assert.ok(injected > 0);
+    assert.deepEqual(result.changedPaths, violation ? ['dirty.txt'] : []);
+    assert.equal(result.reason, violation ? 'permission_violation_observed' : null);
+    assert.equal(stats, failure === 'lasting stream errors' ? 4 : 2);
+  });
+}
+
+test('snapshotWorktree spends the file retry budget only once per snapshot', async t => {
+  const main = await makeRepo(t);
+  await fs.writeFile(path.join(main, 'third.txt'), 'third\n');
+  const attempts = new Map();
+  t.mock.method(nodeFs, 'createReadStream', filename => {
+    const name = path.basename(filename);
+    attempts.set(name, (attempts.get(name) ?? 0) + 1);
+    return failedRead();
+  });
+  for (let i = 0; i < 2; i++) {
+    attempts.clear();
+    const snapshot = await snapshotWorktree(main);
+    assert.deepEqual([...snapshot.entries.keys()].sort(), ['dirty.txt', 'third.txt', 'untracked-before.txt']);
+    assert.deepEqual([...attempts.values()].sort(), [1, 1, 4]);
+  }
 });
 
 test('detectViolations tolerates deleting the branch of a removed worktree', async t => {

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -457,6 +458,39 @@ test('status accepts current Tester evidence for every required check of a commi
  assert.equal(rechecked.decision,'allow',rechecked.reason);
 });
 
+test('status accepts a committed correction only as reviewed and accepted',async t=>{
+ const {evaluateCooperative}=await import('../../lib/runtime/evaluate.mjs');
+ const f=await committedWorkflow(t),state=await f.readState(),digest=n=>'sha256:'+String(n).repeat(64),reviewed=digest(4);
+ state.tasks=[state.tasks[0],{...state.tasks[0],id:'FU1',requiredChecks:[],dependencies:['T1'],followUp:{findingIds:['F1']}}];
+ state.commits[0].postCommitFingerprint=digest(6);
+ state.commits.push({...state.commits[0],taskId:'FU1',requestId:'commit2',acceptanceId:'accept2',commit:state.target.head,paths:['fix.mjs'],postCommitFingerprint:digest(7)});
+ state.acceptances.push({id:'accept2',taskId:'FU1',source:'operator-attested',finalFingerprint:reviewed,descriptor:{parent:'b'.repeat(40)}});
+ state.checks.push({id:'review2',scope:'final',operation:'review',status:'passed',verdict:'proven',stale:false,descriptor:{kind:'source-review',paths:[f.cwd]},
+  changeFingerprint:reviewed,verificationActor:{id:'reviewer',role:'reviewer'},resultRef:'review',source:'operator-attested'});
+ const changes={tasks:{T1:digest(6),FU1:digest(7)},final:digest(5),finalBeforeCommit:reviewed};
+ const status=(mutate=()=>{})=>{
+  const input=structuredClone({state,changes});
+  mutate(input);
+  return evaluateCooperative({state:input.state,request:{command:'status'},evidence:{target:input.state.target,versions:input.state.versions,changes:input.changes}});
+ };
+ const accepted=status();
+ assert.equal(accepted.decision,'allow',accepted.reason);
+ for(const [name,mutate] of Object.entries({
+  'files or index changed':({changes})=>{changes.finalBeforeCommit=digest(8);},
+  'no recomputed fingerprint':({changes})=>{delete changes.finalBeforeCommit;},
+  'another task committed last':({state})=>{state.commits.push({...state.commits[0],requestId:'commit3',commit:state.target.head});},
+  'stale review':({state})=>{state.checks.at(-1).stale=true;},
+  'review did not pass':({state})=>{state.checks.at(-1).status='failed';},
+  'accepted fingerprint differs from the review':({state})=>{state.acceptances.at(-1).finalFingerprint=digest(8);},
+  'reviewed fingerprint differs from the acceptance':({state})=>{state.checks.at(-1).changeFingerprint=digest(8);},
+  'open finding':({state})=>{state.findings.push({id:'F2',scope:'final',origin:'final-review',status:'open',source:'operator-attested'});},
+ }))await t.test(name,()=>{
+  const held=status(mutate);
+  assert.equal(held.decision,'hold');
+  assert.deepEqual(held.ruleIds,['cooperative.verification-stale']);
+ });
+});
+
 async function plannerStart(t){
  const f=await start(t);f.call=async(command,input)=>api.runCooperativeCommand({...f.args,command,input});
  f.send=async(kind,data,messageRef)=>{const state=JSON.parse(await fs.readFile(f.statePath,'utf8'));return f.call('record',{requestId:'record:'+messageRef,expectedRevision:state.revision,actor:{id:'operator',role:'orchestrator'},evidence:{kind,messageRef,data}});};
@@ -479,6 +513,118 @@ async function plannerResult(f,requestId,{complete=false,status='succeeded'}={})
  assert.equal((await f.send('planner-result',{stageId:'stage',callRequestId:requestId,status,artifactRef:'draft:'+requestId,selfReviewRef:'self:'+requestId},'result:'+requestId)).decision,'allow');
  return f.send('planner-review',{stageId:'stage',resultRef:'result:'+requestId,full:true,complete,criteria:[{id:'C1',status:complete?'resolved':'open',judgmentRef:'judgment:'+requestId}]},'review:'+requestId);
 }
+async function preparedPlans(t,{depth,documents,first,movedSource=false}){
+ const f=await start(t),actor={id:'operator',role:'orchestrator'},intentId='intent',firstStageId='stage:first';
+ const read=async()=>JSON.parse(await fs.readFile(f.statePath,'utf8'));
+ const call=(command,input)=>api.runCooperativeCommand({...f.args,command,input});
+ const send=async(kind,messageRef,data)=>call('record',{requestId:'record:'+messageRef,expectedRevision:(await read()).revision,actor,evidence:{kind,messageRef,data}});
+ const allow=async result=>{
+  const out=await result;
+  assert.equal(out.decision,'allow',out.reason);
+  return out;
+ };
+ const fingerprint='sha256:'+'a'.repeat(64);
+ f.args.readChanges=async()=>({tasks:{},final:fingerprint,transitionSnapshot:{index:[],files:[]}});
+ const intent={depth,documents,selectionRef:'user:target',kind:'branch',candidate:'feature',base:f.target.head,workflowId:'workflow',firstStageId,sourceTarget:f.target,sourceTargetVersion:1};
+ await allow(send('approval','preparation:approval',{targetPreparation:intent}));
+ await allow(send('target-preparation','preparation:intent',{type:'intent',id:intentId,...intent,approvalRef:'preparation:approval'}));
+ const register=async(doc,id,extra={},prerequisiteRefs=[])=>{
+  const contract={document:{kind:doc.kind,path:path.join(f.cwd,doc.path),phase:'draft'},inputVersion:1,criteriaVersion:1,scopeVersion:0,...extra};
+  const approvalRef='approval:'+id;
+  await allow(send('approval',approvalRef,{plannerStage:contract,prerequisiteRefs}));
+  return send('planner-stage',id,{id,...contract,approvalRef,criteria:[{id:'C1',status:'open',judgmentRef:'criterion'}]});
+ };
+ const reserve=async stageId=>{
+  const requestId='call:'+stageId;
+  await allow(call('prepare',{requestId,expectedRevision:(await read()).revision,actor,operation:'planner-call',arguments:{stageId,kind:'initial',intent:'substantive',criterionIds:[],evidenceRefs:[]}}));
+  return requestId;
+ };
+ const firstDocument=documents.find(doc=>doc.path===first);
+ await allow(register(firstDocument,firstStageId,{targetIntentId:intentId}));
+ const firstCall=await reserve(firstStageId),firstResult='result:first',selfReviewRef='self:first';
+ await allow(send('planner-result',firstResult,{stageId:firstStageId,callRequestId:firstCall,status:'succeeded',chatDraft:{intentId,draftRef:'draft:first',selfReviewRef,complete:true}}));
+ await allow(send('target-preparation','checkpoint',{type:'checkpoint',intentId,stageId:firstStageId,resultRef:firstResult,selfReviewRef}));
+ f.args.observe=async()=>({...f.target,branch:'feature'});
+ await allow(send('target-preparation','transition',{type:'transition',intentId,checkpointRef:'checkpoint',expectedRevision:(await read()).revision,destination:{realpath:f.cwd}}));
+ if(movedSource){
+  // The first stage remains recorded under the original checkout after a worktree move.
+  const stored=await read(),source=path.join(f.dir,'source');
+  stored.targetIntents[0].sourceTarget.realpath=source;
+  stored.records.find(r=>r.messageRef==='preparation:approval').data.targetPreparation.sourceTarget.realpath=source;
+  stored.plannerLedger.stages[0].document.path=path.join(source,first);
+  await fs.writeFile(f.statePath,JSON.stringify(stored));
+ }
+ const approved=await Promise.all(documents.map(async doc=>{
+  const filename=path.join(f.cwd,doc.path),bytes=`Reviewed ${doc.path}\n`;
+  await fs.writeFile(filename,bytes);
+  return {kind:doc.kind,path:filename,contentHash:'sha256:'+createHash('sha256').update(bytes).digest('hex')};
+ }));
+ const review=(stageId,resultRef,hash,ref)=>allow(send('planner-review',ref,{stageId,resultRef,full:true,complete:true,hash,criteria:[{id:'C1',status:'resolved',judgmentRef:'reviewed'}]}));
+ const firstHash=approved[documents.indexOf(firstDocument)].contentHash,firstReview='review:first';
+ await review(firstStageId,firstResult,firstHash,firstReview);
+ const specDestination=()=>allow(send('target-preparation','destination:spec',{
+  type:'destination',intentId,transitionRef:'transition',stageId:firstStageId,resultRef:firstResult,selfReviewRef,path:first,hash:firstHash,mode:0o100644,reviewRef:firstReview,targetVersion:2,destination:{realpath:f.cwd,path:first},
+ }));
+ const registerPlan=(filename,prerequisiteRefs=[])=>register({kind:'plan',path:filename},'stage:'+filename,{},prerequisiteRefs);
+ const reviewPlans=async()=>{
+  if(depth==='Architectural')await specDestination();
+  for(const [i,doc] of documents.entries()){
+   if(doc.kind!=='plan'||doc===firstDocument)continue;
+   const stageId='stage:'+doc.path;
+   await allow(registerPlan(doc.path,depth==='Architectural'?[firstReview]:[]));
+   const callRequestId=await reserve(stageId),draftRef='draft:'+doc.path,selfReviewRef='self:'+doc.path;
+   const selfPath=path.join(f.cwd,selfReviewRef.replace(':','-'));
+   await fs.writeFile(selfPath,`Self-review for ${doc.path}\n`);
+   await allow(send('planner-evidence',draftRef,{stageId,path:approved[i].path,purpose:'draft',criterionIds:['C1']}));
+   await allow(send('planner-evidence',selfReviewRef,{stageId,path:selfPath,purpose:'self-review',criterionIds:['C1']}));
+   const resultRef='result:'+doc.path;
+   await allow(send('planner-result',resultRef,{stageId,callRequestId,status:'succeeded',artifactRef:draftRef,selfReviewRef}));
+   await review(stageId,resultRef,approved[i].contentHash,'review:'+doc.path);
+  }
+ };
+ return {send,documents:approved,registerPlan,reviewPlans};
+}
+
+const twoPlans=[{kind:'plan',path:'plan.md'},{kind:'plan',path:'plan-b.md'}];
+test('T-2: approval binds both reviewed plans by path in either order',async t=>{
+ const {send,documents,reviewPlans}=await preparedPlans(t,{depth:'Architectural',documents:[{kind:'spec',path:'spec.md'},...twoPlans],first:'spec.md'});
+ await reviewPlans();
+ const [spec,plan,second]=documents,extra={...second,path:path.join(path.dirname(second.path),'plan-c.md')};
+ const combinedHold='Current reviewed bytes required for every approved document';
+ for(const [name,data,reason] of [
+  ['complete',{documents}],
+  ['reordered',{documents:[second,spec,plan]}],
+  ['omitted',{documents:[spec,plan]},combinedHold],
+  ['extra',{documents:[...documents,extra]},combinedHold],
+  ['relative duplicate',{documents:[spec,plan,{...plan,path:'plan.md'}]},combinedHold],
+  ['unknown single plan',{...extra,path:'plan-c.md'},'Current reviewed destination bytes required for approval'],
+  ['single second plan',{...second,path:'plan-b.md'}],
+ ])await t.test(name,async()=>{
+  const result=await send('approval',name,data);
+  assert.equal(result.decision,reason?'hold':'allow',result.reason);
+  if(reason)assert.equal(result.reason,reason);
+ });
+});
+
+test('T-3: Planned approves the original first plan and a second plan at the prepared target',async t=>{
+ const {send,documents,registerPlan,reviewPlans}=await preparedPlans(t,{depth:'Planned',documents:[{kind:'design',path:'design.md'},...twoPlans.toReversed()],first:'plan.md',movedSource:true});
+ await reviewPlans();
+ const approved=await send('approval','approval:both-plans',{documents});
+ assert.equal(approved.decision,'allow',approved.reason);
+ const outside=await registerPlan('plan-c.md');
+ assert.equal(outside.decision,'hold');
+ assert.equal(outside.reason,'Plan path must match the prepared target intent');
+});
+
+test('T-3: Architectural requires the reviewed spec destination for both plan stages',async t=>{
+ const {registerPlan}=await preparedPlans(t,{depth:'Architectural',documents:[{kind:'spec',path:'spec.md'},...twoPlans],first:'spec.md'});
+ for(const {path:filename} of twoPlans){
+  const result=await registerPlan(filename,['review:first']);
+  assert.equal(result.decision,'hold');
+  assert.equal(result.reason,'Reviewed spec prerequisite is required for plan drafting');
+ }
+});
+
 test('planner cooperative reserves before response and retains unknown results across restart',async t=>{
  const f=await plannerStart(t);const d=await plannerPrepare(f,'first');assert.equal(d.decision,'allow');assert.equal(d.persisted,true);assert.equal(d.coverage.nativeVerified,false);
  let s=JSON.parse(await fs.readFile(f.statePath,'utf8'));assert.equal(s.plannerLedger.stages[0].pending,'first');assert.equal(s.plannerLedger.stages[0].calls.length,1);
@@ -617,6 +763,42 @@ async function revisionWorkflow(t){
  return {...f,state,data,git,revise,status,copyPath,revisedHash,originalPlanHash};
 }
 
+test('T-7: stored two-document workflow loads and accepts a revision',async t=>{
+ const f=await fixture(t),actor={id:'operator',role:'orchestrator'},source='operator-attested';
+ const originalHash='sha256:'+'1'.repeat(64),revisedHash='sha256:'+'2'.repeat(64);
+ const documents=['spec','plan'].map(kind=>({kind,path:path.join(f.cwd,kind+'.md'),gitPath:kind+'.md',commit:f.target.head,approvalRef:'a1',contentHash:kind==='plan'?originalHash:'sha256:'+'3'.repeat(64)}));
+ const approval={kind:'approval',messageRef:'a1',requestId:'approval:a1',revision:1,actor,source,scopeVersion:0,targetVersion:1,data:{approvalVersion:1,documentVersion:1,documents}};
+ const commit={taskId:'T1',commit:'c'.repeat(40),requestId:'commit1',observationSource:'local-git',source,paths:['code.mjs','plan.md'],acceptanceId:'acceptance:T1',postCommitFingerprint:'T1-current'};
+ const task=(id,filename,status,dependencies)=>({id,paths:[path.join(f.cwd,filename),documents[1].path],criteria:['works'],requiredChecks:[],dependencies,approvalRef:'a1',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,status});
+ const state={
+  schemaVersion:1,workflowKind:'cooperative',contractVersion:1,workflowId:'workflow',revision:1,mode:'plan',
+  coverage:{provenance:source,nativeVerified:false,enforcement:'cooperative'},versions:await bootstrap.cooperativeVersions(),target:f.target,targetVersion:1,scopeVersion:0,
+  actors:[{actor,source}],selections:[{...f.input.selection,actor,source,targetVersion:1}],assignments:[],identities:[],leases:[],scopes:[],approvals:[],documents:[],
+  tasks:[task('T1','code.mjs','committed',[]),task('T2','other.mjs','pending',['T1'])],requests:[],
+  intents:[{operation:'commit',requestId:commit.requestId,taskId:'T1',status:'succeeded',fingerprint:'sha256:'+'4'.repeat(64)}],results:[],
+  checks:[{taskId:'T1',scope:'task',source}],findings:[],acceptances:[{taskId:'T1',scope:'task',source,id:commit.acceptanceId,approval}],commits:[commit],
+  audit:[{command:'init',revision:0,actor,source}],unresolved:[],records:[approval],targetHistory:[],plannerLedger:{version:1,stages:[]},
+ };
+ await fs.mkdir(path.dirname(f.statePath),{recursive:true});
+ await fs.writeFile(f.statePath,JSON.stringify(state));
+ const args={...f.args,readChanges:async()=>({tasks:{T1:'T1-current'}})};
+ const status=await api.runCooperativeCommand({...args,command:'status',input:undefined});
+ assert.equal(status.decision,'allow',status.reason);
+ for(const key of ['records','tasks','commits'])assert.deepEqual(status.state[key],state[key]);
+
+ const revisedDocuments=documents.map(doc=>({...doc,approvalRef:'a2'}));
+ const data={approvalVersion:2,documentVersion:2,documents:revisedDocuments,affectedTaskIds:['T2'],documentRevision:{documents:[{
+  kind:'plan',gitPath:'plan.md',contentHash:revisedHash,copyPath:path.join(f.target.gitCommonDir,'arc/handoff/workflow/plan-revisions/v2.md'),
+ }]}};
+ const git={target:f.target,stagedPaths:[],workingPaths:[],untrackedPaths:[],docsCommit:{commit:f.target.head,paths:documents.map(doc=>doc.gitPath),documents:revisedDocuments},documents:documents.map(doc=>({
+  ...doc,observedHash:doc.contentHash,headHash:doc.contentHash,currentHash:doc.kind==='plan'?revisedHash:doc.contentHash,touchingCommits:doc.kind==='plan'?[commit.commit]:[],copyValid:true,
+ }))};
+ const revised=await api.runCooperativeCommand({...args,readGit:async()=>git,readCopy:async()=>({ok:true}),command:'record',input:{
+  requestId:'approval:a2',expectedRevision:state.revision,actor,evidence:{kind:'approval',messageRef:'a2',data},
+ }});
+ assert.equal(revised.decision,'allow',revised.reason);
+});
+
 test('assignment-end record keeps history and intent status',async t=>{
  const f=await revisionWorkflow(t),{state}=f;
  const intent={requestId:'assign:T2',operation:'assign-agent',taskId:'T2',status:'succeeded',revision:state.revision,
@@ -689,7 +871,11 @@ test('document revision schema errors are not stored',async t=>{
   'extra document field':d=>{d.documentRevision.documents[0].extra=true;},
   'unsupported kind':d=>{d.documentRevision.documents[0].kind='code';},
   'duplicate gitPath':d=>{d.documentRevision.documents.push({...d.documentRevision.documents[0],kind:'spec'});},
-  'duplicate kind':d=>{d.documentRevision.documents.push({...d.documentRevision.documents[0],gitPath:'other.md'});},
+  'duplicate spec kind':d=>{
+   const first=d.documentRevision.documents[0];
+   first.kind='spec';
+   d.documentRevision.documents.push({...first,gitPath:'other.md'});
+  },
   'invalid hash':d=>{d.documentRevision.documents[0].contentHash='sha256:short';},
   'relative copy path':d=>{d.documentRevision.documents[0].copyPath='copy.md';},
   'non-normalized copy path':d=>{d.documentRevision.documents[0].copyPath=f.cwd+'/../copy.md';},
@@ -853,6 +1039,74 @@ async function versionCommand(f,command,input,options={}){
   requestId:'versions:'+revision,expectedRevision:revision,actor:{id:'operator',role:'orchestrator'},...input,
  }});
 }
+
+async function legacyFingerprintWorkflow(t,mutate=()=>{}){
+ const {fingerprintRequest}=await import('../../lib/runtime/store.mjs');
+ const {taskFingerprint}=await import('../../lib/runtime/verification.mjs');
+ const f=await committedWorkflow(t),versions=await driftVersions(f,['runtimeHash']),state=await f.readState();
+ const code=path.join(f.cwd,'code.mjs'),gone=path.join(f.cwd,'gone.mjs');
+ const snapshot={scope:'task',taskId:'T1',target:Object.fromEntries(Object.entries(state.target).filter(([key])=>key!=='head')),paths:[code,gone],
+  index:[{path:code,entry:`100644 ${'d'.repeat(40)} 0\tcode.mjs`}],
+  rows:[{path:code,mode:0o644,hash:'sha256:'+'e'.repeat(64)},{path:gone,deleted:true}]};
+ const legacy=fingerprintRequest(snapshot),current=taskFingerprint(snapshot);
+ assert.notEqual(legacy,current);
+ Object.assign(state.commits[0],{fingerprint:legacy,postCommitFingerprint:legacy,snapshot});
+ mutate(state.commits[0],{current,taskFingerprint,fingerprintRequest});
+ await f.writeState(state);
+ const before=await f.readState(),recorded=await recordVersion(f,versions);
+ assert.equal(recorded.decision,'allow',recorded.reason);
+ const readChanges=T1=>async()=>({tasks:{T1},final:'sha256:'+'f'.repeat(64)});
+ const status=T1=>api.runCooperativeCommand({cwd:f.cwd,workflowId:f.args.workflowId,observe:f.observe,readChanges:readChanges(T1),command:'status'});
+ return {...f,before,after:await f.readState(),snapshot,legacy,current,status,readChanges};
+}
+const otherFingerprint='sha256:'+'9'.repeat(64);
+
+test('version transition converts a committed task fingerprint from its own snapshot',async t=>{
+ const f=await legacyFingerprintWorkflow(t),[commit]=f.after.commits;
+ assert.equal(f.after.versions.runtime,'cooperative-9');
+ assert.equal(commit.postCommitFingerprint,f.current);
+ assert.equal(commit.fingerprint,f.legacy);
+ assert.deepEqual(commit.snapshot,f.snapshot);
+ assert.deepEqual(commit.snapshotConnections,[{commit:commit.commit,requestId:f.after.versionHistory.at(-1).requestId,snapshot:f.snapshot,fingerprint:f.current}]);
+ assert.deepEqual(f.after.checks,f.before.checks);
+ const unchanged=await f.status(f.current);
+ assert.equal(unchanged.decision,'allow',unchanged.reason);
+ assert.deepEqual((await f.status(otherFingerprint)).ruleIds,['cooperative.verification-stale']);
+});
+test('version transition converts from the latest connected snapshot',async t=>{
+ let latest;
+ const f=await legacyFingerprintWorkflow(t,(commit,{fingerprintRequest})=>{
+  latest={...structuredClone(commit.snapshot),rows:commit.snapshot.rows.slice(0,1)};
+  const fingerprint=fingerprintRequest(latest);
+  commit.snapshotConnections=[{commit:'d'.repeat(40),requestId:'commit2',snapshot:latest,fingerprint}];
+  commit.postCommitFingerprint=fingerprint;
+ });
+ const [commit]=f.after.commits;
+ assert.equal(commit.snapshotConnections.length,2);
+ assert.deepEqual(commit.snapshotConnections[1].snapshot,latest);
+ assert.equal(commit.postCommitFingerprint,commit.snapshotConnections[1].fingerprint);
+});
+for(const [name,mutate] of Object.entries({
+ 'no snapshot':commit=>{delete commit.snapshot;},
+ 'snapshot does not match the fingerprint':commit=>{commit.postCommitFingerprint=otherFingerprint;},
+ 'already current':(commit,{current})=>{commit.postCommitFingerprint=current;},
+}))test(`version transition keeps the commit record (${name})`,async t=>{
+ const f=await legacyFingerprintWorkflow(t,mutate);
+ assert.deepEqual(f.after.commits,f.before.commits);
+});
+test('a Tester recheck releases a committed task that could not be converted',async t=>{
+ const f=await legacyFingerprintWorkflow(t,commit=>{delete commit.snapshot;}),now=otherFingerprint;
+ assert.deepEqual((await f.status(now)).ruleIds,['cooperative.verification-stale']);
+ const data={scope:'task',actor:{id:'tester:again',role:'tester'},descriptor:f.after.tasks[0].requiredChecks[0],changeFingerprint:now};
+ const options={readChanges:f.readChanges(now)};
+ const {revision}=await f.readState();
+ const prepared=await versionCommand(f,'prepare',{operation:'check',taskId:'T1',arguments:data},options);
+ assert.equal(prepared.decision,'allow',prepared.reason);
+ const recorded=await versionCommand(f,'result',{intentId:'versions:'+revision,result:{status:'succeeded',messageRef:'tester:again',data:{...data,taskId:'T1',verdict:'proven'}}},options);
+ assert.equal(recorded.decision,'allow',recorded.reason);
+ const released=await f.status(now);
+ assert.equal(released.decision,'allow',released.reason);
+});
 
 test('version transition accepts changed policy and runtime hashes',async t=>{
  for(const keys of [['policyHash'],['runtimeHash'],['policyHash','runtimeHash']]){

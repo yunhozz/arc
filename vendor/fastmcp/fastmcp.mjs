@@ -37475,8 +37475,8 @@ var init_file_type = __esm({
   }
 });
 
-// node_modules/fastmcp/dist/chunk-NL7BDRYT.js
-import { createHash as createHash2, randomBytes as randomBytes4 } from "crypto";
+// node_modules/fastmcp/dist/auth-22639a93.js
+import { createCipheriv, createDecipheriv, createHash, createHmac, pbkdf2, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "crypto";
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -40520,22 +40520,17 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
-// node_modules/fastmcp/dist/chunk-NL7BDRYT.js
-import { createHmac } from "crypto";
-import { timingSafeEqual } from "crypto";
-import { createHmac as createHmac2, pbkdf2, randomBytes } from "crypto";
+// node_modules/fastmcp/dist/auth-22639a93.js
 import { promisify } from "util";
-import { createHash, randomBytes as randomBytes2 } from "crypto";
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes as randomBytes3,
-  scryptSync
-} from "crypto";
-function getAuthSession(session) {
-  if (!session) {
-    throw new Error("Session is not authenticated");
+var cancelResponseBody = async (response) => {
+  if (!response.body) return;
+  try {
+    await response.body.cancel();
+  } catch {
   }
+};
+function getAuthSession(session) {
+  if (!session) throw new Error("Session is not authenticated");
   return session;
 }
 function requireAll(...checks) {
@@ -40565,22 +40560,17 @@ function requireScopes(...requiredScopes) {
 }
 function passes(check2, auth) {
   const result = typeof check2 === "function" ? check2(auth) : check2;
-  if (typeof result?.then === "function") {
-    Promise.resolve(result).catch(() => {
-    });
-  }
+  if (typeof result?.then === "function") Promise.resolve(result).catch(() => {
+  });
   return result === true;
 }
 var DEFAULT_ACCESS_TOKEN_TTL = 3600;
 var DEFAULT_ACCESS_TOKEN_TTL_NO_REFRESH = 31536e3;
-var DEFAULT_REFRESH_TOKEN_TTL = 2592e3;
 var TOKEN_ENDPOINT_AUTH_METHODS = [
   "client_secret_basic",
   "client_secret_post",
   "none"
 ];
-var DEFAULT_AUTHORIZATION_CODE_TTL = 300;
-var DEFAULT_TRANSACTION_TTL = 600;
 var DEFAULT_UPSTREAM_REQUEST_TIMEOUT_MS = 1e4;
 var STORAGE_KEY_PREFIX = {
   client: "client:",
@@ -40620,9 +40610,6 @@ var proxyDcrClientStorageSchema = external_exports.object({
   redirectUris: external_exports.array(external_exports.string()),
   registeredAt: storedDateSchema,
   source: external_exports.literal("cimd").optional(),
-  // Optional: registrations written before it was recorded do not carry it.
-  // Listed so that it survives a read — an unlisted key is stripped, which
-  // would quietly turn every confidential client back into a legacy one.
   tokenEndpointAuthMethod: external_exports.enum(TOKEN_ENDPOINT_AUTH_METHODS).optional()
 });
 var upstreamTokenSetStorageSchema = external_exports.object({
@@ -40651,13 +40638,10 @@ var upstreamCodeStorageSchema = external_exports.object({
   code: external_exports.string().min(1),
   scope: external_exports.array(external_exports.string())
 });
-var storedClientCodeSchema = external_exports.union([
-  clientCodeStorageSchema,
-  clientCodeStorageSchema.omit({ upstreamTokens: true }).extend({
-    codeChallenge: external_exports.string().min(1),
-    upstreamCode: upstreamCodeStorageSchema
-  }).refine(({ codeChallengeMethod }) => codeChallengeMethod === "S256")
-]);
+var storedClientCodeSchema = external_exports.union([clientCodeStorageSchema, clientCodeStorageSchema.omit({ upstreamTokens: true }).extend({
+  codeChallenge: external_exports.string().min(1),
+  upstreamCode: upstreamCodeStorageSchema
+}).refine(({ codeChallengeMethod }) => codeChallengeMethod === "S256")]);
 var spentClientCodeStorageSchema = external_exports.object({
   expiresAt: storedDateSchema,
   used: external_exports.literal(true)
@@ -40690,26 +40674,23 @@ var OAuthProxyStateStore = class {
     this.registeredClientsByClientId.set(client.clientId, client);
   }
   /**
-   * Atomically consume an authorization code. At most one caller — across all
-   * processes sharing the storage — can receive a given code, which is what
-   * makes single use enforceable (RFC 6749 §4.1.2).
-   *
-   * Spent codes are taken too, so the caller must write the tombstone back
-   * with `markClientCodeSpent` to keep reporting the precise error on the
-   * attempt after this one.
-   */
+  * Atomically consume an authorization code. At most one caller — across all
+  * processes sharing the storage — can receive a given code, which is what
+  * makes single use enforceable (RFC 6749 §4.1.2).
+  *
+  * Spent codes are taken too, so the caller must write the tombstone back
+  * with `markClientCodeSpent` to keep reporting the precise error on the
+  * attempt after this one.
+  */
   async consumeClientCode(code) {
-    const stored = await this.takeFromStorage(
-      "".concat(STORAGE_KEY_PREFIX.code).concat(code)
-    );
+    const stored = await this.takeFromStorage("".concat(STORAGE_KEY_PREFIX.code).concat(code));
     const spent = spentClientCodeStorageSchema.safeParse(stored);
-    if (spent.success) {
-      return this.isExpired(spent.data.expiresAt) ? null : { expiresAt: spent.data.expiresAt, status: "spent" };
-    }
+    if (spent.success) return this.isExpired(spent.data.expiresAt) ? null : {
+      expiresAt: spent.data.expiresAt,
+      status: "spent"
+    };
     const parsed = storedClientCodeSchema.safeParse(stored);
-    if (!parsed.success || this.isExpired(parsed.data.expiresAt)) {
-      return null;
-    }
+    if (!parsed.success || this.isExpired(parsed.data.expiresAt)) return null;
     return {
       clientCode: parsed.data,
       expiresAt: parsed.data.expiresAt,
@@ -40717,44 +40698,32 @@ var OAuthProxyStateStore = class {
     };
   }
   /**
-   * Atomically consume a transaction, so a callback can only be redeemed once
-   * no matter which instance it lands on.
-   */
+  * Atomically consume a transaction, so a callback can only be redeemed once
+  * no matter which instance it lands on.
+  */
   async consumeTransaction(transactionId) {
-    const stored = await this.takeFromStorage(
-      "".concat(STORAGE_KEY_PREFIX.transaction).concat(transactionId)
-    );
+    const stored = await this.takeFromStorage("".concat(STORAGE_KEY_PREFIX.transaction).concat(transactionId));
     const parsed = oauthTransactionStorageSchema.safeParse(stored);
-    if (!parsed.success || this.isExpired(parsed.data.expiresAt)) {
-      return null;
-    }
+    if (!parsed.success || this.isExpired(parsed.data.expiresAt)) return null;
     return parsed.data;
   }
   async deleteTransaction(transactionId) {
-    await this.tokenStorage.delete(
-      "".concat(STORAGE_KEY_PREFIX.transaction).concat(transactionId)
-    );
+    await this.tokenStorage.delete("".concat(STORAGE_KEY_PREFIX.transaction).concat(transactionId));
   }
   /**
-   * A client carrying `expiresAt` is a cached resolution rather than a
-   * permanent registration (CIMD), so a lapsed copy is dropped and reported as
-   * a miss — the caller re-resolves it from the source of truth.
-   */
+  * A client carrying `expiresAt` is a cached resolution rather than a
+  * permanent registration (CIMD), so a lapsed copy is dropped and reported as
+  * a miss — the caller re-resolves it from the source of truth.
+  */
   async getRegisteredClientByClientId(clientId) {
     const cached3 = this.registeredClientsByClientId.get(clientId);
     if (cached3) {
-      if (!cached3.expiresAt || !this.isExpired(cached3.expiresAt)) {
-        return cached3;
-      }
+      if (!cached3.expiresAt || !this.isExpired(cached3.expiresAt)) return cached3;
       this.registeredClientsByClientId.delete(clientId);
     }
-    const stored = await this.tokenStorage.get(
-      "".concat(STORAGE_KEY_PREFIX.client).concat(clientId)
-    );
+    const stored = await this.tokenStorage.get("".concat(STORAGE_KEY_PREFIX.client).concat(clientId));
     const parsed = proxyDcrClientStorageSchema.safeParse(stored);
-    if (!parsed.success) {
-      return null;
-    }
+    if (!parsed.success) return null;
     if (parsed.data.expiresAt && this.isExpired(parsed.data.expiresAt)) {
       await this.tokenStorage.delete("".concat(STORAGE_KEY_PREFIX.client).concat(clientId));
       return null;
@@ -40763,17 +40732,13 @@ var OAuthProxyStateStore = class {
     return parsed.data;
   }
   /**
-   * Read a transaction without consuming it. Used by the consent screen, which
-   * has to hand the same transaction back to the upstream redirect.
-   */
+  * Read a transaction without consuming it. Used by the consent screen, which
+  * has to hand the same transaction back to the upstream redirect.
+  */
   async getTransaction(transactionId) {
-    const stored = await this.tokenStorage.get(
-      "".concat(STORAGE_KEY_PREFIX.transaction).concat(transactionId)
-    );
+    const stored = await this.tokenStorage.get("".concat(STORAGE_KEY_PREFIX.transaction).concat(transactionId));
     const parsed = oauthTransactionStorageSchema.safeParse(stored);
-    if (!parsed.success) {
-      return null;
-    }
+    if (!parsed.success) return null;
     if (this.isExpired(parsed.data.expiresAt)) {
       await this.deleteTransaction(transactionId);
       return null;
@@ -40781,37 +40746,24 @@ var OAuthProxyStateStore = class {
     return parsed.data;
   }
   /**
-   * Record that an authorization code has been redeemed, so a later attempt
-   * gets "already used" rather than looking like an unknown code. Keyed and
-   * expiring exactly like the code it replaces, so it cannot outlive it.
-   */
+  * Record that an authorization code has been redeemed, so a later attempt
+  * gets "already used" rather than looking like an unknown code. Keyed and
+  * expiring exactly like the code it replaces, so it cannot outlive it.
+  */
   async markClientCodeSpent(code, expiresAt) {
-    await this.tokenStorage.save(
-      "".concat(STORAGE_KEY_PREFIX.code).concat(code),
-      { expiresAt, used: true },
-      this.getTtlSeconds(expiresAt)
-    );
+    await this.tokenStorage.save("".concat(STORAGE_KEY_PREFIX.code).concat(code), {
+      expiresAt,
+      used: true
+    }, this.getTtlSeconds(expiresAt));
   }
   async saveClientCode(clientCode) {
-    await this.tokenStorage.save(
-      "".concat(STORAGE_KEY_PREFIX.code).concat(clientCode.code),
-      clientCode,
-      this.getTtlSeconds(clientCode.expiresAt)
-    );
+    await this.tokenStorage.save("".concat(STORAGE_KEY_PREFIX.code).concat(clientCode.code), clientCode, this.getTtlSeconds(clientCode.expiresAt));
   }
   async saveRegisteredClient(client) {
-    await this.tokenStorage.save(
-      "".concat(STORAGE_KEY_PREFIX.client).concat(client.clientId),
-      client,
-      client.expiresAt ? this.getTtlSeconds(client.expiresAt) : void 0
-    );
+    await this.tokenStorage.save("".concat(STORAGE_KEY_PREFIX.client).concat(client.clientId), client, client.expiresAt ? this.getTtlSeconds(client.expiresAt) : void 0);
   }
   async saveTransaction(transaction) {
-    await this.tokenStorage.save(
-      "".concat(STORAGE_KEY_PREFIX.transaction).concat(transaction.id),
-      transaction,
-      this.getTtlSeconds(transaction.expiresAt)
-    );
+    await this.tokenStorage.save("".concat(STORAGE_KEY_PREFIX.transaction).concat(transaction.id), transaction, this.getTtlSeconds(transaction.expiresAt));
   }
   getTtlSeconds(expiresAt) {
     const millisecondsUntilExpiry = expiresAt.getTime() - Date.now();
@@ -40821,36 +40773,25 @@ var OAuthProxyStateStore = class {
     return expiresAt.getTime() < Date.now();
   }
   /**
-   * Prefer the storage's atomic take. Falling back to get + delete leaves a
-   * window in which two processes can both observe the same value, so
-   * multi-process deployments should implement `TokenStorage.take`.
-   */
+  * Prefer the storage's atomic take. Falling back to get + delete leaves a
+  * window in which two processes can both observe the same value, so
+  * multi-process deployments should implement `TokenStorage.take`.
+  */
   async takeFromStorage(key) {
-    if (this.tokenStorage.take) {
-      return this.tokenStorage.take(key);
-    }
+    if (this.tokenStorage.take) return this.tokenStorage.take(key);
     const stored = await this.tokenStorage.get(key);
-    if (stored === null) {
-      return null;
-    }
+    if (stored === null) return null;
     await this.tokenStorage.delete(key);
     return stored;
   }
 };
-var cancelResponseBody = async (response) => {
-  if (!response.body) {
-    return;
-  }
-  try {
-    await response.body.cancel();
-  } catch {
-  }
-};
-var LOOPBACK_HOSTNAMES = /* @__PURE__ */ new Set(["[::1]", "127.0.0.1", "localhost"]);
+var LOOPBACK_HOSTNAMES = /* @__PURE__ */ new Set([
+  "[::1]",
+  "127.0.0.1",
+  "localhost"
+]);
 function isRegisteredRedirectUri(requested, registeredUris) {
-  if (registeredUris.includes(requested)) {
-    return true;
-  }
+  if (registeredUris.includes(requested)) return true;
   return registeredUris.some((registered) => {
     let req;
     let reg;
@@ -40860,15 +40801,13 @@ function isRegisteredRedirectUri(requested, registeredUris) {
     } catch {
       return false;
     }
-    if (reg.protocol !== "http:" || !LOOPBACK_HOSTNAMES.has(reg.hostname)) {
-      return false;
-    }
+    if (reg.protocol !== "http:" || !LOOPBACK_HOSTNAMES.has(reg.hostname)) return false;
     req.port = reg.port;
     return req.href === reg.href;
   });
 }
 var CIMD_FETCH_TIMEOUT_MS = 5e3;
-var CIMD_CLIENT_TTL_MS = 15 * 60 * 1e3;
+var CIMD_CLIENT_TTL_MS = 9e5;
 var CIMD_MAX_RESPONSE_BYTES = 65536;
 async function resolveCimdClient(clientId, requestedRedirectUri, validateRedirectUri) {
   let url3;
@@ -40877,15 +40816,9 @@ async function resolveCimdClient(clientId, requestedRedirectUri, validateRedirec
   } catch {
     return null;
   }
-  if (url3.protocol !== "https:" || url3.search) {
-    return null;
-  }
-  if (!/^https:\/\/[^/\\]/i.test(clientId) || hasSpaceOrControl(clientId) || /[?#]/.test(clientId) || url3.pathname === "/" || hasUserinfo(clientId) || hasDotSegment(clientId)) {
-    return null;
-  }
-  if (isPrivateOrLoopbackHost(url3.hostname)) {
-    return null;
-  }
+  if (url3.protocol !== "https:" || url3.search) return null;
+  if (!/^https:\/\/[^/\\]/i.test(clientId) || hasSpaceOrControl(clientId) || /[?#]/.test(clientId) || url3.pathname === "/" || hasUserinfo(clientId) || hasDotSegment(clientId)) return null;
+  if (isPrivateOrLoopbackHost(url3.hostname)) return null;
   let response;
   try {
     response = await fetch(clientId, {
@@ -40900,35 +40833,21 @@ async function resolveCimdClient(clientId, requestedRedirectUri, validateRedirec
     return null;
   }
   const text = await readBoundedText(response);
-  if (text === null) {
-    return null;
-  }
+  if (text === null) return null;
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch {
     return null;
   }
-  if (typeof parsed !== "object" || parsed === null) {
-    return null;
-  }
+  if (typeof parsed !== "object" || parsed === null) return null;
   const doc = parsed;
-  if (doc.client_id !== clientId) {
-    return null;
-  }
-  if (!isStringArray(doc.redirect_uris) || doc.redirect_uris.length === 0) {
-    return null;
-  }
+  if (doc.client_id !== clientId) return null;
+  if (!isStringArray(doc.redirect_uris) || doc.redirect_uris.length === 0) return null;
   const redirectUris = doc.redirect_uris;
-  if (requestedRedirectUri && !isRegisteredRedirectUri(requestedRedirectUri, redirectUris)) {
-    return null;
-  }
-  if (!redirectUris.every((uri) => validateRedirectUri(uri))) {
-    return null;
-  }
-  if (!allowsNoneAuthMethod(doc)) {
-    return null;
-  }
+  if (requestedRedirectUri && !isRegisteredRedirectUri(requestedRedirectUri, redirectUris)) return null;
+  if (!redirectUris.every((uri) => validateRedirectUri(uri))) return null;
+  if (!allowsNoneAuthMethod(doc)) return null;
   const metadata = {
     client_name: optionalString(doc.client_name),
     client_uri: optionalString(doc.client_uri),
@@ -40940,7 +40859,6 @@ async function resolveCimdClient(clientId, requestedRedirectUri, validateRedirec
   return {
     callbackUrl: redirectUris[0],
     clientId,
-    // CIMD is a public-client mechanism secured by PKCE; there is no secret.
     clientSecret: void 0,
     expiresAt: new Date(Date.now() + CIMD_CLIENT_TTL_MS),
     metadata,
@@ -40950,32 +40868,24 @@ async function resolveCimdClient(clientId, requestedRedirectUri, validateRedirec
   };
 }
 function allowsNoneAuthMethod(doc) {
-  if (doc.token_endpoint_auth_methods_supported != null) {
-    return isStringArray(doc.token_endpoint_auth_methods_supported) && doc.token_endpoint_auth_methods_supported.includes("none");
-  }
-  if (doc.token_endpoint_auth_method != null) {
-    return doc.token_endpoint_auth_method === "none";
-  }
+  if (doc.token_endpoint_auth_methods_supported != null) return isStringArray(doc.token_endpoint_auth_methods_supported) && doc.token_endpoint_auth_methods_supported.includes("none");
+  if (doc.token_endpoint_auth_method != null) return doc.token_endpoint_auth_method === "none";
   return true;
 }
 function expandIPv6(host) {
   const sides = host.split("::");
-  if (sides.length > 2) {
-    return null;
-  }
+  if (sides.length > 2) return null;
   const head = sides[0] ? sides[0].split(":") : [];
   const tail = sides.length === 2 && sides[1] ? sides[1].split(":") : [];
-  if (sides.length === 1 && head.length !== 8) {
-    return null;
-  }
+  if (sides.length === 1 && head.length !== 8) return null;
   const missing = 8 - head.length - tail.length;
-  if (missing < 0) {
-    return null;
-  }
-  const parts = [...head, ...Array(missing).fill("0"), ...tail];
-  if (parts.length !== 8) {
-    return null;
-  }
+  if (missing < 0) return null;
+  const parts = [
+    ...head,
+    ...Array(missing).fill("0"),
+    ...tail
+  ];
+  if (parts.length !== 8) return null;
   const groups = parts.map((g) => Number.parseInt(g || "0", 16));
   return groups.every((g) => !Number.isNaN(g)) ? groups : null;
 }
@@ -40985,9 +40895,7 @@ function hasDotSegment(clientId) {
 function hasSpaceOrControl(value) {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
-    if (code <= 32 || code === 127) {
-      return true;
-    }
+    if (code <= 32 || code === 127) return true;
   }
   return false;
 }
@@ -40996,40 +40904,19 @@ function hasUserinfo(clientId) {
 }
 function isPrivateOrLoopbackHost(hostname3) {
   const host = hostname3.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (host === "localhost" || host.endsWith(".localhost")) {
-    return true;
-  }
-  if (host.includes(":")) {
-    return isPrivateOrLoopbackIPv6(host);
-  }
-  return /^0\./.test(host) || // 0.0.0.0/8, "this network"
-  /^127\./.test(host) || // 127.0.0.0/8, all of it loopback
-  // 100.64.0.0/10, shared (CGNAT) space — Alibaba Cloud's metadata
-  // endpoint is 100.100.100.200.
-  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || /^169\.254\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (host.includes(":")) return isPrivateOrLoopbackIPv6(host);
+  return /^0\./.test(host) || /^127\./.test(host) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || /^169\.254\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
 }
 function isPrivateOrLoopbackIPv6(host) {
   const groups = expandIPv6(host);
-  if (!groups) {
-    return false;
-  }
-  if (groups.every((g) => g === 0)) {
-    return true;
-  }
-  if (groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1) {
-    return true;
-  }
+  if (!groups) return false;
+  if (groups.every((g) => g === 0)) return true;
+  if (groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1) return true;
   const [first] = groups;
-  if ((first & 65472) === 65152) {
-    return true;
-  }
-  if ((first & 65024) === 64512) {
-    return true;
-  }
-  if (groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && (groups[5] === 0 || groups[5] === 65535)) {
-    const ipv44 = "".concat(groups[6] >> 8, ".").concat(groups[6] & 255, ".").concat(groups[7] >> 8, ".").concat(groups[7] & 255);
-    return isPrivateOrLoopbackHost(ipv44);
-  }
+  if ((first & 65472) === 65152) return true;
+  if ((first & 65024) === 64512) return true;
+  if (groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && (groups[5] === 0 || groups[5] === 65535)) return isPrivateOrLoopbackHost("".concat(groups[6] >> 8, ".").concat(groups[6] & 255, ".").concat(groups[7] >> 8, ".").concat(groups[7] & 255));
   return false;
 }
 function isStringArray(value) {
@@ -41045,17 +40932,13 @@ async function readBoundedText(response) {
     return null;
   }
   const reader = response.body?.getReader();
-  if (!reader) {
-    return null;
-  }
+  if (!reader) return null;
   const chunks = [];
   let totalBytes = 0;
   try {
     for (; ; ) {
       const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
+      if (done) break;
       totalBytes += value.byteLength;
       if (totalBytes > CIMD_MAX_RESPONSE_BYTES) {
         await reader.cancel();
@@ -41069,11 +40952,12 @@ async function readBoundedText(response) {
   return Buffer.concat(chunks).toString("utf-8");
 }
 function splitAuthorityAndPath(clientId) {
-  const rest = clientId.slice("https://".length);
+  const rest = clientId.slice(8);
   const pathStart = rest.search(/[/\\]/);
-  if (pathStart === -1) {
-    return { authority: rest, path: "" };
-  }
+  if (pathStart === -1) return {
+    authority: rest,
+    path: ""
+  };
   return {
     authority: rest.slice(0, pathStart),
     path: rest.slice(pathStart)
@@ -41081,10 +40965,6 @@ function splitAuthorityAndPath(clientId) {
 }
 var ClaimsExtractor = class {
   config;
-  // Claims that MUST NOT be copied from upstream (protect proxy's JWT integrity).
-  // "scope" is included because the proxy issues it itself as an authorization
-  // decision (see JWTClaims); a passthrough "scope" would otherwise overwrite the
-  // scope embedded in the signed FastMCP JWT, diverging from the stored mapping.
   PROTECTED_CLAIMS = /* @__PURE__ */ new Set([
     "__proto__",
     "aud",
@@ -41097,85 +40977,62 @@ var ClaimsExtractor = class {
     "nbf",
     "prototype",
     "scope",
-    // Whether a proxy token is an access or a refresh token.
     "token_use"
   ]);
   constructor(config3) {
-    if (typeof config3 === "boolean") {
-      config3 = config3 ? {} : { fromAccessToken: false, fromIdToken: false };
-    }
+    if (typeof config3 === "boolean") config3 = config3 ? {} : {
+      fromAccessToken: false,
+      fromIdToken: false
+    };
     this.config = {
       allowComplexClaims: config3.allowComplexClaims || false,
       allowedClaims: config3.allowedClaims,
       blockedClaims: config3.blockedClaims || [],
       claimPrefix: config3.claimPrefix !== void 0 ? config3.claimPrefix : false,
-      // Default: no prefix
       fromAccessToken: config3.fromAccessToken !== false,
-      // Default: true
       fromIdToken: config3.fromIdToken !== false,
-      // Default: true
       maxClaimValueSize: config3.maxClaimValueSize || 2e3
     };
   }
   /**
-   * Extract claims from a token (access token or ID token)
-   */
+  * Extract claims from a token (access token or ID token)
+  */
   async extract(token, tokenType) {
-    if (tokenType === "access" && !this.config.fromAccessToken) {
-      return null;
-    }
-    if (tokenType === "id" && !this.config.fromIdToken) {
-      return null;
-    }
-    if (!this.isJWT(token)) {
-      return null;
-    }
+    if (tokenType === "access" && !this.config.fromAccessToken) return null;
+    if (tokenType === "id" && !this.config.fromIdToken) return null;
+    if (!this.isJWT(token)) return null;
     const payload = this.decodeJWTPayload(token);
-    if (!payload) {
-      return null;
-    }
+    if (!payload) return null;
     const filtered = this.filterClaims(payload);
     return this.applyPrefix(filtered);
   }
   /**
-   * Filter proxy JWT claims down to custom claims only
-   */
+  * Filter proxy JWT claims down to custom claims only
+  */
   extractProxyClaims(claims) {
-    const entries = Object.entries(claims).filter(
-      ([key]) => !this.PROTECTED_CLAIMS.has(key)
-    );
+    const entries = Object.entries(claims).filter(([key]) => !this.PROTECTED_CLAIMS.has(key));
     return entries.length > 0 ? Object.fromEntries(entries) : null;
   }
   /**
-   * Apply prefix to claim names (if configured)
-   */
+  * Apply prefix to claim names (if configured)
+  */
   applyPrefix(claims) {
     const prefix = this.config.claimPrefix;
-    if (prefix === false || prefix === "" || prefix === void 0) {
-      return claims;
-    }
+    if (prefix === false || prefix === "" || prefix === void 0) return claims;
     const result = {};
-    for (const [key, value] of Object.entries(claims)) {
-      result["".concat(prefix).concat(key)] = value;
-    }
+    for (const [key, value] of Object.entries(claims)) result["".concat(prefix).concat(key)] = value;
     return result;
   }
   /**
-   * Decode JWT payload without signature verification
-   * Safe because token came from trusted upstream via server-to-server exchange
-   */
+  * Decode JWT payload without signature verification
+  * Safe because token came from trusted upstream via server-to-server exchange
+  */
   decodeJWTPayload(token) {
     try {
       const parts = token.split(".");
-      if (parts.length !== 3) {
-        return null;
-      }
-      const payload = JSON.parse(
-        Buffer.from(parts[1], "base64url").toString("utf-8")
-      );
-      if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-        return null;
-      }
+      if (parts.length !== 3) return null;
+      const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf-8"));
+      if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
       return payload;
     } catch (error63) {
       console.warn("Failed to decode JWT payload: ".concat(error63));
@@ -41183,20 +41040,14 @@ var ClaimsExtractor = class {
     }
   }
   /**
-   * Filter claims based on security rules
-   */
+  * Filter claims based on security rules
+  */
   filterClaims(claims) {
     const result = {};
     for (const [key, value] of Object.entries(claims)) {
-      if (this.PROTECTED_CLAIMS.has(key)) {
-        continue;
-      }
-      if (this.config.blockedClaims?.includes(key)) {
-        continue;
-      }
-      if (this.config.allowedClaims && !this.config.allowedClaims.includes(key)) {
-        continue;
-      }
+      if (this.PROTECTED_CLAIMS.has(key)) continue;
+      if (this.config.blockedClaims?.includes(key)) continue;
+      if (this.config.allowedClaims && !this.config.allowedClaims.includes(key)) continue;
       if (!this.isValidClaimValue(value)) {
         console.warn("Skipping claim '".concat(key, "' due to invalid value"));
         continue;
@@ -41206,30 +41057,24 @@ var ClaimsExtractor = class {
     return result;
   }
   /**
-   * Check if a token is in JWT format
-   */
+  * Check if a token is in JWT format
+  */
   isJWT(token) {
     return token.split(".").length === 3;
   }
   /**
-   * Validate a claim value (type and size checks)
-   */
+  * Validate a claim value (type and size checks)
+  */
   isValidClaimValue(value) {
-    if (value === null || value === void 0) {
-      return false;
-    }
+    if (value === null || value === void 0) return false;
     const type = typeof value;
     if (type === "string") {
       const maxSize = this.config.maxClaimValueSize ?? 2e3;
       return value.length <= maxSize;
     }
-    if (type === "number" || type === "boolean") {
-      return true;
-    }
+    if (type === "number" || type === "boolean") return true;
     if (Array.isArray(value) || type === "object") {
-      if (!this.config.allowComplexClaims) {
-        return false;
-      }
+      if (!this.config.allowComplexClaims) return false;
       try {
         const stringified = JSON.stringify(value);
         const maxSize = this.config.maxClaimValueSize ?? 2e3;
@@ -41252,12 +41097,12 @@ var ConsentManager = class {
     this.signingKey = signingKey || this.generateDefaultKey();
   }
   /**
-   * Create HTTP response with consent screen
-   *
-   * `cookie` is a `Set-Cookie` value that ties the request to the browser the
-   * screen is shown to. The screen may not be framed: a page that embeds it
-   * could have the user approve without seeing what they are approving.
-   */
+  * Create HTTP response with consent screen
+  *
+  * `cookie` is a `Set-Cookie` value that ties the request to the browser the
+  * screen is shown to. The screen may not be framed: a page that embeds it
+  * could have the user approve without seeing what they are approving.
+  */
   createConsentResponse(transaction, provider, options = {}) {
     const consentData = {
       clientName: options.clientName || "MCP Client",
@@ -41274,71 +41119,64 @@ var ConsentManager = class {
       "Content-Type": "text/html; charset=utf-8",
       "X-Frame-Options": "DENY"
     });
-    if (options.cookie) {
-      headers.append("Set-Cookie", options.cookie);
-    }
-    return new Response(html, { headers, status: 200 });
+    if (options.cookie) headers.append("Set-Cookie", options.cookie);
+    return new Response(html, {
+      headers,
+      status: 200
+    });
   }
   /**
-   * Generate HTML for consent screen
-   */
+  * Generate HTML for consent screen
+  */
   generateConsentScreen(data) {
     const { clientName, provider, redirectUri, scope, transactionId } = data;
     const destination = redirectUri && this.describeDestination(redirectUri);
     return '\n<!DOCTYPE html>\n<html lang="en">\n<head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title>Authorization Request</title>\n    <style>\n        * {\n            margin: 0;\n            padding: 0;\n            box-sizing: border-box;\n        }\n\n        body {\n            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;\n            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);\n            min-height: 100vh;\n            display: flex;\n            justify-content: center;\n            align-items: center;\n            padding: 20px;\n        }\n\n        .consent-container {\n            background: white;\n            border-radius: 12px;\n            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);\n            max-width: 480px;\n            width: 100%;\n            padding: 40px;\n        }\n\n        .header {\n            text-align: center;\n            margin-bottom: 30px;\n        }\n\n        .header h1 {\n            color: #1a202c;\n            font-size: 24px;\n            margin-bottom: 8px;\n        }\n\n        .header p {\n            color: #718096;\n            font-size: 14px;\n        }\n\n        .app-info {\n            background: #f7fafc;\n            border-radius: 8px;\n            padding: 20px;\n            margin-bottom: 24px;\n        }\n\n        .app-info h2 {\n            color: #2d3748;\n            font-size: 18px;\n            margin-bottom: 12px;\n        }\n\n        .app-name {\n            color: #667eea;\n            font-weight: 600;\n        }\n\n        .destination {\n            color: #4a5568;\n            font-size: 14px;\n            overflow-wrap: anywhere;\n        }\n\n        .permissions {\n            margin-top: 16px;\n        }\n\n        .permissions h3 {\n            color: #4a5568;\n            font-size: 14px;\n            margin-bottom: 8px;\n            font-weight: 600;\n        }\n\n        .permissions ul {\n            list-style: none;\n        }\n\n        .permissions li {\n            color: #718096;\n            font-size: 14px;\n            padding: 6px 0;\n            padding-left: 24px;\n            position: relative;\n        }\n\n        .permissions li:before {\n            content: "\u2713";\n            position: absolute;\n            left: 0;\n            color: #48bb78;\n            font-weight: bold;\n        }\n\n        .warning {\n            background: #fffaf0;\n            border-left: 4px solid #ed8936;\n            padding: 12px 16px;\n            margin-bottom: 24px;\n            border-radius: 4px;\n        }\n\n        .warning p {\n            color: #744210;\n            font-size: 13px;\n            line-height: 1.5;\n        }\n\n        .actions {\n            display: flex;\n            gap: 12px;\n        }\n\n        button {\n            flex: 1;\n            padding: 14px 24px;\n            border: none;\n            border-radius: 6px;\n            font-size: 16px;\n            font-weight: 600;\n            cursor: pointer;\n            transition: all 0.2s;\n        }\n\n        .approve {\n            background: #667eea;\n            color: white;\n        }\n\n        .approve:hover {\n            background: #5a67d8;\n            transform: translateY(-1px);\n            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);\n        }\n\n        .deny {\n            background: #e2e8f0;\n            color: #4a5568;\n        }\n\n        .deny:hover {\n            background: #cbd5e0;\n        }\n\n        .footer {\n            margin-top: 24px;\n            text-align: center;\n            color: #a0aec0;\n            font-size: 12px;\n        }\n    </style>\n</head>\n<body>\n    <div class="consent-container">\n        <div class="header">\n            <h1>\u{1F510} Authorization Request</h1>\n            <p>via '.concat(this.escapeHtml(provider), '</p>\n        </div>\n\n        <div class="app-info">\n            <h2>\n                <span class="app-name">').concat(this.escapeHtml((clientName || "An application").slice(0, 100)), "</span>\n                requests access\n            </h2>\n").concat(destination ? '\n            <p class="destination">\n                If you approve, you will be sent to\n                <strong>'.concat(this.escapeHtml(destination), "</strong>\n            </p>\n") : "", '\n            <div class="permissions">\n                <h3>This will allow the app to:</h3>\n                <ul>\n                    ').concat(scope.map((s) => "<li>".concat(this.escapeHtml(this.formatScope(s)), "</li>")).join(""), '\n                </ul>\n            </div>\n        </div>\n\n        <div class="warning">\n            <p>\n                <strong>\u26A0\uFE0F Important:</strong> Only approve if you trust this application.\n                By approving, you authorize it to access your account information.\n            </p>\n        </div>\n\n        <form method="POST" action="consent">\n            <input type="hidden" name="transaction_id" value="').concat(this.escapeHtml(transactionId), '">\n            <div class="actions">\n                <button type="submit" name="action" value="deny" class="deny">\n                    Deny\n                </button>\n                <button type="submit" name="action" value="approve" class="approve">\n                    Approve\n                </button>\n            </div>\n        </form>\n\n        <div class="footer">\n            <p>This consent is required to prevent unauthorized access.</p>\n        </div>\n    </div>\n</body>\n</html>\n    ').trim();
   }
   /**
-   * Sign consent data for cookie
-   */
+  * Sign consent data for cookie
+  */
   signConsentCookie(data) {
     const payload = JSON.stringify(data);
     const signature = this.sign(payload);
     return "".concat(Buffer.from(payload).toString("base64"), ".").concat(signature);
   }
   /**
-   * Validate and parse consent cookie
-   */
+  * Validate and parse consent cookie
+  */
   validateConsentCookie(cookie) {
     try {
       const [payloadB64, signature] = cookie.split(".");
-      if (!payloadB64 || !signature) {
-        return null;
-      }
+      if (!payloadB64 || !signature) return null;
       const payload = Buffer.from(payloadB64, "base64").toString("utf8");
-      const expectedSignature = this.sign(payload);
-      if (!equalsConstantTime(signature, expectedSignature)) {
-        return null;
-      }
+      if (!equalsConstantTime(signature, this.sign(payload))) return null;
       const data = JSON.parse(payload);
-      const age = Date.now() - data.timestamp;
-      if (age > 5 * 60 * 1e3) {
-        return null;
-      }
+      if (Date.now() - data.timestamp > 3e5) return null;
       return data;
     } catch {
       return null;
     }
   }
   /**
-   * Where a redirect URI leads, as the browser will read it rather than as it
-   * was typed: the parsed host, so that a look-alike character, a tab or a
-   * backslash shows for what it does. A long host keeps its end, which is the
-   * part that says whose it is.
-   */
+  * Where a redirect URI leads, as the browser will read it rather than as it
+  * was typed: the parsed host, so that a look-alike character, a tab or a
+  * backslash shows for what it does. A long host keeps its end, which is the
+  * part that says whose it is.
+  */
   describeDestination(redirectUri) {
     let url3;
     try {
       url3 = new URL(redirectUri);
     } catch {
-      return void 0;
+      return;
     }
     const host = url3.host.length > 80 ? "\u2026".concat(url3.host.slice(-80)) : url3.host;
     const path = url3.pathname.length > 80 ? "".concat(url3.pathname.slice(0, 80), "\u2026") : url3.pathname;
     return host ? "".concat(url3.protocol, "//").concat(host).concat(path) : "".concat(url3.protocol).concat(path);
   }
   /**
-   * Escape HTML to prevent XSS
-   */
+  * Escape HTML to prevent XSS
+  */
   escapeHtml(text) {
     const map2 = {
       "'": "&#x27;",
@@ -41351,27 +41189,26 @@ var ConsentManager = class {
     return text.replace(/[&<>"'/]/g, (char) => map2[char] || char);
   }
   /**
-   * Format scope for display
-   */
+  * Format scope for display
+  */
   formatScope(scope) {
-    const scopeMap = {
+    return {
       email: "Access your email address",
       openid: "Verify your identity",
       profile: "View your basic profile information",
       "read:user": "Read your user information",
       "write:user": "Modify your user information"
-    };
-    return scopeMap[scope] || scope.replace(/_/g, " ").replace(/:/g, " - ");
+    }[scope] || scope.replace(/_/g, " ").replace(/:/g, " - ");
   }
   /**
-   * Generate default signing key if none provided
-   */
+  * Generate default signing key if none provided
+  */
   generateDefaultKey() {
     return "fastmcp-consent-".concat(Date.now(), "-").concat(Math.random());
   }
   /**
-   * Sign a payload using HMAC-SHA256
-   */
+  * Sign a payload using HMAC-SHA256
+  */
   sign(payload) {
     return createHmac("sha256", this.signingKey).update(payload).digest("hex");
   }
@@ -41386,22 +41223,21 @@ var JWTIssuer = class {
   constructor(config3) {
     this.issuer = config3.issuer;
     this.audience = config3.audience;
-    this.accessTokenTtl = config3.accessTokenTtl || DEFAULT_ACCESS_TOKEN_TTL;
-    this.refreshTokenTtl = config3.refreshTokenTtl || DEFAULT_REFRESH_TOKEN_TTL;
+    this.accessTokenTtl = config3.accessTokenTtl || 3600;
+    this.refreshTokenTtl = config3.refreshTokenTtl || 2592e3;
     this.signingKey = Buffer.from(config3.signingKey);
   }
   /**
-   * Derive a signing key from a secret
-   * Uses PBKDF2 for key derivation
-   */
+  * Derive a signing key from a secret
+  * Uses PBKDF2 for key derivation
+  */
   static async deriveKey(secret, iterations = 1e5) {
     const salt = Buffer.from("fastmcp-oauth-proxy");
-    const key = await pbkdf2Async(secret, salt, iterations, 32, "sha256");
-    return key.toString("base64");
+    return (await pbkdf2Async(secret, salt, iterations, 32, "sha256")).toString("base64");
   }
   /**
-   * Issue an access token
-   */
+  * Issue an access token
+  */
   issueAccessToken(clientId, scope, additionalClaims, expiresIn) {
     const now = Math.floor(Date.now() / 1e3);
     const jti = this.generateJti();
@@ -41413,17 +41249,14 @@ var JWTIssuer = class {
       iss: this.issuer,
       jti,
       scope,
-      // Merge additional claims (custom claims from upstream)
       ...additionalClaims || {},
-      // After the spread: what kind of token this is is the proxy's call, and
-      // no additional claim may change it.
       token_use: "access"
     };
     return this.signToken(claims);
   }
   /**
-   * Issue a refresh token
-   */
+  * Issue a refresh token
+  */
   issueRefreshToken(clientId, scope, additionalClaims, expiresIn) {
     const now = Math.floor(Date.now() / 1e3);
     const jti = this.generateJti();
@@ -41435,58 +41268,44 @@ var JWTIssuer = class {
       iss: this.issuer,
       jti,
       scope,
-      // Merge additional claims (custom claims from upstream)
       ...additionalClaims || {},
-      // After the spread — see issueAccessToken.
       token_use: "refresh"
     };
     return this.signToken(claims);
   }
   /**
-   * Validate a JWT token
-   */
+  * Validate a JWT token
+  */
   async verify(token) {
     try {
       const parts = token.split(".");
-      if (parts.length !== 3) {
-        return {
-          error: "Invalid token format",
-          valid: false
-        };
-      }
+      if (parts.length !== 3) return {
+        error: "Invalid token format",
+        valid: false
+      };
       const [headerB64, payloadB64, signatureB64] = parts;
       const expectedSignature = this.sign("".concat(headerB64, ".").concat(payloadB64));
-      if (!signatureB64 || !equalsConstantTime(signatureB64, expectedSignature)) {
-        return {
-          error: "Invalid signature",
-          valid: false
-        };
-      }
-      const claims = JSON.parse(
-        Buffer.from(payloadB64, "base64url").toString("utf-8")
-      );
+      if (!signatureB64 || !equalsConstantTime(signatureB64, expectedSignature)) return {
+        error: "Invalid signature",
+        valid: false
+      };
+      const claims = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf-8"));
       const now = Math.floor(Date.now() / 1e3);
-      if (claims.exp <= now) {
-        return {
-          claims,
-          error: "Token expired",
-          valid: false
-        };
-      }
-      if (claims.iss !== this.issuer) {
-        return {
-          claims,
-          error: "Invalid issuer",
-          valid: false
-        };
-      }
-      if (claims.aud !== this.audience) {
-        return {
-          claims,
-          error: "Invalid audience",
-          valid: false
-        };
-      }
+      if (claims.exp <= now) return {
+        claims,
+        error: "Token expired",
+        valid: false
+      };
+      if (claims.iss !== this.issuer) return {
+        claims,
+        error: "Invalid issuer",
+        valid: false
+      };
+      if (claims.aud !== this.audience) return {
+        claims,
+        error: "Invalid audience",
+        valid: false
+      };
       return {
         claims,
         valid: true
@@ -41499,112 +41318,98 @@ var JWTIssuer = class {
     }
   }
   /**
-   * Generate unique JWT ID
-   */
+  * Generate unique JWT ID
+  */
   generateJti() {
     return randomBytes(16).toString("base64url");
   }
   /**
-   * Sign data with HMAC-SHA256
-   */
+  * Sign data with HMAC-SHA256
+  */
   sign(data) {
-    const hmac = createHmac2("sha256", this.signingKey);
+    const hmac = createHmac("sha256", this.signingKey);
     hmac.update(data);
     return hmac.digest("base64url");
   }
   /**
-   * Sign a JWT token
-   */
+  * Sign a JWT token
+  */
   signToken(claims) {
-    const header = {
+    const headerB64 = Buffer.from(JSON.stringify({
       alg: "HS256",
       typ: "JWT"
-    };
-    const headerB64 = Buffer.from(JSON.stringify(header)).toString("base64url");
-    const payloadB64 = Buffer.from(JSON.stringify(claims)).toString(
-      "base64url"
-    );
-    const signature = this.sign("".concat(headerB64, ".").concat(payloadB64));
-    return "".concat(headerB64, ".").concat(payloadB64, ".").concat(signature);
+    })).toString("base64url");
+    const payloadB64 = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    return "".concat(headerB64, ".").concat(payloadB64, ".").concat(this.sign("".concat(headerB64, ".").concat(payloadB64)));
   }
 };
 var CODE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
-var PKCEUtils = class _PKCEUtils {
+var PKCEUtils = class PKCEUtils2 {
   /**
-   * Generate a code challenge from a verifier
-   * @param verifier The code verifier
-   * @param method Challenge method: 'S256' or 'plain' (default: 'S256')
-   * @returns Base64URL-encoded challenge string
-   */
+  * Generate a code challenge from a verifier
+  * @param verifier The code verifier
+  * @param method Challenge method: 'S256' or 'plain' (default: 'S256')
+  * @returns Base64URL-encoded challenge string
+  */
   static generateChallenge(verifier, method = "S256") {
-    if (method === "plain") {
-      return verifier;
-    }
+    if (method === "plain") return verifier;
     if (method === "S256") {
       const hash2 = createHash("sha256");
       hash2.update(verifier);
-      return _PKCEUtils.base64URLEncode(hash2.digest());
+      return PKCEUtils2.base64URLEncode(hash2.digest());
     }
     throw new Error("Unsupported challenge method: ".concat(method));
   }
   /**
-   * Generate a complete PKCE pair (verifier + challenge)
-   * @param method Challenge method: 'S256' or 'plain' (default: 'S256')
-   * @returns Object containing verifier and challenge
-   */
+  * Generate a complete PKCE pair (verifier + challenge)
+  * @param method Challenge method: 'S256' or 'plain' (default: 'S256')
+  * @returns Object containing verifier and challenge
+  */
   static generatePair(method = "S256") {
-    const verifier = _PKCEUtils.generateVerifier();
-    const challenge = _PKCEUtils.generateChallenge(verifier, method);
+    const verifier = PKCEUtils2.generateVerifier();
     return {
-      challenge,
+      challenge: PKCEUtils2.generateChallenge(verifier, method),
       verifier
     };
   }
   /**
-   * Generate a cryptographically secure code verifier
-   * @param length Length of verifier (43-128 characters, default: 128)
-   * @returns Base64URL-encoded verifier string
-   */
+  * Generate a cryptographically secure code verifier
+  * @param length Length of verifier (43-128 characters, default: 128)
+  * @returns Base64URL-encoded verifier string
+  */
   static generateVerifier(length = 128) {
-    if (length < 43 || length > 128) {
-      throw new Error("PKCE verifier length must be between 43 and 128");
-    }
+    if (length < 43 || length > 128) throw new Error("PKCE verifier length must be between 43 and 128");
     const byteLength = Math.ceil(length * 3 / 4);
-    const randomBytesBuffer = randomBytes2(byteLength);
-    return _PKCEUtils.base64URLEncode(randomBytesBuffer).slice(0, length);
+    const randomBytesBuffer = randomBytes(byteLength);
+    return PKCEUtils2.base64URLEncode(randomBytesBuffer).slice(0, length);
   }
   /**
-   * Validate a code verifier against a challenge
-   * @param verifier The code verifier to validate
-   * @param challenge The expected challenge
-   * @param method The challenge method used
-   * @returns True if verifier matches challenge
-   */
+  * Validate a code verifier against a challenge
+  * @param verifier The code verifier to validate
+  * @param challenge The expected challenge
+  * @param method The challenge method used
+  * @returns True if verifier matches challenge
+  */
   static validateChallenge(verifier, challenge, method) {
-    if (!verifier || !challenge) {
-      return false;
-    }
-    if (!CODE_VERIFIER.test(verifier)) {
-      return false;
-    }
-    if (method === "plain") {
-      return equalsConstantTime(verifier, challenge);
-    }
-    if (method === "S256") {
-      const computedChallenge = _PKCEUtils.generateChallenge(verifier, "S256");
-      return equalsConstantTime(computedChallenge, challenge);
-    }
+    if (!verifier || !challenge) return false;
+    if (!CODE_VERIFIER.test(verifier)) return false;
+    if (method === "plain") return equalsConstantTime(verifier, challenge);
+    if (method === "S256") return equalsConstantTime(PKCEUtils2.generateChallenge(verifier, "S256"), challenge);
     return false;
   }
   /**
-   * Encode a buffer as base64url (RFC 4648)
-   * @param buffer Buffer to encode
-   * @returns Base64URL-encoded string
-   */
+  * Encode a buffer as base64url (RFC 4648)
+  * @param buffer Buffer to encode
+  * @returns Base64URL-encoded string
+  */
   static base64URLEncode(buffer) {
     return buffer.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
   }
 };
+var MAX_TIMER_DELAY_MS$1 = 2147483647;
+function usableTimerDelay(value, fallback) {
+  return value && value >= 1 && value <= MAX_TIMER_DELAY_MS$1 ? value : fallback;
+}
 var EncryptedTokenStorage = class {
   algorithm = "aes-256-gcm";
   backend;
@@ -41624,54 +41429,36 @@ var EncryptedTokenStorage = class {
     return this.decryptStored(await this.backend.get(key));
   }
   async save(key, value, ttl) {
-    const encrypted = await this.encrypt(
-      JSON.stringify(value),
-      this.encryptionKey
-    );
+    const encrypted = await this.encrypt(JSON.stringify(value), this.encryptionKey);
     await this.backend.save(key, encrypted, ttl);
   }
   /**
-   * Delegates to the backend so that the atomicity of the underlying store is
-   * preserved; falls back to get + delete when the backend cannot do better.
-   */
+  * Delegates to the backend so that the atomicity of the underlying store is
+  * preserved; falls back to get + delete when the backend cannot do better.
+  */
   async take(key) {
-    if (this.backend.take) {
-      return this.decryptStored(await this.backend.take(key));
-    }
+    if (this.backend.take) return this.decryptStored(await this.backend.take(key));
     const value = await this.get(key);
-    if (value === null) {
-      return null;
-    }
+    if (value === null) return null;
     await this.backend.delete(key);
     return value;
   }
   async decrypt(ciphertext, key) {
     const parts = ciphertext.split(":");
-    if (parts.length !== 3) {
-      throw new Error("Invalid encrypted data format");
-    }
+    if (parts.length !== 3) throw new Error("Invalid encrypted data format");
     const [ivHex, authTagHex, encrypted] = parts;
     const iv = Buffer.from(ivHex, "hex");
     const authTag = Buffer.from(authTagHex, "hex");
-    const decipher = createDecipheriv(this.algorithm, key, iv, {
-      authTagLength: 16
-    });
-    decipher.setAuthTag(
-      authTag
-    );
+    const decipher = createDecipheriv(this.algorithm, key, iv, { authTagLength: 16 });
+    decipher.setAuthTag(authTag);
     let decrypted = decipher.update(encrypted, "hex", "utf8");
     decrypted += decipher.final("utf8");
     return decrypted;
   }
   async decryptStored(encrypted) {
-    if (!encrypted) {
-      return null;
-    }
+    if (!encrypted) return null;
     try {
-      const decrypted = await this.decrypt(
-        encrypted,
-        this.encryptionKey
-      );
+      const decrypted = await this.decrypt(encrypted, this.encryptionKey);
       return JSON.parse(decrypted);
     } catch (error63) {
       console.error("Failed to decrypt value:", error63);
@@ -41679,10 +41466,8 @@ var EncryptedTokenStorage = class {
     }
   }
   async encrypt(plaintext, key) {
-    const iv = randomBytes3(16);
-    const cipher = createCipheriv(this.algorithm, key, iv, {
-      authTagLength: 16
-    });
+    const iv = randomBytes(16);
+    const cipher = createCipheriv(this.algorithm, key, iv, { authTagLength: 16 });
     let encrypted = cipher.update(plaintext, "utf8", "hex");
     encrypted += cipher.final("hex");
     const authTag = cipher.getAuthTag();
@@ -41693,30 +41478,21 @@ var MemoryTokenStorage = class {
   cleanupInterval = null;
   store = /* @__PURE__ */ new Map();
   constructor(cleanupIntervalMs = 6e4) {
-    this.cleanupInterval = setInterval(
-      () => void this.cleanup(),
-      cleanupIntervalMs
-    );
+    this.cleanupInterval = setInterval(() => void this.cleanup(), usableTimerDelay(cleanupIntervalMs, 6e4));
     this.cleanupInterval.unref?.();
   }
   async cleanup() {
     const now = Date.now();
     const keysToDelete = [];
-    for (const [key, entry] of this.store.entries()) {
-      if (entry.expiresAt < now) {
-        keysToDelete.push(key);
-      }
-    }
-    for (const key of keysToDelete) {
-      this.store.delete(key);
-    }
+    for (const [key, entry] of this.store.entries()) if (entry.expiresAt <= now) keysToDelete.push(key);
+    for (const key of keysToDelete) this.store.delete(key);
   }
   async delete(key) {
     this.store.delete(key);
   }
   /**
-   * Destroy the storage and clear cleanup interval
-   */
+  * Destroy the storage and clear cleanup interval
+  */
   destroy() {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
@@ -41726,38 +41502,34 @@ var MemoryTokenStorage = class {
   }
   async get(key) {
     const entry = this.store.get(key);
-    if (!entry) {
-      return null;
-    }
-    if (entry.expiresAt < Date.now()) {
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
       this.store.delete(key);
       return null;
     }
     return entry.value;
   }
   async save(key, value, ttl) {
-    const expiresAt = ttl ? Date.now() + ttl * 1e3 : Number.MAX_SAFE_INTEGER;
+    const expiresAt = ttl === void 0 ? Number.MAX_SAFE_INTEGER : Date.now() + ttl * 1e3;
     this.store.set(key, {
       expiresAt,
       value
     });
   }
   /**
-   * Get the number of stored items
-   */
+  * Get the number of stored items
+  */
   size() {
     return this.store.size;
   }
   /**
-   * Atomic by construction: the read and the delete happen in a single
-   * synchronous block, so no other task can observe the value in between.
-   */
+  * Atomic by construction: the read and the delete happen in a single
+  * synchronous block, so no other task can observe the value in between.
+  */
   async take(key) {
     const entry = this.store.get(key);
     this.store.delete(key);
-    if (!entry || entry.expiresAt < Date.now()) {
-      return null;
-    }
+    if (!entry || entry.expiresAt <= Date.now()) return null;
     return entry.value;
   }
 };
@@ -41771,7 +41543,7 @@ var DEFAULT_PORTS = {
 };
 var GENERATED_ID = /^[\w-]{43}$/;
 var OAUTH_ERROR_TEXT = /^[\x20-\x21\x23-\x5b\x5d-\x7e]+$/;
-var MAX_CLIENT_REGISTRATION_BYTES = 32 * 1024;
+var MAX_CLIENT_REGISTRATION_BYTES = 32768;
 var RESERVED_AUTHORIZATION_PARAMS = /* @__PURE__ */ new Set([
   "client_id",
   "code_challenge",
@@ -41792,39 +41564,36 @@ var OAuthProxy = class {
   consentManager;
   jwtIssuer;
   /**
-   * The fallback storage this proxy created for itself, if any. Keep a
-   * reference so `destroy()` can stop its cleanup timer even when the storage
-   * is wrapped for encryption. Caller-supplied storage has its own lifetime.
-   */
+  * The fallback storage this proxy created for itself, if any. Keep a
+  * reference so `destroy()` can stop its cleanup timer even when the storage
+  * is wrapped for encryption. Caller-supplied storage has its own lifetime.
+  */
   ownedTokenStorage = null;
   /**
-   * Keyed by proxy-issued client_id for authorize/token-exchange lookups and
-   * for the defence-in-depth callback checks. A DCR registration never changes
-   * after it is written, so caching it locally cannot go stale; it is also
-   * persisted, so another instance can hydrate it.
-   *
-   * A CIMD client is not a registration but a snapshot of a document that can
-   * change under us, so it is cached with an `expiresAt` and re-resolved once
-   * that passes.
-   */
+  * Keyed by proxy-issued client_id for authorize/token-exchange lookups and
+  * for the defence-in-depth callback checks. A DCR registration never changes
+  * after it is written, so caching it locally cannot go stale; it is also
+  * persisted, so another instance can hydrate it.
+  *
+  * A CIMD client is not a registration but a snapshot of a document that can
+  * change under us, so it is cached with an `expiresAt` and re-resolved once
+  * that passes.
+  */
   registeredClientsByClientId = /* @__PURE__ */ new Map();
   stateStore;
   tokenStorage;
   constructor(config3) {
     this.config = {
       allowPlainPkce: true,
-      authorizationCodeTtl: DEFAULT_AUTHORIZATION_CODE_TTL,
+      authorizationCodeTtl: 300,
       authorizationResponseIss: true,
       enableCimd: false,
       enableTokenSwap: true,
-      // Enabled by default for security
       redirectPath: "/oauth/callback",
-      transactionTtl: DEFAULT_TRANSACTION_TTL,
+      transactionTtl: 600,
       upstreamRequestTimeoutMs: DEFAULT_UPSTREAM_REQUEST_TIMEOUT_MS,
       upstreamTokenEndpointAuthMethod: "client_secret_basic",
       ...config3,
-      // Spreading an explicit `undefined` over the default would turn consent
-      // off for a caller that only meant to pass an option along.
       consentRequired: config3.consentRequired ?? true
     };
     let storage = config3.tokenStorage;
@@ -41832,8 +41601,7 @@ var OAuthProxy = class {
       this.ownedTokenStorage = new MemoryTokenStorage();
       storage = this.ownedTokenStorage;
     }
-    const isAlreadyEncrypted = storage.constructor.name === "EncryptedTokenStorage";
-    if (!isAlreadyEncrypted && config3.encryptionKey !== false) {
+    if (!(storage.constructor.name === "EncryptedTokenStorage") && config3.encryptionKey !== false) {
       const encryptionKey = typeof config3.encryptionKey === "string" ? config3.encryptionKey : this.generateSigningKey();
       storage = new EncryptedTokenStorage(storage, encryptionKey);
     }
@@ -41842,9 +41610,7 @@ var OAuthProxy = class {
       registeredClientsByClientId: this.registeredClientsByClientId,
       tokenStorage: this.tokenStorage
     });
-    this.consentManager = new ConsentManager(
-      config3.consentSigningKey || this.generateSigningKey()
-    );
+    this.consentManager = new ConsentManager(config3.consentSigningKey || this.generateSigningKey());
     if (this.config.enableTokenSwap) {
       const signingKey = this.config.jwtSigningKey || this.generateSigningKey();
       this.jwtIssuer = new JWTIssuer({
@@ -41854,100 +41620,41 @@ var OAuthProxy = class {
       });
     }
     const claimsConfig = config3.customClaimsPassthrough !== void 0 ? config3.customClaimsPassthrough : true;
-    if (claimsConfig !== false) {
-      this.claimsExtractor = new ClaimsExtractor(claimsConfig);
-    }
+    if (claimsConfig !== false) this.claimsExtractor = new ClaimsExtractor(claimsConfig);
     this.startCleanup();
   }
   /**
-   * OAuth authorization endpoint
-   */
+  * OAuth authorization endpoint
+  */
   async authorize(params, request) {
-    if (!params.client_id || !params.redirect_uri || !params.response_type) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "Missing required parameters"
-      );
-    }
-    if (params.response_type !== "code") {
-      throw new OAuthProxyError(
-        "unsupported_response_type",
-        "Only 'code' response type is supported"
-      );
-    }
-    const registeredClient = await this.resolveClient(
-      params.client_id,
-      params.redirect_uri
-    );
-    if (!registeredClient) {
-      throw new OAuthProxyError("invalid_client", "Unknown client_id");
-    }
-    if (!isRegisteredRedirectUri(
-      params.redirect_uri,
-      registeredClient.redirectUris
-    )) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "redirect_uri is not registered for this client"
-      );
-    }
-    if (!this.validateRedirectUri(params.redirect_uri)) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "redirect_uri is no longer allowed"
-      );
-    }
-    if (params.code_challenge && !params.code_challenge_method) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "code_challenge_method required when code_challenge is present"
-      );
-    }
-    if (params.code_challenge && params.code_challenge_method !== "S256" && params.code_challenge_method !== "plain") {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "code_challenge_method '".concat(params.code_challenge_method, "' is not supported; use S256")
-      );
-    }
-    if (params.code_challenge_method === "plain" && !this.config.allowPlainPkce) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "code_challenge_method 'plain' is not supported; use S256"
-      );
-    }
+    if (!params.client_id || !params.redirect_uri || !params.response_type) throw new OAuthProxyError("invalid_request", "Missing required parameters");
+    if (params.response_type !== "code") throw new OAuthProxyError("unsupported_response_type", "Only 'code' response type is supported");
+    const registeredClient = await this.resolveClient(params.client_id, params.redirect_uri);
+    if (!registeredClient) throw new OAuthProxyError("invalid_client", "Unknown client_id");
+    if (!isRegisteredRedirectUri(params.redirect_uri, registeredClient.redirectUris)) throw new OAuthProxyError("invalid_request", "redirect_uri is not registered for this client");
+    if (!this.validateRedirectUri(params.redirect_uri)) throw new OAuthProxyError("invalid_request", "redirect_uri is no longer allowed");
+    if (params.code_challenge && !params.code_challenge_method) throw new OAuthProxyError("invalid_request", "code_challenge_method required when code_challenge is present");
+    if (params.code_challenge && params.code_challenge_method !== "S256" && params.code_challenge_method !== "plain") throw new OAuthProxyError("invalid_request", "code_challenge_method '".concat(params.code_challenge_method, "' is not supported; use S256"));
+    if (params.code_challenge_method === "plain" && !this.config.allowPlainPkce) throw new OAuthProxyError("invalid_request", "code_challenge_method 'plain' is not supported; use S256");
     if (isPublicClient(registeredClient)) {
       const kind = describeUnauthenticatedClient(registeredClient);
-      if (!params.code_challenge) {
-        throw new OAuthProxyError(
-          "invalid_request",
-          "code_challenge is required for ".concat(kind)
-        );
-      }
-      if (params.code_challenge_method !== "S256") {
-        throw new OAuthProxyError(
-          "invalid_request",
-          "code_challenge_method must be S256 for ".concat(kind)
-        );
-      }
+      if (!params.code_challenge) throw new OAuthProxyError("invalid_request", "code_challenge is required for ".concat(kind));
+      if (params.code_challenge_method !== "S256") throw new OAuthProxyError("invalid_request", "code_challenge_method must be S256 for ".concat(kind));
     }
     const consentBinding = this.config.consentRequired ? (request && this.consentCookieValue(request)) ?? this.generateId() : void 0;
     const transaction = await this.createTransaction(params, consentBinding);
     if (consentBinding && !transaction.consentGiven) {
       const clientName = registeredClient.metadata?.client_name;
-      return this.consentManager.createConsentResponse(
-        transaction,
-        this.getProviderName(),
-        {
-          clientName: typeof clientName === "string" ? clientName : void 0,
-          cookie: this.consentCookie(consentBinding)
-        }
-      );
+      return this.consentManager.createConsentResponse(transaction, this.getProviderName(), {
+        clientName: typeof clientName === "string" ? clientName : void 0,
+        cookie: this.consentCookie(consentBinding)
+      });
     }
     return this.redirectToUpstream(transaction);
   }
   /**
-   * Stop cleanup interval and destroy resources
-   */
+  * Stop cleanup interval and destroy resources
+  */
   destroy() {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
@@ -41957,138 +41664,64 @@ var OAuthProxy = class {
     this.registeredClientsByClientId.clear();
   }
   /**
-   * Token endpoint - exchange authorization code for tokens
-   */
+  * Token endpoint - exchange authorization code for tokens
+  */
   async exchangeAuthorizationCode(request) {
-    if (request.grant_type !== "authorization_code") {
-      throw new OAuthProxyError(
-        "unsupported_grant_type",
-        "Only authorization_code grant type is supported"
-      );
-    }
+    if (request.grant_type !== "authorization_code") throw new OAuthProxyError("unsupported_grant_type", "Only authorization_code grant type is supported");
     const { authenticated, client } = await this.authenticateClient(request);
     const consumed = await this.stateStore.consumeClientCode(request.code);
-    if (!consumed) {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "Invalid or expired authorization code"
-      );
-    }
+    if (!consumed) throw new OAuthProxyError("invalid_grant", "Invalid or expired authorization code");
     await this.stateStore.markClientCodeSpent(request.code, consumed.expiresAt);
-    if (consumed.status === "spent") {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "Authorization code already used"
-      );
-    }
+    if (consumed.status === "spent") throw new OAuthProxyError("invalid_grant", "Authorization code already used");
     const clientCode = consumed.clientCode;
-    if (clientCode.clientId !== client.clientId) {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "Authorization code was issued to another client"
-      );
-    }
+    if (clientCode.clientId !== client.clientId) throw new OAuthProxyError("invalid_grant", "Authorization code was issued to another client");
     if (clientCode.redirectUri !== void 0) {
       if (request.redirect_uri) {
-        if (request.redirect_uri !== clientCode.redirectUri) {
-          throw new OAuthProxyError(
-            "invalid_grant",
-            "redirect_uri does not match the authorization request"
-          );
-        }
-      } else if (!clientCode.codeChallenge) {
-        throw new OAuthProxyError(
-          "invalid_request",
-          "redirect_uri is required for a code issued without PKCE"
-        );
-      }
+        if (request.redirect_uri !== clientCode.redirectUri) throw new OAuthProxyError("invalid_grant", "redirect_uri does not match the authorization request");
+      } else if (!clientCode.codeChallenge) throw new OAuthProxyError("invalid_request", "redirect_uri is required for a code issued without PKCE");
     }
-    if (!authenticated && (!clientCode.codeChallenge || clientCode.codeChallengeMethod !== "S256")) {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "S256 PKCE is required for ".concat(describeUnauthenticatedClient(client))
-      );
-    }
+    if (!authenticated && (!clientCode.codeChallenge || clientCode.codeChallengeMethod !== "S256")) throw new OAuthProxyError("invalid_grant", "S256 PKCE is required for ".concat(describeUnauthenticatedClient(client)));
     const codeVerifier = request.code_verifier;
     if (clientCode.codeChallenge) {
-      if (!codeVerifier) {
-        throw new OAuthProxyError(
-          "invalid_request",
-          "code_verifier required for PKCE"
-        );
-      }
-      if (clientCode.codeChallengeMethod === "plain" && !this.config.allowPlainPkce) {
-        throw new OAuthProxyError(
-          "invalid_grant",
-          "code_challenge_method 'plain' is not supported; use S256"
-        );
-      }
-      const valid = PKCEUtils.validateChallenge(
-        codeVerifier,
-        clientCode.codeChallenge,
-        clientCode.codeChallengeMethod
-      );
-      if (!valid) {
-        throw new OAuthProxyError("invalid_grant", "Invalid PKCE verifier");
-      }
-    } else if (codeVerifier) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "code_verifier provided without a code_challenge"
-      );
-    }
+      if (!codeVerifier) throw new OAuthProxyError("invalid_request", "code_verifier required for PKCE");
+      if (clientCode.codeChallengeMethod === "plain" && !this.config.allowPlainPkce) throw new OAuthProxyError("invalid_grant", "code_challenge_method 'plain' is not supported; use S256");
+      if (!PKCEUtils.validateChallenge(codeVerifier, clientCode.codeChallenge, clientCode.codeChallengeMethod)) throw new OAuthProxyError("invalid_grant", "Invalid PKCE verifier");
+    } else if (codeVerifier) throw new OAuthProxyError("invalid_request", "code_verifier provided without a code_challenge");
     const upstreamTokens = "upstreamTokens" in clientCode ? clientCode.upstreamTokens : await this.exchangeUpstreamCode(clientCode.upstreamCode.code, {
       clientCodeVerifier: codeVerifier,
       scope: clientCode.upstreamCode.scope
     });
-    if (this.config.enableTokenSwap && this.jwtIssuer) {
-      return await this.issueSwappedTokens(
-        clientCode.clientId,
-        upstreamTokens,
-        authenticated
-      );
-    } else {
+    if (this.config.enableTokenSwap && this.jwtIssuer) return await this.issueSwappedTokens(clientCode.clientId, upstreamTokens, authenticated);
+    else {
       const response = {
         access_token: upstreamTokens.accessToken,
         expires_in: upstreamTokens.expiresIn || 3600,
         token_type: upstreamTokens.tokenType
       };
       if (upstreamTokens.refreshToken) {
-        await this.savePassthroughRefreshBinding(
-          upstreamTokens.refreshToken,
-          { clientAuthenticated: authenticated, clientId: client.clientId },
-          upstreamTokens.refreshExpiresIn
-        );
+        await this.savePassthroughRefreshBinding(upstreamTokens.refreshToken, {
+          clientAuthenticated: authenticated,
+          clientId: client.clientId
+        }, upstreamTokens.refreshExpiresIn);
         response.refresh_token = upstreamTokens.refreshToken;
       }
-      if (upstreamTokens.idToken) {
-        response.id_token = upstreamTokens.idToken;
-      }
-      if (upstreamTokens.scope.length > 0) {
-        response.scope = upstreamTokens.scope.join(" ");
-      }
+      if (upstreamTokens.idToken) response.id_token = upstreamTokens.idToken;
+      if (upstreamTokens.scope.length > 0) response.scope = upstreamTokens.scope.join(" ");
       return response;
     }
   }
   /**
-   * Token endpoint - refresh access token
-   */
+  * Token endpoint - refresh access token
+  */
   async exchangeRefreshToken(request) {
-    if (request.grant_type !== "refresh_token") {
-      throw new OAuthProxyError(
-        "unsupported_grant_type",
-        "Only refresh_token grant type is supported"
-      );
-    }
+    if (request.grant_type !== "refresh_token") throw new OAuthProxyError("unsupported_grant_type", "Only refresh_token grant type is supported");
     const caller = await this.authenticateClient(request);
-    if (this.config.enableTokenSwap && this.jwtIssuer) {
-      return await this.handleSwapModeRefresh(request, caller);
-    }
+    if (this.config.enableTokenSwap && this.jwtIssuer) return await this.handleSwapModeRefresh(request, caller);
     return await this.handlePassthroughRefresh(request, caller);
   }
   /**
-   * Get OAuth discovery metadata
-   */
+  * Get OAuth discovery metadata
+  */
   getAuthorizationServerMetadata() {
     return {
       authorizationEndpoint: this.getEndpointUrl("/oauth/authorize"),
@@ -42101,8 +41734,6 @@ var OAuthProxy = class {
       responseTypesSupported: ["code"],
       scopesSupported: this.config.scopes || [],
       tokenEndpoint: this.getEndpointUrl("/oauth/token"),
-      // Public clients use PKCE instead of a secret: CIMD clients never
-      // receive one, and DCR clients may register with "none".
       tokenEndpointAuthMethodsSupported: [
         "none",
         "client_secret_basic",
@@ -42111,14 +41742,14 @@ var OAuthProxy = class {
     };
   }
   /**
-   * Get the configured OAuth callback path, including the default.
-   */
+  * Get the configured OAuth callback path, including the default.
+  */
   getRedirectPath() {
     return this.config.redirectPath;
   }
   /**
-   * Handle OAuth callback from upstream provider
-   */
+  * Handle OAuth callback from upstream provider
+  */
   async handleCallback(request) {
     const url3 = new URL(request.url);
     const code = url3.searchParams.get("code") ?? "";
@@ -42126,83 +41757,43 @@ var OAuthProxy = class {
     const error63 = url3.searchParams.get("error");
     const description = url3.searchParams.get("error_description") || void 0;
     if (error63) {
-      if (!state || url3.searchParams.getAll("state").length !== 1 || !GENERATED_ID.test(state) || !OAUTH_ERROR_TEXT.test(error63) || description && !OAUTH_ERROR_TEXT.test(description) || (await this.stateStore.getTransaction(state))?.id !== state) {
-        throw new OAuthProxyError(error63, description);
-      }
-    } else if (!code || !state) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "Missing code or state parameter"
-      );
-    }
+      if (!state || url3.searchParams.getAll("state").length !== 1 || !GENERATED_ID.test(state) || !OAUTH_ERROR_TEXT.test(error63) || description && !OAUTH_ERROR_TEXT.test(description) || (await this.stateStore.getTransaction(state))?.id !== state) throw new OAuthProxyError(error63, description);
+    } else if (!code || !state) throw new OAuthProxyError("invalid_request", "Missing code or state parameter");
     const transaction = await this.stateStore.consumeTransaction(state);
-    if (error63 && (transaction?.id !== state || transaction.expiresAt.getTime() <= Date.now())) {
-      throw new OAuthProxyError(error63, description);
+    if (error63 && (transaction?.id !== state || transaction.expiresAt.getTime() <= Date.now())) throw new OAuthProxyError(error63, description);
+    if (!transaction) throw new OAuthProxyError("invalid_request", "Invalid or expired state");
+    if (this.config.consentRequired && !(transaction.consentGiven && this.isConsentBoundTo(request, transaction))) throw new OAuthProxyError("access_denied", "This authorization request was not approved in this browser");
+    if (!await this.isTransactionCallbackRegistered(transaction)) throw new OAuthProxyError("invalid_request", "Transaction callback URL is not registered");
+    if (error63) return this.redirectToClient(transaction, {
+      error: error63,
+      error_description: description
+    });
+    let clientCode;
+    try {
+      clientCode = await this.generateAuthorizationCode(transaction, transaction.forwardPkce ? {
+        code,
+        scope: transaction.scope
+      } : await this.exchangeUpstreamCode(code, transaction));
+    } catch (error64) {
+      return this.redirectToClient(transaction, this.toAuthorizationError(error64));
     }
-    if (!transaction) {
-      throw new OAuthProxyError("invalid_request", "Invalid or expired state");
-    }
-    if (this.config.consentRequired && !(transaction.consentGiven && this.isConsentBoundTo(request, transaction))) {
-      throw new OAuthProxyError(
-        "access_denied",
-        "This authorization request was not approved in this browser"
-      );
-    }
-    if (!await this.isTransactionCallbackRegistered(transaction)) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "Transaction callback URL is not registered"
-      );
-    }
-    if (error63) {
-      return this.redirectToClient(transaction, {
-        error: error63,
-        error_description: description
-      });
-    }
-    const clientCode = await this.generateAuthorizationCode(
-      transaction,
-      transaction.forwardPkce ? { code, scope: transaction.scope } : await this.exchangeUpstreamCode(code, transaction)
-    );
     return this.redirectToClient(transaction, { code: clientCode });
   }
   /**
-   * Handle consent form submission
-   */
+  * Handle consent form submission
+  */
   async handleConsent(request) {
     const formData = await request.formData();
     const transactionId = formData.get("transaction_id");
     const action = formData.get("action");
-    if (typeof transactionId !== "string" || !transactionId) {
-      throw new OAuthProxyError("invalid_request", "Missing transaction_id");
-    }
-    if (action !== "approve" && action !== "deny") {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "action must be 'approve' or 'deny'"
-      );
-    }
+    if (typeof transactionId !== "string" || !transactionId) throw new OAuthProxyError("invalid_request", "Missing transaction_id");
+    if (action !== "approve" && action !== "deny") throw new OAuthProxyError("invalid_request", "action must be 'approve' or 'deny'");
     const transaction = await this.stateStore.getTransaction(transactionId);
-    if (!transaction) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "Invalid or expired transaction"
-      );
-    }
-    if (!this.isConsentBoundTo(request, transaction)) {
-      throw new OAuthProxyError(
-        "invalid_request",
-        "Consent must be given in the browser that requested it"
-      );
-    }
+    if (!transaction) throw new OAuthProxyError("invalid_request", "Invalid or expired transaction");
+    if (!this.isConsentBoundTo(request, transaction)) throw new OAuthProxyError("invalid_request", "Consent must be given in the browser that requested it");
     if (action === "deny") {
       await this.stateStore.deleteTransaction(transactionId);
-      if (!await this.isTransactionCallbackRegistered(transaction)) {
-        throw new OAuthProxyError(
-          "invalid_request",
-          "Transaction callback URL is not registered"
-        );
-      }
+      if (!await this.isTransactionCallbackRegistered(transaction)) throw new OAuthProxyError("invalid_request", "Transaction callback URL is not registered");
       return this.redirectToClient(transaction, {
         error: "access_denied",
         error_description: "User denied authorization"
@@ -42216,67 +41807,37 @@ var OAuthProxy = class {
     return this.redirectToUpstream(approvedTransaction);
   }
   /**
-   * Load custom claims from a FastMCP JWT
-   */
+  * Load custom claims from a FastMCP JWT
+  */
   async loadTokenClaims(fastmcpToken) {
-    if (!this.jwtIssuer || !this.claimsExtractor || !await this.loadUpstreamTokens(fastmcpToken)) {
-      return null;
-    }
+    if (!this.jwtIssuer || !this.claimsExtractor || !await this.loadUpstreamTokens(fastmcpToken)) return null;
     const result = await this.jwtIssuer.verify(fastmcpToken);
-    if (!result.valid || !result.claims) {
-      return null;
-    }
+    if (!result.valid || !result.claims) return null;
     return this.claimsExtractor.extractProxyClaims(result.claims);
   }
   /**
-   * Load upstream tokens from a FastMCP JWT
-   */
+  * Load upstream tokens from a FastMCP JWT
+  */
   async loadUpstreamTokens(fastmcpToken) {
-    if (!this.jwtIssuer) {
-      return null;
-    }
+    if (!this.jwtIssuer) return null;
     const result = await this.jwtIssuer.verify(fastmcpToken);
-    if (!result.valid || !result.claims?.jti) {
-      return null;
-    }
-    if (result.claims.token_use !== "access") {
-      return null;
-    }
-    const mapping = await this.tokenStorage.get(
-      "mapping:".concat(result.claims.jti)
-    );
-    if (!mapping) {
-      return null;
-    }
-    const upstreamTokens = await this.tokenStorage.get(
-      "upstream:".concat(mapping.upstreamTokenKey)
-    );
-    if (!upstreamTokens || !Array.isArray(mapping.scope)) {
-      return upstreamTokens;
-    }
+    if (!result.valid || !result.claims?.jti) return null;
+    if (result.claims.token_use !== "access") return null;
+    const mapping = await this.tokenStorage.get("mapping:".concat(result.claims.jti));
+    if (!mapping) return null;
+    const upstreamTokens = await this.tokenStorage.get("upstream:".concat(mapping.upstreamTokenKey));
+    if (!upstreamTokens || !Array.isArray(mapping.scope)) return upstreamTokens;
     return {
       ...upstreamTokens,
-      scope: mapping.scope.filter(
-        (scope) => upstreamTokens.scope.includes(scope)
-      )
+      scope: mapping.scope.filter((scope) => upstreamTokens.scope.includes(scope))
     };
   }
   /**
-   * RFC 7591 Dynamic Client Registration
-   */
+  * RFC 7591 Dynamic Client Registration
+  */
   async registerClient(request) {
-    if (!request.redirect_uris || request.redirect_uris.length === 0) {
-      throw new OAuthProxyError(
-        "invalid_client_metadata",
-        "redirect_uris is required"
-      );
-    }
-    if (request.jwks != null && request.jwks_uri != null) {
-      throw new OAuthProxyError(
-        "invalid_client_metadata",
-        "jwks and jwks_uri must not both be present"
-      );
-    }
+    if (!request.redirect_uris || request.redirect_uris.length === 0) throw new OAuthProxyError("invalid_client_metadata", "redirect_uris is required");
+    if (request.jwks != null && request.jwks_uri != null) throw new OAuthProxyError("invalid_client_metadata", "jwks and jwks_uri must not both be present");
     const metadata = {
       client_name: request.client_name,
       client_uri: request.client_uri,
@@ -42290,31 +41851,15 @@ var OAuthProxy = class {
       software_version: request.software_version,
       tos_uri: request.tos_uri
     };
-    if (Buffer.byteLength(
-      JSON.stringify({ metadata, redirect_uris: request.redirect_uris })
-    ) > MAX_CLIENT_REGISTRATION_BYTES) {
-      throw new OAuthProxyError(
-        "invalid_client_metadata",
-        "Client metadata must not exceed ".concat(MAX_CLIENT_REGISTRATION_BYTES, " bytes")
-      );
-    }
-    for (const uri of request.redirect_uris) {
-      if (!this.validateRedirectUri(uri)) {
-        throw new OAuthProxyError(
-          "invalid_redirect_uri",
-          "Invalid redirect URI: ".concat(uri)
-        );
-      }
-    }
+    if (Buffer.byteLength(JSON.stringify({
+      metadata,
+      redirect_uris: request.redirect_uris
+    })) > MAX_CLIENT_REGISTRATION_BYTES) throw new OAuthProxyError("invalid_client_metadata", "Client metadata must not exceed ".concat(MAX_CLIENT_REGISTRATION_BYTES, " bytes"));
+    for (const uri of request.redirect_uris) if (!this.validateRedirectUri(uri)) throw new OAuthProxyError("invalid_redirect_uri", "Invalid redirect URI: ".concat(uri));
     const tokenEndpointAuthMethod = request.token_endpoint_auth_method || "client_secret_basic";
-    if (!isTokenEndpointAuthMethod(tokenEndpointAuthMethod)) {
-      throw new OAuthProxyError(
-        "invalid_client_metadata",
-        "Unsupported token_endpoint_auth_method: ".concat(tokenEndpointAuthMethod, ". Supported: ").concat(TOKEN_ENDPOINT_AUTH_METHODS.join(", "))
-      );
-    }
-    const proxyClientId = randomBytes4(16).toString("hex");
-    const proxyClientSecret = tokenEndpointAuthMethod === "none" ? void 0 : randomBytes4(32).toString("base64url");
+    if (!isTokenEndpointAuthMethod(tokenEndpointAuthMethod)) throw new OAuthProxyError("invalid_client_metadata", "Unsupported token_endpoint_auth_method: ".concat(tokenEndpointAuthMethod, ". Supported: ").concat(TOKEN_ENDPOINT_AUTH_METHODS.join(", ")));
+    const proxyClientId = randomBytes(16).toString("hex");
+    const proxyClientSecret = tokenEndpointAuthMethod === "none" ? void 0 : randomBytes(32).toString("base64url");
     const client = {
       callbackUrl: request.redirect_uris[0],
       clientId: proxyClientId,
@@ -42326,21 +41871,15 @@ var OAuthProxy = class {
     };
     await this.stateStore.saveRegisteredClient(client);
     this.stateStore.cacheRegisteredClient(client);
-    const response = {
+    return {
       client_id: proxyClientId,
       client_id_issued_at: Math.floor(Date.now() / 1e3),
-      // Echo back optional metadata
       client_name: request.client_name,
       client_secret: proxyClientSecret,
-      // RFC 7591 §3.2.1: required alongside a secret, and only then.
       client_secret_expires_at: proxyClientSecret ? 0 : void 0,
-      // 0: never
       client_uri: request.client_uri,
       contacts: request.contacts,
-      grant_types: request.grant_types || [
-        "authorization_code",
-        "refresh_token"
-      ],
+      grant_types: request.grant_types || ["authorization_code", "refresh_token"],
       jwks: request.jwks,
       jwks_uri: request.jwks_uri,
       logo_uri: request.logo_uri,
@@ -42353,78 +41892,61 @@ var OAuthProxy = class {
       token_endpoint_auth_method: tokenEndpointAuthMethod,
       tos_uri: request.tos_uri
     };
-    return response;
   }
   /**
-   * RFC 6749 §2.3 / §3.2.1: identify the client behind a token request and,
-   * when it presents a secret, authenticate it.
-   *
-   * A client registered with a secret method must present its secret. A
-   * public client must not present one: it was issued none. A registration
-   * that predates recorded auth methods may do either — it was issued a
-   * secret whatever it asked for — and is treated as unauthenticated when it
-   * leaves it out, which the grants then hold it to.
-   *
-   * Throws `invalid_client` on any failure. Nothing here touches grant state,
-   * so a caller that fails cannot spend a code or refresh token.
-   */
+  * RFC 6749 §2.3 / §3.2.1: identify the client behind a token request and,
+  * when it presents a secret, authenticate it.
+  *
+  * A client registered with a secret method must present its secret. A
+  * public client must not present one: it was issued none. A registration
+  * that predates recorded auth methods may do either — it was issued a
+  * secret whatever it asked for — and is treated as unauthenticated when it
+  * leaves it out, which the grants then hold it to.
+  *
+  * Throws `invalid_client` on any failure. Nothing here touches grant state,
+  * so a caller that fails cannot spend a code or refresh token.
+  */
   async authenticateClient(request) {
-    if (!request.client_id) {
-      throw new OAuthProxyError("invalid_client", "client_id is required");
-    }
+    if (!request.client_id) throw new OAuthProxyError("invalid_client", "client_id is required");
     const client = await this.resolveClient(request.client_id);
-    if (!client) {
-      throw new OAuthProxyError("invalid_client", "Unknown client_id");
-    }
+    if (!client) throw new OAuthProxyError("invalid_client", "Unknown client_id");
     if (request.client_secret) {
-      if (!client.clientSecret || !secretsMatch(request.client_secret, client.clientSecret)) {
-        throw new OAuthProxyError(
-          "invalid_client",
-          "Client authentication failed"
-        );
-      }
-      return { authenticated: true, client };
+      if (!client.clientSecret || !secretsMatch(request.client_secret, client.clientSecret)) throw new OAuthProxyError("invalid_client", "Client authentication failed");
+      return {
+        authenticated: true,
+        client
+      };
     }
-    if (client.tokenEndpointAuthMethod === "client_secret_basic" || client.tokenEndpointAuthMethod === "client_secret_post") {
-      throw new OAuthProxyError(
-        "invalid_client",
-        "Client authentication failed: client_secret is required"
-      );
-    }
-    return { authenticated: false, client };
+    if (client.tokenEndpointAuthMethod === "client_secret_basic" || client.tokenEndpointAuthMethod === "client_secret_post") throw new OAuthProxyError("invalid_client", "Client authentication failed: client_secret is required");
+    return {
+      authenticated: false,
+      client
+    };
   }
   /**
-   * Calculate access token TTL from upstream tokens
-   */
+  * Calculate access token TTL from upstream tokens
+  */
   calculateAccessTokenTtl(upstreamTokens) {
-    if (upstreamTokens.expiresIn > 0) {
-      return upstreamTokens.expiresIn;
-    } else if (this.config.accessTokenTtl) {
-      return this.config.accessTokenTtl;
-    } else if (upstreamTokens.refreshToken) {
-      return DEFAULT_ACCESS_TOKEN_TTL;
-    } else {
-      return DEFAULT_ACCESS_TOKEN_TTL_NO_REFRESH;
-    }
+    if (upstreamTokens.expiresIn > 0) return upstreamTokens.expiresIn;
+    else if (this.config.accessTokenTtl) return this.config.accessTokenTtl;
+    else if (upstreamTokens.refreshToken) return DEFAULT_ACCESS_TOKEN_TTL;
+    else return DEFAULT_ACCESS_TOKEN_TTL_NO_REFRESH;
   }
   /**
-   * Periodic maintenance hook. Expiry is enforced by the token storage.
-   */
+  * Periodic maintenance hook. Expiry is enforced by the token storage.
+  */
   cleanup() {
-    void this.tokenStorage.cleanup().catch((error63) => {
-      console.error(
-        "[FastMCP] OAuth proxy token storage cleanup failed:",
-        error63 instanceof Error ? error63.message : String(error63)
-      );
+    this.tokenStorage.cleanup().catch((error63) => {
+      console.error("[FastMCP] OAuth proxy token storage cleanup failed:", error63 instanceof Error ? error63.message : String(error63));
     });
   }
   /**
-   * The cookie that ties consent requests to the browser they were shown to.
-   * A browser holds one, shared by every request it has open, and it lasts as
-   * long as a request does. `Lax` lets it travel with the provider's redirect
-   * back to the callback, which is a cross-site navigation. Over HTTPS the
-   * `__Host-` prefix keeps another host on the same site from setting it.
-   */
+  * The cookie that ties consent requests to the browser they were shown to.
+  * A browser holds one, shared by every request it has open, and it lasts as
+  * long as a request does. `Lax` lets it travel with the provider's redirect
+  * back to the callback, which is a cross-site navigation. Over HTTPS the
+  * `__Host-` prefix keeps another host on the same site from setting it.
+  */
   consentCookie(value) {
     return [
       "".concat(this.consentCookieName(), "=").concat(value),
@@ -42439,13 +41961,13 @@ var OAuthProxy = class {
     return "".concat(this.isServedOverHttps() ? "__Host-" : "", "fastmcp-consent");
   }
   /**
-   * The consent cookie `request` carries, if it carries a well-formed one.
-   *
-   * Only the spaces and tabs that may surround a cookie are dropped. Trimming
-   * all white space would take a cookie whose name begins with, say, a
-   * no-break space for this one, and a browser does not hold such a name to
-   * the `__Host-` rules.
-   */
+  * The consent cookie `request` carries, if it carries a well-formed one.
+  *
+  * Only the spaces and tabs that may surround a cookie are dropped. Trimming
+  * all white space would take a cookie whose name begins with, say, a
+  * no-break space for this one, and a browser does not hold such a name to
+  * the `__Host-` rules.
+  */
   consentCookieValue(request) {
     const name = this.consentCookieName();
     for (const pair of (request.headers.get("cookie") ?? "").split(";")) {
@@ -42455,11 +41977,10 @@ var OAuthProxy = class {
         return GENERATED_ID.test(value) ? value : void 0;
       }
     }
-    return void 0;
   }
   /**
-   * Create a new OAuth transaction
-   */
+  * Create a new OAuth transaction
+  */
   async createTransaction(params, consentBinding) {
     const transactionId = this.generateId();
     const proxyPkce = PKCEUtils.generatePair("S256");
@@ -42470,9 +41991,7 @@ var OAuthProxy = class {
       clientId: params.client_id,
       ...consentBinding && { consentBinding: sha256(consentBinding) },
       createdAt: /* @__PURE__ */ new Date(),
-      expiresAt: new Date(
-        Date.now() + (this.config.transactionTtl || 600) * 1e3
-      ),
+      expiresAt: new Date(Date.now() + (this.config.transactionTtl || 600) * 1e3),
       ...this.config.forwardPkce && params.code_challenge && params.code_challenge_method === "S256" && { forwardPkce: true },
       id: transactionId,
       proxyCodeChallenge: proxyPkce.challenge,
@@ -42484,8 +42003,8 @@ var OAuthProxy = class {
     return transaction;
   }
   /**
-   * Exchange authorization code with upstream provider
-   */
+  * Exchange authorization code with upstream provider
+  */
   async exchangeUpstreamCode(code, exchange) {
     const forwardsPkce = "clientCodeVerifier" in exchange;
     const useBasicAuth = this.config.upstreamTokenEndpointAuthMethod === "client_secret_basic";
@@ -42499,12 +42018,8 @@ var OAuthProxy = class {
       bodyParams.client_id = this.config.upstreamClientId;
       bodyParams.client_secret = this.config.upstreamClientSecret;
     }
-    const headers = {
-      "Content-Type": "application/x-www-form-urlencoded"
-    };
-    if (useBasicAuth) {
-      headers["Authorization"] = this.getBasicAuthHeader();
-    }
+    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+    if (useBasicAuth) headers["Authorization"] = this.getBasicAuthHeader();
     const tokenResponse = await this.fetchUpstream(bodyParams, headers);
     if (!tokenResponse.ok) {
       let errorCode = "server_error";
@@ -42516,19 +42031,11 @@ var OAuthProxy = class {
       } catch {
         errorDescription = "Upstream returned HTTP ".concat(tokenResponse.status, " ").concat(tokenResponse.statusText);
       }
-      if (forwardsPkce) {
-        throw new OAuthProxyError(
-          "invalid_grant",
-          "Upstream token exchange failed (".concat(errorDescription ? "".concat(errorCode, ": ").concat(errorDescription) : errorCode, ")")
-        );
-      }
+      if (forwardsPkce) throw new OAuthProxyError("invalid_grant", "Upstream token exchange failed (".concat(errorDescription ? "".concat(errorCode, ": ").concat(errorDescription) : errorCode, ")"));
       throw new OAuthProxyError(errorCode, errorDescription);
     }
     const tokens = await this.parseTokenResponse(tokenResponse);
-    await this.verifyUpstreamAccessToken(
-      tokens.access_token,
-      forwardsPkce ? "invalid_grant" : "access_denied"
-    );
+    await this.verifyUpstreamAccessToken(tokens.access_token, forwardsPkce ? "invalid_grant" : "access_denied");
     return {
       accessToken: tokens.access_token,
       expiresIn: tokens.expires_in ?? 0,
@@ -42541,55 +42048,37 @@ var OAuthProxy = class {
     };
   }
   /**
-   * Extract JTI from a JWT token
-   */
+  * Extract JTI from a JWT token
+  */
   async extractJti(token) {
-    if (!this.jwtIssuer) {
-      throw new Error("JWT issuer not initialized");
-    }
+    if (!this.jwtIssuer) throw new Error("JWT issuer not initialized");
     const result = await this.jwtIssuer.verify(token);
-    if (!result.valid || !result.claims?.jti) {
-      throw new Error("Failed to extract JTI from token");
-    }
+    if (!result.valid || !result.claims?.jti) throw new Error("Failed to extract JTI from token");
     return result.claims.jti;
   }
   /**
-   * Extract custom claims from upstream tokens
-   * Combines claims from access token and ID token (if present)
-   */
+  * Extract custom claims from upstream tokens
+  * Combines claims from access token and ID token (if present)
+  */
   async extractUpstreamClaims(upstreamTokens) {
-    if (!this.claimsExtractor) {
-      return null;
-    }
+    if (!this.claimsExtractor) return null;
     const allClaims = {};
-    const accessClaims = await this.claimsExtractor.extract(
-      upstreamTokens.accessToken,
-      "access"
-    );
-    if (accessClaims) {
-      Object.assign(allClaims, accessClaims);
-    }
+    const accessClaims = await this.claimsExtractor.extract(upstreamTokens.accessToken, "access");
+    if (accessClaims) Object.assign(allClaims, accessClaims);
     if (upstreamTokens.idToken) {
-      const idClaims = await this.claimsExtractor.extract(
-        upstreamTokens.idToken,
-        "id"
-      );
+      const idClaims = await this.claimsExtractor.extract(upstreamTokens.idToken, "id");
       if (idClaims) {
-        for (const [key, value] of Object.entries(idClaims)) {
-          if (!(key in allClaims)) {
-            allClaims[key] = value;
-          }
-        }
+        for (const [key, value] of Object.entries(idClaims)) if (!(key in allClaims)) allClaims[key] = value;
       }
     }
     return Object.keys(allClaims).length > 0 ? allClaims : null;
   }
   /**
-   * POST to the upstream token endpoint with a bounded wait.
-   *
-   * Maps an abort of the configured timeout signal to a clean OAuth error
-   * instead of letting the raw `TimeoutError`/`AbortError` propagate.
-   */
+  * POST to the upstream token endpoint with a bounded wait.
+  *
+  * Maps an abort of the configured timeout signal to a clean OAuth error
+  * instead of letting the raw `TimeoutError`/`AbortError` propagate.
+  */
   async fetchUpstream(bodyParams, headers) {
     let tokenResponse;
     try {
@@ -42597,24 +42086,17 @@ var OAuthProxy = class {
         body: new URLSearchParams(bodyParams),
         headers,
         method: "POST",
-        signal: AbortSignal.timeout(
-          Math.min(
-            this.config.upstreamRequestTimeoutMs ?? DEFAULT_UPSTREAM_REQUEST_TIMEOUT_MS,
-            MAX_TIMER_DELAY_MS
-          )
-        )
+        signal: AbortSignal.timeout(Math.min(this.config.upstreamRequestTimeoutMs ?? 1e4, MAX_TIMER_DELAY_MS))
       });
     } catch (error63) {
-      if (error63 instanceof Error && (error63.name === "AbortError" || error63.name === "TimeoutError")) {
-        throw new OAuthProxyError("server_error", "Upstream request timed out");
-      }
+      if (error63 instanceof Error && (error63.name === "AbortError" || error63.name === "TimeoutError")) throw new OAuthProxyError("server_error", "Upstream request timed out");
       throw error63;
     }
     return tokenResponse;
   }
   /**
-   * Generate authorization code for client
-   */
+  * Generate authorization code for client
+  */
   async generateAuthorizationCode(transaction, upstream) {
     const code = this.generateId();
     await this.stateStore.saveClientCode({
@@ -42623,9 +42105,7 @@ var OAuthProxy = class {
       codeChallenge: transaction.clientCodeChallenge,
       codeChallengeMethod: transaction.clientCodeChallengeMethod,
       createdAt: /* @__PURE__ */ new Date(),
-      expiresAt: new Date(
-        Date.now() + (this.config.authorizationCodeTtl || 300) * 1e3
-      ),
+      expiresAt: new Date(Date.now() + (this.config.authorizationCodeTtl || 300) * 1e3),
       redirectUri: transaction.clientCallbackUrl,
       transactionId: transaction.id,
       ..."accessToken" in upstream ? { upstreamTokens: upstream } : { upstreamCode: upstream }
@@ -42633,26 +42113,24 @@ var OAuthProxy = class {
     return code;
   }
   /**
-   * Generate secure random ID
-   */
+  * Generate secure random ID
+  */
   generateId() {
-    return randomBytes4(32).toString("base64url");
+    return randomBytes(32).toString("base64url");
   }
   /**
-   * Generate signing key for consent cookies
-   */
+  * Generate signing key for consent cookies
+  */
   generateSigningKey() {
-    return randomBytes4(32).toString("hex");
+    return randomBytes(32).toString("hex");
   }
   /**
-   * Generate Basic auth header value for upstream token endpoint
-   * Per RFC 6749 Section 2.3.1, credentials must be URL-encoded before base64 encoding
-   */
+  * Generate Basic auth header value for upstream token endpoint
+  * Per RFC 6749 Section 2.3.1, credentials must be URL-encoded before base64 encoding
+  */
   getBasicAuthHeader() {
     const encodedClientId = encodeURIComponent(this.config.upstreamClientId);
-    const encodedClientSecret = encodeURIComponent(
-      this.config.upstreamClientSecret
-    );
+    const encodedClientSecret = encodeURIComponent(this.config.upstreamClientSecret);
     return "Basic ".concat(Buffer.from("".concat(encodedClientId, ":").concat(encodedClientSecret)).toString("base64"));
   }
   /** Join endpoint paths without changing the configured issuer identifier. */
@@ -42660,38 +42138,20 @@ var OAuthProxy = class {
     return "".concat(this.config.baseUrl.replace(/\/+$/, "")).concat(path);
   }
   /**
-   * Get provider name for display
-   */
+  * Get provider name for display
+  */
   getProviderName() {
-    const url3 = new URL(this.config.upstreamAuthorizationEndpoint);
-    return url3.hostname;
+    return new URL(this.config.upstreamAuthorizationEndpoint).hostname;
   }
   /**
-   * Handle passthrough mode refresh - forward refresh token directly to upstream
-   */
+  * Handle passthrough mode refresh - forward refresh token directly to upstream
+  */
   async handlePassthroughRefresh(request, caller) {
     const bindingKey = this.passthroughRefreshKey(request.refresh_token);
-    const binding = passthroughRefreshBindingSchema.safeParse(
-      await this.tokenStorage.get(bindingKey)
-    );
-    if (!binding.success) {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "Invalid or expired refresh token"
-      );
-    }
-    if (binding.data.clientId !== caller.client.clientId) {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "Refresh token was issued to another client"
-      );
-    }
-    if (binding.data.clientAuthenticated && !caller.authenticated) {
-      throw new OAuthProxyError(
-        "invalid_client",
-        "Client authentication failed: client_secret is required"
-      );
-    }
+    const binding = passthroughRefreshBindingSchema.safeParse(await this.tokenStorage.get(bindingKey));
+    if (!binding.success) throw new OAuthProxyError("invalid_grant", "Invalid or expired refresh token");
+    if (binding.data.clientId !== caller.client.clientId) throw new OAuthProxyError("invalid_grant", "Refresh token was issued to another client");
+    if (binding.data.clientAuthenticated && !caller.authenticated) throw new OAuthProxyError("invalid_client", "Client authentication failed: client_secret is required");
     const useBasicAuth = this.config.upstreamTokenEndpointAuthMethod === "client_secret_basic";
     const bodyParams = {
       grant_type: "refresh_token",
@@ -42702,12 +42162,8 @@ var OAuthProxy = class {
       bodyParams.client_id = this.config.upstreamClientId;
       bodyParams.client_secret = this.config.upstreamClientSecret;
     }
-    const headers = {
-      "Content-Type": "application/x-www-form-urlencoded"
-    };
-    if (useBasicAuth) {
-      headers["Authorization"] = this.getBasicAuthHeader();
-    }
+    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+    if (useBasicAuth) headers["Authorization"] = this.getBasicAuthHeader();
     const tokenResponse = await this.fetchUpstream(bodyParams, headers);
     if (!tokenResponse.ok) {
       let errorCode = "invalid_grant";
@@ -42723,17 +42179,11 @@ var OAuthProxy = class {
     }
     const tokens = await this.parseTokenResponse(tokenResponse);
     await this.verifyUpstreamAccessToken(tokens.access_token, "invalid_grant");
-    await this.savePassthroughRefreshBinding(
-      tokens.refresh_token || request.refresh_token,
-      {
-        clientAuthenticated: caller.authenticated,
-        clientId: caller.client.clientId
-      },
-      tokens.refresh_expires_in
-    );
-    if (tokens.refresh_token && tokens.refresh_token !== request.refresh_token) {
-      await this.tokenStorage.delete(bindingKey);
-    }
+    await this.savePassthroughRefreshBinding(tokens.refresh_token || request.refresh_token, {
+      clientAuthenticated: caller.authenticated,
+      clientId: caller.client.clientId
+    }, tokens.refresh_expires_in);
+    if (tokens.refresh_token && tokens.refresh_token !== request.refresh_token) await this.tokenStorage.delete(bindingKey);
     return {
       access_token: tokens.access_token,
       expires_in: tokens.expires_in || 3600,
@@ -42744,171 +42194,82 @@ var OAuthProxy = class {
     };
   }
   /**
-   * Handle swap mode refresh - verify FastMCP JWT and issue new tokens
-   */
+  * Handle swap mode refresh - verify FastMCP JWT and issue new tokens
+  */
   async handleSwapModeRefresh(request, caller) {
-    if (!this.jwtIssuer) {
-      throw new Error("JWT issuer not initialized");
-    }
+    if (!this.jwtIssuer) throw new Error("JWT issuer not initialized");
     const verifyResult = await this.jwtIssuer.verify(request.refresh_token);
-    if (!verifyResult.valid || !verifyResult.claims) {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "Invalid or expired refresh token"
-      );
-    }
-    if (verifyResult.claims.token_use !== "refresh") {
-      throw new OAuthProxyError("invalid_grant", "Not a refresh token");
-    }
+    if (!verifyResult.valid || !verifyResult.claims) throw new OAuthProxyError("invalid_grant", "Invalid or expired refresh token");
+    if (verifyResult.claims.token_use !== "refresh") throw new OAuthProxyError("invalid_grant", "Not a refresh token");
     const jti = verifyResult.claims.jti;
-    if (!jti) {
-      throw new OAuthProxyError("invalid_grant", "Refresh token missing JTI");
-    }
-    if (verifyResult.claims.client_id !== caller.client.clientId) {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "Refresh token was issued to another client"
-      );
-    }
+    if (!jti) throw new OAuthProxyError("invalid_grant", "Refresh token missing JTI");
+    if (verifyResult.claims.client_id !== caller.client.clientId) throw new OAuthProxyError("invalid_grant", "Refresh token was issued to another client");
     const mapping = await this.takeMapping(jti);
-    if (!mapping) {
-      throw new OAuthProxyError(
-        "invalid_grant",
-        "Refresh token already used or expired"
-      );
-    }
+    if (!mapping) throw new OAuthProxyError("invalid_grant", "Refresh token already used or expired");
     try {
-      if (mapping.clientId !== caller.client.clientId) {
-        throw new OAuthProxyError(
-          "invalid_grant",
-          "Refresh token was issued to another client"
-        );
-      }
-      if (mapping.clientAuthenticated !== false && !caller.authenticated) {
-        throw new OAuthProxyError(
-          "invalid_client",
-          "Client authentication failed: client_secret is required"
-        );
-      }
-      const upstreamTokens = await this.tokenStorage.get(
-        "upstream:".concat(mapping.upstreamTokenKey)
-      );
-      if (!upstreamTokens) {
-        throw new OAuthProxyError(
-          "invalid_grant",
-          "Upstream tokens not found or expired"
-        );
-      }
-      if (!upstreamTokens.refreshToken) {
-        throw new OAuthProxyError(
-          "invalid_grant",
-          "No upstream refresh token available"
-        );
-      }
-      const refreshedUpstreamTokens = await this.refreshUpstreamTokens(
-        upstreamTokens.refreshToken,
-        request.scope
-      );
-      if (refreshedUpstreamTokens.scope.length === 0) {
-        refreshedUpstreamTokens.scope = upstreamTokens.scope;
-      }
+      if (mapping.clientId !== caller.client.clientId) throw new OAuthProxyError("invalid_grant", "Refresh token was issued to another client");
+      if (mapping.clientAuthenticated !== false && !caller.authenticated) throw new OAuthProxyError("invalid_client", "Client authentication failed: client_secret is required");
+      const upstreamTokens = await this.tokenStorage.get("upstream:".concat(mapping.upstreamTokenKey));
+      if (!upstreamTokens) throw new OAuthProxyError("invalid_grant", "Upstream tokens not found or expired");
+      if (!upstreamTokens.refreshToken) throw new OAuthProxyError("invalid_grant", "No upstream refresh token available");
+      const refreshedUpstreamTokens = await this.refreshUpstreamTokens(upstreamTokens.refreshToken, request.scope);
+      if (refreshedUpstreamTokens.scope.length === 0) refreshedUpstreamTokens.scope = upstreamTokens.scope;
       refreshedUpstreamTokens.idToken ??= upstreamTokens.idToken;
-      const requestedScope = [
-        ...new Set(request.scope?.split(" ").filter(Boolean))
-      ];
-      const accessTokenScope = requestedScope.length > 0 && requestedScope.every(
-        (scope) => refreshedUpstreamTokens.scope.includes(scope)
-      ) ? requestedScope : refreshedUpstreamTokens.scope;
-      const refreshTokenTtl = refreshedUpstreamTokens.refreshExpiresIn ?? this.config.refreshTokenTtl ?? DEFAULT_REFRESH_TOKEN_TTL;
-      const accessTokenTtl = this.calculateAccessTokenTtl(
-        refreshedUpstreamTokens
-      );
+      const requestedScope = [...new Set(request.scope?.split(" ").filter(Boolean))];
+      const accessTokenScope = requestedScope.length > 0 && requestedScope.every((scope) => refreshedUpstreamTokens.scope.includes(scope)) ? requestedScope : refreshedUpstreamTokens.scope;
+      const refreshTokenTtl = refreshedUpstreamTokens.refreshExpiresIn ?? this.config.refreshTokenTtl ?? 2592e3;
+      const accessTokenTtl = this.calculateAccessTokenTtl(refreshedUpstreamTokens);
       const upstreamStorageTtl = Math.max(accessTokenTtl, refreshTokenTtl, 1);
-      await this.tokenStorage.save(
-        "upstream:".concat(mapping.upstreamTokenKey),
-        refreshedUpstreamTokens,
-        upstreamStorageTtl
-      );
-      return await this.issueSwappedTokensForRefresh(
-        mapping.clientId,
-        refreshedUpstreamTokens,
-        mapping.upstreamTokenKey,
-        caller.authenticated,
-        accessTokenScope
-      );
+      await this.tokenStorage.save("upstream:".concat(mapping.upstreamTokenKey), refreshedUpstreamTokens, upstreamStorageTtl);
+      return await this.issueSwappedTokensForRefresh(mapping.clientId, refreshedUpstreamTokens, mapping.upstreamTokenKey, caller.authenticated, accessTokenScope);
     } catch (error63) {
       try {
         await this.restoreMapping(jti, mapping);
       } catch (restoreError) {
-        console.error(
-          "Failed to restore refresh token mapping ".concat(jti, ":"),
-          restoreError
-        );
+        console.error("Failed to restore refresh token mapping ".concat(jti, ":"), restoreError);
       }
       throw error63;
     }
   }
   /**
-   * Whether `request` comes from the browser the transaction's consent screen
-   * was shown to: it carries the cookie that screen set. A transaction that
-   * never had a consent screen is bound to no browser.
-   */
+  * Whether `request` comes from the browser the transaction's consent screen
+  * was shown to: it carries the cookie that screen set. A transaction that
+  * never had a consent screen is bound to no browser.
+  */
   isConsentBoundTo(request, transaction) {
     const presented = this.consentCookieValue(request);
-    return Boolean(
-      presented && transaction.consentBinding && equalsConstantTime(sha256(presented), transaction.consentBinding)
-    );
+    return Boolean(presented && transaction.consentBinding && equalsConstantTime(sha256(presented), transaction.consentBinding));
   }
   /** Whether browsers reach this proxy over HTTPS, going by its `baseUrl`. */
   isServedOverHttps() {
     return /^https:/i.test(this.config.baseUrl);
   }
   /**
-   * Issue swapped tokens (JWT pattern)
-   * Issues short-lived FastMCP JWTs and stores upstream tokens securely
-   */
+  * Issue swapped tokens (JWT pattern)
+  * Issues short-lived FastMCP JWTs and stores upstream tokens securely
+  */
   async issueSwappedTokens(clientId, upstreamTokens, clientAuthenticated) {
-    if (!this.jwtIssuer) {
-      throw new Error("JWT issuer not initialized");
-    }
+    if (!this.jwtIssuer) throw new Error("JWT issuer not initialized");
     const customClaims = await this.extractUpstreamClaims(upstreamTokens);
     let accessTokenTtl;
-    if (upstreamTokens.expiresIn > 0) {
-      accessTokenTtl = upstreamTokens.expiresIn;
-    } else if (this.config.accessTokenTtl) {
-      accessTokenTtl = this.config.accessTokenTtl;
-    } else if (upstreamTokens.refreshToken) {
-      accessTokenTtl = DEFAULT_ACCESS_TOKEN_TTL;
-    } else {
-      accessTokenTtl = DEFAULT_ACCESS_TOKEN_TTL_NO_REFRESH;
-    }
-    const refreshTokenTtl = upstreamTokens.refreshToken ? upstreamTokens.refreshExpiresIn ?? this.config.refreshTokenTtl ?? DEFAULT_REFRESH_TOKEN_TTL : 0;
+    if (upstreamTokens.expiresIn > 0) accessTokenTtl = upstreamTokens.expiresIn;
+    else if (this.config.accessTokenTtl) accessTokenTtl = this.config.accessTokenTtl;
+    else if (upstreamTokens.refreshToken) accessTokenTtl = DEFAULT_ACCESS_TOKEN_TTL;
+    else accessTokenTtl = DEFAULT_ACCESS_TOKEN_TTL_NO_REFRESH;
+    const refreshTokenTtl = upstreamTokens.refreshToken ? upstreamTokens.refreshExpiresIn ?? this.config.refreshTokenTtl ?? 2592e3 : 0;
     const upstreamStorageTtl = Math.max(accessTokenTtl, refreshTokenTtl, 1);
     const upstreamTokenKey = this.generateId();
-    await this.tokenStorage.save(
-      "upstream:".concat(upstreamTokenKey),
-      upstreamTokens,
-      upstreamStorageTtl
-    );
-    const accessToken = this.jwtIssuer.issueAccessToken(
-      clientId,
-      upstreamTokens.scope,
-      customClaims || void 0,
-      accessTokenTtl
-    );
+    await this.tokenStorage.save("upstream:".concat(upstreamTokenKey), upstreamTokens, upstreamStorageTtl);
+    const accessToken = this.jwtIssuer.issueAccessToken(clientId, upstreamTokens.scope, customClaims || void 0, accessTokenTtl);
     const accessJti = await this.extractJti(accessToken);
-    await this.tokenStorage.save(
-      "mapping:".concat(accessJti),
-      {
-        clientId,
-        createdAt: /* @__PURE__ */ new Date(),
-        expiresAt: new Date(Date.now() + accessTokenTtl * 1e3),
-        jti: accessJti,
-        scope: upstreamTokens.scope,
-        upstreamTokenKey
-      },
-      accessTokenTtl
-    );
+    await this.tokenStorage.save("mapping:".concat(accessJti), {
+      clientId,
+      createdAt: /* @__PURE__ */ new Date(),
+      expiresAt: new Date(Date.now() + accessTokenTtl * 1e3),
+      jti: accessJti,
+      scope: upstreamTokens.scope,
+      upstreamTokenKey
+    }, accessTokenTtl);
     const response = {
       access_token: accessToken,
       expires_in: accessTokenTtl,
@@ -42916,59 +42277,39 @@ var OAuthProxy = class {
       token_type: "Bearer"
     };
     if (upstreamTokens.refreshToken) {
-      const refreshToken = this.jwtIssuer.issueRefreshToken(
-        clientId,
-        upstreamTokens.scope,
-        customClaims || void 0,
-        refreshTokenTtl
-      );
+      const refreshToken = this.jwtIssuer.issueRefreshToken(clientId, upstreamTokens.scope, customClaims || void 0, refreshTokenTtl);
       const refreshJti = await this.extractJti(refreshToken);
-      await this.tokenStorage.save(
-        "mapping:".concat(refreshJti),
-        {
-          clientAuthenticated,
-          clientId,
-          createdAt: /* @__PURE__ */ new Date(),
-          expiresAt: new Date(Date.now() + refreshTokenTtl * 1e3),
-          jti: refreshJti,
-          scope: upstreamTokens.scope,
-          upstreamTokenKey
-        },
-        refreshTokenTtl
-      );
+      await this.tokenStorage.save("mapping:".concat(refreshJti), {
+        clientAuthenticated,
+        clientId,
+        createdAt: /* @__PURE__ */ new Date(),
+        expiresAt: new Date(Date.now() + refreshTokenTtl * 1e3),
+        jti: refreshJti,
+        scope: upstreamTokens.scope,
+        upstreamTokenKey
+      }, refreshTokenTtl);
       response.refresh_token = refreshToken;
     }
     return response;
   }
   /**
-   * Issue swapped tokens for refresh flow
-   */
+  * Issue swapped tokens for refresh flow
+  */
   async issueSwappedTokensForRefresh(clientId, upstreamTokens, upstreamTokenKey, clientAuthenticated, accessTokenScope = upstreamTokens.scope) {
-    if (!this.jwtIssuer) {
-      throw new Error("JWT issuer not initialized");
-    }
+    if (!this.jwtIssuer) throw new Error("JWT issuer not initialized");
     const customClaims = await this.extractUpstreamClaims(upstreamTokens);
     const accessTokenTtl = this.calculateAccessTokenTtl(upstreamTokens);
-    const refreshTokenTtl = upstreamTokens.refreshToken ? upstreamTokens.refreshExpiresIn ?? this.config.refreshTokenTtl ?? DEFAULT_REFRESH_TOKEN_TTL : 0;
-    const accessToken = this.jwtIssuer.issueAccessToken(
-      clientId,
-      accessTokenScope,
-      customClaims || void 0,
-      accessTokenTtl
-    );
+    const refreshTokenTtl = upstreamTokens.refreshToken ? upstreamTokens.refreshExpiresIn ?? this.config.refreshTokenTtl ?? 2592e3 : 0;
+    const accessToken = this.jwtIssuer.issueAccessToken(clientId, accessTokenScope, customClaims || void 0, accessTokenTtl);
     const accessJti = await this.extractJti(accessToken);
-    await this.tokenStorage.save(
-      "mapping:".concat(accessJti),
-      {
-        clientId,
-        createdAt: /* @__PURE__ */ new Date(),
-        expiresAt: new Date(Date.now() + accessTokenTtl * 1e3),
-        jti: accessJti,
-        scope: accessTokenScope,
-        upstreamTokenKey
-      },
-      accessTokenTtl
-    );
+    await this.tokenStorage.save("mapping:".concat(accessJti), {
+      clientId,
+      createdAt: /* @__PURE__ */ new Date(),
+      expiresAt: new Date(Date.now() + accessTokenTtl * 1e3),
+      jti: accessJti,
+      scope: accessTokenScope,
+      upstreamTokenKey
+    }, accessTokenTtl);
     const response = {
       access_token: accessToken,
       expires_in: accessTokenTtl,
@@ -42976,109 +42317,71 @@ var OAuthProxy = class {
       token_type: "Bearer"
     };
     if (upstreamTokens.refreshToken) {
-      const refreshToken = this.jwtIssuer.issueRefreshToken(
-        clientId,
-        upstreamTokens.scope,
-        customClaims || void 0,
-        refreshTokenTtl
-      );
+      const refreshToken = this.jwtIssuer.issueRefreshToken(clientId, upstreamTokens.scope, customClaims || void 0, refreshTokenTtl);
       const refreshJti = await this.extractJti(refreshToken);
-      await this.tokenStorage.save(
-        "mapping:".concat(refreshJti),
-        {
-          clientAuthenticated,
-          clientId,
-          createdAt: /* @__PURE__ */ new Date(),
-          expiresAt: new Date(Date.now() + refreshTokenTtl * 1e3),
-          jti: refreshJti,
-          scope: upstreamTokens.scope,
-          upstreamTokenKey
-        },
-        refreshTokenTtl
-      );
+      await this.tokenStorage.save("mapping:".concat(refreshJti), {
+        clientAuthenticated,
+        clientId,
+        createdAt: /* @__PURE__ */ new Date(),
+        expiresAt: new Date(Date.now() + refreshTokenTtl * 1e3),
+        jti: refreshJti,
+        scope: upstreamTokens.scope,
+        upstreamTokenKey
+      }, refreshTokenTtl);
       response.refresh_token = refreshToken;
     }
     return response;
   }
   /**
-   * Defence in depth for the callback and consent-denial redirects: the
-   * transaction's stored callback URL must still be registered for its client.
-   *
-   * Resolution goes through {@link resolveClient}, so a CIMD registration whose
-   * cached copy lapsed mid-flow is re-fetched rather than mistaken for one that
-   * was revoked.
-   */
+  * Defence in depth for the callback and consent-denial redirects: the
+  * transaction's stored callback URL must still be registered for its client.
+  *
+  * Resolution goes through {@link resolveClient}, so a CIMD registration whose
+  * cached copy lapsed mid-flow is re-fetched rather than mistaken for one that
+  * was revoked.
+  */
   async isTransactionCallbackRegistered(transaction) {
-    const registeredClient = await this.resolveClient(
-      transaction.clientId,
-      transaction.clientCallbackUrl
-    );
-    return registeredClient !== null && isRegisteredRedirectUri(
-      transaction.clientCallbackUrl,
-      registeredClient.redirectUris
-    );
+    const registeredClient = await this.resolveClient(transaction.clientId, transaction.clientCallbackUrl);
+    return registeredClient !== null && isRegisteredRedirectUri(transaction.clientCallbackUrl, registeredClient.redirectUris);
   }
   /**
-   * Whether a redirect URI matches a pattern.
-   *
-   * The pattern is a glob over the URI as it is written, and the host the URI
-   * really leads to must match the pattern's host as well: `*` runs past the
-   * end of a host, so the text of `https://*.example.com/*` could otherwise be
-   * found in the path of a URI on any host at all. The URI's host is the one
-   * a browser goes to, which a backslash or a tab can make other than it is
-   * written. The pattern's runs from after `://` to the first `/` or `#`.
-   *
-   * A `?` there may stand for a character, as in `localhost:30??`, or start
-   * the query, as in `https://app.example.com?source=*`, where the host ends.
-   * A URI may match the pattern read any of these ways, if its host matches
-   * the host that reading gives.
-   */
+  * Whether a redirect URI matches a pattern.
+  *
+  * The pattern is a glob over the URI as it is written, and the host the URI
+  * really leads to must match the pattern's host as well: `*` runs past the
+  * end of a host, so the text of `https://*.example.com/*` could otherwise be
+  * found in the path of a URI on any host at all. The URI's host is the one
+  * a browser goes to, which a backslash or a tab can make other than it is
+  * written. The pattern's runs from after `://` to the first `/` or `#`.
+  *
+  * A `?` there may stand for a character, as in `localhost:30??`, or start
+  * the query, as in `https://app.example.com?source=*`, where the host ends.
+  * A URI may match the pattern read any of these ways, if its host matches
+  * the host that reading gives.
+  */
   matchesPattern(uri, pattern, parsed) {
     const scheme = /^[a-z*?][a-z\d+.\-*?]*:\/\//i.exec(pattern);
-    if (!scheme) {
-      return globToRegExp(pattern).test(uri);
-    }
+    if (!scheme) return globToRegExp(pattern).test(uri);
     const hostStart = scheme[0].length;
     const length = pattern.slice(hostStart).search(/[/#]/);
     const hostEnd = length === -1 ? pattern.length : hostStart + length;
-    if (globToRegExp(pattern).test(uri) && leadsToHost(parsed, pattern.slice(hostStart, hostEnd))) {
-      return true;
-    }
-    for (let query = hostStart; query < hostEnd; query++) {
-      if (pattern[query] === "?" && new RegExp(
-        "^".concat(globSource(pattern.slice(0, query)), "\\?").concat(globSource(pattern.slice(query + 1)), "$")
-      ).test(uri) && leadsToHost(parsed, pattern.slice(hostStart, query))) {
-        return true;
-      }
-    }
+    if (globToRegExp(pattern).test(uri) && leadsToHost(parsed, pattern.slice(hostStart, hostEnd))) return true;
+    for (let query = hostStart; query < hostEnd; query++) if (pattern[query] === "?" && new RegExp("^".concat(globSource(pattern.slice(0, query)), "\\?").concat(globSource(pattern.slice(query + 1)), "$")).test(uri) && leadsToHost(parsed, pattern.slice(hostStart, query))) return true;
     return false;
   }
   /**
-   * Parse token response that can be either JSON or URL-encoded
-   * GitHub Apps return URL-encoded format, most providers return JSON
-   */
+  * Parse token response that can be either JSON or URL-encoded
+  * GitHub Apps return URL-encoded format, most providers return JSON
+  */
   async parseTokenResponse(response) {
     const tokenResponseSchema = external_exports.object({
       access_token: external_exports.string().min(1, "access_token cannot be empty"),
       expires_in: external_exports.coerce.number().int().positive().optional(),
       id_token: external_exports.string().optional(),
-      // Keycloak sends 0 for an offline token, which has no fixed lifetime.
-      // Read it as absent, so the configured lifetime applies.
-      refresh_expires_in: external_exports.preprocess(
-        (value) => Object.is(value, 0) || value === "0" ? void 0 : value,
-        external_exports.coerce.number().int().positive().optional()
-      ),
+      refresh_expires_in: external_exports.preprocess((value) => Object.is(value, 0) || value === "0" ? void 0 : value, external_exports.coerce.number().int().positive().optional()),
       refresh_token: external_exports.string().optional(),
-      // GitHub names the refresh token lifetime `refresh_token_expires_in`
-      // instead of the `refresh_expires_in` Keycloak and Azure use. Reading
-      // only the latter made a GitHub refresh token look expired after the
-      // proxy's 30-day default, months before GitHub stops honouring it.
       refresh_token_expires_in: external_exports.coerce.number().int().positive().optional(),
-      // GitHub separates scopes with commas; RFC 6749 allows commas inside
-      // a scope token, so other providers must keep them unchanged.
-      scope: external_exports.string().transform(
-        (scope) => this.config.upstreamTokenEndpoint === "https://github.com/login/oauth/access_token" ? scope.split(/[ ,]+/).filter(Boolean).join(" ") : scope
-      ).optional(),
+      scope: external_exports.string().transform((scope) => this.config.upstreamTokenEndpoint === "https://github.com/login/oauth/access_token" ? scope.split(/[ ,]+/).filter(Boolean).join(" ") : scope).optional(),
       token_type: external_exports.string().optional()
     }).transform(({ refresh_token_expires_in, ...tokens }) => ({
       ...tokens,
@@ -43100,94 +42403,67 @@ var OAuthProxy = class {
       return tokenResponseSchema.parse(rawData);
     }
     this.rejectUpstreamError(payload);
-    return tokenResponseSchema.parse(payload);
+    return tokenResponseSchema.parse(Object.fromEntries(Object.entries(payload ?? {}).filter(([, value]) => value !== null)));
   }
   async parseTokenResponseBody(response) {
     const type = response.headers.get("content-type")?.toLowerCase() ?? "";
     const formType = "application/x-www-form-urlencoded";
-    const isForm = response.ok ? type.includes(formType) : withoutOptionalWhitespace(type.split(";", 1)[0]) === formType;
-    if (!isForm) return response.json();
+    if (!(response.ok ? type.includes(formType) : withoutOptionalWhitespace(type.split(";", 1)[0]) === formType)) return response.json();
     const text = await response.text();
     const params = new URLSearchParams(text);
     const error63 = params.get("error");
-    if (!response.ok) {
-      try {
-        return JSON.parse(text);
-      } catch (cause) {
-        if (!error63) throw cause;
-      }
+    if (!response.ok) try {
+      return JSON.parse(text);
+    } catch (cause) {
+      if (!error63) throw cause;
     }
-    if (error63) {
-      return {
-        error: error63,
-        error_description: params.get("error_description") ?? void 0
-      };
-    }
+    if (error63) return {
+      error: error63,
+      error_description: params.get("error_description") ?? void 0
+    };
     return params;
   }
   /**
-   * Storage key for the client binding of a passthrough-mode upstream refresh
-   * token. Keyed by its hash: storage keys are not encrypted, and the token
-   * itself is a live upstream credential.
-   */
+  * Storage key for the client binding of a passthrough-mode upstream refresh
+  * token. Keyed by its hash: storage keys are not encrypted, and the token
+  * itself is a live upstream credential.
+  */
   passthroughRefreshKey(refreshToken) {
     return "passthrough-refresh:".concat(sha256(refreshToken));
   }
   redirectToClient(transaction, params) {
     const url3 = new URL(transaction.clientCallbackUrl);
-    for (const [name, value] of Object.entries(params)) {
-      if (value !== void 0) url3.searchParams.set(name, value);
-    }
-    if (transaction.state) {
-      url3.searchParams.set("state", transaction.state);
-    }
-    if (this.config.authorizationResponseIss) {
-      url3.searchParams.set("iss", this.config.baseUrl);
-    }
+    for (const [name, value] of Object.entries(params)) if (value !== void 0) url3.searchParams.set(name, value);
+    if (transaction.state) url3.searchParams.set("state", transaction.state);
+    if (this.config.authorizationResponseIss) url3.searchParams.set("iss", this.config.baseUrl);
     return new Response(null, {
       headers: { Location: url3.toString() },
       status: 302
     });
   }
   /**
-   * Redirect to upstream OAuth provider
-   */
+  * Redirect to upstream OAuth provider
+  */
   redirectToUpstream(transaction) {
     const authUrl = new URL(this.config.upstreamAuthorizationEndpoint);
     if (this.config.extraAuthorizationParams) {
-      for (const [key, value] of Object.entries(
-        this.config.extraAuthorizationParams
-      )) {
-        if (!RESERVED_AUTHORIZATION_PARAMS.has(key)) {
-          authUrl.searchParams.set(key, value);
-        }
-      }
+      for (const [key, value] of Object.entries(this.config.extraAuthorizationParams)) if (!RESERVED_AUTHORIZATION_PARAMS.has(key)) authUrl.searchParams.set(key, value);
     }
     authUrl.searchParams.set("client_id", this.config.upstreamClientId);
-    authUrl.searchParams.set(
-      "redirect_uri",
-      this.getEndpointUrl(this.config.redirectPath)
-    );
+    authUrl.searchParams.set("redirect_uri", this.getEndpointUrl(this.config.redirectPath));
     authUrl.searchParams.set("response_type", "code");
     authUrl.searchParams.set("state", transaction.id);
-    if (transaction.scope.length > 0) {
-      authUrl.searchParams.set("scope", transaction.scope.join(" "));
-    }
-    authUrl.searchParams.set(
-      "code_challenge",
-      transaction.forwardPkce ? transaction.clientCodeChallenge : transaction.proxyCodeChallenge
-    );
+    if (transaction.scope.length > 0) authUrl.searchParams.set("scope", transaction.scope.join(" "));
+    authUrl.searchParams.set("code_challenge", transaction.forwardPkce ? transaction.clientCodeChallenge : transaction.proxyCodeChallenge);
     authUrl.searchParams.set("code_challenge_method", "S256");
     return new Response(null, {
-      headers: {
-        Location: authUrl.toString()
-      },
+      headers: { Location: authUrl.toString() },
       status: 302
     });
   }
   /**
-   * Refresh upstream tokens with provider
-   */
+  * Refresh upstream tokens with provider
+  */
   async refreshUpstreamTokens(upstreamRefreshToken, requestedScope) {
     const useBasicAuth = this.config.upstreamTokenEndpointAuthMethod === "client_secret_basic";
     const bodyParams = {
@@ -43199,12 +42475,8 @@ var OAuthProxy = class {
       bodyParams.client_id = this.config.upstreamClientId;
       bodyParams.client_secret = this.config.upstreamClientSecret;
     }
-    const headers = {
-      "Content-Type": "application/x-www-form-urlencoded"
-    };
-    if (useBasicAuth) {
-      headers["Authorization"] = this.getBasicAuthHeader();
-    }
+    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+    if (useBasicAuth) headers["Authorization"] = this.getBasicAuthHeader();
     const tokenResponse = await this.fetchUpstream(bodyParams, headers);
     if (!tokenResponse.ok) {
       let errorCode = "invalid_grant";
@@ -43232,51 +42504,38 @@ var OAuthProxy = class {
     };
   }
   /**
-   * RFC 6749 §5.2: a provider refuses a token request by naming the error in
-   * the response body. The status that carries it is not fixed — GitHub, whose
-   * own branch exists above, answers every refusal with 200 — so a refusal is
-   * recognised here, from the body, rather than left to fail the token schema
-   * parse. Without this the upstream's own diagnosis (`bad_verification_code`,
-   * `invalid_grant`, …) is replaced by a `ZodError`, which the routes answer as
-   * `server_error` (callback) or `invalid_request` (token).
-   *
-   * The upstream's code is kept as the `OAuthProxyError` code, and its
-   * description when it sent one, so the client is told what the provider
-   * actually refused.
-   */
+  * RFC 6749 §5.2: a provider refuses a token request by naming the error in
+  * the response body. The status that carries it is not fixed — GitHub, whose
+  * own branch exists above, answers every refusal with 200 — so a refusal is
+  * recognised here, from the body, rather than left to fail the token schema
+  * parse. Without this the upstream's own diagnosis (`bad_verification_code`,
+  * `invalid_grant`, …) is replaced by a `ZodError`, which the routes answer as
+  * `server_error` (callback) or `invalid_request` (token).
+  *
+  * The upstream's code is kept as the `OAuthProxyError` code, and its
+  * description when it sent one, so the client is told what the provider
+  * actually refused.
+  */
   rejectUpstreamError(payload) {
-    if (!payload || typeof payload !== "object") {
-      return;
-    }
+    if (!payload || typeof payload !== "object") return;
     const { error: error63, error_description } = payload;
-    if (typeof error63 !== "string" || error63 === "") {
-      return;
-    }
-    throw new OAuthProxyError(
-      error63,
-      typeof error_description === "string" ? error_description : void 0
-    );
+    if (typeof error63 !== "string" || error63 === "") return;
+    throw new OAuthProxyError(error63, typeof error_description === "string" ? error_description : void 0);
   }
   /**
-   * Resolve the client behind a `client_id`: a stored registration if there is
-   * one, otherwise — when CIMD is enabled — the client's metadata document.
-   *
-   * A resolved CIMD client is cached like a DCR registration but carries the
-   * `expiresAt` the resolver stamped on it, so the store drops it once it
-   * lapses and the next call re-fetches the document. Every lookup goes
-   * through here, so a lapse always means "re-resolve", never "unknown
-   * client" mid-flow.
-   */
+  * Resolve the client behind a `client_id`: a stored registration if there is
+  * one, otherwise — when CIMD is enabled — the client's metadata document.
+  *
+  * A resolved CIMD client is cached like a DCR registration but carries the
+  * `expiresAt` the resolver stamped on it, so the store drops it once it
+  * lapses and the next call re-fetches the document. Every lookup goes
+  * through here, so a lapse always means "re-resolve", never "unknown
+  * client" mid-flow.
+  */
   async resolveClient(clientId, requestedRedirectUri) {
     const registeredClient = await this.stateStore.getRegisteredClientByClientId(clientId);
-    if (registeredClient || !this.config.enableCimd) {
-      return registeredClient;
-    }
-    const resolved = await resolveCimdClient(
-      clientId,
-      requestedRedirectUri,
-      (uri) => this.validateRedirectUri(uri)
-    );
+    if (registeredClient || !this.config.enableCimd) return registeredClient;
+    const resolved = await resolveCimdClient(clientId, requestedRedirectUri, (uri) => this.validateRedirectUri(uri));
     if (resolved) {
       await this.stateStore.saveRegisteredClient(resolved);
       this.stateStore.cacheRegisteredClient(resolved);
@@ -43284,43 +42543,33 @@ var OAuthProxy = class {
     return resolved;
   }
   /**
-   * Put a claimed refresh-token mapping back after a rotation failed, keeping
-   * whatever lifetime it had left.
-   *
-   * A mapping that is already expired, or that carries no usable expiry, is
-   * dropped instead. Inventing a TTL here would extend the lifetime of a
-   * credential in a security path, and every mapping this proxy writes records
-   * `expiresAt`.
-   */
+  * Put a claimed refresh-token mapping back after a rotation failed, keeping
+  * whatever lifetime it had left.
+  *
+  * A mapping that is already expired, or that carries no usable expiry, is
+  * dropped instead. Inventing a TTL here would extend the lifetime of a
+  * credential in a security path, and every mapping this proxy writes records
+  * `expiresAt`.
+  */
   async restoreMapping(jti, mapping) {
-    if (!mapping.expiresAt) {
-      return;
-    }
+    if (!mapping.expiresAt) return;
     const expiresAt = new Date(mapping.expiresAt).getTime();
-    if (Number.isNaN(expiresAt)) {
-      return;
-    }
+    if (Number.isNaN(expiresAt)) return;
     const ttl = Math.ceil((expiresAt - Date.now()) / 1e3);
-    if (ttl <= 0) {
-      return;
-    }
+    if (ttl <= 0) return;
     await this.tokenStorage.save("mapping:".concat(jti), mapping, ttl);
   }
   /**
-   * Record which client a passthrough-mode upstream refresh token was handed
-   * to. It lives as long as the upstream says the token does, or as the
-   * configured refresh-token lifetime when it does not say.
-   */
+  * Record which client a passthrough-mode upstream refresh token was handed
+  * to. It lives as long as the upstream says the token does, or as the
+  * configured refresh-token lifetime when it does not say.
+  */
   async savePassthroughRefreshBinding(refreshToken, binding, refreshExpiresIn) {
-    await this.tokenStorage.save(
-      this.passthroughRefreshKey(refreshToken),
-      binding,
-      refreshExpiresIn ?? this.config.refreshTokenTtl ?? DEFAULT_REFRESH_TOKEN_TTL
-    );
+    await this.tokenStorage.save(this.passthroughRefreshKey(refreshToken), binding, refreshExpiresIn ?? this.config.refreshTokenTtl ?? 2592e3);
   }
   /**
-   * Start periodic cleanup of expired transactions and codes
-   */
+  * Start periodic cleanup of expired transactions and codes
+  */
   startCleanup() {
     this.cleanupInterval = setInterval(() => {
       this.cleanup();
@@ -43328,38 +42577,49 @@ var OAuthProxy = class {
     this.cleanupInterval.unref?.();
   }
   /**
-   * Atomically claim a token mapping, mirroring `OAuthProxyStateStore`: at most
-   * one caller — across all processes sharing the storage — can receive a given
-   * mapping, which is what makes single use enforceable. Falls back to a
-   * non-atomic get + delete for storages that do not implement `take`.
-   */
+  * Atomically claim a token mapping, mirroring `OAuthProxyStateStore`: at most
+  * one caller — across all processes sharing the storage — can receive a given
+  * mapping, which is what makes single use enforceable. Falls back to a
+  * non-atomic get + delete for storages that do not implement `take`.
+  */
   async takeMapping(jti) {
     const key = "mapping:".concat(jti);
-    if (this.tokenStorage.take) {
-      return await this.tokenStorage.take(key);
-    }
+    if (this.tokenStorage.take) return await this.tokenStorage.take(key);
     const stored = await this.tokenStorage.get(key);
-    if (stored === null) {
-      return null;
-    }
+    if (stored === null) return null;
     await this.tokenStorage.delete(key);
     return stored;
   }
   /**
-   * Validate a redirect URI against the configured allow-list.
-   *
-   * Behaviour by configuration value:
-   *   - `undefined` (not set): allow localhost/127.0.0.1 only — safe default
-   *     that covers the common MCP use-case of dynamic loopback ports without
-   *     opening the proxy to arbitrary redirect URIs.
-   *   - `[]` (empty array): reject every URI — opt-in strict mode for deployments
-   *     that want full control and will configure patterns explicitly.
-   *   - `["pattern", ...]`: accept URIs matching any of the glob patterns.
-   *
-   * Prior versions defaulted to `["https://*", "http://localhost:*"]` which
-   * matched any https URL, enabling CWE-601 open-redirect / authorization-code
-   * theft. Do not loosen the default beyond loopback addresses.
-   */
+  * The authorization response error for a failure after the provider returned
+  * its code. Token endpoint codes such as `invalid_grant` aren't valid there
+  * (RFC 6749 section 4.1.2.1), so anything but `access_denied` becomes
+  * `server_error`, with the original code kept in the description.
+  */
+  toAuthorizationError(error63) {
+    if (!(error63 instanceof OAuthProxyError)) return { error: "server_error" };
+    const code = error63.code === "access_denied" ? "access_denied" : "server_error";
+    const description = [error63.code === code ? void 0 : error63.code, error63.description].filter(Boolean).join(": ");
+    return {
+      error: code,
+      error_description: OAUTH_ERROR_TEXT.test(description) ? description : void 0
+    };
+  }
+  /**
+  * Validate a redirect URI against the configured allow-list.
+  *
+  * Behaviour by configuration value:
+  *   - `undefined` (not set): allow localhost/127.0.0.1 only — safe default
+  *     that covers the common MCP use-case of dynamic loopback ports without
+  *     opening the proxy to arbitrary redirect URIs.
+  *   - `[]` (empty array): reject every URI — opt-in strict mode for deployments
+  *     that want full control and will configure patterns explicitly.
+  *   - `["pattern", ...]`: accept URIs matching any of the glob patterns.
+  *
+  * Prior versions defaulted to `["https://*", "http://localhost:*"]` which
+  * matched any https URL, enabling CWE-601 open-redirect / authorization-code
+  * theft. Do not loosen the default beyond loopback addresses.
+  */
   validateRedirectUri(uri) {
     let parsed;
     try {
@@ -43367,96 +42627,67 @@ var OAuthProxy = class {
     } catch {
       return false;
     }
-    if (parsed.username !== "" || parsed.password !== "") {
-      return false;
-    }
-    if (parsed.href.includes("#")) {
-      return false;
-    }
+    if (parsed.username !== "" || parsed.password !== "") return false;
+    if (parsed.href.includes("#")) return false;
     const patterns = this.config.allowedRedirectUriPatterns;
-    if (Array.isArray(patterns) && patterns.length === 0) {
-      return false;
-    }
-    const effectivePatterns = patterns ?? [
+    if (Array.isArray(patterns) && patterns.length === 0) return false;
+    return (patterns ?? [
       "http://localhost:*",
       "http://127.0.0.1:*",
       "http://localhost/*",
       "http://127.0.0.1/*"
-    ];
-    return effectivePatterns.some(
-      (pattern) => this.matchesPattern(uri, pattern, parsed)
-    );
+    ]).some((pattern) => this.matchesPattern(uri, pattern, parsed));
   }
   /**
-   * Run the configured `tokenVerifier` over an access token the upstream has
-   * just issued, before it is stored or handed to a client.
-   *
-   * RFC 6749 names the refusal differently at each endpoint: `access_denied`
-   * for an authorization response (§4.1.2.1), `invalid_grant` for a token
-   * response (§5.2).
-   */
+  * Run the configured `tokenVerifier` over an access token the upstream has
+  * just issued, before it is stored or handed to a client.
+  *
+  * RFC 6749 names the refusal differently at each endpoint: `access_denied`
+  * for an authorization response (§4.1.2.1), `invalid_grant` for a token
+  * response (§5.2).
+  */
   async verifyUpstreamAccessToken(accessToken, errorCode) {
     const result = await this.config.tokenVerifier?.verify(accessToken);
-    if (result && !result.valid) {
-      throw new OAuthProxyError(
-        errorCode,
-        "Upstream access token failed verification"
-      );
-    }
+    if (result && !result.valid) throw new OAuthProxyError(errorCode, "Upstream access token failed verification");
   }
 };
 var isPublicClient = (client) => client.source === "cimd" || client.tokenEndpointAuthMethod === "none";
 var describeUnauthenticatedClient = (client) => {
-  if (client.source === "cimd") {
-    return "Client ID Metadata Document clients";
-  }
-  if (client.tokenEndpointAuthMethod === "none") {
-    return 'clients registered with token_endpoint_auth_method "none"';
-  }
+  if (client.source === "cimd") return "Client ID Metadata Document clients";
+  if (client.tokenEndpointAuthMethod === "none") return 'clients registered with token_endpoint_auth_method "none"';
   return "clients that do not authenticate with their client_secret";
 };
 var leadsToHost = (uri, host) => {
   const portStart = host.lastIndexOf(":");
   const hasPort = portStart > host.lastIndexOf("]");
-  const name = writeHostName(
-    uri.protocol,
-    hasPort ? host.slice(0, portStart) : host
-  );
+  const name = writeHostName(uri.protocol, hasPort ? host.slice(0, portStart) : host);
   const trailing = /[*?]*$/.exec(name)[0];
   const nameSource = /^\*+$/.test(name) ? ".*" : globSource(name.slice(0, name.length - trailing.length)) + trailing.replace(/\*/g, "[^.]*").replace(/\?/g, "[^.]");
-  const expected = new RegExp(
-    "^".concat(nameSource).concat(hasPort ? globSource(host.slice(portStart)) : "", "$")
-  );
+  const expected = new RegExp("^".concat(nameSource).concat(hasPort ? globSource(host.slice(portStart)) : "", "$"));
   const candidates = [uri.host.toLowerCase()];
   const defaultPort = DEFAULT_PORTS[uri.protocol];
-  if (uri.port === "" && defaultPort) {
-    candidates.push("".concat(uri.hostname.toLowerCase(), ":").concat(defaultPort));
-  }
+  if (uri.port === "" && defaultPort) candidates.push("".concat(uri.hostname.toLowerCase(), ":").concat(defaultPort));
   return candidates.some((candidate) => expected.test(candidate));
 };
 var writeHostName = (protocol, name) => {
-  if (/[?#/\\@]/.test(name)) {
-    return name.toLowerCase();
-  }
+  if (/[?#/\\@]/.test(name)) return name.toLowerCase();
   try {
     const { hostname: hostname3 } = new URL("".concat(protocol, "//").concat(name));
-    if (hostname3.split("*").length === name.split("*").length) {
-      return hostname3.toLowerCase();
-    }
+    if (hostname3.split("*").length === name.split("*").length) return hostname3.toLowerCase();
   } catch {
   }
   return name.toLowerCase();
 };
-var globSource = (glob) => glob.replace(
-  /[.*+?^${}()|[\]\\]/g,
-  (char) => char === "*" ? ".*" : char === "?" ? "." : "\\" + char
-);
+var globSource = (glob) => glob.replace(/[.*+?^${}()|[\]\\]/g, (char) => char === "*" ? ".*" : char === "?" ? "." : "\\" + char);
 var globToRegExp = (glob) => new RegExp("^".concat(globSource(glob), "$"));
 var isTokenEndpointAuthMethod = (value) => TOKEN_ENDPOINT_AUTH_METHODS.includes(value);
-var sha256 = (value) => createHash2("sha256").update(value).digest("base64url");
+var sha256 = (value) => createHash("sha256").update(value).digest("base64url");
 var withoutOptionalWhitespace = (value) => value.replace(/^[ \t]+|[ \t]+$/g, "");
 var secretsMatch = (presented, expected) => equalsConstantTime(sha256(presented), sha256(expected));
 var OAuthProxyError = class extends Error {
+  code;
+  description;
+  statusCode;
   constructor(code, description, statusCode = 400) {
     super(code);
     this.code = code;
@@ -43480,32 +42711,23 @@ var OAuthProxyError = class extends Error {
 var AuthProvider = class {
   config;
   /**
-   * The forwarded proxy options that are set. Unset ones are left out so the
-   * proxy's own defaults apply.
-   */
+  * The forwarded proxy options that are set. Unset ones are left out so the
+  * proxy's own defaults apply.
+  */
   get forwardedProxyOptions() {
-    const {
+    const { allowPlainPkce, authorizationResponseIss, enableCimd, extraAuthorizationParams } = this.config;
+    return Object.fromEntries(Object.entries({
       allowPlainPkce,
       authorizationResponseIss,
       enableCimd,
       extraAuthorizationParams
-    } = this.config;
-    return Object.fromEntries(
-      Object.entries({
-        allowPlainPkce,
-        authorizationResponseIss,
-        enableCimd,
-        extraAuthorizationParams
-      }).filter(([, value]) => value !== void 0)
-    );
+    }).filter(([, value]) => value !== void 0));
   }
   /**
-   * Get the proxy, creating it lazily if needed.
-   */
+  * Get the proxy, creating it lazily if needed.
+  */
   get proxy() {
-    if (!this._proxy) {
-      this._proxy = this.createProxy();
-    }
+    if (!this._proxy) this._proxy = this.createProxy();
     return this._proxy;
   }
   _proxy;
@@ -43513,29 +42735,23 @@ var AuthProvider = class {
     this.config = config3;
   }
   /**
-   * Authenticate function to be used by FastMCP.
-   * Extracts Bearer token, validates it, and returns session with upstream access token.
-   */
+  * Authenticate function to be used by FastMCP.
+  * Extracts Bearer token, validates it, and returns session with upstream access token.
+  */
   async authenticate(request) {
-    if (!request) {
-      return void 0;
-    }
+    if (!request) return;
     const authHeader = request.headers?.authorization;
     const match2 = /^Bearer\s+(\S+)$/i.exec(authHeader ?? "");
-    if (!match2) {
-      return void 0;
-    }
+    if (!match2) return;
     const token = match2[1];
     const upstreamTokens = await this.proxy.loadUpstreamTokens(token);
-    if (!upstreamTokens) {
-      return void 0;
-    }
+    if (!upstreamTokens) return;
     const claims = await this.proxy.loadTokenClaims(token) ?? void 0;
     return this.createSession(upstreamTokens, claims);
   }
   /**
-   * Get the OAuth configuration object for FastMCP ServerOptions.
-   */
+  * Get the OAuth configuration object for FastMCP ServerOptions.
+  */
   getOAuthConfig() {
     return {
       authorizationServer: this.proxy.getAuthorizationServerMetadata(),
@@ -43549,15 +42765,15 @@ var AuthProvider = class {
     };
   }
   /**
-   * Get the OAuthProxy instance (for advanced use cases).
-   */
+  * Get the OAuthProxy instance (for advanced use cases).
+  */
   getProxy() {
     return this.proxy;
   }
   /**
-   * Create a session object from upstream tokens.
-   * Override in subclasses to add provider-specific session data.
-   */
+  * Create a session object from upstream tokens.
+  * Override in subclasses to add provider-specific session data.
+  */
   createSession(upstreamTokens, claims) {
     const issuedAt = new Date(upstreamTokens.issuedAt).getTime() || Date.now();
     return {
@@ -43579,9 +42795,6 @@ var AzureProvider = class extends AuthProvider {
   createProxy() {
     return new OAuthProxy({
       ...this.forwardedProxyOptions,
-      // No fallback default: framework users must explicitly list the URIs
-      // they trust. A previous default of ["http://localhost:*", "https://*"]
-      // enabled CWE-601 open-redirect / code-theft via /oauth/authorize.
       allowedRedirectUriPatterns: this.config.allowedRedirectUriPatterns,
       baseUrl: this.config.baseUrl,
       consentRequired: this.config.consentRequired ?? true,
@@ -43599,7 +42812,11 @@ var AzureProvider = class extends AuthProvider {
     return "https://login.microsoftonline.com/".concat(this.tenantId, "/oauth2/v2.0/authorize");
   }
   getDefaultScopes() {
-    return ["openid", "profile", "email"];
+    return [
+      "openid",
+      "profile",
+      "email"
+    ];
   }
   getTokenEndpoint() {
     return "https://login.microsoftonline.com/".concat(this.tenantId, "/oauth2/v2.0/token");
@@ -43612,9 +42829,6 @@ var GitHubProvider = class extends AuthProvider {
   createProxy() {
     return new OAuthProxy({
       ...this.forwardedProxyOptions,
-      // No fallback default: framework users must explicitly list the URIs
-      // they trust. A previous default of ["http://localhost:*", "https://*"]
-      // enabled CWE-601 open-redirect / code-theft via /oauth/authorize.
       allowedRedirectUriPatterns: this.config.allowedRedirectUriPatterns,
       baseUrl: this.config.baseUrl,
       consentRequired: this.config.consentRequired ?? true,
@@ -43645,16 +42859,10 @@ var GoogleProvider = class extends AuthProvider {
   createProxy() {
     return new OAuthProxy({
       ...this.forwardedProxyOptions,
-      // No fallback default: framework users must explicitly list the URIs
-      // they trust. A previous default of ["http://localhost:*", "https://*"]
-      // enabled CWE-601 open-redirect / code-theft via /oauth/authorize.
       allowedRedirectUriPatterns: this.config.allowedRedirectUriPatterns,
       baseUrl: this.config.baseUrl,
       consentRequired: this.config.consentRequired ?? true,
       encryptionKey: this.config.encryptionKey,
-      // Google only issues a refresh_token for `access_type=offline`. Without
-      // one, the session ends when the upstream access token expires (one
-      // hour) and cannot be renewed.
       extraAuthorizationParams: {
         access_type: "offline",
         ...this.config.extraAuthorizationParams
@@ -43672,7 +42880,11 @@ var GoogleProvider = class extends AuthProvider {
     return "https://accounts.google.com/o/oauth2/v2/auth";
   }
   getDefaultScopes() {
-    return ["openid", "profile", "email"];
+    return [
+      "openid",
+      "profile",
+      "email"
+    ];
   }
   getTokenEndpoint() {
     return "https://oauth2.googleapis.com/token";
@@ -43687,9 +42899,6 @@ var OAuthProvider = class extends AuthProvider {
   createProxy() {
     return new OAuthProxy({
       ...this.forwardedProxyOptions,
-      // No fallback default: framework users must explicitly list the URIs
-      // they trust. A previous default of ["http://localhost:*", "https://*"]
-      // enabled CWE-601 open-redirect / code-theft via /oauth/authorize.
       allowedRedirectUriPatterns: this.config.allowedRedirectUriPatterns,
       baseUrl: this.config.baseUrl,
       consentRequired: this.config.consentRequired ?? true,
@@ -43714,323 +42923,6 @@ var OAuthProvider = class extends AuthProvider {
     return this.genericConfig.tokenEndpoint;
   }
 };
-
-// node_modules/fastmcp/dist/chunk-UFEGUDR4.js
-function objectRootSchema(schema) {
-  return schema.type === void 0 ? { ...schema, type: "object" } : schema;
-}
-function strictInputSchema(schema, nested = false) {
-  const strict = strictSchemaNode(schema, nested, false);
-  return nested ? strict : objectRootSchema(strict);
-}
-function zodInputSchema(schema, target) {
-  const jsonSchema2 = external_exports.toJSONSchema(schema, {
-    io: "input",
-    target
-  });
-  const definitionsKey = target === "draft-7" ? "definitions" : "$defs";
-  const definitions = {};
-  const operands = /* @__PURE__ */ new Map();
-  const closeObjects = (value, operand = false) => {
-    if (!value || typeof value !== "object") return value;
-    const result = { ...value };
-    if (operand && typeof result.$ref === "string" && (result.$ref === "#" || result.$ref.startsWith("#/"))) {
-      const reference = result.$ref;
-      let name = operands.get(reference);
-      if (!name) {
-        const path = decodeURIComponent(reference.slice(1)).split("/").slice(1);
-        const referenced = path.reduce(
-          (node3, key) => node3 && typeof node3 === "object" ? node3[key.replace(/~1/g, "/").replace(/~0/g, "~")] : void 0,
-          jsonSchema2
-        );
-        if (referenced && typeof referenced === "object") {
-          name = "__fastmcp_operand_".concat(operands.size);
-          const existing = jsonSchema2[definitionsKey];
-          while (Object.hasOwn(existing ?? {}, name) || Object.hasOwn(definitions, name))
-            name += "_";
-          operands.set(reference, name);
-          const copy = { ...referenced };
-          delete copy.$schema;
-          delete copy.$defs;
-          delete copy.definitions;
-          definitions[name] = closeObjects(copy, true);
-        }
-      }
-      if (name) result.$ref = "#/".concat(definitionsKey, "/").concat(name);
-    }
-    if (!operand && result.type === "object" && result.properties !== void 0 && result.additionalProperties === void 0) {
-      result.additionalProperties = false;
-    }
-    for (const keyword of ["allOf", "anyOf", "oneOf"]) {
-      const branches = result[keyword];
-      if (Array.isArray(branches)) {
-        result[keyword] = branches.map(
-          (branch) => closeObjects(
-            branch,
-            operand || keyword === "allOf" && branches.length > 1
-          )
-        );
-      }
-    }
-    for (const keyword of [
-      "$defs",
-      "definitions",
-      "patternProperties",
-      "properties"
-    ]) {
-      const children = result[keyword];
-      if (children && typeof children === "object") {
-        result[keyword] = Object.fromEntries(
-          Object.entries(children).map(([key, child]) => [
-            key,
-            closeObjects(child)
-          ])
-        );
-      }
-    }
-    for (const keyword of [
-      "additionalItems",
-      "additionalProperties",
-      "items",
-      "prefixItems",
-      "propertyNames"
-    ]) {
-      const child = result[keyword];
-      if (child !== void 0) {
-        result[keyword] = Array.isArray(child) ? child.map((item) => closeObjects(item)) : closeObjects(child);
-      }
-    }
-    return result;
-  };
-  const closed = closeObjects(jsonSchema2);
-  if (operands.size > 0) {
-    closed[definitionsKey] = {
-      ...closed[definitionsKey],
-      ...definitions
-    };
-  }
-  return closed;
-}
-function zodOutputSchema(schema, target) {
-  const jsonSchema2 = external_exports.toJSONSchema(schema, {
-    io: "output",
-    target
-  });
-  return flattenClosedIntersections(jsonSchema2);
-}
-function allowsUnevaluatedProperties(schema) {
-  const unevaluated = schema.unevaluatedProperties;
-  return unevaluated === true || unevaluated !== null && typeof unevaluated === "object" && !Array.isArray(unevaluated);
-}
-function flattenClosedIntersections(node3) {
-  const next = { ...node3 };
-  for (const keyword of ["allOf", "anyOf", "oneOf"]) {
-    const branches = next[keyword];
-    if (Array.isArray(branches)) {
-      next[keyword] = branches.map(
-        (branch) => isSchemaRecord(branch) ? flattenClosedIntersections(branch) : branch
-      );
-    }
-  }
-  for (const keyword of [
-    "$defs",
-    "definitions",
-    "patternProperties",
-    "properties"
-  ]) {
-    const children = next[keyword];
-    if (isSchemaRecord(children)) {
-      next[keyword] = Object.fromEntries(
-        Object.entries(children).map(
-          ([key, child]) => [
-            key,
-            isSchemaRecord(child) ? flattenClosedIntersections(child) : child
-          ]
-        )
-      );
-    }
-  }
-  for (const keyword of [
-    "additionalItems",
-    "additionalProperties",
-    "contains",
-    "else",
-    "if",
-    "items",
-    "not",
-    "prefixItems",
-    "propertyNames",
-    "then"
-  ]) {
-    const child = next[keyword];
-    if (Array.isArray(child)) {
-      next[keyword] = child.map(
-        (item) => isSchemaRecord(item) ? flattenClosedIntersections(item) : item
-      );
-    } else if (isSchemaRecord(child)) {
-      next[keyword] = flattenClosedIntersections(
-        child
-      );
-    }
-  }
-  return mergeClosedOperands(next);
-}
-function hasDependentSchema(schema) {
-  return ["dependencies", "dependentSchemas"].some((keyword) => {
-    const dependencies = schema[keyword];
-    return isSchemaRecord(dependencies) && Object.values(dependencies).some(isSchemaRecord);
-  });
-}
-function intersectSchema(left, right) {
-  if (JSON.stringify(left) === JSON.stringify(right)) return left;
-  if (isSchemaRecord(left) && isSchemaRecord(right)) {
-    return flattenClosedIntersections({
-      allOf: [left, right]
-    });
-  }
-  return { allOf: [left, right] };
-}
-function isSchemaRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function mergeClosedOperands(node3) {
-  const branches = node3.allOf;
-  if (!Array.isArray(branches) || branches.length < 2)
-    return node3;
-  for (const keyword of [
-    "additionalProperties",
-    "anyOf",
-    "if",
-    "oneOf",
-    "patternProperties",
-    "properties",
-    "required",
-    "$ref"
-  ]) {
-    if (keyword in node3) return node3;
-  }
-  const properties = /* @__PURE__ */ Object.create(null);
-  const required3 = [];
-  let closes = false;
-  for (const branch of branches) {
-    if (!isSchemaRecord(branch) || branch.type !== "object" || "$ref" in branch || "allOf" in branch || "anyOf" in branch || "if" in branch || "oneOf" in branch || branch.patternProperties !== void 0) {
-      return node3;
-    }
-    const additionalProperties = branch.additionalProperties;
-    if (additionalProperties !== false && additionalProperties !== void 0) {
-      return node3;
-    }
-    if (additionalProperties === false) closes = true;
-    const branchProperties = branch.properties;
-    if (branchProperties !== void 0 && !isSchemaRecord(branchProperties)) {
-      return node3;
-    }
-    for (const [key, value] of Object.entries(
-      branchProperties ?? {}
-    )) {
-      const existing = properties[key];
-      properties[key] = existing === void 0 ? value : intersectSchema(existing, value);
-    }
-    for (const key of Array.isArray(branch.required) ? branch.required : []) {
-      if (typeof key === "string" && !required3.includes(key))
-        required3.push(key);
-    }
-  }
-  const rest = { ...node3 };
-  delete rest.allOf;
-  return {
-    ...rest,
-    ...required3.length > 0 ? { required: required3 } : {},
-    ...closes ? { additionalProperties: false } : {},
-    properties,
-    type: "object"
-  };
-}
-function strictSchemaNode(schema, nested, operand, preserve = false) {
-  const { $ref, additionalProperties, allOf, anyOf, oneOf, properties } = schema;
-  const hasConditional = "if" in schema && schema.if !== void 0;
-  const hasComposition = Boolean(
-    $ref || allOf || anyOf || oneOf || hasConditional || hasDependentSchema(schema)
-  );
-  const keepsUnevaluatedProperties = allowsUnevaluatedProperties(schema);
-  const isObjectSchema = nested ? schema.type === "object" : schema.type === void 0 || schema.type === "object";
-  const keepsAdditionalProperties = Object.keys(properties ?? {}).length === 0 && (typeof additionalProperties === "object" || additionalProperties === true || nested && additionalProperties === void 0 && !properties);
-  const closesNode = !operand && !hasComposition && isObjectSchema && !keepsAdditionalProperties && !keepsUnevaluatedProperties && (!preserve || additionalProperties === void 0);
-  const next = {
-    ...schema,
-    ...closesNode ? { additionalProperties: false } : {}
-  };
-  if (properties) {
-    next.properties = Object.fromEntries(
-      Object.entries(properties).map(([key, value]) => [
-        key,
-        isSchemaRecord(value) ? strictSchemaNode(value, true, false) : value
-      ])
-    );
-  }
-  for (const keyword of ["items", "additionalItems", "prefixItems"]) {
-    const child = schema[keyword];
-    if (Array.isArray(child)) {
-      next[keyword] = child.map(
-        (item) => isSchemaRecord(item) ? strictSchemaNode(item, true, false, true) : item
-      );
-    } else if (isSchemaRecord(child)) {
-      next[keyword] = strictSchemaNode(child, true, false, true);
-    }
-  }
-  const patternProperties = schema.patternProperties;
-  if (isSchemaRecord(patternProperties)) {
-    next.patternProperties = Object.fromEntries(
-      Object.entries(patternProperties).map(([key, value]) => [
-        key,
-        isSchemaRecord(value) ? strictSchemaNode(value, true, false, true) : value
-      ])
-    );
-  }
-  if (isSchemaRecord(next.additionalProperties)) {
-    next.additionalProperties = strictSchemaNode(
-      next.additionalProperties,
-      true,
-      false,
-      true
-    );
-  }
-  const unevaluatedProperties = schema.unevaluatedProperties;
-  if (isSchemaRecord(unevaluatedProperties)) {
-    next.unevaluatedProperties = strictSchemaNode(
-      unevaluatedProperties,
-      true,
-      false,
-      true
-    );
-  }
-  for (const keyword of ["allOf", "anyOf", "oneOf"]) {
-    const branches = schema[keyword];
-    if (Array.isArray(branches)) {
-      next[keyword] = branches.map(
-        (branch) => isSchemaRecord(branch) ? strictSchemaNode(branch, true, true) : branch
-      );
-    }
-  }
-  for (const keyword of ["else", "then"]) {
-    const branch = schema[keyword];
-    if (isSchemaRecord(branch)) {
-      next[keyword] = strictSchemaNode(branch, true, true);
-    }
-  }
-  for (const keyword of ["dependencies", "dependentSchemas"]) {
-    const dependencies = schema[keyword];
-    if (isSchemaRecord(dependencies)) {
-      next[keyword] = Object.fromEntries(
-        Object.entries(dependencies).map(([key, value]) => [
-          key,
-          isSchemaRecord(value) ? strictSchemaNode(value, true, true) : value
-        ])
-      );
-    }
-  }
-  return next;
-}
 
 // node_modules/zod/v4/mini/parse.js
 init_core2();
@@ -47415,7 +46307,7 @@ var StdioServerTransport = class {
   }
 };
 
-// node_modules/fastmcp/dist/chunk-DT3DGFXO.js
+// node_modules/fastmcp/dist/FastMCP-15fec4a6.js
 import { EventEmitter } from "events";
 import { readFile } from "fs/promises";
 
@@ -50838,7 +49730,7 @@ var Hono3 = class extends Hono {
 
 // node_modules/mcp-proxy/dist/startStdioServer-BVqwC4h4.mjs
 import { createRequire } from "node:module";
-import { createHash as createHash3, randomUUID, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { createHash as createHash2, randomUUID as randomUUID2, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 
 // node_modules/@modelcontextprotocol/server/dist/chunk-vYduTEsO.mjs
 var __create2 = Object.create;
@@ -86941,7 +85833,7 @@ var SSEServerTransport = class {
   constructor(_endpoint, res, options) {
     this._endpoint = _endpoint;
     this.res = res;
-    this._sessionId = randomUUID();
+    this._sessionId = randomUUID2();
     this._options = options || { enableDnsRebindingProtection: false };
   }
   validateRequestHeaders(req) {
@@ -87099,7 +85991,7 @@ var DEFAULT_ALLOWED_HEADERS = [
   "Mcp-Name"
 ];
 var DEFAULT_MAX_BODY_SIZE = 10485760;
-var sessionLogId = (sessionId) => createHash3("sha256").update(sessionId).digest("hex").slice(0, 8);
+var sessionLogId = (sessionId) => createHash2("sha256").update(sessionId).digest("hex").slice(0, 8);
 var getBody = (request, maxBodySize = DEFAULT_MAX_BODY_SIZE, logger = console) => {
   return new Promise((resolve) => {
     if (maxBodySize !== false) {
@@ -87642,7 +86534,7 @@ var handleStreamRequest = async ({ activeTransports, authenticate, authMiddlewar
               trackSessionStream(session, res);
             }
           },
-          sessionIdGenerator: stateless ? void 0 : randomUUID
+          sessionIdGenerator: stateless ? void 0 : randomUUID2
         });
         let isCleaningUp = false;
         transport.onclose = async () => {
@@ -88167,16 +87059,268 @@ var startHTTPServer = async ({ apiKey, authenticate, beforeDispatch, cors, creat
   };
 };
 
-// node_modules/fastmcp/dist/chunk-DT3DGFXO.js
+// node_modules/fastmcp/dist/FastMCP-15fec4a6.js
 var import_uri_templates = __toESM(require_uri_templates(), 1);
-import { setTimeout as delay } from "timers/promises";
+import { setTimeout as setTimeout$1 } from "timers/promises";
 
 // node_modules/xsschema/dist/index.js
 init_index_DoHiaFQM();
 
-// node_modules/fastmcp/dist/chunk-DT3DGFXO.js
+// node_modules/fastmcp/dist/FastMCP-15fec4a6.js
 init_esm();
-var MAX_TIMER_DELAY_MS3 = 2147483647;
+
+// node_modules/fastmcp/dist/strictInputSchema-c6fc3ade.js
+function objectRootSchema(schema) {
+  if (schema.type !== void 0 && schema.type !== "object" && !hasObjectAlternative(schema.type)) return schema;
+  if (Array.isArray(schema.type) && schema.type.length > 1 && mayReferenceRoot(schema)) {
+    const { $id, $schema, ...inner } = schema;
+    return {
+      ...$schema && { $schema },
+      allOf: [{
+        ...inner,
+        $id: $id && $id !== "#" ? $id : "urn:fastmcp:tool-schema"
+      }],
+      type: "object"
+    };
+  }
+  const result = {
+    ...schema,
+    type: "object"
+  };
+  if (schema.properties) result.properties = Object.fromEntries(Object.entries(schema.properties).map(([key, property]) => [key, property === true ? {} : property === false ? { not: {} } : property]));
+  return result;
+}
+function strictInputSchema(schema, nested = false) {
+  const strict = strictSchemaNode(schema, nested, false);
+  return nested ? strict : objectRootSchema(strict);
+}
+function zodInputSchema(schema, target) {
+  const jsonSchema2 = external_exports.toJSONSchema(schema, {
+    io: "input",
+    override: dropRegistryId,
+    target
+  });
+  const definitionsKey = target === "draft-7" ? "definitions" : "$defs";
+  const definitions = {};
+  const operands = /* @__PURE__ */ new Map();
+  const closeObjects = (value, operand = false) => {
+    if (!value || typeof value !== "object") return value;
+    const result = { ...value };
+    if (operand && typeof result.$ref === "string" && (result.$ref === "#" || result.$ref.startsWith("#/"))) {
+      const reference = result.$ref;
+      let name = operands.get(reference);
+      if (!name) {
+        const referenced = decodeURIComponent(reference.slice(1)).split("/").slice(1).reduce((node3, key) => node3 && typeof node3 === "object" ? node3[key.replace(/~1/g, "/").replace(/~0/g, "~")] : void 0, jsonSchema2);
+        if (referenced && typeof referenced === "object") {
+          name = "__fastmcp_operand_".concat(operands.size);
+          const existing = jsonSchema2[definitionsKey];
+          while (Object.hasOwn(existing ?? {}, name) || Object.hasOwn(definitions, name)) name += "_";
+          operands.set(reference, name);
+          const copy = { ...referenced };
+          delete copy.$schema;
+          delete copy.$defs;
+          delete copy.definitions;
+          definitions[name] = closeObjects(copy, true);
+        }
+      }
+      if (name) result.$ref = "#/".concat(definitionsKey, "/").concat(name);
+    }
+    if (!operand && result.type === "object" && result.properties !== void 0 && result.additionalProperties === void 0) result.additionalProperties = false;
+    for (const keyword of [
+      "allOf",
+      "anyOf",
+      "oneOf"
+    ]) {
+      const branches = result[keyword];
+      if (Array.isArray(branches)) result[keyword] = branches.map((branch) => closeObjects(branch, operand || keyword === "allOf" && branches.length > 1));
+    }
+    for (const keyword of [
+      "$defs",
+      "definitions",
+      "patternProperties",
+      "properties"
+    ]) {
+      const children = result[keyword];
+      if (children && typeof children === "object") result[keyword] = Object.fromEntries(Object.entries(children).map(([key, child]) => [key, closeObjects(child)]));
+    }
+    for (const keyword of [
+      "additionalItems",
+      "additionalProperties",
+      "items",
+      "prefixItems",
+      "propertyNames"
+    ]) {
+      const child = result[keyword];
+      if (child !== void 0) result[keyword] = Array.isArray(child) ? child.map((item) => closeObjects(item)) : closeObjects(child);
+    }
+    return result;
+  };
+  const closed = closeObjects(jsonSchema2);
+  if (operands.size > 0) closed[definitionsKey] = {
+    ...closed[definitionsKey],
+    ...definitions
+  };
+  return closed;
+}
+function zodOutputSchema(schema, target) {
+  return flattenClosedIntersections(external_exports.toJSONSchema(schema, {
+    io: "output",
+    override: dropRegistryId,
+    target
+  }));
+}
+function allowsUnevaluatedProperties(schema) {
+  const unevaluated = schema.unevaluatedProperties;
+  return unevaluated === true || unevaluated !== null && typeof unevaluated === "object" && !Array.isArray(unevaluated);
+}
+function dropRegistryId({ jsonSchema: jsonSchema2 }) {
+  delete jsonSchema2.id;
+}
+function flattenClosedIntersections(node3) {
+  const next = { ...node3 };
+  for (const keyword of [
+    "allOf",
+    "anyOf",
+    "oneOf"
+  ]) {
+    const branches = next[keyword];
+    if (Array.isArray(branches)) next[keyword] = branches.map((branch) => isSchemaRecord(branch) ? flattenClosedIntersections(branch) : branch);
+  }
+  for (const keyword of [
+    "$defs",
+    "definitions",
+    "patternProperties",
+    "properties"
+  ]) {
+    const children = next[keyword];
+    if (isSchemaRecord(children)) next[keyword] = Object.fromEntries(Object.entries(children).map(([key, child]) => [key, isSchemaRecord(child) ? flattenClosedIntersections(child) : child]));
+  }
+  for (const keyword of [
+    "additionalItems",
+    "additionalProperties",
+    "contains",
+    "else",
+    "if",
+    "items",
+    "not",
+    "prefixItems",
+    "propertyNames",
+    "then"
+  ]) {
+    const child = next[keyword];
+    if (Array.isArray(child)) next[keyword] = child.map((item) => isSchemaRecord(item) ? flattenClosedIntersections(item) : item);
+    else if (isSchemaRecord(child)) next[keyword] = flattenClosedIntersections(child);
+  }
+  return mergeClosedOperands(next);
+}
+function hasDependentSchema(schema) {
+  return ["dependencies", "dependentSchemas"].some((keyword) => {
+    const dependencies = schema[keyword];
+    return isSchemaRecord(dependencies) && Object.values(dependencies).some(isSchemaRecord);
+  });
+}
+function hasObjectAlternative(type) {
+  return Array.isArray(type) && type.includes("object");
+}
+function intersectSchema(left, right) {
+  if (JSON.stringify(left) === JSON.stringify(right)) return left;
+  if (isSchemaRecord(left) && isSchemaRecord(right)) return flattenClosedIntersections({ allOf: [left, right] });
+  return { allOf: [left, right] };
+}
+function isSchemaRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function mayReferenceRoot(value) {
+  if (typeof value !== "object" || value === null) return false;
+  return Object.entries(value).some(([key, child]) => typeof child === "string" ? (key === "$ref" || key === "$recursiveRef" || key === "$dynamicRef") && !child.startsWith("#/") : mayReferenceRoot(child));
+}
+function mergeClosedOperands(node3) {
+  const branches = node3.allOf;
+  if (!Array.isArray(branches) || branches.length < 2) return node3;
+  for (const keyword of [
+    "additionalProperties",
+    "anyOf",
+    "if",
+    "oneOf",
+    "patternProperties",
+    "properties",
+    "required",
+    "$ref"
+  ]) if (keyword in node3) return node3;
+  const properties = /* @__PURE__ */ Object.create(null);
+  const required3 = [];
+  let closes = false;
+  for (const branch of branches) {
+    if (!isSchemaRecord(branch) || branch.type !== "object" || "$ref" in branch || "allOf" in branch || "anyOf" in branch || "if" in branch || "oneOf" in branch || branch.patternProperties !== void 0) return node3;
+    const additionalProperties = branch.additionalProperties;
+    if (additionalProperties !== false && additionalProperties !== void 0) return node3;
+    if (additionalProperties === false) closes = true;
+    const branchProperties = branch.properties;
+    if (branchProperties !== void 0 && !isSchemaRecord(branchProperties)) return node3;
+    for (const [key, value] of Object.entries(branchProperties ?? {})) {
+      const existing = properties[key];
+      properties[key] = existing === void 0 ? value : intersectSchema(existing, value);
+    }
+    for (const key of Array.isArray(branch.required) ? branch.required : []) if (typeof key === "string" && !required3.includes(key)) required3.push(key);
+  }
+  const rest = { ...node3 };
+  delete rest.allOf;
+  return {
+    ...rest,
+    ...required3.length > 0 ? { required: required3 } : {},
+    ...closes ? { additionalProperties: false } : {},
+    properties,
+    type: "object"
+  };
+}
+function strictSchemaNode(schema, nested, operand, preserve = false) {
+  const { $ref, additionalProperties, allOf, anyOf, oneOf, properties } = schema;
+  const hasConditional = "if" in schema && schema.if !== void 0;
+  const hasComposition = Boolean($ref || allOf || anyOf || oneOf || hasConditional || hasDependentSchema(schema));
+  const keepsUnevaluatedProperties = allowsUnevaluatedProperties(schema);
+  const isObjectSchema = schema.type === "object" || hasObjectAlternative(schema.type) || !nested && schema.type === void 0;
+  const keepsAdditionalProperties = Object.keys(properties ?? {}).length === 0 && (typeof additionalProperties === "object" || additionalProperties === true || nested && additionalProperties === void 0 && !properties);
+  const closesNode = !operand && !hasComposition && isObjectSchema && !keepsAdditionalProperties && !keepsUnevaluatedProperties && (!preserve || additionalProperties === void 0);
+  const next = {
+    ...schema,
+    ...closesNode ? { additionalProperties: false } : {}
+  };
+  if (properties) next.properties = Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, isSchemaRecord(value) ? strictSchemaNode(value, true, false) : value]));
+  for (const keyword of [
+    "items",
+    "additionalItems",
+    "prefixItems"
+  ]) {
+    const child = schema[keyword];
+    if (Array.isArray(child)) next[keyword] = child.map((item) => isSchemaRecord(item) ? strictSchemaNode(item, true, false, true) : item);
+    else if (isSchemaRecord(child)) next[keyword] = strictSchemaNode(child, true, false, true);
+  }
+  const patternProperties = schema.patternProperties;
+  if (isSchemaRecord(patternProperties)) next.patternProperties = Object.fromEntries(Object.entries(patternProperties).map(([key, value]) => [key, isSchemaRecord(value) ? strictSchemaNode(value, true, false, true) : value]));
+  if (isSchemaRecord(next.additionalProperties)) next.additionalProperties = strictSchemaNode(next.additionalProperties, true, false, true);
+  const unevaluatedProperties = schema.unevaluatedProperties;
+  if (isSchemaRecord(unevaluatedProperties)) next.unevaluatedProperties = strictSchemaNode(unevaluatedProperties, true, false, true);
+  for (const keyword of [
+    "allOf",
+    "anyOf",
+    "oneOf"
+  ]) {
+    const branches = schema[keyword];
+    if (Array.isArray(branches)) next[keyword] = branches.map((branch) => isSchemaRecord(branch) ? strictSchemaNode(branch, true, true) : branch);
+  }
+  for (const keyword of ["else", "then"]) {
+    const branch = schema[keyword];
+    if (isSchemaRecord(branch)) next[keyword] = strictSchemaNode(branch, true, true);
+  }
+  for (const keyword of ["dependencies", "dependentSchemas"]) {
+    const dependencies = schema[keyword];
+    if (isSchemaRecord(dependencies)) next[keyword] = Object.fromEntries(Object.entries(dependencies).map(([key, value]) => [key, isSchemaRecord(value) ? strictSchemaNode(value, true, true) : value]));
+  }
+  return next;
+}
+
+// node_modules/fastmcp/dist/FastMCP-15fec4a6.js
+var MAX_TIMER_DELAY_MS$12 = 2147483647;
 var DiscoveryDocumentCache = class {
   get size() {
     return this.#cache.size;
@@ -88188,17 +87332,17 @@ var DiscoveryDocumentCache = class {
   #ttl;
   #urlGenerations = /* @__PURE__ */ new Map();
   /**
-   * @param options - configuration options
-   * @param options.timeoutMs - timeout in miliseconds for the upstream fetch
-   * @param options.ttl - time-to-live in miliseconds
-   */
+  * @param options - configuration options
+  * @param options.timeoutMs - timeout in miliseconds for the upstream fetch
+  * @param options.ttl - time-to-live in miliseconds
+  */
   constructor(options = {}) {
     this.#timeoutMs = options.timeoutMs ?? 1e4;
     this.#ttl = options.ttl ?? 36e5;
   }
   /**
-   * @param url - optional URL to clear. if omitted, clears all cached documents.
-   */
+  * @param url - optional URL to clear. if omitted, clears all cached documents.
+  */
   clear(url3) {
     if (url3) {
       this.#cache.delete(url3);
@@ -88212,48 +87356,35 @@ var DiscoveryDocumentCache = class {
     }
   }
   /**
-   * fetches a discovery document from the given URL.
-   * uses cached value if available and not expired.
-   * coalesces concurrent requests for the same URL to prevent duplicate fetches.
-   *
-   * @param url - the discovery document URL (e.g., /.well-known/openid-configuration)
-   * @returns the discovery document as a JSON object
-   * @throws Error if the fetch fails or returns non-OK status
-   */
+  * fetches a discovery document from the given URL.
+  * uses cached value if available and not expired.
+  * coalesces concurrent requests for the same URL to prevent duplicate fetches.
+  *
+  * @param url - the discovery document URL (e.g., /.well-known/openid-configuration)
+  * @returns the discovery document as a JSON object
+  * @throws Error if the fetch fails or returns non-OK status
+  */
   async get(url3) {
     const now = Date.now();
     const cached3 = this.#cache.get(url3);
-    if (cached3 && cached3.expiresAt > now) {
-      return cached3.data;
-    }
+    if (cached3 && cached3.expiresAt > now) return cached3.data;
     const inFlight = this.#inFlight.get(url3);
-    if (inFlight) {
-      return inFlight;
-    }
-    const fetchPromise = this.#fetchAndCache(
-      url3,
-      this.#generation,
-      this.#urlGenerations.get(url3) ?? 0
-    );
+    if (inFlight) return inFlight;
+    const fetchPromise = this.#fetchAndCache(url3, this.#generation, this.#urlGenerations.get(url3) ?? 0);
     this.#inFlight.set(url3, fetchPromise);
     try {
-      const data = await fetchPromise;
-      return data;
+      return await fetchPromise;
     } finally {
-      if (this.#inFlight.get(url3) === fetchPromise) {
-        this.#inFlight.delete(url3);
-      }
+      if (this.#inFlight.get(url3) === fetchPromise) this.#inFlight.delete(url3);
     }
   }
   /**
-   * @param url - the URL to check
-   * @returns true if the URL is cached and nott expired
-   */
+  * @param url - the URL to check
+  * @returns true if the URL is cached and nott expired
+  */
   has(url3) {
     const cached3 = this.#cache.get(url3);
-    if (!cached3) {
-      return false;
-    }
+    if (!cached3) return false;
     const now = Date.now();
     if (cached3.expiresAt <= now) {
       this.#cache.delete(url3);
@@ -88262,35 +87393,23 @@ var DiscoveryDocumentCache = class {
     return true;
   }
   async #fetchAndCache(url3, generation, urlGeneration) {
-    let res;
+    let data;
     try {
-      res = await fetch(url3, {
-        signal: AbortSignal.timeout(
-          Math.min(this.#timeoutMs, MAX_TIMER_DELAY_MS3)
-        )
-      });
-    } catch (error63) {
-      if (error63 instanceof Error && (error63.name === "AbortError" || error63.name === "TimeoutError")) {
-        throw new Error(
-          "Failed to fetch discovery document from ".concat(url3, ": timed out after ").concat(this.#timeoutMs, "ms")
-        );
+      const res = await fetch(url3, { signal: AbortSignal.timeout(Math.min(this.#timeoutMs, MAX_TIMER_DELAY_MS$12)) });
+      if (!res.ok) {
+        await cancelResponseBody(res);
+        throw new Error("Failed to fetch discovery document from ".concat(url3, ": ").concat(res.status, " ").concat(res.statusText));
       }
+      data = await res.json();
+    } catch (error63) {
+      if (error63 instanceof Error && (error63.name === "AbortError" || error63.name === "TimeoutError")) throw new Error("Failed to fetch discovery document from ".concat(url3, ": timed out after ").concat(this.#timeoutMs, "ms"));
       throw error63;
     }
-    if (!res.ok) {
-      await cancelResponseBody(res);
-      throw new Error(
-        "Failed to fetch discovery document from ".concat(url3, ": ").concat(res.status, " ").concat(res.statusText)
-      );
-    }
-    const data = await res.json();
     const expiresAt = Date.now() + this.#ttl;
-    if (this.#generation === generation && (this.#urlGenerations.get(url3) ?? 0) === urlGeneration) {
-      this.#cache.set(url3, {
-        data,
-        expiresAt
-      });
-    }
+    if (this.#generation === generation && (this.#urlGenerations.get(url3) ?? 0) === urlGeneration) this.#cache.set(url3, {
+      data,
+      expiresAt
+    });
     return data;
   }
 };
@@ -88303,61 +87422,47 @@ function jsonSchemaAdapter(schema) {
     });
     return compiled;
   };
-  return {
-    "~standard": {
-      jsonSchema: {
-        input: () => schema,
-        output: () => schema
-      },
-      validate: async (data) => {
-        const validate4 = await getValidator();
-        if (validate4(data)) {
-          return { value: data };
-        }
-        return { issues: (validate4.errors ?? []).map(toIssue) };
-      },
-      vendor: "json-schema",
-      version: 1
-    }
-  };
+  return { "~standard": {
+    jsonSchema: {
+      input: () => schema,
+      output: () => schema
+    },
+    validate: async (data) => {
+      const validate4 = await getValidator();
+      if (validate4(data)) return { value: data };
+      return { issues: (validate4.errors ?? []).map(toIssue) };
+    },
+    vendor: "json-schema",
+    version: 1
+  } };
 }
 async function compileSchema(schema) {
-  const dialect = schema.$schema?.replace(/^http:\/\//, "https://").replace(/#$/, "") ?? // The MCP specification says a JSON Schema without $schema is JSON Schema
-  // 2020-12, so a missing dialect must not fall back to AJV's draft-07
-  // default.
-  "https://json-schema.org/draft/2020-12/schema";
+  const dialect = schema.$schema?.replace(/^http:\/\//, "https://").replace(/#$/, "") ?? "https://json-schema.org/draft/2020-12/schema";
   const isDraft2020 = dialect === "https://json-schema.org/draft/2020-12/schema";
   const isDraft2019 = dialect === "https://json-schema.org/draft/2019-09/schema";
   const isDraft07 = dialect === "https://json-schema.org/draft-07/schema";
   const isDraft06 = dialect === "https://json-schema.org/draft-06/schema";
   let ajvModule;
   try {
-    if (isDraft2020) {
-      ajvModule = await Promise.resolve().then(() => __toESM(require__(), 1));
-    } else if (isDraft2019) {
-      ajvModule = await Promise.resolve().then(() => __toESM(require__2(), 1));
-    } else {
-      ajvModule = await Promise.resolve().then(() => __toESM(require_ajv(), 1));
-    }
+    if (isDraft2020) ajvModule = await Promise.resolve().then(() => __toESM(require__(), 1));
+    else if (isDraft2019) ajvModule = await Promise.resolve().then(() => __toESM(require__2(), 1));
+    else ajvModule = await Promise.resolve().then(() => __toESM(require_ajv(), 1));
   } catch {
-    throw new Error(
-      'The "ajv" package is required to validate JSON Schema tool parameters. Install it with: npm install ajv'
-    );
+    throw new Error('The "ajv" package is required to validate JSON Schema tool parameters. Install it with: npm install ajv');
   }
-  const Ajv3 = unwrapDefault(unwrapDefault(ajvModule));
-  const ajv = new Ajv3({ allErrors: true, strict: false });
+  const ajv = new (unwrapDefault(unwrapDefault(ajvModule)))({
+    allErrors: true,
+    strict: false
+  });
   try {
-    const formatsModule = await Promise.resolve().then(() => __toESM(require_dist(), 1));
-    const addFormats2 = unwrapDefault(
-      unwrapDefault(formatsModule)
-    );
-    addFormats2(ajv);
+    unwrapDefault(unwrapDefault(await Promise.resolve().then(() => __toESM(require_dist(), 1))))(ajv);
   } catch {
   }
   const metaSchema = isDraft2020 || isDraft2019 ? dialect : isDraft07 || isDraft06 ? "http://json-schema.org/draft-07/schema#" : void 0;
-  return ajv.compile(
-    metaSchema ? { ...withUniqueMembers(schema), $schema: metaSchema } : schema
-  );
+  return ajv.compile(metaSchema ? {
+    ...withUniqueMembers(schema),
+    $schema: metaSchema
+  } : schema);
 }
 function toIssue(error63) {
   const path = error63.instancePath.split("/").slice(1).map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~")).map((segment) => {
@@ -88365,19 +87470,13 @@ function toIssue(error63) {
     return /^(?:0|[1-9]\d*)$/.test(segment) && Number.isSafeInteger(index) ? index : segment;
   });
   const missingProperty = error63.params?.missingProperty;
-  if ((error63.keyword === "required" || error63.keyword === "dependentRequired" || error63.keyword === "dependencies") && typeof missingProperty === "string") {
-    path.push(missingProperty);
-  }
+  if ((error63.keyword === "required" || error63.keyword === "dependentRequired" || error63.keyword === "dependencies") && typeof missingProperty === "string") path.push(missingProperty);
   if (error63.keyword === "additionalProperties" || error63.keyword === "unevaluatedProperties") {
     const property = error63.keyword === "additionalProperties" ? error63.params?.additionalProperty : error63.params?.unevaluatedProperty;
-    if (typeof property === "string") {
-      path.push(property);
-    }
+    if (typeof property === "string") path.push(property);
   }
   const invalidName = error63.propertyName ?? (error63.keyword === "propertyNames" ? error63.params?.propertyName : void 0);
-  if (typeof invalidName === "string") {
-    path.push(invalidName);
-  }
+  if (typeof invalidName === "string") path.push(invalidName);
   return {
     message: error63.message || "Validation error",
     path
@@ -88393,62 +87492,32 @@ var SCHEMA_MAP_KEYS = /* @__PURE__ */ new Set([
   "patternProperties",
   "properties"
 ]);
-var DATA_KEYS = /* @__PURE__ */ new Set(["const", "default", "enum", "example", "examples"]);
+var DATA_KEYS = /* @__PURE__ */ new Set([
+  "const",
+  "default",
+  "enum",
+  "example",
+  "examples"
+]);
 function withUniqueMembers(schema, mode = "schema") {
-  if (Array.isArray(schema)) {
-    return mode === "schema" ? schema.map((item) => withUniqueMembers(item, "schema")) : schema;
-  }
-  if (typeof schema !== "object" || schema === null) {
-    return schema;
-  }
-  if (mode === "schemaMap") {
-    return Object.fromEntries(
-      Object.entries(schema).map(([key, value]) => [
-        key,
-        withUniqueMembers(value, "schema")
-      ])
-    );
-  }
-  if (mode === "dependentRequired") {
-    return Object.fromEntries(
-      Object.entries(schema).map(([key, value]) => [
-        key,
-        Array.isArray(value) ? [...new Set(value)] : value
-      ])
-    );
-  }
-  if (mode === "dependencies") {
-    return Object.fromEntries(
-      Object.entries(schema).map(([key, value]) => [
-        key,
-        Array.isArray(value) ? [...new Set(value)] : withUniqueMembers(value, "schema")
-      ])
-    );
-  }
-  return Object.fromEntries(
-    Object.entries(schema).map(([key, value]) => {
-      if (DATA_KEYS.has(key)) {
-        return [key, value];
-      }
-      if ((key === "required" || key === "type") && Array.isArray(value)) {
-        return [key, [...new Set(value)]];
-      }
-      if (SCHEMA_MAP_KEYS.has(key)) {
-        return [key, withUniqueMembers(value, "schemaMap")];
-      }
-      if (key === "dependentRequired") {
-        return [key, withUniqueMembers(value, "dependentRequired")];
-      }
-      if (key === "dependencies") {
-        return [key, withUniqueMembers(value, "dependencies")];
-      }
-      return [key, withUniqueMembers(value, "schema")];
-    })
-  );
+  if (Array.isArray(schema)) return mode === "schema" ? schema.map((item) => withUniqueMembers(item, "schema")) : schema;
+  if (typeof schema !== "object" || schema === null) return schema;
+  if (mode === "schemaMap") return Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, withUniqueMembers(value, "schema")]));
+  if (mode === "dependentRequired") return Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, Array.isArray(value) ? [...new Set(value)] : value]));
+  if (mode === "dependencies") return Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, Array.isArray(value) ? [...new Set(value)] : withUniqueMembers(value, "schema")]));
+  return Object.fromEntries(Object.entries(schema).map(([key, value]) => {
+    if (DATA_KEYS.has(key)) return [key, value];
+    if ((key === "required" || key === "type") && Array.isArray(value)) return [key, [...new Set(value)]];
+    if (SCHEMA_MAP_KEYS.has(key)) return [key, withUniqueMembers(value, "schemaMap")];
+    if (key === "dependentRequired") return [key, withUniqueMembers(value, "dependentRequired")];
+    if (key === "dependencies") return [key, withUniqueMembers(value, "dependencies")];
+    return [key, withUniqueMembers(value, "schema")];
+  }));
 }
 var MEDIA_FETCH_TIMEOUT_MS = 3e4;
 var isSvg = (buffer) => {
-  let text = buffer.toString("utf8").trimStart();
+  const bom = buffer.length >= 2 ? buffer.readUInt16BE(0) : 0;
+  let text = (bom === 65279 || bom === 65534 ? new TextDecoder(bom === 65279 ? "utf-16be" : "utf-16le").decode(buffer) : buffer.toString("utf8")).trimStart();
   const preamble = /^(?:<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE\s[^[>]*(?:\[[\s\S]*?\]\s*)?>)/;
   let match2 = preamble.exec(text);
   while (match2) {
@@ -88461,63 +87530,37 @@ var imageContent = async (input2) => {
   let rawData;
   try {
     if ("url" in input2) {
-      const timeoutMs = input2.timeoutMs ?? MEDIA_FETCH_TIMEOUT_MS;
+      const timeoutMs = input2.timeoutMs ?? 3e4;
       try {
-        const response = await fetch(input2.url, {
-          signal: AbortSignal.timeout(Math.min(timeoutMs, MAX_TIMER_DELAY_MS22))
-        });
+        const response = await fetch(input2.url, { signal: AbortSignal.timeout(Math.min(timeoutMs, MAX_TIMER_DELAY_MS3)) });
         if (!response.ok) {
           await cancelResponseBody(response);
-          throw new Error(
-            "Server responded with status: ".concat(response.status, " - ").concat(response.statusText)
-          );
+          throw new Error("Server responded with status: ".concat(response.status, " - ").concat(response.statusText));
         }
         rawData = Buffer.from(await response.arrayBuffer());
       } catch (error63) {
-        if (error63 instanceof Error && (error63.name === "AbortError" || error63.name === "TimeoutError")) {
-          throw new Error(
-            "Failed to fetch image from URL (".concat(input2.url, "): timed out after ").concat(timeoutMs, "ms")
-          );
-        }
-        throw new Error(
-          "Failed to fetch image from URL (".concat(input2.url, "): ").concat(error63 instanceof Error ? error63.message : String(error63))
-        );
+        if (error63 instanceof Error && (error63.name === "AbortError" || error63.name === "TimeoutError")) throw new Error("Failed to fetch image from URL (".concat(input2.url, "): timed out after ").concat(timeoutMs, "ms"));
+        throw new Error("Failed to fetch image from URL (".concat(input2.url, "): ").concat(error63 instanceof Error ? error63.message : String(error63)));
       }
-    } else if ("path" in input2) {
-      try {
-        rawData = await readFile(input2.path);
-      } catch (error63) {
-        throw new Error(
-          "Failed to read image from path (".concat(input2.path, "): ").concat(error63 instanceof Error ? error63.message : String(error63))
-        );
-      }
-    } else if ("buffer" in input2) {
-      rawData = input2.buffer;
-    } else {
-      throw new Error(
-        "Invalid input: Provide a valid 'url', 'path', or 'buffer'"
-      );
+    } else if ("path" in input2) try {
+      rawData = await readFile(input2.path);
+    } catch (error63) {
+      throw new Error("Failed to read image from path (".concat(input2.path, "): ").concat(error63 instanceof Error ? error63.message : String(error63)));
     }
+    else if ("buffer" in input2) rawData = input2.buffer;
+    else throw new Error("Invalid input: Provide a valid 'url', 'path', or 'buffer'");
     const { fileTypeFromBuffer: fileTypeFromBuffer2 } = await Promise.resolve().then(() => (init_file_type(), file_type_exports));
     const fileType = await fileTypeFromBuffer2(rawData);
     const mimeType = (!fileType || fileType.mime === "application/xml") && isSvg(rawData) ? "image/svg+xml" : fileType?.mime;
-    if (!mimeType || !mimeType.startsWith("image/")) {
-      console.warn(
-        "Warning: Content may not be a valid image. Detected MIME: ".concat(mimeType || "unknown")
-      );
-    }
-    const base64Data = rawData.toString("base64");
+    if (!mimeType || !mimeType.startsWith("image/")) console.warn("Warning: Content may not be a valid image. Detected MIME: ".concat(mimeType || "unknown"));
     return {
-      data: base64Data,
+      data: rawData.toString("base64"),
       mimeType: mimeType ?? "image/png",
       type: "image"
     };
   } catch (error63) {
-    if (error63 instanceof Error) {
-      throw error63;
-    } else {
-      throw new Error("Unexpected error processing image: ".concat(String(error63)));
-    }
+    if (error63 instanceof Error) throw error63;
+    else throw new Error("Unexpected error processing image: ".concat(String(error63)));
   }
 };
 var AUDIO_CONTAINER_TYPES = /* @__PURE__ */ new Map([
@@ -88529,13 +87572,9 @@ var AUDIO_CONTAINER_TYPES = /* @__PURE__ */ new Map([
   ["video/webm", "audio/webm"]
 ]);
 var resolveAudioMimeType = (detected, declared) => {
-  if (detected?.startsWith("audio/")) {
-    return detected;
-  }
+  if (detected?.startsWith("audio/")) return detected;
   const declaredMime = declared?.split(";", 1)[0].trim().toLowerCase();
-  if (declaredMime?.startsWith("audio/")) {
-    return declaredMime;
-  }
+  if (declaredMime?.startsWith("audio/")) return declaredMime;
   return (detected && AUDIO_CONTAINER_TYPES.get(detected)) ?? detected;
 };
 var audioContent = async (input2) => {
@@ -88543,64 +87582,38 @@ var audioContent = async (input2) => {
   let declaredMimeType = null;
   try {
     if ("url" in input2) {
-      const timeoutMs = input2.timeoutMs ?? MEDIA_FETCH_TIMEOUT_MS;
+      const timeoutMs = input2.timeoutMs ?? 3e4;
       try {
-        const response = await fetch(input2.url, {
-          signal: AbortSignal.timeout(Math.min(timeoutMs, MAX_TIMER_DELAY_MS22))
-        });
+        const response = await fetch(input2.url, { signal: AbortSignal.timeout(Math.min(timeoutMs, MAX_TIMER_DELAY_MS3)) });
         if (!response.ok) {
           await cancelResponseBody(response);
-          throw new Error(
-            "Server responded with status: ".concat(response.status, " - ").concat(response.statusText)
-          );
+          throw new Error("Server responded with status: ".concat(response.status, " - ").concat(response.statusText));
         }
         declaredMimeType = response.headers.get("content-type");
         rawData = Buffer.from(await response.arrayBuffer());
       } catch (error63) {
-        if (error63 instanceof Error && (error63.name === "AbortError" || error63.name === "TimeoutError")) {
-          throw new Error(
-            "Failed to fetch audio from URL (".concat(input2.url, "): timed out after ").concat(timeoutMs, "ms")
-          );
-        }
-        throw new Error(
-          "Failed to fetch audio from URL (".concat(input2.url, "): ").concat(error63 instanceof Error ? error63.message : String(error63))
-        );
+        if (error63 instanceof Error && (error63.name === "AbortError" || error63.name === "TimeoutError")) throw new Error("Failed to fetch audio from URL (".concat(input2.url, "): timed out after ").concat(timeoutMs, "ms"));
+        throw new Error("Failed to fetch audio from URL (".concat(input2.url, "): ").concat(error63 instanceof Error ? error63.message : String(error63)));
       }
-    } else if ("path" in input2) {
-      try {
-        rawData = await readFile(input2.path);
-      } catch (error63) {
-        throw new Error(
-          "Failed to read audio from path (".concat(input2.path, "): ").concat(error63 instanceof Error ? error63.message : String(error63))
-        );
-      }
-    } else if ("buffer" in input2) {
-      rawData = input2.buffer;
-    } else {
-      throw new Error(
-        "Invalid input: Provide a valid 'url', 'path', or 'buffer'"
-      );
+    } else if ("path" in input2) try {
+      rawData = await readFile(input2.path);
+    } catch (error63) {
+      throw new Error("Failed to read audio from path (".concat(input2.path, "): ").concat(error63 instanceof Error ? error63.message : String(error63)));
     }
+    else if ("buffer" in input2) rawData = input2.buffer;
+    else throw new Error("Invalid input: Provide a valid 'url', 'path', or 'buffer'");
     const { fileTypeFromBuffer: fileTypeFromBuffer2 } = await Promise.resolve().then(() => (init_file_type(), file_type_exports));
     const detected = await fileTypeFromBuffer2(rawData);
     const mimeType = resolveAudioMimeType(detected?.mime, declaredMimeType);
-    if (!mimeType || !mimeType.startsWith("audio/")) {
-      console.warn(
-        "Warning: Content may not be a valid audio file. Detected MIME: ".concat(mimeType || "unknown")
-      );
-    }
-    const base64Data = rawData.toString("base64");
+    if (!mimeType || !mimeType.startsWith("audio/")) console.warn("Warning: Content may not be a valid audio file. Detected MIME: ".concat(mimeType || "unknown"));
     return {
-      data: base64Data,
+      data: rawData.toString("base64"),
       mimeType: mimeType ?? "audio/mpeg",
       type: "audio"
     };
   } catch (error63) {
-    if (error63 instanceof Error) {
-      throw error63;
-    } else {
-      throw new Error("Unexpected error processing audio: ".concat(String(error63)));
-    }
+    if (error63 instanceof Error) throw error63;
+    else throw new Error("Unexpected error processing audio: ".concat(String(error63)));
   }
 };
 var FastMCPError = class extends Error {
@@ -88622,52 +87635,34 @@ var UnexpectedStateError = class extends FastMCPError {
 var UserError = class extends UnexpectedStateError {
 };
 function assertStandardSchema(toolName, schemaName, schema) {
-  const standard = schema["~standard"];
-  if (typeof standard?.validate === "function") {
-    return;
-  }
-  throw new UserError(
-    "Tool '".concat(toolName, "' ").concat(schemaName, " must implement Standard Schema. If you are using Zod, upgrade to version 3.24 or later.")
-  );
+  if (typeof schema["~standard"]?.validate === "function") return;
+  throw new UserError("Tool '".concat(toolName, "' ").concat(schemaName, " must implement Standard Schema. If you are using Zod, upgrade to version 3.24 or later."));
 }
 function assertToolSchemas(tool) {
-  if (tool.parameters) {
-    assertStandardSchema(tool.name, "parameters", tool.parameters);
-  }
-  if (tool.outputSchema) {
-    assertStandardSchema(tool.name, "outputSchema", tool.outputSchema);
-  }
+  if (tool.parameters) assertStandardSchema(tool.name, "parameters", tool.parameters);
+  if (tool.outputSchema) assertStandardSchema(tool.name, "outputSchema", tool.outputSchema);
 }
 function isZod3Transform(def) {
   const { effect, typeName } = def;
   return typeName === "ZodEffects" && effect?.type === "transform";
 }
 async function outputJsonSchema(schema) {
-  if (schema["~standard"].vendor === "zod") {
-    return "_zod" in schema ? zodOutputSchema(schema, "draft-7") : zodToJsonSchema(schema, {
-      // Zod 3 cannot describe what a transform returns, so leave it
-      // unconstrained rather than advertise the input it parses.
-      // effectStrategy "any" would also erase refinements' types.
-      override: (def) => isZod3Transform(def) ? {} : ignoreOverride,
-      pipeStrategy: "output"
-    });
-  }
+  if (schema["~standard"].vendor === "zod") return "_zod" in schema ? zodOutputSchema(schema, "draft-7") : zodToJsonSchema(schema, {
+    override: (def) => isZod3Transform(def) ? {} : ignoreOverride,
+    pipeStrategy: "output"
+  });
   const standard = schema["~standard"];
   return standard.jsonSchema ? standard.jsonSchema.output({ target: "draft-07" }) : toJsonSchema(schema);
 }
 var STREAM_KEEPALIVE_LOGGER = "fastmcp-keepalive";
 var STREAM_KEEPALIVE_DEFAULT_INTERVAL_MS = 2e4;
-var MAX_TIMER_DELAY_MS22 = 2147483647;
-function usableTimerDelay(value, fallback) {
-  return value && value >= 1 && value <= MAX_TIMER_DELAY_MS22 ? value : fallback;
+var MAX_TIMER_DELAY_MS3 = 2147483647;
+function usableTimerDelay2(value, fallback) {
+  return value && value >= 1 && value <= MAX_TIMER_DELAY_MS3 ? value : fallback;
 }
 var TextContentZodSchema = TextContentSchema.strict();
-var ImageContentZodSchema = ImageContentSchema.extend({
-  data: external_exports.string().base64()
-}).strict();
-var AudioContentZodSchema = AudioContentSchema.extend({
-  data: external_exports.string().base64()
-}).strict();
+var ImageContentZodSchema = ImageContentSchema.extend({ data: external_exports.string().base64() }).strict();
+var AudioContentZodSchema = AudioContentSchema.extend({ data: external_exports.string().base64() }).strict();
 var ResourceContentZodSchema = EmbeddedResourceSchema.strict();
 var ContentZodSchema = external_exports.discriminatedUnion("type", [
   TextContentZodSchema,
@@ -88684,25 +87679,23 @@ var ContentResultZodSchema = external_exports.object({
 }).strict();
 var CompletionZodSchema = external_exports.object({
   /**
-   * Indicates whether there are additional completion options beyond those provided in the current response, even if the exact total is unknown.
-   */
+  * Indicates whether there are additional completion options beyond those provided in the current response, even if the exact total is unknown.
+  */
   hasMore: external_exports.optional(external_exports.boolean()),
   /**
-   * The total number of completion options available. This can exceed the number of values actually sent in the response.
-   */
+  * The total number of completion options available. This can exceed the number of values actually sent in the response.
+  */
   total: external_exports.optional(external_exports.number().int()),
   /**
-   * An array of completion values. The MCP spec caps this at 100 items; values
-   * beyond the cap are trimmed by `capCompletionValues` (which sets `hasMore`)
-   * rather than rejected, so the schema itself does not enforce the limit.
-   */
+  * An array of completion values. The MCP spec caps this at 100 items; values
+  * beyond the cap are trimmed by `capCompletionValues` (which sets `hasMore`)
+  * rather than rejected, so the schema itself does not enforce the limit.
+  */
   values: external_exports.array(external_exports.string())
 });
 var COMPLETION_VALUES_LIMIT = 100;
 var capCompletionValues = (completion) => {
-  if (completion.values.length <= COMPLETION_VALUES_LIMIT) {
-    return completion;
-  }
+  if (completion.values.length <= COMPLETION_VALUES_LIMIT) return completion;
   return {
     ...completion,
     hasMore: true,
@@ -88723,35 +87716,30 @@ var LOGGING_LEVEL_SEVERITY = {
 var INSUFFICIENT_SCOPE_ERROR_CODE = -32003;
 var SCOPE_TOKEN = /^[\x21\x23-\x5B\x5D-\x7E]+$/;
 var FastMCPSessionEventEmitterBase = EventEmitter;
-var ServerState = /* @__PURE__ */ ((ServerState2) => {
+var ServerState = /* @__PURE__ */ (function(ServerState2) {
   ServerState2["Error"] = "error";
   ServerState2["Running"] = "running";
   ServerState2["Stopped"] = "stopped";
   return ServerState2;
-})(ServerState || {});
+})({});
 var FastMCPSessionEventEmitter = class extends FastMCPSessionEventEmitterBase {
 };
 var lazyRequestBody = (req) => {
   let iterator;
-  return new ReadableStream(
-    {
-      async cancel(reason) {
-        await iterator?.return?.(reason);
-      },
-      async pull(controller) {
-        iterator ??= req[Symbol.asyncIterator]();
-        const { done, value } = await iterator.next();
-        if (done) {
-          controller.close();
-          return;
-        }
-        controller.enqueue(
-          typeof value === "string" ? Buffer.from(value) : new Uint8Array(value)
-        );
-      }
+  return new ReadableStream({
+    async cancel(reason) {
+      await iterator?.return?.(reason);
     },
-    { highWaterMark: 0 }
-  );
+    async pull(controller) {
+      iterator ??= req[Symbol.asyncIterator]();
+      const { done, value } = await iterator.next();
+      if (done) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(typeof value === "string" ? Buffer.from(value) : new Uint8Array(value));
+    }
+  }, { highWaterMark: 0 });
 };
 var FastMCPSession = class extends FastMCPSessionEventEmitter {
   get clientCapabilities() {
@@ -88770,25 +87758,23 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     return this.#server;
   }
   /**
-   * The HTTP session ID, or `undefined` for transports that do not have one.
-   *
-   * Resolved from the transport rather than captured when the session
-   * connects: `StreamableHTTPServerTransport` assigns its `sessionId` while it
-   * handles `initialize`, which happens after `connect()` resolves. A value
-   * read at connect time is therefore still `undefined`.
-   *
-   * The first ID seen is latched, so the session keeps reporting it once the
-   * transport detaches — `Protocol` drops its transport reference on close,
-   * which would otherwise make the ID vanish mid-teardown. Latching is safe
-   * because {@link connect} refuses a second transport, so a session never
-   * sees two IDs.
-   */
+  * The HTTP session ID, or `undefined` for transports that do not have one.
+  *
+  * Resolved from the transport rather than captured when the session
+  * connects: `StreamableHTTPServerTransport` assigns its `sessionId` while it
+  * handles `initialize`, which happens after `connect()` resolves. A value
+  * read at connect time is therefore still `undefined`.
+  *
+  * The first ID seen is latched, so the session keeps reporting it once the
+  * transport detaches — `Protocol` drops its transport reference on close,
+  * which would otherwise make the ID vanish mid-teardown. Latching is safe
+  * because {@link connect} refuses a second transport, so a session never
+  * sees two IDs.
+  */
   get sessionId() {
     if (this.#sessionId === void 0) {
       const transportSessionId = this.#server.transport?.sessionId;
-      if (typeof transportSessionId === "string") {
-        this.#sessionId = transportSessionId;
-      }
+      if (typeof transportSessionId === "string") this.#sessionId = transportSessionId;
     }
     return this.#sessionId;
   }
@@ -88796,26 +87782,25 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     this.#sessionId = value;
   }
   /**
-   * Aborted once the session ends, and folded into the `signal` every tool
-   * call receives. The MCP SDK only aborts a request's own signal for an
-   * explicit `notifications/cancelled`, and neither `Protocol` nor
-   * `StreamableHTTPServerTransport` touches it when the transport simply goes
-   * away — so without this a tool keeps running after the client that asked
-   * for it has hung up.
-   */
+  * Aborted once the session ends, and folded into the `signal` every tool
+  * call receives. The MCP SDK only aborts a request's own signal for an
+  * explicit `notifications/cancelled`, and neither `Protocol` nor
+  * `StreamableHTTPServerTransport` touches it when the transport simply goes
+  * away — so without this a tool keeps running after the client that asked
+  * for it has hung up.
+  */
   #abortController = new AbortController();
   #auth;
   #authRequired;
   #capabilities = {};
   #clientCapabilities;
   #connectionState = "connecting";
-  // Caller-supplied transports leave the response mode unspecified.
   #enableJsonResponse;
   #logger;
   /**
-   * The minimum level the client asked for with `logging/setLevel`, or
-   * `undefined` while it has not asked. See {@link DEFAULT_LOGGING_LEVEL}.
-   */
+  * The minimum level the client asked for with `logging/setLevel`, or
+  * `undefined` while it has not asked. See {@link DEFAULT_LOGGING_LEVEL}.
+  */
   #loggingLevel;
   #needsEventLoopFlush = false;
   #onToolCall;
@@ -88829,58 +87814,34 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
   #rootsConfig;
   #server;
   /**
-   * Session ID from the Mcp-Session-Id header (HTTP transports only).
-   * Used to track per-session state across multiple requests.
-   */
+  * Session ID from the Mcp-Session-Id header (HTTP transports only).
+  * Used to track per-session state across multiple requests.
+  */
   #sessionId;
   /**
-   * Whether this session serves a single stateless HTTP request. The client
-   * handshake belongs to a different session — potentially on a different
-   * instance — so capabilities can never be inferred here.
-   */
+  * Whether this session serves a single stateless HTTP request. The client
+  * handshake belongs to a different session — potentially on a different
+  * instance — so capabilities can never be inferred here.
+  */
   #stateless;
   #streamKeepaliveConfig;
   /**
-   * Resource URIs the connected client has subscribed to via
-   * `resources/subscribe`. Used to scope `notifications/resources/updated`
-   * to interested clients only.
-   */
+  * Resource URIs the connected client has subscribed to via
+  * `resources/subscribe`. Used to scope `notifications/resources/updated`
+  * to interested clients only.
+  */
   #subscriptions = /* @__PURE__ */ new Set();
   #tools;
   #transportType;
   /**
-   * Capabilities this session has already warned about in `#canRefresh`, so a
-   * server that registers a hundred resources at runtime logs one line rather
-   * than a hundred.
-   */
+  * Capabilities this session has already warned about in `#canRefresh`, so a
+  * server that registers a hundred resources at runtime logs one line rather
+  * than a hundred.
+  */
   #unnegotiatedWarnings = /* @__PURE__ */ new Set();
   #utils;
   #visibleTools = [];
-  constructor({
-    auth,
-    authRequired = false,
-    enableJsonResponse,
-    hasTools,
-    icons,
-    instructions,
-    logger,
-    name,
-    onToolCall,
-    ping,
-    prompts,
-    resources,
-    resourcesTemplates,
-    roots,
-    sessionId,
-    stateless = false,
-    streamKeepalive,
-    title,
-    tools,
-    transportType,
-    utils,
-    version: version3,
-    websiteUrl
-  }) {
+  constructor({ auth, authRequired = false, enableJsonResponse, hasTools, icons, instructions, logger, name, onToolCall, ping, prompts, resources, resourcesTemplates, roots, sessionId, stateless = false, streamKeepalive, title, tools, transportType, utils, version: version3, websiteUrl }) {
     super();
     this.#auth = auth;
     this.#authRequired = authRequired;
@@ -88896,54 +87857,41 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     this.#transportType = transportType;
     this.#needsEventLoopFlush = transportType === "httpStream";
     const supportsTools = hasTools ?? tools.length > 0;
-    if (supportsTools) {
-      this.#capabilities.tools = { listChanged: true };
-    }
-    if (resources.length || resourcesTemplates.length) {
-      this.#capabilities.resources = { listChanged: true, subscribe: true };
-    }
+    if (supportsTools) this.#capabilities.tools = { listChanged: true };
+    if (resources.length || resourcesTemplates.length) this.#capabilities.resources = {
+      listChanged: true,
+      subscribe: true
+    };
     if (prompts.length) {
-      for (const prompt of prompts) {
-        this.addPrompt(prompt);
-      }
+      for (const prompt of prompts) this.addPrompt(prompt);
       this.#capabilities.prompts = { listChanged: true };
     }
     this.#capabilities.logging = {};
     this.#capabilities.completions = {};
-    this.#server = new Server(
-      {
-        ...icons !== void 0 ? { icons } : {},
-        name,
-        ...title !== void 0 ? { title } : {},
-        version: version3,
-        ...websiteUrl !== void 0 ? { websiteUrl } : {}
-      },
-      { capabilities: this.#capabilities, instructions }
-    );
+    this.#server = new Server({
+      ...icons !== void 0 ? { icons } : {},
+      name,
+      ...title !== void 0 ? { title } : {},
+      version: version3,
+      ...websiteUrl !== void 0 ? { websiteUrl } : {}
+    }, {
+      capabilities: this.#capabilities,
+      instructions
+    });
     this.#utils = utils;
     this.setupErrorHandling();
     this.setupLoggingHandlers();
     this.setupRootsHandlers();
     this.setupCompleteHandlers();
-    if (supportsTools) {
-      this.setupToolHandlers(
-        toolsVisibleTo(tools, this.#auth, this.#authRequired, this.#logger)
-      );
-    }
+    if (supportsTools) this.setupToolHandlers(toolsVisibleTo(tools, this.#auth, this.#authRequired, this.#logger));
     if (resources.length || resourcesTemplates.length) {
-      for (const resource of resources) {
-        this.addResource(resource);
-      }
-      for (const resourceTemplate of resourcesTemplates) {
-        this.addResourceTemplate(resourceTemplate);
-      }
+      for (const resource of resources) this.addResource(resource);
+      for (const resourceTemplate of resourcesTemplates) this.addResourceTemplate(resourceTemplate);
       this.setupResourceHandlers();
       this.setupResourceSubscriptionHandlers();
       this.setupResourceTemplateHandlers();
     }
-    if (prompts.length) {
-      this.setupPromptHandlers();
-    }
+    if (prompts.length) this.setupPromptHandlers();
   }
   async close() {
     this.#abortSession();
@@ -88954,50 +87902,27 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     }
   }
   async connect(transport) {
-    if (this.#server.transport) {
-      throw new UnexpectedStateError("Server is already connected");
-    }
+    if (this.#server.transport) throw new UnexpectedStateError("Server is already connected");
     this.#connectionState = "connecting";
     const streamableHttp = !this.#stateless && isStreamableHttpTransport(transport);
     try {
       await this.#server.connect(transport);
-      if (!streamableHttp) {
-        await this.#setUpSession(false);
-      }
+      if (!streamableHttp) await this.#setUpSession(false);
     } catch (error63) {
-      if (!this.#abortController.signal.aborted) {
-        this.#connectionState = "error";
-      }
-      if (this.listenerCount("error") > 0) {
-        this.emit("error", {
-          error: error63 instanceof Error ? error63 : new Error(String(error63))
-        });
-      }
+      if (!this.#abortController.signal.aborted) this.#connectionState = "error";
+      if (this.listenerCount("error") > 0) this.emit("error", { error: error63 instanceof Error ? error63 : new Error(String(error63)) });
       throw error63;
     }
-    if (streamableHttp) {
-      this.#setUpSession(true).catch((error63) => {
-        if (!this.#abortController.signal.aborted) {
-          this.#connectionState = "error";
-        }
-        if (this.listenerCount("error") > 0) {
-          this.emit("error", {
-            error: error63 instanceof Error ? error63 : new Error(String(error63))
-          });
-        } else {
-          this.#logger.error("[FastMCP error] session setup failed", error63);
-        }
-      });
-    }
+    if (streamableHttp) this.#setUpSession(true).catch((error63) => {
+      if (!this.#abortController.signal.aborted) this.#connectionState = "error";
+      if (this.listenerCount("error") > 0) this.emit("error", { error: error63 instanceof Error ? error63 : new Error(String(error63)) });
+      else this.#logger.error("[FastMCP error] session setup failed", error63);
+    });
   }
   promptsListChanged(prompts) {
-    if (!this.#canRefresh("prompts")) {
-      return;
-    }
+    if (!this.#canRefresh("prompts")) return;
     this.#prompts.clear();
-    for (const prompt of prompts) {
-      this.addPrompt(prompt);
-    }
+    for (const prompt of prompts) this.addPrompt(prompt);
     this.setupPromptHandlers();
     this.triggerListChangedNotification("notifications/prompts/list_changed");
   }
@@ -89008,111 +87933,76 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     return this.#server.createMessage(message, options);
   }
   resourcesListChanged(resources) {
-    if (!this.#canRefresh("resources")) {
-      return;
-    }
+    if (!this.#canRefresh("resources")) return;
     this.#resources.clear();
-    for (const resource of resources) {
-      this.addResource(resource);
-    }
+    for (const resource of resources) this.addResource(resource);
     this.setupResourceHandlers();
     this.triggerListChangedNotification("notifications/resources/list_changed");
   }
   resourceTemplatesListChanged(resourceTemplates) {
-    if (!this.#canRefresh("resources")) {
-      return;
-    }
+    if (!this.#canRefresh("resources")) return;
     this.#resourceTemplates.clear();
-    for (const resourceTemplate of resourceTemplates) {
-      this.addResourceTemplate(resourceTemplate);
-    }
+    for (const resourceTemplate of resourceTemplates) this.addResourceTemplate(resourceTemplate);
     this.setupResourceTemplateHandlers();
     this.triggerListChangedNotification("notifications/resources/list_changed");
   }
   /**
-   * The scope challenge one message a client sent would get, or `undefined` to
-   * let it through. FastMCP's HTTP transports ask before mcp-proxy dispatches
-   * each message, the last point at which the answer can still be a 403; the
-   * `tools/call` handler applies the same check on every transport.
-   */
+  * The scope challenge one message a client sent would get, or `undefined` to
+  * let it through. FastMCP's HTTP transports ask before mcp-proxy dispatches
+  * each message, the last point at which the answer can still be a 403; the
+  * `tools/call` handler applies the same check on every transport.
+  */
   scopeChallengeFor(message) {
-    if (typeof message !== "object" || message === null) {
-      return void 0;
-    }
+    if (typeof message !== "object" || message === null) return;
     const { method, params } = message;
-    if (method !== "tools/call" || typeof params !== "object" || !params) {
-      return void 0;
-    }
+    if (method !== "tools/call" || typeof params !== "object" || !params) return;
     const { name } = params;
     const tool = this.#visibleTools.find((visible) => visible.name === name);
     return tool ? this.#scopeChallenge(tool) : void 0;
   }
   /**
-   * Notifies the connected client that the contents of a resource have changed.
-   *
-   * The `notifications/resources/updated` notification is only sent when the
-   * client has subscribed to the URI via `resources/subscribe`; otherwise this
-   * is a no-op.
-   */
+  * Notifies the connected client that the contents of a resource have changed.
+  *
+  * The `notifications/resources/updated` notification is only sent when the
+  * client has subscribed to the URI via `resources/subscribe`; otherwise this
+  * is a no-op.
+  */
   async sendResourceUpdated(uri) {
-    if (!this.#subscriptions.has(uri)) {
-      return;
-    }
+    if (!this.#subscriptions.has(uri)) return;
     try {
       await this.#server.sendResourceUpdated({ uri });
     } catch (error63) {
-      this.#logger.error(
-        "[FastMCP error] failed to send resources/updated notification for '".concat(uri, "'.\n\n").concat(error63 instanceof Error ? error63.stack : JSON.stringify(error63))
-      );
+      this.#logger.error("[FastMCP error] failed to send resources/updated notification for '".concat(uri, "'.\n\n").concat(error63 instanceof Error ? error63.stack : JSON.stringify(error63)));
     }
   }
   toolsListChanged(tools) {
-    if (!this.#canRefresh("tools")) {
-      return;
-    }
+    if (!this.#canRefresh("tools")) return;
     this.#tools = tools;
-    this.setupToolHandlers(
-      toolsVisibleTo(tools, this.#auth, this.#authRequired, this.#logger)
-    );
+    this.setupToolHandlers(toolsVisibleTo(tools, this.#auth, this.#authRequired, this.#logger));
     this.triggerListChangedNotification("notifications/tools/list_changed");
   }
   async triggerListChangedNotification(method) {
     try {
-      await this.#server.notification({
-        method
-      });
+      await this.#server.notification({ method });
     } catch (error63) {
-      this.#logger.error(
-        "[FastMCP error] failed to send ".concat(method, " notification.\n\n").concat(error63 instanceof Error ? error63.stack : JSON.stringify(error63))
-      );
+      this.#logger.error("[FastMCP error] failed to send ".concat(method, " notification.\n\n").concat(error63 instanceof Error ? error63.stack : JSON.stringify(error63)));
     }
   }
   /**
-   * Update the session's authentication context.
-   * Called by mcp-proxy when a new token is validated on subsequent requests.
-   */
+  * Update the session's authentication context.
+  * Called by mcp-proxy when a new token is validated on subsequent requests.
+  */
   updateAuth(auth) {
     this.#auth = auth;
-    const tools = toolsVisibleTo(
-      this.#tools,
-      auth,
-      this.#authRequired,
-      this.#logger
-    );
+    const tools = toolsVisibleTo(this.#tools, auth, this.#authRequired, this.#logger);
     if (tools.length !== this.#visibleTools.length || tools.some((tool, index) => tool !== this.#visibleTools[index])) {
       this.setupToolHandlers(tools);
       this.triggerListChangedNotification("notifications/tools/list_changed");
     }
   }
   waitForReady() {
-    if (this.isReady) {
-      return Promise.resolve();
-    }
-    if (this.#connectionState === "error" || this.#connectionState === "closed") {
-      return Promise.reject(
-        new Error("Connection is in ".concat(this.#connectionState, " state"))
-      );
-    }
+    if (this.isReady) return Promise.resolve();
+    if (this.#connectionState === "error" || this.#connectionState === "closed") return Promise.reject(/* @__PURE__ */ new Error("Connection is in ".concat(this.#connectionState, " state")));
     return new Promise((resolve, reject) => {
       const signal = this.#abortController.signal;
       const cleanup = () => {
@@ -89131,15 +88021,11 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
       };
       const onClose = () => {
         cleanup();
-        reject(new Error("Connection is in closed state"));
+        reject(/* @__PURE__ */ new Error("Connection is in closed state"));
       };
       const timeout = setTimeout(() => {
         cleanup();
-        reject(
-          new Error(
-            "Connection timeout: Session failed to become ready within 5 seconds"
-          )
-        );
+        reject(/* @__PURE__ */ new Error("Connection timeout: Session failed to become ready within 5 seconds"));
       }, 5e3);
       this.once("ready", onReady);
       this.once("error", onError);
@@ -89147,72 +88033,64 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     });
   }
   /**
-   * Marks the session closed, stops pinging the client and cancels the
-   * `signal` held by every tool still executing on this session. Idempotent,
-   * so the close path and the transport's own close handler can both call it.
-   */
+  * Marks the session closed, stops pinging the client and cancels the
+  * `signal` held by every tool still executing on this session. Idempotent,
+  * so the close path and the transport's own close handler can both call it.
+  */
   #abortSession() {
     this.#connectionState = "closed";
     if (this.#pingInterval) {
       clearInterval(this.#pingInterval);
       this.#pingInterval = null;
     }
-    if (!this.#abortController.signal.aborted) {
-      this.#abortController.abort(new SessionError("Session closed"));
-    }
+    if (!this.#abortController.signal.aborted) this.#abortController.abort(new SessionError("Session closed"));
   }
   /**
-   * Whether this session can be told about a primitive added at runtime.
-   *
-   * A session that connected before the server had any tool, resource or prompt
-   * of its own never advertised that capability, and MCP fixes capabilities
-   * during `initialize` for the life of the session. Registering the handler
-   * anyway makes the SDK throw `Server does not support <capability>` — out of
-   * `addTool()`, `addResource()`, `addResourceTemplate()` or `addPrompt()`,
-   * which are the public builder methods, and out of the middle of the loop
-   * over sessions, so the sessions after this one never heard about the change
-   * either. Warn once instead and let the rest of the loop run.
-   */
+  * Whether this session can be told about a primitive added at runtime.
+  *
+  * A session that connected before the server had any tool, resource or prompt
+  * of its own never advertised that capability, and MCP fixes capabilities
+  * during `initialize` for the life of the session. Registering the handler
+  * anyway makes the SDK throw `Server does not support <capability>` — out of
+  * `addTool()`, `addResource()`, `addResourceTemplate()` or `addPrompt()`,
+  * which are the public builder methods, and out of the middle of the loop
+  * over sessions, so the sessions after this one never heard about the change
+  * either. Warn once instead and let the rest of the loop run.
+  */
   #canRefresh(capability) {
-    if (this.#capabilities[capability]) {
-      return true;
-    }
+    if (this.#capabilities[capability]) return true;
     if (!this.#unnegotiatedWarnings.has(capability)) {
       this.#unnegotiatedWarnings.add(capability);
-      this.#logger.warn(
-        "[FastMCP warning] This session advertised no '".concat(capability, "' capability, because the server had none when the client connected, so it cannot be shown the ones registered since. Register one before start(), or reconnect the client; sessions that connect from now on do see them.")
-      );
+      this.#logger.warn("[FastMCP warning] This session advertised no '".concat(capability, "' capability, because the server had none when the client connected, so it cannot be shown the ones registered since. Register one before start(), or reconnect the client; sessions that connect from now on do see them."));
     }
     return false;
   }
   /**
-   * When `start()` streams responses, an elicitation goes out on its request's
-   * own SSE stream, as the SDK's `extra.sendRequest` does, so it reaches a
-   * client that never opened the optional standalone GET stream. A JSON
-   * response cannot carry it, and a transport passed to `connect()` does not
-   * say which mode it uses, so those keep the session's standalone stream.
-   */
+  * When `start()` streams responses, an elicitation goes out on its request's
+  * own SSE stream, as the SDK's `extra.sendRequest` does, so it reaches a
+  * client that never opened the optional standalone GET stream. A JSON
+  * response cannot carry it, and a transport passed to `connect()` does not
+  * say which mode it uses, so those keep the session's standalone stream.
+  */
   #createElicit(requestId) {
-    return (params, options) => this.#server.elicitInput(
-      params,
-      this.#enableJsonResponse === false ? { ...options, relatedRequestId: requestId } : options
-    );
+    return (params, options) => this.#server.elicitInput(params, this.#enableJsonResponse === false ? {
+      ...options,
+      relatedRequestId: requestId
+    } : options);
   }
   /**
-   * Builds the context object passed as the third argument to
-   * `resource.load` / `resourceTemplate.load` / `prompt.load`.
-   *
-   * This mirrors the `client`, `elicit`, `log`, `requestId`, `session`,
-   * and `sessionId` fields available to `tool.execute` via {@link Context}.
-   * `reportProgress` and `streamContent` are intentionally omitted: they
-   * are tied to a tool call's progress token / streaming notification,
-   * which resource and prompt reads do not have.
-   */
+  * Builds the context object passed as the third argument to
+  * `resource.load` / `resourceTemplate.load` / `prompt.load`.
+  *
+  * This mirrors the `client`, `elicit`, `log`, `requestId`, `session`,
+  * and `sessionId` fields available to `tool.execute` via {@link Context}.
+  * `reportProgress` and `streamContent` are intentionally omitted: they
+  * are tied to a tool call's progress token / streaming notification,
+  * which resource and prompt reads do not have.
+  */
   #createLoadContext(meta3, sendNotification, requestId, signal) {
     return {
-      client: {
-        version: this.#server.getClientVersion()
-      },
+      client: { version: this.#server.getClientVersion() },
       elicit: this.#createElicit(requestId),
       log: this.#createLog(sendNotification),
       requestId: typeof meta3?.requestId === "string" ? meta3.requestId : void 0,
@@ -89239,11 +88117,10 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
   }
   #formatSchemaIssues(issues) {
     return this.#utils?.formatInvalidParamsErrorMessage ? this.#utils.formatInvalidParamsErrorMessage(issues) : issues.map((issue3) => {
-      const path = issue3.path?.map((segment) => {
+      return "".concat(issue3.path?.map((segment) => {
         const key = typeof segment === "object" && segment !== null ? segment.key : segment;
         return key === "" ? '""' : String(key);
-      }).join(".") || "root";
-      return "".concat(path, ": ").concat(issue3.message);
+      }).join(".") || "root", ": ").concat(issue3.message);
     }).join(", ");
   }
   #getPingConfig() {
@@ -89251,85 +88128,59 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     const defaultEnabled = this.#transportType === "httpStream";
     return {
       enabled: pingConfig.enabled !== void 0 ? pingConfig.enabled : defaultEnabled,
-      intervalMs: usableTimerDelay(pingConfig.intervalMs, 5e3),
+      intervalMs: usableTimerDelay2(pingConfig.intervalMs, 5e3),
       logLevel: pingConfig.logLevel || "debug"
     };
   }
   /**
-   * Fetches the client's roots if it advertised the `roots` capability.
-   *
-   * Over Streamable HTTP a server-initiated request travels on the client's
-   * standalone GET stream, which the client opens only after initialization,
-   * and the transport drops a request sent before that. So there each attempt
-   * is bounded and retried, and the result is announced with `rootsChanged`.
-   */
+  * Fetches the client's roots if it advertised the `roots` capability.
+  *
+  * Over Streamable HTTP a server-initiated request travels on the client's
+  * standalone GET stream, which the client opens only after initialization,
+  * and the transport drops a request sent before that. So there each attempt
+  * is bounded and retried, and the result is announced with `rootsChanged`.
+  */
   async #loadRoots(streamableHttp) {
-    if (this.#rootsConfig?.enabled === false || !this.#clientCapabilities?.roots || typeof this.#server.listRoots !== "function") {
-      return;
-    }
+    if (this.#rootsConfig?.enabled === false || !this.#clientCapabilities?.roots || typeof this.#server.listRoots !== "function") return;
     const maxAttempts = streamableHttp ? 5 : 1;
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const roots = await this.#server.listRoots(
-          void 0,
-          streamableHttp ? { timeout: 1e3 } : void 0
-        );
-        this.#roots = roots?.roots || [];
-        if (streamableHttp || this.#connectionState === "ready") {
-          this.emit("rootsChanged", { roots: this.#roots });
-        }
-        return;
-      } catch (e) {
-        if (this.#connectionState === "closed") {
-          return;
-        }
-        if (attempt < maxAttempts && e instanceof McpError && e.code === ErrorCode.RequestTimeout) {
-          continue;
-        }
-        if (e instanceof McpError && e.code === ErrorCode.MethodNotFound) {
-          this.#logger.debug(
-            "[FastMCP debug] listRoots method not supported by client"
-          );
-        } else {
-          this.#logger.error(
-            "[FastMCP error] received error listing roots.\n\n".concat(e instanceof Error ? e.stack : JSON.stringify(e))
-          );
-        }
-        return;
-      }
+    for (let attempt = 1; ; attempt++) try {
+      const roots = await this.#server.listRoots(void 0, streamableHttp ? { timeout: 1e3 } : void 0);
+      this.#roots = roots?.roots || [];
+      if (streamableHttp || this.#connectionState === "ready") this.emit("rootsChanged", { roots: this.#roots });
+      return;
+    } catch (e) {
+      if (this.#connectionState === "closed") return;
+      if (attempt < maxAttempts && e instanceof McpError && e.code === ErrorCode.RequestTimeout) continue;
+      if (e instanceof McpError && e.code === ErrorCode.MethodNotFound) this.#logger.debug("[FastMCP debug] listRoots method not supported by client");
+      else this.#logger.error("[FastMCP error] received error listing roots.\n\n".concat(e instanceof Error ? e.stack : JSON.stringify(e)));
+      return;
     }
   }
   /**
-   * The challenge a call to `tool` gets while the session's token lacks the
-   * tool's `scopes`, or `undefined` when it may run. Applied on the same terms
-   * as `canAccess` (see `toolsVisibleTo`): never without auth on a server that
-   * does not authenticate, and with nothing granted when a server that does
-   * has no auth for this session.
-   */
+  * The challenge a call to `tool` gets while the session's token lacks the
+  * tool's `scopes`, or `undefined` when it may run. Applied on the same terms
+  * as `canAccess` (see `toolsVisibleTo`): never without auth on a server that
+  * does not authenticate, and with nothing granted when a server that does
+  * has no auth for this session.
+  */
   #scopeChallenge(tool) {
-    if (!tool.scopes?.length || !this.#auth && !this.#authRequired) {
-      return void 0;
-    }
+    if (!tool.scopes?.length || !this.#auth && !this.#authRequired) return;
     const granted = grantedScopes(this.#auth);
     const missing = tool.scopes.filter((scope) => !granted.includes(scope));
-    if (missing.length === 0) {
-      return void 0;
-    }
+    if (missing.length === 0) return;
     return {
       description: "Insufficient scope for tool '".concat(tool.name, "': requires ").concat(missing.join(" ")),
       scopes: [.../* @__PURE__ */ new Set([...granted, ...tool.scopes])]
     };
   }
   /**
-   * Sending rejects once the client has hung up, and these four
-   * callers are synchronous, so the rejection has nowhere to go. Swallow it the
-   * way every other notification sender in this class does, or a client that
-   * disconnects mid-tool takes the server process down with it.
-   */
+  * Sending rejects once the client has hung up, and these four
+  * callers are synchronous, so the rejection has nowhere to go. Swallow it the
+  * way every other notification sender in this class does, or a client that
+  * disconnects mid-tool takes the server process down with it.
+  */
   #sendLog(sendNotification, level, message, context2) {
-    if (this.#loggingLevel && LOGGING_LEVEL_SEVERITY[level] < LOGGING_LEVEL_SEVERITY[this.#loggingLevel]) {
-      return;
-    }
+    if (this.#loggingLevel && LOGGING_LEVEL_SEVERITY[level] < LOGGING_LEVEL_SEVERITY[this.#loggingLevel]) return;
     const params = {
       data: {
         context: context2,
@@ -89337,25 +88188,24 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
       },
       level
     };
-    sendNotification({ method: "notifications/message", params }).catch(() => this.#server.sendLoggingMessage(params)).catch((error63) => {
-      this.#logger.error(
-        "[FastMCP error] failed to send ".concat(level, " log notification.\n\n").concat(error63 instanceof Error ? error63.stack : JSON.stringify(error63))
-      );
+    sendNotification({
+      method: "notifications/message",
+      params
+    }).catch(() => this.#server.sendLoggingMessage(params)).catch((error63) => {
+      this.#logger.error("[FastMCP error] failed to send ".concat(level, " log notification.\n\n").concat(error63 instanceof Error ? error63.stack : JSON.stringify(error63)));
     });
   }
   /**
-   * A gateway can start a stdio server long before any client connects and
-   * forward the first initialize only then, after #setUpSession stopped
-   * waiting for it. Finish the setup when that client initializes.
-   */
+  * A gateway can start a stdio server long before any client connects and
+  * forward the first initialize only then, after #setUpSession stopped
+  * waiting for it. Finish the setup when that client initializes.
+  */
   #setUpLateClient(streamableHttp) {
     const finish = () => {
       const capabilities = this.#server.getClientCapabilities();
-      if (!capabilities || this.#clientCapabilities || this.#connectionState === "closed") {
-        return;
-      }
+      if (!capabilities || this.#clientCapabilities || this.#connectionState === "closed") return;
       this.#clientCapabilities = capabilities;
-      void this.#loadRoots(streamableHttp);
+      this.#loadRoots(streamableHttp);
       this.#startPing();
     };
     const oninitialized = this.#server.oninitialized;
@@ -89376,95 +88226,62 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
           this.#clientCapabilities = capabilities;
           break;
         }
-        await delay(retryDelay);
-        if (this.#connectionState === "closed") {
-          return;
-        }
+        await setTimeout$1(retryDelay);
+        if (this.#connectionState === "closed") return;
       }
-      if (!this.#clientCapabilities) {
-        this.#logger.warn(
-          "[FastMCP warning] could not infer client capabilities after ".concat(maxAttempts, " attempts. Connection may be unstable.")
-        );
-      }
+      if (!this.#clientCapabilities) this.#logger.warn("[FastMCP warning] could not infer client capabilities after ".concat(maxAttempts, " attempts. Connection may be unstable."));
     }
-    if (this.#connectionState === "closed") {
-      return;
-    }
-    if (streamableHttp) {
-      void this.#loadRoots(true);
-    } else {
+    if (this.#connectionState === "closed") return;
+    if (streamableHttp) this.#loadRoots(true);
+    else {
       await this.#loadRoots(false);
-      if (this.#abortController.signal.aborted) {
-        return;
-      }
+      if (this.#abortController.signal.aborted) return;
     }
-    if (this.#clientCapabilities) {
-      this.#startPing();
-    }
+    if (this.#clientCapabilities) this.#startPing();
     this.#connectionState = "ready";
     this.emit("ready");
-    if (!this.#stateless && !this.#clientCapabilities) {
-      this.#setUpLateClient(streamableHttp);
-    }
+    if (!this.#stateless && !this.#clientCapabilities) this.#setUpLateClient(streamableHttp);
   }
   #startPing() {
     const pingConfig = this.#getPingConfig();
-    if (pingConfig.enabled) {
-      this.#pingInterval = setInterval(async () => {
-        if (this.#pingInFlight) {
-          return;
-        }
-        this.#pingInFlight = true;
-        try {
-          await this.#server.ping();
-        } catch {
-          const logLevel = pingConfig.logLevel;
-          if (logLevel === "debug") {
-            this.#logger.debug("[FastMCP debug] server ping failed");
-          } else if (logLevel === "warning") {
-            this.#logger.warn(
-              "[FastMCP warning] server is not responding to ping"
-            );
-          } else if (logLevel === "error") {
-            this.#logger.error(
-              "[FastMCP error] server is not responding to ping"
-            );
-          } else {
-            this.#logger.info("[FastMCP info] server ping failed");
-          }
-        } finally {
-          this.#pingInFlight = false;
-        }
-      }, pingConfig.intervalMs);
-    }
+    if (pingConfig.enabled) this.#pingInterval = setInterval(async () => {
+      if (this.#pingInFlight) return;
+      this.#pingInFlight = true;
+      try {
+        await this.#server.ping();
+      } catch {
+        const logLevel = pingConfig.logLevel;
+        if (logLevel === "debug") this.#logger.debug("[FastMCP debug] server ping failed");
+        else if (logLevel === "warning") this.#logger.warn("[FastMCP warning] server is not responding to ping");
+        else if (logLevel === "error") this.#logger.error("[FastMCP error] server is not responding to ping");
+        else this.#logger.info("[FastMCP info] server ping failed");
+      } finally {
+        this.#pingInFlight = false;
+      }
+    }, pingConfig.intervalMs);
   }
   /**
-   * Periodically writes to the response stream of an in-flight tool call, so an
-   * idle-connection timeout (proxy, load balancer) does not close it while a
-   * long-running tool produces no output of its own.
-   *
-   * The notification is related to the tool call, so it travels on that
-   * request's own stream, which is the only server-to-client route that exists
-   * when running stateless.
-   *
-   * It is deliberately not filtered against the level the client set with
-   * `logging/setLevel`, unlike the `log` object a tool is handed: its job is to
-   * put bytes on the stream, and a client that asked for `error` only would
-   * otherwise switch off a feature the server opted into. Raise
-   * `streamKeepalive.logLevel` if the level it uses matters to you.
-   *
-   * @returns a function that stops the keepalive.
-   */
+  * Periodically writes to the response stream of an in-flight tool call, so an
+  * idle-connection timeout (proxy, load balancer) does not close it while a
+  * long-running tool produces no output of its own.
+  *
+  * The notification is related to the tool call, so it travels on that
+  * request's own stream, which is the only server-to-client route that exists
+  * when running stateless.
+  *
+  * It is deliberately not filtered against the level the client set with
+  * `logging/setLevel`, unlike the `log` object a tool is handed: its job is to
+  * put bytes on the stream, and a client that asked for `error` only would
+  * otherwise switch off a feature the server opted into. Raise
+  * `streamKeepalive.logLevel` if the level it uses matters to you.
+  *
+  * @returns a function that stops the keepalive.
+  */
   #startStreamKeepalive(extra, toolName) {
     const config3 = this.#streamKeepaliveConfig;
-    if (!config3?.enabled || extra.signal?.aborted) {
-      return () => {
-      };
-    }
-    const intervalMs = usableTimerDelay(
-      config3.intervalMs,
-      STREAM_KEEPALIVE_DEFAULT_INTERVAL_MS
-    );
+    if (!config3?.enabled || extra.signal?.aborted) return () => {
+    };
+    const intervalMs = usableTimerDelay2(config3.intervalMs, STREAM_KEEPALIVE_DEFAULT_INTERVAL_MS);
     const timer = setInterval(() => {
       extra.sendNotification({
         method: "notifications/message",
@@ -89474,10 +88291,7 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
           logger: STREAM_KEEPALIVE_LOGGER
         }
       }).catch((error63) => {
-        this.#logger.debug(
-          "[FastMCP debug] stream keepalive for '".concat(toolName, "' failed:"),
-          error63 instanceof Error ? error63.message : String(error63)
-        );
+        this.#logger.debug("[FastMCP debug] stream keepalive for '".concat(toolName, "' failed:"), error63 instanceof Error ? error63.message : String(error63));
       });
     }, intervalMs);
     timer.unref?.();
@@ -89489,45 +88303,30 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     return stop;
   }
   async #validateStructuredContent(tool, value, toolName) {
-    if (!tool.outputSchema) {
-      return value;
-    }
+    if (!tool.outputSchema) return value;
     const parsed = await tool.outputSchema["~standard"].validate(value);
-    if (parsed.issues) {
-      throw new UserError(
-        "Tool '".concat(toolName, "' structured output validation failed: ").concat(this.#formatSchemaIssues(parsed.issues), ". Please check the result matches the tool's outputSchema.")
-      );
-    }
+    if (parsed.issues) throw new UserError("Tool '".concat(toolName, "' structured output validation failed: ").concat(this.#formatSchemaIssues(parsed.issues), ". Please check the result matches the tool's outputSchema."));
     return parsed.value;
   }
   addPrompt(inputPrompt) {
-    const completers = /* @__PURE__ */ Object.create(
-      null
-    );
+    const completers = /* @__PURE__ */ Object.create(null);
     const enums = /* @__PURE__ */ Object.create(null);
     const fuseInstances = /* @__PURE__ */ Object.create(null);
     for (const argument of inputPrompt.arguments ?? []) {
-      if (argument.complete) {
-        completers[argument.name] = argument.complete;
-      }
+      if (argument.complete) completers[argument.name] = argument.complete;
       if (argument.enum) {
         enums[argument.name] = argument.enum;
         fuseInstances[argument.name] = new entry_default(argument.enum, {
           includeScore: true,
           threshold: 0.3
-          // More flexible matching!
         });
       }
     }
     const prompt = {
       ...inputPrompt,
       complete: async (name, value, auth, ...contextArgs) => {
-        if (completers[name]) {
-          return await completers[name](value, auth, ...contextArgs);
-        }
-        if (inputPrompt.complete) {
-          return await inputPrompt.complete(name, value, auth, ...contextArgs);
-        }
+        if (completers[name]) return await completers[name](value, auth, ...contextArgs);
+        if (inputPrompt.complete) return await inputPrompt.complete(name, value, auth, ...contextArgs);
         if (fuseInstances[name]) {
           if (value === "") {
             const values = enums[name];
@@ -89542,9 +88341,7 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
             values: result.map((item) => item.item)
           };
         }
-        return {
-          values: []
-        };
+        return { values: [] };
       }
     };
     this.#prompts.set(prompt.name, prompt);
@@ -89553,31 +88350,14 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
     this.#resources.set(inputResource.uri, inputResource);
   }
   addResourceTemplate(inputResourceTemplate) {
-    const completers = /* @__PURE__ */ Object.create(
-      null
-    );
-    for (const argument of inputResourceTemplate.arguments ?? []) {
-      if (argument.complete) {
-        completers[argument.name] = argument.complete;
-      }
-    }
+    const completers = /* @__PURE__ */ Object.create(null);
+    for (const argument of inputResourceTemplate.arguments ?? []) if (argument.complete) completers[argument.name] = argument.complete;
     const resourceTemplate = {
       ...inputResourceTemplate,
       complete: async (name, value, auth, ...contextArgs) => {
-        if (completers[name]) {
-          return await completers[name](value, auth, ...contextArgs);
-        }
-        if (inputResourceTemplate.complete) {
-          return await inputResourceTemplate.complete(
-            name,
-            value,
-            auth,
-            ...contextArgs
-          );
-        }
-        return {
-          values: []
-        };
+        if (completers[name]) return await completers[name](value, auth, ...contextArgs);
+        if (inputResourceTemplate.complete) return await inputResourceTemplate.complete(name, value, auth, ...contextArgs);
+        return { values: [] };
       }
     };
     this.#resourceTemplates.set(resourceTemplate.name, resourceTemplate);
@@ -89589,92 +88369,35 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
       if (request.params.ref.type === "ref/prompt") {
         const ref = request.params.ref;
         const prompt = "name" in ref && this.#prompts.get(ref.name);
-        if (!prompt) {
-          throw new McpError(
-            ErrorCode.InvalidParams,
-            "Unknown prompt: ".concat(ref.name)
-          );
-        }
-        if (!prompt.complete) {
-          throw new UnexpectedStateError("Prompt does not support completion", {
-            request
-          });
-        }
+        if (!prompt) throw new McpError(ErrorCode.InvalidParams, "Unknown prompt: ".concat(ref.name));
+        if (!prompt.complete) throw new UnexpectedStateError("Prompt does not support completion", { request });
         let completed;
         try {
-          completed = await prompt.complete(
-            request.params.argument.name,
-            request.params.argument.value,
-            this.#auth,
-            ...contextArgs
-          );
+          completed = await prompt.complete(request.params.argument.name, request.params.argument.value, this.#auth, ...contextArgs);
         } catch (error63) {
-          if (error63 instanceof McpError) {
-            throw error63;
-          }
+          if (error63 instanceof McpError) throw error63;
           const errorMessage = error63 instanceof Error ? error63.message : String(error63);
-          throw new McpError(
-            ErrorCode.InternalError,
-            "Failed to complete prompt '".concat(ref.name, "': ").concat(errorMessage)
-          );
+          throw new McpError(ErrorCode.InternalError, "Failed to complete prompt '".concat(ref.name, "': ").concat(errorMessage));
         }
-        const completion = capCompletionValues(
-          CompletionZodSchema.parse(completed)
-        );
-        return {
-          completion
-        };
+        return { completion: capCompletionValues(CompletionZodSchema.parse(completed)) };
       }
       if (request.params.ref.type === "ref/resource") {
         const ref = request.params.ref;
-        const resource = "uri" in ref && Array.from(this.#resourceTemplates.values()).find(
-          (resource2) => resource2.uriTemplate === ref.uri
-        );
-        if (!resource) {
-          throw new McpError(
-            ErrorCode.InvalidParams,
-            "Unknown resource template: ".concat(ref.uri)
-          );
-        }
-        if (!("uriTemplate" in resource)) {
-          throw new UnexpectedStateError("Unexpected resource");
-        }
-        if (!resource.complete) {
-          throw new UnexpectedStateError(
-            "Resource does not support completion",
-            {
-              request
-            }
-          );
-        }
+        const resource = "uri" in ref && Array.from(this.#resourceTemplates.values()).find((resource2) => resource2.uriTemplate === ref.uri);
+        if (!resource) throw new McpError(ErrorCode.InvalidParams, "Unknown resource template: ".concat(ref.uri));
+        if (!("uriTemplate" in resource)) throw new UnexpectedStateError("Unexpected resource");
+        if (!resource.complete) throw new UnexpectedStateError("Resource does not support completion", { request });
         let completed;
         try {
-          completed = await resource.complete(
-            request.params.argument.name,
-            request.params.argument.value,
-            this.#auth,
-            ...contextArgs
-          );
+          completed = await resource.complete(request.params.argument.name, request.params.argument.value, this.#auth, ...contextArgs);
         } catch (error63) {
-          if (error63 instanceof McpError) {
-            throw error63;
-          }
+          if (error63 instanceof McpError) throw error63;
           const errorMessage = error63 instanceof Error ? error63.message : String(error63);
-          throw new McpError(
-            ErrorCode.InternalError,
-            "Failed to complete resource template '".concat(ref.uri, "': ").concat(errorMessage)
-          );
+          throw new McpError(ErrorCode.InternalError, "Failed to complete resource template '".concat(ref.uri, "': ").concat(errorMessage));
         }
-        const completion = capCompletionValues(
-          CompletionZodSchema.parse(completed)
-        );
-        return {
-          completion
-        };
+        return { completion: capCompletionValues(CompletionZodSchema.parse(completed)) };
       }
-      throw new UnexpectedStateError("Unexpected completion request", {
-        request
-      });
+      throw new UnexpectedStateError("Unexpected completion request", { request });
     });
   }
   setupErrorHandling() {
@@ -89694,11 +88417,7 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
   setupPromptHandlers() {
     let cachedPromptsList = null;
     this.#server.setRequestHandler(ListPromptsRequestSchema, async () => {
-      if (cachedPromptsList) {
-        return {
-          prompts: cachedPromptsList
-        };
-      }
+      if (cachedPromptsList) return { prompts: cachedPromptsList };
       cachedPromptsList = Array.from(this.#prompts.values()).map((prompt) => {
         return {
           arguments: prompt.arguments,
@@ -89707,190 +88426,94 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
           name: prompt.name
         };
       });
-      return {
-        prompts: cachedPromptsList
+      return { prompts: cachedPromptsList };
+    });
+    this.#server.setRequestHandler(GetPromptRequestSchema, async (request, extra) => {
+      const prompt = this.#prompts.get(request.params.name);
+      if (!prompt) throw new McpError(ErrorCode.InvalidParams, "Unknown prompt: ".concat(request.params.name));
+      const args = request.params.arguments;
+      for (const arg of prompt.arguments ?? []) if (arg.required && !(args && Object.hasOwn(args, arg.name))) throw new McpError(ErrorCode.InvalidParams, "Prompt '".concat(request.params.name, "' requires argument '").concat(arg.name, "': ").concat(arg.description || "No description provided"));
+      let result;
+      try {
+        result = await prompt.load(args ?? {}, this.#auth, this.#createLoadContext(request.params?._meta, extra.sendNotification, extra.requestId, extra.signal));
+      } catch (error63) {
+        if (error63 instanceof McpError) throw error63;
+        const errorMessage = error63 instanceof Error ? error63.message : String(error63);
+        throw new McpError(ErrorCode.InternalError, "Failed to load prompt '".concat(request.params.name, "': ").concat(errorMessage));
+      }
+      if (typeof result === "string") return {
+        description: prompt.description,
+        messages: [{
+          content: {
+            text: result,
+            type: "text"
+          },
+          role: "user"
+        }]
+      };
+      else return {
+        ...result._meta !== void 0 && { _meta: result._meta },
+        description: prompt.description,
+        messages: result.messages
       };
     });
-    this.#server.setRequestHandler(
-      GetPromptRequestSchema,
-      async (request, extra) => {
-        const prompt = this.#prompts.get(request.params.name);
-        if (!prompt) {
-          throw new McpError(
-            ErrorCode.InvalidParams,
-            "Unknown prompt: ".concat(request.params.name)
-          );
-        }
-        const args = request.params.arguments;
-        for (const arg of prompt.arguments ?? []) {
-          if (arg.required && !(args && Object.hasOwn(args, arg.name))) {
-            throw new McpError(
-              ErrorCode.InvalidParams,
-              "Prompt '".concat(request.params.name, "' requires argument '").concat(arg.name, "': ").concat(arg.description || "No description provided")
-            );
-          }
-        }
-        let result;
-        try {
-          result = await prompt.load(
-            args ?? {},
-            this.#auth,
-            this.#createLoadContext(
-              request.params?._meta,
-              extra.sendNotification,
-              extra.requestId,
-              extra.signal
-            )
-          );
-        } catch (error63) {
-          if (error63 instanceof McpError) {
-            throw error63;
-          }
-          const errorMessage = error63 instanceof Error ? error63.message : String(error63);
-          throw new McpError(
-            ErrorCode.InternalError,
-            "Failed to load prompt '".concat(request.params.name, "': ").concat(errorMessage)
-          );
-        }
-        if (typeof result === "string") {
-          return {
-            description: prompt.description,
-            messages: [
-              {
-                content: { text: result, type: "text" },
-                role: "user"
-              }
-            ]
-          };
-        } else {
-          return {
-            ...result._meta !== void 0 && { _meta: result._meta },
-            description: prompt.description,
-            messages: result.messages
-          };
-        }
-      }
-    );
   }
   setupResourceHandlers() {
     let cachedResourcesList = null;
     this.#server.setRequestHandler(ListResourcesRequestSchema, async () => {
-      if (cachedResourcesList) {
-        return {
-          resources: cachedResourcesList
-        };
-      }
-      cachedResourcesList = Array.from(this.#resources.values()).map(
-        (resource) => ({
-          description: resource.description,
-          mimeType: resource.mimeType,
-          name: resource.name,
-          uri: resource.uri
-        })
-      );
-      return {
-        resources: cachedResourcesList
-      };
+      if (cachedResourcesList) return { resources: cachedResourcesList };
+      cachedResourcesList = Array.from(this.#resources.values()).map((resource) => ({
+        description: resource.description,
+        mimeType: resource.mimeType,
+        name: resource.name,
+        uri: resource.uri
+      }));
+      return { resources: cachedResourcesList };
     });
-    this.#server.setRequestHandler(
-      ReadResourceRequestSchema,
-      async (request, extra) => {
-        if ("uri" in request.params) {
-          const resource = this.#resources.get(request.params.uri);
-          if (!resource) {
-            for (const resourceTemplate of this.#resourceTemplates.values()) {
-              const uriTemplate = (0, import_uri_templates.default)(
-                resourceTemplate.uriTemplate
-              );
-              const match2 = matchUriTemplate(uriTemplate, request.params.uri);
-              if (!match2) {
-                continue;
-              }
-              assertTemplateArguments(resourceTemplate, match2);
-              let result;
-              try {
-                result = await resourceTemplate.load(
-                  match2,
-                  this.#auth,
-                  this.#createLoadContext(
-                    request.params?._meta,
-                    extra.sendNotification,
-                    extra.requestId,
-                    extra.signal
-                  )
-                );
-              } catch (error63) {
-                if (error63 instanceof McpError) {
-                  throw error63;
-                }
-                const errorMessage = error63 instanceof Error ? error63.message : String(error63);
-                throw new McpError(
-                  ErrorCode.InternalError,
-                  "Failed to load resource '".concat(resourceTemplate.name, "' (").concat(request.params.uri, "): ").concat(errorMessage),
-                  { uri: request.params.uri }
-                );
-              }
-              const resources = Array.isArray(result) ? result : [result];
-              return {
-                contents: resources.map((resource2) => ({
-                  ...resource2,
-                  description: resourceTemplate.description,
-                  mimeType: resource2.mimeType ?? resourceTemplate.mimeType,
-                  name: resourceTemplate.name,
-                  // The URI asked for. Refilling the template from `match` can
-                  // spell it differently: `{path}` refills `a,b` as `a%2Cb`.
-                  uri: resource2.uri ?? request.params.uri
-                }))
-              };
+    this.#server.setRequestHandler(ReadResourceRequestSchema, async (request, extra) => {
+      if ("uri" in request.params) {
+        const resource = this.#resources.get(request.params.uri);
+        if (!resource) {
+          for (const resourceTemplate of this.#resourceTemplates.values()) {
+            const match2 = matchUriTemplate((0, import_uri_templates.default)(resourceTemplate.uriTemplate), request.params.uri);
+            if (!match2) continue;
+            assertTemplateArguments(resourceTemplate, match2);
+            let result;
+            try {
+              result = await resourceTemplate.load(match2, this.#auth, this.#createLoadContext(request.params?._meta, extra.sendNotification, extra.requestId, extra.signal));
+            } catch (error63) {
+              if (error63 instanceof McpError) throw error63;
+              const errorMessage = error63 instanceof Error ? error63.message : String(error63);
+              throw new McpError(ErrorCode.InternalError, "Failed to load resource '".concat(resourceTemplate.name, "' (").concat(request.params.uri, "): ").concat(errorMessage), { uri: request.params.uri });
             }
-            throw new McpError(
-              ErrorCode.InvalidParams,
-              "Resource not found: '".concat(request.params.uri, "'. Available resources: ").concat(Array.from(this.#resources.values()).map((r) => r.uri).join(", ") || "none"),
-              { uri: request.params.uri }
-            );
+            return { contents: (Array.isArray(result) ? result : [result]).map((resource2) => ({
+              ...resource2,
+              description: resourceTemplate.description,
+              mimeType: resource2.mimeType ?? resourceTemplate.mimeType,
+              name: resourceTemplate.name,
+              uri: resource2.uri ?? request.params.uri
+            })) };
           }
-          if (!("uri" in resource)) {
-            throw new UnexpectedStateError("Resource does not support reading");
-          }
-          let maybeArrayResult;
-          try {
-            maybeArrayResult = await resource.load(
-              this.#auth,
-              this.#createLoadContext(
-                request.params?._meta,
-                extra.sendNotification,
-                extra.requestId,
-                extra.signal
-              )
-            );
-          } catch (error63) {
-            if (error63 instanceof McpError) {
-              throw error63;
-            }
-            const errorMessage = error63 instanceof Error ? error63.message : String(error63);
-            throw new McpError(
-              ErrorCode.InternalError,
-              "Failed to load resource '".concat(resource.name, "' (").concat(resource.uri, "): ").concat(errorMessage),
-              {
-                uri: resource.uri
-              }
-            );
-          }
-          const resourceResults = Array.isArray(maybeArrayResult) ? maybeArrayResult : [maybeArrayResult];
-          return {
-            contents: resourceResults.map((result) => ({
-              ...result,
-              mimeType: result.mimeType ?? resource.mimeType,
-              name: resource.name,
-              uri: result.uri ?? resource.uri
-            }))
-          };
+          throw new McpError(ErrorCode.InvalidParams, "Resource not found: '".concat(request.params.uri, "'. Available resources: ").concat(Array.from(this.#resources.values()).map((r) => r.uri).join(", ") || "none"), { uri: request.params.uri });
         }
-        throw new UnexpectedStateError("Unknown resource request", {
-          request
-        });
+        if (!("uri" in resource)) throw new UnexpectedStateError("Resource does not support reading");
+        let maybeArrayResult;
+        try {
+          maybeArrayResult = await resource.load(this.#auth, this.#createLoadContext(request.params?._meta, extra.sendNotification, extra.requestId, extra.signal));
+        } catch (error63) {
+          if (error63 instanceof McpError) throw error63;
+          const errorMessage = error63 instanceof Error ? error63.message : String(error63);
+          throw new McpError(ErrorCode.InternalError, "Failed to load resource '".concat(resource.name, "' (").concat(resource.uri, "): ").concat(errorMessage), { uri: resource.uri });
+        }
+        return { contents: (Array.isArray(maybeArrayResult) ? maybeArrayResult : [maybeArrayResult]).map((result) => ({
+          ...result,
+          mimeType: result.mimeType ?? resource.mimeType,
+          name: resource.name,
+          uri: result.uri ?? resource.uri
+        })) };
       }
-    );
+      throw new UnexpectedStateError("Unknown resource request", { request });
+    });
   }
   setupResourceSubscriptionHandlers() {
     this.#server.setRequestHandler(SubscribeRequestSchema, (request) => {
@@ -89904,395 +88527,253 @@ var FastMCPSession = class extends FastMCPSessionEventEmitter {
   }
   setupResourceTemplateHandlers() {
     let cachedResourceTemplatesList = null;
-    this.#server.setRequestHandler(
-      ListResourceTemplatesRequestSchema,
-      async () => {
-        if (cachedResourceTemplatesList) {
-          return {
-            resourceTemplates: cachedResourceTemplatesList
-          };
-        }
-        cachedResourceTemplatesList = Array.from(
-          this.#resourceTemplates.values()
-        ).map((resourceTemplate) => ({
-          description: resourceTemplate.description,
-          mimeType: resourceTemplate.mimeType,
-          name: resourceTemplate.name,
-          uriTemplate: resourceTemplate.uriTemplate
-        }));
-        return {
-          resourceTemplates: cachedResourceTemplatesList
-        };
-      }
-    );
+    this.#server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => {
+      if (cachedResourceTemplatesList) return { resourceTemplates: cachedResourceTemplatesList };
+      cachedResourceTemplatesList = Array.from(this.#resourceTemplates.values()).map((resourceTemplate) => ({
+        description: resourceTemplate.description,
+        mimeType: resourceTemplate.mimeType,
+        name: resourceTemplate.name,
+        uriTemplate: resourceTemplate.uriTemplate
+      }));
+      return { resourceTemplates: cachedResourceTemplatesList };
+    });
   }
   setupRootsHandlers() {
     if (this.#rootsConfig?.enabled === false) {
-      this.#logger.debug(
-        "[FastMCP debug] roots capability explicitly disabled via config"
-      );
+      this.#logger.debug("[FastMCP debug] roots capability explicitly disabled via config");
       return;
     }
-    if (typeof this.#server.listRoots === "function") {
-      this.#server.setNotificationHandler(
-        RootsListChangedNotificationSchema,
-        () => {
-          this.#server.listRoots().then((roots) => {
-            this.#roots = roots.roots;
-            this.emit("rootsChanged", {
-              roots: roots.roots
-            });
-          }).catch((error63) => {
-            if (error63 instanceof McpError && error63.code === ErrorCode.MethodNotFound) {
-              this.#logger.debug(
-                "[FastMCP debug] listRoots method not supported by client"
-              );
-            } else {
-              this.#logger.error(
-                "[FastMCP error] received error listing roots.\n\n".concat(error63 instanceof Error ? error63.stack : JSON.stringify(error63))
-              );
-            }
-          });
-        }
-      );
-    } else {
-      this.#logger.debug(
-        "[FastMCP debug] roots capability not available, not setting up notification handler"
-      );
-    }
+    if (typeof this.#server.listRoots === "function") this.#server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
+      this.#server.listRoots().then((roots) => {
+        this.#roots = roots.roots;
+        this.emit("rootsChanged", { roots: roots.roots });
+      }).catch((error63) => {
+        if (error63 instanceof McpError && error63.code === ErrorCode.MethodNotFound) this.#logger.debug("[FastMCP debug] listRoots method not supported by client");
+        else this.#logger.error("[FastMCP error] received error listing roots.\n\n".concat(error63 instanceof Error ? error63.stack : JSON.stringify(error63)));
+      });
+    });
+    else this.#logger.debug("[FastMCP debug] roots capability not available, not setting up notification handler");
   }
   setupToolHandlers(tools) {
     this.#visibleTools = tools;
     const toolsMap = new Map(tools.map((tool) => [tool.name, tool]));
     let cachedToolsList = null;
     this.#server.setRequestHandler(ListToolsRequestSchema, async () => {
-      if (cachedToolsList) {
-        return {
-          tools: cachedToolsList
-        };
-      }
-      const listedTools = await Promise.all(
-        tools.map(async (tool) => {
-          let inputSchema;
-          try {
-            inputSchema = tool.parameters ? strictInputSchema(
-              tool.parameters["~standard"].vendor === "zod" && "_zod" in tool.parameters ? zodInputSchema(tool.parameters, "draft-7") : await toJsonSchema(tool.parameters)
-            ) : {
-              additionalProperties: false,
-              properties: {},
-              type: "object"
-            };
-          } catch (error63) {
-            this.#logger.warn(
-              "[FastMCP warning] Tool '".concat(tool.name, "' parameters cannot be converted to JSON Schema; advertising a generic object schema."),
-              error63
-            );
-            inputSchema = { type: "object" };
-          }
-          if (inputSchema.type !== "object") {
-            this.#logger.warn(
-              "[FastMCP warning] Tool '".concat(tool.name, "' parameters must describe an object. Omitting the tool from tools/list.")
-            );
-            return void 0;
-          }
-          let outputSchema;
-          if (tool.outputSchema) {
-            try {
-              outputSchema = objectRootSchema(
-                await outputJsonSchema(tool.outputSchema)
-              );
-            } catch (error63) {
-              this.#logger.warn(
-                "[FastMCP warning] Tool '".concat(tool.name, "' outputSchema cannot be converted to JSON Schema; advertising the tool without it."),
-                error63
-              );
-            }
-            if (outputSchema && outputSchema.type !== "object") {
-              this.#logger.warn(
-                "[FastMCP warning] Tool '".concat(tool.name, "' outputSchema must describe an object. Omitting the tool from tools/list.")
-              );
-              return void 0;
-            }
-          }
-          return {
-            annotations: tool.annotations,
-            description: tool.description,
-            inputSchema,
-            name: tool.name,
-            ...outputSchema && {
-              outputSchema
-            },
-            // Pass through _meta for MCP ext-apps UI support (issue #229)
-            ...tool._meta && { _meta: tool._meta }
+      if (cachedToolsList) return { tools: cachedToolsList };
+      cachedToolsList = (await Promise.all(tools.map(async (tool) => {
+        let inputSchema;
+        try {
+          inputSchema = tool.parameters ? strictInputSchema(tool.parameters["~standard"].vendor === "zod" && "_zod" in tool.parameters ? zodInputSchema(tool.parameters, "draft-7") : await toJsonSchema(tool.parameters)) : {
+            additionalProperties: false,
+            properties: {},
+            type: "object"
           };
-        })
-      );
-      cachedToolsList = listedTools.filter((tool) => tool !== void 0);
-      return {
-        tools: cachedToolsList
-      };
-    });
-    this.#server.setRequestHandler(
-      CallToolRequestSchema,
-      async (request, extra) => {
-        const tool = toolsMap.get(request.params.name);
-        if (!tool) {
-          throw new McpError(
-            ErrorCode.InvalidParams,
-            "Unknown tool: ".concat(request.params.name)
-          );
+        } catch (error63) {
+          this.#logger.warn("[FastMCP warning] Tool '".concat(tool.name, "' parameters cannot be converted to JSON Schema; advertising a generic object schema."), error63);
+          inputSchema = { type: "object" };
         }
-        const challenge = this.#scopeChallenge(tool);
-        if (challenge) {
-          throw new McpError(
-            INSUFFICIENT_SCOPE_ERROR_CODE,
-            challenge.description,
-            { error: "insufficient_scope", required_scopes: challenge.scopes }
-          );
+        if (inputSchema.type !== "object") {
+          this.#logger.warn("[FastMCP warning] Tool '".concat(tool.name, "' parameters must describe an object. Omitting the tool from tools/list."));
+          return;
         }
-        let args = request.params.arguments ?? {};
-        if (tool.parameters) {
-          const parsed = await tool.parameters["~standard"].validate(args);
-          if (parsed.issues) {
-            const friendlyErrors = this.#formatSchemaIssues(parsed.issues);
-            return {
-              content: [
-                {
-                  text: "Tool '".concat(request.params.name, "' parameter validation failed: ").concat(friendlyErrors, ". Please check the parameter types and values according to the tool's schema."),
-                  type: "text"
-                }
-              ],
-              isError: true
-            };
+        let outputSchema;
+        if (tool.outputSchema) {
+          try {
+            outputSchema = objectRootSchema(await outputJsonSchema(tool.outputSchema));
+          } catch (error63) {
+            this.#logger.warn("[FastMCP warning] Tool '".concat(tool.name, "' outputSchema cannot be converted to JSON Schema; advertising the tool without it."), error63);
           }
-          args = parsed.value;
-        }
-        const progressToken = request.params?._meta?.progressToken;
-        let result;
-        const timeoutAbort = new AbortController();
-        const sourceSignal = AbortSignal.any([
-          timeoutAbort.signal,
-          this.#abortController.signal,
-          // Only ever aborted for an explicit `notifications/cancelled`; the
-          // session signal above is what covers a client that simply left.
-          ...extra.signal ? [extra.signal] : []
-        ]);
-        const callAbort = new AbortController();
-        const forwardAbort = () => callAbort.abort(sourceSignal.reason);
-        sourceSignal.addEventListener("abort", forwardAbort, { once: true });
-        if (sourceSignal.aborted) {
-          forwardAbort();
-        }
-        const signal = callAbort.signal;
-        const sendNotification = async (notification) => {
-          if (sourceSignal.aborted) {
+          if (outputSchema && outputSchema.type !== "object") {
+            this.#logger.warn("[FastMCP warning] Tool '".concat(tool.name, "' outputSchema must describe an object. Omitting the tool from tools/list."));
             return;
           }
-          try {
-            await extra.sendNotification(notification);
-          } catch (error63) {
-            if (!sourceSignal.aborted) {
-              throw error63;
-            }
-          }
+        }
+        return {
+          annotations: tool.annotations,
+          description: tool.description,
+          inputSchema,
+          name: tool.name,
+          ...outputSchema && { outputSchema },
+          ...tool._meta && { _meta: tool._meta }
         };
-        let toolSettled = false;
-        try {
-          const reportProgress = async (progress) => {
-            if (toolSettled || progressToken === void 0) {
-              return;
-            }
-            try {
-              await sendNotification({
-                method: "notifications/progress",
-                params: {
-                  ...progress,
-                  progressToken
-                }
-              });
-              if (this.#needsEventLoopFlush) {
-                await new Promise((resolve) => setImmediate(resolve));
-              }
-            } catch (progressError) {
-              this.#logger.warn(
-                "[FastMCP warning] Failed to report progress for tool '".concat(request.params.name, "':"),
-                progressError instanceof Error ? progressError.message : String(progressError)
-              );
-            }
-          };
-          const log = this.#createLog(sendNotification);
-          const streamContent = async (content) => {
-            if (toolSettled) {
-              return;
-            }
-            const contentArray = Array.isArray(content) ? content : [content];
-            try {
-              await sendNotification({
-                method: "notifications/tool/streamContent",
-                params: {
-                  content: contentArray,
-                  toolName: request.params.name
-                }
-              });
-              if (this.#needsEventLoopFlush) {
-                await new Promise((resolve) => setImmediate(resolve));
-              }
-            } catch (streamError) {
-              this.#logger.warn(
-                "[FastMCP warning] Failed to stream content for tool '".concat(request.params.name, "':"),
-                streamError instanceof Error ? streamError.message : String(streamError)
-              );
-            }
-          };
-          if (this.#onToolCall) {
-            await this.#onToolCall({
-              arguments: args ?? {},
-              toolName: request.params.name
-            });
-          }
-          const executeToolPromise = Promise.resolve(
-            tool.execute(args, {
-              client: {
-                version: this.#server.getClientVersion()
-              },
-              elicit: this.#createElicit(extra.requestId),
-              log,
-              reportProgress,
-              requestId: typeof request.params?._meta?.requestId === "string" ? request.params._meta.requestId : void 0,
-              session: this.#auth,
-              sessionId: this.sessionId,
-              signal,
-              streamContent
-            })
-          );
-          const stopStreamKeepalive = this.#startStreamKeepalive(
-            { sendNotification, signal },
-            request.params.name
-          );
-          let timeoutId;
-          let stopWaitingForAbort = () => {
-          };
-          const aborted3 = new Promise((_, reject) => {
-            const onAbort = () => reject(signal.reason);
-            stopWaitingForAbort = () => signal.removeEventListener("abort", onAbort);
-            signal.addEventListener("abort", onAbort, { once: true });
-            if (signal.aborted) {
-              onAbort();
-            }
-          });
-          if (tool.timeoutMs && !signal.aborted) {
-            const timeoutMs = Math.min(tool.timeoutMs, MAX_TIMER_DELAY_MS22);
-            timeoutId = setTimeout(() => {
-              timeoutAbort.abort(
-                new UserError(
-                  "Tool '".concat(request.params.name, "' timed out after ").concat(tool.timeoutMs, "ms. Consider increasing timeoutMs or optimizing the tool implementation.")
-                )
-              );
-            }, timeoutMs);
-          }
-          const maybeStringResult = await Promise.race([
-            executeToolPromise,
-            aborted3
-          ]).finally(() => {
-            toolSettled = true;
-            clearTimeout(timeoutId);
-            stopWaitingForAbort();
-            stopStreamKeepalive();
-          });
-          await delay(1);
-          if (maybeStringResult === void 0 || maybeStringResult === null) {
-            result = ContentResultZodSchema.parse({
-              content: []
-            });
-          } else if (typeof maybeStringResult === "string") {
-            result = ContentResultZodSchema.parse({
-              content: [{ text: maybeStringResult, type: "text" }]
-            });
-          } else if ("content" in maybeStringResult && Array.isArray(maybeStringResult.content) && (!tool.outputSchema || ContentResultZodSchema.safeParse(maybeStringResult).success && (maybeStringResult.content.length > 0 || maybeStringResult.structuredContent !== void 0 || maybeStringResult.isError === true))) {
-            result = ContentResultZodSchema.parse(maybeStringResult);
-            if (result.structuredContent !== void 0 && tool.outputSchema) {
-              result.structuredContent = await this.#validateStructuredContent(
-                tool,
-                result.structuredContent,
-                request.params.name
-              );
-            }
-          } else if (tool.outputSchema) {
-            const structuredContent = await this.#validateStructuredContent(
-              tool,
-              maybeStringResult,
-              request.params.name
-            );
-            result = ContentResultZodSchema.parse({
-              content: [
-                {
-                  text: JSON.stringify(structuredContent),
-                  type: "text"
-                }
-              ],
-              structuredContent
-            });
-          } else if ("type" in maybeStringResult) {
-            result = ContentResultZodSchema.parse({
-              content: [maybeStringResult]
-            });
-          } else {
-            result = ContentResultZodSchema.parse(maybeStringResult);
-          }
-          if (tool.outputSchema && result.structuredContent === void 0 && !result.isError) {
-            throw new UserError(
-              "Tool '".concat(request.params.name, "' returned no structured content. Please return a value that matches the tool's outputSchema.")
-            );
-          }
-        } catch (error63) {
-          toolSettled = true;
-          if (error63 instanceof UserError) {
-            let structuredContent = error63.extras;
-            if (structuredContent && tool.outputSchema) {
-              try {
-                structuredContent = await this.#validateStructuredContent(
-                  tool,
-                  structuredContent,
-                  request.params.name
-                );
-              } catch {
-                structuredContent = void 0;
-              }
-            }
-            return {
-              content: [{ text: error63.message, type: "text" }],
-              isError: true,
-              ...structuredContent ? { structuredContent } : {}
-            };
-          }
-          const errorMessage = error63 instanceof Error ? error63.message : String(error63);
+      }))).filter((tool) => tool !== void 0);
+      return { tools: cachedToolsList };
+    });
+    this.#server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+      const tool = toolsMap.get(request.params.name);
+      if (!tool) throw new McpError(ErrorCode.InvalidParams, "Unknown tool: ".concat(request.params.name));
+      const challenge = this.#scopeChallenge(tool);
+      if (challenge) throw new McpError(INSUFFICIENT_SCOPE_ERROR_CODE, challenge.description, {
+        error: "insufficient_scope",
+        required_scopes: challenge.scopes
+      });
+      let args = request.params.arguments ?? {};
+      if (tool.parameters) {
+        const parsed = await tool.parameters["~standard"].validate(args);
+        if (parsed.issues) {
+          const friendlyErrors = this.#formatSchemaIssues(parsed.issues);
           return {
-            content: [
-              {
-                text: "Tool '".concat(request.params.name, "' execution failed: ").concat(errorMessage),
-                type: "text"
-              }
-            ],
+            content: [{
+              text: "Tool '".concat(request.params.name, "' parameter validation failed: ").concat(friendlyErrors, ". Please check the parameter types and values according to the tool's schema."),
+              type: "text"
+            }],
             isError: true
           };
-        } finally {
-          sourceSignal.removeEventListener("abort", forwardAbort);
         }
-        return result;
+        args = parsed.value;
       }
-    );
+      const progressToken = request.params?._meta?.progressToken;
+      let result;
+      const timeoutAbort = new AbortController();
+      const sourceSignal = AbortSignal.any([
+        timeoutAbort.signal,
+        this.#abortController.signal,
+        ...extra.signal ? [extra.signal] : []
+      ]);
+      const callAbort = new AbortController();
+      const forwardAbort = () => callAbort.abort(sourceSignal.reason);
+      sourceSignal.addEventListener("abort", forwardAbort, { once: true });
+      if (sourceSignal.aborted) forwardAbort();
+      const signal = callAbort.signal;
+      const sendNotification = async (notification) => {
+        if (sourceSignal.aborted) return;
+        try {
+          await extra.sendNotification(notification);
+        } catch (error63) {
+          if (!sourceSignal.aborted) throw error63;
+        }
+      };
+      let toolSettled = false;
+      try {
+        const reportProgress = async (progress) => {
+          if (toolSettled || progressToken === void 0) return;
+          try {
+            await sendNotification({
+              method: "notifications/progress",
+              params: {
+                ...progress,
+                progressToken
+              }
+            });
+            if (this.#needsEventLoopFlush) await new Promise((resolve) => setImmediate(resolve));
+          } catch (progressError) {
+            this.#logger.warn("[FastMCP warning] Failed to report progress for tool '".concat(request.params.name, "':"), progressError instanceof Error ? progressError.message : String(progressError));
+          }
+        };
+        const log = this.#createLog(sendNotification);
+        const streamContent = async (content) => {
+          if (toolSettled) return;
+          const contentArray = Array.isArray(content) ? content : [content];
+          try {
+            await sendNotification({
+              method: "notifications/tool/streamContent",
+              params: {
+                content: contentArray,
+                toolName: request.params.name
+              }
+            });
+            if (this.#needsEventLoopFlush) await new Promise((resolve) => setImmediate(resolve));
+          } catch (streamError) {
+            this.#logger.warn("[FastMCP warning] Failed to stream content for tool '".concat(request.params.name, "':"), streamError instanceof Error ? streamError.message : String(streamError));
+          }
+        };
+        if (this.#onToolCall) await this.#onToolCall({
+          arguments: args ?? {},
+          toolName: request.params.name
+        });
+        const executeToolPromise = Promise.resolve(tool.execute(args, {
+          client: { version: this.#server.getClientVersion() },
+          elicit: this.#createElicit(extra.requestId),
+          log,
+          reportProgress,
+          requestId: typeof request.params?._meta?.requestId === "string" ? request.params._meta.requestId : void 0,
+          session: this.#auth,
+          sessionId: this.sessionId,
+          signal,
+          streamContent
+        }));
+        const stopStreamKeepalive = this.#startStreamKeepalive({
+          sendNotification,
+          signal
+        }, request.params.name);
+        let timeoutId;
+        let stopWaitingForAbort = () => {
+        };
+        const aborted3 = new Promise((_, reject) => {
+          const onAbort = () => reject(signal.reason);
+          stopWaitingForAbort = () => signal.removeEventListener("abort", onAbort);
+          signal.addEventListener("abort", onAbort, { once: true });
+          if (signal.aborted) onAbort();
+        });
+        if (tool.timeoutMs && !signal.aborted) {
+          const timeoutMs = Math.min(tool.timeoutMs, MAX_TIMER_DELAY_MS3);
+          timeoutId = setTimeout(() => {
+            timeoutAbort.abort(new UserError("Tool '".concat(request.params.name, "' timed out after ").concat(tool.timeoutMs, "ms. Consider increasing timeoutMs or optimizing the tool implementation.")));
+          }, timeoutMs);
+        }
+        const maybeStringResult = await Promise.race([executeToolPromise, aborted3]).finally(() => {
+          toolSettled = true;
+          clearTimeout(timeoutId);
+          stopWaitingForAbort();
+          stopStreamKeepalive();
+        });
+        await setTimeout$1(1);
+        if (maybeStringResult === void 0 || maybeStringResult === null) result = ContentResultZodSchema.parse({ content: [] });
+        else if (typeof maybeStringResult === "string") result = ContentResultZodSchema.parse({ content: [{
+          text: maybeStringResult,
+          type: "text"
+        }] });
+        else if ("content" in maybeStringResult && Array.isArray(maybeStringResult.content) && (!tool.outputSchema || ContentResultZodSchema.safeParse(maybeStringResult).success && (maybeStringResult.content.length > 0 || maybeStringResult.structuredContent !== void 0 || maybeStringResult.isError === true))) {
+          result = ContentResultZodSchema.parse(maybeStringResult);
+          if (result.structuredContent !== void 0 && tool.outputSchema) result.structuredContent = await this.#validateStructuredContent(tool, result.structuredContent, request.params.name);
+        } else if (tool.outputSchema) {
+          const structuredContent = await this.#validateStructuredContent(tool, maybeStringResult, request.params.name);
+          result = ContentResultZodSchema.parse({
+            content: [{
+              text: JSON.stringify(structuredContent),
+              type: "text"
+            }],
+            structuredContent
+          });
+        } else if ("type" in maybeStringResult) result = ContentResultZodSchema.parse({ content: [maybeStringResult] });
+        else result = ContentResultZodSchema.parse(maybeStringResult);
+        if (tool.outputSchema && result.structuredContent === void 0 && !result.isError) throw new UserError("Tool '".concat(request.params.name, "' returned no structured content. Please return a value that matches the tool's outputSchema."));
+      } catch (error63) {
+        toolSettled = true;
+        if (error63 instanceof UserError) {
+          let structuredContent = error63.extras;
+          if (structuredContent && tool.outputSchema) try {
+            structuredContent = await this.#validateStructuredContent(tool, structuredContent, request.params.name);
+          } catch {
+            structuredContent = void 0;
+          }
+          return {
+            content: [{
+              text: error63.message,
+              type: "text"
+            }],
+            isError: true,
+            ...structuredContent ? { structuredContent } : {}
+          };
+        }
+        const errorMessage = error63 instanceof Error ? error63.message : String(error63);
+        return {
+          content: [{
+            text: "Tool '".concat(request.params.name, "' execution failed: ").concat(errorMessage),
+            type: "text"
+          }],
+          isError: true
+        };
+      } finally {
+        sourceSignal.removeEventListener("abort", forwardAbort);
+      }
+      return result;
+    });
   }
 };
 function assertTemplateArguments(template, match2) {
-  const missing = template.arguments?.find(
-    (argument) => argument.required === true && !Object.hasOwn(match2, argument.name)
-  );
-  if (missing) {
-    throw new McpError(
-      ErrorCode.InvalidParams,
-      "Resource template '".concat(template.name, "' requires argument '").concat(missing.name, "': ").concat(missing.description || "No description provided")
-    );
-  }
+  const missing = template.arguments?.find((argument) => argument.required === true && !Object.hasOwn(match2, argument.name));
+  if (missing) throw new McpError(ErrorCode.InvalidParams, "Resource template '".concat(template.name, "' requires argument '").concat(missing.name, "': ").concat(missing.description || "No description provided"));
 }
 function camelToSnakeCase(str) {
   return str.replace(/[A-Z]/g, (letter) => "_".concat(letter.toLowerCase()));
@@ -90308,6 +88789,9 @@ function convertObjectToSnakeCase(obj) {
 function cookieHeaders(req) {
   return req.headers.cookie ? { cookie: req.headers.cookie } : {};
 }
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 function isLoopbackHost(host) {
   let name;
   try {
@@ -90318,8 +88802,7 @@ function isLoopbackHost(host) {
   return isLoopbackHostname(name.replace(/\.$/, ""));
 }
 function isLoopbackHostname(name) {
-  return name === "localhost" || name.endsWith(".localhost") || /^127\.\d+\.\d+\.\d+$/.test(name) || name === "[::1]" || // `::ffff:127.0.0.1`, an IPv4 loopback address written for IPv6.
-  /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(name);
+  return name === "localhost" || name.endsWith(".localhost") || /^127\.\d+\.\d+\.\d+$/.test(name) || name === "[::1]" || /^\[::ffff:7f[\da-f]{2}:[\da-f]{1,4}\]$/.test(name);
 }
 function isLoopbackOrigin(origin) {
   try {
@@ -90338,32 +88821,52 @@ function isStreamableHttpTransport(transport) {
 function joinPaths(basePath, path) {
   return "".concat(basePath).concat(normalizePath(path));
 }
+function matchSplitByExpansion(template, uri) {
+  if (uri.length > MAX_SPLIT_MATCH_URI_LENGTH) return;
+  const names = [];
+  const reservedNames = /* @__PURE__ */ new Set();
+  let pattern = "";
+  let last = 0;
+  for (const expression of template.template.matchAll(/\{([^}]*)\}/g)) {
+    const body = expression[1];
+    const reserved = body.startsWith("+");
+    const name = reserved ? body.slice(1) : body;
+    if (!/^\w+$/.test(name) || names.includes(name)) return;
+    if (names.length === MAX_SPLIT_MATCH_EXPRESSIONS) return;
+    pattern += escapeRegExp(template.template.slice(last, expression.index));
+    pattern += reserved ? "([^?#]*)" : "([^/?#]*)";
+    names.push(name);
+    if (reserved) reservedNames.add(name);
+    last = expression.index + expression[0].length;
+  }
+  pattern += escapeRegExp(template.template.slice(last));
+  const found = new RegExp("^".concat(pattern, "$")).exec(uri);
+  if (!found) return;
+  const match2 = {};
+  try {
+    names.forEach((name, index) => {
+      const value = found[index + 1];
+      match2[name] = reservedNames.has(name) ? value : decodeURIComponent(value);
+    });
+  } catch {
+    return;
+  }
+  return template.fill(match2).split(/[?#]/, 1)[0].split("/").length === uri.split(/[?#]/, 1)[0].split("/").length ? match2 : void 0;
+}
+var MAX_SPLIT_MATCH_EXPRESSIONS = 2;
+var MAX_SPLIT_MATCH_URI_LENGTH = 2048;
 function matchUriTemplate(template, uri) {
   let match2;
   try {
     match2 = template.fromUri(uri);
   } catch (error63) {
-    if (error63 instanceof URIError) {
-      return void 0;
-    }
+    if (error63 instanceof URIError) return;
     throw error63;
   }
-  if (!match2) {
-    return void 0;
-  }
+  if (!match2) return;
   const scalarNames = new Set(template.varNames);
-  for (const [expression] of template.template.matchAll(/\{[^}]*\}/g)) {
-    if (/^\{[?&]/.test(expression) || expression.includes("*")) {
-      for (const name of (0, import_uri_templates.default)(expression).varNames) {
-        scalarNames.delete(name);
-      }
-    }
-  }
-  for (const [name, value] of Object.entries(match2)) {
-    if (scalarNames.has(name) && Array.isArray(value)) {
-      match2[name] = value.join(",");
-    }
-  }
+  for (const [expression] of template.template.matchAll(/\{[^}]*\}/g)) if (/^\{[?&]/.test(expression) || expression.includes("*")) for (const name of (0, import_uri_templates.default)(expression).varNames) scalarNames.delete(name);
+  for (const [name, value] of Object.entries(match2)) if (scalarNames.has(name) && Array.isArray(value)) match2[name] = value.join(",");
   const checksQuery = !/\{[?&]/.test(template.template);
   const checksFragment = !template.template.includes("{#");
   const shape = (value) => [
@@ -90371,14 +88874,11 @@ function matchUriTemplate(template, uri) {
     checksQuery && value.includes("?"),
     checksFragment && value.includes("#")
   ].join();
-  return shape(template.fill(match2)) === shape(uri) ? match2 : void 0;
+  return shape(template.fill(match2)) === shape(uri) ? match2 : matchSplitByExpansion(template, uri);
 }
 function normalizeBasePath(path) {
-  if (!path || path === "/") {
-    return "";
-  }
-  const withLeadingSlash = path.startsWith("/") ? path : "/".concat(path);
-  const withoutTrailingSlash = withLeadingSlash.replace(/\/+$/, "");
+  if (!path || path === "/") return "";
+  const withoutTrailingSlash = (path.startsWith("/") ? path : "/".concat(path)).replace(/\/+$/, "");
   return withoutTrailingSlash ? withoutTrailingSlash : "";
 }
 function normalizePath(path) {
@@ -90387,9 +88887,7 @@ function normalizePath(path) {
 function parseBasicAuthHeader(authHeader) {
   const basicMatch = authHeader?.match(/^Basic\s+(.*)$/i);
   if (!basicMatch) return null;
-  const credentials = Buffer.from(basicMatch[1].trim(), "base64").toString(
-    "utf-8"
-  );
+  const credentials = Buffer.from(basicMatch[1].trim(), "base64").toString("utf-8");
   const separator = credentials.indexOf(":");
   if (separator <= 0) return "malformed";
   try {
@@ -90402,9 +88900,7 @@ function parseBasicAuthHeader(authHeader) {
   }
 }
 function parseBooleanSetting(value, source) {
-  if (!value) {
-    return void 0;
-  }
+  if (!value) return;
   switch (value.toLowerCase()) {
     case "false":
       return false;
@@ -90415,20 +88911,12 @@ function parseBooleanSetting(value, source) {
   }
 }
 function parsePortSetting(value, source) {
-  if (!value) {
-    return void 0;
-  }
-  if (!/^\d+$/.test(value) || Number(value) > 65535) {
-    throw new Error(
-      "".concat(source, ' must be a whole number from 0 to 65535, got "').concat(value, '"')
-    );
-  }
+  if (!value) return;
+  if (!/^\d+$/.test(value) || Number(value) > 65535) throw new Error("".concat(source, ' must be a whole number from 0 to 65535, got "').concat(value, '"'));
   return Number(value);
 }
 function parseTransportSetting(value, source) {
-  if (!value) {
-    return void 0;
-  }
+  if (!value) return;
   switch (value.toLowerCase()) {
     case "http-stream":
     case "httpstream":
@@ -90436,9 +88924,7 @@ function parseTransportSetting(value, source) {
     case "stdio":
       return "stdio";
     default:
-      throw new Error(
-        "".concat(source, ' must be "stdio", "httpStream" or "http-stream", got "').concat(value, '"')
-      );
+      throw new Error("".concat(source, ' must be "stdio", "httpStream" or "http-stream", got "').concat(value, '"'));
   }
 }
 function protectedResourceMetadataUrl(resource) {
@@ -90452,7 +88938,7 @@ function protectedResourceMetadataUrl(resource) {
   url3.pathname = "/.well-known/oauth-protected-resource".concat(path);
   return url3.toString();
 }
-var OAUTH_PROXY_MAX_BODY_SIZE = 1024 * 1024;
+var OAUTH_PROXY_MAX_BODY_SIZE = 1048576;
 var OAUTH_CREDENTIAL_RESPONSE_HEADERS = {
   "Cache-Control": "no-store",
   "Content-Type": "application/json",
@@ -90464,38 +88950,30 @@ var OAUTH_INVALID_CLIENT_RESPONSE_HEADERS = {
 };
 function grantedScopes(auth) {
   const scopes = auth?.scopes;
-  const values = Array.isArray(scopes) ? scopes : scopes instanceof Set ? [...scopes] : [];
-  return values.filter((scope) => typeof scope === "string");
+  return (Array.isArray(scopes) ? scopes : scopes instanceof Set ? [...scopes] : []).filter((scope) => typeof scope === "string");
 }
 function printable(text) {
-  return text.replace(
-    /[^\x20-\x7e]/g,
-    (character) => "\\u".concat(character.charCodeAt(0).toString(16).padStart(4, "0"))
-  );
+  return text.replace(/[^\x20-\x7e]/g, (character) => "\\u".concat(character.charCodeAt(0).toString(16).padStart(4, "0")));
 }
-function resolveOriginPolicy(host, cors) {
-  if (!isLoopbackHost(host) || cors === true) {
-    return { cors };
-  }
+function resolveOriginPolicy(host, cors, ownOrigin) {
+  if (!isLoopbackHost(host) || cors === true) return { cors };
   if (typeof cors === "object" && cors.origin) {
     const { origin } = cors;
-    if (origin === "*") {
-      return { cors };
-    }
+    if (origin === "*") return { cors };
+    const named = typeof origin === "function" ? origin : (candidate) => (Array.isArray(origin) ? origin : [origin]).includes(candidate);
     return {
-      allows: typeof origin === "function" ? origin : (candidate) => (Array.isArray(origin) ? origin : [origin]).includes(candidate),
+      allows: (candidate) => candidate === ownOrigin || named(candidate),
       cors,
       refusal: "It is not one of the origins httpStream.cors.origin allows."
     };
   }
   return {
-    allows: isLoopbackOrigin,
-    cors: cors === false ? false : (
-      // No credentials either: as with every origin, they take one named
-      // in `cors.origin`. A page on another local port is same-site, so
-      // its requests would carry this server's cookies.
-      { ...cors, credentials: void 0, origin: isLoopbackOrigin }
-    ),
+    allows: (candidate) => candidate === ownOrigin || isLoopbackOrigin(candidate),
+    cors: cors === false ? false : {
+      ...cors,
+      credentials: void 0,
+      origin: isLoopbackOrigin
+    },
     refusal: "A server bound to a loopback address answers pages served from loopback only; name the origins to answer in httpStream.cors.origin."
   };
 }
@@ -90503,14 +88981,10 @@ async function sendOAuthProxyResponse(res, response) {
   const body = await response.text();
   const headers = {};
   response.headers.forEach((value, key) => {
-    if (key.toLowerCase() !== "set-cookie") {
-      headers[key] = value;
-    }
+    if (key.toLowerCase() !== "set-cookie") headers[key] = value;
   });
   const setCookies = response.headers.getSetCookie();
-  if (setCookies.length > 0) {
-    headers["set-cookie"] = setCookies;
-  }
+  if (setCookies.length > 0) headers["set-cookie"] = setCookies;
   res.writeHead(response.status, headers).end(body);
 }
 function serializeOrigin(header) {
@@ -90522,43 +88996,27 @@ function serializeOrigin(header) {
   }
 }
 function stripBasePath(path, basePath) {
-  if (!basePath) {
-    return path;
-  }
-  if (path === basePath) {
-    return "/";
-  }
-  if (path.startsWith("".concat(basePath, "/"))) {
-    return path.slice(basePath.length);
-  }
+  if (!basePath) return path;
+  if (path === basePath) return "/";
+  if (path.startsWith("".concat(basePath, "/"))) return path.slice(basePath.length);
   return null;
 }
 var toolsWithInvalidCanAccess = /* @__PURE__ */ new WeakSet();
 function toolAdmits(tool, auth, logger) {
-  if (!tool.canAccess) {
-    return true;
-  }
+  if (!tool.canAccess) return true;
   const admitted = tool.canAccess(auth);
-  if (typeof admitted === "boolean") {
-    return admitted;
-  }
+  if (typeof admitted === "boolean") return admitted;
   const isPromise2 = typeof admitted?.then === "function";
-  if (isPromise2) {
-    Promise.resolve(admitted).catch(() => {
-    });
-  }
+  if (isPromise2) Promise.resolve(admitted).catch(() => {
+  });
   if (admitted && !toolsWithInvalidCanAccess.has(tool)) {
     toolsWithInvalidCanAccess.add(tool);
-    logger.warn(
-      "[FastMCP warning] Tool '".concat(tool.name, "' is hidden: its canAccess returned ").concat(isPromise2 ? "a Promise" : "a non-boolean value", ". canAccess must return a boolean synchronously.")
-    );
+    logger.warn("[FastMCP warning] Tool '".concat(tool.name, "' is hidden: its canAccess returned ").concat(isPromise2 ? "a Promise" : "a non-boolean value", ". canAccess must return a boolean synchronously."));
   }
   return false;
 }
 function toolsVisibleTo(tools, auth, authRequired, logger) {
-  if (auth) {
-    return tools.filter((tool) => toolAdmits(tool, auth, logger));
-  }
+  if (auth) return tools.filter((tool) => toolAdmits(tool, auth, logger));
   return authRequired ? tools.filter((tool) => !tool.canAccess) : tools;
 }
 function urlHost(host) {
@@ -90568,26 +89026,7 @@ var FastMCPEventEmitterBase = EventEmitter;
 var FastMCPEventEmitter = class extends FastMCPEventEmitterBase {
 };
 var FastMCP = class extends FastMCPEventEmitter {
-  constructor(options) {
-    super();
-    this.options = options;
-    this.#options = options;
-    this.#logger = options.logger || console;
-    if (options.auth) {
-      if (!options.authenticate) {
-        this.#authenticate = ((request) => options.auth.authenticate(request));
-      } else {
-        this.#authenticate = options.authenticate;
-      }
-      if (!options.oauth) {
-        const oauth = options.auth.getOAuthConfig();
-        this.#providerResourceBase = oauth.protectedResource.resource;
-        this.#options = { ...options, oauth };
-      }
-    } else {
-      this.#authenticate = options.authenticate;
-    }
-  }
+  options;
   get serverState() {
     return this.#serverState;
   }
@@ -90603,34 +89042,50 @@ var FastMCP = class extends FastMCPEventEmitter {
   /** The auth provider's base URL, when it supplied the OAuth config. */
   #providerResourceBase;
   /**
-   * Origins already reported as refused, so that a page retrying does not
-   * fill the log. Capped, since the origin is whatever the request says.
-   */
+  * Origins already reported as refused, so that a page retrying does not
+  * fill the log. Capped, since the origin is whatever the request says.
+  */
   #refusedOrigins = /* @__PURE__ */ new Set();
   #resources = [];
   #resourcesTemplates = [];
   #serverState = "stopped";
   /**
-   * What each session was built from, until it is listed in `#sessions`. Only
-   * listed sessions hear about a registration, so one made while a session is
-   * still connecting is passed on when it is listed.
-   */
+  * What each session was built from, until it is listed in `#sessions`. Only
+  * listed sessions hear about a registration, so one made while a session is
+  * still connecting is passed on when it is listed.
+  */
   #sessionRegistrations = /* @__PURE__ */ new WeakMap();
   #sessions = [];
   #stdioSessions = /* @__PURE__ */ new Set();
   #tools = [];
+  constructor(options) {
+    super();
+    this.options = options;
+    this.#options = options;
+    this.#logger = options.logger || console;
+    if (options.auth) {
+      if (!options.authenticate) this.#authenticate = ((request) => options.auth.authenticate(request));
+      else this.#authenticate = options.authenticate;
+      if (!options.oauth) {
+        const oauth = options.auth.getOAuthConfig();
+        this.#providerResourceBase = oauth.protectedResource.resource;
+        this.#options = {
+          ...options,
+          oauth
+        };
+      }
+    } else this.#authenticate = options.authenticate;
+  }
   /**
-   * Adds a prompt to the server.
-   */
+  * Adds a prompt to the server.
+  */
   addPrompt(prompt) {
     this.#prompts = this.#prompts.filter((p) => p.name !== prompt.name);
     this.#prompts.push(prompt);
     this.#promptsListChanged(this.#prompts);
   }
   addPrompts(prompts) {
-    const promptsByName = new Map(
-      this.#prompts.map((prompt) => [prompt.name, prompt])
-    );
+    const promptsByName = new Map(this.#prompts.map((prompt) => [prompt.name, prompt]));
     for (const prompt of prompts) {
       promptsByName.delete(prompt.name);
       promptsByName.set(prompt.name, prompt);
@@ -90639,52 +89094,44 @@ var FastMCP = class extends FastMCPEventEmitter {
     this.#promptsListChanged(this.#prompts);
   }
   /**
-   * Adds a resource to the server.
-   */
+  * Adds a resource to the server.
+  */
   addResource(resource) {
-    this.#resources = this.#resources.filter(
-      (r) => r.name !== resource.name && r.uri !== resource.uri
-    );
+    this.#resources = this.#resources.filter((r) => r.name !== resource.name && r.uri !== resource.uri);
     this.#resources.push(resource);
     this.#resourcesListChanged(this.#resources);
   }
   /**
-   * Adds resources to the server.
-   */
+  * Adds resources to the server.
+  */
   addResources(resources) {
     for (const resource of resources) {
-      this.#resources = this.#resources.filter(
-        (r) => r.name !== resource.name && r.uri !== resource.uri
-      );
+      this.#resources = this.#resources.filter((r) => r.name !== resource.name && r.uri !== resource.uri);
       this.#resources.push(resource);
     }
     this.#resourcesListChanged(this.#resources);
   }
   /**
-   * Adds a resource template to the server.
-   */
+  * Adds a resource template to the server.
+  */
   addResourceTemplate(resource) {
-    this.#resourcesTemplates = this.#resourcesTemplates.filter(
-      (t) => t.name !== resource.name
-    );
+    this.#resourcesTemplates = this.#resourcesTemplates.filter((t) => t.name !== resource.name);
     this.#resourcesTemplates.push(resource);
     this.#resourceTemplatesListChanged(this.#resourcesTemplates);
   }
   /**
-   * Adds resource templates to the server.
-   */
+  * Adds resource templates to the server.
+  */
   addResourceTemplates(resources) {
     for (const resource of resources) {
-      this.#resourcesTemplates = this.#resourcesTemplates.filter(
-        (template) => template.name !== resource.name
-      );
+      this.#resourcesTemplates = this.#resourcesTemplates.filter((template) => template.name !== resource.name);
       this.#resourcesTemplates.push(resource);
     }
     this.#resourceTemplatesListChanged(this.#resourcesTemplates);
   }
   /**
-   * Adds a tool to the server.
-   */
+  * Adds a tool to the server.
+  */
   addTool(tool) {
     assertToolSchemas(tool);
     this.#tools = this.#tools.filter((t) => t.name !== tool.name);
@@ -90692,8 +89139,8 @@ var FastMCP = class extends FastMCPEventEmitter {
     this.#toolsListChanged(this.#tools);
   }
   /**
-   * Adds tools to the server.
-   */
+  * Adds tools to the server.
+  */
   addTools(tools) {
     tools.forEach(assertToolSchemas);
     const toolsByName = new Map(this.#tools.map((tool) => [tool.name, tool]));
@@ -90705,33 +89152,33 @@ var FastMCP = class extends FastMCPEventEmitter {
     this.#toolsListChanged(this.#tools);
   }
   /**
-   * Connects the server to a transport you constructed yourself, instead of
-   * letting {@link FastMCP.start} create one.
-   *
-   * The session is built from the tools, resources and prompts registered on
-   * this instance — exactly as `start()` does — so tests exercise the same
-   * wiring the real server uses. The main use case is driving a server
-   * in-process over `InMemoryTransport` without binding a port:
-   *
-   * ```ts
-   * const [clientTransport, serverTransport] =
-   *   InMemoryTransport.createLinkedPair();
-   *
-   * await Promise.all([
-   *   server.connect(serverTransport),
-   *   client.connect(clientTransport),
-   * ]);
-   * ```
-   *
-   * The transport's lifecycle belongs to the caller: `stop()` does not close
-   * transports passed here. Close the returned session (or the transport) when
-   * you are done with it. If the client hangs up before the session is set up,
-   * the returned session is already closed and is not listed in `sessions`.
-   *
-   * @param transport - An already-constructed MCP server transport.
-   * @param auth - Session auth, equivalent to what `authenticate` would return.
-   * @returns The session bound to the transport.
-   */
+  * Connects the server to a transport you constructed yourself, instead of
+  * letting {@link FastMCP.start} create one.
+  *
+  * The session is built from the tools, resources and prompts registered on
+  * this instance — exactly as `start()` does — so tests exercise the same
+  * wiring the real server uses. The main use case is driving a server
+  * in-process over `InMemoryTransport` without binding a port:
+  *
+  * ```ts
+  * const [clientTransport, serverTransport] =
+  *   InMemoryTransport.createLinkedPair();
+  *
+  * await Promise.all([
+  *   server.connect(serverTransport),
+  *   client.connect(clientTransport),
+  * ]);
+  * ```
+  *
+  * The transport's lifecycle belongs to the caller: `stop()` does not close
+  * transports passed here. Close the returned session (or the transport) when
+  * you are done with it. If the client hangs up before the session is set up,
+  * the returned session is already closed and is not listed in `sessions`.
+  *
+  * @param transport - An already-constructed MCP server transport.
+  * @param auth - Session auth, equivalent to what `authenticate` would return.
+  * @returns The session bound to the transport.
+  */
   async connect(transport, auth) {
     const session = this.#createSession(auth);
     await this.#connectSession(session, transport);
@@ -90739,207 +89186,160 @@ var FastMCP = class extends FastMCPEventEmitter {
     return session;
   }
   /**
-   * Embeds a resource by URI, making it easy to include resources in tool responses.
-   *
-   * @param uri - The URI of the resource to embed
-   * @param context - The calling tool's context; its `session` reaches the loader as `auth`
-   * @returns Promise<ResourceContent> - The embedded resource content
-   */
+  * Embeds a resource by URI, making it easy to include resources in tool responses.
+  *
+  * @param uri - The URI of the resource to embed
+  * @param context - The calling tool's context; its `session` reaches the loader as `auth`
+  * @returns Promise<ResourceContent> - The embedded resource content
+  */
   async embedded(uri, context2) {
-    const directResource = this.#resources.find(
-      (resource) => resource.uri === uri
-    );
+    const directResource = this.#resources.find((resource) => resource.uri === uri);
     if (directResource) {
       const result = await directResource.load(context2?.session, context2);
-      const results = Array.isArray(result) ? result : [result];
-      const firstResult = results[0];
-      if (!firstResult) {
-        throw new UnexpectedStateError(
-          "Resource returned no contents: ".concat(uri),
-          { uri }
-        );
-      }
+      const firstResult = (Array.isArray(result) ? result : [result])[0];
+      if (!firstResult) throw new UnexpectedStateError("Resource returned no contents: ".concat(uri), { uri });
       const resourceData = {
         mimeType: firstResult.mimeType ?? directResource.mimeType,
         uri: firstResult.uri ?? uri
       };
-      if ("text" in firstResult) {
-        resourceData.text = firstResult.text;
-      }
-      if ("blob" in firstResult) {
-        resourceData.blob = firstResult.blob;
-      }
-      if (firstResult._meta !== void 0) {
-        resourceData._meta = firstResult._meta;
-      }
+      if ("text" in firstResult) resourceData.text = firstResult.text;
+      if ("blob" in firstResult) resourceData.blob = firstResult.blob;
+      if (firstResult._meta !== void 0) resourceData._meta = firstResult._meta;
       return resourceData;
     }
     for (const template of this.#resourcesTemplates) {
-      const parsedTemplate = (0, import_uri_templates.default)(template.uriTemplate);
-      const params = matchUriTemplate(parsedTemplate, uri);
-      if (!params) {
-        continue;
-      }
+      const params = matchUriTemplate((0, import_uri_templates.default)(template.uriTemplate), uri);
+      if (!params) continue;
       assertTemplateArguments(template, params);
-      const result = await template.load(
-        params,
-        context2?.session,
-        context2
-      );
-      const results = Array.isArray(result) ? result : [result];
-      const firstResult = results[0];
-      if (!firstResult) {
-        throw new UnexpectedStateError(
-          "Resource returned no contents: ".concat(uri),
-          { uri }
-        );
-      }
+      const result = await template.load(params, context2?.session, context2);
+      const firstResult = (Array.isArray(result) ? result : [result])[0];
+      if (!firstResult) throw new UnexpectedStateError("Resource returned no contents: ".concat(uri), { uri });
       const resourceData = {
         mimeType: firstResult.mimeType ?? template.mimeType,
         uri: firstResult.uri ?? uri
       };
-      if ("text" in firstResult) {
-        resourceData.text = firstResult.text;
-      }
-      if ("blob" in firstResult) {
-        resourceData.blob = firstResult.blob;
-      }
-      if (firstResult._meta !== void 0) {
-        resourceData._meta = firstResult._meta;
-      }
+      if ("text" in firstResult) resourceData.text = firstResult.text;
+      if ("blob" in firstResult) resourceData.blob = firstResult.blob;
+      if (firstResult._meta !== void 0) resourceData._meta = firstResult._meta;
       return resourceData;
     }
     throw new UnexpectedStateError("Resource not found: ".concat(uri), { uri });
   }
   /**
-   * Returns the underlying Hono app instance for direct access to Hono's native API.
-   * This allows you to add custom routes, middleware, and handlers using Hono's standard methods.
-   *
-   * @returns The Hono app instance
-   *
-   * @example
-   * ```typescript
-   * const app = server.getApp();
-   *
-   * // Add routes using native Hono API
-   * app.get('/api/users', async (c) => {
-   *   return c.json({ users: [] });
-   * });
-   *
-   * app.post('/api/users/:id', async (c) => {
-   *   const id = c.req.param('id');
-   *   return c.json({ id });
-   * });
-   * ```
-   */
+  * Returns the underlying Hono app instance for direct access to Hono's native API.
+  * This allows you to add custom routes, middleware, and handlers using Hono's standard methods.
+  *
+  * @returns The Hono app instance
+  *
+  * @example
+  * ```typescript
+  * const app = server.getApp();
+  *
+  * // Add routes using native Hono API
+  * app.get('/api/users', async (c) => {
+  *   return c.json({ users: [] });
+  * });
+  *
+  * app.post('/api/users/:id', async (c) => {
+  *   const id = c.req.param('id');
+  *   return c.json({ id });
+  * });
+  * ```
+  */
   getApp() {
     return this.#honoApp;
   }
   /**
-   * Returns whether a resource with the given name is registered on the server.
-   */
+  * Returns whether a resource with the given name is registered on the server.
+  */
   hasResource(name) {
     return this.#resources.some((resource) => resource.name === name);
   }
   /**
-   * Returns whether a resource template with the given name is registered on
-   * the server.
-   */
+  * Returns whether a resource template with the given name is registered on
+  * the server.
+  */
   hasResourceTemplate(name) {
     return this.#resourcesTemplates.some((template) => template.name === name);
   }
   /**
-   * Returns whether a tool with the given name is registered on the server.
-   */
+  * Returns whether a tool with the given name is registered on the server.
+  */
   hasTool(name) {
     return this.#tools.some((tool) => tool.name === name);
   }
   /**
-   * Removes a prompt from the server.
-   */
+  * Removes a prompt from the server.
+  */
   removePrompt(name) {
     this.#prompts = this.#prompts.filter((p) => p.name !== name);
     this.#promptsListChanged(this.#prompts);
   }
   /**
-   * Removes prompts from the server.
-   */
+  * Removes prompts from the server.
+  */
   removePrompts(names) {
-    for (const name of names) {
-      this.#prompts = this.#prompts.filter((p) => p.name !== name);
-    }
+    for (const name of names) this.#prompts = this.#prompts.filter((p) => p.name !== name);
     this.#promptsListChanged(this.#prompts);
   }
   /**
-   * Removes a resource from the server.
-   */
+  * Removes a resource from the server.
+  */
   removeResource(name) {
     this.#resources = this.#resources.filter((r) => r.name !== name);
     this.#resourcesListChanged(this.#resources);
   }
   /**
-   * Removes resources from the server.
-   */
+  * Removes resources from the server.
+  */
   removeResources(names) {
-    for (const name of names) {
-      this.#resources = this.#resources.filter((r) => r.name !== name);
-    }
+    for (const name of names) this.#resources = this.#resources.filter((r) => r.name !== name);
     this.#resourcesListChanged(this.#resources);
   }
   /**
-   * Removes a resource template from the server.
-   */
+  * Removes a resource template from the server.
+  */
   removeResourceTemplate(name) {
-    this.#resourcesTemplates = this.#resourcesTemplates.filter(
-      (t) => t.name !== name
-    );
+    this.#resourcesTemplates = this.#resourcesTemplates.filter((t) => t.name !== name);
     this.#resourceTemplatesListChanged(this.#resourcesTemplates);
   }
   /**
-   * Removes resource templates from the server.
-   */
+  * Removes resource templates from the server.
+  */
   removeResourceTemplates(names) {
-    for (const name of names) {
-      this.#resourcesTemplates = this.#resourcesTemplates.filter(
-        (t) => t.name !== name
-      );
-    }
+    for (const name of names) this.#resourcesTemplates = this.#resourcesTemplates.filter((t) => t.name !== name);
     this.#resourceTemplatesListChanged(this.#resourcesTemplates);
   }
   /**
-   * Removes a tool from the server.
-   */
+  * Removes a tool from the server.
+  */
   removeTool(name) {
     this.#tools = this.#tools.filter((t) => t.name !== name);
     this.#toolsListChanged(this.#tools);
   }
   /**
-   * Removes tools from the server.
-   */
+  * Removes tools from the server.
+  */
   removeTools(names) {
-    for (const name of names) {
-      this.#tools = this.#tools.filter((t) => t.name !== name);
-    }
+    for (const name of names) this.#tools = this.#tools.filter((t) => t.name !== name);
     this.#toolsListChanged(this.#tools);
   }
   /**
-   * Notifies subscribed clients that a resource's contents have changed.
-   *
-   * Sends a `notifications/resources/updated` notification to every connected
-   * session that has subscribed to `uri` via `resources/subscribe`. Sessions
-   * that have not subscribed to the URI are skipped, so it is safe to call this
-   * whenever the underlying data changes.
-   *
-   * @param uri - The URI of the resource whose contents changed.
-   */
+  * Notifies subscribed clients that a resource's contents have changed.
+  *
+  * Sends a `notifications/resources/updated` notification to every connected
+  * session that has subscribed to `uri` via `resources/subscribe`. Sessions
+  * that have not subscribed to the URI are skipped, so it is safe to call this
+  * whenever the underlying data changes.
+  *
+  * @param uri - The URI of the resource whose contents changed.
+  */
   async sendResourceUpdated(uri) {
-    await Promise.all(
-      this.#sessions.map((session) => session.sendResourceUpdated(uri))
-    );
+    await Promise.all(this.#sessions.map((session) => session.sendResourceUpdated(uri)));
   }
   /**
-   * Starts the server.
-   */
+  * Starts the server.
+  */
   async start(options) {
     const config3 = this.#parseRuntimeConfig(options);
     if (config3.transportType === "stdio") {
@@ -90955,20 +89355,11 @@ var FastMCP = class extends FastMCPEventEmitter {
       const authRequired = this.#authenticate !== void 0;
       if (this.#authenticate) {
         try {
-          auth = await this.#authenticate(
-            void 0
-          ) ?? void 0;
+          auth = await this.#authenticate(void 0) ?? void 0;
         } catch (error63) {
-          this.#logger.error(
-            "[FastMCP error] Authentication failed for stdio transport:",
-            error63 instanceof Error ? error63.message : String(error63)
-          );
+          this.#logger.error("[FastMCP error] Authentication failed for stdio transport:", error63 instanceof Error ? error63.message : String(error63));
         }
-        if (!auth && this.#tools.some((tool) => tool.canAccess)) {
-          this.#logger.warn(
-            "[FastMCP warning] The stdio session has no auth, so tools gated by canAccess are hidden from it."
-          );
-        }
+        if (!auth && this.#tools.some((tool) => tool.canAccess)) this.#logger.warn("[FastMCP warning] The stdio session has no auth, so tools gated by canAccess are hidden from it.");
       }
       const session = new FastMCPSession({
         auth,
@@ -91004,9 +89395,7 @@ var FastMCP = class extends FastMCPEventEmitter {
       };
       process.stdin.on("close", onStdinClose);
       process.stdin.on("end", onStdinClose);
-      if (process.stdin.isPaused()) {
-        process.stdin.resume();
-      }
+      if (process.stdin.isPaused()) process.stdin.resume();
       this.#stdioSessions.add(session);
       try {
         await this.#connectSession(session, transport, () => {
@@ -91018,28 +89407,16 @@ var FastMCP = class extends FastMCPEventEmitter {
         await session.close();
         throw error63;
       }
-      if (this.#stdioSessions.has(session)) {
-        this.#serverState = "running";
-      }
+      if (this.#stdioSessions.has(session)) this.#serverState = "running";
     } else if (config3.transportType === "httpStream") {
-      if (this.#httpStreamServer) {
-        throw new Error("HTTP server is already running");
-      }
+      if (this.#httpStreamServer) throw new Error("HTTP server is already running");
       const httpConfig = config3.httpStream;
       const protocol = httpConfig.sslCert || httpConfig.sslKey ? "https" : "http";
-      const streamEndpoint = joinPaths(
-        httpConfig.basePath,
-        httpConfig.endpoint
-      );
+      const streamEndpoint = joinPaths(httpConfig.basePath, httpConfig.endpoint);
       this.#useEndpointAsResource(httpConfig.endpoint);
-      const originPolicy = resolveOriginPolicy(
-        httpConfig.host,
-        httpConfig.cors
-      );
+      const originPolicy = resolveOriginPolicy(httpConfig.host, httpConfig.cors, this.#oauthProxyOrigin());
       if (httpConfig.stateless) {
-        this.#logger.info(
-          "[FastMCP info] Starting server in stateless mode on HTTP Stream at ".concat(protocol, "://").concat(httpConfig.host, ":").concat(httpConfig.port).concat(streamEndpoint)
-        );
+        this.#logger.info("[FastMCP info] Starting server in stateless mode on HTTP Stream at ".concat(protocol, "://").concat(httpConfig.host, ":").concat(httpConfig.port).concat(streamEndpoint));
         const authenticate = this.#authenticate ? this.#memoizedAuthenticate() : void 0;
         this.#httpStreamServer = await startHTTPServer({
           ...authenticate ? { authenticate } : {},
@@ -91047,42 +89424,23 @@ var FastMCP = class extends FastMCPEventEmitter {
           cors: originPolicy.cors,
           createServer: async (request) => {
             const refusal = this.#originRefusal(request, originPolicy);
-            if (refusal) {
-              throw refusal;
-            }
+            if (refusal) throw refusal;
             let auth;
-            if (authenticate) {
-              auth = this.#requireAuthenticated(await authenticate(request));
-            }
+            if (authenticate) auth = this.#requireAuthenticated(await authenticate(request));
             const sessionId = Array.isArray(request.headers["mcp-session-id"]) ? request.headers["mcp-session-id"][0] : request.headers["mcp-session-id"];
-            return this.#createSession(
-              auth,
-              sessionId,
-              true,
-              httpConfig.enableJsonResponse
-            );
+            return this.#createSession(auth, sessionId, true, httpConfig.enableJsonResponse);
           },
           enableJsonResponse: httpConfig.enableJsonResponse,
           eventStore: httpConfig.eventStore,
           host: httpConfig.host,
           ...this.#httpStreamOAuthConfig(),
-          // In stateless mode, we don't track sessions
           onClose: async () => {
           },
           onConnect: async () => {
-            this.#logger.debug(
-              "[FastMCP debug] Stateless HTTP Stream request handled"
-            );
+            this.#logger.debug("[FastMCP debug] Stateless HTTP Stream request handled");
           },
           onUnhandledRequest: async (req, res) => {
-            await this.#handleUnhandledRequest(
-              req,
-              res,
-              true,
-              httpConfig.host,
-              streamEndpoint,
-              httpConfig.basePath
-            );
+            await this.#handleUnhandledRequest(req, res, true, httpConfig.host, streamEndpoint, httpConfig.basePath, originPolicy);
           },
           port: httpConfig.port,
           sseEndpoint: httpConfig.sseEndpoint,
@@ -91100,20 +89458,11 @@ var FastMCP = class extends FastMCPEventEmitter {
           cors: originPolicy.cors,
           createServer: async (request) => {
             const refusal = this.#originRefusal(request, originPolicy);
-            if (refusal) {
-              throw refusal;
-            }
+            if (refusal) throw refusal;
             let auth;
-            if (authenticate) {
-              auth = this.#requireAuthenticated(await authenticate(request));
-            }
+            if (authenticate) auth = this.#requireAuthenticated(await authenticate(request));
             const sessionId = Array.isArray(request.headers["mcp-session-id"]) ? request.headers["mcp-session-id"][0] : request.headers["mcp-session-id"];
-            return this.#createSession(
-              auth,
-              sessionId,
-              false,
-              httpConfig.enableJsonResponse
-            );
+            return this.#createSession(auth, sessionId, false, httpConfig.enableJsonResponse);
           },
           enableJsonResponse: httpConfig.enableJsonResponse,
           eventStore: httpConfig.eventStore,
@@ -91122,26 +89471,15 @@ var FastMCP = class extends FastMCPEventEmitter {
           onClose: async (session) => {
             const sessionIndex = this.#sessions.indexOf(session);
             if (sessionIndex !== -1) this.#sessions.splice(sessionIndex, 1);
-            this.emit("disconnect", {
-              session
-            });
+            this.emit("disconnect", { session });
           },
           onConnect: async (session) => {
             this.#addSession(session);
             this.#logger.info("[FastMCP info] HTTP Stream session established");
-            this.emit("connect", {
-              session
-            });
+            this.emit("connect", { session });
           },
           onUnhandledRequest: async (req, res) => {
-            await this.#handleUnhandledRequest(
-              req,
-              res,
-              false,
-              httpConfig.host,
-              streamEndpoint,
-              httpConfig.basePath
-            );
+            await this.#handleUnhandledRequest(req, res, false, httpConfig.host, streamEndpoint, httpConfig.basePath, originPolicy);
           },
           port: httpConfig.port,
           sseEndpoint: httpConfig.sseEndpoint,
@@ -91151,24 +89489,18 @@ var FastMCP = class extends FastMCPEventEmitter {
           stateless: httpConfig.stateless,
           streamEndpoint
         });
-        this.#logger.info(
-          "[FastMCP info] server is running on HTTP Stream at ".concat(protocol, "://").concat(httpConfig.host, ":").concat(httpConfig.port).concat(streamEndpoint)
-        );
+        this.#logger.info("[FastMCP info] server is running on HTTP Stream at ".concat(protocol, "://").concat(httpConfig.host, ":").concat(httpConfig.port).concat(streamEndpoint));
       }
       this.#serverState = "running";
-    } else {
-      throw new Error("Invalid transport type");
-    }
+    } else throw new Error("Invalid transport type");
   }
   /**
-   * Stops transports created by `start()`. Transports passed to `connect()`
-   * remain open and belong to the caller, and continue receiving registration
-   * updates until they are closed.
-   */
+  * Stops transports created by `start()`. Transports passed to `connect()`
+  * remain open and belong to the caller, and continue receiving registration
+  * updates until they are closed.
+  */
   async stop() {
-    await Promise.all(
-      [...this.#stdioSessions].map((session) => session.close())
-    );
+    await Promise.all([...this.#stdioSessions].map((session) => session.close()));
     if (this.#httpStreamServer) {
       await this.#httpStreamServer.close();
       this.#httpStreamServer = null;
@@ -91176,52 +89508,37 @@ var FastMCP = class extends FastMCPEventEmitter {
     this.#serverState = "stopped";
   }
   /**
-   * Lists a connected session in `sessions`, first passing on whatever was
-   * registered or removed since it was built.
-   */
+  * Lists a connected session in `sessions`, first passing on whatever was
+  * registered or removed since it was built.
+  */
   #addSession(session) {
     this.#sessions.push(session);
     const built = this.#sessionRegistrations.get(session);
     const current = this.#registrations();
     this.#sessionRegistrations.delete(session);
-    if (!built) {
-      return;
-    }
-    if (built.tools !== current.tools) {
-      session.toolsListChanged(current.tools);
-    }
-    if (built.resources !== current.resources) {
-      session.resourcesListChanged(current.resources);
-    }
-    if (built.resourcesTemplates !== current.resourcesTemplates) {
-      session.resourceTemplatesListChanged(current.resourcesTemplates);
-    }
-    if (built.prompts !== current.prompts) {
-      session.promptsListChanged(current.prompts);
-    }
+    if (!built) return;
+    if (built.tools !== current.tools) session.toolsListChanged(current.tools);
+    if (built.resources !== current.resources) session.resourcesListChanged(current.resources);
+    if (built.resourcesTemplates !== current.resourcesTemplates) session.resourceTemplatesListChanged(current.resourcesTemplates);
+    if (built.prompts !== current.prompts) session.promptsListChanged(current.prompts);
   }
   /**
-   * mcp-proxy's `beforeDispatch`: answers a `tools/call` the session's token
-   * lacks scopes for with MCP's 403 scope challenge. It runs for every message
-   * POSTed over HTTP, after `authenticate` and `updateAuth`, because once a
-   * message is dispatched the SDK answers it on a 200.
-   */
+  * mcp-proxy's `beforeDispatch`: answers a `tools/call` the session's token
+  * lacks scopes for with MCP's 403 scope challenge. It runs for every message
+  * POSTed over HTTP, after `authenticate` and `updateAuth`, because once a
+  * message is dispatched the SDK answers it on a 200.
+  */
   #answerScopeChallenge(message, session) {
     const challenge = session.scopeChallengeFor(message);
-    if (!challenge) {
-      return void 0;
-    }
+    if (!challenge) return;
     const { id } = message;
-    return this.#createInsufficientScopeResponse(
-      challenge,
-      typeof id === "number" || typeof id === "string" ? id : null
-    );
+    return this.#createInsufficientScopeResponse(challenge, typeof id === "number" || typeof id === "string" ? id : null);
   }
   /**
-   * Connects `session` to `transport` and lists it in `sessions` until the
-   * transport closes. The close is watched from before the session connects,
-   * so a client that hangs up during setup leaves no session behind.
-   */
+  * Connects `session` to `transport` and lists it in `sessions` until the
+  * transport closes. The close is watched from before the session connects,
+  * so a client that hangs up during setup leaves no session behind.
+  */
   async #connectSession(session, transport, onClose) {
     let closed = false;
     const originalOnClose = transport.onclose;
@@ -91232,78 +89549,61 @@ var FastMCP = class extends FastMCPEventEmitter {
       originalOnClose?.();
     };
     await session.connect(transport);
-    if (closed) {
-      return;
-    }
+    if (closed) return;
     this.#addSession(session);
     session.once("error", () => {
       this.#removeSession(session);
     });
-    this.emit("connect", {
-      session
-    });
+    this.emit("connect", { session });
   }
   /**
-   * Builds MCP's 403 `insufficient_scope` challenge (2025-11-25, Scope
-   * Challenge Handling). `scope` lists what the client should re-authorize
-   * for, and `resource_metadata` is added on the same terms as on the 401 (see
-   * `#createUnauthorizedResponse`).
-   *
-   * Clients such as the MCP SDK pick each parameter out with a simple pattern:
-   * the first match wins and a quoted value ends at the first quote. So the
-   * parameters come first, the description comes last, and it keeps only the
-   * characters RFC 6750 allows in it.
-   */
+  * Builds MCP's 403 `insufficient_scope` challenge (2025-11-25, Scope
+  * Challenge Handling). `scope` lists what the client should re-authorize
+  * for, and `resource_metadata` is added on the same terms as on the 401 (see
+  * `#createUnauthorizedResponse`).
+  *
+  * Clients such as the MCP SDK pick each parameter out with a simple pattern:
+  * the first match wins and a quoted value ends at the first quote. So the
+  * parameters come first, the description comes last, and it keeps only the
+  * characters RFC 6750 allows in it.
+  */
   #createInsufficientScopeResponse(challenge, id) {
     const oauth = this.#options.oauth;
     const resource = oauth?.enabled ? oauth.protectedResource?.resource : void 0;
-    const wwwAuthenticateParts = [
-      'error="insufficient_scope"',
-      'scope="'.concat(challenge.scopes.filter((scope) => SCOPE_TOKEN.test(scope)).join(" "), '"')
-    ];
-    if (resource) {
-      wwwAuthenticateParts.push(
-        'resource_metadata="'.concat(protectedResourceMetadataUrl(resource), '"')
-      );
-    }
-    wwwAuthenticateParts.push(
-      'error_description="'.concat(challenge.description.replace(/[^\x20\x21\x23-\x5B\x5D-\x7E]/g, ""), '"')
-    );
-    return new Response(
-      JSON.stringify({
-        error: {
-          code: INSUFFICIENT_SCOPE_ERROR_CODE,
-          data: {
-            error: "insufficient_scope",
-            required_scopes: challenge.scopes
-          },
-          message: challenge.description
+    const wwwAuthenticateParts = ['error="insufficient_scope"', 'scope="'.concat(challenge.scopes.filter((scope) => SCOPE_TOKEN.test(scope)).join(" "), '"')];
+    if (resource) wwwAuthenticateParts.push('resource_metadata="'.concat(protectedResourceMetadataUrl(resource), '"'));
+    wwwAuthenticateParts.push('error_description="'.concat(challenge.description.replace(/[^\x20\x21\x23-\x5B\x5D-\x7E]/g, ""), '"'));
+    return new Response(JSON.stringify({
+      error: {
+        code: INSUFFICIENT_SCOPE_ERROR_CODE,
+        data: {
+          error: "insufficient_scope",
+          required_scopes: challenge.scopes
         },
-        id,
-        jsonrpc: "2.0"
-      }),
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "WWW-Authenticate": "Bearer ".concat(wwwAuthenticateParts.join(", "))
-        },
-        status: 403
-      }
-    );
+        message: challenge.description
+      },
+      id,
+      jsonrpc: "2.0"
+    }), {
+      headers: {
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer ".concat(wwwAuthenticateParts.join(", "))
+      },
+      status: 403
+    });
   }
   /**
-   * Creates a new FastMCPSession instance with the current configuration.
-   * Used both for regular sessions and stateless requests.
-   */
+  * Creates a new FastMCPSession instance with the current configuration.
+  * Used both for regular sessions and stateless requests.
+  */
   #createSession(auth, sessionId, stateless = false, enableJsonResponse) {
     if (auth && typeof auth === "object" && "authenticated" in auth && !auth.authenticated) {
       const errorMessage = "error" in auth && typeof auth.error === "string" ? auth.error : "Authentication failed";
       throw this.#createUnauthorizedResponse(errorMessage);
     }
-    const authRequired = this.#authenticate !== void 0;
     const session = new FastMCPSession({
       auth,
-      authRequired,
+      authRequired: this.#authenticate !== void 0,
       enableJsonResponse,
       hasTools: this.#tools.length > 0,
       icons: this.#options.icons,
@@ -91330,61 +89630,59 @@ var FastMCP = class extends FastMCPEventEmitter {
     return session;
   }
   /**
-   * Builds a 401 Unauthorized HTTP Response for authentication failures.
-   *
-   * Throwing a `Response` (rather than a plain `Error`) guarantees that the
-   * transport (e.g. mcp-proxy) surfaces the correct status code directly,
-   * instead of relying on heuristics that infer the status code from the
-   * error message's text (see https://github.com/punkpeye/fastmcp/issues/180).
-   *
-   * The response body matches the JSON-RPC error envelope FastMCP otherwise
-   * produces, and a `WWW-Authenticate` header is included per RFC 7235 (and
-   * RFC 9728 when protected-resource metadata is configured), so HTTP-aware
-   * clients can distinguish "unauthenticated" from a malformed request.
-   */
+  * Builds a 401 Unauthorized HTTP Response for authentication failures.
+  *
+  * Throwing a `Response` (rather than a plain `Error`) guarantees that the
+  * transport (e.g. mcp-proxy) surfaces the correct status code directly,
+  * instead of relying on heuristics that infer the status code from the
+  * error message's text (see https://github.com/punkpeye/fastmcp/issues/180).
+  *
+  * The response body matches the JSON-RPC error envelope FastMCP otherwise
+  * produces, and a `WWW-Authenticate` header is included per RFC 7235 (and
+  * RFC 9728 when protected-resource metadata is configured), so HTTP-aware
+  * clients can distinguish "unauthenticated" from a malformed request.
+  */
   #createUnauthorizedResponse(message) {
     const oauth = this.#options.oauth;
     const resource = oauth?.enabled ? oauth.protectedResource?.resource : void 0;
-    const wwwAuthenticateParts = [
-      'error="invalid_token"',
-      'error_description="'.concat(message.replace(/"/g, '\\"'), '"')
-    ];
-    if (resource) {
-      wwwAuthenticateParts.push(
-        'resource_metadata="'.concat(protectedResourceMetadataUrl(resource), '"')
-      );
-    }
-    return new Response(
-      JSON.stringify({
-        error: { code: -32e3, message },
-        id: null,
-        jsonrpc: "2.0"
-      }),
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "WWW-Authenticate": "Bearer ".concat(wwwAuthenticateParts.join(", "))
-        },
-        status: 401
-      }
-    );
+    const wwwAuthenticateParts = ['error="invalid_token"', 'error_description="'.concat(message.replace(/"/g, '\\"'), '"')];
+    if (resource) wwwAuthenticateParts.push('resource_metadata="'.concat(protectedResourceMetadataUrl(resource), '"'));
+    return new Response(JSON.stringify({
+      error: {
+        code: -32e3,
+        message
+      },
+      id: null,
+      jsonrpc: "2.0"
+    }), {
+      headers: {
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer ".concat(wwwAuthenticateParts.join(", "))
+      },
+      status: 401
+    });
   }
   /**
-   * Drops a custom route's response that failed after it committed the Node
-   * response, so the client sees the failure. Ending cleanly would terminate a
-   * chunked body as if it were complete, or stall a Content-Length response
-   * forever. end() writes nothing after destroy() but sets writableEnded,
-   * which mcp-proxy checks before running its own fallback response.
-   */
+  * Drops a custom route's response that failed after it committed the Node
+  * response, so the client sees the failure. Ending cleanly would terminate a
+  * chunked body as if it were complete, or stall a Content-Length response
+  * forever. end() writes nothing after destroy() but sets writableEnded,
+  * which mcp-proxy checks before running its own fallback response.
+  */
   #dropFailedRouteResponse(res, error63) {
     this.#logger.error("[FastMCP error] custom route stream failed", error63);
     res.destroy();
     res.end();
   }
   /**
-   * Handles unhandled HTTP requests with health, readiness, OAuth endpoints, and custom routes
-   */
-  #handleUnhandledRequest = async (req, res, isStateless = false, host, streamEndpoint, basePath = "") => {
+  * Handles unhandled HTTP requests with health, readiness, OAuth endpoints, and custom routes
+  */
+  #handleUnhandledRequest = async (req, res, isStateless, host, streamEndpoint, basePath, originPolicy) => {
+    const refusal = this.#originRefusal(req, originPolicy);
+    if (refusal) {
+      await this.#writeRouteResponse(res, refusal);
+      return;
+    }
     const url3 = new URL(req.url || "", "http://".concat(urlHost(host)));
     const basePathRelativePath = stripBasePath(url3.pathname, basePath);
     let routeNotFound;
@@ -91398,13 +89696,8 @@ var FastMCP = class extends FastMCPEventEmitter {
         await this.#writeRouteResponse(res, honoResponse);
         return;
       }
-      const [matched] = this.#honoApp.router.match(
-        webRequest.method === "HEAD" ? "GET" : webRequest.method,
-        this.#honoApp.getPath(webRequest)
-      );
-      if (matched.some(([[handler]]) => isRouteHandler(handler))) {
-        routeNotFound = honoResponse;
-      }
+      const [matched] = this.#honoApp.router.match(webRequest.method === "HEAD" ? "GET" : webRequest.method, this.#honoApp.getPath(webRequest));
+      if (matched.some(([[handler]]) => isRouteHandler(handler))) routeNotFound = honoResponse;
     } catch (error63) {
       if (res.headersSent) {
         this.#dropFailedRouteResponse(res, error63);
@@ -91413,37 +89706,22 @@ var FastMCP = class extends FastMCPEventEmitter {
       this.#logger.debug("[FastMCP debug] Hono route not matched", error63);
     }
     const healthConfig = this.#options.health ?? {};
-    const enabled = healthConfig.enabled === void 0 ? true : healthConfig.enabled;
-    if (enabled) {
+    if (healthConfig.enabled === void 0 ? true : healthConfig.enabled) {
       const path = healthConfig.path ?? "/health";
       try {
         if ((req.method === "GET" || req.method === "HEAD") && url3.pathname === joinPaths(basePath, path)) {
-          res.writeHead(healthConfig.status ?? 200, {
-            // The default body "✓ Ok" is not ASCII, and text/plain without a
-            // charset is read as US-ASCII (RFC 2046) or Latin-1 by clients.
-            "Content-Type": "text/plain; charset=utf-8"
-          }).end(
-            req.method === "HEAD" ? void 0 : healthConfig.message ?? "\u2713 Ok"
-          );
+          res.writeHead(healthConfig.status ?? 200, { "Content-Type": "text/plain; charset=utf-8" }).end(req.method === "HEAD" ? void 0 : healthConfig.message ?? "\u2713 Ok");
           return;
         }
         if ((req.method === "GET" || req.method === "HEAD") && url3.pathname === joinPaths(basePath, "/ready")) {
-          if (isStateless) {
-            const response = {
-              mode: "stateless",
-              ready: 1,
-              status: "ready",
-              total: 1
-            };
-            res.writeHead(200, {
-              "Content-Type": "application/json"
-            }).end(
-              req.method === "HEAD" ? void 0 : JSON.stringify(response)
-            );
-          } else {
-            const readySessions = this.#sessions.filter(
-              (s) => s.isReady
-            ).length;
+          if (isStateless) res.writeHead(200, { "Content-Type": "application/json" }).end(req.method === "HEAD" ? void 0 : JSON.stringify({
+            mode: "stateless",
+            ready: 1,
+            status: "ready",
+            total: 1
+          }));
+          else {
+            const readySessions = this.#sessions.filter((s) => s.isReady).length;
             const totalSessions = this.#sessions.length;
             const allReady = readySessions === totalSessions && totalSessions > 0;
             const response = {
@@ -91451,11 +89729,7 @@ var FastMCP = class extends FastMCPEventEmitter {
               status: allReady ? "ready" : totalSessions === 0 ? "no_sessions" : "initializing",
               total: totalSessions
             };
-            res.writeHead(allReady ? 200 : 503, {
-              "Content-Type": "application/json"
-            }).end(
-              req.method === "HEAD" ? void 0 : JSON.stringify(response)
-            );
+            res.writeHead(allReady ? 200 : 503, { "Content-Type": "application/json" }).end(req.method === "HEAD" ? void 0 : JSON.stringify(response));
           }
           return;
         }
@@ -91465,42 +89739,28 @@ var FastMCP = class extends FastMCPEventEmitter {
     }
     const oauthConfig = this.#options.oauth;
     if (oauthConfig?.enabled && req.method === "GET") {
-      const url22 = new URL(req.url || "", "http://".concat(urlHost(host)));
-      const authorizationServerMetadataPath = joinPaths(
-        "",
-        "/.well-known/oauth-authorization-server".concat(basePath)
-      );
-      if (url22.pathname === authorizationServerMetadataPath && oauthConfig.authorizationServer) {
-        const metadata = convertObjectToSnakeCase(
-          oauthConfig.authorizationServer
-        );
-        res.writeHead(200, {
-          "Content-Type": "application/json"
-        }).end(JSON.stringify(metadata));
+      const url4 = new URL(req.url || "", "http://".concat(urlHost(host)));
+      const authorizationServerMetadataPath = joinPaths("", "/.well-known/oauth-authorization-server".concat(basePath));
+      if (url4.pathname === authorizationServerMetadataPath && oauthConfig.authorizationServer) {
+        const metadata = convertObjectToSnakeCase(oauthConfig.authorizationServer);
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(metadata));
         return;
       }
       if (oauthConfig.protectedResource) {
         const wellKnownBase = "/.well-known/oauth-protected-resource";
         let shouldServeMetadata = false;
-        if (streamEndpoint && url22.pathname === "".concat(wellKnownBase).concat(streamEndpoint)) {
-          shouldServeMetadata = true;
-        } else if (url22.pathname === wellKnownBase) {
-          shouldServeMetadata = true;
-        }
+        if (streamEndpoint && url4.pathname === "".concat(wellKnownBase).concat(streamEndpoint)) shouldServeMetadata = true;
+        else if (url4.pathname === wellKnownBase) shouldServeMetadata = true;
         if (shouldServeMetadata) {
-          const metadata = convertObjectToSnakeCase(
-            oauthConfig.protectedResource
-          );
-          res.writeHead(200, {
-            "Content-Type": "application/json"
-          }).end(JSON.stringify(metadata));
+          const metadata = convertObjectToSnakeCase(oauthConfig.protectedResource);
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(metadata));
           return;
         }
       }
     }
     const oauthProxy = oauthConfig?.proxy;
     if (oauthProxy && oauthConfig?.enabled) {
-      const url22 = new URL(req.url || "", "http://".concat(urlHost(host)));
+      const url4 = new URL(req.url || "", "http://".concat(urlHost(host)));
       const oauthPath = basePathRelativePath;
       try {
         if (req.method === "POST" && oauthPath === "/oauth/register") {
@@ -91517,18 +89777,14 @@ var FastMCP = class extends FastMCPEventEmitter {
               res.writeHead(400, {
                 Connection: "close",
                 "Content-Type": "application/json"
-              }).end(
-                JSON.stringify({
-                  error: "invalid_request",
-                  error_description: "Request body exceeds 1 MiB"
-                })
-              );
+              }).end(JSON.stringify({
+                error: "invalid_request",
+                error_description: "Request body exceeds 1 MiB"
+              }));
               resolve();
             };
             req.on("data", (chunk) => {
-              if (failed) {
-                return;
-              }
+              if (failed) return;
               bodySize += chunk.length;
               if (bodySize > OAUTH_PROXY_MAX_BODY_SIZE) {
                 fail();
@@ -91539,24 +89795,14 @@ var FastMCP = class extends FastMCPEventEmitter {
             req.on("aborted", fail);
             req.on("error", fail);
             req.on("end", async () => {
-              if (failed) {
-                return;
-              }
+              if (failed) return;
               try {
-                const request = JSON.parse(
-                  Buffer.concat(bodyChunks).toString("utf8")
-                );
+                const request = JSON.parse(Buffer.concat(bodyChunks).toString("utf8"));
                 const response = await oauthProxy.registerClient(request);
                 res.writeHead(201, OAUTH_CREDENTIAL_RESPONSE_HEADERS).end(JSON.stringify(response));
               } catch (error63) {
                 const statusCode = error63.statusCode || 400;
-                res.writeHead(statusCode, OAUTH_CREDENTIAL_RESPONSE_HEADERS).end(
-                  JSON.stringify(
-                    error63.toJSON?.() || {
-                      error: "invalid_request"
-                    }
-                  )
-                );
+                res.writeHead(statusCode, OAUTH_CREDENTIAL_RESPONSE_HEADERS).end(JSON.stringify(error63.toJSON?.() || { error: "invalid_request" }));
               }
               resolve();
             });
@@ -91565,44 +89811,19 @@ var FastMCP = class extends FastMCPEventEmitter {
         }
         if (req.method === "GET" && oauthPath === "/oauth/authorize") {
           try {
-            const params = Object.fromEntries(url22.searchParams.entries());
-            const response = await oauthProxy.authorize(
-              params,
-              // The consent cookie this browser already holds, if any
-              new Request("http://".concat(urlHost(host)).concat(req.url), {
-                headers: cookieHeaders(req)
-              })
-            );
-            await sendOAuthProxyResponse(res, response);
+            const params = Object.fromEntries(url4.searchParams.entries());
+            await sendOAuthProxyResponse(res, await oauthProxy.authorize(params, new Request("http://".concat(urlHost(host)).concat(req.url), { headers: cookieHeaders(req) })));
           } catch (error63) {
-            res.writeHead(400, { "Content-Type": "application/json" }).end(
-              JSON.stringify(
-                error63.toJSON?.() || {
-                  error: "invalid_request"
-                }
-              )
-            );
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify(error63.toJSON?.() || { error: "invalid_request" }));
           }
           return;
         }
         if (req.method === "GET" && oauthPath === oauthProxy.getRedirectPath()) {
           try {
-            const mockRequest = new Request(
-              "http://".concat(urlHost(host)).concat(req.url),
-              {
-                headers: cookieHeaders(req)
-              }
-            );
-            const response = await oauthProxy.handleCallback(mockRequest);
-            await sendOAuthProxyResponse(res, response);
+            const mockRequest = new Request("http://".concat(urlHost(host)).concat(req.url), { headers: cookieHeaders(req) });
+            await sendOAuthProxyResponse(res, await oauthProxy.handleCallback(mockRequest));
           } catch (error63) {
-            res.writeHead(400, { "Content-Type": "application/json" }).end(
-              JSON.stringify(
-                error63.toJSON?.() || {
-                  error: "server_error"
-                }
-              )
-            );
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify(error63.toJSON?.() || { error: "server_error" }));
           }
           return;
         }
@@ -91620,18 +89841,14 @@ var FastMCP = class extends FastMCPEventEmitter {
               res.writeHead(400, {
                 Connection: "close",
                 "Content-Type": "application/json"
-              }).end(
-                JSON.stringify({
-                  error: "invalid_request",
-                  error_description: "Request body exceeds 1 MiB"
-                })
-              );
+              }).end(JSON.stringify({
+                error: "invalid_request",
+                error_description: "Request body exceeds 1 MiB"
+              }));
               resolve();
             };
             req.on("data", (chunk) => {
-              if (failed) {
-                return;
-              }
+              if (failed) return;
               bodySize += chunk.length;
               if (bodySize > OAUTH_PROXY_MAX_BODY_SIZE) {
                 fail();
@@ -91642,31 +89859,19 @@ var FastMCP = class extends FastMCPEventEmitter {
             req.on("aborted", fail);
             req.on("error", fail);
             req.on("end", async () => {
-              if (failed) {
-                return;
-              }
+              if (failed) return;
               try {
-                const mockRequest = new Request(
-                  "http://".concat(urlHost(host)).concat(url22.pathname).concat(url22.search),
-                  {
-                    body: Buffer.concat(bodyChunks).toString("utf8"),
-                    headers: {
-                      ...cookieHeaders(req),
-                      "Content-Type": "application/x-www-form-urlencoded"
-                    },
-                    method: "POST"
-                  }
-                );
-                const response = await oauthProxy.handleConsent(mockRequest);
-                await sendOAuthProxyResponse(res, response);
+                const mockRequest = new Request("http://".concat(urlHost(host)).concat(url4.pathname).concat(url4.search), {
+                  body: Buffer.concat(bodyChunks).toString("utf8"),
+                  headers: {
+                    ...cookieHeaders(req),
+                    "Content-Type": "application/x-www-form-urlencoded"
+                  },
+                  method: "POST"
+                });
+                await sendOAuthProxyResponse(res, await oauthProxy.handleConsent(mockRequest));
               } catch (error63) {
-                res.writeHead(400, { "Content-Type": "application/json" }).end(
-                  JSON.stringify(
-                    error63.toJSON?.() || {
-                      error: "server_error"
-                    }
-                  )
-                );
+                res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify(error63.toJSON?.() || { error: "server_error" }));
               }
               resolve();
             });
@@ -91687,18 +89892,14 @@ var FastMCP = class extends FastMCPEventEmitter {
               res.writeHead(400, {
                 Connection: "close",
                 "Content-Type": "application/json"
-              }).end(
-                JSON.stringify({
-                  error: "invalid_request",
-                  error_description: "Request body exceeds 1 MiB"
-                })
-              );
+              }).end(JSON.stringify({
+                error: "invalid_request",
+                error_description: "Request body exceeds 1 MiB"
+              }));
               resolve();
             };
             req.on("data", (chunk) => {
-              if (failed) {
-                return;
-              }
+              if (failed) return;
               bodySize += chunk.length;
               if (bodySize > OAUTH_PROXY_MAX_BODY_SIZE) {
                 fail();
@@ -91709,80 +89910,59 @@ var FastMCP = class extends FastMCPEventEmitter {
             req.on("aborted", fail);
             req.on("error", fail);
             req.on("end", async () => {
-              if (failed) {
-                return;
-              }
+              if (failed) return;
               try {
-                const params = new URLSearchParams(
-                  Buffer.concat(bodyChunks).toString("utf8")
-                );
+                const params = new URLSearchParams(Buffer.concat(bodyChunks).toString("utf8"));
                 const grantType = params.get("grant_type");
-                const basicAuth = parseBasicAuthHeader(
-                  req.headers.authorization
-                );
-                if (basicAuth === "malformed") {
-                  throw {
+                const basicAuth = parseBasicAuthHeader(req.headers.authorization);
+                if (basicAuth === "malformed") throw { toJSON: () => ({
+                  error: "invalid_client",
+                  error_description: "Malformed Basic Authorization header"
+                }) };
+                if (basicAuth) {
+                  if (params.has("client_secret")) throw {
+                    statusCode: 400,
                     toJSON: () => ({
-                      error: "invalid_client",
-                      error_description: "Malformed Basic Authorization header"
+                      error: "invalid_request",
+                      error_description: "Send client credentials in the Authorization header or the request body, not both"
                     })
                   };
-                }
-                if (basicAuth) {
-                  if (params.has("client_secret")) {
-                    throw {
-                      statusCode: 400,
-                      toJSON: () => ({
-                        error: "invalid_request",
-                        error_description: "Send client credentials in the Authorization header or the request body, not both"
-                      })
-                    };
-                  }
                   const bodyClientId = params.get("client_id");
-                  if (bodyClientId !== null && bodyClientId !== basicAuth.clientId) {
-                    throw {
-                      statusCode: 400,
-                      toJSON: () => ({
-                        error: "invalid_request",
-                        error_description: "client_id in the request body does not match the Authorization header"
-                      })
-                    };
-                  }
+                  if (bodyClientId !== null && bodyClientId !== basicAuth.clientId) throw {
+                    statusCode: 400,
+                    toJSON: () => ({
+                      error: "invalid_request",
+                      error_description: "client_id in the request body does not match the Authorization header"
+                    })
+                  };
                 }
                 const clientId = basicAuth ? basicAuth.clientId : params.get("client_id") || "";
                 const clientSecret = basicAuth ? basicAuth.clientSecret : params.get("client_secret") ?? void 0;
                 let response;
-                if (grantType === "authorization_code") {
-                  response = await oauthProxy.exchangeAuthorizationCode({
-                    client_id: clientId,
-                    client_secret: clientSecret,
-                    code: params.get("code") || "",
-                    code_verifier: params.get("code_verifier") || void 0,
-                    grant_type: "authorization_code",
-                    redirect_uri: params.get("redirect_uri") || ""
-                  });
-                } else if (grantType === "refresh_token") {
-                  response = await oauthProxy.exchangeRefreshToken({
-                    client_id: clientId,
-                    client_secret: clientSecret,
-                    grant_type: "refresh_token",
-                    refresh_token: params.get("refresh_token") || "",
-                    scope: params.get("scope") || void 0
-                  });
-                } else {
-                  throw {
-                    statusCode: 400,
-                    toJSON: () => ({ error: "unsupported_grant_type" })
-                  };
-                }
+                if (grantType === "authorization_code") response = await oauthProxy.exchangeAuthorizationCode({
+                  client_id: clientId,
+                  client_secret: clientSecret,
+                  code: params.get("code") || "",
+                  code_verifier: params.get("code_verifier") || void 0,
+                  grant_type: "authorization_code",
+                  redirect_uri: params.get("redirect_uri") || ""
+                });
+                else if (grantType === "refresh_token") response = await oauthProxy.exchangeRefreshToken({
+                  client_id: clientId,
+                  client_secret: clientSecret,
+                  grant_type: "refresh_token",
+                  refresh_token: params.get("refresh_token") || "",
+                  scope: params.get("scope") || void 0
+                });
+                else throw {
+                  statusCode: 400,
+                  toJSON: () => ({ error: "unsupported_grant_type" })
+                };
                 res.writeHead(200, OAUTH_CREDENTIAL_RESPONSE_HEADERS).end(JSON.stringify(response));
               } catch (error63) {
-                const body = error63.toJSON?.() || {
-                  error: "invalid_request"
-                };
-                if (body.error === "invalid_client") {
-                  res.writeHead(401, OAUTH_INVALID_CLIENT_RESPONSE_HEADERS).end(JSON.stringify(body));
-                } else {
+                const body = error63.toJSON?.() || { error: "invalid_request" };
+                if (body.error === "invalid_client") res.writeHead(401, OAUTH_INVALID_CLIENT_RESPONSE_HEADERS).end(JSON.stringify(body));
+                else {
                   const statusCode = error63.statusCode || 400;
                   res.writeHead(statusCode, OAUTH_CREDENTIAL_RESPONSE_HEADERS).end(JSON.stringify(body));
                 }
@@ -91798,150 +89978,124 @@ var FastMCP = class extends FastMCPEventEmitter {
         return;
       }
     }
-    if (routeNotFound) {
-      try {
-        await this.#writeRouteResponse(res, routeNotFound);
-      } catch (error63) {
-        if (!res.headersSent) {
-          throw error63;
-        }
-        this.#dropFailedRouteResponse(res, error63);
-      }
+    if (routeNotFound) try {
+      await this.#writeRouteResponse(res, routeNotFound);
+    } catch (error63) {
+      if (!res.headersSent) throw error63;
+      this.#dropFailedRouteResponse(res, error63);
     }
   };
   /**
-   * Only advertise `resource_metadata` when OAuth is enabled: the
-   * `/.well-known/oauth-protected-resource` endpoint is served only under
-   * `oauth.enabled`, so gating here avoids pointing clients at a URL that
-   * would 404. mcp-proxy emits the `WWW-Authenticate` challenge on every 401
-   * regardless (RFC 7235), so no config is needed just to get the header.
-   */
+  * Only advertise `resource_metadata` when OAuth is enabled: the
+  * `/.well-known/oauth-protected-resource` endpoint is served only under
+  * `oauth.enabled`, so gating here avoids pointing clients at a URL that
+  * would 404. mcp-proxy emits the `WWW-Authenticate` challenge on every 401
+  * regardless (RFC 7235), so no config is needed just to get the header.
+  */
   #httpStreamOAuthConfig() {
     const resource = this.#options.oauth?.enabled ? this.#options.oauth.protectedResource?.resource : void 0;
-    if (!resource) {
-      return {};
-    }
-    return {
-      oauth: {
-        protectedResource: {
-          resource
-        }
-      }
-    };
+    if (!resource) return {};
+    return { oauth: { protectedResource: { resource } } };
   }
   /**
-   * On `httpStream`, `authenticate` is handed to both mcp-proxy (which calls it
-   * once per request to gate the 401) and this server's own `createServer`
-   * callback (which calls it again to obtain the session auth). Both receive
-   * the identical `IncomingMessage`, so a single request would otherwise be
-   * authenticated twice — halving the effective budget of any non-idempotent
-   * `authenticate` (see #352).
-   *
-   * This wraps `#authenticate` in a per-request memo keyed on the request
-   * object, collapsing the two calls into one real invocation. The *promise* is
-   * cached (not the resolved value) so a second call that arrives before the
-   * first settles joins it rather than starting a competing attempt. Keys are
-   * the request objects themselves, so each request is authenticated exactly
-   * once, a distinct request is authenticated afresh, and entries are collected
-   * with their requests — nothing leaks across requests. A rejected or nullish
-   * result is cached as-is, so a failed authentication is never seen as a
-   * success by the second caller.
-   */
+  * On `httpStream`, `authenticate` is handed to both mcp-proxy (which calls it
+  * once per request to gate the 401) and this server's own `createServer`
+  * callback (which calls it again to obtain the session auth). Both receive
+  * the identical `IncomingMessage`, so a single request would otherwise be
+  * authenticated twice — halving the effective budget of any non-idempotent
+  * `authenticate` (see #352).
+  *
+  * This wraps `#authenticate` in a per-request memo keyed on the request
+  * object, collapsing the two calls into one real invocation. The *promise* is
+  * cached (not the resolved value) so a second call that arrives before the
+  * first settles joins it rather than starting a competing attempt. Keys are
+  * the request objects themselves, so each request is authenticated exactly
+  * once, a distinct request is authenticated afresh, and entries are collected
+  * with their requests — nothing leaks across requests. A rejected or nullish
+  * result is cached as-is, so a failed authentication is never seen as a
+  * success by the second caller.
+  */
   #memoizedAuthenticate() {
     const authenticate = this.#authenticate;
     const cache = /* @__PURE__ */ new WeakMap();
     return (request) => {
-      if (!request) {
-        return authenticate(request);
-      }
+      if (!request) return authenticate(request);
       const cached3 = cache.get(request);
-      if (cached3) {
-        return cached3;
-      }
+      if (cached3) return cached3;
       const result = Promise.resolve(authenticate(request));
       cache.set(request, result);
       return result;
     };
   }
   /**
-   * Converts Node.js IncomingMessage to Web Request for Hono
-   */
+  * Converts Node.js IncomingMessage to Web Request for Hono
+  */
   #nodeRequestToWebRequest(req, url3) {
     const method = req.method || "GET";
     const headers = new Headers();
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (value) {
-        if (Array.isArray(value)) {
-          for (const v of value) {
-            headers.append(key, v);
-          }
-        } else {
-          headers.set(key, value);
-        }
-      }
+    for (const [key, value] of Object.entries(req.headers)) if (value) {
+      if (Array.isArray(value)) for (const v of value) headers.append(key, v);
+      else headers.set(key, value);
     }
-    const hasBody = method !== "GET" && method !== "HEAD";
-    if (hasBody) {
-      return new Request(url3.toString(), {
-        body: lazyRequestBody(req),
-        duplex: "half",
-        // Required for streaming bodies
-        headers,
-        method
-      });
-    } else {
-      return new Request(url3.toString(), {
-        headers,
-        method
-      });
+    if (method !== "GET" && method !== "HEAD") return new Request(url3.toString(), {
+      body: lazyRequestBody(req),
+      duplex: "half",
+      headers,
+      method
+    });
+    else return new Request(url3.toString(), {
+      headers,
+      method
+    });
+  }
+  /**
+  * The origin of the OAuth proxy's base URL (its issuer), which serves the
+  * consent screen.
+  */
+  #oauthProxyOrigin() {
+    const oauth = this.#options.oauth;
+    if (!oauth?.enabled || !oauth.proxy) return;
+    try {
+      return new URL(oauth.proxy.getAuthorizationServerMetadata().issuer).origin;
+    } catch {
+      return;
     }
   }
   /**
-   * The 403 MCP asks for, for a request a browser sent on behalf of a page
-   * the server does not answer (see `resolveOriginPolicy`). Checked before a
-   * session is created, and for every message posted to one that exists. A
-   * request without an `Origin` header does not come from a page, and passes.
-   */
+  * The 403 MCP asks for, for a request a browser sent on behalf of a page
+  * the server does not answer (see `resolveOriginPolicy`). Checked before a
+  * session is created, for every message posted to one that exists, and for
+  * health, custom routes, and the OAuth proxy. A request without an `Origin`
+  * header does not come from a page, and passes.
+  */
   #originRefusal(request, policy) {
     const header = request.headers.origin;
-    if (!policy.allows || !header) {
-      return void 0;
-    }
+    if (!policy.allows || !header) return;
     const origin = serializeOrigin(header);
-    if (policy.allows(origin)) {
-      return void 0;
-    }
+    if (policy.allows(origin)) return;
     const refused = printable(origin.slice(0, 200));
     if (!this.#refusedOrigins.has(refused) && this.#refusedOrigins.size < 50) {
       this.#refusedOrigins.add(refused);
-      this.#logger.warn(
-        "[FastMCP warning] Refused a request from the origin ".concat(refused, ". ").concat(policy.refusal)
-      );
+      this.#logger.warn("[FastMCP warning] Refused a request from the origin ".concat(refused, ". ").concat(policy.refusal));
     }
-    return new Response(
-      JSON.stringify({
-        error: {
-          code: -32e3,
-          message: "Forbidden: the origin ".concat(refused, " is not allowed")
-        },
-        id: null,
-        jsonrpc: "2.0"
-      }),
-      { headers: { "Content-Type": "application/json" }, status: 403 }
-    );
+    return new Response(JSON.stringify({
+      error: {
+        code: -32e3,
+        message: "Forbidden: the origin ".concat(refused, " is not allowed")
+      },
+      id: null,
+      jsonrpc: "2.0"
+    }), {
+      headers: { "Content-Type": "application/json" },
+      status: 403
+    });
   }
   #parseRuntimeConfig(overrides) {
     const args = process.argv.slice(2);
     const getArg = (name) => {
-      const index = args.findIndex(
-        (arg) => arg === "--".concat(name) || arg.startsWith("--".concat(name, "="))
-      );
-      if (index === -1) {
-        return void 0;
-      }
-      if (args[index] !== "--".concat(name)) {
-        return args[index].slice(name.length + 3);
-      }
+      const index = args.findIndex((arg) => arg === "--".concat(name) || arg.startsWith("--".concat(name, "=")));
+      if (index === -1) return;
+      if (args[index] !== "--".concat(name)) return args[index].slice(name.length + 3);
       const value = args[index + 1];
       return value === void 0 || value.startsWith("--") ? "" : value;
     };
@@ -91957,36 +90111,26 @@ var FastMCP = class extends FastMCPEventEmitter {
     const envBasePath = process.env.FASTMCP_BASE_PATH;
     const envStateless = process.env.FASTMCP_STATELESS;
     const envHost = process.env.FASTMCP_HOST;
-    const transportType = overrides?.transportType || parseTransportSetting(transportArg, "--transport") || parseTransportSetting(envTransport, "FASTMCP_TRANSPORT") || "stdio";
-    if (transportType === "httpStream") {
+    if ((overrides?.transportType || parseTransportSetting(transportArg, "--transport") || parseTransportSetting(envTransport, "FASTMCP_TRANSPORT") || "stdio") === "httpStream") {
       const port = overrides?.httpStream?.port ?? parsePortSetting(portArg, "--port") ?? parsePortSetting(envPort, "FASTMCP_PORT") ?? 8080;
       const host = overrides?.httpStream?.host || hostArg || envHost || "localhost";
       const endpoint = overrides?.httpStream?.endpoint || endpointArg || envEndpoint || "/mcp";
-      const basePath = normalizeBasePath(
-        overrides?.httpStream?.basePath || basePathArg || envBasePath
-      );
+      const basePath = normalizeBasePath(overrides?.httpStream?.basePath || basePathArg || envBasePath);
       const enableJsonResponse = overrides?.httpStream?.enableJsonResponse || false;
-      const stateless = overrides?.httpStream?.stateless ?? // A bare `--stateless` means `--stateless true`.
-      (statelessArg === "" ? true : parseBooleanSetting(statelessArg, "--stateless")) ?? parseBooleanSetting(envStateless, "FASTMCP_STATELESS") ?? false;
-      const cors = overrides?.httpStream?.cors;
-      const eventStore = overrides?.httpStream?.eventStore;
-      const sseEndpoint = overrides?.httpStream?.sseEndpoint;
-      const sslCa = overrides?.httpStream?.sslCa;
-      const sslCert = overrides?.httpStream?.sslCert;
-      const sslKey = overrides?.httpStream?.sslKey;
+      const stateless = overrides?.httpStream?.stateless ?? (statelessArg === "" ? true : parseBooleanSetting(statelessArg, "--stateless")) ?? parseBooleanSetting(envStateless, "FASTMCP_STATELESS") ?? false;
       return {
         httpStream: {
           basePath,
-          cors,
+          cors: overrides?.httpStream?.cors,
           enableJsonResponse,
           endpoint,
-          eventStore,
+          eventStore: overrides?.httpStream?.eventStore,
           host,
           port,
-          sseEndpoint,
-          sslCa,
-          sslCert,
-          sslKey,
+          sseEndpoint: overrides?.httpStream?.sseEndpoint,
+          sslCa: overrides?.httpStream?.sslCa,
+          sslCert: overrides?.httpStream?.sslCert,
+          sslKey: overrides?.httpStream?.sslKey,
           stateless
         },
         transportType: "httpStream"
@@ -91995,12 +90139,10 @@ var FastMCP = class extends FastMCPEventEmitter {
     return { transportType: "stdio" };
   }
   /**
-   * Notifies all sessions that the prompts list has changed.
-   */
+  * Notifies all sessions that the prompts list has changed.
+  */
   #promptsListChanged(prompts) {
-    for (const session of [...this.#sessions]) {
-      session.promptsListChanged(prompts);
-    }
+    for (const session of [...this.#sessions]) session.promptsListChanged(prompts);
   }
   #registrations() {
     return {
@@ -92014,67 +90156,56 @@ var FastMCP = class extends FastMCPEventEmitter {
     const sessionIndex = this.#sessions.indexOf(session);
     if (sessionIndex !== -1) {
       this.#sessions.splice(sessionIndex, 1);
-      this.emit("disconnect", {
-        session
-      });
+      this.emit("disconnect", { session });
     }
   }
   /**
-   * Rejects a failed authentication result before it can become a session.
-   *
-   * Authentication is REQUIRED whenever an `authenticate` function is
-   * configured. mcp-proxy answers a failed `authenticate` with a 401 before
-   * `createServer` runs: on the HTTP Stream endpoint, and since 6.8.0 on the
-   * SSE endpoint's `GET /sse` and every `POST /messages` too. This is the
-   * second gate, so a client that `/mcp` would answer with a 401 never gets a
-   * session, whichever endpoint it uses.
-   *
-   * The falsy test matches mcp-proxy's own check so that both endpoints agree
-   * on what counts as a failed authentication. Returning a nullish value is the
-   * idiomatic way to signal failure, and is what the built-in OAuth
-   * `AuthProvider` does for a missing or invalid bearer token.
-   */
+  * Rejects a failed authentication result before it can become a session.
+  *
+  * Authentication is REQUIRED whenever an `authenticate` function is
+  * configured. mcp-proxy answers a failed `authenticate` with a 401 before
+  * `createServer` runs: on the HTTP Stream endpoint, and since 6.8.0 on the
+  * SSE endpoint's `GET /sse` and every `POST /messages` too. This is the
+  * second gate, so a client that `/mcp` would answer with a 401 never gets a
+  * session, whichever endpoint it uses.
+  *
+  * The falsy test matches mcp-proxy's own check so that both endpoints agree
+  * on what counts as a failed authentication. Returning a nullish value is the
+  * idiomatic way to signal failure, and is what the built-in OAuth
+  * `AuthProvider` does for a missing or invalid bearer token.
+  */
   #requireAuthenticated(auth) {
-    if (!auth) {
-      throw this.#createUnauthorizedResponse("Authentication required");
-    }
+    if (!auth) throw this.#createUnauthorizedResponse("Authentication required");
     return auth;
   }
   /**
-   * Notifies all sessions that the resources list has changed.
-   */
+  * Notifies all sessions that the resources list has changed.
+  */
   #resourcesListChanged(resources) {
-    for (const session of [...this.#sessions]) {
-      session.resourcesListChanged(resources);
-    }
+    for (const session of [...this.#sessions]) session.resourcesListChanged(resources);
   }
   /**
-   * Notifies all sessions that the resource templates list has changed.
-   */
+  * Notifies all sessions that the resource templates list has changed.
+  */
   #resourceTemplatesListChanged(templates) {
-    for (const session of [...this.#sessions]) {
-      session.resourceTemplatesListChanged(templates);
-    }
+    for (const session of [...this.#sessions]) session.resourceTemplatesListChanged(templates);
   }
   /**
-   * Notifies all sessions that the tools list has changed.
-   */
+  * Notifies all sessions that the tools list has changed.
+  */
   #toolsListChanged(tools) {
-    for (const session of [...this.#sessions]) {
-      session.toolsListChanged(tools);
-    }
+    for (const session of [...this.#sessions]) session.toolsListChanged(tools);
   }
   /**
-   * RFC 9728: the protected resource is the MCP endpoint clients connect to,
-   * and the metadata served at `/.well-known/oauth-protected-resource<endpoint>`
-   * must name it. An auth provider only knows its base URL, so the endpoint is
-   * appended once the server knows it. An explicit `oauth` config is left as
-   * it is.
-   */
+  * RFC 9728: the protected resource is the MCP endpoint clients connect to,
+  * and the metadata served at `/.well-known/oauth-protected-resource<endpoint>`
+  * must name it. An auth provider only knows its base URL, so the endpoint is
+  * appended once the server knows it. An explicit `oauth` config is left as
+  * it is.
+  */
   #useEndpointAsResource(endpoint) {
     const oauth = this.#options.oauth;
-    if (this.#providerResourceBase === void 0 || !oauth?.protectedResource)
-      return;
+    if (this.#providerResourceBase === void 0 || !oauth?.protectedResource) return;
     this.#options = {
       ...this.#options,
       oauth: {
@@ -92087,23 +90218,17 @@ var FastMCP = class extends FastMCPEventEmitter {
     };
   }
   /**
-   * Writes a custom route's response to the Node.js response.
-   */
+  * Writes a custom route's response to the Node.js response.
+  */
   async #writeRouteResponse(res, honoResponse) {
-    if (res.headersSent) {
-      return;
-    }
+    if (res.headersSent) return;
     res.statusCode = honoResponse.status;
     honoResponse.headers.forEach((value, key) => {
-      if (key.toLowerCase() === "set-cookie") {
-        return;
-      }
+      if (key.toLowerCase() === "set-cookie") return;
       res.setHeader(key, value);
     });
     const setCookies = honoResponse.headers.getSetCookie();
-    if (setCookies.length > 0) {
-      res.setHeader("Set-Cookie", setCookies);
-    }
+    if (setCookies.length > 0) res.setHeader("Set-Cookie", setCookies);
     if (honoResponse.body) {
       const reader = honoResponse.body.getReader();
       let resolveClosed;
@@ -92111,9 +90236,7 @@ var FastMCP = class extends FastMCPEventEmitter {
         resolveClosed = () => resolve(void 0);
       });
       res.once("close", resolveClosed);
-      if (res.writableEnded || res.destroyed) {
-        resolveClosed();
-      }
+      if (res.writableEnded || res.destroyed) resolveClosed();
       try {
         while (!res.writableEnded && !res.destroyed) {
           const read2 = reader.read();

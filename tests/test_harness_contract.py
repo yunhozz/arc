@@ -17,7 +17,7 @@ COMMIT_RULE_ID = "git.orchestrator-accept-commit"
 COMMIT_RULE_PATTERN = (
     r"only orchestrator accepts work and performs git mutations\. "
     r"one approved top\-level plan task becomes one focused implementation commit "
-    r"after criteria, required checks and findings are satisfied\. orchestrator accepts, then"
+    r"after criteria, required checks and findings are satisfied\. before acceptance orchestrator stages that task's own progress records"
 )
 PROFILE_WORKSPACE = r"do not create/switch workspaces or branches"
 PROFILE_FRAGMENT_PREFIX = "rendered:"
@@ -195,7 +195,7 @@ COMMON_CONTRACTS = {
     "COMMIT_NEXT_ACTION": ("references/commit.md", (
         (
             r"one approved top\-level task is one focused implementation commit\. orchestrator verifies criteria, current checks and findings, accepts by judgment, then immediately commits locally without separate user commit approval\.",
-            r"after acceptance, check git state/scope, stage and commit\.",
+            r"after acceptance, check git state/scope and commit exactly that staged content\.",
         ),
     )),
     "COMMIT_BOUNDARY": ("references/commit.md", (
@@ -496,7 +496,11 @@ class PolicyContractTests(unittest.TestCase):
             with self.subTest(artifact="planning", contract=pattern):
                 self.assertRegex(planning, pattern)
         self.assertIn("user updates stay brief/status-based without draft content", planning)
-        self.assertRegex(planning, r"at approval present integrated/saved/reviewed markdown without repeating its body in chat\.")
+        self.assertRegex(
+            planning,
+            r"at approval present a spec or plan as integrated/saved/reviewed markdown without repeating its body in chat, "
+            r"and present an integrated and reviewed design before any save\.",
+        )
 
     def assert_contracts(self, *contracts: str) -> None:
         failures = policy_contract_failures(self.texts)
@@ -750,6 +754,7 @@ class DocumentationContractTests(unittest.TestCase):
     def test_maintained_local_links_resolve(self) -> None:
         paths = []
         paths.extend((REPO / "shared/skill/references").glob("*.md"))
+        paths.extend((REPO / "shared/skill/references/superpowers").glob("*.md"))
         for platform in PLATFORMS:
             paths.append(REPO / platform / "skill/SKILL.md")
             paths.extend((REPO / platform / "skill/references").glob("*.md"))
@@ -788,6 +793,7 @@ class DocumentationContractTests(unittest.TestCase):
     def test_stale_png_is_unreferenced(self) -> None:
         paths = []
         paths.extend((REPO / "shared/skill/references").glob("*.md"))
+        paths.extend((REPO / "shared/skill/references/superpowers").glob("*.md"))
         for platform in PLATFORMS:
             paths.extend((REPO / platform / "skill").rglob("*.md"))
             paths.extend((REPO / platform / "agents").iterdir())
