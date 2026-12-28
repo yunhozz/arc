@@ -4,9 +4,9 @@
   "source": {
     "type": "git",
     "repository": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
-    "revision": "babcba7506f82f64221d38b2899698dcd046bced"
+    "revision": "336a501bafa5d34c3d91f39b45d35636d410252b"
   },
-  "fetchedAt": "2026-12-19T04:50:15.885Z",
+  "fetchedAt": "2026-12-28T01:48:08.381Z",
   "files": {
     "LICENSE": {
       "source": "LICENSE",
@@ -18,7 +18,7 @@
     },
     "data/catalog-summary.json": {
       "source": ".claude/skills/ui-ux-pro-max/data/catalog-summary.json",
-      "sha256": "d4ca4bdd69182bd45a55a4689ea85a5e64cec2db24de7b179c9463fb01717314"
+      "sha256": "addd9c9b7f24ef67950f2f4a419b054c9a4409eec0634a04db8a2d68f9ba7fdf"
     },
     "data/charts.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/charts.csv",
@@ -50,7 +50,7 @@
     },
     "data/products.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/products.csv",
-      "sha256": "2b78d254f0fe0cc137ee811df280215c257868df24d2041264624d01f747f511"
+      "sha256": "88aa8720e061d22494695aa7dbdc0c5bafcef999c86eba7084daeaaaae78c5f0"
     },
     "data/react-performance.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/react-performance.csv",
@@ -94,7 +94,7 @@
     },
     "data/stacks/nuxt-ui.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/stacks/nuxt-ui.csv",
-      "sha256": "9c0179d559abe39ad63b958b54cb29c82be1dd20706430476096ea8967bfa328"
+      "sha256": "8d6cea7382b94f762f97f41318875bcface18e35599c1fab620d5675ab5e9aad"
     },
     "data/stacks/nuxtjs.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/stacks/nuxtjs.csv",
@@ -110,7 +110,7 @@
     },
     "data/stacks/react.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/stacks/react.csv",
-      "sha256": "4dd176a9787e5c6306b5df94158d75955adcdc6edab41ce5286641a5842303c1"
+      "sha256": "baa9abc1a8449bcc6ea4a91226548911d7ecbc89d5aa4ec75527aaabb0d91255"
     },
     "data/stacks/shadcn.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/stacks/shadcn.csv",
@@ -126,7 +126,7 @@
     },
     "data/stacks/threejs.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/stacks/threejs.csv",
-      "sha256": "1236c91c35ce10ff17ac37b725755014cc9b899be64cce9ce3960b5ce95adc03"
+      "sha256": "78972ceb7814f88b14bf4a26594b72ee5b6aced0551a0ab5cc537b3d758e24a4"
     },
     "data/stacks/uno.csv": {
       "source": ".claude/skills/ui-ux-pro-max/data/stacks/uno.csv",
@@ -166,7 +166,7 @@
     },
     "guide.md": {
       "source": ".claude/skills/ui-ux-pro-max/SKILL.md",
-      "sha256": "e395a1377174ffd6e2aa00a63e7e16df6afe6fcb32c2210bbac2b60117e4e0fd"
+      "sha256": "da9076af213b8cf93043cd80501dc45845713e9ba83dec2c1b4bdf797188e6df"
     },
     "references/pro-rules.md": {
       "source": ".claude/skills/ui-ux-pro-max/references/pro-rules.md",
@@ -178,11 +178,11 @@
     },
     "scripts/core.py": {
       "source": ".claude/skills/ui-ux-pro-max/scripts/core.py",
-      "sha256": "009ba08cbb1231c4be465019f8eec04600479f6040ad7c06ab0644e6760936df"
+      "sha256": "a0471e2331e5b4f2de392c8ae1c7ebc2d26eb43325479edeb5657f4b1d7a70e4"
     },
     "scripts/design_system.py": {
       "source": ".claude/skills/ui-ux-pro-max/scripts/design_system.py",
-      "sha256": "3d6d176ce13b64ab3256a3b48f72fb14d7ed06ebe0123ef31e6c4b6986bde253"
+      "sha256": "f5a887dc7bb349f357acf011243799363852fcd188814cecefde711acc750335"
     },
     "scripts/preview.py": {
       "source": ".claude/skills/ui-ux-pro-max/scripts/preview.py",
@@ -194,7 +194,7 @@
     },
     "scripts/search.py": {
       "source": ".claude/skills/ui-ux-pro-max/scripts/search.py",
-      "sha256": "68757b8dcf314333d771f6931746f01a7944699f2ee9c432168e9b9d1c2eecb8"
+      "sha256": "02cd90196fc98691278e01ed34095edb698d774666927cf316a468e48bd3f448"
     }
   }
 }
