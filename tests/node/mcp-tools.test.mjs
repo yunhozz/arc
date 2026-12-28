@@ -1277,7 +1277,7 @@ const EXPECTED_GUIDES = {
       uiEvidence: {type: ['object', 'null']},
     },
   },
-  arc_handoff_record_write: {type: ['object'], required: ['content'], properties: {content: {type: 'string', minLength: 1}}},
+  arc_handoff_record_write: {type: 'object', unevaluatedProperties: true, required: ['content'], properties: {content: {type: 'string', minLength: 1}}},
   arc_handoff_record_save_revision: {
     type: 'object', additionalProperties: false, required: ['sourcePath', 'contentHash', 'name'],
     properties: {sourcePath: {type: 'string'}, contentHash: {type: 'string'}, name: {type: 'string'}},

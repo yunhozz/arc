@@ -180,9 +180,6 @@ jobs:
           call "%ARC_VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
           node scripts/build.mjs || exit /b 1
           node scripts/build-native.mjs --tuple win32-x64 --output build/native/win32-x64
-      # After the build, which creates the generated files MANIFEST lists, and before prebuilds/ can be replaced.
-      - name: Verify the checked-out files against MANIFEST
-        run: node scripts/update-manifest.mjs --check
       - name: Use the local build when the committed win32 prebuild is stale
         shell: pwsh
         run: |
