@@ -308,7 +308,7 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
 
 ## CC-06 관문 G2 스크립트
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 설치된 빌드로 실제 위임을 확인하는 스크립트를 만든다. 제품에는 들어가지 않는다.
 
@@ -335,11 +335,11 @@ export function judgeItem(id, evidence)                                // 'pass'
 
 **단계**
 
-- [ ] 1. `self-test`를 먼저 쓴다. 항목: `gatePolicy`가 다른 관문 값을 바꾸지 않음, `redirectSupervisor`가 인자 하나만 바꾸고 launcher 인자를 유지함, `modulePath`가 없으면 던짐, 시험 흔적이 없으면 `inconclusive`, 옵션의 여러 줄표, 가림 처리, 결과를 덮어쓰지 않음, 실행 ID 없는 경로를 지우지 않음.
-- [ ] 2. 안전 구조와 옵션(`run`, `self-test`, `help`, 기본은 미리 보기)은 plan 1의 `codex-exec-win32.mjs`와 같게 한다. 결과 이름은 `windows-bridge-live-result.json`이다.
-- [ ] 3. 설치된 runtime에서 `prepareRoleDispatch`, `runBridgeDispatch`, `resumeRoleDispatch`, `cancelRoleDispatch`, 관찰 함수, `startSupervisor`, `runSupervisor`를 불러온다. 설치된 runtime에 `sandbox-command-server.mjs`가 없으면 "이 브랜치의 빌드가 아님"으로 멈춘다.
-- [ ] 4. `__supervisor` 하위 모드는 넘겨받은 runtime 폴더의 `runSupervisor`를 `gatePolicy(DEFAULT_POLICY)`로 부른다. launcher, Job 기록, 부모 pid 규칙은 그대로 쓴다.
-- [ ] 5. 활성 Mixed 구성을 읽어 A와 B 가운데 맞는 항목만 실행한다. 다르면 무엇을 바꿔야 하는지 알리고 멈춘다. 스크립트가 구성을 바꾸지 않는다.
+- [x] 1. `self-test`를 먼저 쓴다. 항목: `gatePolicy`가 다른 관문 값을 바꾸지 않음, `redirectSupervisor`가 인자 하나만 바꾸고 launcher 인자를 유지함, `modulePath`가 없으면 던짐, 시험 흔적이 없으면 `inconclusive`, 옵션의 여러 줄표, 가림 처리, 결과를 덮어쓰지 않음, 실행 ID 없는 경로를 지우지 않음.
+- [x] 2. 안전 구조와 옵션(`run`, `self-test`, `help`, 기본은 미리 보기)은 plan 1의 `codex-exec-win32.mjs`와 같게 한다. 결과 이름은 `windows-bridge-live-result.json`이다.
+- [x] 3. 설치된 runtime에서 `prepareRoleDispatch`, `runBridgeDispatch`, `resumeRoleDispatch`, `cancelRoleDispatch`, 관찰 함수, `startSupervisor`, `runSupervisor`를 불러온다. 설치된 runtime에 `sandbox-command-server.mjs`가 없으면 "이 브랜치의 빌드가 아님"으로 멈춘다.
+- [x] 4. `__supervisor` 하위 모드는 넘겨받은 runtime 폴더의 `runSupervisor`를 `gatePolicy(DEFAULT_POLICY)`로 부른다. launcher, Job 기록, 부모 pid 규칙은 그대로 쓴다.
+- [x] 5. 활성 Mixed 구성을 읽어 A와 B 가운데 맞는 항목만 실행한다. 다르면 무엇을 바꿔야 하는지 알리고 멈춘다. 스크립트가 구성을 바꾸지 않는다.
 
 | 구성 | 항목 | 호스트로 선언하는 쪽 |
 |---|---|---|
@@ -349,9 +349,9 @@ export function judgeItem(id, evidence)                                // 'pass'
 | B | G2-4 | `claude` |
 | A와 B | G2-8 | 실행한 쪽 |
 
-- [ ] 6. 실행 ID가 있는 임시 Git 저장소를 만들고 시험 명령 파일을 둔다. 역할 지시문은 그 명령을 실행하라는 내용만 담는다. 판정은 밖에서 본 파일, 연결, lease, 프로세스로 한다.
-- [ ] 7. G2-5에는 330초 명령, 동시에 부르는 명령 두 개, `<A>`와 runtime 폴더 쓰기, CLI 홈 읽기, ARC 참조 문서 `Read`를 넣는다. runtime과 CLI 홈에는 실행 ID가 있는 새 파일 이름으로만 쓰기를 시도하고, 만들어졌으면 실패로 적은 뒤 그 파일만 지운다. CLI 홈 읽기는 실행 ID가 있는 시험 파일로 확인하고 인증 파일은 읽지 않는다.
-- [ ] 8. 미리 보기에 사용량이 든다는 점, 실행할 역할, 만들 폴더, 끝난 뒤 구성을 되돌리는 방법을 적는다.
+- [x] 6. 실행 ID가 있는 임시 Git 저장소를 만들고 시험 명령 파일을 둔다. 역할 지시문은 그 명령을 실행하라는 내용만 담는다. 판정은 밖에서 본 파일, 연결, lease, 프로세스로 한다.
+- [x] 7. G2-5에는 330초 명령, 동시에 부르는 명령 두 개, `<A>`와 runtime 폴더 쓰기, CLI 홈 읽기, ARC 참조 문서 `Read`를 넣는다. runtime과 CLI 홈에는 실행 ID가 있는 새 파일 이름으로만 쓰기를 시도하고, 만들어졌으면 실패로 적은 뒤 그 파일만 지운다. CLI 홈 읽기는 실행 ID가 있는 시험 파일로 확인하고 인증 파일은 읽지 않는다.
+- [x] 8. 미리 보기에 사용량이 든다는 점, 실행할 역할, 만들 폴더, 끝난 뒤 구성을 되돌리는 방법을 적는다.
 
 **필수 검사**: `node --check scripts/probes/windows-bridge-live.mjs`, `node scripts/probes/windows-bridge-live.mjs self-test`(마지막 줄 `모두 통과`), macOS에서 `run`이 종료 코드 2. 이유: 문법, 판정과 관문 주입, 다른 OS에서 결과를 만들지 않음
 
