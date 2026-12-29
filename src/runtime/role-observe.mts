@@ -104,13 +104,13 @@ export const matchModel = (requested:unknown, observed:unknown) => {
 const sameSet = (left:string[], right:string[]) => left.length === right.length && new Set(left).size === left.length && new Set(right).size === right.length && left.every(item => right.includes(item));
 const observedClaim = (level:string, source:string, extra:CliEvent) => ({level, source, ...extra});
 
-export function evaluateClaudeInit({init, expected}:{init:CliEvent|null; expected:{model?:string|null; tools:string[]; permissionMode?:string|null}}) {
+export function evaluateClaudeInit({init, expected}:{init:CliEvent|null; expected:{model?:string|null; tools:string[]; mcpTools?:string[]; permissionMode?:string|null}}) {
   if (!isObject(init) || init.kind !== 'init') {
     const none = {level: 'unverified', source: 'none'};
     return {reason: null, claims: {identity: {...none}, model: {...none, requested: expected?.model ?? null}, permissions: {...none, details: null}}};
   }
   const tools = Array.isArray(init.tools) ? init.tools : null;
-  const toolsOk = tools !== null && sameSet(tools, expected.tools) && !tools.some((tool:string) => tool.startsWith('mcp__'));
+  const toolsOk = tools !== null && sameSet(tools, expected.tools) && !tools.some((tool:string) => tool.startsWith('mcp__') && !expected.mcpTools?.includes(tool));
   const permissionOk = toolsOk && init.permissionMode === expected.permissionMode;
   const modelMissing = init.model === undefined || init.model === null || init.model === '', modelOk = !modelMissing && matchModel(expected.model, init.model);
   const claims = {

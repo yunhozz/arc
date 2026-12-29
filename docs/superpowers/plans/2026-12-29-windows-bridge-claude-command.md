@@ -166,7 +166,7 @@ export function startCommandServer(options: {policy: CommandPolicy; input: Reada
 
 ## CC-03 시작 도구 목록 규칙 (K9)
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 기대한 MCP 도구 이름만 정확히 허용한다(AC17).
 
@@ -185,7 +185,7 @@ export function startCommandServer(options: {policy: CommandPolicy; input: Reada
 
 **단계**
 
-- [ ] 1. 실패하는 테스트를 쓴다: `evaluateClaudeInit accepts only the expected MCP tools`.
+- [x] 1. 실패하는 테스트를 쓴다: `evaluateClaudeInit accepts only the expected MCP tools`.
 
 | 시작 도구 | `mcpTools` | 결과 |
 |---|---|---|
@@ -194,8 +194,8 @@ export function startCommandServer(options: {policy: CommandPolicy; input: Reada
 | 기대 목록과 `mcp__other__x` | 같음 | `permission_scope_mismatch` |
 | `Read`, `mcp__bridge_shell__run` | 없음 | `permission_scope_mismatch` |
 
-- [ ] 2. 목록이 정확히 같아야 하는 규칙은 그대로 두고 `mcp__` 거부 조건만 `mcpTools`에 있는 이름을 뺀다.
-- [ ] 3. `baselineHash`를 갱신한다.
+- [x] 2. 목록이 정확히 같아야 하는 규칙은 그대로 두고 `mcp__` 거부 조건만 `mcpTools`에 있는 이름을 뺀다.
+- [x] 3. `baselineHash`를 갱신한다.
 
 **필수 검사**: C1, C2 `tests/node/role-observe.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-ts-contract.test.mjs`, C3 `tests/node/role-bridge-run.test.mjs`. 이유: 규칙, 계약, 시작 평가의 소비자
 
