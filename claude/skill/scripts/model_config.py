@@ -14,8 +14,8 @@ ROLE_TOOLS = {
     'scouter': ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'],
     'architect': ['Read', 'Grep', 'Glob'],
     'planner': ['Read', 'Grep', 'Glob'],
-    'implementer': ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'],
-    'tester': ['Read', 'Grep', 'Glob', 'Bash'],
+    'implementer': ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
+    'tester': ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
     'reviewer': ['Read', 'Grep', 'Glob'],
 }
 EFFORTS = {'low', 'medium', 'high', 'xhigh', 'max'}
@@ -161,7 +161,7 @@ def _profile(content: bytes) -> tuple[list[str], dict, dict]:
             skip_until = end
             current = 'hooks'
             continue
-        item = re.fullmatch(r'  - ([A-Za-z][A-Za-z0-9]*)', text)
+        item = re.fullmatch(r'  - ([A-Za-z][A-Za-z0-9_-]*)', text)
         if item and current == 'tools':
             fields['tools'].append(item[1])
             continue

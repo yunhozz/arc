@@ -90,7 +90,7 @@ test('MCP calls are denied in each specialist contract and surfaced only in assi
     operations: ['arc-mcp-call'],
     evidence: ['role-contract'],
     authority: 'orchestrator',
-    text: 'Specialists MUST NOT call ARC MCP tools (`arc_*` on server `arc`); return runtime needs to Orchestrator.',
+    text: 'Specialists MUST NOT call ARC MCP tools (`arc_*` on server `arc`); return runtime needs to Orchestrator. Exception: a role whose brief assigns a pair token MAY call `pair_send` and `pair_wait` on server `arc-pair` for that pair only.',
     controls: {codex:'prompt', claude:'prompt', gemini:'prompt', grok:'prompt'},
   };
   assert.deepEqual(policy().rules.find(({id}) => id === expected.id), expected);
@@ -164,6 +164,10 @@ test('plan-revision rule replaces plan-amend with approved operations and eviden
   assert.deepEqual(revision.roles, ['orchestrator']);
   assert.equal(revision.effect, 'require');
   assert.equal(revision.authority, 'orchestrator');
+});
+test('orchestrator boundary makes the pair the default for supported same-task corrections and rechecks', () => {
+  const boundary = policy().rules.find(rule => rule.id === 'role.orchestrator-boundary');
+  assert.ok(boundary.text.endsWith(" For a supported combination, run the same task's Implementer and Tester corrections and rechecks through a pair; only Orchestrator opens the pair and accepts its result."));
 });
 test('plan-level progress records extend accept-commit and plan-revision text only', () => {
   const {rules} = policy();

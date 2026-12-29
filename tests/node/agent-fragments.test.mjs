@@ -42,9 +42,9 @@ test('expands all approved profile templates to their independently recorded ori
   }
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
   const fragments = new Map(registry.fragments.map(({id, text}) => [id, text]));
-  assert.equal(registry.fragments.length, 28);
+  assert.equal(registry.fragments.length, 29);
   assert.equal(registry.targets.length, 24);
-  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11]);
+  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [9, 11, 14, 11, 12, 11, 9, 11, 14, 11, 12, 11, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11]);
   for (const target of registry.targets) {
     const installed = installedTemplate(target.path);
     const before = Buffer.from(installed.bytes);
@@ -59,6 +59,27 @@ test('expands all approved profile templates to their independently recorded ori
       assert.equal(expanded.indexOf(text, start + text.length), -1, `${target.path}: duplicate fragment ${id}`);
       end = start + text.length;
     }
+  }
+});
+
+test('the pair fragment reaches only the roles that can join a pair', async () => {
+  const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
+  const id = 'common.pair-collaboration';
+  assert.match(registry.fragments.find(fragment => fragment.id === id).text, /first call `pair_wait` with `waitMs: 0`/);
+  const targets = registry.targets.filter(target => target.fragments.includes(id)).map(target => target.path).sort();
+  assert.deepEqual(targets, ['claude/agents/arc-implementer.md', 'claude/agents/arc-tester.md', 'codex/agents/arc-implementer.md', 'codex/agents/arc-tester.md']);
+});
+
+test('shared reporting rules except pair messages and Implementer profiles allow same-task spec and plan reading', async () => {
+  const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  assert.ok(fragmentText(registry, 'common.brief-boundary').includes('Your report ends this assignment; a pair message does not.'));
+  assert.ok(fragmentText(registry, 'common.specialist-basics').includes('Report directly to Orchestrator at depth 2, except pair messages under an assigned pair.'));
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+    const {path, bytes} = installedTemplate(`${platform}/agents/arc-implementer.md`);
+    const text = renderAgentProfile(path, bytes, registry).toString();
+    assert.ok(text.includes("Read any section of the same task's approved spec or plan that the work needs, read-only, and report the sections read; request any other material from Orchestrator."), platform);
+    assert.ok(!text.includes('Read only assigned plan/spec sections'), platform);
   }
 });
 

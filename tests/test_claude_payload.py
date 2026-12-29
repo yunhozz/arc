@@ -19,8 +19,8 @@ EXPECTED = {
     'scouter': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']),
     'architect': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
     'planner': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
-    'implementer': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit']),
-    'tester': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash']),
+    'implementer': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
+    'tester': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
     'reviewer': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
 }
 # Package models.toml defaults applied by apply-models.
@@ -421,7 +421,7 @@ class ClaudePayloadTests(unittest.TestCase):
                 self.assertIn('`arc_' + role + '`', core)
             self.assertIn('arc_' + role, settings)
         links = set(re.findall(r'references/([a-z-]+)\.md', skill))
-        self.assertEqual(links, {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'handoff-worktree'})
+        self.assertEqual(links, {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'handoff-worktree', 'pair-collaboration'})
         for name in links:
             self.assertTrue((PAYLOAD / f'skill/references/{name}.md').is_file() or
                             (ROOT / f'shared/skill/references/{name}.md').is_file())

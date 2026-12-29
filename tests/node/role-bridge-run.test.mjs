@@ -23,7 +23,7 @@ import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation, cancelRole
 import {buildBridgeInvocation, readJobRecord, runSupervisor, startSupervisor, processAlive, processStartTime, terminateRecordedJob} from '../../lib/runtime/role-supervisor.mjs';
 import {JOB_NAME_CONFLICT_EXIT, createJobName, jobOpen, jobProcessIds, jobTerminate, launcherInvocation, processTable, resolveRuntimeExecutable} from '../../lib/runtime/host-native.mjs';
 import {executeWorkflowRequest, runWorkflowCommand} from '../../lib/runtime/command.mjs';
-import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
+import {argsDigest, bridgeTools, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import * as scratchApi from '../../lib/runtime/tool-access.mjs';
 import {startHostService} from '../../lib/runtime/host-service.mjs';
 import {render as renderGrok, renameForRouting as renameGrok} from '../../lib/platforms/formats/grok-markdown.mjs';
@@ -1378,7 +1378,7 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
   // Linux host directories also carry the uid (spec 9.7).
   const hostDir = `${posixScratchRoot}/arc-host-${process.platform === 'linux' ? `${process.geteuid()}-` : ''}${dispatchId.slice(0, 8)}`;
   if (claudeTarget) {
-    await f.claude.setScenario({events: [claudeInit(claudeTools(f, 'tester')), claudeResult()], writes: [transcript(f)]});
+    await f.claude.setScenario({events: [claudeInit(bridgeTools(claudeTools(f, 'tester'))), claudeResult()], writes: [transcript(f)]});
   } else {
     await f.codex.setScenario(codexOk(f, 181, {}, {sandbox: 'workspace-write'}));
   }
@@ -1781,7 +1781,7 @@ test('Claude fake child receives settings env and supervisor argsDigest matches 
   const policy = policyWith(hostClaudeGates);
   const toolAccess = {network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: ['ci']};
   f.env = {...f.env, ARC_FAKE_TOKEN: SECRET};
-  await f.claude.setScenario({events: [claudeInit(claudeTools(f, 'tester')), claudeResult()], writes: [transcript(f)]});
+  await f.claude.setScenario({events: [claudeInit(bridgeTools(claudeTools(f, 'tester'))), claudeResult()], writes: [transcript(f)]});
   const {dispatchId} = await prepare(f, 'arc_tester', {policy, extra: {toolAccess}});
   const started = await run(f, dispatchId, 'settings test', {policy, startSupervisor: startInProcess(f)});
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
@@ -1797,6 +1797,8 @@ test('Claude fake child receives settings env and supervisor argsDigest matches 
   const record = await recordOf(f, dispatchId);
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   const [{argv}] = await records(f.claude);
+  assert.deepEqual(claudeTools(f, 'tester'), ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
+  assert.equal(argv[argv.indexOf('--tools') + 1], 'Read,Grep,Glob,Bash');
   const rawSettings = argv[argv.indexOf('--settings') + 1];
   const {env} = JSON.parse(rawSettings);
   assert.equal(env.CI, '1');

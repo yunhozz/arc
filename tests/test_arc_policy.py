@@ -116,6 +116,15 @@ class TaskCommitPolicyTests(unittest.TestCase):
         self.assertIn("→ final Git → Implementer.", order)
 
 class ConditionalReferenceTests(unittest.TestCase):
+    def test_core_opens_pairs_by_default_and_routes_the_pair_reference(self) -> None:
+        default = "When [pair collaboration](references/pair-collaboration.md) supports the combination, open a pair for each plan task that requires a Tester; otherwise state the reason in one line and relay as before."
+        row = "| [pair-collaboration](references/pair-collaboration.md) | Before preparing the Implementer or Tester of a plan task; opening, watching, resuming or ending a pair |"
+        for platform in ("claude", "codex", "gemini", "grok"):
+            with self.subTest(platform=platform):
+                lines = (REPO / platform / "skill/SKILL.md").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(sum(line.startswith("Each top-level task ") and line.endswith(" " + default) for line in lines), 1)
+                self.assertEqual(lines.count(row), 1)
+
     # User-approved static contract exception for this change only.
     # These checks do not establish consuming-agent runtime compliance.
     def test_core_requires_task_scoped_references(self) -> None:

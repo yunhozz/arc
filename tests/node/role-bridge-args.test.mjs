@@ -116,7 +116,9 @@ test('parseCompositeProfile reads fixture-rendered Claude and Codex profiles for
   for (const role of ROUTING_ROLES) {
     const c = parseCompositeProfile('claude', await fs.readFile(path.join(claude.claudeHome, 'agents', `arc-routing-${role.slice(4)}.md`)));
     assert.equal(c.name, profileName('claude', role));
-    assert.deepEqual(c.tools, CLAUDE_TOOLS[role]);
+    const pairTools = ['arc_implementer', 'arc_tester'].includes(role) ? ['mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'] : [];
+    assert.deepEqual(c.tools, [...CLAUDE_TOOLS[role], ...pairTools]);
+    assert.deepEqual(bridgeTools(c.tools), CLAUDE_TOOLS[role]);
     assert.equal(c.model, 'haiku'); assert.equal(c.effort, 'low');
     assert.ok(c.instructions.trim().length > 0 && typeof c.description === 'string');
     const x = parseCompositeProfile('codex', await fs.readFile(path.join(codex.codexHome, 'agents', `arc-routing-${role.slice(4)}.toml`)));
