@@ -2868,7 +2868,7 @@ test('T5b-failure-reasons: win32 startSupervisor leaves a Job alone when the lau
 // T7 (CI only): real arc-launcher.exe, Job objects and process table on Windows, without injected natives.
 const REAL_WINDOWS = {skip: process.platform !== 'win32' && 'requires a real Windows process table, Job objects and arc-launcher.exe', timeout: 240000};
 const PROBE_SOURCE = "const fs=require('node:fs'),cp=require('node:child_process');" +
-  "const gc=cp.spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});" +
+  "const gc=cp.spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',detached:true});" + // Detached: only the launcher Job may end it, not libuv's own Job.
   "fs.writeFileSync(process.argv[1]+'.tmp',JSON.stringify({pid:process.pid,ppid:process.ppid,grandchild:gc.pid}));" +
   "fs.renameSync(process.argv[1]+'.tmp',process.argv[1]);setInterval(()=>{},1000);";
 
@@ -3471,14 +3471,25 @@ test('every failure between codex-home and the CLI start removes it', async t =>
       const readdir = fs.readdir;
       t.mock.method(fs, 'readdir', (name, ...args) => name === path.join(w.f.cwd, '.git', 'hooks') ? Promise.reject(Object.assign(Error('fixture'), {code: 'EACCES'})) : readdir(name, ...args));
     }],
-    'events file': [{}, 'execution_failed', async (_t, w) => fs.mkdir(path.join(w.directory(0), 'events.jsonl'))],
+    // Not a folder in the place of the file: Windows opens one without an error.
+    'events file': [{}, 'execution_failed', (t, w) => {
+      const openSync = fsSync.openSync, file = path.join(w.directory(0), 'events.jsonl');
+      let failed = 0;
+      t.mock.method(fsSync, 'openSync', (name, ...args) => {
+        if (name !== file) return openSync(name, ...args);
+        failed += 1;
+        throw Object.assign(Error('fixture'), {code: 'EACCES'});
+      });
+      return () => assert.equal(failed, 1, 'the open of events.jsonl must fail once');
+    }],
   };
   for (const [name, [options, code, arrange]] of Object.entries(cases)) {
     await t.test(name, async t => {
       const w = await windowsClaudeWriter(t);
       assert.equal((await w.start()).decision, 'allow');
-      await arrange?.(t, w);
+      const arranged = await arrange?.(t, w);
       const record = await w.supervise(options);
+      arranged?.();
       assert.deepEqual([record.state, record.reasons], ['failed', [code]]);
       assert.deepEqual(record.commandTool, {codexHomeRemoved: true});
       assert.equal(await exists(path.join(w.directory(0), 'bridge-shell.policy.json')), true);

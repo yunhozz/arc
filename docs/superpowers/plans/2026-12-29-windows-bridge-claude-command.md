@@ -1,6 +1,6 @@
 # Windows bridge 위임: Claude 명령 도구와 보류 해제 구현 계획 (plan 2)
 
-- 버전: v6 (v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
+- 버전: v7 (v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -395,6 +395,20 @@ export function judgeItem(id, evidence)                                // 'pass'
 **기준**: AC22. 두 새 모듈이 설치 결과에 있다.
 
 **커밋**: `chore(bridge): Windows Claude 변경의 생성물 갱신`
+
+---
+
+## FU-01 Windows CI에서 실패한 테스트 두 개 수정
+
+첫 Windows CI(run 52632801795, `de1392d2`)에서 나온 실패다. 제품 코드가 아니라 테스트가 상황을 만드는 방법만 고친다. 확인하는 내용은 그대로 둔다.
+
+- `sandbox-command-server.test.mjs`의 `an open pipe after exit reports background processes`: Node는 Windows에서 분리하지 않은 자식을 부모와 함께 끝낸다. 그래서 남아 있어야 할 자식이 사라진다. 자식을 분리해서 시작한다.
+- `role-bridge-run.test.mjs`의 `every failure between codex-home and the CLI start removes it`, `events file`: Windows에서는 폴더를 파일처럼 열어도 실패하지 않는다. 두 운영체제에서 모두 여는 단계가 실패하도록 만든다.
+
+- [x] 두 파일을 고치고 macOS에서 실행한다.
+- [ ] Windows CI에서 두 테스트가 통과한다(push 뒤 확인).
+
+커밋: `test(bridge): Windows에서 실패한 테스트 두 개의 상황 재현 수정`
 
 ---
 

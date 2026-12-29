@@ -512,10 +512,13 @@ test('the default tree end is taskkill from System32', async t => {
   assert.equal(server.started[1].cwd, SYSTEM32);
 });
 
+// On Windows a child that is not detached ends with its Node parent. The log entry makes the cleanup of serve() end the detached one.
+const DETACHED_LOGGED = `require('node:fs').appendFileSync(process.env.FAKE_LOG, JSON.stringify({pid: c.pid}) + '\\n');`;
+
 test('taskkill ends grandchildren', onWindows, async t => {
   const waiting = 'setInterval(() => {}, 1000)';
-  const nested = file => node(`const c = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(waiting)}], {stdio: 'ignore'});
-    require('node:fs').writeFileSync(${JSON.stringify(file)}, String(c.pid)); ${waiting}`);
+  const nested = file => node(`const c = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(waiting)}], {stdio: 'ignore', detached: true});
+    ${DETACHED_LOGGED} require('node:fs').writeFileSync(${JSON.stringify(file)}, String(c.pid)); ${waiting}`);
   for (const how of ['timeout', 'cancel', 'input']) {
     const server = await serve(t, {killTree: null}), file = server.at('scratch', how);
     const id = server.call({argv: nested(file), timeoutMs: how === 'timeout' ? 3000 : 60000});
@@ -529,8 +532,8 @@ test('taskkill ends grandchildren', onWindows, async t => {
 
 test('an open pipe after exit reports background processes', async t => {
   const server = await serve(t), before = performance.now();
-  const result = await server.run({argv: node(`const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 6000)'], {stdio: 'inherit'});
-    c.unref(); console.log('done')`)});
+  const result = await server.run({argv: node(`const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 6000)'], {stdio: 'inherit', detached: true});
+    ${DETACHED_LOGGED} c.unref(); console.log('done')`)});
   const took = performance.now() - before;
   assert.equal(result.isError, false);
   assert.equal(result.info.exitCode, 0);
