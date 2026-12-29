@@ -15,7 +15,7 @@
 **앞선 plan:** `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`
 - version 8, 모든 작업이 commit됨(`1121475dd44f99b7ca4e4825fddce5cec22f7d6f`), SHA-256 `5dcd6f12bef32a6ad54319d20f8f5c6a866a1c2460beff9f3cda7889909e96ce`
 
-**이 plan의 상태:** version 3. 바뀐 내용은 `개정 이력`에 있다.
+**이 plan의 상태:** version 5. 바뀐 내용은 `개정 이력`에 있다.
 
 **대상과 BASE:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 1의 마지막 commit `1121475dd44f99b7ca4e4825fddce5cec22f7d6f`다. 실행을 시작할 때 Orchestrator가 SHA를 이 plan의 진행 기록과 handoff 기록에 적는다.
 
@@ -318,7 +318,7 @@ committedFinalCorrection(state):{parent:string;finalFingerprint:string;stagedFro
 
 **Spec과 AC:** 4.8의 최종 staging 5–7, 5.7, S26, S27, J10, J11, O1. AC5 전부, AC6의 수락
 
-- [ ] **1단계: 실패하는 단위 테스트.** `tests/node/runtime-acceptance.test.mjs` 끝에 더한다. `fixture`, `accept`, `accepted`, `prepare`, `prepared`, `reconcile`, `hash`, `oid`는 기존 도우미다.
+- [x] **1단계: 실패하는 단위 테스트.** `tests/node/runtime-acceptance.test.mjs` 끝에 더한다. `fixture`, `accept`, `accepted`, `prepare`, `prepared`, `reconcile`, `hash`, `oid`는 기존 도우미다.
 
 ```js
 function connectedFixture(){
@@ -370,7 +370,21 @@ test('changed content, HEAD or missing evidence breaks the connection',()=>{
 });
 ```
 
-- [ ] **2단계: 실패하는 Git 테스트.** `tests/node/runtime-workflow.integration.test.mjs` 끝에 더한다. `committedMultiPlanRepo`, `reviewFinal`, `multiPlanGit`, `remaining`은 기존 도우미다.
+  다음 테스트도 더한다. 결과를 기록하지 않은 `staged` 검사가 있으면 후속 작업을 수락하지 않는다. 수락한 뒤에 실패가 기록되면 finding이 열린 채 commit되기 때문이다.
+
+```js
+test('an unrecorded staged check holds the follow-up acceptance',()=>{
+ const staged=over=>({requestId:'staged',operation:'check',scope:'final',descriptor:{kind:'final-test',finalScope:'staged'},status:'prepared',target:{},...over});
+ for(const [over,decision] of [[{},'hold'],[{status:'unknown'},'hold'],[{status:'mismatch'},'hold'],[{status:'succeeded'},'allow'],[{status:'cancelled'},'allow'],[{stale:true},'hold'],[{stale:true,status:'cancelled'},'allow']]){
+  const f=connectedFixture();f.state.intents.push(staged(over));
+  const d=accept(f);
+  assert.equal(d.decision,decision,JSON.stringify(over));
+  if(decision==='hold')assert.match(d.reason,/unrecorded staged checks: staged$/);
+ }
+});
+```
+
+- [x] **2단계: 실패하는 Git 테스트.** `tests/node/runtime-workflow.integration.test.mjs` 끝에 더한다. `committedMultiPlanRepo`, `reviewFinal`, `multiPlanGit`, `remaining`은 기존 도우미다.
 
 ```js
 const stagingCases={
@@ -435,9 +449,9 @@ test('content changed after the pass or left unstaged is not accepted',multiPlan
 
   대소문자 이름 변경은 `git mv`로 index까지 바꾼다. 그래서 대소문자를 구분하지 않는 macOS 기본 파일 시스템과 구분하는 Linux에서 같은 명령으로 실행된다. 이 경우는 S28이라 이름만 먼저 stage하고, 내용은 통과 뒤에 stage해 두 지문이 달라지게 한다. 후속 작업의 `paths`에는 두 이름을 모두 넣는다.
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/runtime-acceptance.test.mjs`와 GIT-TEST `tests/node/runtime-workflow.integration.test.mjs`. 예상: 새 테스트가 `closed findings required` hold로 실패한다.
+- [x] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/runtime-acceptance.test.mjs`와 GIT-TEST `tests/node/runtime-workflow.integration.test.mjs`. 예상: 새 테스트가 `closed findings required` hold로 실패한다.
 
-- [ ] **4단계: 수락 구현.** `acceptance.mts`에 다음 함수를 둔다.
+- [x] **4단계: 수락 구현.** `acceptance.mts`에 다음 함수를 둔다.
 
 ```ts
 const passedFinal=(check:JsonInput)=>check.scope==='final'&&!check.stale&&check.status==='passed'&&check.verdict==='proven';
@@ -453,7 +467,9 @@ function connectStaging(state:JsonInput,task:JsonInput,changes:JsonInput,git:Jso
  if(!same(intent?.target,state.target))return {reason:'HEAD differs from the last pass'};
  if(!text(basis.contentFingerprint)||basis.contentFingerprint!==changes.content?.final)return {reason:'content differs from the last pass'};
  if(!Array.isArray(git?.stagedChanges))return {reason:'staged change kinds are unavailable'};
- const changed=fileSetChanged(git.stagedChanges);
+ // The final fingerprint leaves out approved documents, so a staged check could not confirm them.
+ const documents=new Set(approvedDocumentPaths(state));
+ const changed=fileSetChanged(git.stagedChanges.filter((change:JsonInput)=>!documents.has(path.join(state.target.realpath,...change.path.split('/')))));
  const confirm=state.checks.findLast((check:JsonInput)=>isStagedCheck(check)&&check.changeFingerprint===to);
  if(changed&&!(confirm&&passedFinal(confirm)))return {reason:'the changed file set needs a passing staged check'};
  return {connection:{fromFingerprint:from,toFingerprint:to,contentFingerprint:basis.contentFingerprint,fileSetChanged:changed,confirmCheckId:changed?confirm.id:null}};
@@ -463,15 +479,16 @@ function connectStaging(state:JsonInput,task:JsonInput,changes:JsonInput,git:Jso
   - `evaluateCooperativeAcceptance`는 후속 작업일 때 이 함수를 먼저 부르고, 연결이 있으면 `checkEvidence`에 `{...a, stagingConnection}`을 넘긴다. 요청 `arguments`가 받는 필드는 그대로라 외부에서 연결을 주장할 수 없다.
   - `checkEvidence`의 후속 작업 분기는 finding을 `a.stagingConnection?.fromFingerprint ?? changes.final`과 비교한다. commit 준비와 `reconcile`은 저장된 수락 기록을 넘기므로 같은 연결을 쓴다. `freshAcceptance`의 `finalFingerprint === changes.final` 조건은 그대로다.
   - 근거가 부족할 때의 이유 끝에 `; staging connection: <reason>`을 붙인다. `reason`이 없으면 기존 문장 그대로다.
+  - 후속 작업의 수락은 `prepared`, `unknown`, `mismatch`인 `staged` 검사 intent가 있으면 `stale`이어도 막고, 이유 끝에 `; unrecorded staged checks: <id>`를 붙인다. 연결이 있는지와 상관없다. 현재 최종 지문의 마지막 `staged` 검사가 통과가 아니어도 막고, 이유 끝에 `; latest staged check did not pass: <id>`를 붙인다. `stale`인 행은 통과로 세지 않지만 `stale`인 실패는 막는다. 두 경우 모두 결과를 기록하거나 취소하고 `staged` 검사를 다시 통과하면 풀린다. 현재 지문에 `staged` 검사가 없으면 기존과 같다. 다른 검사와 일반 작업의 수락 규칙은 바꾸지 않는다.
   - 허용하면 `acceptance.finalFingerprint` 다음에 `acceptance.stagingConnection`을 넣는다.
   - `cooperative.mts`는 후속 작업의 `accept`일 때만 `readCommitGit`에 `stagedChanges: true`를 넘긴다.
 
-- [ ] **5단계: 상태와 형식 구현.**
+- [x] **5단계: 상태와 형식 구현.**
   - `committedFinalCorrection`은 연결이 있으면 `stagedFrom: acceptance.stagingConnection.fromFingerprint`를 더한다. 연결이 없으면 반환 형식이 그대로다.
   - `evaluate.mts`의 `currentCheck`는 review의 지문이 `correction.finalFingerprint` 또는 `correction.stagedFrom`이고 `finalBeforeCommit === correction.finalFingerprint`일 때 현재 근거로 본다.
   - `validateCooperativeState`는 `stagingConnection`이 없으면 지금처럼 통과한다. 있으면 다섯 필드만 허용하고, 세 지문의 형식, `from !== to`, `toFingerprint === finalFingerprint`, `fileSetChanged`가 참일 때만 `confirmCheckId`가 글자인지 확인한다.
 
-- [ ] **6단계: GREEN 확인.** BUILD 뒤 `evaluate.mjs`의 두 SHA-256을 고치고 MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
+- [x] **6단계: GREEN 확인.** BUILD 뒤 `evaluate.mjs`의 두 SHA-256을 고치고 MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/runtime-acceptance.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-evaluate.test.mjs tests/node/runtime-schema.test.mjs tests/node/runtime-external.test.mjs tests/node/runtime-assignment.test.mjs tests/node/runtime-legacy-plan-amend.test.mjs tests/node/runtime-target-preparation.test.mjs tests/node/runtime-version-transition.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-layout.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/mcp-tools.test.mjs
@@ -1548,3 +1565,5 @@ Git integration 3개는 `runtime-git.integration`, `runtime-workflow.integration
 | 1 | 2026-12-29 | contract | 전체 | 처음 승인본 |
 | 2 | 2026-12-29 | progress | 없음 | 앞 문서의 version과 SHA-256 |
 | 3 | 2026-12-30 | contract | P2-T1–P2-T9 | 앞 문서의 version과 BASE, Reviewer에게 도구를 줄 때 함께 바꿀 profile 해석기와 테스트(P2-T8), bridge Tester가 추가 테스트를 적는 곳(P2-T7) |
+| 4 | 2026-12-30 | contract | P2-T2 | 결과를 기록하지 않은 `staged` 검사가 있으면 후속 작업의 수락을 막음(P2-T1의 task Tester가 찾음) |
+| 5 | 2026-12-30 | contract | P2-T2 | `stale`인 미기록 `staged` 검사와 현재 지문의 실패한 `staged` 검사도 수락을 막음, 파일 구성 판정에서 승인 문서를 뺌. 후속 작업을 한 번에 하나만 등록하는 순서는 그대로임 |

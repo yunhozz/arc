@@ -838,3 +838,212 @@ test('version transition keeps a committed task and renews an accepted task thro
  const finalStatus=await runCooperativeCommand({...f.args,command:'status'});
  assert.equal(finalStatus.decision,'allow',finalStatus.reason);
 });
+
+const stagingCases={
+ 'same content':{paths:['beta-T1.mjs'],edit:f=>f.write('beta-T1.mjs','export default "fixed";\n'),changed:false},
+ 'added file':{paths:['added.mjs'],edit:f=>f.write('added.mjs','export default "added";\n'),changed:true},
+ 'deleted file':{paths:['beta-T1.mjs'],edit:f=>fs.rm(path.join(f.root,'beta-T1.mjs')),changed:true},
+ 'mode change':{paths:['beta-T1.mjs'],edit:f=>fs.chmod(path.join(f.root,'beta-T1.mjs'),0o755),changed:true},
+ 'case-only rename':{paths:['Beta-T1.mjs','beta-T1.mjs'],stage:['Beta-T1.mjs'],changed:true,edit:async f=>{
+  f.git('mv','beta-T1.mjs','Beta-T1.mjs');
+  await f.write('Beta-T1.mjs','export default "renamed";\n');
+ }},
+};
+async function passThenStage(t,{paths,edit,stage=paths}){
+ const {f}=await committedMultiPlanRepo(t),id='FU1';
+ const findingIds=[(await reviewFinal(f,'found','unmet'))+':failure'],{state}=await f.status();
+ const task={id,paths:[...paths.map(name=>path.join(f.root,name)),...f.documents.map(doc=>doc.path)],criteria:['corrected'],requiredChecks:[],dependencies:state.tasks.map(entry=>entry.id),
+  approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,followUp:{findingIds}};
+ await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+id,data:{kind:'task',task}}});
+ const agentId=await f.assign(task);
+ await edit(f);
+ const passed=(await f.status()).changeFingerprints;
+ await f.invoke('record',{evidence:{kind:'finding',messageRef:'resolve',data:{action:'resolve',id:findingIds[0],actor:{id:agentId,role:'implementer'},changeFingerprint:passed.final}}});
+ await reviewFinal(f,'recheck','proven',findingIds);
+ f.git('add','-A','--',...stage);
+ const staged=(await f.status()).changeFingerprints;
+ const accept=async()=>({operation:'accept',taskId:id,arguments:{messageRef:'accepted',criteria:task.criteria,checkIds:[],findingIds,changeFingerprint:(await f.status()).changeFingerprints.tasks[id]}});
+ const confirm=()=>f.verify({scope:'final',actor:{id:'final-tester',role:'tester'},descriptor:{kind:'final-test',finalScope:'staged'},changeFingerprint:staged.final});
+ return {f,id,passed,staged,accept,confirm};
+}
+for(const [name,options] of Object.entries(stagingCases))test(`staging once after the last pass reaches commit and status (${name})`,multiPlanGit,async t=>{
+ const {f,id,passed,staged,accept,confirm}=await passThenStage(t,options);
+ assert.notEqual(staged.final,passed.final);
+ assert.equal(staged.content.final,passed.content.final);
+ let confirmCheckId=null;
+ if(options.changed){
+  const held=await f.submit('prepare',await accept());
+  assert.equal(held.decision,'hold');assert.match(held.reason,/needs a passing staged check/);
+  confirmCheckId=await confirm();
+ }
+ const accepted=await f.invoke('prepare',await accept());
+ const {state}=await f.status();
+ assert.deepEqual(state.acceptances.at(-1).stagingConnection,{fromFingerprint:passed.final,toFingerprint:staged.final,contentFingerprint:passed.content.final,fileSetChanged:options.changed,confirmCheckId});
+ await f.commitTask(id,accepted.requestId);
+ if(name==='case-only rename')assert.deepEqual(f.git('ls-files','--','Beta-T1.mjs','beta-T1.mjs').split('\n'),['Beta-T1.mjs']);
+ const after=await f.status();
+ assert.equal(after.decision,'allow',after.reason);
+ assert.equal(after.state.findings[0].changeFingerprint,passed.final);
+ await f.write('alpha-T1.mjs','late\n');
+ assert.deepEqual((await f.status()).ruleIds,['cooperative.verification-stale']);
+});
+
+test('content changed after the pass or left unstaged is not accepted',multiPlanGit,async t=>{
+ const changed=await passThenStage(t,stagingCases['same content']);
+ await changed.f.write('beta-T1.mjs','export default "other";\n');changed.f.git('add','beta-T1.mjs');
+ const other=await changed.f.submit('prepare',await changed.accept());
+ assert.equal(other.decision,'hold');assert.match(other.reason,/content differs from the last pass/);
+ const partial=await passThenStage(t,{paths:['alpha-T1.mjs','beta-T1.mjs'],stage:['beta-T1.mjs'],edit:async f=>{for(const id of ['alpha-T1','beta-T1'])await f.write(id+'.mjs','export default "fixed";\n');}});
+ const held=await partial.f.submit('prepare',await partial.accept());
+ assert.equal(held.decision,'hold');assert.match(held.reason,remaining);
+});
+
+test('a failed staged check needs a new correction, pass and staged check before acceptance',multiPlanGit,async t=>{
+ const {f,id,accept}=await passThenStage(t,stagingCases['added file']);
+ const refused=async reason=>{
+  const out=await f.submit('prepare',await accept());
+  assert.equal(out.decision,'hold');assert.match(out.reason,reason);
+ };
+ const data={scope:'final',actor:{id:'final-tester',role:'tester'},descriptor:{kind:'final-test',finalScope:'staged'},changeFingerprint:(await f.status()).changeFingerprints.final};
+ const intent=await f.invoke('prepare',{operation:'check',arguments:data});
+ await refused(/unrecorded staged checks: r\d+$/);
+ const record=status=>f.submit('result',{intentId:intent.requestId,result:{status,messageRef:'staged:'+status,data:{...data,verdict:'unmet'}}});
+ await record('unknown');
+ await refused(/unrecorded staged checks: r\d+$/);
+ await record('failed');
+ await refused(/closed findings required; latest staged check did not pass: r\d+$/);
+
+ await f.write('added.mjs','export default "again";\n');
+ const again=(await f.status()).changeFingerprints,{state}=await f.status();
+ const findingIds=state.findings.map(finding=>finding.id);
+ assert.deepEqual(state.findings.map(finding=>finding.status),['open','open']);
+ for(const findingId of findingIds)await f.invoke('record',{evidence:{kind:'finding',messageRef:'resolve:'+findingId,data:{action:'resolve',id:findingId,actor:{id:'implementer:'+id,role:'implementer'},changeFingerprint:again.final}}});
+ await reviewFinal(f,'recheck','proven',findingIds);
+ f.git('add','added.mjs');
+ await refused(/needs a passing staged check$/);
+ const confirmCheckId=await f.verify({...data,changeFingerprint:(await f.status()).changeFingerprints.final});
+ const accepted=await f.invoke('prepare',await accept());
+ const {stagingConnection}=(await f.status()).state.acceptances.at(-1);
+ assert.equal(stagingConnection.fromFingerprint,again.final);
+ assert.equal(stagingConnection.confirmCheckId,confirmCheckId);
+ await f.commitTask(id,accepted.requestId);
+ const after=await f.status();
+ assert.equal(after.decision,'allow',after.reason);
+});
+
+test('a final Tester correction is staged with a progress record, before and after another follow-up',multiPlanGit,async t=>{
+ const {f,checkId}=await committedMultiPlanRepo(t);
+ const correct=async(id,findingIds,recheck,progress)=>{
+  const {state}=await f.status();
+  const task={id,paths:[path.join(f.root,'alpha-T1.mjs'),...f.documents.map(doc=>doc.path)],criteria:['corrected'],requiredChecks:[],dependencies:state.tasks.map(entry=>entry.id),
+   approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,followUp:{findingIds}};
+  await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+id,data:{kind:'task',task}}});
+  const agentId=await f.assign(task);
+  await f.write('alpha-T1.mjs',`export default ${JSON.stringify(id)};\n`);
+  const {final}=(await f.status()).changeFingerprints;
+  for(const findingId of findingIds)await f.invoke('record',{evidence:{kind:'finding',messageRef:'resolve:'+findingId,data:{action:'resolve',id:findingId,actor:{id:agentId,role:'implementer'},changeFingerprint:final}}});
+  await recheck(final);
+  for(const [name,bytes] of Object.entries(progress))await f.write(name,bytes);
+  f.git('add','alpha-T1.mjs',...Object.keys(progress));
+  const accepted=await f.invoke('prepare',{operation:'accept',taskId:id,arguments:{messageRef:'accepted:'+id,criteria:task.criteria,checkIds:[],findingIds,changeFingerprint:(await f.status()).changeFingerprints.tasks[id]}});
+  const {acceptances}=(await f.status()).state;
+  assert.equal(acceptances.at(-1).stagingConnection.fromFingerprint,final);
+  assert.equal(acceptances.at(-1).stagingConnection.fileSetChanged,false);
+  await f.commitTask(id,accepted.requestId);
+ };
+ await openKnownFailures(f,checkId);
+ await correct('FU1',knownFindingIds,final=>f.verify({scope:'final',actor:{id:'final-tester:recheck',role:'tester'},descriptor:{kind:'final-test',finalScope:'recheck'},changeFingerprint:final,findingIds:knownFindingIds}),
+  {'plan-a.md':'- [x] alpha-T1\n'});
+ assert.equal((await f.status()).decision,'allow');
+ const found=[(await reviewFinal(f,'found','unmet'))+':failure'];
+ await correct('FU2',found,()=>reviewFinal(f,'recheck','proven',found),{});
+ const after=await f.status();
+ assert.equal(after.decision,'allow',after.reason);
+});
+
+for(const late of [false,true])test(`a failed staged check is not cleared by another pass of the same content (${late?'recorded after the files moved':'recorded in time'})`,multiPlanGit,async t=>{
+ const {f,id,staged,accept,confirm}=await passThenStage(t,stagingCases['added file']);
+ const data={scope:'final',actor:{id:'final-tester',role:'tester'},descriptor:{kind:'final-test',finalScope:'staged'},changeFingerprint:staged.final};
+ const intent=await f.invoke('prepare',{operation:'check',arguments:data});
+ if(late)await f.write('added.mjs','export default "moved";\n');
+ await f.submit('result',{intentId:intent.requestId,result:{status:'failed',messageRef:'staged:failed',data:{...data,verdict:'unmet'}}});
+ if(late)await f.write('added.mjs','export default "added";\n');
+ const {state,changeFingerprints}=await f.status(),findingIds=state.findings.map(finding=>finding.id);
+ assert.equal(changeFingerprints.final,staged.final);
+ assert.equal(state.checks.at(-1).stale,late);
+ assert.deepEqual(state.findings.map(finding=>finding.status),['open','open']);
+ for(const findingId of findingIds)await f.invoke('record',{evidence:{kind:'finding',messageRef:'resolve:'+findingId,data:{action:'resolve',id:findingId,actor:{id:'implementer:'+id,role:'implementer'},changeFingerprint:staged.final}}});
+ await reviewFinal(f,'recheck','proven',findingIds);
+ const held=await f.submit('prepare',await accept());
+ assert.equal(held.decision,'hold');
+ assert.ok(held.reason.endsWith('; latest staged check did not pass: '+intent.requestId),held.reason);
+ await confirm();
+ const accepted=await f.invoke('prepare',await accept());
+ assert.equal((await f.status()).state.acceptances.at(-1).stagingConnection,undefined);
+ await f.commitTask(id,accepted.requestId);
+ const after=await f.status();
+ assert.equal(after.decision,'allow',after.reason);
+});
+
+/** FU1 passed at the staged fingerprint, then the prepared staged check became stale and holds the acceptance. */
+async function staleStagedCheck(t,invalidate){
+ const {edit,...added}=stagingCases['added file'];
+ const flow=await passThenStage(t,{...added,edit:async f=>{await edit(f);f.git('add','added.mjs');}});
+ const {f,passed,staged,accept}=flow;
+ assert.equal(staged.final,passed.final);
+ const data={scope:'final',actor:{id:'final-tester',role:'tester'},descriptor:{kind:'final-test',finalScope:'staged'},changeFingerprint:staged.final};
+ const intent=await f.invoke('prepare',{operation:'check',arguments:data});
+ const refused=async reason=>{
+  const out=await f.submit('prepare',await accept());
+  assert.equal(out.decision,'hold');assert.ok(out.reason.endsWith('closed findings required; '+reason+intent.requestId),out.reason);
+ };
+ await refused('unrecorded staged checks: ');
+ await invalidate(f);
+ const {state}=await f.status(),stored=state.intents.find(entry=>entry.requestId===intent.requestId);
+ assert.deepEqual([stored.status,stored.stale],['prepared',true]);
+ assert.equal(state.tasks.at(-1).status,'pending');
+ await refused('unrecorded staged checks: ');
+ const record=(status,verdict,extra={})=>f.submit('result',{intentId:intent.requestId,result:{status,messageRef:'staged:'+status,data:{...data,verdict},...extra}});
+ return {...flow,refused,record};
+}
+const unaffectedScope=f=>f.recordScope([f.root],'scope:unaffected',[]);
+
+test('a stale unrecorded staged check that fails is corrected before the follow-up is committed',multiPlanGit,async t=>{
+ const {f,id,staged,accept,confirm,refused,record}=await staleStagedCheck(t,unaffectedScope);
+ await record('failed','unmet');
+ await refused('latest staged check did not pass: ');
+ const {state}=await f.status(),findingIds=state.findings.map(finding=>finding.id);
+ assert.deepEqual(state.findings.map(finding=>finding.status),['open','open']);
+ for(const findingId of findingIds)await f.invoke('record',{evidence:{kind:'finding',messageRef:'resolve:'+findingId,data:{action:'resolve',id:findingId,actor:{id:'implementer:'+id,role:'implementer'},changeFingerprint:staged.final}}});
+ await reviewFinal(f,'recheck','proven',findingIds);
+ await refused('latest staged check did not pass: ');
+ await confirm();
+ const accepted=await f.invoke('prepare',await accept());
+ await f.commitTask(id,accepted.requestId);
+ assert.equal((await f.status()).state.tasks.at(-1).status,'committed');
+});
+
+const invalidations={
+ 'scope record':unaffectedScope,
+ 'document revision':async f=>{
+  const revision=await f.revise({'plan-a.md':'- [x] alpha-T1\n- [ ] FU1\n'},[]);
+  assert.equal(revision.decision,'allow',revision.reason);
+  f.git('add','plan-a.md');
+ },
+ 'version transition':async f=>{
+  const {state}=await f.status(),file=await workflowStatePath(state.target,state.workflowId);
+  const {policy,runtime,policyHash,runtimeHash}=state.versions,to={policy,runtime,policyHash,runtimeHash};
+  const from={...to,runtimeHash:'sha256:'+'1'.repeat(64)};
+  await fs.writeFile(file,(await fs.readFile(file,'utf8')).replaceAll(to.runtimeHash,from.runtimeHash));
+  assert.deepEqual((await f.status()).versionChange.blockers,[]);
+  await f.invoke('record',{evidence:{kind:'version-transition',messageRef:'operator:transition',data:{from,to,approvalRef:'user:versions'}}});
+ },
+};
+for(const [name,invalidate] of Object.entries(invalidations))test(`a stale unrecorded staged check can be cancelled before the follow-up commit (${name})`,multiPlanGit,async t=>{
+ const {f,id,accept,record}=await staleStagedCheck(t,invalidate);
+ const cancelled=await record('cancelled','unverified',{notExecutedEvidence:{messageRef:'staged:not-run'}});
+ assert.equal(cancelled.decision,'allow',cancelled.reason);
+ const accepted=await f.invoke('prepare',await accept());
+ await f.commitTask(id,accepted.requestId);
+ assert.equal((await f.status()).state.tasks.at(-1).status,'committed');
+});

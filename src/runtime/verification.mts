@@ -347,14 +347,16 @@ async function namedFileIdentity(filename:string) {
  finally{await handle.close();}
 }
 
-/** The latest commit, when it is a reviewed final correction: its parent HEAD and the accepted final fingerprint. */
-export function committedFinalCorrection(state:JsonInput){
+/** The latest commit, when it is a reviewed final correction: its parent HEAD, the accepted final fingerprint
+ * and, when it was staged after the last pass, the fingerprint of that pass. */
+export function committedFinalCorrection(state:JsonInput):{parent:string;finalFingerprint:string;stagedFrom?:string}|null{
  const commit=state.commits?.at(-1);
  if(commit?.observationSource!=='local-git'||commit.commit!==state.target.head)return null;
  if(!state.tasks.find((task:JsonInput)=>task.id===commit.taskId)?.followUp)return null;
  const acceptance=state.acceptances?.find((entry:JsonInput)=>entry.id===commit.acceptanceId);
  const parent=acceptance?.descriptor?.parent,finalFingerprint=acceptance?.finalFingerprint;
- return text(parent)&&hash(finalFingerprint)?{parent,finalFingerprint}:null;
+ const stagedFrom=acceptance?.stagingConnection?.fromFingerprint;
+ return text(parent)&&hash(finalFingerprint)?{parent,finalFingerprint,...(stagedFrom===undefined?{}:{stagedFrom})}:null;
 }
 
 export function contentFingerprint(rows:{path:string;hash?:string;executable?:boolean;deleted?:true}[],root:string):string{

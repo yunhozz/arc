@@ -121,6 +121,9 @@ export function validateCooperativeCommand(command:JsonInput){
  if((name==='prepare'||name==='result'&&!resultStatement)&&(!text(input.operation)||isLegacyOperation(input.operation)))fail('operation');
  return command;
 }
+const validStagingConnection=({finalFingerprint,stagingConnection:c}:JsonInput)=>exactFields(c,['fromFingerprint','toFingerprint','contentFingerprint','fileSetChanged','confirmCheckId'])&&
+ hash(c.fromFingerprint)&&hash(c.toFingerprint)&&hash(c.contentFingerprint)&&c.fromFingerprint!==c.toFingerprint&&c.toFingerprint===finalFingerprint&&
+ (c.fileSetChanged===true?text(c.confirmCheckId):c.fileSetChanged===false&&c.confirmCheckId===null);
 export function validateCooperativeState(state:JsonInput,{allowLegacyOperations=true,preserveStoredOperations=false,legacyOperationsFrom}:{allowLegacyOperations?:boolean;preserveStoredOperations?:boolean;legacyOperationsFrom?:JsonInput}={}){
  if(!object(state)||state.workflowKind!=='cooperative'||state.contractVersion!==1||state.schemaVersion!==1||!revision(state.revision)||state.mode!=='plan')fail('explicit cooperative contract');
  validateWorkflowId(state.workflowId);
@@ -146,6 +149,7 @@ export function validateCooperativeState(state:JsonInput,{allowLegacyOperations=
  for(const key of ['checks','findings'])if(state[key].some((entry:JsonInput)=>entry.contentFingerprint!==undefined&&!hash(entry.contentFingerprint)))fail('content fingerprint');
  if(state.acceptances.some((a:JsonInput)=>a.documentEvidence!==undefined&&!validDocumentEvidence(a.documentEvidence,'stagedHash')))fail('acceptance document evidence');
  if(state.acceptances.some((a:JsonInput)=>a.finalFingerprint!==undefined&&!hash(a.finalFingerprint)))fail('acceptance final fingerprint');
+ if(state.acceptances.some((a:JsonInput)=>a.stagingConnection!==undefined&&!validStagingConnection(a)))fail('acceptance staging connection');
  if(state.commits.some((c:JsonInput)=>c.documents!==undefined&&!validDocumentEvidence(c.documents,'contentHash')))fail('commit documents');
  if(state.records.some((r:JsonInput)=>!actor(r.actor)||r.source!=='operator-attested'||!text(r.kind)||!statement(r)))fail('records');
  for(const {kind,data} of state.records){

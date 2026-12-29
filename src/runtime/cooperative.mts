@@ -141,7 +141,8 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
      gitPath,commit,approvedHash,copyPath,originalHash,
      retiredCopies:revisions.slice(0,-1).map(({copyPath,contentHash}:Dict)=>({copyPath,contentHash})),
     })):null;
-   try{git=await readCommitGit({target:currentTarget,...(observedDocuments?{documents:observedDocuments}:{}),...(commitIntent&&input.result?.data?.commit?{commit:input.result.data.commit}:{})});}catch(error){gitError=(error as Error).message;}
+   const stagedChanges=command==='prepare'&&input.operation==='accept'&&state.tasks.some((t:Dict)=>t.id===input.taskId&&t.followUp);
+   try{git=await readCommitGit({target:currentTarget,...(observedDocuments?{documents:observedDocuments}:{}),...(stagedChanges?{stagedChanges:true}:{}),...(commitIntent&&input.result?.data?.commit?{commit:input.result.data.commit}:{})});}catch(error){gitError=(error as Error).message;}
   }
   const changes=state.tasks.length?await readChanges({state}):undefined;
   const plannerArtifacts=plannerWork?await readPlannerArtifacts(state,command==='record'&&input.evidence.kind==='planner-evidence'?input.evidence:undefined):undefined;

@@ -158,7 +158,7 @@ export function evaluateCooperative({policy,state,request,evidence}={} as {polic
  const correction=request.command==='status'?committedFinalCorrection(state):null;
  const currentCheck=(c:Dict)=>c.scope!=='final'?c.changeFingerprint===evidence.changes?.tasks?.[c.taskId]
   :c.changeFingerprint===evidence.changes?.final||c.operation==='review'&&correction!==null&&
-   c.changeFingerprint===correction.finalFingerprint&&evidence.changes?.finalBeforeCommit===correction.finalFingerprint;
+   (c.changeFingerprint===correction.finalFingerprint||correction.stagedFrom!==undefined&&c.changeFingerprint===correction.stagedFrom)&&evidence.changes?.finalBeforeCommit===correction.finalFingerprint;
  if(request.command==='status'&&(state.tasks.some((t:Dict)=>t.invalidated||t.status==='committed'&&
   !state.commits.some((c:Dict)=>c.taskId===t.id&&c.postCommitFingerprint===evidence.changes?.tasks?.[t.id])&&
   !t.requiredChecks.every((descriptor:Dict)=>state.checks.some((c:Dict)=>c.scope==='task'&&c.taskId===t.id&&c.operation==='check'&&
