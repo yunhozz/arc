@@ -142,10 +142,10 @@ test('argv observe without event matches the pinned result', async t => {
   {decision: 'allow', routeStatus: 'running', ruleIds: undefined, reasonCode: undefined, exitCode: 0});
 });
 
-test('argv rejects every command except observe', async t => {
+test('argv rejects commands other than observe and pair-status', async t => {
  const cwd = await createTempGitRepo(t);
  const expected = '{"workflowId":null,"decision":"deny","reasonCode":"cli_command_not_supported","message":"Use the ARC MCP tools on server arc."}\n';
- for (const command of [['status'], ['record'], ['cancel'], ['run-dispatch'], ['handoff-record', 'write'], ['observe']]) {
+ for (const command of [['status'], ['record'], ['cancel'], ['run-dispatch'], ['pair-open'], ['pair-control'], ['handoff-record', 'write'], ['observe']]) {
   const isHandoff = command[0] === 'handoff-record';
   const args = [...command, '--cwd', cwd, isHandoff ? '--slug' : '--workflow', 'wf-1'];
   if (command[0] !== 'status') args.push('--input', '-');
@@ -169,4 +169,114 @@ test('argv observe option errors keep invalid_request', async () => {
  assert.equal(exitCode, 2);
  assert.deepEqual(reasons.map(({code}) => code), ['invalid_request']);
  assert.ok(invalidFields.some(({field, problem}) => field === 'bogus' && problem === 'not_allowed'));
+});
+
+test('argv pair-status reads pairs from the workflow without reporting credentials',async t=>{
+ const {f,context,input,deps}=await (await import('./pair-fixtures.mjs')).openFixture(t);
+ const {openPair}=await import('../../lib/runtime/pair-service.mjs');
+ const opened=await openPair({context,input},deps);
+ assert.equal(opened.decision,'allow');
+ const run=spawnSync(process.execPath,['lib/runtime/cli.mjs','pair-status','--cwd',f.cwd,'--workflow','wf-1','--input','-'],
+  {input:JSON.stringify({pairIds:[opened.pairId],waitMs:0}),env:f.env,encoding:'utf8'});
+ assert.equal(run.status,0,run.stderr||run.stdout);
+ assert.equal(JSON.parse(run.stdout).pairs[0].pairId,opened.pairId);
+ assert.doesNotMatch(run.stdout,/tokenHash|watchTokenHash/);
+ for(const token of Object.values(opened.tokens))assert.ok(!run.stdout.includes(token));
+});
+
+test('cancel and native failed or cancelled observations end a member pair',async t=>{
+ const fs=await import('node:fs/promises');
+ const path=await import('node:path');
+ const {setTimeout:delay}=await import('node:timers/promises');
+ const {openFixture}=await import('./pair-fixtures.mjs');
+ const {openPair}=await import('../../lib/runtime/pair-service.mjs');
+ const {currentGeneration,readPairRecord}=await import('../../lib/runtime/pair-store.mjs');
+ const {processAlive}=await import('../../lib/runtime/role-supervisor.mjs');
+ for(const event of [undefined,'failed','cancelled']){
+  const {f,context,input,deps}=await openFixture(t);
+  const opened=await openPair({context,input},deps);
+  assert.equal(opened.decision,'allow');
+  await fs.cp(new URL('../../shared/skill/runtime/',import.meta.url),path.join(f.userHome,'.arc/runtime'),{recursive:true});
+  const config=path.join(f.userHome,'.arc/mcp/config.json');
+  await fs.writeFile(config,JSON.stringify({...JSON.parse(await fs.readFile(config,'utf8')),env:f.env}));
+  const owner=()=>currentGeneration(f.userHome,opened.pairId);
+  t.after(async()=>{
+   const relay=await owner();
+   if(relay&&processAlive(relay))process.kill(relay.pid,'SIGTERM');
+   for(let i=0;i<100&&relay&&processAlive(relay);i++)await delay(20);
+   assert.ok(!relay||!processAlive(relay));
+  });
+  const dispatchId=input.members[0].dispatchId;
+  const code=`
+   import {executeWorkflowRequest} from './lib/runtime/command.mjs';
+   const [cwd,dispatchId,event]=process.argv.slice(1);
+   const input={hostPlatform:'claude',executionEnvironment:'claude-cli',dispatchId};
+   if(event==='failed'){
+    const started=await executeWorkflowRequest({command:'observe',cwd,workflowId:'wf-1',input:{...input,event:'started',nativeAgentId:'fixture-agent'}});
+    if(started.exitCode!==0)throw Error(JSON.stringify(started));
+   }
+   const result=await executeWorkflowRequest({command:event?'observe':'cancel',cwd,workflowId:'wf-1',input:{...input,...(event?{event}:{})}});
+   console.log(JSON.stringify(result));
+  `;
+  const run=spawnSync(process.execPath,['--input-type=module','-e',code,'--',f.cwd,dispatchId,...(event?[event]:[])],{env:f.env,encoding:'utf8'});
+  assert.equal(run.status,0,run.stderr);
+  const reply=JSON.parse(run.stdout);
+  assert.equal(reply.result.routeStatus,event??'cancelled',run.stdout);
+  const relay=await owner();
+  assert.equal(relay?.generation,1);
+  for(let i=0;i<100&&processAlive(relay);i++)await delay(20);
+  assert.equal(processAlive(relay),false);
+  const pair=await readPairRecord(f.userHome,opened.pairId);
+  assert.deepEqual([pair.state,pair.endReason],['cancelled','member_cancelled']);
+ }
+});
+
+test('cancel preserves success when a relay claims during the pair update',async t=>{
+ const fs=await import('node:fs/promises');
+ const path=await import('node:path');
+ const {openFixture}=await import('./pair-fixtures.mjs');
+ const {openPair}=await import('../../lib/runtime/pair-service.mjs');
+ const {currentGeneration,readPairRecord}=await import('../../lib/runtime/pair-store.mjs');
+ for(const claims of [1,2]){
+  const fixture=await openFixture(t);
+  const {f,deps,input}=fixture;
+  const opened=await openPair(fixture,deps);
+  assert.equal(opened.decision,'allow');
+  // Force recovery to use the direct write fallback without starting a process.
+  await fs.writeFile(path.join(f.userHome,'.arc/mcp/config.json'),'{');
+  const code=`
+   import fs from 'node:fs/promises';
+   import path from 'node:path';
+   import {executeWorkflowRequest} from './lib/runtime/command.mjs';
+   import {claimGeneration,pairDirectory} from './lib/runtime/pair-store.mjs';
+   const [cwd,dispatchId,pairId,claims]=process.argv.slice(1);
+   const userHome=process.env.HOME,directory=pairDirectory(userHome,pairId),relay=path.join(directory,'relay');
+   const readdir=fs.readdir;
+   let generation=0,claiming=false;
+   fs.readdir=async (target,...options)=>{
+    // The fallback has staged its pair record when the generation guard runs.
+    if(target===relay&&!claiming&&generation<Number(claims)&&
+     (await readdir(directory)).some(name=>name.startsWith('.')&&name.endsWith('.tmp'))){
+     claiming=true;
+     try{
+      if(!await claimGeneration(userHome,pairId,{generation:++generation,pid:process.pid,startTime:'fixture'},()=>false))
+       throw Error('Fixture could not claim the generation');
+     }finally{claiming=false;}
+    }
+    return readdir(target,...options);
+   };
+   const reply=await executeWorkflowRequest({command:'cancel',cwd,workflowId:'wf-1',
+    input:{hostPlatform:'claude',executionEnvironment:'claude-cli',dispatchId}});
+   console.log(JSON.stringify(reply));
+  `;
+  const run=spawnSync(process.execPath,['--input-type=module','-e',code,'--',
+   f.cwd,input.members[0].dispatchId,opened.pairId,String(claims)],{env:f.env,encoding:'utf8'});
+  assert.equal(run.status,0,run.stderr);
+  const reply=JSON.parse(run.stdout);
+  assert.equal(reply.result.routeStatus,'cancelled',run.stdout);
+  assert.equal(reply.exitCode,0,run.stdout);
+  assert.equal((await currentGeneration(f.userHome,opened.pairId)).generation,claims);
+  const pair=await readPairRecord(f.userHome,opened.pairId);
+  assert.deepEqual([pair.state,pair.endReason],claims===1?['cancelled','member_cancelled']:['open',null]);
+ }
 });

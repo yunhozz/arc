@@ -1,6 +1,6 @@
 # 역할 간 직접 협업 설계
 
-- 상태: version 6. version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
+- 상태: version 7. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
 - 기준: `master` @ `67f928a795ec1ba86bec28153f3d578d81933c7f`
 - 대상: 현재 checkout의 새 branch `feat/direct-role-collaboration`
 - 수준: Architectural. 문서는 spec 1개와 plan 3개다.
@@ -416,7 +416,7 @@ native는 켜야 ID가 생기는데 token은 켜기 전에 brief에 넣어야 �
 | `pause` | 지금 차례가 끝나고 기록된 뒤 멈춘다. |
 | `resume` | 멈춘 이유가 풀렸는지 확인하고 이어 간다. `note`와 `extendMinutes`(최대 60)를 넣을 수 있다. |
 | `attach` | 새로 켜거나 깨운 native 역할의 `dispatchId` 또는 `agentId`를 연결하고 token을 돌려준다. |
-| `reissue_token` | 잃어버린 token을 바꾼다. 이전 token은 무효가 된다. |
+| `reissue_token` | 잃어버린 token을 바꾸고 새 token을 돌려준다. 이전 token은 무효가 된다. `role`에 native 구성원의 역할이나 `watch`를 넣는다. 짝이 `open`이거나 `paused`일 때 받으며 차례, 연결 시각, 깨운 횟수는 바꾸지 않는다. |
 | `cancel` | 4.5의 중지 |
 
 오류는 `pair_not_found`, `pair_closed`(deny), `resume_condition_unmet`, `relay_busy`(hold, 10초 안에 처리 확인이 없음)다.
@@ -449,6 +449,7 @@ native는 켜야 ID가 생기는데 token은 켜기 전에 brief에 넣어야 �
 - 실패한 검사마다 finding 하나를 쓴다(S12). Tester의 자세한 지적은 메시지에 남긴다.
 - 검사 결과와 닫힌 finding에 `contentFingerprint`를 더한다.
 - 함께 준비한 검사가 같은 finding을 닫으면 두 번째 통과도 기록한다. 지금은 `hold`가 된다(`src/runtime/verification.mts:292`). 같은 지문에서 이미 닫힌 finding만 건너뛴다.
+- 작업을 수락할 때, 닫힌 finding의 지문이 현재 작업 지문과 달라도 그 finding을 낸 검사와 descriptor가 같은 필수 검사가 현재 지문에서 통과했으면 다시 확인된 것으로 본다. 모든 필수 검사가 현재 지문에서 통과해야 하는 조건과 finding이 닫혀 있어야 하는 조건은 그대로다. 짝을 쓰지 않는 작업에도 같다(U13).
 
 **내용 지문**: 추적 파일과 무시되지 않은 새 파일의 경로, 실행 권한, 내용 hash로 만든다. index와 삭제 행은 뺀다. 작업 단위는 기존 작업 지문과 같은 원칙이고, 최종 단위는 저장소 전체에서 승인 문서를 뺀다.
 
@@ -767,6 +768,7 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | U10 | 실험한 버전에 상관없이 메시지 도구를 등록한다. | 실험한 버전보다 낮으면 등록하지 않음 (사용자가 제한을 빼도록 요청) | 버전 비교를 넣지 않는다. 쓰지 못하는 버전은 실행 중 장애 처리로 드러난다. |
 | U11 | 실제 실행에서 짝 방식과 기존 방식의 토큰 사용량을 비교한다. | 비교하지 않음 (사용자가 추가를 요청) | plan 3의 마지막 작업에 넣는다. 통과 기준은 없다. |
 | U12 | 설치할 때 Claude 설정에 두 메시지 도구의 허용을 자동으로 더한다. | 설정을 바꾸지 않고 문서로만 안내 (기본 모드에서 도구마다 허용 창이 떠서 사용자가 선택하지 않음) | J32를 대신한다. ARC가 더한 규칙만 제거한다. |
+| U13 | 닫힌 finding은 그것을 낸 검사가 현재 지문에서 통과했으면 다시 확인된 것으로 인정한다. | 닫힌 때의 지문이 현재와 같아야만 인정 (필수 검사가 둘 이상인 작업을 두 번 고치면 수락할 방법이 없음) | 기존 수락 규칙이 바뀐다. 짝이 없는 작업에도 적용된다. |
 
 ### 작성자 판단
 
@@ -843,3 +845,11 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | O16 | ⑥의 `final_scope_mismatch`는 짝을 연 시점을 기준으로 본다. | 그러지 않으면 ② 짝에서 다시 쓴 Tester를 깨울 수 없다. | 그 뒤에 수정이 있으면 지금처럼 막는다. |
 | O17 | ⑥은 메시지마다 질문 하나이고 native Reviewer에는 차례 제한이 없다. | 관찰 기록 하나에 명령과 종료 코드가 하나씩 있고, 검토하는 동안 상대가 켜져 있을 필요가 없다. | 요청 3번은 그대로다. |
 | O18 | Claude 허용 규칙은 처음 한 번만 더하고 더한 것을 기록한다. 세션 안에서 거부된 등록은 `inside_client_session`으로 알린다. | Codex의 승인 값과 같은 원칙으로 사용자의 이후 선택을 지키고, 사용자 규칙을 지우지 않는다. 등록 거부는 실제 환경 확인에서 나왔다. | 사용자가 만든 규칙은 바뀌지 않는다. |
+| O19 | `reissue_token`은 native 구성원과 감시 token에만 쓰고, 기록은 전달 프로그램이 바꾼다. | bridge 구성원에는 token이 없고, `pair.json`은 전달 프로그램만 쓴다. | 깨우기(`attach`)와 달리 J19의 횟수를 쓰지 않는다. |
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| 1 | 2026-12-29 | contract | P1, P2, P3 전체 | 처음 구현에 쓴 승인본(본문의 version 6) |
+| 2 | 2026-12-29 | contract | P1-T7, P1-T13 | 본문의 version 7. 수락 규칙(U13)과 token 재발급의 대상(O19) |

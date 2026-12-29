@@ -1,0 +1,516 @@
+import {randomBytes} from 'node:crypto';
+import {constants} from 'node:fs';
+import {stat} from 'node:fs/promises';
+import path from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {isDeepStrictEqual} from 'node:util';
+import {openNoFollow} from './host-native.mjs';
+import {validateCooperativeState} from './cooperative-schema.mjs';
+import {resolveConfigHome} from './local-cli.mjs';
+import {runtimeRegistryOf} from './platform-registry.mjs';
+import {composeTurnBrief,messageProblems,secretFree,startPairRelay} from './pair-relay.mjs';
+import {
+ PairError,appendMessage,createPairRecord,createPairToken,currentGeneration,isLivePair,listControls,listPairs,markSeen,matchPairToken,
+ pairDirectory,pairIdOfToken,pairOfDispatch,pairSlotHolds,prunePairs,readControlResult,readMessage,readPairRecord,readRelayHeartbeat,
+ readSeen,validatePairRecord,writeBrief,writeControl,writePairRecord,type PairMember,type PairMessage,type PairRecord
+} from './pair-store.mjs';
+import {cancelRoleDispatch,leaseTargetPlatform,runBridgeDispatch} from './role-bridge.mjs';
+import {DEFAULT_POLICY,PAIR_CONTROL_ACK_MS,PAIR_EXTEND_MAX_MINUTES,PAIR_WAIT_GRACE_MS,SUPERVISOR_LOST_MS,type RoutingPolicy} from './role-dispatch-policy.mjs';
+import {listLeases,NON_TERMINAL_STATES,readHostLimits,readRepositoryRecord,readWorktreeRecord,sameRepositoryLease} from './role-dispatch-store.mjs';
+import {pathsOverlap,resolveWorktree,snapshotWorktree} from './role-observe.mjs';
+import {locateAnchorHome,readActivation,readRevision,resolveRuntimeHomes,withRoutingLock,type RoutingContext} from './role-routing.mjs';
+import {processAlive} from './role-supervisor.mjs';
+import {within,workflowStatePath} from './scope.mjs';
+import {fingerprintRequest} from './store.mjs';
+import {readCooperativeChanges} from './verification.mjs';
+
+type Dict=Record<string,any>;
+type Request={context:RoutingContext;input:Dict};
+type ToolRequest={userHome:string;env:NodeJS.ProcessEnv;input:unknown};
+type Changes={contentMatches:boolean;requiredChecksPassed:boolean;openFindingIds:string[];outOfScopePaths:string[]};
+type PairDeps={now?:()=>number;sleep?:(ms:number)=>Promise<void>;startRelay?:typeof startPairRelay;run?:typeof runBridgeDispatch;hostOs?:NodeJS.Platform;policy?:RoutingPolicy;readChanges?:()=>Promise<Changes>};
+type Problem={field:string;problem:string;expected:string};
+export const PAIR_COMMANDS=['pair-open','pair-status','pair-control'] as const;
+
+const object=(value:unknown):value is Dict=>!!value&&typeof value==='object'&&!Array.isArray(value);
+const text=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
+const pairId=(value:unknown):value is string=>typeof value==='string'&&/^pair-[a-f0-9]{12}$/.test(value);
+const requestId=(value:unknown)=>typeof value==='string'&&/^[A-Za-z0-9._-]{1,128}$/.test(value)&&!value.endsWith('.result');
+const memberEndPrefix='member-ended-';
+const strings=(value:unknown):value is string[]=>Array.isArray(value)&&value.every(text);
+const integer=(value:unknown,min:number,max:number)=>typeof value==='number'&&Number.isInteger(value)&&value>=min&&value<=max;
+const safePath=(value:string)=>!path.isAbsolute(value)&&!/[\\\r\n\0]/.test(value)&&value.replace(/\/$/,'').split('/').every(part=>part&&part!=='.'&&part!=='..');
+const at=(now:number)=>new Date(now).toISOString();
+const clock=(deps:PairDeps)=>deps.now??Date.now;
+const pause=(deps:PairDeps,ms:number)=>(deps.sleep??sleep)(ms);
+const problem=(field:string,expected:string):Problem=>({field,problem:'invalid_value',expected});
+const reply=(decision:string,code?:string,extra:Dict={}):Dict=>({decision,...(code?{reasons:[{code}]}:{}),...extra});
+const invalid=(invalidFields:Problem[])=>reply('deny','invalid_request',{invalidFields});
+const toolError=(code:string,invalidFields?:Problem[])=>({error:{code,message:code.replaceAll('_',' '),...(invalidFields?{invalidFields}:{})}});
+const optional=(value:Dict,key:string,valid:(input:unknown)=>boolean)=>!Object.hasOwn(value,key)||valid(value[key]);
+const allowedKeys=(value:Dict,keys:string[])=>Object.keys(value).every(key=>keys.includes(key));
+
+export function pairInputProblems(command:string,input:unknown):Problem[]{
+ if(!object(input))return [problem('input','JSON object')];
+ const problems:Problem[]=[];
+ const check=(field:string,ok:boolean,expected:string)=>{if(!ok)problems.push(problem(field,expected));};
+ let keys:string[];
+ if(command==='pair-status'){
+  keys=['pairIds','view','waitMs'];
+  check('pairIds',optional(input,'pairIds',value=>Array.isArray(value)&&value.every(pairId)),'pair ID array');
+  check('view',optional(input,'view',text),'view string');
+  check('waitMs',optional(input,'waitMs',value=>integer(value,0,570000)),'integer from 0 through 570000');
+ }else if(command==='pair-control'){
+  const action=input.action;
+  keys=['pairId','requestId','action',...(action==='resume'?['note','extendMinutes']:action==='attach'?['role','agentId','dispatchId']:action==='reissue_token'?['role']:[])];
+  check('pairId',pairId(input.pairId),'pair ID');
+  check('requestId',requestId(input.requestId)&&!input.requestId.startsWith(memberEndPrefix),'request ID');
+  check('action',['pause','resume','attach','reissue_token','cancel'].includes(action),'supported action');
+  if(action==='resume'){
+   check('note',optional(input,'note',value=>text(value)&&Buffer.byteLength(value)<=32768),'nonempty note up to 32768 bytes');
+   check('extendMinutes',optional(input,'extendMinutes',value=>integer(value,1,PAIR_EXTEND_MAX_MINUTES)),'integer from 1 through 60');
+  }
+  if(action==='attach'||action==='reissue_token')check('role',text(input.role),'role');
+  if(action==='attach'){
+   check('agentId',optional(input,'agentId',text),'agent ID');
+   check('dispatchId',optional(input,'dispatchId',text),'dispatch ID');
+  }
+ }else{
+  keys=['requestId','kind','recordMode','taskId','hostPlatform','executionEnvironment','delegatedBy','members','criteria','checks','allowedPaths','limits','previousPairId'];
+  check('requestId',requestId(input.requestId),'request ID');
+  for(const field of ['kind','recordMode','taskId','hostPlatform','executionEnvironment'])check(field,text(input[field]),'nonempty string');
+  check('delegatedBy',object(input.delegatedBy)&&allowedKeys(input.delegatedBy,['actorId','messageRef'])&&text(input.delegatedBy.actorId)&&text(input.delegatedBy.messageRef),'actorId and messageRef');
+  const members=input.members;
+  check('members',Array.isArray(members)&&members.length===2&&members.every(value=>object(value)&&
+   allowedKeys(value,['role','part','route','start','dispatchId','agentId','prepare','brief','platform'])&&
+   ['native','bridge'].includes(value.route)&&optional(value,'dispatchId',text)&&optional(value,'agentId',text)&&optional(value,'platform',text)&&
+   (value.route!=='bridge'||text(value.brief)&&Buffer.byteLength(value.brief)<=262144)&&
+   optional(value,'prepare',object)&&optional(value,'brief',text))&&
+   (input.kind!=='task-fix'||members.some(value=>value.role==='arc_implementer'&&value.part==='fixer'&&value.start==='now')&&
+   members.some(value=>value.role==='arc_tester'&&value.part==='judge'&&['now','on-demand'].includes(value.start))),'fixer and judge members');
+  const unique=(value:unknown,valid:(item:Dict)=>boolean)=>Array.isArray(value)&&value.length>0&&value.every(item=>object(item)&&text(item.id)&&valid(item))&&new Set(value.map(item=>item.id)).size===value.length;
+  check('criteria',unique(input.criteria,item=>allowedKeys(item,['id','text','deferToFinal'])&&text(item.text)&&optional(item,'deferToFinal',value=>typeof value==='boolean')),'criteria with unique IDs');
+  check('checks',unique(input.checks,item=>allowedKeys(item,['id','descriptor'])&&object(item.descriptor)),'checks with unique IDs and descriptors');
+  check('allowedPaths',strings(input.allowedPaths)&&input.allowedPaths.length>0&&input.allowedPaths.every(safePath)&&new Set(input.allowedPaths).size===input.allowedPaths.length,'unique relative paths');
+  check('limits',optional(input,'limits',value=>object(value)&&allowedKeys(value,['maxFixRounds','maxRequests','maxReads'])&&
+   optional(value,'maxFixRounds',item=>item===3)&&optional(value,'maxRequests',item=>integer(item,1,10))&&optional(value,'maxReads',item=>item===null||integer(item,1,200))),'pair limits');
+  check('previousPairId',optional(input,'previousPairId',pairId),'pair ID');
+ }
+ for(const key of Object.keys(input))if(!keys.includes(key))problems.push({field:/^[A-Za-z][A-Za-z0-9_.]{0,63}$/.test(key)&&!pairIdOfToken(key)?key:'<unrecognized key>',problem:'not_allowed',expected:'accepted input key'});
+ return problems;
+}
+
+async function readState(target:{gitCommonDir:string},workflowId:string){
+ const file=await openNoFollow(await workflowStatePath(target,workflowId),constants.O_RDONLY);
+ try{return validateCooperativeState(JSON.parse(await file.readFile('utf8') as string));}
+ finally{await file.close();}
+}
+
+async function registration(userHome:string){
+ try{
+  const file=await openNoFollow(path.join(userHome,'.arc/mcp/config.json'),constants.O_RDONLY);
+  try{return JSON.parse(await file.readFile('utf8') as string).pairRegistrations??{};}
+  finally{await file.close();}
+ }catch{return {};}
+}
+
+function openResult(pair:PairRecord,extra:Dict={}){
+ return reply('allow',undefined,{pairId:pair.pairId,state:pair.state,recordMode:pair.recordMode,relay:pair.relay,...extra});
+}
+
+async function endPair(userHome:string,pairId:string,end:'relay_failed'|'member_cancelled',now:()=>number){
+ // A relay claim can land between reading the owner and publishing the record.
+ const retries=end==='relay_failed'?2:1;
+ for(let attempt=0;;attempt++){
+  try{
+   const owner=await currentGeneration(userHome,pairId);
+   if(end==='member_cancelled'&&owner&&processAlive(owner))return;
+   const generation=owner?.generation??0;
+   const pair=await readPairRecord(userHome,pairId);
+   if(!pair||end==='member_cancelled'&&!isLivePair(pair))return;
+   await writePairRecord(userHome,{...pair,state:end==='relay_failed'?'failed':'cancelled',endReason:end,
+    pauseReason:null,turn:null,attention:null,pausePending:null,relay:{...pair.relay,generation}},{generation,now:now()});
+   return;
+  }catch(error){
+   if(!(error instanceof PairError)||error.code!=='generation_superseded'||attempt===retries)throw error;
+  }
+ }
+}
+
+export async function openPair({context,input}:Request,deps:PairDeps={}):Promise<Dict>{
+ const problems=pairInputProblems('pair-open',input);
+ if(problems.length)return invalid(problems);
+ const {userHome,cwd,workflowId}=context;
+ if(!userHome||!cwd||!workflowId)return reply('hold','records_required');
+ const {hostPlatform:host,executionEnvironment:environment}=input;
+ context={...context,hostPlatform:host,executionEnvironment:environment};
+ const fingerprint=fingerprintRequest({cwd,workflowId,input});
+ const existing=(pairs:PairRecord[])=>pairs.find(pair=>pair.workflowId===workflowId&&pair.cwd===cwd&&pair.requestId===input.requestId);
+ const replay=(pair:PairRecord)=>pair.requestFingerprint===fingerprint?openResult(pair):reply('deny','pair_exists');
+ const prior=existing((await listPairs(userHome)).pairs);
+ if(prior)return replay(prior);
+ const unsupported=(detail:string)=>reply('hold','pair_unavailable',{detail});
+ if(input.kind!=='task-fix')return unsupported('kind_unsupported');
+ if(input.recordMode!=='cooperative')return unsupported('record_mode_unsupported');
+ if((deps.hostOs??process.platform)==='win32')return unsupported('os_unsupported');
+ if(!['claude','codex'].includes(host)||environment!==host+'-cli')return unsupported('host_unsupported');
+ const homes=resolveRuntimeHomes(context);
+ let anchor:string;
+ try{
+  anchor=await locateAnchorHome({host,homes});
+  if(!(await stat(anchor)).isDirectory())return reply('hold','activation_unverified');
+ }catch{return reply('hold','activation_unverified');}
+ const runtimePlatforms=runtimeRegistryOf(context);
+ const leaseOptions={runtimePlatforms};
+ let config;
+ try{
+  const revision=await readRevision(homes,{anchorHome:anchor,runtimePlatforms});
+  config=await readActivation(homes,revision,{anchorHome:anchor,host,runtimePlatforms});
+ }catch{return reply('hold','activation_unverified');}
+ const platformOf=(value:Dict)=>config.roles[value.role].platform;
+ if(input.members.some((value:Dict)=>!['claude','codex'].includes(platformOf(value))))return unsupported('member_resume_unsupported');
+ if(input.members.some((value:Dict)=>value.route!==(platformOf(value)===host?'native':'bridge')||
+  value.platform!==undefined&&value.platform!==platformOf(value)))return invalid([problem('members','route and platform from active routing')]);
+ if(input.members.some((value:Dict)=>value.route==='native')){
+  const entries=await registration(userHome);
+  if(entries[host]?.state==='user_entry')return unsupported('pair_server_user_entry');
+  if(entries[host]?.state!=='registered')return unsupported('pair_server_not_registered');
+ }
+ const target=await resolveWorktree(cwd).catch(()=>null);
+ if(!target?.gitCommonDir||!target.realpath||!target.head)return reply('hold','records_required');
+ const state=await readState({gitCommonDir:target.gitCommonDir},workflowId).catch(()=>null);
+ const task=state?.tasks.find((item:Dict)=>item.id===input.taskId);
+ const paths=input.allowedPaths.map((file:string)=>path.resolve(target.realpath,file)).sort();
+ if(!task||!state||state.target.realpath!==target.realpath||state.target.head!==target.head||
+  !state.intents.some((intent:Dict)=>intent.operation==='assign-agent'&&intent.status==='prepared'&&intent.taskId===input.taskId&&
+   isDeepStrictEqual([...new Set(intent.paths??[])].sort(),paths)))return reply('hold','records_required');
+ if(!isDeepStrictEqual(task.requiredChecks,input.checks.map((item:Dict)=>item.descriptor)))return invalid([problem('checks','registered required checks')]);
+ let publishedId:string|undefined;
+ const create=async()=>{
+  const {pairs}=await listPairs(userHome);
+  const prior=existing(pairs);if(prior)return {result:replay(prior)};
+  const live=pairs.filter(isLivePair),now=clock(deps)(),id='pair-'+randomBytes(6).toString('hex');
+  const freshLeases=await listLeases(anchor,leaseOptions);
+  const tokens:Record<string,string>={},watch=createPairToken(id);
+  const members:PairMember[]=[];
+  let routingRevision:string|null=null;
+  for(const value of input.members as Dict[]){
+   if(live.some(pair=>pair.members.some(member=>value.dispatchId&&value.dispatchId===member.dispatchId||value.agentId&&value.agentId===member.agentId)))return {result:reply('deny','member_in_other_pair')};
+   const lease=freshLeases.find(item=>item.dispatchId===value.dispatchId);
+   if((value.start==='now'||value.dispatchId)&&
+    (!lease||lease.state!=='reserved'||lease.role!==value.role||lease.workflowId!==workflowId||lease.taskId!==input.taskId||
+     lease.route!==value.route||lease.hostPlatform!==host||lease.executionEnvironment!==environment||
+     leaseTargetPlatform(lease,runtimePlatforms)!==platformOf(value)||
+     !sameRepositoryLease({lease,record:await readRepositoryRecord(anchor,lease.dispatchId),repository:target.gitCommonDir})))return {result:reply('hold','member_not_ready')};
+   routingRevision=lease?.revision??routingRevision;
+   const issued=value.route==='native'?createPairToken(id):null;
+   if(issued)tokens[value.role]=issued.token;
+   members.push({role:value.role,part:value.part,route:value.route,platform:platformOf(value),start:value.start,dispatchId:value.dispatchId??null,
+    agentId:value.agentId??null,prepare:value.prepare??null,tokenHash:issued?.hash??null,attached:value.agentId?at(now):null,absences:0,endedAt:null,gateSnapshot:null});
+  }
+  const sameWorktree=live.filter(pair=>pair.target.realpath===target.realpath);
+  if(sameWorktree.some(pair=>pathsOverlap(pair.allowedPaths,input.allowedPaths)))return {result:reply('hold','allowed_paths_overlap')};
+  const nativeWriter=(items:PairMember[])=>items.some(item=>item.role==='arc_implementer'&&item.route==='native');
+  const hasBridge=(items:PairMember[])=>items.some(item=>item.route==='bridge');
+  if(sameWorktree.some(pair=>nativeWriter(pair.members)&&hasBridge(members)||nativeWriter(members)&&hasBridge(pair.members)))return {result:reply('hold','worktree_busy')};
+  const active=freshLeases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state));
+  const reserved=members.filter(member=>active.some(lease=>lease.dispatchId===member.dispatchId)).length;
+  const held=pairSlotHolds({pairs:live,leases:active as {dispatchId:string;state:string}[],host}).reduce((sum,item)=>sum+item.holds,0);
+  if(active.length+held+Math.max(0,(members.every(member=>member.route==='bridge')?1:2)-reserved)>readHostLimits(resolveConfigHome(host,context)).maxConcurrent)
+   return {result:reply('hold','capacity_exhausted')};
+  const fixer=members.find(item=>item.role==='arc_implementer')!;
+  const before=await snapshotWorktree(target.realpath!);
+  const pair:PairRecord={version:1,pairId:id,requestId:input.requestId,requestFingerprint:fingerprint,kind:'task-fix',recordMode:'cooperative',
+   workflowId,taskId:input.taskId,host:{platform:host,executionEnvironment:environment},cwd,target:{realpath:target.realpath!,gitCommonDir:target.gitCommonDir!,head:target.head!},
+   routingRevision,delegatedBy:input.delegatedBy,criteria:input.criteria,checks:input.checks,findings:[],allowedPaths:input.allowedPaths,references:[],questionScope:null,
+   limits:{maxFixRounds:3,maxRequests:3,maxReads:null,...input.limits},members,state:'open',pauseReason:null,endReason:null,pausePending:null,
+   turn:{seq:1,actor:fixer.role,next:'work',attempt:0,retries:0,segment:null,status:'starting',step:'hand',
+    contentBefore:{fingerprint:null,outside:Object.fromEntries([...before.entries].map(([file,entry])=>[file,entry.slice(3)]))},startedAt:at(now),deadlineAt:null},
+   rounds:[],requests:[],staging:null,deferredFindings:[],relay:{generation:0,restarts:0},attention:null,previousPairId:input.previousPairId??null,
+   watchTokenHash:watch.hash,createdAt:at(now),updatedAt:at(now)};
+  try{secretFree(pair,input);validatePairRecord(pair);}
+  catch{return {result:invalid([problem('input','valid assignment data without secrets')])};}
+  const bridges=(input.members as Dict[]).filter(member=>member.route==='bridge');
+  if(bridges.some(member=>member.start==='on-demand'&&!object(member.prepare)))return {result:invalid([problem('members','on-demand bridge preparation')])};
+  await prunePairs(userHome,{now,retentionMs:30*86400000});
+  await createPairRecord(userHome,pair);
+  publishedId=id;
+  for(const member of bridges)await writeBrief(userHome,id,member.role,member.brief);
+  return {pair,tokens:{...tokens,watch:watch.token},bridges,fixerLease:freshLeases.find(lease=>lease.dispatchId===fixer.dispatchId)};
+ };
+ let attemptedDispatch:string|undefined;
+ try{
+  const created=await withRoutingLock(anchor,create,{retryMs:2000});
+  if('result' in created)return created.result!;
+  const {pair,tokens,bridges,fixerLease}=created;
+  const first=bridges.find(member=>member.role==='arc_implementer'&&member.start==='now');
+  const started:Dict[]=[];
+  if(first){
+   const lease=fixerLease!,now=clock(deps)();
+   pair.turn={...pair.turn!,segment:lease.segment,startedAt:at(now),deadlineAt:at(now+lease.timeoutMinutes*60000)};
+   await writePairRecord(userHome,pair,{generation:0,now});
+   const brief=first.brief+'\n\n'+composeTurnBrief({pair,role:first.role,next:'work',message:null});
+   attemptedDispatch=first.dispatchId;
+   const result=await (deps.run??runBridgeDispatch)({context,dispatchId:first.dispatchId,brief,pairId:pair.pairId,policy:deps.policy,hostOs:deps.hostOs});
+   if(result.decision!=='allow'){
+    attemptedDispatch=undefined;
+    await endPair(userHome,pair.pairId,'relay_failed',clock(deps));
+    return result;
+   }
+   started.push(result);
+  }
+  const relay=await (deps.startRelay??startPairRelay)({userHome,pairId:pair.pairId,cwd});
+  return openResult(pair,{tokens,started,relay});
+ }catch(error){
+  if(!publishedId)throw error;
+  if(attemptedDispatch)await cancelRoleDispatch({context,dispatchId:attemptedDispatch,policy:deps.policy,hostOs:deps.hostOs}).catch(()=>{});
+  await endPair(userHome,publishedId,'relay_failed',clock(deps)).catch(()=>{});
+  return reply('hold','relay_start_failed',{pairId:publishedId});
+ }
+}
+
+async function authenticateToken(userHome:string,token:unknown){
+ const id=pairIdOfToken(token);
+ if(!id||typeof token!=='string')return null;
+ const pair=await readPairRecord(userHome,id).catch(()=>null);
+ const match=pair&&matchPairToken(pair,token);
+ return pair&&match?{pair,match}:null;
+}
+
+export async function sendPairMessage({userHome,env,input}:ToolRequest,deps:PairDeps={}):Promise<Dict>{
+ const auth=!env.ARC_BRIDGE_CHILD&&object(input)?await authenticateToken(userHome,input.token):null;
+ if(!auth||auth.match.kind!=='member'||!object(input))return toolError('pair_token_invalid');
+ const {pair,match:{role}}=auth;
+ if(!isLivePair(pair))return toolError('pair_closed');
+ if(pair.state==='paused')return toolError('pair_paused');
+ const {seq,kind,body}=input;
+ if(Buffer.byteLength(JSON.stringify(body)??'')>32768)return toolError('message_too_large',[problem('body','at most 32768 bytes')]);
+ try{secretFree(pair,body);}catch{return toolError('secret_detected');}
+ const previous=integer(seq,1,Number.MAX_SAFE_INTEGER)?await readMessage(userHome,pair.pairId,seq):null;
+ const sendResult=(duplicate:boolean)=>({accepted:true,seq,duplicate,next:kind==='escalate'||kind==='submitted'?'end':'wait'});
+ if(previous&&previous.from===role){
+  return previous.kind===kind&&isDeepStrictEqual(previous.body,body)?sendResult(true):toolError('turn_already_sent');
+ }
+ if(pair.turn?.actor!==role||pair.turn.seq!==seq)return toolError('not_your_turn');
+ const problems=messageProblems({pair,role,seq,kind,body});
+ if(!allowedKeys(input,['token','seq','kind','body']))problems.push(problem('input','token, seq, kind and body'));
+ if(problems.length)return toolError('message_invalid',problems);
+ const to=['hold','escalate'].includes(kind)?null:pair.members.find(member=>member.role!==role)?.role??null;
+ const message:PairMessage={version:1,pairId:pair.pairId,seq,from:role,to,kind,body,bodySha256:fingerprintRequest(body),source:'pair-tool',createdAt:at(clock(deps)())};
+ try{return sendResult((await appendMessage(userHome,message)).duplicate);}
+ catch(error){if((error as {code?:string}).code==='turn_already_sent')return toolError('turn_already_sent');throw error;}
+}
+
+async function relayAlive(userHome:string,pair:PairRecord,now:number){
+ const [owner,heartbeat]=await Promise.all([currentGeneration(userHome,pair.pairId),readRelayHeartbeat(userHome,pair.pairId)]);
+ const last=heartbeat&&(!owner||heartbeat.generation===owner.generation)?heartbeat.at:Date.parse(pair.updatedAt);
+ return now-last<=SUPERVISOR_LOST_MS||Boolean(owner&&processAlive(owner));
+}
+
+async function restart(userHome:string,pair:PairRecord,deps:PairDeps,control=false){
+ if(await relayAlive(userHome,pair,clock(deps)())&&(!control||pair.state==='open'))return;
+ await (deps.startRelay??startPairRelay)({userHome,pairId:pair.pairId,cwd:pair.cwd,mode:pair.state==='open'&&pair.relay.restarts>=1?'lost':'work'});
+}
+
+export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDeps={}):Promise<Dict>{
+ if(env.ARC_BRIDGE_CHILD||!object(input)||!Array.isArray(input.tokens)||!input.tokens.length||input.tokens.length>10)return toolError('pair_token_invalid');
+ const tokens=input.tokens;
+ const authenticate=async()=>Promise.all(tokens.map(token=>authenticateToken(userHome,token)));
+ let auth=await authenticate();
+ if(auth.some(item=>!item)||tokens.length>1&&auth.some(item=>item?.match.kind==='member'))return toolError('pair_token_invalid');
+ if(!allowedKeys(input,['tokens','waitMs'])||!optional(input,'waitMs',value=>integer(value,0,570000)))return toolError('message_invalid',[problem('waitMs','integer from 0 through 570000')]);
+ const now=clock(deps),end=now()+(input.waitMs??570000);
+ const restarted=new Set<string>();
+ for(;;){
+  let until=end;
+  for(const item of auth){
+   if(!item)return toolError('pair_token_invalid');
+   const {pair,match}=item,{pairId,state,endReason,attention,turn}=pair;
+   if(!isLivePair(pair))return {status:'ended',...(match.kind==='watch'?{pairId}:{}),state,endReason};
+   if(state==='open'&&!restarted.has(pairId)&&!await relayAlive(userHome,pair,now())){
+    restarted.add(pairId);
+    await restart(userHome,pair,deps).catch(()=>{});
+   }
+   if(match.kind==='watch'){
+    if(attention)return {status:'attention',pairId,...attention};
+    continue;
+   }
+   const {role}=match,seq=turn?.seq??0;
+   const seen=await readSeen(userHome,pairId,role);
+   if(state==='open'&&turn?.actor===role&&turn.status==='active'&&!await readMessage(userHome,pairId,seq)){
+    await markSeen(userHome,pairId,role,{seq,at:now(),waitingSince:null});
+    const message=seq>1?await readMessage(userHome,pairId,seq-1):null;
+    return {status:'your_turn',seq,next:turn.next,from:message?.from??null,kind:message?.kind??null,body:message?.body??null,
+     contentFingerprint:turn.contentBefore.fingerprint,findings:pair.findings,diffPath:null,scope:pair.questionScope,deadlineAt:turn.deadlineAt,
+     remaining:remaining(pair),
+     references:pair.references.filter(ref=>ref.kind!=='resume-note'||ref.seq===seq).map(ref=>ref.kind==='resume-note'?{...ref,source:'orchestrator'}:ref)};
+   }
+   const other=pair.members.find(member=>member.role!==role);
+   const policy:RoutingPolicy=deps.policy??DEFAULT_POLICY;
+   const since=seen?.waitingSince??now();
+   const expires=since+Math.min((policy.roleTimeoutMinutes[other?.role??'']??60)*60000+PAIR_WAIT_GRACE_MS,3900000);
+   await markSeen(userHome,pairId,role,{seq,at:now(),waitingSince:since});
+   if(now()>=expires)return {status:'expired'};
+   if(state==='paused')return {status:'paused',pauseReason:pair.pauseReason};
+   until=Math.min(until,expires);
+  }
+  if(now()>=end)return {status:'waiting'};
+  await pause(deps,Math.max(0,Math.min(5000,until-now())));
+  auth=await authenticate();
+ }
+}
+
+function pairInContext(pair:PairRecord,context:RoutingContext){
+ return pair.workflowId===context.workflowId&&[pair.cwd,pair.target.realpath].includes(context.cwd??'');
+}
+
+export async function controlPair({context,input}:Request,deps:PairDeps={}):Promise<Dict>{
+ const problems=pairInputProblems('pair-control',input);
+ if(problems.length)return invalid(problems);
+ const {userHome}=context,{pairId,requestId,action,...fields}=input;
+ if(!userHome)return reply('deny','pair_not_found');
+ const pair=await readPairRecord(userHome,pairId).catch(()=>null);
+ if(!pair||!pairInContext(pair,context))return reply('deny','pair_not_found');
+ try{secretFree(pair,{requestId,...fields});}catch{return invalid([problem('input','control data without secrets')]);}
+ const changed=()=>invalid([problem('requestId','unique control request')]);
+ const requestFingerprint=fingerprintRequest({action,...fields});
+ const matches=async(ack:Dict)=>{
+  if(ack.requestFingerprint!==undefined)return ack.requestFingerprint===requestFingerprint;
+  // Older receipts can be matched against the original request that the store retains.
+  try{
+   const file=await openNoFollow(path.join(pairDirectory(userHome,pairId),'control',requestId+'.json'),constants.O_RDONLY);
+   try{
+    const {requestId:_id,tokenHash:_hash,...saved}=JSON.parse(await file.readFile('utf8') as string);
+    return fingerprintRequest(saved)===requestFingerprint;
+   }finally{await file.close();}
+  }catch{return false;}
+ };
+ const acknowledged=async(ack:Dict,token?:string)=>await matches(ack)?
+  reply(ack.decision as string,ack.code as string|undefined,{pairId,...(ack.decision==='allow'&&token?{token}:{})}):changed();
+ const prior=await readControlResult(userHome,pairId,requestId);
+ if(prior)return acknowledged(prior);
+ if(!isLivePair(pair))return reply('deny','pair_closed');
+ const issued=['attach','reissue_token'].includes(action)?createPairToken(pairId):null;
+ let written=false;
+ try{
+  await writeControl(userHome,pairId,{requestId,action,...fields,...(issued?{tokenHash:issued.hash}:{})});
+  written=true;
+ }catch(error){
+  if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
+  const saved=(await listControls(userHome,pairId)).find(control=>control.requestId===requestId);
+  if(saved&&!isDeepStrictEqual({action,...fields},Object.fromEntries(Object.entries(saved).filter(([key])=>!['requestId','tokenHash'].includes(key)))))
+   return changed();
+  const answered=await readControlResult(userHome,pairId,requestId);
+  if(answered)return acknowledged(answered);
+ }
+ try{await restart(userHome,pair,deps,true);}catch{return reply('hold','relay_busy');}
+ const now=clock(deps),deadline=now()+PAIR_CONTROL_ACK_MS;
+ for(;;){
+  const ack=await readControlResult(userHome,pairId,requestId);
+  if(ack)return acknowledged(ack,written?issued?.token:undefined);
+  if(now()>=deadline)return reply('hold','relay_busy');
+  await pause(deps,Math.min(100,deadline-now()));
+ }
+}
+
+const remaining=(pair:PairRecord)=>({
+ fixRounds:Math.max(0,pair.limits.maxFixRounds-Math.max(0,pair.rounds.filter(round=>round.from==='arc_implementer').length-1)),
+ requests:Math.max(0,pair.limits.maxRequests-pair.requests.length)
+});
+
+async function acceptanceFacts(context:RoutingContext,pair:PairRecord,pairs:PairRecord[]):Promise<Changes>{
+ const fallback={contentMatches:false,requiredChecksPassed:false,openFindingIds:[],outOfScopePaths:[]};
+ const {userHome}=context;
+ if(!userHome||!pair.workflowId||!pair.taskId)return fallback;
+ try{
+  const state=await readState(pair.target,pair.workflowId);
+  const task=state.tasks.find((item:Dict)=>item.id===pair.taskId);
+  if(!task)return fallback;
+  const changes=await readCooperativeChanges({state});
+  const content=changes.content.tasks[pair.taskId];
+  let passedContent:string|null=null;
+  for(const round of [...pair.rounds].reverse()){
+   if(round.from!=='arc_tester'||!round.contentUnchangedDuringCheck)continue;
+   const verdict=await readMessage(userHome,pair.pairId,round.seq);
+   if(!verdict)return fallback;
+   if(verdict.kind==='verdict'&&verdict.body.result==='pass'){
+    passedContent=round.contentFingerprint;
+    break;
+   }
+  }
+  const checks=state.checks.filter((check:Dict)=>check.scope==='task'&&check.taskId===pair.taskId);
+  const requiredChecksPassed=!!content&&pair.checks.every(required=>{
+   const latest=checks.findLast((check:Dict)=>isDeepStrictEqual(check.descriptor,required.descriptor));
+   return latest?.status==='passed'&&latest.verdict==='proven'&&!latest.stale&&latest.contentFingerprint===content;
+  });
+  const worktree=pair.target.realpath;
+  const allowed=[...pair.allowedPaths];
+  for(const other of pairs){
+   if(other.pairId!==pair.pairId&&isLivePair(other)&&other.target.realpath===worktree)allowed.push(...other.allowedPaths);
+  }
+  const anchor=await locateAnchorHome({host:pair.host.platform,homes:resolveRuntimeHomes(context)});
+  const leases=await listLeases(anchor,{runtimePlatforms:runtimeRegistryOf(context)});
+  for(const lease of leases){
+   if(!['running','starting'].includes(lease.state)||!lease.allowedPaths.length)continue;
+   const location=await readWorktreeRecord(anchor,lease.dispatchId);
+   if(!location&&lease.route==='bridge')return fallback;
+   if(location?.worktree===worktree&&location.segment===lease.segment)allowed.push(...lease.allowedPaths);
+  }
+  const snapshot=await snapshotWorktree(worktree);
+  const baseline=pair.turn?.contentBefore.outside;
+  return {contentMatches:!!content&&passedContent===content,requiredChecksPassed,
+   openFindingIds:state.findings.filter((item:Dict)=>item.taskId===pair.taskId&&item.scope==='task'&&item.status!=='closed').map((item:Dict)=>item.id),
+   outOfScopePaths:[...snapshot.entries].filter(([file,entry])=>
+    !pathsOverlap(allowed,[file])&&!task.paths.some((base:string)=>within(base,path.join(worktree,file)))&&
+    (!baseline||baseline[file]!==entry.slice(3))).map(([file])=>file).sort()};
+ }catch{return fallback;}
+}
+
+export async function pairStatus({context,input}:Request,deps:PairDeps={}):Promise<Dict>{
+ const problems=pairInputProblems('pair-status',input);
+ if(problems.length)return invalid(problems);
+ const {userHome}=context;
+ if(!userHome)return reply('allow',undefined,{pairs:[]});
+ const now=clock(deps),end=now()+(input.waitMs??0);
+ for(;;){
+  const {pairs,corrupt}=await listPairs(userHome);
+  const selected=pairs.filter(pair=>pairInContext(pair,context)&&(input.pairIds?input.pairIds.includes(pair.pairId):isLivePair(pair)));
+  const unreadable=corrupt.filter(id=>!input.pairIds||input.pairIds.includes(id));
+  const namedCorrupt=Boolean(input.pairIds&&unreadable.length);
+  if(now()>=end||namedCorrupt||!selected.length||selected.some(pair=>pair.state!=='open'||pair.attention)){
+   const output=await Promise.all(selected.map(async pair=>{
+    const owner=await currentGeneration(userHome,pair.pairId);
+    return {
+     pairId:pair.pairId,state:pair.state,pauseReason:pair.pauseReason,endReason:pair.endReason,recordMode:pair.recordMode,
+     turn:pair.turn&&{seq:pair.turn.seq,actor:pair.turn.actor,next:pair.turn.next,deadlineAt:pair.turn.deadlineAt},
+     remaining:remaining(pair),
+     relay:{...pair.relay,alive:!!owner&&processAlive(owner)},attention:pair.attention,
+     acceptance:{...(await (deps.readChanges?deps.readChanges():acceptanceFacts(context,pair,pairs))),
+      deferredFindingIds:pair.deferredFindings.map(item=>item.id),stagingConfirmRequired:pair.staging!==null&&pair.staging.confirmCheckId===null}
+    };
+   }));
+   return reply('allow',undefined,{pairs:[...output,...unreadable.map(pairId=>({pairId,state:'failed',endReason:'record_corrupt'}))]});
+  }
+  await pause(deps,Math.min(500,end-now()));
+ }
+}
+
+export async function pairMemberEnded({context,dispatchId}:{context:RoutingContext;dispatchId:string},deps:PairDeps={}):Promise<void>{
+ const {userHome}=context;
+ if(!userHome)return;
+ const pair=pairOfDispatch((await listPairs(userHome)).pairs,dispatchId);
+ if(!pair||!pairInContext(pair,context))return;
+ const {pairId}=pair;
+ const requestId=memberEndPrefix+fingerprintRequest(dispatchId).slice('sha256:'.length);
+ try{await writeControl(userHome,pairId,{requestId,action:'member_ended',dispatchId});}
+ catch(error){
+  if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
+ }
+ const owner=await currentGeneration(userHome,pairId);
+ if(owner&&processAlive(owner))return;
+ const current=await readPairRecord(userHome,pairId);
+ if(!current||!isLivePair(current))return;
+ try{
+  await (deps.startRelay??startPairRelay)({userHome,pairId,cwd:current.cwd,mode:'work',previousGeneration:owner?.generation??0});
+ }catch{await endPair(userHome,pairId,'member_cancelled',clock(deps));}
+}

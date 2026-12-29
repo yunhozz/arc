@@ -33,7 +33,7 @@ const toolNames = [
   'arc_init', 'arc_record', 'arc_status', 'arc_reconcile', 'arc_prepare', 'arc_result',
   'arc_routing_status', 'arc_prepare_dispatch', 'arc_run_dispatch', 'arc_observe', 'arc_resume',
   'arc_cancel', 'arc_cleanup_dispatches', 'arc_start_host_service', 'arc_ui_skills', 'arc_handoff_record_write',
-  'arc_handoff_record_save_revision',
+  'arc_handoff_record_save_revision', 'arc_pair_open', 'arc_pair_status', 'arc_pair_control',
 ];
 const viewTools = ['arc_status', 'arc_prepare', 'arc_result', 'arc_reconcile', 'arc_record'];
 const decisionTools = viewTools.slice(1);
@@ -87,7 +87,7 @@ async function fixture(t) {
 }
 
 test('tool table matches runtime commands', () => {
-  assert.equal(TOOLS.length, 17);
+  assert.equal(TOOLS.length, 20);
   assert.deepEqual(new Set(TOOLS.map(tool => tool.name)), new Set(toolNames));
   assert.equal(TOOLS.find(tool => tool.name === 'arc_handoff_record_save_revision').command,
     'handoff-record save-revision');
@@ -523,6 +523,19 @@ test('each tool matches direct CLI result with full status', async t => {
     assert.equal(uiSkills.uiSkills.delivery, 'none');
     await allow('handoff-record write', slug, {content: '# Handoff\n'});
     await allow('handoff-record save-revision', slug, {sourcePath, contentHash, name: 'plan.v2.md'});
+    const {pairRecord, PAIR_ID} = await import('./pair-fixtures.mjs');
+    const {createPairRecord, writeControl, writeControlResult} = await import('../../lib/runtime/pair-store.mjs');
+    if (invoke === directCall) {
+      await createPairRecord(userHome, pairRecord({cwd, workflowId: workflow.workflow, state: 'cancelled', endReason: 'orchestrator', turn: null}));
+      await writeControl(userHome, PAIR_ID, {requestId: 'paused-before', action: 'pause'});
+      await writeControlResult(userHome, PAIR_ID, 'paused-before', {decision: 'allow'});
+    }
+    await hold('pair-open', {...routing, requestId: 'unsupported', kind: 'review-fix', recordMode: 'cooperative', taskId,
+      delegatedBy: {actorId: actor.id, messageRef: 'approved'}, allowedPaths: ['plan.md'], criteria: [{id: 'C1', text: 'works'}],
+      checks: [{id: 'K1', descriptor: descriptors[0]}], members: [{route: 'native'}, {route: 'native'}]}, 'pair_unavailable');
+    const pairStatus = await allow('pair-status', workflow, {pairIds: [PAIR_ID]});
+    assert.deepEqual(pairStatus.pairs.map(({pairId, state}) => [pairId, state]), [[PAIR_ID, 'cancelled']]);
+    await allow('pair-control', workflow, {pairId: PAIR_ID, requestId: 'paused-before', action: 'pause'});
     assert.deepEqual(normal, new Set(toolNames));
     const denial = await expectResult('observe', workflow, {...routing, dispatchId: 'observe', waitMs: -1}, 2, 'deny',
       'invalid_request');
@@ -549,6 +562,14 @@ test('observe waitMs above limit denied with limitMs', async t => {
   await handler('arc_observe', {...params, input: {waitMs: 1000}});
   assert.equal(loadRuntime.mock.callCount(), 1);
   assert.equal(run.mock.callCount(), 1);
+});
+
+test('pair status waitMs above the platform limit is denied before runtime load', async t => {
+  const loadRuntime = t.mock.fn(() => { throw Error('Unexpected runtime load'); });
+  const handler = stubHandler({loadRuntime, observeWaitLimitMs: {claude: 1000, codex: 0, gemini: 0, grok: 0}});
+  const {exitCode, result} = body(await handler('arc_pair_status', {...params, input: {waitMs: 1001}}));
+  assert.deepEqual([exitCode, result.reasonCode, result.limitMs], [2, 'mcp_long_wait_unsupported', 1000]);
+  assert.equal(loadRuntime.mock.callCount(), 0);
 });
 
 test('unmeasured platform denies every positive waitMs', async t => {
@@ -984,7 +1005,7 @@ test('TOOLS command set equals runtime command set', async () => {
     return [...match[1].matchAll(/'([^']+)'/g)].map(item => item[1]);
   };
   const expected = new Set([
-    ...list('COOPERATIVE_COMMANDS'), ...list('ROUTING_COMMANDS'),
+    ...list('COOPERATIVE_COMMANDS'), ...list('ROUTING_COMMANDS'), 'pair-open', 'pair-status', 'pair-control',
     ...list('HANDOFF_RECORD_COMMANDS').map(name => `handoff-record ${name}`),
   ]);
   const actual = new Set(TOOLS.map(tool => tool.command));
@@ -1246,6 +1267,22 @@ const EXPECTED_GUIDES = {
       uiEvidence: {type: 'object', description: 'Native UI dispatches with event completed only, where it is required.'},
     },
   },
+  arc_pair_open: {
+    type: 'object', additionalProperties: false,
+    required: [...ROUTE, 'requestId', 'kind', 'recordMode', 'taskId', 'delegatedBy', 'members', 'criteria', 'checks', 'allowedPaths'],
+    properties: {...routeProperties, requestId: DISPATCH_ID, kind: {enum: ['task-fix']}, recordMode: {enum: ['cooperative']},
+      taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT}, criteria: {type: 'array', items: OBJECT},
+      checks: {type: 'array', items: OBJECT}, allowedPaths: {type: 'array', items: TEXT}, limits: OBJECT, previousPairId: TEXT},
+  },
+  arc_pair_status: {
+    type: 'object', additionalProperties: false,
+    properties: {pairIds: {type: 'array', items: TEXT}, view: TEXT, waitMs: {type: 'integer', minimum: 0, maximum: 570000}},
+  },
+  arc_pair_control: {
+    type: 'object', additionalProperties: false, required: ['pairId', 'requestId', 'action'],
+    properties: {pairId: TEXT, requestId: DISPATCH_ID, action: {enum: ['pause', 'resume', 'attach', 'reissue_token', 'cancel']},
+      role: TEXT, note: TEXT, extendMinutes: {type: 'integer', minimum: 1, maximum: 60}, dispatchId: DISPATCH_ID, agentId: TEXT},
+  },
   arc_resume: {
     type: 'object', additionalProperties: false, required: [...ROUTE, 'dispatchId', 'brief'],
     properties: {...routeProperties, dispatchId: DISPATCH_ID, brief: {type: 'string'}},
@@ -1317,7 +1354,7 @@ test('tools/list advertises the runtime input guides', async t => {
   const {server, token} = await startGuideServer(t, () => ({executeWorkflowRequest() { return {exitCode: 0, result: {}}; }}));
   const list = await mcpRequest(server, token, 'tools/list');
   const tools = Object.fromEntries(list.result.tools.map(tool => [tool.name, tool]));
-  assert.equal(Object.keys(EXPECTED_GUIDES).length, 16);
+  assert.equal(Object.keys(EXPECTED_GUIDES).length, 19);
   for (const [name, guide] of Object.entries(EXPECTED_GUIDES)) {
     assert.deepEqual(tools[name].inputSchema.properties.input, guide, name);
     assert.equal(tools[name].inputSchema.additionalProperties, false, name);
@@ -1340,7 +1377,7 @@ test('HTTP calls pass incomplete input to the runtime', async t => {
   }));
   const list = await mcpRequest(server, token, 'tools/list');
   const tools = list.result.tools.filter(tool => Object.hasOwn(EXPECTED_GUIDES, tool.name));
-  assert.equal(tools.length, 16);
+  assert.equal(tools.length, 19);
   for (const tool of tools) {
     for (const input of [{}, {bogusKey: 1}]) {
       seen.length = 0;

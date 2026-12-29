@@ -349,7 +349,7 @@ test('createManagementLoader caches per packageRoot and retries after a failed i
 });
 
 test('MANAGEMENT_TOOLS describes the read-only and configure tools and leaves TOOLS unchanged', () => {
-  assert.equal(TOOLS.length, 17);
+  assert.equal(TOOLS.length, 20);
   assert.ok(TOOLS.some(tool => tool.name === 'arc_ui_skills'));
   const names = MANAGEMENT_TOOLS.map(tool => tool.name);
   assert.ok(names.includes('arc_system_status') && names.includes('arc_watch_events'));

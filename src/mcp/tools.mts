@@ -111,6 +111,9 @@ export const TOOLS = Object.freeze([
   defineTool('cleanup-dispatches', {workflow: 'optional', input: 'optional'}),
   defineTool('start-host-service'),
   defineTool('ui-skills', {workflow: null, description: 'Prepare UI skill materials for an Implementer or final-mode Tester, or check the returned UI evidence. Read-only.'}),
+  defineTool('pair-open'),
+  defineTool('pair-status'),
+  defineTool('pair-control'),
   defineTool('handoff-record write', {workflow: null, slug: 'required'}),
   defineTool('handoff-record save-revision', {workflow: null, slug: 'required'}),
 ]);
@@ -219,6 +222,18 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
     nativeAgentId: {...SHORT, description: 'Required with event started only. Use the agent ID returned by the spawn; a placeholder such as pending is denied.'},
     uiEvidence: {type: 'object', description: 'Native UI dispatches with event completed only, where it is required.'},
   }),
+  arc_pair_open: inputGuide({
+    ...ROUTE, requestId: DISPATCH_ID, kind: {enum: ['task-fix']}, recordMode: {enum: ['cooperative']},
+    taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT},
+    criteria: {type: 'array', items: OBJECT}, checks: {type: 'array', items: OBJECT},
+    allowedPaths: {type: 'array', items: TEXT},
+  }, {limits: OBJECT, previousPairId: TEXT}),
+  arc_pair_status: inputGuide({}, {
+    pairIds: {type: 'array', items: TEXT}, view: TEXT, waitMs: {type: 'integer', minimum: 0, maximum: 570000},
+  }),
+  arc_pair_control: inputGuide({
+    pairId: TEXT, requestId: DISPATCH_ID, action: {enum: ['pause', 'resume', 'attach', 'reissue_token', 'cancel']},
+  }, {role: TEXT, note: TEXT, extendMinutes: {type: 'integer', minimum: 1, maximum: 60}, dispatchId: DISPATCH_ID, agentId: TEXT}),
   arc_resume: inputGuide({...ROUTE, dispatchId: DISPATCH_ID, brief: {type: 'string'}}),
   arc_cancel: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}),
   arc_cleanup_dispatches: inputGuide({
@@ -259,7 +274,7 @@ export const RUNTIME_CORE_MODULES: readonly string[] = Object.freeze([
   'role-dispatch-policy.mjs', 'role-dispatch-store.mjs', 'role-bridge-args.mjs', 'role-observe.mjs',
   'role-supervisor.mjs', 'platform-registry.mjs', 'gemini-stream.mjs', 'grok-stream.mjs', 'grok-sandbox.mjs',
   'tool-access.mjs', 'host-native.mjs', 'host-path.mjs', 'host-service.mjs',
-  'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs', 'pair-store.mjs', 'pair-relay.mjs',
+  'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs', 'pair-store.mjs', 'pair-relay.mjs', 'pair-service.mjs',
 ]);
 
 const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -702,8 +717,8 @@ export function createToolHandler({
 
     const waitMs = params.input?.waitMs;
     const limitMs = observeWaitLimitMs[params.platform];
-    if (toolName === 'arc_observe' && Number.isInteger(waitMs) && (waitMs as number) > limitMs) {
-      return deny(params, 'mcp_long_wait_unsupported', `Use the CLI path for observe with waitMs > ${limitMs}.`, {limitMs});
+    if ((toolName === 'arc_observe' || toolName === 'arc_pair_status') && Number.isInteger(waitMs) && (waitMs as number) > limitMs) {
+      return deny(params, 'mcp_long_wait_unsupported', `Use the CLI path for ${tool.command} with waitMs > ${limitMs}.`, {limitMs});
     }
     const loaded = await loadConfiguredRuntime(config.packageVersion);
     if ('content' in loaded) return loaded;

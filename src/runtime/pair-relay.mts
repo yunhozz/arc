@@ -86,7 +86,7 @@ function withoutShortAuthPhrases(value:unknown):unknown {
  return value;
 }
 
-function secretFree(pair:PairRecord,value:unknown) {
+export function secretFree(pair:PairRecord,value:unknown) {
  pairCredentialsFree(pair,value);
  assertSecretFree(withoutShortAuthPhrases(value));
 }
@@ -369,13 +369,24 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  }
  requireTaskFix(loaded);
  let pair=loaded;
+ let finishingMemberCancel=false;
  const clock=provided?.now??Date.now;
  const save=async(changes:Partial<PairRecord>={})=>{
+  const disk=await readPairRecord(userHome,pairId);
+  if(disk&&!isLivePair(disk)&&(isLivePair(pair)||disk.endReason!==pair.endReason)){
+   if(disk.endReason!=='member_cancelled')throw new PairError('pair_closed');
+   if(!finishingMemberCancel)end('cancelled','member_cancelled');
+   if(changes.state!=='cancelled'){
+    // Keep the terminal record on disk while finishing from the in-memory turn.
+    pair={...pair,...changes};
+    return;
+   }
+  }
   pair=await writePairRecord(userHome,{...pair,...changes},{generation,now:clock()});
  };
  if(mode==='lost'){
   await save({state:'paused',pauseReason:'relay_lost',endReason:null,relay:{...pair.relay,generation},attention:{code:'relay_lost'}});
-  return pair;
+  if(!pair.pausePending?.requestId&&!pair.pausePending?.receipt&&!(await listControls(userHome,pairId)).length)return pair;
  }
  const ports=provided??await localPorts(userHome,pair);
  let lastHeartbeat=-Infinity;
@@ -395,6 +406,12 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   members:pair.members.map(item=>item.role===role?{...item,...values}:item)
  });
  const leaseOf=(selected=member())=>selected.dispatchId?ports.readLease(selected.dispatchId):Promise.resolve(null);
+ const checkMemberLeases=async()=>{
+  for(const selected of pair.members){
+   const lease=await leaseOf(selected);
+   if(lease?.state==='cancelled'||selected.route==='native'&&lease?.state==='failed')end('cancelled','member_cancelled');
+  }
+ };
  const assertOwner=async()=>{
   if((await currentGeneration(userHome,pairId))?.generation!==generation)throw new PairError('generation_superseded');
  };
@@ -479,6 +496,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   await send('result',resultId(pairId,seq,retry,intent.requestId),{intentId:intent.requestId,result},seq);
  };
  const finish=async(stop:Stop)=>{
+  finishingMemberCancel=stop.reason==='member_cancelled';
   // Remember the stop before closing intents so a later generation finishes the same transition.
   await save({pausePending:{...pair.pausePending,stop}});
   if(stop.reason!=='record_held'){
@@ -508,7 +526,8 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   try {secretFree(pair,safeAttention);}
   catch {safeAttention={code:reason};}
   const receipt=pair.pausePending?.receipt??(text(pair.pausePending?.requestId)?
-   {requestId:pair.pausePending.requestId,result:{decision:'allow',state}}:null);
+   {requestId:pair.pausePending.requestId,result:{decision:'allow',state,
+    ...(pair.pausePending.requestFingerprint?{requestFingerprint:pair.pausePending.requestFingerprint}:{})}}:null);
   await save({state,pauseReason:state==='paused'?reason:null,endReason:state==='paused'?null:reason,
    attention:safeAttention,pausePending:receipt?{receipt}:null});
  };
@@ -701,13 +720,20 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   return {state:'open',pauseReason:null,attention:null,references,pausePending:pending,...refreshHead(next,snapshot),
    ...(next.seq!==current.seq?{members:pair.members.map(item=>({...item,absences:0}))}:{})};
  };
+ const memberEnd=(control:Dict)=>control.action==='member_ended'&&text(control.dispatchId)&&
+  pair.members.some(member=>member.dispatchId===control.dispatchId);
  const acceptControl=async(control:Dict)=>{
-  const requestId=control.requestId;
-  const allow={decision:'allow'};
-  const hold=(code:string)=>({decision:'hold',code});
+  const {requestId,tokenHash:_tokenHash,...content}=control;
+  const requestFingerprint=fingerprintRequest(content);
+  const allow={decision:'allow',requestFingerprint};
+  const hold=(code:string)=>({decision:'hold',code,requestFingerprint});
+  if(memberEnd(control)){
+   await persistControl(requestId,allow,{pausePending:{...pair.pausePending,stop:{state:'cancelled',reason:'member_cancelled'}}});
+   return;
+  }
   if(control.action==='pause'){
    if(pair.state==='paused'){await persistControl(requestId,allow);return;}
-   if(!pair.pausePending?.requestId)await save({pausePending:{...pair.pausePending,requestId}});
+   if(!pair.pausePending?.requestId)await save({pausePending:{...pair.pausePending,requestId,requestFingerprint}});
    return;
   }
   if(control.action==='cancel'){
@@ -724,6 +750,17 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
     }
    }
    await persistControl(requestId,allow,{pausePending:{...pair.pausePending,stop:{state:'cancelled',reason:'orchestrator'}}});
+   return;
+  }
+  if(control.action==='reissue_token'){
+   const selected=pair.members.find(item=>item.role===control.role);
+   if(!/^sha256:[0-9a-f]{64}$/.test(control.tokenHash??'') || (control.role!=='watch'&&selected?.route!=='native')){
+    await persistControl(requestId,hold('resume_condition_unmet'));
+    return;
+   }
+   await persistControl(requestId,allow,control.role==='watch'?{watchTokenHash:control.tokenHash}:{
+    members:pair.members.map(item=>item===selected?{...item,tokenHash:control.tokenHash}:item)
+   });
    return;
   }
   if(control.action==='attach'){
@@ -765,8 +802,18 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  };
  const controls=async()=>{
   await flushReceipt();
-  if(pair.pausePending?.stop)return;
+  if(pair.state==='paused'&&text(pair.pausePending?.requestId)){
+   const {requestId,requestFingerprint,...pending}=pair.pausePending;
+   if((pending.stop as Stop|undefined)?.reason==='requested')delete pending.stop;
+   await persistControl(requestId,{decision:'allow',state:'paused',requestFingerprint:requestFingerprint??fingerprintRequest({action:'pause'})},
+    {pausePending:pending});
+   await flushReceipt();
+  }
+  if(!pair.pausePending?.stop)await checkMemberLeases();
   const requests=await listControls(userHome,pairId);
+  const ended=requests.find(memberEnd);
+  if(ended){await acceptControl(ended);return;}
+  if(pair.pausePending?.stop)return;
   for(const control of requests){
    if(control.requestId===pair.pausePending?.requestId)continue;
    await acceptControl(control);
@@ -1035,6 +1082,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
    current=(await prepareChecks(current)).turn;
    await save({turn:current});
   }
+  await checkMemberLeases();
   if(selected.route==='native'){
    const now=ports.now();
    await step({step:'wait',status:'active',startedAt:at(now),deadlineAt:at(now+(ROLE_TIMEOUT_MINUTES[selected.role as keyof typeof ROLE_TIMEOUT_MINUTES]??60)*60000)});
@@ -1060,6 +1108,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   const expected=first?lease.segment:lease.segment+1;
   const now=ports.now();
   await step({segment:expected,startedAt:at(now),deadlineAt:at(now+lease.timeoutMinutes*60000)});
+  await checkMemberLeases();
   await assertOwner();
   const result=first?await ports.runDispatch(selected.dispatchId,assignment+'\n\n'+brief):
    await ports.resumeDispatch(selected.dispatchId,brief);
@@ -1098,6 +1147,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   }
  } catch(error) {
   let stop:Stop;
+  if(error instanceof PairError&&error.code==='pair_closed')return await readPairRecord(userHome,pairId);
   if(error instanceof RelayStop)stop=error.stop;
   else if(error instanceof PairError && error.code==='secret_detected')stop={state:'paused',reason:'secret_detected'};
   else if(error instanceof PairError && error.code==='record_corrupt')stop={state:'failed',reason:'record_corrupt'};
@@ -1115,10 +1165,10 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  }
 }
 
-export async function startPairRelay({userHome,pairId,cwd,mode='work',spawn:spawnProcess=spawn}:{
- userHome:string;pairId:string;cwd:string;mode?:'work'|'lost';spawn?:typeof spawn
+export async function startPairRelay({userHome,pairId,cwd,mode='work',previousGeneration,spawn:spawnProcess=spawn}:{
+ userHome:string;pairId:string;cwd:string;mode?:'work'|'lost';previousGeneration?:number;spawn?:typeof spawn
 }):Promise<{generation:number;pid:number;startTime:string}> {
- const generation=(await currentGeneration(userHome,pairId))?.generation??0;
+ const generation=previousGeneration??(await currentGeneration(userHome,pairId))?.generation??0;
  const env=await relayEnv(userHome);
  const entry=path.join(userHome,'.arc','runtime','pair-relay.mjs');
  const timer=new AbortController();

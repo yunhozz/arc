@@ -330,7 +330,21 @@
         "messageProblems",
         "parsePairBlock",
         "runPairRelay",
+        "secretFree",
         "startPairRelay"
+      ],
+      "standalone": "ok"
+    },
+    "pair-service.mjs": {
+      "exports": [
+        "PAIR_COMMANDS",
+        "controlPair",
+        "openPair",
+        "pairInputProblems",
+        "pairMemberEnded",
+        "pairStatus",
+        "sendPairMessage",
+        "waitPairTurn"
       ],
       "standalone": "ok"
     },

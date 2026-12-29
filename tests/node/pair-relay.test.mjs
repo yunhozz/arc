@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import {appendMessage, createPairRecord, readPairRecord, claimGeneration, listControls, writeBrief, writeControl, readControlResult, markSeen, createPairToken} from '../../lib/runtime/pair-store.mjs';
 import {composeTurnBrief, decidePairTurn, messageProblems, parsePairBlock, runPairRelay, startPairRelay} from '../../lib/runtime/pair-relay.mjs';
 import {AT, PAIR_ID, SHA, member, pairHome, pairRecord} from './pair-fixtures.mjs';
+import {fingerprintRequest} from '../../lib/runtime/store.mjs';
+import {installPsStub} from './fixtures/ps-stub.mjs';
 
 const T='arc_tester',I='arc_implementer';
 const round=(seq,from,checks=[])=>({seq,from,to:from===I?T:I,messageRef:`pair:${PAIR_ID}:${seq}`,contentFingerprint:SHA('c'),officialFingerprint:SHA('d'),changedPaths:[],checks,findingIds:[],contentUnchangedDuringCheck:from===T?true:null});
@@ -380,6 +382,112 @@ test('a lost generation persists the pause and performs no turn work',async t=>{
  const pair=await f.run(1,{mode:'lost'});
  assert.deepEqual([pair.state,pair.pauseReason,pair.relay.generation],['paused','relay_lost',1]);
  assert.deepEqual(f.calls,[]);
+});
+
+test('N1 an inherited pause receives a receipt and does not interrupt resume',async t=>{
+ const requestFingerprint=fingerprintRequest({action:'pause'});
+ for(const mode of ['lost','work']){
+  const f=await relay(t,{replies:[done(1)]},{pausePending:{requestId:'m1',requestFingerprint},
+   ...(mode==='work'?{state:'paused',pauseReason:'relay_lost'}:{})});
+  await writeControl(f.home,PAIR_ID,{requestId:'m1',action:'pause'});
+  const paused=await f.run(1,{mode});
+  const receipt=await readControlResult(f.home,PAIR_ID,'m1');
+  assert.deepEqual([paused.pauseReason,paused.pausePending,receipt?.decision,receipt?.requestFingerprint],
+   ['relay_lost',null,'allow',requestFingerprint]);
+  await writeControl(f.home,PAIR_ID,{requestId:'continue',action:'resume'});
+  await assert.rejects(f.run(2,{beforeStep(){throw Error('resumed turn');}}),/resumed turn/);
+  const resumed=await readPairRecord(f.home,PAIR_ID);
+  assert.deepEqual([resumed.state,resumed.pausePending],['open',null]);
+ }
+});
+
+test('N2 concurrent member termination starts one working relay and closes prepared checks',async t=>{
+ installPsStub();
+ const {pairMemberEnded}=await import('../../lib/runtime/pair-service.mjs');
+ const f=await relay(t,{replies:[done(1)]},{state:'paused',pauseReason:'relay_lost',relay:{generation:0,restarts:1}});
+ f.leases.get('impl-1').state='cancelled';
+ const requestId=PAIR_ID+':1:0:prepare:K1';
+ f.state.intents.push({requestId,operation:'check',taskId:'T1',status:'prepared'});
+ const request={context:{cwd:'/repo',workflowId:'wf-1',userHome:f.home},dispatchId:'impl-1'};
+ const {processAlive,processStartTime}=await import('../../lib/runtime/role-supervisor.mjs');
+ const owner={generation:1,pid:process.pid,startTime:processStartTime(process.pid)};
+ const starts=[];
+ const deps={startRelay:async({mode})=>{
+  if(!await claimGeneration(f.home,PAIR_ID,owner,processAlive))throw Error('Generation already claimed');
+  starts.push(mode);
+  await runPairRelay({userHome:f.home,pairId:PAIR_ID,generation:1,ports:f.ports,mode});
+  return owner;
+ }};
+ await Promise.all([pairMemberEnded(request,deps),pairMemberEnded(request,deps)]);
+ const pair=await readPairRecord(f.home,PAIR_ID);
+ assert.deepEqual([starts,pair.state,pair.endReason,f.state.intents[0].status],
+  [['work'],'cancelled','member_cancelled','cancelled']);
+});
+
+for(const state of ['open','paused']){
+ for(const live of [true,false]){
+  test(`C1 successful member end of a completed bridge with a ${live?'live':'dead'} relay and ${state} pair`,async t=>{
+   const {pairMemberEnded}=await import('../../lib/runtime/pair-service.mjs');
+   const {processStartTime}=await import('../../lib/runtime/role-supervisor.mjs');
+   const f=await relay(t,{replies:[done(1)]},{state,pauseReason:state==='paused'?'relay_lost':null,
+    members:[member(I),member(T)],turn:{...pairRecord().turn,seq:2,actor:T,next:'verify',step:'wait'}});
+   f.leases.set('test-1',{state:'running',segment:0});
+   const request={context:{cwd:'/repo',workflowId:'wf-1',userHome:f.home},dispatchId:'impl-1'};
+   const beforeStep=()=>{throw Error('continued without ending');};
+   const runner=async(generation,mode)=>{
+    try{return await runPairRelay({userHome:f.home,pairId:PAIR_ID,generation,ports:f.ports,mode,beforeStep});}
+    catch(error){if(error.message!=='continued without ending')throw error;}
+   };
+   if(live){
+    installPsStub();
+    const owner={generation:1,pid:process.pid,startTime:processStartTime(process.pid)};
+    assert.equal(await claimGeneration(f.home,PAIR_ID,owner,()=>false),true);
+    // Stop the live loop at its first lease read until the member end is delivered.
+    const read=f.ports.readLease;
+    let reached,release;
+    const waiting=new Promise(resolve=>{reached=resolve;});
+    const proceed=new Promise(resolve=>{release=resolve;});
+    f.ports.readLease=async id=>{reached();await proceed;return read(id);};
+    const running=runner(1,'work');
+    try{
+     await waiting;
+     await pairMemberEnded(request,{startRelay:async()=>{assert.fail('live relay must be reused');}});
+    }finally{release();await running;}
+   }else{
+    await claimGeneration(f.home,PAIR_ID,{generation:1,pid:1,startTime:'dead fixture'},()=>false);
+    await pairMemberEnded(request,{startRelay:async({mode})=>{
+     await claimGeneration(f.home,PAIR_ID,{generation:2,pid:2,startTime:'fixture'},()=>false);
+     await runner(2,mode);
+     return {generation:2,pid:2,startTime:'fixture'};
+    }});
+   }
+   const record=await readPairRecord(f.home,PAIR_ID);
+   assert.deepEqual([record.state,record.endReason,f.leases.get('impl-1').state],['cancelled','member_cancelled','completed']);
+  });
+ }
+}
+
+test('C1 simultaneous ends of two members leave one request per dispatch',async t=>{
+ installPsStub();
+ const {pairMemberEnded}=await import('../../lib/runtime/pair-service.mjs');
+ const {processStartTime}=await import('../../lib/runtime/role-supervisor.mjs');
+ const f=await relay(t,{replies:[done(1)]},{members:[member(I),member(T)]});
+ const generation=1;
+ await claimGeneration(f.home,PAIR_ID,{generation,pid:process.pid,startTime:processStartTime(process.pid)},()=>false);
+ const context={cwd:'/repo',workflowId:'wf-1',userHome:f.home};
+ await Promise.all(['impl-1','test-1','impl-1'].map(dispatchId=>pairMemberEnded({context,dispatchId})));
+ const requests=await listControls(f.home,PAIR_ID);
+ assert.deepEqual(requests.map(({action,dispatchId})=>[action,dispatchId]).sort(),
+  [['member_ended','impl-1'],['member_ended','test-1']]);
+ const pair=await runPairRelay({userHome:f.home,pairId:PAIR_ID,generation,ports:f.ports});
+ assert.deepEqual([pair.state,pair.endReason],['cancelled','member_cancelled']);
+});
+
+test('C1 a lost generation processes a queued internal member end',async t=>{
+ const f=await relay(t,{replies:[done(1)]});
+ await writeControl(f.home,PAIR_ID,{requestId:'end-impl',action:'member_ended',dispatchId:'impl-1'});
+ const pair=await f.run(1,{mode:'lost'});
+ assert.deepEqual([pair.state,pair.endReason,(await readControlResult(f.home,PAIR_ID,'end-impl')).decision],['cancelled','member_cancelled','allow']);
 });
 
 test('a definite hold at hand cancels checks and re-prepares them before resumed delivery',async t=>{
@@ -965,4 +1073,121 @@ test('T6 held cancellation of a stale intent gets a fresh result ID on resume',a
  assert.equal((await f.run(2)).state,'passed');
  assert.deepEqual(f.calls.filter(([name,id])=>name==='result'&&id.endsWith(':result:'+intentId)).map(([,id])=>id),
   [0,1].map(n=>PAIR_ID+`:2:${n}:result:${intentId}`));
+});
+
+test('reissue changes only the selected native or watch hash and replays without a second change',async t=>{
+ for(const state of ['open','paused']){
+  const old=SHA('a'),next=SHA('c'),watch=SHA('d');
+  const f=await relay(t,{replies:[done(1)]},{
+   state,pauseReason:state==='paused'?'native_absent':null,
+   members:[member(I,{route:'native',tokenHash:old,agentId:'native-1',attached:AT,absences:1}),member(T)],
+  });
+  const before=await readPairRecord(f.home,PAIR_ID);
+  await writeControl(f.home,PAIR_ID,{requestId:'reissue-native',action:'reissue_token',role:I,tokenHash:next});
+  await writeControl(f.home,PAIR_ID,{requestId:'reissue-watch',action:'reissue_token',role:'watch',tokenHash:watch});
+  await writeControl(f.home,PAIR_ID,{requestId:'reissue-bridge',action:'reissue_token',role:T,tokenHash:next});
+  const stop=()=>{throw Error('controls processed');};
+  if(state==='open')await assert.rejects(f.run(1,{beforeStep:stop}),/controls processed/);
+  else await f.run(1);
+  const after=await readPairRecord(f.home,PAIR_ID);
+  assert.deepEqual([after.state,after.pauseReason,after.turn,after.members[0],after.watchTokenHash],
+   [before.state,before.pauseReason,before.turn,{...before.members[0],tokenHash:next},watch]);
+  assert.equal((await readControlResult(f.home,PAIR_ID,'reissue-bridge')).code,'resume_condition_unmet');
+  assert.deepEqual(await listControls(f.home,PAIR_ID),[]);
+  if(state==='open')await assert.rejects(f.run(2,{beforeStep:stop}),/controls processed/);
+  else await f.run(2);
+  assert.equal((await readPairRecord(f.home,PAIR_ID)).members[0].tokenHash,next);
+ }
+});
+
+test('cancel refusal from the bridge acknowledges relay_busy and keeps the pair open',async t=>{
+ const f=await relay(t,{replies:[done(1)],over:{
+  readLease:async()=>({state:'running'}),cancelDispatch:async()=>({decision:'hold'}),
+ }});
+ await writeControl(f.home,PAIR_ID,{requestId:'cancel-refused',action:'cancel'});
+ await assert.rejects(f.run(1,{beforeStep:()=>{throw Error('controls processed');}}),/controls processed/);
+ assert.equal((await readControlResult(f.home,PAIR_ID,'cancel-refused')).code,'relay_busy');
+ assert.equal((await readPairRecord(f.home,PAIR_ID)).state,'open');
+});
+
+test('service reissue returns a token once and invalidates the previous watch token',async t=>{
+ const {controlPair,waitPairTurn}=await import('../../lib/runtime/pair-service.mjs');
+ const old=createPairToken(PAIR_ID);
+ const f=await relay(t,{replies:[done(1)]},{state:'paused',pauseReason:'requested',watchTokenHash:old.hash});
+ let generation=0;
+ const deps={now:()=>Date.parse(AT),startRelay:async()=>{
+  await f.run(++generation);
+  return {generation,pid:generation,startTime:'s'};
+ }};
+ const request={context:{cwd:'/repo',workflowId:'wf-1',userHome:f.home},input:{pairId:PAIR_ID,requestId:'rotate-watch',action:'reissue_token',role:'watch'}};
+ const result=await controlPair(request,deps);
+ assert.equal(result.decision,'allow');
+ assert.equal(typeof result.token,'string');
+ for(const [token,expected] of [[old.token,'pair_token_invalid'],[result.token,'waiting']]){
+  const waited=await waitPairTurn({userHome:f.home,env:{},input:{tokens:[token],waitMs:0}},deps);
+  assert.equal(waited.error?.code??waited.status,expected);
+ }
+ assert.equal((await controlPair(request,deps)).token,undefined);
+ assert.equal(generation,1);
+ assert.equal((await readPairRecord(f.home,PAIR_ID)).pauseReason,'requested');
+ const stored=await fs.readFile(path.join(f.home,'.arc/pairs',PAIR_ID,'control/rotate-watch.json'),'utf8');
+ assert.ok(!stored.includes(result.token));
+ assert.match(JSON.parse(stored).tokenHash,/^sha256:[0-9a-f]{64}$/);
+});
+
+test('T3 control processes pause or cancel after a second relay loss',async t=>{
+ const {controlPair}=await import('../../lib/runtime/pair-service.mjs');
+ for(const action of ['pause','cancel']){
+  const f=await relay(t,{replies:[done(1)]},{relay:{generation:2,restarts:1}});
+  const modes=[];
+  const result=await controlPair({context:{cwd:'/repo',workflowId:'wf-1',userHome:f.home},
+   input:{pairId:PAIR_ID,requestId:'after-loss',action}},{now:()=>Date.parse(AT)+31000,startRelay:async({mode})=>{
+    modes.push(mode);
+    await f.run(1,{mode});
+    return {generation:1,pid:1,startTime:'s'};
+   }});
+  const pair=await readPairRecord(f.home,PAIR_ID);
+  assert.deepEqual([result.decision,modes,pair.state,pair.pauseReason??pair.endReason],
+   ['allow',['lost'],...(action==='pause'?['paused','relay_lost']:['cancelled','orchestrator'])]);
+ }
+});
+
+test('T4 an answered control rejects a different action or fields under the same ID',async t=>{
+ const {controlPair}=await import('../../lib/runtime/pair-service.mjs');
+ const f=await relay(t,{replies:[done(1)]},{state:'paused',pauseReason:'requested'});
+ const context={cwd:'/repo',workflowId:'wf-1',userHome:f.home};
+ const input={pairId:PAIR_ID,requestId:'rotate',action:'reissue_token',role:'watch'};
+ const deps={now:()=>Date.parse(AT),startRelay:async()=>{
+  await f.run(1);
+  return {generation:1,pid:1,startTime:'s'};
+ }};
+ const first=await controlPair({context,input},deps);
+ assert.equal(first.decision,'allow');
+ assert.deepEqual(await controlPair({context,input},deps),{decision:'allow',pairId:PAIR_ID});
+ for(const change of [{role:I},{action:'cancel',role:undefined}]){
+  const next={...input,...change};
+  if(next.role===undefined)delete next.role;
+  assert.equal((await controlPair({context,input:next},deps)).reasons?.[0]?.code,'invalid_request');
+ }
+ const ack=JSON.stringify(await readControlResult(f.home,PAIR_ID,'rotate'));
+ const pair=await readPairRecord(f.home,PAIR_ID);
+ assert.ok(!ack.includes(first.token)&&!ack.includes(pair.watchTokenHash));
+});
+
+test('service attach through the relay resumes a native-absent pair and rotates the member token',async t=>{
+ const {controlPair,waitPairTurn}=await import('../../lib/runtime/pair-service.mjs');
+ const old=createPairToken(PAIR_ID);
+ const f=await relay(t,{replies:[done(1)]},{state:'paused',pauseReason:'native_absent',
+  members:[member(I,{route:'native',tokenHash:old.hash,agentId:'native-old',attached:AT}),member(T)]});
+ const deps={now:()=>Date.parse(AT),startRelay:async()=>{
+  await assert.rejects(f.run(1,{beforeStep(){throw Error('attached');}}),/attached/);
+  return {generation:1,pid:1,startTime:'s'};
+ }};
+ const result=await controlPair({context:{cwd:'/repo',workflowId:'wf-1',userHome:f.home},
+  input:{pairId:PAIR_ID,requestId:'attach-native',action:'attach',role:I,agentId:'native-new'}},deps);
+ assert.equal(result.decision,'allow');
+ const pair=await readPairRecord(f.home,PAIR_ID);
+ assert.deepEqual([pair.state,pair.turn.seq,pair.members[0].agentId,pair.members[0].absences],['open',1,'native-new',1]);
+ assert.equal((await waitPairTurn({userHome:f.home,env:{},input:{tokens:[old.token],waitMs:0}},deps)).error.code,'pair_token_invalid');
+ assert.equal((await waitPairTurn({userHome:f.home,env:{},input:{tokens:[result.token],waitMs:0}},deps)).status,'your_turn');
 });
