@@ -1,6 +1,6 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v4 (v2는 2026-12-29 사용자 승인. v3과 v4는 사용자가 맡긴 개정 승인. v4는 PC 자체 검사에서 드러난 WC-01A와 WC-04의 숨김 파일 처리)
+- 버전: v5 (v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v4, SHA-256 `100349e90f26b1646bf48949fab6fb46144c1ece6d1359f0064ea0c154099f25`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -37,8 +37,9 @@
 | Batch | Tasks | Waits for | Reason |
 |---|---|---|---|
 | B1 | WC-01, WC-02 | none | 경로가 겹치지 않고 G1 결과가 필요 없다 |
+| B2 | WC-01B | WC-01A, 관문 G1 | G1에서 드러난 `TEMP` 차이를 잰다. WC-03과 경로가 겹치지 않는다 |
 | B2 | WC-03 | WC-01, WC-02, 관문 G1 | G1-6, G1-7 결과가 상수와 인자를 정하고, G1-1, G1-3, G1-4, G1-10 실패는 설계로 돌아간다 |
-| B3 | WC-04 | WC-03 | `WindowsSandboxRequest`와 사유 코드를 쓴다 |
+| B3 | WC-04 | WC-03, WC-01B의 PC 측정 결과 | `WindowsSandboxRequest`와 사유 코드를 쓴다 |
 | B4 | WC-05 | WC-04 | `checkWindowsSandbox`를 부른다 |
 | B5 | WC-06 | WC-05 | 주입 인자와 새 테스트 파일이 있어야 한다 |
 | B6 | WC-07 | WC-01~WC-06 | 생성물 통합 |
@@ -166,6 +167,45 @@ export function judgeCheck(kind, records, observed, control)       // {verdict, 
 
 ---
 
+## WC-01B 샌드박스 안의 TEMP 측정
+
+- [ ] 상태
+
+**목표**: 관문 G1의 mxc 실행에서 모두 명령이 본 `TEMP`가 지정한 scratch와 달랐다(`tempMatches: false`, `unelevated`에서는 같음). scratch 경로에 직접 쓰는 것은 허용됐다. 명령이 실제로 보는 `TEMP`에 쓸 수 있는지, 안에서 다시 지정할 수 있는지 재어 K8의 `TEMP`/`TMP` 처리 방법을 정한다. G1의 판정은 바꾸지 않는다.
+
+**Files:**
+- 변경: `scripts/probes/codex-exec-win32.mjs`(옵션 `temp` 추가)
+
+**Parallel:**
+- Batch: B2
+- After: WC-01A, 관문 G1
+- Paths: `scripts/probes/codex-exec-win32.mjs`
+- Shared: `MANIFEST.sha256` (deferred)
+- Serial reason: none. WC-03과 파일이 겹치지 않는다
+
+**단계**
+
+- [x] 1. `node codex-exec-win32.mjs temp`는 `run`과 같은 준비, 안전 구조, 가림, 정리를 쓰고 아래만 잰다. 결과는 `codex-temp-win32-result.json`이다. `policyArgs`, `judgeCheck`, G1의 관문과 결과는 바꾸지 않는다.
+- [x] 2. `workspace`와 `workspace-loopback`에서 `codex sandbox`와 `codex exec`마다 다음을 적는다.
+
+| ID | 기록 |
+|---|---|
+| T1 | 안에서 본 `TEMP`, `TMP`, `TMPDIR`, `LOCALAPPDATA`, `APPDATA`, `USERPROFILE`, `HOME`이 밖에서 넘긴 값과 같은지와 가린 값. 그 밖에 값이 바뀌거나 없어진 환경 변수는 이름만 |
+| T2 | `os.tmpdir()`가 있는지, 그 안에 폴더와 파일을 만들고 읽고 지울 수 있는지, 그 폴더가 밖에서 보이는지와 실행 뒤 남는지 |
+| T3 | 안에서 자식의 환경에 `TEMP`와 `TMP`를 scratch로 넣어 띄웠을 때 자식과 손자가 그 값을 보고 쓸 수 있는지 |
+| T4 | `codex exec`에 `shell_environment_policy.set.TEMP`와 `TMP`를 준 경우(제품의 writer 인자와 같음) T1과 T2 |
+
+- [x] 3. 이 측정은 통과와 실패를 정하지 않고 사실만 적는다. 확인하지 못한 값은 `null`이다.
+- [ ] 4. Orchestrator가 결과로 K8을 정한다. 보이는 `TEMP`에 쓸 수 없으면 다시 지정하는 방법을 넣고, 어느 방법도 안 되면 사용자에게 알린다. 이 결과 전에는 WC-04를 시작하지 않는다.
+
+**필수 검사**: WC-01과 같은 세 검사와 `node scripts/probes/codex-exec-win32.mjs temp`의 종료 코드 확인.
+
+**기준**: 위 검사 통과. `temp` 옵션도 macOS에서는 재지 않고 종료 코드 2다.
+
+**커밋**: `test(probe): Windows 샌드박스 안의 TEMP 측정 추가`
+
+---
+
 ## WC-02 Windows 도구 접근 규칙 (K10)
 
 - [x] 상태
@@ -227,8 +267,8 @@ suggestToolAccess({platform, baseAccess, markers, policy, hostOs = process.platf
 
 작업이 아니라 사용자 단계다. Orchestrator가 진행하고 결과를 canonical 기록에 남긴다.
 
-- [ ] 1. **hold: push 승인.** 스크립트를 PC로 옮기려고 브랜치를 push하려면 원격과 브랜치를 지정한 사용자의 별도 승인이 필요하다. 사용자가 파일을 직접 옮기면 push는 필요 없다.
-- [ ] 2. 사용자가 파일이 있는 폴더에서 `@yunhozz/arc@0.9.1`을 설치 스크립트 없이 받은 뒤 차례로 실행한다. Orchestrator가 줄표와 밑줄이 바뀌어도 동작하는 PowerShell 명령을 만들어 준다.
+- [x] 1. **hold: push 승인.** 스크립트를 PC로 옮기려고 브랜치를 push하려면 원격과 브랜치를 지정한 사용자의 별도 승인이 필요하다. 사용자가 파일을 직접 옮기면 push는 필요 없다.
+- [x] 2. 사용자가 파일이 있는 폴더에서 `@yunhozz/arc@0.9.1`을 설치 스크립트 없이 받은 뒤 차례로 실행한다. Orchestrator가 줄표와 밑줄이 바뀌어도 동작하는 PowerShell 명령을 만들어 준다.
 
 ```text
 node codex-exec-win32.mjs self-test
@@ -236,8 +276,10 @@ node codex-exec-win32.mjs
 node codex-exec-win32.mjs run
 ```
 
-- [ ] 3. 사용자가 `codex-exec-win32-result.json`을 전달한다. Orchestrator는 JSON의 sha256, 환경, 항목별 판정을 기록한다.
-- [ ] 4. 아래 표로 갈라진다. 조건을 바꾸지 않고 다시 실행해 통과로 만들지 않는다.
+- [x] 3. 사용자가 `codex-exec-win32-result.json`을 전달한다. Orchestrator는 JSON의 sha256, 환경, 항목별 판정을 기록한다.
+- [x] 4. 아래 표로 갈라진다. 조건을 바꾸지 않고 다시 실행해 통과로 만들지 않는다.
+
+**결과(2026-12-29)**: G1-1~G1-10 모두 통과. Windows 11 25H2 26200.9457, codex-cli 0.180.0, Node 26.15.1. 결과 JSON sha256 `f1753dea405915c3ea35aab2afef6be8108cebade337d450cf3b8872512ce454`. 남은 경로와 시스템 변경 없음. `turn_context`의 sandbox 종류는 읽기 역할 `read-only`, profile `workspace-write`, 승인 정책은 `never`. 설정이 profile 이름을 아는 경우는 `codex sandbox`와 `codex exec` 모두 밖 쓰기가 열렸다(기록용). 따라서 이름을 바꾸는 방식과 시작 전 설정 검사가 모두 필요하다. `TEMP` 값이 달라진 것은 WC-01B에서 잰다.
 
 | 결과 | 다음 |
 |---|---|
@@ -355,7 +397,7 @@ buildBridgeInvocation({..., windowsSandbox?: {osRelease?: string}});
 
 **Parallel:**
 - Batch: B3
-- After: WC-03
+- After: WC-03, WC-01B의 PC 측정 결과
 - Paths: `src/runtime/windows-sandbox.mts`, `src/runtime/bootstrap.mts`, `src/mcp/tools.mts`, `lib/installer/runtime-assets.mjs`, `tests/node/windows-sandbox.test.mjs`, `tests/node/runtime-versions.test.mjs`, `tests/node/runtime-assets.test.mjs`, `tests/node/manifest.test.mjs`, `tests/node/runtime-ts-contract.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - Shared: `baselineHash` (in-task), `runtime-exports.json` (in-task), `MANIFEST.sha256` (deferred), `installed-layout-golden.json` (deferred)
 - Serial reason: WC-03의 `WindowsSandboxRequest`와 네 사유 문구를 쓴다
