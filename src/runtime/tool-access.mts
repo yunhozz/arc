@@ -26,8 +26,8 @@ type Identity={dev:number|bigint;ino:number|bigint};
 type EntryStat=Omit<Stats,'dev'|'ino'>&Identity;
 type Adapter={
   scratchRoot:null|((value:{id8:string;uid:number|string;platform?:NodeJS.Platform;temp?:TempOptions})=>string);scratchParent:null|((value:{uid:number|string;platform?:NodeJS.Platform;temp?:TempOptions})=>string);
-  extraMechanisms:(grants:Dict)=>string[];preflight:Array<(context:PreflightContext,options?:Dict)=>unknown>;
-  gates:Record<string,string>;conditions:Record<string,string>;
+  extraMechanisms:(grants:Dict,hostOs:NodeJS.Platform)=>string[];preflight:Array<(context:PreflightContext,options?:Dict)=>unknown>;
+  gates:Record<string,string>;conditions:Record<string,string>;win32Mechanisms?:readonly string[];
 };
 
 function deepFreeze<T extends object>(value:T):Readonly<T> {
@@ -295,9 +295,15 @@ const toolchainConditions = {
   'env.uv': 'the project environment must already be synced on the host (uv sync is host-only); offline and frozen',
 };
 
+// The only non-service mechanisms a Windows bridge may use; every other one is unmeasured there.
+const win32Mechanisms = [
+  'scratch', 'env.base', 'env.caches', 'env.ci', 'env.daemon-off', 'env.polling', 'network.loopback', 'unixSockets.scratch', 'codexProfile',
+];
+
 export const TOOL_ACCESS_ADAPTERS = deepFreeze<Record<string,Adapter>>({
   codex: {
     ...noAdapter,
+    win32Mechanisms,
     gates: {
       ...writingGates,
       // Codex 0.170.0, 2026-11-24, MI-1, MI-3
@@ -333,11 +339,12 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze<Record<string,Adapter>>({
       'network.domains': 'tools that ignore the network proxy (for example npm) fail (B2); external read denials verified by MI-9',
     },
     scratchRoot: ({id8, platform = process.platform, temp}) => scratchPathIn(platform, temp, `arc-bridge-${id8}`),
-    extraMechanisms: grants => (grants.network !== null || grants.paths.length || grants.unixSockets.length) ? ['codexProfile'] : [],
+    extraMechanisms: (grants, hostOs) => (hostOs === 'win32' || grants.network !== null || grants.paths.length || grants.unixSockets.length) ? ['codexProfile'] : [],
     preflight: [codexUserProfileConflict, checkHostServices, hostPathPreflight],
   },
   claude: {
     ...noAdapter,
+    win32Mechanisms,
     gates: {
       ...writingGates,
       // Claude 2.1.327, 2026-11-24, MI-5
@@ -398,7 +405,9 @@ function mechanismView(field:'gates'|'conditions') {
 export const TOOL_ACCESS_GATES = mechanismView('gates');
 export const TOOL_ACCESS_CONDITIONS = mechanismView('conditions');
 
-function gateFor(mechanism:string, platform:string, overrides?:Record<string,Record<string,string>>) {
+function gateFor(mechanism:string, platform:string, overrides?:Record<string,Record<string,string>>, hostOs:NodeJS.Platform = process.platform) {
+  const measured = hostOs === 'win32' ? TOOL_ACCESS_ADAPTERS[platform]?.win32Mechanisms : undefined;
+  if (measured && !mechanism.startsWith('service.') && !measured.includes(mechanism)) return 'unmeasured';
   return overrides == null ? TOOL_ACCESS_ADAPTERS[platform]?.gates?.[mechanism] : overrides[mechanism]?.[platform];
 }
 
@@ -422,22 +431,22 @@ export function markerPreset(name:string) {
   return null;
 }
 
-export function defaultEnvPresetCandidates({platform, markers, policy}:{platform:string;markers:Array<{envPreset:string}>;policy?:GatePolicy}) {
+export function defaultEnvPresetCandidates({platform, markers, policy, hostOs = process.platform}:{platform:string;markers:Array<{envPreset:string}>;policy?:GatePolicy;hostOs?:NodeJS.Platform}) {
   const presets = [...new Set(markers.map(({envPreset}) => envPreset))].sort();
   return presets.filter(preset => {
     if (DEFAULT_EXCLUDED_ENV_PRESETS.includes(preset)) return false;
-    const gate = gateFor(`env.${preset}`, platform, policy?.toolAccessGates);
+    const gate = gateFor(`env.${preset}`, platform, policy?.toolAccessGates, hostOs);
     return gate === 'pass' || gate === 'conditional';
   });
 }
 
-export function suggestToolAccess({platform, baseAccess, markers, policy}:{platform:string;baseAccess?:Dict|null;markers:Array<{envPreset:string;path:string}>;policy?:GatePolicy}) {
+export function suggestToolAccess({platform, baseAccess, markers, policy, hostOs = process.platform}:{platform:string;baseAccess?:Dict|null;markers:Array<{envPreset:string;path:string}>;policy?:GatePolicy;hostOs?:NodeJS.Platform}) {
   const access = baseAccess ?? {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []};
   const missingEnvPresets = [], unavailable = [];
   const presets = [...new Set(markers.map(({envPreset}) => envPreset))].sort();
   for (const envPreset of presets) {
     if (access.envPresets.includes(envPreset)) continue;
-    const gate = gateFor(`env.${envPreset}`, platform, policy?.toolAccessGates) ?? 'unmeasured';
+    const gate = gateFor(`env.${envPreset}`, platform, policy?.toolAccessGates, hostOs) ?? 'unmeasured';
     if (gate === 'pass' || gate === 'conditional') missingEnvPresets.push(envPreset);
     else unavailable.push({envPreset, gate});
   }
@@ -484,16 +493,16 @@ export function validateToolAccess(role:string, value:Dict|null) {
 const alwaysMechanisms = ['scratch', ...ALWAYS_ENV_PRESETS.map(id => `env.${id}`)];
 const networkMechanisms: Record<string,string[]> = {loopback: ['network.loopback'], domains: ['network.loopback', 'network.domains'], full: ['network.full']};
 
-export function effectiveGrants(platform:string, role:string, toolAccess:Dict|null): (Dict&{mechanisms:string[]})|null {
+export function effectiveGrants(platform:string, role:string, toolAccess:Dict|null, hostOs:NodeJS.Platform = process.platform): (Dict&{mechanisms:string[]})|null {
   if (!Object.hasOwn(roleAccess, role)) return null;
-  if (toolAccess === null && !alwaysMechanisms.every(id => gateFor(id, platform) === 'pass')) return null;
+  if (toolAccess === null && !alwaysMechanisms.every(id => gateFor(id, platform, undefined, hostOs) === 'pass')) return null;
   const access: Dict = toolAccess ?? {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: []};
   const network = access.network ?? (access.services.length ? 'loopback' : null);
   const grants: Dict = {...access, network, envPresets: [...ALWAYS_ENV_PRESETS, ...access.envPresets]};
   const mechanisms: string[] = [
     ...alwaysMechanisms,
     ...access.envPresets.map((id:string) => `env.${id}`),
-    ...(TOOL_ACCESS_ADAPTERS[platform]?.extraMechanisms?.(grants) ?? []),
+    ...(TOOL_ACCESS_ADAPTERS[platform]?.extraMechanisms?.(grants, hostOs) ?? []),
     ...(networkMechanisms[network] ?? []),
   ];
   if (network !== null) mechanisms.push('unixSockets.scratch');
@@ -511,7 +520,7 @@ export const NATIVE_HOST_SERVICE_ACCESS = deepFreeze({
   network: null, domains: [], unixSockets: [], paths: [], services: [nativeHostService], envPresets: [],
 });
 
-export function toolAccessReasons({platform, role, route, toolAccess, policy}:{platform:string;role:string;route:string;toolAccess?:Dict|null;policy?:GatePolicy}) {
+export function toolAccessReasons({platform, role, route, toolAccess, policy, hostOs = process.platform}:{platform:string;role:string;route:string;toolAccess?:Dict|null;policy?:GatePolicy;hostOs?:NodeJS.Platform}) {
   if (toolAccess === undefined) return {reasons: [], conditions: []};
   const normalized = validateToolAccess(role, toolAccess);
   if (normalized === null) return {reasons: ['invalid_request'], conditions: []};
@@ -519,10 +528,10 @@ export function toolAccessReasons({platform, role, route, toolAccess, policy}:{p
   if (native && !isDeepStrictEqual(normalized, NATIVE_HOST_SERVICE_ACCESS)) {
     return {reasons: ['permission_scope_unverified'], conditions: []};
   }
-  const mechanisms = native ? [`service.${nativeHostService}`] : effectiveGrants(platform, role, normalized)!.mechanisms;
+  const mechanisms = native ? [`service.${nativeHostService}`] : effectiveGrants(platform, role, normalized, hostOs)!.mechanisms;
   const conditions: Array<{mechanism:string;condition:string}> = [];
   for (const mechanism of mechanisms) {
-    const gate = gateFor(mechanism, platform, policy?.toolAccessGates);
+    const gate = gateFor(mechanism, platform, policy?.toolAccessGates, hostOs);
     if (gate === 'conditional') conditions.push({mechanism, condition: TOOL_ACCESS_ADAPTERS[platform]?.conditions?.[mechanism] ?? ''});
     else if (gate !== 'pass') return {reasons: ['permission_scope_unverified'], conditions: []};
   }
@@ -658,8 +667,8 @@ export async function validateToolPaths(toolPaths:Record<string,unknown>, {forbi
   return violations;
 }
 
-export function buildToolContext({platform, role, dispatchId, toolAccess, uid, userHome, homes, env, envNames = [], worktree, gitDir, gitCommonDir, policy, hostPlatform, temp}:{platform:string;hostPlatform?:NodeJS.Platform;temp?:TempOptions;role:string;dispatchId:string;toolAccess?:Dict|null;uid:number|string;userHome:string;homes:Homes;env?:NodeJS.ProcessEnv;envNames?:string[];worktree:string;gitDir?:string;gitCommonDir?:string;policy?:GatePolicy}) {
-  const grants = effectiveGrants(platform, role, toolAccess ?? null);
+export function buildToolContext({platform, role, dispatchId, toolAccess, uid, userHome, homes, env, envNames = [], worktree, gitDir, gitCommonDir, policy, hostPlatform = process.platform, temp}:{platform:string;hostPlatform?:NodeJS.Platform;temp?:TempOptions;role:string;dispatchId:string;toolAccess?:Dict|null;uid:number|string;userHome:string;homes:Homes;env?:NodeJS.ProcessEnv;envNames?:string[];worktree:string;gitDir?:string;gitCommonDir?:string;policy?:GatePolicy}) {
+  const grants = effectiveGrants(platform, role, toolAccess ?? null, hostPlatform);
   if (grants === null) return null;
   const adapter = TOOL_ACCESS_ADAPTERS[platform];
   const scratch = adapter.scratchRoot!({id8: dispatchId.replaceAll('-', '').slice(0, 8), uid, platform: hostPlatform, temp});
@@ -668,11 +677,13 @@ export function buildToolContext({platform, role, dispatchId, toolAccess, uid, u
   if (hostDir && protectedWriteOverlap(forbidden, hostDir)) {
     throw Object.assign(Error('Host service directory overlaps a protected path'), {reasonCode: 'permission_scope_unverified'});
   }
-  const {conditions} = toolAccessReasons({platform, role, route: 'bridge', toolAccess, policy});
+  const {conditions} = toolAccessReasons({platform, role, route: 'bridge', toolAccess, policy, hostOs: hostPlatform});
   const secretPatterns = grants.network === 'domains' ? forbidden.envWhenExternal.map(glob => new RegExp(`^${glob.replaceAll('*', '.*')}$`)) : [];
   const hostPaths = resolveHostPaths({env, userHome});
+  const toolEnv = renderEnv(grants.envPresets, scratch, hostPaths);
+  if (hostPlatform === 'win32') toolEnv.push(['TEMP', scratch], ['TMP', scratch]);
   return {
-    scratch, parent: adapter.scratchParent?.({uid, platform: hostPlatform, temp}) ?? null, env: renderEnv(grants.envPresets, scratch, hostPaths), hostPaths, grants, forbidden,
+    scratch, parent: adapter.scratchParent?.({uid, platform: hostPlatform, temp}) ?? null, env: toolEnv.sort(([left], [right]) => left! < right! ? -1 : 1), hostPaths, grants, forbidden,
     secretEnvNames: envNames.filter(name => secretPatterns.some(pattern => pattern.test(name))).sort(),
     hostDir, worktree, gitDir, gitCommonDir, conditions,
   };

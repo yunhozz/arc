@@ -27,7 +27,7 @@ const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lo
 let counter = 0;
 const request = (role, extra = {}) => { counter += 1; return {role, requestId: `req-${counter}`, taskId: `T${counter}`, ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: omittedPlan} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}; };
 // policyWith defaults to a generous probe timeout so CPU load cannot cause a spurious hold; only the hang scenario overrides it.
-const prepare = (f, assignment, {policy = policyWith(), now, context} = {}) => prepareRoleDispatch({context: context ?? f.context(), assignment, expectedRevision: f.revision, now, policy});
+const prepare = (f, assignment, {policy = policyWith(), now, context, hostOs = 'darwin'} = {}) => prepareRoleDispatch({context: context ?? f.context(), assignment, expectedRevision: f.revision, now, policy, hostOs});
 const cancel = (f, dispatchId) => cancelRoleDispatch({context: f.context(), dispatchId});
 const codes = result => result.reasons.map(reason => reason.code);
 const leaseCount = async f => {

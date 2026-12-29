@@ -602,7 +602,7 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   try { bytes = await fsp.readFile(file); } catch { throw fail('activation_unverified', 'Profile unreadable'); }
   if (sha256(bytes) !== lease.profileHash) throw fail('activation_unverified', 'Profile hash differs from the reserved lease');
   const toolAccess = lease.toolAccess ?? undefined;
-  const {reasons} = toolAccessReasons({platform, role: lease.role, route: lease.route, toolAccess, policy});
+  const {reasons} = toolAccessReasons({platform, role: lease.role, route: lease.route, toolAccess, policy, hostOs});
   if (reasons.length) throw fail(reasons[0], 'Tool access is not available for this dispatch');
   const cli = resolveLocalCli(platform, {cwd: worktree, userHome, env, runtimePlatforms}) as LocalCliContext&{reason?:string};
   if (toolAccess !== undefined && cli.reason) throw fail('permission_scope_unverified', 'Tool access requires a local CLI');

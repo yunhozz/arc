@@ -682,9 +682,9 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    if(toolAccess!==undefined){
     if(role==='arc_implementer'||role==='arc_tester')result.toolAccessDefault={applied:false,reason:'explicit_request'};
     const platform=requested.platform;
-    const {reasons,conditions}=toolAccessReasons({platform,role,route,toolAccess,policy});
+    const {reasons,conditions}=toolAccessReasons({platform,role,route,toolAccess,policy,hostOs});
     if(reasons.length){result.reasons=reasons.map(reason);return;}
-    const grants=route==='native'?toolAccess:effectiveGrants(platform,role,toolAccess);
+    const grants=route==='native'?toolAccess:effectiveGrants(platform,role,toolAccess,hostOs);
     const preflight=await toolAccessPreflight({platform,role,route,grants,worktree:context.cwd,userHome:context.userHome,homes,env:context.env,io:fs} as Parameters<typeof toolAccessPreflight>[0]) as {reason:string;unavailable:unknown[]}|null;
     if(preflight){
      result.reasons=[reason(preflight.reason)];
@@ -698,9 +698,9 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
     if(access){
      const platform=requested.platform;
      const tryGrant=async (candidate:Dict)=>{
-      const {reasons,conditions}=toolAccessReasons({platform,role,route,toolAccess:candidate,policy});
+      const {reasons,conditions}=toolAccessReasons({platform,role,route,toolAccess:candidate,policy,hostOs});
       if(reasons.length)return {failure:reasons[0]};
-      const grants=effectiveGrants(platform,role,candidate);
+      const grants=effectiveGrants(platform,role,candidate,hostOs);
       const preflight=await toolAccessPreflight({platform,role,route,grants,worktree:context.cwd,userHome:context.userHome,homes,env:context.env,io:fs} as Parameters<typeof toolAccessPreflight>[0]) as {reason:string;unavailable:unknown[]}|null;
       return preflight?{failure:preflight.reason}:{conditions};
      };
@@ -710,7 +710,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
       granted=access;
       let {conditions}=base;
       const included=[];
-      for(const preset of defaultEnvPresetCandidates({platform,markers:markers??[],policy})){
+      for(const preset of defaultEnvPresetCandidates({platform,markers:markers??[],policy,hostOs})){
        const individual=await tryGrant({...access,envPresets:[preset]});
        if(!individual.failure)included.push(preset);
       }
@@ -881,7 +881,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
  }
  if(result.decision==='allow'&&!result.reasons.length&&result.route==='bridge'&&(role==='arc_implementer'||role==='arc_tester')){
   if(markers?.length){
-   const suggestion=suggestToolAccess({platform:result.requested.platform,baseAccess,markers,policy});
+   const suggestion=suggestToolAccess({platform:result.requested.platform,baseAccess,markers,policy,hostOs});
    if(suggestion)result.toolAccessSuggestion=suggestion;
   }
  }

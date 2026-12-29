@@ -137,7 +137,7 @@ export function judgeCheck(kind, records, observed, control)       // {verdict, 
 
 ## WC-02 Windows 도구 접근 규칙 (K10)
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: win32의 bridge 도구 접근을 측정한 항목으로 제한하고 `TEMP`/`TMP`를 이 위임의 scratch로 맞춘다(AC18, AC19의 도구 접근 부분).
 
@@ -165,18 +165,18 @@ suggestToolAccess({platform, baseAccess, markers, policy, hostOs = process.platf
 
 **단계**
 
-- [ ] 1. 실패하는 테스트를 쓴다(`tool-access.test.mjs`).
+- [x] 1. 실패하는 테스트를 쓴다(`tool-access.test.mjs`).
   - `windows tool access keeps only the measured mechanisms`: Codex와 Claude에서 spec 4.10의 9개는 `hostOs: 'darwin'`과 같은 판정이고, `network.domains`, `network.full`, `env.gradle`을 포함한 도구 환경 10개, `paths`, `unixSockets.registered`는 `['permission_scope_unverified']`다.
   - `windows default presets exclude unmeasured toolchains`: gradle과 go 표식이 있을 때 `defaultEnvPresetCandidates`는 `[]`, `suggestToolAccess`의 `unavailable`은 두 항목 모두 `gate: 'unmeasured'`다.
   - `windows Codex writer always uses the profile mechanism`: `effectiveGrants('codex', 'arc_implementer', null, 'win32').mechanisms`에 `codexProfile`이 있고 `'darwin'`에는 없다.
   - `windows tool context points TEMP and TMP at the scratch`: `buildToolContext({hostPlatform: 'win32', temp: winInject()})`의 `env`에 `['TEMP', scratch]`와 `['TMP', scratch]`가 있고, `'darwin'` 결과는 바뀌지 않는다.
   - `windows filter leaves services and native requests alone`: 서비스 요청의 사유가 전과 같고 native 결과가 `'darwin'`과 같다.
-- [ ] 2. C1 뒤 C2로 새 테스트가 실패하는 것을 확인한다.
-- [ ] 3. `codex`와 `claude` 어댑터에 같은 `win32Mechanisms` 데이터를 둔다. `gateFor`는 `hostOs === 'win32'`이고 어댑터에 이 목록이 있을 때, `service.`로 시작하지 않으면서 목록에 없는 항목을 `unmeasured`로 돌려준다. `overrides`가 있어도 이 제한이 우선한다. 플랫폼 이름으로 갈라지지 않는다.
-- [ ] 4. `buildToolContext`는 `hostPlatform`을 `effectiveGrants`와 `toolAccessReasons`에 넘기고, win32면 `TEMP`와 `TMP`를 더해 이름 순서로 정렬한다.
-- [ ] 5. `role-routing.mts:685, 687, 701, 703, 713, 884`와 `role-supervisor.mts:605`에 `hostOs`를 넘긴다.
-- [ ] 6. 인자 없이 다른 OS의 결과를 기대하던 기존 테스트는 `hostOs: 'darwin'`을 명시한다. Windows CI에서도 같은 뜻을 유지하기 위해서다.
-- [ ] 7. C1 뒤 `runtime-versions` 테스트가 보여 주는 실제 값으로 `baselineHash`를 갱신한다.
+- [x] 2. C1 뒤 C2로 새 테스트가 실패하는 것을 확인한다.
+- [x] 3. `codex`와 `claude` 어댑터에 같은 `win32Mechanisms` 데이터를 둔다. `gateFor`는 `hostOs === 'win32'`이고 어댑터에 이 목록이 있을 때, `service.`로 시작하지 않으면서 목록에 없는 항목을 `unmeasured`로 돌려준다. `overrides`가 있어도 이 제한이 우선한다. 플랫폼 이름으로 갈라지지 않는다.
+- [x] 4. `buildToolContext`는 `hostPlatform`을 `effectiveGrants`와 `toolAccessReasons`에 넘기고, win32면 `TEMP`와 `TMP`를 더해 이름 순서로 정렬한다.
+- [x] 5. `role-routing.mts:685, 687, 701, 703, 713, 884`와 `role-supervisor.mts:605`에 `hostOs`를 넘긴다.
+- [x] 6. 인자 없이 다른 OS의 결과를 기대하던 기존 테스트는 `hostOs: 'darwin'`을 명시한다. Windows CI에서도 같은 뜻을 유지하기 위해서다.
+- [x] 7. C1 뒤 `runtime-versions` 테스트가 보여 주는 실제 값으로 `baselineHash`를 갱신한다.
 
 **필수 검사**
 
