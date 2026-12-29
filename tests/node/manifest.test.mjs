@@ -30,6 +30,14 @@ test('payload manifest lists install.cmd', t => {
  assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION'});
 });
 
+test('every probe script is a source-only file', () => {
+ const probes = fs.readdirSync(path.join(source, 'scripts/probes'), {recursive: true, withFileTypes: true})
+  .filter(entry => !entry.isDirectory() && entry.name !== '.DS_Store')
+  .map(entry => path.relative(source, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'));
+ assert.ok(probes.length > 0);
+ assert.deepEqual(probes.filter(name => !api.SOURCE_ONLY_FILES.has(name)), []);
+});
+
 test('update-manifest fails before build with a build hint', t => {
  const root = unbuiltFixture(t);
  const manifest = path.join(root, 'MANIFEST.sha256');

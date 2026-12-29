@@ -1,6 +1,6 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v11 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v9의 WC-03A는 2026-12-30 사용자가 "2번은 고쳐"로 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록. v10은 사용자가 맡긴 개정 승인으로 WC-05의 줄 번호와 부여 값 전달을 바로잡음. v11은 사용자가 맡긴 개정 승인으로 WC-06에 Windows writer의 `TEMP`/`TMP` 확인을 더함)
+- 버전: v13 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v9의 WC-03A는 2026-12-30 사용자가 "2번은 고쳐"로 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록. v10은 사용자가 맡긴 개정 승인으로 WC-05의 줄 번호와 부여 값 전달을 바로잡음. v11은 사용자가 맡긴 개정 승인으로 WC-06에 Windows writer의 `TEMP`/`TMP` 확인을 더함. v12는 사용자가 맡긴 개정 승인으로 WC-07에 기존 실패의 재확인을 더하고, WC-06 뒤에 남은 일을 적음. v13은 사용자가 맡긴 개정 승인으로 측정 스크립트를 설치 파일 목록에서 빼는 단계를 WC-07에 더함)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -623,24 +623,27 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 
 **hold**: Windows CI 실행에는 push가 필요하다. push 승인 전에는 "Windows CI 미확인"으로 기록하고 이 작업을 승인할 수 있다. CI 결과는 plan 2의 관문 G2 전에 필요하다.
 
+**뒤에 할 일**: 2b와 4는 Windows CI 결과로 확인한다. 그 결과를 고치는 작업에서, 분리 실행된 supervisor 때문에 건너뛰는 실행 뒤 검출 테스트(`role-bridge-run`의 post-run detection, git hook, owned paths, 동시 lease 쓰기)를 같은 프로세스의 supervisor로 옮길 수 있는지도 본다. Windows CI가 Codex writer의 실행 뒤 검출을 확인하게 하기 위해서다.
+
 **커밋**: `test(bridge): Windows Codex 테스트 건너뛰기와 CI 목록 정리`
 
 ---
 
 ## WC-07 생성물 통합
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 미뤄 둔 생성물을 한 번에 다시 만들고 확인한다.
 
 **Files:**
-- 변경: `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
+- 변경: `MANIFEST.sha256`, `lib/installer/manifest.mjs`(`SOURCE_ONLY_FILES`), `tests/node/manifest.test.mjs`
+- 다시 만들지만 내용은 같음: `tests/node/fixtures/installed-layout-golden.json`(홈의 skill과 agent 파일만 기록)
 - 변경 없음(예상): `tests/installer-parity.json`(새 모듈 이름과 관련된 문자열이 없음), `rendering-baseline.json`(R3)
 
 **Parallel:**
 - Batch: B6
 - After: WC-01, WC-02, WC-03, WC-04, WC-05, WC-06
-- Paths: `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`, `tests/installer-parity.json`
+- Paths: `MANIFEST.sha256`, `lib/installer/manifest.mjs`, `tests/node/manifest.test.mjs`, `tests/node/fixtures/installed-layout-golden.json`, `tests/installer-parity.json`
 - Shared: `MANIFEST.sha256` (in-task), `installed-layout-golden.json` (in-task), `tests/installer-parity.json` (in-task)
 - Serial reason: 앞선 모든 작업의 파일 해시를 담는다
 
@@ -648,10 +651,11 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 
 **단계**
 
-- [ ] 1. `node scripts/build.mjs`
-- [ ] 2. `npm run update:baselines`. `rendering-baseline.json`이 바뀌면 멈추고 보고한다. R3 위반일 수 있다.
-- [ ] 3. `node scripts/update-manifest.mjs`
-- [ ] 4. 확인 명령을 실행한다. `check-installer-parity.mjs`가 실패하면 원인을 보고하고, 새 모듈 때문인 항목만 고친다.
+- [x] 1. `node scripts/build.mjs`
+- [x] 2. `npm run update:baselines`. `rendering-baseline.json`이 바뀌면 멈추고 보고한다. R3 위반일 수 있다.
+- [x] 2a. `scripts/probes`의 측정 스크립트 3개를 `SOURCE_ONLY_FILES`에 더한다. npm 패키지에 없는 파일이 `MANIFEST.sha256`에 적히면 패키지 설치가 `Manifest entry is missing`으로 멈춘다(`consumer.test.mjs` 10개 실패로 확인). `package.json`의 `files`는 바꾸지 않는다. `manifest.test.mjs`에 `scripts/probes`의 모든 파일이 이 목록에 있는지 보는 테스트를 더한다. plan 2의 새 측정 스크립트도 만들 때 이 목록에 넣는다.
+- [x] 3. `node scripts/update-manifest.mjs`
+- [x] 4. 확인 명령을 실행한다. `check-installer-parity.mjs`가 실패하면 원인을 보고하고, 새 모듈 때문인 항목만 고친다.
 
 **필수 검사**
 
@@ -659,6 +663,8 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 |---|---|
 | `npm run check:manifest`, `npm run check:baselines`, `node scripts/check-installer-parity.mjs` | 생성물 일치 |
 | C2 `tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/test-baselines.test.mjs tests/node/package.test.mjs tests/node/package-references.test.mjs tests/node/runtime-assets.test.mjs tests/node/runtime-core.test.mjs tests/node/consumer.test.mjs` | 생성물을 읽는 테스트(AC22) |
+| `tests/node/mcp-tools.test.mjs tests/node/mcp-env.test.mjs tests/node/mcp-auth.test.mjs tests/node/mcp-management.test.mjs tests/node/mcp-server-process.test.mjs` | 오래된 `MANIFEST.sha256` 때문에 이 작업 전부터 실패하던 항목이 통과하는지. 다른 이유의 실패가 남으면 보고한다 |
+| `tests/node/release-artifact.test.mjs tests/node/tui-package-consumer.test.mjs tests/node/upgrade-harness.test.mjs tests/node/management-operations.test.mjs tests/node/hardcoding-residual.test.mjs` | `lib/installer/manifest.mjs`의 패키지·소스 소비자 |
 
 **기준**: AC22. 새 모듈이 설치 결과에 있고 다른 설치 항목은 바뀌지 않았다.
 
