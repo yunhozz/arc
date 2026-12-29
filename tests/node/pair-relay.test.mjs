@@ -53,6 +53,7 @@ test('messages must be complete and consistent',()=>{
  assert.deepEqual(fields(verdict('pass',{findings:verdict('fail').body.findings}).body),['findings']);
  assert.deepEqual(fields({...verdict('fail').body,checks:[],findings:[]}),['checks']);
  assert.deepEqual(fields(work,'work_done'),['kind']);
+ assert.deepEqual(fields(verdict('pass',{checks:verdict('pass').body.checks.map((check,i)=>i?check:{...check,run:'failed'})}).body),['checks']);
  const deferred=pairRecord({criteria:[{id:'C1',text:'screen',deferToFinal:true}],turn:pair.turn});
  assert.deepEqual(messageProblems({pair:deferred,role:T,seq:2,kind:'verdict',body:verdict('pass',{criteria:[{id:'C1',verdict:'unverified',evidence:'final'}]}).body}),[]);
 });
@@ -168,6 +169,14 @@ test('a silent native member pauses and a second wake ends the pair',async t=>{
 test('a malformed block is asked for once and then escalated',async t=>{
  const f=await relay(t,{replies:[{kind:'work_done',seq:1,body:{}},{kind:'work_done',seq:1,body:{}}]}),pair=await f.run(1);
  assert.deepEqual([pair.state,pair.endReason],['escalated','format_invalid']);assert.deepEqual(f.calls,[['resume','impl-1']]);
+});
+
+test('a pass with a failed run is asked for once more in the same turn',async t=>{
+ const contradictory=judged(2,'pass');
+ contradictory.body.checks[0].run='failed';
+ const f=await relay(t,{replies:[done(1),contradictory,judged(2,'pass')]}),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.endReason,pair.rounds.length],['passed','verified',2]);
+ assert.deepEqual(f.calls.filter(([name])=>['run','resume'].includes(name)),[['run','test-1'],['resume','test-1']]);
 });
 
 test('files changed during a check void the verdict',async t=>{
@@ -878,7 +887,7 @@ for(const operation of ['result','record']){
  });
 }
 
-async function realCooperativeFixture(t){
+async function realCooperativeFixture(t,extraChecks=[]){
  const cwd=await pairHome(t);
  const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
  git('init','-b','main');
@@ -901,7 +910,7 @@ async function realCooperativeFixture(t){
  state.revision=1;
  state.records.push({kind:'approval',messageRef:'fixture:approve',requestId:'fixture:approval',revision:1,actor,
   source:'operator-attested',scopeVersion:0,targetVersion:state.targetVersion,data:{approvalVersion:1,documentVersion:1}});
- state.tasks.push({id:'T1',paths:[path.join(cwd,'src/a.mjs')],criteria:['works'],requiredChecks:[descriptor],dependencies:[],
+ state.tasks.push({id:'T1',paths:[path.join(cwd,'src/a.mjs')],criteria:['works'],requiredChecks:[descriptor,...extraChecks.map(args=>({...descriptor,args}))],dependencies:[],
   approvalRef:'fixture:approve',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:state.targetVersion,status:'pending'});
  state.intents.push({requestId:'impl-assignment',operation:'assign-agent',taskId:'T1',status:'succeeded',
   fingerprint:SHA('a'),correlation:'fixture',paths:[path.join(cwd,'src/a.mjs')],target:state.target});
@@ -910,6 +919,36 @@ async function realCooperativeFixture(t){
  await fs.writeFile(path.join(cwd,'src/a.mjs'),'export default 2;\n');
  return {cwd,workflowId,observed,descriptor};
 }
+
+test('a pair that fixed the same check twice ends in an allowed acceptance',async t=>{
+ const {cwd,workflowId,observed,descriptor}=await realCooperativeFixture(t,[['--help']]);
+ const firstFails=seq=>{
+  const reply=judged(seq,'fail');
+  reply.body.checks[1]=verdict('pass').body.checks[1];
+  return reply;
+ };
+ const f=await relay(t,{replies:[done(1),firstFails(2),done(3,['F1']),firstFails(4),done(5,['F1']),judged(6,'pass')],over:{
+  snapshot:async()=>({head:observed.head,changed:{'src/a.mjs':'modified'}})
+ }},{cwd,target:{realpath:cwd,head:observed.head,gitCommonDir:observed.gitCommonDir},
+  checks:[{id:'K1',descriptor},{id:'K2',descriptor:{...descriptor,args:['--help']}}],delegatedBy:{actorId:'fixture',messageRef:'fixture:approve'}});
+ f.ports.cooperative=(command,input,delegation)=>runCooperativeCommand({cwd,workflowId,command,input,delegation});
+ const {resumeDispatch}=f.ports;
+ let fixes=0;
+ f.ports.resumeDispatch=async(id,brief)=>{
+  if(id==='impl-1')await fs.writeFile(path.join(cwd,'src/a.mjs'),`export default 'fix ${++fixes}';\n`);
+  return resumeDispatch(id,brief);
+ };
+ const pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.endReason,fixes],['passed','verified',2]);
+ execFileSync('git',['add','src/a.mjs'],{cwd});
+ const {state,changeFingerprints}=await f.ports.cooperative('status');
+ const changeFingerprint=changeFingerprints.tasks.T1;
+ assert.deepEqual(state.findings.map(item=>[item.status,item.changeFingerprint===changeFingerprint]),[['closed',false],['closed',true]]);
+ const accepted=await f.ports.cooperative('prepare',{requestId:'accept-T1',expectedRevision:state.revision,actor:{id:'fixture',role:'orchestrator'},
+  operation:'accept',taskId:'T1',arguments:{messageRef:'fixture:accepted',criteria:['works'],
+   checkIds:state.checks.slice(-2).map(item=>item.id),findingIds:state.findings.map(item=>item.id),changeFingerprint}});
+ assert.equal(accepted.decision,'allow',accepted.reason);
+});
 
 test('T5 real cooperative target hold is audited and one resume prepares a new request',async t=>{
  const {cwd,workflowId,observed,descriptor}=await realCooperativeFixture(t);

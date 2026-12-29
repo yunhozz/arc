@@ -324,6 +324,50 @@ test('W1: two unstaged tasks are checked first, then staged, accepted and commit
  assert.equal(status.state.checks.length,2);
 });
 
+test('a task fixed twice with two required checks is accepted, committed and reconciled',multiPlanGit,async t=>{
+ const f=await multiPlanRepo(t),taskId='alpha-T1',filename=taskId+'.mjs',tester={id:'tester:'+taskId,role:'tester'};
+ const [k1,k2]=['--version','--help'].map(arg=>({executable:process.execPath,args:[arg],cwd:f.root,env:{},outputs:[]}));
+ const task={id:taskId,paths:[path.join(f.root,filename),...f.documents.map(doc=>doc.path)],criteria:['works'],requiredChecks:[k1,k2],dependencies:[],
+  approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1};
+ await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:'+taskId,data:{kind:'task',task}}});
+ const agentId=await f.assign(task);
+ let changeFingerprint;
+ const edit=async version=>{
+  await f.write(filename,`export default ${version};\n`);
+  f.git('add',filename);
+  changeFingerprint=(await f.status()).changeFingerprints.tasks[taskId];
+ };
+ const judge=async(verdicts,findingIds=[])=>{
+  const runs=[];
+  for(const [index,descriptor] of [k1,k2].entries()){
+   const data={scope:'task',actor:tester,descriptor,changeFingerprint};
+   const intent=await f.invoke('prepare',{operation:'check',taskId,arguments:{...data,findingIds}});
+   runs.push([intent.requestId,{...data,taskId,verdict:verdicts[index]}]);
+  }
+  for(const [intentId,data] of runs){
+   const passed=data.verdict==='proven';
+   const out=await f.submit('result',{intentId,result:{status:passed?'succeeded':'failed',messageRef:'checked:'+intentId,data}});
+   assert.equal(out.decision,passed?'allow':'hold',out.reason);
+  }
+  return runs.map(([id])=>id);
+ };
+ const resolve=id=>f.invoke('record',{evidence:{kind:'finding',messageRef:'resolve:'+id,data:{action:'resolve',id,actor:{id:agentId,role:'implementer'},changeFingerprint}}});
+ await edit(1);
+ const first=(await judge(['unmet','proven']))[0]+':failure';
+ await edit(2);
+ await resolve(first);
+ const second=(await judge(['unmet','proven'],[first]))[0]+':failure';
+ await edit(3);
+ await resolve(second);
+ const checkIds=await judge(['proven','proven'],[second]);
+ const {state}=await f.status();
+ assert.deepEqual(state.findings.map(item=>[item.id,item.status,item.changeFingerprint===changeFingerprint]),[[first,'closed',false],[second,'closed',true]]);
+ const accepted=await f.invoke('prepare',{operation:'accept',taskId,arguments:{messageRef:'accepted:'+taskId,criteria:task.criteria,checkIds,findingIds:[first,second],changeFingerprint}});
+ const reconciled=await f.commitTask(taskId,accepted.requestId);
+ assert.equal(reconciled.decision,'allow',reconciled.reason);
+ assert.equal((await f.status()).state.tasks[0].status,'committed');
+});
+
 async function registerWith(f,template,extra){
  const task={...template,id:'alpha-T1',paths:[path.join(f.root,'alpha-T1.mjs'),path.join(f.root,extra),...f.documents.map(doc=>doc.path)]};
  await f.invoke('record',{evidence:{kind:'acceptance-evidence',messageRef:'contract:alpha-T1',data:{kind:'task',task}}});

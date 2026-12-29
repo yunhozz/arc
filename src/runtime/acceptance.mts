@@ -43,7 +43,9 @@ function checkEvidence(state:JsonInput,task:JsonInput,a:JsonInput,changes:JsonIn
  const latest=task.requiredChecks.map((d:JsonInput)=>checks.filter((c:JsonInput)=>same(c.descriptor,d)).at(-1));
  if(!task.requiredChecks.length||latest.some((c:JsonInput)=>!c||c.stale||c.status!=='passed'||c.verdict!=='proven'||!text(c.resultRef)||c.source!=='operator-attested'||canonicalCooperativeRole(c.verificationActor?.role)!=='tester'||!text(c.verificationActor.id)||state.assignments.some((a:JsonInput)=>a.agentId===c.verificationActor.id)||c.changeFingerprint!==a.changeFingerprint)||!exact(a.checkIds,latest.map((c:JsonInput)=>c?.id)))return false;
  const findings=state.findings.filter((f:JsonInput)=>f.scope==='task'&&f.taskId===task.id);
- return exact(a.findingIds,findings.map((f:JsonInput)=>f.id))&&findings.every((f:JsonInput)=>f.status==='closed'&&text(f.resolutionRef)&&text(f.recheckRef)&&f.resolutionActor?.role==='implementer'&&canonicalCooperativeRole(f.recheckActor?.role)==='tester'&&f.changeFingerprint===a.changeFingerprint);
+ // A closed finding cannot be rechecked again; the current pass of its own required check covers later changes.
+ const passedNow=(checkId:JsonInput)=>{const source=checks.find((c:JsonInput)=>c.id===checkId);return !!source&&latest.some((c:JsonInput)=>same(c.descriptor,source.descriptor));};
+ return exact(a.findingIds,findings.map((f:JsonInput)=>f.id))&&findings.every((f:JsonInput)=>f.status==='closed'&&text(f.resolutionRef)&&text(f.recheckRef)&&f.resolutionActor?.role==='implementer'&&canonicalCooperativeRole(f.recheckActor?.role)==='tester'&&(f.changeFingerprint===a.changeFingerprint||passedNow(f.checkId)));
 }
 function waitingFor(state:JsonInput,task:JsonInput,predecessor:JsonInput){
  if(task.status!=='pending'||state.intents.some((i:JsonInput)=>i.taskId===task.id&&i.operation==='assign-agent'&&['prepared','unknown','mismatch','succeeded'].includes(i.status)))return false;

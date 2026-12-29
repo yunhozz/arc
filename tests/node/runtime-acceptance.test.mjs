@@ -169,6 +169,39 @@ test('legacy qa finding recheck satisfies acceptance',()=>{
  assert.equal(accept(f).decision,'allow');
  assert.equal(f.state.findings[0].recheckActor.role,'qa');
 });
+// The required check passed at fingerprint a; its earlier failure and the finding belong to fingerprint b.
+function recheckedFindingFixture(){
+ const f=fixture(),{state,request}=f;
+ state.checks.unshift({...structuredClone(state.checks[0]),id:'failed',status:'failed',verdict:'unmet',changeFingerprint:hash('b'),resultRef:'tester:failed'});
+ state.findings.push({id:'F1',checkId:'failed',scope:'task',taskId:'T1',status:'closed',resolutionRef:'fix',resolutionActor:{id:'implementer',role:'implementer'},recheckRef:'recheck',recheckActor:{id:'qa1',role:'tester'},changeFingerprint:hash('b')});
+ request.arguments.findingIds=['F1'];
+ return f;
+}
+for(const [name,mutate] of [
+ ['at an older fingerprint',()=>{}],
+ ['at the current fingerprint',f=>{f.state.findings[0].changeFingerprint=hash('a');}]
+])test(`a finding closed ${name} allows acceptance, commit and reconcile once its check passes`,()=>{
+ const f=recheckedFindingFixture();
+ mutate(f);
+ const d=reconcile(prepared(accepted(f)));
+ assert.equal(d.decision,'allow',d.reason);
+});
+test('a finding closed at an older fingerprint holds without a current pass of its own required check',async t=>{
+ const cases={
+  'check is not required':f=>{f.state.checks[0].descriptor={...f.state.checks[0].descriptor,args:['other']};},
+  'check record is missing':f=>{f.state.findings[0].checkId='missing';},
+  'finding has no check':f=>{delete f.state.findings[0].checkId;},
+  'latest result is from the older fingerprint':f=>{f.state.checks[1].changeFingerprint=hash('b');},
+  'latest result failed':f=>{Object.assign(f.state.checks[1],{status:'failed',verdict:'unmet'});},
+  'finding is only resolved':f=>{f.state.findings[0].status='resolved';},
+  'finding has no recheck':f=>{delete f.state.findings[0].recheckRef;}
+ };
+ for(const [name,mutate] of Object.entries(cases))await t.test(name,()=>{
+  const f=recheckedFindingFixture();
+  mutate(f);
+  assertAcceptanceHold(accept(f),'Exact criteria, current required Tester checks and closed findings required');
+ });
+});
 test('acceptedFingerprintCannotCommitDifferentIndex',()=>{for(const mutate of [f=>f.gitEvidence.indexTree=oid('d'),f=>f.gitEvidence.stagedFingerprint=hash('d'),f=>f.evidence.changes.tasks.T1=hash('d'),f=>f.state.tasks[0].criteria=['changed']]){const f=accepted();mutate(f);assert.equal(prepare(f).decision,'hold');}});
 test('unrelatedStagedPathsHold',()=>{const f=fixture();f.gitEvidence.stagedPaths.push('other.mjs');assert.equal(accept(f).decision,'hold');const g=fixture();g.state.tasks.push({...g.state.tasks[0],id:'T2'});assert.equal(accept(g).decision,'hold','overlapping another task must hold');});
 test('unstagedScopedChangesHold',()=>{for(const key of ['workingPaths','untrackedPaths']){const f=fixture();f.gitEvidence[key]=['code.mjs'];assert.equal(accept(f).decision,'hold');}});

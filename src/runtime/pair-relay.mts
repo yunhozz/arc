@@ -165,7 +165,7 @@ export function messageProblems({pair,role,seq,kind,body}:{pair:PairRecord;role:
  const validFindings=list(body.findings,finding=>exact(finding,'id severity location summary expected actual') &&
   Object.values(finding).every(text));
  if(!validChecks || !unique(body.checks.map((check:Dict)=>check.checkId)) ||
-  (passing && body.checks.some((check:Dict)=>check.verdict==='unmet')) ||
+  (passing && body.checks.some((check:Dict)=>check.verdict==='unmet' || check.run==='failed')) ||
   (body.result==='fail' && !body.checks.some((check:Dict)=>check.verdict==='unmet') && validFindings && !body.findings.length))
   add('checks','requested checks and evidence consistent with the result');
  if(!list(body.criteria,criterion=>exact(criterion,'id verdict evidence') && VERDICTS.includes(criterion.verdict) && nullableText(criterion.evidence)) ||

@@ -1312,7 +1312,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.t
 
 **Spec과 AC:** 4.8, U13. AC3, AC10
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/runtime-acceptance.test.mjs`에 아래 경우를 더한다. 검사는 현재 지문 `a`에서 통과했고, finding은 지문 `b`에서 닫혔다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/runtime-acceptance.test.mjs`에 아래 경우를 더한다. 검사는 현재 지문 `a`에서 통과했고, finding은 지문 `b`에서 닫혔다.
 
 | 경우 | 결과 |
 |---|---|
@@ -1325,11 +1325,11 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.t
 
   수락한 뒤 commit 준비와 `reconcile`도 `allow`인지 같은 상태로 이어서 확인한다.
 
-- [ ] **2단계: 실패하는 통합 테스트.** `tests/node/runtime-workflow.integration.test.mjs`에 짝 없이 실제 Git 저장소로 확인하는 테스트를 더한다. 필수 검사 `K1`, `K2`에서 `K1`만 실패 → 수정 → `K1` 실패, `K2` 통과 → 수정 → 둘 다 통과 → `accept`, `commit`, `reconcile`이 모두 `allow`다. `tests/node/pair-relay.test.mjs`에는 같은 판정 순서로 짝이 `passed/verified`가 된 뒤 실제 cooperative 상태의 `accept`가 `allow`인 테스트와, `result: 'pass'`인데 `run: 'failed'`인 검사가 있으면 `messageProblems`가 `checks`를 알리고 같은 차례에 한 번 다시 묻는 테스트를 더한다.
+- [x] **2단계: 실패하는 통합 테스트.** `tests/node/runtime-workflow.integration.test.mjs`에 짝 없이 실제 Git 저장소로 확인하는 테스트를 더한다. 필수 검사 `K1`, `K2`에서 `K1`만 실패 → 수정 → `K1` 실패, `K2` 통과 → 수정 → 둘 다 통과 → `accept`, `commit`, `reconcile`이 모두 `allow`다. `tests/node/pair-relay.test.mjs`에는 같은 판정 순서로 짝이 `passed/verified`가 된 뒤 실제 cooperative 상태의 `accept`가 `allow`인 테스트와, `result: 'pass'`인데 `run: 'failed'`인 검사가 있으면 `messageProblems`가 `checks`를 알리고 같은 차례에 한 번 다시 묻는 테스트를 더한다.
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 4단계의 명령을 실행한다. 예상: 새 테스트가 `closed findings required` hold와 빠진 형식 오류로 실패한다.
+- [x] **3단계: RED 확인.** BUILD 뒤 4단계의 명령을 실행한다. 예상: 새 테스트가 `closed findings required` hold와 빠진 형식 오류로 실패한다.
 
-- [ ] **4단계: 구현과 GREEN 확인.** `checkEvidence`의 작업 분기에서 finding의 지문 비교를 `f.changeFingerprint===a.changeFingerprint`이거나 `latest`에 `f.checkId` 검사와 descriptor가 같은 항목이 있음으로 바꾼다. `latest`는 앞줄에서 현재 지문의 통과가 확인된 필수 검사다. `messageProblems`는 `pass`일 때 `run: 'failed'`인 검사를 거부한다. BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **4단계: 구현과 GREEN 확인.** `checkEvidence`의 작업 분기에서 finding의 지문 비교를 `f.changeFingerprint===a.changeFingerprint`이거나 `latest`에 `f.checkId` 검사와 descriptor가 같은 항목이 있음으로 바꾼다. `latest`는 앞줄에서 현재 지문의 통과가 확인된 필수 검사다. `messageProblems`는 `pass`일 때 `run: 'failed'`인 검사를 거부한다. BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/runtime-acceptance.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-service.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-evaluate.test.mjs tests/node/runtime-assignment.test.mjs tests/node/runtime-external.test.mjs tests/node/runtime-legacy-plan-amend.test.mjs tests/node/runtime-version-transition.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/manifest.test.mjs
