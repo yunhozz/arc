@@ -33,6 +33,24 @@ function defaultRunner({args,cwd}:{args:string[];cwd:string}){
  Object.assign(env,{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:process.platform==='win32'?'NUL':'/dev/null',GIT_OPTIONAL_LOCKS:'0',GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0'});
  return spawnGitSync(['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.untrackedCache=false',...args],{cwd,env,encoding:'buffer',maxBuffer:16*1024*1024,timeout:10000,windowsHide:true});
 }
+export type FileChange={path:string;status:string;oldMode:string;newMode:string};
+const rawDiffArgs=['--raw','--no-abbrev','-z','--no-renames','--no-ext-diff','--no-textconv'];
+function fileChanges(bytes:Uint8Array):FileChange[]{
+ const output=text(bytes);if(!output)return [];
+ if(!output.endsWith('\0'))throw Error('Incomplete Git change output');
+ const fields=output.slice(0,-1).split('\0'),changes:FileChange[]=[];
+ for(let i=0;i<fields.length;i+=2){
+  const match=/^:(\d{6}) (\d{6}) [a-f0-9]+ [a-f0-9]+ ([A-Z])$/.exec(fields[i]),file=fields[i+1];
+  if(!match||!gitPath(file))throw Error('Invalid Git change');
+  changes.push({path:file,status:match[3],oldMode:match[1],newMode:match[2]});
+ }
+ if(!unique(changes.map(change=>change.path)))throw Error('Invalid Git change');
+ return changes.sort((a,b)=>a.path<b.path?-1:1);
+}
+/** A file was added, deleted, replaced by another type, or changed its mode. */
+export function fileSetChanged(changes:FileChange[],untracked:string[]=[]):boolean{
+ return untracked.length>0||changes.some(change=>change.status!=='M'||change.oldMode!==change.newMode);
+}
 /** Construct Git tree object IDs in memory from the complete stage-0 index.
  * No write-tree/hash-object -w or other repository mutation is needed. */
 function indexTree(bytes:Uint8Array,objectLength:number){
@@ -366,10 +384,10 @@ export async function readAssignmentGitEvidence({target,documents,revisions=[]}:
 }
 
 /** Cooperative observations come only from local read-only Git queries. */
-export async function readCooperativeCommitGitEvidence({target,commit,gitRunner=defaultRunner,documents=[]}:{target:Dict;commit?:string;gitRunner?:GitRunner;documents?:Dict[]}){
+export async function readCooperativeCommitGitEvidence({target,commit,gitRunner=defaultRunner,documents=[],stagedChanges=false}:{target:Dict;commit?:string;gitRunner?:GitRunner;documents?:Dict[];stagedChanges?:boolean}){
  if(commit!==undefined&&!oid(commit))throw Error('Invalid commit object ID');
  const evidence=await readGitEvidence({target,gitRunner});
- if(commit===undefined&&!documents.length)return evidence;
+ if(commit===undefined&&!documents.length&&!stagedChanges)return evidence;
  const run=async (args:string[])=>{const r=await gitRunner({args,cwd:target.realpath});if(r?.status!==0||r.error||!(Buffer.isBuffer(r.stdout)||typeof r.stdout==='string'))throw Error('Commit evidence query failed');return Buffer.from(r.stdout);};
  const objectHash=async (object:string,file:string)=>{
   const output=await run(['ls-tree','-z',object,'--',file]);
@@ -380,7 +398,8 @@ export async function readCooperativeCommitGitEvidence({target,commit,gitRunner=
  };
  const observations:Dict={};
  if(!documents.every(document=>gitPath(document?.gitPath)))throw Error('Invalid approved document path');
- if(commit===undefined){
+ if(stagedChanges)observations.stagedChanges=fileChanges(await run(['diff','--cached',...rawDiffArgs,'--']));
+ if(commit===undefined&&documents.length){
   const index=await run(['ls-files','--stage','-z']);
   if(indexTree(index,target.head.length)!==evidence.indexTree)throw Error('Git changed during commit observation');
   const modes=new Map(text(index).split('\0').filter(Boolean).map(entry=>{
@@ -413,7 +432,7 @@ export async function readCooperativeCommitGitEvidence({target,commit,gitRunner=
     copyValid:original.ok,progressOnly:original.ok&&regular&&progressRecordsOnly(original.bytes!,staged!,progressOptions),
    });
   }
- }else{
+ }else if(commit!==undefined){
   const metadata=text(await run(['show','--no-patch','--format=%H%n%P%n%T',commit])).trimEnd().split('\n');
   if(metadata.length!==3||metadata[0]!==commit||!metadata.every(oid))throw Error('Expected exact single-parent commit');
   const committedPaths=paths(await run(['diff-tree','--no-commit-id','--name-only','-r','-z',commit,'--']));
@@ -429,6 +448,63 @@ export async function readCooperativeCommitGitEvidence({target,commit,gitRunner=
  const after=await readGitEvidence({target,gitRunner});
  if(!equal(evidence,after))throw Error('Git changed during commit observation');
  return {...evidence,...observations};
+}
+
+type GitRead=(args:string[])=>Promise<Buffer>;
+/** Read worktree changes between two equal observations of the target, HEAD, index and changed paths. */
+async function observeChanges<T>({target,gitRunner}:{target:Dict;gitRunner:GitRunner},read:(run:GitRead,evidence:Dict)=>Promise<T>):Promise<T>{
+ const evidence=await readGitEvidence({target,gitRunner});
+ const result=await read(async args=>{
+  const r=await gitRunner({args,cwd:target.realpath});
+  if(r?.status!==0||r.error||!Buffer.isBuffer(r.stdout))throw Error('Git change query failed');
+  return r.stdout;
+ },evidence);
+ if(!equal(evidence,await readGitEvidence({target,gitRunner})))throw Error('Git changed during change observation');
+ return result;
+}
+/** Kinds of change from HEAD to the worktree, with the paths that are not staged yet. */
+export async function readFileSetChanges({target,gitRunner=defaultRunner}:{target:Dict;gitRunner?:GitRunner}):Promise<{changes:FileChange[];untracked:string[];unstaged:string[]}>{
+ return observeChanges({target,gitRunner},async(run,evidence)=>({
+  changes:fileChanges(await run(['diff',...rawDiffArgs,'HEAD','--'])),
+  untracked:evidence.untrackedPaths,unstaged:evidence.workingPaths,
+ }));
+}
+/** An untracked file in the form of a Git diff; a link shows its target and is never followed. */
+async function newFileDiff(root:string,file:string){
+ const filename=path.join(root,...file.split('/'));
+ await inspectPath(path.dirname(filename),{directory:true});
+ let mode='120000',bytes:Buffer;
+ if((await fs.lstat(filename)).isSymbolicLink())bytes=Buffer.from(await fs.readlink(filename));
+ else{
+  const handle=await openNoFollow(filename,constants.O_RDONLY|constants.O_NONBLOCK);
+  try{
+   const stat=await handle.stat();
+   if(!stat.isFile())throw Error('Review diff requires regular files');
+   mode=stat.mode&0o100?'100755':'100644';
+   bytes=await handle.readFile() as Buffer;
+  }finally{await handle.close();}
+ }
+ const header=`diff --git a/${file} b/${file}\nnew file mode ${mode}\n`;
+ if(!bytes.length)return header;
+ if(bytes.includes(0))return header+`Binary file ${file}: ${bytes.length} bytes, ${hash(bytes)}\n`;
+ const lines=bytes.toString('utf8').split('\n'),complete=lines.at(-1)==='';
+ if(complete)lines.pop();
+ const count=lines.length===1?'1':'1,'+lines.length;
+ return header+`--- /dev/null\n+++ b/${file}\n@@ -0,0 +${count} @@\n`+lines.map(line=>'+'+line+'\n').join('')+(complete?'':'\\ No newline at end of file\n');
+}
+/** The diff from HEAD to the worktree inside the given paths. Other changes appear by path only. */
+export async function readReviewDiff({target,paths:scopePaths,gitRunner=defaultRunner}:{target:Dict;paths:string[];gitRunner?:GitRunner}):Promise<string>{
+ const scope=Array.isArray(scopePaths)?scopePaths.map(entry=>typeof entry==='string'?entry.replace(/\/$/,''):entry):[];
+ if(!scope.length||!scope.every(gitPath))throw Error('Invalid review paths');
+ const inScope=(file:string)=>scope.some(entry=>file===entry||file.startsWith(entry+'/'));
+ return observeChanges({target,gitRunner},async(run,evidence)=>{
+  const diff=await run(['-c','core.quotePath=false','diff','HEAD','--no-renames','--no-ext-diff','--no-textconv','--no-color','--src-prefix=a/','--dst-prefix=b/','--',...scope]);
+  const parts=[diff.toString('utf8')];
+  for(const file of evidence.untrackedPaths.filter(inScope))parts.push(await newFileDiff(target.realpath,file));
+  const others=[...new Set<string>([...evidence.stagedPaths,...evidence.workingPaths,...evidence.untrackedPaths])].filter(file=>!inScope(file)).sort();
+  if(others.length)parts.push('Other changed paths (content not shown):\n'+others.map(file=>`- ${file}\n`).join(''));
+  return parts.join('');
+ });
 }
 
 const validGitPaths=(values:unknown)=>Array.isArray(values)&&values.every(gitPath)&&unique(values);

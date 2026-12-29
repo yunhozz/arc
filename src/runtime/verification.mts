@@ -100,10 +100,18 @@ function authorized(state:JsonInput,task:JsonInput){
  const a=approval(state,task?.id);
  return task&&!task.invalidated&&a&&a.source==='operator-attested'&&a.targetVersion===state.targetVersion&&task.scopeVersion===a.scopeVersion&&task.targetVersion===state.targetVersion&&task.approvalRef===a.messageRef&&task.approvalVersion===a.data.approvalVersion&&task.documentVersion===a.data.documentVersion;
 }
-const FINAL_SCOPES=['initial','recheck'];
+const FINAL_SCOPES=['initial','recheck','staged'];
 const findingOrigin=(scope:JsonInput,operation:JsonInput)=>scope!=='final'?'check':operation==='review'?'final-review':'final-test';
 const finalReviewBegun=(state:JsonInput)=>state.intents.some((i:JsonInput)=>i.operation==='review'&&i.scope==='final'&&!i.stale);
 const finalReviewBegunReason='The final review has begun; correct final Reviewer findings through Implementer and a final Reviewer recheck';
+const pendingFollowUps=(state:JsonInput)=>state.tasks.filter((task:JsonInput)=>task.followUp&&task.status==='pending'&&!task.invalidated);
+function stagedCheckReason(state:JsonInput,a:JsonInput){
+ const pending=pendingFollowUps(state);
+ if(a.findingIds!==undefined)return 'A staged check takes no findingIds; it confirms closed findings after staging';
+ if(pending.length!==1)return `A staged check needs exactly one pending follow-up task; pending: ${pending.map((task:JsonInput)=>task.id).join(', ')||'none'}`;
+ const open=state.findings.filter((finding:JsonInput)=>finding.scope==='final'&&finding.status!=='closed').map((finding:JsonInput)=>finding.id);
+ return open.length?`A staged check needs every final finding closed; not closed: ${open.join(', ')}`:null;
+}
 function descriptorValid(state:JsonInput,d:JsonInput,operation:JsonInput,scope:JsonInput){
  if(operation==='check'&&scope==='final')return fields(d,['kind','finalScope'])&&d.kind==='final-test'&&FINAL_SCOPES.includes(d.finalScope);
  if(operation==='review')return fields(d,['kind','paths'])&&d.kind==='source-review'&&list(d.paths)&&d.paths.length>0&&d.paths.every((p:JsonInput)=>absolute(p)&&within(state.target.realpath,p));
@@ -241,29 +249,32 @@ export function evaluateCooperativeVerification({state,request,evidence}:{state:
  if(a.scope==='task'&&(!authorized(state,t)||t.status==='held'||request.operation==='review'||!t.requiredChecks.some((d:JsonInput)=>same(d,a.descriptor))))return hold(state,'verification-task','Current task approval and exact assigned check required; Reviewer is final only');
  const origin=findingOrigin('final',request.operation);
  const finalCorrection=a.scope==='final'&&Array.isArray(a.findingIds)&&state.findings.some((f:JsonInput)=>f.origin===origin&&f.status==='resolved'&&a.findingIds?.includes(f.id));
+ const staged=request.operation==='check'&&a.scope==='final'&&a.descriptor?.finalScope==='staged';
  if(a.scope==='final'){
   if(request.operation==='check'){
    if(request.taskId!==undefined)return hold(state,'verification-final','Final-mode Tester check takes no taskId');
    if(!descriptorValid(state,a.descriptor,request.operation,a.scope))return hold(state,'verification-final','Final-mode Tester check requires descriptor {kind: "final-test", finalScope: "initial" or "recheck"}');
+   const reason=staged?stagedCheckReason(state,a):null;
+   if(reason)return hold(state,'verification-final-staged',reason);
    const ids=a.findingIds;
-   const valid=a.descriptor.finalScope==='initial'
+   const valid=staged||(a.descriptor.finalScope==='initial'
     ?ids===undefined||Array.isArray(ids)&&ids.length===0
-    :list(ids)&&ids.length>0&&ids.every((id:JsonInput)=>state.findings.some((f:JsonInput)=>f.id===id&&f.origin==='final-test'&&f.status==='resolved'));
+    :list(ids)&&ids.length>0&&ids.every((id:JsonInput)=>state.findings.some((f:JsonInput)=>f.id===id&&f.origin==='final-test'&&f.status==='resolved')));
    if(!valid)return hold(state,'verification-final','finalScope recheck requires findingIds of resolved final-test findings; initial takes no findingIds');
-   if(finalReviewBegun(state))return hold(state,'verification-final-test',finalReviewBegunReason);
+   if(!staged&&finalReviewBegun(state))return hold(state,'verification-final-test',finalReviewBegunReason);
   }else if(request.taskId!==undefined)return hold(state,'verification-final','Final review takes no taskId');
   if(request.operation==='review'&&!finalCorrection){
    const findings=state.findings.filter((f:JsonInput)=>f.origin==='final-test'&&f.status!=='closed').map((f:JsonInput)=>f.id);
    const checks=state.intents.filter((i:JsonInput)=>i.operation==='check'&&i.scope==='final'&&!i.stale&&['prepared','unknown','mismatch'].includes(i.status)).map((i:JsonInput)=>i.requestId);
    if(findings.length||checks.length)return hold(state,'verification-final-test',`Initial final review requires concluded final-mode Tester work; open findings: ${findings.join(', ')||'none'}; unrecorded checks: ${checks.join(', ')||'none'}`);
   }
-  const unaccepted=state.tasks.filter((t:JsonInput)=>!authorized(state,t)||!(['accepted','committed'].includes(t.status)||finalCorrection&&t.followUp&&t.status==='pending'));
+  const unaccepted=state.tasks.filter((t:JsonInput)=>!authorized(state,t)||!(['accepted','committed'].includes(t.status)||(finalCorrection||staged)&&t.followUp&&t.status==='pending'));
   if(!state.tasks.length||unaccepted.length){
    const reason='Final review follows accepted tasks and required task checks';
    return hold(state,'verification-final',unaccepted.length?`${reason}; not accepted: ${unaccepted.map((task:JsonInput)=>task.id).join(', ')}`:reason);
   }
  }
- if(a.scope==='final'&&!finalCorrection&&state.tasks.some((task:JsonInput)=>task.requiredChecks.some((descriptor:JsonInput)=>!state.checks.some((c:JsonInput)=>c.scope==='task'&&c.taskId===task.id&&c.operation==='check'&&!c.stale&&c.status==='passed'&&c.verdict==='proven'&&text(c.resultRef)&&canonicalCooperativeRole(c.verificationActor?.role)==='tester'&&same(c.descriptor,descriptor)&&(c.changeFingerprint===evidence.changes?.tasks?.[task.id]||task.status==='committed'&&state.commits?.some((commit:JsonInput)=>commit.taskId===task.id&&commit.observationSource==='local-git'&&commit.fingerprint===c.changeFingerprint&&commit.postCommitFingerprint===evidence.changes?.tasks?.[task.id]))))))return hold(state,'verification-final-checks','Initial final review requires current task Tester evidence');
+ if(a.scope==='final'&&!finalCorrection&&!staged&&state.tasks.some((task:JsonInput)=>task.requiredChecks.some((descriptor:JsonInput)=>!state.checks.some((c:JsonInput)=>c.scope==='task'&&c.taskId===task.id&&c.operation==='check'&&!c.stale&&c.status==='passed'&&c.verdict==='proven'&&text(c.resultRef)&&canonicalCooperativeRole(c.verificationActor?.role)==='tester'&&same(c.descriptor,descriptor)&&(c.changeFingerprint===evidence.changes?.tasks?.[task.id]||task.status==='committed'&&state.commits?.some((commit:JsonInput)=>commit.taskId===task.id&&commit.observationSource==='local-git'&&commit.fingerprint===c.changeFingerprint&&commit.postCommitFingerprint===evidence.changes?.tasks?.[task.id]))))))return hold(state,'verification-final-checks','Initial final review requires current task Tester evidence');
  const expected=request.operation==='review'?'reviewer':'tester';
  if(a.actor?.role!==expected)return hold(state,'verification-independence',`Verification actor role must be ${expected} for ${request.operation}; final findings use a followUp task and a recheck by the role that found them`);
  if(a.actor.id===request.actor.id)return hold(state,'verification-independence','The verification actor must differ from the Orchestrator actor');
@@ -288,11 +299,20 @@ function outcome({state,request,evidence}:{state:JsonInput;request:JsonInput;evi
  const valid=matches&&['succeeded','failed','unknown','mismatch'].includes(r.status);
  const fresh=!intent.stale&&intent.changeFingerprint===current(state,intent.scope,intent.taskId,evidence?.changes)&&(intent.scope==='task'||intent.scopeVersion===state.scopeVersion)&&intent.targetVersion===state.targetVersion&&same(intent.target,state.target)&&same(intent.versions,state.versions)&&independent(state,verificationActor,intent.taskId)&&same(intent.approval,approval(state,intent.taskId))&&intent.taskFingerprint===fingerprintRequest(intent.scope==='final'?state.tasks:state.tasks.find((t:JsonInput)=>t.id===intent.taskId));
  const status=!valid?'mismatch':r.status;
- const contentHash=intent.scope==='task'?evidence?.changes?.content?.tasks?.[intent.taskId]:undefined;
+ const contentHash=current(state,intent.scope,intent.taskId,evidence?.changes?.content);
  const content=contentHash===undefined?{}:{contentFingerprint:contentHash};
  const check={id:intent.requestId,operation:intent.operation,scope:intent.scope,taskId:intent.taskId,descriptor:structuredClone(intent.descriptor),verificationActor:structuredClone(verificationActor),changeFingerprint:intent.changeFingerprint,resultRef:r?.messageRef,verdict:valid?d.verdict:'unverified',status:fresh&&status==='succeeded'&&d.verdict==='proven'?'passed':status==='failed'||d?.verdict==='unmet'?'failed':'unverified',stale:!fresh,source:'operator-attested',...content};
  const findings=[];
- if(check.status==='failed')findings.push({id:intent.requestId+':failure',checkId:check.id,scope:intent.scope,taskId:intent.taskId,origin:findingOrigin(intent.scope,intent.operation),status:'open',source:'operator-attested',messageRef:r.messageRef});
+ if(check.status==='failed'){
+  // The same result can be recorded again after unknown or mismatch, so the origin does not depend on the present finding status.
+  const id=intent.requestId+':failure',staged=intent.descriptor?.finalScope==='staged';
+  const [followUp]=staged?pendingFollowUps(state):[];
+  const own=state.findings.filter((f:JsonInput)=>followUp?.followUp.findingIds.includes(f.id));
+  const origin=own[0]?.origin??(staged&&finalReviewBegun(state)?'final-review':findingOrigin(intent.scope,intent.operation));
+  const resolved=staged&&state.findings.some((f:JsonInput)=>f.id===id&&f.status==='resolved');
+  if(!resolved)findings.push({id,checkId:check.id,scope:intent.scope,taskId:intent.taskId,origin,status:'open',source:'operator-attested',messageRef:r.messageRef});
+  for(const f of own)if(f.status==='closed'&&f.id!==id)findings.push({...f,status:'open'});
+ }
  if(check.status==='passed')for(const id of intent.findingIds){
   const f=state.findings.find((f:JsonInput)=>f.id===id);
   if(!f||f.changeFingerprint!==intent.changeFingerprint)return hold(state,'finding-recheck','Finding changed after prepare');
@@ -344,27 +364,45 @@ export function contentFingerprint(rows:{path:string;hash?:string;executable?:bo
  return fingerprintRequest({version:1,files});
 }
 
-export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{state:JsonInput;gitRunner?:GitRunner}){
- const inventory=await gitRunner({cwd:state.target.realpath,args:['ls-files','--cached','--others','--exclude-standard','-z']});
+/** Read the worktree files and index of the whole repository, or only of the given paths. */
+async function readWorktreeRows({root,paths,gitRunner}:{root:string;paths?:string[];gitRunner:GitRunner}){
+ const pathspec=paths?['--',...paths]:[];
+ const inventory=await gitRunner({cwd:root,args:['ls-files','--cached','--others','--exclude-standard','-z',...pathspec]});
  if(inventory?.status!==0||inventory.error||!Buffer.isBuffer(inventory.stdout))throw Error('Verification inventory query failed');
  const raw=new TextDecoder('utf-8',{fatal:true}).decode(inventory.stdout);
  if(raw&&!raw.endsWith('\0'))throw Error('Incomplete verification inventory');
- const index=await gitRunner({cwd:state.target.realpath,args:['ls-files','--stage','-z']});
+ const index=await gitRunner({cwd:root,args:['ls-files','--stage','-z',...pathspec]});
  if(index?.status!==0||index.error||!Buffer.isBuffer(index.stdout))throw Error('Verification index query failed');
  const indexText=new TextDecoder('utf-8',{fatal:true}).decode(index.stdout),indexRows=[],transitionIndex=[];
  if(indexText&&!indexText.endsWith('\0'))throw Error('Incomplete verification index');
- for(const entry of indexText?indexText.slice(0,-1).split('\0'):[]){const match=/^(100644|100755) ([a-f0-9]{40}|[a-f0-9]{64}) 0\t([\s\S]+)$/.exec(entry);if(!match||!match[3]||/[\\\x00\r\n:]/.test(match[3])||match[3].startsWith('/')||match[3].split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Verification requires regular stage-0 index entries');indexRows.push({path:path.join(state.target.realpath,match[3]),entry});transitionIndex.push({path:match[3],mode:match[1],blob:match[2],stage:0});}
- const fileMode=await gitRunner({cwd:state.target.realpath,args:['config','--type=bool','--get','core.fileMode']});
+ for(const entry of indexText?indexText.slice(0,-1).split('\0'):[]){const match=/^(100644|100755) ([a-f0-9]{40}|[a-f0-9]{64}) 0\t([\s\S]+)$/.exec(entry);if(!match||!match[3]||/[\\\x00\r\n:]/.test(match[3])||match[3].startsWith('/')||match[3].split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Verification requires regular stage-0 index entries');indexRows.push({path:path.join(root,match[3]),entry});transitionIndex.push({path:match[3],mode:match[1],blob:match[2],stage:0});}
+ const fileMode=await gitRunner({cwd:root,args:['config','--type=bool','--get','core.fileMode']});
  if(!fileMode||fileMode.error||fileMode.status!==1&&(fileMode.status!==0||!Buffer.isBuffer(fileMode.stdout)))throw Error('Verification file mode query failed');
  const ignoresFileMode=fileMode.status===0&&fileMode.stdout!.toString().trim()==='false';
- const executable=new Set(ignoresFileMode?transitionIndex.filter(row=>row.mode==='100755').map(row=>path.join(state.target.realpath,row.path)):[]);
- const names=[...new Set(raw?raw.slice(0,-1).split('\0'):[])].sort(),rows=[];
+ const executable=new Set(ignoresFileMode?transitionIndex.filter(row=>row.mode==='100755').map(row=>path.join(root,row.path)):[]);
+ const names=[...new Set(raw?raw.slice(0,-1).split('\0'):[])].sort(),rows:{path:string;mode?:number;hash?:string;deleted?:true}[]=[];
  for(const name of names){
   if(!name||name.includes('\\')||name.includes('\n')||name.includes('\r')||path.isAbsolute(name)||name.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Invalid verification path');
-  const file=path.join(state.target.realpath,...name.split('/'));
+  const file=path.join(root,...name.split('/'));
   try{await inspectPath(file);const handle=await openNoFollow(file,constants.O_RDONLY|constants.O_NONBLOCK);let stat,bytes;try{stat=await handle.stat();if(!stat.isFile())throw Error('Verification requires regular files');bytes=await handle.readFile() as Buffer;const after=await handle.stat(),named=await namedFileIdentity(file);if(!sameFileIdentity(fileIdentity(handle,stat),fileIdentity(handle,after))||stat.size!==after.size||stat.mtimeMs!==after.mtimeMs||stat.mode!==after.mode||!sameFileIdentity(fileIdentity(handle,after),named))throw Error('Verification file changed while reading');}finally{await handle.close();}await inspectPath(file);rows.push({path:file,mode:stat.mode&0o777,hash:'sha256:'+createHash('sha256').update(bytes).digest('hex')});}
   catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;rows.push({path:file,deleted:true as const});}
  }
+ const content=(selected:typeof rows)=>contentFingerprint(selected.map(row=>({
+  ...row,executable:ignoresFileMode?executable.has(row.path):Boolean((row.mode??0)&0o100),
+ })),root);
+ return {rows,indexRows,transitionIndex,executable,content};
+}
+
+/** The content fingerprint of the files under the given worktree-relative paths, without any workflow state. */
+export async function readContentFingerprint({root,paths,gitRunner=defaultRunner}:{root:string;paths:string[];gitRunner?:GitRunner}):Promise<string>{
+ const scope=list(paths)?paths.map(entry=>entry.replace(/\/$/,'')):[];
+ if(!absolute(root)||!scope.length||scope.some(entry=>path.isAbsolute(entry)||/[\\\x00\r\n]/.test(entry)||entry.split('/').some(part=>!part||part==='.'||part==='..')))throw Error('Invalid content paths');
+ const {rows,content}=await readWorktreeRows({root,paths:scope,gitRunner});
+ return content(rows);
+}
+
+export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{state:JsonInput;gitRunner?:GitRunner}){
+ const {rows,indexRows,transitionIndex,executable,content}=await readWorktreeRows({root:state.target.realpath,gitRunner});
  // With core.fileMode=false Git never reports a mode difference, so task rows carry the executable index mode.
  const tasks:Record<string,JsonInput>={},taskSnapshots:Record<string,JsonInput>={};
  const contentTasks:Record<string,string>={};
@@ -376,9 +414,7 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
   taskSnapshots[task.id]={scope:'task',taskId:task.id,target:Object.fromEntries(Object.entries(state.target).filter(([key])=>key!=='head')),
    paths:task.paths,index:indexRows.filter(includes),rows:taskRows.map(row=>executable.has(row.path)?{...row,indexMode:'100755'}:row)};
   tasks[task.id]=taskFingerprint(taskSnapshots[task.id]);
-  contentTasks[task.id]=contentFingerprint(taskRows.map(row=>({
-   ...row,executable:ignoresFileMode?executable.has(row.path):Boolean((row.mode??0)&0o100),
-  })),state.target.realpath);
+  contentTasks[task.id]=content(taskRows);
  }
  const transitionSnapshot={index:transitionIndex.sort((a,b)=>a.path.localeCompare(b.path)),files:rows.map(row=>({...row,path:path.relative(state.target.realpath,row.path).split(path.sep).join('/')}))};
  const excluded=new Set(approvedDocumentPaths(state));
@@ -386,7 +422,7 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
  const finalRows={index:indexRows.filter(includes),rows:rows.filter(includes)};
  const finalFingerprint=(target:JsonInput)=>fingerprintRequest({scope:'final',target,...finalRows});
  const correction=committedFinalCorrection(state);
- return {tasks,taskSnapshots,final:finalFingerprint(state.target),transitionSnapshot,content:{tasks:contentTasks},
+ return {tasks,taskSnapshots,final:finalFingerprint(state.target),transitionSnapshot,content:{tasks:contentTasks,final:content(finalRows.rows)},
   ...(correction?{finalBeforeCommit:finalFingerprint({...state.target,head:correction.parent})}:{})};
 }
 

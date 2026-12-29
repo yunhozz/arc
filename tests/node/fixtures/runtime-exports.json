@@ -133,12 +133,15 @@
     },
     "git-evidence.mjs": {
       "exports": [
+        "fileSetChanged",
         "progressRecordsOnly",
         "readApprovedCopy",
         "readAssignmentGitEvidence",
         "readCooperativeCommitGitEvidence",
+        "readFileSetChanges",
         "readGitEvidence",
         "readPlanDocumentEvidence",
+        "readReviewDiff",
         "validRevisionName",
         "validRevisionSlug",
         "validateGitCommitResult",
@@ -762,6 +765,7 @@
         "evaluateUnresolvedDisposition",
         "evaluateVersionTransition",
         "invalidateAffectedEvidence",
+        "readContentFingerprint",
         "readCooperativeChanges",
         "taskFingerprint"
       ],

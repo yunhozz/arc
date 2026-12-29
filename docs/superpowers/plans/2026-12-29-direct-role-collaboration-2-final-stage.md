@@ -9,15 +9,15 @@
 **Tech Stack:** Node.js ESM, TypeScript(`src/runtime/*.mts`), `node:test`, 읽기 전용 Git 명령, Python `unittest`(기존 계약 테스트). 새 의존성과 새 runtime 모듈은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-29-direct-role-collaboration-design.md`
-- version 6, SHA-256 `d19f406309f2b20e1adc7d84462b5794f05629383f944d821ca442eb7623dbfa`
-- version 1–5는 승인됨(`user-plan-approval-2026-12-29`). version 6의 차이(U12, O18)는 이 plan에 영향이 없다.
+- version 8, SHA-256 `7b3bb28d5ad805ef18df49b9ee73f3c64facc9a415138d52db73e4e750beb7e2`
+- 모든 version이 승인됨. version 7·8의 차이(대기·재시작·검사 목록 등)는 plan 1이 이미 구현했다. 이 plan의 코드 예시가 plan 1의 실제 코드와 다르면 plan 1의 동작을 유지하고 차이를 보고한다.
 
 **앞선 plan:** `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`
-- version 2(version 1은 승인됨, U12의 차이는 확인 대기), SHA-256 `dce34891def2efe9664c701072f29a88f5bbec0a6b836e7e0250f0b252b9e13c`
+- version 8, 모든 작업이 commit됨(`1121475dd44f99b7ca4e4825fddce5cec22f7d6f`), SHA-256 `5dcd6f12bef32a6ad54319d20f8f5c6a866a1c2460beff9f3cda7889909e96ce`
 
-**이 plan의 상태:** version 1은 승인됨. version 2는 앞 문서의 version과 SHA-256만 바꿨다.
+**이 plan의 상태:** version 3. 바뀐 내용은 `개정 이력`에 있다.
 
-**대상과 BASE:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 "plan 1의 모든 작업이 수락되고 commit된 HEAD"다. 실행을 시작할 때 Orchestrator가 SHA를 이 plan의 진행 기록과 handoff 기록에 적는다.
+**대상과 BASE:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 1의 마지막 commit `1121475dd44f99b7ca4e4825fddce5cec22f7d6f`다. 실행을 시작할 때 Orchestrator가 SHA를 이 plan의 진행 기록과 handoff 기록에 적는다.
 
 **행 번호:** HEAD `67f928a795ec1ba86bec28153f3d578d81933c7f` 기준이다. plan 1이 바꾼 파일은 번호가 달라지므로 함께 적은 함수 이름으로 위치를 찾는다.
 
@@ -139,7 +139,7 @@ readCooperativeCommitGitEvidence({..., stagedChanges?:boolean})   // true일 때
 
 **Spec과 AC:** 4.6 ③의 diff, 4.8의 내용 지문과 `staged` 검사, S26, S28, O2, J11, J44. AC5의 근거
 
-- [ ] **1단계: 실패하는 검증 테스트.** `tests/node/runtime-verification.test.mjs` 끝에 더한다. `documentSnapshotFixture`, `followUpFixture`, `prepared`, `result`, `gate`는 이 파일의 기존 도우미다.
+- [x] **1단계: 실패하는 검증 테스트.** `tests/node/runtime-verification.test.mjs` 끝에 더한다. `documentSnapshotFixture`, `followUpFixture`, `prepared`, `result`, `gate`는 이 파일의 기존 도우미다.
 
 ```js
 test('final content excludes approved documents and stays equal through staging',async t=>{
@@ -211,7 +211,7 @@ test('a failed staged check reopens the findings for the role that found them',(
 });
 ```
 
-- [ ] **2단계: 실패하는 Git 테스트.** `tests/node/runtime-git-evidence.test.mjs` 끝에 더한다. `planRepo`, `observedTarget`, `realGit`은 이 파일의 기존 도우미다.
+- [x] **2단계: 실패하는 Git 테스트.** `tests/node/runtime-git-evidence.test.mjs` 끝에 더한다. `planRepo`, `observedTarget`, `realGit`은 이 파일의 기존 도우미다.
 
 ```js
 test('file set changes are read before and after staging',realGit,async t=>{
@@ -248,9 +248,9 @@ test('a review diff shows scoped changes and new files, and names other paths on
 });
 ```
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/runtime-verification.test.mjs tests/node/runtime-git-evidence.test.mjs`. 예상: 새 테스트만 실패한다. `content.final`이 없고 `readContentFingerprint`, `readFileSetChanges`, `readReviewDiff`가 함수가 아니며 `staged`가 `verification-final`로 거부된다.
+- [x] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/runtime-verification.test.mjs tests/node/runtime-git-evidence.test.mjs`. 예상: 새 테스트만 실패한다. `content.final`이 없고 `readContentFingerprint`, `readFileSetChanges`, `readReviewDiff`가 함수가 아니며 `staged`가 `verification-final`로 거부된다.
 
-- [ ] **4단계: 내용 지문과 검사 구현.**
+- [x] **4단계: 내용 지문과 검사 구현.**
   - `readCooperativeChanges`의 파일 행 읽기를 내부 함수로 빼고 `readContentFingerprint`와 함께 쓴다. 반환 값과 행 순서는 그대로다.
   - `content.final`은 승인 문서를 뺀 저장소 전체 행의 `contentFingerprint(rows, state.target.realpath)`다. `final`의 계산식은 그대로다.
   - 검사와 닫힌 finding의 `contentFingerprint`는 `scope: 'final'`이고 `evidence.changes.content.final`이 있을 때도 넣는다.
@@ -269,14 +269,14 @@ function stagedCheckReason(state:JsonInput,a:JsonInput){
 
   - `outcome`에서 `staged` 검사가 실패하면 `pending` 후속 작업의 닫힌 finding을 찾는다. 새 `:failure` finding의 `origin`을 그 finding과 같게 하고, 닫혔던 finding을 `{...finding,status:'open'}`으로 함께 돌려준다. 후속 작업이 없으면 `:failure`만 연다.
 
-- [ ] **5단계: Git 함수 구현.** 모든 명령은 기존 `defaultRunner`의 읽기 전용 환경에서 실행한다.
+- [x] **5단계: Git 함수 구현.** 모든 명령은 기존 `defaultRunner`의 읽기 전용 환경에서 실행한다.
   - 변경 종류: `git diff [--cached] --raw --no-abbrev -z --no-renames --no-ext-diff --no-textconv [HEAD] --`를 읽는다. 앞부분은 `/^:(\d{6}) (\d{6}) [a-f0-9]+ [a-f0-9]+ ([A-Z])$/`와 맞아야 하고 경로는 `gitPath`로 검사한다. 결과는 경로순이다.
   - `readFileSetChanges`는 HEAD와 작업 폴더를 비교한다. `unstaged`는 `git diff --name-only`, `untracked`는 `git ls-files --others --exclude-standard`의 결과다.
   - `fileSetChanged`는 `untracked`가 있거나 `status !== 'M'` 또는 `oldMode !== newMode`인 항목이 있으면 `true`다.
   - `stagedChanges: true`면 문서와 commit이 없어도 바로 반환하지 않고 `--cached` 결과를 더한 뒤 기존 재관찰을 한다.
   - `readReviewDiff`는 `git diff HEAD --no-renames --no-ext-diff --no-textconv -- <paths>` 뒤에 `paths` 안의 새 파일을 `/dev/null` 비교 형식으로 붙인다. NUL이 있는 새 파일은 경로, 바이트 수, SHA-256만 적는다. `paths` 밖의 변경은 경로만 적는다. 새 파일은 `openNoFollow`로 읽는다.
 
-- [ ] **6단계: 고정 값과 GREEN 확인.** `runtime-exports.json`에 새 이름을 정렬 위치로 더하고, BUILD 뒤 `git-evidence.mjs`의 두 SHA-256을 고치고 MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
+- [x] **6단계: 고정 값과 GREEN 확인.** `runtime-exports.json`에 새 이름을 정렬 위치로 더하고, BUILD 뒤 `git-evidence.mjs`의 두 SHA-256을 고치고 MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/runtime-verification.test.mjs tests/node/runtime-git-evidence.test.mjs tests/node/runtime-acceptance.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-assignment.test.mjs tests/node/runtime-evaluate.test.mjs tests/node/runtime-target-preparation.test.mjs tests/node/runtime-version-transition.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-service.test.mjs tests/node/instruction-layout.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/mcp-tools.test.mjs
@@ -1254,6 +1254,10 @@ test('final-stage pair documentation matches the runtime', async () => {
 
   > A Reviewer's new `critical` or `high` finding inside the allowed paths continues in the pair. New `medium` and `low` findings go to `deferredFindingIds`; ask the user about them before final acceptance.
 
+  `Pair roles`에서 추가 테스트의 이름을 최종 보고에 적으라는 문장 뒤에 더한다. bridge 역할에는 짝이 끝난 뒤의 차례가 없다.
+
+  > A bridge Tester names them in the final answer of the same turn, outside the message block.
+
   plan 1의 두 문장은 다음으로 바꾼다.
 
   > A passed pair is not acceptance. Before acceptance, check in `arc_pair_status` that `contentMatches` and `requiredChecksPassed` are true, that `openFindingIds` and `outOfScopePaths` are empty, that `stagingConfirmRequired` is false and that the user decided every finding in `deferredFindingIds`, then read the diff.
@@ -1298,14 +1302,15 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-e
 
 **Files:**
 - 변경: `lib/policy/role-policy.json`(plan 1이 더한 `For a supported combination, run the same task's Implementer and Tester corrections` 문장의 뒤), `lib/prompts/agent-fragments.json:102`(`reviewer.final-plan-findings`)와 Reviewer 대상 둘, `lib/prompts/render.mjs`(`EXPECTED`의 Claude·Codex Reviewer), `{claude,codex}/agents/arc-reviewer.md`, 네 플랫폼의 `skill/SKILL.md`(plan 1이 더한 짝 문장의 뒤)
+- 변경(profile 해석기): `lib/models/profiles.mjs`(`tools`, `olderTools`), `claude/skill/scripts/model_config.py`(`ROLE_TOOLS`)
 - 생성: 네 플랫폼의 `agents/*.md`와 `skill/references/{coordination,planning,handoff,handoff-prep,commit,verification}.md`의 정책 블록
 - 변경 없음: `role.reviewer-independent`와 `review.*`의 원문(금지와 순서가 그대로), Claude Reviewer의 `Request runtime checks from Orchestrator`(⑥은 plan 3)
-- 테스트: `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`(`role-policy.json` 두 항목), `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`, `MANIFEST.sha256`
+- 테스트: `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`(`role-policy.json` 두 항목), `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`, `tests/node/models.test.mjs`, `tests/node/preset.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B8
 - After: P2-T6, P2-T7
-- Paths: `lib/policy/role-policy.json`, `lib/prompts/`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, 네 플랫폼의 `skill/SKILL.md`와 정책 블록이 있는 여섯 참조 문서, `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`, `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`
+- Paths: `lib/policy/role-policy.json`, `lib/prompts/`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, 네 플랫폼의 `skill/SKILL.md`와 정책 블록이 있는 여섯 참조 문서, `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`, `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`, `lib/models/profiles.mjs`, `claude/skill/scripts/model_config.py`, `tests/node/models.test.mjs`, `tests/node/preset.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`
 - Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
 - Serial reason: `rule-pins`, `composite-instructions`, `instruction-layout`이 P2-T7의 문서와 이 작업의 문구를 함께 읽는다. 문구는 P2-T6이 여는 짝만 약속해야 한다.
 
@@ -1332,15 +1337,17 @@ test('a Reviewer in a pair reads the supplied diff and stays read-only', async (
 });
 ```
 
-  `tests/test_claude_payload.py`의 `EXPECTED`에서 Reviewer 도구 목록 끝에 두 도구를 더한다.
+  `tests/test_claude_payload.py`의 `EXPECTED`에서 Reviewer 도구 목록 끝에 두 도구를 더한다. `models.test.mjs`의 짝 역할과 `preset.test.mjs`의 이전 설치 테스트에 Reviewer를 더한다. bridge 테스트에서는 Reviewer의 profile 목록에 두 도구가 있고 실행 목록에는 없음을 확인한다.
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/agent-fragments.test.mjs`와 PYTHON을 실행한다. 예상: 조각 대상, Reviewer 문장, Claude 도구 목록 테스트가 실패한다.
+- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/agent-fragments.test.mjs tests/node/models.test.mjs tests/node/preset.test.mjs`와 PYTHON을 실행한다. 예상: 조각 대상, Reviewer 문장, Claude 도구 목록 테스트가 실패한다.
 
 - [ ] **3단계: 문구.** 기존 문장 뒤에 더한다.
   - `role-policy.json`: `Run final-mode Tester corrections and Reviewer corrections the same way.`
   - `reviewer.final-plan-findings` 끝: ``In an assigned pair, read the diff at the turn's `diffPath`, answer for every assigned finding, and ask the Implementer only about the change under review; return scope or approval questions with `escalate`.``
   - 네 플랫폼의 `SKILL.md`: `Open a pair the same way for a final follow-up task and for a Reviewer correction on work without a plan.`
   - `claude/agents/arc-reviewer.md`의 `tools` 끝에 두 도구를 더한다. 두 플랫폼의 Reviewer에 `common.pair-collaboration`을 넣는다. 위치는 plan 1의 Implementer와 같다.
+
+- [ ] **3-1단계: profile 해석기.** 두 해석기의 Reviewer 목록 끝에 두 도구를 더한다. `lib/models/profiles.mjs`는 두 도구가 없는 이전 Reviewer 목록도 받는다. 목록이 정확히 같아야 한다는 확인은 그대로 둔다.
 
 - [ ] **4단계: 목록과 생성.** `render.mjs`의 `EXPECTED`에서 두 Reviewer 대상에 같은 위치로 조각을 넣는다. POLICY, BUILD를 실행한다. `instruction-contracts.json`에서 두 `role-policy.json`의 SHA-256을 고치고, 바뀐 문장을 고정한 pin만 갱신하고 MANIFEST를 실행한다.
 
@@ -1349,10 +1356,11 @@ test('a Reviewer in a pair reads the supplied diff and stays read-only', async (
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/agent-fragments.test.mjs tests/node/role-policy.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-layout.test.mjs tests/node/instruction-language.test.mjs tests/node/composite-instructions.test.mjs tests/node/global-config.test.mjs tests/node/gemini-composite.test.mjs tests/node/codex-markdown.test.mjs tests/node/skill-sources.test.mjs tests/node/superpowers.test.mjs tests/node/ui-skills-package.test.mjs tests/node/visual-companion.test.mjs tests/node/role-bridge-args.test.mjs tests/node/role-observe.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/dispatch-lease-v2.test.mjs
 ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/models.test.mjs tests/node/preset.test.mjs tests/node/preset-cli.test.mjs tests/node/profile-render.test.mjs tests/node/run-mode-contract.test.mjs tests/node/gemini-platform.test.mjs tests/node/role-routing-install.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/install-mode-models-upgrade.test.mjs tests/node/upgrade-harness.test.mjs
 ```
 
 **필수 검사:** task Tester, 5단계의 테스트, POLICY-CHECK, PINS, BUILD-CHECK, MANIFEST-CHECK
-**관련 테스트와 이유:** 조각, 정책, 규칙 문구, 배치를 고정한 테스트와, 도구가 늘어난 Reviewer profile에서 bridge가 두 도구를 빼는지 확인하는 테스트다.
+**관련 테스트와 이유:** 조각, 정책, 규칙 문구, 배치를 고정한 테스트와, 도구가 늘어난 Reviewer profile에서 bridge가 두 도구를 빼는지 확인하는 테스트, profile 해석기를 쓰는 설치·모델 변경·업그레이드 테스트다.
 **고정한 테스트와 생성물:** `instruction-contracts.json`, `rule-pins.json`, `MANIFEST.sha256`(in-task), `installed-layout-golden.json`, `rendering-baseline.json`(deferred)
 **보류 조건:** `scope.non-escalation`, `git.specialists-deny`, `role.reviewer-independent`의 pin이 바뀜
 **Commit:** `feat(policy): Reviewer의 짝 협업 규칙 추가`
@@ -1532,3 +1540,11 @@ Git integration 3개는 `runtime-git.integration`, `runtime-workflow.integration
 - 작업마다 새 Implementer와 새 task Tester를 쓴다. Reviewer는 작업별 검사에 넣지 않는다.
 - 이 plan을 실행하는 동안에는 기존 방식으로 역할을 부른다. 새 짝 기능은 재설치 전까지 쓸 수 없다.
 - 새 제품 결정, spec과의 충돌, 표에 없는 파일의 변경이 필요하면 멈추고 Orchestrator에게 보고한다.
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| 1 | 2026-12-29 | contract | 전체 | 처음 승인본 |
+| 2 | 2026-12-29 | progress | 없음 | 앞 문서의 version과 SHA-256 |
+| 3 | 2026-12-30 | contract | P2-T1–P2-T9 | 앞 문서의 version과 BASE, Reviewer에게 도구를 줄 때 함께 바꿀 profile 해석기와 테스트(P2-T8), bridge Tester가 추가 테스트를 적는 곳(P2-T7) |
