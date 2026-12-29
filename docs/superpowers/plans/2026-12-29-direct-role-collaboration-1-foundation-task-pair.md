@@ -582,7 +582,7 @@ autoCancelStaleReserved(codexHome,{..., keep?:ReadonlySet<string>})
 
 **Spec과 AC:** 4.9, 4.7의 `pair_owns_dispatch`, J21, J45. AC6
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/pair-gates.test.mjs`
+- [x] **1단계: 실패하는 테스트.** `tests/node/pair-gates.test.mjs`
 
 ```js
 import test from 'node:test';
@@ -673,9 +673,9 @@ test('a reservation of a live pair is not cancelled as stale',async t=>{
 
 `tests/node/role-routing-publish.test.mjs`에는 열린 짝이 있으면 `publishCompositeFiles`와 `publishCompositeDeactivation`이 `activation: 'held'`로 실패하고 `openPairs`를 돌려주는 경우를 하나씩 더한다.
 
-- [ ] **2단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-gates.test.mjs tests/node/runtime-core.test.mjs tests/node/role-routing-publish.test.mjs`. 예상: 새 테스트가 `pairs`, `keep`, `pair_owns_dispatch`를 몰라 실패한다.
+- [x] **2단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-gates.test.mjs tests/node/runtime-core.test.mjs tests/node/role-routing-publish.test.mjs`. 예상: 새 테스트가 `pairs`, `keep`, `pair_owns_dispatch`를 몰라 실패한다.
 
-- [ ] **3단계: 구현.**
+- [x] **3단계: 구현.**
   - `RELEASE_CONDITIONS.pair_owns_dispatch`: `"This dispatch belongs to an open pair; let the pair relay run it, or cancel the pair or the dispatch."`
   - 짝 목록은 routing 잠금 안에서 `listPairs(context.userHome)`로 읽는다. gate와 중복은 `workflowId`가 같고 `target.gitCommonDir`가 요청 저장소와 같은 짝, 경로 겹침은 `target.realpath`가 같은 짝, 자리는 `host.platform`이 같은 짝만 본다.
   - `prepareRoleDispatch`: `pairId`가 있거나, 같은 작업·역할의 구성원이 `dispatchId: null`인 짝이 있으면 그 짝을 자리 계산에서 뺀다. `dispatchId`나 `agentId`가 있는 구성원과 작업·역할이 같으면 `duplicate_dispatch`다.
@@ -686,7 +686,7 @@ test('a reservation of a live pair is not cancelled as stale',async t=>{
   - installer: `publishRuntimeCore`는 `path.dirname(path.dirname(corePlan.root))`를 `listPairs`에 넘긴다. 나머지는 `context.userHome`을 쓴다.
   - `removeRuntimeCoreIfUnused`: 기존 transaction 뒤에 처리한다. 살아 있는 짝이 없으면 `~/.arc/pairs`를 지우고, 있으면 남긴 뒤 경로를 `residualPaths`에 더한다. core가 이미 없어도 짝 폴더는 처리한다.
 
-- [ ] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-gates.test.mjs tests/node/role-routing-anchor.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/role-bridge-observe-wait.test.mjs tests/node/role-bridge-support.test.mjs tests/node/role-dispatch-cleanup.test.mjs tests/node/role-dispatch-policy.test.mjs tests/node/role-dispatch-store.test.mjs tests/node/dispatch-lease-v2.test.mjs tests/node/native-host-service.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/gemini-composite.test.mjs tests/node/grok-composite.test.mjs tests/node/runtime-ts-contract.test.mjs

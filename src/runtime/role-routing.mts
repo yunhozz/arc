@@ -11,6 +11,8 @@ import {resolveConfigHome, resolveLocalCli, probePlatformAuth, probeCodexAuthSta
 import {LEGACY_ROUTING_ROLES, ROUTING_ROLES, displayRoutingRole, parseRoleRoutingConfig} from './role-routing-config.mjs';
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, revisionTag, hostGateReasons, bridgeGateReasons, environmentReasons, initialClaims, capabilityReasons} from './role-dispatch-policy.mjs';
 import {NON_TERMINAL_STATES, TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, cleanupEligibleLease, readLease, writeLease, readRepositoryRecord, writeRepositoryRecord, removeRepositoryRecord, sameRepositoryLease} from './role-dispatch-store.mjs';
+import {isLivePair, listPairs, pairSlotHolds} from './pair-store.mjs';
+import type {PairRecord} from './pair-store.mjs';
 import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, claudeUserSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {grokUserConfigWidensScope} from './grok-sandbox.mjs';
 import {defaultEnvPresetCandidates, defaultToolAccess, effectiveGrants, markerPreset, suggestToolAccess, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
@@ -509,7 +511,10 @@ function correctionLoopOf(workflowLeases:Lease[]) {
 }
 
 /** Evaluates the Reviewer gate against the workflow's leases after stale reservations are cancelled. */
-export function finalTesterCheckOf({leases, workflowId}:{leases:Lease[];workflowId:string|null|undefined}) {
+export function finalTesterCheckOf({leases, workflowId, pairs=[]}:{leases:Lease[];workflowId:string|null|undefined;pairs?:PairRecord[]}) {
+ const activePairs = pairs.filter(pair => pair.workflowId === workflowId && isLivePair(pair)
+  && (pair.kind === 'task-fix' || pair.kind === 'final-test-fix'))
+  .map(({pairId, kind, state}) => ({pairId, kind, state}));
  const workflowLeases = leases.filter(lease => lease.workflowId === workflowId);
  const implementers = workflowLeases.filter(lease => lease.role === 'arc_implementer');
  const planRequired = implementers.some(lease => lease.gate?.kind === 'plan');
@@ -517,7 +522,8 @@ export function finalTesterCheckOf({leases, workflowId}:{leases:Lease[];workflow
   const basis = implementers.some(lease => lease.gate?.kind === 'plan-omitted')
    ? 'plan-omitted'
    : implementers.length ? 'legacy' : 'no-implementer';
-  return {check: {required: false, basis}, codes: [] as string[]};
+  return {check: {required: false, basis, ...(activePairs.length ? {active: activePairs} : {})},
+   codes: activePairs.length ? ['final_review_dispatch_active'] : []};
  }
 
  const lastImplementerTime = lastImplementerTimeOf(implementers);
@@ -536,7 +542,7 @@ export function finalTesterCheckOf({leases, workflowId}:{leases:Lease[];workflow
   .map(({dispatchId, role, state}) => ({dispatchId, role: displayRoutingRole(role) ?? role, state}));
  const codes:string[] = [];
  if (!satisfying && !correctionLoop) codes.push('final_tester_required');
- if (active.length) codes.push('final_review_dispatch_active');
+ if (active.length || activePairs.length) codes.push('final_review_dispatch_active');
  return {
   check: {
    required: true,
@@ -544,7 +550,7 @@ export function finalTesterCheckOf({leases, workflowId}:{leases:Lease[];workflow
    lastImplementerAt: lastImplementerTime === null ? null : new Date(lastImplementerTime).toISOString(),
    satisfiedBy: satisfying?.dispatchId ?? null,
    correctionLoop,
-   active,
+   active: [...active, ...activePairs],
    finalTesters: finals.slice(0, 20).map(({dispatchId, state, createdAt}) => ({dispatchId, state, createdAt})),
   },
   codes,
@@ -627,7 +633,7 @@ function finalTesterBrief(finalScope:keyof typeof FINAL_TESTER_BRIEF_FIELDS,hasU
 }
 
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
-export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY,hostOs=process.platform}:{context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform}={} as {context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform}){
+export async function prepareRoleDispatch({context,assignment,expectedRevision,pairId,now=Date.now(),policy=DEFAULT_POLICY,hostOs=process.platform}:{context:RoutingContext;assignment:Dict;expectedRevision:unknown;pairId?:string;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform}={} as {context:RoutingContext;assignment:Dict;expectedRevision:unknown;pairId?:string;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
  const result:Dict=blankResult(host,environment,role);
  if(typeof assignment?.role==='string'&&Object.hasOwn(LEGACY_ROUTING_ROLES,assignment.role)){result.decision='deny';result.reasons=[reason('legacy_role_arc_qa')];return result;}
@@ -746,8 +752,12 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    }
    const capabilities=capabilityReasons({hostPlatform:host,targetPlatform:requested.platform,route,runtimePlatforms});
    if(capabilities.length){result.reasons=capabilities.map(reason);return;}
+   const {pairs}=context.userHome?await listPairs(context.userHome):{pairs:[]};
+   const livePairs=pairs.filter(isLivePair);
+   const keep=new Set(livePairs.flatMap(pair=>pair.members.flatMap(member=>member.dispatchId===null?[]:[member.dispatchId])));
+   const workflowPairs=livePairs.filter(pair=>pair.workflowId===context.workflowId&&pair.target.gitCommonDir===repository);
    await pruneTerminalLeases(anchorHome,{now,retentionMs:policy.leaseRetentionMs,runtimePlatforms});
-   const autoCancelled=await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,
+   const autoCancelled=await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,keep,
     beforeCancel:lease=>lease.route==='native'?stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs}):null});
    Object.assign(result,autoCancelFields(autoCancelled));
    const {cli,authentication}=await authenticate(requested.platform,context,policy);
@@ -773,7 +783,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    const details=new Map();
    const live=leases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state));
    if(role==='arc_reviewer'){
-    const {check,codes:finalCodes}=finalTesterCheckOf({leases:workflowLeases,workflowId:context.workflowId});
+    const {check,codes:finalCodes}=finalTesterCheckOf({leases:workflowLeases,workflowId:context.workflowId,pairs:workflowPairs});
     result.finalTesterCheck=check;
     for(const code of finalCodes)codes.add(code);
     if(finalCodes.includes('final_tester_required')){
@@ -797,11 +807,18 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
      codes.add('prior_native_lease_unobserved');
     }
    }
+   const matchingPairs=workflowPairs.filter(pair=>pair.taskId===assignment.taskId&&pair.members.some(member=>member.role===role));
+   if(matchingPairs.some(pair=>pair.members.some(member=>member.role===role&&(member.dispatchId!==null||member.agentId!==null)))){
+    duplicate=true;codes.add('duplicate_dispatch');
+   }
+   const excludePairId=pairId??matchingPairs.find(pair=>pair.members.some(member=>member.role===role&&member.dispatchId===null))?.pairId;
    for(const code of hostGateReasons({hostPlatform:host!,policy}))codes.add(code);
    let limits;try{limits=readHostLimits(resolveConfigHome(host,context));}catch{codes.add('activation_unverified');}
-   if(limits&&live.length>=limits.maxConcurrent){
+   const blockingPairs=pairSlotHolds({pairs:livePairs,leases:live.map(({dispatchId,state})=>({dispatchId,state})),host:host!,excludePairId});
+   if(limits&&live.length+blockingPairs.reduce((sum,pair)=>sum+pair.holds,0)>=limits.maxConcurrent){
     codes.add('capacity_exhausted');
     result.blockingDispatches=blockingDispatchesOf(live);
+    if(blockingPairs.length)result.blockingPairs=blockingPairs;
    }
    if(route==='bridge'){
     if(Object.hasOwn(HOST_SANDBOX_GATES,host!)){

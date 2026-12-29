@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
-import {publishCompositeFiles} from '../../lib/installer/role-routing.mjs';
+import {publishCompositeFiles, publishCompositeDeactivation} from '../../lib/installer/role-routing.mjs';
 import {createLease, dispatchDirectory} from '../../lib/runtime/role-dispatch-store.mjs';
+import {createPairRecord} from '../../lib/runtime/pair-store.mjs';
+import {pairRecord} from './pair-fixtures.mjs';
 
 const native = loadNative({artifactDirectory: 'build/native'});
 const safeFs = {openRoot: p => openRoot(p, {native})};
@@ -75,3 +77,16 @@ test('unreadable lease directory refuses publication', async t => {
   assert.equal(second.error.activation, 'held');
   assert.equal(second.error.activeDispatches, null);
 });
+
+for (const publish of [publishCompositeFiles, publishCompositeDeactivation]) {
+  test(`${publish.name} is held while a pair is open`, async t => {
+    const f = fixture(t);
+    await createPairRecord(f.context.userHome, pairRecord());
+    await assert.rejects(publish(f), error => {
+      assert.equal(error.activation, 'held');
+      assert.deepEqual(error.openPairs, ['pair-0123456789ab']);
+      return true;
+    });
+    assert.equal(fs.existsSync(lockPath(f)), false);
+  });
+}

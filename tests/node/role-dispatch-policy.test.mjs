@@ -92,3 +92,10 @@ test('follow-up task Tester hold gives the approved release condition', () => {
   assert.equal(RELEASE_CONDITIONS.follow_up_task_tester,
     'This task corrects final findings and takes no mode: task Tester. Recheck final-test findings with a fresh mode: final Tester with finalScope recheck, and final-review findings with the final Reviewer.');
 });
+
+test('pair ownership hold gives the approved release condition', () => {
+  assert.deepEqual(reason('pair_owns_dispatch'), {
+    code: 'pair_owns_dispatch',
+    releaseCondition: 'This dispatch belongs to an open pair; let the pair relay run it, or cancel the pair or the dispatch.',
+  });
+});
