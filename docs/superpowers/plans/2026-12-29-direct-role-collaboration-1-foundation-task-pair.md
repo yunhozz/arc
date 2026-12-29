@@ -1489,7 +1489,7 @@ mcp.pair = {supported: true, name: 'arc-pair'}
 
 **Spec과 AC:** 4.10, 5.2, U10, U12, J30, J31, O18. AC8
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/mcp-pair-registration.test.mjs`. `claudeStdio`의 줄 형식은 P1-T1의 V4에서 기록한 실제 출력과 같게 둔다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/mcp-pair-registration.test.mjs`. `claudeStdio`의 줄 형식은 P1-T1의 V4에서 기록한 실제 출력과 같게 둔다.
 
 ```js
 import assert from 'node:assert/strict';
@@ -1638,9 +1638,9 @@ test('Windows, Gemini and Grok stay unsupported without a call', async t => {
 | `a failed arc-pair removal is retried` | 실패하면 `pairRemovalTargets`가 남고 다음 실행에서 지워진다. 전체 제거는 그동안 설정을 지우지 않는다. |
 | `a server copy without the pair entry is rejected` | `lib/mcp/pair-server.mjs`가 없는 package는 `server_copy_failed`다. |
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/mcp-pair-registration.test.mjs`. 예상: `registerPairServer` export가 없어 실패한다.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/mcp-pair-registration.test.mjs`. 예상: `registerPairServer` export가 없어 실패한다.
 
-- [ ] **3단계: 구현.**
+- [x] **3단계: 구현.**
   - `editClaude`에서 공용 부분(명령 실행, 부재 판정, 실패 이유)을 이름을 받는 함수로 뽑는다. 부재 정규식도 이름으로 만든다. `arc`의 호출 순서와 결과는 그대로다.
   - Claude 소유권: 출력의 `Args:` 줄 전체가 `pairEntry`와 같을 때만 ARC 항목이다. 앞뒤 공백과 `\r`만 뺀다.
   - Codex: `withoutCodexArcTable(text, name)`로 바꾸고 `editCodexMcpServer`에 이름, 소유권 판정, 원하는 값을 넘긴다. `tool_timeout_sec`의 숫자 형식은 `parseToml('v = 600').v`와 같은 형식을 쓴다. `default_tools_approval_mode`는 항목이 없던 때만 쓴다.
@@ -1655,7 +1655,7 @@ test('Windows, Gemini and Grok stay unsupported without a call', async t => {
   - 전체 제거에서 열린 짝 때문에 `~/.arc/pairs`를 남기면 `removeCoreAfterUninstall`은 결과를 오류로 만들지 않고 그 경로를 `residualPaths`와 안내 문장으로 알린다. `management-operations` 테스트는 남긴 경우의 안내와 종료 코드 0, 남기지 않은 경우에 안내가 없는 것을 확인한다.
   - `status`는 `arc-pair`의 등록 실패로 바뀌지 않는다. 제거 실패는 기존 `unregister_failed`와 같게 다룬다.
 
-- [ ] **4단계: GREEN 확인.** `mcp-lifecycle`에 껐다 켜는 경우를 더한다: 사용자가 Claude 규칙 하나 또는 둘을 지운 경우, Codex 값을 `prompt`로 바꾸거나 지운 경우, 바꾸지 않은 경우, 두 번 끈 경우, 제거 실패를 다시 시도한 경우. P1-T10의 commit 뒤 BUILD, MANIFEST를 실행하고 다음을 실행한다. 예상: `fail 0`
+- [x] **4단계: GREEN 확인.** `mcp-lifecycle`에 껐다 켜는 경우를 더한다: 사용자가 Claude 규칙 하나 또는 둘을 지운 경우, Codex 값을 `prompt`로 바꾸거나 지운 경우, 바꾸지 않은 경우, 두 번 끈 경우, 제거 실패를 다시 시도한 경우. P1-T10의 commit 뒤 BUILD, MANIFEST를 실행하고 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/mcp-pair-registration.test.mjs tests/node/mcp-registration.test.mjs tests/node/mcp-lifecycle.test.mjs tests/node/mcp-management.test.mjs tests/node/management-lock.test.mjs tests/node/management-operations.test.mjs tests/node/tui-mcp.test.mjs tests/node/runtime-config.test.mjs tests/node/capability-surfaces.test.mjs tests/node/derive-install-plan.test.mjs tests/node/platform-registry.test.mjs tests/node/mcp-build.test.mjs tests/node/manifest.test.mjs tests/node/upgrade-harness.test.mjs

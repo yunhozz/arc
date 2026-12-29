@@ -35,6 +35,8 @@ export interface PairRegistration {
   path?: string;
   reason?: string;
   permissions?: {state: 'added' | 'kept' | 'failed' | 'removed'; added: string[]};
+  /** Codex only: the approval mode of the entry that ARC removed, or null when it had none. */
+  approvalMode?: string | null;
   updatedAt?: string;
 }
 
@@ -45,7 +47,12 @@ export interface McpConfig {
   env?: Record<string, string>;
   packageRoot?: string;
   pairRegistrations?: Partial<Record<Platform, PairRegistration>>;
-  pairRemovalTargets?: Partial<Record<Platform, {home: string; env: Record<string, string>}>>;
+  pairRemovalTargets?: Partial<Record<Platform, {
+    home: string;
+    env: Record<string, string>;
+    /** Set by a platform or full removal: the next installation counts as the first one. */
+    uninstalled?: true;
+  }>>;
   [key: string]: unknown;
 }
 

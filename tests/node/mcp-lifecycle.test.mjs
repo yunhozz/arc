@@ -17,6 +17,9 @@ import {removeTree} from './fixtures/remove-tree.mjs';
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const version = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'))).version;
 const loadStep = () => import('../../lib/management/mcp.mjs');
+const PAIR_RULES = ['mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'];
+const CLAUDE_PAIR_ROW = 'MCP: Claude arc-pair registered; pair_send and pair_wait added to permissions.allow';
+const CODEX_PAIR_ROW = 'MCP: Codex arc-pair registered; pair_send and pair_wait run without an approval prompt';
 
 
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -48,6 +51,7 @@ function miniPackage(t, {version = '1.0.0', files = {}} = {}) {
   const content = {
     'package.json': JSON.stringify({name: 'arc', version}),
     'lib/mcp/server.mjs': 'export const startArcMcpServer = () => {};\n',
+    'lib/mcp/pair-server.mjs': 'export const startPairServer = () => {};\n',
     'lib/a.mjs': 'export const a = 1;\n',
     ...files,
   };
@@ -97,6 +101,8 @@ function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
   const calls = [];
   let claudeUrl;
   let claudeRemoveFails = false;
+  let claudePair;
+  const pairFailures = {};
   let loaded = false;
   let disabled = false;
   const run = async (file, args, {input} = {}) => {
@@ -116,6 +122,14 @@ function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
           break;
         case 'disable': disabled = true; break;
       }
+    }
+    if (file === 'claude' && args[0] === 'mcp' && args.includes('arc-pair')) {
+      if (pairFailures[args[1]]) return {code: 1, stdout: '', stderr: pairFailures[args[1]]};
+      if (args[1] === 'get') return claudePair
+        ? {code: 0, stdout: `arc-pair:\n  Type: stdio\n  Command: ${claudePair.command}\n  Args: ${claudePair.args.join(' ')}\n`}
+        : {code: 1, stderr: 'No MCP server named "arc-pair". Configured servers: arc'};
+      claudePair = args[1] === 'add-json' ? JSON.parse(input) : undefined;
+      return {code: 0};
     }
     if (file === 'claude' && args[0] === 'mcp') {
       if (args[1] === 'get') return claudeUrl
@@ -150,6 +164,8 @@ function fixture(t, {health = 200, installed = ['claude', 'codex']} = {}) {
     fs.writeFileSync(path.join(skill, 'SKILL.md'), 'ARC');
   }
   return {context, paths, unit, codex, options, calls, claude: () => claudeUrl,
+    claudePair: () => claudePair, setClaudePair: entry => { claudePair = entry; }, pairFailures,
+    claudeSettings: path.join(userHome, '.claude/settings.json'),
     failClaudeRemove: fail => { claudeRemoveFails = fail; },
     relogin: () => { loaded = !disabled && fs.existsSync(unit); return loaded; },
     config: () => readMcpConfig(userHome).config};
@@ -160,7 +176,7 @@ test('install then upgrade restarts and keeps enabled:false', async t => {
   const f = fixture(t);
   const mcp = createMcpStep(f.options);
   const installed = await mcp.ensure(f.context);
-  assert.deepEqual(installed.rows, []);
+  assert.deepEqual(installed.rows, [CLAUDE_PAIR_ROW, CODEX_PAIR_ROW]);
   assert.deepEqual(f.calls.slice(0, 4).map(call => call[1] ?? call[0]), ['enable', 'print', 'bootstrap', 'health']);
   assert.equal(f.config().packageVersion, version);
   assert.equal(typeof f.config().packageVersion, 'string');
@@ -222,7 +238,8 @@ test('Linux passes current user bus variables only to systemctl and keeps them o
     [['--user', 'daemon-reload'], serviceEnv],
     [['--user', 'enable', '--now', 'arc-mcp.service'], serviceEnv],
   ]);
-  assert.deepEqual(claudeEnvs, [configEnv, configEnv, configEnv]);
+  // Three calls register arc and two register arc-pair.
+  assert.deepEqual(claudeEnvs, Array(5).fill(configEnv));
   assert.deepEqual(f.config().env, configEnv);
 
   delete f.context.env.DBUS_SESSION_BUS_ADDRESS;
@@ -1531,4 +1548,304 @@ test('launchd does not retry a failed previous copy removal after the restart', 
   assert.equal(stuck.length, 1);
   assert.deepEqual(result.rows.filter(row => row.includes('old server copy not removed')),
     ['MCP: old server copy not removed — ' + path.join(f.paths.root, stuck[0])]);
+});
+
+// Uses a small package, so these cases do not depend on the repository manifest.
+async function pairFixture(t, options) {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t, options);
+  const step = {...f.options, packageRoot: miniPackage(t).root, now: () => new Date(0)};
+  return {...f, step, mcp: createMcpStep(step), createMcpStep,
+    allow: () => JSON.parse(fs.readFileSync(f.claudeSettings, 'utf8')).permissions.allow,
+    codexText: () => fs.readFileSync(f.codex, 'utf8'),
+    uninstallSkill: id => fs.rmSync(path.join(f.context.userHome, '.' + id, 'skills/arc'), {recursive: true})};
+}
+
+test('arc-pair follows the arc registration', async t => {
+  const f = await pairFixture(t, {installed: ['claude', 'codex', 'gemini']});
+  const result = await f.mcp.ensure(f.context);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.deepEqual(result.rows, [CLAUDE_PAIR_ROW, CODEX_PAIR_ROW]);
+  const {pairRegistrations, pairRemovalTargets} = f.config();
+  assert.deepEqual(Object.entries(pairRegistrations).map(([id, entry]) => [id, entry.state]),
+    [['claude', 'registered'], ['codex', 'registered'], ['gemini', 'unsupported']]);
+  assert.equal(pairRemovalTargets, undefined);
+  assert.deepEqual(f.claudePair(), {type: 'stdio', command: process.execPath, args: [f.paths.pairEntry]});
+  assert.match(f.codexText(), /\[mcp_servers\.arc-pair\]/);
+
+  const held = await pairFixture(t);
+  fs.writeFileSync(held.codex, '[mcp_servers.arc]\nurl = "https://example.org/mcp"\n');
+  await held.mcp.ensure(held.context);
+  assert.deepEqual(Object.keys(held.config().pairRegistrations), ['claude']);
+  assert.doesNotMatch(held.codexText(), /arc-pair/);
+});
+
+test('a user arc-pair entry is preserved on install and on removal', async t => {
+  const f = await pairFixture(t);
+  const claudeEntry = {command: 'node', args: ['mine.mjs']};
+  const codexEntry = '[mcp_servers.arc-pair]\ncommand = "node"\nargs = ["mine.mjs"]\n';
+  f.setClaudePair(claudeEntry);
+  fs.writeFileSync(f.codex, codexEntry, {mode: 0o600});
+  const result = await f.mcp.ensure(f.context);
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.rows, [
+    'MCP: Claude arc-pair not registered (user entry preserved)', 'MCP: Codex arc-pair not registered (user entry preserved)']);
+  assert.equal(fs.existsSync(f.claudeSettings), false);
+  const removed = await f.mcp.removeAll(f.context);
+  assert.deepEqual([removed.status, removed.rows], ['ok', []]);
+  assert.deepEqual(f.claudePair(), claudeEntry);
+  assert.equal(f.codexText().trimEnd(), codexEntry.trimEnd());
+});
+
+test('Claude allow rules follow arc-pair', async t => {
+  const f = await pairFixture(t, {installed: ['claude']});
+  fs.writeFileSync(f.claudeSettings, JSON.stringify({permissions: {allow: ['Bash(ls)']}}));
+  assert.deepEqual((await f.mcp.ensure(f.context)).rows, [CLAUDE_PAIR_ROW]);
+  assert.deepEqual(f.config().pairRegistrations.claude.permissions, {state: 'added', added: PAIR_RULES});
+  assert.deepEqual((await f.mcp.ensure(f.context)).rows, []);
+  assert.deepEqual(f.config().pairRegistrations.claude.permissions, {state: 'kept', added: PAIR_RULES});
+  assert.deepEqual(f.allow(), ['Bash(ls)', ...PAIR_RULES]);
+  await f.mcp.disable(f.context);
+  assert.deepEqual(f.allow(), ['Bash(ls)']);
+  await f.mcp.enable(f.context);
+  assert.deepEqual(f.allow(), ['Bash(ls)', ...PAIR_RULES]);
+
+  const settings = fs.readFileSync(f.claudeSettings);
+  fs.writeFileSync(f.claudeSettings, '{');
+  const failed = await f.mcp.removeAll(f.context);
+  assert.deepEqual([failed.status, failed.reason], ['failed', 'unregister_failed']);
+  assert.equal(fs.readFileSync(f.claudeSettings, 'utf8'), '{');
+  assert.deepEqual(Object.keys(f.config().pairRemovalTargets), ['claude']);
+  fs.writeFileSync(f.claudeSettings, settings);
+  assert.equal((await f.mcp.removeAll(f.context)).status, 'ok');
+  assert.deepEqual(f.allow(), ['Bash(ls)']);
+  assert.equal(fs.existsSync(f.paths.root), false);
+});
+
+test('arc-pair allow rules that cannot be written are reported and retried', async t => {
+  const f = await pairFixture(t, {installed: ['claude']});
+  fs.writeFileSync(f.claudeSettings, '{');
+  const result = await f.mcp.ensure(f.context);
+  assert.equal(result.status, 'ok');
+  assert.deepEqual(result.rows, [
+    'MCP: Claude arc-pair registered; permissions.allow not changed (settings.json cannot be read or updated)']);
+  fs.writeFileSync(f.claudeSettings, JSON.stringify({permissions: {deny: [PAIR_RULES[0]]}}));
+  assert.deepEqual((await f.mcp.ensure(f.context)).rows,
+    ['MCP: Claude arc-pair registered; pair_wait added to permissions.allow']);
+  assert.deepEqual(f.allow(), [PAIR_RULES[1]]);
+});
+
+test('an arc-pair failure leaves arc registered', async t => {
+  const f = await pairFixture(t);
+  f.pairFailures['add-json'] = 'unexpected';
+  const result = await f.mcp.ensure(f.context);
+  assert.deepEqual([result.status, result.reason], ['ok', undefined]);
+  assert.equal(result.registrations.claude.state, 'registered');
+  assert.deepEqual(result.rows.filter(row => row.includes('Claude')), ['MCP: Claude arc-pair failed (add_failed)']);
+
+  f.pairFailures['add-json'] = 'Reading the JSON from stdin is refused inside a Claude Code session, because its permission prompt would not show the server.';
+  const inside = await f.mcp.ensure(f.context);
+  assert.equal(inside.status, 'ok');
+  assert.deepEqual(inside.rows, ['MCP: Claude arc-pair failed (inside_client_session) — ' +
+    'run the ARC install again from a terminal outside the Claude Code session']);
+  assert.equal(fs.existsSync(f.claudeSettings), false);
+});
+
+test('arc-pair calls keep the Claude Code session marker out of the config', async t => {
+  const f = await pairFixture(t, {installed: ['claude']});
+  f.context.env.CLAUDECODE = '1';
+  const seen = [];
+  const mcp = f.createMcpStep({...f.step, run(file, args, options) {
+    if (file === 'claude' && args[0] === 'mcp') seen.push([args.includes('arc-pair'), options.env.CLAUDECODE]);
+    return f.step.run(file, args, options);
+  }});
+  assert.equal((await mcp.ensure(f.context)).status, 'ok');
+  assert.deepEqual(seen, [[false, undefined], [false, undefined], [true, '1'], [true, '1']]);
+  assert.equal(f.config().env.CLAUDECODE, undefined);
+});
+
+test('repeated provision and in-place update keep pairRegistrations', async t => {
+  const f = await pairFixture(t);
+  await f.mcp.ensure(f.context);
+  const entries = [f.claudePair(), f.codexText()];
+  await f.mcp.ensure(f.context);
+  const {pairRegistrations, pairRemovalTargets} = f.config();
+  assert.deepEqual([pairRegistrations?.claude.state, pairRegistrations?.codex.state], ['registered', 'registered']);
+  for (const options of [{}, {restart: false, inPlace: true}]) {
+    const result = await f.mcp.ensure(f.context, options);
+    assert.deepEqual([result.status, result.rows], ['ok', []]);
+    assert.deepEqual(f.config().pairRegistrations, pairRegistrations);
+    assert.deepEqual(f.config().pairRemovalTargets, pairRemovalTargets);
+    assert.deepEqual([f.claudePair(), f.codexText()], entries);
+  }
+});
+
+test('disable, platform removal and full removal delete arc-pair', async t => {
+  const f = await pairFixture(t);
+  const gone = () => {
+    assert.equal(f.claudePair(), undefined);
+    assert.deepEqual(f.allow(), []);
+  };
+  await f.mcp.ensure(f.context);
+  const disabled = await f.mcp.disable(f.context);
+  assert.deepEqual([disabled.status, disabled.rows], ['ok', []]);
+  gone();
+  assert.doesNotMatch(f.codexText(), /arc-pair/);
+  assert.equal(f.config().pairRegistrations.codex.state, 'not_registered');
+
+  await f.mcp.enable(f.context);
+  assert.ok(f.claudePair());
+  f.uninstallSkill('claude');
+  assert.equal((await f.mcp.removePlatform(f.context, 'claude')).status, 'ok');
+  gone();
+  assert.equal(f.config().pairRegistrations.claude.state, 'not_installed');
+  assert.match(f.codexText(), /arc-pair/);
+
+  f.uninstallSkill('codex');
+  assert.equal((await f.mcp.removeAll(f.context)).status, 'ok');
+  assert.doesNotMatch(f.codexText(), /arc-pair/);
+  assert.equal(fs.existsSync(f.paths.root), false);
+});
+
+test('a failed arc-pair removal is retried', async t => {
+  const f = await pairFixture(t);
+  await f.mcp.ensure(f.context);
+  f.pairFailures.remove = 'busy';
+  f.uninstallSkill('claude');
+  const failed = await f.mcp.removePlatform(f.context, 'claude');
+  assert.deepEqual([failed.status, failed.reason], ['failed', 'unregister_failed']);
+  assert.deepEqual(failed.rows, ['MCP: failed (unregister_failed)', 'MCP: Claude arc-pair failed (unregister_failed)']);
+  assert.deepEqual(f.config().pairRemovalTargets.claude.home, path.join(f.context.userHome, '.claude'));
+  assert.equal(f.config().registrations.claude.state, 'not_installed');
+  f.uninstallSkill('codex');
+  assert.equal((await f.mcp.removeAll(f.context)).reason, 'unregister_failed');
+  assert.ok(f.config().pairRemovalTargets.claude);
+  assert.ok(f.claudePair());
+  delete f.pairFailures.remove;
+  assert.equal((await f.mcp.removeAll(f.context)).status, 'ok');
+  assert.equal(f.claudePair(), undefined);
+  assert.equal(fs.existsSync(f.paths.root), false);
+
+  const next = await pairFixture(t);
+  await next.mcp.ensure(next.context);
+  next.pairFailures.remove = 'busy';
+  assert.equal((await next.mcp.disable(next.context)).status, 'failed');
+  delete next.pairFailures.remove;
+  assert.equal((await next.mcp.ensure(next.context)).status, 'ok');
+  assert.equal(next.claudePair(), undefined);
+  assert.equal(next.config().pairRemovalTargets, undefined);
+});
+
+const CODEX_APPROVE = 'default_tools_approval_mode = "approve"\n';
+const PAIR_CHOICES = [
+  ['nothing changed', PAIR_RULES, CODEX_APPROVE, [CLAUDE_PAIR_ROW, CODEX_PAIR_ROW]],
+  ['one rule deleted and the mode changed', [PAIR_RULES[1]], 'default_tools_approval_mode = "prompt"\n',
+    ['MCP: Claude arc-pair registered; pair_wait added to permissions.allow']],
+  ['both rules and the mode deleted', [], '', []],
+];
+
+for (const [name, rules, mode, rows] of PAIR_CHOICES) {
+  const choose = async t => {
+    const f = await pairFixture(t);
+    await f.mcp.ensure(f.context);
+    fs.writeFileSync(f.claudeSettings, JSON.stringify({permissions: {allow: ['Bash(ls)', ...rules]}}));
+    fs.writeFileSync(f.codex, f.codexText().replace(CODEX_APPROVE, mode));
+    return f;
+  };
+  const kept = f => {
+    assert.deepEqual(f.allow(), ['Bash(ls)', ...rules]);
+    assert.match(f.codexText(), /\[mcp_servers\.arc-pair\]/);
+    assert.deepEqual(f.codexText().match(/default_tools_approval_mode = .*\n/g) ?? [], mode ? [mode] : []);
+  };
+
+  test(`arc-pair choices survive Off and On: ${name}`, async t => {
+    const f = await choose(t);
+    for (const offs of [1, 2]) {
+      for (let count = 0; count < offs; count++) assert.equal((await f.mcp.disable(f.context)).status, 'ok');
+      assert.deepEqual(f.allow(), ['Bash(ls)']);
+      assert.doesNotMatch(f.codexText(), /arc-pair/);
+      const on = await f.mcp.enable(f.context);
+      assert.deepEqual([on.status, on.rows], ['ok', rows]);
+      kept(f);
+      assert.deepEqual((await f.mcp.ensure(f.context)).rows, []);
+      kept(f);
+    }
+  });
+
+  test(`arc-pair choices survive a retried removal: ${name}`, async t => {
+    const f = await choose(t);
+    const written = [fs.readFileSync(f.claudeSettings), fs.readFileSync(f.codex)];
+    // The first Off cannot remove the Claude entry; the second cannot read either file.
+    f.pairFailures.remove = 'busy';
+    assert.equal((await f.mcp.disable(f.context)).reason, 'unregister_failed');
+    delete f.pairFailures.remove;
+    assert.equal((await f.mcp.disable(f.context)).status, 'ok');
+    await f.mcp.enable(f.context);
+    kept(f);
+    fs.writeFileSync(f.claudeSettings, '{');
+    fs.writeFileSync(f.codex, '[');
+    assert.equal((await f.mcp.disable(f.context)).reason, 'unregister_failed');
+    // Without a recorded rule there is nothing to delete, so the Claude settings are not read.
+    assert.deepEqual(Object.keys(f.config().pairRemovalTargets), rules.length ? ['claude', 'codex'] : ['codex']);
+    fs.writeFileSync(f.claudeSettings, written[0]);
+    fs.writeFileSync(f.codex, written[1]);
+    await f.mcp.enable(f.context);
+    assert.equal(f.config().pairRemovalTargets, undefined);
+    kept(f);
+  });
+}
+
+test('an arc-pair install after a platform or full removal counts as the first one', async t => {
+  const reinstall = (f, id) => {
+    fs.mkdirSync(path.join(f.context.userHome, '.' + id, 'skills/arc'), {recursive: true});
+    fs.writeFileSync(path.join(f.context.userHome, '.' + id, 'skills/arc/SKILL.md'), 'ARC');
+  };
+  const clear = f => {
+    fs.writeFileSync(f.claudeSettings, '{"permissions": {"allow": []}}');
+    fs.writeFileSync(f.codex, f.codexText().replace(CODEX_APPROVE, ''));
+  };
+  const first = f => {
+    assert.deepEqual(f.allow(), PAIR_RULES);
+    assert.ok(f.codexText().includes(CODEX_APPROVE));
+  };
+  for (const [name, off, failing] of [['removed', false, false], ['removed while Off', true, false], ['removal retried', false, true]]) {
+    await t.test(name, async t => {
+      const f = await pairFixture(t, {installed: ['claude', 'codex', 'gemini']});
+      await f.mcp.ensure(f.context);
+      clear(f);
+      if (off) await f.mcp.disable(f.context);
+      if (failing) f.pairFailures.remove = 'busy';
+      const codex = f.codexText();
+      for (const id of ['claude', 'codex']) {
+        f.uninstallSkill(id);
+        if (failing && id === 'codex') fs.writeFileSync(f.codex, '[');
+        assert.equal((await f.mcp.removePlatform(f.context, id)).status, failing ? 'failed' : 'ok');
+      }
+      delete f.pairFailures.remove;
+      if (failing) fs.writeFileSync(f.codex, codex);
+      for (const id of ['claude', 'codex']) reinstall(f, id);
+      await f.mcp.enable(f.context);
+      first(f);
+    });
+  }
+  const f = await pairFixture(t);
+  await f.mcp.ensure(f.context);
+  clear(f);
+  for (const id of ['claude', 'codex']) f.uninstallSkill(id);
+  assert.equal((await f.mcp.removeAll(f.context)).status, 'ok');
+  for (const id of ['claude', 'codex']) reinstall(f, id);
+  await f.mcp.ensure(f.context);
+  first(f);
+});
+
+test('a server copy without the pair entry is rejected', async t => {
+  const {createMcpStep} = await loadStep();
+  const f = fixture(t);
+  const broken = miniPackage(t);
+  fs.rmSync(path.join(broken.root, 'lib/mcp/pair-server.mjs'));
+  broken.writeManifest(broken.lines.filter(line => !line.endsWith('lib/mcp/pair-server.mjs')));
+  const result = await createMcpStep({...f.options, packageRoot: broken.root}).ensure(f.context);
+  assert.equal(result.reason, 'server_copy_failed');
+  assert.deepEqual(result.rows, ['MCP: failed (server_copy_failed) — ' + path.join(broken.root, 'lib/mcp/pair-server.mjs')]);
+  assert.deepEqual(f.calls, []);
 });
