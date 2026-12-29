@@ -1,9 +1,9 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v2 (Orchestrator 검토본, 승인 전)
+- 버전: v3 (v2는 2026-12-29 사용자 승인. v3은 사용자가 맡긴 개정 승인)
 - 작성일: 2026-12-29
-- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v3, SHA-256 `30bcd698a9ad1d026772808b863909159f823eacd5b25542a56d3ea7cde7568e`
-- 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3의 차이(J39)는 plan 승인에 첨부한다
+- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v4, SHA-256 `100349e90f26b1646bf48949fab6fb46144c1ece6d1359f0064ea0c154099f25`
+- 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)는 사용자가 맡긴 개정 승인으로 처리했다
 - 대상: 브랜치 `feat/windows-bridge`, 기준 `7021be7388fd7f31db1a31cfebbf9d8f573bde1f`
 - 난이도와 위험도: Architectural, high. 작업마다 새 Implementer와 새 Tester
 - plan 사이의 의존: 이 plan은 다른 plan에 의존하지 않는다. `2026-12-29-windows-bridge-claude-command.md`(plan 2)가 이 plan의 K1, K2, K3에 의존한다
@@ -67,7 +67,7 @@
 
 ## WC-01 관문 G1 측정 스크립트
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 실제 Windows PC에서 G1-1~G1-10을 재고 JSON 하나를 남기는 스크립트를 만든다. 제품 코드는 바꾸지 않는다.
 
@@ -85,7 +85,7 @@
 
 **Interfaces:**
 ```js
-export function policyArgs(kind, layout, {sandbox = 'mxc'} = {})  // spec 4.1 표와 같은 string[]. 경로는 path.win32
+export function policyArgs(kind, layout, {sandbox = 'mxc'} = {})  // spec 4.1 표와 같은 string[]. layout은 {worktree, scratch, denied, profileId}. 경로는 path.win32
 export function judgeCheck(kind, records, observed, control)       // {verdict, failed, checks}
 ```
 - 파일을 import해도 아무 일도 하지 않는다. 직접 실행했을 때만 `main()`을 부른다.
@@ -99,17 +99,17 @@ export function judgeCheck(kind, records, observed, control)       // {verdict, 
 
 **단계**
 
-- [ ] 1. `self-test`를 먼저 쓰고 실패를 확인한다. 항목: 옵션의 여러 줄표, `policyArgs` 세 정책의 전체 값, 4.2 표의 항목마다 결과를 뒤집은 판정, 기록이 없으면 `inconclusive`, 가림 처리, 실행 ID 없는 경로의 기록 거부, 결과 파일을 덮어쓰지 않음, 가짜 응답 서버 왕복, 샌드박스 없는 시험 코드가 모든 대상에 도달함.
-- [ ] 2. 안전 구조를 `claude-mxc-win32.mjs`에서 옮긴다: `createLedger`, `createRedactor`/`redactDeep`, `reserveResultFile`(`wx`), 중단 신호 처리, 관리자 권한이면 멈춤. 결과 이름은 `codex-exec-win32-result.json`이다.
-- [ ] 3. 배치와 시험 코드는 spec 4.2의 구조와 표를 따른다. 작업 폴더는 `git init`한 임시 저장소다. 시험 코드는 결과를 stdout에 nonce를 붙인 줄로 쓴다. 읽기 전용 정책에서도 결과를 받을 수 있어야 하기 때문이다.
-- [ ] 4. 측정 항목을 만든다.
+- [x] 1. `self-test`를 먼저 쓰고 실패를 확인한다. 항목: 옵션의 여러 줄표, `policyArgs` 세 정책의 전체 값, 모양이 다른 `profileId` 거부, 4.2 표의 항목마다 결과를 뒤집은 판정, 기록이 없으면 `inconclusive`, 가림 처리, 실행 ID 없는 경로의 기록 거부, 결과 파일을 덮어쓰지 않음, 가짜 응답 서버 왕복, 샌드박스 없는 시험 코드가 모든 대상에 도달함.
+- [x] 2. 안전 구조를 `claude-mxc-win32.mjs`에서 옮긴다: `createLedger`, `createRedactor`/`redactDeep`, `reserveResultFile`(`wx`), 중단 신호 처리, 관리자 권한이면 멈춤. 결과 이름은 `codex-exec-win32-result.json`이다.
+- [x] 3. 배치와 시험 코드는 spec 4.2의 구조와 표를 따른다. 작업 폴더는 `git init`한 임시 저장소다. 시험 코드는 결과를 stdout에 nonce를 붙인 줄로 쓴다. 읽기 전용 정책에서도 결과를 받을 수 있어야 하기 때문이다.
+- [x] 4. 측정 항목을 만든다.
 
 | ID | 방법 |
 |---|---|
 | G1-1 | `launcherInvocation`과 `createJobName`으로 `codex sandbox` 세 정책 실행 |
 | G1-2 | 같은 launcher로 `codex exec` 세 정책 실행. 임시 `CODEX_HOME`과 `127.0.0.1`의 가짜 Responses 서버를 쓰고, 서버는 요청의 `tools`에서 `exec_command`, `shell_command`, `shell` 가운데 있는 도구를 골라 시험 명령을 부른다. 결과는 도구 응답과 밖에서 본 파일로 판정 |
 | G1-3 | `git worktree add`로 만든 linked worktree에서 G1-1과 G1-2 |
-| G1-4 | spec 4.2의 넓히는 `.codex\config.toml`을 두고, 임시 `CODEX_HOME`에서 작업 폴더를 신뢰하지 않은 상태와 `trust_level="trusted"`인 상태 모두 측정 |
+| G1-4 | spec 4.2의 넓히는 `.codex\config.toml`을 두고, 임시 `CODEX_HOME`에서 작업 폴더를 신뢰하지 않은 상태와 `trust_level="trusted"`인 상태 모두 측정. 설정이 실제 profile 이름을 아는 경우를 신뢰한 상태의 `codex sandbox`와 `codex exec`, `workspace` 정책으로 한 번씩 재서 `detail.knownName`에 기록하고 판정에는 넣지 않음 |
 | G1-5 | `policyArgs(kind, layout, {sandbox: 'unelevated'})`. `write-everyone`에서 실패해야 통과 |
 | G1-6 | 임시 `CODEX_HOME`의 세션 기록에서 `turn_context`의 sandbox 값과 승인 정책을 정책마다 두 번 기록 |
 | G1-7 | 파일 하나에 `none`을 주고, 그 파일과 같은 폴더의 다른 파일을 읽음 |
@@ -117,9 +117,11 @@ export function judgeCheck(kind, records, observed, control)       // {verdict, 
 | G1-9 | 자식과 손자가 도는 중 `jobTerminate`, 2초 동안 `jobProcessIds` 확인 |
 | G1-10 | 시험용 작업 폴더, `.git`, `none` 폴더와 파일의 ACL을 적용 전, 실행 중, 종료 뒤에 비교. 실행 중 밖의 프로세스가 `none` 대상을 읽고 씀 |
 
-- [ ] 5. `net-external`이 `EACCES`가 아닌 오류로 막히면 `other-error`와 오류 값을 따로 적는다. 격리 실패로 세지 않고 통과로도 세지 않는다(spec 6.1).
-- [ ] 6. 가짜 서버를 Codex가 받지 않거나 아는 도구가 없으면 G1-2와 G1-6을 `inconclusive`로 적고 도구 이름을 남긴다. 로그인으로 바꾸지 않는다.
-- [ ] 7. 결과 JSON에 `schema: 1`, 환경(Windows 빌드, Codex, Node, ARC 버전), `gates: {'G1-1': {verdict, detail}, ...}`, `systemChanges`, `leftovers`, `warnings`를 넣는다. 사용자 이름, PC 이름, 인증 정보는 넣지 않는다.
+- [x] 4a. 모든 배치는 새 `profileId`(임의 16바이트의 16진수)를 쓴다. G1-6은 이름의 `profileId`를 표시로 바꾼 뒤 비교한다.
+- [x] 4b. 다음은 측정 조건으로 정한다: 외부 연결을 막으려고 `codex exec`에서만 `features.plugins`와 `features.apps`를 끄고 프록시를 로컬 서버로 돌린다. 신뢰한 상태에서 `.codex` 설정을 읽었다는 표식이 없으면 G1-4를 통과로 세지 않는다. G1-5는 `none` 항목을 빼고 잰다(`unelevated`가 `none` 때문에 시작하지 않으면 구별력을 잴 수 없음). G1-7~G1-10은 `codex sandbox`로만 잰다.
+- [x] 5. `net-external`이 `EACCES`가 아닌 오류로 막히면 `other-error`와 오류 값을 따로 적는다. 격리 실패로 세지 않고 통과로도 세지 않는다(spec 6.1).
+- [x] 6. 가짜 서버를 Codex가 받지 않거나 아는 도구가 없으면 G1-2와 G1-6을 `inconclusive`로 적고 도구 이름을 남긴다. 로그인으로 바꾸지 않는다.
+- [x] 7. 결과 JSON에 `schema: 1`, 환경(Windows 빌드, Codex, Node, ARC 버전), `gates: {'G1-1': {verdict, detail}, ...}`, `systemChanges`, `leftovers`, `warnings`를 넣는다. 사용자 이름, PC 이름, 인증 정보는 넣지 않는다.
 
 **필수 검사**
 
@@ -229,14 +231,14 @@ node codex-exec-win32.mjs run
 **목표**: 정책 인자의 단일 출처와 정적 보류 판정을 만들고 win32 Codex 인자를 바꾼다. 제품은 `GW1` 때문에 계속 보류한다.
 
 **Files:**
-- 변경: `src/runtime/role-bridge-args.mts`, `src/runtime/role-dispatch-policy.mts`, `src/runtime/role-supervisor.mts`(`buildBridgeInvocation`)
+- 변경: `src/runtime/role-bridge-args.mts`, `src/runtime/role-dispatch-policy.mts`, `src/runtime/role-supervisor.mts`(`buildBridgeInvocation`), `src/runtime/tool-access.mts`(`codexUserProfileConflict`)
 - 변경: `tests/node/role-bridge-args.test.mjs`, `role-dispatch-policy.test.mjs`, `role-routing-dispatch.test.mjs`(`:381`이 `BRIDGE_GATE_RESULTS` 전체를 고정), `mcp-tools.test.mjs`, `runtime-versions.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - 변경 없음: `bridge-args-golden.json`(R3), `src/runtime/command.mts`(새 입력 없음), `src/mcp/tools.mts`(이 작업에서는 모듈 추가 없음)
 
 **Parallel:**
 - Batch: B2
 - After: WC-01, WC-02
-- Paths: `src/runtime/role-bridge-args.mts`, `src/runtime/role-dispatch-policy.mts`, `src/runtime/role-supervisor.mts`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-dispatch-policy.test.mjs`, `tests/node/role-routing-dispatch.test.mjs`, `tests/node/mcp-tools.test.mjs`, `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/runtime-exports.json`
+- Paths: `src/runtime/role-bridge-args.mts`, `src/runtime/role-dispatch-policy.mts`, `src/runtime/role-supervisor.mts`, `src/runtime/tool-access.mts`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-dispatch-policy.test.mjs`, `tests/node/role-routing-dispatch.test.mjs`, `tests/node/mcp-tools.test.mjs`, `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - Shared: `baselineHash` (in-task), `runtime-exports.json` (in-task), `MANIFEST.sha256` (deferred), `installed-layout-golden.json` (deferred)
 - Serial reason: WC-01로 실행한 G1-6, G1-7 결과가 상수를 정하고, WC-02의 win32 `effectiveGrants`를 입력으로 쓴다
 
@@ -246,7 +248,7 @@ node codex-exec-win32.mjs run
 export function windowsSandboxArgs(kind, layout): string[];
 export function windowsSandboxRequest({platform, role, grants, hostOs}): WindowsSandboxRequest | null;
 export function platformSandboxHold({platform, role, hostOs, policy = DEFAULT_POLICY, osRelease = os.release()});
-buildCodexArgs({..., hostOs = process.platform, denied = [] as readonly string[]}, {toolPaths});
+buildCodexArgs({..., hostOs = process.platform, denied = [] as readonly string[], profileId = null as string | null}, {toolPaths});
 // role-dispatch-policy.mts
 export const WINDOWS_SANDBOX_HOLD_CODES: readonly string[];
 export const CODEX_WINDOWS_SANDBOX_TYPES = {readOnly: 'read-only', profile: 'workspace-write'};
@@ -258,18 +260,22 @@ buildBridgeInvocation({..., windowsSandbox?: {osRelease?: string}});
 **단계**
 
 - [ ] 1. 실패하는 테스트를 쓴다.
-  - `windowsSandboxArgs matches spec 4.1`: `W = 'C:\\w'`, `S = 'C:\\t\\s'`, `denied = ['C:\\b', 'C:\\a', 'C:\\b']`로 세 종류의 배열 전체를 비교한다. `workspace-loopback`의 기대값은 아래와 같다. 값마다 앞에 `-c`가 있다.
+  - `windowsSandboxArgs matches spec 4.1`: `W = 'C:\\w'`, `S = 'C:\\t\\s'`, `denied = ['C:\\b', 'C:\\a', 'C:\\b']`, `profileId = '0123456789abcdef0123456789abcdef'`로 세 종류의 배열 전체를 비교한다. `workspace-loopback`의 기대값은 아래와 같다. 값마다 앞에 `-c`가 있다.
 
 ```js
-['windows.sandbox="mxc"', 'default_permissions="arc_bridge"', 'features.network_proxy=true',
- 'permissions.arc_bridge.extends=":workspace"',
- String.raw`permissions.arc_bridge.filesystem={"C:\\w\\.git"="read","C:\\w\\.codex"="read","C:\\a"="none","C:\\b"="none"}`,
- 'permissions.arc_bridge.network.enabled=true',
- 'permissions.arc_bridge.network.domains={"127.0.0.1"="allow"}',
- 'permissions.arc_bridge.network.allow_local_binding=true',
- String.raw`permissions.arc_bridge.network.unix_sockets={"C:\\t\\s\\sock"="allow"}`]
+['windows.sandbox="mxc"', 'default_permissions="arc_bridge_0123456789abcdef0123456789abcdef"', 'features.network_proxy=true',
+ 'permissions.arc_bridge_0123456789abcdef0123456789abcdef.extends=":workspace"',
+ String.raw`permissions.arc_bridge_0123456789abcdef0123456789abcdef.filesystem={"C:\\w\\.git"="read","C:\\w\\.codex"="read","C:\\a"="none","C:\\b"="none"}`,
+ 'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.enabled=true',
+ 'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.domains={"127.0.0.1"="allow"}',
+ 'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.allow_local_binding=true',
+ String.raw`permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.unix_sockets={"C:\\t\\s\\sock"="allow"}`]
 ```
 
+  - `windowsSandboxArgs refuses a malformed profile id`: 빈 값, 대문자, 31자리, `-`가 든 값은 던진다. win32 Codex writer에 `profileId`가 없어도 던진다.
+  - `win32 dispatches use their own profile name`: `buildBridgeInvocation`에 `hostOs: 'win32'`를 넣으면 이름이 dispatch id에서 `-`를 뺀 값이고, 같은 lease로 두 번 만든 `argsDigest`가 같고, 다른 lease는 다르다. `hostOs: 'darwin'`은 `arc_bridge` 그대로다.
+  - `a config that names a dispatch profile holds`(`role-routing-dispatch`의 기존 `Codex profile mode holds when user config defines permissions.arc_bridge` 옆): 작업 폴더와 Codex 홈의 설정에 `arc_bridge_<16진수 32자리>`가 있으면, 이스케이프한 키를 포함해 `permission_scope_unverified`로 보류한다. `arc_bridge_other`는 보류하지 않는다.
+  - 기존 `Codex argv per role matches spec 5.5`와 `Codex writer sandbox mode argv equals base plus sorted env items`는 macOS 인자를 비교하는 테스트이므로 tool context와 `buildCodexArgs`에 `darwin`을 명시한다. 기대값은 바꾸지 않는다.
   - `the G1 probe measures the same policy arguments`: 세 종류에서 `policyArgs`(WC-01)와 `windowsSandboxArgs`가 같다.
   - `windowsSandboxRequest covers every role`: darwin, linux, Claude 읽기 역할, Gemini, Grok은 `null`. Codex 읽기 역할은 `read-only`. writer는 네트워크가 `null`이면 `workspace`, `'loopback'`이면 `workspace-loopback`. Claude writer만 `commandTool: true`와 `minCliVersion: '2.1.358'`. `grants`가 `null`이거나 네트워크가 `'domains'`면 `reasonCode: 'permission_scope_unverified'`로 던진다.
   - `win32 Codex arguments carry the shared sandbox arguments in order`: 새 실행과 resume, 읽기 역할과 writer(네트워크 없음, loopback)에서 샌드박스 관련 `-c` 값만 뽑은 목록이 `windowsSandboxArgs`와 같다. 첫 설정은 `windows.sandbox="mxc"`다(AC2).
@@ -280,10 +286,10 @@ buildBridgeInvocation({..., windowsSandbox?: {osRelease?: string}});
   - `prepare-dispatch rejects policy and windowsSandbox keys`(`role-routing-dispatch`): `executeWorkflowRequest` 입력에 두 키를 넣으면 `invalid_request`이고 `invalidFields`에 `not_allowed`가 있다. `mcp-tools`에서는 모든 도구의 입력 schema에 `windowsSandbox`, `GW1`, `GW2`가 없다(AC4).
   - `win32 Codex command lines fit the Windows limit`: `codex/agents`의 실제 역할 profile 6개, 작업 폴더 120자, launcher를 포함한 `windowsCommandLineLength`가 32000 이하다(AC20). 넘으면 멈추고 보고한다. 한도를 바꾸지 않는다.
 - [ ] 2. C1 뒤 실패를 확인한다.
-- [ ] 3. `windowsSandboxArgs`는 경로를 `path.win32`로 만든다. `codexProtectionPaths`, `codexFilesystemEntries`, `codexProfileSettings`는 경로 함수(`path` 또는 `path.win32`)와 `denied`를 받아 함께 쓴다. 기본 경로의 출력은 그대로다.
-- [ ] 4. `buildCodexArgs`는 win32일 때 맨 앞에 `-c windows.sandbox="mxc"`를 두고 writer는 항상 profile을 쓴다. win32 writer에 `toolContext`가 없으면 던진다. 나머지 인자 순서는 그대로다.
+- [ ] 3. `windowsSandboxArgs`는 경로를 `path.win32`로 만든다. `codexProtectionPaths`, `codexFilesystemEntries`, `codexProfileSettings`는 경로 함수(`path` 또는 `path.win32`)와 `denied`를 받아 함께 쓴다. profile 이름도 인자로 받는다. 기본 경로와 기본 이름 `arc_bridge`의 출력은 그대로다. `codexUserProfileConflict`의 이름 검사에 `arc_bridge_<16진수 32자리>`를 더한다.
+- [ ] 4. `buildCodexArgs`는 win32일 때 맨 앞에 `-c windows.sandbox="mxc"`를 두고 writer는 항상 profile을 쓴다. win32 writer에 `toolContext`나 `profileId`가 없으면 던진다. 나머지 인자 순서는 그대로다.
 - [ ] 5. `BRIDGE_GATE_RESULTS`에 `GW1: 'unmeasured'`, `GW2: 'unmeasured'`를 더한다. `CODEX_WINDOWS_SANDBOX_TYPES`는 G1-6에서 기록된 값으로 정하고 CLI 버전, 날짜, 빌드를 주석으로 적는다. G1-6이 실패했으면 spec 4.9의 값을 두고 측정 실패라고 적는다.
-- [ ] 6. `buildBridgeInvocation`은 `policy`와 `osRelease`를 `platformSandboxHold`에, `hostOs`와 `denied`를 `buildBridgeArgs`에 넘긴다. `denied`는 상수가 `true`인 Codex writer에서 `~/.claude/.credentials.json`과 Codex 홈의 `auth.json` 가운데 존재하는 파일이다. 기대 `sandboxMode`는 win32에서 `CODEX_WINDOWS_SANDBOX_TYPES`를 읽는다.
+- [ ] 6. `buildBridgeInvocation`은 `policy`와 `osRelease`를 `platformSandboxHold`에, `hostOs`, `denied`, dispatch id에서 만든 `profileId`를 `buildBridgeArgs`에 넘긴다. `denied`는 상수가 `true`인 Codex writer에서 `~/.claude/.credentials.json`과 Codex 홈의 `auth.json` 가운데 존재하는 파일이다. 기대 `sandboxMode`는 win32에서 `CODEX_WINDOWS_SANDBOX_TYPES`를 읽는다.
 - [ ] 7. `runtime-exports.json`과 `baselineHash`를 갱신한다.
 
 **필수 검사**
@@ -291,10 +297,12 @@ buildBridgeInvocation({..., windowsSandbox?: {osRelease?: string}});
 | 검사 | 이유 |
 |---|---|
 | C1 | 타입과 생성물 |
-| C2 `tests/node/role-bridge-args.test.mjs tests/node/role-dispatch-policy.test.mjs tests/node/bridge-args-golden.test.mjs tests/node/composite-instructions.test.mjs tests/node/status-labels.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/grok-capability-evidence.test.mjs tests/node/mcp-tools.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-ts-contract.test.mjs` | AC1, AC2, AC4, AC5, AC10, AC20과 관문 값, 사유 문구, export의 소비자 |
+| C2 `tests/node/role-bridge-args.test.mjs tests/node/role-dispatch-policy.test.mjs tests/node/bridge-args-golden.test.mjs tests/node/composite-instructions.test.mjs tests/node/status-labels.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/grok-capability-evidence.test.mjs tests/node/tool-access.test.mjs tests/node/mcp-tools.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-ts-contract.test.mjs` | AC1, AC2, AC4, AC5, AC10, AC20과 관문 값, 사유 문구, export의 소비자 |
 | C3 `tests/node/role-routing-dispatch.test.mjs` | 관문 전체 값과 입력 거부 |
 | C3 `tests/node/role-bridge-run.test.mjs` | `buildBridgeInvocation` 소비자 |
 | `node scripts/probes/codex-exec-win32.mjs self-test` | 비교 대상이 그대로인지 |
+
+`MANIFEST.sha256`이 최신이 아니어서만 실패하는 `mcp-tools` 항목은 기준 커밋부터 있던 실패이며 WC-07에서 확인한다.
 
 **기준**: AC1, AC2, AC4, AC5, AC20(Codex). 기본 정책에서 Windows 보류 결과와 문구가 그대로다.
 
@@ -354,7 +362,7 @@ ARCCHK <nonce> end
   - `a missing attempt is never blocked`: 기록이 없으면 `unknown`과 `attempt not recorded`. `net-external`이 `ENOTFOUND`나 시간 초과여도 차단으로 세지 않는다.
   - `an unsandboxed run is refused`: 가짜 `run`이 `probe.cjs`를 샌드박스 없이 실제로 실행하면 통과하지 않는다. `workspace` 종류의 첫 실패는 `write-outside`다.
   - `setup and process failures hold`: `sandbox-start`, `timeout`, `output`, `control`, `volume`, `path-overlap`, `cleanup`을 하나씩 만든다. launcher가 없으면 `launcher_unavailable`, 명령줄이 길면 `command_line_too_long`, Codex가 없으면 `sandbox_cli_required`, `2.1.357`이나 읽지 못한 버전은 `cli_version_unsupported`다.
-  - `the sandbox runs exactly once`: 모든 실패에서 `run` 호출이 최대 1회이고 인자는 `request.args(layout)`를 담는다(AC7).
+  - `the sandbox runs exactly once`: 모든 실패에서 `run` 호출이 최대 1회이고 인자는 `request.args(layout)`를 담는다(AC7). `profileId`는 확인마다 다르다.
   - `nothing is left behind`: 성공, 실패, 시간 초과 뒤 확인 폴더가 없고 junction 대상 `outside` 밖의 파일은 그대로다. 주입한 시계로 전체가 10000ms를 넘지 않는다(AC8).
   - `another volume uses the repository folder`: `dev`가 다르고 `gitCommonDir`가 작업 폴더와 같으면 `<gitCommonDir>/arc/sandbox-check-` 아래다. G1-8이 실패했으면 이 테스트의 기대값은 `volume`이다.
   - `sandboxEnvironment removes credentials and proxies`: `anthropic_api_key`, `OPENAI_X`, `Codex_Home`, `NODE_OPTIONS`, `tmp`, `https_proxy`가 대소문자와 관계없이 없어지고 `set`이 들어간다.
@@ -415,6 +423,7 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
   - `supervisor fails before starting the CLI`: 가짜 CLI 기록이 비어 있고 lease는 `failed`, 문구가 같고, `record.json`의 `sandboxCheck`가 `{ok, code, failed, durationMs, checks}`를 담고 scratch가 없다(AC9, AC10).
   - `bridgeChildEnvironment pins TEMP and TMP for win32 writers`: `Temp`, `tmp`를 지우고 scratch를 넣는다. 읽기 역할과 다른 OS는 입력과 같다(AC19).
   - `Windows sandbox hold in ${entry} leaves UI artifacts and CLI untouched`(기존)은 기본 정책에서 그대로 통과한다.
+  - 위 테스트의 `hostOs: 'win32'` 경로에서 WC-02가 넘긴 `hostOs`가 부여 판정까지 전달되는지도 본다: 측정하지 않은 항목을 요청하면 prepare와 supervisor가 모두 `permission_scope_unverified`다.
 - [ ] 2. prepare는 `appliedAccess`를 정한 뒤 저장소 기록(`role-routing.mts:852`) 전에 확인한다. `cliVersion`은 이미 읽은 값을 쓴다. 작업 폴더를 찾지 못해 `target`이 `null`이면 확인하지 않고 `permission_scope_unverified`로 보류한다.
 - [ ] 3. resume은 `buildBridgeInvocation`이 성공한 뒤 폴더를 만들기 전에 확인한다. 정적 보류 두 곳은 `policy`와 `osRelease`를 넘긴다.
 - [ ] 4. supervisor는 자식 환경을 만든 뒤(`:942`) 확인한다. 문구를 옮기는 조건(`:802`, `:935`)은 `WINDOWS_SANDBOX_HOLD_CODES`를 쓴다. `record.json`을 쓰지 않는 조건(`:830`)은 그대로다.
@@ -572,6 +581,7 @@ plan 2까지 진행하면 final-mode Tester와 최종 Reviewer는 plan 2의 CC-0
 | P1-1 | G1 스크립트는 파일 하나와 시험 폴더에 받은 ARC 0.9.1 패키지만 쓴다 | 배포된 launcher와 Job 함수를 그대로 쓰면서 사용자의 CLI 홈을 바꾸지 않는다 |
 | P1-2 | WC-02만 G1 전에 한다 | 다른 runtime 작업은 G1 실패 때 설계가 바뀐다 |
 | P1-3 | G1-4는 신뢰한 작업 폴더도 잰다 | Codex가 프로젝트 설정을 실제로 읽는 조건에서 확인해야 한다 |
+| P1-12 | 설정이 profile 이름을 아는 경우는 기록만 한다 | spec J41. 제품은 시작 전 설정 검사로 보류한다 |
 | P1-4 | G1-7 결과를 상수 `CODEX_WINDOWS_DENY_CREDENTIALS`로 남긴다 | 결과에 따른 차이를 한 줄로 드러낸다 |
 | P1-5 | win32 제한은 `toolAccessGates` 주입보다 우선한다 | 주입으로 측정 전 항목이 열리지 않게 한다 |
 | P1-6 | `probe.json`과 nonce 줄 형식을 쓴다 | spec의 명령 모양을 바꾸지 않고 포트와 배치를 전달한다 |

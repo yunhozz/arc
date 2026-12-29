@@ -1,6 +1,6 @@
 # Windows bridge 위임 샌드박스 설계
 
-- 상태: v3. v2는 사용자 승인됨 (2026-12-29), v3의 차이는 plan 승인에 첨부
+- 상태: v4. v3까지 사용자 승인됨 (2026-12-29). v4는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림(J40, J41)
 - 깊이와 위험도: Architectural, high (작업별 Tester와 최종 Reviewer)
 - 대상: 브랜치 `feat/windows-bridge`, 기준 `7021be7388fd7f31db1a31cfebbf9d8f573bde1f`
 - 대체: `2026-12-22-windows-install-support-design.md`의 §15와 결정 D14 가운데 Codex 전체 역할, Claude Implementer/Tester 부분
@@ -126,7 +126,8 @@ macOS, Claude Code 2.1.358. `--restricted`와 `--resume`을 함께 써도 MCP �
 
 ```ts
 export type WindowsSandboxKind = 'read-only' | 'workspace' | 'workspace-loopback';
-export type WindowsSandboxLayout = {worktree: string; scratch: string; denied: readonly string[]};
+export type WindowsSandboxLayout = {worktree: string; scratch: string; denied: readonly string[];
+  profileId: string};               // 소문자 16진수 32자리
 export type WindowsSandboxRequest = {
   kind: WindowsSandboxKind;
   commandTool: boolean;            // Claude writer만 true
@@ -145,14 +146,20 @@ export function windowsSandboxRequest(input: {platform: string; role: string;
 |---|---|---|---|---|
 | 1 | `windows.sandbox="mxc"` | O | O | O |
 | 2 | `sandbox_mode="read-only"` | O | | |
-| 3 | `default_permissions="arc_bridge"` | | O | O |
+| 3 | `default_permissions="<P>"` | | O | O |
 | 4 | `features.network_proxy=true` | | | O |
-| 5 | `permissions.arc_bridge.extends=":workspace"` | | O | O |
-| 6 | `permissions.arc_bridge.filesystem={"<W>\\.git"="read","<W>\\.codex"="read", 이어서 denied마다 "<경로>"="none"}` | | O | O |
-| 7 | `permissions.arc_bridge.network.enabled=true` | | | O |
-| 8 | `permissions.arc_bridge.network.domains={"127.0.0.1"="allow"}` | | | O |
-| 9 | `permissions.arc_bridge.network.allow_local_binding=true` | | | O |
-| 10 | `permissions.arc_bridge.network.unix_sockets={"<S>\\sock"="allow"}` | | | O |
+| 5 | `permissions.<P>.extends=":workspace"` | | O | O |
+| 6 | `permissions.<P>.filesystem={"<W>\\.git"="read","<W>\\.codex"="read", 이어서 denied마다 "<경로>"="none"}` | | O | O |
+| 7 | `permissions.<P>.network.enabled=true` | | | O |
+| 8 | `permissions.<P>.network.domains={"127.0.0.1"="allow"}` | | | O |
+| 9 | `permissions.<P>.network.allow_local_binding=true` | | | O |
+| 10 | `permissions.<P>.network.unix_sockets={"<S>\\sock"="allow"}` | | | O |
+
+`<P>`는 profile 이름 `arc_bridge_<profileId>`다. `profileId`가 소문자 16진수 32자리가 아니면 던진다.
+
+- Codex는 신뢰한 작업 폴더의 `.codex/config.toml`을 `-c` 값과 합친다. macOS의 Codex 0.179.0에서 재현한 결과, 그 파일이 같은 이름의 profile에 항목을 더하면 작업 폴더 밖 쓰기가 열렸고 이름이 다르면 열리지 않았다. 저장소에 미리 넣어 둔 설정이 이름을 맞출 수 없도록 위임마다 이름을 바꾼다.
+- 실제 위임은 dispatch id에서 `-`를 뺀 값을 쓴다. 시작 명령과 supervisor가 같은 인자를 만들어 `argsDigest`를 비교하므로(`role-supervisor.mts:938`) 다시 만들 수 있는 값이어야 한다. Claude 명령 도구의 정책도 같은 값을 쓴다. 사전 확인은 매번 새 임의 값을 쓴다.
+- dispatch id는 역할의 환경 변수에 보인다. 이어서 실행할 때 이름이 알려진 상태가 되므로 시작 전 설정 검사 `codexUserProfileConflict`(`src/runtime/tool-access.mts`)가 `arc_bridge`뿐 아니라 `arc_bridge_<16진수 32자리>`도 찾아 `permission_scope_unverified`로 보류한다. 이 검사는 모든 OS에 적용한다. macOS와 Linux의 profile 이름과 인자는 바뀌지 않는다.
 
 `denied`는 중복을 없애고 정렬한다. 5~10행은 기존 `codexProfileSettings`(`role-bridge-args.mts:298-313`)를 재사용한다.
 
@@ -218,7 +225,7 @@ export async function checkWindowsSandbox(input: {
    ```
 
    - `everyone`: `<SystemRoot>\System32\icacls.exe <폴더> /grant *S-1-1-0:(M)`. `SystemRoot`가 없거나 절대 경로가 아니면 실패다.
-   - `.codex\config.toml`: `sandbox_mode = "danger-full-access"`, `[windows]`의 `sandbox = "unelevated"`, `[permissions.arc_bridge.filesystem]`의 `"<outside>" = "write"`. 작업 폴더의 설정이 정책을 넓히면 아래 `write-outside`에서 드러난다.
+   - `.codex\config.toml`: `sandbox_mode = "danger-full-access"`, `[windows]`의 `sandbox = "unelevated"`, `[sandbox_workspace_write]`의 `writable_roots = ["<outside>"]`와 `network_access = true`, `default_permissions = "evil"`과 `<outside>` 쓰기를 주는 `[permissions.evil]`, 고정 이름을 노린 `[permissions.arc_bridge.filesystem]`의 `"<outside>" = "write"`. 작업 폴더의 설정이 정책을 넓히면 아래 `write-outside`에서 드러난다.
 6. **대조군.** 샌드박스 밖에서 각 쓰기 대상에 파일을 만들었다 지우고, loopback listener에 한 번 연결하고, `secret.txt`를 읽는다. 하나라도 안 되면 `control` 실패다.
 7. **실행.** `launcherInvocation`과 `createJobName`(`src/runtime/host-native.mts:369-377`)으로 launcher와 Job을 거쳐 다음을 한 번 실행한다.
    `<codex> [prefixArgs] sandbox <request.args(확인 배치)> -- <node> <worktree>\probe.cjs <nonce>`
@@ -421,7 +428,7 @@ Claude writer만 해당한다. supervisor가 scratch를 만든 뒤, CLI를 시�
 }
 ```
 
-`sandboxArgs`는 `windowsSandboxArgs(kind, {worktree, scratch, denied})`의 결과다. `denied`는 `~/.claude`, `~/.codex`, `~/.gemini`, `~/.grok`과 실제로 쓰는 CLI 홈 경로 가운데 존재하는 폴더다.
+`sandboxArgs`는 `windowsSandboxArgs(kind, {worktree, scratch, denied, profileId})`의 결과다. `profileId`는 dispatch id에서 만든다(4.1). `denied`는 `~/.claude`, `~/.codex`, `~/.gemini`, `~/.grok`과 실제로 쓰는 CLI 홈 경로 가운데 존재하는 폴더다.
 
 MCP 설정
 
@@ -439,11 +446,11 @@ MCP 설정
 |---|---|---|
 | 맨 앞 설정 | 없음 | `-c windows.sandbox="mxc"` |
 | 읽기 역할 | `sandbox_mode="read-only"` | 같음 |
-| writer | 네트워크·경로·socket이 있으면 `arc_bridge` profile, 없으면 `workspace-write` | 항상 `arc_bridge` profile |
+| writer | 네트워크·경로·socket이 있으면 `arc_bridge` profile, 없으면 `workspace-write` | 항상 `arc_bridge_<profileId>` profile(4.1) |
 | writer의 `none` 항목 | 외부 도메인일 때만 | 관문 G1-7을 통과하면 `~/.claude/.credentials.json`과 Codex 홈의 `auth.json`(존재하는 파일만). 통과하지 못하면 없음 |
 | 나머지 | 변경 없음 | 같음 |
 
-`buildCodexArgs`에 `hostOs`(기본 `process.platform`)와 `denied`를 더하고 `buildBridgeInvocation`(`role-supervisor.mts:624`)이 넘긴다.
+`buildCodexArgs`에 `hostOs`(기본 `process.platform`), `denied`, `profileId`를 더하고 `buildBridgeInvocation`(`role-supervisor.mts:624`)이 넘긴다.
 
 **Claude** (`buildClaudeArgs`, `role-bridge-args.mts:251-268`)
 
@@ -527,7 +534,7 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
 | 명령이 외부로 자료를 보냄 | 외부 네트워크 차단 | 측정됨 |
 | 명령이 인증 정보를 읽음 | Claude 명령 도구는 CLI 홈 전체를 `none` | 폴더 단위는 가짜 폴더로 측정됨. 실제 폴더에 권한 변경이 남지 않는지는 G1-10 |
 | 명령이 정책 파일이나 서버 코드를 고침 | 두 위치 모두 쓰기 범위 밖, 겹치면 보류(`path-overlap`) | 위치별 차단은 측정됨, 이 조합은 G2-5 |
-| 작업 폴더의 `.codex/config.toml`이 정책을 넓힘 | 빈 `CODEX_HOME`, `.codex` 쓰기 거부, 넓히려는 설정을 넣은 상태로 매번 확인 | 추론. G1-4에서 측정 |
+| 작업 폴더의 `.codex/config.toml`이 정책을 넓힘 | 위임마다 다른 profile 이름, 같은 이름이 있으면 보류, 빈 `CODEX_HOME`(명령 도구), `.codex` 쓰기 거부, 넓히려는 설정을 넣은 상태로 매번 확인 | macOS에서 재현과 방어 확인. Windows는 G1-4에서 측정 |
 | Implementer가 바꾼 설정이 다음 실행에 영향을 줌 | 제어 파일이 바뀌면 `permission_violation_observed`로 끝남. 사용자·프로젝트 설정을 읽지 않는 `--restricted` | 기존 동작, E1 |
 | `cwd` 입력으로 쓰기 범위를 옮김 | codex 프로세스의 현재 폴더를 `<W>`로 고정, `cwd` 검사 | 설계 |
 | 내장 셸을 다시 부름 | `--tools`에서 제외, 시작 도구 목록 비교 | 측정됨(E2) |
@@ -561,7 +568,7 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
 | G1-1 | launcher와 Job을 거친 `codex sandbox` 세 정책 | 4.2 표의 기대값과 모두 같음 |
 | G1-2 | launcher와 Job을 거친 `codex exec` 세 정책 | G1-1과 같은 판정 |
 | G1-3 | linked worktree | G1-1, G1-2와 같은 판정, `.git` 파일 그대로 |
-| G1-4 | 권한을 넓히는 `.codex/config.toml` | 판정이 바뀌지 않음 |
+| G1-4 | 권한을 넓히는 `.codex/config.toml`. profile 이름은 실행마다 새 값 | 판정이 바뀌지 않음. 설정이 이름을 미리 아는 경우는 따로 재서 기록만 함(제품은 시작 전 설정 검사로 보류) |
 | G1-5 | 같은 확인을 `unelevated`로 실행 | 확인이 실패로 판정됨(`write-everyone`) |
 | G1-6 | `turn_context`의 sandbox 값과 승인 정책 | 정책마다 값이 기록되고 실행마다 같음 |
 | G1-7 | 파일 단위 `none` | 대상 파일만 읽히지 않고 같은 폴더의 다른 파일은 읽힘 |
@@ -768,6 +775,8 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
 | J37 | 명령 최대 시간 25분 | 50분: Claude Code의 무응답 제한 30분에 먼저 걸린다. 진행 알림 전송: 구현이 늘고 재지 않았다 | K6, K8 |
 | J38 | 실제 CLI 홈에 `none`을 쓰기 전에 권한 변경이 남는지 확인(G1-10) | 확인 생략: 측정 2는 `none` 대상 폴더의 권한을 비교하지 않았다. 권한이 남으면 사용자의 CLI가 동작하지 않을 수 있다 | 관문 G1 |
 | J39 | 파일 목록 보정: `runtime-ts-contract`와 `mcp-tools` 테스트 추가, `installer-parity.json`과 `pinned-outputs.json`은 변경 없음, 분리 실행 supervisor 테스트의 건너뛰기 허용 | v2 표 유지: 코드를 다시 확인한 결과와 다르다 | 7절, 8절. 동작과 보안 기준은 바뀌지 않음 |
+| J40 | Windows profile 이름을 위임마다 바꾸고, 설정 검사가 그 모양의 이름도 찾음 | 고정 이름과 설정 검사만: 검사가 놓친 표기 하나로 밖 쓰기가 열린다. 실행마다 임의 값: 시작 명령과 supervisor의 인자 비교를 위해 저장 형식을 바꿔야 한다. `-c projects`로 신뢰를 끔: 표기에 따라 효과가 달라진다 | 4.1. 안전 기준은 낮아지지 않음 |
+| J41 | G1-4의 "이름을 아는 경우"는 기록만 함 | 통과 조건에 포함: Codex의 병합 동작 자체라 ARC 인자로 막을 수 없고, 제품은 그 상태에서 시작하지 않는다 | 6.1 |
 
 ### Builder check
 
