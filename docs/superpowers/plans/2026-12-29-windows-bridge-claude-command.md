@@ -134,7 +134,7 @@ export function startCommandServer(options: {policy: CommandPolicy; input: Reada
 
 ## CC-02 감시 화면 표시
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: `mcp__bridge_shell__run` 호출을 감시 화면에 명령으로 보여 준다(AC21).
 
@@ -153,8 +153,8 @@ export function startCommandServer(options: {policy: CommandPolicy; input: Reada
 
 **단계**
 
-- [ ] 1. 실패하는 테스트를 쓴다: `bridge shell calls are shown as commands`. `{command: 'npm.cmd test'}`는 `npm.cmd test`, `{argv: ['node', '--test', 'a.mjs']}`는 `node --test a.mjs`로 표시된다. 둘 다 없거나 문자열이 아니면 던지지 않고 다른 모르는 MCP 도구와 같은 경로로 처리한다.
-- [ ] 2. `mcp__arc__arc_` 분기(`:299`) 앞에 새 분기를 넣는다.
+- [x] 1. 실패하는 테스트를 쓴다: `bridge shell calls are shown as commands`. `{command: 'npm.cmd test'}`는 `npm.cmd test`, `{argv: ['node', '--test', 'a.mjs']}`는 `node --test a.mjs`로 표시된다. 둘 다 없거나 문자열이 아니면 던지지 않고 다른 모르는 MCP 도구와 같은 경로로 처리한다.
+- [x] 2. `mcp__arc__arc_` 분기(`:299`) 앞에 새 분기를 넣는다.
 
 **필수 검사**: C1, C2 `tests/node/watch-normalize-claude.test.mjs tests/node/watch-watcher.test.mjs`. 이유: 바뀐 정규화와 그 소비자
 
