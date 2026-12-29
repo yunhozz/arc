@@ -259,7 +259,7 @@ export function pairSlotHolds(input:{pairs:PairRecord[];leases:{dispatchId:strin
 
 **Spec과 AC:** 4.2, 4.3, 4.9(자리), 4.13. AC6·AC9의 저장 부분
 
-- [ ] **1단계: 공용 도우미.** `tests/node/pair-fixtures.mjs`
+- [x] **1단계: 공용 도우미.** `tests/node/pair-fixtures.mjs`
 
 ```js
 // Shared helpers for pair tests. Not a test file.
@@ -291,7 +291,7 @@ export function pairRecord(over={}){
 }
 ```
 
-- [ ] **2단계: 실패하는 테스트.** `tests/node/pair-store.test.mjs`
+- [x] **2단계: 실패하는 테스트.** `tests/node/pair-store.test.mjs`
 
 ```js
 import test from 'node:test';
@@ -377,9 +377,9 @@ test('pruning removes only pairs that ended before the retention time',async t=>
 });
 ```
 
-- [ ] **3단계: RED 확인.** NODE-TEST `tests/node/pair-store.test.mjs`. 예상: `ERR_MODULE_NOT_FOUND`로 실패한다.
+- [x] **3단계: RED 확인.** NODE-TEST `tests/node/pair-store.test.mjs`. 예상: `ERR_MODULE_NOT_FOUND`로 실패한다.
 
-- [ ] **4단계: 구현.** 서명대로 만든다. 테스트가 정하지 않는 규칙은 다음과 같다.
+- [x] **4단계: 구현.** 서명대로 만든다. 테스트가 정하지 않는 규칙은 다음과 같다.
   - `pair.json`: 같은 폴더의 임시 파일을 `wx`, 0600으로 쓰고 sync한 뒤 `replaceFile`한다. 메시지, 요청, 세대 파일은 `wx`로만 만든다.
   - `writePairRecord`: `generation: 0`은 `relay/`에 세대 파일이 없을 때만 허용한다. 그 외에는 가장 큰 세대 번호와 같아야 한다.
   - `claimGeneration`: 요청한 번호가 최신 번호 + 1이고 최신 소유자가 살아 있지 않을 때만 `relay/<n>.json`을 `wx`로 만든다. `EEXIST`는 `false`다.
@@ -389,9 +389,9 @@ test('pruning removes only pairs that ended before the retention time',async t=>
   - 경로에 쓰는 `pairId`는 `/^pair-[0-9a-f]{12}$/`, `requestId`는 `/^[A-Za-z0-9._-]{1,128}$/`로 먼저 검사한다.
   - `pairSlotHolds`: `kind`가 수정 짝 셋 중 하나인 살아 있는 짝만 센다. 값은 `Math.max(0, expected - live)`이며 `expected`는 모두 bridge면 1, 아니면 2다. `live`는 구성원의 끝나지 않은 lease 수다.
 
-- [ ] **5단계: 목록과 고정 값.** 위 Files의 목록에 `pair-store.mjs`를 더한다. `runtime-exports.json`의 `modules["pair-store.mjs"]`는 정렬한 export 이름과 `"standalone": "ok"`다.
+- [x] **5단계: 목록과 고정 값.** 위 Files의 목록에 `pair-store.mjs`를 더한다. `runtime-exports.json`의 `modules["pair-store.mjs"]`는 정렬한 export 이름과 `"standalone": "ok"`다.
 
-- [ ] **6단계: GREEN 확인.** BUILD, MANIFEST를 차례로 실행한 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **6단계: GREEN 확인.** BUILD, MANIFEST를 차례로 실행한 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-store.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/mcp-build.test.mjs tests/node/mcp-tools.test.mjs

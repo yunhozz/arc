@@ -323,6 +323,43 @@
       ],
       "standalone": "ok"
     },
+    "pair-store.mjs": {
+      "exports": [
+        "END_REASONS",
+        "PAIR_KINDS",
+        "PAUSE_REASONS",
+        "PairError",
+        "appendMessage",
+        "claimGeneration",
+        "createPairRecord",
+        "createPairToken",
+        "currentGeneration",
+        "isLivePair",
+        "listControls",
+        "listPairs",
+        "markSeen",
+        "matchPairToken",
+        "pairDirectory",
+        "pairIdOfToken",
+        "pairOfDispatch",
+        "pairSlotHolds",
+        "pairsRoot",
+        "prunePairs",
+        "readBrief",
+        "readControlResult",
+        "readMessage",
+        "readPairRecord",
+        "readRelayHeartbeat",
+        "readSeen",
+        "validatePairRecord",
+        "writeBrief",
+        "writeControl",
+        "writeControlResult",
+        "writePairRecord",
+        "writeRelayHeartbeat"
+      ],
+      "standalone": "ok"
+    },
     "platform-registry.mjs": {
       "exports": [
         "CAPABILITY_KEYS",
