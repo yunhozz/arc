@@ -42,7 +42,7 @@ interface RuntimeModule {
   executeWorkflowRequest(request: RuntimeRequest, options: {env: Record<string, string>}): Promise<unknown>;
 }
 
-type RuntimeLoader = (() => RuntimeModule | Promise<RuntimeModule>) & {loadedRuntimeHash?: () => string | null};
+export type RuntimeLoader<T = RuntimeModule> = (() => T | Promise<T>) & {loadedRuntimeHash?: () => string | null};
 export type ServerError = 'server_disabled' | 'platform_not_configured' | 'runtime_unavailable'
   | 'runtime_version_mismatch' | 'runtime_threw' | 'runtime_output_invalid' | 'management_unavailable' | 'management_threw';
 
@@ -353,20 +353,22 @@ export function readRuntimeCoreState(userHome: string): RuntimeCoreState {
   }
 }
 
-export function createRuntimeLoader(
-  {userHome, importModule = url => import(url as unknown as string)}:
-    {userHome: string; importModule?: (url: URL) => unknown},
+export function createRuntimeLoader<T = RuntimeModule>(
+  {userHome, entry = 'command', requiredExports = ['executeWorkflowRequest'], importModule = url => import(url as unknown as string)}:
+    {userHome: string; entry?: 'command' | 'pairService'; requiredExports?: readonly string[]; importModule?: (url: URL) => unknown},
 ) {
-  let runtime: Promise<RuntimeModule> | undefined;
+  let runtime: Promise<T> | undefined;
   let loadedHash: string | null = null;
   const load = () => {
     if (!runtime) {
-      const url = pathToFileURL(runtimeCorePaths(userHome).command);
+      const url = pathToFileURL(runtimeCorePaths(userHome)[entry]);
       loadedHash = readRuntimeCoreState(userHome).manifest?.runtimeHash ?? null;
       runtime = Promise.resolve().then(() => importModule(url)).then((module: unknown) => {
-        const runtimeModule = module as RuntimeModule;
-        if (typeof runtimeModule?.executeWorkflowRequest !== 'function') throw new TypeError('Missing executeWorkflowRequest export');
-        return runtimeModule;
+        const exported = module as Record<string, unknown> | undefined;
+        for (const name of requiredExports) {
+          if (typeof exported?.[name] !== 'function') throw new TypeError(`Missing ${name} export`);
+        }
+        return module as T;
       });
       runtime.catch(() => { runtime = undefined; loadedHash = null; });
     }
@@ -385,6 +387,34 @@ export function toolResponse(payload: object, {exitCode = null, serverError = nu
 
 export function serverFailure(code: ServerError, message: string) {
   return toolResponse({serverError: {code, message}}, {serverError: code});
+}
+
+// The published-core checks shared by the HTTP and pair servers.
+export function createCoreGuard<T>({userHome, readCore, runtimeLoader}: {
+  userHome: string; readCore: (userHome: string) => RuntimeCoreState; runtimeLoader: RuntimeLoader<T>;
+}) {
+  function check(packageVersion: unknown) {
+    const core = readCore(userHome);
+    if (core.state !== 'ready') return serverFailure('runtime_unavailable', 'The ARC runtime core is not available.');
+    const mismatch = () => serverFailure('runtime_version_mismatch',
+      'The ARC runtime core changed after this server started. Restart the ARC MCP server.');
+    if (core.manifest.packageVersion !== packageVersion) return mismatch();
+    const loadedHash = runtimeLoader.loadedRuntimeHash?.() ?? null;
+    if (loadedHash !== null && loadedHash !== core.manifest.runtimeHash) return mismatch();
+    return core;
+  }
+
+  async function load(packageVersion: unknown) {
+    const core = check(packageVersion);
+    if ('content' in core) return core;
+    try {
+      return {runtime: await runtimeLoader()};
+    } catch {
+      return serverFailure('runtime_unavailable', 'Unable to load the configured ARC runtime.');
+    }
+  }
+
+  return {check, load};
 }
 
 export function cliResult(exitCode: number, result: unknown) {
@@ -639,7 +669,8 @@ export function createToolHandler({
   readCore = readRuntimeCoreState, onCall = null,
   observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS,
 }: ToolHandlerOptions) {
-  const runtimeLoader = loadRuntime ?? createRuntimeLoader({userHome});
+  const runtimeLoader: RuntimeLoader = loadRuntime ?? createRuntimeLoader({userHome});
+  const guard = createCoreGuard({userHome, readCore, runtimeLoader});
   let statusPool: ReturnType<typeof createStatusPool> | undefined;
   let closing: Promise<void> | undefined;
   let retiring: Promise<void> = Promise.resolve();
@@ -651,30 +682,9 @@ export function createToolHandler({
     return {config};
   }
 
-  function checkConfiguredCore(packageVersion: unknown) {
-    const core = readCore(userHome);
-    if (core.state !== 'ready') return serverFailure('runtime_unavailable', 'The ARC runtime core is not available.');
-    const mismatch = () => serverFailure('runtime_version_mismatch',
-      'The ARC runtime core changed after this server started. Restart the ARC MCP server.');
-    if (core.manifest.packageVersion !== packageVersion) return mismatch();
-    const loadedHash = runtimeLoader.loadedRuntimeHash?.() ?? null;
-    if (loadedHash !== null && loadedHash !== core.manifest.runtimeHash) return mismatch();
-    return core;
-  }
-
-  async function loadConfiguredRuntime(packageVersion: unknown) {
-    const core = checkConfiguredCore(packageVersion);
-    if ('content' in core) return core;
-    try {
-      return {runtime: await runtimeLoader()};
-    } catch {
-      return serverFailure('runtime_unavailable', 'Unable to load the configured ARC runtime.');
-    }
-  }
-
   function loadStatusRuntime(packageVersion: unknown) {
-    if (loadRuntime) return loadConfiguredRuntime(packageVersion);
-    const core = checkConfiguredCore(packageVersion);
+    if (loadRuntime) return guard.load(packageVersion);
+    const core = guard.check(packageVersion);
     if ('content' in core) return core;
     if (closing) return serverFailure('runtime_unavailable', 'The ARC MCP server is closing.');
     if (statusPool?.runtimeHash !== core.manifest.runtimeHash) {
@@ -720,7 +730,7 @@ export function createToolHandler({
     if ((toolName === 'arc_observe' || toolName === 'arc_pair_status') && Number.isInteger(waitMs) && (waitMs as number) > limitMs) {
       return deny(params, 'mcp_long_wait_unsupported', `Use the CLI path for ${tool.command} with waitMs > ${limitMs}.`, {limitMs});
     }
-    const loaded = await loadConfiguredRuntime(config.packageVersion);
+    const loaded = await guard.load(config.packageVersion);
     if ('content' in loaded) return loaded;
     const response = await runRuntime(loaded.runtime, {
       command: tool.command,

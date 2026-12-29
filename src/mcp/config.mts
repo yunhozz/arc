@@ -29,12 +29,23 @@ const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export type Platform = typeof PLATFORMS[number];
 
+export interface PairRegistration {
+  state: 'registered' | 'not_registered' | 'not_installed' | 'unsupported' | 'user_entry' | 'failed';
+  method?: string;
+  path?: string;
+  reason?: string;
+  permissions?: {state: 'added' | 'kept' | 'failed' | 'removed'; added: string[]};
+  updatedAt?: string;
+}
+
 export interface McpConfig {
   schema: 1;
   enabled: boolean;
   homes?: Partial<Record<Platform, string>>;
   env?: Record<string, string>;
   packageRoot?: string;
+  pairRegistrations?: Partial<Record<Platform, PairRegistration>>;
+  pairRemovalTargets?: Partial<Record<Platform, {home: string; env: Record<string, string>}>>;
   [key: string]: unknown;
 }
 
@@ -51,6 +62,7 @@ export function mcpPaths(userHome: string) {
     tokenFile: path.join(root, 'token'),
     serverDir,
     entry: path.join(serverDir, 'lib', 'mcp', 'server.mjs'),
+    pairEntry: path.join(serverDir, 'lib', 'mcp', 'pair-server.mjs'),
     logsDir,
     logFile: path.join(logsDir, 'server.log'),
   };
@@ -58,7 +70,12 @@ export function mcpPaths(userHome: string) {
 
 export function runtimeCorePaths(userHome: string) {
   const root = path.join(userHome, '.arc', 'runtime');
-  return {root, manifest: path.join(root, 'core.json'), command: path.join(root, 'command.mjs')};
+  return {
+    root,
+    manifest: path.join(root, 'core.json'),
+    command: path.join(root, 'command.mjs'),
+    pairService: path.join(root, 'pair-service.mjs'),
+  };
 }
 
 export function pickEnv(env: Record<string, unknown>, platform: string = process.platform) {

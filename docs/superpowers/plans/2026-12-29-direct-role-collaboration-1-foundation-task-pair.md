@@ -1350,13 +1350,13 @@ ARC_MCP_SYSTEM=off ARC_RUN_GIT_INTEGRATION=1 node --test --test-concurrency=1 te
 
 **Files:**
 - 만듦: `src/mcp/pair-server.mts`, `tests/node/mcp-pair-server.test.mjs`
-- 변경: `src/mcp/tools.mts:341-361,622-658`, `src/mcp/config.mts:44-70`, `src/mcp/fastmcp.d.mts`
-- 테스트·고정 값: `tests/node/mcp-build.test.mjs`, `MANIFEST.sha256`
+- 변경: `src/mcp/tools.mts:341-361,622-658`, `src/mcp/config.mts:44-70`, `src/mcp/fastmcp.d.mts`, `src/runtime/pair-service.mts:156,171`(플랫폼 목록을 상수 하나로)
+- 테스트·고정 값: `tests/node/mcp-build.test.mjs`, `tests/node/platform-registry.test.mjs`(예외 한 줄), `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B8
 - After: P1-T1, P1-T7, P1-T13
-- Paths: `src/mcp/pair-server.mts`, `src/mcp/tools.mts`, `src/mcp/config.mts`, `src/mcp/fastmcp.d.mts`, `tests/node/mcp-pair-server.test.mjs`, `tests/node/mcp-build.test.mjs`
+- Paths: `src/mcp/pair-server.mts`, `src/mcp/tools.mts`, `src/mcp/config.mts`, `src/mcp/fastmcp.d.mts`, `src/runtime/pair-service.mts`, `tests/node/mcp-pair-server.test.mjs`, `tests/node/mcp-build.test.mjs`, `tests/node/platform-registry.test.mjs`
 - Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred)
 - Serial reason: 서버가 P1-T7의 `sendPairMessage`와 `waitPairTurn`을 불러오고, 두 작업이 `src/mcp/tools.mts`를 함께 바꾼다.
 
@@ -1381,7 +1381,7 @@ export async function startPairServer({userHome?,env?}={}):Promise<void>;
 
 **Spec과 AC:** 4.7의 두 도구, 4.10의 서버, J33. AC9
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/mcp-pair-server.test.mjs`
+- [x] **1단계: 실패하는 테스트.** `tests/node/mcp-pair-server.test.mjs`
 
 ```js
 import test from 'node:test';
@@ -1422,25 +1422,26 @@ test('server checks use the existing error codes', async () => {
 
   프로세스 테스트를 하나 더한다. `mcp-tools.test.mjs`의 `publishCore`와 같은 방법으로 임시 home에 core를 만들고 `writeMcpConfig`로 설정을 쓴다. `node lib/mcp/pair-server.mjs`를 `HOME`이 임시 home인 상태로 시작해 stdin에 `initialize`, `notifications/initialized`, `tools/list`, `tools/call`을 한 줄씩 보낸다. 기대 값: 도구 이름은 두 개다. 잘못된 token의 `pair_wait`는 `isError: true`와 `pair_token_invalid`다. stdout의 모든 줄은 JSON으로 읽힌다. stdin을 닫으면 프로세스가 종료 코드 0으로 끝난다.
 
-- [ ] **2단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/mcp-pair-server.test.mjs`. 예상: `ERR_MODULE_NOT_FOUND`
+- [x] **2단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/mcp-pair-server.test.mjs`. 예상: `ERR_MODULE_NOT_FOUND`
 
-- [ ] **3단계: 구현.**
+- [x] **3단계: 구현.**
   - `createToolHandler` 안의 `checkConfiguredCore`와 `loadConfiguredRuntime`을 `createCoreGuard`로 옮기고 두 서버가 쓴다. 오류 문구와 순서는 그대로다.
   - `createRuntimeLoader`의 기본값은 `entry: 'command'`, `requiredExports: ['executeWorkflowRequest']`다. 짝 서버는 `entry: 'pairService'`와 두 함수 이름을 넘긴다.
   - `fastmcp.d.mts`의 `start()`에 `{transportType: 'stdio'}`를 더한다.
   - `startPairServer`는 기존 서버와 같은 silent logger를 쓴다. stdout에는 MCP 메시지만 쓴다.
   - 도구 설명은 영어로 쓴다. `pair_send`: `"Send this turn's one message to your pair partner. Requires the pair token from your brief."` `pair_wait`: `"Wait for your next turn in the pair, or for its pause or end. Requires the pair token from your brief."`
   - `main` 판정은 `server.mts:322`와 같은 방식을 쓴다.
+  - `pair-service.mts`에 두 번 적힌 `['claude','codex']`를 export하지 않는 모듈 상수 `PAIR_PLATFORMS` 하나로 모은다. 동작은 그대로다. 짝이 되는 플랫폼은 spec이 정한 두 개이고 registry의 capability로는 구할 수 없다. 그래서 `platform-registry.test.mjs`의 `AC-P1` 검사에 이 파일의 이 선언 줄 하나만 정확히 비교하는 예외를 이유와 함께 더한다. 파일 전체를 예외로 두지 않는다.
 
-- [ ] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
-ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/mcp-pair-server.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-build.test.mjs tests/node/mcp-server-process.test.mjs tests/node/mcp-management.test.mjs tests/node/mcp-env.test.mjs tests/node/mcp-auth.test.mjs tests/node/mcp-activity.test.mjs tests/node/mcp-service.test.mjs tests/node/platform-registry.test.mjs tests/node/ui-skills.test.mjs tests/node/manifest.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/mcp-pair-server.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-build.test.mjs tests/node/mcp-server-process.test.mjs tests/node/mcp-management.test.mjs tests/node/mcp-env.test.mjs tests/node/mcp-auth.test.mjs tests/node/mcp-activity.test.mjs tests/node/mcp-service.test.mjs tests/node/platform-registry.test.mjs tests/node/ui-skills.test.mjs tests/node/pair-service.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs
 ```
 
 **필수 검사:** task Tester, 4단계의 테스트, BUILD-CHECK, MANIFEST-CHECK
-**관련 테스트와 이유:** 모두 `tools`, `config`, `server`를 import한다. 공용 함수를 뽑은 뒤에도 기존 서버의 결과가 같은지 확인한다.
-**고정한 테스트와 생성물:** `MANIFEST.sha256`(in-task), `installed-layout-golden.json`(deferred). runtime 모듈은 바뀌지 않는다.
+**관련 테스트와 이유:** `mcp-*`, `platform-registry`, `ui-skills`는 `tools`, `config`, `server`를 import한다. 공용 함수를 뽑은 뒤에도 기존 서버의 결과가 같은지 확인한다. `pair-service`, `runtime-ts-contract`, `runtime-assets`는 `pair-service.mts`의 변경을 확인한다.
+**고정한 테스트와 생성물:** `MANIFEST.sha256`(in-task), `installed-layout-golden.json`, `baselineHash`(deferred). runtime의 export는 바뀌지 않는다.
 **보류 조건:** V1 실패, 기존 서버의 오류 코드나 순서가 바뀜
 **Commit:** `feat(mcp): 짝 메시지 전용 stdio 서버 추가`
 
@@ -2013,3 +2014,4 @@ Git integration 3개에는 `ARC_RUN_GIT_INTEGRATION=1`을 붙인다. `role-bridg
 | 1 | 2026-12-29 | contract | 전체 | 처음 승인본(spec version 6 기준) |
 | 2 | 2026-12-29 | contract | P1-T7, P1-T8, P1-T9, P1-T12, P1-T13 | token 재발급 처리와 비밀값 확인 공유(P1-T7), 수락 규칙 작업 추가(P1-T13), 제거 때 남긴 짝 기록의 경로 안내와 실제 `claude mcp get` 출력(P1-T9), 이에 따른 순서(P1-T8, P1-T12) |
 | 3 | 2026-12-29 | contract | P1-T7 | 도구 수를 고정한 `mcp-management.test.mjs` 추가, 활성 설정이 없을 때의 거부(Standalone은 P3-T3), 세대를 얻은 뒤의 시작 실패 처리, 범위 밖 변경의 계산 기준 |
+| 4 | 2026-12-29 | contract | P1-T8 | P1-T7이 남긴 플랫폼 목록의 중복을 `platform-registry` 테스트가 찾음. 상수 하나로 모으고 그 줄만 예외로 두며, 관련 테스트 셋을 필수 명령에 더함 |

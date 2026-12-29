@@ -31,6 +31,7 @@ type Changes={contentMatches:boolean;requiredChecksPassed:boolean;openFindingIds
 type PairDeps={now?:()=>number;sleep?:(ms:number)=>Promise<void>;startRelay?:typeof startPairRelay;run?:typeof runBridgeDispatch;hostOs?:NodeJS.Platform;policy?:RoutingPolicy;readChanges?:()=>Promise<Changes>};
 type Problem={field:string;problem:string;expected:string};
 export const PAIR_COMMANDS=['pair-open','pair-status','pair-control'] as const;
+const PAIR_PLATFORMS=['claude','codex'];
 
 const object=(value:unknown):value is Dict=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const text=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
@@ -153,7 +154,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
  if(input.kind!=='task-fix')return unsupported('kind_unsupported');
  if(input.recordMode!=='cooperative')return unsupported('record_mode_unsupported');
  if((deps.hostOs??process.platform)==='win32')return unsupported('os_unsupported');
- if(!['claude','codex'].includes(host)||environment!==host+'-cli')return unsupported('host_unsupported');
+ if(!PAIR_PLATFORMS.includes(host)||environment!==host+'-cli')return unsupported('host_unsupported');
  const homes=resolveRuntimeHomes(context);
  let anchor:string;
  try{
@@ -168,7 +169,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
   config=await readActivation(homes,revision,{anchorHome:anchor,host,runtimePlatforms});
  }catch{return reply('hold','activation_unverified');}
  const platformOf=(value:Dict)=>config.roles[value.role].platform;
- if(input.members.some((value:Dict)=>!['claude','codex'].includes(platformOf(value))))return unsupported('member_resume_unsupported');
+ if(input.members.some((value:Dict)=>!PAIR_PLATFORMS.includes(platformOf(value))))return unsupported('member_resume_unsupported');
  if(input.members.some((value:Dict)=>value.route!==(platformOf(value)===host?'native':'bridge')||
   value.platform!==undefined&&value.platform!==platformOf(value)))return invalid([problem('members','route and platform from active routing')]);
  if(input.members.some((value:Dict)=>value.route==='native')){
