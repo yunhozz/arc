@@ -328,18 +328,25 @@
     },
     "pair-relay.mjs": {
       "exports": [
+        "SEVERITIES",
+        "assignedFindings",
         "composeTurnBrief",
         "decidePairTurn",
         "fixRoundsUsed",
+        "isFinalStage",
+        "isReviewer",
         "messageProblems",
         "openQuestionIds",
         "parsePairBlock",
+        "recipientOf",
         "requestedChecks",
         "reviewDiffPath",
         "reviewTargets",
         "runPairRelay",
         "secretFree",
-        "startPairRelay"
+        "startPairRelay",
+        "turnFindingIds",
+        "turnMessage"
       ],
       "standalone": "ok"
     },

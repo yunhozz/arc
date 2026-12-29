@@ -223,11 +223,14 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
     uiEvidence: {type: 'object', description: 'Native UI dispatches with event completed only, where it is required.'},
   }),
   arc_pair_open: inputGuide({
-    ...ROUTE, requestId: DISPATCH_ID, kind: {enum: ['task-fix']}, recordMode: {enum: ['cooperative']},
+    ...ROUTE, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix']}, recordMode: {enum: ['cooperative', 'pair-only']},
     taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT},
     criteria: {type: 'array', items: OBJECT}, checks: {type: 'array', items: OBJECT},
-    allowedPaths: {type: 'array', items: TEXT},
-  }, {limits: OBJECT, previousPairId: TEXT}),
+    allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not.'},
+  }, {
+    findings: {type: 'array', items: OBJECT, description: 'Required for final-test-fix and review-fix: [{id, severity, verifyVia?}] with severity critical, high, medium or low. verifyVia is tester or direct, for a review-fix with recordMode pair-only.'},
+    limits: OBJECT, previousPairId: TEXT,
+  }),
   arc_pair_status: inputGuide({}, {
     pairIds: {type: 'array', items: TEXT}, view: TEXT, waitMs: {type: 'integer', minimum: 0, maximum: 570000},
   }),

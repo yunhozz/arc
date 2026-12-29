@@ -530,7 +530,7 @@ test('each tool matches direct CLI result with full status', async t => {
       await writeControl(userHome, PAIR_ID, {requestId: 'paused-before', action: 'pause'});
       await writeControlResult(userHome, PAIR_ID, 'paused-before', {decision: 'allow'});
     }
-    await hold('pair-open', {...routing, requestId: 'unsupported', kind: 'review-fix', recordMode: 'cooperative', taskId,
+    await hold('pair-open', {...routing, requestId: 'unsupported', kind: 'draft-questions', recordMode: 'cooperative', taskId,
       delegatedBy: {actorId: actor.id, messageRef: 'approved'}, allowedPaths: ['plan.md'], criteria: [{id: 'C1', text: 'works'}],
       checks: [{id: 'K1', descriptor: descriptors[0]}], members: [{route: 'native'}, {route: 'native'}]}, 'pair_unavailable');
     const pairStatus = await allow('pair-status', workflow, {pairIds: [PAIR_ID]});
@@ -1270,9 +1270,12 @@ const EXPECTED_GUIDES = {
   arc_pair_open: {
     type: 'object', additionalProperties: false,
     required: [...ROUTE, 'requestId', 'kind', 'recordMode', 'taskId', 'delegatedBy', 'members', 'criteria', 'checks', 'allowedPaths'],
-    properties: {...routeProperties, requestId: DISPATCH_ID, kind: {enum: ['task-fix']}, recordMode: {enum: ['cooperative']},
+    properties: {...routeProperties, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix']}, recordMode: {enum: ['cooperative', 'pair-only']},
       taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT}, criteria: {type: 'array', items: OBJECT},
-      checks: {type: 'array', items: OBJECT}, allowedPaths: {type: 'array', items: TEXT}, limits: OBJECT, previousPairId: TEXT},
+      checks: {type: 'array', items: OBJECT},
+      allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not.'},
+      findings: {type: 'array', items: OBJECT, description: 'Required for final-test-fix and review-fix: [{id, severity, verifyVia?}] with severity critical, high, medium or low. verifyVia is tester or direct, for a review-fix with recordMode pair-only.'},
+      limits: OBJECT, previousPairId: TEXT},
   },
   arc_pair_status: {
     type: 'object', additionalProperties: false,

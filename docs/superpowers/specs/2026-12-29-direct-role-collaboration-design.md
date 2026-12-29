@@ -1,6 +1,6 @@
 # 역할 간 직접 협업 설계
 
-- 상태: version 8. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
+- 상태: version 9. version 9는 plan 2를 구현하며 확인한 세 가지를 적는다: plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외 하나(O24). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
 - 기준: `master` @ `67f928a795ec1ba86bec28153f3d578d81933c7f`
 - 대상: 현재 checkout의 새 branch `feat/direct-role-collaboration`
 - 수준: Architectural. 문서는 spec 1개와 plan 3개다.
@@ -369,7 +369,7 @@ bridge의 결과 블록에서 비밀값이 보이면 상대에게 넘기지 않�
 | `requestId`, `kind`, `taskId`, `hostPlatform`, `executionEnvironment` | 필수. `workflow`는 도구의 공통 필드로 받는다. |
 | `delegatedBy` | `{actorId, messageRef}`. 필수 |
 | `members[]` | `role`, `part`(`fixer`, `judge`, `chain`, `confirmer`, `asker`, `answerer`), `route`, `start`(`now`, `on-demand`, `resume`)와 `dispatchId` 또는 `agentId`. bridge는 `brief`도 넣는다. `on-demand` bridge는 `prepare`에 `prepare-dispatch` 입력을 넣는다. |
-| `criteria[]`, `checks[]`, `allowedPaths[]` | 수정 짝에 필수. `checks[]`는 `{id, descriptor}`다. ①의 `cooperative` 짝에서는 등록된 필수 검사와 같아야 한다. ②③의 후속 작업에는 등록된 필수 검사가 없으므로 Tester가 실행할 명령을 적는다. |
+| `criteria[]`, `checks[]`, `allowedPaths[]` | 수정 짝에 필수. `allowedPaths[]`의 디렉터리는 `/`로 끝낸다. `/`가 없으면 파일 하나를 뜻하므로, 이미 있는 디렉터리를 `/` 없이 쓰거나 이미 있는 파일을 `/`로 끝내면 `invalid_request`다. `checks[]`는 `{id, descriptor}`다. ①의 `cooperative` 짝에서는 등록된 필수 검사와 같아야 한다. ②③의 후속 작업에는 등록된 필수 검사가 없으므로 Tester가 실행할 명령을 적는다. |
 | `findings[]` | ②③에 필수. `{id, severity, verifyVia?}` |
 | `references[]`, `questionScope` | ④⑤⑥에 필수 |
 | `limits`, `previousPairId` | 선택 |
@@ -436,6 +436,8 @@ native는 켜야 ID가 생기는데 token은 켜기 전에 brief에 넣어야 �
 
 `pair-only`에서는 위임된 cooperative 기록을 짝 기록의 `rounds[]`와 내용 지문이 대신한다. Orchestrator는 `pair-status`의 `acceptance`와 읽기 전용 Git 확인으로 수락한다. 이 방식에는 runtime의 수락 차단이 없다. 지금의 Standalone과 같다.
 
+그래서 `pair-only`의 전달 프로그램은 통과를 저장하기 직전에 HEAD, 범위 밖 변경, 내용 지문을 다시 읽고, 달라졌으면 멈춘다. 멈춘 동안 다른 작업이 commit되고 내용이 그대로면 `resume` 뒤에 통과할 수 있다. `verifyVia: "direct"`인 지적만 고쳐 Tester를 거치지 않았으면 검사가 현재 내용에서 실행되지 않았으므로 `requiredChecksPassed`는 거짓이다. 이때 Orchestrator는 Reviewer의 통과와 `contentMatches`를 보고 수락을 판단한다.
+
 **위임된 기록** (`cooperative`)
 - 전달 프로그램이 할 수 있는 것은 네 가지다: 해당 작업의 검사·review `prepare`, 그 `result`, finding `resolve`, 실행하지 않은 검사의 취소.
 - 승인, 범위, task 등록, 배정, 수락, commit은 할 수 없다.
@@ -481,7 +483,7 @@ native는 켜야 ID가 생기는데 token은 켜기 전에 brief에 넣어야 �
 |---|---|
 | 최종 Reviewer 준비 | 같은 workflow에 열리거나 멈춘 ①② 짝이 있으면 `final_review_dispatch_active`. `active`에 `pairId`를 넣는다. |
 | `recheck` 허용 | ② 짝이 첫 수정을 마치고 Tester를 기다리면 허용한다. |
-| 최종 Tester 재개 | ② 짝의 Tester는 같은 짝 안에서 `final_scope_mismatch`를 적용하지 않는다. ③의 확인 차례에는 `final_scope_mismatch`와 `final_review_loop_active`를, ⑥의 관찰에는 `final_review_loop_active`를 적용하지 않는다. ⑥의 `final_scope_mismatch`는 짝을 연 뒤에 끝난 Implementer가 있을 때만 적용한다. 여는 순간에 gate가 그 Tester를 이미 인정했고, ② 짝에서 다시 쓴 Tester는 마지막 수정보다 먼저 만들어지기 때문이다. 전달 프로그램의 요청에만 해당한다. |
+| 최종 Tester 재개 | ② 짝의 Tester는 같은 짝 안에서 `final_scope_mismatch`를 적용하지 않는다. ③의 확인 차례에는 `final_scope_mismatch`, `final_review_loop_active`, `final_review_reserved`를, ⑥의 관찰에는 `final_review_loop_active`를 적용하지 않는다. ⑥의 `final_scope_mismatch`는 짝을 연 뒤에 끝난 Implementer가 있을 때만 적용한다. 여는 순간에 gate가 그 Tester를 이미 인정했고, ② 짝에서 다시 쓴 Tester는 마지막 수정보다 먼저 만들어지기 때문이다. 전달 프로그램의 요청에만 해당한다. |
 | Reviewer 전 최종 Tester 충족 | 기존 조건에 "통과한 ② 짝의 Tester이고 통과 시각이 마지막 Implementer 뒤"를 더한다. 그 짝의 native Implementer lease는 비교에서 뺀다. 짝이 끝난 뒤에 완료를 기록하기 때문이다. |
 | 수정 반복 판정 | ③의 확인자와 ⑥의 답변자는 짝을 열 때 저장한 `gateSnapshot`(상태와 `updatedAt`)으로 계산한다. 끝난 짝도 본다. 재개하면 lease의 시각이 바뀌기 때문이다(S2). |
 | 중복 dispatch | 열린 짝의 같은 작업·역할 요청은 `duplicate_dispatch` |
@@ -848,6 +850,9 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | O19 | `reissue_token`은 native 구성원과 감시 token에만 쓰고, 기록은 전달 프로그램이 바꾼다. | bridge 구성원에는 token이 없고, `pair.json`은 전달 프로그램만 쓴다. | 깨우기(`attach`)와 달리 J19의 횟수를 쓰지 않는다. |
 | O20 | ARC MCP를 껐다 켜도 사용자의 권한 선택을 유지한다. 끌 때 실제로 지운 Claude 규칙과 Codex의 승인 값을 기록하고 켤 때 그대로 되돌린다. | 업그레이드 뒤 껐다 켜도록 안내하므로, 그러지 않으면 사용자가 지운 허용이 되살아난다. | 플랫폼을 제거하거나 ARC를 전부 제거한 뒤의 설치는 처음 설치로 본다. |
 | O21 | `your_turn`에 `checkIds`를 넣고, 감시 token에 `attention` 없는 멈춤을 알린다. | native Tester는 다시 검증할 때 전체와 남은 검사를 구분할 수 없고, Codex Orchestrator는 요청한 멈춤을 바로 알 수 없다. | bridge가 brief로 받는 내용과 같아진다. |
+| O22 | plan 없는 짝은 통과를 저장하기 직전에 상태를 다시 읽는다. `direct`만 고친 경우 `requiredChecksPassed`는 거짓으로 둔다. | runtime의 수락 차단이 없어, 멈춤과 재개 사이에 바뀐 내용이 통과로 남을 수 있다. 실행하지 않은 검사를 통과로 적지 않는다. | 마지막 읽기와 저장 사이의 짧은 틈은 `contentMatches`로 확인한다. |
+| O23 | 짝을 열 때 디렉터리 경로의 `/`를 확인한다. | `/` 없는 디렉터리는 파일로 읽혀 staging 확인을 건너뛰고 수락이 막힌다. | 아직 없는 디렉터리는 여는 때 알 수 없다. 새 파일이 생기면 `out_of_scope_change`로 멈춘다. |
+| O24 | ③의 확인 차례에 `final_review_reserved`도 적용하지 않는다. | 최종 review가 시작된 뒤에만 오는 차례다. | 구현과 plan 2는 이미 이렇게 되어 있다. |
 
 ## 개정 이력
 
@@ -856,3 +861,4 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | 1 | 2026-12-29 | contract | P1, P2, P3 전체 | 처음 구현에 쓴 승인본(본문의 version 6) |
 | 2 | 2026-12-29 | contract | P1-T7, P1-T13 | 본문의 version 7. 수락 규칙(U13)과 token 재발급의 대상(O19) |
 | 3 | 2026-12-29 | contract | P1-T9, P1-T14 | 본문의 version 8. 껐다 켤 때의 사용자 선택(O20), 차례의 검사 목록과 감시 token의 멈춤(O21) |
+| 4 | 2026-12-30 | contract | P2-T6, P2-T7 | 본문의 version 9. plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외(O24) |

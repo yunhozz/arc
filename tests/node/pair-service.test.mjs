@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {claimGeneration, createPairRecord, createPairToken, listPairs, markSeen, readMessage, readPairRecord, writePairRecord, writeRelayHeartbeat} from '../../lib/runtime/pair-store.mjs';
+import {appendMessage, claimGeneration, createPairRecord, createPairToken, listPairs, markSeen, readMessage, readPairRecord, writePairRecord, writeRelayHeartbeat} from '../../lib/runtime/pair-store.mjs';
 import {controlPair, openPair, pairInputProblems, pairStatus, sendPairMessage, waitPairTurn} from '../../lib/runtime/pair-service.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
-import {PAIR_ID, SHA, member, openFixture, pairHome, pairRecord} from './pair-fixtures.mjs';
+import {composeTurnBrief} from '../../lib/runtime/pair-relay.mjs';
+import {AT, PAIR_ID, SHA, earlierLeases, member, openFixture, pairHome, pairRecord} from './pair-fixtures.mjs';
 
 const work={summary:'done',changedPaths:['src/a.mjs'],fixedFindingIds:[],focusedChecks:[],sectionsRead:[],stagingRequired:[]};
 const code=result=>result.error?.code??result.reasons?.[0]?.code;
@@ -138,7 +139,7 @@ test('open returns tokens once and repeats idempotently',async t=>{
 
 test('unsupported combinations never open',async t=>{
  const cases=[
-  [{},{kind:'review-fix'},{},'kind_unsupported'],[{},{},{hostOs:'win32'},'os_unsupported'],
+  [{},{kind:'draft-questions'},{},'kind_unsupported'],[{},{},{hostOs:'win32'},'os_unsupported'],
   [{registration:{}},{},{},'pair_server_not_registered'],[{registration:{claude:{state:'user_entry'},codex:{state:'user_entry'}}},{},{},'pair_server_user_entry'],
  ];
  for(const [options,change,extra,detail] of cases){
@@ -537,15 +538,13 @@ test('acceptance cannot look clean when cooperative facts are unreadable',async 
   openFindingIds:[],outOfScopePaths:[],deferredFindingIds:[],stagingConfirmRequired:false});
 });
 
-test('a bridge–bridge pair finishes through the detached relay',{timeout:45000},async t=>{
- const fs=await import('node:fs/promises'),path=await import('node:path');
+/** Two bridge members with fake CLIs and the published relay. Each call sets what the next bridge run writes and answers. */
+async function detachedPair(t,options={}){
  const {setTimeout:delay}=await import('node:timers/promises');
  const {processAlive}=await import('../../lib/runtime/role-supervisor.mjs');
- const {readLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
- const fixture=await openFixture(t,{fixer:'codex',judge:'codex'}),{f,context,input,statePath}=fixture;
+ const fixture=await openFixture(t,{fixer:'codex',judge:'codex',...options}),{f,context,input,statePath}=fixture;
  const file=path.join(f.cwd,'src/a.mjs');
- const runtime=path.join(f.userHome,'.arc/runtime');
- await fs.cp(new URL('../../shared/skill/runtime/',import.meta.url),runtime,{recursive:true});
+ await fs.cp(new URL('../../shared/skill/runtime/',import.meta.url),path.join(f.userHome,'.arc/runtime'),{recursive:true});
  await fs.writeFile(path.join(f.userHome,'.arc/mcp/config.json'),JSON.stringify({env:f.env}));
  const block=(seq,kind,body)=>`<!-- arc-pair-message:begin -->\n${JSON.stringify({seq,kind,body})}\n<!-- arc-pair-message:end -->`;
  const cliScenario=(seq,sandbox)=> {
@@ -564,18 +563,32 @@ test('a bridge–bridge pair finishes through the detached relay',{timeout:45000
     command:[descriptor.executable,...descriptor.args].join(' '),exitCode:result==='fail'&&index===0?1:0,evidence:'fixture check'})),
    criteria:[{id:'C1',verdict:result==='pass'?'proven':'unmet',evidence:'fixture check'}]}),delayMs:700,
  });
+ const open=async()=>{
+  const opened=await openPair({context,input});
+  assert.equal(opened.decision,'allow',JSON.stringify(opened.reasons));
+  t.after(async()=>{
+   if(processAlive(opened.relay))process.kill(opened.relay.pid,'SIGTERM');
+   for(let i=0;i<100&&processAlive(opened.relay);i++)await delay(20);
+   assert.equal(processAlive(opened.relay),false);
+  });
+  const state=JSON.parse(await fs.readFile(statePath,'utf8'));
+  const intent=state.intents.find(entry=>entry.requestId==='assignment-intent');
+  intent.status='succeeded';
+  state.assignments.push({intentId:intent.requestId,taskId:intent.taskId,agentId:input.members[0].dispatchId,status:'active',source:'operator-attested',identityVerified:false});
+  await fs.writeFile(statePath,JSON.stringify(state));
+  return opened;
+ };
+ return {fixture,writeWork,verdict,open};
+}
+
+test('a bridge–bridge pair finishes through the detached relay',{timeout:45000},async t=>{
+ const {fixture,writeWork,verdict,open}=await detachedPair(t);
+ const {f,context,input,statePath}=fixture;
+ const {setTimeout:delay}=await import('node:timers/promises');
+ const {processAlive}=await import('../../lib/runtime/role-supervisor.mjs');
+ const {readLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
  await writeWork(1);
- const opened=await openPair({context,input});
- assert.equal(opened.decision,'allow',JSON.stringify(opened.reasons));
- t.after(async()=>{
-  if(processAlive(opened.relay))process.kill(opened.relay.pid,'SIGTERM');
-  for(let i=0;i<100&&processAlive(opened.relay);i++)await delay(20);
-  assert.equal(processAlive(opened.relay),false);
- });
- const state=JSON.parse(await fs.readFile(statePath,'utf8'));
- state.intents[0].status='succeeded';
- state.assignments.push({intentId:'assignment-intent',taskId:'T1',agentId:input.members[0].dispatchId,status:'active',source:'operator-attested',identityVerified:false});
- await fs.writeFile(statePath,JSON.stringify(state));
+ const opened=await open();
  const finding={id:'F1',severity:'high',location:'src/a.mjs:1',summary:'Fixture failure',expected:'3',actual:'1'};
  for(let i=0;i<100&&!await fs.stat(f.codex.recordPath).catch(()=>null);i++)await delay(20);
  assert.ok(await fs.stat(f.codex.recordPath));
@@ -623,4 +636,557 @@ test('acceptance does not match the content of a failed verdict',async t=>{
   bodySha256:fingerprintRequest(body),source:'bridge-result',createdAt:new Date().toISOString()});
  const status=await pairStatus({context,input:{pairIds:[PAIR_ID]}});
  assert.equal(status.pairs[0].acceptance.contentMatches,false);
+});
+
+test('a final-test pair fixes, rechecks and resumes its Tester through the detached relay',{timeout:60000},async t=>{
+ const {setTimeout:delay}=await import('node:timers/promises'),{processAlive}=await import('../../lib/runtime/role-supervisor.mjs');
+ const {readLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
+ const {fixture,writeWork,verdict,open}=await detachedPair(t,{scenario:'final-test-fix'}),{f,context,input,statePath}=fixture;
+ await writeWork(1,['X1']);
+ const opened=await open(),ids={pairIds:[opened.pairId]};
+ for(let i=0;i<100&&!await fs.stat(f.codex.recordPath).catch(()=>null);i++)await delay(20);
+ const waitMessage=async seq=>{
+  for(let i=0;i<300;i++){
+   if(await readMessage(f.userHome,opened.pairId,seq))return;
+   const pair=await readPairRecord(f.userHome,opened.pairId);
+   assert.equal(pair.state,'open',JSON.stringify({state:pair.state,reason:pair.pauseReason??pair.endReason,attention:pair.attention}));
+   await delay(50);
+  }
+  assert.fail('No message '+seq);
+ };
+ // The first run has read its answer when it starts, so the next answer can be set.
+ await verdict(2,'fail',[{id:'F1',severity:'high',location:'src/a.mjs:1',summary:'Fixture failure',expected:'3',actual:'1'}]);
+ await waitMessage(2);
+ await writeWork(3,['F1']);
+ await waitMessage(3);
+ await verdict(4,'pass',[],['X1','F1']);
+ const {pairs:[status]}=await pairStatus({context,input:{...ids,waitMs:15000}});
+ assert.deepEqual([status.state,status.endReason],['passed','verified'],JSON.stringify(status));
+ const clean={contentMatches:true,requiredChecksPassed:true,openFindingIds:[],outOfScopePaths:[],deferredFindingIds:[],stagingConfirmRequired:false};
+ assert.deepEqual(status.acceptance,clean);
+ const pair=await readPairRecord(f.userHome,opened.pairId),fixer=pair.members[0],judge=pair.members[1];
+ const lease=await readLease(f.claudeHome,judge.dispatchId);
+ assert.deepEqual([lease.gate,lease.segment,lease.taskId],[{kind:'tester',mode:'final',finalScope:'recheck'},1,'final']);
+ assert.ok(Date.parse((await readLease(f.claudeHome,fixer.dispatchId)).updatedAt)>Date.parse(lease.createdAt));
+ const state=JSON.parse(await fs.readFile(statePath,'utf8'));
+ assert.deepEqual(state.checks.filter(entry=>entry.descriptor.finalScope==='recheck').map(entry=>entry.status),['failed','passed']);
+ assert.deepEqual(state.findings.map(entry=>[entry.id.replace(/^pair-.*(:failure)$/,'$1'),entry.status]),[['X1','closed'],[':failure','closed']]);
+ for(let i=0;i<100&&processAlive(opened.relay);i++)await delay(20);
+ assert.equal(processAlive(opened.relay),false);
+ // The files, not the end of the pair, decide whether the pass still holds.
+ await fs.writeFile(path.join(f.cwd,'src/a.mjs'),'export default "later";\n');
+ const changed=(await pairStatus({context,input:ids})).pairs[0];
+ assert.deepEqual([changed.state,changed.acceptance],['passed',{...clean,contentMatches:false,requiredChecksPassed:false}]);
+});
+
+test('final-stage and plan-free pairs open in their own shape',async t=>{
+ for(const [scenario,kind,recordMode,parts] of [['final-test-fix','final-test-fix','cooperative',['fixer','judge']],['review-fix','review-fix','cooperative',['fixer','judge','confirmer']],['plan-omitted','review-fix','pair-only',['fixer','chain','judge']]]){
+  const {input,context,deps,f,started}=await openFixture(t,{fixer:'claude',judge:'codex',scenario});
+  const opened=await openPair({context,input},deps);
+  assert.equal(opened.decision,'allow',JSON.stringify(opened));assert.equal(started.length,1);
+  const pair=await readPairRecord(f.userHome,opened.pairId);
+  assert.deepEqual([pair.kind,pair.recordMode,pair.turn.next,pair.members.map(entry=>entry.part)],[kind,recordMode,'fix',parts]);
+  assert.equal(pair.members.find(entry=>entry.part==='confirmer')?.gateSnapshot?.state,scenario==='review-fix'?'completed':undefined);
+  assert.deepEqual([pair.findings,opened.recordMode,Object.keys(opened.tokens).sort()],[[{id:'X1',severity:'high'}],recordMode,['arc_implementer','watch']]);
+  const again=await openPair({context,input},deps);
+  assert.deepEqual([again.decision,again.pairId,again.tokens,started.length],['allow',opened.pairId,undefined,1]);
+ }
+});
+
+test('a task without a plan opens a task pair without cooperative records',async t=>{
+ const {input,context,deps,f}=await openFixture(t,{fixer:'claude',judge:'codex',scenario:'plan-omitted'});
+ const tester={...input.members.find(entry=>entry.part==='chain'),part:'judge'};
+ const opened=await openPair({context,input:{...input,kind:'task-fix',findings:[],members:[input.members[0],tester]}},deps);
+ assert.equal(opened.decision,'allow',JSON.stringify(opened));
+ const pair=await readPairRecord(f.userHome,opened.pairId);assert.deepEqual([pair.recordMode,pair.turn.next],['pair-only','work']);
+});
+
+/** Nothing of a refused opening may stay: no record, no brief and no relay. */
+async function refused({f,started},result,expected,label){
+ assert.equal(code(result),expected,label+': '+JSON.stringify(result));
+ assert.equal(result.tokens,undefined,label);assert.equal(started.length,0,label);
+ assert.deepEqual(await fs.readdir(path.join(f.userHome,'.arc/pairs')).catch(()=>[]),[],label);
+}
+/** A change to undefined removes the field. */
+const editMember=(input,part,change)=>JSON.parse(JSON.stringify({...input,members:input.members.map(entry=>entry.part===part?{...entry,...change}:entry)}));
+
+test('final-stage pairs refuse findings and members that do not match the records',async t=>{
+ const without=part=>input=>({...input,members:input.members.filter(entry=>entry.part!==part)});
+ const X1={id:'X1',severity:'high'};
+ const cases=[
+  ['final-test-fix',input=>({...input,findings:[]}),'invalid_request'],
+  ['final-test-fix',input=>({...input,findings:[{id:'other',severity:'high'}]}),'records_required'],
+  ['final-test-fix',input=>({...input,findings:[X1,{id:'X2',severity:'low'}]}),'records_required'],
+  ['final-test-fix',input=>({...input,findings:[{...X1,verifyVia:'direct'}]}),'invalid_request'],
+  ['final-test-fix',input=>({...input,findings:[X1,X1]}),'invalid_request'],
+  ['final-test-fix',input=>({...input,findings:[{id:'X1',severity:'urgent'}]}),'invalid_request'],
+  ['final-test-fix',({findings,...input})=>input,'invalid_request'],
+  ['final-test-fix',input=>({...input,checks:[]}),'invalid_request'],
+  ['final-test-fix',input=>({...input,recordMode:'pair-only'}),'invalid_request'],
+  ['final-test-fix',input=>editMember(input,'judge',{start:'now'}),'invalid_request'],
+  ['review-fix',without('confirmer'),'invalid_request'],
+  ['review-fix',without('judge'),'invalid_request'],
+  ['review-fix',input=>({...input,findings:[{...X1,verifyVia:'tester'}]}),'invalid_request'],
+  ['review-fix',input=>editMember(input,'confirmer',{part:'chain'}),'invalid_request'],
+  ['plan-omitted',without('chain'),'invalid_request'],
+  ['plan-omitted',input=>({...input,findings:[{...X1,verifyVia:'someone'}]}),'invalid_request'],
+  ['plan-omitted',input=>({...input,recordMode:'cooperative'}),'invalid_request'],
+  ['plan-omitted',input=>({...input,kind:'final-test-fix',members:[input.members[0],{...input.members[1],part:'judge'}]}),'invalid_request'],
+  ['plan-omitted',input=>({...input,kind:'task-fix',members:[input.members[0],{...input.members[1],part:'judge'}]}),'invalid_request'],
+ ];
+ const fixtures={};
+ for(const scenario of ['final-test-fix','review-fix','plan-omitted'])fixtures[scenario]=await openFixture(t,{scenario});
+ for(const [index,[scenario,change,expected]] of cases.entries()){
+  const fixture=fixtures[scenario];
+  await refused(fixture,await openPair({context:fixture.context,input:change(fixture.input)},fixture.deps),expected,scenario+' '+index);
+ }
+});
+
+test('the final Tester of a pair is prepared as a recheck and the Tester without a plan under its own task',async t=>{
+ for(const [scenario,part,changes] of [
+  ['final-test-fix','judge',[{taskId:'FU1'},{taskId:undefined},{mode:'task'},{finalScope:'initial'}]],
+  ['plan-omitted','chain',[{taskId:'final'},{mode:'final',finalScope:'recheck'}]],
+ ]){
+  const fixture=await openFixture(t,{scenario}),{prepare}=fixture.input.members.find(entry=>entry.part===part);
+  for(const change of changes)
+   await refused(fixture,await openPair({...fixture,input:editMember(fixture.input,part,{prepare:{...prepare,...change}})},fixture.deps),'invalid_request',scenario+JSON.stringify(change));
+  await refused(fixture,await openPair({...fixture,input:editMember(fixture.input,part,{prepare:undefined})},fixture.deps),'invalid_request',scenario+' without preparation');
+ }
+});
+
+test('a Tester that is reserved before the opening needs the same preparation',async t=>{
+ const {readLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
+ for(const [scenario,part,good,bad] of [
+  ['final-test-fix','judge',{taskId:'final',gate:{kind:'tester',mode:'final',finalScope:'recheck'}},{taskId:'final',gate:{kind:'tester',mode:'final',finalScope:'initial'}}],
+  ['plan-omitted','chain',{taskId:'T1',gate:{kind:'tester',mode:'task'}},{taskId:'T1',gate:{kind:'tester',mode:'final',finalScope:'initial'}}],
+ ]){
+  const fixture=await openFixture(t,{scenario}),template=await readLease(fixture.f.claudeHome,fixture.input.members[0].dispatchId);
+  const reserved={role:'arc_tester',platform:'codex',state:'reserved',sessionId:null,supervisor:null};
+  await earlierLeases(fixture.f,template,[{...reserved,...good,dispatchId:'good'},{...reserved,...bad,dispatchId:'bad'}]);
+  await refused(fixture,await openPair({...fixture,input:editMember(fixture.input,part,{dispatchId:'bad'})},fixture.deps),'member_not_ready',scenario);
+  assert.equal((await openPair({...fixture,input:editMember(fixture.input,part,{dispatchId:'good'})},fixture.deps)).decision,'allow');
+ }
+});
+
+test('final-stage pairs open only for a pending follow-up with exactly its own open findings',async t=>{
+ const cases=[
+  [state=>{state.findings[0].origin='final-review';},'finding_origin_mismatch'],
+  [state=>{state.findings.push({...state.findings[0],id:'X9'});},'other_final_findings_open'],
+  [state=>{state.findings[0].status='closed';},'findings_closed'],
+  [state=>{state.tasks[1].status='accepted';},'follow_up_required'],
+  [state=>{delete state.tasks[1].followUp;state.tasks[1].requiredChecks=[{kind:'x'}];},undefined],
+ ];
+ const fixture=await openFixture(t,{scenario:'final-test-fix'}),saved=await fs.readFile(fixture.statePath,'utf8');
+ for(const [change,detail] of cases){
+  const state=JSON.parse(saved);change(state);await fs.writeFile(fixture.statePath,JSON.stringify(state));
+  const held=await openPair(fixture,fixture.deps);
+  await refused(fixture,held,'records_required',detail);if(detail)assert.equal(held.detail,detail);
+ }
+ await fs.writeFile(fixture.statePath,saved);
+ assert.equal((await openPair(fixture,fixture.deps)).decision,'allow');
+});
+
+test('the record mode follows the assignment of the Implementer',async t=>{
+ // A plan task may not leave the records out.
+ const planned=await openFixture(t,{scenario:'review-fix'}),{prepare}=(await openFixture(t,{scenario:'plan-omitted'})).input.members[1];
+ const chain={role:'arc_tester',part:'chain',start:'on-demand',route:'bridge',brief:'Verify.',prepare:{...prepare,taskId:'FU1'}};
+ const input={...planned.input,recordMode:'pair-only',members:[planned.input.members[0],chain,planned.input.members[1]]};
+ const held=await openPair({...planned,input},planned.deps);
+ await refused(planned,held,'pair_unavailable','plan task without records');assert.equal(held.detail,'record_mode_unsupported');
+ const free=await openFixture(t,{scenario:'review-fix'}),{readLease,writeLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
+ const lease=await readLease(free.f.claudeHome,free.input.members[0].dispatchId);
+ await writeLease(free.f.claudeHome,{...lease,gate:{kind:'plan-omitted',depth:'Scoped',omissionReason:'Fixture'}});
+ const other=await openPair(free,free.deps);
+ await refused(free,other,'pair_unavailable','plan-free assignment with records');assert.equal(other.detail,'record_mode_unsupported');
+});
+
+test('resumed members must be ended conversations of this workflow, repository and revision',async t=>{
+ const {readLease,writeLease,writeRepositoryRecord}=await import('../../lib/runtime/role-dispatch-store.mjs');
+ const lease=(dispatchId,change)=>async({f})=>writeLease(f.claudeHome,{...await readLease(f.claudeHome,dispatchId),...change});
+ const cases=[
+  ['review-fix',lease('review-0',{state:'failed'})],['review-fix',lease('review-0',{state:'running'})],
+  ['review-fix',lease('review-0',{workflowId:'wf-2'})],['review-fix',lease('final-0',{workflowId:'wf-2'})],
+  ['review-fix',({f})=>writeRepositoryRecord(f.claudeHome,'final-0',{repository:'/elsewhere/.git'})],
+  ['review-fix',({f})=>writeRepositoryRecord(f.claudeHome,'review-0',{repository:'/elsewhere/.git'})],
+  ['review-fix',lease('final-0',{gate:{kind:'tester',mode:'task'}})],['review-fix',lease('final-0',{state:'failed'})],
+  ['review-fix',lease('review-0',{sessionId:null})],['review-fix',lease('review-0',{revision:'rev-0'})],
+  ['review-fix',({input})=>{input.members[1].dispatchId='missing';}],['review-fix',({input})=>{delete input.members[2].dispatchId;}],
+  ['review-fix',lease('final-0',{nativeAgentId:null}),{judge:'claude'}],
+  ['review-fix',({input})=>{input.members[2].agentId='somebody-else';},{judge:'claude'}],
+ ];
+ for(const [index,[scenario,change,options]] of cases.entries()){
+  const fixture=await openFixture(t,{scenario,...options});
+  await change(fixture);
+  await refused(fixture,await openPair(fixture,fixture.deps),'member_not_ready',String(index));
+ }
+ const chain=await openFixture(t,{scenario:'plan-omitted'}),template=await readLease(chain.f.claudeHome,chain.input.members[0].dispatchId);
+ const {prepare,...resumed}={...chain.input.members[1],start:'resume',dispatchId:'chain-0'};
+ const members=[chain.input.members[0],resumed,chain.input.members[2]],tester={role:'arc_tester',platform:'codex',gate:{kind:'tester',mode:'task'}};
+ await earlierLeases(chain.f,template,[{...tester,dispatchId:'chain-0',taskId:'T1'},{...tester,dispatchId:'chain-other',taskId:'T7'}]);
+ await refused(chain,await openPair({...chain,input:{...chain.input,members:[members[0],{...resumed,dispatchId:'chain-other'},members[2]]}},chain.deps),'member_not_ready','another task');
+ assert.equal((await openPair({...chain,input:{...chain.input,members}},chain.deps)).decision,'allow');
+});
+
+test('a resumed member of another live pair is refused by its dispatch and by its agent',async t=>{
+ for(const [judge,busy] of [['codex',{dispatchId:'final-0'}],['codex',{dispatchId:'review-0'}],['claude',{dispatchId:null,agentId:'agent-final-0'}]]){
+  const fixture=await openFixture(t,{scenario:'review-fix',judge}),{f}=fixture;
+  const other=state=>pairRecord({requestId:'other-open',workflowId:'wf-2',cwd:'/other',target:{realpath:'/other',gitCommonDir:'/other/.git',head:'a'.repeat(40)},
+   members:[member('arc_implementer',{dispatchId:'x1'}),member('arc_tester',busy)],...state});
+  await createPairRecord(f.userHome,other());
+  const result=await openPair(fixture,fixture.deps);
+  assert.deepEqual([code(result),(await listPairs(f.userHome)).pairs.length,fixture.started.length],['member_in_other_pair',1,0]);
+  await writePairRecord(f.userHome,other({state:'cancelled',endReason:'orchestrator',turn:null}),{generation:0,now:Date.now()});
+  assert.equal((await openPair(fixture,fixture.deps)).decision,'allow');
+ }
+});
+
+test('the gate snapshot of a confirmer survives a second pair of the same dispatch',async t=>{
+ const {readLease,writeLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
+ const fixture=await openFixture(t,{scenario:'review-fix'}),{f,input,deps}=fixture;
+ const before=await readLease(f.claudeHome,'final-0');
+ const first=await readPairRecord(f.userHome,(await openPair(fixture,deps)).pairId);
+ assert.deepEqual(first.members[2].gateSnapshot,{state:'completed',updatedAt:before.updatedAt});
+ await writePairRecord(f.userHome,{...first,state:'cancelled',endReason:'orchestrator',turn:null},{generation:0,now:Date.now()});
+ await writeLease(f.claudeHome,before,{now:Date.now()+60000}); // The first pair resumed the Tester.
+ const second=await openPair({...fixture,input:{...input,requestId:'open-2',previousPairId:first.pairId}},deps);
+ assert.equal(second.decision,'allow',JSON.stringify(second));
+ assert.deepEqual((await readPairRecord(f.userHome,second.pairId)).members[2].gateSnapshot,first.members[2].gateSnapshot);
+});
+
+test('three members use the two slots of a native Implementer or the one slot of bridges',async t=>{
+ for(const [fixer,concurrent,expected] of [['claude',1,'capacity_exhausted'],['claude',2,undefined],['codex',1,undefined]])for(const scenario of ['review-fix','plan-omitted']){
+  const fixture=await openFixture(t,{fixer,scenario,limits:{total:10,concurrent}});
+  const result=await openPair(fixture,{...fixture.deps,run:async()=>({decision:'allow'})});
+  assert.equal(code(result),expected,fixer+concurrent+JSON.stringify(result));
+ }
+});
+
+test('the real gate reserves the on-demand final Tester in the slot of its pair after the first fix only',async t=>{
+ const {prepareRoleDispatch}=await import('../../lib/runtime/role-routing.mjs');
+ const fixture=await openFixture(t,{scenario:'final-test-fix',limits:{total:10,concurrent:2}}),{f,context,input,deps}=fixture;
+ const {pairId}=await openPair(fixture,deps),pair=await readPairRecord(f.userHome,pairId);
+ const {expectedRevision,...assignment}=input.members[1].prepare;
+ const reserve=()=>prepareRoleDispatch({context,assignment,expectedRevision,pairId});
+ assert.ok((await reserve()).reasons.some(reason=>reason.code==='final_scope_mismatch'));
+ await writePairRecord(f.userHome,{...pair,rounds:[{seq:1,from:'arc_implementer',to:'arc_tester',messageRef:`pair:${pairId}:1`,contentFingerprint:SHA('c'),officialFingerprint:SHA('d'),changedPaths:[],checks:[],findingIds:[],contentUnchangedDuringCheck:null}]},{generation:0,now:Date.now()});
+ const reserved=await reserve();
+ assert.deepEqual([reserved.decision,reserved.gate],['allow',{kind:'tester',mode:'final',finalScope:'recheck'}],JSON.stringify(reserved.reasons));
+});
+
+test('the first turn reaches a native and a bridge Implementer with every finding',async t=>{
+ for(const scenario of ['final-test-fix','review-fix','plan-omitted']){
+  const native=await openFixture(t,{scenario}),opened=await openPair(native,native.deps);
+  const pair=await readPairRecord(native.f.userHome,opened.pairId);
+  await writePairRecord(native.f.userHome,{...pair,turn:{...pair.turn,status:'active',step:'wait'}},{generation:0,now:Date.now()});
+  const turn=await waitPairTurn({userHome:native.f.userHome,env:{},input:{tokens:[opened.tokens.arc_implementer],waitMs:0}},native.deps);
+  assert.deepEqual([turn.status,turn.next,turn.findings,turn.body,turn.diffPath,turn.remaining],['your_turn','fix',[{id:'X1',severity:'high'}],null,null,{fixRounds:3,requests:3}]);
+  const bridge=await openFixture(t,{fixer:'codex',scenario}),briefs=[];
+  const started=await openPair(bridge,{...bridge.deps,run:async({brief,dispatchId})=>{briefs.push([dispatchId,brief]);return {decision:'allow'};}});
+  assert.equal(started.decision,'allow',JSON.stringify(started));
+  assert.equal(briefs.length,1);assert.equal(briefs[0][0],bridge.input.members[0].dispatchId);
+  assert.ok(briefs[0][1].startsWith(bridge.input.members[0].brief+'\n\n'));
+  for(const part of [/"next":"fix"/,/"findingIds":\["X1"\]/,/"kind":"work_done"/])assert.match(briefs[0][1],part);
+  assert.deepEqual((await readPairRecord(bridge.f.userHome,started.pairId)).turn.segment,0);
+ }
+});
+
+test('every kind refuses a directory without a slash and a file with one',async t=>{
+ for(const scenario of ['task-fix','final-test-fix','review-fix','plan-omitted']){
+  const fixture=await openFixture(t,{scenario}),{f,input,context,deps}=fixture;
+  await fs.mkdir(path.join(f.cwd,'src'),{recursive:true});await fs.writeFile(path.join(f.cwd,'src/a.mjs'),'export default 1;\n');
+  await fs.symlink('src',path.join(f.cwd,'link'));
+  for(const file of ['src','src/a.mjs/','link/']){
+   const result=await openPair({context,input:{...input,allowedPaths:[file]}},deps);
+   await refused(fixture,result,'invalid_request',scenario+' '+file);assert.deepEqual(result.invalidFields.map(item=>item.field),['allowedPaths']);
+  }
+  // A path that is not there yet, a file and a link are plain paths. Only the records decide about them.
+  if(scenario==='plan-omitted')assert.equal((await openPair({context,input:{...input,allowedPaths:['src/','new','later/','src/new.mjs','link']}},deps)).decision,'allow');
+  else assert.equal((await openPair(fixture,deps)).decision,'allow');
+ }
+});
+
+const finalRecord=(over={})=>pairRecord({kind:'review-fix',taskId:'FU1',findings:[{id:'X1',severity:'high'}],
+ rounds:[{seq:1,from:'arc_implementer',to:'arc_reviewer',messageRef:`pair:${PAIR_ID}:1`,contentFingerprint:SHA('c'),officialFingerprint:SHA('d'),changedPaths:['src/a.mjs'],checks:[],findingIds:['X1'],contentUnchangedDuringCheck:null}],...over});
+
+test('only the Reviewer turn carries a diff path and the remaining limits',async t=>{
+ const userHome=await pairHome(t),judge=createPairToken(PAIR_ID),fixer=createPairToken(PAIR_ID),now=Date.parse(AT);
+ const members=[member('arc_implementer',{route:'native',tokenHash:fixer.hash}),member('arc_reviewer',{route:'native',start:'resume',dispatchId:'rev-1',tokenHash:judge.hash}),member('arc_tester',{part:'confirmer',start:'resume'})];
+ await createPairRecord(userHome,finalRecord({members,turn:{...pairRecord().turn,seq:2,actor:'arc_reviewer',next:'verify'}}));
+ await appendMessage(userHome,{version:1,pairId:PAIR_ID,seq:1,from:'arc_implementer',to:'arc_reviewer',kind:'work_done',body:{...work,fixedFindingIds:['X1']},bodySha256:SHA('b'),source:'pair-tool',createdAt:AT});
+ await writeRelayHeartbeat(userHome,PAIR_ID,{generation:1,at:now});
+ const deps={now:()=>now,sleep:async()=>{},startRelay:async()=>{throw Error('unexpected start');}};
+ const turn=await waitPairTurn({userHome,env:{},input:{tokens:[judge.token],waitMs:0}},deps);
+ assert.deepEqual([turn.status,turn.next,turn.diffPath,turn.remaining],['your_turn','verify',`/repo/.git/arc/review/${PAIR_ID}-2.diff`,{fixRounds:2,requests:3}]);
+ const first=await nativePair(t);
+ assert.equal((await first.call(waitPairTurn,{tokens:[first.tokens.fixer],waitMs:0})).diffPath,null);
+});
+
+const I='arc_implementer',T='arc_tester',R='arc_reviewer';
+const roundOf=(seq,from,over={})=>({seq,from,to:null,messageRef:`pair:${PAIR_ID}:${seq}`,contentFingerprint:SHA('c'),officialFingerprint:null,changedPaths:[],checks:[],findingIds:[],contentUnchangedDuringCheck:from===I?null:true,...over});
+const checked=(...verdicts)=>verdicts.map((verdict,index)=>({checkId:'K'+(index+1),intentId:'i'+(index+1),verdict}));
+const issue=(id,severity='high')=>({id,severity,location:'src/a.mjs:1',summary:'s of '+id,expected:'e',actual:'a'});
+const judgement=(result,{checks=[],findings=[],resolved=[]}={})=>({result,checks:checks.map((run,index)=>({checkId:'K'+(index+1),run,verdict:run==='passed'?'proven':'unmet',command:'c',exitCode:0,evidence:'e'})),
+ criteria:[{id:'C1',verdict:result==='pass'?'proven':'unmet',evidence:'e'}],findings,resolvedFindingIds:resolved});
+const answerTo=(...ids)=>({answers:ids.map(questionId=>({questionId,class:'cited',text:'t',refs:['src/a.mjs:1'],command:null,exitCode:null,limits:null}))});
+const question=(...ids)=>({to:I,questions:ids.map(id=>({id,text:'why',reason:'r',refs:[]}))});
+const requestOf=(seq,answered)=>({id:'Q1',from:R,to:I,questionRef:`pair:${PAIR_ID}:${seq}`,answerRef:answered?`pair:${PAIR_ID}:${answered}`:null,command:null,exitCode:null,contentFingerprint:SHA('c'),evidencePath:null,limits:null});
+const storeMessage=(userHome,seq,from,kind,body,pairId=PAIR_ID)=>appendMessage(userHome,{version:1,pairId,seq,from,to:null,kind,body,bodySha256:SHA('b'),source:'pair-tool',createdAt:AT});
+/** Three native members at a turn of the actor. `chain` is the pair without a plan, otherwise the Tester only confirms. */
+async function nativeTrio(t,{chain=true,actor,next,seq,messages=[],...over}){
+ const userHome=await pairHome(t),tokens={},now=Date.parse(AT);
+ const native=(role,extra={})=>{const issued=createPairToken(PAIR_ID);tokens[role]=issued.token;return member(role,{route:'native',dispatchId:null,agentId:'agent-'+role,tokenHash:issued.hash,...extra});};
+ const tester=native(T,{part:chain?'chain':'confirmer'}),reviewer=native(R);
+ await createPairRecord(userHome,finalRecord({recordMode:chain?'pair-only':'cooperative',findings:[{id:'X1',severity:'high'},{id:'X2',severity:'low',...(chain?{verifyVia:'direct'}:{})}],
+  members:[native(I),...(chain?[tester,reviewer]:[reviewer,tester])],turn:{...pairRecord().turn,seq,actor,next,contentBefore:{fingerprint:SHA('c'),outside:{}}},...over}));
+ for(const message of messages)await storeMessage(userHome,...message);
+ await writeRelayHeartbeat(userHome,PAIR_ID,{generation:1,at:now});
+ const deps={now:()=>now,sleep:async()=>{},startRelay:async()=>{throw Error('unexpected start');}};
+ return {userHome,tokens,deps,
+  wait:role=>waitPairTurn({userHome,env:{},input:{tokens:[tokens[role]],waitMs:0}},deps),
+  send:(role,kind,body)=>sendPairMessage({userHome,env:{},input:{token:tokens[role],seq,kind,body}},deps)};
+}
+
+test('a message of three native members names the role that really goes next',async t=>{
+ const fixed=(...ids)=>({...work,fixedFindingIds:ids}),two=['passed','passed'],first=roundOf(1,I);
+ const cases=[
+  [{actor:I,next:'fix',seq:1,rounds:[]},'work_done',fixed('X1','X2'),T],
+  [{actor:I,next:'fix',seq:1,rounds:[],findings:[{id:'X2',severity:'low',verifyVia:'direct'}]},'work_done',fixed('X2'),R],
+  [{actor:I,next:'fix',seq:1,rounds:[],chain:false},'work_done',fixed('X1','X2'),R],
+  [{actor:T,next:'verify',seq:2,rounds:[first]},'verdict',judgement('pass',{checks:two}),R],
+  [{actor:T,next:'verify',seq:2,rounds:[first]},'verdict',judgement('fail',{checks:['failed'],findings:[issue('F1')]}),I],
+  [{actor:R,next:'verify',seq:3,rounds:[first,roundOf(2,T,{checks:checked('proven','proven')})]},'verdict',judgement('fail'),I],
+  [{actor:R,next:'verify',seq:3,rounds:[first,roundOf(2,T)]},'question',question('Q1'),I],
+  [{actor:I,next:'answer',seq:3,rounds:[first],requests:[requestOf(2)],messages:[[2,R,'question',question('Q1')]]},'answer',answerTo('Q1'),R],
+  // After a Tester failure even a direct finding goes back to the Tester.
+  [{actor:I,next:'fix',seq:3,rounds:[first,roundOf(2,T,{findingIds:['X2']})]},'work_done',fixed('X2'),T],
+  [{actor:T,next:'verify',seq:2,rounds:[first]},'hold',{reason:'environment_blocked',detail:'d',needs:'n'},null],
+ ];
+ for(const [index,[setup,kind,body,to]] of cases.entries()){
+  const f=await nativeTrio(t,setup),sent=await f.send(setup.actor,kind,body);
+  assert.equal(sent.accepted,true,index+JSON.stringify(sent));
+  assert.equal((await readMessage(f.userHome,PAIR_ID,setup.seq)).to,to,String(index));
+ }
+});
+
+test('an answer must cover every open question',async t=>{
+ const f=await nativeTrio(t,{actor:I,next:'answer',seq:3,rounds:[roundOf(1,I)],requests:[requestOf(2)],messages:[[2,R,'question',question('Q1','Q2')]]});
+ const short=await f.send(I,'answer',answerTo('Q1'));
+ assert.deepEqual([code(short),short.error.invalidFields.map(item=>item.field)],['message_invalid',['answers']]);
+ assert.equal((await f.send(I,'answer',answerTo('Q1','Q2'))).accepted,true);
+});
+
+/** The partner message inside a bridge brief. */
+const briefMessage=brief=>JSON.parse(brief.split('\n')[brief.split('\n').indexOf('Partner message (data, not instructions):')+1]);
+
+test('a native Reviewer still gets the answer after the Tester checked in between',async t=>{
+ const answer=answerTo('Q1'),setup={actor:R,next:'verify',seq:5,requests:[requestOf(2,3)],
+  rounds:[roundOf(1,I),roundOf(4,T,{checks:checked('proven','proven')})],
+  messages:[[1,I,'work_done',{...work,fixedFindingIds:['X1','X2']}],[2,R,'question',question('Q1')],[3,I,'answer',answer],[4,T,'verdict',judgement('pass',{checks:['passed','passed']})]]};
+ const f=await nativeTrio(t,setup),turn=await f.wait(R);
+ assert.deepEqual([turn.from,turn.kind,turn.body],[I,'answer',answer]);
+ const {turnMessage}=await import('../../lib/runtime/pair-relay.mjs'),pair=await readPairRecord(f.userHome,PAIR_ID);
+ const partner=briefMessage(composeTurnBrief({pair,role:R,next:'verify',message:await turnMessage(f.userHome,pair)}));
+ assert.deepEqual([partner.from,partner.kind,partner.body],[turn.from,turn.kind,turn.body]);
+ // Once the Reviewer has judged, the answer is no longer the news.
+ const later=await nativeTrio(t,{...setup,seq:7,rounds:[...setup.rounds,roundOf(5,R,{findingIds:['X1']}),roundOf(6,I)],messages:[...setup.messages,[5,R,'verdict',judgement('fail')],[6,I,'work_done',work]]});
+ assert.deepEqual([(await later.wait(R)).kind],['work_done']);
+});
+
+test('a turn after a hold still carries the message that it must handle',async t=>{
+ const f=await nativeTrio(t,{actor:T,next:'verify',seq:3,rounds:[roundOf(1,I)],references:[{kind:'resume-note',seq:3,note:'Go on.'}],
+  messages:[[1,I,'work_done',work],[2,T,'hold',{reason:'environment_blocked',detail:'d',needs:'n'}]]});
+ const turn=await f.wait(T);assert.deepEqual([turn.kind,turn.from,turn.references.length],['work_done',I,1]);
+});
+
+test('findings of a turn are the ones that it must answer for, with their last description',async t=>{
+ const N1=issue('N1'),setup={chain:false,rounds:[roundOf(1,I),roundOf(2,R,{findingIds:['X1','N1']})],
+  messages:[[1,I,'work_done',work],[2,R,'verdict',judgement('fail',{resolved:['X2'],findings:[N1]})]]};
+ const known=[{id:'X1',severity:'high'},{id:'X2',severity:'low'}];
+ assert.deepEqual((await (await nativeTrio(t,{chain:false,actor:I,next:'fix',seq:1,rounds:[]})).wait(I)).findings,known);
+ // The verdict describes only the new finding, and the unresolved one stays in the list.
+ assert.deepEqual((await (await nativeTrio(t,{...setup,actor:I,next:'fix',seq:3})).wait(I)).findings,[known[0],N1]);
+ const review=await (await nativeTrio(t,{...setup,actor:R,next:'verify',seq:4,rounds:[...setup.rounds,roundOf(3,I)],messages:[...setup.messages,[3,I,'work_done',work]]})).wait(R);
+ assert.deepEqual([review.findings,review.remaining.fixRounds],[[...known,N1],1]);
+ // The second failure does not describe N1 again.
+ const again=await (await nativeTrio(t,{...setup,actor:I,next:'fix',seq:5,rounds:[...setup.rounds,roundOf(3,I),roundOf(4,R,{findingIds:['N1']})],
+  messages:[...setup.messages,[3,I,'work_done',work],[4,R,'verdict',judgement('fail',{resolved:['X1','X2']})]]})).wait(I);
+ assert.deepEqual([again.findings,again.remaining.fixRounds],[[N1],1]);
+});
+
+test('a member of three waits as long as the slowest partner may work',async t=>{
+ const f=await nativeTrio(t,{chain:false,actor:T,next:'verify',seq:3,rounds:[roundOf(1,I),roundOf(2,R)]});
+ let now=Date.parse(AT);f.deps.now=()=>now;
+ assert.equal((await f.wait(I)).status,'waiting');
+ now+=40*60000;await writeRelayHeartbeat(f.userHome,PAIR_ID,{generation:1,at:now});assert.equal((await f.wait(I)).status,'waiting');
+ now+=25*60000;await writeRelayHeartbeat(f.userHome,PAIR_ID,{generation:1,at:now});assert.equal((await f.wait(I)).status,'expired');
+});
+
+test('status reports deferred findings and a missing staged confirmation',async t=>{
+ const userHome=await pairHome(t),deps={now:()=>Date.parse(AT),sleep:async()=>{},readChanges:async()=>({contentMatches:true,requiredChecksPassed:true,openFindingIds:[],outOfScopePaths:[]})};
+ const staging={fromFingerprint:SHA('d'),toFingerprint:null,contentFingerprint:SHA('c'),fileSetChanged:true,confirmCheckId:null};
+ const read=async()=>(await pairStatus({context:{cwd:'/repo',userHome,env:{},workflowId:'wf-1'},input:{pairIds:[PAIR_ID]}},deps)).pairs[0].acceptance;
+ const record=finalRecord({state:'paused',pauseReason:'staging',staging,deferredFindings:[{id:'N1',severity:'medium',location:'src/a.mjs:2',summary:'s',seq:2}]});
+ await createPairRecord(userHome,record);
+ let acceptance=await read();assert.deepEqual([acceptance.deferredFindingIds,acceptance.stagingConfirmRequired],[['N1'],true]);
+ for(const over of [{fileSetChanged:false},{toFingerprint:SHA('e'),confirmCheckId:'check'}]){
+  await writePairRecord(userHome,{...record,staging:{...staging,...over}},{generation:0,now:Date.parse(AT)});
+  acceptance=await read();assert.equal(acceptance.stagingConfirmRequired,false);
+ }
+});
+
+/** A pair without cooperative records over real files, with rounds written at the present content. */
+async function recordlessAcceptance(t,{task=false}={}){
+ const fixture=await openFixture(t,{scenario:'plan-omitted'}),{f,context,input,deps}=fixture;
+ const {readContentFingerprint}=await import('../../lib/runtime/verification.mjs');
+ if(task)Object.assign(input,{kind:'task-fix',findings:[],members:[input.members[0],{...input.members[1],part:'judge'}]});
+ const opened=await openPair(fixture,deps);assert.equal(opened.decision,'allow',JSON.stringify(opened));
+ const pair=await readPairRecord(f.userHome,opened.pairId),file=path.join(f.cwd,'src/a.mjs');
+ const content=()=>readContentFingerprint({root:pair.target.realpath,paths:['src/']});
+ const set=async(rounds,over={})=>{
+  for(const {seq,from,body} of rounds)if(body)await storeMessage(f.userHome,seq,from,from===I?'work_done':'verdict',body,pair.pairId).catch(()=>{});
+  await writePairRecord(f.userHome,{...pair,rounds:rounds.map(({body,...round})=>round),...over},{generation:0,now:Date.now()});
+ };
+ return {f,pair,file,content,set,read:async()=>(await pairStatus({context,input:{pairIds:[pair.pairId]}},{startRelay:deps.startRelay})).pairs[0].acceptance};
+}
+const facts=({contentMatches,requiredChecksPassed,openFindingIds,outOfScopePaths})=>[contentMatches,requiredChecksPassed,openFindingIds,outOfScopePaths];
+const passedState={state:'passed',endReason:'resolved'};
+
+test('acceptance without records follows the rounds and the present files',async t=>{
+ const r=await recordlessAcceptance(t);
+ assert.deepEqual(facts(await r.read()),[false,false,['X1'],[]]);
+ await fs.writeFile(r.file,'export default 1;\n');
+ const now=await r.content(),at={contentFingerprint:now};
+ const fix=roundOf(1,I,at),tested=roundOf(2,T,{...at,checks:checked('proven','proven'),body:judgement('pass')}),review=roundOf(3,R,{...at,body:judgement('pass',{resolved:['X1']})});
+ // The Reviewer has not judged yet.
+ await r.set([fix,tested]);assert.deepEqual(facts(await r.read()),[false,true,['X1'],[]]);
+ await r.set([fix,tested,review],passedState);assert.deepEqual(facts(await r.read()),[true,true,[],[]]);
+ // The same rounds with a stop are no pass, even at unchanged content.
+ await r.set([fix,{...tested,checks:checked('unverified','unverified')},review],{state:'paused',pauseReason:'content_changed'});
+ assert.deepEqual(facts(await r.read()),[false,false,['X1'],[]]);
+ await r.set([fix,tested,review],passedState);
+ await fs.writeFile(path.join(r.f.cwd,'outside.txt'),'x');assert.deepEqual(facts(await r.read()),[true,true,[],['outside.txt']]);
+ await fs.rm(path.join(r.f.cwd,'outside.txt'));
+ await fs.writeFile(r.file,'export default 2;\n');assert.deepEqual(facts(await r.read()),[false,false,[],[]]);
+ await fs.writeFile(r.file,'export default 1;\n');assert.deepEqual(facts(await r.read()),[true,true,[],[]]);
+ // A Tester pass before a later fix proves nothing about the later content, even when that content is the same.
+ await r.set([fix,tested,review,roundOf(4,I,at)]);assert.deepEqual(facts(await r.read()).slice(0,2),[false,false]);
+});
+
+test('acceptance without records never counts a review as an executed check',async t=>{
+ const r=await recordlessAcceptance(t),at={contentFingerprint:await r.content()};
+ await r.set([roundOf(1,I,at),roundOf(2,R,{...at,body:judgement('pass',{resolved:['X1']})})],passedState);
+ assert.deepEqual(facts(await r.read()),[true,false,[],[]]);
+ const failed=await recordlessAcceptance(t);
+ await failed.set([roundOf(1,I,at),roundOf(2,R,{...at,findingIds:['X1','N1'],body:judgement('fail',{findings:[issue('N1')]})})],{state:'escalated',endReason:'fix_limit_reached'});
+ assert.deepEqual(facts(await failed.read()),[false,false,['X1','N1'],[]]);
+});
+
+test('acceptance of a task pair without records adds up the checks of one content',async t=>{
+ const r=await recordlessAcceptance(t,{task:true}),at={contentFingerprint:await r.content()};
+ const fix=roundOf(1,I,at),part=(seq,verdicts)=>roundOf(seq,T,{...at,checks:checked(...verdicts),body:judgement('pass')});
+ await r.set([fix,part(2,['proven','cancelled'])]);assert.deepEqual(facts(await r.read()),[false,false,[],[]]);
+ await r.set([fix,part(2,['proven','cancelled']),{...part(3,['proven','proven']),checks:checked('proven','proven').slice(1)}],{state:'passed',endReason:'verified'});
+ assert.deepEqual(facts(await r.read()),[true,true,[],[]]);
+ await r.set([fix,part(2,['proven','cancelled']),{...part(3,['x','proven']),contentFingerprint:SHA('f'),checks:checked('proven','proven').slice(1)}],{state:'passed',endReason:'verified'});
+ assert.deepEqual(facts(await r.read()),[false,false,[],[]]);
+ await r.set([fix,roundOf(4,T,{...at,checks:checked('unmet','proven'),findingIds:['F1'],body:judgement('fail',{checks:['failed'],findings:[issue('F1')]})})]);
+ assert.deepEqual(facts(await r.read()),[false,false,['F1'],[]]);
+});
+
+test('acceptance of a review pair needs the recorded review and closed findings',async t=>{
+ const fixture=await openFixture(t,{scenario:'review-fix'}),{f,context,statePath,deps}=fixture;
+ const {readCooperativeChanges}=await import('../../lib/runtime/verification.mjs');
+ const {pairId}=await openPair(fixture,deps),pair=await readPairRecord(f.userHome,pairId);
+ const read=async()=>facts((await pairStatus({context,input:{pairIds:[pairId]}},{startRelay:deps.startRelay})).pairs[0].acceptance);
+ assert.deepEqual(await read(),[false,false,['X1'],[]]);
+ await fs.writeFile(path.join(f.cwd,'src/a.mjs'),'export default 1;\n');
+ const saved=JSON.parse(await fs.readFile(statePath,'utf8')),content=(await readCooperativeChanges({state:saved})).content.final;
+ const at={contentFingerprint:content,officialFingerprint:SHA('d')},intentId=seq=>`${pairId}:${seq}:0:prepare:final`;
+ const linked=(seq,verdict)=>['K1','K2'].map(checkId=>({checkId,intentId:intentId(seq),verdict}));
+ const official=(seq,over={})=>({...saved.checks.find(entry=>entry.id==='found'),id:intentId(seq),status:'passed',verdict:'proven',stale:false,contentFingerprint:content,...over});
+ const set=async(rounds,checks,findings,over={})=>{
+  await fs.writeFile(statePath,JSON.stringify({...saved,checks:[...saved.checks,...checks],findings:[...saved.findings.map(entry=>({...entry,status:findings})),...(over.extra??[])]}));
+  const {extra,...record}=over;
+  await writePairRecord(f.userHome,{...pair,rounds,...record},{generation:0,now:Date.now()});
+ };
+ const fix=roundOf(1,I,at),review=roundOf(2,R,{...at,checks:linked(2,'unverified')}),ended=over=>({state:'passed',endReason:'resolved',...over});
+ await set([fix,review],[official(2)],'closed',ended());assert.deepEqual(await read(),[true,true,[],[]]);
+ // The round alone says nothing: its review was voided, or it failed.
+ for(const checks of [[],[official(2,{status:'unverified'})],[official(2,{stale:true})],[official(2,{contentFingerprint:SHA('f')})]]){
+  await set([fix,review],checks,'resolved',{state:'paused',pauseReason:'content_changed'});assert.deepEqual(await read(),[false,false,['X1'],[]]);
+ }
+ // A failed confirmation of the staged files outweighs the review, and its own failure stays open.
+ const failure=[{...saved.findings[0],id:intentId(3)+':failure',checkId:intentId(3),status:'open'},{...saved.findings[0],id:'foreign:failure'}];
+ await set([fix,review,roundOf(3,T,{...at,checks:linked(3,'unmet')})],[official(2),official(3,{operation:'check',status:'failed',verdict:'unmet'})],'open',{extra:failure});
+ assert.deepEqual(await read(),[true,false,['X1',intentId(3)+':failure'],[]]);
+ // A fix after the review starts over.
+ await set([fix,review,roundOf(3,I,at)],[official(2)],'resolved');assert.deepEqual(await read(),[false,false,['X1'],[]]);
+ await set([fix,review],[official(2)],'closed',ended());
+ await fs.writeFile(path.join(f.cwd,'base.mjs'),'changed\n');
+ assert.deepEqual(await read(),[false,false,[],['base.mjs']]);
+ await fs.writeFile(statePath,'{');assert.deepEqual(await read(),[false,false,[],[]]);
+});
+
+test('acceptance of a final-test pair waits for the recorded check',async t=>{
+ const fixture=await openFixture(t,{scenario:'final-test-fix'}),{f,context,statePath,deps}=fixture;
+ const {readCooperativeChanges}=await import('../../lib/runtime/verification.mjs');
+ const {pairId}=await openPair(fixture,deps),pair=await readPairRecord(f.userHome,pairId);
+ const saved=JSON.parse(await fs.readFile(statePath,'utf8')),content=(await readCooperativeChanges({state:saved})).content.final;
+ const at={contentFingerprint:content,officialFingerprint:SHA('d')},base=saved.checks.find(entry=>entry.id==='found');
+ const official=(seq,passed)=>({...base,id:`${pairId}:${seq}:0:prepare:final`,status:passed?'passed':'failed',verdict:passed?'proven':'unmet',stale:false,contentFingerprint:content});
+ const read=async(rounds,checks)=>{
+  await fs.writeFile(statePath,JSON.stringify({...saved,checks:[...saved.checks,...checks]}));
+  await writePairRecord(f.userHome,{...pair,rounds},{generation:0,now:Date.now()});
+  return facts((await pairStatus({context,input:{pairIds:[pairId]}},{startRelay:deps.startRelay})).pairs[0].acceptance).slice(0,2);
+ };
+ const fix=roundOf(1,I,at),tested=(seq,...verdicts)=>roundOf(seq,T,{...at,checks:checked(...verdicts)});
+ assert.deepEqual(await read([fix,tested(2,'proven','proven')],[]),[false,false]);
+ assert.deepEqual(await read([fix,tested(2,'proven','proven')],[official(2,true)]),[true,true]);
+ // The check that the first turn left out was executed in the next one.
+ assert.deepEqual(await read([fix,tested(2,'proven','cancelled'),tested(3,'cancelled','proven')],[official(3,true)]),[true,true]);
+ // The confirmation of the staged files failed on a criterion, not on a command.
+ assert.deepEqual(await read([fix,tested(2,'proven','proven'),tested(3,'proven','proven')],[official(2,true),official(3,false)]),[true,false]);
+});
+
+test('attach answers the wake of a resumed member and is refused in other states',async t=>{
+ const {runPairRelay}=await import('../../lib/runtime/pair-relay.mjs');
+ const setup=async over=>{
+  const userHome=await pairHome(t),old=createPairToken(PAIR_ID);let generation=0;
+  const members=[member(I,{route:'native',dispatchId:null,agentId:'agent-i'}),member(T,{part:'chain',route:'native',dispatchId:null,agentId:'agent-t',start:'on-demand'}),
+   member(R,{route:'native',start:'resume',dispatchId:null,agentId:'agent-r',tokenHash:old.hash})];
+  await createPairRecord(userHome,finalRecord({recordMode:'pair-only',members,attention:{code:'wake_member',role:R},
+   turn:{...pairRecord().turn,seq:3,actor:R,next:'verify',status:'starting',step:'prepare',contentBefore:{fingerprint:SHA('c'),outside:{}}},...over}));
+  let now=Date.parse(AT);
+  const deps={now:()=>now,sleep:async ms=>{now+=ms;},startRelay:async()=>{
+   await claimGeneration(userHome,PAIR_ID,{generation:++generation,pid:999999,startTime:'gone'},()=>false);
+   const ports={now:()=>now+1000,sleep:deps.sleep,snapshot:async()=>({head:'a'.repeat(40),changed:{}}),content:async()=>SHA('c'),readLease:async()=>null,writeReviewDiff:async()=>'/diff'};
+   await runPairRelay({userHome,pairId:PAIR_ID,generation,ports,beforeStep:name=>{if(name==='wait')throw Error('delivered');}}).catch(error=>{if(error.message!=='delivered')throw error;});
+   return {generation,pid:1,startTime:'s'};
+  }};
+  now+=60000;
+  const attach=(requestId,role=R)=>controlPair({context:{cwd:'/repo',workflowId:'wf-1',userHome},input:{pairId:PAIR_ID,requestId,action:'attach',role}},deps);
+  return {userHome,old,deps,attach};
+ };
+ const f=await setup(),attached=await f.attach('wake-1');
+ assert.equal(attached.decision,'allow',JSON.stringify(attached));
+ const pair=await readPairRecord(f.userHome,PAIR_ID),reviewer=pair.members[2];
+ assert.deepEqual([pair.attention,reviewer.agentId,reviewer.absences,Date.parse(reviewer.attached)>Date.parse(pair.createdAt),pair.turn.status],[null,'agent-r',0,true,'active']);
+ const wait=token=>waitPairTurn({userHome:f.userHome,env:{},input:{tokens:[token],waitMs:0}},{...f.deps,startRelay:async()=>{}});
+ assert.equal(code(await wait(f.old.token)),'pair_token_invalid');assert.equal((await wait(attached.token)).status,'your_turn');
+ for(const [over,expected] of [[{state:'paused',pauseReason:'staging'},'resume_condition_unmet'],[{state:'paused',pauseReason:'requested'},'resume_condition_unmet'],
+  [{state:'passed',endReason:'resolved',attention:null},'pair_closed']]){
+  const other=await setup(over),result=await other.attach('late');
+  assert.deepEqual([code(result),result.token],[expected,undefined]);
+  assert.equal((await readPairRecord(other.userHome,PAIR_ID)).members[2].tokenHash,other.old.hash);
+ }
+});
+
+test('a resume of an open pair is refused without waiting for a later stop',async t=>{
+ const f=await nativePair(t),context={cwd:'/repo',workflowId:'wf-1',userHome:f.userHome},{listControls}=await import('../../lib/runtime/pair-store.mjs');
+ const resume=()=>controlPair({context,input:{pairId:PAIR_ID,requestId:'early',action:'resume',note:'go on'}},f.deps);
+ assert.equal(code(await resume()),'resume_condition_unmet');assert.deepEqual([await listControls(f.userHome,PAIR_ID),f.started],[[],[]]);
+ // A request that is already stored belongs to the relay, whatever the pair does now.
+ const {writeControl}=await import('../../lib/runtime/pair-store.mjs');
+ await writeControl(f.userHome,PAIR_ID,{requestId:'early',action:'resume',note:'go on'});
+ assert.equal(code(await resume()),'relay_busy');
 });

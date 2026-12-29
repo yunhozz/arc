@@ -9,13 +9,13 @@
 **Tech Stack:** Node.js ESM, TypeScript(`src/runtime/*.mts`), `node:test`, 읽기 전용 Git 명령, Python `unittest`(기존 계약 테스트). 새 의존성과 새 runtime 모듈은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-29-direct-role-collaboration-design.md`
-- version 8, SHA-256 `7b3bb28d5ad805ef18df49b9ee73f3c64facc9a415138d52db73e4e750beb7e2`
+- version 9, SHA-256 `8d4d8f2449e205b8dd6b5b4af13a1235b25a0a44a5797ad314337aceee1fee9f`
 - 모든 version이 승인됨. version 7·8의 차이(대기·재시작·검사 목록 등)는 plan 1이 이미 구현했다. 이 plan의 코드 예시가 plan 1의 실제 코드와 다르면 plan 1의 동작을 유지하고 차이를 보고한다.
 
 **앞선 plan:** `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`
 - version 8, 모든 작업이 commit됨(`1121475dd44f99b7ca4e4825fddce5cec22f7d6f`), SHA-256 `5dcd6f12bef32a6ad54319d20f8f5c6a866a1c2460beff9f3cda7889909e96ce`
 
-**이 plan의 상태:** version 5. 바뀐 내용은 `개정 이력`에 있다.
+**이 plan의 상태:** version 6. 바뀐 내용은 `개정 이력`에 있다.
 
 **대상과 BASE:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 1의 마지막 commit `1121475dd44f99b7ca4e4825fddce5cec22f7d6f`다. 실행을 시작할 때 Orchestrator가 SHA를 이 plan의 진행 기록과 handoff 기록에 적는다.
 
@@ -93,11 +93,11 @@
 | 파일 | 이 plan에서 맡는 일 | 작업 |
 |---|---|---|
 | `src/runtime/verification.mts` | 최종 내용 지문, `staged` 검사, 연결된 commit 읽기 | P2-T1, P2-T2 |
-| `src/runtime/git-evidence.mts` | staged 변경의 종류, 파일 구성, review diff 읽기 | P2-T1 |
+| `src/runtime/git-evidence.mts` | staged 변경의 종류, 파일 구성, review diff 읽기 | P2-T1, P2-T6 |
 | `src/runtime/acceptance.mts` | 연결의 조건 확인과 기록 | P2-T2 |
 | `src/runtime/evaluate.mts` | commit 뒤 `status`의 연결 | P2-T2 |
 | `src/runtime/role-routing.mts`, `src/runtime/role-bridge.mts` | 최종 단계의 gate | P2-T3 |
-| `src/runtime/pair-relay.mts` | ②③의 판정, 위임 기록, staging, diff, `pair-only` | P2-T4, P2-T5 |
+| `src/runtime/pair-relay.mts` | ②③의 판정, 위임 기록, staging, diff, `pair-only` | P2-T4, P2-T5, P2-T6 |
 | `src/runtime/pair-service.mts` | 여는 조건, 차례 정보, 수락 정보 | P2-T6 |
 
 **변경 없음:** `src/runtime/command.mts`(명령과 필드 검사 경로가 그대로), `src/runtime/bootstrap.mts`와 모듈 목록(새 모듈 없음, 46개 유지), `src/mcp/pair-server.mts`(도구 입력 형식이 그대로), `src/runtime/role-bridge-args.mts`(제외 규칙이 역할과 관계없음), `shared/skill/references/cooperative-cli.md`(기존 입력과 hold 문구를 그대로 둠), `tests/installer-parity.json`(가리키는 테스트를 옮기지 않음)
@@ -1064,13 +1064,13 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.m
 **목표와 범위:** `pair-open`이 ②③과 plan 없는 ①③을 열게 하고, `pair_wait`와 `pair-status`가 최종 단계의 정보를 돌려주게 한다.
 
 **Files:**
-- 변경: `src/runtime/pair-service.mts`(`pairInputProblems`, `openPair`, `sendPairMessage`, `waitPairTurn`, `pairStatus`, `controlPair`의 `attach`), `src/mcp/tools.mts`(`arc_pair_open`의 `kind`·`findings` 입력 안내)
-- 테스트: `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/mcp-tools.test.mjs`, `MANIFEST.sha256`
+- 변경: `src/runtime/pair-service.mts`(`pairInputProblems`, `openPair`, `sendPairMessage`, `waitPairTurn`, `pairStatus`, `controlPair`의 `attach`), `src/mcp/tools.mts`(`arc_pair_open`의 `kind`·`findings`·`allowedPaths` 입력 안내), `src/runtime/pair-relay.mts`(받는 역할과 차례의 입력 메시지를 고르는 함수의 export, 이전 멈춤에 쓴 `resume`), `src/runtime/git-evidence.mts`(`readReviewDiff`의 Git 인자)
+- 테스트: `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/mcp-tools.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/runtime-git-evidence.test.mjs`, `tests/node/fixtures/runtime-exports.json`, `tests/node/fixtures/instruction-contracts.json`, `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B6
 - After: P2-T3, P2-T4, P2-T5
-- Paths: `src/runtime/pair-service.mts`, `src/mcp/tools.mts`, `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/mcp-tools.test.mjs`
+- Paths: `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `src/runtime/git-evidence.mts`, `src/mcp/tools.mts`, `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/runtime-git-evidence.test.mjs`, `tests/node/mcp-tools.test.mjs`, `tests/node/fixtures/runtime-exports.json`, `tests/node/fixtures/instruction-contracts.json`
 - Shared: `MANIFEST.sha256` (in-task), `baselineHash` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred)
 - Serial reason: 전달 프로그램이 처리하지 못하는 짝을 먼저 열면 `kind_unsupported` 예외로 끝난다.
 
@@ -1083,7 +1083,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.m
 
 **Spec과 AC:** 4.6의 ②③, 4.7, 4.8의 `recordMode`, 4.9의 `gateSnapshot`. AC3의 여는 조건, AC4, AC7
 
-- [ ] **1단계: 테스트 도우미.** `openFixture`에 `scenario` 옵션을 더한다. 기본값 `task-fix`의 결과는 plan 1과 같다.
+- [x] **1단계: 테스트 도우미.** `openFixture`에 `scenario` 옵션을 더한다. 기본값 `task-fix`의 결과는 plan 1과 같다.
 
 | `scenario` | 만드는 상태 | `input`의 구성원 |
 |---|---|---|
@@ -1093,7 +1093,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.m
 
   ②③의 `input.findings`는 `[{id: 'X1', severity: 'high'}]`, `taskId`는 `FU1`이고 `plan-omitted`는 `T1`이다. `checks[]`는 `K1`, `K2`다. lease 시각은 Implementer, 최종 Tester, Reviewer, 새 Implementer 순서로 1분씩 늦다.
 
-- [ ] **2단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 더한다. 저장소 import에 `appendMessage`를, 도우미 import에 `AT`, `SHA`를 추가한다. 기존 `unsupported combinations never open`의 첫 경우는 `{kind:'draft-questions'}`로 바꾼다.
+- [x] **2단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 더한다. 저장소 import에 `appendMessage`를, 도우미 import에 `AT`, `SHA`를 추가한다. 기존 `unsupported combinations never open`의 첫 경우는 `{kind:'draft-questions'}`로 바꾼다.
 
 ```js
 test('final-stage and plan-free pairs open in their own shape',async t=>{
@@ -1164,9 +1164,17 @@ test('status reports deferred findings and a missing staged confirmation',async 
   - cooperative 상태에 실패한 `recheck` 하나와 통과한 `recheck` 하나가 있고 `X1`과 `:failure` finding이 모두 닫혔다.
   - 전달 프로그램의 프로세스가 남지 않았다.
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-service.test.mjs`. 예상: 새 짝이 `pair_unavailable`로 거부되고 `diffPath`가 null이라 실패한다.
+  앞 작업의 검증에서 나온 다음 경우의 테스트도 더한다.
+  - 모든 `kind`에서 이미 있는 디렉터리를 `src`로 쓰거나 이미 있는 파일을 `src/a.mjs/`로 쓰면 `invalid_request`이고 짝 기록이 생기지 않는다. `src/`와 아직 없는 경로는 연다.
+  - 구성원이 셋인 짝에서 native 구성원이 보낸 메시지의 `to`가 실제 다음 역할이다. `chain`을 거치는 수정, `chain`의 통과와 실패, `direct`만 고친 수정, 질문과 답을 포함한다.
+  - 질문의 답 뒤에 Tester가 다시 확인한 경우에도 native Reviewer의 `your_turn`에 답이 들어 있다. 같은 상황의 bridge가 받는 메시지와 같다.
+  - `pair-only`의 `acceptance`: Tester를 거친 통과, `direct`만 고친 통과(`requiredChecksPassed: false`), 통과 뒤 바뀐 내용(`contentMatches: false`), 무효가 되어 멈춘 회차.
+  - `readReviewDiff`가 파일의 시각만 바뀐 저장소에서도 `.git/index`의 바이트를 바꾸지 않는다.
+  - 통과를 확인하는 동안 남은 `resume`과 그 note가 그 뒤의 다른 멈춤에 적용되지 않는다.
 
-- [ ] **4단계: 여는 조건 구현.** plan 1의 일곱 단계 순서를 유지한다.
+- [x] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-service.test.mjs`. 예상: 새 짝이 `pair_unavailable`로 거부되고 `diffPath`가 null이라 실패한다.
+
+- [x] **4단계: 여는 조건 구현.** plan 1의 일곱 단계 순서를 유지한다.
 
 | `kind`, `recordMode` | 허용하는 구성 |
 |---|---|
@@ -1183,23 +1191,30 @@ test('status reports deferred findings and a missing staged confirmation',async 
   - `confirmer`의 lease는 `completed`인 `mode: 'final'` Tester여야 한다. 아니면 `member_not_ready`다. 여는 순간의 `state`와 `updatedAt`을 `gateSnapshot`에 저장한다. 같은 dispatch의 이전 짝에 `gateSnapshot`이 있으면 그 값을 복사한다.
   - 첫 차례의 `next`는 `task-fix`가 `work`, 나머지는 `fix`다.
 
-- [ ] **5단계: 차례와 상태 구현.**
+  - `allowedPaths[]`는 worktree를 찾은 뒤 확인한다. `/` 없이 쓴 항목이 디렉터리이거나 `/`로 끝낸 항목이 디렉터리가 아닌 파일이면 `invalid_request`이고 `field`는 `allowedPaths`다. symlink는 따라가지 않는다.
+
+- [x] **5단계: 차례와 상태 구현.**
+  - `sendPairMessage`의 `to`와 `waitPairTurn`의 입력 메시지는 전달 프로그램과 같은 함수로 고른다. 규칙을 두 번 쓰지 않는다. `task-fix`에서 받는 역할은 그대로다.
+  - `resume`은 그것을 쓴 때의 멈춤에만 적용한다. 그 뒤에 다른 멈춤이 저장되었으면 적용하지 않고 한 번 거부로 답한다. 저장 형식을 바꿔야 하면 멈추고 보고한다.
+  - `readReviewDiff`의 `git diff`에 `-c diff.autoRefreshIndex=false`를 더하고 `instruction-contracts.json`의 `git-evidence.mjs` hash 두 개를 갱신한다.
   - `sendPairMessage`는 `next: 'answer'` 차례에서 `openQuestionIds`의 값을 `messageProblems`에 넘긴다.
   - `waitPairTurn`: `remaining`은 `maxFixRounds - fixRoundsUsed(pair)`와 `maxRequests - requests.length`이며 0보다 작지 않다. `findings`는 첫 수정에서 `pair.findings`, 이후에는 직전 판정의 finding이다.
-  - `pairStatus`의 `acceptance`: ②③의 `contentMatches`는 현재 `content.final`과 마지막 통과의 내용 지문을 비교한다. `openFindingIds`는 후속 작업의 finding과 이 짝이 만든 `:failure` 중 닫히지 않은 것이다. `requiredChecksPassed`는 마지막 수정 뒤 Tester 회차의 모든 `checks[]`가 `proven`인지 보며, plan 작업의 ③은 Reviewer가 통과했는지 본다. `pair-only`는 네 값을 `rounds[]`와 `readContentFingerprint`로 계산한다. 이때 `openFindingIds`는 마지막 판정이 통과가 아니면 그 회차의 `findingIds`다.
+  - `pairStatus`의 `acceptance`: ②③의 `contentMatches`는 현재 `content.final`과 마지막 통과의 내용 지문을 비교한다. `openFindingIds`는 후속 작업의 finding과 이 짝이 만든 `:failure` 중 닫히지 않은 것이다. `requiredChecksPassed`는 마지막 수정 뒤 Tester 회차의 모든 `checks[]`가 `proven`인지 보며, plan 작업의 ③은 Reviewer가 통과했는지 본다. `pair-only`는 네 값을 `rounds[]`와 `readContentFingerprint`로 계산한다. `requiredChecksPassed`는 Tester 회차만 읽고, 마지막 수정 뒤 현재 내용에서 모든 검사가 `proven`일 때만 참이다. Reviewer가 통과했는지는 `state: passed`로 보며, 멈춘 짝의 회차만으로 통과를 추정하지 않는다. 이때 `openFindingIds`는 마지막 판정이 통과가 아니면 그 회차의 `findingIds`다.
   - `stagingConfirmRequired`는 `staging.fileSetChanged`가 참이고 `confirmCheckId`가 null일 때 참이다.
   - `attach`는 `attention.code`가 `wake_member`인 `resume` 구성원도 받는다.
   - `tools.mts`의 `arc_pair_open` 안내에서 `kind`의 값을 `task-fix`, `final-test-fix`, `review-fix`로 적고 `findings`의 필수 조건을 적는다. 도구 수와 이름은 그대로다.
 
-- [ ] **6단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **6단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
-ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-build.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-server-process.test.mjs tests/node/mcp-env.test.mjs tests/node/mcp-management.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-api.test.mjs tests/node/ui-skills.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/manifest.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-build.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-server-process.test.mjs tests/node/mcp-env.test.mjs tests/node/mcp-management.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-api.test.mjs tests/node/ui-skills.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/manifest.test.mjs tests/node/runtime-git-evidence.test.mjs tests/node/instruction-layout.test.mjs tests/node/runtime-assets.test.mjs
 ```
+
+`git-evidence.mjs`를 쓰는 `runtime-acceptance`, `runtime-cooperative`, `runtime-git.integration`은 task Tester가 추가로 실행한다.
 
 **필수 검사:** task Tester, 6단계의 테스트, BUILD-CHECK, MANIFEST-CHECK
 **관련 테스트와 이유:** `pair-*`는 공용 도우미나 바뀐 함수를 쓴다. `mcp-*`, `runtime-cli`, `runtime-api`, `ui-skills`는 `tools.mjs`나 `command.mjs`를 통해 짝 명령을 불러온다.
-**고정한 테스트와 생성물:** `mcp-tools.test.mjs`의 입력 안내, `MANIFEST.sha256`(in-task), `baselineHash`, `installed-layout-golden.json`(deferred)
+**고정한 테스트와 생성물:** `mcp-tools.test.mjs`의 입력 안내, `runtime-exports.json`, `instruction-contracts.json`, `MANIFEST.sha256`(in-task), `baselineHash`, `installed-layout-golden.json`(deferred)
 **보류 조건:** `task-fix`와 `cooperative`의 기존 여는 조건을 바꿔야 통과함
 **Commit:** `feat(runtime): 최종 단계와 plan 없는 작업의 짝을 여는 조건 추가`
 
@@ -1280,6 +1295,12 @@ test('final-stage pair documentation matches the runtime', async () => {
   > A passed pair is not acceptance. Before acceptance, check in `arc_pair_status` that `contentMatches` and `requiredChecksPassed` are true, that `openFindingIds` and `outOfScopePaths` are empty, that `stagingConfirmRequired` is false and that the user decided every finding in `deferredFindingIds`, then read the diff.
 
   > This release opens pairs for a task's Implementer and task Tester, for final-mode Tester corrections and for Reviewer corrections, all under mixed routing. Handle planning questions, observation requests and standalone mode through Orchestrator as before.
+
+  두 절에는 다음도 적는다. 앞 작업의 검증에서 나온 조건이다.
+  - `allowedPaths`의 디렉터리는 `/`로 끝낸다. `out_of_scope_change`로 멈춘 짝은 새 파일이 맡긴 범위 안의 것인지 먼저 확인하고, 범위 안의 디렉터리를 잘못 적은 것이면 재개하지 말고 취소한 뒤 바른 경로로 다시 연다.
+  - 최종 단계의 마지막 통과부터 commit까지 scope, 승인, 문서 개정, target version을 바꾸는 기록을 하지 않는다. 후속 작업은 한 번에 하나만 등록한다.
+  - `pair-only`에서 `direct`만 고친 통과는 `requiredChecksPassed`가 거짓이다. Orchestrator는 Reviewer의 통과, `contentMatches`, 읽기 전용 Git 확인으로 수락을 판단한다.
+  - 통과와 겹친 `cancel`이나 `pause`는 `relay_busy` 뒤 `pair_closed`가 될 수 있다. 이때는 `pair-status`의 결과를 따른다.
 
 - [ ] **4단계: 검증 문서와 handoff 문서.** 해당 문단의 끝에 더한다. 기존 문장은 바꾸지 않는다.
 
@@ -1511,9 +1532,10 @@ Git integration 3개는 `runtime-git.integration`, `runtime-workflow.integration
 | 파일 | 작업 | 다시 볼 테스트 |
 |---|---|---|
 | `src/runtime/verification.mts` | P2-T1, P2-T2 | `runtime-verification`, `runtime-workflow.integration` |
-| `src/runtime/pair-relay.mts`, `tests/node/pair-relay.test.mjs` | P2-T4, P2-T5 | `pair-relay`, `pair-service` |
-| `tests/node/fixtures/instruction-contracts.json` | P2-T1, P2-T2, P2-T8 | `instruction-layout` |
-| `tests/node/fixtures/runtime-exports.json` | P2-T1, P2-T4 | `runtime-ts-contract` |
+| `src/runtime/git-evidence.mts` | P2-T1, P2-T6 | `runtime-git-evidence`, `runtime-acceptance`, `runtime-git.integration` |
+| `src/runtime/pair-relay.mts`, `tests/node/pair-relay.test.mjs` | P2-T4, P2-T5, P2-T6 | `pair-relay`, `pair-service` |
+| `tests/node/fixtures/instruction-contracts.json` | P2-T1, P2-T2, P2-T6, P2-T8 | `instruction-layout` |
+| `tests/node/fixtures/runtime-exports.json` | P2-T1, P2-T4, P2-T6 | `runtime-ts-contract` |
 | `tests/node/fixtures/rule-pins.json` | P2-T7, P2-T8 | `rule-pins` |
 
 **trigger 임시 판단**
@@ -1567,3 +1589,4 @@ Git integration 3개는 `runtime-git.integration`, `runtime-workflow.integration
 | 3 | 2026-12-30 | contract | P2-T1–P2-T9 | 앞 문서의 version과 BASE, Reviewer에게 도구를 줄 때 함께 바꿀 profile 해석기와 테스트(P2-T8), bridge Tester가 추가 테스트를 적는 곳(P2-T7) |
 | 4 | 2026-12-30 | contract | P2-T2 | 결과를 기록하지 않은 `staged` 검사가 있으면 후속 작업의 수락을 막음(P2-T1의 task Tester가 찾음) |
 | 5 | 2026-12-30 | contract | P2-T2 | `stale`인 미기록 `staged` 검사와 현재 지문의 실패한 `staged` 검사도 수락을 막음, 파일 구성 판정에서 승인 문서를 뺌. 후속 작업을 한 번에 하나만 등록하는 순서는 그대로임 |
+| 6 | 2026-12-30 | contract | P2-T6, P2-T7 | P2-T4·P2-T5의 검증에서 찾은 것: 디렉터리 경로의 표기 확인, 구성원이 셋인 짝의 받는 역할, native Reviewer가 받는 답, 이전 멈춤에 쓴 `resume`, review diff가 index를 다시 쓰는 문제, plan 없는 짝의 수락 값과 문서 |

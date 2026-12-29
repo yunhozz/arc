@@ -2290,7 +2290,7 @@ const interruptions={
  },
 };
 /** Generations are consecutive, whatever number the interruption used. */
-const runNext=async f=>f.run((await currentGeneration(f.home,PAIR_ID)).generation+1);
+const runNext=async f=>f.run(((await currentGeneration(f.home,PAIR_ID))?.generation??0)+1);
 const acceptsHead=['a pause','a lost relay'];
 /** A relay whose HEAD, changed paths and content follow `disk`. */
 async function changingRelay(t,flow,rest=[]){
@@ -2369,4 +2369,48 @@ test('a direct fix goes to the Reviewer when the old content is back and to the 
   await resumePair(f,'go');
   const pair=await runNext(f);assert.deepEqual([pair.state,actors(pair)],['passed',expected]);
  }
+});
+
+test('a resume left over from the confirmation of a pass never answers a later stop',async t=>{
+ for(const crash of [false,true])for(const [kind,flow] of Object.entries(passedFlows)){
+  const f=await changingRelay(t,flow),{snapshot}=f.ports;let written=false;
+  // The request arrives while the pass is read again, and the same reading finds an outside change.
+  f.ports.snapshot=async()=>{
+   if(!written&&(await readPairRecord(f.home,PAIR_ID)).pausePending?.stop?.state==='passed'){
+    written=true;await resumePair(f,'early',{note:'for an earlier stop'});f.disk.changed['docs/x.md']='1';
+    if(crash)throw Error('crash');
+   }
+   return snapshot();
+  };
+  if(crash)await assert.rejects(f.run(1),/crash/);
+  const paused=await runNext(f);
+  assert.equal(written,true);assert.equal(paused.pauseReason,'out_of_scope_change',kind);
+  const again=await runNext(f);
+  assert.deepEqual([again.state,again.pauseReason,again.references],['paused','out_of_scope_change',[]]);
+  const answer=await readControlResult(f.home,PAIR_ID,'early');
+  assert.deepEqual([answer?.decision,answer?.code],['hold','resume_condition_unmet']);
+  await resumePair(f,'meant',{note:'other work'});
+  const pair=await runNext(f);assert.deepEqual([pair.state,pair.references.map(entry=>entry.note)],['passed',['other work']]);
+ }
+});
+
+test('a resume that waits when the relay is lost does not answer that loss',async t=>{
+ const f=await recordlessRelay(t,planless,[done(1),judged(2,'pass')]);
+ await assert.rejects(f.run(1,crashAt(f,2,'prepare')),/crash/);
+ await resumePair(f,'early');
+ assert.equal((await f.run(2,{mode:'lost'})).pauseReason,'relay_lost');
+ assert.equal((await readControlResult(f.home,PAIR_ID,'early')).code,'resume_condition_unmet');
+ assert.equal((await f.run(3)).pauseReason,'relay_lost');
+ await resumePair(f,'meant');assert.equal((await f.run(4)).state,'passed');
+});
+
+test('a resume that meets a locked state is answered once and not repeated for the new stop',async t=>{
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'pass')],{fileSet:untrackedFile}),{cooperative}=f.ports;
+ assert.equal((await f.run(1)).pauseReason,'staging');
+ Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});await resumePair(f,'staged');
+ f.ports.cooperative=async()=>{throw Object.assign(Error('locked'),{code:'EEXIST'});};
+ const held=await f.run(2);assert.deepEqual([held.pauseReason,held.attention.code],['record_held','state_locked']);
+ f.ports.cooperative=cooperative;
+ assert.equal((await readControlResult(f.home,PAIR_ID,'staged')).decision,'hold');
+ assert.equal((await f.run(3)).pauseReason,'record_held');
 });

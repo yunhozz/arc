@@ -755,6 +755,26 @@ test('a review diff shows every kind of new file before and after staging',realG
  assert.match(staged,/^Binary files \/dev\/null and b\/src\/a\/binary\.dat differ$/m);
 });
 
+test('reading a review diff never writes the index and never lists untouched files',realGit,async t=>{
+ const repo=planRepo(t),file=name=>path.join(repo.worktree,name);
+ fs.mkdirSync(file('src'));
+ for(const name of ['src/a.mjs','src/same.mjs','outside.mjs','other.mjs','mode.mjs','gone.mjs','data.bin'])fs.writeFileSync(file(name),'before\n');
+ repo.git('add','-A');repo.git('commit','-qm','base');
+ const target=observedTarget(repo),index=repo.git('rev-parse','--path-format=absolute','--git-path','index').toString().trim();
+ for(const name of ['src/same.mjs','outside.mjs'])fs.utimesSync(file(name),1e9,1e9);
+ const read=async()=>{
+  const before=fs.readFileSync(index),text=await api.readReviewDiff({target,paths:['src/']});
+  assert.ok(fs.readFileSync(index).equals(before));
+  return text;
+ };
+ // Only the times of the files moved.
+ assert.equal(await read(),'');
+ fs.writeFileSync(file('src/a.mjs'),'after\n');fs.writeFileSync(file('other.mjs'),'after\n');fs.chmodSync(file('mode.mjs'),0o755);fs.rmSync(file('gone.mjs'));fs.writeFileSync(file('data.bin'),Buffer.from([0,1]));
+ const text=await read();
+ assert.deepEqual(text.match(/^diff --git .*$/gm),['diff --git a/src/a.mjs b/src/a.mjs']);
+ assert.ok(text.endsWith('Other changed paths (content not shown):\n- data.bin\n- gone.mjs\n- mode.mjs\n- other.mjs\n'),text);
+});
+
 test('a review diff needs valid scope paths',realGit,async t=>{
  const target=observedTarget(planRepo(t));
  assert.equal(await api.readReviewDiff({target,paths:['src/']}),'');

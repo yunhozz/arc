@@ -63,7 +63,7 @@ const ESCALATE_REASONS=['scope_expansion','criteria_conflict','needs_change','un
 const MESSAGE_KINDS=['work_done','verdict','question','answer','hold','escalate'];
 const ANSWER_CLASSES=['cited','ambiguous','needs_change','conflict','fact','observation','unanswerable'];
 const ANSWER_STOPS:Record<string,string>={needs_change:'needs_change',conflict:'criteria_conflict',unanswerable:'unanswerable'};
-const SEVERITIES=['critical','high','medium','low'];
+export const SEVERITIES=['critical','high','medium','low'];
 const VERDICTS=['proven','unmet','unverified'];
 const isObject=(value:unknown):value is Dict=>value!==null && typeof value==='object' && !Array.isArray(value);
 const text=(value:unknown):value is string=>typeof value==='string' && value.trim().length>0;
@@ -85,10 +85,10 @@ const resultId=(pairId:string,seq:number,attempt:number,intentId:string)=>`${pai
 const prepareId=(pairId:string,seq:number,attempt:number,checkId:string)=>`${pairId}:${seq}:${attempt}:prepare:${checkId}`;
 const isSerious=(finding:Dict)=>['critical','high'].includes(finding.severity);
 const roleOf=(pair:PairRecord,part:PairMember['part'])=>pair.members.find(member=>member.part===part)?.role;
-const isFinalStage=(pair:PairRecord)=>pair.kind==='final-test-fix' || pair.kind==='review-fix';
+export const isFinalStage=(pair:PairRecord)=>pair.kind==='final-test-fix' || pair.kind==='review-fix';
 /** Work without a plan has no cooperative state. The pair record and the content fingerprint replace it. */
 const isRecordless=(pair:PairRecord)=>pair.recordMode==='pair-only';
-const isReviewer=(pair:PairRecord,role:string)=>pair.kind==='review-fix' && role===roleOf(pair,'judge');
+export const isReviewer=(pair:PairRecord,role:string)=>pair.kind==='review-fix' && role===roleOf(pair,'judge');
 /** Set only while the final Tester confirms a staged file set. */
 const isStaged=(pair:PairRecord)=>pair.staging!==null && pair.staging.toFingerprint!==null;
 /** The final roles work under `final`, a Tester without a plan under the task of the pair.
@@ -107,7 +107,8 @@ function checkerOf(pair:PairRecord,fixedIds:string[]):string {
  return !testerFailed && fixedIds.length>0 && fixedIds.every(id=>direct.includes(id))?judge:tester;
 }
 
-function recipientOf(pair:PairRecord,sender:PairMember,kind:string,body:Dict):string {
+/** The role that a valid message goes to. */
+export function recipientOf(pair:PairRecord,sender:PairMember,kind:string,body:Dict):string {
  if(sender.part==='fixer')return kind==='work_done'?checkerOf(pair,body.fixedFindingIds):roleOf(pair,'judge')!;
  return roleOf(pair,sender.part==='chain' && body.result==='pass'?'judge':'fixer')!;
 }
@@ -128,6 +129,24 @@ export async function openQuestionIds(userHome:string,pair:PairRecord):Promise<s
  const request=pair.requests.at(-1);
  const message=request?await readMessage(userHome,pair.pairId,refSeq(request.questionRef)):null;
  return message?.kind==='question'?(message.body.questions as Dict[]).map(question=>question.id):[];
+}
+
+/** The partner message that the member of the current turn must handle. */
+export async function turnMessage(userHome:string,pair:PairRecord):Promise<PairMessage|null> {
+ const {seq,actor}=pair.turn!;
+ const earlier=[...pair.rounds.map(round=>round.seq),
+  ...pair.requests.flatMap(request=>[request.questionRef,request.answerRef??[]].flat().map(refSeq))].filter(item=>item<seq);
+ // The Reviewer still gets the answer it asked for when the Tester checked new content in between.
+ const answerRef=isReviewer(pair,actor)?pair.requests.at(-1)?.answerRef:null;
+ const unread=answerRef && !pair.rounds.some(round=>round.from===actor && round.seq>refSeq(answerRef))?refSeq(answerRef):null;
+ return earlier.length?readMessage(userHome,pair.pairId,unread??Math.max(...earlier)):null;
+}
+
+/** The final findings that a fix pair works on: those of its follow-up task and the failures that the pair recorded itself. */
+export function assignedFindings(state:Dict,pair:PairRecord):Dict[] {
+ const followUp:string[]=state.tasks.find((task:Dict)=>task.id===pair.taskId)?.followUp?.findingIds??[];
+ return state.findings.filter((item:Dict)=>item.scope==='final' &&
+  (followUp.includes(item.id) || (item.id.startsWith(pair.pairId+':') && item.id.endsWith(':failure'))));
 }
 
 export function reviewDiffPath(pair:PairRecord,seq:number):string {
@@ -187,6 +206,13 @@ function requiredFixIds(pair:PairRecord,seq:number):string[] {
  if(!isFinalStage(pair))return pair.rounds.findLast(round=>round.seq<seq && round.from===roleOf(pair,'judge'))?.findingIds??[];
  const judged=pair.rounds.findLast(round=>round.from!==roleOf(pair,'fixer'));
  return judged?.findingIds??pair.findings.map(finding=>finding.id as string);
+}
+
+/** The finding IDs that the message of a final-stage turn must answer for, or null when it answers for none by ID. */
+export function turnFindingIds(pair:PairRecord,role:string,next:PairNext,seq:number):string[]|null {
+ if(next==='answer')return null;
+ if(next!=='verify')return requiredFixIds(pair,seq);
+ return isReviewer(pair,role)?reviewTargets(pair):null;
 }
 
 function expectedKinds(pair:PairRecord):string[] {
@@ -376,11 +402,10 @@ function dataJson(value:unknown) {
 }
 
 function finalAssignment(pair:PairRecord,role:string,next:PairNext,seq:number,diffPath?:string):Dict {
- if(next==='answer')return {findings:pair.findings};
- if(next!=='verify')return {findings:pair.findings,findingIds:requiredFixIds(pair,seq)};
- if(role===roleOf(pair,'chain'))return {findings:pair.findings};
- if(!isReviewer(pair,role))return {findings:pair.findings,finalScope:isStaged(pair)?'staged':'recheck'};
- return {findings:pair.findings,findingIds:reviewTargets(pair),...(diffPath?{diffPath}:{})};
+ const findingIds=turnFindingIds(pair,role,next,seq);
+ if(findingIds)return {findings:pair.findings,findingIds,...(diffPath?{diffPath}:{})};
+ if(next==='answer' || role===roleOf(pair,'chain'))return {findings:pair.findings};
+ return {findings:pair.findings,finalScope:isStaged(pair)?'staged':'recheck'};
 }
 
 function finalGuidance(pair:PairRecord,role:string,next:PairNext):string[] {
@@ -554,6 +579,15 @@ async function acknowledge(userHome:string,pairId:string,receipt:Receipt) {
  try {await writeControlResult(userHome,pairId,receipt.requestId,receipt.result);}
  catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;}
 }
+/** A resume answers the stop that it was written for. Whatever still waits when another stop is stored is refused here. */
+async function refuseResumes(userHome:string,pair:PairRecord) {
+ const applied=(pair.pausePending?.receipt as Receipt|undefined)?.requestId;
+ for(const {requestId,tokenHash:_tokenHash,...content} of await listControls(userHome,pair.pairId)){
+  if(content.action!=='resume' || requestId===applied)continue;
+  await acknowledge(userHome,pair.pairId,{requestId:requestId as string,
+   result:{decision:'hold',code:'resume_condition_unmet',requestFingerprint:fingerprintRequest(content)}});
+ }
+}
 class RelayStop {
  readonly stop:Stop;
  constructor(stop:Stop) {this.stop=stop;}
@@ -605,6 +639,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   pair=await writePairRecord(userHome,{...pair,...changes},{generation,now:clock()});
  };
  if(mode==='lost'){
+  await refuseResumes(userHome,pair);
   await save({state:'paused',pauseReason:'relay_lost',endReason:null,relay:{...pair.relay,generation},attention:{code:'relay_lost'}});
   if(!pair.pausePending?.requestId&&!pair.pausePending?.receipt&&!(await listControls(userHome,pairId)).length)return pair;
  }
@@ -763,6 +798,10 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   const receipt=pair.pausePending?.receipt??(text(pair.pausePending?.requestId)?
    {requestId:pair.pausePending.requestId,result:{decision:'allow',state,
     ...(pair.pausePending.requestFingerprint?{requestFingerprint:pair.pausePending.requestFingerprint}:{})}}:null);
+  if(state==='paused'){
+   await assertOwner();
+   await refuseResumes(userHome,pair);
+  }
   await save({state,pauseReason:state==='paused'?reason:null,endReason:state==='paused'?null:reason,
    attention:safeAttention,pausePending:receipt?{receipt}:null});
  };
@@ -1433,11 +1472,9 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   if(message.kind==='work_done' && !recordless){
    const cooperative=await status();
    const {official}=fingerprints(cooperative);
-   const followUp:string[]=finalStage?cooperative.state.tasks.find((task:Dict)=>task.id===pair.taskId)?.followUp?.findingIds??[]:[];
-   const assigned=(item:Dict)=>finalStage
-    ?item.scope==='final' && (followUp.includes(item.id) || (item.id.startsWith(pairId+':') && item.id.endsWith(':failure')))
-    :item.scope==='task' && item.taskId===pair.taskId;
-   const findings=cooperative.state.findings.filter((item:Dict)=>assigned(item)&&item.status!=='closed');
+   const assigned:Dict[]=finalStage?assignedFindings(cooperative.state,pair):
+    cooperative.state.findings.filter((item:Dict)=>item.scope==='task' && item.taskId===pair.taskId);
+   const findings=assigned.filter(item=>item.status!=='closed');
    if(findings.length){
     const identity=memberId(member());
     if(!identity)pause('record_held',{code:'implementer_identity_missing'});
@@ -1517,12 +1554,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   }
   const first=lease.state==='reserved';
   if(!first && !['completed','failed'].includes(lease.state))pause('delivery_uncertain');
-  const earlier=[...pair.rounds.map(round=>round.seq),
-   ...pair.requests.flatMap(request=>[request.questionRef,request.answerRef??[]].flat().map(refSeq))].filter(seq=>seq<current.seq);
-  // The Reviewer still gets the answer it asked for when the Tester checked new content in between.
-  const answerRef=isReviewer(pair,selected.role)?pair.requests.at(-1)?.answerRef:null;
-  const unread=answerRef && !pair.rounds.some(round=>round.from===selected.role && round.seq>refSeq(answerRef))?refSeq(answerRef):null;
-  const previous=earlier.length?await readMessage(userHome,pairId,unread??Math.max(...earlier)):null;
+  const previous=await turnMessage(userHome,pair);
   const brief=composeTurnBrief({pair,role:selected.role,next:current.next,message:previous,diffPath,
    ...(current.retries?{reask:'Return a complete, valid pair message. Correct any required UI evidence as well.'}:{})});
   // A member resumed from before the pair has not read its pair assignment yet.

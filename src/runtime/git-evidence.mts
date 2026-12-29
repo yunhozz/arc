@@ -493,15 +493,20 @@ async function newFileDiff(root:string,file:string){
  return header+`--- /dev/null\n+++ b/${file}\n@@ -0,0 +${count} @@\n`+lines.map(line=>'+'+line+'\n').join('')+(complete?'':'\\ No newline at end of file\n');
 }
 /** The diff from HEAD to the worktree inside the given paths. Other changes appear by path only. */
-export async function readReviewDiff({target,paths:scopePaths,gitRunner=defaultRunner}:{target:Dict;paths:string[];gitRunner?:GitRunner}):Promise<string>{
+export async function readReviewDiff({target,paths:scopePaths,gitRunner:runner=defaultRunner}:{target:Dict;paths:string[];gitRunner?:GitRunner}):Promise<string>{
  const scope=Array.isArray(scopePaths)?scopePaths.map(entry=>typeof entry==='string'?entry.replace(/\/$/,''):entry):[];
  if(!scope.length||!scope.every(gitPath))throw Error('Invalid review paths');
  const inScope=(file:string)=>scope.some(entry=>file===entry||file.startsWith(entry+'/'));
+ // A worktree diff rewrites the index when only the times of a file moved, even without optional locks.
+ const gitRunner:GitRunner=({args,cwd})=>runner({args:args[0]==='diff'?['-c','diff.autoRefreshIndex=false','-c','core.quotePath=false',...args]:args,cwd});
  return observeChanges({target,gitRunner},async(run,evidence)=>{
-  const diff=await run(['-c','core.quotePath=false','diff','HEAD','--no-renames','--no-ext-diff','--no-textconv','--no-color','--src-prefix=a/','--dst-prefix=b/','--',...scope]);
+  const diff=await run(['diff','HEAD','--no-renames','--no-ext-diff','--no-textconv','--no-color','--src-prefix=a/','--dst-prefix=b/','--',...scope]);
   const parts=[diff.toString('utf8')];
   for(const file of evidence.untrackedPaths.filter(inScope))parts.push(await newFileDiff(target.realpath,file));
-  const others=[...new Set<string>([...evidence.stagedPaths,...evidence.workingPaths,...evidence.untrackedPaths])].filter(file=>!inScope(file)).sort();
+  // Without that refresh, only a content comparison leaves out files whose times alone moved.
+  const counted=text(await run(['diff','HEAD','--numstat','-z','--no-renames','--no-ext-diff','--no-textconv','--']));
+  const changed=paths(Buffer.from(counted.replace(/(^|\0)(?:\d+|-)\t(?:\d+|-)\t/g,'$1')));
+  const others=[...new Set<string>([...evidence.stagedPaths,...changed,...evidence.untrackedPaths])].filter(file=>!inScope(file)).sort();
   if(others.length)parts.push('Other changed paths (content not shown):\n'+others.map(file=>`- ${file}\n`).join(''));
   return parts.join('');
  });
