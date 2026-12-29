@@ -1242,7 +1242,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test
 
 **Spec과 AC:** 4.6의 ②③, 4.8, 4.9, 5.3. AC11의 문서 부분
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/cooperative-cli-examples.test.mjs`의 plan 1 테스트에서 마지막 반복문의 목록을 `['draft-questions', 'review-observation']`으로 줄이고, 다음 테스트를 더한다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/cooperative-cli-examples.test.mjs`의 plan 1 테스트에서 마지막 반복문의 목록을 `['draft-questions', 'review-observation']`으로 줄이고, 다음 테스트를 더한다.
 
 ```js
 test('final-stage pair documentation matches the runtime', async () => {
@@ -1269,9 +1269,9 @@ test('final-stage pair documentation matches the runtime', async () => {
 });
 ```
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/cooperative-cli-examples.test.mjs`. 예상: `pair-final-stage` anchor가 없어 실패한다.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/cooperative-cli-examples.test.mjs`. 예상: `pair-final-stage` anchor가 없어 실패한다.
 
-- [ ] **3단계: 짝 문서.** 영어로 쓴다. `Pair roles` 다음에 두 절을 더한다.
+- [x] **3단계: 짝 문서.** 영어로 쓴다. `Pair roles` 다음에 두 절을 더한다.
 
 | 절 | 내용 |
 |---|---|
@@ -1302,7 +1302,7 @@ test('final-stage pair documentation matches the runtime', async () => {
   - `pair-only`에서 `direct`만 고친 통과는 `requiredChecksPassed`가 거짓이다. Orchestrator는 Reviewer의 통과, `contentMatches`, 읽기 전용 Git 확인으로 수락을 판단한다.
   - 통과와 겹친 `cancel`이나 `pause`는 `relay_busy` 뒤 `pair_closed`가 될 수 있다. 이때는 `pair-status`의 결과를 따른다.
 
-- [ ] **4단계: 검증 문서와 handoff 문서.** 해당 문단의 끝에 더한다. 기존 문장은 바꾸지 않는다.
+- [x] **4단계: 검증 문서와 handoff 문서.** 해당 문단의 끝에 더한다. 기존 문장은 바꾸지 않는다.
 
 | 위치 | 더할 문장 |
 |---|---|
@@ -1318,9 +1318,9 @@ test('final-stage pair documentation matches the runtime', async () => {
 | `:192` | `With a stagingConnection, status accepts the review that passed at its fromFingerprint in the same way. Between staging and that commit, status may hold with cooperative.verification-stale; acceptance and commit preparation do not depend on it.` (필드와 코드는 backtick) |
 | `handoff-common.md:186` | `In a final-stage pair, the relay also prepares and records the final recheck, the review and the staged check; Orchestrator registers the findings and the follow-up task before opening the pair.` |
 
-- [ ] **5단계: 연결 문서와 운영 문서.** Claude 연결 문서에는 `wake_member`를 받으면 `SendMessage`로 깨우고 `attach`한다고 적는다. Codex 연결 문서에는 `followup_task`로 깨운다고 적는다. 한국어와 영어 운영 문서에는 ②③의 사용 흐름, `paused/staging`에서 할 일, `deferredFindingIds`의 처리, plan 없는 작업의 한계를 같은 내용으로 더한다.
+- [x] **5단계: 연결 문서와 운영 문서.** Claude 연결 문서에는 `wake_member`를 받으면 `SendMessage`로 깨우고 `attach`한다고 적는다. Codex 연결 문서에는 `followup_task`로 깨운다고 적는다. 한국어와 영어 운영 문서에는 ②③의 사용 흐름, `paused/staging`에서 할 일, `deferredFindingIds`의 처리, plan 없는 작업의 한계를 같은 내용으로 더한다.
 
-- [ ] **6단계: GREEN 확인.** PINS를 실행한다. 기존 문장을 지우지 않았으므로 바뀐 pin이 없어야 한다. 짝 문서의 두 문장을 고정한 pin이 있으면 `node tests/node/fixtures/rule-pins.mjs set <id> <text>`로 갱신한다. MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **6단계: GREEN 확인.** PINS를 실행한다. 기존 문장을 지우지 않았으므로 바뀐 pin이 없어야 한다. 짝 문서의 두 문장을 고정한 pin이 있으면 `node tests/node/fixtures/rule-pins.mjs set <id> <text>`로 갱신한다. MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/composite-instructions.test.mjs tests/node/rule-pins.test.mjs tests/node/parallel-plan-contract.test.mjs tests/node/test-scope-contract.test.mjs tests/node/domain-guides.test.mjs tests/node/anchor-flip.test.mjs tests/node/grok-install.test.mjs

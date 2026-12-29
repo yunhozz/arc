@@ -53,5 +53,30 @@ test('pair collaboration examples match the runtime checks', async () => {
   const block = parsePairBlock(text.slice(0, text.lastIndexOf('<!-- arc-pair-message:end -->') + 29));
   const pair = pairRecord({checks: [{id: 'K1', descriptor: {}}], turn: {...pairRecord().turn, seq: 2, actor: 'arc_tester', next: 'verify'}});
   assert.deepEqual(messageProblems({pair, role: 'arc_tester', ...block}), []);
-  for (const kind of ['final-test-fix', 'review-fix', 'draft-questions', 'review-observation']) assert.ok(!text.includes(kind), kind);
+  for (const kind of ['draft-questions', 'review-observation']) assert.ok(!text.includes(kind), kind);
+});
+
+test('final-stage pair documentation matches the runtime', async () => {
+  const {pairInputProblems} = await import('../../lib/runtime/pair-service.mjs');
+  const {messageProblems} = await import('../../lib/runtime/pair-relay.mjs');
+  const {member, pairRecord} = await import('./pair-fixtures.mjs');
+  const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
+  const text = read('pair-collaboration-common.md'), verification = read('verification-common.md');
+  for (const anchor of ['pair-final-stage', 'pair-without-plan']) assert.ok(text.includes(`<a id="${anchor}"></a>`), anchor);
+  const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
+  assert.deepEqual([...new Set(opens.map(input => input.kind))].sort(), ['final-test-fix', 'review-fix', 'task-fix']);
+  for (const input of opens) assert.deepEqual(pairInputProblems('pair-open', input), [], input.kind);
+  const {taskId, mode, finalScope} = opens.find(input => input.kind === 'final-test-fix').members.find(({part}) => part === 'judge').prepare;
+  assert.deepEqual({taskId, mode, finalScope}, {taskId: 'final', mode: 'final', finalScope: 'recheck'});
+  const messages = [...text.matchAll(/<!-- pair-message-example -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
+  assert.deepEqual(messages.map(message => message.kind).sort(), ['answer', 'question', 'verdict']);
+  const members = [member('arc_implementer'), member('arc_reviewer', {start: 'resume', dispatchId: 'rev-1'}), member('arc_tester', {part: 'confirmer', start: 'resume'})];
+  const requests = [{id: 'Q1', from: 'arc_reviewer', to: 'arc_implementer', questionRef: 'pair:q', answerRef: null, command: null, exitCode: null, contentFingerprint: null, evidencePath: null, limits: null}];
+  for (const {kind, seq, body} of messages) {
+    const answering = kind === 'answer', actor = answering ? 'arc_implementer' : 'arc_reviewer';
+    const pair = pairRecord({kind: 'review-fix', findings: [{id: 'X1', severity: 'high'}], members, requests: answering ? requests : [], turn: {...pairRecord().turn, seq, actor, next: answering ? 'answer' : 'verify'}});
+    assert.deepEqual(messageProblems({pair, role: actor, seq, kind, body}), [], kind);
+  }
+  assert.ok(verification.includes('`descriptor: {kind: "final-test", finalScope: "staged"}`'));
+  assert.ok(!text.includes('This release opens pairs only for one plan task'));
 });

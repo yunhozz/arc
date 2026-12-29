@@ -24,6 +24,8 @@
   - [Working alongside a running bridge](#working-alongside-a-running-bridge)
   - [Implementer–Tester pairs](#implementertester-pairs)
     - [How a pair runs](#how-a-pair-runs)
+    - [Corrections in the final stage](#corrections-in-the-final-stage)
+    - [Work without a plan](#work-without-a-plan)
     - [The `arc-pair` server and permissions](#the-arc-pair-server-and-permissions)
     - [When a pair pauses](#when-a-pair-pauses)
   - [Watch](#watch)
@@ -285,7 +287,7 @@ The Orchestrator makes no commit, branch move, or other ref change in a worktree
 
 ### Implementer–Tester pairs
 
-The Implementer and the task Tester of one plan task can work as a pair and exchange results and findings directly. This release supports only this pair, for plan tasks with cooperative records. The Orchestrator still relays every other fix, question, and review.
+The Implementer and the task Tester of one plan task can work as a pair and exchange results and findings directly. Pairs also handle corrections from final verification, corrections from the final review, and work without a plan. The Orchestrator still relays everything else.
 
 #### How a pair runs
 
@@ -293,12 +295,34 @@ The Implementer and the task Tester of one plan task can work as a pair and exch
 2. Implementation → verification → fix → recheck follow, with at most 3 fixes and 4 verifications. A detached relay passes the messages on, starts and resumes bridge roles, and records the check results.
 3. The pair pauses when you or the Orchestrator must act. The Orchestrator resolves the reason and resumes it.
 4. The pair ends as `passed` when every required check passed on the final file state and every criterion is met, except those left for the final stage. This is not acceptance. The Orchestrator checks the file state, required checks, open findings, and out-of-scope changes, reads the diff, and then accepts.
+   It also confirms that no check of staged files is missing and that you decided every deferred finding.
 
 - Pairs open in Mixed routing on a Claude CLI or Codex CLI host when both roles run on Claude or Codex. They do not open in Standalone, with Gemini or Grok, in desktop apps, or on Windows. Linux works the same way as macOS but has not been tested with a real pair.
 - If a pair cannot open, the Orchestrator gives the reason in one line and proceeds as before.
 - An open or paused pair takes two concurrency slots, even between turns, or one when both roles are bridges.
-- While a pair is open or paused, starting the final Reviewer, replacing the runtime, and changing Mixed routing are blocked.
+- While a pair is open or paused, starting the final Reviewer, replacing the runtime, and changing Mixed routing are blocked. The Reviewer that already works in a review correction pair continues.
 - Before you commit in a worktree that has a pair, ask the Orchestrator to pause every pair there. A commit during a turn can end the pair or force another verification. A pair paused with `record_held` after a commit that bypassed the ARC records can only be cancelled.
+
+#### Corrections in the final stage
+
+| What is corrected | Roles | Flow |
+|---|---|---|
+| A new failure in final verification | Implementer and a new final Tester | Fix → recheck |
+| A finding of the final review | Implementer, the same Reviewer, and the final Tester that already finished | Fix → review. The Tester works only when staged files must be checked. |
+
+1. The Orchestrator registers the findings and a follow-up task, then opens the pair. You decide which `medium` and `low` review findings to fix.
+2. At most 3 fixes are allowed. The Reviewer can also ask the Implementer up to 3 times; an answer does not count as a fix.
+3. New `critical` and `high` findings inside the allowed paths are fixed in the same pair. If one is outside, the pair ends and the Orchestrator tells you. New `medium` and `low` findings are collected in `deferredFindingIds`. The Orchestrator asks you what to do with them before final acceptance.
+4. If only the content of existing files changed, or every change was already staged, the pair ends right after the last pass. Otherwise, if files were added or deleted, a name changed only in case, or a file mode changed, the pair pauses with `staging`. The Orchestrator stages the reported paths once and resumes, and the final Tester checks the staged files once. If that check fails, the correction continues within the same limit of 3 fixes.
+5. In a review correction, the checks run only when the final Tester checks staged files. Without that, `requiredChecksPassed` means only that the Reviewer passed the current files, not that the checks ran.
+
+From the last pass until the commit, do not change files or commit in that worktree. ARC refuses acceptance if the content or HEAD differs from the last pass.
+
+#### Work without a plan
+
+- A pair also opens for work without a plan. Review corrections go Implementer → Tester → Reviewer. A finding whose fix changes no behavior can skip the Tester.
+- This work has no cooperative records, so ARC does not block a wrong acceptance. The Orchestrator checks the pair result, the file state, the remaining findings, and the diff itself before accepting.
+- If the last fix skipped the Tester, the required checks appear as not passed because they did not run on the final files. The Orchestrator then decides from the Reviewer's pass and the file state.
 
 #### The `arc-pair` server and permissions
 
@@ -321,11 +345,11 @@ The Orchestrator takes the action below and resumes the pair. A pair that has en
 | Reason | Action |
 |---|---|
 | `requested` | Finish the commit or other work the pause was for, then resume. |
-| `staging` | Stage only the reported paths, then resume. |
+| `staging` | Stage only the reported paths, then resume. After the last pass of a final-stage correction, the final Tester then checks the staged files once. |
 | `native_absent` | Reconnect the native role (`attach`) and wake it with the new token. |
 | `turn_overdue` | Extend the turn by 1 to 60 minutes, or cancel. |
 | `out_of_scope_change` | Find out who changed the out-of-scope files, then resume with a note. Resuming makes their current content the new baseline. |
-| `content_changed` | Files changed during verification. Resuming verifies again. |
+| `content_changed` | Files changed during verification. Resuming verifies again. If a final-stage correction had already passed and was waiting for the check of staged files, restore the content that passed, then resume. Cancel if you cannot. |
 | `baseline_worktree`, `deferred_overlap` | Resolve the problem the role reported, then resume with a note. |
 | `secret_detected` | Remove the cause so that the secret is not passed on, then resume with a note. |
 | `environment_blocked` | Resolve the reported cause, such as an expired login. Add a note if a role reported the problem. Cancel if it cannot be resolved. |
