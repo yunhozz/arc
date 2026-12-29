@@ -985,7 +985,7 @@ content(paths:string[]):Promise<string>;
 
 **Spec과 AC:** 4.6 ③의 plan 없는 작업, 4.8의 기록 방식, J35. AC3의 ③, AC4와 AC7의 `pair-only`
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/pair-relay.test.mjs`에 더한다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/pair-relay.test.mjs`에 더한다.
 
 ```js
 const chainFix=(over={})=>finalFix({kind:'review-fix',taskId:'T1',recordMode:'pair-only',findings:[{id:'X1',severity:'high'},{id:'X2',severity:'low',verifyVia:'direct'}],
@@ -1035,9 +1035,9 @@ for(const step of ['observe','record','resolve','prepare','hand'])test(`a record
 });
 ```
 
-- [ ] **2단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-relay.test.mjs`. 예상: Tester를 건너뛰고, `cooperative`를 불러 `unexpected cooperative or file set call`로 실패한다.
+- [x] **2단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-relay.test.mjs`. 예상: Tester를 건너뛰고, `cooperative`를 불러 `unexpected cooperative or file set call`로 실패한다.
 
-- [ ] **3단계: 구현.**
+- [x] **3단계: 구현.**
   - `decideFinalFix`의 `work_done`: `chain`이 있고, `fixedFindingIds`가 비었거나 `verifyVia: 'direct'`가 아닌 ID가 하나라도 있으면 `chain`에게 넘긴다. 나머지는 `judge`에게 넘긴다. Tester가 새로 찾은 ID는 `pair.findings`에 없으므로 `direct`가 아니다.
   - 남은 검사가 없는 통과를 `chain`이 보냈으면 `judge`에게 `verify`를 넘긴다.
   - `recordMode: 'pair-only'`에서는 `record`, `resolve`, `prepare`의 cooperative 호출을 하지 않는다. 단계 이름의 저장과 `on-demand` 구성원의 준비는 그대로 한다.
@@ -1045,7 +1045,7 @@ for(const step of ['observe','record','resolve','prepare','hand'])test(`a record
   - 실행하지 않은 검사는 `rounds[].checks`에 `cancelled`로 남긴다.
   - `pair-only`에서는 `stagingNeeded`가 언제나 거짓이고 `fileSet`을 부르지 않는다. S28의 먼저 stage해야 하는 경우는 그대로 멈춘다.
 
-- [ ] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-service.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/runtime-ts-contract.test.mjs

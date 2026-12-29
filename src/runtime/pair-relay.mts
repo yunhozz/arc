@@ -23,6 +23,7 @@ import {processAlive, processStartTime, segmentDirectory} from './role-superviso
 import {runtimeRegistryOf} from './platform-registry.mjs';
 import {inspectPath, observeCooperativeTarget} from './scope.mjs';
 import {fingerprintRequest} from './store.mjs';
+import {readContentFingerprint} from './verification.mjs';
 
 type Dict=Record<string,any>;
 type Snapshot={head:string;changed:Record<string,string>};
@@ -50,6 +51,8 @@ export type RelayPorts={
  listWorktreeLeases?():Promise<Dict[]>;
  fileSet():Promise<{changes:FileChange[];untracked:string[];unstaged:string[]}>;
  writeReviewDiff(input:{pairId:string;seq:number;paths:string[]}):Promise<string>;
+ /** The content fingerprint of the assigned paths. Only a pair without cooperative records uses it. */
+ content(paths:string[]):Promise<string>;
 };
 
 const START='<!-- arc-pair-message:begin -->';
@@ -83,11 +86,31 @@ const prepareId=(pairId:string,seq:number,attempt:number,checkId:string)=>`${pai
 const isSerious=(finding:Dict)=>['critical','high'].includes(finding.severity);
 const roleOf=(pair:PairRecord,part:PairMember['part'])=>pair.members.find(member=>member.part===part)?.role;
 const isFinalStage=(pair:PairRecord)=>pair.kind==='final-test-fix' || pair.kind==='review-fix';
+/** Work without a plan has no cooperative state. The pair record and the content fingerprint replace it. */
+const isRecordless=(pair:PairRecord)=>pair.recordMode==='pair-only';
 const isReviewer=(pair:PairRecord,role:string)=>pair.kind==='review-fix' && role===roleOf(pair,'judge');
 /** Set only while the final Tester confirms a staged file set. */
 const isStaged=(pair:PairRecord)=>pair.staging!==null && pair.staging.toFingerprint!==null;
-/** The final roles work under `final`. The gate in role-routing uses the same order for a member without a lease. */
-const memberTaskId=(pair:PairRecord,member:PairMember)=>isFinalStage(pair) && member.part!=='fixer'?member.prepare?.taskId??'final':pair.taskId;
+/** The final roles work under `final`, a Tester without a plan under the task of the pair.
+ * The gate in role-routing uses the same order for a member without a lease. */
+const memberTaskId=(pair:PairRecord,member:PairMember)=>isFinalStage(pair) && member.part!=='fixer'
+ ?member.prepare?.taskId??(member.part==='chain'?pair.taskId:'final'):pair.taskId;
+
+/** Who checks a fix. The Tester of a pair without a plan is skipped only when every fixed finding was marked `direct`
+ * at the opening, and never while its own failure is open. */
+function checkerOf(pair:PairRecord,fixedIds:string[]):string {
+ const judge=roleOf(pair,'judge')!;
+ const tester=roleOf(pair,'chain');
+ if(!tester)return judge;
+ const direct=pair.findings.filter(finding=>finding.verifyVia==='direct').map(finding=>finding.id);
+ const testerFailed=pair.rounds.findLast(round=>round.from!==roleOf(pair,'fixer'))?.from===tester;
+ return !testerFailed && fixedIds.length>0 && fixedIds.every(id=>direct.includes(id))?judge:tester;
+}
+
+function recipientOf(pair:PairRecord,sender:PairMember,kind:string,body:Dict):string {
+ if(sender.part==='fixer')return kind==='work_done'?checkerOf(pair,body.fixedFindingIds):roleOf(pair,'judge')!;
+ return roleOf(pair,sender.part==='chain' && body.result==='pass'?'judge':'fixer')!;
+}
 
 export function fixRoundsUsed(pair:PairRecord):number {
  const rounds=pair.rounds.filter(round=>round.from===roleOf(pair,'fixer')).length;
@@ -281,7 +304,8 @@ export function messageProblems({pair,role,seq,kind,body,questionIds=pair.reques
 }
 
 function requireSupported(pair:PairRecord) {
- if((pair.kind!=='task-fix' && !isFinalStage(pair)) || pair.recordMode!=='cooperative')throw new PairError('kind_unsupported');
+ const kinds=isRecordless(pair)?['task-fix','review-fix']:['task-fix','final-test-fix','review-fix'];
+ if(!kinds.includes(pair.kind))throw new PairError('kind_unsupported');
 }
 
 /** Checks add up only over the rounds of one role after the last fix, at one content. A confirmation counts its own rounds. */
@@ -289,10 +313,11 @@ function missingChecks(pair:PairRecord,role:string) {
  const lastFix=pair.rounds.findLastIndex(round=>round.from===roleOf(pair,'fixer'));
  const judged=pair.rounds.slice(lastFix+1).filter(round=>round.from===role &&
   (!isStaged(pair) || round.officialFingerprint===pair.staging!.toFingerprint));
- const latest=judged.at(-1);
- const proven=new Set(judged.filter(round=>round.contentFingerprint===latest?.contentFingerprint)
-  .flatMap(round=>round.checks.filter(check=>check.verdict==='proven').map(check=>check.checkId)));
- return {ids:pair.checks.map(check=>check.id).filter(id=>!proven.has(id)),repeated:judged.length>1};
+ const current=judged.filter(round=>round.contentFingerprint===judged.at(-1)?.contentFingerprint);
+ const proven=new Set(current.flatMap(round=>round.checks.filter(check=>check.verdict==='proven').map(check=>check.checkId)));
+ // New content sends the Tester of a pair without a plan back after a complete pass, so older rounds are no repetition.
+ const attempts=role===roleOf(pair,'chain')?current:judged;
+ return {ids:pair.checks.map(check=>check.id).filter(id=>!proven.has(id)),repeated:attempts.length>1};
 }
 
 /** Accepts a worktree-relative path with an optional line or line range. */
@@ -309,7 +334,7 @@ function decideFinalFix(pair:PairRecord,message:PairMessage,stagingNeeded:boolea
  const fixer=roleOf(pair,'fixer')!;
  const judge=roleOf(pair,'judge')!;
  const reviewing=isReviewer(pair,message.from);
- if(message.kind==='work_done')return {type:'hand',to:judge,next:'verify'};
+ if(message.kind==='work_done')return {type:'hand',to:checkerOf(pair,body.fixedFindingIds),next:'verify'};
  if(message.kind==='question')
   return pair.requests.length>pair.limits.maxRequests?ended('escalated','request_limit_reached'):{type:'hand',to:fixer,next:'answer'};
  if(message.kind==='answer'){
@@ -325,6 +350,7 @@ function decideFinalFix(pair:PairRecord,message:PairMessage,stagingNeeded:boolea
  const missing=missingChecks(pair,message.from);
  if(!reviewing && missing.ids.length)
   return missing.repeated?ended('escalated','execution_failed'):{type:'remaining',to:message.from,checkIds:missing.ids};
+ if(message.from===roleOf(pair,'chain'))return {type:'hand',to:judge,next:'verify'};
  if(stagingNeeded && !isStaged(pair))return {type:'pause',reason:'staging'};
  return ended('passed',pair.kind==='review-fix'?'resolved':'verified');
 }
@@ -352,6 +378,7 @@ function dataJson(value:unknown) {
 function finalAssignment(pair:PairRecord,role:string,next:PairNext,seq:number,diffPath?:string):Dict {
  if(next==='answer')return {findings:pair.findings};
  if(next!=='verify')return {findings:pair.findings,findingIds:requiredFixIds(pair,seq)};
+ if(role===roleOf(pair,'chain'))return {findings:pair.findings};
  if(!isReviewer(pair,role))return {findings:pair.findings,finalScope:isStaged(pair)?'staged':'recheck'};
  return {findings:pair.findings,findingIds:reviewTargets(pair),...(diffPath?{diffPath}:{})};
 }
@@ -516,7 +543,8 @@ async function localPorts(userHome:string,pair:PairRecord):Promise<RelayPorts> {
    const diff=await readReviewDiff({target:await observeCooperativeTarget(cwd),paths});
    await writePrivateFile(filename,diff);
    return filename;
-  }
+  },
+  content:paths=>readContentFingerprint({root:pair.target.realpath,paths})
  };
 }
 
@@ -559,6 +587,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  }
  requireSupported(loaded);
  const finalStage=isFinalStage(loaded);
+ const recordless=isRecordless(loaded);
  let pair=loaded;
  let finishingMemberCancel=false;
  const clock=provided?.now??Date.now;
@@ -638,6 +667,11 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   if(!text(content) || !text(official))pause('record_held',{code:'fingerprint_unavailable'});
   return {content,official};
  };
+ const readContent=async()=>{
+  const content=await ports.content(pair.allowedPaths).catch(()=>null);
+  if(!text(content))pause('record_held',{code:'fingerprint_unavailable'});
+  return content;
+ };
  const verificationOutcome=(rules:string[])=>rules.some(rule=>
   ['cooperative.verification-failed','cooperative.verification-succeeded'].includes(rule));
  const acceptedRequest=(decision:Dict)=>decision.decision==='allow' || verificationOutcome(ruleCodes(decision));
@@ -692,7 +726,15 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   finishingMemberCancel=stop.reason==='member_cancelled';
   // Remember the stop before closing intents so a later generation finishes the same transition.
   await save({pausePending:{...pair.pausePending,stop}});
-  if(stop.reason!=='record_held'){
+  if(recordless && stop.state==='passed'){
+   try {await confirmPass();}
+   catch(error){
+    if(!(error instanceof RelayStop))throw error;
+    stop=error.stop;
+    finishingMemberCancel=stop.reason==='member_cancelled';
+   }
+  }
+  if(stop.reason!=='record_held' && !recordless){
    let intentIds:string[]|undefined;
    try {
     const {state}=await status();
@@ -805,6 +847,11 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   const selected=member(next.actor);
   const identity=memberId(selected);
   if(!identity)end('failed','record_corrupt');
+  if(recordless){
+   const content=await readContent();
+   if(next.contentBefore.fingerprint!==null && next.contentBefore.fingerprint!==content)pause('content_changed');
+   return {turn:{...next,contentBefore:{...next.contentBefore,fingerprint:content}},intentIds:new Map<string,string>()};
+  }
   const current=await status();
   const {content,official}=fingerprints(current);
   if(next.contentBefore.fingerprint!==null && next.contentBefore.fingerprint!==content)pause('content_changed');
@@ -888,6 +935,22 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   return {state:'open',pauseReason:null,attention:null,staging:{...staging,toFingerprint:official},
    ...refreshHead({...next,step:'prepare'},snapshot),members:pair.members.map(item=>({...item,absences:0}))};
  };
+ /** Who checks changed content. In a pair without a plan the Reviewer goes on only at the content that was ready for it. */
+ const recheckTurn=async():Promise<PairTurn>=>{
+  const current=turn();
+  const judge=roleOf(pair,'judge')!;
+  const tester=roleOf(pair,'chain');
+  const last=pair.rounds.at(-1);
+  const readyForReview=async(round:PairRound)=>{
+   if(round.from===tester)return !missingChecks(pair,tester).ids.length;
+   if(round.from===judge)return true;
+   const work=await readMessage(userHome,pairId,round.seq);
+   return work?.kind==='work_done' && checkerOf(pair,(work.body as Dict).fixedFindingIds)===judge;
+  };
+  const ready=last && tester && await readyForReview(last) && await readContent()===last.contentFingerprint;
+  return {...newTurn(tester && !ready?tester:judge,'verify',current.seq+1,
+   {...current.contentBefore,fingerprint:ready?last.contentFingerprint:null}),step:'prepare'};
+ };
  const resumeChanges=async(control:Dict):Promise<Partial<PairRecord>|null>=>{
   if(pair.state!=='paused')return null;
   const current=turn();
@@ -915,7 +978,9 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
     if(!noted())return null;
     next=newTurn(current.actor,current.next,current.seq+1,current.contentBefore);
     references=withNote(next.seq);
-    if(next.next==='verify')next={...next,step:'prepare',contentBefore:{...next.contentBefore,fingerprint:null}};
+    // The Reviewer of a pair without a plan keeps the content that was ready for it. New content goes to the Tester first.
+    if(next.next==='verify')next={...next,step:'prepare',contentBefore:{...next.contentBefore,
+     fingerprint:roleOf(pair,'chain') && isReviewer(pair,next.actor)?next.contentBefore.fingerprint:null}};
     break;
    case 'staging':{
     const paths=attention?.paths;
@@ -951,11 +1016,9 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
     }
     break;
    }
-   case 'content_changed':{
-    const judge=pair.members.find(item=>item.part==='judge')!;
-    next={...newTurn(judge.role,'verify',current.seq+1,{...current.contentBefore,fingerprint:null}),step:'prepare'};
+   case 'content_changed':
+    next=await recheckTurn();
     break;
-   }
    case 'out_of_scope_change':
     if(!noted())return null;
     next={...current,step:'observe',contentBefore:{...current.contentBefore,outside:snapshot.changed}};
@@ -1150,7 +1213,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   // A malformed bridge attempt must not occupy the immutable message file for its sequence.
   if(block && MESSAGE_KINDS.includes(block.kind) &&
    !messageProblems({pair,role:selected.role,seq:block.seq,kind:block.kind,body:block.body,...await answering()}).length){
-   const recipient=roleOf(pair,selected.part==='fixer'?'judge':'fixer')!;
+   const recipient=recipientOf(pair,selected,block.kind,block.body as Dict);
    const message:PairMessage={version:1,pairId,seq:block.seq,from:selected.role,
     to:['hold','escalate'].includes(block.kind)?null:recipient,kind:block.kind as PairMessage['kind'],body:block.body as Dict,
     bodySha256:fingerprintRequest(block.body),source:'bridge-result',createdAt:at(ports.now())};
@@ -1206,8 +1269,8 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   }
   return allowed;
  };
- const observe=async()=>{
-  const message=await requireMessage(),current=turn(),body=message.body as Dict,ref=messageRef(pairId,message.seq);
+ /** Stops for a new HEAD and for changes that no assignment explains. */
+ const scopedSnapshot=async(current:PairTurn)=>{
   const snapshot=await ports.snapshot();
   if(snapshot.head!==pair.target.head)pause('record_held',{code:'head_changed'});
   const allowed=await scopePaths();
@@ -1215,6 +1278,26 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   const outside=[...new Set([...Object.keys(snapshot.changed),...Object.keys(baseline)])]
    .filter(file=>snapshot.changed[file]!==baseline[file] && !pathsOverlap(allowed,[file]));
   if(outside.length)pause('out_of_scope_change',{code:'out_of_scope_change',paths:outside});
+  return snapshot;
+ };
+ /** The stored checks no longer describe the files. The stop is saved with them, so a crash cannot separate the two. */
+ const voidRound=async(round:PairRound):Promise<never>=>{
+  const checks=round.checks.map(check=>check.verdict==='proven'?{...check,verdict:'unverified' as const}:check);
+  const stop:Stop={state:'paused',reason:'content_changed',attention:{code:'result_not_current',role:round.from}};
+  await save({rounds:pair.rounds.map(item=>item.seq===round.seq?{...round,checks}:item),pausePending:{...pair.pausePending,stop}});
+  throw new RelayStop(stop);
+ };
+ /** Nothing official confirms a pass without records, so everything is read again right before the pass is used. */
+ const confirmPass=async()=>{
+  const current=turn();
+  const round=pair.rounds.find(item=>item.seq===current.seq);
+  if(!round)end('failed','record_corrupt');
+  await scopedSnapshot(current);
+  if(await readContent()!==round.contentFingerprint)await voidRound(round);
+ };
+ const observe=async()=>{
+  const message=await requireMessage(),current=turn(),body=message.body as Dict,ref=messageRef(pairId,message.seq);
+  const snapshot=await scopedSnapshot(current);
   if(message.kind==='work_done'){
    if(pair.staging)await save({staging:null});
    const paths=[...new Set([
@@ -1224,14 +1307,18 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
    ])];
    if(paths.length)pause('staging',{code:'staging',paths});
   }
-  const cooperative=await status();
-  const {content,official}=fingerprints(cooperative),verdict=message.kind==='verdict';
+  const {content,official}=recordless?{content:await readContent(),official:null}:fingerprints(await status());
+  const verdict=message.kind==='verdict';
   const talk=message.kind==='question' || message.kind==='answer';
   // The answer stays readable for the Reviewer even when the files moved.
   if(message.kind==='answer' && pair.requests.at(-1)?.answerRef!==ref)
    await save({requests:pair.requests.map((item,index)=>index===pair.requests.length-1?{...item,answerRef:ref}:item)});
-  if((verdict || talk) && current.contentBefore.fingerprint!==content)pause('content_changed',{code:'content_changed',role:current.actor});
-  if(pair.rounds.some(round=>round.seq===message.seq)){await step({step:'record'});return;}
+  const stored=pair.rounds.find(round=>round.seq===message.seq);
+  if((verdict || talk) && current.contentBefore.fingerprint!==content){
+   if(recordless && stored)await voidRound(stored);
+   pause('content_changed',{code:'content_changed',role:current.actor});
+  }
+  if(stored){await step({step:'record'});return;}
   if(talk){
    const asked=message.kind==='question' && !pair.requests.some(item=>item.questionRef===ref);
    await save({requests:asked?[...pair.requests,{
@@ -1242,12 +1329,15 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   }
   const reviewed=verdict && isReviewer(pair,message.from);
   const verification=verdict?await prepareChecks(current):null;
-  const expected=reviewed?pair.checks:verdict?requestedChecks(pair,current):[];
+  // Without records there is no intent that a review could link its checks to.
+  const expected=reviewed && !recordless?pair.checks:verdict?requestedChecks(pair,current):[];
   const attempt=verification?.turn.attempt??current.attempt;
   const checks=expected.map(({id})=>{
+   const result=(body.checks as CheckRun[]).find(check=>check.checkId===id);
+   if(recordless)return {checkId:id,intentId:`${ref}:${id}`,verdict:!result || result.run==='not_run'?'cancelled':
+    result.run==='failed' && result.verdict==='proven'?'unmet':result.verdict} as PairRound['checks'][number];
    const intentId=verification?.intentIds.get(finalStage?'final':id);
    if(!intentId)pause('record_held',{code:'intent_missing'});
-   const result=(body.checks as CheckRun[]).find(check=>check.checkId===id);
    // A review runs none of the checks, so it only links them to its intent.
    return {checkId:id,intentId,verdict:reviewed?'unverified':result?.run==='passed'?result.verdict:
     result?.run==='failed'?'unmet':'cancelled'} as PairRound['checks'][number];
@@ -1304,14 +1394,14 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
    const ref=messageRef(pairId,current.seq);
    if(!pair.requests.some(item=>item.questionRef===ref || item.answerRef===ref)){await step({step:'observe'});return;}
    // A question replaces the verdict of this turn, so its check was not executed.
-   for(const intent of prepared((await status()).state,pair))await recordResult(intent,undefined,current.seq,current.attempt);
+   if(!recordless)for(const intent of prepared((await status()).state,pair))await recordResult(intent,undefined,current.seq,current.attempt);
    await step({step:'resolve'});
    return;
   }
   const round=pair.rounds.find(item=>item.seq===current.seq);
   if(!round){await step({step:'observe'});return;}
-  if(finalStage && message.kind==='verdict'){await recordFinalVerdict(message,round);return;}
-  if(message.kind==='verdict'){
+  if(finalStage && !recordless && message.kind==='verdict'){await recordFinalVerdict(message,round);return;}
+  if(message.kind==='verdict' && !recordless){
    const {state}=await status();
    for(const check of round.checks){
     const intent=state.intents.find((item:Dict)=>item.requestId===check.intentId);
@@ -1340,7 +1430,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  };
  const resolve=async()=>{
   const current=turn(),message=await requireMessage();
-  if(message.kind==='work_done'){
+  if(message.kind==='work_done' && !recordless){
    const cooperative=await status();
    const {official}=fingerprints(cooperative);
    const followUp:string[]=finalStage?cooperative.state.tasks.find((task:Dict)=>task.id===pair.taskId)?.followUp?.findingIds??[]:[];
@@ -1375,7 +1465,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   const message=await requireMessage();
   const round=pair.rounds.find(item=>item.seq===current.seq);
   let decision=decidePairTurn({pair,message});
-  if(finalStage && round && decision.type==='end' && decision.state==='passed' && !isStaged(pair)){
+  if(finalStage && !recordless && round && decision.type==='end' && decision.state==='passed' && !isStaged(pair)){
    const {changed,waiting}=await assignedFiles();
    // Files that were all staged at the pass keep their fingerprint, so there is nothing left to confirm.
    const stagingNeeded=changed && waiting.length>0;
@@ -1389,6 +1479,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   const talk=message.kind==='question' || message.kind==='answer';
   if(!round && !talk)end('failed','record_corrupt');
   if(!await prepTarget(member(decision.to))){await ports.sleep(1000);return;}
+  if(recordless && message.kind==='verdict' && message.body.result==='pass')await confirmPass();
   let next=newTurn(decision.to,decision.type==='remaining'?'verify':decision.next,current.seq+1,{
    fingerprint:round?round.contentFingerprint:current.contentBefore.fingerprint,outside:current.contentBefore.outside
   });
@@ -1428,7 +1519,10 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   if(!first && !['completed','failed'].includes(lease.state))pause('delivery_uncertain');
   const earlier=[...pair.rounds.map(round=>round.seq),
    ...pair.requests.flatMap(request=>[request.questionRef,request.answerRef??[]].flat().map(refSeq))].filter(seq=>seq<current.seq);
-  const previous=earlier.length?await readMessage(userHome,pairId,Math.max(...earlier)):null;
+  // The Reviewer still gets the answer it asked for when the Tester checked new content in between.
+  const answerRef=isReviewer(pair,selected.role)?pair.requests.at(-1)?.answerRef:null;
+  const unread=answerRef && !pair.rounds.some(round=>round.from===selected.role && round.seq>refSeq(answerRef))?refSeq(answerRef):null;
+  const previous=earlier.length?await readMessage(userHome,pairId,unread??Math.max(...earlier)):null;
   const brief=composeTurnBrief({pair,role:selected.role,next:current.next,message:previous,diffPath,
    ...(current.retries?{reask:'Return a complete, valid pair message. Correct any required UI evidence as well.'}:{})});
   // A member resumed from before the pair has not read its pair assignment yet.
