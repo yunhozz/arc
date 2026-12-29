@@ -11,9 +11,9 @@ import {promisify} from 'node:util';
 import {GROK_CONTRACT, normalizeGrokStreamEvent, evaluateGrokObservation} from './grok-stream.mjs';
 import {GROK_SANDBOX_RELATIVE, grokSandboxProfileName, renderGrokSandboxProfile, grokProfileCovered, inspectGrokProfileSlot, checkGrokHome, createGrokSandboxProfile, verifyGrokSandboxProfile, removeGrokSandboxProfile, grokEventsBaseline, readGrokProfileApplied, grokConfigSecurityProjection} from './grok-sandbox.mjs';
 import {GEMINI_CONTRACT, normalizeGeminiStreamEvent, evaluateGeminiObservation} from './gemini-stream.mjs';
-import {CODEX_PROFILE_SANDBOX_TYPE, CODEX_WINDOWS_DENY_CREDENTIALS, CODEX_WINDOWS_SANDBOX_TYPES, DEFAULT_POLICY, DESCENDANT_LIMIT, DESCENDANT_SAMPLE_MS, reason, bridgeGateReasons} from './role-dispatch-policy.mjs';
+import {CODEX_PROFILE_SANDBOX_TYPE, CODEX_WINDOWS_DENY_CREDENTIALS, CODEX_WINDOWS_SANDBOX_TYPES, DEFAULT_POLICY, DESCENDANT_LIMIT, DESCENDANT_SAMPLE_MS, WINDOWS_SANDBOX_HOLD_CODES, reason, bridgeGateReasons} from './role-dispatch-policy.mjs';
 import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES, listLeases, readWorktreeRecord, worktreeWriters} from './role-dispatch-store.mjs';
-import {withRoutingLock, readActivation, resolveRuntimeHomes} from './role-routing.mjs';
+import {withRoutingLock, readActivation, resolveRuntimeHomes, windowsSandboxFailure} from './role-routing.mjs';
 import {checkWindowsCommandLine, resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
 import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, codexConfigHasArcMcpServer, platformSandboxHold} from './role-bridge-args.mjs';
 import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, evaluateClaudeInit, evaluateCodexContext, readClaudeTranscriptEffort, readCodexTurnContext, classifyFailure, snapshotWorktree, snapshotControlFiles, observeHeadAdvance, detectViolations, toleratedRecord, allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
@@ -32,7 +32,7 @@ import type {LocalCliContext} from './local-cli.mjs';
 import type {WorktreeTarget} from './role-observe.mjs';
 import type {ToolContext} from './tool-access.mjs';
 import type {Lease} from './role-dispatch-store.mjs';
-import type {RoutingError, RuntimeHomes} from './role-routing.mjs';
+import type {RoutingError, RuntimeHomes, WindowsSandboxOption} from './role-routing.mjs';
 
 // Dispatch lease, routing config, platform CLI stream event and observation state JSON; the stream observers and the lease store validate the fields before use.
 type Dict=Record<string,any>;
@@ -49,7 +49,7 @@ type HostOptions = NonNullable<Parameters<typeof processTable>[0]>;
 type ScratchIo={create:typeof createScratch;collect:typeof collectEvidence;remove:typeof removeScratch;prepare:typeof prepareToolchainScratch};
 type HostServiceIo=NonNullable<Parameters<typeof startHostService>[0]['io']>&{start?:typeof startHostService};
 type HostServiceRecord={id:string;started:boolean;endpoint:object|null;client?:object;stop?:()=>Promise<string>;cleanup?:string};
-type SupervisorOptions={codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv;policy?:RoutingPolicy;heartbeatMs?:number;graceMs?:number;descendantSampleMs?:number;descendantLimit?:number;sampleProcesses?:()=>Promise<ProcessEntry[]|null>;stopSignal?:AbortSignal;eventsMaxBytes?:number;codexWaitMs?:number;lockRetryMs?:number;lockDeadlineMs?:number;scratchIo?:Partial<ScratchIo>;hostServiceIo?:HostServiceIo;runtimePlatforms?:PlatformRegistry;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;killProcess?:typeof process.kill;signalGroup?:typeof process.kill;afterSpawn?:(child:SupervisorChild)=>unknown;timeoutMs?:number;hostOs?:NodeJS.Platform;native?:HostOptions['native'];spawn?:typeof spawn;resolveLauncher?:()=>string};
+type SupervisorOptions={codexHome:string;dispatchId:string;cwd:string;userHome:string;env?:NodeJS.ProcessEnv;policy?:RoutingPolicy;heartbeatMs?:number;graceMs?:number;descendantSampleMs?:number;descendantLimit?:number;sampleProcesses?:()=>Promise<ProcessEntry[]|null>;stopSignal?:AbortSignal;eventsMaxBytes?:number;codexWaitMs?:number;lockRetryMs?:number;lockDeadlineMs?:number;scratchIo?:Partial<ScratchIo>;hostServiceIo?:HostServiceIo;runtimePlatforms?:PlatformRegistry;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;killProcess?:typeof process.kill;signalGroup?:typeof process.kill;afterSpawn?:(child:SupervisorChild)=>unknown;timeoutMs?:number;hostOs?:NodeJS.Platform;native?:HostOptions['native'];spawn?:typeof spawn;resolveLauncher?:()=>string;windowsSandbox?:WindowsSandboxOption};
 type ObserveOptions={state:Dict;invocation:Dict;homes:RuntimeHomes;requested:Dict;terminalClaim:Dict;lease:Lease;readContext:()=>ReturnType<typeof readCodexTurnContext>;policy:RoutingPolicy};
 type SupervisorImplementation={resume?:string;normalize:(raw:Dict)=>Dict|null|undefined;observe:(options:ObserveOptions)=>Promise<Dict>;resultPath:(state:Dict,resultFile:string)=>Promise<string|null>;session:(state:Dict)=>string|null|undefined};
 
@@ -577,7 +577,7 @@ async function existingCredentials(files:string[]) {
 }
 
 /** Builds the child CLI arguments from the hash-verified target profile. Errors carry reasonCode. */
-export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext, hostOs = process.platform, windowsSandbox}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;hostOs?:NodeJS.Platform;windowsSandbox?:{osRelease?:string}}) {
+export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext, hostOs = process.platform, windowsSandbox}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}) {
   const fail = (reasonCode:string, message:string) => Object.assign(Error(message), {reasonCode});
   const requested = config.roles[lease.role], platform = lease.version >= 2 ? lease.targetPlatform : requested.platform;
   if (platform !== requested.platform) throw fail('activation_unverified', 'Lease target differs from the active role target');
@@ -643,6 +643,13 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   // D16: without this the linux Claude sandbox cannot write its scratch, which sits in <temp root>/claude-<uid>.
   const claudeChildEnv = platform === 'claude' && hostOs === 'linux' && toolContext ? {CLAUDE_CODE_TMPDIR: path.posix.dirname(toolContext.parent!)} : undefined;
   return {platform, args, argsDigest: argsDigest(args), expected, requested, toolContext, ...(platform === 'gemini' ? {stdinInstructions: profile.instructions} : {}), ...(platform === 'grok' ? {promptFile: {path: grokPromptFile(resultPath), instructions: profile.instructions}, childEnv: GROK_CONTRACT.childEnv} : {}), ...(claudeChildEnv ? {childEnv: claudeChildEnv} : {}), ...(grokSandbox ? {grokSandbox} : {})};
+}
+
+/** Points TEMP and TMP of a win32 writer CLI at its scratch. Windows variable names are case-insensitive, so every spelling is replaced. */
+export function bridgeChildEnvironment({base, toolContext, hostOs}:{base:NodeJS.ProcessEnv;toolContext:ToolContext|null;hostOs:NodeJS.Platform}):NodeJS.ProcessEnv {
+  if (hostOs !== 'win32' || !toolContext) return base;
+  const kept = Object.entries(base).filter(([name]) => !['TEMP', 'TMP'].includes(name.toUpperCase()));
+  return {...Object.fromEntries(kept), TEMP: toolContext.scratch, TMP: toolContext.scratch};
 }
 
 /** Starts this module as a detached supervisor process (own session, stdio ignored, unref'd). env defaults to the inherited environment. On win32 it runs behind the Job launcher and its Job name goes to job.json in artifactDir. */
@@ -809,7 +816,7 @@ export async function runSupervisor(options:SupervisorOptions) {
       if (!current || TERMINAL_STATES.includes(current.state)) return;
       const reasons = [...new Set(codes)].map(code => {
         const base = reason(code);
-        if (code === 'platform_sandbox_unmeasured' && extra.sandboxHoldMessage) return {...base, releaseCondition: extra.sandboxHoldMessage};
+        if (WINDOWS_SANDBOX_HOLD_CODES.includes(code) && extra.sandboxHoldMessage) return {...base, releaseCondition: extra.sandboxHoldMessage};
         if (code !== 'ui_evidence_required' || !extra.uiProblems?.length) return base;
         const details = extra.uiProblems.slice(0, 8).map(({field, problem}) => `${field} ${problem}`).join('; ');
         return {...base, releaseCondition: `${base.releaseCondition} Problems: ${details}`};
@@ -938,18 +945,23 @@ export async function runSupervisor(options:SupervisorOptions) {
     if (!implementation) throw Error('Invalid composite profile: unknown platform');
     let invocation;
     try {
-      invocation = await buildBridgeInvocation({lease, config, homes, worktree: target.realpath, resultPath: resultFile, userHome, env, target, runtimePlatforms, policy, supervisorImplementations: options.supervisorImplementations, observeToolContext: options.observeToolContext, hostOs});
+      invocation = await buildBridgeInvocation({lease, config, homes, worktree: target.realpath, resultPath: resultFile, userHome, env, target, runtimePlatforms, policy, supervisorImplementations: options.supervisorImplementations, observeToolContext: options.observeToolContext, hostOs, windowsSandbox: options.windowsSandbox});
     } catch (error) {
       const failure = error as {reasonCode?:string;message?:string};
       const code = failure.reasonCode ?? 'activation_unverified';
-      return await earlyFailure(code, null, {}, code === 'platform_sandbox_unmeasured' ? failure.message : undefined);
+      return await earlyFailure(code, null, {}, WINDOWS_SANDBOX_HOLD_CODES.includes(code) ? failure.message : undefined);
     }
     if (hostOs === 'win32') await startHeartbeat();
     if (invocation.argsDigest !== lease.argsDigest) return await earlyFailure('activation_unverified');
     const brief = await fsp.readFile(path.join(artifactDir, 'brief.md'), 'utf8');
     const cli = resolveLocalCli(platform, context) as LocalCliContext&{reason?:string};
     if (cli.reason) return await earlyFailure(cli.reason === 'cli_not_found' ? 'Not Available' : 'execution_failed');
-    const childEnv = {...localCliEnvironment(cli), ...invocation.childEnv};
+    const childEnv = bridgeChildEnvironment({base: {...localCliEnvironment(cli), ...invocation.childEnv}, toolContext: invocation.toolContext, hostOs});
+    const sandboxFailure = await windowsSandboxFailure({platform, role: lease.role, grants: invocation.toolContext?.grants ?? null, hostOs, target, context, homes, cli, cliVersion: null, check: options.windowsSandbox?.check});
+    if (sandboxFailure) {
+      const {code, message, result} = sandboxFailure;
+      return await earlyFailure(code, null, result ? {sandboxCheck: {ok: result.ok, code: result.code, failed: result.failed, durationMs: result.durationMs, checks: result.checks}} : {}, message);
+    }
     if (invocation.grokSandbox) {
       if (Object.hasOwn(invocation.childEnv!, 'GROK_HOME') || !checkGrokHome({grokHome: homes.grok, userHome, childEnv})) return await earlyFailure('permission_scope_unverified');
       try { createdGrokProfile = createGrokSandboxProfile({worktree: target.realpath, bytes: invocation.grokSandbox.bytes}); }

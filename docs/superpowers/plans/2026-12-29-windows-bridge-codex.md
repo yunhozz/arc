@@ -1,6 +1,6 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v9 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v9의 WC-03A는 2026-12-30 사용자가 "2번은 고쳐"로 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록)
+- 버전: v10 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v9의 WC-03A는 2026-12-30 사용자가 "2번은 고쳐"로 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록. v10은 사용자가 맡긴 개정 승인으로 WC-05의 줄 번호와 부여 값 전달을 바로잡음)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -517,7 +517,7 @@ ARCCHK <nonce> end
 
 ## WC-05 prepare, resume, supervisor에 확인 연결 (K3)
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 같은 확인을 정해진 세 위치에서 부르고 실패를 상태 변화 없이 정확한 문구로 알린다.
 
@@ -542,7 +542,7 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 
 **단계**
 
-- [ ] 1. 실패하는 테스트를 쓴다. 모두 `hostOs: 'win32'`, `GW1: 'pass'`, `osRelease: '10.0.26200'`, 가짜 `check`를 넣는다.
+- [x] 1. 실패하는 테스트를 쓴다. 모두 `hostOs: 'win32'`, `GW1: 'pass'`, `osRelease: '10.0.26200'`, 가짜 `check`를 넣는다.
   - `prepare holds without a lease when the Windows check fails`: `decision: 'hold'`, lease 파일과 저장소 기록이 없고 문구가 가짜 결과의 `message`와 같다.
   - `prepare skips the Windows check when another reason holds`: 인증 없음, 용량 초과, `cooperative_assignment_missing`을 각각 만들면 `check` 호출이 0회다.
   - `prepare passes the effective grants to the check`: Codex Tester의 기본 부여는 `kind: 'workspace-loopback'`, 읽기 역할은 `read-only`다. macOS에서는 호출이 0회다.
@@ -552,11 +552,11 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
   - `bridgeChildEnvironment pins TEMP and TMP for win32 writers`: `Temp`, `tmp`를 지우고 scratch를 넣는다. 읽기 역할과 다른 OS는 입력과 같다(AC19).
   - `Windows sandbox hold in ${entry} leaves UI artifacts and CLI untouched`(기존)은 기본 정책에서 그대로 통과한다.
   - 위 테스트의 `hostOs: 'win32'` 경로에서 WC-02가 넘긴 `hostOs`가 부여 판정까지 전달되는지도 본다: 측정하지 않은 항목을 요청하면 prepare와 supervisor가 모두 `permission_scope_unverified`다.
-- [ ] 2. prepare는 `appliedAccess`를 정한 뒤 저장소 기록(`role-routing.mts:852`) 전에 확인한다. `cliVersion`은 이미 읽은 값을 쓴다. 작업 폴더를 찾지 못해 `target`이 `null`이면 확인하지 않고 `permission_scope_unverified`로 보류한다.
-- [ ] 3. resume은 `buildBridgeInvocation`이 성공한 뒤 폴더를 만들기 전에 확인한다. 정적 보류 두 곳은 `policy`와 `osRelease`를 넘긴다.
-- [ ] 4. supervisor는 자식 환경을 만든 뒤(`:942`) 확인한다. 문구를 옮기는 조건(`:802`, `:935`)은 `WINDOWS_SANDBOX_HOLD_CODES`를 쓴다. `record.json`을 쓰지 않는 조건(`:830`)은 그대로다.
-- [ ] 5. `protectedDirs`는 활성 CLI 홈 경로와 이 runtime 폴더다.
-- [ ] 6. `runtime-exports.json`과 `baselineHash`를 갱신한다.
+- [x] 2. prepare는 `appliedAccess`를 정한 뒤 저장소 기록(`role-routing.mts:852`) 전에 확인한다. 확인에 넘기는 부여 값은 `appliedAccess`가 아니라 `effectiveGrants(platform, role, appliedAccess, hostOs)`의 결과다. `windowsSandboxRequest`가 던지면 그 사유 코드로 보류한다. `cliVersion`은 이미 읽은 값을 쓴다. 작업 폴더를 찾지 못해 `target`이 `null`이면 확인하지 않고 `permission_scope_unverified`로 보류한다.
+- [x] 3. resume은 `buildBridgeInvocation`이 성공한 뒤 폴더를 만들기 전에 확인한다. 정적 보류 두 곳은 `policy`와 `osRelease`를 넘긴다.
+- [x] 4. supervisor는 자식 환경을 만든 뒤(`:952`) 확인한다. 부여 값은 `invocation.toolContext`의 `grants`다. 문구를 옮기는 조건(`:812`, `:945`)은 `WINDOWS_SANDBOX_HOLD_CODES`를 쓴다. `record.json`을 쓰지 않는 조건(`:840`)은 그대로다.
+- [x] 5. `protectedDirs`는 활성 CLI 홈 경로와 이 runtime 폴더의 절대 경로다. 상대 경로를 넘기면 WC-04의 모듈이 `path-overlap`으로 보류한다.
+- [x] 6. `runtime-exports.json`과 `baselineHash`를 갱신한다.
 
 **필수 검사**
 

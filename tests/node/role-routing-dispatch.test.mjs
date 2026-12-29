@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import childProcess, {spawn} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
@@ -3269,4 +3270,170 @@ test('task Tester, other roles and held final Tester omit the final brief', asyn
   const held = await prepare(missingMaterials, finalTester('initial', {uiSurfaces: ['terminal']}));
   assert.equal(held.decision, 'hold');
   assert.equal(Object.hasOwn(held, 'finalTesterBrief'), false);
+});
+
+// The Windows sandbox check at prepare (WC-05). GW1 opens only through the policy argument, never through product input.
+const windowsPolicy = policyWith({gates: {GW1: 'pass'}});
+const windowsCheckFailure = {ok: false, code: 'windows_sandbox_check_failed', message: 'Fixture hold. Failed check: write-outside (forbidden access succeeded).',
+  failed: 'write-outside', durationMs: 12, checks: {'write-outside': 'allowed'}};
+function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
+  const calls = [];
+  return {calls, windowsSandbox: {osRelease: '10.0.26200', check: async (...args) => {
+    calls.push(args);
+    if (result instanceof Error) throw result;
+    return typeof result === 'function' ? result() : result;
+  }}};
+}
+const prepareWindows = (f, assignment, {check = windowsCheck(), policy = windowsPolicy, hostOs = 'win32', context = f.context(), now, windowsSandbox = check.windowsSandbox} = {}) =>
+  prepareRoleDispatch({context, assignment, expectedRevision: f.revision, policy, hostOs, now, windowsSandbox});
+async function windowsFixture(t, options = {}) {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_implementer: 'codex', arc_reviewer: 'codex', arc_planner: 'codex'}, ...options});
+  await okClis(f);
+  return f;
+}
+async function assertNothingReserved(f, before = []) {
+  assert.deepEqual(await fs.readdir(dispatchDirectory(f.claudeHome)).catch(() => []), before);
+  await assert.rejects(fs.stat(path.join(f.cwd, '.git/arc')), {code: 'ENOENT'});
+}
+
+test('prepare holds without a lease when the Windows check fails', async t => {
+  const f = await windowsFixture(t);
+  const failed = windowsCheck(windowsCheckFailure);
+  const held = await prepareWindows(f, request('arc_tester'), {check: failed});
+  assert.equal(held.decision, 'hold');
+  assert.equal(held.routeStatus, 'held');
+  assert.equal(held.dispatchId, null);
+  assert.deepEqual(held.reasons, [{code: windowsCheckFailure.code, releaseCondition: windowsCheckFailure.message}]);
+  assert.equal(failed.calls.length, 1);
+  await assertNothingReserved(f);
+
+  const passed = windowsCheck();
+  const allowed = await prepareWindows(f, request('arc_tester'), {check: passed});
+  assert.equal(allowed.decision, 'allow', JSON.stringify(allowed.reasons));
+  assert.equal(passed.calls.length, 1);
+  assert.equal((await readLease(f.claudeHome, allowed.dispatchId)).state, 'reserved');
+});
+
+test('prepare holds when the Windows check throws or returns no verdict', async t => {
+  const f = await windowsFixture(t);
+  for (const result of [Error('broken check'), () => undefined, () => ({})]) {
+    const check = windowsCheck(result), held = await prepareWindows(f, request('arc_tester'), {check});
+    assert.equal(held.decision, 'hold');
+    assert.deepEqual(held.reasons, [{code: 'windows_sandbox_check_failed',
+      releaseCondition: reason('windows_sandbox_check_failed').releaseCondition + ' Failed check: control (control failed).'}]);
+    assert.equal(check.calls.length, 1);
+    await assertNothingReserved(f);
+  }
+});
+
+test('prepare runs the Windows check before any record while the routing lock is held', async t => {
+  const f = await windowsFixture(t);
+  let seen;
+  const check = windowsCheck(async () => {
+    seen = {store: await fs.readdir(dispatchDirectory(f.claudeHome)).catch(() => []),
+      locked: await fs.stat(path.join(f.claudeHome, 'arc-role-platform-routing.lock')).then(() => true, () => false)};
+    return windowsCheckFailure;
+  });
+  assert.equal((await prepareWindows(f, request('arc_tester'), {check})).decision, 'hold');
+  assert.deepEqual(seen, {store: [], locked: true});
+});
+
+test('prepare skips the Windows check when another reason holds', async t => {
+  await t.test('no authentication', async t => {
+    const f = await windowsFixture(t), check = windowsCheck();
+    await f.cli('codex', {auth: 'unauthorized', version: 'codex-cli 0.167.0'});
+    assert.deepEqual(codes(await prepareWindows(f, request('arc_tester'), {check})), ['Unauthorized']);
+    assert.equal(check.calls.length, 0);
+  });
+  await t.test('capacity', async t => {
+    const f = await windowsFixture(t, {limits: {total: 100, concurrent: 1}}), check = windowsCheck();
+    await capacityLease(f, 'running', {state: 'running', updatedAt: capacityTime(1)});
+    assert.deepEqual(codes(await prepareWindows(f, request('arc_tester'), {check, now: capacityNow})), ['capacity_exhausted']);
+    assert.equal(check.calls.length, 0);
+  });
+  await t.test('cooperative assignment', async t => {
+    const repo = await planFixture(t, {roles: {arc_implementer: 'codex'}}), check = windowsCheck();
+    await repo.commit(planBytes);
+    const held = await prepareWindows(repo.f, request('arc_implementer', {planRef: planRef()}), {check});
+    assert.deepEqual(codes(held), ['cooperative_assignment_missing']);
+    assert.equal(check.calls.length, 0);
+  });
+  await t.test('unmeasured tool access', async t => {
+    const f = await windowsFixture(t), check = windowsCheck();
+    const held = await prepareWindows(f, request('arc_tester', {toolAccess: toolAccessRequest({network: 'domains', domains: ['example.com']})}), {check});
+    assert.deepEqual(codes(held), ['permission_scope_unverified']);
+    assert.equal(check.calls.length, 0);
+    await assertNothingReserved(f);
+  });
+});
+
+test('prepare holds a closed gate or an old Windows build without the check', async t => {
+  const f = await windowsFixture(t), check = windowsCheck();
+  for (const role of ['arc_tester', 'arc_implementer', 'arc_reviewer']) {
+    assert.deepEqual(codes(await prepareWindows(f, request(role), {check, policy: policyWith()})), ['platform_sandbox_unmeasured'], role);
+  }
+  const old = await prepareWindows(f, request('arc_tester'), {windowsSandbox: {...check.windowsSandbox, osRelease: '10.0.19045'}});
+  assert.deepEqual(old.reasons, [reason('windows_sandbox_unsupported')]);
+  assert.equal(check.calls.length, 0);
+  await assertNothingReserved(f);
+});
+
+test('prepare passes the effective grants to the check', async t => {
+  const f = await windowsFixture(t);
+  const inputOf = async (role, extra) => {
+    const check = windowsCheck(), result = await prepareWindows(f, request(role, extra), {check});
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+    assert.equal(check.calls.length, 1, role);
+    return check.calls[0][0];
+  };
+  const tester = await inputOf('arc_tester');
+  assert.equal(tester.request.kind, 'workspace-loopback');
+  assert.equal((await inputOf('arc_tester', {toolAccess: toolAccessRequest()})).request.kind, 'workspace');
+  assert.equal((await inputOf('arc_reviewer')).request.kind, 'read-only');
+
+  const target = await resolveWorktree(f.cwd);
+  assert.equal(tester.target.realpath, target.realpath);
+  assert.equal(tester.target.gitDir, target.gitDir);
+  assert.equal(tester.target.gitCommonDir, target.gitCommonDir);
+  assert.equal(tester.cli.platform, 'codex');
+  assert.equal(tester.cliVersion, '0.167.0');
+  assert.equal(tester.context.cwd, f.cwd);
+  assert.equal(tester.context.env, f.env);
+  for (const dir of [f.codexHome, f.claudeHome, path.join(f.userHome, '.gemini'), path.join(f.userHome, '.grok'),
+    path.dirname(fileURLToPath(new URL('../../lib/runtime/role-routing.mjs', import.meta.url)))]) assert.ok(tester.protectedDirs.includes(dir), dir);
+  assert.ok(tester.protectedDirs.every(dir => path.isAbsolute(dir)));
+});
+
+test('prepare never calls the Windows check outside Windows Codex sandbox roles', async t => {
+  const f = await windowsFixture(t), check = windowsCheck(windowsCheckFailure);
+  for (const hostOs of ['darwin', 'linux']) for (const role of ['arc_tester', 'arc_reviewer']) {
+    const result = await prepareWindows(f, request(role), {check, hostOs});
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  }
+  const g = await createRoutingFixture(t, {roles: {arc_scouter: 'claude'}, hostPlatform: 'codex'});
+  await okClis(g);
+  const reader = await prepareWindows(g, request('arc_scouter'), {check, policy: policyWith({gates: {GW1: 'pass', G2: 'pass'}})});
+  assert.equal(reader.decision, 'allow', JSON.stringify(reader.reasons));
+  assert.equal(check.calls.length, 0);
+});
+
+test('prepare holds a Windows Codex role whose worktree cannot be found', async t => {
+  const f = await windowsFixture(t), check = windowsCheck();
+  const held = await prepareWindows(f, request('arc_reviewer'), {check, context: f.context({cwd: f.base})});
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(held.reasons, [reason('permission_scope_unverified')]);
+  assert.equal(check.calls.length, 0);
+  await assertNothingReserved(f);
+});
+
+test('windowsSandboxFailure holds when the needed sandbox cannot be named', async () => {
+  const {windowsSandboxFailure} = await import('../../lib/runtime/role-routing.mjs');
+  const check = windowsCheck(), base = {hostOs: 'win32', target: {}, context: {}, homes: {}, cli: {}, cliVersion: null, check: check.windowsSandbox.check};
+  // A writer without grants, and a network the profile does not cover.
+  for (const grants of [null, {network: 'domains'}]) {
+    const failure = await windowsSandboxFailure({...base, platform: 'codex', role: 'arc_tester', grants});
+    assert.deepEqual([failure.code, failure.message], ['permission_scope_unverified', reason('permission_scope_unverified').releaseCondition]);
+  }
+  assert.equal(check.calls.length, 0);
+  assert.equal(await windowsSandboxFailure({...base, platform: 'gemini', role: 'arc_reviewer', grants: null}), null);
 });

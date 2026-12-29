@@ -1321,3 +1321,87 @@ test('T5b-recovery: win32 cancel of a vanished launcher still warns about an unt
     assert.equal(harness.log.filter(([name]) => name === 'open').length, 0, label);
   }
 });
+
+// The Windows sandbox check at resume (WC-05). The second Codex role keeps setup from switching to the Claude target on a Windows host.
+const windowsPolicy = policyWith({gates: {GW1: 'pass'}});
+const windowsCheckFailure = {ok: false, code: 'windows_sandbox_check_failed', message: 'Fixture hold. Failed check: write-everyone (forbidden access succeeded).',
+  failed: 'write-everyone', durationMs: 9, checks: {'write-everyone': 'allowed'}};
+function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
+  const calls = [];
+  return {calls, windowsSandbox: {osRelease: '10.0.26200', check: async (...args) => {
+    calls.push(args);
+    if (result instanceof Error) throw result;
+    return typeof result === 'function' ? result() : result;
+  }}};
+}
+async function windowsResumeFixture(t) {
+  const f = await setup(t, {roles: {arc_planner: 'codex', arc_tester: 'codex'}});
+  const {dispatchId} = await prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_planner', requestId: nextId(), taskId: nextId()},
+    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin'});
+  const directory = dirOf(f, dispatchId), store = dispatchDirectory(f.claudeHome);
+  await writeLease(f.claudeHome, {...await readLease(f.claudeHome, dispatchId), state: 'completed', sessionId: THREAD(40)});
+  await writeWorktreeRecord(f.claudeHome, dispatchId, {segment: 0, worktree: await fs.realpath(f.cwd)});
+  await fs.mkdir(directory, {recursive: true});
+  await fs.writeFile(path.join(directory, 'result.md'), 'first segment\n');
+  const snapshot = async () => ({
+    store: Object.fromEntries(await Promise.all((await fs.readdir(store)).sort().map(async name => [name, await fs.readFile(path.join(store, name), 'utf8')]))),
+    artifacts: (await fs.readdir(directory, {recursive: true})).sort(),
+    result: await fs.readFile(path.join(directory, 'result.md'), 'utf8'),
+  });
+  let starts = 0;
+  const launch = (windowsSandbox, extra = {}) => resume(f, dispatchId, 'continue', {hostOs: 'win32', policy: windowsPolicy, windowsSandbox,
+    startSupervisor: async () => { starts++; return startInProcess()(); }, ...extra});
+  return {f, dispatchId, directory, snapshot, launch, starts: () => starts};
+}
+
+test('resume holds without touching the lease or folders', async t => {
+  const {f, dispatchId, directory, snapshot, launch, starts} = await windowsResumeFixture(t);
+  const before = await snapshot();
+  let locked;
+  const check = windowsCheck(async () => {
+    locked = await fs.stat(path.join(f.claudeHome, 'arc-role-platform-routing.lock')).then(() => true, () => false);
+    assert.deepEqual(await snapshot(), before);
+    return windowsCheckFailure;
+  });
+  const held = await launch(check.windowsSandbox);
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(held.reasons, [{code: windowsCheckFailure.code, releaseCondition: windowsCheckFailure.message}]);
+  assert.equal(check.calls.length, 1);
+  assert.equal(locked, true);
+  assert.equal(check.calls[0][0].request.kind, 'read-only');
+  assert.equal(check.calls[0][0].target.realpath, await fs.realpath(f.cwd));
+  assert.equal(starts(), 0);
+  assert.deepEqual(await snapshot(), before);
+
+  const thrown = await launch(windowsCheck(Error('broken check')).windowsSandbox);
+  assert.deepEqual(codes(thrown), ['windows_sandbox_check_failed']);
+  assert.match(thrown.reasons[0].releaseCondition, / Failed check: control \(control failed\)\.$/);
+  assert.deepEqual(await snapshot(), before);
+
+  const passed = windowsCheck(), resumed = await launch(passed.windowsSandbox);
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.equal(passed.calls.length, 1);
+  assert.equal(starts(), 1);
+  assert.equal((await readLease(f.claudeHome, dispatchId)).segment, 1);
+  assert.ok((await fs.readdir(path.join(directory, 'segments', '1'))).includes('brief.md'));
+});
+
+test('resume skips the Windows check when a static hold or another reason applies', async t => {
+  const {f, snapshot, launch, starts} = await windowsResumeFixture(t);
+  const check = windowsCheck(), before = await snapshot();
+  assert.deepEqual(codes(await launch(check.windowsSandbox, {policy: policyWith()})), ['platform_sandbox_unmeasured']);
+  assert.deepEqual(codes(await launch({...check.windowsSandbox, osRelease: '10.0.19045'})), ['windows_sandbox_unsupported']);
+  await f.codex.setScenario({auth: 'unauthorized'});
+  assert.deepEqual(codes(await launch(check.windowsSandbox)), ['Unauthorized']);
+  assert.equal(check.calls.length, 0);
+  assert.equal(starts(), 0);
+  assert.deepEqual(await snapshot(), before);
+});
+
+test('resume does not call the Windows check on another OS', async t => {
+  const {launch} = await windowsResumeFixture(t);
+  const check = windowsCheck(windowsCheckFailure);
+  const resumed = await launch(check.windowsSandbox, {hostOs: 'darwin'});
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.equal(check.calls.length, 0);
+});

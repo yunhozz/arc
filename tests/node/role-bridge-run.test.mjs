@@ -15,7 +15,7 @@ import {CLAUDE_TARGET, claudeTargetOptions, codexAlias} from './fixtures/bridge-
 import {createRoutingFixture, fakeCliFile, FAKE_CODEX_APP_SERVER, fixturePidFile, installScriptCli, mkdirOwned, supervisorProbe, withDiagnostics, writeOwned} from './role-fixtures.mjs';
 import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
 import {ORIGINAL_PATH, psAvailable, realPs, withPath, writeFailingPs} from './fixtures/ps-stub.mjs';
-import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
+import {DEFAULT_POLICY, reason} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {createLease, readWorktreeRecord, writeWorktreeRecord, staleReservedLease, cleanupEligibleLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {readLease, writeLease, requestCancel, cancelRequested, readHeartbeat, writeHeartbeat, listLeases, dispatchDirectory, NON_TERMINAL_STATES as NON_TERMINAL} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, withRoutingLock} from '../../lib/runtime/role-routing.mjs';
@@ -3009,3 +3009,128 @@ test('T7-end-to-end: cancelling a running Claude scouter ends its whole Job', RE
   const registered = (await fs.readFile(fixturePidFile(f.base), 'utf8').catch(() => '')).split(/\s+/).filter(Boolean).map(Number);
   await waitUntil(() => registered.every(pid => !tableRow(pid)), `fixture processes still running: ${JSON.stringify(registered.map(tableRow).filter(Boolean))}`, 10000);
 }));
+
+// The Windows sandbox check at run and in the supervisor (WC-05). Two Codex roles keep setup from switching to the Claude target on a Windows host.
+const windowsPolicy = policyWith({gates: {GW1: 'pass'}});
+const windowsReason = code => reason(code).releaseCondition;
+const windowsCheckResult = (code, failed = null, why = '') => ({ok: false, code, message: windowsReason(code) + (failed ? ` Failed check: ${failed} (${why}).` : ''),
+  failed, durationMs: 7, checks: failed ? {[failed]: 'allowed'} : {}});
+function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
+  const calls = [];
+  return {calls, windowsSandbox: {osRelease: '10.0.26200', check: async (...args) => {
+    calls.push(args);
+    if (result instanceof Error) throw result;
+    return typeof result === 'function' ? result() : result;
+  }}};
+}
+async function windowsBridge(t, {role = 'arc_planner', extra = {}, startOs = 'win32'} = {}) {
+  const f = await setup(t, {roles: {arc_planner: 'codex', arc_tester: 'codex'}});
+  const {dispatchId} = await prepare(f, role, {hostOs: 'darwin', extra});
+  // Behind the Windows launcher the recorded supervisor pid is the launcher, the supervisor's parent.
+  const startSupervisor = async () => ({pid: startOs === 'win32' ? process.ppid : process.pid, startTime: 'wc05-supervisor'});
+  const start = (windowsSandbox, options = {}) => run(f, dispatchId, 'brief', {hostOs: startOs, policy: windowsPolicy, windowsSandbox, startSupervisor, ...options});
+  const created = [], spawned = [];
+  const supervise = (windowsSandbox, options = {}) => runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env,
+    heartbeatMs: 50, graceMs: 100, hostOs: 'win32', policy: windowsPolicy, windowsSandbox, scratchIo: {create: async options => { created.push(options); throw Error('unexpected scratch'); }},
+    spawn: (...args) => { spawned.push(args); throw Error('unexpected spawn'); }, resolveLauncher: () => { throw Error('no launcher'); }, ...options});
+  return {f, dispatchId, start, supervise, created, spawned, lease: () => readLease(f.claudeHome, dispatchId),
+    record: async () => JSON.parse(await fs.readFile(path.join(dirOf(f, dispatchId), 'record.json'), 'utf8')),
+    observe: () => recordRoleObservation({context: f.context(), dispatchId, waitMs: 0, policy: windowsPolicy})};
+}
+
+test('run does not repeat the check', async t => {
+  const b = await windowsBridge(t), check = windowsCheck(windowsCheckResult('windows_sandbox_check_failed', 'write-outside', 'forbidden access succeeded'));
+  const reserved = await b.lease();
+  const old = await b.start({...check.windowsSandbox, osRelease: '10.0.19045'});
+  assert.deepEqual(old.reasons, [reason('windows_sandbox_unsupported')]);
+  assert.deepEqual(codes(await b.start(check.windowsSandbox, {policy: policyWith()})), ['platform_sandbox_unmeasured']);
+  assert.deepEqual(await b.lease(), reserved);
+  const started = await b.start(check.windowsSandbox);
+  assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+  assert.equal(check.calls.length, 0);
+});
+
+test('supervisor fails before starting the CLI', async t => {
+  for (const [code, failed, why] of [['windows_sandbox_check_failed', 'write-outside', 'forbidden access succeeded'], ['sandbox_cli_required'], ['cli_version_unsupported'], ['launcher_unavailable']]) {
+    await t.test(code, async t => {
+      const b = await windowsBridge(t), result = windowsCheckResult(code, failed, why);
+      let beat;
+      const check = windowsCheck(async () => { beat = await readHeartbeat(b.f.claudeHome, b.dispatchId); return result; });
+      assert.equal((await b.start(check.windowsSandbox)).decision, 'allow');
+      const callsBefore = (await records(b.f.codex)).length;
+      await b.supervise(check.windowsSandbox);
+      assert.equal(check.calls.length, 1);
+      assert.equal(check.calls[0][0].request.kind, 'read-only');
+      assert.equal(check.calls[0][0].target.realpath, await fs.realpath(b.f.cwd));
+      assert.ok(beat, 'the heartbeat already runs during the check');
+      assert.equal((await records(b.f.codex)).length, callsBefore);
+      assert.deepEqual([b.created, b.spawned], [[], []]);
+      const lease = await b.lease();
+      assert.equal(lease.state, 'failed');
+      assert.equal(lease.child, null);
+      assert.deepEqual(lease.reasons, [{code, releaseCondition: result.message}]);
+      const observed = await b.observe();
+      assert.equal(observed.decision, 'hold');
+      assert.deepEqual(observed.reasons, lease.reasons);
+      const {message: _message, ...sandboxCheck} = result;
+      const record = await b.record();
+      assert.equal(record.state, 'failed');
+      assert.deepEqual(record.reasons, [code]);
+      assert.equal(record.spawned, false);
+      assert.deepEqual(record.sandboxCheck, sandboxCheck);
+      assert.deepEqual((await fs.readdir(dirOf(b.f, b.dispatchId))).sort(), ['brief.md', 'record.json']);
+    });
+  }
+});
+
+test('a Windows check that throws in the supervisor fails the lease', async t => {
+  const b = await windowsBridge(t), check = windowsCheck(Error('broken check'));
+  await b.start(check.windowsSandbox);
+  await b.supervise(check.windowsSandbox);
+  const message = windowsReason('windows_sandbox_check_failed') + ' Failed check: control (control failed).';
+  assert.deepEqual((await b.lease()).reasons, [{code: 'windows_sandbox_check_failed', releaseCondition: message}]);
+  const {sandboxCheck} = await b.record();
+  assert.equal(sandboxCheck.ok, false);
+  assert.equal(sandboxCheck.failed, 'control');
+  assert.deepEqual(b.spawned, []);
+});
+
+test('the supervisor continues after a passed Windows check and records no sandboxCheck', async t => {
+  const b = await windowsBridge(t), check = windowsCheck();
+  await b.start(check.windowsSandbox);
+  await b.supervise(check.windowsSandbox);
+  assert.equal(check.calls.length, 1);
+  // The next Windows step is the launcher, which this fixture does not have.
+  assert.deepEqual(codes(await b.lease()), ['launcher_unavailable']);
+  assert.equal(Object.hasOwn(await b.record(), 'sandboxCheck'), false);
+});
+
+test('the supervisor reports an old Windows build without the check', async t => {
+  const b = await windowsBridge(t), check = windowsCheck();
+  await b.start(check.windowsSandbox);
+  await b.supervise({...check.windowsSandbox, osRelease: '10.0.19045'});
+  assert.deepEqual((await b.lease()).reasons, [reason('windows_sandbox_unsupported')]);
+  assert.equal(check.calls.length, 0);
+});
+
+test('the supervisor rejects unmeasured Windows tool access without the check', async t => {
+  const toolAccess = {network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: []};
+  const b = await windowsBridge(t, {role: 'arc_tester', startOs: 'darwin', extra: {toolAccess}}), check = windowsCheck();
+  assert.equal((await b.start(check.windowsSandbox)).decision, 'allow');
+  const started = await b.lease();
+  await writeLease(b.f.claudeHome, {...started, supervisor: {...started.supervisor, pid: process.ppid}});
+  await b.supervise(check.windowsSandbox);
+  assert.deepEqual((await b.lease()).reasons, [reason('permission_scope_unverified')]);
+  assert.equal(check.calls.length, 0);
+  assert.deepEqual([b.created, b.spawned], [[], []]);
+});
+
+test('bridgeChildEnvironment pins TEMP and TMP for win32 writers', async () => {
+  const {bridgeChildEnvironment} = await import('../../lib/runtime/role-supervisor.mjs');
+  const base = {PATH: 'p', Temp: 'user', tmp: 'user', TEMP: 'user', TMPDIR: 'kept', TEMPLATE: 'kept'}, toolContext = {scratch: 'C:\\t\\arc-bridge-1'};
+  assert.deepEqual(bridgeChildEnvironment({base, toolContext, hostOs: 'win32'}),
+    {PATH: 'p', TMPDIR: 'kept', TEMPLATE: 'kept', TEMP: toolContext.scratch, TMP: toolContext.scratch});
+  assert.deepEqual(base, {PATH: 'p', Temp: 'user', tmp: 'user', TEMP: 'user', TMPDIR: 'kept', TEMPLATE: 'kept'});
+  assert.deepEqual(bridgeChildEnvironment({base, toolContext: null, hostOs: 'win32'}), base);
+  for (const hostOs of ['darwin', 'linux']) assert.deepEqual(bridgeChildEnvironment({base, toolContext, hostOs}), base);
+});

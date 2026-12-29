@@ -3,6 +3,7 @@ import {runtimeRegistryOf, routingProfileFile} from './platform-registry.mjs';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {cooperativeVersions} from './bootstrap.mjs';
 import {inspectPath, within, workflowStatePath} from './scope.mjs';
@@ -14,7 +15,8 @@ import {NON_TERMINAL_STATES, TERMINAL_STATES, createLease, listLeases, pruneTerm
 import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, claudeUserSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {grokUserConfigWidensScope} from './grok-sandbox.mjs';
 import {defaultEnvPresetCandidates, defaultToolAccess, effectiveGrants, markerPreset, suggestToolAccess, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
-import {platformSandboxHold} from './role-bridge-args.mjs';
+import {platformSandboxHold, windowsSandboxRequest} from './role-bridge-args.mjs';
+import {checkWindowsSandbox} from './windows-sandbox.mjs';
 import {readPlanDocumentEvidence} from './git-evidence.mjs';
 import {planningDocumentKinds} from './schema.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
@@ -27,11 +29,15 @@ import type {LocalCliContext} from './local-cli.mjs';
 import type {WorktreeTarget} from './role-observe.mjs';
 import type {Lease} from './role-dispatch-store.mjs';
 import type {BigIntStats} from 'node:fs';
+import type {ToolGrants} from './tool-access.mjs';
+import type {WindowsSandboxCheck} from './windows-sandbox.mjs';
 
 // Routing assignment request, dispatch lease and routing decision JSON; assignmentProblems and the lease store validate the fields before use.
 type Dict=Record<string,any>;
 export type RuntimeHomes=Record<string,string>;
 export type RoutingContext=RegistryContext&{cwd?:string;userHome?:string;env?:NodeJS.ProcessEnv;workflowId?:string|null;hostPlatform?:string;executionEnvironment?:string};
+/** Test injection. Product callers do not pass it. */
+export type WindowsSandboxOption={osRelease?:string;check?:typeof checkWindowsSandbox};
 export type InvalidField={field:string;problem:string;expected:string};
 export type RoutingError=Error&{code?:string;residualPaths?:string[];failure?:unknown;value?:unknown};
 type ObservedTarget=WorktreeTarget&{realpath:string;gitCommonDir:string};
@@ -626,8 +632,33 @@ function finalTesterBrief(finalScope:keyof typeof FINAL_TESTER_BRIEF_FIELDS,hasU
  };
 }
 
+type WindowsSandboxFailure={code:string;message:string;result?:Extract<WindowsSandboxCheck,{ok:false}>};
+/** Runs the Windows sandbox check that one bridge role needs. null means that none is needed or that it passed; anything unclear is a failure. */
+export async function windowsSandboxFailure({platform,role,grants,hostOs,target,context,homes,cli,cliVersion,check=checkWindowsSandbox}:{platform:string;role:string;grants:ToolGrants|null;hostOs:NodeJS.Platform;target:WorktreeTarget|null;context:RoutingContext;homes:RuntimeHomes;cli:LocalCliContext|null;cliVersion:string|null;check?:typeof checkWindowsSandbox}):Promise<WindowsSandboxFailure|null>{
+ const failure=(code:string)=>({code,message:reason(code).releaseCondition});
+ let request;
+ try{request=windowsSandboxRequest({platform,role,grants,hostOs});}
+ catch(error){return failure((error as {reasonCode?:string}|null)?.reasonCode??'permission_scope_unverified');}
+ if(request===null)return null;
+ if(!target||!cli)return failure('permission_scope_unverified');
+ const started=performance.now();
+ let result:WindowsSandboxCheck;
+ try{
+  result=await check({request,target:target as Parameters<typeof checkWindowsSandbox>[0]['target'],cli,cliVersion,
+   context:{cwd:context.cwd!,userHome:context.userHome!,env:context.env??process.env,runtimePlatforms:context.runtimePlatforms},
+   protectedDirs:[...Object.values(homes),path.dirname(fileURLToPath(import.meta.url))]});
+  if(result.ok===true)return null;
+  reason(result.code); // An unknown code throws and holds below.
+  return {code:result.code,message:result.message,result};
+ }catch{
+  const {code,message}=failure('windows_sandbox_check_failed');
+  result={ok:false,code:'windows_sandbox_check_failed',message:`${message} Failed check: control (control failed).`,failed:'control',durationMs:Math.round(performance.now()-started),checks:{}};
+  return {code,message:result.message,result};
+ }
+}
+
 /** Applies the pre-start decision table and reserves a lease only when no reason remains. */
-export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY,hostOs=process.platform}:{context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform}={} as {context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform}){
+export async function prepareRoleDispatch({context,assignment,expectedRevision,now=Date.now(),policy=DEFAULT_POLICY,hostOs=process.platform,windowsSandbox}:{context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}={} as {context:RoutingContext;assignment:Dict;expectedRevision:unknown;now?:number;policy?:RoutingPolicy;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}){
  const host=hostOf(context),environment=environmentOf(context,host),role=ROUTING_ROLES.includes(assignment?.role)?assignment.role:null;
  const result:Dict=blankResult(host,environment,role);
  if(typeof assignment?.role==='string'&&Object.hasOwn(LEGACY_ROUTING_ROLES,assignment.role)){result.decision='deny';result.reasons=[reason('legacy_role_arc_qa')];return result;}
@@ -666,7 +697,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
    let config;try{config=await readActivation(homes,expectedRevision,{anchorHome,host,runtimePlatforms} as {anchorHome:string;host:string;runtimePlatforms:PlatformRegistry});}catch{result.reasons=[reason('activation_unverified')];return;}
    const requested=config.roles[role],route=requested.platform===host?'native':'bridge';
    result.requested={...requested};result.route=route;result.profileName=profileName(requested.platform,role,{runtimePlatforms});
-   if(route==='bridge'){const hold=platformSandboxHold({platform:requested.platform,role,hostOs});if(hold){
+   if(route==='bridge'){const hold=platformSandboxHold({platform:requested.platform,role,hostOs,policy,osRelease:windowsSandbox?.osRelease});if(hold){
     result.reasons=[{...reason(hold.reasonCode),releaseCondition:hold.message}];
     // The sandbox hold comes first, so the Windows browser-cdp guidance is reported beside it.
     const services=(assignment.toolAccess as {services?:unknown}|null|undefined)?.services;
@@ -848,6 +879,11 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,n
       uiSkills.warnings.push({code:'final_tester_surface_none_after_ui_work',detail});
      }
     }
+   }
+   if(route==='bridge'){
+    const failure=await windowsSandboxFailure({platform:requested.platform,role,grants:effectiveGrants(requested.platform,role,appliedAccess,hostOs),hostOs,
+     target,context,homes,cli,cliVersion:result.cliVersion?.version??null,check:windowsSandbox?.check});
+    if(failure){result.reasons=[{code:failure.code,releaseCondition:failure.message}];return;}
    }
    if(repository!==null)await writeRepositoryRecord(anchorHome,dispatchId,{repository});
    let lease;

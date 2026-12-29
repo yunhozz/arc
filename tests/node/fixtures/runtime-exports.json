@@ -521,6 +521,7 @@
         "routingStatus",
         "uiSkillsRequest",
         "versionOf",
+        "windowsSandboxFailure",
         "withRoutingLock"
       ],
       "standalone": "ok"
@@ -530,6 +531,7 @@
         "SUPERVISOR_IMPLEMENTATIONS",
         "SUPERVISOR_PLATFORM_IDS",
         "artifactDirectory",
+        "bridgeChildEnvironment",
         "buildBridgeInvocation",
         "createDescendantTracker",
         "descendantRecord",
