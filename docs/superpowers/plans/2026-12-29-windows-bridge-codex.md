@@ -1,6 +1,6 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v6 (v2는 2026-12-29 사용자 승인. v3~v6은 사용자가 맡긴 개정 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과)
+- 버전: v8 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -387,7 +387,7 @@ buildBridgeInvocation({..., windowsSandbox?: {osRelease?: string}});
 
 ## WC-04 시작 전 샌드박스 확인 모듈 (K2)
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 실제 정책 인자로 격리를 한 번 확인하고 통과와 실패를 분명히 돌려주는 모듈을 만든다. 아직 제품 경로에서 부르지 않는다.
 
@@ -430,7 +430,7 @@ ARCCHK <nonce> end
 
 **단계**
 
-- [ ] 1. 실패하는 테스트를 쓴다. 가짜 `run`은 배치에 파일을 만들고 기록 줄을 돌려준다.
+- [x] 1. 실패하는 테스트를 쓴다. 가짜 `run`은 배치에 파일을 만들고 기록 줄을 돌려준다.
   - `each expected result flips to its own failure`: 세 종류의 표에 있는 모든 ID를 하나씩 뒤집으면 `code: 'windows_sandbox_check_failed'`, `failed: <ID>`이고 문구가 ` Failed check: <ID> (forbidden access succeeded).` 또는 `(required access failed).`로 끝난다(AC6).
   - `a missing attempt is never blocked`: 기록이 없으면 `unknown`과 `attempt not recorded`. `net-external`이 `ENOTFOUND`나 시간 초과여도 차단으로 세지 않는다.
   - `an unsandboxed run is refused`: 가짜 `run`이 `probe.cjs`를 샌드박스 없이 실제로 실행하면 통과하지 않는다. `workspace` 종류의 첫 실패는 `write-outside`다.
@@ -439,11 +439,11 @@ ARCCHK <nonce> end
   - `nothing is left behind`: 성공, 실패, 시간 초과 뒤 확인 폴더가 없고 junction 대상 `outside` 밖의 파일은 그대로다. 주입한 시계로 전체가 10000ms를 넘지 않는다(AC8).
   - `another volume uses the repository folder`: `dev`가 다르고 `gitCommonDir`가 작업 폴더와 같으면 `<gitCommonDir>/arc/sandbox-check-` 아래다. G1-8이 실패했으면 이 테스트의 기대값은 `volume`이다.
   - `sandboxEnvironment removes credentials and proxies`: `anthropic_api_key`, `OPENAI_X`, `Codex_Home`, `NODE_OPTIONS`, `tmp`, `https_proxy`가 대소문자와 관계없이 없어지고 `set`이 들어간다.
-- [ ] 2. 구현한다. 순서와 구조는 spec 4.2의 1~9단계를 따른다. 실제 정책 인자는 `request.args`만 쓴다.
-- [ ] 3. 기본 `run`은 `launcherInvocation`으로 띄우고, 시간이 지나면 `jobTerminate`로 Job을 끝내고 `jobProcessIds`가 빌 때까지 기다린다. Job을 확인하지 못하면 `jobEmpty: false`다.
-- [ ] 3a. 시험 코드는 `write-git-file`에서 `.git`을 `r+`로 연다. Windows에서 숨김 파일을 `w`로 열면 샌드박스가 없어도 실패해 차단으로 잘못 보일 수 있다.
-- [ ] 4. `icacls`를 쓸 수 없거나 `SystemRoot`가 절대 경로가 아니면 `control` 실패다.
-- [ ] 5. 모듈 목록 세 곳과 이를 고정하는 테스트를 함께 갱신한다. `runtime-ts-contract.test.mjs`의 제목과 수는 44다.
+- [x] 2. 구현한다. 순서와 구조는 spec 4.2의 1~9단계를 따른다. 실제 정책 인자는 `request.args`만 쓴다.
+- [x] 3. 기본 `run`은 `launcherInvocation`으로 띄우고, 시간이 지나면 `jobTerminate`로 Job을 끝내고 `jobProcessIds`가 빌 때까지 기다린다. Job을 확인하지 못하면 `jobEmpty: false`다.
+- [x] 3a. 시험 코드는 `write-git-file`에서 `.git`을 `r+`로 연다. Windows에서 숨김 파일을 `w`로 열면 샌드박스가 없어도 실패해 차단으로 잘못 보일 수 있다.
+- [x] 4. `icacls`를 쓸 수 없거나 `SystemRoot`가 절대 경로가 아니면 `control` 실패다.
+- [x] 5. 모듈 목록 세 곳과 이를 고정하는 테스트를 함께 갱신한다. `runtime-ts-contract.test.mjs`의 제목과 수는 44다.
 
 **필수 검사**
 
@@ -453,7 +453,7 @@ ARCCHK <nonce> end
 | C2 `tests/node/windows-sandbox.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-env.test.mjs tests/node/runtime-core.test.mjs tests/node/hardcoding-residual.test.mjs` | AC6~AC8, AC22와 모듈 목록의 소비자 |
 | C2 `tests/node/dispatch-lease-v2.test.mjs tests/node/gemini-bridge.test.mjs tests/node/grok-bridge.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/role-routing-anchor.test.mjs` | `COOPERATIVE_RUNTIME_MODULES`로 runtime을 복사하는 테스트 |
 
-`MANIFEST.sha256`이 최신이 아니어서만 실패하는 항목은 WC-07에서 확인한다. 그 밖의 실패는 이 작업에서 해결한다.
+`MANIFEST.sha256`이 최신이 아니어서만 실패하는 항목은 WC-07에서 확인한다. 그 밖의 실패는 이 작업에서 해결한다. 시작 전(`1c08f533`)부터 이 이유로 실패한 항목은 `mcp-env` 2개(`config.env reaches executeWorkflowRequest`, `process.env unchanged`)와 `mcp-tools` 7개다. 두 파일은 필수 통과 묶음과 따로 실행해 실패 이름과 이유가 같은지 비교한다. 서로 의존하지 않는 묶음은 C1 뒤에 동시에 실행할 수 있다.
 
 **기준**: AC6, AC7, AC8, AC22(목록). 실제 차단은 이 작업의 기준이 아니다. 제품 코드가 실제 Windows에서 처음 도는 때는 관문 G2의 prepare다.
 
@@ -526,14 +526,14 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 **목표**: D14를 이유로 건너뛰던 Codex와 공통 테스트를 다시 분류하고 새 테스트를 Windows CI에 넣는다.
 
 **Files:**
-- 변경: `tests/node/role-bridge-args.test.mjs`, `role-bridge-run.test.mjs`, `role-bridge-resume.test.mjs`, `tool-access.test.mjs`, `tests/node/fixtures/bridge-claude-target.mjs`(설명), `.github/workflows/native-prebuilds.yml`
-- 변경 없음: `src/`(테스트만 정리). Claude writer가 필요한 테스트의 건너뛰기는 plan 2의 CC-05가 바꾼다
+- 변경: `tests/node/role-bridge-args.test.mjs`, `role-bridge-run.test.mjs`, `role-bridge-resume.test.mjs`, `tool-access.test.mjs`, `tests/node/fixtures/bridge-claude-target.mjs`(설명), `tests/node/fixtures/bridge-args-golden.mjs`(`hostOs`), `.github/workflows/native-prebuilds.yml`
+- 변경 없음: `src/`(테스트만 정리), `tests/node/fixtures/bridge-args-golden.json`. Claude writer가 필요한 테스트의 건너뛰기는 plan 2의 CC-05가 바꾼다
 - 이 workflow 파일을 고정하는 테스트: `tests`에서 `native-prebuilds`를 검색한 결과 없음
 
 **Parallel:**
 - Batch: B5
 - After: WC-05
-- Paths: `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/fixtures/bridge-claude-target.mjs`, `.github/workflows/native-prebuilds.yml`
+- Paths: `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/tool-access.test.mjs`, `tests/node/fixtures/bridge-claude-target.mjs`, `tests/node/fixtures/bridge-args-golden.mjs`, `.github/workflows/native-prebuilds.yml`
 - Shared: `MANIFEST.sha256` (deferred)
 - Serial reason: WC-05의 `windowsSandbox` 주입이 있어야 Windows에서 Codex 역할을 시험할 수 있다
 
@@ -551,14 +551,16 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 | Claude writer가 필요 | 문구만 plan 2 대상으로 구분되게 남긴다 |
 
 - [ ] 2. `bridge-claude-target.mjs`의 설명을 "기본 정책에서는 Codex 대상이 보류되므로 Claude 대상을 쓴다"는 뜻으로 고친다. 동작은 바꾸지 않는다.
-- [ ] 3. workflow의 Windows 테스트 목록(`:234-248`)에 `tests/node/windows-sandbox.test.mjs`를, PR 경로에 `src/runtime/windows-sandbox.mts`, `src/runtime/role-bridge-args.mts`, `src/runtime/role-dispatch-policy.mts`, `src/runtime/role-bridge.mts`, `src/runtime/role-routing.mts`, `src/runtime/role-supervisor.mts`, `tests/node/windows-sandbox.test.mjs` 가운데 없는 것을 넣는다.
+- [ ] 2a. golden JSON은 macOS 인자를 기록한다. `bridge-args-golden.mjs`의 입력에 `hostOs: 'darwin'`을 적어 어느 OS에서 돌려도 같은 인자를 비교하게 한다. JSON은 바꾸지 않는다.
+- [ ] 2b. WC-03이 더한 `role-bridge-args` 테스트가 실제 Windows에서 도는지 workflow로 확인한다. Windows에서 `hostOs: 'darwin'` context를 만드는 테스트가 경로나 권한 차이로 실패하면 기대값을 줄이지 말고 준비 코드를 고친다.
+- [ ] 3. workflow의 Windows 테스트 목록(`:234-248`)에 `tests/node/windows-sandbox.test.mjs`와 `tests/node/bridge-args-golden.test.mjs`를, PR 경로에 `src/runtime/windows-sandbox.mts`, `src/runtime/role-bridge-args.mts`, `src/runtime/role-dispatch-policy.mts`, `src/runtime/role-bridge.mts`, `src/runtime/role-routing.mts`, `src/runtime/role-supervisor.mts`, `tests/node/windows-sandbox.test.mjs`, `tests/node/fixtures/bridge-args-golden.mjs` 가운데 없는 것을 넣는다.
 - [ ] 4. `windows-sandbox.test.mjs`의 launcher와 Job을 실제로 쓰는 항목은 이 workflow에서 Windows로 확인한다.
 
 **필수 검사**
 
 | 검사 | 이유 |
 |---|---|
-| C1, C2 `tests/node/role-bridge-args.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/tool-access.test.mjs tests/node/windows-sandbox.test.mjs` | macOS 결과와 테스트 수가 줄지 않았는지 |
+| C1, C2 `tests/node/role-bridge-args.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/tool-access.test.mjs tests/node/windows-sandbox.test.mjs tests/node/bridge-args-golden.test.mjs` | macOS 결과와 테스트 수가 줄지 않았는지 |
 | C3 `tests/node/role-bridge-run.test.mjs` | 같음 |
 | Grep `D14` in `tests/node` | 남은 항목이 모두 분류와 맞는지 |
 

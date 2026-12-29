@@ -700,6 +700,16 @@
         "taskFingerprint"
       ],
       "standalone": "ok"
+    },
+    "windows-sandbox.mjs": {
+      "exports": [
+        "WINDOWS_SANDBOX_CHECK_MS",
+        "WINDOWS_SANDBOX_RUN_MS",
+        "checkWindowsSandbox",
+        "runWindowsSandboxCommand",
+        "sandboxEnvironment"
+      ],
+      "standalone": "ok"
     }
   }
 }

@@ -8,7 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 const historicalRuntimeHash='sha256:6e12541f86f8941fe407749be80ba1e3a2a950f18c17eff546da982f0471b3da';
 const previousRuntimeHash='sha256:59b0caeba0f4016c9f19e5da94b30664e5fb393ddc96a278db29367087334d9e';
-const baselineHash='sha256:826504cb233fd9286264905fede3663e8fb808a22b54e3e5b3e53f9aa4f8c1a9';
+const baselineHash='sha256:af0d5a739761bc482c3d37c9638856412c894e4b125e5a81de9edf2543c76911';
 
 test('target preparation is included in the current cooperative runtime contract',async()=>{
  const api=await import('../../lib/runtime/bootstrap.mjs');
@@ -22,7 +22,7 @@ const expectedModules = [
  'scope.mjs', 'store.mjs', 'git-evidence.mjs', 'assignment.mjs', 'verification.mjs', 'acceptance.mjs', 'external.mjs',
  'schema.mjs', 'operations.mjs', 'gate.mjs', 'adapters/codex.mjs', 'adapters/claude.mjs', 'capabilities.mjs', 'identity.mjs', 'git-query.mjs', 'target-preparation.mjs',
  'local-cli.mjs', 'role-routing-config.mjs', 'role-routing.mjs', 'role-bridge.mjs', 'role-dispatch-policy.mjs', 'role-dispatch-store.mjs', 'role-bridge-args.mjs', 'role-observe.mjs', 'role-supervisor.mjs', 'platform-registry.mjs', 'gemini-stream.mjs', 'grok-stream.mjs', 'grok-sandbox.mjs', 'tool-access.mjs',
- 'host-native.mjs', 'host-path.mjs', 'host-service.mjs', 'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs'
+ 'host-native.mjs', 'host-path.mjs', 'host-service.mjs', 'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs', 'windows-sandbox.mjs'
 ];
 for (const runtime of ['lib/runtime/', 'shared/skill/runtime/']) {
  test(`${runtime} freezes the ordered cooperative inventory and hashes every raw module Buffer`, async () => {
