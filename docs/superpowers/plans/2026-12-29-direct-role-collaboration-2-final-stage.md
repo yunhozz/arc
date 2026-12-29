@@ -1437,9 +1437,9 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test
 
 **Spec과 AC:** 5.4, 5.5. AC11
 
-- [ ] **1단계: RED 확인.** BUILD 뒤 `Deferred Artifacts` 표의 Check 명령 세 개를 실행한다. 예상: 세 산출물이 모두 다르다고 나온다. 다른 이유의 실패가 있으면 멈춘다.
+- [x] **1단계: RED 확인.** BUILD 뒤 `Deferred Artifacts` 표의 Check 명령 세 개를 실행한다. 예상: 세 산출물이 모두 다르다고 나온다. 다른 이유의 실패가 있으면 멈춘다.
 
-- [ ] **2단계: 다시 생성.** 순서를 지킨다. `baselineHash`는 첫 명령의 출력으로 바꾼다.
+- [x] **2단계: 다시 생성.** 순서를 지킨다. `baselineHash`는 첫 명령의 출력으로 바꾼다.
 
 ```bash
 node --input-type=module -e "const {cooperativeVersions}=await import('./lib/runtime/bootstrap.mjs');console.log((await cooperativeVersions()).runtimeHash)"
@@ -1448,9 +1448,9 @@ node tests/node/fixtures/installed-layout.mjs --write
 node scripts/update-manifest.mjs
 ```
 
-- [ ] **3단계: diff 확인.** 바뀐 항목이 P2-T1–P2-T8의 파일과 이어지는지 읽는다. 이 plan이 바꾸지 않은 문서나 플랫폼 설정이 있으면 멈춘다.
+- [x] **3단계: diff 확인.** 바뀐 항목이 P2-T1–P2-T8의 파일과 이어지는지 읽는다. 이 plan이 바꾸지 않은 문서나 플랫폼 설정이 있으면 멈춘다.
 
-- [ ] **4단계: GREEN 확인.** BUILD-CHECK, POLICY-CHECK, MANIFEST-CHECK, PINS, 두 fixture의 `--diff`, `node scripts/check-installer-parity.mjs`, PYTHON과 다음을 실행한다. 예상: `fail 0`
+- [x] **4단계: GREEN 확인.** BUILD-CHECK, POLICY-CHECK, MANIFEST-CHECK, PINS, 두 fixture의 `--diff`, `node scripts/check-installer-parity.mjs`, PYTHON과 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/runtime-versions.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/test-baselines.test.mjs tests/node/manifest.test.mjs tests/node/runtime-assets.test.mjs tests/node/runtime-installed-entry.test.mjs tests/node/package.test.mjs tests/node/grok-install.test.mjs
