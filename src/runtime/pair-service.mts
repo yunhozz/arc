@@ -8,7 +8,7 @@ import {openNoFollow} from './host-native.mjs';
 import {validateCooperativeState} from './cooperative-schema.mjs';
 import {resolveConfigHome} from './local-cli.mjs';
 import {runtimeRegistryOf} from './platform-registry.mjs';
-import {composeTurnBrief,messageProblems,secretFree,startPairRelay} from './pair-relay.mjs';
+import {composeTurnBrief,messageProblems,requestedChecks,secretFree,startPairRelay} from './pair-relay.mjs';
 import {
  PairError,appendMessage,createPairRecord,createPairToken,currentGeneration,isLivePair,listControls,listPairs,markSeen,matchPairToken,
  pairDirectory,pairIdOfToken,pairOfDispatch,pairSlotHolds,prunePairs,readControlResult,readMessage,readPairRecord,readRelayHeartbeat,
@@ -290,7 +290,9 @@ export async function sendPairMessage({userHome,env,input}:ToolRequest,deps:Pair
  const previous=integer(seq,1,Number.MAX_SAFE_INTEGER)?await readMessage(userHome,pair.pairId,seq):null;
  const sendResult=(duplicate:boolean)=>({accepted:true,seq,duplicate,next:kind==='escalate'||kind==='submitted'?'end':'wait'});
  if(previous&&previous.from===role){
-  return previous.kind===kind&&isDeepStrictEqual(previous.body,body)?sendResult(true):toolError('turn_already_sent');
+  if(previous.kind!==kind||!isDeepStrictEqual(previous.body,body))return toolError('turn_already_sent');
+  await revive(userHome,pair,deps).catch(()=>{});
+  return sendResult(true);
  }
  if(pair.turn?.actor!==role||pair.turn.seq!==seq)return toolError('not_your_turn');
  const problems=messageProblems({pair,role,seq,kind,body});
@@ -298,8 +300,11 @@ export async function sendPairMessage({userHome,env,input}:ToolRequest,deps:Pair
  if(problems.length)return toolError('message_invalid',problems);
  const to=['hold','escalate'].includes(kind)?null:pair.members.find(member=>member.role!==role)?.role??null;
  const message:PairMessage={version:1,pairId:pair.pairId,seq,from:role,to,kind,body,bodySha256:fingerprintRequest(body),source:'pair-tool',createdAt:at(clock(deps)())};
- try{return sendResult((await appendMessage(userHome,message)).duplicate);}
+ let duplicate:boolean;
+ try{({duplicate}=await appendMessage(userHome,message));}
  catch(error){if((error as {code?:string}).code==='turn_already_sent')return toolError('turn_already_sent');throw error;}
+ await revive(userHome,pair,deps).catch(()=>{});
+ return sendResult(duplicate);
 }
 
 async function relayAlive(userHome:string,pair:PairRecord,now:number){
@@ -313,6 +318,13 @@ async function restart(userHome:string,pair:PairRecord,deps:PairDeps,control=fal
  await (deps.startRelay??startPairRelay)({userHome,pairId:pair.pairId,cwd:pair.cwd,mode:pair.state==='open'&&pair.relay.restarts>=1?'lost':'work'});
 }
 
+/** Starts the dead relay of an open pair, once per call. A failed start is not an error of the caller. */
+async function revive(userHome:string,pair:PairRecord,deps:PairDeps,restarted=new Set<string>()){
+ if(pair.state!=='open'||restarted.has(pair.pairId)||await relayAlive(userHome,pair,clock(deps)()))return;
+ restarted.add(pair.pairId);
+ await restart(userHome,pair,deps).catch(()=>{});
+}
+
 export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDeps={}):Promise<Dict>{
  if(env.ARC_BRIDGE_CHILD||!object(input)||!Array.isArray(input.tokens)||!input.tokens.length||input.tokens.length>10)return toolError('pair_token_invalid');
  const tokens=input.tokens;
@@ -323,17 +335,15 @@ export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDep
  const now=clock(deps),end=now()+(input.waitMs??570000);
  const restarted=new Set<string>();
  for(;;){
-  let until=end;
+  let until=end,timedOut:Dict={status:'waiting'};
   for(const item of auth){
    if(!item)return toolError('pair_token_invalid');
    const {pair,match}=item,{pairId,state,endReason,attention,turn}=pair;
    if(!isLivePair(pair))return {status:'ended',...(match.kind==='watch'?{pairId}:{}),state,endReason};
-   if(state==='open'&&!restarted.has(pairId)&&!await relayAlive(userHome,pair,now())){
-    restarted.add(pairId);
-    await restart(userHome,pair,deps).catch(()=>{});
-   }
+   await revive(userHome,pair,deps,restarted);
    if(match.kind==='watch'){
     if(attention)return {status:'attention',pairId,...attention};
+    if(state==='paused')return {status:'paused',pairId,pauseReason:pair.pauseReason};
     continue;
    }
    const {role}=match,seq=turn?.seq??0;
@@ -342,7 +352,8 @@ export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDep
     await markSeen(userHome,pairId,role,{seq,at:now(),waitingSince:null});
     const message=seq>1?await readMessage(userHome,pairId,seq-1):null;
     return {status:'your_turn',seq,next:turn.next,from:message?.from??null,kind:message?.kind??null,body:message?.body??null,
-     contentFingerprint:turn.contentBefore.fingerprint,findings:pair.findings,diffPath:null,scope:pair.questionScope,deadlineAt:turn.deadlineAt,
+     contentFingerprint:turn.contentBefore.fingerprint,findings:pair.findings,
+     checkIds:turn.next==='verify'?requestedChecks(pair,turn).map(check=>check.id):[],diffPath:null,scope:pair.questionScope,deadlineAt:turn.deadlineAt,
      remaining:remaining(pair),
      references:pair.references.filter(ref=>ref.kind!=='resume-note'||ref.seq===seq).map(ref=>ref.kind==='resume-note'?{...ref,source:'orchestrator'}:ref)};
    }
@@ -352,10 +363,10 @@ export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDep
    const expires=since+Math.min((policy.roleTimeoutMinutes[other?.role??'']??60)*60000+PAIR_WAIT_GRACE_MS,3900000);
    await markSeen(userHome,pairId,role,{seq,at:now(),waitingSince:since});
    if(now()>=expires)return {status:'expired'};
-   if(state==='paused')return {status:'paused',pauseReason:pair.pauseReason};
+   if(state==='paused')timedOut={status:'paused',pauseReason:pair.pauseReason};
    until=Math.min(until,expires);
   }
-  if(now()>=end)return {status:'waiting'};
+  if(now()>=end)return timedOut;
   await pause(deps,Math.max(0,Math.min(5000,until-now())));
   auth=await authenticate();
  }
@@ -473,9 +484,14 @@ export async function pairStatus({context,input}:Request,deps:PairDeps={}):Promi
  const {userHome}=context;
  if(!userHome)return reply('allow',undefined,{pairs:[]});
  const now=clock(deps),end=now()+(input.waitMs??0);
+ const restarted=new Set<string>();
  for(;;){
   const {pairs,corrupt}=await listPairs(userHome);
   const selected=pairs.filter(pair=>pairInContext(pair,context)&&(input.pairIds?input.pairIds.includes(pair.pairId):isLivePair(pair)));
+  await Promise.all(selected.map(async pair=>{
+   // Without a generation, pair-open may still be starting the first bridge. It starts the relay itself.
+   if(await currentGeneration(userHome,pair.pairId))await revive(userHome,pair,deps,restarted).catch(()=>{});
+  }));
   const unreadable=corrupt.filter(id=>!input.pairIds||input.pairIds.includes(id));
   const namedCorrupt=Boolean(input.pairIds&&unreadable.length);
   if(now()>=end||namedCorrupt||!selected.length||selected.some(pair=>pair.state!=='open'||pair.attention)){

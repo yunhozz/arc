@@ -47,9 +47,9 @@ A native role receives one token in its brief and uses the tools `pair_send` and
 
 | `pair_wait` status | Meaning and action |
 | --- | --- |
-| `your_turn` | Carries `seq`, `next`, `from`, `kind`, `body`, `contentFingerprint`, `findings`, `remaining`, `references` and `deadlineAt`. Another call in the same turn returns the same content. When a Tester sees its own role in `from`, it runs every required check again and reports all of them. If `pair_send` then rejects `checks`, the turn accepts only the checks still unproven: leave out those that an earlier verdict on the same content proved, and send again. If a check left out failed this time, send `fail` with a finding for it. A reference of kind `resume-note` comes from Orchestrator, not from the partner. |
+| `your_turn` | Carries `seq`, `next`, `from`, `kind`, `body`, `contentFingerprint`, `findings`, `checkIds`, `remaining`, `references` and `deadlineAt`. Another call in the same turn returns the same content. `checkIds` lists the checks of a `verify` turn and is empty in other turns. Tester runs exactly these checks and reports no others; only the `not_run` rule in [Pair roles](#pair-roles) lets it leave one of them unrun. In the extra turn after an incomplete pass, the list holds only the remaining checks. If the files changed since that pass, it holds every required check again. A reference of kind `resume-note` comes from Orchestrator, not from the partner. |
 | `waiting` | The time elapsed and the partner is still working. Call again. |
-| `paused` | The pair waits for Orchestrator. This status returns at once. Stay available for the pair: a later call returns the next turn, `expired` or `ended`. |
+| `paused` | The pair waits for Orchestrator. The call returns this status only if the pair is still paused when `waitMs` has passed. If the pair resumes or ends earlier, the same call returns your next turn or `ended`, or `waiting` when the turn belongs to the partner. Call again until your next turn, `expired` or `ended`. |
 | `expired` | The waiting limit passed: the partner's turn limit plus 5 minutes. Report this to Orchestrator briefly and end. |
 | `ended` | Carries `state` and `endReason`. Send the final report and end. |
 
@@ -127,10 +127,10 @@ This example has a native Implementer and a bridge Tester:
 | Native, `on-demand` | Wait for the attention code `start_member` → `prepare-dispatch` → `pair-control` `attach` with `role` and `dispatchId` → spawn with the token that `attach` returned → `observe` `started`. `start_member` stays visible until `started` is recorded; DO NOT start a second role. |
 
 - `tokens` holds one token for each native member and the `watch` token for Orchestrator. They are shown only once. Put a member token only in that member's own brief, NEVER in a bridge brief, a message or a record. If a token is lost, use `reissue_token`; the old token becomes invalid.
-- The brief of a native member cites [Pair roles](#pair-roles) and [Pair messages](#pair-messages) and names the `pairId`, the token, every criterion ID, and, for a Tester, every check ID with its command. `pair_wait` does not repeat them.
+- The brief of a native member cites [Pair roles](#pair-roles) and [Pair messages](#pair-messages) and names the `pairId`, the token, every criterion ID, and, for a Tester, every check ID with its command. `pair_wait` names the check IDs of a turn but repeats neither the commands nor the criteria.
 - In the cooperative records a native role is identified by its agent ID and a bridge role by its `dispatchId`. The relay cannot record an assignment. Without the Implementer's assignment record, it cannot record that a finding is resolved and pauses with `record_held`.
 - If the first bridge run is rejected, `pair-open` returns that rejection and the pair ends as `failed` with `relay_failed`. Handle the assignment under the ordinary rules.
-- If the `pair-open` call was cut off, read `arc_pair_status` before anything else, and use `reissue_token` for an open pair whose tokens you did not receive.
+- If the `pair-open` call was cut off, read `arc_pair_status` before anything else. If `relay.generation` of the open pair is `0`, its relay never started and `pair-open` may still be running: DO NOT send `reissue_token` yet, and read the status again after about a minute. If it is still `0`, send `reissue_token` with `role: "watch"`, which also starts the relay. Once the relay has started, use `reissue_token` for every token you did not receive.
 
 ### While the pair is open
 
@@ -145,7 +145,7 @@ The relay prepares and records the task's checks and resolves its findings on Or
 
 **A native role that ended without a message.** The host's completion notice reaches only Orchestrator. If the pair has not ended, call `attach` with the member's `role`, then wake the same agent and give it the new token; `attach` makes the old token invalid. Do this even while the pair is still `open`. If the role ends without a message again, call `attach` again: the second counted `attach` in a turn ends the pair as `escalated` with `execution_failed`. The first `attach` after `pair-open` of a native `now` member is not counted. After each `attach`, read `arc_pair_status` and wake the role only if the pair has not ended. The relay itself notices only a role that makes no pair call within 5 minutes of its turn or its `attach`: it pauses the pair with `native_absent`, or ends it with `execution_failed` after a counted `attach`; a role that ended after such a call shows up only at the turn limit (`turn_overdue`).
 
-**A stopped relay.** `arc_pair_status` reports `relay.alive` but does not start a relay. The next `pair_wait` call or `arc_pair_control` request starts it again once. If `relay.alive` is `false` for an `open` pair and no native role or watch token is waiting, send `reissue_token` with `role: "watch"`.
+**A stopped relay.** If the relay of an `open` pair has stopped, `arc_pair_status`, `pair_wait`, an accepted `pair_send` and `arc_pair_control` each start it again, once per call. Only `arc_pair_status` does not start a relay that never started (`relay.generation` is `0`): `pair-open` is still running or was cut off, so follow the rule for a cut-off call in [Opening a pair](#opening-a-pair). When a relay stops a second time, the pair pauses with `relay_lost`. A relay counts as stopped when its process is gone and its last sign of life is more than 30 seconds old, so `relay.alive` can be `false` for a short time before a call starts it. If it stays `false` after that although `relay.generation` is not `0`, the start fails: read `arc_pair_status` again, and if it keeps failing, tell the user.
 
 **A paused pair.** The relay has stopped and starts again on `resume`. Handle the reason in `pauseReason` and the detail in `attention` first. `resume_condition_unmet` means that the condition below is not met.
 
@@ -178,7 +178,7 @@ Use a new `requestId` for each new control request. After `relay_busy`, read `ar
 
 - No answer came within 10 seconds. The request stays pending: repeat the same `requestId` with the same content.
 - The relay could not start. Repeat the same request in the same way; this tries the start again. If it keeps failing, tell the user.
-- ARC refused to cancel a running bridge. This answer is final for that `requestId`: when a repeated `cancel` returns `relay_busy` while `relay.alive` is `true`, check the bridge dispatch, then send `cancel` with a new `requestId`.
+- ARC refused to cancel a running bridge. This answer is final for that `requestId`, in an open and in a paused pair. When a repeated `cancel` still returns `relay_busy`, check the bridge dispatch, then send `cancel` with a new `requestId`. DO NOT decide this by `relay.alive`: the relay of a paused pair ends right after its answer.
 
 A repeated `attach` or `reissue_token` returns `allow` without the token. Get one with a new `reissue_token` request for that role. DO NOT send a new `attach` for this, because it can count as another wake.
 

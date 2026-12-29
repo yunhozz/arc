@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {claimGeneration, createPairRecord, createPairToken, listPairs, markSeen, readPairRecord, writeRelayHeartbeat} from '../../lib/runtime/pair-store.mjs';
+import {claimGeneration, createPairRecord, createPairToken, listPairs, markSeen, readMessage, readPairRecord, writePairRecord, writeRelayHeartbeat} from '../../lib/runtime/pair-store.mjs';
 import {controlPair, openPair, pairInputProblems, pairStatus, sendPairMessage, waitPairTurn} from '../../lib/runtime/pair-service.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
-import {PAIR_ID, member, openFixture, pairHome, pairRecord} from './pair-fixtures.mjs';
+import {PAIR_ID, SHA, member, openFixture, pairHome, pairRecord} from './pair-fixtures.mjs';
 
 const work={summary:'done',changedPaths:['src/a.mjs'],fixedFindingIds:[],focusedChecks:[],sectionsRead:[],stagingRequired:[]};
 const code=result=>result.error?.code??result.reasons?.[0]?.code;
@@ -85,9 +85,9 @@ test('T2 a brief publication failure after pair creation ends the pair',async t=
 });
 
 test('T5 the first Implementer round leaves all fixes available even after an earlier exchange',async t=>{
- const {userHome}=await nativePair(t,{rounds:[{seq:3,from:'arc_implementer',to:'arc_tester',messageRef:'fixture:work',
+ const {userHome,deps}=await nativePair(t,{rounds:[{seq:3,from:'arc_implementer',to:'arc_tester',messageRef:'fixture:work',
   contentFingerprint:null,officialFingerprint:null,changedPaths:[],checks:[],findingIds:[],contentUnchangedDuringCheck:false}]});
- const result=await pairStatus({context:{cwd:'/repo',workflowId:'wf-1',userHome},input:{pairIds:[PAIR_ID]}});
+ const result=await pairStatus({context:{cwd:'/repo',workflowId:'wf-1',userHome},input:{pairIds:[PAIR_ID]}},deps);
  assert.equal(result.pairs[0].remaining.fixRounds,3);
 });
 
@@ -266,9 +266,153 @@ test('control rejects unsafe resume options and reserved request suffixes',async
  assert.deepEqual(await listControls(userHome,PAIR_ID),[]);
 });
 
-test('watch receives no member turn or pause while polling',async t=>{
- const f=await nativePair(t,{state:'paused',pauseReason:'staging'});
- assert.deepEqual(await f.call(waitPairTurn,{tokens:[f.tokens.watch],waitMs:0}),{status:'waiting'});
+const statusContext=userHome=>({cwd:'/repo',workflowId:'wf-1',userHome});
+const sendWork=f=>f.call(sendPairMessage,{token:f.tokens.fixer,seq:1,kind:'work_done',body:work});
+const readStatus=(f,input={},extra={},context={})=>pairStatus({context:{...statusContext(f.userHome),...context},input},{...f.deps,...extra});
+const restartedPair={relay:{generation:2,restarts:1}};
+async function deadRelayPair(t,over){
+ const f=await nativePair(t,over);
+ assert.equal(await claimGeneration(f.userHome,PAIR_ID,{generation:1,pid:999999,startTime:'gone'},()=>false),true);
+ f.advance(31000);
+ return f;
+}
+
+test('an accepted send restarts a dead relay once after storing the message',async t=>{
+ for(const [over,mode] of [[{},'work'],[restartedPair,'lost']]){
+  const f=await deadRelayPair(t,over);
+  const stored=[],start=f.deps.startRelay;
+  f.deps.startRelay=async request=>{stored.push((await readMessage(f.userHome,PAIR_ID,1))?.kind);return start(request);};
+  assert.deepEqual(await sendWork(f),{accepted:true,seq:1,duplicate:false,next:'wait'});
+  assert.deepEqual([f.started.map(item=>item.mode),stored],[[mode],['work_done']]);
+ }
+});
+
+test('a repeated send restarts a dead relay and a rejected one does not',async t=>{
+ const f=await nativePair(t);
+ await sendWork(f);
+ f.advance(31000);
+ assert.equal(code(await f.call(sendPairMessage,{token:f.tokens.fixer,seq:1,kind:'work_done',body:{...work,summary:'other'}})),'turn_already_sent');
+ assert.deepEqual(f.started,[]);
+ assert.deepEqual(await sendWork(f),{accepted:true,seq:1,duplicate:true,next:'wait'});
+ assert.deepEqual(f.started.map(item=>item.mode),['work']);
+});
+
+test('status leaves the first relay start to a pair-open that is still running',async t=>{
+ const fixture=await openFixture(t,{fixer:'codex',judge:'codex'}),{context,input,f}=fixture;
+ const {currentGeneration}=await import('../../lib/runtime/pair-store.mjs');
+ const {processAlive,processStartTime}=await import('../../lib/runtime/role-supervisor.mjs');
+ let now=Date.now(),starts=0,during;
+ const deps={now:()=>now,startRelay:async({userHome,pairId})=>{
+  starts++;
+  const owner={generation:((await currentGeneration(userHome,pairId))?.generation??0)+1,pid:process.pid,startTime:processStartTime(process.pid)};
+  if(!await claimGeneration(userHome,pairId,owner,processAlive))throw Error('A relay already runs');
+  return owner;
+ },run:async()=>{
+  now+=31000;
+  during=await pairStatus({context,input:{}},deps);
+  return {decision:'allow'};
+ }};
+ const opened=await openPair({context,input},deps);
+ assert.deepEqual([opened.decision,code(opened),starts],['allow',undefined,1]);
+ assert.deepEqual(during.pairs.map(pair=>[pair.state,pair.relay.generation,pair.relay.alive]),[['open',0,false]]);
+ assert.equal((await readPairRecord(f.userHome,opened.pairId)).state,'open');
+});
+
+test('a failed relay start leaves the send result and the status unchanged',async t=>{
+ const f=await deadRelayPair(t);
+ let attempts=0;
+ f.deps.startRelay=async()=>{attempts++;throw Error('no relay');};
+ assert.deepEqual(await sendWork(f),{accepted:true,seq:1,duplicate:false,next:'wait'});
+ assert.equal(attempts,1);
+ const status=await readStatus(f);
+ assert.deepEqual([status.decision,status.pairs[0].state,status.pairs[0].relay.alive,attempts],['allow','open',false,2]);
+});
+
+test('status restarts a dead relay once, however often it reads the pair',async t=>{
+ for(const [over,mode] of [[{},'work'],[restartedPair,'lost']]){
+  const f=await deadRelayPair(t,over);
+  let reads=0;
+  const status=await readStatus(f,{waitMs:2000},{sleep:async ms=>{reads++;f.advance(ms);}});
+  assert.deepEqual([f.started.map(item=>item.mode),reads,status.pairs.map(pair=>pair.state)],[[mode],4,['open']]);
+ }
+});
+
+test('send and status start no relay that lives, sleeps, is not needed or belongs to another workflow',async t=>{
+ const {processStartTime}=await import('../../lib/runtime/role-supervisor.mjs');
+ const live=await nativePair(t);
+ await readStatus(live);await sendWork(live);
+ assert.deepEqual(live.started,[]);
+ const sleeping=await nativePair(t);
+ await claimGeneration(sleeping.userHome,PAIR_ID,{generation:1,pid:process.pid,startTime:processStartTime(process.pid)},()=>false);
+ sleeping.advance(3600000);
+ await readStatus(sleeping);assert.equal((await sendWork(sleeping)).accepted,true);
+ assert.deepEqual(sleeping.started,[]);
+ for(const [over,sent] of [[{state:'paused',pauseReason:'requested'},'pair_paused'],[{state:'passed',endReason:'verified',turn:null},'pair_closed']]){
+  const f=await deadRelayPair(t,over);
+  assert.equal((await readStatus(f,{pairIds:[PAIR_ID]})).pairs[0].state,over.state);
+  assert.equal(code(await sendWork(f)),sent);
+  assert.deepEqual(f.started,[]);
+ }
+ const other=await deadRelayPair(t);
+ for(const context of [{workflowId:'wf-2'},{cwd:'/other'}])assert.deepEqual((await readStatus(other,{pairIds:[PAIR_ID]},{},context)).pairs,[]);
+ assert.deepEqual(other.started,[]);
+});
+
+test('a role waits through a pause until waitMs has passed',async t=>{
+ const f=await nativePair(t,{state:'paused',pauseReason:'staging'}),start=f.deps.now();
+ const wait=waitMs=>f.call(waitPairTurn,{tokens:[f.tokens.fixer],waitMs});
+ assert.deepEqual([await wait(0),f.deps.now()-start],[{status:'paused',pauseReason:'staging'},0]);
+ assert.deepEqual([await wait(12000),f.deps.now()-start],[{status:'paused',pauseReason:'staging'},12000]);
+});
+
+test('a waiting role learns that a paused pair resumed, ended or reached the limit',async t=>{
+ const waitUntil=async changes=>{
+  const f=await nativePair(t,{state:'paused',pauseReason:'requested'}),{sleep}=f.deps;
+  f.deps.sleep=async ms=>{
+   await sleep(ms);
+   await writePairRecord(f.userHome,{...await readPairRecord(f.userHome,PAIR_ID),pauseReason:null,...changes},{generation:0,now:f.deps.now()});
+  };
+  return f.call(waitPairTurn,{tokens:[f.tokens.fixer],waitMs:60000});
+ };
+ const turn=await waitUntil({state:'open'});
+ assert.deepEqual([turn.status,turn.seq,turn.next],['your_turn',1,'work']);
+ assert.deepEqual(await waitUntil({state:'cancelled',endReason:'orchestrator',turn:null}),{status:'ended',state:'cancelled',endReason:'orchestrator'});
+ const late=await nativePair(t,{state:'paused',pauseReason:'requested'}),start=late.deps.now();
+ // 65 minutes is the limit; 10 seconds of it are left.
+ await markSeen(late.userHome,PAIR_ID,'arc_implementer',{seq:1,at:start,waitingSince:start-3890000});
+ assert.deepEqual(await late.call(waitPairTurn,{tokens:[late.tokens.fixer],waitMs:60000}),{status:'expired'});
+ assert.equal(late.deps.now()-start,10000);
+});
+
+test('a verify turn names the checks that the relay accepts and other turns name none',async t=>{
+ const round=(seq,from,letter,checks=[])=>({seq,from,to:from==='arc_tester'?'arc_implementer':'arc_tester',messageRef:'fixture:'+seq,
+  contentFingerprint:SHA(letter),officialFingerprint:SHA(letter),changedPaths:[],checks,findingIds:[],contentUnchangedDuringCheck:from==='arc_tester'?true:null});
+ const work1=round(1,'arc_implementer','c');
+ const incomplete=round(2,'arc_tester','c',[{checkId:'K1',intentId:'i1',verdict:'proven'},{checkId:'K2',intentId:'i2',verdict:'cancelled'}]);
+ for(const [seq,letter,rounds,expected] of [
+  [2,'c',[work1],['K1','K2']],
+  [3,'c',[work1,incomplete],['K2']],
+  [4,'d',[work1,incomplete],['K1','K2']], // The files changed during turn 3.
+ ]){
+  const f=await nativePair(t,{rounds,turn:{...pairRecord().turn,seq,actor:'arc_tester',next:'verify',contentBefore:{fingerprint:SHA(letter),outside:{}}}});
+  const turn=await f.call(waitPairTurn,{tokens:[f.tokens.judge],waitMs:0});
+  assert.deepEqual([turn.status,turn.checkIds],['your_turn',expected]);
+  const checks=expected.map(checkId=>({checkId,run:'passed',verdict:'proven',command:'true',exitCode:0,evidence:'fixture'}));
+  const body={result:'pass',checks,criteria:[{id:'C1',verdict:'proven',evidence:'fixture'}],findings:[],resolvedFindingIds:[]};
+  assert.equal((await f.call(sendPairMessage,{token:f.tokens.judge,seq,kind:'verdict',body})).accepted,true);
+ }
+ for(const next of ['work','fix']){
+  const f=await nativePair(t,{turn:{...pairRecord().turn,next}});
+  assert.deepEqual((await f.call(waitPairTurn,{tokens:[f.tokens.fixer],waitMs:0})).checkIds,[]);
+ }
+});
+
+test('watch receives a pause but no member turn while polling',async t=>{
+ const f=await nativePair(t,{state:'paused',pauseReason:'requested'}),start=f.deps.now();
+ assert.deepEqual(await f.call(waitPairTurn,{tokens:[f.tokens.watch],waitMs:60000}),{status:'paused',pairId:PAIR_ID,pauseReason:'requested'});
+ assert.equal(f.deps.now(),start);
+ const staging=await nativePair(t,{state:'paused',pauseReason:'staging',attention:{code:'staging',paths:['src/a.mjs']}});
+ assert.deepEqual(await staging.call(waitPairTurn,{tokens:[staging.tokens.watch],waitMs:0}),{status:'attention',pairId:PAIR_ID,code:'staging',paths:['src/a.mjs']});
  const open=await nativePair(t);
  assert.deepEqual(await open.call(waitPairTurn,{tokens:[open.tokens.watch],waitMs:0}),{status:'waiting'});
 });

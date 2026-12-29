@@ -329,6 +329,7 @@
         "decidePairTurn",
         "messageProblems",
         "parsePairBlock",
+        "requestedChecks",
         "runPairRelay",
         "secretFree",
         "startPairRelay"

@@ -1162,7 +1162,7 @@ test('service reissue returns a token once and invalidates the previous watch to
  const result=await controlPair(request,deps);
  assert.equal(result.decision,'allow');
  assert.equal(typeof result.token,'string');
- for(const [token,expected] of [[old.token,'pair_token_invalid'],[result.token,'waiting']]){
+ for(const [token,expected] of [[old.token,'pair_token_invalid'],[result.token,'paused']]){
   const waited=await waitPairTurn({userHome:f.home,env:{},input:{tokens:[token],waitMs:0}},deps);
   assert.equal(waited.error?.code??waited.status,expected);
  }

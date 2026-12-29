@@ -110,7 +110,7 @@ export function parsePairBlock(output:string):{kind:string;seq:number;body:objec
  }
 }
 
-function requestedChecks(pair:PairRecord,turn:PairTurn) {
+export function requestedChecks(pair:PairRecord,turn:PairTurn) {
  const lastWork=pair.rounds.findLastIndex(round=>round.seq<turn.seq && round.from===pair.members.find(member=>member.part==='fixer')?.role);
  const previous=pair.rounds.slice(lastWork+1).filter(round=>round.seq<turn.seq && round.from===turn.actor &&
   round.contentFingerprint===turn.contentBefore.fingerprint);

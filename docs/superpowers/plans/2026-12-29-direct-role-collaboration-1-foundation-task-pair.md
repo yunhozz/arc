@@ -1773,13 +1773,13 @@ ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_harn
 **Files:**
 - 변경: `src/runtime/pair-service.mts`(`sendPairMessage`, `waitPairTurn`, `pairStatus`), `src/runtime/pair-relay.mts`(`requestedChecks`를 export), `src/mcp/pair-server.mts`(도구 설명이 바뀔 때만)
 - 문서: `shared/skill/references/pair-collaboration-common.md`, `codex/skill/references/pair-collaboration.md`
-- 테스트·고정 값: `tests/node/pair-service.test.mjs`, `tests/node/mcp-pair-server.test.mjs`, `MANIFEST.sha256`
+- 테스트·고정 값: `tests/node/pair-service.test.mjs`, `tests/node/mcp-pair-server.test.mjs`, `tests/node/pair-relay.test.mjs`(멈춘 짝의 감시 token을 기대하는 값 하나), `tests/node/fixtures/runtime-exports.json`(`requestedChecks`), `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B9c
 - After: P1-T7, P1-T8, P1-T9, P1-T10
-- Paths: `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `src/mcp/pair-server.mts`, `shared/skill/references/pair-collaboration-common.md`, `codex/skill/references/pair-collaboration.md`, `tests/node/pair-service.test.mjs`, `tests/node/mcp-pair-server.test.mjs`
-- Shared: `MANIFEST.sha256` (in-task), `baselineHash` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
+- Paths: `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `src/mcp/pair-server.mts`, `shared/skill/references/pair-collaboration-common.md`, `codex/skill/references/pair-collaboration.md`, `tests/node/pair-service.test.mjs`, `tests/node/mcp-pair-server.test.mjs`, `tests/node/pair-relay.test.mjs`
+- Shared: `tests/node/fixtures/runtime-exports.json` (in-task), `MANIFEST.sha256` (in-task), `baselineHash` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
 - Serial reason: P1-T10의 문서를 고치고 P1-T9와 `MANIFEST.sha256`이 겹친다.
 
 **Interfaces:**
@@ -1788,14 +1788,15 @@ ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_harn
 
 **Spec과 AC:** 4.5의 재시작, 4.7의 `pair_wait`, O21. AC7
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 아래 경우를 더한다. `watch receives no member turn or pause while polling`은 새 동작에 맞게 고친다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 아래 경우를 더한다. `watch receives no member turn or pause while polling`은 새 동작에 맞게 고친다.
 
 | 경우 | 결과 |
 |---|---|
-| `open`인데 전달 프로그램이 죽음, `pair_send`가 받아들여짐 | 메시지를 저장한 뒤 `work`로 한 번 시작. 시작이 실패해도 전송 결과는 그대로 |
+| `open`인데 전달 프로그램이 죽음, `pair_send`가 받아들여짐(같은 내용을 다시 보낸 `duplicate: true` 포함) | 메시지를 저장한 뒤 `work`로 한 번 시작. 시작이 실패해도 전송 결과는 그대로 |
 | 같은 상태에서 `pair-status` | 한 번 시작하고 상태를 돌려줌. `waitMs` 안에서 여러 번 읽어도 한 번 |
 | 이미 한 번 재시작한 뒤 다시 죽음 | 두 명령 모두 `lost`로 시작 |
 | 살아 있거나 잠든 전달 프로그램, `paused`나 끝난 짝, 다른 workflow의 짝 | 시작하지 않음 |
+| 전달 프로그램이 아직 한 번도 시작하지 않은 짝(`pair-open`이 첫 bridge를 시작하는 중)에 `pair-status` | 30초가 지나도 시작하지 않음. `pair-open`이 직접 시작하며, `pair-open`이 끊겼으면 `reissue_token`이 시작 |
 | `paused`에서 역할이 `waitMs`를 두고 기다림 | `waitMs`가 지난 뒤 `paused`. `waitMs: 0`이면 바로 `paused` |
 | 기다리는 동안 재개되어 자기 차례가 됨 | `your_turn` |
 | 기다리는 동안 짝이 끝나거나 대기 한도를 넘김 | `ended`, `expired` |
@@ -1804,13 +1805,13 @@ ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_harn
 | Tester의 첫 검증, 통과했지만 검사가 남은 뒤의 차례, `content_changed` 뒤의 차례 | `checkIds`가 전체, 남은 검사, 전체 |
 | Implementer의 차례 | `checkIds`가 빈 목록 |
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/pair-service.test.mjs`. 예상: 새 경우가 실패한다.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/pair-service.test.mjs`. 예상: 새 경우가 실패한다.
 
-- [ ] **3단계: 구현.** 기존 `relayAlive`와 `restart`를 함께 쓴다. `pair-status`는 읽은 짝 중 자기 workflow의 `open` 짝에만 적용하고, 시작이 실패해도 상태를 돌려준다. `checkIds`는 전달 프로그램이 판정에 쓰는 `requestedChecks`로 구한다.
+- [x] **3단계: 구현.** 기존 `relayAlive`와 `restart`를 함께 쓴다. `pair-status`는 읽은 짝 중 자기 workflow의 `open` 짝에만 적용하고, 시작이 실패해도 상태를 돌려준다. `checkIds`는 전달 프로그램이 판정에 쓰는 `requestedChecks`로 구한다.
 
-- [ ] **4단계: 문서.** 공통 문서에서 `your_turn`의 `checkIds`, `paused` 행, `A stopped relay`를 새 동작으로 고친다. 이전 차례의 보낸 역할로 남은 검사를 추측하게 하는 문장은 `checkIds`로 바꾼다. Codex 연결 문서의 감시 항목도 고친다.
+- [x] **4단계: 문서.** 공통 문서에서 `your_turn`의 `checkIds`, `paused` 행, `A stopped relay`를 새 동작으로 고친다. 이전 차례의 보낸 역할로 남은 검사를 추측하게 하는 문장은 `checkIds`로 바꾼다. Codex 연결 문서의 감시 항목도 고친다.
 
-- [ ] **5단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **5단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-tools.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-api.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/platform-registry.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/composite-instructions.test.mjs tests/node/rule-pins.test.mjs
@@ -1818,7 +1819,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test
 
 **필수 검사:** task Tester, 5단계의 테스트, BUILD-CHECK, MANIFEST-CHECK
 **관련 테스트와 이유:** 바뀐 세 함수를 직접 쓰거나 도구로 부르는 테스트와 고친 문서를 읽는 테스트다.
-**고정한 테스트와 생성물:** `MANIFEST.sha256`(in-task)
+**고정한 테스트와 생성물:** `MANIFEST.sha256`(in-task), `tests/node/fixtures/runtime-exports.json`(in-task)
 **보류 조건:** 짝 기록의 형식이나 판정 규칙을 바꿔야 통과함
 **Commit:** `fix(runtime): 짝 대기와 전달 프로그램 재시작을 설계와 맞춤`
 
@@ -2081,3 +2082,5 @@ Git integration 3개에는 `ARC_RUN_GIT_INTEGRATION=1`을 붙인다. `role-bridg
 | 3 | 2026-12-29 | contract | P1-T7 | 도구 수를 고정한 `mcp-management.test.mjs` 추가, 활성 설정이 없을 때의 거부(Standalone은 P3-T3), 세대를 얻은 뒤의 시작 실패 처리, 범위 밖 변경의 계산 기준 |
 | 4 | 2026-12-29 | contract | P1-T8 | P1-T7이 남긴 플랫폼 목록의 중복을 `platform-registry` 테스트가 찾음. 상수 하나로 모으고 그 줄만 예외로 두며, 관련 테스트 셋을 필수 명령에 더함 |
 | 5 | 2026-12-29 | contract | P1-T9, P1-T10, P1-T11, P1-T12, P1-T14 | 껐다 켤 때 사용자의 권한 선택 유지와 manifest를 맞춘 전체 설치 테스트(P1-T9), 빠졌던 Python 계약 테스트(P1-T10), 설계와 다른 대기·재시작과 검사 목록(P1-T14 추가), 이에 따른 순서 |
+| 6 | 2026-12-29 | contract | P1-T14 | `requestedChecks` export와 감시 token의 새 동작 때문에 바뀌는 고정 값 두 파일(`runtime-exports.json`, `pair-relay.test.mjs`)을 파일 목록에 더함 |
+| 7 | 2026-12-29 | contract | P1-T14 | 같은 내용을 다시 보낸 전송도 재시작하고, 전달 프로그램이 시작된 적 없는 짝은 `pair-status`가 시작하지 않음. 첫 bridge 시작이 30초를 넘는 동안 상태를 읽으면 `pair-open`이 실패하는 경합을 Tester가 재현함 |

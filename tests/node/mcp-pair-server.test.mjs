@@ -12,7 +12,7 @@ import {createCoreGuard, createRuntimeLoader} from '../../lib/mcp/tools.mjs';
 import {createPairRecord, createPairToken} from '../../lib/runtime/pair-store.mjs';
 import {openRoot} from '../../lib/safe-fs/index.mjs';
 import {loadNative} from '../../lib/safe-fs/native.mjs';
-import {PAIR_ID, pairHome, pairRecord} from './pair-fixtures.mjs';
+import {PAIR_ID, member, pairHome, pairRecord} from './pair-fixtures.mjs';
 
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const packageVersion = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).version;
@@ -164,12 +164,15 @@ test('the real process lists two tools, answers in JSON lines and ends with stdi
 
 test('closing stdin ends the process during a long wait', {timeout: 60000}, async t => {
   const {userHome, child, output, exited, request, send} = await startProcess(t);
-  const watch = createPairToken(PAIR_ID);
-  await createPairRecord(userHome, pairRecord({state: 'paused', pauseReason: 'requested', watchTokenHash: watch.hash}));
-  const wait = waitMs => ({name: 'pair_wait', arguments: {tokens: [watch.token], waitMs}});
-  assert.deepEqual(body((await request(2, 'tools/call', wait(0))).result), {status: 'waiting'});
+  const fixer = createPairToken(PAIR_ID);
+  await createPairRecord(userHome, pairRecord({state: 'paused', pauseReason: 'requested', members: [
+    member('arc_implementer', {route: 'native', agentId: 'a1', tokenHash: fixer.hash}), member('arc_tester', {start: 'on-demand', dispatchId: null}),
+  ]}));
+  const wait = waitMs => ({name: 'pair_wait', arguments: {tokens: [fixer.token], waitMs}});
+  assert.deepEqual(body((await request(2, 'tools/call', wait(0))).result), {status: 'paused', pauseReason: 'requested'});
   send({id: 3, method: 'tools/call', params: wait(570000)});
   await request(4, 'tools/list', {});
+  assert.equal(output.stdout.includes('"id":3'), false);
   const closedAt = Date.now();
   child.stdin.end();
   assert.deepEqual(await exited, {code: 0, signal: null});
