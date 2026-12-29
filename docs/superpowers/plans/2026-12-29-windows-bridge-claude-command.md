@@ -1,9 +1,9 @@
 # Windows bridge 위임: Claude 명령 도구와 보류 해제 구현 계획 (plan 2)
 
-- 버전: v3 (v2는 2026-12-29 사용자 승인. v3은 사용자가 맡긴 개정 승인)
+- 버전: v4 (v2는 2026-12-29 사용자 승인. v3과 v4는 사용자가 맡긴 개정 승인)
 - 작성일: 2026-12-29
-- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v4, SHA-256 `100349e90f26b1646bf48949fab6fb46144c1ece6d1359f0064ea0c154099f25`
-- 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)는 사용자가 맡긴 개정 승인으로 처리했다
+- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
+- 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
 - 대상: 브랜치 `feat/windows-bridge`. 시작점은 plan 1의 WC-07이 승인되고 커밋된 HEAD
 - 난이도와 위험도: Architectural, high. 작업마다 새 Implementer와 새 Tester
 - plan 사이의 의존: `2026-12-29-windows-bridge-codex.md`(plan 1)의 K1(WC-03), K2(WC-04), K3(WC-05)과 생성물 통합(WC-07)이 끝나야 시작한다
@@ -240,7 +240,7 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
 - [ ] 1. 실패하는 테스트를 쓴다.
   - `win32 Claude writers use restricted mode and the command tool`: Implementer와 Tester의 전체 인자를 spec 4.8 표와 비교한다. `--safe-mode`와 `Bash`가 없고, `--tools`는 `Read,Grep,Glob,Write,Edit`와 `Read,Grep,Glob`, `--allowedTools`는 `mcp__bridge_shell__run`, `--strict-mcp-config` 다음은 `--mcp-config <경로>`다. resume도 같다(AC3).
   - `win32 Claude writer settings hold only permission rules`: `JSON.parse(settings)`가 `{permissions: {allow: ['Read(//c/u/.claude/skills/arc/**)'], deny: ['Edit(./.git/**)', 'Edit(./.codex/**)']}}`와 같다(`claudeHome`은 `C:\u\.claude`).
-  - `the Windows guidance is appended only for win32 Claude writers`: 지침 뒤에 빈 줄과 추가문이 오고, 다른 구성에는 없다. 추가문은 spec 4.6 글과 같다.
+  - `the Windows guidance is appended only for win32 Claude writers`: 지침 뒤에 빈 줄과 추가문이 오고, 다른 구성에는 없다. 추가문은 spec 4.6 글에서 `<S>`를 이 위임의 scratch 절대 경로로 바꾼 것과 같다.
   - `other Claude configurations keep their arguments`: 읽기 역할과 macOS, Linux 인자가 기존 golden과 같다(AC1).
   - `the command tool files live in the artifact folder`: 정책 파일과 MCP 설정의 내용이 spec 4.7의 모양과 같고 위치는 `artifactDir`다. `denied`는 존재하는 CLI 홈 폴더만 담고, `sandboxArgs`의 profile 이름은 `arc_bridge_<dispatch id에서 '-'를 뺀 값>`이다. 이미 `codex-home`이 있으면 `reasonCode: 'execution_failed'`다(AC16).
   - `the policy file carries no removed variable`: 부모 환경에 `ANTHROPIC_API_KEY=secret-value`가 있어도 파일에 그 값이 없다(AC16).

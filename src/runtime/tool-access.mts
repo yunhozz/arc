@@ -233,11 +233,14 @@ const browserConditions = {
 
 function configHasEntry(config:string, section:RegExp, entry:RegExp) {
   // The installed runtime has no TOML parser. Match both tokens anywhere outside comments.
-  const uncommented = config.replace(/("""(?:\\[\s\S]|[^\\])*?"""|'''[\s\S]*?'''|"(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*')|#[^\r\n]*/g, (_match, quoted) => {
+  // A multiline string may end with up to two quotes of its own, so it closes with three to five.
+  const uncommented = config.replace(/("""(?:\\[\s\S]|"{1,2}(?!")|[^"\\])*"{3,5}|'''(?:'{1,2}(?!')|[^'])*'{3,5}|"(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*')|#[^\r\n]*/g, (_match, quoted) => {
     if (!quoted) return '';
     if (!quoted.startsWith('"')) return quoted;
-    return quoted.replace(/\\(?:u([\da-fA-F]{4})|U([\da-fA-F]{8})|.)/g, (escape:string, short:string|undefined, long:string|undefined) =>
-      short || long ? String.fromCodePoint(Number.parseInt(short ?? long!, 16)) : escape);
+    return quoted.replace(/\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|U([\da-fA-F]{8})|.)/g, (escape:string, ...digits:Array<string|undefined>) => {
+      const hex = digits.slice(0, 3).find(Boolean);
+      return hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : escape;
+    });
   });
   return section.test(uncommented) && entry.test(uncommented);
 }
@@ -257,7 +260,8 @@ async function codexUserProfileConflict({grants, worktree, homes, io}:PreflightC
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
         return hold;
       }
-      if (configHasEntry(config, /(?<![\w-])permissions(?![\w-])/, /(?<![\w-])arc_bridge(?![\w-])/)) return hold;
+      // Codex merges a trusted config into a profile of the same name; Windows dispatches use arc_bridge_<32 hex digits>.
+      if (configHasEntry(config, /(?<![\w-])permissions(?![\w-])/, /(?<![\w-])arc_bridge(?:_[0-9a-f]{32})?(?![\w-])/)) return hold;
       if (grants.network === 'domains' && configHasEntry(config,
         /(?<![\w-])shell_environment_policy(?![\w-])/, /(?<![\w-])exclude(?![\w-])/)) return hold;
     }

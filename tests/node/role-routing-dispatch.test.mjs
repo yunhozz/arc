@@ -378,7 +378,7 @@ test('legacy dispatch observe cancel and watch label', async t => {
 });
 
 test('default bridge policy passes G1 and GK1, holds Desktop and requires per-call escalation for G2', () => {
-  assert.deepEqual(BRIDGE_GATE_RESULTS, {G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval'});
+  assert.deepEqual(BRIDGE_GATE_RESULTS, {G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval', GW1: 'unmeasured', GW2: 'unmeasured'});
   assert.equal(Object.isFrozen(BRIDGE_GATE_RESULTS), true);
   assert.deepEqual(DESKTOP_CHECKLIST_PASSED, {'claude-desktop': false, 'codex-desktop': false});
   assert.equal(DEFAULT_POLICY.gates, BRIDGE_GATE_RESULTS);
@@ -1721,6 +1721,17 @@ test('prepare-dispatch reports each invalid value', async t => {
   assert.equal(await leaseCount(f), 0);
 });
 
+test('prepare-dispatch rejects policy and windowsSandbox keys', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const {code, json} = await runRequest(f, 'prepare-dispatch', {hostPlatform: 'claude', executionEnvironment: 'claude-cli',
+    expectedRevision: f.revision, ...request('arc_tester'), policy: {gates: {GW1: 'pass', GW2: 'pass'}}, windowsSandbox: {osRelease: '10.0.26200'}});
+  assert.equal(code, 2);
+  assert.deepEqual(codes(json), ['invalid_request']);
+  assert.deepEqual(invalidOf(json), ['policy', 'windowsSandbox'].map(key => [key, 'not_allowed', 'key not accepted by this command']));
+  assert.equal(await leaseCount(f), 0);
+});
+
 test('prepare-dispatch rejects arc_qa without writes', async t => {
   const f = await legacyDispatchFixture(t);
   const {gitCommonDir} = await resolveWorktree(f.cwd);
@@ -1953,7 +1964,8 @@ test('Codex profile mode holds when user config defines permissions.arc_bridge',
       for (const definition of ['permissions = { arc_bridge = { extends = ":workspace" } }', "[permissions.'arc_bridge']",
         '[permissions]\nmarker = """\n[x]\n"""\narc_bridge = {}',
         '[permissions]\nmarker = [\n["x"]\n]\narc_bridge = {}',
-        '[permissions]\nother = true\n[unrelated]\narc_bridge = {}']) {
+        '[permissions]\nother = true\n[unrelated]\narc_bridge = {}',
+        String.raw`[permissions."\x61rc_bridge"]`]) {
         await t.test(definition, async () => {
           await fs.writeFile(file, definition + '\n');
           const held = await prepare(f, assignment(), {context});
@@ -1972,6 +1984,32 @@ test('Codex profile mode holds when user config defines permissions.arc_bridge',
       const sandbox = await prepare(f, request('arc_tester'), {context});
       assert.equal(sandbox.decision, 'allow', JSON.stringify(sandbox.reasons));
     });
+  }
+});
+
+test('a config that names a dispatch profile holds', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  await fs.mkdir(path.join(f.cwd, '.codex'), {recursive: true});
+  const name = 'arc_bridge_0123456789abcdef0123456789abcdef';
+  const held = [`[permissions.${name}]`, `permissions."${name}".extends = ":workspace"`, `permissions = { ${name} = { extends = ":workspace" } }`,
+    String.raw`[permissions."\u0061rc_bridge_0123456789abcdef0123456789abcde\U00000066"]`, `["permissions".'${name}'.filesystem]`,
+    String.raw`[permissions."\x61rc_bridge_0123456789abcdef0123456789abcde\x66".filesystem]`, String.raw`["\x70ermissions".${name}]`,
+    // Four closing quotes: the string ends with a quote, so the next "#" is a key and not a comment.
+    `permissions = { x = { description = """b"""" }, "#" = {}, ${name} = {} }`, `permissions = { x = { description = '''b'''' }, '#' = {}, ${name} = {} }`];
+  const allowed = [`# [permissions.${name}]`, '[permissions.arc_bridge_other]', `[permissions.${name}0]`, `[permissions.${name.slice(0, -1)}]`, `[permissions.my_${name}]`,
+    String.raw`[permissions."\\x61rc_bridge_0123456789abcdef0123456789abcdef"]`, String.raw`[permissions.'\x61rc_bridge_0123456789abcdef0123456789abcdef']`];
+  for (const file of [path.join(f.codexHome, 'config.toml'), path.join(f.cwd, '.codex', 'config.toml')]) {
+    for (const [definitions, decision] of [[held, 'hold'], [allowed, 'allow']]) {
+      for (const definition of definitions) {
+        await fs.writeFile(file, definition + '\n');
+        const result = await prepare(f, request('arc_tester', {toolAccess: toolAccessRequest({network: 'loopback'})}));
+        if (result.decision === 'allow') await cancel(f, result.dispatchId);
+        assert.equal(result.decision, decision, `${file}: ${definition}`);
+        assert.deepEqual(codes(result), decision === 'hold' ? ['permission_scope_unverified'] : [], definition);
+      }
+    }
+    await fs.rm(file);
   }
 });
 
@@ -2469,6 +2507,7 @@ test('Codex domains prepare holds when either config defines a shell environment
     ['user table', path.join(f.codexHome, 'config.toml'), '[shell_environment_policy]\nexclude = ["SECRET_*"]\n'],
     ['project inline table', path.join(projectConfig, 'config.toml'), "shell_environment_policy = { 'exclude' = [] }\n"],
     ['project dotted key', path.join(projectConfig, 'config.toml'), 'shell_environment_policy."excl\\u0075de" = []\n'],
+    ['project hex escape', path.join(projectConfig, 'config.toml'), 'shell_environment_policy."e\\x78clude" = []\n'],
     ['user multiline string', path.join(f.codexHome, 'config.toml'), '[shell_environment_policy]\nmarker = """\n[x]\n"""\nexclude = []\n'],
     ['project multiline array', path.join(projectConfig, 'config.toml'), '[shell_environment_policy]\nmarker = [\n["x"]\n]\nexclude = []\n'],
   ]) {

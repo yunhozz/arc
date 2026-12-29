@@ -1,9 +1,9 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v5 (v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B)
+- 버전: v6 (v2는 2026-12-29 사용자 승인. v3~v6은 사용자가 맡긴 개정 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과)
 - 작성일: 2026-12-29
-- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v4, SHA-256 `100349e90f26b1646bf48949fab6fb46144c1ece6d1359f0064ea0c154099f25`
-- 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)는 사용자가 맡긴 개정 승인으로 처리했다
+- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
+- 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
 - 대상: 브랜치 `feat/windows-bridge`, 기준 `7021be7388fd7f31db1a31cfebbf9d8f573bde1f`
 - 난이도와 위험도: Architectural, high. 작업마다 새 Implementer와 새 Tester
 - plan 사이의 의존: 이 plan은 다른 plan에 의존하지 않는다. `2026-12-29-windows-bridge-claude-command.md`(plan 2)가 이 plan의 K1, K2, K3에 의존한다
@@ -169,7 +169,7 @@ export function judgeCheck(kind, records, observed, control)       // {verdict, 
 
 ## WC-01B 샌드박스 안의 TEMP 측정
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 관문 G1의 mxc 실행에서 모두 명령이 본 `TEMP`가 지정한 scratch와 달랐다(`tempMatches: false`, `unelevated`에서는 같음). scratch 경로에 직접 쓰는 것은 허용됐다. 명령이 실제로 보는 `TEMP`에 쓸 수 있는지, 안에서 다시 지정할 수 있는지 재어 K8의 `TEMP`/`TMP` 처리 방법을 정한다. G1의 판정은 바꾸지 않는다.
 
@@ -196,7 +196,9 @@ export function judgeCheck(kind, records, observed, control)       // {verdict, 
 | T4 | `codex exec`에 `shell_environment_policy.set.TEMP`와 `TMP`를 준 경우(제품의 writer 인자와 같음) T1과 T2 |
 
 - [x] 3. 이 측정은 통과와 실패를 정하지 않고 사실만 적는다. 확인하지 못한 값은 `null`이다.
-- [ ] 4. Orchestrator가 결과로 K8을 정한다. 보이는 `TEMP`에 쓸 수 없으면 다시 지정하는 방법을 넣고, 어느 방법도 안 되면 사용자에게 알린다. 이 결과 전에는 WC-04를 시작하지 않는다.
+- [x] 4. Orchestrator가 결과로 K8을 정한다. 보이는 `TEMP`에 쓸 수 없으면 다시 지정하는 방법을 넣고, 어느 방법도 안 되면 사용자에게 알린다. 이 결과 전에는 WC-04를 시작하지 않는다.
+
+**결과(2026-12-29)**: 결과 JSON sha256 `8a0a28a31f349cbe1f79df7969ead139a75d82b335edb2ead7228f7a865cac63`. 여섯 조건 모두 끝까지 쟀고 남은 경로와 시스템 변경이 없다. mxc가 명령마다 쓰기 가능한 전용 `TEMP`를 만들고 끝나면 지운다. 인자로 준 값은 덮어쓴다. K8은 이 폴더를 그대로 쓰기로 했다(spec 2.4, J42). WC-04의 `write-scratch`는 `TEMP`가 아니라 `scratch` 절대 경로에 쓴다.
 
 **필수 검사**: WC-01과 같은 세 검사와 `node scripts/probes/codex-exec-win32.mjs temp`의 종료 코드 확인.
 
@@ -297,7 +299,7 @@ node codex-exec-win32.mjs run
 
 ## WC-03 정책 인자, 사유 코드, 관문 데이터, Codex 인자 (K1, K4, K5, K8의 Codex)
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 정책 인자의 단일 출처와 정적 보류 판정을 만들고 win32 Codex 인자를 바꾼다. 제품은 `GW1` 때문에 계속 보류한다.
 
@@ -330,7 +332,7 @@ buildBridgeInvocation({..., windowsSandbox?: {osRelease?: string}});
 
 **단계**
 
-- [ ] 1. 실패하는 테스트를 쓴다.
+- [x] 1. 실패하는 테스트를 쓴다.
   - `windowsSandboxArgs matches spec 4.1`: `W = 'C:\\w'`, `S = 'C:\\t\\s'`, `denied = ['C:\\b', 'C:\\a', 'C:\\b']`, `profileId = '0123456789abcdef0123456789abcdef'`로 세 종류의 배열 전체를 비교한다. `workspace-loopback`의 기대값은 아래와 같다. 값마다 앞에 `-c`가 있다.
 
 ```js
@@ -356,12 +358,12 @@ buildBridgeInvocation({..., windowsSandbox?: {osRelease?: string}});
   - `Windows reason codes carry the approved wording`: spec 4.4의 네 문구를 글자까지 비교한다. `WINDOWS_SANDBOX_HOLD_CODES`는 네 코드와 `platform_sandbox_unmeasured`다(AC10).
   - `prepare-dispatch rejects policy and windowsSandbox keys`(`role-routing-dispatch`): `executeWorkflowRequest` 입력에 두 키를 넣으면 `invalid_request`이고 `invalidFields`에 `not_allowed`가 있다. `mcp-tools`에서는 모든 도구의 입력 schema에 `windowsSandbox`, `GW1`, `GW2`가 없다(AC4).
   - `win32 Codex command lines fit the Windows limit`: `codex/agents`의 실제 역할 profile 6개, 작업 폴더 120자, launcher를 포함한 `windowsCommandLineLength`가 32000 이하다(AC20). 넘으면 멈추고 보고한다. 한도를 바꾸지 않는다.
-- [ ] 2. C1 뒤 실패를 확인한다.
-- [ ] 3. `windowsSandboxArgs`는 경로를 `path.win32`로 만든다. `codexProtectionPaths`, `codexFilesystemEntries`, `codexProfileSettings`는 경로 함수(`path` 또는 `path.win32`)와 `denied`를 받아 함께 쓴다. profile 이름도 인자로 받는다. 기본 경로와 기본 이름 `arc_bridge`의 출력은 그대로다. `codexUserProfileConflict`의 이름 검사에 `arc_bridge_<16진수 32자리>`를 더한다.
-- [ ] 4. `buildCodexArgs`는 win32일 때 맨 앞에 `-c windows.sandbox="mxc"`를 두고 writer는 항상 profile을 쓴다. win32 writer에 `toolContext`나 `profileId`가 없으면 던진다. 나머지 인자 순서는 그대로다.
-- [ ] 5. `BRIDGE_GATE_RESULTS`에 `GW1: 'unmeasured'`, `GW2: 'unmeasured'`를 더한다. `CODEX_WINDOWS_SANDBOX_TYPES`는 G1-6에서 기록된 값으로 정하고 CLI 버전, 날짜, 빌드를 주석으로 적는다. G1-6이 실패했으면 spec 4.9의 값을 두고 측정 실패라고 적는다.
-- [ ] 6. `buildBridgeInvocation`은 `policy`와 `osRelease`를 `platformSandboxHold`에, `hostOs`, `denied`, dispatch id에서 만든 `profileId`를 `buildBridgeArgs`에 넘긴다. `denied`는 상수가 `true`인 Codex writer에서 `~/.claude/.credentials.json`과 Codex 홈의 `auth.json` 가운데 존재하는 파일이다. 기대 `sandboxMode`는 win32에서 `CODEX_WINDOWS_SANDBOX_TYPES`를 읽는다.
-- [ ] 7. `runtime-exports.json`과 `baselineHash`를 갱신한다.
+- [x] 2. C1 뒤 실패를 확인한다.
+- [x] 3. `windowsSandboxArgs`는 경로를 `path.win32`로 만든다. `codexProtectionPaths`, `codexFilesystemEntries`, `codexProfileSettings`는 경로 함수(`path` 또는 `path.win32`)와 `denied`를 받아 함께 쓴다. profile 이름도 인자로 받는다. 기본 경로와 기본 이름 `arc_bridge`의 출력은 그대로다. `codexUserProfileConflict`의 이름 검사에 `arc_bridge_<16진수 32자리>`를 더한다.
+- [x] 4. `buildCodexArgs`는 win32일 때 맨 앞에 `-c windows.sandbox="mxc"`를 두고 writer는 항상 profile을 쓴다. win32 writer에 `toolContext`나 `profileId`가 없으면 던진다. 나머지 인자 순서는 그대로다.
+- [x] 5. `BRIDGE_GATE_RESULTS`에 `GW1: 'unmeasured'`, `GW2: 'unmeasured'`를 더한다. `CODEX_WINDOWS_SANDBOX_TYPES`는 G1-6에서 기록된 값으로 정하고 CLI 버전, 날짜, 빌드를 주석으로 적는다. G1-6이 실패했으면 spec 4.9의 값을 두고 측정 실패라고 적는다.
+- [x] 6. `buildBridgeInvocation`은 `policy`와 `osRelease`를 `platformSandboxHold`에, `hostOs`, `denied`, dispatch id에서 만든 `profileId`를 `buildBridgeArgs`에 넘긴다. `denied`는 상수가 `true`인 Codex writer에서 `~/.claude/.credentials.json`과 Codex 홈의 `auth.json` 가운데 존재하는 파일이다. 기대 `sandboxMode`는 win32에서 `CODEX_WINDOWS_SANDBOX_TYPES`를 읽는다.
+- [x] 7. `runtime-exports.json`과 `baselineHash`를 갱신한다.
 
 **필수 검사**
 

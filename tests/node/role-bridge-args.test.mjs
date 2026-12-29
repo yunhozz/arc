@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import {realpathSync} from 'node:fs';
+import {openSync, realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -14,6 +14,9 @@ import {profileName} from '../../lib/runtime/role-dispatch-policy.mjs';
 import * as codexArgs from '../../lib/runtime/role-bridge-args.mjs';
 import {buildToolContext, resolveForbidden} from '../../lib/runtime/tool-access.mjs';
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
+import {launcherInvocation, loadRuntimeNative} from '../../lib/runtime/host-native.mjs';
+import {WINDOWS_COMMAND_LINE_LIMIT, windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
+import {policyArgs} from '../../scripts/probes/codex-exec-win32.mjs';
 
 import {bridgeArgsCases} from './fixtures/bridge-args-golden.mjs';
 const CLAUDE_TOOLS = {
@@ -42,14 +45,15 @@ const flagValue = (args, flag) => args[args.indexOf(flag) + 1];
 const toolAccess = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});
 // Linux scratch roots follow os.tmpdir(); the POSIX literals below are the darwin values, so linux injects darwin.
 const posixPins = process.platform === 'linux' ? {hostPlatform: 'darwin'} : {};
+// The Codex literals below are the macOS arguments, so the context and the arguments name darwin on every OS.
 const codexContext = (role, worktree, access) => buildToolContext({
-  ...posixPins,
+  hostPlatform: 'darwin',
   platform: 'codex', role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
   userHome: '/home/test', homes: {codex: '/config/codex'}, worktree,
   gitDir: '/main/.git/worktrees/test', gitCommonDir: '/main/.git', toolAccess: access,
 });
 const envItems = context => context.env.flatMap(([key, value]) => ['-c', `shell_environment_policy.set.${key}=${JSON.stringify(value)}`]);
-const codexInput = {role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/w', resultPath: '/result'};
+const codexInput = {role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/w', resultPath: '/result', hostOs: 'darwin'};
 const loopbackContext = () => codexContext(codexInput.role, codexInput.worktree, toolAccess({network: 'loopback'}));
 
 test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && "asserts Codex permissions.arc_bridge.filesystem entries with POSIX path literals; Codex is held on win32 (D14) so no Windows entry form exists to assert"}, () => {
@@ -236,6 +240,10 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
     ['basic quoted table key with spaces inside the brackets', '[ mcp_servers . "arc" ]\ncommand = "arc"', true],
     ['literal quoted table key', "[ 'mcp_servers' . 'arc' ]\ncommand = 'arc'", true],
     ['basic quoted key with a Unicode escape', '[mcp_servers."\\u0061rc"]\ncommand = "arc"', true],
+    ['basic quoted key with a hex escape', '[mcp_servers."\\x61rc"]\ncommand = "arc"', true],
+    ['basic quoted servers table with a hex escape', '["\\x6dcp_servers".arc]\ncommand = "arc"', true],
+    ['escaped backslash before x61', '[mcp_servers."\\\\x61rc"]\ncommand = "arc"', false],
+    ['literal key with x61', "[mcp_servers.'\\x61rc']\ncommand = 'arc'", false],
     ['subtable', '[mcp_servers.arc.env]\nKEY = "value"', true],
     ['root dotted key', 'mcp_servers.arc.url = "https://example.com/#arc"', true],
     ['root dotted key with quoted segments', '"mcp_servers" . \'arc\' . url = "https://example.com"', true],
@@ -309,7 +317,7 @@ test('toolchain default Implementer lease with go and uv renders preset env', ()
   const role = 'arc_implementer';
   const access = toolAccess({network: 'loopback', envPresets: ['go', 'uv']});
   const codex = buildCodexArgs({
-    role, profile: codexProfile(role), worktree: '/w', resultPath: '/result', toolContext: codexContext(role, '/w', access),
+    role, profile: codexProfile(role), worktree: '/w', resultPath: '/result', toolContext: codexContext(role, '/w', access), hostOs: 'darwin',
   });
   assert.ok(codex.includes('permissions.arc_bridge.network.allow_local_binding=true'));
   const {env} = JSON.parse(flagValue(claudeArgs(role, claudeContext(role, access)), '--settings'));
@@ -508,7 +516,7 @@ test('Codex argv per role matches spec 5.5', () => {
   const worktree = '/work/repo', resultPath = '/work/out/result.txt';
   for (const role of ROUTING_ROLES) {
     const toolContext = codexContext(role, worktree);
-    const args = buildCodexArgs({role, profile: codexProfile(role), worktree, resultPath, policy: DEFAULT_POLICY, toolContext});
+    const args = buildCodexArgs({role, profile: codexProfile(role), worktree, resultPath, policy: DEFAULT_POLICY, toolContext, hostOs: 'darwin'});
     assert.equal(args[0] === '--search', role === 'arc_scouter');
     const rest = role === 'arc_scouter' ? args.slice(1) : args;
     assert.deepEqual(rest.slice(0, 5), ['exec', '--json', '-C', worktree, '-m']);
@@ -611,7 +619,7 @@ test('Codex read roles ignore toolContext', () => {
 });
 
 test('Codex resume argv uses exec resume <tid>, -c sandbox_mode and no -C or --sandbox', () => {
-  const args = buildCodexArgs({role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/work/repo', resultPath: '/work/out/r.txt', threadId: 'tid-1', policy: DEFAULT_POLICY});
+  const args = buildCodexArgs({role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/work/repo', resultPath: '/work/out/r.txt', threadId: 'tid-1', policy: DEFAULT_POLICY, hostOs: 'darwin'});
   assert.deepEqual(args.slice(0, 4), ['exec', 'resume', 'tid-1', '--json']);
   assert.ok(args.includes('sandbox_mode="workspace-write"') && args.includes('approval_policy="never"'));
   assert.ok(!args.includes('-C') && !args.includes('--sandbox') && !args.includes('--skip-git-repo-check'));
@@ -621,7 +629,7 @@ test('Codex resume argv uses exec resume <tid>, -c sandbox_mode and no -C or --s
 
 test('Codex resume re-specifies top-level --search before exec for Scouter only', () => {
   for (const role of ROUTING_ROLES) {
-    const args = buildCodexArgs({role, profile: codexProfile(role), worktree: '/work/repo', resultPath: '/work/out/r.txt', threadId: 'tid-1', policy: DEFAULT_POLICY});
+    const args = buildCodexArgs({role, profile: codexProfile(role), worktree: '/work/repo', resultPath: '/work/out/r.txt', threadId: 'tid-1', policy: DEFAULT_POLICY, hostOs: 'darwin'});
     assert.equal(args.includes('--search'), role === 'arc_scouter', role);
     if (role === 'arc_scouter') assert.deepEqual(args.slice(0, 5), ['--search', 'exec', 'resume', 'tid-1', '--json']);
     else assert.deepEqual(args.slice(0, 4), ['exec', 'resume', 'tid-1', '--json']);
@@ -692,4 +700,266 @@ test('Claude settings render win32 deny rules and leave denyRead paths unchanged
   assert.deepEqual(settings.sandbox.filesystem.denyRead, reads.map(entry => entry.path));
   assert.throws(() => buildClaudeArgs({role, profile: claudeProfile(role), hostOs: 'win32',
     toolContext: {...toolContext, forbidden: {readWhenExternal: [{path: '\\\\srv\\share\\x', kind: 'file'}]}}}), {reasonCode: 'permission_scope_unverified'});
+});
+
+// ---- Windows sandbox policy arguments (spec 4.1, 4.4, 4.5, 4.8)
+const PROFILE_ID = '0123456789abcdef0123456789abcdef';
+const WIN_DISPATCH = '01234567-89ab-cdef-0123-456789abcdef';
+const winLayout = {worktree: 'C:\\w', scratch: 'C:\\t\\s', denied: ['C:\\b', 'C:\\a', 'C:\\b'], profileId: PROFILE_ID};
+const WINDOWS_KINDS = ['read-only', 'workspace', 'workspace-loopback'];
+const windowsPass = {...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, GW1: 'pass', GW2: 'pass'}};
+const settingArgs = values => values.flatMap(value => ['-c', value]);
+const winCodexContext = (role, access = null, worktree = winLayout.worktree) => buildToolContext({
+  platform: 'codex', role, dispatchId: WIN_DISPATCH, uid: 'S-1-5-21-1', userHome: 'C:\\Users\\u', homes: {codex: 'C:\\Users\\u\\.codex'},
+  worktree, toolAccess: access, hostPlatform: 'win32', temp: {tmpdir: () => 'C:\\t', realpath: value => value, owned: () => true},
+});
+const winCodexInput = role => ({role, profile: codexProfile(role), worktree: winLayout.worktree, resultPath: 'C:\\r\\result.md',
+  hostOs: 'win32', denied: winLayout.denied, profileId: PROFILE_ID, policy: windowsPass});
+const SANDBOX_SETTING = /^(?:windows\.|sandbox_mode=|sandbox_workspace_write\.|default_permissions=|features\.|permissions\.)/;
+const sandboxSettings = args => args.flatMap((arg, index) => args[index - 1] === '-c' && SANDBOX_SETTING.test(arg) ? [arg] : []);
+
+test('windowsSandboxArgs matches spec 4.1', () => {
+  const workspace = [
+    'windows.sandbox="mxc"', 'default_permissions="arc_bridge_0123456789abcdef0123456789abcdef"',
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.extends=":workspace"',
+    String.raw`permissions.arc_bridge_0123456789abcdef0123456789abcdef.filesystem={"C:\\w\\.git"="read","C:\\w\\.codex"="read","C:\\a"="none","C:\\b"="none"}`,
+  ];
+  assert.deepEqual(codexArgs.windowsSandboxArgs('read-only', winLayout), settingArgs(['windows.sandbox="mxc"', 'sandbox_mode="read-only"']));
+  assert.deepEqual(codexArgs.windowsSandboxArgs('workspace', winLayout), settingArgs(workspace));
+  assert.deepEqual(codexArgs.windowsSandboxArgs('workspace-loopback', winLayout), settingArgs([
+    'windows.sandbox="mxc"', 'default_permissions="arc_bridge_0123456789abcdef0123456789abcdef"', 'features.network_proxy=true',
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.extends=":workspace"',
+    String.raw`permissions.arc_bridge_0123456789abcdef0123456789abcdef.filesystem={"C:\\w\\.git"="read","C:\\w\\.codex"="read","C:\\a"="none","C:\\b"="none"}`,
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.enabled=true',
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.domains={"127.0.0.1"="allow"}',
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.allow_local_binding=true',
+    String.raw`permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.unix_sockets={"C:\\t\\s\\sock"="allow"}`,
+  ]));
+  assert.throws(() => codexArgs.windowsSandboxArgs('danger-full-access', winLayout), /sandbox kind/i);
+});
+
+test('windowsSandboxArgs refuses a malformed profile id', () => {
+  const malformed = ['', null, undefined, PROFILE_ID.toUpperCase(), PROFILE_ID.slice(1), PROFILE_ID + '0', WIN_DISPATCH, PROFILE_ID + '\n'];
+  for (const profileId of malformed) {
+    for (const kind of WINDOWS_KINDS) assert.throws(() => codexArgs.windowsSandboxArgs(kind, {...winLayout, profileId}), /profile id/i, `${kind} ${profileId}`);
+    for (const role of ['arc_implementer', 'arc_tester']) {
+      assert.throws(() => buildCodexArgs({...winCodexInput(role), toolContext: winCodexContext(role), profileId}), /profile id/i, `${role} ${profileId}`);
+    }
+  }
+  const {profileId, ...withoutId} = winCodexInput('arc_tester');
+  assert.throws(() => buildCodexArgs({...withoutId, toolContext: winCodexContext('arc_tester')}), /profile id/i);
+});
+
+test('the G1 probe measures the same policy arguments', () => {
+  for (const kind of WINDOWS_KINDS) {
+    for (const denied of [[], winLayout.denied]) {
+      const layout = {...winLayout, denied};
+      assert.deepEqual(codexArgs.windowsSandboxArgs(kind, layout), policyArgs(kind, layout), kind);
+    }
+  }
+});
+
+test('windowsSandboxRequest covers every role', () => {
+  const writers = ['arc_implementer', 'arc_tester'];
+  const requestFor = (platform, role, grants, hostOs = 'win32') => codexArgs.windowsSandboxRequest({platform, role, grants, hostOs});
+  const grantsOf = network => ({network, domains: network === 'domains' ? ['example.com'] : [], unixSockets: [], paths: [], services: [], envPresets: [], mechanisms: []});
+  for (const role of ROUTING_ROLES) {
+    const writer = writers.includes(role), grants = writer ? grantsOf('loopback') : null;
+    for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+      for (const hostOs of ['darwin', 'linux']) assert.equal(requestFor(platform, role, grants, hostOs), null, `${platform} ${role} ${hostOs}`);
+    }
+    for (const platform of ['gemini', 'grok', ...(writer ? [] : ['claude'])]) assert.equal(requestFor(platform, role, grants), null, `${platform} ${role}`);
+    if (!writer) {
+      const {args, ...fields} = requestFor('codex', role, null);
+      assert.deepEqual(fields, {kind: 'read-only', commandTool: false, sandboxCli: 'codex', minCliVersion: null}, role);
+      assert.deepEqual(args(winLayout), codexArgs.windowsSandboxArgs('read-only', winLayout), role);
+    }
+  }
+  for (const role of writers) {
+    for (const [platform, commandTool, minCliVersion] of [['codex', false, null], ['claude', true, '2.1.358']]) {
+      for (const [network, kind] of [[null, 'workspace'], ['loopback', 'workspace-loopback']]) {
+        const {args, ...fields} = requestFor(platform, role, grantsOf(network));
+        assert.deepEqual(fields, {kind, commandTool, sandboxCli: 'codex', minCliVersion}, `${platform} ${role} ${network}`);
+        assert.deepEqual(args(winLayout), codexArgs.windowsSandboxArgs(kind, winLayout));
+      }
+      for (const grants of [null, grantsOf('domains'), grantsOf('full'), grantsOf(undefined)]) {
+        assert.throws(() => requestFor(platform, role, grants), {reasonCode: 'permission_scope_unverified'}, `${platform} ${role} ${grants?.network}`);
+      }
+    }
+  }
+});
+
+test('win32 Codex arguments carry the shared sandbox arguments in order', () => {
+  for (const role of ROUTING_ROLES) {
+    const writer = ['arc_implementer', 'arc_tester'].includes(role);
+    const variants = writer ? [['workspace', null], ['workspace-loopback', toolAccess({network: 'loopback'})]] : [['read-only', null]];
+    for (const [kind, access] of variants) {
+      for (const threadId of [null, 'tid-1']) {
+        const toolContext = winCodexContext(role, access);
+        const args = buildCodexArgs({...winCodexInput(role), toolContext, threadId});
+        const shared = codexArgs.windowsSandboxArgs(kind, {...winLayout, scratch: writer ? toolContext.scratch : winLayout.scratch});
+        assert.deepEqual(settingArgs(sandboxSettings(args)), shared, `${role} ${kind} ${threadId}`);
+        assert.equal(args[args.indexOf('-c') + 1], 'windows.sandbox="mxc"');
+        const prefix = [...(role === 'arc_scouter' ? ['--search'] : []), 'exec', ...(threadId ? ['resume', threadId, '--json'] : ['--json', '-C', 'C:\\w'])];
+        assert.deepEqual(args.slice(0, prefix.length + 1), [...prefix, '-c']);
+        // Everything else keeps the macOS order.
+        const others = values => values.filter((arg, index) => !SANDBOX_SETTING.test(arg) && !(arg === '-c' && SANDBOX_SETTING.test(values[index + 1] ?? '')));
+        const darwin = buildCodexArgs({...winCodexInput(role), hostOs: 'darwin', worktree: '/w', resultPath: '/result', toolContext: toolContext && {...toolContext, worktree: '/w'}, threadId});
+        assert.deepEqual(others(args), others(darwin).map(arg => arg === '/w' ? 'C:\\w' : arg === '/result' ? 'C:\\r\\result.md' : arg));
+        if (writer) for (const name of ['TEMP', 'TMP']) assert.ok(args.includes(`shell_environment_policy.set.${name}=${JSON.stringify(toolContext.scratch)}`));
+      }
+    }
+  }
+});
+
+test('win32 Codex writer never uses workspace-write', () => {
+  for (const role of ['arc_implementer', 'arc_tester']) {
+    for (const access of [null, toolAccess({network: 'loopback'})]) {
+      const args = buildCodexArgs({...winCodexInput(role), toolContext: winCodexContext(role, access)});
+      assert.ok(!args.includes('sandbox_mode="workspace-write"'));
+      assert.ok(!args.some(arg => arg.startsWith('sandbox_workspace_write.')));
+      assert.ok(args.includes(`default_permissions="arc_bridge_${PROFILE_ID}"`));
+    }
+    for (const toolContext of [null, undefined]) {
+      assert.throws(() => buildCodexArgs({...winCodexInput(role), toolContext}), {reasonCode: 'permission_scope_unverified'});
+    }
+    assert.throws(() => buildCodexArgs({...winCodexInput(role), toolContext: winCodexContext(role, toolAccess({network: 'domains', domains: ['example.com']}))}),
+      {reasonCode: 'permission_scope_unverified'});
+  }
+});
+
+const WINDOWS_HELD_ROLES = [...ROUTING_ROLES.map(role => ['codex', role]), ['claude', 'arc_implementer'], ['claude', 'arc_tester']];
+const unmeasuredMessage = label => `Delegating this role to ${label} on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.`;
+
+test('platformSandboxHold orders gate and build checks', () => {
+  const hold = (platform, role, osRelease, policy) => codexArgs.platformSandboxHold({platform, role, hostOs: 'win32', osRelease, policy});
+  for (const [platform, role] of WINDOWS_HELD_ROLES) {
+    const unmeasured = {reasonCode: 'platform_sandbox_unmeasured', message: unmeasuredMessage(platform === 'codex' ? 'Codex' : 'Claude')};
+    for (const osRelease of [undefined, '10.0.19045', '10.0.26200']) assert.deepEqual(hold(platform, role, osRelease), unmeasured, `${platform} ${role} ${osRelease}`);
+    for (const osRelease of ['10.0.19045', '10.0.26099', 'unknown', '', '10.0', '26200', '10.0.26200-x']) {
+      assert.deepEqual(hold(platform, role, osRelease, windowsPass),
+        {reasonCode: 'windows_sandbox_unsupported', message: dispatchPolicy.reason('windows_sandbox_unsupported').releaseCondition}, `${platform} ${role} ${osRelease}`);
+    }
+    for (const osRelease of ['10.0.26100', '10.0.26200']) assert.equal(hold(platform, role, osRelease, windowsPass), null, `${platform} ${role} ${osRelease}`);
+  }
+  // Each gate opens its own platform only.
+  const only = gate => ({...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, [gate]: 'pass'}});
+  assert.equal(hold('codex', 'arc_tester', '10.0.26200', only('GW1')), null);
+  assert.equal(hold('claude', 'arc_tester', '10.0.26200', only('GW1')).reasonCode, 'platform_sandbox_unmeasured');
+  assert.equal(hold('claude', 'arc_tester', '10.0.26200', only('GW2')), null);
+  assert.equal(hold('codex', 'arc_tester', '10.0.26200', only('GW2')).reasonCode, 'platform_sandbox_unmeasured');
+  for (const [platform, roles] of [['grok', ROUTING_ROLES], ['gemini', ['arc_implementer', 'arc_tester']]]) {
+    for (const role of roles) assert.equal(hold(platform, role, '10.0.26200', windowsPass).reasonCode, 'platform_sandbox_unmeasured', `${platform} ${role}`);
+  }
+});
+
+test('Windows gate values other than pass stay held', () => {
+  const hold = (platform, gates) => codexArgs.platformSandboxHold({platform, role: 'arc_tester', hostOs: 'win32', osRelease: '10.0.26200', policy: {...DEFAULT_POLICY, gates}});
+  for (const [platform, gate] of [['codex', 'GW1'], ['claude', 'GW2']]) {
+    assert.equal(DEFAULT_POLICY.gates[gate], 'unmeasured');
+    assert.equal(hold(platform, {[gate]: 'pass'}), null);
+    for (const value of ['approval', 'conditional', 'unmeasured', 'PASS', true, undefined, null]) {
+      assert.equal(hold(platform, {...windowsPass.gates, [gate]: value})?.reasonCode, 'platform_sandbox_unmeasured', `${gate} ${value}`);
+    }
+    assert.equal(hold(platform, {})?.reasonCode, 'platform_sandbox_unmeasured');
+    assert.equal(hold(platform, undefined)?.reasonCode, 'platform_sandbox_unmeasured');
+  }
+});
+
+// Outside Windows the verified Temp root has no real counterpart, so stand in for the two native calls behind it.
+function windowsTemp(t) {
+  if (process.platform === 'win32') return;
+  const native = loadRuntimeNative(), realpath = realpathSync.native, temp = tmpdir();
+  t.mock.method(realpathSync, 'native', value => value === temp ? 'C:\\t' : realpath(value));
+  t.mock.method(native, 'openRoot', () => openSync(temp, 'r'));
+  const owner = Object.getOwnPropertyDescriptor(native, 'ownerIsCurrentUser');
+  Object.defineProperty(native, 'ownerIsCurrentUser', {value: () => true, configurable: true});
+  t.after(() => owner ? Object.defineProperty(native, 'ownerIsCurrentUser', owner) : delete native.ownerIsCurrentUser);
+}
+
+async function codexInvocations(t) {
+  const f = await createRoutingFixture(t, {hostPlatform: 'claude', roles: Object.fromEntries(ROUTING_ROLES.map(role => [role, 'codex']))});
+  await f.cli('codex', {version: 'codex-cli 0.180.0'});
+  const build = async ({role = 'arc_tester', dispatchId = WIN_DISPATCH, toolAccess: access, ...extra} = {}) => {
+    const profile = await fs.readFile(path.join(f.codexHome, 'agents', `arc-routing-${role.slice('arc_'.length)}.toml`));
+    return buildBridgeInvocation({
+      lease: {version: 2, role, route: 'bridge', hostPlatform: 'claude', targetPlatform: 'codex', segment: 0, dispatchId, sessionId: null, ...(access ? {toolAccess: access} : {}),
+        profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
+      config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env,
+      policy: windowsPass, hostOs: 'win32', windowsSandbox: {osRelease: '10.0.26200'}, ...extra,
+    });
+  };
+  return {f, build};
+}
+
+test('win32 dispatches use their own profile name', async t => {
+  windowsTemp(t);
+  const {build} = await codexInvocations(t);
+  const first = await build(), again = await build();
+  assert.ok(first.args.includes('default_permissions="arc_bridge_0123456789abcdef0123456789abcdef"'));
+  assert.equal(first.argsDigest, again.argsDigest);
+  const other = await build({dispatchId: 'fedcba98-7654-3210-fedc-ba9876543210'});
+  assert.ok(other.args.includes('default_permissions="arc_bridge_fedcba9876543210fedcba9876543210"'));
+  assert.notEqual(other.argsDigest, first.argsDigest);
+  await assert.rejects(build({dispatchId: 'not-a-dispatch-id'}), {reasonCode: 'permission_scope_unverified'});
+  const access = {network: 'loopback', domains: [], unixSockets: [], paths: [], services: [], envPresets: []};
+  const darwin = await build({hostOs: 'darwin', toolAccess: access});
+  assert.ok(darwin.args.includes('default_permissions="arc_bridge"'));
+  assert.ok(darwin.args.every(arg => !arg.includes('arc_bridge_') && !arg.startsWith('windows.')));
+});
+
+test('win32 Codex invocation holds by default and records the measured sandbox types', async t => {
+  windowsTemp(t);
+  const {build} = await codexInvocations(t);
+  for (const role of ROUTING_ROLES) {
+    await assert.rejects(build({role, policy: undefined}), {reasonCode: 'platform_sandbox_unmeasured', message: unmeasuredMessage('Codex')}, role);
+    await assert.rejects(build({role, windowsSandbox: {osRelease: '10.0.19045'}}), {reasonCode: 'windows_sandbox_unsupported'}, role);
+    const writer = ['arc_implementer', 'arc_tester'].includes(role);
+    const invocation = await build({role});
+    assert.equal(invocation.expected.sandboxMode, writer ? 'workspace-write' : 'read-only', role);
+    assert.equal(invocation.expected.approvalPolicy, 'never');
+    assert.equal(invocation.args[invocation.args.indexOf('-c') + 1], 'windows.sandbox="mxc"', role);
+  }
+});
+
+test('win32 Codex writers cannot read the credentials that exist', async t => {
+  windowsTemp(t);
+  const {f, build} = await codexInvocations(t);
+  const denied = args => args.flatMap(arg => {
+    const table = /^permissions\.arc_bridge_[0-9a-f]{32}\.filesystem=\{(.*)\}$/.exec(arg);
+    return table ? [...table[1].matchAll(/("(?:[^"\\]|\\.)*")="none"/g)].map(match => JSON.parse(match[1])) : [];
+  });
+  const claude = path.join(f.userHome, '.claude', '.credentials.json'), codex = path.join(f.codexHome, 'auth.json');
+  for (const file of [claude, codex]) await fs.rm(file, {force: true});
+  assert.deepEqual(denied((await build()).args), []);
+  await fs.writeFile(codex, '{}');
+  assert.deepEqual(denied((await build()).args), [codex]);
+  await fs.mkdir(path.dirname(claude), {recursive: true});
+  await fs.writeFile(claude, '{}');
+  for (const role of ['arc_implementer', 'arc_tester']) assert.deepEqual(denied((await build({role})).args), [claude, codex].sort(), role);
+  for (const options of [{role: 'arc_reviewer'}, {hostOs: 'darwin'}]) {
+    const {args} = await build(options);
+    assert.ok(args.every(arg => !arg.includes('="none"')), JSON.stringify(options));
+  }
+});
+
+test('win32 Codex command lines fit the Windows limit', async t => {
+  const f = await createRoutingFixture(t, {hostPlatform: 'codex'});
+  const worktree = 'C:\\' + 'w'.repeat(117);
+  assert.equal(worktree.length, 120);
+  const resultPath = path.win32.join(worktree, '.git\\arc\\workflows', 'w'.repeat(40), 'dispatches', WIN_DISPATCH, 'segments\\10\\result.txt');
+  const lengths = {};
+  for (const role of ROUTING_ROLES) {
+    const profile = parseCompositeProfile('codex', await fs.readFile(path.join(f.codexHome, 'agents', `arc-routing-${role.slice('arc_'.length)}.toml`)));
+    const args = buildCodexArgs({...winCodexInput(role), profile, worktree, resultPath, threadId: null, arcMcpRegistered: true,
+      toolContext: winCodexContext(role, ['arc_implementer', 'arc_tester'].includes(role) ? toolAccess({network: 'loopback'}) : null, worktree),
+      denied: ['C:\\Users\\somebody\\.claude\\.credentials.json', 'C:\\Users\\somebody\\.codex\\auth.json']});
+    const command = launcherInvocation({launcher: 'C:\\Users\\somebody\\AppData\\Roaming\\npm\\node_modules\\arc\\prebuilds\\win32-x64\\arc-launcher.exe',
+      jobName: 'Local\\arc-' + 'j'.repeat(80), noWindow: true, file: 'C:\\Program Files\\nodejs\\node.exe',
+      args: ['C:\\Users\\somebody\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js', ...args]});
+    lengths[role] = windowsCommandLineLength(command.file, command.args);
+  }
+  t.diagnostic(JSON.stringify(lengths));
+  assert.equal(WINDOWS_COMMAND_LINE_LIMIT, 32000);
+  for (const [role, length] of Object.entries(lengths)) assert.ok(length <= WINDOWS_COMMAND_LINE_LIMIT, `${role} ${length}`);
 });

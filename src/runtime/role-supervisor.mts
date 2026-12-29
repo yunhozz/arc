@@ -11,7 +11,7 @@ import {promisify} from 'node:util';
 import {GROK_CONTRACT, normalizeGrokStreamEvent, evaluateGrokObservation} from './grok-stream.mjs';
 import {GROK_SANDBOX_RELATIVE, grokSandboxProfileName, renderGrokSandboxProfile, grokProfileCovered, inspectGrokProfileSlot, checkGrokHome, createGrokSandboxProfile, verifyGrokSandboxProfile, removeGrokSandboxProfile, grokEventsBaseline, readGrokProfileApplied, grokConfigSecurityProjection} from './grok-sandbox.mjs';
 import {GEMINI_CONTRACT, normalizeGeminiStreamEvent, evaluateGeminiObservation} from './gemini-stream.mjs';
-import {CODEX_PROFILE_SANDBOX_TYPE, DEFAULT_POLICY, DESCENDANT_LIMIT, DESCENDANT_SAMPLE_MS, reason, bridgeGateReasons} from './role-dispatch-policy.mjs';
+import {CODEX_PROFILE_SANDBOX_TYPE, CODEX_WINDOWS_DENY_CREDENTIALS, CODEX_WINDOWS_SANDBOX_TYPES, DEFAULT_POLICY, DESCENDANT_LIMIT, DESCENDANT_SAMPLE_MS, reason, bridgeGateReasons} from './role-dispatch-policy.mjs';
 import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES, listLeases, readWorktreeRecord, worktreeWriters} from './role-dispatch-store.mjs';
 import {withRoutingLock, readActivation, resolveRuntimeHomes} from './role-routing.mjs';
 import {checkWindowsCommandLine, resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
@@ -570,8 +570,14 @@ export const geminiPolicyFile = (homes:RuntimeHomes, role:string) => path.join(h
 
 export const grokPromptFile = (resultPath:string) => path.join(path.dirname(resultPath), 'prompt.md');
 
+/** CLI credential files a Windows Codex writer must not read. A file whose state cannot be read counts as present. */
+async function existingCredentials(files:string[]) {
+  const present = await Promise.all(files.map(file => fsp.lstat(file).then(() => true, error => !['ENOENT', 'ENOTDIR'].includes(error.code))));
+  return files.filter((_, index) => present[index]);
+}
+
 /** Builds the child CLI arguments from the hash-verified target profile. Errors carry reasonCode. */
-export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext, hostOs = process.platform}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;hostOs?:NodeJS.Platform}) {
+export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext, hostOs = process.platform, windowsSandbox}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;hostOs?:NodeJS.Platform;windowsSandbox?:{osRelease?:string}}) {
   const fail = (reasonCode:string, message:string) => Object.assign(Error(message), {reasonCode});
   const requested = config.roles[lease.role], platform = lease.version >= 2 ? lease.targetPlatform : requested.platform;
   if (platform !== requested.platform) throw fail('activation_unverified', 'Lease target differs from the active role target');
@@ -583,7 +589,7 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   if ((platform === 'gemini' || platform === 'grok') && lease.segment > 0 && !['on', 'verified'].includes(implementation?.resume!)) throw fail('resume_unverified', platform === 'grok' ? 'Grok resume is not verified' : 'Gemini resume is not verified');
   if (!implementation) throw fail('permission_scope_unverified', 'Invalid composite profile: unknown platform');
   const permissions = ROLE_BRIDGE_PERMISSIONS[platform][lease.role];
-  const sandboxHold = platformSandboxHold({platform, role: lease.role, hostOs});
+  const sandboxHold = platformSandboxHold({platform, role: lease.role, hostOs, policy, osRelease: windowsSandbox?.osRelease});
   if (sandboxHold) throw fail(sandboxHold.reasonCode, sandboxHold.message);
   if (Array.isArray(lease.allowedPaths) && allowedPathsCoverControl(lease.allowedPaths)) throw fail('permission_scope_unverified', 'allowedPaths cover a control file');
   if (platform === 'claude' && permissions.sandbox) {
@@ -615,19 +621,23 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
     const preflight = await toolAccessPreflight({platform, role: lease.role, grants: toolContext.grants, worktree, userHome, homes, env, io: fsp} as Parameters<typeof toolAccessPreflight>[0]) as {reason:string}|null;
     if (preflight) throw fail(preflight.reason, 'Tool access preflight failed');
   }
+  const windowsCodex = platform === 'codex' && hostOs === 'win32';
   let profile, args;
   try {
     profile = parseCompositeProfile(platform, bytes);
     const arcMcpRegistered = platform === 'codex' && codexConfigHasArcMcpServer(
       await fsp.readFile(path.join(homes.codex, 'config.toml'), 'utf8').catch(() => ''),
     );
-    args = buildBridgeArgs(platform, {role: lease.role, profile, sessionId: lease.sessionId, worktree, resultPath, threadId: lease.sessionId, policy, policyFile: geminiPolicyFile(homes, lease.role), ...(platform === 'grok' ? {promptFile: grokPromptFile(resultPath), sandboxProfile: grokSandbox?.name} : {}), resume: lease.segment > 0, toolContext, arcMcpRegistered});
+    const denied = windowsCodex && permissions.sandboxMode === 'workspace-write' && CODEX_WINDOWS_DENY_CREDENTIALS
+      ? await existingCredentials([path.join(userHome, '.claude', '.credentials.json'), path.join(homes.codex, 'auth.json')]) : [];
+    args = buildBridgeArgs(platform, {hostOs, denied, profileId: windowsCodex ? lease.dispatchId?.replaceAll('-', '') : null, role: lease.role, profile, sessionId: lease.sessionId, worktree, resultPath, threadId: lease.sessionId, policy, policyFile: geminiPolicyFile(homes, lease.role), ...(platform === 'grok' ? {promptFile: grokPromptFile(resultPath), sandboxProfile: grokSandbox?.name} : {}), resume: lease.segment > 0, toolContext, arcMcpRegistered});
   } catch { throw fail('permission_scope_unverified', 'Profile arguments unavailable'); }
   const expected = platform === 'claude'
     ? {model: requested.model, effort: requested.effort, tools: profile.tools, permissionMode: permissions.permissionMode}
     : platform === 'gemini' || platform === 'grok' ? {model: requested.model, effort: 'default'}
     : {model: requested.model, effort: requested.effort,
-      sandboxMode: toolContext?.grants.mechanisms.includes('codexProfile') ? CODEX_PROFILE_SANDBOX_TYPE : permissions.sandboxMode,
+      sandboxMode: windowsCodex ? CODEX_WINDOWS_SANDBOX_TYPES[permissions.sandboxMode === 'read-only' ? 'readOnly' : 'profile']
+        : toolContext?.grants.mechanisms.includes('codexProfile') ? CODEX_PROFILE_SANDBOX_TYPE : permissions.sandboxMode,
       approvalPolicy: 'never'};
   observeToolContext?.(structuredClone(toolContext));
   // D16: without this the linux Claude sandbox cannot write its scratch, which sits in <temp root>/claude-<uid>.

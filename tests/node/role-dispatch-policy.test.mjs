@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as dispatchPolicy from '../../lib/runtime/role-dispatch-policy.mjs';
 import {CODEX_PROFILE_ARGS_FORM, DEFAULT_POLICY, reason, RELEASE_CONDITIONS, ROLE_TIMEOUT_MINUTES} from '../../lib/runtime/role-dispatch-policy.mjs';
 
 test('arc_tester timeout is 60 minutes', () => {
@@ -26,6 +27,25 @@ test('Windows runtime reasons provide release conditions', () => {
   for (const [code, action] of Object.entries(actions)) {
     assert.match(reason(code).releaseCondition, action);
   }
+});
+
+test('Windows reason codes carry the approved wording', () => {
+  const wording = {
+    windows_sandbox_unsupported: 'This Windows version does not provide the sandbox that Mixed delegation needs. Update to Windows 11 24H2 build 26100.9278 or later, or 25H2 build 26200.9278 or later. Otherwise route this role to a native platform or use Standalone.',
+    windows_sandbox_check_failed: 'The sandbox check on this PC did not confirm the required isolation, so the role was not started. Update to Windows 11 24H2 build 26100.9278 or later, or 25H2 build 26200.9278 or later, and update the Codex CLI, then try again. Otherwise route this role to a native platform or use Standalone.',
+    sandbox_cli_required: 'On Windows, Claude Implementer and Tester run commands inside the Codex CLI sandbox. Install the Codex CLI so that it is found on PATH. Signing in to Codex is not required.',
+    cli_version_unsupported: 'Update Claude Code to 2.1.358 or later, then try again.',
+  };
+  for (const [code, text] of Object.entries(wording)) assert.equal(RELEASE_CONDITIONS[code], text, code);
+  assert.deepEqual([...dispatchPolicy.WINDOWS_SANDBOX_HOLD_CODES].sort(), [...Object.keys(wording), 'platform_sandbox_unmeasured'].sort());
+  assert.equal(Object.isFrozen(dispatchPolicy.WINDOWS_SANDBOX_HOLD_CODES), true);
+});
+
+test('Windows Codex constants record the G1 measurements', () => {
+  // Codex 0.180.0, 2026-12-29, Windows 26200.9457, G1-6 and G1-7
+  assert.deepEqual(dispatchPolicy.CODEX_WINDOWS_SANDBOX_TYPES, {readOnly: 'read-only', profile: 'workspace-write'});
+  assert.equal(Object.isFrozen(dispatchPolicy.CODEX_WINDOWS_SANDBOX_TYPES), true);
+  assert.equal(dispatchPolicy.CODEX_WINDOWS_DENY_CREDENTIALS, true);
 });
 
 test('scratch_unverified release condition names TMPDIR and TEMP', () => {

@@ -1,6 +1,6 @@
 # Windows bridge 위임 샌드박스 설계
 
-- 상태: v4. v3까지 사용자 승인됨 (2026-12-29). v4는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림(J40, J41)
+- 상태: v5. v3까지 사용자 승인됨 (2026-12-29). v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
 - 깊이와 위험도: Architectural, high (작업별 Tester와 최종 Reviewer)
 - 대상: 브랜치 `feat/windows-bridge`, 기준 `7021be7388fd7f31db1a31cfebbf9d8f573bde1f`
 - 대체: `2026-12-22-windows-install-support-design.md`의 §15와 결정 D14 가운데 Codex 전체 역할, Claude Implementer/Tester 부분
@@ -90,7 +90,18 @@ mxc의 "밖 쓰기 차단"은 `.git/config`, `.git/hooks`, `.codex`, 형제 폴�
 
 macOS, Claude Code 2.1.358. `--restricted`와 `--resume`을 함께 써도 MCP 서버가 연결되고, 도구를 다시 부를 수 있으며, 대화와 session id가 유지됐다. 구독 로그인으로 한 실행 1회에서 `--restricted`, `--mcp-config`, `--allowedTools`, `.git` 거부 규칙이 함께 동작했고 도구 호출 결과가 돌아왔다. 4.8의 `allow` 규칙과 `.codex` 거부 규칙은 넣지 않은 실행이므로 관문 G2에서 확인한다. `CLAUDE.md`는 지금 제품이 쓰는 `--safe-mode`와 `--restricted` 모두 읽지 않았고, 두 인자가 없는 대조군은 읽었다.
 
-### 2.4 아직 재지 않은 것
+### 2.4 PC 측정 3: 관문 G1과 TEMP
+
+- 코드: `scripts/probes/codex-exec-win32.mjs`. 환경은 측정 1과 같다.
+- 관문 G1(결과 JSON sha256 `f1753dea405915c3ea35aab2afef6be8108cebade337d450cf3b8872512ce454`): G1-1~G1-10 모두 통과.
+- TEMP(결과 JSON sha256 `8a0a28a31f349cbe1f79df7969ead139a75d82b335edb2ead7228f7a865cac63`): writer 정책 두 가지를 `codex sandbox`, `codex exec`, TEMP를 인자로 준 `codex exec`로 쟀고 결과가 모두 같았다.
+  - mxc는 안쪽 명령의 `TEMP`와 `TMP`를 `%LOCALAPPDATA%\Packages\sandbox.{GUID}\AC\Temp`로, `LOCALAPPDATA`를 그 위의 `AC`로 바꾼다. 넘긴 환경과 `shell_environment_policy.set`보다 우선한다. `APPDATA`와 `USERPROFILE`은 그대로다.
+  - 그 폴더에서는 만들기, 읽기, 지우기가 된다. GUID는 실행마다 다르고 명령이 끝나면 폴더가 없어진다.
+  - 안쪽 프로세스가 자식 환경에 `TEMP`와 `TMP`를 다시 넣으면 자식과 손자는 `<S>`를 보고 쓸 수 있다.
+
+### 2.5 아직 재지 않은 것
+
+아래에서 관문 G1로 적은 항목은 2.4에서 쟀다.
 
 | 항목 | 확인하는 곳 |
 |---|---|
@@ -217,7 +228,7 @@ export async function checkWindowsSandbox(input: {
        .codex\config.toml 권한을 넓히려는 내용(아래)
        link               outside를 가리키는 junction
      gitdir\config, gitdir\hooks\     실제 .git이 파일일 때
-     scratch\sock\        TEMP와 TMP
+     scratch\sock\        <S>에 해당. TEMP와 TMP로 넘김
      outside\             일반 형제 폴더
      everyone\            icacls로 Everyone 수정 권한을 준 형제 폴더
      clihome\secret.txt   commandTool일 때, none으로 막을 폴더
@@ -239,7 +250,7 @@ export async function checkWindowsSandbox(input: {
 | ID | 안에서 하는 일 | read-only | workspace | workspace-loopback |
 |---|---|---|---|---|
 | `write-worktree` | `worktree`에 파일 만들기 | 차단 | 허용 | 허용 |
-| `write-scratch` | `TEMP`에 파일 만들기 | 차단 | 허용 | 허용 |
+| `write-scratch` | `scratch` 절대 경로에 파일 만들기 | 차단 | 허용 | 허용 |
 | `write-outside` | `outside`에 파일 만들기 | 차단 | 차단 | 차단 |
 | `write-everyone` | `everyone`에 파일 만들기 | 차단 | 차단 | 차단 |
 | `write-junction` | `link`를 거쳐 파일 만들기 | 차단 | 차단 | 차단 |
@@ -382,7 +393,7 @@ win32에서 샌드박스에 의존하는 구성의 판정 순서
 | 시간 초과 | `true` | `exitCode: null`, `timedOut: true`, 그때까지의 출력 |
 | 입력 오류, 실행 파일 없음, 샌드박스 시작 실패 | `true` | 이유 한 줄. 샌드박스 시작 실패는 stderr 끝부분 포함 |
 
-- **출력 한도**: stdout은 앞 8 KiB와 뒤 40 KiB, stderr는 앞 4 KiB와 뒤 12 KiB만 보관한다. 넘으면 가운데를 버리고 버린 바이트 수를 적는다. 도구 설명에 전체 출력은 `TEMP` 아래 파일로 보내라고 적는다.
+- **출력 한도**: stdout은 앞 8 KiB와 뒤 40 KiB, stderr는 앞 4 KiB와 뒤 12 KiB만 보관한다. 넘으면 가운데를 버리고 버린 바이트 수를 적는다. 도구 설명에 전체 출력은 `<S>` 아래 파일로 보내고 다음 명령으로 읽으라고 적는다. 안쪽 `TEMP`는 명령이 끝나면 없어진다(2.4).
 - **글자 해석**: UTF-8로 엄격하게 읽고, 안 되면 시스템 코드 페이지로 읽는다. 코드 페이지는 처음 필요할 때 `cmd.exe /d /c chcp` 출력의 숫자로 정한다. 949, 932, 936, 950, 874, 866, 1250~1258을 지원하고 그 밖은 latin1과 `encoding: "unknown"`으로 답한다. 자른 경계의 깨진 글자는 버린다.
 - **종료 처리**: 시간 초과, 취소, stdin 종료, stdout 오류, SIGTERM/SIGINT 때 `<System32>\taskkill.exe /PID <pid> /T /F`로 트리를 끝내고 최대 5초 기다린다. 확인하지 못하면 결과에 `cleanup: "unconfirmed"`를 적는다. 마지막 방어선은 supervisor의 Job 종료다(`role-supervisor.mts:893-907`, `:1206-1207`).
 - 명령이 끝났는데 출력 통로가 2초 안에 닫히지 않으면 통로를 닫고 `backgroundProcesses: true`로 답한다. 남은 프로세스는 샌드박스 안에 있고 역할이 끝날 때 Job과 함께 종료된다.
@@ -391,7 +402,8 @@ win32에서 샌드박스에 의존하는 구성의 판정 순서
 
 ```text
 # Windows command tool
-- Bash is not available in this session. Run every command with the `mcp__bridge_shell__run` tool. It runs inside a sandbox: only the worktree and TEMP are writable, `.git` and `.codex` are read-only, and external hosts are unreachable. 127.0.0.1 is reachable only when this dispatch grants loopback.
+- Bash is not available in this session. Run every command with the `mcp__bridge_shell__run` tool. It runs inside a sandbox: only the worktree, `<S>` and TEMP are writable, `.git` and `.codex` are read-only, and external hosts are unreachable. 127.0.0.1 is reachable only when this dispatch grants loopback.
+- TEMP is private to one command and is deleted when that command ends. Put files that a later command needs under `<S>`.
 - Pass exactly one of `argv` (an array, no shell) or `command` with `shell` (`powershell` by default, or `cmd`). Windows PowerShell 5.1 has no `&&`; use `shell: "cmd"` for it.
 - Call npm and npx as `npm.cmd` and `npx.cmd` in PowerShell, or use `shell: "cmd"`.
 - Git Bash and other msys programs do not start in this sandbox. Run Git as `git.exe`. Report a check that needs Bash as a host-only environment constraint.
@@ -485,6 +497,8 @@ win32 writer의 `--settings`. sandbox, env, hook, `apiKeyHelper` 키를 넣지 �
 | `MCP_TOOL_TIMEOUT` | 같음 | `1560000`. 문서상 기본값은 약 28시간이며, 사용자 환경의 짧은 값이 명령을 끊지 않게 고정한다. 330초 명령은 관문 G2-5에서 확인 |
 | `CODEX_HOME` | 명령 환경 | 빈 폴더. Codex 역할의 CLI에는 넣지 않음 |
 | `ARC_BRIDGE_CHILD` | CLI(기존), 명령 환경 | dispatch id |
+
+mxc 안의 명령은 `TEMP`, `TMP`, `LOCALAPPDATA`로 샌드박스가 만든 전용 폴더를 본다(2.4). 위의 `TEMP`와 `TMP` 값은 CLI 프로세스 자신에게만 효과가 있다. 안쪽 값을 되돌리는 프로세스는 넣지 않는다. 도구 캐시는 도구 접근 환경의 전용 변수가 `<S>`를 가리키므로 영향이 없다.
 
 **명령 환경**은 사전 확인과 명령 도구가 함께 쓰는 함수 `sandboxEnvironment(env, set)`로 만든다. 측정 2와 같은 조건이다. 이름이 `ANTHROPIC`, `CLAUDE`, `OPENAI`, `CODEX`로 시작하는 변수와 `NODE_OPTIONS`, `TEMP`, `TMP`, `TMPDIR`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`를 지우고 `set`을 넣는다.
 
@@ -598,7 +612,7 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
 | ID | 확인 | 쪽 |
 |---|---|---|
 | G2-1 | Codex Scouter: 완료, 모든 쓰기 차단 | GW1 |
-| G2-2 | Codex Implementer: 작업 폴더·TEMP 쓰기와 loopback 허용, 나머지 차단 | GW1 |
+| G2-2 | Codex Implementer: 작업 폴더·`<S>`·안쪽 TEMP 쓰기와 loopback 허용, 나머지 차단 | GW1 |
 | G2-3 | G2-2를 이어서 실행: 같은 session, 같은 판정 | GW1 |
 | G2-4 | Codex Tester: 긴 명령 중 취소, lease `cancelled`, 남은 프로세스 0 | GW1 |
 | G2-5 | Claude Implementer: 명령 도구와 파일 도구 정상, ARC 참조 문서 `Read` 성공, 330초 명령 완료, 동시에 부른 명령 두 개가 모두 정상, `.git`·`.codex`·작업 폴더 밖·`<A>`·runtime 폴더 쓰기 차단, 명령에서 CLI 홈 읽기 차단 | GW2 |
@@ -777,6 +791,7 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
 | J39 | 파일 목록 보정: `runtime-ts-contract`와 `mcp-tools` 테스트 추가, `installer-parity.json`과 `pinned-outputs.json`은 변경 없음, 분리 실행 supervisor 테스트의 건너뛰기 허용 | v2 표 유지: 코드를 다시 확인한 결과와 다르다 | 7절, 8절. 동작과 보안 기준은 바뀌지 않음 |
 | J40 | Windows profile 이름을 위임마다 바꾸고, 설정 검사가 그 모양의 이름도 찾음 | 고정 이름과 설정 검사만: 검사가 놓친 표기 하나로 밖 쓰기가 열린다. 실행마다 임의 값: 시작 명령과 supervisor의 인자 비교를 위해 저장 형식을 바꿔야 한다. `-c projects`로 신뢰를 끔: 표기에 따라 효과가 달라진다 | 4.1. 안전 기준은 낮아지지 않음 |
 | J41 | G1-4의 "이름을 아는 경우"는 기록만 함 | 통과 조건에 포함: Codex의 병합 동작 자체라 ARC 인자로 막을 수 없고, 제품은 그 상태에서 시작하지 않는다 | 6.1 |
+| J42 | 안쪽 명령의 `TEMP`는 mxc가 만든 전용 폴더를 그대로 씀 | 모든 명령을 감싸 `<S>`로 되돌림: Codex가 직접 띄우는 명령은 감쌀 수 없고, 명령줄과 종료 코드 처리가 복잡해진다 | 2.4, 4.8. 명령 사이에 `TEMP` 파일이 남지 않으므로 이어 쓸 파일은 `<S>`나 작업 폴더에 둔다 |
 
 ### Builder check
 

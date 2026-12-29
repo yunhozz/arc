@@ -358,7 +358,9 @@
         "parseCompositeProfile",
         "parseGrok",
         "platformSandboxHold",
-        "renderCodexTable"
+        "renderCodexTable",
+        "windowsSandboxArgs",
+        "windowsSandboxRequest"
       ],
       "standalone": "ok"
     },
@@ -385,6 +387,8 @@
         "CODEX_PROFILE_ARGS_FORM",
         "CODEX_PROFILE_GIT_ENTRIES",
         "CODEX_PROFILE_SANDBOX_TYPE",
+        "CODEX_WINDOWS_DENY_CREDENTIALS",
+        "CODEX_WINDOWS_SANDBOX_TYPES",
         "DEFAULT_POLICY",
         "DESCENDANT_LIMIT",
         "DESCENDANT_SAMPLE_MS",
@@ -402,6 +406,7 @@
         "ROLE_TIMEOUT_MINUTES",
         "STALE_RESERVED_MS",
         "SUPERVISOR_LOST_MS",
+        "WINDOWS_SANDBOX_HOLD_CODES",
         "bridgeGateReasons",
         "capabilityReasons",
         "effectiveClaudeSandboxSettings",
