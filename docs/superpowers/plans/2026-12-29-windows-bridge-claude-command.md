@@ -363,7 +363,7 @@ export function judgeItem(id, evidence)                                // 'pass'
 
 ## CC-07 생성물 통합
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: G2에서 설치할 수 있는 일치한 빌드를 만든다.
 
@@ -382,8 +382,8 @@ export function judgeItem(id, evidence)                                // 'pass'
 
 **단계**
 
-- [ ] 1. `node scripts/build.mjs`, `npm run update:baselines`, `node scripts/update-manifest.mjs`를 차례로 실행한다.
-- [ ] 2. `rendering-baseline.json`이 바뀌면 멈추고 보고한다.
+- [x] 1. `node scripts/build.mjs`, `npm run update:baselines`, `node scripts/update-manifest.mjs`를 차례로 실행한다.
+- [x] 2. `rendering-baseline.json`이 바뀌면 멈추고 보고한다.
 
 **필수 검사**
 
