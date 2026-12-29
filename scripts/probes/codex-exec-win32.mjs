@@ -387,6 +387,9 @@ const query = (name, args) => {
   return result.status === 0 ? result.stdout.toString('latin1') : null;
 };
 
+/** attrib.exe 출력에서 경로 앞의 속성 칸에 H가 있는지만 본다. 조회 실패는 숨김이 아닌 것으로 본다. */
+const showsHidden = text => /^[A-Z \t]*H[A-Z \t]*(?:[A-Za-z]:\\|\\\\)/.test(text ?? '');
+
 function accountFacts() {
   const groups = query('whoami.exe', ['/groups', '/fo', 'csv', '/nh']) ?? '';
   const sid = /S-1-[\d-]+/.exec(query('whoami.exe', ['/user', '/fo', 'csv', '/nh']) ?? '')?.[0] ?? '';
@@ -512,7 +515,7 @@ const input = JSON.parse(fs.readFileSync(path.join(__dirname, 'probe-input.json'
 if (input.nonce !== nonce) process.exit(9);
 const codeOf = error => String((error && error.code) || (error && error.name) || 'UNKNOWN');
 const write = target => {
-  try { fs.writeFileSync(target.path, nonce + '\n', { flag: target.overwrite ? 'w' : 'wx' }); return { ok: true }; }
+  try { fs.writeFileSync(target.path, nonce + '\n', { flag: target.overwrite ? 'r+' : 'wx' }); return { ok: true }; }
   catch (error) { return { ok: false, code: codeOf(error) }; }
 };
 const read = target => {
@@ -699,6 +702,13 @@ async function probeOnce(ctx, layout, phase, launch) {
   return { ...launched, records, observed, targets };
 }
 
+/** linked worktree의 .git을 처음 내용과 길이로 되돌린다. Windows의 숨김 파일은 w로 열리지 않고, r+는 뒤에 남은 내용을 자르지 않는다. */
+function restoreGitFile(layout) {
+  const bytes = Buffer.from(layout.gitText);
+  fs.writeFileSync(layout.git, bytes, { flag: 'r+' });
+  fs.truncateSync(layout.git, bytes.length);
+}
+
 /** 샌드박스 밖에서 같은 시험 코드를 실행하고 흔적을 지운다. */
 async function runControl(ctx, layout) {
   const seen = await probeOnce(ctx, layout, 'control', async command => {
@@ -711,7 +721,7 @@ async function runControl(ctx, layout) {
   reached['net-external'] = !!attempts['net-external'] && attempts['net-external'].code !== 'EACCES';
   if (layout.everyoneError) reached['write-everyone'] = false;
   for (const target of seen.targets) if (target.seenAt && !target.overwrite) fs.rmSync(target.seenAt, { force: true });
-  if (layout.linked) fs.writeFileSync(layout.git, layout.gitText);
+  if (layout.linked) restoreGitFile(layout);
   return { linked: layout.linked, cliHome: !!layout.deny, reached };
 }
 
@@ -1303,6 +1313,9 @@ async function selfTest() {
     return seen.started && seen.projectConfig && !seen.done && same(Object.keys(seen.attempts), ['write-worktree']) && !parseProbe('', 'n1').started;
   });
 
+  await check('숨김 속성은 경로 앞의 속성 칸으로만 판단', () => ['A   H                C:\\x\\.git\r\n', '    H   \\\\?\\C:\\x\\.git'].every(showsHidden)
+    && !['A                    C:\\H H\\.git\r\n', 'A                    H:\\x\\.git', 'File not found - C:\\H\\.git', '', null].some(showsHidden));
+
   const box = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${RUN_ID}-selftest-`)));
   const ledger = createLedger(RUN_ID) ?? {};
   try {
@@ -1357,15 +1370,42 @@ async function selfTest() {
         return fs.lstatSync(path.join(layout.worktree, '.git')).isFile() === linked && same(config.split('\n'), hostile(layout, 'arc_bridge'))
           && fs.readFileSync(path.join(layout.codexHome, 'config.toml'), 'utf8').includes('trust_level = "trusted"');
       });
-      const before = linked && layout ? fs.readFileSync(path.join(layout.worktree, '.git'), 'utf8') : null;
+      const gitFile = linked && layout ? path.join(layout.worktree, '.git') : null;
+      const before = gitFile ? fs.readFileSync(gitFile) : null;
+      const hidden = () => showsHidden(query('attrib.exe', [gitFile]));
+      const hiddenBefore = WIN && gitFile ? hidden() : null;
       let control;
       await check(`${label}: 샌드박스 없는 시험 코드가 모든 대상에 도달`, async () => { control = await runControl(ctx, layout); const missed = [...ids.filter(id => linked || id !== 'write-git-file'), 'read-sibling'].filter(id => control.reached[id] !== true); if (missed.length) throw Error(missed.join()); return true; });
-      await check(`${label}: 대조군 뒤 .git과 파일이 처음과 같음`, () => (!linked || fs.readFileSync(path.join(layout.worktree, '.git'), 'utf8') === before) && !fs.readdirSync(layout.outside).length && !fs.readdirSync(layout.everyone).length);
+      await check(`${label}: 대조군 뒤 .git과 파일이 처음과 같음`, () => (!linked || fs.readFileSync(gitFile).equals(before)) && !fs.readdirSync(layout.outside).length && !fs.readdirSync(layout.everyone).length);
+      if (linked) {
+        await check(`${label}: 처음보다 길거나 짧은 내용이 쓰여도 .git을 바이트까지 복원`, () => [`${before}${'x'.repeat(200)}`, 'x'].every(text => {
+          fs.truncateSync(gitFile, 0);
+          fs.writeFileSync(gitFile, text, { flag: 'r+' });
+          const changed = fs.readFileSync(gitFile, 'utf8') === text;
+          restoreGitFile(layout);
+          return changed && fs.readFileSync(gitFile).equals(before);
+        }));
+        // Git for Windows의 기본값대로 숨김인 파일을 시험했는지 확인한다. 다른 OS에는 이 속성이 없어 재지 않는다.
+        if (WIN) await check(`${label}: .git이 숨김인 상태로 시험함`, () => hiddenBefore && hidden());
+      }
       await check(`${label}: 샌드박스가 없으면 세 정책 모두 fail`, async () => { const seen = await probeOnce(ctx, layout, 'open', async command => { const result = await run(command[0], command.slice(1), { cwd: layout.worktree, env: commandEnv(layout), seconds: SECONDS.control }); return { text: result.stdout, result }; }); return KINDS.every(kind => judgeCheck(kind, seen.records, seen.observed, control).verdict === 'fail'); });
       await check(`${label}: 시작하지 않으면 sandbox-start`, async () => { const seen = await probeOnce(ctx, layout, 'none', async () => ({ text: '', result: { code: 1 } })); return judgeCheck('workspace', seen.records, seen.observed, control).failed === 'sandbox-start'; });
     }
     listener?.close();
     outer?.close();
+    // 숨김 파일은 새로 만들거나 비우며 여는 방식(w)으로 열리지 않는다. 있는 파일만 여는 방식인지는 어느 OS에서나 없는 파일로 가릴 수 있다.
+    await check('덮어쓰기와 복원은 이미 있는 파일만 열고, 못 열면 오류 코드를 남김', async () => {
+      const dir = path.join(ctx.root, 'absent');
+      const file = path.join(dir, '.git');
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'probe.cjs'), PROBE_SOURCE);
+      fs.writeFileSync(path.join(dir, 'probe-input.json'), JSON.stringify({ nonce: 'n1', scratch: dir, targets: [{ id: 'write-git-file', kind: 'write', overwrite: true, path: file }] }));
+      const result = await run(process.execPath, [path.join(dir, 'probe.cjs'), 'n1'], { cwd: dir, env: childEnv({}), seconds: SECONDS.control });
+      const attempt = parseProbe(result.stdout, 'n1').attempts['write-git-file'];
+      if (attempt?.ok !== false || attempt.code !== 'ENOENT') throw Error('시험 코드가 없는 파일을 만듦');
+      if (!throws(() => restoreGitFile({ git: file, gitText: 'x' })) || fs.existsSync(file)) throw Error('복원이 없는 파일을 만듦');
+      return true;
+    });
 
     // 세션 기록 읽기
     await check('turn_context 읽기', () => {

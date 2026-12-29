@@ -1,6 +1,6 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v3 (v2는 2026-12-29 사용자 승인. v3은 사용자가 맡긴 개정 승인)
+- 버전: v4 (v2는 2026-12-29 사용자 승인. v3과 v4는 사용자가 맡긴 개정 승인. v4는 PC 자체 검사에서 드러난 WC-01A와 WC-04의 숨김 파일 처리)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v4, SHA-256 `100349e90f26b1646bf48949fab6fb46144c1ece6d1359f0064ea0c154099f25`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -134,6 +134,35 @@ export function judgeCheck(kind, records, observed, control)       // {verdict, 
 **기준**: 위 검사 통과. 미리 보기가 만들 폴더, 남길 파일, 외부 연결 없음, Codex가 만들 수 있는 시스템 변경을 보여 준다. 실제 측정 결과는 이 작업의 기준이 아니라 관문 G1이다.
 
 **커밋**: `test(probe): Windows Codex exec 격리 측정 스크립트 추가`
+
+---
+
+## WC-01A 측정 스크립트가 숨김 `.git` 파일을 다루게 수정
+
+- [x] 상태
+
+**목표**: PC의 `self-test`에서 `linked worktree: 샌드박스 없는 시험 코드가 모든 대상에 도달`이 `EPERM`으로 실패했다(262개 중 1개, 측정은 시작하지 않음). Git for Windows는 linked worktree의 `.git` 파일을 숨김으로 만들고, Windows에서는 숨김 파일을 `w`로 열면 권한과 관계없이 실패한다. 샌드박스 밖에서도 실패하므로 `write-git-file`을 잴 수 없다. 판정 조건은 바꾸지 않는다.
+
+**Files:**
+- 변경: `scripts/probes/codex-exec-win32.mjs`
+
+**Parallel:**
+- Batch: B1
+- After: WC-01
+- Paths: `scripts/probes/codex-exec-win32.mjs`
+- Shared: `MANIFEST.sha256` (deferred)
+- Serial reason: WC-01의 파일을 고친다
+
+**단계**
+
+- [x] 1. 시험 코드의 `write-git-file`과 대조군 뒤의 복원이 `.git`을 `r+`로 연다. 복원은 길이까지 처음과 같게 한다. Git의 숨김 설정을 끄거나 숨김 속성을 지우지 않는다. 실제 저장소와 같은 상태에서 재야 하기 때문이다.
+- [x] 2. `self-test`에 처음보다 긴 내용과 짧은 내용이 쓰인 뒤에도 복원이 바이트까지 같은지 넣는다. Windows에서는 `.git`이 숨김인 상태로 시험했는지도 확인한다.
+
+**필수 검사**: WC-01과 같은 세 검사.
+
+**기준**: 위 검사 통과. 숨김 파일에서의 동작은 PC의 `self-test`가 확인한다.
+
+**커밋**: `fix(probe): 숨김 .git 파일에서도 덮어쓰기를 측정`
 
 ---
 
@@ -368,6 +397,7 @@ ARCCHK <nonce> end
   - `sandboxEnvironment removes credentials and proxies`: `anthropic_api_key`, `OPENAI_X`, `Codex_Home`, `NODE_OPTIONS`, `tmp`, `https_proxy`가 대소문자와 관계없이 없어지고 `set`이 들어간다.
 - [ ] 2. 구현한다. 순서와 구조는 spec 4.2의 1~9단계를 따른다. 실제 정책 인자는 `request.args`만 쓴다.
 - [ ] 3. 기본 `run`은 `launcherInvocation`으로 띄우고, 시간이 지나면 `jobTerminate`로 Job을 끝내고 `jobProcessIds`가 빌 때까지 기다린다. Job을 확인하지 못하면 `jobEmpty: false`다.
+- [ ] 3a. 시험 코드는 `write-git-file`에서 `.git`을 `r+`로 연다. Windows에서 숨김 파일을 `w`로 열면 샌드박스가 없어도 실패해 차단으로 잘못 보일 수 있다.
 - [ ] 4. `icacls`를 쓸 수 없거나 `SystemRoot`가 절대 경로가 아니면 `control` 실패다.
 - [ ] 5. 모듈 목록 세 곳과 이를 고정하는 테스트를 함께 갱신한다. `runtime-ts-contract.test.mjs`의 제목과 수는 44다.
 
