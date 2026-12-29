@@ -207,7 +207,7 @@ export function startCommandServer(options: {policy: CommandPolicy; input: Reada
 
 ## CC-04 Windows Claude writer 실행 경로 (K7, K8의 Claude)
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: win32 Claude Implementer/Tester를 내장 셸 없이 명령 도구로 시작한다. 인자, 설정 파일, 환경 변수, scratch 위치는 하나라도 빠지면 시작하지 못하므로 한 작업이다. `GW2`가 `unmeasured`라 제품은 계속 보류한다.
 
@@ -237,7 +237,7 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
 
 **단계**
 
-- [ ] 1. 실패하는 테스트를 쓴다.
+- [x] 1. 실패하는 테스트를 쓴다.
   - `win32 Claude writers use restricted mode and the command tool`: Implementer와 Tester의 전체 인자를 spec 4.8 표와 비교한다. `--safe-mode`와 `Bash`가 없고, `--tools`는 `Read,Grep,Glob,Write,Edit`와 `Read,Grep,Glob`, `--allowedTools`는 `mcp__bridge_shell__run`, `--strict-mcp-config` 다음은 `--mcp-config <경로>`다. resume도 같다(AC3).
   - `win32 Claude writer settings hold only permission rules`: `JSON.parse(settings)`가 `{permissions: {allow: ['Read(//c/u/.claude/skills/arc/**)'], deny: ['Edit(./.git/**)', 'Edit(./.codex/**)']}}`와 같다(`claudeHome`은 `C:\u\.claude`).
   - `the Windows guidance is appended only for win32 Claude writers`: 지침 뒤에 빈 줄과 추가문이 오고, 다른 구성에는 없다. 추가문은 spec 4.6 글에서 `<S>`를 이 위임의 scratch 절대 경로로 바꾼 것과 같다.
@@ -249,12 +249,12 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
   - `win32 Claude writer environment is pinned`: `TEMP`, `TMP`는 scratch, `ENABLE_TOOL_SEARCH=false`, `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`, `MCP_TOOL_TIMEOUT=1560000`이다. 대소문자가 다른 기존 값은 남지 않는다. 읽기 역할은 입력과 같다(AC19).
   - `win32 Claude scratch sits under the ARC temp root`: `buildToolContext({platform: 'claude', hostPlatform: 'win32', temp: winInject()})`의 `scratch`는 `<Temp>\arc-bridge-12345678`, `parent`는 `null`이다. darwin과 linux 값은 그대로다(AC19).
   - `win32 Claude writer command lines fit the Windows limit`: 실제 profile 2개, 작업 폴더 120자, launcher 포함 32000 이하(AC20).
-- [ ] 2. `claudeScratchParent`와 Claude `scratchRoot`에 win32 경로를 넣는다. 부모 폴더는 만들지 않는다.
-- [ ] 3. `buildClaudeArgs`는 `hostOs === 'win32'`이고 writer일 때만 새 인자를 만든다. 이때 `mcpConfigPath`나 `claudeHome`이 없으면 던진다.
-- [ ] 4. `buildBridgeInvocation`은 결과 파일과 같은 폴더의 `bridge-shell.mcp.json` 경로를 넘긴다. 기대값은 `tools`에 `--tools` 목록과 도구 이름, `mcpTools`에 도구 이름을 넣는다.
-- [ ] 5. `runSupervisor`는 scratch를 만든 뒤, 자식을 띄우기 전에 `prepareCommandTool`을 부른다. Codex는 `resolveLocalCli('codex', ...)`로 찾는다. 실패하면 CLI를 시작하지 않고 던져진 `reasonCode`로, 없으면 `execution_failed`로 끝낸다.
-- [ ] 6. 파일은 현재 사용자만 읽는 임시 파일로 쓰고 바꿔 넣는다. 기존 `CREATE_PRIVATE_FILE`과 `replaceFile` 방식을 쓴다.
-- [ ] 7. `runtime-exports.json`과 `baselineHash`를 갱신한다.
+- [x] 2. `claudeScratchParent`와 Claude `scratchRoot`에 win32 경로를 넣는다. 부모 폴더는 만들지 않는다.
+- [x] 3. `buildClaudeArgs`는 `hostOs === 'win32'`이고 writer일 때만 새 인자를 만든다. 이때 `mcpConfigPath`나 `claudeHome`이 없으면 던진다.
+- [x] 4. `buildBridgeInvocation`은 결과 파일과 같은 폴더의 `bridge-shell.mcp.json` 경로를 넘긴다. 기대값은 `tools`에 `--tools` 목록과 도구 이름, `mcpTools`에 도구 이름을 넣는다.
+- [x] 5. `runSupervisor`는 scratch를 만든 뒤, 자식을 띄우기 전에 `prepareCommandTool`을 부른다. Codex는 `resolveLocalCli('codex', ...)`로 찾는다. 실패하면 CLI를 시작하지 않고 던져진 `reasonCode`로, 없으면 `execution_failed`로 끝낸다.
+- [x] 6. 파일은 현재 사용자만 읽는 임시 파일로 쓰고 바꿔 넣는다. 기존 `CREATE_PRIVATE_FILE`과 `replaceFile` 방식을 쓴다.
+- [x] 7. `runtime-exports.json`과 `baselineHash`를 갱신한다.
 
 **필수 검사**
 

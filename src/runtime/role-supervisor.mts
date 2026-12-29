@@ -15,9 +15,10 @@ import {CODEX_PROFILE_SANDBOX_TYPE, CODEX_WINDOWS_DENY_CREDENTIALS, CODEX_WINDOW
 import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES, listLeases, readWorktreeRecord, worktreeWriters} from './role-dispatch-store.mjs';
 import {withRoutingLock, readActivation, resolveRuntimeHomes, windowsSandboxFailure} from './role-routing.mjs';
 import {checkWindowsCommandLine, resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
-import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, codexConfigHasArcMcpServer, platformSandboxHold} from './role-bridge-args.mjs';
+import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, codexConfigHasArcMcpServer, platformSandboxHold, windowsSandboxRequest, withoutBash} from './role-bridge-args.mjs';
 import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, evaluateClaudeInit, evaluateCodexContext, readClaudeTranscriptEffort, readCodexTurnContext, classifyFailure, snapshotWorktree, snapshotControlFiles, observeHeadAdvance, detectViolations, toleratedRecord, allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
-import {getPlatform, routingProfileFile} from './platform-registry.mjs';
+import {getPlatform, routingProfileFile, runtimeRegistryOf} from './platform-registry.mjs';
+import {COMMAND_SERVER_NAME, COMMAND_TOOL_NAME} from './sandbox-command-server.mjs';
 import {buildToolContext, collectEvidence, createScratch, hasRetainedCleanup, prepareToolchainScratch, removeScratch, toolAccessPreflight, toolAccessReasons, TOOL_ACCESS_ADAPTERS} from './tool-access.mjs';
 import {hostDirFor, startHostService, writeServicesFile as writePosixServicesFile} from './host-service.mjs';
 import {isUiRole, parseUiEvidenceBlock, uiEvidenceProblems, uiSurfacesOf} from './ui-evidence.mjs';
@@ -30,7 +31,9 @@ import type {PlatformRegistry} from './platform-registry.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
 import type {LocalCliContext} from './local-cli.mjs';
 import type {WorktreeTarget} from './role-observe.mjs';
+import type {CommandPolicy} from './sandbox-command-server.mjs';
 import type {ToolContext} from './tool-access.mjs';
+import type {WindowsSandboxRequest} from './role-bridge-args.mjs';
 import type {Lease} from './role-dispatch-store.mjs';
 import type {RoutingError, RuntimeHomes, WindowsSandboxOption} from './role-routing.mjs';
 
@@ -576,6 +579,45 @@ async function existingCredentials(files:string[]) {
   return files.filter((_, index) => present[index]);
 }
 
+/** The command tool files of one segment (spec 4.7). Prepare names them in the arguments and the supervisor writes them. */
+const commandToolFiles = (artifactDir:string) => ({
+  policyPath: path.join(artifactDir, 'bridge-shell.policy.json'),
+  mcpConfigPath: path.join(artifactDir, 'bridge-shell.mcp.json'),
+  codexHome: path.join(artifactDir, 'codex-home'),
+});
+
+/** The CLI home folders that exist, each once. A folder whose state cannot be read counts as present. */
+async function existingHomes(names:string[]) {
+  // path.relative ignores letter case on Windows.
+  const unique = names.filter((name, index) => names.findIndex(other => path.relative(other, name) === '') === index);
+  const present = await Promise.all(unique.map(name => fsp.stat(name).then(stat => stat.isDirectory(), error => !['ENOENT', 'ENOTDIR'].includes(error.code))));
+  return unique.filter((_, index) => present[index]);
+}
+
+/** Writes the files of the Windows command tool. The empty CODEX_HOME comes last, so a failure never leaves one that this call made. */
+export async function prepareCommandTool({artifactDir, dispatchId, worktree, toolContext, codex, homes, userHome, request, runtimeDir, runtimePlatforms}:{artifactDir:string;dispatchId:string;worktree:string;toolContext:ToolContext;codex:LocalCliContext;homes:RuntimeHomes;userHome:string;request:WindowsSandboxRequest;runtimeDir:string;runtimePlatforms?:PlatformRegistry}) {
+  const fail = (reasonCode:string, message:string) => Object.assign(Error(message), {reasonCode});
+  // An unknown home would be missing from the path check and from `denied`.
+  if (!runtimeRegistryOf({runtimePlatforms}).platformIds().every(id => homes[id])) throw fail('permission_scope_unverified', 'A CLI home could not be resolved');
+  const files = commandToolFiles(artifactDir), {scratch} = toolContext;
+  const taken = () => fail('execution_failed', 'codex-home already exists');
+  if (await fsp.lstat(files.codexHome).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) throw taken();
+  const denied = await existingHomes([...['.claude', '.codex', '.gemini', '.grok'].map(name => path.join(userHome, name)), ...Object.values(homes)]);
+  const policy:CommandPolicy = {
+    version: 1, dispatchId, codex: {file: codex.executable, prefixArgs: [...codex.prefixArgs]},
+    sandboxArgs: request.args({worktree, scratch, denied, profileId: dispatchId.replaceAll('-', '')}),
+    worktree, scratch,
+    // Only these names: the server adds them to its own environment, and nothing of that environment goes to disk.
+    env: {...Object.fromEntries(toolContext.env), CODEX_HOME: files.codexHome, TEMP: scratch, TMP: scratch, ARC_BRIDGE_CHILD: dispatchId},
+  };
+  const server = {type: 'stdio', command: process.execPath, args: [path.join(runtimeDir, 'sandbox-command-server.mjs'), files.policyPath], alwaysLoad: true};
+  writePrivateFileAtomic(files.policyPath, JSON.stringify(policy, null, 2) + '\n');
+  writePrivateFileAtomic(files.mcpConfigPath, JSON.stringify({mcpServers: {[COMMAND_SERVER_NAME]: server}}, null, 2) + '\n');
+  try { await mkdirPrivate(files.codexHome); }
+  catch (error) { throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? taken() : error; }
+  return files;
+}
+
 /** Builds the child CLI arguments from the hash-verified target profile. Errors carry reasonCode. */
 export async function buildBridgeInvocation({lease, config, homes, worktree, resultPath, userHome, env = process.env, target = {}, runtimePlatforms, policy = DEFAULT_POLICY, supervisorImplementations = SUPERVISOR_IMPLEMENTATIONS, observeToolContext, hostOs = process.platform, windowsSandbox}:{lease:Lease;config:Dict;homes:RuntimeHomes;worktree:string;resultPath:string;userHome:string;env?:NodeJS.ProcessEnv;target?:Partial<SupervisorTarget>;runtimePlatforms?:PlatformRegistry;policy?:RoutingPolicy;supervisorImplementations?:Map<string,SupervisorImplementation>;observeToolContext?:(toolContext:ToolContext|null)=>void;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}) {
   const fail = (reasonCode:string, message:string) => Object.assign(Error(message), {reasonCode});
@@ -621,7 +663,7 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
     const preflight = await toolAccessPreflight({platform, role: lease.role, grants: toolContext.grants, worktree, userHome, homes, env, io: fsp} as Parameters<typeof toolAccessPreflight>[0]) as {reason:string}|null;
     if (preflight) throw fail(preflight.reason, 'Tool access preflight failed');
   }
-  const windowsCodex = platform === 'codex' && hostOs === 'win32';
+  const windowsCodex = platform === 'codex' && hostOs === 'win32', windowsClaudeWriter = platform === 'claude' && hostOs === 'win32' && permissions.sandbox;
   let profile, args;
   try {
     profile = parseCompositeProfile(platform, bytes);
@@ -630,10 +672,11 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
     );
     const denied = windowsCodex && permissions.sandboxMode === 'workspace-write' && CODEX_WINDOWS_DENY_CREDENTIALS
       ? await existingCredentials([path.join(userHome, '.claude', '.credentials.json'), path.join(homes.codex, 'auth.json')]) : [];
-    args = buildBridgeArgs(platform, {hostOs, denied, profileId: windowsCodex ? lease.dispatchId?.replaceAll('-', '') : null, role: lease.role, profile, sessionId: lease.sessionId, worktree, resultPath, threadId: lease.sessionId, policy, policyFile: geminiPolicyFile(homes, lease.role), ...(platform === 'grok' ? {promptFile: grokPromptFile(resultPath), sandboxProfile: grokSandbox?.name} : {}), resume: lease.segment > 0, toolContext, arcMcpRegistered});
+    args = buildBridgeArgs(platform, {hostOs, denied, profileId: windowsCodex ? lease.dispatchId?.replaceAll('-', '') : null, role: lease.role, profile, sessionId: lease.sessionId, worktree, resultPath, threadId: lease.sessionId, policy, policyFile: geminiPolicyFile(homes, lease.role), ...(platform === 'grok' ? {promptFile: grokPromptFile(resultPath), sandboxProfile: grokSandbox?.name} : {}), resume: lease.segment > 0, toolContext, arcMcpRegistered, ...(windowsClaudeWriter ? {mcpConfigPath: commandToolFiles(path.dirname(resultPath)).mcpConfigPath, claudeHome: homes.claude} : {})});
   } catch { throw fail('permission_scope_unverified', 'Profile arguments unavailable'); }
   const expected = platform === 'claude'
-    ? {model: requested.model, effort: requested.effort, tools: profile.tools, permissionMode: permissions.permissionMode}
+    ? {model: requested.model, effort: requested.effort, permissionMode: permissions.permissionMode,
+      ...(windowsClaudeWriter ? {tools: [...withoutBash(profile.tools!), COMMAND_TOOL_NAME], mcpTools: [COMMAND_TOOL_NAME]} : {tools: profile.tools})}
     : platform === 'gemini' || platform === 'grok' ? {model: requested.model, effort: 'default'}
     : {model: requested.model, effort: requested.effort,
       sandboxMode: windowsCodex ? CODEX_WINDOWS_SANDBOX_TYPES[permissions.sandboxMode === 'read-only' ? 'readOnly' : 'profile']
@@ -645,11 +688,15 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   return {platform, args, argsDigest: argsDigest(args), expected, requested, toolContext, ...(platform === 'gemini' ? {stdinInstructions: profile.instructions} : {}), ...(platform === 'grok' ? {promptFile: {path: grokPromptFile(resultPath), instructions: profile.instructions}, childEnv: GROK_CONTRACT.childEnv} : {}), ...(claudeChildEnv ? {childEnv: claudeChildEnv} : {}), ...(grokSandbox ? {grokSandbox} : {})};
 }
 
+/** The command tool must be listed at the start, answer in the same turn and outlast its own longest command. */
+const COMMAND_TOOL_ENV = {ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0', MCP_TOOL_TIMEOUT: '1560000'};
+
 /** Points TEMP and TMP of a win32 writer CLI at its scratch. Windows variable names are case-insensitive, so every spelling is replaced. */
-export function bridgeChildEnvironment({base, toolContext, hostOs}:{base:NodeJS.ProcessEnv;toolContext:ToolContext|null;hostOs:NodeJS.Platform}):NodeJS.ProcessEnv {
+export function bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false}:{base:NodeJS.ProcessEnv;toolContext:ToolContext|null;hostOs:NodeJS.Platform;commandTool?:boolean}):NodeJS.ProcessEnv {
   if (hostOs !== 'win32' || !toolContext) return base;
-  const kept = Object.entries(base).filter(([name]) => !['TEMP', 'TMP'].includes(name.toUpperCase()));
-  return {...Object.fromEntries(kept), TEMP: toolContext.scratch, TMP: toolContext.scratch};
+  const set = {TEMP: toolContext.scratch, TMP: toolContext.scratch, ...(commandTool ? COMMAND_TOOL_ENV : {})};
+  const kept = Object.entries(base).filter(([name]) => !Object.hasOwn(set, name.toUpperCase()));
+  return {...Object.fromEntries(kept), ...set};
 }
 
 /** Starts this module as a detached supervisor process (own session, stdio ignored, unref'd). env defaults to the inherited environment. On win32 it runs behind the Job launcher and its Job name goes to job.json in artifactDir. */
@@ -797,7 +844,11 @@ export async function runSupervisor(options:SupervisorOptions) {
   let uiCopy: UiSkillsCopy | undefined;
   let uiCopyFailure: {copied: string[]; removed: boolean} | undefined;
   let uiRemoval: Promise<boolean> | undefined;
+  // The CODEX_HOME of the Windows command tool, set only when this run made it.
+  let commandCodexHome:string|undefined, codexHomeRemoval:Promise<boolean>|undefined;
   const writeRecord = async (body:Dict, childUnobserved = false) => {
+    if (commandCodexHome && !childUnobserved) await (codexHomeRemoval ??= removeScratch(commandCodexHome));
+    const commandTool = commandCodexHome ? {commandTool: {codexHomeRemoved: await codexHomeRemoval ?? false}} : {};
     const toolAccessRecord = await finishToolAccess();
     if (uiCopy && !childUnobserved) await (uiRemoval ??= removeUiSkills(uiCopy));
     let removed = false;
@@ -807,7 +858,7 @@ export async function runSupervisor(options:SupervisorOptions) {
     }
     const uiSkills = uiSurfaces ? {uiSkills: {surfaces: uiSurfaces, copied: uiCopy?.copied ?? uiCopyFailure?.copied ?? [], removed}} : {};
     const file = path.join(artifactDir, 'record.json');
-    await fsp.writeFile(file, JSON.stringify({version: 1, dispatchId, role: lease.role, startedAt, endedAt: new Date().toISOString(), ...body, ...toolAccessRecord, ...uiSkills}, null, 2) + '\n', {mode: 0o600});
+    await fsp.writeFile(file, JSON.stringify({version: 1, dispatchId, role: lease.role, startedAt, endedAt: new Date().toISOString(), ...body, ...toolAccessRecord, ...commandTool, ...uiSkills}, null, 2) + '\n', {mode: 0o600});
     await fsp.chmod(file, 0o600);
   };
   const commit = async (state:string, codes:string[], claims:Dict|null|undefined, extra:{sessionId?:string;resultPath?:string|null;uiEvidence?:unknown;uiProblems?:UiProblem[];sandboxHoldMessage?:string} = {}) => {
@@ -956,12 +1007,13 @@ export async function runSupervisor(options:SupervisorOptions) {
     const brief = await fsp.readFile(path.join(artifactDir, 'brief.md'), 'utf8');
     const cli = resolveLocalCli(platform, context) as LocalCliContext&{reason?:string};
     if (cli.reason) return await earlyFailure(cli.reason === 'cli_not_found' ? 'Not Available' : 'execution_failed');
-    const childEnv = bridgeChildEnvironment({base: {...localCliEnvironment(cli), ...invocation.childEnv}, toolContext: invocation.toolContext, hostOs});
     const sandboxFailure = await windowsSandboxFailure({platform, role: lease.role, grants: invocation.toolContext?.grants ?? null, hostOs, target, context, homes, cli, cliVersion: null, check: options.windowsSandbox?.check});
     if (sandboxFailure) {
       const {code, message, result} = sandboxFailure;
       return await earlyFailure(code, null, result ? {sandboxCheck: {ok: result.ok, code: result.code, failed: result.failed, durationMs: result.durationMs, checks: result.checks}} : {}, message);
     }
+    const sandboxRequest = windowsSandboxRequest({platform, role: lease.role, grants: invocation.toolContext?.grants ?? null, hostOs});
+    const childEnv = bridgeChildEnvironment({base: {...localCliEnvironment(cli), ...invocation.childEnv}, toolContext: invocation.toolContext, hostOs, commandTool: sandboxRequest?.commandTool});
     if (invocation.grokSandbox) {
       if (Object.hasOwn(invocation.childEnv!, 'GROK_HOME') || !checkGrokHome({grokHome: homes.grok, userHome, childEnv})) return await earlyFailure('permission_scope_unverified');
       try { createdGrokProfile = createGrokSandboxProfile({worktree: target.realpath, bytes: invocation.grokSandbox.bytes}); }
@@ -983,6 +1035,14 @@ export async function runSupervisor(options:SupervisorOptions) {
       createdScratch = invocation.toolContext;
       try { await scratchIo.prepare({scratch, grants, hostPaths: invocation.toolContext.hostPaths, io: fsp}); }
       catch { return await earlyFailure('execution_failed'); }
+      if (sandboxRequest?.commandTool) {
+        const codex = resolveLocalCli(sandboxRequest.sandboxCli, context) as LocalCliContext&{reason?:string};
+        if (codex.reason) return await earlyFailure('sandbox_cli_required');
+        try {
+          ({codexHome: commandCodexHome} = await prepareCommandTool({artifactDir, dispatchId, worktree: target.realpath, toolContext: invocation.toolContext, codex, homes, userHome,
+            request: sandboxRequest, runtimeDir: path.dirname(fileURLToPath(import.meta.url)), runtimePlatforms}));
+        } catch (error) { return await earlyFailure((error as {reasonCode?:string}).reasonCode ?? 'execution_failed'); }
+      }
       if (hostDir) {
         try {
           if (process.platform === 'win32') await mkdirPrivate(hostDir);

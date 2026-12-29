@@ -6,6 +6,7 @@ import {GROK_CONTRACT} from './grok-stream.mjs';
 import {GEMINI_CONTRACT} from './gemini-stream.mjs';
 import {getPlatform} from './platform-registry.mjs';
 import {BRIDGE_GATE_RESULTS, CODEX_PROFILE_ARGS_FORM, CODEX_PROFILE_GIT_ENTRIES, DEFAULT_POLICY, RELEASE_CONDITIONS, effectiveClaudeSandboxSettings} from './role-dispatch-policy.mjs';
+import {COMMAND_TOOL_NAME} from './sandbox-command-server.mjs';
 import {TOOL_PATHS, TOOL_UNIX_SOCKETS} from './tool-access.mjs';
 import type {ToolContext, ToolGrants} from './tool-access.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
@@ -261,9 +262,41 @@ function claudeSettingsFor(base:Dict, toolContext:ToolContext|null, hostOs:strin
   return {permissions, sandbox, env};
 }
 
-export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:string}) {
+/** Appended to the profile instructions of a win32 Claude writer (spec 4.6). `<S>` is the scratch folder of the dispatch. */
+export const WINDOWS_COMMAND_TOOL_GUIDANCE = [
+  '# Windows command tool',
+  '- Bash is not available in this session. Run every command with the `mcp__bridge_shell__run` tool. It runs inside a sandbox: only the worktree, `<S>` and TEMP are writable, `.git` and `.codex` are read-only, and external hosts are unreachable. 127.0.0.1 is reachable only when this dispatch grants loopback.',
+  '- TEMP is private to one command and is deleted when that command ends. Put files that a later command needs under `<S>`.',
+  '- Pass exactly one of `argv` (an array, no shell) or `command` with `shell` (`powershell` by default, or `cmd`). Windows PowerShell 5.1 has no `&&`; use `shell: "cmd"` for it.',
+  '- Call npm and npx as `npm.cmd` and `npx.cmd` in PowerShell, or use `shell: "cmd"`.',
+  '- Git Bash and other msys programs do not start in this sandbox. Run Git as `git.exe`. Report a check that needs Bash as a host-only environment constraint.',
+  '- PowerShell reports a failed native command as exit code 1. Use `argv`, or end with `exit $LASTEXITCODE`, when the exact code matters.',
+  '- CLI home folders such as `~/.claude` are unreadable from commands. Use the Read tool for ARC references.',
+].join('\n');
+
+/** The built-in tools of a win32 Claude writer. Its commands run only through the command tool. */
+export const withoutBash = (tools:string[]) => tools.filter(tool => tool !== 'Bash');
+
+/** A win32 Claude writer: no built-in shell, no sandbox settings, one MCP server. Every missing input throws. */
+function buildWindowsClaudeWriterArgs({profile, permissionMode, scratch, mcpConfigPath, claudeHome, sessionId}:{profile:Dict;permissionMode:string;scratch:string;mcpConfigPath:string|null;claudeHome:string|null;sessionId:string|null}) {
+  const config = requireText(mcpConfigPath, 'mcpConfigPath'), references = path.win32.join(requireText(claudeHome, 'claudeHome'), 'skills', 'arc');
+  if (!path.win32.isAbsolute(config)) throw Error('Absolute mcpConfigPath required');
+  const guidance = WINDOWS_COMMAND_TOOL_GUIDANCE.replaceAll('<S>', () => scratch);
+  // Commands cannot read the Claude home, so the ARC references are opened for Read. `.codex` could change the policy of later commands.
+  const settings = {permissions: {allow: [claudeReadRule(references, 'dir', 'win32')], deny: ['Edit(./.git/**)', 'Edit(./.codex/**)']}};
+  return ['-p', '--restricted', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
+    '--append-system-prompt', `${requireText(profile.instructions, 'instructions')}\n\n${guidance}`, '--tools', withoutBash(profile.tools).join(','), '--permission-mode', permissionMode,
+    '--allowedTools', COMMAND_TOOL_NAME, '--settings', JSON.stringify(settings), '--strict-mcp-config', '--mcp-config', config,
+    ...(sessionId !== null ? ['--resume', requireText(sessionId, 'sessionId')] : [])];
+}
+
+export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform, mcpConfigPath = null, claudeHome = null}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:NodeJS.Platform;mcpConfigPath?:string|null;claudeHome?:string|null}) {
   const permissions = permissionsFor('claude', role);
   if (!Array.isArray(profile?.tools) || profile.tools.length === 0) throw Error('Claude profile tools are required');
+  // Throws for a writer whose tool access the command tool cannot confine, also without a tool context.
+  if (windowsSandboxRequest({platform: 'claude', role, grants: toolContext?.grants ?? null, hostOs})) {
+    return buildWindowsClaudeWriterArgs({profile, permissionMode: permissions.permissionMode, scratch: toolContext!.scratch, mcpConfigPath, claudeHome, sessionId});
+  }
   const args = ['-p', '--safe-mode', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
     '--append-system-prompt', requireText(profile.instructions, 'instructions'), '--tools', profile.tools.join(','), '--permission-mode', permissions.permissionMode];
   if (permissions.allowedTools) {

@@ -345,6 +345,7 @@
       "exports": [
         "BRIDGE_PLATFORM_IDS",
         "ROLE_BRIDGE_PERMISSIONS",
+        "WINDOWS_COMMAND_TOOL_GUIDANCE",
         "argsDigest",
         "assertCodexProtection",
         "buildBridgeArgs",
@@ -360,7 +361,8 @@
         "platformSandboxHold",
         "renderCodexTable",
         "windowsSandboxArgs",
-        "windowsSandboxRequest"
+        "windowsSandboxRequest",
+        "withoutBash"
       ],
       "standalone": "ok"
     },
@@ -538,6 +540,7 @@
         "geminiPolicyFile",
         "grokPromptFile",
         "parseProcessTable",
+        "prepareCommandTool",
         "processAlive",
         "processStartTime",
         "readJobRecord",

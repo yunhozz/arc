@@ -25,7 +25,7 @@ type EvidenceLimits={totalBytes:number;fileBytes:number;entries:number;depth:num
 type Identity={dev:number|bigint;ino:number|bigint};
 type EntryStat=Omit<Stats,'dev'|'ino'>&Identity;
 type Adapter={
-  scratchRoot:null|((value:{id8:string;uid:number|string;platform?:NodeJS.Platform;temp?:TempOptions})=>string);scratchParent:null|((value:{uid:number|string;platform?:NodeJS.Platform;temp?:TempOptions})=>string);
+  scratchRoot:null|((value:{id8:string;uid:number|string;platform?:NodeJS.Platform;temp?:TempOptions})=>string);scratchParent:null|((value:{uid:number|string;platform?:NodeJS.Platform;temp?:TempOptions})=>string|null);
   extraMechanisms:(grants:Dict,hostOs:NodeJS.Platform)=>string[];preflight:Array<(context:PreflightContext,options?:Dict)=>unknown>;
   gates:Record<string,string>;conditions:Record<string,string>;win32Mechanisms?:readonly string[];
 };
@@ -284,8 +284,9 @@ async function claudeAllowWriteDirsExist({grants, io}:PreflightContext, {toolPat
 const scratchPathIn = (platform:NodeJS.Platform, temp:TempOptions|undefined, name:string) =>
   path[platform === 'win32' ? 'win32' : 'posix'].join(arcTempRoot(platform, temp), name);
 const noAdapter: Omit<Adapter,'gates'> = {scratchRoot: null, scratchParent: null, extraMechanisms: () => [], preflight: [], conditions: {}};
+// Windows needs no folder between: its Temp already belongs to one user.
 const claudeScratchParent = ({uid, platform = process.platform, temp}:{uid:number|string;platform?:NodeJS.Platform;temp?:TempOptions}) =>
-  platform === 'linux' ? scratchPathIn(platform, temp, `claude-${uid}`) : `/private/tmp/claude-${uid}`;
+  platform === 'win32' ? null : platform === 'linux' ? scratchPathIn(platform, temp, `claude-${uid}`) : `/private/tmp/claude-${uid}`;
 const toolchainConditions = {
   'env.gradle': 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin JVM plugin builds measured, G1b-K)',
   'env.maven': 'host caches must be pre-warmed (dependencies and plugins in the host ~/.m2/repository; wrapper distributions extracted under ~/.m2/wrapper/dists in bin or only-script layout); Maven 3.9+ (maven.repo.local.tail); run with -o; host settings.xml, settings-security.xml and .mavenrc are not applied',
@@ -384,7 +385,10 @@ export const TOOL_ACCESS_ADAPTERS = deepFreeze<Record<string,Adapter>>({
       ...toolchainConditions,
       'network.domains': 'tools that ignore the network proxy (for example npm) fail (B2); Read tool denial verified by MI-7, directory denyRead by MI-9',
     },
-    scratchRoot: ({id8, uid, platform, temp}) => `${claudeScratchParent({uid, platform, temp})}/arc-bridge-${id8}`,
+    scratchRoot: ({id8, uid, platform = process.platform, temp}) => {
+      const parent = claudeScratchParent({uid, platform, temp}), name = `arc-bridge-${id8}`;
+      return parent === null ? scratchPathIn(platform, temp, name) : `${parent}/${name}`;
+    },
     scratchParent: claudeScratchParent,
     preflight: [claudeAllowWriteDirsExist, checkHostServices, hostPathPreflight],
   },

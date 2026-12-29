@@ -20,10 +20,11 @@ import {createLease, readWorktreeRecord, writeWorktreeRecord, staleReservedLease
 import {readLease, writeLease, requestCancel, cancelRequested, readHeartbeat, writeHeartbeat, listLeases, dispatchDirectory, NON_TERMINAL_STATES as NON_TERMINAL} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, withRoutingLock} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation, cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
-import {buildBridgeInvocation, readJobRecord, runSupervisor, startSupervisor, processAlive, processStartTime, terminateRecordedJob} from '../../lib/runtime/role-supervisor.mjs';
-import {JOB_NAME_CONFLICT_EXIT, createJobName, jobOpen, jobProcessIds, jobTerminate, launcherInvocation, processTable, resolveRuntimeExecutable} from '../../lib/runtime/host-native.mjs';
+import {bridgeChildEnvironment, buildBridgeInvocation, prepareCommandTool, readJobRecord, runSupervisor, startSupervisor, processAlive, processStartTime, terminateRecordedJob} from '../../lib/runtime/role-supervisor.mjs';
+import {JOB_NAME_CONFLICT_EXIT, createJobName, loadRuntimeNative, jobOpen, jobProcessIds, jobTerminate, launcherInvocation, processTable, resolveRuntimeExecutable} from '../../lib/runtime/host-native.mjs';
 import {executeWorkflowRequest, runWorkflowCommand} from '../../lib/runtime/command.mjs';
-import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
+import {argsDigest, parseCompositeProfile, windowsSandboxArgs, windowsSandboxRequest} from '../../lib/runtime/role-bridge-args.mjs';
+import {COMMAND_TOOL_NAME, readCommandPolicy} from '../../lib/runtime/sandbox-command-server.mjs';
 import * as scratchApi from '../../lib/runtime/tool-access.mjs';
 import {startHostService} from '../../lib/runtime/host-service.mjs';
 import {render as renderGrok, renameForRouting as renameGrok} from '../../lib/platforms/formats/grok-markdown.mjs';
@@ -3163,11 +3164,296 @@ test('a real Windows Codex writer is started with TEMP and TMP set to its scratc
 });
 
 test('bridgeChildEnvironment pins TEMP and TMP for win32 writers', async () => {
-  const {bridgeChildEnvironment} = await import('../../lib/runtime/role-supervisor.mjs');
   const base = {PATH: 'p', Temp: 'user', tmp: 'user', TEMP: 'user', TMPDIR: 'kept', TEMPLATE: 'kept'}, toolContext = {scratch: 'C:\\t\\arc-bridge-1'};
   assert.deepEqual(bridgeChildEnvironment({base, toolContext, hostOs: 'win32'}),
     {PATH: 'p', TMPDIR: 'kept', TEMPLATE: 'kept', TEMP: toolContext.scratch, TMP: toolContext.scratch});
   assert.deepEqual(base, {PATH: 'p', Temp: 'user', tmp: 'user', TEMP: 'user', TMPDIR: 'kept', TEMPLATE: 'kept'});
   assert.deepEqual(bridgeChildEnvironment({base, toolContext: null, hostOs: 'win32'}), base);
   for (const hostOs of ['darwin', 'linux']) assert.deepEqual(bridgeChildEnvironment({base, toolContext, hostOs}), base);
+});
+
+// The Windows Claude writer and its command tool (spec 4.7, 4.8).
+test('win32 Claude writer environment is pinned', async () => {
+  const base = {PATH: 'p', Temp: 'user', tmp: 'user', TMPDIR: 'kept', enable_tool_search: 'true', ENABLE_TOOL_SEARCH: 'auto', Claude_Code_Mcp_Auto_Background_Ms: '1', mcp_tool_timeout: '5', MCP_TIMEOUT: 'kept'};
+  const input = {...base}, toolContext = {scratch: 'C:\\t\\arc-bridge-1'};
+  assert.deepEqual(bridgeChildEnvironment({base, toolContext, hostOs: 'win32', commandTool: true}), {
+    PATH: 'p', TMPDIR: 'kept', MCP_TIMEOUT: 'kept', TEMP: toolContext.scratch, TMP: toolContext.scratch,
+    ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0', MCP_TOOL_TIMEOUT: '1560000',
+  });
+  assert.deepEqual(base, input);
+  // Read roles have no tool context; other systems and Codex writers get no command tool names.
+  assert.deepEqual(bridgeChildEnvironment({base, toolContext: null, hostOs: 'win32'}), base);
+  for (const hostOs of ['darwin', 'linux']) assert.deepEqual(bridgeChildEnvironment({base, toolContext, hostOs}), base);
+  assert.equal(bridgeChildEnvironment({base, toolContext, hostOs: 'win32'}).mcp_tool_timeout, '5');
+});
+
+const TOOL_DISPATCH = '01234567-89ab-cdef-0123-456789abcdef';
+const loopbackAccess = {network: 'loopback', domains: [], unixSockets: [], paths: [], services: [], envPresets: ['ci']};
+async function commandToolInput(t, {access = null} = {}) {
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'arc-command-tool-')));
+  t.after(() => removeTree(base));
+  const userHome = path.join(base, 'home'), artifactDir = path.join(base, 'segment'), worktree = path.join(base, 'w'), scratch = path.join(base, 'scratch');
+  for (const dir of [userHome, worktree]) await fs.mkdir(dir);
+  await mkdirOwned(artifactDir);
+  const homes = Object.fromEntries(['codex', 'claude', 'gemini', 'grok'].map(id => [id, path.join(userHome, '.' + id)]));
+  const context = scratchApi.buildToolContext({platform: 'claude', role: 'arc_tester', dispatchId: TOOL_DISPATCH, toolAccess: access, uid: 501, userHome, homes, env: process.env, worktree,
+    hostPlatform: 'win32', temp: {tmpdir: () => 'C:\\t', realpath: value => value, owned: () => true}});
+  const toolContext = {...context, scratch, env: context.env.map(([name, value]) => [name, value.replaceAll(context.scratch, scratch)])};
+  return {artifactDir, dispatchId: TOOL_DISPATCH, worktree, toolContext, homes, userHome, runtimeDir: path.join(base, 'runtime'),
+    codex: {platform: 'codex', executable: process.execPath, prefixArgs: [path.join(base, 'codex.js')], cwd: worktree, configHome: homes.codex},
+    request: windowsSandboxRequest({platform: 'claude', role: 'arc_tester', grants: context.grants, hostOs: 'win32'})};
+}
+
+test('the command tool files live in the artifact folder', async t => {
+  for (const [access, kind] of [[null, 'workspace'], [loopbackAccess, 'workspace-loopback']]) {
+    const input = await commandToolInput(t, {access}), {artifactDir, homes, userHome, worktree, toolContext, runtimeDir} = input;
+    const custom = path.join(userHome, 'custom-codex');
+    for (const dir of [homes.claude, homes.gemini, homes.codex, custom]) await fs.mkdir(dir);
+    await fs.writeFile(homes.grok, 'a file, not a folder');
+    // The Codex home in use differs from the fixed ~/.codex; Claude is in both lists.
+    const files = await prepareCommandTool({...input, homes: {...homes, codex: custom}});
+    const policyPath = path.join(artifactDir, 'bridge-shell.policy.json'), mcpConfigPath = path.join(artifactDir, 'bridge-shell.mcp.json'), codexHome = path.join(artifactDir, 'codex-home');
+    assert.deepEqual(files, {policyPath, mcpConfigPath, codexHome});
+    assert.deepEqual((await fs.readdir(artifactDir)).sort(), ['bridge-shell.mcp.json', 'bridge-shell.policy.json', 'codex-home']);
+    assert.deepEqual(await fs.readdir(codexHome), []);
+    const denied = [homes.claude, homes.codex, homes.gemini, custom];
+    const policy = {
+      version: 1, dispatchId: TOOL_DISPATCH, codex: {file: input.codex.executable, prefixArgs: input.codex.prefixArgs},
+      sandboxArgs: windowsSandboxArgs(kind, {worktree, scratch: toolContext.scratch, denied, profileId: '0123456789abcdef0123456789abcdef'}),
+      worktree, scratch: toolContext.scratch,
+      env: {...Object.fromEntries(toolContext.env), CODEX_HOME: codexHome, TEMP: toolContext.scratch, TMP: toolContext.scratch, ARC_BRIDGE_CHILD: TOOL_DISPATCH},
+    };
+    assert.deepEqual(readCommandPolicy(policyPath), policy);
+    assert.ok(policy.sandboxArgs.includes('default_permissions="arc_bridge_0123456789abcdef0123456789abcdef"'));
+    const table = policy.sandboxArgs.find(arg => arg.includes('.filesystem='));
+    assert.equal(table.match(/="none"/g).length, 4);
+    assert.deepEqual(JSON.parse(await fs.readFile(mcpConfigPath, 'utf8')), {mcpServers: {bridge_shell: {
+      type: 'stdio', command: process.execPath, args: [path.join(runtimeDir, 'sandbox-command-server.mjs'), policyPath], alwaysLoad: true,
+    }}});
+    if (process.platform !== 'win32') {
+      for (const file of [policyPath, mcpConfigPath]) assert.equal(await mode(file), 0o600);
+      assert.equal(await mode(codexHome), 0o700);
+    }
+  }
+});
+
+test('an existing codex-home stops the command tool and stays', async t => {
+  for (const make of [dir => fs.mkdir(dir), file => fs.writeFile(file, 'x')]) {
+    const input = await commandToolInput(t), codexHome = path.join(input.artifactDir, 'codex-home');
+    await make(codexHome);
+    await assert.rejects(prepareCommandTool(input), {reasonCode: 'execution_failed'});
+    assert.deepEqual(await fs.readdir(input.artifactDir), ['codex-home']);
+  }
+});
+
+test('an unresolved CLI home stops the command tool', async t => {
+  const input = await commandToolInput(t);
+  for (const id of Object.keys(input.homes)) {
+    const {[id]: _missing, ...homes} = input.homes;
+    await assert.rejects(prepareCommandTool({...input, homes}), {reasonCode: 'permission_scope_unverified'}, id);
+    await assert.rejects(prepareCommandTool({...input, homes: {...homes, [id]: ''}}), {reasonCode: 'permission_scope_unverified'}, id);
+  }
+  assert.deepEqual(await fs.readdir(input.artifactDir), []);
+});
+
+test('a CLI home that cannot be inspected is denied', async t => {
+  const input = await commandToolInput(t), stat = fs.stat;
+  t.mock.method(fs, 'stat', (name, ...args) => name === input.homes.grok ? Promise.reject(Object.assign(Error('fixture'), {code: 'EACCES'})) : stat(name, ...args));
+  const {sandboxArgs} = readCommandPolicy((await prepareCommandTool(input)).policyPath);
+  assert.deepEqual(sandboxArgs, windowsSandboxArgs('workspace', {worktree: input.worktree, scratch: input.toolContext.scratch, denied: [input.homes.grok], profileId: TOOL_DISPATCH.replaceAll('-', '')}));
+});
+
+test('the policy file carries no removed variable', async t => {
+  const names = {ANTHROPIC_API_KEY: 'secret-value', CLAUDE_CODE_OAUTH_TOKEN: 'secret-value-2', GITHUB_TOKEN: 'secret-value-3'};
+  for (const [name, value] of Object.entries(names)) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+  }
+  const input = await commandToolInput(t, {access: loopbackAccess});
+  const {policyPath, mcpConfigPath} = await prepareCommandTool(input);
+  for (const file of [policyPath, mcpConfigPath]) {
+    const text = await fs.readFile(file, 'utf8');
+    for (const [name, value] of Object.entries(names)) assert.ok(!text.includes(value) && !text.includes(name), `${name} in ${file}`);
+  }
+  assert.deepEqual(Object.keys(readCommandPolicy(policyPath).env).sort(), [...new Set([...input.toolContext.env.map(([name]) => name), 'CODEX_HOME', 'ARC_BRIDGE_CHILD'])].sort());
+});
+
+const claudeWriterPolicy = policyWith({gates: {G2: 'pass', GW2: 'pass'}});
+/**
+ * Runs the whole win32 Claude writer flow. Elsewhere than on Windows it stands in for the parts that need Windows: the drive letter of the
+ * Claude home, the verified Temp folder, the launcher and its Job. The arguments, the files and the supervisor are the real ones.
+ */
+async function windowsClaudeWriter(t, {role = 'arc_tester', env = {}} = {}) {
+  const f = await claudeSetup(t, {roles: {[role]: 'claude'}});
+  const real = process.platform === 'win32', writer = role !== 'arc_scouter', scratch = path.join(f.base, 'scratch');
+  await f.claude.setScenario({version: '2.1.358 (Claude Code)', writes: [transcript(f)], events: [
+    claudeInit(writer ? [...claudeTools(f, role.slice(4)).filter(tool => tool !== 'Bash'), COMMAND_TOOL_NAME] : claudeTools(f, role.slice(4)), {permissionMode: role === 'arc_implementer' ? 'acceptEdits' : 'default'}), claudeResult()]});
+  const {dispatchId} = await prepare(f, role, {hostOs: 'darwin', policy: claudeWriterPolicy});
+  f.env = {...f.env, ...env};
+  if (!real) {
+    const native = loadRuntimeNative(), realpath = fsSync.realpathSync.native, join = path.win32.join, temp = os.tmpdir();
+    t.mock.method(path.win32, 'join', (first, ...rest) => join(first.startsWith('/') ? 'C:' + first : first, ...rest));
+    t.mock.method(fsSync.realpathSync, 'native', value => value === temp ? 'C:\\t' : realpath(value));
+    t.mock.method(native, 'openRoot', () => fsSync.openSync(temp, 'r'));
+    const owner = Object.getOwnPropertyDescriptor(native, 'ownerIsCurrentUser');
+    Object.defineProperty(native, 'ownerIsCurrentUser', {value: () => true, configurable: true});
+    t.after(() => owner ? Object.defineProperty(native, 'ownerIsCurrentUser', owner) : delete native.ownerIsCurrentUser);
+  }
+  const spawned = [], check = windowsCheck(), seen = [];
+  let last;
+  const job = {jobMembers: () => []};
+  const directory = segment => path.join(dirOf(f, dispatchId), ...(segment ? ['segments', String(segment)] : []));
+  const posix = segment => ({
+    native: {
+      processTable: () => last ? [{pid: last.pid, ppid: 1, startTime: WIN_FILETIME, ownerSid: null}] : [],
+      jobOpen: name => ({name}), jobTerminate: () => { try { last.kill('SIGKILL'); } catch { /* gone */ } }, jobProcessIds: () => job.jobMembers(),
+    },
+    resolveLauncher: () => WIN_LAUNCHER,
+    scratchIo: {
+      create: async input => { seen.push(['scratch', fsSync.existsSync(path.join(directory(segment), 'codex-home')), input.scratch]); return scratchApi.createScratch({...input, scratch, parent: null}); },
+      collect: input => scratchApi.collectEvidence({...input, scratch}),
+      remove: (_name, options) => scratchApi.removeScratch(scratch, options),
+    },
+  });
+  const options = {hostOs: 'win32', policy: claudeWriterPolicy, windowsSandbox: check.windowsSandbox};
+  const startSupervisor = async () => ({pid: process.ppid, startTime: 'cc04-supervisor'});
+  const start = () => run(f, dispatchId, 'brief', {...options, startSupervisor});
+  const resume = () => resumeRoleDispatch({context: f.context(), dispatchId, brief: 'continue', ...options, startSupervisor});
+  const supervise = async (extra = {}, segment = 0) => {
+    await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, heartbeatMs: 50, graceMs: 100, ...options,
+      ...(real ? {} : posix(segment)),
+      spawn: (file, args, spawnOptions) => {
+        spawned.push({file, args: args.slice(args.indexOf('--') + 1), env: spawnOptions.env, files: fsSync.readdirSync(directory(segment))});
+        const [command, ...rest] = spawned.at(-1).args;
+        last = real ? spawn(file, args, spawnOptions) : spawn(command, rest, spawnOptions);
+        return last;
+      }, ...extra});
+    return recordOf(f, dispatchId, segment);
+  };
+  return {f, dispatchId, start, resume, supervise, spawned, check, seen, job, directory, lease: () => readLease(f.claudeHome, dispatchId)};
+}
+const exists = file => fs.lstat(file).then(() => true, () => false);
+
+test('codex-home is removed after the child is gone', async t => {
+  for (const role of ['arc_tester', 'arc_implementer']) {
+    await t.test(role, async t => {
+      const w = await windowsClaudeWriter(t, {role, env: {ANTHROPIC_API_KEY: 'secret-value', mcp_tool_timeout: '5'}});
+      const started = await w.start();
+      assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+      for (const segment of [0, 1]) {
+        if (segment) {
+          const resumed = await w.resume();
+          assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+        }
+        const record = await w.supervise({}, segment), directory = w.directory(segment);
+        assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+        assert.deepEqual(record.commandTool, {codexHomeRemoved: true});
+        assert.equal(record.toolAccess.scratch.removed, true);
+        assert.equal(record.argsDigest, (await w.lease()).argsDigest);
+        const {args, env, files} = w.spawned[segment];
+        for (const name of ['bridge-shell.mcp.json', 'bridge-shell.policy.json', 'codex-home']) assert.ok(files.includes(name), `${name} exists when the CLI starts`);
+        assert.equal(args[args.indexOf('--mcp-config') + 1], path.join(directory, 'bridge-shell.mcp.json'));
+        assert.equal(args.includes('--resume'), segment === 1);
+        assert.ok(!args.includes('--safe-mode') && !args[args.indexOf('--tools') + 1].split(',').includes('Bash'));
+        const policy = JSON.parse(await fs.readFile(path.join(directory, 'bridge-shell.policy.json'), 'utf8'));
+        assert.equal(policy.env.CODEX_HOME, path.join(directory, 'codex-home'));
+        assert.equal(policy.dispatchId, w.dispatchId);
+        assert.ok(!JSON.stringify(policy).includes('secret-value'));
+        assert.ok(args[args.indexOf('--append-system-prompt') + 1].includes(`needs under \`${policy.scratch}\``), 'the guidance names the scratch of the policy');
+        assert.deepEqual([env.TEMP, env.TMP, env.ENABLE_TOOL_SEARCH, env.CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS, env.MCP_TOOL_TIMEOUT, env.ARC_BRIDGE_CHILD],
+          [policy.scratch, policy.scratch, 'false', '0', '1560000', w.dispatchId]);
+        assert.equal(Object.hasOwn(env, 'mcp_tool_timeout'), false);
+        assert.equal(await exists(path.join(directory, 'codex-home')), false);
+        assert.equal(await exists(path.join(directory, 'bridge-shell.policy.json')), true);
+      }
+      assert.ok(w.seen.every(([, before]) => before === false), 'the scratch comes first');
+      assert.equal(w.check.calls.length, 3); // The first supervisor, the resume and its supervisor.
+    });
+  }
+});
+
+test('a failed codex-home removal is recorded and keeps the role result', async t => {
+  const w = await windowsClaudeWriter(t);
+  await w.start();
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', (from, to) => path.basename(from) === 'codex-home' ? Promise.reject(Object.assign(Error('fixture'), {code: 'EPERM'})) : rename(from, to));
+  const record = await w.supervise();
+  assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+  assert.deepEqual(record.commandTool, {codexHomeRemoved: false});
+  assert.equal(await exists(path.join(w.directory(0), 'codex-home')), true);
+  assert.equal((await w.lease()).state, 'completed');
+});
+
+test('codex-home stays when the end of the child is not confirmed', {skip: process.platform === 'win32' && 'a Job that keeps a process cannot be arranged with the real launcher'}, async t => {
+  const w = await windowsClaudeWriter(t);
+  await w.start();
+  w.job.jobMembers = () => [1];
+  const record = await w.supervise();
+  assert.equal(record.state, 'unknown');
+  assert.ok(record.reasons.includes('terminal_state_unverified'));
+  assert.deepEqual(record.commandTool, {codexHomeRemoved: false});
+  assert.equal(await exists(path.join(w.directory(0), 'codex-home')), true);
+});
+
+test('every failure between codex-home and the CLI start removes it', async t => {
+  const cases = {
+    launcher: [{resolveLauncher: () => { throw Error('fixture'); }}, 'launcher_unavailable'],
+    'command line': [{resolveLauncher: () => 'C:\\' + 'x'.repeat(32000)}, 'command_line_too_long'],
+    'spawn throws': [{spawn: () => { throw Error('fixture'); }}, 'execution_failed'],
+    'after the start': [{afterSpawn: () => { throw Error('fixture'); }}, 'execution_failed'],
+    'snapshot': [{}, 'execution_failed', (t, w) => {
+      const readdir = fs.readdir;
+      t.mock.method(fs, 'readdir', (name, ...args) => name === path.join(w.f.cwd, '.git', 'hooks') ? Promise.reject(Object.assign(Error('fixture'), {code: 'EACCES'})) : readdir(name, ...args));
+    }],
+    'events file': [{}, 'execution_failed', async (_t, w) => fs.mkdir(path.join(w.directory(0), 'events.jsonl'))],
+  };
+  for (const [name, [options, code, arrange]] of Object.entries(cases)) {
+    await t.test(name, async t => {
+      const w = await windowsClaudeWriter(t);
+      assert.equal((await w.start()).decision, 'allow');
+      await arrange?.(t, w);
+      const record = await w.supervise(options);
+      assert.deepEqual([record.state, record.reasons], ['failed', [code]]);
+      assert.deepEqual(record.commandTool, {codexHomeRemoved: true});
+      assert.equal(await exists(path.join(w.directory(0), 'bridge-shell.policy.json')), true);
+      assert.equal(await exists(path.join(w.directory(0), 'codex-home')), false);
+      assert.equal((await w.lease()).state, 'failed');
+    });
+  }
+});
+
+test('the supervisor starts no CLI when the command tool cannot be prepared', async t => {
+  const cases = {
+    'unresolved home': ['permission_scope_unverified', {env: {GEMINI_CLI_HOME: '/elsewhere'}}],
+    'existing codex-home': ['execution_failed', {}, w => fs.mkdir(path.join(w.directory(0), 'codex-home'))],
+    'no Codex': ['sandbox_cli_required', {}, async w => { for (const name of await fs.readdir(w.f.binDir)) if (/^codex(\.|$)/.test(name)) await fs.rm(path.join(w.f.binDir, name)); }],
+  };
+  for (const [name, [code, options, arrange]] of Object.entries(cases)) {
+    await t.test(name, async t => {
+      const w = await windowsClaudeWriter(t, options);
+      assert.equal((await w.start()).decision, 'allow');
+      await arrange?.(w);
+      // Only the fixture folder: a real Codex may sit next to Node.
+      if (name === 'no Codex') w.f.env = {...w.f.env, [Object.keys(w.f.env).find(key => key.toUpperCase() === 'PATH')]: w.f.binDir};
+      const record = await w.supervise();
+      assert.deepEqual([record.state, record.reasons, record.spawned], ['failed', [code], false]);
+      assert.deepEqual(w.spawned, []);
+      assert.equal(Object.hasOwn(record, 'commandTool'), false);
+      assert.equal(record.toolAccess.scratch.removed, true);
+      const left = await fs.readdir(w.directory(0));
+      assert.ok(!left.some(file => file.startsWith('bridge-shell.')), left.join());
+      assert.equal(left.includes('codex-home'), name === 'existing codex-home', 'a folder of someone else stays');
+    });
+  }
+});
+
+test('a win32 Claude read role gets no command tool', async t => {
+  const w = await windowsClaudeWriter(t, {role: 'arc_scouter'});
+  assert.equal((await w.start()).decision, 'allow');
+  const record = await w.supervise();
+  assert.equal(Object.hasOwn(record, 'commandTool'), false);
+  assert.ok(!w.spawned[0].files.some(file => /^bridge-shell|^codex-home$/.test(file)));
+  assert.equal(Object.hasOwn(w.spawned[0].env, 'ENABLE_TOOL_SEARCH'), false);
+  assert.ok(w.spawned[0].args.includes('--safe-mode'));
 });

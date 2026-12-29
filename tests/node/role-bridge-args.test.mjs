@@ -15,10 +15,11 @@ import * as codexArgs from '../../lib/runtime/role-bridge-args.mjs';
 import {buildToolContext, resolveForbidden} from '../../lib/runtime/tool-access.mjs';
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
 import {launcherInvocation, loadRuntimeNative} from '../../lib/runtime/host-native.mjs';
+import {COMMAND_TOOL_NAME} from '../../lib/runtime/sandbox-command-server.mjs';
 import {WINDOWS_COMMAND_LINE_LIMIT, windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
 import {policyArgs} from '../../scripts/probes/codex-exec-win32.mjs';
 
-import {bridgeArgsCases} from './fixtures/bridge-args-golden.mjs';
+import {bridgeArgsCases, readBridgeArgsGolden} from './fixtures/bridge-args-golden.mjs';
 const CLAUDE_TOOLS = {
   arc_scouter: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], arc_architect: ['Read', 'Grep', 'Glob'], arc_planner: ['Read', 'Grep', 'Glob'],
   arc_implementer: ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'], arc_tester: ['Read', 'Grep', 'Glob', 'Bash'], arc_reviewer: ['Read', 'Grep', 'Glob']
@@ -43,8 +44,8 @@ const claudeProfile = role => ({name: profileName('claude', role), description: 
 const codexProfile = role => ({name: profileName('codex', role), description: 'd', model: 'gpt-6-luna', effort: 'low', tools: null, instructions: 'Codex "quoted" \\ instructions\nline two'});
 const flagValue = (args, flag) => args[args.indexOf(flag) + 1];
 const toolAccess = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});
-// Linux scratch roots follow os.tmpdir(); the POSIX literals below are the darwin values, so linux injects darwin.
-const posixPins = process.platform === 'linux' ? {hostPlatform: 'darwin'} : {};
+// The POSIX literals below are the darwin values, so every OS names darwin.
+const posixPins = {hostPlatform: 'darwin'};
 // The Codex literals below are the macOS arguments, so the context and the arguments name darwin on every OS.
 const codexContext = (role, worktree, access) => buildToolContext({
   hostPlatform: 'darwin',
@@ -69,7 +70,7 @@ const claudeContext = (role, access, envNames, homes = {claude: '/config/claude'
   platform: 'claude', role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
   userHome: '/home/test', homes, worktree: '/w', toolAccess: access, envNames,
 });
-const claudeArgs = (role, toolContext) => buildClaudeArgs({role, profile: claudeProfile(role), toolContext});
+const claudeArgs = (role, toolContext) => buildClaudeArgs({role, profile: claudeProfile(role), toolContext, hostOs: 'darwin'});
 const d2Prime = {
   permissions: {deny: ['Edit(./.git/**)']},
   sandbox: {
@@ -138,17 +139,17 @@ test('Claude argv per role matches spec 5.5', () => {
   assert.equal(flagValue(planner, '--permission-mode'), 'default');
   assert.ok(!planner.includes('--settings') && !planner.includes('--resume'));
   assert.ok(planner.indexOf('--verbose') > planner.indexOf('stream-json'));
-  const impl = buildClaudeArgs({role: 'arc_implementer', profile: claudeProfile('arc_implementer'), policy: passPolicy()});
+  const impl = buildClaudeArgs({role: 'arc_implementer', profile: claudeProfile('arc_implementer'), policy: passPolicy(), hostOs: 'darwin'});
   assert.equal(flagValue(impl, '--permission-mode'), 'acceptEdits');
   assert.deepEqual(JSON.parse(flagValue(impl, '--settings')), SANDBOX);
-  const tester = buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: passPolicy()});
+  const tester = buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: passPolicy(), hostOs: 'darwin'});
   assert.equal(flagValue(tester, '--permission-mode'), 'default');
   assert.ok(tester.includes('--settings'));
   for (const args of [planner, impl, tester]) {
     // no positional prompt: every non-flag argument is the value of the preceding flag
     args.forEach((arg, i) => { if (!arg.startsWith('--') && arg !== '-p') assert.ok(args[i - 1].startsWith('--'), `positional argument at ${i}`); });
   }
-  assert.throws(() => buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: {...passPolicy(), claudeSandboxSettings: null}}), /sandbox/i);
+  assert.throws(() => buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: {...passPolicy(), claudeSandboxSettings: null}, hostOs: 'darwin'}), /sandbox/i);
 });
 
 test('claude bridge args always include --strict-mcp-config', () => {
@@ -168,7 +169,7 @@ test('Claude writing roles get D2 settings without --setting-sources', () => {
     },
   };
   for (const role of ['arc_implementer', 'arc_tester']) {
-    const args = buildClaudeArgs({role, profile: claudeProfile(role), policy: DEFAULT_POLICY});
+    const args = buildClaudeArgs({role, profile: claudeProfile(role), policy: DEFAULT_POLICY, hostOs: 'darwin'});
     assert.equal(args.includes('--setting-sources'), false, role);
     assert.equal(args.filter(arg => arg === '--settings').length, 1, role);
     assert.deepEqual(JSON.parse(flagValue(args, '--settings')), settings, role);
@@ -490,12 +491,12 @@ test('other Claude roles have no allowedTools', () => {
 
 test('G1 fail still holds Claude writing roles', () => {
   for (const role of ['arc_implementer', 'arc_tester']) {
-    assert.throws(() => buildClaudeArgs({role, profile: claudeProfile(role), policy: passPolicy({G1: 'fail'})}), /sandbox/i, role);
+    assert.throws(() => buildClaudeArgs({role, profile: claudeProfile(role), policy: passPolicy({G1: 'fail'}), hostOs: 'darwin'}), /sandbox/i, role);
   }
 });
 
 test('Claude resume argv re-specifies model, effort, tools, permission and settings', () => {
-  const args = buildClaudeArgs({role: 'arc_implementer', profile: claudeProfile('arc_implementer'), sessionId: 'abc-123', policy: passPolicy()});
+  const args = buildClaudeArgs({role: 'arc_implementer', profile: claudeProfile('arc_implementer'), sessionId: 'abc-123', policy: passPolicy(), hostOs: 'darwin'});
   assert.equal(flagValue(args, '--resume'), 'abc-123');
   for (const flag of ['--model', '--effort', '--tools', '--permission-mode', '--settings', '--append-system-prompt']) assert.ok(args.includes(flag), flag);
 });
@@ -718,20 +719,6 @@ test('claudeReadRule uses the //c/dir form on win32 and keeps the POSIX bytes el
     assert.equal(claudeReadRule('/home/test/.aws', 'dir', platform), 'Read(//home/test/.aws/**)');
     assert.equal(claudeReadRule('/home/test/.gitconfig', 'file', platform), 'Read(//home/test/.gitconfig)');
   }
-});
-
-test('Claude settings render win32 deny rules and leave denyRead paths unchanged', () => {
-  const role = 'arc_tester';
-  const reads = [{path: 'C:\\Users\\alice\\.aws', kind: 'dir'}, {path: 'C:\\Users\\alice\\.gitconfig', kind: 'file'}];
-  const toolContext = {
-    grants: {network: 'domains', domains: ['example.com'], paths: [], unixSockets: []}, scratch: 'C:\\scratch', env: [], secretEnvNames: [],
-    forbidden: {readWhenExternal: reads},
-  };
-  const settings = JSON.parse(flagValue(buildClaudeArgs({role, profile: claudeProfile(role), toolContext, hostOs: 'win32'}), '--settings'));
-  assert.deepEqual(settings.permissions.deny, ['Edit(./.git/**)', 'Read(//c/Users/alice/.aws/**)', 'Read(//c/Users/alice/.gitconfig)']);
-  assert.deepEqual(settings.sandbox.filesystem.denyRead, reads.map(entry => entry.path));
-  assert.throws(() => buildClaudeArgs({role, profile: claudeProfile(role), hostOs: 'win32',
-    toolContext: {...toolContext, forbidden: {readWhenExternal: [{path: '\\\\srv\\share\\x', kind: 'file'}]}}}), {reasonCode: 'permission_scope_unverified'});
 });
 
 // ---- Windows sandbox policy arguments (spec 4.1, 4.4, 4.5, 4.8)
@@ -993,5 +980,143 @@ test('win32 Codex command lines fit the Windows limit', async t => {
   }
   t.diagnostic(JSON.stringify(lengths));
   assert.equal(WINDOWS_COMMAND_LINE_LIMIT, 32000);
+  for (const [role, length] of Object.entries(lengths)) assert.ok(length <= WINDOWS_COMMAND_LINE_LIMIT, `${role} ${length}`);
+});
+
+// ---- Windows Claude writers (spec 4.6, 4.8)
+const WRITERS = ['arc_implementer', 'arc_tester'];
+const winClaudeContext = (role, access = null, worktree = 'C:\\w') => buildToolContext({
+  platform: 'claude', role, dispatchId: WIN_DISPATCH, uid: 'S-1-5-21-1', userHome: 'C:\\u', homes: {claude: 'C:\\u\\.claude'},
+  worktree, toolAccess: access, hostPlatform: 'win32', temp: {tmpdir: () => 'C:\\t', realpath: value => value, owned: () => true},
+});
+const MCP_CONFIG = 'C:\\w\\.git\\arc\\bridge-shell.mcp.json';
+const winClaudeInput = (role, access) => ({role, profile: claudeProfile(role), policy: windowsPass, hostOs: 'win32', mcpConfigPath: MCP_CONFIG,
+  claudeHome: 'C:\\u\\.claude', toolContext: winClaudeContext(role, access)});
+const WINDOWS_GUIDANCE = String.raw`# Windows command tool
+- Bash is not available in this session. Run every command with the ~mcp__bridge_shell__run~ tool. It runs inside a sandbox: only the worktree, ~C:\t\arc-bridge-01234567~ and TEMP are writable, ~.git~ and ~.codex~ are read-only, and external hosts are unreachable. 127.0.0.1 is reachable only when this dispatch grants loopback.
+- TEMP is private to one command and is deleted when that command ends. Put files that a later command needs under ~C:\t\arc-bridge-01234567~.
+- Pass exactly one of ~argv~ (an array, no shell) or ~command~ with ~shell~ (~powershell~ by default, or ~cmd~). Windows PowerShell 5.1 has no ~&&~; use ~shell: "cmd"~ for it.
+- Call npm and npx as ~npm.cmd~ and ~npx.cmd~ in PowerShell, or use ~shell: "cmd"~.
+- Git Bash and other msys programs do not start in this sandbox. Run Git as ~git.exe~. Report a check that needs Bash as a host-only environment constraint.
+- PowerShell reports a failed native command as exit code 1. Use ~argv~, or end with ~exit $LASTEXITCODE~, when the exact code matters.
+- CLI home folders such as ~~/.claude~ are unreadable from commands. Use the Read tool for ARC references.`
+  .replace('~~/.claude~', '`~/.claude`').replaceAll(/~(?!\/)/g, '`');
+
+test('win32 Claude writers use restricted mode and the command tool', () => {
+  const settings = '{"permissions":{"allow":["Read(//c/u/.claude/skills/arc/**)"],"deny":["Edit(./.git/**)","Edit(./.codex/**)"]}}';
+  for (const [role, tools, mode] of [['arc_implementer', 'Read,Grep,Glob,Write,Edit', 'acceptEdits'], ['arc_tester', 'Read,Grep,Glob', 'default']]) {
+    assert.ok(claudeProfile(role).tools.includes('Bash'));
+    for (const access of [null, toolAccess({network: 'loopback'})]) {
+      const expected = ['-p', '--restricted', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low',
+        '--append-system-prompt', `Be careful.\nLine two.\n\n${WINDOWS_GUIDANCE}`, '--tools', tools, '--permission-mode', mode,
+        '--allowedTools', 'mcp__bridge_shell__run', '--settings', settings, '--strict-mcp-config', '--mcp-config', MCP_CONFIG];
+      assert.deepEqual(buildClaudeArgs(winClaudeInput(role, access)), expected, role);
+      assert.deepEqual(buildClaudeArgs({...winClaudeInput(role, access), sessionId: 'abc-123'}), [...expected, '--resume', 'abc-123'], role);
+    }
+  }
+});
+
+test('win32 Claude writer settings hold only permission rules', () => {
+  for (const role of WRITERS) {
+    assert.deepEqual(JSON.parse(flagValue(buildClaudeArgs(winClaudeInput(role)), '--settings')),
+      {permissions: {allow: ['Read(//c/u/.claude/skills/arc/**)'], deny: ['Edit(./.git/**)', 'Edit(./.codex/**)']}}, role);
+  }
+});
+
+test('the Windows guidance is appended only for win32 Claude writers', () => {
+  assert.equal(codexArgs.WINDOWS_COMMAND_TOOL_GUIDANCE.replaceAll('<S>', 'C:\\t\\arc-bridge-01234567'), WINDOWS_GUIDANCE);
+  for (const role of ROUTING_ROLES) {
+    for (const hostOs of ['win32', 'darwin', 'linux']) {
+      const windowsWriter = hostOs === 'win32' && WRITERS.includes(role);
+      const args = buildClaudeArgs({...winClaudeInput(role), hostOs, ...(windowsWriter ? {} : {toolContext: null})});
+      assert.equal(flagValue(args, '--append-system-prompt'), 'Be careful.\nLine two.' + (windowsWriter ? `\n\n${WINDOWS_GUIDANCE}` : ''), `${role} ${hostOs}`);
+    }
+  }
+  // A scratch path is text, not a replacement pattern.
+  const context = {...winClaudeContext('arc_tester'), scratch: 'C:\\$&\\$`'};
+  assert.ok(flagValue(buildClaudeArgs({...winClaudeInput('arc_tester'), toolContext: context}), '--append-system-prompt').includes('needs under `C:\\$&\\$``.'));
+});
+
+test('a win32 Claude writer without its command tool inputs throws', () => {
+  for (const role of WRITERS) {
+    for (const missing of [{mcpConfigPath: null}, {mcpConfigPath: undefined}, {mcpConfigPath: ''}, {mcpConfigPath: 'bridge-shell.mcp.json'}, {claudeHome: null}, {claudeHome: undefined}, {claudeHome: ''},
+      {claudeHome: '\\\\server\\share\\.claude'}, {toolContext: null}]) {
+      assert.throws(() => buildClaudeArgs({...winClaudeInput(role), ...missing}), `${role} ${JSON.stringify(missing)}`);
+    }
+    assert.throws(() => buildClaudeArgs(winClaudeInput(role, toolAccess({network: 'domains', domains: ['example.com']}))), {reasonCode: 'permission_scope_unverified'}, role);
+  }
+});
+
+test('other Claude configurations keep their arguments', () => {
+  const unused = {mcpConfigPath: MCP_CONFIG, claudeHome: 'C:\\u\\.claude'};
+  const {combinations} = readBridgeArgsGolden();
+  for (const {key, platform, inputs} of bridgeArgsCases()) {
+    if (platform !== 'claude') continue;
+    const expected = [...combinations[key]];
+    // The golden JSON is older than the web tools of the Scouter (bridge-args-golden.test.mjs).
+    if (inputs.role === 'arc_scouter') expected.splice(expected.indexOf('--permission-mode') + 2, 0, '--allowedTools', 'WebFetch,WebSearch');
+    for (const hostOs of ['darwin', 'linux', 'win32']) assert.deepEqual(buildClaudeArgs({...inputs, ...unused, hostOs}), expected, `${key} ${hostOs}`);
+  }
+  for (const role of WRITERS) {
+    const input = {role, profile: claudeProfile(role), toolContext: claudeContext(role)};
+    const darwin = buildClaudeArgs({...input, hostOs: 'darwin'});
+    assert.deepEqual(darwin, ['-p', '--safe-mode', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low',
+      '--append-system-prompt', 'Be careful.\nLine two.', '--tools', CLAUDE_TOOLS[role].join(','), '--permission-mode', role === 'arc_implementer' ? 'acceptEdits' : 'default',
+      '--settings', JSON.stringify({...d2Prime, env: Object.fromEntries(input.toolContext.env)}), '--strict-mcp-config']);
+    for (const hostOs of ['darwin', 'linux']) assert.deepEqual(buildClaudeArgs({...input, ...unused, hostOs}), darwin, `${role} ${hostOs}`);
+  }
+});
+
+test('win32 Claude invocations name the command tool of their own segment', async t => {
+  windowsTemp(t);
+  const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: Object.fromEntries([...WRITERS, 'arc_planner'].map(role => [role, 'claude']))});
+  await f.cli('claude', {version: '2.1.358 (Claude Code)'});
+  // Outside Windows the fixture home has no drive letter, so stand in for one where the rule is built.
+  if (process.platform !== 'win32') {
+    const join = path.win32.join;
+    t.mock.method(path.win32, 'join', (first, ...rest) => join(first.startsWith('/') ? 'C:' + first : first, ...rest));
+  }
+  const build = async (role, {segment = 0, ...extra} = {}) => {
+    const profile = await fs.readFile(path.join(f.claudeHome, 'agents', `arc-routing-${role.slice('arc_'.length)}.md`));
+    return buildBridgeInvocation({
+      lease: {version: 2, role, route: 'bridge', hostPlatform: 'codex', targetPlatform: 'claude', segment, dispatchId: WIN_DISPATCH, sessionId: segment ? 'session-1' : null,
+        profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
+      config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'segments', String(segment), 'result.md'), userHome: f.userHome, env: f.env,
+      policy: windowsPass, hostOs: 'win32', windowsSandbox: {osRelease: '10.0.26200'}, ...extra,
+    });
+  };
+  for (const role of WRITERS) {
+    await assert.rejects(build(role, {policy: undefined}), {reasonCode: 'platform_sandbox_unmeasured'}, role);
+    for (const segment of [0, 1]) {
+      const invocation = await build(role, {segment}), again = await build(role, {segment});
+      const tools = flagValue(invocation.args, '--tools').split(',');
+      assert.equal(flagValue(invocation.args, '--mcp-config'), path.join(f.base, 'segments', String(segment), 'bridge-shell.mcp.json'));
+      assert.deepEqual(invocation.expected, {model: 'haiku', effort: 'low', tools: [...tools, COMMAND_TOOL_NAME], mcpTools: [COMMAND_TOOL_NAME],
+        permissionMode: ROLE_BRIDGE_PERMISSIONS.claude[role].permissionMode});
+      assert.ok(!invocation.expected.tools.includes('Bash') && !invocation.args.includes('--safe-mode'));
+      assert.equal(invocation.args.includes('--resume'), segment === 1);
+      assert.equal(invocation.argsDigest, again.argsDigest);
+    }
+  }
+  const reader = await build('arc_planner');
+  assert.ok(!Object.hasOwn(reader.expected, 'mcpTools') && reader.args.includes('--safe-mode') && !reader.args.includes('--mcp-config'));
+});
+
+test('win32 Claude writer command lines fit the Windows limit', async t => {
+  const f = await createRoutingFixture(t, {hostPlatform: 'claude'});
+  const worktree = 'C:\\' + 'w'.repeat(117), home = 'C:\\Users\\somebody';
+  assert.equal(worktree.length, 120);
+  const mcpConfigPath = path.win32.join(worktree, '.git\\arc\\workflows', 'w'.repeat(40), 'dispatches', WIN_DISPATCH, 'segments\\10\\bridge-shell.mcp.json');
+  const lengths = {};
+  for (const role of WRITERS) {
+    const profile = parseCompositeProfile('claude', await fs.readFile(path.join(f.claudeHome, 'agents', `arc-routing-${role.slice('arc_'.length)}.md`)));
+    const args = buildClaudeArgs({...winClaudeInput(role, toolAccess({network: 'loopback'})), profile, mcpConfigPath, claudeHome: home + '\\.claude',
+      sessionId: WIN_DISPATCH, toolContext: {...winClaudeContext(role, toolAccess({network: 'loopback'}), worktree), scratch: home + '\\AppData\\Local\\Temp\\arc-bridge-01234567'}});
+    const command = launcherInvocation({launcher: home + '\\AppData\\Roaming\\npm\\node_modules\\arc\\prebuilds\\win32-x64\\arc-launcher.exe',
+      jobName: 'Local\\arc-' + 'j'.repeat(80), noWindow: true, file: 'C:\\Program Files\\nodejs\\node.exe',
+      args: [home + '\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js', ...args]});
+    lengths[role] = windowsCommandLineLength(command.file, command.args);
+  }
+  t.diagnostic(JSON.stringify(lengths));
   for (const [role, length] of Object.entries(lengths)) assert.ok(length <= WINDOWS_COMMAND_LINE_LIMIT, `${role} ${length}`);
 });

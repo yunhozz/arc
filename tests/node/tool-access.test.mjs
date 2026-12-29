@@ -1164,11 +1164,28 @@ test('claude scratchParent on linux uses arcTempRoot', async () => {
   assert.equal(linux.scratch, '/t/real/claude-501/arc-bridge-12345678');
   assert.equal(TOOL_ACCESS_ADAPTERS.claude.scratchParent({uid: 501, platform: 'linux', temp: linuxTemp()}), '/t/real/claude-501');
   assert.throws(() => build('linux', linuxTemp({isDirectory: () => false})), {reasonCode: 'scratch_unverified'});
-  for (const platform of ['darwin', 'win32']) {
-    const context = build(platform);
-    assert.equal(context.parent, '/private/tmp/claude-501', platform);
-    assert.equal(context.scratch, '/private/tmp/claude-501/arc-bridge-12345678', platform);
-  }
+  const darwin = build('darwin');
+  assert.equal(darwin.parent, '/private/tmp/claude-501');
+  assert.equal(darwin.scratch, '/private/tmp/claude-501/arc-bridge-12345678');
+});
+
+test('win32 Claude scratch sits under the ARC temp root', async () => {
+  const {buildToolContext, TOOL_ACCESS_ADAPTERS} = await toolAccess();
+  const build = (hostPlatform, temp) => buildToolContext({
+    platform: 'claude', role: tester, dispatchId: '12345678-abcd-1234-abcd-123456789abc', toolAccess: request(), uid: 501, hostPlatform, temp,
+    userHome: 'C:\\Users\\u', homes: {claude: 'C:\\Users\\u\\.claude'}, worktree: 'C:\\w',
+  });
+  const windows = build('win32', winInject());
+  assert.equal(windows.scratch, `${winTemp}\\arc-bridge-12345678`);
+  assert.equal(windows.parent, null);
+  assert.throws(() => build('win32', winInject({owned: () => false})), {reasonCode: 'scratch_unverified'});
+  await withProcessPlatform('win32', () => {
+    assert.equal(TOOL_ACCESS_ADAPTERS.claude.scratchRoot({id8: '12345678', uid: 'S-1', temp: winInject()}), windows.scratch);
+    assert.equal(TOOL_ACCESS_ADAPTERS.claude.scratchParent({uid: 'S-1', temp: winInject()}), null);
+  });
+  assert.equal(build('darwin').scratch, '/private/tmp/claude-501/arc-bridge-12345678');
+  assert.equal(build('darwin').parent, '/private/tmp/claude-501');
+  assert.equal(build('linux', linuxTemp()).scratch, '/t/real/claude-501/arc-bridge-12345678');
 });
 
 test('T6-win32-scratch-paths: createScratch and removeScratch work in the real Windows Temp',
