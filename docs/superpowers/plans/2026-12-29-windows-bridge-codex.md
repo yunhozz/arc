@@ -1,6 +1,6 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v10 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v9의 WC-03A는 2026-12-30 사용자가 "2번은 고쳐"로 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록. v10은 사용자가 맡긴 개정 승인으로 WC-05의 줄 번호와 부여 값 전달을 바로잡음)
+- 버전: v11 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v9의 WC-03A는 2026-12-30 사용자가 "2번은 고쳐"로 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록. v10은 사용자가 맡긴 개정 승인으로 WC-05의 줄 번호와 부여 값 전달을 바로잡음. v11은 사용자가 맡긴 개정 승인으로 WC-06에 Windows writer의 `TEMP`/`TMP` 확인을 더함)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -575,7 +575,7 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 
 ## WC-06 Windows에서 건너뛰던 테스트 정리와 CI 목록
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: D14를 이유로 건너뛰던 Codex와 공통 테스트를 다시 분류하고 새 테스트를 Windows CI에 넣는다.
 
@@ -595,7 +595,7 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 
 **단계**
 
-- [ ] 1. `D14`를 이유로 적은 skip을 모두 찾아 아래로 나눈다. Tester가 전체 목록과 분류를 확인한다.
+- [x] 1. `D14`를 이유로 적은 skip을 모두 찾아 아래로 나눈다. Tester가 전체 목록과 분류를 확인한다.
 
 | 분류 | 처리 |
 |---|---|
@@ -604,10 +604,11 @@ export function bridgeChildEnvironment(input: {base: NodeJS.ProcessEnv; toolCont
 | 분리 실행한 실제 supervisor가 필요 | skip을 남기고 "분리 실행된 supervisor는 `DEFAULT_POLICY`만 쓰고 CI에는 Codex가 없다"로 고친다 |
 | Claude writer가 필요 | 문구만 plan 2 대상으로 구분되게 남긴다 |
 
-- [ ] 2. `bridge-claude-target.mjs`의 설명을 "기본 정책에서는 Codex 대상이 보류되므로 Claude 대상을 쓴다"는 뜻으로 고친다. 동작은 바꾸지 않는다.
-- [ ] 2a. golden JSON은 macOS 인자를 기록한다. `bridge-args-golden.mjs`의 입력에 `hostOs: 'darwin'`을 적어 어느 OS에서 돌려도 같은 인자를 비교하게 한다. JSON은 바꾸지 않는다.
+- [x] 2. `bridge-claude-target.mjs`의 설명을 "기본 정책에서는 Codex 대상이 보류되므로 Claude 대상을 쓴다"는 뜻으로 고친다. 동작은 바꾸지 않는다.
+- [x] 2a. golden JSON은 macOS 인자를 기록한다. `bridge-args-golden.mjs`의 입력에 `hostOs: 'darwin'`을 적어 어느 OS에서 돌려도 같은 인자를 비교하게 한다. JSON은 바꾸지 않는다.
 - [ ] 2b. WC-03이 더한 `role-bridge-args` 테스트가 실제 Windows에서 도는지 workflow로 확인한다. Windows에서 `hostOs: 'darwin'` context를 만드는 테스트가 경로나 권한 차이로 실패하면 기대값을 줄이지 말고 준비 코드를 고친다.
-- [ ] 3. workflow의 Windows 테스트 목록(`:234-248`)에 `tests/node/windows-sandbox.test.mjs`와 `tests/node/bridge-args-golden.test.mjs`를, PR 경로에 `src/runtime/windows-sandbox.mts`, `src/runtime/role-bridge-args.mts`, `src/runtime/role-dispatch-policy.mts`, `src/runtime/role-bridge.mts`, `src/runtime/role-routing.mts`, `src/runtime/role-supervisor.mts`, `tests/node/windows-sandbox.test.mjs`, `tests/node/fixtures/bridge-args-golden.mjs` 가운데 없는 것을 넣는다.
+- [x] 2c. `role-bridge-run.test.mjs`에 실제 Windows에서만 도는 테스트를 더한다. `GW1: 'pass'`와 통과하는 가짜 `check`를 넣은 Codex writer의 supervisor가 CLI를 시작할 때 넘기는 환경에서 `TEMP`와 `TMP`가 모두 이 위임의 scratch이고 다른 대소문자 표기가 남지 않는지 본다(AC19). macOS에서는 scratch 위치 때문에 실행할 수 없으므로 이유를 적어 건너뛴다.
+- [x] 3. workflow의 Windows 테스트 목록(`:234-248`)에 `tests/node/windows-sandbox.test.mjs`와 `tests/node/bridge-args-golden.test.mjs`를, PR 경로에 `src/runtime/windows-sandbox.mts`, `src/runtime/role-bridge-args.mts`, `src/runtime/role-dispatch-policy.mts`, `src/runtime/role-bridge.mts`, `src/runtime/role-routing.mts`, `src/runtime/role-supervisor.mts`, `tests/node/windows-sandbox.test.mjs`, `tests/node/fixtures/bridge-args-golden.mjs` 가운데 없는 것을 넣는다.
 - [ ] 4. `windows-sandbox.test.mjs`의 launcher와 Job을 실제로 쓰는 항목은 이 workflow에서 Windows로 확인한다.
 
 **필수 검사**

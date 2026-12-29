@@ -56,7 +56,7 @@ const envItems = context => context.env.flatMap(([key, value]) => ['-c', `shell_
 const codexInput = {role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/w', resultPath: '/result', hostOs: 'darwin'};
 const loopbackContext = () => codexContext(codexInput.role, codexInput.worktree, toolAccess({network: 'loopback'}));
 
-test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && "asserts Codex permissions.arc_bridge.filesystem entries with POSIX path literals; Codex is held on win32 (D14) so no Windows entry form exists to assert"}, () => {
+test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   const toolContext = codexContext(codexInput.role, codexInput.worktree, toolAccess({services: ['browser-cdp']}));
   const args = buildCodexArgs({...codexInput, toolContext});
   // The host directory follows the running OS; linux uses the verified temp root and uid.
@@ -219,7 +219,7 @@ test('Claude bridge invocation holds when an allowed tool is absent from the res
   await assert.rejects(buildBridgeInvocation(invocation), {reasonCode: 'permission_scope_unverified', message: 'Profile arguments unavailable'});
 });
 
-test('Codex bridge invocation detects ARC MCP registration in the dispatch home', {skip: process.platform === 'win32' && "builds a Codex invocation, which buildBridgeInvocation holds on win32 with platform_sandbox_unmeasured (D14)"}, async t => {
+test('Codex bridge invocation detects ARC MCP registration in the dispatch home', async t => {
   const role = 'arc_scouter';
   const f = await createRoutingFixture(t, {hostPlatform: 'claude', roles: {[role]: 'codex'}});
   const profile = await fs.readFile(path.join(f.codexHome, 'agents/arc-routing-scouter.toml'));
@@ -227,6 +227,8 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
     lease: {version: 2, role, route: 'bridge', hostPlatform: 'claude', targetPlatform: 'codex', sessionId: null,
       profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
     config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env,
+    // A Windows host holds Codex under the default policy, so only there the existing arguments open GW1.
+    ...(process.platform === 'win32' ? {policy: passPolicy({GW1: 'pass'}), windowsSandbox: {osRelease: '10.0.26200'}} : {}),
   };
   const configFile = path.join(f.codexHome, 'config.toml');
   const overridePresent = async () => (await buildBridgeInvocation(invocation)).args.includes('mcp_servers.arc.enabled=false');
@@ -300,7 +302,7 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
   }
 });
 
-test('linux claude child env sets CLAUDE_CODE_TMPDIR to the scratch root', {skip: process.platform === 'win32' && 'the linux temp root must be a POSIX path, and sandboxed Claude roles are held on win32 (D14)'}, async t => {
+test('linux claude child env sets CLAUDE_CODE_TMPDIR to the scratch root', {skip: process.platform === 'win32' && 'path notation: the linux temp root must be a POSIX path, which this host cannot provide'}, async t => {
   const build = async ({role = 'arc_tester', platform = 'claude', hostOs = 'linux', segment = 0} = {}) => {
     const hostPlatform = platform === 'claude' ? 'codex' : 'claude';
     const f = await createRoutingFixture(t, {hostPlatform, roles: {[role]: platform}});
@@ -358,9 +360,9 @@ test('toolchain default Implementer lease with go and uv renders preset env', ()
   }
 });
 
-test('codex and claude render identical toolchain env', {skip: process.platform === 'win32' && "compares a Codex argv env with Claude settings using POSIX scratch paths; the Codex half is held on win32 (D14)"}, () => {
+test('codex and claude render identical toolchain env', () => {
   const buildContext = gradleHome => buildToolContext({
-    ...posixPins,
+    hostPlatform: 'darwin', // the scratch literals below are the darwin ones on every OS
     platform: 'codex', role: codexInput.role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
     userHome: '/home/test', homes: {codex: '/config/codex', claude: '/config/claude'}, worktree: '/w',
     env: {GRADLE_USER_HOME: gradleHome}, toolAccess: toolAccess({network: 'loopback', envPresets: ['daemon-off', 'gradle', 'maven']}),
@@ -377,7 +379,7 @@ test('codex and claude render identical toolchain env', {skip: process.platform 
   assert.notEqual(argsDigest(argv), argsDigest(buildCodexArgs({...codexInput, toolContext: buildContext('/host/other-gradle')})));
 });
 
-test('codex and claude render identical env for new presets', {skip: process.platform === 'win32' && "compares a Codex argv env with Claude settings using POSIX scratch paths; the Codex half is held on win32 (D14)"}, () => {
+test('codex and claude render identical env for new presets', () => {
   const role = 'arc_tester';
   const context = codexContext(role, '/w', toolAccess({envPresets: ['deno', 'pnpm', 'poetry', 'uv']}));
   const codexEnv = codexEnvFromArgs(buildCodexArgs({...codexInput, toolContext: context}));
@@ -579,7 +581,7 @@ test('Codex writer sandbox mode argv equals base plus sorted env items', () => {
   }
 });
 
-test('Codex profile mode omits sandbox_mode and starts filesystem with R1 entries', {skip: process.platform === 'win32' && "asserts the Codex profile argv with POSIX filesystem entries; Codex is held on win32 (D14)"}, () => {
+test('Codex profile mode omits sandbox_mode and starts filesystem with R1 entries', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form is asserted by the win32 Codex arguments tests below'}, () => {
   const args = buildCodexArgs({...codexInput, toolContext: loopbackContext()});
   assert.ok(!args.some(arg => arg.startsWith('sandbox_mode=')));
   assert.deepEqual(args.slice(4, 8), ['-c', 'default_permissions="arc_bridge"', '-c', 'features.network_proxy=true']);
@@ -600,7 +602,7 @@ const MI1_PROFILE_SETTINGS = [
   '-c', 'approval_policy="never"',
   '-c', 'shell_environment_policy.set.TMPDIR="/private/tmp/arc-bridge-01234567/tmp"',
 ];
-test('Codex profile argv matches MI-1 recorded form', {skip: process.platform === 'win32' && "asserts the recorded Codex argv form with POSIX paths; Codex is held on win32 (D14)"}, () => {
+test('Codex profile argv matches MI-1 recorded form', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form is asserted by the win32 Codex arguments tests below'}, () => {
   const toolContext = {...loopbackContext(), env: [['TMPDIR', '/private/tmp/arc-bridge-01234567/tmp']]};
   const model = ['-m', 'gpt-6-luna', '-c', 'model_reasoning_effort="low"', '-c',
     `developer_instructions=${JSON.stringify(codexInput.profile.instructions)}`];
@@ -615,7 +617,7 @@ test('missing protection entries throw', () => {
     {message: 'Codex profile protection entries missing'});
 });
 
-test('paths-only grant uses profile mode without network keys', {skip: process.platform === 'win32' && "asserts Codex profile-mode argv with POSIX paths; Codex is held on win32 (D14)"}, () => {
+test('paths-only grant uses profile mode without network keys', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   const toolContext = codexContext(codexInput.role, '/w', toolAccess({paths: ['first', 'second']}));
   const args = buildCodexArgs({...codexInput, toolContext}, {toolPaths: {first: '/z/output', second: '/a/output'}});
   assert.ok(args.includes('default_permissions="arc_bridge"'));
@@ -623,7 +625,7 @@ test('paths-only grant uses profile mode without network keys', {skip: process.p
   assert.ok(!args.some(arg => arg === '--enable' || arg.includes('network_proxy') || arg.startsWith('permissions.arc_bridge.network.')));
 });
 
-test('domains renders none entries for readWhenExternal and env exclude', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries for POSIX paths; Codex is held on win32 (D14)"}, () => {
+test('domains renders none entries for readWhenExternal and env exclude', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   const toolContext = codexContext(codexInput.role, '/w', toolAccess({network: 'domains', domains: ['z.example.com', 'a.example.com']}));
   const forbidden = resolveForbidden({worktree: '/w', userHome: '/home/test', homes: {codex: '/config/codex'}});
   const denied = forbidden.readWhenExternal.map(entry => JSON.stringify(entry.path)).sort().map(key => `${key}="none"`);
@@ -633,7 +635,7 @@ test('domains renders none entries for readWhenExternal and env exclude', {skip:
   assert.deepEqual(args.slice(-5, -3), ['-c', `shell_environment_policy.exclude=${JSON.stringify(forbidden.envWhenExternal)}`]);
 });
 
-test('git entries follow CODEX_PROFILE_GIT_ENTRIES', {skip: process.platform === 'win32' && "asserts Codex git filesystem entries for POSIX paths; Codex is held on win32 (D14)"}, () => {
+test('git entries follow CODEX_PROFILE_GIT_ENTRIES', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   // Codex 0.170.0, 2026-11-24, MI-3
   assert.equal(dispatchPolicy.CODEX_PROFILE_GIT_ENTRIES, false);
   assert.deepEqual(codexArgs.codexFilesystemEntries(loopbackContext()), [['/w/.git', 'read'], ['/w/.codex', 'read']]);

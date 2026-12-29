@@ -465,7 +465,7 @@ test('optional shim ids are exported and separate from required', async () => {
   for (const ids of Object.values(OPTIONAL_SHIM_HOST_PATH_IDS)) assert.ok(Object.isFrozen(ids));
 });
 
-test('hostPathPreflight skips absent optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
+test('hostPathPreflight skips absent optional host paths', {skip: process.platform === 'win32' && 'path notation: the host path rule accepts only POSIX path characters, so every Windows path (drive colon, backslash) is held; the presets that use it are unmeasured on win32'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
   t.after(() => removeTree(userHome));
@@ -473,7 +473,7 @@ test('hostPathPreflight skips absent optional host paths', {skip: process.platfo
     homes: {}, env: {}, worktree: '/repo', io: fs}), null);
 });
 
-test('hostPathPreflight applies rules to present optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
+test('hostPathPreflight applies rules to present optional host paths', {skip: process.platform === 'win32' && 'path notation: the host path rule accepts only POSIX path characters, so every Windows path (drive colon, backslash) is held; the presets that use it are unmeasured on win32'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
   t.after(() => removeTree(userHome));
@@ -618,7 +618,7 @@ test('gradle condition reflects G1b-K', async () => {
   }
 });
 
-test('hostPathPreflight rejects each rule violation', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
+test('hostPathPreflight rejects each rule violation', {skip: process.platform === 'win32' && 'path notation: the host path rule accepts only POSIX path characters, so every Windows path (drive colon, backslash) is held; the presets that use it are unmeasured on win32'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-toolchain-')));
   t.after(() => removeTree(root));
@@ -663,7 +663,7 @@ test('hostPathPreflight rejects each rule violation', {skip: process.platform ==
   });
 });
 
-test('hostPathPreflight validates both shim and environment host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
+test('hostPathPreflight validates both shim and environment host paths', {skip: process.platform === 'win32' && 'path notation: the host path rule accepts only POSIX path characters, so every Windows path (drive colon, backslash) is held; the presets that use it are unmeasured on win32'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-cargo-preflight-')));
   t.after(() => removeTree(root));

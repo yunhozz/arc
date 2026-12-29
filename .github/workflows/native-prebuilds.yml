@@ -8,7 +8,15 @@ on:
       - src/runtime/host-*.mts
       - src/runtime/host-service.mts
       - src/runtime/tool-access.mts
+      - src/runtime/windows-sandbox.mts
+      - src/runtime/role-bridge-args.mts
+      - src/runtime/role-dispatch-policy.mts
+      - src/runtime/role-bridge.mts
+      - src/runtime/role-routing.mts
+      - src/runtime/role-supervisor.mts
       - tests/node/host-service.test.mjs
+      - tests/node/windows-sandbox.test.mjs
+      - tests/node/fixtures/bridge-args-golden.mjs
       - lib/installer/targets.mjs
       - lib/installer/runtime-core.mjs
       - tests/node/safe-fs*.test.mjs
@@ -237,6 +245,8 @@ jobs:
           tests/node/platform-registry.test.mjs
           tests/node/role-dispatch-store.test.mjs
           tests/node/role-supervisor-descendants.test.mjs
+          tests/node/windows-sandbox.test.mjs
+          tests/node/bridge-args-golden.test.mjs
           tests/node/role-bridge-args.test.mjs
           tests/node/role-bridge-run.test.mjs
           tests/node/role-bridge-resume.test.mjs
