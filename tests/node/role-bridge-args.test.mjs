@@ -9,7 +9,7 @@ import {createRoutingFixture} from './role-fixtures.mjs';
 import * as dispatchPolicy from '../../lib/runtime/role-dispatch-policy.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {ROUTING_ROLES} from '../../lib/runtime/role-routing-config.mjs';
-import {buildBridgeArgs, parseCompositeProfile, ROLE_BRIDGE_PERMISSIONS, buildClaudeArgs, buildCodexArgs, buildGeminiArgs, buildGrokArgs, argsDigest} from '../../lib/runtime/role-bridge-args.mjs';
+import {buildBridgeArgs, parseCompositeProfile, ROLE_BRIDGE_PERMISSIONS, buildClaudeArgs, buildCodexArgs, buildGeminiArgs, buildGrokArgs, argsDigest, bridgeTools, codexConfigHasMcpServer} from '../../lib/runtime/role-bridge-args.mjs';
 import {profileName} from '../../lib/runtime/role-dispatch-policy.mjs';
 import * as codexArgs from '../../lib/runtime/role-bridge-args.mjs';
 import {buildToolContext, resolveForbidden} from '../../lib/runtime/tool-access.mjs';
@@ -51,6 +51,42 @@ const codexContext = (role, worktree, access) => buildToolContext({
 const envItems = context => context.env.flatMap(([key, value]) => ['-c', `shell_environment_policy.set.${key}=${JSON.stringify(value)}`]);
 const codexInput = {role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/w', resultPath: '/result'};
 const loopbackContext = () => codexContext(codexInput.role, codexInput.worktree, toolAccess({network: 'loopback'}));
+
+test('Claude bridge arguments leave out only the pair tools', () => {
+  const ordinary = [...CLAUDE_TOOLS.arc_scouter, 'mcp__other__x'];
+  const tools = [...ordinary, 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'];
+  const profile = {...claudeProfile('arc_scouter'), tools: [...tools]};
+  const args = buildClaudeArgs({role: 'arc_scouter', profile});
+  assert.equal(flagValue(args, '--tools'), 'Read,Grep,Glob,WebFetch,WebSearch,mcp__other__x');
+  assert.deepEqual(bridgeTools(ordinary), ordinary);
+  assert.deepEqual(profile.tools, tools);
+});
+
+test('Claude bridge rejects a profile with only the pair tools', () => {
+  const profile = {...claudeProfile('arc_scouter'), tools: ['mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']};
+  assert.throws(() => buildClaudeArgs({role: 'arc_scouter', profile}), {message: 'Claude profile tools are required'});
+});
+
+test('Codex detects arc and arc-pair separately', () => {
+  for (const config of ['[mcp_servers.arc-pair]\ncommand = "node"\n', '[mcp_servers."arc-pair"]\n',
+    'mcp_servers.arc-pair.command = "node"\n', '[mcp_servers]\narc-pair = {command = "node"}\n']) {
+    assert.equal(codexConfigHasMcpServer(config, 'arc-pair'), true, config);
+    assert.equal(codexConfigHasMcpServer(config, 'arc'), false, config);
+  }
+  const arc = '[mcp_servers.arc]\nurl = "x"\n';
+  assert.equal(codexConfigHasMcpServer(arc, 'arc'), true);
+  assert.equal(codexConfigHasMcpServer(arc, 'arc-pair'), false);
+  assert.equal(codexConfigHasMcpServer('# [mcp_servers.arc-pair]\nnote = "mcp_servers.arc-pair"\n', 'arc-pair'), false);
+});
+
+test('Codex bridge disables a registered arc-pair server', () => {
+  const input = {...codexInput, worktree: path.resolve('repo'), resultPath: path.resolve('repo', 'result.md')};
+  const args = buildCodexArgs({...input, arcPairMcpRegistered: true});
+  const index = args.indexOf('mcp_servers.arc-pair.enabled=false');
+  assert.ok(index > 0);
+  assert.equal(args[index - 1], '-c');
+  assert.deepEqual(buildCodexArgs({...input, arcPairMcpRegistered: false}), buildCodexArgs(input));
+});
 
 test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && "asserts Codex permissions.arc_bridge.filesystem entries with POSIX path literals; Codex is held on win32 (D14) so no Windows entry form exists to assert"}, () => {
   const toolContext = codexContext(codexInput.role, codexInput.worktree, toolAccess({services: ['browser-cdp']}));

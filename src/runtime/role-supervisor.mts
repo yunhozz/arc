@@ -15,7 +15,7 @@ import {CODEX_PROFILE_SANDBOX_TYPE, DEFAULT_POLICY, DESCENDANT_LIMIT, DESCENDANT
 import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES, listLeases, readWorktreeRecord, worktreeWriters} from './role-dispatch-store.mjs';
 import {withRoutingLock, readActivation, resolveRuntimeHomes} from './role-routing.mjs';
 import {checkWindowsCommandLine, resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
-import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, codexConfigHasArcMcpServer, platformSandboxHold} from './role-bridge-args.mjs';
+import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, bridgeTools, codexConfigHasMcpServer, platformSandboxHold} from './role-bridge-args.mjs';
 import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, evaluateClaudeInit, evaluateCodexContext, readClaudeTranscriptEffort, readCodexTurnContext, classifyFailure, snapshotWorktree, snapshotControlFiles, observeHeadAdvance, detectViolations, toleratedRecord, allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {getPlatform, routingProfileFile} from './platform-registry.mjs';
 import {buildToolContext, collectEvidence, createScratch, hasRetainedCleanup, prepareToolchainScratch, removeScratch, toolAccessPreflight, toolAccessReasons, TOOL_ACCESS_ADAPTERS} from './tool-access.mjs';
@@ -618,13 +618,13 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
   let profile, args;
   try {
     profile = parseCompositeProfile(platform, bytes);
-    const arcMcpRegistered = platform === 'codex' && codexConfigHasArcMcpServer(
-      await fsp.readFile(path.join(homes.codex, 'config.toml'), 'utf8').catch(() => ''),
-    );
-    args = buildBridgeArgs(platform, {role: lease.role, profile, sessionId: lease.sessionId, worktree, resultPath, threadId: lease.sessionId, policy, policyFile: geminiPolicyFile(homes, lease.role), ...(platform === 'grok' ? {promptFile: grokPromptFile(resultPath), sandboxProfile: grokSandbox?.name} : {}), resume: lease.segment > 0, toolContext, arcMcpRegistered});
+    const codexConfig = platform === 'codex' ? await fsp.readFile(path.join(homes.codex, 'config.toml'), 'utf8').catch(() => '') : '';
+    const arcMcpRegistered = codexConfigHasMcpServer(codexConfig, 'arc');
+    const arcPairMcpRegistered = codexConfigHasMcpServer(codexConfig, 'arc-pair');
+    args = buildBridgeArgs(platform, {role: lease.role, profile, sessionId: lease.sessionId, worktree, resultPath, threadId: lease.sessionId, policy, policyFile: geminiPolicyFile(homes, lease.role), ...(platform === 'grok' ? {promptFile: grokPromptFile(resultPath), sandboxProfile: grokSandbox?.name} : {}), resume: lease.segment > 0, toolContext, arcMcpRegistered, arcPairMcpRegistered});
   } catch { throw fail('permission_scope_unverified', 'Profile arguments unavailable'); }
   const expected = platform === 'claude'
-    ? {model: requested.model, effort: requested.effort, tools: profile.tools, permissionMode: permissions.permissionMode}
+    ? {model: requested.model, effort: requested.effort, tools: bridgeTools(profile.tools!), permissionMode: permissions.permissionMode}
     : platform === 'gemini' || platform === 'grok' ? {model: requested.model, effort: 'default'}
     : {model: requested.model, effort: requested.effort,
       sandboxMode: toolContext?.grants.mechanisms.includes('codexProfile') ? CODEX_PROFILE_SANDBOX_TYPE : permissions.sandboxMode,

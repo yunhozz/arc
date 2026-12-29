@@ -730,7 +730,7 @@ buildCodexArgs({..., arcPairMcpRegistered?:boolean})
 
 **Spec과 AC:** 4.11, 5.6(`role-observe.mts` 변경 없음). AC9의 bridge 부분
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/role-bridge-args.test.mjs`에 더한다. 새 이름을 기존 import에 추가한다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/role-bridge-args.test.mjs`에 더한다. 새 이름을 기존 import에 추가한다.
 
 ```js
 test('Claude bridge arguments leave out only the pair tools',()=>{
@@ -759,11 +759,11 @@ test('Codex bridge disables a registered arc-pair server',()=>{
 
 `tests/node/role-bridge-run.test.mjs`에는 Codex 설정에 `[mcp_servers.arc-pair]`가 있을 때 가짜 CLI가 받은 인자에 `mcp_servers.arc-pair.enabled=false`가 있는지 보는 경우와, 설치된 scouter profile에 두 도구를 더해도 `init`의 기존 도구 목록으로 `completed`가 되는 경우를 더한다. 두 경우 모두 그 파일의 기존 Codex·Claude 성공 시나리오를 쓴다.
 
-- [ ] **2단계: RED 확인.** BUILD 뒤 NODE-TEST로 두 파일을 실행한다. 예상: `bridgeTools`, `codexConfigHasMcpServer` export가 없어 실패한다.
+- [x] **2단계: RED 확인.** BUILD 뒤 NODE-TEST로 두 파일을 실행한다. 예상: `bridgeTools`, `codexConfigHasMcpServer` export가 없어 실패한다.
 
-- [ ] **3단계: 구현.** `codexConfigHasArcMcpServer`의 본문을 `codexConfigHasMcpServer`로 옮긴다. 따옴표 안의 키는 `mcp_servers`와 `name`만 남기고, 세 정규식의 `arc` 자리에 `name`을 넣는다. `arc` 뒤의 경계 문자는 기존처럼 공백, `.`, `]`, `=`만 허용하므로 `arc`가 `arc-pair`와 맞지 않는다. `buildBridgeInvocation`은 Codex 설정을 한 번 읽어 두 이름을 확인하고, Claude의 `expected.tools`에 `bridgeTools(profile.tools)`를 쓴다.
+- [x] **3단계: 구현.** `codexConfigHasArcMcpServer`의 본문을 `codexConfigHasMcpServer`로 옮긴다. 따옴표 안의 키는 `mcp_servers`와 `name`만 남기고, 세 정규식의 `arc` 자리에 `name`을 넣는다. `arc` 뒤의 경계 문자는 기존처럼 공백, `.`, `]`, `=`만 허용하므로 `arc`가 `arc-pair`와 맞지 않는다. `buildBridgeInvocation`은 Codex 설정을 한 번 읽어 두 이름을 확인하고, Claude의 `expected.tools`에 `bridgeTools(profile.tools)`를 쓴다.
 
-- [ ] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/role-bridge-args.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/bridge-args-golden.test.mjs tests/node/role-observe.test.mjs tests/node/role-supervisor-descendants.test.mjs tests/node/gemini-bridge.test.mjs tests/node/gemini-platform.test.mjs tests/node/grok-bridge.test.mjs tests/node/grok-platform.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/platform-registry.test.mjs tests/node/role-routing-install.test.mjs tests/node/runtime-ts-contract.test.mjs

@@ -340,6 +340,19 @@ test('run-dispatch starts a detached supervisor and reaches completed with resul
   assert.ok(await waitDead(lease.supervisor.pid), 'supervisor exits after the terminal write');
 });
 
+test('Codex bridge disables arc-pair registered in the dispatch home', {skip: CLAUDE_TARGET && 'Codex targets are held on win32 (D14)'}, async t => {
+  const f = await setup(t);
+  await fs.writeFile(path.join(f.codexHome, 'config.toml'), '[mcp_servers.arc-pair]\ncommand = "node"\n');
+  await f.codex.setScenario(codexOk(f, 1));
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  assert.equal((await run(f, dispatchId)).routeStatus, 'starting');
+  const done = await settle(f, dispatchId);
+  assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
+  const [{argv}] = await records(f.codex);
+  assert.ok(argv.includes('mcp_servers.arc-pair.enabled=false'));
+  assert.ok(!argv.includes('mcp_servers.arc.enabled=false'));
+});
+
 test('run-dispatch denies non-reserved, native, empty, non-string and 262145-byte briefs; accepts exactly 262144 bytes', async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex'}});
   await f.codex.setScenario(codexOk(f, 2));
@@ -428,6 +441,28 @@ test('Claude init model mismatch fails model_effort_mismatch; alias haiku with c
   assert.equal(done.claims.effort.level, 'runtime-observed');
   assert.equal(done.supportStatus, 'verified');
   assert.equal(await fs.readFile(done.resultPath, 'utf8'), 'claude done');
+});
+
+test('Claude scouter bridge completes with the usual init tools when its profile includes the pair tools', async t => {
+  const f = await claudeSetup(t);
+  const tools = claudeTools(f, 'scouter');
+  const profilePath = path.join(f.claudeHome, 'agents/arc-routing-scouter.md');
+  const profile = await fs.readFile(profilePath, 'utf8');
+  const pairTools = ['mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'];
+  const updated = profile.replace(/^tools:\r?\n/m, line => line + pairTools.map(tool => `  - ${tool}\n`).join(''));
+  await fs.writeFile(profilePath, updated);
+  const markerPath = path.join(f.claudeHome, 'arc-role-platform-routing.prepared.json');
+  const marker = JSON.parse(await fs.readFile(markerPath, 'utf8'));
+  marker.profiles.arc_scouter.hash = 'sha256:' + createHash('sha256').update(updated).digest('hex');
+  await fs.writeFile(markerPath, JSON.stringify(marker));
+  assert.deepEqual(claudeTools(f, 'scouter'), [...pairTools, ...tools]);
+  await f.claude.setScenario({events: [claudeInit(tools), claudeResult()], writes: [transcript(f)]});
+  const {dispatchId} = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
+  assert.equal((await run(f, dispatchId)).routeStatus, 'starting');
+  const done = await settle(f, dispatchId);
+  assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
+  const [{argv}] = await records(f.claude);
+  assert.equal(argv[argv.indexOf('--tools') + 1], tools.join(','));
 });
 
 test('missing transcript effort completes with effort unverified and supportStatus unverified', async t => {

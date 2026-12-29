@@ -248,13 +248,21 @@ function claudeSettingsFor(base:Dict, toolContext:ToolContext|null, hostOs:strin
   return {permissions, sandbox, env};
 }
 
+export const PAIR_TOOL_NAMES:readonly string[] = Object.freeze(['mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
+
+export function bridgeTools(tools:string[]):string[] {
+  return tools.filter(tool => !PAIR_TOOL_NAMES.includes(tool));
+}
+
 export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:string}) {
   const permissions = permissionsFor('claude', role);
-  if (!Array.isArray(profile?.tools) || profile.tools.length === 0) throw Error('Claude profile tools are required');
+  if (!Array.isArray(profile?.tools)) throw Error('Claude profile tools are required');
+  const tools = bridgeTools(profile.tools);
+  if (tools.length === 0) throw Error('Claude profile tools are required');
   const args = ['-p', '--safe-mode', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
-    '--append-system-prompt', requireText(profile.instructions, 'instructions'), '--tools', profile.tools.join(','), '--permission-mode', permissions.permissionMode];
+    '--append-system-prompt', requireText(profile.instructions, 'instructions'), '--tools', tools.join(','), '--permission-mode', permissions.permissionMode];
   if (permissions.allowedTools) {
-    if (!permissions.allowedTools.every((tool:string) => profile.tools.includes(tool))) throw Error('Claude allowedTools must be listed in profile tools');
+    if (!permissions.allowedTools.every((tool:string) => tools.includes(tool))) throw Error('Claude allowedTools must be listed in profile tools');
     args.push('--allowedTools', permissions.allowedTools.join(','));
   }
   if (permissions.sandbox) {
@@ -316,7 +324,7 @@ const CODEX_SANDBOX_NEUTRALIZE_ARGS = [
   '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false',
 ];
 
-export function codexConfigHasArcMcpServer(text:string) {
+export function codexConfigHasMcpServer(text:string, name:'arc'|'arc-pair'):boolean {
   // Consume quoted tokens before comments, as in tool-access.mjs. Keep only the two
   // relevant quoted key spellings and mask every other string as one opaque token.
   const syntax = text.replace(/("""(?:\\[\s\S]|"{1,2}(?!")|[^"\\])*"{3,5}|'''(?:'{1,2}(?!')|[^'])*'{3,5}|"(?:[^"\\\r\n]|\\[^\r\n])*"|'[^'\r\n]*')|#[^\r\n]*/g, (_match:string, quoted:string|undefined) => {
@@ -329,9 +337,12 @@ export function codexConfigHasArcMcpServer(text:string) {
         return codePoint <= 0x7f ? String.fromCharCode(codePoint) : escape;
       });
     }
-    return key === 'mcp_servers' || key === 'arc' ? key : '\0';
+    return key === 'mcp_servers' || key === name ? key : '\0';
   });
 
+  const serverTable = new RegExp(String.raw`^\[[ \t]*mcp_servers[ \t]*\.[ \t]*${name}[ \t]*(?:\.|\]$)`);
+  const rootServerKey = new RegExp(String.raw`^mcp_servers[ \t]*\.[ \t]*${name}[ \t]*[.=]`);
+  const serverKey = new RegExp(String.raw`^${name}[ \t]*[.=]`);
   let atRoot = true;
   let inMcpServers = false;
   let valueDepth = 0;
@@ -339,13 +350,13 @@ export function codexConfigHasArcMcpServer(text:string) {
     const line = rawLine.trim();
     if (valueDepth === 0) {
       if (line.startsWith('[')) {
-        if (/^\[[ \t]*mcp_servers[ \t]*\.[ \t]*arc[ \t]*(?:\.|\]$)/.test(line)) return true;
+        if (serverTable.test(line)) return true;
         atRoot = false;
         inMcpServers = /^\[[ \t]*mcp_servers[ \t]*\]$/.test(line);
         continue;
       }
-      if (atRoot && /^mcp_servers[ \t]*\.[ \t]*arc[ \t]*[.=]/.test(line)) return true;
-      if (inMcpServers && /^arc[ \t]*[.=]/.test(line)) return true;
+      if (atRoot && rootServerKey.test(line)) return true;
+      if (inMcpServers && serverKey.test(line)) return true;
     }
     // Nested arrays and inline tables can span lines with bracketed values.
     for (const bracket of line.match(/[\[\]{}]/g) ?? []) {
@@ -355,7 +366,11 @@ export function codexConfigHasArcMcpServer(text:string) {
   return false;
 }
 
-export function buildCodexArgs({role, profile, worktree, resultPath, threadId = null, policy = DEFAULT_POLICY, toolContext = null, arcMcpRegistered = false}:{role:string;profile?:Dict|null;worktree:string;resultPath:string;threadId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;arcMcpRegistered?:boolean},
+export function codexConfigHasArcMcpServer(text:string):boolean {
+  return codexConfigHasMcpServer(text, 'arc');
+}
+
+export function buildCodexArgs({role, profile, worktree, resultPath, threadId = null, policy = DEFAULT_POLICY, toolContext = null, arcMcpRegistered = false, arcPairMcpRegistered = false}:{role:string;profile?:Dict|null;worktree:string;resultPath:string;threadId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;arcMcpRegistered?:boolean;arcPairMcpRegistered?:boolean},
   {toolPaths = TOOL_PATHS}:{toolPaths?:Readonly<Record<string,string>>} = {}) {
   void policy;
   const permissions = permissionsFor('codex', role);
@@ -380,6 +395,7 @@ export function buildCodexArgs({role, profile, worktree, resultPath, threadId = 
     if (permissions.sandboxMode === 'workspace-write') settings.push(...CODEX_SANDBOX_NEUTRALIZE_ARGS);
   }
   if (arcMcpRegistered === true) settings.push('-c', 'mcp_servers.arc.enabled=false');
+  if (arcPairMcpRegistered === true) settings.push('-c', 'mcp_servers.arc-pair.enabled=false');
   settings.push('-c', 'approval_policy="never"');
   for (const [key, value] of writerContext?.env ?? []) {
     settings.push('-c', `shell_environment_policy.set.${key}=${JSON.stringify(value)}`);

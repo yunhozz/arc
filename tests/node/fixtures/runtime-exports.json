@@ -381,9 +381,11 @@
     "role-bridge-args.mjs": {
       "exports": [
         "BRIDGE_PLATFORM_IDS",
+        "PAIR_TOOL_NAMES",
         "ROLE_BRIDGE_PERMISSIONS",
         "argsDigest",
         "assertCodexProtection",
+        "bridgeTools",
         "buildBridgeArgs",
         "buildClaudeArgs",
         "buildCodexArgs",
@@ -391,6 +393,7 @@
         "buildGrokArgs",
         "claudeReadRule",
         "codexConfigHasArcMcpServer",
+        "codexConfigHasMcpServer",
         "codexFilesystemEntries",
         "parseCompositeProfile",
         "parseGrok",
