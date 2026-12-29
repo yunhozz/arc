@@ -46,7 +46,7 @@ function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
 // A Windows host holds Codex under the default policy. A test that supervises a Codex target in this process asks setup for windowsCodex,
 // and only there these existing arguments open GW1 and pass the sandbox check. Other hosts get no extra options.
 const codexOptions = f => f.windowsCodex ? {policy: windowsPolicy, windowsSandbox: windowsCheck().windowsSandbox} : {};
-const DETACHED_CODEX_SKIP = process.platform === 'win32' && 'needs a detached supervisor, which uses only DEFAULT_POLICY and so holds Codex on win32; CI has no Codex CLI either';
+const DETACHED_CODEX_SKIP = process.platform === 'win32' && 'needs a detached supervisor, which uses only DEFAULT_POLICY and so holds Codex on win32; a test cannot give it another policy or sandbox check';
 const HOST_SERVICE_SKIP = process.platform === 'win32' && 'host services are held on win32 (D13), and this fixture drives the macOS sandbox-exec start path under /private/tmp';
 const HOST_PATH_PRESET_SKIP = process.platform === 'win32' && 'tool access presets that read a host path (gradle, cargo, pnpm) are unmeasured on win32, so prepare already holds them';
 const codes = result => result.reasons.map(reason => reason.code);
@@ -90,8 +90,8 @@ async function setup(t, options = {}) {
 const hostBase = f => f.claudeTarget ? {hostPlatform: 'codex', executionEnvironment: 'codex-cli'} : {hostPlatform: 'claude', executionEnvironment: 'claude-cli'};
 const hostClaudeGates = {gates: {G2: 'pass'}};
 // hostOs only reaches prepareRoleDispatch as a test seam; the workflow command never accepts it.
-const prepare = async (f, role, {extra = {}, policy = policyWith(), context, hostOs} = {}) => {
-  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy: f.claudeTarget ? {...policy, gates: {...policy.gates, ...hostClaudeGates.gates}} : policy, ...(hostOs ? {hostOs} : {}), ...codexOptions(f)});
+const prepare = async (f, role, {extra = {}, policy = policyWith(), context, hostOs, windowsSandbox} = {}) => {
+  const result = await prepareRoleDispatch({context: context ?? f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}, expectedRevision: f.revision, policy: f.claudeTarget ? {...policy, gates: {...policy.gates, ...hostClaudeGates.gates}} : policy, ...(hostOs ? {hostOs} : {}), ...(windowsSandbox ? {windowsSandbox} : {}), ...codexOptions(f)});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
@@ -459,7 +459,7 @@ test('missing transcript effort completes with effort unverified and supportStat
   assert.equal(done.supportStatus, 'unverified');
 });
 
-test('Codex rollout sandbox mismatch fails permission_scope_mismatch; spawn_agent call fails delegation_observed', {skip: process.platform === 'win32' && "asserts Codex rollout-file sandbox and spawn_agent checks, which have no Claude equivalent"}, async t => {
+test('Codex rollout sandbox mismatch fails permission_scope_mismatch; spawn_agent call fails delegation_observed', {skip: DETACHED_CODEX_SKIP && `${DETACHED_CODEX_SKIP}; the Codex rollout-file sandbox and spawn_agent checks have no Claude equivalent`}, async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex', arc_reviewer: 'codex'}});
   await f.codex.setScenario({...codexOk(f, 5, {}, {sandbox: 'workspace-write'}), hang: true});
   const mismatch = await prepare(f, 'arc_planner');
@@ -752,7 +752,7 @@ test('events.jsonl holds only normalized fields and truncates at the configured 
   assert.equal(record.eventsTruncated, true);
 });
 
-test('non-JSON lines and missing result event produce failed invalid_output without crashing', {skip: process.platform === 'win32' && "feeds Codex JSONL streams (plain text, truncated JSON, a 1.2 MiB line, a bare crash exit) and expects the Codex invalid_output classification; no Claude stream version is written"}, async t => {
+test('non-JSON lines and missing result event produce failed invalid_output without crashing', {skip: DETACHED_CODEX_SKIP && `${DETACHED_CODEX_SKIP}; the Codex JSONL streams (plain text, truncated JSON, a 1.2 MiB line, a bare crash exit) have no Claude version here`}, async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex', arc_reviewer: 'codex'}});
   await f.codex.setScenario(codexOk(f, 14, {events: ['plain text, not json', '{"broken', 'x'.repeat(1.2 * 1024 * 1024), {type: 'thread.started', thread_id: THREAD(14)}], outputFile: undefined}));
   const first = await prepare(f, 'arc_planner');
@@ -770,7 +770,7 @@ test('non-JSON lines and missing result event produce failed invalid_output with
   assert.deepEqual(codes(crashed), ['invalid_output']);
 });
 
-test('auth, model and effort error streams classify to distinct failed reasons; no retry or substitution', {skip: process.platform === 'win32' && "classifies Codex turn.failed messages into auth/model/effort reasons; the Claude stream has no such events"}, async t => {
+test('auth, model and effort error streams classify to distinct failed reasons; no retry or substitution', {skip: DETACHED_CODEX_SKIP && `${DETACHED_CODEX_SKIP}; the Claude stream has no turn.failed events to classify`}, async t => {
   const f = await setup(t);
   const cases = [['401 Unauthorized: please log in', 'auth_rejected'], ['The model `gpt-x` does not exist', 'model_rejected'], ['reasoning effort xhigh is not supported', 'effort_rejected']];
   let expected = 0;
@@ -849,7 +849,7 @@ test('native terminal event without services keeps the previous result', async t
 });
 
 test('resume auto-cancel stops stale native host services', async t => {
-  // Codex targets are held on win32 (D14) before resume reaches the auto-cancel, so win32 uses a Claude target under a Codex host.
+  // The default policy holds Codex targets on win32 before resume reaches the auto-cancel, so win32 uses a Claude target under a Codex host.
   const claudeTarget = RESUME_CLAUDE_TARGET;
   const f = await createRoutingFixture(t, claudeTarget ? {roles: {arc_planner: 'claude'}, hostPlatform: 'codex'} : {roles: {arc_planner: 'codex'}});
   const host = claudeTarget ? {hostPlatform: 'codex', executionEnvironment: 'codex-cli'} : {};
@@ -1080,7 +1080,7 @@ for (const path_ of ['timeout', 'cancel']) {
   });
 }
 
-test('missing session id with a result event records unknown execution_identity_unverified and keeps the slot and resultPath', {skip: process.platform === 'win32' && "relies on a Codex thread.started event without a thread id; the Claude init event always carries a session id"}, async t => {
+test('missing session id with a result event records unknown execution_identity_unverified and keeps the slot and resultPath', {skip: DETACHED_CODEX_SKIP && `${DETACHED_CODEX_SKIP}; the Claude init event always carries a session id`}, async t => {
   const f = await setup(t, {limits: {total: 100, concurrent: 1}});
   await f.codex.setScenario({events: [{type: 'turn.completed'}], outputFile: 'RESULT WITHOUT IDENTITY'});
   const prepared = await prepare(f, 'arc_planner');
@@ -1108,7 +1108,7 @@ test('Claude init permissionMode mismatch and mcp tool exposure fail permission_
   }
 });
 
-test('Codex turn_context approval_policy mismatch fails permission_scope_mismatch', {skip: process.platform === 'win32' && "asserts the Codex rollout turn_context approval policy, which has no Claude equivalent"}, async t => {
+test('Codex turn_context approval_policy mismatch fails permission_scope_mismatch', {skip: DETACHED_CODEX_SKIP && `${DETACHED_CODEX_SKIP}; the Codex rollout turn_context approval policy has no Claude equivalent`}, async t => {
   const f = await setup(t);
   await f.codex.setScenario({...codexOk(f, 81, {}, {sandbox: 'read-only', approval: 'on-request'}), hang: true});
   const prepared = await prepare(f, 'arc_planner');
@@ -1591,7 +1591,7 @@ test('bridge chromium services.json carries client while record.json hostService
   assert.deepEqual(Object.keys(record.toolAccess.hostServices[0]).sort(), ['cleanup', 'endpoint', 'id', 'started']);
 });
 
-test('claude target tester with chromium runs and writes services.json', {skip: process.platform === 'win32' && 'needs a Claude writer, held on win32 until the Claude command tool (plan 2, D14), and its chromium host service is held there too (D13)'}, async t => {
+test('claude target tester with chromium runs and writes services.json', {skip: HOST_SERVICE_SKIP}, async t => {
   const {f, scratch, endpoint, record, servicesFile} = await serviceDispatch(t, {chromiumOnly: true, targetPlatform: 'claude'});
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.deepEqual(servicesFile, {'browser-playwright-chromium': {...endpoint, client: {
@@ -1761,7 +1761,7 @@ test('supervisor rejects pnpm when present corepack host path violates rule', {s
   }
 });
 
-test('Claude fake child receives settings env and supervisor argsDigest matches run-dispatch', {skip: process.platform === 'win32' && 'needs a Claude writer, held on win32 until the Claude command tool (plan 2, D14)'}, async t => {
+test('Claude fake child receives settings env and supervisor argsDigest matches run-dispatch', {skip: process.platform === 'win32' && 'asserts the env and the domains grant in the Claude settings: a win32 writer gets its environment from the command tool policy file and domains are unmeasured there; the win32 Claude implementer test below checks the digest and that the token value is absent from the arguments and the policy file, not that the variable is blanked'}, async t => {
   const f = await claudeSetup(t, {roles: {arc_tester: 'claude'}});
   const policy = policyWith(hostClaudeGates);
   const toolAccess = {network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: ['ci']};
@@ -1897,7 +1897,7 @@ test('read roles and grok create no scratch', async t => {
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   assert.equal(record.toolAccess, undefined);
   await assert.rejects(fs.lstat(scratch), {code: 'ENOENT'});
-  // Grok is held on win32 for every role (D14), so buildBridgeInvocation cannot reach the no-scratch result there.
+  // Grok has no Windows sandbox gate and is held on win32 for every role, so buildBridgeInvocation cannot reach the no-scratch result there.
   if (process.platform === 'win32') return;
 
   const role = 'arc_implementer', grokHome = path.join(f.userHome, '.grok');
@@ -2324,7 +2324,7 @@ async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evid
     schemaVersion: 1, skill: 'agent-browser', source: {type: 'npm', package: 'agent-browser', version: '1.0.0'},
     fetchedAt: '2026-12-19T00:00:00Z', files: browserFiles,
   }));
-  // Prepared as on a POSIX host: the hold tests below inject win32 at run and supervise, where the default policy holds Codex (D14).
+  // Prepared as on a POSIX host: the hold tests below inject win32 at run and supervise, where the default policy holds Codex.
   const prepared = await prepare(f, role, {hostOs: f.windowsCodex ? 'win32' : 'darwin', extra: {
     ...(version === 5 ? {uiSurfaces: surfaces} : {}),
     ...(role === 'arc_tester' && testerMode === 'final' ? {mode: 'final', finalScope: 'initial'} : {}),
@@ -3284,12 +3284,13 @@ const claudeWriterPolicy = policyWith({gates: {G2: 'pass', GW2: 'pass'}});
  * Runs the whole win32 Claude writer flow. Elsewhere than on Windows it stands in for the parts that need Windows: the drive letter of the
  * Claude home, the verified Temp folder, the launcher and its Job. The arguments, the files and the supervisor are the real ones.
  */
-async function windowsClaudeWriter(t, {role = 'arc_tester', env = {}} = {}) {
+async function windowsClaudeWriter(t, {role = 'arc_tester', env = {}, writes = () => [], prepareOs = 'darwin', extra = {}} = {}) {
   const f = await claudeSetup(t, {roles: {[role]: 'claude'}});
   const real = process.platform === 'win32', writer = role !== 'arc_scouter', scratch = path.join(f.base, 'scratch');
-  await f.claude.setScenario({version: '2.1.358 (Claude Code)', writes: [transcript(f)], events: [
+  await f.claude.setScenario({version: '2.1.358 (Claude Code)', writes: [transcript(f), ...writes(f)], events: [
     claudeInit(writer ? [...claudeTools(f, role.slice(4)).filter(tool => tool !== 'Bash'), COMMAND_TOOL_NAME] : claudeTools(f, role.slice(4)), {permissionMode: role === 'arc_implementer' ? 'acceptEdits' : 'default'}), claudeResult()]});
-  const {dispatchId} = await prepare(f, role, {hostOs: 'darwin', policy: claudeWriterPolicy});
+  const check = windowsCheck();
+  const {dispatchId} = await prepare(f, role, {hostOs: prepareOs, extra, policy: claudeWriterPolicy, windowsSandbox: check.windowsSandbox});
   f.env = {...f.env, ...env};
   if (!real) {
     const native = loadRuntimeNative(), realpath = fsSync.realpathSync.native, join = path.win32.join, temp = os.tmpdir();
@@ -3300,7 +3301,7 @@ async function windowsClaudeWriter(t, {role = 'arc_tester', env = {}} = {}) {
     Object.defineProperty(native, 'ownerIsCurrentUser', {value: () => true, configurable: true});
     t.after(() => owner ? Object.defineProperty(native, 'ownerIsCurrentUser', owner) : delete native.ownerIsCurrentUser);
   }
-  const spawned = [], check = windowsCheck(), seen = [];
+  const spawned = [], seen = [];
   let last;
   const job = {jobMembers: () => []};
   const directory = segment => path.join(dirOf(f, dispatchId), ...(segment ? ['segments', String(segment)] : []));
@@ -3373,6 +3374,55 @@ test('codex-home is removed after the child is gone', async t => {
   }
 });
 
+test('an env preset reaches the command tool policy of a win32 Claude writer', async t => {
+  for (const [envPresets, expected] of [[[], undefined], [['ci'], '1']]) {
+    const w = await windowsClaudeWriter(t, {role: 'arc_implementer', prepareOs: 'win32',
+      extra: {toolAccess: {network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets}}});
+    assert.equal((await w.start()).decision, 'allow');
+    const record = await w.supervise();
+    assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+    const {env} = JSON.parse(await fs.readFile(path.join(w.directory(0), 'bridge-shell.policy.json'), 'utf8'));
+    assert.equal(env.CI, expected);
+  }
+});
+
+test('win32 Claude implementer completes with the command tool', REAL_WINDOWS, async t => {
+  // Prepare, run and supervise all on Windows: the real launcher, Job, Temp folder and CLI shims. Only the sandbox check and both CLIs are fakes.
+  const w = await windowsClaudeWriter(t, {role: 'arc_implementer', prepareOs: 'win32', env: {ARC_FAKE_TOKEN: SECRET},
+    writes: f => [{path: path.join(f.cwd, 'src', 'new.txt'), content: 'from the implementer\n'}]});
+  const started = await w.start();
+  assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+  const record = await w.supervise(), directory = w.directory(0), lease = await w.lease();
+  assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+  assert.equal(lease.state, 'completed', JSON.stringify(lease.reasons));
+  const done = await settle(w.f, w.dispatchId);
+  assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
+  assert.equal(await fs.readFile(done.resultPath, 'utf8'), 'claude done');
+  assert.equal(await fs.readFile(path.join(w.f.cwd, 'src', 'new.txt'), 'utf8'), 'from the implementer\n');
+  assert.equal(w.check.calls.length, 2); // Prepare and the supervisor.
+
+  // What the CLI itself received, after the launcher and the shim.
+  const [{argv, bridgeChild}, ...others] = await records(w.f.claude);
+  assert.deepEqual(others, []);
+  assert.equal(argsDigest(argv), lease.argsDigest);
+  assert.equal(bridgeChild, w.dispatchId);
+  assert.equal(argv[argv.indexOf('--allowedTools') + 1], COMMAND_TOOL_NAME);
+  assert.ok(!argv[argv.indexOf('--tools') + 1].split(',').includes('Bash'));
+  const mcpConfigPath = argv[argv.indexOf('--mcp-config') + 1], policyPath = path.join(directory, 'bridge-shell.policy.json');
+  assert.equal(mcpConfigPath, path.join(directory, 'bridge-shell.mcp.json'));
+  const {command, args} = JSON.parse(await fs.readFile(mcpConfigPath, 'utf8')).mcpServers.bridge_shell;
+  assert.deepEqual([command, args.at(-1)], [process.execPath, policyPath]);
+  const policyText = await fs.readFile(policyPath, 'utf8'), policy = readCommandPolicy(policyPath);
+  assert.match([policy.codex.file, ...policy.codex.prefixArgs].at(-1), /[\\/]codex(\.js)?$/, 'the command tool starts the fixture Codex');
+  for (const text of [policyText, argv.join('\n')]) assert.ok(!text.includes(SECRET));
+
+  assert.deepEqual(record.commandTool, {codexHomeRemoved: true});
+  assert.equal(await exists(path.join(directory, 'codex-home')), false);
+  assert.equal(record.toolAccess.scratch.removed, true);
+  assert.equal(record.toolAccess.scratch.path, policy.scratch);
+  assert.equal(await exists(policy.scratch), false);
+});
+
 test('a failed codex-home removal is recorded and keeps the role result', async t => {
   const w = await windowsClaudeWriter(t);
   await w.start();
@@ -3385,11 +3435,26 @@ test('a failed codex-home removal is recorded and keeps the role result', async 
   assert.equal((await w.lease()).state, 'completed');
 });
 
-test('codex-home stays when the end of the child is not confirmed', {skip: process.platform === 'win32' && 'a Job that keeps a process cannot be arranged with the real launcher'}, async t => {
+/**
+ * Windows only: the real launcher and Job, where only the process list of the Job is the answer of the test. The Job disappears with the
+ * launcher unless someone holds it, so the test opens it while the CLI still waits for its input.
+ */
+function heldRealJob(w) {
+  const native = loadRuntimeNative();
+  return {
+    native: {processTable: () => native.processTable(), jobOpen: name => native.jobOpen(name), jobTerminate: job => native.jobTerminate(job), jobProcessIds: () => w.job.jobMembers()},
+    afterSpawn: async child => {
+      const name = child.spawnargs[child.spawnargs.indexOf('--job') + 1];
+      w.job.held = await waitUntil(() => { try { return native.jobOpen(name); } catch { return null; } }, `Job ${name} was not created by launcher ${child.pid}`);
+    },
+  };
+}
+
+test('codex-home stays when the end of the child is not confirmed', async t => {
   const w = await windowsClaudeWriter(t);
   await w.start();
-  w.job.jobMembers = () => [1];
-  const record = await w.supervise();
+  w.job.jobMembers = () => [2147483000]; // Only counted by the supervisor, and no process has this pid.
+  const record = await w.supervise(process.platform === 'win32' ? heldRealJob(w) : {});
   assert.equal(record.state, 'unknown');
   assert.ok(record.reasons.includes('terminal_state_unverified'));
   assert.deepEqual(record.commandTool, {codexHomeRemoved: false});

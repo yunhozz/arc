@@ -344,7 +344,7 @@ test('resume of completed Claude dispatch runs claude -p --resume <sid> with all
   assert.equal(lease.sessionId, 'sess-1');
 });
 
-test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reasoning_effort and sandbox_mode, without -C or --sandbox', {skip: process.platform === 'win32' && "asserts the Codex `exec resume` argument list (-m, model_reasoning_effort, sandbox_mode)"}, async t => {
+test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reasoning_effort and sandbox_mode, without -C or --sandbox', {skip: process.platform === 'win32' && 'needs a detached supervisor, which uses only DEFAULT_POLICY and so holds Codex on win32; the Codex `exec resume` arguments have no Claude equivalent'}, async t => {
   const f = await setup(t);
   await f.codex.setScenario({events: [{type: 'thread.started', thread_id: THREAD(1)}], exitCode: 1, writes: [rolloutFile(f, THREAD(1))]});
   const prepared = await prepare(f, 'arc_planner');
@@ -871,7 +871,7 @@ test('Windows sandbox hold on a prior segment skips CLI authentication and stale
   const prepared = await prepareRoleDispatch({
     context: f.context(), assignment: {role: 'arc_implementer', requestId: nextId(), taskId: nextId(),
       uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}},
-    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin', // prepared as on a POSIX host; win32 is injected at resume, where D14 holds
+    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin', // prepared as on a POSIX host; win32 is injected at resume, where the default policy holds Codex
   });
   assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
   const {dispatchId} = prepared;
@@ -964,7 +964,7 @@ test('resume segment whose observed session id differs from the lease is unknown
   assert.equal((await readLease(g.claudeHome, p.dispatchId)).sessionId, THREAD(13));
 });
 
-test('resume of a Codex Scouter dispatch passes top-level --search before exec; Planner resume has none', {skip: process.platform === 'win32' && "asserts the Codex top-level --search argument order"}, async t => {
+test('resume of a Codex Scouter dispatch passes top-level --search before exec; Planner resume has none', {skip: process.platform === 'win32' && 'needs a detached supervisor, which uses only DEFAULT_POLICY and so holds Codex on win32; the Codex top-level --search argument has no Claude equivalent'}, async t => {
   const f = await setup(t, {roles: {arc_scouter: 'codex', arc_planner: 'codex'}});
   await f.codex.setScenario(codexOk(f, 21));
   const scouter = await prepare(f, 'arc_scouter');
@@ -1248,7 +1248,7 @@ test('T5b-recovery: win32 cancel never terminates when the launcher identity dif
   }
 });
 
-test('F1-R3: prepare holds a D14 target on win32 before authentication, version checks and lease creation; hostOs is not request input', async t => {
+test('F1-R3: prepare holds a Codex target on win32 under the default policy before authentication, version checks and lease creation; hostOs is not request input', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex', arc_reviewer: 'codex'}, hostPlatform: 'claude'});
   bases.push(f.base);
   await f.cli('codex', {version: 'codex-cli 0.167.0'});
@@ -1261,7 +1261,7 @@ test('F1-R3: prepare holds a D14 target on win32 before authentication, version 
   assert.equal(held.cliVersion, null, 'the version is not probed');
   assert.equal(held.dispatchId, null);
   assert.deepEqual(await listLeases(f.claudeHome), [], 'no lease is reserved');
-  // On a POSIX host the same D14 target is not held by this judgement (it only checks that darwin is unaffected).
+  // On a POSIX host the same Codex target is not held by this judgement (it only checks that darwin is unaffected).
   const allowed = await prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_reviewer', requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin'});
   assert.ok(!codes(allowed).includes('platform_sandbox_unmeasured'), JSON.stringify(allowed.reasons));
   // A target allowed on win32 (Codex host, Claude Reviewer) passes the win32 judgement and reserves a lease.

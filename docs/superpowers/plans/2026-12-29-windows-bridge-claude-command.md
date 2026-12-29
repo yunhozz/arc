@@ -1,6 +1,6 @@
 # Windows bridge 위임: Claude 명령 도구와 보류 해제 구현 계획 (plan 2)
 
-- 버전: v5 (v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
+- 버전: v6 (v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -273,7 +273,7 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
 
 ## CC-05 Claude writer 테스트 건너뛰기 정리와 CI 목록
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: Claude writer가 필요해 Windows에서 건너뛰던 테스트를 다시 분류하고 새 테스트를 CI에 넣는다.
 
@@ -292,13 +292,13 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
 
 **단계**
 
-- [ ] 1. 남은 `D14` skip을 plan 1 WC-06의 분류로 나눈다. 같은 프로세스에서 시험할 수 있으면 `GW2: 'pass'`와 통과하는 가짜 `check`를 넣고 skip을 없앤다.
-- [ ] 2. Windows에서 가짜 Claude와 가짜 Codex로 Implementer를 끝까지 실행하는 테스트 `win32 Claude implementer completes with the command tool`을 더한다. 다른 OS에서는 이유를 적고 건너뛴다. 확인: lease `completed`, `codex-home` 없음, scratch 없음.
-- [ ] 3. workflow의 Windows 목록에 `tests/node/sandbox-command-server.test.mjs`를, PR 경로에 `src/runtime/sandbox-command-server.mts`, `src/runtime/role-observe.mts`, 새 테스트 파일 가운데 없는 것을 넣는다.
+- [x] 1. 남은 `D14` skip을 plan 1 WC-06의 분류로 나눈다. 같은 프로세스에서 시험할 수 있으면 `GW2: 'pass'`와 통과하는 가짜 `check`를 넣고 skip을 없앤다.
+- [x] 2. Windows에서 가짜 Claude와 가짜 Codex로 Implementer를 끝까지 실행하는 테스트 `win32 Claude implementer completes with the command tool`을 더한다. 다른 OS에서는 이유를 적고 건너뛴다. 확인: lease `completed`, `codex-home` 없음, scratch 없음.
+- [x] 3. workflow의 Windows 목록에 `tests/node/sandbox-command-server.test.mjs`를, PR 경로에 `src/runtime/sandbox-command-server.mts`, `src/runtime/role-observe.mts`, 새 테스트 파일 가운데 없는 것을 넣는다. `--test-timeout`은 파일 전체에도 적용되므로 1분을 넘는 `role-bridge-run`과 `role-bridge-resume`은 제한이 긴 별도 단계로 나눈다.
 
 **필수 검사**: C1, C2 `tests/node/role-bridge-args.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/sandbox-command-server.test.mjs`, C3 `tests/node/role-bridge-run.test.mjs`, Grep `D14` in `tests/node`. 이유: macOS 결과 유지와 남은 skip의 이유 확인
 
-**기준**: 남은 skip은 경로 표기 또는 분리 실행된 supervisor가 이유다. `D14`를 이유로 든 skip은 없다.
+**기준**: 남은 skip의 이유는 경로 표기, 분리 실행된 supervisor, Windows에서 아직 보류인 기능(호스트 서비스, 도메인 허용 등), macOS·Linux 전용 동작(신호, 파일 권한, `ps` 등) 가운데 하나이고 테스트마다 적혀 있다. `D14`를 이유로 든 skip은 없다.
 
 **hold**: Windows CI 실행에는 push 승인이 필요하다. 승인 전에는 "Windows CI 미확인"으로 적는다.
 

@@ -420,21 +420,21 @@ function assertDomainsDenyReads(files, {directories = [], env} = {}) {
   }
 }
 
-test('domains mode denies toolchain credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
+test('domains mode denies toolchain credential reads', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form of the Read rules is asserted by the claudeReadRule test below'}, () => {
   assertDomainsDenyReads(credentialReadPaths);
 });
 
-test('domains mode denies new stack credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
+test('domains mode denies new stack credential reads', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form of the Read rules is asserted by the claudeReadRule test below'}, () => {
   assertDomainsDenyReads(newCredentialFiles, {directories: [uvCredentials]});
 });
 
-test('domains mode denies moved gradle and cargo credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
+test('domains mode denies moved gradle and cargo credential reads', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form of the Read rules is asserted by the claudeReadRule test below'}, () => {
   assertDomainsDenyReads(['/host/gradle/gradle.properties', '/host/cargo/credentials.toml', '/host/cargo/credentials'], {
     env: {GRADLE_USER_HOME: '/host/gradle', CARGO_HOME: '/host/cargo'},
   });
 });
 
-test('Claude network settings for loopback, domains and sockets', {skip: process.platform === 'win32' && "asserts the exact Claude settings JSON with POSIX Read(//<path>) deny rules; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
+test('Claude network settings for loopback, domains and sockets', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form of the Read rules is asserted by the claudeReadRule test below'}, () => {
   const role = 'arc_tester';
   const loopback = claudeContext(role, toolAccess({network: 'loopback'}));
   const loopbackNetwork = {allowedDomains: ['localhost', '127.0.0.1'], allowLocalBinding: true, allowUnixSockets: [path.join(claudeScratch, 'sock')]};
