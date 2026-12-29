@@ -412,7 +412,9 @@ export function codexConfigHasArcMcpServer(text:string) {
 
   let atRoot = true;
   let inMcpServers = false;
+  let inServersInline = false;
   let valueDepth = 0;
+  let previous = '';
   for (const rawLine of syntax.split('\n')) {
     const line = rawLine.trim();
     if (valueDepth === 0) {
@@ -424,10 +426,16 @@ export function codexConfigHasArcMcpServer(text:string) {
       }
       if (atRoot && /^mcp_servers[ \t]*\.[ \t]*arc[ \t]*[.=]/.test(line)) return true;
       if (inMcpServers && /^arc[ \t]*[.=]/.test(line)) return true;
+      inServersInline = atRoot && /^mcp_servers[ \t]*=[ \t]*\{/.test(line);
     }
     // Nested arrays and inline tables can span lines with bracketed values.
-    for (const bracket of line.match(/[\[\]{}]/g) ?? []) {
-      valueDepth += bracket === '[' || bracket === '{' ? 1 : -1;
+    for (const token of line.match(/[\[\]{},]|[^\[\]{},\s][^\[\]{},]*/g) ?? []) {
+      if (token === '[' || token === '{') valueDepth++;
+      else if (token === ']' || token === '}') valueDepth--;
+      // The keys of the root servers inline table follow its brace or a comma at the first depth.
+      // Codex also accepts a line break between such a key and its equals sign.
+      else if (inServersInline && valueDepth === 1 && (previous === '{' || previous === ',') && /^arc[ \t]*(?:[.=]|$)/.test(token)) return true;
+      previous = token;
     }
   }
   return false;

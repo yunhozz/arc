@@ -1,6 +1,6 @@
 # Windows bridge 위임: Codex와 공통 확인 구현 계획 (plan 1)
 
-- 버전: v8 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록)
+- 버전: v9 (v2는 2026-12-29 사용자 승인. v3~v8은 사용자가 맡긴 개정 승인. v9의 WC-03A는 2026-12-30 사용자가 "2번은 고쳐"로 승인. v4는 숨김 `.git` 처리, v5는 관문 G1 결과와 WC-01B, v6은 TEMP 측정 결과, v7은 WC-06의 Windows 테스트 준비, v8은 WC-04의 기존 실패 기록)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -40,7 +40,8 @@
 | B2 | WC-01B | WC-01A, 관문 G1 | G1에서 드러난 `TEMP` 차이를 잰다. WC-03과 경로가 겹치지 않는다 |
 | B2 | WC-03 | WC-01, WC-02, 관문 G1 | G1-6, G1-7 결과가 상수와 인자를 정하고, G1-1, G1-3, G1-4, G1-10 실패는 설계로 돌아간다 |
 | B3 | WC-04 | WC-03, WC-01B의 PC 측정 결과 | `WindowsSandboxRequest`와 사유 코드를 쓴다 |
-| B4 | WC-05 | WC-04 | `checkWindowsSandbox`를 부른다 |
+| B3 | WC-03A | WC-04 | 기존 문제 수정. `baselineHash`를 함께 고치므로 직렬이다 |
+| B4 | WC-05 | WC-04, WC-03A | `checkWindowsSandbox`를 부른다 |
 | B5 | WC-06 | WC-05 | 주입 인자와 새 테스트 파일이 있어야 한다 |
 | B6 | WC-07 | WC-01~WC-06 | 생성물 통합 |
 
@@ -461,6 +462,59 @@ ARCCHK <nonce> end
 
 ---
 
+## WC-03A Codex 설정의 최상위 인라인 테이블에서 ARC MCP 찾기
+
+- [x] 상태
+
+**목표**: `~/.codex/config.toml`에 ARC MCP가 `mcp_servers = { arc = … }`로 적혀 있어도 찾아, 자식 Codex에 `mcp_servers.arc.enabled=false`를 붙인다. Windows 작업 전부터 모든 OS에 있던 문제이며 사용자가 이번 작업에 넣기로 했다(2026-12-30).
+
+**Files:**
+- 변경: `src/runtime/role-bridge-args.mts`(`codexConfigHasArcMcpServer`), `tests/node/role-bridge-args.test.mjs`, `tests/node/runtime-versions.test.mjs`(`baselineHash`)
+- 변경 없음: `buildCodexArgs`와 호출하는 쪽, `bridge-args-golden.json`, 설정 검사 `configHasEntry`
+
+**Parallel:**
+- Batch: B3
+- After: WC-04
+- Paths: `src/runtime/role-bridge-args.mts`, `tests/node/role-bridge-args.test.mjs`, `tests/node/runtime-versions.test.mjs`
+- Shared: `baselineHash` (in-task), `MANIFEST.sha256` (deferred)
+- Serial reason: runtime 작업은 `baselineHash`를 함께 고친다
+
+**Interfaces:** `codexConfigHasArcMcpServer(text: string): boolean`은 그대로다.
+
+**단계**
+
+- [x] 1. 실패하는 테스트를 기존 표에 더한다.
+
+| 설정 | 기대 |
+|---|---|
+| `mcp_servers = { arc = { command = "arc" } }`, 앞이나 뒤에 다른 서버가 있는 형태, 빈칸 없는 형태 | 찾음 |
+| `mcp_servers = { arc.command = "arc" }` | 찾음 |
+| 여러 줄로 나눠 쓴 형태. 중간에 주석과 빈 줄, CRLF 포함 | 찾음 |
+| 큰따옴표, 작은따옴표, `\x`, `\u` 이스케이프로 적은 `mcp_servers`와 `arc` | 찾음 |
+| 앞 서버의 값에 배열, 중첩 표, 괄호나 쉼표가 든 문자열이 있고 그 뒤에 `arc`가 오는 형태 | 찾음 |
+| `mcp_servers = { other = { arc = { … } } }`, `{ other = { env = { arc = "x" } } }`, `{ other.arc = … }` | 찾지 않음 |
+| `mcp_servers = { arcade = { … } }`, `{ "arc.env" = { … } }`, `{ other = { args = ["arc"] } }`, `{}` | 찾지 않음 |
+| 다른 표 안의 `mcp_servers = { arc = … }`, `other = { mcp_servers = { arc = … } }`, `other.mcp_servers = { arc = … }`, 주석이나 여러 줄 문자열 속의 같은 글 | 찾지 않음 |
+
+- [x] 2. 최상위 `mcp_servers` 값이 인라인 테이블이면 그 첫 단계 키만 읽어 `arc`인지 본다. 첫 단계는 괄호 깊이로 구분한다. 문자열 가리기와 이스케이프 해석은 지금 코드를 쓴다.
+- [x] 3. 정상적인 큰 설정에서 시간이 입력 길이에 비례하는지 확인한다.
+- [x] 4. 설치된 Codex CLI와 비교한다. 임시 `CODEX_HOME`에서 `codex mcp list --json`의 `arc` 유무와 함수의 결과가 표의 모든 설정에서 같아야 한다. Codex가 문법 오류로 거부하는 표기는 비교에서 빼고 보고한다. 자동 테스트에는 넣지 않는다.
+- [x] 5. `baselineHash`를 갱신한다.
+
+**필수 검사**
+
+| 검사 | 이유 |
+|---|---|
+| C1 | 타입과 생성물 |
+| C2 `tests/node/role-bridge-args.test.mjs tests/node/bridge-args-golden.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-ts-contract.test.mjs` | 새 사례, 인자 불변, 해시와 export |
+| C3 `tests/node/role-bridge-run.test.mjs` | `buildBridgeInvocation` 소비자 |
+
+**기준**: WC-03A-C1(표의 기대값이 모두 맞고 Codex의 해석과 같다), WC-03A-C2(ARC MCP가 없거나 이미 찾던 설정의 결과와 CLI 인자는 그대로다).
+
+**커밋**: `fix(bridge): 한 줄로 적은 Codex 설정에서도 ARC MCP를 끄도록 수정`
+
+---
+
 ## WC-05 prepare, resume, supervisor에 확인 연결 (K3)
 
 - [ ] 상태
@@ -474,7 +528,7 @@ ARCCHK <nonce> end
 
 **Parallel:**
 - Batch: B4
-- After: WC-04
+- After: WC-04, WC-03A
 - Paths: `src/runtime/role-routing.mts`, `src/runtime/role-bridge.mts`, `src/runtime/role-supervisor.mts`, `tests/node/role-routing-dispatch.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/runtime-exports.json`
 - Shared: `baselineHash` (in-task), `runtime-exports.json` (in-task), `MANIFEST.sha256` (deferred), `installed-layout-golden.json` (deferred)
 - Serial reason: WC-04의 `checkWindowsSandbox`를 세 위치에서 부른다
