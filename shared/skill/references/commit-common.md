@@ -42,7 +42,7 @@ After commit verify blobs/latest approved content and clear pending revisions un
 <a id="shared-checkout-coordination"></a>
 ## Shared-checkout coordination
 
-Orchestrator serializes shared Git/index/staging/commits across tasks; parallel Implementers NEVER compete in Git transactions. Preserve all other unfinished changes/ownership. Commit accepted work only after scope/content checks. Unrelated staging blocks, but unrelated unstaged work need not finish or enter this commit. Unclear separation/ownership holds affected work.
+Orchestrator serializes shared Git/index/staging/commits across tasks; parallel Implementers NEVER compete in Git transactions. Preserve all other unfinished changes/ownership. Commit accepted work only after scope/content checks. Unrelated staging blocks, but unrelated unstaged work need not finish or enter this commit. Unclear separation/ownership holds affected work. For a worktree with an open pair, follow the pair rule of the [bridge commit window](coordination-common.md#bridge-commit-window) before any commit.
 
 After each normal independent commit verify/record SHA/content/HEAD/remaining state, refresh canonical record/briefs/gates and immediately reassess readiness. Authorized HEAD changes alone invalidate neither choice nor independent dispatch. Predecessors release dependents only after checks/acceptance/verified commit; accepted no-change replaces commits, NEVER empty commits. Unexpected HEAD/ownership/Git failure stops affected work until resolution/revalidation.
 

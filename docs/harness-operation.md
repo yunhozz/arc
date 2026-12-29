@@ -22,6 +22,10 @@
   - [Management and observation tools](#management-and-observation-tools)
   - [UI skills](#ui-skills)
   - [Working alongside a running bridge](#working-alongside-a-running-bridge)
+  - [Implementer–Tester pairs](#implementertester-pairs)
+    - [How a pair runs](#how-a-pair-runs)
+    - [The `arc-pair` server and permissions](#the-arc-pair-server-and-permissions)
+    - [When a pair pauses](#when-a-pair-pauses)
   - [Watch](#watch)
     - [Event kinds](#event-kinds)
   - [Workflow contracts](#workflow-contracts)
@@ -131,6 +135,7 @@ Restart ARC to check.
 | Reapplication held, interrupted, or unknown, or first npx upgrade from 0.4.6 or earlier | Use Configure → Apply. If the state is unknown, inspect the reported paths before retrying. |
 | Native concurrency drift | Automatic reapplication holds only when the request omits a concurrency limit and the existing native value differs from the platform's saved ARC limit. For example, it omits the limit when Mixed participants have different saved values. If held, select the limit explicitly in Configure before Apply. |
 | Downgrade from Full Auto | Switch to Supervised and Apply first. Older CLIs read v2 `settings.toml` as incomplete. After downgrading, run Configure in the older version to restore its composite layout. |
+| Downgrade to a version without `arc-pair` | Finish or cancel open pairs first. Older versions do not remove `arc-pair`. After downgrading, remove it yourself. In Claude Code, run `claude mcp remove arc-pair -s user` and delete `mcp__arc-pair__pair_send` and `mcp__arc-pair__pair_wait` from `permissions.allow` in `settings.json`. In Codex, delete the `[mcp_servers.arc-pair]` table from `config.toml`. |
 | After upgrading | Restart the MCP server in `arc` → Status. Set `MCP server` to `Off`, select `Apply`, and confirm. Then set it to `On`, select `Apply`, and confirm again. |
 | MCP is Off or unreachable | Workflows stop. Use `arc` → Status to recover, or select `Upgrade` there if an update is available. |
 
@@ -209,7 +214,7 @@ In the TUI force-finish flow, confirm cancellation to let the TUI cancel live br
 | Where the server runs | Outside the host CLI sandbox with your user account permissions. Turning on ARC MCP authorizes this execution mode. |
 | Who calls | Only the Orchestrator. It calls tools on the local ARC MCP server, which calls the core API directly. |
 | Several workflows | Use `arc_status_batch` to read them at once. |
-| CLI use | Only for an `observe` wait without an `event` when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. A rejected call also reports the limit in `limitMs`. |
+| CLI use | Only for an `observe` wait without an `event` or a `pair-status` wait when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. A rejected call also reports the limit in `limitMs`. |
 | Other argv commands | Return `cli_command_not_supported` with exit code 2. |
 | MCP Off or unreachable | The workflow stops. Use the `arc` TUI to recover. |
 
@@ -277,6 +282,59 @@ The Orchestrator makes no commit, branch move, or other ref change in a worktree
 |---|---|
 | If you commit in the dispatch worktree yourself, make only fast-forward commits on its current branch, within `allowedPaths` for Implementer and for Tester with non-empty `allowedPaths`. | Avoid amending, rebasing, resetting, switching branches, or writing `.git/config`, including via `git push -u`. |
 | Use a linked worktree to isolate bridge work. | Avoid saving host permission rules in the dispatch checkout. Claude Code's “don't ask again” can change `.claude/settings.local.json` and fail the dispatch as `permission_violation_observed`. |
+
+### Implementer–Tester pairs
+
+The Implementer and the task Tester of one plan task can work as a pair and exchange results and findings directly. This release supports only this pair, for plan tasks with cooperative records. The Orchestrator still relays every other fix, question, and review.
+
+#### How a pair runs
+
+1. The Orchestrator opens the pair with `arc_pair_open` when it assigns the task. You run no extra command.
+2. Implementation → verification → fix → recheck follow, with at most 3 fixes and 4 verifications. A detached relay passes the messages on, starts and resumes bridge roles, and records the check results.
+3. The pair pauses when you or the Orchestrator must act. The Orchestrator resolves the reason and resumes it.
+4. The pair ends as `passed` when every required check passed on the final file state and every criterion is met, except those left for the final stage. This is not acceptance. The Orchestrator checks the file state, required checks, open findings, and out-of-scope changes, reads the diff, and then accepts.
+
+- Pairs open in Mixed routing on a Claude CLI or Codex CLI host when both roles run on Claude or Codex. They do not open in Standalone, with Gemini or Grok, in desktop apps, or on Windows. Linux works the same way as macOS but has not been tested with a real pair.
+- If a pair cannot open, the Orchestrator gives the reason in one line and proceeds as before.
+- An open or paused pair takes two concurrency slots, even between turns, or one when both roles are bridges.
+- While a pair is open or paused, starting the final Reviewer, replacing the runtime, and changing Mixed routing are blocked.
+- Before you commit in a worktree that has a pair, ask the Orchestrator to pause every pair there. A commit during a turn can end the pair or force another verification. A pair paused with `record_held` after a commit that bypassed the ARC records can only be cancelled.
+
+#### The `arc-pair` server and permissions
+
+ARC registers the stdio server `arc-pair` together with `arc` in Claude Code and Codex. It has only two tools, `pair_send` and `pair_wait`, and cannot edit files or run commands. It is not registered on Windows or in Gemini or Grok. An `arc-pair` entry you created yourself is left untouched; native roles of that host then cannot join a pair.
+
+| Platform | Added permission | How to undo it |
+|---|---|---|
+| Codex | Sets `default_tools_approval_mode = "approve"` under `[mcp_servers.arc-pair]` in `config.toml`. Only this server's two tools run without an approval prompt; other servers and tools are not affected. | Change the value to `"prompt"`. ARC writes it only at the first registration and keeps your value afterwards. |
+| Claude Code | Adds `mcp__arc-pair__pair_send` and `mcp__arc-pair__pair_wait` to `permissions.allow` in `settings.json`. It allows no other tool and does not change `defaultMode`. | Delete the two rules. ARC does not add deleted rules again. |
+
+- After you undo the permission, the host may ask for approval at each tool call, and the pair may pause if nobody answers.
+- Install ARC from a terminal outside a Claude Code session. Claude Code refuses the registration from inside a session, and ARC shows the reason as `inside_client_session`.
+- Open a new session after the registration changes.
+- Pair records are in `~/.arc/pairs`. A process running with your user permissions can write there directly, and ARC cannot prevent it. A pair token prevents mix-ups between roles; it does not prove identity.
+
+#### When a pair pauses
+
+The Orchestrator takes the action below and resumes the pair. A pair that has ended cannot be resumed.
+
+| Reason | Action |
+|---|---|
+| `requested` | Finish the commit or other work the pause was for, then resume. |
+| `staging` | Stage only the reported paths, then resume. |
+| `native_absent` | Reconnect the native role (`attach`) and wake it with the new token. |
+| `turn_overdue` | Extend the turn by 1 to 60 minutes, or cancel. |
+| `out_of_scope_change` | Find out who changed the out-of-scope files, then resume with a note. Resuming makes their current content the new baseline. |
+| `content_changed` | Files changed during verification. Resuming verifies again. |
+| `baseline_worktree`, `deferred_overlap` | Resolve the problem the role reported, then resume with a note. |
+| `secret_detected` | Remove the cause so that the secret is not passed on, then resume with a note. |
+| `environment_blocked` | Resolve the reported cause, such as an expired login. Add a note if a role reported the problem. Cancel if it cannot be resolved. |
+| `capacity_exhausted` | Free a concurrency slot, then resume. |
+| `relay_lost` | The relay stopped twice. Check the state, then resume. |
+| `delivery_uncertain` | It is unclear whether the bridge received its turn. Resuming works only if it did start; otherwise cancel. |
+| `record_held` | The ARC records refused a request, or HEAD moved. Resolve the reported cause, then resume. If a commit that bypassed the records caused it, cancel. |
+
+Cancelling a pair keeps the changed files. Cancelling one dispatch of a pair ends the whole pair.
 
 ### Watch
 

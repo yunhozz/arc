@@ -1,6 +1,6 @@
 # 역할 간 직접 협업 설계
 
-- 상태: version 7. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
+- 상태: version 8. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
 - 기준: `master` @ `67f928a795ec1ba86bec28153f3d578d81933c7f`
 - 대상: 현재 checkout의 새 branch `feat/direct-role-collaboration`
 - 수준: Architectural. 문서는 spec 1개와 plan 3개다.
@@ -334,9 +334,9 @@
 
 | `status` | 뜻과 함께 오는 값 | 역할이 할 일 |
 |---|---|---|
-| `your_turn` | `{seq, next, from, kind, body, contentFingerprint, findings, diffPath, remaining, scope, deadlineAt}`. `scope`는 질문 짝에서 허용된 문서, 폴더, 검사와 남은 요청이며 수정 짝에서는 null이다. | `next`(`work`, `verify`, `fix`, `answer`)를 한다. |
+| `your_turn` | `{seq, next, from, kind, body, contentFingerprint, findings, checkIds, diffPath, remaining, scope, deadlineAt}`. `checkIds`는 이번 `verify` 차례에 실행할 필수 검사의 ID이고 다른 차례에는 빈 목록이다(O21). `scope`는 질문 짝에서 허용된 문서, 폴더, 검사와 남은 요청이며 수정 짝에서는 null이다. | `next`(`work`, `verify`, `fix`, `answer`)를 한다. |
 | `waiting` | 시간이 지났고 상대가 아직 일한다. | 바로 다시 부른다. |
-| `paused` | `{pauseReason}` | 대기 한도까지 계속 기다린다. |
+| `paused` | `{pauseReason}`. 역할에는 `waitMs`가 지나도 멈춰 있을 때 돌려준다. 감시 token에는 `attention`이 없는 멈춤을 바로 `{pairId, pauseReason}`으로 알린다(O21). | 역할은 대기 한도까지 계속 기다린다. Orchestrator는 이유를 처리한다. |
 | `expired` | 대기 한도를 넘었다. | 짧게 보고하고 끝낸다. |
 | `ended` | `{state, endReason}` | 최종 보고 한 번을 하고 끝낸다. |
 | `attention` | 감시 token에만. `{pairId, code, role, detail}` | Orchestrator가 처리한다. |
@@ -520,13 +520,13 @@ native는 켜야 ID가 생기는데 token은 켜기 전에 brief에 넣어야 �
 - 어떤 버전에서 등록이 실패하면 위의 안내 줄로 알린다. 등록됐지만 역할이 도구를 쓰지 못하면 `native_absent` 처리(4.5)를 거쳐 Orchestrator에게 올라간다.
 - Windows, Gemini, Grok에는 등록하지 않고 `unsupported`로 적는다.
 
-**갱신**: `command`, `args`, `tool_timeout_sec`은 매번 맞춘다. `default_tools_approval_mode`는 처음 등록할 때만 쓰고, 이후 사용자가 바꾼 값은 유지한다. 다른 키도 유지한다.
+**갱신**: `command`, `args`, `tool_timeout_sec`은 매번 맞춘다. `default_tools_approval_mode`는 처음 등록할 때만 쓰고, 이후 사용자가 바꾼 값은 유지한다. 다른 키도 유지한다. ARC MCP를 껐다 다시 켤 때도 끄기 전의 `default_tools_approval_mode`(지운 경우 포함)를 그대로 쓴다(O20).
 
 **권한 변화와 안내**
 - Codex 설정에 추가되는 자동 승인은 `arc-pair` 서버에만 적용된다. 이 서버의 도구는 `pair_send`와 `pair_wait` 둘뿐이고 파일 편집이나 명령 실행 기능이 없다.
 - 설치 결과에 `MCP: Codex arc-pair registered; pair_send and pair_wait run without an approval prompt`를 보인다. 되돌리는 방법은 운영 문서에 적는다.
 - Claude에는 `<Claude home>/settings.json`의 `permissions.allow`에 `mcp__arc-pair__pair_send`와 `mcp__arc-pair__pair_wait`를 더한다(U12). 다른 도구나 서버 전체는 허용하지 않고 `defaultMode`도 바꾸지 않는다.
-  - `arc-pair`가 `registered`일 때 처음 한 번만 더한다. 사용자가 나중에 지우면 다시 넣지 않는다.
+  - `arc-pair`가 `registered`일 때 처음 한 번만 더한다. 사용자가 나중에 지우면 다시 넣지 않는다. ARC MCP를 껐다 다시 켤 때는 끌 때 ARC가 실제로 지운 규칙만 되돌린다(O20).
   - 이미 있는 규칙은 사용자 것으로 본다. `deny`나 `ask`에 같은 도구의 규칙이 있으면 그 도구는 더하지 않는다.
   - ARC가 더한 규칙만 `pairRegistrations.claude.permissions`의 `added`에 적고, 제거할 때 그 규칙만 지운다.
   - 파일을 읽거나 해석할 수 없거나 형식이 다르면 바꾸지 않고 안내 줄을 하나 더한다. `arc-pair` 등록 결과는 그대로이며 다음 설치에서 다시 시도한다.
@@ -846,6 +846,8 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | O17 | ⑥은 메시지마다 질문 하나이고 native Reviewer에는 차례 제한이 없다. | 관찰 기록 하나에 명령과 종료 코드가 하나씩 있고, 검토하는 동안 상대가 켜져 있을 필요가 없다. | 요청 3번은 그대로다. |
 | O18 | Claude 허용 규칙은 처음 한 번만 더하고 더한 것을 기록한다. 세션 안에서 거부된 등록은 `inside_client_session`으로 알린다. | Codex의 승인 값과 같은 원칙으로 사용자의 이후 선택을 지키고, 사용자 규칙을 지우지 않는다. 등록 거부는 실제 환경 확인에서 나왔다. | 사용자가 만든 규칙은 바뀌지 않는다. |
 | O19 | `reissue_token`은 native 구성원과 감시 token에만 쓰고, 기록은 전달 프로그램이 바꾼다. | bridge 구성원에는 token이 없고, `pair.json`은 전달 프로그램만 쓴다. | 깨우기(`attach`)와 달리 J19의 횟수를 쓰지 않는다. |
+| O20 | ARC MCP를 껐다 켜도 사용자의 권한 선택을 유지한다. 끌 때 실제로 지운 Claude 규칙과 Codex의 승인 값을 기록하고 켤 때 그대로 되돌린다. | 업그레이드 뒤 껐다 켜도록 안내하므로, 그러지 않으면 사용자가 지운 허용이 되살아난다. | 플랫폼을 제거하거나 ARC를 전부 제거한 뒤의 설치는 처음 설치로 본다. |
+| O21 | `your_turn`에 `checkIds`를 넣고, 감시 token에 `attention` 없는 멈춤을 알린다. | native Tester는 다시 검증할 때 전체와 남은 검사를 구분할 수 없고, Codex Orchestrator는 요청한 멈춤을 바로 알 수 없다. | bridge가 brief로 받는 내용과 같아진다. |
 
 ## 개정 이력
 
@@ -853,3 +855,4 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 |---|---|---|---|---|
 | 1 | 2026-12-29 | contract | P1, P2, P3 전체 | 처음 구현에 쓴 승인본(본문의 version 6) |
 | 2 | 2026-12-29 | contract | P1-T7, P1-T13 | 본문의 version 7. 수락 규칙(U13)과 token 재발급의 대상(O19) |
+| 3 | 2026-12-29 | contract | P1-T9, P1-T14 | 본문의 version 8. 껐다 켤 때의 사용자 선택(O20), 차례의 검사 목록과 감시 token의 멈춤(O21) |

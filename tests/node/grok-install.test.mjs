@@ -57,7 +57,7 @@ test('grok standalone install layout', async t => {
   assert.equal(readRuntimeCore(context.userHome).state, 'ready');
   assert.ok(fs.existsSync(path.join(context.userHome, '.arc/runtime/platform-registry.mjs')));
   assert.match(fs.readFileSync(path.join(home, 'AGENTS.md'), 'utf8'), /<!-- arc:begin -->[\s\S]*~\/\.grok\/skills\/arc\/SKILL.md[\s\S]*<!-- arc:end -->/);
-  assert.equal(fs.readdirSync(path.join(home, 'skills/arc/references')).filter(name => fs.existsSync(path.join(context.packageRoot, 'grok/skill/references', name))).length, 10);
+  assert.equal(fs.readdirSync(path.join(home, 'skills/arc/references')).filter(name => fs.existsSync(path.join(context.packageRoot, 'grok/skill/references', name))).length, 11);
   for (const role of roles) {
     const text = fs.readFileSync(path.join(home, 'agents', `arc-${role}.md`), 'utf8');
     assert.match(text, /^model: grok-4\.6$/m);

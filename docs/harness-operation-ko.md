@@ -22,6 +22,10 @@
   - [관리 및 관찰 도구](#관리-및-관찰-도구)
   - [UI 스킬](#ui-스킬)
   - [실행 중인 bridge와 함께 작업하기](#실행-중인-bridge와-함께-작업하기)
+  - [구현–검증 짝](#구현검증-짝)
+    - [사용 흐름](#사용-흐름)
+    - [`arc-pair` 서버와 권한](#arc-pair-서버와-권한)
+    - [짝이 멈췄을 때](#짝이-멈췄을-때)
   - [Watch](#watch)
     - [이벤트 종류](#이벤트-종류)
   - [워크플로 계약](#워크플로-계약)
@@ -131,6 +135,7 @@ Restart ARC to check.
 | 재적용이 보류·중단·불명 상태이거나, 0.4.6 이하에서 처음 npx로 업그레이드하는 경우 | Configure → Apply를 사용하세요. 상태가 불명이면 다시 시도하기 전에 보고된 경로를 확인하세요. |
 | 네이티브 동시성 불일치 | 자동 재적용은 요청에 동시성 한도가 없고, 기존 네이티브 값이 그 플랫폼에 저장된 ARC 한도와 다를 때만 보류됩니다. 예를 들어 Mixed 참여 플랫폼들의 저장 값이 서로 다르면 요청에서 한도가 빠집니다. 보류되면 Apply 전에 Configure에서 한도를 명시적으로 선택하세요. |
 | Full Auto에서 다운그레이드 | 먼저 Supervised로 바꾸고 Apply하세요. 이전 CLI는 v2 `settings.toml`을 불완전한 설정으로 읽습니다. 다운그레이드한 뒤 이전 버전에서 Configure를 실행해 그 버전의 composite 구성을 복원하세요. |
+| `arc-pair`가 없는 버전으로 다운그레이드 | 먼저 열린 짝을 끝내거나 취소하세요. 이전 버전은 `arc-pair`를 지우지 않습니다. 다운그레이드한 뒤 직접 지우세요. Claude Code에서는 `claude mcp remove arc-pair -s user`를 실행하고 `settings.json`의 `permissions.allow`에서 `mcp__arc-pair__pair_send`와 `mcp__arc-pair__pair_wait`를 지웁니다. Codex에서는 `config.toml`의 `[mcp_servers.arc-pair]` 표를 지웁니다. |
 | 업그레이드한 뒤 | `arc` → Status에서 MCP 서버를 재시작하세요. `MCP server`를 `Off`로 바꾸고 `Apply`를 선택한 뒤 확인하세요. 그런 다음 `On`으로 바꾸고 다시 `Apply`를 선택한 뒤 확인하세요. |
 | MCP가 Off이거나 연결되지 않음 | 워크플로가 중단됩니다. `arc` → Status에서 복구하거나, 업데이트가 있으면 같은 화면에서 `Upgrade`를 선택하세요. |
 
@@ -209,7 +214,7 @@ TUI의 강제 종료 흐름에서는 사용자 확인을 받은 뒤 실행 중�
 | 서버 실행 위치 | 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. |
 | 호출 주체 | Orchestrator만 호출합니다. Orchestrator는 로컬 ARC MCP 서버의 도구를 호출하고, 서버는 코어 API를 직접 호출합니다. |
 | 여러 워크플로 | `arc_status_batch`로 상태를 조회합니다. |
-| CLI 사용 | `event`가 없고 `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는 `observe` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 거부된 호출 결과의 `limitMs`로도 확인할 수 있습니다. |
+| CLI 사용 | `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는, `event` 없는 `observe` 대기와 `pair-status` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 거부된 호출 결과의 `limitMs`로도 확인할 수 있습니다. |
 | 그 밖의 argv 명령 | `cli_command_not_supported`와 종료 코드 2를 반환합니다. |
 | MCP Off 또는 연결 불가 | 워크플로가 중단됩니다. `arc` TUI에서 복구하세요. |
 
@@ -277,6 +282,59 @@ Orchestrator는 어떤 worktree를 작업 공간으로 쓰는 bridge 디스패�
 |---|---|
 | 디스패치 worktree에서 직접 커밋한다면, 현재 브랜치에서 fast-forward 커밋만 하고, Implementer와 `allowedPaths`가 비어 있지 않은 Tester의 `allowedPaths` 안에서만 하세요. | amend, rebase, reset, 브랜치 전환, `.git/config` 쓰기(`git push -u` 포함)를 피하세요. |
 | bridge 작업을 격리하려면 연결된 worktree를 사용하세요. | 디스패치 체크아웃에 호스트 권한 규칙을 저장하지 마세요. Claude Code의 “don't ask again”은 `.claude/settings.local.json`을 바꿀 수 있고, 디스패치를 `permission_violation_observed`로 실패시킵니다. |
+
+### 구현–검증 짝
+
+plan 작업 하나의 Implementer와 작업별 Tester는 짝으로 묶여 결과와 지적을 직접 주고받을 수 있습니다. 이번 버전은 cooperative 기록이 있는 plan 작업의 이 짝만 지원합니다. 그 밖의 수정, 질문, 리뷰는 지금처럼 Orchestrator가 전달합니다.
+
+#### 사용 흐름
+
+1. Orchestrator가 작업을 배정할 때 `arc_pair_open`으로 짝을 엽니다. 따로 실행할 명령은 없습니다.
+2. 구현 → 검증 → 수정 → 재검증이 이어집니다. 수정은 최대 3번, 검증은 최대 4번입니다. 분리된 전달 프로그램이 메시지를 넘기고, bridge 역할을 실행·재개하고, 검사 결과를 기록합니다.
+3. 사람이나 Orchestrator가 처리할 일이 생기면 짝이 멈춥니다. Orchestrator가 이유를 해결하고 재개합니다.
+4. 필수 검사가 마지막 파일 상태에서 모두 통과하고, 최종 단계로 넘긴 기준을 뺀 모든 기준이 충족되면 짝이 `passed`로 끝납니다. 이것은 수락이 아닙니다. Orchestrator가 파일 상태, 필수 검사, 남은 지적, 범위 밖 변경을 확인하고 diff를 읽은 뒤 수락합니다.
+
+- Claude CLI나 Codex CLI 호스트의 Mixed 라우팅에서 두 역할이 모두 Claude나 Codex일 때 엽니다. Standalone, Gemini·Grok, 데스크톱 앱, Windows에서는 열지 않습니다. Linux는 macOS와 같은 방식으로 동작하지만 실제 짝으로 확인하지는 않았습니다.
+- 열 수 없으면 Orchestrator가 이유를 한 줄로 알리고 기존 방식으로 진행합니다.
+- 열려 있거나 멈춘 짝은 차례 사이에도 동시 실행 자리를 2개 차지합니다. 두 역할이 모두 bridge이면 1개입니다.
+- 짝이 열려 있거나 멈춰 있으면 최종 Reviewer 시작, 런타임 교체, Mixed 라우팅 변경이 막힙니다.
+- 짝이 있는 worktree에서 직접 커밋하려면 먼저 Orchestrator에게 모든 짝을 멈추게 하세요. 차례 도중에 커밋하면 짝이 끝나거나 검증을 다시 해야 할 수 있습니다. ARC 기록을 거치지 않은 커밋 뒤에 `record_held`로 멈춘 짝은 취소만 할 수 있습니다.
+
+#### `arc-pair` 서버와 권한
+
+ARC는 `arc`가 등록된 Claude Code와 Codex에 stdio 서버 `arc-pair`를 함께 등록합니다. 도구는 `pair_send`와 `pair_wait` 둘뿐이며, 파일 편집이나 명령 실행 기능은 없습니다. Windows, Gemini, Grok에는 등록하지 않습니다. 직접 만든 `arc-pair` 항목은 그대로 두며, 이때 그 호스트의 네이티브 역할은 짝에 들어갈 수 없습니다.
+
+| 플랫폼 | 추가되는 권한 | 되돌리는 방법 |
+|---|---|---|
+| Codex | `config.toml`의 `[mcp_servers.arc-pair]`에 `default_tools_approval_mode = "approve"`를 넣습니다. 이 서버의 두 도구만 승인 창 없이 실행되며, 다른 서버와 도구에는 영향이 없습니다. | 값을 `"prompt"`로 바꾸세요. ARC는 처음 등록할 때만 이 값을 쓰고, 이후에는 바꾼 값을 유지합니다. |
+| Claude Code | `settings.json`의 `permissions.allow`에 `mcp__arc-pair__pair_send`와 `mcp__arc-pair__pair_wait`를 더합니다. 다른 도구를 허용하거나 `defaultMode`를 바꾸지 않습니다. | 두 규칙을 지우세요. ARC는 지운 규칙을 다시 넣지 않습니다. |
+
+- 권한을 되돌리면 호스트가 도구 호출마다 승인을 요구할 수 있고, 답이 없으면 짝이 멈출 수 있습니다.
+- ARC는 Claude Code 세션 밖의 터미널에서 설치하세요. Claude Code는 세션 안에서 실행한 등록을 거부하며, ARC는 이유를 `inside_client_session`으로 표시합니다.
+- 등록을 바꾼 뒤에는 새 세션을 여세요.
+- 짝 기록은 `~/.arc/pairs`에 있습니다. 같은 사용자 권한으로 실행되는 프로세스는 이 폴더에 직접 쓸 수 있으며, ARC는 이를 막지 못합니다. 짝 token은 역할 혼동을 막는 장치이며 신원 증명이 아닙니다.
+
+#### 짝이 멈췄을 때
+
+Orchestrator가 아래 행동을 하고 재개합니다. 끝난 짝은 재개할 수 없습니다.
+
+| 이유 | 행동 |
+|---|---|
+| `requested` | 멈춘 목적인 커밋 등을 끝낸 뒤 재개합니다. |
+| `staging` | 알려 준 경로만 stage하고 재개합니다. |
+| `native_absent` | 네이티브 역할을 다시 연결(`attach`)하고 새 token으로 깨웁니다. |
+| `turn_overdue` | 차례 시간을 1~60분 늘리거나 취소합니다. |
+| `out_of_scope_change` | 범위 밖 파일을 누가 바꿨는지 확인하고 메모를 남겨 재개합니다. 재개하면 현재 내용이 새 기준이 됩니다. |
+| `content_changed` | 검증 중에 파일이 바뀌었습니다. 재개하면 다시 검증합니다. |
+| `baseline_worktree`, `deferred_overlap` | 역할이 알린 문제를 해결하고 메모를 남겨 재개합니다. |
+| `secret_detected` | 비밀값이 넘어가지 않도록 원인을 없애고 메모를 남겨 재개합니다. |
+| `environment_blocked` | 로그인 만료처럼 표시된 원인을 해결합니다. 역할이 알린 문제이면 메모도 남깁니다. 해결할 수 없으면 취소합니다. |
+| `capacity_exhausted` | 동시 실행 자리를 비우고 재개합니다. |
+| `relay_lost` | 전달 프로그램이 두 번 중단됐습니다. 상태를 확인하고 재개합니다. |
+| `delivery_uncertain` | bridge가 차례를 받았는지 확실하지 않습니다. 실제로 시작한 경우에만 재개할 수 있고, 아니면 취소합니다. |
+| `record_held` | ARC 기록이 요청을 거부했거나 HEAD가 바뀌었습니다. 표시된 원인을 해결하고 재개합니다. 기록을 거치지 않은 커밋이 원인이면 취소합니다. |
+
+짝을 취소해도 바뀐 파일은 남습니다. 짝에 든 디스패치 하나를 취소해도 짝 전체가 끝납니다.
 
 ### Watch
 

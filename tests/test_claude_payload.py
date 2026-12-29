@@ -365,7 +365,7 @@ class ClaudePayloadTests(unittest.TestCase):
 
     def test_claude_policy_preserves_role_and_approval_contracts(self):
         self.assertTrue((PAYLOAD / 'skill/SKILL.md').is_file(), 'Claude CEO adapter must be shipped')
-        required = {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'worktree-creation'}
+        required = {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'worktree-creation', 'pair-collaboration'}
         self.assertEqual({p.stem for p in (PAYLOAD / 'skill/references').glob('*.md')}, required)
         # Policy semantics are independently reviewed by Tester; executable tool authority is checked above.
 
@@ -458,6 +458,11 @@ class ClaudePayloadTests(unittest.TestCase):
                 elif path == PAYLOAD / 'skill/references/planning.md':
                     local, common = _document_parts('claude', 'planning')
                     common = common.replace('managed worktree on Claude and Codex', '', 1)
+                    content = '\n'.join((local, common))
+                elif path == PAYLOAD / 'skill/references/pair-collaboration.md':
+                    # Only the shared support table names the platforms that can form a pair.
+                    local, common = _document_parts('claude', 'pair-collaboration')
+                    common = re.sub(r'(?m)(^## Support and fallback\n\n)(?:^\|.*\n)+', r'\1', common, count=1)
                     content = '\n'.join((local, common))
                 self.assertNotRegex(content, forbidden)
 

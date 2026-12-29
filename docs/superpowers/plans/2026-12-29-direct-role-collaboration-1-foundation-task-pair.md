@@ -9,13 +9,14 @@
 **Tech Stack:** Node.js ESM, TypeScript(`src/runtime/*.mts`, `src/mcp/*.mts`), `node:test`, 저장소에 포함된 FastMCP(`vendor/fastmcp`), Python `unittest`(기존 계약 테스트). 새 의존성은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-29-direct-role-collaboration-design.md`
-- version 7, SHA-256 `9fed627d39c7cde52452cc4e81fc7cf3479000b62e52f82dd2bf750abdb10428`
+- version 8, SHA-256 `7b3bb28d5ad805ef18df49b9ee73f3c64facc9a415138d52db73e4e750beb7e2`
 - version 1–5는 승인됨(`user-plan-approval-2026-12-29`). version 6의 차이(U12, O18)는 다시 확인받는다
 - version 2의 차이: 등록할 때 client 버전을 제한하지 않는다(U10, 4.10, 5.2).
 - version 3의 차이: 기록 형식과 파일 목록 보충, 메시지 없이 끝난 native의 재연결, 이미 닫힌 finding 처리(O6–O8).
 - version 4의 차이: 최종 단계의 규칙 보충(O9–O12). version 5의 차이: 사용량 비교(U11)와 질문 짝의 규칙 보충(O13–O17). 둘 다 이 plan의 범위에는 영향이 없다.
 - version 6의 차이: 설치할 때 Claude `permissions.allow`에 두 도구를 더한다(U12, O18). P1-T9와 P1-T10이 바뀐다.
 - version 7의 차이: 닫힌 finding의 수락 규칙(U13)과 token 재발급의 대상(O19). P1-T7이 바뀌고 P1-T13이 생긴다.
+- version 8의 차이: 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤(O21). P1-T9가 바뀌고 P1-T14가 생긴다.
 
 **대상:** 현재 checkout, branch `feat/direct-role-collaboration`, BASE `67f928a795ec1ba86bec28153f3d578d81933c7f`
 
@@ -71,9 +72,11 @@
 | B7 | P1-T7 | P1-T6 | 명령이 전달 프로그램을 시작한다. |
 | B7b | P1-T13 | P1-T7 | 뒤 작업도 필수 검사가 여러 개라 수락 규칙을 먼저 고친다. `pair-relay.mts`가 P1-T7과 겹친다. |
 | B8 | P1-T8 | P1-T1, P1-T7, P1-T13 | 서버가 `pair-service`의 함수를 부른다. |
-| B9 | P1-T9, P1-T10 | P1-T8 | 두 작업의 경로가 겹치지 않아 함께 진행한다. |
-| B10 | P1-T11 | P1-T5, P1-T10 | `SKILL.md`가 P1-T10이 만드는 문서를 링크한다. P1-T9를 기다리지 않는다. |
-| B11 | P1-T12 | P1-T2–P1-T11, P1-T13 | 미뤄 둔 생성물을 한 번에 다시 만든다. |
+| B9 | P1-T10 | P1-T8 | 구현은 P1-T9와 겹치지 않는다. manifest를 맞추기 위해 먼저 commit한다. |
+| B9b | P1-T9 | P1-T8, P1-T10 | P1-T10의 commit 뒤 `MANIFEST.sha256`을 다시 만들어 전체 설치 테스트를 실행한다. |
+| B9c | P1-T14 | P1-T7, P1-T8, P1-T9, P1-T10 | P1-T7의 코드와 P1-T10의 문서를 함께 고치고 `MANIFEST.sha256`을 바꾼다. |
+| B10 | P1-T11 | P1-T5, P1-T10, P1-T14 | `SKILL.md`가 P1-T10이 만드는 문서를 링크하고, 규칙 문구가 P1-T14의 동작을 전제로 한다. |
+| B11 | P1-T12 | P1-T2–P1-T11, P1-T13, P1-T14 | 미뤄 둔 생성물을 한 번에 다시 만든다. |
 
 ## Deferred Artifacts
 
@@ -82,9 +85,9 @@
 | `tests/node/runtime-versions.test.mjs`의 `baselineHash` | P1-T12의 2단계 | NODE-TEST `tests/node/runtime-versions.test.mjs` | P1-T12 |
 | `tests/node/fixtures/installed-layout-golden.json` | `node tests/node/fixtures/installed-layout.mjs --write` | `node tests/node/fixtures/installed-layout.mjs --diff` | P1-T12 |
 | `tests/node/fixtures/rendering-baseline.json` | `node tests/node/fixtures/rendering-baseline.mjs --write` | `node tests/node/fixtures/rendering-baseline.mjs --diff` | P1-T12 |
-| `MANIFEST.sha256` (P1-T9, P1-T10, P1-T11에서만) | MANIFEST | MANIFEST-CHECK | P1-T12 |
+| `MANIFEST.sha256` (P1-T10, P1-T11에서만) | MANIFEST | MANIFEST-CHECK | P1-T12 |
 
-`MANIFEST.sha256`은 P1-T2–P1-T8에서 `in-task`다. 이 작업들은 어차피 차례로 진행되고, `mcp-tools` 같은 필수 테스트가 manifest와 맞는 payload를 요구한다. 함께 진행하는 P1-T9–P1-T11에서는 서로의 미완성 파일이 섞이므로 `deferred`다.
+`MANIFEST.sha256`은 P1-T2–P1-T9, P1-T13, P1-T14에서 `in-task`다. 이 작업들은 어차피 차례로 진행되고, `mcp-tools` 같은 필수 테스트가 manifest와 맞는 payload를 요구한다. P1-T10은 P1-T9의 미완성 파일과 섞이고 P1-T11은 바로 뒤에 P1-T12가 이어지므로 `deferred`다.
 
 P1-T2–P1-T11의 task Tester는 위 산출물의 불일치만으로 실패하는 `runtime-versions`, `installed-layout-golden`, `plan`, `test-baselines`를 실행하지 않는다. P1-T12가 실행한다.
 
@@ -1453,14 +1456,14 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/mcp-pair-server.t
 
 **Files:**
 - 만듦: `tests/node/mcp-pair-registration.test.mjs`
-- 변경: `lib/installer/mcp-registration.mjs`, `lib/installer/global-config.mjs:57-153`, `lib/installer/runtime-config.mjs`(새 함수 둘), `lib/management/mcp.mjs:254-255,288-316,352-619`, `lib/platforms/claude.mjs:14-18`, `lib/platforms/codex.mjs:17-22`, `lib/management/operations.mjs:216-222`(`removeCoreAfterUninstall`)
+- 변경: `lib/installer/mcp-registration.mjs`, `lib/installer/global-config.mjs:57-153`, `lib/installer/runtime-config.mjs`(새 함수 둘), `lib/management/mcp.mjs:254-255,288-316,352-619`, `lib/platforms/claude.mjs:14-18`, `lib/platforms/codex.mjs:17-22`, `lib/management/operations.mjs:216-222`(`removeCoreAfterUninstall`), `src/mcp/config.mts`(`PairRegistration`의 선택 필드)
 - 테스트: `tests/node/management-operations.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`(`miniPackage`의 파일 목록 `:48-53`과 가짜 `claude` 응답 `:120-130`)
 
 **Parallel:**
-- Batch: B9
-- After: P1-T1, P1-T8
-- Paths: `lib/installer/mcp-registration.mjs`, `lib/installer/global-config.mjs`, `lib/installer/runtime-config.mjs`, `lib/management/mcp.mjs`, `lib/platforms/claude.mjs`, `lib/platforms/codex.mjs`, `lib/management/operations.mjs`, `tests/node/mcp-pair-registration.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `tests/node/management-operations.test.mjs`
-- Shared: `MANIFEST.sha256` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
+- Batch: B9b
+- After: P1-T1, P1-T8, P1-T10
+- Paths: `lib/installer/mcp-registration.mjs`, `lib/installer/global-config.mjs`, `lib/installer/runtime-config.mjs`, `lib/management/mcp.mjs`, `lib/platforms/claude.mjs`, `lib/platforms/codex.mjs`, `lib/management/operations.mjs`, `src/mcp/config.mts`, `tests/node/mcp-pair-registration.test.mjs`, `tests/node/mcp-lifecycle.test.mjs`, `tests/node/management-operations.test.mjs`
+- Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
 - Serial reason: P1-T8의 `mcpPaths().pairEntry`가 소유권 기준이고, V4가 실제 `claude mcp get` 출력을 정한다.
 
 **Interfaces:**
@@ -1473,6 +1476,7 @@ export async function registerPairServer({platform, descriptor, home, userHome, 
 export async function unregisterPairServer({platform, descriptor, home, userHome, env, run, pairEntry, fs, hostPlatform});
 // 결과: {state, method, path, reason?, permissions?, updatedAt} — state는 기존 여섯 값
 // permissions(Claude만): {state: 'added' | 'kept' | 'failed' | 'removed', added: string[]}. 입력 previous는 저장된 이전 결과
+// removed의 added는 ARC가 실제로 지운 규칙이다. approvalMode?(Codex만): 끌 때의 사용자 값, 값이 없었으면 null
 // runtime-config.mjs
 export function addClaudeAllowRules(original, rules);      // {content, action, added}
 export function removeClaudeAllowRules(original, rules);   // {content, action}
@@ -1640,7 +1644,9 @@ test('Windows, Gemini and Grok stay unsupported without a call', async t => {
   - `editClaude`에서 공용 부분(명령 실행, 부재 판정, 실패 이유)을 이름을 받는 함수로 뽑는다. 부재 정규식도 이름으로 만든다. `arc`의 호출 순서와 결과는 그대로다.
   - Claude 소유권: 출력의 `Args:` 줄 전체가 `pairEntry`와 같을 때만 ARC 항목이다. 앞뒤 공백과 `\r`만 뺀다.
   - Codex: `withoutCodexArcTable(text, name)`로 바꾸고 `editCodexMcpServer`에 이름, 소유권 판정, 원하는 값을 넘긴다. `tool_timeout_sec`의 숫자 형식은 `parseToml('v = 600').v`와 같은 형식을 쓴다. `default_tools_approval_mode`는 항목이 없던 때만 쓴다.
-  - Claude 허용 규칙: 규칙은 `mcp__arc-pair__pair_send`, `mcp__arc-pair__pair_wait` 둘뿐이다. `registered`이고 `previous.permissions`가 없거나 `failed`일 때만 `path.join(home, 'settings.json')`에 더한다. 성공하면 `added`에 실제로 더한 규칙을 적는다. 이미 기록이 있으면 파일을 읽지 않고 `kept`다. 제거는 `previous.permissions.added`만 지운다.
+  - Claude 허용 규칙: 규칙은 `mcp__arc-pair__pair_send`, `mcp__arc-pair__pair_wait` 둘뿐이다. `registered`이고 `previous.permissions`가 없거나 `failed`일 때만 `path.join(home, 'settings.json')`에 더한다. 성공하면 `added`에 실제로 더한 규칙을 적는다. `added`와 `kept` 기록이 있으면 파일을 읽지 않고 `kept`다. 제거는 `previous.permissions.added`만 지우고, 그중 파일에 실제로 있던 규칙만 `removed`의 `added`에 적는다. `removed`에서 다시 등록하면 그 `added`만 되돌린다. `removed`에서 다시 제거하면 파일을 바꾸지 않는다.
+  - Codex 승인 값: 제거할 때 항목의 `default_tools_approval_mode`를 `approvalMode`에 적고(없으면 null), 다시 등록할 때 그 값을 쓴다. null이면 쓰지 않는다. `approve`로 등록했을 때만 자동 승인 안내를 보인다.
+  - 두 기록은 끄기(`disable`)와 다시 켜기 사이에 유지한다. 실패한 제거를 다시 시도할 때도 같다. 플랫폼 제거와 전체 제거 뒤에는 처음 설치로 본다
   - 두 함수는 `runtime-config.mjs`의 기존 Claude 설정 해석(중복 key 거부)을 쓴다. `permissions`가 객체가 아니거나 `allow`·`deny`·`ask`가 배열이 아니면 `verify_failed`다. 파일 권한은 기존 값을 유지한다.
   - `add-json`의 stderr에 `refused inside a Claude Code session`이 있으면 이유는 `inside_client_session`이다. 안내 줄에 세션 밖 터미널에서 다시 설치하라고 적는다. 인자로 바꿔 보내거나 환경 변수를 지워 우회하지 않는다.
   - 파일 쓰기는 기존 `editFile`의 권한, 원자적 교체, `config_changed` 확인을 그대로 쓴다.
@@ -1649,17 +1655,16 @@ test('Windows, Gemini and Grok stay unsupported without a call', async t => {
   - 전체 제거에서 열린 짝 때문에 `~/.arc/pairs`를 남기면 `removeCoreAfterUninstall`은 결과를 오류로 만들지 않고 그 경로를 `residualPaths`와 안내 문장으로 알린다. `management-operations` 테스트는 남긴 경우의 안내와 종료 코드 0, 남기지 않은 경우에 안내가 없는 것을 확인한다.
   - `status`는 `arc-pair`의 등록 실패로 바뀌지 않는다. 제거 실패는 기존 `unregister_failed`와 같게 다룬다.
 
-- [ ] **4단계: GREEN 확인.** 다음을 실행한다. 예상: `fail 0`
+- [ ] **4단계: GREEN 확인.** `mcp-lifecycle`에 껐다 켜는 경우를 더한다: 사용자가 Claude 규칙 하나 또는 둘을 지운 경우, Codex 값을 `prompt`로 바꾸거나 지운 경우, 바꾸지 않은 경우, 두 번 끈 경우, 제거 실패를 다시 시도한 경우. P1-T10의 commit 뒤 BUILD, MANIFEST를 실행하고 다음을 실행한다. 예상: `fail 0`
 
 ```bash
-ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/mcp-pair-registration.test.mjs tests/node/mcp-registration.test.mjs tests/node/runtime-config.test.mjs tests/node/capability-surfaces.test.mjs tests/node/derive-install-plan.test.mjs tests/node/platform-registry.test.mjs tests/node/management-operations.test.mjs
-ARC_MCP_SYSTEM=off node --test --test-concurrency=4 --test-name-pattern="arc-pair|pair entry|pairRegistrations|allow rules" tests/node/mcp-lifecycle.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/mcp-pair-registration.test.mjs tests/node/mcp-registration.test.mjs tests/node/mcp-lifecycle.test.mjs tests/node/mcp-management.test.mjs tests/node/management-lock.test.mjs tests/node/management-operations.test.mjs tests/node/tui-mcp.test.mjs tests/node/runtime-config.test.mjs tests/node/capability-surfaces.test.mjs tests/node/derive-install-plan.test.mjs tests/node/platform-registry.test.mjs tests/node/mcp-build.test.mjs tests/node/manifest.test.mjs tests/node/upgrade-harness.test.mjs
 ```
 
-**`deferredChecks`:** `mcp-lifecycle`, `mcp-management`, `management-lock`, `tui-mcp`의 전체 실행. 실제 package를 복사하는 경우가 `MANIFEST.sha256`의 불일치로 실패하므로 P1-T12에서 실행한다.
-**필수 검사:** task Tester, 4단계의 테스트. 테스트 전후 실제 `~/.claude.json`의 `mcpServers`, `~/.claude/settings.json`, `~/.codex/config.toml`이 같음
+**`deferredChecks`:** 없음(`installed-layout-golden` 등 공통 목록은 P1-T12)
+**필수 검사:** task Tester, 4단계의 테스트, BUILD-CHECK, MANIFEST-CHECK. 테스트 전후 실제 `~/.claude.json`의 `mcpServers`, `~/.claude/settings.json`, `~/.codex/config.toml`이 같음
 **관련 테스트와 이유:** `mcp-registration`은 기존 `arc` 등록을 고정한다. 나머지는 플랫폼 descriptor를 읽는다.
-**고정한 테스트와 생성물:** `MANIFEST.sha256`, `installed-layout-golden.json`, `rendering-baseline.json`(deferred). `global-config.mjs`의 규칙 문구는 바꾸지 않으므로 rule pin은 그대로다.
+**고정한 테스트와 생성물:** `MANIFEST.sha256`(in-task), `installed-layout-golden.json`, `rendering-baseline.json`(deferred). `global-config.mjs`의 규칙 문구는 바꾸지 않으므로 rule pin은 그대로다.
 **보류 조건:** V2, V4 실패. 기존 `mcp-registration` 테스트의 기대 값을 바꿔야 통과함
 **Commit:** `feat(installer): arc-pair 메시지 서버 등록과 제거`
 
@@ -1673,12 +1678,12 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 --test-name-pattern="arc-pai
 - 만듦: `shared/skill/references/pair-collaboration-common.md`, `{claude,codex,gemini,grok}/skill/references/pair-collaboration.md`
 - 변경: `shared/skill/references/coordination-common.md:23,160-187,242-244,248-260,334-346`, `limits-common.md:15,33`, `handoff-common.md:186,193`, `commit-common.md:45`, `verification-common.md:161`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`
 - 변경 없음: `planning-common.md`(④⑤의 내용이므로 plan 3), `cooperative-cli.md`(입력이 그대로)
-- 테스트: `tests/node/instruction-language.test.mjs:7-53`, `tests/node/grok-install.test.mjs:60`(10 → 11), `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/fixtures/rule-pins.json`
+- 테스트: `tests/node/instruction-language.test.mjs:7-53`, `tests/node/grok-install.test.mjs:60`(10 → 11), `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`(참조 문서 목록과 다른 플랫폼 이름 검사)
 
 **Parallel:**
 - Batch: B9
 - After: P1-T8
-- Paths: `shared/skill/references/`, `claude/skill/references/pair-collaboration.md`, `codex/skill/references/pair-collaboration.md`, `gemini/skill/references/pair-collaboration.md`, `grok/skill/references/pair-collaboration.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `tests/node/instruction-language.test.mjs`, `tests/node/grok-install.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/fixtures/rule-pins.json`
+- Paths: `shared/skill/references/`, `claude/skill/references/pair-collaboration.md`, `codex/skill/references/pair-collaboration.md`, `gemini/skill/references/pair-collaboration.md`, `grok/skill/references/pair-collaboration.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `tests/node/instruction-language.test.mjs`, `tests/node/grok-install.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`
 - Shared: `MANIFEST.sha256` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
 - Serial reason: 문서의 명령 예시를 P1-T7의 `pairInputProblems`로 검사하고, 도구 설명은 P1-T8의 서버와 같아야 한다.
 
@@ -1688,7 +1693,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 --test-name-pattern="arc-pai
 
 **Spec과 AC:** 4.6의 ①, 4.7, 4.8의 commit 전 멈춤, 4.9의 자리, 4.12, 5.3. AC11의 문서 부분
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/cooperative-cli-examples.test.mjs`에 더한다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/cooperative-cli-examples.test.mjs`에 더한다.
 
 ```js
 test('pair collaboration examples match the runtime checks', async () => {
@@ -1708,9 +1713,9 @@ test('pair collaboration examples match the runtime checks', async () => {
 
   `readFileSync`가 파일 위쪽에 없으면 `node:fs`에서 import한다. `instruction-language.test.mjs`의 목록에는 새 공통 문서와 Claude·Codex 연결 문서를 더한다.
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/cooperative-cli-examples.test.mjs`. 예상: 새 문서가 없어 `ENOENT`로 실패한다.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/cooperative-cli-examples.test.mjs`. 예상: 새 문서가 없어 `ENOENT`로 실패한다.
 
-- [ ] **3단계: 공통 문서.** 영어로 쓴다. 절과 반드시 담을 내용은 다음과 같다.
+- [x] **3단계: 공통 문서.** 영어로 쓴다. 절과 반드시 담을 내용은 다음과 같다.
 
 | 절 | 내용 |
 |---|---|
@@ -1725,9 +1730,9 @@ test('pair collaboration examples match the runtime checks', async () => {
 
   > This release opens pairs only for one plan task's Implementer and task Tester with cooperative records. Handle every other fix, question and review through Orchestrator as before.
 
-- [ ] **4단계: 연결 문서.** Claude는 `SendMessage`로 깨우고 CLI `pair-status`를 background Bash로 실행한다고 적는다. Codex는 `followup_task`로 깨우고 감시 token으로 `pair_wait`를 쓰며 `wait_agent`를 쓰지 않는다고 적는다. Gemini와 Grok은 `host_unsupported`와 기존 방식만 적는다.
+- [x] **4단계: 연결 문서.** Claude는 `SendMessage`로 깨우고 CLI `pair-status`를 background Bash로 실행한다고 적는다. Codex는 `followup_task`로 깨우고 감시 token으로 `pair_wait`를 쓰며 `wait_agent`를 쓰지 않는다고 적는다. Gemini와 Grok은 `host_unsupported`와 기존 방식만 적는다.
 
-- [ ] **5단계: 기존 문서.** 문장 끝에 더하거나 표에 행을 넣는다.
+- [x] **5단계: 기존 문서.** 문장 끝에 더하거나 표에 행을 넣는다.
 
 | 위치 | 넣을 문장이나 행 |
 |---|---|
@@ -1743,12 +1748,13 @@ test('pair collaboration examples match the runtime checks', async () => {
 | `commit-common.md:45` | `coordination-common.md`의 commit 규칙을 링크 |
 | `verification-common.md:161` | `In a pair, the relay pauses with staging for these changes; stage only the reported paths and resume the pair.` |
 
-- [ ] **6단계: 운영 문서.** 한국어와 영어 문서에 같은 내용을 넣는다: ①의 사용 흐름, Codex 자동 승인의 범위와 `default_tools_approval_mode`를 바꿔 되돌리는 방법, Claude `permissions.allow`에 더하는 두 규칙과 지우는 방법(지우면 다시 넣지 않음), Claude Code 세션 밖에서 설치해야 하는 점, 같은 사용자 권한의 프로세스는 막지 못한다는 한계, `paused` 이유별 행동, 이전 ARC로 내린 뒤 `arc-pair`를 직접 지우는 방법. 나머지 짝은 plan 3에서 마무리한다.
+- [x] **6단계: 운영 문서.** 한국어와 영어 문서에 같은 내용을 넣는다: ①의 사용 흐름, Codex 자동 승인의 범위와 `default_tools_approval_mode`를 바꿔 되돌리는 방법, Claude `permissions.allow`에 더하는 두 규칙과 지우는 방법(지우면 다시 넣지 않음), Claude Code 세션 밖에서 설치해야 하는 점, 같은 사용자 권한의 프로세스는 막지 못한다는 한계, `paused` 이유별 행동, 이전 ARC로 내린 뒤 `arc-pair`를 직접 지우는 방법. 나머지 짝은 plan 3에서 마무리한다.
 
-- [ ] **7단계: GREEN 확인.** 바뀐 문장을 고정한 pin은 `node tests/node/fixtures/rule-pins.mjs set <id> <text>`로 갱신하고 PINS를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
+- [x] **7단계: GREEN 확인.** `test_claude_payload.py`는 참조 문서 목록에 `pair-collaboration`을 더하고, 다른 플랫폼 이름 검사에서는 공통 문서의 지원 표만 제외한다. 다른 문서와 절의 검사는 약하게 하지 않는다. 바뀐 문장을 고정한 pin은 `node tests/node/fixtures/rule-pins.mjs set <id> <text>`로 갱신하고 PINS를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/composite-instructions.test.mjs tests/node/rule-pins.test.mjs tests/node/parallel-plan-contract.test.mjs tests/node/test-scope-contract.test.mjs tests/node/domain-guides.test.mjs
+ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_harness_contract tests.test_claude_payload.ClaudePayloadTests.test_claude_policy_preserves_role_and_approval_contracts tests.test_claude_payload.ClaudePayloadTests.test_claude_skill_markdown_has_no_foreign_platform_contracts
 ```
 
 **`deferredChecks`:** `grok-install`(설치 payload가 manifest를 확인함)
@@ -1757,6 +1763,64 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-e
 **고정한 테스트와 생성물:** `rule-pins.json`(in-task), `MANIFEST.sha256`, `installed-layout-golden.json`, `rendering-baseline.json`(deferred)
 **보류 조건:** pin의 변경이 추가 문장이 아니라 기존 규칙의 의미를 바꿔야 함
 **Commit:** `docs(skill): 작업별 구현–검증 짝 절차 추가`
+
+---
+
+## P1-T14: 짝 명령을 설계와 맞춤
+
+**목표와 범위:** P1-T7의 대기와 재시작이 spec 4.5, 4.7과 다른 부분을 고치고, 차례마다 실행할 검사를 native Tester에게 알린다. 판정, 기록, 수락 규칙은 바꾸지 않는다.
+
+**Files:**
+- 변경: `src/runtime/pair-service.mts`(`sendPairMessage`, `waitPairTurn`, `pairStatus`), `src/runtime/pair-relay.mts`(`requestedChecks`를 export), `src/mcp/pair-server.mts`(도구 설명이 바뀔 때만)
+- 문서: `shared/skill/references/pair-collaboration-common.md`, `codex/skill/references/pair-collaboration.md`
+- 테스트·고정 값: `tests/node/pair-service.test.mjs`, `tests/node/mcp-pair-server.test.mjs`, `MANIFEST.sha256`
+
+**Parallel:**
+- Batch: B9c
+- After: P1-T7, P1-T8, P1-T9, P1-T10
+- Paths: `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `src/mcp/pair-server.mts`, `shared/skill/references/pair-collaboration-common.md`, `codex/skill/references/pair-collaboration.md`, `tests/node/pair-service.test.mjs`, `tests/node/mcp-pair-server.test.mjs`
+- Shared: `MANIFEST.sha256` (in-task), `baselineHash` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
+- Serial reason: P1-T10의 문서를 고치고 P1-T9와 `MANIFEST.sha256`이 겹친다.
+
+**Interfaces:**
+- Consumes: `requestedChecks(pair, turn)`
+- Produces: `your_turn.checkIds: string[]`, 감시 token의 `{status: 'paused', pairId, pauseReason}`
+
+**Spec과 AC:** 4.5의 재시작, 4.7의 `pair_wait`, O21. AC7
+
+- [ ] **1단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 아래 경우를 더한다. `watch receives no member turn or pause while polling`은 새 동작에 맞게 고친다.
+
+| 경우 | 결과 |
+|---|---|
+| `open`인데 전달 프로그램이 죽음, `pair_send`가 받아들여짐 | 메시지를 저장한 뒤 `work`로 한 번 시작. 시작이 실패해도 전송 결과는 그대로 |
+| 같은 상태에서 `pair-status` | 한 번 시작하고 상태를 돌려줌. `waitMs` 안에서 여러 번 읽어도 한 번 |
+| 이미 한 번 재시작한 뒤 다시 죽음 | 두 명령 모두 `lost`로 시작 |
+| 살아 있거나 잠든 전달 프로그램, `paused`나 끝난 짝, 다른 workflow의 짝 | 시작하지 않음 |
+| `paused`에서 역할이 `waitMs`를 두고 기다림 | `waitMs`가 지난 뒤 `paused`. `waitMs: 0`이면 바로 `paused` |
+| 기다리는 동안 재개되어 자기 차례가 됨 | `your_turn` |
+| 기다리는 동안 짝이 끝나거나 대기 한도를 넘김 | `ended`, `expired` |
+| 감시 token, `attention` 없는 `paused` | `{status: 'paused', pairId, pauseReason}` |
+| 감시 token, `attention`이 있는 `paused` | 기존과 같은 `attention` |
+| Tester의 첫 검증, 통과했지만 검사가 남은 뒤의 차례, `content_changed` 뒤의 차례 | `checkIds`가 전체, 남은 검사, 전체 |
+| Implementer의 차례 | `checkIds`가 빈 목록 |
+
+- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/pair-service.test.mjs`. 예상: 새 경우가 실패한다.
+
+- [ ] **3단계: 구현.** 기존 `relayAlive`와 `restart`를 함께 쓴다. `pair-status`는 읽은 짝 중 자기 workflow의 `open` 짝에만 적용하고, 시작이 실패해도 상태를 돌려준다. `checkIds`는 전달 프로그램이 판정에 쓰는 `requestedChecks`로 구한다.
+
+- [ ] **4단계: 문서.** 공통 문서에서 `your_turn`의 `checkIds`, `paused` 행, `A stopped relay`를 새 동작으로 고친다. 이전 차례의 보낸 역할로 남은 검사를 추측하게 하는 문장은 `checkIds`로 바꾼다. Codex 연결 문서의 감시 항목도 고친다.
+
+- [ ] **5단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+
+```bash
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-tools.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-api.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/platform-registry.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/composite-instructions.test.mjs tests/node/rule-pins.test.mjs
+```
+
+**필수 검사:** task Tester, 5단계의 테스트, BUILD-CHECK, MANIFEST-CHECK
+**관련 테스트와 이유:** 바뀐 세 함수를 직접 쓰거나 도구로 부르는 테스트와 고친 문서를 읽는 테스트다.
+**고정한 테스트와 생성물:** `MANIFEST.sha256`(in-task)
+**보류 조건:** 짝 기록의 형식이나 판정 규칙을 바꿔야 통과함
+**Commit:** `fix(runtime): 짝 대기와 전달 프로그램 재시작을 설계와 맞춤`
 
 ---
 
@@ -1772,7 +1836,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-e
 
 **Parallel:**
 - Batch: B10
-- After: P1-T5, P1-T10
+- After: P1-T5, P1-T10, P1-T14
 - Paths: `lib/policy/role-policy.json`, `lib/prompts/`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, 네 플랫폼의 `skill/SKILL.md`와 정책 블록이 있는 여섯 참조 문서, `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`, `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`, `tests/test_arc_policy.py`
 - Shared: `MANIFEST.sha256` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
 - Serial reason: profile에 도구를 더하기 전에 P1-T5의 제외가 있어야 bridge가 권한 불일치로 실패하지 않는다. `SKILL.md`는 P1-T10의 문서를 링크하고 두 작업이 `rule-pins.json`을 함께 바꾼다.
@@ -1834,7 +1898,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.t
 
 **Parallel:**
 - Batch: B11
-- After: P1-T2, P1-T3, P1-T4, P1-T5, P1-T6, P1-T7, P1-T8, P1-T9, P1-T10, P1-T11, P1-T13
+- After: P1-T2, P1-T3, P1-T4, P1-T5, P1-T6, P1-T7, P1-T8, P1-T9, P1-T10, P1-T11, P1-T13, P1-T14
 - Paths: `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/installed-layout-golden.json`, `tests/node/fixtures/rendering-baseline.json`, `MANIFEST.sha256`
 - Shared: none
 - Serial reason: 네 산출물의 값이 앞 작업의 모든 최종 파일로 정해진다.
@@ -1905,9 +1969,9 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/runtime-versions.
 |---|---|---|
 | 4.2, 4.3, 4.13 | P1-T2 | 전부 |
 | 4.4 | P1-T6, P1-T7 | `work_done`, `verdict`, `hold`, `escalate` |
-| 4.5 | P1-T6, P1-T7 | 질문 짝의 시간 규칙은 plan 3 |
+| 4.5 | P1-T6, P1-T7, P1-T14 | 질문 짝의 시간 규칙은 plan 3 |
 | 4.6 | P1-T6 | ①과 공통 규칙 |
-| 4.7 | P1-T7, P1-T8 | `diffPath`는 plan 2 |
+| 4.7 | P1-T7, P1-T8, P1-T14 | `diffPath`는 plan 2 |
 | 4.8 | P1-T3, P1-T6, P1-T13 | 작업 단위. 최종 staging은 plan 2, `pair-only`는 plan 2·3 |
 | 4.9 | P1-T2, P1-T4 | ①의 Reviewer gate, 중복, 겹침, 정리, 교체, 자리 |
 | 4.10 | P1-T8, P1-T9, P1-T4 | 전부 |
@@ -1925,7 +1989,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/runtime-versions.
 | AC4 | P1-T3, P1-T6 | ①의 세 경우 전부 |
 | AC5 | 없음 | plan 2 |
 | AC6 | P1-T4 | dispatch, gate, 자리 전부. 수락은 기존 `runtime-acceptance`로 확인 |
-| AC7 | P1-T6, P1-T7 | ①에서 생길 수 있는 장애 전부 |
+| AC7 | P1-T6, P1-T7, P1-T14 | ①에서 생길 수 있는 장애 전부 |
 | AC8 | P1-T9 | 전부(모의 명령). 실제 설치 결과는 재설치 뒤 plan 3 |
 | AC9 | P1-T2, P1-T5, P1-T7, P1-T8 | 전부 |
 | AC10 | P1-T3 | `delegation`, `contentFingerprint` |
@@ -1959,6 +2023,7 @@ Git integration 3개에는 `ARC_RUN_GIT_INTEGRATION=1`을 붙인다. `role-bridg
 
 | 파일 | 작업 | 다시 볼 테스트 |
 |---|---|---|
+| `src/runtime/pair-service.mts` | P1-T7, P1-T8, P1-T14 | `pair-service`, `mcp-pair-server` |
 | `src/mcp/tools.mts` | P1-T2, P1-T6, P1-T7, P1-T8 | `mcp-tools`, `mcp-server-process` |
 | `src/runtime/bootstrap.mts`, `lib/installer/runtime-assets.mjs` | P1-T2, P1-T6, P1-T7 | `runtime-assets`, `runtime-ts-contract` |
 | `tests/node/pair-fixtures.mjs` | P1-T2, P1-T7 | `pair-*` 전부 |
@@ -1998,7 +2063,7 @@ Git integration 3개에는 `ARC_RUN_GIT_INTEGRATION=1`을 붙인다. `role-bridg
 | P1-J13 | 도구와 짝 조각은 Implementer와 Tester에게만 준다. | 다른 역할의 짝은 아직 없다. |
 | P1-J14 | 이미 같은 지문에서 닫힌 finding은 두 번째 통과 검사에서 건너뛴다. | 함께 준비한 검사를 모두 기록할 수 있다. |
 | P1-J15 | 질문 짝의 자리와 최종 내용 지문은 만들지 않는다. | 쓰는 곳이 없는 코드를 미리 두지 않는다. |
-| P1-J16 | `MANIFEST.sha256`은 차례로 하는 작업에서만 바로 갱신한다. | 필수 테스트를 실행하면서 B9의 병렬 진행도 가능하다. |
+| P1-J16 | `MANIFEST.sha256`은 다른 작업의 미완성 파일이 없을 때만 갱신한다. | 필수 테스트를 실제 package로 실행하면서 다른 작업의 내용이 commit에 섞이지 않는다. |
 
 ## 실행 규칙
 
@@ -2015,3 +2080,4 @@ Git integration 3개에는 `ARC_RUN_GIT_INTEGRATION=1`을 붙인다. `role-bridg
 | 2 | 2026-12-29 | contract | P1-T7, P1-T8, P1-T9, P1-T12, P1-T13 | token 재발급 처리와 비밀값 확인 공유(P1-T7), 수락 규칙 작업 추가(P1-T13), 제거 때 남긴 짝 기록의 경로 안내와 실제 `claude mcp get` 출력(P1-T9), 이에 따른 순서(P1-T8, P1-T12) |
 | 3 | 2026-12-29 | contract | P1-T7 | 도구 수를 고정한 `mcp-management.test.mjs` 추가, 활성 설정이 없을 때의 거부(Standalone은 P3-T3), 세대를 얻은 뒤의 시작 실패 처리, 범위 밖 변경의 계산 기준 |
 | 4 | 2026-12-29 | contract | P1-T8 | P1-T7이 남긴 플랫폼 목록의 중복을 `platform-registry` 테스트가 찾음. 상수 하나로 모으고 그 줄만 예외로 두며, 관련 테스트 셋을 필수 명령에 더함 |
+| 5 | 2026-12-29 | contract | P1-T9, P1-T10, P1-T11, P1-T12, P1-T14 | 껐다 켤 때 사용자의 권한 선택 유지와 manifest를 맞춘 전체 설치 테스트(P1-T9), 빠졌던 Python 계약 테스트(P1-T10), 설계와 다른 대기·재시작과 검사 목록(P1-T14 추가), 이에 따른 순서 |
