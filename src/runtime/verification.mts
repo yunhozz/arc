@@ -283,13 +283,23 @@ function outcome({state,request,evidence}:{state:JsonInput;request:JsonInput;evi
  const storedActor=intent.verificationActor;
  const role=canonicalCooperativeRole(storedActor?.role);
  const verificationActor=role===storedActor?.role?storedActor:{...storedActor,role};
- const valid=r&&['succeeded','failed','unknown','mismatch'].includes(r.status)&&text(r.messageRef)&&fields(d,['actor','descriptor','scope','taskId','changeFingerprint','verdict'])&&['proven','unmet','unverified'].includes(d.verdict)&&same(d.actor,verificationActor)&&same(d.descriptor,intent.descriptor)&&d.scope===intent.scope&&d.taskId===intent.taskId&&d.changeFingerprint===intent.changeFingerprint;
+ const matches=r&&text(r.messageRef)&&fields(d,['actor','descriptor','scope','taskId','changeFingerprint','verdict'])&&['proven','unmet','unverified'].includes(d.verdict)&&same(d.actor,verificationActor)&&same(d.descriptor,intent.descriptor)&&d.scope===intent.scope&&d.taskId===intent.taskId&&d.changeFingerprint===intent.changeFingerprint;
+ if(matches&&r.status==='cancelled'&&d.verdict==='unverified'&&text(r.notExecutedEvidence?.messageRef))return allow(state,{result:{...structuredClone(r),source:'operator-attested'}});
+ const valid=matches&&['succeeded','failed','unknown','mismatch'].includes(r.status);
  const fresh=!intent.stale&&intent.changeFingerprint===current(state,intent.scope,intent.taskId,evidence?.changes)&&(intent.scope==='task'||intent.scopeVersion===state.scopeVersion)&&intent.targetVersion===state.targetVersion&&same(intent.target,state.target)&&same(intent.versions,state.versions)&&independent(state,verificationActor,intent.taskId)&&same(intent.approval,approval(state,intent.taskId))&&intent.taskFingerprint===fingerprintRequest(intent.scope==='final'?state.tasks:state.tasks.find((t:JsonInput)=>t.id===intent.taskId));
  const status=!valid?'mismatch':r.status;
- const check={id:intent.requestId,operation:intent.operation,scope:intent.scope,taskId:intent.taskId,descriptor:structuredClone(intent.descriptor),verificationActor:structuredClone(verificationActor),changeFingerprint:intent.changeFingerprint,resultRef:r?.messageRef,verdict:valid?d.verdict:'unverified',status:fresh&&status==='succeeded'&&d.verdict==='proven'?'passed':status==='failed'||d?.verdict==='unmet'?'failed':'unverified',stale:!fresh,source:'operator-attested'};
+ const contentHash=intent.scope==='task'?evidence?.changes?.content?.tasks?.[intent.taskId]:undefined;
+ const content=contentHash===undefined?{}:{contentFingerprint:contentHash};
+ const check={id:intent.requestId,operation:intent.operation,scope:intent.scope,taskId:intent.taskId,descriptor:structuredClone(intent.descriptor),verificationActor:structuredClone(verificationActor),changeFingerprint:intent.changeFingerprint,resultRef:r?.messageRef,verdict:valid?d.verdict:'unverified',status:fresh&&status==='succeeded'&&d.verdict==='proven'?'passed':status==='failed'||d?.verdict==='unmet'?'failed':'unverified',stale:!fresh,source:'operator-attested',...content};
  const findings=[];
  if(check.status==='failed')findings.push({id:intent.requestId+':failure',checkId:check.id,scope:intent.scope,taskId:intent.taskId,origin:findingOrigin(intent.scope,intent.operation),status:'open',source:'operator-attested',messageRef:r.messageRef});
- if(check.status==='passed')for(const id of intent.findingIds){const f=state.findings.find((f:JsonInput)=>f.id===id);if(!f||f.status!=='resolved'||f.changeFingerprint!==intent.changeFingerprint)return hold(state,'finding-recheck','Finding changed after prepare');findings.push({...f,status:'closed',recheckRef:r.messageRef,recheckActor:structuredClone(d.actor)});}
+ if(check.status==='passed')for(const id of intent.findingIds){
+  const f=state.findings.find((f:JsonInput)=>f.id===id);
+  if(!f||f.changeFingerprint!==intent.changeFingerprint)return hold(state,'finding-recheck','Finding changed after prepare');
+  if(f.status==='closed')continue;
+  if(f.status!=='resolved')return hold(state,'finding-recheck','Finding changed after prepare');
+  findings.push({...f,status:'closed',recheckRef:r.messageRef,recheckActor:structuredClone(d.actor),...content});
+ }
  const transition={result:{...structuredClone(r),status,source:'operator-attested'},check,findings};
  return check.status==='passed'?allow(state,transition):{...hold(state,'verification-'+status,'Recorded outcome does not establish passing current evidence'),proposedTransition:transition};
 }
@@ -327,6 +337,13 @@ export function committedFinalCorrection(state:JsonInput){
  return text(parent)&&hash(finalFingerprint)?{parent,finalFingerprint}:null;
 }
 
+export function contentFingerprint(rows:{path:string;hash?:string;executable?:boolean;deleted?:true}[],root:string):string{
+ const files=rows.filter(row=>!row.deleted).map(row=>({
+  path:path.relative(root,row.path).split(path.sep).join('/'),executable:row.executable??false,hash:row.hash??null,
+ })).sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+ return fingerprintRequest({version:1,files});
+}
+
 export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{state:JsonInput;gitRunner?:GitRunner}){
  const inventory=await gitRunner({cwd:state.target.realpath,args:['ls-files','--cached','--others','--exclude-standard','-z']});
  if(inventory?.status!==0||inventory.error||!Buffer.isBuffer(inventory.stdout))throw Error('Verification inventory query failed');
@@ -346,17 +363,22 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
   if(!name||name.includes('\\')||name.includes('\n')||name.includes('\r')||path.isAbsolute(name)||name.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Invalid verification path');
   const file=path.join(state.target.realpath,...name.split('/'));
   try{await inspectPath(file);const handle=await openNoFollow(file,constants.O_RDONLY|constants.O_NONBLOCK);let stat,bytes;try{stat=await handle.stat();if(!stat.isFile())throw Error('Verification requires regular files');bytes=await handle.readFile() as Buffer;const after=await handle.stat(),named=await namedFileIdentity(file);if(!sameFileIdentity(fileIdentity(handle,stat),fileIdentity(handle,after))||stat.size!==after.size||stat.mtimeMs!==after.mtimeMs||stat.mode!==after.mode||!sameFileIdentity(fileIdentity(handle,after),named))throw Error('Verification file changed while reading');}finally{await handle.close();}await inspectPath(file);rows.push({path:file,mode:stat.mode&0o777,hash:'sha256:'+createHash('sha256').update(bytes).digest('hex')});}
-  catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;rows.push({path:file,deleted:true});}
+  catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;rows.push({path:file,deleted:true as const});}
  }
  // With core.fileMode=false Git never reports a mode difference, so task rows carry the executable index mode.
  const tasks:Record<string,JsonInput>={},taskSnapshots:Record<string,JsonInput>={};
+ const contentTasks:Record<string,string>={};
  for(const task of state.tasks){
   if(!list(task.paths)||!task.paths.every((p:JsonInput)=>absolute(p)&&within(state.target.realpath,p)))throw Error('Invalid task paths');
   const excluded=new Set(taskDocumentPaths(state,task.id));
   const includes=(row:JsonInput)=>!excluded.has(row.path)&&task.paths.some((p:JsonInput)=>within(p,row.path));
+  const taskRows=rows.filter(includes);
   taskSnapshots[task.id]={scope:'task',taskId:task.id,target:Object.fromEntries(Object.entries(state.target).filter(([key])=>key!=='head')),
-   paths:task.paths,index:indexRows.filter(includes),rows:rows.filter(includes).map(row=>executable.has(row.path)?{...row,indexMode:'100755'}:row)};
+   paths:task.paths,index:indexRows.filter(includes),rows:taskRows.map(row=>executable.has(row.path)?{...row,indexMode:'100755'}:row)};
   tasks[task.id]=taskFingerprint(taskSnapshots[task.id]);
+  contentTasks[task.id]=contentFingerprint(taskRows.map(row=>({
+   ...row,executable:ignoresFileMode?executable.has(row.path):Boolean((row.mode??0)&0o100),
+  })),state.target.realpath);
  }
  const transitionSnapshot={index:transitionIndex.sort((a,b)=>a.path.localeCompare(b.path)),files:rows.map(row=>({...row,path:path.relative(state.target.realpath,row.path).split(path.sep).join('/')}))};
  const excluded=new Set(approvedDocumentPaths(state));
@@ -364,7 +386,7 @@ export async function readCooperativeChanges({state,gitRunner=defaultRunner}:{st
  const finalRows={index:indexRows.filter(includes),rows:rows.filter(includes)};
  const finalFingerprint=(target:JsonInput)=>fingerprintRequest({scope:'final',target,...finalRows});
  const correction=committedFinalCorrection(state);
- return {tasks,taskSnapshots,final:finalFingerprint(state.target),transitionSnapshot,
+ return {tasks,taskSnapshots,final:finalFingerprint(state.target),transitionSnapshot,content:{tasks:contentTasks},
   ...(correction?{finalBeforeCommit:finalFingerprint({...state.target,head:correction.parent})}:{})};
 }
 

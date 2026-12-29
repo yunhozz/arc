@@ -434,7 +434,7 @@ readCooperativeChanges(...) // 반환에 content:{tasks:Record<string,string>} �
 
 **Spec과 AC:** 4.8, J13, J22, J40, J42. AC4, AC10
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/runtime-cooperative.test.mjs`에 더한다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/runtime-cooperative.test.mjs`에 더한다.
 
 ```js
 const taskHash='sha256:'+'a'.repeat(64),contentHash='sha256:'+'c'.repeat(64);
@@ -513,9 +513,9 @@ test('content fingerprint follows path, bytes and execute permission only',()=>{
 });
 ```
 
-- [ ] **2단계: RED 확인.** BUILD 뒤 NODE-TEST로 두 파일을 실행한다. 예상: 새 테스트만 실패한다.
+- [x] **2단계: RED 확인.** BUILD 뒤 NODE-TEST로 두 파일을 실행한다. 예상: 새 테스트만 실패한다.
 
-- [ ] **3단계: 구현.**
+- [x] **3단계: 구현.**
   - 잠금: `fs.open(statePath+'.lock','wx',0o600)`이 `EEXIST`이면 50 ms마다 다시 시도하고 `lockWaitMs`가 지나면 그 오류를 던진다. 다른 오류는 바로 던진다.
   - 위임 확인은 잠금 전에 한다. 허용하는 것은 `prepare`의 `check`·`review`, 검사·review intent의 `result`, `evidence.kind: 'finding'`이면서 `action: 'resolve'`인 `record`뿐이다. `input.actor.id`는 `delegation.delegatedBy.actorId`와 같아야 한다. 어기면 `Error('Delegation does not cover this request')`를 던진다. `result`의 intent 종류는 상태를 읽은 뒤 확인한다.
   - 위임된 `result`의 revision이 다르면 재요청 확인 바로 뒤에서 저장 없이 `cooperative.revision` hold를 돌려준다.
@@ -526,9 +526,9 @@ test('content fingerprint follows path, bytes and execute permission only',()=>{
   - 검사와 닫힌 finding의 `contentFingerprint`는 `scope: 'task'`이고 `evidence.changes.content.tasks[taskId]`가 있을 때만 넣는다.
   - 상태 검증은 세 필드가 없으면 지금처럼 통과하고, 있으면 형식을 확인한다.
 
-- [ ] **4단계: 기존 잠금 테스트 조정.** `:382`의 잠금 충돌 테스트에 `lockWaitMs: 0`을 넘겨 기존 기대 결과를 유지한다.
+- [x] **4단계: 기존 잠금 테스트 조정.** `:382`의 잠금 충돌 테스트에 `lockWaitMs: 0`을 넘겨 기존 기대 결과를 유지한다.
 
-- [ ] **5단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **5단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/runtime-cooperative.test.mjs tests/node/runtime-verification.test.mjs tests/node/runtime-acceptance.test.mjs tests/node/runtime-assignment.test.mjs tests/node/runtime-evaluate.test.mjs tests/node/runtime-external.test.mjs tests/node/runtime-schema.test.mjs tests/node/runtime-store.test.mjs tests/node/runtime-legacy-plan-amend.test.mjs tests/node/runtime-target-preparation.test.mjs tests/node/runtime-version-transition.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/role-observe.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/mcp-tools.test.mjs

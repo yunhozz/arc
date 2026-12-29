@@ -4,6 +4,7 @@ import path from 'node:path';
 import {hostPath} from './fixtures/host-path.mjs';
 import {removeTree} from './fixtures/remove-tree.mjs';
 const api=await import('../../lib/runtime/verification.mjs').catch(()=>({}));
+const {contentFingerprint}=api;
 const hash='sha256:'+'a'.repeat(64), other='sha256:'+'b'.repeat(64);
 function fixture(scope='task',operation='check'){
  const state={mode:'plan',revision:1,targetVersion:1,scopeVersion:0,target:{realpath:hostPath('/workspace')},versions:{runtimeHash:hash},records:[],tasks:[{id:'T1',paths:[hostPath('/workspace/a')],criteria:['works'],requiredChecks:[{executable:hostPath('/bin/check'),args:[],cwd:hostPath('/workspace'),env:{},outputs:[]}],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,status:'pending'}],assignments:[{taskId:'T1',agentId:'implementer1',status:'active',source:'operator-attested'}],checks:[],findings:[],intents:[],acceptances:[]};
@@ -825,11 +826,13 @@ test('core.fileMode=false puts the executable index mode in task rows only',asyn
  git('update-index','--chmod=+x','src/code.mjs');
  const executable=await read();
  assert.notEqual(executable.tasks.T1,plain.tasks.T1);
+ assert.notEqual(executable.content.tasks.T1,plain.content.tasks.T1);
  assert.deepEqual(executable.taskSnapshots.T1.rows.map(row=>[row.path,row.indexMode]),[[at('code.mjs'),'100755'],[at('keep.mjs'),undefined]]);
  assert.equal(JSON.stringify(executable.transitionSnapshot).includes('indexMode'),false);
  git('config','core.fileMode','true');
  const observed=await read();
  assert.equal(executable.final,observed.final);
+ assert.equal(plain.content.tasks.T1,observed.content.tasks.T1);
  assert.deepEqual(executable.transitionSnapshot,observed.transitionSnapshot);
  git('config','core.fileMode','false');
  git('update-index','--chmod=-x','src/code.mjs');
@@ -1037,4 +1040,13 @@ test('failed final Tester recheck can be corrected with both findings in the sam
  const passed=result(f,second);
  assert.equal(passed.decision,'allow',passed.reason);
  assert.deepEqual(passed.proposedTransition.findings.map(x=>[x.status,x.recheckActor.role]),[['closed','tester'],['closed','tester']]);
+});
+
+test('content fingerprint follows path, bytes and execute permission only',()=>{
+ const root=path.resolve('/repo'),row=(name,over={})=>({path:path.join(root,name),hash:'sha256:'+'1'.repeat(64),executable:false,...over});
+ const base=contentFingerprint([row('a'),row('b')],root);
+ assert.equal(contentFingerprint([row('b'),row('a'),{path:path.join(root,'gone'),deleted:true}],root),base);
+ assert.equal(contentFingerprint([{...row('a'),mode:0o600,indexMode:'100644'},row('b')],root),base);
+ for(const changed of [[row('a')],[row('a'),row('c')],[row('a'),row('b',{executable:true})],[row('a'),row('b',{hash:'sha256:'+'2'.repeat(64)})]])
+  assert.notEqual(contentFingerprint(changed,root),base);
 });

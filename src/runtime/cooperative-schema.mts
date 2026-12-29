@@ -12,6 +12,10 @@ const versionFields=['policy','runtime','policyHash','runtimeHash'];
 export const sameCooperativeVersions=(a:JsonInput,b:JsonInput)=>!!a&&!!b&&versionFields.every(key=>a[key]===b[key]);
 const isVersions=(value:JsonInput)=>object(value)&&text(value.policy)&&text(value.runtime)&&hash(value.policyHash)&&hash(value.runtimeHash);
 const exactFields=(value:JsonInput,keys:JsonInput)=>object(value)&&Object.keys(value).length===keys.length&&keys.every((key:JsonInput)=>Object.hasOwn(value,key));
+const positive=(value:JsonInput)=>revision(value)&&value>0;
+const validDelegation=(value:JsonInput)=>exactFields(value,['pairId','seq','generation','recorder','delegatedBy'])&&
+ typeof value.pairId==='string'&&/^pair-[a-f0-9]{12}$/.test(value.pairId)&&positive(value.seq)&&positive(value.generation)&&value.recorder==='pair-relay'&&
+ exactFields(value.delegatedBy,['actorId','messageRef'])&&text(value.delegatedBy.actorId)&&text(value.delegatedBy.messageRef);
 const exactVersions=(value:JsonInput)=>exactFields(value,versionFields)&&isVersions(value);
 const versionTransitionData=(value:JsonInput)=>exactVersions(value.from)&&exactVersions(value.to)&&text(value.approvalRef);
 function validateUnresolvedDisposition(data:JsonInput){
@@ -138,6 +142,8 @@ export function validateCooperativeState(state:JsonInput,{allowLegacyOperations=
  if(!storedPlanningDepth(state.planningDepth))fail('planning depth');
  if(state.actors.some((a:JsonInput)=>!actor(a.actor)||a.source!=='operator-attested')||state.selections.some((s:JsonInput)=>s.source!=='operator-attested'||!text(s.messageRef)))fail('attestations');
  for(const key of ['scopes','approvals','documents','checks','findings','acceptances','commits'])if(state[key].some((entry:JsonInput)=>!object(entry)||entry.source!=='operator-attested'))fail('attestation source');
+ if(state.audit.some((a:JsonInput)=>a?.delegation!==undefined&&!validDelegation(a.delegation)))fail('audit delegation');
+ for(const key of ['checks','findings'])if(state[key].some((entry:JsonInput)=>entry.contentFingerprint!==undefined&&!hash(entry.contentFingerprint)))fail('content fingerprint');
  if(state.acceptances.some((a:JsonInput)=>a.documentEvidence!==undefined&&!validDocumentEvidence(a.documentEvidence,'stagedHash')))fail('acceptance document evidence');
  if(state.acceptances.some((a:JsonInput)=>a.finalFingerprint!==undefined&&!hash(a.finalFingerprint)))fail('acceptance final fingerprint');
  if(state.commits.some((c:JsonInput)=>c.documents!==undefined&&!validDocumentEvidence(c.documents,'contentHash')))fail('commit documents');
