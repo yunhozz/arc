@@ -259,7 +259,7 @@ export const RUNTIME_CORE_MODULES: readonly string[] = Object.freeze([
   'role-dispatch-policy.mjs', 'role-dispatch-store.mjs', 'role-bridge-args.mjs', 'role-observe.mjs',
   'role-supervisor.mjs', 'platform-registry.mjs', 'gemini-stream.mjs', 'grok-stream.mjs', 'grok-sandbox.mjs',
   'tool-access.mjs', 'host-native.mjs', 'host-path.mjs', 'host-service.mjs',
-  'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs', 'pair-store.mjs',
+  'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs', 'pair-store.mjs', 'pair-relay.mjs',
 ]);
 
 const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;

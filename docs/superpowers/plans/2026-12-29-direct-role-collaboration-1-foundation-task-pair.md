@@ -824,7 +824,7 @@ export async function startPairRelay(input:{userHome:string;pairId:string;cwd:st
 
 **Spec과 AC:** 4.4, 4.5, 4.6의 ①, 4.8. AC3의 ①, AC4, AC7
 
-- [ ] **1단계: 실패하는 판정 테스트.** `tests/node/pair-relay.test.mjs`
+- [x] **1단계: 실패하는 판정 테스트.** `tests/node/pair-relay.test.mjs`
 
 ```js
 import test from 'node:test';
@@ -888,7 +888,7 @@ test('the last complete block wins and partner text stays data',()=>{
 });
 ```
 
-- [ ] **2단계: 실패하는 동작 테스트.** 같은 파일에 가짜 port를 둔다. bridge는 차례마다 준비한 답을 돌려준다.
+- [x] **2단계: 실패하는 동작 테스트.** 같은 파일에 가짜 port를 둔다. bridge는 차례마다 준비한 답을 돌려준다.
 
 ```js
 function fakePorts({replies,over={}}){
@@ -993,9 +993,9 @@ test('pause waits for the turn and cancel closes prepared checks',async t=>{
 });
 ```
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-relay.test.mjs`. 예상: `ERR_MODULE_NOT_FOUND`
+- [x] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-relay.test.mjs`. 예상: `ERR_MODULE_NOT_FOUND`
 
-- [ ] **4단계: 판정 구현.**
+- [x] **4단계: 판정 구현.**
 
 ```ts
 export function decidePairTurn({pair,message}:{pair:PairRecord;message:PairMessage}):PairDecision{
@@ -1030,7 +1030,7 @@ export function decidePairTurn({pair,message}:{pair:PairRecord;message:PairMessa
 | `verdict`가 `fail` | `unmet` 검사나 finding이 하나 이상 있다. |
 | `hold`, `escalate` | `reason`은 spec 4.4의 값이다. |
 
-- [ ] **5단계: 차례 처리 구현.** 단계마다 `turn.step`을 먼저 저장한 뒤 일을 한다. 같은 단계를 다시 해도 결과가 같아야 한다.
+- [x] **5단계: 차례 처리 구현.** 단계마다 `turn.step`을 먼저 저장한 뒤 일을 한다. 같은 단계를 다시 해도 결과가 같아야 한다.
 
 | 단계 | 하는 일 |
 |---|---|
@@ -1073,9 +1073,9 @@ export function decidePairTurn({pair,message}:{pair:PairRecord;message:PairMessa
 
   모든 `resume`은 현재 HEAD를 `target.head`에 저장한다. 다른 작업의 commit이 멈춘 동안 이루어질 수 있기 때문이다.
 
-- [ ] **6단계: 시작 함수.** `startPairRelay`는 `startSupervisor`와 같은 분리 실행을 쓴다. 환경 변수는 `~/.arc/mcp/config.json`의 `env`만 넘긴다. 자식이 `processStartTime(process.pid)`로 자기 신원을 만들고 `claimGeneration`을 부른다. 시작한 쪽은 새 세대 파일을 5초까지 기다리고, 없으면 `PairError('relay_start_failed')`를 던진다. `mode: 'lost'`인 세대는 `paused/relay_lost`를 쓰고 바로 끝난다.
+- [x] **6단계: 시작 함수.** `startPairRelay`는 `startSupervisor`와 같은 분리 실행을 쓴다. 환경 변수는 `~/.arc/mcp/config.json`의 `env`만 넘긴다. 자식이 `processStartTime(process.pid)`로 자기 신원을 만들고 `claimGeneration`을 부른다. 시작한 쪽은 새 세대 파일을 5초까지 기다리고, 없으면 `PairError('relay_start_failed')`를 던진다. `mode: 'lost'`인 세대는 `paused/relay_lost`를 쓰고 바로 끝난다.
 
-- [ ] **7단계: 목록과 GREEN 확인.** `pair-relay.mjs`를 P1-T2와 같은 목록에 더하고 BUILD, MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
+- [x] **7단계: 목록과 GREEN 확인.** `pair-relay.mjs`를 P1-T2와 같은 목록에 더하고 BUILD, MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/runtime-cooperative.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/mcp-tools.test.mjs

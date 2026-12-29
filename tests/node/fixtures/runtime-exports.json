@@ -323,6 +323,17 @@
       ],
       "standalone": "ok"
     },
+    "pair-relay.mjs": {
+      "exports": [
+        "composeTurnBrief",
+        "decidePairTurn",
+        "messageProblems",
+        "parsePairBlock",
+        "runPairRelay",
+        "startPairRelay"
+      ],
+      "standalone": "ok"
+    },
     "pair-store.mjs": {
       "exports": [
         "END_REASONS",
