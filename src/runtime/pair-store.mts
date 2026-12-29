@@ -170,7 +170,8 @@ export function validatePairRecord(value:unknown):PairRecord {
   || !nullable(value.turn,validTurn) || !array(value.rounds,validRound) || !array(value.requests,validRequest)
   || !nullable(value.staging,staging=>exact(staging,'fromFingerprint toFingerprint contentFingerprint fileSetChanged confirmCheckId')
    && hash(staging.fromFingerprint) && nullable(staging.toFingerprint,hash) && hash(staging.contentFingerprint)
-   && typeof staging.fileSetChanged==='boolean' && nullable(staging.confirmCheckId,text))
+   && typeof staging.fileSetChanged==='boolean' && nullable(staging.confirmCheckId,text)
+   && (staging.confirmCheckId===null || staging.toFingerprint!==null))
   || !array(value.deferredFindings,object) || !exact(value.relay,'generation restarts') || !count(value.relay.generation) || !count(value.relay.restarts)
   || !nullable(value.attention,object) || !nullable(value.previousPairId,id=>matches(id,PAIR_ID))
   || !hash(value.watchTokenHash) || !date(value.createdAt) || !date(value.updatedAt))throw new PairError('record_corrupt');

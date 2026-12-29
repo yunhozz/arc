@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {appendMessage, createPairRecord, readPairRecord, claimGeneration, listControls, writeBrief, writeControl, readControlResult, markSeen, createPairToken} from '../../lib/runtime/pair-store.mjs';
-import {composeTurnBrief, decidePairTurn, messageProblems, parsePairBlock, runPairRelay, startPairRelay} from '../../lib/runtime/pair-relay.mjs';
+import {composeTurnBrief, decidePairTurn, fixRoundsUsed, messageProblems, openQuestionIds, parsePairBlock, requestedChecks, reviewDiffPath, reviewTargets, runPairRelay, startPairRelay} from '../../lib/runtime/pair-relay.mjs';
 import {AT, PAIR_ID, SHA, member, pairHome, pairRecord} from './pair-fixtures.mjs';
 import {fingerprintRequest} from '../../lib/runtime/store.mjs';
 import {installPsStub} from './fixtures/ps-stub.mjs';
@@ -71,7 +71,7 @@ test('the last complete block wins and partner text stays data',()=>{
 function fakePorts({replies,over={},holdRequest}){
  const calls=[],briefs=[],leases=new Map([['impl-1',{dispatchId:'impl-1',route:'bridge',state:'completed',segment:0,resultPath:'impl-1:0',timeoutMinutes:60,reasons:[],updatedAt:'2026-12-29T00:00:00.000Z'}]]);
  const state={revision:1,intents:[],checks:[],findings:[],requests:[]};let clock=Date.parse('2026-12-29T00:00:00Z'),turn=0;const texts=new Map();
- const answer=dispatchId=>{const lease=leases.get(dispatchId);const reply=replies[turn++];texts.set(lease.resultPath,`<!-- arc-pair-message:begin -->\n${JSON.stringify(reply)}\n<!-- arc-pair-message:end -->`);};
+ const answer=dispatchId=>{const lease=leases.get(dispatchId);const {kind,seq,body}=replies[turn++]??{},reply={kind,seq,body};texts.set(lease.resultPath,`<!-- arc-pair-message:begin -->\n${JSON.stringify(reply)}\n<!-- arc-pair-message:end -->`);};
  const ports={now:()=>clock,sleep:async ms=>{clock+=ms;},snapshot:async()=>({head:'a'.repeat(40),changed:{'src/a.mjs':'1'}}),
   cooperative:async(command,input,delegation)=>{
    if(command==='status')return {decision:'allow',state:structuredClone(state),changeFingerprints:{tasks:{T1:SHA('d')},content:{tasks:{T1:SHA('c')}}}};
@@ -202,8 +202,8 @@ test('pause waits for the turn and cancel closes prepared checks',async t=>{
 });
 
 test('an unsupported pair kind never proceeds to a turn',async t=>{
- const f=await relay(t,{replies:[done(1)]},{kind:'review-fix'});
- assert.throws(()=>decidePairTurn({pair:pairRecord({kind:'review-fix'}),message:{...done(1),from:I}}),{code:'kind_unsupported'});
+ const f=await relay(t,{replies:[done(1)]},{kind:'review-observation'});
+ assert.throws(()=>decidePairTurn({pair:pairRecord({kind:'review-observation'}),message:{...done(1),from:I}}),{code:'kind_unsupported'});
  await assert.rejects(f.run(1),{code:'kind_unsupported'});
  assert.deepEqual(f.calls,[]);
 });
@@ -1229,4 +1229,655 @@ test('service attach through the relay resumes a native-absent pair and rotates 
  assert.deepEqual([pair.state,pair.turn.seq,pair.members[0].agentId,pair.members[0].absences],['open',1,'native-new',1]);
  assert.equal((await waitPairTurn({userHome:f.home,env:{},input:{tokens:[old.token],waitMs:0}},deps)).error.code,'pair_token_invalid');
  assert.equal((await waitPairTurn({userHome:f.home,env:{},input:{tokens:[result.token],waitMs:0}},deps)).status,'your_turn');
+});
+
+const R='arc_reviewer';
+const issue=(id,severity='high',location='src/a.mjs:1')=>({id,severity,location,summary:'s',expected:'e',actual:'a'});
+const reviewed=(seq,result,{resolved=[],findings=[]}={})=>({kind:'verdict',seq,from:R,to:I,body:{result,checks:[],criteria:[{id:'C1',verdict:result==='pass'?'proven':'unmet',evidence:'review'}],findings,resolvedFindingIds:resolved}});
+const asked=seq=>({kind:'question',seq,from:R,to:I,body:{to:I,questions:[{id:'Q1',text:'why',reason:'r',refs:[]}]}});
+const answered=(seq,kind='cited')=>({kind:'answer',seq,from:I,to:R,body:{answers:[{questionId:'Q1',class:kind,text:'t',refs:['src/a.mjs:1'],command:null,exitCode:null,limits:null}]}});
+const request=n=>({id:'Q'+n,from:R,to:I,questionRef:`pair:${PAIR_ID}:${n}`,answerRef:null,command:null,exitCode:null,contentFingerprint:SHA('c'),evidencePath:null,limits:null});
+const finalFix=(over={})=>pairRecord({kind:'final-test-fix',taskId:'FU1',findings:[{id:'X1',severity:'high'}],turn:{...pairRecord().turn,next:'fix'},
+ members:[member(I),member(T,{start:'on-demand',dispatchId:null,prepare:{role:T,taskId:'final',mode:'final',finalScope:'recheck'}})],...over});
+const reviewFix=(over={})=>finalFix({kind:'review-fix',members:[member(I),member(R,{start:'resume',dispatchId:'rev-1'}),
+ member(T,{part:'confirmer',start:'resume',dispatchId:'test-1',gateSnapshot:{state:'completed',updatedAt:AT}})],...over});
+const staging=(over={})=>({fromFingerprint:SHA('d'),toFingerprint:SHA('e'),contentFingerprint:SHA('c'),fileSetChanged:true,confirmCheckId:null,...over});
+const ended=(state,reason)=>({type:'end',state,reason});
+
+test('final-stage pairs hand over, count every fix and wait for staging',()=>{
+ const decide=(pair,message,stagingNeeded)=>decidePairTurn({pair,message,stagingNeeded});
+ const fixed={...done(1,['X1']),from:I},pass={...judged(2,'pass'),from:T},fail={...judged(2,'fail'),from:T};
+ assert.deepEqual(decide(finalFix({rounds:[round(1,I)]}),fixed),{type:'hand',to:T,next:'verify'});
+ assert.deepEqual(decide(reviewFix({rounds:[round(1,I)]}),fixed),{type:'hand',to:R,next:'verify'});
+ const tested=[round(1,I),round(2,T,checks('proven','proven'))];
+ assert.deepEqual(decide(finalFix({rounds:tested}),pass),ended('passed','verified'));
+ assert.deepEqual(decide(finalFix({rounds:tested}),pass,true),{type:'pause',reason:'staging'});
+ assert.deepEqual(decide(reviewFix({rounds:[round(1,I),round(2,R)]}),reviewed(2,'pass',{resolved:['X1']}),true),{type:'pause',reason:'staging'});
+ const tries=count=>finalFix({rounds:Array.from({length:count},(_,i)=>[round(2*i+1,I),round(2*i+2,T,checks('unmet','proven'))]).flat()});
+ assert.equal(fixRoundsUsed(tries(3)),3);
+ assert.deepEqual(decide(tries(2),fail),{type:'hand',to:I,next:'fix'});
+ assert.deepEqual(decide(tries(3),fail),ended('escalated','fix_limit_reached'));
+});
+
+test('the staged confirmation needs its own complete checks',()=>{
+ const confirm=(...verdicts)=>({...round(3,T,checks(...verdicts)),officialFingerprint:SHA('e')});
+ const pair=(...verdicts)=>reviewFix({staging:staging(),rounds:[round(1,I),round(2,R),confirm(...verdicts)]});
+ const pass={...judged(3,'pass'),from:T};
+ assert.deepEqual(decidePairTurn({pair:pair('proven','proven'),message:pass,stagingNeeded:true}),ended('passed','resolved'));
+ assert.deepEqual(decidePairTurn({pair:pair('proven','cancelled'),message:pass}),{type:'remaining',to:T,checkIds:['K2']});
+ assert.deepEqual(decidePairTurn({pair:pair('unmet','proven'),message:{...judged(3,'fail'),from:T}}),{type:'hand',to:I,next:'fix'});
+});
+
+test('review questions, answers and out-of-scope findings follow the approved limits',()=>{
+ const decide=(over,message)=>decidePairTurn({pair:reviewFix({rounds:[round(1,I)],...over}),message});
+ assert.deepEqual(decide({requests:[request(1)]},asked(2)),{type:'hand',to:I,next:'answer'});
+ assert.deepEqual(decide({requests:[1,2,3,4].map(request)},asked(8)),ended('escalated','request_limit_reached'));
+ for(const [kind,expected] of [['cited',{type:'hand',to:R,next:'verify'}],['needs_change',ended('escalated','needs_change')],['conflict',ended('escalated','criteria_conflict')],['unanswerable',ended('escalated','unanswerable')]])
+  assert.deepEqual(decide({requests:[request(1)]},answered(3,kind)),expected);
+ assert.deepEqual(decide({},reviewed(2,'fail',{findings:[issue('N1','critical')]})),{type:'hand',to:I,next:'fix'});
+ assert.deepEqual(decide({},reviewed(2,'fail',{findings:[issue('N1','high','docs/x.md:3')]})),ended('escalated','scope_expansion'));
+});
+
+test('final-stage messages must answer for every finding',()=>{
+ const turn=(actor,next,over={})=>reviewFix({rounds:[round(1,I)],turn:{...pairRecord().turn,seq:2,actor,next},...over});
+ const fields=(pair,{kind,body})=>messageProblems({pair,role:pair.turn.actor,seq:2,kind,body}).map(item=>item.field);
+ const judge=turn(R,'verify');
+ assert.deepEqual(fields(judge,reviewed(2,'pass',{resolved:['X1'],findings:[issue('N1','low')]})),[]);
+ assert.deepEqual(fields(judge,reviewed(2,'pass')),['resolvedFindingIds']);
+ assert.deepEqual(fields(judge,reviewed(2,'pass',{resolved:['X1'],findings:[issue('N1')]})),['findings']);
+ assert.deepEqual(fields(judge,reviewed(2,'pass',{resolved:['X1','ZZ']})),['resolvedFindingIds']);
+ assert.deepEqual(fields(judge,reviewed(2,'fail',{resolved:['X1'],findings:[issue('N1','medium')]})),['findings']);
+ assert.deepEqual(fields(judge,{...reviewed(2,'fail'),body:{...reviewed(2,'fail').body,checks:judged(2,'fail').body.checks}}),['checks']);
+ assert.deepEqual(fields(judge,asked(2)),[]);
+ assert.deepEqual(fields(judge,{...asked(2),body:{...asked(2).body,to:T}}),['to']);
+ assert.deepEqual(fields(turn(I,'fix'),done(2,[])),['fixedFindingIds']);
+ assert.deepEqual(fields(turn(I,'fix',{rounds:[round(1,I),{...round(2,R),findingIds:['N1']}]}),done(2,['X1'])),['fixedFindingIds']);
+ assert.deepEqual(fields(turn(I,'answer',{requests:[request(1)]}),done(2,['X1'])),['kind']);
+ assert.deepEqual(fields(turn(T,'verify',{staging:staging()}),asked(2)),['kind']);
+ const brief=composeTurnBrief({pair:judge,role:R,next:'verify',message:null,diffPath:'/repo/.git/arc/review/x.diff'});
+ assert.match(brief,/\/repo\/\.git\/arc\/review\/x\.diff/);assert.match(brief,/"id":"X1"/);
+});
+
+test('an answer covers every question of the message',async t=>{
+ const home=await pairHome(t),two=asked(2),answer=answered(3);
+ two.body.questions.push({...two.body.questions[0],id:'Q2'});
+ const pair=reviewFix({requests:[{...request(1),questionRef:`pair:${PAIR_ID}:2`}],turn:{...pairRecord().turn,seq:3,actor:I,next:'answer'}});
+ await createPairRecord(home,pair);
+ await appendMessage(home,{version:1,pairId:PAIR_ID,...two,bodySha256:SHA('b'),source:'pair-tool',createdAt:AT});
+ const questionIds=await openQuestionIds(home,pair),problems=body=>messageProblems({pair,role:I,seq:3,kind:'answer',body,questionIds}).map(item=>item.field);
+ assert.deepEqual(questionIds,['Q1','Q2']);
+ assert.deepEqual(problems(answer.body),['answers']);
+ assert.deepEqual(problems({answers:[answer.body.answers[0],{...answer.body.answers[0],questionId:'Q2'}]}),[]);
+});
+
+async function finalRelay(t,record,replies,disk={}){
+ const origin=record.kind==='review-fix'?'final-review':'final-test',calls=[],diffs=[];
+ Object.assign(disk,{final:SHA('d'),content:SHA('c'),fileSet:{changes:[],untracked:[],unstaged:[]},...disk});
+ const descriptor=origin==='final-review'?{kind:'source-review',paths:['/repo/src']}:{kind:'final-test',finalScope:'initial'};
+ const state={revision:1,intents:[],requests:[],tasks:[{id:'FU1',status:'pending',followUp:{findingIds:['X1']}}],
+  checks:[{id:'found',scope:'final',operation:origin==='final-review'?'review':'check',descriptor}],findings:[{id:'X1',scope:'final',origin,status:'open',checkId:'found'}]};
+ const cooperative=async(command,input)=>{
+  if(command==='status')return {decision:'allow',state:structuredClone(state),changeFingerprints:{tasks:{FU1:SHA('d')},final:disk.final,content:{tasks:{FU1:SHA('c')},final:disk.content}}};
+  assert.ok(!state.requests.some(entry=>entry.requestId===input.requestId),'repeated '+input.requestId);
+  const stored={requestId:input.requestId,decision:{decision:'allow',persisted:true,ruleIds:[]}};
+  state.requests.push(stored);state.revision++;
+  if(command==='record'){calls.push(['resolve',input.evidence.data.id.replace(/^pair-.*:failure$/,'failure')]);state.findings.find(entry=>entry.id===input.evidence.data.id).status='resolved';}
+  if(command==='prepare'){
+   const {descriptor:requested,findingIds=[]}=input.arguments;
+   if(input.operation==='review')assert.deepEqual(requested.paths,['/repo/src']);
+   calls.push(['prepare',requested.finalScope??'review',findingIds.length]);
+   state.intents.push({requestId:input.requestId,operation:input.operation,scope:'final',status:'prepared',descriptor:requested,findingIds,changeFingerprint:input.arguments.changeFingerprint});
+  }
+  if(command==='result'){
+   const intent=state.intents.find(entry=>entry.requestId===input.intentId);intent.status=input.result.status;
+   calls.push(['result',input.result.status]);
+   if(intent.status==='succeeded')for(const entry of state.findings)if(intent.findingIds.includes(entry.id))entry.status='closed';
+   if(intent.status==='failed'){state.findings.push({id:intent.requestId+':failure',scope:'final',origin,status:'open',checkId:intent.requestId});stored.decision={decision:'hold',persisted:true,ruleIds:['cooperative.verification-failed']};}
+  }
+  return stored.decision;
+ };
+ const f=await relay(t,{replies,over:{cooperative,fileSet:async()=>structuredClone(disk.fileSet),writeReviewDiff:async({seq})=>{diffs.push(seq);return '/diff/'+seq;}}},record);
+ for(const id of ['rev-1','test-1'])if(record.members.some(entry=>entry.dispatchId===id))f.leases.set(id,{...f.leases.get('impl-1'),dispatchId:id});
+ return {...f,final:state,recorded:calls,diffs,disk};
+}
+const untrackedFile={changes:[],untracked:['src/new.mjs'],unstaged:[]};
+const stagedFile={changes:[{path:'src/new.mjs',status:'A',oldMode:'000000',newMode:'100644'}],untracked:[],unstaged:[]};
+
+test('a final-test pair records each recheck and closes every finding',async t=>{
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'fail'),done(3,['F1']),judged(4,'pass')]),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.endReason,pair.staging?.fileSetChanged],['passed','verified',false]);
+ assert.deepEqual(f.recorded,[['resolve','X1'],['prepare','recheck',1],['result','failed'],['resolve','X1'],['resolve','failure'],['prepare','recheck',2],['result','succeeded']]);
+ assert.ok(f.final.findings.every(entry=>entry.status==='closed'));
+});
+
+test('a review pair answers a question without a fix and defers minor findings',async t=>{
+ const f=await finalRelay(t,reviewFix(),[done(1,['X1']),asked(2),answered(3),reviewed(4,'pass',{resolved:['X1'],findings:[issue('N1','medium')]})]),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.endReason,pair.rounds.length,pair.requests.length],['passed','resolved',2,1]);
+ assert.deepEqual([pair.requests[0].questionRef,pair.requests[0].answerRef],[`pair:${PAIR_ID}:2`,`pair:${PAIR_ID}:3`]);
+ assert.deepEqual(pair.deferredFindings.map(entry=>[entry.id,entry.severity]),[['N1','medium']]);
+ assert.deepEqual(f.recorded.map(([name,value])=>name+':'+value),['resolve:X1','prepare:review','result:cancelled','prepare:review','result:succeeded']);
+ assert.deepEqual(f.diffs,[2,4]);
+});
+
+for(const [name,record,replies,member] of [
+ ['final-test',finalFix(),[done(1,['X1']),judged(2,'pass'),judged(3,'pass')],'test-1'],
+ ['review',reviewFix(),[done(1,['X1']),reviewed(2,'pass',{resolved:['X1']}),judged(3,'pass')],'test-1'],
+])test(`a changed file set waits for one staging and one confirmation (${name})`,async t=>{
+ const f=await finalRelay(t,record,replies,{fileSet:untrackedFile}),paused=await f.run(1);
+ assert.deepEqual([paused.state,paused.pauseReason],['paused','staging']);
+ assert.deepEqual(paused.staging,staging({toFingerprint:null}));
+ await writeControl(f.home,PAIR_ID,{requestId:'early',action:'resume'});
+ assert.deepEqual([(await f.run(2)).pauseReason,f.recorded.some(entry=>entry[1]==='staged')],['staging',false]);
+ Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});
+ await writeControl(f.home,PAIR_ID,{requestId:'staged',action:'resume'});
+ const pair=await f.run(3);
+ assert.equal(pair.state,'passed');
+ assert.deepEqual(f.recorded.slice(-2),[['prepare','staged',0],['result','succeeded']]);
+ assert.deepEqual(pair.staging,staging({confirmCheckId:f.final.intents.at(-1).requestId}));
+ assert.deepEqual(f.calls.at(-1),['resume',member]);
+});
+
+test('content changed while the pair waits for staging is not confirmed',async t=>{
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'pass')],{fileSet:untrackedFile});await f.run(1);
+ Object.assign(f.disk,{final:SHA('e'),content:SHA('f'),fileSet:stagedFile});
+ await writeControl(f.home,PAIR_ID,{requestId:'staged',action:'resume'});
+ const pair=await f.run(2);assert.deepEqual([pair.state,pair.pauseReason],['paused','content_changed']);
+});
+
+test('an answer that changes files pauses the pair',async t=>{
+ const f=await finalRelay(t,reviewFix(),[done(1,['X1']),asked(2),answered(3)]),{resumeDispatch}=f.ports;
+ f.ports.resumeDispatch=async(id,brief)=>{const out=await resumeDispatch(id,brief);if(id==='impl-1')f.disk.content=SHA('f');return out;};
+ const pair=await f.run(1);assert.deepEqual([pair.state,pair.pauseReason],['paused','content_changed']);
+});
+
+for(const step of ['receive','validate','observe','record','resolve','prepare','hand'])test(`a review relay that dies before ${step} continues without repeating work`,async t=>{
+ const f=await finalRelay(t,reviewFix(),[done(1,['X1']),asked(2),answered(3),reviewed(4,'fail'),done(5,['X1']),reviewed(6,'pass',{resolved:['X1']})]);let hits=0;
+ await assert.rejects(f.run(1,{beforeStep:async name=>{if(name===step&&++hits===2)throw Error('crash');}}),/crash/);
+ const pair=await f.run(2);
+ assert.deepEqual([pair.state,pair.rounds.length,pair.requests.length],['passed',4,1]);
+ assert.equal(f.calls.filter(([name])=>name==='resume').length,5);
+});
+
+const inOrder=findings=>findings.map(({id,status})=>id+':'+status);
+const deliveries=f=>f.calls.filter(([name])=>['run','resume'].includes(name));
+const resumePair=(f,requestId,over={})=>writeControl(f.home,PAIR_ID,{requestId,action:'resume',...over});
+const messageOf=(message,over={})=>({version:1,pairId:PAIR_ID,...message,bodySha256:SHA('b'),source:'pair-tool',createdAt:AT,...over});
+
+test('all checks count only at one content and a repeated gap ends the pair',()=>{
+ const part=(seq,verdicts,over={})=>({...round(seq,T,checks(...verdicts)),...over});
+ const decide=(...rounds)=>decidePairTurn({pair:finalFix({rounds:[round(1,I),...rounds]}),message:{...judged(9,'pass'),from:T}});
+ const first=part(2,['proven','cancelled']);
+ assert.deepEqual(decide(first),{type:'remaining',to:T,checkIds:['K2']});
+ assert.deepEqual(decide(first,part(3,['cancelled','proven'])),ended('passed','verified'));
+ assert.deepEqual(decide(first,part(3,['cancelled','proven'],{contentFingerprint:SHA('f')})),ended('escalated','execution_failed'));
+ // The passes before staging do not count for the confirmation of the same content.
+ const waiting=finalFix({staging:staging(),rounds:[round(1,I),part(2,['proven','proven'])],
+  turn:{...pairRecord().turn,seq:3,actor:T,next:'verify',contentBefore:{fingerprint:SHA('c'),outside:{}}}});
+ assert.deepEqual(requestedChecks(waiting,waiting.turn).map(check=>check.id),['K1','K2']);
+ const reviewer=reviewFix({turn:{...waiting.turn,actor:R}});
+ assert.deepEqual(requestedChecks(reviewer,reviewer.turn),[]);
+});
+
+test('a new finding is inside the scope only by a plain worktree path',()=>{
+ const decide=(location,allowedPaths)=>decidePairTurn({pair:reviewFix({rounds:[round(1,I)],...(allowedPaths?{allowedPaths}:{})}),
+  message:reviewed(2,'fail',{findings:[issue('N1','high',location)]})});
+ const fix={type:'hand',to:I,next:'fix'},stop=ended('escalated','scope_expansion');
+ for(const location of ['src/a.mjs:12','src/a.mjs:12-40','src/a.mjs','src/deep/b.mjs:1','src/a:b.mjs:3','src'])assert.deepEqual(decide(location),fix,location);
+ for(const location of ['/repo/src/a.mjs:1','src/../docs/x.md:3','../src/a.mjs:1','./src/a.mjs:1','srcs/a.mjs:1','C:/src/a.mjs:1','src\\a.mjs:1',':1'])
+  assert.deepEqual(decide(location),stop,location);
+ assert.deepEqual(decide('src/a.mjs:2',['src/a.mjs']),fix);
+ assert.deepEqual(decide('src',['src/lib/']),stop);
+ assert.deepEqual(decidePairTurn({pair:reviewFix({rounds:[round(1,I)]}),message:reviewed(2,'fail',{findings:[issue('X1','high','docs/x.md:3')]})}),fix);
+});
+
+test('the Reviewer answers for the findings of a failed confirmation',()=>{
+ const pair=reviewFix({rounds:[round(1,I),{...round(2,R),findingIds:['X1','N1']},round(3,I),round(4,R),{...round(5,T,checks('unmet','proven')),findingIds:['F1']},round(6,I)],
+  turn:{...pairRecord().turn,seq:7,actor:R,next:'verify'}});
+ assert.deepEqual(reviewTargets(pair),['X1','N1','F1']);
+ const fields=resolved=>messageProblems({pair,role:R,seq:7,kind:'verdict',body:reviewed(7,'pass',{resolved}).body}).map(item=>item.field);
+ assert.deepEqual([fields(['X1','N1']),fields(['X1','N1','F1'])],[['resolvedFindingIds'],[]]);
+ const fixing={...pair,rounds:pair.rounds.slice(0,5),turn:{...pair.turn,seq:6,actor:I,next:'fix'}};
+ assert.deepEqual(messageProblems({pair:fixing,role:I,seq:6,kind:'work_done',body:done(6,['F1']).body}),[]);
+ assert.deepEqual(messageProblems({pair:fixing,role:I,seq:6,kind:'work_done',body:done(6,['X1']).body}).map(item=>item.field),['fixedFindingIds']);
+ assert.match(composeTurnBrief({pair:fixing,role:I,next:'fix',message:null}),/"findingIds":\["F1"\]/);
+});
+
+test('review messages reject contradictions, unknown severities and incomplete questions or answers',()=>{
+ const judge=reviewFix({rounds:[round(1,I)],turn:{...pairRecord().turn,seq:2,actor:R,next:'verify'}});
+ const fields=(pair,kind,body)=>messageProblems({pair,role:pair.turn.actor,seq:2,kind,body}).map(item=>item.field);
+ const verdictOf=(...args)=>reviewed(2,...args).body;
+ assert.deepEqual(fields(judge,'verdict',verdictOf('pass',{resolved:['X1'],findings:[issue('X1','low')]})),['findings']);
+ assert.deepEqual(fields(judge,'verdict',verdictOf('fail',{resolved:['X1'],findings:[issue('N1','HIGH')]})),['findings']);
+ assert.deepEqual(fields(judge,'verdict',{...verdictOf('pass',{resolved:['X1']}),criteria:[{id:'C1',verdict:'unverified',evidence:'x'}]}),['criteria']);
+ const {questions:[question]}=asked(2).body;
+ for(const questions of [[],[question,question],[1,2,3,4].map(n=>({...question,id:'Q'+n})),[{...question,refs:'src/a.mjs:1'}]])
+  assert.deepEqual(fields(judge,'question',{to:I,questions}),['questions']);
+ const answering={...judge,requests:[request(1)],turn:{...judge.turn,actor:I,next:'answer'}},{answers:[answer]}=answered(2).body;
+ for(const change of [{class:'other'},{questionId:'Q9'},{refs:[]},{refs:['src/a.mjs']},{exitCode:'0'}])
+  assert.deepEqual(fields(answering,'answer',{answers:[{...answer,...change}]}),['answers'],JSON.stringify(change));
+ assert.deepEqual(fields(answering,'answer',{answers:[{...answer,class:'unanswerable',refs:[]}]}),[]);
+ assert.deepEqual(fields(answering,'answer',{answers:[answer,answer]}),['answers']);
+ for(const pair of [judge,answering])assert.deepEqual(fields(pair,'escalate',{reason:'scope_expansion',detail:'d',refs:[]}),[]);
+ assert.deepEqual(fields(finalFix({turn:{...judge.turn,actor:T}}),'question',asked(2).body),['kind']);
+ const task=pairRecord({turn:{...pairRecord().turn,seq:2,actor:T,next:'verify'}});
+ assert.deepEqual(fields(task,'question',asked(2).body),['kind']);
+});
+
+test('final-stage briefs carry the findings and the form of the turn',()=>{
+ const pair=reviewFix({rounds:[round(1,I)],requests:[request(2)],turn:{...pairRecord().turn,seq:3,actor:I,next:'answer'}});
+ const answer=composeTurnBrief({pair,role:I,next:'answer',message:asked(2)});
+ assert.match(answer,/"kind":"answer","seq":3/);assert.match(answer,/answers\[\{questionId, class, text, refs, command, exitCode, limits\}\]/);assert.match(answer,/Do not change files/);
+ const review=composeTurnBrief({pair:{...pair,turn:{...pair.turn,actor:R,next:'verify'}},role:R,next:'verify',message:null,diffPath:'/d'});
+ assert.match(review,/"checks":\[\]/);assert.match(review,/questions\[\{id, text, reason, refs\}\]/);
+ const confirm=composeTurnBrief({pair:finalFix({staging:staging(),turn:{...pair.turn,actor:T,next:'verify'}}),role:T,next:'verify',message:null});
+ assert.match(confirm,/"finalScope":"staged"/);
+ assert.equal(reviewDiffPath(pair,4),`/repo/.git/arc/review/${PAIR_ID}-4.diff`);
+});
+
+test('an unexecuted final check cancels the recheck and a repeated gap never records a pass',async t=>{
+ const partial=(seq,index)=>({kind:'verdict',seq,body:verdict('pass',{checks:[verdict('pass').body.checks[index]]}).body});
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),partial(2,0),partial(3,1)]),pair=await f.run(1);
+ assert.deepEqual([pair.state,f.recorded],['passed',[['resolve','X1'],['prepare','recheck',1],['result','cancelled'],['prepare','recheck',1],['result','succeeded']]]);
+ assert.deepEqual(pair.rounds.slice(1).map(entry=>entry.checks.map(check=>check.checkId+check.verdict)),[['K1proven','K2cancelled'],['K2proven']]);
+ assert.equal(new Set(pair.rounds[1].checks.map(check=>check.intentId)).size,1);
+ const none=seq=>({kind:'verdict',seq,body:verdict('pass',{checks:[]}).body});
+ const gap=await finalRelay(t,finalFix(),[done(1,['X1']),none(2),none(3)]),stopped=await gap.run(1);
+ assert.deepEqual([stopped.state,stopped.endReason],['escalated','execution_failed']);
+ assert.ok(gap.recorded.every(entry=>entry[1]!=='succeeded'));assert.deepEqual(inOrder(gap.final.findings),['X1:resolved']);
+});
+
+test('a minor finding is deferred once and leaves the list when it becomes serious',async t=>{
+ const minor=issue('N1','medium'),low=issue('N2','low');
+ const f=await finalRelay(t,reviewFix(),[done(1,['X1']),reviewed(2,'fail',{findings:[minor,low]}),done(3,['X1']),reviewed(4,'fail',{resolved:['X1'],findings:[{...low},{...minor,severity:'high'}]}),
+  done(5,['N1']),reviewed(6,'pass',{resolved:['X1','N1'],findings:[low]})]),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.rounds[1].findingIds,pair.rounds[3].findingIds],['passed',['X1'],['N1']]);
+ assert.deepEqual(pair.deferredFindings,[{id:'N2',severity:'low',location:'src/a.mjs:1',summary:'s',seq:2}]);
+});
+
+/** Runs generations to the end, stages once when the pair waits for it, and restarts after each crash. */
+async function finishRelay(f,{beforeStep}={}){
+ let crashes=0;
+ for(let generation=1;generation<12;generation++){
+  let pair;
+  try{pair=await f.run(generation,{beforeStep});}
+  catch(error){if(error.message!=='crash')throw error;crashes++;continue;}
+  if(pair.pauseReason!=='staging')return {pair,crashes};
+  Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});
+  await resumePair(f,'staged-'+generation);
+ }
+ throw Error('the pair did not end');
+}
+const stagedFlows={
+ 'final-test-fix':[finalFix,()=>[done(1,['X1']),judged(2,'fail'),done(3,['F1']),judged(4,'pass'),judged(5,'pass')]],
+ 'review-fix':[reviewFix,()=>[done(1,['X1']),asked(2),answered(3),reviewed(4,'fail'),done(5,['X1']),reviewed(6,'pass',{resolved:['X1']}),judged(7,'pass')]],
+};
+for(const [kind,[record,replies]] of Object.entries(stagedFlows)){
+ const flow=t=>finalRelay(t,record(),replies(),{fileSet:untrackedFile});
+ const finished=async(f,options)=>{
+  const {pair,crashes}=await finishRelay(f,options);
+  return {crashes,facts:{state:pair.state,rounds:pair.rounds.map(entry=>entry.seq),requests:pair.requests.length,staging:pair.staging,recorded:f.recorded,sent:deliveries(f)}};
+ };
+ test(`a ${kind} relay that dies before any step of the whole flow repeats nothing`,async t=>{
+  const {facts}=await finished(await flow(t));
+  assert.deepEqual([facts.state,facts.recorded.at(-1),facts.staging.confirmCheckId!==null],['passed',['result','succeeded'],true]);
+  let total=0;
+  await Promise.all(['wait','receive','validate','observe','record','resolve','prepare','hand'].map(async step=>{for(let at=1;;at++){
+   let hits=0;
+   const run=await finished(await flow(t),{beforeStep:async name=>{if(name===step&&++hits===at)throw Error('crash');}});
+   if(!run.crashes)break;
+   total++;
+   assert.deepEqual(run.facts,facts,`${step} ${at}`);
+  }}));
+  assert.ok(total>=30,String(total));
+ });
+ test(`a ${kind} relay that dies right after any record or delivery repeats nothing`,async t=>{
+  const {facts}=await finished(await flow(t));
+  for(let at=1;;at++){
+   const f=await flow(t);let hits=0;
+   for(const name of ['cooperative','prepareDispatch','runDispatch','resumeDispatch']){
+    const base=f.ports[name];
+    f.ports[name]=async(...args)=>{const out=await base(...args);if(args[0]!=='status'&&++hits===at)throw Error('crash');return out;};
+   }
+   const run=await finished(f);
+   if(!run.crashes){assert.ok(at>10);break;}
+   assert.deepEqual(run.facts,facts,'effect '+at);
+  }
+ });
+}
+
+test('cancel closes a prepared review once as not executed',async t=>{
+ for(const [record,replies,seq] of [[reviewFix(),[done(1,['X1']),asked(2)],2],[finalFix(),[done(1,['X1']),judged(2,'pass')],2]]){
+  const f=await finalRelay(t,record,replies);let sent=false;
+  const pair=await f.run(1,{beforeStep:async name=>{
+   if(!sent&&name==='wait'&&(await readPairRecord(f.home,PAIR_ID)).turn.seq===seq){sent=true;await writeControl(f.home,PAIR_ID,{requestId:'stop',action:'cancel'});}
+  }});
+  // The control is read before the next step, so the finished turn is not judged any more.
+  assert.deepEqual([pair.state,pair.endReason],['cancelled','orchestrator']);
+  assert.deepEqual(f.recorded.filter(([name])=>name==='result'),[['result','cancelled']]);
+  assert.ok(f.final.intents.every(intent=>intent.status==='cancelled'));
+ }
+});
+
+test('a pause with a prepared review closes it and the resumed turn prepares another',async t=>{
+ const f=await finalRelay(t,reviewFix(),[done(1,['X1']),reviewed(2,'pass',{resolved:['X1']})]),write=f.ports.writeReviewDiff;
+ f.ports.writeReviewDiff=async()=>{throw Error('disk full /private/secret');};
+ const paused=await f.run(1);
+ assert.deepEqual([paused.pauseReason,paused.attention.role,paused.attention.detail],['environment_blocked',R,'review_diff_failed']);
+ assert.ok(!JSON.stringify(paused).includes('disk full'));
+ assert.deepEqual(f.recorded,[['resolve','X1'],['prepare','review',1],['result','cancelled']]);
+ assert.deepEqual(deliveries(f),[]);
+ f.ports.writeReviewDiff=write;await resumePair(f,'space');
+ assert.equal((await f.run(2)).state,'passed');
+ assert.deepEqual(f.recorded.slice(3),[['prepare','review',1],['result','succeeded']]);
+ assert.deepEqual(f.diffs,[2]);
+});
+
+test('a requested pause keeps the passed turn and then waits for staging',async t=>{
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'pass'),judged(3,'pass')],{fileSet:untrackedFile});
+ const paused=await f.run(1,{beforeStep:async name=>{
+  if(name==='record'&&(await readPairRecord(f.home,PAIR_ID)).turn.seq===2)await writeControl(f.home,PAIR_ID,{requestId:'hold-on',action:'pause'});
+ }});
+ assert.deepEqual([paused.pauseReason,paused.staging],['requested',null]);
+ await resumePair(f,'go');
+ assert.equal((await f.run(2)).pauseReason,'staging');
+ assert.deepEqual(f.recorded.filter(([name])=>name==='result'),[['result','succeeded']]);
+});
+
+test('staging that is needed before the check is not the staging after the pass',async t=>{
+ const needs=(seq,ids)=>{const message=done(seq,ids);message.body={...message.body,stagingRequired:[{path:'src/a.mjs',reason:'mode change'}]};return message;};
+ const f=await finalRelay(t,finalFix(),[needs(1,['X1']),judged(2,'pass'),judged(3,'fail'),needs(4,['F1']),judged(5,'pass'),judged(6,'pass')],{fileSet:untrackedFile});
+ const before=await f.run(1);
+ assert.deepEqual([before.pauseReason,before.staging,before.attention.paths],['staging',null,['src/a.mjs']]);
+ await resumePair(f,'s1');
+ const after=await f.run(2);
+ assert.deepEqual([after.pauseReason,after.staging.toFingerprint,after.rounds.length],['staging',null,2]);
+ Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});await resumePair(f,'s2');
+ // The confirmation failed, the fix needs staging first again, and the old confirmation data is gone.
+ const again=await f.run(3);
+ assert.deepEqual([again.pauseReason,again.staging,again.turn.seq,again.attention.paths],['staging',null,4,['src/a.mjs']]);
+ f.disk.fileSet=untrackedFile;await resumePair(f,'s3');
+ assert.deepEqual([(await f.run(4)).pauseReason,(await readPairRecord(f.home,PAIR_ID)).staging.fromFingerprint],['staging',SHA('e')]);
+ Object.assign(f.disk,{final:SHA('f'),fileSet:stagedFile});await resumePair(f,'s4');
+ const pair=await f.run(5);
+ assert.deepEqual([pair.state,fixRoundsUsed(pair),pair.staging.toFingerprint],['passed',2,SHA('f')]);
+});
+
+test('a change that is already staged at the pass needs no confirmation',async t=>{
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'pass')],{fileSet:stagedFile}),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.staging.confirmCheckId,pair.staging.fileSetChanged],['passed',null,false]);
+ const outside={changes:[],untracked:['docs/new.md'],unstaged:['docs/x.md']};
+ assert.equal((await (await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'pass')],{fileSet:outside})).run(1)).state,'passed');
+});
+
+test('content restored after a change during the staging wait can still be confirmed',async t=>{
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'pass'),judged(3,'pass')],{fileSet:untrackedFile});await f.run(1);
+ Object.assign(f.disk,{final:SHA('e'),content:SHA('f'),fileSet:stagedFile});await resumePair(f,'changed');
+ assert.equal((await f.run(2)).pauseReason,'content_changed');
+ assert.equal((await readControlResult(f.home,PAIR_ID,'changed')).code,'resume_condition_unmet');
+ await resumePair(f,'still');assert.equal((await f.run(3)).pauseReason,'content_changed');
+ assert.ok(f.recorded.every(entry=>entry[1]!=='staged'));
+ f.disk.content=SHA('c');await resumePair(f,'restored');
+ const pair=await f.run(4);
+ assert.deepEqual([pair.state,f.recorded.slice(-2)],['passed',[['prepare','staged',0],['result','succeeded']]]);
+});
+
+test('files changed during the confirmation void it',async t=>{
+ const f=await finalRelay(t,reviewFix(),[done(1,['X1']),reviewed(2,'pass',{resolved:['X1']}),judged(3,'pass'),judged(4,'pass')],{fileSet:untrackedFile}),{resumeDispatch}=f.ports;
+ await f.run(1);Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});
+ f.ports.resumeDispatch=async(id,brief)=>{const out=await resumeDispatch(id,brief);if(id==='test-1'&&f.disk.content===SHA('c')&&!f.voided){f.voided=true;f.disk.content=SHA('f');}return out;};
+ await resumePair(f,'staged');
+ const paused=await f.run(2);
+ assert.deepEqual([paused.pauseReason,paused.staging.confirmCheckId,f.recorded.at(-1)],['content_changed',null,['result','cancelled']]);
+ f.disk.content=SHA('c');await resumePair(f,'restored');
+ const pair=await f.run(3);assert.deepEqual([pair.state,pair.turn.actor],['passed',T]);
+});
+
+test('a commit of another task between turns renews the resolution and the confirmation target',async t=>{
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'fail'),done(3,['F1']),judged(4,'pass'),judged(5,'pass')],{fileSet:untrackedFile});
+ let head='a'.repeat(40);f.ports.snapshot=async()=>({head,changed:{'src/a.mjs':'1'}});
+ const pauseAt=(requestId,seq,step)=>({beforeStep:async name=>{if(name===step&&(await readPairRecord(f.home,PAIR_ID)).turn.seq===seq)await writeControl(f.home,PAIR_ID,{requestId,action:'pause'}).catch(()=>{});}});
+ assert.equal((await f.run(1,pauseAt('p1',3,'resolve'))).pauseReason,'requested');
+ // The pair paused after the resolution at the old fingerprint.
+ head='b'.repeat(40);f.disk.final=SHA('1');await resumePair(f,'r1');
+ const waiting=await f.run(2);
+ assert.deepEqual([waiting.pauseReason,waiting.target.head,waiting.staging.fromFingerprint],['staging',head,SHA('1')]);
+ Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});await resumePair(f,'r2');
+ f.ports.runDispatch=async()=>{throw Error('unexpected');};
+ const {resumeDispatch}=f.ports;
+ f.ports.resumeDispatch=async()=>({decision:'hold',reasons:[{code:'capacity_exhausted'}]});
+ assert.equal((await f.run(3)).pauseReason,'capacity_exhausted');
+ f.ports.resumeDispatch=resumeDispatch;head='c'.repeat(40);f.disk.final=SHA('2');await resumePair(f,'r3');
+ const pair=await f.run(4);
+ assert.deepEqual([pair.state,pair.staging.toFingerprint,pair.rounds.at(-1).officialFingerprint],['passed',SHA('2'),SHA('2')]);
+});
+
+test('a file that is unstaged again during the confirmation waits for staging once more',async t=>{
+ const f=await finalRelay(t,finalFix(),[done(1,['X1']),judged(2,'pass'),judged(3,'pass'),judged(4,'pass')],{fileSet:untrackedFile}),{resumeDispatch}=f.ports;
+ await f.run(1);Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});await resumePair(f,'staged');let moved=false;
+ f.ports.resumeDispatch=async(id,brief)=>{const out=await resumeDispatch(id,brief);if(!moved){moved=true;Object.assign(f.disk,{final:SHA('d'),fileSet:untrackedFile});}return out;};
+ const paused=await f.run(2);
+ assert.deepEqual([paused.pauseReason,paused.staging.toFingerprint,paused.rounds.length,f.recorded.at(-1)],['staging',null,2,['result','cancelled']]);
+ Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});await resumePair(f,'again');
+ assert.equal((await f.run(3)).state,'passed');
+});
+
+test('a Reviewer checks again with the answer when the answering turn changed files',async t=>{
+ const f=await finalRelay(t,reviewFix(),[done(1,['X1']),asked(2),answered(3),reviewed(4,'pass',{resolved:['X1']})]),{resumeDispatch}=f.ports;let brief='';
+ f.ports.resumeDispatch=async(id,text)=>{brief=text;const out=await resumeDispatch(id,text);if(id==='impl-1')f.disk.content=SHA('f');return out;};
+ const paused=await f.run(1);assert.deepEqual([paused.pauseReason,paused.requests[0].answerRef],['content_changed',`pair:${PAIR_ID}:3`]);
+ await resumePair(f,'reviewed');
+ const pair=await f.run(2);
+ assert.deepEqual([pair.state,pair.rounds.at(-1).contentFingerprint,fixRoundsUsed(pair)],['passed',SHA('f'),1]);
+ assert.match(brief,/"kind":"answer","seq":3/);
+});
+
+/** Plays native members: attaches the one the relay asks for and sends its next message through the pair tool. */
+function playNative(f,messages){
+ const asked=[],{sleep}=f.ports;let count=0;
+ f.ports.sleep=async ms=>{
+  await sleep(ms);
+  const {attention,turn,members}=await readPairRecord(f.home,PAIR_ID);
+  if(['start_member','wake_member'].includes(attention?.code)){
+   asked.push(attention.code+':'+attention.role);
+   const dispatchId='native-'+attention.role;
+   if(attention.code==='start_member')f.leases.set(dispatchId,{...f.leases.get('impl-1'),dispatchId,route:'native',state:'running'});
+   await writeControl(f.home,PAIR_ID,{requestId:'attach-'+(++count),action:'attach',role:attention.role,agentId:'agent-'+attention.role,tokenHash:SHA('9'),...(attention.code==='start_member'?{dispatchId}:{})});
+  }else if(turn.status==='active'&&members.find(entry=>entry.role===turn.actor).route==='native'){
+   await appendMessage(f.home,messageOf({to:null,...messages.shift(),from:turn.actor},{createdAt:new Date(f.ports.now()).toISOString()}));
+  }
+ };
+ return asked;
+}
+test('a native final Tester starts on demand under its own agent ID',async t=>{
+ const record=finalFix({members:[member(I),member(T,{route:'native',start:'on-demand',dispatchId:null})]});
+ const f=await finalRelay(t,record,[done(1,['X1']),done(3,['F1'])]),asked=playNative(f,[judged(2,'fail'),judged(4,'pass')]),pair=await f.run(1);
+ assert.deepEqual([pair.state,asked,f.final.intents.length],['passed',['start_member:'+T],2]);
+});
+
+test('native Reviewer and confirmer are woken once each, and the Reviewer can ask first',async t=>{
+ const native=(role,dispatchId,over={})=>member(role,{route:'native',start:'resume',dispatchId,agentId:'old-'+role,attached:AT,...over});
+ const record=reviewFix({members:[member(I),native(R,'rev-1'),native(T,'test-1',{part:'confirmer'})]});
+ const f=await finalRelay(t,record,[done(1,['X1']),answered(3)],{fileSet:untrackedFile}),actors=[],{cooperative}=f.ports;
+ for(const id of ['rev-1','test-1'])Object.assign(f.leases.get(id),{route:'native',nativeAgentId:'old'});
+ f.ports.cooperative=async(command,input,...rest)=>{if(command==='prepare')actors.push(input.arguments.actor);return cooperative(command,input,...rest);};
+ const woken=playNative(f,[asked(2),reviewed(4,'pass',{resolved:['X1']}),judged(5,'pass')]);
+ const paused=await f.run(1);
+ assert.deepEqual([paused.pauseReason,woken],['staging',['wake_member:'+R]]);
+ Object.assign(f.disk,{final:SHA('e'),fileSet:stagedFile});await resumePair(f,'staged');
+ const pair=await f.run(2);
+ assert.deepEqual([pair.state,woken,pair.requests.length],['passed',['wake_member:'+R,'wake_member:'+T],1]);
+ // A wake that the relay asked for is not an absence.
+ assert.deepEqual(pair.members.map(entry=>entry.absences),[0,0,0]);
+ assert.deepEqual(actors,[{id:'agent-'+R,role:'reviewer'},{id:'agent-'+R,role:'reviewer'},{id:'agent-'+T,role:'tester'}]);
+ assert.deepEqual(f.diffs,[2,4]);
+});
+
+test('a woken native member that stays silent pauses and a second silence ends the pair',async t=>{
+ const record=reviewFix({members:[member(I),member(R,{route:'native',start:'resume',dispatchId:'rev-1'}),member(T,{part:'confirmer',start:'resume',dispatchId:'test-1'})]});
+ const f=await finalRelay(t,record,[done(1,['X1'])]),{sleep}=f.ports;let attached=0;
+ Object.assign(f.leases.get('rev-1'),{route:'native'});
+ f.ports.sleep=async ms=>{await sleep(ms);const {attention}=await readPairRecord(f.home,PAIR_ID);
+  if(attention?.code==='wake_member')await writeControl(f.home,PAIR_ID,{requestId:'wake-'+(++attached),action:'attach',role:R,agentId:'rev-agent',tokenHash:SHA('9')});};
+ const paused=await f.run(1);
+ assert.deepEqual([paused.pauseReason,paused.attention.code,attached],['native_absent','wake_member',1]);
+ assert.deepEqual(f.recorded.at(-1),['result','cancelled']);
+ await writeControl(f.home,PAIR_ID,{requestId:'second',action:'attach',role:R,agentId:'rev-agent',tokenHash:SHA('9')});
+ const ended=await f.run(2);assert.deepEqual([ended.state,ended.endReason],['escalated','execution_failed']);
+});
+
+test('a resumed bridge member gets its saved assignment with its first turn only',async t=>{
+ const f=await finalRelay(t,reviewFix(),[done(1,['X1']),reviewed(2,'fail'),done(3,['X1']),reviewed(4,'pass',{resolved:['X1']})]),sent=[],{resumeDispatch}=f.ports;
+ await writeBrief(f.home,PAIR_ID,R,'Reviewer assignment brief');
+ f.ports.resumeDispatch=async(id,brief)=>{if(id==='rev-1')sent.push(brief);return resumeDispatch(id,brief);};
+ assert.equal((await f.run(1)).state,'passed');
+ assert.deepEqual(sent.map(brief=>brief.startsWith('Reviewer assignment brief\n\n')),[true,false]);
+ assert.match(sent[1],/\/diff\/4/);
+});
+
+for(const [name,record,replies] of [
+ ['review',reviewFix,[done(1,['X1']),reviewed(2,'pass',{resolved:['X1']}),reviewed(3,'pass',{resolved:['X1']})]],
+ ['final check',finalFix,[done(1,['X1']),judged(2,'pass'),judged(3,'pass')]],
+])test(`a ${name} result that is not current never passes the pair`,async t=>{
+ const f=await finalRelay(t,record(),replies),{cooperative}=f.ports;let stale=true;
+ f.ports.cooperative=async(command,input,...rest)=>{
+  const out=await cooperative(command,input,...rest);
+  if(command==='result'&&stale){stale=false;f.final.checks.push({id:input.intentId,status:'unverified',contentFingerprint:SHA('c')});return {...out,decision:'hold',ruleIds:['cooperative.verification-succeeded']};}
+  return out;
+ };
+ assert.equal((await f.run(1)).pauseReason,'content_changed');
+ await resumePair(f,'again');
+ const pair=await f.run(2);assert.deepEqual([pair.state,pair.turn.seq],['passed',3]);
+});
+
+/** A follow-up task whose finding comes from a real failed final check or review. */
+async function realFinalFixture(t,kind){
+ const fixture=await realCooperativeFixture(t),{cwd,workflowId,observed}=fixture,actor={id:'fixture',role:'orchestrator'};
+ const statePath=path.join(observed.gitCommonDir,'arc','workflows',workflowId,'state.json');
+ const edit=async change=>{const state=JSON.parse(await fs.readFile(statePath,'utf8'));change(state);await fs.writeFile(statePath,JSON.stringify(state));};
+ await edit(state=>{Object.assign(state.tasks[0],{paths:[path.join(cwd,'base.mjs')],requiredChecks:[],status:'committed'});state.assignments=[];state.intents=[];});
+ const cooperative=(command,input,delegation)=>runCooperativeCommand({cwd,workflowId,command,input,delegation});
+ const send=async(command,input)=>{
+  const {state}=await cooperative('status');
+  return cooperative(command,{expectedRevision:state.revision,actor,...input});
+ };
+ const review=kind==='review-fix',{changeFingerprints}=await cooperative('status');
+ const data={scope:'final',actor:review?{id:'rev-1',role:'reviewer'}:{id:'first-tester',role:'tester'},
+  descriptor:review?{kind:'source-review',paths:[path.join(cwd,'src')]}:{kind:'final-test',finalScope:'initial'},changeFingerprint:changeFingerprints.final};
+ const prepared=await send('prepare',{requestId:'found',operation:review?'review':'check',arguments:data});
+ assert.equal(prepared.decision,'allow',prepared.reason);
+ await send('result',{requestId:'found-result',intentId:'found',result:{status:'failed',messageRef:'fixture:found',data:{...data,verdict:'unmet'}}});
+ const finding='found:failure';
+ await edit(state=>{
+  state.tasks.push({...state.tasks[0],id:'FU1',paths:[path.join(cwd,'src')],status:'pending',followUp:{findingIds:[finding]}});
+  state.intents.push({requestId:'impl-assignment',operation:'assign-agent',taskId:'FU1',status:'succeeded',fingerprint:SHA('a'),correlation:'fixture',paths:[path.join(cwd,'src')],target:state.target});
+  state.assignments.push({intentId:'impl-assignment',taskId:'FU1',agentId:'impl-1',status:'active',source:'operator-attested',identityVerified:false});
+ });
+ const record={cwd,target:{realpath:cwd,head:observed.head,gitCommonDir:observed.gitCommonDir},delegatedBy:{actorId:'fixture',messageRef:'fixture:approve'},findings:[{id:finding,severity:'high'}]};
+ return {...fixture,record,cooperative,send,finding};
+}
+const realFlows={
+ 'final-test-fix':finding=>[done(1,[finding]),judged(2,'fail'),done(3,['F1']),judged(4,'pass'),judged(5,'fail'),done(6,['F1']),judged(7,'pass'),judged(8,'pass')],
+ 'review-fix':finding=>[done(1,[finding]),reviewed(2,'fail'),done(3,[finding]),reviewed(4,'pass',{resolved:[finding]}),judged(5,'fail'),done(6,['F1']),reviewed(7,'pass',{resolved:[finding,'F1']}),judged(8,'pass')],
+};
+for(const [kind,replies] of Object.entries(realFlows))test(`a real ${kind} follow-up fails, stages, fails its confirmation, passes and is accepted`,async t=>{
+ const {cwd,record,cooperative,send,finding}=await realFinalFixture(t,kind),{observeCooperativeTarget:observe}=await import('../../lib/runtime/scope.mjs');
+ const {readFileSetChanges,readReviewDiff}=await import('../../lib/runtime/git-evidence.mjs'),{snapshotWorktree}=await import('../../lib/runtime/role-observe.mjs');
+ const git=(...args)=>execFileSync('git',args,{cwd}),before=(await cooperative('status')).state,diffs=[];
+ const f=await relay(t,{replies:replies(finding),over:{cooperative,
+  snapshot:async()=>{const {head,entries}=await snapshotWorktree(cwd);return {head,changed:Object.fromEntries([...entries].map(([file,entry])=>[file,entry.slice(3)]))};},
+  fileSet:async()=>readFileSetChanges({target:await observe(cwd)}),
+  writeReviewDiff:async({seq,paths})=>{diffs.push(await readReviewDiff({target:await observe(cwd),paths}));return '/diff/'+seq;}}},(kind==='review-fix'?reviewFix:finalFix)(record));
+ for(const id of ['rev-1','test-1'])if(kind==='review-fix')f.leases.set(id,{...f.leases.get('impl-1'),dispatchId:id});
+ const {resumeDispatch}=f.ports;let fixes=0;
+ f.ports.resumeDispatch=async(id,brief)=>{if(id==='impl-1')await fs.writeFile(path.join(cwd,'src/new.mjs'),`export default ${++fixes};\n`);return resumeDispatch(id,brief);};
+ const waiting=await f.run(1);
+ assert.deepEqual([waiting.pauseReason,waiting.attention.paths],['staging',['src/a.mjs','src/new.mjs']]);
+ git('add','src');await resumePair(f,'stage-1');
+ const again=await f.run(2);
+ assert.deepEqual([again.pauseReason,again.turn.seq,again.turn.actor,fixRoundsUsed(again)],['staging',7,kind==='review-fix'?R:T,3]);
+ git('add','src');await resumePair(f,'stage-2');
+ const pair=await f.run(3);
+ assert.deepEqual([pair.state,pair.endReason,pair.turn.seq,pair.turn.actor],['passed',kind==='review-fix'?'resolved':'verified',8,T]);
+ const {state,changeFingerprints}=await cooperative('status');
+ assert.ok(state.findings.length>=3&&state.findings.every(entry=>entry.status==='closed'));
+ assert.ok(state.intents.every(intent=>intent.status!=='prepared'));
+ const added=state.audit.slice(before.audit.length);
+ assert.ok(added.every(entry=>entry.delegation?.pairId===PAIR_ID&&['prepare','result','record'].includes(entry.command)));
+ assert.ok(state.records.slice(before.records.length).every(entry=>entry.kind==='finding'&&entry.data.action==='resolve'));
+ for(const key of ['tasks','assignments','acceptances','commits','scopes'])assert.deepEqual(state[key],before[key],key);
+ if(kind==='review-fix')assert.match(diffs.at(-1),/\+export default 2;/);
+ const accepted=await send('prepare',{requestId:'accept',operation:'accept',taskId:'FU1',arguments:{messageRef:'fixture:accepted',criteria:['works'],checkIds:[],findingIds:[finding],changeFingerprint:changeFingerprints.tasks.FU1}});
+ assert.equal(accepted.decision,'allow',accepted.reason);
+ assert.deepEqual((await cooperative('status')).state.acceptances.at(-1).stagingConnection,pair.staging);
+});
+
+test('the relay writes a fresh private diff for each review and pauses when it cannot',{skip:process.platform==='win32'},async t=>{
+ const {cwd,record,cooperative,send,finding,observed}=await realFinalFixture(t,'review-fix'),home=await pairHome(t);
+ await fs.rm(path.join(cwd,'src/a.mjs'));
+ await fs.writeFile(path.join(cwd,'src/new.mjs'),'export default "new";\n');await fs.writeFile(path.join(cwd,'src/data.bin'),Buffer.from([0,1,2]));
+ const {changeFingerprints}=await cooperative('status');
+ await send('record',{requestId:'resolved',evidence:{kind:'finding',messageRef:'fixture:fixed',data:{action:'resolve',id:finding,actor:{id:'impl-1',role:'implementer'},changeFingerprint:changeFingerprints.final}}});
+ const native=(role,over={})=>member(role,{route:'native',start:'resume',dispatchId:null,agentId:'agent-'+role,attached:'2026-12-29T00:00:01.000Z',...over});
+ const turn={...pairRecord().turn,seq:2,actor:R,next:'verify',status:'starting',step:'hand',segment:null,startedAt:new Date().toISOString()};
+ await createPairRecord(home,reviewFix({...record,rounds:[round(1,I)],turn,members:[native(I,{start:'now'}),native(R),native(T,{part:'confirmer'})]}));
+ await appendMessage(home,messageOf({...done(1,[finding]),from:I,to:R}));
+ let generation=0;
+ const run=async(expected)=>{
+  await claimGeneration(home,PAIR_ID,{generation:++generation,pid:generation,startTime:'s'},()=>false);
+  const started=runPairRelay({userHome:home,pairId:PAIR_ID,generation,beforeStep:name=>{if(name==='wait')throw Error('delivered');}});
+  return expected?assert.rejects(started,expected):started;
+ };
+ const directory=path.join(observed.gitCommonDir,'arc/review'),file=path.join(directory,PAIR_ID+'-2.diff'),elsewhere=await pairHome(t);
+ await fs.symlink(elsewhere,directory);
+ const paused=await run();
+ assert.deepEqual([paused.pauseReason,paused.attention.detail],['environment_blocked','review_diff_failed']);
+ assert.deepEqual(await fs.readdir(elsewhere),[]);
+ await fs.unlink(directory);await fs.mkdir(directory,{mode:0o755});
+ await writeControl(home,PAIR_ID,{requestId:'cleared',action:'resume'});
+ await run(/delivered/);
+ const text=await fs.readFile(file,'utf8');
+ assert.match(text,/deleted file mode 100644/);assert.match(text,/\+export default "new";/);assert.match(text,/Binary file src\/data\.bin: 3 bytes/);
+ assert.deepEqual([(await fs.stat(directory)).mode&0o777,(await fs.stat(file)).mode&0o777],[0o700,0o600]);
+ // The same turn is handed over again after more changes.
+ await fs.writeFile(path.join(cwd,'src/new.mjs'),'export default "later";\n');
+ const again={...await readPairRecord(home,PAIR_ID),turn:{...turn,contentBefore:{fingerprint:null,outside:{}}}};
+ const {writePairRecord}=await import('../../lib/runtime/pair-store.mjs');
+ await writePairRecord(home,again,{generation,now:Date.now()});
+ await send('record',{requestId:'resolved-2',evidence:{kind:'finding',messageRef:'fixture:fixed',data:{action:'resolve',id:finding,actor:{id:'impl-1',role:'implementer'},changeFingerprint:(await cooperative('status')).changeFingerprints.final}}});
+ await run(/delivered/);
+ assert.match(await fs.readFile(file,'utf8'),/\+export default "later";/);
+ assert.deepEqual(await fs.readdir(directory),[PAIR_ID+'-2.diff']);
+});
+
+test('a restart finds the final Tester reservation and nobody reserves a second one',{skip:process.platform==='win32'},async t=>{
+ const {createRoutingFixture}=await import('./role-fixtures.mjs'),{prepareRoleDispatch}=await import('../../lib/runtime/role-routing.mjs');
+ const {listLeases}=await import('../../lib/runtime/role-dispatch-store.mjs'),{resolveWorktree}=await import('../../lib/runtime/role-supervisor.mjs');
+ const {writePairRecord}=await import('../../lib/runtime/pair-store.mjs');
+ const f=await createRoutingFixture(t,{roles:{arc_tester:'codex'}});
+ await f.cli('claude',{version:'2.1.322 (Claude Code)'});await f.cli('codex',{version:'codex-cli 0.167.0'});
+ await fs.mkdir(path.join(f.userHome,'.arc/mcp'),{recursive:true});
+ await fs.writeFile(path.join(f.userHome,'.arc/mcp/config.json'),JSON.stringify({env:f.env}));
+ const target=await resolveWorktree(f.cwd);
+ for(const [index,prepare] of [{mode:'final',finalScope:'recheck',uiSurfaces:['none']},{taskId:'final',mode:'final',finalScope:'recheck',uiSurfaces:['none']}].entries()){
+  const pairId='pair-00000000000'+index;
+  const record=finalFix({pairId,requestId:'open-'+index,workflowId:'wf-'+index,cwd:f.cwd,target:{realpath:target.realpath,gitCommonDir:target.gitCommonDir,head:target.head},routingRevision:f.revision,rounds:[round(1,I)],
+   turn:{...pairRecord().turn,step:'prepare',status:'sent'},members:[member(I,{route:'native',dispatchId:null,agentId:'impl-agent'}),member(T,{start:'on-demand',dispatchId:null,prepare})]});
+  await createPairRecord(f.userHome,record);
+  await appendMessage(f.userHome,messageOf({...done(1,['X1']),from:I,to:T},{pairId}));
+  // The repository has no workflow state, so each run stops right after the reservation.
+  const run=async generation=>{
+   await claimGeneration(f.userHome,pairId,{generation,pid:generation,startTime:'s'},()=>false);
+   await assert.rejects(runPairRelay({userHome:f.userHome,pairId,generation}));
+   return (await readPairRecord(f.userHome,pairId));
+  };
+  const reserved=await run(1),{dispatchId}=reserved.members[1];
+  assert.ok(dispatchId);
+  await writePairRecord(f.userHome,{...reserved,members:record.members},{generation:1,now:Date.now()});
+  assert.equal((await run(2)).members[1].dispatchId,dispatchId);
+  const leases=(await listLeases(f.claudeHome)).filter(lease=>lease.workflowId==='wf-'+index);
+  assert.deepEqual(leases.map(lease=>lease.taskId),['final']);
+  const second=await prepareRoleDispatch({context:f.context({workflowId:'wf-'+index}),expectedRevision:f.revision,
+   assignment:{role:T,requestId:'other-'+index,taskId:'final',mode:'final',finalScope:'recheck',uiSurfaces:['none']}});
+  assert.ok(second.reasons.some(reason=>reason.code==='duplicate_dispatch'),JSON.stringify(second.reasons));
+ }
 });

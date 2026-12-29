@@ -330,9 +330,13 @@
       "exports": [
         "composeTurnBrief",
         "decidePairTurn",
+        "fixRoundsUsed",
         "messageProblems",
+        "openQuestionIds",
         "parsePairBlock",
         "requestedChecks",
+        "reviewDiffPath",
+        "reviewTargets",
         "runPairRelay",
         "secretFree",
         "startPairRelay"

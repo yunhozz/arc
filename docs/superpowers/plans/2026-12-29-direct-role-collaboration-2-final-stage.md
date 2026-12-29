@@ -682,7 +682,7 @@ writeReviewDiff(input:{pairId:string;seq:number;paths:string[]}):Promise<string>
 
 **Spec과 AC:** 4.4, 4.5, 4.6의 ②③, 4.8, J4, J11, J38, J44. AC3의 ②③, AC4와 AC7의 ②③
 
-- [ ] **1단계: 실패하는 판정 테스트.** `tests/node/pair-relay.test.mjs`에 더한다. `T`, `I`, `round`, `checks`, `work`, `done`, `judged`, `relay`는 plan 1의 도우미다. `decidePairTurn`이 있는 import에 `fixRoundsUsed`와 `openQuestionIds`를, 저장소 import에 `appendMessage`를 추가한다.
+- [x] **1단계: 실패하는 판정 테스트.** `tests/node/pair-relay.test.mjs`에 더한다. `T`, `I`, `round`, `checks`, `work`, `done`, `judged`, `relay`는 plan 1의 도우미다. `decidePairTurn`이 있는 import에 `fixRoundsUsed`와 `openQuestionIds`를, 저장소 import에 `appendMessage`를 추가한다.
 
 ```js
 const R='arc_reviewer';
@@ -765,7 +765,7 @@ test('an answer covers every question of the message',async t=>{
 });
 ```
 
-- [ ] **2단계: 실패하는 동작 테스트.** 같은 파일에 더한다.
+- [x] **2단계: 실패하는 동작 테스트.** 같은 파일에 더한다.
 
 ```js
 async function finalRelay(t,record,replies,disk={}){
@@ -867,9 +867,9 @@ test('staging fields are empty only until they are known',()=>{
 });
 ```
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs`. 예상: `fixRoundsUsed` export가 없어 `pair-relay`가 실패하고, `staging`의 null 테스트가 `record_corrupt`로 실패한다.
+- [x] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs`. 예상: `fixRoundsUsed` export가 없어 `pair-relay`가 실패하고, `staging`의 null 테스트가 `record_corrupt`로 실패한다.
 
-- [ ] **4단계: 판정 구현.** plan 1의 `task-fix` 분기는 결과를 유지하면서 `missingChecks`를 함께 쓴다. `kind_unsupported`는 `draft-questions`와 `review-observation`에만 남긴다.
+- [x] **4단계: 판정 구현.** plan 1의 `task-fix` 분기는 결과를 유지하면서 `missingChecks`를 함께 쓴다. `kind_unsupported`는 `draft-questions`와 `review-observation`에만 남긴다.
 
 ```ts
 const roleOf=(pair:PairRecord,part:string)=>pair.members.find(member=>member.part===part)?.role;
@@ -926,7 +926,7 @@ function decideFinalFix(pair:PairRecord,message:PairMessage,stagingNeeded:boolea
 | `question` | `to`는 `arc_implementer`, 질문은 1–3개, `id`가 겹치지 않는다. |
 | `answer` | `questionIds`의 모든 `id`에 하나씩 답한다. 전달 프로그램은 `openQuestionIds`의 값을 넘긴다. `class`는 spec 4.4의 값이다. `cited`와 `ambiguous`에는 `파일:줄` 근거가 하나 이상 있다. |
 
-- [ ] **5단계: 차례 처리 구현.** plan 1의 단계 순서와 저장 규칙을 그대로 쓴다.
+- [x] **5단계: 차례 처리 구현.** plan 1의 단계 순서와 저장 규칙을 그대로 쓴다.
 
 | 단계 | ②③에서 다른 점 |
 |---|---|
@@ -944,7 +944,7 @@ function decideFinalFix(pair:PairRecord,message:PairMessage,stagingNeeded:boolea
   - 조건이 맞으면 내용 지문을 다시 비교한다. 다르면 `content_changed`로 멈춘다. 같으면 `toFingerprint`와 범위 밖 기준을 저장하고, `seq`를 늘려 ②는 `judge`, ③은 `confirmer`에게 `verify`를 넘긴다.
   - `writeReviewDiff`의 실제 port는 폴더를 0700, 파일을 0600으로 만들고 임시 파일을 바꿔치기한다. 같은 차례를 다시 실행하면 같은 경로를 다시 쓴다.
 
-- [ ] **6단계: GREEN 확인.** `runtime-exports.json`에 새 이름을 더하고 BUILD, MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
+- [x] **6단계: GREEN 확인.** `runtime-exports.json`에 새 이름을 더하고 BUILD, MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/pair-service.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/runtime-core.test.mjs tests/node/role-routing-publish.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-tools.test.mjs

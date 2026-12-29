@@ -165,3 +165,10 @@ test('control results preserve their payload and are excluded from pending reque
  assert.deepEqual(await store.readControlResult(home,PAIR_ID,'pause-1'),result);
  assert.deepEqual(await store.listControls(home,PAIR_ID),[{requestId:'pause-2'}]);
 });
+
+test('staging fields are empty only until they are known',()=>{
+ const value={fromFingerprint:SHA('d'),toFingerprint:null,contentFingerprint:SHA('c'),fileSetChanged:true,confirmCheckId:null};
+ for(const good of [null,value,{...value,toFingerprint:SHA('e')},{...value,toFingerprint:SHA('e'),confirmCheckId:'check'}])assert.ok(store.validatePairRecord(pairRecord({staging:good})));
+ for(const bad of [{...value,fromFingerprint:null},{...value,contentFingerprint:null},{...value,confirmCheckId:'check'},{...value,extra:1}])
+  assert.throws(()=>store.validatePairRecord(pairRecord({staging:bad})),{code:'record_corrupt'});
+});
