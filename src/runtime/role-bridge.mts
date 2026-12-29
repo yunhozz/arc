@@ -94,14 +94,14 @@ async function overlapHold({anchorHome,lease,worktree,runtimePlatforms,pairs,pai
   pairs.some(pair=>pair.pairId!==pairId&&isLivePair(pair)&&pair.target.realpath===worktree&&pathsOverlap(pair.allowedPaths,lease.allowedPaths));
 }
 
-async function finalTesterHolds({anchorHome,leases,lease,repository}:{anchorHome:string;leases:Lease[];lease:Lease;repository:string|null}){
+async function finalTesterHolds({anchorHome,leases,lease,repository,pairs,pairId}:{anchorHome:string;leases:Lease[];lease:Lease;repository:string|null;pairs:PairRecord[];pairId?:string}){
  const workflowId=lease.workflowId,workflowLeases=[];
  for(const item of leases){
   if(item.workflowId!==workflowId)continue;
   const record=await readRepositoryRecord(anchorHome,item.dispatchId);
   if(sameRepositoryLease({lease:item,record,repository}))workflowLeases.push(item);
  }
- return finalTesterResumeHolds({leases:workflowLeases,workflowId,lease});
+ return finalTesterResumeHolds({leases:workflowLeases,workflowId,lease,pairs:pairs.filter(pair=>pair.target.gitCommonDir===repository),pairId});
 }
 
 async function bridgeUiBrief({lease, context, hostHome, brief, directory, mode, policy}: {
@@ -150,7 +150,7 @@ export async function runBridgeDispatch({context,dispatchId,brief,pairId,now=Dat
    let target:BridgeTarget;try{target=await resolveWorktree(context.cwd) as BridgeTarget;}catch{result=blank(context,dispatchId,'hold','activation_unverified');return;}
    if(isFinalTesterLease(lease)){
     const leases=await listLeases(anchorHome,{runtimePlatforms});
-    const holds=await finalTesterHolds({anchorHome,leases,lease,repository:target.gitCommonDir});
+    const holds=await finalTesterHolds({anchorHome,leases,lease,repository:target.gitCommonDir,pairs,pairId});
     if(holds.length){
      result=blank(context,dispatchId,'hold',holds[0].code);
      result.reasons=holds.map(({code,detail})=>{
@@ -390,7 +390,7 @@ export async function resumeRoleDispatch({context,dispatchId,brief,pairId,now=Da
    const details=new Map();
    if(finalTester){
     target=await resolveWorktree(context.cwd).catch(()=>null) as BridgeTarget|null;
-    for(const {code,detail} of await finalTesterHolds({anchorHome,leases,lease,repository:target?.gitCommonDir??null})){
+    for(const {code,detail} of await finalTesterHolds({anchorHome,leases,lease,repository:target?.gitCommonDir??null,pairs,pairId})){
      codes.add(code);
      details.set(code,detail);
     }

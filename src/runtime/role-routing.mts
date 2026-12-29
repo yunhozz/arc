@@ -12,7 +12,7 @@ import {LEGACY_ROUTING_ROLES, ROUTING_ROLES, displayRoutingRole, parseRoleRoutin
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, revisionTag, hostGateReasons, bridgeGateReasons, environmentReasons, initialClaims, capabilityReasons} from './role-dispatch-policy.mjs';
 import {NON_TERMINAL_STATES, TERMINAL_STATES, createLease, listLeases, pruneTerminalLeases, readHostLimits, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, cleanupEligibleLease, readLease, writeLease, readRepositoryRecord, writeRepositoryRecord, removeRepositoryRecord, sameRepositoryLease} from './role-dispatch-store.mjs';
 import {isLivePair, listPairs, pairSlotHolds} from './pair-store.mjs';
-import type {PairRecord} from './pair-store.mjs';
+import type {PairMember, PairRecord} from './pair-store.mjs';
 import {allowedPathsCoverControl, claudeProjectSettingsWidenScope, claudeUserSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {grokUserConfigWidensScope} from './grok-sandbox.mjs';
 import {defaultEnvPresetCandidates, defaultToolAccess, effectiveGrants, markerPreset, suggestToolAccess, toolAccessPreflight, toolAccessReasons, validateToolAccess} from './tool-access.mjs';
@@ -435,11 +435,36 @@ function lastImplementerTimeOf(implementers:Lease[]) {
  return lastImplementerTime;
 }
 
-/** Expects leases scoped to the current repository. */
-export function allowedFinalScopesOf({leases, workflowId}:{leases:Lease[];workflowId:string|null|undefined}) {
+const partOf = (pair:PairRecord, part:PairMember['part']) => pair.members.find(member => member.part === part);
+
+/** A native fixer may still run, so the pair record, not its lease, shows that the first fix is done. */
+const awaitsRecheck = (pair:PairRecord) => pair.kind === 'final-test-fix' && isLivePair(pair) && partOf(pair, 'judge')?.dispatchId === null &&
+ pair.rounds.some(round => round.from === partOf(pair, 'fixer')?.role);
+
+/** Resuming a member moves its lease time, so gates read the state saved when its first pair opened. */
+function leasesAtPairOpen(leases:Lease[], pairs:PairRecord[]):Lease[] {
+ const saved = new Map<string,{state:string;updatedAt:string}>();
+ for (const {dispatchId, gateSnapshot} of pairs.flatMap(pair => pair.members)) {
+  if (!dispatchId || !gateSnapshot) continue;
+  const known = saved.get(dispatchId);
+  if (!known || Date.parse(gateSnapshot.updatedAt) < Date.parse(known.updatedAt)) saved.set(dispatchId, gateSnapshot);
+ }
+ return leases.map(lease => ({...lease, ...saved.get(lease.dispatchId)}));
+}
+
+/** The final roles of a pair work under the task ID `final`, not under the follow-up task of the pair. */
+function pairMemberTaskId(pair:PairRecord, member:PairMember, leases:Lease[]) {
+ const final = pair.kind === 'final-test-fix' && member.part === 'judge' ||
+  pair.kind === 'review-fix' && (member.part === 'judge' || member.part === 'confirmer');
+ return leases.find(lease => lease.dispatchId === member.dispatchId)?.taskId ?? member.prepare?.taskId ?? (final ? 'final' : pair.taskId);
+}
+
+/** Expects leases and pairs scoped to the current repository. */
+export function allowedFinalScopesOf({leases, workflowId, pairs=[]}:{leases:Lease[];workflowId:string|null|undefined;pairs?:PairRecord[]}) {
  const workflowLeases = leases.filter(lease => lease.workflowId === workflowId);
  const implementers = workflowLeases.filter(lease => lease.role === 'arc_implementer');
  if (!implementers.some(lease => lease.gate?.kind === 'plan')) return null;
+ if (pairs.some(pair => pair.workflowId === workflowId && awaitsRecheck(pair))) return ['recheck'];
 
  const lastImplementerTime = lastImplementerTimeOf(implementers);
  const finals = workflowLeases.filter(isFinalTesterLease);
@@ -455,12 +480,13 @@ export function allowedFinalScopesOf({leases, workflowId}:{leases:Lease[];workfl
  return allowed;
 }
 
-export function finalTesterRequestHolds({leases, workflowId, finalScope}:{leases:Lease[];workflowId:string|null|undefined;finalScope:string}) {
- const allowed = allowedFinalScopesOf({leases, workflowId});
+export function finalTesterRequestHolds({leases, workflowId, finalScope, pairs=[]}:{leases:Lease[];workflowId:string|null|undefined;finalScope:string;pairs?:PairRecord[]}) {
+ const allowed = allowedFinalScopesOf({leases, workflowId, pairs});
  if (allowed === null) return [];
 
  const holds = [];
- const correctionLoop = correctionLoopOf(leases.filter(lease => lease.workflowId === workflowId));
+ const correctionLoop = correctionLoopOf(leasesAtPairOpen(leases.filter(lease => lease.workflowId === workflowId),
+  pairs.filter(pair => pair.workflowId === workflowId)));
  if (correctionLoop) {
   const {reviewerDispatchId, finalTesterDispatchId} = correctionLoop;
   holds.push({code: 'final_review_loop_active', detail: `Reviewer ${reviewerDispatchId} started after final Tester ${finalTesterDispatchId}.`});
@@ -471,20 +497,27 @@ export function finalTesterRequestHolds({leases, workflowId, finalScope}:{leases
  return holds;
 }
 
-/** Expects leases scoped to the current repository. */
-export function finalTesterResumeHolds({leases, workflowId, lease}:{leases:Lease[];workflowId:string|null|undefined;lease:Lease}) {
+/** Expects leases and pairs scoped to the current repository. Only the relay of a live pair passes `pairId`. */
+export function finalTesterResumeHolds({leases, workflowId, lease, pairs=[], pairId}:{leases:Lease[];workflowId:string|null|undefined;lease:Lease;pairs?:PairRecord[];pairId?:string}) {
  if (!isFinalTesterLease(lease)) return [];
  const workflowLeases = leases.filter(item => item.workflowId === workflowId);
  const implementers = workflowLeases.filter(item => item.role === 'arc_implementer');
  if (!implementers.some(item => item.gate?.kind === 'plan')) return [];
 
- const correctionLoop = correctionLoopOf(workflowLeases);
+ const workflowPairs = pairs.filter(pair => pair.workflowId === workflowId);
+ const ownPair = workflowPairs.find(pair => pair.pairId === pairId && isLivePair(pair));
+ const ownPart = ownPair?.members.find(member => member.dispatchId === lease.dispatchId)?.part;
+ if (ownPair?.kind === 'review-fix' && ownPart === 'confirmer') return [];
+
+ const correctionLoop = correctionLoopOf(leasesAtPairOpen(workflowLeases, workflowPairs));
  if (correctionLoop) {
   const {reviewerDispatchId, finalTesterDispatchId} = correctionLoop;
   return [{code: 'final_review_loop_active', detail: `Reviewer ${reviewerDispatchId} started after final Tester ${finalTesterDispatchId}.`}];
  }
+ // A final-test pair reuses one Tester, which is always created before the last fix.
+ const ownJudge = ownPair?.kind === 'final-test-fix' && ownPart === 'judge';
  const lastImplementerTime = lastImplementerTimeOf(implementers);
- if (lastImplementerTime !== null && lastImplementerTime > Date.parse(lease.createdAt)) {
+ if (!ownJudge && lastImplementerTime !== null && lastImplementerTime > Date.parse(lease.createdAt)) {
   return [{code: 'final_scope_mismatch', detail: 'An Implementer finished after this final Tester was created.'}];
  }
  // Resuming moves this Tester's completion past the reservation, so that Reviewer could never open a correction loop.
@@ -510,9 +543,10 @@ function correctionLoopOf(workflowLeases:Lease[]) {
   : null;
 }
 
-/** Evaluates the Reviewer gate against the workflow's leases after stale reservations are cancelled. */
+/** Evaluates the Reviewer gate against the workflow's leases after stale reservations are cancelled. Ended pairs count too. */
 export function finalTesterCheckOf({leases, workflowId, pairs=[]}:{leases:Lease[];workflowId:string|null|undefined;pairs?:PairRecord[]}) {
- const activePairs = pairs.filter(pair => pair.workflowId === workflowId && isLivePair(pair)
+ const workflowPairs = pairs.filter(pair => pair.workflowId === workflowId);
+ const activePairs = workflowPairs.filter(pair => isLivePair(pair)
   && (pair.kind === 'task-fix' || pair.kind === 'final-test-fix'))
   .map(({pairId, kind, state}) => ({pairId, kind, state}));
  const workflowLeases = leases.filter(lease => lease.workflowId === workflowId);
@@ -527,13 +561,20 @@ export function finalTesterCheckOf({leases, workflowId, pairs=[]}:{leases:Lease[
  }
 
  const lastImplementerTime = lastImplementerTimeOf(implementers);
- const finals = workflowLeases.filter(isFinalTesterLease)
+ const savedLeases = leasesAtPairOpen(workflowLeases, workflowPairs);
+ const finals = savedLeases.filter(isFinalTesterLease)
   .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
  const completedFinals = finals.filter(lease => lease.state === 'completed');
+ // The native fixer of a passed pair is recorded as completed only after the pair ends, so its time says nothing about a later fix.
+ const judgedPassedPair = (lease:Lease) => workflowPairs.some(pair => {
+  if (pair.kind !== 'final-test-fix' || pair.state !== 'passed' || partOf(pair, 'judge')?.dispatchId !== lease.dispatchId) return false;
+  const lastOther = lastImplementerTimeOf(implementers.filter(item => item.route === 'bridge' || item.dispatchId !== partOf(pair, 'fixer')?.dispatchId));
+  return lastOther === null || Date.parse(pair.updatedAt) >= lastOther;
+ });
  const satisfying = completedFinals.find(lease =>
-  lastImplementerTime === null || Date.parse(lease.createdAt) >= lastImplementerTime);
+  lastImplementerTime === null || Date.parse(lease.createdAt) >= lastImplementerTime || judgedPassedPair(lease));
 
- const correctionLoop = correctionLoopOf(workflowLeases);
+ const correctionLoop = correctionLoopOf(savedLeases);
 
  const testers = workflowLeases.filter(lease => displayRoutingRole(lease.role) === 'arc_tester');
  const active = [...implementers, ...testers].filter(lease => NON_TERMINAL_STATES.includes(lease.state))
@@ -755,7 +796,7 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,p
    const {pairs}=context.userHome?await listPairs(context.userHome):{pairs:[]};
    const livePairs=pairs.filter(isLivePair);
    const keep=new Set(livePairs.flatMap(pair=>pair.members.flatMap(member=>member.dispatchId===null?[]:[member.dispatchId])));
-   const workflowPairs=livePairs.filter(pair=>pair.workflowId===context.workflowId&&pair.target.gitCommonDir===repository);
+   const workflowPairs=pairs.filter(pair=>pair.workflowId===context.workflowId&&pair.target.gitCommonDir===repository);
    await pruneTerminalLeases(anchorHome,{now,retentionMs:policy.leaseRetentionMs,runtimePlatforms});
    const autoCancelled=await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,keep,
     beforeCancel:lease=>lease.route==='native'?stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs}):null});
@@ -787,11 +828,11 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,p
     result.finalTesterCheck=check;
     for(const code of finalCodes)codes.add(code);
     if(finalCodes.includes('final_tester_required')){
-     for(const {dispatchId} of unobservedReviewerCauses(workflowLeases,context.workflowId,unobservedNative))unobservedCauses.add(dispatchId);
+     for(const {dispatchId} of unobservedReviewerCauses(leasesAtPairOpen(workflowLeases,workflowPairs),context.workflowId,unobservedNative))unobservedCauses.add(dispatchId);
      if(unobservedCauses.size)codes.add('prior_native_lease_unobserved');
     }
    }else if(role==='arc_tester'&&assignment.mode==='final'){
-    for(const {code,detail} of finalTesterRequestHolds({leases:workflowLeases,workflowId:context.workflowId,finalScope:assignment.finalScope})){
+    for(const {code,detail} of finalTesterRequestHolds({leases:workflowLeases,workflowId:context.workflowId,finalScope:assignment.finalScope,pairs:workflowPairs})){
      codes.add(code);
      details.set(code,detail);
     }
@@ -807,11 +848,12 @@ export async function prepareRoleDispatch({context,assignment,expectedRevision,p
      codes.add('prior_native_lease_unobserved');
     }
    }
-   const matchingPairs=workflowPairs.filter(pair=>pair.taskId===assignment.taskId&&pair.members.some(member=>member.role===role));
-   if(matchingPairs.some(pair=>pair.members.some(member=>member.role===role&&(member.dispatchId!==null||member.agentId!==null)))){
+   const matchingMembers=workflowPairs.filter(isLivePair).flatMap(pair=>pair.members
+    .filter(member=>member.role===role&&pairMemberTaskId(pair,member,leases)===assignment.taskId).map(member=>({pairId:pair.pairId,member})));
+   if(matchingMembers.some(({member})=>member.dispatchId!==null||member.agentId!==null)){
     duplicate=true;codes.add('duplicate_dispatch');
    }
-   const excludePairId=pairId??matchingPairs.find(pair=>pair.members.some(member=>member.role===role&&member.dispatchId===null))?.pairId;
+   const excludePairId=pairId??matchingMembers.find(({member})=>member.dispatchId===null)?.pairId;
    for(const code of hostGateReasons({hostPlatform:host!,policy}))codes.add(code);
    let limits;try{limits=readHostLimits(resolveConfigHome(host,context));}catch{codes.add('activation_unverified');}
    const blockingPairs=pairSlotHolds({pairs:livePairs,leases:live.map(({dispatchId,state})=>({dispatchId,state})),host:host!,excludePairId});

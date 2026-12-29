@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import {createRoutingFixture} from './role-fixtures.mjs';
-import {member, pairRecord} from './pair-fixtures.mjs';
-import {createPairRecord} from '../../lib/runtime/pair-store.mjs';
+import {AT, PAIR_ID, SHA, member, pairRecord} from './pair-fixtures.mjs';
+import {createPairRecord, writePairRecord} from '../../lib/runtime/pair-store.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
-import {finalTesterCheckOf, prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
+import {allowedFinalScopesOf, finalTesterCheckOf, finalTesterRequestHolds, finalTesterResumeHolds, prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
 import {cancelRoleDispatch, recordRoleObservation, resumeRoleDispatch, runBridgeDispatch} from '../../lib/runtime/role-bridge.mjs';
-import {autoCancelStaleReserved, readLease} from '../../lib/runtime/role-dispatch-store.mjs';
+import {autoCancelStaleReserved, createLease, dispatchDirectory, readLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {resolveWorktree} from '../../lib/runtime/role-supervisor.mjs';
 
 const policy={...DEFAULT_POLICY,probeTimeoutMs:10000,lockRetryMs:30000};
@@ -90,4 +92,203 @@ test('preparing a dispatch preserves a stale pair reservation',async t=>{
  await createPairRecord(f.userHome,f.pair({members:[member('arc_implementer',{dispatchId}),member('arc_tester',{dispatchId:null})]}));
  await f.prepare('arc_scouter','other',{now:Date.now()+policy.staleReservedMs+1000});
  assert.equal((await readLease(f.claudeHome,dispatchId)).state,'reserved');
+});
+
+const minute=count=>new Date(Date.parse(AT)+count*60000).toISOString();
+const gateLease=(dispatchId,role,created,updated,over={})=>({dispatchId,workflowId:'wf-1',role,route:'bridge',state:'completed',supervisor:{pid:1,startTime:'s'},child:null,nativeAgentId:null,
+ gate:role==='arc_implementer'?{kind:'plan'}:role==='arc_tester'?{kind:'tester',mode:'final',finalScope:'initial'}:null,createdAt:minute(created),updatedAt:minute(updated),...over});
+const fixRound={seq:1,from:'arc_implementer',to:'arc_tester',messageRef:'pair:1',contentFingerprint:null,officialFingerprint:null,changedPaths:[],checks:[],findingIds:[],contentUnchangedDuringCheck:null};
+const finalPair=(over={})=>pairRecord({kind:'final-test-fix',taskId:'FU1',rounds:[fixRound],members:[member('arc_implementer',{dispatchId:'fix'}),member('arc_tester',{start:'on-demand',dispatchId:null})],...over});
+const withJudge=over=>finalPair({members:[member('arc_implementer',{dispatchId:'fix'}),member('arc_tester',{start:'on-demand',dispatchId:'recheck'})],...over});
+const reviewPair=(over={})=>pairRecord({kind:'review-fix',taskId:'FU1',members:[member('arc_implementer',{dispatchId:'fix'}),member('arc_reviewer',{start:'resume',dispatchId:'review'}),
+ member('arc_tester',{part:'confirmer',start:'resume',dispatchId:'final',gateSnapshot:{state:'completed',updatedAt:minute(3)}})],...over});
+const first=[gateLease('impl','arc_implementer',0,1),gateLease('final','arc_tester',2,3)];
+
+test('only a final-test pair past its first fix allows a recheck while the fixer runs',()=>{
+ const leases=[...first,gateLease('fix','arc_implementer',4,5,{route:'native',state:'running',nativeAgentId:'a1',supervisor:null})];
+ const allowed=pairs=>allowedFinalScopesOf({leases,workflowId:'wf-1',pairs});
+ assert.deepEqual(allowed([]),['shard']);
+ assert.deepEqual(allowed([finalPair()]),['recheck']);
+ for(const pair of [finalPair({rounds:[]}),withJudge(),finalPair({workflowId:'wf-2'}),finalPair({state:'cancelled',endReason:'orchestrator'}),reviewPair()])assert.deepEqual(allowed([pair]),['shard']);
+ assert.deepEqual(finalTesterRequestHolds({leases,workflowId:'wf-1',finalScope:'recheck',pairs:[finalPair()]}),[]);
+});
+
+test('a relay resumes its own final Tester and nobody else does',()=>{
+ const recheck=gateLease('recheck','arc_tester',6,7),rechecked=[...first,gateLease('fix','arc_implementer',4,8),recheck];
+ const holds=(leases,lease,extra={})=>finalTesterResumeHolds({leases,workflowId:'wf-1',lease,...extra}).map(entry=>entry.code);
+ assert.deepEqual(holds(rechecked,recheck),['final_scope_mismatch']);
+ assert.deepEqual(holds(rechecked,recheck,{pairs:[withJudge()]}),['final_scope_mismatch']);
+ assert.deepEqual(holds(rechecked,recheck,{pairs:[withJudge()],pairId:PAIR_ID}),[]);
+ assert.deepEqual(holds(rechecked,recheck,{pairs:[withJudge({state:'passed',endReason:'verified',turn:null})],pairId:PAIR_ID}),['final_scope_mismatch']);
+ const reviewed=[...first,gateLease('review','arc_reviewer',4,5),gateLease('fix','arc_implementer',6,7)],confirmer=first[1];
+ assert.deepEqual(holds(reviewed,confirmer),['final_review_loop_active']);
+ assert.deepEqual(holds(reviewed,confirmer,{pairs:[reviewPair()],pairId:PAIR_ID}),[]);
+ assert.deepEqual(holds(reviewed,confirmer,{pairs:[reviewPair()],pairId:'pair-ffffffffffff'}),['final_review_loop_active']);
+});
+
+test('a passed final-test pair satisfies the Reviewer gate until a later fix',()=>{
+ const passed=withJudge({state:'passed',endReason:'verified',turn:null,updatedAt:minute(9)});
+ const check=(fixUpdated,route='bridge',extra=[],pairs=[passed])=>finalTesterCheckOf({workflowId:'wf-1',pairs,leases:[...first,
+  gateLease('fix','arc_implementer',4,fixUpdated,route==='native'?{route,nativeAgentId:'a1',supervisor:null}:{}),gateLease('recheck','arc_tester',6,9),...extra]});
+ assert.deepEqual(check(8,'bridge',[],[]).codes,['final_tester_required']);
+ assert.deepEqual([check(8).codes,check(8).check.satisfiedBy],[[],'recheck']);
+ assert.deepEqual(check(12,'native').codes,[]);
+ assert.deepEqual(check(12).codes,['final_tester_required']);
+ assert.deepEqual(check(8,'bridge',[gateLease('later','arc_implementer',10,11)]).codes,['final_tester_required']);
+});
+
+test('the correction loop uses the time saved when the pair opened',()=>{
+ const leases=[first[0],gateLease('final','arc_tester',2,9),gateLease('review','arc_reviewer',4,5),gateLease('fix','arc_implementer',6,7)];
+ const check=pairs=>finalTesterCheckOf({leases,workflowId:'wf-1',pairs});
+ assert.deepEqual(check([]).codes,['final_tester_required']);
+ for(const over of [{},{state:'passed',endReason:'resolved',turn:null}]){
+  const out=check([reviewPair(over)]);
+  assert.deepEqual([out.codes,out.check.correctionLoop],[[],{reviewerDispatchId:'review',finalTesterDispatchId:'final'}]);
+ }
+ const running=leases.map(entry=>entry.dispatchId==='final'?{...entry,state:'running'}:entry);
+ assert.deepEqual(finalTesterCheckOf({leases:running,workflowId:'wf-1',pairs:[reviewPair()]}).codes,['final_review_dispatch_active']);
+ assert.deepEqual(check([reviewPair(),finalPair({pairId:'pair-bbbbbbbbbbbb'})]).check.active,[{pairId:'pair-bbbbbbbbbbbb',kind:'final-test-fix',state:'open'}]);
+});
+
+test('a final Tester already in a pair is a duplicate under the final task ID',async t=>{
+ const f=await setup(t);
+ const request=requestId=>prepareRoleDispatch({context:f.context(),expectedRevision:f.revision,policy,assignment:{role:'arc_tester',requestId,taskId:'final',mode:'final',finalScope:'recheck',uiSurfaces:['none']}});
+ await createPairRecord(f.userHome,f.pair({kind:'final-test-fix',taskId:'FU1',rounds:[fixRound],members:[member('arc_implementer',{dispatchId:'fix'}),member('arc_tester',{dispatchId:'recheck'})]}));
+ assert.ok(codes(await request('final-1')).includes('duplicate_dispatch'));
+});
+
+test('a final-test pair that is paused still waits for its recheck and one that ended unpassed satisfies nothing',()=>{
+ const leases=[...first,gateLease('fix','arc_implementer',4,8),gateLease('recheck','arc_tester',6,9)];
+ assert.deepEqual(allowedFinalScopesOf({leases:first,workflowId:'wf-1',pairs:[finalPair({state:'paused',pauseReason:'requested'})]}),['recheck']);
+ const check=over=>finalTesterCheckOf({leases,workflowId:'wf-1',pairs:[withJudge({updatedAt:minute(9),...over})]});
+ for(const over of [{state:'escalated',endReason:'fix_limit_reached',turn:null},{state:'cancelled',endReason:'orchestrator',turn:null},{workflowId:'wf-2',state:'passed',endReason:'verified',turn:null}]){
+  assert.deepEqual([check(over).codes,check(over).check.satisfiedBy],[['final_tester_required'],null]);
+ }
+ const paused=check({state:'paused',pauseReason:'requested'});
+ assert.deepEqual([paused.codes,paused.check.active],[['final_tester_required','final_review_dispatch_active'],[{pairId:PAIR_ID,kind:'final-test-fix',state:'paused'}]]);
+});
+
+test('a final Tester used by two pairs keeps the state saved by the first',()=>{
+ const leases=[first[0],gateLease('final','arc_tester',2,12,{state:'failed'}),gateLease('review','arc_reviewer',4,5),gateLease('fix','arc_implementer',6,7)];
+ const saved=(pairId,time)=>{const pair=reviewPair({pairId,state:'passed',endReason:'resolved',turn:null});pair.members[2].gateSnapshot.updatedAt=minute(time);return pair;};
+ const pairs=[saved('pair-aaaaaaaaaaaa',3),saved('pair-bbbbbbbbbbbb',9)];
+ for(const order of [pairs,[...pairs].reverse()]){
+  const {codes:held,check}=finalTesterCheckOf({leases,workflowId:'wf-1',pairs:order});
+  assert.deepEqual([held,check.correctionLoop?.finalTesterDispatchId,check.finalTesters[0].state],[[],'final','completed']);
+  assert.deepEqual(finalTesterRequestHolds({leases,workflowId:'wf-1',finalScope:'recheck',pairs:order}).map(entry=>entry.code),['final_review_loop_active']);
+ }
+});
+
+const gateNow=Date.parse(minute(20));
+const planGate={kind:'plan',depth:'Planned',approvalRef:'a1',head:'a'.repeat(40),documents:[{kind:'plan',path:'plan.md',approvedSha256:SHA('a'),pendingSha256:null,status:'ok'}]};
+const writerSkip={skip:process.platform==='win32'&&'bridge writer roles are held on win32'};
+const passed={state:'passed',endReason:'verified',turn:null};
+async function gateSetup(t,options={}){
+ const f=await setup(t,options);
+ f.seed=(dispatchId,role,created,updated,over={})=>{
+  const {supervisor,nativeAgentId,...base}=gateLease(dispatchId,role,created,updated,{route:'native',...over});
+  return createLease(f.claudeHome,{version:4,taskId:dispatchId,requestId:'seed-'+dispatchId,hostPlatform:'claude',targetPlatform:base.route==='native'?'claude':'codex',executionEnvironment:'claude-cli',
+   revision:f.revision,profileHash:null,argsDigest:null,sessionId:null,timeoutMinutes:30,claims:null,reasons:[],allowedPaths:[],resultPath:null,segment:0,toolAccess:null,
+   ...base,gate:role==='arc_implementer'?planGate:base.gate,supervisor:base.route==='bridge'?{pid:1,startTime:'s'}:null,nativeAgentId:base.route==='native'?(over.nativeAgentId===undefined?'agent-x':over.nativeAgentId):null});
+ };
+ f.edit=async(dispatchId,changes)=>fs.writeFile(path.join(dispatchDirectory(f.claudeHome),dispatchId+'.json'),JSON.stringify({...await readLease(f.claudeHome,dispatchId),...changes},null,2)+'\n');
+ f.request=(role,taskId,extra={})=>prepareRoleDispatch({context:f.context(),expectedRevision:f.revision,policy,now:gateNow,...extra,
+  assignment:{role,requestId:'r'+(++count),taskId,...(role==='arc_tester'?{mode:'final',finalScope:'recheck',uiSurfaces:['none']}:{})}});
+ f.starts=0;
+ f.start={policy,brief:'x',startSupervisor:async()=>{f.starts++;return {pid:process.pid,startTime:'fixture'};}};
+ return f;
+}
+const seedFirst=async f=>{await f.seed('impl','arc_implementer',0,1);await f.seed('final','arc_tester',2,3);};
+
+test('a relay reserves and first runs its recheck Tester while the native fixer runs',writerSkip,async t=>{
+ const f=await gateSetup(t,{roles:{arc_tester:'codex'},limits:{total:100,concurrent:2}}),context=f.context();
+ await seedFirst(f);await f.seed('fix','arc_implementer',4,5,{state:'running'});
+ assert.deepEqual(codes(await f.request('arc_tester','final')),['final_scope_mismatch']);
+ const pair=f.pair({kind:'final-test-fix',taskId:'FU1',rounds:[fixRound],members:[member('arc_implementer',{route:'native',platform:'claude',dispatchId:'fix'}),member('arc_tester',{start:'on-demand',dispatchId:null})]});
+ await createPairRecord(f.userHome,pair);
+ assert.deepEqual(codes(await f.request('arc_scouter','other')),['capacity_exhausted']);
+ const reserved=await f.request('arc_tester','final',{pairId:PAIR_ID});
+ assert.equal(reserved.decision,'allow',JSON.stringify(reserved.reasons));
+ pair.members[1].dispatchId=reserved.dispatchId;
+ await writePairRecord(f.userHome,pair,{generation:0,now:gateNow});
+ assert.deepEqual(codes(await runBridgeDispatch({context,dispatchId:reserved.dispatchId,...f.start})),['pair_owns_dispatch']);
+ const run=await runBridgeDispatch({context,dispatchId:reserved.dispatchId,pairId:PAIR_ID,...f.start});
+ assert.deepEqual([run.decision,run.routeStatus,f.starts],['allow','starting',1],JSON.stringify(run.reasons));
+});
+
+test('an on-demand native recheck Tester uses the slot of its pair under the final task ID',async t=>{
+ const f=await gateSetup(t,{limits:{total:100,concurrent:2}});
+ await seedFirst(f);await f.seed('fix','arc_implementer',4,5,{state:'running'});
+ await createPairRecord(f.userHome,f.pair({kind:'final-test-fix',taskId:'FU1',rounds:[fixRound],
+  members:[member('arc_implementer',{route:'native',platform:'claude',dispatchId:'fix'}),member('arc_tester',{route:'native',platform:'claude',start:'on-demand',dispatchId:null})]}));
+ assert.deepEqual(codes(await f.request('arc_tester','elsewhere')),['capacity_exhausted']);
+ const reserved=await f.request('arc_tester','final');
+ assert.equal(reserved.decision,'allow',JSON.stringify(reserved.reasons));
+});
+
+for(const [kind,part,hold] of [['final-test-fix','judge','final_scope_mismatch'],['review-fix','confirmer','final_review_loop_active']]){
+ test(`only the relay of a live ${kind} pair in this repository resumes its ${part}`,writerSkip,async t=>{
+  const f=await gateSetup(t,{roles:{arc_tester:'codex'}}),context=f.context();
+  const {dispatchId}=await f.request('arc_tester','final');
+  await f.edit(dispatchId,{state:'completed',supervisor:{pid:1,startTime:'s'},sessionId:'session-1',createdAt:minute(2),updatedAt:minute(3)});
+  await f.seed('impl','arc_implementer',0,1);
+  if(kind==='review-fix')await f.seed('review','arc_reviewer',4,5);
+  await f.seed('fix','arc_implementer',6,7);
+  const resume=async extra=>codes(await resumeRoleDispatch({context,dispatchId,...f.start,...extra}));
+  assert.deepEqual(await resume(),[hold]);
+  const template=kind==='review-fix'?reviewPair():withJudge();
+  const members=template.members.map(entry=>entry.role==='arc_tester'?{...entry,dispatchId}:entry);
+  const pair=f.pair({kind,taskId:'FU1',rounds:template.rounds,members});
+  const elsewhere={...pair,target:{...pair.target,gitCommonDir:'/elsewhere/.git'}};
+  await createPairRecord(f.userHome,elsewhere);
+  assert.deepEqual(await resume({pairId:PAIR_ID}),[hold]);
+  await writePairRecord(f.userHome,{...pair,...passed},{generation:0,now:gateNow});
+  assert.deepEqual(await resume({pairId:PAIR_ID}),[hold]);
+  await writePairRecord(f.userHome,pair,{generation:0,now:gateNow});
+  assert.deepEqual(await resume(),['pair_owns_dispatch']);
+  assert.deepEqual(await resume({pairId:'pair-ffffffffffff'}),['pair_owns_dispatch']);
+  assert.equal(f.starts,0);
+  const resumed=await resumeRoleDispatch({context,dispatchId,pairId:PAIR_ID,...f.start});
+  assert.deepEqual([resumed.decision,resumed.routeStatus,f.starts],['allow','starting',1],JSON.stringify(resumed.reasons));
+ });
+}
+
+test('a passed final-test pair of this repository reaches the Reviewer gate until a later fix',async t=>{
+ const f=await gateSetup(t);
+ await seedFirst(f);await f.seed('fix','arc_implementer',4,12);await f.seed('recheck','arc_tester',6,9);
+ const pair=f.pair({kind:'final-test-fix',taskId:'FU1',rounds:[fixRound],...passed,
+  members:[member('arc_implementer',{route:'native',platform:'claude',dispatchId:'fix'}),member('arc_tester',{route:'native',platform:'claude',start:'on-demand',dispatchId:'recheck'})]});
+ await createPairRecord(f.userHome,{...pair,target:{...pair.target,gitCommonDir:'/elsewhere/.git'},updatedAt:minute(9)});
+ assert.deepEqual(codes(await f.request('arc_reviewer','final')),['final_tester_required']);
+ await writePairRecord(f.userHome,pair,{generation:0,now:Date.parse(minute(9))});
+ await f.seed('later','arc_implementer',10,11);
+ assert.deepEqual(codes(await f.request('arc_reviewer','final')),['final_tester_required']);
+ await f.edit('later',{updatedAt:minute(9)});
+ const review=await f.request('arc_reviewer','final');
+ assert.deepEqual([review.decision,review.finalTesterCheck.satisfiedBy],['allow','recheck'],JSON.stringify(review.reasons));
+});
+
+test('an ended review pair reaches the correction loop and the unobserved Reviewer causes',async t=>{
+ const f=await gateSetup(t),ended={state:'passed',endReason:'resolved',turn:null};
+ await f.seed('impl','arc_implementer',0,1);await f.seed('final','arc_tester',2,9);
+ await f.seed('review','arc_reviewer',4,4,{state:'reserved',nativeAgentId:null});await f.seed('fix','arc_implementer',6,7);
+ assert.deepEqual(codes(await f.request('arc_reviewer','other')),['final_tester_required']);
+ await createPairRecord(f.userHome,f.pair({...reviewPair(ended),cwd:f.cwd,target:f.pair().target}));
+ assert.deepEqual(codes(await f.request('arc_reviewer','other')),['final_tester_required','prior_native_lease_unobserved']);
+ assert.deepEqual(codes(await f.request('arc_tester','other')),[]);
+ await f.edit('review',{state:'completed',nativeAgentId:'agent-r',updatedAt:minute(5)});
+ assert.deepEqual(codes(await f.request('arc_tester','another')),['final_review_loop_active']);
+ const review=await f.request('arc_reviewer','other');
+ assert.deepEqual(review.finalTesterCheck.correctionLoop,{reviewerDispatchId:'review',finalTesterDispatchId:'final'});
+});
+
+test('live review pair members are duplicates under the task ID of their lease or final',async t=>{
+ const f=await gateSetup(t),pair=f.pair({...reviewPair(),cwd:f.cwd,target:f.pair().target});
+ const duplicate=async(role,taskId)=>codes(await f.request(role,taskId)).includes('duplicate_dispatch');
+ await createPairRecord(f.userHome,pair);
+ for(const role of ['arc_reviewer','arc_tester'])assert.deepEqual([await duplicate(role,'final'),await duplicate(role,'FU1')],[true,false],role);
+ await f.seed('review','arc_reviewer',4,5,{taskId:'final-2'});
+ assert.deepEqual([await duplicate('arc_reviewer','final-2'),await duplicate('arc_reviewer','final')],[true,false]);
+ await writePairRecord(f.userHome,{...pair,state:'passed',endReason:'resolved',turn:null},{generation:0,now:gateNow});
+ assert.equal(await duplicate('arc_reviewer','final-2'),false);
 });

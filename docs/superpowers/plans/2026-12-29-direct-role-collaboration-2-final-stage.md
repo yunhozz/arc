@@ -532,7 +532,7 @@ finalTesterCheckOf({leases,workflowId,pairs?:PairRecord[]})   // ② 통과와 g
 
 **Spec과 AC:** 4.9, J3, J38, J41, S2. AC6의 gate
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/pair-gates.test.mjs`에 더한다. `role-routing.mjs`의 import에 `allowedFinalScopesOf`, `finalTesterRequestHolds`, `finalTesterResumeHolds`를, `pair-fixtures.mjs`의 import에 `AT`, `PAIR_ID`를 추가한다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/pair-gates.test.mjs`에 더한다. `role-routing.mjs`의 import에 `allowedFinalScopesOf`, `finalTesterRequestHolds`, `finalTesterResumeHolds`를, `pair-fixtures.mjs`의 import에 `AT`, `PAIR_ID`를 추가한다.
 
 ```js
 const minute=count=>new Date(Date.parse(AT)+count*60000).toISOString();
@@ -599,9 +599,9 @@ test('a final Tester already in a pair is a duplicate under the final task ID',a
 });
 ```
 
-- [ ] **2단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-gates.test.mjs`. 예상: 새 테스트가 `pairs`와 `pairId`를 반영하지 않은 결과로 실패한다.
+- [x] **2단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-gates.test.mjs`. 예상: 새 테스트가 `pairs`와 `pairId`를 반영하지 않은 결과로 실패한다.
 
-- [ ] **3단계: 구현.** `role-routing.mts`에 다음 도우미를 둔다.
+- [x] **3단계: 구현.** `role-routing.mts`에 다음 도우미를 둔다.
 
 ```ts
 const partOf=(pair:PairRecord,part:string)=>pair.members.find(member=>member.part===part);
@@ -629,7 +629,7 @@ function leasesAtPairOpen(leases:Lease[],pairs:PairRecord[]){
   - 중복 판정의 작업 ID는 그 구성원 lease의 `taskId`, `prepare.taskId`, 기본값의 순서로 정한다. 기본값은 `final-test-fix`의 `judge`와 `review-fix`의 `judge`·`confirmer`가 `final`, 나머지는 짝의 `taskId`다. 자리 계산에서 자기 짝을 빼는 비교도 같은 값을 쓴다.
   - `role-bridge.mts`의 `finalTesterHolds`는 짝 목록과 `pairId`를 받아 그대로 넘긴다. `command.mts`는 `pairId`를 넘기지 않는다.
 
-- [ ] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **4단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-gates.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-service.test.mjs tests/node/role-routing-anchor.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/role-bridge-observe-wait.test.mjs tests/node/role-bridge-support.test.mjs tests/node/role-dispatch-cleanup.test.mjs tests/node/role-dispatch-policy.test.mjs tests/node/role-dispatch-store.test.mjs tests/node/dispatch-lease-v2.test.mjs tests/node/native-host-service.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/ui-skills.test.mjs tests/node/ui-evidence.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-server-process.test.mjs tests/node/runtime-ts-contract.test.mjs
