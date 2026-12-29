@@ -245,7 +245,7 @@ test('Claude catalog lists the 5-6 models first in their families', async () => 
  }
 });
 
-test('Claude profiles accept the current and the older Implementer and Tester tool lists only', () => {
+test('Claude profiles accept the current and the older tool lists of the pair roles only', () => {
  const send = 'mcp__arc-pair__pair_send', wait = 'mcp__arc-pair__pair_wait';
  const base = {
   arc_scouter: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], arc_architect: ['Read', 'Grep', 'Glob'], arc_planner: ['Read', 'Grep', 'Glob'],
@@ -260,7 +260,7 @@ test('Claude profiles accept the current and the older Implementer and Tester to
   return api.renderProfiles(input, settings).get(fileOf(role)).toString();
  };
  const toolsOf = text => [...text.split('---')[1].matchAll(/^  - (.+)$/gm)].map(match => match[1]);
- const paired = ['arc_implementer', 'arc_tester'];
+ const paired = ['arc_implementer', 'arc_tester', 'arc_reviewer'];
  for (const role of roles) {
   const list = base[role], accepted = paired.includes(role) ? [[...list, send, wait], list] : [list];
   for (const tools of accepted) assert.deepEqual(toolsOf(render(role, tools)), tools, role);

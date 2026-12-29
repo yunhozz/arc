@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {appendMessage, claimGeneration, createPairRecord, createPairToken, listPairs, markSeen, readMessage, readPairRecord, writePairRecord, writeRelayHeartbeat} from '../../lib/runtime/pair-store.mjs';
@@ -547,8 +548,7 @@ async function detachedPair(t,options={}){
  await fs.cp(new URL('../../shared/skill/runtime/',import.meta.url),path.join(f.userHome,'.arc/runtime'),{recursive:true});
  await fs.writeFile(path.join(f.userHome,'.arc/mcp/config.json'),JSON.stringify({env:f.env}));
  const block=(seq,kind,body)=>`<!-- arc-pair-message:begin -->\n${JSON.stringify({seq,kind,body})}\n<!-- arc-pair-message:end -->`;
- const cliScenario=(seq,sandbox)=> {
-  const thread='01a1c596-43f9-77a0-b0bb-'+(seq%2?'000000000071':'000000000072');
+ const cliScenario=(seq,sandbox,thread='01a1c596-43f9-77a0-b0bb-'+(seq%2?'000000000071':'000000000072'))=> {
   return {events:[{type:'thread.started',thread_id:thread},{type:'turn.completed'}],writes:[{
    path:path.join(f.codexHome,'sessions/2026/11/10',`rollout-2026-11-10T00-00-00-${thread}.jsonl`),
    content:[{type:'session_meta',payload:{id:thread}},{type:'turn_context',payload:{model:'gpt-6-luna',effort:'low',approval_policy:'never',sandbox_policy:{type:sandbox}}}].map(JSON.stringify).join('\n')+'\n',
@@ -578,7 +578,7 @@ async function detachedPair(t,options={}){
   await fs.writeFile(statePath,JSON.stringify(state));
   return opened;
  };
- return {fixture,writeWork,verdict,open};
+ return {fixture,block,cliScenario,writeWork,verdict,open};
 }
 
 test('a bridge–bridge pair finishes through the detached relay',{timeout:45000},async t=>{
@@ -677,6 +677,49 @@ test('a final-test pair fixes, rechecks and resumes its Tester through the detac
  await fs.writeFile(path.join(f.cwd,'src/a.mjs'),'export default "later";\n');
  const changed=(await pairStatus({context,input:ids})).pairs[0];
  assert.deepEqual([changed.state,changed.acceptance],['passed',{...clean,contentMatches:false,requiredChecksPassed:false}]);
+});
+
+test('a review pair resumes its bridge Reviewer and confirmer through the detached relay',{timeout:60000},async t=>{
+ const {setTimeout:delay}=await import('node:timers/promises'),{processAlive}=await import('../../lib/runtime/role-supervisor.mjs');
+ const {readLease}=await import('../../lib/runtime/role-dispatch-store.mjs'),{currentGeneration}=await import('../../lib/runtime/pair-store.mjs');
+ const {fixture,block,cliScenario,verdict,open}=await detachedPair(t,{scenario:'review-fix'}),{f,context,input,statePath}=fixture;
+ const runs=async()=>(await fs.readFile(f.codex.recordPath,'utf8').catch(()=>'')).split('\n').filter(Boolean).map(JSON.parse);
+ const started=async count=>{for(let i=0;i<400&&(await runs()).length<count;i++)await delay(25);assert.equal((await runs()).length,count);};
+ const play=(seq,sandbox,thread,kind,body,writes=[])=>{
+  const scenario=cliScenario(seq,sandbox,thread);
+  return f.codex.setScenario({...scenario,writes:[...scenario.writes,...writes],outputFile:block(seq,kind,body),delayMs:700});
+ };
+ // A new file makes the pair wait for staging after the review.
+ await play(1,'workspace-write',undefined,'work_done',{...work,changedPaths:['src/new.mjs'],fixedFindingIds:['X1']},[{path:path.join(f.cwd,'src/new.mjs'),content:'export default 1;\n'}]);
+ const opened=await open(),ids={pairIds:[opened.pairId]};
+ // Each run has read its answer when it starts, so the next answer can be set.
+ await started(1);
+ await play(2,'read-only','session-review-0','verdict',judgement('pass',{resolved:['X1']}));
+ const {pairs:[waiting]}=await pairStatus({context,input:{...ids,waitMs:15000}});
+ assert.deepEqual([waiting.state,waiting.pauseReason,waiting.attention?.paths],['paused','staging',['src/new.mjs']],JSON.stringify(waiting));
+ await started(2);
+ await play(3,'workspace-write','session-final-0','verdict',judgement('pass',{checks:['passed','passed']}));
+ execFileSync('git',['add','src/new.mjs'],{cwd:f.cwd});
+ t.after(async()=>{const relay=await currentGeneration(f.userHome,opened.pairId);if(relay&&processAlive(relay))process.kill(relay.pid,'SIGTERM');});
+ const resumed=await controlPair({context,input:{pairId:opened.pairId,requestId:'staged',action:'resume'}});
+ assert.equal(resumed.decision,'allow',JSON.stringify(resumed));
+ const {pairs:[status]}=await pairStatus({context,input:{...ids,waitMs:15000}});
+ assert.deepEqual([status.state,status.endReason],['passed','resolved'],JSON.stringify(status));
+ assert.deepEqual(status.acceptance,{contentMatches:true,requiredChecksPassed:true,openFindingIds:[],outOfScopePaths:[],deferredFindingIds:[],stagingConfirmRequired:false});
+ const pair=await readPairRecord(f.userHome,opened.pairId);
+ assert.deepEqual(pair.rounds.map(entry=>entry.from),[I,R,T]);
+ for(const [index,member] of pair.members.slice(1).entries()){
+  const lease=await readLease(f.claudeHome,member.dispatchId);
+  assert.deepEqual([lease.dispatchId,lease.state,lease.segment,lease.sessionId],[['review-0','final-0'][index],'completed',1,['session-review-0','session-final-0'][index]]);
+ }
+ const [,review,confirm]=await runs(),sent=run=>JSON.parse(run.stdin.split('\n').find(line=>line.startsWith('{"pairId"')));
+ for(const [run,session] of [[review,'session-review-0'],[confirm,'session-final-0']]){assert.ok(run.argv.includes('resume')&&run.argv.includes(session),run.argv.join(' '));assert.match(run.stdin,/Check FU1 again\./);}
+ assert.deepEqual([sent(review).finalScope,sent(review).findingIds,sent(confirm).finalScope,sent(confirm).checks.map(entry=>entry.id)],[undefined,['X1'],'staged',['K1','K2']]);
+ assert.match(sent(review).diffPath,/-2\.diff$/);
+ const state=JSON.parse(await fs.readFile(statePath,'utf8'));
+ assert.deepEqual(state.findings.map(entry=>[entry.id,entry.status]),[['X1','closed']]);
+ for(let i=0;i<100&&processAlive(await currentGeneration(f.userHome,opened.pairId));i++)await delay(20);
+ assert.equal(processAlive(await currentGeneration(f.userHome,opened.pairId)),false);
 });
 
 test('final-stage and plan-free pairs open in their own shape',async t=>{
@@ -1011,6 +1054,34 @@ test('findings of a turn are the ones that it must answer for, with their last d
  const again=await (await nativeTrio(t,{...setup,actor:I,next:'fix',seq:5,rounds:[...setup.rounds,roundOf(3,I),roundOf(4,R,{findingIds:['N1']})],
   messages:[...setup.messages,[3,I,'work_done',work],[4,R,'verdict',judgement('fail',{resolved:['X1','X2']})]]})).wait(I);
  assert.deepEqual([again.findings,again.remaining.fixRounds],[[N1],1]);
+});
+
+test('the turn of a final Tester says what it verifies, as its bridge brief does',async t=>{
+ const briefScope=pair=>JSON.parse(composeTurnBrief({pair,role:pair.turn.actor,next:pair.turn.next,message:null}).split('\n').find(line=>line.startsWith('{"pairId"'))).finalScope;
+ const staging={fromFingerprint:SHA('d'),toFingerprint:SHA('e'),contentFingerprint:SHA('c'),fileSetChanged:true,confirmCheckId:null};
+ const findings=[{id:'X1',severity:'high'}],turnOf=(actor,next,seq)=>({turn:{...pairRecord().turn,actor,next,seq,contentBefore:{fingerprint:SHA('c'),outside:{}}}});
+ const two=async over=>{const f=await nativePair(t,over);return {userHome:f.userHome,wait:role=>f.call(waitPairTurn,{tokens:[f.tokens[role===I?'fixer':'judge']],waitMs:0})};};
+ const final=over=>two({kind:'final-test-fix',taskId:'FU1',findings,rounds:[roundOf(1,I)],...turnOf(T,'verify',2),...over});
+ const trio=(actor,next,seq,over={})=>nativeTrio(t,{chain:false,actor,next,seq,rounds:[roundOf(1,I)],...over});
+ const failed=[roundOf(1,I),roundOf(2,T,{checks:checked('proven','proven')}),roundOf(3,T,{officialFingerprint:SHA('e'),findingIds:['F1']})];
+ for(const [label,f,role,expected] of [
+  ['recheck',await final(),T,'recheck'],
+  ['confirmation by the judge',await final({staging,rounds:failed.slice(0,2),...turnOf(T,'verify',3)}),T,'staged'],
+  // The fix after a failed confirmation takes the staging back, so its content is checked as a correction.
+  ['recheck after a failed confirmation',await final({rounds:[...failed,roundOf(4,I)],...turnOf(T,'verify',5)}),T,'recheck'],
+  ['confirmation by the confirmer',await trio(T,'verify',3,{staging,rounds:[roundOf(1,I),roundOf(2,R)]}),T,'staged'],
+  ['review',await trio(R,'verify',2),R,null],
+  ['review after a failed confirmation',await trio(R,'verify',5,{rounds:[roundOf(1,I),roundOf(2,R),...failed.slice(2),roundOf(4,I)]}),R,null],
+  ['fix after a failed confirmation',await final({staging,rounds:failed,...turnOf(I,'fix',4)}),I,null],
+  ['answer',await trio(I,'answer',3,{requests:[requestOf(2)]}),I,null],
+  ['Tester without a plan',await nativeTrio(t,{actor:T,next:'verify',seq:2,rounds:[roundOf(1,I)]}),T,null],
+  ['task Tester',await two({rounds:[roundOf(1,I)],...turnOf(T,'verify',2)}),T,null],
+  ['task Implementer',await two(),I,null],
+ ]){
+  const turn=await f.wait(role);
+  assert.deepEqual([turn.status,turn.finalScope],['your_turn',expected],label);
+  assert.equal(briefScope(await readPairRecord(f.userHome,PAIR_ID))??null,expected,label);
+ }
 });
 
 test('a member of three waits as long as the slowest partner may work',async t=>{

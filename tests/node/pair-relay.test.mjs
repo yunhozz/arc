@@ -1672,7 +1672,8 @@ test('a Reviewer checks again with the answer when the answering turn changed fi
 });
 
 /** Plays native members: attaches the one the relay asks for and sends its next message through the pair tool. */
-function playNative(f,messages){
+/** Every native member shares one token. `onTurn` runs before the member answers its turn. */
+function playNative(f,messages,{tokenHash=SHA('9'),onTurn}={}){
  const asked=[],{sleep}=f.ports;let count=0;
  f.ports.sleep=async ms=>{
   await sleep(ms);
@@ -1681,8 +1682,9 @@ function playNative(f,messages){
    asked.push(attention.code+':'+attention.role);
    const dispatchId='native-'+attention.role;
    if(attention.code==='start_member')f.leases.set(dispatchId,{...f.leases.get('impl-1'),dispatchId,route:'native',state:'running'});
-   await writeControl(f.home,PAIR_ID,{requestId:'attach-'+(++count),action:'attach',role:attention.role,agentId:'agent-'+attention.role,tokenHash:SHA('9'),...(attention.code==='start_member'?{dispatchId}:{})});
+   await writeControl(f.home,PAIR_ID,{requestId:'attach-'+(++count),action:'attach',role:attention.role,agentId:'agent-'+attention.role,tokenHash,...(attention.code==='start_member'?{dispatchId}:{})});
   }else if(turn.status==='active'&&members.find(entry=>entry.role===turn.actor).route==='native'){
+   await onTurn?.();
    await appendMessage(f.home,messageOf({to:null,...messages.shift(),from:turn.actor},{createdAt:new Date(f.ports.now()).toISOString()}));
   }
  };
@@ -1692,6 +1694,24 @@ test('a native final Tester starts on demand under its own agent ID',async t=>{
  const record=finalFix({members:[member(I),member(T,{route:'native',start:'on-demand',dispatchId:null})]});
  const f=await finalRelay(t,record,[done(1,['X1']),done(3,['F1'])]),asked=playNative(f,[judged(2,'fail'),judged(4,'pass')]),pair=await f.run(1);
  assert.deepEqual([pair.state,asked,f.final.intents.length],['passed',['start_member:'+T],2]);
+});
+
+test('a native and a bridge final Tester read the same scope, also after a failed confirmation',async t=>{
+ const {waitPairTurn}=await import('../../lib/runtime/pair-service.mjs');
+ const scopes={bridge:[],native:[]},judgements=[judged(2,'pass'),judged(3,'fail'),judged(5,'pass')],[first,second]=[done(1,['X1']),done(4,['F1'])];
+ const bridge=await finalRelay(t,finalFix(),[first,...judgements.slice(0,2),second,judgements[2]],{fileSet:untrackedFile});
+ for(const name of ['runDispatch','resumeDispatch']){
+  const base=bridge.ports[name];
+  bridge.ports[name]=(id,brief)=>{if(id==='test-1')scopes.bridge.push(brief.match(/"finalScope":"(\w+)"/)?.[1]);return base(id,brief);};
+ }
+ const record=finalFix({members:[member(I),member(T,{route:'native',start:'on-demand',dispatchId:null})]}),issued=createPairToken(PAIR_ID);
+ const native=await finalRelay(t,record,[first,second],{fileSet:untrackedFile});
+ playNative(native,judgements,{tokenHash:issued.hash,onTurn:async()=>{
+  const turn=await waitPairTurn({userHome:native.home,env:{},input:{tokens:[issued.token],waitMs:0}},{now:native.ports.now,startRelay:async()=>{}});
+  scopes.native.push(turn.finalScope);
+ }});
+ for(const f of [bridge,native])assert.equal((await finishRelay(f)).pair.state,'passed');
+ assert.deepEqual(scopes,{bridge:['recheck','staged','recheck'],native:['recheck','staged','recheck']});
 });
 
 test('native Reviewer and confirmer are woken once each, and the Reviewer can ask first',async t=>{

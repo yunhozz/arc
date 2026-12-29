@@ -103,7 +103,7 @@
     },
     {
       "id": "reviewer.final-plan-findings",
-      "text": "Final overall Reviewer findings on plan work, including behavior findings, follow Implementer → Reviewer without Tester reassignment until resolved, including repeat findings. Review the latest committed/uncommitted correction diff supplied by Orchestrator. Remain read-only. Earlier Tester is not post-fix verification. Preserve required Tester and Tester failure rechecks before this final stage. Final-mode Tester work, including Implementer → final-mode Tester rechecks of its new failures, concludes before this final stage begins."
+      "text": "Final overall Reviewer findings on plan work, including behavior findings, follow Implementer → Reviewer without Tester reassignment until resolved, including repeat findings. Review the latest committed/uncommitted correction diff supplied by Orchestrator. Remain read-only. Earlier Tester is not post-fix verification. Preserve required Tester and Tester failure rechecks before this final stage. Final-mode Tester work, including Implementer → final-mode Tester rechecks of its new failures, concludes before this final stage begins.\n\nIn an assigned pair, read the diff at the turn's `diffPath`, answer for every assigned finding, and ask the Implementer only about the change under review; return scope or approval questions with `escalate`."
     },
     {
       "id": "scouter.research-brief",
@@ -189,6 +189,7 @@
       "fragments": [
         "common.brief-boundary",
         "common.specialist-basics",
+        "common.pair-collaboration",
         "common.preservation-choice-inspection",
         "common.incident-prefix",
         "common.optional-read-exception",
@@ -287,6 +288,7 @@
       "fragments": [
         "common.brief-boundary",
         "common.specialist-basics",
+        "common.pair-collaboration",
         "common.preservation-choice-inspection",
         "common.incident-prefix",
         "common.optional-read-exception",

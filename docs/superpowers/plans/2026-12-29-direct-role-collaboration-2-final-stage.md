@@ -9,13 +9,13 @@
 **Tech Stack:** Node.js ESM, TypeScript(`src/runtime/*.mts`), `node:test`, 읽기 전용 Git 명령, Python `unittest`(기존 계약 테스트). 새 의존성과 새 runtime 모듈은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-29-direct-role-collaboration-design.md`
-- version 9, SHA-256 `8d4d8f2449e205b8dd6b5b4af13a1235b25a0a44a5797ad314337aceee1fee9f`
+- version 10, SHA-256 `ac45bf44f426dc679d75fa1902fc57799ad104cb424b430af61156e08bf36f10`
 - 모든 version이 승인됨. version 7·8의 차이(대기·재시작·검사 목록 등)는 plan 1이 이미 구현했다. 이 plan의 코드 예시가 plan 1의 실제 코드와 다르면 plan 1의 동작을 유지하고 차이를 보고한다.
 
 **앞선 plan:** `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`
 - version 8, 모든 작업이 commit됨(`1121475dd44f99b7ca4e4825fddce5cec22f7d6f`), SHA-256 `5dcd6f12bef32a6ad54319d20f8f5c6a866a1c2460beff9f3cda7889909e96ce`
 
-**이 plan의 상태:** version 6. 바뀐 내용은 `개정 이력`에 있다.
+**이 plan의 상태:** version 7. 바뀐 내용은 `개정 이력`에 있다.
 
 **대상과 BASE:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 1의 마지막 commit `1121475dd44f99b7ca4e4825fddce5cec22f7d6f`다. 실행을 시작할 때 Orchestrator가 SHA를 이 plan의 진행 기록과 handoff 기록에 적는다.
 
@@ -1336,29 +1336,30 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-e
 
 ## P2-T8: Reviewer의 도구와 정책 문구
 
-**목표와 범위:** Reviewer에게 두 메시지 도구와 짝 조각을 주고, 최종 단계의 수정도 짝으로 한다는 규칙을 넣는다. 관찰 요청 문장과 Scouter·Architect·Planner는 plan 3에 남긴다.
+**목표와 범위:** Reviewer에게 두 메시지 도구와 짝 조각을 주고, 최종 단계의 수정도 짝으로 한다는 규칙을 넣는다. native 최종 Tester에게 staging 뒤 확인 차례의 표시를 주고, P2-T6·P2-T7의 검증에서 남은 작은 문제를 고친다. 관찰 요청 문장과 Scouter·Architect·Planner는 plan 3에 남긴다.
 
 **Files:**
 - 변경: `lib/policy/role-policy.json`(plan 1이 더한 `For a supported combination, run the same task's Implementer and Tester corrections` 문장의 뒤), `lib/prompts/agent-fragments.json:102`(`reviewer.final-plan-findings`)와 Reviewer 대상 둘, `lib/prompts/render.mjs`(`EXPECTED`의 Claude·Codex Reviewer), `{claude,codex}/agents/arc-reviewer.md`, 네 플랫폼의 `skill/SKILL.md`(plan 1이 더한 짝 문장의 뒤)
 - 변경(profile 해석기): `lib/models/profiles.mjs`(`tools`, `olderTools`), `claude/skill/scripts/model_config.py`(`ROLE_TOOLS`)
+- 변경(확인 차례의 표시와 문서): `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `shared/skill/references/pair-collaboration-common.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`
 - 생성: 네 플랫폼의 `agents/*.md`와 `skill/references/{coordination,planning,handoff,handoff-prep,commit,verification}.md`의 정책 블록
 - 변경 없음: `role.reviewer-independent`와 `review.*`의 원문(금지와 순서가 그대로), Claude Reviewer의 `Request runtime checks from Orchestrator`(⑥은 plan 3)
-- 테스트: `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`(`role-policy.json` 두 항목), `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`, `tests/node/models.test.mjs`, `tests/node/preset.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `MANIFEST.sha256`
+- 테스트: `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`(`role-policy.json` 두 항목), `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`, `tests/test_arc_policy.py`(정책 문장을 고정한 곳이 바뀔 때만), `tests/node/models.test.mjs`, `tests/node/preset.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/node/pair-service.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/fixtures/runtime-exports.json`, `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B8
 - After: P2-T6, P2-T7
-- Paths: `lib/policy/role-policy.json`, `lib/prompts/`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, 네 플랫폼의 `skill/SKILL.md`와 정책 블록이 있는 여섯 참조 문서, `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`, `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`, `lib/models/profiles.mjs`, `claude/skill/scripts/model_config.py`, `tests/node/models.test.mjs`, `tests/node/preset.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`
+- Paths: `lib/policy/role-policy.json`, `lib/prompts/`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, 네 플랫폼의 `skill/SKILL.md`와 정책 블록이 있는 여섯 참조 문서, `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`, `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`, `tests/test_arc_policy.py`, `lib/models/profiles.mjs`, `claude/skill/scripts/model_config.py`, `tests/node/models.test.mjs`, `tests/node/preset.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `shared/skill/references/pair-collaboration-common.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `tests/node/pair-service.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/fixtures/runtime-exports.json`
 - Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
 - Serial reason: `rule-pins`, `composite-instructions`, `instruction-layout`이 P2-T7의 문서와 이 작업의 문구를 함께 읽는다. 문구는 P2-T6이 여는 짝만 약속해야 한다.
 
 **Interfaces:**
 - Consumes: plan 1의 조각 `common.pair-collaboration`, 도구 `mcp__arc-pair__pair_send`, `mcp__arc-pair__pair_wait`
-- Produces: Reviewer까지 넓힌 조각 대상
+- Produces: Reviewer까지 넓힌 조각 대상, `your_turn.finalScope`
 
 **Spec과 AC:** 4.11, 4.14, 5.3, J46. AC11
 
-- [ ] **1단계: 실패하는 테스트.** plan 1의 `the pair fragment reaches only the roles that can join a pair`에서 기대 목록을 다음으로 바꾼다.
+- [x] **1단계: 실패하는 테스트.** plan 1의 `the pair fragment reaches only the roles that can join a pair`에서 기대 목록을 다음으로 바꾼다.
 
 ```js
   assert.deepEqual(targets, ['claude/agents/arc-implementer.md', 'claude/agents/arc-reviewer.md', 'claude/agents/arc-tester.md', 'codex/agents/arc-implementer.md', 'codex/agents/arc-reviewer.md', 'codex/agents/arc-tester.md']);
@@ -1377,30 +1378,40 @@ test('a Reviewer in a pair reads the supplied diff and stays read-only', async (
 
   `tests/test_claude_payload.py`의 `EXPECTED`에서 Reviewer 도구 목록 끝에 두 도구를 더한다. `models.test.mjs`의 짝 역할과 `preset.test.mjs`의 이전 설치 테스트에 Reviewer를 더한다. bridge 테스트에서는 Reviewer의 profile 목록에 두 도구가 있고 실행 목록에는 없음을 확인한다.
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/agent-fragments.test.mjs tests/node/models.test.mjs tests/node/preset.test.mjs`와 PYTHON을 실행한다. 예상: 조각 대상, Reviewer 문장, Claude 도구 목록 테스트가 실패한다.
+  앞 작업의 검증에서 나온 다음 테스트도 더한다.
+  - `your_turn.finalScope`: `final-test-fix`의 재검증은 `recheck`, staging 뒤의 확인은 `staged`, `review-fix`의 `confirmer`도 `staged`다. 확인이 실패한 뒤 새 내용을 검증하는 차례의 값은 같은 상황의 bridge brief와 같다. `task-fix`, plan 없는 짝, Reviewer와 Implementer의 차례는 null이다.
+  - 완료된 bridge Reviewer와 bridge `confirmer`를 `resume`으로 다시 쓰는 짝을 실제 전달 프로그램으로 끝까지 진행한다. `openFixture`의 재개용 lease가 역할마다 올바른 `profileHash`를 갖게 고친다.
 
-- [ ] **3단계: 문구.** 기존 문장 뒤에 더한다.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/agent-fragments.test.mjs tests/node/models.test.mjs tests/node/preset.test.mjs`와 PYTHON을 실행한다. 예상: 조각 대상, Reviewer 문장, Claude 도구 목록 테스트가 실패한다.
+
+- [x] **2-1단계: 확인 차례의 표시.** `waitPairTurn`의 `your_turn`에 `finalScope`를 더한다. 값은 전달 프로그램이 bridge brief에 넣는 값과 같은 함수로 정한다. 저장 형식은 바꾸지 않는다. 짝 문서에서 `your_turn`에 표시가 없다고 한 설명을 새 필드의 설명으로 바꾸고, `pair_wait` 상태 표의 필드 목록에 더한다. 그 차례에 받은 검사를 모두 실행하고, 이미 통과한 내용에 요구사항이나 관련 없는 지적을 더하지 않는다는 규칙은 그대로다. 다음 설명도 고친다.
+  - 운영 문서(한국어·영어)의 수락 설명에서 "필수 검사가 모두 통과"가 review 수정 짝에는 그대로 맞지 않음을 해당 항목으로 연결한다.
+  - `out_of_scope_change` 행: 이미 성공한 배정을 닫을 수 없으면 새 짝을 열 수 없으며, 이때는 짝 없이 Orchestrator가 전달하는 기존 방식으로 이어 간다.
+  - 통과 뒤 `pauseReason`: 이미 `content_changed`가 된 짝은 되돌린 파일이 아직 stage되지 않았어도 `content_changed`에 남는다.
+
+- [x] **3단계: 문구.** 기존 문장 뒤에 더한다.
   - `role-policy.json`: `Run final-mode Tester corrections and Reviewer corrections the same way.`
   - `reviewer.final-plan-findings` 끝: ``In an assigned pair, read the diff at the turn's `diffPath`, answer for every assigned finding, and ask the Implementer only about the change under review; return scope or approval questions with `escalate`.``
   - 네 플랫폼의 `SKILL.md`: `Open a pair the same way for a final follow-up task and for a Reviewer correction on work without a plan.`
   - `claude/agents/arc-reviewer.md`의 `tools` 끝에 두 도구를 더한다. 두 플랫폼의 Reviewer에 `common.pair-collaboration`을 넣는다. 위치는 plan 1의 Implementer와 같다.
 
-- [ ] **3-1단계: profile 해석기.** 두 해석기의 Reviewer 목록 끝에 두 도구를 더한다. `lib/models/profiles.mjs`는 두 도구가 없는 이전 Reviewer 목록도 받는다. 목록이 정확히 같아야 한다는 확인은 그대로 둔다.
+- [x] **3-1단계: profile 해석기.** 두 해석기의 Reviewer 목록 끝에 두 도구를 더한다. `lib/models/profiles.mjs`는 두 도구가 없는 이전 Reviewer 목록도 받는다. 목록이 정확히 같아야 한다는 확인은 그대로 둔다.
 
-- [ ] **4단계: 목록과 생성.** `render.mjs`의 `EXPECTED`에서 두 Reviewer 대상에 같은 위치로 조각을 넣는다. POLICY, BUILD를 실행한다. `instruction-contracts.json`에서 두 `role-policy.json`의 SHA-256을 고치고, 바뀐 문장을 고정한 pin만 갱신하고 MANIFEST를 실행한다.
+- [x] **4단계: 목록과 생성.** `render.mjs`의 `EXPECTED`에서 두 Reviewer 대상에 같은 위치로 조각을 넣는다. POLICY, BUILD를 실행한다. `instruction-contracts.json`에서 두 `role-policy.json`의 SHA-256을 고치고, 바뀐 문장을 고정한 pin만 갱신하고 MANIFEST를 실행한다.
 
-- [ ] **5단계: GREEN 확인.** POLICY-CHECK, PINS, PYTHON과 다음을 실행한다. 예상: 모두 통과한다.
+- [x] **5단계: GREEN 확인.** POLICY-CHECK, PINS, PYTHON과 다음을 실행한다. 예상: 모두 통과한다.
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/agent-fragments.test.mjs tests/node/role-policy.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-layout.test.mjs tests/node/instruction-language.test.mjs tests/node/composite-instructions.test.mjs tests/node/global-config.test.mjs tests/node/gemini-composite.test.mjs tests/node/codex-markdown.test.mjs tests/node/skill-sources.test.mjs tests/node/superpowers.test.mjs tests/node/ui-skills-package.test.mjs tests/node/visual-companion.test.mjs tests/node/role-bridge-args.test.mjs tests/node/role-observe.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/dispatch-lease-v2.test.mjs
 ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/models.test.mjs tests/node/preset.test.mjs tests/node/preset-cli.test.mjs tests/node/profile-render.test.mjs tests/node/run-mode-contract.test.mjs tests/node/gemini-platform.test.mjs tests/node/role-routing-install.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/install-mode-models-upgrade.test.mjs tests/node/upgrade-harness.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-gates.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/runtime-assets.test.mjs tests/node/manifest.test.mjs tests/node/domain-guides.test.mjs tests/node/test-scope-contract.test.mjs
 ```
 
 **필수 검사:** task Tester, 5단계의 테스트, POLICY-CHECK, PINS, BUILD-CHECK, MANIFEST-CHECK
-**관련 테스트와 이유:** 조각, 정책, 규칙 문구, 배치를 고정한 테스트와, 도구가 늘어난 Reviewer profile에서 bridge가 두 도구를 빼는지 확인하는 테스트, profile 해석기를 쓰는 설치·모델 변경·업그레이드 테스트다.
-**고정한 테스트와 생성물:** `instruction-contracts.json`, `rule-pins.json`, `MANIFEST.sha256`(in-task), `installed-layout-golden.json`, `rendering-baseline.json`(deferred)
-**보류 조건:** `scope.non-escalation`, `git.specialists-deny`, `role.reviewer-independent`의 pin이 바뀜
+**관련 테스트와 이유:** 조각, 정책, 규칙 문구, 배치를 고정한 테스트와, 도구가 늘어난 Reviewer profile에서 bridge가 두 도구를 빼는지 확인하는 테스트, profile 해석기를 쓰는 설치·모델 변경·업그레이드 테스트, 차례의 답을 만드는 runtime과 메시지 서버의 테스트다.
+**고정한 테스트와 생성물:** `instruction-contracts.json`, `runtime-exports.json`, `rule-pins.json`, `MANIFEST.sha256`(in-task), `baselineHash`, `installed-layout-golden.json`, `rendering-baseline.json`(deferred)
+**보류 조건:** `scope.non-escalation`, `git.specialists-deny`, `role.reviewer-independent`의 pin이 바뀜, 확인 차례의 표시에 저장 형식 변경이 필요함
 **Commit:** `feat(policy): Reviewer의 짝 협업 규칙 추가`
 
 ---
@@ -1533,9 +1544,11 @@ Git integration 3개는 `runtime-git.integration`, `runtime-workflow.integration
 |---|---|---|
 | `src/runtime/verification.mts` | P2-T1, P2-T2 | `runtime-verification`, `runtime-workflow.integration` |
 | `src/runtime/git-evidence.mts` | P2-T1, P2-T6 | `runtime-git-evidence`, `runtime-acceptance`, `runtime-git.integration` |
-| `src/runtime/pair-relay.mts`, `tests/node/pair-relay.test.mjs` | P2-T4, P2-T5, P2-T6 | `pair-relay`, `pair-service` |
+| `src/runtime/pair-relay.mts`, `tests/node/pair-relay.test.mjs` | P2-T4, P2-T5, P2-T6, P2-T8 | `pair-relay`, `pair-service` |
+| `src/runtime/pair-service.mts`, `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs` | P2-T6, P2-T8 | `pair-service`, `pair-relay`, `mcp-pair-server` |
+| `shared/skill/references/pair-collaboration-common.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md` | P2-T7, P2-T8 | `cooperative-cli-examples`, `instruction-language`, `test-scope-contract` |
 | `tests/node/fixtures/instruction-contracts.json` | P2-T1, P2-T2, P2-T6, P2-T8 | `instruction-layout` |
-| `tests/node/fixtures/runtime-exports.json` | P2-T1, P2-T4, P2-T6 | `runtime-ts-contract` |
+| `tests/node/fixtures/runtime-exports.json` | P2-T1, P2-T4, P2-T6, P2-T8 | `runtime-ts-contract` |
 | `tests/node/fixtures/rule-pins.json` | P2-T7, P2-T8 | `rule-pins` |
 
 **trigger 임시 판단**
@@ -1590,3 +1603,4 @@ Git integration 3개는 `runtime-git.integration`, `runtime-workflow.integration
 | 4 | 2026-12-30 | contract | P2-T2 | 결과를 기록하지 않은 `staged` 검사가 있으면 후속 작업의 수락을 막음(P2-T1의 task Tester가 찾음) |
 | 5 | 2026-12-30 | contract | P2-T2 | `stale`인 미기록 `staged` 검사와 현재 지문의 실패한 `staged` 검사도 수락을 막음, 파일 구성 판정에서 승인 문서를 뺌. 후속 작업을 한 번에 하나만 등록하는 순서는 그대로임 |
 | 6 | 2026-12-30 | contract | P2-T6, P2-T7 | P2-T4·P2-T5의 검증에서 찾은 것: 디렉터리 경로의 표기 확인, 구성원이 셋인 짝의 받는 역할, native Reviewer가 받는 답, 이전 멈춤에 쓴 `resume`, review diff가 index를 다시 쓰는 문제, plan 없는 짝의 수락 값과 문서 |
+| 7 | 2026-12-30 | contract | P2-T8 | native 최종 Tester가 staging 뒤 확인 차례를 알아볼 표시, 재개한 bridge Reviewer와 확인 Tester의 실제 전달 프로그램 테스트, P2-T7의 검증에서 남은 설명 세 곳 |

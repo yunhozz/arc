@@ -44,7 +44,7 @@ test('expands all approved profile templates to their independently recorded ori
   const fragments = new Map(registry.fragments.map(({id, text}) => [id, text]));
   assert.equal(registry.fragments.length, 29);
   assert.equal(registry.targets.length, 24);
-  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [9, 11, 14, 11, 12, 11, 9, 11, 14, 11, 12, 11, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11]);
+  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [9, 11, 14, 11, 13, 11, 9, 11, 14, 11, 13, 11, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11]);
   for (const target of registry.targets) {
     const installed = installedTemplate(target.path);
     const before = Buffer.from(installed.bytes);
@@ -67,7 +67,14 @@ test('the pair fragment reaches only the roles that can join a pair', async () =
   const id = 'common.pair-collaboration';
   assert.match(registry.fragments.find(fragment => fragment.id === id).text, /first call `pair_wait` with `waitMs: 0`/);
   const targets = registry.targets.filter(target => target.fragments.includes(id)).map(target => target.path).sort();
-  assert.deepEqual(targets, ['claude/agents/arc-implementer.md', 'claude/agents/arc-tester.md', 'codex/agents/arc-implementer.md', 'codex/agents/arc-tester.md']);
+  assert.deepEqual(targets, ['claude/agents/arc-implementer.md', 'claude/agents/arc-reviewer.md', 'claude/agents/arc-tester.md', 'codex/agents/arc-implementer.md', 'codex/agents/arc-reviewer.md', 'codex/agents/arc-tester.md']);
+});
+
+test('a Reviewer in a pair reads the supplied diff and stays read-only', async () => {
+  const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
+  const {text} = registry.fragments.find(fragment => fragment.id === 'reviewer.final-plan-findings');
+  assert.match(text, /In an assigned pair, read the diff at the turn's `diffPath`/);
+  assert.match(text, /Remain read-only/);
 });
 
 test('shared reporting rules except pair messages and Implementer profiles allow same-task spec and plan reading', async () => {

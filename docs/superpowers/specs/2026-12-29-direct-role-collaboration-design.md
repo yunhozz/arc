@@ -1,6 +1,6 @@
 # 역할 간 직접 협업 설계
 
-- 상태: version 9. version 9는 plan 2를 구현하며 확인한 세 가지를 적는다: plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외 하나(O24). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
+- 상태: version 10. version 10은 native 최종 Tester가 staging 뒤 확인 차례를 알아볼 표시를 더한다(O25). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 9는 plan 2를 구현하며 확인한 세 가지를 적는다: plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외 하나(O24). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
 - 기준: `master` @ `67f928a795ec1ba86bec28153f3d578d81933c7f`
 - 대상: 현재 checkout의 새 branch `feat/direct-role-collaboration`
 - 수준: Architectural. 문서는 spec 1개와 plan 3개다.
@@ -334,7 +334,7 @@
 
 | `status` | 뜻과 함께 오는 값 | 역할이 할 일 |
 |---|---|---|
-| `your_turn` | `{seq, next, from, kind, body, contentFingerprint, findings, checkIds, diffPath, remaining, scope, deadlineAt}`. `checkIds`는 이번 `verify` 차례에 실행할 필수 검사의 ID이고 다른 차례에는 빈 목록이다(O21). `scope`는 질문 짝에서 허용된 문서, 폴더, 검사와 남은 요청이며 수정 짝에서는 null이다. | `next`(`work`, `verify`, `fix`, `answer`)를 한다. |
+| `your_turn` | `{seq, next, from, kind, body, contentFingerprint, findings, checkIds, finalScope, diffPath, remaining, scope, deadlineAt}`. `finalScope`는 최종 단계 짝의 최종 Tester가 하는 `verify` 차례에서 `recheck` 또는 `staged`이고 그 밖에는 null이다(O25). `checkIds`는 이번 `verify` 차례에 실행할 필수 검사의 ID이고 다른 차례에는 빈 목록이다(O21). `scope`는 질문 짝에서 허용된 문서, 폴더, 검사와 남은 요청이며 수정 짝에서는 null이다. | `next`(`work`, `verify`, `fix`, `answer`)를 한다. |
 | `waiting` | 시간이 지났고 상대가 아직 일한다. | 바로 다시 부른다. |
 | `paused` | `{pauseReason}`. 역할에는 `waitMs`가 지나도 멈춰 있을 때 돌려준다. 감시 token에는 `attention`이 없는 멈춤을 바로 `{pairId, pauseReason}`으로 알린다(O21). | 역할은 대기 한도까지 계속 기다린다. Orchestrator는 이유를 처리한다. |
 | `expired` | 대기 한도를 넘었다. | 짧게 보고하고 끝낸다. |
@@ -853,6 +853,7 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | O22 | plan 없는 짝은 통과를 저장하기 직전에 상태를 다시 읽는다. `direct`만 고친 경우 `requiredChecksPassed`는 거짓으로 둔다. | runtime의 수락 차단이 없어, 멈춤과 재개 사이에 바뀐 내용이 통과로 남을 수 있다. 실행하지 않은 검사를 통과로 적지 않는다. | 마지막 읽기와 저장 사이의 짧은 틈은 `contentMatches`로 확인한다. |
 | O23 | 짝을 열 때 디렉터리 경로의 `/`를 확인한다. | `/` 없는 디렉터리는 파일로 읽혀 staging 확인을 건너뛰고 수락이 막힌다. | 아직 없는 디렉터리는 여는 때 알 수 없다. 새 파일이 생기면 `out_of_scope_change`로 멈춘다. |
 | O24 | ③의 확인 차례에 `final_review_reserved`도 적용하지 않는다. | 최종 review가 시작된 뒤에만 오는 차례다. | 구현과 plan 2는 이미 이렇게 되어 있다. |
+| O25 | `your_turn`에 `finalScope`를 넣는다. | native 최종 Tester는 staging 뒤의 확인 차례와 일반 재검증을 구분할 수 없어, 통과한 내용에 지적을 넓히지 않는다는 규칙을 언제 적용할지 모른다. | bridge가 brief로 받는 값과 같다. |
 
 ## 개정 이력
 
@@ -862,3 +863,4 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | 2 | 2026-12-29 | contract | P1-T7, P1-T13 | 본문의 version 7. 수락 규칙(U13)과 token 재발급의 대상(O19) |
 | 3 | 2026-12-29 | contract | P1-T9, P1-T14 | 본문의 version 8. 껐다 켤 때의 사용자 선택(O20), 차례의 검사 목록과 감시 token의 멈춤(O21) |
 | 4 | 2026-12-30 | contract | P2-T6, P2-T7 | 본문의 version 9. plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외(O24) |
+| 5 | 2026-12-30 | contract | P2-T8 | 본문의 version 10. staging 뒤 확인 차례의 표시(O25) |

@@ -117,7 +117,7 @@ class TaskCommitPolicyTests(unittest.TestCase):
 
 class ConditionalReferenceTests(unittest.TestCase):
     def test_core_opens_pairs_by_default_and_routes_the_pair_reference(self) -> None:
-        default = "When [pair collaboration](references/pair-collaboration.md) supports the combination, open a pair for each plan task that requires a Tester; otherwise state the reason in one line and relay as before."
+        default = "When [pair collaboration](references/pair-collaboration.md) supports the combination, open a pair for each plan task that requires a Tester; otherwise state the reason in one line and relay as before. Open a pair the same way for a final follow-up task and for a Reviewer correction on work without a plan."
         row = "| [pair-collaboration](references/pair-collaboration.md) | Before preparing the Implementer or Tester of a plan task; opening, watching, resuming or ending a pair |"
         for platform in ("claude", "codex", "gemini", "grok"):
             with self.subTest(platform=platform):

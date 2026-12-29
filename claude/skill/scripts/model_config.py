@@ -16,7 +16,7 @@ ROLE_TOOLS = {
     'planner': ['Read', 'Grep', 'Glob'],
     'implementer': ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
     'tester': ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
-    'reviewer': ['Read', 'Grep', 'Glob'],
+    'reviewer': ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
 }
 EFFORTS = {'low', 'medium', 'high', 'xhigh', 'max'}
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/@+\-]*\Z')

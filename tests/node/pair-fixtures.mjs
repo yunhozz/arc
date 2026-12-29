@@ -71,12 +71,13 @@ async function registerFollowUp({f,statePath,actor,paths,reviewed}){
  });
 }
 
-/** Leases of other roles, already ended unless the entry says so. Each is one minute later than the one before. */
+/** Leases of other roles, already ended unless the entry says so. Each is one minute later than the one before and can be resumed. */
 export async function earlierLeases(f,template,entries){
  const {createLease,writeRepositoryRecord}=await import('../../lib/runtime/role-dispatch-store.mjs');
+ const {readProfileHash}=await import('../../lib/runtime/role-routing.mjs');
  for(const [index,{role,platform,...over}] of entries.entries()){
   const at=new Date(Date.parse(template.createdAt)-60000*(entries.length-index)).toISOString(),native=platform===f.hostPlatform;
-  const lease={...template,role,requestId:'ended-'+over.dispatchId,route:native?'native':'bridge',targetPlatform:platform,state:'completed',createdAt:at,updatedAt:at,
+  const lease={...template,role,requestId:'ended-'+over.dispatchId,route:native?'native':'bridge',targetPlatform:platform,profileHash:await readProfileHash(f.homes[platform],role),state:'completed',createdAt:at,updatedAt:at,
    allowedPaths:[],toolAccess:null,gate:null,ui:role==='arc_reviewer'?null:{surfaces:['none'],evidence:null},
    nativeAgentId:native?'agent-'+over.dispatchId:null,sessionId:native?null:'session-'+over.dispatchId,supervisor:native?null:{pid:999999,startTime:'gone'},...over};
   await createLease(f.claudeHome,lease);

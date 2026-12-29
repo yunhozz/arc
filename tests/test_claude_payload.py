@@ -21,7 +21,7 @@ EXPECTED = {
     'planner': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
     'implementer': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
     'tester': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
-    'reviewer': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
+    'reviewer': ('sonnet', 'high', ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
 }
 # Package models.toml defaults applied by apply-models.
 BALANCED_PRESET = {

@@ -401,11 +401,17 @@ function dataJson(value:unknown) {
  return JSON.stringify(value).replace(/[<>`\u2028\u2029]/g,char=>'\\u'+char.charCodeAt(0).toString(16).padStart(4,'0'));
 }
 
+/** What the final Tester verifies in this turn: a correction, or the staged files whose content already passed. Null in every other turn. */
+export function turnFinalScope(pair:PairRecord,role:string,next:PairNext):'recheck'|'staged'|null {
+ if(!isFinalStage(pair) || next!=='verify' || isReviewer(pair,role) || role===roleOf(pair,'chain'))return null;
+ return isStaged(pair)?'staged':'recheck';
+}
+
 function finalAssignment(pair:PairRecord,role:string,next:PairNext,seq:number,diffPath?:string):Dict {
  const findingIds=turnFindingIds(pair,role,next,seq);
  if(findingIds)return {findings:pair.findings,findingIds,...(diffPath?{diffPath}:{})};
- if(next==='answer' || role===roleOf(pair,'chain'))return {findings:pair.findings};
- return {findings:pair.findings,finalScope:isStaged(pair)?'staged':'recheck'};
+ const finalScope=turnFinalScope(pair,role,next);
+ return {findings:pair.findings,...(finalScope?{finalScope}:{})};
 }
 
 function finalGuidance(pair:PairRecord,role:string,next:PairNext):string[] {
@@ -876,7 +882,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   if(!finalStage)return (ids?pair.checks.filter(check=>ids.includes(check.id)):requestedChecks(pair,next))
    .map(check=>({target:check.id,operation:'check',descriptor:check.descriptor}));
   if(!isReviewer(pair,next.actor))
-   return [{target:'final',operation:'check',descriptor:{kind:'final-test',finalScope:isStaged(pair)?'staged':'recheck'}}];
+   return [{target:'final',operation:'check',descriptor:{kind:'final-test',finalScope:turnFinalScope(pair,next.actor,next.next)}}];
   const sources=pair.findings.map(({id})=>state.findings.find((item:Dict)=>item.id===id)?.checkId);
   const source=state.checks.find((check:Dict)=>check.operation==='review' && sources.includes(check.id));
   if(!source)pause('record_held',{code:'review_source_missing'});

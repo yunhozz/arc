@@ -167,7 +167,7 @@ test('plan-revision rule replaces plan-amend with approved operations and eviden
 });
 test('orchestrator boundary makes the pair the default for supported same-task corrections and rechecks', () => {
   const boundary = policy().rules.find(rule => rule.id === 'role.orchestrator-boundary');
-  assert.ok(boundary.text.endsWith(" For a supported combination, run the same task's Implementer and Tester corrections and rechecks through a pair; only Orchestrator opens the pair and accepts its result."));
+  assert.ok(boundary.text.endsWith(" For a supported combination, run the same task's Implementer and Tester corrections and rechecks through a pair; only Orchestrator opens the pair and accepts its result. Run final-mode Tester corrections and Reviewer corrections the same way."));
 });
 test('plan-level progress records extend accept-commit and plan-revision text only', () => {
   const {rules} = policy();

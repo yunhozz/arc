@@ -295,7 +295,7 @@ The Implementer and the task Tester of one plan task can work as a pair and exch
 2. Implementation → verification → fix → recheck follow, with at most 3 fixes and 4 verifications. A detached relay passes the messages on, starts and resumes bridge roles, and records the check results.
 3. The pair pauses when you or the Orchestrator must act. The Orchestrator resolves the reason and resumes it.
 4. The pair ends as `passed` when every required check passed on the final file state and every criterion is met, except those left for the final stage. This is not acceptance. The Orchestrator checks the file state, required checks, open findings, and out-of-scope changes, reads the diff, and then accepts.
-   It also confirms that no check of staged files is missing and that you decided every deferred finding.
+   It also confirms that no check of staged files is missing and that you decided every deferred finding. Required checks count differently in a review correction: see item 5 of [Corrections in the final stage](#corrections-in-the-final-stage).
 
 - Pairs open in Mixed routing on a Claude CLI or Codex CLI host when both roles run on Claude or Codex. They do not open in Standalone, with Gemini or Grok, in desktop apps, or on Windows. Linux works the same way as macOS but has not been tested with a real pair.
 - If a pair cannot open, the Orchestrator gives the reason in one line and proceeds as before.
@@ -349,7 +349,7 @@ The Orchestrator takes the action below and resumes the pair. A pair that has en
 | `native_absent` | Reconnect the native role (`attach`) and wake it with the new token. |
 | `turn_overdue` | Extend the turn by 1 to 60 minutes, or cancel. |
 | `out_of_scope_change` | Find out who changed the out-of-scope files, then resume with a note. Resuming makes their current content the new baseline. |
-| `content_changed` | Files changed during verification. Resuming verifies again. If a final-stage correction had already passed and was waiting for the check of staged files, restore the content that passed, then resume. Cancel if you cannot. |
+| `content_changed` | Files changed during verification. Resuming verifies again. If a final-stage correction had already passed and was waiting for the check of staged files, restore the content that passed, stage it, then resume. Cancel if you cannot. |
 | `baseline_worktree`, `deferred_overlap` | Resolve the problem the role reported, then resume with a note. |
 | `secret_detected` | Remove the cause so that the secret is not passed on, then resume with a note. |
 | `environment_blocked` | Resolve the reported cause, such as an expired login. Add a note if a role reported the problem. Cancel if it cannot be resolved. |

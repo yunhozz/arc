@@ -25,6 +25,8 @@ Generated from lib/policy/role-policy.json; do not edit this managed section man
 
 {{ARC_AGENT_FRAGMENT:common.specialist-basics}}
 
+{{ARC_AGENT_FRAGMENT:common.pair-collaboration}}
+
 {{ARC_AGENT_FRAGMENT:common.preservation-choice-inspection}}
 
 {{ARC_AGENT_FRAGMENT:common.incident-prefix}} {{ARC_AGENT_FRAGMENT:common.optional-read-exception}} {{ARC_AGENT_FRAGMENT:common.resume-gates}}

@@ -86,12 +86,12 @@ test('same preset repairs active drift and exact noop performs no staging or wri
 });
 test('older Claude install without pair tools changes models and keeps its tool lists',async t=>{
  const target=install(fixture(t),'claude'),pairLines='  - mcp__arc-pair__pair_send\n  - mcp__arc-pair__pair_wait\n';
- const files=['implementer','tester'].map(role=>target.home+`/agents/arc-${role}.md`),older=new Map();
+ const files=['implementer','tester','reviewer'].map(role=>target.home+`/agents/arc-${role}.md`),older=new Map();
  for(const file of files){const text=fs.readFileSync(file,'utf8');assert.equal(text.split(pairLines).length,2);older.set(file,text.replace(pairLines,''));fs.writeFileSync(file,older.get(file));}
  const chosen=selection(target,'smart'),result=await api.switchPresetTargets([api.buildPresetPlan({target,...chosen,safeFs})],{safeFs});
  assert.equal(result.results[0].status,'updated');
  for(const file of files){
-  const {model,effort}=chosen.roles[file.endsWith('arc-tester.md')?'arc_tester':'arc_implementer'];
+  const {model,effort}=chosen.roles[path.basename(file,'.md').replace('-','_')];
   assert.equal(fs.readFileSync(file,'utf8'),older.get(file).replace(/^model: .+$/m,`model: ${model}`).replace(/^effort: .+$/m,`effort: ${effort}`));
  }
 });

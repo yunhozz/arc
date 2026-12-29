@@ -10,7 +10,7 @@ import {resolveConfigHome} from './local-cli.mjs';
 import {runtimeRegistryOf} from './platform-registry.mjs';
 import {
  SEVERITIES,assignedFindings,composeTurnBrief,fixRoundsUsed,isFinalStage,isReviewer,messageProblems,openQuestionIds,recipientOf,requestedChecks,
- reviewDiffPath,reviewTargets,secretFree,startPairRelay,turnFindingIds,turnMessage
+ reviewDiffPath,reviewTargets,secretFree,startPairRelay,turnFinalScope,turnFindingIds,turnMessage
 } from './pair-relay.mjs';
 import {
  PairError,appendMessage,createPairRecord,createPairToken,currentGeneration,isLivePair,listControls,listPairs,markSeen,matchPairToken,
@@ -454,6 +454,7 @@ export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDep
     return {status:'your_turn',seq,next:turn.next,from:message?.from??null,kind:message?.kind??null,body:message?.body??null,
      contentFingerprint:turn.contentBefore.fingerprint,findings:await turnFindings(userHome,pair),
      checkIds:turn.next==='verify'?requestedChecks(pair,turn).map(check=>check.id):[],
+     finalScope:turnFinalScope(pair,role,turn.next),
      diffPath:turn.next==='verify'&&isReviewer(pair,role)?reviewDiffPath(pair,seq):null,scope:pair.questionScope,deadlineAt:turn.deadlineAt,
      remaining:remaining(pair),
      references:pair.references.filter(ref=>ref.kind!=='resume-note'||ref.seq===seq).map(ref=>ref.kind==='resume-note'?{...ref,source:'orchestrator'}:ref)};

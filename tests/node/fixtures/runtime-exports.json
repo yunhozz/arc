@@ -345,6 +345,7 @@
         "runPairRelay",
         "secretFree",
         "startPairRelay",
+        "turnFinalScope",
         "turnFindingIds",
         "turnMessage"
       ],

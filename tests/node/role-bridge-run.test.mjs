@@ -2063,7 +2063,7 @@ test('read role creating .claude/settings.local.json fails permission_violation_
   const file = path.join(f.cwd, '.claude/settings.local.json');
   await fs.writeFile(path.join(f.cwd, '.gitignore'), '.claude/settings.local.json\n');
   await f.claude.setScenario({
-    events: [claudeInit(claudeTools(f, 'reviewer')), claudeResult()],
+    events: [claudeInit(bridgeTools(claudeTools(f, 'reviewer'))), claudeResult()],
     writes: [transcript(f), {path: file, content: '{}'}],
   });
   const prepared = await prepare(f, 'arc_reviewer');
@@ -2074,6 +2074,9 @@ test('read role creating .claude/settings.local.json fails permission_violation_
   const record = await recordOf(f, prepared.dispatchId);
   assert.deepEqual(record.violations.changedPaths, []);
   assert.deepEqual(record.controlFiles, {changed: ['worktree:.claude/settings.local.json']});
+  assert.deepEqual(claudeTools(f, 'reviewer'), ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
+  const [{argv}] = await records(f.claude);
+  assert.equal(argv[argv.indexOf('--tools') + 1], 'Read,Grep,Glob');
   assert.equal(await fs.readFile(file, 'utf8'), '{}');
 });
 
