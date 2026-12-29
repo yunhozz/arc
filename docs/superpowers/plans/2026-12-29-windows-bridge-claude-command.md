@@ -1,6 +1,6 @@
 # Windows bridge 위임: Claude 명령 도구와 보류 해제 구현 계획 (plan 2)
 
-- 버전: v4 (v2는 2026-12-29 사용자 승인. v3과 v4는 사용자가 맡긴 개정 승인)
+- 버전: v5 (v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
 - 작성일: 2026-12-29
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
@@ -64,7 +64,7 @@ CC-08은 관문 값과 문서를 바꾸므로 `MANIFEST.sha256`과 `installed-la
 
 ## CC-01 명령 도구 서버 (K6)
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: 정책 파일을 읽어 `codex sandbox` 안에서만 명령을 실행하는 stdio MCP 서버를 만든다. 아직 Claude가 쓰지 않는다.
 
@@ -97,8 +97,8 @@ export function startCommandServer(options: {policy: CommandPolicy; input: Reada
 
 **단계**
 
-- [ ] 1. 가짜 codex를 만든다. `sandbox`와 `-c` 값을 기록 파일에 쓰고 `--` 뒤의 명령을 실제로 실행하는 Node 스크립트다. 정책의 `codex`는 `{file: process.execPath, prefixArgs: [<스크립트>]}`다.
-- [ ] 2. 실패하는 테스트를 쓴다.
+- [x] 1. 가짜 codex를 만든다. `sandbox`와 `-c` 값을 기록 파일에 쓰고 `--` 뒤의 명령을 실제로 실행하는 Node 스크립트다. 정책의 `codex`는 `{file: process.execPath, prefixArgs: [<스크립트>]}`다.
+- [x] 2. 실패하는 테스트를 쓴다.
   - `protocol messages match the contract`: spec 4.6 메시지 표의 모든 행. 받은 `protocolVersion`을 그대로 돌려주고 `serverInfo`는 `{name: 'bridge_shell', version: '1'}`이다. 1 MiB를 넘는 줄은 종료 코드 1이다(AC11).
   - `tools/list returns one tool with the approved schema`: 이름 `run`과 spec 4.6의 schema 전체를 비교한다.
   - `invalid input never starts a process`: 둘 다 있음, 둘 다 없음, `argv`와 `shell`, NUL 문자, `cwd`가 밖, 밖을 가리키는 링크, `timeoutMs` 999와 1500001, 모르는 키. 모두 `isError: true`이고 가짜 codex 기록이 0건이다(AC12).
@@ -112,9 +112,9 @@ export function startCommandServer(options: {policy: CommandPolicy; input: Reada
   - `an open pipe after exit reports background processes`: 2초 뒤 `backgroundProcesses: true`다.
   - `a bad policy file exits with code 1`: 파일 없음, 잘못된 JSON, `version: 2`, 상대 경로.
   - `the command environment drops credentials`: `sandboxEnvironment` 결과에 정책의 `env`를 넣은 값과 같다.
-- [ ] 3. 구현한다. 실행 단계는 spec 4.6의 1~6을 따른다. 안쪽 명령을 띄우는 시작 코드는 모듈 안의 상수 문자열이다. 명령줄 한도는 `checkWindowsCommandLine(file, args, 'win32')`로 본다.
-- [ ] 4. 기본 `killTree`는 `<System32>\taskkill.exe /PID <pid> /T /F`를 부르고 최대 5초 기다린다. 확인하지 못하면 결과에 `cleanup: "unconfirmed"`를 넣는다.
-- [ ] 5. 모듈 목록 세 곳, 고정 테스트, `runtime-exports.json`, `baselineHash`를 갱신한다.
+- [x] 3. 구현한다. 실행 단계는 spec 4.6의 1~6을 따른다. 안쪽 명령을 띄우는 시작 코드는 모듈 안의 상수 문자열이다. 명령줄 한도는 `checkWindowsCommandLine(file, args, 'win32')`로 본다.
+- [x] 4. 기본 `killTree`는 `<System32>\taskkill.exe /PID <pid> /T /F`를 부르고 최대 5초 기다린다. 확인하지 못하면 결과에 `cleanup: "unconfirmed"`를 넣는다.
+- [x] 5. 모듈 목록 세 곳, 고정 테스트, `runtime-exports.json`, `baselineHash`를 갱신한다.
 
 **필수 검사**
 
@@ -243,6 +243,7 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
   - `the Windows guidance is appended only for win32 Claude writers`: 지침 뒤에 빈 줄과 추가문이 오고, 다른 구성에는 없다. 추가문은 spec 4.6 글에서 `<S>`를 이 위임의 scratch 절대 경로로 바꾼 것과 같다.
   - `other Claude configurations keep their arguments`: 읽기 역할과 macOS, Linux 인자가 기존 golden과 같다(AC1).
   - `the command tool files live in the artifact folder`: 정책 파일과 MCP 설정의 내용이 spec 4.7의 모양과 같고 위치는 `artifactDir`다. `denied`는 존재하는 CLI 홈 폴더만 담고, `sandboxArgs`의 profile 이름은 `arc_bridge_<dispatch id에서 '-'를 뺀 값>`이다. 이미 `codex-home`이 있으면 `reasonCode: 'execution_failed'`다(AC16).
+  - `an unresolved CLI home stops the command tool`: 등록된 플랫폼 가운데 `homes`에 경로가 없는 것이 있으면 `prepareCommandTool`이 `reasonCode: 'permission_scope_unverified'`로 던지고 파일을 만들지 않으며, supervisor는 CLI를 시작하지 않는다. `resolveRuntimeHomes`는 위치를 알 수 없는 홈을 결과에서 빼므로, 그대로 두면 그 홈이 경로 겹침 검사와 `denied`에서 모두 빠진다.
   - `the policy file carries no removed variable`: 부모 환경에 `ANTHROPIC_API_KEY=secret-value`가 있어도 파일에 그 값이 없다(AC16).
   - `codex-home is removed after the child is gone`: 정상 종료 뒤 폴더가 없고 `record.json`의 `commandTool.codexHomeRemoved`가 `true`다. 삭제 실패를 주입하면 `false`이고 역할 결과는 그대로다. 종료를 확인하지 못하면 지우지 않는다.
   - `win32 Claude writer environment is pinned`: `TEMP`, `TMP`는 scratch, `ENABLE_TOOL_SEARCH=false`, `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`, `MCP_TOOL_TIMEOUT=1560000`이다. 대소문자가 다른 기존 값은 남지 않는다. 읽기 역할은 입력과 같다(AC19).
@@ -251,7 +252,7 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
 - [ ] 2. `claudeScratchParent`와 Claude `scratchRoot`에 win32 경로를 넣는다. 부모 폴더는 만들지 않는다.
 - [ ] 3. `buildClaudeArgs`는 `hostOs === 'win32'`이고 writer일 때만 새 인자를 만든다. 이때 `mcpConfigPath`나 `claudeHome`이 없으면 던진다.
 - [ ] 4. `buildBridgeInvocation`은 결과 파일과 같은 폴더의 `bridge-shell.mcp.json` 경로를 넘긴다. 기대값은 `tools`에 `--tools` 목록과 도구 이름, `mcpTools`에 도구 이름을 넣는다.
-- [ ] 5. `runSupervisor`는 scratch를 만든 뒤, 자식을 띄우기 전에 `prepareCommandTool`을 부른다. Codex는 `resolveLocalCli('codex', ...)`로 찾는다. 실패하면 CLI를 시작하지 않고 `execution_failed`로 끝낸다.
+- [ ] 5. `runSupervisor`는 scratch를 만든 뒤, 자식을 띄우기 전에 `prepareCommandTool`을 부른다. Codex는 `resolveLocalCli('codex', ...)`로 찾는다. 실패하면 CLI를 시작하지 않고 던져진 `reasonCode`로, 없으면 `execution_failed`로 끝낸다.
 - [ ] 6. 파일은 현재 사용자만 읽는 임시 파일로 쓰고 바꿔 넣는다. 기존 `CREATE_PRIVATE_FILE`과 `replaceFile` 방식을 쓴다.
 - [ ] 7. `runtime-exports.json`과 `baselineHash`를 갱신한다.
 
@@ -313,13 +314,14 @@ bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false});   // p
 
 **Files:**
 - 변경(새 파일): `scripts/probes/windows-bridge-live.mjs`
+- 변경: `lib/installer/manifest.mjs`(`SOURCE_ONLY_FILES`에 새 파일을 더함. 빠지면 `manifest.test.mjs`가 실패하고 패키지 설치가 막힌다)
 - 변경 없음: `package.json`(배포 목록에 `scripts/probes`가 없음), 기존 probe 파일
 - 이 파일을 고정하는 테스트: `scripts/probes` 검색 결과 없음. plan 1의 비교 테스트는 다른 파일이다
 
 **Parallel:**
 - Batch: B4
 - After: CC-04
-- Paths: `scripts/probes/windows-bridge-live.mjs`
+- Paths: `scripts/probes/windows-bridge-live.mjs`, `lib/installer/manifest.mjs`
 - Shared: `MANIFEST.sha256` (deferred)
 - Serial reason: CC-04까지의 runtime 함수 시그니처를 부른다
 
