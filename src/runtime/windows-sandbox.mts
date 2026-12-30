@@ -202,9 +202,13 @@ async function futurePath(name:string):Promise<string> {
   }
 }
 
-/** The folders of PATH under every spelling of the name. Quotes may surround a separator. */
-const pathFolders = (env:NodeJS.ProcessEnv) => Object.entries(env).filter(([name]) => name.toUpperCase() === 'PATH')
-  .flatMap(([, value]) => value?.match(new RegExp(`(?:"[^"]*"|[^${path.delimiter}])+`, 'g')) ?? []).map(entry => entry.replaceAll('"', '').trim()).filter(Boolean);
+/** True for a PATH part that resolveCommand uses on Windows: absolute, and with a drive or a share. */
+const searchable = (part:string) => path.isAbsolute(part) && (path !== path.win32 || path.parse(part).root.length > 1);
+/** The folders of PATH under every spelling of the name. Quotes may surround a separator, but resolveCommand splits there too, so both readings count. */
+const pathFolders = (env:NodeJS.ProcessEnv) => [...new Set(Object.entries(env).filter(([name]) => name.toUpperCase() === 'PATH').flatMap(([, value = '']) => [
+  ...(value.match(new RegExp(`(?:"[^"]*"|[^${path.delimiter}])+`, 'g')) ?? []).map(entry => entry.replaceAll('"', '').trim()).filter(Boolean),
+  ...value.split(path.delimiter).filter(searchable),
+]))];
 
 /** True when a PATH folder is the work folder or inside it. A writer could put a program there that later runs outside the sandbox. An unreadable real path does not hold. */
 async function pathEntryInside(worktree:string, env:NodeJS.ProcessEnv) {

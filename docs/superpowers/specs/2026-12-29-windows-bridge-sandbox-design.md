@@ -1,6 +1,6 @@
 # Windows bridge 위임 샌드박스 설계
 
-- 상태: v7. v3까지 사용자 승인됨 (2026-12-29). v7(J47)은 재확인에서 나온 PATH 문제를 반영했고 2026-12-30 사용자가 승인. v6(J43~J46)은 최종 검토 지적을 반영했고 2026-12-30 사용자가 승인. v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
+- 상태: v8. v8은 따옴표가 든 `PATH`를 나누는 방식을 더함(2026-12-30 사용자 승인). v3까지 사용자 승인됨 (2026-12-29). v7(J47)은 재확인에서 나온 PATH 문제를 반영했고 2026-12-30 사용자가 승인. v6(J43~J46)은 최종 검토 지적을 반영했고 2026-12-30 사용자가 승인. v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
 - 깊이와 위험도: Architectural, high (작업별 Tester와 최종 Reviewer)
 - 대상: 브랜치 `feat/windows-bridge`, 기준 `7021be7388fd7f31db1a31cfebbf9d8f573bde1f`
 - 대체: `2026-12-22-windows-install-support-design.md`의 §15와 결정 D14 가운데 Codex 전체 역할, Claude Implementer/Tester 부분
@@ -214,7 +214,7 @@ export async function checkWindowsSandbox(input: {
    - Codex 실행 파일, 그 `prefixArgs`의 스크립트, `process.execPath`가 `<W>` 안이나 `protectedDirs`의 CLI 홈 안에 있다
    - 위임하는 CLI(`cli`)의 실행 파일이나 그 `prefixArgs`의 스크립트가 `<W>` 안에 있다. writer가 다음 위임에서 샌드박스 밖에서 실행될 파일을 바꿀 수 있기 때문이다
 
-   이어서 모든 writer에서 `PATH`를 본다. 비어 있지 않은 항목 가운데 적힌 경로나 실제 경로가 `<W>`이거나 그 안이면 `path-entry` 실패다. 상대 경로는 `<W>` 기준으로 푼다. 아직 없는 폴더도 본다. 실제 경로를 읽지 못하면 적힌 경로만 본다. 연결이 끊긴 드라이브 때문에 위임이 막히지 않게 하기 위해서다. 문구에 `PATH`에 작업 폴더 안의 폴더가 있다고 적는다.
+   이어서 모든 writer에서 `PATH`를 본다. 비어 있지 않은 항목 가운데 적힌 경로나 실제 경로가 `<W>`이거나 그 안이면 `path-entry` 실패다. 상대 경로는 `<W>` 기준으로 푼다. 아직 없는 폴더도 본다. 실제 경로를 읽지 못하면 적힌 경로만 본다. 연결이 끊긴 드라이브 때문에 위임이 막히지 않게 하기 위해서다. 따옴표를 해석해 나눈 항목에 더해, `resolveCommand`처럼 따옴표와 상관없이 `;`마다 나눈 절대 경로도 본다. 한쪽 방식에서만 보이는 폴더도 실제로 쓰일 수 있기 때문이다. 문구에 `PATH`에 작업 폴더 안의 폴더가 있다고 적는다.
 3. **CLI 버전.** `minCliVersion`이 있으면 숫자 세 자리로 비교한다. 낮거나 읽지 못하면 `cli_version_unsupported`.
 4. **확인 폴더 위치.** `<W>`와 `arcTempRoot()`(`src/runtime/host-service.mts:84`)의 볼륨 번호(`stat`의 `dev`)를 비교한다.
    - 같으면 `<arcTempRoot>\arc-sandbox-check-<임의 8자리>`

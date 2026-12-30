@@ -411,6 +411,14 @@ test('a writer with a PATH folder inside the work folder is refused', async t =>
         'missing folder under another name': {PATH: pathOf(bin, path.join(os.tmpdir(), path.basename(at()), 'repo', 'none'))},
         'link that leads outside': {PATH: pathOf(bin, at('repo', 'out'))},
         quotes: {PATH: pathOf(bin, `"${at('repo', 'tools')}"`)}, 'quotes around a separator': {PATH: pathOf(bin, `"${at('repo', `a${path.delimiter}b`)}"`)},
+        // resolveCommand splits at every separator, also inside quotes, so it would use these folders. `bin` stays free of quotes for the Codex lookup.
+        'all in quotes, folder first': {PATH: `"${pathOf(at('repo', 'tools'), bin, at('z'))}"`},
+        'all in quotes, folder in the middle': {PATH: `"${pathOf(at('y'), bin, at('repo', 'tools'), at('z'))}"`},
+        'all in quotes, folder last': {PATH: `"${pathOf(at('y'), bin, at('repo', 'tools'))}"`},
+        'all in quotes, link in the middle': {PATH: `"${pathOf(at('y'), bin, at('into'), at('z'))}"`},
+        'unpaired quotes on the far sides': {PATH: pathOf(bin, `"${at('y')}`, at('repo', 'tools'), `${at('z')}"`)},
+        'unpaired quotes on the near sides': {PATH: pathOf(bin, `${at('y')}"`, at('repo', 'tools'), `"${at('z')}`)},
+        'unpaired quotes at both starts': {PATH: pathOf(bin, `"${at('y')}`, at('repo', 'tools'), `"${at('z')}`)},
         spaces: {PATH: pathOf(bin, ` ${at('into')} `)},
         'Path spelling': {PATH: bin, Path: at('repo', 'tools')}, 'first entry': {PATH: pathOf(at('repo', 'tools'), bin)},
         ...(process.platform === 'win32' ? {'letter case': {PATH: pathOf(bin, at('repo', 'tools').toUpperCase())}, 'missing folder in another case': {PATH: pathOf(bin, at('repo', 'none').toUpperCase())}} : {}),
@@ -442,6 +450,10 @@ test('PATH folders outside the work folder do not hold a writer', async t => {
         empty: pathOf('', bin, '', '""', ' ', ''), sibling: pathOf(bin, at('repo-tools')), 'missing sibling': pathOf(bin, at('repo-none')),
         parent: pathOf(bin, at(), '..'), missing: pathOf(bin, at('not', 'yet')), unreadable: pathOf(bin, at('unreadable')),
         'quoted separator': pathOf(bin, `"${at(`a${path.delimiter}b`)}"`), 'below a file': pathOf(bin, at('keep.txt', 'bin')),
+        // The parts are relative, so resolveCommand skips them. Resolved against the work folder they would hold.
+        'quoted separators': pathOf(bin, `"${at(`a${path.delimiter}b${path.delimiter}${path.join('c', 'd')}`)}"`, `"${at(`e${path.delimiter}f`)}"`),
+        // resolveCommand also skips a part without a drive.
+        ...(process.platform === 'win32' ? {'quoted part without a drive': pathOf(bin, `"${at('a')}${path.delimiter}${at('repo', 'tools').slice(2)}"`)} : {}),
       };
       for (const [label, PATH] of Object.entries(outside)) {
         fixture.calls.length = 0;
@@ -458,10 +470,10 @@ test('PATH folders outside the work folder do not hold a writer', async t => {
 
 test('a PATH folder that never answers ends in a timeout', {timeout: 30000}, async t => {
   const fixture = await setup(t), clock = clocked(), original = fs.realpath;
-  let jumped = false, asked = 0;
+  let looks = 0, asked = 0;
   t.mock.method(fs, 'realpath', (name, ...rest) => {
-    // The first look at the work folder leaves one second for the setup steps.
-    if (!jumped) { jumped = true; clock.at(7000); }
+    // The second look at the work folder starts the PATH step. It is answered at once, so no timer can fire before the folder is asked for.
+    if (name === fixture.at('repo') && ++looks === 2) { clock.at(7900); return Promise.resolve(name); }
     if (path.basename(String(name)) !== 'hangs') return original(name, ...rest);
     asked++;
     return new Promise(() => {});

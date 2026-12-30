@@ -1,8 +1,8 @@
 # Windows bridge 위임: Claude 명령 도구와 보류 해제 구현 계획 (plan 2)
 
-- 버전: v9 (v9는 PATH 문제를 고치는 FU-03을 더함. 2026-12-30 사용자 승인. v8은 최종 검토 지적을 고치는 FU-02를 더함. 2026-12-30 사용자 승인. v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
+- 버전: v10 (v10은 따옴표가 든 PATH를 고치는 FU-04를 더함. 2026-12-30 사용자 승인. v9는 PATH 문제를 고치는 FU-03을 더함. 2026-12-30 사용자 승인. v8은 최종 검토 지적을 고치는 FU-02를 더함. 2026-12-30 사용자 승인. v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
 - 작성일: 2026-12-29
-- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v7, SHA-256 `d87ccd1498b0f55f166dc3f1764e3814305670526c21b010eddc58a36313ce13`
+- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v8, SHA-256 `3a1dbc8775212f7202da5b76190130c82de8a21719cd69be2fd49d70b385c3db`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
 - 대상: 브랜치 `feat/windows-bridge`. 시작점은 plan 1의 WC-07이 승인되고 커밋된 HEAD
 - 난이도와 위험도: Architectural, high. 작업마다 새 Implementer와 새 Tester
@@ -406,7 +406,7 @@ export function judgeItem(id, evidence)                                // 'pass'
 - `role-bridge-run.test.mjs`의 `every failure between codex-home and the CLI start removes it`, `events file`: Windows에서는 폴더를 파일처럼 열어도 실패하지 않는다. 두 운영체제에서 모두 여는 단계가 실패하도록 만든다.
 
 - [x] 두 파일을 고치고 macOS에서 실행한다.
-- [ ] Windows CI에서 두 테스트가 통과한다(push 뒤 확인).
+- [x] Windows CI에서 두 테스트가 통과한다(push 뒤 확인).
 
 커밋: `test(bridge): Windows에서 실패한 테스트 두 개의 상황 재현 수정`
 
@@ -430,7 +430,7 @@ runtime 소스가 바뀌므로 `MANIFEST.sha256`과 `runtime-versions.test.mjs`�
 - [x] 항목마다 실패하는 테스트를 먼저 쓰고 고친다.
 - [x] 관련 테스트, 두 스크립트의 self-test, `check:manifest`, `check:baselines`가 통과한다.
 - [x] 같은 Reviewer가 변경분을 다시 확인한다.
-- [ ] push 뒤 Windows CI가 통과한다.
+- [x] push 뒤 Windows CI가 통과한다.
 
 커밋: `fix(bridge): 최종 검토에서 나온 Windows 위임 문제 수정`
 
@@ -445,10 +445,25 @@ runtime 소스가 바뀌므로 `MANIFEST.sha256`과 `runtime-versions.test.mjs`�
 
 - [x] 실패하는 테스트를 먼저 쓰고 고친다.
 - [x] 관련 테스트와 `check:manifest`, `check:baselines`가 통과한다.
-- [ ] 같은 Reviewer가 변경분을 다시 확인한다.
+- [x] 같은 Reviewer가 변경분을 다시 확인한다.
 - [ ] push 뒤 Windows CI가 통과한다.
 
 커밋: `fix(bridge): PATH에 작업 폴더 안의 폴더가 있으면 Windows writer를 보류`
+
+---
+
+## FU-04 따옴표가 든 PATH
+
+**목표**: `PATH` 전체가 따옴표로 싸여 있거나 짝이 안 맞는 따옴표가 있어도 작업 폴더 안의 폴더를 놓치지 않는다(spec 4.2의 `path-entry`).
+
+- 변경: `src/runtime/windows-sandbox.mts`, `tests/node/windows-sandbox.test.mjs`, `tests/node/runtime-versions.test.mjs`(`baselineHash`), `MANIFEST.sha256`
+
+- [x] 실패하는 테스트를 먼저 쓰고 고친다.
+- [x] 관련 테스트와 `check:manifest`, `check:baselines`가 통과한다.
+- [x] 같은 Reviewer가 변경분을 다시 확인한다.
+- [ ] push 뒤 Windows CI가 통과한다.
+
+커밋: `fix(bridge): 따옴표가 든 PATH에서도 작업 폴더 안의 폴더를 확인`
 
 ---
 
