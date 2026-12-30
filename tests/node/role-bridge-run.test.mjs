@@ -43,10 +43,10 @@ function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
     return typeof result === 'function' ? result() : result;
   }}};
 }
-// A Windows host holds Codex under the default policy. A test that supervises a Codex target in this process asks setup for windowsCodex,
-// and only there these existing arguments open GW1 and pass the sandbox check. Other hosts get no extra options.
+// On a Windows host a Codex target needs a recent build and the real sandbox check. A test that supervises a Codex target in this process asks
+// setup for windowsCodex, and only there these existing arguments open GW1 and pass a fake check. Other hosts get no extra options.
 const codexOptions = f => f.windowsCodex ? {policy: windowsPolicy, windowsSandbox: windowsCheck().windowsSandbox} : {};
-const DETACHED_CODEX_SKIP = process.platform === 'win32' && 'needs a detached supervisor, which uses only DEFAULT_POLICY and so holds Codex on win32; a test cannot give it another policy or sandbox check';
+const DETACHED_CODEX_SKIP = process.platform === 'win32' && 'needs a detached supervisor, which a test cannot give a fake sandbox check, so on win32 the real check would run';
 const HOST_SERVICE_SKIP = process.platform === 'win32' && 'host services are held on win32 (D13), and this fixture drives the macOS sandbox-exec start path under /private/tmp';
 const HOST_PATH_PRESET_SKIP = process.platform === 'win32' && 'tool access presets that read a host path (gradle, cargo, pnpm) are unmeasured on win32, so prepare already holds them';
 const codes = result => result.reasons.map(reason => reason.code);
@@ -849,7 +849,7 @@ test('native terminal event without services keeps the previous result', async t
 });
 
 test('resume auto-cancel stops stale native host services', async t => {
-  // The default policy holds Codex targets on win32 before resume reaches the auto-cancel, so win32 uses a Claude target under a Codex host.
+  // On win32 a Codex target needs the real sandbox check after the auto-cancel, so win32 uses a Claude target under a Codex host.
   const claudeTarget = RESUME_CLAUDE_TARGET;
   const f = await createRoutingFixture(t, claudeTarget ? {roles: {arc_planner: 'claude'}, hostPlatform: 'codex'} : {roles: {arc_planner: 'codex'}});
   const host = claudeTarget ? {hostPlatform: 'codex', executionEnvironment: 'codex-cli'} : {};
@@ -2324,7 +2324,7 @@ async function uiBridge(t, {surfaces = ['terminal'], outputFile = t7Block(t7Evid
     schemaVersion: 1, skill: 'agent-browser', source: {type: 'npm', package: 'agent-browser', version: '1.0.0'},
     fetchedAt: '2026-12-19T00:00:00Z', files: browserFiles,
   }));
-  // Prepared as on a POSIX host: the hold tests below inject win32 at run and supervise, where the default policy holds Codex.
+  // Prepared as on a POSIX host: the hold tests below inject win32 at run and supervise, where a closed gate holds Codex.
   const prepared = await prepare(f, role, {hostOs: f.windowsCodex ? 'win32' : 'darwin', extra: {
     ...(version === 5 ? {uiSurfaces: surfaces} : {}),
     ...(role === 'arc_tester' && testerMode === 'final' ? {mode: 'final', finalScope: 'initial'} : {}),
@@ -2371,7 +2371,8 @@ for (const entry of ['initial run', 'supervisor']) {
     await fs.mkdir(directory, {recursive: true});
     let starts = 0;
     const startSupervisor = async () => { starts++; return b.startSupervisor(); };
-    const launch = hostOs => run(f, dispatchId, 'original brief', {hostOs, startSupervisor});
+    const policy = policyWith({gates: {GW1: 'unmeasured'}});
+    const launch = hostOs => run(f, dispatchId, 'original brief', {hostOs, policy, startSupervisor});
     if (entry === 'supervisor') assert.equal((await launch('darwin')).decision, 'allow');
     const before = await platformHoldSnapshot(b);
     const heartbeat = await readHeartbeat(f.claudeHome, dispatchId);
@@ -2389,7 +2390,7 @@ for (const entry of ['initial run', 'supervisor']) {
       // Behind the Windows launcher the recorded supervisor pid is the launcher, the supervisor's parent.
       const started = await b.lease();
       await writeLease(f.claudeHome, {...started, supervisor: {...started.supervisor, pid: process.ppid}});
-      await b.supervise({hostOs: 'win32'});
+      await b.supervise({hostOs: 'win32', policy});
       const held = await b.lease();
       assert.equal(held.state, 'failed');
       assert.deepEqual(held.reasons, reasons);
@@ -3061,7 +3062,7 @@ test('run does not repeat the check', async t => {
   const reserved = await b.lease();
   const old = await b.start({...check.windowsSandbox, osRelease: '10.0.19045'});
   assert.deepEqual(old.reasons, [reason('windows_sandbox_unsupported')]);
-  assert.deepEqual(codes(await b.start(check.windowsSandbox, {policy: policyWith()})), ['platform_sandbox_unmeasured']);
+  assert.deepEqual(codes(await b.start(check.windowsSandbox, {policy: policyWith({gates: {GW1: 'unmeasured'}})})), ['platform_sandbox_unmeasured']);
   assert.deepEqual(await b.lease(), reserved);
   const started = await b.start(check.windowsSandbox);
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));

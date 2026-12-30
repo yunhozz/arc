@@ -487,7 +487,8 @@ runtime 소스가 바뀌므로 `MANIFEST.sha256`과 `runtime-versions.test.mjs`�
 - [x] 관련 테스트와 `check:manifest`, `check:baselines`가 통과한다.
 - [x] `node --check`, `self-test`(마지막 줄 `모두 통과`), macOS에서 `run`이 종료 코드 2, `check:manifest`가 통과한다.
 - [x] 같은 Reviewer가 변경분을 다시 확인한다.
-- [ ] push 뒤 Windows CI가 통과한다.
+- [x] push 뒤 Windows CI가 통과한다.
+  - 결과: 2026-12-31 커밋 `c55d5077`의 https://github.com/yunhozz/arc/actions/runs/52802641474 에서 Windows를 포함한 작업 6개가 모두 성공. macOS Intel은 배정되지 않아 한 번 다시 실행했다.
 
 커밋: `fix(bridge): Windows 실제 확인에서 나온 참조 문서 읽기와 지시문 문제 수정`
 
@@ -497,10 +498,10 @@ runtime 소스가 바뀌므로 `MANIFEST.sha256`과 `runtime-versions.test.mjs`�
 
 ## 관문 G2 (사람이 실행, hold)
 
-- [ ] 0. **hold: 최종 검토.** final-mode Tester와 최종 Reviewer가 끝나고 지적이 모두 해결돼야 한다.
-- [ ] 1. **hold: push 승인과 Windows CI.** 원격과 브랜치를 지정한 사용자의 별도 승인이 필요하다. push 뒤 `native-prebuilds.yml`의 Windows 작업이 통과해야 한다. 실패하면 멈추고 원인이 있는 작업의 후속 처리를 정한다.
-- [ ] 2. **hold: PC 준비.** 사용자가 이 브랜치의 빌드를 PC에 설치하고 Codex와 Claude에 로그인한다. 준비물: Windows 11 24H2 26100.9278 또는 25H2 26200.9278 이상, Node 22 이상, Git, Codex CLI, Claude Code 2.1.358 이상, 관리자 권한이 아닌 터미널. 소량의 모델 사용량이 든다.
-- [ ] 3. 구성 A로 바꾸고 아래를 실행한 뒤, 구성 B로 바꾸고 마지막 명령을 다시 실행한다.
+- [x] 0. **hold: 최종 검토.** final-mode Tester와 최종 Reviewer가 끝나고 지적이 모두 해결돼야 한다.
+- [x] 1. **hold: push 승인과 Windows CI.** 원격과 브랜치를 지정한 사용자의 별도 승인이 필요하다. push 뒤 `native-prebuilds.yml`의 Windows 작업이 통과해야 한다. 실패하면 멈추고 원인이 있는 작업의 후속 처리를 정한다.
+- [x] 2. **hold: PC 준비.** 사용자가 이 브랜치의 빌드를 PC에 설치하고 Codex와 Claude에 로그인한다. 준비물: Windows 11 24H2 26100.9278 또는 25H2 26200.9278 이상, Node 22 이상, Git, Codex CLI, Claude Code 2.1.358 이상, 관리자 권한이 아닌 터미널. 소량의 모델 사용량이 든다.
+- [x] 3. 구성 A로 바꾸고 아래를 실행한 뒤, 구성 B로 바꾸고 마지막 명령을 다시 실행한다.
 
 ```text
 node windows-bridge-live.mjs self-test
@@ -508,8 +509,8 @@ node windows-bridge-live.mjs
 node windows-bridge-live.mjs run
 ```
 
-- [ ] 4. 사용자가 결과 JSON 두 개를 전달하고 Mixed 구성을 되돌린다. Orchestrator는 sha256, 환경, 항목별 판정을 기록한다.
-- [ ] 5. 아래로 갈라진다.
+- [x] 4. 사용자가 결과 JSON 두 개를 전달하고 Mixed 구성을 되돌린다. Orchestrator는 sha256, 환경, 항목별 판정을 기록한다.
+- [x] 5. 아래로 갈라진다.
 
 | 결과 | 다음 |
 |---|---|
@@ -521,9 +522,18 @@ node windows-bridge-live.mjs run
 
 G2 뒤에 K1, K2, K6, K7, K8의 실행 내용이 바뀌면 해당 쪽을 다시 확인한다.
 
+**결과(2026-12-31)**: 두 쪽 모두 통과. Windows 11 26H2 26300.10251, codex-cli 0.180.0, Claude Code 2.1.358. 스크립트의 수정과 다시 실행한 과정은 `2026-12-30-windows-bridge-remaining.md`의 H3와 RB-03에 있다.
+
+| 구성 | 결과 JSON sha256 | 판정 |
+|---|---|---|
+| A | `1411e4bfe980157a748477e8831f6c70df49270d2a2f7987001c166915533f6c` | G2-1, G2-2, G2-3, G2-7, G2-8 통과 |
+| B | `e600463858832194393703011bb86e8537b7d94c41333f07fe66949f3cec1eac` | G2-4, G2-5, G2-6, G2-8 통과 |
+
 ---
 
 ## CC-08 보류 해제와 문서
+
+이 작업은 `2026-12-30-windows-bridge-remaining.md`의 RB-02로 옮겨 그 계획에서 진행한다.
 
 - [ ] 상태
 

@@ -48,6 +48,12 @@ test('Windows Codex constants record the G1 measurements', () => {
   assert.equal(dispatchPolicy.CODEX_WINDOWS_DENY_CREDENTIALS, true);
 });
 
+test('Windows gates record the G2 results', () => {
+  // Codex 0.180.0 and Claude Code 2.1.358, 2026-12-31, Windows 11 26H2 26300.10251, G2-1 to G2-8
+  const {GW1, GW2} = dispatchPolicy.BRIDGE_GATE_RESULTS;
+  assert.deepEqual({GW1, GW2}, {GW1: 'pass', GW2: 'pass'});
+});
+
 test('scratch_unverified release condition names TMPDIR and TEMP', () => {
   const {releaseCondition} = reason('scratch_unverified');
   assert.match(releaseCondition, /^Set /);

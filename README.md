@@ -72,7 +72,7 @@ The Orchestrator uses the conversation model. Configure sets each specialist’s
 | Gemini | Yes | Standalone; Mixed host held | Read roles only |
 | Grok | Yes | No | All specialists |
 
-On Windows, some roles cannot be delegated over the bridge yet. See [bridge contracts](docs/harness-operation.md#bridge-contracts).
+On Windows, delegation to Codex and to Claude Implementer and Tester needs a recent Windows 11 build and passes a sandbox check before each start. Grok roles and Gemini Implementer and Tester are not available yet. See [bridge contracts](docs/harness-operation.md#bridge-contracts).
 
 ARC can be installed on Grok, and Grok can be used as a bridge target. ARC MCP is not supported in a Grok session, so a Grok session cannot run an ARC workflow. See [host environments](docs/harness-operation.md#host-environments) and [bridge tool access](docs/harness-operation.md#bridge-tool-access).
 

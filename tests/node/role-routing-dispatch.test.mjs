@@ -9,6 +9,7 @@ import {createHash} from 'node:crypto';
 import childProcess, {spawn} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
 import {prepareCooperativeAssignmentFixture} from './fixtures/cooperative-assignment.mjs';
+import {platformSandboxHold} from '../../lib/runtime/role-bridge-args.mjs';
 import {BRIDGE_GATE_RESULTS, CLAUDE_SANDBOX_SETTINGS, DESKTOP_CHECKLIST_PASSED, DEFAULT_POLICY, bridgeGateReasons, reason} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {dispatchDirectory, listLeases, readLease, writeLease, createLease, writeRepositoryRecord} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, routingStatus} from '../../lib/runtime/role-routing.mjs';
@@ -379,7 +380,7 @@ test('legacy dispatch observe cancel and watch label', async t => {
 });
 
 test('default bridge policy passes G1 and GK1, holds Desktop and requires per-call escalation for G2', () => {
-  assert.deepEqual(BRIDGE_GATE_RESULTS, {G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval', GW1: 'unmeasured', GW2: 'unmeasured'});
+  assert.deepEqual(BRIDGE_GATE_RESULTS, {G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval', GW1: 'pass', GW2: 'pass'});
   assert.equal(Object.isFrozen(BRIDGE_GATE_RESULTS), true);
   assert.deepEqual(DESKTOP_CHECKLIST_PASSED, {'claude-desktop': false, 'codex-desktop': false});
   assert.equal(DEFAULT_POLICY.gates, BRIDGE_GATE_RESULTS);
@@ -1892,7 +1893,7 @@ test('windows sandbox hold also reports the browser-cdp guidance', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const {WINDOWS_CDP_UNAVAILABLE_MESSAGE} = await import('../../lib/runtime/host-service.mjs');
-  const held = toolAccess => prepareRoleDispatch({context: f.context(), expectedRevision: f.revision, policy: policyWith(),
+  const held = toolAccess => prepareRoleDispatch({context: f.context(), expectedRevision: f.revision, policy: policyWith({gates: {GW1: 'unmeasured'}}),
     hostOs: 'win32', assignment: request('arc_tester', toolAccess === undefined ? {} : {toolAccess})});
   const plain = await held();
   assert.deepEqual(codes(plain), ['platform_sandbox_unmeasured']);
@@ -2052,11 +2053,10 @@ test('Codex profile missing R1 protection holds dispatch before supervisor start
 test('prepare with toolAccess writes v5 normalized', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
-  const input = {
-    hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
-    ...request('arc_tester', {mode: 'task', toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})}),
-  };
-  const {code, json, stderr} = await runRequest(f, 'prepare-dispatch', input);
+  const assignment = request('arc_tester', {mode: 'task', toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})});
+  const input = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision, ...assignment};
+  // The command cannot take a fake sandbox check, so on a Windows host it would run the real one.
+  const {code, json, stderr} = process.platform === 'win32' ? {code: 0, json: await prepareWindows(f, assignment)} : await runRequest(f, 'prepare-dispatch', input);
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
   assert.deepEqual(Object.keys(json.toolAccess), ['conditions']);
@@ -3272,7 +3272,7 @@ test('task Tester, other roles and held final Tester omit the final brief', asyn
   assert.equal(Object.hasOwn(held, 'finalTesterBrief'), false);
 });
 
-// The Windows sandbox check at prepare (WC-05). GW1 opens only through the policy argument, never through product input.
+// The Windows sandbox check at prepare (WC-05). The gates change only through the policy argument, never through product input.
 const windowsPolicy = policyWith({gates: {GW1: 'pass'}});
 const windowsCheckFailure = {ok: false, code: 'windows_sandbox_check_failed', message: 'Fixture hold. Failed check: write-outside (forbidden access succeeded).',
   failed: 'write-outside', durationMs: 12, checks: {'write-outside': 'allowed'}};
@@ -3370,12 +3370,40 @@ test('prepare skips the Windows check when another reason holds', async t => {
 test('prepare holds a closed gate or an old Windows build without the check', async t => {
   const f = await windowsFixture(t), check = windowsCheck();
   for (const role of ['arc_tester', 'arc_implementer', 'arc_reviewer']) {
-    assert.deepEqual(codes(await prepareWindows(f, request(role), {check, policy: policyWith()})), ['platform_sandbox_unmeasured'], role);
+    assert.deepEqual(codes(await prepareWindows(f, request(role), {check, policy: policyWith({gates: {GW1: 'unmeasured'}})})), ['platform_sandbox_unmeasured'], role);
   }
   const old = await prepareWindows(f, request('arc_tester'), {windowsSandbox: {...check.windowsSandbox, osRelease: '10.0.19045'}});
   assert.deepEqual(old.reasons, [reason('windows_sandbox_unsupported')]);
   assert.equal(check.calls.length, 0);
   await assertNothingReserved(f);
+});
+
+test('the default gates open Windows Codex roles and Claude writers', async t => {
+  const f = await windowsFixture(t);
+  const g = await createRoutingFixture(t, {roles: {arc_implementer: 'claude', arc_tester: 'claude'}, hostPlatform: 'codex'});
+  await okClis(g);
+  // G2 is the approval gate of a Codex host. The Windows gates keep their default values.
+  for (const [fixture, policy, roles, closed] of [
+    [f, policyWith(), ['arc_tester', 'arc_implementer', 'arc_reviewer', 'arc_planner'], {GW1: 'unmeasured'}],
+    [g, policyWith({gates: {G2: 'pass'}}), ['arc_tester', 'arc_implementer'], {G2: 'pass', GW2: 'unmeasured'}],
+  ]) for (const role of roles) {
+    const label = `${fixture.hostPlatform} host ${role}`, check = windowsCheck();
+    const held = await prepareWindows(fixture, request(role), {check, policy: policyWith({gates: closed})});
+    assert.deepEqual(codes(held), ['platform_sandbox_unmeasured'], label);
+    const old = await prepareWindows(fixture, request(role), {policy, windowsSandbox: {...check.windowsSandbox, osRelease: '10.0.19045'}});
+    assert.deepEqual(old.reasons, [reason('windows_sandbox_unsupported')], label);
+    assert.equal(check.calls.length, 0, label);
+    const allowed = await prepareWindows(fixture, request(role), {check, policy});
+    assert.equal(allowed.decision, 'allow', `${label} ${JSON.stringify(allowed.reasons)}`);
+    assert.equal(check.calls.length, 1, label);
+  }
+});
+
+test('Grok and Gemini writers stay held on Windows with both gates open', () => {
+  for (const platform of ['grok', 'gemini']) for (const role of ['arc_implementer', 'arc_tester']) {
+    const held = platformSandboxHold({platform, role, hostOs: 'win32', osRelease: '10.0.26200'});
+    assert.equal(held?.reasonCode, 'platform_sandbox_unmeasured', `${platform} ${role}`);
+  }
 });
 
 test('prepare passes the effective grants to the check', async t => {

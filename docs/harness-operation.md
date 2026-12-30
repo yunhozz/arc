@@ -421,7 +421,7 @@ Use the installed skill and its references for role ownership, approvals, limits
 
 | Contract | Result and operational impact | Gate |
 | --- | --- | --- |
-| Claude write roles | Use the recorded sandbox and deny writes to `.git`. Unsafe or unreadable project settings hold as `permission_scope_unverified`. Live evidence covers Claude 2.1.327 on macOS. | G1 `pass` |
+| Claude write roles | Use the recorded sandbox and deny writes to `.git`. Unsafe or unreadable project settings hold as `permission_scope_unverified`. Live evidence covers Claude 2.1.327 on macOS. On Windows, these roles have no built-in shell. They run commands through the ARC command tool inside the Codex CLI sandbox, which needs the Codex CLI and Claude Code 2.1.358 or later. | G1 `pass` |
 | Codex child spawn | A rollout with a detected child spawn fails as `delegation_observed`. | G3 `pass` |
 | Codex routes | A failed G4 holds as `permission_scope_unverified`. | G4 `pass` |
 | Gemini roles | Implementer and Tester hold as `permission_scope_unverified`. Read roles remain supported. | GG1 `fail` |
@@ -430,7 +430,35 @@ Use the installed skill and its references for role ownership, approvals, limits
 | Target home probe | On Gemini or Grok hosts, bridge prepare/run/resume probe the target home. A denial holds as `host_sandbox_blocked`, a missing home as `activation_unverified`, and a failed cleanup reports `residualPaths`. The probe covers the home directory itself. This is gate behavior; a Grok session still cannot run an ARC workflow. | — |
 | Child guard | `ARC_BRIDGE_CHILD` blocks routing commands. Shell launches of a platform CLI fall outside `delegation_observed` detection. Bridge child sessions start with ARC MCP turned off. | — |
 
-On Windows, the CLI sandboxes have not been measured, so bridge delegation that relies on them is held as `platform_sandbox_unmeasured`: every Codex and Grok role, and Claude and Gemini Implementer and Tester. The message reads `Delegating this role to <platform> on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.` Native roles and Standalone are not affected.
+On Windows, a bridge role that relies on a CLI sandbox starts only on a recent Windows 11 build and only after a sandbox check on that PC passes. The build must be Windows 11 24H2 build 26100.9278 or later, or 25H2 build 26200.9278 or later. Live evidence covers Windows 11 26H2 build 26300.10251 with Codex CLI 0.180.0 and Claude Code 2.1.358.
+
+| Target on Windows | Roles | State |
+| --- | --- | --- |
+| Codex | All roles | Available when the check passes. |
+| Claude | Implementer, Tester | Available when the check passes. The Codex CLI must be found on `PATH`, but signing in to Codex is not required. Claude Code 2.1.358 or later is required. |
+| Claude, Gemini | Scouter, Architect, Planner, Reviewer | These roles do not rely on a CLI sandbox, so the check does not apply. |
+| Grok | All roles | Held as `platform_sandbox_unmeasured`. |
+| Gemini | Implementer, Tester | Held as `platform_sandbox_unmeasured`. |
+
+The check runs during `prepare-dispatch` or `resume`, and again just before the CLI starts. It takes at most 10 seconds each time. It tries writes, connections and reads inside the sandbox in a temporary folder and confirms that only the permitted ones work. If the result is unclear, the role does not start.
+
+| Hold reason on Windows | Condition |
+| --- | --- |
+| `windows_sandbox_unsupported` | The Windows build is below 26100. |
+| `windows_sandbox_check_failed` | The check did not confirm the required isolation. The message names the failed check. This includes a `PATH` entry inside the worktree and a CLI installed inside it, for Implementer and Tester. |
+| `sandbox_cli_required` | The Codex CLI was not found for a Claude Implementer or Tester. |
+| `cli_version_unsupported` | Claude Code is older than 2.1.358 or its version cannot be read, for a Claude Implementer or Tester. |
+
+For the held Grok and Gemini roles, the message reads `Delegating this role to <platform> on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.` Native roles and Standalone are not affected by any of these holds.
+
+These limits apply to the available Windows roles:
+
+- **Reads**: Commands can read the user's home folder. Commands of Claude Implementer and Tester cannot read the CLI home folders such as `~/.claude`. Codex Implementer and Tester cannot read the Claude `.credentials.json` and Codex `auth.json` files that exist when they start. Codex read-only roles have no such block. The full read range of the Claude file tools has not been measured; as on other systems, Claude Code's own permissions limit it, not the sandbox. Commands cannot connect to external hosts directly, but output that a role reads is sent to its model.
+- **Temporary folder**: Codex read-only roles can write in the sandbox's own temporary folder. It exists only for one command and is deleted when that command ends.
+- **`.git ` with a trailing space**: It is not confirmed that Claude file tools are kept from writing to this path. The tool refused the attempt. The comparison of control files after the run still applies.
+- **`apiKeyHelper`**: Claude Implementer and Tester may fail to sign in when the login relies on `apiKeyHelper` in the user settings.
+- **Git Bash**: Git Bash and other msys programs do not start in the sandbox. `git.exe` works. Run a check that needs Bash on the host.
+- **Speed**: Each command of Claude Implementer and Tester takes about 0.3 seconds longer, or about 1 second with PowerShell. Large `npm install` runs and builds have not been measured.
 
 On Linux, Claude sandbox commands did not run on an Ubuntu 24.04 CI runner with the default `kernel.apparmor_restrict_unprivileged_userns=1`. ARC does not change this setting.
 
@@ -461,8 +489,8 @@ Before every `prepare-dispatch` for a bridge Tester, in every mode, the Orchestr
 
 | Target | Read roles | Implementer | Tester |
 | --- | --- | --- | --- |
-| Claude | Scouter uses `--allowedTools WebFetch,WebSearch`. Architect, Planner, and Reviewer have no Bash. | D2′ sandbox with scratch and default presets. `Edit(./.git/**)` and sandbox `denyWrite` protect Git. Loopback bind confirmed. | Same baseline plus domain and service requests allowed by role and gates. |
-| Codex | Existing arguments kept. Web lookup works with `--search`. | `workspace-write` with scratch and default presets. A permission profile applies when effective network access or registered paths or sockets are granted. | Same baseline plus domain and service requests allowed by role and gates. |
+| Claude | Scouter uses `--allowedTools WebFetch,WebSearch`. Architect, Planner, and Reviewer have no Bash. | Scratch and default presets. On macOS and Linux, the D2′ sandbox applies, and `Edit(./.git/**)` and sandbox `denyWrite` protect Git. Loopback bind is confirmed on macOS. On Windows, there is no built-in shell. Commands run through the ARC command tool inside the Codex CLI sandbox, whose profile keeps `.git` read-only for commands. This needs the Codex CLI and Claude Code 2.1.358 or later. | Same baseline plus domain and service requests allowed by role and gates. |
+| Codex | Existing arguments kept. Web lookup works with `--search`. | `workspace-write` with scratch and default presets. A permission profile applies when effective network access or registered paths or sockets are granted. On Windows, a permission profile always applies. | Same baseline plus domain and service requests allowed by role and gates. |
 | Gemini | Existing read-role bridge kept. | Held. | Held. |
 | Grok | Existing arguments kept. The built-in read-only mode has no enforcement guarantee. | Existing per-dispatch sandbox. `toolAccess` unmeasured. | Same as Implementer. |
 
@@ -514,6 +542,7 @@ Before every `prepare-dispatch` for a bridge Tester, in every mode, the Orchestr
 - Key limits:
   - Claude uses `/private/tmp/claude-<uid>/arc-bridge-<id8>`, owned by the current user.
   - Codex uses `/private/tmp/arc-bridge-<id8>`.
+  - On Windows, both use `<Temp>\arc-bridge-<id8>`, where `<Temp>` is the current user's own Temp folder (`%TEMP%`).
   - At exit, copy only regular files and directories to the artifact's `evidence/` (64 MiB total, 16 MiB per file, 256 entries, depth 8).
   - Overflow records `truncated`.
   - Cleanup and recovery verify owner and dev/ino of scratch and hostDir, `rename` them outside role write scope, verify again, and delete recursively.
@@ -655,7 +684,7 @@ Docker-based tests and other host-only checks are run by the Orchestrator on the
 
 #### User-level CLI permissions
 
-Bridge Implementer and Tester permissions come from ARC's `toolAccess`. Codex `workspace-write` sandbox mode passes `-c sandbox_workspace_write.writable_roots=[]` and `-c sandbox_workspace_write.network_access=false` for new runs and `exec resume`, overriding the user's `writable_roots` and `network_access`. Profile mode ignores those keys.
+Bridge Implementer and Tester permissions come from ARC's `toolAccess`. Codex `workspace-write` sandbox mode passes `-c sandbox_workspace_write.writable_roots=[]` and `-c sandbox_workspace_write.network_access=false` for new runs and `exec resume`, overriding the user's `writable_roots` and `network_access`. Profile mode ignores those keys. On Windows, Codex Implementer and Tester always use profile mode.
 
 ARC does not honor user-level sandbox permission additions for Claude, Grok and Gemini. ARC cannot verify sandbox additions from user settings on these platforms. When any of the following keys is present, `prepare-dispatch` holds the bridge write-role dispatch with `permission_scope_unverified`.
 
@@ -672,6 +701,8 @@ If capacity is still exhausted, the Orchestrator shows the entries eligible for 
 #### Gates and conditions
 
 Values follow `TOOL_ACCESS_GATES`. `—` means no gate is defined for that platform.
+
+On Windows, the Claude and Codex values below apply to bridge roles only for `scratch`, `env.base`, `env.caches`, `env.ci`, `env.daemon-off`, `env.polling`, `network.loopback`, `unixSockets.scratch` and `codexProfile`. The other mechanisms have not been measured there. An explicit request for one is held as `permission_scope_unverified`, and the automatic default leaves it out. Browser services are held on Windows with the reasons in [Service preflight holds](#playwright-chromium-setup).
 
 | Mechanism | Claude | Codex | Gemini | Grok | Conditions |
 |---|---|---|---|---|---|

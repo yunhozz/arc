@@ -26,19 +26,27 @@ const CLAUDE_TOOLS = {
 };
 test('platformSandboxHold follows the Windows role matrix and uses the platform label', () => {
   const writers = ['arc_implementer', 'arc_tester'];
-  const held = {codex: ROUTING_ROLES, grok: ROUTING_ROLES, claude: writers, gemini: writers};
+  // Every role that relies on a CLI sandbox. The default gates open Codex and Claude; Grok and Gemini have no gate and stay held.
+  const sandboxed = {codex: ROUTING_ROLES, grok: ROUTING_ROLES, claude: writers, gemini: writers};
+  const code = (platform, role, osRelease, policy) => codexArgs.platformSandboxHold({platform, role, hostOs: 'win32', osRelease, policy})?.reasonCode ?? null;
   assert.equal(typeof codexArgs.platformSandboxHold, 'function');
-  for (const [platform, roles] of Object.entries(held)) {
+  for (const [platform, roles] of Object.entries(sandboxed)) {
+    const opened = ['codex', 'claude'].includes(platform);
     for (const role of ROUTING_ROLES) {
-      assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs: 'win32'})?.reasonCode ?? null,
-        roles.includes(role) ? 'platform_sandbox_unmeasured' : null);
-      for (const hostOs of ['darwin', 'linux']) assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs}), null);
+      const relies = roles.includes(role), label = `${platform} ${role}`;
+      assert.equal(code(platform, role, '10.0.26200'), relies && !opened ? 'platform_sandbox_unmeasured' : null, label);
+      assert.equal(code(platform, role, '10.0.19045'), relies ? opened ? 'windows_sandbox_unsupported' : 'platform_sandbox_unmeasured' : null, label);
+      assert.equal(code(platform, role, '10.0.26200', windowsClosed), relies ? 'platform_sandbox_unmeasured' : null, label);
+      for (const hostOs of ['darwin', 'linux']) for (const policy of [undefined, windowsClosed]) {
+        assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs, policy}), null, `${label} ${hostOs}`);
+      }
     }
   }
-  assert.equal(codexArgs.platformSandboxHold({platform: 'codex', role: 'arc_planner', hostOs: 'win32'}).message,
+  assert.equal(codexArgs.platformSandboxHold({platform: 'codex', role: 'arc_planner', hostOs: 'win32', policy: windowsClosed}).message,
     "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.");
 });
 const SANDBOX = {sandbox: {enabled: true, failIfUnavailable: true}};
+const windowsClosed = {...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, GW1: 'unmeasured', GW2: 'unmeasured'}};
 const passPolicy = (extra = {}) => ({...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, G1: 'pass', ...extra}, claudeSandboxSettings: SANDBOX});
 const claudeProfile = role => ({name: profileName('claude', role), description: 'd', model: 'haiku', effort: 'low', tools: CLAUDE_TOOLS[role], instructions: 'Be careful.\nLine two.'});
 const codexProfile = role => ({name: profileName('codex', role), description: 'd', model: 'gpt-6-luna', effort: 'low', tools: null, instructions: 'Codex "quoted" \\ instructions\nline two'});
@@ -228,7 +236,7 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
     lease: {version: 2, role, route: 'bridge', hostPlatform: 'claude', targetPlatform: 'codex', sessionId: null,
       profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
     config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env,
-    // A Windows host holds Codex under the default policy, so only there the existing arguments open GW1.
+    // Only a Windows host needs an open GW1 and a fixed Windows build, so that an older Windows host does not hold Codex here.
     ...(process.platform === 'win32' ? {policy: passPolicy({GW1: 'pass'}), windowsSandbox: {osRelease: '10.0.26200'}} : {}),
   };
   const configFile = path.join(f.codexHome, 'config.toml');
@@ -854,7 +862,7 @@ test('platformSandboxHold orders gate and build checks', () => {
   const hold = (platform, role, osRelease, policy) => codexArgs.platformSandboxHold({platform, role, hostOs: 'win32', osRelease, policy});
   for (const [platform, role] of WINDOWS_HELD_ROLES) {
     const unmeasured = {reasonCode: 'platform_sandbox_unmeasured', message: unmeasuredMessage(platform === 'codex' ? 'Codex' : 'Claude')};
-    for (const osRelease of [undefined, '10.0.19045', '10.0.26200']) assert.deepEqual(hold(platform, role, osRelease), unmeasured, `${platform} ${role} ${osRelease}`);
+    for (const osRelease of [undefined, '10.0.19045', '10.0.26200']) assert.deepEqual(hold(platform, role, osRelease, windowsClosed), unmeasured, `${platform} ${role} ${osRelease}`);
     for (const osRelease of ['10.0.19045', '10.0.26099', 'unknown', '', '10.0', '26200', '10.0.26200-x']) {
       assert.deepEqual(hold(platform, role, osRelease, windowsPass),
         {reasonCode: 'windows_sandbox_unsupported', message: dispatchPolicy.reason('windows_sandbox_unsupported').releaseCondition}, `${platform} ${role} ${osRelease}`);
@@ -862,7 +870,7 @@ test('platformSandboxHold orders gate and build checks', () => {
     for (const osRelease of ['10.0.26100', '10.0.26200']) assert.equal(hold(platform, role, osRelease, windowsPass), null, `${platform} ${role} ${osRelease}`);
   }
   // Each gate opens its own platform only.
-  const only = gate => ({...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, [gate]: 'pass'}});
+  const only = gate => ({...windowsClosed, gates: {...windowsClosed.gates, [gate]: 'pass'}});
   assert.equal(hold('codex', 'arc_tester', '10.0.26200', only('GW1')), null);
   assert.equal(hold('claude', 'arc_tester', '10.0.26200', only('GW1')).reasonCode, 'platform_sandbox_unmeasured');
   assert.equal(hold('claude', 'arc_tester', '10.0.26200', only('GW2')), null);
@@ -875,13 +883,14 @@ test('platformSandboxHold orders gate and build checks', () => {
 test('Windows gate values other than pass stay held', () => {
   const hold = (platform, gates) => codexArgs.platformSandboxHold({platform, role: 'arc_tester', hostOs: 'win32', osRelease: '10.0.26200', policy: {...DEFAULT_POLICY, gates}});
   for (const [platform, gate] of [['codex', 'GW1'], ['claude', 'GW2']]) {
-    assert.equal(DEFAULT_POLICY.gates[gate], 'unmeasured');
+    assert.equal(DEFAULT_POLICY.gates[gate], 'pass');
     assert.equal(hold(platform, {[gate]: 'pass'}), null);
     for (const value of ['approval', 'conditional', 'unmeasured', 'PASS', true, undefined, null]) {
       assert.equal(hold(platform, {...windowsPass.gates, [gate]: value})?.reasonCode, 'platform_sandbox_unmeasured', `${gate} ${value}`);
     }
     assert.equal(hold(platform, {})?.reasonCode, 'platform_sandbox_unmeasured');
-    assert.equal(hold(platform, undefined)?.reasonCode, 'platform_sandbox_unmeasured');
+    // A policy without gates uses the recorded results.
+    assert.equal(hold(platform, undefined), null);
   }
 });
 
@@ -927,14 +936,15 @@ test('win32 dispatches use their own profile name', async t => {
   assert.ok(darwin.args.every(arg => !arg.includes('arc_bridge_') && !arg.startsWith('windows.')));
 });
 
-test('win32 Codex invocation holds by default and records the measured sandbox types', async t => {
+test('win32 Codex invocation holds behind a closed gate and records the measured sandbox types', async t => {
   windowsTemp(t);
   const {build} = await codexInvocations(t);
   for (const role of ROUTING_ROLES) {
-    await assert.rejects(build({role, policy: undefined}), {reasonCode: 'platform_sandbox_unmeasured', message: unmeasuredMessage('Codex')}, role);
+    await assert.rejects(build({role, policy: windowsClosed}), {reasonCode: 'platform_sandbox_unmeasured', message: unmeasuredMessage('Codex')}, role);
     await assert.rejects(build({role, windowsSandbox: {osRelease: '10.0.19045'}}), {reasonCode: 'windows_sandbox_unsupported'}, role);
     const writer = ['arc_implementer', 'arc_tester'].includes(role);
     const invocation = await build({role});
+    assert.equal((await build({role, policy: undefined})).argsDigest, invocation.argsDigest, role);
     assert.equal(invocation.expected.sandboxMode, writer ? 'workspace-write' : 'read-only', role);
     assert.equal(invocation.expected.approvalPolicy, 'never');
     assert.equal(invocation.args[invocation.args.indexOf('-c') + 1], 'windows.sandbox="mxc"', role);
@@ -1129,7 +1139,8 @@ test('win32 Claude invocations name the command tool of their own segment', asyn
     });
   };
   for (const role of WRITERS) {
-    await assert.rejects(build(role, {policy: undefined}), {reasonCode: 'platform_sandbox_unmeasured'}, role);
+    await assert.rejects(build(role, {policy: windowsClosed}), {reasonCode: 'platform_sandbox_unmeasured'}, role);
+    assert.equal((await build(role, {policy: undefined})).argsDigest, (await build(role)).argsDigest, role);
     for (const segment of [0, 1]) {
       const invocation = await build(role, {segment}), again = await build(role, {segment});
       const tools = flagValue(invocation.args, '--tools').split(',');

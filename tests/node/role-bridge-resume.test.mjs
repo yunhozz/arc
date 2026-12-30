@@ -34,8 +34,8 @@ function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
     return typeof result === 'function' ? result() : result;
   }}};
 }
-// A Windows host holds Codex under the default policy. A test that supervises a Codex target in this process asks setup for windowsCodex,
-// and only there these existing arguments open GW1 and pass the sandbox check. Other hosts get no extra options.
+// On a Windows host a Codex target needs a recent build and the real sandbox check. A test that supervises a Codex target in this process asks
+// setup for windowsCodex, and only there these existing arguments open GW1 and pass a fake check. Other hosts get no extra options.
 const codexOptions = f => f.windowsCodex ? {policy: windowsPolicy, windowsSandbox: windowsCheck().windowsSandbox} : {};
 const codes = result => result.reasons.map(reason => reason.code);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -344,7 +344,7 @@ test('resume of completed Claude dispatch runs claude -p --resume <sid> with all
   assert.equal(lease.sessionId, 'sess-1');
 });
 
-test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reasoning_effort and sandbox_mode, without -C or --sandbox', {skip: process.platform === 'win32' && 'needs a detached supervisor, which uses only DEFAULT_POLICY and so holds Codex on win32; the Codex `exec resume` arguments have no Claude equivalent'}, async t => {
+test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reasoning_effort and sandbox_mode, without -C or --sandbox', {skip: process.platform === 'win32' && 'needs a detached supervisor, which a test cannot give a fake sandbox check, so on win32 the real check would run; the Codex `exec resume` arguments have no Claude equivalent'}, async t => {
   const f = await setup(t);
   await f.codex.setScenario({events: [{type: 'thread.started', thread_id: THREAD(1)}], exitCode: 1, writes: [rolloutFile(f, THREAD(1))]});
   const prepared = await prepare(f, 'arc_planner');
@@ -871,7 +871,7 @@ test('Windows sandbox hold on a prior segment skips CLI authentication and stale
   const prepared = await prepareRoleDispatch({
     context: f.context(), assignment: {role: 'arc_implementer', requestId: nextId(), taskId: nextId(),
       uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}},
-    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin', // prepared as on a POSIX host; win32 is injected at resume, where the default policy holds Codex
+    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin', // prepared as on a POSIX host; win32 is injected at resume, where a closed gate holds Codex
   });
   assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
   const {dispatchId} = prepared;
@@ -897,7 +897,7 @@ test('Windows sandbox hold on a prior segment skips CLI authentication and stale
   const before = await snapshot();
   let starts = 0;
   const launch = hostOs => resume(f, dispatchId, 'continue', {
-    hostOs, startSupervisor: async () => { starts++; return startInProcess()(); },
+    hostOs, policy: policyWith({gates: {G2: 'pass', GW1: 'unmeasured'}}), startSupervisor: async () => { starts++; return startInProcess()(); },
   });
   const held = await launch('win32');
   assert.equal(held.decision, 'hold');
@@ -964,7 +964,7 @@ test('resume segment whose observed session id differs from the lease is unknown
   assert.equal((await readLease(g.claudeHome, p.dispatchId)).sessionId, THREAD(13));
 });
 
-test('resume of a Codex Scouter dispatch passes top-level --search before exec; Planner resume has none', {skip: process.platform === 'win32' && 'needs a detached supervisor, which uses only DEFAULT_POLICY and so holds Codex on win32; the Codex top-level --search argument has no Claude equivalent'}, async t => {
+test('resume of a Codex Scouter dispatch passes top-level --search before exec; Planner resume has none', {skip: process.platform === 'win32' && 'needs a detached supervisor, which a test cannot give a fake sandbox check, so on win32 the real check would run; the Codex top-level --search argument has no Claude equivalent'}, async t => {
   const f = await setup(t, {roles: {arc_scouter: 'codex', arc_planner: 'codex'}});
   await f.codex.setScenario(codexOk(f, 21));
   const scouter = await prepare(f, 'arc_scouter');
@@ -1248,12 +1248,12 @@ test('T5b-recovery: win32 cancel never terminates when the launcher identity dif
   }
 });
 
-test('F1-R3: prepare holds a Codex target on win32 under the default policy before authentication, version checks and lease creation; hostOs is not request input', async t => {
+test('F1-R3: prepare holds a Codex target on win32 behind a closed gate before authentication, version checks and lease creation; hostOs is not request input', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex', arc_reviewer: 'codex'}, hostPlatform: 'claude'});
   bases.push(f.base);
   await f.cli('codex', {version: 'codex-cli 0.167.0'});
   const assignment = {role: 'arc_implementer', requestId: nextId(), taskId: nextId(), uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}};
-  const held = await prepareRoleDispatch({context: f.context(), assignment, expectedRevision: f.revision, policy: policyWith(), hostOs: 'win32'});
+  const held = await prepareRoleDispatch({context: f.context(), assignment, expectedRevision: f.revision, policy: policyWith({gates: {GW1: 'unmeasured'}}), hostOs: 'win32'});
   assert.equal(held.decision, 'hold', JSON.stringify(held));
   assert.deepEqual(codes(held), ['platform_sandbox_unmeasured']);
   assert.equal(held.reasons[0].releaseCondition, "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.");
@@ -1270,11 +1270,11 @@ test('F1-R3: prepare holds a Codex target on win32 under the default policy befo
   assert.equal(ok.decision, 'allow', JSON.stringify(ok.reasons));
   assert.ok(!codes(ok).includes('platform_sandbox_unmeasured'));
   assert.equal((await listLeases(g.claudeHome)).filter(lease => lease.dispatchId === ok.dispatchId).length, 1, 'the lease is reserved');
-  // hostOs is a test seam only: the workflow command rejects it as an input key.
-  const input = {hostPlatform: 'claude', executionEnvironment: f.context().executionEnvironment, role: 'arc_reviewer', expectedRevision: f.revision, requestId: nextId(), taskId: nextId()};
-  const control = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: f.cwd, workflowId: 'wf-1', input}, {env: f.env});
+  // hostOs is a test seam only: the workflow command rejects it as an input key. The Claude Scouter needs no Windows sandbox check, which this command cannot replace.
+  const input = {hostPlatform: 'codex', executionEnvironment: g.context().executionEnvironment, role: 'arc_scouter', expectedRevision: g.revision, requestId: nextId(), taskId: nextId()};
+  const control = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: g.cwd, workflowId: 'wf-1', input}, {env: g.env});
   assert.notEqual(control.exitCode, 2, JSON.stringify(control.result));
-  const {exitCode, result} = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: f.cwd, workflowId: 'wf-1', input: {...input, requestId: nextId(), hostOs: 'darwin'}}, {env: f.env});
+  const {exitCode, result} = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: g.cwd, workflowId: 'wf-1', input: {...input, requestId: nextId(), hostOs: 'darwin'}}, {env: g.env});
   assert.equal(exitCode, 2);
   assert.equal(result.decision, 'deny');
   assert.deepEqual(codes(result), ['invalid_request']);
@@ -1394,7 +1394,7 @@ test('resume holds without touching the lease or folders', async t => {
 test('resume skips the Windows check when a static hold or another reason applies', async t => {
   const {f, snapshot, launch, starts} = await windowsResumeFixture(t);
   const check = windowsCheck(), before = await snapshot();
-  assert.deepEqual(codes(await launch(check.windowsSandbox, {policy: policyWith()})), ['platform_sandbox_unmeasured']);
+  assert.deepEqual(codes(await launch(check.windowsSandbox, {policy: policyWith({gates: {GW1: 'unmeasured'}})})), ['platform_sandbox_unmeasured']);
   assert.deepEqual(codes(await launch({...check.windowsSandbox, osRelease: '10.0.19045'})), ['windows_sandbox_unsupported']);
   await f.codex.setScenario({auth: 'unauthorized'});
   assert.deepEqual(codes(await launch(check.windowsSandbox)), ['Unauthorized']);

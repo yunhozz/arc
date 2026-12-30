@@ -13,7 +13,8 @@ export type RoutingPolicy={
 // GK2 evidence: Grok 1.0.89, 2026-11-19, ask mode with the sandbox off.
 // GK1 evidence: Grok 1.0.89, 2026-11-19, writing roles only, with mandatory ProfileApplied verification.
 // GW1 (Codex) and GW2 (Claude Implementer and Tester) open the Windows sandbox; only 'pass' releases the hold.
-export const BRIDGE_GATE_RESULTS: Readonly<Record<string,string>> = Object.freeze({G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval', GW1: 'unmeasured', GW2: 'unmeasured'});
+// GW1 and GW2 evidence: gate G2 on a real PC, 2026-12-31, Windows 11 26H2 build 26300.10251, Codex CLI 0.180.0, Claude Code 2.1.358.
+export const BRIDGE_GATE_RESULTS: Readonly<Record<string,string>> = Object.freeze({G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval', GW1: 'pass', GW2: 'pass'});
 export const HOST_SANDBOX_GATES: Readonly<Record<string,string>> = Object.freeze({grok: 'GK2', gemini: 'GG2'});
 export const HOST_GATE_ALLOWED = Object.freeze(['pass', 'approval']);
 
