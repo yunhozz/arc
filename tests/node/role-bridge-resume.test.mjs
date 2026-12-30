@@ -361,6 +361,42 @@ test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reas
   assert.equal((await readLease(f.claudeHome, prepared.dispatchId)).segment, 1);
 });
 
+test('P3-T2-resumed-asker: a supervisor that reads the lease before the parent records the next segment still runs that segment', async t => {
+  const f = await setup(t);
+  await f.codex.setScenario(codexOk(f, 27));
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  const supervise = () => runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env});
+  assert.equal((await run(f, dispatchId, 'first', {startSupervisor: startInProcess()})).decision, 'allow');
+  await supervise();
+  assert.equal((await readLease(f.claudeHome, dispatchId)).state, 'completed');
+
+  // resumeRoleDispatch writes the next lease only after this starter returns, so returning after the first read fixes the order.
+  let supervised, firstRead;
+  const startSupervisor = async () => {
+    const leaseFile = path.join(dispatchDirectory(f.claudeHome), `${dispatchId}.json`), readFile = fs.readFile;
+    const read = new Promise(resolve => {
+      t.mock.method(fs, 'readFile', async (file, ...args) => {
+        const bytes = await readFile(file, ...args);
+        if (file === leaseFile && firstRead === undefined) { firstRead = JSON.parse(bytes); resolve(); }
+        return bytes;
+      });
+    });
+    supervised = supervise();
+    await Promise.race([read, supervised]);
+    return startInProcess()();
+  };
+  const started = await resume(f, dispatchId, 'again', {startSupervisor});
+  await supervised;
+  assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+  assert.deepEqual([firstRead?.segment, firstRead?.state], [0, 'completed'], 'the supervisor read the lease of the previous segment first');
+  const lease = await readLease(f.claudeHome, dispatchId), result = path.join(dirOf(f, dispatchId), 'segments/1/result.md');
+  assert.deepEqual([lease.state, lease.segment, lease.reasons], ['completed', 1, []]);
+  assert.equal(await fs.realpath(lease.resultPath), await fs.realpath(result));
+  assert.equal(await fs.readFile(result, 'utf8'), 'RESULT TEXT');
+  const calls = await records(f.codex);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].stdin, RESUME_PREAMBLE + 'again');
+});
 test('resume is denied for reserved, running, unknown and cancelled; held revision_changed after a new revision is active; held execution_identity_unverified without sessionId', withDiagnostics(async (t, subject) => {
   const f = await setup(t);
   subject.f = f;

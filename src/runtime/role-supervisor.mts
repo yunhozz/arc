@@ -723,7 +723,6 @@ export async function runSupervisor(options:SupervisorOptions) {
   const target = await resolveWorktree(cwd) as SupervisorTarget;
   let lease = await readLease(codexHome, dispatchId, {runtimePlatforms}) as Lease;
   if (!lease || lease.route !== 'bridge') return;
-  const artifactDir = segmentDirectory(target, lease.workflowId, dispatchId, lease.segment), resultFile = path.join(artifactDir, 'result.md');
   // Behind the win32 launcher the lease records the launcher pid, and the launcher is this process's parent for its whole life.
   const mine = (current:Lease|null) => current && current.state === 'starting' && current.supervisor?.pid === (win ? process.ppid : process.pid);
   let config!:Awaited<ReturnType<typeof readActivation>>|null;
@@ -735,6 +734,8 @@ export async function runSupervisor(options:SupervisorOptions) {
     return true;
   });
   if (!guarded) return; // not the supervisor registered for this dispatch
+  // A resume starts this process before it writes the next segment, so only the lease read under the lock names the segment to run.
+  const artifactDir = segmentDirectory(target, lease.workflowId, dispatchId, lease.segment), resultFile = path.join(artifactDir, 'result.md');
   const quarantine = quarantineOptions(artifactDir, codexHome, lease);
 
   const timers = new Set<NodeJS.Timeout>();

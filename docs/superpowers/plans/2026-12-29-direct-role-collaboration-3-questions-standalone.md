@@ -16,7 +16,7 @@
 - plan 1: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`, version 8, SHA-256 `5dcd6f12bef32a6ad54319d20f8f5c6a866a1c2460beff9f3cda7889909e96ce`
 - plan 2: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-2-final-stage.md`, version 7, SHA-256 `442e5a61fcad57fd7972a516e5f898a007fad9bf90aee7dce794ae84cedaeda4`
 
-**이 plan의 상태:** version 3. 바뀐 내용은 `개정 이력`에 있다. 이 plan의 코드 예시가 앞 plan의 실제 코드와 다르면 앞 plan의 동작을 유지하고 차이를 보고한다.
+**이 plan의 상태:** version 5. 바뀐 내용은 `개정 이력`에 있다. 이 plan의 코드 예시가 앞 plan의 실제 코드와 다르면 앞 plan의 동작을 유지하고 차이를 보고한다.
 
 **대상:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 2의 마지막 commit `6ffae6dbb0936bdbac679f90bcb62151945c4aa3`이다.
 
@@ -362,13 +362,13 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.m
 **목표와 범위:** `pair-open`이 Mixed routing의 `draft-questions`를 열고, `pair_wait`가 질문 범위와 남은 요청을 돌려주게 한다.
 
 **Files:**
-- 변경: `src/runtime/pair-service.mts`(`pairInputProblems`, `openPair`, `waitPairTurn`, `pairStatus`, `PairDeps`), `src/mcp/tools.mts`(`arc_pair_open`의 입력 안내)
-- 테스트: `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/mcp-tools.test.mjs`, `MANIFEST.sha256`
+- 변경: `src/runtime/pair-service.mts`(`pairInputProblems`, `openPair`, `waitPairTurn`, `pairStatus`, `PairDeps`), `src/mcp/tools.mts`(`arc_pair_open`의 입력 안내), `src/runtime/pair-relay.mts`(재개한 역할에게 배정 글을 주는 조건 `spoke`만), `src/runtime/role-supervisor.mts`(`runSupervisor`가 결과 경로를 정하는 위치만)
+- 테스트: `tests/node/pair-service.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/mcp-tools.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B2
 - After: P3-T1
-- Paths: `src/runtime/pair-service.mts`, `src/mcp/tools.mts`, `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/mcp-tools.test.mjs`
+- Paths: `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `src/runtime/role-supervisor.mts`, `tests/node/role-bridge-resume.test.mjs`, `src/mcp/tools.mts`, `tests/node/pair-service.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/mcp-tools.test.mjs`
 - Shared: `MANIFEST.sha256` (in-task), `baselineHash` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred)
 - Serial reason: `questionTurnScope`와 `nativeWriterBusy`를 부르고, 전달 프로그램이 처리하지 못하는 짝을 먼저 열면 안 된다.
 
@@ -381,12 +381,12 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.m
 
 **Spec과 AC:** 4.6 ④⑤, 4.7, 4.9, 4.12. AC3의 여는 조건
 
-- [ ] **1단계: 테스트 도우미.** `openFixture`에 `scenario: 'draft-questions'`를 더한다. `fixer`는 Planner, `judge`는 Scouter와 Architect의 플랫폼이다. Planner는 예약된 dispatch, Architect는 `sessionId`가 있는 끝난 dispatch다. worktree에 `docs/spec.md`를 만든다. `input`은 다음과 같다.
+- [x] **1단계: 테스트 도우미.** `openFixture`에 `scenario: 'draft-questions'`를 더한다. `fixer`는 Planner, `judge`는 Scouter와 Architect의 플랫폼이다. Planner는 예약된 dispatch, Architect는 `sessionId`가 있는 끝난 dispatch다. worktree에 `docs/spec.md`를 만든다. `input`은 다음과 같다.
   - `kind: 'draft-questions'`, `taskId: 'draft-1'`
   - Planner `asker/now`, Scouter `answerer/on-demand`, Architect `answerer/resume`
   - `references`는 그 파일의 실제 SHA-256, `questionScope: {directories: ['src/'], web: false, checkIds: []}`
 
-- [ ] **2단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 더한다. 기존 `unsupported combinations never open`의 첫 경우와 `tests/node/mcp-tools.test.mjs`의 `kind: 'draft-questions'`는 `review-observation`으로 바꾼다.
+- [x] **2단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 더한다. 기존 `unsupported combinations never open`의 첫 경우와 `tests/node/mcp-tools.test.mjs`의 `kind: 'draft-questions'`는 `review-observation`으로 바꾼다.
 
 ```js
 const allowRun=async({dispatchId})=>({decision:'allow',dispatchId,routeStatus:'starting'});
@@ -467,9 +467,17 @@ test('a question turn shows its scope and the requests left',async t=>{
 
   - `a review pair resumes its bridge Reviewer and confirmer through the detached relay`는 `final-0`과 `review-0`을 그대로 써서, 같은 테스트를 동시에 실행하면 bridge의 임시 폴더가 겹친다. 이 테스트가 재개하는 dispatch ID를 실행마다 다르게 만들고, 두 번 동시에 실행해 확인한다.
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-service.test.mjs`. 예상: `kind_unsupported`로 거부되고 `scope`가 없어 새 테스트가 실패한다.
+  P3-T1의 구현과 검증에서 찾은 것도 실패하는 테스트로 먼저 만든다.
+  - native 답변자는 질문 짝에서 65분까지 기다린다. 25분이 지나도 `waiting`이고 65분에 `expired`다. 수정 짝의 대기 한도는 그대로다.
+  - `expired`나 부재 뒤 다시 `attach`한 구성원의 다음 `pair_wait`는 새 대기로 시작한다. 이전 `waitingSince` 때문에 바로 `expired`가 되지 않는다.
+  - `questionScope.directories`의 절대 경로, 빈 값, `..`, 역슬래시는 `invalid_request`다. 끝의 `/`는 허용한다.
+  - 이전 짝에서 묻던 Architect가 새 짝에서 답할 때, 복사된 요청과 상관없이 첫 재개의 입력이 이 짝의 배정 글로 시작한다.
 
-- [ ] **4단계: 구현.** plan 1의 일곱 단계 순서를 유지한다.
+  - `tests/node/role-bridge-resume.test.mjs`: 재개할 때 supervisor가 새 segment의 lease보다 먼저 이전 lease를 읽어도 새 segment를 실행하고 `segments/<n>/result.md`에 쓴다. 부모가 lease를 쓰기 전에 supervisor의 첫 읽기가 끝나는 순서를 고정해 만든다(task Tester가 찾은 간헐 실패).
+
+- [x] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-service.test.mjs`. 예상: `kind_unsupported`로 거부되고 `scope`가 없어 새 테스트가 실패한다.
+
+- [x] **4단계: 구현.** plan 1의 일곱 단계 순서를 유지한다.
 
 | 구성원 | 허용하는 값 |
 |---|---|
@@ -484,13 +492,17 @@ test('a question turn shows its scope and the requests left',async t=>{
   - bridge 구성원이 하나라도 있으면 `nativeWriterBusy`를 확인한다. 반대로 native `fixer`가 든 수정 짝을 열 때, 같은 worktree의 질문 짝에서 bridge 구성원의 lease가 실행 중이면 `worktree_busy`다.
   - 6단계에서 묻는 역할이 bridge `resume`이면 받은 `brief`로 `deps.resume`을 부르고 `turn.segment`에 `lease.segment + 1`을 넣는다. native `resume`이면 `tokens`를 돌려주고 Orchestrator가 깨운 뒤 `attach`한다.
   - `previousPairId`는 같은 workflow·`kind`·`taskId`의 끝난 짝이어야 한다. 그 짝의 `requests[]`를 복사한다. 아니면 `invalid_request`다.
+  - `waitPairTurn`의 대기 한도는 상대의 차례 제한에 5분을 더한 값이고 가장 길어도 65분이다(spec 4.7). 차례 제한이 없는 묻는 역할을 기다리는 답변자는 65분이다. 대기의 시작은 `waitingSince`와 `attached` 가운데 늦은 시각이다.
+  - `runSupervisor`는 `artifactDir`와 `resultFile`을 잠금 안에서 다시 읽은 lease로 정한다. 첫 읽기의 `segment`는 재개 직전의 값일 수 있어 `argsDigest`가 어긋난다. 여는 순서, lease 형식, 다른 검사는 바꾸지 않는다.
+  - `spoke`는 이 짝의 요청(`pair:<pairId>:`)만 본다.
   - `pairStatus`는 질문 짝의 `acceptance`를 null로 돌려주고 `requestsLeft`를 더한다.
   - `tools.mts`의 안내에 `draft-questions`와 두 입력을 적는다. 도구 수는 그대로다.
 
-- [ ] **5단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **5단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-build.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-server-process.test.mjs tests/node/mcp-env.test.mjs tests/node/mcp-management.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-api.test.mjs tests/node/ui-skills.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/manifest.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-resume.test.mjs tests/node/role-bridge-run.test.mjs tests/node/role-supervisor-descendants.test.mjs tests/node/gemini-bridge.test.mjs tests/node/grok-bridge.test.mjs tests/node/host-gemini-grok.test.mjs
 ```
 
 **필수 검사:** task Tester, 5단계의 테스트, BUILD-CHECK, MANIFEST-CHECK
@@ -597,6 +609,8 @@ test('a record without a routing revision holds native members and no dispatch',
 });
 ```
 
+  P3-T2의 구현에서 찾은 것도 `tests/node/pair-relay.test.mjs`에 실패하는 테스트로 먼저 만든다. 질문 짝의 bridge 묻는 역할을 답을 받은 뒤 다시 켜기 직전에 같은 worktree에서 native Implementer가 쓰고 있으면 `paused/environment_blocked`와 `detail: 'worktree_busy'`다. 끝난 뒤 `resume`하면 그 차례를 한 번만 실행한다.
+
 - [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs`. 예상: `record_mode_unsupported` 또는 `activation_unverified`로 거부되고 `readLease` 호출로 실패한다.
 
 - [ ] **4단계: 구현.**
@@ -613,6 +627,7 @@ export async function hasRoutingMarker(hostHome:string){
   - `recordMode`: 수정 짝은 `workflowId`의 cooperative 상태가 있으면 `cooperative`다. 이때 task 등록이 없으면 `records_required`다. 상태가 없으면 `pair-only`다. ②③⑤의 구성원과 필드 규칙은 같으며 lease 확인만 하지 않는다.
   - `now`와 `on-demand`는 ID 없이 받는다. `resume`은 `agentId`가 필요하다. bridge 구성원이 있으면 다른 입력 검사보다 먼저 `pair_unavailable`과 `standalone_native_only`로 거부한다. native 구성원에 `dispatchId`나 `prepare`가 있으면 `invalid_request`다. `gateSnapshot`은 null이다.
   - 5단계의 잠금은 host home의 routing 잠금을 쓴다. 자리는 `readHostLimits(hostHome).maxConcurrent`와 그 host의 `pairSlotHolds` 합으로 계산한다. 이전 Mixed routing의 lease는 세지 않는다.
+  - 전달 프로그램의 `worktreeBusy` 확인은 질문 짝의 bridge 답변자뿐 아니라 다시 켜는 bridge 묻는 역할에도 적용한다.
   - 전달 프로그램은 `dispatchId`가 null이면 lease를 읽지 않고 `agentId`, `seen`, `DEFAULT_POLICY.roleTimeoutMinutes`를 쓴다. `cancel`은 dispatch를 부르지 않는다.
   - `cooperative`에서 첫 `work_done`을 처리하기 전에 Implementer의 `agentId`가 없으면 `start_member`를 알리고 5분 기다린 뒤 `paused/native_absent`다. `pair-only`는 기다리지 않는다.
 
@@ -1446,3 +1461,5 @@ console.log(JSON.stringify({...sum,seconds:first&&end?(Date.parse(end)-Date.pars
 | 1 | 2026-12-29 | contract | 전체 | 처음 승인본 |
 | 2 | 2026-12-29 | contract | P3-T9 | 앞 문서의 version과 SHA-256, 실제 설치 전 백업과 비교에 Claude 허용 규칙을 더함(U12) |
 | 3 | 2026-12-30 | contract | P3-T1, P3-T2, P3-T4–P3-T6 | 앞 문서의 version과 BASE. 앞 plan의 실제 코드에 맞춤: 판정 함수 이름, 질문 짝이 지나지 않는 분기, 재개 안내의 형식(P3-T1), 도구 목록 해석기와 테스트(P3-T5), 관찰 예외의 위치와 거부 예시(P3-T6). P2-T8의 검증에서 남은 것: 동시에 실행할 때 겹치는 테스트 ID(P3-T2), `your_turn` 필드 설명(P3-T4), `staged` 차례의 Tester 문구(P3-T5) |
+| 4 | 2026-12-30 | contract | P3-T2 | P3-T1의 구현과 검증에서 찾은 것: native 답변자의 대기 한도, 다시 `attach`한 뒤의 대기, 조사 폴더의 입력 검사, 복사한 요청 때문에 빠지는 배정 글 |
+| 5 | 2026-12-30 | contract | P3-T2, P3-T3 | P3-T2의 구현과 검증에서 찾은 것: 다시 켠 bridge 역할이 이전 segment의 결과 경로를 써서 가끔 실패하는 기존 경합(P3-T2), 다시 켜는 bridge 묻는 역할의 worktree 확인(P3-T3) |

@@ -223,12 +223,15 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
     uiEvidence: {type: 'object', description: 'Native UI dispatches with event completed only, where it is required.'},
   }),
   arc_pair_open: inputGuide({
-    ...ROUTE, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix']}, recordMode: {enum: ['cooperative', 'pair-only']},
+    ...ROUTE, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix', 'draft-questions']}, recordMode: {enum: ['cooperative', 'pair-only']},
     taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT},
-    criteria: {type: 'array', items: OBJECT}, checks: {type: 'array', items: OBJECT},
-    allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not.'},
   }, {
+    criteria: {type: 'array', items: OBJECT, description: 'Required for the fix kinds, not allowed for draft-questions.'},
+    checks: {type: 'array', items: OBJECT, description: 'Required for the fix kinds, not allowed for draft-questions.'},
+    allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not. Required for the fix kinds, not allowed for draft-questions.'},
     findings: {type: 'array', items: OBJECT, description: 'Required for final-test-fix and review-fix: [{id, severity, verifyVia?}] with severity critical, high, medium or low. verifyVia is tester or direct, for a review-fix with recordMode pair-only.'},
+    references: {type: 'array', items: OBJECT, description: 'Required for draft-questions: the approved documents as [{path, version, sha256}]. Empty only without an arc_architect answerer.'},
+    questionScope: {type: 'object', description: 'Required for draft-questions: {directories, web, checkIds}. directories are worktree-relative and not empty with an arc_scouter, web is a boolean, checkIds is [].'},
     limits: OBJECT, previousPairId: TEXT,
   }),
   arc_pair_status: inputGuide({}, {

@@ -2618,6 +2618,15 @@ test('requests taken over from an earlier pair count but are no messages of this
  assert.deepEqual([pair.state,pair.endReason,pair.requests.length],['escalated','request_limit_reached',5]);
 });
 
+test('an Architect that asked in an earlier pair gets its assignment before its first answer',async t=>{
+ const earlier=[{...used(S,1)[0],from:A,questionRef:'pair:pair-ffffffffffff:1',answerRef:'pair:pair-ffffffffffff:2'}];
+ const f=await questionRelay(t,draft({requests:earlier}),[ask(1,A),tell(2,'cited'),ask(3,A),tell(4,'cited'),{...sent,seq:5}]),briefs=[],{resumeDispatch}=f.ports;
+ await writeBrief(f.home,PAIR_ID,A,'Architect assignment brief');
+ f.ports.resumeDispatch=async(id,brief)=>{if(id==='arch-1')briefs.push(brief);return resumeDispatch(id,brief);};
+ assert.equal((await f.run(1)).endReason,'submitted');
+ assert.deepEqual(briefs.map(brief=>brief.startsWith('Architect assignment brief\n\n')),[true,false]);
+});
+
 test('question turns tell each role its own message kinds',()=>{
  const brief=(role,next)=>composeTurnBrief({pair:draft(),role,next,message:null});
  assert.match(brief(P,'work'),/"requestsLeft":\{"arc_scouter":3,"arc_architect":3\}/);

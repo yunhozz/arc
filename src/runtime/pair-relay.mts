@@ -1733,8 +1733,9 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   const brief=composeTurnBrief({pair,role:selected.role,next:current.next,message:previous,diffPath,
    ...(current.retries?{reask:'Return a complete, valid pair message. Correct any required UI evidence as well.'}:{})});
   // A member resumed from before the pair has not read its pair assignment yet.
-  const spoke=pair.rounds.some(round=>round.from===selected.role) || pair.requests.some(request=>request.from===selected.role ||
-   (request.to===selected.role && request.answerRef?.startsWith(`pair:${pairId}:`)));
+  const own=(ref:string|null)=>ref?.startsWith(`pair:${pairId}:`);
+  const spoke=pair.rounds.some(round=>round.from===selected.role) || pair.requests.some(request=>
+   (request.from===selected.role && own(request.questionRef)) || (request.to===selected.role && own(request.answerRef)));
   const joining=selected.start==='resume' && !spoke && !current.retries;
   const assignment=first || joining?await readBrief(userHome,pairId,selected.role):null;
   if(first && !assignment)end('failed','record_corrupt');

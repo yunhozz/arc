@@ -530,7 +530,7 @@ test('each tool matches direct CLI result with full status', async t => {
       await writeControl(userHome, PAIR_ID, {requestId: 'paused-before', action: 'pause'});
       await writeControlResult(userHome, PAIR_ID, 'paused-before', {decision: 'allow'});
     }
-    await hold('pair-open', {...routing, requestId: 'unsupported', kind: 'draft-questions', recordMode: 'cooperative', taskId,
+    await hold('pair-open', {...routing, requestId: 'unsupported', kind: 'review-observation', recordMode: 'cooperative', taskId,
       delegatedBy: {actorId: actor.id, messageRef: 'approved'}, allowedPaths: ['plan.md'], criteria: [{id: 'C1', text: 'works'}],
       checks: [{id: 'K1', descriptor: descriptors[0]}], members: [{route: 'native'}, {route: 'native'}]}, 'pair_unavailable');
     const pairStatus = await allow('pair-status', workflow, {pairIds: [PAIR_ID]});
@@ -1269,12 +1269,15 @@ const EXPECTED_GUIDES = {
   },
   arc_pair_open: {
     type: 'object', additionalProperties: false,
-    required: [...ROUTE, 'requestId', 'kind', 'recordMode', 'taskId', 'delegatedBy', 'members', 'criteria', 'checks', 'allowedPaths'],
-    properties: {...routeProperties, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix']}, recordMode: {enum: ['cooperative', 'pair-only']},
-      taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT}, criteria: {type: 'array', items: OBJECT},
-      checks: {type: 'array', items: OBJECT},
-      allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not.'},
+    required: [...ROUTE, 'requestId', 'kind', 'recordMode', 'taskId', 'delegatedBy', 'members'],
+    properties: {...routeProperties, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix', 'draft-questions']}, recordMode: {enum: ['cooperative', 'pair-only']},
+      taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT},
+      criteria: {type: 'array', items: OBJECT, description: 'Required for the fix kinds, not allowed for draft-questions.'},
+      checks: {type: 'array', items: OBJECT, description: 'Required for the fix kinds, not allowed for draft-questions.'},
+      allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not. Required for the fix kinds, not allowed for draft-questions.'},
       findings: {type: 'array', items: OBJECT, description: 'Required for final-test-fix and review-fix: [{id, severity, verifyVia?}] with severity critical, high, medium or low. verifyVia is tester or direct, for a review-fix with recordMode pair-only.'},
+      references: {type: 'array', items: OBJECT, description: 'Required for draft-questions: the approved documents as [{path, version, sha256}]. Empty only without an arc_architect answerer.'},
+      questionScope: {type: 'object', description: 'Required for draft-questions: {directories, web, checkIds}. directories are worktree-relative and not empty with an arc_scouter, web is a boolean, checkIds is [].'},
       limits: OBJECT, previousPairId: TEXT},
   },
   arc_pair_status: {
