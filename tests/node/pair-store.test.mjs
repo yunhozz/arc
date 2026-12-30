@@ -204,3 +204,10 @@ test('question scope and references have one exact shape',()=>{
  for(const bad of [{questionScope:null},{questionScope:{...questionScope,web:'no'}},{questionScope:{...questionScope,extra:1}},{references:[{path:'docs/spec.md'}]},{references:[{...note,seq:0}]},{references:[{...note,extra:1}]},{references:[{...references[0],path:'../spec.md'}]}])
   assert.throws(()=>store.validatePairRecord(record(bad)),{code:'record_corrupt'});
 });
+
+test('a record without a routing revision holds native members and no dispatch',()=>{
+ const native={route:'native',dispatchId:null},members=[member('arc_implementer',native),member('arc_tester',native)];
+ assert.ok(store.validatePairRecord(pairRecord({routingRevision:null,members})));
+ for(const bad of [{route:'bridge',dispatchId:null},{route:'native',dispatchId:'d1'}])
+  assert.throws(()=>store.validatePairRecord(pairRecord({routingRevision:null,members:[members[0],member('arc_tester',bad)]})),{code:'record_corrupt'});
+});

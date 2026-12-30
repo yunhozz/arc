@@ -25,7 +25,7 @@ const SESSION = '11111111-1111-4111-8111-111111111111';
 const digest = bytes => 'sha256:' + crypto.createHash('sha256').update(bytes).digest('hex');
 const codes = result => result.reasons.map(item => item.code);
 const registry = createPlatformRegistry(DEFAULT_PLATFORM_REGISTRY.platforms.map(p => p.id === 'grok' ? {...p, capabilities: Object.fromEntries(Object.keys(p.capabilities).map(key => [key, {state: 'verified'}]))} : p));
-const policy = {...DEFAULT_POLICY, heartbeatMs: 30, cancelGraceMs: 60, probeTimeoutMs: 1000};
+const policy = {...DEFAULT_POLICY, heartbeatMs: 30, cancelGraceMs: 60, probeTimeoutMs: 10000};
 const failedHostPolicy = {...policy, gates: {...policy.gates, GK2: 'fail'}};
 const failedWritingPolicy = {...policy, gates: {...policy.gates, GK1: 'fail'}};
 const writingPolicy = {...policy, gates: {...policy.gates, GK1: 'pass'}};

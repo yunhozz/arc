@@ -21,7 +21,7 @@ import {cancelRoleDispatch,leaseTargetPlatform,resumeRoleDispatch,runBridgeDispa
 import {DEFAULT_POLICY,PAIR_CONTROL_ACK_MS,PAIR_EXTEND_MAX_MINUTES,PAIR_WAIT_GRACE_MS,SUPERVISOR_LOST_MS,type RoutingPolicy} from './role-dispatch-policy.mjs';
 import {listLeases,type Lease,NON_TERMINAL_STATES,readHostLimits,readRepositoryRecord,readWorktreeRecord,sameRepositoryLease} from './role-dispatch-store.mjs';
 import {pathsOverlap,resolveWorktree,snapshotWorktree} from './role-observe.mjs';
-import {isFinalTesterLease,locateAnchorHome,readActivation,readRevision,resolveRuntimeHomes,withRoutingLock,type RoutingContext} from './role-routing.mjs';
+import {hasRoutingMarker,isFinalTesterLease,locateAnchorHome,readActivation,readRevision,resolveRuntimeHomes,withRoutingLock,type RoutingContext} from './role-routing.mjs';
 import {processAlive} from './role-supervisor.mjs';
 import {inspectPath,within,workflowStatePath} from './scope.mjs';
 import {fingerprintRequest} from './store.mjs';
@@ -222,6 +222,19 @@ async function changedReference(root:string,references:Dict[]):Promise<string|nu
  return null;
 }
 
+/** Without an assignment lease, the workflow state decides whether a standalone fix pair keeps cooperative records. */
+async function standaloneRecordHold(target:{gitCommonDir:string},workflowId:string,{kind,recordMode,taskId}:Dict):Promise<Dict|null>{
+ if(recordMode!=='pair-only')return null;
+ let state:Dict|null;
+ try{state=await readState(target,workflowId);}
+ catch(error){
+  if((error as NodeJS.ErrnoException).code!=='ENOENT')return reply('hold','records_required');
+  state=null;
+ }
+ if(state?.tasks.some((item:Dict)=>item.id===taskId))return reply('hold','pair_unavailable',{detail:'record_mode_unsupported'});
+ return state&&kind==='task-fix'?reply('hold','records_required'):null;
+}
+
 /** Why the cooperative records do not describe this final-stage pair, or null. */
 function followUpProblem(state:Dict,task:Dict,{kind,findings}:Dict):string|null{
  const ids:string[]=findings.map((item:Dict)=>item.id),followUp:string[]=task.followUp?.findingIds??[];
@@ -273,22 +286,27 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
  if((deps.hostOs??process.platform)==='win32')return unsupported('os_unsupported');
  if(!PAIR_PLATFORMS.includes(host)||environment!==host+'-cli')return unsupported('host_unsupported');
  const homes=resolveRuntimeHomes(context);
- let anchor:string;
+ // A standalone pair locks and counts in the home of its host, and reads no lease that an earlier setup left there.
+ let anchor:string,standalone:boolean;
  try{
-  anchor=await locateAnchorHome({host,homes});
+  standalone=!await hasRoutingMarker(homes[host]);
+  anchor=standalone?homes[host]:await locateAnchorHome({host,homes});
   if(!(await stat(anchor)).isDirectory())return reply('hold','activation_unverified');
  }catch{return reply('hold','activation_unverified');}
  const runtimePlatforms=runtimeRegistryOf(context);
  const leaseOptions={runtimePlatforms};
- let config;
- try{
+ let config:Awaited<ReturnType<typeof readActivation>>|null=null;
+ if(!standalone)try{
   const revision=await readRevision(homes,{anchorHome:anchor,runtimePlatforms});
   config=await readActivation(homes,revision,{anchorHome:anchor,host,runtimePlatforms});
  }catch{return reply('hold','activation_unverified');}
- const platformOf=(value:Dict)=>config.roles[value.role].platform;
+ if(standalone&&input.members.some((value:Dict)=>value.route==='bridge'))return unsupported('standalone_native_only');
+ const platformOf=(value:Dict):string=>config?config.roles[value.role].platform:host;
  if(input.members.some((value:Dict)=>!PAIR_PLATFORMS.includes(platformOf(value))))return unsupported('member_resume_unsupported');
  if(input.members.some((value:Dict)=>value.route!==(platformOf(value)===host?'native':'bridge')||
-  value.platform!==undefined&&value.platform!==platformOf(value)))return invalid([problem('members','route and platform from active routing')]);
+  value.platform!==undefined&&value.platform!==platformOf(value)))return invalid([problem('members',standalone?'the platform of the host':'route and platform from active routing')]);
+ if(standalone&&input.members.some((value:Dict)=>value.dispatchId!==undefined||value.prepare!==undefined||value.start==='resume'&&value.agentId===undefined))
+  return invalid([problem('members','no dispatchId or prepare without active routing, and the agentId of a resumed role')]);
  if(input.members.some((value:Dict)=>value.route==='native')){
   const entries=await registration(userHome);
   if(entries[host]?.state==='user_entry')return unsupported('pair_server_user_entry');
@@ -302,6 +320,10 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
   if(type&&(type==='directory')!==file.endsWith('/'))return invalid([problem('allowedPaths','existing directories with a final / and existing files without one')]);
  }
  if(await changedReference(target.realpath,references)!==null)return invalid([problem('references','approved documents with their present sha256')]);
+ if(standalone&&!questions){
+  const held=await standaloneRecordHold({gitCommonDir:target.gitCommonDir},workflowId,input);
+  if(held)return held;
+ }
  if(!recordless){
   const state=await readState({gitCommonDir:target.gitCommonDir},workflowId).catch(()=>null);
   const task=state?.tasks.find((item:Dict)=>item.id===input.taskId);
@@ -321,7 +343,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
   if(previous!==null&&(!previous||isLivePair(previous)||previous.workflowId!==workflowId||previous.kind!==input.kind||previous.taskId!==input.taskId))
    return {result:invalid([problem('previousPairId','ended pair of the same workflow, kind and task')])};
   const live=pairs.filter(isLivePair),now=clock(deps)(),id='pair-'+randomBytes(6).toString('hex');
-  const freshLeases=await listLeases(anchor,leaseOptions);
+  const freshLeases=standalone?[]:await listLeases(anchor,leaseOptions);
   const tokens:Record<string,string>={},watch=createPairToken(id);
   const members:PairMember[]=[];
   let routingRevision:string|null=null;
@@ -329,13 +351,13 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
    const lease=freshLeases.find(item=>item.dispatchId===value.dispatchId),resumed=value.start==='resume';
    const agentId=value.agentId??(resumed?lease?.nativeAgentId:null)??null;
    if(live.some(pair=>pair.members.some(member=>value.dispatchId&&value.dispatchId===member.dispatchId||agentId&&agentId===member.agentId)))return {result:reply('deny','member_in_other_pair')};
-   if((value.start!=='on-demand'||value.dispatchId)&&
+   if(config&&(value.start!=='on-demand'||value.dispatchId)&&
     (!lease||(resumed?!resumable(lease,value,{taskId:input.taskId,revision:config.revision}):!reservedFor(lease,value,input))||
      lease.role!==value.role||lease.workflowId!==workflowId||
      lease.route!==value.route||lease.hostPlatform!==host||lease.executionEnvironment!==environment||
      leaseTargetPlatform(lease,runtimePlatforms)!==platformOf(value)||
      !sameRepositoryLease({lease,record:await readRepositoryRecord(anchor,lease.dispatchId),repository:target.gitCommonDir})))return {result:reply('hold','member_not_ready')};
-   if(value.part==='fixer'){
+   if(config&&value.part==='fixer'){
     // A task pair whose records exist may keep them, as before. Every other pair follows the assignment.
     const planOmitted=lease!.gate?.kind==='plan-omitted';
     if(recordless?!planOmitted:planOmitted&&!taskPair)return {result:unsupported('record_mode_unsupported')};
@@ -345,7 +367,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
    if(issued)tokens[value.role]=issued.token;
    members.push({role:value.role,part:value.part,route:value.route,platform:platformOf(value),start:value.start,dispatchId:value.dispatchId??null,
     agentId,prepare:value.prepare??null,tokenHash:issued?.hash??null,attached:!resumed&&value.agentId?at(now):null,absences:0,endedAt:null,
-    gateSnapshot:value.part==='confirmer'?snapshotOf(pairs,lease!):null});
+    gateSnapshot:value.part==='confirmer'&&lease?snapshotOf(pairs,lease):null});
   }
   const sameWorktree=live.filter(pair=>pair.target.realpath===target.realpath);
   if(sameWorktree.some(pair=>pathsOverlap(pair.allowedPaths,allowedPaths)))return {result:reply('hold','allowed_paths_overlap')};
@@ -372,7 +394,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
   const pair:PairRecord={version:1,pairId:id,requestId:input.requestId,requestFingerprint:fingerprint,kind:input.kind as PairKind,recordMode:input.recordMode,
    workflowId,taskId:input.taskId,host:{platform:host,executionEnvironment:environment},cwd,target:{realpath:target.realpath!,gitCommonDir:target.gitCommonDir!,head:target.head!},
    // Resumed members reserve nothing, but the relay prepares the Scouter under a revision.
-   routingRevision:routingRevision??config.revision,delegatedBy:input.delegatedBy,criteria,checks,findings,allowedPaths,references,questionScope,
+   routingRevision:routingRevision??config?.revision??null,delegatedBy:input.delegatedBy,criteria,checks,findings,allowedPaths,references,questionScope,
    limits:{maxFixRounds:3,maxRequests:3,maxReads:questions?30:null,...input.limits},members,state:'open',pauseReason:null,endReason:null,pausePending:null,
    // The relay asks for the wake of an ended native member in its prepare step.
    turn:{seq:1,actor:lead.role,next:taskPair||questions?'work':'fix',attempt:0,retries:0,segment:null,status:'starting',
@@ -552,6 +574,7 @@ export async function controlPair({context,input}:Request,deps:PairDeps={}):Prom
  const pair=await readPairRecord(userHome,pairId).catch(()=>null);
  if(!pair||!pairInContext(pair,context))return reply('deny','pair_not_found');
  try{secretFree(pair,{requestId,...fields});}catch{return invalid([problem('input','control data without secrets')]);}
+ if(action==='attach'&&fields.dispatchId!==undefined&&pair.routingRevision===null)return invalid([problem('dispatchId','agentId only, because a standalone role has no dispatch')]);
  const changed=()=>invalid([problem('requestId','unique control request')]);
  const requestFingerprint=fingerprintRequest({action,...fields});
  const matches=async(ack:Dict)=>{
@@ -575,7 +598,10 @@ export async function controlPair({context,input}:Request,deps:PairDeps={}):Prom
   await revive(userHome,pair,deps).catch(()=>{});
   return reply('hold','resume_condition_unmet',{pairId});
  }
- const issued=['attach','reissue_token'].includes(action)?createPairToken(pairId):null;
+ // A standalone role gets its ID only after it started with the token of the opening, so its first attach issues none.
+ // Without a token hash the relay refuses the request if the member got an ID in the meantime.
+ const joining=action==='attach'&&pair.routingRevision===null&&pair.members.some(member=>member.role===fields.role&&member.route==='native'&&member.agentId===null);
+ const issued=['attach','reissue_token'].includes(action)&&!joining?createPairToken(pairId):null;
  let written=false;
  try{
   await writeControl(userHome,pairId,{requestId,action,...fields,...(issued?{tokenHash:issued.hash}:{})});
@@ -692,13 +718,16 @@ async function acceptanceFacts(context:RoutingContext,pair:PairRecord,pairs:Pair
   for(const other of pairs){
    if(other.pairId!==pair.pairId&&isLivePair(other)&&other.target.realpath===worktree)allowed.push(...other.allowedPaths);
   }
-  const anchor=await locateAnchorHome({host:pair.host.platform,homes:resolveRuntimeHomes(context)});
-  const leases=await listLeases(anchor,{runtimePlatforms:runtimeRegistryOf(context)});
-  for(const lease of leases){
-   if(!['running','starting'].includes(lease.state)||!lease.allowedPaths.length)continue;
-   const location=await readWorktreeRecord(anchor,lease.dispatchId);
-   if(!location&&lease.route==='bridge')return fallback;
-   if(location?.worktree===worktree&&location.segment===lease.segment)allowed.push(...lease.allowedPaths);
+  // A standalone pair has no lease store to look up.
+  if(pair.routingRevision!==null){
+   const anchor=await locateAnchorHome({host:pair.host.platform,homes:resolveRuntimeHomes(context)});
+   const leases=await listLeases(anchor,{runtimePlatforms:runtimeRegistryOf(context)});
+   for(const lease of leases){
+    if(!['running','starting'].includes(lease.state)||!lease.allowedPaths.length)continue;
+    const location=await readWorktreeRecord(anchor,lease.dispatchId);
+    if(!location&&lease.route==='bridge')return fallback;
+    if(location?.worktree===worktree&&location.segment===lease.segment)allowed.push(...lease.allowedPaths);
+   }
   }
   const snapshot=await snapshotWorktree(worktree);
   const baseline=pair.turn?.contentBefore.outside;

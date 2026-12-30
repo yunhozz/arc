@@ -134,6 +134,11 @@ export async function locateAnchorHome({host,homes}:{host:string;homes:RuntimeHo
  if(matchRegisteredHome({dir:anchorHome,homes})===null)throw Error('Unregistered anchor home');
  return anchorHome;
 }
+/** Only an absent marker means standalone. A broken or unreadable one stays an activation failure. */
+export async function hasRoutingMarker(hostHome:string){
+ try{await fs.lstat(path.join(hostHome,'arc-role-platform-routing.prepared.json'));return true;}
+ catch(error){if((error as NodeJS.ErrnoException|null)?.code==='ENOENT')return false;throw error;}
+}
 export async function readActivation(homes:RuntimeHomes,expectedRevision:unknown,{anchorHome=homes.codex,host,runtimePlatforms}:{anchorHome?:string;host?:string;runtimePlatforms?:PlatformRegistry}={}){
  const snapshot:StatSnapshot=[],activePath=path.join(anchorHome,'arc-role-platform-routing.json');
  const configBytes=await readStable(activePath,snapshot),config=parseRoleRoutingConfig(configBytes.toString('utf8'),{runtimePlatforms});

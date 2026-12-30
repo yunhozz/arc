@@ -151,13 +151,12 @@ test('unsupported combinations never open',async t=>{
  }
 });
 
-for(const problem of ['missing marker','unreadable marker','damaged marker','unregistered anchor','missing anchor']){
+for(const problem of ['unreadable marker','damaged marker','unregistered anchor','missing anchor']){
  test(`open holds for a ${problem}`,async t=>{
   const fixture=await openFixture(t,{fixer:'claude',judge:'claude'});
   const {f,deps,started}=fixture;
   const marker=path.join(f.claudeHome,'arc-role-platform-routing.prepared.json');
-  if(problem==='missing marker')await fs.unlink(marker);
-  else if(problem==='unreadable marker'){
+  if(problem==='unreadable marker'){
    await fs.unlink(marker);
    await fs.mkdir(marker);
   }
@@ -175,6 +174,15 @@ for(const problem of ['missing marker','unreadable marker','damaged marker','unr
   assert.equal(started.length,0);
  });
 }
+
+test('a missing marker means standalone, where a dispatch of an earlier setup is refused',async t=>{
+ const fixture=await openFixture(t,{fixer:'claude',judge:'claude'}),{f,deps,started}=fixture;
+ await fs.unlink(path.join(f.claudeHome,'arc-role-platform-routing.prepared.json'));
+ const result=await openPair(fixture,deps);
+ assert.deepEqual([result.decision,code(result),result.tokens],['deny','invalid_request',undefined]);
+ assert.deepEqual(await listPairs(f.userHome),{pairs:[],corrupt:[]});
+ assert.equal(started.length,0);
+});
 
 test('open reports invalid, busy and missing inputs with their own codes',async t=>{
  const setup=()=>openFixture(t,{fixer:'claude',judge:'codex'});
@@ -1484,3 +1492,245 @@ test('a bridge question pair asks a Scouter and an Architect through the detache
  for(let i=0;i<100&&processAlive(opened.relay);i++)await delay(20);
  assert.equal(processAlive(opened.relay),false);
 });
+
+test('standalone roles open first and join by agent ID',async t=>{
+ for(const [records,recordMode] of [[true,'cooperative'],[false,'pair-only']]){
+  const {input,context,deps,f}=await openFixture(t,{fixer:'claude',judge:'claude',standalone:true,records});
+  const opened=await openPair({context,input},deps);
+  assert.equal(opened.decision,'allow',JSON.stringify(opened.reasons));assert.ok(opened.tokens.arc_implementer);
+  const pair=await readPairRecord(f.userHome,opened.pairId);
+  assert.deepEqual([pair.recordMode,pair.routingRevision,pair.members.map(entry=>entry.dispatchId)],[recordMode,null,[null,null]]);
+  assert.deepEqual(pair.members.map(entry=>[entry.platform,entry.agentId,entry.attached,entry.gateSnapshot]),[['claude',null,null,null],['claude',null,null,null]]);
+ }
+});
+
+test('standalone needs a missing marker, native members and a free slot',async t=>{
+ const setup=()=>openFixture(t,{fixer:'claude',judge:'claude',standalone:true,limits:{total:100,concurrent:2}});
+ const bridge=await setup(),members=[bridge.input.members[0],{...bridge.input.members[1],route:'bridge',prepare:{role:'arc_tester'},brief:'b'}];
+ const held=await openPair({context:bridge.context,input:{...bridge.input,members}},bridge.deps);
+ assert.deepEqual([code(held),held.detail],['pair_unavailable','standalone_native_only']);
+ const broken=await setup();await fs.writeFile(path.join(broken.f.claudeHome,'arc-role-platform-routing.prepared.json'),'{');
+ assert.equal(code(await openPair({context:broken.context,input:broken.input},broken.deps)),'activation_unverified');
+ // The reserved lease of the earlier setup is still stored, so counting it would refuse this pair.
+ const full=await setup(),first=await openPair({context:full.context,input:full.input},full.deps);assert.equal(first.decision,'allow',JSON.stringify(first));
+ const second={context:full.context,input:{...full.input,requestId:'open-2',taskId:'T2',allowedPaths:['other/']}};
+ assert.equal(code(await openPair(second,full.deps)),'capacity_exhausted');
+ const pair=await readPairRecord(full.f.userHome,first.pairId);
+ await writePairRecord(full.f.userHome,{...pair,state:'cancelled',endReason:'orchestrator',turn:null},{generation:0,now:Date.now()});
+ assert.equal((await openPair(second,full.deps)).decision,'allow');
+});
+
+test('standalone members own no dispatch and run on the host',async t=>{
+ const options={fixer:'claude',judge:'claude',standalone:true},cases=[
+  ['fixer',{dispatchId:'d1'}],['judge',{dispatchId:'d1'}],['judge',{prepare:{role:'arc_tester'}}],['fixer',{platform:'codex'}]];
+ for(const [part,change] of cases){
+  const fixture=await openFixture(t,options);
+  await refused(fixture,await openPair({context:fixture.context,input:editMember(fixture.input,part,change)},fixture.deps),'invalid_request',JSON.stringify(change));
+ }
+ const resumed=await openFixture(t,{...options,scenario:'plan-omitted'});
+ await refused(resumed,await openPair({context:resumed.context,input:editMember(resumed.input,'judge',{agentId:undefined})},resumed.deps),'invalid_request','resume without an ID');
+ const named=await openFixture(t,options);
+ assert.equal((await openPair({context:named.context,input:editMember(named.input,'judge',{platform:'claude'})},named.deps)).decision,'allow');
+ const unregistered=await openFixture(t,{...options,registration:{}});
+ assert.equal((await openPair(unregistered,unregistered.deps)).detail,'pair_server_not_registered');
+});
+
+test('standalone review and question pairs open with their resumed roles',async t=>{
+ for(const [scenario,records,step] of [['plan-omitted',false,'hand'],['review-fix',true,'hand'],['draft-questions',false,'hand']]){
+  const fixture=await openFixture(t,{fixer:'claude',judge:'claude',standalone:true,records,scenario}),opened=await openPair(fixture,fixture.deps);
+  assert.equal(opened.decision,'allow',scenario+': '+JSON.stringify(opened));
+  const pair=await readPairRecord(fixture.f.userHome,opened.pairId);
+  assert.deepEqual([pair.members.length,pair.routingRevision,pair.turn.step],[3,null,step]);
+  assert.deepEqual(pair.members.filter(entry=>entry.start==='resume').map(entry=>[entry.agentId,entry.attached]),fixture.input.members.filter(entry=>entry.start==='resume').map(entry=>[entry.agentId,null]));
+ }
+});
+
+test('the record mode of a standalone fix pair follows the workflow state',async t=>{
+ const outcome=async(options,change={},prepare)=>{
+  const fixture=await openFixture(t,{fixer:'claude',judge:'claude',standalone:true,...options});
+  await prepare?.(fixture);
+  const result=await openPair({context:fixture.context,input:{...fixture.input,...change}},fixture.deps);
+  if(result.decision!=='allow')await refused(fixture,result,code(result),JSON.stringify(change));
+  return [result.decision,code(result),result.detail];
+ };
+ const records={records:true},plain={scenario:'plan-omitted'},only={recordMode:'pair-only'};
+ const missing=['hold','records_required',undefined],planned=['hold','pair_unavailable','record_mode_unsupported'];
+ assert.deepEqual(await outcome({},{recordMode:'cooperative'}),missing);
+ assert.deepEqual(await outcome(records,{taskId:'T9'}),missing);
+ assert.deepEqual(await outcome(records,only),planned);
+ assert.deepEqual(await outcome(records,{...only,taskId:'T9'}),missing);
+ // The records of other planned work say nothing about a review of work without a plan.
+ const state=text=>async({f})=>{
+  const file=path.join(f.cwd,'.git/arc/workflows/wf-1/state.json');
+  await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,text);
+ };
+ const saved=await fs.readFile((await openFixture(t,{judge:'claude'})).statePath,'utf8');
+ assert.deepEqual(await outcome(plain,{taskId:'T9'},state(saved)),['allow',undefined,undefined]);
+ assert.deepEqual(await outcome(plain,{},state(saved)),planned);
+ assert.deepEqual(await outcome(plain,{},state('{')),missing);
+ assert.deepEqual(await outcome({},{},state('{')),missing);
+});
+
+/** Opens a standalone pair whose relay runs in this process with its real ports. `stored` changes the opened record before the relay first runs. */
+async function standaloneRun(t,records,{scenario,stored}={}){
+ const fixture=await openFixture(t,{fixer:'claude',judge:'claude',standalone:true,records,scenario}),{f,context,input,statePath}=fixture;
+ const {runPairRelay}=await import('../../lib/runtime/pair-relay.mjs');
+ const {processStartTime}=await import('../../lib/runtime/role-supervisor.mjs');
+ const {setTimeout:delay}=await import('node:timers/promises');
+ const config=path.join(f.userHome,'.arc/mcp/config.json');
+ await fs.writeFile(config,JSON.stringify({...JSON.parse(await fs.readFile(config,'utf8')),env:f.env}));
+ let running;const owner={generation:1,pid:process.pid,startTime:processStartTime(process.pid)};
+ const deps={startRelay:async({userHome,pairId})=>{
+  if(stored){
+   const change=stored;stored=undefined;
+   await writePairRecord(userHome,await change(await readPairRecord(userHome,pairId),userHome),{generation:0,now:Date.now()});
+   return owner;
+  }
+  assert.equal(await claimGeneration(userHome,pairId,owner,()=>false),true);
+  running=runPairRelay({userHome,pairId,generation:1});running.catch(()=>{});
+  return owner;
+ }};
+ const opened=await openPair({context,input},deps);assert.equal(opened.decision,'allow',JSON.stringify(opened));
+ const {pairId}=opened,read=()=>readPairRecord(f.userHome,pairId);let requests=0;
+ const control=fields=>controlPair({context,input:{pairId,requestId:'control-'+(++requests),...fields}},deps);
+ // The fixture removes its home first, which also ends a relay that a failed test left behind.
+ t.after(()=>running.catch(()=>{}));
+ const until=async(check,label)=>{
+  for(let i=0;i<300;i++){const pair=await read();if(check(pair))return pair;assert.equal(pair.state,'open',label+': '+JSON.stringify(pair.attention));await delay(50);}
+  assert.fail(label+': '+JSON.stringify((await read()).turn));
+ };
+ const attach=async role=>{const result=await control({action:'attach',role,agentId:'agent-'+role});assert.deepEqual([result.decision,'token' in result],['allow',false],JSON.stringify(result));return opened.tokens[role];};
+ const wait=token=>waitPairTurn({userHome:f.userHome,env:{},input:{tokens:[token],waitMs:0}},deps);
+ const send=async(role,token,seq,kind,body)=>{
+  await until(pair=>pair.turn.seq===seq&&pair.turn.actor===role&&pair.turn.status==='active','turn '+seq);
+  const result=await sendPairMessage({userHome:f.userHome,env:{},input:{token,seq,kind,body}},deps);
+  assert.equal(result.accepted,true,JSON.stringify(result));
+ };
+ const stop=async()=>{assert.equal((await control({action:'cancel'})).decision,'allow');assert.equal((await running).endReason,'orchestrator');};
+ return {f,context,deps,opened,pairId,statePath,read,control,until,attach,wait,send,stop,done:()=>running};
+}
+
+for(const [records,recordMode] of [[true,'cooperative'],[false,'pair-only']]){
+ test(`the real relay takes a standalone ${recordMode} pair to a pass that status confirms`,{timeout:60000,skip:process.platform==='win32'},async t=>{
+  const r=await standaloneRun(t,records),{f}=r,pair=await r.read();
+  // A pair of the earlier setup in the same worktree names dispatches that nobody may look up any more.
+  await createPairRecord(f.userHome,{...pair,pairId:PAIR_ID,requestId:'earlier',taskId:'T8',routingRevision:'rev-1',allowedPaths:['docs/'],state:'passed',endReason:'verified',turn:null,
+   members:[member(I,{route:'native',agentId:'x1'}),member(T,{agentId:'x2'})],updatedAt:new Date(Date.now()+60000).toISOString()});
+  if(records){
+   const state=JSON.parse(await fs.readFile(r.statePath,'utf8')),[intent]=state.intents;intent.status='succeeded';
+   state.assignments.push({intentId:intent.requestId,taskId:'T1',agentId:'agent-'+I,status:'active',source:'operator-attested',identityVerified:false});
+   await fs.writeFile(r.statePath,JSON.stringify(state));
+  }
+  const fixer=await r.attach(I),file=path.join(f.cwd,'src/a.mjs');
+  await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'export default 1;\n');
+  await r.send(I,fixer,1,'work_done',work);
+  await r.until(now=>now.attention?.code==='start_member'&&now.attention.role===T,'Tester start');
+  const judge=await r.attach(T),criteria=verdict=>[{id:'C1',verdict,evidence:'e'}];
+  await r.send(T,judge,2,'verdict',{...judgement('fail',{checks:['failed','passed'],findings:[issue('F1')]}),criteria:criteria('unmet')});
+  await r.until(now=>now.turn.seq===3&&now.turn.status==='active','fix turn');
+  await fs.writeFile(file,'export default 2;\n');
+  await r.send(I,fixer,3,'work_done',{...work,fixedFindingIds:['F1']});
+  await r.send(T,judge,4,'verdict',{...judgement('pass',{checks:['passed','passed'],resolved:['F1']}),criteria:criteria('proven')});
+  const ended=await r.done();
+  assert.deepEqual([ended.state,ended.endReason,ended.recordMode,ended.members.map(entry=>entry.agentId)],['passed','verified',recordMode,['agent-'+I,'agent-'+T]]);
+  const status=await pairStatus({context:r.context,input:{pairIds:[r.pairId]}},r.deps);
+  assert.deepEqual(status.pairs[0].acceptance,{contentMatches:true,requiredChecksPassed:true,openFindingIds:[],outOfScopePaths:[],deferredFindingIds:[],stagingConfirmRequired:false});
+  await fs.writeFile(path.join(f.cwd,'outside.txt'),'x');await fs.writeFile(file,'export default 3;\n');
+  const changed=(await pairStatus({context:r.context,input:{pairIds:[r.pairId]}},r.deps)).pairs[0].acceptance;
+  assert.deepEqual(facts(changed),[false,false,[],['outside.txt']]);
+ });
+}
+
+test('a standalone attach with a dispatch is refused and leaves the pair usable',{timeout:30000,skip:process.platform==='win32'},async t=>{
+ const {listControls}=await import('../../lib/runtime/pair-store.mjs');
+ const r=await standaloneRun(t,false),before=await r.until(pair=>pair.turn.step==='wait','first turn');
+ for(const extra of [{},{agentId:'a1'}]){
+  const result=await r.control({action:'attach',role:I,dispatchId:'d1',...extra});
+  assert.deepEqual([result.decision,code(result),result.invalidFields[0].field],['deny','invalid_request','dispatchId']);
+ }
+ assert.deepEqual(await listControls(r.f.userHome,r.pairId),[]);
+ assert.deepEqual((await r.read()).members,before.members);
+ const token=await r.attach(I);
+ assert.equal((await waitPairTurn({userHome:r.f.userHome,env:{},input:{tokens:[token],waitMs:0}},r.deps)).status,'your_turn');
+ assert.equal((await r.control({action:'cancel'})).decision,'allow');
+ assert.deepEqual([(await r.done()).endReason],['orchestrator']);
+});
+
+/** A pair whose native actor stayed away from its running turn. */
+const absent=(pair,over={})=>{
+ const turn={...pair.turn,...over.turn,status:'active',step:'wait'};
+ return {...pair,state:'paused',pauseReason:'native_absent',attention:{code:'wake_member',role:turn.actor},...over,turn};
+};
+/** The Tester of a stored pair has the turn although nobody has named its agent yet. */
+const absentTester=async(pair,userHome)=>{
+ await storeMessage(userHome,1,I,'work_done',work,pair.pairId);
+ return absent(pair,{rounds:[{...roundOf(1,I),messageRef:`pair:${pair.pairId}:1`}],turn:{seq:2,actor:T,next:'verify'}});
+};
+for(const [label,role,stored] of [
+ ['a started role of an open pair',I],['a started role of a paused pair',I,pair=>absent(pair)],
+ ['an on-demand role of an open pair',T],['an on-demand role of a paused pair',T,absentTester]]){
+ test(`the first standalone attach keeps the token of ${label}`,{timeout:30000,skip:process.platform==='win32'},async t=>{
+  const r=await standaloneRun(t,false,{stored}),token=r.opened.tokens[role],waiting=await r.wait(token);
+  assert.equal(waiting.error,undefined,JSON.stringify(waiting));
+  await fs.mkdir(path.join(r.f.cwd,'src'),{recursive:true});await fs.writeFile(path.join(r.f.cwd,'src/a.mjs'),'export default 1;\n');
+  if(role===T&&!stored){
+   await r.send(I,r.opened.tokens[I],1,'work_done',work);
+   await r.until(pair=>pair.attention?.code==='start_member'&&pair.attention.role===T,'Tester start');
+  }
+  const before=await r.read(),own=pair=>pair.members.find(entry=>entry.role===role);
+  assert.deepEqual([before.state,own(before).agentId,own(before).attached],[stored?'paused':'open',null,null]);
+  const join=()=>r.control({requestId:'join',action:'attach',role,agentId:'agent-1'}),joined=await join();
+  assert.equal(joined.decision,'allow',JSON.stringify(joined));
+  assert.equal(code(await r.wait(token)),undefined);
+  assert.deepEqual(joined,{decision:'allow',pairId:r.pairId});
+  assert.deepEqual(await join(),joined);
+  const {agentId,attached,tokenHash}=own(await r.read());
+  assert.deepEqual([agentId,Date.parse(attached)>=Date.parse(before.createdAt),tokenHash],['agent-1',true,own(before).tokenHash]);
+  const seq=role===I?1:2;
+  await r.until(pair=>pair.turn.seq===seq&&pair.turn.status==='active','turn');
+  const turn=await r.wait(token);assert.deepEqual([turn.status,turn.seq],['your_turn',seq]);
+  if(role===T){
+   await r.send(T,token,2,'hold',{reason:'environment_blocked',detail:'d',needs:'n'});
+   assert.equal((await r.done()).pauseReason,'environment_blocked');
+   return;
+  }
+  await r.send(I,token,1,'work_done',work);
+  await r.until(pair=>pair.attention?.code==='start_member'&&pair.attention.role===T,'Tester start');
+  await r.stop();
+ });
+}
+
+test('a standalone role with an ID gets a new token at the next attach',{timeout:30000,skip:process.platform==='win32'},async t=>{
+ const r=await standaloneRun(t,false),old=await r.attach(I);
+ const again=await r.control({action:'attach',role:I,agentId:'agent-2'});
+ assert.deepEqual([again.decision,typeof again.token,again.token===old],['allow','string',false]);
+ assert.equal(code(await r.wait(old)),'pair_token_invalid');assert.equal((await r.wait(again.token)).status,'your_turn');
+ assert.equal((await r.read()).members[0].agentId,'agent-2');
+ await r.stop();
+});
+
+test('a token reissued before the first standalone attach stays valid after it',{timeout:30000,skip:process.platform==='win32'},async t=>{
+ const r=await standaloneRun(t,false),issued=await r.control({action:'reissue_token',role:I});
+ assert.deepEqual([issued.decision,typeof issued.token],['allow','string']);
+ assert.equal(code(await r.wait(r.opened.tokens[I])),'pair_token_invalid');
+ await r.attach(I);
+ assert.equal((await r.wait(issued.token)).status,'your_turn');
+ await r.stop();
+});
+
+for(const named of [false,true]){
+ test(`a standalone drafter ${named?'that joins while it waits':'without an ID'} gets its answer and submits`,{timeout:60000,skip:process.platform==='win32'},async t=>{
+  const P='arc_planner',S='arc_scouter',r=await standaloneRun(t,false,{scenario:'draft-questions'}),asker=r.opened.tokens[P];
+  await r.send(P,asker,1,'question',{to:S,questions:[{id:'Q1',text:'t',reason:'r',refs:['docs/spec.md:1']}]});
+  await r.until(pair=>pair.attention?.code==='start_member'&&pair.attention.role===S,'Scouter start');
+  const scouter=await r.attach(S);
+  if(named)await r.attach(P);
+  await r.send(S,scouter,2,'answer',{answers:[{questionId:'Q1',class:'fact',text:'found',refs:['docs/spec.md:1'],command:null,exitCode:null,limits:null}]});
+  await r.until(pair=>pair.turn.seq===3&&pair.turn.status==='active','answered');
+  const turn=await r.wait(asker);
+  assert.deepEqual([turn.status,turn.kind,turn.from,turn.body?.answers[0].text],['your_turn','answer',S,'found'],JSON.stringify(turn));
+  await r.send(P,asker,3,'submitted',{summary:'draft ready'});
+  const ended=await r.done();
+  assert.deepEqual([ended.state,ended.endReason,ended.members.map(entry=>entry.agentId)],['passed','submitted',[named?'agent-'+P:null,'agent-'+S,'agent-arc_architect']]);
+ });
+}

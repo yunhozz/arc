@@ -90,6 +90,8 @@ const nullableInteger=(value:unknown)=>value===null || Number.isSafeInteger(valu
 const at=(ms:number)=>new Date(ms).toISOString();
 const messageRef=(pairId:string,seq:number)=>`pair:${pairId}:${seq}`;
 const refSeq=(ref:string)=>Number(ref.split(':').at(-1));
+/** Opened without active routing. Its members own no dispatch, and no lease of an earlier setup is looked up. */
+const isStandalone=(pair:PairRecord)=>pair.routingRevision===null;
 const memberId=(member:PairMember)=>member.route==='native'?member.agentId:member.dispatchId;
 const resultId=(pairId:string,seq:number,attempt:number,intentId:string)=>`${pairId}:${seq}:${attempt}:result:${intentId}`;
 const prepareId=(pairId:string,seq:number,attempt:number,checkId:string)=>`${pairId}:${seq}:${attempt}:prepare:${checkId}`;
@@ -658,6 +660,7 @@ async function localPorts(userHome:string,pair:PairRecord):Promise<RelayPorts> {
    return {head:snapshot.head,changed:Object.fromEntries([...snapshot.entries].map(([file,entry])=>[file,entry.slice(3)]))};
   },
   listWorktreeLeases:async()=>{
+   if(isStandalone(pair))return [];
    const home=await anchor();
    const candidates=(await listLeases(home,leaseOptions)).filter(lease=>
     (['starting','running'].includes(lease.state) || TERMINAL_STATES.includes(lease.state)) && lease.allowedPaths.length);
@@ -673,11 +676,14 @@ async function localPorts(userHome:string,pair:PairRecord):Promise<RelayPorts> {
   },
   content:paths=>readContentFingerprint({root:pair.target.realpath,paths}),
   worktreeBusy:async()=>{
-   const home=await anchor();
-   const native=(await listLeases(home,leaseOptions)).filter(lease=>lease.route==='native' && lease.role==='arc_implementer' &&
-    lease.state!=='reserved' && NON_TERMINAL_STATES.includes(lease.state));
-   const writers=await Promise.all(native.map(async({dispatchId})=>({dispatchId,
-    gitCommonDir:(await readRepositoryRecord(home,dispatchId))?.repository??null})));
+   const nativeWriters=async()=>{
+    const home=await anchor();
+    const native=(await listLeases(home,leaseOptions)).filter(lease=>lease.route==='native' && lease.role==='arc_implementer' &&
+     lease.state!=='reserved' && NON_TERMINAL_STATES.includes(lease.state));
+    return Promise.all(native.map(async({dispatchId})=>({dispatchId,
+     gitCommonDir:(await readRepositoryRecord(home,dispatchId))?.repository??null})));
+   };
+   const writers=isStandalone(pair)?[]:await nativeWriters();
    return nativeWriterBusy({pairs:(await listPairs(userHome)).pairs,writers,target:pair.target,excludePairId:pairId});
   },
   referenceHash:async file=>{
@@ -742,6 +748,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  const finalStage=isFinalStage(loaded);
  const recordless=isRecordless(loaded);
  const questions=isQuestionKind(loaded.kind);
+ const standalone=isStandalone(loaded);
  let pair=loaded;
  let finishingMemberCancel=false;
  const clock=provided?.now??Date.now;
@@ -780,7 +787,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  const changeMember=async(role:string,values:Partial<PairMember>)=>save({
   members:pair.members.map(item=>item.role===role?{...item,...values}:item)
  });
- const leaseOf=(selected=member())=>selected.dispatchId?ports.readLease(selected.dispatchId):Promise.resolve(null);
+ const leaseOf=(selected=member())=>selected.dispatchId && !standalone?ports.readLease(selected.dispatchId):Promise.resolve(null);
  const checkMemberLeases=async()=>{
   for(const selected of pair.members){
    const lease=await leaseOf(selected);
@@ -954,10 +961,10 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  const needsWake=(selected:PairMember)=>selected.route==='native' && (selected.start==='resume'
   ?!selected.attached || Date.parse(selected.attached)<=Date.parse(pair.createdAt)
   :questions && selected.part==='answerer' && selected.attached===null && memberId(selected)!==null);
- /** What must hold right before an answerer gets a question. */
- const checkAnswerer=async(selected:PairMember)=>{
-  if(!questions || selected.part!=='answerer')return;
-  if(selected.role==='arc_architect'){
+ /** What must hold right before a member of a question pair gets its turn. */
+ const checkReader=async(selected:PairMember)=>{
+  if(!questions)return;
+  if(selected.part==='answerer' && selected.role==='arc_architect'){
    const file=await changedReference();
    if(file!==null)pause('content_changed',{code:'content_changed',role:selected.role,detail:'reference_changed:'+file});
   }
@@ -975,7 +982,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   if(pair.attention?.code!==code || pair.attention.role!==role)await save({attention:{code,role}});
  };
  const prepTarget=async(selected:PairMember)=>{
-  await checkAnswerer(selected);
+  await checkReader(selected);
   if(await waitExpired(selected)){
    await changeMember(selected.role,{attached:null});
    selected=member(selected.role);
@@ -985,6 +992,8 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
    return false;
   }
   if(memberId(selected))return true;
+  // The opening started this member, and without records nothing needs its ID.
+  if(standalone && recordless && selected.start==='now' && ['fixer','asker'].includes(selected.part))return true;
   if(selected.route==='native'){
    const lease=await leaseOf(selected);
    if(text(lease?.nativeAgentId)){
@@ -1268,7 +1277,9 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   }
   if(control.action==='attach'){
    const selected=pair.members.find(item=>item.role===control.role);
-   if(selected?.route!=='native' || !(/^sha256:[0-9a-f]{64}$/.test(control.tokenHash??'')) ||
+   // The first ID of a standalone member keeps the token that the role already uses.
+   const joining=standalone && selected?.route==='native' && !memberId(selected);
+   if(selected?.route!=='native' || !(joining && control.tokenHash===undefined || /^sha256:[0-9a-f]{64}$/.test(control.tokenHash??'')) ||
     (!text(control.agentId) && !text(control.dispatchId) && !memberId(selected)) ||
     (pair.state==='paused' && (pair.pauseReason!=='native_absent' || turn().actor!==selected.role))){
     await persistControl(requestId,hold('resume_condition_unmet'));
@@ -1280,7 +1291,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
    const waking=!requested && selected.attached!==null && turn().actor===selected.role;
    const absences=selected.absences+(waking?1:0);
    const members=pair.members.map(item=>item!==selected?item:{
-    ...item,attached:at(ports.now()),absences,tokenHash:control.tokenHash,
+    ...item,attached:at(ports.now()),absences,tokenHash:joining?item.tokenHash:control.tokenHash,
     agentId:text(control.agentId)?control.agentId:item.agentId,
     dispatchId:text(control.dispatchId)?control.dispatchId:item.dispatchId
    });
@@ -1365,7 +1376,15 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   }
   if(lease?.state==='cancelled' || lease?.state==='failed')end('cancelled','member_cancelled');
   if(lease?.nativeAgentId && !selected.agentId)await changeMember(selected.role,{agentId:lease.nativeAgentId});
-  if(await observedMessage()){
+  const message=await observedMessage();
+  if(message){
+   if(standalone && !recordless && message.kind==='work_done' && !memberId(selected)){
+    // The records name the Implementer, so nothing is recorded before its ID is known.
+    if(ports.now()-Date.parse(message.createdAt)>=PAIR_NATIVE_ABSENT_MS)pause('native_absent',{code:'start_member',role:selected.role});
+    await requestAttach('start_member',selected.role);
+    await ports.sleep(1000);
+    return;
+   }
    await step({step:'receive'});
    return;
   }
@@ -1706,7 +1725,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
    await save({turn:current});
   }
   await checkMemberLeases();
-  if(current.segment===null)await checkAnswerer(selected);
+  if(current.segment===null)await checkReader(selected);
   let diffPath:string|undefined;
   if(current.next==='verify' && current.segment===null && isReviewer(pair,selected.role)){
    await assertOwner();

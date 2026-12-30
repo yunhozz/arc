@@ -9,14 +9,14 @@
 **Tech Stack:** Node.js ESM, TypeScript(`src/runtime/*.mts`), `node:test`, Python `unittest`(기존 계약 테스트). 새 의존성은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-29-direct-role-collaboration-design.md`
-- version 10, SHA-256 `ac45bf44f426dc679d75fa1902fc57799ad104cb424b430af61156e08bf36f10`
-- 모든 version이 승인됨. version 7–10의 차이는 plan 1과 plan 2가 구현했다. U11(사용량 비교)은 version 5, U12(설치 때의 Claude 허용 규칙)는 version 6에 있다.
+- version 11, SHA-256 `94a62b3b94867d2d4fa826403df595d85f5271223a7eb8f033e70980ebe813bc`
+- 모든 version이 승인됨. version 7–10의 차이는 plan 1과 plan 2가 구현했고, version 11은 P3-T3이 구현한다. U11(사용량 비교)은 version 5, U12(설치 때의 Claude 허용 규칙)는 version 6에 있다.
 
 **앞선 plan** (모든 작업이 commit됨)
 - plan 1: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`, version 8, SHA-256 `5dcd6f12bef32a6ad54319d20f8f5c6a866a1c2460beff9f3cda7889909e96ce`
 - plan 2: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-2-final-stage.md`, version 7, SHA-256 `442e5a61fcad57fd7972a516e5f898a007fad9bf90aee7dce794ae84cedaeda4`
 
-**이 plan의 상태:** version 5. 바뀐 내용은 `개정 이력`에 있다. 이 plan의 코드 예시가 앞 plan의 실제 코드와 다르면 앞 plan의 동작을 유지하고 차이를 보고한다.
+**이 plan의 상태:** version 7. 바뀐 내용은 `개정 이력`에 있다. 이 plan의 코드 예시가 앞 plan의 실제 코드와 다르면 앞 plan의 동작을 유지하고 차이를 보고한다.
 
 **대상:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 2의 마지막 commit `6ffae6dbb0936bdbac679f90bcb62151945c4aa3`이다.
 
@@ -519,12 +519,12 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-resum
 
 **Files:**
 - 변경: `src/runtime/role-routing.mts`(새 `hasRoutingMarker`), `src/runtime/pair-service.mts`(`openPair`, `controlPair`의 `attach`), `src/runtime/pair-relay.mts`(구성원 ID, `cancel`), `src/runtime/pair-store.mts`(`validatePairRecord`)
-- 테스트: `tests/node/pair-service.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-store.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/fixtures/runtime-exports.json`, `MANIFEST.sha256`
+- 테스트: `tests/node/pair-service.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-store.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/fixtures/runtime-exports.json`, `MANIFEST.sha256`, `tests/node/role-bridge-run.test.mjs`, `tests/node/gemini-bridge.test.mjs`, `tests/node/grok-bridge.test.mjs`(세 파일은 `probeTimeoutMs` 값만)
 
 **Parallel:**
 - Batch: B3
 - After: P3-T2
-- Paths: `src/runtime/role-routing.mts`, `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `src/runtime/pair-store.mts`, `tests/node/pair-service.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-store.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/fixtures/runtime-exports.json`
+- Paths: `src/runtime/role-routing.mts`, `src/runtime/pair-service.mts`, `src/runtime/pair-relay.mts`, `src/runtime/pair-store.mts`, `tests/node/pair-service.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-store.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/fixtures/runtime-exports.json`, `tests/node/role-bridge-run.test.mjs`, `tests/node/gemini-bridge.test.mjs`, `tests/node/grok-bridge.test.mjs`
 - Shared: `MANIFEST.sha256` (in-task), `baselineHash` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred)
 - Serial reason: P3-T2가 바꾼 `openPair`의 구성원 표와 자리 계산에 Standalone 분기를 넣는다.
 
@@ -539,9 +539,9 @@ export async function hasRoutingMarker(hostHome:string):Promise<boolean>;   // E
 
 **Spec과 AC:** 4.2, 4.7, 4.8, 4.12, U6, J24. AC3, AC6, AC7의 Standalone
 
-- [ ] **1단계: 테스트 도우미.** `openFixture`에 `standalone: true`와 `records`(기본값 `false`)를 더한다. 임시 home에서 두 플랫폼의 `arc-role-platform-routing.prepared.json`과 활성 설정을 지운다. 구성원은 모두 `route: 'native'`이고 `dispatchId`와 `agentId`가 없다. `records: true`면 plan 1과 같은 cooperative 상태를 둔다.
+- [x] **1단계: 테스트 도우미.** `openFixture`에 `standalone: true`와 `records`(기본값 `false`)를 더한다. 임시 home에서 두 플랫폼의 `arc-role-platform-routing.prepared.json`과 활성 설정을 지운다. 구성원은 모두 `route: 'native'`이고 `dispatchId`와 `agentId`가 없다. `records: true`면 plan 1과 같은 cooperative 상태를 둔다.
 
-- [ ] **2단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 더한다. `node:fs/promises`를 `fs`로, `node:path`를 `path`로 import한다.
+- [x] **2단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 더한다. `node:fs/promises`를 `fs`로, `node:path`를 `path`로 import한다.
 
 ```js
 test('standalone roles open first and join by agent ID',async t=>{
@@ -611,9 +611,19 @@ test('a record without a routing revision holds native members and no dispatch',
 
   P3-T2의 구현에서 찾은 것도 `tests/node/pair-relay.test.mjs`에 실패하는 테스트로 먼저 만든다. 질문 짝의 bridge 묻는 역할을 답을 받은 뒤 다시 켜기 직전에 같은 worktree에서 native Implementer가 쓰고 있으면 `paused/environment_blocked`와 `detail: 'worktree_busy'`다. 끝난 뒤 `resume`하면 그 차례를 한 번만 실행한다.
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs`. 예상: `record_mode_unsupported` 또는 `activation_unverified`로 거부되고 `readLease` 호출로 실패한다.
+  활성 설정이 없으면 `locateAnchorHome`이 오류를 낸다. 가짜 port를 쓰는 위 테스트는 이것을 찾지 못하므로 다음도 실패하는 테스트로 먼저 만든다.
+  - `localPorts`를 쓰는 실제 전달 프로그램이 Standalone 수정 짝을 `work_done`에서 `pass`까지 진행한다.
+  - 통과한 Standalone 짝의 `pair-status`가 `acceptance`에 실제 값(`contentMatches: true`, `requiredChecksPassed: true`)을 돌려준다. `cooperative`와 `pair-only`를 모두 확인한다.
 
-- [ ] **4단계: 구현.**
+  `tests/node/role-bridge-run.test.mjs`, `tests/node/gemini-bridge.test.mjs`, `tests/node/grok-bridge.test.mjs`의 `probeTimeoutMs: 1000`은 10000으로 바꾼다. 로그인 상태 확인이 1초를 넘으면 가끔 실패한다(P3-T2의 task Tester가 재현). 제한 시간 초과를 일부러 확인하는 테스트가 있으면 그 테스트의 값은 그대로 둔다.
+
+  첫 `attach`의 token(spec O26)도 실제 전달 프로그램으로 실패하는 테스트를 먼저 만든다. `pair-open`에서 받은 token으로 `pair_wait`를 부른 역할이 `attach` 뒤에도 같은 token으로 메시지를 보내고 받는다. `now`와 `on-demand`, `open`과 `paused/native_absent`를 확인한다. ID가 있는 구성원을 다시 `attach`하면 지금처럼 새 token이 나오고 이전 token은 무효다.
+
+  기존 테스트 `open holds for a missing marker`는 Standalone을 지원하지 않던 때의 기대값이다. 반복 목록에서 빼고 `deny`, `invalid_request`, 짝 없음, 전달 프로그램 시작 없음을 확인하는 테스트로 옮긴다. 바꾸는 기존 기대값은 이것 하나다.
+
+- [x] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs`. 예상: `record_mode_unsupported` 또는 `activation_unverified`로 거부되고 `readLease` 호출로 실패한다.
+
+- [x] **4단계: 구현.**
 
 ```ts
 /** Only an absent marker means standalone. A broken or unreadable one stays an activation failure. */
@@ -628,20 +638,25 @@ export async function hasRoutingMarker(hostHome:string){
   - `now`와 `on-demand`는 ID 없이 받는다. `resume`은 `agentId`가 필요하다. bridge 구성원이 있으면 다른 입력 검사보다 먼저 `pair_unavailable`과 `standalone_native_only`로 거부한다. native 구성원에 `dispatchId`나 `prepare`가 있으면 `invalid_request`다. `gateSnapshot`은 null이다.
   - 5단계의 잠금은 host home의 routing 잠금을 쓴다. 자리는 `readHostLimits(hostHome).maxConcurrent`와 그 host의 `pairSlotHolds` 합으로 계산한다. 이전 Mixed routing의 lease는 세지 않는다.
   - 전달 프로그램의 `worktreeBusy` 확인은 질문 짝의 bridge 답변자뿐 아니라 다시 켜는 bridge 묻는 역할에도 적용한다.
+  - `routingRevision`이 null인 짝은 lease 저장소를 찾지 않는다. `localPorts`의 `listWorktreeLeases`, `worktreeBusy`와 `pair-service.mts`의 `acceptanceFacts`는 lease가 없는 것으로 계산한다. 이전 Mixed routing의 lease도 읽지 않는다. `routingRevision`이 있는 짝에서 저장소를 찾지 못하면 지금처럼 처리한다.
+  - 구성원의 `platform`은 host의 플랫폼으로 기록한다. 입력의 `platform`이 host와 다르면 `invalid_request`다.
+  - `recordMode`가 상태와 다르면 다음과 같다. 상태에 그 `taskId`가 있는데 `pair-only`면 `pair_unavailable`과 `record_mode_unsupported`, `task-fix`의 `pair-only`인데 상태만 있고 그 task가 없으면 `records_required`, 읽을 수 없는 상태는 `records_required`다. 다른 종류의 `pair-only`는 연다(spec 4.8의 plan이 없는 작업).
+  - Standalone 짝의 `attach`에 `dispatchId`가 있으면 `controlPair`가 제어 파일을 쓰기 전에 `invalid_request`로 거부한다.
+  - Standalone에서 ID가 없는 구성원의 `attach`는 `tokenHash`를 바꾸지 않는다. `controlPair`는 새 token을 돌려주지 않는다. 읽은 뒤 적용하기 전에 ID가 생겼으면 전달 프로그램이 `resume_condition_unmet`으로 거부한다.
   - 전달 프로그램은 `dispatchId`가 null이면 lease를 읽지 않고 `agentId`, `seen`, `DEFAULT_POLICY.roleTimeoutMinutes`를 쓴다. `cancel`은 dispatch를 부르지 않는다.
   - `cooperative`에서 첫 `work_done`을 처리하기 전에 Implementer의 `agentId`가 없으면 `start_member`를 알리고 5분 기다린 뒤 `paused/native_absent`다. `pair-only`는 기다리지 않는다.
 
-- [ ] **5단계: GREEN 확인.** `runtime-exports.json`에 `hasRoutingMarker`를 더하고 BUILD, MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
+- [x] **5단계: GREEN 확인.** `runtime-exports.json`에 `hasRoutingMarker`를 더하고 BUILD, MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
 
 ```bash
-ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/role-routing-anchor.test.mjs tests/node/role-routing-publish.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/role-dispatch-cleanup.test.mjs tests/node/dispatch-lease-v2.test.mjs tests/node/native-host-service.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-server-process.test.mjs tests/node/runtime-core.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-ts-contract.test.mjs
-ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/role-routing-dispatch.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-service.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/role-routing-anchor.test.mjs tests/node/role-routing-publish.test.mjs tests/node/role-bridge-resume.test.mjs tests/node/role-dispatch-cleanup.test.mjs tests/node/dispatch-lease-v2.test.mjs tests/node/native-host-service.test.mjs tests/node/mcp-tools.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-server-process.test.mjs tests/node/runtime-core.test.mjs tests/node/runtime-cli.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/manifest.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs tests/node/role-routing-dispatch.test.mjs tests/node/gemini-bridge.test.mjs tests/node/grok-bridge.test.mjs
 ```
 
 **필수 검사:** task Tester, 5단계의 테스트, BUILD-CHECK, MANIFEST-CHECK
 **관련 테스트와 이유:** 네 모듈을 쓰는 테스트와 기존 routing 결과가 같은지 확인하는 테스트다.
 **고정한 테스트와 생성물:** `runtime-exports.json`, `MANIFEST.sha256`(in-task), `baselineHash`, `installed-layout-golden.json`(deferred)
-**보류 조건:** Mixed routing의 `activation_unverified` 기대 값을 바꿔야 통과함
+**보류 조건:** 위에 적은 하나 말고 Mixed routing의 `activation_unverified` 기대 값을 바꿔야 통과함
 **Commit:** `feat(runtime): Standalone native 역할의 짝 추가`
 
 ---
@@ -701,7 +716,7 @@ test('question and standalone pair documentation matches the runtime', async () 
 | 절 | 내용 |
 |---|---|
 | `Question pairs` | 여는 때(설계 응답, spec 초안, plan 초안), 구성원 표, 예시, 요청 한도와 `scope`, `class` 처리 표(spec 4.6 ⑤), 문서가 바뀌어 멈췄을 때, Architect를 깨울 수 없을 때, `previousPairId`, native 묻는 역할에 제한이 없는 점 |
-| `Standalone pairs` | 표시 파일이 없을 때만 해당한다는 점, ID 없이 열고 `attach`하는 순서, `cooperative`와 `pair-only`의 차이, native만 된다는 점, 짝 밖 역할의 자리는 Orchestrator 장부로 세는 점, runtime 수락 차단이 없는 경우 |
+| `Standalone pairs` | 표시 파일이 없을 때만 해당한다는 점, ID 없이 열고 `attach`하는 순서와 첫 `attach` 뒤에도 token이 그대로라는 점, `cooperative`와 `pair-only`의 차이, native만 된다는 점, 짝 밖 역할의 자리는 Orchestrator 장부로 세는 점, runtime 수락 차단이 없는 경우 |
 
   반드시 그대로 넣을 문장:
 
@@ -1463,3 +1478,5 @@ console.log(JSON.stringify({...sum,seconds:first&&end?(Date.parse(end)-Date.pars
 | 3 | 2026-12-30 | contract | P3-T1, P3-T2, P3-T4–P3-T6 | 앞 문서의 version과 BASE. 앞 plan의 실제 코드에 맞춤: 판정 함수 이름, 질문 짝이 지나지 않는 분기, 재개 안내의 형식(P3-T1), 도구 목록 해석기와 테스트(P3-T5), 관찰 예외의 위치와 거부 예시(P3-T6). P2-T8의 검증에서 남은 것: 동시에 실행할 때 겹치는 테스트 ID(P3-T2), `your_turn` 필드 설명(P3-T4), `staged` 차례의 Tester 문구(P3-T5) |
 | 4 | 2026-12-30 | contract | P3-T2 | P3-T1의 구현과 검증에서 찾은 것: native 답변자의 대기 한도, 다시 `attach`한 뒤의 대기, 조사 폴더의 입력 검사, 복사한 요청 때문에 빠지는 배정 글 |
 | 5 | 2026-12-30 | contract | P3-T2, P3-T3 | P3-T2의 구현과 검증에서 찾은 것: 다시 켠 bridge 역할이 이전 segment의 결과 경로를 써서 가끔 실패하는 기존 경합(P3-T2), 다시 켜는 bridge 묻는 역할의 worktree 확인(P3-T3) |
+| 6 | 2026-12-30 | contract | P3-T3 | 활성 설정이 없을 때 전달 프로그램과 `pair-status`가 lease 저장소를 찾다가 실패하는 것, 테스트 세 파일의 로그인 확인 제한 시간 |
+| 7 | 2026-12-30 | contract | P3-T3, P3-T4 | P3-T3의 구현과 검토에서 찾은 것: 첫 `attach`의 token 유지(spec version 11, O26), 기존 기대값 하나, `recordMode`가 상태와 다를 때, `attach`의 `dispatchId` |

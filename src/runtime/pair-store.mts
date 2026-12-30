@@ -47,6 +47,7 @@ export type PairRecord={
  version:1;pairId:string;requestId:string;requestFingerprint:string;kind:PairKind;
  workflowId:string|null;taskId:string|null;recordMode:'cooperative'|'pair-only';
  host:{platform:string;executionEnvironment:string};cwd:string;target:{realpath:string;gitCommonDir:string;head:string};
+ /** Null in a standalone pair, whose members are native and own no dispatch. */
  routingRevision:string|null;delegatedBy:{actorId:string;messageRef:string};
  criteria:{id:string;text:string;deferToFinal?:boolean}[];checks:{id:string;descriptor:Dict}[];findings:Dict[];
  allowedPaths:string[];references:Dict[];questionScope:Dict|null;
@@ -183,7 +184,9 @@ export function validatePairRecord(value:unknown):PairRecord {
   || (value.kind==='draft-questions' && (!array(value.references,validReference) || !validQuestionScope(value.questionScope)))
   || !exact(value.limits,'maxFixRounds maxRequests maxReads')
   || value.limits.maxFixRounds!==3 || !within(value.limits.maxRequests,1,10) || !nullable(value.limits.maxReads,reads=>within(reads,1,200))
-  || !validMembers(value.members) || !validState(value) || !nullable(value.pausePending,object)
+  || !validMembers(value.members)
+  || (value.routingRevision===null && !(value.members as PairMember[]).every(member=>member.route==='native' && member.dispatchId===null))
+  || !validState(value) || !nullable(value.pausePending,object)
   || !nullable(value.turn,validTurn) || !array(value.rounds,validRound) || !array(value.requests,validRequest)
   || !nullable(value.staging,staging=>exact(staging,'fromFingerprint toFingerprint contentFingerprint fileSetChanged confirmCheckId')
    && hash(staging.fromFingerprint) && nullable(staging.toFingerprint,hash) && hash(staging.contentFingerprint)

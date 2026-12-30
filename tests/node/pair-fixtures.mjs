@@ -88,8 +88,10 @@ export async function earlierLeases(f,template,entries){
 
 /** `task-fix` is the pair of one task with cooperative records. The other scenarios are the final-stage pairs, work without a plan and
  * `draft-questions`, where `fixer` is the platform of the Planner and `judge` that of the Scouter and the Architect.
- * A resumed dispatch names its scratch directory after its ID, so a test that runs one takes its own `ended` IDs. */
-export async function openFixture(t,{fixer='claude',judge='codex',tester=judge,scenario='task-fix',ended:{review='review-0',final='final-0',design='design-0'}={},limits,registration={claude:{state:'registered'},codex:{state:'registered'}}}={}){
+ * A resumed dispatch names its scratch directory after its ID, so a test that runs one takes its own `ended` IDs.
+ * `standalone` takes the active setup away and leaves the leases of the earlier Mixed routing in the store. Its members are native and own no
+ * dispatch. `records` keeps the cooperative state of the scenario. */
+export async function openFixture(t,{fixer='claude',judge='codex',tester=judge,scenario='task-fix',standalone=false,records=false,ended:{review='review-0',final='final-0',design='design-0'}={},limits,registration={claude:{state:'registered'},codex:{state:'registered'}}}={}){
  const {createRoutingFixture}=await import('./role-fixtures.mjs');
  const {prepareRoleDispatch}=await import('../../lib/runtime/role-routing.mjs');
  const {readLease,writeLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
@@ -148,6 +150,15 @@ export async function openFixture(t,{fixer='claude',judge='codex',tester=judge,s
   delegatedBy,allowedPaths,criteria:[{id:'C1',text:'works'}],checks,
   ...(scenario==='task-fix'?{}:{findings:[{id:'X1',severity:'high'}]}),
   members:[entry('arc_implementer','fixer','now',fixer,{dispatchId:lease.dispatchId,...brief(fixer,`Implement ${taskId}.`)}),...others[scenario]()]};
+ if(standalone){
+  for(const home of Object.values(f.homes))await fs.rm(path.join(home,'arc-role-platform-routing.prepared.json'));
+  await fs.rm(f.activePath);
+  if(!records){
+   await fs.rm(path.join(f.cwd,'.git/arc'),{recursive:true,force:true});
+   input.recordMode='pair-only';
+  }
+  input.members=input.members.map(({dispatchId:_dispatchId,...entry})=>({...entry,...(entry.start==='resume'?{agentId:'agent-'+entry.role}:{})}));
+ }
  const started=[];
  const deps={startRelay:async request=>{started.push(request);return {generation:1,pid:1,startTime:'fixture'};}};
  return {f,input,context,deps,started,statePath};

@@ -1,6 +1,6 @@
 # 역할 간 직접 협업 설계
 
-- 상태: version 10. version 10은 native 최종 Tester가 staging 뒤 확인 차례를 알아볼 표시를 더한다(O25). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 9는 plan 2를 구현하며 확인한 세 가지를 적는다: plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외 하나(O24). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
+- 상태: version 11. version 11은 Standalone에서 이미 켠 역할의 ID를 처음 연결할 때 token을 유지한다(O26). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 10은 native 최종 Tester가 staging 뒤 확인 차례를 알아볼 표시를 더한다(O25). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 9는 plan 2를 구현하며 확인한 세 가지를 적는다: plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외 하나(O24). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
 - 기준: `master` @ `67f928a795ec1ba86bec28153f3d578d81933c7f`
 - 대상: 현재 checkout의 새 branch `feat/direct-role-collaboration`
 - 수준: Architectural. 문서는 spec 1개와 plan 3개다.
@@ -384,7 +384,8 @@ native는 켜야 ID가 생기는데 token은 켜기 전에 brief에 넣어야 �
 | 구성원 | 순서 |
 |---|---|
 | Mixed routing의 native `now` | `prepare-dispatch` → `pair-open`에 `dispatchId` → token을 넣은 brief로 켜기 → `observe started`와 배정 결과 기록. 전달 프로그램은 lease의 agent ID를 읽는다. |
-| Standalone의 native `now` | ID 없이 `pair-open` → token을 넣은 brief로 켜기 → `attach`로 `agentId` 연결 |
+| Standalone의 native `now` | ID 없이 `pair-open` → token을 넣은 brief로 켜기 → `attach`로 `agentId` 연결. 역할은 같은 token을 계속 쓴다(O26). |
+| Standalone의 native `on-demand` | `attention`의 `start_member` → `pair-open`에서 받은 token을 넣은 brief로 켜기 → `attach`로 `agentId` 연결. token은 그대로다(O26). |
 | bridge `now` | `prepare-dispatch` → `pair-open`. `pair-open`이 전달 프로그램을 시작하기 전에 첫 차례를 직접 실행하고 결과를 `started`로 돌려준다. Orchestrator가 바로 배정 결과를 기록한다. |
 | `on-demand`, `resume` | bridge는 전달 프로그램이 그 차례에 시작한다. native는 `attention`을 받은 Orchestrator가 켜거나 깨운 뒤 `attach`한다. |
 
@@ -415,7 +416,7 @@ native는 켜야 ID가 생기는데 token은 켜기 전에 brief에 넣어야 �
 |---|---|
 | `pause` | 지금 차례가 끝나고 기록된 뒤 멈춘다. |
 | `resume` | 멈춘 이유가 풀렸는지 확인하고 이어 간다. `note`와 `extendMinutes`(최대 60)를 넣을 수 있다. |
-| `attach` | 새로 켜거나 깨운 native 역할의 `dispatchId` 또는 `agentId`를 연결하고 token을 돌려준다. |
+| `attach` | 새로 켜거나 깨운 native 역할의 `dispatchId` 또는 `agentId`를 연결하고 token을 돌려준다. Standalone에서 아직 ID가 없는 구성원을 처음 연결할 때는 지금 token을 유지하고 응답에 token을 넣지 않는다(O26). |
 | `reissue_token` | 잃어버린 token을 바꾸고 새 token을 돌려준다. 이전 token은 무효가 된다. `role`에 native 구성원의 역할이나 `watch`를 넣는다. 짝이 `open`이거나 `paused`일 때 받으며 차례, 연결 시각, 깨운 횟수는 바꾸지 않는다. |
 | `cancel` | 4.5의 중지 |
 
@@ -854,6 +855,7 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | O23 | 짝을 열 때 디렉터리 경로의 `/`를 확인한다. | `/` 없는 디렉터리는 파일로 읽혀 staging 확인을 건너뛰고 수락이 막힌다. | 아직 없는 디렉터리는 여는 때 알 수 없다. 새 파일이 생기면 `out_of_scope_change`로 멈춘다. |
 | O24 | ③의 확인 차례에 `final_review_reserved`도 적용하지 않는다. | 최종 review가 시작된 뒤에만 오는 차례다. | 구현과 plan 2는 이미 이렇게 되어 있다. |
 | O25 | `your_turn`에 `finalScope`를 넣는다. | native 최종 Tester는 staging 뒤의 확인 차례와 일반 재검증을 구분할 수 없어, 통과한 내용에 지적을 넓히지 않는다는 규칙을 언제 적용할지 모른다. | bridge가 brief로 받는 값과 같다. |
+| O26 | Standalone에서 ID가 없는 구성원의 첫 `attach`는 token을 바꾸지 않는다. | Standalone은 켠 뒤에야 ID를 알 수 있다. 이때 token을 바꾸면 이미 일하는 역할의 `pair_send`와 `pair_wait`가 `pair_token_invalid`로 끝난다. | ID가 있는 구성원을 깨울 때와 Mixed routing은 지금처럼 새 token을 준다. |
 
 ## 개정 이력
 
@@ -864,3 +866,4 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | 3 | 2026-12-29 | contract | P1-T9, P1-T14 | 본문의 version 8. 껐다 켤 때의 사용자 선택(O20), 차례의 검사 목록과 감시 token의 멈춤(O21) |
 | 4 | 2026-12-30 | contract | P2-T6, P2-T7 | 본문의 version 9. plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외(O24) |
 | 5 | 2026-12-30 | contract | P2-T8 | 본문의 version 10. staging 뒤 확인 차례의 표시(O25) |
+| 6 | 2026-12-30 | contract | P3-T3 | 본문의 version 11. Standalone의 첫 `attach`에서 token 유지(O26) |

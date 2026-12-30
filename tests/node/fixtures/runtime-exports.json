@@ -590,6 +590,7 @@
         "finalTesterCheckOf",
         "finalTesterRequestHolds",
         "finalTesterResumeHolds",
+        "hasRoutingMarker",
         "invalidRoutingRequest",
         "isFinalTesterLease",
         "locateAnchorHome",

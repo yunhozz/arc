@@ -7,7 +7,7 @@ import {EventEmitter} from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import {appendMessage, createPairRecord, readPairRecord, claimGeneration, currentGeneration, listControls, writeBrief, writeControl, readControlResult, markSeen, createPairToken} from '../../lib/runtime/pair-store.mjs';
+import {appendMessage, createPairRecord, readPairRecord, claimGeneration, currentGeneration, listControls, writeBrief, writeControl, readControlResult, markSeen, createPairToken, writePairRecord} from '../../lib/runtime/pair-store.mjs';
 import {composeTurnBrief, decidePairTurn, fixRoundsUsed, messageProblems, openQuestionIds, parsePairBlock, questionTurnScope, requestedChecks, reviewDiffPath, reviewTargets, runPairRelay, startPairRelay} from '../../lib/runtime/pair-relay.mjs';
 import {AT, PAIR_ID, SHA, member, pairHome, pairRecord} from './pair-fixtures.mjs';
 import {fingerprintRequest} from '../../lib/runtime/store.mjs';
@@ -2671,4 +2671,98 @@ test('the real ports read approved documents and native writers of the worktree'
  assert.equal(await outcome('pair-bbbbbbbbbbbb',{}),'worktree_busy');
  await writeRepositoryRecord(f.claudeHome,dispatchId,{repository:'/other/.git'});
  assert.notEqual(await outcome('pair-cccccccccccc',{}),'worktree_busy');
+});
+
+test('a bridge drafter is not started again beside a native Implementer',async t=>{
+ let busy=false;const f=await questionRelay(t,draft(),[ask(1,S),tell(2,'fact'),{...sent,seq:3}],{worktreeBusy:async()=>busy}),{runDispatch}=f.ports;
+ f.ports.runDispatch=async(...args)=>{const result=await runDispatch(...args);busy=true;return result;};
+ const held=await f.run(1),resumed=()=>f.calls.filter(([name])=>name==='resume');
+ assert.deepEqual([held.state,held.pauseReason,held.attention.detail,held.attention.role,resumed()],['paused','environment_blocked','worktree_busy',P,[]]);
+ busy=false;await resumePair(f,'free');
+ assert.equal((await f.run(2)).endReason,'submitted');assert.deepEqual(resumed(),[['resume','impl-1']]);
+});
+
+async function standaloneRelay(t,replies,{fixerId='a1',recordMode='pair-only',over={}}={}){
+ const refuse=async()=>{throw Error('standalone pairs own no dispatch');},native={route:'native',platform:'claude',dispatchId:null};
+ const members=[member(I,{...native,agentId:fixerId,tokenHash:SHA('e'),attached:fixerId&&AT}),member(T,{...native,start:'on-demand',tokenHash:SHA('f')})];
+ const f=await relay(t,{replies:[replies[0]],over:{prepareDispatch:refuse,runDispatch:refuse,resumeDispatch:refuse,cancelDispatch:refuse,readLease:refuse,content:async()=>SHA('c'),...over}},{members,recordMode,routingRevision:null});
+ for(const reply of replies)await appendMessage(f.home,{version:1,pairId:PAIR_ID,...reply,from:reply.kind==='work_done'?I:T,to:reply.kind==='work_done'?T:I,bodySha256:SHA('b'),source:'pair-tool',createdAt:AT});
+ await writeControl(f.home,PAIR_ID,{requestId:'join-tester',action:'attach',role:T,agentId:'a2',tokenHash:SHA('f')});
+ return f;
+}
+
+test('standalone roles finish fail, fix and pass without a dispatch',async t=>{
+ const f=await standaloneRelay(t,failThenPass()),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.endReason,pair.rounds.length,pair.members.map(entry=>entry.agentId)],['passed','verified',4,['a1','a2']]);
+});
+
+test('standalone cooperative records name the attached agent',async t=>{
+ const f=await standaloneRelay(t,failThenPass(),{recordMode:'cooperative'}),{cooperative}=f.ports,resolved=[];
+ f.ports.cooperative=async(command,input,...rest)=>{if(command==='record')resolved.push(JSON.stringify(input).includes('"a1"'));return cooperative(command,input,...rest);};
+ assert.equal((await f.run(1)).state,'passed');assert.ok(resolved.length>0&&resolved.every(Boolean));
+});
+
+test('an unknown Implementer ID waits for attach before anything is recorded',async t=>{
+ const f=await standaloneRelay(t,[done(1),judged(2,'pass')],{fixerId:null,recordMode:'cooperative'}),paused=await f.run(1);
+ assert.deepEqual([paused.state,paused.pauseReason,paused.attention.code,paused.attention.role,paused.rounds.length],['paused','native_absent','start_member',I,0]);
+ assert.equal(f.ports.now()-Date.parse(AT),300000);
+ await writeControl(f.home,PAIR_ID,{requestId:'join-fixer',action:'attach',role:I,agentId:'a1',tokenHash:SHA('e')});
+ await writeControl(f.home,PAIR_ID,{requestId:'go',action:'resume'});
+ assert.deepEqual([(await f.run(2)).endReason],['verified']);
+});
+
+test('a standalone pair without records never waits for the ID of its Implementer',async t=>{
+ const f=await standaloneRelay(t,failThenPass(),{fixerId:null});
+ stopWhen(f,()=>f.ports.now()>Date.parse(AT)+600000);
+ const pair=await f.run(1);assert.deepEqual([pair.state,pair.members[0].agentId],['passed',null]);
+});
+
+test('a standalone cancel calls no dispatch',async t=>{
+ const f=await standaloneRelay(t,[done(1)]);
+ await writeControl(f.home,PAIR_ID,{requestId:'stop',action:'cancel'});
+ assert.equal((await f.run(1)).endReason,'orchestrator');
+});
+
+/** One attach through the service and the relay, for a native Implementer without an ID. `before` runs between the read and the relay. */
+async function firstAttach(t,over={},before=async()=>{}){
+ const {controlPair,waitPairTurn}=await import('../../lib/runtime/pair-service.mjs');
+ const old=createPairToken(PAIR_ID),native={route:'native',platform:'claude',dispatchId:null};
+ const f=await relay(t,{replies:[done(1)]},{recordMode:'pair-only',routingRevision:null,state:'paused',pauseReason:'native_absent',
+  members:[member(I,{...native,tokenHash:old.hash}),member(T,{...native,start:'on-demand'})],...over});
+ // Long after the last write of the record, so an open pair also needs a new relay.
+ let now=Date.parse(AT)+3600000,started=false;
+ const deps={now:()=>now,sleep:async ms=>{now+=ms;},startRelay:async()=>{
+  if(started)return;
+  started=true;await before(f);
+  await assert.rejects(f.run(1,{beforeStep(){throw Error('attached');}}),/attached/);
+ }};
+ const result=await controlPair({context:{cwd:'/repo',workflowId:'wf-1',userHome:f.home},
+  input:{pairId:PAIR_ID,requestId:'join',action:'attach',role:I,agentId:'a1'}},deps);
+ const wait=token=>waitPairTurn({userHome:f.home,env:{},input:{tokens:[token],waitMs:0}},deps);
+ return {f,old,result,wait,pair:await readPairRecord(f.home,PAIR_ID)};
+}
+
+test('a standalone attach is refused when the member got an ID after the request was read',async t=>{
+ const {old,result,wait,pair}=await firstAttach(t,{state:'open',pauseReason:null},async f=>{
+  const read=await readPairRecord(f.home,PAIR_ID);
+  await writePairRecord(f.home,{...read,members:read.members.map(item=>item.role===I?{...item,agentId:'other',attached:AT}:item)},{generation:0,now:Date.parse(AT)});
+ });
+ assert.deepEqual([result.decision,result.reasons?.[0].code,'token' in result],['hold','resume_condition_unmet',false]);
+ assert.deepEqual([pair.members[0].agentId,pair.members[0].tokenHash],['other',old.hash]);
+ assert.equal((await wait(old.token)).status,'your_turn');
+});
+
+test('a member without an ID gets a new token when the pair has a routing revision',async t=>{
+ const members=old=>[member(I,{route:'native',tokenHash:old}),member(T)];
+ const {result,wait,pair}=await firstAttach(t,{routingRevision:'rev-1',recordMode:'cooperative',members:members(SHA('e'))});
+ assert.deepEqual([result.decision,pair.members[0].agentId,pair.members[0].tokenHash===SHA('e')],['allow','a1',false]);
+ assert.equal((await wait(result.token)).status,'your_turn');
+});
+
+test('a stored attach with a token hash is accepted and keeps the present hash of a member without an ID',async t=>{
+ const f=await standaloneRelay(t,failThenPass(),{fixerId:null});
+ await writeControl(f.home,PAIR_ID,{requestId:'join-fixer',action:'attach',role:I,agentId:'a1',tokenHash:SHA('9')});
+ const pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.members.map(entry=>[entry.agentId,entry.tokenHash])],['passed',[['a1',SHA('e')],['a2',SHA('f')]]]);
+ assert.equal((await readControlResult(f.home,PAIR_ID,'join-fixer')).decision,'allow');
 });
