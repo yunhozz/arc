@@ -9,8 +9,8 @@
 **Tech Stack:** Node.js ESM, TypeScript(`src/runtime/*.mts`), `node:test`. 새 의존성은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-29-direct-role-collaboration-design.md`
-- version 12, SHA-256 `a88318163cc08d4571173e06a2d33d9abe4af4aff358f7c85967375caeb69967`
-- 승인: `user-delegated-approval-2026-12-30`
+- version 13, SHA-256 `4efb8a1c79184e6bbdce771b7b29c7d4025179b900aa462367375d61a3743965`
+- 승인: `user-delegated-approval-2026-12-31`(P4-T3에는 `user-delegated-approval-2026-12-31-2`로 기록). P4-T1은 version 12(`a88318163cc08d4571173e06a2d33d9abe4af4aff358f7c85967375caeb69967`, `user-delegated-approval-2026-12-30`)로 했다.
 
 **앞선 plan:** plan 1–3(`docs/superpowers/plans/2026-12-29-direct-role-collaboration-{1,2,3}-*.md`). 내용은 commit `5b55f886ea410286efebae1b73b9e416acaadc7a`의 것이다. plan 3의 P3-T8까지 다른 컴퓨터의 workflow에서 commit됐다. 이 plan은 그 workflow의 승인이나 수락을 이어받지 않고 남은 작업만 다룬다.
 
@@ -52,18 +52,20 @@ plan 3의 `공통 명령` 표에 있는 이름을 그대로 쓴다: BUILD, BUILD
 | Batch | Tasks | Waits for | Reason |
 |---|---|---|---|
 | B1 | P4-T1 | none | — |
-| B2 | P4-T2 | P4-T1 | 설치할 build가 P4-T1의 commit으로 정해진다. |
+| B2 | P4-T3 | P4-T1 | P4-T2의 실행에서 찾은 결함이다. |
+| B3 | P4-T2 | P4-T1, P4-T3 | 설치할 build가 P4-T3의 commit으로 정해진다. P4-T1의 build로 끝낸 실행은 그대로 쓴다. |
 
 ## Deferred Artifacts
 
-없음. 제품을 바꾸는 작업이 하나이므로 생성물은 모두 P4-T1에서 만든다(`in-task`).
+없음. 제품을 바꾸는 두 작업은 차례로 하며, 각자 생성물을 만든다(`in-task`).
 
 ## 파일 구성
 
 | 파일 | 책임 | 변경 |
 |---|---|---|
 | `src/runtime/pair-relay.mts` | 허용값 상수, 차례 안내, `expected` 문구, 블록 읽기의 이유, 정정 안내 | 있음 |
-| `src/runtime/pair-service.mts` | native의 `message_invalid` | 없음. `messageProblems`의 결과를 그대로 돌려준다(499-501행). |
+| `src/runtime/pair-service.mts` | native의 `message_invalid` | P4-T1에는 없음. `messageProblems`의 결과를 그대로 돌려준다(499-501행). P4-T3에서 입력 형식의 오류를 더한다. |
+| `src/runtime/role-supervisor.mts` | 실패한 bridge의 오류 문구 | P4-T3 |
 | `shared/skill/references/coordination-common.md` | 필수 참조의 전달 절차 | 있음 |
 | `shared/skill/references/pair-collaboration-common.md` | bridge의 차례 안내, bridge 구성원의 brief | 있음 |
 | `lib/policy/`, `lib/prompts/`, 역할 profile, `SKILL.md` | 역할 문구 | 없음. profile은 "brief-cited" 참조를 읽으라고 하고, 붙인 본문이 그 참조를 대신한다. |
@@ -377,23 +379,113 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.m
 
 ---
 
-## P4-T2: 재설치 뒤의 실제 실행과 사용량 비교
+## P4-T3: 짝 도구의 입력 형식 안내와 실패한 bridge의 오류 문구
 
-**목표와 범위:** P4-T1의 build를 설치하고 남은 15회를 실행해 AC1, AC2를 판정하고 사용량을 비교한다(U11). 제품 파일은 바꾸지 않고 commit도 없다. Orchestrator가 근거를 확인해 `accepted no-change`로 수락한다.
-
-절차는 plan 3의 `P3-T9: 실제 실행과 사용량 비교`에 있는 `실행 목록`, `실행 전 승인 (필수)`, `단계`, `실패했을 때`를 따른다. 아래에는 달라지는 것만 적는다.
+**목표와 범위:** O29와 O30을 구현하고 바뀌는 생성물을 한 commit으로 만든다. P4-T2의 실제 실행(R12, R11b)에서 찾았다.
 
 **Files:**
-- 저장소 밖: `/Users/yunho/Documents/arc-live/`(예제 저장소, 문장, `usage.mjs`), 인계 기록
-- 잠시 변경: P3-T9의 `Files`에 적힌 설치와 설정
-- 저장소 변경: 없음
+- 변경: `src/runtime/pair-service.mts`, `src/runtime/role-supervisor.mts`, `shared/skill/references/pair-collaboration-common.md`
+- 테스트: `tests/node/pair-service.test.mjs`, `tests/node/mcp-pair-server.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-fixtures.mjs`(가짜 CLI가 표준 오류를 쓰게 하는 데 필요할 때만)
+- 생성물: `tests/node/runtime-versions.test.mjs`(`baselineHash`), `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+- 변경 없음: `src/mcp/pair-server.mts`, 역할 profile, `rule-pins.json`, `rendering-baseline.json`, `runtime-exports.json`(새 export 없음)
 
 **Parallel:**
 - Batch: B2
 - After: P4-T1
+- Paths: `src/runtime/pair-service.mts`, `src/runtime/role-supervisor.mts`, `shared/skill/references/pair-collaboration-common.md`, `tests/node/pair-service.test.mjs`, `tests/node/mcp-pair-server.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-fixtures.mjs`, `tests/node/runtime-versions.test.mjs`, `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+- Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (in-task)
+- Serial reason: none
+
+**Interfaces:**
+- Consumes: `toolError`, `problem`, `allowedKeys`, `authenticateToken`, supervisor의 `stderrParts`와 `writeRecord`
+- Produces: `message_invalid`의 새 경우, `record.json`의 `cliError?:string`
+
+**Spec과 AC:** 4.7의 도구 오류(O29), 4.11 "실패한 bridge의 오류 문구"(O30), AC11
+
+### 동작
+
+`pair_wait`와 `pair_send`의 검사 순서는 다음과 같다.
+1. `ARC_BRIDGE_CHILD`가 있으면 지금처럼 `pair_token_invalid`.
+2. 형식 검사. 틀리면 token을 읽거나 확인하지 않고 `message_invalid`와 `invalidFields`를 돌려준다.
+3. token 확인과 그 뒤의 검사는 그대로다.
+
+| 도구 | 틀린 형식 | `invalidFields`의 항목 |
+|---|---|---|
+| `pair_wait` | 입력이 객체가 아님, `tokens`가 없음, 배열이 아님, 비었음, 10개를 넘음, 문자열이 아닌 항목 | `{field: 'tokens', problem: 'invalid_value', expected: 'array of 1 to 10 pair token strings'}` |
+| `pair_wait` | `tokens`, `waitMs` 밖의 필드 | `{field: 'input', problem: 'invalid_value', expected: 'only tokens and waitMs'}` |
+| `pair_send` | 입력이 객체가 아님, `token`이 없거나 문자열이 아님 | `{field: 'token', problem: 'invalid_value', expected: 'one pair token string'}` |
+
+- 둘 다 틀리면 `pair_wait`는 두 항목을 모두 돌려준다. R12의 입력 `{pairToken, waitMs}`가 이 경우다.
+- `pair_send`의 다른 필드 검사(`token, seq, kind and body`)와 그 순서는 바꾸지 않는다. `waitMs`의 값 검사도 token 확인 뒤에 그대로 둔다.
+- 역할이 보낸 필드 이름과 값은 응답에 넣지 않는다.
+- 참조 문서 표의 `message_invalid` 행에, `pair_wait`이면 고친 입력으로 다시 부르라는 말을 더한다(영어). `pair_token_invalid`의 처리는 그대로다.
+
+`cliError`는 다음 규칙을 따른다.
+- 남기는 때: 실행이 `failed`로 기록되고, 종료 코드가 0이 아니거나 signal로 끝났으며, 가린 뒤 남는 글이 있을 때. 성공과 취소에는 필드가 없다.
+- 읽는 곳: 표준 오류의 끝 8 KiB를 따로 모은다. 분류에 쓰는 앞 64 KiB(`STDERR_LIMIT`)와 그 동작은 바꾸지 않는다. 앞이 잘렸으면 첫 줄바꿈까지 버리고, 줄바꿈이 없으면 저장하지 않는다. 잘린 비밀값의 뒷부분이 가려지지 않은 채 남는 것을 막기 위해서다.
+- 가리는 것: 실행 환경에서 이름에 `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `AUTH`가 든 변수의 값(8자 이상), 짝 token, `Bearer`와 `Basic` 뒤의 값, 그런 이름의 `이름=값`과 `이름: 값`, URL의 사용자 정보와 query, `sk-`로 시작하는 값, 32자 이상 이어진 `[A-Za-z0-9_+=-]`(UUID는 빼고). 모두 `[redacted]`로 바꾼다.
+- 먼저 가리고, 줄바꿈 밖의 제어 문자와 ANSI 표시를 지우고, UTF-8 2 KiB 안에서 끝부분만 남긴다. 제어 문자를 지운 뒤에도 비밀값이 이어지지 않도록 지운 결과에 한 번 더 가리기를 적용한다.
+- 저장하지 못해도 실행의 상태와 이유는 바뀌지 않는다.
+
+- [ ] **1단계: 실패하는 테스트.** 다음을 확인하는 테스트를 쓴다. 이름과 위치는 기존 파일의 방식을 따른다.
+  - `pair_wait`: 표의 틀린 형식마다 정확한 `invalidFields`. `{pairToken: <맞는 token>, waitMs: 0}`의 응답에 token과 `pairToken`이 없음. 이 호출 뒤 같은 token을 `tokens`로 보내면 `your_turn`
+  - `pair_send`: `token`이 없거나 숫자면 `message_invalid`. 형식이 맞는 틀린 token은 `pair_token_invalid`
+  - 형식이 맞는 틀린 token과 끝난 짝의 응답은 지금과 같음. `ARC_BRIDGE_CHILD`가 있으면 형식과 상관없이 `pair_token_invalid`
+  - 실제 서버 process의 두 경우(`mcp-pair-server`). 형식이 틀린 호출의 기대값을 `message_invalid`로 바꾼다
+  - 종료 코드 1과 `Failed to write last message file ... output path was replaced`를 낸 가짜 Codex의 `record.json`에 그 문구가 있음. lease, `observe`의 응답, `events.jsonl`에는 없음
+  - 가리는 항목마다 원래 값이 실행 폴더, lease, 응답의 어디에도 없음. ANSI 표시로 나뉜 비밀값과 잘린 앞부분도 포함
+  - 64 KiB를 넘는 표준 오류에서도 마지막 줄이 남고, 저장한 값은 2 KiB 이하
+  - 성공한 실행과 취소한 실행에는 `cliError`가 없음
+- [ ] **2단계: RED 확인.** BUILD 뒤 세 테스트 파일을 실행한다. 예상: 새 테스트와 기대값을 바꾼 테스트만 실패한다.
+- [ ] **3단계: 구현.** 위 동작만 구현한다. 새 export를 만들지 않는다.
+- [ ] **4단계: 문서.** 참조 문서의 `message_invalid` 행만 고친다.
+- [ ] **5단계: 생성물.** P4-T1의 10, 11단계와 같다. 두 파일의 runtime 변경과 문서 한 곳으로 설명되지 않는 항목이 있으면 멈춘다.
+- [ ] **6단계: 검사.** 아래 필수 검사를 모두 실행한다. 예상: 종료 코드 0, `fail 0`. 마지막 세 테스트 묶음은 서로 독립이므로 동시에 실행한다. 수정 전 bridge 테스트 여섯 파일의 기준은 596개 중 통과 587, 실패 0, 건너뜀 9다.
+
+```bash
+node scripts/build.mjs --check
+node scripts/update-role-policy.mjs --check
+node scripts/update-manifest.mjs --check
+node tests/node/fixtures/rule-pins.mjs check
+node tests/node/fixtures/installed-layout.mjs --diff
+node tests/node/fixtures/rendering-baseline.mjs --diff
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.mjs tests/node/pair-service.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-tools.test.mjs tests/node/runtime-core.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/runtime-versions.test.mjs tests/node/runtime-assets.test.mjs tests/node/runtime-installed-entry.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/test-baselines.test.mjs tests/node/manifest.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/parallel-plan-contract.test.mjs tests/node/composite-instructions.test.mjs tests/node/grok-install.test.mjs
+ARC_MCP_SYSTEM=off node --test tests/node/role-bridge-run.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=2 tests/node/role-bridge-resume.test.mjs tests/node/role-supervisor-descendants.test.mjs tests/node/role-observe.test.mjs tests/node/gemini-bridge.test.mjs tests/node/grok-bridge.test.mjs
+```
+
+**기준**
+- C1: 두 도구가 형식 오류를 위 표대로 알리고, 역할이 고친 입력으로 같은 차례를 이어 갈 수 있다.
+- C2: 형식이 맞는 입력의 결과는 HEAD와 같다. 틀린 token의 거부, bridge 안에서의 거부, 메시지를 받아들이는 조건이 그대로다. 응답에 token, 역할이 쓴 값, 짝의 존재 여부가 나오지 않는다.
+- C3: 실패한 bridge의 `record.json`에 가린 오류 문구가 있고 다른 곳에는 없다. 실행의 상태, 이유, 분류는 HEAD와 같다.
+- C4: 가리는 항목마다 원래 값이 어떤 파일이나 응답에도 남지 않는다.
+- C5: 생성물과 manifest가 원본과 일치한다(AC11).
+
+**필수 검사:** fresh task Tester(`mode: task`), 6단계의 모든 검사. Tester는 C2와 C3을 확인하려고 기존 기대값의 diff를 읽고, 형식이 맞는 입력의 결과를 HEAD와 비교한다. C4는 위 목록 밖의 형태(여러 줄, 따옴표, JSON 안의 값)도 직접 시험한다.
+**관련 테스트와 이유:** `pair-*`와 `mcp-*`는 짝 도구, `role-bridge-*`·`role-supervisor-*`·`role-observe`·`gemini-bridge`·`grok-bridge`는 실행 기록과 실패 분류, 나머지는 P4-T1과 같은 이유다.
+**고정한 테스트와 생성물:** `runtime-versions.test.mjs`의 `baselineHash`, `installed-layout-golden.json`, `MANIFEST.sha256`. 형식 오류를 `pair_token_invalid`로 고정한 기대값은 `pair-service.test.mjs`의 `only the actor of the turn can send`와 `mcp-pair-server.test.mjs`의 실제 process 테스트에 있고 이 작업에서 바꾼다.
+**보류 조건:** 짝 기록이나 lease 형식을 바꿔야 함, 위 두 테스트 밖의 기존 기대값을 바꿔야 함, 새 export나 Paths 밖의 파일이 필요함, PINS 실패, `rendering-baseline`의 `--diff`에 차이가 나옴
+**Commit:** `fix(runtime): 짝 도구의 입력 오류와 bridge 실패 원인 안내`
+
+---
+
+## P4-T2: 재설치 뒤의 실제 실행과 사용량 비교
+
+**목표와 범위:** P4-T1의 build와, 결함을 고친 뒤에는 P4-T3의 build를 설치하고 남은 15회를 실행해 AC1, AC2를 판정하고 사용량을 비교한다(U11). 제품 파일은 바꾸지 않고 commit도 없다. Orchestrator가 근거를 확인해 `accepted no-change`로 수락한다.
+
+절차는 plan 3의 `P3-T9: 실제 실행과 사용량 비교`에 있는 `실행 목록`, `실행 전 승인 (필수)`, `단계`, `실패했을 때`를 따른다. 아래에는 달라지는 것만 적는다.
+
+**Files:**
+- 저장소 밖: `/Users/yunho/arc-live/`(예제 저장소, 문장, `usage.mjs`), 인계 기록. R11b까지는 `/Users/yunho/Documents/arc-live/`에서 했다. 그 폴더에서는 새 파일이 다른 파일로 바뀌어 Codex bridge가 실패하므로 옮겼다.
+- 잠시 변경: P3-T9의 `Files`에 적힌 설치와 설정
+- 저장소 변경: 없음
+
+**Parallel:**
+- Batch: B3
+- After: P4-T1, P4-T3
 - Paths: none
 - Shared: 이 컴퓨터의 ARC 설치와 설정 (in-task)
-- Serial reason: 설치할 build가 P4-T1의 commit으로 정해지고, 한 컴퓨터에 활성 설정은 하나다.
+- Serial reason: 설치할 build가 P4-T3의 commit으로 정해지고, 한 컴퓨터에 활성 설정은 하나다.
 
 **Interfaces:**
 - Consumes: P4-T1의 commit, 인계 기록의 R1·M1 결과
@@ -415,6 +507,12 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.m
 - R1에서 `message_invalid`가 있었는지는 이전 컴퓨터의 기록이라 확인하지 못했다. 있었어도 네 통과 조건에는 영향이 없다.
 - 한계: R1과 나머지 일곱 회는 build와 컴퓨터가 다르다. 결과 표와 최종 Reviewer brief에 적는다.
 - C3이 성립하지 않으면 R1과 M1도 다시 실행해야 한다. 이때는 횟수가 늘어나므로 사용자에게 먼저 묻는다.
+
+**P4-T3 뒤에도 앞선 실행을 쓰는 판단:** P4-T1의 build로 끝낸 R2c, R9, R10, R11c의 결과를 계속 쓴다.
+- 이 실행들은 형식이 맞는 호출로 끝났다. P4-T3은 형식이 틀린 호출의 응답과 실패한 bridge의 기록만 바꾼다. 이 전제는 P4-T3의 C2, C3이 확인한다.
+- 성립하지 않으면 해당 실행을 다시 해야 하므로 사용자에게 먼저 묻는다.
+- R12는 새 저장소에서 다시 한다(R12b). 첫 시도의 결과는 남긴다.
+- P4-T3의 build를 설치할 때도 재설치와 버전 전환을 각각 승인받는다.
 
 ### 실행 전 승인 (필수)
 
@@ -501,16 +599,18 @@ plan 승인은 이 승인을 대신하지 않는다. Orchestrator가 P3-T9의 �
 | 4.4 정정 안내(O27) | P4-T1의 5–7단계 |
 | 4.4 native와 같은 목록(O27) | P4-T1의 5단계, `pair-service` 테스트 |
 | 4.11 필수 참조(O28) | P4-T1의 9단계. 실제 동작은 P4-T2 |
-| 5.4, 5.5, AC11 | P4-T1의 10–12단계, 최종 검증 |
+| 4.7 도구 오류(O29) | P4-T3의 1, 3, 4단계 |
+| 4.11 실패한 bridge의 오류 문구(O30) | P4-T3의 1, 3단계 |
+| 5.4, 5.5, AC11 | P4-T1의 10–12단계, P4-T3의 5, 6단계, 최종 검증 |
 | AC1, AC2, U11 | P4-T2 |
 | 6.1의 최종 검증 | 아래 절 |
 | 나머지 요구와 AC3–AC10 | plan 3의 `세 plan 전체 대응`. 최종 검증이 전체 변경으로 다시 본다. |
 
 ## 최종 검증
 
-**순서:** P4-T1 수락과 commit → P4-T2의 `accepted no-change` → 최종 Tester → 실패가 있으면 Implementer → 최종 Tester 재확인 → 최종 Reviewer 한 번. Reviewer가 시작된 뒤의 지적은 Implementer → Reviewer로 해결하고, 수락한 뒤 후속 commit 하나를 만든다.
+**순서:** P4-T1 수락과 commit → P4-T3 수락과 commit → P4-T2의 `accepted no-change` → 최종 Tester → 실패가 있으면 Implementer → 최종 Tester 재확인 → 최종 Reviewer 한 번. Reviewer가 시작된 뒤의 지적은 Implementer → Reviewer로 해결하고, 수락한 뒤 후속 commit 하나를 만든다.
 
-**검토 범위:** plan 1의 BASE `67f928a795ec1ba86bec28153f3d578d81933c7f`부터 최종 HEAD까지의 전체 변경이다. plan 3의 BASE `6ffae6dbb0936bdbac679f90bcb62151945c4aa3`와 이 plan의 BASE는 작업별 범위를 찾을 때만 쓴다. 이 workflow의 작업 기록은 P4-T1과 P4-T2뿐이다. 앞 작업의 수락은 이전 workflow의 일이라고 brief에 적고, 이 workflow의 수락으로 옮기지 않는다.
+**검토 범위:** plan 1의 BASE `67f928a795ec1ba86bec28153f3d578d81933c7f`부터 최종 HEAD까지의 전체 변경이다. plan 3의 BASE `6ffae6dbb0936bdbac679f90bcb62151945c4aa3`와 이 plan의 BASE는 작업별 범위를 찾을 때만 쓴다. 이 workflow의 작업 기록은 P4-T1, P4-T3, P4-T2뿐이다. 앞 작업의 수락은 이전 workflow의 일이라고 brief에 적고, 이 workflow의 수락으로 옮기지 않는다.
 
 최종 단계의 수정이 P4-T2의 실행이 지난 제품 파일을 바꾸면, plan 3의 `최종 검증`에 있는 같은 규칙으로 영향 받은 실행을 정한다.
 
@@ -521,13 +621,14 @@ plan 승인은 이 승인을 대신하지 않는다. Orchestrator가 P3-T9의 �
 | plan 3의 `최종 검증` 절 | `합친 관련 테스트와 출처` 표의 전부와 serial 실행 규칙 |
 | plan 1, plan 2의 `최종 검증` 절 | 그 절의 관련 테스트 중 plan 3의 표에 없는 것 |
 | P4-T1 | 12단계의 목록. `pair-relay`, `pair-service`, `cooperative-cli-examples`, `mcp-pair-server`는 반드시 다시 본다. |
+| P4-T3 | 6단계의 목록 전부 |
 | P4-T2 | 없음 |
 
 **계약 테스트 전부:** plan 3의 같은 항목. PYTHON을 포함한다.
 
 **검사 스크립트 전부:** BUILD-CHECK, POLICY-CHECK, MANIFEST-CHECK, PINS, 두 기준값의 `--diff`, `node scripts/check-installer-parity.mjs`
 
-**다시 확인할 수 있는 겹침:** 이 plan 안에서는 없다. 앞 plan과는 `pair-relay.mts`, `pair-relay.test.mjs`, `pair-service.test.mjs`, 두 공용 문서, 세 생성물이 겹친다. 위의 관련 테스트가 모두 다룬다.
+**다시 확인할 수 있는 겹침:** 이 plan 안에서는 `pair-service.test.mjs`, `pair-collaboration-common.md`, 세 생성물을 P4-T1과 P4-T3이 함께 바꾼다. 앞 plan과는 `pair-relay.mts`, `pair-relay.test.mjs`, `pair-service.test.mjs`, 두 공용 문서, 세 생성물이 겹친다. 위의 관련 테스트가 모두 다룬다.
 
 **trigger 임시 판단**
 
@@ -542,7 +643,7 @@ plan 승인은 이 승인을 대신하지 않는다. Orchestrator가 P3-T9의 �
 
 **최종 동작 확인:** 최종 Tester에게는 없음. 바뀐 화면이 없고, 실제 역할의 동작은 승인과 새 session이 필요해 P4-T2에서 확인한다.
 
-**최종 Reviewer의 중점:** plan 1–3의 `최종 Reviewer`에 적힌 중점, 정정 안내로 역할의 값이나 token이 나갈 가능성, 안내와 검사의 값이 같은지, R1을 다시 쓴 판단, AC1·AC2의 근거, 인계 기록의 목록.
+**최종 Reviewer의 중점:** plan 1–3의 `최종 Reviewer`에 적힌 중점, 정정 안내로 역할의 값이나 token이 나갈 가능성, `cliError`로 비밀값이 남을 가능성, 안내와 검사의 값이 같은지, R1을 다시 쓴 판단, AC1·AC2의 근거, 인계 기록의 목록.
 
 ## 작성자 판단
 
@@ -559,11 +660,15 @@ plan 승인은 이 승인을 대신하지 않는다. Orchestrator가 P3-T9의 �
 | P4-J9 | P4-T1의 Implementer와 Tester는 `task-fix` 짝으로 묶는다. | ARC의 기본 규칙이다. 두 역할이 모두 native라 고치려는 bridge 안내를 지나지 않고, 설치된 runtime은 checkout과 따로 있다. |
 | P4-J10 | 실제 실행의 문장에 필수 참조 규칙을 미리 알리지 않는다. | 알려 주면 설치된 문서의 효과를 확인할 수 없다. |
 | P4-J11 | 형식 정정이 있었던 실행도 네 조건이 맞으면 통과다. | AC1은 정정 횟수를 제한하지 않고, spec이 한 번의 정정을 허용한다. |
+| P4-J12 | 입력 형식은 `pair-service`에서 검사하고 MCP 서버의 schema 검사는 켜지 않는다. | 지금도 runtime이 자기 오류 코드로 답하게 되어 있다. 서버에서 막으면 `invalidFields` 형식이 달라진다. |
+| P4-J13 | 역할 profile의 "`pair_wait`를 `waitMs: 0`으로 부른다"는 문장은 바꾸지 않는다. | 바꾸면 profile과 rule pin이 모두 바뀐다. 틀려도 이제 도구의 응답으로 고칠 수 있다. |
+| P4-J14 | `cliError`는 `record.json`에만 둔다. | 가리기가 완전하지 않으므로 볼 수 있는 곳을 줄인다. 실패 이유의 안내가 이미 이 파일을 보라고 한다. |
+| P4-J15 | 동기화 폴더에서 결과 파일이 바뀌는 문제 자체는 고치지 않는다. | 사용자가 승인한 범위는 원인을 기록에 남기는 것까지다. |
 
 ## 실행 규칙
 
 - 승인 뒤 spec과 이 plan을 계획 문서 commit 하나로 만들고, 그 HEAD에서 새 cooperative workflow를 시작한다.
-- P4-T1은 새 Implementer와 새 task Tester를 짝으로 묶어 쓴다. 짝을 열 수 없으면 이유를 적고 기존 방식으로 진행한다. Reviewer는 작업별 검사에 넣지 않는다.
+- P4-T1과 P4-T3은 각각 새 Implementer와 새 task Tester를 짝으로 묶어 쓴다. 짝을 열 수 없으면 이유를 적고 기존 방식으로 진행한다. Reviewer는 작업별 검사에 넣지 않는다.
 - 새 제품 결정, spec과의 충돌, Paths 밖의 변경이 필요하면 멈추고 Orchestrator에게 보고한다.
 
 ## 개정 이력
@@ -571,3 +676,5 @@ plan 승인은 이 승인을 대신하지 않는다. Orchestrator가 P3-T9의 �
 | Version | Approval time | Classification | Affected tasks | Reason |
 |---|---|---|---|---|
 | 1 | 2026-12-30 | contract | 전체 | 처음 승인본. O27, O28의 수정과 plan 3에서 남은 실제 실행, 최종 검증 |
+| 2 | 2026-12-31 | contract | P4-T2, P4-T3 | 실제 실행에서 찾은 O29, O30을 고치는 P4-T3을 더함. 실행 폴더를 옮기고 R12를 다시 함 |
+| 3 | 2026-12-31 | mechanical | P4-T2, P4-T3 | 개정 승인의 대상에 P4-T3이 빠져 새 승인 표시로 다시 기록함. 작업의 내용은 version 2와 같음 |

@@ -145,13 +145,13 @@ test('the real process lists two tools, answers in JSON lines and ends with stdi
   const wrong = createPairToken(PAIR_ID).token;
   // The runtime, not the declared schema, answers every wrong token or message.
   const calls = [
-    ['pair_wait', {tokens: [wrong]}], ['pair_wait', {tokens: wrong}], ['pair_wait', {}],
-    ['pair_send', {token: wrong, seq: 1, kind: 'work_done', body: {}}], ['pair_send', {token: 7, seq: 'x', extra: 1}],
+    ['pair_wait', {tokens: [wrong]}, 'pair_token_invalid'], ['pair_wait', {tokens: wrong}, 'message_invalid'], ['pair_wait', {}, 'message_invalid'],
+    ['pair_send', {token: wrong, seq: 1, kind: 'work_done', body: {}}, 'pair_token_invalid'], ['pair_send', {token: 7, seq: 'x', extra: 1}, 'message_invalid'],
   ];
-  for (const [index, [name, args]] of calls.entries()) {
+  for (const [index, [name, args, code]] of calls.entries()) {
     const response = await request(3 + index, 'tools/call', {name, arguments: args});
     assert.equal(response.result?.isError, true, JSON.stringify(response));
-    assert.equal(body(response.result).error.code, 'pair_token_invalid');
+    assert.equal(body(response.result).error.code, code);
   }
 
   child.stdin.end();

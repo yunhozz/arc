@@ -58,6 +58,65 @@ const sha256 = (bytes:Buffer) => 'sha256:' + crypto.createHash('sha256').update(
 const STDERR_LIMIT = 65536;
 const execFileAsync = promisify(execFile);
 
+const CLI_ERROR_READ = 8192, CLI_ERROR_LIMIT = 2048, REDACTED = '[redacted]';
+const SECRET_NAME = '(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)';
+// ANSI sequences and every control character except the line feed.
+const CONTROL = String.raw`(?:\x1b\[[0-?]*[ -/]*[@-~]|\x9b[0-?]+[ -/]*[@-~]|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)|\x1b[()][0-9A-B]|[\x00-\x09\x0b-\x1f\x7f-\x9f])`;
+const QUOTED = String.raw`(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\\+["'][\s\S]*?\\+["'])[^\s,;}\])]*`;
+const INDENTED = String.raw`(?:\n[ \t]+[^\n]*)+`;
+const SECRET_VALUE = String.raw`${QUOTED}|-----BEGIN[\s\S]*?(?:-----END[^\n]*|$)|[\[{|>][+-]?[ \t]*${INDENTED}`;
+const NAMED = String.raw`${SECRET_NAME}[\w.-]{0,64}\\*["']?\]?[ \t]*`;
+const SECRET_FORMS:[RegExp, string][] = [
+  [/pair-[0-9a-f]{12}\.[\w-]+/g, REDACTED],
+  [/(:(?:\\?\/){2})[^\s\/]*@/g, `$1${REDACTED}@`],
+  [/(:(?:\\?\/){2}[^\s?]*\?)\S+/g, `$1${REDACTED}`],
+  [new RegExp(String.raw`((?:Bearer|Basic)[\s:=]+)(?:${QUOTED}|\S+)`, 'gi'), `$1${REDACTED}`],
+  [new RegExp(String.raw`(${NAMED}(?:=>|:=|=)[ \t]*)(?:${SECRET_VALUE}|(?:["'{]|\[(?!redacted\]))[^\n]*|\S+)`, 'gi'), `$1${REDACTED}`],
+  // A header or YAML value has spaces, so it ends with its line. "::" is a module path.
+  [new RegExp(String.raw`(${NAMED}:(?!:)[ \t]*)(?:${SECRET_VALUE}|${INDENTED}|[^\n]+)`, 'gi'), `$1${REDACTED}`],
+  [/(?<![A-Za-z0-9])sk-[\w-]+|sk-[\w-]{16,}/g, REDACTED]
+];
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+const withoutControls = (text:string) => text.replace(new RegExp(CONTROL, 'g'), sequence => /[\t\r]/.test(sequence) ? ' ' : '');
+
+function secretValues(env:NodeJS.ProcessEnv) {
+  const values = Object.entries(env).flatMap(([name, value]) => value && new RegExp(SECRET_NAME, 'i').test(name)
+    ? [value, ...value.split(/[\r\n]+/), JSON.stringify(value).slice(1, -1)] : []);
+  // The longest value first, so that a shorter one inside it does not leave the rest.
+  return [...new Set(values.flatMap(value => [value, withoutControls(value)]))].filter(value => value.length >= 8).sort((a, b) => b.length - a.length);
+}
+
+function redact(raw:string, values:string[]) {
+  const known = (text:string) => values.reduce((result, value) => result.replaceAll(value, REDACTED), text);
+  // Removing control characters may cut a known value, and only then may the parts of a split secret match a form.
+  return SECRET_FORMS.reduce((result, [form, replacement]) => result.replace(form, replacement), known(withoutControls(known(raw))))
+    .replace(/[A-Za-z0-9_+=-]{32,}/g, run => UUID.test(run) ? run : REDACTED);
+}
+
+/** The end of a failed CLI's stderr for record.json, without what looks like a secret. */
+function cliErrorOf(tail:Buffer, truncated:boolean, env:NodeJS.ProcessEnv):{cliError?:string} {
+  try {
+    const values = secretValues(env);
+    let text = tail.toString('utf8');
+    if (truncated) {
+      const lineEnd = text.indexOf('\n');
+      if (lineEnd < 0) return {};
+      text = redact(text.slice(lineEnd + 1), values);
+      // A value may go on after the cut line without its name. So the first half is only context, and the kept end is what both texts share.
+      const half = redact(tail.subarray(tail.length >> 1).toString('utf8'), values);
+      let kept = 0;
+      while (kept < half.length && kept < text.length && half.at(-1 - kept) === text.at(-1 - kept)) kept += 1;
+      text = text.slice(text.length - kept);
+    } else text = redact(text, values);
+    const bytes = Buffer.from(text.trim());
+    let cut = Math.max(0, bytes.length - CLI_ERROR_LIMIT);
+    while (cut > 0 && (bytes[cut]! & 0xc0) === 0x80) cut += 1;
+    const cliError = bytes.subarray(cut).toString('utf8').trim();
+    return cliError ? {cliError} : {};
+  } catch { return {}; }
+}
+
 export const SUPERVISOR_IMPLEMENTATIONS = new Map<string,SupervisorImplementation>([
   ['claude', {
     normalize: normalizeClaudeStreamEvent,
@@ -1076,13 +1135,14 @@ export async function runSupervisor(options:SupervisorOptions) {
     if (options.afterSpawn) await options.afterSpawn(child); // test injection point for post-spawn failures
     if (platform === 'grok') child.stdin.end();
     else child.stdin.end(invocation.stdinInstructions === undefined ? brief : `${invocation.stdinInstructions}\n\n${brief}`);
-    const stdoutClosed = new Promise(resolve => { child!.stdout.on('close', resolve); child!.stdout.on('error', resolve); });
+    const [stdoutClosed, stderrClosed] = [child.stdout, child.stderr].map(stream => new Promise(resolve => { stream.on('close', resolve); stream.on('error', resolve); }));
     let outputBytes = 0;
     child.stdout.on('data', chunk => { outputBytes += chunk.length; });
 
     const state:Dict = {init: null, initEval: null, threadId: null, codexEval: null, terminal: false, terminalError: false, resultText: undefined, messages: [], mismatch: null, internal: null};
     let eventsBytes = 0, eventsTruncated = false, stderrLength = 0, contextTask = null;
     const stderrParts:Buffer[] = [];
+    let stderrTail:Buffer = Buffer.alloc(0), stderrTruncated = false;
     const terminate = (why:string) => {
       if (terminating || originalGroupGone !== undefined) return;
       terminating = why; termAt = Date.now(); killGroup('SIGTERM');
@@ -1180,6 +1240,12 @@ export async function runSupervisor(options:SupervisorOptions) {
     const parser = createLineParser(raw => { try { handle(raw); } catch { /* an unexpected event shape never stops observation */ } });
     child.stdout.on('data', chunk => { try { parser.push(chunk); } catch { /* keep the supervisor alive */ } });
     child.stderr.on('data', chunk => { if (stderrLength < STDERR_LIMIT) { stderrParts.push(chunk); stderrLength += chunk.length; } });
+    child.stderr.on('data', chunk => {
+      const bytes = Buffer.concat([stderrTail, chunk]);
+      stderrTruncated ||= bytes.length > CLI_ERROR_READ;
+      stderrTail = bytes.subarray(-CLI_ERROR_READ);
+    });
+    const cliError = () => cliErrorOf(stderrTail, stderrTruncated, childEnv);
 
     // Output listeners must be attached before any await: Node drains and discards unread stdio once the child exits.
     try {
@@ -1208,7 +1274,7 @@ export async function runSupervisor(options:SupervisorOptions) {
     if (termAt && !exit.unobserved && !await reapGroup()) exit = {code: null, signal: null, unobserved: true};
     stopGroupSignals(!exit.unobserved);
     const escapes = await finishDescendants();
-    await Promise.race([stdoutClosed, sleep(1000)]);
+    await Promise.race([Promise.all([stdoutClosed, stderrClosed]), sleep(1000)]);
     parser.end();
     if (contextTask) await contextTask;
     for (const timer of timers) { clearInterval(timer); clearTimeout(timer); }
@@ -1230,7 +1296,7 @@ export async function runSupervisor(options:SupervisorOptions) {
       // 0xA4C0 is always a Job name conflict; the usage, spawn and job codes count only when the CLI produced no output, so a CLI that happens to end with the same code is not misread.
       const launcherFailure = exit.code === JOB_NAME_CONFLICT_EXIT ? 'job_name_conflict'
         : !terminating && exit.code !== null && (Object.values(LAUNCHER_EXIT) as number[]).includes(exit.code) && outputBytes + stderrLength === 0 ? 'launcher_unavailable' : null;
-      if (launcherFailure) return await failWithProfileCleanup(launcherFailure, child.pid ?? null, {exit: {code: exit.code, signal: exit.signal}});
+      if (launcherFailure) return await failWithProfileCleanup(launcherFailure, child.pid ?? null, {exit: {code: exit.code, signal: exit.signal}, ...cliError()});
     }
 
     let after = null;
@@ -1313,7 +1379,7 @@ export async function runSupervisor(options:SupervisorOptions) {
     }
     const controlFiles = violations.controlChanged.length ? {controlFiles: {changed: violations.controlChanged}} : {};
     const tolerated = toleratedRecord(violations);
-    await writeRecord({state: finalState, reasons: [...new Set(codes)], exit: {code: exit.code, signal: exit.signal}, terminatedBy: terminating, eventsTruncated, ignoredLines: parser.ignored, lineOverflow: parser.overflow, violations: {changedPaths: violations.changedPaths, headChanged: violations.headChanged, refsChanged: violations.refsChanged}, ...controlFiles, ...(tolerated ? {tolerated} : {}), ...(orphanGroupReaped ? {orphanGroupReaped: true} : {}), argsDigest: invocation.argsDigest, resultPath, ...grokProfileRecord(), ...(platform === 'gemini' ? {unverifiedContracts: {delegation: GEMINI_CONTRACT.delegation}} : platform === 'grok' ? {unverifiedContracts: {delegation: GROK_CONTRACT.delegation}} : {}), ...escapes, ...(uiProblems ? {uiEvidence: {valid: uiProblems.length === 0, problems: uiProblems}} : {})});
+    await writeRecord({state: finalState, reasons: [...new Set(codes)], exit: {code: exit.code, signal: exit.signal}, terminatedBy: terminating, eventsTruncated, ignoredLines: parser.ignored, lineOverflow: parser.overflow, violations: {changedPaths: violations.changedPaths, headChanged: violations.headChanged, refsChanged: violations.refsChanged}, ...controlFiles, ...(tolerated ? {tolerated} : {}), ...(orphanGroupReaped ? {orphanGroupReaped: true} : {}), argsDigest: invocation.argsDigest, resultPath, ...grokProfileRecord(), ...(platform === 'gemini' ? {unverifiedContracts: {delegation: GEMINI_CONTRACT.delegation}} : platform === 'grok' ? {unverifiedContracts: {delegation: GROK_CONTRACT.delegation}} : {}), ...escapes, ...(uiProblems ? {uiEvidence: {valid: uiProblems.length === 0, problems: uiProblems}} : {}), ...(finalState === 'failed' && (exit.code !== 0 || exit.signal) ? cliError() : {})});
     await commit(finalState, codes, claims, {sessionId, resultPath, uiEvidence, uiProblems});
   } catch {
     // Unexpected failure after the child started: stop it, then record a failed state if the child is gone.

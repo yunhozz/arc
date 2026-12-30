@@ -1,6 +1,6 @@
 # 역할 간 직접 협업 설계
 
-- 상태: version 12. version 12는 실제 실행에서 찾은 bridge 역할의 두 결함을 고친다: 메시지 허용값과 틀린 항목의 안내(O27), 필수 참조 본문의 전달(O28). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 11은 Standalone에서 이미 켠 역할의 ID를 처음 연결할 때 token을 유지한다(O26). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 10은 native 최종 Tester가 staging 뒤 확인 차례를 알아볼 표시를 더한다(O25). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 9는 plan 2를 구현하며 확인한 세 가지를 적는다: plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외 하나(O24). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
+- 상태: version 13. version 13은 실제 실행에서 찾은 두 가지를 고친다: 짝 도구의 입력 형식 오류를 token 오류와 나누어 알림(O29), 실패한 bridge의 오류 문구를 비밀값을 가려 실행 기록에 남김(O30). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 12는 실제 실행에서 찾은 bridge 역할의 두 결함을 고친다: 메시지 허용값과 틀린 항목의 안내(O27), 필수 참조 본문의 전달(O28). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 11은 Standalone에서 이미 켠 역할의 ID를 처음 연결할 때 token을 유지한다(O26). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 10은 native 최종 Tester가 staging 뒤 확인 차례를 알아볼 표시를 더한다(O25). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 9는 plan 2를 구현하며 확인한 세 가지를 적는다: plan 없는 짝의 통과 직전 확인과 수락 값(O22), 디렉터리 경로의 표기(O23), 확인 차례의 gate 예외 하나(O24). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 8은 구현을 검증하며 찾은 두 가지를 보충한다: ARC를 껐다 켤 때 사용자의 권한 선택 유지(O20)와 차례의 검사 목록·감시 token의 멈춤 알림(O21). 사용자가 맡긴 권한으로 Orchestrator가 승인했다. version 7은 구현 중 확인한 두 가지를 반영한다: 여러 번 고친 작업의 수락 규칙(U13)과 token 재발급의 대상(O19). version 1–5와 plan 3개는 사용자가 승인했다(`user-plan-approval-2026-12-29`). version 6은 실제 환경 확인에서 Claude 기본 모드에 허용 창이 떠서, 사용자 결정으로 설치 때 두 도구를 허용한다(U12, O18). 이전 이력: version 1은 사용자가 승인했다. version 2는 사용자 요청으로 등록의 버전 제한을 뺐다(U10). version 3은 plan 1을 검토하며 빠진 형식과 목록을 보충했다(O6–O8). version 4는 plan 2를 검토하며 최종 단계의 빠진 규칙을 보충했다(O9–O12). version 5는 사용자 요청으로 토큰 사용량 비교를 더하고(U11) plan 3을 검토하며 질문 짝의 형식과 규칙을 보충했다(O13–O17). 시작 확인: 사용자 "1. 승인"
 - 기준: `master` @ `67f928a795ec1ba86bec28153f3d578d81933c7f`
 - 대상: 현재 checkout의 새 branch `feat/direct-role-collaboration`
 - 수준: Architectural. 문서는 spec 1개와 plan 4개다.
@@ -351,9 +351,9 @@
 
 | 코드 | 뜻 |
 |---|---|
-| `pair_token_invalid` | token이 없거나 맞지 않는다. 짝의 존재 여부는 알리지 않는다. |
+| `pair_token_invalid` | 형식은 맞지만 유효한 token이 아니거나 bridge 안에서 불렀다. 짝의 존재 여부는 알리지 않는다. |
 | `not_your_turn`, `turn_already_sent` | 차례가 아니거나 이미 다른 내용을 보냈다. |
-| `message_invalid`, `message_too_large` | 형식이나 크기 오류. `invalidFields`를 돌려준다. |
+| `message_invalid`, `message_too_large` | 형식이나 크기 오류. `invalidFields`를 돌려준다. `pair_wait`의 `tokens`나 `pair_send`의 `token`이 없거나 형식이 틀린 때도 여기에 든다. 이 검사는 token을 확인하기 전에 하고, 기대하는 형식만 알린다. 역할이 보낸 필드 이름과 값, 짝의 존재 여부는 돌려주지 않는다. 역할은 고친 입력으로 다시 부른다(O29). |
 | `secret_detected` | 비밀값으로 보이는 내용. 기존 검사를 그대로 쓴다(`src/runtime/cooperative-schema.mts:4,86`). |
 | `pair_paused`, `pair_closed` | 지금은 보낼 수 없다. |
 | `server_disabled`, `runtime_unavailable`, `runtime_version_mismatch` | 기존 MCP 서버와 같은 뜻(`src/mcp/tools.mts:46-47,632-658`). |
@@ -550,6 +550,8 @@ Codex bridge는 사용자 설정에 `arc-pair`가 있으면 그 항목을 끈다
 
 **필수 참조**: bridge 역할은 설치된 ARC 참조 문서를 읽지 못할 수 있다. Claude bridge는 작업 폴더 밖의 파일을 읽을 권한을 받지 않는다. Orchestrator는 그 역할이 반드시 읽어야 하는 참조의 본문을 원본 경로와 함께 brief에 붙인다. 붙인 본문은 파일을 읽은 것과 같다. 역할의 읽기 권한은 넓히지 않는다(O28).
 
+**실패한 bridge의 오류 문구**: bridge의 CLI가 0이 아닌 종료 코드나 signal로 끝나 실행이 실패로 기록되면, 표준 오류의 끝부분을 그 실행의 `record.json`에 `cliError`로 남긴다. 최대 2 KiB다. 비밀값으로 보이는 부분은 저장하기 전에 가리고 제어 문자는 지운다. 이 값은 `record.json`에만 두고 lease, 도구 응답, 짝 기록, 메시지에는 넣지 않는다. 표준 출력의 글은 지금처럼 저장하지 않는다(O30).
+
 ### 4.12 host별 대기와 깨우기, 대체 동작
 
 | 행동 | Claude host | Codex host |
@@ -719,7 +721,7 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | 2 `docs/superpowers/plans/2026-12-29-direct-role-collaboration-2-final-stage.md` | ②③, 최종 gate, staging 연결, plan 없는 연결 순서 | plan 1 완료 |
 | 3 `docs/superpowers/plans/2026-12-29-direct-role-collaboration-3-questions-standalone.md` | ④⑤, Standalone, 마지막에 ⑥, 운영 문서 마무리, AC1·AC2의 실제 실행과 사용량 비교(U11) | plan 2 완료 |
 
-| 4 `docs/superpowers/plans/2026-12-30-direct-role-collaboration-4-bridge-guidance-live-runs.md` | O27, O28의 수정과 생성물, plan 3에서 남은 AC1·AC2의 실제 실행과 사용량 비교, 최종 검증 | plan 3의 P3-T8까지 완료. 다른 컴퓨터로 옮겨 새 workflow에서 한다. |
+| 4 `docs/superpowers/plans/2026-12-30-direct-role-collaboration-4-bridge-guidance-live-runs.md` | O27–O30의 수정과 생성물, plan 3에서 남은 AC1·AC2의 실제 실행과 사용량 비교, 최종 검증 | plan 3의 P3-T8까지 완료. 다른 컴퓨터로 옮겨 새 workflow에서 한다. |
 
 - plan 1–3이 `pair-relay.mts`와 `role-routing.mts`를 함께 바꾸므로 차례로 한다.
 - 각 plan은 자기 범위의 정책, 문구, 테스트, 생성물을 함께 바꾼다. 문구가 아직 없는 기능을 약속하지 않게 한다.
@@ -864,6 +866,8 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | O26 | Standalone에서 ID가 없는 구성원의 첫 `attach`는 token을 바꾸지 않는다. | Standalone은 켠 뒤에야 ID를 알 수 있다. 이때 token을 바꾸면 이미 일하는 역할의 `pair_send`와 `pair_wait`가 `pair_token_invalid`로 끝난다. | ID가 있는 구성원을 깨울 때와 Mixed routing은 지금처럼 새 token을 준다. |
 | O27 | bridge의 차례 안내에 허용값을 넣고, 형식을 고치게 할 때 틀린 필드와 기대값을 알린다. | 실제 실행에서 Implementer가 `hold`의 `reason` 값을 알 수 없어 두 번 틀렸고, 이어 갈 수 있는 멈춤이 되돌릴 수 없는 `format_invalid`가 됐다. native 역할은 이미 이 목록을 받는다. | 짝 기록의 형식과 다시 묻는 횟수(한 번)는 그대로다. |
 | O28 | bridge 역할에게 필수 참조의 본문을 brief로 준다. 읽기 권한은 넓히지 않는다. | 실제 실행에서 Claude bridge Implementer가 TDD 참조를 읽지 못해 수정 전에 멈췄다. domain guide는 이미 같은 방식이다. | brief가 길어진다. 256 KiB 한도 안에 있어야 한다. |
+| O29 | 짝 도구의 입력 형식 오류를 `message_invalid`와 기대하는 형식으로 알린다. | 실제 실행에서 native Codex Scouter가 맞는 token을 `tokens`가 아닌 필드로 보냈다. `pair_token_invalid`는 우회하지 말고 끝내라는 뜻이라 고칠 수 있는 실수로 짝이 멈췄다. | 형식이 맞는 틀린 token은 지금처럼 거부한다. 권한 확인의 결과는 바뀌지 않는다. |
+| O30 | 실패한 bridge의 표준 오류 끝부분을 가려서 실행 기록에 남긴다. | 실제 실행에서 Codex가 답을 쓴 뒤 종료 코드 1로 끝났는데 ARC의 기록만으로는 원인을 알 수 없었다. | 가리기는 형태로 판단하므로 완전하지 않다. 그래서 길이를 줄이고, 권한이 0600인 실행 기록에만 둔다. |
 
 ## 개정 이력
 
@@ -876,3 +880,4 @@ Claude의 "주 대화에서 2분을 넘는 MCP 호출은 background로 간다"�
 | 5 | 2026-12-30 | contract | P2-T8 | 본문의 version 10. staging 뒤 확인 차례의 표시(O25) |
 | 6 | 2026-12-30 | contract | P3-T3 | 본문의 version 11. Standalone의 첫 `attach`에서 token 유지(O26) |
 | 7 | 2026-12-30 | contract | P4 전체 | 본문의 version 12. bridge의 메시지 안내(O27)와 필수 참조의 전달(O28), plan 4의 추가 |
+| 8 | 2026-12-31 | contract | P4-T2, P4-T3 | 본문의 version 13. 짝 도구의 입력 형식 오류(O29)와 실패한 bridge의 오류 문구(O30) |

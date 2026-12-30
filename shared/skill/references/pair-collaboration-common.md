@@ -472,7 +472,7 @@ A native role receives one token in its brief and uses the tools `pair_send` and
 
 | Error code | Action |
 | --- | --- |
-| `message_invalid`, `message_too_large` | Correct the fields in `invalidFields` and send the same `seq` again. |
+| `message_invalid`, `message_too_large` | Correct the fields in `invalidFields` and send the same `seq` again. If `pair_wait` returned the code, call `pair_wait` again with the corrected input. |
 | `secret_detected` | Remove the secret and send the same `seq` again. |
 | `not_your_turn`, `turn_already_sent` | Send nothing more for that `seq`; call `pair_wait`. |
 | `pair_paused`, `pair_closed` | Call `pair_wait` and follow its status. |

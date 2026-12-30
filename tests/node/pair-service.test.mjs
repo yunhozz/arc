@@ -218,7 +218,7 @@ async function nativePair(t,over={}){
 
 test('only the actor of the turn can send',async t=>{
  const {call,tokens}=await nativePair(t),send=(token,extra={},env)=>call(sendPairMessage,{token,seq:1,kind:'work_done',body:work,...extra},env);
- assert.equal(code(await send(undefined)),'pair_token_invalid');assert.equal(code(await send(tokens.fixer+'x')),'pair_token_invalid');
+ assert.equal(code(await send(undefined)),'message_invalid');assert.equal(code(await send(tokens.fixer+'x')),'pair_token_invalid');
  assert.equal(code(await send(tokens.judge)),'not_your_turn');assert.equal(code(await send(tokens.watch)),'pair_token_invalid');
  assert.equal(code(await send(tokens.fixer,{},{ARC_BRIDGE_CHILD:'1'})),'pair_token_invalid');
  assert.equal(code(await send(tokens.fixer,{body:{...work,summary:'x'.repeat(32769)}})),'message_too_large');
@@ -228,6 +228,48 @@ test('only the actor of the turn can send',async t=>{
  assert.equal(code(await send(tokens.fixer,{body:{...work,password:'p'}})),'secret_detected');
  assert.deepEqual(await send(tokens.fixer),{accepted:true,seq:1,duplicate:false,next:'wait'});
  assert.equal((await send(tokens.fixer)).duplicate,true);assert.equal(code(await send(tokens.fixer,{body:{...work,summary:'other'}})),'turn_already_sent');
+});
+
+const badTokens={field:'tokens',problem:'invalid_value',expected:'array of 1 to 10 pair token strings'};
+const badInput={field:'input',problem:'invalid_value',expected:'only tokens and waitMs'};
+const badToken={field:'token',problem:'invalid_value',expected:'one pair token string'};
+
+test('a malformed wait names the expected form and the corrected call gets the turn',async t=>{
+ const {call,tokens}=await nativePair(t),token=tokens.fixer;
+ for(const [input,expected] of [
+  [undefined,[badTokens]],[null,[badTokens]],['x',[badTokens]],[[token],[badTokens]],[{},[badTokens]],[{waitMs:0},[badTokens]],
+  [{tokens:token},[badTokens]],[{tokens:[]},[badTokens]],[{tokens:Array(11).fill(token)},[badTokens]],[{tokens:[token,7]},[badTokens]],[{tokens:[null]},[badTokens]],
+  [{tokens:[token],waitMs:0,secretField:'role value'},[badInput]],[{pairToken:token,waitMs:0},[badTokens,badInput]],
+ ]){
+  const result=await call(waitPairTurn,input);
+  assert.deepEqual(result,{error:{code:'message_invalid',message:'message invalid',invalidFields:expected}});
+  for(const value of [token,PAIR_ID,'pairToken','secretField','role value'])assert.ok(!JSON.stringify(result).includes(value));
+ }
+ const turn=await call(waitPairTurn,{tokens:[token],waitMs:0});assert.deepEqual([turn.status,turn.seq],['your_turn',1]);
+});
+
+test('a send without one token string names the expected form and the corrected send is accepted',async t=>{
+ const {call,tokens}=await nativePair(t),message={seq:1,kind:'work_done',body:work};
+ for(const input of [undefined,null,[tokens.fixer],message,{...message,token:7},{...message,token:null},{...message,token:[tokens.fixer]},{...message,pairToken:tokens.fixer}]){
+  assert.deepEqual(await call(sendPairMessage,input),{error:{code:'message_invalid',message:'message invalid',invalidFields:[badToken]}});
+ }
+ assert.deepEqual(await call(sendPairMessage,{...message,token:tokens.fixer}),{accepted:true,seq:1,duplicate:false,next:'wait'});
+});
+
+test('a well-formed input keeps its result, and a bridge child is denied whatever the form',async t=>{
+ const {call,tokens}=await nativePair(t),denied={error:{code:'pair_token_invalid',message:'pair token invalid'}},message={seq:1,kind:'work_done',body:work};
+ for(const wrong of ['','x',tokens.fixer+'x',createPairToken(PAIR_ID).token,createPairToken('pair-ffffffffffff').token]){
+  assert.deepEqual(await call(waitPairTurn,{tokens:[wrong],waitMs:0}),denied);
+  assert.deepEqual(await call(waitPairTurn,{tokens:[wrong],waitMs:-1}),denied);
+  assert.deepEqual(await call(sendPairMessage,{...message,token:wrong}),denied);
+ }
+ assert.deepEqual(await call(waitPairTurn,{tokens:[tokens.fixer,tokens.judge],waitMs:0}),denied);
+ assert.deepEqual((await call(waitPairTurn,{tokens:[tokens.fixer],waitMs:-1})).error.invalidFields,[{field:'waitMs',problem:'invalid_value',expected:'integer from 0 through 570000'}]);
+ for(const input of [undefined,{},{pairToken:tokens.fixer},{tokens:[tokens.fixer],waitMs:0},{...message,token:tokens.fixer},{...message,token:7}]){
+  for(const tool of [waitPairTurn,sendPairMessage])assert.deepEqual(await call(tool,input,{ARC_BRIDGE_CHILD:'1'}),denied);
+ }
+ const ended=await nativePair(t,{state:'passed',endReason:'verified',turn:null});
+ assert.equal(code(await ended.call(sendPairMessage,{...message,token:ended.tokens.fixer})),'pair_closed');
 });
 
 test('wait reports the turn, the limit, a pause and the end',async t=>{

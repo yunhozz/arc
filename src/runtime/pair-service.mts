@@ -480,8 +480,11 @@ async function authenticateToken(userHome:string,token:unknown){
 }
 
 export async function sendPairMessage({userHome,env,input}:ToolRequest,deps:PairDeps={}):Promise<Dict>{
- const auth=!env.ARC_BRIDGE_CHILD&&object(input)?await authenticateToken(userHome,input.token):null;
- if(!auth||auth.match.kind!=='member'||!object(input))return toolError('pair_token_invalid');
+ if(env.ARC_BRIDGE_CHILD)return toolError('pair_token_invalid');
+ // The form is checked before the token, so this answer tells nothing about a pair.
+ if(!object(input)||typeof input.token!=='string')return toolError('message_invalid',[problem('token','one pair token string')]);
+ const auth=await authenticateToken(userHome,input.token);
+ if(!auth||auth.match.kind!=='member')return toolError('pair_token_invalid');
  const {pair,match:{role}}=auth;
  if(!isLivePair(pair))return toolError('pair_closed');
  if(pair.state==='paused')return toolError('pair_paused');
@@ -538,13 +541,24 @@ async function turnFindings(userHome:string,pair:PairRecord):Promise<Dict[]>{
  return ids.map(id=>known.get(id)??{id});
 }
 
+/** Names the expected form only: a field name or value of the role may hold its token. */
+function waitFormProblems(input:unknown):Problem[]{
+ const fields:Dict=object(input)?input:{},{tokens}=fields;
+ return [
+  ...(Array.isArray(tokens)&&tokens.length>0&&tokens.length<=10&&tokens.every(token=>typeof token==='string')?[]:[problem('tokens','array of 1 to 10 pair token strings')]),
+  ...(allowedKeys(fields,['tokens','waitMs'])?[]:[problem('input','only tokens and waitMs')])
+ ];
+}
+
 export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDeps={}):Promise<Dict>{
- if(env.ARC_BRIDGE_CHILD||!object(input)||!Array.isArray(input.tokens)||!input.tokens.length||input.tokens.length>10)return toolError('pair_token_invalid');
- const tokens=input.tokens;
+ if(env.ARC_BRIDGE_CHILD)return toolError('pair_token_invalid');
+ const problems=waitFormProblems(input);
+ if(problems.length||!object(input))return toolError('message_invalid',problems);
+ const tokens:string[]=input.tokens;
  const authenticate=async()=>Promise.all(tokens.map(token=>authenticateToken(userHome,token)));
  let auth=await authenticate();
  if(auth.some(item=>!item)||tokens.length>1&&auth.some(item=>item?.match.kind==='member'))return toolError('pair_token_invalid');
- if(!allowedKeys(input,['tokens','waitMs'])||!optional(input,'waitMs',value=>integer(value,0,570000)))return toolError('message_invalid',[problem('waitMs','integer from 0 through 570000')]);
+ if(!optional(input,'waitMs',value=>integer(value,0,570000)))return toolError('message_invalid',[problem('waitMs','integer from 0 through 570000')]);
  const now=clock(deps),end=now()+(input.waitMs??570000);
  const restarted=new Set<string>();
  for(;;){
