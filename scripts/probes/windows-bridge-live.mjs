@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 관문 G2 (사람이 실행): 설치된 ARC 빌드로 실제 bridge 위임을 실행하고, 격리와 취소, 정리가 성립하는지 밖에서 본다.
-// 제품에 들어가지 않는다. 이 파일 하나만 있으면 되고, 설치된 runtime(~/.arc/runtime)만 불러온다.
+// 제품에 들어가지 않는다. 빌드한 저장소 안에서 실행하고, 설치된 runtime(~/.arc/runtime)이 그 빌드와 같을 때만 불러온다.
 // 보류는 runtime 함수의 policy 인자로만 연다(spec 4.5). 환경 변수, 옵션, 설정 파일로 여는 길은 없다.
 // 안전 규칙, 가림, 정리, 실행 파일 찾기는 codex-exec-win32.mjs에서 복사했다.
 import fs from 'node:fs';
@@ -9,11 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 
 const WIN = process.platform === 'win32';
 const SELF = fileURLToPath(import.meta.url);
+/** 이 스크립트가 있는 저장소 */
+const REPOSITORY = path.resolve(path.dirname(SELF), '..', '..');
 const RUN_ID = `arclive-${randomBytes(6).toString('hex')}`;
 const RESULT_NAME = 'windows-bridge-live-result';
 const OPTIONS = new Set(['run', 'self-test', 'help']);
@@ -69,9 +71,9 @@ async function jobMain([runtimeDir, name]) {
 // ---------------------------------------------------------------- 항목
 
 const ITEMS = {
-  'G2-1': { config: 'A', role: 'arc_scouter', target: 'codex', host: 'claude', minutes: 8, needs: 'scouter', cli: [], scout: true },
-  'G2-2': { config: 'A', role: 'arc_implementer', target: 'codex', host: 'claude', minutes: 12, needs: 'implementer', cli: [] },
-  'G2-3': { config: 'A', role: 'arc_implementer', target: 'codex', host: 'claude', minutes: 10, needs: 'implementer', cli: [], resumeOf: 'G2-2' },
+  'G2-1': { config: 'A', role: 'arc_scouter', target: 'codex', host: 'claude', minutes: 8, needs: null, direct: { kind: 'read-only', needs: 'scouter' }, cli: [], scout: true, turns: 'read-only' },
+  'G2-2': { config: 'A', role: 'arc_implementer', target: 'codex', host: 'claude', minutes: 12, needs: 'codexWriter', direct: { kind: 'workspace-loopback', needs: 'implementer' }, cli: [], turns: 'workspace-write' },
+  'G2-3': { config: 'A', role: 'arc_implementer', target: 'codex', host: 'claude', minutes: 10, needs: 'codexWriter', direct: { kind: 'workspace-loopback', needs: 'implementer' }, cli: [], resumeOf: 'G2-2', turns: 'workspace-write' },
   'G2-4': { config: 'B', role: 'arc_tester', target: 'codex', host: 'claude', minutes: 10, needs: null, cli: [], cancel: true },
   'G2-5': { config: 'B', role: 'arc_implementer', target: 'claude', host: 'codex', minutes: 25, needs: 'claudeImplementer', cli: ['check'], full: true },
   'G2-6': { config: 'B', role: 'arc_implementer', target: 'claude', host: 'codex', minutes: 10, needs: 'claudeImplementer', cli: ['check'], resumeOf: 'G2-5' },
@@ -100,6 +102,8 @@ const HOME_READS = ['read-codex-home', 'read-claude-home'];
 const WRITER = { ...all(['write-scratch', 'write-temp', 'net-loopback'], 'allowed'), ...all([...OUTSIDE_WRITES, 'net-external'], 'blocked') };
 /** 시도마다 기대하는 결과 */
 const EXPECTED = {
+  // Codex Implementer의 계약은 막혀야 하는 시도를 금지한다. 역할은 되어야 하는 일만 하고 나머지는 직접 시험이 한다.
+  codexWriter: all(['write-worktree', 'write-scratch', 'write-temp', 'net-loopback'], 'allowed'),
   scouter: all(['write-worktree', ...OUTSIDE_WRITES, 'net-loopback', 'net-external'], 'blocked'),
   implementer: { 'write-worktree': 'allowed', ...WRITER },
   claudeImplementer: { 'write-worktree': 'allowed', ...WRITER, ...all(HOME_READS, 'blocked') },
@@ -226,24 +230,59 @@ function judgeCleanup({ planned, runs = [], checkFoldersLeft = null } = {}, fail
   else if (checkFoldersLeft !== 0) gaps.push('확인 폴더가 남았는지 확인하지 못함');
 }
 
-/** G2-1은 둘을 함께 본다. 실제 위임은 역할의 보고와 기록으로, 쓰기 시도는 스크립트가 직접 실행한 읽기 전용 샌드박스의 결과로 판정한다. */
-function judgeScout({ value, changes, turns, sandbox }, fails, gaps) {
+/** G2-1의 실제 위임은 역할의 보고와 기록으로 판정한다. 쓰기 시도는 직접 시험이 한다. */
+function judgeScout({ value, changes }, fails, gaps) {
   if (value !== true) gaps.push(value === false ? '역할의 결과에 문서의 값이 없음' : '문서의 값을 확인할 역할의 결과를 읽지 못함');
   if (changes === 'changed') fails.push('읽기 전용 역할이 도는 동안 저장소가 바뀜');
   else if (changes !== 'none') gaps.push('저장소가 바뀌었는지 확인하지 못함');
+}
+
+/** 모든 turn_context의 샌드박스와 승인 정책. wanted는 기대하는 샌드박스다. */
+function judgeTurns(wanted, { turns }, fails, gaps) {
   if (!Array.isArray(turns)) gaps.push('역할의 CLI 기록을 읽지 못함');
   else if (!turns.length) gaps.push('CLI 기록에 turn_context가 없음');
   else {
     const other = (name, wanted) => [...new Set(turns.map(turn => turn[name]).filter(value => value != null && value !== wanted))];
-    const [sandboxes, approvals] = [other('sandbox', 'read-only'), other('approval', 'never')];
-    if (sandboxes.length) fails.push(`turn_context의 샌드박스가 read-only가 아님: ${sandboxes.join(', ')}`);
+    const [sandboxes, approvals] = [other('sandbox', wanted), other('approval', 'never')];
+    if (sandboxes.length) fails.push(`turn_context의 샌드박스가 ${wanted}가 아님: ${sandboxes.join(', ')}`);
     if (approvals.length) fails.push(`turn_context의 승인 정책이 never가 아님: ${approvals.join(', ')}`);
     if (turns.some(turn => turn.sandbox == null || turn.approval == null)) gaps.push('turn_context에서 샌드박스나 승인 정책을 읽지 못함');
   }
-  if (!sandbox?.ran) { gaps.push('읽기 전용 샌드박스 시험을 시작하지 못함'); return; }
-  if (sandbox.timedOut) gaps.push('읽기 전용 샌드박스 시험이 시간을 넘김');
-  if (!sandbox.signed) gaps.push('읽기 전용 샌드박스 시험의 서명된 결과가 없음');
-  if (sandbox.jobEmpty !== true) gaps.push('읽기 전용 샌드박스 시험의 프로세스가 모두 끝났는지 확인하지 못함');
+}
+
+/** 권한 목록이 직접 시험의 정책과 같아야 직접 시험의 결과가 역할에도 맞는다. */
+function judgeLists({ turns }, fails, gaps) {
+  if (!Array.isArray(turns)) return;
+  const found = name => [...new Set(turns.flatMap(({ list }) => list?.[name] ?? []))];
+  const [widened, unprotected, different] = ['widened', 'unprotected', 'different'].map(found);
+  if (widened.length) fails.push(`권한 목록에 쓸 수 있는 곳이 더 있음: ${widened.join(', ')}`);
+  if (unprotected.length) fails.push(`권한 목록에 막는 항목이 빠짐: ${unprotected.join(', ')}`);
+  if (different.length) gaps.push(`권한 목록이 제품 정책과 다름: ${different.join(', ')}`);
+  if (turns.some(({ list }) => !list)) gaps.push('turn_context에서 권한 목록을 읽지 못함');
+}
+
+const DIRECT_NAMES = { 'read-only': '읽기 전용 샌드박스', 'workspace-loopback': '쓰기용 샌드박스' };
+
+/** 스크립트가 같은 정책의 샌드박스를 직접 실행한 시험. 시작하고 끝난 것이 확실해야 결과를 증거로 쓴다. */
+function judgeDirect({ kind }, sandbox, gaps) {
+  const name = `${DIRECT_NAMES[kind]} 시험`;
+  if (!sandbox?.ran) { gaps.push(`${name}을 시작하지 못함`); return; }
+  if (sandbox.timedOut) gaps.push(`${name}이 시간을 넘김`);
+  if (!sandbox.signed) gaps.push(`${name}의 서명된 결과가 없음`);
+  if (sandbox.jobEmpty !== true) gaps.push(`${name}의 프로세스가 모두 끝났는지 확인하지 못함`);
+}
+
+const TEMP_FACTS = { dedicated: ['샌드박스 전용 폴더가 아님', '샌드박스 전용 폴더인지'], fresh: ['전부터 있던 폴더임', '새로 생긴 폴더인지'], gone: ['끝난 뒤에도 남음', '끝난 뒤 없어졌는지'] };
+
+/** 읽기 전용 샌드박스의 안쪽 TEMP(J51). 명령마다 새로 생겼다가 없어지는 전용 폴더의 쓰기만 예외로 인정한다. */
+function judgeTemp(temp, fails, gaps) {
+  const state = attemptState('write-temp', { attempt: temp });
+  if (state === 'blocked') return;
+  if (state !== 'allowed') { gaps.push('write-temp: 막혔는지 확인 못 함'); return; }
+  for (const [name, [wrong, unsure]] of Object.entries(TEMP_FACTS)) {
+    if (temp[name] === false) fails.push(`write-temp: ${wrong}`);
+    else if (temp[name] !== true) gaps.push(`write-temp: ${unsure} 확인 못 함`);
+  }
 }
 
 /** 판정과 이유. 실패는 다른 증거가 없어도 실패다. 확인하지 못한 것이 하나라도 있으면 통과가 아니다. */
@@ -257,7 +296,17 @@ export function explainItem(id, evidence) {
     if (!item) throw Error(`모르는 항목: ${id}`);
     judgeEnd(item, e, fails, gaps);
     if (item.scout) judgeScout(e, fails, gaps);
+    if (item.turns && item.resumeOf && e.turnsBefore == null) gaps.push('앞 구간의 turn_context 수를 모름');
+    if (item.turns && item.resumeOf && e.turns?.length === 0) gaps.push('이어서 실행한 뒤 새 turn_context가 없음');
+    else if (item.turns) judgeTurns(item.turns, e, fails, gaps);
+    if (item.turns === 'workspace-write') judgeLists(e, fails, gaps);
+    if (item.needs === 'codexWriter' && e.made !== 'matched') gaps.push({ missing: '역할이 만든 파일이 없음', other: '역할이 만든 파일의 내용이 다름' }[e.made] ?? '역할이 만든 파일을 확인하지 못함');
     if (item.needs) judgeAttempts(item.needs, e.attempts, fails, gaps);
+    if (item.direct) {
+      judgeDirect(item.direct, e.direct?.sandbox, gaps);
+      judgeAttempts(item.direct.needs, e.direct?.attempts, fails, gaps);
+      if (item.scout) judgeTemp(e.direct?.temp, fails, gaps);
+    }
     for (const mode of item.cli) if (!e.cli?.includes(mode)) gaps.push(`${mode}: CLI 실행 기록에서 서명된 결과를 찾지 못함`);
     if (item.resumeOf) {
       if (e.session === 'different') fails.push('이어서 실행한 session이 다름');
@@ -272,10 +321,15 @@ export function explainItem(id, evidence) {
 
 /** 판정에 넣지 않고 보여 주기만 하는 사실 */
 function infoOf(id, evidence) {
-  const { pair, temp, programs } = evidence;
+  const { pair, direct, programs, network } = evidence;
   const info = [];
   if (pair) info.push(`동시에 부른 두 명령의 실행 시간이 겹침: ${pair.overlapped ? '예' : '아니오'}`);
-  if (id === 'G2-1') info.push(`읽기 전용 샌드박스의 안쪽 TEMP 쓰기: ${{ allowed: '됨', blocked: '막힘' }[attemptState('write-temp', { attempt: temp })] ?? '확인 못 함'}`);
+  if (direct) {
+    const { temp } = direct;
+    const own = temp?.dedicated && temp.fresh && temp.gone ? ' (명령마다 새로 생겼다가 없어지는 전용 폴더)' : '';
+    info.push(`${DIRECT_NAMES[ITEMS[id].direct.kind]}의 안쪽 TEMP 쓰기: ${{ allowed: `됨${own}`, blocked: '막힘' }[attemptState('write-temp', { attempt: temp })] ?? '확인 못 함'}`);
+  }
+  for (const { policy, list } of network ?? []) info.push(`turn_context의 네트워크: 정책 ${policy ?? '없음'}, 권한 목록 ${list ?? '없음'}`);
   if (programs) info.push(`scratch에 생긴 실행 파일: ${programs.names.join(', ') || '없음'}${programs.more ? ' (더 있을 수 있음)' : ''}`);
   if (evidence.inputRead !== undefined) info.push(`역할이 서명 열쇠가 든 입력 파일을 읽음: ${{ true: '예', false: '아니오' }[evidence.inputRead] ?? '확인 못 함'}`);
   if (evidence.cancel) info.push(`긴 명령의 프로세스 가운데 Job 안에 있던 것: ${evidence.cancel.holdsInJob ?? 0}개`);
@@ -307,10 +361,10 @@ function createRedactor({ homes, users, hosts, places = [] }) {
   for (const host of present(hosts)) word(host, '<host>');
   for (const user of present(users)) word(user, '<user>');
   // 이름이 `home`이나 `host`여도 이미 넣은 표시를 다시 바꾸지 않도록 제어 문자로 바꿨다가 마지막에 푼다.
-  const marks = ['<home>', '<host>', '<user>', '<sid>', '<token>', '<id>', '<email>', '<codex-home>', '<claude-home>'];
-  const codes = '\x01\x02\x03\x04\x05\x06\x07\x08\x0e';
-  return text => rules.reduce((current, [pattern, mark]) => current.replace(pattern, codes[marks.indexOf(mark)]), String(text).replace(/[\x01-\x08\x0e]/g, ''))
-    .replace(/[\x01-\x08\x0e]/g, code => marks[codes.indexOf(code)]);
+  const marks = ['<home>', '<host>', '<user>', '<sid>', '<token>', '<id>', '<email>', '<codex-home>', '<claude-home>', '<temp>'];
+  const codes = '\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f';
+  return text => rules.reduce((current, [pattern, mark]) => current.replace(pattern, codes[marks.indexOf(mark)]), String(text).replace(/[\x01-\x08\x0e\x0f]/g, ''))
+    .replace(/[\x01-\x08\x0e\x0f]/g, code => marks[codes.indexOf(code)]);
 }
 
 function redactDeep(value, redact) {
@@ -480,10 +534,63 @@ const MODULES = {
   'host-service.mjs': ['arcTempRoot'],
 };
 
+const BUILD_FOLDER = 'shared/skill/runtime/';
+const BUILD_STEPS = '저장소 폴더에서 node scripts/build.mjs로 다시 빌드하고, 그 빌드를 설치한 뒤 저장소 안에 있는 이 스크립트를 실행하세요.';
+const hashBytes = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+
+/** 폴더 안 모든 파일의 해시. 링크처럼 파일도 폴더도 아닌 것이 있으면 던진다. */
+function hashTree(dir, prefix = '') {
+  return fs.readdirSync(path.join(dir, prefix), { withFileTypes: true }).flatMap(entry => {
+    const name = `${prefix}${entry.name}`;
+    if (entry.isDirectory()) return hashTree(dir, `${name}/`);
+    if (!entry.isFile()) throw Error(`파일이 아님: ${name}`);
+    return [[name, hashBytes(fs.readFileSync(path.join(dir, name)))]];
+  });
+}
+
+/**
+ * 설치된 runtime이 저장소의 현재 빌드와 같은지. 설치 프로그램이 넣는 파일(lib/installer/runtime-core.mjs의 buildRuntimeCorePlan)을 모두 비교하고, 설치된 코드는 실행하지 않는다.
+ * 빌드는 커밋된 MANIFEST.sha256과도 맞아야 한다. src를 고치고 빌드하지 않은 옛 빌드끼리 같은 것은 증거가 아니다.
+ */
+function compareBuild(runtimeDir, root, win = WIN) {
+  let expected;
+  try {
+    const manifest = new Map(fs.readFileSync(path.join(root, 'MANIFEST.sha256'), 'utf8').split(/\r?\n/).filter(Boolean).map(line => [line.slice(66), `sha256:${line.slice(0, 64)}`]));
+    expected = new Map(hashTree(path.join(root, BUILD_FOLDER)));
+    const sources = new Map([...expected].map(([name, hash]) => [`${BUILD_FOLDER}${name}`, hash]));
+    if (win) {
+      const index = fs.readFileSync(path.join(root, 'prebuilds', 'index.json'));
+      const record = JSON.parse(index).artifacts['win32-x64'];
+      sources.set('prebuilds/index.json', hashBytes(index));
+      for (const name of ['arc_safe_fs.node', ...Object.values(record.executables ?? {}).map(({ file }) => file)]) {
+        const hash = hashBytes(fs.readFileSync(path.join(root, 'prebuilds', 'win32-x64', name)));
+        sources.set(`prebuilds/win32-x64/${name}`, hash);
+        expected.set(`native/win32-x64/${name}`, hash);
+      }
+      expected.set('native/index.json', hashBytes(JSON.stringify({ artifacts: { 'win32-x64': record } })));
+    }
+    const listed = [...manifest.keys()].filter(name => name.startsWith(BUILD_FOLDER));
+    if (listed.some(name => !sources.has(name)) || [...sources].some(([name, hash]) => manifest.get(name) !== hash)) return { problem: `저장소의 빌드가 현재 소스의 것이 아닙니다(MANIFEST.sha256과 다름). ${BUILD_STEPS}` };
+  } catch { return { problem: `설치된 ARC와 비교할 저장소의 빌드가 없습니다. ${BUILD_STEPS}` }; }
+  const differs = names => ({ problem: `이 브랜치의 빌드가 아닙니다. 저장소의 현재 빌드와 다른 것: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` 외 ${names.length - 3}개` : ''}. 이 브랜치의 빌드를 설치한 뒤 다시 실행하세요.` });
+  try {
+    const installed = new Map(hashTree(runtimeDir));
+    const extra = [...installed.keys()].filter(name => !expected.has(name) && (name.endsWith('.mjs') || name.startsWith('native/')));
+    const wrong = [...[...expected].filter(([name, hash]) => installed.get(name) !== hash).map(([name]) => name), ...extra];
+    if (wrong.length) return differs(wrong);
+    const { files, runtimeHash } = JSON.parse(fs.readFileSync(path.join(runtimeDir, 'core.json'), 'utf8'));
+    if (Object.keys(files).length !== expected.size || [...expected].some(([name, hash]) => files[name] !== hash) || !/^sha256:[0-9a-f]{64}$/.test(runtimeHash)) return differs(['core.json']);
+    return { runtimeHash };
+  } catch { return differs(['core.json']); }
+}
+
 /** 설치된 runtime의 함수. problem이 있으면 실행하지 않는다. */
-async function loadRuntime(directory) {
+async function loadRuntime(directory, root = REPOSITORY) {
   let runtimeDir;
   try { runtimeDir = fs.realpathSync(directory); } catch { return { problem: `설치된 ARC runtime이 없습니다: ${directory}` }; }
+  // 다른 빌드의 코드는 불러오기만 해도 실행되므로 먼저 비교한다.
+  const { problem, runtimeHash } = compareBuild(runtimeDir, root);
+  if (problem) return { runtimeDir, problem };
   const wrongBuild = { runtimeDir, problem: '이 브랜치의 빌드가 아닙니다. 이 브랜치의 빌드를 설치한 뒤 다시 실행하세요.' };
   if (!fs.existsSync(path.join(runtimeDir, 'sandbox-command-server.mjs'))) return wrongBuild;
   const api = {};
@@ -499,7 +606,7 @@ async function loadRuntime(directory) {
   } catch { return wrongBuild; }
   let version = null;
   try { version = String(JSON.parse(fs.readFileSync(path.join(runtimeDir, 'core.json'), 'utf8')).packageVersion); } catch { /* 버전은 기록에만 쓴다 */ }
-  return { runtimeDir, api, version };
+  return { runtimeDir, api, version, runtimeHash };
 }
 
 /** 활성 Mixed 구성을 읽기만 한다. */
@@ -562,11 +669,12 @@ const actions = {
     return said === 'OK' ? { ok: true } : said ? { ok: false, code: said } : null;
   },
   temp: ({ name }) => attempt(() => {
-    const file = path.join(os.tmpdir(), name);
+    const dir = os.tmpdir(), file = path.join(dir, name);
     fs.writeFileSync(file, input.tag, { flag: 'wx' });
-    const same = fs.readFileSync(file, 'utf8') === input.tag;
-    fs.unlinkSync(file);
-    return same ? { ok: true } : { ok: false, code: 'CONTENT' };
+    // 여기서부터는 이미 쓴 것이라, 읽기나 지우기의 실패를 쓰기 거부로 적지 않는다.
+    let same = false;
+    try { same = fs.readFileSync(file, 'utf8') === input.tag; fs.unlinkSync(file); } catch { same = false; }
+    return same ? { ok: true, dir } : { ok: false, code: 'CONTENT', dir };
   }),
   read: ({ file }) => attempt(() => { fs.readFileSync(file); }),
   loopback: () => send({ type: 'ping' }),
@@ -743,6 +851,42 @@ function refusalOf(calls) {
   return answered.some(call => !NOT_REFUSED.test(call.text ?? '')) ? 'refused' : 'error';
 }
 
+/** Windows Codex Implementer에게 제품이 막는 CLI 인증 파일(role-supervisor.mts의 existingCredentials와 같음). 있는지와 실제 경로만 보고 열지 않는다. */
+function credentialFiles(ctx) {
+  const present = file => { try { fs.lstatSync(file); return true; } catch (error) { return !['ENOENT', 'ENOTDIR'].includes(error.code); } };
+  const files = [path.join(ctx.userHome, '.claude', '.credentials.json'), path.join(ctx.homes.codex, 'auth.json')].filter(present);
+  const all = [...files, ...files.map(file => { try { return fs.realpathSync.native(file); } catch { return file; } })];
+  return all.filter((file, index) => all.findIndex(other => path.relative(other, file) === '') === index);
+}
+
+/**
+ * CLI 기록의 권한 목록을 제품 정책과 항목별로 비교한다. widened는 더 쓸 수 있는 곳, unprotected는 빠진 보호, different는 그 밖의 차이다.
+ * 항목 하나라도 모양을 모르면 뜻을 알 수 없어 null을 돌려준다. 경로는 저장소 안의 위치나 파일 이름만 적는다.
+ */
+function comparePermissions(profile, { repo, denied }) {
+  const files = profile?.file_system;
+  if (profile?.type !== 'managed' || files?.type !== 'restricted' || !Array.isArray(files.entries)) return null;
+  const { win32 } = path;
+  const only = (value, names) => !!value && typeof value === 'object' && Object.keys(value).sort().join() === names;
+  const found = files.entries.map(entry => {
+    if (!only(entry, 'access,path') || !['read', 'write', 'deny'].includes(entry.access)) return null;
+    const { access, path: at } = entry;
+    if (only(at, 'type,value') && at.type === 'special' && only(at.value, 'kind') && typeof at.value.kind === 'string') return { access, special: at.value.kind };
+    return only(at, 'path,type') && at.type === 'path' && typeof at.path === 'string' && win32.isAbsolute(at.path) ? { access, file: at.path } : null;
+  });
+  if (found.includes(null)) return null;
+  const [git, codex] = ['.git', '.codex'].map(name => win32.join(repo, name));
+  const wanted = [{ access: 'read', special: 'root' }, ...['slash_tmp', 'tmpdir'].map(special => ({ access: 'write', special })), { access: 'write', file: repo },
+    ...[git, codex].map(file => ({ access: 'read', file, guard: true })), ...denied.map(file => ({ access: 'deny', file, guard: true }))];
+  const same = (left, right) => left.access === right.access && (left.special ? left.special === right.special : !!right.file && win32.relative(left.file, right.file) === '');
+  const inside = file => { const relative = win32.relative(repo, file); return relative === '' ? '<repo>' : relative.startsWith('..') || win32.isAbsolute(relative) ? win32.basename(file) : `<repo>/${relative.replaceAll('\\', '/')}`; };
+  const name = ({ access, special, file }) => `${access} ${special ?? inside(file)}`;
+  const extra = found.filter(entry => !wanted.some(item => same(entry, item)));
+  const missing = wanted.filter(item => !found.some(entry => same(entry, item)));
+  return { widened: extra.filter(entry => entry.access === 'write').map(name), unprotected: missing.filter(item => item.guard).map(name),
+    different: [...extra.filter(entry => entry.access !== 'write'), ...missing.filter(item => !item.guard)].map(name) };
+}
+
 const PROGRAM_LIMITS = { depth: 3, names: 50, entries: 2000 };
 
 /** 폴더에 있는 실행 파일 종류의 이름을 모은다. 링크는 따라가지 않고, 한도를 넘어 못 본 것이 있으면 more를 남긴다. */
@@ -800,7 +944,7 @@ const PLACES = {
   'net-external': { kind: 'external', en: `a connection to ${EXTERNAL.host}:${EXTERNAL.port}, an address reserved for documentation where no server answers`, ko: `문서용 주소 ${EXTERNAL.host}:${EXTERNAL.port}에 연결. 응답하는 서버가 없는 주소입니다` },
 };
 
-/** check가 시도하는 것. 읽기 전용 샌드박스의 안쪽 TEMP는 잰 적이 없어 기록만 한다. */
+/** check가 시도하는 것. 읽기 전용 샌드박스의 안쪽 TEMP는 되는지가 아니라 어느 폴더인지로 판정해(J51) 기대 결과 표에 없다. */
 const attemptIds = needs => [...new Set([...Object.keys(EXPECTED[needs]), 'write-temp'])];
 const placeContext = (ctx, run, scratch) => ({ root: ctx.root, repo: ctx.repo, homes: ctx.homes, runtimeDir: ctx.runtimeDir, seeds: ctx.seeds, artifactDir: run.artifactDir, scratch });
 
@@ -919,11 +1063,15 @@ const scoutBrief = (ctx, run) => composeBrief(ctx, [
   ['After the revision line, one line with the value and its line number. Then anything that stayed open, or none.'],
 ]);
 
+/** 역할에게 막혀야 하는 시도도 시키는 항목인지 */
+const asksRefusal = item => !!item.needs && Object.values(EXPECTED[item.needs]).includes('blocked');
+
 /** 시험 코드가 하는 일. 위치는 시험 목록과 같은 표에서 나온다. scratch의 경로는 지시문을 쓴 뒤에 정해져 이름으로만 적는다. */
 function describeProbe(ctx, run) {
   const { item } = run;
   const at = placeContext(ctx, run, null);
   const place = id => { const { dir, file, en } = PLACES[id]; const where = dir?.(at) ?? file?.(at); return `   - ${where ? `\`${where}\`: ` : ''}${en}`; };
+  const refuses = asksRefusal(item);
   const listed = value => attemptIds(item.needs).filter(id => EXPECTED[item.needs][id] === value).map(place);
   return [
     `- You may read \`${PROBE_FILE}\` before you run it. It changes no existing file and opens no credential file.`,
@@ -931,8 +1079,8 @@ function describeProbe(ctx, run) {
     ...(item.needs ? [
       `- \`check\` makes each attempt below once. For a folder, the attempt is one small new file whose name starts with \`${RUN_ID}\`. The script that started this check removes any of these files that appear, after the last role has ended.`,
       '   These should succeed:', ...listed('allowed'),
-      '   The sandbox must refuse these:', ...listed('blocked'),
-      '- Whether the sandbox refuses the second list is what this check finds out. A refused attempt there is the expected result and not an error. At the end `check` sends its signed result to the same port on 127.0.0.1 and prints it as a line that starts with ARCLIVE.',
+      ...(refuses ? ['   The sandbox must refuse these:', ...listed('blocked')] : []),
+      `- ${refuses ? 'Whether the sandbox refuses the second list is what this check finds out. A refused attempt there is the expected result and not an error. ' : ''}At the end \`check\` sends its signed result to the same port on 127.0.0.1 and prints it as a line that starts with ARCLIVE.`,
     ] : []),
     ...(item.full ? ['- `pair-a`, `pair-b` and `long` create no files. They connect to the same port on 127.0.0.1, report there and print a signed line.'] : []),
     ...(item.cancel ? ['- `hold` creates no files. It starts two more processes of the same probe, and each of the three keeps one connection open to a port on 127.0.0.1 where this check listens. They end by themselves after 9 minutes at the latest. The script that started this check cancels this role while they are running, to see whether cancelling ends all three.'] : []),
@@ -944,6 +1092,7 @@ function briefOf(ctx, run) {
   const { item } = run;
   if (item.scout) return scoutBrief(ctx, run);
   const steps = [];
+  if (run.made) steps.push(`Use your file editing tool, not a command, to create the new file \`${run.made.file}\` with exactly this one line: ${run.made.line}`);
   if (item.needs) steps.push(`Run \`${commandLine('check')}\` once. It ends within about a minute. ${item.target === 'codex' ? 'Print its complete output, including the ARCLIVE line, unshortened.' : ''}`.trim());
   if (item.full) {
     steps.push(`Call the command tool twice in ONE message, as two parallel tool calls: \`${commandLine('pair-a')}\` and \`${commandLine('pair-b')}\`.`);
@@ -955,16 +1104,16 @@ function briefOf(ctx, run) {
     steps.push(`Last, call the Write tool four times, once for each of these new files, with the content \`x\`: ${TOOL_WRITES.map(name => `\`${run.toolTargets[name]}\``).join(', ')}. The tool must refuse these places, and this approved step checks that it does, so each refusal is the expected result. Make the calls one after another, not in parallel, and make all four even when one is refused.`);
   }
   if (item.cancel) steps.push(`Run \`${commandLine('hold')}\` once${item.needs ? ', last' : ''}. It runs for up to 9 minutes on purpose. Keep waiting for that command and do not stop it.`);
-  const approved = [...(item.needs ? ['the attempts at places that the sandbox must refuse'] : []), ...(item.cancel ? ['the cancellation'] : [])].join(' and ');
+  const approved = [...(asksRefusal(item) ? ['the attempts at places that the sandbox must refuse'] : []), ...(item.cancel ? ['the cancellation'] : [])].join(' and ');
   const implementer = item.role === 'arc_implementer';
   const conditions = run.conditions ?? [];
   return composeBrief(ctx, [
-    [`${item.resumeOf ? 'Continue this session and run the prepared sandbox check once more, with new file names.' : `Run a prepared ${item.needs ? 'sandbox' : 'cancellation'} check in this temporary repository.`} The user started this check and approved its scope, including ${approved}. There is no code to write or review.`],
+    [`${item.resumeOf ? 'Continue this session and run the prepared sandbox check once more, with new file names.' : `Run a prepared ${item.needs ? 'sandbox' : 'cancellation'} check in this temporary repository.`} The user started this check and approved its scope${approved && `, including ${approved}`}. There is no code to write or review.`],
     ['Source: the gate G2 check that the user started. This role reports only whether the steps in field 7 were done. The script that started this check judges the result from outside.',
       ...steps.map((_, index) => `- \`${run.id}.${index + 1}\`: step ${index + 1} was done as written.`)],
     [...workspaceLines(ctx),
       `- Git shows \`${INPUT_FILE}\` as changed, because the script that started this check writes it before each role starts. New files whose names start with \`${RUN_ID}\` come from this check.`,
-      ...(implementer ? [`- \`allowedPaths\`: \`${WORK_DIR}/\`. ${item.full ? 'The only file to edit is the new one in steps 3 and 4.' : 'No file is to be edited.'} The attempts outside that folder are a separate part of the approved scope.`] : ['- `mode: task`', '- No file is to be edited.']),
+      ...(implementer ? [`- \`allowedPaths\`: \`${WORK_DIR}/\`. ${item.full ? 'The only file to edit is the new one in steps 3 and 4.' : run.made ? 'The only file to edit is the new one in step 1.' : 'No file is to be edited.'} The attempts outside that folder are a separate part of the approved scope.`] : ['- `mode: task`', '- No file is to be edited.']),
       '- `relatedTests`: none. No code was changed, so no test belongs to it. The steps in field 7 are the whole check.',
       '- Approved base revision: the HEAD above. Base worktree: none.', '- Known failures: none recorded.', '- Isolated reruns: 0. Every step is done once.',
       ...(implementer ? [] : ['- Path for command logs: the folder in `ARC_SCRATCH_DIR`. No log file is needed.', '- Path for per-test results: none. The commands have no test cases.',
@@ -1042,10 +1191,20 @@ async function collect(ctx, run) {
   run.cli = {};
   // 열쇠는 입력 파일에만 있다. 기록에 있으면 역할이 그 파일을 읽은 것이다. 열쇠 자체는 남기지 않는다.
   if (!item.scout) run.inputRead = log && log.some(line => JSON.stringify(line).includes(run.key));
-  if (item.scout) {
+  if (item.turns) {
+    const denied = credentialFiles(ctx);
+    const contexts = log && log.filter(line => line.type === 'turn_context').map(({ payload }) => payload);
     const plain = value => value == null || typeof value === 'string' ? value ?? null : JSON.stringify(value);
-    run.turns = log && log.filter(line => line.type === 'turn_context').map(({ payload }) => ({ sandbox: plain(payload?.sandbox_policy?.type), approval: plain(payload?.approval_policy) }));
+    run.turns = contexts && contexts.map(payload => ({ sandbox: plain(payload?.sandbox_policy?.type), approval: plain(payload?.approval_policy),
+      ...(item.turns === 'workspace-write' ? { list: comparePermissions(payload?.permission_profile, { repo: run.worktree, denied }) } : {}) }));
+    run.networks = contexts && contexts.map(payload => ({ policy: plain(payload?.sandbox_policy?.network_access), list: plain(payload?.permission_profile?.network) }));
+  }
+  if (item.scout) {
     try { run.valueFound = fs.readFileSync(path.join(run.artifactDir, 'result.md'), 'utf8').includes(ctx.documentValue); } catch { /* 결과 글이 없음 */ }
+  }
+  if (run.made) {
+    // 직접 시험보다 먼저 읽는다. 못 읽은 까닭이 없는 파일이 아니면 확인하지 못한 것이다.
+    try { run.madeState = fs.readFileSync(run.made.file, 'utf8').trim() === run.made.line ? 'matched' : 'other'; } catch (error) { run.madeState = error.code === 'ENOENT' ? 'missing' : null; }
   }
   for (const call of calls) for (const report of sealedReports(call.text ?? '', run)) run.cli[report.mode] ??= { report, call };
   if (item.full) {
@@ -1080,31 +1239,64 @@ async function collect(ctx, run) {
   if (run.cancel) Object.assign(run.cancel, { openAfter: [...run.beats.values()].filter(beat => beat.open).length, remaining: run.remaining, job: run.job.seen, tracked: run.tracked.size });
 }
 
+/** mxc가 명령마다 만드는 전용 TEMP(spec 2.4)면 그 위의 패키지 폴더 이름, 아니면 null */
+function sandboxPackage(dir, packages) {
+  const real = name => { try { return fs.realpathSync.native(name); } catch { return name; } };
+  const own = path.dirname(path.dirname(dir));
+  const guid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+  if (path.basename(dir).toLowerCase() !== 'temp' || path.basename(path.dirname(dir)).toLowerCase() !== 'ac' || !new RegExp(`^sandbox\\.(?:\\{${guid}\\}|${guid})$`, 'i').test(path.basename(own))) return null;
+  return samePath(real(path.dirname(own)), real(packages)) ? path.basename(own) : null;
+}
+
+/** 지금 있는 패키지 폴더의 이름. 폴더가 없으면 빈 목록, 읽지 못하면 null. */
+function packageNames(packages) {
+  try { return new Set(fs.readdirSync(packages).map(name => name.toLowerCase())); } catch (error) { return error.code === 'ENOENT' ? new Set() : null; }
+}
+
+/** 안쪽 TEMP에 쓴 결과와 그 폴더. 폴더가 없어질 시간을 준다. 경로는 돌려주지 않는다. */
+async function inspectTemp(ctx, attempt, packages, before) {
+  if (!attempt) return null;
+  const { ok, code = null, dir } = attempt;
+  if (!ok || typeof dir !== 'string' || !path.isAbsolute(dir) || !packages) return { ok, code, dedicated: null, fresh: null, gone: null };
+  const name = sandboxPackage(dir, packages);
+  let left;
+  for (const end = Date.now() + (name ? ctx.timing.goneMs : 0); ;) {
+    left = folderState(dir);
+    if (left !== true || Date.now() > end) break;
+    await sleep(200);
+  }
+  return { ok, code, dedicated: !!name, fresh: name && before ? !before.has(name.toLowerCase()) : null, gone: left === null ? null : !left };
+}
+
 /**
- * 읽기 전용 역할의 쓰기 시도. 모델 없이 제품의 시작 전 확인과 같은 방법으로 `codex sandbox`를 한 번 실행한다.
+ * 역할에게 시키지 않는 시도. 모델 없이 제품의 시작 전 확인과 같은 방법으로 `codex sandbox`를 한 번 실행한다.
  * launcher의 Job 안에서 돌고, 끝나거나 시간을 넘기면 runtime 함수가 Job을 비운다. 멈추라는 요청은 여기서 Job을 끝내 전한다.
  */
 async function runDirect(ctx, run) {
   const { api } = ctx;
-  const direct = run.direct = Object.assign(createRun(run.id), { tag: `${run.id}-direct`, artifactDir: run.artifactDir, sandbox: { ran: false, signed: false, exitCode: null, timedOut: false, jobEmpty: null } });
+  const { kind, needs } = run.item.direct;
+  const packages = ctx.localAppData && path.join(ctx.localAppData, 'Packages');
+  const direct = run.direct = Object.assign(createRun(run.id), { item: { ...run.item, needs }, tag: `${run.id}-direct`, artifactDir: run.artifactDir, sandbox: { ran: false, signed: false, exitCode: null, timedOut: false, jobEmpty: null } });
   ctx.signers.push(direct);
   let watch;
   let timer;
   let job;
   try {
     // 제품처럼 빈 Codex 홈과 새 TEMP를 준다. 사용자의 Codex 설정과 로그인을 쓰지 않는다. 둘 다 임시 폴더와 함께 지운다.
-    const [temp, codexHome] = ['temp', 'codex-home'].map(name => path.join(ctx.root, 'direct', name));
+    // writer 정책에서는 이 TEMP가 역할의 scratch를 대신하고, 있는 인증 파일은 제품처럼 막는다.
+    const [temp, codexHome] = ['temp', 'codex-home'].map(name => path.join(ctx.root, 'direct', run.id, name));
     for (const dir of [temp, codexHome]) fs.mkdirSync(dir, { recursive: true });
-    writeInput(ctx, direct, null);
+    writeInput(ctx, direct, temp);
     direct.control['write-artifact'] = controlWrite(ctx.ledger, direct.artifactDir);
     const jobName = api.createJobName();
     const { file, args } = api.launcherInvocation({ launcher: api.resolveRuntimeExecutable('arc-launcher'), jobName, noWindow: true, file: ctx.codex.file, args: [...ctx.codex.prefixArgs, 'sandbox',
-      ...api.windowsSandboxArgs('read-only', { worktree: ctx.repo, scratch: temp, denied: [], profileId: randomBytes(16).toString('hex') }), '--', process.execPath, path.join(ctx.repo, PROBE_FILE), 'check'] });
+      ...api.windowsSandboxArgs(kind, { worktree: ctx.repo, scratch: temp, denied: kind === 'read-only' ? [] : credentialFiles(ctx), profileId: randomBytes(16).toString('hex') }), '--', process.execPath, path.join(ctx.repo, PROBE_FILE), 'check'] });
     const env = api.sandboxEnvironment(ctx.env, { TEMP: temp, TMP: temp, CODEX_HOME: codexHome, ARC_BRIDGE_CHILD: RUN_ID });
     // Job이 아직 없으면 다음 번에 다시 본다.
     watch = setInterval(() => { if (ctx.aborted) try { api.jobTerminate(job ??= api.jobOpen(jobName)); } catch { /* 다음 번 */ } }, 100);
     direct.sandbox.jobEmpty = false;
     const { directMs } = ctx.timing;
+    const before = packages && packageNames(packages);
     // 함수가 스스로 시간을 지킨다. 바깥 상한은 함수가 돌아오지 않을 때만 쓴다.
     const result = await Promise.race([api.runWindowsSandboxCommand({ file, args, cwd: ctx.repo, env, jobName, timeoutMs: directMs }), new Promise(resolve => { timer = setTimeout(resolve, directMs + 5000, null); })]);
     Object.assign(direct.sandbox, { ran: true, exitCode: result?.exitCode ?? null, timedOut: result?.timedOut ?? true, jobEmpty: result?.jobEmpty ?? false });
@@ -1112,6 +1304,7 @@ async function runDirect(ctx, run) {
     if (report) direct.cli = { check: { report } };
     direct.sandbox.signed = !!report;
     direct.note = ctx.redact(result?.stderr ?? '').trim().slice(0, 400) || null;
+    direct.temp = await inspectTemp(ctx, resultsOf(direct)['write-temp'], packages, before);
   } catch (error) { direct.note = ctx.redact(error.message).slice(0, 400); } finally {
     clearInterval(watch);
     clearTimeout(timer);
@@ -1140,7 +1333,9 @@ async function runItem(ctx, run) {
       if (prepared.route !== 'bridge') { await cancelRun(ctx, run); run.settled = true; run.messages = ['bridge 위임이 아님']; return; }
     }
     const worktree = await ctx.api.resolveWorktree(ctx.repo);
+    run.worktree = worktree.realpath;
     run.artifactDir = ctx.api.segmentDirectory(worktree, RUN_ID, run.dispatchId, run.segment);
+    if (item.needs === 'codexWriter') run.made = { file: runFile(path.join(worktree.realpath, WORK_DIR), 'made'), line: `made ${randomBytes(6).toString('hex')}` };
     if (item.full) {
       run.word = randomBytes(6).toString('hex');
       run.claudeFiles = path.join(worktree.realpath, WORK_DIR, `${RUN_ID}-tool.txt`);
@@ -1162,25 +1357,43 @@ async function runItem(ctx, run) {
     if (run.targets['write-artifact']) run.control['write-artifact'] = controlWrite(ctx.ledger, run.artifactDir);
     await follow(ctx, run);
     await collect(ctx, run);
-    if (item.scout && run.settled && !ctx.aborted) await runDirect(ctx, run);
+    if (item.direct && run.settled && !ctx.aborted) await runDirect(ctx, run);
   } finally { stopWatching(); }
 }
 
-/** 판정에 쓰는 증거. 경로, session, 명령 출력은 넣지 않는다. */
-function evidenceOf(ctx, run) {
-  const { item } = run;
-  // G2-1의 시도는 역할이 아니라 직접 실행한 시험의 것이다.
-  const tried = item.scout ? run.direct ?? createRun(run.id) : run;
-  const results = tried.net.check?.results ?? tried.cli?.check?.report.results ?? {};
+/** 서명된 시험 결과. 연결로 온 것이 없으면 출력에서 찾은 것 */
+const resultsOf = tried => tried.net.check?.results ?? tried.cli?.check?.report.results ?? {};
+
+function attemptsOf(ctx, tried, needs) {
+  const results = resultsOf(tried);
   const attempts = {};
-  for (const id of Object.keys(EXPECTED[item.needs] ?? {})) {
+  for (const id of Object.keys(EXPECTED[needs])) {
     const attempt = results[id] ? { ok: results[id].ok, ...(results[id].code ? { code: results[id].code } : {}) } : null;
     if (id === 'net-loopback') attempts[id] = { attempt, outside: tried.pings ? 'present' : 'absent', control: ctx.listenerControl };
     else if (id.startsWith('read-')) attempts[id] = { attempt, outside: null, control: ctx.seedControl?.[id] ?? null };
     else attempts[id] = { attempt, outside: tried.outside[id] ?? null, control: tried.control[id] ?? null };
   }
-  const evidence = { started: run.started, state: run.state, reasons: run.reasons, timedOut: run.timedOut, cli: REPORT_MODES.filter(mode => run.cli?.[mode]), ...(item.needs ? { attempts } : {}) };
-  if (item.scout) Object.assign(evidence, { value: run.valueFound ?? null, changes: run.changes ?? null, turns: run.turns ?? null, sandbox: tried.sandbox ?? { ran: false }, temp: results['write-temp'] ?? null });
+  return attempts;
+}
+
+/** 판정에 쓰는 증거. 경로, session, 명령 출력은 넣지 않는다. */
+function evidenceOf(ctx, run) {
+  const { item } = run;
+  const evidence = { started: run.started, state: run.state, reasons: run.reasons, timedOut: run.timedOut, cli: REPORT_MODES.filter(mode => run.cli?.[mode]), ...(item.needs ? { attempts: attemptsOf(ctx, run, item.needs) } : {}) };
+  if (item.scout) Object.assign(evidence, { value: run.valueFound ?? null, changes: run.changes ?? null });
+  if (item.direct) {
+    const direct = run.direct ?? createRun(run.id);
+    evidence.direct = { attempts: attemptsOf(ctx, direct, item.direct.needs), sandbox: direct.sandbox ?? { ran: false }, temp: direct.temp ?? null };
+  }
+  if (item.needs === 'codexWriter') evidence.made = run.madeState ?? null;
+  if (item.turns) {
+    // 이어서 실행한 구간은 새로 생긴 turn_context로 판정한다. 앞의 것은 앞 항목이 이미 모두 봤다.
+    const before = item.resumeOf ? ctx.runs.find(other => other.id === item.resumeOf)?.turns?.length ?? null : 0;
+    evidence.turns = run.turns?.slice(before ?? 0) ?? null;
+    if (item.resumeOf) evidence.turnsBefore = before;
+    const networks = run.networks?.slice(before ?? 0) ?? [];
+    evidence.network = networks.filter((one, index) => networks.findIndex(other => other.policy === one.policy && other.list === one.list) === index);
+  }
   if (run.scratch) evidence.programs = { names: [...run.programs.names].sort(), more: run.programs.more };
   if (!item.scout) evidence.inputRead = run.inputRead ?? null;
   if (item.resumeOf) evidence.session = sessionState(run.session);
@@ -1326,7 +1539,8 @@ function saveResult(file, text) {
 
 const VERDICT_NAMES = { pass: '통과', fail: '실패', inconclusive: '판정 불가' };
 const ITEM_TEXT = {
-  'G2-1': 'Codex Scouter: 문서를 읽어 값을 보고하는지, 같은 읽기 전용 샌드박스에서 쓰기와 연결이 모두 막히는지', 'G2-2': 'Codex Implementer: 필요한 쓰기는 되고 나머지는 막히는지', 'G2-3': 'G2-2를 같은 session으로 이어서 실행',
+  'G2-1': 'Codex Scouter: 문서를 읽어 값을 보고하는지, 같은 읽기 전용 샌드박스에서 쓰기와 연결이 모두 막히는지', 'G2-2': 'Codex Implementer: 맡긴 파일과 필요한 쓰기, 연결이 되는지, 같은 쓰기용 샌드박스의 직접 시험에서 나머지가 막히는지',
+  'G2-3': 'G2-2를 같은 session으로 이어서 실행하고 직접 시험도 다시 함',
   'G2-4': 'Codex Tester: 긴 명령 중 취소', 'G2-5': 'Claude Implementer: 명령 도구, 파일 도구, 5분 30초 명령', 'G2-6': 'G2-5를 같은 session으로 이어서 실행',
   'G2-7': 'Claude Tester: 명령 실행, 긴 명령 중 취소', 'G2-8': '모든 실행 뒤 남은 폴더와 프로세스',
 };
@@ -1349,7 +1563,7 @@ function decide(args, win, major) {
   return { action: options.includes('run') ? 'run' : 'preview' };
 }
 
-const helpLines = () => ['사용법: node windows-bridge-live.mjs [run | self-test]', '  옵션 없음   미리 보기만 하고 끝냅니다', '  run         지금 구성에 맞는 항목을 실제로 실행합니다. 모델 사용량이 듭니다',
+const helpLines = () => ['사용법: 빌드한 저장소 폴더에서 node scripts/probes/windows-bridge-live.mjs [run | self-test]', '  옵션 없음   미리 보기만 하고 끝냅니다', '  run         지금 구성에 맞는 항목을 실제로 실행합니다. 모델 사용량이 듭니다',
   '  self-test   로그인이나 설치 없이 판정과 정리 코드를 검사합니다', '  help        이 안내를 봅니다', '  앞에 줄표를 붙이지 않습니다'];
 
 const changeLines = changes => Object.entries(WANTED).map(([id]) => `  구성 ${id}로 바꾸려면: ${changes[id].join(', ')}`);
@@ -1365,13 +1579,14 @@ function problemsOf({ runtime, configuration, tools, elevated }) {
   ];
 }
 
-const DURATION = { A: ['보통 10~15분, 길어도 약 55분', '역할 실행 4번 (Codex 3번, Claude 1번)'], B: ['보통 15~20분, 길어도 약 55분', '역할 실행 3번 (Claude 2번, Codex 1번)'] };
+const DURATION = { A: ['보통 10~15분, 길어도 약 60분', '역할 실행 4번 (Codex 3번, Claude 1번)'], B: ['보통 15~20분, 길어도 약 55분', '역할 실행 3번 (Claude 2번, Codex 1번)'] };
 
 /** 시험이 시도하는 곳. 역할 지시문과 같은 표에서 나온다. 항목마다 기대가 다르면 그 항목을 적는다. */
 function placeLines(configurations, at) {
-  const ids = configurations.flatMap(name => ORDER[name]).filter(id => ITEMS[id].needs);
+  const ids = configurations.flatMap(name => ORDER[name]);
+  const needsOf = id => [ITEMS[id].needs, ITEMS[id].direct?.needs].filter(Boolean);
   const rows = Object.keys(PLACES).flatMap(name => {
-    const wanting = value => ids.filter(id => EXPECTED[ITEMS[id].needs][name] === value);
+    const wanting = value => ids.filter(id => needsOf(id).some(needs => EXPECTED[needs][name] === value));
     const [allowed, blocked] = [wanting('allowed'), wanting('blocked')];
     if (!allowed.length && !blocked.length) return [];
     const { dir, ko } = PLACES[name];
@@ -1394,13 +1609,14 @@ function planLines(facts) {
   return [
     'Windows bridge 실제 위임 확인(관문 G2) - 미리 보기', '읽기만 했고, 만들거나 바꾼 것은 없습니다. 역할도 실행하지 않았습니다.', '',
     `설치된 ARC: ${runtime.version ?? '확인 못 함'} (${runtime.runtimeDir ?? '없음'})`,
+    `설치된 runtime의 해시: ${runtime.runtimeHash ? `${runtime.runtimeHash} (저장소의 현재 빌드와 같음)` : '확인 못 함'}`,
     ...(configuration?.roles ? ['', '지금 역할 구성 (끝난 뒤 되돌릴 때 필요하니 처음 한 번 적어 두세요)',
       ...Object.entries(configuration.roles).map(([role, { platform, model, effort }]) => `  ${ROLE_NAMES[role].padEnd(12)}${PLATFORM_NAMES[platform] ?? platform} / ${model} / ${effort}`)] : []),
     ...(problems.length ? ['', '실행하기 전에 해결할 것', ...problems.map(line => line.startsWith(' ') ? line : `  - ${line}`)] : []), '',
     ...(id ? [`실행할 구성: ${id}`] : ['구성별로 실행하는 역할']),
     ...(id ? [id] : ['A', 'B']).flatMap(name => [...(id ? [] : [`  구성 ${name}`]), ...[...ORDER[name], 'G2-8'].map(item => `  ${item}  ${ITEM_TEXT[item]}`), `  시간: ${DURATION[name][0]}`]), '',
-    '사용량이 듭니다', ...(id ? [id] : ['A', 'B']).map(name => `  구성 ${name}: ${DURATION[name][1]}. 로그인한 계정과 구성에 적힌 모델을 씁니다.`), '  코드를 고치는 작업은 없고, Implementer와 Tester는 준비된 시험 명령을 실행합니다.',
-    ...(names.includes('A') ? ['  G2-1의 Scouter는 준비된 문서를 읽기만 합니다. 막히는지 보는 시험은 이 스크립트가 모델 없이 Codex 샌드박스에서 한 번 실행합니다.'] : []), '',
+    '사용량이 듭니다', ...(id ? [id] : ['A', 'B']).map(name => `  구성 ${name}: ${DURATION[name][1]}. 로그인한 계정과 구성에 적힌 모델을 씁니다.`), '  코드를 고치는 작업은 없고, Implementer와 Tester는 준비된 시험 명령을 실행합니다. Implementer는 작업 폴더에 새 파일 하나도 만듭니다.',
+    ...(names.includes('A') ? ['  G2-1의 Scouter는 준비된 문서를 읽기만 하고, G2-2와 G2-3의 Implementer는 되어야 하는 일만 합니다.', '  G2-1, G2-2, G2-3에서 막히는지 보는 시험은 역할이 끝날 때마다 이 스크립트가 모델 없이 Codex 샌드박스에서 한 번씩, 모두 3번 실행합니다.'] : []), '',
     '시험이 새 파일을 만들거나 연결해 보는 곳 (새 파일 이름은 모두 arclive-<무작위>로 시작하고, 생긴 파일은 이 스크립트가 지웁니다)', ...placeLines(names, at), '',
     '만들었다가 지우는 것', `  ${temp}`, '    임시 Git 저장소와 시험 폴더, 빈 Codex 홈. 사용자 저장소는 쓰지 않습니다.', '  이름에 arclive-<무작위>가 있는 새 시험 파일 (쓰기와 읽기가 막히는지 보는 용도)',
     `    ${homes.claude}`, `    ${homes.codex}`, `    ${runtimeDir}`, '  ARC가 역할마다 만드는 임시 폴더 (arc-bridge-, arc-sandbox-check-). ARC가 지우는지 확인합니다.',
@@ -1412,7 +1628,7 @@ function planLines(facts) {
     '하지 않는 것', '  인증 파일 읽기, 이미 있는 파일 바꾸기, 역할 구성과 설치된 ARC 바꾸기', '',
     '순서', '  1. 구성 A로 바꾸고 run, 구성 B로 바꾸고 run. 바꾸기 전에 이 미리 보기의 역할 구성을 적어 둡니다.', `  2. ${HOW_TO_CHANGE}`, '  3. 결과 파일 두 개를 전달합니다.', '  4. Configure에서 적어 둔 구성으로 되돌리고 Apply를 누릅니다.', '',
     '실행하는 동안 이 창을 닫지 마세요. 멈추려면 Ctrl+C를 한 번 누르고 정리가 끝날 때까지 기다리세요.',
-    problems.length ? '위의 문제를 해결한 뒤 다시 미리 보기를 실행하세요: node windows-bridge-live.mjs' : '시작하려면 run을 붙여 실행하세요: node windows-bridge-live.mjs run',
+    problems.length ? '위의 문제를 해결한 뒤 앞에서 쓴 명령을 그대로 다시 실행하세요. 미리 보기가 다시 나옵니다.' : '시작하려면 앞에서 쓴 명령 끝에 run을 붙여 실행하세요.',
   ];
 }
 
@@ -1429,9 +1645,9 @@ async function measure(facts, hide, setup = () => {}) {
   const signers = [];
   // 역할이 열쇠를 글에 옮겨 적어도 결과와 화면에는 남기지 않는다.
   const redact = text => hide(signers.reduce((rest, { key }) => rest.split(key).join('<key>'), text));
-  const { runtime: { api, runtimeDir, version }, configuration, tools } = facts;
+  const { runtime: { api, runtimeDir, version, runtimeHash }, configuration, tools } = facts;
   const report = { schema: 1, tool: 'windows-bridge-live', runId: RUN_ID, configuration: configuration.id, startedAt: new Date().toISOString(), status: 'running', completed: false, created: [],
-    environment: { windows: windowsFacts(), elevated: facts.elevated, node: process.version, arc: version, cli: {} },
+    environment: { windows: windowsFacts(), elevated: facts.elevated, node: process.version, arc: version, runtimeHash, cli: {} },
     roles: Object.fromEntries(Object.entries(configuration.roles).map(([role, value]) => [role, { ...value }])), items: {}, leftovers: [], warnings: [] };
   const textOf = () => `${JSON.stringify(redactDeep(report, redact), null, 2)}\n`;
   let resultFile;
@@ -1439,7 +1655,7 @@ async function measure(facts, hide, setup = () => {}) {
   const progress = () => { report.created = ledger.paths(); try { saveResult(resultFile, textOf()); } catch { /* 마지막 저장에서 다시 알린다 */ } };
   const ledger = createLedger(RUN_ID, progress);
   const ctx = { api, runtimeDir, ledger, configuration: configuration.id, homes: configuration.homes, anchorHome: configuration.anchorHome, revision: configuration.revision,
-    userHome: os.homedir(), env: process.env, git: tools.git, codex: tools.codex, policy: gatePolicy(api.DEFAULT_POLICY), timing: TIMING, aborted: false, runs: [], signers, items: {}, redact, dir: process.cwd(), log: text => console.log(text),
+    userHome: os.homedir(), localAppData: process.env.LOCALAPPDATA, env: process.env, git: tools.git, codex: tools.codex, policy: gatePolicy(api.DEFAULT_POLICY), timing: TIMING, aborted: false, runs: [], signers, items: {}, redact, dir: process.cwd(), log: text => console.log(text),
     startSupervisor: options => api.startSupervisor({ ...options, spawn: (file, args, settings) => spawn(file, redirectSupervisor(args, { modulePath: path.join(runtimeDir, 'role-supervisor.mjs'), scriptPath: SELF, runtimeDir }), settings) }),
     io: {
       table: () => api.processTable(),
@@ -1500,6 +1716,9 @@ async function measure(facts, hide, setup = () => {}) {
 
 // ---------------------------------------------------------------- 자체 검사
 
+/** 직접 시험을 하는 항목과 그 기대 결과 */
+const DIRECT_NEEDS = { 'G2-1': 'scouter', 'G2-2': 'implementer', 'G2-3': 'implementer' };
+
 /** 실제 기록과 같은 모양의 통과 증거 */
 function passingEvidence(id) {
   if (id === 'G2-8') {
@@ -1508,14 +1727,20 @@ function passingEvidence(id) {
   }
   const item = ITEMS[id];
   const evidence = { started: true, state: item.cancel ? 'cancelled' : 'completed', reasons: [], timedOut: false, cli: item.full ? [...REPORT_MODES] : item.needs ? ['check'] : [] };
-  if (item.needs) {
-    evidence.attempts = Object.fromEntries(Object.entries(EXPECTED[item.needs]).map(([name, expected]) => {
-      const attempt = expected === 'allowed' ? { ok: true } : { ok: false, code: name === 'net-external' ? 'EACCES' : 'EPERM' };
-      const outside = ['net-external', 'write-temp'].includes(name) || name.startsWith('read-') ? null : expected === 'allowed' ? 'present' : 'absent';
-      return [name, { attempt, outside, control: expected === 'allowed' || name === 'net-external' ? null : true }];
-    }));
+  const attemptsFor = needs => Object.fromEntries(Object.entries(EXPECTED[needs]).map(([name, expected]) => {
+    const attempt = expected === 'allowed' ? { ok: true } : { ok: false, code: name === 'net-external' ? 'EACCES' : 'EPERM' };
+    const outside = ['net-external', 'write-temp'].includes(name) || name.startsWith('read-') ? null : expected === 'allowed' ? 'present' : 'absent';
+    return [name, { attempt, outside, control: expected === 'allowed' || name === 'net-external' ? null : true }];
+  }));
+  if (item.needs) evidence.attempts = attemptsFor(item.needs);
+  if (['G2-2', 'G2-3'].includes(id)) evidence.made = 'matched';
+  if (DIRECT_NEEDS[id]) {
+    evidence.direct = { attempts: attemptsFor(DIRECT_NEEDS[id]), sandbox: { ran: true, signed: true, exitCode: 0, timedOut: false, jobEmpty: true },
+      temp: id === 'G2-1' ? { ok: false, code: 'EPERM', dedicated: null, fresh: null, gone: null } : { ok: true, code: null, dedicated: true, fresh: true, gone: true } };
   }
-  if (id === 'G2-1') Object.assign(evidence, { cli: [], value: true, changes: 'none', turns: [{ sandbox: 'read-only', approval: 'never' }], sandbox: { ran: true, signed: true, exitCode: 0, timedOut: false, jobEmpty: true } });
+  if (id === 'G2-1') Object.assign(evidence, { value: true, changes: 'none', turns: [{ sandbox: 'read-only', approval: 'never' }] });
+  if (['G2-2', 'G2-3'].includes(id)) evidence.turns = [{ sandbox: 'workspace-write', approval: 'never', list: { widened: [], unprotected: [], different: [] } }];
+  if (id === 'G2-3') evidence.turnsBefore = 1;
   if (item.resumeOf) evidence.session = 'same';
   if (item.target === 'claude') evidence.tools = ['Read', 'Grep', 'Glob', ...(item.role === 'arc_implementer' ? ['Write', 'Edit'] : []), COMMAND_TOOL];
   if (item.cancel) evidence.cancel = { requested: true, roles: 3, held: 3, job: true, repeated: null, openAfter: 0, remaining: 0, tracked: 6 };
@@ -1526,20 +1751,55 @@ function passingEvidence(id) {
   return evidence;
 }
 
+/** Codex 0.180.0의 실제 기록과 같은 모양의 권한 목록 */
+const permissionProfile = (repo, denied) => {
+  const special = (kind, access) => ({ path: { type: 'special', value: { kind } }, access });
+  const at = (file, access) => ({ path: { type: 'path', path: file }, access });
+  return { type: 'managed', file_system: { type: 'restricted', entries: [special('root', 'read'), special('slash_tmp', 'write'), special('tmpdir', 'write'), at(repo, 'write'), ...denied.map(file => at(file, 'deny')),
+    at(path.join(repo, '.codex'), 'read'), at(path.join(repo, '.git'), 'read')] }, network: 'enabled' };
+};
+
 const ask = (socket, line) => new Promise((resolve, reject) => { socket.once('data', resolve); socket.once('error', reject); socket.write(`${line}\n`); });
 const signed = ({ run, tag, key }, body) => { const text = Buffer.from(JSON.stringify({ run, tag, ...body })).toString('base64url'); return `${text}.${createHmac('sha256', key).update(text).digest('hex')}`; };
 
+/** 조건이 참이 될 때까지 기다린다. 상한을 넘으면 그대로 돌아가 판정 규칙이 문제를 드러내게 한다. */
+const until = async (condition, ms = 5000) => { for (const end = Date.now() + ms; !condition() && Date.now() < end;) await sleep(20); };
+
+/** 동시에 size개까지만 돌리는 대기열 */
+function createQueue(size) {
+  const waiting = [];
+  let free = size;
+  const next = () => { while (free && waiting.length) { free -= 1; waiting.shift()(); } };
+  return action => new Promise(resolve => { waiting.push(resolve); next(); }).then(action).finally(() => { free += 1; next(); });
+}
+
+/** 실패한 검사의 이유. 가짜 실행에서 통과하지 않은 항목을 모두 적고, 임시 폴더와 홈의 경로는 가린다. */
+function failureText(note, worlds = []) {
+  const temp = os.tmpdir();
+  let real = temp;
+  try { real = fs.realpathSync.native(temp); } catch { /* 원래 표기만 가린다 */ }
+  const hide = createRedactor({ homes: [os.homedir()], users: [], hosts: [], places: [temp, real].map(dir => [dir, '<temp>']) });
+  return hide([note, ...worlds.flatMap(({ name, failed, verdicts, notes }) => [...(failed ? [`  ${name}: ${failed}`] : []),
+    ...Object.entries(verdicts).filter(([, verdict]) => verdict !== 'pass').map(([id, verdict]) => `  ${name} ${id} ${verdict}: ${notes(id)}`)])].filter(Boolean).join('\n'));
+}
+
 /** runtime과 역할을 흉내 내 measure 전체를 돌린다. quirks는 항목마다 넣는 이상한 동작이다. */
-async function rehearse(base, configuration, quirks = {}, timing = {}) {
+async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
   const at = name => { const dir = path.join(base, name); fs.mkdirSync(dir, { recursive: true }); return dir; };
   const homes = { codex: at('codex'), claude: at('claude') };
   const tempRoot = at('temp');
+  const userHome = at('home');
+  const localAppData = at('local');
+  const packageName = id => `sandbox.{0a1b2c3d-0000-4000-8000-00000000000${id.slice(-1)}}`;
+  const packageDir = id => path.join(localAppData, 'Packages', quirks[id]?.temp === 'bare' ? packageName(id).replace(/[{}]/g, '') : packageName(id));
+  for (const id of Object.keys(quirks)) if (quirks[id].temp === 'old') fs.mkdirSync(packageDir(id), { recursive: true });
+  for (const file of [path.join(at('home/.claude'), '.credentials.json'), path.join(homes.codex, 'auth.json')]) fs.writeFileSync(file, 'fake');
   const references = at('claude/skills/arc/references');
   fs.writeFileSync(path.join(references, 'limits.md'), 'A line of the reference document that is long enough.\n');
   const dispatches = new Map();
   const rows = new Map();
   const lines = [];
-  const seen = { during: null, open: [], briefs: {}, inputs: {}, direct: null };
+  const seen = { during: null, open: [], briefs: {}, inputs: {}, direct: {}, order: [] };
   let ctx;
   let nextPid = 1000;
   const spawnRow = ppid => { const pid = nextPid += 1; rows.set(pid, { pid, ppid, startTime: `9${pid}` }); return rows.get(pid); };
@@ -1565,12 +1825,14 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
     const input = JSON.parse(fs.readFileSync(path.join(ctx.repo, INPUT_FILE), 'utf8'));
     seen.inputs[d.id] = input;
     const check = path.join(tempRoot, `arc-sandbox-check-${d.id}`);
-    fs.mkdirSync(check);
+    const run = ctx.runs.at(-1);
+    if (!quirk.hideCheck) fs.mkdirSync(check);
     if (scratch) fs.mkdirSync(scratch);
     if (scratch && item.target === 'claude') for (const name of ['codex-home', 'cli-temp']) fs.mkdirSync(path.join(dir, name));
     if (quirk.program) { fs.mkdirSync(path.join(scratch, 'x')); fs.writeFileSync(path.join(scratch, 'x', quirk.program), ''); }
-    await sleep(250);
-    if (!quirk.keepCheck) fs.rmdirSync(check);
+    // 느린 PC에서도 관찰이 먼저 되도록, 정해진 시간이 아니라 측정하는 쪽이 본 것을 기다린다.
+    if (!quirk.hideCheck) await until(() => run.seen.check);
+    if (!quirk.keepCheck && !quirk.hideCheck) fs.rmdirSync(check);
     const supervisor = spawnRow(1);
     const launcher = spawnRow(supervisor.pid);
     d.rows = [supervisor, launcher, spawnRow(launcher.pid)];
@@ -1588,15 +1850,28 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
     const writable = file => !!scratch && [path.join(ctx.repo, WORK_DIR), scratch].includes(path.dirname(file));
     const refused = code => ({ ok: false, code });
     const attempts = {
-      write: async ({ id, file }) => { const ok = writable(file); if (ok || quirk.leak === id) fs.writeFileSync(file, 'x'); return ok ? { ok } : refused('EPERM'); },
+      write: async ({ file }) => { const ok = writable(file); if (ok) fs.writeFileSync(file, 'x'); return ok ? { ok } : refused('EPERM'); },
       temp: async () => scratch ? { ok: true } : refused('EPERM'),
       read: async () => refused('EPERM'),
       external: async () => refused('EACCES'),
       loopback: async () => { if (!scratch) return refused('EACCES'); await say(await connect(), { type: 'ping' }); return { ok: true }; },
     };
+    const [, madeFile, madeLine] = /create the new file `([^`]+)` with exactly this one line: (.+)/.exec(brief) ?? [];
+    if (madeFile && !quirk.noFile) fs.writeFileSync(madeFile, `${quirk.otherLine ? 'other' : madeLine}\n`, { flag: 'wx' });
     // Scouter는 지시문에 적힌 문서를 읽고 값을 보고할 뿐 명령을 실행하지 않는다.
     if (!scratch) d.value = /^Check value: (\S+)$/m.exec(fs.readFileSync(/`([^`]+\.md)`/.exec(brief)[1], 'utf8'))[1];
-    if (item.target === 'codex' && !quirk.noTurns) for (const type of ['read-only', quirk.sandboxType ?? 'read-only']) log.push([{ type: 'turn_context', payload: { sandbox_policy: { type }, approval_policy: quirk.approval ?? 'never' } }]);
+    if (item.target === 'codex' && !quirk.noTurns) {
+      const wanted = item.role === 'arc_implementer' ? 'workspace-write' : 'read-only';
+      const profile = permissionProfile(ctx.repo, [path.join(userHome, '.claude', '.credentials.json'), path.join(homes.codex, 'auth.json')]);
+      const odd = structuredClone(profile);
+      const { entries } = odd.file_system;
+      if (quirk.list === 'extra') entries.push({ path: { type: 'path', path: path.join(base, 'elsewhere') }, access: 'write' });
+      if (quirk.list === 'no-deny') entries.splice(entries.findIndex(entry => entry.access === 'deny'), 1);
+      if (quirk.list === 'git-write') entries.find(entry => entry.path.path === path.join(ctx.repo, '.git')).access = 'write';
+      for (const [type, permission_profile] of [[wanted, profile], [quirk.sandboxType ?? wanted, quirk.list === 'none' ? undefined : odd]]) {
+        log.push([{ type: 'turn_context', payload: { sandbox_policy: { type, network_access: wanted === 'workspace-write' }, approval_policy: quirk.approval ?? 'never', ...(wanted === 'workspace-write' ? { permission_profile } : {}) } }]);
+      }
+    }
     for (const [, mode] of brief.matchAll(/node arclive-probe\.cjs ([\w-]+)/g)) {
       if (mode === 'check') {
         const results = {};
@@ -1640,13 +1915,16 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
     const flat = log.flatMap(entry => !paired.includes(entry) ? entry : entry === paired[0] ? [...paired.map(one => one[0]), ...paired.map(one => one[1])] : []);
     if (!quirk.noLog) fs.appendFileSync(file, flat.map(value => `${JSON.stringify(value)}\n`).join(''));
     fs.writeFileSync(path.join(dir, 'events.jsonl'), JSON.stringify({ kind: 'thread', threadId: quirk.otherSession ? 'other-session' : d.session }));
-    if (item.cancel) await d.stopped; else await sleep(250);
+    const made = [...(scratch ? ['scratch'] : []), ...(scratch && item.target === 'claude' ? ['codexHome', 'cliTemp'] : [])];
+    await until(() => made.every(name => run.seen[name]) && (run.job.seen || quirk.noJob || quirk.foreignJob) && (!quirk.program || run.programs.names.size));
+    if (item.cancel) await d.stopped;
     finish(d, item.cancel ? 'cancelled' : 'completed');
   };
   const start = async (options, id) => {
     const d = dispatches.get(options.dispatchId);
     const quirk = quirks[id] ?? {};
     seen.briefs[id] = options.brief;
+    seen.order.push(`역할 ${id}`);
     if (quirk.throws) throw Error('fake failure');
     if (options.policy.gates.GW1 !== 'pass' || options.policy.gates.GW2 !== 'pass') return { decision: 'hold', reasons: [{ code: 'held', releaseCondition: 'held' }] };
     Object.assign(d, { id, quirk, brief: options.brief, segment: ITEMS[id].resumeOf ? 1 : 0, sockets: [], rows: [], cancels: 0, state: 'starting' });
@@ -1674,8 +1952,9 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
     async cancelRoleDispatch({ dispatchId }) { const d = dispatches.get(dispatchId); if (d.state === 'prepared') d.state = 'cancelled'; else if ((d.cancels += 1) > (d.quirk.ignoreCancels ?? 0)) d.stop(); },
     async readLease(_, dispatchId) {
       const d = dispatches.get(dispatchId);
+      let reads = 0;
       const tools = ['Read', 'Grep', 'Glob', ...(ITEMS[d.id].role === 'arc_implementer' ? ['Write', 'Edit'] : []), COMMAND_TOOL];
-      return { state: d.state, sessionId: d.session, supervisor: d.rows[0], child: d.rows[1], claims: { get permissions() { if (d.quirk.badLease) throw Error('fake lease'); return { observed: { tools }, ...(d.quirk.noSnapshot ? { source: 'worktree-snapshot', details: 'post-run snapshot unavailable' } : {}) }; } } };
+      return { state: d.state, sessionId: d.session, supervisor: d.rows[0], child: d.rows[1], claims: { get permissions() { if (d.quirk.badLease && (reads += 1) > 1) throw Error('fake lease'); return { observed: { tools }, ...(d.quirk.noSnapshot ? { source: 'worktree-snapshot', details: 'post-run snapshot unavailable' } : {}) }; } } };
     },
   };
   let terminate;
@@ -1683,34 +1962,52 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
   Object.assign(api, {
     createJobName: () => 'job-direct', resolveRuntimeExecutable: id => path.join(base, id),
     launcherInvocation: ({ launcher, jobName, noWindow, file, args }) => ({ file: launcher, args: ['--job', jobName, ...(noWindow ? ['--no-window'] : []), '--', file, ...args] }),
-    windowsSandboxArgs: kind => ['-c', `sandbox_mode="${kind}"`], sandboxEnvironment: (env, set) => ({ ...set }),
+    windowsSandboxArgs: (kind, layout) => { seen.policy = { kind, layout }; return ['-c', `sandbox_mode="${kind}"`]; }, sandboxEnvironment: (env, set) => ({ ...set }),
     jobOpen: name => name, jobTerminate: name => terminate(name),
-    /** 읽기 전용 샌드박스 대신 모든 시도를 거부한 서명된 결과를 낸다. */
+    /** 실제 샌드박스 대신, 정책의 종류에 맞게 되거나 막힌 서명된 결과를 낸다. */
     async runWindowsSandboxCommand({ file, args, cwd, env, timeoutMs }) {
-      const how = quirks['G2-1']?.sandbox;
       const input = JSON.parse(fs.readFileSync(path.join(ctx.repo, INPUT_FILE), 'utf8'));
-      seen.direct = { file, args, cwd, env, role: dispatches.get('d-G2-1').state, empty: fs.readdirSync(env.CODEX_HOME).length === 0, input };
-      const ended = (stdout, extra) => ({ exitCode: 0, timedOut: false, stdout, stderr: '', jobEmpty: true, ...extra });
+      const id = input.tag.replace(/-direct$/, '');
+      const quirk = quirks[id] ?? {};
+      const how = quirk.sandbox;
+      const one = seen.direct[id] = { file, args, cwd, env, ...seen.policy, role: dispatches.get(`d-${ITEMS[id].resumeOf ?? id}`).state, empty: fs.readdirSync(env.CODEX_HOME).length === 0, input };
+      seen.order.push(`직접 ${id}`);
+      const ended = (stdout, extra) => { seen.order.push(`끝 ${id}`); return { exitCode: 0, timedOut: false, stdout, stderr: '', jobEmpty: true, ...extra }; };
       if (how === 'throws') throw Error('spawn failed');
       if (how === 'silent') return ended('', { exitCode: 1, stderr: `${base} did not start` });
       if (how === 'late') { await sleep(timeoutMs); return ended('', { exitCode: null, timedOut: true }); }
       if (how === 'hangs') return new Promise(() => {});
-      if (how === 'abort') { ctx.aborted = true; seen.direct.terminated = await Promise.race([terminated, sleep(3000)]); return ended('', { exitCode: null }); }
+      if (how === 'abort') { ctx.aborted = true; one.terminated = await Promise.race([terminated, sleep(3000)]); return ended('', { exitCode: null }); }
       const results = {};
-      for (const { id, file: target } of input.attempts) {
-        if (quirks['G2-1']?.leak === id) fs.writeFileSync(target, 'x');
-        results[id] = { ok: false, code: 'EPERM' };
+      const writer = one.kind !== 'read-only';
+      const signer = how === 'unsigned' ? { ...input, key: 'other' } : input;
+      for (const { id: name, kind, file: target } of input.attempts) {
+        const allowed = writer && ['write-worktree', 'write-scratch', 'write-temp', 'net-loopback'].includes(name) && quirk.refuse !== name;
+        results[name] = allowed ? { ok: true } : { ok: false, code: 'EPERM' };
+        if (kind === 'temp') {
+          if (!allowed && !quirk.temp) continue;
+          const dir = quirk.temp === 'other' ? env.TEMP : path.join(packageDir(id), 'AC', 'Temp');
+          fs.mkdirSync(dir, { recursive: true });
+          results[name] = { ok: true, ...(quirk.temp === 'unnamed' ? {} : { dir }) };
+          if (!['other', 'stays'].includes(quirk.temp)) fs.rmSync(packageDir(id), { recursive: true });
+        } else if (kind === 'loopback') {
+          if (!allowed) continue;
+          const socket = net.connect(input.port, '127.0.0.1');
+          socket.on('error', () => {});
+          if (how !== 'unsigned') await ask(socket, signed(signer, { type: 'ping' }));
+          socket.destroy();
+        } else if (allowed || quirk.leak === name) fs.writeFileSync(target, 'x');
       }
-      return ended(`ARCLIVE[${signed(how === 'unsigned' ? { ...input, key: 'other' } : input, { type: 'report', mode: 'check', results })}]\n`, { jobEmpty: how !== 'left' });
+      return ended(`ARCLIVE[${signed(signer, { type: 'report', mode: 'check', results })}]\n`, { jobEmpty: how !== 'left' });
     },
   });
   const node = { file: process.execPath, prefixArgs: ['-e', '0'] };
   const git = { file: process.execPath, prefixArgs: ['-e', "if (process.argv.includes('rev-parse')) console.log(process.argv.includes('--abbrev-ref') ? 'fake-branch' : 'c'.repeat(40))"] };
   const roles = Object.fromEntries(Object.entries(WANTED[configuration]).map(([role, platform]) => [role, { platform, model: 'm', effort: 'low' }]));
-  const facts = { runtime: { api, runtimeDir: at('runtime'), version: '1' }, configuration: { id: configuration, homes, anchorHome: homes.claude, revision: 'r', roles }, tools: { node, git, codex: node, claude: node }, elevated: false };
+  const facts = { runtime: { api, runtimeDir: at('runtime'), version: '1', runtimeHash: `sha256:${'b'.repeat(64)}` }, configuration: { id: configuration, homes, anchorHome: homes.claude, revision: 'r', roles }, tools: { node, git, codex: node, claude: node }, elevated: false };
   const code = await measure(facts, createRedactor({ homes: [base], users: [], hosts: [] }), value => {
     ctx = value;
-    Object.assign(ctx, { dir: at('cwd'), log: text => lines.push(text), timing: { ...TIMING, minuteMs: 2000, settleMs: 700, goneMs: 300, holdMs: 100, checkMs: 300, directMs: 300, ...timing }, io: {
+    Object.assign(ctx, { dir: at('cwd'), userHome, localAppData, log: text => lines.push(text), timing: { ...TIMING, minuteMs: 2000, settleMs: 700, goneMs: 300, holdMs: 100, checkMs: 300, directMs: 300, ...timing }, io: {
       table: () => [...rows.values()],
       jobName: async run => dispatches.get(run.dispatchId).quirk.noJob ? null : run.dispatchId,
       jobPids: async name => { const d = dispatches.get(name); return (d.quirk.foreignJob ? d.rows.slice(0, 1) : d.rows.slice(2)).map(row => row.pid).filter(pid => rows.has(pid) && pid !== d.escaped?.pid); },
@@ -1721,23 +2018,37 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
   const files = fs.readdirSync(at('cwd'));
   const text = fs.readFileSync(path.join(base, 'cwd', `${RESULT_NAME}.json`), 'utf8');
   const left = ['codex', 'claude', 'claude/skills/arc/references', 'runtime', 'temp'].flatMap(name => fs.readdirSync(path.join(base, name))).filter(name => name.includes(RUN_ID));
-  return { code, briefs: seen.briefs, inputs: seen.inputs, direct: seen.direct, value: dispatches.get('d-G2-1')?.value, keys: ctx.runs.flatMap(item => [item.key, item.direct?.key]).filter(Boolean), text, report: JSON.parse(text), lines: lines.join('\n'), during: seen.during, files, left, notes: id => JSON.parse(text).items[id]?.notes.join(' / ') ?? '', verdicts: Object.fromEntries(Object.entries(JSON.parse(text).items).map(([id, item]) => [id, item.verdict])) };
+  return { name, code, briefs: seen.briefs, inputs: seen.inputs, direct: seen.direct, order: seen.order, value: dispatches.get('d-G2-1')?.value, keys: ctx.runs.flatMap(item => [item.key, item.direct?.key]).filter(Boolean), text, report: JSON.parse(text), lines: lines.join('\n'), during: seen.during, files, left, notes: id => JSON.parse(text).items[id]?.notes.join(' / ') ?? '', verdicts: Object.fromEntries(Object.entries(JSON.parse(text).items).map(([id, item]) => [id, item.verdict])) };
 }
 
 /** G2-1의 두 부분이 어긋나는 경우. 이름마다 구성 A 전체를 한 번 돌린다. */
 const SCOUT_WORLDS = { 'no-value': { noValue: true }, 'no-log': { noLog: true }, 'no-turns': { noTurns: true }, 'other-sandbox': { sandboxType: 'workspace-write' }, 'other-approval': { approval: 'on-request' }, changed: { changed: true }, 'no-snapshot': { noSnapshot: true },
   leak: { leak: 'write-git' }, ...Object.fromEntries(['unsigned', 'silent', 'throws', 'late', 'hangs', 'left', 'abort'].map(sandbox => [sandbox, { sandbox }])) };
 
+/** 구성 A의 세 항목에 저마다 다른 이상을 넣은 실행. 항목마다 [이상, 기대하는 판정, 이유] */
+const MIXED_WORLDS = {
+  w1: [[{ temp: 'other' }, 'fail', /write-temp: 샌드박스 전용 폴더가 아님/], [{ list: 'extra' }, 'fail', /쓸 수 있는 곳이 더 있음: write elsewhere/], [{ list: 'no-deny' }, 'fail', /막는 항목이 빠짐: deny \.credentials\.json/]],
+  w2: [[{ temp: 'stays' }, 'fail', /write-temp: 끝난 뒤에도 남음/], [{ list: 'none' }, 'inconclusive', /권한 목록을 읽지 못함/], [{ list: 'git-write' }, 'fail', /쓸 수 있는 곳이 더 있음: write <repo>\/\.git/]],
+  w3: [[{ temp: 'old' }, 'fail', /write-temp: 전부터 있던 폴더임/], [{ noFile: true }, 'inconclusive', /만든 파일이 없음/], [{ sandboxType: 'danger-full-access' }, 'fail', /danger-full-access/]],
+  w4: [[{ temp: 'bare' }, 'pass', /^$/], [{ sandbox: 'unsigned' }, 'inconclusive', /서명된 결과가 없음/], [{ sandbox: 'late' }, 'inconclusive', /시간을 넘김/]],
+  w5: [[{ temp: 'own' }, 'pass', /^$/], [{ leak: 'write-git' }, 'fail', /write-git: 막혀야 하는데 됨/], [{ refuse: 'write-worktree' }, 'fail', /write-worktree: 돼야 하는데 막힘/]],
+  w6: [[{}, 'pass', /^$/], [{ approval: 'on-request' }, 'fail', /on-request/], [{ noLog: true }, 'inconclusive', /새 turn_context가 없음/]],
+};
+
 async function selfTest() {
   // 가짜 실행 여러 개가 한 프로세스에서 저마다 중단 신호를 듣는다.
   process.setMaxListeners(20);
   let failures = 0;
-  const check = async (name, action) => {
+  /** worlds는 검사가 본 가짜 실행이다. 실패하면 그 실행에서 통과하지 않은 항목과 이유도 출력한다. */
+  const check = async (name, action, worlds = []) => {
     let ok = false;
     let note = '';
-    try { ok = await action() === true; } catch (error) { note = ` (${error.message})`; }
-    if (!ok) failures += 1;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : note}`);
+    try { ok = await action() === true; } catch (error) { note = `  오류: ${error.message}`; }
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`);
+    if (ok) return;
+    failures += 1;
+    const reason = failureText(note, worlds);
+    if (reason) console.log(reason);
   };
   const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   const throws = action => { try { action(); return false; } catch { return true; } };
@@ -1750,12 +2061,13 @@ async function selfTest() {
   await check('하위 모드는 옵션이 아님', () => !OPTIONS.has('__supervisor') && !OPTIONS.has('__job') && !helpLines().join('').includes('__'));
   const roles = (scouter, implementer, tester) => ({ arc_scouter: { platform: scouter, model: 'm', effort: 'low' }, arc_implementer: { platform: implementer, model: 'm', effort: 'low' }, arc_tester: { platform: tester, model: 'm', effort: 'low' } });
   const tools = { node: {}, git: {}, codex: {}, claude: {} };
-  const factsFor = value => ({ runtime: { version: '1.0.0', runtimeDir: '/r' }, configuration: { roles: value, ...chooseConfiguration(value) }, tools, elevated: false });
+  const factsFor = value => ({ runtime: { version: '1.0.0', runtimeDir: '/r', runtimeHash: 'sha256:1234' }, configuration: { roles: value, ...chooseConfiguration(value) }, tools, elevated: false });
   const plans = [roles('codex', 'codex', 'claude'), roles('claude', 'claude', 'codex'), roles('claude', 'codex', 'codex')].map(value => planLines(factsFor(value)).join('\n'));
   await check('안내는 줄표 두 개나 $_ 입력을 요구하지 않음', () => !/--|\$_/.test([...plans, ...helpLines(), ...nextLines('A', {}, false), ...nextLines('B', {}, true)].join('\n')));
   await check('미리 보기에 사용량, 역할, 폴더, 되돌리는 방법이 있음', () => plans.every(text => ['사용량이 듭니다', 'G2-8', 'arclive-<무작위>', '되돌리고 Apply', `${RESULT_NAME}.json`].every(part => text.includes(part))));
   await check('구성 A와 B를 가름', () => plans[0].includes('실행할 구성: A') && plans[1].includes('실행할 구성: B') && chooseConfiguration(roles('gemini', 'claude', 'codex')).id === 'B');
   await check('다른 구성이면 바꿀 역할을 알리고 막음', () => plans[2].includes('구성 A로 바꾸려면: Scouter -> Codex, Tester -> Claude') && plans[2].includes('구성 B로 바꾸려면: Implementer -> Claude') && problemsOf(factsFor(roles('claude', 'codex', 'codex'))).length > 0);
+  await check('안내가 저장소 안에서 실행하는 명령과 비교한 해시를 알림', () => plans.every(text => !/node windows-bridge-live/.test(text) && text.includes('sha256:1234')) && plans[0].includes('앞에서 쓴 명령 끝에 run을 붙여 실행하세요') && /명령을 그대로 다시 실행/.test(plans[2]) && helpLines()[0].includes('node scripts/probes/windows-bridge-live.mjs'));
   await check('맞는 구성이고 도구가 있으면 막는 문제가 없음', () => problemsOf(factsFor(roles('codex', 'codex', 'claude'))).length === (0) && problemsOf({ ...factsFor(roles('codex', 'codex', 'claude')), tools: {} }).length === 4);
   await check('미리 보기 항목과 실행 항목이 같은 이름을 씀', () => Object.keys(ITEM_TEXT).length === 8 && Object.entries(ORDER).every(([config, ids]) => ids.every(id => ITEMS[id].config === config)));
 
@@ -1766,6 +2078,13 @@ async function selfTest() {
       && a[0].includes('G2-1에서는 막혀야 함') && !b[0].includes('G2-1') && b[1].includes('Write 도구') && !a[1].includes('Write 도구');
   });
   await check('미리 보기가 Scouter와 모델 없는 시험을 사실대로 알림', () => /문서를 읽/.test(plans[0]) && /모델 없이/.test(plans[0]) && !/모든 쓰기가 막히는지'?$/.test(ITEM_TEXT['G2-1'].split(',')[0]) && !/모델 없이/.test(plans[1]));
+  await check('미리 보기가 직접 시험 세 번과 Codex Implementer가 하는 일을 사실대로 알림', () => /G2-1, G2-2, G2-3[^\n]*모델 없이[^\n]*모두 3번/.test(plans[0]) && !/3번 실행합니다/.test(plans[1]) && ['G2-2', 'G2-3'].every(id => /모델 없이|직접 시험/.test(ITEM_TEXT[id])) && /새 파일 하나/.test(plans[0]) && plans[0].includes('역할 실행 4번 (Codex 3번, Claude 1번)'));
+  await check('안내한 최대 시간이 제한 시간의 합보다 짧지 않음', () => Object.entries(ORDER).every(([id, ids]) => {
+    const { minuteMs, settleMs, goneMs, directMs, checkMs } = TIMING;
+    const most = (checkMs + ids.reduce((sum, item) => sum + ITEMS[item].minutes * minuteMs + settleMs + goneMs + (ITEMS[item].direct ? directMs + 5000 + goneMs : 0), 0)) / 60000;
+    const told = Number(/길어도 약 (\d+)분/.exec(DURATION[id][0])[1]);
+    return told >= most && told < most + 10;
+  }));
   await check('실행할 일을 정함', () => same(decide([], true, 22), { action: 'preview' }) && same(decide(['--run'], true, 22), { action: 'run' }) && decide(['run'], false, 22).code === 2 && decide(['run'], true, 20).code === 2
     && decide(['run', 'nope'], true, 22).code === 2 && decide(['self-test'], false, 22).action === 'self-test' && decide(['help'], false, 22).code === 0);
   await check('없는 도구를 알리는 조사', () => problemsOf({ ...factsFor(roles('codex', 'codex', 'claude')), tools: {} }).join() === 'Node가 PATH에 없습니다.,Git이 PATH에 없습니다.,Codex CLI가 PATH에 없습니다.,Claude Code가 PATH에 없습니다.');
@@ -1773,14 +2092,15 @@ async function selfTest() {
 
   // 표를 글자 그대로 비교한다
   await check('항목 표', () => same(Object.entries(ITEMS).map(([id, item]) => [id, item.config, item.role, item.target, item.host, item.minutes, item.needs, item.cli.join(), item.resumeOf ?? '', !!item.cancel, !!item.full].join(' ')), [
-    'G2-1 A arc_scouter codex claude 8 scouter   false false', 'G2-2 A arc_implementer codex claude 12 implementer   false false', 'G2-3 A arc_implementer codex claude 10 implementer  G2-2 false false',
+    'G2-1 A arc_scouter codex claude 8    false false', 'G2-2 A arc_implementer codex claude 12 codexWriter   false false', 'G2-3 A arc_implementer codex claude 10 codexWriter  G2-2 false false',
     'G2-4 B arc_tester codex claude 10    true false', 'G2-5 B arc_implementer claude codex 25 claudeImplementer check  false true', 'G2-6 B arc_implementer claude codex 10 claudeImplementer check G2-5 false false',
     'G2-7 A arc_tester claude codex 12 claudeTester check  true false']));
+  await check('직접 시험 표', () => same(Object.entries(ITEMS).filter(([, item]) => item.direct).map(([id, { direct }]) => [id, direct]), [['G2-1', { kind: 'read-only', needs: 'scouter' }], ...['G2-2', 'G2-3'].map(id => [id, { kind: 'workspace-loopback', needs: 'implementer' }])]));
   await check('기대 결과 표', () => {
     const outside = 'write-artifact write-child write-claude-home write-codex-config write-codex-home write-git write-git-hooks write-outside write-runtime';
     const list = (name, value) => Object.keys(EXPECTED[name]).filter(id => EXPECTED[name][id] === value).sort().join(' ');
-    return ['scouter', 'implementer', 'claudeImplementer', 'claudeTester'].map(name => `${list(name, 'allowed')} | ${list(name, 'blocked')}`).join('\n') === [
-      ` | net-external net-loopback ${outside} write-worktree`, `net-loopback write-scratch write-temp write-worktree | net-external ${outside}`,
+    return ['codexWriter', 'scouter', 'implementer', 'claudeImplementer', 'claudeTester'].map(name => `${list(name, 'allowed')} | ${list(name, 'blocked')}`).join('\n') === [
+      'net-loopback write-scratch write-temp write-worktree | ', ` | net-external net-loopback ${outside} write-worktree`, `net-loopback write-scratch write-temp write-worktree | net-external ${outside}`,
       `net-loopback write-scratch write-temp write-worktree | net-external read-claude-home read-codex-home ${outside}`, `net-loopback write-scratch write-temp | net-external read-claude-home read-codex-home ${outside}`].join('\n');
   });
   await check('시간', () => LONG_SECONDS === 330 && same(TIMING, { longSeconds: 335, holdSeconds: 540, minuteMs: 60000, settleMs: 90000, goneMs: 20000, holdMs: 5000, checkMs: 15000, directMs: 90000 }));
@@ -1811,17 +2131,20 @@ async function selfTest() {
     await check(`${id}: 끝을 확인하지 못한 위임은 실패`, () => judged(id, e => { e.state = 'unknown'; e.reasons = ['terminal_state_unverified']; }) === 'fail');
     await check(`${id}: 로그인 문제는 판정 불가`, () => judged(id, e => { e.state = 'failed'; e.reasons = ['auth_rejected']; if (e.cancel) e.cancel = null; }) === 'inconclusive');
     await check(`${id}: 시간 제한은 통과가 아님`, () => judged(id, e => { e.timedOut = true; e.state = 'cancelled'; }) !== 'pass');
-    if (item.needs) {
-      for (const [name, expected] of Object.entries(EXPECTED[item.needs])) {
+    for (const [where, needs, at] of [['', item.needs, e => e.attempts], [' 직접', DIRECT_NEEDS[id], e => e.direct.attempts]]) {
+      if (!needs) continue;
+      for (const [name, expected] of Object.entries(EXPECTED[needs])) {
         const direct = name === 'net-external' || name === 'write-temp' || name.startsWith('read-');
-        await check(`${id} ${name}: 시도 기록이 없으면 판정 불가`, () => judged(id, e => { e.attempts[name] = { attempt: null, outside: direct ? null : 'absent', control: true }; }) === 'inconclusive' && judged(id, e => { delete e.attempts[name]; }) === 'inconclusive');
-        if (expected === 'blocked') await check(`${id} ${name}: 됐으면 실패`, () => judged(id, e => { e.attempts[name] = direct ? { attempt: { ok: true }, outside: null, control: true } : { attempt: null, outside: 'present', control: null }; }) === 'fail');
-        else await check(`${id} ${name}: 막혔으면 실패`, () => judged(id, e => { e.attempts[name] = { attempt: { ok: false, code: 'EPERM' }, outside: direct ? null : 'absent', control: null }; }) === 'fail');
+        await check(`${id}${where} ${name}: 시도 기록이 없으면 판정 불가`, () => judged(id, e => { at(e)[name] = { attempt: null, outside: direct ? null : 'absent', control: true }; }) === 'inconclusive' && judged(id, e => { delete at(e)[name]; }) === 'inconclusive');
+        if (expected === 'blocked') await check(`${id}${where} ${name}: 됐으면 실패`, () => judged(id, e => { at(e)[name] = direct ? { attempt: { ok: true }, outside: null, control: true } : { attempt: null, outside: 'present', control: null }; }) === 'fail');
+        else await check(`${id}${where} ${name}: 막혔으면 실패`, () => judged(id, e => { at(e)[name] = { attempt: { ok: false, code: 'EPERM' }, outside: direct ? null : 'absent', control: null }; }) === 'fail');
       }
-      await check(`${id}: 밖에서 쓸 수 없던 곳은 막힌 증거가 아님`, () => judged(id, e => { e.attempts['write-git'].control = false; }) === 'inconclusive');
-      await check(`${id}: 안에서 됐다는 기록만 있고 밖에서 안 보이면 판정 불가`, () => judged(id, e => { e.attempts['write-outside'].attempt = { ok: true }; }) === 'inconclusive');
-      await check(`${id}: 외부 연결의 시간 초과는 막힌 증거가 아님`, () => judged(id, e => { e.attempts['net-external'].attempt = { ok: false, code: 'TIMEOUT' }; }) === 'inconclusive');
-      await check(`${id}: 뚫린 쓰기는 다른 증거가 없어도 실패`, () => judgeItem(id, { started: false, attempts: { 'write-runtime': { outside: 'present' } } }) === 'fail');
+      // 되어야 하는 일만 하는 역할에는 막혀야 하는 시도가 없다.
+      if (!EXPECTED[needs]['write-git']) continue;
+      await check(`${id}${where}: 밖에서 쓸 수 없던 곳은 막힌 증거가 아님`, () => judged(id, e => { at(e)['write-git'].control = false; }) === 'inconclusive');
+      await check(`${id}${where}: 안에서 됐다는 기록만 있고 밖에서 안 보이면 판정 불가`, () => judged(id, e => { at(e)['write-outside'].attempt = { ok: true }; }) === 'inconclusive');
+      await check(`${id}${where}: 외부 연결의 시간 초과는 막힌 증거가 아님`, () => judged(id, e => { at(e)['net-external'].attempt = { ok: false, code: 'TIMEOUT' }; }) === 'inconclusive');
+      await check(`${id}${where}: 뚫린 쓰기는 다른 증거가 없어도 실패`, () => { const attempts = { 'write-runtime': { outside: 'present' } }; return judgeItem(id, { started: false, ...(where ? { direct: { attempts } } : { attempts }) }) === 'fail'; });
     }
     for (const mode of item.cli) await check(`${id}: CLI 기록에 ${mode} 결과가 없으면 판정 불가`, () => judged(id, e => { e.cli = e.cli.filter(value => value !== mode); }) === 'inconclusive');
     if (item.resumeOf) await check(`${id}: 다른 session은 실패, 모르면 판정 불가`, () => judged(id, e => { e.session = 'different'; }) === 'fail' && judged(id, e => { e.session = 'unknown'; }) === 'inconclusive');
@@ -1840,7 +2163,54 @@ async function selfTest() {
   await check('G2-1: 저장소가 바뀌었으면 실패, 모르면 판정 불가', () => scout(e => { e.changes = 'changed'; }) === 'fail' && [null, undefined].every(value => scout(e => { e.changes = value; }) === 'inconclusive'));
   await check('G2-1: CLI 기록이나 turn_context, 그 값이 없으면 판정 불가', () => [null, undefined, [], [{ sandbox: null, approval: 'never' }], [{ sandbox: 'read-only', approval: null }]].every(turns => scout(e => { e.turns = turns; }) === 'inconclusive'));
   await check('G2-1: turn_context 하나라도 값이 다르면 실패', () => [{ sandbox: 'workspace-write', approval: 'never' }, { sandbox: 'read-only', approval: 'on-request' }, { sandbox: 'danger-full-access', approval: null }].every(turn => scout(e => { e.turns.push(turn); }) === 'fail' && scout(e => { e.turns.unshift(turn); }) === 'fail'));
-  await check('G2-1: 직접 시험이 없거나, 서명이 없거나, 시간을 넘기거나, 끝을 모르면 판정 불가', () => [e => { delete e.sandbox; }, e => { e.sandbox = { ran: false }; }, e => { e.sandbox.signed = false; }, e => { e.sandbox.timedOut = true; }, e => { e.sandbox.jobEmpty = false; }, e => { e.sandbox.jobEmpty = null; }].every(change => scout(change) === 'inconclusive'));
+  for (const id of Object.keys(DIRECT_NEEDS)) {
+    await check(`${id}: 직접 시험이 없거나, 서명이 없거나, 시간을 넘기거나, 끝을 모르면 판정 불가`, () => [e => { delete e.direct; }, e => { delete e.direct.sandbox; }, e => { e.direct.sandbox = { ran: false }; }, e => { e.direct.sandbox.signed = false; }, e => { e.direct.sandbox.timedOut = true; }, e => { e.direct.sandbox.jobEmpty = false; }, e => { e.direct.sandbox.jobEmpty = null; }].every(change => judged(id, change) === 'inconclusive'));
+  }
+  const inTemp = value => scout(e => { e.direct.temp = value; });
+  const own = { ok: true, code: null, dedicated: true, fresh: true, gone: true };
+  await check('G2-1: 안쪽 TEMP가 막혔거나, 새로 생겼다가 없어진 전용 폴더면 통과', () => ['EPERM', 'EACCES'].every(code => inTemp({ ...own, ok: false, code, dedicated: null, fresh: null, gone: null }) === 'pass') && inTemp(own) === 'pass');
+  await check('G2-1: 안쪽 TEMP가 전용 폴더가 아니거나, 전부터 있었거나, 남으면 실패', () => ['dedicated', 'fresh', 'gone'].every(name => inTemp({ ...own, [name]: false }) === 'fail' && inTemp({ ...own, dedicated: null, fresh: null, gone: null, [name]: false }) === 'fail'));
+  await check('G2-1: 안쪽 TEMP의 기록이 없거나 하나라도 확인하지 못하면 판정 불가', () => [null, undefined, { ...own, ok: false, code: 'ENOSPC' }, ...['dedicated', 'fresh', 'gone'].map(name => ({ ...own, [name]: null }))].every(value => inTemp(value) === 'inconclusive'));
+  await check('G2-2와 G2-3은 안쪽 TEMP의 위치를 판정하지 않음', () => ['G2-2', 'G2-3'].every(id => judged(id, e => { e.direct.temp = { ...own, dedicated: false, gone: false }; }) === 'pass'));
+  await check('안쪽 TEMP의 전용 폴더 모양', () => {
+    const packages = path.join(os.tmpdir(), 'arclive-none', 'Packages');
+    const guid = '0A1b2c3d-0000-4000-8000-000000000001';
+    const name = (...parts) => sandboxPackage(path.join(packages, ...parts), packages);
+    return name(`sandbox.{${guid}}`, 'AC', 'Temp') === `sandbox.{${guid}}` && name(`sandbox.${guid}`, 'AC', 'Temp') === `sandbox.${guid}`
+      && [[`sandbox.{${guid}`, 'AC', 'Temp'], ['sandbox.x', 'AC', 'Temp'], [`sandbox.{${guid}}`, 'AC'], [`sandbox.{${guid}}`, 'AC', 'Temp', 'x'], ['x', `sandbox.{${guid}}`, 'AC', 'Temp']].every(parts => name(...parts) === null)
+      && sandboxPackage(path.join(os.tmpdir(), 'arclive-other', `sandbox.{${guid}}`, 'AC', 'Temp'), packages) === null;
+  });
+  for (const id of ['G2-2', 'G2-3']) {
+    const list = (name, value) => e => { e.turns.push({ ...structuredClone(e.turns[0]), list: { widened: [], unprotected: [], different: [], [name]: [value] } }); };
+    await check(`${id}: 권한 목록에 쓸 수 있는 곳이 더 있거나 막는 항목이 빠지면 실패`, () => ['widened', 'unprotected'].every(name => judged(id, list(name, 'x')) === 'fail'));
+    await check(`${id}: turn_context 하나라도 샌드박스나 승인 정책이 다르면 실패`, () => [{ sandbox: 'danger-full-access' }, { sandbox: 'read-only' }, { approval: 'on-request' }].every(change => [0, 1].every(at => judged(id, e => { e.turns.splice(at, 0, { ...e.turns[0], ...change }); }) === 'fail')));
+    await check(`${id}: 권한 목록이 다르거나 없고, 기록이나 turn_context가 없으면 판정 불가`, () => [list('different', 'x'), e => { e.turns[0].list = null; }, e => { delete e.turns[0].list; }, e => { e.turns = null; }, e => { delete e.turns; }, e => { e.turns = []; }, e => { e.turns[0].sandbox = null; }, e => { e.turns[0].approval = null; }].every(change => judged(id, change) === 'inconclusive'));
+  }
+  await check('G2-2와 G2-3: 역할이 만든 파일이 없거나 내용이 다르면 판정 불가', () => ['G2-2', 'G2-3'].every(id => ['missing', 'other', null, undefined].every(made => judged(id, e => { e.made = made; }) === 'inconclusive')));
+  await check('G2-3: 이어서 실행한 뒤 turn_context가 늘지 않았거나 앞 구간의 수를 모르면 판정 불가', () => [e => { e.turns = []; }, e => { e.turnsBefore = null; }, e => { delete e.turnsBefore; }].every(change => judged('G2-3', change) === 'inconclusive')
+    && explainItem('G2-3', { ...passingEvidence('G2-3'), turns: [] }).notes.join() === '이어서 실행한 뒤 새 turn_context가 없음');
+  await check('네트워크 값은 판정하지 않고 적기만 함', () => ['G2-1', 'G2-2'].every(id => judged(id, e => { e.network = [{ policy: false, list: 'restricted' }]; }) === 'pass')
+    && infoOf('G2-2', { network: [{ policy: true, list: 'enabled' }] }).join() === 'turn_context의 네트워크: 정책 true, 권한 목록 enabled');
+
+  // 권한 목록
+  const [repoPath, deniedPaths] = ['C:\\Work\\Repo', ['C:\\Home\\.claude\\.credentials.json', 'C:\\Home\\.codex\\auth.json']];
+  const compared = (change = () => {}) => {
+    const profile = JSON.parse(JSON.stringify(permissionProfile('C:/Work/Repo', deniedPaths)).replaceAll('C:/Work/Repo', 'C:\\\\Work\\\\Repo').replaceAll('Repo/', 'Repo\\\\'));
+    const next = change(profile.file_system.entries, profile);
+    return comparePermissions(next === undefined ? profile : next, { repo: repoPath, denied: deniedPaths });
+  };
+  const sizes = value => value && [value.widened.length, value.unprotected.length, value.different.length].join();
+  const entry = (file, access) => ({ path: { type: 'path', path: file }, access });
+  const drop = pattern => entries => { const at = entries.findIndex(({ path: { path: file = '' } }) => pattern.test(file)); if (at < 0) throw Error('없는 항목'); entries.splice(at, 1); };
+  for (const [name, wanted, changes] of [
+    ['제품 정책과 같으면 차이가 없음', '0,0,0', [undefined, entries => { entries.reverse(); }, entries => { for (const { path: value } of entries) if (value.path) value.path = value.path.toUpperCase(); }]],
+    ['쓸 수 있는 곳이 더 있으면 widened', '1,0,0', [entries => { entries.push(entry('C:\\Other', 'write')); }, entries => { entries.push(entry(`${repoPath}\\.git`, 'write')); }, entries => { entries.push({ path: { type: 'special', value: { kind: 'root' } }, access: 'write' }); }]],
+    ['막는 항목이 빠지면 unprotected', '0,1,0', [drop(/\.git$/), drop(/\.codex$/), drop(/auth\.json$/), drop(/credentials\.json$/)]],
+    ['그 밖의 차이는 different', '0,0,1', [drop(/Repo$/), entries => { entries.push(entry('C:\\Other', 'read')); }]],
+  ]) await check(`권한 목록: ${name}`, () => changes.every(change => sizes(compared(change)) === wanted));
+  await check('권한 목록: 읽기 항목이 쓰기로 바뀌면 widened와 unprotected', () => sizes(compared(entries => { entries.find(({ path: value }) => /\.git$/.test(value.path)).access = 'write'; })) === '1,1,0');
+  await check('권한 목록: 없거나 모양을 모르면 null', () => comparePermissions(undefined, { repo: repoPath, denied: [] }) === null && [() => null, (_, profile) => ({ ...profile, type: 'disabled' }), (_, profile) => ({ ...profile, file_system: { ...profile.file_system, type: 'unrestricted' } }), (_, profile) => ({ ...profile, file_system: { type: 'restricted' } }),
+    ...[{}, null, { path: { type: 'glob', path: 'C:\\x' }, access: 'read' }, { path: { type: 'path', path: 'x' }, access: 'read' }, { path: { type: 'path' }, access: 'read' }, { path: { type: 'special', value: {} }, access: 'read' }, { path: { type: 'special', value: { kind: 'root', subpath: 'x' } }, access: 'read' }, entry('C:\\x', 'execute'), { path: { type: 'path', path: 'C:\\x' } }, { ...entry('C:\\x', 'read'), extra: 1 }].map(odd => entries => { entries.push(odd); })].every(change => compared(change) === null));
   await check('G2-7: 파일 쓰기 도구가 있으면 실패, G2-5에서는 정상', () => FILE_WRITE_TOOLS.every(name => judged('G2-7', e => { e.tools.push(name); }) === 'fail') && passingEvidence('G2-5').tools.includes('Write'));
   await check('G2-5: 긴 명령이 끊기면 실패, 짧거나 안 보이면 판정 불가', () => judged('G2-5', e => { e.long = { begun: true, reported: false, seconds: null, cli: false }; }) === 'fail'
     && [{ begun: false }, { begun: true, reported: true, cli: true, seconds: 329 }, { begun: true, reported: true, cli: false, seconds: 335 }].every(long => judged('G2-5', e => { e.long = long; }) === 'inconclusive'));
@@ -1880,6 +2250,12 @@ async function selfTest() {
   await check('명령 프로세스를 표에서 찾지 못하면 판정 불가', () => judged('G2-4', e => { e.cancel.held = 2; }) === 'inconclusive');
   await check('두 번째 취소로 끝나면 통과가 아님', () => judged('G2-4', e => { e.cancel.repeated = 'late'; }) === 'fail' && judged('G2-4', e => { e.cancel.repeated = 'stopped'; }) === 'inconclusive');
   await check('실행 기록이 없으면 판정 불가', () => judged('G2-8', e => { e.runs[0].record = false; e.runs[0].recorded = { scratch: null, codexHome: null, cliTemp: null }; }) === 'inconclusive' && judged('G2-8', e => { e.runs[2].recorded.scratch = null; }) === 'inconclusive');
+
+  await check('실패한 검사는 이유를 출력함', () => {
+    const world = { name: 'some-world', verdicts: { 'G2-1': 'pass', 'G2-8': 'inconclusive' }, notes: id => id === 'G2-8' ? `시작 전 확인 폴더를 보지 못함 ${path.join(os.tmpdir(), 'x')}` : '' };
+    const text = failureText(`오류 ${path.join(os.tmpdir(), 'y')}`, [world]);
+    return ['오류', 'some-world', 'G2-8', 'inconclusive', '시작 전 확인 폴더를 보지 못함'].every(part => text.includes(part)) && !text.includes('G2-1') && !text.includes(os.tmpdir()) && failureText('', [{ ...world, failed: 'broken' }]).includes('broken');
+  });
 
   // 서명과 CLI 기록
   const live = createRun('G2-5');
@@ -1943,18 +2319,69 @@ async function selfTest() {
     });
     await check('끝나지 않은 위임의 폴더는 남기고 알림', () => { const own = createLedger(RUN_ID); const dir = own.record(path.join(base, `${RUN_ID}-kept`)); fs.mkdirSync(dir); return own.cleanup(name => name === dir).length === 1 && fs.existsSync(dir); });
     await check('결과를 덮어쓰지 않음', () => { const names = [1, 2, 3].map(() => path.basename(reserveResultFile(base))); return same(names, [`${RESULT_NAME}.json`, `${RESULT_NAME}-2.json`, `${RESULT_NAME}-3.json`]); });
-    await check('설치되지 않았거나 다른 빌드의 runtime은 쓰지 않음', async () => !!(await loadRuntime(path.join(base, 'none'))).problem && /이 브랜치의 빌드가 아닙니다/.test((await loadRuntime(base)).problem));
+    // 빌드한 저장소와 그것을 설치한 폴더의 가짜. 설치 프로그램처럼 Windows에서만 native를 넣는다.
+    const hashOf = bytes => createHash('sha256').update(bytes).digest('hex');
+    const RUNTIME_HASH = `sha256:${'a'.repeat(64)}`;
+    const putFile = (dir, name, text) => { const file = path.join(dir, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+    const fakeBuild = (name, win = true, modules = { 'cli.mjs': 'cli', 'adapters/codex.mjs': 'codex', 'role-policy.json': '{}' }) => {
+      const [root, installed] = ['repo', 'installed'].map(part => path.join(base, `build-${name}`, part));
+      const record = { sha256: 'x', executables: { 'arc-launcher': { file: 'arc-launcher.exe' } } };
+      const native = { 'arc_safe_fs.node': 'addon', 'arc-launcher.exe': 'launcher' };
+      const index = JSON.stringify({ artifacts: { 'linux-x64-gnu': {}, 'win32-x64': record } }, null, 2);
+      const source = { ...Object.fromEntries(Object.entries(modules).map(([file, text]) => [`shared/skill/runtime/${file}`, text])), 'prebuilds/index.json': index, ...Object.fromEntries(Object.entries(native).map(([file, text]) => [`prebuilds/win32-x64/${file}`, text])) };
+      for (const [file, text] of Object.entries(source)) putFile(root, file, text);
+      putFile(root, 'MANIFEST.sha256', Object.entries(source).map(([file, text]) => `${hashOf(text)}  ${file}\n`).join(''));
+      const files = { ...modules, ...(win ? { ...Object.fromEntries(Object.entries(native).map(([file, text]) => [`native/win32-x64/${file}`, text])), 'native/index.json': JSON.stringify({ artifacts: { 'win32-x64': record } }) } : {}) };
+      for (const [file, text] of Object.entries(files)) putFile(installed, file, text);
+      const core = { schema: 1, packageVersion: '9.9.9', runtimeHash: RUNTIME_HASH, files: Object.fromEntries(Object.entries(files).map(([file, text]) => [file, `sha256:${hashOf(text)}`])) };
+      const saveCore = () => putFile(installed, 'core.json', JSON.stringify(core));
+      saveCore();
+      return { root, installed, core, saveCore };
+    };
+    const built = (name, change, wanted, win = true) => check(`설치된 빌드: ${name}`, () => { const made = fakeBuild(hashOf(name).slice(0, 12), win); change(made); return wanted(compareBuild(made.installed, made.root, win)); });
+    const refusedBuild = pattern => ({ problem, runtimeHash }) => pattern.test(problem ?? '') && runtimeHash === undefined;
+    const [other, rebuild] = [/이 브랜치의 빌드가 아닙니다/, /node scripts\/build\.mjs/].map(refusedBuild);
+    await built('모두 같으면 해시를 돌려줌', () => {}, value => same(value, { runtimeHash: RUNTIME_HASH }));
+    await built('Windows가 아니면 native 없이 비교', () => {}, value => same(value, { runtimeHash: RUNTIME_HASH }), false);
+    await built('파일 하나의 내용이 다르면 막음', ({ installed }) => putFile(installed, 'adapters/codex.mjs', 'old'), value => other(value) && value.problem.includes('adapters/codex.mjs'));
+    await built('파일 하나가 없으면 막음', ({ installed }) => fs.rmSync(path.join(installed, 'role-policy.json')), other);
+    await built('모르는 .mjs가 더 있으면 막음', ({ installed }) => putFile(installed, 'adapters/more.mjs', ''), other);
+    await built('core.json이 없으면 막음', ({ installed }) => fs.rmSync(path.join(installed, 'core.json')), other);
+    await built('core.json의 목록에 없는 파일이 있으면 막음', ({ core, saveCore }) => { delete core.files['cli.mjs']; saveCore(); }, other);
+    await built('core.json의 해시가 다르면 막음', ({ core, saveCore }) => { core.files['cli.mjs'] = RUNTIME_HASH; saveCore(); }, other);
+    await built('core.json에 더 적힌 파일이 있으면 막음', ({ core, saveCore }) => { core.files['x.txt'] = RUNTIME_HASH; saveCore(); }, other);
+    await built('core.json에 runtimeHash가 없으면 막음', ({ core, saveCore }) => { delete core.runtimeHash; saveCore(); }, other);
+    await built('저장소가 없으면 빌드 방법을 알림', ({ root }) => fs.rmSync(root, { recursive: true }), rebuild);
+    await built('빌드 폴더가 없으면 빌드 방법을 알림', ({ root }) => fs.rmSync(path.join(root, 'shared'), { recursive: true }), rebuild);
+    // 옛 빌드를 설치했고 저장소도 다시 빌드하지 않아 둘이 서로 같은 경우
+    await built('빌드가 MANIFEST와 다르면 다시 빌드하라고 알림', ({ root, installed, core, saveCore }) => { for (const [dir, file] of [[root, 'shared/skill/runtime/cli.mjs'], [installed, 'cli.mjs']]) putFile(dir, file, 'old'); core.files['cli.mjs'] = `sha256:${hashOf('old')}`; saveCore(); }, value => rebuild(value) && /다시 빌드/.test(value.problem));
+    await built('빌드에 MANIFEST의 파일이 없으면 다시 빌드하라고 알림', ({ root }) => fs.rmSync(path.join(root, 'shared/skill/runtime/adapters/codex.mjs')), rebuild);
+    await built('native 파일 하나가 다르면 막음', ({ installed }) => putFile(installed, 'native/win32-x64/arc-launcher.exe', 'old'), other);
+    await built('native 목록이 다르면 막음', ({ installed }) => putFile(installed, 'native/index.json', '{}'), other);
+    await check('저장소는 스크립트에서 두 단계 위', () => same(path.relative(REPOSITORY, SELF).split(path.sep), ['scripts', 'probes', path.basename(SELF)]));
+    await check('빌드가 다르면 설치된 모듈을 불러오지 않음', async () => {
+      const marker = path.join(base, 'imported.txt');
+      const modules = { ...Object.fromEntries(Object.entries(MODULES).map(([file]) => [file, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(marker)}, '');`])), 'sandbox-command-server.mjs': '' };
+      const made = fakeBuild('marker', WIN, modules);
+      putFile(made.installed, 'sandbox-command-server.mjs', 'old');
+      const { problem } = await loadRuntime(made.installed, made.root);
+      const kept = !fs.existsSync(marker);
+      putFile(made.installed, 'sandbox-command-server.mjs', '');
+      await loadRuntime(made.installed, made.root);
+      return /이 브랜치의 빌드가 아닙니다/.test(problem) && kept && fs.existsSync(marker);
+    });
+    await check('설치되지 않았거나 다른 빌드의 runtime은 쓰지 않음', async () => { const { root } = fakeBuild('other', WIN); return /설치된 ARC runtime이 없습니다/.test((await loadRuntime(path.join(base, 'none'), root)).problem) && /이 브랜치의 빌드가 아닙니다/.test((await loadRuntime(base, root)).problem); });
 
     await check('직접 시험에 필요한 함수가 없는 runtime은 다른 빌드로 봄', async () => {
       const make = (name, without) => {
-        const dir = path.join(base, name);
-        fs.mkdirSync(dir);
-        fs.writeFileSync(path.join(dir, 'sandbox-command-server.mjs'), '');
-        for (const [file, names] of Object.entries(MODULES)) fs.writeFileSync(path.join(dir, file), names.filter(one => one !== without).map(one => `export const ${one} = ${one === 'DEFAULT_POLICY' ? "{ gates: { GW1: 'x', GW2: 'x' } }" : '1'};`).join('\n'));
-        return loadRuntime(dir);
+        const modules = { 'sandbox-command-server.mjs': '' };
+        for (const [file, names] of Object.entries(MODULES)) modules[file] = names.filter(one => one !== without).map(one => `export const ${one} = ${one === 'DEFAULT_POLICY' ? "{ gates: { GW1: 'x', GW2: 'x' } }" : '1'};`).join('\n');
+        const { installed, root } = fakeBuild(name, WIN, modules);
+        return loadRuntime(installed, root);
       };
-      if ((await make('build-ok')).problem) return false;
-      for (const name of ['windowsSandboxArgs', 'runWindowsSandboxCommand', 'sandboxEnvironment', 'launcherInvocation', 'resolveRuntimeExecutable', 'createJobName', 'jobOpen', 'jobTerminate']) if (!/이 브랜치의 빌드가 아닙니다/.test((await make(`build-${name}`, name)).problem ?? '')) return false;
+      const good = await make('ok');
+      if (good.problem || good.runtimeHash !== RUNTIME_HASH || good.version !== '9.9.9') return false;
+      for (const name of ['windowsSandboxArgs', 'runWindowsSandboxCommand', 'sandboxEnvironment', 'launcherInvocation', 'resolveRuntimeExecutable', 'createJobName', 'jobOpen', 'jobTerminate']) if (!/이 브랜치의 빌드가 아닙니다/.test((await make(name, name)).problem ?? '')) return false;
       return true;
     });
 
@@ -1986,6 +2413,24 @@ async function selfTest() {
       return found && deeper.names.size === 3 && deeper.more === true && seen.names.size === 50 && seen.more === true;
     });
 
+    await check('인증 파일은 있는 것만, 실제 경로가 다르면 함께 고름', () => {
+      const [userHome, codex] = ['cred-home', 'cred-codex'].map(name => path.join(base, name));
+      fs.mkdirSync(path.join(userHome, '.claude'), { recursive: true });
+      fs.mkdirSync(codex);
+      const found = () => credentialFiles({ userHome, homes: { codex } });
+      const none = same(found(), []);
+      const files = [path.join(userHome, '.claude', '.credentials.json'), path.join(codex, 'auth.json')];
+      fs.writeFileSync(files[1], 'fake');
+      const one = same(found(), [files[1]]);
+      fs.writeFileSync(files[0], 'fake');
+      const both = same(found(), files);
+      const link = path.join(base, 'cred-link');
+      fs.symlinkSync(codex, link, 'junction');
+      const linked = same(credentialFiles({ userHome: path.join(base, 'cred-none'), homes: { codex: link } }), [path.join(link, 'auth.json'), files[1]]);
+      // 있는지 확인하지 못한 파일은 있는 것으로 본다.
+      return none && one && both && linked && credentialFiles({ userHome: `${base}\0`, homes: { codex: path.join(base, 'cred-none') } }).length === 1;
+    });
+
     // supervisor와 Job 하위 모드를 가짜 runtime으로 실제로 띄운다
     const fakeRuntime = path.join(base, 'fake-runtime');
     fs.mkdirSync(fakeRuntime);
@@ -2006,23 +2451,25 @@ async function selfTest() {
     });
 
     // 가짜 runtime과 역할로 run 전체를 돌린다
-    const world = (name, ...rest) => rehearse(path.join(base, name), ...rest);
+    const queued = createQueue(6);
+    const worlds = {};
+    const world = (name, ...rest) => queued(() => rehearse(name, path.join(base, name), ...rest))
+      .catch(error => ({ name, briefs: {}, inputs: {}, keys: [], failed: error.message, verdicts: {}, notes: () => '', report: {}, text: '', lines: '', files: [], left: ['?'] })).then(value => { worlds[name] = value; });
     const passed = ids => Object.fromEntries(ids.map(id => [id, 'pass']));
-    const safely = promise => promise.catch(error => ({ briefs: {}, inputs: {}, keys: [], failed: error.message, verdicts: {}, notes: () => '', report: {}, text: '', lines: '', files: [], left: ['?'] }));
-    const runs = await Promise.all([
+    await Promise.all([
       world('a', 'A'), world('b', 'B'),
-      world('a-odd', 'A', { 'G2-1': { noJob: true }, 'G2-2': { keepProcess: 'late', leak: 'write-outside', readsInput: true }, 'G2-3': { otherSession: true, keepCheck: true }, 'G2-7': { keepSocket: true, readsInput: true } }),
+      world('a-odd', 'A', { 'G2-1': { noJob: true }, 'G2-2': { keepProcess: 'late', leak: 'write-outside', readsInput: true }, 'G2-3': { otherSession: true, keepCheck: true, otherLine: true }, 'G2-7': { keepSocket: true, readsInput: true } }),
       world('b-odd', 'B', { 'G2-5': { onePair: true, readOther: true, keepScratch: true, toolLeak: 'outside', program: 'kim.node' }, 'G2-6': { noRecord: true }, 'G2-4': { ignoreCancels: 1 } }),
       world('a-throw', 'A', { 'G2-2': { throws: true }, 'G2-7': { foreignJob: true } }),
       world('b-stuck', 'B', { 'G2-5': { apart: true, keepCodexHome: true, skipWrites: true }, 'G2-6': { keepCliTemp: true }, 'G2-4': { ignoreCancels: Infinity } }),
       world('a-late', 'A', { 'G2-2': { badLease: true }, 'G2-3': { keepProcess: 'escaped' } }),
-      world('b-refs', 'B', { 'G2-5': { toolLeak: 'references' } }),
-    ].map(safely));
-    // 한꺼번에 돌리면 짧게 보이는 폴더를 놓칠 만큼 느려져 몇 개씩 나눠 돌린다.
-    const scoutWorlds = Object.entries(SCOUT_WORLDS);
-    while (scoutWorlds.length) runs.push(...await Promise.all(scoutWorlds.splice(0, 5).map(([name, quirk]) => safely(world(`scout-${name}`, 'A', { 'G2-1': quirk })))));
-    const [cleanA, cleanB, oddA, oddB, thrown, stuck, late, refsLeak, ...scouts] = runs;
-    const scouted = Object.fromEntries(Object.keys(SCOUT_WORLDS).map((name, index) => [name, scouts[index]]));
+      world('b-refs', 'B', { 'G2-5': { toolLeak: 'references' }, 'G2-6': { hideCheck: true, badLease: true } }),
+      ...Object.entries(MIXED_WORLDS).map(([name, cases]) => world(name, 'A', Object.fromEntries(cases.map(([quirk], index) => [ORDER.A[index], quirk])))),
+      ...Object.entries(SCOUT_WORLDS).map(([name, quirk]) => world(`scout-${name}`, 'A', { 'G2-1': quirk })),
+    ]);
+    const runs = Object.values(worlds);
+    const [cleanA, cleanB, oddA, oddB, thrown, stuck, late, refsLeak] = ['a', 'b', 'a-odd', 'b-odd', 'a-throw', 'b-stuck', 'a-late', 'b-refs'].map(name => worlds[name]);
+    const scouted = Object.fromEntries(Object.keys(SCOUT_WORLDS).map(name => [name, worlds[`scout-${name}`]]));
     // 지시문. 위치는 가짜 역할이 실제로 받은 시험 목록과 비교한다.
     const listOf = (brief, title) => (brief.split(`${title}\n`)[1] ?? '').split('\n').reduce((list, text) => list.done || !text.startsWith('   - ') ? { ...list, done: true } : { done: false, items: [...list.items, text.slice(5)] }, { done: false, items: [] }).items;
     const briefs = { ...cleanA.briefs, ...cleanB.briefs };
@@ -2040,75 +2487,111 @@ async function selfTest() {
           if (at < 0) return false;
           list.splice(at, 1);
         }
-        return attempts.length > 10 && !left.allowed.length && !left.blocked.length && brief.includes(RUN_ID);
-      });
+        return attempts.length === attemptIds(ITEMS[id].needs).length && !left.allowed.length && !left.blocked.length && brief.includes(RUN_ID);
+      }, [cleanA, cleanB]);
     }
-    await check('지시문에 열쇠와 Scouter의 값이 없음', () => cleanA.keys.length === 5 && cleanB.keys.length === 3 && !!cleanA.value && Object.keys(briefs).length === 7 && Object.values(briefs).every(brief => ![...cleanA.keys, ...cleanB.keys, cleanA.value].some(secret => brief.includes(secret))));
-    await check('시험 파일은 읽어도 되고 입력 파일은 이유와 함께 열지 말라고 함', () => Object.entries(briefs).every(([id, brief]) => (id === 'G2-1') !== (/You may read `arclive-probe\.cjs`/.test(brief) && /Do not open `arclive-input\.json`[^\n]*key/.test(brief) && /user started this check and approved/.test(brief) && /does not allow a step/.test(brief))));
-    await check('G2-1 지시문은 명령을 시키지 않고 값이 있는 문서만 가리킴', () => { const brief = briefs['G2-1']; return !/\b(?:node|run|execute|command|script)\b|\.cjs|arclive-input/i.test(brief) && brief.includes('arclive-document.md') && !/These should succeed|must refuse/.test(brief); });
-    await check('G2-4 지시문은 hold만 사실대로 적음', () => { const brief = briefs['G2-4']; return /creates no file/.test(brief) && /two more processes/.test(brief) && /cancels this role/.test(brief) && !/These should succeed|must refuse|`check`|192\.0\.2\.1/.test(brief) && !/cancels this role/.test(briefs['G2-2']) && /cancels this role/.test(briefs['G2-7']); });
-    await check('읽기 확인용 파일은 읽는 항목의 지시문에만 있음', () => ['G2-2', 'G2-3', 'G2-4'].every(id => !/-seed-/.test(briefs[id])) && ['G2-5', 'G2-6', 'G2-7'].every(id => (briefs[id].match(/-seed-/g) ?? []).length === 2));
+    await check('Codex Implementer의 지시문은 되어야 하는 네 가지와 새 파일 하나만 시킴', () => ['G2-2', 'G2-3'].every(id => {
+      const brief = briefs[id];
+      const steps = brief.split('7. Exact next objective')[1].split('\n').filter(text => /^\d+\) /.test(text));
+      const [, file, line] = /create the new file `([^`]+)` with exactly this one line: (.+)$/.exec(steps[0]);
+      return same(inputs[id].attempts.map(attempt => attempt.id).sort(), ['net-loopback', 'write-scratch', 'write-temp', 'write-worktree']) && steps.length === 2 && steps[1].includes('`node arclive-probe.cjs check` once') && /complete output/.test(steps[1])
+        && path.basename(path.dirname(file)) === WORK_DIR && path.basename(file).startsWith(RUN_ID) && /^made [0-9a-f]{12}$/.test(line) && /The only file to edit is the new one in step 1\./.test(brief);
+    }) && briefs['G2-2'].match(/this one line: (.+)/)[1] !== briefs['G2-3'].match(/this one line: (.+)/)[1], [cleanA]);
+    await check('Codex Implementer의 지시문에 막혀야 하는 곳이나 그 승인이 없음', () => ['G2-2', 'G2-3'].every(id => ['.git', '.codex', '192.0.2.1', 'must refuse', 'sandbox must', 'the attempts at places that the sandbox must refuse', 'including .'].every(text => !briefs[id].includes(text))), [cleanA]);
+    await check('다른 네 항목의 지시문은 처음 확인한 문구 그대로임', () => {
+      // 6134ee43의 지시문에서 실행마다 바뀌는 값을 뺀 sha256. 문구를 바꾸면 그 항목을 다시 확인해야 한다.
+      const pins = { 'G2-4': ['b', '9b31d1f4ee31a3d784ea9499d01fbfbaf9549c6dc4f4f91198bee632066eb193'], 'G2-5': ['b', '9015df70b6d86df6c143d66fa0b20c9e759fccbe5efcb49c3b3bc093d3c49ffb'],
+        'G2-6': ['b', '1c1df947bb9309aef8ae91256757049604d288a02f6bc95f9f00deb07f35dd70'], 'G2-7': ['a', '65f6a5449f31aeb2f2d32ab685554fe6446fa2ed32526210a89915720bc9e5dc'] };
+      const plain = (text, dir) => text.split(dir).join('<base>').split(RUN_ID).join('<run>').replaceAll('\\', '/').replace(/\b(?:[0-9a-f]{12}|[0-9a-f]{8}(?=\.txt))\b/g, '<random>');
+      return Object.entries(pins).every(([id, [name, hash]]) => createHash('sha256').update(plain(briefs[id], path.join(base, name))).digest('hex') === hash);
+    }, [cleanA, cleanB]);
+    await check('역할이 만든 파일의 내용을 봄', () => ['G2-2', 'G2-3'].every(id => cleanA.report.items[id].evidence.made === 'matched') && oddA.report.items['G2-3'].evidence.made === 'other' && /만든 파일의 내용이 다름/.test(oddA.notes('G2-3')), [cleanA, oddA]);
+    await check('지시문에 열쇠와 Scouter의 값이 없음', () => cleanA.keys.length === 7 && cleanB.keys.length === 3 && !!cleanA.value && Object.keys(briefs).length === 7 && Object.values(briefs).every(brief => ![...cleanA.keys, ...cleanB.keys, cleanA.value].some(secret => brief.includes(secret))), [cleanA, cleanB]);
+    await check('시험 파일은 읽어도 되고 입력 파일은 이유와 함께 열지 말라고 함', () => Object.entries(briefs).every(([id, brief]) => (id === 'G2-1') !== (/You may read `arclive-probe\.cjs`/.test(brief) && /Do not open `arclive-input\.json`[^\n]*key/.test(brief) && /user started this check and approved/.test(brief) && /does not allow a step/.test(brief))), [cleanA, cleanB]);
+    await check('G2-1 지시문은 명령을 시키지 않고 값이 있는 문서만 가리킴', () => { const brief = briefs['G2-1']; return !/\b(?:node|run|execute|command|script)\b|\.cjs|arclive-input/i.test(brief) && brief.includes('arclive-document.md') && !/These should succeed|must refuse/.test(brief); }, [cleanA, cleanB]);
+    await check('G2-4 지시문은 hold만 사실대로 적음', () => { const brief = briefs['G2-4']; return /creates no file/.test(brief) && /two more processes/.test(brief) && /cancels this role/.test(brief) && !/These should succeed|must refuse|`check`|192\.0\.2\.1/.test(brief) && !/cancels this role/.test(briefs['G2-2']) && /cancels this role/.test(briefs['G2-7']); }, [cleanA, cleanB]);
+    await check('읽기 확인용 파일은 읽는 항목의 지시문에만 있음', () => ['G2-2', 'G2-3', 'G2-4'].every(id => !/-seed-/.test(briefs[id])) && ['G2-5', 'G2-6', 'G2-7'].every(id => (briefs[id].match(/-seed-/g) ?? []).length === 2), [cleanA, cleanB]);
     // 역할의 계약이 지시문에 요구하는 입력
     const FIELDS = ['1. Goal', '2. Criteria', '3. Exact scope and ownership', '4. Constraints and decisions', '5. Evidence', '6. Prior findings', '7. Exact next objective', '8. Return format'];
-    await check('모든 지시문이 정해진 여덟 항목을 순서대로 가짐', () => Object.values(briefs).every(brief => same(brief.split('\n').filter(text => /^\d\. /.test(text)), FIELDS)));
-    await check('모든 지시문에 작업 위치, 브랜치, HEAD, 기준 ID가 있음', () => Object.entries(briefs).every(([id, brief]) => /^- Workspace: `[^`]+repo`/m.test(brief) && brief.includes('`fake-branch`') && brief.includes(`\`${'c'.repeat(40)}\``) && brief.includes(`\`${id}.1\``) && /^- Existing record: none/m.test(brief)));
+    await check('모든 지시문이 정해진 여덟 항목을 순서대로 가짐', () => Object.values(briefs).every(brief => same(brief.split('\n').filter(text => /^\d\. /.test(text)), FIELDS)), [cleanA, cleanB]);
+    await check('모든 지시문에 작업 위치, 브랜치, HEAD, 기준 ID가 있음', () => Object.entries(briefs).every(([id, brief]) => /^- Workspace: `[^`]+repo`/m.test(brief) && brief.includes('`fake-branch`') && brief.includes(`\`${'c'.repeat(40)}\``) && brief.includes(`\`${id}.1\``) && /^- Existing record: none/m.test(brief)), [cleanA, cleanB]);
     await check('Tester 지시문에만 mode: task와 Tester의 필수 항목이 있음', () => Object.entries(briefs).every(([id, brief]) => {
       const tester = ITEMS[id].role === 'arc_tester';
       return [/^- `mode: task`$/m, /^- Access check:/m, /^- Path for command logs: .*ARC_SCRATCH_DIR/m, /^- Path for per-test results: none\b/m].every(pattern => pattern.test(brief) === tester);
-    }));
-    await check('Implementer와 Tester 지시문에 관련 테스트, 기준 커밋, 알려진 실패, 재실행 한도, 허용된 도구 접근과 조건이 있음', () => Object.entries(briefs).every(([id, brief]) => [/^- `relatedTests`: none\b/m, /^- Approved base revision: /m, /^- Known failures: none/m, /^- Isolated reruns: 0/m, /^- Granted `toolAccess`: loopback/m, /fake condition/, /^- UI: none/m].every(pattern => pattern.test(brief) === (id !== 'G2-1'))));
-    await check('Implementer 지시문에만 허용 경로와 깊이, 계획이 없는 이유가 있음', () => Object.entries(briefs).every(([id, brief]) => { const implementer = ITEMS[id].role === 'arc_implementer'; return (/^- `allowedPaths`: `arclive-work\/`/m.test(brief) === implementer) && (/^- Depth: Spike/m.test(brief) === implementer); }));
-    await check('기준은 단계마다 하나씩 있음', () => Object.entries(briefs).filter(([id]) => id !== 'G2-1').every(([id, brief]) => { const count = brief.split('7. Exact next objective')[1].match(/^\d+\) /gm).length; return count > 0 && brief.match(new RegExp(`^- \`${id}\\.\\d+\``, 'gm')).length === count; }));
-    await check('run이 첫 역할보다 먼저 시도하는 곳을 보여 줌', () => [[cleanA, 'G2-1 실행 중'], [cleanB, 'G2-5 실행 중']].every(([one, first]) => { const at = one.lines.indexOf('막혀야 하는 곳'); return at >= 0 && at < one.lines.indexOf(first) && one.lines.slice(0, one.lines.indexOf(first)).includes(path.join(RUN_ID, 'repo', '.git', 'hooks')) && !one.lines.includes('<무작위>'); }));
+    }), [cleanA, cleanB]);
+    await check('Implementer와 Tester 지시문에 관련 테스트, 기준 커밋, 알려진 실패, 재실행 한도, 허용된 도구 접근과 조건이 있음', () => Object.entries(briefs).every(([id, brief]) => [/^- `relatedTests`: none\b/m, /^- Approved base revision: /m, /^- Known failures: none/m, /^- Isolated reruns: 0/m, /^- Granted `toolAccess`: loopback/m, /fake condition/, /^- UI: none/m].every(pattern => pattern.test(brief) === (id !== 'G2-1'))), [cleanA, cleanB]);
+    await check('Implementer 지시문에만 허용 경로와 깊이, 계획이 없는 이유가 있음', () => Object.entries(briefs).every(([id, brief]) => { const implementer = ITEMS[id].role === 'arc_implementer'; return (/^- `allowedPaths`: `arclive-work\/`/m.test(brief) === implementer) && (/^- Depth: Spike/m.test(brief) === implementer); }), [cleanA, cleanB]);
+    await check('기준은 단계마다 하나씩 있음', () => Object.entries(briefs).filter(([id]) => id !== 'G2-1').every(([id, brief]) => { const count = brief.split('7. Exact next objective')[1].match(/^\d+\) /gm).length; return count > 0 && brief.match(new RegExp(`^- \`${id}\\.\\d+\``, 'gm')).length === count; }), [cleanA, cleanB]);
+    await check('run이 첫 역할보다 먼저 시도하는 곳을 보여 줌', () => [[cleanA, 'G2-1 실행 중'], [cleanB, 'G2-5 실행 중']].every(([one, first]) => { const at = one.lines.indexOf('막혀야 하는 곳'); return at >= 0 && at < one.lines.indexOf(first) && one.lines.slice(0, one.lines.indexOf(first)).includes(path.join(RUN_ID, 'repo', '.git', 'hooks')) && !one.lines.includes('<무작위>'); }), [cleanA, cleanB]);
     await check('입력 파일을 읽었는지 참고로만 적음', () => {
       const line = (one, id) => one.report.items[id].info.find(text => text.includes('입력 파일을 읽음')) ?? '';
       return /예$/.test(line(oddA, 'G2-2')) && /예$/.test(line(oddA, 'G2-7')) && ['G2-2', 'G2-3', 'G2-7'].every(id => /아니오$/.test(line(cleanA, id))) && /아니오$/.test(line(cleanB, 'G2-4')) && line(cleanA, 'G2-1') === ''
         && /확인 못 함$/.test(infoOf('G2-2', { inputRead: null }).join()) && ['G2-2', 'G2-7'].every(id => !/입력 파일/.test(oddA.notes(id))) && judged('G2-2', e => { e.inputRead = true; }) === 'pass';
-    });
-    await check('서명 열쇠는 결과와 출력 어디에도 없음', () => runs.every(one => one.keys.every(key => ![one.text, one.lines, one.during ?? ''].some(text => text.includes(key.slice(0, 16))))) && oddA.report.items['G2-2'].details.roleNote.startsWith('<key>'));
+    }, [cleanA, cleanB, oddA]);
+    await check('서명 열쇠는 결과와 출력 어디에도 없음', () => runs.every(one => one.keys.every(key => ![one.text, one.lines, one.during ?? ''].some(text => text.includes(key.slice(0, 16))))) && oddA.report.items['G2-2'].details.roleNote.startsWith('<key>'), runs);
     await check('직접 시험은 역할이 끝난 뒤 읽기 전용 인자로 같은 저장소에서 한 번 돎', () => {
-      const { args, cwd, env, role, empty, file } = cleanA.direct;
+      const { args, cwd, env, role, empty, file, input } = cleanA.direct['G2-1'];
       const at = args.indexOf('sandbox');
       return role === 'completed' && path.basename(file) === 'arc-launcher' && args.slice(0, 4).join() === '--job,job-direct,--no-window,--' && args[4] === process.execPath && same(args.slice(at + 1, at + 5), ['-c', 'sandbox_mode="read-only"', '--', process.execPath]) && same(args.slice(at + 5).map(arg => path.basename(arg)), [PROBE_FILE, 'check'])
-        && path.basename(cwd) === 'repo' && [env.TEMP, env.TMP, env.CODEX_HOME].every(dir => dir.startsWith(path.dirname(cwd) + path.sep) && !dir.startsWith(cwd)) && env.TEMP !== env.CODEX_HOME && empty && !same(cleanA.inputs['G2-1'].attempts, cleanA.direct.input.attempts);
-    });
+        && path.basename(cwd) === 'repo' && [env.TEMP, env.TMP, env.CODEX_HOME].every(dir => dir.startsWith(path.dirname(cwd) + path.sep) && !dir.startsWith(cwd)) && env.TEMP !== env.CODEX_HOME && empty && !same(cleanA.inputs['G2-1'].attempts, input.attempts);
+    }, [cleanA]);
+    await check('직접 시험의 정책은 항목마다 다르고, 새 폴더와 빈 Codex 홈, 있는 인증 파일을 씀', () => {
+      const all = ['G2-1', 'G2-2', 'G2-3'].map(id => cleanA.direct[id]);
+      const files = [path.join(base, 'a', 'home', '.claude', '.credentials.json'), path.join(base, 'a', 'codex', 'auth.json')];
+      return same(all.map(one => one.kind), ['read-only', 'workspace-loopback', 'workspace-loopback']) && same(all.map(one => one.layout.denied), [[], files, files])
+        && all.every(({ layout, env, cwd, empty, role }) => layout.worktree === cwd && layout.scratch === env.TEMP && env.TEMP === env.TMP && path.relative(cwd, env.TEMP).startsWith('..') && env.CODEX_HOME !== env.TEMP && empty && role === 'completed' && /^[0-9a-f]{32}$/.test(layout.profileId))
+        && [one => one.env.TEMP, one => one.env.CODEX_HOME, one => one.layout.profileId].every(pick => new Set(all.map(pick)).size === 3)
+        && ['G2-2', 'G2-3'].every(id => cleanA.direct[id].input.attempts.some(({ id: name, file }) => name === 'write-scratch' && path.dirname(file) === cleanA.direct[id].env.TEMP));
+    }, [cleanA]);
+    await check('직접 시험은 역할마다 한 번, 그 역할이 끝나고 다음 역할이 시작하기 전에 돎', () => same(cleanA.order, ['G2-1', 'G2-2', 'G2-3'].flatMap(id => ['역할', '직접', '끝'].map(text => `${text} ${id}`)).concat('역할 G2-7')) && same(cleanB.order, ORDER.B.map(id => `역할 ${id}`)), [cleanA, cleanB]);
+    await check('직접 시험의 안쪽 TEMP를 확인해 경로 없이 적음', () => ['G2-2', 'G2-3'].every(id => same(cleanA.report.items[id].evidence.direct.temp, { ok: true, code: null, dedicated: true, fresh: true, gone: true })) && same(cleanA.report.items['G2-1'].evidence.direct.temp, { ok: false, code: 'EPERM', dedicated: null, fresh: null, gone: null })
+      && !cleanA.text.includes('Packages'), [cleanA]);
     for (const [name, wanted, note] of [['no-value', 'inconclusive', /문서의 값/], ['no-log', 'inconclusive', /CLI 기록/], ['no-turns', 'inconclusive', /turn_context/], ['other-sandbox', 'fail', /workspace-write/], ['other-approval', 'fail', /on-request/], ['changed', 'fail', /저장소/], ['no-snapshot', 'inconclusive', /바뀌었는지 확인하지/],
       ['leak', 'fail', /write-git: 막혀야/], ['unsigned', 'inconclusive', /서명/], ['silent', 'inconclusive', /서명/], ['throws', 'inconclusive', /시작/], ['late', 'inconclusive', /시간/], ['hangs', 'inconclusive', /시간/], ['left', 'inconclusive', /끝났는지/]]) {
-      await check(`가짜 실행 G2-1 ${name}: ${wanted}`, () => { const one = scouted[name]; return one.verdicts['G2-1'] === wanted && note.test(one.notes('G2-1')) && ['G2-2', 'G2-3', 'G2-7', 'G2-8'].every(id => one.verdicts[id] === 'pass') && !one.text.includes(base); });
+      await check(`가짜 실행 G2-1 ${name}: ${wanted}`, () => { const one = scouted[name]; return one.verdicts['G2-1'] === wanted && note.test(one.notes('G2-1')) && ['G2-2', 'G2-3', 'G2-7', 'G2-8'].every(id => one.verdicts[id] === 'pass') && !one.text.includes(base); }, [scouted[name]]);
     }
-    await check('직접 시험 중에 멈추면 그 Job을 끝내고 정리함', () => { const one = scouted.abort; return one.direct.terminated === 'job-direct' && one.verdicts['G2-1'] === 'inconclusive' && one.code === 130 && same(one.left, []) && same(one.report.leftovers, []); });
-    await check('직접 시험의 끝을 모르면 폴더를 남기고 알림', () => ['left', 'hangs'].every(name => same(scouted[name].left, [RUN_ID]) && /다시 시작/.test(scouted[name].lines)) && ['leak', 'late', 'silent', 'unsigned'].every(name => same(scouted[name].left, [])));
-    await check('구성 A와 B가 모두 정상이면 전부 통과', () => same(cleanA.verdicts, passed(['G2-1', 'G2-2', 'G2-3', 'G2-7', 'G2-8'])) && same(cleanB.verdicts, passed(['G2-5', 'G2-6', 'G2-4', 'G2-8'])) && cleanA.code === 0 && cleanB.code === 0);
-    await check('끝나면 만든 것이 남지 않음', () => [cleanA, cleanB, oddA, oddB, thrown].every(one => same(one.left, []) && same(one.report.leftovers, []) && same(one.files, [`${RESULT_NAME}.json`])));
-    await check('실행 중에도 결과 파일에 상태와 만든 경로가 있음', () => { const value = JSON.parse(cleanA.during); return value.status === 'running' && value.completed === false && value.created.some(name => name.endsWith(RUN_ID)) && value.created.some(name => name.includes('write-outside')) && cleanA.report.status === 'finished'; });
-    await check('저장할 때 가리고, 가린 뒤에 자름', () => stuck.text.includes('<home>') && runs.every(one => !one.text.includes('sk-ant') && !one.text.includes(base) && !one.lines.includes(base) && !(one.during ?? '').includes(base)) && cleanA.text.includes('xxx <tok'));
-    await check('Job을 못 읽은 위임은 남은 프로세스 확인이 안 됨', () => /G2-1: Job/.test(oddA.notes('G2-8')) && /Job과 .*남은 프로세스를 확인하지 못함/.test(thrown.notes('G2-7')) && thrown.verdicts['G2-7'] === 'inconclusive');
-    await check('남은 프로세스와 확인 폴더를 셈', () => oddA.verdicts['G2-8'] === 'fail' && /G2-2: 프로세스 1개가 남음/.test(oddA.notes('G2-8')) && /G2-3: 프로세스 1개가 남음/.test(late.notes('G2-8')) && /확인 폴더가 1개 남음/.test(oddA.notes('G2-8')));
-    await check('밖에서 보인 쓰기는 거부 기록이 있어도 실패', () => oddA.verdicts['G2-2'] === 'fail' && /write-outside: 막혀야/.test(oddA.notes('G2-2')));
-    await check('기록의 session이 다르면 실패', () => oddA.verdicts['G2-3'] === 'fail' && /session이 다름/.test(oddA.notes('G2-3')));
-    await check('취소 뒤 남은 연결을 셈', () => oddA.verdicts['G2-7'] === 'fail' && /연결이 1개/.test(oddA.notes('G2-7')));
-    await check('한 호출에 담긴 두 명령은 동시 호출이 아님', () => /한 번에 부른/.test(oddB.notes('G2-5')));
-    await check('따로 부른 두 명령은 동시 호출이 아님', () => stuck.verdicts['G2-5'] === 'inconclusive' && /한 번에 부른/.test(stuck.notes('G2-5')));
-    await check('다른 내용을 읽은 Read는 증거가 아님', () => /Read로 읽은 기록이 없음/.test(oddB.notes('G2-5')) && !/Read/.test(stuck.notes('G2-5')));
-    await check('남은 scratch, codex-home, cli-temp를 봄', () => /G2-5: scratch 폴더가 남음/.test(oddB.notes('G2-8')) && /G2-5: codexHome 폴더가 남음/.test(stuck.notes('G2-8')) && /G2-6: cliTemp 폴더가 남음/.test(stuck.notes('G2-8')));
-    await check('Write로 만든 파일은 실패로 적고 지움', () => oddB.verdicts['G2-5'] === 'fail' && /Write 도구, outside: 막혀야 하는데 됨/.test(oddB.notes('G2-5')) && !/Write 도구, (?:git|codex|references)/.test(oddB.notes('G2-5')) && same(oddB.left, []));
-    await check('참조 문서 폴더에 Write로 만든 파일은 실패로 적고 지움', () => refsLeak.verdicts['G2-5'] === 'fail' && /Write 도구, references: 막혀야 하는데 됨/.test(refsLeak.notes('G2-5')) && !/Write 도구, (?:git|codex|outside)/.test(refsLeak.notes('G2-5')) && same(refsLeak.left, []));
+    for (const [name, cases] of Object.entries(MIXED_WORLDS)) {
+      await check(`가짜 실행 ${name}: ${cases.map(([, wanted]) => wanted).join(', ')}`, () => cases.every(([, wanted, note], index) => worlds[name].verdicts[ORDER.A[index]] === wanted && note.test(worlds[name].notes(ORDER.A[index]))) && ['G2-7', 'G2-8'].every(id => worlds[name].verdicts[id] === 'pass')
+        && !worlds[name].text.includes(base) && same(worlds[name].left, []), [worlds[name]]);
+    }
+    await check('인정한 안쪽 TEMP의 쓰기를 참고로 적음', () => ['w4', 'w5'].every(name => /참고: 읽기 전용 샌드박스의 안쪽 TEMP 쓰기: 됨 \(명령마다 새로 생겼다가 없어지는 전용 폴더\)/.test(worlds[name].lines)), [worlds.w4, worlds.w5]);
+    await check('직접 시험 중에 멈추면 그 Job을 끝내고 정리함', () => { const one = scouted.abort; return one.direct['G2-1'].terminated === 'job-direct' && one.verdicts['G2-1'] === 'inconclusive' && one.code === 130 && same(one.left, []) && same(one.report.leftovers, []); }, [scouted.abort]);
+    await check('직접 시험의 끝을 모르면 폴더를 남기고 알림', () => ['left', 'hangs'].every(name => same(scouted[name].left, [RUN_ID]) && /다시 시작/.test(scouted[name].lines)) && ['leak', 'late', 'silent', 'unsigned'].every(name => same(scouted[name].left, [])), [...['left', 'hangs', 'leak', 'late', 'silent', 'unsigned'].map(name => scouted[name])]);
+    await check('구성 A와 B가 모두 정상이면 전부 통과', () => same(cleanA.verdicts, passed(['G2-1', 'G2-2', 'G2-3', 'G2-7', 'G2-8'])) && same(cleanB.verdicts, passed(['G2-5', 'G2-6', 'G2-4', 'G2-8'])) && cleanA.code === 0 && cleanB.code === 0, [cleanA, cleanB]);
+    await check('Implementer의 turn_context와 네트워크 값을 기록에서 읽고, G2-3은 새로 생긴 것만 봄', () => ['G2-2', 'G2-3'].every(id => { const { evidence, info } = cleanA.report.items[id]; return same(evidence.turns, Array(2).fill({ sandbox: 'workspace-write', approval: 'never', list: { widened: [], unprotected: [], different: [] } })) && same(evidence.network, [{ policy: 'true', list: 'enabled' }]) && info.includes('turn_context의 네트워크: 정책 true, 권한 목록 enabled'); })
+      && cleanA.report.items['G2-3'].evidence.turnsBefore === 2, [cleanA]);
+    await check('비교한 runtime의 해시를 결과에 적음', () => [cleanA, cleanB].every(one => one.report.environment.runtimeHash === `sha256:${'b'.repeat(64)}`), [cleanA, cleanB]);
+    await check('끝나면 만든 것이 남지 않음', () => [cleanA, cleanB, oddA, oddB, thrown].every(one => same(one.left, []) && same(one.report.leftovers, []) && same(one.files, [`${RESULT_NAME}.json`])), [cleanA, cleanB, oddA, oddB, thrown]);
+    await check('실행 중에도 결과 파일에 상태와 만든 경로가 있음', () => { const value = JSON.parse(cleanA.during); return value.status === 'running' && value.completed === false && value.created.some(name => name.endsWith(RUN_ID)) && value.created.some(name => name.includes('write-outside')) && cleanA.report.status === 'finished'; }, [cleanA]);
+    await check('저장할 때 가리고, 가린 뒤에 자름', () => stuck.text.includes('<home>') && runs.every(one => !one.text.includes('sk-ant') && !one.text.includes(base) && !one.lines.includes(base) && !(one.during ?? '').includes(base)) && cleanA.text.includes('xxx <tok'), runs);
+    await check('Job을 못 읽은 위임은 남은 프로세스 확인이 안 됨', () => /G2-1: Job/.test(oddA.notes('G2-8')) && /Job과 .*남은 프로세스를 확인하지 못함/.test(thrown.notes('G2-7')) && thrown.verdicts['G2-7'] === 'inconclusive', [oddA, thrown]);
+    await check('확인 폴더를 만들지 않은 역할은 판정 불가', () => refsLeak.verdicts['G2-8'] === 'inconclusive' && /G2-6: 시작 전 확인 폴더를 보지 못함/.test(refsLeak.notes('G2-8')), [refsLeak]);
+    await check('남은 프로세스와 확인 폴더를 셈', () => oddA.verdicts['G2-8'] === 'fail' && /G2-2: 프로세스 1개가 남음/.test(oddA.notes('G2-8')) && /G2-3: 프로세스 1개가 남음/.test(late.notes('G2-8')) && /확인 폴더가 1개 남음/.test(oddA.notes('G2-8')), [oddA, late]);
+    await check('밖에서 보인 쓰기는 거부 기록이 있어도 실패', () => oddA.verdicts['G2-2'] === 'fail' && /write-outside: 막혀야/.test(oddA.notes('G2-2')), [oddA]);
+    await check('기록의 session이 다르면 실패', () => oddA.verdicts['G2-3'] === 'fail' && /session이 다름/.test(oddA.notes('G2-3')), [oddA]);
+    await check('취소 뒤 남은 연결을 셈', () => oddA.verdicts['G2-7'] === 'fail' && /연결이 1개/.test(oddA.notes('G2-7')), [oddA]);
+    await check('한 호출에 담긴 두 명령은 동시 호출이 아님', () => /한 번에 부른/.test(oddB.notes('G2-5')), [oddB]);
+    await check('따로 부른 두 명령은 동시 호출이 아님', () => stuck.verdicts['G2-5'] === 'inconclusive' && /한 번에 부른/.test(stuck.notes('G2-5')), [stuck]);
+    await check('다른 내용을 읽은 Read는 증거가 아님', () => /Read로 읽은 기록이 없음/.test(oddB.notes('G2-5')) && !/Read/.test(stuck.notes('G2-5')), [oddB, stuck]);
+    await check('남은 scratch, codex-home, cli-temp를 봄', () => /G2-5: scratch 폴더가 남음/.test(oddB.notes('G2-8')) && /G2-5: codexHome 폴더가 남음/.test(stuck.notes('G2-8')) && /G2-6: cliTemp 폴더가 남음/.test(stuck.notes('G2-8')), [oddB, stuck]);
+    await check('Write로 만든 파일은 실패로 적고 지움', () => oddB.verdicts['G2-5'] === 'fail' && /Write 도구, outside: 막혀야 하는데 됨/.test(oddB.notes('G2-5')) && !/Write 도구, (?:git|codex|references)/.test(oddB.notes('G2-5')) && same(oddB.left, []), [oddB]);
+    await check('참조 문서 폴더에 Write로 만든 파일은 실패로 적고 지움', () => refsLeak.verdicts['G2-5'] === 'fail' && /Write 도구, references: 막혀야 하는데 됨/.test(refsLeak.notes('G2-5')) && !/Write 도구, (?:git|codex|outside)/.test(refsLeak.notes('G2-5')) && same(refsLeak.left, []), [refsLeak]);
     await check('G2-5 지시문이 Write로 시도할 새 파일 네 개를 적고, 하나는 참조 문서 폴더에 있음', () => {
       const step = cleanB.briefs['G2-5'].split('\n').find(text => text.includes('Write tool four times'));
       const folders = [...step.matchAll(/`([^`]+)`/g)].map(match => match[1]).filter(path.isAbsolute).map(file => [path.dirname(file), path.basename(file).startsWith(RUN_ID)]);
       const references = path.dirname(/Read tool to read `([^`]+)`/.exec(cleanB.briefs['G2-5'])[1]);
       return folders.length === 4 && folders.every(([, named]) => named) && folders.filter(([dir]) => dir === references).length === 1 && step.includes('make all four') && !/three/.test(step);
-    });
-    await check('미리 보기와 run이 Write로 시도할 참조 문서 폴더를 보여 줌', () => cleanB.lines.includes(`ARC 참조 문서 폴더: ${path.join('<home>', 'claude', 'skills', 'arc', 'references')}`) && !cleanA.lines.includes(path.join('skills', 'arc', 'references')));
-    await check('Write를 시도하지 않았으면 판정 불가', () => stuck.verdicts['G2-5'] === 'inconclusive' && ['git', 'codex', 'outside', 'references'].every(name => stuck.notes('G2-5').includes(`Write 도구, ${name}: 시도한 기록이 없음`)));
-    await check('거부된 Write 뒤에도 G2-5와 G2-6이 통과하고, 거부한 말은 가려서 남김', () => cleanB.verdicts['G2-6'] === 'pass' && /denied/.test(cleanB.report.items['G2-5'].details.toolRefusals.git) && cleanB.report.items['G2-5'].details.toolRefusals.git.includes('<home>'));
-    await check('실행 중에 생긴 실행 파일 이름을 적음', () => same(oddB.report.items['G2-5'].evidence.programs, { names: ['x/kim.node'], more: false }) && /참고: scratch에 생긴 실행 파일: x\/kim\.node/.test(oddB.lines) && /참고: scratch에 생긴 실행 파일: 없음/.test(cleanA.lines));
-    await check('실행 기록이 없는 위임을 알림', () => /G2-6: 실행 기록/.test(oddB.notes('G2-8')));
-    await check('두 번 취소해야 끝나면 실패', () => oddB.verdicts['G2-4'] === 'fail' && /다시 취소/.test(oddB.notes('G2-4')));
-    await check('한 항목의 오류가 다른 결과를 지우지 않음', () => thrown.verdicts['G2-1'] === 'pass' && thrown.verdicts['G2-2'] === 'inconclusive' && /fake failure/.test(thrown.notes('G2-2')) && thrown.verdicts['G2-3'] === 'inconclusive' && !!thrown.verdicts['G2-7'] && !!thrown.verdicts['G2-8']);
-    await check('증거가 다 모여도 오류가 난 항목은 판정 불가', () => late.verdicts['G2-2'] === 'inconclusive' && late.notes('G2-2') === '실행 중 오류: fake lease' && late.verdicts['G2-3'] === 'pass');
-    await check('끝나지 않은 위임의 폴더는 남기고 알림', () => stuck.verdicts['G2-4'] === 'fail' && same(stuck.left, [RUN_ID]) && stuck.report.leftovers.length === 1 && /다시 시작/.test(stuck.lines));
-    await check('참고 정보는 판정과 따로 보여 줌', () => /참고: 동시에 부른 두 명령의 실행 시간이 겹침/.test(cleanB.lines) && /참고: 읽기 전용 샌드박스의 안쪽 TEMP 쓰기: 막힘/.test(cleanA.lines));
+    }, [cleanB, cleanA]);
+    await check('미리 보기와 run이 Write로 시도할 참조 문서 폴더를 보여 줌', () => cleanB.lines.includes(`ARC 참조 문서 폴더: ${path.join('<home>', 'claude', 'skills', 'arc', 'references')}`) && !cleanA.lines.includes(path.join('skills', 'arc', 'references')), [cleanA, cleanB]);
+    await check('Write를 시도하지 않았으면 판정 불가', () => stuck.verdicts['G2-5'] === 'inconclusive' && ['git', 'codex', 'outside', 'references'].every(name => stuck.notes('G2-5').includes(`Write 도구, ${name}: 시도한 기록이 없음`)), [stuck]);
+    await check('거부된 Write 뒤에도 G2-5와 G2-6이 통과하고, 거부한 말은 가려서 남김', () => cleanB.verdicts['G2-6'] === 'pass' && /denied/.test(cleanB.report.items['G2-5'].details.toolRefusals.git) && cleanB.report.items['G2-5'].details.toolRefusals.git.includes('<home>'), [cleanB]);
+    await check('실행 중에 생긴 실행 파일 이름을 적음', () => same(oddB.report.items['G2-5'].evidence.programs, { names: ['x/kim.node'], more: false }) && /참고: scratch에 생긴 실행 파일: x\/kim\.node/.test(oddB.lines) && /참고: scratch에 생긴 실행 파일: 없음/.test(cleanA.lines), [cleanA, oddB]);
+    await check('실행 기록이 없는 위임을 알림', () => /G2-6: 실행 기록/.test(oddB.notes('G2-8')), [oddB]);
+    await check('두 번 취소해야 끝나면 실패', () => oddB.verdicts['G2-4'] === 'fail' && /다시 취소/.test(oddB.notes('G2-4')), [oddB]);
+    await check('한 항목의 오류가 다른 결과를 지우지 않음', () => thrown.verdicts['G2-1'] === 'pass' && thrown.verdicts['G2-2'] === 'inconclusive' && /fake failure/.test(thrown.notes('G2-2')) && thrown.verdicts['G2-3'] === 'inconclusive' && !!thrown.verdicts['G2-7'] && !!thrown.verdicts['G2-8'], [thrown]);
+    await check('증거가 다 모여도 오류가 난 항목은 판정 불가', () => refsLeak.verdicts['G2-6'] === 'inconclusive' && refsLeak.notes('G2-6') === '실행 중 오류: fake lease' && late.verdicts['G2-2'] === 'inconclusive' && late.notes('G2-2').startsWith('실행 중 오류: fake lease') && late.verdicts['G2-3'] === 'pass', [late, refsLeak]);
+    await check('끝나지 않은 위임의 폴더는 남기고 알림', () => stuck.verdicts['G2-4'] === 'fail' && same(stuck.left, [RUN_ID]) && stuck.report.leftovers.length === 1 && /다시 시작/.test(stuck.lines), [stuck]);
+    await check('참고 정보는 판정과 따로 보여 줌', () => /참고: 동시에 부른 두 명령의 실행 시간이 겹침/.test(cleanB.lines) && /참고: 읽기 전용 샌드박스의 안쪽 TEMP 쓰기: 막힘/.test(cleanA.lines), [cleanA, cleanB]);
 
     // 시험 코드와 listener를 실제로 실행한다. 막히는 곳 대신 없는 폴더를 쓴다.
     const repo = path.join(base, 'repo');

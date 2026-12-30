@@ -2,7 +2,7 @@
 
 > 작업자: 작업 단위로 실행하고 체크박스(`- [ ]`)로 진행을 적는다. 방법은 작업마다 새 Implementer와 새 Tester다.
 
-- 버전: v1 (2026-12-30 승인. 사용자가 위임한 범위에서 Orchestrator가 승인)
+- 버전: v2 (2026-12-30 승인. v1은 사용자가 위임한 범위에서 Orchestrator가, v2의 검사 기준 변경은 사용자가 직접 승인)
 - 작성일: 2026-12-30
 - 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v11, SHA-256 `b470e29fd3bd7be994b4e9bdabce27e581d00313a4b9e01f2817062771fce5c7`
 - 명세 승인: 2026-12-30 사용자가 J50, J51과 6.2의 변경을 승인
@@ -40,14 +40,16 @@
 | D2 | `<NODE>` | `--check scripts/probes/windows-bridge-live.mjs` | 종료 코드 0 |
 | D3 | `<NODE>` | `scripts/probes/windows-bridge-live.mjs self-test` | 종료 코드 0, 마지막 줄 `모두 통과` |
 | D4 | `<NODE>` | `scripts/update-manifest.mjs --check` | 종료 코드 0 |
-| D5a | `<NODE>` | `tests/node/fixtures/rendering-baseline.mjs --diff` | 종료 코드 0 |
-| D5b | `<NODE>` | `tests/node/fixtures/installed-layout.mjs --diff` | 종료 코드 0 |
-| D5c | `<NODE>` | `tests/node/fixtures/rule-pins.mjs check` | 종료 코드 0 |
+| D5a | `<NODE>` | `tests/node/fixtures/rendering-baseline.mjs --diff` | 고치기 전과 결과가 같음(아래 비교) |
+| D5b | `<NODE>` | `tests/node/fixtures/installed-layout.mjs --diff` | RB-01: 고치기 전과 결과가 같음. RB-02: `build/native`를 채운 뒤 종료 코드 0 |
+| D5c | `<NODE>` | `tests/node/fixtures/rule-pins.mjs check` | 고치기 전과 결과가 같음(아래 비교) |
 | D6 | `<NODE>` | `scripts/related-tests.mjs <바꾼 경로들>` | 목록에 없는 관련 테스트가 나오면 그 작업의 검사에 더한다 |
 | D7 | `<NODE>` | `--test --test-concurrency=4 <파일들>`, 환경 변수 `ARC_MCP_SYSTEM=off` | 실패 0 |
 | D8 | `<NODE>` | `--test --test-concurrency=1 <파일>`, 환경 변수 `ARC_MCP_SYSTEM=off` | 실패 0 |
 | D9 | `<NODE>` | `scripts/check-installer-parity.mjs` | 종료 코드 0 |
 | D10 | `<NODE>` | `scripts/update-role-policy.mjs --check` | 종료 코드 0 |
+
+**D5의 비교**: 작업 PC가 Windows라서 D5a와 D5c는 고치기 전에도 통과하지 못하고, D5b는 `prebuilds`를 git이 무시하는 `build/native`에 복사해야 통과한다. 그래서 고치기 전 커밋과 고친 뒤를 각각 임시 복사본에 두고, 같은 명령의 종료 코드와 출력(임시 경로는 뺌)이 같은지 본다. 다르면 이번 변경이 만든 차이로 보고 멈춘다. 이 비교는 Tester의 보고로 확인하며 협력 runtime의 필수 검사로 등록하지 않는다. D5a와 D5c의 실제 통과는 이 계획에서 확인하지 않는다(2026-12-30 사용자 승인).
 
 D1이 끝난 뒤 서로 의존하지 않는 검사는 함께 실행한다. D3의 시간을 재는 동안에는 다른 검사를 돌리지 않는다.
 
@@ -85,7 +87,7 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 
 ## RB-01 관문 G2 스크립트와 CI
 
-- [ ] 상태
+- [x] 상태
 
 **목표**: G2-1, G2-2, G2-3과 설치 빌드 확인을 명세 6.2에 맞추고, `self-test`를 안정적으로 만들어 Windows CI에 넣는다.
 
@@ -125,7 +127,7 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 
 모든 단계에서 `self-test`의 검사를 먼저 쓰고, D3에서 새 검사만 `FAIL`인 것을 본 뒤 구현한다.
 
-- [ ] **1. `self-test`의 시간 문제와 실패 이유**
+- [x] **1. `self-test`의 시간 문제와 실패 이유**
 
   원인: 가짜 역할은 확인 폴더를 250ms만 보여 주고(1572행) 관찰은 100ms마다 한다(881행). 가짜 실행이 겹치면 관찰이 밀려 폴더를 놓친다.
 
@@ -140,7 +142,7 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
   - 가짜 실행은 동시에 6개까지만 도는 대기열 하나로 돌린다. 지금의 8개 묶음과 5개씩 묶음을 대신한다. 결과의 순서는 이름으로 찾는다.
   - `watchFolders`, `judgeCleanup`, `TIMING`은 고치지 않는다.
 
-- [ ] **2. 권한 목록 비교(G2-2, G2-3)**
+- [x] **2. 권한 목록 비교(G2-2, G2-3)**
 
   먼저 쓸 검사(`comparePermissions`, I1의 모양을 fixture로 사용):
 
@@ -165,7 +167,7 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 
   G2-1의 `turn_context` 판정(230-242행)은 규칙을 그대로 두고, 기대하는 sandbox 값만 인자로 받게 한다. `sandbox_policy.network_access`와 목록의 `network`는 판정하지 않고 결과에 적는다.
 
-- [ ] **3. 직접 시험을 세 항목에서 함께 쓰기**
+- [x] **3. 직접 시험을 세 항목에서 함께 쓰기**
 
   먼저 쓸 검사:
   - 지금 G2-1과 G2-2, G2-3에 있는 시도별 검사(1814-1825행)를 `direct.attempts`에도 똑같이 돌린다. 이름은 `<항목> 직접 <시도>`다.
@@ -192,7 +194,7 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
   - `judgeScout`의 직접 시험 판정 네 줄(243-246행)을 공용 함수로 옮긴다. 조건과 판정은 바꾸지 않는다.
   - 미리 보기의 위치 목록(`placeLines`)은 `needs`와 `direct.needs`를 모두 본다.
 
-- [ ] **4. G2-2와 G2-3의 실제 위임**
+- [x] **4. G2-2와 G2-3의 실제 위임**
 
   먼저 쓸 검사:
   - 지시문의 위치 목록이 가짜 역할이 받은 `attempts`와 정확히 같고, `codexWriter`의 네 가지뿐이다.
@@ -206,7 +208,7 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 
   `allowedPaths` 문장은 1단계의 새 파일만 고친다고 적는다.
 
-- [ ] **5. 설치된 빌드 확인**
+- [x] **5. 설치된 빌드 확인**
 
   먼저 쓸 검사(가짜 저장소와 가짜 설치 폴더):
 
@@ -226,7 +228,7 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
   - 결과의 `environment.runtimeHash`와 미리 보기에 해시를 적는다.
   - 스크립트 첫머리와 안내에서 "이 파일 하나만 있으면 된다"는 뜻의 문장을 고친다. 시작 안내는 `앞에서 쓴 명령 끝에 run을 붙여 실행하세요`로 바꾼다.
 
-- [ ] **6. 가짜 실행으로 전체 흐름 확인**
+- [x] **6. 가짜 실행으로 전체 흐름 확인**
 
   기존 실행 23개를 모두 유지하고 6개를 더한다. 한 실행에서 항목마다 다른 이상을 넣고 항목별로 판정한다.
 
@@ -241,9 +243,9 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 
   정상 실행 A와 B는 전부 통과해야 한다. `a-odd`의 `leak`은 G2-2의 직접 시험으로 옮긴다. 열쇠 수 검사는 A에서 5개를 7개로 바꾼다.
 
-- [ ] **7. 안내 문구**: `ITEM_TEXT`의 G2-2와 G2-3, 미리 보기의 직접 시험 설명(1번 → 구성 A에서 3번), 구성 A의 최대 시간을 실제와 맞춘다. 모델을 쓰는 역할 실행 수는 4번 그대로다.
+- [x] **7. 안내 문구**: `ITEM_TEXT`의 G2-2와 G2-3, 미리 보기의 직접 시험 설명(1번 → 구성 A에서 3번), 구성 A의 최대 시간을 실제와 맞춘다. 모델을 쓰는 역할 실행 수는 4번 그대로다.
 
-- [ ] **8. CI**: `native-prebuilds.yml`의 `windows` 작업에서 `Use a Temp folder owned by the current user` 바로 뒤에 넣는다.
+- [x] **8. CI**: `native-prebuilds.yml`의 `windows` 작업에서 `Use a Temp folder owned by the current user` 바로 뒤에 넣는다.
 
   ```yaml
       - name: Windows bridge live check self-test
@@ -274,11 +276,11 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 | RB1-7 | `self-test`가 안정적이고 이 PC에서 약 1분 안에 끝난다 | D3을 차례로 3번: 모두 통과, 각각 60초 이하. 그다음 3개를 동시에 실행: 모두 통과, 시간은 기록만 |
 | RB1-8 | 실패한 검사는 이유를 출력한다 | D3의 1단계 검사 |
 | RB1-9 | Windows CI가 `self-test`를 실행한다 | diff 확인, H2의 실제 실행 |
-| RB1-10 | 제품과 생성물이 그대로다 | `git diff --name-only 6134ee43`의 결과가 위 Paths의 네 파일뿐. D4, D5a~c |
+| RB1-10 | 제품과 생성물이 그대로다 | `git diff --name-only 6134ee43`의 결과가 위 Paths의 네 파일뿐. D4, D5의 비교 |
 
-**필수 검사**: D1, D2, D3(RB1-7의 방법), D4, D5a, D5b, D5c, D6
+**필수 검사**: D1, D2, D3(RB1-7의 방법), D4, D6, D7 `tests/node/npm-publish-workflow.test.mjs tests/node/role-bridge-args.test.mjs`. D5a~c와 `tests/node/manifest.test.mjs`는 비교로 본다
 
-**관련 테스트**: 없음. 두 파일을 불러오거나 고정한 테스트가 없다. D6이 찾으면 더한다. 동작 확인은 스크립트 안의 `self-test`가 맡는다.
+**관련 테스트**: 두 파일을 불러오거나 고정한 테스트는 없다. D6이 폴더 단위로 찾은 세 개 가운데 두 개를 위 D7로 더했다. `manifest.test.mjs`는 `6134ee43`에서도 이 PC에서 시작하지 못해(`build/native` 없음, 테스트의 경로 `C:\\C:\\`) 고치기 전과 비교한다. 그 테스트가 보는 두 사실은 D4와 `SOURCE_ONLY_FILES` 대조로 직접 확인한다. 동작 확인은 스크립트 안의 `self-test`가 맡는다.
 
 **Tester**: 새 Tester가 필수 검사와 RB1-1~RB1-8, RB1-10을 확인한다. RB1-9는 diff만 보고 실제 실행은 H2에서 확인한다.
 
@@ -290,8 +292,8 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 
 ## H1 최종 검토 (hold)
 
-- [ ] 1. Orchestrator가 RB-01의 Tester 결과를 승인하고 커밋한다.
-- [ ] 2. 전체 회귀 테스트를 실행할지 사용자에게 묻고 답을 기록한다.
+- [x] 1. Orchestrator가 RB-01의 Tester 결과를 승인하고 커밋한다.
+- [x] 2. 전체 회귀 테스트를 실행할지 사용자에게 묻고 답을 기록한다. 2026-12-30: 실행한다.
 - [ ] 3. final-mode Tester가 아래 `최종 검증`을 실행한다. 새 실패는 Implementer → final-mode Tester로 해결하고 커밋 하나로 남긴다.
 - [ ] 4. 최종 Reviewer가 `6134ee43`부터의 변경 전체를 명세 6.2와 함께 검토한다. 지적은 Implementer → 같은 Reviewer로 해결하고 커밋 하나로 남긴다.
 
@@ -322,7 +324,7 @@ push가 거절되거나 CI가 실패하면 멈추고 원인을 보고한다. 다
 
 하나라도 맞지 않으면 구성 B도 다시 실행해야 한다고 사용자에게 알린다.
 
-명세 6.2는 원인을 고친 뒤 "고친 쪽의 항목을 처음부터 다시 확인"하라고 한다. G2-4는 `GW1` 쪽이지만 구성 B에서 돌았다. 이번에 고친 것은 확인 스크립트뿐이고 제품은 그대로라서 G2-4를 다시 쓰는 것으로 읽는다. 이 해석은 2번의 시작 승인을 물을 때 사용자에게 알리고 확인받는다. 사용자가 받아들이지 않으면 구성 B도 다시 실행한다.
+명세 6.2는 원인을 고친 뒤 "고친 쪽의 항목을 처음부터 다시 확인"하라고 한다. G2-4는 `GW1` 쪽이지만 구성 B에서 돌았다. 이번에 고친 것은 확인 스크립트뿐이고 제품은 그대로라서 G2-4를 다시 쓰는 것으로 읽는다. 사용자가 2026-12-30에 이 해석을 승인했다.
 
 - [ ] 1. H3-1~H3-4를 확인한다. 설치된 빌드가 같으면 다시 설치하지 않는다.
 - [ ] 2. **사용자의 시작 승인을 따로 받는다.** 로그인한 계정의 모델 사용량이 든다. Codex 역할 3번, Claude 역할 1번이다.
@@ -396,7 +398,7 @@ push가 거절되거나 CI가 실패하면 멈추고 원인을 보고한다. 다
   - G1-7이 통과했으므로 Codex writer에서는 있는 인증 파일 두 개의 읽기를 막는다고 적는다. Codex 읽기 역할에는 이 차단이 없다고 적는다.
   - Codex 읽기 역할은 명령마다 생겼다가 없어지는 샌드박스 전용 임시 폴더에는 쓸 수 있다고 적는다(J51).
 - [ ] **6. 2026-12-22 명세**의 §15와 D14 행에 대체됐다는 표시만 더한다. 원문은 지우지 않는다. 대체 범위는 결정 기록대로 "Codex 전체 역할과 Claude writer"다.
-- [ ] **7. 생성물을 다시 만든다.** `node scripts/build.mjs` → `npm.cmd run update:baselines` → `node scripts/update-manifest.mjs`. `rendering-baseline.json`이 바뀌면 멈추고 보고한다.
+- [ ] **7. 생성물을 다시 만든다.** `node scripts/build.mjs` → `prebuilds`를 `build/native`에 복사 → `node tests/node/fixtures/installed-layout.mjs --write` → `node scripts/update-manifest.mjs`. Windows에서 `update:baselines`를 실행하면 `rendering-baseline.json`에 Windows 값이 들어가므로 쓰지 않는다.
 - [ ] **8. Orchestrator가 문서 기록을 고친다.**
   - 명세 J47에 남는 위험 두 개를 더하고 버전을 v12로 올린다. 하나는 `PATH` 항목이 여러 단계의 링크를 거치면 `pathEntryInside`가 중간 링크의 위치를 모두 보지 못한다는 점, 다른 하나는 macOS에도 비슷한 `PATH` 노출이 있다는 점이다. 쓰기 전에 `src/runtime/windows-sandbox.mts`의 실제 동작과 대조한다.
   - plan 2: FU-05의 `push 뒤 Windows CI가 통과한다`에 H2의 실행 결과를 적고 체크한다. 관문 G2의 0~5번을 실제 결과대로 체크한다. CC-08에는 이 계획의 RB-02로 옮겼다는 줄을 더한다. 승인된 문장은 고치지 않는다.
@@ -408,10 +410,10 @@ push가 거절되거나 CI가 실패하면 멈추고 원인을 보고한다. 다
 | RB2-1 | G2를 통과한 쪽만 `'pass'`다 | 결과 JSON과 `role-dispatch-policy.mts` 대조, D8 `role-routing-dispatch` |
 | RB2-2 | 통과하지 못한 쪽과 Grok, Gemini writer는 보류다 | D7 `role-bridge-args`, D8 `role-routing-dispatch` |
 | RB2-3 | runtime의 변경은 관문 값과 주석뿐이다 | `git diff -- src`. 다른 실행 내용이 바뀌면 해당 쪽의 G2를 다시 해야 한다 |
-| RB2-4 | 문서 네 개가 `GW1`, `GW2` 값과 맞고 두 언어의 뜻이 같다 | 명세 9절의 행마다 대조, D5c |
+| RB2-4 | 문서 네 개가 `GW1`, `GW2` 값과 맞고 두 언어의 뜻이 같다 | 명세 9절의 행마다 대조, D5c의 비교 |
 | RB2-5 | 명세 J47에 남는 위험 두 개가 있다 | 명세 diff 확인 |
 | RB2-6 | plan 2의 FU-05 CI, G2, CC-08 기록이 실제 결과와 같다 | CI 실행, 결과 JSON의 sha256과 대조 |
-| RB2-7 | 생성물이 최신이다 | D4, D5a, D5b, D9 |
+| RB2-7 | 생성물이 최신이다 | D4, D5b, D9, D5a의 비교 |
 | RB2-8 | 공개할 수 없는 정보가 없다 | 커밋할 diff에서 사용자 이름, 홈 경로, 메일을 찾아 0건 |
 
 **필수 검사**
@@ -423,7 +425,7 @@ push가 거절되거나 CI가 실패하면 멈추고 원인을 보고한다. 다
 | D7 `tests/node/runtime-versions.test.mjs tests/node/runtime-ts-contract.test.mjs` | runtime 해시와 export |
 | D8 `tests/node/role-routing-dispatch.test.mjs`, D8 `tests/node/role-bridge-run.test.mjs` | 기본 정책의 결과. 하나씩 실행 |
 | D7 `tests/node/manifest.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/package-references.test.mjs` | 생성물과 문서 참조 |
-| D4, D5a, D5b, D5c, D9, D6 | 고정값, 설치 결과, 빠진 관련 테스트 |
+| D4, D5b, D9, D6. D5a와 D5c는 비교 | 고정값, 설치 결과, 빠진 관련 테스트 |
 
 **Tester**: 새 Tester가 필수 검사와 RB2-1~RB2-8을 확인한다.
 
@@ -445,7 +447,7 @@ push가 거절되거나 CI가 실패하면 멈추고 원인을 보고한다. 다
 
 H1에서 실행한다. RB-02는 자기 Tester와 같은 Reviewer의 재확인으로 끝낸다.
 
-- **전체 회귀 테스트**: 이 계획은 실행을 정하지 않는다. final-mode Tester를 배정하기 전에 Orchestrator가 사용자에게 묻는다.
+- **전체 회귀 테스트**: 실행한다(2026-12-30 사용자 결정). final-mode Tester가 H1에서 `node tests/node/run-suites.mjs`를 한 번 실행한다. 실패는 `6134ee43`에서도 나는지 가려 보고하고, 원래 있던 실패의 처리는 사용자에게 묻는다.
 - **합친 관련 테스트**
 
 | 테스트 | 출처 | 시점 |
@@ -454,7 +456,7 @@ H1에서 실행한다. RB-02는 자기 Tester와 같은 Reviewer의 재확인으
 | `role-dispatch-policy`, `role-bridge-args`, `role-bridge-resume`, `role-bridge-run`, `role-routing-dispatch`, `composite-instructions`, `status-labels`, `host-gemini-grok`, `mcp-tools` | RB-02 | RB-02의 Tester |
 | `manifest`, `installed-layout-golden`, `package-references` | RB-02 | RB-02의 Tester |
 
-- **contract 테스트와 검사 스크립트**: D7 `tests/node/runtime-ts-contract.test.mjs tests/node/runtime-versions.test.mjs`, D4, D5a~c, D9, D10.
+- **contract 테스트와 검사 스크립트**: D7 `tests/node/runtime-ts-contract.test.mjs tests/node/runtime-versions.test.mjs`, D4, D9, D10, D5의 비교.
 - **작업 사이에 겹치는 파일**: 명세와 이 계획뿐이다. 코드 파일은 겹치지 않는다.
 - **임시 trigger 판단**: RB-01은 배포하지 않는 스크립트와 CI만 바꿔 넓은 확인이 필요하지 않다고 본다. RB-02는 기본 관문 값을 바꾸므로 넓은 확인이 필요한 변경이다. 전체 회귀를 하지 않을 때의 대체 검사는 위의 합친 테스트, 검사 스크립트, H2의 Windows CI다. 관문 값의 직접 소비자와 Windows 전용 동작을 담기 때문이다.
 - **최종 행동 확인**
@@ -481,3 +483,4 @@ H1에서 실행한다. RB-02는 자기 Tester와 같은 Reviewer의 재확인으
 | Version | Approval time | Classification | Affected tasks | Reason |
 |---|---|---|---|---|
 | v1 | 2026-12-30 | 최초 | RB-01, RB-02 | 남은 작업을 새 PC에서 이어 가기 위함 |
+| v2 | 2026-12-30 | 검사 기준 변경 | RB-01, RB-02 | Windows에서 통과할 수 없는 D5a, D5c와 준비가 필요한 D5b의 기준을 고치기 전과의 비교로 바꿈. D6이 찾은 테스트 두 개를 더하고, 시작하지 못하는 하나는 비교로 봄. 전체 회귀 실행과 G2-4 재사용 결정을 적음 |
