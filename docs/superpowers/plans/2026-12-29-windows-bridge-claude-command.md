@@ -1,8 +1,8 @@
 # Windows bridge 위임: Claude 명령 도구와 보류 해제 구현 계획 (plan 2)
 
-- 버전: v10 (v10은 따옴표가 든 PATH를 고치는 FU-04를 더함. 2026-12-30 사용자 승인. v9는 PATH 문제를 고치는 FU-03을 더함. 2026-12-30 사용자 승인. v8은 최종 검토 지적을 고치는 FU-02를 더함. 2026-12-30 사용자 승인. v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
+- 버전: v12 (v12는 FU-05에 Claude writer의 참조 문서 읽기 수정을 더함. 2026-12-30 사용자 승인. v11은 관문 G2 스크립트를 고치는 FU-05를 더함. 2026-12-30 사용자 승인. v10은 따옴표가 든 PATH를 고치는 FU-04를 더함. 2026-12-30 사용자 승인. v9는 PATH 문제를 고치는 FU-03을 더함. 2026-12-30 사용자 승인. v8은 최종 검토 지적을 고치는 FU-02를 더함. 2026-12-30 사용자 승인. v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
 - 작성일: 2026-12-29
-- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v8, SHA-256 `3a1dbc8775212f7202da5b76190130c82de8a21719cd69be2fd49d70b385c3db`
+- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v10, SHA-256 `0a8906f3d2e661362113e1252182cc34604a1fd7e6ba14515fde748af9e2bba7`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
 - 대상: 브랜치 `feat/windows-bridge`. 시작점은 plan 1의 WC-07이 승인되고 커밋된 HEAD
 - 난이도와 위험도: Architectural, high. 작업마다 새 Implementer와 새 Tester
@@ -446,7 +446,7 @@ runtime 소스가 바뀌므로 `MANIFEST.sha256`과 `runtime-versions.test.mjs`�
 - [x] 실패하는 테스트를 먼저 쓰고 고친다.
 - [x] 관련 테스트와 `check:manifest`, `check:baselines`가 통과한다.
 - [x] 같은 Reviewer가 변경분을 다시 확인한다.
-- [ ] push 뒤 Windows CI가 통과한다.
+- [x] push 뒤 Windows CI가 통과한다.
 
 커밋: `fix(bridge): PATH에 작업 폴더 안의 폴더가 있으면 Windows writer를 보류`
 
@@ -461,9 +461,37 @@ runtime 소스가 바뀌므로 `MANIFEST.sha256`과 `runtime-versions.test.mjs`�
 - [x] 실패하는 테스트를 먼저 쓰고 고친다.
 - [x] 관련 테스트와 `check:manifest`, `check:baselines`가 통과한다.
 - [x] 같은 Reviewer가 변경분을 다시 확인한다.
-- [ ] push 뒤 Windows CI가 통과한다.
+- [x] push 뒤 Windows CI가 통과한다.
 
 커밋: `fix(bridge): 따옴표가 든 PATH에서도 작업 폴더 안의 폴더를 확인`
+
+---
+
+## FU-05 관문 G2 첫 실행에서 나온 문제
+
+**배경**: 2026-12-30 구성 A의 첫 실행(결과 JSON sha256 `3584984a3501fb81a619b166b0466e8bceeb9c33e96e44ad6a2ba2b3f27a14e1`, Windows 11 25H2 26200.9457, codex-cli 0.180.0, Claude Code 2.1.358)에서 G2-7과 G2-8은 통과했고 G2-1~G2-3은 판정 불가였다. Codex Scouter는 읽기 전용 역할이라서, Codex Implementer는 승인 범위가 분명하지 않고 스크립트를 먼저 읽지 못해서 시험 명령을 실행하지 않았다. 샌드박스가 뚫린 증거는 없다.
+
+구성 B의 첫 실행(결과 JSON sha256 `6e5acd23bc1111eddcb36df2f7ca6d7b5130a961e13dc4de20493e98ec68ab96`, 같은 환경)에서 G2-6과 G2-8은 통과했다. G2-5는 Claude Implementer가 ARC 참조 문서를 읽지 못해 실패했고 나머지 확인은 모두 정상이었다. G2-4는 Tester 지시문에 필수 항목 `mode`가 없어 판정 불가였다.
+
+**목표**: 역할의 계약을 지키면서 G2-1~G2-4를 판정할 수 있게 한다(spec 6.2, J48). Windows의 Claude writer가 ARC 참조 문서를 읽되 고치지는 못하게 한다(spec 4.8, J49). G2-2~G2-7의 판정 기준은 완화하지 않는다. G2-5에는 참조 문서 폴더에 `Write`로 새 파일을 만드는 시도가 거부되는지를 더한다.
+
+- 변경: `scripts/probes/windows-bridge-live.mjs`, `src/runtime/role-bridge-args.mts`, `tests/node/role-bridge-args.test.mjs`, `tests/node/runtime-versions.test.mjs`(`baselineHash`), `MANIFEST.sha256`
+- 스크립트와 runtime 수정을 커밋 하나로 만든다.
+
+- [x] `self-test`에 실패하는 검사를 먼저 쓰고 고친다.
+- [x] 지시문에 시험이 새 파일을 만드는 위치, 막혀야 하는 곳, 사용자의 승인을 사실대로 적고 시험 파일을 먼저 읽을 수 있게 한다. 서명 열쇠가 든 입력 파일은 열지 말라고 이유와 함께 적는다. 미리 보기에도 같은 위치가 보인다.
+- [x] G2-1을 spec 6.2대로 바꾼다. Scouter가 문서를 읽지 않았거나, `turn_context`를 읽지 못했거나, `codex sandbox`의 서명된 결과가 없으면 통과가 아니다. sandbox 값이 다르거나 쓰기가 되면 실패다.
+- [x] 읽기 전용 샌드박스의 안쪽 TEMP 쓰기는 지금처럼 판정 없이 적는다.
+- [x] 역할의 계약이 요구하는 지시문 항목(Tester의 `mode` 등)을 넣는다. `run`을 시작할 때 시도할 위치를 보여 준다.
+- [x] Windows Claude writer의 인자에 `--add-dir`과 `Edit` 거부 규칙을 함께 넣는다. 실패하는 테스트를 먼저 쓴다. 다른 OS와 읽기 역할의 인자는 바뀌지 않는다.
+- [x] 관련 테스트와 `check:manifest`, `check:baselines`가 통과한다.
+- [x] `node --check`, `self-test`(마지막 줄 `모두 통과`), macOS에서 `run`이 종료 코드 2, `check:manifest`가 통과한다.
+- [x] 같은 Reviewer가 변경분을 다시 확인한다.
+- [ ] push 뒤 Windows CI가 통과한다.
+
+커밋: `fix(bridge): Windows 실제 확인에서 나온 참조 문서 읽기와 지시문 문제 수정`
+
+관문 G2는 Claude 쪽 인자가 바뀌므로 구성 A와 B를 모두 처음부터 다시 실행한다.
 
 ---
 

@@ -1,5 +1,6 @@
 // Pure helpers that turn an installed arc-routing profile into role-specific Claude/Codex CLI arguments. No processes are started here.
 import crypto from 'node:crypto';
+import {realpathSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {GROK_CONTRACT} from './grok-stream.mjs';
@@ -277,25 +278,46 @@ export const WINDOWS_COMMAND_TOOL_GUIDANCE = [
 /** The built-in tools of a win32 Claude writer. Its commands run only through the command tool. */
 export const withoutBash = (tools:string[]) => tools.filter(tool => tool !== 'Bash');
 
+// Claude Code 2.1.358 reads `[…]` in a rule path as a character class, also across folders, so the rule misses the folder. `*` and `?` are
+// wildcards. `{` and `}` were literal there, but other glob forms expand them. Parentheses, inner spaces and `!` are safe. The CLI itself refuses paths with `~1`.
+const RULE_PATTERN = /[[\]{}*?]/;
+
+/**
+ * `--restricted` keeps the file tools inside the worktree, so a win32 writer reads the ARC references through `--add-dir`.
+ * `acceptEdits` could also write there: the option and the rules that deny it are built here together (spec 4.8).
+ * `Edit` rules cover every file writing tool. A junction or an 8.3 name in the path gets a second rule for the real folder.
+ */
+function claudeReferenceAccess(claudeHome:string, realpath:(name:string) => string) {
+  const folder = path.win32.join(claudeHome, 'skills', 'arc'), read = claudeReadRule(folder, 'dir', 'win32');
+  let real = folder;
+  try { real = realpath(folder); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw permissionScopeError('The ARC references folder cannot be resolved');
+  }
+  if ([folder, real].some(name => RULE_PATTERN.test(name))) throw permissionScopeError('The ARC references folder has a name that a permission rule reads as a pattern');
+  const deny = [...new Set([read, claudeReadRule(real, 'dir', 'win32')])].map(rule => rule.replace(/^Read/, 'Edit'));
+  return {args: ['--add-dir', folder], allow: [read], deny};
+}
+
 /** A win32 Claude writer: no built-in shell, no sandbox settings, one MCP server. Every missing input throws. */
-function buildWindowsClaudeWriterArgs({profile, permissionMode, scratch, mcpConfigPath, claudeHome, sessionId}:{profile:Dict;permissionMode:string;scratch:string;mcpConfigPath:string|null;claudeHome:string|null;sessionId:string|null}) {
-  const config = requireText(mcpConfigPath, 'mcpConfigPath'), references = path.win32.join(requireText(claudeHome, 'claudeHome'), 'skills', 'arc');
+function buildWindowsClaudeWriterArgs({profile, permissionMode, scratch, mcpConfigPath, claudeHome, sessionId, realpath}:{profile:Dict;permissionMode:string;scratch:string;mcpConfigPath:string|null;claudeHome:string|null;sessionId:string|null;realpath:(name:string) => string}) {
+  const config = requireText(mcpConfigPath, 'mcpConfigPath'), references = claudeReferenceAccess(requireText(claudeHome, 'claudeHome'), realpath);
   if (!path.win32.isAbsolute(config)) throw Error('Absolute mcpConfigPath required');
   const guidance = WINDOWS_COMMAND_TOOL_GUIDANCE.replaceAll('<S>', () => scratch);
   // Commands cannot read the Claude home, so the ARC references are opened for Read. `.codex` could change the policy of later commands.
-  const settings = {permissions: {allow: [claudeReadRule(references, 'dir', 'win32')], deny: ['Edit(./.git/**)', 'Edit(./.codex/**)']}};
+  const settings = {permissions: {allow: references.allow, deny: ['Edit(./.git/**)', 'Edit(./.codex/**)', ...references.deny]}};
+  // `--add-dir` takes several values: another option must follow it.
   return ['-p', '--restricted', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
     '--append-system-prompt', `${requireText(profile.instructions, 'instructions')}\n\n${guidance}`, '--tools', withoutBash(profile.tools).join(','), '--permission-mode', permissionMode,
-    '--allowedTools', COMMAND_TOOL_NAME, '--settings', JSON.stringify(settings), '--strict-mcp-config', '--mcp-config', config,
+    '--allowedTools', COMMAND_TOOL_NAME, ...references.args, '--settings', JSON.stringify(settings), '--strict-mcp-config', '--mcp-config', config,
     ...(sessionId !== null ? ['--resume', requireText(sessionId, 'sessionId')] : [])];
 }
 
-export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform, mcpConfigPath = null, claudeHome = null}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:NodeJS.Platform;mcpConfigPath?:string|null;claudeHome?:string|null}) {
+export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform, mcpConfigPath = null, claudeHome = null, realpath = realpathSync.native}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:NodeJS.Platform;mcpConfigPath?:string|null;claudeHome?:string|null;realpath?:(name:string) => string}) {
   const permissions = permissionsFor('claude', role);
   if (!Array.isArray(profile?.tools) || profile.tools.length === 0) throw Error('Claude profile tools are required');
   // Throws for a writer whose tool access the command tool cannot confine, also without a tool context.
   if (windowsSandboxRequest({platform: 'claude', role, grants: toolContext?.grants ?? null, hostOs})) {
-    return buildWindowsClaudeWriterArgs({profile, permissionMode: permissions.permissionMode, scratch: toolContext!.scratch, mcpConfigPath, claudeHome, sessionId});
+    return buildWindowsClaudeWriterArgs({profile, permissionMode: permissions.permissionMode, scratch: toolContext!.scratch, mcpConfigPath, claudeHome, sessionId, realpath});
   }
   const args = ['-p', '--safe-mode', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
     '--append-system-prompt', requireText(profile.instructions, 'instructions'), '--tools', profile.tools.join(','), '--permission-mode', permissions.permissionMode];

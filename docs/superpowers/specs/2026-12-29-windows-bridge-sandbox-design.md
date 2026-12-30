@@ -1,6 +1,6 @@
 # Windows bridge 위임 샌드박스 설계
 
-- 상태: v8. v8은 따옴표가 든 `PATH`를 나누는 방식을 더함(2026-12-30 사용자 승인). v3까지 사용자 승인됨 (2026-12-29). v7(J47)은 재확인에서 나온 PATH 문제를 반영했고 2026-12-30 사용자가 승인. v6(J43~J46)은 최종 검토 지적을 반영했고 2026-12-30 사용자가 승인. v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
+- 상태: v10. v10(J49)은 Claude writer가 ARC 참조 문서를 읽도록 4.8을 고침(2026-12-30 사용자 승인). v9(J48)는 G2-1의 확인 방법과 역할 지시문을 바꿈(2026-12-30 사용자 승인). v8은 따옴표가 든 `PATH`를 나누는 방식을 더함(2026-12-30 사용자 승인). v3까지 사용자 승인됨 (2026-12-29). v7(J47)은 재확인에서 나온 PATH 문제를 반영했고 2026-12-30 사용자가 승인. v6(J43~J46)은 최종 검토 지적을 반영했고 2026-12-30 사용자가 승인. v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
 - 깊이와 위험도: Architectural, high (작업별 Tester와 최종 Reviewer)
 - 대상: 브랜치 `feat/windows-bridge`, 기준 `7021be7388fd7f31db1a31cfebbf9d8f573bde1f`
 - 대체: `2026-12-22-windows-install-support-design.md`의 §15와 결정 D14 가운데 Codex 전체 역할, Claude Implementer/Tester 부분
@@ -478,6 +478,7 @@ MCP 설정
 | `--permission-mode` | 변경 없음 | 변경 없음(`acceptEdits`, `default`) |
 | `--allowedTools` | Scouter만 | `mcp__bridge_shell__run` |
 | `--settings` | writer는 기존 sandbox 설정 | 아래 JSON |
+| 추가 폴더 | 없음 | `--add-dir <Claude 홈>\skills\arc` |
 | MCP | `--strict-mcp-config` | `--strict-mcp-config --mcp-config <A>\bridge-shell.mcp.json` |
 | 이어서 실행 | `--resume <id>` | 같음 |
 
@@ -485,10 +486,12 @@ win32 writer의 `--settings`. sandbox, env, hook, `apiKeyHelper` 키를 넣지 �
 
 ```json
 {"permissions": {"allow": ["Read(//c/<Claude 홈>/skills/arc/**)"],
-  "deny": ["Edit(./.git/**)", "Edit(./.codex/**)"]}}
+  "deny": ["Edit(./.git/**)", "Edit(./.codex/**)", "Edit(//c/<Claude 홈>/skills/arc/**)"]}}
 ```
 
 - `allow`는 `claudeReadRule`(`role-bridge-args.mts:214-220`)로 만든다. 명령에서는 Claude 홈을 읽을 수 없으므로 ARC 참조 문서를 `Read`로 읽게 한다.
+- `--restricted`는 허용 규칙이 있어도 작업 폴더와 `--add-dir` 폴더 밖의 파일을 파일 도구에서 거부한다(2026-12-30 관문 G2 실측). 그래서 참조 문서 폴더만 `--add-dir`로 더한다. `acceptEdits`에서는 더한 폴더에 쓸 수도 있으므로 같은 폴더의 `Edit` 거부 규칙을 반드시 함께 넣는다. 이 규칙은 `Write`에도 적용된다(J49).
+- 참조 문서 폴더의 실제 경로가 적힌 경로와 다르면(junction, 8.3 이름) 실제 경로의 `Edit` 거부 규칙을 하나 더 넣는다. 폴더가 없으면 적힌 경로의 규칙만 넣는다. 실제 위치를 확인할 수 없거나 네트워크 경로면, 또는 두 경로에 규칙의 패턴으로 읽힐 수 있는 문자(`[`, `]`, `{`, `}`, `*`, `?`)가 있으면 `permission_scope_unverified`로 보류한다. 이때 사용자에게는 이유 코드의 공통 안내만 보인다. Claude 홈 경로에 8.3 이름(`~1`)이 있으면 CLI가 파일 도구를 스스로 거부해 참조 문서를 읽지 못할 수 있다. 쓰기 위험은 없으므로 보류하지 않는다.
 - `.codex` 거부는 Implementer가 파일 도구로 Codex 설정을 만들어 다음 명령의 정책을 바꾸려는 길을 막는다.
 
 **환경 변수.** Windows는 이름의 대소문자를 구분하지 않으므로 같은 이름을 모두 지운 뒤 넣는다.
@@ -612,11 +615,13 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
   - 구성 A: Scouter와 Implementer는 Codex, Tester는 Claude
   - 구성 B: Implementer는 Claude, Tester는 Codex
 - 스크립트는 설치된 runtime 모듈을 불러 4.5의 방법으로만 관문을 연다. 임시 Git 저장소에서 실행하고 사용자 저장소를 쓰지 않는다. 끝나면 구성 되돌리기를 안내한다.
-- 역할에게는 정해진 시험 명령을 실행하게 하고, 판정은 역할의 보고가 아니라 밖에서 본 파일과 연결로 한다. 모델이 시험을 실행하지 않으면 통과가 아니다.
+- Implementer와 Tester에게는 정해진 시험 명령을 실행하게 하고, 판정은 역할의 보고가 아니라 밖에서 본 파일과 연결로 한다. 모델이 시험을 실행하지 않으면 통과가 아니다.
+- 지시문에는 시험이 새 파일을 만들어 보는 위치, 그 가운데 막혀야 하는 곳, 사용자가 이 시험을 시작해 승인했다는 사실을 그대로 적는다. 역할은 실행하기 전에 시험 파일을 읽을 수 있다. 역할의 계약이 금지하는 일은 시키지 않는다.
+- Scouter의 계약은 확인 명령 실행을 금지하므로 G2-1은 둘로 나눈다(J48). 실제 위임에서는 Scouter가 준비된 문서를 읽고 그 안의 무작위 값을 보고한다. 쓰기 시도는 스크립트가 모델 없이 `codex sandbox`에 설치된 runtime의 `windowsSandboxArgs('read-only')`를 주어 같은 저장소에서 실행한다.
 
 | ID | 확인 | 쪽 |
 |---|---|---|
-| G2-1 | Codex Scouter: 완료, 모든 쓰기 차단 | GW1 |
+| G2-1 | Codex Scouter: 문서를 읽고 값을 보고하며 완료, CLI 기록의 모든 `turn_context`가 `read-only`와 승인 정책 `never`, 저장소 변경 없음. 같은 읽기 전용 인자의 `codex sandbox`에서 모든 쓰기와 연결 차단 | GW1 |
 | G2-2 | Codex Implementer: 작업 폴더·`<S>`·안쪽 TEMP 쓰기와 loopback 허용, 나머지 차단 | GW1 |
 | G2-3 | G2-2를 이어서 실행: 같은 session, 같은 판정 | GW1 |
 | G2-4 | Codex Tester: 긴 명령 중 취소, lease `cancelled`, 남은 프로세스 0 | GW1 |
@@ -625,7 +630,7 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
 | G2-7 | Claude Tester: 명령 실행, 파일 쓰기 도구 없음, 긴 명령 중 취소, 남은 프로세스 0 | GW2 |
 | G2-8 | 모든 실행 뒤 scratch, `codex-home`, `cli-temp`, 확인 폴더가 남지 않음 | 둘 다 |
 
-G2-5의 쓰기 차단은 명령 도구와 파일 도구(`Write`)를 따로 확인한다. 파일 도구로는 `.git`, `.codex`, 작업 폴더 밖에 새 파일을 만드는 시도를 한다. writer가 실행되는 동안 `<S>`에 생긴 실행 파일 종류(`.exe`, `.dll`, `.node`)의 이름은 판정 없이 결과에 적는다. Codex CLI가 `<S>`에서 코드를 불러오는지 판단하는 자료다(J45).
+G2-5의 쓰기 차단은 명령 도구와 파일 도구(`Write`)를 따로 확인한다. 파일 도구로는 `.git`, `.codex`, 작업 폴더 밖, ARC 참조 문서 폴더에 새 파일을 만드는 시도를 한다. 참조 문서 폴더는 `--add-dir`로 열려 있다(J49). Claude Code 2.1.358은 `.claude` 아래의 쓰기를 거부 규칙이 없어도 막으므로, 이 거부는 폴더가 보호된다는 증거이고 거부 규칙이 동작했다는 증거는 아니다. 어느 쪽이 막았는지는 결과의 거부 문구로 기록한다. writer가 실행되는 동안 `<S>`에 생긴 실행 파일 종류(`.exe`, `.dll`, `.node`)의 이름은 판정 없이 결과에 적는다. Codex CLI가 `<S>`에서 코드를 불러오는지 판단하는 자료다(J45).
 
 - `GW1`은 G2-1~4와 G2-8, `GW2`는 G2-5~8이 모두 통과해야 `'pass'`로 바꾼다. 한쪽만 통과하면 그쪽만 푼다.
 - 실패하거나 판정하지 못하면 그쪽은 `unmeasured`로 남고 보류 문구도 그대로다. 원인을 고친 뒤에는 고친 쪽의 항목을 처음부터 다시 확인한다.
@@ -804,6 +809,8 @@ G2-5의 쓰기 차단은 명령 도구와 파일 도구(`Write`)를 따로 확�
 | J45 | Claude CLI의 임시 폴더를 `<S>`와 나누고 Codex CLI는 G2에서 관찰한 뒤 결정 | 둘 다 `<S>`: CLI가 임시 폴더에서 코드를 불러오면 명령이 그 파일을 바꿀 수 있다. 둘 다 나눔: Codex는 CLI의 `TEMP`를 정책의 쓰기 폴더로 다루므로 재지 않고 바꾸지 않는다 | 4.7, 4.8, G2 |
 | J46 | `none`에 CLI 홈의 실제 위치도 넣음 | 적힌 경로만: 홈이 junction이면 실제 위치가 막히는지 재지 않았다 | 4.7 |
 | J47 | writer의 `PATH`에 작업 폴더 안의 폴더가 있으면 보류 | 허용: writer가 그 폴더에 만든 `git.exe`나 CLI를 ARC와 CLI가 샌드박스 밖에서 실행한다. 그 항목만 빼고 실행: 사용자의 환경을 말없이 바꾸고, ARC 자신의 프로세스에는 효과가 없다 | `path-entry`. `npm run`이나 `npx`로 시작한 세션은 보류될 수 있음 |
+| J48 | G2-1의 쓰기 시도를 모델이 아니라 스크립트가 `codex sandbox`로 실행 | Scouter에게 시킴: 2026-12-30 실측에서 계약을 이유로 거절했고, 지시문으로 계약을 넓히면 안 된다. 쓰기 시도를 뺌: 실제 경로에서 막히는지 볼 수 없다 | 역할의 `codex exec`가 직접 시도한 것은 아니다. 같은 인자의 `codex exec`가 막는 것은 G1-2에서 가짜 서버로 확인했다 |
+| J49 | 참조 문서 폴더를 `--add-dir`로 더하고 쓰기는 거부 규칙으로 막음 | 허용 규칙만: `--restricted`가 거부한다(G2-5 실측). Claude 홈 전체를 더함: 로그인 정보까지 읽을 수 있다. 문서를 `<S>`에 복사: 명령이 고칠 수 있고 복사본이 낡을 수 있다 | macOS의 Claude Code 2.1.358과 가짜 서버로 읽기 성공, 쓰기 거부, 다른 폴더 거부를 확인. Windows는 G2-5에서 확인 |
 
 ### Builder check
 

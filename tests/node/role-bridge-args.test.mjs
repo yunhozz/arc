@@ -1003,13 +1003,13 @@ const WINDOWS_GUIDANCE = String.raw`# Windows command tool
   .replace('~~/.claude~', '`~/.claude`').replaceAll(/~(?!\/)/g, '`');
 
 test('win32 Claude writers use restricted mode and the command tool', () => {
-  const settings = '{"permissions":{"allow":["Read(//c/u/.claude/skills/arc/**)"],"deny":["Edit(./.git/**)","Edit(./.codex/**)"]}}';
+  const settings = '{"permissions":{"allow":["Read(//c/u/.claude/skills/arc/**)"],"deny":["Edit(./.git/**)","Edit(./.codex/**)","Edit(//c/u/.claude/skills/arc/**)"]}}';
   for (const [role, tools, mode] of [['arc_implementer', 'Read,Grep,Glob,Write,Edit', 'acceptEdits'], ['arc_tester', 'Read,Grep,Glob', 'default']]) {
     assert.ok(claudeProfile(role).tools.includes('Bash'));
     for (const access of [null, toolAccess({network: 'loopback'})]) {
       const expected = ['-p', '--restricted', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low',
         '--append-system-prompt', `Be careful.\nLine two.\n\n${WINDOWS_GUIDANCE}`, '--tools', tools, '--permission-mode', mode,
-        '--allowedTools', 'mcp__bridge_shell__run', '--settings', settings, '--strict-mcp-config', '--mcp-config', MCP_CONFIG];
+        '--allowedTools', 'mcp__bridge_shell__run', '--add-dir', 'C:\\u\\.claude\\skills\\arc', '--settings', settings, '--strict-mcp-config', '--mcp-config', MCP_CONFIG];
       assert.deepEqual(buildClaudeArgs(winClaudeInput(role, access)), expected, role);
       assert.deepEqual(buildClaudeArgs({...winClaudeInput(role, access), sessionId: 'abc-123'}), [...expected, '--resume', 'abc-123'], role);
     }
@@ -1019,7 +1019,50 @@ test('win32 Claude writers use restricted mode and the command tool', () => {
 test('win32 Claude writer settings hold only permission rules', () => {
   for (const role of WRITERS) {
     assert.deepEqual(JSON.parse(flagValue(buildClaudeArgs(winClaudeInput(role)), '--settings')),
-      {permissions: {allow: ['Read(//c/u/.claude/skills/arc/**)'], deny: ['Edit(./.git/**)', 'Edit(./.codex/**)']}}, role);
+      {permissions: {allow: ['Read(//c/u/.claude/skills/arc/**)'], deny: ['Edit(./.git/**)', 'Edit(./.codex/**)', 'Edit(//c/u/.claude/skills/arc/**)']}}, role);
+  }
+});
+
+test('win32 Claude writers open the ARC references only together with the rule that denies writing there', () => {
+  const missing = () => { throw Object.assign(Error('missing'), {code: 'ENOENT'}); };
+  const cases = [
+    ['C:\\u\\.claude', missing, ['//c/u/.claude/skills/arc']],
+    ['D:\\homes\\kim\\.claude', value => value, ['//d/homes/kim/.claude/skills/arc']],
+    // An 8.3 name and a junction: the folder that is really opened is denied as well.
+    ['C:\\Users\\SOMEBO~1\\.claude', value => value.replace('SOMEBO~1', 'somebody'), ['//c/Users/SOMEBO~1/.claude/skills/arc', '//c/Users/somebody/.claude/skills/arc']],
+    ['C:\\u\\.claude', () => 'D:\\store\\arc', ['//c/u/.claude/skills/arc', '//d/store/arc']],
+  ];
+  for (const role of WRITERS) for (const sessionId of [null, 'abc-123']) for (const [claudeHome, realpath, folders] of cases) {
+    const label = `${role} ${sessionId} ${claudeHome}`;
+    const args = buildClaudeArgs({...winClaudeInput(role), sessionId, claudeHome, realpath});
+    const at = args.indexOf('--add-dir');
+    assert.ok(at > 0 && args.lastIndexOf('--add-dir') === at, label);
+    assert.equal(args[at + 1], claudeHome + '\\skills\\arc', label);
+    // The option takes several values, so an option must follow its one folder.
+    assert.match(args[at + 2], /^--/, label);
+    assert.deepEqual(JSON.parse(flagValue(args, '--settings')).permissions.deny, ['Edit(./.git/**)', 'Edit(./.codex/**)', ...folders.map(name => `Edit(${name}/**)`)], label);
+  }
+  // A real folder that no rule can name, or that cannot be read, must not be opened.
+  for (const realpath of [() => '\\\\server\\share\\arc', () => { throw Object.assign(Error('denied'), {code: 'EPERM'}); }]) {
+    assert.throws(() => buildClaudeArgs({...winClaudeInput('arc_implementer'), realpath}), {reasonCode: 'permission_scope_unverified'});
+  }
+});
+
+test('win32 Claude writers hold when a rule could read the references folder as a pattern', () => {
+  const same = value => value;
+  for (const role of WRITERS) for (const sessionId of [null, 'abc-123']) {
+    const build = (claudeHome, realpath) => buildClaudeArgs({...winClaudeInput(role), sessionId, claudeHome, realpath});
+    for (const name of ['data[1]', 'a[b', 'a]b', '{a,b}', 'a{b', 'a}b', 'a*b', 'a?b']) {
+      const label = `${role} ${sessionId} ${name}`;
+      assert.throws(() => build(`D:\\${name}\\.claude`, same), {reasonCode: 'permission_scope_unverified'}, `${label} written`);
+      assert.throws(() => build('C:\\u\\.claude', () => `D:\\${name}\\claude\\skills\\arc`), {reasonCode: 'permission_scope_unverified'}, `${label} real`);
+    }
+    // Claude Code 2.1.358 matches these names literally.
+    for (const name of ['Kim (work)', 'a(b', 'a)b', 'KIMYUN~1', '!a', 'a!b', '#a', '$HOME', '%USERPROFILE%', '@(a)', "a'b", 'a&b', 'a,b', 'a^b', '김윤호']) {
+      const deny = JSON.parse(flagValue(build('C:\\u\\.claude', () => `D:\\${name}\\arc`), '--settings')).permissions.deny;
+      assert.deepEqual(deny.slice(2), ['Edit(//c/u/.claude/skills/arc/**)', `Edit(//d/${name}/arc/**)`], name);
+      assert.doesNotThrow(() => build(`D:\\${name}\\.claude`, same), name);
+    }
   }
 });
 
