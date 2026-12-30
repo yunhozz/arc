@@ -338,11 +338,55 @@ test('a work folder that overlaps protected folders is refused', async t => {
   await fs.copyFile(input.cli.executable, at('repo', 'bin', path.basename(input.cli.executable)));
   await fs.chmod(at('repo', 'bin', path.basename(input.cli.executable)), 0o755);
   await overlap({context: {...input.context, env: {PATH: at('repo', 'bin')}}});
-  // A sibling with the same prefix is not an overlap, and a Codex role does not use this check.
+  // A sibling with the same prefix is not an overlap, and a Codex role does not compare the protected folders.
   await fs.mkdir(at('repo-home'));
   assert.equal((await check(fixture, {protectedDirs: [at('repo-home')]})).ok, true);
   const codexRole = await setup(t, {kind: 'workspace'});
   assert.equal((await check(codexRole, {protectedDirs: [codexRole.at('repo')]})).ok, true);
+});
+
+test('a writer whose own CLI is inside the work folder is refused', async t => {
+  for (const options of [{kind: 'workspace'}, {kind: 'workspace-loopback'}, {kind: 'workspace', commandTool: true}, {kind: 'read-only'}]) {
+    await t.test(JSON.stringify(options), async t => {
+      const fixture = await setup(t, options), {at, input} = fixture, name = path.basename(input.cli.executable);
+      await fs.mkdir(at('repo', 'bin'));
+      for (const file of [at('repo', 'bin', name), at('claude-home', name)]) await fs.copyFile(input.cli.executable, file);
+      await fs.symlink(at('repo', 'bin'), at('into'), 'junction');
+      await fs.symlink(at('bin'), at('repo', 'out'), 'junction');
+      const inside = {
+        program: {executable: at('repo', 'bin', name)}, script: {executable: process.execPath, prefixArgs: [at('repo', 'bin', name)]},
+        'real path': {executable: at('into', name)}, 'written path': {executable: at('repo', 'out', name)},
+      };
+      for (const [label, change] of Object.entries(inside)) {
+        // A Codex writer runs this CLI in the sandbox too. The command tool finds its own Codex on PATH.
+        fixture.calls.length = 0;
+        const result = await check(fixture, {cli: {...input.cli, ...change}});
+        if (options.kind === 'read-only') { assert.equal(result.ok, true, label); continue; }
+        assert.equal(result.failed, 'path-overlap', `${label}: ${JSON.stringify(result)}`);
+        assert.equal(result.message, checkMessage('path-overlap', 'path overlap'));
+        assert.equal(fixture.calls.length, 0);
+        await assertEmpty(fixture);
+      }
+      // A CLI may be installed in a CLI home.
+      fixture.calls.length = 0;
+      assert.equal((await check(fixture, {cli: {...input.cli, executable: at('claude-home', name)}})).ok, true);
+    });
+  }
+});
+
+test('a CLI inside the work folder is refused before its version is read', {skip: process.platform === 'win32' && 'needs a script as the CLI'}, async t => {
+  const fixture = await setup(t, {kind: 'workspace', commandTool: true}), {at, input} = fixture;
+  const outcome = async dir => {
+    const started = at(dir, 'started');
+    await fs.writeFile(at(dir, 'claude'), `#!/bin/sh\n: > '${started}'\necho 2.1.357\n`, {mode: 0o755});
+    const cli = resolveLocalCli('claude', {...input.context, env: {PATH: at(dir)}});
+    const {code, failed} = await check(fixture, {cli, cliVersion: null});
+    return {code, failed, started: await exists(started)};
+  };
+  assert.deepEqual(await outcome('claude-home'), {code: 'cli_version_unsupported', failed: null, started: true});
+  assert.deepEqual(await outcome('repo'), {code: 'windows_sandbox_check_failed', failed: 'path-overlap', started: false});
+  assert.equal(fixture.calls.length, 0);
+  await assertEmpty(fixture);
 });
 
 /** Records what the module starts through execFile instead of starting it. */
@@ -382,9 +426,9 @@ test('Everyone access needs an absolute SystemRoot', async t => {
 test('the sandbox runs exactly once with the policy arguments', async t => {
   const ids = new Set();
   for (const options of everyCase) {
-    const fixture = await setup(t, options);
+    const fixture = await setup(t, options), script = fixture.at('bin', 'codex.js');
     let layoutTree, config, envHome;
-    const result = await check(fixture, {cli: {...fixture.input.cli, prefixArgs: options.commandTool ? [] : ['codex.js']}}, {run: async call => {
+    const result = await check(fixture, {cli: {...fixture.input.cli, prefixArgs: options.commandTool ? [] : [script]}}, {run: async call => {
       fixture.calls.push(call);
       layoutTree = Object.keys(await listTree(path.dirname(call.cwd)).catch(error => ({[error.code]: 1})));
       config = await fs.readFile(path.join(call.cwd, '.codex', 'config.toml'), 'utf8');
@@ -399,7 +443,7 @@ test('the sandbox runs exactly once with the policy arguments', async t => {
     assert.deepEqual(layout, {worktree: path.join(root, 'worktree'), scratch: path.join(root, 'scratch'), denied: options.commandTool ? [path.join(root, 'clihome')] : [], profileId: layout.profileId});
     const nonce = commandOf(call)[2];
     assert.equal(call.file, LAUNCHER);
-    assert.deepEqual(call.args, ['--job', call.jobName, '--no-window', '--', fixture.input.cli.executable, ...(options.commandTool ? [] : ['codex.js']),
+    assert.deepEqual(call.args, ['--job', call.jobName, '--no-window', '--', fixture.input.cli.executable, ...(options.commandTool ? [] : [script]),
       'sandbox', ...fixture.input.request.args(layout), '--', process.execPath, path.join(root, 'worktree', 'probe.cjs'), nonce]);
     assert.match(layout.profileId, /^[0-9a-f]{32}$/);
     assert.match(call.jobName, /^Local\\arc-job-/);

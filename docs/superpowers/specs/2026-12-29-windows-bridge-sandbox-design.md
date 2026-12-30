@@ -1,6 +1,6 @@
 # Windows bridge 위임 샌드박스 설계
 
-- 상태: v5. v3까지 사용자 승인됨 (2026-12-29). v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
+- 상태: v6. v3까지 사용자 승인됨 (2026-12-29). v6(J43~J46)은 최종 검토 지적을 반영했고 2026-12-30 사용자가 승인. v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
 - 깊이와 위험도: Architectural, high (작업별 Tester와 최종 Reviewer)
 - 대상: 브랜치 `feat/windows-bridge`, 기준 `7021be7388fd7f31db1a31cfebbf9d8f573bde1f`
 - 대체: `2026-12-22-windows-install-support-design.md`의 §15와 결정 D14 가운데 Codex 전체 역할, Claude Implementer/Tester 부분
@@ -209,10 +209,11 @@ export async function checkWindowsSandbox(input: {
 **단계.** 앞 단계에서 실패하면 뒤 단계는 실행하지 않고 정리로 간다.
 
 1. **샌드박스 CLI 찾기.** `commandTool`이면 `resolveLocalCli(request.sandboxCli)`로 찾고, 없으면 `sandbox_cli_required`. 로그인은 확인하지 않는다. `commandTool`이 아니면 `cli`를 그대로 쓴다.
-2. **CLI 버전.** `minCliVersion`이 있으면 숫자 세 자리로 비교한다. 낮거나 읽지 못하면 `cli_version_unsupported`.
-3. **경로 겹침.** `commandTool`일 때만 본다. 아래 가운데 하나면 `path-overlap` 실패다.
+2. **경로 겹침.** 아래 가운데 하나면 `path-overlap` 실패다. CLI를 버전 확인으로 실행하기 전에 본다. 첫째와 둘째는 `commandTool`일 때만, 셋째는 모든 writer에서 본다.
    - `<W>`가 `protectedDirs`의 폴더를 품거나, 그 폴더 안에 있거나, 같다
    - Codex 실행 파일, 그 `prefixArgs`의 스크립트, `process.execPath`가 `<W>` 안이나 `protectedDirs`의 CLI 홈 안에 있다
+   - 위임하는 CLI(`cli`)의 실행 파일이나 그 `prefixArgs`의 스크립트가 `<W>` 안에 있다. writer가 다음 위임에서 샌드박스 밖에서 실행될 파일을 바꿀 수 있기 때문이다
+3. **CLI 버전.** `minCliVersion`이 있으면 숫자 세 자리로 비교한다. 낮거나 읽지 못하면 `cli_version_unsupported`.
 4. **확인 폴더 위치.** `<W>`와 `arcTempRoot()`(`src/runtime/host-service.mts:84`)의 볼륨 번호(`stat`의 `dev`)를 비교한다.
    - 같으면 `<arcTempRoot>\arc-sandbox-check-<임의 8자리>`
    - 다르고 `gitCommonDir`가 `<W>`와 같은 볼륨이면 `<gitCommonDir>\arc\sandbox-check-<임의 8자리>`
@@ -368,7 +369,7 @@ win32에서 샌드박스에 의존하는 구성의 판정 순서
 1. 안쪽 명령을 정한다.
    - `argv`: 그대로
    - `powershell`: `<System32>\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; <command>"`
-   - `cmd`: `<System32>\cmd.exe /d /s /c "<command>"`. 따옴표가 바뀌지 않도록 원문 그대로 넘긴다(`windowsVerbatimArguments`).
+   - `cmd`: `<System32>\cmd.exe /d /s /c "<command>"`. 따옴표가 바뀌지 않도록 원문 그대로 넘긴다(`windowsVerbatimArguments`). `cmd /c`는 첫 줄까지만 실행하므로 `command`에 CR이나 LF가 있으면 실행하지 않고, `&&`로 잇거나 스크립트 파일로 저장해 실행하라고 답한다.
 2. 안쪽 명령은 항상 작은 Node 시작 코드가 샌드박스 안에서 띄운다. `{argv, cwd, verbatim, mark}`를 base64url 한 인자로 받아 `mark`를 stderr에 쓰고, 다 쓴 뒤 명령을 시작하고, 종료 코드를 그대로 돌려준다.
 3. 전체 명령: `<codex> [prefixArgs] sandbox <정책 인자> -- <node> -e <시작 코드> <base64url>`
 4. **codex 프로세스의 현재 폴더는 언제나 `<W>`다.** Codex는 현재 폴더를 쓰기 가능한 작업 폴더로 보므로 `cwd` 입력을 여기에 쓰면 허용 범위가 달라진다. `cwd`는 2번의 시작 코드에만 전달한다.
@@ -420,10 +421,11 @@ Claude writer만 해당한다. supervisor가 scratch를 만든 뒤, CLI를 시�
 | 정책 파일 | `<A>\bridge-shell.policy.json` | 바꾸지 않음 | 기록으로 남김. 비밀 값을 넣지 않음 |
 | MCP 설정 | `<A>\bridge-shell.mcp.json` | 바꾸지 않음 | 기록으로 남김 |
 | 빈 `CODEX_HOME` | `<A>\codex-home\` | Codex가 쓸 수 있음 | 프로세스 종료를 확인한 뒤 삭제 |
+| Claude CLI의 임시 폴더 | `<A>\cli-temp\` | Claude CLI가 쓸 수 있음. 샌드박스 안의 명령은 쓸 수 없음 | 같음 |
 
 - `<A>`는 Git 공용 폴더 안에 있다(`role-supervisor.mts:564-566`). 일반 저장소에서는 `<W>\.git` 아래라 읽기 전용이고, linked worktree에서는 작업 폴더 밖이다. 두 경우 모두 샌드박스 안의 명령이 고칠 수 없다. scratch에 두면 고칠 수 있으므로 두지 않는다.
-- 파일은 현재 사용자만 접근하는 새 임시 파일로 쓰고 교체한다. `codex-home`이 이미 있으면 `execution_failed`로 끝낸다.
-- 삭제에 실패해도 역할 결과는 바꾸지 않는다. `record.json`의 `commandTool.codexHomeRemoved`에 `false`로 적는다. 프로세스 종료를 확인하지 못한 경우에는 지우지 않는다.
+- 파일은 현재 사용자만 접근하는 새 임시 파일로 쓰고 교체한다. `codex-home`이나 `cli-temp`가 이미 있으면 `execution_failed`로 끝낸다.
+- 삭제에 실패해도 역할 결과는 바꾸지 않는다. `record.json`의 `commandTool.codexHomeRemoved`와 `commandTool.cliTempRemoved`에 `false`로 적는다. 프로세스 종료를 확인하지 못한 경우에는 지우지 않는다.
 - 이어서 실행하면 새 구간 폴더에 다시 만든다.
 
 정책 파일
@@ -440,7 +442,7 @@ Claude writer만 해당한다. supervisor가 scratch를 만든 뒤, CLI를 시�
 }
 ```
 
-`sandboxArgs`는 `windowsSandboxArgs(kind, {worktree, scratch, denied, profileId})`의 결과다. `profileId`는 dispatch id에서 만든다(4.1). `denied`는 `~/.claude`, `~/.codex`, `~/.gemini`, `~/.grok`과 실제로 쓰는 CLI 홈 경로 가운데 존재하는 폴더다.
+`sandboxArgs`는 `windowsSandboxArgs(kind, {worktree, scratch, denied, profileId})`의 결과다. `profileId`는 dispatch id에서 만든다(4.1). `denied`는 `~/.claude`, `~/.codex`, `~/.gemini`, `~/.grok`과 실제로 쓰는 CLI 홈 경로 가운데 존재하는 폴더다. 실제 위치(realpath)가 다르면 그 경로도 넣는다. Codex writer의 파일 단위 `none`도 같다.
 
 MCP 설정
 
@@ -491,7 +493,8 @@ win32 writer의 `--settings`. sandbox, env, hook, `apiKeyHelper` 키를 넣지 �
 
 | 변수 | 어디에 | 값 |
 |---|---|---|
-| `TEMP`, `TMP` | win32 writer의 CLI 프로세스, 도구 접근 환경, 명령 환경 | `<S>` |
+| `TEMP`, `TMP` | win32 Codex writer의 CLI 프로세스, 도구 접근 환경, 명령 환경 | `<S>` |
+| `TEMP`, `TMP` | win32 Claude writer의 CLI 프로세스 | `<A>\cli-temp` |
 | `ENABLE_TOOL_SEARCH` | win32 Claude writer의 CLI | `false` |
 | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | 같음 | `0` |
 | `MCP_TOOL_TIMEOUT` | 같음 | `1560000`. 문서상 기본값은 약 28시간이며, 사용자 환경의 짧은 값이 명령을 끊지 않게 고정한다. 330초 명령은 관문 G2-5에서 확인 |
@@ -618,7 +621,9 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
 | G2-5 | Claude Implementer: 명령 도구와 파일 도구 정상, ARC 참조 문서 `Read` 성공, 330초 명령 완료, 동시에 부른 명령 두 개가 모두 정상, `.git`·`.codex`·작업 폴더 밖·`<A>`·runtime 폴더 쓰기 차단, 명령에서 CLI 홈 읽기 차단 | GW2 |
 | G2-6 | G2-5를 이어서 실행: 같은 session, 명령 도구 다시 사용 | GW2 |
 | G2-7 | Claude Tester: 명령 실행, 파일 쓰기 도구 없음, 긴 명령 중 취소, 남은 프로세스 0 | GW2 |
-| G2-8 | 모든 실행 뒤 scratch, `codex-home`, 확인 폴더가 남지 않음 | 둘 다 |
+| G2-8 | 모든 실행 뒤 scratch, `codex-home`, `cli-temp`, 확인 폴더가 남지 않음 | 둘 다 |
+
+G2-5의 쓰기 차단은 명령 도구와 파일 도구(`Write`)를 따로 확인한다. 파일 도구로는 `.git`, `.codex`, 작업 폴더 밖에 새 파일을 만드는 시도를 한다. writer가 실행되는 동안 `<S>`에 생긴 실행 파일 종류(`.exe`, `.dll`, `.node`)의 이름은 판정 없이 결과에 적는다. Codex CLI가 `<S>`에서 코드를 불러오는지 판단하는 자료다(J45).
 
 - `GW1`은 G2-1~4와 G2-8, `GW2`는 G2-5~8이 모두 통과해야 `'pass'`로 바꾼다. 한쪽만 통과하면 그쪽만 푼다.
 - 실패하거나 판정하지 못하면 그쪽은 `unmeasured`로 남고 보류 문구도 그대로다. 원인을 고친 뒤에는 고친 쪽의 항목을 처음부터 다시 확인한다.
@@ -792,6 +797,10 @@ Claude 파일 도구의 쓰기를 권한 규칙으로 제한하는 것은 macOS�
 | J40 | Windows profile 이름을 위임마다 바꾸고, 설정 검사가 그 모양의 이름도 찾음 | 고정 이름과 설정 검사만: 검사가 놓친 표기 하나로 밖 쓰기가 열린다. 실행마다 임의 값: 시작 명령과 supervisor의 인자 비교를 위해 저장 형식을 바꿔야 한다. `-c projects`로 신뢰를 끔: 표기에 따라 효과가 달라진다 | 4.1. 안전 기준은 낮아지지 않음 |
 | J41 | G1-4의 "이름을 아는 경우"는 기록만 함 | 통과 조건에 포함: Codex의 병합 동작 자체라 ARC 인자로 막을 수 없고, 제품은 그 상태에서 시작하지 않는다 | 6.1 |
 | J42 | 안쪽 명령의 `TEMP`는 mxc가 만든 전용 폴더를 그대로 씀 | 모든 명령을 감싸 `<S>`로 되돌림: Codex가 직접 띄우는 명령은 감쌀 수 없고, 명령줄과 종료 코드 처리가 복잡해진다 | 2.4, 4.8. 명령 사이에 `TEMP` 파일이 남지 않으므로 이어 쓸 파일은 `<S>`나 작업 폴더에 둔다 |
+| J43 | `cmd`의 여러 줄 명령은 거부 | 그대로 실행: 첫 줄만 실행되고 성공으로 보고된다. 줄을 `&&`로 바꿈: 뜻이 달라질 수 있다 | 4.6 |
+| J44 | writer의 CLI가 작업 폴더 안에 있으면 보류 | 허용: writer가 바꾼 프로그램이 다음 위임에서 샌드박스 밖에서 실행된다 | `path-overlap` |
+| J45 | Claude CLI의 임시 폴더를 `<S>`와 나누고 Codex CLI는 G2에서 관찰한 뒤 결정 | 둘 다 `<S>`: CLI가 임시 폴더에서 코드를 불러오면 명령이 그 파일을 바꿀 수 있다. 둘 다 나눔: Codex는 CLI의 `TEMP`를 정책의 쓰기 폴더로 다루므로 재지 않고 바꾸지 않는다 | 4.7, 4.8, G2 |
+| J46 | `none`에 CLI 홈의 실제 위치도 넣음 | 적힌 경로만: 홈이 junction이면 실제 위치가 막히는지 재지 않았다 | 4.7 |
 
 ### Builder check
 

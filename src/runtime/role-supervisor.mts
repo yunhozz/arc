@@ -573,10 +573,17 @@ export const geminiPolicyFile = (homes:RuntimeHomes, role:string) => path.join(h
 
 export const grokPromptFile = (resultPath:string) => path.join(path.dirname(resultPath), 'prompt.md');
 
+/** The paths and, where a link leads elsewhere, their real paths, each once. A written path always stays, also when its real path cannot be read. */
+async function withRealPaths(names:string[]) {
+  const all = [...names, ...await Promise.all(names.map(name => fsp.realpath(name).catch(() => name)))];
+  // path.relative ignores letter case on Windows.
+  return all.filter((name, index) => all.findIndex(other => path.relative(other, name) === '') === index);
+}
+
 /** CLI credential files a Windows Codex writer must not read. A file whose state cannot be read counts as present. */
 async function existingCredentials(files:string[]) {
   const present = await Promise.all(files.map(file => fsp.lstat(file).then(() => true, error => !['ENOENT', 'ENOTDIR'].includes(error.code))));
-  return files.filter((_, index) => present[index]);
+  return withRealPaths(files.filter((_, index) => present[index]));
 }
 
 /** The command tool files of one segment (spec 4.7). Prepare names them in the arguments and the supervisor writes them. */
@@ -584,24 +591,32 @@ const commandToolFiles = (artifactDir:string) => ({
   policyPath: path.join(artifactDir, 'bridge-shell.policy.json'),
   mcpConfigPath: path.join(artifactDir, 'bridge-shell.mcp.json'),
   codexHome: path.join(artifactDir, 'codex-home'),
+  cliTemp: path.join(artifactDir, 'cli-temp'),
 });
+
+/** Removes a folder of the command tool without following links. The first tries can fail while another program, such as a virus scanner, still holds a file in it. */
+async function removeToolFolder(dir:string) {
+  for (let tries = 1; ; tries++) {
+    if (await removeScratch(dir)) return true;
+    if (tries >= 5 || !await fsp.lstat(dir).then(() => true, () => false)) return false;
+    await sleep(200);
+  }
+}
 
 /** The CLI home folders that exist, each once. A folder whose state cannot be read counts as present. */
 async function existingHomes(names:string[]) {
-  // path.relative ignores letter case on Windows.
-  const unique = names.filter((name, index) => names.findIndex(other => path.relative(other, name) === '') === index);
-  const present = await Promise.all(unique.map(name => fsp.stat(name).then(stat => stat.isDirectory(), error => !['ENOENT', 'ENOTDIR'].includes(error.code))));
-  return unique.filter((_, index) => present[index]);
+  const present = await Promise.all(names.map(name => fsp.stat(name).then(stat => stat.isDirectory(), error => !['ENOENT', 'ENOTDIR'].includes(error.code))));
+  return withRealPaths(names.filter((_, index) => present[index]));
 }
 
-/** Writes the files of the Windows command tool. The empty CODEX_HOME comes last, so a failure never leaves one that this call made. */
+/** Writes the files of the Windows command tool. The empty CODEX_HOME and the temp folder of the CLI come last, so a failure never leaves one that this call made. */
 export async function prepareCommandTool({artifactDir, dispatchId, worktree, toolContext, codex, homes, userHome, request, runtimeDir, runtimePlatforms}:{artifactDir:string;dispatchId:string;worktree:string;toolContext:ToolContext;codex:LocalCliContext;homes:RuntimeHomes;userHome:string;request:WindowsSandboxRequest;runtimeDir:string;runtimePlatforms?:PlatformRegistry}) {
   const fail = (reasonCode:string, message:string) => Object.assign(Error(message), {reasonCode});
   // An unknown home would be missing from the path check and from `denied`.
   if (!runtimeRegistryOf({runtimePlatforms}).platformIds().every(id => homes[id])) throw fail('permission_scope_unverified', 'A CLI home could not be resolved');
-  const files = commandToolFiles(artifactDir), {scratch} = toolContext;
-  const taken = () => fail('execution_failed', 'codex-home already exists');
-  if (await fsp.lstat(files.codexHome).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) throw taken();
+  const files = commandToolFiles(artifactDir), {scratch} = toolContext, folders = [files.codexHome, files.cliTemp];
+  const taken = (dir:string) => fail('execution_failed', `${path.basename(dir)} already exists`);
+  for (const dir of folders) if (await fsp.lstat(dir).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) throw taken(dir);
   const denied = await existingHomes([...['.claude', '.codex', '.gemini', '.grok'].map(name => path.join(userHome, name)), ...Object.values(homes)]);
   const policy:CommandPolicy = {
     version: 1, dispatchId, codex: {file: codex.executable, prefixArgs: [...codex.prefixArgs]},
@@ -613,8 +628,15 @@ export async function prepareCommandTool({artifactDir, dispatchId, worktree, too
   const server = {type: 'stdio', command: process.execPath, args: [path.join(runtimeDir, 'sandbox-command-server.mjs'), files.policyPath], alwaysLoad: true};
   writePrivateFileAtomic(files.policyPath, JSON.stringify(policy, null, 2) + '\n');
   writePrivateFileAtomic(files.mcpConfigPath, JSON.stringify({mcpServers: {[COMMAND_SERVER_NAME]: server}}, null, 2) + '\n');
-  try { await mkdirPrivate(files.codexHome); }
-  catch (error) { throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? taken() : error; }
+  const made:string[] = [];
+  for (const dir of folders) {
+    try { await mkdirPrivate(dir); }
+    catch (error) {
+      for (const own of made) await removeToolFolder(own);
+      throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? taken(dir) : error;
+    }
+    made.push(dir);
+  }
   return files;
 }
 
@@ -691,10 +713,13 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
 /** The command tool must be listed at the start, answer in the same turn and outlast its own longest command. */
 const COMMAND_TOOL_ENV = {ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0', MCP_TOOL_TIMEOUT: '1560000'};
 
-/** Points TEMP and TMP of a win32 writer CLI at its scratch. Windows variable names are case-insensitive, so every spelling is replaced. */
-export function bridgeChildEnvironment({base, toolContext, hostOs, commandTool = false}:{base:NodeJS.ProcessEnv;toolContext:ToolContext|null;hostOs:NodeJS.Platform;commandTool?:boolean}):NodeJS.ProcessEnv {
+/**
+ * Points TEMP and TMP of a win32 writer CLI at its scratch. `cliTemp` is set for a CLI with the command tool, which runs outside the sandbox:
+ * its temp folder is one that the commands cannot write. Windows variable names are case-insensitive, so every spelling is replaced.
+ */
+export function bridgeChildEnvironment({base, toolContext, hostOs, cliTemp}:{base:NodeJS.ProcessEnv;toolContext:ToolContext|null;hostOs:NodeJS.Platform;cliTemp?:string}):NodeJS.ProcessEnv {
   if (hostOs !== 'win32' || !toolContext) return base;
-  const set = {TEMP: toolContext.scratch, TMP: toolContext.scratch, ...(commandTool ? COMMAND_TOOL_ENV : {})};
+  const temp = cliTemp ?? toolContext.scratch, set = {TEMP: temp, TMP: temp, ...(cliTemp ? COMMAND_TOOL_ENV : {})};
   const kept = Object.entries(base).filter(([name]) => !Object.hasOwn(set, name.toUpperCase()));
   return {...Object.fromEntries(kept), ...set};
 }
@@ -844,11 +869,12 @@ export async function runSupervisor(options:SupervisorOptions) {
   let uiCopy: UiSkillsCopy | undefined;
   let uiCopyFailure: {copied: string[]; removed: boolean} | undefined;
   let uiRemoval: Promise<boolean> | undefined;
-  // The CODEX_HOME of the Windows command tool, set only when this run made it.
-  let commandCodexHome:string|undefined, codexHomeRemoval:Promise<boolean>|undefined;
+  // The CODEX_HOME of the Windows command tool and the temp folder of its CLI, set only when this run made them.
+  let commandFolders:{codexHome:string;cliTemp:string}|undefined, commandFolderRemoval:Promise<boolean[]>|undefined;
   const writeRecord = async (body:Dict, childUnobserved = false) => {
-    if (commandCodexHome && !childUnobserved) await (codexHomeRemoval ??= removeScratch(commandCodexHome));
-    const commandTool = commandCodexHome ? {commandTool: {codexHomeRemoved: await codexHomeRemoval ?? false}} : {};
+    if (commandFolders && !childUnobserved) await (commandFolderRemoval ??= Promise.all([commandFolders.codexHome, commandFolders.cliTemp].map(removeToolFolder)));
+    const [codexHomeRemoved, cliTempRemoved] = await commandFolderRemoval ?? [false, false];
+    const commandTool = commandFolders ? {commandTool: {codexHomeRemoved, cliTempRemoved}} : {};
     const toolAccessRecord = await finishToolAccess();
     if (uiCopy && !childUnobserved) await (uiRemoval ??= removeUiSkills(uiCopy));
     let removed = false;
@@ -1013,7 +1039,7 @@ export async function runSupervisor(options:SupervisorOptions) {
       return await earlyFailure(code, null, result ? {sandboxCheck: {ok: result.ok, code: result.code, failed: result.failed, durationMs: result.durationMs, checks: result.checks}} : {}, message);
     }
     const sandboxRequest = windowsSandboxRequest({platform, role: lease.role, grants: invocation.toolContext?.grants ?? null, hostOs});
-    const childEnv = bridgeChildEnvironment({base: {...localCliEnvironment(cli), ...invocation.childEnv}, toolContext: invocation.toolContext, hostOs, commandTool: sandboxRequest?.commandTool});
+    const childEnv = bridgeChildEnvironment({base: {...localCliEnvironment(cli), ...invocation.childEnv}, toolContext: invocation.toolContext, hostOs, cliTemp: sandboxRequest?.commandTool ? commandToolFiles(artifactDir).cliTemp : undefined});
     if (invocation.grokSandbox) {
       if (Object.hasOwn(invocation.childEnv!, 'GROK_HOME') || !checkGrokHome({grokHome: homes.grok, userHome, childEnv})) return await earlyFailure('permission_scope_unverified');
       try { createdGrokProfile = createGrokSandboxProfile({worktree: target.realpath, bytes: invocation.grokSandbox.bytes}); }
@@ -1039,8 +1065,8 @@ export async function runSupervisor(options:SupervisorOptions) {
         const codex = resolveLocalCli(sandboxRequest.sandboxCli, context) as LocalCliContext&{reason?:string};
         if (codex.reason) return await earlyFailure('sandbox_cli_required');
         try {
-          ({codexHome: commandCodexHome} = await prepareCommandTool({artifactDir, dispatchId, worktree: target.realpath, toolContext: invocation.toolContext, codex, homes, userHome,
-            request: sandboxRequest, runtimeDir: path.dirname(fileURLToPath(import.meta.url)), runtimePlatforms}));
+          commandFolders = await prepareCommandTool({artifactDir, dispatchId, worktree: target.realpath, toolContext: invocation.toolContext, codex, homes, userHome,
+            request: sandboxRequest, runtimeDir: path.dirname(fileURLToPath(import.meta.url)), runtimePlatforms});
         } catch (error) { return await earlyFailure((error as {reasonCode?:string}).reasonCode ?? 'execution_failed'); }
       }
       if (hostDir) {

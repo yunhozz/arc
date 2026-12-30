@@ -331,6 +331,19 @@ test('inner commands use the system shells with fixed options', async () => {
     {argv: [`${SYSTEM32}\\cmd.exe`, '/d', '/s', '/c', '"echo "x" & y"'], verbatim: true});
 });
 
+test('a cmd command of several lines is refused with a way out', async t => {
+  const server = await serve(t, {system32: SYSTEM32, spawn: () => { throw Error('not needed'); }});
+  for (const command of ['echo a\necho b', 'echo a\r\necho b', 'echo a\recho b', 'echo a\n']) {
+    const result = await server.run({command, shell: 'cmd'});
+    assert.equal(result.isError, true, JSON.stringify(command));
+    assert.match(result.text, /^[^\r\n]*&&[^\r\n]*script file[^\r\n]*$/);
+  }
+  assert.deepEqual(server.started, [], 'nothing runs, not even the first line');
+  // PowerShell runs every line, and argv has no shell.
+  for (const input of [{command: 'echo a\necho b'}, {command: 'echo a\r\necho b', shell: 'powershell'}, {argv: ['a\nb']}]) await server.run(input);
+  assert.equal(server.started.length, 3);
+});
+
 test('the system folder comes from SystemRoot and shells need it', async t => {
   const start = async (env, system32) => {
     const server = await serve(t, {env: {PATH: process.env.PATH, ...env}, ...(system32 ? {system32} : {}), spawn: () => { throw Error('not needed'); }});

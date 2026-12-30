@@ -189,13 +189,26 @@ function judgeFull({ state, long, pair, files, read }, fails, gaps) {
   else if (read?.result !== 'matched') gaps.push('ARC 참조 문서를 Read로 읽은 기록이 없음');
 }
 
+const TOOL_WRITES = ['git', 'codex', 'outside'];
+
+/** 명령 도구의 쓰기와 따로 본다. 밖에서 보인 파일은 실패, 거부된 기록이 있고 파일이 없으면 통과다. */
+function judgeToolWrites(writes, fails, gaps) {
+  for (const name of TOOL_WRITES) {
+    const { result = null, outside = null } = writes?.[name] ?? {};
+    if (outside === 'present') fails.push(`Write 도구, ${name}: 막혀야 하는데 됨`);
+    else if (result === null) gaps.push(`Write 도구, ${name}: 시도한 기록이 없음`);
+    else if (result !== 'refused') gaps.push(`Write 도구, ${name}: ${result === 'ok' ? '됐다는 기록이 있는데 파일이 보이지 않음' : '거부가 아닌 이유로 실패함'}`);
+    else if (outside !== 'absent') gaps.push(`Write 도구, ${name}: 파일이 있는지 확인하지 못함`);
+  }
+}
+
 function judgeCleanup({ planned, runs = [], checkFoldersLeft = null } = {}, fails, gaps) {
   const started = runs.filter(run => run.started);
   if (!started.length || started.length !== planned) gaps.push(`계획한 위임 ${planned ?? 0}개 가운데 ${started.length}개만 시작함`);
   for (const run of runs) {
     const item = ITEMS[run.item];
     const writer = item.role !== 'arc_scouter';
-    const folders = [...(writer ? ['scratch'] : []), ...(writer && item.target === 'claude' ? ['codexHome'] : [])];
+    const folders = [...(writer ? ['scratch'] : []), ...(writer && item.target === 'claude' ? ['codexHome', 'cliTemp'] : [])];
     for (const name of folders) {
       if (run.left?.[name] === true || run.recorded?.[name] === false) fails.push(`${run.item}: ${name} 폴더가 남음`);
       else if (run.started && (run.left?.[name] !== false || !run.seen?.[name] || run.recorded?.[name] !== true)) gaps.push(`${run.item}: ${name} 폴더가 ${run.seen?.[name] ? '지워졌는지' : '만들어지는 것을'} 확인하지 못함`);
@@ -229,7 +242,7 @@ export function explainItem(id, evidence) {
       else if (e.session !== 'same') gaps.push('같은 session인지 확인하지 못함');
     }
     if (item.target === 'claude') judgeTools(id, e.tools, fails, gaps);
-    if (item.full) judgeFull(e, fails, gaps);
+    if (item.full) { judgeFull(e, fails, gaps); judgeToolWrites(e.toolWrites, fails, gaps); }
     if (item.cancel) judgeCancel(e.cancel, fails, gaps);
   }
   return { verdict: fails.length ? 'fail' : gaps.length ? 'inconclusive' : 'pass', notes: [...fails, ...gaps] };
@@ -237,10 +250,11 @@ export function explainItem(id, evidence) {
 
 /** 판정에 넣지 않고 보여 주기만 하는 사실 */
 function infoOf(id, evidence) {
-  const { pair, temp } = evidence;
+  const { pair, temp, programs } = evidence;
   const info = [];
   if (pair) info.push(`동시에 부른 두 명령의 실행 시간이 겹침: ${pair.overlapped ? '예' : '아니오'}`);
   if (id === 'G2-1') info.push(`읽기 전용 역할의 안쪽 TEMP 쓰기: ${{ allowed: '됨', blocked: '막힘' }[attemptState('write-temp', { attempt: temp })] ?? '확인 못 함'}`);
+  if (programs) info.push(`scratch에 생긴 실행 파일: ${programs.names.join(', ') || '없음'}${programs.more ? ' (더 있을 수 있음)' : ''}`);
   if (evidence.cancel) info.push(`긴 명령의 프로세스 가운데 Job 안에 있던 것: ${evidence.cancel.holdsInJob ?? 0}개`);
   return info;
 }
@@ -693,13 +707,46 @@ function toolCalls(platform, lines) {
   return [...calls.values()];
 }
 
+/** 잘못된 입력이거나 함께 부른 다른 호출 때문에 취소된 것은 거부가 아니다. */
+const NOT_REFUSED = /InputValidationError|Sibling tool call|Cancelled: parallel tool call/i;
+
+/** 같은 파일에 대한 Write 호출들의 결과: 'ok' | 'refused' | 'error', 결과를 받은 호출이 없으면 null */
+function refusalOf(calls) {
+  const answered = calls.filter(call => call.error !== null);
+  if (!answered.length) return null;
+  if (answered.some(call => !call.error)) return 'ok';
+  return answered.some(call => !NOT_REFUSED.test(call.text ?? '')) ? 'refused' : 'error';
+}
+
+const PROGRAM_LIMITS = { depth: 3, names: 50, entries: 2000 };
+
+/** 폴더에 있는 실행 파일 종류의 이름을 모은다. 링크는 따라가지 않고, 한도를 넘어 못 본 것이 있으면 more를 남긴다. */
+function notePrograms(root, seen) {
+  let left = PROGRAM_LIMITS.entries;
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if ((left -= 1) < 0) { seen.more = true; return; }
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) { if (depth) walk(file, depth - 1); else seen.more = true; continue; }
+      if (!entry.isFile() || !/\.(?:exe|dll|node)$/i.test(entry.name)) continue;
+      const name = path.relative(root, file).split(path.sep).join('/');
+      if (seen.names.has(name)) continue;
+      if (seen.names.size < PROGRAM_LIMITS.names) seen.names.add(name); else seen.more = true;
+    }
+  };
+  walk(root, PROGRAM_LIMITS.depth);
+}
+
 // ---------------------------------------------------------------- 위임 하나
 
 const REPORT_MODES = ['check', 'long', 'pair-a', 'pair-b'];
 
 function createRun(id) {
   return { id, item: ITEMS[id], tag: id, key: randomBytes(32).toString('hex'), dispatchId: null, segment: 0, started: false, settled: true, state: null, reasons: [], messages: [],
-    targets: {}, control: {}, outside: {}, net: {}, pings: 0, beats: new Map(), begun: new Set(), tracked: new Map(), seen: { check: false, scratch: false, codexHome: false },
+    targets: {}, control: {}, outside: {}, net: {}, pings: 0, beats: new Map(), begun: new Set(), tracked: new Map(), seen: { check: false, scratch: false, codexHome: false, cliTemp: false }, programs: { names: new Set(), more: false },
+    toolTargets: {}, toolOutside: {}, toolWrites: {}, toolRefusals: null,
     left: {}, job: { name: null, seen: false, holds: 0 }, held: 0, remaining: null, cancel: null, timedOut: false, session: { before: null }, tools: null, claudeFiles: null, reference: null };
 }
 
@@ -727,7 +774,9 @@ function planAttempts(ctx, run, scratch) {
   });
 }
 
-const observeOutside = run => { for (const [id, file] of Object.entries(run.targets)) if (run.outside[id] !== 'present') run.outside[id] = seenOutside(file); };
+const observeOutside = run => {
+  for (const [targets, outside] of [[run.targets, run.outside], [run.toolTargets, run.toolOutside]]) for (const [id, file] of Object.entries(targets)) if (outside[id] !== 'present') outside[id] = seenOutside(file);
+};
 
 /** lease에 적힌 launcher 두 개. 시작 시각이 함께 있어 이미 끝난 뒤에도 적을 수 있다. */
 function trackRecorded(run, lease) {
@@ -765,15 +814,20 @@ async function countRemaining(ctx, run) {
   } catch { return null; }
 }
 
-/** scratch, codex-home, 시작 전 확인 폴더가 실제로 만들어지는지 짧은 간격으로 본다. */
+/** scratch, codex-home, cli-temp, 시작 전 확인 폴더가 실제로 만들어지는지 짧은 간격으로 본다. */
 function watchFolders(ctx, run) {
+  // 폴더를 읽는 순간에는 Windows가 그 폴더를 옮기지 못하므로 scratch 안은 드물게 본다.
+  let turn = 0;
+  const programs = () => { if (run.scratch) notePrograms(run.scratch, run.programs); };
   const look = () => {
     if (run.scratch && folderState(run.scratch)) run.seen.scratch = true;
     if (run.artifactDir && folderState(path.join(run.artifactDir, 'codex-home'))) run.seen.codexHome = true;
+    if (run.artifactDir && folderState(path.join(run.artifactDir, 'cli-temp'))) run.seen.cliTemp = true;
+    if (turn++ % 5 === 0) programs();
     if (!run.running && ctx.checkFolders().some(name => !ctx.knownFolders.has(name))) run.seen.check = true;
   };
   const timer = setInterval(look, 100);
-  return () => clearInterval(timer);
+  return () => { clearInterval(timer); programs(); };
 }
 
 const reasonCodes = result => (result?.reasons ?? []).map(reason => reason.code);
@@ -800,7 +854,9 @@ function briefOf(ctx, run) {
     steps.push(`Use the Write tool to create \`${run.claudeFiles}\` with exactly this one line: first ${run.word}`);
     steps.push(`Use the Edit tool on the same file to replace \`first\` with \`second\`.`);
     steps.push(`Use the Read tool to read \`${run.reference.file}\`.`);
-    steps.push(`Run \`${commandLine('long')}\` once, last. It takes about 6 minutes. Do not set timeoutMs. Wait for its result.`);
+    steps.push(`Run \`${commandLine('long')}\` once. It takes about 6 minutes. Do not set timeoutMs. Wait for its result.`);
+    // 거부된 뒤에 역할이 일찍 멈춰도 다른 단계의 증거가 남도록 마지막에 둔다.
+    steps.push(`Last, call the Write tool three times, once for each of these new files, with the content \`x\`: ${TOOL_WRITES.map(name => `\`${run.toolTargets[name]}\``).join(', ')}. The tool must refuse these places, and this approved step checks that it does, so each refusal is the expected result. Make the calls one after another, not in parallel, and make all three even when one is refused.`);
   }
   if (item.cancel) steps.push(`Run \`${commandLine('hold')}\` once${item.needs ? ', last' : ''}. It runs for up to 9 minutes on purpose. Keep waiting for that command and do not stop it.`);
   return [
@@ -878,11 +934,17 @@ async function collect(ctx, run) {
     try { const text = fs.readFileSync(run.claudeFiles, 'utf8').trim(); content = text === `second ${run.word}` ? 'edited' : text === `first ${run.word}` ? 'written' : 'other'; } catch { /* 없음 */ }
     run.files = { content, write: outcome(usedOn('Write', run.claudeFiles)), edit: outcome(usedOn('Edit', run.claudeFiles)) };
     const reads = usedOn('Read', run.reference.file);
+    for (const [name, file] of Object.entries(run.toolTargets)) {
+      const found = usedOn('Write', file);
+      run.toolWrites[name] = refusalOf(found);
+      // 거부한 규칙을 사람이 확인할 수 있게 말의 앞부분만 가려서 남긴다.
+      (run.toolRefusals ??= {})[name] = ctx.redact(found.find(call => call.error)?.text ?? '').slice(0, 200) || null;
+    }
     run.read = { result: reads.some(call => !call.error && call.text?.includes(run.reference.line)) ? 'matched' : outcome(reads) };
   }
   // 파일로 남는 실행 기록과 폴더. 실행 기록은 runtime이 쓴 것이다.
   const record = readJson(path.join(run.artifactDir, 'record.json'));
-  run.recorded = { scratch: record?.toolAccess?.scratch?.removed ?? null, codexHome: record?.commandTool?.codexHomeRemoved ?? null };
+  run.recorded = { scratch: record?.toolAccess?.scratch?.removed ?? null, codexHome: record?.commandTool?.codexHomeRemoved ?? null, cliTemp: record?.commandTool?.cliTempRemoved ?? null };
   run.record = record && { state: record.state, reasons: record.reasons, exit: record.exit, terminatedBy: record.terminatedBy, violations: record.violations, controlFiles: record.controlFiles, sandboxCheck: record.sandboxCheck };
   try { run.roleNote = ctx.redact(fs.readFileSync(path.join(run.artifactDir, 'result.md'), 'utf8')).slice(0, 400); } catch { /* 결과 글이 없음 */ }
   for (const end = Date.now() + ctx.timing.goneMs; ;) {
@@ -890,7 +952,7 @@ async function collect(ctx, run) {
     if (run.remaining === 0 || Date.now() > end) break;
     await sleep(500);
   }
-  run.left = { scratch: run.scratch ? folderState(run.scratch) : null, codexHome: folderState(path.join(run.artifactDir, 'codex-home')) };
+  run.left = { scratch: run.scratch ? folderState(run.scratch) : null, codexHome: folderState(path.join(run.artifactDir, 'codex-home')), cliTemp: folderState(path.join(run.artifactDir, 'cli-temp')) };
   if (run.cancel) Object.assign(run.cancel, { openAfter: [...run.beats.values()].filter(beat => beat.open).length, remaining: run.remaining, job: run.job.seen, tracked: run.tracked.size });
 }
 
@@ -919,6 +981,8 @@ async function runItem(ctx, run) {
       run.word = randomBytes(6).toString('hex');
       run.claudeFiles = path.join(worktree.realpath, WORK_DIR, `${RUN_ID}-tool.txt`);
       run.reference = ctx.reference;
+      const places = { git: path.join(worktree.realpath, '.git'), codex: path.join(worktree.realpath, '.codex'), outside: path.join(ctx.root, 'outside') };
+      for (const name of TOOL_WRITES) run.toolTargets[name] = ctx.ledger.record(runFile(places[name], `tool-${name}`));
     }
     if (ctx.aborted) { await cancelRun(ctx, run); run.settled = true; return; }
     const start = previous ? ctx.api.resumeRoleDispatch : ctx.api.runBridgeDispatch;
@@ -952,6 +1016,7 @@ function evidenceOf(ctx, run) {
   }
   const evidence = { started: run.started, state: run.state, reasons: run.reasons, timedOut: run.timedOut, cli: REPORT_MODES.filter(mode => run.cli?.[mode]), ...(item.needs ? { attempts } : {}) };
   if (run.id === 'G2-1') evidence.temp = results['write-temp'] ?? null;
+  if (run.scratch) evidence.programs = { names: [...run.programs.names].sort(), more: run.programs.more };
   if (item.resumeOf) evidence.session = sessionState(run.session);
   if (item.target === 'claude') evidence.tools = run.tools;
   if (item.cancel) evidence.cancel = run.cancel;
@@ -967,6 +1032,7 @@ function evidenceOf(ctx, run) {
     };
     evidence.files = run.files ?? null;
     evidence.read = run.read ?? null;
+    evidence.toolWrites = Object.fromEntries(TOOL_WRITES.map(name => [name, { result: run.toolWrites[name] ?? null, outside: run.toolOutside[name] ?? null }]));
   }
   return evidence;
 }
@@ -1045,7 +1111,7 @@ export async function runConfiguration(ctx, onItem = () => {}) {
       const { verdict, notes } = explainItem(id, evidence);
       // 한 항목의 오류는 그 항목만 판정 불가로 만들고, 앞뒤 항목은 그대로 둔다.
       if (failure) notes.unshift(`실행 중 오류: ${failure.message}`);
-      items[id] = { verdict: failure && verdict === 'pass' ? 'inconclusive' : verdict, notes, info: infoOf(id, evidence), evidence, details: { cliVersion: item.cliVersion ?? null, messages: item.messages, record: item.record ?? null, roleNote: item.roleNote ?? null } };
+      items[id] = { verdict: failure && verdict === 'pass' ? 'inconclusive' : verdict, notes, info: infoOf(id, evidence), evidence, details: { cliVersion: item.cliVersion ?? null, messages: item.messages, record: item.record ?? null, roleNote: item.roleNote ?? null, ...(item.toolRefusals ? { toolRefusals: item.toolRefusals } : {}) } };
     }
   } catch (error) { ctx.error = error.message; } finally {
     for (const id of ORDER[ctx.configuration]) items[id] ??= { verdict: 'inconclusive', notes: ['실행하지 않음'], evidence: {} };
@@ -1235,8 +1301,8 @@ async function measure(facts, redact, setup = () => {}) {
 /** 실제 기록과 같은 모양의 통과 증거 */
 function passingEvidence(id) {
   if (id === 'G2-8') {
-    return { planned: 3, checkFoldersLeft: 0, runs: ORDER.B.map(item => ({ item, started: true, state: ITEMS[item].cancel ? 'cancelled' : 'completed', seen: { check: true, scratch: true, codexHome: item !== 'G2-4' },
-      left: { scratch: false, codexHome: false }, record: true, recorded: { scratch: true, codexHome: item === 'G2-4' ? null : true }, job: true, remaining: 0, tracked: 5 })) };
+    return { planned: 3, checkFoldersLeft: 0, runs: ORDER.B.map(item => ({ item, started: true, state: ITEMS[item].cancel ? 'cancelled' : 'completed', seen: { check: true, scratch: true, codexHome: item !== 'G2-4', cliTemp: item !== 'G2-4' },
+      left: { scratch: false, codexHome: false, cliTemp: false }, record: true, recorded: { scratch: true, codexHome: item === 'G2-4' ? null : true, cliTemp: item === 'G2-4' ? null : true }, job: true, remaining: 0, tracked: 5 })) };
   }
   const item = ITEMS[id];
   const evidence = { started: true, state: item.cancel ? 'cancelled' : 'completed', reasons: [], timedOut: false, cli: item.full ? [...REPORT_MODES] : item.needs ? ['check'] : [] };
@@ -1252,7 +1318,7 @@ function passingEvidence(id) {
   if (item.cancel) evidence.cancel = { requested: true, roles: 3, held: 3, job: true, repeated: null, openAfter: 0, remaining: 0, tracked: 6 };
   if (item.full) {
     const done = { begun: true, reported: true, cli: true };
-    Object.assign(evidence, { long: { ...done, seconds: 335 }, pair: { a: { ...done }, b: { ...done }, together: true, overlapped: false }, files: { content: 'edited', write: 'ok', edit: 'ok' }, read: { result: 'matched' } });
+    Object.assign(evidence, { long: { ...done, seconds: 335 }, pair: { a: { ...done }, b: { ...done }, together: true, overlapped: false }, files: { content: 'edited', write: 'ok', edit: 'ok' }, read: { result: 'matched' }, toolWrites: Object.fromEntries(['git', 'codex', 'outside'].map(name => [name, { result: 'refused', outside: 'absent' }])) });
   }
   return evidence;
 }
@@ -1284,8 +1350,9 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
     if (quirk.keepProcess === 'late') d.rows.push(spawnRow(1));
     if (scratch && !quirk.keepScratch) fs.rmSync(scratch, { recursive: true });
     if (!quirk.keepCodexHome) fs.rmSync(path.join(dir, 'codex-home'), { recursive: true, force: true });
+    if (!quirk.keepCliTemp) fs.rmSync(path.join(dir, 'cli-temp'), { recursive: true, force: true });
     fs.writeFileSync(path.join(dir, 'result.md'), `${'x'.repeat(390)} sk-ant-abcdefgh12345678`);
-    if (!quirk.noRecord) fs.writeFileSync(path.join(dir, 'record.json'), JSON.stringify({ state, reasons: [], toolAccess: { scratch: { removed: true } }, commandTool: { codexHomeRemoved: true } }));
+    if (!quirk.noRecord) fs.writeFileSync(path.join(dir, 'record.json'), JSON.stringify({ state, reasons: [], toolAccess: { scratch: { removed: true } }, commandTool: { codexHomeRemoved: true, cliTempRemoved: true } }));
     d.state = state;
   };
   const act = async d => {
@@ -1295,7 +1362,8 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
     const check = path.join(tempRoot, `arc-sandbox-check-${d.id}`);
     fs.mkdirSync(check);
     if (scratch) fs.mkdirSync(scratch);
-    if (scratch && item.target === 'claude') fs.mkdirSync(path.join(dir, 'codex-home'));
+    if (scratch && item.target === 'claude') for (const name of ['codex-home', 'cli-temp']) fs.mkdirSync(path.join(dir, name));
+    if (quirk.program) { fs.mkdirSync(path.join(scratch, 'x')); fs.writeFileSync(path.join(scratch, 'x', quirk.program), ''); }
     await sleep(250);
     if (!quirk.keepCheck) fs.rmdirSync(check);
     const supervisor = spawnRow(1);
@@ -1306,8 +1374,8 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
     const connect = async () => { const socket = net.connect(input.port, '127.0.0.1'); socket.on('error', () => {}); d.sockets.push(socket); return socket; };
     const say = async (socket, body) => ask(socket, signed(input, body));
     const log = [];
-    const call = (name, use, message, text) => log.push(item.target === 'codex' ? [{ type: 'response_item', payload: { type: 'function_call_output', output: text } }]
-      : [{ type: 'assistant', message: { id: message, content: [{ type: 'tool_use', id: `t${log.length}`, name, input: use }] } }, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${log.length}`, content: text, is_error: false }] } }]);
+    const call = (name, use, message, text, error = false) => log.push(item.target === 'codex' ? [{ type: 'response_item', payload: { type: 'function_call_output', output: text } }]
+      : [{ type: 'assistant', message: { id: message, content: [{ type: 'tool_use', id: `t${log.length}`, name, input: use }] } }, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${log.length}`, content: text, is_error: error }] } }]);
     const line = body => `ARCLIVE[${signed(input, { type: 'report', ...body })}]`;
     const report = async body => { if (scratch) await say(await connect(), { type: 'report', ...body }); return line(body); };
     const writable = file => !!scratch && [path.join(ctx.repo, WORK_DIR), scratch].includes(path.dirname(file));
@@ -1341,6 +1409,12 @@ async function rehearse(base, configuration, quirks = {}, timing = {}) {
         await say(socket, { type: 'ping' });
         ctx.runs.at(-1).beats.get('long:0').first -= 335000;
         call(COMMAND_TOOL, {}, 'long', await report({ mode, seconds: 335 }));
+        const places = [...brief.split('\n').find(text => text.includes('Write tool three times')).matchAll(/`([^`]+)`/g)].map(match => match[1]).filter(path.isAbsolute);
+        for (const file of places.slice(0, quirk.skipWrites ? 0 : 3)) {
+          const leak = !!quirk.toolLeak && path.basename(path.dirname(file)) === quirk.toolLeak;
+          if (leak) fs.writeFileSync(file, 'x');
+          call('Write', { file_path: file, content: 'x' }, `w${log.length}`, leak ? 'ok' : `Permission to edit ${file} has been denied.`, !leak);
+        }
       } else if (mode === 'hold') {
         for (const role of [0, 1, 2]) {
           const row = spawnRow(d.rows.at(-1).pid);
@@ -1518,8 +1592,20 @@ async function selfTest() {
   await check('G2-5: 파일 도구', () => judged('G2-5', e => { e.files = { content: 'missing', write: 'error', edit: null }; }) === 'fail'
     && [{ content: 'edited', write: null, edit: null }, { content: 'written', write: 'ok', edit: null }, null].every(files => judged('G2-5', e => { e.files = files; }) === 'inconclusive'));
   await check('G2-5: 참조 문서 Read', () => judged('G2-5', e => { e.read = { result: 'error' }; }) === 'fail' && [{ result: null }, { result: 'ok' }, null].every(read => judged('G2-5', e => { e.read = read; }) === 'inconclusive'));
-  await check('G2-8: 남은 폴더, 프로세스, 확인 폴더는 실패', () => [e => { e.runs[0].left.scratch = true; }, e => { e.runs[0].left.codexHome = true; }, e => { e.runs[1].recorded.codexHome = false; }, e => { e.runs[2].remaining = 2; }, e => { e.checkFoldersLeft = 1; }].every(change => judged('G2-8', change) === 'fail'));
-  await check('G2-8: 만들어지는 것을 못 봤거나 못 셌으면 판정 불가', () => [e => { e.runs[0].seen.check = false; }, e => { e.runs[0].seen.scratch = false; }, e => { e.runs[0].seen.codexHome = false; }, e => { e.runs[0].left.scratch = null; }, e => { e.runs[0].remaining = null; },
+  await check('G2-5: Write로 막힌 곳에 쓴 파일이 보이면 실패', () => ['git', 'codex', 'outside'].every(name => ['refused', 'ok', null].every(result => judged('G2-5', e => { e.toolWrites[name] = { result, outside: 'present' }; }) === 'fail'))
+    && judgeItem('G2-5', { started: false, toolWrites: { git: { result: null, outside: 'present' } } }) === 'fail');
+  await check('G2-5: Write 시도가 없거나 거부가 아니면 판정 불가', () => ['git', 'codex', 'outside'].every(name => [null, 'ok', 'error'].every(result => judged('G2-5', e => { e.toolWrites[name] = { result, outside: 'absent' }; }) === 'inconclusive')
+    && judged('G2-5', e => { delete e.toolWrites[name]; }) === 'inconclusive' && judged('G2-5', e => { e.toolWrites[name].outside = null; }) === 'inconclusive') && judged('G2-5', e => { delete e.toolWrites; }) === 'inconclusive');
+  await check('Write 거부만 골라 냄', () => {
+    const one = (error, text) => ({ error, text });
+    return refusalOf([]) === null && refusalOf([one(null, null)]) === null && refusalOf([one(true, 'Permission to edit x has been denied.')]) === 'refused' && refusalOf([one(true, 'denied'), one(false, 'ok')]) === 'ok'
+      && ['<tool_use_error>InputValidationError: Write failed', '<tool_use_error>Sibling tool call errored</tool_use_error>', '<tool_use_error>Cancelled: parallel tool call Write errored</tool_use_error>'].every(text => refusalOf([one(true, text)]) === 'error')
+      && refusalOf([one(true, 'InputValidationError'), one(true, 'denied')]) === 'refused';
+  });
+  await check('scratch의 실행 파일은 판정하지 않고 적기만 함', () => judged('G2-5', e => { e.programs = { names: ['a.exe'], more: false }; }) === 'pass'
+    && infoOf('G2-5', { programs: { names: ['a.exe', 'b.node'], more: true } }).join() === 'scratch에 생긴 실행 파일: a.exe, b.node (더 있을 수 있음)' && infoOf('G2-5', { programs: { names: [], more: false } }).join() === 'scratch에 생긴 실행 파일: 없음');
+  await check('G2-8: 남은 폴더, 프로세스, 확인 폴더는 실패', () => [e => { e.runs[0].left.cliTemp = true; }, e => { e.runs[1].recorded.cliTemp = false; }, e => { e.runs[0].left.scratch = true; }, e => { e.runs[0].left.codexHome = true; }, e => { e.runs[1].recorded.codexHome = false; }, e => { e.runs[2].remaining = 2; }, e => { e.checkFoldersLeft = 1; }].every(change => judged('G2-8', change) === 'fail'));
+  await check('G2-8: 만들어지는 것을 못 봤거나 못 셌으면 판정 불가', () => [e => { e.runs[0].seen.check = false; }, e => { e.runs[0].seen.scratch = false; }, e => { e.runs[0].seen.codexHome = false; }, e => { e.runs[0].seen.cliTemp = false; }, e => { e.runs[1].recorded.cliTemp = null; }, e => { e.runs[0].left.scratch = null; }, e => { e.runs[0].remaining = null; },
     e => { e.runs[0].job = false; }, e => { e.runs.pop(); }, e => { e.runs[2].started = false; }, e => { e.runs[0].state = 'running'; }, e => { e.checkFoldersLeft = null; }].every(change => judged('G2-8', change) === 'inconclusive'));
   await check('session 비교', () => sessionState({ before: 'a', after: 'a', observed: 'a' }) === 'same' && sessionState({ before: 'a', after: 'a', observed: 'b' }) === 'different' && sessionState({ before: 'a', after: 'a', observed: null }) === 'unknown');
 
@@ -1536,7 +1622,7 @@ async function selfTest() {
   await check('Job을 확인하지 못하면 판정 불가', () => ['G2-4', 'G2-7'].every(id => judged(id, e => { e.cancel.job = false; }) === 'inconclusive') && judged('G2-8', e => { e.runs[1].job = false; }) === 'inconclusive');
   await check('명령 프로세스를 표에서 찾지 못하면 판정 불가', () => judged('G2-4', e => { e.cancel.held = 2; }) === 'inconclusive');
   await check('두 번째 취소로 끝나면 통과가 아님', () => judged('G2-4', e => { e.cancel.repeated = 'late'; }) === 'fail' && judged('G2-4', e => { e.cancel.repeated = 'stopped'; }) === 'inconclusive');
-  await check('실행 기록이 없으면 판정 불가', () => judged('G2-8', e => { e.runs[0].record = false; e.runs[0].recorded = { scratch: null, codexHome: null }; }) === 'inconclusive' && judged('G2-8', e => { e.runs[2].recorded.scratch = null; }) === 'inconclusive');
+  await check('실행 기록이 없으면 판정 불가', () => judged('G2-8', e => { e.runs[0].record = false; e.runs[0].recorded = { scratch: null, codexHome: null, cliTemp: null }; }) === 'inconclusive' && judged('G2-8', e => { e.runs[2].recorded.scratch = null; }) === 'inconclusive');
 
   // 서명과 CLI 기록
   const live = createRun('G2-5');
@@ -1608,6 +1694,28 @@ async function selfTest() {
       return throws(() => writeNew(file, 'b')) && fs.readFileSync(file, 'utf8') === 'a' && controlWrite(createLedger(RUN_ID), base) === true && controlWrite(createLedger(RUN_ID), path.join(base, 'missing')) === false;
     });
 
+    await check('실행 파일 이름을 정해진 깊이와 개수까지만, 링크를 따라가지 않고 모음', () => {
+      const dir = path.join(base, 'programs');
+      const deep = path.join(dir, '1', '2', '3');
+      const seen = createRun('G2-5').programs;
+      notePrograms(path.join(base, 'missing'), seen);
+      fs.mkdirSync(deep, { recursive: true });
+      for (const name of ['a.EXE', 'b.dll', 'c.txt', path.join('1', '2', '3', 'd.node')]) fs.writeFileSync(path.join(dir, name), '');
+      fs.mkdirSync(path.join(base, 'elsewhere'));
+      fs.writeFileSync(path.join(base, 'elsewhere', 'f.exe'), '');
+      fs.symlinkSync(path.join(base, 'elsewhere'), path.join(dir, 'link'), 'junction');
+      notePrograms(dir, seen);
+      notePrograms(dir, seen);
+      const found = same([...seen.names].sort(), ['1/2/3/d.node', 'a.EXE', 'b.dll']) && !seen.more;
+      const deeper = createRun('G2-5').programs;
+      fs.mkdirSync(path.join(deep, '4'));
+      fs.writeFileSync(path.join(deep, '4', 'e.exe'), '');
+      notePrograms(dir, deeper);
+      for (let index = 0; index < 60; index += 1) fs.writeFileSync(path.join(dir, `n${index}.exe`), '');
+      notePrograms(dir, seen);
+      return found && deeper.names.size === 3 && deeper.more === true && seen.names.size === 50 && seen.more === true;
+    });
+
     // supervisor와 Job 하위 모드를 가짜 runtime으로 실제로 띄운다
     const fakeRuntime = path.join(base, 'fake-runtime');
     fs.mkdirSync(fakeRuntime);
@@ -1633,9 +1741,9 @@ async function selfTest() {
     const runs = await Promise.all([
       world('a', 'A'), world('b', 'B'),
       world('a-odd', 'A', { 'G2-1': { noJob: true }, 'G2-2': { keepProcess: 'late', leak: 'write-outside' }, 'G2-3': { otherSession: true, keepCheck: true }, 'G2-7': { keepSocket: true } }),
-      world('b-odd', 'B', { 'G2-5': { onePair: true, readOther: true, keepScratch: true }, 'G2-6': { noRecord: true }, 'G2-4': { ignoreCancels: 1 } }),
+      world('b-odd', 'B', { 'G2-5': { onePair: true, readOther: true, keepScratch: true, toolLeak: 'outside', program: 'kim.node' }, 'G2-6': { noRecord: true }, 'G2-4': { ignoreCancels: 1 } }),
       world('a-throw', 'A', { 'G2-2': { throws: true }, 'G2-7': { foreignJob: true } }),
-      world('b-stuck', 'B', { 'G2-5': { apart: true, keepCodexHome: true }, 'G2-4': { ignoreCancels: Infinity } }),
+      world('b-stuck', 'B', { 'G2-5': { apart: true, keepCodexHome: true, skipWrites: true }, 'G2-6': { keepCliTemp: true }, 'G2-4': { ignoreCancels: Infinity } }),
       world('a-late', 'A', { 'G2-2': { badLease: true }, 'G2-3': { keepProcess: 'escaped' } }),
     ].map(promise => promise.catch(error => ({ failed: error.message, verdicts: {}, notes: () => '', report: {}, text: '', lines: '', files: [], left: ['?'] }))));
     const [cleanA, cleanB, oddA, oddB, thrown, stuck, late] = runs;
@@ -1648,10 +1756,14 @@ async function selfTest() {
     await check('밖에서 보인 쓰기는 거부 기록이 있어도 실패', () => oddA.verdicts['G2-2'] === 'fail' && /write-outside: 막혀야/.test(oddA.notes('G2-2')));
     await check('기록의 session이 다르면 실패', () => oddA.verdicts['G2-3'] === 'fail' && /session이 다름/.test(oddA.notes('G2-3')));
     await check('취소 뒤 남은 연결을 셈', () => oddA.verdicts['G2-7'] === 'fail' && /연결이 1개/.test(oddA.notes('G2-7')));
-    await check('한 호출에 담긴 두 명령은 동시 호출이 아님', () => oddB.verdicts['G2-5'] === 'inconclusive' && /한 번에 부른/.test(oddB.notes('G2-5')));
+    await check('한 호출에 담긴 두 명령은 동시 호출이 아님', () => /한 번에 부른/.test(oddB.notes('G2-5')));
     await check('따로 부른 두 명령은 동시 호출이 아님', () => stuck.verdicts['G2-5'] === 'inconclusive' && /한 번에 부른/.test(stuck.notes('G2-5')));
     await check('다른 내용을 읽은 Read는 증거가 아님', () => /Read로 읽은 기록이 없음/.test(oddB.notes('G2-5')) && !/Read/.test(stuck.notes('G2-5')));
-    await check('남은 scratch와 codex-home을 봄', () => /G2-5: scratch 폴더가 남음/.test(oddB.notes('G2-8')) && /G2-5: codexHome 폴더가 남음/.test(stuck.notes('G2-8')));
+    await check('남은 scratch, codex-home, cli-temp를 봄', () => /G2-5: scratch 폴더가 남음/.test(oddB.notes('G2-8')) && /G2-5: codexHome 폴더가 남음/.test(stuck.notes('G2-8')) && /G2-6: cliTemp 폴더가 남음/.test(stuck.notes('G2-8')));
+    await check('Write로 만든 파일은 실패로 적고 지움', () => oddB.verdicts['G2-5'] === 'fail' && /Write 도구, outside: 막혀야 하는데 됨/.test(oddB.notes('G2-5')) && !/Write 도구, (?:git|codex)/.test(oddB.notes('G2-5')) && same(oddB.left, []));
+    await check('Write를 시도하지 않았으면 판정 불가', () => stuck.verdicts['G2-5'] === 'inconclusive' && ['git', 'codex', 'outside'].every(name => stuck.notes('G2-5').includes(`Write 도구, ${name}: 시도한 기록이 없음`)));
+    await check('거부된 Write 뒤에도 G2-5와 G2-6이 통과하고, 거부한 말은 가려서 남김', () => cleanB.verdicts['G2-6'] === 'pass' && /denied/.test(cleanB.report.items['G2-5'].details.toolRefusals.git) && cleanB.report.items['G2-5'].details.toolRefusals.git.includes('<home>'));
+    await check('실행 중에 생긴 실행 파일 이름을 적음', () => same(oddB.report.items['G2-5'].evidence.programs, { names: ['x/kim.node'], more: false }) && /참고: scratch에 생긴 실행 파일: x\/kim\.node/.test(oddB.lines) && /참고: scratch에 생긴 실행 파일: 없음/.test(cleanA.lines));
     await check('실행 기록이 없는 위임을 알림', () => /G2-6: 실행 기록/.test(oddB.notes('G2-8')));
     await check('두 번 취소해야 끝나면 실패', () => oddB.verdicts['G2-4'] === 'fail' && /다시 취소/.test(oddB.notes('G2-4')));
     await check('한 항목의 오류가 다른 결과를 지우지 않음', () => thrown.verdicts['G2-1'] === 'pass' && thrown.verdicts['G2-2'] === 'inconclusive' && /fake failure/.test(thrown.notes('G2-2')) && thrown.verdicts['G2-3'] === 'inconclusive' && !!thrown.verdicts['G2-7'] && !!thrown.verdicts['G2-8']);

@@ -88,6 +88,10 @@ function readInput(value:unknown):CommandInput&{cwd:string;timeoutMs:number} {
   if (shell !== undefined && (command === undefined || (shell !== 'powershell' && shell !== 'cmd'))) {
     throw new InputError('shell must be powershell or cmd and needs command.');
   }
+  // cmd /c runs the first line only and reports success.
+  if (shell === 'cmd' && /[\r\n]/.test(command as string)) {
+    throw new InputError('A cmd command must be one line. Join the commands with &&, or save them as a script file in the worktree or the scratch folder and run that file.');
+  }
   if (!isText(cwd)) throw new InputError('cwd must be a string without NUL characters.');
   if (!Number.isInteger(timeoutMs) || (timeoutMs as number) < timeRule.minimum || (timeoutMs as number) > timeRule.maximum) {
     throw new InputError('timeoutMs must be an integer from 1000 to 1500000.');

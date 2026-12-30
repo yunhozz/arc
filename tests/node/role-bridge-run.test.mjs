@@ -3175,9 +3175,9 @@ test('bridgeChildEnvironment pins TEMP and TMP for win32 writers', async () => {
 // The Windows Claude writer and its command tool (spec 4.7, 4.8).
 test('win32 Claude writer environment is pinned', async () => {
   const base = {PATH: 'p', Temp: 'user', tmp: 'user', TMPDIR: 'kept', enable_tool_search: 'true', ENABLE_TOOL_SEARCH: 'auto', Claude_Code_Mcp_Auto_Background_Ms: '1', mcp_tool_timeout: '5', MCP_TIMEOUT: 'kept'};
-  const input = {...base}, toolContext = {scratch: 'C:\\t\\arc-bridge-1'};
-  assert.deepEqual(bridgeChildEnvironment({base, toolContext, hostOs: 'win32', commandTool: true}), {
-    PATH: 'p', TMPDIR: 'kept', MCP_TIMEOUT: 'kept', TEMP: toolContext.scratch, TMP: toolContext.scratch,
+  const input = {...base}, toolContext = {scratch: 'C:\\t\\arc-bridge-1'}, cliTemp = 'C:\\r\\.git\\arc\\cli-temp';
+  assert.deepEqual(bridgeChildEnvironment({base, toolContext, hostOs: 'win32', cliTemp}), {
+    PATH: 'p', TMPDIR: 'kept', MCP_TIMEOUT: 'kept', TEMP: cliTemp, TMP: cliTemp,
     ENABLE_TOOL_SEARCH: 'false', CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0', MCP_TOOL_TIMEOUT: '1560000',
   });
   assert.deepEqual(base, input);
@@ -3212,10 +3212,10 @@ test('the command tool files live in the artifact folder', async t => {
     await fs.writeFile(homes.grok, 'a file, not a folder');
     // The Codex home in use differs from the fixed ~/.codex; Claude is in both lists.
     const files = await prepareCommandTool({...input, homes: {...homes, codex: custom}});
-    const policyPath = path.join(artifactDir, 'bridge-shell.policy.json'), mcpConfigPath = path.join(artifactDir, 'bridge-shell.mcp.json'), codexHome = path.join(artifactDir, 'codex-home');
-    assert.deepEqual(files, {policyPath, mcpConfigPath, codexHome});
-    assert.deepEqual((await fs.readdir(artifactDir)).sort(), ['bridge-shell.mcp.json', 'bridge-shell.policy.json', 'codex-home']);
-    assert.deepEqual(await fs.readdir(codexHome), []);
+    const policyPath = path.join(artifactDir, 'bridge-shell.policy.json'), mcpConfigPath = path.join(artifactDir, 'bridge-shell.mcp.json'), codexHome = path.join(artifactDir, 'codex-home'), cliTemp = path.join(artifactDir, 'cli-temp');
+    assert.deepEqual(files, {policyPath, mcpConfigPath, codexHome, cliTemp});
+    assert.deepEqual((await fs.readdir(artifactDir)).sort(), ['bridge-shell.mcp.json', 'bridge-shell.policy.json', 'cli-temp', 'codex-home']);
+    for (const dir of [codexHome, cliTemp]) assert.deepEqual(await fs.readdir(dir), []);
     const denied = [homes.claude, homes.codex, homes.gemini, custom];
     const policy = {
       version: 1, dispatchId: TOOL_DISPATCH, codex: {file: input.codex.executable, prefixArgs: input.codex.prefixArgs},
@@ -3232,18 +3232,72 @@ test('the command tool files live in the artifact folder', async t => {
     }}});
     if (process.platform !== 'win32') {
       for (const file of [policyPath, mcpConfigPath]) assert.equal(await mode(file), 0o600);
-      assert.equal(await mode(codexHome), 0o700);
+      for (const dir of [codexHome, cliTemp]) assert.equal(await mode(dir), 0o700);
     }
   }
 });
 
-test('an existing codex-home stops the command tool and stays', async t => {
-  for (const make of [dir => fs.mkdir(dir), file => fs.writeFile(file, 'x')]) {
-    const input = await commandToolInput(t), codexHome = path.join(input.artifactDir, 'codex-home');
-    await make(codexHome);
-    await assert.rejects(prepareCommandTool(input), {reasonCode: 'execution_failed'});
-    assert.deepEqual(await fs.readdir(input.artifactDir), ['codex-home']);
+const TOOL_FOLDERS = ['codex-home', 'cli-temp'];
+test('an existing codex-home or cli-temp stops the command tool and stays', async t => {
+  for (const name of TOOL_FOLDERS) for (const make of [dir => fs.mkdir(dir), file => fs.writeFile(file, 'x')]) {
+    const input = await commandToolInput(t);
+    await make(path.join(input.artifactDir, name));
+    await assert.rejects(prepareCommandTool(input), {reasonCode: 'execution_failed', message: `${name} already exists`});
+    assert.deepEqual(await fs.readdir(input.artifactDir), [name]);
   }
+});
+
+test('a command tool folder that cannot be made leaves neither folder', async t => {
+  const native = process.platform === 'win32' && loadRuntimeNative(), {mkdir} = native || fs;
+  for (const name of TOOL_FOLDERS) for (const code of ['EACCES', 'EEXIST']) {
+    const input = await commandToolInput(t), refuse = () => { throw Object.assign(Error('fixture'), {code}); };
+    const mock = native ? t.mock.method(native, 'mkdir', (fd, entry, ...rest) => entry === name ? refuse() : mkdir(fd, entry, ...rest))
+      : t.mock.method(fs, 'mkdir', async (dir, ...rest) => path.basename(dir) === name ? refuse() : mkdir(dir, ...rest));
+    await assert.rejects(prepareCommandTool(input), code === 'EEXIST' ? {reasonCode: 'execution_failed'} : {code}, name);
+    mock.mock.restore();
+    assert.deepEqual((await fs.readdir(input.artifactDir)).filter(entry => !entry.startsWith('bridge-shell.')), [], `${name} ${code}`);
+  }
+});
+
+const deniedPaths = args => args.flatMap(arg => arg.includes('.filesystem=') ? [...arg.matchAll(/("(?:[^"\\]|\\.)*")="none"/g)].map(match => JSON.parse(match[1])) : []);
+
+test('the real place of a linked CLI home is denied too', async t => {
+  const input = await commandToolInput(t), real = path.join(path.dirname(input.userHome), 'real-codex'), custom = path.join(input.userHome, 'custom-codex');
+  for (const dir of [real, input.homes.claude]) await fs.mkdir(dir);
+  for (const link of [input.homes.codex, custom]) await fs.symlink(real, link, 'junction');
+  const prepared = async () => {
+    const {policyPath, codexHome, cliTemp} = await prepareCommandTool({...input, homes: {...input.homes, codex: custom}});
+    const denied = deniedPaths(readCommandPolicy(policyPath).sandboxArgs);
+    for (const dir of [codexHome, cliTemp]) await fs.rmdir(dir);
+    return denied;
+  };
+  assert.deepEqual((await prepared()).sort(), [input.homes.claude, input.homes.codex, custom, real].sort());
+  // A real path that cannot be read never removes the written one.
+  const realpath = fs.realpath;
+  t.mock.method(fs, 'realpath', (name, ...rest) => name === custom || name === input.homes.codex ? Promise.reject(Object.assign(Error('fixture'), {code: 'EACCES'})) : realpath(name, ...rest));
+  assert.deepEqual((await prepared()).sort(), [input.homes.claude, input.homes.codex, custom].sort());
+});
+
+test('the real place of the credentials is denied to a win32 Codex writer', async t => {
+  const f = await createRoutingFixture(t, {hostPlatform: 'claude', roles: {arc_tester: 'codex'}});
+  await f.cli('codex', {version: 'codex-cli 0.180.0'});
+  windowsTemp(t);
+  const profileHash = 'sha256:' + createHash('sha256').update(await fs.readFile(path.join(f.codexHome, 'agents', 'arc-routing-tester.toml'))).digest('hex');
+  const build = () => buildBridgeInvocation({
+    lease: {version: 2, role: 'arc_tester', route: 'bridge', hostPlatform: 'claude', targetPlatform: 'codex', segment: 0, dispatchId: TOOL_DISPATCH, sessionId: null, profileHash},
+    config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env, policy: windowsPolicy, hostOs: 'win32', windowsSandbox: windowsCheck().windowsSandbox,
+  });
+  const written = [path.join(f.userHome, '.claude', '.credentials.json'), path.join(f.codexHome, 'auth.json')], moved = path.join(f.base, 'moved-codex');
+  for (const file of written) await fs.writeFile(file, '{}');
+  assert.deepEqual(deniedPaths((await build()).args).sort(), [...written].sort());
+  await fs.rename(f.codexHome, moved);
+  await fs.symlink(moved, f.codexHome, 'junction');
+  const linked = await build();
+  assert.deepEqual(deniedPaths(linked.args).sort(), [...written, path.join(moved, 'auth.json')].sort());
+  assert.equal((await build()).argsDigest, linked.argsDigest, 'run and the supervisor build the same arguments');
+  const realpath = fs.realpath;
+  t.mock.method(fs, 'realpath', (name, ...rest) => name === written[1] ? Promise.reject(Object.assign(Error('fixture'), {code: 'EACCES'})) : realpath(name, ...rest));
+  assert.deepEqual(deniedPaths((await build()).args).sort(), [...written].sort(), 'the written path stays');
 });
 
 test('an unresolved CLI home stops the command tool', async t => {
@@ -3279,6 +3333,17 @@ test('the policy file carries no removed variable', async t => {
   assert.deepEqual(Object.keys(readCommandPolicy(policyPath).env).sort(), [...new Set([...input.toolContext.env.map(([name]) => name), 'CODEX_HOME', 'ARC_BRIDGE_CHILD'])].sort());
 });
 
+/** Elsewhere than on Windows, stands in for the verified Temp folder. */
+function windowsTemp(t) {
+  if (process.platform === 'win32') return;
+  const native = loadRuntimeNative(), realpath = fsSync.realpathSync.native, temp = os.tmpdir();
+  t.mock.method(fsSync.realpathSync, 'native', value => value === temp ? 'C:\\t' : realpath(value));
+  t.mock.method(native, 'openRoot', () => fsSync.openSync(temp, 'r'));
+  const owner = Object.getOwnPropertyDescriptor(native, 'ownerIsCurrentUser');
+  Object.defineProperty(native, 'ownerIsCurrentUser', {value: () => true, configurable: true});
+  t.after(() => owner ? Object.defineProperty(native, 'ownerIsCurrentUser', owner) : delete native.ownerIsCurrentUser);
+}
+
 const claudeWriterPolicy = policyWith({gates: {G2: 'pass', GW2: 'pass'}});
 /**
  * Runs the whole win32 Claude writer flow. Elsewhere than on Windows it stands in for the parts that need Windows: the drive letter of the
@@ -3293,13 +3358,9 @@ async function windowsClaudeWriter(t, {role = 'arc_tester', env = {}, writes = (
   const {dispatchId} = await prepare(f, role, {hostOs: prepareOs, extra, policy: claudeWriterPolicy, windowsSandbox: check.windowsSandbox});
   f.env = {...f.env, ...env};
   if (!real) {
-    const native = loadRuntimeNative(), realpath = fsSync.realpathSync.native, join = path.win32.join, temp = os.tmpdir();
+    const join = path.win32.join;
     t.mock.method(path.win32, 'join', (first, ...rest) => join(first.startsWith('/') ? 'C:' + first : first, ...rest));
-    t.mock.method(fsSync.realpathSync, 'native', value => value === temp ? 'C:\\t' : realpath(value));
-    t.mock.method(native, 'openRoot', () => fsSync.openSync(temp, 'r'));
-    const owner = Object.getOwnPropertyDescriptor(native, 'ownerIsCurrentUser');
-    Object.defineProperty(native, 'ownerIsCurrentUser', {value: () => true, configurable: true});
-    t.after(() => owner ? Object.defineProperty(native, 'ownerIsCurrentUser', owner) : delete native.ownerIsCurrentUser);
+    windowsTemp(t);
   }
   const spawned = [], seen = [];
   let last;
@@ -3312,7 +3373,7 @@ async function windowsClaudeWriter(t, {role = 'arc_tester', env = {}, writes = (
     },
     resolveLauncher: () => WIN_LAUNCHER,
     scratchIo: {
-      create: async input => { seen.push(['scratch', fsSync.existsSync(path.join(directory(segment), 'codex-home')), input.scratch]); return scratchApi.createScratch({...input, scratch, parent: null}); },
+      create: async input => { seen.push(['scratch', TOOL_FOLDERS.some(name => fsSync.existsSync(path.join(directory(segment), name))), input.scratch]); return scratchApi.createScratch({...input, scratch, parent: null}); },
       collect: input => scratchApi.collectEvidence({...input, scratch}),
       remove: (_name, options) => scratchApi.removeScratch(scratch, options),
     },
@@ -3336,7 +3397,7 @@ async function windowsClaudeWriter(t, {role = 'arc_tester', env = {}, writes = (
 }
 const exists = file => fs.lstat(file).then(() => true, () => false);
 
-test('codex-home is removed after the child is gone', async t => {
+test('codex-home and cli-temp are removed after the child is gone', async t => {
   for (const role of ['arc_tester', 'arc_implementer']) {
     await t.test(role, async t => {
       const w = await windowsClaudeWriter(t, {role, env: {ANTHROPIC_API_KEY: 'secret-value', mcp_tool_timeout: '5'}});
@@ -3349,11 +3410,11 @@ test('codex-home is removed after the child is gone', async t => {
         }
         const record = await w.supervise({}, segment), directory = w.directory(segment);
         assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
-        assert.deepEqual(record.commandTool, {codexHomeRemoved: true});
+        assert.deepEqual(record.commandTool, {codexHomeRemoved: true, cliTempRemoved: true});
         assert.equal(record.toolAccess.scratch.removed, true);
         assert.equal(record.argsDigest, (await w.lease()).argsDigest);
         const {args, env, files} = w.spawned[segment];
-        for (const name of ['bridge-shell.mcp.json', 'bridge-shell.policy.json', 'codex-home']) assert.ok(files.includes(name), `${name} exists when the CLI starts`);
+        for (const name of ['bridge-shell.mcp.json', 'bridge-shell.policy.json', ...TOOL_FOLDERS]) assert.ok(files.includes(name), `${name} exists when the CLI starts`);
         assert.equal(args[args.indexOf('--mcp-config') + 1], path.join(directory, 'bridge-shell.mcp.json'));
         assert.equal(args.includes('--resume'), segment === 1);
         assert.ok(!args.includes('--safe-mode') && !args[args.indexOf('--tools') + 1].split(',').includes('Bash'));
@@ -3363,9 +3424,10 @@ test('codex-home is removed after the child is gone', async t => {
         assert.ok(!JSON.stringify(policy).includes('secret-value'));
         assert.ok(args[args.indexOf('--append-system-prompt') + 1].includes(`needs under \`${policy.scratch}\``), 'the guidance names the scratch of the policy');
         assert.deepEqual([env.TEMP, env.TMP, env.ENABLE_TOOL_SEARCH, env.CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS, env.MCP_TOOL_TIMEOUT, env.ARC_BRIDGE_CHILD],
-          [policy.scratch, policy.scratch, 'false', '0', '1560000', w.dispatchId]);
+          [path.join(directory, 'cli-temp'), path.join(directory, 'cli-temp'), 'false', '0', '1560000', w.dispatchId]);
+        assert.deepEqual([policy.env.TEMP, policy.env.TMP], [policy.scratch, policy.scratch], 'the commands keep the scratch');
         assert.equal(Object.hasOwn(env, 'mcp_tool_timeout'), false);
-        assert.equal(await exists(path.join(directory, 'codex-home')), false);
+        for (const name of TOOL_FOLDERS) assert.equal(await exists(path.join(directory, name)), false, name);
         assert.equal(await exists(path.join(directory, 'bridge-shell.policy.json')), true);
       }
       assert.ok(w.seen.every(([, before]) => before === false), 'the scratch comes first');
@@ -3416,23 +3478,46 @@ test('win32 Claude implementer completes with the command tool', REAL_WINDOWS, a
   assert.match([policy.codex.file, ...policy.codex.prefixArgs].at(-1), /[\\/]codex(\.js)?$/, 'the command tool starts the fixture Codex');
   for (const text of [policyText, argv.join('\n')]) assert.ok(!text.includes(SECRET));
 
-  assert.deepEqual(record.commandTool, {codexHomeRemoved: true});
-  assert.equal(await exists(path.join(directory, 'codex-home')), false);
+  assert.deepEqual(record.commandTool, {codexHomeRemoved: true, cliTempRemoved: true});
+  for (const name of TOOL_FOLDERS) assert.equal(await exists(path.join(directory, name)), false, name);
   assert.equal(record.toolAccess.scratch.removed, true);
   assert.equal(record.toolAccess.scratch.path, policy.scratch);
   assert.equal(await exists(policy.scratch), false);
 });
 
-test('a failed codex-home removal is recorded and keeps the role result', async t => {
+test('a failed removal of codex-home or cli-temp is recorded and keeps the role result', async t => {
+  for (const [name, commandTool] of [['codex-home', {codexHomeRemoved: false, cliTempRemoved: true}], ['cli-temp', {codexHomeRemoved: true, cliTempRemoved: false}]]) {
+    await t.test(name, async t => {
+      const w = await windowsClaudeWriter(t);
+      await w.start();
+      const rename = fs.rename;
+      t.mock.method(fs, 'rename', (from, to) => path.basename(from) === name ? Promise.reject(Object.assign(Error('fixture'), {code: 'EPERM'})) : rename(from, to));
+      const record = await w.supervise();
+      assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
+      assert.deepEqual(record.commandTool, commandTool);
+      for (const folder of TOOL_FOLDERS) assert.equal(await exists(path.join(w.directory(0), folder)), folder === name, folder);
+      assert.equal((await w.lease()).state, 'completed');
+    });
+  }
+});
+
+test('codex-home and cli-temp are removed after a short lock, and a link in them is not followed', async t => {
   const w = await windowsClaudeWriter(t);
   await w.start();
-  const rename = fs.rename;
-  t.mock.method(fs, 'rename', (from, to) => path.basename(from) === 'codex-home' ? Promise.reject(Object.assign(Error('fixture'), {code: 'EPERM'})) : rename(from, to));
-  const record = await w.supervise();
+  const outside = path.join(w.f.base, 'outside'), rename = fs.rename, tries = {};
+  await fs.mkdir(outside);
+  await fs.writeFile(path.join(outside, 'keep.txt'), 'keep');
+  t.mock.method(fs, 'rename', (from, to) => {
+    const name = path.basename(from);
+    if (!TOOL_FOLDERS.includes(name)) return rename(from, to);
+    tries[name] = (tries[name] ?? 0) + 1;
+    return tries[name] < 3 ? Promise.reject(Object.assign(Error('fixture'), {code: 'EPERM'})) : rename(from, to);
+  });
+  const record = await w.supervise({afterSpawn: async () => { for (const name of TOOL_FOLDERS) await fs.symlink(outside, path.join(w.directory(0), name, 'link'), 'junction'); }});
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
-  assert.deepEqual(record.commandTool, {codexHomeRemoved: false});
-  assert.equal(await exists(path.join(w.directory(0), 'codex-home')), true);
-  assert.equal((await w.lease()).state, 'completed');
+  assert.deepEqual(record.commandTool, {codexHomeRemoved: true, cliTempRemoved: true});
+  assert.ok(TOOL_FOLDERS.every(name => tries[name] >= 3), JSON.stringify(tries));
+  assert.equal(await fs.readFile(path.join(outside, 'keep.txt'), 'utf8'), 'keep');
 });
 
 /**
@@ -3450,18 +3535,18 @@ function heldRealJob(w) {
   };
 }
 
-test('codex-home stays when the end of the child is not confirmed', async t => {
+test('codex-home and cli-temp stay when the end of the child is not confirmed', async t => {
   const w = await windowsClaudeWriter(t);
   await w.start();
   w.job.jobMembers = () => [2147483000]; // Only counted by the supervisor, and no process has this pid.
   const record = await w.supervise(process.platform === 'win32' ? heldRealJob(w) : {});
   assert.equal(record.state, 'unknown');
   assert.ok(record.reasons.includes('terminal_state_unverified'));
-  assert.deepEqual(record.commandTool, {codexHomeRemoved: false});
-  assert.equal(await exists(path.join(w.directory(0), 'codex-home')), true);
+  assert.deepEqual(record.commandTool, {codexHomeRemoved: false, cliTempRemoved: false});
+  for (const name of TOOL_FOLDERS) assert.equal(await exists(path.join(w.directory(0), name)), true, name);
 });
 
-test('every failure between codex-home and the CLI start removes it', async t => {
+test('every failure between the command tool folders and the CLI start removes them', async t => {
   const cases = {
     launcher: [{resolveLauncher: () => { throw Error('fixture'); }}, 'launcher_unavailable'],
     'command line': [{resolveLauncher: () => 'C:\\' + 'x'.repeat(32000)}, 'command_line_too_long'],
@@ -3491,9 +3576,9 @@ test('every failure between codex-home and the CLI start removes it', async t =>
       const record = await w.supervise(options);
       arranged?.();
       assert.deepEqual([record.state, record.reasons], ['failed', [code]]);
-      assert.deepEqual(record.commandTool, {codexHomeRemoved: true});
+      assert.deepEqual(record.commandTool, {codexHomeRemoved: true, cliTempRemoved: true});
       assert.equal(await exists(path.join(w.directory(0), 'bridge-shell.policy.json')), true);
-      assert.equal(await exists(path.join(w.directory(0), 'codex-home')), false);
+      for (const folder of TOOL_FOLDERS) assert.equal(await exists(path.join(w.directory(0), folder)), false, folder);
       assert.equal((await w.lease()).state, 'failed');
     });
   }
@@ -3502,7 +3587,7 @@ test('every failure between codex-home and the CLI start removes it', async t =>
 test('the supervisor starts no CLI when the command tool cannot be prepared', async t => {
   const cases = {
     'unresolved home': ['permission_scope_unverified', {env: {GEMINI_CLI_HOME: '/elsewhere'}}],
-    'existing codex-home': ['execution_failed', {}, w => fs.mkdir(path.join(w.directory(0), 'codex-home'))],
+    ...Object.fromEntries(TOOL_FOLDERS.map(folder => [`existing ${folder}`, ['execution_failed', {}, w => fs.mkdir(path.join(w.directory(0), folder))]])),
     'no Codex': ['sandbox_cli_required', {}, async w => { for (const name of await fs.readdir(w.f.binDir)) if (/^codex(\.|$)/.test(name)) await fs.rm(path.join(w.f.binDir, name)); }],
   };
   for (const [name, [code, options, arrange]] of Object.entries(cases)) {
@@ -3519,7 +3604,7 @@ test('the supervisor starts no CLI when the command tool cannot be prepared', as
       assert.equal(record.toolAccess.scratch.removed, true);
       const left = await fs.readdir(w.directory(0));
       assert.ok(!left.some(file => file.startsWith('bridge-shell.')), left.join());
-      assert.equal(left.includes('codex-home'), name === 'existing codex-home', 'a folder of someone else stays');
+      for (const folder of TOOL_FOLDERS) assert.equal(left.includes(folder), name === `existing ${folder}`, 'a folder of someone else stays');
     });
   }
 });
@@ -3529,7 +3614,7 @@ test('a win32 Claude read role gets no command tool', async t => {
   assert.equal((await w.start()).decision, 'allow');
   const record = await w.supervise();
   assert.equal(Object.hasOwn(record, 'commandTool'), false);
-  assert.ok(!w.spawned[0].files.some(file => /^bridge-shell|^codex-home$/.test(file)));
+  assert.ok(!w.spawned[0].files.some(file => /^bridge-shell|^codex-home$|^cli-temp$/.test(file)));
   assert.equal(Object.hasOwn(w.spawned[0].env, 'ENABLE_TOOL_SEARCH'), false);
   assert.ok(w.spawned[0].args.includes('--safe-mode'));
 });

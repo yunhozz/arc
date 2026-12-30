@@ -182,13 +182,13 @@ function contains(parent:string, child:string) {
   return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
-/** True unless the work folder, the protected folders and the sandbox programs are confirmed to be apart. */
-async function pathsOverlap(worktree:string, protectedDirs:readonly string[], programs:readonly string[]) {
+/** True unless the work folder, the protected folders and the sandbox programs are confirmed to be apart. The delegated CLI may be in a CLI home, but not in the work folder. */
+async function pathsOverlap(worktree:string, protectedDirs:readonly string[], programs:readonly string[], delegated:readonly string[]) {
   const forms = async (name:string) => [path.normalize(name), await canonicalPath(name)];
   const holds = (parents:string[], children:string[]) => parents.some(parent => children.some(child => contains(parent, child)));
   try {
-    const work = await forms(worktree), dirs = await Promise.all(protectedDirs.map(forms)), files = await Promise.all(programs.map(forms));
-    return dirs.some(dir => holds(work, dir) || holds(dir, work)) || files.some(file => [work, ...dirs].some(dir => holds(dir, file)));
+    const work = await forms(worktree), dirs = await Promise.all(protectedDirs.map(forms)), files = await Promise.all(programs.map(forms)), own = await Promise.all(delegated.map(forms));
+    return dirs.some(dir => holds(work, dir) || holds(dir, work)) || files.some(file => [work, ...dirs].some(dir => holds(dir, file))) || own.some(file => holds(work, file));
   } catch { return true; }
 }
 
@@ -421,13 +421,14 @@ export async function checkWindowsSandbox(input:CheckInput, io:WindowsSandboxIo 
     // 1. Sandbox CLI
     const sandboxCli = request.commandTool ? resolveLocalCli(request.sandboxCli, context) : input.cli;
     if (!('executable' in sandboxCli)) throw new CheckStop('sandbox_cli_required');
-    // 2. Version of the delegated CLI
+    // 2. Overlapping paths, before anything starts the delegated CLI
+    const protectedDirs = request.commandTool ? input.protectedDirs : [], programs = request.commandTool ? [sandboxCli.executable, ...sandboxCli.prefixArgs, process.execPath] : [];
+    if (request.kind !== 'read-only' && await step(() => pathsOverlap(target.realpath, protectedDirs, programs, [input.cli.executable, ...input.cli.prefixArgs]))) throw stageStop('path-overlap');
+    // 3. Version of the delegated CLI
     if (request.minCliVersion !== null) {
       const version = input.cliVersion ?? (await probeCliVersion(input.cli, {timeoutMs: runLeft()}) as {version:string|null}).version;
       if (!versionAtLeast(version, request.minCliVersion)) throw new CheckStop('cli_version_unsupported');
     }
-    // 3. Overlapping paths
-    if (request.commandTool && await step(() => pathsOverlap(target.realpath, input.protectedDirs, [sandboxCli.executable, ...sandboxCli.prefixArgs, process.execPath]))) throw stageStop('path-overlap');
     // 4, 5. Check folder
     const root = await step(() => checkFolder(target, io.tempRoot ?? arcTempRoot, io.deviceOf ?? (async dir => (await fs.stat(dir, {bigint: true})).dev)));
     // Cleanup covers what exists when it begins. Whatever arrives later is closed or removed right here.

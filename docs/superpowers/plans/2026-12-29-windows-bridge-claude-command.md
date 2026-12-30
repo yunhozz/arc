@@ -1,8 +1,8 @@
 # Windows bridge 위임: Claude 명령 도구와 보류 해제 구현 계획 (plan 2)
 
-- 버전: v7 (v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
+- 버전: v8 (v8은 최종 검토 지적을 고치는 FU-02를 더함. 2026-12-30 사용자 승인. v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
 - 작성일: 2026-12-29
-- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v5, SHA-256 `73d6405f55a3fc7610fd466dc16a1ea0a428602ba446e9332434f68bc6ad732e`
+- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v6, SHA-256 `08ff85412eda833da9feb30d83ea671baaca3997bd982ecbd229a76928239dce`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
 - 대상: 브랜치 `feat/windows-bridge`. 시작점은 plan 1의 WC-07이 승인되고 커밋된 HEAD
 - 난이도와 위험도: Architectural, high. 작업마다 새 Implementer와 새 Tester
@@ -409,6 +409,30 @@ export function judgeItem(id, evidence)                                // 'pass'
 - [ ] Windows CI에서 두 테스트가 통과한다(push 뒤 확인).
 
 커밋: `test(bridge): Windows에서 실패한 테스트 두 개의 상황 재현 수정`
+
+---
+
+## FU-02 최종 검토 지적 수정
+
+**목표**: 최종 Reviewer가 찾은 네 가지와 작은 보완 두 가지를 관문 G2 전에 고친다(spec J43~J46). macOS, Linux, native 동작은 바꾸지 않는다.
+
+| # | 내용 | 파일 |
+|---|---|---|
+| 1 | `shell: "cmd"`의 `command`에 CR이나 LF가 있으면 거부하고 방법을 안내 | `sandbox-command-server.mts` |
+| 2 | G2-5에 `Write`로 `.git`, `.codex`, 작업 폴더 밖에 새 파일을 만드는 시도를 추가. 밖에서 본 파일이 있으면 실패, 시도한 기록이 없으면 판정 불가. `<S>`의 실행 파일 이름 기록과 `cli-temp` 정리 확인 추가 | `windows-bridge-live.mjs` |
+| 3 | Claude writer CLI의 `TEMP`와 `TMP`를 `<A>\cli-temp`로 분리. 만들기, 지우기, 기록은 `codex-home`과 같음 | `role-supervisor.mts` |
+| 4 | writer의 CLI가 작업 폴더 안에 있으면 `path-overlap`으로 보류. 경로 겹침은 CLI 버전 확인보다 먼저 본다 | `windows-sandbox.mts` |
+| 5 | `none` 목록에 CLI 홈과 인증 파일의 실제 위치 추가 | `role-supervisor.mts` |
+| 6 | Windows CI의 PR 경로에 `src/runtime/bootstrap.mts`, `src/mcp/tools.mts`, `lib/installer/runtime-assets.mjs`, `lib/watch/normalize-claude.mjs` 추가 | `native-prebuilds.yml` |
+
+runtime 소스가 바뀌므로 `MANIFEST.sha256`과 `runtime-versions.test.mjs`의 `baselineHash`를 함께 갱신한다.
+
+- [x] 항목마다 실패하는 테스트를 먼저 쓰고 고친다.
+- [x] 관련 테스트, 두 스크립트의 self-test, `check:manifest`, `check:baselines`가 통과한다.
+- [x] 같은 Reviewer가 변경분을 다시 확인한다.
+- [ ] push 뒤 Windows CI가 통과한다.
+
+커밋: `fix(bridge): 최종 검토에서 나온 Windows 위임 문제 수정`
 
 ---
 

@@ -16,6 +16,8 @@ on:
       - src/runtime/role-bridge.mts
       - src/runtime/role-routing.mts
       - src/runtime/role-supervisor.mts
+      - src/runtime/bootstrap.mts
+      - src/mcp/tools.mts
       - tests/node/host-service.test.mjs
       - tests/node/windows-sandbox.test.mjs
       - tests/node/sandbox-command-server.test.mjs
@@ -29,6 +31,8 @@ on:
       - tests/node/fixtures/bridge-claude-target.mjs
       - lib/installer/targets.mjs
       - lib/installer/runtime-core.mjs
+      - lib/installer/runtime-assets.mjs
+      - lib/watch/normalize-claude.mjs
       - tests/node/safe-fs*.test.mjs
       - tests/node/arc-sandbox.test.mjs
       - scripts/build-native.mjs
