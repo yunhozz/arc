@@ -69,7 +69,7 @@ test('the last complete block wins and partner text stays data',()=>{
 });
 
 function fakePorts({replies,over={},holdRequest}){
- const calls=[],briefs=[],leases=new Map([['impl-1',{dispatchId:'impl-1',route:'bridge',state:'completed',segment:0,resultPath:'impl-1:0',timeoutMinutes:60,reasons:[],updatedAt:'2026-12-29T00:00:00.000Z'}]]);
+ const calls=[],briefs=[],resumed=[],leases=new Map([['impl-1',{dispatchId:'impl-1',route:'bridge',state:'completed',segment:0,resultPath:'impl-1:0',timeoutMinutes:60,reasons:[],updatedAt:'2026-12-29T00:00:00.000Z'}]]);
  const state={revision:1,intents:[],checks:[],findings:[],requests:[]};let clock=Date.parse('2026-12-29T00:00:00Z'),turn=0;const texts=new Map();
  const answer=dispatchId=>{const lease=leases.get(dispatchId);const {kind,seq,body}=replies[turn++]??{},reply={kind,seq,body};texts.set(lease.resultPath,`<!-- arc-pair-message:begin -->\n${JSON.stringify(reply)}\n<!-- arc-pair-message:end -->`);};
  const ports={now:()=>clock,sleep:async ms=>{clock+=ms;},snapshot:async()=>({head:'a'.repeat(40),changed:{'src/a.mjs':'1'}}),
@@ -107,10 +107,10 @@ function fakePorts({replies,over={},holdRequest}){
    return decision;},
   prepareDispatch:async()=>{calls.push(['prepare-dispatch']);leases.set('test-1',{...leases.get('impl-1'),dispatchId:'test-1',state:'reserved',resultPath:null});return {decision:'allow',dispatchId:'test-1'};},
   runDispatch:async(id,brief)=>{briefs.push(brief);calls.push(['run',id]);Object.assign(leases.get(id),{state:'completed',resultPath:id+':0'});answer(id);return {decision:'allow'};},
-  resumeDispatch:async id=>{const lease=leases.get(id);calls.push(['resume',id]);lease.segment++;lease.resultPath=`${id}:${lease.segment}`;answer(id);return {decision:'allow',segment:lease.segment};},
+  resumeDispatch:async(id,brief)=>{const lease=leases.get(id);calls.push(['resume',id]);resumed.push(brief);lease.segment++;lease.resultPath=`${id}:${lease.segment}`;answer(id);return {decision:'allow',segment:lease.segment};},
   cancelDispatch:async id=>{calls.push(['cancel',id]);return {decision:'allow'};},readLease:async id=>structuredClone(leases.get(id)??null),readResult:async file=>texts.get(file),...over};
  answer('impl-1');
- return {ports,calls,briefs,leases,state,texts};
+ return {ports,calls,briefs,resumed,leases,state,texts};
 }
 const done=(seq,fixed=[])=>({kind:'work_done',seq,body:{...work,fixedFindingIds:fixed}});
 const judged=(seq,result)=>({kind:'verdict',seq,body:verdict(result).body});
@@ -2908,4 +2908,86 @@ test('an observation turn names the approved check and its own message kinds',()
  assert.match(brief(R,'work'),/one approved check/);assert.match(brief(R,'work'),/kind submitted/);assert.match(brief(R,'work'),/"requestsLeft":\{"arc_tester":3\}/);
  assert.match(brief(T,'answer'),/class observation/);assert.match(brief(T,'answer'),/"args":\["K1"\]/);assert.match(brief(T,'answer'),/no earlier verdict/);
  for(const text of [brief(R,'work'),brief(T,'answer')])assert.ok(!/arc_architect|draft|tokenHash/.test(text));
+});
+
+const REASONS='one of baseline_worktree, deferred_overlap, environment_blocked';
+const HOLD_LINE=`- hold: reason, detail, needs. reason is ${REASONS}.`;
+const ESCALATE_LINE='- escalate: reason, detail, refs. reason is one of scope_expansion, criteria_conflict, needs_change, unanswerable.';
+const WORK_LINE='- work_done: summary, changedPaths, fixedFindingIds, focusedChecks[{command, exitCode}], sectionsRead, stagingRequired[{path, reason}].';
+const VERDICT='- verdict: result, checks[{checkId, run, verdict, command, exitCode, evidence}], criteria[{id, verdict, evidence}], findings[{id, severity, location, summary, expected, actual}], resolvedFindingIds. result is one of pass, fail; ';
+const ANSWER='- answer: answers[{questionId, class, text, refs, command, exitCode, limits}]. class is one of ';
+const QUESTION='- question: to, questions[{id, text, reason, refs}]. to is one of ';
+const guide=(pair,role,next)=>composeTurnBrief({pair,role,next,message:null}).split('\n').filter(line=>line.startsWith('- '));
+const OWN='my own words';
+const wrongHold={kind:'hold',seq:1,body:{reason:OWN,detail:'d',needs:'n'}};
+const wrongReason={field:'reason',problem:'invalid_value',expected:REASONS};
+const pairBlock=value=>`<!-- arc-pair-message:begin -->\n${value}\n<!-- arc-pair-message:end -->`;
+
+test('a turn brief lists every message of the turn with its fields and allowed values',()=>{
+ const cases=[
+  [pairRecord(),I,'work',[WORK_LINE]],[pairRecord(),I,'fix',[WORK_LINE]],
+  [pairRecord(),T,'verify',[VERDICT+'verdict is one of proven, unmet, unverified; run is one of passed, failed, not_run.']],
+  [reviewFix(),R,'verify',[VERDICT+'verdict is one of proven, unmet, unverified; severity is one of critical, high, medium, low.',QUESTION+'arc_implementer.']],
+  [reviewFix(),I,'answer',[ANSWER+'cited, ambiguous, needs_change, conflict, fact, observation, unanswerable.']],
+  [draft(),P,'work',[QUESTION+'arc_scouter, arc_architect.','- submitted: summary.']],
+  [draft(),S,'answer',[ANSWER+'fact, unanswerable.']],
+  [draft(),A,'answer',[ANSWER+'cited, ambiguous, needs_change, conflict, unanswerable.']],
+  [watch(),R,'work',[QUESTION+'arc_tester.','- submitted: summary.']],
+  [watch(),T,'answer',[ANSWER+'observation, unanswerable.']]
+ ];
+ for(const [pair,role,next,expected] of cases)
+  assert.deepEqual(guide(pair,role,next),[...expected,HOLD_LINE,ESCALATE_LINE],`${pair.kind} ${role} ${next}`);
+});
+
+test('every reason in the guide is accepted and another one names the allowed values',()=>{
+ const pair=pairRecord(),problems=(kind,body)=>messageProblems({pair,role:I,seq:1,kind,body});
+ for(const [line,kind,rest] of [[HOLD_LINE,'hold',{needs:'n'}],[ESCALATE_LINE,'escalate',{refs:[]}]])
+  for(const reason of line.match(/reason is one of (.*)\.$/)[1].split(', '))
+   assert.deepEqual(problems(kind,{reason,detail:'d',...rest}),[],reason);
+ assert.deepEqual(problems('hold',wrongHold.body),[wrongReason]);
+ const judge=pairRecord({turn:{...pair.turn,seq:2,actor:T,next:'verify'}}),check=body=>messageProblems({pair:judge,role:T,seq:2,kind:'verdict',body});
+ assert.deepEqual(messageProblems({pair:judge,role:T,seq:2,kind:'work_done',body:work}),[{field:'kind',problem:'invalid_value',expected:'one of verdict, hold, escalate'}]);
+ const wrongRun=verdict('fail');wrongRun.body.checks[0].run=OWN;
+ const [checksProblem]=check(wrongRun.body);
+ assert.equal(checksProblem.field,'checks');
+ assert.match(checksProblem.expected,/checkId is one of K1, K2; run is one of passed, failed, not_run; verdict is one of proven, unmet, unverified/);
+ assert.ok(!JSON.stringify(checksProblem).includes(OWN));
+ assert.match(check({}).find(item=>item.field==='body').expected,/^exactly these fields: result, checks\[/);
+});
+
+test('a correction names the wrong fields and nothing that the role wrote',async t=>{
+ const missing={field:'message',problem:'missing',expected:'one pair message block in the last 128 KiB of the final answer'};
+ const cases=[
+  [pairBlock(JSON.stringify(wrongHold)),wrongReason],[OWN,missing],[undefined,missing],
+  [pairBlock('{"kind":"hold",'+OWN),{field:'message',problem:'not_json',expected:'one JSON object between the begin and end markers'}],
+  [pairBlock(JSON.stringify({kind:'hold',note:OWN})),{field:'message',problem:'invalid_value',expected:'exactly the fields kind, seq and body, with kind as text, seq as a positive integer and body as an object'}]
+ ];
+ for(const [result,problem] of cases){
+  const f=await relay(t,{replies:[{},done(1),judged(2,'pass')]});f.texts.set('impl-1:0',result);
+  const pair=await f.run(1);
+  assert.deepEqual([pair.state,pair.endReason,f.resumed.length],['passed','verified',1]);
+  assert.ok(f.resumed[0].includes('The last answer had these problems: '+JSON.stringify([problem])),problem.problem);
+  assert.ok(!f.resumed[0].includes(OWN));
+ }
+});
+
+test('a restarted or held correction still names the wrong field',async t=>{
+ const replies=[wrongHold,done(1),judged(2,'pass')],named=/"field":"reason","problem":"invalid_value","expected":"one of baseline_worktree/;
+ const stopped=await relay(t,{replies});
+ await assert.rejects(stopped.run(1,{beforeStep:async name=>{if(name==='hand')throw Error('crash');}}),/crash/);
+ assert.deepEqual([stopped.resumed.length,(await readPairRecord(stopped.home,PAIR_ID)).turn.retries],[0,1]);
+ assert.equal((await stopped.run(2)).state,'passed');assert.match(stopped.resumed[0],named);
+ const held=await relay(t,{replies}),deliver=held.ports.resumeDispatch;let refused=false;
+ held.ports.resumeDispatch=async(...args)=>{if(refused)return deliver(...args);refused=true;return {decision:'hold',reasons:[{code:'capacity_exhausted'}]};};
+ assert.equal((await held.run(1)).pauseReason,'capacity_exhausted');
+ await writeControl(held.home,PAIR_ID,{requestId:'r1',action:'resume'});
+ assert.equal((await held.run(2)).state,'passed');assert.match(held.resumed[0],named);
+});
+
+test('a correction for UI evidence alone lists no message problem',async t=>{
+ const f=await relay(t,{replies:[done(1),done(1),judged(2,'pass')]}),deliver=f.ports.resumeDispatch;
+ Object.assign(f.leases.get('impl-1'),{state:'failed',reasons:[{code:'ui_evidence_required'}]});
+ f.ports.resumeDispatch=async(id,brief)=>{Object.assign(f.leases.get(id),{state:'completed',reasons:[]});return deliver(id,brief);};
+ assert.equal((await f.run(1)).state,'passed');
+ assert.match(f.resumed[0],/Correct any required UI evidence/);assert.doesNotMatch(f.resumed[0],/The last answer had these problems/);
 });

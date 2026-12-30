@@ -223,6 +223,8 @@ test('only the actor of the turn can send',async t=>{
  assert.equal(code(await send(tokens.fixer,{},{ARC_BRIDGE_CHILD:'1'})),'pair_token_invalid');
  assert.equal(code(await send(tokens.fixer,{body:{...work,summary:'x'.repeat(32769)}})),'message_too_large');
  assert.equal(code(await send(tokens.fixer,{body:{summary:'s'}})),'message_invalid');
+ const held=await send(tokens.fixer,{kind:'hold',body:{reason:'my own words',detail:'d',needs:'n'}});
+ assert.deepEqual([code(held),held.error.invalidFields],['message_invalid',[{field:'reason',problem:'invalid_value',expected:'one of baseline_worktree, deferred_overlap, environment_blocked'}]]);
  assert.equal(code(await send(tokens.fixer,{body:{...work,password:'p'}})),'secret_detected');
  assert.deepEqual(await send(tokens.fixer),{accepted:true,seq:1,duplicate:false,next:'wait'});
  assert.equal((await send(tokens.fixer)).duplicate,true);assert.equal(code(await send(tokens.fixer,{body:{...work,summary:'other'}})),'turn_already_sent');

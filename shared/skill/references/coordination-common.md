@@ -53,7 +53,7 @@ Architect/Planner/Reviewer/Scouter return findings/questions/actions/path issues
 <a id="local-superpowers-references"></a>
 ### Local Superpowers references
 
-Supply absolute paths under the selected installed ARC directory. Architect reads `references/superpowers/brainstorming.md` and Planner reads `references/superpowers/writing-plans.md`; Implementer reads `references/superpowers/test-driven-development.md` and required relative references. Resolve relatives within skill directories. Runtime needs no global discovery/external Skill call/automatic download. Missing/damaged files stop dependent work; report paths without global fallback. Preserve ARC approvals, ownership, TDD exceptions and executor adapters.
+Supply absolute paths under the selected installed ARC directory. Architect reads `references/superpowers/brainstorming.md` and Planner reads `references/superpowers/writing-plans.md`; Implementer reads `references/superpowers/test-driven-development.md` and required relative references. A bridge role gets their text in its brief, as [Required references](#coordination-context-discipline-and-handoffs) describes. Resolve relatives within skill directories. Runtime needs no global discovery/external Skill call/automatic download. Missing/damaged files stop dependent work; report paths without global fallback. Preserve ARC approvals, ownership, TDD exceptions and executor adapters.
 
 First required drafts follow [formal drafting boundary](planning.md#formal-drafting-boundary).
 
@@ -69,6 +69,7 @@ First required drafts follow [formal drafting boundary](planning.md#formal-draft
 - At plan completion or before another plan in a long session, record canonical handoff and recommend a new session. If the user continues in the same session instead, apply the SKILL.md Task boundary gate to the next request.
 - Before handoff briefly state role/objective/output; after return combine findings/next stage. NEVER expose hidden reasoning/raw prompts.
 - Domain guides: give each native role the absolute path of every guide chosen under [domain guides](domains/common.md) that its work needs; append the full guide text to a bridge brief, because some bridge sandboxes cannot read installed references.
+- Required references: a bridge role may be unable to read installed ARC references, and a Claude bridge gets no read access outside the worktree. Append to its brief the full text of every installed ARC reference, or cited section, that the role must read, each under its absolute source path. Include the references that this text requires for the assigned work. State in the brief that the appended text counts as reading the file, so the role does not open the path or stop because it cannot. Typical cases are `references/superpowers/test-driven-development.md` for an Implementer, and [Pair roles](pair-collaboration-common.md#pair-roles) and [Pair messages](pair-collaboration-common.md#pair-messages) for a pair member. A native role still gets the path. This widens no read access. Keep the whole brief, including the turn that a pair relay adds, within 256 KiB.
 
 Use this fixed brief order:
 
