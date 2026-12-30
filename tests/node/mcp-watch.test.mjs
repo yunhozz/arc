@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -213,4 +214,16 @@ test('file changes keep the same JSON fields without line counts', async t => {
   const event = (await s.snapshot()).events.find(({kind}) => kind === 'file_change');
   assert.deepEqual(Object.keys(event).sort(),
     ['cwd', 'kind', 'label', 'observedAt', 'origin', 'paths', 'platform', 'sessionId', 'source', 'ts', 'v']);
+});
+
+test('the snapshot lists worktree files without reading their contents', async t => {
+  const s = setup(t, [message('hello', TIME)]), cwd = fs.realpathSync(s.cwd), open = fsp.open;
+  fs.writeFileSync(path.join(cwd, 'a'), '1\n');
+  let listed = 0;
+  const read = [];
+  t.mock.method(fsp, 'open', function (file, ...args) { read.push(String(file)); return open.call(this, file, ...args); });
+  await s.snapshot({git: async (dir, args) => args[0] === 'ls-files' ? (listed++, 'a\0')
+    : args.includes('--show-toplevel') ? cwd : null});
+  assert.ok(listed > 0);
+  assert.deepEqual(read.filter(file => path.dirname(file) === cwd), []);
 });

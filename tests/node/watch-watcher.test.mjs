@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {setFlagsFromString} from 'node:v8';
+import {runInNewContext} from 'node:vm';
 import {makeHomes} from './fixtures/watch/homes.mjs';
 import {createWatcher} from '../../lib/watch/watcher.mjs';
 import {renderHuman, renderJson} from '../../lib/watch/render.mjs';
@@ -12,7 +15,8 @@ import {readCodexMeta} from '../../lib/watch/discover-codex.mjs';
 import {createDispatchIndex} from '../../lib/watch/dispatch.mjs';
 import * as anchorStore from '../../lib/watch/anchor-store.mjs';
 const {resolveDispatchStore} = anchorStore;
-import {GIT_ALLOWED} from '../../lib/watch/git.mjs';
+import {parseWatchArgs} from '../../lib/watch/args.mjs';
+import {GIT_ALLOWED, createGitRunner} from '../../lib/watch/git.mjs';
 import {WATCH_KINDS, WATCH_LIMITS} from '../../lib/watch/model.mjs';
 import {createPlatformRegistry, DEFAULT_PLATFORM_REGISTRY} from '../../lib/runtime/platform-registry.mjs';
 import {ZETA_RUNTIME} from './fixtures/platforms/zeta.mjs';
@@ -61,7 +65,7 @@ function setup(t, options={}, kind='dir', dependencies={}) {
     const value=stats.get(file);
     if (value instanceof Error) throw value;
     if (!value) throw Object.assign(Error('missing'),{code:'ENOENT'});
-    return {mtimeMs:1,size:1,ino:1,mode:33188,isDirectory:()=>false,...value};
+    return {mtimeMs:1,size:1,ino:1,mode:33188,isDirectory:()=>false,isFile:()=>false,...value};
   };
   const scope={kind,roots,excludedRoots:excluded.map(dir=>path.join(cwd,dir)),gitCommonDir:kind==='repo'?gcd:null,description:cwd};
   const git=(dir,args)=> {
@@ -2504,4 +2508,224 @@ test('Claude subagent and bridge edits appear once with their counts, failures o
   assert.deepEqual(edits(await s.w.tick()),[['bridge','EDIT     repo/x +1 -1']]);
   s.append(file,[claudeTool(worker,s.cwd,'Edit',{file_path:x,old_string:'a',new_string:'b'}),claudeResult(worker,s.cwd,'call-Edit',{is_error:true})]);
   assert.deepEqual(edits(await s.w.tick()),[['bridge','TOOL!    Edit']]);
+});
+
+// Shell line counts read real files, so these tests use the real lstat.
+async function lineSetup(t,files={},{options={},listed}={}) {
+  const s=setup(t,options,'dir',{lstat:fsp.lstat}), at=name=>path.join(s.cwd,name);
+  const write=(name,data)=>{fs.mkdirSync(path.dirname(at(name)),{recursive:true});fs.writeFileSync(at(name),data);};
+  for(const [name,data] of Object.entries(files)) write(name,data);
+  s.files(listed ?? Object.keys(files));
+  const file=s.c('shell-lines');await s.w.start();
+  const scan=async()=>{s.advance(3000);return inferred(await shellActivity(s,file));};
+  const shown=async()=>(await scan()).map(e=>renderHuman(e,{width:200,color:false}).slice(16).replaceAll(/\n +/g,'\n'));
+  return {...s,at,write,scan,shown,file};
+}
+const rows=count=>Array.from({length:count},(_,i)=>`line ${i}\n`).join('');
+
+test('shell edits count lines since the previous scan, not since HEAD or the start',async t=>{
+  // The file is already dirty when watch attaches: only its present text is the baseline.
+  const s=await lineSetup(t,{a:'one\ndirty secret\n'});
+  s.write('a','one\ndirty secret\nthree\n');
+  assert.deepEqual(await s.shown(),['EDIT     repo/a +1']);
+  s.write('a','ONE\nthree\n');
+  const events=await s.scan();
+  assert.deepEqual(events.map(e=>e.counts),[[{added:1,removed:2}]]);
+  assert.equal(JSON.stringify(events).includes('secret'),false);
+  // Two writes between scans are one event with the combined numbers.
+  s.write('a','ONE\nthree\nfour\n');s.write('a','ONE\nthree\nfour\nfive\n');
+  assert.deepEqual(await s.shown(),['EDIT     repo/a +2']);
+});
+
+test('shell counts stay parallel to the sorted paths of each event',async t=>{
+  const s=await lineSetup(t,{z:'1\n',m:'1\n',b:'1\n2\n',gone:'1\n'});
+  s.write('z','1\n2\n3\n');s.write('m',Buffer.from([1,0,2]));s.write('b','1\n');fs.unlinkSync(s.at('gone'));
+  s.write('new','1\n2\n3\n4\n');s.write('empty','');
+  s.files(['z','new','m','empty','b']);
+  const events=await s.scan();
+  assert.deepEqual(events.map(e=>[e.kind,e.paths.map(p=>path.basename(p)),e.counts]),[
+    ['file_create',['empty','new'],[null,{added:4,removed:0}]],
+    ['file_change',['b','m','z'],[{added:0,removed:1},null,{added:2,removed:0}]],
+    ['file_delete',['gone'],undefined],
+  ]);
+});
+
+test('git add, commit and checkout between shell edits do not disturb the counts',async t=>{
+  const h=makeHomes(t), repo=path.join(h.root,'repo');fs.mkdirSync(repo);
+  const cwd=fs.realpathSync(repo), a=path.join(cwd,'a'), index=path.join(cwd,'.git','index');
+  const run=(...args)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.invalid','-c','core.hooksPath=/dev/null',...args],{cwd,stdio:'pipe'});
+  run('init','-q');fs.writeFileSync(a,'1\n');run('add','a');run('commit','-qm','one');
+  const file=h.writeRollout(['2026','11','11'],'rollout-git.jsonl',[meta('git-lines',cwd),msg('hello')],{mtime:TIME-300000});
+  let clock=TIME;
+  const w=createWatcher({options:{platforms:['codex'],tail:20},homes:{codex:h.codexHome},scope:{kind:'dir',roots:[cwd],excludedRoots:[],gitCommonDir:null},git:createGitRunner(),now:()=>clock});
+  t.after(()=>w.close());await w.start();
+  const counts=async()=>{
+    const before=fs.readFileSync(index);
+    clock+=3000;fs.appendFileSync(file,JSON.stringify(msg('shell'))+'\n');await w.tick();clock+=1000;
+    const out=inferred(await w.tick()).map(e=>[e.kind,e.counts]);
+    assert.deepEqual(fs.readFileSync(index),before);
+    return out;
+  };
+  fs.writeFileSync(a,'1\n2\n3\n');assert.deepEqual(await counts(),[['file_change',[{added:2,removed:0}]]]);
+  run('add','a');assert.deepEqual(await counts(),[]);
+  run('commit','-qm','two');
+  fs.writeFileSync(a,'1\n2\n3\n4\n');assert.deepEqual(await counts(),[['file_change',[{added:1,removed:0}]]]);
+  run('checkout','-q','HEAD~1','--','a');assert.deepEqual(await counts(),[['file_change',[{added:0,removed:3}]]]);
+});
+
+test('an edit shown from the log renews the baseline of the next shell edit',async t=>{
+  const s=await lineSetup(t,{a:'1\n'});
+  s.write('a','1\n2\n3\n4\n');
+  s.append(s.file,[{type:'event_msg',payload:{type:'item_completed',item:{type:'FileChange',changes:{a:{}}}}}]);
+  assert.deepEqual(await s.scan(),[]);
+  s.write('a','1\n2\n3\n4\n5\n');
+  assert.deepEqual(await s.shown(),['EDIT     repo/a +1']);
+});
+
+test('shell changes without countable lines show the name only',async t=>{
+  const big=Buffer.alloc(1048577,'x\n'), limit=Buffer.alloc(1048576,'x\n');
+  const s=await lineSetup(t,{target:'1\n',touched:'1\n',mode:'1\n',binary:Buffer.from([0,1]),latin:Buffer.from([0xe9,10]),
+    big,limit,'real/inner':'1\n'},{listed:['link','target','touched','mode','binary','latin','big','limit','linked/inner']});
+  // The baseline was taken before the links exist: both arrive as CREATE below.
+  fs.symlinkSync('target',s.at('link'));fs.symlinkSync('real',s.at('linked'));
+  fs.utimesSync(s.at('touched'),1,1);fs.chmodSync(s.at('mode'),0o755);
+  s.write('binary',Buffer.from([0,1,10]));s.write('latin',Buffer.from([0xe9,10,0xe9,10]));
+  s.write('big',Buffer.concat([big,Buffer.from('y\n')]));s.write('limit',Buffer.concat([limit.subarray(2),Buffer.from('y\n')]));
+  let events=await s.scan();
+  assert.deepEqual(events.map(e=>[e.kind,e.paths.map(p=>path.relative(s.cwd,p))]),[
+    ['file_create',['link','linked/inner']],['file_change',['big','binary','latin','limit','mode','touched']]]);
+  assert.deepEqual(events.map(e=>e.counts),[undefined,[null,null,null,{added:1,removed:1},null,null]]);
+  // Unknown earlier text gives no number, then the new text is the baseline.
+  for(const name of ['big','binary','latin']) s.write(name,'1\n');
+  fs.unlinkSync(s.at('link'));s.write('link','1\n');
+  events=await s.scan();
+  assert.deepEqual(events.map(e=>[e.kind,e.paths.length,e.counts]),[['file_change',4,undefined]]);
+  for(const name of ['big','binary','latin','link']) s.write(name,'1\n2\n');
+  events=await s.scan();
+  assert.deepEqual(events.map(e=>e.counts),[Array(4).fill({added:1,removed:0})]);
+});
+
+test('a changed final line ending counts as one changed line',async t=>{
+  const s=await lineSetup(t,{a:'1\n2'});
+  s.write('a','1\n2\n');assert.deepEqual(await s.shown(),['EDIT     repo/a +1 -1']);
+  s.write('a','1\n2\n3');assert.deepEqual(await s.shown(),['EDIT     repo/a +1']);
+});
+
+for(const moment of ['before','during'])test(`a file changed ${moment} its read never gives wrong numbers later`,async t=>{
+  const s=await lineSetup(t,{a:'1\n'}), open=fsp.open;
+  const mock=t.mock.method(fsp,'open',async function(file,...args){
+    if(file!==s.at('a')) return open.call(this,file,...args);
+    mock.mock.restore();
+    if(moment==='before') s.write('a','1\n2\n3\n4\n');
+    const handle=await open.call(this,file,...args), read=handle.read;
+    if(moment==='during') handle.read=async function(...rest){
+      handle.read=read;const result=await read.apply(this,rest);s.write('a','1\n2\n3\n4\n');return result;
+    };
+    return handle;
+  });
+  s.write('a','1\n2\n');
+  assert.deepEqual(await s.shown(),['EDIT     repo/a']);
+  assert.deepEqual(await s.shown(),['EDIT     repo/a']);
+  s.write('a','1\n2\n3\n4\n5\n');
+  assert.deepEqual(await s.shown(),['EDIT     repo/a +1']);
+});
+
+test('a content change that keeps its size and time still renews the baseline',async t=>{
+  const s=await lineSetup(t,{a:'1\n2\n'});
+  fs.utimesSync(s.at('a'),1000,1000);assert.deepEqual(await s.shown(),['EDIT     repo/a']);
+  s.write('a','3\n4\n');fs.utimesSync(s.at('a'),1000,1000);
+  assert.deepEqual(await s.scan(),[]);
+  s.write('a','3\n4\n5\n');assert.deepEqual(await s.shown(),['EDIT     repo/a +1']);
+});
+
+test('unreadable files never stop a scan and few files are open at once',async t=>{
+  const names=Array.from({length:100},(_,i)=>`f${String(i).padStart(3,'0')}`);
+  const s=await lineSetup(t,Object.fromEntries(names.map(name=>[name,'1\n']))), open=fsp.open;
+  let current=0, most=0;
+  t.mock.method(fsp,'open',async function(file,...args){
+    if(!String(file).startsWith(s.cwd)) return open.call(this,file,...args);
+    if(file===s.at('f050')) throw Object.assign(Error('denied'),{code:'EACCES'});
+    most=Math.max(most,++current);
+    const handle=await open.call(this,file,...args), close=handle.close;
+    handle.close=function(){current--;return close.call(this);};
+    return handle;
+  });
+  for(const name of names) s.write(name,'1\n2\n');
+  const [event]=await s.scan();
+  assert.deepEqual(event.counts,names.map(name=>name==='f050'?null:{added:1,removed:0}));
+  assert.equal(current,0);
+  assert.ok(most>1 && most<=WATCH_LIMITS.shellReadsAtOnce,`${most} files open at once`);
+});
+
+test('kept text stays within the total limit and is released on delete, switch-off and close',async t=>{
+  setFlagsFromString('--expose-gc');const gc=runInNewContext('gc');
+  const held=()=>{gc();return process.memoryUsage().arrayBuffers/1048576;}, start=held();
+  const mib=Buffer.alloc(1048576,'x\n'), names=Array.from({length:64},(_,i)=>`big${i}`);
+  const s=await lineSetup(t,Object.fromEntries(names.map(name=>[name,mib])));
+  assert.ok(held()-start>60 && held()-start<70,`${held()-start} MiB held`);
+  s.write('late','1\n');s.files([...names,'late']);
+  assert.deepEqual(await s.shown(),['CREATE   repo/late']);
+  // Deleting one file makes room; the unknown earlier text still gives no number.
+  fs.unlinkSync(s.at('big0'));await s.scan();
+  s.write('late','1\n2\n');assert.deepEqual(await s.shown(),['EDIT     repo/late']);
+  s.write('late','1\n2\n3\n');assert.deepEqual(await s.shown(),['EDIT     repo/late +1']);
+  assert.ok(held()-start<70);
+  s.files(null);for(let i=0;i<3;i++) await s.scan();
+  assert.ok(held()-start<10,`${held()-start} MiB held after switch-off`);
+  const other=await lineSetup(t,{a:mib,b:mib,c:mib,d:mib,e:mib,f:mib,g:mib,h:mib,i:mib,j:mib,k:mib,l:mib});
+  assert.ok(held()-start>11);await other.w.close();
+  assert.ok(held()-start<10,`${held()-start} MiB held after close`);
+});
+
+test('closing during a scan stops reading files',async t=>{
+  const names=Array.from({length:100},(_,i)=>`f${i}`), open=fsp.open;
+  const s=await lineSetup(t,Object.fromEntries(names.map(name=>[name,'1\n'])));
+  let reads=0;
+  t.mock.method(fsp,'open',function(file,...args){
+    if(String(file).startsWith(s.cwd) && !reads++) s.w.close();
+    return open.call(this,file,...args);
+  });
+  for(const name of names) s.write(name,'1\n2\n');
+  assert.deepEqual(await s.scan(),[]);
+  assert.ok(reads<=WATCH_LIMITS.shellReadsAtOnce,`${reads} files read`);
+});
+
+test('a spent comparing budget drops numbers for that scan only',async t=>{
+  const s=await lineSetup(t,{a:'1\n',b:'1\n',c:'1\n'});
+  let time=0;
+  const clock=t.mock.method(performance,'now',()=>time+=1000);
+  for(const name of ['a','b','c']) s.write(name,'1\n2\n');
+  const [event]=await s.scan();
+  assert.deepEqual(event.paths,['a','b','c'].map(s.at));
+  assert.equal(event.counts.filter(Boolean).length,1);
+  clock.mock.restore();
+  for(const name of ['a','b','c']) s.write(name,'1\n2\n3\n');
+  assert.deepEqual((await s.scan())[0].counts,Array(3).fill({added:1,removed:0}));
+});
+
+test('one long comparison stops when the budget runs out',async t=>{
+  // 500 separate replacements stay within the line limit but take many steps.
+  const s=await lineSetup(t,{a:rows(1000)});
+  let time=0;
+  t.mock.method(performance,'now',()=>time+=60);
+  s.write('a',rows(1000).replaceAll(/[02468]\n/g,'x\n'));
+  assert.deepEqual(await s.shown(),['EDIT     repo/a']);
+});
+
+test('JSON output detects the same shell changes without reading any file',async t=>{
+  const open=fsp.open;let reads=[];
+  t.mock.method(fsp,'open',function(file,...args){reads.push(String(file));return open.call(this,file,...args);});
+  const run=async argv=>{
+    reads=[];
+    const s=await lineSetup(t,{a:'1\n'},{options:parseWatchArgs(argv).options});
+    s.write('a','1\n2\n');s.write('b','1\n');s.files(['a','b']);
+    const events=await s.scan();
+    return {events,reads:reads.filter(file=>file.startsWith(s.cwd)).length};
+  };
+  const json=await run(['--json']), human=await run([]);
+  assert.equal(json.reads,0);assert.ok(human.reads>0);
+  assert.deepEqual(json.events.map(e=>[e.kind,e.counts]),[['file_create',undefined],['file_change',undefined]]);
+  assert.deepEqual(human.events.map(e=>[e.kind,e.counts]),[['file_create',[{added:1,removed:0}]],['file_change',[{added:1,removed:0}]]]);
+  const fields=events=>events.map(e=>Object.keys(JSON.parse(renderJson(e))));
+  assert.deepEqual(fields(json.events),fields(human.events));
 });

@@ -415,13 +415,13 @@ Run `arc watch` in an interactive terminal. Claude and Codex sessions are suppor
 | Sources | Supported platform transcripts and dispatch leases/artifacts. Codex Desktop sessions are excluded. |
 | Scope | Watch follows one selected Git worktree or the current directory outside Git. The picker lists linked worktrees regardless of location and selects the current worktree by default. Other worktrees are outside the selected scope. Events use the session working directory at the time of the event. Dispatches are matched by their workflow target or an in-scope session linked to the dispatch artifact |
 | Anchor | Dispatch history comes from the Mixed anchor home. If several candidates exist, watch shows `dispatch store ambiguous` and keeps showing other sources. |
-| Shown | Messages, SKILL and PLUGIN lines, dispatch records, and file changes. USER, AGENT and PROMPT messages are shown in full, with the role badge on its own line above the message when known. EDIT/CREATE/DELETE list all paths. Two or more paths are shown as `•` items, and a single path has no bullet. CREATE and EDIT show the lines added and removed after each file name. Other events use one line. |
+| Shown | Messages, SKILL and PLUGIN lines, dispatch records, and file changes. USER, AGENT and PROMPT messages are shown in full, with the role badge on its own line above the message when known. EDIT/CREATE/DELETE list all paths. Two or more paths are shown as `•` items, and a single path has no bullet. CREATE and EDIT show the lines added and removed after each file name when they are known. Other events use one line. |
 | Hidden | Tool and command outputs, skill definitions and arguments, and MCP arguments and results are hidden. Calls to ARC server tools display the command and allowlisted identifiers only. Reasoning appears only in verbose mode. Incomplete secret masking also applies to JSON. |
 | Read-only | No network or CLI except restricted Git discovery/listing; no writes |
 | Display | Watch opens full-screen by default in a TTY. While scrolled up, the view stays in place and `Jump to bottom (click)` appears above the status block. Click it or press End to follow new events again. Watch prints up to the 5000 most recent events back to the terminal on exit. `--inline`, `--json`, non-TTY output, and `TERM=dumb` keep the scrolling output. TTY/width wraps messages and file lists. In a TTY, the bottom status block shows the watched path and shows `working…` below it during a turn, until interrupted or idle for 5 minutes. JSON v1 preserves message lines and absolute paths. Other text is capped at 1000 code points. In a TTY, Watch restores the terminal after abnormal termination and exits with status `128+n` when terminated by signal number `n`. |
 | Keys | In full-screen, scroll with the mouse wheel, ↑/↓, PgUp/PgDn, Home, and End. Ctrl-L clears the screen in a TTY and also clears the retained event history in full-screen. Ctrl-C or a stop signal exits watch with status 0. |
 | Startup and history | After platform selection, the startup summary shows the scope, branch, platforms, and keys. Events appear below. |
-| Shell detection | Git file lists and metadata infer edits, including possible external edits or duplicates. Ignored paths, unchanged fingerprints and non-Git roots are missed. Watch disables shell detection above 20,000 files or after three consecutive listing failures. Inferred JSON events carry `inferred:true`. |
+| Shell detection | Git file lists and metadata infer edits, including possible external edits or duplicates. File contents are read only to count changed lines. Ignored paths, unchanged fingerprints and non-Git roots are missed. Watch disables shell detection above 20,000 files or after three consecutive listing failures. Inferred JSON events carry `inferred:true`. |
 
 In TUI menus, click a menu row to select it and run its action, click a checklist row to toggle it, or click a diagram card in Configure to open it. Use the mouse wheel to scroll through the menus. To select terminal text, hold Shift (Option in iTerm2) while dragging.
 
@@ -480,9 +480,19 @@ Commands, file changes, and tools
 
 CREATE shows the number of lines in the new file, such as `+12`. EDIT shows added and removed lines, such as `+12 -35`, and leaves out a side that is zero. Changing one line counts as `+1 -1`. The numbers cover that one change to that file, not a running total. DELETE shows no numbers.
 
-Only the file name appears when the session log does not give the numbers. Examples are changes found by shell detection, notebook edits, overwriting a file whose earlier content is not in the log, and, when the log has no diff, replacing every match or making several edits in one MultiEdit call.
+Changes found by shell detection have numbers too. Watch keeps the text of the files in memory and compares it with the text it read at the previous scan, so files that were already modified before watch started, `git add` and commits do not affect the numbers. Several quick changes to one file between two scans appear as one line with the combined numbers. The text is never written to disk.
 
-When a Claude log has no diff for any other edit, watch compares the old and new text of the edit. These numbers can differ slightly from the real change if the edited text starts or ends in the middle of a line. If the text is clearly not enough to count from, or too many lines differ, only the file name appears. The numbers are not included in `--json` or `arc_watch_events`.
+For shell detection, only the file name appears in these cases:
+
+- The earlier or present text is unknown, for example because the file could not be read or changed while it was being read.
+- The file is binary, is not valid UTF-8, or is a symbolic link or below one.
+- No line changed, such as after `touch` or a mode change.
+- The file is larger than 1 MiB, or the kept text of all watched worktrees would exceed 64 MiB.
+- Too many lines differ, or comparing the files of one scan takes longer than 0.2 seconds in total.
+
+For changes read from a session log, only the file name appears when the log does not give the numbers. Examples are notebook edits, overwriting a file whose earlier content is not in the log, and, when the log has no diff, replacing every match or making several edits in one MultiEdit call.
+
+When a Claude log has no diff for any other edit, watch compares the old and new text of the edit. These numbers can differ slightly from the real change if the edited text starts or ends in the middle of a line. If the text is clearly not enough to count from, or too many lines differ, only the file name appears. The numbers are not included in `--json` or `arc_watch_events`, and those two do not read file contents.
 
 Dispatch, decisions, and other events
 
