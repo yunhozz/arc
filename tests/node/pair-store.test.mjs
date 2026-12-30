@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import * as store from '../../lib/runtime/pair-store.mjs';
-import {PAIR_ID, SHA, member, pairHome, pairRecord} from './pair-fixtures.mjs';
+import {AT, PAIR_ID, SHA, member, pairHome, pairRecord} from './pair-fixtures.mjs';
 
 const message=(body,over={})=>({version:1,pairId:PAIR_ID,seq:1,from:'arc_implementer',to:'arc_tester',kind:'work_done',body,bodySha256:SHA('c'),source:'pair-tool',createdAt:'2026-12-29T00:00:00.000Z',...over});
 
@@ -171,4 +171,36 @@ test('staging fields are empty only until they are known',()=>{
  for(const good of [null,value,{...value,toFingerprint:SHA('e')},{...value,toFingerprint:SHA('e'),confirmCheckId:'check'}])assert.ok(store.validatePairRecord(pairRecord({staging:good})));
  for(const bad of [{...value,fromFingerprint:null},{...value,contentFingerprint:null},{...value,confirmCheckId:'check'},{...value,extra:1}])
   assert.throws(()=>store.validatePairRecord(pairRecord({staging:bad})),{code:'record_corrupt'});
+});
+
+test('question pairs hold a slot only for a native member without a live lease',()=>{
+ const holds=(members,leases=[],over={})=>store.pairSlotHolds({pairs:[pairRecord({kind:'draft-questions',recordMode:'pair-only',members,...over})],leases,host:'claude'}).map(entry=>entry.holds);
+ const asker=over=>member('arc_planner',{part:'asker',route:'native',dispatchId:'p-1',...over}),answerer=over=>member('arc_architect',{part:'answerer',start:'resume',route:'native',dispatchId:'a-1',...over});
+ const leases=[{dispatchId:'p-1',state:'running'},{dispatchId:'a-1',state:'completed'}];
+ assert.deepEqual(holds([asker(),answerer()],leases),[]);
+ assert.deepEqual(holds([asker(),answerer({attached:AT})],leases),[1]);
+ assert.deepEqual(holds([asker(),answerer({attached:AT,endedAt:AT})],leases),[]);
+ assert.deepEqual(holds([asker({route:'bridge'}),answerer({route:'bridge'})],leases.map(lease=>({...lease,state:'completed'}))),[]);
+ const free={routingRevision:null},none={dispatchId:null};
+ assert.deepEqual(holds([asker(none),answerer(none)],[],free),[1]);
+ assert.deepEqual(holds([asker(none),answerer({...none,attached:AT})],[],free),[2]);
+});
+
+test('a native writer in the same worktree blocks bridge answerers',()=>{
+ const target={realpath:'/repo',gitCommonDir:'/repo/.git'},native=pairRecord({members:[member('arc_implementer',{route:'native'}),member('arc_tester')]});
+ const busy=(pairs,writers=[],extra={})=>store.nativeWriterBusy({pairs,writers,target,...extra});
+ assert.equal(busy([native]),true);assert.equal(busy([native],[],{excludePairId:PAIR_ID}),false);
+ assert.equal(busy([pairRecord()]),false);assert.equal(busy([{...native,target:{...native.target,realpath:'/other'}}]),false);
+ assert.equal(busy([],[{dispatchId:'x',gitCommonDir:'/repo/.git'}]),true);assert.equal(busy([],[{dispatchId:'x',gitCommonDir:null}]),true);
+ assert.equal(busy([],[{dispatchId:'x',gitCommonDir:'/other/.git'}]),false);
+ assert.equal(busy([{...native,target:{...native.target,realpath:'/linked'}}],[{dispatchId:'impl-1',gitCommonDir:'/repo/.git'}]),false);
+});
+
+test('question scope and references have one exact shape',()=>{
+ const references=[{path:'docs/spec.md',version:4,sha256:SHA('a')}],questionScope={directories:['src/'],web:false,checkIds:[]};
+ const record=over=>pairRecord({kind:'draft-questions',recordMode:'pair-only',criteria:[],checks:[],allowedPaths:[],references,questionScope,...over});
+ const note={kind:'resume-note',seq:2,note:'ready'};
+ assert.ok(store.validatePairRecord(record()));assert.ok(store.validatePairRecord(record({references:[...references,note]})));
+ for(const bad of [{questionScope:null},{questionScope:{...questionScope,web:'no'}},{questionScope:{...questionScope,extra:1}},{references:[{path:'docs/spec.md'}]},{references:[{...note,seq:0}]},{references:[{...note,extra:1}]},{references:[{...references[0],path:'../spec.md'}]}])
+  assert.throws(()=>store.validatePairRecord(record(bad)),{code:'record_corrupt'});
 });

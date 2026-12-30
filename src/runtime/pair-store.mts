@@ -31,6 +31,9 @@ export type PairMessage={
  source:'pair-tool'|'bridge-result'|'relay';createdAt:string;
 };
 
+export type PairReference={path:string;version:string|number;sha256:string};
+export type QuestionScope={directories:string[];web:boolean;checkIds:string[]};
+
 type Dict=Record<string,unknown>;
 type EndState=Exclude<PairState,'open'|'paused'>;
 type Generation={generation:number;pid:number;startTime:string};
@@ -144,6 +147,19 @@ function validRequest(value:unknown) {
   && nullable(value.evidencePath,text) && nullable(value.limits,item=>text(item) || object(item));
 }
 
+const relativePath=(value:unknown)=>text(value) && !/^[A-Za-z]:|[\\\x00-\x1f]/.test(value)
+ && value.split('/').every(part=>!['','.','..'].includes(part));
+
+/** The approved documents of a question pair, and the notes that resumes added to them. */
+function validReference(value:unknown) {
+ return exact(value,'path version sha256')?relativePath(value.path) && (text(value.version) || integer(value.version)) && hash(value.sha256)
+  :exact(value,'kind seq note') && value.kind==='resume-note' && positive(value.seq) && text(value.note);
+}
+
+function validQuestionScope(value:unknown) {
+ return exact(value,'directories web checkIds') && array(value.directories,text) && typeof value.web==='boolean' && array(value.checkIds,text);
+}
+
 function validState(value:Dict) {
  if(value.state==='open')return value.pauseReason===null && value.endReason===null;
  if(value.state==='paused')return oneOf(value.pauseReason,PAUSE_REASONS) && value.endReason===null;
@@ -164,6 +180,7 @@ export function validatePairRecord(value:unknown):PairRecord {
    && text(criterion.id) && text(criterion.text) && (!Object.hasOwn(criterion,'deferToFinal') || typeof criterion.deferToFinal==='boolean'))
   || !array(value.checks,check=>exact(check,'id descriptor') && text(check.id) && object(check.descriptor))
   || !array(value.findings,object) || !array(value.allowedPaths,text) || !array(value.references,object) || !nullable(value.questionScope,object)
+  || (value.kind==='draft-questions' && (!array(value.references,validReference) || !validQuestionScope(value.questionScope)))
   || !exact(value.limits,'maxFixRounds maxRequests maxReads')
   || value.limits.maxFixRounds!==3 || !within(value.limits.maxRequests,1,10) || !nullable(value.limits.maxReads,reads=>within(reads,1,200))
   || !validMembers(value.members) || !validState(value) || !nullable(value.pausePending,object)
@@ -510,12 +527,26 @@ export function pairSlotHolds({pairs,leases,host,excludePairId}:{pairs:PairRecor
  const active=new Set(leases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state)).map(lease=>lease.dispatchId));
  const result:{pairId:string;state:PairState;holds:number}[]=[];
  for(const pair of pairs) {
-  if(pair.pairId===excludePairId || pair.host.platform!==host || !isLivePair(pair)
-   || !oneOf(pair.kind,['task-fix','final-test-fix','review-fix']))continue;
-  const expected=pair.members.every(member=>member.route==='bridge')?1:2;
-  const live=new Set(pair.members.flatMap(member=>member.dispatchId!==null && active.has(member.dispatchId)?[member.dispatchId]:[]));
-  const holds=Math.max(0,expected-live.size);
+  if(pair.pairId===excludePairId || pair.host.platform!==host || !isLivePair(pair) || pair.kind==='review-observation')continue;
+  const running=(member:PairMember)=>member.dispatchId!==null && active.has(member.dispatchId);
+  let holds:number;
+  if(pair.kind==='draft-questions'){
+   holds=pair.members.filter(member=>member.route==='native' && member.endedAt===null
+    && (member.part==='asker' || member.attached!==null) && !running(member)).length;
+  }else{
+   const expected=pair.members.every(member=>member.route==='bridge')?1:2;
+   holds=Math.max(0,expected-new Set(pair.members.filter(running).map(member=>member.dispatchId)).size);
+  }
   if(holds>0)result.push({pairId:pair.pairId,state:pair.state,holds});
  }
  return result;
+}
+
+/** Whether a native Implementer may be writing in the worktree. A lease outside a pair names no worktree, so its repository decides. */
+export function nativeWriterBusy({pairs,writers,target,excludePairId}:{
+ pairs:PairRecord[];writers:{dispatchId:string;gitCommonDir:string|null}[];target:{realpath:string;gitCommonDir:string};excludePairId?:string
+}):boolean {
+ return pairs.some(pair=>pair.pairId!==excludePairId && isLivePair(pair) && pair.target.realpath===target.realpath
+   && pair.members.some(member=>member.part==='fixer' && member.route==='native'))
+  || writers.some(({dispatchId,gitCommonDir})=>!pairOfDispatch(pairs,dispatchId) && (gitCommonDir===null || gitCommonDir===target.gitCommonDir));
 }

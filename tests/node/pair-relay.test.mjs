@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {appendMessage, createPairRecord, readPairRecord, claimGeneration, currentGeneration, listControls, writeBrief, writeControl, readControlResult, markSeen, createPairToken} from '../../lib/runtime/pair-store.mjs';
-import {composeTurnBrief, decidePairTurn, fixRoundsUsed, messageProblems, openQuestionIds, parsePairBlock, requestedChecks, reviewDiffPath, reviewTargets, runPairRelay, startPairRelay} from '../../lib/runtime/pair-relay.mjs';
+import {composeTurnBrief, decidePairTurn, fixRoundsUsed, messageProblems, openQuestionIds, parsePairBlock, questionTurnScope, requestedChecks, reviewDiffPath, reviewTargets, runPairRelay, startPairRelay} from '../../lib/runtime/pair-relay.mjs';
 import {AT, PAIR_ID, SHA, member, pairHome, pairRecord} from './pair-fixtures.mjs';
 import {fingerprintRequest} from '../../lib/runtime/store.mjs';
 import {installPsStub} from './fixtures/ps-stub.mjs';
@@ -2433,4 +2433,233 @@ test('a resume that meets a locked state is answered once and not repeated for t
  f.ports.cooperative=cooperative;
  assert.equal((await readControlResult(f.home,PAIR_ID,'staged')).decision,'hold');
  assert.equal((await f.run(3)).pauseReason,'record_held');
+});
+
+const P='arc_planner',A='arc_architect',S='arc_scouter';
+const bridgeAsker=(role=P)=>member(role,{part:'asker',dispatchId:'impl-1'});
+const scouter=member(S,{part:'answerer',start:'on-demand',dispatchId:null,prepare:{role:S,taskId:'draft'}});
+const architect=member(A,{part:'answerer',start:'resume',dispatchId:'arch-1'});
+const draft=(over={})=>pairRecord({kind:'draft-questions',taskId:'draft',recordMode:'pair-only',criteria:[],checks:[],allowedPaths:[],turn:{...pairRecord().turn,actor:P},
+ references:[{path:'docs/spec.md',version:4,sha256:SHA('a')}],questionScope:{directories:['src/'],web:false,checkIds:[]},members:[bridgeAsker(),scouter,architect],...over});
+const ask=(seq,to,over={})=>({kind:'question',seq,body:{to,questions:[{id:'Q'+seq,text:'t',reason:'r',refs:['docs/spec.md:10'],...over}]}});
+const tell=(seq,kind,over={})=>({kind:'answer',seq,body:{answers:[{questionId:'Q'+(seq-1),class:kind,text:'t',refs:['src/a.mjs:1'],command:null,exitCode:null,limits:null,...over}]}});
+const sent={kind:'submitted',body:{summary:'draft ready'}};
+const used=(to,count)=>Array.from({length:count},(_,i)=>({...request(i+1),from:P,to}));
+
+test('question pairs alternate and count requests for each answerer',()=>{
+ const decide=(message,over)=>decidePairTurn({pair:draft(over),message:{from:P,...message}});
+ const raised={maxFixRounds:3,maxRequests:6,maxReads:null};
+ assert.deepEqual(decide(ask(1,S),{requests:used(S,1)}),{type:'hand',to:S,next:'answer'});
+ assert.deepEqual(decide(ask(9,A),{requests:[...used(S,3),...used(A,1)]}),{type:'hand',to:A,next:'answer'});
+ assert.deepEqual(decide(ask(9,S),{requests:used(S,4)}),ended('escalated','request_limit_reached'));
+ assert.deepEqual(decide(ask(9,S),{requests:used(S,4),limits:raised}),{type:'hand',to:S,next:'answer'});
+ assert.deepEqual(decide(ask(9,A),{requests:used(A,4),limits:raised}),ended('escalated','request_limit_reached'));
+ for(const kind of ['cited','ambiguous','fact','unanswerable'])assert.deepEqual(decide({...tell(2,kind),from:A}),{type:'hand',to:P,next:'work'},kind);
+ assert.deepEqual(decide({...tell(2,'needs_change'),from:A}),ended('escalated','needs_change'));
+ assert.deepEqual(decide({...tell(2,'conflict'),from:A}),ended('escalated','criteria_conflict'));
+ assert.deepEqual(decide({...sent,seq:3}),ended('passed','submitted'));
+});
+
+test('question messages stay inside the role and the pair',()=>{
+ const fields=(actor,next,message,over={})=>{
+  const pair=draft({requests:next==='answer'?used(actor,1):[],turn:{...pairRecord().turn,seq:message.seq,actor,next},...over});
+  return messageProblems({pair,role:actor,seq:message.seq,kind:message.kind,body:message.body}).map(item=>item.field);
+ };
+ assert.deepEqual(fields(P,'work',ask(1,S)),[]);assert.deepEqual(fields(P,'work',{...sent,seq:1}),[]);
+ assert.deepEqual(fields(P,'work',ask(1,T)),['to']);
+ assert.deepEqual(fields(P,'work',ask(1,A,{refs:[]})),['questions']);
+ assert.deepEqual(fields(P,'work',ask(1,A,{text:'x'.repeat(2001)})),['questions']);
+ assert.deepEqual(fields(P,'work',{kind:'submitted',seq:1,body:{summary:'x'.repeat(2001)}}),['summary']);
+ assert.deepEqual(fields(P,'work',{kind:'work_done',seq:1,body:work}),['kind']);
+ assert.deepEqual(fields(S,'answer',tell(2,'fact')),[]);assert.deepEqual(fields(S,'answer',tell(2,'unanswerable',{refs:[]})),[]);
+ for(const [actor,kind,over] of [[S,'cited',{}],[A,'fact',{}],[S,'fact',{refs:[]}],[A,'conflict',{refs:['docs/spec.md:1']}]])
+  assert.deepEqual(fields(actor,'answer',tell(2,kind,over)),['answers'],kind);
+ const both=draft({requests:used(A,1),turn:{...pairRecord().turn,seq:2,actor:A,next:'answer'}});
+ assert.deepEqual(messageProblems({pair:both,role:A,...tell(2,'cited'),questionIds:['Q1','Q2']}).map(item=>item.field),['answers']);
+});
+
+test('a turn carries the approved scope and its own limits',()=>{
+ const pair=draft({requests:used(A,1)}),{references,questionScope}=pair;
+ assert.deepEqual(questionTurnScope(pair,P),{references,questionScope,maxReads:null,checks:[],requestsLeft:{[S]:3,[A]:2}});
+ assert.deepEqual([questionTurnScope(pair,S).maxReads,questionTurnScope(pair,A).maxReads,questionTurnScope(pair,A).requestsLeft],[30,10,null]);
+ assert.equal(questionTurnScope(draft({limits:{maxFixRounds:3,maxRequests:3,maxReads:50}}),S).maxReads,50);
+ assert.equal(questionTurnScope(pairRecord(),I),null);
+ assert.match(composeTurnBrief({pair,role:S,next:'answer',message:{...ask(1,S),from:P}}),/"directories":\["src\/"\]/);
+});
+
+async function questionRelay(t,record,replies,over={}){
+ const refuse=async()=>{throw Error('a draft pair reads no cooperative, Git or content state');};
+ const f=await relay(t,{replies,over:{cooperative:refuse,fileSet:refuse,content:refuse,snapshot:refuse,worktreeBusy:async()=>false,referenceHash:async()=>SHA('a'),...over}},record);
+ f.leases.set('arch-1',{...f.leases.get('impl-1'),dispatchId:'arch-1'});
+ await writeBrief(f.home,PAIR_ID,S,'Scouter assignment brief');
+ return f;
+}
+const questions=()=>[ask(1,S),tell(2,'fact'),ask(3,A),tell(4,'cited'),{...sent,seq:5}];
+/** Runs a check on every relay sleep; returning true cancels the pair once. */
+function stopWhen(f,check){
+ const {sleep}=f.ports;let stopped=false;
+ f.ports.sleep=async ms=>{await sleep(ms);if(!stopped&&await check()){stopped=true;await writeControl(f.home,PAIR_ID,{requestId:'stop',action:'cancel'});}};
+}
+
+test('a Planner asks a Scouter and an Architect and submits in one pair',async t=>{
+ const f=await questionRelay(t,draft(),questions()),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.endReason,pair.rounds.length],['passed','submitted',0]);
+ assert.deepEqual(pair.requests.map(entry=>[entry.to,entry.questionRef,entry.answerRef]),[[S,`pair:${PAIR_ID}:1`,`pair:${PAIR_ID}:2`],[A,`pair:${PAIR_ID}:3`,`pair:${PAIR_ID}:4`]]);
+ assert.deepEqual(f.calls.filter(([name])=>['run','resume'].includes(name)),[['run','test-1'],['resume','impl-1'],['resume','arch-1'],['resume','impl-1']]);
+ assert.ok(f.briefs[0].startsWith('Scouter assignment brief'));
+});
+
+for(const step of ['receive','validate','observe','prepare','hand'])test(`a question relay that dies before ${step} asks nothing twice`,async t=>{
+ const f=await questionRelay(t,draft(),questions());let hits=0;
+ await assert.rejects(f.run(1,{beforeStep:async name=>{if(name===step&&++hits===2)throw Error('crash');}}),/crash/);
+ const pair=await f.run(2);assert.deepEqual([pair.state,pair.requests.length],['passed',2]);
+ assert.equal(f.calls.filter(([name])=>name==='resume').length,3);
+});
+
+test('a bridge Scouter never starts beside a native Implementer',async t=>{
+ let busy=true;const f=await questionRelay(t,draft(),[ask(1,S),tell(2,'fact'),{...sent,seq:3}],{worktreeBusy:async()=>busy}),held=await f.run(1);
+ assert.deepEqual([held.state,held.pauseReason,held.attention.detail,f.calls],['paused','environment_blocked','worktree_busy',[]]);
+ busy=false;await writeControl(f.home,PAIR_ID,{requestId:'go',action:'resume'});
+ assert.equal((await f.run(2)).endReason,'submitted');
+});
+
+test('an Architect is not woken for a document that changed',async t=>{
+ const f=await questionRelay(t,draft(),[ask(1,A)],{referenceHash:async()=>SHA('f')}),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.pauseReason,pair.attention.detail,f.calls],['paused','content_changed','reference_changed:docs/spec.md',[]]);
+});
+
+test('a native drafter keeps working without a time limit',async t=>{
+ const members=[member(P,{part:'asker',route:'native',dispatchId:'impl-1',agentId:'a1',tokenHash:SHA('e'),attached:AT}),scouter];
+ const f=await questionRelay(t,draft({members}),[ask(1,S),tell(2,'fact')]),{readLease}=f.ports;
+ f.ports.readLease=async id=>id==='impl-1'?{...await readLease(id),route:'native',state:'running',nativeAgentId:'a1'}:readLease(id);
+ stopWhen(f,()=>f.ports.now()>Date.parse(AT)+1800000);
+ await appendMessage(f.home,{version:1,pairId:PAIR_ID,from:P,to:S,...ask(1,S),bodySha256:SHA('b'),source:'pair-tool',createdAt:AT});
+ await markSeen(f.home,PAIR_ID,P,{at:Date.parse(AT)+60000,waitingSince:null,seq:1});
+ const pair=await f.run(1);assert.deepEqual([pair.state,pair.endReason,pair.requests.length],['cancelled','orchestrator',1]);
+});
+
+test('an answerer whose wait ran out is woken before its turn',async t=>{
+ const members=[bridgeAsker(),member(S,{part:'answerer',route:'native',start:'on-demand',dispatchId:'sc-1',agentId:'s1',tokenHash:SHA('e'),attached:AT})];
+ const f=await questionRelay(t,draft({members}),[ask(1,S)]),old=Date.parse(AT)-3900001;let live;
+ f.leases.set('sc-1',{...f.leases.get('impl-1'),dispatchId:'sc-1',route:'native',state:'running',nativeAgentId:'s1'});
+ await markSeen(f.home,PAIR_ID,S,{at:old,waitingSince:old,seq:0});
+ stopWhen(f,async()=>{live=await readPairRecord(f.home,PAIR_ID);return live.attention!==null;});
+ await f.run(1);
+ assert.deepEqual([live.attention.code,live.attention.role,live.members[1].attached],['wake_member',S,null]);
+});
+
+test('a question pair resumed with a note keeps its approved documents and finishes',async t=>{
+ const held={kind:'hold',seq:2,body:{reason:'environment_blocked',detail:'d',needs:'n'}},hashed=[];
+ const f=await questionRelay(t,draft(),[ask(1,S),held,{...tell(3,'fact',{questionId:'Q1'})},ask(4,A),tell(5,'cited'),{...sent,seq:6}],
+  {referenceHash:async file=>{hashed.push(file);return SHA('a');}});
+ const briefs=[],{resumeDispatch}=f.ports;
+ f.ports.resumeDispatch=async(id,brief)=>{briefs.push([id,brief]);return resumeDispatch(id,brief);};
+ assert.deepEqual([(await f.run(1)).pauseReason,(await readPairRecord(f.home,PAIR_ID)).attention.code],['environment_blocked','member_hold']);
+ await resumePair(f,'silent');assert.equal((await f.run(2)).state,'paused');
+ await resumePair(f,'noted',{note:'The folder is readable now.'});
+ const pair=await f.run(3),note={kind:'resume-note',seq:3,note:'The folder is readable now.'};
+ assert.deepEqual([pair.state,pair.endReason,pair.references],['passed','submitted',[...draft().references,note]]);
+ assert.deepEqual(questionTurnScope(pair,P).references,draft().references);
+ assert.deepEqual([...new Set(hashed)],['docs/spec.md']);
+ assert.deepEqual(briefs.map(([id])=>id),['test-1','impl-1','arch-1','impl-1']);
+ assert.match(briefs[0][1],/The folder is readable now\./);assert.match(briefs[0][1],/"kind":"question","seq":1/);
+ assert.deepEqual(pair.requests.map(entry=>entry.answerRef),[3,5].map(seq=>`pair:${PAIR_ID}:${seq}`));
+});
+
+test('a changed document lets the pair resume only when it is back',async t=>{
+ let current=SHA('f');
+ const f=await questionRelay(t,draft(),[ask(1,A),tell(2,'cited'),{...sent,seq:3}],{referenceHash:async()=>current});
+ assert.equal((await f.run(1)).pauseReason,'content_changed');
+ for(const [index,value] of [SHA('f'),null].entries()){
+  current=value;await resumePair(f,'early-'+index);
+  assert.deepEqual([(await f.run(index+2)).state,(await readControlResult(f.home,PAIR_ID,'early-'+index)).code],['paused','resume_condition_unmet']);
+ }
+ current=SHA('a');await resumePair(f,'back');
+ assert.equal((await f.run(4)).endReason,'submitted');
+});
+
+test('the conditions of an answerer are checked again right before its turn starts',async t=>{
+ let hash=SHA('a');
+ const f=await questionRelay(t,draft(),[ask(1,A),tell(2,'cited'),{...sent,seq:3}],{referenceHash:async()=>hash});
+ const held=await f.run(1,{beforeStep:async name=>{if(name==='hand')hash=SHA('f');}});
+ assert.deepEqual([held.pauseReason,held.turn.actor,held.turn.step,f.calls],['content_changed',A,'hand',[]]);
+ hash=SHA('a');await resumePair(f,'back');assert.equal((await f.run(2)).endReason,'submitted');
+});
+
+test('a refused resume of an answerer pauses with its code and no new role',async t=>{
+ const f=await questionRelay(t,draft(),[ask(1,A)],{resumeDispatch:async()=>({decision:'hold',reasons:[{code:'session_missing'}]})}),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.pauseReason,pair.attention.detail,pair.turn.actor,f.calls],['paused','environment_blocked','session_missing',A,[]]);
+});
+
+test('a woken answerer gets its turn once and the wake is no absence',async t=>{
+ const members=[bridgeAsker(),member(A,{part:'answerer',route:'native',start:'resume',dispatchId:'arch-1',agentId:'s1',tokenHash:SHA('e'),attached:new Date(Date.parse(AT)+1).toISOString()})];
+ const f=await questionRelay(t,draft({members}),[ask(1,A),{...sent,seq:3}]),waitingSince=Date.parse(AT)+2,wakes=[],{readLease}=f.ports;
+ f.ports.readLease=async id=>id==='arch-1'?{...await readLease(id),route:'native',state:'running',nativeAgentId:'s1'}:readLease(id);
+ await f.ports.sleep(3900003);await markSeen(f.home,PAIR_ID,A,{at:waitingSince,waitingSince,seq:0});
+ const {sleep}=f.ports;
+ f.ports.sleep=async ms=>{
+  await sleep(ms);const live=await readPairRecord(f.home,PAIR_ID);
+  if(live.attention?.code==='wake_member'&&!wakes.length){wakes.push(live.attention.role);await writeControl(f.home,PAIR_ID,{requestId:'woken',action:'attach',role:A,agentId:'s1',tokenHash:SHA('f')});}
+  if(live.turn.actor===A&&live.turn.status==='active')await appendMessage(f.home,messageOf({...tell(2,'cited'),from:A,to:P}));
+ };
+ const absences=[],pair=await f.run(1,{beforeStep:async()=>{absences.push((await readPairRecord(f.home,PAIR_ID)).members[1].absences);}});
+ assert.deepEqual([pair.endReason,wakes,Math.max(...absences)],['submitted',[A],0]);
+});
+
+test('requests taken over from an earlier pair count but are no messages of this pair',async t=>{
+ const earlier=used(S,3).map((entry,i)=>({...entry,id:'E'+i,questionRef:`pair:pair-ffffffffffff:${i+1}`,answerRef:`pair:pair-ffffffffffff:${i+2}`}));
+ const hold={kind:'hold',seq:1,body:{reason:'environment_blocked',detail:'d',needs:'n'}};
+ const f=await questionRelay(t,draft({requests:earlier}),[hold,ask(2,A),tell(3,'cited'),ask(4,S)]);
+ const briefs=[],{resumeDispatch}=f.ports;
+ f.ports.resumeDispatch=async(id,brief)=>{briefs.push(brief);return resumeDispatch(id,brief);};
+ assert.equal((await f.run(1)).attention.code,'member_hold');await resumePair(f,'go',{note:'ready'});
+ const pair=await f.run(2);
+ assert.match(briefs[0],/instructions\):\nnull\n/);
+ assert.deepEqual([pair.state,pair.endReason,pair.requests.length],['escalated','request_limit_reached',5]);
+});
+
+test('question turns tell each role its own message kinds',()=>{
+ const brief=(role,next)=>composeTurnBrief({pair:draft(),role,next,message:null});
+ assert.match(brief(P,'work'),/"requestsLeft":\{"arc_scouter":3,"arc_architect":3\}/);
+ assert.match(brief(P,'work'),/kind submitted/);assert.match(brief(P,'work'),/to, questions\[/);
+ assert.match(brief(S,'answer'),/"maxReads":30/);assert.match(brief(S,'answer'),/fact/);
+ assert.match(brief(A,'answer'),/"maxReads":10/);assert.match(brief(A,'answer'),/needs_change/);
+ for(const role of [P,S,A])assert.ok(!/tokenHash|fixedFindingIds/.test(brief(role,role===P?'work':'answer')));
+});
+
+test('the real ports read approved documents and native writers of the worktree',{skip:process.platform==='win32'},async t=>{
+ const {openFixture}=await import('./pair-fixtures.mjs'),{createHash}=await import('node:crypto');
+ const {readLease,writeLease,writeRepositoryRecord}=await import('../../lib/runtime/role-dispatch-store.mjs');
+ const {f}=await openFixture(t,{fixer:'claude'}),{cwd,userHome}=f;
+ await fs.writeFile(path.join(userHome,'.arc/mcp/config.json'),JSON.stringify({env:f.env}));
+ await fs.mkdir(path.join(cwd,'docs'),{recursive:true});await fs.writeFile(path.join(cwd,'docs/spec.md'),'spec\n');
+ const observed=await observeCooperativeTarget(cwd),now=new Date().toISOString();
+ const target={realpath:observed.realpath,gitCommonDir:observed.gitCommonDir,head:observed.head};
+ const native=(role,over)=>member(role,{route:'native',dispatchId:null,agentId:'agent-'+role,attached:new Date(Date.now()+1000).toISOString(),...over});
+ const base=draft({cwd,target,createdAt:now,turn:{...pairRecord().turn,actor:P,startedAt:now},
+  members:[native(P,{part:'asker'}),scouter,native(A,{part:'answerer',start:'resume'})],references:[{path:'docs/spec.md',version:4,sha256:'sha256:'+createHash('sha256').update('spec\n').digest('hex')}]});
+ const start=async(pairId,record,messages)=>{
+  await createPairRecord(userHome,{...base,...record,pairId});
+  for(const message of messages)await appendMessage(userHome,messageOf({to:null,...message},{pairId,createdAt:now}));
+  let generation=0;
+  return async beforeStep=>{await claimGeneration(userHome,pairId,{generation:++generation,pid:generation,startTime:'s'},()=>false);return runPairRelay({userHome,pairId,generation,beforeStep});};
+ };
+ const documents=await start(PAIR_ID,{},[{...ask(1,A),from:P},{...tell(2,'cited'),from:A},{...sent,seq:3,from:P}]);
+ for(const change of [()=>fs.writeFile(path.join(cwd,'docs/spec.md'),'other\n'),()=>fs.rm(path.join(cwd,'docs/spec.md')),
+  async()=>{await fs.writeFile(path.join(cwd,'moved.md'),'spec\n');await fs.symlink('../moved.md',path.join(cwd,'docs/spec.md'));}]){
+  await change();assert.equal((await documents()).attention.detail,'reference_changed:docs/spec.md');
+  await writeControl(userHome,PAIR_ID,{requestId:'go-'+Math.random().toString(36).slice(2),action:'resume'});
+ }
+ await fs.rm(path.join(cwd,'docs/spec.md'));await fs.writeFile(path.join(cwd,'docs/spec.md'),'spec\n');
+ assert.equal((await documents()).endReason,'submitted');
+ const [dispatchId]=(await fs.readdir(path.join(f.claudeHome,'arc-role-dispatch'))).filter(name=>/^[^.]+\.json$/.test(name)).map(name=>name.slice(0,-5));
+ const lease=await readLease(f.claudeHome,dispatchId),outcome=async(pairId,record)=>{
+  const run=await start(pairId,{taskId:'other',...record},[{...ask(1,S),from:P}]);
+  try{return (await run(name=>{if(name==='hand')throw Error('started');})).attention.detail??'held';}catch(error){return error.message;}
+ };
+ assert.notEqual(await outcome('pair-aaaaaaaaaaaa',{}),'worktree_busy');
+ await writeLease(f.claudeHome,{...lease,state:'running',nativeAgentId:'writer'},{now:Date.now()});
+ assert.equal(await outcome('pair-bbbbbbbbbbbb',{}),'worktree_busy');
+ await writeRepositoryRecord(f.claudeHome,dispatchId,{repository:'/other/.git'});
+ assert.notEqual(await outcome('pair-cccccccccccc',{}),'worktree_busy');
 });

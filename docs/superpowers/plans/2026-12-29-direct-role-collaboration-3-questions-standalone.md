@@ -9,14 +9,16 @@
 **Tech Stack:** Node.js ESM, TypeScript(`src/runtime/*.mts`), `node:test`, Python `unittest`(기존 계약 테스트). 새 의존성은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-29-direct-role-collaboration-design.md`
-- version 6, SHA-256 `d19f406309f2b20e1adc7d84462b5794f05629383f944d821ca442eb7623dbfa`
-- version 1–5는 승인됨(`user-plan-approval-2026-12-29`). version 6의 차이는 설치 때의 Claude 허용 규칙(U12, O18)이며 P3-T9의 백업과 비교에 넣었다. U11(사용량 비교)은 version 5에 있다.
+- version 10, SHA-256 `ac45bf44f426dc679d75fa1902fc57799ad104cb424b430af61156e08bf36f10`
+- 모든 version이 승인됨. version 7–10의 차이는 plan 1과 plan 2가 구현했다. U11(사용량 비교)은 version 5, U12(설치 때의 Claude 허용 규칙)는 version 6에 있다.
 
-**앞선 plan** (둘 다 version 2. version 1은 승인됨)
-- plan 1: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`, SHA-256 `dce34891def2efe9664c701072f29a88f5bbec0a6b836e7e0250f0b252b9e13c`
-- plan 2: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-2-final-stage.md`, SHA-256 `1262665791a2e83255aed60cbb4908edfbefb2b4f8de187c7fd0da78143a3fc5`
+**앞선 plan** (모든 작업이 commit됨)
+- plan 1: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`, version 8, SHA-256 `5dcd6f12bef32a6ad54319d20f8f5c6a866a1c2460beff9f3cda7889909e96ce`
+- plan 2: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-2-final-stage.md`, version 7, SHA-256 `442e5a61fcad57fd7972a516e5f898a007fad9bf90aee7dce794ae84cedaeda4`
 
-**대상:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 2의 모든 작업이 수락되고 commit된 HEAD다. 실행을 시작할 때 SHA를 handoff 기록에 적는다.
+**이 plan의 상태:** version 3. 바뀐 내용은 `개정 이력`에 있다. 이 plan의 코드 예시가 앞 plan의 실제 코드와 다르면 앞 plan의 동작을 유지하고 차이를 보고한다.
+
+**대상:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 2의 마지막 commit `6ffae6dbb0936bdbac679f90bcb62151945c4aa3`이다.
 
 **위치 표기:** 행 번호는 `67f928a795ec1ba86bec28153f3d578d81933c7f` 기준이다. 앞 plan이 행을 옮기므로 함께 적은 함수 이름이나 문장으로 찾는다.
 
@@ -108,7 +110,7 @@
 - Shared: `MANIFEST.sha256` (in-task), `baselineHash` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred)
 
 **Interfaces:**
-- Consumes: plan 2의 `end`, `roleOf`, `requests[]` 기록, `openQuestionIds`와 `messageProblems`의 `questionIds`, `attention.code: 'wake_member'`
+- Consumes: plan 2의 `ended`(판정 값을 만드는 함수. `end`는 전달 프로그램을 끝내는 다른 함수다), `roleOf`, `requests[]` 기록, `openQuestionIds`와 `messageProblems`의 `questionIds`, `attention.code: 'wake_member'`
 - Produces:
 
 ```ts
@@ -129,7 +131,7 @@ export function nativeWriterBusy(input:{pairs:PairRecord[];writers:{dispatchId:s
 
 **Spec과 AC:** 4.2, 4.4, 4.5(시간), 4.6 ④⑤, 4.9(자리). AC3의 ④⑤, AC7의 질문 짝
 
-- [ ] **1단계: 실패하는 판정 테스트.** `tests/node/pair-relay.test.mjs`에 더한다. `pair-store.mjs` import에 `markSeen`을, `pair-relay.mjs` import에 `questionTurnScope`를 추가한다. `T`, `I`, `R`, `request`, `ended`, `relay`는 앞 plan의 도우미다.
+- [x] **1단계: 실패하는 판정 테스트.** `tests/node/pair-relay.test.mjs`에 더한다. `pair-store.mjs` import에 `markSeen`을, `pair-relay.mjs` import에 `questionTurnScope`를 추가한다. `T`, `I`, `R`, `request`, `ended`, `relay`는 앞 plan의 도우미다.
 
 ```js
 const P='arc_planner',A='arc_architect',S='arc_scouter';
@@ -185,7 +187,7 @@ test('a turn carries the approved scope and its own limits',()=>{
 });
 ```
 
-- [ ] **2단계: 실패하는 동작 테스트.** 같은 파일에 더한다.
+- [x] **2단계: 실패하는 동작 테스트.** 같은 파일에 더한다.
 
 ```js
 async function questionRelay(t,record,replies,over={}){
@@ -285,9 +287,9 @@ test('question scope and references have one exact shape',()=>{
 });
 ```
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs`. 예상: `questionTurnScope` export가 없어 `pair-relay`가 실패하고, `pair-store`는 새 테스트 셋만 실패한다.
+- [x] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs`. 예상: `questionTurnScope` export가 없어 `pair-relay`가 실패하고, `pair-store`는 새 테스트 셋만 실패한다.
 
-- [ ] **4단계: 판정 구현.**
+- [x] **4단계: 판정 구현.**
 
 ```ts
 const isQuestionKind=(kind:PairKind)=>kind==='draft-questions';
@@ -296,11 +298,11 @@ export const requestLimit=(pair:PairRecord,role:string)=>role==='arc_scouter'?pa
 const requestsTo=(pair:PairRecord,role:string)=>pair.requests.filter(entry=>entry.to===role).length;
 function decideQuestion(pair:PairRecord,message:PairMessage):PairDecision{
  const body=message.body as Record<string,any>;
- if(message.kind==='submitted')return end('passed','submitted');
+ if(message.kind==='submitted')return ended('passed','submitted');
  // The current question is already in requests[] when it is judged.
- if(message.kind==='question')return requestsTo(pair,body.to)>requestLimit(pair,body.to)?end('escalated','request_limit_reached'):{type:'hand',to:body.to,next:'answer'};
+ if(message.kind==='question')return requestsTo(pair,body.to)>requestLimit(pair,body.to)?ended('escalated','request_limit_reached'):{type:'hand',to:body.to,next:'answer'};
  const stop=body.answers.map((answer:Record<string,any>)=>QUESTION_STOPS[answer.class]).find(Boolean);
- return stop?end('escalated',stop):{type:'hand',to:roleOf(pair,'asker')!,next:'work'};
+ return stop?ended('escalated',stop):{type:'hand',to:roleOf(pair,'asker')!,next:'work'};
 }
 ```
 
@@ -316,7 +318,13 @@ function decideQuestion(pair:PairRecord,message:PairMessage):PairDecision{
 
 `sendPairMessage`와 전달 프로그램은 plan 2처럼 `openQuestionIds`의 값을 `questionIds`로 넘긴다.
 
-- [ ] **5단계: 차례와 기록 구현.** plan 1의 단계 이름과 저장 순서를 그대로 쓴다.
+앞 plan의 코드에서 함께 바꾸는 곳:
+  - `MESSAGE_KINDS`에 `submitted`를 더해 bridge의 결과에서도 읽는다. `expectedKinds`와 `composeTurnBrief`의 본문 안내에 질문 짝의 메시지 종류를 더한다.
+  - `requireSupported`는 `pair-only`의 `draft-questions`를 받는다. `review-observation`은 P3-T6까지 `kind_unsupported`다.
+  - `recordMode`가 `pair-only`인 수정 짝의 분기(내용 지문 읽기, 회차 무효 처리, 통과 직전 확인, 재개 때의 확인)는 질문 짝에서 실행하지 않는다. 질문 짝은 `rounds[]`를 만들지 않는다.
+  - 재개할 때 붙는 `{kind: 'resume-note', seq, note}`는 질문 짝의 `references[]`에도 들어간다. `validatePairRecord`는 승인 문서 형식과 이 형식만 받는다. `questionTurnScope`의 `references`와 `referenceHash` 비교에는 승인 문서만 넣는다. `your_turn.references`의 처리는 그대로다. `resume`에 `note`를 준 질문 짝이 이어서 끝나는 테스트를 더한다.
+
+- [x] **5단계: 차례와 기록 구현.** plan 1의 단계 이름과 저장 순서를 그대로 쓴다.
 
 | 단계 | 질문 짝에서 하는 일 |
 |---|---|
@@ -335,7 +343,7 @@ function decideQuestion(pair:PairRecord,message:PairMessage):PairDecision{
   - `nativeWriterBusy`: 살아 있는 짝의 native `fixer`는 `target.realpath`로 비교한다. 짝에 든 dispatch는 `writers`에서 뺀다. 짝 밖의 lease에는 worktree 기록이 없으므로 같은 저장소이거나 저장소를 모르면 사용 중으로 본다.
   - 실제 port: `writers`는 끝나지 않았고 시작된 native Implementer lease와 `readRepositoryRecord`로 만든다. `referenceHash`는 worktree 안의 파일을 `openNoFollow`로 읽는다.
 
-- [ ] **6단계: GREEN 확인.** `runtime-exports.json`에 새 이름을 더하고 BUILD, MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
+- [x] **6단계: GREEN 확인.** `runtime-exports.json`에 새 이름을 더하고 BUILD, MANIFEST를 실행한다. 이어 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.mjs tests/node/pair-store.test.mjs tests/node/pair-gates.test.mjs tests/node/pair-service.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/runtime-core.test.mjs tests/node/role-routing-publish.test.mjs tests/node/runtime-ts-contract.test.mjs tests/node/mcp-pair-server.test.mjs tests/node/mcp-tools.test.mjs
@@ -378,7 +386,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/pair-relay.test.m
   - Planner `asker/now`, Scouter `answerer/on-demand`, Architect `answerer/resume`
   - `references`는 그 파일의 실제 SHA-256, `questionScope: {directories: ['src/'], web: false, checkIds: []}`
 
-- [ ] **2단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 더한다. 기존 `unsupported combinations never open`의 첫 경우는 `{kind:'review-observation'}`로 바꾼다.
+- [ ] **2단계: 실패하는 테스트.** `tests/node/pair-service.test.mjs`에 더한다. 기존 `unsupported combinations never open`의 첫 경우와 `tests/node/mcp-tools.test.mjs`의 `kind: 'draft-questions'`는 `review-observation`으로 바꾼다.
 
 ```js
 const allowRun=async({dispatchId})=>({decision:'allow',dispatchId,routeStatus:'starting'});
@@ -456,6 +464,8 @@ test('a question turn shows its scope and the requests left',async t=>{
  const fix=await nativePair(t);assert.equal((await fix.call(waitPairTurn,{tokens:[fix.tokens.fixer],waitMs:0})).scope,null);
 });
 ```
+
+  - `a review pair resumes its bridge Reviewer and confirmer through the detached relay`는 `final-0`과 `review-0`을 그대로 써서, 같은 테스트를 동시에 실행하면 bridge의 임시 폴더가 겹친다. 이 테스트가 재개하는 dispatch ID를 실행마다 다르게 만들고, 두 번 동시에 실행해 확인한다.
 
 - [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-service.test.mjs`. 예상: `kind_unsupported`로 거부되고 `scope`가 없어 새 테스트가 실패한다.
 
@@ -686,6 +696,8 @@ test('question and standalone pair documentation matches the runtime', async () 
 
   > If the Architect cannot be woken, do not create another one. Cancel the pair, answer the recorded question through Orchestrator, and open a new pair without the Architect using `previousPairId`.
 
+  `pair_wait`의 `your_turn` 필드 목록에 `diffPath`와 `scope`를 더하고, `scope`가 질문 짝에만 있고 수정 짝에서는 null이라는 점을 적는다.
+
   지원 범위 문장은 다음으로 바꾼다.
 
   > This release opens pairs for task, final-mode Tester and Reviewer corrections and for drafting questions, under mixed routing and, with native roles only, in standalone mode. Handle observation requests through Orchestrator as before.
@@ -724,15 +736,15 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-e
 **목표와 범위:** 세 역할에 메시지 도구와 짝 조각을 주고, spec 4.14의 조각·정책 문구와 `SKILL.md`를 고친다. Reviewer 문장은 P3-T7에 둔다.
 
 **Files:**
-- 변경: `lib/prompts/agent-fragments.json:82,106`과 대상 여섯, `lib/prompts/render.mjs`(`EXPECTED`), `lib/policy/role-policy.json:266,288`, `{claude,codex}/agents/arc-{scouter,architect,planner}.md`, 네 플랫폼의 `skill/SKILL.md`(plan 2가 더한 짝 문장의 뒤와 참조 표의 `pair-collaboration` 행)
+- 변경: `lib/models/profiles.mjs`(`tools`, `olderTools`), `claude/skill/scripts/model_config.py`(`ROLE_TOOLS`), `lib/prompts/agent-fragments.json:82,106`과 대상 여섯, `tester.verification-steps`, `lib/prompts/render.mjs`(`EXPECTED`), `lib/policy/role-policy.json:266,288`, `{claude,codex}/agents/arc-{scouter,architect,planner}.md`, 네 플랫폼의 `skill/SKILL.md`(plan 2가 더한 짝 문장의 뒤와 참조 표의 `pair-collaboration` 행)
 - 생성: 네 플랫폼의 `agents/*.md`와 `skill/references/{coordination,planning,handoff,handoff-prep,commit,verification}.md`의 정책 블록
 - 변경 없음: `role.scouter-read-only`, `scope.non-escalation`, `git.specialists-deny`(권한과 금지가 그대로)
-- 테스트: `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`(`role-policy.json` 두 항목), `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py:19-21`, `MANIFEST.sha256`
+- 테스트: `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`(`role-policy.json` 두 항목), `tests/node/fixtures/rule-pins.json`, `tests/node/models.test.mjs`, `tests/node/preset.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/test_claude_payload.py:19-21`, `tests/test_arc_policy.py`, `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B5
 - After: P3-T2, P3-T4
-- Paths: `lib/prompts/`, `lib/policy/role-policy.json`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, 네 플랫폼의 `skill/SKILL.md`와 정책 블록이 있는 여섯 참조 문서, `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`, `tests/node/fixtures/rule-pins.json`, `tests/test_claude_payload.py`
+- Paths: `lib/models/profiles.mjs`, `claude/skill/scripts/model_config.py`, `lib/prompts/`, `lib/policy/role-policy.json`, `claude/agents/`, `codex/agents/`, `gemini/agents/`, `grok/agents/`, 네 플랫폼의 `skill/SKILL.md`와 정책 블록이 있는 여섯 참조 문서, `tests/node/agent-fragments.test.mjs`, `tests/node/role-policy.test.mjs`, `tests/node/fixtures/instruction-contracts.json`, `tests/node/fixtures/rule-pins.json`, `tests/node/models.test.mjs`, `tests/node/preset.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/test_claude_payload.py`, `tests/test_arc_policy.py`
 - Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
 - Serial reason: 문구가 P3-T4의 `#pair-questions`를 가리키고, `rule-pins`와 `composite-instructions`가 두 작업의 글을 함께 읽는다.
 
@@ -742,7 +754,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-e
 
 **Spec과 AC:** 4.11, 4.14, 5.3, J46. AC11
 
-- [ ] **1단계: 실패하는 테스트.** `the pair fragment reaches only the roles that can join a pair`의 기대 목록을 다음으로 바꾸고 테스트를 하나 더한다. `tests/test_claude_payload.py`의 `EXPECTED`에서 세 역할의 도구 목록 끝에 두 도구를 더한다.
+- [ ] **1단계: 실패하는 테스트.** `the pair fragment reaches only the roles that can join a pair`의 기대 목록을 다음으로 바꾸고 테스트를 하나 더한다. `tests/test_claude_payload.py`의 `EXPECTED`에서 세 역할의 도구 목록 끝에 두 도구를 더한다. `models`, `preset`, `role-bridge-args`, `role-bridge-run`의 도구 목록 기대값도 여섯 역할로 넓힌다. 두 도구가 없는 이전 설치본의 세 역할은 모델 변경과 upgrade가 되고, 그 밖의 도구 목록은 지금처럼 거부되는지 plan 2의 Reviewer 테스트와 같은 방식으로 확인한다.
 
 ```js
   const roles = ['architect', 'implementer', 'planner', 'reviewer', 'scouter', 'tester'];
@@ -769,9 +781,10 @@ test('drafting roles and the Scouter know their question pair', async () => {
 | `drafting.exploration-budget` | `…instead of exploring yourself.` | ``When the brief assigns a pair with a Scouter, send that request to the Scouter as a pair `question` instead; it does not extend your own budget.`` |
 | `scouter.research-brief` | `…who routes decisions and handoffs.` | ``In an assigned question pair, answer the asking role with pair `answer` messages: facts with sources only, within the turn's `scope`. Your final report still goes to Orchestrator.`` |
 | `role.architect-draft-only`, `role.planner-draft-only` | `…without draft prose or excerpts.` | ``Exception: in an assigned question pair, send your questions, answers and one `submitted` message to the pair, still without draft prose or excerpts.`` |
+| `tester.verification-steps` | `…report a missing value as a missing required input.` | ``In an assigned pair, a turn's `finalScope: staged` is not a brief value: it asks you to run that turn's `checkIds` on the staged files, whose content already passed.`` |
 | 네 `SKILL.md` | plan 2의 `Open a pair the same way for a final follow-up task…` | `Open a question pair with a Scouter when you assign an Architect response, a spec draft or a plan draft; for a Planned or Architectural plan, add the Architect who wrote the approved design or spec.` |
 
-  참조 표의 `pair-collaboration` 행에서 조건 앞부분을 `Before preparing the Implementer or Tester of a plan task or assigning an Architect or Planner draft`로 바꾼다. Claude의 세 profile에 두 도구를 더하고, 두 플랫폼의 세 역할에 `common.pair-collaboration`을 plan 1의 Implementer와 같은 위치에 넣는다.
+  참조 표의 `pair-collaboration` 행에서 조건 앞부분을 `Before preparing the Implementer or Tester of a plan task or assigning an Architect or Planner draft`로 바꾼다. Claude의 세 profile과 두 해석기(`profiles.mjs`의 `tools`, `model_config.py`의 `ROLE_TOOLS`)에 두 도구를 더하고, `olderTools`에 세 역할의 이전 목록을 넣는다. 두 플랫폼의 세 역할에 `common.pair-collaboration`을 plan 1의 Implementer와 같은 위치에 넣는다.
 
 - [ ] **4단계: 목록과 생성.** `render.mjs`의 `EXPECTED`에서 여섯 대상에 같은 위치로 조각을 넣는다. POLICY, BUILD를 실행한다. `instruction-contracts.json`에서 두 `role-policy.json`의 SHA-256을 고친다. PINS가 바뀌었다고 보고한 항목은 `node tests/node/fixtures/rule-pins.mjs set <id> <text>`로 갱신하고 MANIFEST를 실행한다.
 
@@ -780,6 +793,7 @@ test('drafting roles and the Scouter know their question pair', async () => {
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/agent-fragments.test.mjs tests/node/role-policy.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-layout.test.mjs tests/node/instruction-language.test.mjs tests/node/composite-instructions.test.mjs tests/node/global-config.test.mjs tests/node/gemini-composite.test.mjs tests/node/codex-markdown.test.mjs tests/node/skill-sources.test.mjs tests/node/superpowers.test.mjs tests/node/ui-skills-package.test.mjs tests/node/visual-companion.test.mjs tests/node/role-bridge-args.test.mjs tests/node/role-observe.test.mjs tests/node/host-gemini-grok.test.mjs tests/node/dispatch-lease-v2.test.mjs
 ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.test.mjs
+ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/models.test.mjs tests/node/preset.test.mjs tests/node/preset-cli.test.mjs tests/node/profile-render.test.mjs tests/node/run-mode-contract.test.mjs tests/node/gemini-platform.test.mjs tests/node/role-routing-install.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/install-mode-models-upgrade.test.mjs tests/node/upgrade-harness.test.mjs
 ```
 
 **필수 검사:** task Tester, 5단계의 테스트, POLICY-CHECK, PINS, BUILD-CHECK, MANIFEST-CHECK
@@ -796,12 +810,12 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.t
 
 **Files:**
 - 변경: `src/runtime/pair-relay.mts`(`isQuestionKind`, `messageProblems`, `observe`), `src/runtime/pair-service.mts`(`openPair`, `pairInputProblems`), `src/runtime/role-routing.mts`(`finalTesterResumeHolds`), `src/runtime/verification.mts`(`readContentFingerprint`), `src/mcp/tools.mts`(`arc_pair_open` 안내)
-- 테스트: `tests/node/pair-gates.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/runtime-verification.test.mjs`, `MANIFEST.sha256`
+- 테스트: `tests/node/pair-gates.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/runtime-verification.test.mjs`, `tests/node/mcp-tools.test.mjs`, `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B6
 - After: P3-T3, P3-T5
-- Paths: `src/runtime/pair-relay.mts`, `src/runtime/pair-service.mts`, `src/runtime/role-routing.mts`, `src/runtime/verification.mts`, `src/mcp/tools.mts`, `tests/node/pair-gates.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/runtime-verification.test.mjs`
+- Paths: `src/runtime/pair-relay.mts`, `src/runtime/pair-service.mts`, `src/runtime/role-routing.mts`, `src/runtime/verification.mts`, `src/mcp/tools.mts`, `tests/node/pair-gates.test.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-service.test.mjs`, `tests/node/pair-fixtures.mjs`, `tests/node/runtime-verification.test.mjs`, `tests/node/mcp-tools.test.mjs`
 - Shared: `MANIFEST.sha256` (in-task), `baselineHash` (deferred), `tests/node/fixtures/installed-layout-golden.json` (deferred)
 - Serial reason: P3-T3과 같은 세 runtime 파일을 바꾸고, BUILD가 P3-T5의 profile 테스트가 읽는 `lib/runtime/`을 다시 쓴다.
 
@@ -906,16 +920,15 @@ test('path content of the whole worktree sees every file',async t=>{
 });
 ```
 
-- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-gates.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-service.test.mjs tests/node/runtime-verification.test.mjs`. 예상: ⑥의 새 테스트가 `final_review_loop_active`와 `kind_unsupported`로 실패한다. 지문 테스트는 `'.'`의 현재 처리에 따라 이미 통과할 수 있으며 그 결과를 기록한다.
+- [ ] **3단계: RED 확인.** BUILD 뒤 NODE-TEST `tests/node/pair-gates.test.mjs tests/node/pair-relay.test.mjs tests/node/pair-service.test.mjs tests/node/runtime-verification.test.mjs`. 예상: ⑥의 새 테스트가 `final_review_loop_active`와 `kind_unsupported`로 실패한다. 지문 테스트는 `'.'`을 거부하는 `Invalid content paths`로 실패한다.
 
-- [ ] **4단계: 구현.** `finalTesterResumeHolds`에서 `correctionLoopOf`를 부르기 전에 다음을 확인한다.
+- [ ] **4단계: 구현.** `finalTesterResumeHolds`의 `ownPair`, `ownPart` 다음, `correctionLoopOf`를 부르기 전에 다음을 확인한다. `ownPair`는 이미 같은 workflow의 살아 있는 짝만 고른다.
 
 ```ts
-const watched=pairs.find(pair=>pair.pairId===pairId&&isLivePair(pair)&&pair.kind==='review-observation'&&partOf(pair,'answerer')?.dispatchId===lease.dispatchId);
-if(watched){
+if(ownPair?.kind==='review-observation'&&ownPart==='answerer'){
  // The gate accepted this Tester when the pair opened, so only an Implementer that finished afterwards makes it stale.
- const reused=new Set(pairs.filter(pair=>pair.kind==='final-test-fix'&&pair.state==='passed').map(pair=>partOf(pair,'fixer')?.dispatchId));
- const late=implementers.some(item=>hasStarted(item)&&TERMINAL_STATES.includes(item.state)&&!reused.has(item.dispatchId)&&Date.parse(item.updatedAt)>Date.parse(watched.createdAt));
+ const reused=new Set(workflowPairs.filter(pair=>pair.kind==='final-test-fix'&&pair.state==='passed').map(pair=>partOf(pair,'fixer')?.dispatchId));
+ const late=implementers.some(item=>hasStarted(item)&&TERMINAL_STATES.includes(item.state)&&!reused.has(item.dispatchId)&&Date.parse(item.updatedAt)>Date.parse(ownPair.createdAt));
  return late?[{code:'final_scope_mismatch',detail:'An Implementer finished after this observation pair opened.'}]:[];
 }
 ```
@@ -928,7 +941,8 @@ if(watched){
   - Mixed routing에서는 Tester lease가 끝난 `mode: 'final'`이고, `finalTesterCheckOf`의 `satisfiedBy`나 `correctionLoop.finalTesterDispatchId`와 같아야 한다. 아니면 `member_not_ready`다. `gateSnapshot`은 plan 2의 복사 규칙을 쓴다.
   - ⑥은 cooperative 상태를 쓰지 않는다.
   - `readContentFingerprint`는 `'.'`을 저장소 전체로 처리한다. 다른 경로의 결과는 그대로다.
-  - `kind_unsupported` 분기와 임시 거부 값을 지운다.
+  - 임시 거부 값을 지운다. 여섯 짝에 없는 `kind`는 `invalid_request`와 필드 `kind`로 거부한다. `pair-relay.test.mjs`의 `an unsupported pair kind never proceeds to a turn`은 `pair-only`로 저장된 `final-test-fix`로, `mcp-tools.test.mjs`의 거부 예시는 `hostPlatform: 'gemini'`처럼 계속 `pair_unavailable`인 입력으로 바꾼다.
+  - 질문 짝처럼 ⑥에서도 `pair-only` 수정 짝의 분기를 실행하지 않는다.
 
 - [ ] **5단계: GREEN 확인.** BUILD, MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
@@ -1424,3 +1438,11 @@ console.log(JSON.stringify({...sum,seconds:first&&end?(Date.parse(end)-Date.pars
 - 작업마다 새 Implementer와 새 task Tester를 쓴다. P3-T9에는 두지 않는다. Reviewer는 작업별 검사에 넣지 않는다.
 - P3-T8까지는 기존 방식으로 역할을 부른다. 새 짝 기능은 재설치 전까지 쓸 수 없다.
 - 새 제품 결정, spec과의 충돌, 표에 없는 파일의 변경이 필요하면 멈추고 Orchestrator에게 보고한다.
+
+## 개정 이력
+
+| Version | Approval time | Classification | Affected tasks | Reason |
+|---|---|---|---|---|
+| 1 | 2026-12-29 | contract | 전체 | 처음 승인본 |
+| 2 | 2026-12-29 | contract | P3-T9 | 앞 문서의 version과 SHA-256, 실제 설치 전 백업과 비교에 Claude 허용 규칙을 더함(U12) |
+| 3 | 2026-12-30 | contract | P3-T1, P3-T2, P3-T4–P3-T6 | 앞 문서의 version과 BASE. 앞 plan의 실제 코드에 맞춤: 판정 함수 이름, 질문 짝이 지나지 않는 분기, 재개 안내의 형식(P3-T1), 도구 목록 해석기와 테스트(P3-T5), 관찰 예외의 위치와 거부 예시(P3-T6). P2-T8의 검증에서 남은 것: 동시에 실행할 때 겹치는 테스트 ID(P3-T2), `your_turn` 필드 설명(P3-T4), `staged` 차례의 Tester 문구(P3-T5) |
