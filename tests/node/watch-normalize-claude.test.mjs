@@ -106,8 +106,7 @@ test('Read outside the ARC skill path keeps the ordinary tool event', () => {
  assert.deepEqual(tool('Read',{path:'skills/arc/SKILL.md'}),
   [{kind:'tool',tool:'Read',text:'skills/arc/SKILL.md'}]);
  assert.deepEqual(tool('Write',{file_path:'skills/arc/SKILL.md'}),[]);
- assert.deepEqual(tool('Edit',{file_path:'skills/arc/SKILL.md'}),
-  [{kind:'file_change',paths:['skills/arc/SKILL.md']}]);
+ assert.deepEqual(tool('Edit',{file_path:'skills/arc/SKILL.md'}),[]);
 });
 test('Bash ARC skill reads emit one skill tool event before the command', () => {
  for (const command of [
@@ -271,11 +270,11 @@ test('tool failures carry only the tool name', () => {
  for(let i=0;i<600;i++) assistant([{type:'tool_use',id:`t${i}`,name:'Read',input:{}}],state);
  assert.deepEqual(user([result],state),[{kind:'tool_failed'}]);
 });
-test('assistant blocks map to agent, reasoning, command, edit, spawn, tool', () => {
+test('assistant blocks map to agent, reasoning, command, spawn, tool', () => {
  assert.deepEqual(assistant([{type:'text',text:'hello'},{type:'thinking',thinking:'plan',signature:'WATCH_MARKER_signature'},{type:'redacted_thinking',data:'WATCH_MARKER_redacted'}]),[{kind:'agent',text:'hello'},{kind:'reasoning',text:'plan'}]);
  assert.deepEqual(assistant([{type:'thinking',thinking:''}]),[]);
  assert.deepEqual(tool('Bash',{command:'a\nb'}),[{kind:'command',text:'a\nb'}]);
- for(const name of ['Edit','MultiEdit','NotebookEdit']) assert.deepEqual(tool(name,{file_path:'/a',notebook_path:'/a',content:'WATCH_MARKER_file'}),[{kind:'file_change',paths:['/a']}]);
+ for(const name of ['Edit','MultiEdit','NotebookEdit']) assert.deepEqual(tool(name,{file_path:'/a',notebook_path:'/a',content:'WATCH_MARKER_file'}),[]);
  for(const name of ['Agent','Task']) assert.deepEqual(tool(name,{subagent_type:'arc-routing-planner',description:'Native planner routing demo',prompt:'WATCH_MARKER_prompt'}),[{kind:'spawn',text:'arc-routing-planner: Native planner routing demo'}]);
  for(const [name,key] of [['Read','file_path'],['Grep','pattern'],['Glob','path'],['WebFetch','url'],['WebSearch','query']]) assert.deepEqual(tool(name,{[key]:'target'}),[{kind:'tool',tool:name,text:'target'}]);
  for(const name of ['mcp__srv__tool','Unknown']) assert.deepEqual(tool(name,{query:'WATCH_MARKER_input'}),[{kind:'tool',tool:name}]);
@@ -393,6 +392,7 @@ test('AC-W29 compact summary becomes a notice without its private body', () => {
 });
 
 test('Write waits for its result to classify creation or update without result text', () => {
+  const counts = [{added:1,removed:0}];
   for (const [result,kind,paths] of [
     [{type:'create',filePath:'/new'},'file_create',['/new']],
     [{type:'update',filePath:'/existing'},'file_change',['/existing']],
@@ -402,7 +402,7 @@ test('Write waits for its result to classify creation or update without result t
     const state = {modelSeen:false,tools:new Map()};
     assert.deepEqual(assistant([{type:'tool_use',id:'write',name:'Write',input:{file_path:'/input',content:'private'}}],state), []);
     const blocks = [{type:'tool_result',tool_use_id:'write',content:'private output'}];
-    assert.deepEqual(user(blocks,state,{toolUseResult:result}), [{kind,paths}]);
+    assert.deepEqual(user(blocks,state,{toolUseResult:result}), [{kind,paths,...(kind === 'file_create' ? {counts} : {})}]);
     assert.deepEqual(user(blocks,state,{toolUseResult:result}), []);
   }
 });
@@ -491,10 +491,99 @@ test('Claude Edit and Write retain all 25 reported file events', () => {
   const paths=Array.from({length:25},(_,i)=>`/p${i}`);
   const state=createClaudeState();
   for (const name of ['Edit','MultiEdit','NotebookEdit']) {
-    const events=assistant(paths.map((file_path,i)=>({type:'tool_use',id:`e${i}`,name,input:{file_path}})),state);
+    assert.deepEqual(assistant(paths.map((file_path,i)=>({type:'tool_use',id:`e${i}`,name,input:{file_path}})),state),[]);
+    const events=user(paths.map((_,i)=>({type:'tool_result',tool_use_id:`e${i}`})),state);
     assert.deepEqual(events.map(e=>e.paths),paths.map(p=>[p]));
   }
   assert.deepEqual(assistant(paths.map((file_path,i)=>({type:'tool_use',id:`w${i}`,name:'Write',input:{file_path}})),state),[]);
   const events=user(paths.map((_,i)=>({type:'tool_result',tool_use_id:`w${i}`})),state,{toolUseResult:{type:'create'}});
   assert.deepEqual(events.map(e=>e.paths),paths.map(p=>[p]));
+});
+
+// One tool_use followed by its result, as Claude logs them.
+const change = (name,input,{result,text='ok',is_error}={}) => {
+  const state = createClaudeState();
+  assert.deepEqual(assistant([{type:'tool_use',id:'x',name,input:{file_path:'/a',...input}}],state),[]);
+  return user([{type:'tool_result',tool_use_id:'x',content:text,...(is_error ? {is_error} : {})}],state,
+    result === undefined ? {} : {toolUseResult:result});
+};
+const edited = counts => [{kind:'file_change',paths:['/a'],...(counts ? {counts:[{added:counts[0],removed:counts[1]}]} : {})}];
+const created = added => [{kind:'file_create',paths:['/a'],...(added ? {counts:[{added,removed:0}]} : {})}];
+
+test('Edit is reported by its successful result and a failed edit only fails', () => {
+  for (const name of ['Edit','MultiEdit','NotebookEdit']) {
+    assert.deepEqual(change(name,{}),edited());
+    assert.deepEqual(change(name,{},{is_error:true}),[{kind:'tool_failed',tool:name}]);
+  }
+  assert.deepEqual(change('NotebookEdit',{file_path:undefined,notebook_path:'/n',new_source:'a\nb'}),
+    [{kind:'file_change',paths:['/n']}]);
+});
+test('Edit counts come from every hunk of the structured patch', () => {
+  const structuredPatch = [{lines:[' keep','-old','+new','+more']},{lines:['--- text','\\ No newline at end of file','+++ text']}];
+  assert.deepEqual(change('Edit',{old_string:'x',new_string:'y',replace_all:true},{result:{filePath:'/a',structuredPatch}}),edited([3,2]));
+  assert.deepEqual(change('Write',{content:'x'},{result:{type:'update',filePath:'/a',structuredPatch}}),edited([3,2]));
+});
+test('Edit counts without a patch compare the replaced lines', () => {
+  for (const [old_string,new_string,want] of [
+    ['before','after',[1,1]],
+    ['a\nb\nc','a\nB\nc',[1,1]],
+    ['a\nc','a\nb\nc',[1,0]],
+    ['a\nb\nc','a\nc',[0,1]],
+    ['a\nb\n','',[0,2]],
+    ['','a\nb',[2,0]],
+    ['a\nb\nc\nd','b\nx\nd\ne',[2,2]],
+    ['same','same',undefined],
+    // Without the file it is unclear whether these keep part of a line.
+    ['word','',undefined],
+    ['a\nb\n','a\nc',undefined],
+  ]) assert.deepEqual(change('Edit',{old_string,new_string}),edited(want),JSON.stringify([old_string,new_string]));
+  assert.deepEqual(change('Edit',{old_string:'a',new_string:'b',replace_all:false}),edited([1,1]));
+});
+test('MultiEdit without a patch counts only a single edit', () => {
+  const edit = {old_string:'a',new_string:'b'}, structuredPatch = [{lines:['-a c','+b d']}];
+  assert.deepEqual(change('MultiEdit',{edits:[edit]}),edited([1,1]));
+  // Both edits may touch the same line, so their sum would be a guess.
+  const edits = [edit,{old_string:'c',new_string:'d'}];
+  assert.deepEqual(change('MultiEdit',{edits}),edited());
+  assert.deepEqual(change('MultiEdit',{edits},{result:{filePath:'/a',structuredPatch}}),edited([1,1]));
+  for (const bad of [[],[null],[{old_string:'e'}],[{...edit,replace_all:true}],'x']) {
+    assert.deepEqual(change('MultiEdit',{edits:bad}),edited(),JSON.stringify(bad));
+  }
+});
+test('created files count content lines with or without toolUseResult', () => {
+  const text = 'File created successfully at: /a';
+  for (const [content,added] of [['a\nb\n',2],['a\nb',2],['a\n\n',2],['a',1],['',0]]) {
+    assert.deepEqual(change('Write',{content},{result:{type:'create',filePath:'/a',content,structuredPatch:[]}}),created(added));
+    assert.deepEqual(change('Write',{content},{text}),created(added));
+    assert.deepEqual(change('Write',{content},{text:[{type:'text',text}]}),created(added));
+  }
+  assert.deepEqual(change('Write',{content:'a'},{result:{type:'create',content:'a\nuser line'}}),created(2));
+});
+test('changes with no usable line data carry no counts', () => {
+  for (const [name,input,options] of [
+    ['Edit',{old_string:'a',new_string:'b',replace_all:true}],
+    ['Edit',{old_string:1,new_string:null}],
+    ['NotebookEdit',{new_source:'a\nb',old_string:'a',new_string:'b'},{result:{structuredPatch:[{lines:['+a']}]}}],
+    ['Write',{content:'a\nb'},{text:'The file /a has been updated successfully.'}],
+    ['Write',{content:'a\nb'},{result:{type:'update',structuredPatch:[],originalFile:null}}],
+    ['Write',{content:'a\nb'},{text:'unrecognized'}],
+    ...[null,'x',[null],[{}],[{lines:'+a'}],[{lines:[1]}]].map(structuredPatch=>['Write',{content:'a'},{result:{type:'update',structuredPatch}}]),
+  ]) assert.deepEqual(change(name,input,options),edited(),JSON.stringify([name,input,options]));
+  assert.deepEqual(change('Write',{content:7},{result:{type:'create'}}),created());
+});
+test('a result line shared by several edits keeps each file its own counts', () => {
+  const state = createClaudeState();
+  assistant([{type:'tool_use',id:'1',name:'Edit',input:{file_path:'/1',old_string:'a',new_string:'b'}},
+    {type:'tool_use',id:'2',name:'Edit',input:{file_path:'/2',old_string:'a\n',new_string:''}}],state);
+  assert.deepEqual(user(['1','2'].map(tool_use_id=>({type:'tool_result',tool_use_id})),state,
+    {toolUseResult:{structuredPatch:[{lines:['+x','+y','+z']}]}}),[
+    {kind:'file_change',paths:['/1'],counts:[{added:1,removed:1}]},
+    {kind:'file_change',paths:['/2'],counts:[{added:0,removed:1}]},
+  ]);
+});
+test('very large differing edits stay bounded and large similar edits stay exact', () => {
+  const lines = tag => Array.from({length:50000},(_,i)=>tag+i);
+  assert.deepEqual(change('Edit',{old_string:lines('a').join('\n'),new_string:lines('b').join('\n')}),edited());
+  const next = lines('a');next[10]='x';next[40000]='y';
+  assert.deepEqual(change('Edit',{old_string:lines('a').join('\n'),new_string:next.join('\n')}),edited([2,2]));
 });

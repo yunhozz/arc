@@ -173,6 +173,8 @@ test('malformed routing JSON and models TOML leave settings empty', async t => {
 
 const claudeTool = (id,cwd,name,input) => ({timestamp:iso(TIME),type:'assistant',sessionId:id,cwd,
   message:{content:[{type:'tool_use',id:'call-'+name,name,input}]}});
+const claudeResult = (id,cwd,tool_use_id,rest={}) => ({timestamp:iso(TIME),type:'user',sessionId:id,cwd,
+  message:{content:[{type:'tool_result',tool_use_id,content:'Edit applied',...rest}]}});
 const skillRead = file => ({timestamp:iso(TIME),type:'event_msg',payload:{type:'item_completed',item:{
   type:'CommandExecution',command:'cat SKILL.md',parsed_cmd:[{type:'read',path:file}],exit_code:0}}});
 
@@ -1600,7 +1602,7 @@ const platformFixtures = {
     orphan:s=>s.cl('unattached-parent',[cm('unattached-parent','/outside')],{subagents:[{
       agentId:'orphan',lines:[cm('unattached-parent',s.cwd)],
     }]}),
-    edit:(s,id,file)=>claudeTool(id,s.cwd,'Edit',{file_path:file,old_string:'before',new_string:'after'}),
+    edit:(s,id,file)=>[claudeTool(id,s.cwd,'Edit',{file_path:file,old_string:'before',new_string:'after'}),claudeResult(id,s.cwd,'call-Edit')],
   },
 };
 
@@ -1619,7 +1621,7 @@ for (const [selected, unselected] of [['codex','claude'],['claude','codex']]) {
       s.lease('d123',{version:2,hostPlatform:selected,targetPlatform:unselected,sessionId:'unselected-session'});
       const events=await s.w.start();
       s.advance(3000);s.stats.set(file,{mtimeMs:2});
-      s.append(workerFile,[worker.edit(s,'unselected-session',file)]);
+      s.append(workerFile,[worker.edit(s,'unselected-session',file)].flat());
       events.push(...await s.w.tick());
       s.advance(100);s.append(hostFile,[host.message(s,'selected-session','selected activity')]);
       events.push(...await s.w.tick());
@@ -2277,13 +2279,15 @@ test('shell claims survive unchanged scans until a pending Claude Edit lands',as
   s.append(file,[{type:'assistant',sessionId:'pending-edit',cwd:s.cwd,message:{content:[
     {type:'tool_use',id:'edit-x',name:'Edit',input:{file_path:x,old_string:'before',new_string:'after'}},
   ]}}]);
-  assert.deepEqual((await s.w.tick()).filter(e=>e.kind==='file_change').map(e=>e.paths),[[x]]);
+  assert.deepEqual(content(await s.w.tick()),[]);
+  assert.equal(s.w.busy(),true);
   s.advance(1000);assert.deepEqual(content(await s.w.tick()),[]);
   s.stats.set(x,{mtimeMs:2});
   s.append(file,[{type:'user',sessionId:'pending-edit',cwd:s.cwd,message:{content:[
     {type:'tool_result',tool_use_id:'edit-x',content:'Edit applied'},
   ]}}]);
-  s.advance(3000);assert.deepEqual(inferred(await s.w.tick()),[]);
+  s.advance(3000);const landed=await s.w.tick();
+  assert.deepEqual(landed.filter(e=>e.kind==='file_change').map(e=>[e.paths,e.inferred]),[[[x],undefined]]);
   s.advance(1000);assert.deepEqual(inferred(await s.w.tick()),[]);
   assert.equal(scans(s).length,3);
 });
@@ -2295,7 +2299,7 @@ test('unobserved shell claims remain valid through two minutes and then expire',
   s.append(file,[{type:'assistant',sessionId:'expiring-edit',cwd:s.cwd,message:{content:[
     {type:'tool_use',id:'edit-x',name:'Edit',input:{file_path:x,old_string:'before',new_string:'after'}},
     {type:'tool_use',id:'edit-y',name:'Edit',input:{file_path:y,old_string:'before',new_string:'after'}},
-  ]}}]);
+  ]}},...['edit-x','edit-y'].map(id=>claudeResult('expiring-edit',s.cwd,id))]);
   assert.equal((await s.w.tick()).filter(e=>e.kind==='file_change').length,2);
   s.advance(1000);assert.deepEqual(content(await s.w.tick()),[]);
   // The next scan starts exactly 120000ms after the claims were recorded.
@@ -2438,4 +2442,66 @@ test('shell claims canonicalize directories without following the claimed symlin
   s.append(transcript,[{type:'event_msg',payload:{type:'item_completed',item:{type:'FileChange',changes:{link:{}}}}}]);
   await s.w.tick();s.advance(1000);
   assert.deepEqual(inferred(await s.w.tick()).map(e=>[e.kind,e.paths]),[['file_change',[target]]]);
+});
+
+test('a Claude Edit scanned before its result is shown once and leaves no stale claim',async t=>{
+  const s=setup(t), id='slow-result', x=path.join(s.cwd,'x');
+  s.files(['x']);s.stats.set(x,{});
+  const file=s.cl(id);await s.w.start();s.advance(3000);
+  s.append(file,[claudeTool(id,s.cwd,'Edit',{file_path:x,old_string:'before',new_string:'after'})]);
+  s.stats.set(x,{mtimeMs:2});
+  const out=await s.w.tick();
+  s.advance(1000);out.push(...await s.w.tick());
+  assert.deepEqual(content(out),[]);
+  s.append(file,[claudeResult(id,s.cwd,'call-Edit')]);
+  const shown=content(await s.w.tick());
+  assert.deepEqual(shown.map(e=>[e.kind,e.paths,e.inferred]),[['file_change',[x],undefined]]);
+  assert.equal(renderHuman(shown[0],{width:80,color:false}).slice(16),'EDIT     repo/x +1 -1');
+  assert.equal('claim' in shown[0],false);
+  assert.ok(!Object.keys(JSON.parse(renderJson(shown[0]))).some(key=>['counts','claim'].includes(key)));
+  // The edit was already matched to a scan, so a later shell change must still appear.
+  s.advance(3000);assert.deepEqual(inferred(await s.w.tick()),[]);
+  s.stats.set(x,{mtimeMs:3});s.advance(3000);
+  assert.deepEqual(inferred(await shellActivity(s,file)).map(e=>[e.kind,e.paths,e.counts]),[['file_change',[x],undefined]]);
+});
+
+test('a Claude Edit pending at attachment is claimed by its live result',async t=>{
+  const s=setup(t), id='pending-at-start', x=path.join(s.cwd,'x');
+  s.files(['x']);s.stats.set(x,{});
+  const file=s.cl(id,[cm(id,s.cwd),claudeTool(id,s.cwd,'Edit',{file_path:x,old_string:'before',new_string:'after'})]);
+  assert.deepEqual((await s.w.start()).filter(e=>e.kind==='file_change'),[]);
+  s.advance(3000);s.stats.set(x,{mtimeMs:2});
+  s.append(file,[claudeResult(id,s.cwd,'call-Edit')]);
+  const out=await s.w.tick();s.advance(1000);out.push(...await s.w.tick());
+  assert.deepEqual(out.filter(e=>e.kind==='file_change').map(e=>e.inferred),[undefined]);
+});
+
+test('a Claude Edit already on disk at attachment does not hide a later shell change',async t=>{
+  const s=setup(t), id='landed-before-start', x=path.join(s.cwd,'x');
+  s.files(['x']);s.stats.set(x,{mtimeMs:2});
+  const file=s.cl(id,[cm(id,s.cwd),claudeTool(id,s.cwd,'Edit',{file_path:x,old_string:'before',new_string:'after'})]);
+  await s.w.start();s.advance(3000);
+  s.append(file,[claudeResult(id,s.cwd,'call-Edit')]);
+  const out=await s.w.tick();s.advance(1000);out.push(...await s.w.tick());
+  assert.deepEqual(out.filter(e=>e.kind==='file_change').map(e=>e.inferred),[undefined]);
+  s.advance(3000);s.stats.set(x,{mtimeMs:3});
+  assert.deepEqual(inferred(await shellActivity(s,file)).map(e=>[e.kind,e.paths]),[['file_change',[x]]]);
+});
+
+test('Claude subagent and bridge edits appear once with their counts, failures only as TOOL!',async t=>{
+  const s=setup(t,{},'repo'), parent='edit-parent', worker='edit-worker', x=path.join(s.cwd,'x');
+  s.files(['x']);s.stats.set(x,{});
+  const child=[cm(parent,s.cwd),claudeTool(parent,s.cwd,'Edit',{file_path:x,old_string:'a',new_string:'a\nb'}),claudeResult(parent,s.cwd,'call-Edit')];
+  s.cl(parent,[cm(parent,s.cwd)],{subagents:[{agentId:'child',lines:child,mtime:TIME-300000}]});
+  s.h.writeArtifacts(s.gcd,'wf-3','',{'state.json':{target:{realpath:s.cwd}}});
+  s.art('d123',{'record.json':{}});
+  s.lease('d123',{version:2,hostPlatform:'codex',targetPlatform:'claude',sessionId:worker});
+  const file=s.cl(worker);
+  const edits=events=>events.filter(e=>e.kind.startsWith('file_') || e.kind==='tool_failed')
+    .map(e=>[e.source,renderHuman(e,{width:80,color:false}).slice(16)]);
+  assert.deepEqual(edits(await s.w.start()),[['subagent','EDIT     repo/x +1']]);
+  s.append(file,[claudeTool(worker,s.cwd,'Edit',{file_path:x,old_string:'a',new_string:'b'}),claudeResult(worker,s.cwd,'call-Edit')]);
+  assert.deepEqual(edits(await s.w.tick()),[['bridge','EDIT     repo/x +1 -1']]);
+  s.append(file,[claudeTool(worker,s.cwd,'Edit',{file_path:x,old_string:'a',new_string:'b'}),claudeResult(worker,s.cwd,'call-Edit',{is_error:true})]);
+  assert.deepEqual(edits(await s.w.tick()),[['bridge','TOOL!    Edit']]);
 });

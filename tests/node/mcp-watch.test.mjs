@@ -205,3 +205,12 @@ test('invalid tail, since, key or platform returns invalid_request', async t => 
   assert.equal(valid.exitCode, 0);
   assert.equal(valid.result.schema, 1);
 });
+
+test('file changes keep the same JSON fields without line counts', async t => {
+  const s = setup(t, [{timestamp: iso(TIME), type: 'event_msg', payload: {type: 'item_completed', item: {
+    type: 'FileChange', changes: {'/a': {type: 'update', unified_diff: '@@ -1 +1 @@\n-a\n+b\n'}},
+  }}}]);
+  const event = (await s.snapshot()).events.find(({kind}) => kind === 'file_change');
+  assert.deepEqual(Object.keys(event).sort(),
+    ['cwd', 'kind', 'label', 'observedAt', 'origin', 'paths', 'platform', 'sessionId', 'source', 'ts', 'v']);
+});
