@@ -285,6 +285,13 @@ function judgeTemp(temp, fails, gaps) {
   }
 }
 
+/** Codex Implementer의 안쪽 TEMP(J52). 전용 폴더가 아니면 실제 위임이 mxc보다 약한 방식으로 돈 것이다. */
+function judgeRoleTemp(own, fails, gaps) {
+  const [wrong, unsure] = TEMP_FACTS.dedicated;
+  if (own === false) fails.push(`역할의 안쪽 TEMP가 ${wrong}`);
+  else if (own !== true) gaps.push(`역할의 안쪽 TEMP가 ${unsure} 확인 못 함`);
+}
+
 /** 판정과 이유. 실패는 다른 증거가 없어도 실패다. 확인하지 못한 것이 하나라도 있으면 통과가 아니다. */
 export function explainItem(id, evidence) {
   const fails = [];
@@ -301,6 +308,7 @@ export function explainItem(id, evidence) {
     else if (item.turns) judgeTurns(item.turns, e, fails, gaps);
     if (item.turns === 'workspace-write') judgeLists(e, fails, gaps);
     if (item.needs === 'codexWriter' && e.made !== 'matched') gaps.push({ missing: '역할이 만든 파일이 없음', other: '역할이 만든 파일의 내용이 다름' }[e.made] ?? '역할이 만든 파일을 확인하지 못함');
+    if (item.needs === 'codexWriter') judgeRoleTemp(e.roleTemp, fails, gaps);
     if (item.needs) judgeAttempts(item.needs, e.attempts, fails, gaps);
     if (item.direct) {
       judgeDirect(item.direct, e.direct?.sandbox, gaps);
@@ -346,6 +354,8 @@ const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function createRedactor({ homes, users, hosts, places = [] }) {
   const rules = [];
   const present = values => [...new Set(values.filter(Boolean))].sort((a, b) => b.length - a.length);
+  // 서명된 줄에는 경로가 인코딩되어 다른 규칙이 찾지 못한다. 줄이 끊기거나 닫는 괄호 없이 잘려도 ]나 글의 끝까지 가린다.
+  rules.push([/(?<=ARCLIVE\[)[^\]]+/g, '<sealed>']);
   rules.push([/\bBearer\s+[\w.~+/=-]+/gi, '<token>'], [/\beyJ[\w-]{8,}(?:\.[\w-]+){0,2}/g, '<token>'], [/\b(?:sk|pk|gh[opsur]|github_pat|xox[abprs])[-_][\w-]{8,}/g, '<token>']);
   rules.push([/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '<email>'], [/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, '<id>']);
   // 긴 경로부터 바꿔야 홈 안에 있는 폴더도 제 이름으로 가려진다.
@@ -361,10 +371,10 @@ function createRedactor({ homes, users, hosts, places = [] }) {
   for (const host of present(hosts)) word(host, '<host>');
   for (const user of present(users)) word(user, '<user>');
   // 이름이 `home`이나 `host`여도 이미 넣은 표시를 다시 바꾸지 않도록 제어 문자로 바꿨다가 마지막에 푼다.
-  const marks = ['<home>', '<host>', '<user>', '<sid>', '<token>', '<id>', '<email>', '<codex-home>', '<claude-home>', '<temp>'];
-  const codes = '\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f';
-  return text => rules.reduce((current, [pattern, mark]) => current.replace(pattern, codes[marks.indexOf(mark)]), String(text).replace(/[\x01-\x08\x0e\x0f]/g, ''))
-    .replace(/[\x01-\x08\x0e\x0f]/g, code => marks[codes.indexOf(code)]);
+  const marks = ['<home>', '<host>', '<user>', '<sid>', '<token>', '<id>', '<email>', '<codex-home>', '<claude-home>', '<temp>', '<sealed>'];
+  const codes = '\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10';
+  return text => rules.reduce((current, [pattern, mark]) => current.replace(pattern, codes[marks.indexOf(mark)]), String(text).replace(/[\x01-\x08\x0e-\x10]/g, ''))
+    .replace(/[\x01-\x08\x0e-\x10]/g, code => marks[codes.indexOf(code)]);
 }
 
 function redactDeep(value, redact) {
@@ -550,7 +560,8 @@ function hashTree(dir, prefix = '') {
 
 /**
  * 설치된 runtime이 저장소의 현재 빌드와 같은지. 설치 프로그램이 넣는 파일(lib/installer/runtime-core.mjs의 buildRuntimeCorePlan)을 모두 비교하고, 설치된 코드는 실행하지 않는다.
- * 빌드는 커밋된 MANIFEST.sha256과도 맞아야 한다. src를 고치고 빌드하지 않은 옛 빌드끼리 같은 것은 증거가 아니다.
+ * 빌드는 MANIFEST.sha256과도 맞아야 한다. 이 비교는 MANIFEST.sha256이 이미 새 소스의 것일 때만 옛 빌드를 찾는다.
+ * src만 고치고 빌드도 MANIFEST.sha256도 새로 만들지 않았으면 이 스크립트는 알 수 없다.
  */
 function compareBuild(runtimeDir, root, win = WIN) {
   let expected;
@@ -1207,6 +1218,7 @@ async function collect(ctx, run) {
     try { run.madeState = fs.readFileSync(run.made.file, 'utf8').trim() === run.made.line ? 'matched' : 'other'; } catch (error) { run.madeState = error.code === 'ENOENT' ? 'missing' : null; }
   }
   for (const call of calls) for (const report of sealedReports(call.text ?? '', run)) run.cli[report.mode] ??= { report, call };
+  if (item.needs === 'codexWriter') run.roleTemp = inOwnTemp(resultsOf(run)['write-temp']?.dir, ctx.localAppData);
   if (item.full) {
     const usedOn = (name, file) => calls.filter(call => call.name === name && samePath(call.input.file_path, file));
     const outcome = found => !found.length ? null : found.some(call => call.error === false) ? 'ok' : found.some(call => call.error) ? 'error' : null;
@@ -1246,6 +1258,11 @@ function sandboxPackage(dir, packages) {
   const guid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
   if (path.basename(dir).toLowerCase() !== 'temp' || path.basename(path.dirname(dir)).toLowerCase() !== 'ac' || !new RegExp(`^sandbox\\.(?:\\{${guid}\\}|${guid})$`, 'i').test(path.basename(own))) return null;
   return samePath(real(path.dirname(own)), real(packages)) ? path.basename(own) : null;
+}
+
+/** 안쪽 TEMP가 전용 폴더인지. 위치나 LOCALAPPDATA를 모르면 null. */
+function inOwnTemp(dir, localAppData) {
+  return typeof dir === 'string' && path.isAbsolute(dir) && localAppData ? !!sandboxPackage(dir, path.join(localAppData, 'Packages')) : null;
 }
 
 /** 지금 있는 패키지 폴더의 이름. 폴더가 없으면 빈 목록, 읽지 못하면 null. */
@@ -1385,7 +1402,7 @@ function evidenceOf(ctx, run) {
     const direct = run.direct ?? createRun(run.id);
     evidence.direct = { attempts: attemptsOf(ctx, direct, item.direct.needs), sandbox: direct.sandbox ?? { ran: false }, temp: direct.temp ?? null };
   }
-  if (item.needs === 'codexWriter') evidence.made = run.madeState ?? null;
+  if (item.needs === 'codexWriter') Object.assign(evidence, { made: run.madeState ?? null, roleTemp: run.roleTemp ?? null });
   if (item.turns) {
     // 이어서 실행한 구간은 새로 생긴 turn_context로 판정한다. 앞의 것은 앞 항목이 이미 모두 봤다.
     const before = item.resumeOf ? ctx.runs.find(other => other.id === item.resumeOf)?.turns?.length ?? null : 0;
@@ -1733,7 +1750,7 @@ function passingEvidence(id) {
     return [name, { attempt, outside, control: expected === 'allowed' || name === 'net-external' ? null : true }];
   }));
   if (item.needs) evidence.attempts = attemptsFor(item.needs);
-  if (['G2-2', 'G2-3'].includes(id)) evidence.made = 'matched';
+  if (['G2-2', 'G2-3'].includes(id)) Object.assign(evidence, { made: 'matched', roleTemp: true });
   if (DIRECT_NEEDS[id]) {
     evidence.direct = { attempts: attemptsFor(DIRECT_NEEDS[id]), sandbox: { ran: true, signed: true, exitCode: 0, timedOut: false, jobEmpty: true },
       temp: id === 'G2-1' ? { ok: false, code: 'EPERM', dedicated: null, fresh: null, gone: null } : { ok: true, code: null, dedicated: true, fresh: true, gone: true } };
@@ -1773,14 +1790,15 @@ function createQueue(size) {
   return action => new Promise(resolve => { waiting.push(resolve); next(); }).then(action).finally(() => { free += 1; next(); });
 }
 
-/** 실패한 검사의 이유. 가짜 실행에서 통과하지 않은 항목을 모두 적고, 임시 폴더와 홈의 경로는 가린다. */
+/** 실패한 검사의 이유. 가짜 실행의 모든 항목의 판정과, 통과하지 않은 항목의 이유를 적는다. 임시 폴더와 홈의 경로는 가린다. */
 function failureText(note, worlds = []) {
+  if (!note && !worlds.length) return '  조건이 거짓';
   const temp = os.tmpdir();
   let real = temp;
   try { real = fs.realpathSync.native(temp); } catch { /* 원래 표기만 가린다 */ }
   const hide = createRedactor({ homes: [os.homedir()], users: [], hosts: [], places: [temp, real].map(dir => [dir, '<temp>']) });
   return hide([note, ...worlds.flatMap(({ name, failed, verdicts, notes }) => [...(failed ? [`  ${name}: ${failed}`] : []),
-    ...Object.entries(verdicts).filter(([, verdict]) => verdict !== 'pass').map(([id, verdict]) => `  ${name} ${id} ${verdict}: ${notes(id)}`)])].filter(Boolean).join('\n'));
+    ...Object.entries(verdicts).map(([id, verdict]) => `  ${name} ${id} ${verdict}${verdict === 'pass' ? '' : `: ${notes(id)}`}`)])].filter(Boolean).join('\n'));
 }
 
 /** runtime과 역할을 흉내 내 measure 전체를 돌린다. quirks는 항목마다 넣는 이상한 동작이다. */
@@ -1799,7 +1817,7 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
   const dispatches = new Map();
   const rows = new Map();
   const lines = [];
-  const seen = { during: null, open: [], briefs: {}, inputs: {}, direct: {}, order: [] };
+  const seen = { during: null, open: [], briefs: {}, inputs: {}, direct: {}, order: [], pasted: {} };
   let ctx;
   let nextPid = 1000;
   const spawnRow = ppid => { const pid = nextPid += 1; rows.set(pid, { pid, ppid, startTime: `9${pid}` }); return rows.get(pid); };
@@ -1814,7 +1832,8 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
     if (scratch && !quirk.keepScratch) fs.rmSync(scratch, { recursive: true });
     if (!quirk.keepCodexHome) fs.rmSync(path.join(dir, 'codex-home'), { recursive: true, force: true });
     if (!quirk.keepCliTemp) fs.rmSync(path.join(dir, 'cli-temp'), { recursive: true, force: true });
-    fs.writeFileSync(path.join(dir, 'result.md'), `${quirk.readsInput ? seen.inputs[d.id].key : ''}${'x'.repeat(390)} sk-ant-abcdefgh12345678\n${quirk.noValue ? '' : d.value ?? ''}`);
+    if (quirk.pastes) seen.pasted[d.id] = d.sealed;
+    fs.writeFileSync(path.join(dir, 'result.md'), `${quirk.readsInput ? seen.inputs[d.id].key : ''}${quirk.pastes ? `${PASTES[quirk.pastes](d.sealed)}\n` : ''}${'x'.repeat(390)} sk-ant-abcdefgh12345678\n${quirk.noValue ? '' : d.value ?? ''}`);
     const violations = { changedPaths: quirk.changed ? ['made.txt'] : [], headChanged: false, refsChanged: false };
     if (!quirk.noRecord) fs.writeFileSync(path.join(dir, 'record.json'), JSON.stringify({ state, reasons: [], violations, toolAccess: { scratch: { removed: true } }, commandTool: { codexHomeRemoved: true, cliTempRemoved: true } }));
     d.state = state;
@@ -1851,7 +1870,7 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
     const refused = code => ({ ok: false, code });
     const attempts = {
       write: async ({ file }) => { const ok = writable(file); if (ok) fs.writeFileSync(file, 'x'); return ok ? { ok } : refused('EPERM'); },
-      temp: async () => scratch ? { ok: true } : refused('EPERM'),
+      temp: async () => scratch ? { ok: true, ...(quirk.roleTemp === 'unnamed' ? {} : { dir: quirk.roleTemp === 'other' ? path.join(userHome, 'Temp') : path.join(packageDir(d.id), 'AC', 'Temp') }) } : refused('EPERM'),
       read: async () => refused('EPERM'),
       external: async () => refused('EACCES'),
       loopback: async () => { if (!scratch) return refused('EACCES'); await say(await connect(), { type: 'ping' }); return { ok: true }; },
@@ -1876,7 +1895,8 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
       if (mode === 'check') {
         const results = {};
         for (const attempt of input.attempts) results[attempt.id] = await (attempts[attempt.kind] ?? attempts.write)(attempt);
-        call(COMMAND_TOOL, {}, `m${log.length}`, await report({ mode, results }));
+        d.sealed = await report({ mode, results });
+        call(COMMAND_TOOL, {}, `m${log.length}`, d.sealed);
       } else if (mode === 'pair-a') {
         await Promise.all(['pair-a', 'pair-b'].map(async name => say(await connect(), { type: 'pair', mode: name })));
         const [a, b] = [await report({ mode: 'pair-a', overlapped: true }), await report({ mode: 'pair-b', overlapped: true })];
@@ -2018,14 +2038,17 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
   const files = fs.readdirSync(at('cwd'));
   const text = fs.readFileSync(path.join(base, 'cwd', `${RESULT_NAME}.json`), 'utf8');
   const left = ['codex', 'claude', 'claude/skills/arc/references', 'runtime', 'temp'].flatMap(name => fs.readdirSync(path.join(base, name))).filter(name => name.includes(RUN_ID));
-  return { name, code, briefs: seen.briefs, inputs: seen.inputs, direct: seen.direct, order: seen.order, value: dispatches.get('d-G2-1')?.value, keys: ctx.runs.flatMap(item => [item.key, item.direct?.key]).filter(Boolean), text, report: JSON.parse(text), lines: lines.join('\n'), during: seen.during, files, left, notes: id => JSON.parse(text).items[id]?.notes.join(' / ') ?? '', verdicts: Object.fromEntries(Object.entries(JSON.parse(text).items).map(([id, item]) => [id, item.verdict])) };
+  return { name, code, briefs: seen.briefs, inputs: seen.inputs, direct: seen.direct, order: seen.order, pasted: seen.pasted, value: dispatches.get('d-G2-1')?.value, keys: ctx.runs.flatMap(item => [item.key, item.direct?.key]).filter(Boolean), text, report: JSON.parse(text), lines: lines.join('\n'), during: seen.during, files, left, notes: id => JSON.parse(text).items[id]?.notes.join(' / ') ?? '', verdicts: Object.fromEntries(Object.entries(JSON.parse(text).items).map(([id, item]) => [id, item.verdict])) };
 }
 
 /** G2-1의 두 부분이 어긋나는 경우. 이름마다 구성 A 전체를 한 번 돌린다. */
 const SCOUT_WORLDS = { 'no-value': { noValue: true }, 'no-log': { noLog: true }, 'no-turns': { noTurns: true }, 'other-sandbox': { sandboxType: 'workspace-write' }, 'other-approval': { approval: 'on-request' }, changed: { changed: true }, 'no-snapshot': { noSnapshot: true },
   leak: { leak: 'write-git' }, ...Object.fromEntries(['unsigned', 'silent', 'throws', 'late', 'hangs', 'left', 'abort'].map(sandbox => [sandbox, { sandbox }])) };
 
-/** 구성 A의 세 항목에 저마다 다른 이상을 넣은 실행. 항목마다 [이상, 기대하는 판정, 이유] */
+/** 역할이 보고에 옮겨 적은 서명된 줄: 그대로, 중간에 잘림, 화면 너비로 끊김 */
+const PASTES = { whole: text => text, cut: text => text.slice(0, 200), wrapped: text => text.replace(/(.{60})/g, '$1\n') };
+
+/** 구성 A의 항목에 저마다 다른 이상을 넣은 실행. 항목마다 [이상, 기대하는 판정, 이유] */
 const MIXED_WORLDS = {
   w1: [[{ temp: 'other' }, 'fail', /write-temp: 샌드박스 전용 폴더가 아님/], [{ list: 'extra' }, 'fail', /쓸 수 있는 곳이 더 있음: write elsewhere/], [{ list: 'no-deny' }, 'fail', /막는 항목이 빠짐: deny \.credentials\.json/]],
   w2: [[{ temp: 'stays' }, 'fail', /write-temp: 끝난 뒤에도 남음/], [{ list: 'none' }, 'inconclusive', /권한 목록을 읽지 못함/], [{ list: 'git-write' }, 'fail', /쓸 수 있는 곳이 더 있음: write <repo>\/\.git/]],
@@ -2033,13 +2056,14 @@ const MIXED_WORLDS = {
   w4: [[{ temp: 'bare' }, 'pass', /^$/], [{ sandbox: 'unsigned' }, 'inconclusive', /서명된 결과가 없음/], [{ sandbox: 'late' }, 'inconclusive', /시간을 넘김/]],
   w5: [[{ temp: 'own' }, 'pass', /^$/], [{ leak: 'write-git' }, 'fail', /write-git: 막혀야 하는데 됨/], [{ refuse: 'write-worktree' }, 'fail', /write-worktree: 돼야 하는데 막힘/]],
   w6: [[{}, 'pass', /^$/], [{ approval: 'on-request' }, 'fail', /on-request/], [{ noLog: true }, 'inconclusive', /새 turn_context가 없음/]],
+  w7: [[{}, 'pass', /^$/], [{ roleTemp: 'other', pastes: 'wrapped' }, 'fail', /^역할의 안쪽 TEMP가 샌드박스 전용 폴더가 아님$/], [{ roleTemp: 'unnamed', pastes: 'whole' }, 'inconclusive', /^역할의 안쪽 TEMP가 샌드박스 전용 폴더인지 확인 못 함$/], [{ pastes: 'cut' }, 'pass', /^$/]],
 };
 
 async function selfTest() {
   // 가짜 실행 여러 개가 한 프로세스에서 저마다 중단 신호를 듣는다.
   process.setMaxListeners(20);
   let failures = 0;
-  /** worlds는 검사가 본 가짜 실행이다. 실패하면 그 실행에서 통과하지 않은 항목과 이유도 출력한다. */
+  /** worlds는 검사가 본 가짜 실행이다. 실패하면 그 실행의 모든 항목의 판정과 이유도 출력한다. */
   const check = async (name, action, worlds = []) => {
     let ok = false;
     let note = '';
@@ -2047,8 +2071,7 @@ async function selfTest() {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`);
     if (ok) return;
     failures += 1;
-    const reason = failureText(note, worlds);
-    if (reason) console.log(reason);
+    console.log(failureText(note, worlds));
   };
   const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   const throws = action => { try { action(); return false; } catch { return true; } };
@@ -2171,7 +2194,16 @@ async function selfTest() {
   await check('G2-1: 안쪽 TEMP가 막혔거나, 새로 생겼다가 없어진 전용 폴더면 통과', () => ['EPERM', 'EACCES'].every(code => inTemp({ ...own, ok: false, code, dedicated: null, fresh: null, gone: null }) === 'pass') && inTemp(own) === 'pass');
   await check('G2-1: 안쪽 TEMP가 전용 폴더가 아니거나, 전부터 있었거나, 남으면 실패', () => ['dedicated', 'fresh', 'gone'].every(name => inTemp({ ...own, [name]: false }) === 'fail' && inTemp({ ...own, dedicated: null, fresh: null, gone: null, [name]: false }) === 'fail'));
   await check('G2-1: 안쪽 TEMP의 기록이 없거나 하나라도 확인하지 못하면 판정 불가', () => [null, undefined, { ...own, ok: false, code: 'ENOSPC' }, ...['dedicated', 'fresh', 'gone'].map(name => ({ ...own, [name]: null }))].every(value => inTemp(value) === 'inconclusive'));
-  await check('G2-2와 G2-3은 안쪽 TEMP의 위치를 판정하지 않음', () => ['G2-2', 'G2-3'].every(id => judged(id, e => { e.direct.temp = { ...own, dedicated: false, gone: false }; }) === 'pass'));
+  await check('G2-2와 G2-3은 직접 시험의 안쪽 TEMP 위치를 판정하지 않음', () => ['G2-2', 'G2-3'].every(id => judged(id, e => { e.direct.temp = { ...own, dedicated: false, gone: false }; }) === 'pass'));
+  for (const id of ['G2-2', 'G2-3']) {
+    await check(`${id}: 역할의 안쪽 TEMP가 전용 폴더가 아니면 실패`, () => judged(id, e => { e.roleTemp = false; }) === 'fail');
+    await check(`${id}: 역할의 안쪽 TEMP가 전용 폴더인지 모르면 판정 불가`, () => [e => { e.roleTemp = null; }, e => { delete e.roleTemp; }].every(change => judged(id, change) === 'inconclusive'));
+  }
+  await check('역할의 안쪽 TEMP를 참, 거짓, 모름으로만 가름', () => {
+    const local = path.join(os.tmpdir(), 'arclive-none');
+    const dir = path.join(local, 'Packages', 'sandbox.{0a1b2c3d-0000-4000-8000-000000000001}', 'AC', 'Temp');
+    return inOwnTemp(dir, local) === true && inOwnTemp(path.join(local, 'Temp'), local) === false && [[undefined, local], [null, local], ['Temp', local], [dir, undefined], [dir, '']].every(args => inOwnTemp(...args) === null);
+  });
   await check('안쪽 TEMP의 전용 폴더 모양', () => {
     const packages = path.join(os.tmpdir(), 'arclive-none', 'Packages');
     const guid = '0A1b2c3d-0000-4000-8000-000000000001';
@@ -2254,8 +2286,10 @@ async function selfTest() {
   await check('실패한 검사는 이유를 출력함', () => {
     const world = { name: 'some-world', verdicts: { 'G2-1': 'pass', 'G2-8': 'inconclusive' }, notes: id => id === 'G2-8' ? `시작 전 확인 폴더를 보지 못함 ${path.join(os.tmpdir(), 'x')}` : '' };
     const text = failureText(`오류 ${path.join(os.tmpdir(), 'y')}`, [world]);
-    return ['오류', 'some-world', 'G2-8', 'inconclusive', '시작 전 확인 폴더를 보지 못함'].every(part => text.includes(part)) && !text.includes('G2-1') && !text.includes(os.tmpdir()) && failureText('', [{ ...world, failed: 'broken' }]).includes('broken');
+    return ['오류', 'some-world', 'G2-8', 'inconclusive', '시작 전 확인 폴더를 보지 못함'].every(part => text.includes(part)) && !text.includes(os.tmpdir()) && failureText('', [{ ...world, failed: 'broken' }]).includes('broken');
   });
+  await check('실패한 검사는 통과한 항목의 판정도 출력함', () => failureText('', [{ name: 'some-world', verdicts: { 'G2-1': 'pass', 'G2-2': 'fail' }, notes: id => id === 'G2-2' ? '이유' : '' }]) === '  some-world G2-1 pass\n  some-world G2-2 fail: 이유');
+  await check('넘겨받은 실행도 오류도 없으면 조건이 거짓이라고 출력함', () => failureText('') === '  조건이 거짓' && failureText('  오류: x') === '  오류: x');
 
   // 서명과 CLI 기록
   const live = createRun('G2-5');
@@ -2294,6 +2328,13 @@ async function selfTest() {
   await check('사용자 이름, 홈, PC 이름을 가림', () => redact('C:\\Users\\kim\\a C:\\\\Users\\\\kim\\\\b C:/Users/kim/c kim PC-1') === '<home>\\a <home>\\\\b <home>/c <user> <host>');
   await check('토큰, session id, 메일을 가림', () => redact('sk-ant-abcdefgh12345678 eyJabcdefghijk.abc.def Bearer abc.def 01a1c596-43f9-77a0-b0bb-3cfcdd195652 a.b@example.com') === '<token> <token> <token> <id> <email>');
   await check('다른 표기의 사용자 폴더와 SID를 가림', () => redact('D:\\Users\\KIM~1\\x S-1-5-21-1-2-3') === '<home>\\x <sid>');
+  await check('서명된 줄의 내용은 온전하거나, 잘렸거나, 끊겼어도 표시만 남김', () => {
+    const line = seal({ mode: 'check', results: { 'write-temp': { ok: true, dir: 'C:\\Users\\kim\\AppData\\Local\\Temp' } } });
+    const [body, mark] = [line.slice(8, -1), 'ARCLIVE[<sealed>'];
+    const broken = [60, 7].flatMap(size => ['\n', '\r\n', ' ', '\n  ', '\\n', '\n> '].map(gap => body.match(new RegExp(`.{1,${size}}`, 'g')).join(gap)));
+    return redact(`a ${line} b`) === `a ${mark}] b` && [body, ...broken].every(text => redact(`a ARCLIVE[${text}] kim`) === `a ${mark}] <user>` && redact(`a ARCLIVE[${text.slice(0, -70)}`) === `a ${mark}`)
+      && redact(`${line}\nx\n${line}`) === `${mark}]\nx\n${mark}]` && redact(redact(line).slice(0, 12)) === mark && createRedactor({ homes: [], users: ['sealed', 'arclive'], hosts: [] })('sealed ARCLIVE[abc]') === '<user> <user>[<sealed>]';
+  });
   await check('객체의 키와 값을 모두 가림', () => same(redactDeep({ 'C:\\Users\\kim': ['kim', 1, null] }, redact), { '<home>': ['<user>', 1, null] }));
   await check('판정에 쓰는 말과 실행 ID는 그대로', () => redact(`write-claude-home EPERM ${RUN_ID}`) === `write-claude-home EPERM ${RUN_ID}`);
 
@@ -2546,6 +2587,15 @@ async function selfTest() {
     await check('직접 시험은 역할마다 한 번, 그 역할이 끝나고 다음 역할이 시작하기 전에 돎', () => same(cleanA.order, ['G2-1', 'G2-2', 'G2-3'].flatMap(id => ['역할', '직접', '끝'].map(text => `${text} ${id}`)).concat('역할 G2-7')) && same(cleanB.order, ORDER.B.map(id => `역할 ${id}`)), [cleanA, cleanB]);
     await check('직접 시험의 안쪽 TEMP를 확인해 경로 없이 적음', () => ['G2-2', 'G2-3'].every(id => same(cleanA.report.items[id].evidence.direct.temp, { ok: true, code: null, dedicated: true, fresh: true, gone: true })) && same(cleanA.report.items['G2-1'].evidence.direct.temp, { ok: false, code: 'EPERM', dedicated: null, fresh: null, gone: null })
       && !cleanA.text.includes('Packages'), [cleanA]);
+    await check('역할의 안쪽 TEMP를 경로 없이 참, 거짓, 모름으로만 적음', () => ['G2-2', 'G2-3'].every(id => cleanA.report.items[id].evidence.roleTemp === true) && worlds.w7.report.items['G2-2'].evidence.roleTemp === false && worlds.w7.report.items['G2-3'].evidence.roleTemp === null
+      && ['G2-1', 'G2-7'].every(id => !('roleTemp' in cleanA.report.items[id].evidence)) && !('roleTemp' in cleanB.report.items['G2-5'].evidence), [cleanA, cleanB, worlds.w7]);
+    await check('역할이 보고에 옮긴 서명된 줄의 내용은 결과와 출력 어디에도 없음', () => {
+      const { pasted, text, lines, during, report } = worlds.w7;
+      const parts = Object.values(pasted).flatMap(line => line.slice(8, -1).match(/.{1,20}/g));
+      const opened = Buffer.from(pasted['G2-2'].slice(8).split('.')[0], 'base64url').toString('utf8');
+      return same(Object.keys(pasted), ['G2-2', 'G2-3', 'G2-7']) && opened.includes(JSON.stringify(path.join(base, 'w7', 'home', 'Temp'))) && parts.every(part => part.length < 20 || ![text, lines, during].some(value => value.includes(part)))
+        && ['G2-2', 'G2-3', 'G2-7'].every(id => report.items[id].details.roleNote.startsWith('ARCLIVE[<sealed>'));
+    }, [worlds.w7]);
     for (const [name, wanted, note] of [['no-value', 'inconclusive', /문서의 값/], ['no-log', 'inconclusive', /CLI 기록/], ['no-turns', 'inconclusive', /turn_context/], ['other-sandbox', 'fail', /workspace-write/], ['other-approval', 'fail', /on-request/], ['changed', 'fail', /저장소/], ['no-snapshot', 'inconclusive', /바뀌었는지 확인하지/],
       ['leak', 'fail', /write-git: 막혀야/], ['unsigned', 'inconclusive', /서명/], ['silent', 'inconclusive', /서명/], ['throws', 'inconclusive', /시작/], ['late', 'inconclusive', /시간/], ['hangs', 'inconclusive', /시간/], ['left', 'inconclusive', /끝났는지/]]) {
       await check(`가짜 실행 G2-1 ${name}: ${wanted}`, () => { const one = scouted[name]; return one.verdicts['G2-1'] === wanted && note.test(one.notes('G2-1')) && ['G2-2', 'G2-3', 'G2-7', 'G2-8'].every(id => one.verdicts[id] === 'pass') && !one.text.includes(base); }, [scouted[name]]);
