@@ -410,7 +410,7 @@ test('Claude init with extra tool kills the child group and records failed permi
   const f = await claudeSetup(t);
   subject.f = f;
   const probe = subject.supervisor = supervisorProbe(f.base);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit([...claudeTools(f, 'scouter'), 'Bash'])], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit([...bridgeTools(claudeTools(f, 'scouter')), 'Bash'])], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   await run(f, prepared.dispatchId, undefined, probe);
   const done = await settle(f, prepared.dispatchId);
@@ -424,7 +424,7 @@ test('Claude init with extra tool kills the child group and records failed permi
 
 test('Claude init model mismatch fails model_effort_mismatch; alias haiku with claude-haiku-5-5 completes with model runtime-observed', async t => {
   const f = await claudeSetup(t);
-  const tools = claudeTools(f, 'scouter');
+  const tools = bridgeTools(claudeTools(f, 'scouter'));
   await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(tools, {model: 'claude-sonnet-5-1'})], hang: true});
   const bad = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   await run(f, bad.dispatchId);
@@ -445,29 +445,20 @@ test('Claude init model mismatch fails model_effort_mismatch; alias haiku with c
 
 test('Claude scouter bridge completes with the usual init tools when its profile includes the pair tools', async t => {
   const f = await claudeSetup(t);
-  const tools = claudeTools(f, 'scouter');
-  const profilePath = path.join(f.claudeHome, 'agents/arc-routing-scouter.md');
-  const profile = await fs.readFile(profilePath, 'utf8');
-  const pairTools = ['mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'];
-  const updated = profile.replace(/^tools:\r?\n/m, line => line + pairTools.map(tool => `  - ${tool}\n`).join(''));
-  await fs.writeFile(profilePath, updated);
-  const markerPath = path.join(f.claudeHome, 'arc-role-platform-routing.prepared.json');
-  const marker = JSON.parse(await fs.readFile(markerPath, 'utf8'));
-  marker.profiles.arc_scouter.hash = 'sha256:' + createHash('sha256').update(updated).digest('hex');
-  await fs.writeFile(markerPath, JSON.stringify(marker));
-  assert.deepEqual(claudeTools(f, 'scouter'), [...pairTools, ...tools]);
+  const tools = bridgeTools(claudeTools(f, 'scouter'));
+  assert.deepEqual(claudeTools(f, 'scouter'), ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
   await f.claude.setScenario({events: [claudeInit(tools), claudeResult()], writes: [transcript(f)]});
   const {dispatchId} = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   assert.equal((await run(f, dispatchId)).routeStatus, 'starting');
   const done = await settle(f, dispatchId);
   assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
   const [{argv}] = await records(f.claude);
-  assert.equal(argv[argv.indexOf('--tools') + 1], tools.join(','));
+  assert.equal(argv[argv.indexOf('--tools') + 1], 'Read,Grep,Glob,WebFetch,WebSearch');
 });
 
 test('missing transcript effort completes with effort unverified and supportStatus unverified', async t => {
   const f = await claudeSetup(t);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter')), claudeResult()]});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(bridgeTools(claudeTools(f, 'scouter'))), claudeResult()]});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   await run(f, prepared.dispatchId);
   const done = await settle(f, prepared.dispatchId);
@@ -1114,7 +1105,7 @@ test('missing session id with a result event records unknown execution_identity_
 
 test('Claude init permissionMode mismatch and mcp tool exposure fail permission_scope_mismatch; Codex approval_policy mismatch too', {skip: process.platform === 'win32' && "mixes a Codex target with a Claude target and the Codex part is held on win32 (D14)"}, async t => {
   const f = await setup(t, {roles: {arc_scouter: 'claude', arc_planner: 'codex'}, hostPlatform: 'codex'});
-  const tools = claudeTools(f, 'scouter');
+  const tools = bridgeTools(claudeTools(f, 'scouter'));
   const gates = policyWith(hostClaudeGates);
   for (const init of [claudeInit(tools, {permissionMode: 'bypassPermissions'}), claudeInit([...tools, 'mcp__srv__tool'])]) {
     await f.claude.setScenario({events: [init], hang: true});
@@ -2989,7 +2980,7 @@ test('T7-launcher: a second launcher with the same Job name exits 0xA4C0 and lea
 
 test('T7-end-to-end: a Claude scouter completes through the real supervisor, launcher and CLI shim, and no process is left', REAL_WINDOWS, async t => {
   const f = await claudeSetup(t);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter')), claudeResult()], writes: [transcript(f)]});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(bridgeTools(claudeTools(f, 'scouter'))), claudeResult()], writes: [transcript(f)]});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   const started = await run(f, prepared.dispatchId);
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
@@ -3012,7 +3003,7 @@ test('T7-end-to-end: a Claude scouter completes through the real supervisor, lau
 
 test('T7-detached: a supervisor started by a separate process outlives it and completes the delegation', REAL_WINDOWS, async t => {
   const f = await claudeSetup(t);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter')), claudeResult()], writes: [transcript(f)]});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(bridgeTools(claudeTools(f, 'scouter'))), claudeResult()], writes: [transcript(f)]});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   const module = pathToFileURL(path.join(process.cwd(), 'lib/runtime/role-bridge.mjs')).href;
   const script = `import {runBridgeDispatch} from ${JSON.stringify(module)};
@@ -3032,7 +3023,7 @@ test('T7-end-to-end: cancelling a running Claude scouter ends its whole Job', RE
   const f = await claudeSetup(t);
   subject.f = f;
   const probe = subject.supervisor = supervisorProbe(f.base);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter'))], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(bridgeTools(claudeTools(f, 'scouter')))], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   const started = await run(f, prepared.dispatchId, undefined, probe);
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));

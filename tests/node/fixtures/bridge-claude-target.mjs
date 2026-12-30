@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {parseCompositeProfile} from '../../../lib/runtime/role-bridge-args.mjs';
+import {bridgeTools, parseCompositeProfile} from '../../../lib/runtime/role-bridge-args.mjs';
 
 // On win32 a Codex target (and every writer role) is held (D14), so target-independent bridge tests run against a Claude
 // target delegated from a Codex host instead. The Claude scenario below keeps the thread id and the result text of the Codex one.
@@ -18,7 +18,7 @@ export function claudeTargetOptions(options) {
 }
 
 export function claudeTools(f, suffix) {
-  return parseCompositeProfile('claude', readFileSync(path.join(f.claudeHome, `agents/arc-routing-${suffix}.md`))).tools;
+  return bridgeTools(parseCompositeProfile('claude', readFileSync(path.join(f.claudeHome, `agents/arc-routing-${suffix}.md`))).tools);
 }
 
 const isPlainCodexRun = events => events.length === 2 && events[0]?.type === 'thread.started' && events[1]?.type === 'turn.completed';

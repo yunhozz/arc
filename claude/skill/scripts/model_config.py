@@ -11,9 +11,9 @@ import tomllib
 
 ROLE_FILES = {f'arc_{role}': f'arc-{role}.md' for role in ('scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer')}
 ROLE_TOOLS = {
-    'scouter': ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'],
-    'architect': ['Read', 'Grep', 'Glob'],
-    'planner': ['Read', 'Grep', 'Glob'],
+    'scouter': ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
+    'architect': ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
+    'planner': ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
     'implementer': ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
     'tester': ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
     'reviewer': ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],

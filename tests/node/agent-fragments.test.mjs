@@ -44,7 +44,7 @@ test('expands all approved profile templates to their independently recorded ori
   const fragments = new Map(registry.fragments.map(({id, text}) => [id, text]));
   assert.equal(registry.fragments.length, 29);
   assert.equal(registry.targets.length, 24);
-  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [9, 11, 14, 11, 13, 11, 9, 11, 14, 11, 13, 11, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11]);
+  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [9, 12, 15, 11, 13, 12, 9, 12, 15, 11, 13, 12, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11]);
   for (const target of registry.targets) {
     const installed = installedTemplate(target.path);
     const before = Buffer.from(installed.bytes);
@@ -67,7 +67,26 @@ test('the pair fragment reaches only the roles that can join a pair', async () =
   const id = 'common.pair-collaboration';
   assert.match(registry.fragments.find(fragment => fragment.id === id).text, /first call `pair_wait` with `waitMs: 0`/);
   const targets = registry.targets.filter(target => target.fragments.includes(id)).map(target => target.path).sort();
-  assert.deepEqual(targets, ['claude/agents/arc-implementer.md', 'claude/agents/arc-reviewer.md', 'claude/agents/arc-tester.md', 'codex/agents/arc-implementer.md', 'codex/agents/arc-reviewer.md', 'codex/agents/arc-tester.md']);
+  const roles = ['architect', 'implementer', 'planner', 'reviewer', 'scouter', 'tester'];
+  assert.deepEqual(targets, ['claude', 'codex'].flatMap(platform => roles.map(role => `${platform}/agents/arc-${role}.md`)));
+});
+
+test('drafting roles and the Scouter know their question pair', async () => {
+  const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
+  const policy = await readFile(new URL('lib/policy/role-policy.json', root), 'utf8');
+  const text = id => registry.fragments.find(fragment => fragment.id === id).text;
+  assert.match(text('drafting.exploration-budget'), /send that request to the Scouter as a pair `question` instead/);
+  assert.match(text('scouter.research-brief'), /In an assigned question pair, answer the asking role/);
+  for (const role of ['planner', 'architect']) {
+    assert.match(text(`${role}.workflow-contract`), /Route shared questions[^.]* through Orchestrator\. Questions for a member of an assigned question pair go to that pair\. /, role);
+  }
+  assert.equal(policy.split('Exception: in an assigned question pair, send your questions').length - 1, 2);
+});
+
+test('a final Tester in a pair does not take the staged turn for a brief value', async () => {
+  const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
+  const {text} = registry.fragments.find(fragment => fragment.id === 'tester.verification-steps');
+  assert.ok(text.includes("report a missing value as a missing required input. In an assigned pair, a turn's `finalScope: staged` is not a brief value: it asks you to run that turn's `checkIds` on the staged files, whose content already passed. "));
 });
 
 test('a Reviewer in a pair reads the supplied diff and stays read-only', async () => {

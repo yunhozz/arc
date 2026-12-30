@@ -16,9 +16,9 @@ from tests.qa_model_cases import current_role
 ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = ROOT / 'claude'
 EXPECTED = {
-    'scouter': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']),
-    'architect': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
-    'planner': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
+    'scouter': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
+    'architect': ('sonnet', 'high', ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
+    'planner': ('sonnet', 'high', ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
     'implementer': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
     'tester': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
     'reviewer': ('sonnet', 'high', ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),

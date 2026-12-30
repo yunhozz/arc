@@ -16,7 +16,7 @@ import {readLease, writeLease, cancelRequested, listLeases, dispatchDirectory, p
 import {prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, recordRoleObservation, resumeRoleDispatch, cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
 import {runSupervisor, processStartTime} from '../../lib/runtime/role-supervisor.mjs';
-import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
+import {bridgeTools, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {serializeRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 import {removeTree} from './fixtures/remove-tree.mjs';
@@ -91,7 +91,7 @@ const rolloutFile = (f, thread) => ({
   content: [{type: 'session_meta', payload: {id: thread}}, {type: 'turn_context', payload: {model: 'gpt-6-luna', effort: 'low', approval_policy: 'never', sandbox_policy: {type: 'read-only'}}}].map(line => JSON.stringify(line)).join('\n') + '\n'
 });
 const codexOk = (f, n, extra = {}) => ({events: [{type: 'thread.started', thread_id: THREAD(n)}, {type: 'turn.completed'}], outputFile: 'RESULT TEXT', writes: [rolloutFile(f, THREAD(n))], ...extra});
-const claudeTools = f => parseCompositeProfile('claude', readFileSync(path.join(f.claudeHome, 'agents/arc-routing-scouter.md'))).tools;
+const claudeTools = f => bridgeTools(parseCompositeProfile('claude', readFileSync(path.join(f.claudeHome, 'agents/arc-routing-scouter.md'))).tools);
 const claudeInit = (tools, over = {}) => ({type: 'system', subtype: 'init', session_id: 'sess-1', tools, model: 'claude-haiku-5-5', permissionMode: 'default', ...over});
 const claudeResult = (text = 'claude done') => ({type: 'result', subtype: 'success', is_error: false, session_id: 'sess-1', result: text});
 const transcript = f => ({path: path.join(f.claudeHome, 'projects/proj/sess-1.jsonl'), content: JSON.stringify({type: 'assistant', output_config: {effort: 'low'}}) + '\n'});

@@ -9,6 +9,8 @@ tools:
   - Glob
   - WebFetch
   - WebSearch
+  - mcp__arc-pair__pair_send
+  - mcp__arc-pair__pair_wait
 ---
 
 # Scouter
@@ -18,6 +20,8 @@ tools:
 {{ARC_AGENT_FRAGMENT:common.brief-boundary}}
 
 {{ARC_AGENT_FRAGMENT:common.specialist-basics}}
+
+{{ARC_AGENT_FRAGMENT:common.pair-collaboration}}
 
 {{ARC_AGENT_FRAGMENT:common.preservation-choice-inspection}}
 

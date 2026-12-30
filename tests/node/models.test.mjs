@@ -260,13 +260,11 @@ test('Claude profiles accept the current and the older tool lists of the pair ro
   return api.renderProfiles(input, settings).get(fileOf(role)).toString();
  };
  const toolsOf = text => [...text.split('---')[1].matchAll(/^  - (.+)$/gm)].map(match => match[1]);
- const paired = ['arc_implementer', 'arc_tester', 'arc_reviewer'];
  for (const role of roles) {
-  const list = base[role], accepted = paired.includes(role) ? [[...list, send, wait], list] : [list];
+  const list = base[role], accepted = [[...list, send, wait], list];
   for (const tools of accepted) assert.deepEqual(toolsOf(render(role, tools)), tools, role);
   const refused = [[...list, send], [...list, wait], [...list, wait, send], [send, wait, ...list], [...list, send, wait, wait],
    [...list, send, wait, 'mcp__other__x'], [...list, 'mcp__other__x'], list.slice(1), [...list.slice(1), send, wait], [...list].reverse()];
-  if (!paired.includes(role)) refused.push([...list, send, wait]);
   for (const tools of refused) assert.throws(() => render(role, tools), {code: 'ARC_MODEL_VALIDATION', message: 'Invalid Claude profile identity or role tools'}, `${role}: ${tools}`);
  }
 });
