@@ -16,7 +16,7 @@
 - plan 1: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-1-foundation-task-pair.md`, version 8, SHA-256 `5dcd6f12bef32a6ad54319d20f8f5c6a866a1c2460beff9f3cda7889909e96ce`
 - plan 2: `docs/superpowers/plans/2026-12-29-direct-role-collaboration-2-final-stage.md`, version 7, SHA-256 `442e5a61fcad57fd7972a516e5f898a007fad9bf90aee7dce794ae84cedaeda4`
 
-**이 plan의 상태:** version 9. 바뀐 내용은 `개정 이력`에 있다. 이 plan의 코드 예시가 앞 plan의 실제 코드와 다르면 앞 plan의 동작을 유지하고 차이를 보고한다.
+**이 plan의 상태:** version 10. 바뀐 내용은 `개정 이력`에 있다. 이 plan의 코드 예시가 앞 plan의 실제 코드와 다르면 앞 plan의 동작을 유지하고 차이를 보고한다.
 
 **대상:** 현재 checkout, branch `feat/direct-role-collaboration`. BASE는 plan 2의 마지막 commit `6ffae6dbb0936bdbac679f90bcb62151945c4aa3`이다.
 
@@ -1000,12 +1000,12 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.t
 **Files:**
 - 변경: `shared/skill/references/pair-collaboration-common.md`, `shared/skill/references/verification-common.md:70,98`, 네 플랫폼의 `agents/arc-reviewer.md`(`Request runtime checks from Orchestrator.` 문장), 네 플랫폼의 `skill/SKILL.md`(P3-T5가 더한 문장의 뒤와 참조 표), `docs/harness-operation.md`, `docs/harness-operation-ko.md`
 - 변경 없음: `role.reviewer-independent`(독립성과 금지가 그대로), `lib/prompts/agent-fragments.json`(실행 확인 문장은 profile 본문에 있음)
-- 테스트: `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/agent-fragments.test.mjs`, `tests/node/fixtures/rule-pins.json`, `MANIFEST.sha256`
+- 테스트: `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/agent-fragments.test.mjs`, `tests/test_arc_policy.py:120-121`(`SKILL.md` 문장과 참조 표를 그대로 고정함), `tests/node/fixtures/rule-pins.json`, `MANIFEST.sha256`
 
 **Parallel:**
 - Batch: B7
 - After: P3-T5, P3-T6
-- Paths: `shared/skill/references/pair-collaboration-common.md`, `shared/skill/references/verification-common.md`, `claude/agents/arc-reviewer.md`, `codex/agents/arc-reviewer.md`, `gemini/agents/arc-reviewer.md`, `grok/agents/arc-reviewer.md`, `claude/skill/SKILL.md`, `codex/skill/SKILL.md`, `gemini/skill/SKILL.md`, `grok/skill/SKILL.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/agent-fragments.test.mjs`, `tests/node/fixtures/rule-pins.json`
+- Paths: `shared/skill/references/pair-collaboration-common.md`, `shared/skill/references/verification-common.md`, `claude/agents/arc-reviewer.md`, `codex/agents/arc-reviewer.md`, `gemini/agents/arc-reviewer.md`, `grok/agents/arc-reviewer.md`, `claude/skill/SKILL.md`, `codex/skill/SKILL.md`, `gemini/skill/SKILL.md`, `grok/skill/SKILL.md`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/agent-fragments.test.mjs`, `tests/test_arc_policy.py`, `tests/node/fixtures/rule-pins.json`
 - Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (deferred), `tests/node/fixtures/rendering-baseline.json` (deferred)
 - Serial reason: 예시를 P3-T6의 검사로 확인하고 P3-T5가 바꾼 `SKILL.md`에 이어 쓴다.
 
@@ -1015,7 +1015,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.t
 
 **Spec과 AC:** 4.6 ⑥, 4.14, 5.3. AC11
 
-- [ ] **1단계: 실패하는 테스트.** `cooperative-cli-examples.test.mjs`에서 plan 1의 `kind` 금지 반복문을 지우고 plan 2의 `kind` 목록에 `'review-observation'`을 정렬 위치로 더한다. 다음을 더한다.
+- [x] **1단계: 실패하는 테스트.** `cooperative-cli-examples.test.mjs`에서 plan 1의 `kind` 금지 반복문을 지우고 plan 2의 `kind` 목록에 `'review-observation'`을 정렬 위치로 더한다. 다음을 더한다.
 
 ```js
 test('observation pair documentation keeps earlier verdicts', () => {
@@ -1039,9 +1039,9 @@ test('every Reviewer uses an assigned observation pair before Orchestrator', asy
 });
 ```
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/cooperative-cli-examples.test.mjs tests/node/agent-fragments.test.mjs`. 예상: anchor와 Reviewer 문장이 없어 실패한다.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/cooperative-cli-examples.test.mjs tests/node/agent-fragments.test.mjs`. 예상: anchor와 Reviewer 문장이 없어 실패한다.
 
-- [ ] **3단계: 문서와 문구.** 짝 문서에 `Observation pairs` 절을 둔다. 내용은 여는 때, 구성, 예시, 메시지마다 질문 하나, 승인된 검사와 그 재현만 한다는 규칙, 전체 회귀 금지, `content_changed`의 처리다.
+- [x] **3단계: 문서와 문구.** 짝 문서에 `Observation pairs` 절을 둔다. 내용은 여는 때, 구성, 예시, 메시지마다 질문 하나, 승인된 검사와 그 재현만 한다는 규칙, 전체 회귀 금지, `content_changed`의 처리다.
 
   반드시 그대로 넣을 문장:
 
@@ -1058,7 +1058,7 @@ test('every Reviewer uses an assigned observation pair before Orchestrator', asy
 
   짝 문서의 `Standalone pairs`에서 빈 자리를 `wake_member` 뒤의 `attach` 앞에도 확인하게 한다. `Question pairs`에는 native `on-demand` 역할의 `prepare-dispatch`에 짝의 `taskId`를 쓴다고 적는다.
 
-  관찰 짝의 절에는 다음도 적는다. bridge Tester가 실행되는 동안 그 Tester의 경로 밖 파일이 바뀌면 짝은 `content_changed`가 아니라 `escalated/execution_failed`로 끝날 수 있다. 이때는 재개하지 않고 파일이 바뀐 까닭을 먼저 확인한다.
+  관찰 짝의 절에는 다음도 적는다. bridge Tester가 실행되는 동안 그 Tester의 경로 밖 파일이 바뀌면 짝은 `content_changed`가 아니라 `escalated/execution_failed`로 끝날 수 있다. 이때는 재개하지 않고 파일이 바뀐 까닭을 먼저 확인한다. 실행이 `failed`로 끝난 Tester는 새 관찰 짝이나 확인자로 다시 쓸 수 없다(`member_not_ready`). 저장소에 심볼릭 링크, submodule, 중첩 저장소가 있으면 `record_held`(`fingerprint_unavailable`)로 멈추고 재개해도 같으므로, 짝을 취소하고 Orchestrator를 거쳐 요청한다. 두 가지는 운영 문서의 한계에도 적는다.
 
   네 `SKILL.md`의 질문 짝 문장은 짝 문서처럼 질문이 필요할 수 있을 때만 열도록 조건을 넣는다. 짝 문서의 `Question pairs`에는, 역할 문구가 Scouter lookup request를 돌려주라고 해도 질문 짝에 Scouter가 있으면 짝의 `question`으로 보낸다고 적는다.
 
@@ -1066,7 +1066,7 @@ test('every Reviewer uses an assigned observation pair before Orchestrator', asy
 
   두 운영 문서에는 ⑥의 사용 흐름, 여섯 짝과 지원 환경의 표, 권한 변화, 한계, `paused` 이유별 행동, 되돌리기를 한곳에서 찾을 수 있게 정리한다. Linux는 실제로 확인하지 않았다고 적는다.
 
-- [ ] **4단계: GREEN 확인.** BUILD를 실행하고, PINS가 보고한 항목은 `set`으로 갱신한 뒤 MANIFEST를 실행한다. 이어 POLICY-CHECK, PINS, PYTHON과 다음을 실행한다. 예상: 모두 통과한다.
+- [x] **4단계: GREEN 확인.** BUILD를 실행하고, PINS가 보고한 항목은 `set`으로 갱신한 뒤 MANIFEST를 실행한다. 이어 POLICY-CHECK, PINS, PYTHON과 다음을 실행한다. 예상: 모두 통과한다.
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-examples.test.mjs tests/node/agent-fragments.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/composite-instructions.test.mjs tests/node/rule-pins.test.mjs tests/node/role-policy.test.mjs tests/node/parallel-plan-contract.test.mjs tests/node/test-scope-contract.test.mjs tests/node/domain-guides.test.mjs tests/node/anchor-flip.test.mjs tests/node/global-config.test.mjs tests/node/gemini-composite.test.mjs tests/node/codex-markdown.test.mjs tests/node/skill-sources.test.mjs tests/node/superpowers.test.mjs tests/node/ui-skills-package.test.mjs tests/node/visual-companion.test.mjs tests/node/grok-install.test.mjs tests/node/host-gemini-grok.test.mjs
@@ -1494,3 +1494,4 @@ console.log(JSON.stringify({...sum,seconds:first&&end?(Date.parse(end)-Date.pars
 | 7 | 2026-12-30 | contract | P3-T3, P3-T4 | P3-T3의 구현과 검토에서 찾은 것: 첫 `attach`의 token 유지(spec version 11, O26), 기존 기대값 하나, `recordMode`가 상태와 다를 때, `attach`의 `dispatchId` |
 | 8 | 2026-12-30 | contract | P3-T5, P3-T7 | P3-T5의 구현에서 찾은 것: 짝 도구가 없는 `init`을 흉내 내야 하는 테스트 파일 세 개, 공유 질문을 Orchestrator로 보내라는 기존 문장의 예외(P3-T5). P3-T4의 검증에서 남은 문서 보충 두 가지(P3-T7) |
 | 9 | 2026-12-30 | contract | P3-T6, P3-T7 | P3-T6의 구현에서 찾은 것: 관찰 짝의 자리 계산과 `questionScope` 형식 검사가 있는 `pair-store.mts`(P3-T6). P3-T5, P3-T6과 `arc watch` 검증에서 남은 문서 보충(P3-T7) |
+| 10 | 2026-12-30 | contract | P3-T7 | `SKILL.md` 문장을 고정한 Python 테스트, P3-T6의 검증에서 확인한 관찰 짝의 한계 두 가지 |

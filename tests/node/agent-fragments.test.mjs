@@ -279,3 +279,10 @@ test('all four platform profiles include the UI materials and evidence instructi
     }
   }
 });
+
+test('every Reviewer uses an assigned observation pair before Orchestrator', async () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+    const text = await read(`${platform}/agents/arc-reviewer.md`);
+    assert.ok(text.includes('Request runtime checks through the observation pair when the brief assigns one; otherwise request them from Orchestrator.'), platform);
+  }
+});

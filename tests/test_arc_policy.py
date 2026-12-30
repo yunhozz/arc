@@ -117,8 +117,8 @@ class TaskCommitPolicyTests(unittest.TestCase):
 
 class ConditionalReferenceTests(unittest.TestCase):
     def test_core_opens_pairs_by_default_and_routes_the_pair_reference(self) -> None:
-        default = "When [pair collaboration](references/pair-collaboration.md) supports the combination, open a pair for each plan task that requires a Tester; otherwise state the reason in one line and relay as before. Open a pair the same way for a final follow-up task and for a Reviewer correction on work without a plan. Open a question pair with a Scouter when you assign an Architect response, a spec draft or a plan draft; for a Planned or Architectural plan, add the Architect who wrote the approved design or spec."
-        row = "| [pair-collaboration](references/pair-collaboration.md) | Before preparing the Implementer or Tester of a plan task or assigning an Architect or Planner draft; opening, watching, resuming or ending a pair |"
+        default = "When [pair collaboration](references/pair-collaboration.md) supports the combination, open a pair for each plan task that requires a Tester; otherwise state the reason in one line and relay as before. Open a pair the same way for a final follow-up task and for a Reviewer correction on work without a plan. Open a question pair with a Scouter when you assign an Architect response, a spec draft or a plan draft that may need questions; for a Planned or Architectural plan, add the Architect who wrote the approved design or spec. When you assign the final Reviewer of plan work, open an observation pair with the completed final Tester."
+        row = "| [pair-collaboration](references/pair-collaboration.md) | Before preparing the Implementer or Tester of a plan task or assigning an Architect or Planner draft or the final Reviewer of plan work; opening, watching, resuming or ending a pair |"
         for platform in ("claude", "codex", "gemini", "grok"):
             with self.subTest(platform=platform):
                 lines = (REPO / platform / "skill/SKILL.md").read_text(encoding="utf-8").splitlines()

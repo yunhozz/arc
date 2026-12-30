@@ -1,9 +1,9 @@
 <a id="pair-collaboration"></a>
 # Pair collaboration
 
-A pair lets roles exchange messages directly. In a fix pair, the Implementer exchanges work and verdicts with the role that checks it: a Tester, the final Reviewer or both. In a [question pair](#pair-questions), a drafting role asks a Scouter, the spec's Architect or both. A detached relay in the ARC runtime passes each message on, starts or resumes bridge roles and, for work with cooperative records, writes the check records. Orchestrator opens the pair, handles what the relay reports and accepts the result.
+A pair lets roles exchange messages directly. In a fix pair, the Implementer exchanges work and verdicts with the role that checks it: a Tester, the final Reviewer or both. In a [question pair](#pair-questions), a drafting role asks a Scouter, the spec's Architect or both. In an [observation pair](#pair-observation), the final Reviewer asks the completed final Tester. A detached relay in the ARC runtime passes each message on, starts or resumes bridge roles and, for work with cooperative records, writes the check records. Orchestrator opens the pair, handles what the relay reports and accepts the result.
 
-This release opens pairs for task, final-mode Tester and Reviewer corrections and for drafting questions, under mixed routing and, with native roles only, in standalone mode. Handle observation requests through Orchestrator as before.
+There are six kinds of pair: task corrections, final-mode Tester corrections, Reviewer corrections, questions to a Scouter, questions to an Architect and observations; both kinds of question use `draft-questions`. [Support and fallback](#pair-support) says where they open.
 
 This file describes mixed routing. In standalone mode a role has no dispatch, so `dispatchId`, `prepare-dispatch` and `observe` do not apply; [Standalone pairs](#pair-standalone) says what replaces them.
 
@@ -22,8 +22,8 @@ The turns of a fix pair are implement → verify → fix → recheck. It allows 
 - A pair message is not the final report. Send the final report to Orchestrator once, after the pair ends.
 - Tester still searches for pinning tests as its profile requires and runs the related ones it finds. They are not checks: NEVER add them to `checks`. If one fails because of the task's change, report it as a finding. Name every extra test and its result in the final report to Orchestrator. A bridge Tester names them in the final answer of the same turn, outside the message block.
 - While the pair is open, send a blocker or conflict that the profile reports to Orchestrator as `hold` or `escalate`, unless the error codes in [Pair messages](#pair-messages) tell you to report it directly. The pair passes it to Orchestrator.
-- Reviewer takes part only in a `review-fix` pair. It reads the diff, judges the findings under review and NEVER edits files or runs checks. Its turn has 20 minutes.
-- In a question pair, only the rules above about the partner's message, the final report and blockers apply. [Question pairs](#pair-questions) has its roles and limits.
+- Reviewer takes part only in a `review-fix` pair and in an [observation pair](#pair-observation), which has its own rules. In a `review-fix` pair, it reads the diff, judges the findings under review and NEVER edits files or runs checks. Its turn has 20 minutes.
+- In a question pair, which includes an observation pair, only the rules above about the partner's message, the final report and blockers apply. [Question pairs](#pair-questions) has its roles and limits.
 
 <a id="pair-final-stage"></a>
 ## Final-stage pairs
@@ -152,7 +152,7 @@ Open one when you assign a design response, a spec draft or a plan draft that ma
 
 - Ask the Scouter only for broad lookups and work beyond your own budget. Ask the Architect only about the approved document: give its location, the question and the reason, never plan text.
 - The Architect answers for a plan from an approved spec or `Planned` design. DO NOT add it for `Scoped`.
-- The Scouter answers with facts and their sources. The Architect reads the approved documents again before each answer, answers only and drafts nothing.
+- The Scouter answers with facts and their sources. When the pair has a Scouter, a lookup request to the Scouter is the pair's `question`, also where a role's instructions say to return it to Orchestrator. The Architect reads the approved documents again before each answer, answers only and drafts nothing.
 - The asking role sends the draft to Orchestrator in its final report, NEVER in a message. A bridge asking role puts it before the message block in the final answer of the turn that sends `submitted`; read it from the `resultPath` of its dispatch.
 
 ### Opening a question pair
@@ -160,12 +160,12 @@ Open one when you assign a design response, a spec draft or a plan draft that ma
 The conditions in [Opening a pair](#opening-a-pair) about registered tasks, `checks` and `allowedPaths` do not apply. Leave out `criteria`, `checks`, `findings` and `allowedPaths`.
 
 - `recordMode` is always `pair-only`, also for work with a plan. There is no assignment result to record.
-- `taskId` is the task ID of the asking role's dispatch. In standalone mode, choose one ID for the draft and keep it.
+- `taskId` is the task ID of the asking role's dispatch. The `prepare-dispatch` of a native `on-demand` role uses the same `taskId`. In standalone mode, choose one ID for the draft and keep it.
 - `references` lists the approved documents: worktree-relative `path`, `version` and the `sha256` of the present content. An Architect as answerer needs at least one; otherwise the list MAY be empty. If a file differs, `pair-open` returns `invalid_request` for `references`.
 - `questionScope` sets where the Scouter may look. `directories` holds worktree-relative directories, at least one with a Scouter; `.` is refused. `web` allows or forbids web lookups. `checkIds` is always empty.
 - Start `now` and `on-demand` members as in [Opening a pair](#opening-a-pair) and `resume` members as in [Opening a final-stage pair](#opening-a-final-stage-pair). The exception is a bridge asking role with `resume`: `pair-open` runs the first turn itself, as for `now`. A bridge Scouter needs `prepare`, which MAY be `{}`.
 - A bridge member cannot read the worktree while a native Implementer works there: `pair-open` returns `worktree_busy`. A native Implementer outside a pair counts in every worktree of the repository.
-- The pair needs one slot for the asking role. Keep one more free for each native answering role, or for a running bridge. [Limits](limits.md#counting-and-reservations) has the counting rules.
+- The pair needs one slot for the asking role. Keep one more free for each native answering role, or for a running bridge. `attach` does not check for a free slot, so check the ledger yourself after `wake_member`, before `attach`. [Limits](limits.md#counting-and-reservations) has the counting rules.
 
 This example has a native Planner and two bridge answerers:
 
@@ -259,6 +259,82 @@ Open another question pair when the same draft continues after a pair ended. Use
 
 The requests of the earlier pairs keep counting, also the one that exceeded the limit. To allow more questions to the Scouter, set `limits.maxRequests` above that number. The three requests to the Architect cannot be raised.
 
+<a id="pair-observation"></a>
+### Observation pairs
+
+An observation pair (`kind: "review-observation"`) is a question pair in which the final Reviewer of plan work asks the completed final-mode Tester to run an approved check. The rules of [Question pairs](#pair-questions) apply unless this section says otherwise. An observation changes no earlier verdict, is not a new final verification and replaces no Reviewer confirmation.
+
+Open one when you assign the final Reviewer, before that role starts:
+
+- **Members.** The Reviewer is the `asker` with `now`. The Tester is the only `answerer`, with `resume`. No other start is possible. Under mixed routing, a Reviewer that already works cannot join; in standalone mode, the runtime does not check this, so check it yourself.
+- **Tester.** Name the completed final Tester that allowed this Reviewer request. Under mixed routing, `pair-open` returns `member_not_ready` for any other one. In standalone mode, check this yourself.
+- **Fields.** `recordMode` is `pair-only`. Under mixed routing, `taskId` is the task ID of the Reviewer's dispatch, `final`. `checks` lists approved checks, each with an ID; the runtime does not compare them with the registered ones. In `questionScope`, `checkIds` names the checks that Reviewer may ask for, at least one; `directories` is empty and `web` is `false`. `references` MAY be empty. Leave out `limits`, `criteria`, `findings` and `allowedPaths`.
+- **Worktree.** DO NOT open one in a repository with a submodule, or with a symlink or nested repository that Git does not ignore: ARC cannot fingerprint its files.
+
+This example has a native Reviewer and a bridge Tester:
+
+<!-- pair-example: pair-open -->
+```json
+{
+  "requestId": "final-pair-1",
+  "kind": "review-observation",
+  "recordMode": "pair-only",
+  "taskId": "final",
+  "hostPlatform": "claude",
+  "executionEnvironment": "claude-cli",
+  "delegatedBy": {"actorId": "operator", "messageRef": "user-plan-approval-1"},
+  "checks": [
+    {"id": "K1", "descriptor": {"executable": "/abs/bin/node", "args": ["--test", "tests/node/example.test.mjs"], "cwd": "/abs/worktree", "env": {}, "outputs": []}}
+  ],
+  "references": [],
+  "questionScope": {"directories": [], "web": false, "checkIds": ["K1"]},
+  "members": [
+    {"role": "arc_reviewer", "part": "asker", "route": "native", "start": "now", "dispatchId": "<dispatch ID of the Reviewer>"},
+    {"role": "arc_tester", "part": "answerer", "route": "bridge", "start": "resume", "dispatchId": "<dispatch ID of the final Tester>", "brief": "<complete observation brief>"}
+  ]
+}
+```
+
+#### Observation messages
+
+- Reviewer sends `question` with exactly one question, whose `refs` holds exactly one ID of `checkIds`. When the review is ready, it sends `submitted`, which ends the pair as `passed`. The review itself goes into the final report.
+- Tester runs only that check, or a reproduction of it, on the present files. It NEVER runs the full regression, repeats an earlier result as an answer or changes a file, and it keeps logs outside the worktree or in an ignored path.
+- Tester answers with class `observation`: the `command`, its integer `exitCode`, the path of the evidence first in `refs`, and any `limits`. A failing check is also an `observation`. If it cannot run the check, it answers `unanswerable`, and the turn goes back to Reviewer.
+- Reviewer decides what the observation means and names it, with its limits, in the review. It still NEVER runs checks itself.
+
+<!-- pair-observation-example -->
+```json
+{"kind": "question", "seq": 1, "body": {"to": "arc_tester", "questions": [{"id": "Q1", "text": "Does K1 pass on the present files?", "reason": "The diff changes the branch that K1 covers.", "refs": ["K1"]}]}}
+```
+
+<!-- pair-observation-example -->
+```json
+{"kind": "answer", "seq": 2, "body": {"answers": [{"questionId": "Q1", "class": "observation", "text": "All 12 tests pass.", "refs": ["/abs/log/k1.tap"], "command": "node --test tests/node/example.test.mjs", "exitCode": 0, "limits": "macOS only."}]}}
+```
+
+#### Observation limits
+
+- Reviewer has 3 requests, and this number cannot be changed. An `unanswerable` answer uses one. A fourth request ends the pair as `escalated` with `request_limit_reached`.
+- A turn of the Tester has 60 minutes. A turn of a native Reviewer has no limit; a bridge Reviewer has 20 minutes for each. Either native role waits up to 65 minutes in `pair_wait`.
+- A `resume` adds no check and no request. Reviewer requests any other check from Orchestrator.
+- While a bridge Tester runs an observation, `prepare-dispatch` holds a new Reviewer request with `final_review_dispatch_active`. A native Tester's dispatch stays `completed` and causes no such hold.
+- A bridge Tester whose dispatch ended as `failed` or `cancelled`, also through a `cancel` of the pair while it ran, cannot be used again, neither in a new observation pair nor as the `confirmer` of a `review-fix` pair: `pair-open` returns `member_not_ready`.
+
+#### When a file changes during an observation
+
+The relay compares the content of the whole worktree, without ignored files, right before and after each observation.
+
+- **`content_changed`**: the answer does not count. Find out what changed the files, and restore them if the review must cover the earlier content. `resume` then has the same Tester run the check again on the present files and uses no further request.
+- **`escalated` with `execution_failed`**: a file outside the `allowedPaths` of a bridge Tester changed while it ran, so its dispatch failed before the comparison. With an empty list, any file that Git does not ignore counts, unless another bridge dispatch may change it. The pair has ended: DO NOT resume the Tester. First find out why the file changed.
+- **`record_held` with `fingerprint_unavailable`**: ARC cannot read the content. With a submodule, or with a symlink or nested repository that Git does not ignore, resuming does not help: cancel the pair and request the check through Orchestrator.
+- **`environment_blocked` with `detail` `final_scope_mismatch`**: an Implementer finished after the pair opened, so the relay did not start the bridge Tester. Cancel the pair. The runtime does not check this for a native Tester: check it yourself before `attach`. If an Implementer finishes after `attach`, the answer describes the present files only: cancel the pair and follow the [final plan Reviewer correction loop](verification.md#final-plan-reviewer-correction-loop).
+
+#### After an observation pair
+
+The pair has nothing to accept, and the relay writes no cooperative record. DO NOT record an observation as a check. Record the review from the Reviewer's final report as usual; a bridge Reviewer puts it before the message block of its last turn.
+
+If the pair ends before `submitted`, Reviewer finishes the review without it and requests checks from Orchestrator; wake a bridge Reviewer for this with an ordinary `resume`. Corrections of findings use a [final-stage pair](#pair-final-stage), which can open only after this pair has ended.
+
 <a id="pair-standalone"></a>
 ## Standalone pairs
 
@@ -269,8 +345,8 @@ Every member is native and runs on the host's platform. A bridge member is refus
 A standalone role has no lease: there is no `prepare-dispatch` and no `observe`. The runtime gates that read leases therefore do not apply, and Orchestrator keeps these rules itself:
 
 - Start no second role for the same work, and start no final Reviewer while a `task-fix` or `final-test-fix` pair is open or paused.
-- Name a `resume` member only when that agent has really ended its work.
-- The runtime counts only the slots of pairs. Take the slots of roles outside the pair from the Orchestrator's ledger, and check for a free slot before `pair-open` and again before each `start_member`.
+- Name a `resume` member only when that agent has really ended its work. For an observation pair, it must be the final-mode Tester whose verification the final review is based on.
+- The runtime counts only the slots of pairs. Take the slots of roles outside the pair from the Orchestrator's ledger, and check for a free slot before `pair-open`, before you start a role for `start_member`, and after `wake_member`, before `attach`.
 
 ### Record mode
 
@@ -344,8 +420,8 @@ Each turn has exactly one message. `seq` starts at 1 and grows by 1 across the w
 | `question` | Reviewer | `{to, questions[{id, text, reason, refs}]}`. `to` is `arc_implementer`; 1 to 3 questions. |
 | `answer` | Implementer | `{answers[{questionId, class, text, refs, command, exitCode, limits}]}`, one for each question. |
 | `question` | Asking role of a question pair | The same fields. `to` is an answering role of the pair. |
-| `answer` | Answering role of a question pair | The same fields, under the rules in [Question messages](#question-messages). |
-| `submitted` | Asking role of a question pair | `{summary}`. The draft is ready. The pair ends. |
+| `answer` | Answering role of a question pair | The same fields, under the rules in [Question messages](#question-messages) or, for a Tester, [Observation messages](#observation-messages). |
+| `submitted` | Asking role of a question pair | `{summary}`. The draft or review is ready. The pair ends. |
 
 - `changedPaths` lists worktree-relative paths that currently differ from HEAD. `fixedFindingIds` contains every finding ID of the preceding verdict. In the first fix of a [final-stage pair](#pair-final-stage) or a pair without a plan, it contains every finding ID of the pair.
 - `stagingRequired` lists a path that must be staged before its content can be checked: an ignored file that the task adds or untracks, a file and directory that replace each other, a case-only rename, or a mode change or executable rename when `core.fileMode` is false. Implementer NEVER stages it.
@@ -386,7 +462,7 @@ A native role receives one token in its brief and uses the tools `pair_send` and
 
 | `pair_wait` status | Meaning and action |
 | --- | --- |
-| `your_turn` | Carries `seq`, `next`, `from`, `kind`, `body`, `contentFingerprint`, `findings`, `checkIds`, `finalScope`, `diffPath`, `scope`, `remaining`, `references` and `deadlineAt`. Another call in the same turn returns the same content. `checkIds` lists the checks of a `verify` turn and is empty in other turns. The `checks` of the verdict cover exactly these; only the `not_run` rule in [Pair roles](#pair-roles) lets Tester leave one of them unrun. In the extra turn after an incomplete pass, the list holds only the remaining checks. If the files changed since that pass, it holds every required check again. In a `verify` turn of the final Tester, `finalScope` is `staged` for the confirmation described in [After the last pass](#after-the-last-pass) and `recheck` otherwise. It is `null` in every other turn. A reference of kind `resume-note` comes from Orchestrator, not from the partner. In a Reviewer's turn, `checkIds` is empty, `findings` lists the findings under review and `diffPath` names the file with the changes to review. `diffPath` is `null` in every other turn. `scope` exists only in a question pair and is `null` in a fix pair. It carries the approved `references`, the `questionScope`, `maxReads` for an answering role and `requestsLeft` for the asking role. |
+| `your_turn` | Carries `seq`, `next`, `from`, `kind`, `body`, `contentFingerprint`, `findings`, `checkIds`, `finalScope`, `diffPath`, `scope`, `remaining`, `references` and `deadlineAt`. Another call in the same turn returns the same content. `checkIds` lists the checks of a `verify` turn and is empty in other turns. The `checks` of the verdict cover exactly these; only the `not_run` rule in [Pair roles](#pair-roles) lets Tester leave one of them unrun. In the extra turn after an incomplete pass, the list holds only the remaining checks. If the files changed since that pass, it holds every required check again. In a `verify` turn of the final Tester, `finalScope` is `staged` for the confirmation described in [After the last pass](#after-the-last-pass) and `recheck` otherwise. It is `null` in every other turn. A reference of kind `resume-note` comes from Orchestrator, not from the partner. In a Reviewer's turn, `checkIds` is empty, `findings` lists the findings under review and `diffPath` names the file with the changes to review. `diffPath` is `null` in every other turn. `scope` exists only in a question pair and is `null` in a fix pair. It carries the approved `references`, the `questionScope`, the `checks` of an observation pair, `maxReads` for an answering Scouter or Architect and `requestsLeft` for the asking role. |
 | `waiting` | The time elapsed and the partner is still working. Call again. |
 | `paused` | The pair waits for Orchestrator. The call returns this status only if the pair is still paused when `waitMs` has passed. If the pair resumes or ends earlier, the same call returns your next turn or `ended`, or `waiting` when the turn belongs to the partner. Call again until your next turn, `expired` or `ended`. |
 | `expired` | The waiting limit passed: the partner's turn limit plus 5 minutes, or 65 minutes for an answering role of a question pair. Report this to Orchestrator briefly and end. |
@@ -468,7 +544,7 @@ This example has a native Implementer and a bridge Tester:
 | Native, `on-demand` | Wait for the attention code `start_member` → `prepare-dispatch` → `pair-control` `attach` with `role` and `dispatchId` → spawn with the token that `attach` returned → `observe` `started`. `start_member` stays visible until `started` is recorded; DO NOT start a second role. |
 
 - `tokens` holds one token for each native member and the `watch` token for Orchestrator. They are shown only once. Put a member token only in that member's own brief, NEVER in a bridge brief, a message or a record. If a token is lost, use `reissue_token`; the old token becomes invalid.
-- The brief of a native member cites [Pair roles](#pair-roles) and [Pair messages](#pair-messages) and names the `pairId`, the token, every criterion ID, and, for a Tester, every check ID with its command. `pair_wait` names the check IDs of a turn but repeats neither the commands nor the criteria. In a question pair, the brief also cites [Question pairs](#pair-questions) and has no criteria or checks.
+- The brief of a native member cites [Pair roles](#pair-roles) and [Pair messages](#pair-messages) and names the `pairId`, the token, every criterion ID, and, for a Tester, every check ID with its command. `pair_wait` names the check IDs of a turn but repeats neither the commands nor the criteria. In a question pair, the brief also cites [Question pairs](#pair-questions) and has no criteria or checks; in an observation pair, it names the checks that may be asked for.
 - In the cooperative records a native role is identified by its agent ID and a bridge role by its `dispatchId`. The relay cannot record an assignment. Without the Implementer's assignment record, it cannot record that a finding is resolved and pauses with `record_held`.
 - If the first bridge run is rejected, `pair-open` returns that rejection and the pair ends as `failed` with `relay_failed`. Handle the assignment under the ordinary rules.
 - If the `pair-open` call was cut off, read `arc_pair_status` before anything else. If `relay.generation` of the open pair is `0`, its relay never started and `pair-open` may still be running: DO NOT send `reissue_token` yet, and read the status again after about a minute. If it is still `0`, send `reissue_token` with `role: "watch"`, which also starts the relay. Once the relay has started, use `reissue_token` for every token you did not receive.
@@ -497,13 +573,13 @@ The relay prepares and records the task's checks and resolves its findings on Or
 | `native_absent` | Use `attach` instead of `resume`, then wake the role with the new token. With attention code `start_member`, or if a standalone role has no ID yet, follow [Standalone pairs](#pair-standalone): the token stays the same. |
 | `turn_overdue` | Pass `extendMinutes` (1 to 60), or cancel the pair. |
 | `out_of_scope_change` | Find out who changed `attention.paths`. Then pass a `note`; `resume` accepts the current content of those files as the new baseline. If a new file belongs to the assignment and only its directory lacks the final `/` in `allowedPaths`, DO NOT resume: cancel the pair and open a new one with the correct path, as [Ending and acceptance](#ending-and-acceptance) says. If the rules there do not let you close an assignment that already succeeded, no new pair can open: continue without a pair and relay the results as before. |
-| `content_changed` | In a question pair, an approved document changed: see [When a question pair stops](#when-a-question-pair-stops). In a fix pair, the verdict does not count, because the files changed during the check. `resume` starts a new verification. While a passed final-stage pair waits for its confirmation, [After the last pass](#after-the-last-pass) applies. |
+| `content_changed` | In a pair with questions to an Architect, an approved document changed: see [When a question pair stops](#when-a-question-pair-stops). In an observation pair, see [When a file changes during an observation](#when-a-file-changes-during-an-observation). In a fix pair, the verdict does not count, because the files changed during the check. `resume` starts a new verification. While a passed final-stage pair waits for its confirmation, [After the last pass](#after-the-last-pass) applies. |
 | `baseline_worktree`, `deferred_overlap`, `secret_detected`, or `environment_blocked` with attention code `member_hold` | Resolve what the role reported and pass a `note` that says what changed. The same role gets a new turn with that note. |
 | `environment_blocked` with another code | Remove the cause that the code or `detail` names, such as an expired login. If it cannot be removed, cancel the pair. |
 | `capacity_exhausted` | Free a slot. |
 | `relay_lost` | The relay stopped twice. Check the state, then resume. |
 | `delivery_uncertain` | It is unclear whether a bridge received its turn. `resume` works only if the bridge did start that turn; otherwise cancel the pair. |
-| `record_held` | The cooperative records refused a request, or HEAD moved (`head_changed`). Remove the cause named in `attention`. |
+| `record_held` | The cooperative records refused a request, or HEAD moved (`head_changed`). Remove the cause named in `attention`. For `fingerprint_unavailable` in an observation pair, see [When a file changes during an observation](#when-a-file-changes-during-an-observation). |
 
 <!-- pair-example: pair-control -->
 ```json
@@ -536,7 +612,7 @@ Before any commit in a worktree, pause every pair there, whichever task the comm
 3. Commit and `reconcile` in the usual order.
 4. Send `resume` for each pair that you paused.
 
-In a [question pair](#pair-questions), the turn of a native asking role has no time limit, so `pause` may take effect only when that role sends its next message. If the commit cannot wait, send `cancel` with a new `requestId`: it ends the pair during that turn, and the changed files stay. At its next pair call the asking role learns that the pair has ended: `pair_wait` returns `ended`, and `pair_send` returns `pair_closed`. It then finishes the draft without the pair and sends it in its final report, or reports the questions that remain, so that you can open a [following pair](#following-question-pair).
+In a [question pair](#pair-questions), the turn of a native asking role has no time limit, so `pause` may take effect only when that role sends its next message. If the commit cannot wait, send `cancel` with a new `requestId`: it ends the pair during that turn, and the changed files stay. At its next pair call the asking role learns that the pair has ended: `pair_wait` returns `ended`, and `pair_send` returns `pair_closed`. It then finishes the draft or review without the pair and sends it in its final report, or reports the questions that remain. For a draft, you can then open a [following pair](#following-question-pair); a Reviewer cannot join one, because it starts only with `now`.
 
 NEVER commit during a running turn. A running bridge can then fail with `permission_violation_observed`, which ends the pair as `escalated` with `execution_failed`. Otherwise a fix pair pauses with `record_held`, and the checks of an interrupted verification do not count: after `resume`, Tester must repeat them. A commit that is not part of the cooperative records cannot be reconciled: the pair stays in `record_held` after every `resume` and can only be cancelled.
 
@@ -544,7 +620,7 @@ NEVER commit during a running turn. A running bridge can then fail with `permiss
 
 A pair ends as `passed`, `escalated`, `failed` or `cancelled`. Under mixed routing, record the native `completed` event for each native member only then, with its UI evidence when required. A `resume` member gets no event.
 
-A question pair has nothing to accept: its `acceptance` is `null`. Review the draft in the final report as usual. The acceptance checks below are for fix pairs.
+A question pair has nothing to accept: its `acceptance` is `null`. Review the draft in the final report as usual; [After an observation pair](#after-an-observation-pair) covers a review. The acceptance checks below are for fix pairs.
 
 A passed pair is not acceptance. Before acceptance, check in `arc_pair_status` that `contentMatches` and `requiredChecksPassed` are true, that `openFindingIds` and `outOfScopePaths` are empty, that `stagingConfirmRequired` is false and that the user decided every finding in `deferredFindingIds`, then read the diff. Read `state` and all these values together from one answer: only `state: "passed"` counts, and `contentMatches` and `requiredChecksPassed` can already be true while `stagingConfirmRequired` is true. For a `review-fix` pair, read what `requiredChecksPassed` means in [Final-stage pairs](#pair-final-stage). [Pairs without a plan](#pair-without-plan) has the only exception.
 
@@ -557,6 +633,7 @@ After any other end, read `endReason`, `attention` and the cooperative records, 
 
 | Environment | Pair |
 | --- | --- |
+| Overview | This release opens all six pair kinds for Claude and Codex roles on Claude CLI and Codex CLI hosts. Under mixed routing, any native and bridge combination works; in standalone mode, every member is native. |
 | Mixed routing on a Claude CLI or Codex CLI host, all roles on Claude or Codex | All four combinations of native and bridge |
 | [Standalone mode](#pair-standalone) on a Claude CLI or Codex CLI host | Native members only. A bridge member is refused (`standalone_native_only`). |
 | Mixed routing whose activation is broken or cannot be read | Not opened (`activation_unverified`) |

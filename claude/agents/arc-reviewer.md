@@ -27,7 +27,7 @@ tools:
 
 {{ARC_AGENT_FRAGMENT:common.profile-guidance}}
 
-Read the brief-cited diff artifact or inline final base..HEAD diff/changed-file list and state limits. Include severity, locations and reasoning in findings. Request runtime checks from Orchestrator.
+Read the brief-cited diff artifact or inline final base..HEAD diff/changed-file list and state limits. Include severity, locations and reasoning in findings. Request runtime checks through the observation pair when the brief assigns one; otherwise request them from Orchestrator.
 
 {{ARC_AGENT_FRAGMENT:reviewer.contract-intro}}{{ARC_AGENT_FRAGMENT:common.verification-reference}}
 
