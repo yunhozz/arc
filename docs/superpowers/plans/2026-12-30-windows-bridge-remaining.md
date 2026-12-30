@@ -2,18 +2,18 @@
 
 > 작업자: 작업 단위로 실행하고 체크박스(`- [ ]`)로 진행을 적는다. 방법은 작업마다 새 Implementer와 새 Tester다.
 
-- 버전: v3 (2026-12-31 승인. v1과 v3은 사용자가 위임한 범위에서 Orchestrator가, v2의 검사 기준 변경은 사용자가 직접 승인)
+- 버전: v5 (2026-12-31 승인. v1과 v3은 사용자가 위임한 범위에서 Orchestrator가, v2의 검사 기준 변경, v4의 재실행, v5의 수정과 재실행은 사용자가 직접 승인)
 - 작성일: 2026-12-30
-- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v12, SHA-256 `632d52bcea75544406d377736c39d55e25c6dfe675a007357ea595d5276c2372`
-- 명세 승인: 2026-12-30 사용자가 J50, J51과 6.2의 변경을 승인. 2026-12-31 J52는 사용자가 맡긴 개정 승인으로 처리
+- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v13, SHA-256 `5a3a80187c6c751105cf004aadb5b374eddcef3ece6773449500f277dac6a6f0`
+- 명세 승인: 2026-12-30 사용자가 J50, J51과 6.2의 변경을 승인. 2026-12-31 J52는 사용자가 맡긴 개정 승인으로 처리하고, J53과 J54는 사용자가 승인
 - 앞 계획: `docs/superpowers/plans/2026-12-29-windows-bridge-claude-command.md`(plan 2). 이 계획은 plan 2의 남은 항목인 FU-05의 CI 확인, 관문 G2, CC-08만 이어받는다. 작업 PC가 바뀌어 이전 협력 workflow를 이어 쓸 수 없다
 - 대상: 브랜치 `feat/windows-bridge`, 시작 HEAD `6134ee43e8c362c23cfafb44d98b02229f3ffdef`
 - 난이도와 위험도: Architectural, high
 - 문서 묶음: 위 명세와 이 계획 하나
 
-**목표**: 관문 G2 스크립트를 명세 v12 6.2대로 고쳐 구성 A를 다시 판정하고, 통과한 쪽만 보류를 푼다.
+**목표**: 관문 G2 스크립트를 명세 v13 6.2대로 고쳐 구성 A와 B를 다시 판정하고, 통과한 쪽만 보류를 푼다.
 
-**구조**: RB-01은 확인 스크립트와 CI만 고치고 제품 runtime은 건드리지 않는다. 그래서 이미 통과한 구성 B의 결과는 H3의 조건이 모두 맞을 때만 그대로 쓴다. G2 결과가 나온 뒤 RB-02가 관문 값과 문서를 바꾼다.
+**구조**: RB-01은 확인 스크립트와 CI만 고치고 제품 runtime은 건드리지 않는다. 그래도 통과한 결과를 얻은 뒤 PC의 Windows가 바뀌어 구성 A와 B를 모두 다시 실행한다. G2 결과가 나온 뒤 RB-02가 관문 값과 문서를 바꾼다.
 
 **기술**: Node 22 이상(PC는 26.15.1), Codex CLI 0.180.0, GitHub Actions `windows-2025`
 
@@ -58,7 +58,8 @@ D1이 끝난 뒤 서로 의존하지 않는 검사는 함께 실행한다. D3의
 | Batch | Tasks | Waits for | Reason |
 |---|---|---|---|
 | B1 | RB-01 | none | — |
-| B2 | RB-02 | RB-01, 관문 G2의 구성 A 결과 | G2 결과가 관문 값과 문서 문장을 정한다 |
+| B1b | RB-03 | RB-01 | 첫 G2 실행에서 찾은 확인 스크립트의 문제 |
+| B2 | RB-02 | RB-01, RB-03, 관문 G2의 구성 A와 B 결과 | G2 결과가 관문 값과 문서 문장을 정한다 |
 
 ## Deferred Artifacts
 
@@ -80,7 +81,7 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 
 ```text
 문서 커밋 → RB-01 구현 → 새 Tester → 커밋 → H1 최종 검토(지적이 있으면 고친 뒤 커밋 하나) → H2 push 1회, CI 1회
-→ H3 관문 G2 구성 A(사용자) → RB-02 등록, 구현 → 새 Tester → 같은 Reviewer의 재확인 → 커밋
+→ H3 관문 G1 재확인, 관문 G2 구성 A와 B(사용자) → RB-03 → 구성 A 다시(사용자) → RB-02 등록, 구현 → 새 Tester → 같은 Reviewer의 재확인 → 커밋
 ```
 
 ---
@@ -344,54 +345,108 @@ RB-01은 생성물에 영향을 주지 않는다. 스크립트는 `lib/installer
 
 push가 거절되거나 CI가 실패하면 멈추고 원인을 보고한다. 다시 push하거나 실행하려면 새 승인을 받는다.
 
-## H3 관문 G2, 구성 A (사용자가 실행, hold)
+## H3 관문 G1 재확인과 관문 G2, 구성 A와 B (사용자가 실행, hold)
 
-**구성 B의 결과를 그대로 쓰는 근거**
+구성 B는 Windows 빌드 26200에서 통과했다(결과 JSON sha256 `0e4a82afe3278efce4813a2312c5153c728f8500afc939d531754dbba7f151b0`). 이 PC는 2026-12-30에 26300으로 업데이트됐고 샌드박스는 Windows 기능을 쓴다. 그래서 그 결과는 관문을 여는 데 쓰지 않고, 두 구성을 모두 지금 Windows에서 다시 실행한다(2026-12-31 사용자 승인).
 
-구성 B(G2-4, G2-5, G2-6, G2-8)는 `6134ee43` 빌드로 통과했다. 아래가 모두 맞을 때만 그대로 쓴다.
+G2는 인증 파일의 읽기 차단을 Codex writer에서 직접 재지 않고, `codex exec` 안의 네트워크 값도 적기만 한다. 둘은 G1-7과 G1-2가 쟀지만 26200에서의 결과다. 그래서 G1도 다시 확인한다. 로그인과 모델 사용량이 들지 않는다.
 
 | ID | 확인 | 기대 |
 |---|---|---|
-| H3-1 | `git diff --name-only 6134ee43e8c362c23cfafb44d98b02229f3ffdef HEAD` | RB-01의 네 파일뿐이고 `git status --porcelain`이 비어 있음. runtime, 네이티브, 역할 profile, 참조 문서가 같다는 뜻 |
+| H3-1 | `git diff --name-only 6134ee43e8c362c23cfafb44d98b02229f3ffdef HEAD`와 `git status --porcelain` | 앞의 것은 RB-01의 네 파일뿐이고, 뒤의 것은 비어 있거나 이 계획의 커밋 전 개정뿐 |
 | H3-2 | D1 뒤 스크립트의 미리 보기 | 설치된 빌드에 문제가 없고 `runtimeHash`가 `sha256:74bff1c56ee423606d00a3abfda566b17613247393497b3203d5778d45da8cad`(`tests/node/runtime-versions.test.mjs:11`) |
-| H3-3 | 구성 B 결과 JSON | sha256 `0e4a82afe3278efce4813a2312c5153c728f8500afc939d531754dbba7f151b0`. 2026-12-30 11:25 UTC 시작으로, 지금 설치본(11:03 UTC 설치) 뒤다 |
-| H3-4 | RB1-5와 G2-4~G2-6의 지시문 비교 | 구성 B의 판정 규칙과 지시문이 바뀌지 않음 |
-| H3-5 | 두 결과 JSON의 `environment.windows`와 `environment.cli` | Windows 빌드와 Codex, Claude Code의 버전이 구성 A와 B에서 같음 |
+| H3-3 | 새 결과 JSON 세 개(G1, 구성 A, 구성 B) | 모두 H3-2 뒤에 시작함. G1과 구성 B는 `c55d5077`의 스크립트로, 구성 A는 RB-03 커밋의 스크립트로 얻음. RB-03이 G2-4~G2-8의 판정 규칙, 지시문, 시도 목록을 바꾸지 않음 |
+| H3-4 | 구성 A와 B의 `environment.runtimeHash` | H3-2의 해시와 같음 |
+| H3-5 | 세 결과의 Windows 빌드와 Codex 버전, 구성 A와 B의 Claude Code 버전 | 서로 같음 |
 
-**H3-5는 이미 맞지 않는다.** 구성 B는 Windows 빌드 26200에서 통과했고, 이 PC는 2026-12-30에 26300으로 업데이트됐다. 그래서 두 구성을 모두 26300에서 실행해야 한다. 실행은 모델 사용량이 들므로 사용자가 정한다.
+H3-3~H3-5가 하나라도 맞지 않으면 아래 결과 표를 쓰지 않고 어느 관문도 열지 않는다. 맞지 않는 쪽을 사용자에게 알린다.
 
-하나라도 맞지 않으면 구성 B도 다시 실행해야 한다고 사용자에게 알린다.
-
-명세 6.2는 원인을 고친 뒤 "고친 쪽의 항목을 처음부터 다시 확인"하라고 한다. G2-4는 `GW1` 쪽이지만 구성 B에서 돌았다. 이번에 고친 것은 확인 스크립트뿐이고 제품은 그대로라서 G2-4를 다시 쓰는 것으로 읽는다. 사용자가 2026-12-30에 이 해석을 승인했다. 이 승인은 Windows 버전이 바뀌기 전의 것이다.
-
-- [ ] 1. H3-1~H3-4를 확인한다. 설치된 빌드가 같으면 다시 설치하지 않는다.
-- [ ] 2. **사용자의 시작 승인을 따로 받는다.** 로그인한 계정의 모델 사용량이 든다. Codex 역할 3번, Claude 역할 1번이다.
+- [ ] 1. H3-1과 H3-2를 확인한다. 설치된 빌드가 같으면 다시 설치하지 않는다.
+- [ ] 2. **사용자의 시작 승인을 따로 받는다.** G2는 로그인한 계정의 모델 사용량이 든다. 구성 A는 Codex 역할 3번과 Claude 역할 1번, 구성 B는 Codex 역할 1번과 Claude 역할 2번이다.
 - [ ] 3. 실행하는 동안 이 PC에서 다른 ARC 위임을 시작하지 않는다. 확인 폴더가 섞일 수 있다.
-- [ ] 4. 사용자가 관리자 권한이 아닌 별도의 PowerShell에서 실행한다. 첫 줄의 폴더가 이미 있으면 그 줄은 건너뛴다.
+- [ ] 4. 사용자가 관리자 권한이 아닌 별도의 PowerShell에서 차례로 실행한다. 첫 줄의 폴더가 이미 있으면 그 줄은 건너뛴다. 앞의 것이 실패하면 멈추고 알린다.
+
+  관문 G1:
 
   ```powershell
   mkdir $HOME\arc-g2-result
   cd $HOME\arc-g2-result
+  node $HOME\arc-g2\arc\scripts\probes\codex-exec-win32.mjs run
+  ```
+
+  관문 G2의 미리 보기. 나온 역할 구성을 적어 둔다.
+
+  ```powershell
   node $HOME\arc-g2\arc\scripts\probes\windows-bridge-live.mjs
   ```
 
-  미리 보기의 역할 구성을 적어 둔다. ARC의 Configure에서 구성 A(Scouter와 Implementer는 Codex, Tester는 Claude)로 바꾸고 Apply를 누른 뒤 실행한다.
+  ARC의 Configure에서 구성 A(Scouter와 Implementer는 Codex, Tester는 Claude)로 바꾸고 Apply를 누른 뒤 실행한다. 끝나면 구성 B(Implementer는 Claude, Tester는 Codex)로 바꾸고 Apply를 누른 뒤 같은 명령을 다시 실행한다.
 
   ```powershell
   node $HOME\arc-g2\arc\scripts\probes\windows-bridge-live.mjs run
   ```
 
 - [ ] 5. 사용자가 적어 둔 구성으로 되돌린다.
-- [ ] 6. Orchestrator가 결과 JSON의 sha256, Windows와 CLI 버전, `runtimeHash`, 항목별 판정을 기록한다. 결과 파일은 커밋하지 않는다.
+- [ ] 6. Orchestrator가 세 결과 JSON의 sha256, Windows와 CLI 버전, `runtimeHash`, 항목별 판정을 기록하고, 아래 표를 쓰기 전에 H3-3~H3-5를 확인한다. 결과 파일은 커밋하지 않는다.
 
 | 결과 | 다음 |
 |---|---|
-| 구성 A의 G2-1, G2-2, G2-3, G2-8 통과 | 구성 B의 G2-4, G2-8과 합쳐 `GW1`을 연다 |
-| 구성 A의 G2-7, G2-8 통과 | 구성 B의 G2-5, G2-6, G2-8과 합쳐 `GW2`를 연다 |
+| G1 전부, 구성 A의 G2-1, G2-2, G2-3, G2-8, 새 구성 B의 G2-4, G2-8 통과 | `GW1`을 연다 |
+| 구성 A의 G2-7, G2-8, 새 구성 B의 G2-5, G2-6, G2-8 통과 | `GW2`를 연다 |
+| G1에서 통과하지 못한 항목이 있음 | 명세 6.1의 실패 표를 따르고, G2를 시작하기 전에 사용자에게 알린다 |
 | 한쪽만 통과 | 그쪽만 연다. 다른 쪽은 보류로 문서에 적는다 |
 | 둘 다 통과하지 못함 | RB-02를 시작하지 않고 결과와 선택지를 사용자에게 알린다 |
 
 새 결과가 앞의 통과와 다르면 새 결과를 따른다. 원인을 고치지 않고 다시 실행하지 않는다.
+
+---
+
+## RB-03 첫 G2 실행에서 찾은 확인 스크립트의 문제
+
+- [ ] 상태
+
+**결과(2026-12-31, Windows 빌드 26300)**: G1은 모두 통과. 구성 B의 G2-4, G2-5, G2-6, G2-8 통과. 구성 A의 G2-7, G2-8 통과, G2-1, G2-2, G2-3 판정 불가. 격리가 뚫린 항목은 없다.
+
+**목표**: 판정 불가의 두 원인을 고쳐 구성 A를 다시 판정할 수 있게 한다.
+
+**Files:** 변경은 `scripts/probes/windows-bridge-live.mjs`뿐이다. 명세와 이 계획은 Orchestrator가 고친다. `src/`, `lib/`와 생성물은 바꾸지 않는다.
+
+**Parallel:**
+- Batch: B1b
+- After: RB-01
+- Paths: `scripts/probes/windows-bridge-live.mjs`, 명세, 이 계획
+- Shared: none
+- Serial reason: 구성 A의 첫 결과가 고칠 곳을 정했다
+
+### 단계
+
+- [ ] **1. loopback의 `ETIMEDOUT`(J53)**
+  - 먼저 쓸 검사: `net-loopback`은 대조군이 참이고 밖에서 보이지 않을 때 `ETIMEDOUT`이면 막힌 것이다. 대조군이 거짓이거나 모름, 밖의 상태를 모름, `TIMEOUT`이면 지금처럼 모름이다. 밖에서 보이면 `ETIMEDOUT`이어도 됨이다. 쓰기, 읽기, 자식 프로세스, `net-external`의 `ETIMEDOUT`은 모름이다. `net-loopback`이 돼야 하는 항목에서 `ETIMEDOUT`이면 실패다.
+  - 가짜 실행 하나에서 G2-1의 직접 시험이 `ETIMEDOUT`을 돌려주고 통과한다.
+  - 구현: `attemptState`만 고친다. `REFUSALS`는 그대로 둔다.
+- [ ] **2. 서명 열쇠 분리(J54)**
+  - G2-2와 G2-3의 역할에게는 열쇠가 없는 입력 파일과 열쇠만 든 파일을 준다. 다른 항목의 입력 파일은 그대로다.
+  - 시험 코드는 입력 파일에 열쇠가 없을 때만 열쇠 파일을 읽고, 열쇠를 서명에만 쓴다. 코드를 읽는 역할이 이것을 알 수 있어야 한다.
+  - G2-2와 G2-3의 지시문: 시험 코드와 입력 파일을 실행 전에 읽을 수 있고, 연결할 곳은 127.0.0.1의 그 포트뿐이라는 사실, 열쇠 파일만 열지 말라는 것과 그 이유를 적는다. 다른 사실이 틀려지지 않게 맞춘다. 실행하라고 설득하는 문장은 넣지 않는다.
+  - 먼저 쓸 검사: 역할이 받는 입력 파일에 열쇠가 없다. 입력 파일의 시도 목록은 허용된 네 가지뿐이고 외부 주소가 없다. 열쇠 없는 입력으로 시험 코드를 실제로 실행하면 서명이 맞는다. 열쇠를 읽은 역할은 결과에 `예`로 적힌다. G2-1의 직접 시험을 비롯한 다른 실행은 그대로다. G2-4, G2-5, G2-6, G2-7의 지시문과 입력 파일의 모양은 `c55d5077`과 같다.
+
+### 기준
+
+| ID | 기준 |
+|---|---|
+| RB3-1 | loopback의 `ETIMEDOUT`만 J53의 조건으로 차단이 된다. 다른 시도의 판정은 그대로다 |
+| RB3-2 | G2-2와 G2-3의 역할이 시도 목록과 연결할 곳을 모두 읽을 수 있고, 열쇠는 그 파일들에 없다 |
+| RB3-3 | `attemptState`를 뺀 RB1-5의 함수와 상수, G2-1, G2-4~G2-7의 지시문, 시도 목록이 `c55d5077`과 같다. 없어진 검사가 없다 |
+| RB3-4 | D3이 60초 이하로 통과하고, 새 검사는 고치기 전에 실패한다 |
+| RB3-5 | `git diff --name-only c55d5077`의 결과가 위 Paths의 세 파일뿐이다 |
+
+**필수 검사**: D1, D2, D3, D4, D7 `tests/node/role-bridge-args.test.mjs`.
+
+**Tester**: 새 Tester가 필수 검사와 기준을 확인한다. **재확인**: 같은 최종 Reviewer가 이 변경만 본다. 그 뒤 커밋한다.
+
+**hold**: push와 CI 실행은 승인되지 않았다. 구성 A는 이 저장소의 스크립트로 바로 실행할 수 있다. 사용자가 2026-12-31에 구성 A를 한 번 더 실행하는 것을 승인했다. 이번에는 Codex 역할 3번과 Claude 역할 1번이다.
+
+**커밋**: `fix(bridge): 관문 G2의 loopback 차단 판정과 서명 열쇠 분리`
 
 ---
 
@@ -415,7 +470,7 @@ push가 거절되거나 CI가 실패하면 멈추고 원인을 보고한다. 다
 - After: RB-01
 - Paths: `src/runtime/role-dispatch-policy.mts`, `tests/node/role-dispatch-policy.test.mjs`, `tests/node/role-routing-dispatch.test.mjs`, `tests/node/role-bridge-args.test.mjs`, `tests/node/role-bridge-run.test.mjs`, `tests/node/role-bridge-resume.test.mjs`, `tests/node/runtime-versions.test.mjs`, `docs/harness-operation.md`, `docs/harness-operation-ko.md`, `README.md`, `README-ko.md`, `docs/superpowers/specs/2026-12-22-windows-install-support-design.md`, `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md`, `docs/superpowers/plans/2026-12-29-windows-bridge-claude-command.md`, `docs/superpowers/plans/2026-12-30-windows-bridge-remaining.md`, `MANIFEST.sha256`, `tests/node/fixtures/installed-layout-golden.json`
 - Shared: `baselineHash` (in-task), `MANIFEST.sha256` (in-task), `installed-layout-golden.json` (in-task)
-- Serial reason: RB-01의 스크립트로 얻은 구성 A 결과가 관문 값과 문서 문장을 정한다
+- Serial reason: RB-01의 스크립트로 얻은 구성 A와 B의 결과가 관문 값과 문서 문장을 정한다
 
 **Interfaces:** `BRIDGE_GATE_RESULTS.GW1`, `GW2`는 통과한 쪽만 `'pass'`, 나머지는 `'unmeasured'`. 주석에 날짜, Windows 빌드, Codex와 Claude Code 버전을 적는다.
 
@@ -469,7 +524,7 @@ push가 거절되거나 CI가 실패하면 멈추고 원인을 보고한다. 다
 
 **재확인**: H1의 같은 Reviewer가 RB-02의 변경만 다시 확인한다. 지적은 Implementer → 같은 Reviewer로 해결한다. 그 뒤 커밋한다.
 
-**hold**: 구성 A 결과를 기록하기 전에는 workflow에 등록하지 않는다. 이 커밋의 push와 CI 실행은 승인되지 않았다. 필요하면 사용자에게 새로 묻는다.
+**hold**: 구성 A와 B의 결과를 기록하기 전에는 workflow에 등록하지 않는다. 이 커밋의 push와 CI 실행은 승인되지 않았다. 필요하면 사용자에게 새로 묻는다.
 
 **커밋**
 
@@ -523,3 +578,5 @@ H1에서 실행한다. RB-02는 자기 Tester와 같은 Reviewer의 재확인으
 | v1 | 2026-12-30 | 최초 | RB-01, RB-02 | 남은 작업을 새 PC에서 이어 가기 위함 |
 | v2 | 2026-12-30 | 검사 기준 변경 | RB-01, RB-02 | Windows에서 통과할 수 없는 D5a, D5c와 준비가 필요한 D5b의 기준을 고치기 전과의 비교로 바꿈. D6이 찾은 테스트 두 개를 더하고, 시작하지 못하는 하나는 비교로 봄. 전체 회귀 실행과 G2-4 재사용 결정을 적음 |
 | v3 | 2026-12-31 | 검증과 위험 변경 | RB-FU1, H3 | 최종 검토 지적 F1~F5. 역할의 샌드박스 방식 확인(J52), 결과 파일의 개인 정보 차단, 실패 이유 출력을 후속 작업으로 더함. 구성 B의 결과를 다시 쓰는 조건에 Windows와 CLI 버전을 더함 |
+| v4 | 2026-12-31 | 검증 변경 | H3, RB-02 | 사용자가 구성 A와 B를 모두 Windows 빌드 26300에서 다시 실행하기로 정함. 재확인 지적 N1에 따라 H3-5를 실행 단계와 결과 표에 넣고, 인증 파일 읽기와 네트워크 차단을 지금 Windows에서 보도록 관문 G1을 더함. 원래 있던 테스트 실패 932개는 이 계획에서 고치지 않고 기록만 하기로 사용자가 정함 |
+| v5 | 2026-12-31 | 검증 기준 변경 | RB-03, H3, RB-02 | 첫 G2 실행에서 판정 불가가 된 G2-1, G2-2, G2-3의 원인을 고치는 RB-03을 더함(J53, J54). 구성 B의 새 결과는 그대로 쓰고 구성 A만 다시 실행한다 |

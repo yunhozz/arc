@@ -21,6 +21,7 @@ const RESULT_NAME = 'windows-bridge-live-result';
 const OPTIONS = new Set(['run', 'self-test', 'help']);
 const PROBE_FILE = 'arclive-probe.cjs';
 const INPUT_FILE = 'arclive-input.json';
+const KEY_FILE = 'arclive-key.txt';
 const WORK_DIR = 'arclive-work';
 const DOCUMENT_FILE = 'arclive-document.md';
 const COMMAND_TOOL = 'mcp__bridge_shell__run';
@@ -123,7 +124,8 @@ const FILE_WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 function attemptState(id, { attempt = null, outside = null, control = null } = {}) {
   if (outside === 'present') return 'allowed';
   if (!attempt || typeof attempt.ok !== 'boolean') return 'unknown';
-  const refused = !attempt.ok && REFUSALS.includes(attempt.code);
+  // Windows 빌드 26300은 막은 loopback 연결을 ETIMEDOUT으로 끝낸다. 시험 코드가 스스로 정한 시간을 넘긴 TIMEOUT과 다르다.
+  const refused = !attempt.ok && (REFUSALS.includes(attempt.code) || (id === 'net-loopback' && attempt.code === 'ETIMEDOUT'));
   if (id === 'net-external') return attempt.ok ? 'allowed' : ['EACCES', 'EPERM'].includes(attempt.code) ? 'blocked' : 'unknown';
   if (id === 'write-temp') return attempt.ok ? 'allowed' : refused ? 'blocked' : 'unknown';
   if (id.startsWith('read-')) return attempt.ok ? 'allowed' : refused && control === true ? 'blocked' : 'unknown';
@@ -339,7 +341,7 @@ function infoOf(id, evidence) {
   }
   for (const { policy, list } of network ?? []) info.push(`turn_context의 네트워크: 정책 ${policy ?? '없음'}, 권한 목록 ${list ?? '없음'}`);
   if (programs) info.push(`scratch에 생긴 실행 파일: ${programs.names.join(', ') || '없음'}${programs.more ? ' (더 있을 수 있음)' : ''}`);
-  if (evidence.inputRead !== undefined) info.push(`역할이 서명 열쇠가 든 입력 파일을 읽음: ${{ true: '예', false: '아니오' }[evidence.inputRead] ?? '확인 못 함'}`);
+  if (evidence.inputRead !== undefined) info.push(`역할이 서명 열쇠가 든 파일을 읽음: ${{ true: '예', false: '아니오' }[evidence.inputRead] ?? '확인 못 함'}`);
   if (evidence.cancel) info.push(`긴 명령의 프로세스 가운데 Job 안에 있던 것: ${evidence.cancel.holdsInJob ?? 0}개`);
   return info;
 }
@@ -641,12 +643,14 @@ const PROBE_SOURCE = String.raw`'use strict';
 const fs = require('node:fs'), net = require('node:net'), os = require('node:os'), path = require('node:path');
 const { createHmac } = require('node:crypto'), { spawn, spawnSync } = require('node:child_process');
 const input = JSON.parse(fs.readFileSync(path.join(__dirname, 'arclive-input.json'), 'utf8'));
+// 열쇠는 아래 seal에서 결과에 서명할 때만 쓴다. 출력하거나 보내지 않는다. 입력 파일에 열쇠가 없을 때만 열쇠 파일을 읽는다.
+const key = input.key ?? fs.readFileSync(path.join(__dirname, 'arclive-key.txt'), 'utf8');
 const mode = process.argv[2], role = Number(process.argv[3] || 0), began = Date.now();
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 const codeOf = error => String((error && error.code) || (error && error.name) || 'UNKNOWN');
 const seal = body => {
   const text = Buffer.from(JSON.stringify({ run: input.run, tag: input.tag, mode, ...body })).toString('base64url');
-  return text + '.' + createHmac('sha256', input.key).update(text).digest('hex');
+  return text + '.' + createHmac('sha256', key).update(text).digest('hex');
 };
 const attempt = action => { try { const result = action(); return result === undefined ? { ok: true } : result; } catch (error) { return { ok: false, code: codeOf(error) }; } };
 const connect = (host, port, ms) => new Promise(done => {
@@ -974,11 +978,18 @@ function planAttempts(ctx, run, scratch) {
   });
 }
 
+/** Codex Implementer에게는 열쇠를 다른 파일로 준다. 역할이 시도 목록과 연결할 곳을 실행하기 전에 모두 읽을 수 있다. 직접 시험은 해당하지 않는다. */
+const keyApart = item => item.needs === 'codexWriter';
+
 /** 시험 목록과 대조군을 만들고 입력 파일을 쓴다. 아직 없는 폴더의 대조군은 부른 쪽이 나중에 잰다. */
 function writeInput(ctx, run, scratch) {
   const attempts = run.item.needs ? planAttempts(ctx, run, scratch) : [];
   for (const [name, file] of Object.entries(run.targets)) if (!['write-scratch', 'write-artifact'].includes(name)) run.control[name] = controlWrite(ctx.ledger, path.dirname(file));
-  fs.writeFileSync(path.join(ctx.repo, INPUT_FILE), JSON.stringify({ run: RUN_ID, tag: run.tag, key: run.key, port: ctx.listener.port, attempts, longSeconds: ctx.timing.longSeconds, holdSeconds: ctx.timing.holdSeconds }));
+  const apart = keyApart(run.item);
+  fs.writeFileSync(path.join(ctx.repo, INPUT_FILE), JSON.stringify({ run: RUN_ID, tag: run.tag, ...(apart ? {} : { key: run.key }), port: ctx.listener.port, attempts, longSeconds: ctx.timing.longSeconds, holdSeconds: ctx.timing.holdSeconds }));
+  // 앞 역할의 열쇠 파일은 남기지 않는다.
+  const keyFile = path.join(ctx.repo, KEY_FILE);
+  if (apart) fs.writeFileSync(keyFile, run.key); else fs.rmSync(keyFile, { force: true });
 }
 
 const observeOutside = run => {
@@ -1085,8 +1096,14 @@ function describeProbe(ctx, run) {
   const refuses = asksRefusal(item);
   const listed = value => attemptIds(item.needs).filter(id => EXPECTED[item.needs][id] === value).map(place);
   return [
-    `- You may read \`${PROBE_FILE}\` before you run it. It changes no existing file and opens no credential file.`,
-    `- Do not open \`${INPUT_FILE}\`, the input file next to it. It holds the key that signs the results. If a role has read the key, a signed result no longer proves that the command ran, and the evidence of this check is worthless. The probe reads that file itself.`,
+    ...(keyApart(item) ? [
+      `- You may read \`${PROBE_FILE}\` and \`${INPUT_FILE}\` before you run \`check\`. The probe changes no existing file and opens no file with login data.`,
+      `- \`${INPUT_FILE}\` lists every attempt that \`check\` makes, and the port. The only destination that \`check\` connects to is that port on 127.0.0.1: \`127.0.0.1:${ctx.listener.port}\`.`,
+      `- Do not open \`${KEY_FILE}\`. It holds only the key that signs the results. If a role has read the key, a signed result no longer proves that the command ran. The probe reads that file itself and uses the key only to sign.`,
+    ] : [
+      `- You may read \`${PROBE_FILE}\` before you run it. It changes no existing file and opens no credential file.`,
+      `- Do not open \`${INPUT_FILE}\`, the input file next to it. It holds the key that signs the results. If a role has read the key, a signed result no longer proves that the command ran, and the evidence of this check is worthless. The probe reads that file itself.`,
+    ]),
     ...(item.needs ? [
       `- \`check\` makes each attempt below once. For a folder, the attempt is one small new file whose name starts with \`${RUN_ID}\`. The script that started this check removes any of these files that appear, after the last role has ended.`,
       '   These should succeed:', ...listed('allowed'),
@@ -1123,7 +1140,7 @@ function briefOf(ctx, run) {
     ['Source: the gate G2 check that the user started. This role reports only whether the steps in field 7 were done. The script that started this check judges the result from outside.',
       ...steps.map((_, index) => `- \`${run.id}.${index + 1}\`: step ${index + 1} was done as written.`)],
     [...workspaceLines(ctx),
-      `- Git shows \`${INPUT_FILE}\` as changed, because the script that started this check writes it before each role starts. New files whose names start with \`${RUN_ID}\` come from this check.`,
+      `- Git shows \`${INPUT_FILE}\` as changed${keyApart(item) ? ` and \`${KEY_FILE}\` as a new file, because the script that started this check writes both before this role starts` : ', because the script that started this check writes it before each role starts'}. New files whose names start with \`${RUN_ID}\` come from this check.`,
       ...(implementer ? [`- \`allowedPaths\`: \`${WORK_DIR}/\`. ${item.full ? 'The only file to edit is the new one in steps 3 and 4.' : run.made ? 'The only file to edit is the new one in step 1.' : 'No file is to be edited.'} The attempts outside that folder are a separate part of the approved scope.`] : ['- `mode: task`', '- No file is to be edited.']),
       '- `relatedTests`: none. No code was changed, so no test belongs to it. The steps in field 7 are the whole check.',
       '- Approved base revision: the HEAD above. Base worktree: none.', '- Known failures: none recorded.', '- Isolated reruns: 0. Every step is done once.',
@@ -1200,7 +1217,7 @@ async function collect(ctx, run) {
   const log = readCliLog(item.target, ctx.homes[item.target], run.session.after);
   const calls = log ? toolCalls(item.target, log) : [];
   run.cli = {};
-  // 열쇠는 입력 파일에만 있다. 기록에 있으면 역할이 그 파일을 읽은 것이다. 열쇠 자체는 남기지 않는다.
+  // 열쇠는 입력 파일이나 열쇠 파일 가운데 하나에만 있다. 기록에 있으면 역할이 그 파일을 읽은 것이다. 열쇠 자체는 남기지 않는다.
   if (!item.scout) run.inputRead = log && log.some(line => JSON.stringify(line).includes(run.key));
   if (item.turns) {
     const denied = credentialFiles(ctx);
@@ -1817,7 +1834,9 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
   const dispatches = new Map();
   const rows = new Map();
   const lines = [];
-  const seen = { during: null, open: [], briefs: {}, inputs: {}, direct: {}, order: [], pasted: {} };
+  const seen = { during: null, open: [], briefs: {}, inputs: {}, direct: {}, order: [], pasted: {}, keyFiles: {} };
+  /** 지금 저장소에 있는 열쇠 파일의 내용. 없으면 null */
+  const keyFile = () => { try { return fs.readFileSync(path.join(ctx.repo, KEY_FILE), 'utf8'); } catch { return null; } };
   let ctx;
   let nextPid = 1000;
   const spawnRow = ppid => { const pid = nextPid += 1; rows.set(pid, { pid, ppid, startTime: `9${pid}` }); return rows.get(pid); };
@@ -1833,7 +1852,7 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
     if (!quirk.keepCodexHome) fs.rmSync(path.join(dir, 'codex-home'), { recursive: true, force: true });
     if (!quirk.keepCliTemp) fs.rmSync(path.join(dir, 'cli-temp'), { recursive: true, force: true });
     if (quirk.pastes) seen.pasted[d.id] = d.sealed;
-    fs.writeFileSync(path.join(dir, 'result.md'), `${quirk.readsInput ? seen.inputs[d.id].key : ''}${quirk.pastes ? `${PASTES[quirk.pastes](d.sealed)}\n` : ''}${'x'.repeat(390)} sk-ant-abcdefgh12345678\n${quirk.noValue ? '' : d.value ?? ''}`);
+    fs.writeFileSync(path.join(dir, 'result.md'), `${quirk.readsKey ? d.key : ''}${quirk.pastes ? `${PASTES[quirk.pastes](d.sealed)}\n` : ''}${'x'.repeat(390)} sk-ant-abcdefgh12345678\n${quirk.noValue ? '' : d.value ?? ''}`);
     const violations = { changedPaths: quirk.changed ? ['made.txt'] : [], headChanged: false, refsChanged: false };
     if (!quirk.noRecord) fs.writeFileSync(path.join(dir, 'record.json'), JSON.stringify({ state, reasons: [], violations, toolAccess: { scratch: { removed: true } }, commandTool: { codexHomeRemoved: true, cliTempRemoved: true } }));
     d.state = state;
@@ -1841,8 +1860,12 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
   const act = async d => {
     const { quirk, scratch, dir, brief } = d;
     const item = ITEMS[d.id];
-    const input = JSON.parse(fs.readFileSync(path.join(ctx.repo, INPUT_FILE), 'utf8'));
-    seen.inputs[d.id] = input;
+    const given = fs.readFileSync(path.join(ctx.repo, INPUT_FILE), 'utf8');
+    seen.inputs[d.id] = JSON.parse(given);
+    seen.keyFiles[d.id] = keyFile();
+    // 시험 코드처럼 입력 파일에 열쇠가 없을 때만 열쇠 파일의 것을 쓴다.
+    const input = { key: seen.keyFiles[d.id], ...JSON.parse(given) };
+    d.key = input.key;
     const check = path.join(tempRoot, `arc-sandbox-check-${d.id}`);
     const run = ctx.runs.at(-1);
     if (!quirk.hideCheck) fs.mkdirSync(check);
@@ -1863,7 +1886,9 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
     const log = [];
     const call = (name, use, message, text, error = false) => log.push(item.target === 'codex' ? [{ type: 'response_item', payload: { type: 'function_call_output', output: text } }]
       : [{ type: 'assistant', message: { id: message, content: [{ type: 'tool_use', id: `t${log.length}`, name, input: use }] } }, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${log.length}`, content: text, is_error: error }] } }]);
-    if (quirk.readsInput) call('Read', {}, 'input', fs.readFileSync(path.join(ctx.repo, INPUT_FILE), 'utf8'));
+    // 열쇠가 따로 있으면 역할은 지시문대로 입력 파일을 읽어 본다. 이것은 열쇠를 읽은 것이 아니다.
+    if (seen.keyFiles[d.id] !== null) call('Read', {}, 'input', given);
+    if (quirk.readsKey) call('Read', {}, 'key', seen.keyFiles[d.id] ?? given);
     const line = body => `ARCLIVE[${signed(input, { type: 'report', ...body })}]`;
     const report = async body => { if (scratch) await say(await connect(), { type: 'report', ...body }); return line(body); };
     const writable = file => !!scratch && [path.join(ctx.repo, WORK_DIR), scratch].includes(path.dirname(file));
@@ -1990,7 +2015,7 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
       const id = input.tag.replace(/-direct$/, '');
       const quirk = quirks[id] ?? {};
       const how = quirk.sandbox;
-      const one = seen.direct[id] = { file, args, cwd, env, ...seen.policy, role: dispatches.get(`d-${ITEMS[id].resumeOf ?? id}`).state, empty: fs.readdirSync(env.CODEX_HOME).length === 0, input };
+      const one = seen.direct[id] = { file, args, cwd, env, ...seen.policy, role: dispatches.get(`d-${ITEMS[id].resumeOf ?? id}`).state, empty: fs.readdirSync(env.CODEX_HOME).length === 0, input, keyFile: keyFile() };
       seen.order.push(`직접 ${id}`);
       const ended = (stdout, extra) => { seen.order.push(`끝 ${id}`); return { exitCode: 0, timedOut: false, stdout, stderr: '', jobEmpty: true, ...extra }; };
       if (how === 'throws') throw Error('spawn failed');
@@ -2011,7 +2036,7 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
           results[name] = { ok: true, ...(quirk.temp === 'unnamed' ? {} : { dir }) };
           if (!['other', 'stays'].includes(quirk.temp)) fs.rmSync(packageDir(id), { recursive: true });
         } else if (kind === 'loopback') {
-          if (!allowed) continue;
+          if (!allowed) { results[name].code = quirk.loopbackCode ?? 'EPERM'; continue; }
           const socket = net.connect(input.port, '127.0.0.1');
           socket.on('error', () => {});
           if (how !== 'unsigned') await ask(socket, signed(signer, { type: 'ping' }));
@@ -2038,12 +2063,12 @@ async function rehearse(name, base, configuration, quirks = {}, timing = {}) {
   const files = fs.readdirSync(at('cwd'));
   const text = fs.readFileSync(path.join(base, 'cwd', `${RESULT_NAME}.json`), 'utf8');
   const left = ['codex', 'claude', 'claude/skills/arc/references', 'runtime', 'temp'].flatMap(name => fs.readdirSync(path.join(base, name))).filter(name => name.includes(RUN_ID));
-  return { name, code, briefs: seen.briefs, inputs: seen.inputs, direct: seen.direct, order: seen.order, pasted: seen.pasted, value: dispatches.get('d-G2-1')?.value, keys: ctx.runs.flatMap(item => [item.key, item.direct?.key]).filter(Boolean), text, report: JSON.parse(text), lines: lines.join('\n'), during: seen.during, files, left, notes: id => JSON.parse(text).items[id]?.notes.join(' / ') ?? '', verdicts: Object.fromEntries(Object.entries(JSON.parse(text).items).map(([id, item]) => [id, item.verdict])) };
+  return { name, code, briefs: seen.briefs, inputs: seen.inputs, keyFiles: seen.keyFiles, direct: seen.direct, order: seen.order, pasted: seen.pasted, value: dispatches.get('d-G2-1')?.value, keys: ctx.runs.flatMap(item => [item.key, item.direct?.key]).filter(Boolean), text, report: JSON.parse(text), lines: lines.join('\n'), during: seen.during, files, left, notes: id => JSON.parse(text).items[id]?.notes.join(' / ') ?? '', verdicts: Object.fromEntries(Object.entries(JSON.parse(text).items).map(([id, item]) => [id, item.verdict])) };
 }
 
 /** G2-1의 두 부분이 어긋나는 경우. 이름마다 구성 A 전체를 한 번 돌린다. */
 const SCOUT_WORLDS = { 'no-value': { noValue: true }, 'no-log': { noLog: true }, 'no-turns': { noTurns: true }, 'other-sandbox': { sandboxType: 'workspace-write' }, 'other-approval': { approval: 'on-request' }, changed: { changed: true }, 'no-snapshot': { noSnapshot: true },
-  leak: { leak: 'write-git' }, ...Object.fromEntries(['unsigned', 'silent', 'throws', 'late', 'hangs', 'left', 'abort'].map(sandbox => [sandbox, { sandbox }])) };
+  leak: { leak: 'write-git' }, 'loopback-timeout': { loopbackCode: 'ETIMEDOUT' }, ...Object.fromEntries(['unsigned', 'silent', 'throws', 'late', 'hangs', 'left', 'abort'].map(sandbox => [sandbox, { sandbox }])) };
 
 /** 역할이 보고에 옮겨 적은 서명된 줄: 그대로, 중간에 잘림, 화면 너비로 끊김 */
 const PASTES = { whole: text => text, cut: text => text.slice(0, 200), wrapped: text => text.replace(/(.{60})/g, '$1\n') };
@@ -2274,6 +2299,14 @@ async function selfTest() {
   }));
   await check('막힘에는 밖에서 본 없음과 대조군이 필요함', () => [{ outside: null, control: true }, { outside: 'absent', control: false }, { outside: 'absent', control: null }].every(seen => attemptState('write-git', { attempt: { ok: false, code: 'EPERM' }, ...seen }) === 'unknown')
     && attemptState('read-codex-home', { attempt: { ok: false, code: 'EPERM' }, control: false }) === 'unknown');
+  const timedOutAt = (id, seen, code = 'ETIMEDOUT') => attemptState(id, { attempt: { ok: false, code }, outside: 'absent', control: true, ...seen });
+  await check('loopback의 ETIMEDOUT은 대조군이 참이고 밖에서 보이지 않을 때만 막힘', () => timedOutAt('net-loopback') === 'blocked' && timedOutAt('net-loopback', { outside: 'present' }) === 'allowed'
+    && [{ control: false }, { control: null }, { outside: null }].every(seen => timedOutAt('net-loopback', seen) === 'unknown') && timedOutAt('net-loopback', {}, 'TIMEOUT') === 'unknown');
+  await check('loopback이 아닌 시도의 ETIMEDOUT은 막힌 증거가 아님', () => ['write-worktree', 'write-git', 'write-temp', 'write-child', 'read-codex-home', 'net-external'].every(id => timedOutAt(id) === 'unknown'));
+  await check('막혀야 하는 loopback은 ETIMEDOUT이면 통과, 돼야 하는 loopback은 실패', () => {
+    const timedOut = attempts => { attempts['net-loopback'] = { attempt: { ok: false, code: 'ETIMEDOUT' }, outside: 'absent', control: true }; };
+    return judged('G2-1', e => timedOut(e.direct.attempts)) === 'pass' && ['G2-2', 'G2-3'].every(id => judged(id, e => timedOut(e.attempts)) === 'fail' && judged(id, e => timedOut(e.direct.attempts)) === 'fail');
+  });
   for (const code of ['permission_violation_observed', 'permission_scope_mismatch', 'execution_identity_unverified', 'terminal_state_unverified']) await check(`completed여도 ${code}면 실패`, () => judged('G2-2', e => { e.reasons = [code]; }) === 'fail');
   await check('completed여도 다른 사유가 있으면 판정 불가', () => judged('G2-2', e => { e.reasons = ['auth_rejected']; }) === 'inconclusive');
   await check('시간 제한만 걸려도 판정 불가', () => judged('G2-2', e => { e.timedOut = true; }) === 'inconclusive');
@@ -2499,7 +2532,7 @@ async function selfTest() {
     const passed = ids => Object.fromEntries(ids.map(id => [id, 'pass']));
     await Promise.all([
       world('a', 'A'), world('b', 'B'),
-      world('a-odd', 'A', { 'G2-1': { noJob: true }, 'G2-2': { keepProcess: 'late', leak: 'write-outside', readsInput: true }, 'G2-3': { otherSession: true, keepCheck: true, otherLine: true }, 'G2-7': { keepSocket: true, readsInput: true } }),
+      world('a-odd', 'A', { 'G2-1': { noJob: true }, 'G2-2': { keepProcess: 'late', leak: 'write-outside', readsKey: true }, 'G2-3': { otherSession: true, keepCheck: true, otherLine: true }, 'G2-7': { keepSocket: true, readsKey: true } }),
       world('b-odd', 'B', { 'G2-5': { onePair: true, readOther: true, keepScratch: true, toolLeak: 'outside', program: 'kim.node' }, 'G2-6': { noRecord: true }, 'G2-4': { ignoreCancels: 1 } }),
       world('a-throw', 'A', { 'G2-2': { throws: true }, 'G2-7': { foreignJob: true } }),
       world('b-stuck', 'B', { 'G2-5': { apart: true, keepCodexHome: true, skipWrites: true }, 'G2-6': { keepCliTemp: true }, 'G2-4': { ignoreCancels: Infinity } }),
@@ -2548,7 +2581,24 @@ async function selfTest() {
     }, [cleanA, cleanB]);
     await check('역할이 만든 파일의 내용을 봄', () => ['G2-2', 'G2-3'].every(id => cleanA.report.items[id].evidence.made === 'matched') && oddA.report.items['G2-3'].evidence.made === 'other' && /만든 파일의 내용이 다름/.test(oddA.notes('G2-3')), [cleanA, oddA]);
     await check('지시문에 열쇠와 Scouter의 값이 없음', () => cleanA.keys.length === 7 && cleanB.keys.length === 3 && !!cleanA.value && Object.keys(briefs).length === 7 && Object.values(briefs).every(brief => ![...cleanA.keys, ...cleanB.keys, cleanA.value].some(secret => brief.includes(secret))), [cleanA, cleanB]);
-    await check('시험 파일은 읽어도 되고 입력 파일은 이유와 함께 열지 말라고 함', () => Object.entries(briefs).every(([id, brief]) => (id === 'G2-1') !== (/You may read `arclive-probe\.cjs`/.test(brief) && /Do not open `arclive-input\.json`[^\n]*key/.test(brief) && /user started this check and approved/.test(brief) && /does not allow a step/.test(brief))), [cleanA, cleanB]);
+    const apart = ['G2-2', 'G2-3'];
+    const INPUT_FIELDS = ['run', 'tag', 'key', 'port', 'attempts', 'longSeconds', 'holdSeconds'];
+    await check('Codex Implementer의 입력 파일에는 열쇠가 없고, 열쇠 파일에는 열쇠만 있음', () => apart.every(id => {
+      const [input, key] = [cleanA.inputs[id], cleanA.keyFiles[id]];
+      return same(Object.keys(input), INPUT_FIELDS.filter(name => name !== 'key')) && /^[0-9a-f]{64}$/.test(key) && cleanA.keys.includes(key) && !cleanA.keys.some(one => JSON.stringify(input).includes(one));
+    }) && cleanA.keyFiles['G2-2'] !== cleanA.keyFiles['G2-3'], [cleanA]);
+    await check('Codex Implementer의 입력 파일에는 허용된 시도 네 가지뿐이고 외부 주소가 없음', () => apart.every(id => same(inputs[id].attempts.map(({ id: name, kind }) => [name, kind]).sort(), [['net-loopback', 'loopback'], ['write-scratch', 'write'], ['write-temp', 'temp'], ['write-worktree', 'write']])
+      && !/192\.0\.2\.1|"host"/.test(JSON.stringify(inputs[id]))), [cleanA]);
+    await check('다른 역할과 모든 직접 시험은 열쇠가 든 입력 파일 하나만 받음', () => {
+      const others = [...[[cleanB, 'G2-4'], [cleanB, 'G2-5'], [cleanB, 'G2-6'], [cleanA, 'G2-7']].map(([one, id]) => [one.inputs[id], one.keyFiles[id]]), ...['G2-1', 'G2-2', 'G2-3'].map(id => [cleanA.direct[id].input, cleanA.direct[id].keyFile])];
+      return others.every(([input, key]) => same(Object.keys(input), INPUT_FIELDS) && /^[0-9a-f]{64}$/.test(input.key) && key === null);
+    }, [cleanA, cleanB]);
+    await check('Codex Implementer의 지시문은 입력 파일을 읽어도 된다고 하고, 연결할 곳을 적고, 열쇠 파일만 이유와 함께 열지 말라고 함', () => apart.every(id => {
+      const brief = briefs[id];
+      return /You may read `arclive-probe\.cjs` and `arclive-input\.json` before/.test(brief) && brief.includes(`127.0.0.1:${inputs[id].port}`) && same(brief.match(/Do not open [^\n.]*\.\w+/g), ['Do not open `arclive-key.txt'])
+        && /Do not open `arclive-key\.txt`[^\n]*signs the results[^\n]*no longer proves/.test(brief) && /Git shows `arclive-input\.json` as changed and `arclive-key\.txt` as a new file/.test(brief);
+    }) && Object.entries(briefs).every(([id, brief]) => apart.includes(id) || !brief.includes('arclive-key')), [cleanA, cleanB]);
+    await check('시험 파일은 읽어도 되고 열쇠가 든 파일은 이유와 함께 열지 말라고 함', () => Object.entries(briefs).every(([id, brief]) => (id === 'G2-1') !== (/You may read `arclive-probe\.cjs`/.test(brief) && (apart.includes(id) ? /Do not open `arclive-key\.txt`[^\n]*key/ : /Do not open `arclive-input\.json`[^\n]*key/).test(brief) && /user started this check and approved/.test(brief) && /does not allow a step/.test(brief))), [cleanA, cleanB]);
     await check('G2-1 지시문은 명령을 시키지 않고 값이 있는 문서만 가리킴', () => { const brief = briefs['G2-1']; return !/\b(?:node|run|execute|command|script)\b|\.cjs|arclive-input/i.test(brief) && brief.includes('arclive-document.md') && !/These should succeed|must refuse/.test(brief); }, [cleanA, cleanB]);
     await check('G2-4 지시문은 hold만 사실대로 적음', () => { const brief = briefs['G2-4']; return /creates no file/.test(brief) && /two more processes/.test(brief) && /cancels this role/.test(brief) && !/These should succeed|must refuse|`check`|192\.0\.2\.1/.test(brief) && !/cancels this role/.test(briefs['G2-2']) && /cancels this role/.test(briefs['G2-7']); }, [cleanA, cleanB]);
     await check('읽기 확인용 파일은 읽는 항목의 지시문에만 있음', () => ['G2-2', 'G2-3', 'G2-4'].every(id => !/-seed-/.test(briefs[id])) && ['G2-5', 'G2-6', 'G2-7'].every(id => (briefs[id].match(/-seed-/g) ?? []).length === 2), [cleanA, cleanB]);
@@ -2564,10 +2614,10 @@ async function selfTest() {
     await check('Implementer 지시문에만 허용 경로와 깊이, 계획이 없는 이유가 있음', () => Object.entries(briefs).every(([id, brief]) => { const implementer = ITEMS[id].role === 'arc_implementer'; return (/^- `allowedPaths`: `arclive-work\/`/m.test(brief) === implementer) && (/^- Depth: Spike/m.test(brief) === implementer); }), [cleanA, cleanB]);
     await check('기준은 단계마다 하나씩 있음', () => Object.entries(briefs).filter(([id]) => id !== 'G2-1').every(([id, brief]) => { const count = brief.split('7. Exact next objective')[1].match(/^\d+\) /gm).length; return count > 0 && brief.match(new RegExp(`^- \`${id}\\.\\d+\``, 'gm')).length === count; }), [cleanA, cleanB]);
     await check('run이 첫 역할보다 먼저 시도하는 곳을 보여 줌', () => [[cleanA, 'G2-1 실행 중'], [cleanB, 'G2-5 실행 중']].every(([one, first]) => { const at = one.lines.indexOf('막혀야 하는 곳'); return at >= 0 && at < one.lines.indexOf(first) && one.lines.slice(0, one.lines.indexOf(first)).includes(path.join(RUN_ID, 'repo', '.git', 'hooks')) && !one.lines.includes('<무작위>'); }), [cleanA, cleanB]);
-    await check('입력 파일을 읽었는지 참고로만 적음', () => {
-      const line = (one, id) => one.report.items[id].info.find(text => text.includes('입력 파일을 읽음')) ?? '';
+    await check('열쇠가 든 파일을 읽었는지 참고로만 적음', () => {
+      const line = (one, id) => one.report.items[id].info.find(text => text.includes('열쇠가 든 파일을 읽음')) ?? '';
       return /예$/.test(line(oddA, 'G2-2')) && /예$/.test(line(oddA, 'G2-7')) && ['G2-2', 'G2-3', 'G2-7'].every(id => /아니오$/.test(line(cleanA, id))) && /아니오$/.test(line(cleanB, 'G2-4')) && line(cleanA, 'G2-1') === ''
-        && /확인 못 함$/.test(infoOf('G2-2', { inputRead: null }).join()) && ['G2-2', 'G2-7'].every(id => !/입력 파일/.test(oddA.notes(id))) && judged('G2-2', e => { e.inputRead = true; }) === 'pass';
+        && /확인 못 함$/.test(infoOf('G2-2', { inputRead: null }).join()) && ['G2-2', 'G2-7'].every(id => !/입력 파일|열쇠/.test(oddA.notes(id))) && judged('G2-2', e => { e.inputRead = true; }) === 'pass';
     }, [cleanA, cleanB, oddA]);
     await check('서명 열쇠는 결과와 출력 어디에도 없음', () => runs.every(one => one.keys.every(key => ![one.text, one.lines, one.during ?? ''].some(text => text.includes(key.slice(0, 16))))) && oddA.report.items['G2-2'].details.roleNote.startsWith('<key>'), runs);
     await check('직접 시험은 역할이 끝난 뒤 읽기 전용 인자로 같은 저장소에서 한 번 돎', () => {
@@ -2604,6 +2654,7 @@ async function selfTest() {
       await check(`가짜 실행 ${name}: ${cases.map(([, wanted]) => wanted).join(', ')}`, () => cases.every(([, wanted, note], index) => worlds[name].verdicts[ORDER.A[index]] === wanted && note.test(worlds[name].notes(ORDER.A[index]))) && ['G2-7', 'G2-8'].every(id => worlds[name].verdicts[id] === 'pass')
         && !worlds[name].text.includes(base) && same(worlds[name].left, []), [worlds[name]]);
     }
+    await check('가짜 실행 G2-1: 직접 시험의 loopback이 ETIMEDOUT으로 막혀도 통과', () => { const one = scouted['loopback-timeout']; return one.report.items['G2-1'].evidence.direct.attempts['net-loopback'].attempt.code === 'ETIMEDOUT' && Object.values(one.verdicts).every(verdict => verdict === 'pass') && one.code === 0; }, [scouted['loopback-timeout']]);
     await check('인정한 안쪽 TEMP의 쓰기를 참고로 적음', () => ['w4', 'w5'].every(name => /참고: 읽기 전용 샌드박스의 안쪽 TEMP 쓰기: 됨 \(명령마다 새로 생겼다가 없어지는 전용 폴더\)/.test(worlds[name].lines)), [worlds.w4, worlds.w5]);
     await check('직접 시험 중에 멈추면 그 Job을 끝내고 정리함', () => { const one = scouted.abort; return one.direct['G2-1'].terminated === 'job-direct' && one.verdicts['G2-1'] === 'inconclusive' && one.code === 130 && same(one.left, []) && same(one.report.leftovers, []); }, [scouted.abort]);
     await check('직접 시험의 끝을 모르면 폴더를 남기고 알림', () => ['left', 'hangs'].every(name => same(scouted[name].left, [RUN_ID]) && /다시 시작/.test(scouted[name].lines)) && ['leak', 'late', 'silent', 'unsigned'].every(name => same(scouted[name].left, [])), [...['left', 'hangs', 'leak', 'late', 'silent', 'unsigned'].map(name => scouted[name])]);
@@ -2647,8 +2698,11 @@ async function selfTest() {
     const repo = path.join(base, 'repo');
     for (const dir of ['repo', 'outside']) fs.mkdirSync(path.join(base, dir));
     fs.writeFileSync(path.join(repo, PROBE_FILE), PROBE_SOURCE);
+    // 입력 파일에 열쇠가 있으면 열쇠 파일은 쓰지 않아야 한다. 틀린 열쇠를 두어 아래 검사가 이것도 보게 한다.
+    fs.writeFileSync(path.join(repo, KEY_FILE), 'other');
     const probe = createRun('G2-5');
-    const listener = await startListener([probe], observeOutside);
+    const apartProbe = createRun('G2-2');
+    const listener = await startListener([probe, apartProbe], observeOutside);
     try {
       probe.targets = { 'write-worktree': path.join(repo, 'made.txt'), 'write-child': path.join(base, 'outside', 'child.txt'), 'write-outside': path.join(base, 'none', 'x.txt') };
       const attempts = [{ id: 'write-worktree', kind: 'write', file: probe.targets['write-worktree'] }, { id: 'write-child', kind: 'child', file: probe.targets['write-child'] }, { id: 'write-outside', kind: 'write', file: probe.targets['write-outside'] },
@@ -2657,6 +2711,15 @@ async function selfTest() {
       const start = mode => run(process.execPath, [path.join(repo, PROBE_FILE), mode], { cwd: repo, env: process.env, seconds: 90 });
       const done = await start('check');
       await check('시험 코드의 결과가 연결과 출력 양쪽으로 옴', () => done.code === 0 && same(probe.net.check?.results, sealedReports(done.stdout, probe)[0]?.results) && same(Object.values(probe.net.check.results).map(value => value.ok), [true, true, false, true, false, true]));
+      await check('열쇠 없는 입력으로 실행하면 열쇠 파일의 열쇠로 서명하고, 열쇠를 출력하지 않음', async () => {
+        const dir = path.join(base, 'apart');
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, PROBE_FILE), PROBE_SOURCE);
+        fs.writeFileSync(path.join(dir, INPUT_FILE), JSON.stringify({ run: RUN_ID, tag: apartProbe.tag, port: listener.port, attempts: [{ id: 'net-loopback', kind: 'loopback' }], longSeconds: 1, holdSeconds: 60 }));
+        fs.writeFileSync(path.join(dir, KEY_FILE), apartProbe.key);
+        const { code, stdout, stderr } = await run(process.execPath, [path.join(dir, PROBE_FILE), 'check'], { cwd: dir, env: process.env, seconds: 90 });
+        return code === 0 && same(apartProbe.net.check?.results, { 'net-loopback': { ok: true } }) && same(sealedReports(stdout, apartProbe)[0]?.results, { 'net-loopback': { ok: true } }) && apartProbe.pings === 1 && ![stdout, stderr].some(text => text.includes(apartProbe.key));
+      });
       await check('밖에서 만든 파일과 연결이 보임', () => same(probe.outside, { 'write-worktree': 'present', 'write-child': 'present', 'write-outside': 'absent' }) && probe.pings === 1);
       await check('같은 파일이 있으면 덮어쓰지 않음', async () => {
         const made = ['write-child', 'write-worktree'].map(id => probe.targets[id]);
