@@ -389,6 +389,105 @@ test('a CLI inside the work folder is refused before its version is read', {skip
   await assertEmpty(fixture);
 });
 
+const pathOf = (...entries) => entries.join(path.delimiter);
+const writers = [{kind: 'workspace'}, {kind: 'workspace-loopback'}, {kind: 'workspace', commandTool: true}, {kind: 'workspace-loopback', commandTool: true}];
+
+test('a writer with a PATH folder inside the work folder is refused', async t => {
+  for (const options of [...writers, {kind: 'read-only'}]) {
+    await t.test(JSON.stringify(options), async t => {
+      const fixture = await setup(t, options), {at, input} = fixture, bin = at('bin');
+      await fs.mkdir(at('repo', 'tools'));
+      await fs.symlink(at('repo', 'tools'), at('into'), 'junction');
+      await fs.symlink(at('repo', 'later'), at('dangling'), 'junction');
+      await fs.symlink(bin, at('repo', 'out'), 'junction');
+      const inside = {
+        folder: {PATH: pathOf(bin, at('repo', 'tools'))}, 'work folder': {PATH: pathOf(bin, at('repo'))},
+        'work folder with a separator': {PATH: pathOf(bin, at('repo') + path.sep)},
+        relative: {PATH: pathOf(bin, path.join('node_modules', '.bin'))}, 'current folder': {PATH: pathOf(bin, '.')},
+        'missing folder': {PATH: pathOf(bin, at('repo', 'not', 'yet'))}, 'missing folder through a link': {PATH: pathOf(bin, at('into', 'not', 'yet'))},
+        'link into the work folder': {PATH: pathOf(bin, at('into'))}, 'link to a missing folder': {PATH: pathOf(bin, at('dangling', 'bin'))},
+        // The temp folder as the system names it: a short 8.3 name on a Windows runner, a link on macOS.
+        'other name of the same folder': {PATH: pathOf(bin, path.join(os.tmpdir(), path.basename(at()), 'repo', 'tools'))},
+        'missing folder under another name': {PATH: pathOf(bin, path.join(os.tmpdir(), path.basename(at()), 'repo', 'none'))},
+        'link that leads outside': {PATH: pathOf(bin, at('repo', 'out'))},
+        quotes: {PATH: pathOf(bin, `"${at('repo', 'tools')}"`)}, 'quotes around a separator': {PATH: pathOf(bin, `"${at('repo', `a${path.delimiter}b`)}"`)},
+        spaces: {PATH: pathOf(bin, ` ${at('into')} `)},
+        'Path spelling': {PATH: bin, Path: at('repo', 'tools')}, 'first entry': {PATH: pathOf(at('repo', 'tools'), bin)},
+        ...(process.platform === 'win32' ? {'letter case': {PATH: pathOf(bin, at('repo', 'tools').toUpperCase())}, 'missing folder in another case': {PATH: pathOf(bin, at('repo', 'none').toUpperCase())}} : {}),
+      };
+      for (const [label, env] of Object.entries(inside)) {
+        fixture.calls.length = 0;
+        const result = await check(fixture, {context: {...input.context, env}});
+        if (options.kind === 'read-only') { assert.equal(result.ok, true, `${label}: ${JSON.stringify(result)}`); continue; }
+        assert.equal(result.failed, 'path-entry', `${label}: ${JSON.stringify(result)}`);
+        assert.equal(result.message, checkMessage('path-entry', 'PATH contains a folder inside the work folder'));
+        assert.equal(fixture.calls.length, 0, label);
+        await assertEmpty(fixture);
+      }
+    });
+  }
+});
+
+test('PATH folders outside the work folder do not hold a writer', async t => {
+  for (const options of writers) {
+    await t.test(JSON.stringify(options), async t => {
+      const fixture = await setup(t, options), {at, input} = fixture, bin = at('bin');
+      await fs.mkdir(at('repo-tools'));
+      const original = fs.realpath;
+      t.mock.method(fs, 'realpath', async (name, ...rest) => {
+        if (path.basename(String(name)) === 'unreadable') throw Object.assign(Error('denied'), {code: 'EACCES'});
+        return original(name, ...rest);
+      });
+      const outside = {
+        empty: pathOf('', bin, '', '""', ' ', ''), sibling: pathOf(bin, at('repo-tools')), 'missing sibling': pathOf(bin, at('repo-none')),
+        parent: pathOf(bin, at(), '..'), missing: pathOf(bin, at('not', 'yet')), unreadable: pathOf(bin, at('unreadable')),
+        'quoted separator': pathOf(bin, `"${at(`a${path.delimiter}b`)}"`), 'below a file': pathOf(bin, at('keep.txt', 'bin')),
+      };
+      for (const [label, PATH] of Object.entries(outside)) {
+        fixture.calls.length = 0;
+        const result = await check(fixture, {context: {...input.context, env: {PATH}}});
+        assert.equal(result.ok, true, `${label}: ${JSON.stringify(result)}`);
+      }
+      // The written path is enough when the real one cannot be read.
+      fixture.calls.length = 0;
+      assert.equal((await check(fixture, {context: {...input.context, env: {PATH: pathOf(bin, at('repo', 'unreadable'))}}})).failed, 'path-entry');
+      assert.equal(fixture.calls.length, 0);
+    });
+  }
+});
+
+test('a PATH folder that never answers ends in a timeout', {timeout: 30000}, async t => {
+  const fixture = await setup(t), clock = clocked(), original = fs.realpath;
+  let jumped = false, asked = 0;
+  t.mock.method(fs, 'realpath', (name, ...rest) => {
+    // The first look at the work folder leaves one second for the setup steps.
+    if (!jumped) { jumped = true; clock.at(7000); }
+    if (path.basename(String(name)) !== 'hangs') return original(name, ...rest);
+    asked++;
+    return new Promise(() => {});
+  });
+  const env = {PATH: pathOf(fixture.at('bin'), fixture.at('hangs'))};
+  expectTimeout(await check(fixture, {context: {...fixture.input.context, env}}, {now: clock.now, run: async () => assert.fail('must not run')}), 'PATH');
+  assert.equal(asked, 1);
+  await assertEmpty(fixture);
+});
+
+test('a PATH folder inside the work folder is refused after the overlap check and before the CLI starts', {skip: process.platform === 'win32' && 'needs a script as the CLI'}, async t => {
+  const fixture = await setup(t, {kind: 'workspace', commandTool: true}), {at, input} = fixture, started = at('started');
+  await fs.writeFile(at('claude-home', 'claude'), `#!/bin/sh\n: > '${started}'\necho 2.1.357\n`, {mode: 0o755});
+  const cli = resolveLocalCli('claude', {...input.context, env: {PATH: at('claude-home')}});
+  const outcome = async (PATH, change = {}) => {
+    const {code, failed} = await check(fixture, {cli, cliVersion: null, context: {...input.context, env: {PATH}}, ...change});
+    return {code, failed, started: await exists(started)};
+  };
+  const inside = pathOf(at('bin'), at('repo', 'tools'));
+  assert.deepEqual(await outcome(inside), {code: 'windows_sandbox_check_failed', failed: 'path-entry', started: false});
+  assert.deepEqual(await outcome(inside, {protectedDirs: [at('repo')]}), {code: 'windows_sandbox_check_failed', failed: 'path-overlap', started: false});
+  assert.deepEqual(await outcome(at('bin')), {code: 'cli_version_unsupported', failed: null, started: true});
+  assert.equal(fixture.calls.length, 0);
+  await assertEmpty(fixture);
+});
+
 /** Records what the module starts through execFile instead of starting it. */
 function recordPrograms(t) {
   const started = [], original = childProcess.execFile;

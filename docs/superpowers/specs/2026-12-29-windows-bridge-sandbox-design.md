@@ -1,6 +1,6 @@
 # Windows bridge 위임 샌드박스 설계
 
-- 상태: v6. v3까지 사용자 승인됨 (2026-12-29). v6(J43~J46)은 최종 검토 지적을 반영했고 2026-12-30 사용자가 승인. v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
+- 상태: v7. v3까지 사용자 승인됨 (2026-12-29). v7(J47)은 재확인에서 나온 PATH 문제를 반영했고 2026-12-30 사용자가 승인. v6(J43~J46)은 최종 검토 지적을 반영했고 2026-12-30 사용자가 승인. v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리하고 내용을 알림
 - 깊이와 위험도: Architectural, high (작업별 Tester와 최종 Reviewer)
 - 대상: 브랜치 `feat/windows-bridge`, 기준 `7021be7388fd7f31db1a31cfebbf9d8f573bde1f`
 - 대체: `2026-12-22-windows-install-support-design.md`의 §15와 결정 D14 가운데 Codex 전체 역할, Claude Implementer/Tester 부분
@@ -213,6 +213,8 @@ export async function checkWindowsSandbox(input: {
    - `<W>`가 `protectedDirs`의 폴더를 품거나, 그 폴더 안에 있거나, 같다
    - Codex 실행 파일, 그 `prefixArgs`의 스크립트, `process.execPath`가 `<W>` 안이나 `protectedDirs`의 CLI 홈 안에 있다
    - 위임하는 CLI(`cli`)의 실행 파일이나 그 `prefixArgs`의 스크립트가 `<W>` 안에 있다. writer가 다음 위임에서 샌드박스 밖에서 실행될 파일을 바꿀 수 있기 때문이다
+
+   이어서 모든 writer에서 `PATH`를 본다. 비어 있지 않은 항목 가운데 적힌 경로나 실제 경로가 `<W>`이거나 그 안이면 `path-entry` 실패다. 상대 경로는 `<W>` 기준으로 푼다. 아직 없는 폴더도 본다. 실제 경로를 읽지 못하면 적힌 경로만 본다. 연결이 끊긴 드라이브 때문에 위임이 막히지 않게 하기 위해서다. 문구에 `PATH`에 작업 폴더 안의 폴더가 있다고 적는다.
 3. **CLI 버전.** `minCliVersion`이 있으면 숫자 세 자리로 비교한다. 낮거나 읽지 못하면 `cli_version_unsupported`.
 4. **확인 폴더 위치.** `<W>`와 `arcTempRoot()`(`src/runtime/host-service.mts:84`)의 볼륨 번호(`stat`의 `dev`)를 비교한다.
    - 같으면 `<arcTempRoot>\arc-sandbox-check-<임의 8자리>`
@@ -638,7 +640,7 @@ G2-5의 쓰기 차단은 명령 도구와 파일 도구(`Write`)를 따로 확�
 | AC3 | win32 Claude writer 인자가 K8과 같고 읽기 역할은 바뀌지 않는다. `--settings`에 지정한 키만 있다 | `role-bridge-args` |
 | AC4 | `GW1`/`GW2`가 `'pass'`가 아니면 해당 역할은 `platform_sandbox_unmeasured`다. 명령과 MCP 입력에 `policy`나 `windowsSandbox`를 넣어도 풀리지 않는다 | `role-dispatch-policy`, `role-routing-dispatch` |
 | AC5 | 빌드 19045는 `windows_sandbox_unsupported`, 26100과 26200은 통과, 읽지 못하면 보류 | `role-bridge-args` |
-| AC6 | 4.2 표의 항목마다 결과를 하나씩 뒤집으면 그 ID로 보류한다. 시작 실패, 시간 초과, 해석 실패, 대조군 실패, 정리 실패, 볼륨, 경로 겹침도 같다 | `windows-sandbox` |
+| AC6 | 4.2 표의 항목마다 결과를 하나씩 뒤집으면 그 ID로 보류한다. 시작 실패, 시간 초과, 해석 실패, 대조군 실패, 정리 실패, 볼륨, 경로 겹침, `PATH` 항목도 같다 | `windows-sandbox` |
 | AC7 | 확인 실패 때 샌드박스 실행은 정확히 한 번이고 다른 방식으로 실행하지 않는다 | `windows-sandbox` |
 | AC8 | 성공, 실패, 시간 초과 뒤 확인 폴더와 프로세스가 남지 않는다. 전체가 10초를 넘지 않는다 | `windows-sandbox` |
 | AC9 | prepare 실패는 lease를 만들지 않고, resume 실패는 lease와 폴더를 바꾸지 않고, supervisor 실패는 CLI를 띄우지 않고 `failed`와 `sandboxCheck`를 남긴다. 다른 보류 사유가 있으면 확인을 실행하지 않는다 | `role-routing-dispatch`, `role-bridge-resume`, `role-bridge-run` |
@@ -801,6 +803,7 @@ G2-5의 쓰기 차단은 명령 도구와 파일 도구(`Write`)를 따로 확�
 | J44 | writer의 CLI가 작업 폴더 안에 있으면 보류 | 허용: writer가 바꾼 프로그램이 다음 위임에서 샌드박스 밖에서 실행된다 | `path-overlap` |
 | J45 | Claude CLI의 임시 폴더를 `<S>`와 나누고 Codex CLI는 G2에서 관찰한 뒤 결정 | 둘 다 `<S>`: CLI가 임시 폴더에서 코드를 불러오면 명령이 그 파일을 바꿀 수 있다. 둘 다 나눔: Codex는 CLI의 `TEMP`를 정책의 쓰기 폴더로 다루므로 재지 않고 바꾸지 않는다 | 4.7, 4.8, G2 |
 | J46 | `none`에 CLI 홈의 실제 위치도 넣음 | 적힌 경로만: 홈이 junction이면 실제 위치가 막히는지 재지 않았다 | 4.7 |
+| J47 | writer의 `PATH`에 작업 폴더 안의 폴더가 있으면 보류 | 허용: writer가 그 폴더에 만든 `git.exe`나 CLI를 ARC와 CLI가 샌드박스 밖에서 실행한다. 그 항목만 빼고 실행: 사용자의 환경을 말없이 바꾸고, ARC 자신의 프로세스에는 효과가 없다 | `path-entry`. `npm run`이나 `npx`로 시작한 세션은 보류될 수 있음 |
 
 ### Builder check
 

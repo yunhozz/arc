@@ -1,8 +1,8 @@
 # Windows bridge 위임: Claude 명령 도구와 보류 해제 구현 계획 (plan 2)
 
-- 버전: v8 (v8은 최종 검토 지적을 고치는 FU-02를 더함. 2026-12-30 사용자 승인. v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
+- 버전: v9 (v9는 PATH 문제를 고치는 FU-03을 더함. 2026-12-30 사용자 승인. v8은 최종 검토 지적을 고치는 FU-02를 더함. 2026-12-30 사용자 승인. v7은 첫 Windows CI에서 실패한 테스트 두 개를 고치는 FU-01을 더함. 사용자가 맡긴 개정 승인. v2는 2026-12-29 사용자 승인. v3~v5는 사용자가 맡긴 개정 승인. v6은 CC-05의 완료 기준에 건너뛰기 이유 두 가지를 더함. 2026-12-30 사용자 승인. v5는 plan 1에서 넘어온 두 가지, 위치를 알 수 없는 CLI 홈의 처리(CC-04)와 측정 스크립트의 목록 제외(CC-06)를 더함)
 - 작성일: 2026-12-29
-- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v6, SHA-256 `08ff85412eda833da9feb30d83ea671baaca3997bd982ecbd229a76928239dce`
+- 명세: `docs/superpowers/specs/2026-12-29-windows-bridge-sandbox-design.md` v7, SHA-256 `d87ccd1498b0f55f166dc3f1764e3814305670526c21b010eddc58a36313ce13`
 - 명세 승인: v2(SHA-256 `63985e538862710186fbf1e2fb36083423e6bd8ecd0cc739e4b6e8d55bc24b7e`)를 2026-12-29 사용자가 "승인" (workflow `windows-bridge-support`). v3(J39)은 plan과 함께 사용자가 승인했고, v4(J40, J41)와 v5(J42)는 사용자가 맡긴 개정 승인으로 처리했다
 - 대상: 브랜치 `feat/windows-bridge`. 시작점은 plan 1의 WC-07이 승인되고 커밋된 HEAD
 - 난이도와 위험도: Architectural, high. 작업마다 새 Implementer와 새 Tester
@@ -433,6 +433,22 @@ runtime 소스가 바뀌므로 `MANIFEST.sha256`과 `runtime-versions.test.mjs`�
 - [ ] push 뒤 Windows CI가 통과한다.
 
 커밋: `fix(bridge): 최종 검토에서 나온 Windows 위임 문제 수정`
+
+---
+
+## FU-03 PATH에 있는 작업 폴더 안의 폴더
+
+**목표**: 위임받은 writer가 `PATH`에 있는 폴더에 만든 프로그램이 샌드박스 밖에서 실행되지 않게 한다(spec 4.2의 `path-entry`, J47). Windows writer에만 적용한다.
+
+- 변경: `src/runtime/windows-sandbox.mts`, `tests/node/windows-sandbox.test.mjs`, `tests/node/runtime-versions.test.mjs`(`baselineHash`), `MANIFEST.sha256`
+- 필요하면 기본 PATH 때문에 새로 보류되는 기존 테스트의 준비 코드만 고친다: `role-bridge-run.test.mjs`, `role-bridge-resume.test.mjs`, `role-routing-dispatch.test.mjs`
+
+- [x] 실패하는 테스트를 먼저 쓰고 고친다.
+- [x] 관련 테스트와 `check:manifest`, `check:baselines`가 통과한다.
+- [ ] 같은 Reviewer가 변경분을 다시 확인한다.
+- [ ] push 뒤 Windows CI가 통과한다.
+
+커밋: `fix(bridge): PATH에 작업 폴더 안의 폴더가 있으면 Windows writer를 보류`
 
 ---
 

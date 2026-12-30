@@ -75,7 +75,7 @@ const EXPECTED:Readonly<Record<string,readonly [Expected,Expected,Expected]>> = 
 };
 const STAGE_REASONS = {
   'sandbox-start': 'sandbox did not start', timeout: 'timed out', control: 'control failed', output: 'output not readable',
-  'path-overlap': 'path overlap', volume: 'volume not testable', cleanup: 'cleanup failed',
+  'path-overlap': 'path overlap', 'path-entry': 'PATH contains a folder inside the work folder', volume: 'volume not testable', cleanup: 'cleanup failed',
 } as const;
 type Stage = keyof typeof STAGE_REASONS;
 
@@ -181,15 +181,39 @@ function contains(parent:string, child:string) {
   const relative = path.relative(parent, child);
   return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
+const pathForms = async (name:string) => [path.normalize(name), await canonicalPath(name)];
+const holds = (parents:string[], children:string[]) => parents.some(parent => children.some(child => contains(parent, child)));
 
 /** True unless the work folder, the protected folders and the sandbox programs are confirmed to be apart. The delegated CLI may be in a CLI home, but not in the work folder. */
 async function pathsOverlap(worktree:string, protectedDirs:readonly string[], programs:readonly string[], delegated:readonly string[]) {
-  const forms = async (name:string) => [path.normalize(name), await canonicalPath(name)];
-  const holds = (parents:string[], children:string[]) => parents.some(parent => children.some(child => contains(parent, child)));
   try {
-    const work = await forms(worktree), dirs = await Promise.all(protectedDirs.map(forms)), files = await Promise.all(programs.map(forms)), own = await Promise.all(delegated.map(forms));
+    const work = await pathForms(worktree), dirs = await Promise.all(protectedDirs.map(pathForms)), files = await Promise.all(programs.map(pathForms)), own = await Promise.all(delegated.map(pathForms));
     return dirs.some(dir => holds(work, dir) || holds(dir, work)) || files.some(file => [work, ...dirs].some(dir => holds(dir, file))) || own.some(file => holds(work, file));
   } catch { return true; }
+}
+
+/** The real path as in canonicalPath, but a link whose target does not exist yet counts as its target. */
+async function futurePath(name:string):Promise<string> {
+  try { return await fs.realpath(name); }
+  catch (error) {
+    if (codeOf(error) !== 'ENOENT' || path.dirname(name) === name) throw error;
+    const parent = await futurePath(path.dirname(name)), target = await fs.readlink(name).catch(() => null);
+    return target === null ? path.join(parent, path.basename(name)) : futurePath(path.resolve(parent, target));
+  }
+}
+
+/** The folders of PATH under every spelling of the name. Quotes may surround a separator. */
+const pathFolders = (env:NodeJS.ProcessEnv) => Object.entries(env).filter(([name]) => name.toUpperCase() === 'PATH')
+  .flatMap(([, value]) => value?.match(new RegExp(`(?:"[^"]*"|[^${path.delimiter}])+`, 'g')) ?? []).map(entry => entry.replaceAll('"', '').trim()).filter(Boolean);
+
+/** True when a PATH folder is the work folder or inside it. A writer could put a program there that later runs outside the sandbox. An unreadable real path does not hold. */
+async function pathEntryInside(worktree:string, env:NodeJS.ProcessEnv) {
+  const work = await pathForms(worktree);
+  const found = await Promise.all(pathFolders(env).map(async entry => {
+    const written = path.resolve(worktree, entry);
+    return holds(work, [written]) || holds(work, await futurePath(written).then(real => [real], () => []));
+  }));
+  return found.includes(true);
 }
 
 function versionAtLeast(version:string|null, minimum:string) {
@@ -424,6 +448,7 @@ export async function checkWindowsSandbox(input:CheckInput, io:WindowsSandboxIo 
     // 2. Overlapping paths, before anything starts the delegated CLI
     const protectedDirs = request.commandTool ? input.protectedDirs : [], programs = request.commandTool ? [sandboxCli.executable, ...sandboxCli.prefixArgs, process.execPath] : [];
     if (request.kind !== 'read-only' && await step(() => pathsOverlap(target.realpath, protectedDirs, programs, [input.cli.executable, ...input.cli.prefixArgs]))) throw stageStop('path-overlap');
+    if (request.kind !== 'read-only' && await step(() => pathEntryInside(target.realpath, context.env))) throw stageStop('path-entry');
     // 3. Version of the delegated CLI
     if (request.minCliVersion !== null) {
       const version = input.cliVersion ?? (await probeCliVersion(input.cli, {timeoutMs: runLeft()}) as {version:string|null}).version;
