@@ -13,7 +13,7 @@ import {
  reviewDiffPath,reviewTargets,secretFree,startPairRelay,turnFinalScope,turnFindingIds,turnMessage
 } from './pair-relay.mjs';
 import {
- PairError,appendMessage,createPairRecord,createPairToken,currentGeneration,isLivePair,listControls,listPairs,markSeen,matchPairToken,nativeWriterBusy,
+ PAIR_KINDS,PairError,appendMessage,createPairRecord,createPairToken,currentGeneration,isLivePair,listControls,listPairs,markSeen,matchPairToken,nativeWriterBusy,
  pairDirectory,pairIdOfToken,pairOfDispatch,pairSlotHolds,prunePairs,readControlResult,readMessage,readPairRecord,readRelayHeartbeat,
  readSeen,validatePairRecord,writeBrief,writeControl,writePairRecord,type PairKind,type PairMember,type PairMessage,type PairRecord,type PairRound
 } from './pair-store.mjs';
@@ -21,7 +21,7 @@ import {cancelRoleDispatch,leaseTargetPlatform,resumeRoleDispatch,runBridgeDispa
 import {DEFAULT_POLICY,PAIR_CONTROL_ACK_MS,PAIR_EXTEND_MAX_MINUTES,PAIR_WAIT_GRACE_MS,SUPERVISOR_LOST_MS,type RoutingPolicy} from './role-dispatch-policy.mjs';
 import {listLeases,type Lease,NON_TERMINAL_STATES,readHostLimits,readRepositoryRecord,readWorktreeRecord,sameRepositoryLease} from './role-dispatch-store.mjs';
 import {pathsOverlap,resolveWorktree,snapshotWorktree} from './role-observe.mjs';
-import {hasRoutingMarker,isFinalTesterLease,locateAnchorHome,readActivation,readRevision,resolveRuntimeHomes,withRoutingLock,type RoutingContext} from './role-routing.mjs';
+import {finalTesterCheckOf,hasRoutingMarker,isFinalTesterLease,locateAnchorHome,readActivation,readRevision,resolveRuntimeHomes,withRoutingLock,type RoutingContext} from './role-routing.mjs';
 import {processAlive} from './role-supervisor.mjs';
 import {inspectPath,within,workflowStatePath} from './scope.mjs';
 import {fingerprintRequest} from './store.mjs';
@@ -40,6 +40,9 @@ const TASK_PAIR=[FIXER,['arc_tester','judge','now','on-demand']];
 const ASKING_PLANNER=['arc_planner','asker','now','resume'],SCOUTER=['arc_scouter','answerer','on-demand'],ARCHITECT=['arc_architect','answerer','resume'];
 /** A question pair has one or two answerers. Only a Planner asks an Architect. */
 const QUESTION_PAIRS=[[ASKING_PLANNER,SCOUTER],[ASKING_PLANNER,ARCHITECT],[ASKING_PLANNER,SCOUTER,ARCHITECT],[['arc_architect','asker','now','resume'],SCOUTER]];
+const isQuestionKind=(kind:unknown)=>kind==='draft-questions'||kind==='review-observation';
+/** A Reviewer asks the ended final Tester. */
+const OBSERVATION_PAIR=[['arc_reviewer','asker','now'],['arc_tester','answerer','resume']];
 /** Role, part and allowed starts of every member of a fix pair, by kind and record mode. */
 const COMPOSITIONS:Dict={
  'task-fix':{cooperative:TASK_PAIR,'pair-only':TASK_PAIR},
@@ -76,6 +79,18 @@ const composed=(rows:string[][],members:Dict[])=>rows.length===members.length&&
 const validReference=(value:unknown)=>object(value)&&allowedKeys(value,['path','version','sha256'])&&
  safeDirectory(value.path)&&!value.path.endsWith('/')&&(text(value.version)||Number.isSafeInteger(value.version))&&sha256(value.sha256);
 
+const uniqueItems=(value:unknown,valid:(item:Dict)=>boolean)=>Array.isArray(value)&&value.length>0&&value.every(item=>object(item)&&text(item.id)&&valid(item))&&new Set(value.map(item=>item.id)).size===value.length;
+const validChecks=(value:unknown)=>uniqueItems(value,item=>allowedKeys(item,['id','descriptor'])&&object(item.descriptor));
+
+/** What an observation may run: approved checks only. It searches no folders and no web. */
+function checkObservation({checks,questionScope:scope}:Dict,check:(field:string,ok:boolean,expected:string)=>void){
+ const valid=validChecks(checks);
+ check('checks',valid,'checks with unique IDs and descriptors');
+ check('questionScope',object(scope)&&allowedKeys(scope,['directories','web','checkIds'])&&Array.isArray(scope.directories)&&!scope.directories.length&&
+  scope.web===false&&strings(scope.checkIds)&&scope.checkIds.length>0&&(!valid||scope.checkIds.every(id=>checks.some((item:Dict)=>item.id===id))),
+  'empty directories, web false and at least one ID of checks in checkIds');
+}
+
 /** What only a question pair has: its members, approved documents and search scope. */
 function checkQuestions(input:Dict,check:(field:string,ok:boolean,expected:string)=>void){
  const {recordMode,members,references,questionScope:scope}=input;
@@ -83,6 +98,7 @@ function checkQuestions(input:Dict,check:(field:string,ok:boolean,expected:strin
  check('recordMode',recordMode==='pair-only','pair-only for this kind');
  check('references',Array.isArray(references)&&references.every(validReference)&&(references.length>0||!answers('arc_architect')),
   'path, version and sha256 of the approved documents, at least one for arc_architect');
+ if(input.kind==='review-observation'){checkObservation(input,check);return;}
  check('questionScope',object(scope)&&allowedKeys(scope,['directories','web','checkIds'])&&
   Array.isArray(scope.directories)&&scope.directories.every(safeDirectory)&&(scope.directories.length>0||!answers('arc_scouter'))&&
   typeof scope.web==='boolean'&&Array.isArray(scope.checkIds)&&!scope.checkIds.length,
@@ -92,10 +108,9 @@ function checkQuestions(input:Dict,check:(field:string,ok:boolean,expected:strin
 /** What only a fix pair has. A question pair neither changes nor judges files. */
 function checkFix(input:Dict,modes:Dict|null,check:(field:string,ok:boolean,expected:string)=>void){
  const {kind,recordMode}=input;
- const unique=(value:unknown,valid:(item:Dict)=>boolean)=>Array.isArray(value)&&value.length>0&&value.every(item=>object(item)&&text(item.id)&&valid(item))&&new Set(value.map(item=>item.id)).size===value.length;
- check('criteria',unique(input.criteria,item=>allowedKeys(item,['id','text','deferToFinal'])&&text(item.text)&&optional(item,'deferToFinal',value=>typeof value==='boolean')),'criteria with unique IDs');
- check('checks',unique(input.checks,item=>allowedKeys(item,['id','descriptor'])&&object(item.descriptor)),'checks with unique IDs and descriptors');
- if(modes&&kind!=='task-fix')check('findings',unique(input.findings,item=>allowedKeys(item,['id','severity','verifyVia'])&&SEVERITIES.includes(item.severity)&&
+ check('criteria',uniqueItems(input.criteria,item=>allowedKeys(item,['id','text','deferToFinal'])&&text(item.text)&&optional(item,'deferToFinal',value=>typeof value==='boolean')),'criteria with unique IDs');
+ check('checks',validChecks(input.checks),'checks with unique IDs and descriptors');
+ if(modes&&kind!=='task-fix')check('findings',uniqueItems(input.findings,item=>allowedKeys(item,['id','severity','verifyVia'])&&SEVERITIES.includes(item.severity)&&
   optional(item,'verifyVia',value=>kind==='review-fix'&&recordMode==='pair-only'&&['tester','direct'].includes(value as string))),'findings with unique IDs and severities');
  else check('findings',optional(input,'findings',value=>Array.isArray(value)&&!value.length),'no findings for this kind');
  check('allowedPaths',strings(input.allowedPaths)&&input.allowedPaths.length>0&&input.allowedPaths.every(safePath)&&new Set(input.allowedPaths).size===input.allowedPaths.length,'unique relative paths');
@@ -133,11 +148,12 @@ export function pairInputProblems(command:string,input:unknown):Problem[]{
   }
  }else{
   const {kind,recordMode}=input,modes=Object.hasOwn(COMPOSITIONS,String(kind))?COMPOSITIONS[kind]:null;
-  const questions=kind==='draft-questions',plainTask=kind==='task-fix'&&recordMode==='cooperative';
+  const watching=kind==='review-observation',questions=isQuestionKind(kind),plainTask=kind==='task-fix'&&recordMode==='cooperative';
   keys=['requestId','kind','recordMode','taskId','hostPlatform','executionEnvironment','delegatedBy','members',
-   ...(questions?['references','questionScope']:['criteria','checks',...(plainTask?[]:['findings']),'allowedPaths']),'limits','previousPairId'];
+   ...(questions?[...(watching?['checks']:[]),'references','questionScope']:['criteria','checks',...(plainTask?[]:['findings']),'allowedPaths']),...(watching?[]:['limits']),'previousPairId'];
   check('requestId',requestId(input.requestId),'request ID');
-  for(const field of ['kind','recordMode','taskId','hostPlatform','executionEnvironment'])check(field,text(input[field]),'nonempty string');
+  check('kind',(PAIR_KINDS as readonly unknown[]).includes(kind),PAIR_KINDS.join(', '));
+  for(const field of ['recordMode','taskId','hostPlatform','executionEnvironment'])check(field,text(input[field]),'nonempty string');
   check('delegatedBy',object(input.delegatedBy)&&allowedKeys(input.delegatedBy,['actorId','messageRef'])&&text(input.delegatedBy.actorId)&&text(input.delegatedBy.messageRef),'actorId and messageRef');
   const members=input.members;
   check('members',Array.isArray(members)&&[2,3].includes(members.length)&&members.every(value=>object(value)&&
@@ -145,7 +161,7 @@ export function pairInputProblems(command:string,input:unknown):Problem[]{
    ['native','bridge'].includes(value.route)&&optional(value,'dispatchId',text)&&optional(value,'agentId',text)&&optional(value,'platform',text)&&
    (value.route!=='bridge'||text(value.brief)&&Buffer.byteLength(value.brief)<=262144)&&
    optional(value,'prepare',object)&&optional(value,'brief',text))&&
-   (!questions||QUESTION_PAIRS.some(rows=>composed(rows,members)))&&
+   (!questions||(watching?[OBSERVATION_PAIR]:QUESTION_PAIRS).some(rows=>composed(rows,members)))&&
    (!modes||composed((['cooperative','pair-only'].includes(recordMode)?modes[recordMode]:modes.cooperative)??[],members)),'members of this kind and record mode');
   if(questions)checkQuestions(input,check);
   else checkFix(input,modes,check);
@@ -258,12 +274,23 @@ function reservedFor(lease:Lease,{part}:Dict,{kind,taskId}:Dict){
 const snapshotOf=(pairs:PairRecord[],{dispatchId,state,updatedAt}:Lease)=>
  pairs.flatMap(pair=>pair.members).find(member=>member.dispatchId===dispatchId&&member.gateSnapshot)?.gateSnapshot??{state,updatedAt};
 
+/** The final Tester that an observation pair asks. */
+const observes=(member:Dict)=>member.role==='arc_tester'&&member.part==='answerer';
+
 /** An ended conversation that the pair can continue. */
 function resumable(lease:Lease,member:Dict,{taskId,revision}:{taskId:string;revision:string}){
  if(lease.state!=='completed'||(lease.route==='bridge'?!lease.sessionId||lease.revision!==revision:
   !lease.nativeAgentId||member.agentId!==undefined&&member.agentId!==lease.nativeAgentId))return false;
- if(member.part==='confirmer')return isFinalTesterLease(lease);
+ if(member.part==='confirmer'||observes(member))return isFinalTesterLease(lease);
  return member.part!=='chain'||lease.taskId===taskId;
+}
+
+/** Whether this is the final Tester that the Reviewer gate accepts now. */
+async function acceptedFinalTester({anchor,leases,pairs,workflowId,repository,dispatchId}:{anchor:string;leases:Lease[];pairs:PairRecord[];workflowId:string;repository:string;dispatchId:string}){
+ const own:Lease[]=[];
+ for(const lease of leases)if(lease.workflowId===workflowId&&sameRepositoryLease({lease,record:await readRepositoryRecord(anchor,lease.dispatchId),repository}))own.push(lease);
+ const {check}=finalTesterCheckOf({leases:own,workflowId,pairs:pairs.filter(pair=>pair.target.gitCommonDir===repository)});
+ return check.satisfiedBy===dispatchId||check.correctionLoop?.finalTesterDispatchId===dispatchId;
 }
 
 export async function openPair({context,input}:Request,deps:PairDeps={}):Promise<Dict>{
@@ -279,8 +306,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
  const prior=existing((await listPairs(userHome)).pairs);
  if(prior)return replay(prior);
  const unsupported=(detail:string)=>reply('hold','pair_unavailable',{detail});
- const questions=input.kind==='draft-questions';
- if(!questions&&!Object.hasOwn(COMPOSITIONS,input.kind))return unsupported('kind_unsupported');
+ const questions=isQuestionKind(input.kind);
  if(!['cooperative','pair-only'].includes(input.recordMode))return unsupported('record_mode_unsupported');
  const taskPair=input.kind==='task-fix',recordless=input.recordMode==='pair-only';
  if((deps.hostOs??process.platform)==='win32')return unsupported('os_unsupported');
@@ -357,6 +383,8 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
      lease.route!==value.route||lease.hostPlatform!==host||lease.executionEnvironment!==environment||
      leaseTargetPlatform(lease,runtimePlatforms)!==platformOf(value)||
      !sameRepositoryLease({lease,record:await readRepositoryRecord(anchor,lease.dispatchId),repository:target.gitCommonDir})))return {result:reply('hold','member_not_ready')};
+   if(config&&observes(value)&&!await acceptedFinalTester({anchor,leases:freshLeases,pairs,workflowId,repository:target.gitCommonDir!,dispatchId:value.dispatchId}))
+    return {result:reply('hold','member_not_ready')};
    if(config&&value.part==='fixer'){
     // A task pair whose records exist may keep them, as before. Every other pair follows the assignment.
     const planOmitted=lease!.gate?.kind==='plan-omitted';
@@ -367,7 +395,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
    if(issued)tokens[value.role]=issued.token;
    members.push({role:value.role,part:value.part,route:value.route,platform:platformOf(value),start:value.start,dispatchId:value.dispatchId??null,
     agentId,prepare:value.prepare??null,tokenHash:issued?.hash??null,attached:!resumed&&value.agentId?at(now):null,absences:0,endedAt:null,
-    gateSnapshot:value.part==='confirmer'&&lease?snapshotOf(pairs,lease):null});
+    gateSnapshot:(value.part==='confirmer'||observes(value))&&lease?snapshotOf(pairs,lease):null});
   }
   const sameWorktree=live.filter(pair=>pair.target.realpath===target.realpath);
   if(sameWorktree.some(pair=>pathsOverlap(pair.allowedPaths,allowedPaths)))return {result:reply('hold','allowed_paths_overlap')};
@@ -376,7 +404,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
   const active=freshLeases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state));
   const working=active.filter(lease=>lease.state!=='reserved');
   // A bridge member of a question pair reads the worktree only while it runs.
-  const bridgeWorks=(pair:PairRecord)=>pair.kind==='draft-questions'
+  const bridgeWorks=(pair:PairRecord)=>isQuestionKind(pair.kind)
    ?pair.members.some(item=>item.route==='bridge'&&working.some(lease=>lease.dispatchId===item.dispatchId)):hasBridge(pair.members);
   const writers=questions&&hasBridge(members)?await Promise.all(working.filter(lease=>lease.route==='native'&&lease.role==='arc_implementer')
    .map(async({dispatchId})=>({dispatchId,gitCommonDir:(await readRepositoryRecord(anchor,dispatchId))?.repository??null}))):null;
@@ -395,7 +423,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
    workflowId,taskId:input.taskId,host:{platform:host,executionEnvironment:environment},cwd,target:{realpath:target.realpath!,gitCommonDir:target.gitCommonDir!,head:target.head!},
    // Resumed members reserve nothing, but the relay prepares the Scouter under a revision.
    routingRevision:routingRevision??config?.revision??null,delegatedBy:input.delegatedBy,criteria,checks,findings,allowedPaths,references,questionScope,
-   limits:{maxFixRounds:3,maxRequests:3,maxReads:questions?30:null,...input.limits},members,state:'open',pauseReason:null,endReason:null,pausePending:null,
+   limits:{maxFixRounds:3,maxRequests:3,maxReads:input.kind==='draft-questions'?30:null,...input.limits},members,state:'open',pauseReason:null,endReason:null,pausePending:null,
    // The relay asks for the wake of an ended native member in its prepare step.
    turn:{seq:1,actor:lead.role,next:taskPair||questions?'work':'fix',attempt:0,retries:0,segment:null,status:'starting',
     step:lead.route==='native'&&lead.start==='resume'?'prepare':'hand',contentBefore:{fingerprint:null,outside},startedAt:at(now),deadlineAt:null},
@@ -547,7 +575,7 @@ export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDep
    const policy:RoutingPolicy=deps.policy??DEFAULT_POLICY;
    const own=pair.members.find(member=>member.role===role)!;
    // In a question pair an attach after an expired wait or an absence starts a new wait.
-   const since=Math.max(seen?.waitingSince??now(),pair.kind==='draft-questions'&&own.attached?Date.parse(own.attached):0);
+   const since=Math.max(seen?.waitingSince??now(),isQuestionKind(pair.kind)&&own.attached?Date.parse(own.attached):0);
    // A drafter may work without a time limit, and the relay counts on the longest wait of its answerers.
    const partnerMs=own.part==='answerer'?Infinity:Math.max(...pair.members.filter(member=>member!==own).map(member=>policy.roleTimeoutMinutes[member.role]??60))*60000;
    const expires=since+Math.min(partnerMs+PAIR_WAIT_GRACE_MS,3900000);

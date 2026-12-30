@@ -472,7 +472,7 @@ export function allowedFinalScopesOf({leases, workflowId, pairs=[]}:{leases:Leas
  if (pairs.some(pair => pair.workflowId === workflowId && awaitsRecheck(pair))) return ['recheck'];
 
  const lastImplementerTime = lastImplementerTimeOf(implementers);
- const finals = workflowLeases.filter(isFinalTesterLease);
+ const finals = leasesAtPairOpen(workflowLeases, pairs.filter(pair => pair.workflowId === workflowId)).filter(isFinalTesterLease);
  const fixAfterFinal = lastImplementerTime !== null && finals.some(lease =>
   hasStarted(lease) && lastImplementerTime > Date.parse(lease.createdAt));
  const initials = finals.filter(lease => !Object.hasOwn(lease.gate, 'finalScope') || lease.gate.finalScope === 'initial');
@@ -513,6 +513,13 @@ export function finalTesterResumeHolds({leases, workflowId, lease, pairs=[], pai
  const ownPair = workflowPairs.find(pair => pair.pairId === pairId && isLivePair(pair));
  const ownPart = ownPair?.members.find(member => member.dispatchId === lease.dispatchId)?.part;
  if (ownPair?.kind === 'review-fix' && ownPart === 'confirmer') return [];
+ if (ownPair?.kind === 'review-observation' && ownPart === 'answerer') {
+  // The gate accepted this Tester when the pair opened, so only an Implementer that finished afterwards makes it stale.
+  const reused = new Set(workflowPairs.filter(pair => pair.kind === 'final-test-fix' && pair.state === 'passed').map(pair => partOf(pair, 'fixer')?.dispatchId));
+  const late = implementers.some(item => hasStarted(item) && TERMINAL_STATES.includes(item.state) && !reused.has(item.dispatchId) &&
+   Date.parse(item.updatedAt) > Date.parse(ownPair.createdAt));
+  return late ? [{code: 'final_scope_mismatch', detail: 'An Implementer finished after this observation pair opened.'}] : [];
+ }
 
  const correctionLoop = correctionLoopOf(leasesAtPairOpen(workflowLeases, workflowPairs));
  if (correctionLoop) {

@@ -107,6 +107,8 @@ const exact=(value:unknown,keys:string):value is Dict=>{
  return object(value) && Object.keys(value).length===fields.length && fields.every(field=>Object.hasOwn(value,field));
 };
 
+const isQuestionKind=(kind:unknown)=>kind==='draft-questions' || kind==='review-observation';
+
 function validMember(value:unknown) {
  return exact(value,'role part route platform start dispatchId agentId prepare tokenHash attached absences endedAt gateSnapshot')
   && role(value.role) && oneOf(value.part,['fixer','judge','chain','confirmer','asker','answerer'])
@@ -181,7 +183,7 @@ export function validatePairRecord(value:unknown):PairRecord {
    && text(criterion.id) && text(criterion.text) && (!Object.hasOwn(criterion,'deferToFinal') || typeof criterion.deferToFinal==='boolean'))
   || !array(value.checks,check=>exact(check,'id descriptor') && text(check.id) && object(check.descriptor))
   || !array(value.findings,object) || !array(value.allowedPaths,text) || !array(value.references,object) || !nullable(value.questionScope,object)
-  || (value.kind==='draft-questions' && (!array(value.references,validReference) || !validQuestionScope(value.questionScope)))
+  || (isQuestionKind(value.kind) && (!array(value.references,validReference) || !validQuestionScope(value.questionScope)))
   || !exact(value.limits,'maxFixRounds maxRequests maxReads')
   || value.limits.maxFixRounds!==3 || !within(value.limits.maxRequests,1,10) || !nullable(value.limits.maxReads,reads=>within(reads,1,200))
   || !validMembers(value.members)
@@ -530,10 +532,10 @@ export function pairSlotHolds({pairs,leases,host,excludePairId}:{pairs:PairRecor
  const active=new Set(leases.filter(lease=>NON_TERMINAL_STATES.includes(lease.state)).map(lease=>lease.dispatchId));
  const result:{pairId:string;state:PairState;holds:number}[]=[];
  for(const pair of pairs) {
-  if(pair.pairId===excludePairId || pair.host.platform!==host || !isLivePair(pair) || pair.kind==='review-observation')continue;
+  if(pair.pairId===excludePairId || pair.host.platform!==host || !isLivePair(pair))continue;
   const running=(member:PairMember)=>member.dispatchId!==null && active.has(member.dispatchId);
   let holds:number;
-  if(pair.kind==='draft-questions'){
+  if(isQuestionKind(pair.kind)){
    holds=pair.members.filter(member=>member.route==='native' && member.endedAt===null
     && (member.part==='asker' || member.attached!==null) && !running(member)).length;
   }else{

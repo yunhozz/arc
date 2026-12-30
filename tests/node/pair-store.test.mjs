@@ -186,6 +186,23 @@ test('question pairs hold a slot only for a native member without a live lease',
  assert.deepEqual(holds([asker(none),answerer({...none,attached:AT})],[],free),[2]);
 });
 
+test('an observation pair holds slots like a question pair',()=>{
+ const holds=(asker,answerer,leases=[],over={})=>store.pairSlotHolds({pairs:[pairRecord({kind:'review-observation',recordMode:'pair-only',
+  members:[member('arc_reviewer',{part:'asker',route:'native',dispatchId:'r-1',...asker}),member('arc_tester',{part:'answerer',start:'resume',route:'native',dispatchId:'t-1',...answerer})],...over})],leases,host:'claude'}).map(entry=>entry.holds);
+ const states=(review,final)=>[{dispatchId:'r-1',state:review},{dispatchId:'t-1',state:final}],up={attached:AT},bridge={route:'bridge'},none={dispatchId:null},free={routingRevision:null};
+ // The Tester counts from its wake until its end, and a live lease is already counted as a lease.
+ assert.deepEqual(holds({},{},states('running','completed')),[]);
+ assert.deepEqual(holds({},up,states('running','completed')),[1]);
+ assert.deepEqual(holds({},up,states('running','running')),[]);
+ assert.deepEqual(holds({},{...up,endedAt:AT},states('running','completed')),[]);
+ assert.deepEqual(holds({},up,states('completed','completed')),[2]);
+ assert.deepEqual(holds(bridge,bridge,states('completed','completed')),[]);
+ assert.deepEqual(holds(bridge,up,states('completed','completed')),[1]);
+ assert.deepEqual(holds(none,none,[],free),[1]);
+ assert.deepEqual(holds(none,{...none,...up},[],free),[2]);
+ assert.deepEqual(holds(none,{...none,...up},[],{...free,state:'passed',endReason:'submitted',turn:null}),[]);
+});
+
 test('a native writer in the same worktree blocks bridge answerers',()=>{
  const target={realpath:'/repo',gitCommonDir:'/repo/.git'},native=pairRecord({members:[member('arc_implementer',{route:'native'}),member('arc_tester')]});
  const busy=(pairs,writers=[],extra={})=>store.nativeWriterBusy({pairs,writers,target,...extra});
@@ -203,6 +220,14 @@ test('question scope and references have one exact shape',()=>{
  assert.ok(store.validatePairRecord(record()));assert.ok(store.validatePairRecord(record({references:[...references,note]})));
  for(const bad of [{questionScope:null},{questionScope:{...questionScope,web:'no'}},{questionScope:{...questionScope,extra:1}},{references:[{path:'docs/spec.md'}]},{references:[{...note,seq:0}]},{references:[{...note,extra:1}]},{references:[{...references[0],path:'../spec.md'}]}])
   assert.throws(()=>store.validatePairRecord(record(bad)),{code:'record_corrupt'});
+});
+
+test('the scope and references of an observation pair have the same shape',()=>{
+ const references=[{path:'docs/spec.md',version:4,sha256:SHA('a')}],questionScope={directories:[],web:false,checkIds:['K1']};
+ const record=over=>pairRecord({kind:'review-observation',recordMode:'pair-only',criteria:[],allowedPaths:[],references:[],questionScope,...over});
+ for(const good of [{},{references},{references:[...references,{kind:'resume-note',seq:2,note:'ready'}]}])assert.ok(store.validatePairRecord(record(good)));
+ for(const bad of [{questionScope:null},{questionScope:{}},{questionScope:{...questionScope,web:'no'}},{questionScope:{...questionScope,checkIds:'K1'}},{questionScope:{...questionScope,extra:1}},{references:[{path:'docs/spec.md'}]}])
+  assert.throws(()=>store.validatePairRecord(record(bad)),{code:'record_corrupt'},JSON.stringify(bad));
 });
 
 test('a record without a routing revision holds native members and no dispatch',()=>{

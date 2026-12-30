@@ -530,9 +530,9 @@ test('each tool matches direct CLI result with full status', async t => {
       await writeControl(userHome, PAIR_ID, {requestId: 'paused-before', action: 'pause'});
       await writeControlResult(userHome, PAIR_ID, 'paused-before', {decision: 'allow'});
     }
-    await hold('pair-open', {...routing, requestId: 'unsupported', kind: 'review-observation', recordMode: 'cooperative', taskId,
+    await hold('pair-open', {...routing, hostPlatform: 'gemini', executionEnvironment: 'gemini-cli', requestId: 'unsupported', kind: 'task-fix', recordMode: 'cooperative', taskId,
       delegatedBy: {actorId: actor.id, messageRef: 'approved'}, allowedPaths: ['plan.md'], criteria: [{id: 'C1', text: 'works'}],
-      checks: [{id: 'K1', descriptor: descriptors[0]}], members: [{route: 'native'}, {route: 'native'}]}, 'pair_unavailable');
+      checks: [{id: 'K1', descriptor: descriptors[0]}], members: [{role: 'arc_implementer', part: 'fixer', route: 'native', start: 'now'}, {role: 'arc_tester', part: 'judge', route: 'native', start: 'on-demand'}]}, 'pair_unavailable');
     const pairStatus = await allow('pair-status', workflow, {pairIds: [PAIR_ID]});
     assert.deepEqual(pairStatus.pairs.map(({pairId, state}) => [pairId, state]), [[PAIR_ID, 'cancelled']]);
     await allow('pair-control', workflow, {pairId: PAIR_ID, requestId: 'paused-before', action: 'pause'});
@@ -1270,15 +1270,15 @@ const EXPECTED_GUIDES = {
   arc_pair_open: {
     type: 'object', additionalProperties: false,
     required: [...ROUTE, 'requestId', 'kind', 'recordMode', 'taskId', 'delegatedBy', 'members'],
-    properties: {...routeProperties, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix', 'draft-questions']}, recordMode: {enum: ['cooperative', 'pair-only']},
+    properties: {...routeProperties, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix', 'draft-questions', 'review-observation']}, recordMode: {enum: ['cooperative', 'pair-only']},
       taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT},
-      criteria: {type: 'array', items: OBJECT, description: 'Required for the fix kinds, not allowed for draft-questions.'},
-      checks: {type: 'array', items: OBJECT, description: 'Required for the fix kinds, not allowed for draft-questions.'},
-      allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not. Required for the fix kinds, not allowed for draft-questions.'},
+      criteria: {type: 'array', items: OBJECT, description: 'Required for the fix kinds, not allowed for draft-questions and review-observation.'},
+      checks: {type: 'array', items: OBJECT, description: 'Required for the fix kinds and review-observation, not allowed for draft-questions.'},
+      allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not. Required for the fix kinds, not allowed for draft-questions and review-observation.'},
       findings: {type: 'array', items: OBJECT, description: 'Required for final-test-fix and review-fix: [{id, severity, verifyVia?}] with severity critical, high, medium or low. verifyVia is tester or direct, for a review-fix with recordMode pair-only.'},
-      references: {type: 'array', items: OBJECT, description: 'Required for draft-questions: the approved documents as [{path, version, sha256}]. Empty only without an arc_architect answerer.'},
-      questionScope: {type: 'object', description: 'Required for draft-questions: {directories, web, checkIds}. directories are worktree-relative and not empty with an arc_scouter, web is a boolean, checkIds is [].'},
-      limits: OBJECT, previousPairId: TEXT},
+      references: {type: 'array', items: OBJECT, description: 'Required for draft-questions and review-observation: the approved documents as [{path, version, sha256}]. Empty only without an arc_architect answerer.'},
+      questionScope: {type: 'object', description: 'Required for draft-questions: {directories, web, checkIds}. directories are worktree-relative and not empty with an arc_scouter, web is a boolean, checkIds is []. Required for review-observation: directories is [], web is false and checkIds holds one or more IDs of checks.'},
+      limits: {type: 'object', description: 'Not allowed for review-observation.'}, previousPairId: TEXT},
   },
   arc_pair_status: {
     type: 'object', additionalProperties: false,

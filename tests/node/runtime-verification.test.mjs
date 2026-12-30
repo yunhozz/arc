@@ -1077,6 +1077,12 @@ test('path content covers only the given paths',async t=>{
  assert.notEqual(await read(),before);
 });
 
+test('path content of the whole worktree sees every file',async t=>{
+ const f=await documentSnapshotFixture(t,{'src/a.mjs':'a','other.mjs':'o','plan.md':'plan','spec.md':'spec'});
+ const read=()=>api.readContentFingerprint({root:f.root,paths:['.']});
+ for(const name of ['src/a.mjs','other.mjs','untracked.mjs']){const before=await read();await f.edit(name);assert.notEqual(await read(),before,name);}
+});
+
 function stagedFixture(origin='final-review'){
  const f=followUpFixture('final','check');
  f.state.tasks.push(f.task);
@@ -1144,7 +1150,7 @@ test('path content ignores name prefixes and other files, and rejects links and 
  await fs.symlink('a',at('link'));
  assert.equal(await read(),before);
  await assert.rejects(read(['src']),/symlink/);
- for(const paths of [[],undefined,[''],['/src'],['../src'],['src/../ab']])await assert.rejects(api.readContentFingerprint({root:state.target.realpath,paths}),/Invalid content paths/);
+ for(const paths of [[],undefined,[''],['/src'],['../src'],['src/../ab'],['./'],['.','src'],['src/.']])await assert.rejects(api.readContentFingerprint({root:state.target.realpath,paths}),/Invalid content paths/);
 });
 
 test('final checks and the findings they close carry the final content',()=>{

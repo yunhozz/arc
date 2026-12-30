@@ -226,19 +226,19 @@ test('an on-demand native recheck Tester uses the slot of its pair under the fin
  assert.equal(reserved.decision,'allow',JSON.stringify(reserved.reasons));
 });
 
-for(const [kind,part,hold] of [['final-test-fix','judge','final_scope_mismatch'],['review-fix','confirmer','final_review_loop_active']]){
+for(const [kind,part,hold] of [['final-test-fix','judge','final_scope_mismatch'],['review-fix','confirmer','final_review_loop_active'],['review-observation','answerer','final_review_loop_active']]){
  test(`only the relay of a live ${kind} pair in this repository resumes its ${part}`,writerSkip,async t=>{
   const f=await gateSetup(t,{roles:{arc_tester:'codex'}}),context=f.context();
   const {dispatchId}=await f.request('arc_tester','final');
   await f.edit(dispatchId,{state:'completed',supervisor:{pid:1,startTime:'s'},sessionId:'session-1',createdAt:minute(2),updatedAt:minute(3)});
   await f.seed('impl','arc_implementer',0,1);
-  if(kind==='review-fix')await f.seed('review','arc_reviewer',4,5);
+  if(kind!=='final-test-fix')await f.seed('review','arc_reviewer',4,5);
   await f.seed('fix','arc_implementer',6,7);
   const resume=async extra=>codes(await resumeRoleDispatch({context,dispatchId,...f.start,...extra}));
   assert.deepEqual(await resume(),[hold]);
-  const template=kind==='review-fix'?reviewPair():withJudge();
+  const template=kind==='review-observation'?watchPair():kind==='review-fix'?reviewPair():withJudge();
   const members=template.members.map(entry=>entry.role==='arc_tester'?{...entry,dispatchId}:entry);
-  const pair=f.pair({kind,taskId:'FU1',rounds:template.rounds,members});
+  const pair=f.pair({kind,taskId:'FU1',rounds:template.rounds,questionScope:template.questionScope,createdAt:template.createdAt,members});
   const elsewhere={...pair,target:{...pair.target,gitCommonDir:'/elsewhere/.git'}};
   await createPairRecord(f.userHome,elsewhere);
   assert.deepEqual(await resume({pairId:PAIR_ID}),[hold]);
@@ -291,4 +291,61 @@ test('live review pair members are duplicates under the task ID of their lease o
  assert.deepEqual([await duplicate('arc_reviewer','final-2'),await duplicate('arc_reviewer','final')],[true,false]);
  await writePairRecord(f.userHome,{...pair,state:'passed',endReason:'resolved',turn:null},{generation:0,now:gateNow});
  assert.equal(await duplicate('arc_reviewer','final-2'),false);
+});
+
+const watchPair=(over={})=>pairRecord({kind:'review-observation',taskId:'final',recordMode:'pair-only',createdAt:minute(10),questionScope:{directories:[],web:false,checkIds:['K1']},
+ members:[member('arc_reviewer',{part:'asker',dispatchId:'review'}),member('arc_tester',{part:'answerer',start:'resume',dispatchId:'final',gateSnapshot:{state:'completed',updatedAt:minute(3)}})],...over});
+const reviewing=[...first,gateLease('review','arc_reviewer',4,5)];
+
+test('only the relay of an observation pair resumes the final Tester during review',()=>{
+ const holds=(leases,extra={})=>finalTesterResumeHolds({leases,workflowId:'wf-1',lease:first[1],...extra}).map(entry=>entry.code);
+ const own=(...pairs)=>({pairs:[watchPair(),...pairs],pairId:PAIR_ID});
+ assert.deepEqual(holds(reviewing),['final_review_loop_active']);
+ assert.deepEqual(holds(reviewing,{pairs:[watchPair()]}),['final_review_loop_active']);
+ assert.deepEqual(holds(reviewing,{pairs:[watchPair()],pairId:'pair-ffffffffffff'}),['final_review_loop_active']);
+ assert.deepEqual(holds(reviewing,{pairs:[watchPair({workflowId:'wf-2'})],pairId:PAIR_ID}),['final_review_loop_active']);
+ assert.deepEqual(holds(reviewing,{pairs:[watchPair({state:'passed',endReason:'submitted',turn:null})],pairId:PAIR_ID}),['final_review_loop_active']);
+ assert.deepEqual(holds(reviewing,own()),[]);
+ // The accepted Tester may be older than the last fix when a final-test pair reused it.
+ assert.deepEqual(holds([...reviewing,gateLease('fix','arc_implementer',6,9)],own()),[]);
+ assert.deepEqual(holds([...reviewing,gateLease('late','arc_implementer',11,12)],own()),['final_scope_mismatch']);
+ const recordedLate=gateLease('fix','arc_implementer',6,12,{route:'native',nativeAgentId:'a1',supervisor:null});
+ assert.deepEqual(holds([...reviewing,recordedLate],own(withJudge({pairId:'pair-bbbbbbbbbbbb',state:'passed',endReason:'verified',turn:null}))),[]);
+});
+
+test('an observation changes neither the final verification nor the review loop',()=>{
+ const before=finalTesterCheckOf({leases:reviewing,workflowId:'wf-1',pairs:[]});
+ const request=(leases,pairs)=>finalTesterRequestHolds({leases,workflowId:'wf-1',finalScope:'recheck',pairs});
+ for(const state of ['completed','failed'])for(const over of [{},{state:'passed',endReason:'submitted',turn:null},{state:'escalated',endReason:'execution_failed',turn:null}]){
+  const leases=reviewing.map(lease=>lease.dispatchId==='final'?{...lease,state,updatedAt:minute(20)}:lease);
+  const after=finalTesterCheckOf({leases,workflowId:'wf-1',pairs:[watchPair(over)]});
+  assert.deepEqual([after.codes,after.check.satisfiedBy,after.check.correctionLoop,after.check.finalTesters],[before.codes,before.check.satisfiedBy,before.check.correctionLoop,before.check.finalTesters]);
+  assert.deepEqual(request(leases,[watchPair(over)]).map(entry=>entry.code),request(reviewing,[]).map(entry=>entry.code));
+ }
+});
+
+test('an observation leaves the allowed final scopes as they were',()=>{
+ const results=(leases,pairs)=>[allowedFinalScopesOf({leases,workflowId:'wf-1',pairs}),
+  ...['initial','shard','recheck'].map(finalScope=>finalTesterRequestHolds({leases,workflowId:'wf-1',finalScope,pairs}))];
+ const reserved=gateLease('review','arc_reviewer',4,4,{state:'reserved',supervisor:null}),started=gateLease('review','arc_reviewer',4,5,{state:'running'});
+ for(const reviewer of [reserved,started])for(const later of [[],[gateLease('fix','arc_implementer',6,7)]]){
+  const before=results([...first,reviewer,...later],[]);
+  assert.deepEqual(before[0],later.length?['recheck']:['shard']);
+  const observed=state=>[first[0],{...first[1],state,updatedAt:minute(20)},reviewer,...later];
+  for(const state of ['running','completed','failed','cancelled'])for(const over of [{},{state:'passed',endReason:'submitted',turn:null},{state:'escalated',endReason:'execution_failed',turn:null}])
+   assert.deepEqual(results(observed(state),[watchPair(over)]),before,[reviewer.state,later.length,state,over.state].join());
+ }
+ // Only a pair of the same workflow says what the Tester had reached.
+ assert.deepEqual(results([first[0],{...first[1],state:'failed'}],[watchPair({workflowId:'wf-2'})])[0],['initial','shard']);
+});
+
+test('a woken Tester of an observation pair takes a slot in the reservation gate',async t=>{
+ const f=await gateSetup(t,{limits:{total:100,concurrent:2}}),native={route:'native',platform:'claude'};
+ await f.seed('review','arc_reviewer',4,5,{state:'running'});await f.seed('final','arc_tester',2,3);
+ const pair=f.pair({...watchPair(),cwd:f.cwd,target:f.pair().target}),[asker,answerer]=pair.members.map(entry=>({...entry,...native}));
+ await createPairRecord(f.userHome,{...pair,members:[asker,{...answerer,attached:minute(11)}]});
+ const held=await f.request('arc_scouter','other');
+ assert.deepEqual([codes(held),held.blockingPairs],[['capacity_exhausted'],[{pairId:PAIR_ID,state:'open',holds:1}]]);
+ await writePairRecord(f.userHome,{...pair,members:[asker,answerer]},{generation:0,now:gateNow});
+ assert.equal((await f.request('arc_scouter','other')).decision,'allow');
 });

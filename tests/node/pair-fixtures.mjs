@@ -42,8 +42,8 @@ async function registerTask({f,actor,checks,paths}){
  return statePath;
 }
 
-/** `T1` is committed. A real failed final check or review left the finding `X1`, and `FU1` is assigned to fix it. */
-async function registerFollowUp({f,statePath,actor,paths,reviewed}){
+/** `T1` is committed and the final check passed or failed. */
+async function registerFinalCheck({f,statePath,actor,paths,passed}){
  const {runCooperativeCommand}=await import('../../lib/runtime/cooperative.mjs');
  const edit=async change=>{const state=JSON.parse(await fs.readFile(statePath,'utf8'));change(state);await fs.writeFile(statePath,JSON.stringify(state));};
  let assignment;
@@ -63,7 +63,13 @@ async function registerFollowUp({f,statePath,actor,paths,reviewed}){
   await send('result',fingerprint=>({requestId:id+'-result',intentId:id,result:{status,messageRef:'fixture:'+id,data:{...data(fingerprint),verdict:status==='failed'?'unmet':'proven'}}}));
  };
  const final={kind:'final-test',finalScope:'initial'};
- await judge(reviewed?'initial':'found','check','tester',final,reviewed?'succeeded':'failed');
+ await judge(passed?'initial':'found','check','tester',final,passed?'succeeded':'failed');
+ return {edit,judge,assignment};
+}
+
+/** A real failed final check or review left the finding `X1`, and `FU1` is assigned to fix it. */
+async function registerFollowUp({f,statePath,actor,paths,reviewed}){
+ const {edit,judge,assignment}=await registerFinalCheck({f,statePath,actor,paths,passed:reviewed});
  if(reviewed)await judge('found','review','reviewer',{kind:'source-review',paths},'failed');
  await edit(state=>{
   state.findings.find(entry=>entry.id==='found:failure').id='X1';
@@ -88,6 +94,7 @@ export async function earlierLeases(f,template,entries){
 
 /** `task-fix` is the pair of one task with cooperative records. The other scenarios are the final-stage pairs, work without a plan and
  * `draft-questions`, where `fixer` is the platform of the Planner and `judge` that of the Scouter and the Architect.
+ * In `review-observation` the final check passed, `fixer` is the platform of the reserved Reviewer and `judge` that of the ended final Tester.
  * A resumed dispatch names its scratch directory after its ID, so a test that runs one takes its own `ended` IDs.
  * `standalone` takes the active setup away and leaves the leases of the earlier Mixed routing in the store. Its members are native and own no
  * dispatch. `records` keeps the cooperative state of the scenario. */
@@ -95,8 +102,8 @@ export async function openFixture(t,{fixer='claude',judge='codex',tester=judge,s
  const {createRoutingFixture}=await import('./role-fixtures.mjs');
  const {prepareRoleDispatch}=await import('../../lib/runtime/role-routing.mjs');
  const {readLease,writeLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
- const drafting=scenario==='draft-questions',reviewed=scenario==='review-fix'||scenario==='plan-omitted',followUp=scenario==='final-test-fix'||scenario==='review-fix';
- const f=await createRoutingFixture(t,{roles:drafting?{arc_planner:fixer,arc_scouter:judge,arc_architect:judge}:{arc_implementer:fixer,arc_tester:tester,...(reviewed?{arc_reviewer:judge}:{})},limits});
+ const drafting=scenario==='draft-questions',watching=scenario==='review-observation',reviewed=scenario==='review-fix'||scenario==='plan-omitted',followUp=scenario==='final-test-fix'||scenario==='review-fix';
+ const f=await createRoutingFixture(t,{roles:drafting?{arc_planner:fixer,arc_scouter:judge,arc_architect:judge}:{arc_implementer:fixer,arc_tester:tester,...(reviewed||watching?{arc_reviewer:watching?fixer:judge}:{})},limits});
  f.codex=await f.cli('codex');f.claude=await f.cli('claude');
  const context=f.context(),actor={id:'operator',role:'orchestrator'};
  const checks=['K1','K2'].map(id=>({id,descriptor:{...CHECK(id).descriptor,cwd:f.cwd}}));
@@ -112,20 +119,28 @@ export async function openFixture(t,{fixer='claude',judge='codex',tester=judge,s
  }
  const statePath=scenario==='plan-omitted'||drafting?null:await registerTask({f,actor,checks,paths});
  if(followUp)await registerFollowUp({f,statePath,actor,paths,reviewed});
- const taskId=drafting?'draft-1':followUp?'FU1':'T1';
- const prepare=role=>drafting?{role,taskId,requestId:'prepare-'+role}:({role,taskId,requestId:'prepare-'+role,allowedPaths,uiSurfaces:['none'],...(role==='arc_tester'?{mode:'task'}:{planRef:{depth:'Scoped',omissionReason:'Fixture'}})});
- const lease=await prepareRoleDispatch({context,assignment:prepare(drafting?'arc_planner':'arc_implementer'),expectedRevision:f.revision});
- if(lease.decision!=='allow')throw Error(JSON.stringify({reasons:lease.reasons,invalidFields:lease.invalidFields}));
+ if(watching)await registerFinalCheck({f,statePath,actor,paths,passed:true});
+ const taskId=drafting?'draft-1':watching?'final':followUp?'FU1':'T1';
+ const prepare=role=>drafting||watching?{role,taskId,requestId:'prepare-'+role}:({role,taskId,requestId:'prepare-'+role,allowedPaths,uiSurfaces:['none'],...(role==='arc_tester'?{mode:'task'}:{planRef:{depth:'Scoped',omissionReason:'Fixture'}})});
+ const reserve=async role=>{
+  const lease=await prepareRoleDispatch({context,assignment:prepare(role),expectedRevision:f.revision});
+  if(lease.decision!=='allow')throw Error(JSON.stringify({reasons:lease.reasons,invalidFields:lease.invalidFields}));
+  return lease;
+ };
+ // The Reviewer gate wants the earlier leases, so a cancelled Scouter is their template.
+ let lease=await reserve(drafting?'arc_planner':watching?'arc_scouter':'arc_implementer');
  if(scenario!=='task-fix'){
   const saved=await readLease(f.claudeHome,lease.dispatchId);
   const plan={kind:'plan',depth:'Planned',approvalRef:'a1',head:'a'.repeat(40),documents:[{kind:'plan',path:'plan.md',approvedSha256:SHA('a'),pendingSha256:null,status:'ok'}]};
   if(followUp)await writeLease(f.claudeHome,{...saved,gate:plan},{now:Date.parse(saved.updatedAt)});
+  if(watching)await writeLease(f.claudeHome,{...saved,state:'cancelled'});
   await earlierLeases(f,saved,[
-   ...(followUp?[{dispatchId:'impl-0',role:'arc_implementer',platform:fixer,taskId:'T1',gate:plan},
+   ...(followUp||watching?[{dispatchId:'impl-0',role:'arc_implementer',platform:fixer,taskId:'T1',gate:plan},
     {dispatchId:final,role:'arc_tester',platform:tester,taskId:'final',gate:{kind:'tester',mode:'final',finalScope:'initial'}}]:[]),
    ...(reviewed?[{dispatchId:review,role:'arc_reviewer',platform:judge,taskId:'final'}]:[]),
    ...(drafting?[{dispatchId:design,role:'arc_architect',platform:judge,taskId:'design'}]:[]),
   ]);
+  if(watching)lease=await reserve('arc_reviewer');
  }
  await fs.mkdir(path.join(f.userHome,'.arc/mcp'),{recursive:true});
  await fs.writeFile(path.join(f.userHome,'.arc/mcp/config.json'),JSON.stringify({pairRegistrations:registration}));
@@ -141,7 +156,9 @@ export async function openFixture(t,{fixer='claude',judge='codex',tester=judge,s
   'review-fix':()=>[resumed('arc_reviewer','judge',judge,review),resumed('arc_tester','confirmer',tester,final)],
   'plan-omitted':()=>[onDemand('chain'),resumed('arc_reviewer','judge',judge,review)],
  };
- const input=drafting?{requestId:'open-1',kind:scenario,recordMode:'pair-only',taskId,hostPlatform:'claude',executionEnvironment:'claude-cli',delegatedBy,
+ const input=watching?{requestId:'open-1',kind:scenario,recordMode:'pair-only',taskId,hostPlatform:'claude',executionEnvironment:'claude-cli',delegatedBy,
+  checks:checks.slice(0,1),references:[],questionScope:{directories:[],web:false,checkIds:['K1']},
+  members:[entry('arc_reviewer','asker','now',fixer,{dispatchId:lease.dispatchId,...brief(fixer,`Review ${taskId}.`)}),resumed('arc_tester','answerer',tester,final)]}:drafting?{requestId:'open-1',kind:scenario,recordMode:'pair-only',taskId,hostPlatform:'claude',executionEnvironment:'claude-cli',delegatedBy,
   references:[{path:'docs/spec.md',version:4,sha256:'sha256:'+createHash('sha256').update('spec\n').digest('hex')}],questionScope:{directories:['src/'],web:false,checkIds:[]},
   members:[entry('arc_planner','asker','now',fixer,{dispatchId:lease.dispatchId,...brief(fixer,`Draft ${taskId}.`)}),
    entry('arc_scouter','answerer','on-demand',judge,judge==='codex'?{prepare:{...prepare('arc_scouter'),expectedRevision:f.revision},brief:`Research ${taskId}.`}:{}),
@@ -161,5 +178,5 @@ export async function openFixture(t,{fixer='claude',judge='codex',tester=judge,s
  }
  const started=[];
  const deps={startRelay:async request=>{started.push(request);return {generation:1,pid:1,startTime:'fixture'};}};
- return {f,input,context,deps,started,statePath};
+ return {f,input,context,deps,started,statePath:watching?null:statePath};
 }

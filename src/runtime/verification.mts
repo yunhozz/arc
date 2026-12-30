@@ -395,11 +395,12 @@ async function readWorktreeRows({root,paths,gitRunner}:{root:string;paths?:strin
  return {rows,indexRows,transitionIndex,executable,content};
 }
 
-/** The content fingerprint of the files under the given worktree-relative paths, without any workflow state. */
+/** The content fingerprint of the files under the given worktree-relative paths, or of the whole worktree for `.`, without any workflow state. */
 export async function readContentFingerprint({root,paths,gitRunner=defaultRunner}:{root:string;paths:string[];gitRunner?:GitRunner}):Promise<string>{
+ const whole=list(paths)&&paths.length===1&&paths[0]==='.';
  const scope=list(paths)?paths.map(entry=>entry.replace(/\/$/,'')):[];
- if(!absolute(root)||!scope.length||scope.some(entry=>path.isAbsolute(entry)||/[\\\x00\r\n]/.test(entry)||entry.split('/').some(part=>!part||part==='.'||part==='..')))throw Error('Invalid content paths');
- const {rows,content}=await readWorktreeRows({root,paths:scope,gitRunner});
+ if(!absolute(root)||!scope.length||!whole&&scope.some(entry=>path.isAbsolute(entry)||/[\\\x00\r\n]/.test(entry)||entry.split('/').some(part=>!part||part==='.'||part==='..')))throw Error('Invalid content paths');
+ const {rows,content}=await readWorktreeRows({root,...(whole?{}:{paths:scope}),gitRunner});
  return content(rows);
 }
 

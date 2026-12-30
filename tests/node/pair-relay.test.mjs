@@ -9,7 +9,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {appendMessage, createPairRecord, readPairRecord, claimGeneration, currentGeneration, listControls, writeBrief, writeControl, readControlResult, markSeen, createPairToken, writePairRecord} from '../../lib/runtime/pair-store.mjs';
 import {composeTurnBrief, decidePairTurn, fixRoundsUsed, messageProblems, openQuestionIds, parsePairBlock, questionTurnScope, requestedChecks, reviewDiffPath, reviewTargets, runPairRelay, startPairRelay} from '../../lib/runtime/pair-relay.mjs';
-import {AT, PAIR_ID, SHA, member, pairHome, pairRecord} from './pair-fixtures.mjs';
+import {AT, CHECK, PAIR_ID, SHA, member, pairHome, pairRecord} from './pair-fixtures.mjs';
 import {fingerprintRequest} from '../../lib/runtime/store.mjs';
 import {installPsStub} from './fixtures/ps-stub.mjs';
 
@@ -202,8 +202,8 @@ test('pause waits for the turn and cancel closes prepared checks',async t=>{
 });
 
 test('an unsupported pair kind never proceeds to a turn',async t=>{
- const f=await relay(t,{replies:[done(1)]},{kind:'review-observation'});
- assert.throws(()=>decidePairTurn({pair:pairRecord({kind:'review-observation'}),message:{...done(1),from:I}}),{code:'kind_unsupported'});
+ const stored={kind:'final-test-fix',recordMode:'pair-only'},f=await relay(t,{replies:[done(1)]},stored);
+ assert.throws(()=>decidePairTurn({pair:pairRecord(stored),message:{...done(1),from:I}}),{code:'kind_unsupported'});
  await assert.rejects(f.run(1),{code:'kind_unsupported'});
  assert.deepEqual(f.calls,[]);
 });
@@ -2765,4 +2765,147 @@ test('a stored attach with a token hash is accepted and keeps the present hash o
  const pair=await f.run(1);
  assert.deepEqual([pair.state,pair.members.map(entry=>[entry.agentId,entry.tokenHash])],['passed',[['a1',SHA('e')],['a2',SHA('f')]]]);
  assert.equal((await readControlResult(f.home,PAIR_ID,'join-fixer')).decision,'allow');
+});
+
+const watch=(over={})=>draft({kind:'review-observation',taskId:'final',checks:[CHECK('K1')],references:[],questionScope:{directories:[],web:false,checkIds:['K1']},
+ turn:{...pairRecord().turn,actor:R},members:[bridgeAsker(R),member(T,{part:'answerer',start:'resume',dispatchId:'test-1',gateSnapshot:{state:'completed',updatedAt:AT}})],...over});
+const observed=(seq,over={})=>tell(seq,'observation',{refs:['/log/k1.tap'],command:'node --test k1',exitCode:1,limits:'macOS only',...over});
+const askCheck=seq=>ask(seq,T,{refs:['K1']});
+async function watchRelay(t,replies,disk={content:SHA('c')},record=watch()){
+ const f=await questionRelay(t,record,replies,{content:async paths=>{assert.deepEqual(paths,['.']);return disk.content;}});
+ f.leases.set('test-1',{...f.leases.get('impl-1'),dispatchId:'test-1'});
+ return {...f,disk};
+}
+/** Changes the files while the Tester works on its first observation. */
+function changeDuring(f,content=SHA('f')){
+ const {resumeDispatch}=f.ports;let changed=false;
+ f.ports.resumeDispatch=async(id,brief)=>{const out=await resumeDispatch(id,brief);if(id==='test-1'&&!changed){changed=true;f.disk.content=content;}return out;};
+}
+const resumes=(f,id)=>f.calls.filter(([name,own])=>name==='resume'&&own===id).length;
+
+test('an observation is kept with its command and content and ends with the review',async t=>{
+ const f=await watchRelay(t,[askCheck(1),observed(2),{...sent,seq:3}]),pair=await f.run(1),[entry]=pair.requests;
+ assert.deepEqual([pair.state,pair.endReason,pair.rounds],['passed','submitted',[]]);
+ assert.deepEqual([entry.command,entry.exitCode,entry.evidencePath,entry.contentFingerprint,entry.limits],['node --test k1',1,'/log/k1.tap',SHA('c'),'macOS only']);
+ assert.deepEqual(f.calls,[['resume','test-1'],['resume','impl-1']]);
+});
+
+test('each observation takes the files as they are when it is asked',async t=>{
+ const f=await watchRelay(t,[askCheck(1),observed(2),askCheck(3),observed(4),{...sent,seq:5}]),{resumeDispatch}=f.ports;
+ // The files may change while the Reviewer reads. Only the time of an observation counts.
+ f.ports.resumeDispatch=async(id,brief)=>{if(id==='impl-1')f.disk.content=SHA('e');return resumeDispatch(id,brief);};
+ const pair=await f.run(1);assert.equal(pair.endReason,'submitted',JSON.stringify(pair.attention));
+ assert.deepEqual(pair.requests.map(entry=>entry.contentFingerprint),[SHA('c'),SHA('e')]);
+});
+
+test('files changed during an observation void it',async t=>{
+ const f=await watchRelay(t,[askCheck(1),observed(2)]);changeDuring(f);
+ const pair=await f.run(1);assert.deepEqual([pair.state,pair.pauseReason],['paused','content_changed']);
+ const [entry]=pair.requests;assert.deepEqual([entry.answerRef,entry.command,entry.exitCode,entry.contentFingerprint],[null,null,null,null]);
+});
+
+test('a resume after changed files asks the same Tester again without a new request',async t=>{
+ const f=await watchRelay(t,[askCheck(1),observed(2),observed(3,{questionId:'Q1',exitCode:0}),{...sent,seq:4}]);changeDuring(f);
+ assert.equal((await f.run(1)).pauseReason,'content_changed');await resumePair(f,'again');
+ const pair=await f.run(2),[entry]=pair.requests;
+ assert.deepEqual([pair.state,pair.endReason,pair.requests.length,resumes(f,'test-1')],['passed','submitted',1,2],JSON.stringify(pair.attention));
+ assert.deepEqual([entry.answerRef,entry.exitCode,entry.contentFingerprint],[`pair:${PAIR_ID}:3`,0,SHA('f')]);
+});
+
+test('a format correction keeps the files of the first attempt',async t=>{
+ const f=await watchRelay(t,[askCheck(1),observed(2,{command:null}),observed(2)]);changeDuring(f);
+ const pair=await f.run(1);
+ assert.deepEqual([pair.pauseReason,resumes(f,'test-1'),pair.requests[0].answerRef],['content_changed',2,null]);
+});
+
+test('an answer with a secret keeps the files of its observation',async t=>{
+ const secret={text:'pair-0123456789ab.'+'A'.repeat(43)},f=await watchRelay(t,[askCheck(1),observed(2,secret),observed(3,{questionId:'Q1'})]);changeDuring(f);
+ assert.equal((await f.run(1)).pauseReason,'secret_detected');await resumePair(f,'go',{note:'Send it without the secret.'});
+ const pair=await f.run(2);assert.deepEqual([pair.pauseReason,pair.turn.seq,pair.requests[0].answerRef],['content_changed',3,null]);
+});
+
+test('files that cannot be read hold the observation until they can',async t=>{
+ for(const [fails,expected] of [[1,[0,'starting']],[2,[1,'sent']]]){
+  const f=await watchRelay(t,[askCheck(1),observed(2),{...sent,seq:3}]),{content}=f.ports;let reads=0;
+  f.ports.content=async paths=>{if(++reads===fails)throw Error('unreadable');return content(paths);};
+  const held=await f.run(1);
+  assert.deepEqual([held.pauseReason,held.attention.code,resumes(f,'test-1'),held.turn.status],['record_held','fingerprint_unavailable',...expected]);
+  await resumePair(f,'readable');const pair=await f.run(2);
+  assert.deepEqual([pair.endReason,pair.requests[0].contentFingerprint,resumes(f,'test-1')],['submitted',SHA('c'),1]);
+ }
+});
+
+test('a hold and a refused start of the final Tester take the files again',async t=>{
+ const hold={kind:'hold',seq:2,body:{reason:'environment_blocked',detail:'d',needs:'n'}};
+ const held=await watchRelay(t,[askCheck(1),hold,observed(3,{questionId:'Q1'}),{...sent,seq:4}]);
+ assert.equal((await held.run(1)).attention.code,'member_hold');held.disk.content=SHA('e');await resumePair(held,'go',{note:'ready'});
+ const released=await held.run(2);assert.deepEqual([released.endReason,released.requests[0].contentFingerprint],['submitted',SHA('e')]);
+ const refused=await watchRelay(t,[askCheck(1),observed(2),{...sent,seq:3}]),{resumeDispatch}=refused.ports;
+ refused.ports.resumeDispatch=async()=>({decision:'hold',reasons:[{code:'final_scope_mismatch'}]});
+ const blocked=await refused.run(1);assert.deepEqual([blocked.pauseReason,blocked.attention.detail],['environment_blocked','final_scope_mismatch']);
+ refused.ports.resumeDispatch=resumeDispatch;refused.disk.content=SHA('e');await resumePair(refused,'go');
+ const started=await refused.run(2);assert.deepEqual([started.endReason,started.requests[0].contentFingerprint],['submitted',SHA('e')]);
+});
+
+for(const step of ['receive','validate','observe','record','prepare','hand'])test(`an observation relay that dies before ${step} asks nothing twice`,async t=>{
+ const f=await watchRelay(t,[askCheck(1),observed(2),{...sent,seq:3}]);let hits=0;
+ await assert.rejects(f.run(1,{beforeStep:async name=>{if(name===step&&++hits===2)throw Error('crash');}}),/crash/);
+ const pair=await f.run(2);assert.deepEqual([pair.endReason,pair.requests.length,pair.requests[0].exitCode,resumes(f,'test-1'),resumes(f,'impl-1')],['submitted',1,1,1,1]);
+});
+
+test('a final Tester that fails during an observation ends the pair',async t=>{
+ const f=await watchRelay(t,[askCheck(1)]),{resumeDispatch}=f.ports;
+ f.ports.resumeDispatch=async(id,brief)=>{const out=await resumeDispatch(id,brief);Object.assign(f.leases.get(id),{state:'failed',reasons:[{code:'execution_failed'}]});return out;};
+ const pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.endReason,pair.attention.role,pair.requests[0].answerRef],['escalated','execution_failed',T,null]);
+});
+
+test('an unanswerable observation goes back to the Reviewer and the fourth request ends the pair',async t=>{
+ const none=seq=>tell(seq,'unanswerable',{refs:[]});
+ const f=await watchRelay(t,[askCheck(1),none(2),askCheck(3),observed(4),askCheck(5),observed(6),askCheck(7)]),pair=await f.run(1);
+ assert.deepEqual([pair.state,pair.endReason,pair.requests.length,pair.requests[0].answerRef,pair.requests[0].exitCode,resumes(f,'test-1')],['escalated','request_limit_reached',4,`pair:${PAIR_ID}:2`,null,3]);
+});
+
+for(const [asker,answerer] of [['native','native'],['native','bridge'],['bridge','native']])test(`a ${asker} Reviewer and a ${answerer} final Tester observe again after changed files`,async t=>{
+ const later=new Date(Date.parse(AT)+1).toISOString(),native={route:'native',platform:'claude',agentId:'a1',tokenHash:SHA('e')};
+ const members=watch().members.map((item,index)=>[asker,answerer][index]==='bridge'?item:{...item,...native,attached:index?null:later});
+ const replies=[askCheck(1),observed(2),observed(3,{questionId:'Q1'}),{...sent,seq:4}],routes={[R]:asker,[T]:answerer};
+ // The fake ports spend one reply on the first run of the Reviewer, which a native one does not have.
+ const f=await watchRelay(t,[...(asker==='native'?[{}]:[]),...replies.filter(({kind})=>routes[kind==='answer'?T:R]==='bridge')],undefined,watch({members})),{readLease,sleep}=f.ports,wakes=[],absences=[];
+ if(answerer==='bridge')changeDuring(f);
+ f.ports.readLease=async id=>{const lease=await readLease(id);return lease&&routes[id==='impl-1'?R:T]==='native'?{...lease,route:'native',state:id==='impl-1'?'running':'completed',nativeAgentId:'a1'}:lease;};
+ f.ports.sleep=async ms=>{
+  await sleep(ms);const live=await readPairRecord(f.home,PAIR_ID),{turn}=live;
+  if(live.attention?.code==='wake_member'&&!wakes.length){wakes.push(live.attention.role);await writeControl(f.home,PAIR_ID,{requestId:'woken',action:'attach',role:T,agentId:'a1',tokenHash:SHA('f')});}
+  if(live.state!=='open'||routes[turn.actor]!=='native'||turn.status!=='active')return;
+  await markSeen(f.home,PAIR_ID,turn.actor,{at:f.ports.now(),waitingSince:null,seq:turn.seq});
+  absences.push(...live.members.map(item=>item.absences));
+  assert.equal(turn.deadlineAt===null,turn.actor===R);
+  if(turn.seq===2)f.disk.content=SHA('f');
+  await appendMessage(f.home,messageOf({...replies[turn.seq-1],from:turn.actor,to:turn.actor===R?turn.seq===4?null:T:R}));
+ };
+ const paused=await f.run(1);assert.deepEqual([paused.pauseReason,paused.turn.seq],['content_changed',2],JSON.stringify(paused.attention));
+ await resumePair(f,'again');const pair=await f.run(2);
+ assert.deepEqual([pair.endReason,pair.requests.length,pair.requests[0].answerRef,pair.requests[0].contentFingerprint],['submitted',1,`pair:${PAIR_ID}:3`,SHA('f')]);
+ assert.deepEqual([wakes,Math.max(0,...absences)],[answerer==='native'?[T]:[],0]);
+});
+
+test('observations stay on one approved check',()=>{
+ const fields=(actor,next,message)=>messageProblems({pair:watch({requests:next==='answer'?used(T,1):[],turn:{...pairRecord().turn,seq:message.seq,actor,next}}),role:actor,...message}).map(item=>item.field);
+ assert.deepEqual(fields(R,'work',ask(1,T,{refs:['K1']})),[]);
+ for(const refs of [[],['K2'],['K1','K1']])assert.deepEqual(fields(R,'work',ask(1,T,{refs})),['questions']);
+ const two=ask(1,T,{refs:['K1']});two.body.questions.push({...two.body.questions[0],id:'Q9'});assert.deepEqual(fields(R,'work',two),['questions']);
+ assert.deepEqual(fields(T,'answer',observed(2)),[]);
+ for(const over of [{command:null},{exitCode:null},{refs:[]}])assert.deepEqual(fields(T,'answer',tell(2,'observation',{refs:['/log'],command:'c',exitCode:0,...over})),['answers']);
+ assert.deepEqual(fields(T,'answer',tell(2,'fact')),['answers']);
+ assert.deepEqual(fields(T,'answer',{...observed(2),kind:'verdict',body:verdict('pass').body}),['kind']);
+});
+
+test('an observation turn names the approved check and its own message kinds',()=>{
+ const pair=watch(),brief=(role,next)=>composeTurnBrief({pair,role,next,message:null});
+ assert.deepEqual(questionTurnScope(pair,T),{references:[],questionScope:pair.questionScope,maxReads:null,checks:[CHECK('K1')],requestsLeft:null});
+ assert.deepEqual(questionTurnScope(pair,R).requestsLeft,{[T]:3});
+ assert.match(brief(R,'work'),/one approved check/);assert.match(brief(R,'work'),/kind submitted/);assert.match(brief(R,'work'),/"requestsLeft":\{"arc_tester":3\}/);
+ assert.match(brief(T,'answer'),/class observation/);assert.match(brief(T,'answer'),/"args":\["K1"\]/);assert.match(brief(T,'answer'),/no earlier verdict/);
+ for(const text of [brief(R,'work'),brief(T,'answer')])assert.ok(!/arc_architect|draft|tokenHash/.test(text));
 });
