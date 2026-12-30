@@ -683,7 +683,7 @@ ARC_MCP_SYSTEM=off node --test --test-concurrency=1 tests/node/role-bridge-run.t
 
 **Spec과 AC:** 4.6 ④⑤, 4.8, 4.12, 5.3. AC11의 문서 부분
 
-- [ ] **1단계: 실패하는 테스트.** plan 1 테스트의 마지막 반복문 목록을 `['review-observation']`으로 줄인다. plan 2 테스트의 `kind` 목록을 `['draft-questions', 'final-test-fix', 'review-fix', 'task-fix']`로 바꾼다. 다음 테스트를 더한다.
+- [x] **1단계: 실패하는 테스트.** plan 1 테스트의 마지막 반복문 목록을 `['review-observation']`으로 줄인다. plan 2 테스트의 `kind` 목록을 `['draft-questions', 'final-test-fix', 'review-fix', 'task-fix']`로 바꾼다. 다음 테스트를 더한다.
 
 ```js
 test('question and standalone pair documentation matches the runtime', async () => {
@@ -709,9 +709,9 @@ test('question and standalone pair documentation matches the runtime', async () 
 });
 ```
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/cooperative-cli-examples.test.mjs`. 예상: `pair-questions` anchor가 없어 실패한다.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/cooperative-cli-examples.test.mjs`. 예상: `pair-questions` anchor가 없어 실패한다.
 
-- [ ] **3단계: 짝 문서.** 영어로 쓴다. `Pairs without a plan` 다음에 두 절을 더한다.
+- [x] **3단계: 짝 문서.** 영어로 쓴다. `Pairs without a plan` 다음에 두 절을 더한다.
 
 | 절 | 내용 |
 |---|---|
@@ -732,7 +732,7 @@ test('question and standalone pair documentation matches the runtime', async () 
 
   > This release opens pairs for task, final-mode Tester and Reviewer corrections and for drafting questions, under mixed routing and, with native roles only, in standalone mode. Handle observation requests through Orchestrator as before.
 
-- [ ] **4단계: 기존 문서.** 문단이나 항목의 끝에 더한다. 기존 문장은 바꾸지 않는다.
+- [x] **4단계: 기존 문서.** 문단이나 항목의 끝에 더한다. 기존 문장은 바꾸지 않는다.
 
 | 위치 | 더할 문장 |
 |---|---|
@@ -745,9 +745,9 @@ test('question and standalone pair documentation matches the runtime', async () 
 | `coordination-common.md`의 `Composite native names` 문단 | `Standalone roles pair the same way without a dispatch; see [standalone pairs](pair-collaboration-common.md#pair-standalone).` |
 | `coordination-common.md`의 `Drafting dispatch efficiency` 절 | `With a question pair, the drafting role sends a broad lookup to that pair's Scouter instead of returning it as an input hold.` |
 
-- [ ] **5단계: 연결 문서와 운영 문서.** Claude 연결 문서에는 `arc-*`와 `arc-routing-*` 역할을 켠 뒤 받은 agent ID로 `attach`하는 방법을, Codex 연결 문서에는 같은 일을 thread ID로 하는 방법을 적는다. 두 운영 문서에는 질문 짝의 사용 흐름, 한도를 바꾸는 방법, Standalone의 순서와 한계, `worktree_busy`와 `reference_changed`에서 할 일을 같은 내용으로 더한다.
+- [x] **5단계: 연결 문서와 운영 문서.** Claude 연결 문서에는 `arc-*`와 `arc-routing-*` 역할을 켠 뒤 받은 agent ID로 `attach`하는 방법을, Codex 연결 문서에는 같은 일을 thread ID로 하는 방법을 적는다. 두 운영 문서에는 질문 짝의 사용 흐름, 한도를 바꾸는 방법, Standalone의 순서와 한계, `worktree_busy`와 `reference_changed`에서 할 일을 같은 내용으로 더한다.
 
-- [ ] **6단계: GREEN 확인.** `rule-pins.json`에는 `Reuse the same Architect only`, `Minor: decide it as`, `Assign the fresh plan Planner only`가 든 pin이 있다. 원문이 남으므로 바뀌지 않아야 한다. PINS와 MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
+- [x] **6단계: GREEN 확인.** `rule-pins.json`에는 `Reuse the same Architect only`, `Minor: decide it as`, `Assign the fresh plan Planner only`가 든 pin이 있다. 원문이 남으므로 바뀌지 않아야 한다. PINS와 MANIFEST 뒤 다음을 실행한다. 예상: `fail 0`
 
 ```bash
 ARC_MCP_SYSTEM=off node --test --test-concurrency=4 tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/composite-instructions.test.mjs tests/node/rule-pins.test.mjs tests/node/parallel-plan-contract.test.mjs tests/node/test-scope-contract.test.mjs tests/node/domain-guides.test.mjs tests/node/anchor-flip.test.mjs tests/node/global-config.test.mjs tests/node/role-policy.test.mjs tests/node/agent-fragments.test.mjs tests/node/grok-install.test.mjs

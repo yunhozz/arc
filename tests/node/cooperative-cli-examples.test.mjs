@@ -53,7 +53,7 @@ test('pair collaboration examples match the runtime checks', async () => {
   const block = parsePairBlock(text.slice(0, text.lastIndexOf('<!-- arc-pair-message:end -->') + 29));
   const pair = pairRecord({checks: [{id: 'K1', descriptor: {}}], turn: {...pairRecord().turn, seq: 2, actor: 'arc_tester', next: 'verify'}});
   assert.deepEqual(messageProblems({pair, role: 'arc_tester', ...block}), []);
-  for (const kind of ['draft-questions', 'review-observation']) assert.ok(!text.includes(kind), kind);
+  for (const kind of ['review-observation']) assert.ok(!text.includes(kind), kind);
 });
 
 test('final-stage pair documentation matches the runtime', async () => {
@@ -64,7 +64,7 @@ test('final-stage pair documentation matches the runtime', async () => {
   const text = read('pair-collaboration-common.md'), verification = read('verification-common.md');
   for (const anchor of ['pair-final-stage', 'pair-without-plan']) assert.ok(text.includes(`<a id="${anchor}"></a>`), anchor);
   const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
-  assert.deepEqual([...new Set(opens.map(input => input.kind))].sort(), ['final-test-fix', 'review-fix', 'task-fix']);
+  assert.deepEqual([...new Set(opens.map(input => input.kind))].sort(), ['draft-questions', 'final-test-fix', 'review-fix', 'task-fix']);
   for (const input of opens) assert.deepEqual(pairInputProblems('pair-open', input), [], input.kind);
   const {taskId, mode, finalScope} = opens.find(input => input.kind === 'final-test-fix').members.find(({part}) => part === 'judge').prepare;
   assert.deepEqual({taskId, mode, finalScope}, {taskId: 'final', mode: 'final', finalScope: 'recheck'});
@@ -79,4 +79,26 @@ test('final-stage pair documentation matches the runtime', async () => {
   }
   assert.ok(verification.includes('`descriptor: {kind: "final-test", finalScope: "staged"}`'));
   assert.ok(!text.includes('This release opens pairs only for one plan task'));
+});
+
+test('question and standalone pair documentation matches the runtime', async () => {
+  const {pairInputProblems} = await import('../../lib/runtime/pair-service.mjs');
+  const {messageProblems} = await import('../../lib/runtime/pair-relay.mjs');
+  const {member, pairRecord} = await import('./pair-fixtures.mjs');
+  const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
+  const text = read('pair-collaboration-common.md'), planning = read('planning-common.md');
+  for (const anchor of ['pair-questions', 'pair-standalone']) assert.ok(text.includes(`<a id="${anchor}"></a>`), anchor);
+  const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
+  assert.equal(opens.filter(input => input.members.every(entry => entry.route === 'native' && !entry.dispatchId && !entry.agentId)).length, 1);
+  for (const input of opens) assert.deepEqual(pairInputProblems('pair-open', input), [], input.kind);
+  const messages = [...text.matchAll(/<!-- pair-question-example -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
+  assert.deepEqual(messages.map(message => message.kind).sort(), ['answer', 'answer', 'question', 'submitted']);
+  const members = [member('arc_planner', {part: 'asker', dispatchId: 'p-1'}), member('arc_scouter', {part: 'answerer', start: 'on-demand', dispatchId: null}), member('arc_architect', {part: 'answerer', start: 'resume', dispatchId: 'a-1'})];
+  for (const {kind, seq, body} of messages) {
+    const actor = kind !== 'answer' ? 'arc_planner' : body.answers[0].class === 'fact' ? 'arc_scouter' : 'arc_architect';
+    const pair = pairRecord({kind: 'draft-questions', recordMode: 'pair-only', members, checks: [], questionScope: {directories: ['src/'], web: false, checkIds: []}, turn: {...pairRecord().turn, seq, actor, next: kind === 'answer' ? 'answer' : 'work'}});
+    assert.deepEqual(messageProblems({pair, role: actor, seq, kind, body, questionIds: (body.answers ?? []).map(answer => answer.questionId)}), [], kind);
+  }
+  assert.match(planning, /A question to that Architect is not parallel drafting/);
+  assert.ok(!text.includes('Handle planning questions'));
 });

@@ -26,6 +26,8 @@
     - [How a pair runs](#how-a-pair-runs)
     - [Corrections in the final stage](#corrections-in-the-final-stage)
     - [Work without a plan](#work-without-a-plan)
+    - [Questions while drafting](#questions-while-drafting)
+    - [Pairs in Standalone](#pairs-in-standalone)
     - [The `arc-pair` server and permissions](#the-arc-pair-server-and-permissions)
     - [When a pair pauses](#when-a-pair-pauses)
   - [Watch](#watch)
@@ -287,7 +289,7 @@ The Orchestrator makes no commit, branch move, or other ref change in a worktree
 
 ### Implementer–Tester pairs
 
-The Implementer and the task Tester of one plan task can work as a pair and exchange results and findings directly. Pairs also handle corrections from final verification, corrections from the final review, and work without a plan. The Orchestrator still relays everything else.
+The Implementer and the task Tester of one plan task can work as a pair and exchange results and findings directly. Pairs also handle corrections from final verification, corrections from the final review, and work without a plan. While a design, spec, or plan is drafted, the drafting role can also ask a Scouter or the Architect directly. The Orchestrator still relays everything else.
 
 #### How a pair runs
 
@@ -297,11 +299,11 @@ The Implementer and the task Tester of one plan task can work as a pair and exch
 4. The pair ends as `passed` when every required check passed on the final file state and every criterion is met, except those left for the final stage. This is not acceptance. The Orchestrator checks the file state, required checks, open findings, and out-of-scope changes, reads the diff, and then accepts.
    It also confirms that no check of staged files is missing and that you decided every deferred finding. Required checks count differently in a review correction: see item 5 of [Corrections in the final stage](#corrections-in-the-final-stage).
 
-- Pairs open in Mixed routing on a Claude CLI or Codex CLI host when both roles run on Claude or Codex. They do not open in Standalone, with Gemini or Grok, in desktop apps, or on Windows. Linux works the same way as macOS but has not been tested with a real pair.
+- Pairs open on a Claude CLI or Codex CLI host when all their roles run on Claude or Codex. In Standalone, all roles are native roles of the host; see [Pairs in Standalone](#pairs-in-standalone). Pairs do not open with Gemini or Grok, in desktop apps, or on Windows. Linux works the same way as macOS but has not been tested with a real pair.
 - If a pair cannot open, the Orchestrator gives the reason in one line and proceeds as before.
-- An open or paused pair takes two concurrency slots, even between turns, or one when both roles are bridges.
-- While a pair is open or paused, starting the final Reviewer, replacing the runtime, and changing Mixed routing are blocked. The Reviewer that already works in a review correction pair continues.
-- Before you commit in a worktree that has a pair, ask the Orchestrator to pause every pair there. A commit during a turn can end the pair or force another verification. A pair paused with `record_held` after a commit that bypassed the ARC records can only be cancelled.
+- An open or paused correction pair takes two concurrency slots, even between turns, or one when all its roles are bridges. A question pair takes one for the role that asks and one for each native role that is up to answer; a bridge takes one only while it runs.
+- While a pair is open or paused, replacing the runtime and changing Mixed routing are blocked. In Mixed routing, a pair for a task or for a final verification failure also blocks starting the final Reviewer; a question pair does not. The Reviewer that already works in a review correction pair continues.
+- Before you commit in a worktree that has a pair, ask the Orchestrator to pause every pair there. A commit during a turn can end the pair or force another verification. A question pair may pause only when the native role that asks sends its next message, because its turn has no time limit; if the commit cannot wait, ask the Orchestrator to cancel that pair, and the role finishes its draft without it or continues in a following pair. A pair paused with `record_held` after a commit that bypassed the ARC records can only be cancelled.
 
 #### Corrections in the final stage
 
@@ -323,6 +325,48 @@ From the last pass until the commit, do not change files or commit in that workt
 - A pair also opens for work without a plan. Review corrections go Implementer → Tester → Reviewer. A finding whose fix changes no behavior can skip the Tester.
 - This work has no cooperative records, so ARC does not block a wrong acceptance. The Orchestrator checks the pair result, the file state, the remaining findings, and the diff itself before accepting.
 - If the last fix skipped the Tester, the required checks appear as not passed because they did not run on the final files. The Orchestrator then decides from the Reviewer's pass and the file state.
+
+#### Questions while drafting
+
+The role that writes a design, spec, or plan can ask other roles without going through the Orchestrator.
+
+| Who asks | Who answers | About |
+|---|---|---|
+| Architect or Planner | Scouter | Broad lookups in the approved folders and, if allowed, on the web |
+| Planner | The Architect who wrote the approved spec or design | The approved documents only |
+
+1. The Orchestrator opens the pair when it assigns the draft. It sets the approved documents, the folders to search, and whether the web may be used.
+2. Questions and answers alternate. No role changes a file.
+3. The pair ends as `passed` when the draft is ready. The draft reaches the Orchestrator in the final report. There is nothing to accept in the pair itself.
+4. If the Architect finds that the approved document must change, or that its sources conflict, the pair ends and the Orchestrator takes over. You are asked when the change goes beyond what you approved.
+
+| Limit | Default | How to change it |
+|---|---|---|
+| Requests to the Scouter | 3, each with 1 to 3 questions | `limits.maxRequests`, 1 to 10 |
+| Requests to the Architect | 3, each with 1 to 3 questions | Cannot be changed |
+| Reads for one Scouter answer | About 30 | `limits.maxReads`, 1 to 200. This is guidance; ARC does not count the reads. |
+| Time for one answer | 20 minutes | For a native role, extend by 1 to 60 minutes after the pair pauses. For a bridge, the pair ends. |
+
+- Limits are set only when the pair opens. Resuming cannot raise them. To allow more questions to the Scouter, ask the Orchestrator to end the pair and open a following one with a higher limit. Requests already used keep counting.
+- One request too many ends the pair with `request_limit_reached`.
+- A native role that asks has no time limit for its own work. A bridge has 20 minutes for each turn.
+- A native role waits up to 65 minutes for the next question. Afterwards it ends, the pair stays open, and the Orchestrator wakes it when a question arrives.
+- If the Architect cannot be woken, no new Architect is created. The Orchestrator cancels the pair, handles the question itself, and opens a new pair without the Architect.
+
+#### Pairs in Standalone
+
+Without Mixed routing, native roles of one Claude CLI or Codex CLI host can work as a pair. The flow and the limits stay the same.
+
+1. The Orchestrator opens the pair first and starts the role with the token it received.
+2. Right after the start, it connects the role with `attach`: with the agent ID on Claude, with the thread ID on Codex. The role keeps its token.
+3. A role that starts later, such as the Tester, is started and connected in the same way when its turn comes.
+4. When a connected role is woken again, `attach` returns a new token.
+
+- In work with ARC records, the first result waits up to 5 minutes for the Implementer's ID. Then the pair pauses with `native_absent`; `attach` continues it.
+- A bridge role cannot join (`standalone_native_only`).
+- Standalone has no dispatch records. ARC does not block a second role for the same work or an early final Reviewer, and it counts only the slots of pairs. The Orchestrator checks the rest itself.
+- Without ARC records for the work, ARC does not block a wrong acceptance either; the checks in [Work without a plan](#work-without-a-plan) apply.
+- If the Mixed routing setup exists but is broken, no pair opens (`activation_unverified`).
 
 #### The `arc-pair` server and permissions
 
@@ -346,13 +390,13 @@ The Orchestrator takes the action below and resumes the pair. A pair that has en
 |---|---|
 | `requested` | Finish the commit or other work the pause was for, then resume. |
 | `staging` | Stage only the reported paths, then resume. After the last pass of a final-stage correction, the final Tester then checks the staged files once. |
-| `native_absent` | Reconnect the native role (`attach`) and wake it with the new token. |
+| `native_absent` | Reconnect the native role (`attach`) and wake it with the new token. In Standalone, the first `attach` gives no new token: the role goes on with the one it has. |
 | `turn_overdue` | Extend the turn by 1 to 60 minutes, or cancel. |
 | `out_of_scope_change` | Find out who changed the out-of-scope files, then resume with a note. Resuming makes their current content the new baseline. |
-| `content_changed` | Files changed during verification. Resuming verifies again. If a final-stage correction had already passed and was waiting for the check of staged files, restore the content that passed, stage it, then resume. Cancel if you cannot. |
+| `content_changed` | For a question to the Architect, `reference_changed` means that an approved document changed: restore the approved content, then resume. If the new content is approved, cancel and open a new pair with it. In a correction, files changed during verification. Resuming verifies again. If a final-stage correction had already passed and was waiting for the check of staged files, restore the content that passed, stage it, then resume. Cancel if you cannot. |
 | `baseline_worktree`, `deferred_overlap` | Resolve the problem the role reported, then resume with a note. |
 | `secret_detected` | Remove the cause so that the secret is not passed on, then resume with a note. |
-| `environment_blocked` | Resolve the reported cause, such as an expired login. Add a note if a role reported the problem. Cancel if it cannot be resolved. |
+| `environment_blocked` | Resolve the reported cause, such as an expired login. `worktree_busy` means that a native Implementer works in the same worktree, so a bridge role of a question pair cannot start: resume after that Implementer has finished. Add a note if a role reported the problem. Cancel if it cannot be resolved. |
 | `capacity_exhausted` | Free a concurrency slot, then resume. |
 | `relay_lost` | The relay stopped twice. Check the state, then resume. |
 | `delivery_uncertain` | It is unclear whether the bridge received its turn. Resuming works only if it did start; otherwise cancel. |

@@ -27,7 +27,7 @@ Orchestrator is depth 1. All six specialists report directly at depth 2 without 
 
 Before the first specialist creation or assignment, check whether `arc-role-platform-routing.prepared.json` exists in the platform home that contains this skill (`../../arc-role-platform-routing.prepared.json` relative to this skill directory). If it exists, ARC runs in `Mixed routing` mode: follow [Composite Platform Role Dispatch](#composite-platform-role-dispatch) for every role, starting with `routing-status`, and use only the profile or bridge it returns. NEVER invoke `arc-<role>` or `arc_<role>` names in this mode, even if they are listed. Otherwise use the standalone names below.
 
-Composite native names (`Mixed routing`): Markdown-profile platforms use `arc-routing-<suffix>`; Codex uses `arc_routing_<suffix>`; the suffix is the role name. NEVER pass a model argument when spawning them.
+Composite native names (`Mixed routing`): Markdown-profile platforms use `arc-routing-<suffix>`; Codex uses `arc_routing_<suffix>`; the suffix is the role name. NEVER pass a model argument when spawning them. Standalone roles pair the same way without a dispatch; see [standalone pairs](pair-collaboration-common.md#pair-standalone).
 
 Obey concurrency limits across the tree, including Scouter. No reserved role slots. Read limits before first creation and maintain active ledger/reservations. Parallelize independent tasks only; dependent handoffs are sequential and edit scopes never overlap.
 
@@ -128,7 +128,7 @@ The [task envelope](handoff.md#orchestrator-direct-path-for-small-tasks) fits th
 <a id="coordination-planner-dispatch-efficiency"></a>
 ## Drafting dispatch efficiency
 
-Orchestrator can read a few already identified files; route material research and broad static exploration to Scouter. Drafting briefs carry path/line-verified evidence and a Read/Grep exploration budget (default about 15 for Scoped and Planned and about 30 for Architectural when no task-specific number is set; state a number before depth is chosen or for Spike work); additional broad exploration goes to Scouter, not either drafting role. A drafting-role return that stops at the budget with a Scouter request is an input hold, not a missing or failed draft: after Scouter evidence arrives, resend that stage's brief as a delta to the same drafting role instance, which counts as new input. Orchestrator MAY set a handback size limit in the brief.
+Orchestrator can read a few already identified files; route material research and broad static exploration to Scouter. Drafting briefs carry path/line-verified evidence and a Read/Grep exploration budget (default about 15 for Scoped and Planned and about 30 for Architectural when no task-specific number is set; state a number before depth is chosen or for Spike work); additional broad exploration goes to Scouter, not either drafting role. A drafting-role return that stops at the budget with a Scouter request is an input hold, not a missing or failed draft: after Scouter evidence arrives, resend that stage's brief as a delta to the same drafting role instance, which counts as new input. Orchestrator MAY set a handback size limit in the brief. With a question pair, the drafting role sends a broad lookup to that pair's Scouter instead of returning it as an input hold.
 
 Accept a complete over-budget draft whose evidence Orchestrator verifies by path and line. In the canonical handoff record, record the number of calls over budget, the reason and the acceptance basis.
 
